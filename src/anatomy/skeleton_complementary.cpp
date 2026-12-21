@@ -2075,6 +2075,240 @@ ProceduralBoneMesh build_ct_anchored_thumb_sesamoids(
   return out;
 }
 
+ProceduralBoneMesh build_ct_anchored_knee_menisci(
+    const ProceduralBoneMesh& ct_femur, const ProceduralBoneMesh& ct_tibia,
+    const BodyGenome& genome, bool left_side) {
+  ProceduralBoneMesh out;
+  out.fma_id = left_side ? "FMA:44622" : "FMA:44623";
+  out.name = left_side ? "KneeMenisci_L" : "KneeMenisci_R";
+  out.material = BoneMaterialKind::PubicSymphysis;  // Pearlescent fibrocartilage with circumferential collagen fibers
+  out.hounsfield_units = 82.0f;
+  out.represented_bone_count = 0u;  // Articular fibrocartilage discs of the knee joint
+
+  const size_t nvf = ct_femur.positions.size() / 3u;
+  const size_t nvt = ct_tibia.positions.size() / 3u;
+  if (nvf < 32u || nvt < 32u) return out;
+
+  const auto sf = compute_stats(ct_femur);
+  const auto st = compute_stats(ct_tibia);
+  const float side = left_side ? 1.0f : -1.0f;
+  const float dir_med = -side;  // Left knee: medial = -X; Right knee: medial = +X
+  const float dir_lat =  side;
+
+  // 1. Measure exact live CT proximal tibial plateau bounds & store upper plateau surface points
+  //    for per-vertex height projection (GUARANTEES ZERO FLOATING & ZERO RIM OVERHANG!)
+  float px_min = 1e9f, px_max = -1e9f, pz_min = 1e9f, pz_max = -1e9f;
+  std::vector<Vec3> plat_top_pts;
+  plat_top_pts.reserve(nvt / 4u);
+  const bool has_tn = (ct_tibia.normals.size() == nvt * 3u);
+  for (size_t i = 0; i < nvt; ++i) {
+    const Vec3 p{ct_tibia.positions[i * 3u], ct_tibia.positions[i * 3u + 1u], ct_tibia.positions[i * 3u + 2u]};
+    if (p.y >= st.bmax.y - 0.026f) {
+      px_min = std::min(px_min, p.x); px_max = std::max(px_max, p.x);
+      pz_min = std::min(pz_min, p.z); pz_max = std::max(pz_max, p.z);
+      const float ny = has_tn ? ct_tibia.normals[i * 3u + 1u] : 1.0f;
+      if (ny > 0.25f && p.y >= st.bmax.y - 0.020f) {
+        plat_top_pts.push_back(p);
+      }
+    }
+  }
+  if (plat_top_pts.size() < 24u) return out;
+  const float cx_t = 0.5f * (px_min + px_max);
+  const float cz_t = 0.5f * (pz_min + pz_max);
+  const float tw = std::max(px_max - px_min, 0.048f);
+  const float td = std::max(pz_max - pz_min, 0.036f);
+
+  // Collect distal femoral condyle bearing vertices for exact upper-surface clearance clamping!
+  std::vector<Vec3> fem_bot_pts;
+  fem_bot_pts.reserve(nvf / 5u);
+  const bool has_fn = (ct_femur.normals.size() == nvf * 3u);
+  for (size_t i = 0; i < nvf; ++i) {
+    const Vec3 p{ct_femur.positions[i * 3u], ct_femur.positions[i * 3u + 1u], ct_femur.positions[i * 3u + 2u]};
+    const float ny = has_fn ? ct_femur.normals[i * 3u + 1u] : -1.0f;
+    if (p.y <= sf.bmin.y + 0.035f && ny < 0.20f) {
+      fem_bot_pts.push_back(p);
+    }
+  }
+
+  // Sample exact local CT tibial plateau surface height at any (x, z) (Gaussian-weighted top surface)
+  auto sample_tibia_y = [&](float qx, float qz) -> float {
+    double wsum = 0.0, ysum = 0.0;
+    float best_d2 = 1e9f, best_y = st.bmax.y - 0.006f;
+    constexpr float kSig2 = 0.0055f * 0.0055f;
+    for (const auto& p : plat_top_pts) {
+      const float dx = p.x - qx, dz = p.z - qz;
+      const float d2 = dx * dx + dz * dz;
+      if (d2 < best_d2) { best_d2 = d2; best_y = p.y; }
+      if (d2 < 0.011f * 0.011f) {
+        const double w = std::exp(-static_cast<double>(d2) / static_cast<double>(kSig2));
+        wsum += w;
+        ysum += w * static_cast<double>(p.y);
+      }
+    }
+    return (wsum > 1e-6) ? static_cast<float>(ysum / wsum) : best_y;
+  };
+
+  // Sample exact local opposing femoral condyle underside height at (x, z) so menisci hug condyles cleanly!
+  auto sample_femur_y = [&](float qx, float qz, float fallback_y) -> float {
+    float min_y = 1e9f;
+    for (const auto& p : fem_bot_pts) {
+      const float dx = p.x - qx, dz = p.z - qz;
+      if (dx * dx + dz * dz < 0.0065f * 0.0065f) {
+        min_y = std::min(min_y, p.y);
+      }
+    }
+    return (min_y < 1e8f) ? min_y : fallback_y;
+  };
+
+  // Physiological adult aging & osteoarthritis meniscal remodeling (thinning + mild peripheral extrusion)
+  const float age_01 = static_cast<float>(std::clamp((genome.age_years - 25.0) / 65.0, 0.0, 1.0));
+  const float oa_sev = (genome.skeletal_pathology.kind == SkeletalPathologyKind::OsteoarthritisHipKnee)
+                           ? static_cast<float>(genome.skeletal_pathology.severity_01)
+                           : 0.0f;
+  const float h_scale = std::max(0.45f, (1.0f - 0.18f * age_01) * (1.0f - 0.38f * oa_sev));
+  const float scale_w = std::clamp(tw / 0.064f, 0.80f, 1.32f);
+
+  // Emit one anatomical semilunar wedge-shaped meniscus (PMID:38725543 & PMID:36687326):
+  //   - Outer rim strictly fitted inside the live CT tibial plateau boundary (zero overhang!)
+  //   - Base seated 0.7 mm flush onto the exact local CT tibial plateau surface (zero floating!)
+  //   - Concave superior wedge rising snugly around the convex femoral condyle rim!
+  //   - Tapered anterior & posterior fibrous root horns anchored straight into the intercondylar root!
+  auto append_one_meniscus = [&](bool is_medial) {
+    const float dir_c = is_medial ? dir_med : dir_lat;
+
+    // Measure exact live CT tibial plateau radial contour strictly for this compartment
+    const float ec_x = cx_t + dir_c * (tw * (is_medial ? 0.235f : 0.230f));
+    const float ec_z = cz_t + td * (is_medial ? -0.010f : -0.015f);
+
+    // Sweep from posterior intercondylar root (-phi) -> outer rim (0) -> anterior intercondylar root (+phi)
+    const float phi_min = is_medial ? (-118.0f * kPi / 180.0f) : (-136.0f * kPi / 180.0f);
+    const float phi_max = is_medial ? ( 118.0f * kPi / 180.0f) : ( 136.0f * kPi / 180.0f);
+
+    constexpr int kSegs = 28;
+    constexpr int kProf = 14;
+    std::vector<Vec3> grid(static_cast<size_t>((kSegs + 1) * kProf));
+
+    // Measure exact per-station CT plateau rim radius so meniscus hugs 94% of true bony rim with ZERO overhang!
+    std::array<float, kSegs + 1> rim_rad{};
+    const float nom_rx = tw * (is_medial ? 0.215f : 0.205f);
+    const float nom_rz = td * (is_medial ? 0.365f : 0.320f);
+    for (int i = 0; i <= kSegs; ++i) {
+      const float s = static_cast<float>(i) / static_cast<float>(kSegs);
+      const float phi = phi_min + (phi_max - phi_min) * s;
+      const float cp = std::cos(phi), sp = std::sin(phi);
+      const float ux = dir_c * cp;
+      const float uz = sp;
+      const float nom_r = 1.0f / std::hypot(cp / nom_rx, sp / nom_rz);
+      float best_r = nom_r;
+      float max_proj = 0.0f;
+      for (const auto& p : plat_top_pts) {
+        const float dx = p.x - ec_x, dz = p.z - ec_z;
+        const float pr = dx * ux + dz * uz;
+        const float perp = std::fabs(-dx * uz + dz * ux);
+        if (pr > 0.004f && perp < 0.0055f) {
+          max_proj = std::max(max_proj, pr);
+        }
+      }
+      if (max_proj > 0.008f) {
+        // Tuck 94% inside measured bony tibial rim (plus mild medial OA radial extrusion if OA active!)
+        const float ext = (is_medial ? 0.0020f : 0.0008f) * oa_sev;
+        best_r = std::clamp(max_proj * 0.94f + ext, nom_r * 0.72f, nom_r * 1.06f);
+      }
+      rim_rad[static_cast<size_t>(i)] = best_r;
+    }
+    // Smooth measured bony rim radii across neighbors twice for silky organic crescent outline
+    for (int pass = 0; pass < 2; ++pass) {
+      std::array<float, kSegs + 1> sm = rim_rad;
+      for (int i = 1; i < kSegs; ++i) {
+        sm[static_cast<size_t>(i)] = 0.25f * rim_rad[static_cast<size_t>(i - 1)] +
+                                     0.50f * rim_rad[static_cast<size_t>(i)] +
+                                     0.25f * rim_rad[static_cast<size_t>(i + 1)];
+      }
+      rim_rad = sm;
+    }
+
+    std::array<Vec3, kSegs + 1> rim_pts{};
+    std::array<Vec3, kSegs + 1> rim_out{};
+    for (int i = 0; i <= kSegs; ++i) {
+      const float s = static_cast<float>(i) / static_cast<float>(kSegs);
+      const float phi = phi_min + (phi_max - phi_min) * s;
+      const float cp = std::cos(phi), sp = std::sin(phi);
+      const float r = rim_rad[static_cast<size_t>(i)];
+      // Gently pull anterior & posterior root tips medially toward the intercondylar root footprint
+      const float root_pull = std::pow(std::max(0.0f, 1.0f - std::sin(s * kPi) * 2.4f), 2.0f);
+      const float px = ec_x + dir_c * cp * r * (1.0f - 0.14f * root_pull);
+      const float pz = ec_z + sp * r * (1.0f - 0.12f * root_pull);
+      const float py = sample_tibia_y(px, pz);
+      rim_pts[static_cast<size_t>(i)] = {px, py, pz};
+      rim_out[static_cast<size_t>(i)] = normalize({dir_c * cp, 0.0f, sp});
+    }
+
+    // Check cross-section winding sign at mid-body so normals are 100.0% OUTWARD on BOTH Left & Right!
+    const Vec3 t_mid = normalize(rim_pts[kSegs / 2 + 1] - rim_pts[kSegs / 2 - 1]);
+    const Vec3 o_mid = rim_out[kSegs / 2];
+    const float wind_sign = (dot(cross(Vec3{0.0f, 1.0f, 0.0f}, t_mid), o_mid) >= 0.0f) ? 1.0f : -1.0f;
+
+    // 14-point anatomical concave-wedge cross-section: flat seated tibial base + tall convex capsular rim
+    // + deep concave femoral cradle sloping cleanly down to a 0.6 mm inner free edge!
+    static constexpr float kProfR[kProf] = {
+        0.00f, 0.20f, 0.45f, 0.72f, 0.94f, 1.00f, 1.00f,
+        0.95f, 0.82f, 0.64f, 0.44f, 0.25f, 0.10f, 0.02f,
+    };
+    static constexpr float kProfY[kProf] = {
+        0.05f, 0.00f, 0.00f, 0.02f, 0.10f, 0.38f, 0.76f,
+        1.00f, 0.82f, 0.52f, 0.30f, 0.18f, 0.11f, 0.09f,
+    };
+
+    for (int i = 0; i <= kSegs; ++i) {
+      const float s = static_cast<float>(i) / static_cast<float>(kSegs);  // 0=posterior horn .. 1=anterior horn
+      const Vec3 rp = rim_pts[static_cast<size_t>(i)];
+      const Vec3 eo = rim_out[static_cast<size_t>(i)];
+
+      // Smooth root-horn taper: full anatomical wedge across body/horns, tapering smoothly down into bony tibial root!
+      const float s_sin = std::clamp(std::sin(s * kPi), 0.0f, 1.0f);
+      const float horn_w_env = std::pow(std::max(0.05f, s_sin), 0.36f);
+      const float horn_h_env = std::pow(std::max(0.04f, s_sin), 0.42f);
+
+      float breadth = 0.0090f;
+      float wall_h = 0.0056f;
+      if (is_medial) {
+        // PMID:38725543: Medial meniscus wider posteriorly (12.2 mm), sleeker mid-body (7.8 mm), medium anterior (8.4 mm)
+        const float post_w = std::pow(std::max(0.0f, 1.0f - s * 1.8f), 1.4f);
+        const float ant_w  = std::pow(std::max(0.0f, (s - 0.55f) / 0.45f), 1.4f);
+        breadth = (0.0076f + 0.0044f * post_w + 0.0008f * ant_w) * scale_w * horn_w_env;
+        wall_h  = (0.0054f + 0.0008f * post_w + 0.0004f * ant_w) * h_scale * horn_h_env;
+      } else {
+        // PMID:38725543: Lateral meniscus uniform ring (9.6 mm post -> 8.6 mm mid -> 9.2 mm ant)
+        const float mid_dip = s_sin;
+        breadth = (0.0092f - 0.0008f * mid_dip) * scale_w * horn_w_env;
+        wall_h  = (0.0052f - 0.0004f * std::max(0.0f, s - 0.5f)) * h_scale * horn_h_env;
+      }
+      breadth = std::min(breadth, rim_rad[static_cast<size_t>(i)] * 0.72f);
+
+      for (int c = 0; c < kProf; ++c) {
+        const int idx_p = (wind_sign > 0.0f) ? c : ((kProf - c) % kProf);
+        const float ru = kProfR[idx_p];
+        const float yu = kProfY[idx_p];
+        const Vec3 p_xz = rp - eo * ((1.0f - ru) * breadth);
+        // Seat base 0.7 mm snugly ONTO the exact local CT tibial plateau surface -> ZERO floating!
+        const float y_tib_loc = sample_tibia_y(p_xz.x, p_xz.z) - 0.0007f;
+        const float y_fem_loc = sample_femur_y(p_xz.x, p_xz.z, y_tib_loc + 0.0085f);
+        // Upper surface hugs femoral condyle underside cleanly (zero clipping into femoral cortex!)
+        const float y_raw = y_tib_loc + yu * wall_h;
+        const float y_lim = (yu > 0.06f) ? std::min(y_raw, y_fem_loc - 0.0003f) : y_raw;
+        const float y_final = std::max(y_tib_loc, y_lim);
+        grid[static_cast<size_t>(i * kProf + c)] = {p_xz.x, y_final, p_xz.z};
+      }
+    }
+    append_grid_surface(out, kSegs + 1, kProf, true, true, grid);
+  };
+
+  append_one_meniscus(true);   // Medial Meniscus (C-shaped)
+  append_one_meniscus(false);  // Lateral Meniscus (O/C-shaped)
+  compute_normals_and_ao(out, 232u);
+  return out;
+}
+
 void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyGenome& genome) {
   const size_t nv = bone.positions.size() / 3u;
   if (nv < 24u || bone.normals.size() != nv * 3u || bone.material != BoneMaterialKind::CorticalBone) return;
@@ -2083,6 +2317,7 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
   const auto& n = bone.name;
   const bool is_femur   = (n == "Femur_L" || n == "Femur_R");
   const bool is_tibia   = (n == "Tibia_L" || n == "Tibia_R");
+  const bool is_fibula  = (n == "Fibula_L" || n == "Fibula_R");
   const bool is_humerus = (n == "Humerus_L" || n == "Humerus_R");
   const bool is_radius  = (n == "Radius_L" || n == "Radius_R");
   const bool is_ulna    = (n == "Ulna_L" || n == "Ulna_R");
@@ -2092,7 +2327,7 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
   const bool is_head    = (n == "Head");
   const bool is_jaw     = (n == "Jaw");
   const bool is_hand_dp = (n.rfind("HandDistP", 0) == 0);
-  if (!is_femur && !is_tibia && !is_humerus && !is_radius && !is_ulna &&
+  if (!is_femur && !is_tibia && !is_fibula && !is_humerus && !is_radius && !is_ulna &&
       !is_pelvis && !is_patella && !is_sternum && !is_head && !is_jaw && !is_hand_dp) {
     return;
   }
@@ -2102,6 +2337,27 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
   const float sx = std::max(st.bmax.x - st.bmin.x, 1e-4f);
   const float sy = std::max(st.bmax.y - st.bmin.y, 1e-4f);
   const float sz = std::max(st.bmax.z - st.bmin.z, 1e-4f);
+
+  // Local proximal & distal X/Z bounds for Femur & Tibia (immune to valgus Q-angle!)
+  float px_min = st.bmin.x, px_max = st.bmax.x;
+  float dx_min = st.bmin.x, dx_max = st.bmax.x;
+  float dz_min = st.bmin.z, dz_max = st.bmax.z;
+  if (is_femur || is_tibia) {
+    px_min = 1e9f; px_max = -1e9f;
+    dx_min = 1e9f; dx_max = -1e9f; dz_min = 1e9f; dz_max = -1e9f;
+    for (size_t i = 0; i < nv; ++i) {
+      const float x = bone.positions[i * 3u], y = bone.positions[i * 3u + 1u], z = bone.positions[i * 3u + 2u];
+      const float uy = (y - st.bmin.y) / sy;
+      if (uy > 0.84f) { px_min = std::min(px_min, x); px_max = std::max(px_max, x); }
+      if (uy < 0.14f) {
+        dx_min = std::min(dx_min, x); dx_max = std::max(dx_max, x);
+        dz_min = std::min(dz_min, z); dz_max = std::max(dz_max, z);
+      }
+    }
+  }
+  const float spx = std::max(px_max - px_min, 1e-4f);
+  const float sdx = std::max(dx_max - dx_min, 1e-4f);
+  const float sdz = std::max(dz_max - dz_min, 1e-4f);
 
   // Wolff's Law enthesis ruggedness scales naturally with skeletal muscle mass & biological robustness!
   const float smmi_fac = static_cast<float>(std::clamp((genome.metabolic.skeletal_muscle_mass_index - 6.0) / 5.0, 0.55, 1.45));
@@ -2128,6 +2384,11 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
     const float uy = (y - st.bmin.y) / sy;
     const float uz = (z - st.bmin.z) / sz;
     const float umed = (side > 0.0f) ? (1.0f - ux) : ux;
+    const float ux_p = (x - px_min) / spx;
+    const float umed_p = (side > 0.0f) ? (1.0f - ux_p) : ux_p;
+    const float ux_d = (x - dx_min) / sdx;
+    const float umed_d = (side > 0.0f) ? (1.0f - ux_d) : ux_d;
+    const float uz_d = (z - dz_min) / sdz;
     const float n_med = -side * nx;
 
     // Deterministic fine physical micro-roughness (Sharpey-fiber enthesis grain, zero color artifacts!)
@@ -2148,30 +2409,92 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         x += nx * disp; z += nz * disp;
         darken_ao(i, 0.16f * w_gt);
       }
-      // 3. Adductor tubercle on superomedial femoral condyle
-      const float w_at = gauss(uy, 0.115f, 0.018f) * std::max(0.0f, n_med) * gauss(uz, 0.42f, 0.18f);
+      // 3. Crisp superomedial Adductor Tubercle (adductor magnus tendon) & Medial/Lateral Epicondyles (MCL/LCL!)
+      const float w_at = gauss(uy, 0.106f, 0.015f) * std::pow(std::max(0.0f, n_med), 1.8f) * gauss(uz_d, 0.44f, 0.16f);
       if (w_at > 0.05f) {
-        x += nx * (0.0016f * enthesis_amp * w_at);
-        y += 0.0008f * enthesis_amp * w_at;
+        x += nx * (0.0020f + 0.0004f * hf) * enthesis_amp * w_at;
+        y += 0.0010f * enthesis_amp * w_at;
+        darken_ao(i, 0.12f * w_at);
+      }
+      const float w_epi = gauss(uy, 0.068f, 0.016f) * std::pow(std::fabs(n_med), 2.2f) * gauss(uz_d, 0.44f, 0.16f);
+      if (w_epi > 0.05f) {
+        x += nx * (0.0014f + 0.0004f * hf) * enthesis_amp * w_epi;
+        darken_ao(i, 0.12f * w_epi);
+      }
+      // 4. Crisp oblique lateral Popliteal Groove (Sulcus popliteus) directly below/behind lateral epicondyle!
+      const float w_pop = gauss(uy, 0.044f, 0.011f) * gauss(uz_d, 0.34f, 0.14f) * std::pow(std::max(0.0f, -n_med), 1.8f);
+      if (w_pop > 0.06f) {
+        x -= nx * 0.0015f * w_pop;
+        darken_ao(i, 0.34f * w_pop);
+      }
+      // 5. Medial & Lateral Supracondylar Lines framing the flat posterior Popliteal Surface (Facies poplitea)
+      const float w_sc = gauss(uy, 0.175f, 0.055f) * std::pow(std::max(0.0f, -nz), 1.6f) *
+                         std::max(gauss(umed_d, 0.16f, 0.08f), gauss(umed_d, 0.84f, 0.08f));
+      if (w_sc > 0.05f) {
+        z -= (0.0010f + 0.0003f * hf) * enthesis_amp * w_sc;
+        darken_ao(i, 0.12f * w_sc);
+      }
+      // 6. Darkened cortical Intercondylar Fossa (ACL/PCL attachment notch!)
+      const float w_icf = gauss(uy, 0.042f, 0.024f) * gauss(umed_d, 0.50f, 0.11f) * std::max(0.0f, -nz - 0.12f);
+      if (w_icf > 0.05f) {
+        darken_ao(i, 0.36f * w_icf);
       }
     } else if (is_tibia) {
       // 1. Sharp Anterior Tibial Crest (Crista anterior tibiae — iconic anterior shin ridge!)
       const float w_sh = gauss(uy, 0.48f, 0.28f) * std::pow(std::max(0.0f, nz), 3.4f);
       if (w_sh > 0.05f) {
-        z += 0.0017f * enthesis_amp * w_sh;
+        z += 0.0018f * enthesis_amp * w_sh;
       }
-      // 2. Prominent Tibial Tuberosity (patellar ligament enthesis!)
-      const float w_tt = gauss(uy, 0.855f, 0.032f) * std::pow(std::max(0.0f, nz), 2.2f);
+      // 2. Crisp Inverted-Teardrop Tibial Tuberosity (smooth upper pad + rugged inferior patellar tendon enthesis!)
+      const float w_tt = gauss(uy, 0.862f, 0.028f) * gauss(umed_p, 0.46f, 0.16f) * std::pow(std::max(0.0f, nz), 2.0f);
       if (w_tt > 0.04f) {
-        z += (0.0024f + 0.0005f * hf) * enthesis_amp * w_tt;
-        darken_ao(i, 0.14f * w_tt);
+        const float rough_inf = (uy < 0.865f) ? (0.0006f * hf) : 0.0f;
+        z += (0.0028f + rough_inf) * enthesis_amp * w_tt;
+        darken_ao(i, 0.18f * w_tt);
       }
-      // 3. Posterior oblique Soleal Line (Linea musculi solei)
+      // 3. Prominent Anterolateral Gerdy's Tubercle (iliotibial tract insertion between tuberosity & fibular head!)
+      const float w_gerdy = gauss(uy, 0.916f, 0.022f) * gauss(umed_p, 0.20f, 0.11f) *
+                            std::max(0.0f, nz * 0.65f - n_med * 0.75f);
+      if (w_gerdy > 0.05f) {
+        const float disp = (0.0022f + 0.0004f * hf) * enthesis_amp * w_gerdy;
+        x += nx * disp; z += nz * disp;
+        darken_ao(i, 0.16f * w_gerdy);
+      }
+      // 4. Crisp Twin Intercondylar Tubercles / Tibial Spines (Eminentia intercondylaris, PMID:43085067!)
+      const float w_sp_m = gauss(uy, 0.985f, 0.022f) * gauss(umed_p, 0.56f, 0.055f) * gauss(uz, 0.46f, 0.15f) * std::max(0.0f, ny);
+      const float w_sp_l = gauss(uy, 0.982f, 0.022f) * gauss(umed_p, 0.44f, 0.055f) * gauss(uz, 0.44f, 0.15f) * std::max(0.0f, ny);
+      if (w_sp_m > 0.05f || w_sp_l > 0.05f) {
+        y += (0.0018f * w_sp_m + 0.0015f * w_sp_l);
+      }
+      // 5. Posterior oblique Soleal Line (Linea musculi solei) & rough anteromedial Pes Anserinus enthesis
       const float soleal_y = 0.72f + 0.14f * (1.0f - umed);
       const float w_sl = gauss(uy, soleal_y, 0.028f) * std::pow(std::max(0.0f, -nz), 2.0f);
       if (w_sl > 0.04f) {
         z -= (0.0015f + 0.0004f * hf) * enthesis_amp * w_sl;
         darken_ao(i, 0.13f * w_sl);
+      }
+      const float w_pes = gauss(uy, 0.840f, 0.032f) * gauss(umed_p, 0.80f, 0.12f) * std::max(0.0f, n_med * 0.7f + nz * 0.7f);
+      if (w_pes > 0.05f) {
+        const float disp = (0.0008f + 0.0003f * hf) * enthesis_amp * w_pes;
+        x += nx * disp; z += nz * disp;
+        darken_ao(i, 0.12f * w_pes);
+      }
+    } else if (is_fibula) {
+      // 1. Authentic pointed-blunt posterolateral Fibular Styloid Process (Apex capitis fibulae — biceps femoris & LCL!)
+      //    Rises cleanly +3.4 mm toward the posterolateral tibial overhang WITHOUT disturbing the distal ankle mortise!
+      if (uy > 0.91f) {
+        const float top_t = std::clamp((uy - 0.91f) / 0.09f, 0.0f, 1.0f);
+        const float w_sty = std::pow(top_t, 2.0f) * std::max(0.0f, 0.38f - n_med * 0.62f - nz * 0.45f);
+        y += (0.0018f * top_t * top_t + 0.0028f * w_sty);
+        x -= side * (0.0009f * w_sty);
+        z -= 0.0008f * w_sty;
+        if (w_sty > 0.08f) darken_ao(i, 0.12f * w_sty);
+      }
+      // 2. Slender constricted Fibular Neck (Collum fibulae — common fibular nerve groove!)
+      const float w_neck = gauss(uy, 0.912f, 0.022f);
+      if (w_neck > 0.05f) {
+        x = st.mean.x + (x - st.mean.x) * (1.0f - 0.08f * w_neck);
+        z = st.mean.z + (z - st.mean.z) * (1.0f - 0.08f * w_neck);
       }
     } else if (is_humerus) {
       // 1. Deepened Intertubercular (Bicipital) Groove anteriorly between greater & lesser tubercles
@@ -2222,12 +2545,33 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         z += 0.0015f * enthesis_amp * w_pt;
       }
     } else if (is_patella) {
-      // Refine inferior Apex patellae into authentic inverted rounded triangle matching anatomical reference!
-      if (uy < 0.38f) {
-        const float t = (0.38f - uy) / 0.38f;
-        const float dx = x - st.mean.x;
-        x = st.mean.x + dx * (1.0f - 0.20f * t * t);
-        y -= 0.0024f * t * t * (1.0f - std::min(1.0f, std::fabs(dx) / (0.5f * sx)));
+      // Authentic broad rounded adult chestnut/shield Patella (PMID:43101480 meta-analysis, n=3438):
+      //   - Broader rounded upper-mid contour (zero over-pinched teardrop beak!)
+      //   - Fine vertical anterior quadriceps fibrous striations & vascular striae on Facies anterior
+      //   - Wiberg Type II posterior anatomy: wider gently concave lateral facet (~60%), narrower medial facet (~40%),
+      //     smooth vertical median ridge (Crista patellae at umed=0.58), and rough bare non-articular inferior apex!
+      const float dx = x - st.mean.x;
+      // Broaden upper-mid body subtly (+5%) and gently round the inferior apex into a smooth blunt triangle
+      const float broad_w = 1.055f - 0.085f * std::pow(std::max(0.0f, 0.34f - uy) / 0.34f, 2.0f);
+      x = st.mean.x + dx * broad_w;
+      if (uy < 0.25f) {
+        const float t = (0.25f - uy) / 0.25f;
+        y -= 0.0008f * t * t * (1.0f - std::min(1.0f, std::fabs(dx) / (0.5f * sx)));
+      }
+      if (nz > 0.32f) {
+        // Ultra-subtle organic anterior cortical vascular micro-grain (ZERO artificial periodic scallop stripes!)
+        const float grain = 0.55f * std::sin(dx * 760.0f + y * 240.0f) * std::cos(y * 520.0f - dx * 410.0f)
+                          + 0.45f * std::sin(dx * 1420.0f - y * 310.0f);
+        const float env_a = std::sin(std::clamp(uy, 0.10f, 0.90f) * kPi) * std::max(0.0f, nz - 0.32f);
+        z += grain * 0.00008f * env_a;
+        darken_ao(i, std::max(0.0f, -grain) * 0.025f * env_a);
+      } else if (nz < -0.25f && uy > 0.22f && uy < 0.93f) {
+        // Wiberg Type II posterior vertical median ridge (Crista patellae at umed=0.58) & concave lateral/medial facets!
+        const float ridge = gauss(umed, 0.58f, 0.10f);
+        const float lat_cup = gauss(umed, 0.28f, 0.15f);
+        const float med_cup = gauss(umed, 0.80f, 0.11f);
+        const float env_p = std::sin(std::clamp((uy - 0.20f) / 0.75f, 0.0f, 1.0f) * kPi) * std::max(0.0f, -nz - 0.22f);
+        z += (-0.0014f * ridge + 0.0008f * lat_cup + 0.0005f * med_cup) * env_p;
       }
     } else if (is_sternum) {
       // 1. Crisp transverse Manubriosternal Synchondrosis (Angulus sterni at uy=0.695) + sternebrae lines (3-5)
@@ -2444,20 +2788,34 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
         const float wh = w_ax * w_rad * w_med * (1.0f - fovea_cut);
         if (wh > w_cart) { w_cart = wh; pad_m = 0.00048f; }
       }
-      // 2. Distal Condyli femoris + anterior patellar trochlea (Facies patellaris)
-      if (uy < 0.110f && umed_d > 0.06f && umed_d < 0.94f) {
-        const float w_lat_med = smoothstepf(0.08f, 0.18f, umed_d) * smoothstepf(0.92f, 0.82f, umed_d);
-        const float w_inf = smoothstepf(0.056f, 0.036f, uy) * smoothstepf(0.08f, -0.22f, ny);
-        const float troch_top = 0.094f - 0.016f * umed_d;
-        const float w_ant = smoothstepf(0.48f, 0.62f, uz_d) * smoothstepf(0.14f, 0.38f, nz)
-                          * smoothstepf(troch_top + 0.008f, troch_top - 0.008f, uy)
-                          * smoothstepf(0.12f, 0.22f, umed_d) * smoothstepf(0.88f, 0.78f, umed_d);
-        const float notch_cut = smoothstepf(0.34f, 0.42f, umed_d) * smoothstepf(0.66f, 0.58f, umed_d)
-                              * smoothstepf(0.024f, 0.040f, uy);
-        const float w_post = smoothstepf(0.52f, 0.38f, uz_d) * smoothstepf(-0.12f, -0.36f, nz)
-                           * smoothstepf(0.082f, 0.062f, uy) * (1.0f - notch_cut);
+      // 2. Distal Condyli femoris + organic butterfly-arched Facies patellaris / Trochlea femoris!
+      //    Lateral trochlear lip rises higher (~0.095) than medial (~0.085), curving smoothly through the
+      //    central trochlear groove (~0.077) and tapering cleanly away from both bare cortical epicondyles!
+      if (uy < 0.112f && umed_d > 0.05f && umed_d < 0.95f) {
+        const float w_lat_med = smoothstepf(0.06f, 0.16f, umed_d) * smoothstepf(0.94f, 0.84f, umed_d);
+        // Inferior weight-bearing condylar arcs (strictly avoiding intercondylar notch!)
+        const float notch_cut = smoothstepf(0.35f, 0.43f, umed_d) * smoothstepf(0.65f, 0.57f, umed_d)
+                              * smoothstepf(0.018f, 0.036f, uy);
+        const float w_inf = smoothstepf(0.054f, 0.032f, uy) * smoothstepf(0.06f, -0.24f, ny)
+                          * (1.0f - notch_cut * smoothstepf(0.56f, 0.36f, uz_d));
+        // Smooth anatomical butterfly trochlear roof (broad rounded lateral & medial lobes, gentle saddle,
+        // ZERO sharp bunny-ear spikes & ZERO rectangular corners!)
+        const float broad_env = std::exp(-std::pow((umed_d - 0.50f) / 0.36f, 2.0f));
+        const float lat_lobe = 0.011f * std::exp(-std::pow((umed_d - 0.31f) / 0.16f, 2.0f));
+        const float med_lobe = 0.005f * std::exp(-std::pow((umed_d - 0.70f) / 0.16f, 2.0f));
+        const float troch_top = 0.075f * broad_env + lat_lobe + med_lobe;
+        const float w_ant = smoothstepf(0.54f, 0.68f, uz_d) * smoothstepf(0.18f, 0.44f, nz)
+                          * smoothstepf(troch_top + 0.007f, troch_top - 0.009f, uy)
+                          * smoothstepf(0.11f, 0.22f, umed_d) * smoothstepf(0.89f, 0.78f, umed_d);
+        // Smooth parabolic posterior condylar caps strictly framing bare cortical Fossa intercondylaris!
+        const float post_lat = 0.082f * std::exp(-std::pow((umed_d - 0.24f) / 0.18f, 2.0f));
+        const float post_med = 0.084f * std::exp(-std::pow((umed_d - 0.76f) / 0.18f, 2.0f));
+        const float post_top = std::max(post_lat, post_med);
+        const float post_notch = smoothstepf(0.35f, 0.43f, umed_d) * smoothstepf(0.65f, 0.57f, umed_d);
+        const float w_post = smoothstepf(0.46f, 0.30f, uz_d) * smoothstepf(-0.14f, -0.40f, nz)
+                           * smoothstepf(post_top + 0.007f, post_top - 0.009f, uy) * (1.0f - post_notch);
         const float wd = w_lat_med * std::max({w_inf, w_ant, w_post});
-        if (wd > w_cart) { w_cart = wd; pad_m = 0.00052f; }
+        if (wd > w_cart) { w_cart = wd; pad_m = 0.00050f; }
       }
     } else if (is_humerus) {
       // 1. Caput humeri: full medial-superior-anterior dome clearly visible at shoulder joint just like Wikipedia!
@@ -2484,17 +2842,25 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
       w_cart = std::max(wp, wd);
       pad_m = 0.00035f;
     } else if (is_tibia) {
-      // 1. Proximal tibial plateau (visible superior hyaline rim at knee joint line!)
-      const float wp = smoothstepf(0.934f, 0.962f, uy) * smoothstepf(0.24f, 0.56f, ny)
-                     * smoothstepf(0.04f, 0.14f, umed_p) * smoothstepf(0.96f, 0.86f, umed_p);
+      // 1. Proximal tibial plateau: TWO distinct oval medial & lateral hyaline facets separated cleanly by the
+      //    bare cortical Intercondylar Eminence & anterior/posterior intercondylar areas (ZERO anterior-rim bleed!)
+      const float med_oval = smoothstepf(0.58f, 0.67f, umed_p) * smoothstepf(0.96f, 0.86f, umed_p);
+      const float lat_oval = smoothstepf(0.04f, 0.14f, umed_p) * smoothstepf(0.42f, 0.33f, umed_p);
+      const float wp = smoothstepf(0.946f, 0.970f, uy) * smoothstepf(0.42f, 0.70f, ny)
+                     * std::max(med_oval, lat_oval);
+      // Posterolateral PTFJ fibular facet under lateral tibial condyle overhang
+      const float w_ptfj = smoothstepf(0.905f, 0.928f, uy) * smoothstepf(0.958f, 0.940f, uy)
+                         * smoothstepf(0.24f, 0.10f, umed_p) * smoothstepf(0.42f, 0.24f, uz)
+                         * smoothstepf(0.15f, 0.45f, -n_med * 0.6f - ny * 0.6f - nz * 0.5f);
       // 2. Distal tibial plafond & medial malleolus lateral ankle facet
       const float wd = smoothstepf(0.056f, 0.032f, uy) * smoothstepf(-0.34f, -0.62f, ny);
-      w_cart = std::max(wp, wd);
-      pad_m = (wp >= wd) ? 0.00048f : 0.00038f;
+      w_cart = std::max({wp, w_ptfj, wd});
+      pad_m = (wp >= wd) ? 0.00046f : 0.00038f;
     } else if (is_fibula) {
-      // Distal lateral malleolus medial articular facet (ankle mortise!) + proximal tibiofibular facet
+      // Distal lateral malleolus medial articular facet (ankle mortise!) + oblique superior-medial PTFJ facet
       const float wd = smoothstepf(0.075f, 0.038f, uy) * smoothstepf(0.25f, 0.58f, n_med);
-      const float wp = smoothstepf(0.945f, 0.975f, uy) * smoothstepf(0.25f, 0.58f, n_med);
+      const float wp = smoothstepf(0.940f, 0.968f, uy) * smoothstepf(0.992f, 0.975f, uy)
+                     * smoothstepf(0.22f, 0.55f, n_med * 0.75f + ny * 0.55f);
       w_cart = std::max(wd, wp);
       pad_m = 0.00032f;
     } else if (is_talus) {
@@ -2530,9 +2896,10 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
       w_cart = smoothstepf(0.88f, 0.96f, uy) * smoothstepf(0.46f, 0.72f, uabs) * smoothstepf(0.22f, 0.56f, ny);
       pad_m = 0.00035f;
     } else if (is_patella) {
-      w_cart = smoothstepf(0.50f, 0.36f, uz) * smoothstepf(-0.22f, -0.48f, nz)
-             * smoothstepf(0.14f, 0.26f, uy) * smoothstepf(0.95f, 0.86f, uy);
-      pad_m = 0.00060f;
+      // Posterior upper 78% Wiberg medial & lateral hyaline articular facets (bare cortical inferior apex!)
+      w_cart = smoothstepf(0.46f, 0.30f, uz) * smoothstepf(-0.24f, -0.52f, nz)
+             * smoothstepf(0.20f, 0.32f, uy) * smoothstepf(0.95f, 0.86f, uy);
+      pad_m = 0.00058f;
     } else if (is_pelvis) {
       // Horseshoe-shaped Facies lunata inside Acetabulum with silky feathered labral margin
       const float dc_y = (uy - 0.37f) / 0.10f;

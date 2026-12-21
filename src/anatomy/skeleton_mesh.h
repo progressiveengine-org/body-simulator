@@ -181,6 +181,7 @@ enum class BoneIsolationTarget : uint32_t {
   CranialBaseCanals = 46u,         // Complete endocranial skull base (Anterior/Middle/Posterior fossae + 25+ canals)
   MolarCariesSpecimen = 47u,       // High-res multi-layer mandibular 1st molar (FDI 46) with ICDAS 1-6 caries & pulp/roots
   FemurProximalTrabecular = 48u,   // Proximal right femur with Wolff's law trabecular arches, Ward's triangle & nutrient canal
+  KneeJointRight = 49u,            // Articulated right knee complex (Femur + Patella + Medial/Lateral Menisci + Tibia + Fibula)
 };
 
 /// Synthesizes an isolated, origin-centered high-resolution 3D mesh for a single bone or region.

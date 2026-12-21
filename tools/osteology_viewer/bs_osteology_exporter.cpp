@@ -83,6 +83,7 @@ constexpr TargetEntry kTargets[] = {
     {"FemurRight",               bs::anatomy::BoneIsolationTarget::FemurRight,               4.0f},
     {"FemurProximalTrabecular",  bs::anatomy::BoneIsolationTarget::FemurProximalTrabecular,  2.2f},
     {"FemurRightOsteosarcoma",   bs::anatomy::BoneIsolationTarget::FemurRightOsteosarcoma,   3.6f},
+    {"KneeJointRight",           bs::anatomy::BoneIsolationTarget::KneeJointRight,           2.0f},
     {"PatellaRight",             bs::anatomy::BoneIsolationTarget::PatellaRight,             1.8f},
     {"TibiaRight",               bs::anatomy::BoneIsolationTarget::TibiaRight,               3.2f},
     {"FibulaRight",              bs::anatomy::BoneIsolationTarget::FibulaRight,              2.4f},

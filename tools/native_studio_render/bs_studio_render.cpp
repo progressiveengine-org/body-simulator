@@ -161,6 +161,11 @@ bs::anatomy::BoneIsolationTarget parse_target(const std::string& s) {
   if (s == "Mandible") return T::Mandible;
   if (s == "FemurRight") return T::FemurRight;
   if (s == "FemurProximalTrabecular") return T::FemurProximalTrabecular;
+  if (s == "KneeJointRight") return T::KneeJointRight;
+  if (s == "PatellaRight") return T::PatellaRight;
+  if (s == "TibiaRight") return T::TibiaRight;
+  if (s == "FibulaRight") return T::FibulaRight;
+  if (s == "LowerLegRight") return T::LowerLegRight;
   if (s == "HumerusRight") return T::HumerusRight;
   if (s == "PelvisSacrum") return T::PelvisSacrum;
   if (s == "ThoracicCage") return T::ThoracicCage;

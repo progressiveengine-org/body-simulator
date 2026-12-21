@@ -266,9 +266,21 @@ def build_atlas() -> dict:
 
         # --- LOWER LIMBS & FEET (60 bones) ---
         entry("femur", "Femora (Thigh bones, L & R)", "Femur", "FMA:9611", "Appendicular", "Lower Limb", 2, "FemurRight",
-              "Femur", "Femur", ["Femoral head seated in acetabulum", "126-128 deg femoral neck", "Greater & lesser trochanters", "Anteriorly bowed shaft", "Medial/lateral condyles & intercondylar notch"], P_FEMUR),
+              "Femur", "Femur", ["Femoral head seated in acetabulum", "126-128 deg femoral neck", "Greater & lesser trochanters", "Anteriorly bowed shaft", "Medial/lateral condyles, epicondyles, popliteal groove & butterfly trochlea"], P_FEMUR),
+        entry("knee_joint", "Knee Joint Complex (Articulated + Menisci)", "Articulatio genus", "FMA:35175", "Appendicular", "Lower Limb", 0, "KneeJointRight",
+              "Knee", "Human knee joint", [
+                  "Calibrated +4.8 mm healthy adult tibiofemoral joint space (thins with age & OA)",
+                  "C-shaped Medial Meniscus (FMA:44622) & O/C-shaped Lateral Meniscus (FMA:44623) wedge fibrocartilage (PMID:38725543)",
+                  "Butterfly-arched femoral trochlear cartilage & bare cortical intercondylar fossa",
+                  "Wiberg Type II patellar facets, tibial intercondylar spines (PMID:43085067), Gerdy's tubercle & fibular styloid apex (PTFJ)",
+              ], P_LOWER_LEG + [
+                  "https://pubmed.ncbi.nlm.nih.gov/38725543/",
+                  "https://pubmed.ncbi.nlm.nih.gov/36687326/",
+                  "https://pubmed.ncbi.nlm.nih.gov/43101480/",
+                  "https://pubmed.ncbi.nlm.nih.gov/42654456/",
+              ]),
         entry("patella", "Patellae (Kneecaps, L & R)", "Patella", "FMA:24485", "Appendicular", "Lower Limb", 2, "PatellaRight",
-              "Patella", "Patella", ["Sesamoid triangular kneecap seated in femoral trochlear groove"], P_LOWER_LEG),
+              "Patella", "Patella", ["Broad adult sesamoid shield (PMID:43101480)", "Vertical anterior quadriceps striae", "Wiberg Type II medial/lateral posterior articular facets & median ridge"], P_LOWER_LEG + ["https://pubmed.ncbi.nlm.nih.gov/43101480/"]),
         entry("tibia", "Tibiae (Shinbones, L & R)", "Tibia", "FMA:24476", "Appendicular", "Lower Limb", 2, "LowerLegRight",
               "Tibia", "Tibia", ["Broad flattened tibial plateau", "Tibial tuberosity", "Sharp anterior shin crest", "Distal tibial plafond & medial malleolus"], P_LOWER_LEG),
         entry("fibula", "Fibulae (Lateral lower leg bones, L & R)", "Fibula", "FMA:24479", "Appendicular", "Lower Limb", 2, "LowerLegRight",

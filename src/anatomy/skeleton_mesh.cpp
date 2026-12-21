@@ -726,6 +726,20 @@ ProceduralSkeleton build_isolated_bone(const BodyGenome& genome, BoneIsolationTa
                  {L.tibia_top_r.x + 0.058f * hs, L.tibia_top_r.y + 0.030f * hs, 0.048f * hs},
                  vx * 1.15f, [&](Vec3 p) { return eval_lower_leg_r_sdf(L, p); });
       break;
+    case BoneIsolationTarget::KneeJointRight:
+      add_single("FMA:9611", "femur_right_knee", BoneMaterialKind::CorticalBone, hu * 1.06f, 1u,
+                 {L.knee_r.x - 0.062f * hs, L.knee_r.y - 0.025f * hs, -0.062f * hs},
+                 {L.knee_r.x + 0.062f * hs, L.knee_r.y + 0.160f * hs,  0.068f * hs},
+                 vx * 1.15f, [&](Vec3 p) { return eval_femur_r_sdf(L, p); });
+      add_single("FMA:24485", "patella_right", BoneMaterialKind::CorticalBone, hu * 0.95f, 1u,
+                 {L.patella_r.x - 0.032f * hs, L.patella_r.y - 0.032f * hs, L.patella_r.z - 0.022f * hs},
+                 {L.patella_r.x + 0.032f * hs, L.patella_r.y + 0.032f * hs, L.patella_r.z + 0.022f * hs},
+                 std::min(vx, 0.0014f), [&](Vec3 p) { return eval_patella_r_sdf(L, p); });
+      add_single("FMA:24476", "lower_leg_right_knee", BoneMaterialKind::CorticalBone, hu * 1.04f, 2u,
+                 {L.knee_r.x - 0.062f * hs, L.knee_r.y - 0.175f * hs, -0.055f * hs},
+                 {L.knee_r.x + 0.062f * hs, L.tibia_top_r.y + 0.030f * hs, 0.055f * hs},
+                 vx * 1.15f, [&](Vec3 p) { return eval_lower_leg_r_sdf(L, p); });
+      break;
     case BoneIsolationTarget::FootRight26:
       add_single("FMA:9664", "foot_right_26bones", BoneMaterialKind::CorticalBone, hu * 0.96f, 26u,
                  {L.ankle_r.x - 0.062f * hs, L.floor_y - 0.015f * hs, L.ankle_r.z - 0.075f * hs},

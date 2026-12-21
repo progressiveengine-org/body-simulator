@@ -65,6 +65,13 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
     const std::unordered_map<std::string, const ProceduralBoneMesh*>& ct_bones,
     const BodyGenome& genome, bool left_side);
 
+/// Builds the adult Medial (C-shaped crescent) and Lateral (O/C-shaped ring) Fibrocartilage Knee Menisci
+/// (Meniscus medialis FMA:44622 & Meniscus lateralis FMA:44623, PMID:38725543 & PMID:36687326) anchored flush
+/// onto live CT tibial plateau condyles & cradled underneath the femoral condyles (fixed topology -> morph=1!).
+[[nodiscard]] ProceduralBoneMesh build_ct_anchored_knee_menisci(
+    const ProceduralBoneMesh& ct_femur, const ProceduralBoneMesh& ct_tibia,
+    const BodyGenome& genome, bool left_side);
+
 /// Builds all 20 hyaline costal cartilages (Rib1..10 L/R -> Sternum + costal arch) anchored to live CT thorax.
 [[nodiscard]] ProceduralBoneMesh build_ct_anchored_costal_cartilages(
     const std::unordered_map<std::string, const ProceduralBoneMesh*>& ct_bones,

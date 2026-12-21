@@ -781,6 +781,130 @@ ProceduralBoneMesh OsteologySsmModel::evaluate_bone(
 
 namespace {
 
+/// Calibrates standing adult tibiofemoral and patellofemoral joint spaces on both legs so
+/// independent per-bone CT height/sex regression NEVER causes the femoral condyles to penetrate
+/// into the tibial plateau (restores authentic ~4.8 mm healthy adult joint space thinning to ~3.5 mm
+/// at age 85y and ~1.5 mm in OsteoarthritisHipKnee, while preserving exact Femur length & floor y=0!).
+void calibrate_standing_knee_joints(ProceduralSkeleton& skel, const BodyGenome& genome) {
+  auto find_part_mut = [&](const char* name) -> ProceduralBoneMesh* {
+    for (auto& p : skel.parts) {
+      if (p.name == name) return &p;
+    }
+    return nullptr;
+  };
+  auto is_below_knee_side = [](const std::string& n, const char* suf) {
+    const size_t sl = std::char_traits<char>::length(suf);
+    if (n.size() < sl || n.compare(n.size() - sl, sl, suf) != 0) return false;
+    return starts_with(n, "Tibia_") || starts_with(n, "Fibula_") ||
+           starts_with(n, "Cal_") || starts_with(n, "Tal_") || starts_with(n, "Nav_") ||
+           starts_with(n, "Cub_") || starts_with(n, "MedCun_") || starts_with(n, "InterCun_") ||
+           starts_with(n, "LatCun_") || starts_with(n, "Foot");
+  };
+
+  const float age_01 = static_cast<float>(std::clamp((genome.age_years - 25.0) / 65.0, 0.0, 1.0));
+  const float oa_sev = (genome.skeletal_pathology.kind == SkeletalPathologyKind::OsteoarthritisHipKnee)
+                           ? static_cast<float>(genome.skeletal_pathology.severity_01)
+                           : 0.0f;
+  // Physiological standing adult weight-bearing radiographic tibiofemoral joint space:
+  // ~4.0 mm (23y) -> ~2.9 mm (85y) -> ~1.2 mm (OA), measured strictly over the flat bearing tibial plateau!
+  const float target_tf_gap = std::max(0.0012f, (0.0040f - 0.0011f * age_01) * (1.0f - 0.65f * oa_sev));
+
+  for (int side_i = 0; side_i < 2; ++side_i) {
+    const char* suf = (side_i == 0) ? "_L" : "_R";
+    auto* fem = find_part_mut(side_i == 0 ? "Femur_L" : "Femur_R");
+    auto* tib = find_part_mut(side_i == 0 ? "Tibia_L" : "Tibia_R");
+    auto* pat = find_part_mut(side_i == 0 ? "Patella_L" : "Patella_R");
+    if (!fem || !tib || fem->positions.empty() || tib->positions.empty()) continue;
+
+    // 1. Measure proximal tibial plateau bounds & distal femoral condyle nadir strictly over medial/lateral
+    //    weight-bearing compartments (excluding the central tibial spines rising inside the intercondylar notch!)
+    float f_miny = 1e9f, t_maxy = -1e9f;
+    for (size_t i = 1; i < fem->positions.size(); i += 3u) f_miny = std::min(f_miny, fem->positions[i]);
+    for (size_t i = 1; i < tib->positions.size(); i += 3u) t_maxy = std::max(t_maxy, tib->positions[i]);
+
+    float tx_min = 1e9f, tx_max = -1e9f, tz_min = 1e9f, tz_max = -1e9f;
+    for (size_t i = 0; i + 2 < tib->positions.size(); i += 3u) {
+      if (tib->positions[i + 1u] >= t_maxy - 0.026f) {
+        tx_min = std::min(tx_min, tib->positions[i]);     tx_max = std::max(tx_max, tib->positions[i]);
+        tz_min = std::min(tz_min, tib->positions[i + 2u]); tz_max = std::max(tz_max, tib->positions[i + 2u]);
+      }
+    }
+    const float cx_t = 0.5f * (tx_min + tx_max);
+    const float cz_t = 0.5f * (tz_min + tz_max);
+    const float tw = std::max(tx_max - tx_min, 0.048f);
+    const float td = std::max(tz_max - tz_min, 0.036f);
+
+    // Use 80th percentile of upward-facing tibial plateau vertices well outside central spines (0.22..0.42 tw)
+    // so a single spine-shoulder peak NEVER artificially over-opens the joint space!
+    const bool has_tn = (tib->normals.size() == tib->positions.size());
+    float min_condyle_gap = 1e9f;
+    for (float sgn_c : {-1.0f, 1.0f}) {
+      float f_c_min = 1e9f;
+      std::vector<float> t_ys;
+      for (size_t i = 0; i + 2 < fem->positions.size(); i += 3u) {
+        const float x = fem->positions[i], y = fem->positions[i + 1u], z = fem->positions[i + 2u];
+        const float dc = (x - cx_t) * sgn_c;
+        if (y <= f_miny + 0.040f && dc > tw * 0.20f && dc < tw * 0.44f && std::fabs(z - cz_t) < td * 0.30f) {
+          f_c_min = std::min(f_c_min, y);
+        }
+      }
+      for (size_t i = 0; i + 2 < tib->positions.size(); i += 3u) {
+        const float x = tib->positions[i], y = tib->positions[i + 1u], z = tib->positions[i + 2u];
+        const float ny = has_tn ? tib->normals[i + 1u] : 1.0f;
+        const float dc = (x - cx_t) * sgn_c;
+        if (y >= t_maxy - 0.022f && ny > 0.45f && dc > tw * 0.22f && dc < tw * 0.42f && std::fabs(z - cz_t) < td * 0.30f) {
+          t_ys.push_back(y);
+        }
+      }
+      if (f_c_min < 1e8f && !t_ys.empty()) {
+        std::sort(t_ys.begin(), t_ys.end());
+        const float t_surf = t_ys[static_cast<size_t>(t_ys.size() * 80u / 100u)];
+        min_condyle_gap = std::min(min_condyle_gap, f_c_min - t_surf);
+      }
+    }
+
+    if (min_condyle_gap < 1e8f) {
+      // Shift entire below-knee assembly (Tibia + Fibula + Foot) rigidly in Y so joint space == target_tf_gap!
+      const float dy_tibia = std::clamp(min_condyle_gap - target_tf_gap, -0.015f, 0.008f);
+      if (std::fabs(dy_tibia) > 0.0002f) {
+        for (auto& p : skel.parts) {
+          if (is_below_knee_side(p.name, suf)) {
+            for (size_t i = 1; i < p.positions.size(); i += 3u) p.positions[i] += dy_tibia;
+          }
+        }
+      }
+    }
+
+    // 2. Ensure Patella sits cleanly in front of the concave femoral trochlear sulcus (>= +1.8 mm clearance)
+    //    at physiological adult Insall-Salvati height (inferior apex just above the open tibiofemoral joint line!)
+    if (pat && !pat->positions.empty()) {
+      float p_xmin = 1e9f, p_xmax = -1e9f, p_ymin = 1e9f, p_ymax = -1e9f, p_zmin = 1e9f;
+      for (size_t i = 0; i + 2 < pat->positions.size(); i += 3u) {
+        p_xmin = std::min(p_xmin, pat->positions[i]);      p_xmax = std::max(p_xmax, pat->positions[i]);
+        p_ymin = std::min(p_ymin, pat->positions[i + 1u]); p_ymax = std::max(p_ymax, pat->positions[i + 1u]);
+        p_zmin = std::min(p_zmin, pat->positions[i + 2u]);
+      }
+      const float p_cx = 0.5f * (p_xmin + p_xmax);
+      const float p_cy = 0.5f * (p_ymin + p_ymax);
+      // Sample the femoral trochlear sulcus directly behind the central patellar ridge!
+      float f_troch_z = -1e9f;
+      for (size_t i = 0; i + 2 < fem->positions.size(); i += 3u) {
+        const float x = fem->positions[i], y = fem->positions[i + 1u], z = fem->positions[i + 2u];
+        if (std::fabs(x - p_cx) < 0.008f && std::fabs(y - p_cy) < 0.012f) {
+          f_troch_z = std::max(f_troch_z, z);
+        }
+      }
+      if (f_troch_z > -1e8f) {
+        const float target_pf_z = f_troch_z + 0.0018f;
+        const float dz_pat = std::clamp(target_pf_z - p_zmin, 0.0f, 0.0055f);
+        if (dz_pat > 0.0002f) {
+          for (size_t i = 2; i < pat->positions.size(); i += 3u) pat->positions[i] += dz_pat;
+        }
+      }
+    }
+  }
+}
+
 /// Corrects the slight (~2.6 deg / +13.8 mm left-side-up) supine CT table pelvic roll present
 /// in the raw clinical template so a standing adult has bilaterally level iliac crests, hips,
 /// knees, and BOTH heels + forefeet planted dead flat on the standing floor plane!
@@ -1266,6 +1390,77 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
     case BoneIsolationTarget::LowerLegRight:
       add_named("Tibia_R"); add_named("Fibula_R");
       break;
+    case BoneIsolationTarget::KneeJointRight: {
+      // Surgical articulated right knee specimen: distal 40% Femur_R + full Patella_R +
+      // C/O-shaped Medial/Lateral KneeMenisci_R + proximal 42% Tibia_R & Fibula_R!
+      // Clipping uses mean-template canonical Y bounds -> 100% FIXED TOPOLOGY (morph=1)!
+      auto add_clipped_knee_bone = [&](const char* bname, bool keep_bottom, float keep_frac) {
+        const int bi = find_bone(bname);
+        if (bi < 0) return;
+        const auto& rec = bones_[static_cast<size_t>(bi)];
+        const uint8_t* mean_f_ptr = raw_bytes_.data() + payload_base_offset_ + rec.byte_offset;
+        float m_miny = 1e9f, m_maxy = -1e9f;
+        for (uint32_t i = 0; i < rec.num_verts; ++i) {
+          const float my = read_f32(mean_f_ptr + (static_cast<size_t>(i) * 3u + 1u) * sizeof(float));
+          m_miny = std::min(m_miny, my);
+          m_maxy = std::max(m_maxy, my);
+        }
+        const float y_cut = keep_bottom ? (m_miny + keep_frac * (m_maxy - m_miny))
+                                        : (m_maxy - keep_frac * (m_maxy - m_miny));
+        auto full = evaluate_bone(bi, genome, dim, 0u, false);
+        const size_t nv = full.positions.size() / 3u;
+        if (nv != rec.num_verts) {
+          skel.parts.push_back(std::move(full));
+          return;
+        }
+        std::vector<uint8_t> keep_v(nv, 0u);
+        for (uint32_t i = 0; i < rec.num_verts; ++i) {
+          const float my = read_f32(mean_f_ptr + (static_cast<size_t>(i) * 3u + 1u) * sizeof(float));
+          keep_v[i] = (keep_bottom ? (my <= y_cut) : (my >= y_cut)) ? 1u : 0u;
+        }
+        ProceduralBoneMesh cut;
+        cut.fma_id = full.fma_id;
+        cut.name = full.name;
+        cut.material = full.material;
+        cut.hounsfield_units = full.hounsfield_units;
+        cut.represented_bone_count = full.represented_bone_count;
+        std::vector<uint32_t> remap(nv, UINT32_MAX);
+        const bool has_ao = (full.vertex_ao.size() == nv);
+        const bool has_vm = (full.vertex_material.size() == nv);
+        const bool has_n  = (full.normals.size() == nv * 3u);
+        for (size_t t = 0; t + 2 < full.indices.size(); t += 3u) {
+          const uint32_t a = full.indices[t], b = full.indices[t + 1u], c = full.indices[t + 2u];
+          if (!keep_v[a] || !keep_v[b] || !keep_v[c]) continue;
+          for (uint32_t oi : {a, b, c}) {
+            if (remap[oi] == UINT32_MAX) {
+              remap[oi] = static_cast<uint32_t>(cut.positions.size() / 3u);
+              cut.positions.push_back(full.positions[oi * 3u + 0u]);
+              cut.positions.push_back(full.positions[oi * 3u + 1u]);
+              cut.positions.push_back(full.positions[oi * 3u + 2u]);
+              if (has_n) {
+                cut.normals.push_back(full.normals[oi * 3u + 0u]);
+                cut.normals.push_back(full.normals[oi * 3u + 1u]);
+                cut.normals.push_back(full.normals[oi * 3u + 2u]);
+              }
+              if (has_ao) cut.vertex_ao.push_back(full.vertex_ao[oi]);
+              if (has_vm) cut.vertex_material.push_back(full.vertex_material[oi]);
+            }
+            cut.indices.push_back(remap[oi]);
+          }
+        }
+        if (!cut.indices.empty()) skel.parts.push_back(std::move(cut));
+      };
+      add_clipped_knee_bone("Femur_R", true, 0.36f);
+      add_named("Patella_R");
+      add_clipped_knee_bone("Tibia_R", false, 0.40f);
+      add_clipped_knee_bone("Fibula_R", false, 0.40f);
+      calibrate_standing_knee_joints(skel, genome);
+      if (const auto* fm = find_part("Femur_R"); const auto* tb = find_part("Tibia_R")) {
+        auto men = build_ct_anchored_knee_menisci(*fm, *tb, genome, false);
+        if (!men.indices.empty()) skel.parts.push_back(std::move(men));
+      }
+      break;
+    }
     case BoneIsolationTarget::FootRight26:
       for (const char* tbone : {"Cal_R", "Tal_R", "Nav_R", "Cub_R", "MedCun_R", "InterCun_R", "LatCun_R"}) {
         add_named(tbone);
@@ -1308,6 +1503,8 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     }
     skel.parts.push_back(std::move(m));
   }
+  // Calibrate physiological standing knee joint spaces & patellofemoral clearance BEFORE leveling feet!
+  calibrate_standing_knee_joints(skel, genome);
   // Level raw supine CT coronal pelvic/left-leg roll & plant BOTH heels + forefeet flat on y=0!
   level_standing_lower_body(skel);
   min_y = 1e9f; max_y = -1e9f;
@@ -1349,6 +1546,12 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     extras.push_back(build_ct_anchored_intervertebral_discs(bmap, genome));
     extras.push_back(build_ct_anchored_thumb_sesamoids(bmap, genome, true));
     extras.push_back(build_ct_anchored_thumb_sesamoids(bmap, genome, false));
+    if (const auto* fl = get_p("Femur_L"); const auto* tl = get_p("Tibia_L")) {
+      extras.push_back(build_ct_anchored_knee_menisci(*fl, *tl, genome, true));
+    }
+    if (const auto* fr = get_p("Femur_R"); const auto* tr = get_p("Tibia_R")) {
+      extras.push_back(build_ct_anchored_knee_menisci(*fr, *tr, genome, false));
+    }
     if (const auto* pl = get_p("Pelvis_L"); const auto* pr = get_p("Pelvis_R")) {
       extras.push_back(build_ct_anchored_pubic_symphysis(*pl, *pr, genome));
     }

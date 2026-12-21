@@ -2571,7 +2571,24 @@
       worldPivots.push(transformPt(hier.outM[i], pivots[i]));
     }
     for (let s = 0; s < 12; ++s) spinePacked.set(hier.outS[s], s * 16);
-    return { packed, spinePacked, spineMats: hier.outS, spineBounds, spineZ, mats, worldPivots };
+
+    // Biomechanical Patellofemoral Tracking (PMID:42573721): during knee flexion (0..145 deg),
+    // the patella glides ~62% of the tibial flexion arc around the distal femoral trochlear axis!
+    const buildPatellaMat = (jThigh, jKnee) => {
+      const flexDeg = effEuler[jKnee][0] || 0;
+      if (Math.abs(flexDeg) < 0.25) return hier.outM[jThigh];
+      const pk = pivots[jKnee];
+      const rad = flexDeg * DEG2RAD;
+      const clearZ = 0.0024 * Math.sin(Math.min(Math.PI, Math.max(0, rad)));
+      const locP = mat4Mul(
+        mat4Trans(pk[0], pk[1], pk[2] + clearZ),
+        mat4Mul(mat4EulerXYZ(flexDeg * 0.62, 0, 0), mat4Trans(-pk[0], -pk[1], -pk[2]))
+      );
+      return mat4Mul(hier.outM[jThigh], locP);
+    };
+    const patMats = [buildPatellaMat(14, 16), buildPatellaMat(15, 17)];
+    const patActive = (Math.abs(effEuler[16][0] || 0) >= 0.25) || (Math.abs(effEuler[17][0] || 0) >= 0.25);
+    return { packed, spinePacked, spineMats: hier.outS, spineBounds, spineZ, mats, patMats, patActive, worldPivots };
   }
 
   function applyPosePreset(name) {
@@ -2645,6 +2662,10 @@
     if (n === "Jaw") return { title: "Mandible (Lower Jaw)", group: "Craniofacial / TMJ", atlasKey: "Mandible", atlasId: "mandible", isTooth: false, isJaw: true };
     if (n === "Head") return { title: "Cranium (Neurocranium & Face)", group: "Skull Vault & Base", atlasKey: "CranialBaseCanals", atlasId: "cranial_base_canals", isTooth: false, isJaw: false };
     if (n === "Femur_R" || n === "Femur_L") return { title: n === "Femur_R" ? "Right Femur" : "Left Femur", group: "Lower Limb", atlasKey: "FemurProximalTrabecular", atlasId: "femur_proximal_trabecular", isTooth: false, isJaw: false };
+    if (n === "Patella_R" || n === "Patella_L") return { title: n === "Patella_R" ? "Right Patella (Kneecap)" : "Left Patella (Kneecap)", group: "Knee Joint / Sesamoid", atlasKey: "KneeJointRight", atlasId: "knee_joint", isTooth: false, isJaw: false };
+    if (n === "KneeMenisci_R" || n === "KneeMenisci_L") return { title: n === "KneeMenisci_R" ? "Right Medial & Lateral Menisci" : "Left Medial & Lateral Menisci", group: "Knee Joint Fibrocartilage", atlasKey: "KneeJointRight", atlasId: "knee_joint", isTooth: false, isJaw: false };
+    if (n === "Tibia_R" || n === "Tibia_L") return { title: n === "Tibia_R" ? "Right Tibia (Shinbone)" : "Left Tibia (Shinbone)", group: "Lower Limb / Knee Joint", atlasKey: "KneeJointRight", atlasId: "knee_joint", isTooth: false, isJaw: false };
+    if (n === "Fibula_R" || n === "Fibula_L") return { title: n === "Fibula_R" ? "Right Fibula (Head & Styloid)" : "Left Fibula (Head & Styloid)", group: "Lower Limb / PTFJ", atlasKey: "KneeJointRight", atlasId: "knee_joint", isTooth: false, isJaw: false };
     if (n === "Pelvis_R" || n === "Pelvis_L") return { title: n === "Pelvis_R" ? "Right Os Coxae (Hip Bone)" : "Left Os Coxae (Hip Bone)", group: "Pelvic Girdle", atlasKey: "PelvisSacrum", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n === "Sacrum") return { title: "Sacrum (S1-S5)", group: "Pelvic / Axial", atlasKey: "SacrumCoccyx", atlasId: "sacrum", isTooth: false, isJaw: false };
     if (n === "CoccyxCo1ToCo4") return { title: "Coccyx (Co1-Co4)", group: "Tailbone", atlasKey: "Coccyx", atlasId: "coccyx", isTooth: false, isJaw: false };
@@ -2690,7 +2711,9 @@
         if (m.rigged) {
           const j = Math.round(m.jid[i]);
           let mat = jm[j];
-          if (useSpline && (j === 1 || j === 2 || j === 3)) {
+          if (state.lastPatMats && pt.name === "Patella_L") mat = state.lastPatMats[0];
+          else if (state.lastPatMats && pt.name === "Patella_R") mat = state.lastPatMats[1];
+          else if (useSpline && (j === 1 || j === 2 || j === 3)) {
             let yEff = y;
             if (j === 2 && z > sz + 0.015) yEff += Math.max(0, Math.min(0.085, (z - sz) * 0.28));
             let sf = 0;
@@ -4478,30 +4501,45 @@
       const lightEye = [keyDir[0] * 3.4, keyDir[1] * 3.4, keyDir[2] * 3.4];
       const lightVP = mat4Mul(mat4Ortho(shadowHalf, 1.0, 0.5, 6.8), mat4LookAt(lightEye, [0, 0, 0], [0, 1, 0]));
 
-      // Shared draw helper honoring hidden parts + skinned Osteosarcoma overlay
-      const emitMeshTriangles = (tumorOv) => {
+      // Shared draw helper honoring hidden parts, biomechanical Patellar tracking, + skinned Osteosarcoma overlay
+      const emitMeshTriangles = (tumorOv, rigData, jointMatLoc) => {
         gl.bindVertexArray(m.vao);
-        if (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1) {
+        const needPatSplit = Boolean(m.rigged && rigData && rigData.patActive && jointMatLoc && m.parts && m.parts.length > 1);
+        if (!needPatSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
+          const flushRun = () => {
+            if (runCount > 0) {
+              gl.drawElements(gl.TRIANGLES, runCount, gl.UNSIGNED_INT, runStart * 4);
+              runStart = -1; runCount = 0;
+            }
+          };
+          const patPacked = needPatSplit ? new Float32Array(rigData.packed) : null;
           for (let pi = 0; pi < m.parts.length; ++pi) {
             const pt = m.parts[pi];
             if (state.hiddenParts.has(pt.name)) {
-              if (runCount > 0) {
-                gl.drawElements(gl.TRIANGLES, runCount, gl.UNSIGNED_INT, runStart * 4);
-                runStart = -1; runCount = 0;
-              }
-            } else {
-              if (runStart < 0) { runStart = pt.iStart; runCount = pt.iCount; }
-              else if (pt.iStart === runStart + runCount) { runCount += pt.iCount; }
-              else {
-                gl.drawElements(gl.TRIANGLES, runCount, gl.UNSIGNED_INT, runStart * 4);
-                runStart = pt.iStart; runCount = pt.iCount;
-              }
+              flushRun();
+              continue;
+            }
+            if (needPatSplit && (pt.name === "Patella_L" || pt.name === "Patella_R")) {
+              flushRun();
+              const isL = (pt.name === "Patella_L");
+              patPacked.set(isL ? rigData.patMats[0] : rigData.patMats[1], (isL ? 14 : 15) * 16);
+              gl.uniformMatrix4fv(jointMatLoc, false, patPacked);
+              gl.drawElements(gl.TRIANGLES, pt.iCount, gl.UNSIGNED_INT, pt.iStart * 4);
+              patPacked.set(isL ? rigData.mats[14] : rigData.mats[15], (isL ? 14 : 15) * 16);
+              gl.uniformMatrix4fv(jointMatLoc, false, rigData.packed);
+              continue;
+            }
+            if (runStart < 0) { runStart = pt.iStart; runCount = pt.iCount; }
+            else if (pt.iStart === runStart + runCount) { runCount += pt.iCount; }
+            else {
+              flushRun();
+              runStart = pt.iStart; runCount = pt.iCount;
             }
           }
-          if (runCount > 0) gl.drawElements(gl.TRIANGLES, runCount, gl.UNSIGNED_INT, runStart * 4);
+          flushRun();
         }
         if (tumorOv) {
           gl.bindVertexArray(tumorOv.vao);
@@ -4558,7 +4596,7 @@
           gl.uniform1f(sLoc.uSpineZ, inst.rigData.spineZ);
           gl.uniform1f(sLoc.uSexMorph, inst.sxMorph);
           gl.uniform3f(sLoc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
-          emitMeshTriangles(inst.tumorOv);
+          emitMeshTriangles(inst.tumorOv, inst.rigData, sLoc.uJointMats);
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.colorMask(true, true, true, true);
@@ -4661,6 +4699,7 @@
       for (const inst of instances) {
         state.lastModel = inst.model;
         state.lastJointMats = inst.rigData.mats;
+        state.lastPatMats = inst.rigData.patMats || null;
         state.lastSpineMats = inst.rigData.spineMats || null;
         state.lastSpineBounds = inst.rigData.spineBounds || null;
         state.lastSpineZ = inst.rigData.spineZ || 0;
@@ -4679,7 +4718,7 @@
           const hcz = m.headCtrF[2]*(1-sxm) + m.headCtrM[2]*sxm;
           gl.uniform3f(loc.uHeadCenter, hcx, hcy, hcz);
         }
-        emitMeshTriangles(inst.tumorOv);
+        emitMeshTriangles(inst.tumorOv, inst.rigData, loc.uJointMats);
       }
 
       // ---- PASS 3 & 4: Dual-Scale SSAO + Bilateral Blur + Optical Bloom + AgX Filmic Composite + FXAA ----
@@ -4941,7 +4980,7 @@
       if (hud) {
         const mb = (loaded / 1048576).toFixed(1);
         const totStr = total > 0 ? ` / ${(total / 1048576).toFixed(1)} MiB (${Math.min(100, Math.round(loaded * 100 / total))}%)` : " MiB";
-        hud.innerHTML = `<strong>Loading 49 CT Osteology Views...</strong> ${mb}${totStr}`;
+        hud.innerHTML = `<strong>Loading 50 CT Osteology Views...</strong> ${mb}${totStr}`;
       }
     }
     const buf = await new Blob(chunks).arrayBuffer();
@@ -4949,7 +4988,7 @@
     const isGzipBytes = (magic.length === 2 && magic[0] === 0x1f && magic[1] === 0x8b);
     if (isGzip || isGzipBytes) {
       if (!isGzipBytes) return buf;
-      if (hud) hud.innerHTML = `<strong>Decompressing 49 CT Osteology Views...</strong>`;
+      if (hud) hud.innerHTML = `<strong>Decompressing 50 CT Osteology Views...</strong>`;
       const ds = new DecompressionStream("gzip");
       return await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
     }
@@ -4958,7 +4997,7 @@
 
   async function init() {
     try {
-      const vq = "?v=19";
+      const vq = "?v=20";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

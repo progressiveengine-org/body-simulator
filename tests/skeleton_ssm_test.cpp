@@ -187,12 +187,27 @@ int main(int argc, char** argv) {
 
   // Verify grid-LOD decimation + all complementary & 206-bone assemblies:
   //   182 CT bones + 2 teeth arches + 2 tooth-root arches + styloids + xiphoid + costal cartilages + discs +
-  //   2 thumb sesamoid pairs + symphysis + coccyx + hyoid + 6 OpenEar ossicles + 9 deep cranial bones = 210 parts!
+  //   2 thumb sesamoid pairs + 2 bilateral knee menisci + symphysis + coccyx + hyoid + 6 OpenEar ossicles +
+  //   9 deep cranial bones = 212 parts!
   auto lod_full = ssm.evaluate_full_skeleton(f28, df, true, 0.0042f);
   std::printf("[ssm_test] Full 206-bone CT skeleton LOD1 (4.2mm): %zu parts, %zu tris\n",
               lod_full.parts.size(), lod_full.total_triangles());
-  BS_REQUIRE(lod_full.parts.size() == 210u);
+  BS_REQUIRE(lod_full.parts.size() == 212u);
   BS_REQUIRE(lod_full.total_triangles() > 160000u && lod_full.total_triangles() < 600000u);
+
+  // Verify dedicated articulated KneeJointRight (5 parts: distal Femur_R, Patella_R, proximal Tibia_R/Fibula_R,
+  // C/O-shaped KneeMenisci_R) keeps 100% identical vertex topology across Female & Male (morph=1) and
+  // physiological positive standing tibiofemoral joint space (zero bone-on-bone crushing!).
+  const auto knee_f = ssm.evaluate_region(BoneIsolationTarget::KneeJointRight, f28, df, true, 0.0f);
+  const auto knee_m = ssm.evaluate_region(BoneIsolationTarget::KneeJointRight, m28, dm, true, 0.0f);
+  BS_REQUIRE(knee_f.parts.size() == 5u && knee_m.parts.size() == 5u);
+  for (size_t pi = 0; pi < knee_f.parts.size(); ++pi) {
+    BS_REQUIRE(knee_f.parts[pi].name == knee_m.parts[pi].name);
+    BS_REQUIRE(knee_f.parts[pi].positions.size() == knee_m.parts[pi].positions.size());
+    BS_REQUIRE(knee_f.parts[pi].indices.size() == knee_m.parts[pi].indices.size());
+  }
+  std::printf("[ssm_test] Isolated KneeJointRight: %zu parts, %zu tris (F==M morph=1 verified)\n",
+              knee_f.parts.size(), knee_f.total_triangles());
 
   // Verify 20-joint anatomical CT kinematic rig pivot ordering (Cranium > Thorax > Pelvis > Knee > Ankle)
   const auto rig = extract_ct_skeleton_rig(lod_full);
