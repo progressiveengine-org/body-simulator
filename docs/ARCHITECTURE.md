@@ -320,6 +320,24 @@ Every simulated adult body carries a physiologically grounded afferent sensory l
    - **Visceral Interoception & Special Senses**: Hollow-organ stretch receptors (bladder/bowel/uterus/stomach, Section 3.6 Regime A), arterial baro-/chemoreceptors (`pO2/pCO2/pH`), tympanic/cochlear acoustics (`pe_audio`), and olfactory/gustatory chemical sampling.
    - **Dermatomal Mapping & Pathology**: Routes peripheral afferents through anatomical peripheral nerves and spinal dermatomes (`C2-S5`), allowing clinical simulation of carpal tunnel median-nerve numbness, radicular disc-herniation sensory loss, diabetic stocking-glove neuropathy, and pupillary reflex defects (e.g., RAPD), with live sensory activation overlays.
 
+### 3.19 True Mass-Inertia Continuum Mechanics, Pathology Affinity Maps, Surface Deposits/Washing & Consumer-Hardware Adaptive Compute LOD
+To keep physical trauma, running dynamics, dermatological hygiene, and long-horizon simulation both scientifically faithful and runnable on mainstream consumer hardware:
+
+1. **Physical Tissue Mass, Density & Inertial Coupling (`pe_physics`)**:
+   - Every finite element, organ compartment, fluid volume, and skeletal segment carries true physical density (`rho`, kg/m^3: cortical bone ~1900, muscle ~1060, viscera ~1050, adipose ~920, inflated lung ~250-600, fluids ~1000-1060), yielding exact body weight, center of mass, and `F = m*a` soft-tissue inertia during running, jumping, impacts, or external crushing loads.
+   - Heavy localized external loads (e.g., full adult body weight pressing onto a supine abdomen) physically compress the abdominal wall, displace bowel loops, spike intra-abdominal pressure (`IAP` in Section 3.6 Regime A — compressing the bladder, vena cava, and upward against the diaphragm), and trigger Section 3.5 contusion/rupture metrics on solid/hollow organs.
+2. **Anatomical Pathology Affinity & Smart Placement (`PathologyAffinityValidator`)**:
+   - Every disease/infection entity in the ontology carries an anatomical tissue/region affinity map (`[0.0 = biologically impossible, 0.01-0.2 = rare/atypical, 0.5-1.0 = classic niche]`) coupled to local skin microclimate (moisture, sebum, occlusion, pH, hair-follicle density, dermatome boundaries).
+   - When placing a condition (e.g., dermatophyte fungal infection, candidiasis, herpes zoster, acne, pressure ulcer), the UI highlights feasibility/probability directly over the 3D body and prevents or flags anatomically impossible placements while allowing microbial spread along realistic microclimates.
+3. **Surface Deposits, Desquamation, Biofilms & Surfactant Washing (`SurfaceDepositAtlas`)**:
+   - Lightweight UV-space 2D surface-density fields (`g/m^2` + adhesion energy) track external dirt/dust/oil, sweat salts, sebum, epidermal desquamation/dandruff, and physiological fold secretions (`BS_EDITION=FULL` for pelvic folds), modulating PBR roughness/albedo (`pe_gi`), friction, sensory cues, and local irritation/infection risk over time.
+   - During washing/showering, fluid wall shear stress (`pe_fluids`) strips water-soluble deposits while soap/surfactants reduce lipophilic adhesion energy so sebum, oils, dirt, and flakes dissolve and rinse away dynamically.
+4. **Three-Tier Consumer-Hardware Adaptive Compute LOD (`ConsumerComputeLOD`)**:
+   - Ensures baseline real-time usability on mainstream laptops/desktops (integrated Vulkan/WebGPU GPUs and mid-range discrete GPUs) without sacrificing scientific depth:
+     - **Background / Real-Time Mode (60 FPS target)**: UV-space surface deposit PDEs, 0D/1D organ models, coarse-to-medium XPBD soft-tissue cages with normal/displacement detail, sparse guide-strand hair, and `1-2 spp` `pe_gi` with temporal denoising.
+     - **Active Contact Hero Focus (`LOD0`)**: Spatially refines FEM/XPBD and `pe_fluids` domains strictly around active interaction zones (contact footprint, incision, wet region) while keeping distant body regions lightweight.
+     - **Millisecond Forensic Slow-Motion Mode**: When scrubbing or replaying acute millisecond events on the timeline (Section 3.16), reallocates full GPU compute budget to sub-millimeter tissue rupture, fluid jets, and spectral optics in the inspected region.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence
