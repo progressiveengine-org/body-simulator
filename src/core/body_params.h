@@ -114,6 +114,27 @@ enum class HairCurlClass : uint8_t {
   Type4A = 9, Type4B = 10, Type4C = 11,
 };
 
+/// Structural, neoplastic, metabolic, inflammatory, and degenerative adult skeletal pathologies.
+/// Evaluated in C++26 across 3D CT geometry, X-Ray attenuation, slice cross-sections, and RNEA loads.
+enum class SkeletalPathologyKind : uint8_t {
+  Healthy = 0,
+  OsteosarcomaDistalFemur = 1,    // Primary malignant bone cancer (distal femur: sunburst spicules + Codman triangle)
+  OsteosarcomaProximalTibia = 2,  // Primary malignant bone cancer (proximal tibia metaphysis)
+  MultipleMyelomaLytic = 3,       // Punched-out osteolytic lesions ("raindrop skull", spine, pelvis, femora)
+  OsteoporosisSevere = 4,         // Systemic bone loss (WHO T-score <= -2.5), cortical thinning, thoracic wedge fractures
+  AdultScoliosis = 5,             // 3D coronal Cobb curve + coupled axial vertebral rotation & rib hump
+  AnkylosingSpondylitis = 6,      // "Bamboo spine" marginal syndesmophyte fusion + SI ankylosis + rigid ROM
+  OsteoarthritisHipKnee = 7,      // Marginal periarticular osteophytes, subchondral sclerosis & joint space narrowing
+  PagetsDiseaseTibia = 8,         // Anterior-lateral "saber shin" tibial bowing & hypertrophic mosaic cortex
+};
+
+struct SkeletalPathologySpec {
+  SkeletalPathologyKind kind = SkeletalPathologyKind::Healthy;
+  double severity_01 = 0.0;       // [0.0, 1.0] clinical stage / structural progression
+  double cobb_angle_deg = 0.0;    // [0.0, 65.0] coronal Cobb angle for AdultScoliosis
+  bool bilateral = false;         // Optional bilateral involvement (e.g., OA, Myeloma, Paget's)
+};
+
 /// Systemic extracellular matrix (ECM) protein modifiers (1.0 = healthy adult baseline).
 /// Lowering specific components mechanistically drives connective tissue dysplasias
 /// (Marfan, Ehlers-Danlos spectrum, Osteogenesis Imperfecta) and aging elastosis.
@@ -183,6 +204,7 @@ struct BodyGenome {
   ECMMaterialProfile ecm{};
   MetabolicCatabolicProfile metabolic{};
   PhysiologicalState physiology{};
+  SkeletalPathologySpec skeletal_pathology{};
 };
 
 /// Resolves requested clothing preset under active compile-time edition rules.

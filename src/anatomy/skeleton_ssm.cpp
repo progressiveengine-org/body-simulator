@@ -3,6 +3,7 @@
 #include "anatomy/skeleton_complementary.h"
 #include "anatomy/skeleton_cranium22.h"
 #include "anatomy/skeleton_ossicles.h"
+#include "anatomy/skeleton_pathology.h"
 
 #include <algorithm>
 #include <cmath>
@@ -167,16 +168,25 @@ bool starts_with(const std::string& s, const char* prefix) {
 
 struct CellKey {
   int32_t x, y, z;
-  bool operator==(const CellKey& o) const noexcept { return x == o.x && y == o.y && z == o.z; }
+  int8_t nb;  // Dominant-axis signed normal bucket (0..5) preventing opposite-wall merging on thin bones!
+  bool operator==(const CellKey& o) const noexcept { return x == o.x && y == o.y && z == o.z && nb == o.nb; }
 };
 struct CellKeyHash {
   size_t operator()(const CellKey& k) const noexcept {
     uint64_t h = static_cast<uint64_t>(static_cast<uint32_t>(k.x)) * 73856093ull;
     h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.y)) * 19349663ull;
     h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.z)) * 83492791ull;
+    h ^= static_cast<uint64_t>(static_cast<uint8_t>(k.nb)) * 2654435761ull;
     return static_cast<size_t>(h);
   }
 };
+
+inline int8_t normal_bucket_6(float nx, float ny, float nz) noexcept {
+  const float ax = std::fabs(nx), ay = std::fabs(ny), az = std::fabs(nz);
+  if (ax >= ay && ax >= az) return (nx >= 0.0f) ? 0 : 1;
+  if (ay >= ax && ay >= az) return (ny >= 0.0f) ? 2 : 3;
+  return (nz >= 0.0f) ? 4 : 5;
+}
 
 }  // namespace
 
@@ -184,6 +194,7 @@ ProceduralBoneMesh decimate_bone_mesh_grid(const ProceduralBoneMesh& src, float 
   if (cell_size_m <= 1e-5f || src.positions.empty() || src.indices.size() < 300u) return src;
   const size_t nv = src.positions.size() / 3u;
   const float inv = 1.0f / cell_size_m;
+  const bool has_norm = (src.normals.size() == nv * 3u);
 
   std::unordered_map<CellKey, uint32_t, CellKeyHash> cell_to_new;
   cell_to_new.reserve(nv / 2u + 16u);
@@ -196,10 +207,14 @@ ProceduralBoneMesh decimate_bone_mesh_grid(const ProceduralBoneMesh& src, float 
     const float px = src.positions[i * 3u + 0u];
     const float py = src.positions[i * 3u + 1u];
     const float pz = src.positions[i * 3u + 2u];
+    const int8_t nb = has_norm
+                          ? normal_bucket_6(src.normals[i * 3u], src.normals[i * 3u + 1u], src.normals[i * 3u + 2u])
+                          : 0;
     const CellKey ck{
         static_cast<int32_t>(std::floor(px * inv)),
         static_cast<int32_t>(std::floor(py * inv)),
         static_cast<int32_t>(std::floor(pz * inv)),
+        nb,
     };
     auto it = cell_to_new.find(ck);
     uint32_t nid = 0u;
@@ -245,10 +260,26 @@ ProceduralBoneMesh decimate_bone_mesh_grid(const ProceduralBoneMesh& src, float 
   dst.indices.reserve(src.indices.size());
   const size_t nt = src.indices.size() / 3u;
   for (size_t t = 0; t < nt; ++t) {
-    const uint32_t a = remap[src.indices[t * 3u + 0u]];
-    const uint32_t b = remap[src.indices[t * 3u + 1u]];
-    const uint32_t c = remap[src.indices[t * 3u + 2u]];
+    const uint32_t oi0 = src.indices[t * 3u + 0u];
+    const uint32_t oi1 = src.indices[t * 3u + 1u];
+    const uint32_t oi2 = src.indices[t * 3u + 2u];
+    const uint32_t a = remap[oi0], b = remap[oi1], c = remap[oi2];
     if (a == b || b == c || c == a) continue;
+    // Reject folded/inverted sliver triangles whose post-decimation face normal flips opposite the original wall!
+    if (has_norm) {
+      const float ax = dst.positions[a * 3u], ay = dst.positions[a * 3u + 1u], az = dst.positions[a * 3u + 2u];
+      const float e1x = dst.positions[b * 3u] - ax, e1y = dst.positions[b * 3u + 1u] - ay, e1z = dst.positions[b * 3u + 2u] - az;
+      const float e2x = dst.positions[c * 3u] - ax, e2y = dst.positions[c * 3u + 1u] - ay, e2z = dst.positions[c * 3u + 2u] - az;
+      const float fnx = e1y * e2z - e1z * e2y;
+      const float fny = e1z * e2x - e1x * e2z;
+      const float fnz = e1x * e2y - e1y * e2x;
+      const float fl = std::sqrt(fnx * fnx + fny * fny + fnz * fnz);
+      if (fl < 1e-10f) continue;
+      const float onx = src.normals[oi0 * 3u] + src.normals[oi1 * 3u] + src.normals[oi2 * 3u];
+      const float ony = src.normals[oi0 * 3u + 1u] + src.normals[oi1 * 3u + 1u] + src.normals[oi2 * 3u + 1u];
+      const float onz = src.normals[oi0 * 3u + 2u] + src.normals[oi1 * 3u + 2u] + src.normals[oi2 * 3u + 2u];
+      if ((fnx * onx + fny * ony + fnz * onz) < 0.0f) continue;
+    }
     dst.indices.push_back(a);
     dst.indices.push_back(b);
     dst.indices.push_back(c);
@@ -953,6 +984,19 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       }
       break;
     }
+    case BoneIsolationTarget::FemurRightOsteosarcoma: {
+      add_named("Femur_R");
+      if (const auto* fm = find_part("Femur_R")) {
+        auto med = build_long_bone_medullary_liner(*fm, genome);
+        if (!med.indices.empty()) skel.parts.push_back(std::move(med));
+      }
+      BodyGenome tumor_g = genome;
+      tumor_g.skeletal_pathology.kind = SkeletalPathologyKind::OsteosarcomaDistalFemur;
+      tumor_g.skeletal_pathology.severity_01 =
+          (genome.skeletal_pathology.severity_01 > 0.05) ? genome.skeletal_pathology.severity_01 : 0.85;
+      apply_skeletal_pathology_to_skeleton(skel, tumor_g);
+      break;
+    }
     case BoneIsolationTarget::PatellaRight:     add_named("Patella_R"); break;
     case BoneIsolationTarget::TibiaRight: {
       add_named("Tibia_R");
@@ -976,6 +1020,11 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       break;
   }
 
+  if (target != BoneIsolationTarget::FemurRightOsteosarcoma &&
+      genome.skeletal_pathology.kind != SkeletalPathologyKind::Healthy &&
+      genome.skeletal_pathology.severity_01 > 1e-4) {
+    apply_skeletal_pathology_to_skeleton(skel, genome);
+  }
   skel.canonical_bones_synthesized = static_cast<uint32_t>(skel.parts.size());
   if (center_at_origin) center_skeleton_at_origin(skel);
   return skel;
@@ -1038,6 +1087,11 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     for (auto& ex : extras) {
       if (!ex.indices.empty()) skel.parts.push_back(std::move(ex));
     }
+  }
+
+  if (genome.skeletal_pathology.kind != SkeletalPathologyKind::Healthy &&
+      genome.skeletal_pathology.severity_01 > 1e-4) {
+    apply_skeletal_pathology_to_skeleton(skel, genome);
   }
 
   skel.landmarks.standing_floor_y = (min_y < max_y) ? min_y : -0.92f;

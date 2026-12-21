@@ -45,8 +45,11 @@ enum class BoneMaterialKind : uint32_t {
   IntervertebralDisc = 1u,
   CostalCartilage = 2u,
   DentalEnamel = 3u,
-  PubicSymphysis = 4u,   // Age-dependent fibrocartilage -> senescent ossification/synostosis
-  EndostealMarrow = 5u,  // Inner endosteal wall / medullary canal & trabecular marrow
+  PubicSymphysis = 4u,           // Age-dependent fibrocartilage -> senescent ossification/synostosis
+  EndostealMarrow = 5u,          // Inner endosteal wall / medullary canal & trabecular marrow
+  NeoplasticOsteoid = 6u,        // Malignant osteosarcoma osteoid matrix & sunburst periosteal spicules
+  OsteolyticLesion = 7u,         // Cortical destruction / punched-out myeloma lytic bone cavity
+  SyndesmophyteOssification = 8u,// Pathological syndesmophyte / marginal osteophyte ossified bridging
 };
 
 struct ProceduralBoneMesh {
@@ -162,6 +165,7 @@ enum class BoneIsolationTarget : uint32_t {
   UlnaRight = 41u,             // Isolated right ulna with endosteal medullary canal
   TibiaRight = 42u,            // Isolated right tibia with endosteal medullary canal
   FibulaRight = 43u,           // Isolated right fibula
+  FemurRightOsteosarcoma = 44u,// Isolated right femur with distal metaphyseal osteosarcoma (sunburst + Codman)
 };
 
 /// Synthesizes an isolated, origin-centered high-resolution 3D mesh for a single bone or region.

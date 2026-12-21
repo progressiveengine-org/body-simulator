@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "physics/ergonomic_load_solver.h"
+#include "anatomy/skeleton_pathology.h"
 
 #include <algorithm>
 #include <cmath>
@@ -124,8 +125,17 @@ WholeBodyLoadReport evaluate_body_loads(
     const RigPoseDegrees& pose_deg, const std::vector<ExternalPayload>& payloads,
     double gravity_mps2) noexcept {
   WholeBodyLoadReport rep{};
+  const auto patho = anatomy::compute_pathology_biomech_impact(genome);
   rep.body_mass_kg = estimate_body_mass_kg(genome);
-  rep.vertebral_fracture_limit_kgf = compute_vertebral_fracture_limit_kgf(genome);
+  const double base_vert_kgf = compute_vertebral_fracture_limit_kgf(genome);
+  rep.vertebral_fracture_limit_kgf = std::max(85.0, base_vert_kgf * patho.l5_s1_strength_factor);
+  const bool is_male = (genome.sex == BiologicalSex::Male);
+  const double age_bmd = 1.0 - (is_male ? 0.42 : 0.56) * std::clamp((genome.age_years - 32.0) / 58.0, 0.0, 1.1);
+  const double base_fem_kgf = std::max(140.0, ((is_male ? 7200.0 : 5900.0) * (genome.height_m / 1.70) * age_bmd *
+                                               std::clamp(genome.ecm.collagen_I_factor, 0.25, 1.35)) / kGravityStd);
+  rep.femur_fracture_limit_kgf = std::max(55.0, base_fem_kgf * patho.femur_strength_factor);
+  rep.tibia_fracture_limit_kgf = std::max(55.0, base_fem_kgf * 0.92 * patho.tibia_strength_factor);
+  rep.mirels_score = patho.mirels_score;
 
   // de Leva (1996) / Dumas (2007) anatomical segment mass fractions summing strictly to 1.000!
   static constexpr double kSegMassFrac[anatomy::kRigJointCount] = {
@@ -318,13 +328,40 @@ WholeBodyLoadReport evaluate_body_loads(
     jm.torque_nm = t_mag;
     jm.pressure_mpa = (f_comp / kJointAreaM2[i]) * 1e-6;
 
-    // Age-scaled safe limit for axial spine joints (L5/S1 uses live vertebral fracture tolerance!)
+    // Age- & pathology-scaled safe limit across spine and weight-bearing diseased long bones!
     double lim_n = kSafeForceLimitN[i];
     if (i == static_cast<uint32_t>(anatomy::RigJointId::Lumbar)) {
       lim_n = std::min(3400.0, rep.vertebral_fracture_limit_kgf * kGravityStd * 0.62);
+    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::Thorax)) {
+      lim_n *= patho.l5_s1_strength_factor;
+    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::ThighR)) {
+      lim_n = std::min(lim_n, rep.femur_fracture_limit_kgf * kGravityStd * 0.55);
+    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::ThighL) &&
+               (genome.skeletal_pathology.bilateral || patho.kind == SkeletalPathologyKind::OsteoporosisSevere ||
+                patho.kind == SkeletalPathologyKind::MultipleMyelomaLytic)) {
+      lim_n = std::min(lim_n, rep.femur_fracture_limit_kgf * kGravityStd * 0.55);
+    } else if (i == static_cast<uint32_t>(anatomy::RigJointId::LowerLegR)) {
+      lim_n = std::min(lim_n, rep.tibia_fracture_limit_kgf * kGravityStd * 0.55);
     }
-    jm.stress_ratio_01 = std::clamp(f_comp / std::max(lim_n, 200.0), 0.0, 2.0);
+    jm.stress_ratio_01 = std::clamp(f_comp / std::max(lim_n, 160.0), 0.0, 2.0);
   }
+
+  // Evaluate peak pathologic fracture risk across diseased femur/tibia/spine
+  const double fem_r_kgf = rep.joints[static_cast<size_t>(anatomy::RigJointId::ThighR)].compression_n / kGravityStd;
+  const double tib_r_kgf = rep.joints[static_cast<size_t>(anatomy::RigJointId::LowerLegR)].compression_n / kGravityStd;
+  double peak_patho = 0.0;
+  if (patho.affects_right_femur) {
+    peak_patho = std::max(peak_patho, (fem_r_kgf / std::max(45.0, rep.femur_fracture_limit_kgf)) * 1.85);
+  }
+  if (patho.affects_right_tibia) {
+    peak_patho = std::max(peak_patho, (tib_r_kgf / std::max(45.0, rep.tibia_fracture_limit_kgf)) * 1.85);
+  }
+  if (patho.affects_spine) {
+    peak_patho = std::max(peak_patho, (rep.joints[1].compression_n / kGravityStd) /
+                                          std::max(75.0, rep.vertebral_fracture_limit_kgf));
+  }
+  rep.pathologic_fracture_risk_01 = std::clamp(peak_patho, 0.0, 2.5);
+  rep.pathologic_fracture_imminent = (rep.mirels_score >= 9 || rep.pathologic_fracture_risk_01 >= 0.72);
 
   // Highlight L5/S1 Lumbar summary metrics
   const auto& lum = rep.joints[static_cast<size_t>(anatomy::RigJointId::Lumbar)];
@@ -389,16 +426,24 @@ PostureOptimizationResult optimize_ergonomic_posture(
       {14u, 2u,  -4.0f, 16.0f, 15, -1.0f},  // Bilateral stance width (hip abduction)
   };
 
+  // Respect pathology-constrained ROM (e.g., rigid Ankylosing Spondylitis "bamboo spine" or OA hip)!
+  const auto patho = anatomy::compute_pathology_biomech_impact(genome);
+  const float sp_rom = static_cast<float>(patho.spinal_rom_factor);
+  const float hip_rom = static_cast<float>(patho.hip_knee_rom_factor);
+
   // Multi-scale pattern/coordinate search (deterministic, fast ~0.4 ms, strictly obeys physiological ROM!)
   double best_cost = res.after.objective_cost;
   float step = 6.0f;
   for (uint32_t it = 0; it < max_iterations && step >= 0.35f; ++it) {
     bool improved = false;
     for (const auto& d : kDofs) {
+      const float rom_scale = (d.j == 1u || d.j == 2u) ? sp_rom : ((d.j == 14u || d.j == 15u) ? hip_rom : 1.0f);
+      const float lo_eff = d.lo * rom_scale;
+      const float hi_eff = d.hi * rom_scale;
       const float orig = res.optimized_pose_deg[d.j][d.ax];
       const float orig_sym = (d.sym_j >= 0) ? res.optimized_pose_deg[static_cast<size_t>(d.sym_j)][d.ax] : 0.0f;
       for (float sgn : {-1.0f, 1.0f}) {
-        const float cand_val = std::clamp(orig + sgn * step, d.lo, d.hi);
+        const float cand_val = std::clamp(orig + sgn * step, lo_eff, hi_eff);
         if (std::fabs(cand_val - orig) < 1e-4f) continue;
         res.optimized_pose_deg[d.j][d.ax] = cand_val;
         if (d.sym_j >= 0) res.optimized_pose_deg[static_cast<size_t>(d.sym_j)][d.ax] = cand_val * d.sym_sign;

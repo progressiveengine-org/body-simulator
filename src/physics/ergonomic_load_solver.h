@@ -63,6 +63,11 @@ struct WholeBodyLoadReport {
   double l5_s1_shear_kgf = 0.0;
   double l5_s1_disc_pressure_mpa = 0.0;
   double vertebral_fracture_limit_kgf = 550.0;
+  double femur_fracture_limit_kgf = 600.0;
+  double tibia_fracture_limit_kgf = 560.0;
+  double pathologic_fracture_risk_01 = 0.0;  // [0..2+] peak load-to-tolerance ratio across diseased bones
+  int mirels_score = 0;                      // 0 if non-neoplastic; 4..12 (>=9 high fracture risk)
+  bool pathologic_fracture_imminent = false;
   double niosh_ratio = 0.0;           // l5_s1_compression_n / 3400 N NIOSH Action Limit
   double estimated_disc_wear_years = 99.0;  // Miner-Palmgren fatigue life under repetitive daily cycles
   double objective_cost = 0.0;

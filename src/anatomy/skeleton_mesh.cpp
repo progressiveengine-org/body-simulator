@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_pathology.h"
 #include "anatomy/skeleton_sdf_math.h"
 
 #include <algorithm>
@@ -307,6 +308,9 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::DentalEnamel: return "dental_enamel";
     case BoneMaterialKind::PubicSymphysis: return "pubic_symphysis";
     case BoneMaterialKind::EndostealMarrow: return "endosteal_marrow";
+    case BoneMaterialKind::NeoplasticOsteoid: return "neoplastic_osteoid";
+    case BoneMaterialKind::OsteolyticLesion: return "osteolytic_lesion";
+    case BoneMaterialKind::SyndesmophyteOssification: return "syndesmophyte_ossification";
   }
   return "cortical_bone";
 }
@@ -687,6 +691,18 @@ ProceduralSkeleton build_isolated_bone(const BodyGenome& genome, BoneIsolationTa
                  {L.femur_troch_maj_r.x + 0.040f * hs, L.acetabulum_r.y + 0.045f * hs, 0.055f * hs},
                  vx * 1.25f, [&](Vec3 p) { return eval_femur_r_sdf(L, p); });
       break;
+    case BoneIsolationTarget::FemurRightOsteosarcoma: {
+      add_single("FMA:9611", "Femur_R", BoneMaterialKind::CorticalBone, hu * 1.06f, 1u,
+                 {L.knee_r.x - 0.055f * hs, L.knee_r.y - 0.040f * hs, -0.050f * hs},
+                 {L.femur_troch_maj_r.x + 0.040f * hs, L.acetabulum_r.y + 0.045f * hs, 0.055f * hs},
+                 vx * 1.25f, [&](Vec3 p) { return eval_femur_r_sdf(L, p); });
+      BodyGenome tumor_g = genome;
+      tumor_g.skeletal_pathology.kind = SkeletalPathologyKind::OsteosarcomaDistalFemur;
+      tumor_g.skeletal_pathology.severity_01 =
+          (genome.skeletal_pathology.severity_01 > 0.05) ? genome.skeletal_pathology.severity_01 : 0.85;
+      apply_skeletal_pathology_to_skeleton(skel, tumor_g);
+      break;
+    }
     case BoneIsolationTarget::PatellaRight:
       add_single("FMA:24485", "patella_right", BoneMaterialKind::CorticalBone, hu * 0.95f, 1u,
                  {L.patella_r.x - 0.032f * hs, L.patella_r.y - 0.032f * hs, L.patella_r.z - 0.022f * hs},

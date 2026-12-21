@@ -14,16 +14,18 @@ Milestones are gated by deliverables and verification criteria rather than calen
 - [ ] Empirically calibrate KoiCompute `deepseek-v4.1-flash-1214` limits (2 MiB body cap, stream concurrency, image caps, reasoning effort) and document workflow rules.
 - [ ] Upgrade `antigravity-custom-models` with chunking/rate-limit/English-only post-filter safeguards for literature subagents.
 
-## Week 2 — Configurable Parametric Skeleton
-- [ ] Build osteology morphometric knowledge base from Phase 1 outputs (ANSUR II, TA2, anatomical literature).
-- [ ] Define canonical `AnatomicalBodyParams` schema (age `18-95`, sex, population/race with white European default, stature, skeletal frame, regional fat/muscle, bone/variants).
-- [ ] Implement procedural mesh/implicit generators for axial and appendicular skeleton with topological invariance tests (pelvic apertures, foramina, vertebral canal).
-- [ ] Implement sex-specific dimorphism and aging presets (`18` to `95`).
-- [ ] Render parameterized skeleton natively and via WebAssembly inside Progressive Engine with cross-section slicing.
+## Week 2 — Configurable Parametric Skeleton (Current Active Phase — Polish Before Phase 3)
+- [x] Build osteology morphometric knowledge base from Phase 1 outputs (ANSUR II, OpenSkeleton 102-adult CT, OpenEar 125 um ossicles, TA2, PubMed morphometry).
+- [x] Define canonical `BodyGenome` schema (age `18-95`, sex, population/ancestry with 23y 1.74m blue-eyed Northern European female baseline, footwear rules, skeletal pathologies).
+- [x] Implement C++26 CT SSM + procedural mesh/implicit generators for all 206 bones + 32 teeth + 6 middle-ear ossicles + 22 separable skull bones + endosteal medullary canals with topological invariance tests.
+- [x] Implement sex-specific dimorphism, age-dependent pubic symphysis/costal ossification (`18-95`), interactive RNEA load solver + ergonomic posture optimizer, 2027-2100 demographic projections, and adult skeletal pathologies (Osteosarcoma, Multiple Myeloma, Osteoporosis, Scoliosis, Ankylosing Spondylitis, OA, Paget's).
+- [ ] Complete SOTA Phase 2 osteology polish: artifact-free double-walled cranial LOD, multi-segment continuous spine & 2:1 scapulo-humeral kinematics, full C++26 clinical morphometry audit, and native/WebGPU Progressive Engine integration.
 
-## Week 3 — Articulation, Ligaments, Motion & First Soft-Tissue Layers
+## Week 3 — Articulation, Ligaments, Nervous System Foundations & First Soft-Tissue Layers
 - [ ] Implement data-oriented multi-body scene registry (`BodyInstanceId` SoA, zero hard limit on body count, adaptive `LOD0/LOD1/LOD2+` crowd scaling).
-- [ ] Implement anatomical joint hierarchy, pose presets (standing, supine, prone, sitting, lithotomy, custom), and live dynamic motion/actions (walking, dancing, athletics) with non-pausing runtime body reconfiguration.
+- [ ] Implement full multi-segment anatomical articulation, soft-tissue-coupled kinematics, and live dynamic actions with non-pausing runtime body reconfiguration.
+- [ ] Implement `NeuroElectrophysiologyEngine` foundations: peripheral nerve trunks, dermatomes/myotomes, myelinated axon conduction velocities (`A-alpha/beta/delta/B/C`), Nodes of Ranvier, Hodgkin-Huxley ion channels, and demyelination/neurotoxin conduction-block solver.
+- [ ] Implement `SomatosensoryHedonicEngine` foundations: multi-modal nociception (distinct sharp `A-delta`, burning/aching `C`, visceral, ischemic, inflammatory, neuropathic, and referred pain channels), spatially resolved **local pleasure / hedonic valence scale** (`C-tactile` + erogenous/tactile/thermal comfort), and fingertip mechanoreceptor/proprioceptive arrays.
 - [ ] Implement Hill-type muscle activation, joint torque overlays, and coupled thermoregulation/sweating/flushing prototype.
 - [ ] Prototype `pe_physics` foundations: XPBD constraints + hyperelastic tetrahedral FEM + Cosserat ligament/tendon rods, parametric gravity (`0g` microgravity test).
 - [ ] Attach first soft-tissue envelopes around skeleton (subcutaneous fat, skin, muscle groups) driven by regional anthropometry.
@@ -32,6 +34,7 @@ Milestones are gated by deliverables and verification criteria rather than calen
 ## Milestone 4 — Internal Organs, Vasculature, and Ontology Scaling
 - [ ] Scale volumetric organ + vascular tree generation (heart, lungs, GI, liver, kidneys, pelvic reproductive organs gated by `BS_EDITION`).
 - [ ] Integrate full ICD-11 adult pathology ontology + Bayesian age/sex/population prevalence generator.
+- [ ] Implement `LinguaHydrostatModel`: constant-volume 3D muscular hydrostat tongue (4 intrinsic + 4 extrinsic muscle fiber fields anchored to `Mandible`/`Hyoid`/`Temporal`, `CN V3/VII/IX/X/XII` innervation, papillae/saliva, speech articulation & dental-contact bite safety).
 - [ ] Implement anatomical variants and tag-based cross-section / cutaway viewer.
 - [ ] Implement cranial, dental, gingival, vertebral, and dermatological parameter systems.
 
@@ -45,6 +48,7 @@ Milestones are gated by deliverables and verification criteria rather than calen
 - [ ] Dynamic incision, tearing, bleeding/fluid simulation, and layer-by-layer dissection tools.
 - [ ] Universal tissue strength, mucus/barrier rheology, cyclic multi-year fatigue wear integrator (e.g. intervertebral disc wear from repetitive twisting/lifting), and least-harming ergonomic motion optimizer.
 - [ ] Chemical/oxidative (`KMnO4`, caustic) and Henriques-Moritz thermal burn damage plus severe trauma / forensic biomechanics headroom.
+- [ ] Implement `TraumaSurvivalEngine`: real-time AIS/ISS/NISS, automotive crash-test criteria (`HIC`, `BrIC`, `Nij`, thoracic `V*C`), and physiological time-dependent rescue/survival probability curves (`No Aid`, `First Aid`, `EMS Golden Hour`, `Level I Trauma`, `0-G Spaceflight`) for virtual crash tests (`DriveSim` integration).
 - [ ] Hosted web service with verified 18+ student/researcher authentication for `FULL` edition; public `CENSORED` bundle demo.
 - [ ] Account + browser cookie/IndexedDB preset persistence.
 - [ ] Medical educator validation suite and performance budgets across desktop/mobile/web.

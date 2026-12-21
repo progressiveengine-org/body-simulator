@@ -136,6 +136,14 @@ std::string_view validate_body_genome(const BodyGenome& g) noexcept {
       g.garment_style.toe_box_width_factor < 0.6 || g.garment_style.toe_box_width_factor > 1.5) {
     return "Rejected: toe_box_width_factor must lie within [0.6, 1.5].";
   }
+  if (!std::isfinite(g.skeletal_pathology.severity_01) ||
+      g.skeletal_pathology.severity_01 < 0.0 || g.skeletal_pathology.severity_01 > 1.0) {
+    return "Rejected: skeletal_pathology.severity_01 must lie within [0.0, 1.0].";
+  }
+  if (!std::isfinite(g.skeletal_pathology.cobb_angle_deg) ||
+      g.skeletal_pathology.cobb_angle_deg < 0.0 || g.skeletal_pathology.cobb_angle_deg > 65.0) {
+    return "Rejected: skeletal_pathology.cobb_angle_deg must lie within [0.0, 65.0] deg.";
+  }
   return {};
 }
 

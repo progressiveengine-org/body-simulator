@@ -122,10 +122,16 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
   if (starts_with(n, "Radius_L") || starts_with(n, "Ulna_L")) return RigJointId::ForearmL;
   if (starts_with(n, "Radius_R") || starts_with(n, "Ulna_R")) return RigJointId::ForearmR;
   if (starts_with(n, "Hand")) return ends_with(n, "_L") ? RigJointId::HandL : RigJointId::HandR;
-  if (starts_with(n, "Femur_L") || n == "Patella_L") return RigJointId::ThighL;
-  if (starts_with(n, "Femur_R") || n == "Patella_R") return RigJointId::ThighR;
-  if (starts_with(n, "Tibia_L") || starts_with(n, "Fibula_L")) return RigJointId::LowerLegL;
-  if (starts_with(n, "Tibia_R") || starts_with(n, "Fibula_R")) return RigJointId::LowerLegR;
+  if (starts_with(n, "Femur_L") || n == "Patella_L" || starts_with(n, "OsteosarcomaFemur_L")) return RigJointId::ThighL;
+  if (starts_with(n, "Femur_R") || n == "Patella_R" || starts_with(n, "OsteosarcomaFemur_R") ||
+      starts_with(n, "OsteolyticFemur_R") || starts_with(n, "OsteophyteFemur_R")) return RigJointId::ThighR;
+  if (starts_with(n, "Tibia_L") || starts_with(n, "Fibula_L") || starts_with(n, "OsteosarcomaTibia_L")) return RigJointId::LowerLegL;
+  if (starts_with(n, "Tibia_R") || starts_with(n, "Fibula_R") || starts_with(n, "OsteosarcomaTibia_R") ||
+      starts_with(n, "OsteolyticTibia_R") || starts_with(n, "OsteophyteTibia_R")) return RigJointId::LowerLegR;
+  if (starts_with(n, "SyndesmophyteLumbar")) return RigJointId::Lumbar;
+  if (starts_with(n, "SyndesmophyteThoracic")) return RigJointId::Thorax;
+  if (starts_with(n, "OsteolyticCranium")) return RigJointId::Cranium;
+  if (starts_with(n, "OsteolyticPelvis") || starts_with(n, "OsteophyteAcetabulum")) return RigJointId::PelvisRoot;
   if (starts_with(n, "Foot") || starts_with(n, "Cal_") || starts_with(n, "Tal_") ||
       starts_with(n, "Nav_") || starts_with(n, "Cub_") || starts_with(n, "MedCun_") ||
       starts_with(n, "InterCun_") || starts_with(n, "LatCun_")) {

@@ -84,7 +84,7 @@ int main() {
   const auto r0g = evaluate_body_loads(g, rig, neutral, dyn0g, 0.0);
   BS_REQUIRE(r0g.joints[static_cast<size_t>(RigJointId::HandR)].reaction_force_n > 55.0);
 
-  // 5. Biomechanical Facts & Global/Regional/City Demographics (2025 -> 2050 -> 2100)
+  // 5. Biomechanical Facts & Global/Regional/City Demographics (2027 -> 2050 -> 2100)
   const auto f23 = compute_biomechanical_facts(g);
   BodyGenome g82 = g;
   g82.age_years = 82.0;
@@ -99,11 +99,11 @@ int main() {
 
   const auto dem = compute_demographic_prevalence(g);
   BS_REQUIRE(dem.breakdown.size() >= 12u);
-  BS_REQUIRE(dem.global_matching_adults_2025 > 100000.0);
-  BS_REQUIRE(dem.global_population_2050 > dem.global_population_2025);
+  BS_REQUIRE(dem.global_matching_adults_2027 > 100000.0);
+  BS_REQUIRE(dem.global_population_2050 > dem.global_population_2027);
   bool has_city = false;
   for (const auto& b : dem.breakdown) {
-    if (b.scope == "City" && b.matching_adults_2025 > 10.0) has_city = true;
+    if (b.scope == "City" && b.matching_adults_2027 > 10.0) has_city = true;
   }
   BS_REQUIRE(has_city);
 

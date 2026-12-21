@@ -78,6 +78,7 @@ constexpr TargetEntry kTargets[] = {
     {"ForearmRight",             bs::anatomy::BoneIsolationTarget::ForearmRight,             3.2f},
     {"HandRight27",              bs::anatomy::BoneIsolationTarget::HandRight27,              2.2f},
     {"FemurRight",               bs::anatomy::BoneIsolationTarget::FemurRight,               4.0f},
+    {"FemurRightOsteosarcoma",   bs::anatomy::BoneIsolationTarget::FemurRightOsteosarcoma,   3.6f},
     {"PatellaRight",             bs::anatomy::BoneIsolationTarget::PatellaRight,             1.8f},
     {"TibiaRight",               bs::anatomy::BoneIsolationTarget::TibiaRight,               3.2f},
     {"FibulaRight",              bs::anatomy::BoneIsolationTarget::FibulaRight,              2.4f},
@@ -107,16 +108,25 @@ struct PackedMorphRecord {
 
 struct CellKey {
   int32_t x, y, z;
-  bool operator==(const CellKey& o) const noexcept { return x == o.x && y == o.y && z == o.z; }
+  int8_t nb;  // Dominant-axis signed normal bucket (0..5): prevents merging outer & inner cranial/scapular walls!
+  bool operator==(const CellKey& o) const noexcept { return x == o.x && y == o.y && z == o.z && nb == o.nb; }
 };
 struct CellKeyHash {
   size_t operator()(const CellKey& k) const noexcept {
     uint64_t h = static_cast<uint64_t>(static_cast<uint32_t>(k.x)) * 73856093ull;
     h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.y)) * 19349663ull;
     h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.z)) * 83492791ull;
+    h ^= static_cast<uint64_t>(static_cast<uint8_t>(k.nb)) * 2654435761ull;
     return static_cast<size_t>(h);
   }
 };
+
+inline int8_t normal_bucket_6(float nx, float ny, float nz) noexcept {
+  const float ax = std::fabs(nx), ay = std::fabs(ny), az = std::fabs(nz);
+  if (ax >= ay && ax >= az) return (nx >= 0.0f) ? 0 : 1;
+  if (ay >= ax && ay >= az) return (ny >= 0.0f) ? 2 : 3;
+  return (nz >= 0.0f) ? 4 : 5;
+}
 
 void recompute_normals_flat(
     const std::vector<float>& pos, const std::vector<uint32_t>& idx, std::vector<float>& norm) {
@@ -167,8 +177,12 @@ void decimate_triple_synchronized(
         nv < 400u || pm.positions.size() != pf.positions.size() || pa.positions.size() != pf.positions.size()) {
       continue;
     }
-    const float local_cell = (pf.indices.size() / 3u > 12000u) ? cell_size_m : (cell_size_m * 0.58f);
+    // Keep thin double-walled cranial vault ("Head") at crisp 2.8 mm & separate inner/outer walls via normal bucket!
+    const float local_cell = (pf.name == "Head")
+                                 ? std::min(cell_size_m, 0.0028f)
+                                 : ((pf.indices.size() / 3u > 12000u) ? cell_size_m : (cell_size_m * 0.58f));
     const float inv = 1.0f / local_cell;
+    const bool has_norm = (pf.normals.size() == nv * 3u);
 
     std::unordered_map<CellKey, uint32_t, CellKeyHash> cell_map;
     cell_map.reserve(nv / 2u + 16u);
@@ -182,10 +196,14 @@ void decimate_triple_synchronized(
       const float mx = 0.5f * (pf.positions[i * 3u] + pm.positions[i * 3u]);
       const float my = 0.5f * (pf.positions[i * 3u + 1u] + pm.positions[i * 3u + 1u]);
       const float mz = 0.5f * (pf.positions[i * 3u + 2u] + pm.positions[i * 3u + 2u]);
+      const int8_t nb = has_norm
+                            ? normal_bucket_6(pf.normals[i * 3u], pf.normals[i * 3u + 1u], pf.normals[i * 3u + 2u])
+                            : 0;
       const CellKey ck{
           static_cast<int32_t>(std::floor(mx * inv)),
           static_cast<int32_t>(std::floor(my * inv)),
           static_cast<int32_t>(std::floor(mz * inv)),
+          nb,
       };
       auto it = cell_map.find(ck);
       uint32_t nid = 0u;
@@ -209,36 +227,53 @@ void decimate_triple_synchronized(
       remap[i] = nid;
     }
 
+    const size_t new_nv = cnt.size();
+    std::vector<float> new_pf(new_nv * 3u), new_pm(new_nv * 3u), new_pa(new_nv * 3u);
+    std::vector<uint8_t> new_ao(new_nv);
+    for (size_t i = 0; i < new_nv; ++i) {
+      const double ic = 1.0 / static_cast<double>(cnt[i]);
+      new_pf[i * 3u] = static_cast<float>(sx_f[i] * ic);
+      new_pf[i * 3u + 1u] = static_cast<float>(sy_f[i] * ic);
+      new_pf[i * 3u + 2u] = static_cast<float>(sz_f[i] * ic);
+      new_pm[i * 3u] = static_cast<float>(sx_m[i] * ic);
+      new_pm[i * 3u + 1u] = static_cast<float>(sy_m[i] * ic);
+      new_pm[i * 3u + 2u] = static_cast<float>(sz_m[i] * ic);
+      new_pa[i * 3u] = static_cast<float>(sx_a[i] * ic);
+      new_pa[i * 3u + 1u] = static_cast<float>(sy_a[i] * ic);
+      new_pa[i * 3u + 2u] = static_cast<float>(sz_a[i] * ic);
+      new_ao[i] = static_cast<uint8_t>(std::clamp(sao[i] * ic, 0.0, 255.0));
+    }
+
     std::vector<uint32_t> new_idx;
     new_idx.reserve(pf.indices.size());
     for (size_t t = 0; t + 2 < pf.indices.size(); t += 3u) {
-      const uint32_t a = remap[pf.indices[t]];
-      const uint32_t b = remap[pf.indices[t + 1u]];
-      const uint32_t c = remap[pf.indices[t + 2u]];
+      const uint32_t oi0 = pf.indices[t], oi1 = pf.indices[t + 1u], oi2 = pf.indices[t + 2u];
+      const uint32_t a = remap[oi0], b = remap[oi1], c = remap[oi2];
       if (a == b || b == c || c == a) continue;
+      // Reject folded/inverted sliver triangles that cause black seam artifacts on thin double-walled shells!
+      if (has_norm) {
+        const float ax = new_pf[a * 3u], ay = new_pf[a * 3u + 1u], az = new_pf[a * 3u + 2u];
+        const float e1x = new_pf[b * 3u] - ax, e1y = new_pf[b * 3u + 1u] - ay, e1z = new_pf[b * 3u + 2u] - az;
+        const float e2x = new_pf[c * 3u] - ax, e2y = new_pf[c * 3u + 1u] - ay, e2z = new_pf[c * 3u + 2u] - az;
+        const float fnx = e1y * e2z - e1z * e2y;
+        const float fny = e1z * e2x - e1x * e2z;
+        const float fnz = e1x * e2y - e1y * e2x;
+        const float fl = std::sqrt(fnx * fnx + fny * fny + fnz * fnz);
+        if (fl < 1e-10f) continue;
+        const float onx = pf.normals[oi0 * 3u] + pf.normals[oi1 * 3u] + pf.normals[oi2 * 3u];
+        const float ony = pf.normals[oi0 * 3u + 1u] + pf.normals[oi1 * 3u + 1u] + pf.normals[oi2 * 3u + 1u];
+        const float onz = pf.normals[oi0 * 3u + 2u] + pf.normals[oi1 * 3u + 2u] + pf.normals[oi2 * 3u + 2u];
+        if ((fnx * onx + fny * ony + fnz * onz) < 0.0f) continue;
+      }
       new_idx.push_back(a); new_idx.push_back(b); new_idx.push_back(c);
     }
     if (new_idx.empty()) continue;
 
-    const size_t new_nv = cnt.size();
-    pf.positions.resize(new_nv * 3u);
-    pm.positions.resize(new_nv * 3u);
-    pa.positions.resize(new_nv * 3u);
-    pf.vertex_ao.resize(new_nv);
+    pf.positions = std::move(new_pf);
+    pm.positions = std::move(new_pm);
+    pa.positions = std::move(new_pa);
+    pf.vertex_ao = std::move(new_ao);
     if (has_jid) pf.vertex_joint_id = std::move(new_jid);
-    for (size_t i = 0; i < new_nv; ++i) {
-      const double ic = 1.0 / static_cast<double>(cnt[i]);
-      pf.positions[i * 3u] = static_cast<float>(sx_f[i] * ic);
-      pf.positions[i * 3u + 1u] = static_cast<float>(sy_f[i] * ic);
-      pf.positions[i * 3u + 2u] = static_cast<float>(sz_f[i] * ic);
-      pm.positions[i * 3u] = static_cast<float>(sx_m[i] * ic);
-      pm.positions[i * 3u + 1u] = static_cast<float>(sy_m[i] * ic);
-      pm.positions[i * 3u + 2u] = static_cast<float>(sz_m[i] * ic);
-      pa.positions[i * 3u] = static_cast<float>(sx_a[i] * ic);
-      pa.positions[i * 3u + 1u] = static_cast<float>(sy_a[i] * ic);
-      pa.positions[i * 3u + 2u] = static_cast<float>(sz_a[i] * ic);
-      pf.vertex_ao[i] = static_cast<uint8_t>(std::clamp(sao[i] * ic, 0.0, 255.0));
-    }
     pf.indices = new_idx;
     pm.indices = new_idx;
     pa.indices = new_idx;

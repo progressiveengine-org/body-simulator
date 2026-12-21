@@ -28,13 +28,21 @@ struct BiomechanicalFacts {
   uint32_t hairs_to_hold_body_weight = 0u;
   double estimated_body_mass_kg = 0.0;
   double stature_percentile_in_cluster = 50.0;
+  // Coupled skeletal pathology clinical & epidemiological telemetry
+  double bmd_t_score = 0.2;
+  int mirels_score = 0;
+  double pathology_annual_incidence_per_million = 0.0;
+  double pathology_adult_prevalence_pct = 0.0;
+  double pathology_world_living_cases = 0.0;
+  std::string pathology_name = "Healthy Adult Skeleton";
+  std::string pathology_icd11 = "None";
 };
 
 struct RegionalDemographicEntry {
   std::string scope;            // "Global", "Region", "Country", "City"
   std::string name;
-  double total_adults_2025 = 0.0;
-  double matching_adults_2025 = 0.0;
+  double total_adults_2027 = 0.0;
+  double matching_adults_2027 = 0.0;
   double matching_share_pct = 0.0;
   double matching_adults_2050 = 0.0;
   double matching_adults_2100 = 0.0;
@@ -43,14 +51,14 @@ struct RegionalDemographicEntry {
 };
 
 struct DemographicPrevalenceReport {
-  double global_population_2025 = 8.23e9;
+  double global_population_2027 = 8.35e9;
   double global_population_2050 = 9.66e9;
   double global_population_2100 = 10.18e9;
-  double global_adults_2025 = 5.85e9;
-  double global_matching_adults_2025 = 0.0;
+  double global_adults_2027 = 5.96e9;
+  double global_matching_adults_2027 = 0.0;
   double global_matching_adults_2050 = 0.0;
   double global_matching_adults_2100 = 0.0;
-  double global_matching_pct_2025 = 0.0;
+  double global_matching_pct_2027 = 0.0;
   double age_band_half_width_years = 3.0;
   double stature_band_cm = 4.0;
   std::vector<RegionalDemographicEntry> breakdown;
