@@ -2675,11 +2675,20 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
   const bool is_sternum  = (n == "Sternum");
   const bool is_patella  = (n == "Patella_L" || n == "Patella_R");
   const bool is_pelvis   = (n == "Pelvis_L" || n == "Pelvis_R");
+  const bool is_sacrum   = (n == "Sacrum");
+  const bool is_head     = (n == "Head");
   const bool is_jaw      = (n == "Jaw");
+  const bool is_vertebra = ((n.size() == 2u || n.size() == 3u) &&
+                            (n[0] == 'C' || n[0] == 'T' || n[0] == 'L') &&
+                            (n[1] >= '1' && n[1] <= '9'));
   const bool is_hand_mc  = (n.rfind("HandMeta", 0) == 0);
+  const bool is_foot_mt  = (n.rfind("FootMeta", 0) == 0);
+  const bool is_phalanx  = (n.rfind("HandProxP", 0) == 0 || n.rfind("HandMidP", 0) == 0 ||
+                            n.rfind("FootProxP", 0) == 0 || n.rfind("FootMidP", 0) == 0);
   if (!is_femur && !is_humerus && !is_radius && !is_ulna && !is_tibia && !is_fibula &&
       !is_talus && !is_calc && !is_scapula && !is_clavicle && !is_sternum &&
-      !is_patella && !is_pelvis && !is_jaw && !is_hand_mc) {
+      !is_patella && !is_pelvis && !is_sacrum && !is_head && !is_jaw &&
+      !is_vertebra && !is_hand_mc && !is_foot_mt && !is_phalanx) {
     return;
   }
 
@@ -2818,14 +2827,14 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
         if (wd > w_cart) { w_cart = wd; pad_m = 0.00050f; }
       }
     } else if (is_humerus) {
-      // 1. Caput humeri: full medial-superior-anterior dome clearly visible at shoulder joint just like Wikipedia!
-      const float wh = smoothstepf(0.885f, 0.920f, uy) * smoothstepf(0.34f, 0.50f, umed_p)
-                     * smoothstepf(0.10f, 0.36f, n_med * 0.62f + ny * 0.68f + nz * 0.26f);
-      // 2. Distal Trochlea & Capitulum humeri
-      const float wd = smoothstepf(0.072f, 0.048f, uy) * smoothstepf(0.16f, 0.26f, umed_d)
-                     * smoothstepf(0.84f, 0.74f, umed_d) * smoothstepf(0.32f, 0.02f, ny);
+      // 1. Caput humeri: smooth hemispheric medial-superior-anterior hyaline cap down to anatomical neck!
+      const float wh = smoothstepf(0.880f, 0.916f, uy) * smoothstepf(0.28f, 0.44f, umed_p)
+                     * smoothstepf(0.06f, 0.34f, n_med * 0.56f + ny * 0.62f + nz * 0.40f);
+      // 2. Distal Trochlea & Capitulum humeri (strictly confined below coronoid/radial fossae -> zero elbow smear!)
+      const float wd = smoothstepf(0.058f, 0.038f, uy) * smoothstepf(0.18f, 0.28f, umed_d)
+                     * smoothstepf(0.82f, 0.72f, umed_d) * smoothstepf(0.18f, -0.14f, ny);
       w_cart = std::max(wh, wd);
-      pad_m = (wh >= wd) ? 0.00045f : 0.00038f;
+      pad_m = (wh >= wd) ? 0.00046f : 0.00036f;
     } else if (is_radius) {
       // 1. Proximal Radial Head fovea & annular articular circumference (elbow PRUJ!)
       const float wp = smoothstepf(0.935f, 0.968f, uy) * smoothstepf(-0.10f, 0.25f, ny);
@@ -2864,22 +2873,27 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
       w_cart = std::max(wd, wp);
       pad_m = 0.00032f;
     } else if (is_talus) {
-      // Trochlea tali (superior ankle dome & medial/lateral malleolar facets — closes dark ankle gap!) + Talar head
-      const float wdome = smoothstepf(0.56f, 0.78f, uy) * smoothstepf(0.18f, 0.55f, ny);
-      const float whead = smoothstepf(0.76f, 0.92f, uz) * smoothstepf(0.25f, 0.60f, nz);
-      w_cart = std::max(wdome, whead);
-      pad_m = 0.00042f;
+      // Authentic anatomical Trochlea tali (posterior-superior ankle dome uz in [0.14..0.60]) + narrow
+      // anterior Talar Head navicular cap (uz > 0.84), keeping the cortical Collum tali (neck uz 0.62..0.82)
+      // 100% bare warm bone (eliminates "white shin-guard" artifact on the ankle neck)!
+      const float troch_z = smoothstepf(0.10f, 0.22f, uz) * smoothstepf(0.64f, 0.52f, uz);
+      const float wdome = smoothstepf(0.62f, 0.80f, uy) * smoothstepf(0.28f, 0.62f, ny) * troch_z;
+      const float wmall = smoothstepf(0.46f, 0.64f, uy) * smoothstepf(0.92f, 0.76f, uy)
+                        * smoothstepf(0.48f, 0.76f, std::fabs(nx)) * troch_z * 0.85f;
+      const float whead = smoothstepf(0.83f, 0.93f, uz) * smoothstepf(0.44f, 0.72f, nz)
+                        * smoothstepf(0.20f, 0.38f, uy) * smoothstepf(0.82f, 0.66f, uy);
+      w_cart = std::max({wdome, wmall, whead});
+      pad_m = 0.00038f;
     } else if (is_calc) {
       // Superior posterior/middle subtalar articular facets
       w_cart = smoothstepf(0.68f, 0.86f, uy) * smoothstepf(0.32f, 0.68f, ny)
              * smoothstepf(0.24f, 0.42f, uz) * smoothstepf(0.92f, 0.74f, uz);
       pad_m = 0.00038f;
     } else if (is_scapula) {
-      // Glenoid cavity + Acromial AC articular facet
-      const float wg = smoothstepf(0.05f, 0.14f, umed) * smoothstepf(0.50f, 0.40f, umed)
-                     * smoothstepf(0.41f, 0.49f, uy) * smoothstepf(0.83f, 0.74f, uy)
-                     * smoothstepf(0.40f, 0.52f, uz) * smoothstepf(0.28f, 0.50f, -n_med)
-                     * smoothstepf(-0.05f, 0.18f, nz);
+      // Pear-shaped Glenoid cavity (Cavitas glenoidalis) + Acromial AC articular facet
+      const float wg = smoothstepf(0.03f, 0.12f, umed) * smoothstepf(0.52f, 0.38f, umed)
+                     * smoothstepf(0.38f, 0.48f, uy) * smoothstepf(0.84f, 0.72f, uy)
+                     * smoothstepf(0.36f, 0.50f, uz) * smoothstepf(0.22f, 0.46f, -n_med);
       const float wac = smoothstepf(0.84f, 0.94f, uy) * smoothstepf(0.68f, 0.84f, uz)
                       * smoothstepf(0.18f, 0.45f, n_med);
       w_cart = std::max(wg, wac);
@@ -2901,15 +2915,57 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
              * smoothstepf(0.20f, 0.32f, uy) * smoothstepf(0.95f, 0.86f, uy);
       pad_m = 0.00058f;
     } else if (is_pelvis) {
-      // Horseshoe-shaped Facies lunata inside Acetabulum with silky feathered labral margin
-      const float dc_y = (uy - 0.37f) / 0.10f;
-      const float dc_z = (uz - 0.45f) / 0.12f;
+      // Horseshoe-shaped Facies lunata lining Acetabulum + bilateral Sacroiliac Auricular Surface!
+      const float dc_y = (uy - 0.37f) / 0.12f;
+      const float dc_z = (uz - 0.45f) / 0.14f;
       const float r2 = dc_y * dc_y + dc_z * dc_z;
-      w_cart = smoothstepf(0.25f, 0.31f, uy) * smoothstepf(0.54f, 0.47f, uy)
-             * smoothstepf(0.46f, 0.36f, umed) * smoothstepf(0.25f, 0.33f, uz) * smoothstepf(0.66f, 0.57f, uz)
-             * smoothstepf(0.26f, 0.48f, -n_med) * smoothstepf(0.32f, 0.10f, ny)
-             * smoothstepf(0.12f, 0.28f, r2) * smoothstepf(1.24f, 0.96f, r2);
+      const float w_acet = smoothstepf(0.23f, 0.30f, uy) * smoothstepf(0.56f, 0.47f, uy)
+                         * smoothstepf(0.50f, 0.36f, umed) * smoothstepf(0.22f, 0.32f, uz) * smoothstepf(0.68f, 0.56f, uz)
+                         * smoothstepf(0.18f, 0.42f, -n_med) * smoothstepf(0.36f, 0.08f, ny)
+                         * smoothstepf(0.10f, 0.26f, r2) * smoothstepf(1.30f, 0.95f, r2);
+      const float w_si = smoothstepf(0.54f, 0.64f, uy) * smoothstepf(0.82f, 0.72f, uy)
+                       * smoothstepf(0.68f, 0.82f, umed) * smoothstepf(0.36f, 0.22f, uz)
+                       * smoothstepf(0.35f, 0.65f, n_med) * 0.85f;
+      w_cart = std::max(w_acet, w_si);
       pad_m = 0.00042f;
+    } else if (is_sacrum) {
+      // Bilateral Sacroiliac Auricular Surfaces (Facies auriculares) + Superior S1 Articular Facets
+      const float uabs = std::fabs(ux - 0.5f) * 2.0f;
+      const float w_aur = smoothstepf(0.50f, 0.64f, uy) * smoothstepf(0.92f, 0.82f, uy)
+                        * smoothstepf(0.72f, 0.88f, uabs) * smoothstepf(0.38f, 0.68f, std::fabs(nx)) * 0.85f;
+      const float w_s1f = smoothstepf(0.88f, 0.96f, uy) * smoothstepf(0.28f, 0.14f, uz)
+                        * smoothstepf(0.16f, 0.36f, uabs) * smoothstepf(0.62f, 0.44f, uabs)
+                        * smoothstepf(-0.20f, -0.55f, nz) * 0.85f;
+      w_cart = std::max(w_aur, w_s1f);
+      pad_m = 0.00032f;
+    } else if (is_head) {
+      // Bilateral Occipital Condyles (Condyli occipitales flanking Foramen magnum) + TMJ Mandibular Fossae!
+      const float dx = std::fabs(x - st.mean.x);
+      const float dy = y - st.mean.y;
+      const float dz = z - st.mean.z;
+      const float w_occ = smoothstepf(0.006f, 0.012f, dx) * smoothstepf(0.028f, 0.020f, dx)
+                        * smoothstepf(-0.045f, -0.058f, dy)
+                        * smoothstepf(-0.048f, -0.032f, dz) * smoothstepf(-0.004f, -0.016f, dz)
+                        * smoothstepf(-0.35f, -0.72f, ny);
+      const float w_tmj = smoothstepf(0.044f, 0.052f, dx) * smoothstepf(0.068f, 0.060f, dx)
+                        * smoothstepf(-0.025f, -0.040f, dy) * smoothstepf(-0.062f, -0.050f, dy)
+                        * smoothstepf(-0.026f, -0.014f, dz) * smoothstepf(0.008f, -0.004f, dz)
+                        * smoothstepf(-0.35f, -0.70f, ny);
+      w_cart = std::max(w_occ, w_tmj);
+      pad_m = 0.00030f;
+    } else if (is_vertebra) {
+      // Zygapophyseal (facet) joint hyaline surfaces on posterior articular processes (+ C2 odontoid facet!)
+      const float uabs = std::fabs(ux - 0.5f) * 2.0f;
+      const float w_fac = smoothstepf(0.45f, 0.30f, uz) * smoothstepf(0.18f, 0.34f, uabs) * smoothstepf(0.66f, 0.50f, uabs)
+                        * std::max(smoothstepf(0.76f, 0.90f, uy) * smoothstepf(0.25f, 0.62f, ny),
+                                   smoothstepf(0.24f, 0.10f, uy) * smoothstepf(-0.25f, -0.62f, ny)) * 0.78f;
+      float w_dens = 0.0f;
+      if (n == "C2") {
+        w_dens = smoothstepf(0.76f, 0.90f, uy) * smoothstepf(0.24f, 0.08f, uabs)
+               * smoothstepf(0.55f, 0.78f, uz) * smoothstepf(0.25f, 0.62f, nz);
+      }
+      w_cart = std::max(w_fac, w_dens);
+      pad_m = 0.00022f;
     } else if (is_jaw) {
       // Bilateral Mandibular Condylar Heads (TMJ articular cartilage!)
       w_cart = smoothstepf(0.90f, 0.97f, uy) * smoothstepf(0.36f, 0.14f, uz) * smoothstepf(0.15f, 0.50f, ny);
@@ -2917,7 +2973,17 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
     } else if (is_hand_mc) {
       // Distal Metacarpal heads (MCP synovial joint caps)
       w_cart = smoothstepf(0.16f, 0.05f, uy) * smoothstepf(0.10f, -0.35f, ny);
-      pad_m = 0.00025f;
+      pad_m = 0.00024f;
+    } else if (is_foot_mt) {
+      // Distal Metatarsal heads (MTP synovial joint caps)
+      w_cart = smoothstepf(0.84f, 0.95f, uz) * smoothstepf(0.20f, 0.60f, nz);
+      pad_m = 0.00024f;
+    } else if (is_phalanx) {
+      // Distal interphalangeal trochlear condyles (PIP/DIP synovial caps)
+      const bool is_foot_p = (n.rfind("Foot", 0) == 0);
+      w_cart = is_foot_p ? (smoothstepf(0.82f, 0.95f, uz) * smoothstepf(0.25f, 0.65f, nz) * 0.80f)
+                         : (smoothstepf(0.18f, 0.05f, uy) * smoothstepf(0.05f, -0.45f, ny) * 0.80f);
+      pad_m = 0.00018f;
     }
 
     if (w_cart > 0.01f) {

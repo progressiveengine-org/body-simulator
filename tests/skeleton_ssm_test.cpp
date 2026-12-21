@@ -183,7 +183,95 @@ int main(int argc, char** argv) {
   const float cal_r_y = part_min_y(full_f28, "Cal_R");
   std::printf("[ssm_test] Bilateral heel grounding F28: Cal_L=%.4fm vs Cal_R=%.4fm (delta=%.2fmm)\n",
               cal_l_y, cal_r_y, (cal_l_y - cal_r_y) * 1000.0f);
-  BS_REQUIRE(std::fabs(cal_l_y - cal_r_y) < 0.0025f);
+  BS_REQUIRE(std::fabs(cal_l_y - cal_r_y) < 0.0020f);
+
+  // Strict P0-1/P0-2/P0-3 Regression Gates (Full-Body Coronal Plumb Line, Bilateral Symmetry,
+  // Zero Aging Joint Dislocation 28y -> 82y, Zero Spurious Cranial Growth, & Positive Major Joint Clearances!)
+  auto find_part = [](const ProceduralSkeleton& s, const char* nm) -> const ProceduralBoneMesh* {
+    for (const auto& p : s.parts) {
+      if (p.name == nm) return &p;
+    }
+    return nullptr;
+  };
+  auto part_center = [&](const ProceduralSkeleton& s, const char* nm) -> std::array<float, 3> {
+    const auto* p = find_part(s, nm);
+    if (!p || p->positions.empty()) return {0.0f, 0.0f, 0.0f};
+    double sx = 0.0, sy = 0.0, sz = 0.0;
+    const size_t nv = p->positions.size() / 3u;
+    for (size_t i = 0; i < nv; ++i) {
+      sx += p->positions[i * 3u]; sy += p->positions[i * 3u + 1u]; sz += p->positions[i * 3u + 2u];
+    }
+    return {static_cast<float>(sx / nv), static_cast<float>(sy / nv), static_cast<float>(sz / nv)};
+  };
+  auto part_span_y = [&](const ProceduralSkeleton& s, const char* nm) -> float {
+    const auto* p = find_part(s, nm);
+    if (!p || p->positions.empty()) return 0.0f;
+    float mn = 1e9f, mx = -1e9f;
+    for (size_t i = 1; i < p->positions.size(); i += 3u) {
+      mn = std::min(mn, p->positions[i]); mx = std::max(mx, p->positions[i]);
+    }
+    return mx - mn;
+  };
+
+  // Gate 1: Coronal Plumb Line (Head & Sternum centered over Pelvis midline within +-4.5 mm!)
+  const auto hd_f28 = part_center(full_f28, "Head");
+  const auto st_f28 = part_center(full_f28, "Sternum");
+  const auto hd_m28 = part_center(full_m28, "Head");
+  const auto st_m28 = part_center(full_m28, "Sternum");
+  std::printf("[ssm_test] Coronal plumb X(mm): F28 Head=%+.1f Sternum=%+.1f | M28 Head=%+.1f Sternum=%+.1f\n",
+              hd_f28[0] * 1000.0f, st_f28[0] * 1000.0f, hd_m28[0] * 1000.0f, st_m28[0] * 1000.0f);
+  BS_REQUIRE(std::fabs(hd_f28[0]) < 0.0045f);
+  BS_REQUIRE(std::fabs(st_f28[0]) < 0.0045f);
+  BS_REQUIRE(std::fabs(hd_m28[0]) < 0.0045f);
+  BS_REQUIRE(std::fabs(st_m28[0]) < 0.0045f);
+
+  // Gate 2: Bilateral Symmetry (Zero shoulder yaw Z-offset, level Scapulae!)
+  const auto hum_l = part_center(full_f28, "Humerus_L");
+  const auto hum_r = part_center(full_f28, "Humerus_R");
+  const float scap_l_len = part_span_y(full_f28, "Scapula_L");
+  const float scap_r_len = part_span_y(full_f28, "Scapula_R");
+  std::printf("[ssm_test] Bilateral symmetry F28: Humerus dZ=%.2fmm | Scapula dLenY=%.2fmm\n",
+              (hum_l[2] - hum_r[2]) * 1000.0f, (scap_l_len - scap_r_len) * 1000.0f);
+  BS_REQUIRE(std::fabs(hum_l[2] - hum_r[2]) < 0.0050f);
+  BS_REQUIRE(std::fabs(scap_l_len - scap_r_len) < 0.0045f);
+
+  // Gate 3: Hierarchical Adult Aging Coherence (28y -> 82y: ZERO shoulder/elbow/wrist/C0-C1 dislocation & ZERO cranial growth!)
+  // Measure Euclidean inter-bone centroid separation delta (rotation-invariant under coherent rigid tilt!)
+  auto joint_sep_drift_mm = [&](const char* a, const char* b) -> float {
+    const auto a28 = part_center(full_f28, a), b28 = part_center(full_f28, b);
+    const auto a82 = part_center(full_f82, a), b82 = part_center(full_f82, b);
+    const float d28 = std::sqrt((b28[0] - a28[0]) * (b28[0] - a28[0]) +
+                                (b28[1] - a28[1]) * (b28[1] - a28[1]) +
+                                (b28[2] - a28[2]) * (b28[2] - a28[2]));
+    const float d82 = std::sqrt((b82[0] - a82[0]) * (b82[0] - a82[0]) +
+                                (b82[1] - a82[1]) * (b82[1] - a82[1]) +
+                                (b82[2] - a82[2]) * (b82[2] - a82[2]));
+    return std::fabs(d82 - d28) * 1000.0f;
+  };
+  const float dr_el = joint_sep_drift_mm("Humerus_R", "Radius_R");
+  const float dr_ul = joint_sep_drift_mm("Humerus_R", "Ulna_R");
+  const float dr_sh = joint_sep_drift_mm("Scapula_R", "Humerus_R");
+  const float dr_hc = joint_sep_drift_mm("C1", "Head");
+  const float dr_sc = joint_sep_drift_mm("T2", "Scapula_R");
+  const float head_h_delta_mm = std::fabs(part_span_y(full_f82, "Head") - part_span_y(full_f28, "Head")) * 1000.0f;
+  std::printf("[ssm_test] Aging 28y->82y sep-drift(mm): ElbowR=%.2f UlnaR=%.2f ShoulderR=%.2f Head-C1=%.2f T2-Scap=%.2f | HeadH_delta=%.2fmm\n",
+              dr_el, dr_ul, dr_sh, dr_hc, dr_sc, head_h_delta_mm);
+  BS_REQUIRE(dr_el < 1.5f);
+  BS_REQUIRE(dr_ul < 1.5f);
+  BS_REQUIRE(dr_sh < 2.5f);
+  BS_REQUIRE(dr_hc < 1.5f);
+  BS_REQUIRE(dr_sc < 1.5f);
+  BS_REQUIRE(head_h_delta_mm < 3.5f);
+
+  // Gate 4: Ulna distal TFCC clearance over HandTriquetrum (eliminates raw OpenSkeleton 18 mm wrist intrusion!)
+  const auto* uln_r = find_part(full_f28, "Ulna_R");
+  const auto* tri_r = find_part(full_f28, "HandTriquetrum_R");
+  BS_REQUIRE(uln_r != nullptr && tri_r != nullptr);
+  float uln_r_miny = 1e9f, tri_r_maxy = -1e9f;
+  for (size_t i = 1; i < uln_r->positions.size(); i += 3u) uln_r_miny = std::min(uln_r_miny, uln_r->positions[i]);
+  for (size_t i = 1; i < tri_r->positions.size(); i += 3u) tri_r_maxy = std::max(tri_r_maxy, tri_r->positions[i]);
+  std::printf("[ssm_test] Distal Ulna-Triquetrum TFCC clearance R: %+.2f mm\n", (uln_r_miny - tri_r_maxy) * 1000.0f);
+  BS_REQUIRE((uln_r_miny - tri_r_maxy) > 0.0010f);
 
   // Verify grid-LOD decimation + all complementary & 206-bone assemblies:
   //   182 CT bones + 2 teeth arches + 2 tooth-root arches + styloids + xiphoid + costal cartilages + discs +
