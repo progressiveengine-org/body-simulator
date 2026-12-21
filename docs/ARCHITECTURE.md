@@ -179,6 +179,26 @@ To train medical and obstetrics students while **strictly preserving the adult-o
    - **Uterine Involution & Visceral Redistribution**: Immediate postpartum uterus (`~1000 g` firm globular fundus near the umbilicus, involuting `~1 cm/day` over 6 weeks) and settling bowel loops remain palpable and subtly contoured through thin abdominal walls, protected against mesh poke-through over iliac crests and costal arches by the Section 3.7 unilateral bone-SDF dermal contact barrier.
    - **Postpartum Fluid & Endocrine Evolution**: Progressive lochia rheology/color transitions (`lochia rubra -> serosa -> alba`), lactogenesis / mammary glandular engorgement and ductal pressure (Section 3.6 4-regime FSI), and gradual ligamentous restiffening as relaxin clears.
 
+### 3.11 Long-Horizon Autonomous Living Simulation, Multi-Scale Time & Configurable Hygiene Loops
+Body Simulator is designed not only for static anatomical inspection or short clinical procedures, but also as a **living, longitudinal organism-in-environment simulation** spanning seconds, days, months, and multi-year lifespans (from domestic indoor routines and remote/office work to outdoor activity, industrial labor, and athletic training):
+
+1. **Four-Tier Coupled Multi-Rate Time Engine (`TimeScaleScheduler`)**:
+   - Enables seamless time acceleration (`1x` real-time up to `100,000x` multi-year fast-forward) and instant return to full 3D real-time physics at any timestamp without simulating billions of redundant 120 Hz frames:
+     - **Tier 1 (`1-16 ms`, Biomechanics & FSI)**: Real-time `pe_physics` soft-tissue/garment/chain simulation, `pe_fluids` free-surface jets/wetting, and muscle-actuated motion.
+     - **Tier 2 (`1 s - 10 min`, Acute Homeostasis & Excretory Clocks)**: Hydration/electrolytes, gastric emptying, glycemic/insulin response, renal filtration (`GFR -> bladder volume`), gastrointestinal transit, circadian rhythm (core temperature, cortisol/melatonin), and acute exertion fatigue.
+     - **Tier 3 (`1 hr - 30 days`, Growth, Endocrine Cycles & Body-Composition Remodeling)**:
+       - *Keratin Extrusion*: Continuous scalp/body hair growth (anagen/catagen/telogen cycling dynamically extending Cosserat strands) and nail-plate extrusion, plus grooming/trimming interactions.
+       - *Endocrine & Menstrual Axis*: Coupled HPG-axis ODEs governing endometrial proliferation/shedding (volume, rheology, coagulation profile), basal temperature shift, and fluid retention.
+       - *Energy-Balance & Wolff Remodeling*: Caloric/macronutrient/micronutrient intake vs total expenditure (BMR + daily activities/labor/sports) driving regional adipose shifts, skeletal muscle hypertrophy/atrophy, and bone density adaptation.
+     - **Tier 4 (`1 month - decades`, Biological Aging & Cumulative Fatigue)**: Progressive `ECMMaterialProfile` collagen/elastin degradation, dermal wrinkling, melanocyte graying, osteopenia/sarcopenia, and multi-year cumulative micro-damage (Section 3.5) fed by periodic Tier 1 stress-tensor sampling of recurring work/sport movements.
+2. **Modular Subsystem Toggles & Configurable Excretion/Hygiene Policies**:
+   - Every physiological loop can be independently enabled, paused, or configured per scenario (always constrained by `BS_EDITION`):
+     - **Excretion & Accumulation Modes** (independent for urinary, fecal, menstrual, and sweat/sebum subsystems): `FullPhysical` (Section 3.6 4-regime FSI + environmental accumulation), `AutonomousOrPermissionGated` (internal reservoirs fill and signal urgency, executing either autonomously at sanitary fixtures or only upon explicit user authorization), `SilentInternalClear` (internal fluid/metabolic balances remain accurate while waste clears silently with zero external emission or accumulation), or `StaticHomeostasis` (frozen for inspection).
+     - **Porous Absorbent Wearables (`PorousAbsorbentMedium`)**: Hygiene products (absorbent garments, liners/pads, internal tampons, wound dressings/gauze) integrate into the unified garment/fluid solver via Darcy/Richards capillary wicking (`saturation S in [0, 1]`), tracking fluid uptake, capillary spread, mass gain, optical darkening, and overflow leakage once saturated, with configurable auto-replacement or manual control.
+3. **Autonomous Behavior, Smart Environments & Perturbation Sandbox**:
+   - **Hierarchical Utility AI + Whole-Body Motion**: Balances homeostatic drives (nutrition, hydration, rest, elimination, hygiene, thermoregulation) with user-configurable lifestyles, schedules, attire policies, logistics (supply/food replenishment), household tasks, industrial/outdoor jobs, and sports via physics-driven IK/muscle controllers interacting with affordance-tagged scene props.
+   - **Causal Perturbation Testing**: Changing diet, hydration, climate/HVAC, gravity (`0-G`), workload, clothing, or medical interventions dynamically propagates across Tiers 1-4 so users can observe both immediate and multi-year anatomical and physiological adaptations.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence
