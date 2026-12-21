@@ -214,6 +214,20 @@ Human autonomic arousal physiology is modeled mechanistically by coupling the en
 4. **Prolonged Vasocongestion, Hypoxia & Clinical Pathology Training**:
    - Tracks regional venous outflow stasis, interstitial Starling edema, local `pO2` decline, and `CO2`/lactate pH shift during prolonged unresolving vasocongestion — demonstrating reversible pelvic congestion discomfort versus pathological venous occlusion (e.g., ischemic priapism `> 4 h` where severe hypoxia and oxidative/reperfusion injury thresholds in Section 3.5 trigger tissue damage), as well as hypoestrogenic mucosal thinning/dryness (postpartum lactation, menopause) and resultant friction trauma.
 
+### 3.13 Endoscopic Coaxial Illumination, Diagnostic Optical Modes & Physical Camera-Tissue Interaction
+Inspecting deep internal cavities and normally collapsed anatomical lumens (oral/nasal/auditory canals, esophagus, GI tract, airways, urinary tract, reproductive tract, vascular/surgical corridors) requires dedicated optical lighting and configurable camera-tissue physics:
+
+1. **Camera-Mounted Coaxial Illumination & Diagnostic Spectral Modes (`pe_gi`)**:
+   - **Coaxial Fiber-Optic / Ring LED Light**: Attached to the active camera/scope tip (`2-6 mm` radial lens offset) with physical inverse-square (`1/r^2`) attenuation, configurable beam cone, luminance, and color temperature (`3200 K` halogen to `5500 K` LED).
+   - **Coupled Wet-Mucosa GI & SSS**: Feeds directly into `pe_gi` barycentric surfel multi-bounce GI (warm hemoglobin-tinted cavity bounce), wet thin-film specular glints (`pe_fluids`), and 3D RGB dipole SSS across mucosal folds.
+   - **Clinical Spectral Modes & Study Fill**: Supports **Narrow-Band Imaging (`NBI`, 415 nm / 540 nm)** accentuating superficial capillary networks, **fluorescence / ICG perfusion view**, cross-polarized glare reduction, plus an optional non-physical shadowless anatomical study fill light.
+2. **Configurable Physical Camera & Probe Modes (`CameraPhysicsMode` in `pe_physics`)**:
+   - **`GhostNoClip`**: Zero physical hitbox or tissue force; optional near-clip cutaway sphere for unobstructed cross-sectional viewing.
+   - **`VirtualSpacerEnvelope` (Fictitious Soft Hitbox)**: Camera carries a parameterized soft SDF sphere/capsule (`radius 2-35 mm`, tunable compliance) that gently parts collapsed lumen walls and sphincters to maintain a viewing corridor without causing mechanical tissue injury (`damage_enabled = false` by default).
+   - **`ClinicalInstrumentProbe` (Rigid Speculum / Flexible Endoscope)**: Camera mounts to a physical Cosserat-shaft scope or rigid speculum with real outer diameter (`3-13 mm`), shaft-wall friction, active **air/CO2/saline insufflation** inflating collapsed lumens via `pe_fluids` pressure, realistic lens mucus-smearing/irrigation wash, and live Section 3.5 force/perforation safety feedback.
+   - **`PassiveBolusPeristalsis` (Capsule Endoscope / Bolus Ride)**: Camera behaves as a physical rigid/compliant bolus (e.g., `11x26 mm` capsule) coupled bidirectionally to collapsible duct walls (Section 3.6 Regime B), so **active smooth-muscle peristaltic waves physically grip, propel, and trigger sphincter relaxation** (e.g., upper/lower esophageal sphincters, pylorus) to carry the camera through the lumen automatically.
+   - **`AnatomicalSurfaceAnchor`**: Locks camera position/frame to a deforming tissue barycentric coordinate `(mesh_id, tri_id, u, v)`.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence
