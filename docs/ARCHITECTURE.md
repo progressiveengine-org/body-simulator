@@ -199,6 +199,21 @@ Body Simulator is designed not only for static anatomical inspection or short cl
    - **Hierarchical Utility AI + Whole-Body Motion**: Balances homeostatic drives (nutrition, hydration, rest, elimination, hygiene, thermoregulation) with user-configurable lifestyles, schedules, attire policies, logistics (supply/food replenishment), household tasks, industrial/outdoor jobs, and sports via physics-driven IK/muscle controllers interacting with affordance-tagged scene props.
    - **Causal Perturbation Testing**: Changing diet, hydration, climate/HVAC, gravity (`0-G`), workload, clothing, or medical interventions dynamically propagates across Tiers 1-4 so users can observe both immediate and multi-year anatomical and physiological adaptations.
 
+### 3.12 Autonomic Neurovascular, Endocrine & Reproductive Arousal Physiology
+Human autonomic arousal physiology is modeled mechanistically by coupling the endocrine axis (Tier 2-3), Windkessel/poroelastic vascular perfusion (Section 3.6), smooth-muscle biomechanics, and mucosal fluid dynamics (Section 3.6), with strict compile-time edition separation (`BS_EDITION`):
+
+1. **Hormonal & Autonomic Modulation (Both Editions — Systemic Responses)**:
+   - Driven by parasympathetic/sympathetic balance (`PNS/SNS`), local nitric oxide / `cGMP` vasodilation, and circulating endocrine levels (`estradiol E2`, `testosterone`, `progesterone`, `oxytocin`, `prolactin`, `cortisol`).
+   - **Systemic Outputs**: Heart rate, blood pressure, respiratory rate, cutaneous vasodilation (`sex flush` via regional `dermal_blood_volume_fraction` in multi-layer skin SSS), skeletal myotonia, and smooth-muscle contraction (e.g., `m. areolaris` pilomotor/areolar contraction driven jointly by autonomic arousal, cold thermoregulation, and tactile stimuli).
+2. **Poroelastic Vasocongestion & Anatomical Deformation (`BS_EDITION=FULL` Only)**:
+   - Erectile and cavernous compartments (clitoral glans/body/crura, vestibular bulbs, labial venous plexuses; male corpora cavernosa and corpus spongiosum) are modeled as **poroelastic blood-perfused soft tissues** (Darcy perfusion + hyperelastic HGO walls).
+   - Elevated arteriolar inflow with transient venous outflow resistance raises intracavernosal pore pressure (`P_cav`), physically producing engorgement, tissue stiffening, hemoglobin-driven chromatic shifts in skin/mucosal SSS, and emergent anatomical displacement (such as natural labial parting/everting from soft-tissue volume expansion without scripted morphs).
+3. **Anatomically Grounded Lubrication, Transudation & Overflow (`BS_EDITION=FULL` Only)**:
+   - Combines **Starling capillary plasma transudation** across the vaginal epithelium (strongly modulated by estrogen-dependent mucosal thickness and vascular density) with **mucin-rich glandular secretion** from anatomically positioned vestibular (Bartholin) and paraurethral (Skene) duct portals (Section 3.6 Regime C).
+   - Modeled in `pe_fluids` as a shear-thinning Carreau-Yasuda biofluid: forms a low-friction wetting film reducing mucosal shear stress (Section 3.5), and when fluid volume exceeds mucosal thin-film capillary retention, naturally drains and egresses under posture/gravity (or forms cohesive droplets in `0-G`), coupling to external skin and absorbent garments (Section 3.11).
+4. **Prolonged Vasocongestion, Hypoxia & Clinical Pathology Training**:
+   - Tracks regional venous outflow stasis, interstitial Starling edema, local `pO2` decline, and `CO2`/lactate pH shift during prolonged unresolving vasocongestion — demonstrating reversible pelvic congestion discomfort versus pathological venous occlusion (e.g., ischemic priapism `> 4 h` where severe hypoxia and oxidative/reperfusion injury thresholds in Section 3.5 trigger tissue damage), as well as hypoestrogenic mucosal thinning/dryness (postpartum lactation, menopause) and resultant friction trauma.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence
