@@ -159,6 +159,26 @@ Nothing in the scene is "plastic" or decoupled from physics. Every body, garment
 3. **Universal Progressive Engine Benefit**:
    - Because soft bodies, garments, Cosserat hair/cables, articulated chains/props, and fluids share one unified contact graph in `pe_physics`, the entire solver stays 100% reusable across DriveSim and any future Progressive Engine application.
 
+### 3.10 Obstetric & Postpartum Biomechanics (Adult Maternal Model)
+To train medical and obstetrics students while **strictly preserving the adult-only (`18-95`) repository invariant** (zero infant/pediatric human models or rendering assets anywhere in the codebase), parturition and postpartum recovery are modeled exclusively around the **adult maternal anatomy** interacting with a schematic **Obstetric Biomechanical Phantom**:
+
+1. **Schematic Obstetric Biomechanical Phantom & Cranial Molding Mechanics**:
+   - Following peer-reviewed obstetric finite-element literature (e.g., Parente, Hoyte, Li), the passing obstetric load is represented solely as a **non-anatomical, clinical-silicone schematic biomechanical phantom/indenter** parameterized by clinical dimensions (biparietal diameter `BPD`, occipitofrontal/suboccipitobregmatic diameters, circumference, and biacromial shoulder breadth for shoulder dystocia training).
+   - **Cranial Plate Molding (`fetal head molding`)**: Modeled mechanically as compliant rigid-elastic cranial plates joined by viscoelastic Kelvin-Voigt suture hinges and fontanelle membranes. Under cervical and bony pelvic-ring contact loads (pelvic inlet, midpelvis ischial spines, pelvic outlet), plates slide and overlap dynamically (`5-15 mm` diameter reduction) via unilateral IPC contact without scripted deformation.
+2. **Emergent Cervical Remodeling, Effacement & Dilation**:
+   - Dilation (`0 -> 10 cm`) and effacement are **never animated via morph sliders**. Pre-labor hormonal remodeling (Bishop score spectrum) reduces cervical collagen cross-linking in `ECMMaterialProfile` (`~50-100 kPa -> ~1-5 kPa`) while increasing hydration.
+   - Active myometrial contraction waves (Hill-type smooth-muscle tension propagating fundus-to-cervix with customizable frequency, amplitude, and coordination) plus hydrostatic pressure from the amniotic sac and phantom engagement stretch the viscoelastic HGO cervical tissue.
+   - Inter-individual variation arises mechanistically from parity (nulliparous sequential effacement-then-dilation vs multiparous concurrent progression), initial cervical length, collagen maturity, and localized scar stiffness (prior conization or hysterotomy scar).
+3. **Amniotic Membrane Rupture & Variable Fluid Egress (Section 3.6 FSI)**:
+   - The chorioamniotic membrane is modeled as a thin bilayer shell with spatially varying ultimate tensile strength (`sigma_ult`) and contraction-induced cyclic fatigue.
+   - Distinct clinical presentations emerge directly from coupled `pe_fluids` + membrane fracture physics: sudden lower-pole rupture (`PROM` / active-labor gush of `200-500 mL` forewaters), high lateral micro-tear (intermittent low-volume trickling governed by Coanda wetting and thin-film mechanics), and **presenting-part ball-valve sealing** (retaining hindwaters behind an engaged phantom until descent/delivery), including optical/rheological variants (clear vs meconium- or blood-stained fluid).
+4. **Pelvic Floor Stretch & Perineal Integrity**:
+   - Coupled with relaxin-softened symphysis pubis / sacroiliac ligaments in `skeleton_spec` and pelvic shape variants (gynecoid, android, anthropoid, platypelloid), `levator ani` (`m. puborectalis`) and perineal tissues experience physiological stretch ratios up to `2.5-3.3x`. Section 3.5 tissue fracture thresholds evaluate real-time risk of 1st-4th degree perineal laceration, `levator ani` avulsion, and future surgical episiotomy/repair training.
+5. **Postpartum Maternal Body Mechanics (Especially Thin / Low-Adiposity Phenotypes)**:
+   - **Plastic Rest-Length Growth & Creep**: Gestational expansion permanently/semi-permanently increases the unloaded rest surface area of abdominal dermis, subcutis, and `linea alba` (with localized dermal micro-tears / striae). Immediately after intra-abdominal volume drops, preserved rest-length produces authentic soft skin folding, reduced turgor, gravity- and posture-sensitive abdominal draping (standing, supine, lateral decubitus, `0-G`), and measurable `diastasis recti`.
+   - **Uterine Involution & Visceral Redistribution**: Immediate postpartum uterus (`~1000 g` firm globular fundus near the umbilicus, involuting `~1 cm/day` over 6 weeks) and settling bowel loops remain palpable and subtly contoured through thin abdominal walls, protected against mesh poke-through over iliac crests and costal arches by the Section 3.7 unilateral bone-SDF dermal contact barrier.
+   - **Postpartum Fluid & Endocrine Evolution**: Progressive lochia rheology/color transitions (`lochia rubra -> serosa -> alba`), lactogenesis / mammary glandular engorgement and ductal pressure (Section 3.6 4-regime FSI), and gradual ligamentous restiffening as relaxin clears.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence
