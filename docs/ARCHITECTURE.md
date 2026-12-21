@@ -298,6 +298,28 @@ Because every simulated adult body carries volumetric tissue properties, interna
 6. **Paired Ground-Truth Clinical Education**:
    - Students can view live synchronized **3D cutaway anatomy side-by-side with X-ray, CT, MRI, or Ultrasound** of the exact same customizable patient and pathology (fractures, disc herniation, prolapse, abscesses, vascular stenosis).
 
+### 3.18 Multi-Modal Biological Sensory Architecture (Somatosensory, Wetness, Light, Proprioception & Interoception)
+Every simulated adult body carries a physiologically grounded afferent sensory layer coupled directly to `pe_physics`, `pe_fluids`, `pe_gi`, and `pe_audio`, allowing the organism (and diagnostic overlays) to sense fine fingertip texture, fluid contact, radiant light, balance, and internal organ state accurately:
+
+1. **High-Resolution Cutaneous Mechanoreception & Regional Acuity (`CutaneousSensoryField`)**:
+   - Receptor density varies anatomically along real human cortical magnification maps (e.g., `~2 mm` two-point discrimination on fingertips/lips vs `~40 mm` on dorsal trunk), driven directly by local dermal stress/strain tensors and micro-contact slip in `pe_physics`:
+     - **Merkel (`SA1`)**: sustained local indentation, sharp edge curvature, and fine surface relief (fingertip palpation, pulse sensing, suture/tool edges).
+     - **Meissner (`FA1`)**: low-frequency shear/micro-slip (`10-50 Hz`) enabling grip-force modulation on slippery/wet objects.
+     - **Pacinian (`FA2`)**: deep high-frequency vibration (`60-400 Hz`) transmitted through tools, endoscopes, and bone.
+     - **Ruffini (`SA2`)**: lateral dermal stretch and directional skin tension.
+     - **Follicular Lanceolate & C-Tactile Endings**: anchored to individual hair follicles (Section 3.14), firing on micro-deflection from airflow, light brushing, or droplet travel.
+2. **Emergent Fluid & Wetness Sensing (`MultisensoryWetnessIntegrator`)**:
+   - Following human neurophysiology (no dedicated skin hygroreceptors), perceived wetness is synthesized mechanistically from `pe_fluids` thin-film contact via **conductive/evaporative cooling (`TRPM8` cold thermoreceptors)** combined with **altered micro-friction / viscous shear (`FA1/SA1`)** — naturally capturing temperature-dependent illusions (body-temperature fluid feeling subtly different from cold or moving fluid).
+   - Coupled with warm/heat/chemical channels (`TRPV1-4`, `TRPA1`, `A-delta`/`C` nociceptors) across skin and mucosa.
+3. **Photoreception, Retinal Irradiance & Pupillary Light Reflex (`OcularSensoryModel` in `pe_gi`)**:
+   - Evaluates physical linear HDR spectral irradiance from `pe_gi` at the cornea/retina across rods, L/M/S cones, and `480 nm` melanopsin `ipRGCs`:
+     - Drives real-time **direct & consensual Pupillary Light Reflex (`PLR`, `2.0-8.0 mm`)**, blink/squint glare reflex, photopigment dark/light adaptation, and circadian melatonin suppression (Tier 2-3).
+     - Extra-ocular skin senses intense light (sunlight, heat lamps, IPL pulses) through radiant heating in the Pennes bioheat solver (Section 3.14).
+4. **Proprioception, Vestibular Balance, Interoception & Clinical Neuropathy**:
+   - **Proprioception & Vestibular**: Muscle spindles (`Ia/II`), Golgi tendon organs (`Ib`), joint-capsule receptors, plus 3D semicircular canals and otoliths responding to angular/linear acceleration (`1-G` posture vs `0-G` microgravity space-adaptation disorientation).
+   - **Visceral Interoception & Special Senses**: Hollow-organ stretch receptors (bladder/bowel/uterus/stomach, Section 3.6 Regime A), arterial baro-/chemoreceptors (`pO2/pCO2/pH`), tympanic/cochlear acoustics (`pe_audio`), and olfactory/gustatory chemical sampling.
+   - **Dermatomal Mapping & Pathology**: Routes peripheral afferents through anatomical peripheral nerves and spinal dermatomes (`C2-S5`), allowing clinical simulation of carpal tunnel median-nerve numbness, radicular disc-herniation sensory loss, diabetic stocking-glove neuropathy, and pupillary reflex defects (e.g., RAPD), with live sensory activation overlays.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence
