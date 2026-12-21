@@ -700,10 +700,17 @@
     if (!btn) return;
     state.renderMode = parseInt(btn.dataset.mode, 10);
     document.querySelectorAll("#mode-toggle button").forEach(b => b.classList.toggle("active", b === btn));
-    if (state.renderMode === 2 && state.sliceNorm >= 1.0) {
-      state.sliceNorm = 0.08;
-      document.getElementById("slice-slider").value = "0.08";
-      document.getElementById("slice-val").textContent = "54%";
+    if (state.renderMode === 2) {
+      if (state.sliceNorm >= 1.0) {
+        state.sliceNorm = 0.08;
+        document.getElementById("slice-slider").value = "0.08";
+        document.getElementById("slice-val").textContent = "54%";
+      }
+    } else {
+      // Automatically turn cross-section slicing OFF when returning to Photorealistic Bone or X-Ray mode
+      state.sliceNorm = 1.05;
+      document.getElementById("slice-slider").value = "1.05";
+      document.getElementById("slice-val").textContent = "Off";
     }
     state.dirty = true;
   });
