@@ -1,22 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Compact Procedural Mesh Bundle Exporter for the Interactive 206-Bone Osteology Atlas Viewer.
- * Synthesizes origin-centered meshes for every BoneIsolationTarget (including isolated Os pubis,
- * Ilium, Ischium, Sacrum, C1 Atlas, C2 Axis, L4 Vertebra, Sternum, Thoracic Cage, Cranium+32 Teeth,
- * Mandible, Hyoid, Scapula, Clavicle, Humerus, Forearm, 27-Bone Hand, Femur, Patella, Lower Leg,
- * 26-Bone Foot, and Full 206-Bone Skeleton) for both Female 28y and Male 28y adults into a single
- * quantized binary bundle + JSON index consumed directly by `tools/osteology_viewer/index.html`.
+ * CT-Grounded Morphable Osteology Mesh Bundle Exporter (`bs_osteology_exporter`).
+ *
+ * When a trained `BSSM0001` clinical CT Statistical Shape Model (`bs_osteology_ssm.bin`,
+ * trained on 102 adult CT skeletons from OpenSkeleton, CC-BY-4.0) is available, exports:
+ *   1. Version-2 morphable binary bundle (`osteology_meshes.bin` + `osteology_meshes_index.json`)
+ *      with 1-to-1 vertex correspondence across Female 28y, Male 28y, and Adult 82y remodeling,
+ *      baked CT crevice AO, and shared indices -> enabling 60 FPS real-time GPU dimorphism &
+ *      age morphing + side-by-side Female vs Male comparison in `tools/osteology_viewer/index.html`.
+ *   2. Optional `--export-quasiray <dir>` Wavefront `.obj` suite for photorealistic `QuasiRay++`
+ *      WebGPU Global Illumination gallery renders.
+ *
+ * Falls back cleanly to zero-GLB procedural SDF synthesis when no external CT SSM is staged.
  */
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_ssm.h"
 
 namespace fs_std = std::filesystem;
 
@@ -25,7 +35,7 @@ namespace {
 struct TargetEntry {
   const char* key;
   bs::anatomy::BoneIsolationTarget target;
-  float voxel_mm;
+  float fallback_voxel_mm;
 };
 
 constexpr TargetEntry kTargets[] = {
@@ -54,120 +64,349 @@ constexpr TargetEntry kTargets[] = {
     {"FullSkeleton206",  bs::anatomy::BoneIsolationTarget::FullSkeleton206,  3.6f},
 };
 
-struct PackedMeshRecord {
-  std::string sex;
+struct PackedMorphRecord {
   std::string key;
+  std::string source;
+  bool morphable = false;
   uint64_t byte_offset = 0;
   uint32_t num_verts = 0;
   uint32_t num_indices = 0;
-  float min_x = 0, min_y = 0, min_z = 0;
-  float max_x = 0, max_y = 0, max_z = 0;
+  std::array<float, 3> bmin_f{0, 0, 0};
+  std::array<float, 3> bmax_f{0, 0, 0};
+  std::array<float, 3> bmin_m{0, 0, 0};
+  std::array<float, 3> bmax_m{0, 0, 0};
+  std::array<float, 3> bmin_age{0, 0, 0};
+  std::array<float, 3> bmax_age{0, 0, 0};
 };
 
-void append_skeleton_bin(
-    const bs::anatomy::ProceduralSkeleton& skel, const std::string& sex, const std::string& key,
-    std::vector<uint8_t>& bin, std::vector<PackedMeshRecord>& manifest) {
-  // Compute combined bounding box for tight 16-bit normalized vertex quantization (14 bytes/vert!)
-  float minx = 1e9f, miny = 1e9f, minz = 1e9f;
-  float maxx = -1e9f, maxy = -1e9f, maxz = -1e9f;
-  uint32_t total_v = 0, total_i = 0;
-  for (const auto& part : skel.parts) {
-    total_v += static_cast<uint32_t>(part.positions.size() / 3u);
-    total_i += static_cast<uint32_t>(part.indices.size());
-    for (size_t i = 0; i + 2 < part.positions.size(); i += 3u) {
-      minx = std::min(minx, part.positions[i]);     maxx = std::max(maxx, part.positions[i]);
-      miny = std::min(miny, part.positions[i + 1]); maxy = std::max(maxy, part.positions[i + 1]);
-      minz = std::min(minz, part.positions[i + 2]); maxz = std::max(maxz, part.positions[i + 2]);
+struct CellKey {
+  int32_t x, y, z;
+  bool operator==(const CellKey& o) const noexcept { return x == o.x && y == o.y && z == o.z; }
+};
+struct CellKeyHash {
+  size_t operator()(const CellKey& k) const noexcept {
+    uint64_t h = static_cast<uint64_t>(static_cast<uint32_t>(k.x)) * 73856093ull;
+    h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.y)) * 19349663ull;
+    h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.z)) * 83492791ull;
+    return static_cast<size_t>(h);
+  }
+};
+
+void recompute_normals_flat(
+    const std::vector<float>& pos, const std::vector<uint32_t>& idx, std::vector<float>& norm) {
+  const size_t nv = pos.size() / 3u;
+  norm.assign(nv * 3u, 0.0f);
+  for (size_t t = 0; t + 2 < idx.size(); t += 3u) {
+    const uint32_t i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2];
+    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+    const float ax = pos[i0 * 3u], ay = pos[i0 * 3u + 1u], az = pos[i0 * 3u + 2u];
+    const float e1x = pos[i1 * 3u] - ax, e1y = pos[i1 * 3u + 1u] - ay, e1z = pos[i1 * 3u + 2u] - az;
+    const float e2x = pos[i2 * 3u] - ax, e2y = pos[i2 * 3u + 1u] - ay, e2z = pos[i2 * 3u + 2u] - az;
+    const float nx = e1y * e2z - e1z * e2y;
+    const float ny = e1z * e2x - e1x * e2z;
+    const float nz = e1x * e2y - e1y * e2x;
+    for (uint32_t k : {i0, i1, i2}) {
+      norm[k * 3u] += nx; norm[k * 3u + 1u] += ny; norm[k * 3u + 2u] += nz;
     }
   }
-  if (total_v == 0 || total_i == 0) return;
+  for (size_t i = 0; i < nv; ++i) {
+    const float l = std::sqrt(norm[i * 3u] * norm[i * 3u] + norm[i * 3u + 1u] * norm[i * 3u + 1u] +
+                              norm[i * 3u + 2u] * norm[i * 3u + 2u]);
+    if (l > 1e-10f) {
+      norm[i * 3u] /= l; norm[i * 3u + 1u] /= l; norm[i * 3u + 2u] /= l;
+    } else {
+      norm[i * 3u + 1u] = 1.0f;
+    }
+  }
+}
 
-  // Align to 4 bytes
+/// Synchronized vertex-clustering LOD across 3 corresponding CT states (Female, Male, Age82)
+/// so they retain 100% identical vertex order and shared triangle indices for 60 FPS GPU morphing!
+void decimate_triple_synchronized(
+    bs::anatomy::ProceduralSkeleton& sf, bs::anatomy::ProceduralSkeleton& sm,
+    bs::anatomy::ProceduralSkeleton& sa, float cell_size_m) {
+  if (cell_size_m <= 1e-5f) return;
+  const size_t np = std::min({sf.parts.size(), sm.parts.size(), sa.parts.size()});
+  for (size_t pi = 0; pi < np; ++pi) {
+    auto& pf = sf.parts[pi];
+    auto& pm = sm.parts[pi];
+    auto& pa = sa.parts[pi];
+    const size_t nv = pf.positions.size() / 3u;
+    if (nv < 400u || pm.positions.size() != pf.positions.size() || pa.positions.size() != pf.positions.size()) {
+      continue;
+    }
+    const float local_cell = (pf.indices.size() / 3u > 12000u) ? cell_size_m : (cell_size_m * 0.58f);
+    const float inv = 1.0f / local_cell;
+
+    std::unordered_map<CellKey, uint32_t, CellKeyHash> cell_map;
+    cell_map.reserve(nv / 2u + 16u);
+    std::vector<uint32_t> remap(nv, 0u);
+    std::vector<double> sx_f, sy_f, sz_f, sx_m, sy_m, sz_m, sx_a, sy_a, sz_a, sao;
+    std::vector<uint32_t> cnt;
+    const bool has_ao = (pf.vertex_ao.size() == nv);
+
+    for (size_t i = 0; i < nv; ++i) {
+      const float mx = 0.5f * (pf.positions[i * 3u] + pm.positions[i * 3u]);
+      const float my = 0.5f * (pf.positions[i * 3u + 1u] + pm.positions[i * 3u + 1u]);
+      const float mz = 0.5f * (pf.positions[i * 3u + 2u] + pm.positions[i * 3u + 2u]);
+      const CellKey ck{
+          static_cast<int32_t>(std::floor(mx * inv)),
+          static_cast<int32_t>(std::floor(my * inv)),
+          static_cast<int32_t>(std::floor(mz * inv)),
+      };
+      auto it = cell_map.find(ck);
+      uint32_t nid = 0u;
+      if (it == cell_map.end()) {
+        nid = static_cast<uint32_t>(cnt.size());
+        cell_map.emplace(ck, nid);
+        sx_f.push_back(pf.positions[i * 3u]);     sy_f.push_back(pf.positions[i * 3u + 1u]); sz_f.push_back(pf.positions[i * 3u + 2u]);
+        sx_m.push_back(pm.positions[i * 3u]);     sy_m.push_back(pm.positions[i * 3u + 1u]); sz_m.push_back(pm.positions[i * 3u + 2u]);
+        sx_a.push_back(pa.positions[i * 3u]);     sy_a.push_back(pa.positions[i * 3u + 1u]); sz_a.push_back(pa.positions[i * 3u + 2u]);
+        sao.push_back(has_ao ? static_cast<double>(pf.vertex_ao[i]) : 225.0);
+        cnt.push_back(1u);
+      } else {
+        nid = it->second;
+        sx_f[nid] += pf.positions[i * 3u]; sy_f[nid] += pf.positions[i * 3u + 1u]; sz_f[nid] += pf.positions[i * 3u + 2u];
+        sx_m[nid] += pm.positions[i * 3u]; sy_m[nid] += pm.positions[i * 3u + 1u]; sz_m[nid] += pm.positions[i * 3u + 2u];
+        sx_a[nid] += pa.positions[i * 3u]; sy_a[nid] += pa.positions[i * 3u + 1u]; sz_a[nid] += pa.positions[i * 3u + 2u];
+        sao[nid] += has_ao ? static_cast<double>(pf.vertex_ao[i]) : 225.0;
+        cnt[nid] += 1u;
+      }
+      remap[i] = nid;
+    }
+
+    std::vector<uint32_t> new_idx;
+    new_idx.reserve(pf.indices.size());
+    for (size_t t = 0; t + 2 < pf.indices.size(); t += 3u) {
+      const uint32_t a = remap[pf.indices[t]];
+      const uint32_t b = remap[pf.indices[t + 1u]];
+      const uint32_t c = remap[pf.indices[t + 2u]];
+      if (a == b || b == c || c == a) continue;
+      new_idx.push_back(a); new_idx.push_back(b); new_idx.push_back(c);
+    }
+    if (new_idx.empty()) continue;
+
+    const size_t new_nv = cnt.size();
+    pf.positions.resize(new_nv * 3u);
+    pm.positions.resize(new_nv * 3u);
+    pa.positions.resize(new_nv * 3u);
+    pf.vertex_ao.resize(new_nv);
+    for (size_t i = 0; i < new_nv; ++i) {
+      const double ic = 1.0 / static_cast<double>(cnt[i]);
+      pf.positions[i * 3u] = static_cast<float>(sx_f[i] * ic);
+      pf.positions[i * 3u + 1u] = static_cast<float>(sy_f[i] * ic);
+      pf.positions[i * 3u + 2u] = static_cast<float>(sz_f[i] * ic);
+      pm.positions[i * 3u] = static_cast<float>(sx_m[i] * ic);
+      pm.positions[i * 3u + 1u] = static_cast<float>(sy_m[i] * ic);
+      pm.positions[i * 3u + 2u] = static_cast<float>(sz_m[i] * ic);
+      pa.positions[i * 3u] = static_cast<float>(sx_a[i] * ic);
+      pa.positions[i * 3u + 1u] = static_cast<float>(sy_a[i] * ic);
+      pa.positions[i * 3u + 2u] = static_cast<float>(sz_a[i] * ic);
+      pf.vertex_ao[i] = static_cast<uint8_t>(std::clamp(sao[i] * ic, 0.0, 255.0));
+    }
+    pf.indices = new_idx;
+    pm.indices = new_idx;
+    pa.indices = new_idx;
+    recompute_normals_flat(pf.positions, pf.indices, pf.normals);
+    recompute_normals_flat(pm.positions, pm.indices, pm.normals);
+    recompute_normals_flat(pa.positions, pa.indices, pa.normals);
+  }
+}
+
+std::pair<std::array<float, 3>, std::array<float, 3>> compute_bbox(const bs::anatomy::ProceduralSkeleton& skel) {
+  std::array<float, 3> mn{1e9f, 1e9f, 1e9f};
+  std::array<float, 3> mx{-1e9f, -1e9f, -1e9f};
+  for (const auto& p : skel.parts) {
+    for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+      mn[0] = std::min(mn[0], p.positions[i]);     mx[0] = std::max(mx[0], p.positions[i]);
+      mn[1] = std::min(mn[1], p.positions[i + 1]); mx[1] = std::max(mx[1], p.positions[i + 1]);
+      mn[2] = std::min(mn[2], p.positions[i + 2]); mx[2] = std::max(mx[2], p.positions[i + 2]);
+    }
+  }
+  return {mn, mx};
+}
+
+void quantize_positions(
+    const bs::anatomy::ProceduralSkeleton& skel, const std::array<float, 3>& mn,
+    const std::array<float, 3>& mx, std::vector<uint16_t>& out) {
+  const float sx = std::max(1e-5f, mx[0] - mn[0]);
+  const float sy = std::max(1e-5f, mx[1] - mn[1]);
+  const float sz = std::max(1e-5f, mx[2] - mn[2]);
+  for (const auto& p : skel.parts) {
+    const size_t nv = p.positions.size() / 3u;
+    for (size_t i = 0; i < nv; ++i) {
+      out.push_back(static_cast<uint16_t>(std::clamp((p.positions[i * 3u + 0u] - mn[0]) / sx * 65535.0f, 0.0f, 65535.0f)));
+      out.push_back(static_cast<uint16_t>(std::clamp((p.positions[i * 3u + 1u] - mn[1]) / sy * 65535.0f, 0.0f, 65535.0f)));
+      out.push_back(static_cast<uint16_t>(std::clamp((p.positions[i * 3u + 2u] - mn[2]) / sz * 65535.0f, 0.0f, 65535.0f)));
+    }
+  }
+}
+
+void quantize_normals(const bs::anatomy::ProceduralSkeleton& skel, std::vector<int8_t>& out) {
+  for (const auto& p : skel.parts) {
+    const size_t nv = p.normals.size() / 3u;
+    for (size_t i = 0; i < nv; ++i) {
+      out.push_back(static_cast<int8_t>(std::clamp(p.normals[i * 3u + 0u] * 127.0f, -127.0f, 127.0f)));
+      out.push_back(static_cast<int8_t>(std::clamp(p.normals[i * 3u + 1u] * 127.0f, -127.0f, 127.0f)));
+      out.push_back(static_cast<int8_t>(std::clamp(p.normals[i * 3u + 2u] * 127.0f, -127.0f, 127.0f)));
+    }
+  }
+}
+
+void append_morph_bundle_entry(
+    const bs::anatomy::ProceduralSkeleton& sf, const bs::anatomy::ProceduralSkeleton& sm,
+    const bs::anatomy::ProceduralSkeleton& sa, const std::string& key, const std::string& source,
+    std::vector<uint8_t>& bin, std::vector<PackedMorphRecord>& manifest) {
+  const uint32_t nv_f = static_cast<uint32_t>(sf.total_vertices());
+  const uint32_t ni_f = static_cast<uint32_t>(sf.total_triangles() * 3u);
+  if (nv_f == 0u || ni_f == 0u) return;
+
+  const bool morphable = (sm.total_vertices() == nv_f && sa.total_vertices() == nv_f &&
+                          sm.total_triangles() * 3u == ni_f);
   while ((bin.size() & 3u) != 0u) bin.push_back(0u);
 
-  PackedMeshRecord rec{};
-  rec.sex = sex;
-  rec.key = key;
-  rec.byte_offset = bin.size();
-  rec.num_verts = total_v;
-  rec.num_indices = total_i;
-  rec.min_x = minx; rec.min_y = miny; rec.min_z = minz;
-  rec.max_x = maxx; rec.max_y = maxy; rec.max_z = maxz;
+  const auto [mn_f, mx_f] = compute_bbox(sf);
+  const auto [mn_m, mx_m] = morphable ? compute_bbox(sm) : std::make_pair(mn_f, mx_f);
+  const auto [mn_a, mx_a] = morphable ? compute_bbox(sa) : std::make_pair(mn_f, mx_f);
 
-  const float sx = std::max(1e-5f, maxx - minx);
-  const float sy = std::max(1e-5f, maxy - miny);
-  const float sz = std::max(1e-5f, maxz - minz);
+  PackedMorphRecord rec{};
+  rec.key = key;
+  rec.source = source;
+  rec.morphable = morphable;
+  rec.byte_offset = bin.size();
+  rec.num_verts = nv_f;
+  rec.num_indices = ni_f;
+  rec.bmin_f = mn_f; rec.bmax_f = mx_f;
+  rec.bmin_m = mn_m; rec.bmax_m = mx_m;
+  rec.bmin_age = mn_a; rec.bmax_age = mx_a;
 
   auto push_bytes = [&](const void* ptr, size_t n) {
     const auto* b = static_cast<const uint8_t*>(ptr);
     bin.insert(bin.end(), b, b + n);
   };
 
-  // Layout per mesh chunk in binary file:
-  //   1. uint16_t pos[3 * num_verts]   (quantized to [min, max])
-  //   2. int8_t   norm[3 * num_verts]  (quantized [-127, 127])
-  //   3. uint8_t  matId[num_verts]     (0=bone, 1=disc, 2=costal_cartilage, 3=dental_enamel)
-  //   4. pad to 4 bytes
-  //   5. uint32_t indices[num_indices]
-  std::vector<uint16_t> qpos;
-  std::vector<int8_t> qnorm;
-  std::vector<uint8_t> qmat;
+  // Layout (version 2):
+  //   1. uint16 pos_f[3*nv]
+  //   2. int8   norm_f[3*nv]
+  //   3. if morphable: uint16 pos_m[3*nv], int8 norm_m[3*nv], uint16 pos_age[3*nv]
+  //   4. uint8  mat[nv]
+  //   5. uint8  ao[nv]       (baked CT crevice AO: 0..255 -> 0.0..1.0)
+  //   6. pad to 4 bytes
+  //   7. uint32 indices[ni]
+  std::vector<uint16_t> qpos_f, qpos_m, qpos_a;
+  std::vector<int8_t> qnorm_f, qnorm_m;
+  std::vector<uint8_t> qmat, qao;
   std::vector<uint32_t> idxs;
-  qpos.reserve(static_cast<size_t>(total_v) * 3u);
-  qnorm.reserve(static_cast<size_t>(total_v) * 3u);
-  qmat.reserve(total_v);
-  idxs.reserve(total_i);
+  qpos_f.reserve(static_cast<size_t>(nv_f) * 3u);
+  qnorm_f.reserve(static_cast<size_t>(nv_f) * 3u);
+  qmat.reserve(nv_f);
+  qao.reserve(nv_f);
+  idxs.reserve(ni_f);
+
+  quantize_positions(sf, mn_f, mx_f, qpos_f);
+  quantize_normals(sf, qnorm_f);
+  push_bytes(qpos_f.data(), qpos_f.size() * sizeof(uint16_t));
+  push_bytes(qnorm_f.data(), qnorm_f.size() * sizeof(int8_t));
+
+  if (morphable) {
+    qpos_m.reserve(static_cast<size_t>(nv_f) * 3u);
+    qnorm_m.reserve(static_cast<size_t>(nv_f) * 3u);
+    qpos_a.reserve(static_cast<size_t>(nv_f) * 3u);
+    quantize_positions(sm, mn_m, mx_m, qpos_m);
+    quantize_normals(sm, qnorm_m);
+    quantize_positions(sa, mn_a, mx_a, qpos_a);
+    push_bytes(qpos_m.data(), qpos_m.size() * sizeof(uint16_t));
+    push_bytes(qnorm_m.data(), qnorm_m.size() * sizeof(int8_t));
+    push_bytes(qpos_a.data(), qpos_a.size() * sizeof(uint16_t));
+  }
 
   uint32_t v_base = 0u;
-  for (const auto& part : skel.parts) {
-    const uint32_t nv = static_cast<uint32_t>(part.positions.size() / 3u);
-    const uint8_t mid = static_cast<uint8_t>(part.material);
+  for (const auto& p : sf.parts) {
+    const uint32_t nv = static_cast<uint32_t>(p.positions.size() / 3u);
+    const uint8_t mid = static_cast<uint8_t>(p.material);
+    const bool has_ao = (p.vertex_ao.size() == nv);
     for (uint32_t i = 0; i < nv; ++i) {
-      const float px = (part.positions[i * 3u + 0u] - minx) / sx;
-      const float py = (part.positions[i * 3u + 1u] - miny) / sy;
-      const float pz = (part.positions[i * 3u + 2u] - minz) / sz;
-      qpos.push_back(static_cast<uint16_t>(std::clamp(px * 65535.0f, 0.0f, 65535.0f)));
-      qpos.push_back(static_cast<uint16_t>(std::clamp(py * 65535.0f, 0.0f, 65535.0f)));
-      qpos.push_back(static_cast<uint16_t>(std::clamp(pz * 65535.0f, 0.0f, 65535.0f)));
-      qnorm.push_back(static_cast<int8_t>(std::clamp(part.normals[i * 3u + 0u] * 127.0f, -127.0f, 127.0f)));
-      qnorm.push_back(static_cast<int8_t>(std::clamp(part.normals[i * 3u + 1u] * 127.0f, -127.0f, 127.0f)));
-      qnorm.push_back(static_cast<int8_t>(std::clamp(part.normals[i * 3u + 2u] * 127.0f, -127.0f, 127.0f)));
       qmat.push_back(mid);
+      qao.push_back(has_ao ? p.vertex_ao[i] : 225u);
     }
-    for (uint32_t idx : part.indices) idxs.push_back(v_base + idx);
+    for (uint32_t idx : p.indices) idxs.push_back(v_base + idx);
     v_base += nv;
   }
 
-  push_bytes(qpos.data(), qpos.size() * sizeof(uint16_t));
-  push_bytes(qnorm.data(), qnorm.size() * sizeof(int8_t));
-  push_bytes(qmat.data(), qmat.size() * sizeof(uint8_t));
+  push_bytes(qmat.data(), qmat.size());
+  push_bytes(qao.data(), qao.size());
   while ((bin.size() & 3u) != 0u) bin.push_back(0u);
   push_bytes(idxs.data(), idxs.size() * sizeof(uint32_t));
-  manifest.push_back(rec);
+  manifest.push_back(std::move(rec));
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  const fs_std::path out_dir = (argc >= 2) ? fs_std::path(argv[1]) : fs_std::path("tools/osteology_viewer/data");
+  fs_std::path out_dir = "tools/osteology_viewer/data";
+  fs_std::path ssm_path = "vault_staging/openskeleton/bs_osteology_ssm.bin";
+  fs_std::path quasiray_dir;
+
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--ssm") == 0 && i + 1 < argc) {
+      ssm_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--export-quasiray") == 0 && i + 1 < argc) {
+      quasiray_dir = argv[++i];
+    } else if (argv[i][0] != '-') {
+      out_dir = argv[i];
+    }
+  }
   fs_std::create_directories(out_dir);
 
+  bs::anatomy::OsteologySsmModel ssm;
+  bool use_ct_ssm = false;
+  if (fs_std::exists(ssm_path)) {
+    std::string err;
+    if (ssm.load(ssm_path.string(), &err)) {
+      use_ct_ssm = true;
+      std::printf("[atlas_export] Loaded 102-adult clinical CT SSM (%zu bones, %u PCA modes) from %s\n",
+                  ssm.bones().size(), ssm.num_pca_modes(), ssm_path.c_str());
+    } else {
+      std::fprintf(stderr, "[atlas_export] Warning: failed to load CT SSM (%s), falling back to SDF.\n", err.c_str());
+    }
+  }
+
   bs::BodyGenome f28{};
-  f28.age_years = 28.0; f28.height_m = 1.68; f28.sex = bs::BiologicalSex::Female;
+  f28.age_years = 28.0; f28.height_m = 1.65; f28.sex = bs::BiologicalSex::Female;
   bs::BodyGenome m28{};
-  m28.age_years = 28.0; m28.height_m = 1.80; m28.sex = bs::BiologicalSex::Male;
+  m28.age_years = 28.0; m28.height_m = 1.78; m28.sex = bs::BiologicalSex::Male;
+  bs::BodyGenome f82 = f28;
+  f82.age_years = 82.0;
+
+  const auto df = bs::anatomy::derive_dimorphism_profile(f28);
+  const auto dm = bs::anatomy::derive_dimorphism_profile(m28);
+  const auto d82 = bs::anatomy::derive_dimorphism_profile(f82);
 
   std::vector<uint8_t> bin;
-  bin.reserve(16u * 1024u * 1024u);
-  std::vector<PackedMeshRecord> manifest;
+  bin.reserve(40u * 1024u * 1024u);
+  std::vector<PackedMorphRecord> manifest;
 
   for (const auto& t : kTargets) {
-    const auto sf = bs::anatomy::build_isolated_bone(f28, t.target, t.voxel_mm);
-    append_skeleton_bin(sf, "female", t.key, bin, manifest);
-    const auto sm = bs::anatomy::build_isolated_bone(m28, t.target, t.voxel_mm);
-    append_skeleton_bin(sm, "male", t.key, bin, manifest);
-    std::printf("[atlas_export] %-18s: F=%6zu tris | M=%6zu tris\n",
-                t.key, sf.total_triangles(), sm.total_triangles());
+    bs::anatomy::ProceduralSkeleton sf, sm, sa;
+    std::string src_tag = "Procedural_SDF";
+    if (use_ct_ssm && t.target != bs::anatomy::BoneIsolationTarget::Hyoid) {
+      src_tag = "OpenSkeleton_CT_SSM_102Adults";
+      sf = ssm.evaluate_region(t.target, f28, df, true, 0.0f);
+      sm = ssm.evaluate_region(t.target, m28, dm, true, 0.0f);
+      sa = ssm.evaluate_region(t.target, f82, d82, true, 0.0f);
+      if (t.target == bs::anatomy::BoneIsolationTarget::FullSkeleton206) {
+        // Synchronized 4.8 mm LOD so the entire 182-bone CT skeleton stays crisp AND morphs smoothly at 60 FPS!
+        decimate_triple_synchronized(sf, sm, sa, 0.0048f);
+      }
+    } else {
+      sf = bs::anatomy::build_isolated_bone(f28, t.target, t.fallback_voxel_mm);
+      sm = bs::anatomy::build_isolated_bone(m28, t.target, t.fallback_voxel_mm);
+      sa = sf;
+    }
+    append_morph_bundle_entry(sf, sm, sa, t.key, src_tag, bin, manifest);
+    std::printf("[atlas_export] %-18s [%s]: %7zu tris (morph=%d)\n",
+                t.key, src_tag.c_str(), sf.total_triangles(),
+                manifest.empty() ? 0 : static_cast<int>(manifest.back().morphable));
   }
 
   {
@@ -177,21 +416,59 @@ int main(int argc, char** argv) {
 
   {
     std::ofstream jf(out_dir / "osteology_meshes_index.json", std::ios::trunc);
-    jf << "{\n  \"binary_file\": \"osteology_meshes.bin\",\n  \"total_bytes\": " << bin.size() << ",\n  \"meshes\": [\n";
+    jf << "{\n"
+       << "  \"format_version\": 2,\n"
+       << "  \"source_mode\": \"" << (use_ct_ssm ? "OpenSkeleton_CT_SSM_102Adults" : "Procedural_SDF") << "\",\n"
+       << "  \"binary_file\": \"osteology_meshes.bin\",\n"
+       << "  \"total_bytes\": " << bin.size() << ",\n"
+       << "  \"meshes\": [\n";
     for (size_t i = 0; i < manifest.size(); ++i) {
       const auto& r = manifest[i];
-      jf << "    {\"sex\":\"" << r.sex << "\",\"key\":\"" << r.key
-         << "\",\"byte_offset\":" << r.byte_offset
+      jf << "    {\"key\":\"" << r.key << "\",\"source\":\"" << r.source
+         << "\",\"morphable\":" << (r.morphable ? "true" : "false")
+         << ",\"byte_offset\":" << r.byte_offset
          << ",\"num_verts\":" << r.num_verts
          << ",\"num_indices\":" << r.num_indices
-         << ",\"bmin\":[" << r.min_x << "," << r.min_y << "," << r.min_z << "]"
-         << ",\"bmax\":[" << r.max_x << "," << r.max_y << "," << r.max_z << "]}"
+         << ",\"bmin_f\":[" << r.bmin_f[0] << "," << r.bmin_f[1] << "," << r.bmin_f[2] << "]"
+         << ",\"bmax_f\":[" << r.bmax_f[0] << "," << r.bmax_f[1] << "," << r.bmax_f[2] << "]"
+         << ",\"bmin_m\":[" << r.bmin_m[0] << "," << r.bmin_m[1] << "," << r.bmin_m[2] << "]"
+         << ",\"bmax_m\":[" << r.bmax_m[0] << "," << r.bmax_m[1] << "," << r.bmax_m[2] << "]"
+         << ",\"bmin_age\":[" << r.bmin_age[0] << "," << r.bmin_age[1] << "," << r.bmin_age[2] << "]"
+         << ",\"bmax_age\":[" << r.bmax_age[0] << "," << r.bmax_age[1] << "," << r.bmax_age[2] << "]}"
          << (i + 1 < manifest.size() ? "," : "") << "\n";
     }
     jf << "  ]\n}\n";
   }
 
-  std::printf("[atlas_export] Wrote %zu meshes (%.2f MiB) to %s\n",
+  std::printf("[atlas_export] Wrote %zu views (%.2f MiB) to %s\n",
               manifest.size(), static_cast<double>(bin.size()) / (1024.0 * 1024.0), out_dir.c_str());
+
+  // Optional: Export 100% Full-Resolution Clinical CT Wavefront OBJs for QuasiRay++ WebGPU GI Studio!
+  if (!quasiray_dir.empty() && use_ct_ssm) {
+    fs_std::create_directories(quasiray_dir);
+    auto dump = [&](const std::string& fn, const bs::anatomy::ProceduralSkeleton& s) {
+      bs::anatomy::export_skeleton_obj(s, (quasiray_dir / fn).string());
+      std::printf("[quasiray_export] %-32s: %zu tris\n", fn.c_str(), s.total_triangles());
+    };
+    // Full-body LOD1 (~450K tris each -> two bodies fit cleanly inside WebGPU 128 MiB storage buffer!)
+    dump("ct_full_female_28y_lod1.obj", ssm.evaluate_full_skeleton(f28, df, true, 0.0040f));
+    dump("ct_full_male_28y_lod1.obj",   ssm.evaluate_full_skeleton(m28, dm, true, 0.0040f));
+    // 100% UN-DECIMATED Full Clinical CT Resolution close-ups!
+    dump("ct_pelvis_female_28y.obj",    ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::PelvisSacrum, f28, df, true));
+    dump("ct_pelvis_male_28y.obj",      ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::PelvisSacrum, m28, dm, true));
+    dump("ct_pubis_female_28y.obj",     ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::PubicBoneRight, f28, df, true));
+    dump("ct_pubis_male_28y.obj",       ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::PubicBoneRight, m28, dm, true));
+    dump("ct_cranium_female_28y.obj",   ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::CraniumMandible, f28, df, true));
+    dump("ct_cranium_male_28y.obj",     ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::CraniumMandible, m28, dm, true));
+    dump("ct_thorax_female_28y.obj",    ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::ThoracicCage, f28, df, true));
+    dump("ct_scapula_female_28y.obj",   ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::ScapulaRight, f28, df, true));
+    dump("ct_hand27_female_28y.obj",    ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::HandRight27, f28, df, true));
+    dump("ct_foot28_female_28y.obj",    ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FootRight26, f28, df, true));
+    // Cervical/Lumbar spine macro showcase (C1 + C2 + L4 side by side!)
+    dump("ct_atlas_c1_female.obj",      ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::AtlasC1, f28, df, true));
+    dump("ct_axis_c2_female.obj",       ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::AxisC2, f28, df, true));
+    dump("ct_lumbar_l4_female.obj",     ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::LumbarVertebraL4, f28, df, true));
+  }
+
   return 0;
 }

@@ -1,0 +1,33 @@
+{
+  "format": "BSSM0001",
+  "source_dataset": "OpenSkeleton (DOI 10.5281/zenodo.22833546, CC-BY-4.0)",
+  "alignment": "Per-segment pure rigid Kabsch SO(3) (zero scaling) + anatomical joint-chain standing pose",
+  "adult_subjects": 102,
+  "females": 51,
+  "males": 51,
+  "age_min": 20.0,
+  "age_max": 85.0,
+  "mean_age": 44.23,
+  "mean_height_f_m": 1.6221,
+  "mean_height_m_m": 1.7666,
+  "mean_bmi": 27.6,
+  "num_pca_modes": 8,
+  "pca_var_explained": [
+    0.50403,
+    0.16971,
+    0.0751,
+    0.05121,
+    0.03537,
+    0.03387,
+    0.01779,
+    0.01276
+  ],
+  "total_verts": 720895,
+  "total_tris": 1441369,
+  "bone_count": 182,
+  "ssm_size_mib": 77.04,
+  "sample_dimorphism_heights_m": {
+    "female_mean_bbox_height": 1.6066,
+    "male_mean_bbox_height": 1.7424
+  }
+}

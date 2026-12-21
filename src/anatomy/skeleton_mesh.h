@@ -55,6 +55,7 @@ struct ProceduralBoneMesh {
   uint32_t represented_bone_count = 0u;  // Number of canonical adult bones represented by this mesh
   std::vector<float> positions;          // 3 * num_vertices (meters, Y-up, pelvis centered at Y=0)
   std::vector<float> normals;            // 3 * num_vertices unit outward normals
+  std::vector<uint8_t> vertex_ao;        // Optional per-vertex baked cavity AO (0..255, empty if unused)
   std::vector<uint32_t> indices;         // 3 * num_triangles
 };
 

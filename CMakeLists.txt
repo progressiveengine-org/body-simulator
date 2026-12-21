@@ -37,6 +37,7 @@ add_library(bs_core STATIC
   src/anatomy/skeleton_axial.cpp
   src/anatomy/skeleton_appendicular.cpp
   src/anatomy/skeleton_mesh.cpp
+  src/anatomy/skeleton_ssm.cpp
 )
 target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(bs_core PRIVATE ${BS_WARN})
@@ -59,7 +60,7 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  foreach(t invariants_test body_schema_test skeleton_mesh_test)
+  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test)
     add_executable(bs_${t} tests/${t}.cpp)
     target_link_libraries(bs_${t} PRIVATE bs_core)
     target_compile_options(bs_${t} PRIVATE ${BS_WARN})

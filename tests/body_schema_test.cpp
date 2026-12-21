@@ -30,12 +30,39 @@ int main() {
   invalid_over_max.age_years = 96.0;
   BS_REQUIRE(!bs::validate_body_genome(invalid_over_max).empty());
 
-  // 3. Censored build structurally rejects unclothed state and enforces UnderwearOnly.
+  // 3. Three-state garment presentation, white knee-length skirt default, footwear biomechanics & edition rules.
+  BS_REQUIRE(baseline.garment_style.skirt_length == bs::SkirtLengthPreset::KneeLength);
+  BS_REQUIRE(baseline.garment_style.base_albedo_rgb[0] > 0.90f && baseline.garment_style.base_albedo_rgb[2] > 0.89f);
+  const auto boots = bs::make_footwear_style(bs::FootwearPreset::LaceUpBoots);
+  BS_REQUIRE(boots.sole_stack_height_mm >= 30.0 && boots.heel_to_toe_drop_mm >= 10.0 && boots.ankle_collar_height_mm >= 140.0);
+
+  bs::BodyGenome hidden_outer = baseline;
+  hidden_outer.clothing = bs::ClothingPreset::CasualTshirtSkirtChain;
+  hidden_outer.garment_presentation = bs::GarmentPresentationMode::ClothedPhysicsHidden;
+  hidden_outer.garment_visual_opacity = 0.0;
+  hidden_outer.show_garment_contact_pressure_heatmap = true;
+  hidden_outer.garment_style = boots;
+  BS_REQUIRE(bs::validate_body_genome(hidden_outer).empty());
+  BS_REQUIRE(bs::resolve_garment_layer_opacity(
+                 bs::GarmentPresentationMode::ClothedPhysicsHidden, 0.0, false) == 0.0);
+
   if (bs::is_censored_edition()) {
     bs::BodyGenome unclothed = baseline;
     unclothed.clothing = bs::ClothingPreset::Unclothed;
+    unclothed.garment_presentation = bs::GarmentPresentationMode::Unclothed;
     BS_REQUIRE(!bs::validate_body_genome(unclothed).empty());
     BS_REQUIRE(bs::enforce_edition_clothing(bs::ClothingPreset::Unclothed) == bs::ClothingPreset::UnderwearOnly);
+    // Base underwear stays opaque (1.0) in CENSORED even if physics-hidden mode is active on outer layers.
+    BS_REQUIRE(bs::resolve_garment_layer_opacity(
+                   bs::GarmentPresentationMode::ClothedPhysicsHidden, 0.0, true) == 1.0);
+    bs::BodyGenome hidden_underwear = baseline;
+    hidden_underwear.clothing = bs::ClothingPreset::UnderwearOnly;
+    hidden_underwear.garment_presentation = bs::GarmentPresentationMode::ClothedPhysicsHidden;
+    BS_REQUIRE(!bs::validate_body_genome(hidden_underwear).empty());
+  } else {
+    // In FULL builds, even base underwear/compression wear can be inspected visually hidden with active physics.
+    BS_REQUIRE(bs::resolve_garment_layer_opacity(
+                   bs::GarmentPresentationMode::ClothedPhysicsHidden, 0.0, true) == 0.0);
   }
 
   // 4. Unbounded multi-body SceneBodyRegistry (e.g. 500 dancers in a crowd) with live hot-swap.
@@ -47,6 +74,7 @@ int main() {
     g.age_years = 18.0 + static_cast<double>(i % 78);  // 18..95
     g.sex = (i % 2 == 0) ? bs::BiologicalSex::Female : bs::BiologicalSex::Male;
     g.clothing = bs::ClothingPreset::CasualTshirtSkirtChain;
+    g.garment_presentation = bs::GarmentPresentationMode::ClothedVisible;
     g.physiology.metabolic_exertion_w = 450.0;
     g.physiology.sweat_rate_g_per_min = 12.0;
     auto id = scene.spawn(g, i == 0 ? bs::SimulationLod::Lod0Hero : bs::SimulationLod::Lod2Crowd);

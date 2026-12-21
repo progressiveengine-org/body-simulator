@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "core/body_params.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace bs {
@@ -10,6 +11,58 @@ ClothingPreset enforce_edition_clothing(ClothingPreset requested) noexcept {
     return ClothingPreset::UnderwearOnly;
   }
   return requested;
+}
+
+double resolve_garment_layer_opacity(
+    GarmentPresentationMode mode, double requested_opacity, bool is_base_underwear) noexcept {
+  if (is_censored_edition() && is_base_underwear) {
+    return 1.0;
+  }
+  if (mode == GarmentPresentationMode::Unclothed) {
+    return 0.0;
+  }
+  if (mode == GarmentPresentationMode::ClothedPhysicsHidden) {
+    return std::clamp(requested_opacity, 0.0, 0.35);
+  }
+  return std::clamp(requested_opacity, 0.0, 1.0);
+}
+
+GarmentStyleSpec make_footwear_style(FootwearPreset preset) noexcept {
+  GarmentStyleSpec spec{};
+  spec.footwear = preset;
+  switch (preset) {
+    case FootwearPreset::Barefoot:
+      spec.sole_stack_height_mm = 0.0;
+      spec.heel_to_toe_drop_mm = 0.0;
+      spec.ankle_collar_height_mm = 0.0;
+      break;
+    case FootwearPreset::SocksOnly:
+      spec.sole_stack_height_mm = 2.0;
+      spec.heel_to_toe_drop_mm = 0.0;
+      spec.ankle_collar_height_mm = 90.0;
+      break;
+    case FootwearPreset::EverydaySneakers:
+      spec.sole_stack_height_mm = 24.0;
+      spec.heel_to_toe_drop_mm = 8.0;
+      spec.ankle_collar_height_mm = 45.0;
+      break;
+    case FootwearPreset::LaceUpBoots:
+      spec.sole_stack_height_mm = 32.0;
+      spec.heel_to_toe_drop_mm = 14.0;
+      spec.ankle_collar_height_mm = 155.0;
+      break;
+    case FootwearPreset::ClinicalSlipOn:
+      spec.sole_stack_height_mm = 22.0;
+      spec.heel_to_toe_drop_mm = 6.0;
+      spec.ankle_collar_height_mm = 30.0;
+      break;
+    case FootwearPreset::CustomFootwear:
+      spec.sole_stack_height_mm = 20.0;
+      spec.heel_to_toe_drop_mm = 6.0;
+      spec.ankle_collar_height_mm = 50.0;
+      break;
+  }
+  return spec;
 }
 
 std::string_view validate_body_genome(const BodyGenome& g) noexcept {
@@ -47,8 +100,30 @@ std::string_view validate_body_genome(const BodyGenome& g) noexcept {
       g.physiology.pregnancy_weeks < 0.0 || g.physiology.pregnancy_weeks > 42.0) {
     return "Rejected: pregnancy_weeks must lie within [0.0, 42.0].";
   }
-  if (is_censored_edition() && g.clothing == ClothingPreset::Unclothed) {
-    return "Rejected: ClothingPreset::Unclothed is forbidden in BS_EDITION=CENSORED builds.";
+  if (is_censored_edition() &&
+      (g.clothing == ClothingPreset::Unclothed ||
+       g.garment_presentation == GarmentPresentationMode::Unclothed)) {
+    return "Rejected: Unclothed clothing/presentation mode is forbidden in BS_EDITION=CENSORED builds.";
+  }
+  if (g.clothing == ClothingPreset::Unclothed &&
+      g.garment_presentation != GarmentPresentationMode::Unclothed) {
+    return "Rejected: Clothed presentation mode requires a non-Unclothed ClothingPreset.";
+  }
+  if (!std::isfinite(g.garment_visual_opacity) ||
+      g.garment_visual_opacity < 0.0 || g.garment_visual_opacity > 1.0) {
+    return "Rejected: garment_visual_opacity must lie within [0.0, 1.0].";
+  }
+  if (is_censored_edition() && g.clothing == ClothingPreset::UnderwearOnly &&
+      g.garment_presentation == GarmentPresentationMode::ClothedPhysicsHidden) {
+    return "Rejected: Base underwear cannot be hidden in BS_EDITION=CENSORED builds.";
+  }
+  if (!std::isfinite(g.garment_style.sole_stack_height_mm) ||
+      g.garment_style.sole_stack_height_mm < 0.0 || g.garment_style.sole_stack_height_mm > 150.0) {
+    return "Rejected: sole_stack_height_mm must lie within [0.0, 150.0] mm.";
+  }
+  if (!std::isfinite(g.garment_style.toe_box_width_factor) ||
+      g.garment_style.toe_box_width_factor < 0.6 || g.garment_style.toe_box_width_factor > 1.5) {
+    return "Rejected: toe_box_width_factor must lie within [0.6, 1.5].";
   }
   return {};
 }

@@ -45,6 +45,42 @@ enum class ClothingPreset : uint8_t {
   Custom = 6,
 };
 
+/// Top-level visual vs physical garment presentation state.
+enum class GarmentPresentationMode : uint8_t {
+  Unclothed = 0,             // Bare body: no garments in physics or rendering (FULL edition only)
+  ClothedVisible = 1,        // Garments active in physics and visibly rendered (partial/full/custom)
+  ClothedPhysicsHidden = 2,  // Garments 100% active in physics/compression/microclimate, visually hidden/ghosted
+};
+
+/// Standard skirt hem length presets (default prototype baseline: KneeLength).
+enum class SkirtLengthPreset : uint8_t {
+  Mini = 0,
+  KneeLength = 1,   // Default hem at mid-patella
+  Midi = 2,
+  AnkleLength = 3,
+};
+
+/// Biomechanical footwear presets (Barefoot for home/clinic; Boots/Sneakers for outdoor/work).
+enum class FootwearPreset : uint8_t {
+  Barefoot = 0,          // Default indoors / home / clinical examination
+  SocksOnly = 1,
+  EverydaySneakers = 2,
+  LaceUpBoots = 3,       // Structured ankle collar, lug sole, reinforced toe box
+  ClinicalSlipOn = 4,
+  CustomFootwear = 5,
+};
+
+/// Physical and optical baseline parameters for worn garments & footwear.
+struct GarmentStyleSpec {
+  std::array<float, 3> base_albedo_rgb{0.92f, 0.92f, 0.91f};  // Prototype white baseline for testing & stain clarity
+  SkirtLengthPreset skirt_length = SkirtLengthPreset::KneeLength;
+  FootwearPreset footwear = FootwearPreset::Barefoot;
+  double sole_stack_height_mm = 0.0;        // 0 mm barefoot; ~24-35 mm boots/sneakers
+  double heel_to_toe_drop_mm = 0.0;         // Elevates calcaneus relative to forefoot (modulates Achilles & posture)
+  double toe_box_width_factor = 1.0;        // <1.0 narrow constricting toe box; >=1.0 anatomical wide toe box
+  double ankle_collar_height_mm = 0.0;      // 0 mm barefoot/low sneaker; ~120-180 mm lace-up boots
+};
+
 enum class HairCurlClass : uint8_t {
   Type1A = 0, Type1B = 1, Type1C = 2,
   Type2A = 3, Type2B = 4, Type2C = 5,
@@ -104,6 +140,15 @@ struct BodyGenome {
 #else
       ClothingPreset::UnderwearOnly;
 #endif
+  GarmentPresentationMode garment_presentation =
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+      GarmentPresentationMode::Unclothed;
+#else
+      GarmentPresentationMode::ClothedVisible;
+#endif
+  double garment_visual_opacity = 1.0;  // [0.0, 1.0]; base underwear stays 1.0 in CENSORED builds
+  bool show_garment_contact_pressure_heatmap = false;
+  GarmentStyleSpec garment_style{};
   ECMMaterialProfile ecm{};
   MetabolicCatabolicProfile metabolic{};
   PhysiologicalState physiology{};
@@ -111,6 +156,14 @@ struct BodyGenome {
 
 /// Resolves requested clothing preset under active compile-time edition rules.
 [[nodiscard]] ClothingPreset enforce_edition_clothing(ClothingPreset requested) noexcept;
+
+/// Resolves effective visual opacity for a garment layer under active compile-time edition rules.
+/// In CENSORED builds, base underwear can never be visually hidden (returns 1.0).
+[[nodiscard]] double resolve_garment_layer_opacity(
+    GarmentPresentationMode mode, double requested_opacity, bool is_base_underwear) noexcept;
+
+/// Returns physiologically calibrated default Footwear/GarmentStyleSpec metrics for a given FootwearPreset.
+[[nodiscard]] GarmentStyleSpec make_footwear_style(FootwearPreset preset) noexcept;
 
 /// Validates all hard biological, physical, and edition invariants on a BodyGenome.
 /// Returns empty string_view when valid, or an English diagnostic reason otherwise.
