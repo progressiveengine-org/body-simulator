@@ -255,11 +255,15 @@
 
   <aside class="right-pane">
     <div class="tabs" id="right-tabs">
-      <button data-tab="pose" class="active">Poses &amp; Rig</button>
-      <button data-tab="cam">Camera &amp; Tools</button>
-      <button data-tab="atlas">Bone Atlas</button>
+      <button data-tab="pose" class="active">Poses</button>
+      <button data-tab="loads">Loads</button>
+      <button data-tab="stats">Stats</button>
+      <button data-tab="cam">Cam</button>
+      <button data-tab="atlas">Atlas</button>
     </div>
     <div class="tab-body" id="tab-pose"></div>
+    <div class="tab-body" id="tab-loads" style="display:none"></div>
+    <div class="tab-body" id="tab-stats" style="display:none"></div>
     <div class="tab-body" id="tab-cam" style="display:none"></div>
     <div class="tab-body" id="tab-atlas" style="display:none"></div>
   </aside>
@@ -343,7 +347,18 @@
     sexMode: "female",
     sexMorph: 0.0,
     ageYears: 23.0,
+    heightM: 1.74,
+    eyeColor: "blue",
+    ancestry: "north_eu",
     renderMode: 0,
+    // External Load & Ergonomic Optimizer state
+    loadPreset: "none",     // "none" | "r_bag" | "l_bag" | "box2h" | "backpack" | "r_strap"
+    loadMassKg: 15.0,
+    showHeatmap: true,
+    showForceVectors: true,
+    lastLoadReport: null,
+    lastOptSummary: "",
+    jointStressArr: new Float32Array(20),
     activeTab: "pose",
     selectedBoneId: "os_pubis",
     currentMeshKey: "FullSkeleton206",
@@ -413,6 +428,7 @@
   uniform mat4 uMvp;
   uniform mat4 uModel;
   uniform mat4 uJointMats[20];
+  uniform float uJointStress[20];
   uniform int uUseRig;
   uniform float uSexMorph;
   uniform float uAgeMorph;
@@ -421,14 +437,17 @@
   out vec3 vNorm;
   out float vMat;
   out float vAo;
+  out float vStress;
   void main() {
     vec3 p = mix(aPosF, aPosM, uSexMorph) + (aPosAge - aPosF) * uAgeMorph;
     vec3 n = normalize(mix(aNormF, aNormM, clamp(uSexMorph, 0.0, 1.0)));
+    vStress = 0.0;
     if (uUseRig == 1) {
       int jid = clamp(int(aJointId + 0.5), 0, 19);
       mat4 jm = uJointMats[jid];
       p = (jm * vec4(p, 1.0)).xyz;
       n = normalize(mat3(jm) * n);
+      vStress = uJointStress[jid];
     }
     vLocalPos = p;
     vec4 wp = uModel * vec4(p, 1.0);
@@ -446,6 +465,7 @@
   in vec3 vNorm;
   in float vMat;
   in float vAo;
+  in float vStress;
   uniform vec3 uCamPos;
   uniform int uMode;
   uniform int uSliceAxis;
@@ -453,6 +473,7 @@
   uniform float uSliceFlip;
   uniform float uRelief;
   uniform float uAgeMorph;
+  uniform int uShowHeatmap;
   out vec4 fragColor;
 
   float hash31(vec3 p) {
@@ -546,6 +567,15 @@
       rough = clamp(0.36 + (1.0 - mottle) * 0.20 + cavity * 0.30, 0.22, 0.88);
     }
 
+    if (uShowHeatmap == 1 && vStress > 0.05) {
+      float s = clamp(vStress, 0.0, 1.2);
+      vec3 heat = (s < 0.45)
+        ? mix(vec3(0.25, 0.85, 0.48), vec3(0.96, 0.78, 0.22), clamp((s - 0.12) / 0.33, 0.0, 1.0))
+        : mix(vec3(0.96, 0.78, 0.22), vec3(0.96, 0.16, 0.18), clamp((s - 0.45) / 0.50, 0.0, 1.0));
+      float blendW = smoothstep(0.10, 0.85, s) * 0.72;
+      baseCol = mix(baseCol, heat, blendW);
+    }
+
     if (uSliceVal < 1e5 && abs(coord - uSliceVal) < 0.0035) {
       baseCol = mix(baseCol, vec3(0.98, 0.88, 0.68), 0.7);
     }
@@ -599,6 +629,8 @@
     uMvp: gl.getUniformLocation(prog, "uMvp"),
     uModel: gl.getUniformLocation(prog, "uModel"),
     uJointMats: gl.getUniformLocation(prog, "uJointMats"),
+    uJointStress: gl.getUniformLocation(prog, "uJointStress"),
+    uShowHeatmap: gl.getUniformLocation(prog, "uShowHeatmap"),
     uUseRig: gl.getUniformLocation(prog, "uUseRig"),
     uCamPos: gl.getUniformLocation(prog, "uCamPos"),
     uSexMorph: gl.getUniformLocation(prog, "uSexMorph"),
@@ -1280,13 +1312,428 @@
     });
   }
 
+  // ============================================================================
+  // RNEA External Load Biomechanics, Stress Heatmap & Ergonomic Posture Optimizer
+  // (Mirrors C++26 bs::physics::ergonomic_load_solver & bs::demographics_facts)
+  // ============================================================================
+  const SEG_MASS_FRAC = [0.132,0.118,0.186,0.018,0.054,0.010,0.015,0.015,0.027,0.027,0.016,0.016,0.006,0.006,0.118,0.118,0.045,0.045,0.014,0.014];
+  const JOINT_AREA_M2 = [0.0018,0.00155,0.00125,0.00055,0.00045,0.00025,0.0006,0.0006,0.00085,0.00085,0.00065,0.00065,0.00045,0.00045,0.0016,0.0016,0.00145,0.00145,0.0011,0.0011];
+  const MUSCLE_LEVER_M = [0.065,0.058,0.055,0.042,0.038,0.035,0.045,0.045,0.036,0.036,0.042,0.042,0.028,0.028,0.062,0.062,0.048,0.048,0.052,0.052];
+  const SAFE_FORCE_N = [4200,3400,2800,950,650,500,1400,1400,1600,1600,1200,1200,750,750,3600,3600,3200,3200,2800,2800];
+  const PRIM_CHILD = [1,2,3,4,-1,-1,8,9,10,11,12,13,-1,-1,16,17,18,19,-1,-1];
+  const TERM_OFF = [[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0.08,0.01],[0,-0.04,0.04],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,-0.07,0],[0,-0.07,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,-0.04,0.06],[0,-0.04,0.06]];
+
+  function getActivePayloads(tSec) {
+    const m = Math.max(0, state.loadMassKg);
+    if (state.loadPreset === "none" || m <= 0.01) return [];
+    // Add dynamic vertical/fore-aft inertial acceleration when Walking Gait is active!
+    const isWalk = (state.poseName === "walking" && state.playing);
+    const ay = isWalk ? Math.sin(tSec * 0.92 * Math.PI * 4.0) * 1.9 : 0.0;
+    const az = isWalk ? Math.cos(tSec * 0.92 * Math.PI * 2.0) * 1.2 : 0.0;
+    if (state.loadPreset === "r_bag") return [{ j: 13, mass: m, off: [0, -0.09, 0.02], acc: [0, ay, az], lbl: `${m.toFixed(0)} kg Bag` }];
+    if (state.loadPreset === "l_bag") return [{ j: 12, mass: m, off: [0, -0.09, 0.02], acc: [0, ay, -az], lbl: `${m.toFixed(0)} kg Bag` }];
+    if (state.loadPreset === "box2h") return [
+      { j: 12, mass: m*0.5, off: [0, -0.04, 0.14], acc: [0, ay, az], lbl: `${(m*0.5).toFixed(0)} kg` },
+      { j: 13, mass: m*0.5, off: [0, -0.04, 0.14], acc: [0, ay, az], lbl: `${m.toFixed(0)} kg Box` },
+    ];
+    if (state.loadPreset === "backpack") return [{ j: 2, mass: m, off: [0, 0.08, -0.17], acc: [0, ay, 0], lbl: `${m.toFixed(0)} kg Pack` }];
+    if (state.loadPreset === "r_strap") return [{ j: 7, mass: m, off: [-0.10, -0.02, -0.02], acc: [0, ay, 0], lbl: `${m.toFixed(0)} kg Strap` }];
+    return [];
+  }
+
+  function v3Cross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+  function v3Add(a, b) { return [a[0]+b[0], a[1]+b[1], a[2]+b[2]]; }
+  function v3Sub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+  function v3Scale(a, s) { return [a[0]*s, a[1]*s, a[2]*s]; }
+  function v3Len(a) { return Math.hypot(a[0], a[1], a[2]); }
+  function matRotVec(m, v) { return [m[0]*v[0]+m[4]*v[1]+m[8]*v[2], m[1]*v[0]+m[5]*v[1]+m[9]*v[2], m[2]*v[0]+m[6]*v[1]+m[10]*v[2]]; }
+
+  function computeLoadMetrics(m, rigData, tSec) {
+    if (!m || !m.rigged || !m.rig || m.key !== "FullSkeleton206") return null;
+    const isMale = state.sexMorph >= 0.5;
+    const bodyMass = (isMale ? 23.2 : 21.6) * state.heightM * state.heightM;
+    const gAcc = (state.poseName === "microgravity") ? 0.0 : 9.80665;
+    const gVec = [0, -gAcc, 0];
+    const ageLoss = Math.max(0, Math.min(1.1, (state.ageYears - 32.0) / 58.0));
+    const vertLimKgf = Math.max(140, ((isMale ? 7400 : 6100) * (state.heightM / 1.70) * (1.0 - (isMale ? 0.42 : 0.56) * ageLoss)) / 9.80665);
+
+    const pW = rigData.worldPivots;
+    const mats = rigData.mats;
+    const segM = [], segCom = [], segF = [], segMom = [];
+    let totMP = [0,0,0], totM = 0;
+
+    for (let i = 0; i < NUM_JOINTS; ++i) {
+      const mi = bodyMass * SEG_MASS_FRAC[i];
+      segM.push(mi);
+      const ch = PRIM_CHILD[i];
+      const com = (ch >= 0) ? v3Scale(v3Add(pW[i], pW[ch]), 0.5) : v3Add(pW[i], matRotVec(mats[i], TERM_OFF[i]));
+      segCom.push(com);
+      const f = v3Scale(gVec, mi);
+      segF.push(f);
+      segMom.push(v3Cross(v3Sub(com, pW[i]), f));
+      totMP = v3Add(totMP, v3Scale(com, mi));
+      totM += mi;
+    }
+
+    const payloads = getActivePayloads(tSec);
+    const payloadWorld = [];
+    let extMass = 0;
+    for (const pl of payloads) {
+      extMass += pl.mass;
+      const pApp = v3Add(pW[pl.j], matRotVec(mats[pl.j], pl.off));
+      const fExt = v3Scale(v3Sub(gVec, pl.acc), pl.mass);
+      segF[pl.j] = v3Add(segF[pl.j], fExt);
+      segMom[pl.j] = v3Add(segMom[pl.j], v3Cross(v3Sub(pApp, pW[pl.j]), fExt));
+      totMP = v3Add(totMP, v3Scale(pApp, pl.mass));
+      totM += pl.mass;
+      payloadWorld.push({ p: pApp, f: fExt, lbl: pl.lbl, mass: pl.mass });
+    }
+    const comW = v3Scale(totMP, 1.0 / Math.max(totM, 1e-5));
+
+    // Upper body RNEA (13 -> 1)
+    const netF = segF.map(f => [...f]), netM = segMom.map(x => [...x]);
+    for (let i = 13; i >= 1; --i) {
+      const par = m.rig[i].parent;
+      if (par < 0) continue;
+      const arm = v3Sub(pW[i], pW[par]);
+      netF[par] = v3Add(netF[par], netF[i]);
+      netM[par] = v3Add(netM[par], v3Add(netM[i], v3Cross(arm, netF[i])));
+    }
+
+    const bosMid = v3Scale(v3Add(pW[18], pW[19]), 0.5);
+    const stanceW = Math.max(0.10, Math.abs(pW[18][0] - pW[19][0]));
+    const fracL = Math.max(0.05, Math.min(0.95, 0.5 + (comW[0] - bosMid[0]) / stanceW));
+    const fracR = 1.0 - fracL;
+    const comErrMm = Math.hypot(comW[0] - bosMid[0], comW[2] - bosMid[2]) * 1000.0;
+
+    let totDown = [0,0,0];
+    for (let i = 0; i < NUM_JOINTS; ++i) totDown = v3Add(totDown, segF[i]);
+    const grf = v3Scale(totDown, -1.0);
+    const chains = [[18,16,14],[19,17,15]];
+    const fracs = [fracL, fracR];
+    for (let s = 0; s < 2; ++s) {
+      let fUp = v3Scale(grf, fracs[s]), mUp = [0,0,0];
+      let pPrev = v3Add(pW[chains[s][0]], [0, -0.04, 0.03]);
+      for (const j of chains[s]) {
+        fUp = v3Add(fUp, segF[j]);
+        mUp = v3Add(mUp, v3Cross(v3Sub(pPrev, pW[j]), fUp));
+        netF[j] = fUp; netM[j] = mUp; pPrev = pW[j];
+      }
+    }
+
+    const joints = [];
+    const stressArr = new Float32Array(NUM_JOINTS);
+    for (let i = 0; i < NUM_JOINTS; ++i) {
+      const f = netF[i], t = netM[i];
+      const fMag = v3Len(f), tMag = v3Len(t);
+      const axY = matRotVec(mats[i], [0, 1, 0]);
+      const fAx = Math.abs(f[0]*axY[0] + f[1]*axY[1] + f[2]*axY[2]);
+      const fSh = Math.sqrt(Math.max(0, fMag*fMag - fAx*fAx));
+      const fComp = fAx + tMag / MUSCLE_LEVER_M[i];
+      const mpa = (fComp / JOINT_AREA_M2[i]) * 1e-6;
+      let lim = SAFE_FORCE_N[i];
+      if (i === 1) lim = Math.min(3400, vertLimKgf * 9.80665 * 0.62);
+      const sr = Math.min(2.0, fComp / Math.max(lim, 200));
+      stressArr[i] = sr;
+      joints.push({ fComp, fSh, tMag, kgf: fComp / 9.80665, shearKgf: fSh / 9.80665, mpa, sr });
+    }
+
+    const lum = joints[1];
+    const stressFrac = lum.kgf / Math.max(vertLimKgf, 150);
+    const wearYrs = (stressFrac > 0.12) ? Math.max(0.05, Math.min(80, (Math.pow(0.85 / stressFrac, 6) * 5000) / 250000)) : 80.0;
+    let cEff = 0;
+    for (let i = 1; i < NUM_JOINTS; ++i) cEff += joints[i].sr * joints[i].sr * 0.18;
+    const cost = 2.4*Math.pow(lum.fComp/2000,2) + 1.8*Math.pow(lum.fSh/500,2) + 2.2*Math.pow(comErrMm/35,2) + cEff;
+
+    return {
+      bodyMass, extMass, gAcc, vertLimKgf, comW, bosMid, comErrMm,
+      leftPct: fracL*100, rightPct: fracR*100,
+      l5Kgf: lum.kgf, l5ShearKgf: lum.shearKgf, l5Mpa: lum.mpa * 1.35,
+      niosh: lum.fComp / 3400.0, wearYrs, cost, joints, stressArr, payloadWorld, pW,
+    };
+  }
+
+  function runOptimizePosture() {
+    const m = state.activeMesh;
+    if (!m || m.key !== "FullSkeleton206") {
+      selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+    }
+    const mm = state.activeMesh;
+    if (!mm || !mm.rigged) return;
+    const ageMorph = (state.ageYears - 28.0) / (82.0 - 28.0);
+    const evalNow = () => {
+      const r = computeJointMatrices(mm, state.sexMorph, ageMorph, state.simTime);
+      return computeLoadMetrics(mm, r, state.simTime);
+    };
+    const before = evalNow();
+    if (!before) return;
+
+    const dofs = [
+      [1,0,-12,30,-1,1], [1,2,-18,18,-1,1], [2,0,-10,20,-1,1], [2,2,-15,15,-1,1],
+      [8,0,-45,15,-1,1], [8,2,-6,28,-1,1], [9,0,-45,15,-1,1], [9,2,-28,6,-1,1],
+      [10,0,-85,0,-1,1], [11,0,-85,0,-1,1], [14,2,-4,16,15,-1],
+    ];
+    let bestCost = before.cost, bestRep = before, step = 6.0;
+    for (let it = 0; it < 55 && step >= 0.4; ++it) {
+      let imp = false;
+      for (const [j, ax, lo, hi, sj, ss] of dofs) {
+        const orig = state.jointEuler[j][ax];
+        const origS = sj >= 0 ? state.jointEuler[sj][ax] : 0;
+        for (const sgn of [-1, 1]) {
+          const cand = Math.max(lo, Math.min(hi, orig + sgn * step));
+          if (Math.abs(cand - orig) < 1e-3) continue;
+          state.jointEuler[j][ax] = cand;
+          if (sj >= 0) state.jointEuler[sj][ax] = cand * ss;
+          const ev = evalNow();
+          if (ev.cost + 1e-5 < bestCost) {
+            bestCost = ev.cost; bestRep = ev; imp = true; break;
+          } else {
+            state.jointEuler[j][ax] = orig;
+            if (sj >= 0) state.jointEuler[sj][ax] = origS;
+          }
+        }
+      }
+      if (!imp) step *= 0.5;
+    }
+    const dropPct = before.l5Kgf > 1 ? ((before.l5Kgf - bestRep.l5Kgf) / before.l5Kgf * 100) : 0;
+    state.lastOptSummary = `L5/S1: ${before.l5Kgf.toFixed(0)} &rarr; <b>${bestRep.l5Kgf.toFixed(0)} kgf</b> (${dropPct >= 0 ? "-" : "+"}${Math.abs(dropPct).toFixed(0)}%) &middot; CoM: ${before.comErrMm.toFixed(0)} &rarr; <b>${bestRep.comErrMm.toFixed(0)} mm</b>`;
+    state.lastLoadReport = bestRep;
+    renderLoadsTab();
+  }
+
+  function renderLoadsTab() {
+    const el = document.getElementById("tab-loads");
+    const rep = state.lastLoadReport;
+    const presets = [
+      ["none", "Unloaded", "Body weight only"],
+      ["r_bag", "R-Hand Bag", "Asymmetric carry"],
+      ["l_bag", "L-Hand Bag", "Asymmetric carry"],
+      ["box2h", "2-Hand Box", "Anterior load"],
+      ["backpack", "Backpack", "Posterior thorax"],
+      ["r_strap", "R-Shoulder", "Strap / satchel"],
+    ];
+    const fmt = (n, d=1) => (typeof n === "number" ? n.toFixed(d) : "-");
+    const nioshCol = !rep ? "var(--green)" : (rep.niosh > 1.0 ? "var(--red)" : (rep.niosh > 0.65 ? "var(--amber)" : "var(--green)"));
+    el.innerHTML = `
+      <div class="card">
+        <h3>External Load Presets</h3>
+        <div class="pose-grid">
+          ${presets.map(([k, nm, sub]) => `
+            <button class="pose-btn ${state.loadPreset === k ? "active" : ""}" data-lpre="${k}">
+              ${nm}<small>${sub}</small>
+            </button>
+          `).join("")}
+        </div>
+        <div class="j-row" style="margin-top:7px">
+          <label>Payload Mass</label>
+          <input type="range" id="load-mass-sl" min="0" max="50" step="1" value="${state.loadMassKg}"/>
+          <span id="load-mass-v">${state.loadMassKg} kg</span>
+        </div>
+        <div class="ctrl-row" style="margin-top:4px;margin-bottom:0">
+          <label><input type="checkbox" id="chk-heat" ${state.showHeatmap ? "checked" : ""}/> 3D Stress Map</label>
+          <label><input type="checkbox" id="chk-fvec" ${state.showForceVectors ? "checked" : ""}/> Force Vectors</label>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Ergonomic Posture Optimizer</h3>
+        <div class="ctrl-row">
+          <button class="mini-btn active" id="btn-opt-pose" style="flex:1;padding:6px">Optimize Posture</button>
+          <button class="mini-btn" id="btn-stoop-test">Stoop Lift</button>
+        </div>
+        ${state.lastOptSummary ? `<p class="note" style="color:var(--green);margin-top:4px">${state.lastOptSummary}</p>` : `<p class="note">Computes injury-minimizing trunk counterbalance, arm tuck &amp; stance width within physiological ROM.</p>`}
+      </div>
+      <div class="card">
+        <h3>Live RNEA Joint Pressures</h3>
+        <div class="kv-grid" id="loads-kv">
+          <div class="kv"><span>L5/S1 Comp.</span><strong style="color:${nioshCol}">${rep ? fmt(rep.l5Kgf,0)+" kgf" : "-"}</strong></div>
+          <div class="kv"><span>Disc Pressure</span><strong style="color:${nioshCol}">${rep ? fmt(rep.l5Mpa,2)+" MPa" : "-"}</strong></div>
+          <div class="kv"><span>L5/S1 Shear</span><strong>${rep ? fmt(rep.l5ShearKgf,1)+" kgf" : "-"}</strong></div>
+          <div class="kv"><span>Fracture Limit</span><strong>${rep ? fmt(rep.vertLimKgf,0)+" kgf" : "-"}</strong></div>
+          <div class="kv"><span>Foot Split L/R</span><strong>${rep ? Math.round(rep.leftPct)+"% / "+Math.round(rep.rightPct)+"%" : "-"}</strong></div>
+          <div class="kv"><span>CoM Offset</span><strong>${rep ? fmt(rep.comErrMm,0)+" mm" : "-"}</strong></div>
+          <div class="kv"><span>R-Shoulder</span><strong>${rep ? fmt(rep.joints[9].kgf,1)+" kgf" : "-"}</strong></div>
+          <div class="kv"><span>Disc Life (1k/d)</span><strong>${rep ? (rep.wearYrs >= 79 ? ">80 yrs" : fmt(rep.wearYrs,1)+" yrs") : "-"}</strong></div>
+        </div>
+        <p class="note" style="margin-top:5px">Switch to <b>Walking Gait</b> or <b>0-G Microgravity</b> with a load to inspect dynamic inertial forces!</p>
+      </div>
+    `;
+    el.querySelectorAll("[data-lpre]").forEach(b => b.addEventListener("click", () => {
+      state.loadPreset = b.dataset.lpre;
+      state.lastOptSummary = "";
+      if (state.loadPreset !== "none" && state.loadMassKg < 1) state.loadMassKg = 15;
+      if (state.currentMeshKey !== "FullSkeleton206") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+      renderLoadsTab();
+    }));
+    el.querySelector("#load-mass-sl").addEventListener("input", e => {
+      state.loadMassKg = parseFloat(e.target.value);
+      el.querySelector("#load-mass-v").textContent = `${state.loadMassKg} kg`;
+    });
+    el.querySelector("#chk-heat").addEventListener("change", e => { state.showHeatmap = e.target.checked; });
+    el.querySelector("#chk-fvec").addEventListener("change", e => { state.showForceVectors = e.target.checked; });
+    el.querySelector("#btn-opt-pose").addEventListener("click", runOptimizePosture);
+    el.querySelector("#btn-stoop-test").addEventListener("click", () => {
+      applyPosePreset("standing");
+      state.loadPreset = "box2h"; state.loadMassKg = 20;
+      state.jointEuler[1][0] = 38; state.jointEuler[2][0] = 22;
+      state.jointEuler[8][0] = -42; state.jointEuler[9][0] = -42;
+      state.lastOptSummary = "High-stress stooped 20 kg lift active — click <b>Optimize Posture</b>!";
+      renderLoadsTab();
+    });
+  }
+
+  // Live Biomechanical Facts + Global/Regional/Country/City Demographic Prevalence & 2025->2050->2100 Forecast
+  function erfApprox(x) {
+    const s = x < 0 ? -1 : 1, a = Math.abs(x);
+    const t = 1.0 / (1.0 + 0.3275911 * a);
+    const y = 1.0 - (((((1.061405429*t - 1.453152027)*t) + 1.421413741)*t - 0.284496736)*t + 0.254829592)*t * Math.exp(-a*a);
+    return s * y;
+  }
+  function normCdf(z) { return 0.5 * (1.0 + erfApprox(z * 0.70710678)); }
+  function fmtPop(n) {
+    if (n >= 1e9) return (n/1e9).toFixed(2) + "B";
+    if (n >= 1e6) return (n/1e6).toFixed(2) + "M";
+    if (n >= 1e3) return (n/1e3).toFixed(1) + "k";
+    return Math.max(1, Math.round(n)).toString();
+  }
+
+  function renderStatsTab() {
+    const el = document.getElementById("tab-stats");
+    const isMale = state.sexMorph >= 0.5;
+    const clusters = {
+      north_eu: { nm: "Northern/NE European", hf: 1.675, hm: 1.805, sd: 0.065, pBlue: 0.58, pGr: 0.24 },
+      west_eu:  { nm: "Central/West European", hf: 1.660, hm: 1.790, sd: 0.066, pBlue: 0.34, pGr: 0.28 },
+      east_eu:  { nm: "Eastern European",      hf: 1.655, hm: 1.780, sd: 0.066, pBlue: 0.36, pGr: 0.26 },
+      med:      { nm: "Mediterranean",         hf: 1.625, hm: 1.755, sd: 0.064, pBlue: 0.10, pGr: 0.20 },
+      east_as:  { nm: "East Asian",            hf: 1.595, hm: 1.725, sd: 0.062, pBlue: 0.002, pGr: 0.01 },
+      south_as: { nm: "South Asian",           hf: 1.555, hm: 1.675, sd: 0.064, pBlue: 0.01, pGr: 0.04 },
+      africa:   { nm: "Sub-Saharan African",   hf: 1.615, hm: 1.735, sd: 0.070, pBlue: 0.002, pGr: 0.015 },
+    };
+    const cs = clusters[state.ancestry] || clusters.north_eu;
+    const meanH = isMale ? cs.hm : cs.hf;
+    const pctH = Math.max(0.1, Math.min(99.9, normCdf((state.heightM - meanH) / cs.sd) * 100));
+    const massKg = (isMale ? 23.2 : 21.6) * state.heightM * state.heightM;
+    const ageMusc = 1.0 - 0.34 * Math.max(0, Math.min(1, (state.ageYears - 35)/55));
+    const ageBmd = 1.0 - (isMale ? 0.42 : 0.56) * Math.max(0, Math.min(1.1, (state.ageYears - 32)/58));
+    const biteN = (isMale ? 735 : 545) * ageMusc;
+    const biteKgf = biteN / 9.80665;
+    const spineKgf = Math.max(140, (isMale ? 7400 : 6100) * (state.heightM/1.70) * ageBmd / 9.80665);
+    const femKgf = Math.max(140, (isMale ? 7200 : 5900) * (state.heightM/1.70) * ageBmd / 9.80665);
+    const hairsForBody = Math.ceil((massKg * 1000) / (94 * (1 - 0.16 * Math.max(0, Math.min(1, (state.ageYears-35)/55)))));
+
+    // Correlated Demographic Prevalence (Age +/-3y, Height +/-4cm, Sex, Iris Color)
+    const pSex = isMale ? 0.502 : 0.498;
+    const ageTap = state.ageYears < 60 ? 1.0 : Math.exp(-(state.ageYears - 60)/18);
+    const pAgeG = Math.max(0.002, Math.min(0.12, 0.0148 * 6 * ageTap));
+    const pAgeE = Math.max(0.002, Math.min(0.10, 0.0112 * 6 * ageTap));
+    const pHLoc = Math.max(1e-4, normCdf((state.heightM+0.04-meanH)/cs.sd) - normCdf((state.heightM-0.04-meanH)/cs.sd));
+    const pHGlob = Math.max(1e-4, normCdf((state.heightM+0.04-(isMale?1.72:1.595))/0.074) - normCdf((state.heightM-0.04-(isMale?1.72:1.595))/0.074));
+    const irisLocalMap = { blue: cs.pBlue*0.72, greyblue: cs.pBlue*0.28, green: cs.pGr*0.42, hazel: cs.pGr*0.58, lbrown: Math.max(0.05,(1-cs.pBlue-cs.pGr)*0.30), dbrown: Math.max(0.05,(1-cs.pBlue-cs.pGr)*0.70) };
+    const irisGlobMap = { blue: 0.085, greyblue: 0.025, green: 0.02, hazel: 0.05, lbrown: 0.18, dbrown: 0.62 };
+    const pILoc = irisLocalMap[state.eyeColor] || 0.085;
+    const pIGlob = irisGlobMap[state.eyeColor] || 0.085;
+
+    const areas = [
+      ["Global", "World (Humanity)", 5.85e9, 0.94, 0.84, 1.0, false],
+      ["Region", "Europe (Total)",   6.15e8, 0.86, 0.66, 0.78, true],
+      ["Region", "Northern Europe",  8.65e7, 0.92, 0.78, 1.00, true],
+      ["Country","Finland",          4.55e6, 0.90, 0.72, 1.12, true],
+      ["Country","Estonia",          1.12e6, 0.88, 0.69, 1.14, true],
+      ["Country","Norway",           4.45e6, 0.96, 0.82, 1.10, true],
+      ["Country","Ireland",          4.08e6, 0.97, 0.81, 1.02, true],
+      ["City",   "Helsinki Metro",   1.28e6, 0.98, 0.84, 1.15, true],
+      ["City",   "Tallinn",          3.75e5, 0.93, 0.76, 1.16, true],
+      ["City",   "Oslo Metro",       8.60e5, 1.01, 0.88, 1.11, true],
+      ["City",   "Dublin Metro",     1.18e6, 1.00, 0.85, 1.04, true],
+      ["City",   "Stockholm Metro",  1.95e6, 0.99, 0.85, 1.12, true],
+      ["City",   "New York Metro",   1.56e7, 0.91, 0.79, 0.34, true],
+      ["City",   "Tokyo Metro",      3.15e7, 0.82, 0.56, 0.04, true],
+    ];
+
+    const rows = areas.map(([sc, nm, ad, m50, m00, enrich, euAge]) => {
+      const pj = (sc === "Global")
+        ? (pSex * pAgeG * pHGlob * pIGlob)
+        : (pSex * (euAge ? pAgeE : pAgeG) * pHLoc * Math.min(0.88, pILoc * enrich));
+      const n25 = ad * pj;
+      return { sc, nm, n25, pct: pj*100, n50: n25*m50, n00: n25*m00 };
+    });
+
+    el.innerHTML = `
+      <div class="card">
+        <h3>Configured Adult Profile</h3>
+        <div class="j-row">
+          <label>Height</label>
+          <input type="range" id="st-height" min="1.45" max="2.10" step="0.01" value="${state.heightM.toFixed(2)}"/>
+          <span id="st-height-v">${state.heightM.toFixed(2)} m</span>
+        </div>
+        <div class="ctrl-row" style="margin-top:4px">
+          <label>Eyes:</label>
+          <select id="st-eyes">
+            <option value="blue" ${state.eyeColor==="blue"?"selected":""}>Blue (Default)</option>
+            <option value="greyblue" ${state.eyeColor==="greyblue"?"selected":""}>Grey-Blue</option>
+            <option value="green" ${state.eyeColor==="green"?"selected":""}>Green</option>
+            <option value="hazel" ${state.eyeColor==="hazel"?"selected":""}>Hazel</option>
+            <option value="lbrown" ${state.eyeColor==="lbrown"?"selected":""}>Light Brown</option>
+            <option value="dbrown" ${state.eyeColor==="dbrown"?"selected":""}>Dark Brown</option>
+          </select>
+        </div>
+        <div class="ctrl-row" style="margin-bottom:0">
+          <label>Population:</label>
+          <select id="st-anc">
+            ${Object.entries(clusters).map(([k, v]) => `<option value="${k}" ${state.ancestry===k?"selected":""}>${v.nm}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Live Biomechanical Facts</h3>
+        <div class="kv-grid">
+          <div class="kv"><span>Max Bite Force</span><strong>${biteKgf.toFixed(1)} kgf (${biteN.toFixed(0)} N)</strong></div>
+          <div class="kv"><span>L5/S1 Spine Limit</span><strong>${spineKgf.toFixed(0)} kgf</strong></div>
+          <div class="kv"><span>Femur Fracture</span><strong>${femKgf.toFixed(0)} kgf</strong></div>
+          <div class="kv"><span>Hairs = Body Wt</span><strong>${hairsForBody} hairs</strong></div>
+          <div class="kv"><span>Est. Body Mass</span><strong>${massKg.toFixed(1)} kg</strong></div>
+          <div class="kv"><span>Height Percentile</span><strong>${pctH.toFixed(0)}th pct</strong></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Global / City Prevalence &amp; Forecast</h3>
+        <p class="note" style="margin-bottom:6px">
+          Humanity (UN WPP Med): <b>8.23B</b> (2025) &rarr; <b>9.66B</b> (2050) &rarr; <b>10.18B</b> (2100).<br/>
+          Cohort match (${isMale?"Male":"Female"}, ${Math.round(state.ageYears)}&plusmn;3y, ${state.heightM.toFixed(2)}&plusmn;0.04m, ${state.eyeColor} eyes):
+        </p>
+        <div style="font-size:10.5px;display:flex;flex-direction:column;gap:3px">
+          <div style="display:grid;grid-template-columns:1fr 52px 52px 52px;color:var(--muted);font-weight:700;border-bottom:1px solid var(--border);padding-bottom:2px">
+            <span>Area</span><span style="text-align:right">2025</span><span style="text-align:right">2050</span><span style="text-align:right">2100</span>
+          </div>
+          ${rows.map(r => `
+            <div style="display:grid;grid-template-columns:1fr 52px 52px 52px;padding:1.5px 0;border-bottom:1px solid #182030">
+              <span title="${r.sc}: ${r.pct.toFixed(3)}%"><b style="color:${r.sc==="City"?"var(--accent)":(r.sc==="Global"?"var(--green)":"var(--text)")}">${r.nm}</b></span>
+              <span style="text-align:right;font-family:monospace">${fmtPop(r.n25)}</span>
+              <span style="text-align:right;font-family:monospace;color:var(--warm)">${fmtPop(r.n50)}</span>
+              <span style="text-align:right;font-family:monospace;color:var(--muted)">${fmtPop(r.n00)}</span>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+    el.querySelector("#st-height").addEventListener("input", e => {
+      state.heightM = parseFloat(e.target.value);
+      renderStatsTab();
+    });
+    el.querySelector("#st-eyes").addEventListener("change", e => { state.eyeColor = e.target.value; renderStatsTab(); });
+    el.querySelector("#st-anc").addEventListener("change", e => { state.ancestry = e.target.value; renderStatsTab(); });
+  }
+
   function switchTab(t) {
     state.activeTab = t;
     document.querySelectorAll("#right-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
     document.getElementById("tab-pose").style.display = t === "pose" ? "flex" : "none";
+    document.getElementById("tab-loads").style.display = t === "loads" ? "flex" : "none";
+    document.getElementById("tab-stats").style.display = t === "stats" ? "flex" : "none";
     document.getElementById("tab-cam").style.display = t === "cam" ? "flex" : "none";
     document.getElementById("tab-atlas").style.display = t === "atlas" ? "flex" : "none";
     if (t === "cam") renderCamTab();
+    if (t === "loads") renderLoadsTab();
+    if (t === "stats") renderStatsTab();
   }
 
   function setCamMode(mode) {
@@ -1361,6 +1808,56 @@
       }
     }
 
+    // Draw Live 3D Load Force Vectors, CoM Floor Plumb Line & Joint Pressure Badges
+    const rep = state.lastLoadReport;
+    if (rep && state.showForceVectors && (state.activeTab === "loads" || state.loadPreset !== "none") && mvp && state.lastModel && m.key === "FullSkeleton206") {
+      const mvpModel = mat4Mul(mvp, state.lastModel);
+      const drawBadge = (p3, txt, borderCol, textCol) => {
+        const sp = projectPt(mvpModel, p3, w, h);
+        if (!sp) return;
+        ctx2d.font = "bold 11px system-ui, sans-serif";
+        const tw = ctx2d.measureText(txt).width + 12;
+        ctx2d.fillStyle = "rgba(9, 14, 22, 0.90)";
+        ctx2d.fillRect(sp[0] - tw/2, sp[1] - 11, tw, 18);
+        ctx2d.strokeStyle = borderCol;
+        ctx2d.lineWidth = 1.5;
+        ctx2d.strokeRect(sp[0] - tw/2, sp[1] - 11, tw, 18);
+        ctx2d.fillStyle = textCol;
+        ctx2d.textAlign = "center";
+        ctx2d.fillText(txt, sp[0], sp[1] + 2);
+      };
+      // 1. Center of Mass (CoM) vertical plumb line onto Studio Floor (Y=0) + Balance Circle
+      const pCom = projectPt(mvpModel, rep.comW, w, h);
+      const pComFloor = projectPt(mvpModel, [rep.comW[0], 0.0, rep.comW[2]], w, h);
+      const pBos = projectPt(mvpModel, [rep.bosMid[0], 0.0, rep.bosMid[2]], w, h);
+      if (pCom && pComFloor) {
+        const balCol = rep.comErrMm < 22 ? "#45d483" : (rep.comErrMm < 45 ? "#f5b942" : "#ff6b6b");
+        ctx2d.strokeStyle = balCol; ctx2d.lineWidth = 1.8; ctx2d.setLineDash([4, 3]);
+        ctx2d.beginPath(); ctx2d.moveTo(pCom[0], pCom[1]); ctx2d.lineTo(pComFloor[0], pComFloor[1]); ctx2d.stroke();
+        ctx2d.setLineDash([]);
+        ctx2d.fillStyle = balCol; ctx2d.beginPath(); ctx2d.arc(pComFloor[0], pComFloor[1], 5, 0, Math.PI*2); ctx2d.fill();
+        if (pBos) {
+          ctx2d.strokeStyle = "#52b7ff"; ctx2d.lineWidth = 1.5;
+          ctx2d.beginPath(); ctx2d.arc(pBos[0], pBos[1], 9, 0, Math.PI*2); ctx2d.stroke();
+        }
+      }
+      // 2. External Payload Gravity/Inertial Force Arrows + Mass Badges
+      for (const pl of rep.payloadWorld) {
+        const p0 = projectPt(mvpModel, pl.p, w, h);
+        const fDir = v3Scale(pl.f, 0.0014);
+        const p1 = projectPt(mvpModel, v3Add(pl.p, fDir), w, h);
+        if (p0 && p1) {
+          ctx2d.strokeStyle = "#ff6b6b"; ctx2d.fillStyle = "#ff6b6b"; ctx2d.lineWidth = 3;
+          ctx2d.beginPath(); ctx2d.moveTo(p0[0], p0[1]); ctx2d.lineTo(p1[0], p1[1]); ctx2d.stroke();
+          ctx2d.beginPath(); ctx2d.arc(p1[0], p1[1], 4.5, 0, Math.PI*2); ctx2d.fill();
+          drawBadge(v3Add(pl.p, fDir), pl.lbl, "#ff6b6b", "#ffb8b8");
+        }
+      }
+      // 3. L5/S1 Lumbar Disc Compression & Pressure Badge
+      const lCol = rep.niosh > 1.0 ? "#ff6b6b" : (rep.niosh > 0.65 ? "#f5b942" : "#45d483");
+      drawBadge(rep.pW[1], `L5/S1: ${rep.l5Kgf.toFixed(0)} kgf · ${rep.l5Mpa.toFixed(2)} MPa`, lCol, "#eef6ff");
+    }
+
     // Calibrated Millimeter Scale Bar in Orthographic Clinical Mode
     const sb = document.getElementById("scale-bar");
     if (state.projMode === "ortho" && m) {
@@ -1425,7 +1922,32 @@
 
       const ageMorph = (state.ageYears - 28.0) / (82.0 - 28.0);
       const rigF = computeJointMatrices(m, state.sexMode === "compare" ? 0.0 : state.sexMorph, ageMorph, state.simTime);
-      const scaleS = m.normScale * (state.sexMode === "compare" ? 0.68 : 1.0);
+      const hScale = (m.key === "FullSkeleton206")
+        ? (state.heightM / (1.624 * (1 - state.sexMorph) + 1.753 * state.sexMorph))
+        : 1.0;
+      const scaleS = m.normScale * (state.sexMode === "compare" ? 0.68 : 1.0) * hScale;
+      if (m.key === "FullSkeleton206" && state.sexMode !== "compare") {
+        const rep = computeLoadMetrics(m, rigF, state.simTime);
+        state.lastLoadReport = rep;
+        if (rep) state.jointStressArr.set(rep.stressArr);
+        if (state.activeTab === "loads" && Math.floor(nowMs / 180) !== state._lastLoadUiTick) {
+          state._lastLoadUiTick = Math.floor(nowMs / 180);
+          const kv = document.getElementById("loads-kv");
+          if (kv && rep) {
+            const nc = rep.niosh > 1.0 ? "var(--red)" : (rep.niosh > 0.65 ? "var(--amber)" : "var(--green)");
+            kv.innerHTML = `
+              <div class="kv"><span>L5/S1 Comp.</span><strong style="color:${nc}">${rep.l5Kgf.toFixed(0)} kgf</strong></div>
+              <div class="kv"><span>Disc Pressure</span><strong style="color:${nc}">${rep.l5Mpa.toFixed(2)} MPa</strong></div>
+              <div class="kv"><span>L5/S1 Shear</span><strong>${rep.l5ShearKgf.toFixed(1)} kgf</strong></div>
+              <div class="kv"><span>Fracture Limit</span><strong>${rep.vertLimKgf.toFixed(0)} kgf</strong></div>
+              <div class="kv"><span>Foot Split L/R</span><strong>${Math.round(rep.leftPct)}% / ${Math.round(rep.rightPct)}%</strong></div>
+              <div class="kv"><span>CoM Offset</span><strong>${rep.comErrMm.toFixed(0)} mm</strong></div>
+              <div class="kv"><span>R-Shoulder</span><strong>${rep.joints[9].kgf.toFixed(1)} kgf</strong></div>
+              <div class="kv"><span>Disc Life (1k/d)</span><strong>${rep.wearYrs >= 79 ? ">80 yrs" : rep.wearYrs.toFixed(1)+" yrs"}</strong></div>
+            `;
+          }
+        }
+      }
 
       // Joint Lock-Follow target tracking!
       if (state.camMode === "track" && m.rigged && rigF.worldPivots[state.trackJointId]) {
@@ -1483,6 +2005,9 @@
         gl.uniformMatrix4fv(loc.uMvp, false, mvp);
         gl.uniformMatrix4fv(loc.uModel, false, model);
         gl.uniformMatrix4fv(loc.uJointMats, false, rigData.packed);
+        gl.uniform1fv(loc.uJointStress, state.jointStressArr);
+        const heatOn = (m.key === "FullSkeleton206" && state.showHeatmap && (state.activeTab === "loads" || state.loadPreset !== "none")) ? 1 : 0;
+        gl.uniform1i(loc.uShowHeatmap, heatOn);
         gl.uniform1i(loc.uUseRig, m.rigged ? 1 : 0);
         gl.uniform3f(loc.uCamPos, camPos[0], camPos[1], camPos[2]);
         gl.uniform1f(loc.uSexMorph, sxMorph);
@@ -1580,6 +2105,7 @@
     document.getElementById("compare-labels").classList.toggle("show", state.sexMode === "compare");
     if (state.sexMode === "female") { state.sexMorph = 0.0; document.getElementById("sex-slider").value = "0.0"; document.getElementById("sex-val").textContent = "0% F"; }
     else if (state.sexMode === "male") { state.sexMorph = 1.0; document.getElementById("sex-slider").value = "1.0"; document.getElementById("sex-val").textContent = "100% M"; }
+    if (state.activeTab === "stats") renderStatsTab();
     updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
   });
   document.getElementById("sex-slider").addEventListener("input", e => {
@@ -1590,10 +2116,12 @@
     );
     const pct = Math.round(state.sexMorph * 100);
     document.getElementById("sex-val").textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
+    if (state.activeTab === "stats") renderStatsTab();
   });
   document.getElementById("age-slider").addEventListener("input", e => {
     state.ageYears = parseFloat(e.target.value);
     document.getElementById("age-val").textContent = `${Math.round(state.ageYears)} y`;
+    if (state.activeTab === "stats") renderStatsTab();
   });
   document.getElementById("mode-toggle").addEventListener("click", e => {
     const btn = e.target.closest("button"); if (!btn) return;

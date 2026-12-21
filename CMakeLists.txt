@@ -33,6 +33,8 @@ endif()
 add_library(bs_core STATIC
   src/core/invariants.cpp
   src/core/body_params.cpp
+  src/core/demographics_facts.cpp
+  src/physics/ergonomic_load_solver.cpp
   src/anatomy/skeleton_spec.cpp
   src/anatomy/skeleton_axial.cpp
   src/anatomy/skeleton_appendicular.cpp
@@ -64,7 +66,7 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test)
+  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test)
     add_executable(bs_${t} tests/${t}.cpp)
     target_link_libraries(bs_${t} PRIVATE bs_core)
     target_compile_options(bs_${t} PRIVATE ${BS_WARN})
