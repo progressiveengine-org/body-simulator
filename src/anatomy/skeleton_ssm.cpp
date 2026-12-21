@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skeleton_ssm.h"
+#include "anatomy/skeleton_complementary.h"
 
 #include <algorithm>
 #include <cmath>
@@ -377,7 +378,17 @@ ProceduralBoneMesh OsteologySsmModel::evaluate_bone(
   const float w_sex = std::clamp(dim.sex_spectrum, -0.35f, 1.35f);
   const float sex_mean_h = mean_height_f_m_ * (1.0f - w_sex) + mean_height_m_m_ * w_sex;
   const float w_height = static_cast<float>((genome.height_m - static_cast<double>(sex_mean_h)) / 0.10);
-  const float w_age = static_cast<float>((genome.age_years - static_cast<double>(mean_age_)) / 10.0);
+  const float raw_w_age = static_cast<float>((genome.age_years - static_cast<double>(mean_age_)) / 10.0);
+  // Adult appendicular & long-bone lengths NEVER grow after epiphyseal closure (ages 18-95)!
+  // Zero out spurious cadaver-cohort age-length regression on limbs/hands/feet; keep remodeling on axial/pelvis/cranium!
+  const bool is_appendicular_fixed_length =
+      starts_with(rec.name, "Femur_") || starts_with(rec.name, "Tibia_") || starts_with(rec.name, "Fibula_") ||
+      starts_with(rec.name, "Patella_") || starts_with(rec.name, "Humerus_") || starts_with(rec.name, "Radius_") ||
+      starts_with(rec.name, "Ulna_") || starts_with(rec.name, "Hand") || starts_with(rec.name, "Foot") ||
+      starts_with(rec.name, "Cal_") || starts_with(rec.name, "Tal_") || starts_with(rec.name, "Nav_") ||
+      starts_with(rec.name, "Cub_") || starts_with(rec.name, "MedCun_") || starts_with(rec.name, "InterCun_") ||
+      starts_with(rec.name, "LatCun_") || starts_with(rec.name, "Clavicula_") || starts_with(rec.name, "Scapula_");
+  const float w_age = is_appendicular_fixed_length ? 0.0f : (raw_w_age * 0.35f);
   const float est_bmi = static_cast<float>(22.0 + (genome.metabolic.body_fat_fraction - 0.20) * 35.0 +
                                            (genome.metabolic.skeletal_muscle_mass_index - 8.4) * 1.1);
   const float w_bmi = std::clamp((est_bmi - mean_bmi_) / 5.0f, -2.5f, 3.0f);
@@ -565,6 +576,53 @@ ProceduralBoneMesh OsteologySsmModel::evaluate_bone(
     for (uint32_t i = 0; i < nv; ++i) pos[i * 3u + 0u] *= sb;
   }
 
+  // Layer 3: Authentic Physiological Adult Skeletal Aging (ages 28 -> 95):
+  //   - ZERO leg/arm length growth (guaranteed by w_age == 0 above!)
+  //   - Progressive intervertebral disc height settling (~22 mm from L5 to Cranium by age 85)
+  //   - Progressive mild thoracic kyphosis (+8.5 deg forward stoop above T12 by age 85)
+  const float age_aging_01 = static_cast<float>(std::clamp((genome.age_years - 28.0) / 57.0, 0.0, 1.15));
+  if (age_aging_01 > 1e-4f) {
+    const bool is_lower_body =
+        is_pelvis || rec.name == "Sacrum" ||
+        starts_with(rec.name, "Femur_") || starts_with(rec.name, "Patella_") ||
+        starts_with(rec.name, "Tibia_") || starts_with(rec.name, "Fibula_") ||
+        starts_with(rec.name, "Cal_") || starts_with(rec.name, "Tal_") || starts_with(rec.name, "Nav_") ||
+        starts_with(rec.name, "Cub_") || starts_with(rec.name, "MedCun_") || starts_with(rec.name, "InterCun_") ||
+        starts_with(rec.name, "LatCun_") || starts_with(rec.name, "Foot");
+    if (!is_lower_body) {
+      // Smooth disc-compression drop proportional to height above L5/S1 (y ~ 0.05m -> Head y ~ 0.72m)
+      // plus gentle thoracic kyphosis forward pitch around T10 pivot (y=0.25m, z=-0.04m)
+      const float kyph_rad = age_aging_01 * (8.0f * 3.14159265f / 180.0f);
+      const float ck = std::cos(kyph_rad), sk = std::sin(kyph_rad);
+      const float piv_y = 0.24f, piv_z = -0.04f;
+      // Compute bone mean Y so each rigid bone moves coherently as a rigid unit without internal distortion!
+      float by = 0.0f;
+      for (uint32_t i = 0; i < nv; ++i) by += pos[i * 3u + 1u];
+      by /= static_cast<float>(std::max(nv, 1u));
+      const float h_above_pelv = std::clamp((by - 0.04f) / 0.65f, 0.0f, 1.15f);
+      const float disc_drop_y = -0.024f * age_aging_01 * h_above_pelv;
+      const bool above_t10 = (by > piv_y) || starts_with(rec.name, "Humerus_") ||
+                             starts_with(rec.name, "Radius_") || starts_with(rec.name, "Ulna_") ||
+                             starts_with(rec.name, "Hand");
+      const float kyph_w = above_t10 ? std::clamp((by - piv_y) / 0.25f, 0.25f, 1.0f) : 0.0f;
+      const float k_ang = kyph_rad * kyph_w;
+      const float cka = std::cos(k_ang), ska = std::sin(k_ang);
+      (void)ck; (void)sk;
+      for (uint32_t i = 0; i < nv; ++i) {
+        float& y = pos[i * 3u + 1u];
+        float& z = pos[i * 3u + 2u];
+        y += disc_drop_y;
+        if (k_ang > 1e-4f) {
+          const float dy = y - piv_y;
+          const float dz = z - piv_z;
+          // Forward flexion (+Z forward, -Y slight droop)
+          y = piv_y + dy * cka - dz * ska;
+          z = piv_z + dy * ska + dz * cka;
+        }
+      }
+    }
+  }
+
   const auto morph = synthesize_skeleton_metrics(genome);
   out.fma_id = "SSM:" + rec.name;
   out.name = rec.name;
@@ -660,28 +718,69 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
     }
   };
 
+  auto find_part = [&](const std::string& name) -> const ProceduralBoneMesh* {
+    for (const auto& p : skel.parts) {
+      if (p.name == name) return &p;
+    }
+    return nullptr;
+  };
+  auto build_map = [&]() {
+    std::unordered_map<std::string, const ProceduralBoneMesh*> m;
+    for (const auto& p : skel.parts) m.emplace(p.name, &p);
+    return m;
+  };
+
   switch (target) {
     case BoneIsolationTarget::PubicBoneRight:   add_named("Pelvis_R", 2u); break;
     case BoneIsolationTarget::IliumRight:       add_named("Pelvis_R", 1u); break;
     case BoneIsolationTarget::IschiumRight:     add_named("Pelvis_R", 3u); break;
-    case BoneIsolationTarget::PelvisSacrum:
+    case BoneIsolationTarget::PelvisSacrum: {
       add_named("Pelvis_L"); add_named("Pelvis_R"); add_named("Sacrum");
+      const auto* pl = find_part("Pelvis_L");
+      const auto* pr = find_part("Pelvis_R");
+      const auto* sac = find_part("Sacrum");
+      if (pl && pr) skel.parts.push_back(build_ct_anchored_pubic_symphysis(*pl, *pr, genome));
+      if (sac) skel.parts.push_back(build_ct_anchored_coccyx(*sac, genome));
       break;
-    case BoneIsolationTarget::SacrumCoccyx:     add_named("Sacrum"); break;
+    }
+    case BoneIsolationTarget::SacrumCoccyx: {
+      add_named("Sacrum");
+      if (const auto* sac = find_part("Sacrum")) {
+        skel.parts.push_back(build_ct_anchored_coccyx(*sac, genome));
+      }
+      break;
+    }
     case BoneIsolationTarget::AtlasC1:          add_named("C1"); break;
     case BoneIsolationTarget::AxisC2:           add_named("C2"); break;
     case BoneIsolationTarget::LumbarVertebraL4: add_named("L4"); break;
     case BoneIsolationTarget::Sternum:          add_named("Sternum"); break;
-    case BoneIsolationTarget::ThoracicCage:
+    case BoneIsolationTarget::ThoracicCage: {
       add_named("Sternum");
       add_prefix_suffix("Rib", "_L");
       add_prefix_suffix("Rib", "_R");
       for (int t = 1; t <= 12; ++t) add_named("T" + std::to_string(t));
+      const auto bmap = build_map();
+      auto cc = build_ct_anchored_costal_cartilages(bmap, genome);
+      if (!cc.indices.empty()) skel.parts.push_back(std::move(cc));
+      auto td = build_ct_anchored_intervertebral_discs(bmap, genome);
+      if (!td.indices.empty()) skel.parts.push_back(std::move(td));
       break;
-    case BoneIsolationTarget::CraniumMandible:
+    }
+    case BoneIsolationTarget::CraniumMandible: {
       add_named("Head"); add_named("Jaw");
+      const auto* hd = find_part("Head");
+      const auto* jw = find_part("Jaw");
+      auto teeth = build_ct_anchored_teeth(hd, jw, genome, true, true);
+      if (!teeth.indices.empty()) skel.parts.push_back(std::move(teeth));
       break;
-    case BoneIsolationTarget::Mandible:         add_named("Jaw"); break;
+    }
+    case BoneIsolationTarget::Mandible: {
+      add_named("Jaw");
+      const auto* jw = find_part("Jaw");
+      auto teeth = build_ct_anchored_teeth(nullptr, jw, genome, false, true);
+      if (!teeth.indices.empty()) skel.parts.push_back(std::move(teeth));
+      break;
+    }
     case BoneIsolationTarget::ScapulaRight:     add_named("Scapula_R"); break;
     case BoneIsolationTarget::ClavicleRight:    add_named("Clavicula_R"); break;
     case BoneIsolationTarget::HumerusRight:     add_named("Humerus_R"); break;
@@ -732,12 +831,40 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     }
     skel.parts.push_back(std::move(m));
   }
+  if (include_complementary_soft_structures) {
+    std::unordered_map<std::string, const ProceduralBoneMesh*> bmap;
+    bmap.reserve(skel.parts.size());
+    for (const auto& p : skel.parts) bmap.emplace(p.name, &p);
+
+    auto get_p = [&](const char* n) -> const ProceduralBoneMesh* {
+      auto it = bmap.find(n);
+      return (it != bmap.end()) ? it->second : nullptr;
+    };
+    std::vector<ProceduralBoneMesh> extras;
+    if (const auto* hd = get_p("Head"); const auto* jw = get_p("Jaw")) {
+      extras.push_back(build_ct_anchored_teeth(hd, jw, genome, true, true));
+    }
+    extras.push_back(build_ct_anchored_costal_cartilages(bmap, genome));
+    extras.push_back(build_ct_anchored_intervertebral_discs(bmap, genome));
+    if (const auto* pl = get_p("Pelvis_L"); const auto* pr = get_p("Pelvis_R")) {
+      extras.push_back(build_ct_anchored_pubic_symphysis(*pl, *pr, genome));
+    }
+    if (const auto* sac = get_p("Sacrum")) {
+      extras.push_back(build_ct_anchored_coccyx(*sac, genome));
+    }
+    if (const auto* c3 = get_p("C3"); const auto* c4 = get_p("C4")) {
+      extras.push_back(build_ct_anchored_hyoid(*c3, *c4, genome));
+    }
+    for (auto& ex : extras) {
+      if (!ex.indices.empty()) skel.parts.push_back(std::move(ex));
+    }
+  }
+
   skel.landmarks.standing_floor_y = (min_y < max_y) ? min_y : -0.92f;
   skel.landmarks.cranial_vertex_y = (min_y < max_y) ? max_y : 0.77f;
   skel.landmarks.height_scale = static_cast<float>(std::clamp(genome.height_m / 1.72, 0.72, 1.35));
   skel.canonical_bones_synthesized = kCanonicalAdultBoneCount;
   skel.teeth_synthesized = kCanonicalAdultPermanentTeeth;
-  (void)include_complementary_soft_structures;
   return skel;
 }
 

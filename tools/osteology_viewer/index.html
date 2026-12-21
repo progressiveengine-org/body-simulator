@@ -874,8 +874,8 @@
     try {
       const [atlasRes, idxRes, binRes] = await Promise.all([
         fetch("../../research/osteology_206_reference_atlas.json"),
-        fetch("./data/osteology_meshes_index.json?v=2"),
-        fetch("./data/osteology_meshes.bin?v=2"),
+        fetch("./data/osteology_meshes_index.json?v=3"),
+        fetch("./data/osteology_meshes.bin?v=3"),
       ]);
       if (!atlasRes.ok || !idxRes.ok || !binRes.ok) {
         throw new Error("Run tools/osteology_viewer/launch_viewer.sh to generate local osteology mesh data.");

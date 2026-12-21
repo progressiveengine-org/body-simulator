@@ -1,7 +1,8 @@
 {
   "format": "BSSM0001",
+  "version": 2,
   "source_dataset": "OpenSkeleton (DOI 10.5281/zenodo.22833546, CC-BY-4.0)",
-  "alignment": "Per-segment pure rigid Kabsch SO(3) (zero scaling) + anatomical joint-chain standing pose",
+  "alignment": "v2 Biomechanical Standing: Lewinnek APP 0deg, SC-pivoted standing shoulders, concentric sphere hip + sex-dimorphic femoral valgus & Q-angle, anatomically supinated radius, sex-dimorphic carrying angle, 3-point plantar tripod",
   "adult_subjects": 102,
   "females": 51,
   "males": 51,
@@ -13,21 +14,21 @@
   "mean_bmi": 27.6,
   "num_pca_modes": 8,
   "pca_var_explained": [
-    0.50403,
-    0.16971,
-    0.0751,
-    0.05121,
-    0.03537,
-    0.03387,
-    0.01779,
-    0.01276
+    0.53535,
+    0.15422,
+    0.11397,
+    0.03754,
+    0.02302,
+    0.01776,
+    0.01569,
+    0.00958
   ],
   "total_verts": 720895,
   "total_tris": 1441369,
   "bone_count": 182,
   "ssm_size_mib": 77.04,
   "sample_dimorphism_heights_m": {
-    "female_mean_bbox_height": 1.6066,
-    "male_mean_bbox_height": 1.7424
+    "female_mean_bbox_height": 1.6009,
+    "male_mean_bbox_height": 1.7408
   }
 }

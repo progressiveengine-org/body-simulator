@@ -105,26 +105,40 @@ int main(int argc, char** argv) {
   BS_REQUIRE(rm.sternal_length_mm > rf.sternal_length_mm + 5.0f);
   BS_REQUIRE(rm.femur_length_mm > rf.femur_length_mm + 12.0f);
 
-  // Verify exact CT Os pubis / Os ilium / Os ischii sub-bone isolation
+  // Verify realistic adult skeletal aging (28y -> 82y):
+  //   1. ZERO spurious long-bone leg growth (< 0.5 mm change on Femur!)
+  //   2. Realistic stature shrinkage due to intervertebral disc compression & thoracic kyphosis!
+  BodyGenome f82 = f28;
+  f82.age_years = 82.0;
+  const auto r82 = ssm.measure_morphometry(f82, derive_dimorphism_profile(f82));
+  std::printf("[ssm_test] Aging F28 -> F82: stature=%.3fm -> %.3fm (delta=%.1fmm) | femur=%.1fmm -> %.1fmm (delta=%.2fmm)\n",
+              rf.stature_m, r82.stature_m, (r82.stature_m - rf.stature_m) * 1000.0f,
+              rf.femur_length_mm, r82.femur_length_mm, r82.femur_length_mm - rf.femur_length_mm);
+  BS_REQUIRE(std::fabs(r82.femur_length_mm - rf.femur_length_mm) < 0.5f);
+  BS_REQUIRE(r82.stature_m < rf.stature_m - 0.015f);
+
+  // Verify exact CT Os pubis / Os ilium / Os ischii sub-bone isolation + 32 CT-anchored teeth!
   const auto pubis_f = ssm.evaluate_region(BoneIsolationTarget::PubicBoneRight, f28, df, true);
   const auto ilium_f = ssm.evaluate_region(BoneIsolationTarget::IliumRight, f28, df, true);
   const auto isch_f = ssm.evaluate_region(BoneIsolationTarget::IschiumRight, f28, df, true);
   const auto hand_f = ssm.evaluate_region(BoneIsolationTarget::HandRight27, f28, df, true);
   const auto foot_f = ssm.evaluate_region(BoneIsolationTarget::FootRight26, f28, df, true);
-  std::printf("[ssm_test] Isolated CT tris: Pubis=%zu | Ilium=%zu | Ischium=%zu | Hand27=%zu (%zu bones) | Foot26=%zu (%zu bones)\n",
+  const auto skull_f = ssm.evaluate_region(BoneIsolationTarget::CraniumMandible, f28, df, true);
+  std::printf("[ssm_test] Isolated CT tris: Pubis=%zu | Ilium=%zu | Ischium=%zu | Skull+32Teeth=%zu (%zu parts) | Hand27=%zu | Foot28=%zu\n",
               pubis_f.total_triangles(), ilium_f.total_triangles(), isch_f.total_triangles(),
-              hand_f.total_triangles(), hand_f.parts.size(), foot_f.total_triangles(), foot_f.parts.size());
+              skull_f.total_triangles(), skull_f.parts.size(), hand_f.total_triangles(), foot_f.total_triangles());
   BS_REQUIRE(pubis_f.total_triangles() > 4000u);
   BS_REQUIRE(ilium_f.total_triangles() > 12000u);
   BS_REQUIRE(isch_f.total_triangles() > 4000u);
+  BS_REQUIRE(skull_f.parts.size() == 3u);  // Head + Jaw + PermanentDentition32
   BS_REQUIRE(hand_f.parts.size() == 27u);
   BS_REQUIRE(foot_f.parts.size() == 28u);  // 26 canonical foot bones + 2 hallux sesamoids
 
-  // Verify grid-LOD decimation for multi-body WebGPU scenes
+  // Verify grid-LOD decimation + all 6 complementary assemblies (182 CT bones + teeth/cartilage/discs/symphysis/coccyx/hyoid = 188 parts)
   const auto lod_full = ssm.evaluate_full_skeleton(f28, df, true, 0.0042f);
   std::printf("[ssm_test] Full CT skeleton LOD1 (4.2mm): %zu parts, %zu tris (vs ~1.44M full-res)\n",
               lod_full.parts.size(), lod_full.total_triangles());
-  BS_REQUIRE(lod_full.parts.size() == 182u);
+  BS_REQUIRE(lod_full.parts.size() == 188u);
   BS_REQUIRE(lod_full.total_triangles() > 150000u && lod_full.total_triangles() < 560000u);
 
   std::printf("bs_skeleton_ssm_test PASSED.\n");

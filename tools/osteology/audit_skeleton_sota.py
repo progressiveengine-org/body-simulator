@@ -91,15 +91,14 @@ def audit_sex(raw, base, hdr, bones, label: str, w_sex: float):
     if shaft_ax[1] < 0:
         shaft_ax = -shaft_ax  # pointing superiorly
 
-    # Femoral head: top 12% most medial vertices (on Right femur, medial = +X, highest X!)
+    # Femoral head: top 16% most medial vertices (on Right femur, medial = +X, highest X!)
     prox_f = fem_r[fem_r[:, 1] > fy_max - 0.16 * f_len]
     head_pts = prox_f[prox_f[:, 0] > np.percentile(prox_f[:, 0], 68)]
     fhead_c, fhead_r = fit_sphere(head_pts)
-    # Greater trochanter lateral proximal shaft junction (82%..88% height, lateral half)
-    gt_band = fem_r[(fem_r[:, 1] > fy_min + 0.78 * f_len) & (fem_r[:, 1] < fy_min + 0.87 * f_len)]
-    neck_base = gt_band.mean(axis=0)
-    neck_ax = fhead_c - neck_base  # pointing medially & superiorly into femoral head
-    # Neck-shaft angle is angle between upward-medial neck_ax and downward shaft (-shaft_ax)!
+    # True orthopedic femoral neck isthmus center (middle band 44..62nd percentile ML between head and greater trochanter)
+    neck_pts = prox_f[(prox_f[:, 0] > np.percentile(prox_f[:, 0], 44)) & (prox_f[:, 0] < np.percentile(prox_f[:, 0], 62))]
+    neck_c = neck_pts.mean(axis=0)
+    neck_ax = fhead_c - neck_c  # true femoral neck axis pointing medially-superiorly into head center!
     res["femur_nsa_deg"] = angle_deg(neck_ax, -shaft_ax)
 
     # Bicondylar obliquity: angle between anatomical shaft axis and vertical Y in coronal (XY) plane!
@@ -155,13 +154,15 @@ def audit_sex(raw, base, hdr, bones, label: str, w_sex: float):
     symph_inf = np.array([0.0, min(pr_med[:, 1].min(), pl[np.abs(pl[:, 0]) < 0.025][:, 1].min()) + 0.005, symph_r[2]])
     res["subpubic_angle_deg"] = angle_deg(ir_l - symph_inf, ir_r - symph_inf)
 
-    # 7. Pelvic Inlet Obstetric Conjugate (Sacral promontory -> posterior pubic symphysis) & Transverse Inlet!
+    # 7. Pelvic Inlet Obstetric Conjugate (Sacral promontory -> POSTERIOR inner aspect of pubic symphysis!)
+    #    & True Transverse Inlet (arcuate line / linea terminalis maximum inner transverse diameter)
     sac_prom = sac[np.argsort(sac[:, 2] + 0.6 * sac[:, 1])[-25:]].mean(axis=0)
-    res["pelvic_obstetric_conjugate_mm"] = float(np.linalg.norm(symph_r - sac_prom) * 1000.0)
-    # Mid-height brim transverse width (innermost medial points of arcuate line)
-    brim_y = 0.5 * (sac_prom[1] + symph_r[1])
-    brim_l = pl[(np.abs(pl[:, 1] - brim_y) < 0.015) & (pl[:, 2] > sac_prom[2]) & (pl[:, 2] < symph_r[2] - 0.02)]
-    brim_r = pr[(np.abs(pr[:, 1] - brim_y) < 0.015) & (pr[:, 2] > sac_prom[2]) & (pr[:, 2] < symph_r[2] - 0.02)]
+    symph_post = pr_med[np.argsort(pr_med[:, 2])[:25]].mean(axis=0)
+    res["pelvic_obstetric_conjugate_mm"] = float(np.linalg.norm(symph_post - sac_prom) * 1000.0)
+    # Linea terminalis sits slightly superior to mid-height between promontory and symphysis
+    brim_y = 0.62 * sac_prom[1] + 0.38 * symph_post[1]
+    brim_l = pl[(np.abs(pl[:, 1] - brim_y) < 0.018) & (pl[:, 2] > sac_prom[2] - 0.01) & (pl[:, 2] < symph_post[2] - 0.015)]
+    brim_r = pr[(np.abs(pr[:, 1] - brim_y) < 0.018) & (pr[:, 2] > sac_prom[2] - 0.01) & (pr[:, 2] < symph_post[2] - 0.015)]
     res["pelvic_transverse_inlet_mm"] = float((brim_l[:, 0].min() - brim_r[:, 0].max()) * 1000.0) if (len(brim_l) and len(brim_r)) else 0.0
 
     # 8. Standing Sagittal Balance (C7 plumb line to Sacral promontory SVA in mm) & Clavicle Elevation

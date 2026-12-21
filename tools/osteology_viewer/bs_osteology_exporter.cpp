@@ -132,7 +132,9 @@ void decimate_triple_synchronized(
     auto& pm = sm.parts[pi];
     auto& pa = sa.parts[pi];
     const size_t nv = pf.positions.size() / 3u;
-    if (nv < 400u || pm.positions.size() != pf.positions.size() || pa.positions.size() != pf.positions.size()) {
+    if (pf.material != bs::anatomy::BoneMaterialKind::CorticalBone ||
+        pf.name == "HyoidBone" || pf.name == "CoccyxCo1ToCo4" ||
+        nv < 400u || pm.positions.size() != pf.positions.size() || pa.positions.size() != pf.positions.size()) {
       continue;
     }
     const float local_cell = (pf.indices.size() / 3u > 12000u) ? cell_size_m : (cell_size_m * 0.58f);
