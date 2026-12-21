@@ -40,29 +40,50 @@ struct TargetEntry {
 };
 
 constexpr TargetEntry kTargets[] = {
-    {"PubicBoneRight",   bs::anatomy::BoneIsolationTarget::PubicBoneRight,   1.8f},
-    {"IliumRight",       bs::anatomy::BoneIsolationTarget::IliumRight,       3.0f},
-    {"IschiumRight",     bs::anatomy::BoneIsolationTarget::IschiumRight,     2.4f},
-    {"PelvisSacrum",     bs::anatomy::BoneIsolationTarget::PelvisSacrum,     3.8f},
-    {"SacrumCoccyx",     bs::anatomy::BoneIsolationTarget::SacrumCoccyx,     2.6f},
-    {"AtlasC1",          bs::anatomy::BoneIsolationTarget::AtlasC1,          1.6f},
-    {"AxisC2",           bs::anatomy::BoneIsolationTarget::AxisC2,           1.6f},
-    {"LumbarVertebraL4", bs::anatomy::BoneIsolationTarget::LumbarVertebraL4, 2.2f},
-    {"Sternum",          bs::anatomy::BoneIsolationTarget::Sternum,          2.6f},
-    {"ThoracicCage",     bs::anatomy::BoneIsolationTarget::ThoracicCage,     4.8f},
-    {"CraniumMandible",  bs::anatomy::BoneIsolationTarget::CraniumMandible,  3.4f},
-    {"Mandible",         bs::anatomy::BoneIsolationTarget::Mandible,         2.4f},
-    {"Hyoid",            bs::anatomy::BoneIsolationTarget::Hyoid,            1.4f},
-    {"ScapulaRight",     bs::anatomy::BoneIsolationTarget::ScapulaRight,     3.0f},
-    {"ClavicleRight",    bs::anatomy::BoneIsolationTarget::ClavicleRight,    2.4f},
-    {"HumerusRight",     bs::anatomy::BoneIsolationTarget::HumerusRight,     3.6f},
-    {"ForearmRight",     bs::anatomy::BoneIsolationTarget::ForearmRight,     3.2f},
-    {"HandRight27",      bs::anatomy::BoneIsolationTarget::HandRight27,      2.2f},
-    {"FemurRight",       bs::anatomy::BoneIsolationTarget::FemurRight,       4.0f},
-    {"PatellaRight",     bs::anatomy::BoneIsolationTarget::PatellaRight,     1.8f},
-    {"LowerLegRight",    bs::anatomy::BoneIsolationTarget::LowerLegRight,    3.8f},
-    {"FootRight26",      bs::anatomy::BoneIsolationTarget::FootRight26,      2.4f},
-    {"FullSkeleton206",  bs::anatomy::BoneIsolationTarget::FullSkeleton206,  3.6f},
+    {"PubicBoneRight",           bs::anatomy::BoneIsolationTarget::PubicBoneRight,           1.8f},
+    {"IliumRight",               bs::anatomy::BoneIsolationTarget::IliumRight,               3.0f},
+    {"IschiumRight",             bs::anatomy::BoneIsolationTarget::IschiumRight,             2.4f},
+    {"PelvisSacrum",             bs::anatomy::BoneIsolationTarget::PelvisSacrum,             3.8f},
+    {"SacrumCoccyx",             bs::anatomy::BoneIsolationTarget::SacrumCoccyx,             2.6f},
+    {"Coccyx",                   bs::anatomy::BoneIsolationTarget::Coccyx,                   1.6f},
+    {"AtlasC1",                  bs::anatomy::BoneIsolationTarget::AtlasC1,                  1.6f},
+    {"AxisC2",                   bs::anatomy::BoneIsolationTarget::AxisC2,                   1.6f},
+    {"CervicalSpineC1C7",        bs::anatomy::BoneIsolationTarget::CervicalSpineC1C7,        2.2f},
+    {"ThoracicSpineT1T12",       bs::anatomy::BoneIsolationTarget::ThoracicSpineT1T12,       3.0f},
+    {"LumbarVertebraL4",         bs::anatomy::BoneIsolationTarget::LumbarVertebraL4,         2.2f},
+    {"Sternum",                  bs::anatomy::BoneIsolationTarget::Sternum,                  2.6f},
+    {"ThoracicCage",             bs::anatomy::BoneIsolationTarget::ThoracicCage,             4.8f},
+    {"CraniumMandible",          bs::anatomy::BoneIsolationTarget::CraniumMandible,          3.4f},
+    {"FrontalBone",              bs::anatomy::BoneIsolationTarget::FrontalBone,              2.4f},
+    {"ParietalRight",            bs::anatomy::BoneIsolationTarget::ParietalRight,            2.4f},
+    {"TemporalRight",            bs::anatomy::BoneIsolationTarget::TemporalRight,            2.2f},
+    {"OccipitalBone",            bs::anatomy::BoneIsolationTarget::OccipitalBone,            2.4f},
+    {"SphenoidBone",             bs::anatomy::BoneIsolationTarget::SphenoidBone,             1.8f},
+    {"EthmoidBone",              bs::anatomy::BoneIsolationTarget::EthmoidBone,              1.6f},
+    {"MaxillaRight",             bs::anatomy::BoneIsolationTarget::MaxillaRight,             2.0f},
+    {"ZygomaticRight",           bs::anatomy::BoneIsolationTarget::ZygomaticRight,           1.8f},
+    {"NasalBones",               bs::anatomy::BoneIsolationTarget::NasalBones,               1.4f},
+    {"LacrimalRight",            bs::anatomy::BoneIsolationTarget::LacrimalRight,            1.2f},
+    {"PalatineRight",            bs::anatomy::BoneIsolationTarget::PalatineRight,            1.4f},
+    {"InferiorNasalConchaRight", bs::anatomy::BoneIsolationTarget::InferiorNasalConchaRight, 1.4f},
+    {"VomerBone",                bs::anatomy::BoneIsolationTarget::VomerBone,                1.4f},
+    {"AuditoryOssiclesRight",    bs::anatomy::BoneIsolationTarget::AuditoryOssiclesRight,    0.5f},
+    {"Mandible",                 bs::anatomy::BoneIsolationTarget::Mandible,                 2.4f},
+    {"Hyoid",                    bs::anatomy::BoneIsolationTarget::Hyoid,                    1.4f},
+    {"ScapulaRight",             bs::anatomy::BoneIsolationTarget::ScapulaRight,             3.0f},
+    {"ClavicleRight",            bs::anatomy::BoneIsolationTarget::ClavicleRight,            2.4f},
+    {"HumerusRight",             bs::anatomy::BoneIsolationTarget::HumerusRight,             3.6f},
+    {"RadiusRight",              bs::anatomy::BoneIsolationTarget::RadiusRight,              2.6f},
+    {"UlnaRight",                bs::anatomy::BoneIsolationTarget::UlnaRight,                2.6f},
+    {"ForearmRight",             bs::anatomy::BoneIsolationTarget::ForearmRight,             3.2f},
+    {"HandRight27",              bs::anatomy::BoneIsolationTarget::HandRight27,              2.2f},
+    {"FemurRight",               bs::anatomy::BoneIsolationTarget::FemurRight,               4.0f},
+    {"PatellaRight",             bs::anatomy::BoneIsolationTarget::PatellaRight,             1.8f},
+    {"TibiaRight",               bs::anatomy::BoneIsolationTarget::TibiaRight,               3.2f},
+    {"FibulaRight",              bs::anatomy::BoneIsolationTarget::FibulaRight,              2.4f},
+    {"LowerLegRight",            bs::anatomy::BoneIsolationTarget::LowerLegRight,            3.8f},
+    {"FootRight26",              bs::anatomy::BoneIsolationTarget::FootRight26,              2.4f},
+    {"FullSkeleton206",          bs::anatomy::BoneIsolationTarget::FullSkeleton206,          3.6f},
 };
 
 struct PackedMorphRecord {
@@ -139,6 +160,10 @@ void decimate_triple_synchronized(
     const size_t nv = pf.positions.size() / 3u;
     if (pf.material != bs::anatomy::BoneMaterialKind::CorticalBone ||
         pf.name == "HyoidBone" || pf.name == "CoccyxCo1ToCo4" ||
+        pf.name == "SphenoidBone" || pf.name == "EthmoidBone" || pf.name == "VomerBone" ||
+        pf.name.rfind("Malleus_", 0) == 0 || pf.name.rfind("Incus_", 0) == 0 || pf.name.rfind("Stapes_", 0) == 0 ||
+        pf.name.rfind("Lacrimal_", 0) == 0 || pf.name.rfind("Palatine_", 0) == 0 ||
+        pf.name.rfind("InferiorNasalConcha_", 0) == 0 ||
         nv < 400u || pm.positions.size() != pf.positions.size() || pa.positions.size() != pf.positions.size()) {
       continue;
     }
@@ -406,20 +431,33 @@ int main(int argc, char** argv) {
   const auto d82 = bs::anatomy::derive_dimorphism_profile(f82);
 
   std::vector<uint8_t> bin;
-  bin.reserve(40u * 1024u * 1024u);
+  bin.reserve(64u * 1024u * 1024u);
   std::vector<PackedMorphRecord> manifest;
+
+  // Evaluate Female 28y CT Head once as a consistent cranial suture mask reference so all
+  // 22 separated skull bones retain 100% identical vertex/triangle topology for 60 FPS morphing!
+  bs::anatomy::ProceduralBoneMesh ref_head_f;
+  const bool has_ref_head = use_ct_ssm && (ssm.find_bone("Head") >= 0);
+  if (has_ref_head) {
+    ref_head_f = ssm.evaluate_bone(ssm.find_bone("Head"), f28, df, 0u, false);
+  }
 
   for (const auto& t : kTargets) {
     bs::anatomy::ProceduralSkeleton sf, sm, sa;
     std::string src_tag = "Procedural_SDF";
-    if (use_ct_ssm && t.target != bs::anatomy::BoneIsolationTarget::Hyoid) {
-      src_tag = "OpenSkeleton_CT_SSM_102Adults";
-      sf = ssm.evaluate_region(t.target, f28, df, true, 0.0f);
-      sm = ssm.evaluate_region(t.target, m28, dm, true, 0.0f);
-      sa = ssm.evaluate_region(t.target, f82, d82, true, 0.0f);
+    if (use_ct_ssm) {
+      src_tag = (t.target == bs::anatomy::BoneIsolationTarget::AuditoryOssiclesRight)
+                    ? "OpenEar_125um_MicroCT"
+                    : "OpenSkeleton_CT_SSM_102Adults";
+      const bs::anatomy::ProceduralBoneMesh* cref = has_ref_head ? &ref_head_f : nullptr;
+      sf = ssm.evaluate_region(t.target, f28, df, true, 0.0f, cref);
+      sm = ssm.evaluate_region(t.target, m28, dm, true, 0.0f, cref);
+      sa = ssm.evaluate_region(t.target, f82, d82, true, 0.0f, cref);
       if (t.target == bs::anatomy::BoneIsolationTarget::FullSkeleton206) {
-        // Synchronized 4.8 mm LOD so the entire 182-bone CT skeleton stays crisp AND morphs smoothly at 60 FPS!
+        // Synchronized 4.8 mm LOD so the entire 206-bone CT skeleton stays crisp AND morphs smoothly at 60 FPS!
         decimate_triple_synchronized(sf, sm, sa, 0.0048f);
+      } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicSpineT1T12) {
+        decimate_triple_synchronized(sf, sm, sa, 0.0026f);
       }
     } else {
       sf = bs::anatomy::build_isolated_bone(f28, t.target, t.fallback_voxel_mm);

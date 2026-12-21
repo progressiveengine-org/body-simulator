@@ -597,8 +597,11 @@ ProceduralBoneMesh build_ct_anchored_pubic_symphysis(
   ProceduralBoneMesh out;
   out.fma_id = "FMA:16950";
   out.name = "PubicSymphysisFibrocartilage";
-  out.material = BoneMaterialKind::IntervertebralDisc;
-  out.hounsfield_units = 85.0f;
+  out.material = BoneMaterialKind::PubicSymphysis;
+  // Suchey-Brooks / CT symphyseal aging: fibrocartilage (85 HU at 20y) progressively narrows,
+  // mineralizes, and undergoes partial-to-complete bony bridging synostosis (>850 HU at 85y)!
+  const float age_oss_01 = static_cast<float>(std::clamp((genome.age_years - 35.0) / 50.0, 0.0, 1.0));
+  out.hounsfield_units = 85.0f + age_oss_01 * 920.0f;
 
   auto medial_pubic_face = [](const ProceduralBoneMesh& p, float sgn) {
     const size_t nv = p.positions.size() / 3u;
@@ -624,27 +627,38 @@ ProceduralBoneMesh build_ct_anchored_pubic_symphysis(
   const auto [cl, hyl, hzl] = medial_pubic_face(ct_pelvis_l, 1.0f);
   const auto [cr, hyr, hzr] = medial_pubic_face(ct_pelvis_r, -1.0f);
   const Vec3 mid = (cl + cr) * 0.5f;
-  const float half_w = std::max(0.5f * std::fabs(cl.x - cr.x) * 0.75f, 0.0032f) +
-                       static_cast<float>(std::clamp(genome.physiology.pregnancy_weeks / 40.0, 0.0, 1.0) * 0.0020);
-  const float hy = 0.5f * (hyl + hyr);
-  const float hz = 0.5f * (hzl + hzr);
+  // Symphysis width narrows with adult age (5.2 mm young -> 1.6 mm elderly synostosis bridge)
+  // while ventral bony osteophyte bridging swells slightly anteriorly in elderly adults!
+  const float base_hw = std::max(0.5f * std::fabs(cl.x - cr.x) * 0.82f, 0.0024f);
+  const float age_narrow = 1.0f - 0.52f * age_oss_01;
+  const float preg_widen = static_cast<float>(std::clamp(genome.physiology.pregnancy_weeks / 40.0, 0.0, 1.0) * 0.0024);
+  const float half_w = std::max(0.0014f, base_hw * age_narrow) + preg_widen;
+  const float hy = 0.5f * (hyl + hyr) * (1.0f + 0.08f * age_oss_01);
+  const float hz = 0.5f * (hzl + hzr) * (1.0f + 0.16f * age_oss_01);
 
-  constexpr int kRows = 5, kCols = 14;
+  constexpr int kRows = 7, kCols = 16;
   std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
   for (int r = 0; r < kRows; ++r) {
     const float u = static_cast<float>(r) / static_cast<float>(kRows - 1);
     const float x_cur = mid.x + (u - 0.5f) * 2.0f * half_w;
+    // Slight central pinch in young fibrocartilage; fused bridged rim in elderly synostosis!
+    const float mid_bulge = 1.0f + (age_oss_01 * 0.14f - 0.05f) * std::sin(u * kPi);
     for (int c = 0; c < kCols; ++c) {
       const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(kCols);
-      grid[static_cast<size_t>(r * kCols + c)] = {x_cur, mid.y + std::cos(th) * hy, mid.z + std::sin(th) * hz};
+      const float osteophyte_z = (std::sin(th) > 0.3f) ? (0.0018f * age_oss_01 * std::sin(th)) : 0.0f;
+      grid[static_cast<size_t>(r * kCols + c)] = {
+          x_cur,
+          mid.y + std::cos(th) * hy * mid_bulge,
+          mid.z + std::sin(th) * hz * mid_bulge + osteophyte_z,
+      };
     }
   }
   append_grid_surface(out, kRows, kCols, true, true, grid);
-  compute_normals_and_ao(out, 228u);
+  compute_normals_and_ao(out, 226u);
   return out;
 }
 
-ProceduralBoneMesh build_ct_anchored_coccyx(const ProceduralBoneMesh& ct_sacrum, const BodyGenome&) {
+ProceduralBoneMesh build_ct_anchored_coccyx(const ProceduralBoneMesh& ct_sacrum, const BodyGenome& genome) {
   ProceduralBoneMesh out;
   out.fma_id = "FMA:20225";
   out.name = "CoccyxCo1ToCo4";
@@ -669,16 +683,36 @@ ProceduralBoneMesh build_ct_anchored_coccyx(const ProceduralBoneMesh& ct_sacrum,
   if (cnt == 0) return out;
   apex = apex * (1.0f / static_cast<float>(cnt));
 
-  // 4 progressively tapering coccygeal segments (Co1..Co4) curving gently anteriorly-inferiorly!
-  Vec3 cur = apex + Vec3{0.0f, -0.002f, 0.001f};
+  // Woon et al. (PMID:23192732) & PMID:27904724: 4 segments (76% of adults),
+  // Female coccyx shorter (~40 mm) & straighter (147 deg) for obstetric clearance vs Male (~44 mm, 138 deg).
+  const bool is_male = (genome.sex == BiologicalSex::Male);
+  const float len_scale = is_male ? 1.10f : 1.00f;
+  const float curve_scale = is_male ? 1.22f : 0.85f;
+  const float age_fuse = static_cast<float>(std::clamp((genome.age_years - 30.0) / 55.0, 0.0, 1.0));
+
+  // Bilateral coccygeal cornua articulating superiorly with sacral cornua + Co1 transverse processes
+  const Vec3 co1_top = apex + Vec3{0.0f, -0.0018f + 0.0008f * age_fuse, 0.0008f};
+  for (float sgn : {-1.0f, 1.0f}) {
+    append_hermite_tube(out,
+        co1_top + Vec3{sgn * 0.0048f, -0.001f, -0.0032f}, Vec3{0.0f, 0.005f, -0.001f},
+        co1_top + Vec3{sgn * 0.0052f,  0.0052f, -0.0042f}, Vec3{0.0f, 0.004f, 0.0f},
+        0.0018f, 0.0016f, 0.0011f, 0.0011f, 4, 8);
+    append_hermite_tube(out,
+        co1_top + Vec3{sgn * 0.007f, -0.0035f, 0.0f}, Vec3{sgn * 0.006f, -0.001f, 0.0f},
+        co1_top + Vec3{sgn * 0.0135f * len_scale, -0.0045f, -0.001f}, Vec3{sgn * 0.004f, 0.0f, 0.0f},
+        0.0022f, 0.0018f, 0.0012f, 0.0012f, 4, 8);
+  }
+
+  // 4 progressively tapering coccygeal vertebrae (Co1..Co4); intercoccygeal gaps fuse with age!
+  Vec3 cur = co1_top;
   for (int seg = 0; seg < 4; ++seg) {
     const float f = static_cast<float>(seg);
-    const float h = 0.0072f - 0.0011f * f;
-    const float rx = 0.0095f - 0.0020f * f;
-    const float rz = 0.0046f - 0.0008f * f;
-    const Vec3 nxt = cur + Vec3{0.0f, -h, 0.0028f + 0.0012f * f};
-    append_hermite_tube(out, cur, (nxt - cur) * 0.9f, nxt, (nxt - cur) * 0.9f, rx, rz, rx * 0.72f, rz * 0.75f, 4, 10);
-    cur = nxt + Vec3{0.0f, -0.0012f, 0.0006f};
+    const float h = (0.0086f - 0.0013f * f) * len_scale;
+    const float rx = (0.0098f - 0.0021f * f) * len_scale;
+    const float rz = (0.0048f - 0.0009f * f) * len_scale;
+    const Vec3 nxt = cur + Vec3{0.0f, -h, (0.0024f + 0.0013f * f) * curve_scale};
+    append_hermite_tube(out, cur, (nxt - cur) * 0.9f, nxt, (nxt - cur) * 0.9f, rx, rz, rx * 0.72f, rz * 0.76f, 5, 12);
+    cur = nxt + Vec3{0.0f, -0.0012f * (1.0f - 0.65f * age_fuse), 0.0005f};
   }
   compute_normals_and_ao(out, 224u);
   return out;
@@ -696,17 +730,118 @@ ProceduralBoneMesh build_ct_anchored_hyoid(
   const auto s3 = compute_stats(ct_c3);
   const auto s4 = compute_stats(ct_c4);
   const Vec3 neck_c = (s3.mean + s4.mean) * 0.5f;
-  const float scale = (genome.sex == BiologicalSex::Male) ? 1.08f : 0.96f;
-  const Vec3 hy_front = neck_c + Vec3{0.0f, 0.004f, 0.056f * scale};
+  // PMID:25835334 3D CT Hyoid morphometry: greater cornu span ~41.1 mm Female vs ~46.8 mm Male!
+  const float is_male = (genome.sex == BiologicalSex::Male) ? 1.0f : 0.0f;
+  const float half_span = (0.02055f * (1.0f - is_male) + 0.02340f * is_male);
+  const float ap_depth = (0.0315f * (1.0f - is_male) + 0.0375f * is_male);
+  const float body_scale = 0.96f + 0.14f * is_male;
+  const Vec3 hy_front = neck_c + Vec3{0.0f, 0.004f, 0.056f * body_scale};
 
-  // U-shaped hyoid body + bilateral greater horns sweeping posterosuperiorly
-  const Vec3 p_l = hy_front + Vec3{ 0.022f * scale, 0.008f * scale, -0.030f * scale};
-  const Vec3 p_r = hy_front + Vec3{-0.022f * scale, 0.008f * scale, -0.030f * scale};
-  append_hermite_tube(out, p_r, Vec3{0.008f, -0.004f, 0.032f} * scale, hy_front, Vec3{0.024f, 0.0f, 0.004f} * scale,
-                      0.0022f * scale, 0.0026f * scale, 0.0030f * scale, 0.0044f * scale, 10, 10);
-  append_hermite_tube(out, hy_front, Vec3{0.024f, 0.0f, -0.004f} * scale, p_l, Vec3{0.008f, 0.004f, -0.032f} * scale,
-                      0.0030f * scale, 0.0044f * scale, 0.0022f * scale, 0.0026f * scale, 10, 10);
+  // U-shaped Hyoid body + bilateral Greater Cornua sweeping posterosuperiorly
+  const Vec3 p_l = hy_front + Vec3{ half_span, 0.0085f * body_scale, -ap_depth};
+  const Vec3 p_r = hy_front + Vec3{-half_span, 0.0085f * body_scale, -ap_depth};
+  append_hermite_tube(out, p_r, Vec3{0.007f, -0.004f, ap_depth * 1.05f}, hy_front, Vec3{half_span * 1.15f, 0.0f, 0.004f},
+                      0.0020f * body_scale, 0.0024f * body_scale, 0.0032f * body_scale, 0.0048f * body_scale, 12, 12);
+  append_hermite_tube(out, hy_front, Vec3{half_span * 1.15f, 0.0f, -0.004f}, p_l, Vec3{0.007f, 0.004f, -ap_depth * 1.05f},
+                      0.0032f * body_scale, 0.0048f * body_scale, 0.0020f * body_scale, 0.0024f * body_scale, 12, 12);
+
+  // Bilateral Lesser Cornua (cornua minora) projecting posterosuperiorly from body-greater horn junctions!
+  for (float sgn : {-1.0f, 1.0f}) {
+    const Vec3 junc = hy_front + Vec3{sgn * 0.0105f * body_scale, 0.0025f * body_scale, -0.0045f * body_scale};
+    const Vec3 tip = junc + Vec3{sgn * 0.0024f * body_scale, 0.0068f * body_scale, -0.0042f * body_scale};
+    append_hermite_tube(out, junc, (tip - junc) * 1.1f, tip, (tip - junc) * 0.8f,
+                        0.0017f * body_scale, 0.0016f * body_scale, 0.0008f * body_scale, 0.0008f * body_scale, 5, 8);
+  }
   compute_normals_and_ao(out, 230u);
+  return out;
+}
+
+ProceduralBoneMesh build_long_bone_medullary_liner(
+    const ProceduralBoneMesh& long_bone, const BodyGenome& genome) {
+  ProceduralBoneMesh out;
+  out.fma_id = "FMA:9915";
+  out.name = long_bone.name + "_MedullaryCanal";
+  out.material = BoneMaterialKind::EndostealMarrow;
+  out.hounsfield_units = -45.0f;  // Yellow fatty bone marrow HU inside adult diaphyseal medullary canal
+  out.represented_bone_count = 0u;
+
+  const size_t nv = long_bone.positions.size() / 3u;
+  if (nv < 60u) return out;
+  const auto st = compute_stats(long_bone);
+  const float span_y = st.bmax.y - st.bmin.y;
+  if (span_y < 0.14f) return out;
+
+  // PMID:36177864 & senile osteoporosis: cortical thickness ratio thins from ~0.44 at 28y to ~0.31 at 82y
+  // (endosteal medullary cavity expands significantly with adult age!)
+  const float age_01 = static_cast<float>(std::clamp((genome.age_years - 25.0) / 60.0, 0.0, 1.0));
+  const float sex_thin = (genome.sex == BiologicalSex::Female) ? 0.04f : 0.0f;
+  const float endo_ratio = std::clamp(0.56f + 0.14f * age_01 + sex_thin * age_01, 0.52f, 0.74f);
+
+  constexpr int kRows = 16;
+  constexpr int kCols = 16;
+  std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
+
+  for (int r = 0; r < kRows; ++r) {
+    const float v = static_cast<float>(r) / static_cast<float>(kRows - 1);
+    const float y_cur = st.bmin.y + (0.20f + 0.60f * v) * span_y;
+    const float band = 0.032f * span_y;
+
+    Vec3 c{0.0f, y_cur, 0.0f};
+    int cnt = 0;
+    for (size_t i = 0; i < nv; ++i) {
+      if (std::fabs(long_bone.positions[i * 3u + 1u] - y_cur) <= band) {
+        c.x += long_bone.positions[i * 3u + 0u];
+        c.z += long_bone.positions[i * 3u + 2u];
+        ++cnt;
+      }
+    }
+    if (cnt > 0) {
+      c.x /= static_cast<float>(cnt);
+      c.z /= static_cast<float>(cnt);
+    } else {
+      c.x = st.mean.x;
+      c.z = st.mean.z;
+    }
+
+    // Measure angular periosteal radius in kCols sectors so the endosteal canal hugs exact CT cross-section!
+    float sec_r[kCols];
+    int sec_n[kCols];
+    for (int k = 0; k < kCols; ++k) { sec_r[k] = 0.0f; sec_n[k] = 0; }
+    for (size_t i = 0; i < nv; ++i) {
+      if (std::fabs(long_bone.positions[i * 3u + 1u] - y_cur) <= band) {
+        const float dx = long_bone.positions[i * 3u + 0u] - c.x;
+        const float dz = long_bone.positions[i * 3u + 2u] - c.z;
+        const float rad = std::hypot(dx, dz);
+        float ang = std::atan2(dz, dx);
+        if (ang < 0.0f) ang += 2.0f * kPi;
+        const int bin = std::clamp(static_cast<int>(ang / (2.0f * kPi) * static_cast<float>(kCols)), 0, kCols - 1);
+        sec_r[bin] += rad;
+        sec_n[bin] += 1;
+      }
+    }
+    float avg_r = 0.011f;
+    float sum_r = 0.0f;
+    int sum_n = 0;
+    for (int k = 0; k < kCols; ++k) { sum_r += sec_r[k]; sum_n += sec_n[k]; }
+    if (sum_n > 0) avg_r = std::clamp(sum_r / static_cast<float>(sum_n), 0.004f, 0.022f);
+
+    // Taper smoothly at proximal & distal metaphyseal transition
+    const float end_taper = (r == 0 || r == kRows - 1) ? 0.35f : ((r == 1 || r == kRows - 2) ? 0.78f : 1.0f);
+    for (int k = 0; k < kCols; ++k) {
+      const float th = (2.0f * kPi * (static_cast<float>(k) + 0.5f)) / static_cast<float>(kCols);
+      const float r_peri = (sec_n[k] > 0) ? (sec_r[k] / static_cast<float>(sec_n[k])) : avg_r;
+      const float r_endo = std::clamp(r_peri * endo_ratio * end_taper, 0.0018f, r_peri * 0.80f);
+      // Reverse column order so triangle normals point INWARD into the hollow medullary lumen!
+      const int col_inv = (kCols - 1 - k);
+      grid[static_cast<size_t>(r * kCols + col_inv)] = {
+          c.x + std::cos(th) * r_endo,
+          y_cur,
+          c.z + std::sin(th) * r_endo,
+      };
+    }
+  }
+  append_grid_surface(out, kRows, kCols, true, true, grid);
+  compute_normals_and_ao(out, 170u);
   return out;
 }
 

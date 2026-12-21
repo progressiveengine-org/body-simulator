@@ -220,7 +220,7 @@
       "division": "Axial",
       "region": "Pelvis",
       "canonical_count": 1,
-      "isolation_mesh_key": "SacrumCoccyx",
+      "isolation_mesh_key": "Coccyx",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Coccyx",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Coccyx%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -251,7 +251,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 1,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "FrontalBone",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Frontal_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Frontal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -290,7 +290,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 2,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "ParietalRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Parietal_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Parietal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -328,7 +328,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 1,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "OccipitalBone",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Occipital_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Occipital%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -367,7 +367,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 2,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "TemporalRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Temporal_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Temporal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -407,7 +407,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 1,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "SphenoidBone",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Sphenoid_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Sphenoid%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -446,7 +446,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 1,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "EthmoidBone",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Ethmoid_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Ethmoid%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -484,7 +484,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 2,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "MaxillaRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Maxilla",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Maxilla%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -559,7 +559,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 2,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "ZygomaticRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Zygomatic_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Zygomatic%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -597,7 +597,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 2,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "NasalBones",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Nasal_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Nasal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -635,7 +635,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 2,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "LacrimalRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Lacrimal_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Lacrimal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -672,7 +672,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 2,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "PalatineRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Palatine_bone",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Palatine%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -709,7 +709,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 2,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "InferiorNasalConchaRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Inferior_nasal_concha",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Inferior%20nasal%20concha%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -745,7 +745,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 1,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "VomerBone",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Vomer",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Vomer%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -781,7 +781,7 @@
       "division": "Axial",
       "region": "Cranium",
       "canonical_count": 6,
-      "isolation_mesh_key": "CraniumMandible",
+      "isolation_mesh_key": "AuditoryOssiclesRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Ossicles",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Auditory%20ossicles%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -970,7 +970,7 @@
       "division": "Axial",
       "region": "Spine",
       "canonical_count": 5,
-      "isolation_mesh_key": "FullSkeleton206",
+      "isolation_mesh_key": "CervicalSpineC1C7",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Cervical_vertebrae",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Cervical%20vertebrae%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -1015,7 +1015,7 @@
       "division": "Axial",
       "region": "Spine",
       "canonical_count": 12,
-      "isolation_mesh_key": "FullSkeleton206",
+      "isolation_mesh_key": "ThoracicSpineT1T12",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Thoracic_vertebrae",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Thoracic%20vertebrae%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -1320,7 +1320,7 @@
       "division": "Appendicular",
       "region": "Upper Limb",
       "canonical_count": 2,
-      "isolation_mesh_key": "ForearmRight",
+      "isolation_mesh_key": "RadiusRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Radius_(bone)",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Radius%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -1353,7 +1353,7 @@
       "division": "Appendicular",
       "region": "Upper Limb",
       "canonical_count": 2,
-      "isolation_mesh_key": "ForearmRight",
+      "isolation_mesh_key": "UlnaRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Ulna",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Ulna%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -1551,7 +1551,7 @@
       "division": "Appendicular",
       "region": "Lower Limb",
       "canonical_count": 2,
-      "isolation_mesh_key": "LowerLegRight",
+      "isolation_mesh_key": "TibiaRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Tibia",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Tibia%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
@@ -1584,7 +1584,7 @@
       "division": "Appendicular",
       "region": "Lower Limb",
       "canonical_count": 2,
-      "isolation_mesh_key": "LowerLegRight",
+      "isolation_mesh_key": "FibulaRight",
       "wikipedia_url": "https://en.wikipedia.org/wiki/Fibula",
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Fibula%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [

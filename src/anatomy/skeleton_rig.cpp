@@ -103,7 +103,13 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
   if (n == "HyoidBone" || (n.size() == 2 && n[0] == 'C' && n[1] >= '1' && n[1] <= '7')) {
     return RigJointId::Cervical;
   }
-  if (n == "Head" || n == "UpperDentition16" || n == "PermanentDentition32") {
+  if (n == "Head" || n == "UpperDentition16" || n == "PermanentDentition32" ||
+      n == "FrontalBone" || starts_with(n, "Parietal_") || starts_with(n, "Temporal_") ||
+      n == "OccipitalBone" || n == "SphenoidBone" || n == "EthmoidBone" ||
+      starts_with(n, "Maxilla_") || starts_with(n, "Zygomatic_") || starts_with(n, "Nasal_") ||
+      n == "NasalBones" || starts_with(n, "Lacrimal_") || starts_with(n, "Palatine_") ||
+      starts_with(n, "InferiorNasalConcha_") || n == "VomerBone" ||
+      starts_with(n, "Malleus_") || starts_with(n, "Incus_") || starts_with(n, "Stapes_")) {
     return RigJointId::Cranium;
   }
   if (n == "Jaw" || n == "LowerDentition16") {
@@ -111,15 +117,15 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
   }
   if (n == "Clavicula_L" || n == "Scapula_L") return RigJointId::ShoulderL;
   if (n == "Clavicula_R" || n == "Scapula_R") return RigJointId::ShoulderR;
-  if (n == "Humerus_L") return RigJointId::UpperArmL;
-  if (n == "Humerus_R") return RigJointId::UpperArmR;
-  if (n == "Radius_L" || n == "Ulna_L") return RigJointId::ForearmL;
-  if (n == "Radius_R" || n == "Ulna_R") return RigJointId::ForearmR;
+  if (starts_with(n, "Humerus_L")) return RigJointId::UpperArmL;
+  if (starts_with(n, "Humerus_R")) return RigJointId::UpperArmR;
+  if (starts_with(n, "Radius_L") || starts_with(n, "Ulna_L")) return RigJointId::ForearmL;
+  if (starts_with(n, "Radius_R") || starts_with(n, "Ulna_R")) return RigJointId::ForearmR;
   if (starts_with(n, "Hand")) return ends_with(n, "_L") ? RigJointId::HandL : RigJointId::HandR;
-  if (n == "Femur_L" || n == "Patella_L") return RigJointId::ThighL;
-  if (n == "Femur_R" || n == "Patella_R") return RigJointId::ThighR;
-  if (n == "Tibia_L" || n == "Fibula_L") return RigJointId::LowerLegL;
-  if (n == "Tibia_R" || n == "Fibula_R") return RigJointId::LowerLegR;
+  if (starts_with(n, "Femur_L") || n == "Patella_L") return RigJointId::ThighL;
+  if (starts_with(n, "Femur_R") || n == "Patella_R") return RigJointId::ThighR;
+  if (starts_with(n, "Tibia_L") || starts_with(n, "Fibula_L")) return RigJointId::LowerLegL;
+  if (starts_with(n, "Tibia_R") || starts_with(n, "Fibula_R")) return RigJointId::LowerLegR;
   if (starts_with(n, "Foot") || starts_with(n, "Cal_") || starts_with(n, "Tal_") ||
       starts_with(n, "Nav_") || starts_with(n, "Cub_") || starts_with(n, "MedCun_") ||
       starts_with(n, "InterCun_") || starts_with(n, "LatCun_")) {

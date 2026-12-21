@@ -137,36 +137,39 @@ def audit_sex(raw, base, hdr, bones, label: str, w_sex: float):
     pl_sup = pl[pl[:, 1] > np.percentile(pl[:, 1], 55)]
     asis_l = pl_sup[np.argsort(pl_sup[:, 2])[-40:]].mean(axis=0)
     asis_mid = 0.5 * (asis_l + asis_r)
-    # Pubic symphysis: most anterior-medial vertices of Pelvis_L/R
-    pr_med = pr[np.abs(pr[:, 0]) < 0.025]
+    # Pubic symphysis: most anterior-medial vertices of Pelvis_L/R (exclude posterior ischial tuberosity!)
+    pr_med = pr[(np.abs(pr[:, 0]) < 0.025) & (pr[:, 2] > pr[:, 2].max() - 0.040)]
+    pl_med = pl[(np.abs(pl[:, 0]) < 0.025) & (pl[:, 2] > pl[:, 2].max() - 0.040)]
     symph_r = pr_med[np.argsort(pr_med[:, 2])[-30:]].mean(axis=0)
     app_vec = asis_mid - symph_r  # vertical when Lewinnek tilt == 0!
     res["pelvic_lewinnek_tilt_deg"] = float(np.degrees(np.arctan2(app_vec[2], app_vec[1])))
 
     # 6. True Subpubic Angle (between inferior pubic rami below symphysis!)
-    # Take inferior ramus points 35..55 mm lateral to midline on both sides, lowest Y below symphysis
+    # Take inferior ramus points 28..52 mm lateral to midline on both sides, lowest Y below symphysis
     def inf_ramus_pt(p, side_sgn):
         band = p[(side_sgn * p[:, 0] > 0.028) & (side_sgn * p[:, 0] < 0.052) & (p[:, 2] > symph_r[2] - 0.045)]
         return band[np.argsort(band[:, 1])[:25]].mean(axis=0)
 
     ir_l = inf_ramus_pt(pl, 1.0)
     ir_r = inf_ramus_pt(pr, -1.0)
-    symph_inf = np.array([0.0, min(pr_med[:, 1].min(), pl[np.abs(pl[:, 0]) < 0.025][:, 1].min()) + 0.005, symph_r[2]])
+    symph_inf = np.array([0.0, min(pr_med[:, 1].min(), pl_med[:, 1].min()) + 0.005, symph_r[2]])
     res["subpubic_angle_deg"] = angle_deg(ir_l - symph_inf, ir_r - symph_inf)
 
     # 7. Pelvic Inlet Obstetric Conjugate (Sacral promontory -> POSTERIOR inner aspect of pubic symphysis!)
     #    & True Transverse Inlet (arcuate line / linea terminalis maximum inner transverse diameter)
-    sac_prom = sac[np.argsort(sac[:, 2] + 0.6 * sac[:, 1])[-25:]].mean(axis=0)
+    sac_top = sac[sac[:, 1] > np.percentile(sac[:, 1], 88)]
+    sac_prom = sac_top[np.argsort(sac_top[:, 2])[-20:]].mean(axis=0)
     symph_post = pr_med[np.argsort(pr_med[:, 2])[:25]].mean(axis=0)
     res["pelvic_obstetric_conjugate_mm"] = float(np.linalg.norm(symph_post - sac_prom) * 1000.0)
-    # Linea terminalis sits slightly superior to mid-height between promontory and symphysis
-    brim_y = 0.62 * sac_prom[1] + 0.38 * symph_post[1]
-    brim_l = pl[(np.abs(pl[:, 1] - brim_y) < 0.018) & (pl[:, 2] > sac_prom[2] - 0.01) & (pl[:, 2] < symph_post[2] - 0.015)]
-    brim_r = pr[(np.abs(pr[:, 1] - brim_y) < 0.018) & (pr[:, 2] > sac_prom[2] - 0.01) & (pr[:, 2] < symph_post[2] - 0.015)]
+    # Linea terminalis sits between sacral promontory and superior pubic ramus
+    brim_y = 0.45 * sac_prom[1] + 0.55 * symph_post[1]
+    brim_l = pl[(np.abs(pl[:, 1] - brim_y) < 0.022) & (pl[:, 2] > sac_prom[2] - 0.015) & (pl[:, 2] < symph_post[2] - 0.010)]
+    brim_r = pr[(np.abs(pr[:, 1] - brim_y) < 0.022) & (pr[:, 2] > sac_prom[2] - 0.015) & (pr[:, 2] < symph_post[2] - 0.010)]
     res["pelvic_transverse_inlet_mm"] = float((brim_l[:, 0].min() - brim_r[:, 0].max()) * 1000.0) if (len(brim_l) and len(brim_r)) else 0.0
 
-    # 8. Standing Sagittal Balance (C7 plumb line to Sacral promontory SVA in mm) & Clavicle Elevation
-    res["sagittal_c7_sva_mm"] = float((c7.mean(0)[2] - sac_prom[2]) * 1000.0)
+    # 8. Standing Sagittal Balance (Schwab/Glassman C7 plumb line to S1 posterior-superior corner SVA in mm)
+    s1_post_sup_z = float(sac_top[:, 2].min())
+    res["sagittal_c7_sva_mm"] = float((c7.mean(0)[2] - s1_post_sup_z) * 1000.0)
     cl_ax = pca_axis(clav_r)
     if cl_ax[0] > 0:
         cl_ax = -cl_ax  # lateral (-X) on Right clavicle

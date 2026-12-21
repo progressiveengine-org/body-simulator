@@ -1,0 +1,126 @@
+{
+  "schema_version": "1.0.0",
+  "scope": "Complete 206-bone adult human skeleton (ages 18-95) peer-reviewed clinical morphometry & biomechanics specification",
+  "canonical_bone_inventory": {
+    "neurocranium": 8,
+    "viscerocranium": 14,
+    "auditory_ossicles": 6,
+    "hyoid": 1,
+    "vertebral_column": 26,
+    "thoracic_cage": 25,
+    "pectoral_girdle": 4,
+    "upper_limbs": 60,
+    "pelvic_girdle": 2,
+    "lower_limbs": 60,
+    "canonical_total": 206,
+    "constant_sesamoids_hallux": 4,
+    "permanent_teeth": 32,
+    "costal_cartilages": 20,
+    "intervertebral_discs": 23
+  },
+  "peer_reviewed_benchmarks": {
+    "auditory_ossicles_openear": {
+      "source_doi": "10.1038/sdata.2018.297",
+      "dataset_url": "https://zenodo.org/records/1473724",
+      "license": "CC-BY-4.0",
+      "resolution_um": 125,
+      "malleus_length_mm": [7.6, 8.6],
+      "incus_height_mm": [5.8, 7.0],
+      "stapes_height_mm": [3.1, 3.7],
+      "stapes_footplate_mm": [3.0, 1.4],
+      "supporting_pmids": [
+        "https://pubmed.ncbi.nlm.nih.gov/34859957/",
+        "https://pubmed.ncbi.nlm.nih.gov/35357009/"
+      ]
+    },
+    "ethmoid_olfactory_fossa": {
+      "source_url": "https://pubmed.ncbi.nlm.nih.gov/35543750/",
+      "crista_galli_length_mm": 19.46,
+      "crista_galli_height_mm": 12.69,
+      "crista_galli_width_mm": 5.18,
+      "cribriform_plate_length_mm": 22.20
+    },
+    "cranial_vault_diploe_and_foramen_magnum": {
+      "source_urls": [
+        "https://pubmed.ncbi.nlm.nih.gov/31080242/",
+        "https://pubmed.ncbi.nlm.nih.gov/30480625/",
+        "https://pubmed.ncbi.nlm.nih.gov/29971563/"
+      ],
+      "vault_thickness_mm": {
+        "frontal": 6.4,
+        "parietal": 6.1,
+        "occipital_inion": 10.5,
+        "temporal_squama": 3.2
+      },
+      "foramen_magnum_ap_mm": [33.5, 37.0],
+      "foramen_magnum_transverse_mm": [28.0, 32.0],
+      "cranial_index_northern_european_pct": [74.0, 81.0]
+    },
+    "hyoid_bone": {
+      "source_urls": [
+        "https://pubmed.ncbi.nlm.nih.gov/25835334/",
+        "https://europepmc.org/article/PMC/PMC3846888"
+      ],
+      "greater_cornu_span_mm": {"female": 41.1, "male": 46.8},
+      "body_width_mm": {"female": 19.5, "male": 23.0},
+      "anteroposterior_depth_mm": {"female": 31.5, "male": 37.5}
+    },
+    "coccyx_co1_to_co4": {
+      "source_urls": [
+        "https://pubmed.ncbi.nlm.nih.gov/23192732/",
+        "https://pubmed.ncbi.nlm.nih.gov/27904724/",
+        "https://europepmc.org/article/PMC/PMC7994836"
+      ],
+      "four_segment_prevalence_pct": 76.0,
+      "curved_length_mm": {"female": 40.0, "male": 44.0},
+      "intercoccygeal_angle_deg": {"female": 147.0, "male": 138.0},
+      "sacrococcygeal_fusion_older_adult_pct": 57.0
+    },
+    "pelvis_dimorphism_and_symphysis_aging": {
+      "source_urls": [
+        "https://pubmed.ncbi.nlm.nih.gov/24237808/",
+        "https://pubmed.ncbi.nlm.nih.gov/32274246/",
+        "https://pubmed.ncbi.nlm.nih.gov/26553274/",
+        "https://pubmed.ncbi.nlm.nih.gov/37199770/",
+        "https://europepmc.org/article/PMC/PMC4865272"
+      ],
+      "subpubic_angle_deg": {"female": [82.0, 102.0], "male": [58.0, 76.0]},
+      "obstetric_conjugate_mm": {"female": [105.0, 132.0], "male": [92.0, 122.0]},
+      "transverse_inlet_mm": {"female": [120.0, 146.0], "male": [108.0, 136.0]},
+      "pubic_symphysis_width_mm": {
+        "young_adult_20y": 5.2,
+        "mid_adult_45y": 3.4,
+        "older_adult_85y": 1.6,
+        "senescent_synostosis_calcification": true
+      }
+    },
+    "long_bone_cortical_and_medullary_aging": {
+      "source_urls": [
+        "https://pubmed.ncbi.nlm.nih.gov/36177864/",
+        "https://pubmed.ncbi.nlm.nih.gov/24121983/"
+      ],
+      "femur_midshaft_cortical_ratio": {"young_28y": 0.44, "older_82y": 0.31},
+      "endosteal_expansion_with_age": true,
+      "appendicular_length_invariance_18_to_95": true
+    },
+    "permanent_dentition_32": {
+      "source_urls": [
+        "https://pubmed.ncbi.nlm.nih.gov/40079990/",
+        "https://pubmed.ncbi.nlm.nih.gov/39060588/"
+      ],
+      "adult_tooth_count": 32,
+      "separate_maxillary_mandibular_arches": true
+    },
+    "normative_gait_kinematics": {
+      "source_urls": [
+        "https://pubmed.ncbi.nlm.nih.gov/34023654/"
+      ],
+      "hip_flexion_range_deg": [-12.0, 30.0],
+      "knee_loading_response_deg": 16.0,
+      "knee_midstance_deg": 4.0,
+      "knee_swing_peak_deg": 62.0,
+      "ankle_rockers_deg": [0.0, 8.0, -11.0, 18.0, -2.0],
+      "stance_foot_floor_pinning": true
+    }
+  }
+}

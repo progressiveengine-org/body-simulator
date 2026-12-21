@@ -449,6 +449,42 @@ Instead of playing pre-recorded clips or black-box neural waveform TTS, the simu
    - Explicitly **never generates audio waveforms**; instead, a compact open-weight neural model (`< 30M` parameters, real-time on CPU) translates text, language-specific phonology (`l10n` grapheme-to-phoneme frontends), communicative intent, and affective state (Section 3.20) into **physiological motor trajectories**: lexical stress, intonation `F0` targets (laryngeal muscle activation), respiratory phrasing (`P_sub` and breath intakes), speech rate/rhythm, and overlapping articulatory gestures (tongue, jaw, lips, velum, glottis).
    - Also unifies non-speech vocalizations directly from physiology: breathing, sighs, coughs, sneezes, laughter, singing vibrato, and nociceptive vocal responses (Section 3.16).
 
+### 3.25 Interactive Population Morphometry, Live Biomechanical Facts & Evidence Explorer (`PopulationEvidenceExplorer`)
+Because accurate parametric modeling already requires curated peer-reviewed distributions across adult populations, sexes, and ages, the simulator exposes these quantitative datasets directly to users through a readable, citation-backed **Stats & Facts** interface:
+1. **Population Anthropometry & Demographic Reference Tables**: Searchable, interactive distributions (mean, SD, 5th-95th percentiles, live current-body percentile marker) covering stature, cranial & pelvic population morphometry (Howells, ANSUR II, clinical CT pelvimetry), adult reproductive/anatomical anthropometry (e.g., peer-reviewed meta-analyses such as Veale et al. 2015), obstetric parity & multiparity rates, and disease prevalence priors stratified by age, sex, ancestry, and lifestyle — every card citing exact DOI / PubMed URLs.
+2. **Live Parametric Biomechanical Facts**: Dynamically computed from the *currently configured body's* real-time bone geometry, cortical thickness, bone mineral density, muscle physiological cross-sectional area (PCSA), and ligament collagen state:
+   - Maximum molar & incisal **bite force** (`N` and `kgf`, derived from masseter/temporalis PCSA and live mandibular lever arm).
+   - **Vertebral axial compressive load tolerance** (`L4-L5` / `L5-S1` endplate fracture threshold in `kgf` / `kN`, decreasing realistically with age-related osteopenia/osteoporosis and cortical thinning).
+   - Long-bone bending/torsional fracture thresholds (femoral neck, tibial shaft), joint reaction forces in the active pose, and hair tensile holding capacity (Section 3.14).
+
+### 3.26 Coupled Bicycle & Vehicle Suspension Dynamics, Whole-Body Vibration (WBV) & Spinal Micro-Trauma
+Extends Section 3.5 (fatigue wear) and Section 3.9 (scene physics) with coupled human-vehicle contact and impact mechanics:
+1. **Parametric Bicycle & Seating Classes (`BicycleSuspensionSpec`)**: Models distinct bicycle geometries and compliance chains — `RigidRoad`, `Gravel`, `HardtailMTB`, `FullSuspensionMTB`, `UprightCity`, `AeroTT` — parameterized by frame stiffness, front fork / rear shock spring-damper curves `(k, c, travel_mm)`, tire carcass compliance & inflation pressure (`bar`), crank/cadence kinematics, handlebar reach/drop (governing lumbar flexion angle), and saddle geometry/cutout pressure distribution.
+2. **Road Roughness, Bump Impulses & ISO 2631-5 Spinal Dose (`WbvSpinalDamageSolver`)**:
+   - Drives wheel-ground contact over procedural or real elevation profiles (ISO 8608 asphalt classes A-E, cobblestones, potholes, curb drops, off-road roots).
+   - Propagates vertical & fore-aft shock impulses through tire -> suspension -> saddle -> ischial tuberosities / perineal tissues -> pelvis -> L5-S1 / L4-L5 intervertebral discs.
+   - Evaluates **ISO 2631-5 daily equivalent static compressive stress dose ($S_{ed}$)** and cumulative Miner-Palmgren disc annulus/endplate micro-fatigue (Section 3.5) alongside **pudendal neurovascular saddle compression** (detecting perineal ischemia/numbness risk across saddle designs and riding postures), enabling ergonomic optimization of suspension setup, posture, and standing-on-pedals shock absorption.
+
+### 3.27 Closed-Loop Hemodynamics (Blood Pressure & Vascular Tree) and Full Multi-Axis Endocrine System
+Provides continuous, closed-loop cardiovascular and hormonal state variables driving perfusion, tissue remodeling, mood/arousal, thermogenesis, and bone density:
+1. **0D/1D Closed-Loop Hemodynamics & Arterial Blood Pressure (`HemodynamicVascularSolver`)**:
+   - Coupled left/right heart chambers + 55-segment 1D arterial/venous pulse-wave tree + Windkessel microvascular beds.
+   - Computes live heart rate (`HR`), stroke volume (`SV`), cardiac output (`CO`), total peripheral resistance (`TPR`), systolic/diastolic/mean arterial pressure (`SBP / DBP / MAP`), venous return, arterial baroreceptor reflex, and **hydrostatic gravity columns ($\rho g h$)** — accurately modeling orthostatic standing shifts, supine/lithotomy venous return, and **0-G microgravity cephalad fluid shift**.
+   - Directly drives regional skin blood volume fraction (`SSS` flushing/pallor), erectile/arousal engorgement (Section 3.12), glomerular filtration / urine production rate, and hemorrhagic shock under trauma.
+2. **Multi-Axis Endocrine Synthesis, Binding & Clearance Network (`EndocrineOdeNetwork`)**:
+   - Explicitly tracks gland synthesis rates, pulsatile/circadian secretion, plasma carrier-protein binding (`SHBG`, `CBG`, `TBG`, albumin -> free bioavailable fraction), tissue receptor activation, negative-feedback loops, and hepatic/renal clearance half-lives across all major axes:
+     - **HPA**: CRH -> ACTH -> Cortisol (circadian rhythm, stress, catabolism, immunosuppression).
+     - **HPG**: GnRH -> LH / FSH -> Estradiol (`E2`), Progesterone (`P4`), Testosterone (`T`), Inhibin, AMH, hCG, Prolactin, Oxytocin, Relaxin (menstrual cycle, pregnancy, lactation, pelvic ligament laxity, bone density).
+     - **HPT**: TRH -> TSH -> T4 / T3 (basal metabolic rate and thermogenesis).
+     - **Metabolic, Volume & Calcium/Bone**: Insulin, Glucagon, Leptin, Ghrelin, GH / IGF-1, Epinephrine / Norepinephrine, **RAAS** (Renin-Angiotensin II-Aldosterone) + ADH (Vasopressin) + ANP (long-term blood pressure & fluid balance), **PTH / Calcitriol / Calcitonin** (osteoblast/osteoclast remodeling and cortical bone density), and Melatonin.
+
+### 3.28 Spatially Resolved 3D Bioheat Thermoregulation & Regional Microclimate (`RegionalBioheatSolver`)
+Models how each individual adult body heats itself, conserves heat, dissipates heat, and responds locally to cold or heat across specific anatomical regions:
+1. **Multi-Node 3D Pennes Bioheat Transfer**: Couples metabolic heat generation ($q_m$, scaled by T3, muscle activity, and regional organ perfusion), arterial-venous countercurrent blood heat exchange ($\rho_b c_b \omega_b (T_a - T)$), tissue conduction through bone/muscle/subcutaneous fat layers (regional adipose insulation varies dramatically by body composition), and surface heat transfer (convection, radiation, evaporation, and solid contact conduction).
+2. **Regional Effector Responses & Garment Microclimate Coupling**:
+   - **Cold Defense**: Regional arteriovenous anastomoses (AVA) vasoconstriction (fingers, toes, ears, nose cool first, with cold-induced vasodilation hunting oscillations), piloerection, **shivering thermogenesis** (skeletal muscle heat wattage), **brown adipose tissue (BAT) non-shivering thermogenesis** (supraclavicular/paravertebral pads driven by norepinephrine + T3), and local frostbite / core hypothermia injury thresholds.
+   - **Heat Defense**: Regional cutaneous vasodilation (visible hyperemic skin flushing), spatially mapped eccrine/apocrine **sweat gland secretion** (forehead, axillae, palms, soles, trunk, groin — feeding liquid sweat directly into garment wetting & evaporative resistance $R_{e,cl}$ in Section 3.21), and heat-exhaustion / hyperthermia risk under high humidity or heavy clothing.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence

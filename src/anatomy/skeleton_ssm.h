@@ -98,10 +98,12 @@ class OsteologySsmModel {
       uint8_t pelvis_subpart_filter = 0u, bool center_at_origin = false) const;
 
   /// Synthesizes any `BoneIsolationTarget` (single CT bone, anatomical region, or full skeleton),
-  /// seamlessly falling back to procedural SDF only for Hyoid (not in OpenSkeleton's 182 CT bones).
+  /// including all 22 separable skull bones, 6 OpenEar auditory ossicles, Hyoid, Coccyx, and
+  /// endosteal medullary canals. Optional `cranial_mask_ref` enforces 1-to-1 morphable topology.
   [[nodiscard]] ProceduralSkeleton evaluate_region(
       BoneIsolationTarget target, const BodyGenome& genome, const OsteologyDimorphismProfile& dim,
-      bool center_at_origin = true, float full_skeleton_lod_cell_m = 0.0f) const;
+      bool center_at_origin = true, float full_skeleton_lod_cell_m = 0.0f,
+      const ProceduralBoneMesh* cranial_mask_ref = nullptr) const;
 
   /// Synthesizes the complete 182-bone CT skeleton (+ optional grid LOD decimation for multi-body GI).
   [[nodiscard]] ProceduralSkeleton evaluate_full_skeleton(

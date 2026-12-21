@@ -284,7 +284,7 @@
       j: {}, anim: "walk",
     },
     sitting: {
-      name: "Sitting (90°)", sub: "Chair posture", rootRot: [-6, 0, 0], rootY: -0.39,
+      name: "Sitting (90°)", sub: "Chair posture", rootRot: [-6, 0, 0], rootY: 0.0,
       j: {
         1: [10, 0, 0], 2: [6, 0, 0], 3: [-4, 0, 0],
         8: [-26, -24, 6], 9: [-26, 24, -6], 10: [-64, 0, 0], 11: [-64, 0, 0],
@@ -292,22 +292,24 @@
       }, anim: "idle",
     },
     supine: {
-      name: "Lying Supine", sub: "Exam table (back)", rootRot: [-90, 0, 0], rootY: -0.78,
+      name: "Lying Supine", sub: "Exam table (back)", rootRot: [-90, 0, 0], rootY: 0.0,
       j: {
         8: [-4, -10, 8], 9: [-4, 10, -8], 10: [-10, 0, 0], 11: [-10, 0, 0],
         14: [3, 12, 5], 15: [3, -12, -5], 16: [6, 0, 0], 17: [6, 0, 0], 18: [18, 0, 0], 19: [18, 0, 0],
       }, anim: "idle",
     },
     prone: {
-      name: "Lying Prone", sub: "Face down, head turned", rootRot: [90, 0, 0], rootY: -0.78,
+      name: "Lying Prone", sub: "Flat face-down, head turned", rootRot: [90, 0, 0], rootY: 0.0,
       j: {
-        3: [-14, 32, 0], 4: [-6, 28, 0],
-        8: [-18, -14, 10], 9: [-18, 14, -10], 10: [-25, 0, 0], 11: [-25, 0, 0],
-        16: [8, 0, 0], 17: [8, 0, 0], 18: [24, 0, 0], 19: [24, 0, 0],
+        1: [-6, 0, 0], 2: [-4, 0, 0],
+        3: [-8, 36, -6], 4: [-4, 38, -4],
+        6: [0, 0, -4], 7: [0, 0, 4],
+        8: [8, -10, 15], 9: [8, 10, -15], 10: [-14, 0, 0], 11: [-14, 0, 0],
+        14: [2, -6, 4], 15: [2, 6, -4], 16: [4, 0, 0], 17: [4, 0, 0], 18: [44, 0, 0], 19: [44, 0, 0],
       }, anim: "idle",
     },
     lithotomy: {
-      name: "Lithotomy", sub: "Obstetric / pelvic exam", rootRot: [-94, 0, 0], rootY: -0.72,
+      name: "Lithotomy", sub: "Obstetric / pelvic exam", rootRot: [-94, 0, 0], rootY: 0.0,
       j: {
         1: [6, 0, 0], 2: [6, 0, 0], 3: [12, 0, 0],
         8: [-10, -14, 12], 9: [-10, 14, -12], 10: [-20, 0, 0], 11: [-20, 0, 0],
@@ -315,7 +317,7 @@
       }, anim: "idle",
     },
     microgravity: {
-      name: "0-G Microgravity", sub: "NASA neutral float", rootRot: [-10, 0, 0], rootY: 0.08,
+      name: "0-G Microgravity", sub: "NASA neutral float", rootRot: [-10, 0, 0], rootY: 0.16,
       j: {
         1: [12, 0, 0], 2: [10, 0, 0], 3: [6, 0, 0],
         6: [0, 0, 8], 7: [0, 0, -8],
@@ -324,7 +326,7 @@
       }, anim: "float0g",
     },
     squat: {
-      name: "Ergonomic Squat", sub: "Lifting / disc load", rootRot: [18, 0, 0], rootY: -0.35,
+      name: "Ergonomic Squat", sub: "Lifting / disc load", rootRot: [18, 0, 0], rootY: 0.0,
       j: {
         1: [22, 0, 0], 2: [14, 0, 0], 3: [-16, 0, 0], 4: [-10, 0, 0],
         8: [-44, -22, 6], 9: [-44, 22, -6], 10: [-42, 0, 0], 11: [-42, 0, 0],
@@ -450,6 +452,7 @@
   uniform float uSliceVal;
   uniform float uSliceFlip;
   uniform float uRelief;
+  uniform float uAgeMorph;
   out vec4 fragColor;
 
   float hash31(vec3 p) {
@@ -485,7 +488,12 @@
     if (uMode == 1) {
       float ndv = abs(dot(n, v));
       float corticalRim = pow(1.0 - ndv, 1.35);
-      float matDensity = (vMat > 2.5) ? 1.55 : ((vMat > 0.5) ? 0.28 : 1.0);
+      float ageOss = clamp(uAgeMorph, 0.0, 1.0);
+      float matDensity = (vMat > 4.5) ? 0.14
+                       : ((vMat > 3.5) ? mix(0.28, 0.96, smoothstep(0.18, 0.92, ageOss))
+                       : ((vMat > 2.5) ? 1.55
+                       : ((vMat > 1.5) ? mix(0.26, 0.72, smoothstep(0.25, 0.95, ageOss))
+                       : ((vMat > 0.5) ? 0.24 : 1.0))));
       float att = (0.26 + 0.74 * corticalRim + noise3(vLocalPos * 220.0) * 0.12) * matDensity;
       fragColor = vec4(vec3(0.76, 0.85, 0.96) * clamp(att, 0.0, 1.15), 0.48);
       return;
@@ -500,10 +508,29 @@
 
     vec3 baseCol;
     float rough = 0.42, sss = 0.35;
-    if (vMat > 2.5) {
+    float ageOss = clamp(uAgeMorph, 0.0, 1.0);
+    if (vMat > 4.5) {
+      // Endosteal medullary cavity & trabecular marrow wall inside sliced long bones!
+      float trab = noise3(vLocalPos * 240.0) * 0.58 + noise3(vLocalPos * 520.0) * 0.42;
+      baseCol = mix(vec3(0.38, 0.17, 0.13), vec3(0.76, 0.57, 0.38), smoothstep(0.30, 0.72, trab));
+      rough = 0.72; sss = 0.28;
+    } else if (vMat > 3.5) {
+      // Pubic symphysis: supple fibrocartilage (20-35y) -> calcified/ossified bony synostosis bridge (65-85y)!
+      float syn = smoothstep(0.18, 0.92, ageOss);
+      float patchN = noise3(vLocalPos * 95.0);
+      float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (patchN - 0.5) * 0.42);
+      vec3 cartCol = vec3(0.54, 0.68, 0.80);
+      vec3 boneCol = vec3(0.86, 0.80, 0.68);
+      baseCol = mix(cartCol, boneCol, ossMask) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
+      rough = mix(0.30, 0.52, ossMask); sss = mix(0.46, 0.32, ossMask);
+    } else if (vMat > 2.5) {
       baseCol = vec3(0.96, 0.95, 0.91); rough = 0.14; sss = 0.22;
     } else if (vMat > 1.5) {
-      baseCol = vec3(0.70, 0.82, 0.83); rough = 0.26; sss = 0.55;
+      // Hyaline costal cartilage with realistic age-dependent calcific bridging (50-85y)!
+      float calcN = noise3(vLocalPos * 55.0) * 0.6 + noise3(vLocalPos * 140.0) * 0.4;
+      float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
+      baseCol = mix(vec3(0.70, 0.82, 0.83), vec3(0.88, 0.83, 0.72), calcMask);
+      rough = mix(0.26, 0.46, calcMask); sss = mix(0.55, 0.34, calcMask);
     } else if (vMat > 0.5) {
       baseCol = vec3(0.52, 0.65, 0.77); rough = 0.32; sss = 0.45;
     } else {
@@ -737,8 +764,32 @@
     const sxf = rec.bmax_f[0]-rec.bmin_f[0], syf = rec.bmax_f[1]-rec.bmin_f[1], szf = rec.bmax_f[2]-rec.bmin_f[2];
     const sxm = rec.bmax_m[0]-rec.bmin_m[0], sym = rec.bmax_m[1]-rec.bmin_m[1], szm = rec.bmax_m[2]-rec.bmin_m[2];
     const maxDim = Math.max(sxf, syf, szf, sxm, sym, szm, 1e-4);
+    // Sample lightweight per-joint anatomical contact envelope (min/max Y & Z per joint in rest pose)
+    // so every pose & live walking stride automatically pins flush to the physical floor Y == 0!
+    const contactPts = [];
+    if (rec.rigged && rec.key === "FullSkeleton206") {
+      const minY = new Float32Array(NUM_JOINTS).fill(1e9);
+      const minP = Array.from({ length: NUM_JOINTS }, () => null);
+      const antZ = new Float32Array(NUM_JOINTS).fill(-1e9);
+      const antP = Array.from({ length: NUM_JOINTS }, () => null);
+      const postZ = new Float32Array(NUM_JOINTS).fill(1e9);
+      const postP = Array.from({ length: NUM_JOINTS }, () => null);
+      for (let i = 0; i < nv; i += 4) {
+        const j = Math.round(jid[i]);
+        const x = posF[i*3], y = posF[i*3+1], z = posF[i*3+2];
+        if (y < minY[j]) { minY[j] = y; minP[j] = i; }
+        if (z > antZ[j]) { antZ[j] = z; antP[j] = i; }
+        if (z < postZ[j]) { postZ[j] = z; postP[j] = i; }
+      }
+      for (let j = 0; j < NUM_JOINTS; ++j) {
+        for (const vi of [minP[j], antP[j], postP[j]]) {
+          if (vi !== null) contactPts.push({ j, vi });
+        }
+      }
+    }
+
     const obj = {
-      vao, numIndices: ni, numVerts: nv, posF, posM, posAge, jid, idxs,
+      vao, numIndices: ni, numVerts: nv, posF, posM, posAge, jid, idxs, contactPts,
       morphable: rec.morphable, rigged: !!rec.rigged, rig: rec.rig || null, source: rec.source, key: rec.key,
       bminF: rec.bmin_f, bmaxF: rec.bmax_f, bminM: rec.bmin_m, bmaxM: rec.bmax_m,
       center: [
@@ -754,7 +805,32 @@
     return obj;
   }
 
-  // Forward kinematics for the 20-joint C++26 CT rig with interpolated Sex & Age joint pivots!
+  // Smooth periodic cubic Catmull-Rom interpolation over normative 0..100% gait cycle (Winter 2009 / Perry 2010)
+  function sampleGaitCurve(pts, u01) {
+    const u = ((u01 % 1.0) + 1.0) % 1.0;
+    const n = pts.length;
+    let i1 = 0;
+    for (let i = 0; i < n - 1; ++i) {
+      if (u >= pts[i][0] && u <= pts[i + 1][0]) { i1 = i; break; }
+    }
+    const i0 = (i1 - 1 + (n - 1)) % (n - 1);
+    const i2 = i1 + 1;
+    const i3 = (i2 + 1) % (n - 1);
+    const t0 = pts[i1][0], t1 = pts[i2][0];
+    const s = (u - t0) / Math.max(1e-5, t1 - t0);
+    const p0 = pts[i0][1], p1 = pts[i1][1], p2 = pts[i2][1], p3 = pts[i3][1];
+    const s2 = s * s, s3 = s2 * s;
+    return 0.5 * ((2*p1) + (-p0 + p2)*s + (2*p0 - 5*p1 + 4*p2 - p3)*s2 + (-p0 + 3*p1 - 3*p2 + p3)*s3);
+  }
+  // Clinical normative adult sagittal gait curves (degrees, negative Hip/Elbow = flexion forward, positive Knee = flexion back)
+  const GAIT_HIP = [[0.00,-28],[0.14,-21],[0.32,-3],[0.52,13],[0.64,-6],[0.82,-31],[0.94,-30],[1.00,-28]];
+  const GAIT_KNEE = [[0.00,4],[0.13,17],[0.38,4],[0.54,18],[0.64,45],[0.74,63],[0.88,22],[0.97,3],[1.00,4]];
+  const GAIT_ANKLE = [[0.00,0],[0.08,8],[0.26,-3],[0.47,-11],[0.63,18],[0.76,2],[0.86,-3],[1.00,0]];
+  const GAIT_ARM = [[0.00,15],[0.25,2],[0.50,-16],[0.75,-2],[1.00,15]];
+  const GAIT_ELBOW = [[0.00,-18],[0.25,-26],[0.50,-38],[0.75,-25],[1.00,-18]];
+
+  // Forward kinematics for the 20-joint C++26 CT rig with interpolated Sex & Age joint pivots
+  // + exact real-time physical floor contact grounding (zero levitation across age 18-95 & sex F-M!)
   function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
     const packed = new Float32Array(NUM_JOINTS * 16);
     const mats = [];
@@ -775,31 +851,40 @@
     // Subtle physiological breathing on Thorax + Clavicles
     if (state.breathing && state.playing) {
       const br = Math.sin(tSec * 1.65);
-      effEuler[2][0] += br * 1.4;
-      effEuler[6][2] += br * 1.2;
-      effEuler[7][2] -= br * 1.2;
+      effEuler[2][0] += br * 1.3;
+      effEuler[6][2] += br * 1.1;
+      effEuler[7][2] -= br * 1.1;
     }
 
     if (anim === "walk") {
-      const ph = tSec * 3.8;
-      const s = Math.sin(ph), c = Math.cos(ph);
-      rootTy += Math.abs(c) * 0.024 - 0.012;
-      rootRy += s * 4.5;
-      rootRz += s * 2.5;
-      effEuler[1][1] -= s * 3.5;
-      effEuler[2][1] -= s * 6.5;
-      // Legs: alternating hip flexion/extension + stance/swing knee flexion + ankle plantar/dorsiflexion
-      effEuler[14][0] += -s * 28.0 - 4.0;
-      effEuler[15][0] +=  s * 28.0 - 4.0;
-      effEuler[16][0] += Math.max(0.0, c * 52.0 + 8.0);
-      effEuler[17][0] += Math.max(0.0, -c * 52.0 + 8.0);
-      effEuler[18][0] += s * 14.0;
-      effEuler[19][0] += -s * 14.0;
-      // Counter-swinging arms
-      effEuler[8][0] += s * 22.0;
-      effEuler[9][0] += -s * 22.0;
-      effEuler[10][0] += -12.0 - Math.max(0, -s) * 14.0;
-      effEuler[11][0] += -12.0 - Math.max(0, s) * 14.0;
+      // Natural adult stride (~0.92 strides/sec = 110 steps/min) using 8-phase clinical Fourier/Catmull curves!
+      const uL = (tSec * 0.92) % 1.0;
+      const uR = (uL + 0.5) % 1.0;
+      const ph = uL * Math.PI * 2.0;
+      // Pelvic determinants of gait: subtle lateral shift, Trendelenburg obliquity, and axial counter-rotation
+      rootTx += Math.sin(ph) * 0.016;
+      rootRx += 4.5 + Math.cos(ph * 2.0) * 1.5;   // Slight natural anterior trunk lean
+      rootRy += Math.cos(ph) * 4.8;               // Pelvis advances on swing side
+      rootRz += -Math.sin(ph) * 3.4;              // Pelvic drop toward swing hip
+      effEuler[1][1] += -Math.cos(ph) * 3.2;      // Lumbar counter-twist
+      effEuler[2][1] += -Math.cos(ph) * 6.5;      // Thoracic counter-rotation
+      effEuler[3][1] +=  Math.cos(ph) * 3.2;      // Head gaze stabilization!
+      // Left leg (phase uL) & Right leg (phase uR = uL + 0.5)
+      effEuler[14][0] += sampleGaitCurve(GAIT_HIP, uL);
+      effEuler[15][0] += sampleGaitCurve(GAIT_HIP, uR);
+      effEuler[16][0] += sampleGaitCurve(GAIT_KNEE, uL);
+      effEuler[17][0] += sampleGaitCurve(GAIT_KNEE, uR);
+      effEuler[18][0] += sampleGaitCurve(GAIT_ANKLE, uL);
+      effEuler[19][0] += sampleGaitCurve(GAIT_ANKLE, uR);
+      // Contralateral sagittal arm swing with natural humeral internal rotation so arms swing forward, not splayed!
+      effEuler[8][0]  += sampleGaitCurve(GAIT_ARM, uL);
+      effEuler[8][1]  += -14.0;
+      effEuler[8][2]  += 4.0;
+      effEuler[9][0]  += sampleGaitCurve(GAIT_ARM, uR);
+      effEuler[9][1]  += 14.0;
+      effEuler[9][2]  += -4.0;
+      effEuler[10][0] += sampleGaitCurve(GAIT_ELBOW, uL);
+      effEuler[11][0] += sampleGaitCurve(GAIT_ELBOW, uR);
     } else if (anim === "float0g") {
       const b = Math.sin(tSec * 1.1);
       rootTy += b * 0.045;
@@ -816,27 +901,52 @@
       j.pf[2]*(1-sexMorph) + j.pm[2]*sexMorph + (j.pa[2]-j.pf[2])*ageMorph,
     ]);
 
-    for (let i = 0; i < NUM_JOINTS; ++i) {
-      const j = m.rig[i];
-      const p = pivots[i];
-      let localR;
-      if (i === 0) {
-        // Pelvis root includes root translation + root orientation + any fine user pelvis adjustment
-        localR = mat4Mul(
-          mat4Trans(p[0] + rootTx, p[1] + rootTy, p[2] + rootTz),
-          mat4Mul(mat4EulerXYZ(rootRx + effEuler[0][0], rootRy + effEuler[0][1], rootRz + effEuler[0][2]),
-                  mat4Trans(-p[0], -p[1], -p[2]))
-        );
-      } else {
-        const e = effEuler[i];
-        // On isolated CraniumMandible, keep Cranium fixed and allow live TMJ Jaw opening!
-        const r = (m.key === "CraniumMandible" && i !== 5) ? mat4Id() : mat4EulerXYZ(e[0], e[1], e[2]);
-        localR = mat4Mul(mat4Trans(p[0], p[1], p[2]), mat4Mul(r, mat4Trans(-p[0], -p[1], -p[2])));
+    const evalHierarchy = (extraY) => {
+      const outM = [];
+      for (let i = 0; i < NUM_JOINTS; ++i) {
+        const j = m.rig[i];
+        const p = pivots[i];
+        let localR;
+        if (i === 0) {
+          localR = mat4Mul(
+            mat4Trans(p[0] + rootTx, p[1] + rootTy + extraY, p[2] + rootTz),
+            mat4Mul(mat4EulerXYZ(rootRx + effEuler[0][0], rootRy + effEuler[0][1], rootRz + effEuler[0][2]),
+                    mat4Trans(-p[0], -p[1], -p[2]))
+          );
+        } else {
+          const e = effEuler[i];
+          const r = (m.key === "CraniumMandible" && i !== 5) ? mat4Id() : mat4EulerXYZ(e[0], e[1], e[2]);
+          localR = mat4Mul(mat4Trans(p[0], p[1], p[2]), mat4Mul(r, mat4Trans(-p[0], -p[1], -p[2])));
+        }
+        const worldM = (j.parent >= 0 && m.key !== "CraniumMandible") ? mat4Mul(outM[j.parent], localR) : localR;
+        outM.push(worldM);
       }
-      const worldM = (j.parent >= 0 && m.key !== "CraniumMandible") ? mat4Mul(mats[j.parent], localR) : localR;
-      mats.push(worldM);
-      packed.set(worldM, i * 16);
-      worldPivots.push(transformPt(worldM, p));
+      return outM;
+    };
+
+    let tmpMats = evalHierarchy(0.0);
+    // Exact real-time physical floor grounding (pins lowest contact point strictly to floor Y == 0.000
+    // in every gravity pose — Standing, Walking, Sitting, Squat, Supine, Prone, Lithotomy — across all Sex & Age!)
+    let floorSnapY = 0.0;
+    if (m.key === "FullSkeleton206" && state.poseName !== "microgravity" && m.contactPts && m.contactPts.length > 0) {
+      let minContactY = 1e9;
+      for (const cp of m.contactPts) {
+        const vi = cp.vi;
+        const bx = m.posF[vi*3]*(1-sexMorph) + m.posM[vi*3]*sexMorph + (m.posAge[vi*3]-m.posF[vi*3])*ageMorph;
+        const by = m.posF[vi*3+1]*(1-sexMorph) + m.posM[vi*3+1]*sexMorph + (m.posAge[vi*3+1]-m.posF[vi*3+1])*ageMorph;
+        const bz = m.posF[vi*3+2]*(1-sexMorph) + m.posM[vi*3+2]*sexMorph + (m.posAge[vi*3+2]-m.posF[vi*3+2])*ageMorph;
+        const jm = tmpMats[cp.j];
+        const wy = jm[1]*bx + jm[5]*by + jm[9]*bz + jm[13];
+        if (wy < minContactY) minContactY = wy;
+      }
+      if (minContactY < 1e8) floorSnapY = -minContactY;
+      tmpMats = evalHierarchy(floorSnapY);
+    }
+
+    for (let i = 0; i < NUM_JOINTS; ++i) {
+      mats.push(tmpMats[i]);
+      packed.set(tmpMats[i], i * 16);
+      worldPivots.push(transformPt(tmpMats[i], pivots[i]));
     }
     return { packed, mats, worldPivots };
   }
@@ -852,9 +962,9 @@
     }
     // Auto-switch to Full Skeleton if user picks a full-body pose while viewing an isolated bone!
     if (state.currentMeshKey !== "FullSkeleton206" && name !== "standing") {
-      selectMeshKey("FullSkeleton206", { name: "Complete 189-Part Rigged CT Skeleton" });
+      selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
     }
-    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 189-Part Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
     renderPoseTab();
   }
 
@@ -1012,7 +1122,7 @@
       if (d.jointEuler) state.jointEuler = d.jointEuler;
       if (typeof d.sexMorph === "number") { state.sexMorph = d.sexMorph; document.getElementById("sex-slider").value = String(d.sexMorph); }
       if (typeof d.ageYears === "number") { state.ageYears = d.ageYears; document.getElementById("age-slider").value = String(d.ageYears); }
-      updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 189-Part Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+      updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
       renderPoseTab();
     });
     el.querySelectorAll(".j-sl").forEach(inp => {
@@ -1193,7 +1303,7 @@
     }
     state.camMode = mode;
     document.querySelectorAll("#cam-mode-toggle button").forEach(b => b.classList.toggle("active", b.dataset.cmode === mode));
-    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 189-Part Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
   }
 
   function resetCamera() {
@@ -1350,9 +1460,10 @@
       const mvp = mat4Mul(proj, view);
       state.lastMvp = mvp;
 
-      // Draw subtle Studio Floor Grid under standing skeleton (hidden in 0-G Microgravity or X-Ray)
+      // Draw physical Studio Floor Grid strictly at Y == 0.000 for FullSkeleton206 (zero levitation across Sex & Age!)
       if (state.showFloorGrid && state.renderMode !== 1 && state.poseName !== "microgravity") {
-        const floorY = (Math.min(m.bminF[1], m.bminM[1]) - m.center[1]) * scaleS - 0.004;
+        const floorLocalY = (m.key === "FullSkeleton206") ? 0.0 : Math.min(m.bminF[1], m.bminM[1]);
+        const floorY = (floorLocalY - m.center[1]) * scaleS - 0.002;
         gl.useProgram(lineProg);
         gl.uniformMatrix4fv(lineMvpLoc, false, mat4Mul(mvp, mat4Trans(0, floorY, 0)));
         gl.bindVertexArray(gridVao);
@@ -1469,7 +1580,7 @@
     document.getElementById("compare-labels").classList.toggle("show", state.sexMode === "compare");
     if (state.sexMode === "female") { state.sexMorph = 0.0; document.getElementById("sex-slider").value = "0.0"; document.getElementById("sex-val").textContent = "0% F"; }
     else if (state.sexMode === "male") { state.sexMorph = 1.0; document.getElementById("sex-slider").value = "1.0"; document.getElementById("sex-val").textContent = "100% M"; }
-    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 189-Part Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
   });
   document.getElementById("sex-slider").addEventListener("input", e => {
     state.sexMorph = parseFloat(e.target.value);
@@ -1528,7 +1639,7 @@
       else if (c === "top") { state.targetYaw = 0.0; state.targetPitch = 1.42; state.targetDist = 2.85; }
       else if (c === "full") {
         state.targetYaw = 0.24; state.targetPitch = 0.08; state.targetDist = 2.85;
-        selectMeshKey("FullSkeleton206", { name: "Complete 189-Part Rigged CT Skeleton" });
+        selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
         renderBoneList();
       }
     });
@@ -1537,9 +1648,9 @@
   async function init() {
     try {
       const [atlasRes, idxRes, binRes] = await Promise.all([
-        fetch("../../research/osteology_206_reference_atlas.json"),
-        fetch("./data/osteology_meshes_index.json?v=4"),
-        fetch("./data/osteology_meshes.bin?v=4"),
+        fetch("../../research/osteology_206_reference_atlas.json?v=5"),
+        fetch("./data/osteology_meshes_index.json?v=5"),
+        fetch("./data/osteology_meshes.bin?v=5"),
       ]);
       if (!atlasRes.ok || !idxRes.ok || !binRes.ok) {
         throw new Error("Run tools/osteology_viewer/launch_viewer.sh to build local osteology data.");
@@ -1562,8 +1673,8 @@
         });
       });
 
-      // Launch directly onto the Complete 189-Part Rigged CT Skeleton so poses & camera shine immediately!
-      selectMeshKey("FullSkeleton206", { name: "Complete 189-Part Rigged CT Skeleton" });
+      // Launch directly onto the Complete 206-Bone Rigged CT Skeleton so poses & camera shine immediately!
+      selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
       renderPoseTab();
       renderAtlasTab(findBone("os_pubis"));
       renderBoneList();

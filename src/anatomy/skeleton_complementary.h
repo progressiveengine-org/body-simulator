@@ -40,18 +40,26 @@ namespace bs::anatomy {
     const std::unordered_map<std::string, const ProceduralBoneMesh*>& ct_bones,
     const BodyGenome& genome);
 
-/// Builds the pubic symphysis fibrocartilage pad anchored between live CT Pelvis_L and Pelvis_R.
+/// Builds the pubic symphysis fibrocartilage pad anchored between live CT Pelvis_L and Pelvis_R,
+/// modeling progressive adult narrowing, osteophytic lipping, and senescent synostosis (18-95y).
 [[nodiscard]] ProceduralBoneMesh build_ct_anchored_pubic_symphysis(
     const ProceduralBoneMesh& ct_pelvis_l, const ProceduralBoneMesh& ct_pelvis_r,
     const BodyGenome& genome);
 
-/// Builds a 4-segment articulated Coccyx (Co1-Co4) anchored to the inferior apex of live CT Sacrum.
+/// Builds a 4-segment articulated Coccyx (Co1-Co4) anchored to the inferior apex of live CT Sacrum,
+/// calibrated to Woon et al. (PMID:23192732) sex-dimorphic length and intercoccygeal angle.
 [[nodiscard]] ProceduralBoneMesh build_ct_anchored_coccyx(
     const ProceduralBoneMesh& ct_sacrum, const BodyGenome& genome);
 
-/// Builds the U-shaped Hyoid bone anchored anterior to live CT C3/C4 vertebrae.
+/// Builds the U-shaped Hyoid bone (body + greater & lesser cornua) anchored anterior to CT C3/C4,
+/// calibrated to 3D CT morphometry (PMID:25835334).
 [[nodiscard]] ProceduralBoneMesh build_ct_anchored_hyoid(
     const ProceduralBoneMesh& ct_c3, const ProceduralBoneMesh& ct_c4,
     const BodyGenome& genome);
+
+/// Builds an inward-facing endosteal cortical wall / hollow medullary canal inside a long bone
+/// diaphysis (Femur, Tibia, Humerus, Radius, Ulna) with age-dependent cortical thinning (PMID:36177864).
+[[nodiscard]] ProceduralBoneMesh build_long_bone_medullary_liner(
+    const ProceduralBoneMesh& long_bone, const BodyGenome& genome);
 
 }  // namespace bs::anatomy

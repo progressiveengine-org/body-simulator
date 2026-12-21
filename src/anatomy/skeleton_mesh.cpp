@@ -305,6 +305,8 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::IntervertebralDisc: return "intervertebral_disc";
     case BoneMaterialKind::CostalCartilage: return "costal_cartilage";
     case BoneMaterialKind::DentalEnamel: return "dental_enamel";
+    case BoneMaterialKind::PubicSymphysis: return "pubic_symphysis";
+    case BoneMaterialKind::EndostealMarrow: return "endosteal_marrow";
   }
   return "cortical_bone";
 }

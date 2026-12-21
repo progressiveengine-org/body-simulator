@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skeleton_complementary.h"
+#include "anatomy/skeleton_cranium22.h"
+#include "anatomy/skeleton_ossicles.h"
 
 #include <algorithm>
 #include <cmath>
@@ -125,6 +127,38 @@ void center_skeleton_at_origin(ProceduralSkeleton& skel) {
       p.positions[i + 2] -= cz;
     }
   }
+}
+
+/// Anchors FullSkeleton206 strictly to the physical standing floor (min_y == 0.000 m) and
+/// bilateral pelvis midline (X = 0, Z = 0) so sex & age morphing NEVER levitate the feet!
+void floor_ground_skeleton(ProceduralSkeleton& skel) {
+  float min_y = 1e9f;
+  double pelv_sx = 0.0, pelv_sz = 0.0;
+  size_t pelv_n = 0u;
+  float min_x = 1e9f, max_x = -1e9f, min_z = 1e9f, max_z = -1e9f;
+  bool any = false;
+  for (const auto& p : skel.parts) {
+    const bool is_pelv = (p.name == "Pelvis_L" || p.name == "Pelvis_R");
+    for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+      const float x = p.positions[i], y = p.positions[i + 1], z = p.positions[i + 2];
+      min_x = std::min(min_x, x); max_x = std::max(max_x, x);
+      min_y = std::min(min_y, y);
+      min_z = std::min(min_z, z); max_z = std::max(max_z, z);
+      if (is_pelv) { pelv_sx += x; pelv_sz += z; ++pelv_n; }
+      any = true;
+    }
+  }
+  if (!any) return;
+  const float cx = (pelv_n > 0u) ? static_cast<float>(pelv_sx / static_cast<double>(pelv_n)) : 0.5f * (min_x + max_x);
+  const float cz = (pelv_n > 0u) ? static_cast<float>(pelv_sz / static_cast<double>(pelv_n)) : 0.5f * (min_z + max_z);
+  for (auto& p : skel.parts) {
+    for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+      p.positions[i] -= cx;
+      p.positions[i + 1] -= min_y;
+      p.positions[i + 2] -= cz;
+    }
+  }
+  skel.landmarks.standing_floor_y = 0.0f;
 }
 
 bool starts_with(const std::string& s, const char* prefix) {
@@ -484,6 +518,25 @@ ProceduralBoneMesh OsteologySsmModel::evaluate_bone(
         // Klales/Phenice traits on Os pubis: ventral arc, subpubic concavity, medial ischiopubic ridge
         const float w_ramus = std::clamp(lat / 0.45f, 0.0f, 1.0f);
         y -= spc_delta * w_ramus;
+        // Peer-reviewed subpubic angle dimorphism (PMID:24237808: Female 82.6+-7.7 deg vs Male 65.9+-7.2 deg)
+        if (uy < 0.34f && lat > 0.14f && lat < 0.62f && uz > 0.48f) {
+          const float w_sub = std::clamp((0.34f - uy) / 0.24f, 0.0f, 1.0f) *
+                              std::clamp((lat - 0.14f) / 0.25f, 0.0f, 1.0f);
+          // Male inferior pubic ramus descends more steeply & medially, narrowing the subpubic arch ~17 deg!
+          x -= side_sign * (0.0085f * std::clamp(w_sex, 0.0f, 1.2f)) * w_sub;
+          y -= (0.0070f * std::clamp(w_sex, 0.0f, 1.2f)) * w_sub;
+        }
+        // Suchey-Brooks / Becker adult pubic symphysis aging (ages 20 -> 85):
+        // Progressive symphyseal gap narrowing + anterior ventral osteophytic bridging/synostosis!
+        if (uz > 0.66f && lat < 0.28f) {
+          const float age_sym = static_cast<float>(std::clamp((genome.age_years - 28.0) / 57.0, -0.18, 1.15));
+          const float w_sym = (1.0f - lat / 0.28f) * std::clamp((uz - 0.66f) / 0.24f, 0.0f, 1.0f);
+          // Draws bilateral pubic symphyseal rims closer toward midline synostosis by age 85
+          x -= side_sign * (0.0019f * age_sym) * w_sym;
+          if (age_sym > 0.0f) {
+            z += (0.0018f * age_sym) * w_sym;  // Ventral marginal osteophytic lipping
+          }
+        }
         if (uz > 0.75f && lat < 0.35f) {
           // Lower score (1=female) elevates ventral arc anteriorly; higher (5=male) flattens it
           z -= va_delta * (1.0f - lat / 0.35f) * (uz - 0.75f) / 0.25f;
@@ -518,9 +571,10 @@ ProceduralBoneMesh OsteologySsmModel::evaluate_bone(
       float& y = pos[i * 3u + 1u];
       float& z = pos[i * 3u + 2u];
       const float dx = x - cx, dy = y - cy, dz = z - cz;
-      // Howells cranial index (dolichocephalic <-> brachycephalic)
-      x = cx + dx * (1.0f + ci * 0.065f);
-      z = cz + dz * (1.0f - ci * 0.055f);
+      // Howells cranial index calibrated to mesocephalic Northern European norm (~75% CI) + ancestry shift
+      const float ci_eff = ci + 0.42f;
+      x = cx + dx * (1.0f + ci_eff * 0.065f);
+      z = cz + dz * (1.0f - ci_eff * 0.055f);
       // Bizygomatic breadth focused at zygomatic arch level
       const float w_zyg = std::exp(-((dy + 0.025f) * (dy + 0.025f)) / 0.0012f);
       x = cx + (x - cx) * (1.0f + bz * w_zyg);
@@ -680,20 +734,35 @@ ProceduralBoneMesh OsteologySsmModel::evaluate_bone(
     }
   }
 
+  if (is_head) {
+    apply_cranial_suture_ao(out, genome);
+  }
   recompute_smooth_normals(out);
   return out;
 }
 
 ProceduralSkeleton OsteologySsmModel::evaluate_region(
     BoneIsolationTarget target, const BodyGenome& genome, const OsteologyDimorphismProfile& dim,
-    bool center_at_origin, float full_skeleton_lod_cell_m) const {
+    bool center_at_origin, float full_skeleton_lod_cell_m,
+    const ProceduralBoneMesh* cranial_mask_ref) const {
   if (target == BoneIsolationTarget::FullSkeleton206) {
     auto skel = evaluate_full_skeleton(genome, dim, true, full_skeleton_lod_cell_m);
-    if (center_at_origin) center_skeleton_at_origin(skel);
+    if (center_at_origin) floor_ground_skeleton(skel);
     return skel;
   }
   if (target == BoneIsolationTarget::Hyoid) {
-    // Hyoid is the only non-ossicle macro-bone absent from OpenSkeleton's 182 CT meshes -> procedural SDF
+    // Anchored CT-proportioned U-shaped Hyoid with greater & lesser cornua (PMID:25835334)!
+    const int i3 = find_bone("C3"), i4 = find_bone("C4");
+    if (i3 >= 0 && i4 >= 0) {
+      ProceduralSkeleton skel;
+      skel.morphometry = synthesize_skeleton_metrics(genome);
+      const auto c3 = evaluate_bone(i3, genome, dim, 0u, false);
+      const auto c4 = evaluate_bone(i4, genome, dim, 0u, false);
+      skel.parts.push_back(build_ct_anchored_hyoid(c3, c4, genome));
+      skel.canonical_bones_synthesized = 1u;
+      if (center_at_origin) center_skeleton_at_origin(skel);
+      return skel;
+    }
     return build_isolated_bone(genome, BoneIsolationTarget::Hyoid, 1.4f);
   }
 
@@ -774,6 +843,67 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       auto lower_t = build_ct_anchored_teeth(hd, jw, genome, false, true);
       if (!upper_t.indices.empty()) skel.parts.push_back(std::move(upper_t));
       if (!lower_t.indices.empty()) skel.parts.push_back(std::move(lower_t));
+      if (hd) {
+        auto oss = build_auditory_ossicles_6(hd, genome, false);
+        for (auto& om : oss) skel.parts.push_back(std::move(om));
+      }
+      break;
+    }
+    case BoneIsolationTarget::FrontalBone:
+    case BoneIsolationTarget::ParietalRight:
+    case BoneIsolationTarget::TemporalRight:
+    case BoneIsolationTarget::OccipitalBone:
+    case BoneIsolationTarget::SphenoidBone:
+    case BoneIsolationTarget::EthmoidBone:
+    case BoneIsolationTarget::MaxillaRight:
+    case BoneIsolationTarget::ZygomaticRight:
+    case BoneIsolationTarget::NasalBones:
+    case BoneIsolationTarget::LacrimalRight:
+    case BoneIsolationTarget::PalatineRight:
+    case BoneIsolationTarget::InferiorNasalConchaRight:
+    case BoneIsolationTarget::VomerBone: {
+      const int hi = find_bone("Head");
+      if (hi >= 0) {
+        const auto hd = evaluate_bone(hi, genome, dim, 0u, false);
+        auto part = extract_isolated_cranial_bone(hd, target, genome, cranial_mask_ref);
+        if (!part.indices.empty()) skel.parts.push_back(std::move(part));
+        if (target == BoneIsolationTarget::TemporalRight) {
+          // Seat the real 125 um OpenEar Malleus, Incus, Stapes inside the Right petrous temporal cavity!
+          auto oss = build_auditory_ossicles_6(&hd, genome, true);
+          for (auto& om : oss) skel.parts.push_back(std::move(om));
+        }
+      }
+      break;
+    }
+    case BoneIsolationTarget::AuditoryOssiclesRight: {
+      const int hi = find_bone("Head");
+      ProceduralBoneMesh hd;
+      if (hi >= 0) hd = evaluate_bone(hi, genome, dim, 0u, false);
+      auto oss = build_auditory_ossicles_6(hi >= 0 ? &hd : nullptr, genome, true);
+      for (auto& om : oss) skel.parts.push_back(std::move(om));
+      break;
+    }
+    case BoneIsolationTarget::Coccyx: {
+      const int si = find_bone("Sacrum");
+      if (si >= 0) {
+        const auto sac = evaluate_bone(si, genome, dim, 0u, false);
+        auto coc = build_ct_anchored_coccyx(sac, genome);
+        if (!coc.indices.empty()) skel.parts.push_back(std::move(coc));
+      }
+      break;
+    }
+    case BoneIsolationTarget::CervicalSpineC1C7: {
+      for (int c = 1; c <= 7; ++c) add_named("C" + std::to_string(c));
+      const auto bmap = build_map();
+      auto cd = build_ct_anchored_intervertebral_discs(bmap, genome);
+      if (!cd.indices.empty()) skel.parts.push_back(std::move(cd));
+      break;
+    }
+    case BoneIsolationTarget::ThoracicSpineT1T12: {
+      for (int t = 1; t <= 12; ++t) add_named("T" + std::to_string(t));
+      const auto bmap = build_map();
+      auto td = build_ct_anchored_intervertebral_discs(bmap, genome);
+      if (!td.indices.empty()) skel.parts.push_back(std::move(td));
       break;
     }
     case BoneIsolationTarget::Mandible: {
@@ -785,15 +915,54 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
     }
     case BoneIsolationTarget::ScapulaRight:     add_named("Scapula_R"); break;
     case BoneIsolationTarget::ClavicleRight:    add_named("Clavicula_R"); break;
-    case BoneIsolationTarget::HumerusRight:     add_named("Humerus_R"); break;
+    case BoneIsolationTarget::HumerusRight: {
+      add_named("Humerus_R");
+      if (const auto* hm = find_part("Humerus_R")) {
+        auto med = build_long_bone_medullary_liner(*hm, genome);
+        if (!med.indices.empty()) skel.parts.push_back(std::move(med));
+      }
+      break;
+    }
+    case BoneIsolationTarget::RadiusRight: {
+      add_named("Radius_R");
+      if (const auto* rd = find_part("Radius_R")) {
+        auto med = build_long_bone_medullary_liner(*rd, genome);
+        if (!med.indices.empty()) skel.parts.push_back(std::move(med));
+      }
+      break;
+    }
+    case BoneIsolationTarget::UlnaRight: {
+      add_named("Ulna_R");
+      if (const auto* ul = find_part("Ulna_R")) {
+        auto med = build_long_bone_medullary_liner(*ul, genome);
+        if (!med.indices.empty()) skel.parts.push_back(std::move(med));
+      }
+      break;
+    }
     case BoneIsolationTarget::ForearmRight:
       add_named("Radius_R"); add_named("Ulna_R");
       break;
     case BoneIsolationTarget::HandRight27:
       add_prefix_suffix("Hand", "_R");
       break;
-    case BoneIsolationTarget::FemurRight:       add_named("Femur_R"); break;
+    case BoneIsolationTarget::FemurRight: {
+      add_named("Femur_R");
+      if (const auto* fm = find_part("Femur_R")) {
+        auto med = build_long_bone_medullary_liner(*fm, genome);
+        if (!med.indices.empty()) skel.parts.push_back(std::move(med));
+      }
+      break;
+    }
     case BoneIsolationTarget::PatellaRight:     add_named("Patella_R"); break;
+    case BoneIsolationTarget::TibiaRight: {
+      add_named("Tibia_R");
+      if (const auto* tb = find_part("Tibia_R")) {
+        auto med = build_long_bone_medullary_liner(*tb, genome);
+        if (!med.indices.empty()) skel.parts.push_back(std::move(med));
+      }
+      break;
+    }
+    case BoneIsolationTarget::FibulaRight:      add_named("Fibula_R"); break;
     case BoneIsolationTarget::LowerLegRight:
       add_named("Tibia_R"); add_named("Fibula_R");
       break;
@@ -846,6 +1015,14 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     if (const auto* hd = get_p("Head"); const auto* jw = get_p("Jaw")) {
       extras.push_back(build_ct_anchored_teeth(hd, jw, genome, true, false));
       extras.push_back(build_ct_anchored_teeth(hd, jw, genome, false, true));
+      // Add the 6 real 125 um OpenEar middle-ear auditory ossicles (Malleus, Incus, Stapes L & R)
+      auto oss = build_auditory_ossicles_6(hd, genome, false);
+      for (auto& om : oss) extras.push_back(std::move(om));
+      // Add the 9 deep internal cranial-base & thin nasal bones anchored inside CT Head!
+      auto skull21 = decompose_ct_head_into_21_bones(*hd, genome);
+      for (size_t si = 12u; si < skull21.size(); ++si) {
+        extras.push_back(std::move(skull21[si]));
+      }
     }
     extras.push_back(build_ct_anchored_costal_cartilages(bmap, genome));
     extras.push_back(build_ct_anchored_intervertebral_discs(bmap, genome));

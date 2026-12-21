@@ -45,6 +45,8 @@ enum class BoneMaterialKind : uint32_t {
   IntervertebralDisc = 1u,
   CostalCartilage = 2u,
   DentalEnamel = 3u,
+  PubicSymphysis = 4u,   // Age-dependent fibrocartilage -> senescent ossification/synostosis
+  EndostealMarrow = 5u,  // Inner endosteal wall / medullary canal & trabecular marrow
 };
 
 struct ProceduralBoneMesh {
@@ -138,6 +140,28 @@ enum class BoneIsolationTarget : uint32_t {
   LowerLegRight = 20u,   // Isolated right tibia & fibula (plateau, crest, ankle mortise malleoli)
   FootRight26 = 21u,     // Isolated 26-bone articulated right foot (Wave 2 PedalRaySpec calibrated)
   FullSkeleton206 = 22u, // Complete 206-bone + 32-tooth adult skeleton
+  // Complete 22-bone individual skull isolation + 6 middle-ear ossicles + axial/appendicular sub-isolations
+  FrontalBone = 23u,
+  ParietalRight = 24u,
+  TemporalRight = 25u,
+  OccipitalBone = 26u,
+  SphenoidBone = 27u,
+  EthmoidBone = 28u,
+  MaxillaRight = 29u,
+  ZygomaticRight = 30u,
+  NasalBones = 31u,
+  LacrimalRight = 32u,
+  PalatineRight = 33u,
+  InferiorNasalConchaRight = 34u,
+  VomerBone = 35u,
+  AuditoryOssiclesRight = 36u, // Real 125 um OpenEar Malleus + Incus + Stapes articulated chain
+  Coccyx = 37u,                // Isolated 4-segment Co1-Co4 coccyx (PMID:23192732)
+  CervicalSpineC1C7 = 38u,     // Isolated C1-C7 cervical spine + 6 discs
+  ThoracicSpineT1T12 = 39u,    // Isolated T1-T12 thoracic spine + 12 discs
+  RadiusRight = 40u,           // Isolated right radius with endosteal medullary canal
+  UlnaRight = 41u,             // Isolated right ulna with endosteal medullary canal
+  TibiaRight = 42u,            // Isolated right tibia with endosteal medullary canal
+  FibulaRight = 43u,           // Isolated right fibula
 };
 
 /// Synthesizes an isolated, origin-centered high-resolution 3D mesh for a single bone or region.

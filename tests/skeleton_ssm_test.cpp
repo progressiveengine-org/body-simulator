@@ -118,29 +118,65 @@ int main(int argc, char** argv) {
   BS_REQUIRE(std::fabs(r82.femur_length_mm - rf.femur_length_mm) < 0.5f);
   BS_REQUIRE(r82.stature_m < rf.stature_m - 0.015f);
 
-  // Verify exact CT Os pubis / Os ilium / Os ischii sub-bone isolation + 32 CT-anchored teeth!
+  // Verify exact CT Os pubis / Os ilium / Os ischii + 22 skull bones + 6 OpenEar ossicles + 32 teeth!
   const auto pubis_f = ssm.evaluate_region(BoneIsolationTarget::PubicBoneRight, f28, df, true);
   const auto ilium_f = ssm.evaluate_region(BoneIsolationTarget::IliumRight, f28, df, true);
   const auto isch_f = ssm.evaluate_region(BoneIsolationTarget::IschiumRight, f28, df, true);
   const auto hand_f = ssm.evaluate_region(BoneIsolationTarget::HandRight27, f28, df, true);
   const auto foot_f = ssm.evaluate_region(BoneIsolationTarget::FootRight26, f28, df, true);
   const auto skull_f = ssm.evaluate_region(BoneIsolationTarget::CraniumMandible, f28, df, true);
-  std::printf("[ssm_test] Isolated CT tris: Pubis=%zu | Ilium=%zu | Ischium=%zu | Skull+32Teeth=%zu (%zu parts) | Hand27=%zu | Foot28=%zu\n",
-              pubis_f.total_triangles(), ilium_f.total_triangles(), isch_f.total_triangles(),
-              skull_f.total_triangles(), skull_f.parts.size(), hand_f.total_triangles(), foot_f.total_triangles());
+  const auto sphen_f = ssm.evaluate_region(BoneIsolationTarget::SphenoidBone, f28, df, true);
+  const auto ethm_f = ssm.evaluate_region(BoneIsolationTarget::EthmoidBone, f28, df, true);
+  const auto vomer_f = ssm.evaluate_region(BoneIsolationTarget::VomerBone, f28, df, true);
+  const auto oss_r = ssm.evaluate_region(BoneIsolationTarget::AuditoryOssiclesRight, f28, df, true);
+  const auto fem_f = ssm.evaluate_region(BoneIsolationTarget::FemurRight, f28, df, true);
+  std::printf("[ssm_test] Isolated CT tris: Pubis=%zu | Skull+Teeth+Ossicles=%zu (%zu parts) | Sphenoid=%zu | Ethmoid=%zu | Vomer=%zu | OpenEarOssicles3=%zu | Femur+Medullary=%zu (%zu parts)\n",
+              pubis_f.total_triangles(), skull_f.total_triangles(), skull_f.parts.size(),
+              sphen_f.total_triangles(), ethm_f.total_triangles(), vomer_f.total_triangles(),
+              oss_r.total_triangles(), fem_f.total_triangles(), fem_f.parts.size());
   BS_REQUIRE(pubis_f.total_triangles() > 4000u);
   BS_REQUIRE(ilium_f.total_triangles() > 12000u);
   BS_REQUIRE(isch_f.total_triangles() > 4000u);
-  BS_REQUIRE(skull_f.parts.size() == 4u);  // Head + Jaw + UpperDentition16 + LowerDentition16
+  BS_REQUIRE(skull_f.parts.size() == 10u);  // Head + Jaw + Upper/Lower teeth + 6 OpenEar auditory ossicles
+  BS_REQUIRE(sphen_f.total_triangles() > 400u);
+  BS_REQUIRE(ethm_f.total_triangles() > 200u);
+  BS_REQUIRE(vomer_f.total_triangles() > 80u);
+  BS_REQUIRE(oss_r.parts.size() == 3u && oss_r.total_triangles() > 600u);
+  BS_REQUIRE(fem_f.parts.size() == 2u);     // Femur_R + Femur_R_MedullaryCanal
   BS_REQUIRE(hand_f.parts.size() == 27u);
-  BS_REQUIRE(foot_f.parts.size() == 28u);  // 26 canonical foot bones + 2 hallux sesamoids
+  BS_REQUIRE(foot_f.parts.size() == 28u);   // 26 canonical foot bones + 2 hallux sesamoids
 
-  // Verify grid-LOD decimation + all 7 complementary assemblies (182 CT bones + upper/lower teeth + cartilages + discs + symphysis + coccyx + hyoid = 189 parts)
+  // Verify pubic symphysis aging (28y -> 82y): HU rises sharply toward senescent synostosis!
+  const auto pelv_28 = ssm.evaluate_region(BoneIsolationTarget::PelvisSacrum, f28, df, true);
+  const auto pelv_82 = ssm.evaluate_region(BoneIsolationTarget::PelvisSacrum, f82, derive_dimorphism_profile(f82), true);
+  float sym_hu_28 = 0.0f, sym_hu_82 = 0.0f;
+  for (const auto& p : pelv_28.parts) if (p.name == "PubicSymphysisFibrocartilage") sym_hu_28 = p.hounsfield_units;
+  for (const auto& p : pelv_82.parts) if (p.name == "PubicSymphysisFibrocartilage") sym_hu_82 = p.hounsfield_units;
+  std::printf("[ssm_test] Pubic symphysis HU aging: 28y=%.1f HU -> 82y=%.1f HU (senescent synostosis)\n", sym_hu_28, sym_hu_82);
+  BS_REQUIRE(sym_hu_28 < 150.0f && sym_hu_82 > 750.0f);
+
+  // Verify ZERO floor levitation on FullSkeleton206 across Female 28y, Male 28y, and Female 82y (min_y == 0.000 m!)
+  auto min_skel_y = [](const ProceduralSkeleton& s) {
+    float mn = 1e9f;
+    for (const auto& p : s.parts) for (size_t i = 1; i < p.positions.size(); i += 3u) mn = std::min(mn, p.positions[i]);
+    return mn;
+  };
+  auto full_f28 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, f28, df, true, 0.0048f);
+  auto full_m28 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, m28, dm, true, 0.0048f);
+  auto full_f82 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, f82, derive_dimorphism_profile(f82), true, 0.0048f);
+  std::printf("[ssm_test] Floor grounding min_y (m): F28=%.5f | M28=%.5f | F82=%.5f (all must be 0.000)\n",
+              min_skel_y(full_f28), min_skel_y(full_m28), min_skel_y(full_f82));
+  BS_REQUIRE(std::fabs(min_skel_y(full_f28)) < 0.0005f);
+  BS_REQUIRE(std::fabs(min_skel_y(full_m28)) < 0.0005f);
+  BS_REQUIRE(std::fabs(min_skel_y(full_f82)) < 0.0005f);
+
+  // Verify grid-LOD decimation + all complementary & 206-bone assemblies:
+  //   182 CT bones + 2 teeth arches + costal cartilages + discs + symphysis + coccyx + hyoid + 6 OpenEar ossicles + 9 deep cranial bones = 204 parts!
   auto lod_full = ssm.evaluate_full_skeleton(f28, df, true, 0.0042f);
-  std::printf("[ssm_test] Full CT skeleton LOD1 (4.2mm): %zu parts, %zu tris (vs ~1.44M full-res)\n",
+  std::printf("[ssm_test] Full 206-bone CT skeleton LOD1 (4.2mm): %zu parts, %zu tris\n",
               lod_full.parts.size(), lod_full.total_triangles());
-  BS_REQUIRE(lod_full.parts.size() == 189u);
-  BS_REQUIRE(lod_full.total_triangles() > 150000u && lod_full.total_triangles() < 560000u);
+  BS_REQUIRE(lod_full.parts.size() == 204u);
+  BS_REQUIRE(lod_full.total_triangles() > 160000u && lod_full.total_triangles() < 600000u);
 
   // Verify 20-joint anatomical CT kinematic rig pivot ordering (Cranium > Thorax > Pelvis > Knee > Ankle)
   const auto rig = extract_ct_skeleton_rig(lod_full);
