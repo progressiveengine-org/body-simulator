@@ -91,6 +91,14 @@ constexpr TargetEntry kTargets[] = {
     {"FullSkeleton206",          bs::anatomy::BoneIsolationTarget::FullSkeleton206,          3.6f},
 };
 
+struct PackedPartRange {
+  std::string name;
+  uint32_t v_start = 0;
+  uint32_t v_count = 0;
+  uint32_t i_start = 0;
+  uint32_t i_count = 0;
+};
+
 struct PackedMorphRecord {
   std::string key;
   std::string source;
@@ -108,6 +116,7 @@ struct PackedMorphRecord {
   bs::anatomy::SkeletonRig rig_f{};
   bs::anatomy::SkeletonRig rig_m{};
   bs::anatomy::SkeletonRig rig_age{};
+  std::vector<PackedPartRange> parts;
 };
 
 struct CellKey {
@@ -404,8 +413,14 @@ void append_morph_bundle_entry(
   }
 
   uint32_t v_base = 0u;
+  uint32_t i_base = 0u;
+  static constexpr const char* kToothLabel[8] = {
+      "Central Incisor", "Lateral Incisor", "Canine", "1st Premolar",
+      "2nd Premolar", "1st Molar", "2nd Molar", "3rd Molar",
+  };
   for (const auto& p : sf.parts) {
     const uint32_t nv = static_cast<uint32_t>(p.positions.size() / 3u);
+    const uint32_t ni = static_cast<uint32_t>(p.indices.size());
     const uint8_t mid = static_cast<uint8_t>(p.material);
     const bool has_ao = (p.vertex_ao.size() == nv);
     const bool has_jid = (p.vertex_joint_id.size() == nv);
@@ -416,7 +431,27 @@ void append_morph_bundle_entry(
       qjid.push_back(has_jid ? p.vertex_joint_id[i] : fallback_j);
     }
     for (uint32_t idx : p.indices) idxs.push_back(v_base + idx);
+
+    // Expose every single permanent tooth individually (FDI 11-48) so users can right-click hide/inspect any single tooth!
+    if ((p.name == "UpperDentition16" || p.name == "LowerDentition16") && nv % 16u == 0u && ni % 16u == 0u) {
+      const bool is_upper = (p.name == "UpperDentition16");
+      const uint32_t tv = nv / 16u;
+      const uint32_t ti_cnt = ni / 16u;
+      for (uint32_t t_idx = 0u; t_idx < 16u; ++t_idx) {
+        // emit_arch order: side=-1 (Right, t_idx 0..7) then side=+1 (Left, t_idx 8..15), tooth 1..8
+        const bool is_right = (t_idx < 8u);
+        const uint32_t pos = (t_idx % 8u) + 1u;
+        const uint32_t quad = is_upper ? (is_right ? 1u : 2u) : (is_right ? 4u : 3u);
+        const std::string tname =
+            "Tooth FDI " + std::to_string(quad * 10u + pos) + " (" +
+            (is_upper ? "Upper " : "Lower ") + (is_right ? "R " : "L ") + kToothLabel[pos - 1u] + ")";
+        rec.parts.push_back({tname, v_base + t_idx * tv, tv, i_base + t_idx * ti_cnt, ti_cnt});
+      }
+    } else if (ni > 0u) {
+      rec.parts.push_back({p.name, v_base, nv, i_base, ni});
+    }
     v_base += nv;
+    i_base += ni;
   }
 
   push_bytes(qmat.data(), qmat.size());
@@ -563,6 +598,15 @@ int main(int argc, char** argv) {
              << ",\"rmin\":[" << jf_d.rom_min_deg[0] << "," << jf_d.rom_min_deg[1] << "," << jf_d.rom_min_deg[2] << "]"
              << ",\"rmax\":[" << jf_d.rom_max_deg[0] << "," << jf_d.rom_max_deg[1] << "," << jf_d.rom_max_deg[2] << "]}"
              << (j + 1 < bs::anatomy::kRigJointCount ? "," : "");
+        }
+        jf << "]";
+      }
+      if (!r.parts.empty()) {
+        jf << ",\"parts\":[";
+        for (size_t pi = 0; pi < r.parts.size(); ++pi) {
+          const auto& pt = r.parts[pi];
+          jf << "[\"" << pt.name << "\"," << pt.v_start << "," << pt.v_count << "," << pt.i_start << "," << pt.i_count << "]"
+             << (pi + 1 < r.parts.size() ? "," : "");
         }
         jf << "]";
       }

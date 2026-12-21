@@ -67,7 +67,7 @@
   }
   .hud-top-left {
     background: rgba(13, 18, 28, 0.84); border: 1px solid var(--border); border-radius: 8px;
-    padding: 5px 9px; font-size: 11px; line-height: 1.35;
+    padding: 5px 9px; font-size: 11px; line-height: 1.35; max-width: 48%;
   }
   .status-banner {
     font-size: 10.5px; color: var(--green); white-space: nowrap;
@@ -159,6 +159,40 @@
   .ctrl-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; font-size: 11px; }
   select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 4px 6px; font-size: 11px; }
   .kbd { display: inline-block; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-family: monospace; font-size: 10px; color: var(--warm); }
+  #hidden-pill {
+    position: absolute; left: 50%; transform: translateX(-50%); top: 52px; z-index: 15;
+    display: none; align-items: center; gap: 7px;
+    background: rgba(30, 22, 12, 0.92); border: 1px solid var(--amber); border-radius: 99px;
+    padding: 4px 10px; font-size: 11px; color: #ffe09e; box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+  }
+  #hidden-pill.show { display: flex; }
+  #hidden-pill button {
+    background: var(--amber); color: #11161f; border: none; border-radius: 99px;
+    padding: 2px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+  }
+  #ctx-menu {
+    position: fixed; z-index: 999; display: none; min-width: 248px; max-width: 286px;
+    background: rgba(15, 20, 31, 0.96); backdrop-filter: blur(10px);
+    border: 1px solid #354764; border-radius: 10px; padding: 7px;
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65); font-size: 11.5px; color: var(--text);
+  }
+  #ctx-menu.show { display: block; }
+  .ctx-hdr { padding: 4px 6px 6px; border-bottom: 1px solid var(--border); margin-bottom: 5px; }
+  .ctx-hdr strong { display: block; font-size: 12px; color: var(--warm); }
+  .ctx-hdr small { font-size: 10px; color: var(--muted); }
+  .ctx-btn {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    background: transparent; border: none; border-radius: 6px; color: var(--text);
+    padding: 6px 8px; font-size: 11.5px; cursor: pointer; text-align: left;
+  }
+  .ctx-btn:hover { background: #1f2d45; color: #9cd6ff; }
+  .ctx-btn.warn { color: #ffb8b8; }
+  .ctx-btn.warn:hover { background: #3b1921; color: #ffd4d4; }
+  .ctx-sep { height: 1px; background: var(--border); margin: 5px 2px; }
+  .ctx-sec { padding: 4px 6px 2px; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+  .ctx-sl { display: grid; grid-template-columns: 78px 1fr 38px; align-items: center; gap: 5px; padding: 3px 6px; font-size: 10.5px; }
+  .ctx-sl input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .ctx-sl span { text-align: right; color: var(--warm); font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -205,6 +239,10 @@
     <div class="hud-top-bar">
       <div class="hud-top-left" id="hud-info">Loading rigged clinical CT skeleton...</div>
       <div class="status-banner" id="hud-fps">60 FPS WebGL2</div>
+    </div>
+    <div id="hidden-pill">
+      <span id="hidden-pill-txt">0 hidden</span>
+      <button id="btn-show-all-pill">Show All</button>
     </div>
     <div class="compare-labels" id="compare-labels">
       <span class="compare-tag fem">Female CT Mean (28y)</span>
@@ -275,6 +313,7 @@
     <div class="tab-body" id="tab-atlas" style="display:none"></div>
   </aside>
 </div>
+<div id="ctx-menu" role="menu"></div>
 
 <script>
 (() => {
@@ -402,6 +441,14 @@
     fovDeg: 38.0,
     trackJointId: 0,
     showFloorGrid: true,
+    // Studio Photorealism & Lighting state
+    lightPreset: 0,       // 0=Photo Studio, 1=Museum Warm, 2=Surgical OR, 3=Lab Bright
+    gfxQuality: "ultra",  // "ultra" (2048px Shadows+SSAO+Bloom+FXAA) | "balanced" (1024px+SSAO) | "fast" (Direct PBR)
+    lightYawDeg: 0.0,     // Orbit studio key softbox around subject (-180..+180 deg)
+    exposure: 1.08,       // Photographic EV exposure multiplier
+    ssaoStrength: 1.05,   // Dual-scale SSAO cavity intensity
+    bloomStrength: 0.22,  // Optical lens specular bloom intensity
+    showStudioFloor: true,
     // Orbit / damped target state
     yaw: 0.24, pitch: 0.08, dist: 2.85,
     targetYaw: 0.24, targetPitch: 0.08, targetDist: 2.85,
@@ -412,8 +459,9 @@
     flyYaw: 0.0, flyPitch: -0.05,
     flySpeed: 1.4,
     keysDown: new Set(),
-    // Mouse & Ruler state
-    dragging: false, panning: false, lastX: 0, lastY: 0,
+    // Mouse, Right-Click Dissection Context Menu & Ruler state
+    dragging: false, panning: false, lastX: 0, lastY: 0, rDownX: 0, rDownY: 0,
+    hiddenParts: new Set(),
     rulerMode: false,
     rulerPts: [],         // Up to 2 world-space points { local:[x,y,z], world:[x,y,z] }
     activeMesh: null,
@@ -427,13 +475,106 @@
   const canvas = document.getElementById("glcanvas");
   const overlay = document.getElementById("overlay-2d");
   const ctx2d = overlay.getContext("2d");
-  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" });
   if (!gl) {
     document.getElementById("hud-info").textContent = "WebGL2 is required.";
     return;
   }
+  const hasFloatFbo = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
+  const HDR_INTERNAL = hasFloatFbo ? gl.RGBA16F : gl.RGBA8;
+  const HDR_TYPE = hasFloatFbo ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+  const HDR_ENCODE = hasFloatFbo ? 1.0 : 0.25;
+  const HDR_DECODE = hasFloatFbo ? 1.0 : 4.0;
 
-  // GPU Skinned + Morphed Clinical CT Osteology Shader (20-Joint Rig + F/M + Age + Baked CT AO + X/Y/Z Slice)
+  // ============================================================================
+  // SOTA WebGL2 Photorealistic Osteology Pipeline (v14):
+  //   Pass 1: 2048x2048 Soft PCF Shadow Map + Subsurface Thickness Depth
+  //   Pass 2: Photographic Studio Cyclorama + Shadow-Receiving Floor + MRT PBR Bone/Enamel
+  //           (GGX Dual-Lobe Clearcoat + Procedural Studio HDRI Softbox IBL +
+  //            Multi-Scale Osteon/Periosteum Micro-Detail + Back-Lit Bone SSS)
+  //   Pass 3: Half-Res Dual-Scale Depth-Normal SSAO + Edge-Preserving Bilateral Blur
+  //   Pass 4: Quarter-Res Optical Bloom + Multi-Bounce Colored AO + AgX Filmic Tone Mapping + FXAA
+  // ============================================================================
+
+  const SHADOW_VS = `#version 300 es
+  layout(location=0) in vec3 aPosF;
+  layout(location=1) in vec3 aNormF;
+  layout(location=2) in vec3 aPosM;
+  layout(location=3) in vec3 aNormM;
+  layout(location=4) in vec3 aPosAge;
+  layout(location=5) in float aMat;
+  layout(location=6) in float aAo;
+  layout(location=7) in float aJointId;
+  uniform mat4 uLightVP;
+  uniform mat4 uModel;
+  uniform mat4 uJointMats[20];
+  uniform mat4 uSpineMats[12];
+  uniform vec4 uSpineBounds;
+  uniform float uSpineZ;
+  uniform int uUseRig;
+  uniform int uUseSpineSpline;
+  uniform float uSexMorph;
+  uniform float uAgeMorph;
+  uniform int uPathoKind;
+  uniform float uPathoSev;
+  uniform vec3 uLesionCenter;
+  out vec3 vLocalPos;
+
+  float spineStationParam(vec3 rp, int jid) {
+    float yEff = rp.y;
+    if (jid == 2 && rp.z > uSpineZ + 0.015) yEff += clamp((rp.z - uSpineZ) * 0.28, 0.0, 0.085);
+    float y0 = uSpineBounds.x, yT = uSpineBounds.y, yC = uSpineBounds.z, yH = uSpineBounds.w;
+    if (yEff <= yT) return clamp((yEff - y0) / max(0.02, yT - y0), 0.0, 1.0) * 3.0;
+    if (yEff <= yC) return 3.0 + clamp((yEff - yT) / max(0.02, yC - yT), 0.0, 1.0) * 5.0;
+    return 8.0 + clamp((yEff - yC) / max(0.02, yH - yC), 0.0, 1.0) * 3.0;
+  }
+
+  void main() {
+    vec3 p = mix(aPosF, aPosM, uSexMorph) + (aPosAge - aPosF) * uAgeMorph;
+    vec3 n = normalize(mix(aNormF, aNormM, clamp(uSexMorph, 0.0, 1.0)));
+    int jid = clamp(int(aJointId + 0.5), 0, 19);
+    if (uUseRig == 1 && uPathoSev > 0.01) {
+      if (uPathoKind == 8 && jid == 17) {
+        float u = clamp((p.y - 0.07) / 0.38, 0.0, 1.0);
+        float bow = sin(u * 3.14159265);
+        p.z += 0.024 * uPathoSev * bow;
+        p.x -= 0.014 * uPathoSev * bow;
+        p += n * (0.0045 * uPathoSev * bow);
+      } else if (((uPathoKind == 1 && jid == 15) || (uPathoKind == 2 && jid == 17)) && aMat < 0.5) {
+        float dLes = length(p - uLesionCenter);
+        float env = exp(-(dLes * dLes) / 0.0022);
+        float mth = sin(p.x * 130.0 + p.y * 165.0) * cos(p.z * 140.0);
+        p += n * (uPathoSev * env * (0.0065 + 0.0032 * mth));
+      }
+    }
+    if (uUseRig == 1) {
+      mat4 jm;
+      if (uUseSpineSpline == 1 && (jid == 1 || jid == 2 || jid == 3)) {
+        float sf = spineStationParam(p, jid);
+        int i0 = clamp(int(floor(sf)), 0, 10);
+        float fr = clamp(sf - float(i0), 0.0, 1.0);
+        jm = uSpineMats[i0] * (1.0 - fr) + uSpineMats[i0 + 1] * fr;
+      } else {
+        jm = uJointMats[jid];
+      }
+      p = (jm * vec4(p, 1.0)).xyz;
+    }
+    vLocalPos = p;
+    gl_Position = uLightVP * (uModel * vec4(p, 1.0));
+  }`;
+
+  const SHADOW_FS = `#version 300 es
+  precision highp float;
+  in vec3 vLocalPos;
+  uniform int uSliceAxis;
+  uniform float uSliceVal;
+  uniform float uSliceFlip;
+  void main() {
+    float coord = (uSliceAxis == 0) ? vLocalPos.x : ((uSliceAxis == 2) ? vLocalPos.z : vLocalPos.y);
+    if (uSliceVal < 1e5 && ((coord - uSliceVal) * uSliceFlip > 0.0)) discard;
+  }`;
+
+  // GPU Skinned + Morphed Clinical CT Osteology Shader (20-Joint Rig + F/M + Age + PBR/IBL/SSS + Shadow Map)
   const VS = `#version 300 es
   layout(location=0) in vec3 aPosF;
   layout(location=1) in vec3 aNormF;
@@ -466,10 +607,8 @@
   out float vStress;
   out float vJointId;
 
-  // Evaluates continuous anatomical spinal progression s in [0..11] across S1->L1(0..3)->T1(3..8)->C1(8..11)
   float spineStationParam(vec3 rp, int jid) {
     float yEff = rp.y;
-    // Align anteriorly sloping ribs/sternum back to their posterior costovertebral thoracic level!
     if (jid == 2 && rp.z > uSpineZ + 0.015) {
       yEff += clamp((rp.z - uSpineZ) * 0.28, 0.0, 0.085);
     }
@@ -490,17 +629,14 @@
     vRestPos = p;
     vJointId = float(jid);
 
-    // Real-time structural skeletal pathology vertex deformations (Paget's Saber Shin & Osteosarcoma cortical breach)
     if (uUseRig == 1 && uPathoSev > 0.01) {
       if (uPathoKind == 8 && jid == 17) {
-        // Paget's Disease: anterior (+Z) + lateral (-X) "saber shin" tibial bowing & cortical hypertrophy
         float u = clamp((p.y - 0.07) / 0.38, 0.0, 1.0);
         float bow = sin(u * 3.14159265);
         p.z += 0.024 * uPathoSev * bow;
         p.x -= 0.014 * uPathoSev * bow;
         p += n * (0.0045 * uPathoSev * bow);
       } else if (((uPathoKind == 1 && jid == 15) || (uPathoKind == 2 && jid == 17)) && aMat < 0.5) {
-        // Permeative moth-eaten metaphyseal cortical breach around osteosarcoma focus
         float dLes = length(p - uLesionCenter);
         float env = exp(-(dLes * dLes) / 0.0022);
         float mth = sin(p.x * 130.0 + p.y * 165.0) * cos(p.z * 140.0);
@@ -512,7 +648,6 @@
     if (uUseRig == 1) {
       mat4 jm;
       if (uUseSpineSpline == 1 && (jid == 1 || jid == 2 || jid == 3)) {
-        // Continuous 12-station White & Panjabi spinal distribution (eliminates artificial single-hinge torso breaks!)
         float sf = spineStationParam(p, jid);
         int i0 = clamp(int(floor(sf)), 0, 10);
         float fr = clamp(sf - float(i0), 0.0, 1.0);
@@ -544,6 +679,17 @@
   in float vAo;
   in float vStress;
   in float vJointId;
+  uniform mat4 uView;
+  uniform mat4 uLightVP;
+  uniform sampler2D uShadowMap;
+  uniform int uUseShadow;
+  uniform float uShadowTexel;
+  uniform float uShadowHalf;
+  uniform vec3 uKeyDir;
+  uniform int uLightPreset;
+  uniform float uExposure;
+  uniform float uHdrEncode;
+  uniform int uDirectOut;
   uniform vec3 uCamPos;
   uniform int uMode;
   uniform int uSliceAxis;
@@ -555,7 +701,10 @@
   uniform int uPathoKind;
   uniform float uPathoSev;
   uniform vec3 uLesionCenter;
-  out vec4 fragColor;
+  layout(location=0) out vec4 fragColor;
+  layout(location=1) out vec4 fragNorm;
+
+  const float PI = 3.14159265359;
 
   float hash31(vec3 p) {
     p = fract(p * 0.1031);
@@ -576,6 +725,13 @@
           mix(hash31(i+vec3(0,1,1)), hash31(i+vec3(1,1,1)), u.x), u.y),
       u.z);
   }
+  float fbm3(vec3 p) {
+    return noise3(p) * 0.54 + noise3(p * 2.13 + vec3(4.1, 1.7, 8.3)) * 0.30 + noise3(p * 4.41 + vec3(9.2, 5.4, 2.1)) * 0.16;
+  }
+  float ign(vec2 xy) {
+    return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
+  }
+
   // 3D Worley cell field for sharp circular punched-out Multiple Myeloma osteolytic lesions ("raindrop skull")
   float myelomaLyticMask(vec3 rp, float jid, float sev) {
     bool targetBone = (jid < 0.5 || jid == 1.0 || jid == 2.0 || jid == 4.0 || jid == 14.0 || jid == 15.0);
@@ -599,21 +755,152 @@
     float r = 0.16 + 0.14 * sev;
     return 1.0 - smoothstep(r * 0.65, r, minD);
   }
+
+  // Fine anatomical periosteal micro-relief: silky smooth cortical bone with subtle Haversian grain & delicate nutrient micro-pores
   float boneHeight(vec3 lp) {
-    float grain = noise3(vec3(lp.x * 165.0, lp.y * 30.0, lp.z * 165.0));
-    float p1 = pow(noise3(lp * 280.0), 4.0);
-    float p2 = pow(noise3(lp * 520.0), 5.0);
-    return grain * 0.45 - p1 * 0.90 - p2 * 0.70;
+    float macro = noise3(lp * 22.0 + vec3(1.7, 3.1, 5.2)) * 0.22;
+    float haversian = noise3(vec3(lp.x * 260.0, lp.y * 42.0, lp.z * 260.0)) * 0.26
+                    + noise3(vec3(lp.x * 540.0, lp.y * 110.0, lp.z * 540.0)) * 0.14;
+    float p1 = pow(noise3(lp * 420.0 + vec3(2.3, 6.1, 1.9)), 6.0);
+    float p2 = pow(noise3(lp * 780.0 + vec3(8.4, 2.2, 4.7)), 6.5);
+    return macro + haversian - p1 * 0.42 - p2 * 0.34;
+  }
+
+  // Soft 16-tap rotated Vogel-disk PCF shadow + real-time shadow-map optical thickness for thin-bone SSS translucency!
+  vec2 evalShadowAndThickness(vec3 wPos, vec3 nGeo, vec3 lDir) {
+    if (uUseShadow == 0) return vec2(1.0, 0.5);
+    float ndl = max(0.0, dot(nGeo, lDir));
+    float normalOff = (0.0020 + 0.0046 * (1.0 - ndl)) * uShadowHalf;
+    vec4 ls = uLightVP * vec4(wPos + nGeo * normalOff, 1.0);
+    vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
+    if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) {
+      return vec2(1.0, 0.5);
+    }
+    float zBias = 0.00055 + 0.0014 * (1.0 - ndl);
+    float angle = ign(gl_FragCoord.xy) * 6.2831853;
+    float ca = cos(angle), sa = sin(angle);
+    mat2 rot = mat2(ca, -sa, sa, ca);
+    float radius = uShadowTexel * 2.85;
+    float lit = 0.0;
+    float thicknessSum = 0.0;
+    for (int i = 0; i < 16; ++i) {
+      float fi = float(i);
+      float r = sqrt((fi + 0.5) / 16.0);
+      float th = fi * 2.39996323;
+      vec2 off = rot * (vec2(cos(th), sin(th)) * (r * radius));
+      float dBlocker = texture(uShadowMap, proj.xy + off).r;
+      lit += (proj.z - zBias <= dBlocker) ? 1.0 : 0.0;
+      thicknessSum += max(0.0, proj.z - dBlocker);
+    }
+    float shadow = lit / 16.0;
+    // Normalized optical thickness through bone (0 = paper-thin orbital wall/enamel, 1 = thick femur shaft)
+    float avgDiff = thicknessSum / 16.0;
+    float thickness = clamp(avgDiff * 24.0, 0.0, 1.0);
+    return vec2(shadow, thickness);
+  }
+
+  // Procedural Photographic Studio HDRI Environment (4 physical softboxes + cyclorama dome)
+  vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
+    vec3 d = normalize(dir);
+    vec3 fillDir = normalize(vec3(-keyDir.z * 0.88 - keyDir.x * 0.35, 0.24, keyDir.x * 0.88 - keyDir.z * 0.35));
+    vec3 rimDir  = normalize(vec3(-keyDir.x * 0.78, 0.56, -keyDir.z * 0.78));
+    vec3 topDir  = normalize(vec3(0.05, 0.98, 0.14));
+
+    vec3 domeBot, domeMid, domeTop, keyCol, fillCol, rimCol, topCol;
+    if (preset == 1) {
+      // Museum Warm Chiaroscuro
+      domeBot = vec3(0.045, 0.036, 0.028); domeMid = vec3(0.095, 0.080, 0.066); domeTop = vec3(0.18, 0.15, 0.12);
+      keyCol  = vec3(1.55, 1.24, 0.88);    fillCol = vec3(0.32, 0.36, 0.44);
+      rimCol  = vec3(0.92, 0.78, 0.58);    topCol  = vec3(0.42, 0.36, 0.28);
+    } else if (preset == 2) {
+      // Surgical Operating Room (Crisp 6200K Overhead Scialytic Ring)
+      domeBot = vec3(0.055, 0.072, 0.092); domeMid = vec3(0.13, 0.16, 0.20); domeTop = vec3(0.28, 0.33, 0.38);
+      keyCol  = vec3(1.38, 1.46, 1.56);    fillCol = vec3(0.46, 0.56, 0.68);
+      rimCol  = vec3(0.76, 0.92, 1.10);    topCol  = vec3(0.95, 1.02, 1.08);
+    } else if (preset == 3) {
+      // Lab Bright White Cyclorama (Medical Atlas Publication)
+      domeBot = vec3(0.28, 0.28, 0.29); domeMid = vec3(0.46, 0.48, 0.51); domeTop = vec3(0.68, 0.71, 0.75);
+      keyCol  = vec3(1.32, 1.26, 1.18); fillCol = vec3(0.58, 0.64, 0.74);
+      rimCol  = vec3(0.86, 0.90, 0.96); topCol  = vec3(0.75, 0.77, 0.80);
+    } else {
+      // 0: Photo Studio Softbox (Neutral-Warm Anatomical Macro Studio, default)
+      domeBot = vec3(0.052, 0.050, 0.054); domeMid = vec3(0.115, 0.122, 0.138); domeTop = vec3(0.21, 0.225, 0.255);
+      keyCol  = vec3(1.42, 1.28, 1.10);    fillCol = vec3(0.38, 0.46, 0.58);
+      rimCol  = vec3(0.74, 0.86, 1.04);    topCol  = vec3(0.52, 0.54, 0.58);
+    }
+
+    float upT = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 env = mix(domeBot, domeMid, smoothstep(0.0, 0.52, upT));
+    env = mix(env, domeTop, smoothstep(0.48, 1.0, upT));
+
+    // Analytical rectangular/octabox softbox lobes blurred smoothly by roughness!
+    float sharp = mix(28.0, 1.8, sqrt(clamp(rough, 0.02, 1.0)));
+    float softNorm = mix(1.55, 0.45, rough);
+    float kLobe = pow(max(0.0, dot(d, keyDir)), sharp) * softNorm;
+    float fLobe = pow(max(0.0, dot(d, fillDir)), sharp * 0.45) * mix(0.95, 0.48, rough);
+    float rLobe = pow(max(0.0, dot(d, rimDir)), sharp * 0.65) * mix(1.25, 0.42, rough);
+    float tLobe = pow(max(0.0, dot(d, topDir)), sharp * 0.35) * mix(0.85, 0.45, rough);
+
+    // Subtle crisp softbox edge highlight for low-roughness enamel & glossy periosteum
+    float keyRect = smoothstep(0.86 - rough * 0.35, 0.96 - rough * 0.18, dot(d, keyDir)) * (1.0 - rough * 0.85) * 1.65;
+    float topRect = smoothstep(0.84 - rough * 0.35, 0.95 - rough * 0.18, dot(d, topDir)) * (1.0 - rough * 0.85) * 0.85;
+
+    env += keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect);
+    return env;
+  }
+
+  // Physically Based GGX Microfacet Specular + Schlick Fresnel + Height-Correlated Smith G2
+  vec3 evalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
+    float ndl = max(dot(n, l), 0.0);
+    float ndv = max(dot(n, v), 1e-4);
+    if (ndl <= 0.0) return vec3(0.0);
+    vec3 h = normalize(l + v);
+    float ndh = max(dot(n, h), 0.0);
+    float vdh = max(dot(v, h), 0.0);
+    float a = max(0.045, rough * rough);
+    float a2 = a * a;
+    float dDen = ndh * ndh * (a2 - 1.0) + 1.0;
+    float D = a2 / (PI * dDen * dDen + 1e-6);
+    float gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
+    float gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
+    float Vis = 0.5 / max(gv + gl, 1e-5);
+    vec3 F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+    return D * Vis * F * ndl;
+  }
+
+  // Blender 4 / Wrensch AgX Filmic Tone Mapping (outputs display-ready sRGB directly — zero double-gamma washout!)
+  vec3 agxToneMap(vec3 col) {
+    const mat3 agxMat = mat3(
+      0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+      0.0784335999999992, 0.878468636469772, 0.0784336,
+      0.0792237451477643, 0.0791661274605434, 0.879142973793104
+    );
+    const mat3 agxInv = mat3(
+      1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+      -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+      -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+    );
+    vec3 v = agxMat * max(col, vec3(0.0));
+    v = clamp((log2(max(v, vec3(1e-6))) + 12.47393) / 16.5, 0.0, 1.0);
+    vec3 v2 = v * v, v4 = v2 * v2;
+    v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+    v = clamp(agxInv * v, 0.0, 1.0);
+    // Punchy studio contrast & rich ivory saturation preservation (already sRGB-encoded!)
+    v = pow(v, vec3(1.06));
+    float luma = dot(v, vec3(0.2126, 0.7152, 0.0722));
+    v = mix(vec3(luma), v, 1.12);
+    return clamp(v, 0.0, 1.0);
   }
 
   void main() {
     float coord = (uSliceAxis == 0) ? vLocalPos.x : ((uSliceAxis == 2) ? vLocalPos.z : vLocalPos.y);
     if (uSliceVal < 1e5 && ((coord - uSliceVal) * uSliceFlip > 0.0)) discard;
 
-    vec3 n = normalize(vNorm);
+    vec3 nGeo = normalize(vNorm);
+    vec3 n = nGeo;
     vec3 v = normalize(uCamPos - vWorldPos);
     bool isBack = !gl_FrontFacing;
-    if (isBack) n = -n;
+    if (isBack) { n = -n; nGeo = -nGeo; }
 
     float lytic = (uPathoKind == 3 && uPathoSev > 0.01 && vMat < 0.5)
                     ? myelomaLyticMask(vRestPos, floor(vJointId + 0.5), uPathoSev) : 0.0;
@@ -622,6 +909,7 @@
                        (uPathoKind == 2 && abs(vJointId - 17.0) < 0.5))
                         ? exp(-(dLes * dLes) / 0.0028) * uPathoSev : 0.0;
 
+    // Mode 1: Additive Clinical Digital Radiograph (X-Ray)
     if (uMode == 1) {
       float ndv = abs(dot(n, v));
       float corticalRim = pow(1.0 - ndv, 1.35);
@@ -646,12 +934,11 @@
                        : ((vMat > 1.5)  ? mix(0.26, 0.72, smoothstep(0.25, 0.95, ageOss))
                        : ((vMat > 0.5)  ? discDensity : 1.0))))))))))))))));
       if (vMat < 0.5) {
-        if (uPathoKind == 4) matDensity *= mix(1.0, 0.44, uPathoSev); // Severe osteoporotic radiolucency
-        if (lytic > 0.05) matDensity *= mix(1.0, 0.05, lytic);        // Punched-out dark "raindrop" lytic holes!
+        if (uPathoKind == 4) matDensity *= mix(1.0, 0.44, uPathoSev);
+        if (lytic > 0.05) matDensity *= mix(1.0, 0.05, lytic);
         if (osteoZone > 0.05) matDensity *= mix(1.0, 0.32 + 0.95 * cloudN, osteoZone);
         if (uPathoKind == 7 && (abs(vJointId - 15.0) < 0.5 || abs(vJointId - 17.0) < 0.5)) matDensity *= (1.0 + 0.28 * uPathoSev);
       } else if (vMat > 2.5 && vMat < 3.5 && uPathoKind == 9 && uPathoSev > 0.01) {
-        // Live Dental Caries radiolucency on posterior molars in FullSkeleton206 / CraniumMandible / Mandible!
         float mZone = smoothstep(0.014, 0.024, abs(vRestPos.x)) * smoothstep(0.05, 0.90, noise3(vRestPos * 195.0));
         matDensity *= mix(1.0, 0.22, mZone * uPathoSev);
       }
@@ -674,202 +961,661 @@
                       : ((vMat > 12.5 && vMat < 13.5) ? 0.20
                       : ((vMat > 6.5 && vMat < 7.5) ? 0.48 : 0.44)))));
       fragColor = vec4(xrayTint * clamp(att, 0.0, 1.35), xrayAlpha);
+      fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
       return;
     }
+
+    // Physically calibrated linear albedo, roughness, clearcoat, F0, and SSS profile per biological tissue
+    vec3 baseCol;
+    vec3 sssTint = vec3(0.96, 0.48, 0.22);
+    float rough = 0.44, sss = 0.34, coat = 0.18, coatRough = 0.22, f0Scalar = 0.042;
+    float ageOss = clamp(uAgeMorph, 0.0, 1.0);
+    float bakedAo = clamp(vAo, 0.24, 1.0);
 
     if (isBack) {
-      float trab = noise3(vRestPos * 260.0) * 0.6 + noise3(vRestPos * 520.0) * 0.4;
-      vec3 marrow = mix(vec3(0.32, 0.14, 0.11), vec3(0.76, 0.56, 0.42), smoothstep(0.32, 0.68, trab));
+      // Sliced interior spongy trabecular cancellous marrow with wet micro-specular & porous depth!
+      float t1 = noise3(vRestPos * 230.0);
+      float t2 = noise3(vRestPos * 510.0 + vec3(3.2, 7.1, 1.4));
+      float trab = t1 * 0.58 + t2 * 0.42;
+      float pore = smoothstep(0.28, 0.72, trab);
+      baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
+      rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
       if (vMat > 15.5 && vMat < 16.5) {
-        marrow = vec3(0.14, 0.06, 0.03);
+        baseCol = vec3(0.035, 0.012, 0.006); rough = 0.88; coat = 0.05;
       } else if (vMat > 14.5 && vMat < 15.5) {
-        marrow = vec3(0.72, 0.20, 0.25);
+        baseCol = vec3(0.52, 0.055, 0.085); rough = 0.24; coat = 0.65; sss = 0.58;
       } else if (vMat > 13.5 && vMat < 14.5) {
-        marrow = vec3(0.86, 0.78, 0.54);
+        baseCol = vec3(0.66, 0.54, 0.27); rough = 0.32; coat = 0.25;
       } else if (vMat > 2.5 && vMat < 3.5) {
-        marrow = vec3(0.92, 0.90, 0.84);
+        baseCol = vec3(0.78, 0.74, 0.65); rough = 0.16; coat = 0.65;
       } else if (vMat > 5.5 && vMat < 7.5) {
-        marrow = mix(vec3(0.26, 0.06, 0.07), vec3(0.68, 0.26, 0.19), smoothstep(0.25, 0.75, trab));
+        baseCol = mix(vec3(0.10, 0.015, 0.018), vec3(0.42, 0.10, 0.07), pore);
       } else if (uPathoKind == 4) {
-        marrow = mix(marrow, vec3(0.45, 0.22, 0.17), 0.45 * uPathoSev);
+        baseCol = mix(baseCol, vec3(0.24, 0.08, 0.05), 0.45 * uPathoSev);
       }
-      fragColor = vec4(marrow * max(0.34, dot(n, normalize(vec3(0.5, 0.7, 0.5)))), 1.0);
-      return;
-    }
-
-    vec3 baseCol;
-    float rough = 0.42, sss = 0.35;
-    float ageOss = clamp(uAgeMorph, 0.0, 1.0);
-    if (vMat > 16.5) {
-      // Wolff's law anisotropic load-bearing trabecular bone arches (primary compressive & tensile bundles)
-      float m = noise3(vRestPos * 140.0);
-      baseCol = mix(vec3(0.84, 0.73, 0.54), vec3(0.96, 0.90, 0.76), m) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
-      rough = 0.48; sss = 0.34;
+      // Subtle normal perturbation for spongy cancellous interior
+      float epsM = 0.0011;
+      vec3 gM = vec3(noise3((vRestPos+vec3(epsM,0,0))*320.0)-t1, noise3((vRestPos+vec3(0,epsM,0))*320.0)-t1, noise3((vRestPos+vec3(0,0,epsM))*320.0)-t1);
+      n = normalize(n - gM * (0.28 * uRelief));
+    } else if (vMat > 16.5) {
+      // Wolff's law load-bearing trabecular bone arches
+      float m = fbm3(vRestPos * 120.0);
+      baseCol = mix(vec3(0.56, 0.43, 0.25), vec3(0.79, 0.69, 0.50), m);
+      rough = mix(0.56, 0.38, m); sss = 0.42; coat = 0.20;
     } else if (vMat > 15.5) {
-      // Demineralized necrotic dental caries lesion (ICDAS 1-6 dark brown-black cavity + DEJ spread!)
-      float m = noise3(vRestPos * 420.0);
-      baseCol = mix(vec3(0.09, 0.045, 0.025), vec3(0.34, 0.17, 0.07), m);
-      rough = 0.86; sss = 0.08;
+      // Demineralized necrotic dental caries lesion (ICDAS 1-6)
+      float m = fbm3(vRestPos * 380.0);
+      baseCol = mix(vec3(0.022, 0.008, 0.004), vec3(0.13, 0.048, 0.016), m);
+      rough = 0.86; sss = 0.06; coat = 0.10;
     } else if (vMat > 14.5) {
-      // Living vascular dental pulp chamber, pulp horns & root canals
-      baseCol = vec3(0.88, 0.26, 0.32) * mix(1.0, clamp(vAo, 0.60, 1.0), 0.55);
-      rough = 0.28; sss = 0.52;
+      // Living vascular dental pulp chamber & root canals
+      baseCol = vec3(0.62, 0.072, 0.105);
+      rough = 0.24; sss = 0.62; coat = 0.72; coatRough = 0.10; sssTint = vec3(1.0, 0.20, 0.24);
     } else if (vMat > 13.5) {
-      // Tubular mineralized tooth dentin core & roots (warm ivory-yellow, distinct from white enamel!)
-      float m = noise3(vRestPos * 260.0);
-      baseCol = mix(vec3(0.84, 0.75, 0.50), vec3(0.94, 0.87, 0.64), m) * mix(1.0, clamp(vAo, 0.60, 1.0), 0.60);
-      rough = 0.34; sss = 0.32;
+      // Tubular mineralized tooth dentin core & roots (warm amber-ivory)
+      float m = fbm3(vRestPos * 240.0);
+      baseCol = mix(vec3(0.60, 0.48, 0.24), vec3(0.78, 0.67, 0.39), m);
+      rough = 0.32; sss = 0.44; coat = 0.32; coatRough = 0.16;
     } else if (vMat > 12.5) {
-      // Pneumatized mastoid air cells, antrum, EAC & musculotubal canal cavity
-      baseCol = vec3(0.22, 0.38, 0.46) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.7);
-      rough = 0.62; sss = 0.20;
+      // Pneumatized mastoid air cells & EAC cavity
+      baseCol = vec3(0.08, 0.17, 0.24);
+      rough = 0.60; sss = 0.22; coat = 0.14;
     } else if (vMat > 11.5) {
-      // Inner-ear bony/membranous labyrinth (Cochlea, Semicircular Canals, Vestibular Aqueduct, Tympanic)
-      baseCol = vec3(0.24, 0.82, 0.86) * mix(1.0, clamp(vAo, 0.60, 1.0), 0.6);
-      rough = 0.26; sss = 0.48;
+      // Inner-ear bony/membranous labyrinth (125 um micro-CT)
+      baseCol = vec3(0.08, 0.58, 0.64);
+      rough = 0.22; sss = 0.52; coat = 0.68; coatRough = 0.10; sssTint = vec3(0.25, 0.90, 0.95);
     } else if (vMat > 10.5) {
-      // Dural venous sinuses (Torcular Herophili, Transverse, Sigmoid, Superior/Inferior Petrosal)
-      baseCol = vec3(0.18, 0.40, 0.86) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
-      rough = 0.32; sss = 0.38;
+      // Dural venous sinuses
+      baseCol = vec3(0.055, 0.18, 0.62);
+      rough = 0.28; sss = 0.40; coat = 0.58; coatRough = 0.12; sssTint = vec3(0.24, 0.46, 1.0);
     } else if (vMat > 9.5) {
-      // Arterial canals (Internal Carotid Artery in Canalis caroticus, Middle Meningeal Artery)
-      baseCol = vec3(0.86, 0.18, 0.20) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
-      rough = 0.30; sss = 0.42;
+      // Arterial canals (ICA / MMA / VA)
+      baseCol = vec3(0.62, 0.048, 0.055);
+      rough = 0.25; sss = 0.48; coat = 0.64; coatRough = 0.11; sssTint = vec3(1.0, 0.20, 0.18);
     } else if (vMat > 8.5) {
-      // Cranial nerves & bony neural canals (CN I-XII, CN VII/VIII, Dorello's CN VI, Meckel's cave CN V)
-      baseCol = vec3(0.95, 0.80, 0.24) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
-      rough = 0.34; sss = 0.40;
+      // Cranial nerves & bony neural canals (CN I-XII / IAN)
+      baseCol = vec3(0.78, 0.54, 0.085);
+      rough = 0.30; sss = 0.46; coat = 0.45; coatRough = 0.15; sssTint = vec3(1.0, 0.82, 0.25);
     } else if (vMat > 7.5) {
-      // Syndesmophyte / marginal osteophyte ossified bone bridging (Ankylosing Spondylitis / OA)
-      float m = noise3(vRestPos * 48.0);
-      baseCol = mix(vec3(0.78, 0.70, 0.52), vec3(0.94, 0.89, 0.74), m) * mix(1.0, clamp(vAo, 0.5, 1.0), 0.7);
-      rough = 0.44; sss = 0.30;
+      // Syndesmophyte / osteophyte ossified bone bridging
+      float m = fbm3(vRestPos * 52.0);
+      baseCol = mix(vec3(0.50, 0.40, 0.25), vec3(0.74, 0.65, 0.46), m);
+      rough = 0.46; sss = 0.32; coat = 0.18;
     } else if (vMat > 6.5) {
       // Aggressive osteolytic / necrotic tumor cavity core
-      float m = noise3(vRestPos * 140.0);
-      baseCol = mix(vec3(0.18, 0.04, 0.05), vec3(0.44, 0.12, 0.11), m);
-      rough = 0.85; sss = 0.15;
+      float m = fbm3(vRestPos * 140.0);
+      baseCol = mix(vec3(0.055, 0.009, 0.011), vec3(0.22, 0.032, 0.028), m);
+      rough = 0.82; sss = 0.18; coat = 0.20;
     } else if (vMat > 5.5) {
-      // Malignant Neoplastic Osteoid Tumor Mass & Radial Sunburst Periosteal Spicules!
-      float c1 = noise3(vRestPos * 62.0);
-      float c2 = noise3(vRestPos * 195.0);
-      float osteoid = smoothstep(0.24, 0.78, c1 * 0.65 + c2 * 0.35);
-      // Mix dark hemorrhagic sarcomatous stroma with chalky disorganized calcified tumor osteoid!
-      baseCol = mix(vec3(0.54, 0.15, 0.14), vec3(0.93, 0.80, 0.58), osteoid) * mix(1.0, clamp(vAo, 0.42, 1.0), 0.82);
-      rough = mix(0.68, 0.38, osteoid); sss = 0.34;
+      // Malignant Neoplastic Osteoid Tumor Mass & Sunburst Spicules
+      float osteoid = smoothstep(0.24, 0.78, noise3(vRestPos * 62.0) * 0.65 + noise3(vRestPos * 195.0) * 0.35);
+      baseCol = mix(vec3(0.28, 0.042, 0.038), vec3(0.76, 0.56, 0.32), osteoid);
+      rough = mix(0.62, 0.36, osteoid); sss = 0.38; coat = mix(0.40, 0.18, osteoid);
     } else if (vMat > 4.5) {
-      // Endosteal medullary cavity & trabecular marrow wall inside sliced long bones!
+      // Endosteal medullary cavity & marrow wall
       float trab = noise3(vRestPos * 240.0) * 0.58 + noise3(vRestPos * 520.0) * 0.42;
-      baseCol = mix(vec3(0.38, 0.17, 0.13), vec3(0.76, 0.57, 0.38), smoothstep(0.30, 0.72, trab));
-      rough = 0.72; sss = 0.28;
+      baseCol = mix(vec3(0.16, 0.042, 0.028), vec3(0.52, 0.31, 0.16), smoothstep(0.30, 0.72, trab));
+      rough = 0.66; sss = 0.32; coat = 0.25;
     } else if (vMat > 3.5) {
-      // Pubic symphysis: supple fibrocartilage (20-35y) -> calcified/ossified bony synostosis bridge (65-85y)!
+      // Pubic symphysis fibrocartilage -> age-dependent bony synostosis
       float syn = smoothstep(0.18, 0.92, ageOss);
       float patchN = noise3(vRestPos * 95.0);
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (patchN - 0.5) * 0.42);
-      vec3 cartCol = vec3(0.54, 0.68, 0.80);
-      vec3 boneCol = vec3(0.86, 0.80, 0.68);
-      baseCol = mix(cartCol, boneCol, ossMask) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
-      rough = mix(0.30, 0.52, ossMask); sss = mix(0.46, 0.32, ossMask);
+      vec3 cartCol = vec3(0.46, 0.52, 0.55);
+      vec3 boneCol = vec3(0.66, 0.58, 0.44);
+      baseCol = mix(cartCol, boneCol, ossMask);
+      rough = mix(0.26, 0.46, ossMask); sss = mix(0.55, 0.32, ossMask); coat = mix(0.52, 0.18, ossMask); coatRough = 0.14;
     } else if (vMat > 2.5) {
-      baseCol = vec3(0.96, 0.95, 0.91) * mix(1.0, clamp(vAo, 0.35, 1.0), 0.85);
-      rough = 0.14; sss = 0.22;
+      // Permanent Adult Dental Enamel (Hydroxyapatite IOR 1.62, clean warm-white Vita A1/A2 with delicate enamel sheen!)
+      float perikymata = sin(vRestPos.y * 1650.0 + noise3(vRestPos * 260.0) * 3.0) * 0.5 + 0.5;
+      float microEn = noise3(vRestPos * 380.0);
+      float cervicalWarmth = smoothstep(0.84, 0.30, bakedAo);
+      vec3 enamelPure = vec3(0.95, 0.92, 0.85);
+      vec3 enamelCerv = vec3(0.82, 0.72, 0.54);
+      baseCol = mix(enamelPure, enamelCerv, cervicalWarmth * 0.42) * (0.97 + 0.03 * microEn);
+      float fresOp = pow(1.0 - max(0.0, dot(n, v)), 3.2);
+      baseCol = mix(baseCol, vec3(0.92, 0.94, 0.96), fresOp * 0.06);
+      float pkSlope = cos(vRestPos.y * 1650.0) * 0.004 * uRelief;
+      n = normalize(n + vec3(0.0, pkSlope, 0.0));
+      f0Scalar = 0.052; rough = 0.14 + 0.04 * perikymata;
+      coat = 0.52; coatRough = 0.07; sss = 0.62; sssTint = vec3(1.0, 0.86, 0.62);
       if (uPathoKind == 9 && uPathoSev > 0.01) {
-        // Real-time posterior molar carious staining & cavitation on whole-arch teeth
-        float cNoise = noise3(vRestPos * 240.0);
+        float cNoise = fbm3(vRestPos * 240.0);
         float cSpot = smoothstep(0.013, 0.022, abs(vRestPos.x)) * smoothstep(0.46 - 0.22 * uPathoSev, 0.74, cNoise);
-        baseCol = mix(baseCol, vec3(0.14, 0.07, 0.03), cSpot * 0.92 * uPathoSev);
-        rough = mix(rough, 0.84, cSpot * uPathoSev);
+        baseCol = mix(baseCol, vec3(0.042, 0.015, 0.006), cSpot * 0.94 * uPathoSev);
+        rough = mix(rough, 0.82, cSpot * uPathoSev);
+        coat = mix(coat, 0.08, cSpot * uPathoSev);
       }
     } else if (vMat > 1.5) {
-      // Hyaline costal cartilage with realistic age-dependent calcific bridging (50-85y)!
-      float calcN = noise3(vRestPos * 55.0) * 0.6 + noise3(vRestPos * 140.0) * 0.4;
+      // Natural Translucent Pearlescent Hyaline Costal Cartilage (with age-dependent calcific bridging 50-85y)
+      float calcN = fbm3(vRestPos * 62.0);
       float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-      baseCol = mix(vec3(0.70, 0.82, 0.83), vec3(0.88, 0.83, 0.72), calcMask);
-      rough = mix(0.26, 0.46, calcMask); sss = mix(0.55, 0.34, calcMask);
+      vec3 hyalCol = mix(vec3(0.52, 0.58, 0.60), vec3(0.66, 0.71, 0.72), calcN);
+      vec3 calcCol = vec3(0.68, 0.60, 0.46);
+      baseCol = mix(hyalCol, calcCol, calcMask);
+      rough = mix(0.24, 0.46, calcMask); sss = mix(0.64, 0.34, calcMask);
+      coat = mix(0.58, 0.18, calcMask); coatRough = 0.13; sssTint = vec3(0.76, 0.82, 0.86);
     } else if (vMat > 0.5) {
-      // Intervertebral disc -> ossifies into ivory "Bamboo Spine" syndesmophyte bone under Ankylosing Spondylitis!
+      // Natural Fibrocartilaginous Intervertebral Disc (Anulus fibrosus pearlescent warm-cool grey-ivory -> Bamboo Spine bone!)
       float asOss = (uPathoKind == 6) ? smoothstep(0.10, 0.85, uPathoSev) : 0.0;
-      baseCol = mix(vec3(0.52, 0.65, 0.77), vec3(0.90, 0.84, 0.69), asOss);
-      rough = mix(0.32, 0.48, asOss); sss = mix(0.45, 0.30, asOss);
+      float lamellae = sin(vRestPos.y * 520.0 + noise3(vRestPos * 140.0) * 4.0) * 0.5 + 0.5;
+      vec3 discCol = mix(vec3(0.42, 0.46, 0.49), vec3(0.58, 0.60, 0.61), lamellae * 0.65);
+      baseCol = mix(discCol, vec3(0.70, 0.62, 0.46), asOss);
+      rough = mix(0.30, 0.48, asOss); sss = mix(0.54, 0.30, asOss);
+      coat = mix(0.46, 0.18, asOss); coatRough = 0.16; sssTint = vec3(0.78, 0.76, 0.74);
     } else {
+      // Photorealistic Adult Cortical Bone: Silky Ivory Mineralization + Delicate Haversian Grain + Warm Suture Patina!
       vec3 lp = vRestPos;
-      float mottle = noise3(lp * 18.0) * 0.65 + noise3(lp * 52.0 + vec3(11.3, 7.1, 3.7)) * 0.35;
-      baseCol = mix(vec3(0.75, 0.65, 0.50), vec3(0.94, 0.90, 0.81), clamp(0.18 + mottle * 0.80, 0.0, 1.0));
+      float macroVar = fbm3(lp * 12.0 + vec3(2.4, 5.1, 1.8));
+      float midVar   = fbm3(lp * 38.0 + vec3(11.3, 7.1, 3.7));
+      float fineVar  = noise3(lp * 145.0 + vec3(3.7, 9.2, 6.4));
+
+      // Physically calibrated linear natural anatomical ivory bone palette
+      vec3 ivoryPeak   = vec3(0.82, 0.74, 0.60);   // Smooth dense sunlit cortical bone
+      vec3 ivoryWarm   = vec3(0.62, 0.51, 0.37);   // Warm mineralized osteon midtones
+      vec3 patinaCrev  = vec3(0.28, 0.19, 0.11);   // Natural organic warm umber in sutures, foramina & fossae
+      vec3 subtlePink  = vec3(0.70, 0.53, 0.41);   // Subtle periosteal vascular warmth on living bone
+
+      float toneT = clamp(macroVar * 0.62 + midVar * 0.38, 0.0, 1.0);
+      baseCol = mix(ivoryWarm, ivoryPeak, smoothstep(0.20, 0.84, toneT));
+      baseCol = mix(baseCol, subtlePink, smoothstep(0.54, 0.86, fineVar) * 0.14);
+
+      // Delicate silky periosteal micro-bump (smooth real bone cortex, never spongy/pitted!)
       float h0 = boneHeight(lp);
-      float eps = 0.0008;
-      vec3 g = vec3(boneHeight(lp+vec3(eps,0,0))-h0, boneHeight(lp+vec3(0,eps,0))-h0, boneHeight(lp+vec3(0,0,eps))-h0) / eps;
-      n = normalize(n - (g - n * dot(g, n)) * (0.00048 * uRelief));
-      float cavity = clamp(-h0 * 0.42 * uRelief, 0.0, 0.60);
-      baseCol *= (1.0 - cavity * 0.48) * mix(1.0, clamp(vAo, 0.42, 1.0), 0.78);
-      rough = clamp(0.36 + (1.0 - mottle) * 0.20 + cavity * 0.30, 0.22, 0.88);
+      float eps = 0.00065;
+      vec3 g = vec3(
+        boneHeight(lp + vec3(eps, 0.0, 0.0)) - h0,
+        boneHeight(lp + vec3(0.0, eps, 0.0)) - h0,
+        boneHeight(lp + vec3(0.0, 0.0, eps)) - h0
+      ) / eps;
+      vec3 tangG = g - n * dot(g, n);
+      n = normalize(n - tangG * (0.00024 * uRelief));
+
+      // Delicate micro-pore shading + warm anatomical patina in crevices/sutures (vAo)!
+      float poreCav = clamp((-h0 + 0.06) * 0.28 * uRelief, 0.0, 0.42);
+      float crevMask = smoothstep(0.84, 0.32, bakedAo);
+      baseCol = mix(baseCol, patinaCrev, crevMask * 0.56);
+      baseCol *= (1.0 - poreCav * 0.22);
+
+      // Spatially varying satin roughness: smooth eminences (0.26) vs matte pores & crevices (0.64)!
+      rough = clamp(0.26 + (1.0 - toneT) * 0.17 + poreCav * 0.22 + crevMask * 0.22, 0.20, 0.82);
+      coat = mix(0.34, 0.05, clamp(crevMask * 0.85 + poreCav * 0.65, 0.0, 1.0));
+      coatRough = 0.16 + 0.10 * (1.0 - toneT);
+      sss = 0.40;
+
       // Real-time cortical pathology shading
       if (lytic > 0.02) {
-        // Sharp punched-out dark osteolytic "raindrop" cavity in Multiple Myeloma!
-        baseCol = mix(baseCol, vec3(0.16, 0.05, 0.06), smoothstep(0.08, 0.72, lytic));
-        rough = mix(rough, 0.90, lytic);
+        baseCol = mix(baseCol, vec3(0.045, 0.012, 0.014), smoothstep(0.08, 0.72, lytic));
+        rough = mix(rough, 0.88, lytic); coat *= (1.0 - lytic);
       }
       if (osteoZone > 0.04) {
-        // Moth-eaten reactive periosteal hyperemia & osteolysis around osteosarcoma breach
-        float mth = noise3(lp * 115.0);
-        vec3 lesionCol = mix(vec3(0.48, 0.14, 0.13), vec3(0.84, 0.66, 0.48), mth);
+        float mth = fbm3(lp * 115.0);
+        vec3 lesionCol = mix(vec3(0.24, 0.042, 0.036), vec3(0.62, 0.42, 0.24), mth);
         baseCol = mix(baseCol, lesionCol, clamp(osteoZone * 0.85, 0.0, 0.88));
         rough = mix(rough, 0.76, osteoZone);
       }
       if (uPathoKind == 4 && uPathoSev > 0.01) {
-        // Porous chalky osteoporotic bone surface
         float pores = pow(noise3(lp * 260.0), 3.0) * uPathoSev;
-        baseCol = mix(baseCol, vec3(0.85, 0.81, 0.74), 0.25 * uPathoSev) * (1.0 - 0.38 * pores);
-        rough = min(0.92, rough + 0.22 * uPathoSev);
+        baseCol = mix(baseCol, vec3(0.66, 0.61, 0.52), 0.28 * uPathoSev) * (1.0 - 0.42 * pores);
+        rough = min(0.90, rough + 0.24 * uPathoSev); coat *= (1.0 - 0.65 * uPathoSev);
       }
       if (uPathoKind == 8 && abs(vJointId - 17.0) < 0.5 && uPathoSev > 0.01) {
-        // Paget's hypervascular mosaic woven-bone cortical thickening on right tibia
-        float mos = noise3(lp * 75.0);
-        baseCol = mix(baseCol, mix(vec3(0.76, 0.56, 0.44), vec3(0.92, 0.82, 0.68), mos), 0.55 * uPathoSev);
+        float mos = fbm3(lp * 75.0);
+        baseCol = mix(baseCol, mix(vec3(0.50, 0.30, 0.20), vec3(0.74, 0.60, 0.42), mos), 0.55 * uPathoSev);
       }
     }
+
+    // Apply warm multi-bounce baked anatomical occlusion (softer on clean enamel crowns, deeper in bone sockets)
+    float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30 : 0.62;
+    vec3 bakedAoCol = mix(baseCol * vec3(0.58, 0.40, 0.24), vec3(1.0), smoothstep(0.18, 0.96, bakedAo));
+    baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
 
     if (uShowHeatmap == 1 && vStress > 0.05) {
       float s = clamp(vStress, 0.0, 1.2);
       vec3 heat = (s < 0.45)
-        ? mix(vec3(0.25, 0.85, 0.48), vec3(0.96, 0.78, 0.22), clamp((s - 0.12) / 0.33, 0.0, 1.0))
-        : mix(vec3(0.96, 0.78, 0.22), vec3(0.96, 0.16, 0.18), clamp((s - 0.45) / 0.50, 0.0, 1.0));
-      float blendW = smoothstep(0.10, 0.85, s) * 0.72;
-      baseCol = mix(baseCol, heat, blendW);
+        ? mix(vec3(0.10, 0.68, 0.24), vec3(0.90, 0.58, 0.06), clamp((s - 0.12) / 0.33, 0.0, 1.0))
+        : mix(vec3(0.90, 0.58, 0.06), vec3(0.92, 0.04, 0.05), clamp((s - 0.45) / 0.50, 0.0, 1.0));
+      baseCol = mix(baseCol, heat, smoothstep(0.10, 0.85, s) * 0.72);
     }
 
     if (uSliceVal < 1e5 && abs(coord - uSliceVal) < 0.0035) {
-      baseCol = mix(baseCol, vec3(0.98, 0.88, 0.68), 0.7);
+      baseCol = mix(baseCol, vec3(0.95, 0.76, 0.46), 0.72);
     }
 
-    vec3 lKey = normalize(vec3(0.55, 0.72, 0.58));
-    vec3 lFill = normalize(vec3(-0.65, 0.25, 0.45));
-    vec3 lRim = normalize(vec3(-0.20, 0.50, -0.84));
-    float ndlKey = max(0.0, dot(n, lKey));
-    float wrapKey = max(0.0, (dot(n, lKey) + sss) / (1.0 + sss));
+    // Studio 3-point + HDRI softbox lighting rig (rotatable via uKeyDir!)
+    vec3 lKey  = normalize(uKeyDir);
+    vec3 lFill = normalize(vec3(-lKey.z * 0.88 - lKey.x * 0.35, 0.24, lKey.x * 0.88 - lKey.z * 0.35));
+    vec3 lRim  = normalize(vec3(-lKey.x * 0.78, 0.56, -lKey.z * 0.78));
+
+    vec3 keyIrr, fillIrr, rimIrr;
+    if (uLightPreset == 1) {
+      keyIrr = vec3(3.10, 2.38, 1.56); fillIrr = vec3(0.36, 0.44, 0.58); rimIrr = vec3(1.35, 1.04, 0.68);
+    } else if (uLightPreset == 2) {
+      keyIrr = vec3(2.65, 2.82, 3.04); fillIrr = vec3(0.58, 0.70, 0.86); rimIrr = vec3(0.95, 1.15, 1.42);
+    } else if (uLightPreset == 3) {
+      keyIrr = vec3(2.45, 2.35, 2.20); fillIrr = vec3(0.74, 0.82, 0.94); rimIrr = vec3(1.05, 1.10, 1.18);
+    } else {
+      keyIrr = vec3(2.85, 2.52, 2.10); fillIrr = vec3(0.46, 0.58, 0.78); rimIrr = vec3(0.98, 1.16, 1.46);
+    }
+
+    // Real-time 16-tap Soft Shadow Map + Optical Bone Thickness for Back-Lit SSS Translucency!
+    vec2 shThick = evalShadowAndThickness(vWorldPos, nGeo, lKey);
+    float shadow = shThick.x;
+    float thinness = pow(1.0 - shThick.y, 2.2);
+
+    float ndlKey  = max(0.0, dot(n, lKey));
     float ndlFill = max(0.0, dot(n, lFill));
-    float rim = pow(1.0 - max(0.0, dot(n, v)), 3.0) * max(0.0, dot(n, lRim) * 0.5 + 0.5);
-    float spec = pow(max(0.0, dot(n, normalize(lKey + v))), mix(96.0, 14.0, rough)) * (1.0 - rough * 0.75) * 0.50;
-    vec3 warmSss = vec3(1.0, 0.68, 0.42) * max(0.0, wrapKey - ndlKey) * sss * 0.45;
-    vec3 amb = mix(vec3(0.14, 0.16, 0.20), vec3(0.28, 0.30, 0.34), n.y * 0.5 + 0.5);
-    vec3 col = baseCol * (amb + vec3(1.05, 1.00, 0.93) * ndlKey + vec3(0.32, 0.38, 0.48) * ndlFill + warmSss)
-             + vec3(1.0, 0.96, 0.90) * spec + vec3(0.45, 0.58, 0.76) * rim * 0.38;
-    col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
-    fragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+    float ndlRim  = max(0.0, dot(n, lRim));
+    float ndv     = max(0.001, dot(n, v));
+
+    // Pre-integrated dual-lobe wrapped Subsurface Scattering (warm amber terminator glow + real thin-bone translucency!)
+    float wrapKey = max(0.0, (dot(n, lKey) + sss * 0.85) / (1.0 + sss * 0.85));
+    float termBand = max(0.0, wrapKey - ndlKey) * (0.28 + 0.72 * shadow);
+    float backScatter = pow(clamp(dot(v, -lKey + n * 0.38), 0.0, 1.0), 3.0) * thinness * sss * (1.0 - shadow * 0.55);
+    vec3 sssContrib = sssTint * (termBand * 0.48 * sss + backScatter * 0.58) * keyIrr;
+
+    // Specular Energy-Conserving GGX (Primary Bone/Enamel Lobe + Secondary Wet/Clearcoat Lobe)
+    vec3 f0 = vec3(f0Scalar);
+    vec3 specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
+    vec3 specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
+    vec3 specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+
+    vec3 coatSpec = (evalGGX(n, v, lKey, coatRough, vec3(0.04)) * keyIrr * shadow
+                   + evalGGX(n, v, lFill, coatRough, vec3(0.04)) * fillIrr * 0.65
+                   + evalGGX(n, v, lRim, coatRough, vec3(0.04)) * rimIrr * 0.60) * coat;
+
+    // Diffuse irradiance + Specular Studio Softbox IBL Reflection
+    vec3 reflDir = reflect(-v, n);
+    vec3 iblDiff = evalStudioIBL(n, 0.96, lKey, uLightPreset);
+    vec3 iblSpec = evalStudioIBL(reflDir, rough, lKey, uLightPreset);
+    vec3 iblCoat = evalStudioIBL(reflDir, coatRough, lKey, uLightPreset);
+
+    // Schlick Fresnel with roughness attenuation for physically believable grazing studio rim!
+    vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
+    float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
+
+    vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40);
+    vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
+    vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
+    vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42;
+
+    vec3 hdrCol = kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec;
+    hdrCol *= uExposure;
+
+    if (uDirectOut == 1) {
+      fragColor = vec4(agxToneMap(hdrCol), 1.0);
+    } else {
+      fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 1.0);
+    }
+    vec3 nView = normalize(mat3(uView) * n);
+    fragNorm = vec4(nView * 0.5 + 0.5, 1.0);
   }`;
 
-  // Simple line shader for Studio Floor Grid / 0-G Orbital Frame
-  const LINE_VS = `#version 300 es
-  layout(location=0) in vec3 aPos;
-  layout(location=1) in vec3 aCol;
-  uniform mat4 uMvp;
-  out vec3 vCol;
-  void main() { vCol = aCol; gl_Position = uMvp * vec4(aPos, 1.0); }`;
-  const LINE_FS = `#version 300 es
+  // Full-Screen Studio Cyclorama Photographic Backdrop
+  const QUAD_VS = `#version 300 es
+  const vec2 P[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+  out vec2 vUv;
+  void main() {
+    vUv = P[gl_VertexID] * 0.5 + 0.5;
+    gl_Position = vec4(P[gl_VertexID], 0.9999, 1.0);
+  }`;
+
+  const BG_FS = `#version 300 es
   precision highp float;
-  in vec3 vCol;
+  in vec2 vUv;
+  uniform int uLightPreset;
+  uniform float uExposure;
+  uniform float uHdrEncode;
+  uniform int uDirectOut;
+  layout(location=0) out vec4 fragColor;
+  layout(location=1) out vec4 fragNorm;
+
+  vec3 agxQuick(vec3 c) {
+    c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+  }
+  void main() {
+    vec2 ctr = vUv - vec2(0.50, 0.56);
+    float r = length(ctr * vec2(1.15, 0.92));
+    float spot = exp(-r * r * 2.45);
+    float vGrad = smoothstep(0.0, 1.0, vUv.y);
+    vec3 bgEdge, bgCenter, bgTop;
+    if (uLightPreset == 1) {
+      bgEdge = vec3(0.005, 0.004, 0.003); bgCenter = vec3(0.036, 0.026, 0.017); bgTop = vec3(0.010, 0.008, 0.006);
+    } else if (uLightPreset == 2) {
+      bgEdge = vec3(0.007, 0.012, 0.020); bgCenter = vec3(0.042, 0.062, 0.088); bgTop = vec3(0.014, 0.022, 0.034);
+    } else if (uLightPreset == 3) {
+      bgEdge = vec3(0.54, 0.56, 0.60); bgCenter = vec3(1.18, 1.20, 1.24); bgTop = vec3(0.84, 0.87, 0.91);
+    } else {
+      bgEdge = vec3(0.006, 0.008, 0.012); bgCenter = vec3(0.038, 0.044, 0.056); bgTop = vec3(0.012, 0.015, 0.022);
+    }
+    vec3 col = mix(bgEdge, bgTop, vGrad * 0.55);
+    col = mix(col, bgCenter, spot * 0.92) * uExposure;
+    if (uDirectOut == 1) fragColor = vec4(agxQuick(col), 1.0);
+    else fragColor = vec4(col * uHdrEncode, 1.0);
+    fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
+  }`;
+
+  // Physical Shadow-Receiving Studio Cyclorama Floor + Smooth Analytical Anti-Aliased Metric Grid
+  const FLOOR_VS = `#version 300 es
+  layout(location=0) in vec2 aXZ;
+  uniform mat4 uMvp;
+  uniform float uFloorY;
+  out vec3 vWorldPos;
+  void main() {
+    vWorldPos = vec3(aXZ.x, uFloorY, aXZ.y);
+    gl_Position = uMvp * vec4(vWorldPos, 1.0);
+  }`;
+
+  const FLOOR_FS = `#version 300 es
+  precision highp float;
+  in vec3 vWorldPos;
+  uniform mat4 uView;
+  uniform mat4 uLightVP;
+  uniform sampler2D uShadowMap;
+  uniform int uUseShadow;
+  uniform float uShadowTexel;
+  uniform vec3 uCamPos;
+  uniform vec3 uKeyDir;
+  uniform int uLightPreset;
+  uniform int uShowGrid;
+  uniform float uExposure;
+  uniform float uHdrEncode;
+  uniform int uDirectOut;
+  layout(location=0) out vec4 fragColor;
+  layout(location=1) out vec4 fragNorm;
+
+  float ign(vec2 xy) {
+    return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
+  }
+  float evalFloorShadow(vec3 wPos) {
+    if (uUseShadow == 0) return 1.0;
+    vec4 ls = uLightVP * vec4(wPos + vec3(0.0, 0.0025, 0.0), 1.0);
+    vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
+    if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) return 1.0;
+    float angle = ign(gl_FragCoord.xy) * 6.2831853;
+    mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
+    float rad = uShadowTexel * 4.5;
+    float lit = 0.0;
+    for (int i = 0; i < 16; ++i) {
+      float fi = float(i);
+      float r = sqrt((fi + 0.5) / 16.0);
+      float th = fi * 2.39996323;
+      vec2 off = rot * (vec2(cos(th), sin(th)) * (r * rad));
+      float d = texture(uShadowMap, proj.xy + off).r;
+      lit += (proj.z - 0.0008 <= d) ? 1.0 : 0.0;
+    }
+    return lit / 16.0;
+  }
+  vec3 agxQuick(vec3 c) {
+    c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+    return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
+  }
+  void main() {
+    float r = length(vWorldPos.xz);
+    float fade = 1.0 - smoothstep(1.35, 3.85, r);
+    if (fade < 0.003) discard;
+
+    vec3 lKey = normalize(uKeyDir);
+    vec3 v = normalize(uCamPos - vWorldPos);
+    vec3 n = vec3(0.0, 1.0, 0.0);
+    float sh = evalFloorShadow(vWorldPos);
+
+    vec3 flBase, gridCol, majorCol, keyCol;
+    if (uLightPreset == 1) {
+      flBase = vec3(0.026, 0.020, 0.014); gridCol = vec3(0.07, 0.055, 0.04); majorCol = vec3(0.18, 0.13, 0.08); keyCol = vec3(1.4, 1.12, 0.80);
+    } else if (uLightPreset == 2) {
+      flBase = vec3(0.028, 0.042, 0.060); gridCol = vec3(0.08, 0.12, 0.18); majorCol = vec3(0.18, 0.30, 0.44); keyCol = vec3(1.25, 1.35, 1.48);
+    } else if (uLightPreset == 3) {
+      flBase = vec3(0.96, 0.98, 1.01); gridCol = vec3(0.62, 0.66, 0.72); majorCol = vec3(0.38, 0.46, 0.56); keyCol = vec3(1.15, 1.12, 1.08);
+    } else {
+      flBase = vec3(0.024, 0.028, 0.038); gridCol = vec3(0.068, 0.086, 0.12); majorCol = vec3(0.15, 0.24, 0.36); keyCol = vec3(1.32, 1.22, 1.08);
+    }
+
+    // Subtle matte satin sheen from overhead softbox
+    vec3 h = normalize(lKey + v);
+    float spec = pow(max(0.0, dot(n, h)), 32.0) * 0.075 * sh;
+    float lightSpot = exp(-r * r * 0.52);
+    vec3 col = flBase * (0.36 + 0.74 * lightSpot * (0.20 + 0.80 * sh)) + keyCol * spec;
+
+    if (uShowGrid == 1) {
+      vec2 g = vWorldPos.xz / 0.25;
+      vec2 gridDeriv = fwidth(g);
+      vec2 line = abs(fract(g - 0.5) - 0.5) / max(gridDeriv, vec2(1e-4));
+      float minorMask = 1.0 - min(min(line.x, line.y), 1.0);
+      vec2 majorDist = abs(vWorldPos.xz) / max(fwidth(vWorldPos.xz), vec2(1e-4));
+      float majorMask = 1.0 - min(min(majorDist.x, majorDist.y), 1.0);
+      float gFade = (1.0 - smoothstep(0.85, 2.75, r));
+      col = mix(col, gridCol, minorMask * 0.36 * gFade * (0.45 + 0.55 * sh));
+      col = mix(col, majorCol, majorMask * 0.55 * gFade);
+    }
+
+    col *= uExposure;
+    if (uDirectOut == 1) fragColor = vec4(agxQuick(col), fade);
+    else fragColor = vec4(col * uHdrEncode, fade);
+    vec3 nView = normalize(mat3(uView) * n);
+    fragNorm = vec4(nView * 0.5 + 0.5, 0.55 * fade);
+  }`;
+
+  // Dual-Scale Depth-Normal Screen-Space Ambient Occlusion (SSAO / Alchemy-HBAO)
+  const SSAO_FS = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uDepthTex;
+  uniform sampler2D uNormTex;
+  uniform mat4 uProj;
+  uniform mat4 uInvProj;
+  uniform vec2 uTexelSize;
+  uniform float uRadiusMicro;
+  uniform float uRadiusMacro;
+  uniform float uStrength;
   out vec4 fragColor;
-  void main() { fragColor = vec4(vCol, 0.65); }`;
+
+  float ign(vec2 xy) {
+    return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
+  }
+  vec3 viewPosFromDepth(vec2 uv, float d) {
+    vec4 clip = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    vec4 vp = uInvProj * clip;
+    return vp.xyz / vp.w;
+  }
+  void main() {
+    float d0 = texture(uDepthTex, vUv).r;
+    if (d0 >= 0.99992) { fragColor = vec4(1.0); return; }
+    vec4 nData = texture(uNormTex, vUv);
+    if (nData.a < 0.05) { fragColor = vec4(1.0); return; }
+
+    vec3 p0 = viewPosFromDepth(vUv, d0);
+    vec3 n0 = normalize(nData.xyz * 2.0 - 1.0);
+
+    // Orthonormal tangent frame around view-space normal
+    vec3 up = abs(n0.z) < 0.92 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 t1 = normalize(cross(up, n0));
+    vec3 t2 = cross(n0, t1);
+
+    float rotA = ign(gl_FragCoord.xy) * 6.2831853;
+    float occ = 0.0;
+    const int N_TAPS = 16;
+    for (int i = 0; i < N_TAPS; ++i) {
+      float fi = float(i);
+      // Alternate micro (interdental / sutures / joints) and macro (orbits / ribcage / floor contact) scales!
+      bool isMacro = (i >= 8);
+      float rad = isMacro ? uRadiusMacro : uRadiusMicro;
+      float u = (fi + 0.5) / float(N_TAPS);
+      float th = fi * 2.39996323 + rotA;
+      float rH = sqrt(u) * (isMacro ? 1.0 : 0.85);
+      float zH = 0.14 + 0.84 * fract(fi * 0.61803399 + rotA * 0.15915);
+      vec3 dir = normalize(t1 * (cos(th) * rH) + t2 * (sin(th) * rH) + n0 * zH);
+      vec3 sampleP = p0 + dir * (rad * (0.28 + 0.72 * fract(fi * 0.381966 + rotA * 0.11)));
+
+      vec4 spClip = uProj * vec4(sampleP, 1.0);
+      vec2 spUv = (spClip.xy / spClip.w) * 0.5 + 0.5;
+      if (spUv.x <= 0.002 || spUv.x >= 0.998 || spUv.y <= 0.002 || spUv.y >= 0.998) continue;
+
+      float sd = texture(uDepthTex, spUv).r;
+      if (sd >= 0.99992) continue;
+      vec3 pOcc = viewPosFromDepth(spUv, sd);
+      vec3 diff = pOcc - p0;
+      float dist = length(diff);
+      float rangeW = 1.0 - smoothstep(rad * 0.55, rad * 1.45, dist);
+      float nd = dot(n0, diff / max(dist, 1e-4));
+      float bias = isMacro ? 0.08 : 0.05;
+      occ += smoothstep(bias, 0.42, nd) * rangeW * (isMacro ? 0.85 : 1.15);
+    }
+    float ao = clamp(1.0 - (occ / float(N_TAPS)) * 1.95 * uStrength * nData.a, 0.14, 1.0);
+    fragColor = vec4(ao, d0, 0.0, 1.0);
+  }`;
+
+  // Separable Edge-Preserving Bilateral Blur for Silk-Smooth Noise-Free SSAO
+  const SSAO_BLUR_FS = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uAoTex;
+  uniform vec2 uDir;
+  out vec4 fragColor;
+  void main() {
+    vec2 c = texture(uAoTex, vUv).rg;
+    float sum = c.r * 0.227027;
+    float wSum = 0.227027;
+    const float W[4] = float[4](0.1945946, 0.1216216, 0.054054, 0.016216);
+    for (int i = 1; i <= 4; ++i) {
+      vec2 off = uDir * float(i);
+      vec2 s1 = texture(uAoTex, vUv + off).rg;
+      vec2 s2 = texture(uAoTex, vUv - off).rg;
+      float e1 = exp(-abs(s1.g - c.g) * 280.0) * W[i - 1];
+      float e2 = exp(-abs(s2.g - c.g) * 280.0) * W[i - 1];
+      sum += s1.r * e1 + s2.r * e2;
+      wSum += e1 + e2;
+    }
+    fragColor = vec4(sum / max(wSum, 1e-4), c.g, 0.0, 1.0);
+  }`;
+
+  // Optical Specular Bright-Pass Extraction + Separable Gaussian Bloom Blur
+  const BLOOM_EXTRACT_FS = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uColorTex;
+  uniform float uHdrDecode;
+  out vec4 fragColor;
+  void main() {
+    vec3 c = texture(uColorTex, vUv).rgb * uHdrDecode;
+    float br = max(c.r, max(c.g, c.b));
+    float soft = smoothstep(0.82, 1.65, br);
+    fragColor = vec4(c * soft * 0.65 / uHdrDecode, 1.0);
+  }`;
+
+  const BLOOM_BLUR_FS = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uTex;
+  uniform vec2 uDir;
+  out vec4 fragColor;
+  void main() {
+    vec3 sum = texture(uTex, vUv).rgb * 0.227027;
+    const float W[4] = float[4](0.1945946, 0.1216216, 0.054054, 0.016216);
+    for (int i = 1; i <= 4; ++i) {
+      vec2 off = uDir * (float(i) * 1.45);
+      sum += (texture(uTex, vUv + off).rgb + texture(uTex, vUv - off).rgb) * W[i - 1];
+    }
+    fragColor = vec4(sum, 1.0);
+  }`;
+
+  // Final Photorealistic Composite: Multi-Bounce Colored SSAO + Soft Lens Bloom + AgX Filmic Tone Map + Luma FXAA + Vignette + Dither
+  const POST_FS = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uColorTex;
+  uniform sampler2D uAoTex;
+  uniform sampler2D uBloomTex;
+  uniform sampler2D uDepthTex;
+  uniform vec2 uInvRes;
+  uniform float uHdrDecode;
+  uniform int uUseSsao;
+  uniform float uBloomStrength;
+  uniform int uLightPreset;
+  out vec4 fragColor;
+
+  // Activision SIGGRAPH 2016 Multi-Bounce Colored AO: keeps bone sockets rich warm amber-ivory instead of muddy grey!
+  vec3 multiBounceAO(float vis, vec3 albedo) {
+    vec3 a =  2.0404 * albedo - 0.3324;
+    vec3 b = -4.7951 * albedo + 0.6417;
+    vec3 c =  2.7552 * albedo + 0.6903;
+    return max(vec3(vis), ((vis * a + b) * vis + c) * vis);
+  }
+
+  vec3 agxToneMap(vec3 col) {
+    const mat3 agxMat = mat3(
+      0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+      0.0784335999999992, 0.878468636469772, 0.0784336,
+      0.0792237451477643, 0.0791661274605434, 0.879142973793104
+    );
+    const mat3 agxInv = mat3(
+      1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+      -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+      -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+    );
+    vec3 v = agxMat * max(col, vec3(0.0));
+    v = clamp((log2(max(v, vec3(1e-6))) + 12.47393) / 16.5, 0.0, 1.0);
+    vec3 v2 = v * v, v4 = v2 * v2;
+    v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+    v = clamp(agxInv * v, 0.0, 1.0);
+    v = pow(v, vec3(1.06));
+    float luma = dot(v, vec3(0.2126, 0.7152, 0.0722));
+    v = mix(vec3(luma), v, 1.12);
+    return clamp(v, 0.0, 1.0);
+  }
+
+  vec3 sampleComposite(vec2 uv) {
+    vec3 hdr = texture(uColorTex, uv).rgb * uHdrDecode;
+    if (uUseSsao == 1) {
+      float d = texture(uDepthTex, uv).r;
+      if (d < 0.9999) {
+        float ao = texture(uAoTex, uv).r;
+        vec3 approxAlb = clamp(hdr / max(0.35, max(hdr.r, max(hdr.g, hdr.b))) * 0.78, vec3(0.18), vec3(0.92));
+        hdr *= multiBounceAO(ao, approxAlb);
+      }
+    }
+    if (uBloomStrength > 0.001) {
+      hdr += texture(uBloomTex, uv).rgb * uHdrDecode * uBloomStrength;
+    }
+    return agxToneMap(hdr);
+  }
+
+  void main() {
+    vec3 cM = sampleComposite(vUv);
+    // Fast Luma-Edge FXAA to eliminate sub-pixel shimmering on ribs, teeth & micro-canals
+    vec3 cNW = sampleComposite(vUv + vec2(-uInvRes.x, -uInvRes.y));
+    vec3 cNE = sampleComposite(vUv + vec2( uInvRes.x, -uInvRes.y));
+    vec3 cSW = sampleComposite(vUv + vec2(-uInvRes.x,  uInvRes.y));
+    vec3 cSE = sampleComposite(vUv + vec2( uInvRes.x,  uInvRes.y));
+    const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+    float lM = dot(cM, LUMA), lNW = dot(cNW, LUMA), lNE = dot(cNE, LUMA), lSW = dot(cSW, LUMA), lSE = dot(cSE, LUMA);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    vec3 outCol = cM;
+    if (lMax - lMin > max(0.035, lMax * 0.11)) {
+      vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+      float dRed = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+      float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + dRed);
+      dir = clamp(dir * rcp, vec2(-4.0), vec2(4.0)) * uInvRes;
+      vec3 rA = 0.5 * (sampleComposite(vUv + dir * (1.0/3.0 - 0.5)) + sampleComposite(vUv + dir * (2.0/3.0 - 0.5)));
+      vec3 rB = rA * 0.5 + 0.25 * (sampleComposite(vUv + dir * -0.5) + sampleComposite(vUv + dir * 0.5));
+      float lB = dot(rB, LUMA);
+      outCol = (lB < lMin || lB > lMax) ? rA : rB;
+    }
+
+    // Subtle photographic lens vignette (softer on Lab Bright preset)
+    vec2 vig = vUv - 0.5;
+    float vigAmt = (uLightPreset == 3) ? 0.12 : 0.28;
+    outCol *= clamp(1.0 - dot(vig, vig) * vigAmt, 0.72, 1.0);
+
+    // Triangular blue-noise dither eliminates 8-bit studio backdrop banding!
+    float n1 = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    float n2 = fract(sin(dot(gl_FragCoord.xy + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+    outCol += ((n1 + n2) - 1.0) / 255.0;
+
+    fragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
+  }`;
 
   function buildProg(vsSrc, fsSrc) {
     const comp = (t, s) => {
@@ -886,10 +1632,29 @@
   }
 
   const prog = buildProg(VS, FS);
-  const lineProg = buildProg(LINE_VS, LINE_FS);
+  const shadowProg = buildProg(SHADOW_VS, SHADOW_FS);
+  const bgProg = buildProg(QUAD_VS, BG_FS);
+  const floorProg = buildProg(FLOOR_VS, FLOOR_FS);
+  const ssaoProg = buildProg(QUAD_VS, SSAO_FS);
+  const ssaoBlurProg = buildProg(QUAD_VS, SSAO_BLUR_FS);
+  const bloomExtProg = buildProg(QUAD_VS, BLOOM_EXTRACT_FS);
+  const bloomBlurProg = buildProg(QUAD_VS, BLOOM_BLUR_FS);
+  const postProg = buildProg(QUAD_VS, POST_FS);
+
   const loc = {
     uMvp: gl.getUniformLocation(prog, "uMvp"),
     uModel: gl.getUniformLocation(prog, "uModel"),
+    uView: gl.getUniformLocation(prog, "uView"),
+    uLightVP: gl.getUniformLocation(prog, "uLightVP"),
+    uShadowMap: gl.getUniformLocation(prog, "uShadowMap"),
+    uUseShadow: gl.getUniformLocation(prog, "uUseShadow"),
+    uShadowTexel: gl.getUniformLocation(prog, "uShadowTexel"),
+    uShadowHalf: gl.getUniformLocation(prog, "uShadowHalf"),
+    uKeyDir: gl.getUniformLocation(prog, "uKeyDir"),
+    uLightPreset: gl.getUniformLocation(prog, "uLightPreset"),
+    uExposure: gl.getUniformLocation(prog, "uExposure"),
+    uHdrEncode: gl.getUniformLocation(prog, "uHdrEncode"),
+    uDirectOut: gl.getUniformLocation(prog, "uDirectOut"),
     uJointMats: gl.getUniformLocation(prog, "uJointMats"),
     uSpineMats: gl.getUniformLocation(prog, "uSpineMats"),
     uSpineBounds: gl.getUniformLocation(prog, "uSpineBounds"),
@@ -910,32 +1675,174 @@
     uPathoSev: gl.getUniformLocation(prog, "uPathoSev"),
     uLesionCenter: gl.getUniformLocation(prog, "uLesionCenter"),
   };
-  const lineMvpLoc = gl.getUniformLocation(lineProg, "uMvp");
+  const sLoc = {
+    uLightVP: gl.getUniformLocation(shadowProg, "uLightVP"),
+    uModel: gl.getUniformLocation(shadowProg, "uModel"),
+    uJointMats: gl.getUniformLocation(shadowProg, "uJointMats"),
+    uSpineMats: gl.getUniformLocation(shadowProg, "uSpineMats"),
+    uSpineBounds: gl.getUniformLocation(shadowProg, "uSpineBounds"),
+    uSpineZ: gl.getUniformLocation(shadowProg, "uSpineZ"),
+    uUseRig: gl.getUniformLocation(shadowProg, "uUseRig"),
+    uUseSpineSpline: gl.getUniformLocation(shadowProg, "uUseSpineSpline"),
+    uSexMorph: gl.getUniformLocation(shadowProg, "uSexMorph"),
+    uAgeMorph: gl.getUniformLocation(shadowProg, "uAgeMorph"),
+    uPathoKind: gl.getUniformLocation(shadowProg, "uPathoKind"),
+    uPathoSev: gl.getUniformLocation(shadowProg, "uPathoSev"),
+    uLesionCenter: gl.getUniformLocation(shadowProg, "uLesionCenter"),
+    uSliceAxis: gl.getUniformLocation(shadowProg, "uSliceAxis"),
+    uSliceVal: gl.getUniformLocation(shadowProg, "uSliceVal"),
+    uSliceFlip: gl.getUniformLocation(shadowProg, "uSliceFlip"),
+  };
+  const bgLoc = {
+    uLightPreset: gl.getUniformLocation(bgProg, "uLightPreset"),
+    uExposure: gl.getUniformLocation(bgProg, "uExposure"),
+    uHdrEncode: gl.getUniformLocation(bgProg, "uHdrEncode"),
+    uDirectOut: gl.getUniformLocation(bgProg, "uDirectOut"),
+  };
+  const flLoc = {
+    uMvp: gl.getUniformLocation(floorProg, "uMvp"),
+    uFloorY: gl.getUniformLocation(floorProg, "uFloorY"),
+    uView: gl.getUniformLocation(floorProg, "uView"),
+    uLightVP: gl.getUniformLocation(floorProg, "uLightVP"),
+    uShadowMap: gl.getUniformLocation(floorProg, "uShadowMap"),
+    uUseShadow: gl.getUniformLocation(floorProg, "uUseShadow"),
+    uShadowTexel: gl.getUniformLocation(floorProg, "uShadowTexel"),
+    uCamPos: gl.getUniformLocation(floorProg, "uCamPos"),
+    uKeyDir: gl.getUniformLocation(floorProg, "uKeyDir"),
+    uLightPreset: gl.getUniformLocation(floorProg, "uLightPreset"),
+    uShowGrid: gl.getUniformLocation(floorProg, "uShowGrid"),
+    uExposure: gl.getUniformLocation(floorProg, "uExposure"),
+    uHdrEncode: gl.getUniformLocation(floorProg, "uHdrEncode"),
+    uDirectOut: gl.getUniformLocation(floorProg, "uDirectOut"),
+  };
+  const aoLoc = {
+    uDepthTex: gl.getUniformLocation(ssaoProg, "uDepthTex"),
+    uNormTex: gl.getUniformLocation(ssaoProg, "uNormTex"),
+    uProj: gl.getUniformLocation(ssaoProg, "uProj"),
+    uInvProj: gl.getUniformLocation(ssaoProg, "uInvProj"),
+    uTexelSize: gl.getUniformLocation(ssaoProg, "uTexelSize"),
+    uRadiusMicro: gl.getUniformLocation(ssaoProg, "uRadiusMicro"),
+    uRadiusMacro: gl.getUniformLocation(ssaoProg, "uRadiusMacro"),
+    uStrength: gl.getUniformLocation(ssaoProg, "uStrength"),
+  };
+  const aoBLoc = {
+    uAoTex: gl.getUniformLocation(ssaoBlurProg, "uAoTex"),
+    uDir: gl.getUniformLocation(ssaoBlurProg, "uDir"),
+  };
+  const bmExtLoc = {
+    uColorTex: gl.getUniformLocation(bloomExtProg, "uColorTex"),
+    uHdrDecode: gl.getUniformLocation(bloomExtProg, "uHdrDecode"),
+  };
+  const bmBLoc = {
+    uTex: gl.getUniformLocation(bloomBlurProg, "uTex"),
+    uDir: gl.getUniformLocation(bloomBlurProg, "uDir"),
+  };
+  const pLoc = {
+    uColorTex: gl.getUniformLocation(postProg, "uColorTex"),
+    uAoTex: gl.getUniformLocation(postProg, "uAoTex"),
+    uBloomTex: gl.getUniformLocation(postProg, "uBloomTex"),
+    uDepthTex: gl.getUniformLocation(postProg, "uDepthTex"),
+    uInvRes: gl.getUniformLocation(postProg, "uInvRes"),
+    uHdrDecode: gl.getUniformLocation(postProg, "uHdrDecode"),
+    uUseSsao: gl.getUniformLocation(postProg, "uUseSsao"),
+    uBloomStrength: gl.getUniformLocation(postProg, "uBloomStrength"),
+    uLightPreset: gl.getUniformLocation(postProg, "uLightPreset"),
+  };
 
-  // Build reusable studio floor grid VAO
-  const gridVao = gl.createVertexArray();
-  let gridVertCount = 0;
+  // Empty VAO for full-screen triangle passes + Studio Floor Quad VAO
+  const quadVao = gl.createVertexArray();
+  const floorVao = gl.createVertexArray();
   {
-    const gp = [], gc = [];
-    const N = 12, step = 0.25;
-    for (let i = -N; i <= N; ++i) {
-      const p = i * step;
-      const major = (i === 0);
-      const c = major ? [0.28, 0.44, 0.62] : [0.16, 0.21, 0.29];
-      gp.push(-N * step, 0, p, N * step, 0, p);
-      gc.push(...c, ...c);
-      gp.push(p, 0, -N * step, p, 0, N * step);
-      gc.push(...c, ...c);
-    }
-    gridVertCount = gp.length / 3;
-    gl.bindVertexArray(gridVao);
-    const b0 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b0);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gp), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    const b1 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b1);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gc), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    const F = 5.5;
+    const verts = new Float32Array([-F, -F, F, -F, -F, F, F, -F, F, F, -F, F]);
+    gl.bindVertexArray(floorVao);
+    const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
+  }
+
+  // Managed Offscreen Render Targets (Shadow Map + MRT HDR Scene + Half-Res SSAO + Quarter-Res Bloom)
+  const rts = {
+    ready: false, w: 0, h: 0, shSize: 0,
+    shFbo: null, shDepth: null,
+    scFbo: null, scCol: null, scNorm: null, scDepth: null,
+    aoFboA: null, aoTexA: null, aoFboB: null, aoTexB: null, aoW: 0, aoH: 0,
+    bmFboA: null, bmTexA: null, bmFboB: null, bmTexB: null, bmW: 0, bmH: 0,
+  };
+  function makeTex2D(w, h, internalFmt, fmt, type, filter) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, w, h, 0, fmt, type, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return t;
+  }
+  function rebuildRenderTargets(w, h, shSize) {
+    if (rts.w === w && rts.h === h && rts.shSize === shSize && rts.ready) return;
+    const delF = f => { if (f) gl.deleteFramebuffer(f); };
+    const delT = t => { if (t) gl.deleteTexture(t); };
+    [rts.shFbo, rts.scFbo, rts.aoFboA, rts.aoFboB, rts.bmFboA, rts.bmFboB].forEach(delF);
+    [rts.shDepth, rts.scCol, rts.scNorm, rts.scDepth, rts.aoTexA, rts.aoTexB, rts.bmTexA, rts.bmTexB].forEach(delT);
+    rts.ready = false;
+
+    // 1. Shadow Map FBO (DEPTH_COMPONENT24)
+    rts.shFbo = gl.createFramebuffer();
+    rts.shDepth = makeTex2D(shSize, shSize, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rts.shFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, rts.shDepth, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    const shOk = (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE);
+
+    // 2. MRT HDR Scene FBO (Color + View Normal + Depth24)
+    rts.scFbo = gl.createFramebuffer();
+    rts.scCol = makeTex2D(w, h, HDR_INTERNAL, gl.RGBA, HDR_TYPE, gl.LINEAR);
+    rts.scNorm = makeTex2D(w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.NEAREST);
+    rts.scDepth = makeTex2D(w, h, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rts.scFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, rts.scCol, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, rts.scNorm, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, rts.scDepth, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    const scOk = (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE);
+
+    // 3. Half-Res SSAO Ping-Pong FBOs
+    const aoW = Math.max(1, w >> 1), aoH = Math.max(1, h >> 1);
+    rts.aoW = aoW; rts.aoH = aoH;
+    rts.aoFboA = gl.createFramebuffer();
+    rts.aoTexA = makeTex2D(aoW, aoH, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rts.aoFboA);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, rts.aoTexA, 0);
+    const aoAOk = (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE);
+
+    rts.aoFboB = gl.createFramebuffer();
+    rts.aoTexB = makeTex2D(aoW, aoH, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rts.aoFboB);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, rts.aoTexB, 0);
+    const aoBOk = (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE);
+
+    // 4. Quarter-Res Optical Bloom Ping-Pong FBOs
+    const bmW = Math.max(1, w >> 2), bmH = Math.max(1, h >> 2);
+    rts.bmW = bmW; rts.bmH = bmH;
+    rts.bmFboA = gl.createFramebuffer();
+    rts.bmTexA = makeTex2D(bmW, bmH, HDR_INTERNAL, gl.RGBA, HDR_TYPE, gl.LINEAR);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rts.bmFboA);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, rts.bmTexA, 0);
+    const bmAOk = (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE);
+
+    rts.bmFboB = gl.createFramebuffer();
+    rts.bmTexB = makeTex2D(bmW, bmH, HDR_INTERNAL, gl.RGBA, HDR_TYPE, gl.LINEAR);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rts.bmFboB);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, rts.bmTexB, 0);
+    const bmBOk = (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    rts.w = w; rts.h = h; rts.shSize = shSize;
+    rts.ready = shOk && scOk && aoAOk && aoBOk && bmAOk && bmBOk;
   }
 
   // Math helpers (column-major 4x4)
@@ -979,6 +1886,26 @@
       x0,y0,z0,0, x1,y1,z1,0, x2,y2,z2,0,
       -(x0*eye[0]+x1*eye[1]+x2*eye[2]), -(y0*eye[0]+y1*eye[1]+y2*eye[2]), -(z0*eye[0]+z1*eye[1]+z2*eye[2]), 1,
     ]);
+  }
+  function mat4Invert(m) {
+    const o = new Float32Array(16);
+    const a00=m[0],a01=m[1],a02=m[2],a03=m[3], a10=m[4],a11=m[5],a12=m[6],a13=m[7];
+    const a20=m[8],a21=m[9],a22=m[10],a23=m[11], a30=m[12],a31=m[13],a32=m[14],a33=m[15];
+    const b00=a00*a11-a01*a10, b01=a00*a12-a02*a10, b02=a00*a13-a03*a10, b03=a01*a12-a02*a11;
+    const b04=a01*a13-a03*a11, b05=a02*a13-a03*a12, b06=a20*a31-a21*a30, b07=a20*a32-a22*a30;
+    const b08=a20*a33-a23*a30, b09=a21*a32-a22*a31, b10=a21*a33-a23*a31, b11=a22*a33-a23*a32;
+    let det = b00*b11 - b01*b10 + b02*b09 + b03*b08 - b04*b07 + b05*b06;
+    if (Math.abs(det) < 1e-12) return mat4Id();
+    det = 1.0 / det;
+    o[0]=(a11*b11-a12*b10+a13*b09)*det; o[1]=(a02*b10-a01*b11-a03*b09)*det;
+    o[2]=(a31*b05-a32*b04+a33*b03)*det; o[3]=(a22*b04-a21*b05-a23*b03)*det;
+    o[4]=(a12*b08-a10*b11-a13*b07)*det; o[5]=(a00*b11-a02*b08+a03*b07)*det;
+    o[6]=(a32*b02-a30*b05-a33*b01)*det; o[7]=(a20*b05-a22*b02+a23*b01)*det;
+    o[8]=(a10*b10-a11*b08+a13*b06)*det; o[9]=(a01*b08-a00*b10-a03*b06)*det;
+    o[10]=(a30*b04-a31*b02+a33*b00)*det; o[11]=(a21*b02-a20*b04-a23*b00)*det;
+    o[12]=(a11*b07-a10*b09-a12*b06)*det; o[13]=(a00*b09-a01*b07+a02*b06)*det;
+    o[14]=(a31*b01-a30*b03-a32*b00)*det; o[15]=(a20*b03-a21*b01+a22*b00)*det;
+    return o;
   }
   function transformPt(m, p) {
     return [
@@ -1089,8 +2016,12 @@
       }
     }
 
+    const parts = Array.isArray(rec.parts)
+      ? rec.parts.map(p => ({ name: p[0], vStart: p[1], vCount: p[2], iStart: p[3], iCount: p[4] }))
+      : [{ name: rec.key, vStart: 0, vCount: nv, iStart: 0, iCount: ni }];
+
     const obj = {
-      vao, numIndices: ni, numVerts: nv, posF, posM, posAge, jid, idxs, contactPts,
+      vao, numIndices: ni, numVerts: nv, posF, posM, posAge, jid, idxs, contactPts, parts,
       morphable: rec.morphable, rigged: !!rec.rigged, rig: rec.rig || null, source: rec.source, key: rec.key,
       bminF: rec.bmin_f, bmaxF: rec.bmax_f, bminM: rec.bmin_m, bmaxM: rec.bmax_m,
       center: [
@@ -1500,7 +2431,7 @@
       worldPivots.push(transformPt(hier.outM[i], pivots[i]));
     }
     for (let s = 0; s < 12; ++s) spinePacked.set(hier.outS[s], s * 16);
-    return { packed, spinePacked, spineBounds, spineZ, mats, worldPivots };
+    return { packed, spinePacked, spineMats: hier.outS, spineBounds, spineZ, mats, worldPivots };
   }
 
   function applyPosePreset(name) {
@@ -1539,54 +2470,248 @@
       `${w.toFixed(0)}&times;${h.toFixed(0)}&times;${d.toFixed(0)} mm${poseLabel}${camLabel}`;
   }
 
+  function updateHiddenPill() {
+    const pill = document.getElementById("hidden-pill");
+    const n = state.hiddenParts.size;
+    if (n > 0) {
+      pill.classList.add("show");
+      document.getElementById("hidden-pill-txt").textContent = `${n} hidden part${n > 1 ? "s" : ""}`;
+    } else {
+      pill.classList.remove("show");
+    }
+  }
+
+  function closeContextMenu() {
+    const cm = document.getElementById("ctx-menu");
+    if (cm) cm.classList.remove("show");
+  }
+
   function selectMeshKey(meshKey, boneObj) {
     const rec = state.meshIndex.meshes.find(m => m.key === meshKey);
     if (!rec) return;
     state.currentMeshKey = meshKey;
     state.activeMesh = decodeGpuMesh(rec);
+    state.hiddenParts.clear();
+    updateHiddenPill();
+    closeContextMenu();
     state.rulerPts = [];
     updateHudBanner(boneObj);
   }
 
-  // Exact 3D Ray-Triangle Picking for the live 2-Point Millimeter Caliper (Ruler)
+  // Maps any clicked 3D part name to a clean human-readable anatomical label & matching isolated atlas view
+  function describePickedPart(partName) {
+    const n = partName || "";
+    if (n.startsWith("Tooth FDI ")) return { title: n, group: "Permanent Adult Tooth (FDI)", atlasKey: "MolarCariesSpecimen", atlasId: "molar_caries_fdi46", isTooth: true, isJaw: false };
+    if (n === "Jaw") return { title: "Mandible (Lower Jaw)", group: "Craniofacial / TMJ", atlasKey: "Mandible", atlasId: "mandible", isTooth: false, isJaw: true };
+    if (n === "Head") return { title: "Cranium (Neurocranium & Face)", group: "Skull Vault & Base", atlasKey: "CranialBaseCanals", atlasId: "cranial_base_canals", isTooth: false, isJaw: false };
+    if (n === "Femur_R" || n === "Femur_L") return { title: n === "Femur_R" ? "Right Femur" : "Left Femur", group: "Lower Limb", atlasKey: "FemurProximalTrabecular", atlasId: "femur_proximal_trabecular", isTooth: false, isJaw: false };
+    if (n === "Pelvis_R" || n === "Pelvis_L") return { title: n === "Pelvis_R" ? "Right Os Coxae (Hip Bone)" : "Left Os Coxae (Hip Bone)", group: "Pelvic Girdle", atlasKey: "PelvisSacrum", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Sacrum") return { title: "Sacrum (S1-S5)", group: "Pelvic / Axial", atlasKey: "SacrumCoccyx", atlasId: "sacrum", isTooth: false, isJaw: false };
+    if (n === "CoccyxCo1ToCo4") return { title: "Coccyx (Co1-Co4)", group: "Tailbone", atlasKey: "Coccyx", atlasId: "coccyx", isTooth: false, isJaw: false };
+    if (n === "IntervertebralDiscs23") return { title: "Intervertebral Discs (23)", group: "Spinal Fibrocartilage", atlasKey: "ThoracicSpineT1T12", atlasId: "thoracic_t1_t12", isTooth: false, isJaw: false };
+    if (n === "Sternum") return { title: "Sternum", group: "Thoracic Cage", atlasKey: "Sternum", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n.startsWith("Rib")) return { title: n.replace("_", " "), group: "Thoracic Rib", atlasKey: "ThoracicCage", atlasId: "ribs_true_1_7", isTooth: false, isJaw: false };
+    if (n.startsWith("MolarFDI46_")) return { title: n.replace("MolarFDI46_", "FDI 46: "), group: "Dental Histology Layer", atlasKey: null, atlasId: null, isTooth: true, isJaw: false };
+    if (n.startsWith("OpenEar_") || n.startsWith("Temporal_")) return { title: n.replaceAll("_", " "), group: "Petrous Temporal Micro-Anatomy", atlasKey: "TemporalPetrousMicroRight", atlasId: "temporal_petrous_micro", isTooth: false, isJaw: false };
+    return { title: n.replaceAll("_", " "), group: "Anatomical Structure", atlasKey: null, atlasId: null, isTooth: false, isJaw: false };
+  }
+
+  // Exact 3D Ray-Surface Part & Point Picker (skips hidden parts so users can dissect layer by layer!)
   function pickMeshPoint3D(clientX, clientY) {
     const m = state.activeMesh;
     if (!m || !state.lastMvp || !state.lastModel || !state.lastJointMats) return null;
     const rect = canvas.getBoundingClientRect();
-    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
-
-    // Invert MVP * Model to get ray in posed-local space? Simpler: project sampled mesh vertices or test triangles!
-    // Even faster & exact: compute inverse of MVP, build world ray, transform triangles by model*jointMat?
-    // For 260k tris in JS, testing every vertex in screen-space within 12px radius finds the exact closest front-most
-    // 3D anatomical surface point in ~2.5 ms with sub-millimeter accuracy!
     const w = rect.width, h = rect.height;
     const px = clientX - rect.left, py = clientY - rect.top;
     const mvpModel = mat4Mul(state.lastMvp, state.lastModel);
     const tSex = state.sexMorph, tAge = (state.ageYears - 28.0) / (82.0 - 28.0);
     const jm = state.lastJointMats;
-    const stride = m.numVerts > 80000 ? 2 : 1;
+    const sm = state.lastSpineMats;
+    const sb = state.lastSpineBounds;
+    const sz = state.lastSpineZ;
+    const useSpline = (m.key === "FullSkeleton206" && sm && sb);
 
-    let bestZ = 1e9, bestLocal = null, bestWorld = null;
-    for (let i = 0; i < m.numVerts; i += stride) {
-      let x = m.posF[i*3]*(1-tSex) + m.posM[i*3]*tSex + (m.posAge[i*3]-m.posF[i*3])*tAge;
-      let y = m.posF[i*3+1]*(1-tSex) + m.posM[i*3+1]*tSex + (m.posAge[i*3+1]-m.posF[i*3+1])*tAge;
-      let z = m.posF[i*3+2]*(1-tSex) + m.posM[i*3+2]*tSex + (m.posAge[i*3+2]-m.posF[i*3+2])*tAge;
-      if (m.rigged) {
-        const j = Math.round(m.jid[i]);
-        const p = transformPt(jm[j], [x, y, z]);
-        x = p[0]; y = p[1]; z = p[2];
-      }
-      const sp = projectPt(mvpModel, [x, y, z], w, h);
-      if (!sp || sp[2] < -1 || sp[2] > 1) continue;
-      const d2 = (sp[0] - px) * (sp[0] - px) + (sp[1] - py) * (sp[1] - py);
-      if (d2 < 144.0 && sp[2] < bestZ) {
-        bestZ = sp[2];
-        bestLocal = [x, y, z];
-        bestWorld = transformPt(state.lastModel, [x, y, z]);
+    let bestZ = 1e9, bestLocal = null, bestWorld = null, bestPart = null;
+    for (let pi = 0; pi < m.parts.length; ++pi) {
+      const pt = m.parts[pi];
+      if (state.hiddenParts.has(pt.name)) continue;
+      const vEnd = pt.vStart + pt.vCount;
+      // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
+      const stride = pt.vCount > 4500 ? 2 : 1;
+      for (let i = pt.vStart; i < vEnd; i += stride) {
+        let x = m.posF[i*3]*(1-tSex) + m.posM[i*3]*tSex + (m.posAge[i*3]-m.posF[i*3])*tAge;
+        let y = m.posF[i*3+1]*(1-tSex) + m.posM[i*3+1]*tSex + (m.posAge[i*3+1]-m.posF[i*3+1])*tAge;
+        let z = m.posF[i*3+2]*(1-tSex) + m.posM[i*3+2]*tSex + (m.posAge[i*3+2]-m.posF[i*3+2])*tAge;
+        if (m.rigged) {
+          const j = Math.round(m.jid[i]);
+          let mat = jm[j];
+          if (useSpline && (j === 1 || j === 2 || j === 3)) {
+            let yEff = y;
+            if (j === 2 && z > sz + 0.015) yEff += Math.max(0, Math.min(0.085, (z - sz) * 0.28));
+            let sf = 0;
+            if (yEff <= sb[1]) sf = Math.max(0, Math.min(1, (yEff - sb[0]) / Math.max(0.02, sb[1] - sb[0]))) * 3.0;
+            else if (yEff <= sb[2]) sf = 3.0 + Math.max(0, Math.min(1, (yEff - sb[1]) / Math.max(0.02, sb[2] - sb[1]))) * 5.0;
+            else sf = 8.0 + Math.max(0, Math.min(1, (yEff - sb[2]) / Math.max(0.02, sb[3] - sb[2]))) * 3.0;
+            mat = sm[Math.max(0, Math.min(11, Math.round(sf)))];
+          }
+          const p = transformPt(mat, [x, y, z]);
+          x = p[0]; y = p[1]; z = p[2];
+        }
+        const sp = projectPt(mvpModel, [x, y, z], w, h);
+        if (!sp || sp[2] < -1 || sp[2] > 1) continue;
+        const d2 = (sp[0] - px) * (sp[0] - px) + (sp[1] - py) * (sp[1] - py);
+        if (d2 < 196.0 && sp[2] < bestZ) {
+          bestZ = sp[2];
+          bestLocal = [x, y, z];
+          bestWorld = transformPt(state.lastModel, [x, y, z]);
+          bestPart = pt;
+        }
       }
     }
-    return bestLocal ? { local: bestLocal, world: bestWorld } : null;
+    return bestLocal ? { local: bestLocal, world: bestWorld, part: bestPart } : null;
+  }
+
+  function openContextMenu(clientX, clientY, hit) {
+    const cm = document.getElementById("ctx-menu");
+    const m = state.activeMesh;
+    if (!cm || !m) return;
+    const pt = hit ? hit.part : null;
+    const info = pt ? describePickedPart(pt.name) : { title: "Viewport Background", group: m.key, isTooth: false, isJaw: false, atlasKey: null };
+    const isDentalOrSkull = info.isTooth || info.isJaw || (pt && (pt.name === "Head" || pt.name.startsWith("Molar")));
+    const jawDeg = Math.round(state.jointEuler[5][0]);
+
+    cm.innerHTML = `
+      <div class="ctx-hdr">
+        <strong>${info.title}</strong>
+        <small>${info.group}${pt ? ` &middot; ${(pt.iCount / 3).toLocaleString()} tris` : ""}</small>
+      </div>
+      ${pt ? `
+        <button class="ctx-btn warn" id="ctx-hide"><span>Hide "${info.title}"</span><span>&times;</span></button>
+        ${info.isJaw ? `<button class="ctx-btn warn" id="ctx-hide-jaw-teeth"><span>Hide Jaw + Lower 16 Teeth</span><span>&times;</span></button>` : ""}
+        ${info.isTooth && pt.name.startsWith("Tooth FDI ") ? `<button class="ctx-btn warn" id="ctx-hide-all-teeth"><span>Hide All 32 Teeth</span><span>&times;</span></button>` : ""}
+        <button class="ctx-btn" id="ctx-isolate"><span>Isolate Only This Part</span><span>&#9678;</span></button>
+        <button class="ctx-btn" id="ctx-focus"><span>Focus Camera Here</span><span>&#8982;</span></button>
+        ${info.atlasKey && info.atlasKey !== m.key ? `<button class="ctx-btn" id="ctx-open-atlas"><span>Open High-Res Specimen</span><span>&nearr;</span></button>` : ""}
+      ` : ""}
+      ${state.hiddenParts.size > 0 ? `<button class="ctx-btn" id="ctx-show-all" style="color:var(--green)"><span>Show All Hidden (${state.hiddenParts.size})</span><span>&#8634;</span></button>` : ""}
+      <div class="ctx-sep"></div>
+      <div class="ctx-sec">Quick Parameters</div>
+      ${isDentalOrSkull && m.rigged ? `
+        <div class="ctx-sl">
+          <label>TMJ Jaw</label>
+          <input type="range" id="ctx-jaw" min="0" max="38" step="1" value="${jawDeg}"/>
+          <span id="ctx-jaw-v">${jawDeg}&deg;</span>
+        </div>
+      ` : ""}
+      <div class="ctx-sl">
+        <label>Dimorphism</label>
+        <input type="range" id="ctx-sex" min="-0.25" max="1.25" step="0.02" value="${state.sexMorph.toFixed(2)}"/>
+        <span id="ctx-sex-v">${Math.round(state.sexMorph * 100)}%</span>
+      </div>
+      <div class="ctx-sl">
+        <label>Age</label>
+        <input type="range" id="ctx-age" min="18" max="95" step="1" value="${Math.round(state.ageYears)}"/>
+        <span id="ctx-age-v">${Math.round(state.ageYears)} y</span>
+      </div>
+      <div class="ctx-sep"></div>
+      <div style="display:flex;gap:4px;padding:2px 4px">
+        <button class="mini-btn ${state.renderMode===0?"active":""}" data-cmode="0" style="flex:1">Bone</button>
+        <button class="mini-btn ${state.renderMode===1?"active":""}" data-cmode="1" style="flex:1">X-Ray</button>
+        <button class="mini-btn ${state.renderMode===2?"active":""}" data-cmode="2" style="flex:1">Slice</button>
+      </div>
+      <div style="display:flex;gap:3px;padding:2px 4px;margin-top:3px">
+        <button class="mini-btn ${state.lightPreset===0?"active":""}" data-clit="0" style="flex:1;font-size:10px">Studio</button>
+        <button class="mini-btn ${state.lightPreset===1?"active":""}" data-clit="1" style="flex:1;font-size:10px">Warm</button>
+        <button class="mini-btn ${state.lightPreset===2?"active":""}" data-clit="2" style="flex:1;font-size:10px">OR</button>
+        <button class="mini-btn ${state.lightPreset===3?"active":""}" data-clit="3" style="flex:1;font-size:10px">Bright</button>
+      </div>
+      ${isDentalOrSkull ? `<button class="ctx-btn" id="ctx-toggle-caries" style="margin-top:3px"><span>${state.pathoKind===9 ? "Clear Dental Caries" : "Simulate Dental Caries (ICDAS)"}</span><span>&#9879;</span></button>` : ""}
+    `;
+
+    // Position menu cleanly inside viewport bounds
+    cm.classList.add("show");
+    const mw = cm.offsetWidth || 260, mh = cm.offsetHeight || 260;
+    const xPos = Math.min(window.innerWidth - mw - 10, Math.max(8, clientX));
+    const yPos = Math.min(window.innerHeight - mh - 10, Math.max(8, clientY));
+    cm.style.left = `${xPos}px`;
+    cm.style.top = `${yPos}px`;
+
+    const bind = (id, fn) => { const b = cm.querySelector(id); if (b) b.addEventListener("click", fn); };
+    bind("#ctx-hide", () => { state.hiddenParts.add(pt.name); updateHiddenPill(); closeContextMenu(); });
+    bind("#ctx-hide-jaw-teeth", () => {
+      state.hiddenParts.add("Jaw");
+      for (const p of m.parts) if (p.name.startsWith("Tooth FDI 3") || p.name.startsWith("Tooth FDI 4")) state.hiddenParts.add(p.name);
+      updateHiddenPill(); closeContextMenu();
+    });
+    bind("#ctx-hide-all-teeth", () => {
+      for (const p of m.parts) if (p.name.startsWith("Tooth FDI ")) state.hiddenParts.add(p.name);
+      updateHiddenPill(); closeContextMenu();
+    });
+    bind("#ctx-isolate", () => {
+      state.hiddenParts.clear();
+      for (const p of m.parts) if (p.name !== pt.name) state.hiddenParts.add(p.name);
+      updateHiddenPill(); closeContextMenu();
+    });
+    bind("#ctx-focus", () => {
+      if (state.camMode === "fly") setCamMode("orbit");
+      if (hit && hit.world) {
+        state.targetPanX = hit.world[0]; state.targetPanY = hit.world[1]; state.targetPanZ = hit.world[2];
+        state.targetDist = Math.min(state.targetDist, info.isTooth ? 0.52 : 0.95);
+      }
+      closeContextMenu();
+    });
+    bind("#ctx-open-atlas", () => {
+      const b = info.atlasId ? findBone(info.atlasId) : null;
+      if (b) state.selectedBoneId = b.bone_id;
+      selectMeshKey(info.atlasKey, b || { name: info.title });
+      state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0; state.targetDist = 1.95;
+      if (b) renderAtlasTab(b);
+      renderBoneList();
+      closeContextMenu();
+    });
+    bind("#ctx-show-all", () => { state.hiddenParts.clear(); updateHiddenPill(); closeContextMenu(); });
+    bind("#ctx-toggle-caries", () => {
+      state.pathoKind = (state.pathoKind === 9) ? 0 : 9;
+      if (state.activeTab === "patho") renderPathologyTab();
+      if (state.activeTab === "stats") renderStatsTab();
+      closeContextMenu();
+    });
+    cm.querySelectorAll("[data-cmode]").forEach(b => b.addEventListener("click", () => {
+      state.renderMode = parseInt(b.dataset.cmode, 10);
+      document.querySelectorAll("#mode-toggle button").forEach(x => x.classList.toggle("active", parseInt(x.dataset.mode, 10) === state.renderMode));
+      if (state.renderMode === 2 && state.sliceNorm >= 1.0) {
+        state.sliceNorm = 0.04; document.getElementById("slice-slider").value = "0.04"; document.getElementById("slice-val").textContent = "52%";
+      } else if (state.renderMode !== 2) {
+        state.sliceNorm = 1.05; document.getElementById("slice-slider").value = "1.05"; document.getElementById("slice-val").textContent = "Off";
+      }
+      closeContextMenu();
+    }));
+    cm.querySelectorAll("[data-clit]").forEach(b => b.addEventListener("click", () => {
+      state.lightPreset = parseInt(b.dataset.clit, 10);
+      if (state.activeTab === "cam") renderCamTab();
+      cm.querySelectorAll("[data-clit]").forEach(x => x.classList.toggle("active", parseInt(x.dataset.clit, 10) === state.lightPreset));
+    }));
+    const jSl = cm.querySelector("#ctx-jaw");
+    if (jSl) jSl.addEventListener("input", e => {
+      const v = parseFloat(e.target.value);
+      state.jointEuler[5][0] = v;
+      cm.querySelector("#ctx-jaw-v").innerHTML = `${Math.round(v)}&deg;`;
+    });
+    const sSl = cm.querySelector("#ctx-sex");
+    if (sSl) sSl.addEventListener("input", e => {
+      state.sexMorph = parseFloat(e.target.value);
+      document.getElementById("sex-slider").value = String(state.sexMorph);
+      const pct = Math.round(state.sexMorph * 100);
+      document.getElementById("sex-val").textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
+      cm.querySelector("#ctx-sex-v").textContent = `${pct}%`;
+    });
+    const aSl = cm.querySelector("#ctx-age");
+    if (aSl) aSl.addEventListener("input", e => {
+      state.ageYears = parseFloat(e.target.value);
+      document.getElementById("age-slider").value = String(state.ageYears);
+      document.getElementById("age-val").textContent = `${Math.round(state.ageYears)} y`;
+      cm.querySelector("#ctx-age-v").textContent = `${Math.round(state.ageYears)} y`;
+    });
   }
 
   function renderPoseTab() {
@@ -1706,6 +2831,38 @@
     ];
     el.innerHTML = `
       <div class="card">
+        <h3>Studio Lighting &amp; Photorealism</h3>
+        <div class="pose-grid" style="margin-bottom:6px">
+          <button class="pose-btn ${state.lightPreset===0?"active":""}" data-lpre-lit="0">Photo Studio<small>Softbox + AgX</small></button>
+          <button class="pose-btn ${state.lightPreset===1?"active":""}" data-lpre-lit="1">Museum Warm<small>Chiaroscuro</small></button>
+          <button class="pose-btn ${state.lightPreset===2?"active":""}" data-lpre-lit="2">Surgical OR<small>6200K Crisp</small></button>
+          <button class="pose-btn ${state.lightPreset===3?"active":""}" data-lpre-lit="3">Lab Bright<small>White Cyclorama</small></button>
+        </div>
+        <div class="ctrl-row" style="margin-bottom:6px">
+          <label>Quality:</label>
+          <div class="seg" id="gfx-qual-seg">
+            <button data-q="ultra" class="${state.gfxQuality==="ultra"?"active":""}">Ultra</button>
+            <button data-q="balanced" class="${state.gfxQuality==="balanced"?"active":""}">Balanced</button>
+            <button data-q="fast" class="${state.gfxQuality==="fast"?"active":""}">Fast</button>
+          </div>
+        </div>
+        <div class="j-row">
+          <label>Light Angle</label>
+          <input type="range" id="lit-yaw-sl" min="-180" max="180" step="2" value="${Math.round(state.lightYawDeg)}"/>
+          <span id="lit-yaw-v">${Math.round(state.lightYawDeg)}&deg;</span>
+        </div>
+        <div class="j-row">
+          <label>Exposure EV</label>
+          <input type="range" id="lit-exp-sl" min="0.65" max="1.55" step="0.02" value="${state.exposure.toFixed(2)}"/>
+          <span id="lit-exp-v">${state.exposure.toFixed(2)}</span>
+        </div>
+        <div class="j-row">
+          <label>SSAO Depth</label>
+          <input type="range" id="lit-ao-sl" min="0.0" max="1.6" step="0.05" value="${state.ssaoStrength.toFixed(2)}"/>
+          <span id="lit-ao-v">${state.ssaoStrength.toFixed(2)}</span>
+        </div>
+      </div>
+      <div class="card">
         <h3>Camera Director</h3>
         <div class="j-row">
           <label>Lens FOV</label>
@@ -1724,8 +2881,9 @@
           </select>
         </div>
         <div class="ctrl-row">
-          <label><input type="checkbox" id="chk-grid" ${state.showFloorGrid ? "checked" : ""}/> Studio Floor Grid</label>
-          <button class="mini-btn" id="btn-cam-reset">Reset Camera (R)</button>
+          <label><input type="checkbox" id="chk-floor" ${state.showStudioFloor ? "checked" : ""}/> Shadow Floor</label>
+          <label><input type="checkbox" id="chk-grid" ${state.showFloorGrid ? "checked" : ""}/> Metric Grid</label>
+          <button class="mini-btn" id="btn-cam-reset">Reset (R)</button>
         </div>
       </div>
       <div class="card">
@@ -1747,6 +2905,26 @@
         </p>
       </div>
     `;
+    el.querySelectorAll("[data-lpre-lit]").forEach(b => b.addEventListener("click", () => {
+      state.lightPreset = parseInt(b.dataset.lpreLit, 10);
+      renderCamTab();
+    }));
+    el.querySelectorAll("#gfx-qual-seg button").forEach(b => b.addEventListener("click", () => {
+      state.gfxQuality = b.dataset.q;
+      renderCamTab();
+    }));
+    el.querySelector("#lit-yaw-sl").addEventListener("input", e => {
+      state.lightYawDeg = parseFloat(e.target.value);
+      el.querySelector("#lit-yaw-v").innerHTML = `${Math.round(state.lightYawDeg)}&deg;`;
+    });
+    el.querySelector("#lit-exp-sl").addEventListener("input", e => {
+      state.exposure = parseFloat(e.target.value);
+      el.querySelector("#lit-exp-v").textContent = state.exposure.toFixed(2);
+    });
+    el.querySelector("#lit-ao-sl").addEventListener("input", e => {
+      state.ssaoStrength = parseFloat(e.target.value);
+      el.querySelector("#lit-ao-v").textContent = state.ssaoStrength.toFixed(2);
+    });
     el.querySelector("#fov-sl").addEventListener("input", e => {
       state.fovDeg = parseFloat(e.target.value);
       el.querySelector("#fov-v").innerHTML = `${state.fovDeg}&deg;`;
@@ -1759,6 +2937,7 @@
       state.trackJointId = parseInt(e.target.value, 10);
       setCamMode("track");
     });
+    el.querySelector("#chk-floor").addEventListener("change", e => { state.showStudioFloor = e.target.checked; });
     el.querySelector("#chk-grid").addEventListener("change", e => { state.showFloorGrid = e.target.checked; });
     el.querySelector("#btn-cam-reset").addEventListener("click", resetCamera);
     el.querySelector("#btn-ruler2").addEventListener("click", toggleRuler);
@@ -3067,26 +4246,9 @@
 
     const m = state.activeMesh;
     if (m) {
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      if (state.renderMode === 1) {
-        gl.clearColor(0.02, 0.025, 0.035, 1.0);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
-      } else {
-        gl.clearColor(0.055, 0.072, 0.105, 1.0);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST);
-      }
-      // Enable back-face culling when viewing intact bone exteriors (Slice Off) for clean double-walled cranial/rib rendering;
-      // disable culling during X-Ray or active Cutaway Slice so internal trabecular marrow walls render cleanly!
-      if (state.renderMode === 0 && state.sliceNorm >= 1.02) {
-        gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
-      } else {
-        gl.disable(gl.CULL_FACE);
-      }
-
       const ageMorph = (state.ageYears - 28.0) / (82.0 - 28.0);
       const rigF = computeJointMatrices(m, state.sexMode === "compare" ? 0.0 : state.sexMorph, ageMorph, state.simTime);
+      const rigM = (state.sexMode === "compare") ? computeJointMatrices(m, 1.0, ageMorph, state.simTime) : null;
       const hScale = (m.key === "FullSkeleton206")
         ? (state.heightM / (1.624 * (1 - state.sexMorph) + 1.753 * state.sexMorph))
         : 1.0;
@@ -3147,62 +4309,55 @@
       const mvp = mat4Mul(proj, view);
       state.lastMvp = mvp;
 
-      // Draw physical Studio Floor Grid strictly at Y == 0.000 for FullSkeleton206 (zero levitation across Sex & Age!)
-      if (state.showFloorGrid && state.renderMode !== 1 && state.poseName !== "microgravity") {
-        const floorLocalY = (m.key === "FullSkeleton206") ? 0.0 : Math.min(m.bminF[1], m.bminM[1]);
-        const floorY = (floorLocalY - m.center[1]) * scaleS - 0.002;
-        gl.useProgram(lineProg);
-        gl.uniformMatrix4fv(lineMvpLoc, false, mat4Mul(mvp, mat4Trans(0, floorY, 0)));
-        gl.bindVertexArray(gridVao);
-        gl.drawArrays(gl.LINES, 0, gridVertCount);
-        gl.bindVertexArray(null);
-      }
-
       const bminA = Math.min(m.bminF[state.sliceAxis], m.bminM[state.sliceAxis]);
       const bmaxA = Math.max(m.bmaxF[state.sliceAxis], m.bmaxM[state.sliceAxis]);
       const sliceVal = (state.sliceNorm >= 1.02) ? 1e6 : (bminA + (state.sliceNorm * 0.5 + 0.5) * (bmaxA - bminA));
+      const effPathoKind = (m.key === "FemurRightOsteosarcoma" || m.key === "MolarCariesSpecimen") ? 0 : state.pathoKind;
+      const effPathoSev = effPathoKind === 0 ? 0.0 : state.pathoSeverity;
 
-      gl.useProgram(prog);
-      const drawOne = (offsetX, sxMorph, rigData) => {
-        const model = mat4ScaleTrans(scaleS, -m.center[0]*scaleS + offsetX, -m.center[1]*scaleS, -m.center[2]*scaleS);
-        state.lastModel = model;
-        state.lastJointMats = rigData.mats;
-        const tumorOv = (m.key === "FullSkeleton206" && (state.pathoKind === 1 || state.pathoKind === 2))
-          ? getOsteosarcomaOverlay(m, state.pathoKind, state.pathoSeverity) : null;
-        if (tumorOv) {
-          const lx = tumorOv.cF[0]*(1-sxMorph) + tumorOv.cM[0]*sxMorph + (tumorOv.cA[0]-tumorOv.cF[0])*ageMorph;
-          const ly = tumorOv.cF[1]*(1-sxMorph) + tumorOv.cM[1]*sxMorph + (tumorOv.cA[1]-tumorOv.cF[1])*ageMorph;
-          const lz = tumorOv.cF[2]*(1-sxMorph) + tumorOv.cM[2]*sxMorph + (tumorOv.cA[2]-tumorOv.cF[2])*ageMorph;
-          state.activeLesionRest = [lx, ly, lz];
-          state.activeLesionWorld = transformPt(rigData.mats[tumorOv.jidVal], state.activeLesionRest);
-        }
-        gl.uniformMatrix4fv(loc.uMvp, false, mvp);
-        gl.uniformMatrix4fv(loc.uModel, false, model);
-        gl.uniformMatrix4fv(loc.uJointMats, false, rigData.packed);
-        gl.uniformMatrix4fv(loc.uSpineMats, false, rigData.spinePacked);
-        gl.uniform4fv(loc.uSpineBounds, rigData.spineBounds);
-        gl.uniform1f(loc.uSpineZ, rigData.spineZ);
-        gl.uniform1i(loc.uUseSpineSpline, (m.key === "FullSkeleton206") ? 1 : 0);
-        gl.uniform1fv(loc.uJointStress, state.jointStressArr);
-        const heatOn = (m.key === "FullSkeleton206" && state.showHeatmap &&
-                        (state.activeTab === "loads" || state.loadPreset !== "none")) ? 1 : 0;
-        gl.uniform1i(loc.uShowHeatmap, heatOn);
-        gl.uniform1i(loc.uUseRig, m.rigged ? 1 : 0);
-        gl.uniform3f(loc.uCamPos, camPos[0], camPos[1], camPos[2]);
-        gl.uniform1f(loc.uSexMorph, sxMorph);
-        gl.uniform1f(loc.uAgeMorph, ageMorph);
-        gl.uniform1i(loc.uMode, state.renderMode);
-        gl.uniform1i(loc.uSliceAxis, state.sliceAxis);
-        gl.uniform1f(loc.uSliceVal, sliceVal);
-        gl.uniform1f(loc.uSliceFlip, state.sliceFlip);
-        gl.uniform1f(loc.uRelief, state.reliefStrength);
-        const effPathoKind = (m.key === "FemurRightOsteosarcoma" || m.key === "MolarCariesSpecimen") ? 0 : state.pathoKind;
-        gl.uniform1i(loc.uPathoKind, effPathoKind);
-        gl.uniform1f(loc.uPathoSev, effPathoKind === 0 ? 0.0 : state.pathoSeverity);
-        gl.uniform3f(loc.uLesionCenter, state.activeLesionRest[0], state.activeLesionRest[1], state.activeLesionRest[2]);
+      // Studio Key Softbox Direction (rotatable via state.lightYawDeg)
+      const lyR = state.lightYawDeg * DEG2RAD;
+      const baseKx = 0.52, baseKy = (state.lightPreset === 2 ? 0.88 : 0.72), baseKz = 0.54;
+      const rkx = baseKx * Math.cos(lyR) + baseKz * Math.sin(lyR);
+      const rkz = -baseKx * Math.sin(lyR) + baseKz * Math.cos(lyR);
+      const kl = Math.hypot(rkx, baseKy, rkz) || 1;
+      const keyDir = [rkx / kl, baseKy / kl, rkz / kl];
+
+      const isXray = (state.renderMode === 1);
+      const wantFancy = !isXray && (state.gfxQuality !== "fast");
+      const shSize = (state.gfxQuality === "ultra") ? 2048 : 1024;
+      if (wantFancy) rebuildRenderTargets(canvas.width, canvas.height, shSize);
+      const usePipeline = wantFancy && rts.ready;
+
+      const shadowHalf = (state.sexMode === "compare") ? 1.62 : 1.16;
+      const lightEye = [keyDir[0] * 3.4, keyDir[1] * 3.4, keyDir[2] * 3.4];
+      const lightVP = mat4Mul(mat4Ortho(shadowHalf, 1.0, 0.5, 6.8), mat4LookAt(lightEye, [0, 0, 0], [0, 1, 0]));
+
+      // Shared draw helper honoring hidden parts + skinned Osteosarcoma overlay
+      const emitMeshTriangles = (tumorOv) => {
         gl.bindVertexArray(m.vao);
-        gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
-        // Draw real 3D skinned Sunburst + Codman Osteosarcoma tumor overlay rigidly attached to Femur_R or Tibia_R!
+        if (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1) {
+          gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
+        } else {
+          let runStart = -1, runCount = 0;
+          for (let pi = 0; pi < m.parts.length; ++pi) {
+            const pt = m.parts[pi];
+            if (state.hiddenParts.has(pt.name)) {
+              if (runCount > 0) {
+                gl.drawElements(gl.TRIANGLES, runCount, gl.UNSIGNED_INT, runStart * 4);
+                runStart = -1; runCount = 0;
+              }
+            } else {
+              if (runStart < 0) { runStart = pt.iStart; runCount = pt.iCount; }
+              else if (pt.iStart === runStart + runCount) { runCount += pt.iCount; }
+              else {
+                gl.drawElements(gl.TRIANGLES, runCount, gl.UNSIGNED_INT, runStart * 4);
+                runStart = pt.iStart; runCount = pt.iCount;
+              }
+            }
+          }
+          if (runCount > 0) gl.drawElements(gl.TRIANGLES, runCount, gl.UNSIGNED_INT, runStart * 4);
+        }
         if (tumorOv) {
           gl.bindVertexArray(tumorOv.vao);
           gl.drawElements(gl.TRIANGLES, tumorOv.numIndices, gl.UNSIGNED_INT, 0);
@@ -3210,12 +4365,243 @@
         gl.bindVertexArray(null);
       };
 
-      if (state.sexMode === "compare") {
-        const rigM = computeJointMatrices(m, 1.0, ageMorph, state.simTime);
-        drawOne(-0.68, 0.0, rigF);
-        drawOne( 0.68, 1.0, rigM);
+      const prepInstance = (offsetX, sxMorph, rigData) => {
+        const model = mat4ScaleTrans(scaleS, -m.center[0]*scaleS + offsetX, -m.center[1]*scaleS, -m.center[2]*scaleS);
+        const tumorOv = (m.key === "FullSkeleton206" && (state.pathoKind === 1 || state.pathoKind === 2))
+          ? getOsteosarcomaOverlay(m, state.pathoKind, state.pathoSeverity) : null;
+        let lesionRest = state.activeLesionRest;
+        if (tumorOv) {
+          const lx = tumorOv.cF[0]*(1-sxMorph) + tumorOv.cM[0]*sxMorph + (tumorOv.cA[0]-tumorOv.cF[0])*ageMorph;
+          const ly = tumorOv.cF[1]*(1-sxMorph) + tumorOv.cM[1]*sxMorph + (tumorOv.cA[1]-tumorOv.cF[1])*ageMorph;
+          const lz = tumorOv.cF[2]*(1-sxMorph) + tumorOv.cM[2]*sxMorph + (tumorOv.cA[2]-tumorOv.cF[2])*ageMorph;
+          lesionRest = [lx, ly, lz];
+          state.activeLesionRest = lesionRest;
+          state.activeLesionWorld = transformPt(rigData.mats[tumorOv.jidVal], lesionRest);
+        }
+        return { model, sxMorph, rigData, tumorOv, lesionRest };
+      };
+
+      const instances = (state.sexMode === "compare")
+        ? [prepInstance(-0.68, 0.0, rigF), prepInstance(0.68, 1.0, rigM)]
+        : [prepInstance(0.0, state.sexMorph, rigF)];
+
+      // ---- PASS 1: High-Res Soft Shadow Map + Subsurface Thickness Depth ----
+      if (usePipeline) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rts.shFbo);
+        gl.viewport(0, 0, rts.shSize, rts.shSize);
+        gl.colorMask(false, false, false, false);
+        gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+        gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+        gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.6, 2.2);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+
+        gl.useProgram(shadowProg);
+        gl.uniformMatrix4fv(sLoc.uLightVP, false, lightVP);
+        gl.uniform1i(sLoc.uUseRig, m.rigged ? 1 : 0);
+        gl.uniform1i(sLoc.uUseSpineSpline, (m.key === "FullSkeleton206") ? 1 : 0);
+        gl.uniform1f(sLoc.uAgeMorph, ageMorph);
+        gl.uniform1i(sLoc.uPathoKind, effPathoKind);
+        gl.uniform1f(sLoc.uPathoSev, effPathoSev);
+        gl.uniform1i(sLoc.uSliceAxis, state.sliceAxis);
+        gl.uniform1f(sLoc.uSliceVal, sliceVal);
+        gl.uniform1f(sLoc.uSliceFlip, state.sliceFlip);
+        for (const inst of instances) {
+          gl.uniformMatrix4fv(sLoc.uModel, false, inst.model);
+          gl.uniformMatrix4fv(sLoc.uJointMats, false, inst.rigData.packed);
+          gl.uniformMatrix4fv(sLoc.uSpineMats, false, inst.rigData.spinePacked);
+          gl.uniform4fv(sLoc.uSpineBounds, inst.rigData.spineBounds);
+          gl.uniform1f(sLoc.uSpineZ, inst.rigData.spineZ);
+          gl.uniform1f(sLoc.uSexMorph, inst.sxMorph);
+          gl.uniform3f(sLoc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
+          emitMeshTriangles(inst.tumorOv);
+        }
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.colorMask(true, true, true, true);
+      }
+
+      // ---- PASS 2: Studio Cyclorama Backdrop + Shadow-Receiving Floor + PBR Bone MRT ----
+      if (usePipeline) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rts.scFbo);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
       } else {
-        drawOne(0.0, state.sexMorph, rigF);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+
+      if (isXray) {
+        gl.clearColor(0.02, 0.025, 0.035, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      } else {
+        gl.clearColor(0.0, 0.0, 0.0, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        // Photographic Studio Cyclorama Backdrop
+        gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+        gl.useProgram(bgProg);
+        gl.uniform1i(bgLoc.uLightPreset, state.lightPreset);
+        gl.uniform1f(bgLoc.uExposure, state.exposure);
+        gl.uniform1f(bgLoc.uHdrEncode, HDR_ENCODE);
+        gl.uniform1i(bgLoc.uDirectOut, usePipeline ? 0 : 1);
+        gl.bindVertexArray(quadVao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(null);
+        gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+
+        // Physical Shadow-Receiving Studio Cyclorama Floor (pinned flush to Y == 0 under feet!)
+        if (state.showStudioFloor && state.poseName !== "microgravity") {
+          const floorLocalY = (m.key === "FullSkeleton206") ? 0.0 : Math.min(m.bminF[1], m.bminM[1]);
+          const floorY = (floorLocalY - m.center[1]) * scaleS - 0.002;
+          gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.useProgram(floorProg);
+          gl.uniformMatrix4fv(flLoc.uMvp, false, mvp);
+          gl.uniform1f(flLoc.uFloorY, floorY);
+          gl.uniformMatrix4fv(flLoc.uView, false, view);
+          gl.uniformMatrix4fv(flLoc.uLightVP, false, lightVP);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, usePipeline ? rts.shDepth : null);
+          gl.uniform1i(flLoc.uShadowMap, 0);
+          gl.uniform1i(flLoc.uUseShadow, usePipeline ? 1 : 0);
+          gl.uniform1f(flLoc.uShadowTexel, 1.0 / Math.max(1, rts.shSize));
+          gl.uniform3f(flLoc.uCamPos, camPos[0], camPos[1], camPos[2]);
+          gl.uniform3f(flLoc.uKeyDir, keyDir[0], keyDir[1], keyDir[2]);
+          gl.uniform1i(flLoc.uLightPreset, state.lightPreset);
+          gl.uniform1i(flLoc.uShowGrid, state.showFloorGrid ? 1 : 0);
+          gl.uniform1f(flLoc.uExposure, state.exposure);
+          gl.uniform1f(flLoc.uHdrEncode, HDR_ENCODE);
+          gl.uniform1i(flLoc.uDirectOut, usePipeline ? 0 : 1);
+          gl.bindVertexArray(floorVao);
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+          gl.bindVertexArray(null);
+          gl.disable(gl.BLEND);
+        }
+      }
+
+      if (state.renderMode === 0 && state.sliceNorm >= 1.02) {
+        gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+      } else {
+        gl.disable(gl.CULL_FACE);
+      }
+
+      gl.useProgram(prog);
+      gl.uniformMatrix4fv(loc.uMvp, false, mvp);
+      gl.uniformMatrix4fv(loc.uView, false, view);
+      gl.uniformMatrix4fv(loc.uLightVP, false, lightVP);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, usePipeline ? rts.shDepth : null);
+      gl.uniform1i(loc.uShadowMap, 0);
+      gl.uniform1i(loc.uUseShadow, usePipeline ? 1 : 0);
+      gl.uniform1f(loc.uShadowTexel, 1.0 / Math.max(1, rts.shSize));
+      gl.uniform1f(loc.uShadowHalf, shadowHalf);
+      gl.uniform3f(loc.uKeyDir, keyDir[0], keyDir[1], keyDir[2]);
+      gl.uniform1i(loc.uLightPreset, state.lightPreset);
+      gl.uniform1f(loc.uExposure, state.exposure);
+      gl.uniform1f(loc.uHdrEncode, HDR_ENCODE);
+      gl.uniform1i(loc.uDirectOut, usePipeline ? 0 : 1);
+      gl.uniform1i(loc.uUseSpineSpline, (m.key === "FullSkeleton206") ? 1 : 0);
+      gl.uniform1fv(loc.uJointStress, state.jointStressArr);
+      const heatOn = (m.key === "FullSkeleton206" && state.showHeatmap &&
+                      (state.activeTab === "loads" || state.loadPreset !== "none")) ? 1 : 0;
+      gl.uniform1i(loc.uShowHeatmap, heatOn);
+      gl.uniform1i(loc.uUseRig, m.rigged ? 1 : 0);
+      gl.uniform3f(loc.uCamPos, camPos[0], camPos[1], camPos[2]);
+      gl.uniform1f(loc.uAgeMorph, ageMorph);
+      gl.uniform1i(loc.uMode, state.renderMode);
+      gl.uniform1i(loc.uSliceAxis, state.sliceAxis);
+      gl.uniform1f(loc.uSliceVal, sliceVal);
+      gl.uniform1f(loc.uSliceFlip, state.sliceFlip);
+      gl.uniform1f(loc.uRelief, state.reliefStrength);
+      gl.uniform1i(loc.uPathoKind, effPathoKind);
+      gl.uniform1f(loc.uPathoSev, effPathoSev);
+
+      for (const inst of instances) {
+        state.lastModel = inst.model;
+        state.lastJointMats = inst.rigData.mats;
+        state.lastSpineMats = inst.rigData.spineMats || null;
+        state.lastSpineBounds = inst.rigData.spineBounds || null;
+        state.lastSpineZ = inst.rigData.spineZ || 0;
+        gl.uniformMatrix4fv(loc.uModel, false, inst.model);
+        gl.uniformMatrix4fv(loc.uJointMats, false, inst.rigData.packed);
+        gl.uniformMatrix4fv(loc.uSpineMats, false, inst.rigData.spinePacked);
+        gl.uniform4fv(loc.uSpineBounds, inst.rigData.spineBounds);
+        gl.uniform1f(loc.uSpineZ, inst.rigData.spineZ);
+        gl.uniform1f(loc.uSexMorph, inst.sxMorph);
+        gl.uniform3f(loc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
+        emitMeshTriangles(inst.tumorOv);
+      }
+
+      // ---- PASS 3 & 4: Dual-Scale SSAO + Bilateral Blur + Optical Bloom + AgX Filmic Composite + FXAA ----
+      if (usePipeline) {
+        gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+        gl.bindVertexArray(quadVao);
+
+        const useSsao = (state.ssaoStrength > 0.01);
+        if (useSsao) {
+          const invProj = mat4Invert(proj);
+          const rMicro = Math.max(0.014, Math.min(0.085, state.dist * 0.022));
+          const rMacro = rMicro * 3.1;
+          gl.bindFramebuffer(gl.FRAMEBUFFER, rts.aoFboA);
+          gl.viewport(0, 0, rts.aoW, rts.aoH);
+          gl.useProgram(ssaoProg);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rts.scDepth); gl.uniform1i(aoLoc.uDepthTex, 0);
+          gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, rts.scNorm);  gl.uniform1i(aoLoc.uNormTex, 1);
+          gl.uniformMatrix4fv(aoLoc.uProj, false, proj);
+          gl.uniformMatrix4fv(aoLoc.uInvProj, false, invProj);
+          gl.uniform2f(aoLoc.uTexelSize, 1.0 / rts.aoW, 1.0 / rts.aoH);
+          gl.uniform1f(aoLoc.uRadiusMicro, rMicro);
+          gl.uniform1f(aoLoc.uRadiusMacro, rMacro);
+          gl.uniform1f(aoLoc.uStrength, state.ssaoStrength);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          // Separable Depth-Aware Bilateral Blur (H -> V)
+          gl.useProgram(ssaoBlurProg);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, rts.aoFboB);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rts.aoTexA); gl.uniform1i(aoBLoc.uAoTex, 0);
+          gl.uniform2f(aoBLoc.uDir, 1.0 / rts.aoW, 0.0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, rts.aoFboA);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rts.aoTexB); gl.uniform1i(aoBLoc.uAoTex, 0);
+          gl.uniform2f(aoBLoc.uDir, 0.0, 1.0 / rts.aoH);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+
+        const useBloom = (state.gfxQuality === "ultra" && state.bloomStrength > 0.005);
+        if (useBloom) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, rts.bmFboA);
+          gl.viewport(0, 0, rts.bmW, rts.bmH);
+          gl.useProgram(bloomExtProg);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rts.scCol); gl.uniform1i(bmExtLoc.uColorTex, 0);
+          gl.uniform1f(bmExtLoc.uHdrDecode, HDR_DECODE);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          gl.useProgram(bloomBlurProg);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, rts.bmFboB);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rts.bmTexA); gl.uniform1i(bmBLoc.uTex, 0);
+          gl.uniform2f(bmBLoc.uDir, 1.0 / rts.bmW, 0.0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, rts.bmFboA);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rts.bmTexB); gl.uniform1i(bmBLoc.uTex, 0);
+          gl.uniform2f(bmBLoc.uDir, 0.0, 1.0 / rts.bmH);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+
+        // Final Composite onto Default Screen Backbuffer
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.useProgram(postProg);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rts.scCol);  gl.uniform1i(pLoc.uColorTex, 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, rts.aoTexA); gl.uniform1i(pLoc.uAoTex, 1);
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, rts.bmTexA); gl.uniform1i(pLoc.uBloomTex, 2);
+        gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, rts.scDepth); gl.uniform1i(pLoc.uDepthTex, 3);
+        gl.uniform2f(pLoc.uInvRes, 1.0 / canvas.width, 1.0 / canvas.height);
+        gl.uniform1f(pLoc.uHdrDecode, HDR_DECODE);
+        gl.uniform1i(pLoc.uUseSsao, useSsao ? 1 : 0);
+        gl.uniform1f(pLoc.uBloomStrength, useBloom ? state.bloomStrength : 0.0);
+        gl.uniform1i(pLoc.uLightPreset, state.lightPreset);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(null);
+        gl.depthMask(true);
       }
 
       drawOverlay2D(mvp, m, scaleS);
@@ -3223,9 +4609,17 @@
     requestAnimationFrame(frame);
   }
 
-  // Mouse & Keyboard Event Wiring
+  // Mouse, Right-Click Dissection Menu & Keyboard Event Wiring
   canvas.addEventListener("contextmenu", e => e.preventDefault());
+  document.getElementById("btn-show-all-pill").addEventListener("click", () => {
+    state.hiddenParts.clear(); updateHiddenPill();
+  });
+  window.addEventListener("mousedown", e => {
+    const cm = document.getElementById("ctx-menu");
+    if (cm && cm.classList.contains("show") && !cm.contains(e.target)) closeContextMenu();
+  });
   canvas.addEventListener("mousedown", e => {
+    if (e.button === 2) { state.rDownX = e.clientX; state.rDownY = e.clientY; }
     if (state.rulerMode && e.button === 0) {
       const hit = pickMeshPoint3D(e.clientX, e.clientY);
       if (hit) {
@@ -3238,7 +4632,18 @@
     state.panning = (e.button === 2 || e.shiftKey);
     state.lastX = e.clientX; state.lastY = e.clientY;
   });
-  window.addEventListener("mouseup", () => { state.dragging = false; });
+  window.addEventListener("mouseup", e => {
+    const wasPan = state.panning;
+    state.dragging = false;
+    state.panning = false;
+    if (e.button === 2 && wasPan && e.target === canvas) {
+      const moved = Math.hypot(e.clientX - state.rDownX, e.clientY - state.rDownY);
+      if (moved < 5.0) {
+        const hit = pickMeshPoint3D(e.clientX, e.clientY);
+        openContextMenu(e.clientX, e.clientY, hit);
+      }
+    }
+  });
   window.addEventListener("mousemove", e => {
     if (!state.dragging) return;
     const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
@@ -3400,7 +4805,7 @@
 
   async function init() {
     try {
-      const vq = "?v=12";
+      const vq = "?v=14";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

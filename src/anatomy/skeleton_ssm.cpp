@@ -841,8 +841,10 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       const auto* pl = find_part("Pelvis_L");
       const auto* pr = find_part("Pelvis_R");
       const auto* sac = find_part("Sacrum");
-      if (pl && pr) skel.parts.push_back(build_ct_anchored_pubic_symphysis(*pl, *pr, genome));
-      if (sac) skel.parts.push_back(build_ct_anchored_coccyx(*sac, genome));
+      ProceduralBoneMesh sym = (pl && pr) ? build_ct_anchored_pubic_symphysis(*pl, *pr, genome) : ProceduralBoneMesh{};
+      ProceduralBoneMesh coc = sac ? build_ct_anchored_coccyx(*sac, genome) : ProceduralBoneMesh{};
+      if (!sym.indices.empty()) skel.parts.push_back(std::move(sym));
+      if (!coc.indices.empty()) skel.parts.push_back(std::move(coc));
       break;
     }
     case BoneIsolationTarget::SacrumCoccyx: {
@@ -868,8 +870,8 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       for (int t = 1; t <= 12; ++t) add_named("T" + std::to_string(t));
       const auto bmap = build_map();
       auto cc = build_ct_anchored_costal_cartilages(bmap, genome);
-      if (!cc.indices.empty()) skel.parts.push_back(std::move(cc));
       auto td = build_ct_anchored_intervertebral_discs(bmap, genome);
+      if (!cc.indices.empty()) skel.parts.push_back(std::move(cc));
       if (!td.indices.empty()) skel.parts.push_back(std::move(td));
       break;
     }
@@ -879,12 +881,11 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       const auto* jw = find_part("Jaw");
       auto upper_t = build_ct_anchored_teeth(hd, jw, genome, true, false);
       auto lower_t = build_ct_anchored_teeth(hd, jw, genome, false, true);
+      std::vector<ProceduralBoneMesh> oss;
+      if (hd) oss = build_auditory_ossicles_6(hd, genome, false);
       if (!upper_t.indices.empty()) skel.parts.push_back(std::move(upper_t));
       if (!lower_t.indices.empty()) skel.parts.push_back(std::move(lower_t));
-      if (hd) {
-        auto oss = build_auditory_ossicles_6(hd, genome, false);
-        for (auto& om : oss) skel.parts.push_back(std::move(om));
-      }
+      for (auto& om : oss) skel.parts.push_back(std::move(om));
       break;
     }
     case BoneIsolationTarget::FrontalBone:
