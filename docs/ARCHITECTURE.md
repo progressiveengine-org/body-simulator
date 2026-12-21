@@ -259,6 +259,28 @@ Screen-space SSS alone only scatters front-lit illumination. Real biological tis
 3. **High-Dynamic-Range Pulse & Exposure Coupling**:
    - Extreme transient irradiance sources (such as `10-30 J/cm^2` millisecond IPL flashes or contact LED flashlights) drive deep volumetric subsurface bloom (`3-6 cm` lateral scatter radius) in linear HDR space prior to ACES Filmic tone mapping and optional camera auto-exposure adaptation.
 
+### 3.16 Longitudinal IPL/Laser Epilation, Multi-Scale Event Timeline, Direct Embodiment Control & Nociceptive Motor Inhibition
+To support interactive medical training, longitudinal procedures, and realistic kinematic ergonomics, four cross-cutting simulation subsystems connect `pe_physics`, `pe_gi`, `bs_anatomy`, and the UI layer:
+
+1. **Full-Lifecycle Regional IPL / Laser Epilation (`FollicularPhotothermolysisLifecycle`)**:
+   - Every follicle maintains spatial coordinates, cycle phase (`anagen / catagen / telogen`), shaft diameter/melanin, and cumulative Arrhenius thermal coagulation state (`Omega_bulge`, `Omega_papilla`) from interactive handpiece flashes (spot geometry, wavelength, fluence, pulse width, surface cooling, overlap tracking).
+   - **Multi-Week Biological Progression**: Day 0 exhibits realistic perifollicular erythema/edema (or epidermal burn on over-fluence/overlap); Days 5-21 show gradual epidermal extrusion and shedding of coagulated anagen shafts across treated zones (leaving skipped strips intact); Weeks 4-12 show emergence of previously telogen/dormant follicles and miniaturization of sub-lethally heated roots across multi-session protocols.
+2. **Bidirectional Multi-Scale Timeline (`MultiScaleTimelineEngine`, Milliseconds to Decades)**:
+   - Combines **Hierarchical Compressed Macro-Keyframes** (Tier 2-4 state snapshots across hours/days/months/years with logarithmic UI zoom from `10 years` down to `0.1 ms`) with an automatic **High-Frequency Micro-Trace Ring/Event Buffer** (`120-1000 Hz` Tier 1 stress/strain/fracture deltas recorded around acute events such as muscle/ligament tears, IPL pulses, impacts, or incisions).
+   - Supports **non-destructive scrubbing backward and forward** and **what-if timeline branching (`TimelineBranchId`)**, allowing users to rewind seconds before an injury or years into the past, alter posture/load/diet/treatment, and compare divergent physiological trajectories frame-by-frame.
+3. **Graded First-/Third-Person Direct Embodiment Control (`DirectEmbodimentController`)**:
+   - Physics-driven neuromuscular avatar control over real center-of-mass balance, joint limits, and Hill muscle torques (switchable seamlessly between 1st-person POV with true anatomical occlusion, 3rd-person orbit, and free/endoscopic cameras):
+     - **Tier A (Simple)**: `WASD`, mouse look/aim, `Space`, `Ctrl/C`, `Shift`, `Alt` free-look, `F/E` interact/grasp, scroll force/speed scaling.
+     - **Tier B (Tactical Pose & Limb)**: Modifier-chorded independent hand, pelvis, spinal flexion, stance width, and bimanual object manipulation.
+     - **Tier C (Full-Keyboard / Micro-Anatomical Precision)**: Full keymap + chorded modifiers (plus optional gamepad/XR trackers) for segmental cervical/thoracic/lumbar articulation, scapular/forearm pronation-supination, individual digits, diaphragmatic/Valsalva breathing, pelvic-floor/core bracing, facial muscle groups, and graded `%MVC` exertion.
+4. **Anatomical Pain Map HUD & Nociceptive Motor Inhibition Modes (`NociceptionEngine`)**:
+   - **Real-Time Body Pain Schematic**: Interactive multi-layer 2D/3D anatomical overlay (skin, muscles, ligaments/joints, viscera) visualizing `VAS 0-10` pain intensity and modality (mechanical stretch/compression, thermal, chemical, ischemic/visceral) — e.g., immediately revealing why a 9-month pregnant body cannot simply bend straight forward to pick up a floor object (uterine/diaphragmatic compression, lumbar L4-S1 overload, round-ligament/symphysis strain, anterior center-of-mass shift).
+   - **Four Switchable Compliance Modes (`PainComplianceMode`)**:
+     - `ProtectiveGuarding` (default): Physiological spinal/supraspinal pain inhibition physically resists and redirects harmful postures (e.g., forcing a wide-stance squat or refusing unsafe flexion).
+     - `OverrideThroughPain`: Preserves full nociceptive warnings and tremor/resistance while allowing voluntary override up to actual muscle/ligament tearing or disc injury, automatically captured in the micro-timeline for slow-motion inspection.
+     - `AnalgesiaOrInsensitivity` (`CIPA`, diabetic neuropathy, regional/spinal anesthesia): Disables nociceptive feedback and protective guarding, demonstrating real clinical injury mechanisms (Charcot joint destruction, unnoticed thermal/IPL burns, silent soft-tissue tears).
+     - `SandboxNoDamage`: Displays full stress and pain maps while clamping structural tissue failure.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence
