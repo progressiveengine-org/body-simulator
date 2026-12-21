@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,12 +31,22 @@ from harvest_tier1 import (
 )
 
 
+def clean_europepmc_query(raw_q: str) -> str:
+    """Strip LLM source prefixes and PubMed-specific field brackets for clean Europe PMC syntax."""
+    q = re.sub(r"^\s*\[[^\]]+\]\s*", "", raw_q)
+    q = re.sub(r"\[(Title/Abstract|MeSH Terms|Mesh|tiab|tw|pt|mh)\]", "", q, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", q).strip()
+
+
 def harvest_targeted_europepmc(db: VaultDB, domain_id: str, queries: List[str], max_results: int, tmpdir: Path) -> int:
     total = 0
     for idx, raw_q in enumerate(queries):
+        cleaned = clean_europepmc_query(raw_q)
+        if not cleaned:
+            continue
         # Ensure full-text OA availability and strictly exclude pediatric/animal/fossil/COVID noise
         q = (
-            f"({raw_q}) AND HAS_FT:y "
+            f"({cleaned}) AND HAS_FT:y "
             "NOT (COVID-19 OR SARS-CoV-2 OR pediatric OR paediatric OR infant OR neonate OR fetus "
             "OR rat OR rats OR mouse OR mice OR murine OR porcine OR pig OR bovine OR ovine OR canine "
             "OR rabbit OR elephant OR dinosaur OR sauropod OR fossil OR zebrafish OR macaque)"

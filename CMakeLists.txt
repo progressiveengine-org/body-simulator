@@ -34,9 +34,13 @@ add_library(bs_core STATIC
   src/core/invariants.cpp
   src/core/body_params.cpp
   src/anatomy/skeleton_spec.cpp
+  src/anatomy/skeleton_mesh.cpp
 )
 target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(bs_core PRIVATE ${BS_WARN})
+
+find_package(Threads REQUIRED)
+target_link_libraries(bs_core PUBLIC Threads::Threads)
 
 if(BS_EDITION STREQUAL "FULL")
   target_compile_definitions(bs_core PUBLIC BS_EDITION_FULL=1 BS_EDITION_CENSORED=0)
@@ -53,7 +57,7 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  foreach(t invariants_test body_schema_test)
+  foreach(t invariants_test body_schema_test skeleton_mesh_test)
     add_executable(bs_${t} tests/${t}.cpp)
     target_link_libraries(bs_${t} PRIVATE bs_core)
     target_compile_options(bs_${t} PRIVATE ${BS_WARN})
