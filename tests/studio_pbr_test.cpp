@@ -86,10 +86,12 @@ int main() {
     }
     BS_REQUIRE(found_ur && found_lr);
 
-    // Check articular cartilage painted onto FemurRight, HumerusRight, TibiaRight, ScapulaRight, PatellaRight
+    // Check smooth articular cartilage painted onto all major & medium synovial joint bones!
     for (BoneIsolationTarget tgt : {BoneIsolationTarget::FemurRight, BoneIsolationTarget::HumerusRight,
-                                    BoneIsolationTarget::TibiaRight, BoneIsolationTarget::ScapulaRight,
-                                    BoneIsolationTarget::PatellaRight}) {
+                                    BoneIsolationTarget::RadiusRight, BoneIsolationTarget::UlnaRight,
+                                    BoneIsolationTarget::TibiaRight, BoneIsolationTarget::FibulaRight,
+                                    BoneIsolationTarget::ScapulaRight, BoneIsolationTarget::ClavicleRight,
+                                    BoneIsolationTarget::PatellaRight, BoneIsolationTarget::FootRight26}) {
       const auto reg = ssm.evaluate_region(tgt, g_young, dim, true, 0.0f);
       size_t cart_verts = 0u;
       for (const auto& p : reg.parts) {
@@ -100,16 +102,19 @@ int main() {
       BS_REQUIRE(cart_verts > 15u);
     }
 
-    // Check redesigned flat-ribbon costal cartilages & interchondral costal arch on ThoracicCage
+    // Check redesigned monolithic costal cartilages + XiphoidProcess on ThoracicCage
     const auto tx = ssm.evaluate_region(BoneIsolationTarget::ThoracicCage, g_young, dim, true, 0.0f);
-    bool found_cc = false;
+    bool found_cc = false, found_xiph = false;
     for (const auto& p : tx.parts) {
       if (p.name == "HyalineCostalCartilages20") {
         found_cc = true;
         BS_REQUIRE(p.indices.size() / 3u > 6000u);
+      } else if (p.name == "XiphoidProcess") {
+        found_xiph = true;
+        BS_REQUIRE(p.indices.size() / 3u > 150u);
       }
     }
-    BS_REQUIRE(found_cc);
+    BS_REQUIRE(found_cc && found_xiph);
   }
 
   std::printf("[studio_pbr_test] All 19 tissue PBR profiles, AgX, cranial sutures, 32 tooth roots, costal arch & articular cartilage PASSED.\n");

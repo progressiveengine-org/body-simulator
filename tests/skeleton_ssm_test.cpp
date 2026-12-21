@@ -138,13 +138,13 @@ int main(int argc, char** argv) {
   BS_REQUIRE(pubis_f.total_triangles() > 4000u);
   BS_REQUIRE(ilium_f.total_triangles() > 12000u);
   BS_REQUIRE(isch_f.total_triangles() > 4000u);
-  BS_REQUIRE(skull_f.parts.size() == 12u);  // Head + Jaw + Upper/Lower crowns + Upper/Lower roots + 6 OpenEar auditory ossicles
+  BS_REQUIRE(skull_f.parts.size() == 13u);  // Head + Jaw + Upper/Lower crowns + Upper/Lower roots + StyloidProcesses_LR + 6 OpenEar auditory ossicles
   BS_REQUIRE(sphen_f.total_triangles() > 400u);
   BS_REQUIRE(ethm_f.total_triangles() > 200u);
   BS_REQUIRE(vomer_f.total_triangles() > 80u);
   BS_REQUIRE(oss_r.parts.size() == 3u && oss_r.total_triangles() > 600u);
   BS_REQUIRE(fem_f.parts.size() == 2u);     // Femur_R + Femur_R_MedullaryCanal
-  BS_REQUIRE(hand_f.parts.size() == 27u);
+  BS_REQUIRE(hand_f.parts.size() == 28u);   // 27 canonical hand bones + constant thumb MCP1 sesamoids
   BS_REQUIRE(foot_f.parts.size() == 28u);   // 26 canonical foot bones + 2 hallux sesamoids
 
   // Verify pubic symphysis aging (28y -> 82y): HU rises sharply toward senescent synostosis!
@@ -171,12 +171,27 @@ int main(int argc, char** argv) {
   BS_REQUIRE(std::fabs(min_skel_y(full_m28)) < 0.0005f);
   BS_REQUIRE(std::fabs(min_skel_y(full_f82)) < 0.0005f);
 
+  // Verify bilateral standing leveling (both Left & Right heels grounded within 2.5 mm, zero supine CT pelvic tilt!)
+  auto part_min_y = [](const ProceduralSkeleton& s, const char* nm) {
+    float mn = 1e9f;
+    for (const auto& p : s.parts) {
+      if (p.name == nm) for (size_t i = 1; i < p.positions.size(); i += 3u) mn = std::min(mn, p.positions[i]);
+    }
+    return mn;
+  };
+  const float cal_l_y = part_min_y(full_f28, "Cal_L");
+  const float cal_r_y = part_min_y(full_f28, "Cal_R");
+  std::printf("[ssm_test] Bilateral heel grounding F28: Cal_L=%.4fm vs Cal_R=%.4fm (delta=%.2fmm)\n",
+              cal_l_y, cal_r_y, (cal_l_y - cal_r_y) * 1000.0f);
+  BS_REQUIRE(std::fabs(cal_l_y - cal_r_y) < 0.0025f);
+
   // Verify grid-LOD decimation + all complementary & 206-bone assemblies:
-  //   182 CT bones + 2 teeth arches + 2 tooth-root arches + costal cartilages + discs + symphysis + coccyx + hyoid + 6 OpenEar ossicles + 9 deep cranial bones = 206 parts!
+  //   182 CT bones + 2 teeth arches + 2 tooth-root arches + styloids + xiphoid + costal cartilages + discs +
+  //   2 thumb sesamoid pairs + symphysis + coccyx + hyoid + 6 OpenEar ossicles + 9 deep cranial bones = 210 parts!
   auto lod_full = ssm.evaluate_full_skeleton(f28, df, true, 0.0042f);
   std::printf("[ssm_test] Full 206-bone CT skeleton LOD1 (4.2mm): %zu parts, %zu tris\n",
               lod_full.parts.size(), lod_full.total_triangles());
-  BS_REQUIRE(lod_full.parts.size() == 206u);
+  BS_REQUIRE(lod_full.parts.size() == 210u);
   BS_REQUIRE(lod_full.total_triangles() > 160000u && lod_full.total_triangles() < 600000u);
 
   // Verify 20-joint anatomical CT kinematic rig pivot ordering (Cranium > Thorax > Pelvis > Knee > Ankle)

@@ -169,9 +169,10 @@ void append_anatomical_tooth(
   static constexpr float kLowerH[8] = {0.0086f, 0.0088f, 0.0098f, 0.0081f, 0.0077f, 0.0072f, 0.0068f, 0.0063f};
 
   const int idx = std::clamp(tooth_idx_1to8 - 1, 0, 7);
-  const float w = 0.44f * (is_upper ? kUpperW[idx] : kLowerW[idx]);
-  const float d = 0.42f * (is_upper ? kUpperD[idx] : kLowerD[idx]);
-  const float h_crown = (is_upper ? kUpperH[idx] : kLowerH[idx]) * (0.93f - 0.14f * wear_01);
+  const float w = 0.46f * (is_upper ? kUpperW[idx] : kLowerW[idx]);
+  const float d = 0.44f * (is_upper ? kUpperD[idx] : kLowerD[idx]);
+  // Full clinical adult enamel crown exposure (~9.5 mm upper central incisor, natural attrition with age!)
+  const float h_crown = (is_upper ? kUpperH[idx] : kLowerH[idx]) * (1.02f - 0.14f * wear_01);
   const float h_collar = 0.0014f;  // Compact enamel CEJ collar overlapping seamlessly onto cementum root neck!
 
   const Vec3 ax_md = normalize(tangent_arch);
@@ -381,10 +382,11 @@ DentalArchGeometry measure_ct_dental_arch(const ProceduralBoneMesh* ct_head, con
         max_x_ant = std::max(max_x_ant, std::fabs(x - g.arch_cx));
       }
     }
-    g.y_lower_gum = (cnt > 0) ? (sum_y_crest - 0.0032f) : (min_y_jaw + 0.40f * (max_y_jaw - min_y_jaw));
-    g.z_front_jaw = (cnt > 0) ? (sum_z_crest / static_cast<float>(cnt) - 0.0045f) : (max_z_jaw - 0.008f);
+    // Seat lower alveolar gingival crest cleanly so full ~8.5 mm lower crowns emerge above the CT mandible rim!
+    g.y_lower_gum = (cnt > 0) ? (sum_y_crest - 0.0014f) : (min_y_jaw + 0.42f * (max_y_jaw - min_y_jaw));
+    g.z_front_jaw = (cnt > 0) ? (sum_z_crest / static_cast<float>(cnt) - 0.0022f) : (max_z_jaw - 0.0055f);
     if (max_x_ant > 0.022f && max_x_ant < 0.048f) {
-      g.jaw_arch_half_w = std::clamp(max_x_ant * 0.64f, 0.0215f, 0.0275f);
+      g.jaw_arch_half_w = std::clamp(max_x_ant * 0.67f, 0.0225f, 0.0285f);
     }
   }
 
@@ -412,26 +414,33 @@ DentalArchGeometry measure_ct_dental_arch(const ProceduralBoneMesh* ct_head, con
         cnt++;
       }
     }
-    g.y_upper_gum = (min_y_maxilla < 1e8f) ? (min_y_maxilla + 0.0012f) : (g.y_lower_gum + 0.0152f);
-    g.z_front_head = (cnt > 0) ? (sum_z_max / static_cast<float>(cnt) - 0.0018f) : (g.z_front_jaw + 0.0022f);
+    // Expose full ~9.5 mm maxillary crowns below the anterior alveolar margin with natural ~2.2 mm anterior overjet!
+    g.y_upper_gum = (min_y_maxilla < 1e8f) ? (min_y_maxilla - 0.0004f) : (g.y_lower_gum + 0.0168f);
+    g.z_front_head = (cnt > 0) ? (sum_z_max / static_cast<float>(cnt) + 0.0008f) : (g.z_front_jaw + 0.0024f);
     if (!ct_jaw) {
-      g.y_lower_gum = g.y_upper_gum - 0.0152f;
-      g.z_front_jaw = g.z_front_head - 0.0022f;
+      g.y_lower_gum = g.y_upper_gum - 0.0168f;
+      g.z_front_jaw = g.z_front_head - 0.0024f;
     }
   } else {
-    g.y_upper_gum = g.y_lower_gum + 0.0152f;
-    g.z_front_head = g.z_front_jaw + 0.0022f;
+    g.y_upper_gum = g.y_lower_gum + 0.0168f;
+    g.z_front_head = g.z_front_jaw + 0.0024f;
   }
 
+  // Enforce physiological adult inter-gingival occlusal distance (15.8 - 18.2 mm so upper & lower crowns
+  // display full anatomical clinical height with ~2.0 mm physiologic anterior overbite!)
   const float gap = g.y_upper_gum - g.y_lower_gum;
-  if (gap < 0.0138f) {
+  if (gap < 0.0158f) {
     const float mid = 0.5f * (g.y_upper_gum + g.y_lower_gum);
-    g.y_upper_gum = mid + 0.0074f;
-    g.y_lower_gum = mid - 0.0074f;
-  } else if (gap > 0.0178f) {
+    g.y_upper_gum = mid + 0.0082f;
+    g.y_lower_gum = mid - 0.0082f;
+  } else if (gap > 0.0184f) {
     const float mid = 0.5f * (g.y_upper_gum + g.y_lower_gum);
-    g.y_upper_gum = mid + 0.0080f;
-    g.y_lower_gum = mid - 0.0080f;
+    g.y_upper_gum = mid + 0.0088f;
+    g.y_lower_gum = mid - 0.0088f;
+  }
+  // Ensure upper anterior arch always maintains physiological labial overjet (+2.0..2.8 mm anterior to lower arch)
+  if (g.z_front_head < g.z_front_jaw + 0.0020f) {
+    g.z_front_head = g.z_front_jaw + 0.0022f;
   }
   return g;
 }
@@ -713,50 +722,49 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
         }
       } else {
         // False ribs 8, 9, 10: each cartilage sweeps upward & medially along the costal margin (Arcus costalis)
-        // and fuses DIRECTLY onto the inferior border of the TRUE curved cartilage immediately above it (8->7, 9->8, 10->9)!
+        // and merges monolithically into the ascending parent cartilage (8->7, 9->8, 10->9) with ZERO step gap!
         const int parent_r = r - 1;
-        const float fuse_u = (r == 8) ? 0.54f : ((r == 9) ? 0.56f : 0.58f);
+        const float fuse_u = (r == 8) ? 0.62f : ((r == 9) ? 0.65f : 0.68f);
         if (curves[parent_r].valid) {
           const auto& pc = curves[parent_r];
           const auto [p_attach, t_attach] = eval_hermite(pc.p0, pc.t0, pc.p1, pc.t1, fuse_u);
-          // Tuck seamlessly into the inferior-anterior border of parent cartilage (zero gap!)
-          p_end = p_attach + Vec3{0.0f, -pc.h0 * 0.48f, 0.0010f};
+          // Blend directly onto the parent's centerline-inferior border so ribbons fuse seamlessly into one arch!
+          p_end = p_attach + Vec3{0.0f, -pc.h0 * 0.24f, 0.0005f};
           const float dist = length(p_end - p_start);
-          t0 = normalize(Vec3{-sgn * 0.62f, -0.16f, 0.72f}) * (dist * 0.82f);
-          // Align arrival tangent smoothly with the ascending parent costal cartilage!
-          t1 = normalize(t_attach * 0.78f + normalize(p_end - p_start) * 0.42f) * (dist * 0.88f);
+          t0 = normalize(Vec3{-sgn * 0.60f, -0.10f, 0.76f}) * (dist * 0.84f);
+          t1 = normalize(t_attach * 0.86f + normalize(p_end - p_start) * 0.28f) * (dist * 0.94f);
         } else {
           p_end = {ss.mean.x + sgn * (0.032f + 0.016f * (r - 7)), ss.bmin.y - 0.012f * (r - 7), ss.mean.z};
           const float dist = length(p_end - p_start);
           t0 = t_rib * (dist * 0.75f);
           t1 = normalize(p_end - p_start) * (dist * 0.75f);
         }
-        // Taper false costal arch cartilages gracefully downward from 8th -> 10th rib
-        h0 = std::clamp(measured_half_h * (1.0f - 0.10f * (r - 7)), 0.0042f, 0.0068f);
-        h1 = h0 * 0.68f;
+        // Broad, smooth tapering hyaline arch strips merging seamlessly onto the 7th costal margin
+        h0 = std::clamp(measured_half_h * (1.04f - 0.08f * (r - 7)), 0.0046f, 0.0074f);
+        h1 = h0 * 0.86f;
         th0 = h0 * 0.54f;
-        th1 = th0 * 0.76f;
+        th1 = th0 * 0.86f;
       }
 
       curves[r] = {p_start, t0, p_end, t1, h0, th0, h1, th1, true};
       append_cartilage_ribbon(p_start, t0, p_end, t1, h0, th0, h1, th1, 14);
     }
 
-    // Add anatomical interchondral synchondrosis bridges between adjacent 6th-7th and 7th-8th costal cartilages
-    // (Articulationes interchondrales) for the authentic fused costal-arch silhouette seen in reference atlases!
-    for (int pair_top : {6, 7}) {
+    // Add confluent anatomical interchondral synchondrosis bridges between 5-6, 6-7, 7-8, and 8-9
+    // unconditionally (fixed vertex count -> 100% GPU morph=1 across Sex & Age!)
+    for (int pair_top : {5, 6, 7, 8}) {
       const int pair_bot = pair_top + 1;
       if (curves[pair_top].valid && curves[pair_bot].valid) {
-        const float u_top = (pair_top == 6) ? 0.56f : 0.42f;
-        const float u_bot = (pair_top == 6) ? 0.64f : 0.72f;
+        const float u_top = (pair_top == 5) ? 0.58f : ((pair_top == 6) ? 0.54f : ((pair_top == 7) ? 0.44f : 0.46f));
+        const float u_bot = (pair_top == 5) ? 0.64f : ((pair_top == 6) ? 0.64f : ((pair_top == 7) ? 0.74f : 0.76f));
         const auto [pa, ta] = eval_hermite(curves[pair_top].p0, curves[pair_top].t0, curves[pair_top].p1, curves[pair_top].t1, u_top);
         const auto [pb, tb] = eval_hermite(curves[pair_bot].p0, curves[pair_bot].t0, curves[pair_bot].p1, curves[pair_bot].t1, u_bot);
         const float d_bridge = length(pa - pb);
-        if (d_bridge > 0.003f && d_bridge < 0.032f) {
-          const Vec3 dir = normalize(pa - pb);
-          append_cartilage_ribbon(pb, dir * (d_bridge * 0.9f), pa, dir * (d_bridge * 0.9f),
-                                  0.0052f, 0.0032f, 0.0052f, 0.0032f, 6);
-        }
+        const Vec3 dir = (d_bridge > 1e-4f) ? normalize(pa - pb) : Vec3{0.0f, 1.0f, 0.0f};
+        const float bh = (d_bridge < 0.036f) ? ((pair_top >= 6) ? 0.0068f : 0.0048f) : 0.0005f;
+        const float bth = (d_bridge < 0.036f) ? 0.0033f : 0.0004f;
+        append_cartilage_ribbon(pb, dir * (d_bridge * 0.95f), pa, dir * (d_bridge * 0.95f),
+                                bh, bth, bh, bth, 6);
       }
     }
   }
@@ -1336,18 +1344,417 @@ ProceduralBoneMesh build_long_bone_medullary_liner(
   return out;
 }
 
+ProceduralBoneMesh build_ct_anchored_xiphoid(
+    const ProceduralBoneMesh& ct_sternum, const BodyGenome& genome) {
+  ProceduralBoneMesh out;
+  out.fma_id = "FMA:7487";
+  out.name = "XiphoidProcess";
+  // Hyaline cartilage in young adults (18-38y), progressively ossifying to cortical bone after age ~40-65y!
+  const float age_oss = static_cast<float>(std::clamp((genome.age_years - 36.0) / 34.0, 0.0, 1.0));
+  out.material = (age_oss >= 0.45f) ? BoneMaterialKind::CorticalBone : BoneMaterialKind::CostalCartilage;
+  out.hounsfield_units = 115.0f + age_oss * 980.0f;
+  out.represented_bone_count = 0u;  // Part of Sternum bone count
+
+  const size_t nv = ct_sternum.positions.size() / 3u;
+  if (nv < 24u) return out;
+  const auto st = compute_stats(ct_sternum);
+  const float sy = std::max(st.bmax.y - st.bmin.y, 0.08f);
+
+  // Locate exact inferior xiphisternal junction center on bottom 10% of CT Sternum
+  Vec3 base_c{};
+  float base_minx = 1e9f, base_maxx = -1e9f;
+  int cnt = 0;
+  for (size_t i = 0; i < nv; ++i) {
+    const float x = ct_sternum.positions[i * 3u];
+    const float y = ct_sternum.positions[i * 3u + 1u];
+    const float z = ct_sternum.positions[i * 3u + 2u];
+    if (y <= st.bmin.y + 0.014f) {
+      base_c = base_c + Vec3{x, y, z};
+      base_minx = std::min(base_minx, x);
+      base_maxx = std::max(base_maxx, x);
+      ++cnt;
+    }
+  }
+  if (cnt < 4) return out;
+  base_c = base_c * (1.0f / static_cast<float>(cnt));
+
+  const float half_w_base = std::clamp(0.40f * (base_maxx - base_minx), 0.0068f, 0.0105f);
+  const float len = std::clamp(sy * 0.21f, 0.024f, 0.034f);
+
+  // Flattened lanceolate spearhead Processus xiphoideus descending from xiphisternal junction
+  // with subtle posterior-then-anterior physiological contour & right-handed outward normals!
+  constexpr int kRows = 10;
+  constexpr int kCols = 16;
+  std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
+  for (int r = 0; r < kRows; ++r) {
+    const float u = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0 = inside sternum, 1 = inferior apex
+    const float y_cur = base_c.y + 0.0030f - (len + 0.0030f) * u;
+    const float z_cur = base_c.z - 0.0022f * std::sin(u * kPi * 0.85f) + 0.0012f * u * u;
+    // Smooth organic lanceolate xiphoid profile: slightly waisted neck, rounded paddle body, soft blunt apex
+    const float w_prof = (u < 0.35f) ? (0.84f + 0.16f * std::sin((u / 0.35f) * (0.5f * kPi)))
+                                     : std::max(0.24f, 1.00f * std::pow(1.0f - (u - 0.35f) / 0.65f, 0.55f));
+    const float rx = half_w_base * w_prof;
+    const float rz = std::clamp(0.0035f * (1.0f - 0.42f * u), 0.0018f, 0.0036f);
+    for (int c = 0; c < kCols; ++c) {
+      const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(kCols);
+      const float ct = std::cos(th), st_a = std::sin(th);
+      const float ex = std::copysign(std::pow(std::fabs(ct), 0.78f), ct);
+      const float ez = std::copysign(std::pow(std::fabs(st_a), 0.82f), st_a);
+      // Row r grows along -Y; col c grows at th=0 from +X toward +Z -> cross(+Z, -Y) = +X (STRICTLY OUTWARD!)
+      grid[static_cast<size_t>(r * kCols + c)] = {base_c.x + ex * rx, y_cur, z_cur + ez * rz};
+    }
+  }
+  append_grid_surface(out, kRows, kCols, true, true, grid);
+  compute_normals_and_ao(out, 232u);
+  return out;
+}
+
+ProceduralBoneMesh build_ct_anchored_styloid_processes(
+    const ProceduralBoneMesh& ct_head, const BodyGenome& genome, bool right_only) {
+  ProceduralBoneMesh out;
+  out.fma_id = "FMA:52869";
+  out.name = right_only ? "StyloidProcess_R" : "StyloidProcesses_LR";
+  out.material = BoneMaterialKind::CorticalBone;
+  out.hounsfield_units = 1380.0f;
+  out.represented_bone_count = 0u;  // Process of Temporal bone
+
+  const size_t nv = ct_head.positions.size() / 3u;
+  if (nv < 120u) return out;
+  const auto hs = compute_stats(ct_head);
+  const float is_male = (genome.sex == BiologicalSex::Male) ? 1.0f : 0.0f;
+  const float len = 0.0255f + 0.0035f * is_male;  // Clinical adult styloid process: 25.5-29.0 mm
+
+  for (float sgn : {-1.0f, 1.0f}) {
+    if (right_only && sgn > 0.0f) continue;
+    // Anchor under the petrous temporal tympanic plate (anteromedial to mastoid apex!)
+    Vec3 base{
+        hs.mean.x + sgn * 0.0445f,
+        hs.mean.y - 0.0435f,
+        hs.mean.z - 0.0155f,
+    };
+    // Refine anchor directly onto the nearest inferior cranial base vertices in the tympanic-mastoid zone
+    Vec3 sum{};
+    int cnt = 0;
+    for (size_t i = 0; i < nv; ++i) {
+      const float x = ct_head.positions[i * 3u];
+      const float y = ct_head.positions[i * 3u + 1u];
+      const float z = ct_head.positions[i * 3u + 2u];
+      if (std::fabs(x - base.x) < 0.014f && std::fabs(z - base.z) < 0.014f &&
+          y < hs.mean.y - 0.026f && y > hs.bmin.y + 0.008f) {
+        sum = sum + Vec3{x, y, z};
+        ++cnt;
+      }
+    }
+    if (cnt >= 6) {
+      base = sum * (1.0f / static_cast<float>(cnt));
+      base.y += 0.0035f;  // Root embedded cleanly into tympanic vaginal process!
+    }
+    // Projects downward, slightly forward (+Z) and medially (-sgn*X) toward hyoid lesser cornu
+    const Vec3 dir = normalize({-sgn * 0.24f, -0.92f, 0.31f});
+    const Vec3 tip = base + dir * len;
+    append_hermite_tube(out, base, dir * (len * 0.9f), tip, dir * (len * 0.7f),
+                        0.0022f, 0.0020f, 0.00055f, 0.00055f, 8, 10);
+  }
+  compute_normals_and_ao(out, 218u);
+  return out;
+}
+
+ProceduralBoneMesh build_ct_anchored_thumb_sesamoids(
+    const std::unordered_map<std::string, const ProceduralBoneMesh*>& ct_bones,
+    const BodyGenome& genome, bool left_side) {
+  (void)genome;
+  ProceduralBoneMesh out;
+  out.fma_id = "FMA:37525";
+  out.name = left_side ? "HandThumbSesamoids_L" : "HandThumbSesamoids_R";
+  out.material = BoneMaterialKind::CorticalBone;
+  out.hounsfield_units = 1220.0f;
+  out.represented_bone_count = 0u;  // Constant adult sesamoid bones (~99.8% prevalence)
+
+  const std::string suf = left_side ? "_L" : "_R";
+  const float sgn = left_side ? 1.0f : -1.0f;
+  auto it_mc = ct_bones.find("HandMeta1" + suf);
+  auto it_pp = ct_bones.find("HandProxP1" + suf);
+  if (it_mc == ct_bones.end() || it_pp == ct_bones.end() || !it_mc->second || !it_pp->second) return out;
+
+  const auto sm = compute_stats(*it_mc->second);
+  const auto sp = compute_stats(*it_pp->second);
+  const Vec3 axis = normalize(sp.mean - sm.mean);
+  const Vec3 mcp = {
+      0.5f * (sm.mean.x + sp.mean.x),
+      0.5f * (sm.bmin.y + sp.bmax.y),
+      0.5f * (sm.mean.z + sp.mean.z),
+  };
+  Vec3 palmar = normalize({-sgn * 0.45f, 0.0f, 0.89f});
+  palmar = normalize(palmar - axis * dot(palmar, axis));
+  const Vec3 radio_ulnar = normalize(cross(axis, palmar));
+
+  for (float pair_s : {-1.0f, 1.0f}) {
+    const Vec3 sc = mcp + palmar * 0.0056f + radio_ulnar * (pair_s * 0.0034f) + axis * (-0.0012f);
+    constexpr int kRows = 7, kCols = 12;
+    std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
+    const float rx = 0.0018f, ry = 0.0025f, rz = 0.0016f;
+    for (int r = 0; r < kRows; ++r) {
+      const float phi = -0.5f * kPi + kPi * (static_cast<float>(r) / static_cast<float>(kRows - 1));
+      const float cp = std::max(0.08f, std::cos(phi));
+      const float sp_a = std::sin(phi);
+      for (int c = 0; c < kCols; ++c) {
+        const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(kCols);
+        grid[static_cast<size_t>(r * kCols + c)] =
+            sc + radio_ulnar * (std::cos(th) * cp * rx)
+               + palmar * (std::sin(th) * cp * rz)
+               + axis * (sp_a * ry);
+      }
+    }
+    append_grid_surface(out, kRows, kCols, true, true, grid);
+  }
+  compute_normals_and_ao(out, 224u);
+  return out;
+}
+
+void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyGenome& genome) {
+  const size_t nv = bone.positions.size() / 3u;
+  if (nv < 24u || bone.normals.size() != nv * 3u || bone.material != BoneMaterialKind::CorticalBone) return;
+  if (bone.vertex_ao.size() != nv) bone.vertex_ao.assign(nv, 232u);
+
+  const auto& n = bone.name;
+  const bool is_femur   = (n == "Femur_L" || n == "Femur_R");
+  const bool is_tibia   = (n == "Tibia_L" || n == "Tibia_R");
+  const bool is_humerus = (n == "Humerus_L" || n == "Humerus_R");
+  const bool is_radius  = (n == "Radius_L" || n == "Radius_R");
+  const bool is_ulna    = (n == "Ulna_L" || n == "Ulna_R");
+  const bool is_pelvis  = (n == "Pelvis_L" || n == "Pelvis_R");
+  const bool is_patella = (n == "Patella_L" || n == "Patella_R");
+  const bool is_sternum = (n == "Sternum");
+  const bool is_head    = (n == "Head");
+  const bool is_jaw     = (n == "Jaw");
+  const bool is_hand_dp = (n.rfind("HandDistP", 0) == 0);
+  if (!is_femur && !is_tibia && !is_humerus && !is_radius && !is_ulna &&
+      !is_pelvis && !is_patella && !is_sternum && !is_head && !is_jaw && !is_hand_dp) {
+    return;
+  }
+
+  const float side = (n.size() >= 2u && n[n.size() - 2u] == '_' && n.back() == 'L') ? 1.0f : -1.0f;
+  const auto st = compute_stats(bone);
+  const float sx = std::max(st.bmax.x - st.bmin.x, 1e-4f);
+  const float sy = std::max(st.bmax.y - st.bmin.y, 1e-4f);
+  const float sz = std::max(st.bmax.z - st.bmin.z, 1e-4f);
+
+  // Wolff's Law enthesis ruggedness scales naturally with skeletal muscle mass & biological robustness!
+  const float smmi_fac = static_cast<float>(std::clamp((genome.metabolic.skeletal_muscle_mass_index - 6.0) / 5.0, 0.55, 1.45));
+  const float sex_fac = (genome.sex == BiologicalSex::Male) ? 1.15f : 0.92f;
+  const float enthesis_amp = std::clamp(smmi_fac * sex_fac, 0.55f, 1.50f);
+
+  auto gauss = [](float x, float mu, float sig) {
+    const float d = (x - mu) / sig;
+    return std::exp(-0.5f * d * d);
+  };
+  auto darken_ao = [&](size_t i, float amt) {
+    const float cur = static_cast<float>(bone.vertex_ao[i]);
+    bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur * (1.0f - amt), 78.0f, 255.0f));
+  };
+
+  for (size_t i = 0; i < nv; ++i) {
+    float& x = bone.positions[i * 3u + 0u];
+    float& y = bone.positions[i * 3u + 1u];
+    float& z = bone.positions[i * 3u + 2u];
+    const float nx = bone.normals[i * 3u + 0u];
+    const float ny = bone.normals[i * 3u + 1u];
+    const float nz = bone.normals[i * 3u + 2u];
+    const float ux = (x - st.bmin.x) / sx;
+    const float uy = (y - st.bmin.y) / sy;
+    const float uz = (z - st.bmin.z) / sz;
+    const float umed = (side > 0.0f) ? (1.0f - ux) : ux;
+    const float n_med = -side * nx;
+
+    // Deterministic fine physical micro-roughness (Sharpey-fiber enthesis grain, zero color artifacts!)
+    const float hf = std::sin(x * 480.0f + y * 390.0f) * std::cos(z * 440.0f - y * 310.0f);
+
+    if (is_femur) {
+      // 1. Sharp posterior Linea aspera (double-lipped crest for adductors, vasti & short head biceps femoris!)
+      const float w_la = gauss(uy, 0.50f, 0.24f) * std::pow(std::max(0.0f, -nz), 2.8f);
+      if (w_la > 0.04f) {
+        const float disp = (0.0022f + 0.0005f * hf) * enthesis_amp * w_la;
+        z -= disp;
+        darken_ao(i, 0.14f * w_la);
+      }
+      // 2. Gluteal tuberosity (rough posterolateral ridge below greater trochanter)
+      const float w_gt = gauss(uy, 0.78f, 0.06f) * std::max(0.0f, -nz) * std::max(0.0f, -n_med);
+      if (w_gt > 0.04f) {
+        const float disp = (0.0018f + 0.0005f * hf) * enthesis_amp * w_gt;
+        x += nx * disp; z += nz * disp;
+        darken_ao(i, 0.16f * w_gt);
+      }
+      // 3. Adductor tubercle on superomedial femoral condyle
+      const float w_at = gauss(uy, 0.115f, 0.018f) * std::max(0.0f, n_med) * gauss(uz, 0.42f, 0.18f);
+      if (w_at > 0.05f) {
+        x += nx * (0.0016f * enthesis_amp * w_at);
+        y += 0.0008f * enthesis_amp * w_at;
+      }
+    } else if (is_tibia) {
+      // 1. Sharp Anterior Tibial Crest (Crista anterior tibiae — iconic anterior shin ridge!)
+      const float w_sh = gauss(uy, 0.48f, 0.28f) * std::pow(std::max(0.0f, nz), 3.4f);
+      if (w_sh > 0.05f) {
+        z += 0.0017f * enthesis_amp * w_sh;
+      }
+      // 2. Prominent Tibial Tuberosity (patellar ligament enthesis!)
+      const float w_tt = gauss(uy, 0.855f, 0.032f) * std::pow(std::max(0.0f, nz), 2.2f);
+      if (w_tt > 0.04f) {
+        z += (0.0024f + 0.0005f * hf) * enthesis_amp * w_tt;
+        darken_ao(i, 0.14f * w_tt);
+      }
+      // 3. Posterior oblique Soleal Line (Linea musculi solei)
+      const float soleal_y = 0.72f + 0.14f * (1.0f - umed);
+      const float w_sl = gauss(uy, soleal_y, 0.028f) * std::pow(std::max(0.0f, -nz), 2.0f);
+      if (w_sl > 0.04f) {
+        z -= (0.0015f + 0.0004f * hf) * enthesis_amp * w_sl;
+        darken_ao(i, 0.13f * w_sl);
+      }
+    } else if (is_humerus) {
+      // 1. Deepened Intertubercular (Bicipital) Groove anteriorly between greater & lesser tubercles
+      const float w_bg = gauss(uy, 0.875f, 0.055f) * gauss(umed, 0.48f, 0.10f) * std::pow(std::max(0.0f, nz), 2.0f);
+      if (w_bg > 0.04f) {
+        z -= 0.0020f * w_bg;
+        darken_ao(i, 0.22f * w_bg);
+      }
+      // 2. Rough V-shaped Deltoid Tuberosity on mid-lateral shaft
+      const float w_dt = gauss(uy, 0.56f, 0.075f) * std::pow(std::max(0.0f, -n_med), 2.2f);
+      if (w_dt > 0.04f) {
+        const float disp = (0.0017f + 0.0005f * hf) * enthesis_amp * w_dt;
+        x += nx * disp; z += nz * disp;
+        darken_ao(i, 0.15f * w_dt);
+      }
+    } else if (is_radius) {
+      // Prominent Radial Tuberosity (Biceps brachii supination torque enthesis!)
+      const float w_rt = gauss(uy, 0.84f, 0.038f) * std::max(0.0f, n_med * 0.75f + nz * 0.66f);
+      if (w_rt > 0.04f) {
+        const float disp = (0.0020f + 0.0004f * hf) * enthesis_amp * w_rt;
+        x += nx * disp; z += nz * disp;
+        darken_ao(i, 0.14f * w_rt);
+      }
+    } else if (is_ulna) {
+      // Sharp interosseous border & Ulnar tuberosity (Brachialis)
+      const float w_ut = gauss(uy, 0.85f, 0.036f) * std::pow(std::max(0.0f, nz), 2.0f);
+      if (w_ut > 0.04f) {
+        z += (0.0016f + 0.0004f * hf) * enthesis_amp * w_ut;
+        darken_ao(i, 0.14f * w_ut);
+      }
+    } else if (is_pelvis) {
+      // 1. Sharper posteromedial Ischial Spine (Spina ischiadica — sacrospinous ligament & pelvic floor!)
+      const float w_is = gauss(uy, 0.30f, 0.045f) * gauss(uz, 0.25f, 0.08f) * std::max(0.0f, n_med * 0.7f - nz * 0.7f);
+      if (w_is > 0.04f) {
+        x -= side * 0.0028f * w_is;
+        z -= 0.0018f * w_is;
+      }
+      // 2. Rough Ischial Tuberosity (hamstring & sacrotuberous enthesis)
+      const float w_it = gauss(uy, 0.10f, 0.065f) * gauss(uz, 0.32f, 0.14f) * std::max(0.0f, -ny * 0.6f - nz * 0.8f);
+      if (w_it > 0.04f) {
+        const float disp = (0.0012f + 0.0005f * hf) * enthesis_amp * w_it;
+        x += nx * disp; y += ny * disp; z += nz * disp;
+        darken_ao(i, 0.16f * w_it);
+      }
+      // 3. Crisp Pubic Tubercle (inguinal ligament attachment)
+      const float w_pt = gauss(uy, 0.22f, 0.032f) * gauss(umed, 0.86f, 0.07f) * std::pow(std::max(0.0f, nz), 2.0f);
+      if (w_pt > 0.05f) {
+        z += 0.0015f * enthesis_amp * w_pt;
+      }
+    } else if (is_patella) {
+      // Refine inferior Apex patellae into authentic inverted rounded triangle matching anatomical reference!
+      if (uy < 0.38f) {
+        const float t = (0.38f - uy) / 0.38f;
+        const float dx = x - st.mean.x;
+        x = st.mean.x + dx * (1.0f - 0.20f * t * t);
+        y -= 0.0024f * t * t * (1.0f - std::min(1.0f, std::fabs(dx) / (0.5f * sx)));
+      }
+    } else if (is_sternum) {
+      // Crisp transverse Manubriosternal Synchondrosis groove (Angulus sterni of Louis at uy = 0.69!)
+      const float w_ms = gauss(uy, 0.695f, 0.014f);
+      if (w_ms > 0.08f) {
+        z -= 0.0010f * w_ms * std::max(0.0f, nz);
+        darken_ao(i, 0.32f * w_ms);
+      }
+    } else if (is_head) {
+      const float dx = x - st.mean.x;
+      const float dy = y - st.mean.y;
+      const float dz = z - st.mean.z;
+      // 1. Subtle vertical Alveolar Juga (Juga alveolaria) flutes over maxillary tooth roots!
+      if (dz > 0.056f && dy < -0.048f && dy > -0.078f && std::fabs(dx) < 0.032f && nz > 0.35f) {
+        const float juga = std::cos(dx * 840.0f) * 0.5f + 0.5f;
+        const float env = gauss(dy, -0.062f, 0.009f) * gauss(dx, 0.0f, 0.022f);
+        z += (juga - 0.35f) * 0.00085f * env;
+        darken_ao(i, (1.0f - juga) * 0.14f * env);
+      }
+      // 2. Bilateral Infraorbital Foramina (CN V2 exit below orbital rims!) & Supraorbital Notches
+      const float w_iof = gauss(std::fabs(dx), 0.0265f, 0.0026f) * gauss(dy, -0.0345f, 0.0026f) * std::max(0.0f, nz);
+      const float w_sof = gauss(std::fabs(dx), 0.0245f, 0.0024f) * gauss(dy,  0.0045f, 0.0022f) * std::max(0.0f, nz);
+      const float w_for = std::max(w_iof, w_sof);
+      if (w_for > 0.08f) {
+        z -= 0.0018f * w_for;
+        darken_ao(i, 0.62f * w_for);
+      }
+      // 3. External Occipital Protuberance (Inion) & Superior Nuchal Line (trapezius / nuchal ligament enthesis!)
+      const float w_nuch = gauss(dy, -0.032f, 0.008f) * gauss(dx, 0.0f, 0.042f) * std::pow(std::max(0.0f, -nz), 2.2f);
+      if (w_nuch > 0.05f) {
+        z -= (0.0018f + 0.0004f * hf) * enthesis_amp * w_nuch;
+        darken_ao(i, 0.18f * w_nuch);
+      }
+    } else if (is_jaw) {
+      const float dx = x - st.mean.x;
+      // 1. Bilateral Mental Foramina (Foramina mentalia — CN V3 exit on lateral chin body!)
+      const float w_mf = gauss(std::fabs(dx), 0.0245f, 0.0025f) * gauss(uy, 0.24f, 0.036f) * std::max(0.0f, nz * 0.7f + std::fabs(nx) * 0.7f);
+      if (w_mf > 0.08f) {
+        x -= nx * 0.0015f * w_mf;
+        z -= nz * 0.0015f * w_mf;
+        darken_ao(i, 0.60f * w_mf);
+      }
+      // 2. Posterior symphyseal Mental Spines / Genial Tubercles (Spinae mentales — genioglossus tongue anchor!)
+      const float w_gs = gauss(dx, 0.0f, 0.0055f) * gauss(uy, 0.22f, 0.055f) * std::pow(std::max(0.0f, -nz), 2.0f) * (uz > 0.65f ? 1.0f : 0.0f);
+      if (w_gs > 0.05f) {
+        z -= 0.0024f * w_gs;
+        darken_ao(i, 0.14f * w_gs);
+      }
+      // 3. Rough Masseteric Tuberosity on outer mandibular angle (gonion)
+      const float w_mt = gauss(uy, 0.28f, 0.12f) * gauss(uz, 0.22f, 0.14f) * std::max(0.0f, std::fabs(nx) - 0.45f);
+      if (w_mt > 0.05f) {
+        x += nx * (0.0009f + 0.0004f * hf) * enthesis_amp * w_mt;
+        darken_ao(i, 0.14f * w_mt);
+      }
+    } else if (is_hand_dp) {
+      // Authentic spade/tuft flared Ungual Tuberosity (Tuberositas phalangis distalis) on all 10 fingertips!
+      if (uy < 0.36f) {
+        const float t = (0.36f - uy) / 0.36f;
+        const float flare = 0.24f * std::sin(t * kPi * 0.85f);
+        x = st.mean.x + (x - st.mean.x) * (1.0f + flare);
+        z = st.mean.z + (z - st.mean.z) * (1.0f - 0.10f * t);
+      }
+    }
+  }
+}
+
 void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& genome) {
   const size_t nv = bone.positions.size() / 3u;
   if (nv == 0u || bone.normals.size() != nv * 3u || bone.material != BoneMaterialKind::CorticalBone) return;
 
   const auto& n = bone.name;
-  const bool is_femur   = (n == "Femur_L" || n == "Femur_R");
-  const bool is_humerus = (n == "Humerus_L" || n == "Humerus_R");
-  const bool is_tibia   = (n == "Tibia_L" || n == "Tibia_R");
-  const bool is_scapula = (n == "Scapula_L" || n == "Scapula_R");
-  const bool is_patella = (n == "Patella_L" || n == "Patella_R");
-  const bool is_pelvis  = (n == "Pelvis_L" || n == "Pelvis_R");
-  if (!is_femur && !is_humerus && !is_tibia && !is_scapula && !is_patella && !is_pelvis) return;
+  const bool is_femur    = (n == "Femur_L" || n == "Femur_R");
+  const bool is_humerus  = (n == "Humerus_L" || n == "Humerus_R");
+  const bool is_radius   = (n == "Radius_L" || n == "Radius_R");
+  const bool is_ulna     = (n == "Ulna_L" || n == "Ulna_R");
+  const bool is_tibia    = (n == "Tibia_L" || n == "Tibia_R");
+  const bool is_fibula   = (n == "Fibula_L" || n == "Fibula_R");
+  const bool is_talus    = (n == "Tal_L" || n == "Tal_R");
+  const bool is_calc     = (n == "Cal_L" || n == "Cal_R");
+  const bool is_scapula  = (n == "Scapula_L" || n == "Scapula_R");
+  const bool is_clavicle = (n == "Clavicula_L" || n == "Clavicula_R");
+  const bool is_sternum  = (n == "Sternum");
+  const bool is_patella  = (n == "Patella_L" || n == "Patella_R");
+  const bool is_pelvis   = (n == "Pelvis_L" || n == "Pelvis_R");
+  const bool is_jaw      = (n == "Jaw");
+  const bool is_hand_mc  = (n.rfind("HandMeta", 0) == 0);
+  if (!is_femur && !is_humerus && !is_radius && !is_ulna && !is_tibia && !is_fibula &&
+      !is_talus && !is_calc && !is_scapula && !is_clavicle && !is_sternum &&
+      !is_patella && !is_pelvis && !is_jaw && !is_hand_mc) {
+    return;
+  }
 
   const float side = (n.size() >= 2u && n[n.size() - 2u] == '_' && n.back() == 'L') ? 1.0f : -1.0f;
   const auto st = compute_stats(bone);
@@ -1366,7 +1773,7 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
   float px_min = 1e9f, px_max = -1e9f;
   float dx_min = 1e9f, dx_max = -1e9f;
   float dz_min = 1e9f, dz_max = -1e9f;
-  if (is_femur || is_humerus || is_tibia) {
+  if (is_femur || is_humerus || is_tibia || is_radius || is_ulna) {
     for (size_t i = 0; i < nv; ++i) {
       const float x = bone.positions[i * 3u + 0u];
       const float y = bone.positions[i * 3u + 1u];
@@ -1436,7 +1843,7 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
     const float n_med = -side * nx;                       // +1 pointing toward body midline
 
     float w_cart = 0.0f;
-    float pad_m = 0.00045f;
+    float pad_m = 0.00042f;
 
     if (is_femur) {
       // 1. Caput femoris: smooth continuous spherical hyaline cap down to head-neck junction (zero sawtooth!)
@@ -1454,7 +1861,7 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
         const float wh = w_ax * w_rad * w_med * (1.0f - fovea_cut);
         if (wh > w_cart) { w_cart = wh; pad_m = 0.00048f; }
       }
-      // 2. Distal Condyli femoris + anterior patellar trochlea (Facies patellaris) — smooth epicondyle margins
+      // 2. Distal Condyli femoris + anterior patellar trochlea (Facies patellaris)
       if (uy < 0.110f && umed_d > 0.06f && umed_d < 0.94f) {
         const float w_lat_med = smoothstepf(0.08f, 0.18f, umed_d) * smoothstepf(0.92f, 0.82f, umed_d);
         const float w_inf = smoothstepf(0.056f, 0.036f, uy) * smoothstepf(0.08f, -0.22f, ny);
@@ -1470,25 +1877,75 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
         if (wd > w_cart) { w_cart = wd; pad_m = 0.00052f; }
       }
     } else if (is_humerus) {
-      // 1. Caput humeri (smooth medial-superior humeral head dome using local proximal X!)
-      const float wh = smoothstepf(0.892f, 0.922f, uy) * smoothstepf(0.36f, 0.50f, umed_p)
-                     * smoothstepf(0.16f, 0.42f, n_med * 0.72f + ny * 0.72f);
-      const float wd = smoothstepf(0.066f, 0.046f, uy) * smoothstepf(0.18f, 0.28f, umed_d)
-                     * smoothstepf(0.84f, 0.74f, umed_d) * smoothstepf(0.24f, 0.02f, ny);
+      // 1. Caput humeri: full medial-superior-anterior dome clearly visible at shoulder joint just like Wikipedia!
+      const float wh = smoothstepf(0.885f, 0.920f, uy) * smoothstepf(0.34f, 0.50f, umed_p)
+                     * smoothstepf(0.10f, 0.36f, n_med * 0.62f + ny * 0.68f + nz * 0.26f);
+      // 2. Distal Trochlea & Capitulum humeri
+      const float wd = smoothstepf(0.072f, 0.048f, uy) * smoothstepf(0.16f, 0.26f, umed_d)
+                     * smoothstepf(0.84f, 0.74f, umed_d) * smoothstepf(0.32f, 0.02f, ny);
       w_cart = std::max(wh, wd);
       pad_m = (wh >= wd) ? 0.00045f : 0.00038f;
+    } else if (is_radius) {
+      // 1. Proximal Radial Head fovea & annular articular circumference (elbow PRUJ!)
+      const float wp = smoothstepf(0.935f, 0.968f, uy) * smoothstepf(-0.10f, 0.25f, ny);
+      // 2. Distal radiocarpal articular surface (scaphoid + lunate wrist facets)
+      const float wd = smoothstepf(0.045f, 0.020f, uy) * smoothstepf(-0.25f, -0.60f, ny);
+      w_cart = std::max(wp, wd);
+      pad_m = 0.00035f;
+    } else if (is_ulna) {
+      // 1. Proximal Trochlear notch (Incisura trochlearis) & Radial notch (elbow!)
+      const float wp = smoothstepf(0.895f, 0.932f, uy) * smoothstepf(0.992f, 0.965f, uy)
+                     * smoothstepf(0.20f, 0.55f, nz);
+      // 2. Distal ulnar head articular circumference (DRUJ)
+      const float wd = smoothstepf(0.048f, 0.022f, uy) * smoothstepf(-0.10f, -0.45f, ny);
+      w_cart = std::max(wp, wd);
+      pad_m = 0.00035f;
     } else if (is_tibia) {
-      const float wp = smoothstepf(0.942f, 0.966f, uy) * smoothstepf(0.38f, 0.64f, ny)
-                     * smoothstepf(0.05f, 0.14f, umed_p) * smoothstepf(0.95f, 0.86f, umed_p);
-      const float wd = smoothstepf(0.054f, 0.032f, uy) * smoothstepf(-0.38f, -0.64f, ny);
+      // 1. Proximal tibial plateau (visible superior hyaline rim at knee joint line!)
+      const float wp = smoothstepf(0.934f, 0.962f, uy) * smoothstepf(0.24f, 0.56f, ny)
+                     * smoothstepf(0.04f, 0.14f, umed_p) * smoothstepf(0.96f, 0.86f, umed_p);
+      // 2. Distal tibial plafond & medial malleolus lateral ankle facet
+      const float wd = smoothstepf(0.056f, 0.032f, uy) * smoothstepf(-0.34f, -0.62f, ny);
       w_cart = std::max(wp, wd);
       pad_m = (wp >= wd) ? 0.00048f : 0.00038f;
-    } else if (is_scapula) {
-      w_cart = smoothstepf(0.05f, 0.14f, umed) * smoothstepf(0.50f, 0.40f, umed)
-             * smoothstepf(0.41f, 0.49f, uy) * smoothstepf(0.83f, 0.74f, uy)
-             * smoothstepf(0.40f, 0.52f, uz) * smoothstepf(0.28f, 0.50f, -n_med)
-             * smoothstepf(-0.05f, 0.18f, nz);
+    } else if (is_fibula) {
+      // Distal lateral malleolus medial articular facet (ankle mortise!) + proximal tibiofibular facet
+      const float wd = smoothstepf(0.075f, 0.038f, uy) * smoothstepf(0.25f, 0.58f, n_med);
+      const float wp = smoothstepf(0.945f, 0.975f, uy) * smoothstepf(0.25f, 0.58f, n_med);
+      w_cart = std::max(wd, wp);
+      pad_m = 0.00032f;
+    } else if (is_talus) {
+      // Trochlea tali (superior ankle dome & medial/lateral malleolar facets — closes dark ankle gap!) + Talar head
+      const float wdome = smoothstepf(0.56f, 0.78f, uy) * smoothstepf(0.18f, 0.55f, ny);
+      const float whead = smoothstepf(0.76f, 0.92f, uz) * smoothstepf(0.25f, 0.60f, nz);
+      w_cart = std::max(wdome, whead);
       pad_m = 0.00042f;
+    } else if (is_calc) {
+      // Superior posterior/middle subtalar articular facets
+      w_cart = smoothstepf(0.68f, 0.86f, uy) * smoothstepf(0.32f, 0.68f, ny)
+             * smoothstepf(0.24f, 0.42f, uz) * smoothstepf(0.92f, 0.74f, uz);
+      pad_m = 0.00038f;
+    } else if (is_scapula) {
+      // Glenoid cavity + Acromial AC articular facet
+      const float wg = smoothstepf(0.05f, 0.14f, umed) * smoothstepf(0.50f, 0.40f, umed)
+                     * smoothstepf(0.41f, 0.49f, uy) * smoothstepf(0.83f, 0.74f, uy)
+                     * smoothstepf(0.40f, 0.52f, uz) * smoothstepf(0.28f, 0.50f, -n_med)
+                     * smoothstepf(-0.05f, 0.18f, nz);
+      const float wac = smoothstepf(0.84f, 0.94f, uy) * smoothstepf(0.68f, 0.84f, uz)
+                      * smoothstepf(0.18f, 0.45f, n_med);
+      w_cart = std::max(wg, wac);
+      pad_m = 0.00040f;
+    } else if (is_clavicle) {
+      // Sternal SC articular end (medial) + Acromial AC articular end (lateral)
+      const float wsc = smoothstepf(0.88f, 0.96f, umed) * smoothstepf(0.20f, 0.55f, n_med);
+      const float wac = smoothstepf(0.12f, 0.04f, umed) * smoothstepf(0.20f, 0.55f, -n_med);
+      w_cart = std::max(wsc, wac);
+      pad_m = 0.00035f;
+    } else if (is_sternum) {
+      // Bilateral Clavicular notches (Incisurae claviculares) at superior-lateral manubrium corners
+      const float uabs = std::fabs(ux - 0.5f) * 2.0f;
+      w_cart = smoothstepf(0.88f, 0.96f, uy) * smoothstepf(0.46f, 0.72f, uabs) * smoothstepf(0.22f, 0.56f, ny);
+      pad_m = 0.00035f;
     } else if (is_patella) {
       w_cart = smoothstepf(0.50f, 0.36f, uz) * smoothstepf(-0.22f, -0.48f, nz)
              * smoothstepf(0.14f, 0.26f, uy) * smoothstepf(0.95f, 0.86f, uy);
@@ -1503,6 +1960,14 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
              * smoothstepf(0.26f, 0.48f, -n_med) * smoothstepf(0.32f, 0.10f, ny)
              * smoothstepf(0.12f, 0.28f, r2) * smoothstepf(1.24f, 0.96f, r2);
       pad_m = 0.00042f;
+    } else if (is_jaw) {
+      // Bilateral Mandibular Condylar Heads (TMJ articular cartilage!)
+      w_cart = smoothstepf(0.90f, 0.97f, uy) * smoothstepf(0.36f, 0.14f, uz) * smoothstepf(0.15f, 0.50f, ny);
+      pad_m = 0.00032f;
+    } else if (is_hand_mc) {
+      // Distal Metacarpal heads (MCP synovial joint caps)
+      w_cart = smoothstepf(0.16f, 0.05f, uy) * smoothstepf(0.10f, -0.35f, ny);
+      pad_m = 0.00025f;
     }
 
     if (w_cart > 0.01f) {

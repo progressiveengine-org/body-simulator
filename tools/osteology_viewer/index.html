@@ -1145,13 +1145,14 @@
       }
     } else if (vMat > 1.5) {
       // Natural Translucent Pearlescent Hyaline Costal Cartilage (with age-dependent calcific bridging 50-85y)
+      // Cool pearlescent translucent hyaline Costal Cartilage (distinct from warm ivory ribs; calcifies with age!)
       float calcN = fbm3(vRestPos * 62.0);
       float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-      vec3 hyalCol = mix(vec3(0.62, 0.67, 0.68), vec3(0.75, 0.78, 0.77), calcN);
+      vec3 hyalCol = mix(vec3(0.64, 0.72, 0.78), vec3(0.80, 0.86, 0.90), calcN);
       vec3 calcCol = vec3(0.68, 0.60, 0.46);
       baseCol = mix(hyalCol, calcCol, calcMask);
-      rough = mix(0.22, 0.44, calcMask); sss = mix(0.66, 0.34, calcMask);
-      coat = mix(0.62, 0.18, calcMask); coatRough = 0.12; sssTint = vec3(0.76, 0.82, 0.86);
+      rough = mix(0.18, 0.44, calcMask); sss = mix(0.72, 0.34, calcMask);
+      coat = mix(0.74, 0.18, calcMask); coatRough = 0.09; sssTint = mix(vec3(0.74, 0.86, 0.94), vec3(0.96, 0.48, 0.22), calcMask);
     } else if (vMat > 0.5) {
       // Natural Fibrocartilaginous Intervertebral Disc (Anulus fibrosus pearlescent warm-cool grey-ivory -> Bamboo Spine bone!)
       float asOss = (uPathoKind == 6) ? smoothstep(0.10, 0.85, uPathoSev) : 0.0;
@@ -2647,6 +2648,11 @@
     if (n === "CoccyxCo1ToCo4") return { title: "Coccyx (Co1-Co4)", group: "Tailbone", atlasKey: "Coccyx", atlasId: "coccyx", isTooth: false, isJaw: false };
     if (n === "IntervertebralDiscs23") return { title: "Intervertebral Discs (23)", group: "Spinal Fibrocartilage", atlasKey: "ThoracicSpineT1T12", atlasId: "thoracic_t1_t12", isTooth: false, isJaw: false };
     if (n === "Sternum") return { title: "Sternum", group: "Thoracic Cage", atlasKey: "Sternum", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "XiphoidProcess") return { title: "Xiphoid Process (Processus xiphoideus)", group: "Sternum / Thoracic Cage", atlasKey: "Sternum", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "HyalineCostalCartilages20") return { title: "Costal Cartilages (1-10) & Costal Arch", group: "Thoracic Hyaline Cartilage", atlasKey: "ThoracicCage", atlasId: "ribs_true_1_7", isTooth: false, isJaw: false };
+    if (n === "PubicSymphysisFibrocartilage") return { title: "Pubic Symphysis (Discus interpubicus)", group: "Pelvic Fibrocartilage", atlasKey: "PelvisSacrum", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n.startsWith("StyloidProcess")) return { title: "Temporal Styloid Process (Processus styloideus)", group: "Temporal Bone / Cranial Base", atlasKey: "CraniumMandible", atlasId: "temporal", isTooth: false, isJaw: false };
+    if (n.startsWith("HandThumbSesamoids")) return { title: n.endsWith("_L") ? "Left Thumb MCP1 Sesamoids (2)" : "Right Thumb MCP1 Sesamoids (2)", group: "Hand Sesamoid Bones", atlasKey: "HandRight27", atlasId: "hand_27", isTooth: false, isJaw: false };
     if (n.startsWith("Rib")) return { title: n.replace("_", " "), group: "Thoracic Rib", atlasKey: "ThoracicCage", atlasId: "ribs_true_1_7", isTooth: false, isJaw: false };
     if (n.startsWith("MolarFDI46_")) return { title: n.replace("MolarFDI46_", "FDI 46: "), group: "Dental Histology Layer", atlasKey: null, atlasId: null, isTooth: true, isJaw: false };
     if (n.startsWith("OpenEar_") || n.startsWith("Temporal_")) return { title: n.replaceAll("_", " "), group: "Petrous Temporal Micro-Anatomy", atlasKey: "TemporalPetrousMicroRight", atlasId: "temporal_petrous_micro", isTooth: false, isJaw: false };
@@ -4950,7 +4956,7 @@
 
   async function init() {
     try {
-      const vq = "?v=16";
+      const vq = "?v=17";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

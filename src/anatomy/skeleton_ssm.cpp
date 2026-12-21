@@ -772,10 +772,195 @@ ProceduralBoneMesh OsteologySsmModel::evaluate_bone(
   }
   recompute_smooth_normals(out);
   if (pelvis_subpart_filter == 0u) {
+    sculpt_ct_bony_landmarks_and_entheses(out, genome);
+    recompute_smooth_normals(out);
     paint_ct_articular_cartilage(out, genome);
   }
   return out;
 }
+
+namespace {
+
+/// Corrects the slight (~2.6 deg / +13.8 mm left-side-up) supine CT table pelvic roll present
+/// in the raw clinical template so a standing adult has bilaterally level iliac crests, hips,
+/// knees, and BOTH heels + forefeet planted dead flat on the standing floor plane!
+void level_standing_lower_body(ProceduralSkeleton& skel) {
+  auto find_part_mut = [&](const char* name) -> ProceduralBoneMesh* {
+    for (auto& p : skel.parts) {
+      if (p.name == name) return &p;
+    }
+    return nullptr;
+  };
+  auto is_foot_side = [](const std::string& n, const char* suf) {
+    const size_t sl = std::char_traits<char>::length(suf);
+    if (n.size() < sl || n.compare(n.size() - sl, sl, suf) != 0) return false;
+    return starts_with(n, "Cal_") || starts_with(n, "Tal_") || starts_with(n, "Nav_") ||
+           starts_with(n, "Cub_") || starts_with(n, "MedCun_") || starts_with(n, "InterCun_") ||
+           starts_with(n, "LatCun_") || starts_with(n, "Foot");
+  };
+  auto is_leg_side = [&](const std::string& n, const char* suf) {
+    const size_t sl = std::char_traits<char>::length(suf);
+    if (n.size() < sl || n.compare(n.size() - sl, sl, suf) != 0) return false;
+    return starts_with(n, "Femur_") || starts_with(n, "Patella_") ||
+           starts_with(n, "Tibia_") || starts_with(n, "Fibula_") || is_foot_side(n, suf);
+  };
+  auto part_center_min = [](const ProceduralBoneMesh& p) {
+    std::array<float, 6> r{1e9f, 1e9f, 1e9f, -1e9f, -1e9f, -1e9f};
+    double sx = 0, sy = 0, sz = 0;
+    const size_t nv = p.positions.size() / 3u;
+    for (size_t i = 0; i < nv; ++i) {
+      const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
+      r[0] = std::min(r[0], x); r[3] = std::max(r[3], x);
+      r[1] = std::min(r[1], y); r[4] = std::max(r[4], y);
+      r[2] = std::min(r[2], z); r[5] = std::max(r[5], z);
+      sx += x; sy += y; sz += z;
+    }
+    const float inv = (nv > 0u) ? (1.0f / static_cast<float>(nv)) : 1.0f;
+    return std::tuple<float, float, float, std::array<float, 6>>{
+        static_cast<float>(sx * inv), static_cast<float>(sy * inv), static_cast<float>(sz * inv), r};
+  };
+
+  auto* pl = find_part_mut("Pelvis_L");
+  auto* pr = find_part_mut("Pelvis_R");
+  if (!pl || !pr) return;
+
+  const auto [lx, ly, lz, lb] = part_center_min(*pl);
+  const auto [rx, ry, rz, rb] = part_center_min(*pr);
+  (void)lz; (void)rz; (void)lb; (void)rb;
+  const float dx_lr = lx - rx;
+  if (std::fabs(dx_lr) < 0.05f) return;
+
+  // Measure coronal roll from femoral heads (if full skeleton) or pelvic centers (if isolated PelvisSacrum)
+  float roll_rad = 0.0f;
+  const float piv_x = 0.5f * (lx + rx);
+  const float piv_y = 0.5f * (ly + ry);
+  if (auto* fl = find_part_mut("Femur_L"); auto* fr = find_part_mut("Femur_R")) {
+    const auto [flx, fly, flz, flb] = part_center_min(*fl);
+    const auto [frx, fry, frz, frb] = part_center_min(*fr);
+    (void)flz; (void)frz;
+    const float dy_h = flb[4] - frb[4];
+    const float dx_h = std::max(std::fabs(flx - frx), 0.14f);
+    roll_rad = std::clamp(-std::atan2(dy_h, dx_h), -0.070f, 0.070f);
+    (void)fly; (void)fry;
+  } else {
+    roll_rad = std::clamp(-std::atan2(ly - ry, dx_lr), -0.070f, 0.070f);
+  }
+
+  // 1. Un-roll Pelvis_L, Pelvis_R & Sacrum rigidly around pelvic midpoint (keeps SI joints & hip sockets 100% intact!)
+  const float cr = std::cos(roll_rad), sr = std::sin(roll_rad);
+  auto rot_z_part = [&](ProceduralBoneMesh& p, float cx, float cy, float c_ang, float s_ang) {
+    for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+      const float dx = p.positions[i] - cx;
+      const float dy = p.positions[i + 1u] - cy;
+      p.positions[i]      = cx + dx * c_ang - dy * s_ang;
+      p.positions[i + 1u] = cy + dx * s_ang + dy * c_ang;
+    }
+    for (size_t i = 0; i + 2 < p.normals.size(); i += 3u) {
+      const float nx = p.normals[i], ny = p.normals[i + 1u];
+      p.normals[i]      = nx * c_ang - ny * s_ang;
+      p.normals[i + 1u] = nx * s_ang + ny * c_ang;
+    }
+  };
+  rot_z_part(*pl, piv_x, piv_y, cr, sr);
+  rot_z_part(*pr, piv_x, piv_y, cr, sr);
+  if (auto* sac = find_part_mut("Sacrum")) {
+    rot_z_part(*sac, piv_x, piv_y, cr, sr);
+  }
+
+  // 2. Translate each entire lower limb vertically to stay 100% seated inside its newly leveled acetabulum!
+  //    (Vertical shift for hip socket at dx = +-0.095 m is +-dx * sin(roll_rad) -> keeps legs perfectly upright!)
+  for (int side_i = 0; side_i < 2; ++side_i) {
+    const char* suf = (side_i == 0) ? "_L" : "_R";
+    const auto* fem = find_part_mut(side_i == 0 ? "Femur_L" : "Femur_R");
+    if (!fem) continue;
+    const auto [fx, fy, fz, fb] = part_center_min(*fem);
+    (void)fy; (void)fz; (void)fb;
+    const float dx_hip = fx - piv_x;
+    const float dy_hip = dx_hip * sr;  // Exact vertical displacement of that side's acetabulum under rot_z!
+    const float dx_shift = dx_hip * (cr - 1.0f);
+    for (auto& p : skel.parts) {
+      if (is_leg_side(p.name, suf)) {
+        for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+          p.positions[i]      += dx_shift;
+          p.positions[i + 1u] += dy_hip;
+        }
+      }
+    }
+  }
+
+  // 3. Level each foot's sole (exact lowest Calcaneus heel vertex & lowest Forefoot/Sesamoid/Toe vertex)
+  //    dead flat on the standing floor plane around the Talar ankle dome!
+  std::array<float, 2> foot_min_y{1e9f, 1e9f};
+  for (int side_i = 0; side_i < 2; ++side_i) {
+    const char* suf = (side_i == 0) ? "_L" : "_R";
+    const auto* cal = find_part_mut(side_i == 0 ? "Cal_L" : "Cal_R");
+    const auto* tal = find_part_mut(side_i == 0 ? "Tal_L" : "Tal_R");
+    if (!cal || !tal) continue;
+
+    const auto [tcx, tcy, tcz, tb] = part_center_min(*tal);
+    (void)tcx; (void)tb;
+
+    // Exact lowest contact point on heel (Calcaneus)
+    float heel_y = 1e9f, heel_z = tcz - 0.04f;
+    for (size_t i = 0; i + 2 < cal->positions.size(); i += 3u) {
+      if (cal->positions[i + 1u] < heel_y) {
+        heel_y = cal->positions[i + 1u];
+        heel_z = cal->positions[i + 2u];
+      }
+    }
+    // Exact lowest contact point across forefoot (Metatarsals, Sesamoids, Phalanges)
+    float fore_y = 1e9f, fore_z = tcz + 0.11f;
+    for (const auto& p : skel.parts) {
+      if (!is_foot_side(p.name, suf)) continue;
+      if (starts_with(p.name, "Cal_") || starts_with(p.name, "Tal_")) continue;
+      for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+        if (p.positions[i + 1u] < fore_y) {
+          fore_y = p.positions[i + 1u];
+          fore_z = p.positions[i + 2u];
+        }
+      }
+    }
+    if (fore_y > 1e8f) continue;
+
+    const float dz_hf = std::max(fore_z - heel_z, 0.07f);
+    // Exact sagittal ankle pitch around +X so heel contact & forefoot contact sit at identical Y!
+    const float pitch_x = std::clamp(std::atan2(fore_y - heel_y, dz_hf), -0.22f, 0.22f);
+    const float cp = std::cos(pitch_x), sp = std::sin(pitch_x);
+    for (auto& p : skel.parts) {
+      if (!is_foot_side(p.name, suf)) continue;
+      for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+        const float dy = p.positions[i + 1u] - tcy;
+        const float dz = p.positions[i + 2u] - tcz;
+        p.positions[i + 1u] = tcy + dy * cp - dz * sp;
+        p.positions[i + 2u] = tcz + dy * sp + dz * cp;
+        foot_min_y[side_i] = std::min(foot_min_y[side_i], p.positions[i + 1u]);
+      }
+      for (size_t i = 0; i + 2 < p.normals.size(); i += 3u) {
+        const float ny = p.normals[i + 1u], nz = p.normals[i + 2u];
+        p.normals[i + 1u] = ny * cp - nz * sp;
+        p.normals[i + 2u] = ny * sp + nz * cp;
+      }
+    }
+  }
+
+  // 4. Eliminate any tiny residual < 6 mm bilateral sole height difference so BOTH feet touch y = 0.000 identically!
+  if (foot_min_y[0] < 1e8f && foot_min_y[1] < 1e8f) {
+    const float target_y = std::min(foot_min_y[0], foot_min_y[1]);
+    for (int side_i = 0; side_i < 2; ++side_i) {
+      const float rem = target_y - foot_min_y[side_i];
+      if (std::fabs(rem) > 0.0002f && std::fabs(rem) < 0.012f) {
+        const char* suf = (side_i == 0) ? "_L" : "_R";
+        for (auto& p : skel.parts) {
+          if (is_leg_side(p.name, suf)) {
+            for (size_t i = 1; i < p.positions.size(); i += 3u) p.positions[i] += rem;
+          }
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
 
 ProceduralSkeleton OsteologySsmModel::evaluate_region(
     BoneIsolationTarget target, const BodyGenome& genome, const OsteologyDimorphismProfile& dim,
@@ -841,6 +1026,7 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
     case BoneIsolationTarget::IschiumRight:     add_named("Pelvis_R", 3u); break;
     case BoneIsolationTarget::PelvisSacrum: {
       add_named("Pelvis_L"); add_named("Pelvis_R"); add_named("Sacrum");
+      level_standing_lower_body(skel);
       const auto* pl = find_part("Pelvis_L");
       const auto* pr = find_part("Pelvis_R");
       const auto* sac = find_part("Sacrum");
@@ -865,7 +1051,14 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       append_lumbar_micro_neurovascular(skel, genome);
       break;
     }
-    case BoneIsolationTarget::Sternum:          add_named("Sternum"); break;
+    case BoneIsolationTarget::Sternum: {
+      add_named("Sternum");
+      if (const auto* st = find_part("Sternum")) {
+        auto xiph = build_ct_anchored_xiphoid(*st, genome);
+        if (!xiph.indices.empty()) skel.parts.push_back(std::move(xiph));
+      }
+      break;
+    }
     case BoneIsolationTarget::ThoracicCage: {
       add_named("Sternum");
       add_prefix_suffix("Rib", "_L");
@@ -874,6 +1067,9 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       const auto bmap = build_map();
       auto cc = build_ct_anchored_costal_cartilages(bmap, genome);
       auto td = build_ct_anchored_intervertebral_discs(bmap, genome);
+      ProceduralBoneMesh xiph;
+      if (const auto* st = find_part("Sternum")) xiph = build_ct_anchored_xiphoid(*st, genome);
+      if (!xiph.indices.empty()) skel.parts.push_back(std::move(xiph));
       if (!cc.indices.empty()) skel.parts.push_back(std::move(cc));
       if (!td.indices.empty()) skel.parts.push_back(std::move(td));
       break;
@@ -886,12 +1082,14 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       auto lower_t = build_ct_anchored_teeth(hd, jw, genome, false, true);
       auto upper_r = build_ct_anchored_tooth_roots(hd, jw, genome, true, false);
       auto lower_r = build_ct_anchored_tooth_roots(hd, jw, genome, false, true);
+      ProceduralBoneMesh styloids = hd ? build_ct_anchored_styloid_processes(*hd, genome, false) : ProceduralBoneMesh{};
       std::vector<ProceduralBoneMesh> oss;
       if (hd) oss = build_auditory_ossicles_6(hd, genome, false);
       if (!upper_t.indices.empty()) skel.parts.push_back(std::move(upper_t));
       if (!lower_t.indices.empty()) skel.parts.push_back(std::move(lower_t));
       if (!upper_r.indices.empty()) skel.parts.push_back(std::move(upper_r));
       if (!lower_r.indices.empty()) skel.parts.push_back(std::move(lower_r));
+      if (!styloids.indices.empty()) skel.parts.push_back(std::move(styloids));
       for (auto& om : oss) skel.parts.push_back(std::move(om));
       break;
     }
@@ -1017,9 +1215,13 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
     case BoneIsolationTarget::ForearmRight:
       add_named("Radius_R"); add_named("Ulna_R");
       break;
-    case BoneIsolationTarget::HandRight27:
+    case BoneIsolationTarget::HandRight27: {
       add_prefix_suffix("Hand", "_R");
+      const auto bmap = build_map();
+      auto tses = build_ct_anchored_thumb_sesamoids(bmap, genome, false);
+      if (!tses.indices.empty()) skel.parts.push_back(std::move(tses));
       break;
+    }
     case BoneIsolationTarget::FemurRight: {
       add_named("Femur_R");
       if (const auto* fm = find_part("Femur_R")) {
@@ -1106,6 +1308,15 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     }
     skel.parts.push_back(std::move(m));
   }
+  // Level raw supine CT coronal pelvic/left-leg roll & plant BOTH heels + forefeet flat on y=0!
+  level_standing_lower_body(skel);
+  min_y = 1e9f; max_y = -1e9f;
+  for (const auto& p : skel.parts) {
+    for (size_t v = 1; v < p.positions.size(); v += 3u) {
+      min_y = std::min(min_y, p.positions[v]);
+      max_y = std::max(max_y, p.positions[v]);
+    }
+  }
   if (include_complementary_soft_structures) {
     std::unordered_map<std::string, const ProceduralBoneMesh*> bmap;
     bmap.reserve(skel.parts.size());
@@ -1121,6 +1332,7 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
       extras.push_back(build_ct_anchored_teeth(hd, jw, genome, false, true));
       extras.push_back(build_ct_anchored_tooth_roots(hd, jw, genome, true, false));
       extras.push_back(build_ct_anchored_tooth_roots(hd, jw, genome, false, true));
+      extras.push_back(build_ct_anchored_styloid_processes(*hd, genome, false));
       // Add the 6 real 125 um OpenEar middle-ear auditory ossicles (Malleus, Incus, Stapes L & R)
       auto oss = build_auditory_ossicles_6(hd, genome, false);
       for (auto& om : oss) extras.push_back(std::move(om));
@@ -1130,8 +1342,13 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
         extras.push_back(std::move(skull21[si]));
       }
     }
+    if (const auto* st = get_p("Sternum")) {
+      extras.push_back(build_ct_anchored_xiphoid(*st, genome));
+    }
     extras.push_back(build_ct_anchored_costal_cartilages(bmap, genome));
     extras.push_back(build_ct_anchored_intervertebral_discs(bmap, genome));
+    extras.push_back(build_ct_anchored_thumb_sesamoids(bmap, genome, true));
+    extras.push_back(build_ct_anchored_thumb_sesamoids(bmap, genome, false));
     if (const auto* pl = get_p("Pelvis_L"); const auto* pr = get_p("Pelvis_R")) {
       extras.push_back(build_ct_anchored_pubic_symphysis(*pl, *pr, genome));
     }

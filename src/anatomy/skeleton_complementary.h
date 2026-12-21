@@ -37,11 +37,33 @@ namespace bs::anatomy {
     const ProceduralBoneMesh* ct_head, const ProceduralBoneMesh* ct_jaw,
     const BodyGenome& genome, bool upper_arch, bool lower_arch);
 
-/// Paints smooth pearlescent hyaline articular cartilage (`BoneMaterialKind::ArticularCartilage`)
-/// onto synovial joint surfaces (femoral head excluding fovea capitis, femoral condyles/trochlea,
-/// humeral head/trochlea, tibial plateau/plafond, glenoid cavity, acetabular lunate, patellar facet)
-/// using per-vertex `vertex_material` with age- and osteoarthritis-modulated cartilage thickness.
+/// Sculpts physical Wolff's-Law bony landmarks, crests, foramina, and rough/sharp muscle entheses
+/// smoothed away by ~1.2 mm clinical CT (Linea aspera, Anterior tibial crest, Tibial/Deltoid/Radial
+/// tuberosities, Intertubercular groove, Ischial spine, ASIS/AIIS, Mental spines, Mental/Orbital
+/// foramina, Alveolar juga, Sternal angle synchondrosis, and flared distal phalangeal ungual tufts).
+void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyGenome& genome);
+
+/// Paints smooth pearlescent hyaline articular cartilage (`vertex_material` weight 100..200)
+/// onto all major/medium synovial joint surfaces (Femur, Humerus, Radius, Ulna, Scapula, Clavicle,
+/// Sternum, Tibia, Fibula, Talus, Calcaneus, Pelvis, Patella, Mandible TMJ, Metacarpals)
+/// with age- and osteoarthritis-modulated cartilage thickness.
 void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& genome);
+
+/// Builds the adult Xiphoid Process (Processus xiphoideus) anchored to the inferior xiphisternal
+/// junction of CT Sternum, transitioning physiologically from hyaline cartilage (18-38y) to ossified bone (45-85y).
+[[nodiscard]] ProceduralBoneMesh build_ct_anchored_xiphoid(
+    const ProceduralBoneMesh& ct_sternum, const BodyGenome& genome);
+
+/// Builds bilateral slender needle-like Temporal Styloid Processes (Processus styloideus, ~26-29 mm)
+/// anchored beneath the petrous tympanic plate of CT Head (anteromedial to the mastoid processes).
+[[nodiscard]] ProceduralBoneMesh build_ct_anchored_styloid_processes(
+    const ProceduralBoneMesh& ct_head, const BodyGenome& genome, bool right_only = false);
+
+/// Builds the 2 constant palmar Thumb MCP1 Sesamoid Bones for one hand (Ossa sesamoidea pollicis, radial & ulnar,
+/// present in ~99.8% of adults) anchored to CT HandMeta1 / HandProxP1 (separate L/R parts for exact hand rigging!).
+[[nodiscard]] ProceduralBoneMesh build_ct_anchored_thumb_sesamoids(
+    const std::unordered_map<std::string, const ProceduralBoneMesh*>& ct_bones,
+    const BodyGenome& genome, bool left_side);
 
 /// Builds all 20 hyaline costal cartilages (Rib1..10 L/R -> Sternum + costal arch) anchored to live CT thorax.
 [[nodiscard]] ProceduralBoneMesh build_ct_anchored_costal_cartilages(

@@ -96,7 +96,7 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
   if (n == "L1" || n == "L2" || n == "L3" || n == "L4" || n == "L5") {
     return RigJointId::Lumbar;
   }
-  if (n == "Sternum" || n == "HyalineCostalCartilages20" || starts_with(n, "Rib") ||
+  if (n == "Sternum" || n == "XiphoidProcess" || n == "HyalineCostalCartilages20" || starts_with(n, "Rib") ||
       (n.size() >= 2 && n[0] == 'T' && n[1] >= '0' && n[1] <= '9')) {
     return RigJointId::Thorax;
   }
@@ -104,6 +104,7 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
     return RigJointId::Cervical;
   }
   if (n == "Head" || n == "UpperDentition16" || n == "UpperToothRoots16" || n == "PermanentDentition32" ||
+      starts_with(n, "StyloidProcess") ||
       n == "FrontalBone" || starts_with(n, "Parietal_") || starts_with(n, "Temporal_") ||
       n == "OccipitalBone" || n == "SphenoidBone" || n == "EthmoidBone" ||
       starts_with(n, "Maxilla_") || starts_with(n, "Zygomatic_") || starts_with(n, "Nasal_") ||
