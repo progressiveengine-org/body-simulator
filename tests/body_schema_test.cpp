@@ -16,8 +16,12 @@
   } while (false)
 
 int main() {
-  // 1. Default healthy white European adult baseline validates cleanly.
+  // 1. Default healthy young adult female baseline validates cleanly (23y <= 25y pre-symphysis stiffening, 1.74m, blue eyes).
   bs::BodyGenome baseline{};
+  BS_REQUIRE(baseline.sex == bs::BiologicalSex::Female);
+  BS_REQUIRE(baseline.age_years == 23.0 && baseline.age_years <= 25.0);
+  BS_REQUIRE(std::abs(baseline.height_m - 1.74) < 1e-6);
+  BS_REQUIRE(baseline.iris_color == bs::IrisColorPreset::Blue);
   BS_REQUIRE(baseline.ancestry == bs::AncestryCluster::NorthernNortheasternEuropean);
   BS_REQUIRE(bs::validate_body_genome(baseline).empty());
 
@@ -30,11 +34,27 @@ int main() {
   invalid_over_max.age_years = 96.0;
   BS_REQUIRE(!bs::validate_body_genome(invalid_over_max).empty());
 
-  // 3. Three-state garment presentation, white knee-length skirt default, footwear biomechanics & edition rules.
+  // 3. Three-state garment presentation, white knee-length pleated skirt, EverydaySneakers default,
+  //    independent per-foot footwear & auto-removal with outerwear.
   BS_REQUIRE(baseline.garment_style.skirt_length == bs::SkirtLengthPreset::KneeLength);
   BS_REQUIRE(baseline.garment_style.skirt_style == bs::SkirtStylePreset::KnifePleated);
   BS_REQUIRE(baseline.garment_style.skirt_pleat_count == 28u);
+  BS_REQUIRE(baseline.garment_style.footwear == bs::FootwearPreset::EverydaySneakers);
+  BS_REQUIRE(baseline.garment_style.auto_remove_footwear_with_outerwear);
   BS_REQUIRE(baseline.garment_style.base_albedo_rgb[0] > 0.90f && baseline.garment_style.base_albedo_rgb[2] > 0.89f);
+  // Without outerwear (Unclothed / UnderwearOnly), auto_remove_footwear_with_outerwear yields Barefoot on both feet.
+  BS_REQUIRE(bs::resolve_effective_footwear(baseline, true) == bs::FootwearPreset::Barefoot);
+  BS_REQUIRE(bs::resolve_effective_footwear(baseline, false) == bs::FootwearPreset::Barefoot);
+  // With outerwear, default sneakers are worn; single-shoe removal and mismatched L/R footwear both work independently.
+  bs::BodyGenome clothed_sneakers = baseline;
+  clothed_sneakers.clothing = bs::ClothingPreset::CasualTshirtSkirt;
+  clothed_sneakers.garment_presentation = bs::GarmentPresentationMode::ClothedVisible;
+  BS_REQUIRE(bs::resolve_effective_footwear(clothed_sneakers, true) == bs::FootwearPreset::EverydaySneakers);
+  BS_REQUIRE(bs::resolve_effective_footwear(clothed_sneakers, false) == bs::FootwearPreset::EverydaySneakers);
+  clothed_sneakers.garment_style.footwear_left = bs::FootwearPreset::Barefoot;
+  clothed_sneakers.garment_style.footwear_right = bs::FootwearPreset::LaceUpBoots;
+  BS_REQUIRE(bs::resolve_effective_footwear(clothed_sneakers, true) == bs::FootwearPreset::Barefoot);
+  BS_REQUIRE(bs::resolve_effective_footwear(clothed_sneakers, false) == bs::FootwearPreset::LaceUpBoots);
   const auto boots = bs::make_footwear_style(bs::FootwearPreset::LaceUpBoots);
   BS_REQUIRE(boots.sole_stack_height_mm >= 30.0 && boots.heel_to_toe_drop_mm >= 10.0 && boots.ankle_collar_height_mm >= 140.0);
 

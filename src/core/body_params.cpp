@@ -30,6 +30,8 @@ double resolve_garment_layer_opacity(
 GarmentStyleSpec make_footwear_style(FootwearPreset preset) noexcept {
   GarmentStyleSpec spec{};
   spec.footwear = preset;
+  spec.footwear_left = preset;
+  spec.footwear_right = preset;
   switch (preset) {
     case FootwearPreset::Barefoot:
       spec.sole_stack_height_mm = 0.0;
@@ -63,6 +65,15 @@ GarmentStyleSpec make_footwear_style(FootwearPreset preset) noexcept {
       break;
   }
   return spec;
+}
+
+FootwearPreset resolve_effective_footwear(const BodyGenome& genome, bool is_left_foot) noexcept {
+  const bool has_outerwear =
+      (genome.clothing != ClothingPreset::Unclothed && genome.clothing != ClothingPreset::UnderwearOnly);
+  if (!has_outerwear && genome.garment_style.auto_remove_footwear_with_outerwear) {
+    return FootwearPreset::Barefoot;
+  }
+  return is_left_foot ? genome.garment_style.footwear_left : genome.garment_style.footwear_right;
 }
 
 std::string_view validate_body_genome(const BodyGenome& g) noexcept {

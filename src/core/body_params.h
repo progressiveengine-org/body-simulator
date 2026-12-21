@@ -86,11 +86,25 @@ struct GarmentStyleSpec {
   SkirtStylePreset skirt_style = SkirtStylePreset::KnifePleated;
   uint16_t skirt_pleat_count = 28u;         // Number of knife/box pleats around waistband
   double pleat_crease_retention = 0.95;     // [0.0, 1.0] dihedral rest-angle sharpness (relaxes with wetting/sitting)
-  FootwearPreset footwear = FootwearPreset::Barefoot;
-  double sole_stack_height_mm = 0.0;        // 0 mm barefoot; ~24-35 mm boots/sneakers
-  double heel_to_toe_drop_mm = 0.0;         // Elevates calcaneus relative to forefoot (modulates Achilles & posture)
+  FootwearPreset footwear = FootwearPreset::EverydaySneakers;
+  FootwearPreset footwear_left = FootwearPreset::EverydaySneakers;   // Independent left foot shoe/barefoot config
+  FootwearPreset footwear_right = FootwearPreset::EverydaySneakers;  // Independent right foot shoe/barefoot config
+  bool auto_remove_footwear_with_outerwear = true;  // Taking off outer clothing removes shoes unless explicitly overridden
+  double sole_stack_height_mm = 24.0;       // 0 mm barefoot; ~24 mm everyday sneakers; ~32 mm boots
+  double heel_to_toe_drop_mm = 8.0;         // Elevates calcaneus relative to forefoot (modulates Achilles & posture)
   double toe_box_width_factor = 1.0;        // <1.0 narrow constricting toe box; >=1.0 anatomical wide toe box
-  double ankle_collar_height_mm = 0.0;      // 0 mm barefoot/low sneaker; ~120-180 mm lace-up boots
+  double ankle_collar_height_mm = 45.0;     // 0 mm barefoot; ~45 mm everyday sneakers; ~155 mm lace-up boots
+};
+
+enum class IrisColorPreset : uint8_t {
+  Blue = 0,       // Default baseline (low anterior stromal melanin -> Rayleigh blue scattering)
+  GreyBlue = 1,
+  Green = 2,
+  Hazel = 3,
+  Amber = 4,
+  LightBrown = 5,
+  DarkBrown = 6,
+  CustomHeterochromia = 7,
 };
 
 enum class HairCurlClass : uint8_t {
@@ -135,13 +149,18 @@ struct PhysiologicalState {
 };
 
 /// Complete parametric specification of one adult human instance (ages 18-95).
+/// Default baseline: healthy 23y adult Female, 1.74 m, blue eyes, Northern/Northeastern European
+/// (prior to age-related pubic symphysis stiffening/ossification), standing pose, EverydaySneakers
+/// when clothed (automatically removed with outerwear unless overridden per-foot).
 struct BodyGenome {
-  double age_years = 28.0;
+  double age_years = 23.0;
   double height_m = 1.74;
   BiologicalSex sex = BiologicalSex::Female;
   AncestryCluster ancestry = AncestryCluster::NorthernNortheasternEuropean;
   double skeletal_frame_scale = 1.0;         // [0.80, 1.25] relative biacromial/pelvic frame width
   double skin_melanin_fraction = 0.04;       // Epidermal melanosome fraction [0.01, 0.43]
+  IrisColorPreset iris_color = IrisColorPreset::Blue;
+  double iris_stromal_melanin = 0.06;        // [0.01, 1.0] low melanin -> Rayleigh-scattered blue eyes
   HairCurlClass hair_curl = HairCurlClass::Type1B;
   double hair_follicle_density_cm2 = 82.0;
   double eyelash_length_mm = 9.5;
@@ -176,6 +195,11 @@ struct BodyGenome {
 
 /// Returns physiologically calibrated default Footwear/GarmentStyleSpec metrics for a given FootwearPreset.
 [[nodiscard]] GarmentStyleSpec make_footwear_style(FootwearPreset preset) noexcept;
+
+/// Resolves active footwear for left or right foot independently, honoring
+/// `auto_remove_footwear_with_outerwear` when outer clothing is removed while allowing single-shoe
+/// removal or mismatched left/right footwear overrides.
+[[nodiscard]] FootwearPreset resolve_effective_footwear(const BodyGenome& genome, bool is_left_foot) noexcept;
 
 /// Validates all hard biological, physical, and edition invariants on a BodyGenome.
 /// Returns empty string_view when valid, or an English diagnostic reason otherwise.
