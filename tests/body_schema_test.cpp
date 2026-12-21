@@ -32,6 +32,8 @@ int main() {
 
   // 3. Three-state garment presentation, white knee-length skirt default, footwear biomechanics & edition rules.
   BS_REQUIRE(baseline.garment_style.skirt_length == bs::SkirtLengthPreset::KneeLength);
+  BS_REQUIRE(baseline.garment_style.skirt_style == bs::SkirtStylePreset::KnifePleated);
+  BS_REQUIRE(baseline.garment_style.skirt_pleat_count == 28u);
   BS_REQUIRE(baseline.garment_style.base_albedo_rgb[0] > 0.90f && baseline.garment_style.base_albedo_rgb[2] > 0.89f);
   const auto boots = bs::make_footwear_style(bs::FootwearPreset::LaceUpBoots);
   BS_REQUIRE(boots.sole_stack_height_mm >= 30.0 && boots.heel_to_toe_drop_mm >= 10.0 && boots.ankle_collar_height_mm >= 140.0);

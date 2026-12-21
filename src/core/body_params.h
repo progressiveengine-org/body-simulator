@@ -60,6 +60,15 @@ enum class SkirtLengthPreset : uint8_t {
   AnkleLength = 3,
 };
 
+/// Skirt structural geometry & crease physics preset (default prototype baseline: KnifePleated).
+enum class SkirtStylePreset : uint8_t {
+  KnifePleated = 0,  // Default: sharp alternating mountain/valley XPBD dihedral rest-angle pleats
+  BoxPleated = 1,
+  AccordionPleated = 2,
+  ALineSmooth = 3,
+  PencilFitted = 4,
+};
+
 /// Biomechanical footwear presets (Barefoot for home/clinic; Boots/Sneakers for outdoor/work).
 enum class FootwearPreset : uint8_t {
   Barefoot = 0,          // Default indoors / home / clinical examination
@@ -74,6 +83,9 @@ enum class FootwearPreset : uint8_t {
 struct GarmentStyleSpec {
   std::array<float, 3> base_albedo_rgb{0.92f, 0.92f, 0.91f};  // Prototype white baseline for testing & stain clarity
   SkirtLengthPreset skirt_length = SkirtLengthPreset::KneeLength;
+  SkirtStylePreset skirt_style = SkirtStylePreset::KnifePleated;
+  uint16_t skirt_pleat_count = 28u;         // Number of knife/box pleats around waistband
+  double pleat_crease_retention = 0.95;     // [0.0, 1.0] dihedral rest-angle sharpness (relaxes with wetting/sitting)
   FootwearPreset footwear = FootwearPreset::Barefoot;
   double sole_stack_height_mm = 0.0;        // 0 mm barefoot; ~24-35 mm boots/sneakers
   double heel_to_toe_drop_mm = 0.0;         // Elevates calcaneus relative to forefoot (modulates Achilles & posture)
