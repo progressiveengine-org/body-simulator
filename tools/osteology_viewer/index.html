@@ -20,12 +20,12 @@
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; overflow: hidden; }
-  .app { display: grid; grid-template-columns: 265px 1fr 315px; grid-template-rows: 52px 1fr; height: 100vh; }
+  .app { display: grid; grid-template-columns: 248px 1fr 300px; grid-template-rows: 52px 1fr; height: 100vh; }
   header {
     grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
-    padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 10px;
+    padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 8px; overflow: hidden;
   }
-  header h1 { font-size: 14px; font-weight: 700; letter-spacing: 0.02em; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  header h1 { font-size: 13.5px; font-weight: 700; letter-spacing: 0.01em; display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; overflow: hidden; }
   .pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: #16332a; color: var(--green); border: 1px solid #266048; }
   .pill-warm { background: #2d2418; color: var(--warm); border-color: #544126; }
   .toolbar-top { display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: nowrap; }
@@ -477,22 +477,27 @@
     return out;
   }
 
+  function readU16Slice(buf, byteOff, count) {
+    if ((byteOff & 1) === 0) return new Uint16Array(buf, byteOff, count);
+    return new Uint16Array(buf.slice(byteOff, byteOff + count * 2));
+  }
+
   function decodeGpuMesh(rec) {
     if (state.meshCache.has(rec.key)) return state.meshCache.get(rec.key);
     const nv = rec.num_verts, ni = rec.num_indices;
     const dv = state.meshBin;
     let off = rec.byte_offset;
 
-    const qposF = new Uint16Array(dv, off, nv * 3); off += nv * 6;
+    const qposF = readU16Slice(dv, off, nv * 3); off += nv * 6;
     const qnormF = new Int8Array(dv, off, nv * 3); off += nv * 3;
     const posF = unpackPos(qposF, rec.bmin_f, rec.bmax_f, nv);
     const normF = unpackNorm(qnormF, nv);
 
     let posM = posF, normM = normF, posAge = posF;
     if (rec.morphable) {
-      const qposM = new Uint16Array(dv, off, nv * 3); off += nv * 6;
+      const qposM = readU16Slice(dv, off, nv * 3); off += nv * 6;
       const qnormM = new Int8Array(dv, off, nv * 3); off += nv * 3;
-      const qposA = new Uint16Array(dv, off, nv * 3); off += nv * 6;
+      const qposA = readU16Slice(dv, off, nv * 3); off += nv * 6;
       posM = unpackPos(qposM, rec.bmin_m, rec.bmax_m, nv);
       normM = unpackNorm(qnormM, nv);
       posAge = unpackPos(qposA, rec.bmin_age, rec.bmax_age, nv);
@@ -673,7 +678,7 @@
   }
 
   function drawInstance(m, mvp, camPos, offsetX, sexMorph, ageMorph, sliceY) {
-    const s = m.normScale * (state.sexMode === "compare" ? 0.78 : 1.0);
+    const s = m.normScale * (state.sexMode === "compare" ? 0.68 : 1.0);
     const model = mat4ScaleTranslate(s, -m.center[0] * s + offsetX, -m.center[1] * s, -m.center[2] * s);
     gl.uniformMatrix4fv(loc.uMvp, false, mvp);
     gl.uniformMatrix4fv(loc.uModel, false, model);
@@ -709,7 +714,7 @@
 
       const m = state.activeMesh;
       const aspect = canvas.width / Math.max(1, canvas.height);
-      const compareBoost = state.sexMode === "compare" ? 1.25 : 1.0;
+      const compareBoost = state.sexMode === "compare" ? 1.55 : 1.0;
       const effDist = (state.dist * compareBoost) / Math.min(1.0, aspect * 0.94);
       const cx = Math.cos(state.pitch) * Math.sin(state.yaw) * effDist + state.panX;
       const cy = Math.sin(state.pitch) * effDist + state.panY;
@@ -727,8 +732,8 @@
 
       gl.useProgram(prog);
       if (state.sexMode === "compare") {
-        drawInstance(m, mvp, [cx, cy, cz], -0.78, 0.0, ageMorph, sliceY);
-        drawInstance(m, mvp, [cx, cy, cz],  0.78, 1.0, ageMorph, sliceY);
+        drawInstance(m, mvp, [cx, cy, cz], -0.68, 0.0, ageMorph, sliceY);
+        drawInstance(m, mvp, [cx, cy, cz],  0.68, 1.0, ageMorph, sliceY);
       } else {
         drawInstance(m, mvp, [cx, cy, cz], 0.0, state.sexMorph, ageMorph, sliceY);
       }
