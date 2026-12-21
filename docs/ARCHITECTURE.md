@@ -145,6 +145,19 @@ To simulate systemic conditions mechanistically rather than with ad-hoc visual m
 - **Clinical Surface & Pathology Reference**: Strictly verified adult (18+), explicitly licensed/open-access peer-reviewed clinical literature and medical dermatology/anatomy atlases (stored privately in the Google Drive vault, never committed to public Git).
 - **Synthetic Likeness Disclaimer**: All generated human models are purely procedural, statistical, and anatomical simulations. Any resemblance to real individuals, living or deceased, is purely coincidental.
 
+### 3.9 Unified Two-Way Scene Physics: Garments, Articulated Chains, Props & Environment
+Nothing in the scene is "plastic" or decoupled from physics. Every body, garment, accessory, surgical instrument, and environmental prop executes inside the **same unified two-way constraint solver (`pe_physics`)**:
+
+1. **Anisotropic Woven & Knitted Garments (Skirts, Shirts, Pants, Underwear, Surgical Drapes)**:
+   - Simulated via anisotropic XPBD / thin-shell finite elements with distinct warp, weft, shear, and isometric bending stiffness plus aerodynamic drag/lift (distinguishing silk, cotton, denim, knitwear, and elastic bands).
+   - **Two-Way Soft-Tissue & Fluid Coupling**: Elastic waistbands, straps, and tight garments exert true contact pressure that indents skin and subcutaneous fat (feeding Section 3.5 friction/chafing/pressure metrics). Sweat and external fluids (Section 3.6) soak into fabric, dynamically increasing cloth mass, darkening albedo, and creating wet-fabric adhesion to skin.
+   - In `CENSORED` builds, structurally non-removable undergarments still simulate realistic fabric stretch, micro-wrinkling, and soft-tissue compression while remaining topologically locked.
+2. **Articulated Rigid Accessories, Chains & Props (Skirt Chains, Buckles, Tools, Conveyors)**:
+   - Decorative chains (e.g., metallic chains attached to garments), clasps, zippers, furniture, factory boxes, and surgical instruments are simulated as **articulated rigid bodies** (`LOD0`: link-by-link rigid bodies with XPBD joint/contact constraints and continuous collision detection / IPC barriers so links never tunnel through thin cloth or skin; `LOD1/LOD2`: Cosserat-rod dynamics with instanced link geometry for dense crowds).
+   - **True Mass-Momentum Exchange**: Real metallic density causes chains to swing with body motion, sag and pull on garment eyelets, collide against pleated fabric and limbs, and float naturally under `0-G` microgravity.
+3. **Universal Progressive Engine Benefit**:
+   - Because soft bodies, garments, Cosserat hair/cables, articulated chains/props, and fluids share one unified contact graph in `pe_physics`, the entire solver stays 100% reusable across DriveSim and any future Progressive Engine application.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence

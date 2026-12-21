@@ -27,7 +27,26 @@ Google Drive:/body-simulator-vault/
 └── paywall_acquired/                  # Strictly private user-purchased papers/textbooks (never public Git)
 ```
 
-## 2. Two Complementary Sync Paths
+## 2. Rolling Local-Buffer & Bundle-Flush Strategy (Low Local Disk + Zero Rate Limits)
+
+On workstations with limited free disk (e.g., ~7 GiB free) and shared Drive API per-minute query limits:
+1. Harvest and chunk papers locally inside `vault_staging/papers/` while keeping local usage safely below **3.5 GiB** (preserving `>= 2.5-3.5 GiB` free headroom).
+2. Run `tools/harvest/buffer_flush_gdrive.py` to pack the staged batch into **one deterministic `.tar.gz` bundle** (`bs_<wave>_<timestamp>.tar.gz`) and upload it with a **single** `gdrive mutate upload` call (avoiding thousands of small Drive API calls).
+3. Record `(bundle_name, gdrive_file_id, sha256, members)` inside `research/manifests/vault_bundles.jsonl` (Git-tracked).
+4. Once `gdrive readonly info` confirms exact byte-size match on Google Drive, pass `--evict-after-verify` to reclaim the local 7 GiB buffer immediately while retaining full provenance, SQLite metadata, and extracted parameter tables locally.
+
+```bash
+# Pack, upload to Drive bundles/ folder, verify size, and reclaim local disk buffer:
+python3 tools/harvest/buffer_flush_gdrive.py \
+  --repo-root . \
+  --label wave01 \
+  --bundles-folder-id "<BUNDLES_FOLDER_ID>" \
+  --snapshots-folder-id "<SNAPSHOTS_FOLDER_ID>" \
+  --upload-sqlite \
+  --evict-after-verify
+```
+
+## 3. Two Complementary Sync Paths
 
 ### A. Interactive Sync inside Antigravity (`Google Drive` Official Plugin)
 - Install the official **Google Drive** plugin (`antigravity-plugins-official/plugin/gdrive`) from the Marketplace card.

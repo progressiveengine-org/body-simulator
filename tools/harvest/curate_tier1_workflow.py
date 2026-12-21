@@ -15,7 +15,8 @@ import unicodedata
 
 REPO = pathlib.Path("/home/user/.gemini/antigravity/scratch/body-simulator")
 VAULT_PAPERS = REPO / "vault_staging" / "papers"
-OUT_PATH = REPO / "research" / "extracted" / "tier1_curated_parameters.json"
+OUT_NAME = (args.get("output_filename") if isinstance(args, dict) else None) or "tier1_curated_parameters.json"
+OUT_PATH = REPO / "research" / "extracted" / OUT_NAME
 
 STATIC_PREFIX = (
     "You are a precision biomedical & biomechanics data curator for Body Simulator "

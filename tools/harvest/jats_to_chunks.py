@@ -138,14 +138,60 @@ def write_chunks(xml_path: Path, max_chunk_bytes: int = 24_000) -> dict:
     return manifest
 
 
+def write_bioc_chunks(bioc_path: Path, max_chunk_bytes: int = 24_000) -> dict:
+    payload = json.loads(bioc_path.read_text(encoding="utf-8"))
+    title = clean_ws(payload.get("title") or bioc_path.parent.name)
+    ids = {
+        "pmid": str(payload.get("pmid") or ""),
+        "pmc": str(payload.get("pmcid") or ""),
+        "doi": str(payload.get("doi") or ""),
+    }
+    full_text = str(payload.get("full_text") or "").strip()
+    paras = [p.strip() for p in full_text.split("\n") if p.strip()]
+    header = f"# {title}\nIDs: {json.dumps(ids)}\n"
+    blocks = [header, *paras]
+
+    out_dir = bioc_path.parent / "chunks"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    chunks: List[str] = []
+    buf: List[str] = []
+    buf_bytes = 0
+    for blk in blocks:
+        bsize = len(blk.encode("utf-8"))
+        if buf and buf_bytes + bsize > max_chunk_bytes:
+            chunks.append("\n\n".join(buf))
+            buf = [blk]
+            buf_bytes = bsize
+        else:
+            buf.append(blk)
+            buf_bytes += bsize
+    if buf:
+        chunks.append("\n\n".join(buf))
+
+    chunk_files = []
+    for idx, content in enumerate(chunks, start=1):
+        cpath = out_dir / f"chunk_{idx:03d}.md"
+        cpath.write_text(content, encoding="utf-8")
+        chunk_files.append({
+            "chunk_index": idx,
+            "path": str(cpath),
+            "bytes": len(content.encode("utf-8")),
+        })
+
+    manifest = {"title": title, "ids": ids, "source_bioc": str(bioc_path), "chunk_count": len(chunk_files), "chunks": chunk_files}
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Chunk downloaded JATS XML papers into <=24KB Markdown.")
+    parser = argparse.ArgumentParser(description="Chunk downloaded JATS XML and BioC JSON papers into <=24KB Markdown.")
     parser.add_argument("--vault-dir", required=True, help="Path to vault_staging/papers directory")
     parser.add_argument("--max-bytes", type=int, default=24_000, help="Max UTF-8 bytes per chunk")
     args = parser.parse_args()
 
     root = Path(args.vault_dir).resolve()
     xmls = sorted(root.rglob("main.xml"))
+    biocs = sorted(root.rglob("main.bioc.json"))
     total_chunks = 0
     ok = 0
     for xp in xmls:
@@ -155,8 +201,15 @@ def main() -> int:
             total_chunks += m["chunk_count"]
         except Exception as exc:
             print(f"WARN failed to parse {xp}: {exc}", file=sys.stderr)
+    for bp in biocs:
+        try:
+            m = write_bioc_chunks(bp, max_chunk_bytes=args.max_bytes)
+            ok += 1
+            total_chunks += m["chunk_count"]
+        except Exception as exc:
+            print(f"WARN failed to parse {bp}: {exc}", file=sys.stderr)
 
-    print(json.dumps({"xml_files_processed": ok, "total_chunks": total_chunks}))
+    print(json.dumps({"articles_chunked": ok, "xml_files": len(xmls), "bioc_files": len(biocs), "total_chunks": total_chunks}))
     return 0
 
 

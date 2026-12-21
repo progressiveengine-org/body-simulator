@@ -200,7 +200,8 @@
           "all:\"position based dynamics\" AND (all:XPBD OR all:\"Neo-Hookean\" OR all:tetrahedral)",
           "all:\"soft tissue\" AND all:\"surgical simulation\" AND all:real-time",
           "all:\"Cosserat\" AND all:rod AND all:simulation",
-          "all:\"projective dynamics\" AND all:hyperelastic"
+          "all:\"projective dynamics\" AND all:hyperelastic",
+          "all:cloth AND (all:\"incremental potential contact\" OR all:XPBD OR all:anisotropic) AND all:collision"
         ]
       }
     },
