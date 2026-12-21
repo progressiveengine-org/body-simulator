@@ -36,7 +36,7 @@ Body Simulator must **never break or strip** Progressive Engine features used by
 | `pe_gi` *(new, QuasiRay-derived MIT->AGPL)* | Hybrid raster-visibility + WGSL compute BVH ray tracing, mesh-bound Gaussian Surfel GI cache, photon-splatted caustics, SVGF temporal/spatial denoiser & TSR upscaling — upgraded in C++26 with TLAS/BLAS GPU refit & barycentric surfels for deforming bodies/crowds | Additive on `pe_rhi_webgpu`; benefits DriveSim & Body Simulator alike |
 | `pe_physics` *(new)* | Stiff-body + joints, XPBD soft solids, hyperelastic FEM, Cosserat rod strands, cloth, parametric gravity `g` (native `0-G`) | Additive, reusable for vehicles/fluid/hair |
 | `pe_hair` *(new, FOSS)* | Strand-based hair simulation (Cosserat rods + guide/child LOD + Marschner/Chiang dual-scattering shading + deep-opacity/OIT), targeting superior fidelity to HairWorks | Additive |
-| `pe_subsurface` *(new)* | Multi-layer biological SSS (epidermis/dermis/subcutaneous), translucency, micro-normal skin | Additive PBR extensions |
+| `pe_subsurface` *(new)* | Multi-layer biological SSS (epidermis/dermis/subcutaneous), true 3D volumetric transillumination (bone/vessel internal shadowing), micro-normal skin | Additive PBR & `pe_gi` extensions |
 | `bs_anatomy` | FMA/TA2/ICD-11 ontology, morphometry parameter graph | Body Simulator module |
 
 ### Rendering Backends
@@ -247,6 +247,17 @@ Hair, follicles, dermal optics, and skin-penetration procedures integrate direct
 4. **Dermal Tattoo Mechanics, Aging & Biological Complications**:
    - **Needle Deposition & Depth Physics**: Models reciprocating needle geometry (`0.5-3.0 mm` depth) injecting pigment suspension (`pe_fluids`) into the upper reticular dermis (`~1.0-2.0 mm`); too-shallow epidermal pigment sheds during turnover, whereas overly deep hypodermal penetration causes **tattoo blowout** via Darcy interstitial spread (Section 3.6).
    - **Long-Horizon Pathology & Laser Interaction**: Simulates acute post-procedure wound healing/infection risk, macrophage phagocytosis and multi-year ink migration/blurring plus lymphatic transport (Tier 3-4), UV photodegradation, allergic granulomas/keloid scarring, and **high-energy laser/IPL-pigment interaction** (selective nanosecond/picosecond photoacoustic fragmentation for tattoo removal versus severe millisecond thermal burn when IPL/hair-removal lasers strike tattooed dermis).
+
+### 3.15 Volumetric Tissue Translucency & Deep 3D Transillumination
+Screen-space SSS alone only scatters front-lit illumination. Real biological tissues transmit high-intensity light deeply across centimeters of volume (e.g., an intense `IPL` pulse illuminating a broad multi-centimeter subcutaneous glow, a phone LED pressed against a finger glowing deep ruby-red with internal bone/vessel shadows, back-lit ears/nostrils, or clinical diagnostic transillumination of fluid-filled cavities vs solid masses):
+
+1. **Spectral Biological Optical Window (`600-950 nm`) in `pe_gi`**:
+   - Combines short-range front-surface separable dipole SSS (`sss_tonemap.wgsl`) with **true 3D BVH-traced volumetric optical transmission** using the existing Two-Level TLAS/BLAS hierarchy containing skin, subcutis, muscle, vessels, fluid compartments, and cortical bone.
+   - Each tissue layer specifies spectral absorption (`mu_a(lambda)` driven by melanin, oxy/deoxy-hemoglobin, fat, and water) and reduced scattering (`mu_s'(lambda)`), producing physically accurate depth-dependent color shifts (warm orange-red at `2-5 mm` -> saturated ruby-crimson across `10-25 mm` as blue/green wavelengths extinguish completely).
+2. **Internal Bone, Vessel & Pathology Shadowing Inside the Glow**:
+   - Transmission rays and **transmissive barycentric surfel injection** (`pe_gi` lit-side surfels coupling across 3D tissue thickness to opposing back-side surfels weighted by `exp(-sigma_eff * d_3D)`) explicitly test internal anatomical occluders in the BVH — casting realistic soft dark silhouettes of phalangeal bones, major veins, tendons, or solid masses inside the glowing translucent tissue, while clear fluid cavities (`pe_fluids`) transmit light brightly (reproducing real clinical transillumination diagnostics).
+3. **High-Dynamic-Range Pulse & Exposure Coupling**:
+   - Extreme transient irradiance sources (such as `10-30 J/cm^2` millisecond IPL flashes or contact LED flashlights) drive deep volumetric subsurface bloom (`3-6 cm` lateral scatter radius) in linear HDR space prior to ACES Filmic tone mapping and optional camera auto-exposure adaptation.
 
 ---
 
