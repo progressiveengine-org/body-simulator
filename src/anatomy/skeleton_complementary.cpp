@@ -516,40 +516,131 @@ ProceduralBoneMesh build_ct_anchored_intervertebral_discs(
       "L1", "L2", "L3", "L4", "L5", "Sacrum",
   };
 
-  // Age-related disc hydration/height compression factor (20y -> 1.0, 85y -> 0.82)
-  const float age_h_fac = static_cast<float>(1.0 - 0.18 * std::clamp((genome.age_years - 25.0) / 65.0, 0.0, 1.0));
+  // Age-related disc hydration/height compression factor (20y -> 1.0, 85y -> 0.84)
+  const float age_h_fac = static_cast<float>(1.0 - 0.16 * std::clamp((genome.age_years - 25.0) / 65.0, 0.0, 1.0));
+  constexpr int kRows = 5;
+  constexpr int kCols = 16;
 
-  auto body_endplate = [](const ProceduralBoneMesh& v, bool top_endplate, bool is_sacrum) {
+  struct EndplateProfile {
+    Vec3 ctr{};
+    float slope_z = 0.0f;  // Exact sagittal kyphosis/lordosis endplate tilt dy/dz!
+    std::array<float, kCols> rad{};
+    bool valid = false;
+  };
+
+  auto measure_endplate = [](const ProceduralBoneMesh& v, bool top_endplate, int chain_idx) -> EndplateProfile {
+    EndplateProfile ep{};
     const auto st = compute_stats(v);
     const size_t nv = v.positions.size() / 3u;
-    // Vertebral body sits in the ANTERIOR (+Z) half of each vertebra!
-    const float z_cut = is_sacrum ? (st.bmax.z - 0.35f * (st.bmax.z - st.bmin.z))
-                                  : (st.bmin.z + 0.56f * (st.bmax.z - st.bmin.z));
-    float y_ext = top_endplate ? -1e9f : 1e9f;
-    for (size_t i = 0; i < nv; ++i) {
-      if (v.positions[i * 3u + 2u] >= z_cut && std::fabs(v.positions[i * 3u] - st.mean.x) < 0.028f) {
-        const float y = v.positions[i * 3u + 1u];
-        y_ext = top_endplate ? std::max(y_ext, y) : std::min(y_ext, y);
-      }
-    }
-    Vec3 ctr{};
-    float min_x = 1e9f, max_x = -1e9f, min_z = 1e9f, max_z = -1e9f;
-    int cnt = 0;
-    const float band = 0.008f;
+    if (nv < 24u) return ep;
+
+    const bool is_sacrum = (chain_idx == 23);
+    const bool is_cerv = (chain_idx <= 5);
+    const bool is_lumbar = (chain_idx >= 18);
+    const float z_span = std::max(0.012f, st.bmax.z - st.bmin.z);
+    // Isolate strictly the anterior vertebral body (excluding pedicles, transverse & spinous processes!)
+    const float z_cut = is_sacrum ? (st.bmax.z - 0.34f * z_span)
+                                  : (st.bmin.z + (is_cerv ? 0.56f : 0.62f) * z_span);
+    const float x_lim = is_cerv ? 0.0145f : (is_lumbar ? 0.0255f : 0.0205f);
+
+    // Collect vertebral body vertices & determine strict vertical span of the body itself
+    std::vector<Vec3> body_pts;
+    body_pts.reserve(nv / 3u);
+    float b_miny = 1e9f, b_maxy = -1e9f;
     for (size_t i = 0; i < nv; ++i) {
       const float x = v.positions[i * 3u], y = v.positions[i * 3u + 1u], z = v.positions[i * 3u + 2u];
-      if (z >= z_cut && std::fabs(x - st.mean.x) < 0.028f && std::fabs(y - y_ext) <= band) {
-        ctr.x += x; ctr.y += y; ctr.z += z;
-        min_x = std::min(min_x, x); max_x = std::max(max_x, x);
-        min_z = std::min(min_z, z); max_z = std::max(max_z, z);
-        cnt++;
+      if (z >= z_cut && std::fabs(x - st.mean.x) <= x_lim) {
+        if (is_sacrum && y < st.bmax.y - 0.036f) continue;  // Strictly S1 sacral promontory endplate!
+        body_pts.push_back({x, y, z});
+        b_miny = std::min(b_miny, y);
+        b_maxy = std::max(b_maxy, y);
       }
     }
-    if (cnt > 0) ctr = ctr * (1.0f / static_cast<float>(cnt));
-    else ctr = st.mean;
-    const float rx = (cnt > 4) ? std::clamp(0.47f * (max_x - min_x), 0.0085f, 0.024f) : 0.015f;
-    const float rz = (cnt > 4) ? std::clamp(0.47f * (max_z - min_z), 0.0070f, 0.018f) : 0.012f;
-    return std::tuple<Vec3, float, float>{ctr, rx, rz};
+    if (body_pts.size() < 12u) return ep;
+
+    // Select the endplate band (bottom 26% for inferior endplate of upper vertebra; top 26% for superior endplate of lower)
+    const float body_h = std::max(0.008f, b_maxy - b_miny);
+    const float band = std::clamp(body_h * 0.26f, 0.0032f, 0.0075f);
+    std::vector<Vec3> ep_pts;
+    Vec3 sum{};
+    for (const auto& p : body_pts) {
+      const bool in_band = top_endplate ? (p.y >= b_maxy - band) : (p.y <= b_miny + band);
+      if (in_band) {
+        ep_pts.push_back(p);
+        sum = sum + p;
+      }
+    }
+    if (ep_pts.size() < 8u) return ep;
+    ep.ctr = sum * (1.0f / static_cast<float>(ep_pts.size()));
+
+    // Fit exact sagittal endplate tilt plane y(z) = ctr.y + slope_z * (z - ctr.z) so discs follow spinal curvature!
+    double s_zz = 0.0, s_zy = 0.0;
+    for (const auto& p : ep_pts) {
+      const double dz = static_cast<double>(p.z - ep.ctr.z);
+      const double dy = static_cast<double>(p.y - ep.ctr.y);
+      s_zz += dz * dz;
+      s_zy += dz * dy;
+    }
+    if (s_zz > 1e-8) {
+      ep.slope_z = std::clamp(static_cast<float>(s_zy / s_zz), -0.62f, 0.62f);
+    }
+
+    // Refine endplate plane center height strictly onto the facing surface (avoiding deep inside bone!)
+    double y_surf_sum = 0.0;
+    int y_surf_n = 0;
+    for (const auto& p : ep_pts) {
+      const float r_xz = std::hypot(p.x - ep.ctr.x, p.z - ep.ctr.z);
+      if (r_xz < (is_cerv ? 0.008f : 0.013f)) {
+        const float y_detilt = p.y - ep.slope_z * (p.z - ep.ctr.z);
+        y_surf_sum += static_cast<double>(y_detilt);
+        ++y_surf_n;
+      }
+    }
+    if (y_surf_n >= 4) {
+      ep.ctr.y = static_cast<float>(y_surf_sum / static_cast<double>(y_surf_n));
+    }
+
+    // Measure exact per-sector vertebral body perimeter radius around ep.ctr (shrunk inside cortex -> ZERO bleed!)
+    std::array<float, kCols> max_r{};
+    std::array<int, kCols> cnt_r{};
+    for (const auto& p : ep_pts) {
+      const float dx = p.x - ep.ctr.x;
+      const float dz = p.z - ep.ctr.z;
+      const float r = std::hypot(dx, dz);
+      float ang = std::atan2(dz, dx);
+      if (ang < 0.0f) ang += 2.0f * kPi;
+      const int c = std::clamp(static_cast<int>(ang / (2.0f * kPi) * static_cast<float>(kCols)), 0, kCols - 1);
+      max_r[static_cast<size_t>(c)] = std::max(max_r[static_cast<size_t>(c)], r);
+      cnt_r[static_cast<size_t>(c)] += 1;
+    }
+    const float fallback_r = is_cerv ? 0.0075f : (is_lumbar ? 0.0155f : 0.0115f);
+    const float max_cap = is_cerv ? 0.0115f : (is_lumbar ? 0.0220f : 0.0168f);
+    float sum_r = 0.0f;
+    int valid_c = 0;
+    for (int c = 0; c < kCols; ++c) {
+      if (cnt_r[static_cast<size_t>(c)] > 0) {
+        sum_r += max_r[static_cast<size_t>(c)];
+        ++valid_c;
+      }
+    }
+    const float avg_r = (valid_c > 0) ? (sum_r / static_cast<float>(valid_c)) : fallback_r;
+    for (int c = 0; c < kCols; ++c) {
+      const float raw_r = (cnt_r[static_cast<size_t>(c)] > 0) ? max_r[static_cast<size_t>(c)] : avg_r;
+      ep.rad[static_cast<size_t>(c)] = std::clamp(raw_r, 0.0052f, max_cap);
+    }
+    // Smooth perimeter across neighboring sectors twice for clean organic kidney/oval annulus contour
+    for (int pass = 0; pass < 2; ++pass) {
+      std::array<float, kCols> sm{};
+      for (int c = 0; c < kCols; ++c) {
+        const size_t cp = static_cast<size_t>((c + kCols - 1) % kCols);
+        const size_t cc = static_cast<size_t>(c);
+        const size_t cn = static_cast<size_t>((c + 1) % kCols);
+        sm[cc] = 0.25f * ep.rad[cp] + 0.50f * ep.rad[cc] + 0.25f * ep.rad[cn];
+      }
+      ep.rad = sm;
+    }
+    ep.valid = true;
+    return ep;
   };
 
   for (int i = 0; i < 23; ++i) {
@@ -557,37 +648,55 @@ ProceduralBoneMesh build_ct_anchored_intervertebral_discs(
     auto it_d = ct_bones.find(kChain[i + 1]);
     if (it_u == ct_bones.end() || it_d == ct_bones.end() || !it_u->second || !it_d->second) continue;
 
-    const auto [p_top, rx_u, rz_u] = body_endplate(*it_u->second, false, false);
-    const auto [p_bot, rx_d, rz_d] = body_endplate(*it_d->second, true, i == 22);
-    const Vec3 mid = (p_top + p_bot) * 0.5f;
-    const float rx = 0.5f * (rx_u + rx_d) * 0.96f;
-    const float rz = 0.5f * (rz_u + rz_d) * 0.96f;
-    const float raw_h = std::fabs(p_top.y - p_bot.y);
-    const float half_h = std::clamp(raw_h * 0.55f + 0.0014f, 0.0022f, 0.0072f) * age_h_fac;
+    const auto ep_u = measure_endplate(*it_u->second, false, i);
+    const auto ep_d = measure_endplate(*it_d->second, true, i + 1);
+    if (!ep_u.valid || !ep_d.valid) continue;
 
-    constexpr int kRows = 5;
-    constexpr int kCols = 16;
+    // Midpoint & strict inter-endplate gap without any overshoot into bone!
+    const Vec3 mid = (ep_u.ctr + ep_d.ctr) * 0.5f;
+    const float gap_center = std::max(0.0018f, ep_u.ctr.y - ep_d.ctr.y);
+    const float max_gap = (i <= 5) ? 0.0052f : ((i >= 18) ? 0.0115f : 0.0068f);
+    const float half_gap = std::clamp(gap_center * 0.48f, 0.0010f, max_gap * 0.5f) * age_h_fac;
+    const float y_top_c = mid.y + half_gap;
+    const float y_bot_c = mid.y - half_gap;
+
+    // Use the average sagittal tilt on each endplate (clamped gently so front & back edges NEVER cross!)
+    const float sl_top = ep_u.slope_z * 0.85f;
+    const float sl_bot = ep_d.slope_z * 0.85f;
+
     std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
     for (int r = 0; r < kRows; ++r) {
-      const float v = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0=bot .. 1=top
-      const float bulge = 1.0f + 0.09f * std::sin(v * kPi);
-      const float y_cur = mid.y + (v - 0.5f) * 2.0f * half_h;
+      const float v = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0=bottom .. 1=top
+      // Tuck top/bottom endplate edges slightly inward (0.85x) & swell softly (0.91x) at mid-gap -> ZERO bone clipping!
+      const float radial_env = 0.85f + 0.06f * std::sin(v * kPi);
       for (int c = 0; c < kCols; ++c) {
-        const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(kCols);
+        const float th = (2.0f * kPi * (static_cast<float>(c) + 0.5f)) / static_cast<float>(kCols);
         const float ct = std::cos(th), st = std::sin(th);
-        // Subtle posterior kidney concavity facing the spinal canal (-Z)
-        const float kidney = (st < 0.0f) ? (1.0f - 0.16f * (-st) * (1.0f - ct * ct)) : 1.0f;
-        grid[static_cast<size_t>(r * kCols + c)] = {
-            mid.x + ct * rx * bulge,
-            y_cur,
-            mid.z + st * rz * bulge * kidney,
-        };
+        // Take the tighter (smaller) radius of the two adjacent vertebral bodies so the disc never overhangs!
+        const float r_lim = std::min(ep_u.rad[static_cast<size_t>(c)], ep_d.rad[static_cast<size_t>(c)]);
+        // Subtle posterior kidney concavity facing the open spinal canal (-Z)
+        const float kidney = (st < 0.0f) ? (1.0f - 0.12f * (-st) * (1.0f - ct * ct)) : 1.0f;
+        const float rad = r_lim * radial_env * kidney;
+        const float cx_cur = ep_d.ctr.x * (1.0f - v) + ep_u.ctr.x * v;
+        const float cz_cur = ep_d.ctr.z * (1.0f - v) + ep_u.ctr.z * v;
+        const float px = cx_cur + ct * rad;
+        const float pz = cz_cur + st * rad;
+        const float dz_b = pz - ep_d.ctr.z;
+        const float dz_t = pz - ep_u.ctr.z;
+        float yb = y_bot_c + sl_bot * dz_b;
+        float yt = y_top_c + sl_top * dz_t;
+        if (yt < yb + 0.0012f) {
+          const float ym = 0.5f * (yb + yt);
+          yb = ym - 0.0006f;
+          yt = ym + 0.0006f;
+        }
+        grid[static_cast<size_t>(r * kCols + c)] = {px, yb * (1.0f - v) + yt * v, pz};
       }
     }
     append_grid_surface(out, kRows, kCols, true, true, grid);
   }
 
-  compute_normals_and_ao(out, 232u);
+  compute_normals_and_ao(out, 230u);
   return out;
 }
 
@@ -690,29 +799,56 @@ ProceduralBoneMesh build_ct_anchored_coccyx(const ProceduralBoneMesh& ct_sacrum,
   const float curve_scale = is_male ? 1.22f : 0.85f;
   const float age_fuse = static_cast<float>(std::clamp((genome.age_years - 30.0) / 55.0, 0.0, 1.0));
 
-  // Bilateral coccygeal cornua articulating superiorly with sacral cornua + Co1 transverse processes
-  const Vec3 co1_top = apex + Vec3{0.0f, -0.0018f + 0.0008f * age_fuse, 0.0008f};
+  // Delicate bilateral coccygeal cornua articulating posterosuperiorly with sacral cornua.
+  // Note: Co1's rudimentary transverse processes (`processus transversus coccygis`) are short,
+  // blunt, rounded lateral shoulders blended seamlessly into Co1's body (~18-20 mm total width,
+  // PMID:23192732) — never sharp protruding rods!
+  const Vec3 co1_top = apex + Vec3{0.0f, -0.0014f + 0.0006f * age_fuse, 0.0008f};
   for (float sgn : {-1.0f, 1.0f}) {
     append_hermite_tube(out,
-        co1_top + Vec3{sgn * 0.0048f, -0.001f, -0.0032f}, Vec3{0.0f, 0.005f, -0.001f},
-        co1_top + Vec3{sgn * 0.0052f,  0.0052f, -0.0042f}, Vec3{0.0f, 0.004f, 0.0f},
-        0.0018f, 0.0016f, 0.0011f, 0.0011f, 4, 8);
-    append_hermite_tube(out,
-        co1_top + Vec3{sgn * 0.007f, -0.0035f, 0.0f}, Vec3{sgn * 0.006f, -0.001f, 0.0f},
-        co1_top + Vec3{sgn * 0.0135f * len_scale, -0.0045f, -0.001f}, Vec3{sgn * 0.004f, 0.0f, 0.0f},
-        0.0022f, 0.0018f, 0.0012f, 0.0012f, 4, 8);
+        co1_top + Vec3{sgn * 0.0040f, -0.0012f, -0.0026f}, Vec3{0.0f, 0.0038f, -0.0008f},
+        co1_top + Vec3{sgn * 0.0044f,  0.0036f, -0.0034f}, Vec3{0.0f, 0.0025f, 0.0f},
+        0.0013f, 0.0012f, 0.00085f, 0.00085f, 4, 8);
   }
 
-  // 4 progressively tapering coccygeal vertebrae (Co1..Co4); intercoccygeal gaps fuse with age!
+  // 4 organic, softly rounded coccygeal nodules (Co1..Co4) curving smoothly anteriorly;
+  // Co1 carries subtle blended lateral rudimentary transverse shoulders; intercoccygeal joints fuse with age!
   Vec3 cur = co1_top;
   for (int seg = 0; seg < 4; ++seg) {
     const float f = static_cast<float>(seg);
-    const float h = (0.0086f - 0.0013f * f) * len_scale;
-    const float rx = (0.0098f - 0.0021f * f) * len_scale;
-    const float rz = (0.0048f - 0.0009f * f) * len_scale;
-    const Vec3 nxt = cur + Vec3{0.0f, -h, (0.0024f + 0.0013f * f) * curve_scale};
-    append_hermite_tube(out, cur, (nxt - cur) * 0.9f, nxt, (nxt - cur) * 0.9f, rx, rz, rx * 0.72f, rz * 0.76f, 5, 12);
-    cur = nxt + Vec3{0.0f, -0.0012f * (1.0f - 0.65f * age_fuse), 0.0005f};
+    const float h = (0.0084f - 0.0013f * f) * len_scale;
+    const float rx = (0.0086f - 0.0018f * f) * len_scale;
+    const float rz = (0.0044f - 0.00085f * f) * len_scale;
+    const Vec3 nxt = cur + Vec3{0.0f, -h, (0.0023f + 0.0012f * f) * curve_scale};
+    const Vec3 mid = (cur + nxt) * 0.5f;
+    const Vec3 dir = normalize(nxt - cur);
+    const Vec3 side{1.0f, 0.0f, 0.0f};
+    const Vec3 ant = normalize(cross(side, dir));
+
+    constexpr int kRows = 7;
+    constexpr int kCols = 14;
+    std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
+    for (int r = 0; r < kRows; ++r) {
+      const float v = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0=top .. 1=bottom
+      // Rounded pill/nodule longitudinal envelope (softly curved rims instead of sharp flat frustums!)
+      const float s_round = std::pow(std::sin(std::clamp(v, 0.04f, 0.96f) * kPi), 0.36f);
+      const float taper_y = 1.0f - 0.16f * v;
+      // Subtle blunt rudimentary transverse shoulders integrated smoothly into upper Co1 only (+1.4 mm lateral swell)
+      const float co1_shoulder = (seg == 0) ? (0.16f * std::exp(-std::pow((v - 0.38f) / 0.24f, 2.0f))) : 0.0f;
+      const Vec3 c_ring = cur * (1.0f - v) + nxt * v;
+      for (int c = 0; c < kCols; ++c) {
+        const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(kCols);
+        const float ct = std::cos(th), st = std::sin(th);
+        const float sh_mod = 1.0f + co1_shoulder * (ct * ct);
+        const float x_loc = ct * rx * s_round * taper_y * sh_mod;
+        // Gently flattened anterior pelvic aspect (+st) & slightly convex dorsal aspect (-st)
+        const float z_loc = st * rz * s_round * taper_y * ((st > 0.0f) ? 0.92f : 1.04f);
+        grid[static_cast<size_t>(r * kCols + c)] = c_ring + side * x_loc + ant * z_loc;
+      }
+    }
+    (void)mid;
+    append_grid_surface(out, kRows, kCols, true, true, grid);
+    cur = nxt + Vec3{0.0f, -0.0009f * (1.0f - 0.65f * age_fuse), 0.0004f};
   }
   compute_normals_and_ao(out, 224u);
   return out;

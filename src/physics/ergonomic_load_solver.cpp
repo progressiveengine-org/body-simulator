@@ -381,13 +381,27 @@ WholeBodyLoadReport evaluate_body_loads(
     rep.estimated_disc_wear_years = 80.0;
   }
 
-  // Multi-objective biomechanical injury & stability cost J(q)
+  // Multi-objective biomechanical injury, muscle-strength & stability cost J(q)
   const double c_comp = std::pow(rep.l5_s1_compression_n / 2000.0, 2.0);
   const double c_shear = std::pow(lum.shear_n / 500.0, 2.0);
   const double c_bal = std::pow(rep.com_balance_err_mm / 35.0, 2.0);
+  // Sex- & age-calibrated adult maximal isometric shoulder (deltoid) & elbow (biceps) torque limits (N*m)
+  const double age_musc = 1.0 - 0.34 * std::clamp((genome.age_years - 35.0) / 55.0, 0.0, 1.0);
+  const double max_sh_nm = (is_male ? 78.0 : 54.0) * age_musc;
+  const double max_el_nm = (is_male ? 72.0 : 48.0) * age_musc;
   double c_effort = 0.0;
   for (uint32_t i = 1; i < anatomy::kRigJointCount; ++i) {
-    c_effort += std::pow(rep.joints[i].stress_ratio_01, 2.0) * 0.18;
+    c_effort += std::pow(rep.joints[i].stress_ratio_01, 2.0) * 0.22;
+  }
+  // Strong physiological muscle-torque penalty so heavy loads (e.g., 30-50 kg) pull arms straight down
+  // close to the midline/between widened thighs rather than floating impossibly abducted to the side!
+  for (uint32_t j_sh : {8u, 9u}) {
+    const double r_sh = rep.joints[j_sh].torque_nm / std::max(18.0, max_sh_nm);
+    c_effort += 1.65 * r_sh * r_sh + ((r_sh > 1.0) ? (5.0 * (r_sh - 1.0) * (r_sh - 1.0)) : 0.0);
+  }
+  for (uint32_t j_el : {10u, 11u}) {
+    const double r_el = rep.joints[j_el].torque_nm / std::max(15.0, max_el_nm);
+    c_effort += 1.45 * r_el * r_el + ((r_el > 1.0) ? (5.0 * (r_el - 1.0) * (r_el - 1.0)) : 0.0);
   }
   rep.objective_cost = 2.4 * c_comp + 1.8 * c_shear + 2.2 * c_bal + c_effort;
   return rep;
@@ -402,8 +416,9 @@ PostureOptimizationResult optimize_ergonomic_posture(
   res.optimized_pose_deg = initial_pose_deg;
   res.after = res.before;
 
-  // Active ergonomic DoFs: Lumbar (flex/lat-bend), Thorax (flex/lat-bend), Shoulders (adduct/tuck),
-  // Elbows (flex to bring box closer to body), Hips (flex/abduct stance), Knees (flex).
+  // Active ergonomic DoFs: Lumbar/Thorax (flex/lat-bend/twist), Shoulders (flex/rotY/adduct-to-midline &
+  // contralateral counterbalance abduction), Elbows (straight-arm hang under heavy loads or tight tuck),
+  // Hips (wide straddle stance up to 28 deg so heavy 50 kg loads hang cleanly between/in front of legs!).
   struct Dof {
     uint32_t j;
     uint32_t ax;
@@ -413,17 +428,22 @@ PostureOptimizationResult optimize_ergonomic_posture(
     float sym_sign;
   };
   static constexpr Dof kDofs[] = {
-      {1u, 0u, -12.0f,  30.0f, -1,  1.0f},  // Lumbar flexion/extension
-      {1u, 2u, -18.0f,  18.0f, -1,  1.0f},  // Lumbar lateral counterbalance tilt!
-      {2u, 0u, -10.0f,  20.0f, -1,  1.0f},  // Thorax flexion/extension
-      {2u, 2u, -15.0f,  15.0f, -1,  1.0f},  // Thorax lateral counterbalance
-      {8u, 0u, -45.0f,  15.0f, -1,  1.0f},  // Left shoulder flex/tuck
-      {8u, 2u,  -6.0f,  28.0f, -1,  1.0f},  // Left shoulder abduction counterbalance
-      {9u, 0u, -45.0f,  15.0f, -1,  1.0f},  // Right shoulder flex/tuck
-      {9u, 2u, -28.0f,   6.0f, -1,  1.0f},  // Right shoulder abduction counterbalance
-      {10u, 0u, -85.0f,  0.0f, -1,  1.0f},  // Left elbow tuck
-      {11u, 0u, -85.0f,  0.0f, -1,  1.0f},  // Right elbow tuck
-      {14u, 2u,  -4.0f, 16.0f, 15, -1.0f},  // Bilateral stance width (hip abduction)
+      {1u, 0u, -14.0f,  32.0f, -1,  1.0f},  // Lumbar flexion/extension
+      {1u, 2u, -18.0f,  18.0f, -1,  1.0f},  // Lumbar lateral counterbalance tilt (White & Panjabi ROM ~18 deg)
+      {1u, 1u, -14.0f,  14.0f, -1,  1.0f},  // Lumbar axial twist
+      {2u, 0u, -12.0f,  22.0f, -1,  1.0f},  // Thorax flexion/extension
+      {2u, 2u, -18.0f,  18.0f, -1,  1.0f},  // Thorax lateral counterbalance
+      {8u, 0u, -55.0f,  25.0f, -1,  1.0f},  // Left shoulder flex/tuck/hang
+      {8u, 1u, -35.0f,  35.0f, -1,  1.0f},  // Left shoulder internal/external rotation (brings hand medially!)
+      {8u, 2u, -22.0f,  48.0f, -1,  1.0f},  // Left shoulder adduction toward midline (-22) to counterbalance (+48)
+      {9u, 0u, -55.0f,  25.0f, -1,  1.0f},  // Right shoulder flex/tuck/hang
+      {9u, 1u, -35.0f,  35.0f, -1,  1.0f},  // Right shoulder internal/external rotation
+      {9u, 2u, -48.0f,  22.0f, -1,  1.0f},  // Right shoulder counterbalance (-48) to midline adduction (+22)
+      {10u, 0u, -98.0f,  0.0f, -1,  1.0f},  // Left elbow flexion/straightening
+      {11u, 0u, -98.0f,  0.0f, -1,  1.0f},  // Right elbow flexion/straightening
+      {14u, 2u,  -2.0f, 28.0f, 15, -1.0f},  // Bilateral wide straddle stance (opens space between legs for heavy load!)
+      {14u, 0u, -28.0f,  0.0f, 15,  1.0f},  // Bilateral hip athletic knee-bend depth
+      {16u, 0u,   0.0f, 38.0f, 17,  1.0f},  // Bilateral knee flex for heavy load lowering
   };
 
   // Respect pathology-constrained ROM (e.g., rigid Ankylosing Spondylitis "bamboo spine" or OA hip)!
@@ -431,37 +451,92 @@ PostureOptimizationResult optimize_ergonomic_posture(
   const float sp_rom = static_cast<float>(patho.spinal_rom_factor);
   const float hip_rom = static_cast<float>(patho.hip_knee_rom_factor);
 
-  // Multi-scale pattern/coordinate search (deterministic, fast ~0.4 ms, strictly obeys physiological ROM!)
-  double best_cost = res.after.objective_cost;
-  float step = 6.0f;
-  for (uint32_t it = 0; it < max_iterations && step >= 0.35f; ++it) {
-    bool improved = false;
-    for (const auto& d : kDofs) {
-      const float rom_scale = (d.j == 1u || d.j == 2u) ? sp_rom : ((d.j == 14u || d.j == 15u) ? hip_rom : 1.0f);
-      const float lo_eff = d.lo * rom_scale;
-      const float hi_eff = d.hi * rom_scale;
-      const float orig = res.optimized_pose_deg[d.j][d.ax];
-      const float orig_sym = (d.sym_j >= 0) ? res.optimized_pose_deg[static_cast<size_t>(d.sym_j)][d.ax] : 0.0f;
-      for (float sgn : {-1.0f, 1.0f}) {
-        const float cand_val = std::clamp(orig + sgn * step, lo_eff, hi_eff);
-        if (std::fabs(cand_val - orig) < 1e-4f) continue;
-        res.optimized_pose_deg[d.j][d.ax] = cand_val;
-        if (d.sym_j >= 0) res.optimized_pose_deg[static_cast<size_t>(d.sym_j)][d.ax] = cand_val * d.sym_sign;
+  auto run_search = [&](RigPoseDegrees seed, WholeBodyLoadReport& out_rep, uint32_t& out_iters) -> RigPoseDegrees {
+    out_rep = evaluate_body_loads(genome, rest_rig, seed, payloads, gravity_mps2);
+    double best_cost = out_rep.objective_cost;
+    float step = 8.0f;
+    for (uint32_t it = 0; it < max_iterations && step >= 0.35f; ++it) {
+      bool improved = false;
+      for (const auto& d : kDofs) {
+        const float rom_scale =
+            (d.j == 1u || d.j == 2u) ? sp_rom : ((d.j == 14u || d.j == 15u || d.j == 16u || d.j == 17u) ? hip_rom : 1.0f);
+        const float lo_eff = d.lo * rom_scale;
+        const float hi_eff = d.hi * rom_scale;
+        const float orig = seed[d.j][d.ax];
+        const float orig_sym = (d.sym_j >= 0) ? seed[static_cast<size_t>(d.sym_j)][d.ax] : 0.0f;
+        for (float sgn : {-1.0f, 1.0f}) {
+          const float cand_val = std::clamp(orig + sgn * step, lo_eff, hi_eff);
+          if (std::fabs(cand_val - orig) < 1e-4f) continue;
+          seed[d.j][d.ax] = cand_val;
+          if (d.sym_j >= 0) seed[static_cast<size_t>(d.sym_j)][d.ax] = cand_val * d.sym_sign;
 
-        const auto ev = evaluate_body_loads(genome, rest_rig, res.optimized_pose_deg, payloads, gravity_mps2);
-        if (ev.objective_cost + 1e-6 < best_cost) {
-          best_cost = ev.objective_cost;
-          res.after = ev;
-          improved = true;
-          break;
-        } else {
-          res.optimized_pose_deg[d.j][d.ax] = orig;
-          if (d.sym_j >= 0) res.optimized_pose_deg[static_cast<size_t>(d.sym_j)][d.ax] = orig_sym;
+          const auto ev = evaluate_body_loads(genome, rest_rig, seed, payloads, gravity_mps2);
+          if (ev.objective_cost + 1e-6 < best_cost) {
+            best_cost = ev.objective_cost;
+            out_rep = ev;
+            improved = true;
+            break;
+          } else {
+            seed[d.j][d.ax] = orig;
+            if (d.sym_j >= 0) seed[static_cast<size_t>(d.sym_j)][d.ax] = orig_sym;
+          }
         }
       }
+      out_iters = it + 1u;
+      if (!improved) step *= 0.5f;
     }
-    res.iterations = it + 1u;
-    if (!improved) step *= 0.5f;
+    return seed;
+  };
+
+  uint32_t iters_a = 0u;
+  WholeBodyLoadReport rep_a{};
+  RigPoseDegrees pose_a = run_search(initial_pose_deg, rep_a, iters_a);
+  res.optimized_pose_deg = pose_a;
+  res.after = rep_a;
+  res.iterations = iters_a;
+
+  // Multi-start warm seed for heavy hand loads (>= 18 kg): tests wide-straddle midline-drop straight-arm carry
+  // (e.g., 50 kg bag hangs straight down between/in front of widened legs directly over CoM, avoiding local minima!)
+  double r_hand_m = 0.0, l_hand_m = 0.0;
+  for (const auto& pl : payloads) {
+    if (pl.joint == anatomy::RigJointId::HandR) r_hand_m += pl.mass_kg;
+    if (pl.joint == anatomy::RigJointId::HandL) l_hand_m += pl.mass_kg;
+  }
+  if (r_hand_m + l_hand_m >= 18.0) {
+    RigPoseDegrees heavy_seed{};
+    heavy_seed[14] = {-10.0f * hip_rom, 12.0f * hip_rom, 22.0f * hip_rom};
+    heavy_seed[15] = {-10.0f * hip_rom, -12.0f * hip_rom, -22.0f * hip_rom};
+    heavy_seed[16] = {18.0f * hip_rom, 0.0f, 0.0f};
+    heavy_seed[17] = {18.0f * hip_rom, 0.0f, 0.0f};
+    if (r_hand_m >= 15.0 && l_hand_m < 5.0) {
+      // Heavy right-hand load: straighten right arm & pull medially in front of/between widened legs, counterbalance left!
+      heavy_seed[1] = {4.0f * sp_rom, 0.0f, 10.0f * sp_rom};
+      heavy_seed[2] = {3.0f * sp_rom, 0.0f, 8.0f * sp_rom};
+      heavy_seed[9] = {-12.0f, 18.0f, 16.0f};   // Right arm hangs straight down & adducted toward midline!
+      heavy_seed[11] = {-4.0f, 0.0f, 0.0f};     // Straight elbow spares biceps!
+      heavy_seed[8] = {4.0f, -10.0f, 34.0f};    // Free left arm swings outward as counterbalance!
+    } else if (l_hand_m >= 15.0 && r_hand_m < 5.0) {
+      heavy_seed[1] = {4.0f * sp_rom, 0.0f, -10.0f * sp_rom};
+      heavy_seed[2] = {3.0f * sp_rom, 0.0f, -8.0f * sp_rom};
+      heavy_seed[8] = {-12.0f, -18.0f, -16.0f};
+      heavy_seed[10] = {-4.0f, 0.0f, 0.0f};
+      heavy_seed[9] = {4.0f, 10.0f, -34.0f};
+    } else {
+      // Heavy two-handed load (e.g., 50 kg box/kettlebell): straight-arm straddle hang directly between/in front of legs!
+      heavy_seed[1] = {6.0f * sp_rom, 0.0f, 0.0f};
+      heavy_seed[8] = {-14.0f, -16.0f, -12.0f};
+      heavy_seed[9] = {-14.0f, 16.0f, 12.0f};
+      heavy_seed[10] = {-8.0f, 0.0f, 0.0f};
+      heavy_seed[11] = {-8.0f, 0.0f, 0.0f};
+    }
+    uint32_t iters_b = 0u;
+    WholeBodyLoadReport rep_b{};
+    RigPoseDegrees pose_b = run_search(heavy_seed, rep_b, iters_b);
+    if (rep_b.objective_cost + 1e-6 < res.after.objective_cost) {
+      res.optimized_pose_deg = pose_b;
+      res.after = rep_b;
+      res.iterations += iters_b;
+    }
   }
 
   return res;

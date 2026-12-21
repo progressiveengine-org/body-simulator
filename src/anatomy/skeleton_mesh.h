@@ -50,6 +50,15 @@ enum class BoneMaterialKind : uint32_t {
   NeoplasticOsteoid = 6u,        // Malignant osteosarcoma osteoid matrix & sunburst periosteal spicules
   OsteolyticLesion = 7u,         // Cortical destruction / punched-out myeloma lytic bone cavity
   SyndesmophyteOssification = 8u,// Pathological syndesmophyte / marginal osteophyte ossified bridging
+  NeuralCanal = 9u,              // Cranial nerves & bony neural canals (CN I-XII, Dorello's canal, facial canal)
+  ArterialCanal = 10u,           // Endocranial arterial canals (Internal Carotid Artery, Middle Meningeal Artery)
+  VenousSinusGroove = 11u,       // Dural venous sinuses (Transverse, Sigmoid, Superior/Inferior Petrosal, Torcular)
+  LabyrinthMembrane = 12u,       // Inner ear labyrinth (Cochlea, Semicircular Canals, Vestibular Aqueduct, Tympanic)
+  AirCellCavity = 13u,           // Pneumatized cavities (Mastoid antrum & air cells, EAC, Musculotubal canal)
+  DentalDentin = 14u,            // Tubular mineralized tooth dentin core (~1750 HU, secondary dentin narrows pulp with age)
+  DentalPulp = 15u,              // Vascular/innervated coronal pulp chamber & root canals (~35 HU, radiolucent)
+  CariesLesion = 16u,            // Demineralized necrotic enamel/dentin carious cavity (~65 HU, dark bitewing shadow)
+  TrabecularArch = 17u,          // Wolff's law anisotropic compressive/tensile trabecular arches framing Ward's triangle
 };
 
 struct ProceduralBoneMesh {
@@ -166,6 +175,10 @@ enum class BoneIsolationTarget : uint32_t {
   TibiaRight = 42u,            // Isolated right tibia with endosteal medullary canal
   FibulaRight = 43u,           // Isolated right fibula
   FemurRightOsteosarcoma = 44u,// Isolated right femur with distal metaphyseal osteosarcoma (sunburst + Codman)
+  TemporalPetrousMicroRight = 45u, // 125 um micro-surgical right petrous temporal pyramid + OpenEar canals/nerves/sinus
+  CranialBaseCanals = 46u,         // Complete endocranial skull base (Anterior/Middle/Posterior fossae + 25+ canals)
+  MolarCariesSpecimen = 47u,       // High-res multi-layer mandibular 1st molar (FDI 46) with ICDAS 1-6 caries & pulp/roots
+  FemurProximalTrabecular = 48u,   // Proximal right femur with Wolff's law trabecular arches, Ward's triangle & nutrient canal
 };
 
 /// Synthesizes an isolated, origin-centered high-resolution 3D mesh for a single bone or region.

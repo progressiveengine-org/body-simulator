@@ -18,8 +18,9 @@ Milestones are gated by deliverables and verification criteria rather than calen
 - [x] Build osteology morphometric knowledge base from Phase 1 outputs (ANSUR II, OpenSkeleton 102-adult CT, OpenEar 125 um ossicles, TA2, PubMed morphometry).
 - [x] Define canonical `BodyGenome` schema (age `18-95`, sex, population/ancestry with 23y 1.74m blue-eyed Northern European female baseline, footwear rules, skeletal pathologies).
 - [x] Implement C++26 CT SSM + procedural mesh/implicit generators for all 206 bones + 32 teeth + 6 middle-ear ossicles + 22 separable skull bones + endosteal medullary canals with topological invariance tests.
-- [x] Implement sex-specific dimorphism, age-dependent pubic symphysis/costal ossification (`18-95`), interactive RNEA load solver + ergonomic posture optimizer, 2027-2100 demographic projections, and adult skeletal pathologies (Osteosarcoma, Multiple Myeloma, Osteoporosis, Scoliosis, Ankylosing Spondylitis, OA, Paget's).
-- [ ] Complete SOTA Phase 2 osteology polish: artifact-free double-walled cranial LOD, multi-segment continuous spine & 2:1 scapulo-humeral kinematics, full C++26 clinical morphometry audit, and native/WebGPU Progressive Engine integration.
+- [x] Implement sex-specific dimorphism, age-dependent pubic symphysis/costal ossification (`18-95`), interactive RNEA load solver + ergonomic posture optimizer, 2027-2100 demographic projections, and adult skeletal pathologies (Osteosarcoma, Multiple Myeloma, Osteoporosis, Scoliosis, Ankylosing Spondylitis, OA, Paget's, and Dental Caries ICDAS 1-6).
+- [x] Implement multi-scale Phase 2 micro-osteology: `125 um` OpenEar Petrous Temporal Pyramid + Endocranial Skull Base (`25+` canals/foramina/sinuses), high-res multi-layer Molar Caries (`FDI 46`), Proximal Femur Wolff's Law trabeculae & Ward's Triangle (Singh Index + nutrient foramen), and Cervical/Lumbar/Sacral/Mandibular neurovascular canals.
+- [ ] Complete remaining Phase 2 polish: full C++26 clinical morphometry audit and native/WebGPU Progressive Engine integration.
 
 ## Week 3 — Articulation, Ligaments, Nervous System Foundations & First Soft-Tissue Layers
 - [ ] Implement data-oriented multi-body scene registry (`BodyInstanceId` SoA, zero hard limit on body count, adaptive `LOD0/LOD1/LOD2+` crowd scaling).
@@ -33,7 +34,7 @@ Milestones are gated by deliverables and verification criteria rather than calen
 
 ## Milestone 4 — Internal Organs, Vasculature, and Ontology Scaling
 - [ ] Scale volumetric organ + vascular tree generation (heart, lungs, GI, liver, kidneys, pelvic reproductive organs gated by `BS_EDITION`).
-- [ ] Integrate full ICD-11 adult pathology ontology + Bayesian age/sex/population prevalence generator.
+- [ ] Integrate full ICD-11 adult pathology ontology + Bayesian age/sex/population prevalence generator, including **Gouty Arthritis** (`ICD-11 FA25`, MSU crystal synovial tophi & overhanging-edge erosions) and **Intervertebral Disc Herniation** (`ICD-11 FA80.4`, FEM annulus tearing, nucleus pulposus extrusion & nerve-root radiculopathy).
 - [ ] Implement `LinguaHydrostatModel`: constant-volume 3D muscular hydrostat tongue (4 intrinsic + 4 extrinsic muscle fiber fields anchored to `Mandible`/`Hyoid`/`Temporal`, `CN V3/VII/IX/X/XII` innervation, papillae/saliva, speech articulation & dental-contact bite safety).
 - [ ] Implement anatomical variants and tag-based cross-section / cutaway viewer.
 - [ ] Implement cranial, dental, gingival, vertebral, and dermatological parameter systems.

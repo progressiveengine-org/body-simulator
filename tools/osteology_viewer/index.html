@@ -339,9 +339,9 @@
     squat: {
       name: "Ergonomic Squat", sub: "Lifting / disc load", rootRot: [18, 0, 0], rootY: 0.0,
       j: {
-        1: [22, 0, 0], 2: [14, 0, 0], 3: [-16, 0, 0], 4: [-10, 0, 0],
-        8: [-44, -22, 6], 9: [-44, 22, -6], 10: [-42, 0, 0], 11: [-42, 0, 0],
-        14: [-96, 12, 10], 15: [-96, -12, -10], 16: [102, 0, 0], 17: [102, 0, 0], 18: [-22, 0, 0], 19: [-22, 0, 0],
+        1: [20, 0, 0], 2: [12, 0, 0], 3: [-16, 0, 0], 4: [-10, 0, 0],
+        8: [-58, -8, 16], 9: [-58, 8, -16], 10: [-46, 0, 0], 11: [-46, 0, 0],
+        14: [-96, 18, 16], 15: [-96, -18, -16], 16: [102, 0, 0], 17: [102, 0, 0], 18: [-22, 0, 0], 19: [-22, 0, 0],
       }, anim: "idle",
     },
   };
@@ -361,6 +361,7 @@
     // External Load & Ergonomic Optimizer state
     loadPreset: "none",     // "none" | "r_bag" | "l_bag" | "box2h" | "backpack" | "r_strap"
     loadMassKg: 15.0,
+    autoHoldPose: true,     // Automatically poses skeleton into anatomical carrying posture on Loads tab (configurable!)
     showHeatmap: true,
     showForceVectors: true,
     lastLoadReport: null,
@@ -387,6 +388,8 @@
     poseName: "standing",
     playing: true,
     breathing: true,
+    selfCollisionGuard: true,
+    lastCollisionLabel: "Clear (0 mm clip)",
     animSpeed: 1.0,
     simTime: 0.0,
     symmetricJoints: true,
@@ -625,42 +628,118 @@
       float ageOss = clamp(uAgeMorph, 0.0, 1.0);
       float discDensity = (uPathoKind == 6) ? mix(0.24, 1.26, uPathoSev) : 0.24;
       float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
-      float matDensity = (vMat > 7.5) ? 1.32
-                       : ((vMat > 6.5) ? 0.06
-                       : ((vMat > 5.5) ? (1.18 + 0.42 * cloudN)
-                       : ((vMat > 4.5) ? 0.14
-                       : ((vMat > 3.5) ? mix(0.28, 0.96, smoothstep(0.18, 0.92, ageOss))
-                       : ((vMat > 2.5) ? 1.55
-                       : ((vMat > 1.5) ? mix(0.26, 0.72, smoothstep(0.25, 0.95, ageOss))
-                       : ((vMat > 0.5) ? discDensity : 1.0)))))));
+      float matDensity = (vMat > 16.5) ? 0.92
+                       : ((vMat > 15.5) ? 0.68
+                       : ((vMat > 14.5) ? 0.66
+                       : ((vMat > 13.5) ? 0.84
+                       : ((vMat > 12.5) ? 0.14
+                       : ((vMat > 11.5) ? 1.18
+                       : ((vMat > 10.5) ? 1.12
+                       : ((vMat > 9.5)  ? 1.16
+                       : ((vMat > 8.5)  ? 1.15
+                       : ((vMat > 7.5)  ? 1.32
+                       : ((vMat > 6.5)  ? 0.56
+                       : ((vMat > 5.5)  ? (1.18 + 0.42 * cloudN)
+                       : ((vMat > 4.5)  ? 0.14
+                       : ((vMat > 3.5)  ? mix(0.28, 0.96, smoothstep(0.18, 0.92, ageOss))
+                       : ((vMat > 2.5)  ? 1.58
+                       : ((vMat > 1.5)  ? mix(0.26, 0.72, smoothstep(0.25, 0.95, ageOss))
+                       : ((vMat > 0.5)  ? discDensity : 1.0))))))))))))))));
       if (vMat < 0.5) {
         if (uPathoKind == 4) matDensity *= mix(1.0, 0.44, uPathoSev); // Severe osteoporotic radiolucency
         if (lytic > 0.05) matDensity *= mix(1.0, 0.05, lytic);        // Punched-out dark "raindrop" lytic holes!
         if (osteoZone > 0.05) matDensity *= mix(1.0, 0.32 + 0.95 * cloudN, osteoZone);
         if (uPathoKind == 7 && (abs(vJointId - 15.0) < 0.5 || abs(vJointId - 17.0) < 0.5)) matDensity *= (1.0 + 0.28 * uPathoSev);
+      } else if (vMat > 2.5 && vMat < 3.5 && uPathoKind == 9 && uPathoSev > 0.01) {
+        // Live Dental Caries radiolucency on posterior molars in FullSkeleton206 / CraniumMandible / Mandible!
+        float mZone = smoothstep(0.014, 0.024, abs(vRestPos.x)) * smoothstep(0.05, 0.90, noise3(vRestPos * 195.0));
+        matDensity *= mix(1.0, 0.22, mZone * uPathoSev);
       }
       float att = (0.26 + 0.74 * corticalRim + noise3(vRestPos * 220.0) * 0.12) * matDensity;
-      vec3 xrayTint = (vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.76, 0.85, 0.96);
-      fragColor = vec4(xrayTint * clamp(att, 0.0, 1.35), (vMat > 6.5 && vMat < 7.5) ? 0.14 : 0.50);
+      vec3 xrayTint = (vMat > 16.5) ? vec3(0.98, 0.90, 0.70)
+                    : ((vMat > 15.5) ? vec3(1.00, 0.42, 0.18)
+                    : ((vMat > 14.5) ? vec3(0.98, 0.42, 0.62)
+                    : ((vMat > 13.5) ? vec3(0.74, 0.84, 0.95)
+                    : ((vMat > 12.5) ? vec3(0.28, 0.54, 0.68)
+                    : ((vMat > 11.5) ? vec3(0.30, 0.96, 0.98)
+                    : ((vMat > 10.5) ? vec3(0.28, 0.60, 1.00)
+                    : ((vMat > 9.5)  ? vec3(1.00, 0.30, 0.32)
+                    : ((vMat > 8.5)  ? vec3(1.00, 0.86, 0.28)
+                    : ((vMat > 6.5 && vMat < 7.5) ? vec3(1.00, 0.28, 0.32)
+                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.76, 0.85, 0.96)))))))))));
+      float xrayAlpha = (vMat > 16.5) ? 0.58
+                      : ((vMat > 14.5 && vMat < 16.5) ? 0.62
+                      : ((vMat > 13.5 && vMat < 14.5) ? 0.38
+                      : ((vMat > 8.5 && vMat < 12.5) ? 0.68
+                      : ((vMat > 12.5 && vMat < 13.5) ? 0.20
+                      : ((vMat > 6.5 && vMat < 7.5) ? 0.48 : 0.44)))));
+      fragColor = vec4(xrayTint * clamp(att, 0.0, 1.35), xrayAlpha);
       return;
     }
 
     if (isBack) {
       float trab = noise3(vRestPos * 260.0) * 0.6 + noise3(vRestPos * 520.0) * 0.4;
       vec3 marrow = mix(vec3(0.32, 0.14, 0.11), vec3(0.76, 0.56, 0.42), smoothstep(0.32, 0.68, trab));
-      if (vMat > 5.5 && vMat < 7.5) {
+      if (vMat > 15.5 && vMat < 16.5) {
+        marrow = vec3(0.14, 0.06, 0.03);
+      } else if (vMat > 14.5 && vMat < 15.5) {
+        marrow = vec3(0.72, 0.20, 0.25);
+      } else if (vMat > 13.5 && vMat < 14.5) {
+        marrow = vec3(0.86, 0.78, 0.54);
+      } else if (vMat > 2.5 && vMat < 3.5) {
+        marrow = vec3(0.92, 0.90, 0.84);
+      } else if (vMat > 5.5 && vMat < 7.5) {
         marrow = mix(vec3(0.26, 0.06, 0.07), vec3(0.68, 0.26, 0.19), smoothstep(0.25, 0.75, trab));
       } else if (uPathoKind == 4) {
         marrow = mix(marrow, vec3(0.45, 0.22, 0.17), 0.45 * uPathoSev);
       }
-      fragColor = vec4(marrow * max(0.28, dot(n, normalize(vec3(0.5, 0.7, 0.5)))), 1.0);
+      fragColor = vec4(marrow * max(0.34, dot(n, normalize(vec3(0.5, 0.7, 0.5)))), 1.0);
       return;
     }
 
     vec3 baseCol;
     float rough = 0.42, sss = 0.35;
     float ageOss = clamp(uAgeMorph, 0.0, 1.0);
-    if (vMat > 7.5) {
+    if (vMat > 16.5) {
+      // Wolff's law anisotropic load-bearing trabecular bone arches (primary compressive & tensile bundles)
+      float m = noise3(vRestPos * 140.0);
+      baseCol = mix(vec3(0.84, 0.73, 0.54), vec3(0.96, 0.90, 0.76), m) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
+      rough = 0.48; sss = 0.34;
+    } else if (vMat > 15.5) {
+      // Demineralized necrotic dental caries lesion (ICDAS 1-6 dark brown-black cavity + DEJ spread!)
+      float m = noise3(vRestPos * 420.0);
+      baseCol = mix(vec3(0.09, 0.045, 0.025), vec3(0.34, 0.17, 0.07), m);
+      rough = 0.86; sss = 0.08;
+    } else if (vMat > 14.5) {
+      // Living vascular dental pulp chamber, pulp horns & root canals
+      baseCol = vec3(0.88, 0.26, 0.32) * mix(1.0, clamp(vAo, 0.60, 1.0), 0.55);
+      rough = 0.28; sss = 0.52;
+    } else if (vMat > 13.5) {
+      // Tubular mineralized tooth dentin core & roots (warm ivory-yellow, distinct from white enamel!)
+      float m = noise3(vRestPos * 260.0);
+      baseCol = mix(vec3(0.84, 0.75, 0.50), vec3(0.94, 0.87, 0.64), m) * mix(1.0, clamp(vAo, 0.60, 1.0), 0.60);
+      rough = 0.34; sss = 0.32;
+    } else if (vMat > 12.5) {
+      // Pneumatized mastoid air cells, antrum, EAC & musculotubal canal cavity
+      baseCol = vec3(0.22, 0.38, 0.46) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.7);
+      rough = 0.62; sss = 0.20;
+    } else if (vMat > 11.5) {
+      // Inner-ear bony/membranous labyrinth (Cochlea, Semicircular Canals, Vestibular Aqueduct, Tympanic)
+      baseCol = vec3(0.24, 0.82, 0.86) * mix(1.0, clamp(vAo, 0.60, 1.0), 0.6);
+      rough = 0.26; sss = 0.48;
+    } else if (vMat > 10.5) {
+      // Dural venous sinuses (Torcular Herophili, Transverse, Sigmoid, Superior/Inferior Petrosal)
+      baseCol = vec3(0.18, 0.40, 0.86) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
+      rough = 0.32; sss = 0.38;
+    } else if (vMat > 9.5) {
+      // Arterial canals (Internal Carotid Artery in Canalis caroticus, Middle Meningeal Artery)
+      baseCol = vec3(0.86, 0.18, 0.20) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
+      rough = 0.30; sss = 0.42;
+    } else if (vMat > 8.5) {
+      // Cranial nerves & bony neural canals (CN I-XII, CN VII/VIII, Dorello's CN VI, Meckel's cave CN V)
+      baseCol = vec3(0.95, 0.80, 0.24) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
+      rough = 0.34; sss = 0.40;
+    } else if (vMat > 7.5) {
       // Syndesmophyte / marginal osteophyte ossified bone bridging (Ankylosing Spondylitis / OA)
       float m = noise3(vRestPos * 48.0);
       baseCol = mix(vec3(0.78, 0.70, 0.52), vec3(0.94, 0.89, 0.74), m) * mix(1.0, clamp(vAo, 0.5, 1.0), 0.7);
@@ -693,7 +772,15 @@
       baseCol = mix(cartCol, boneCol, ossMask) * mix(1.0, clamp(vAo, 0.55, 1.0), 0.65);
       rough = mix(0.30, 0.52, ossMask); sss = mix(0.46, 0.32, ossMask);
     } else if (vMat > 2.5) {
-      baseCol = vec3(0.96, 0.95, 0.91); rough = 0.14; sss = 0.22;
+      baseCol = vec3(0.96, 0.95, 0.91) * mix(1.0, clamp(vAo, 0.35, 1.0), 0.85);
+      rough = 0.14; sss = 0.22;
+      if (uPathoKind == 9 && uPathoSev > 0.01) {
+        // Real-time posterior molar carious staining & cavitation on whole-arch teeth
+        float cNoise = noise3(vRestPos * 240.0);
+        float cSpot = smoothstep(0.013, 0.022, abs(vRestPos.x)) * smoothstep(0.46 - 0.22 * uPathoSev, 0.74, cNoise);
+        baseCol = mix(baseCol, vec3(0.14, 0.07, 0.03), cSpot * 0.92 * uPathoSev);
+        rough = mix(rough, 0.84, cSpot * uPathoSev);
+      }
     } else if (vMat > 1.5) {
       // Hyaline costal cartilage with realistic age-dependent calcific bridging (50-85y)!
       float calcN = noise3(vRestPos * 55.0) * 0.6 + noise3(vRestPos * 140.0) * 0.4;
@@ -1110,6 +1197,51 @@
       effEuler[9][0] -= b * 4.0;
     }
 
+    // Physiological Heavy-Load Muscle Strength / Gravity-Sag Compliance:
+    // A human adult deltoid (~54 F / 78 M N*m) & biceps (~48 F / 72 M N*m) CANNOT hold a 35-50 kg bag
+    // abducted horizontally out to the side! When payload torque exceeds adult isometric capacity (in 1-G),
+    // gravity smoothly pulls the loaded arm down toward a straight vertical / inter-thigh hang!
+    state.loadStrengthWarn = "";
+    if (m.key === "FullSkeleton206" && state.poseName !== "microgravity" && state.loadPreset !== "none" && state.loadMassKg >= 12) {
+      const isMale = sexMorph >= 0.5;
+      const ageMusc = 1.0 - 0.34 * Math.max(0, Math.min(1, (state.ageYears - 35) / 55));
+      const maxDeltoidNm = (isMale ? 78.0 : 54.0) * ageMusc;
+      const maxBicepsNm  = (isMale ? 72.0 : 48.0) * ageMusc;
+      const armLenM = 0.56 * (state.heightM / 1.72);
+      const foreLenM = 0.27 * (state.heightM / 1.72);
+      const applyArmSag = (jSh, jEl, sgn, handMassKg) => {
+        if (handMassKg < 8) return;
+        const wN = handMassKg * 9.80665;
+        // Max shoulder abduction/flexion angle physiologically sustainable under `wN`
+        const maxSinSh = Math.min(1.0, maxDeltoidNm / Math.max(1.0, wN * armLenM));
+        const maxDegSh = Math.asin(maxSinSh) * (180 / Math.PI);
+        const curAbdOut = sgn * effEuler[jSh][2];
+        if (curAbdOut > maxDegSh) {
+          effEuler[jSh][2] = sgn * maxDegSh;
+          state.loadStrengthWarn = `Gravity sag (${handMassKg.toFixed(0)} kg > ${maxDeltoidNm.toFixed(0)} N·m deltoid cap)`;
+        }
+        const curFlexUp = Math.max(0, -effEuler[jSh][0]);
+        if (curFlexUp > maxDegSh + 12) {
+          effEuler[jSh][0] = -(maxDegSh + 12);
+          state.loadStrengthWarn = `Gravity sag (${handMassKg.toFixed(0)} kg > ${maxDeltoidNm.toFixed(0)} N·m deltoid cap)`;
+        }
+        // Max elbow flexion sustainable against gravity by biceps
+        const maxSinEl = Math.min(1.0, maxBicepsNm / Math.max(1.0, wN * foreLenM));
+        const maxDegEl = Math.asin(maxSinEl) * (180 / Math.PI);
+        const curElFlex = Math.max(0, -effEuler[jEl][0]);
+        if (curElFlex > maxDegEl && handMassKg >= 22) {
+          effEuler[jEl][0] = -maxDegEl;
+          state.loadStrengthWarn = `Gravity sag (${handMassKg.toFixed(0)} kg > ${maxBicepsNm.toFixed(0)} N·m biceps/deltoid cap)`;
+        }
+      };
+      if (state.loadPreset === "r_bag") applyArmSag(9, 11, -1, state.loadMassKg);
+      else if (state.loadPreset === "l_bag") applyArmSag(8, 10, 1, state.loadMassKg);
+      else if (state.loadPreset === "box2h") {
+        applyArmSag(8, 10, 1, state.loadMassKg * 0.5);
+        applyArmSag(9, 11, -1, state.loadMassKg * 0.5);
+      }
+    }
+
     // Codman / Inman 2:1 Scapulo-Humeral Rhythm: elevating/abducting the humerus automatically elevates &
     // upwardly rotates the clavicle + scapula (ShoulderL=6, ShoulderR=7) so the humeral head never impinges!
     if (m.key === "FullSkeleton206") {
@@ -1231,6 +1363,119 @@
     };
 
     let hier = evalHierarchy(0.0);
+
+    // Real-time 3D Anatomical Capsule Self-Collision & Jacobian-Transpose Kinematic Deflection Solver
+    // (mirrors C++26 resolve_rig_self_collisions!). Smoothly parts arms around Cranium when lifting overhead,
+    // and prevents arm-through-thigh/knee/thorax clipping in Ergonomic Squat, Sitting, and custom poses!
+    if (m.key === "FullSkeleton206" && state.selfCollisionGuard) {
+      const segSegDist = (p0, p1, q0, q1) => {
+        const d1 = [p1[0]-p0[0], p1[1]-p0[1], p1[2]-p0[2]];
+        const d2 = [q1[0]-q0[0], q1[1]-q0[1], q1[2]-q0[2]];
+        const r = [p0[0]-q0[0], p0[1]-q0[1], p0[2]-q0[2]];
+        const a = d1[0]*d1[0]+d1[1]*d1[1]+d1[2]*d1[2];
+        const e = d2[0]*d2[0]+d2[1]*d2[1]+d2[2]*d2[2];
+        const f = d2[0]*r[0]+d2[1]*r[1]+d2[2]*r[2];
+        let s = 0, t = 0;
+        if (a <= 1e-10 && e <= 1e-10) return { dist: Math.hypot(r[0], r[1], r[2]), pA: p0, pB: q0 };
+        if (a <= 1e-10) t = Math.max(0, Math.min(1, f / e));
+        else {
+          const c = d1[0]*r[0]+d1[1]*r[1]+d1[2]*r[2];
+          if (e <= 1e-10) s = Math.max(0, Math.min(1, -c / a));
+          else {
+            const b = d1[0]*d2[0]+d1[1]*d2[1]+d1[2]*d2[2];
+            const denom = a*e - b*b;
+            s = denom > 1e-10 ? Math.max(0, Math.min(1, (b*f - c*e)/denom)) : 0;
+            t = (b*s + f) / e;
+            if (t < 0) { t = 0; s = Math.max(0, Math.min(1, -c / a)); }
+            else if (t > 1) { t = 1; s = Math.max(0, Math.min(1, (b - c) / a)); }
+          }
+        }
+        const pA = [p0[0]+d1[0]*s, p0[1]+d1[1]*s, p0[2]+d1[2]*s];
+        const pB = [q0[0]+d2[0]*t, q0[1]+d2[1]*t, q0[2]+d2[2]*t];
+        return { dist: Math.hypot(pA[0]-pB[0], pA[1]-pB[1], pA[2]-pB[2]), pA, pB };
+      };
+      const rotV = (mat, v) => [mat[0]*v[0]+mat[4]*v[1]+mat[8]*v[2], mat[1]*v[0]+mat[5]*v[1]+mat[9]*v[2], mat[2]*v[0]+mat[6]*v[1]+mat[10]*v[2]];
+      const addV = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+      const subV = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+      const crsV = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+      const dotV = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+      const nrmV = (a) => { const l = Math.hypot(a[0],a[1],a[2]); return l > 1e-6 ? [a[0]/l,a[1]/l,a[2]/l] : [1,0,0]; };
+      const hitTags = new Set();
+
+      for (let it = 0; it < 12; ++it) {
+        const pW = [];
+        for (let i = 0; i < NUM_JOINTS; ++i) pW.push(transformPt(hier.outM[i], pivots[i]));
+        let anyPen = false;
+        const h0 = addV(pW[4], rotV(hier.outM[4], [0, 0.068, 0.010]));
+        const h1 = addV(pW[4], rotV(hier.outM[4], [0, 0.128, 0.008]));
+        const t0 = addV(pW[1], rotV(hier.outM[2], [0, 0.06, 0.024]));
+        const t1 = addV(pW[3], rotV(hier.outM[2], [0, -0.05, 0.018]));
+        const pl0 = addV(pW[0], rotV(hier.outM[0], [ 0.085, 0.02, 0.015]));
+        const pl1 = addV(pW[0], rotV(hier.outM[0], [-0.085, 0.02, 0.015]));
+        const kHeadR = 0.098, kThxR = 0.122 + 0.012*sexMorph, kPelR = 0.088, kThighR = 0.056, kShinR = 0.044;
+
+        // Prevent thigh-vs-thigh crossover
+        const dLegs = segSegDist(pW[14], pW[16], pW[15], pW[17]);
+        if (2*kThighR - dLegs.dist > 0.001) {
+          const push = Math.min(10, Math.max(0.5, (2*kThighR - dLegs.dist) * 180));
+          effEuler[14][2] = Math.min(60, effEuler[14][2] + push * 0.5);
+          effEuler[15][2] = Math.max(-60, effEuler[15][2] - push * 0.5);
+          hitTags.add("Thighs"); anyPen = true;
+        }
+
+        for (let side = 0; side < 2; ++side) {
+          const jSh = side === 0 ? 8 : 9, jPar = side === 0 ? 6 : 7, jEl = side === 0 ? 10 : 11, jWr = side === 0 ? 12 : 13;
+          const sgn = side === 0 ? 1.0 : -1.0;
+          const pSh = pW[jSh], pEl = pW[jEl], pWr = pW[jWr];
+          const pHt = addV(pWr, rotV(hier.outM[jWr], [0, -0.145, 0]));
+          const zAx = nrmV(rotV(hier.outM[jPar], [0, 0, 1]));
+          const xAx = nrmV(rotV(hier.outM[jSh], [1, 0, 0]));
+          const armSegs = [
+            [[pSh[0]+(pEl[0]-pSh[0])*0.20, pSh[1]+(pEl[1]-pSh[1])*0.20, pSh[2]+(pEl[2]-pSh[2])*0.20], pEl, 0.028],
+            [pEl, pWr, 0.026],
+            [pWr, pHt, 0.032],
+          ];
+          const resolveHit = (dRes, pen, gain, allowFlex) => {
+            const rawN = subV(dRes.pA, dRes.pB);
+            const nOut = Math.hypot(rawN[0], rawN[1], rawN[2]) > 1e-5 ? nrmV(rawN) : [sgn, 0, 0];
+            const rArm = subV(dRes.pA, pSh);
+            const jz = dotV(crsV(zAx, rArm), nOut);
+            const jx = allowFlex ? dotV(crsV(xAx, rArm), nOut) : 0.0;
+            const denom = Math.max(0.012, jz*jz + jx*jx);
+            const step = (pen * gain / denom) * (180 / Math.PI);
+            const dzDeg = Math.max(-18, Math.min(18, jz * step));
+            const dxDeg = Math.max(-14, Math.min(14, jx * step));
+            const rMin = m.rig[jSh].rmin, rMax = m.rig[jSh].rmax;
+            const zLo = Math.min(rMin[2], -55), zHi = Math.max(rMax[2], 55);
+            effEuler[jSh][2] = Math.max(zLo, Math.min(zHi, effEuler[jSh][2] + dzDeg));
+            if (allowFlex) effEuler[jSh][0] = Math.max(rMin[0], Math.min(rMax[0], effEuler[jSh][0] + dxDeg));
+          };
+          for (const [sa, sb, sr] of armSegs) {
+            const dh = segSegDist(sa, sb, h0, h1);
+            if (sr + kHeadR - dh.dist > 0.001) { resolveHit(dh, sr + kHeadR - dh.dist, 1.10, false); hitTags.add("Cranium"); anyPen = true; }
+            const dt = segSegDist(sa, sb, t0, t1);
+            if (sr + kThxR - dt.dist > 0.001) { resolveHit(dt, sr + kThxR - dt.dist, 1.05, false); hitTags.add("Thorax"); anyPen = true; }
+            const dp = segSegDist(sa, sb, pl0, pl1);
+            if (sr + kPelR - dp.dist > 0.001) { resolveHit(dp, sr + kPelR - dp.dist, 1.05, true); hitTags.add("Pelvis"); anyPen = true; }
+            for (const [la, lb, lr] of [[pW[14], pW[16], kThighR], [pW[15], pW[17], kThighR], [pW[16], pW[18], kShinR], [pW[17], pW[19], kShinR]]) {
+              const dl = segSegDist(sa, sb, la, lb);
+              if (sr + lr - dl.dist > 0.001) { resolveHit(dl, sr + lr - dl.dist, 1.15, true); hitTags.add("Thigh/Knee"); anyPen = true; }
+            }
+          }
+        }
+        if (!anyPen) break;
+        hier = evalHierarchy(0.0);
+      }
+      state.lastCollisionLabel = hitTags.size > 0 ? `Deflected: ${Array.from(hitTags).join(", ")}` : "Clear (0 mm clip)";
+    } else {
+      state.lastCollisionLabel = "Guard Off";
+    }
+    const cLbl = document.getElementById("col-guard-lbl");
+    if (cLbl && cLbl.textContent !== state.lastCollisionLabel) {
+      cLbl.textContent = state.lastCollisionLabel;
+      cLbl.style.color = state.lastCollisionLabel.startsWith("Deflected") ? "var(--amber)" : "var(--green)";
+    }
+
     // Exact real-time physical floor grounding (pins lowest contact point strictly to floor Y == 0.000
     // in every gravity pose — Standing, Walking, Sitting, Squat, Supine, Prone, Lithotomy — across all Sex & Age!)
     let floorSnapY = 0.0;
@@ -1356,8 +1601,8 @@
       { lbl: "Hip L Abduct", j: 14, ax: 2, min: -15, max: 55, sym: 15, symSign: -1 },
       { lbl: "Knee L Flex", j: 16, ax: 0, min: 0, max: 145, sym: 17, symSign: 1 },
       { lbl: "Ankle L Flex", j: 18, ax: 0, min: -25, max: 45, sym: 19, symSign: 1 },
-      { lbl: "Shoulder L Flex", j: 8, ax: 0, min: -155, max: 45, sym: 9, symSign: 1 },
-      { lbl: "Shoulder L Abd", j: 8, ax: 2, min: -10, max: 155, sym: 9, symSign: -1 },
+      { lbl: "Shoulder L Flex", j: 8, ax: 0, min: -175, max: 45, sym: 9, symSign: 1 },
+      { lbl: "Shoulder L Abd", j: 8, ax: 2, min: -35, max: 165, sym: 9, symSign: -1 },
       { lbl: "Elbow L Flex", j: 10, ax: 0, min: -145, max: 0, sym: 11, symSign: 1 },
       { lbl: "Root Tilt X", j: -1, ax: 0, min: -110, max: 110, sym: -1 },
     ];
@@ -1384,6 +1629,10 @@
           <input type="range" id="anim-speed" min="0.1" max="2.2" step="0.05" value="${state.animSpeed}"/>
           <span id="anim-speed-v">${state.animSpeed.toFixed(1)}&times;</span>
         </div>
+        <div class="ctrl-row" style="margin-top:4px;margin-bottom:4px">
+          <label><input type="checkbox" id="chk-colguard" ${state.selfCollisionGuard ? "checked" : ""}/> Capsule Hitboxes</label>
+          <span id="col-guard-lbl" style="font-size:10px;color:${state.lastCollisionLabel.startsWith("Deflected") ? "var(--amber)" : "var(--green)"}">${state.lastCollisionLabel}</span>
+        </div>
         <div class="ctrl-row" style="margin-top:4px;margin-bottom:0">
           <button class="mini-btn" id="btn-save-pose">Save Pose</button>
           <button class="mini-btn" id="btn-load-pose">Load Saved</button>
@@ -1408,6 +1657,7 @@
     el.querySelector("#btn-play").addEventListener("click", () => { state.playing = !state.playing; renderPoseTab(); });
     el.querySelector("#chk-breath").addEventListener("change", e => { state.breathing = e.target.checked; });
     el.querySelector("#chk-sym").addEventListener("change", e => { state.symmetricJoints = e.target.checked; });
+    el.querySelector("#chk-colguard").addEventListener("change", e => { state.selfCollisionGuard = e.target.checked; renderPoseTab(); });
     el.querySelector("#anim-speed").addEventListener("input", e => {
       state.animSpeed = parseFloat(e.target.value);
       el.querySelector("#anim-speed-v").innerHTML = `${state.animSpeed.toFixed(1)}&times;`;
@@ -1536,6 +1786,21 @@
         ${bone.notes ? `<p class="note" style="margin-top:7px">${bone.notes}</p>` : ""}
       </div>
       <div class="card">
+        <h3><span>Micro-Osteology Surgical Views (<span style="text-transform:none">125 &mu;m</span>)</span></h3>
+        <div class="pose-grid">
+          <button class="mini-btn active" id="btn-micro-petrous" style="padding:5px">Petrous Pyramid (125 &mu;m)</button>
+          <button class="mini-btn active" id="btn-micro-base" style="padding:5px">Skull Base (25+ Canals)</button>
+          <button class="mini-btn active" id="btn-micro-molar" style="padding:5px">Molar Caries (FDI 46)</button>
+          <button class="mini-btn active" id="btn-micro-femur" style="padding:5px">Femur Ward's Triangle</button>
+        </div>
+        <p class="note" style="margin-top:5px">
+          <b style="color:#f5cc3d">Gold</b> CN I-XII / IAN &middot; <b style="color:#e0383e">Red</b> Carotid/VA/Nutrient &middot;
+          <b style="color:#4885f7">Blue</b> Sinuses &middot; <b style="color:#3ed4dc">Cyan</b> 125 &mu;m Labyrinth &middot;
+          <b style="color:#e65568">Pink</b> Dental Pulp &middot; <b style="color:#ff8438">Amber/Dark</b> Caries &middot;
+          Switch to <b>X-Ray</b> or <b>Slice</b> to inspect inside!
+        </p>
+      </div>
+      <div class="card">
         <h3>Landmarks &amp; Apertures</h3>
         <div class="tags">${bone.landmarks.map(l => `<span class="tag">${l}</span>`).join("")}</div>
       </div>
@@ -1558,6 +1823,46 @@
         </div>
       </div>
     `;
+    const btnPet = el.querySelector("#btn-micro-petrous");
+    if (btnPet) btnPet.addEventListener("click", () => {
+      state.selectedBoneId = "temporal_petrous_micro";
+      const b = findBone("temporal_petrous_micro");
+      selectMeshKey("TemporalPetrousMicroRight", b);
+      state.targetYaw = 1.95; state.targetPitch = 0.36; state.targetDist = 1.85;
+      state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+      renderAtlasTab(b);
+      renderBoneList();
+    });
+    const btnBase = el.querySelector("#btn-micro-base");
+    if (btnBase) btnBase.addEventListener("click", () => {
+      state.selectedBoneId = "cranial_base_canals";
+      const b = findBone("cranial_base_canals");
+      selectMeshKey("CranialBaseCanals", b);
+      state.targetYaw = 0.0; state.targetPitch = 1.32; state.targetDist = 2.05;
+      state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+      renderAtlasTab(b);
+      renderBoneList();
+    });
+    const btnMolar = el.querySelector("#btn-micro-molar");
+    if (btnMolar) btnMolar.addEventListener("click", () => {
+      state.selectedBoneId = "molar_caries_fdi46";
+      const b = findBone("molar_caries_fdi46");
+      selectMeshKey("MolarCariesSpecimen", b);
+      state.targetYaw = 0.35; state.targetPitch = 0.24; state.targetDist = 1.90;
+      state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+      renderAtlasTab(b);
+      renderBoneList();
+    });
+    const btnFemur = el.querySelector("#btn-micro-femur");
+    if (btnFemur) btnFemur.addEventListener("click", () => {
+      state.selectedBoneId = "femur_proximal_trabecular";
+      const b = findBone("femur_proximal_trabecular");
+      selectMeshKey("FemurProximalTrabecular", b);
+      state.targetYaw = 0.14; state.targetPitch = 0.06; state.targetDist = 2.05;
+      state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+      renderAtlasTab(b);
+      renderBoneList();
+    });
   }
 
   function renderBoneList() {
@@ -1610,6 +1915,8 @@
       hallmark: "Marginal periarticular osteophytes, joint space narrowing & dense subchondral sclerosis.", pmids: ["35672094","8978176","24971870"] },
     { id: 8, name: "Paget's Disease ('Saber Shin')", short: "Paget's Disease", sub: "Tibial bowing", danger: false, icd11: "FB85.0",
       hallmark: "Anterior-lateral 'saber shin' tibial bowing, hypertrophic mosaic woven cortex & ~1% sarcoma risk.", pmids: ["27252741"] },
+    { id: 9, name: "Dental Caries (Adult Permanent)", short: "Dental Caries", sub: "ICDAS 1-6 (DA08.0)", danger: false, icd11: "DA08.0",
+      hallmark: "Radiolucent enamel-dentin demineralization cone flaring laterally at DEJ, occlusal/proximal cavitation (ICDAS 1-6), pulpitis & periapical osteolysis.", pmids: ["38450159","29800639","31774207","29422476","11680189"] },
   ];
 
   function getPathologyImpact() {
@@ -1619,8 +1926,8 @@
     const age = state.ageYears;
     const ageTDrop = Math.max(0, Math.min(1.2, (age - 30) / 55)) * (isFemale ? 2.1 : 1.35);
     let bmdT = 0.35 - ageTDrop;
-    let l5Str = 1.0, femStr = 1.0, tibStr = 1.0, spinalRom = 1.0, hipKneeRom = 1.0;
-    let mirels = 0, incPerM = 0.0, prevPct = 0.0;
+    let l5Str = 1.0, femStr = 1.0, tibStr = 1.0, spinalRom = 1.0, hipKneeRom = 1.0, biteFac = 1.0;
+    let mirels = 0, icdasStage = 0, incPerM = 0.0, prevPct = 0.0;
     if (k === 1 && sev > 1e-3) {
       const yp = Math.exp(-Math.pow((age - 20)/8.5, 2)) * 3.1;
       const ep = Math.exp(-Math.pow((age - 68)/14.0, 2)) * 2.4;
@@ -1677,10 +1984,16 @@
       incPerM = age < 45 ? 15 : 180;
       tibStr = Math.max(0.58, 1.0 - 0.36 * sev);
       femStr = Math.max(0.78, 1.0 - 0.18 * sev);
+    } else if (k === 9 && sev > 1e-3) {
+      icdasStage = Math.max(1, Math.min(6, Math.round(1 + 5 * sev)));
+      prevPct = Math.max(33.0, Math.min(45.0, 33.5 + 0.16 * Math.max(0, age - 18)));
+      incPerM = 68000;
+      const sn = (icdasStage - 1) / 5.0;
+      biteFac = Math.max(0.38, 1.0 - 0.56 * sn * sn - 0.06 * sn);
     }
     const meta = PATHO_CATALOG[k] || PATHO_CATALOG[0];
     return {
-      kind: k, sev, bmdT, l5Str, femStr, tibStr, spinalRom, hipKneeRom, mirels, incPerM, prevPct,
+      kind: k, sev, bmdT, l5Str, femStr, tibStr, spinalRom, hipKneeRom, biteFac, mirels, icdasStage, incPerM, prevPct,
       worldCases: 5.96e9 * (prevPct * 0.01), meta,
     };
   }
@@ -1863,8 +2176,8 @@
         <h3>Clinical &amp; Fracture Telemetry</h3>
         <div class="kv-grid">
           <div class="kv"><span>ICD-11 Code</span><strong>${imp.meta.icd11}</strong></div>
-          <div class="kv"><span>WHO BMD T-Score</span><strong style="color:${tScoreCol}">${imp.bmdT >= 0 ? "+" : ""}${imp.bmdT.toFixed(1)}</strong></div>
-          <div class="kv"><span>Mirels Risk</span><strong style="color:${mirelsCol}">${imp.mirels > 0 ? imp.mirels + " / 12" : "N/A"}</strong></div>
+          <div class="kv"><span>${state.pathoKind === 9 ? "ICDAS II Stage" : "WHO BMD T-Score"}</span><strong style="color:${state.pathoKind === 9 ? (imp.icdasStage >= 5 ? "var(--red)" : "var(--amber)") : tScoreCol}">${state.pathoKind === 9 ? ("Stage " + imp.icdasStage + " / 6") : ((imp.bmdT >= 0 ? "+" : "") + imp.bmdT.toFixed(1))}</strong></div>
+          <div class="kv"><span>${state.pathoKind === 9 ? "Max Bite Force" : "Mirels Risk"}</span><strong style="color:${state.pathoKind === 9 ? (imp.biteFac < 0.65 ? "var(--amber)" : "var(--text)") : mirelsCol}">${state.pathoKind === 9 ? (((isMale ? 735 : 545) * (1 - 0.34*Math.max(0,Math.min(1,(state.ageYears-35)/55))) * imp.biteFac / 9.80665).toFixed(1) + " kgf (" + Math.round(imp.biteFac*100) + "%)") : (imp.mirels > 0 ? imp.mirels + " / 12" : "N/A")}</strong></div>
           <div class="kv"><span>Femur Limit</span><strong style="color:${imp.femStr < 0.55 ? "var(--red)" : "var(--text)"}">${femLim.toFixed(0)} kgf (${Math.round(imp.femStr*100)}%)</strong></div>
           <div class="kv"><span>L5/S1 Limit</span><strong style="color:${imp.l5Str < 0.65 ? "var(--amber)" : "var(--text)"}">${l5Lim.toFixed(0)} kgf (${Math.round(imp.l5Str*100)}%)</strong></div>
           <div class="kv"><span>Incidence / World</span><strong>${imp.incPerM > 0 ? (imp.incPerM < 20 ? imp.incPerM.toFixed(1)+"/M/yr" : fmtPop(imp.worldCases)+" adults") : "Baseline"}</strong></div>
@@ -1885,12 +2198,17 @@
         <button class="mini-btn active" id="btn-p-femur-spec" style="width:100%;margin-top:6px;padding:6px">
           Open High-Res C++26 Osteosarcoma Femur Specimen
         </button>
+        <button class="mini-btn active" id="btn-p-molar-spec" style="width:100%;margin-top:5px;padding:6px">
+          Open High-Res Multi-Layer Molar Caries Cutaway (FDI 46)
+        </button>
       </div>
     `;
 
     el.querySelector("#btn-patho-clear").addEventListener("click", () => {
       state.pathoKind = 0;
-      if (state.currentMeshKey === "FemurRightOsteosarcoma") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+      if (state.currentMeshKey === "FemurRightOsteosarcoma" || state.currentMeshKey === "MolarCariesSpecimen") {
+        selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+      }
       renderPathologyTab();
       if (state.activeTab === "stats") renderStatsTab();
     });
@@ -1925,6 +2243,14 @@
       } else if (state.pathoKind === 3) {
         state.targetYaw = 0.35; state.targetPitch = 0.14; state.targetDist = 0.95;
         state.targetPanX = 0.0; state.targetPanY = 0.68; state.targetPanZ = 0.0;
+      } else if (state.pathoKind === 9) {
+        if (state.currentMeshKey === "MolarCariesSpecimen") {
+          state.targetYaw = 0.35; state.targetPitch = 0.24; state.targetDist = 1.85;
+          state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+        } else {
+          state.targetYaw = 0.28; state.targetPitch = 0.02; state.targetDist = 0.68;
+          state.targetPanX = 0.0; state.targetPanY = 0.64; state.targetPanZ = 0.08;
+        }
       } else {
         state.targetYaw = 0.18; state.targetPitch = 0.06; state.targetDist = 1.55;
         state.targetPanX = 0.0; state.targetPanY = 0.18; state.targetPanZ = 0.0;
@@ -1954,6 +2280,15 @@
       selectMeshKey("FemurRightOsteosarcoma", { name: "Right Femur — Osteosarcoma (C++26 Sunburst + Codman)" });
       state.targetYaw = 0.52; state.targetPitch = 0.08; state.targetDist = 1.95;
       state.targetPanX = 0; state.targetPanY = -0.18; state.targetPanZ = 0;
+      renderPathologyTab();
+    });
+    el.querySelector("#btn-p-molar-spec").addEventListener("click", () => {
+      state.pathoKind = 9;
+      state.selectedBoneId = "molar_caries_fdi46";
+      const b = findBone("molar_caries_fdi46");
+      selectMeshKey("MolarCariesSpecimen", b || { name: "Molar Caries Cutaway (FDI 46, ICDAS 1-6)" });
+      state.targetYaw = 0.35; state.targetPitch = 0.24; state.targetDist = 1.90;
+      state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
       renderPathologyTab();
     });
   }
@@ -2096,8 +2431,19 @@
     const lum = joints[1];
     const stressFrac = lum.kgf / Math.max(vertLimKgf, 85);
     const wearYrs = (stressFrac > 0.12) ? Math.max(0.05, Math.min(80, (Math.pow(0.85 / stressFrac, 6) * 5000) / 250000)) : 80.0;
+    const ageMusc = 1.0 - 0.34 * Math.max(0, Math.min(1, (state.ageYears - 35) / 55));
+    const maxShNm = (isMale ? 78.0 : 54.0) * ageMusc;
+    const maxElNm = (isMale ? 72.0 : 48.0) * ageMusc;
     let cEff = 0;
-    for (let i = 1; i < NUM_JOINTS; ++i) cEff += joints[i].sr * joints[i].sr * 0.18;
+    for (let i = 1; i < NUM_JOINTS; ++i) cEff += joints[i].sr * joints[i].sr * 0.22;
+    for (const jSh of [8, 9]) {
+      const rSh = joints[jSh].tMag / Math.max(18, maxShNm);
+      cEff += 1.65 * rSh * rSh + (rSh > 1 ? 5.0 * (rSh - 1) * (rSh - 1) : 0);
+    }
+    for (const jEl of [10, 11]) {
+      const rEl = joints[jEl].tMag / Math.max(15, maxElNm);
+      cEff += 1.45 * rEl * rEl + (rEl > 1 ? 5.0 * (rEl - 1) * (rEl - 1) : 0);
+    }
     const cost = 2.4*Math.pow(lum.fComp/2000,2) + 1.8*Math.pow(lum.fSh/500,2) + 2.2*Math.pow(comErrMm/35,2) + cEff;
     const pathoImminent = (pathoImp.mirels >= 9) || (state.pathoKind === 4 && stressFrac > 0.55);
 
@@ -2105,7 +2451,7 @@
       bodyMass, extMass, gAcc, vertLimKgf, femLimKgf, tibLimKgf, pathoImp, pathoImminent, comW, bosMid, comErrMm,
       leftPct: fracL*100, rightPct: fracR*100,
       l5Kgf: lum.kgf, l5ShearKgf: lum.shearKgf, l5Mpa: lum.mpa * 1.35,
-      niosh: lum.fComp / 3400.0, wearYrs, cost, joints, stressArr, payloadWorld, pW,
+      niosh: lum.fComp / 3400.0, wearYrs, cost, joints, stressArr, payloadWorld, pW, maxShNm, maxElNm,
     };
   }
 
@@ -2125,40 +2471,142 @@
     if (!before) return;
 
     const pathoImp = getPathologyImpact();
+    const spR = pathoImp.spinalRom, hpR = pathoImp.hipKneeRom;
+    // Full carrying DoF space: trunk counterbalance, BOTH shoulders (flex + Y-rot + midline adduction/counterbalance),
+    // elbows (straight-arm hang for heavy loads or tuck), and wide straddle hip/knee stance so 50 kg hangs between legs!
     const dofs = [
-      [1,0,-12*pathoImp.spinalRom,30*pathoImp.spinalRom,-1,1],
-      [1,2,-18*pathoImp.spinalRom,18*pathoImp.spinalRom,-1,1],
-      [2,0,-10*pathoImp.spinalRom,20*pathoImp.spinalRom,-1,1],
-      [2,2,-15*pathoImp.spinalRom,15*pathoImp.spinalRom,-1,1],
-      [8,0,-45,15,-1,1], [8,2,-6,28,-1,1], [9,0,-45,15,-1,1], [9,2,-28,6,-1,1],
-      [10,0,-85,0,-1,1], [11,0,-85,0,-1,1], [14,2,-4,16*pathoImp.hipKneeRom,15,-1],
+      [1,0,-14*spR,32*spR,-1,1], [1,2,-18*spR,18*spR,-1,1], [1,1,-14*spR,14*spR,-1,1],
+      [2,0,-12*spR,22*spR,-1,1], [2,2,-18*spR,18*spR,-1,1],
+      [8,0,-55,25,-1,1],  [8,1,-35,35,-1,1],  [8,2,-22,48,-1,1],
+      [9,0,-55,25,-1,1],  [9,1,-35,35,-1,1],  [9,2,-48,22,-1,1],
+      [10,0,-98,0,-1,1],  [11,0,-98,0,-1,1],
+      [14,2,-2,28*hpR,15,-1], [14,0,-28*hpR,0,15,1], [16,0,0,38*hpR,17,1],
     ];
-    let bestCost = before.cost, bestRep = before, step = 6.0;
-    for (let it = 0; it < 55 && step >= 0.4; ++it) {
-      let imp = false;
-      for (const [j, ax, lo, hi, sj, ss] of dofs) {
-        const orig = state.jointEuler[j][ax];
-        const origS = sj >= 0 ? state.jointEuler[sj][ax] : 0;
-        for (const sgn of [-1, 1]) {
-          const cand = Math.max(lo, Math.min(hi, orig + sgn * step));
-          if (Math.abs(cand - orig) < 1e-3) continue;
-          state.jointEuler[j][ax] = cand;
-          if (sj >= 0) state.jointEuler[sj][ax] = cand * ss;
-          const ev = evalNow();
-          if (ev.cost + 1e-5 < bestCost) {
-            bestCost = ev.cost; bestRep = ev; imp = true; break;
-          } else {
-            state.jointEuler[j][ax] = orig;
-            if (sj >= 0) state.jointEuler[sj][ax] = origS;
+    const clonePose = () => state.jointEuler.map(e => [e[0], e[1], e[2]]);
+    const setPose = (p) => { for (let i = 0; i < NUM_JOINTS; ++i) state.jointEuler[i] = [p[i][0], p[i][1], p[i][2]]; };
+
+    const searchFrom = (seedPose) => {
+      setPose(seedPose);
+      let bestRep = evalNow(), bestCost = bestRep.cost, step = 8.0;
+      for (let it = 0; it < 65 && step >= 0.35; ++it) {
+        let imp = false;
+        for (const [j, ax, lo, hi, sj, ss] of dofs) {
+          const orig = state.jointEuler[j][ax];
+          const origS = sj >= 0 ? state.jointEuler[sj][ax] : 0;
+          for (const sgn of [-1, 1]) {
+            const cand = Math.max(lo, Math.min(hi, orig + sgn * step));
+            if (Math.abs(cand - orig) < 1e-3) continue;
+            state.jointEuler[j][ax] = cand;
+            if (sj >= 0) state.jointEuler[sj][ax] = cand * ss;
+            const ev = evalNow();
+            if (ev.cost + 1e-5 < bestCost) {
+              bestCost = ev.cost; bestRep = ev; imp = true; break;
+            } else {
+              state.jointEuler[j][ax] = orig;
+              if (sj >= 0) state.jointEuler[sj][ax] = origS;
+            }
           }
         }
+        if (!imp) step *= 0.5;
       }
-      if (!imp) step *= 0.5;
+      return { pose: clonePose(), rep: bestRep };
+    };
+
+    let best = searchFrom(clonePose());
+
+    // Multi-start heavy-load seed (>= 18 kg): tests wide-straddle midline-drop straight-arm carry
+    // so 35-50 kg drops straight down between/in front of widened legs directly under CoM!
+    if ((state.loadPreset === "r_bag" || state.loadPreset === "l_bag" || state.loadPreset === "box2h") && state.loadMassKg >= 18) {
+      const seed = Array.from({ length: NUM_JOINTS }, () => [0, 0, 0]);
+      seed[14] = [-12*hpR, 14*hpR, 24*hpR];
+      seed[15] = [-12*hpR, -14*hpR, -24*hpR];
+      seed[16] = [20*hpR, 0, 0]; seed[17] = [20*hpR, 0, 0];
+      if (state.loadPreset === "r_bag") {
+        seed[1] = [4*spR, 0, 12*spR]; seed[2] = [3*spR, 0, 8*spR];
+        seed[9] = [-14, 22, 18]; seed[11] = [-4, 0, 0]; // Right arm straight down & pulled between/in front of legs!
+        seed[8] = [4, -10, 36];                         // Free left arm swings outward to counterbalance!
+      } else if (state.loadPreset === "l_bag") {
+        seed[1] = [4*spR, 0, -12*spR]; seed[2] = [3*spR, 0, -8*spR];
+        seed[8] = [-14, -22, -18]; seed[10] = [-4, 0, 0];
+        seed[9] = [4, 10, -36];
+      } else {
+        seed[1] = [6*spR, 0, 0];
+        seed[8] = [-14, -18, -14]; seed[9] = [-14, 18, 14];
+        seed[10] = [-8, 0, 0]; seed[11] = [-8, 0, 0];
+      }
+      const candB = searchFrom(seed);
+      if (candB.rep.cost + 1e-5 < best.rep.cost) best = candB;
     }
+
+    setPose(best.pose);
+    const bestRep = best.rep;
     const dropPct = before.l5Kgf > 1 ? ((before.l5Kgf - bestRep.l5Kgf) / before.l5Kgf * 100) : 0;
-    state.lastOptSummary = `L5/S1: ${before.l5Kgf.toFixed(0)} &rarr; <b>${bestRep.l5Kgf.toFixed(0)} kgf</b> (${dropPct >= 0 ? "-" : "+"}${Math.abs(dropPct).toFixed(0)}%) &middot; CoM: ${before.comErrMm.toFixed(0)} &rarr; <b>${bestRep.comErrMm.toFixed(0)} mm</b>`;
+    const shBefore = Math.max(before.joints[8].tMag, before.joints[9].tMag);
+    const shAfter = Math.max(bestRep.joints[8].tMag, bestRep.joints[9].tMag);
+    state.lastOptSummary = `L5/S1: ${before.l5Kgf.toFixed(0)} &rarr; <b>${bestRep.l5Kgf.toFixed(0)} kgf</b> (${dropPct >= 0 ? "-" : "+"}${Math.abs(dropPct).toFixed(0)}%) &middot; Sh.Torque: ${shBefore.toFixed(0)} &rarr; <b>${shAfter.toFixed(0)} N&middot;m</b> &middot; CoM: ${before.comErrMm.toFixed(0)} &rarr; <b>${bestRep.comErrMm.toFixed(0)} mm</b>`;
     state.lastLoadReport = bestRep;
     renderLoadsTab();
+  }
+
+  // Applies an anatomically natural holding/carrying posture for each external load preset
+  // (automatically adapts to straight-arm wide-straddle center hang for heavy >= 28 kg loads!)
+  function applyLoadHoldPose(presetKey) {
+    state.poseName = "standing";
+    state.rootRot = [0, 0, 0];
+    state.rootY = 0.0;
+    for (let i = 0; i < NUM_JOINTS; ++i) state.jointEuler[i] = [0, 0, 0];
+    const heavy = state.loadMassKg >= 28;
+    if (presetKey === "box2h") {
+      if (heavy) {
+        // Heavy 2-handed straddle carry: straight arms hanging between/in front of widened legs!
+        state.jointEuler[1] = [8, 0, 0];
+        state.jointEuler[8] = [-16, -16, -10]; state.jointEuler[9] = [-16, 16, 10];
+        state.jointEuler[10] = [-10, 0, 0];    state.jointEuler[11] = [-10, 0, 0];
+        state.jointEuler[14] = [-12, 12, 20];  state.jointEuler[15] = [-12, -12, -20];
+        state.jointEuler[16] = [18, 0, 0];     state.jointEuler[17] = [18, 0, 0];
+      } else {
+        state.jointEuler[1] = [4, 0, 0]; state.jointEuler[2] = [3, 0, 0];
+        state.jointEuler[8] = [-24, -14, 10]; state.jointEuler[9] = [-24, 14, -10];
+        state.jointEuler[10] = [-92, 0, 0];   state.jointEuler[11] = [-92, 0, 0];
+      }
+    } else if (presetKey === "r_bag") {
+      if (heavy) {
+        // Heavy single-hand carry (30-50 kg): straight arm pulled close to midline/between widened thighs + contralateral counterbalance!
+        state.jointEuler[1] = [4, 0, 10]; state.jointEuler[2] = [2, 0, 6];
+        state.jointEuler[8] = [4, -8, 28];
+        state.jointEuler[9] = [-12, 18, 12]; state.jointEuler[11] = [-5, 0, 0];
+        state.jointEuler[14] = [-8, 10, 20]; state.jointEuler[15] = [-8, -10, -20];
+        state.jointEuler[16] = [14, 0, 0];   state.jointEuler[17] = [14, 0, 0];
+      } else {
+        state.jointEuler[1] = [2, 0, 3];
+        state.jointEuler[8] = [4, -4, 14];
+        state.jointEuler[9] = [-6, 4, -8];
+        state.jointEuler[10] = [-10, 0, 0]; state.jointEuler[11] = [-16, 0, 0];
+      }
+    } else if (presetKey === "l_bag") {
+      if (heavy) {
+        state.jointEuler[1] = [4, 0, -10]; state.jointEuler[2] = [2, 0, -6];
+        state.jointEuler[9] = [4, 8, -28];
+        state.jointEuler[8] = [-12, -18, -12]; state.jointEuler[10] = [-5, 0, 0];
+        state.jointEuler[14] = [-8, 10, 20]; state.jointEuler[15] = [-8, -10, -20];
+        state.jointEuler[16] = [14, 0, 0];   state.jointEuler[17] = [14, 0, 0];
+      } else {
+        state.jointEuler[1] = [2, 0, -3];
+        state.jointEuler[8] = [-6, -4, 8];
+        state.jointEuler[9] = [4, 4, -14];
+        state.jointEuler[10] = [-16, 0, 0]; state.jointEuler[11] = [-10, 0, 0];
+      }
+    } else if (presetKey === "backpack") {
+      state.jointEuler[1] = [6, 0, 0]; state.jointEuler[2] = [4, 0, 0];
+      state.jointEuler[8] = [-36, -18, 12]; state.jointEuler[9] = [-36, 18, -12];
+      state.jointEuler[10] = [-104, 0, 0];  state.jointEuler[11] = [-104, 0, 0];
+    } else if (presetKey === "r_strap") {
+      state.jointEuler[7] = [0, 0, -5];
+      state.jointEuler[8] = [0, 0, 7];
+      state.jointEuler[9] = [-34, 12, -12];
+      state.jointEuler[10] = [-12, 0, 0]; state.jointEuler[11] = [-108, 0, 0];
+    }
+    updateHudBanner({ name: "Complete 206-Bone Rigged CT Skeleton" });
   }
 
   function renderLoadsTab() {
@@ -2190,6 +2638,7 @@
           <span id="load-mass-v">${state.loadMassKg} kg</span>
         </div>
         <div class="ctrl-row" style="margin-top:4px;margin-bottom:0">
+          <label><input type="checkbox" id="chk-autohold" ${state.autoHoldPose ? "checked" : ""}/> Auto-Pose Hold</label>
           <label><input type="checkbox" id="chk-heat" ${state.showHeatmap ? "checked" : ""}/> 3D Stress Map</label>
           <label><input type="checkbox" id="chk-fvec" ${state.showForceVectors ? "checked" : ""}/> Force Vectors</label>
         </div>
@@ -2204,6 +2653,7 @@
       </div>
       <div class="card">
         <h3>Live RNEA Joint Pressures</h3>
+        ${state.loadStrengthWarn ? `<div class="alert-box" style="margin-bottom:6px;border-color:var(--amber);color:#ffd899"><b>Strength Cap:</b> ${state.loadStrengthWarn}</div>` : ""}
         ${rep && rep.pathoImminent ? `<div class="alert-box" style="margin-bottom:6px"><b>${rep.pathoImp.meta.short}:</b> Pathologic fracture risk (Femur limit ${rep.femLimKgf.toFixed(0)} kgf, Mirels ${rep.pathoImp.mirels}/12)</div>` : ""}
         <div class="kv-grid" id="loads-kv">
           <div class="kv"><span>L5/S1 Comp.</span><strong style="color:${nioshCol}">${rep ? fmt(rep.l5Kgf,0)+" kgf" : "-"}</strong></div>
@@ -2223,11 +2673,17 @@
       state.lastOptSummary = "";
       if (state.loadPreset !== "none" && state.loadMassKg < 1) state.loadMassKg = 15;
       if (state.currentMeshKey !== "FullSkeleton206") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+      if (state.autoHoldPose) applyLoadHoldPose(state.loadPreset);
       renderLoadsTab();
     }));
     el.querySelector("#load-mass-sl").addEventListener("input", e => {
       state.loadMassKg = parseFloat(e.target.value);
       el.querySelector("#load-mass-v").textContent = `${state.loadMassKg} kg`;
+      if (state.autoHoldPose && state.loadPreset !== "none") applyLoadHoldPose(state.loadPreset);
+    });
+    el.querySelector("#chk-autohold").addEventListener("change", e => {
+      state.autoHoldPose = e.target.checked;
+      if (state.autoHoldPose && state.loadPreset !== "none") applyLoadHoldPose(state.loadPreset);
     });
     el.querySelector("#chk-heat").addEventListener("change", e => { state.showHeatmap = e.target.checked; });
     el.querySelector("#chk-fvec").addEventListener("change", e => { state.showForceVectors = e.target.checked; });
@@ -2276,7 +2732,7 @@
     const ageMusc = 1.0 - 0.34 * Math.max(0, Math.min(1, (state.ageYears - 35)/55));
     const ageBmd = 1.0 - (isMale ? 0.42 : 0.56) * Math.max(0, Math.min(1.1, (state.ageYears - 32)/58));
     const pathoImp = getPathologyImpact();
-    const biteN = (isMale ? 735 : 545) * ageMusc;
+    const biteN = (isMale ? 735 : 545) * ageMusc * pathoImp.biteFac;
     const biteKgf = biteN / 9.80665;
     const spineKgf = Math.max(85, (isMale ? 7400 : 6100) * (state.heightM/1.70) * ageBmd * pathoImp.l5Str / 9.80665);
     const femKgf = Math.max(55, (isMale ? 7200 : 5900) * (state.heightM/1.70) * ageBmd * pathoImp.femStr / 9.80665);
@@ -2395,7 +2851,14 @@
     document.getElementById("tab-cam").style.display = t === "cam" ? "flex" : "none";
     document.getElementById("tab-atlas").style.display = t === "atlas" ? "flex" : "none";
     if (t === "cam") renderCamTab();
-    if (t === "loads") renderLoadsTab();
+    if (t === "loads") {
+      if (state.autoHoldPose) {
+        if (state.loadPreset === "none") { state.loadPreset = "box2h"; if (state.loadMassKg < 1) state.loadMassKg = 15; }
+        if (state.currentMeshKey !== "FullSkeleton206") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+        applyLoadHoldPose(state.loadPreset);
+      }
+      renderLoadsTab();
+    }
     if (t === "patho") renderPathologyTab();
     if (t === "stats") renderStatsTab();
   }
@@ -2733,7 +3196,7 @@
         gl.uniform1f(loc.uSliceVal, sliceVal);
         gl.uniform1f(loc.uSliceFlip, state.sliceFlip);
         gl.uniform1f(loc.uRelief, state.reliefStrength);
-        const effPathoKind = (m.key === "FemurRightOsteosarcoma") ? 0 : state.pathoKind;
+        const effPathoKind = (m.key === "FemurRightOsteosarcoma" || m.key === "MolarCariesSpecimen") ? 0 : state.pathoKind;
         gl.uniform1i(loc.uPathoKind, effPathoKind);
         gl.uniform1f(loc.uPathoSev, effPathoKind === 0 ? 0.0 : state.pathoSeverity);
         gl.uniform3f(loc.uLesionCenter, state.activeLesionRest[0], state.activeLesionRest[1], state.activeLesionRest[2]);
@@ -2898,19 +3361,69 @@
     });
   });
 
+  async function fetchBinaryWithProgress(url, isGzip) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+    const total = parseInt(res.headers.get("Content-Length") || "0", 10);
+    const hud = document.getElementById("hud-info");
+    if (!res.body || typeof res.body.getReader !== "function") {
+      const buf = await res.arrayBuffer();
+      if (!isGzip) return buf;
+      const ds = new DecompressionStream("gzip");
+      return await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.byteLength;
+      if (hud) {
+        const mb = (loaded / 1048576).toFixed(1);
+        const totStr = total > 0 ? ` / ${(total / 1048576).toFixed(1)} MiB (${Math.min(100, Math.round(loaded * 100 / total))}%)` : " MiB";
+        hud.innerHTML = `<strong>Loading 49 CT Osteology Views...</strong> ${mb}${totStr}`;
+      }
+    }
+    const buf = await new Blob(chunks).arrayBuffer();
+    const magic = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+    const isGzipBytes = (magic.length === 2 && magic[0] === 0x1f && magic[1] === 0x8b);
+    if (isGzip || isGzipBytes) {
+      if (!isGzipBytes) return buf;
+      if (hud) hud.innerHTML = `<strong>Decompressing 49 CT Osteology Views...</strong>`;
+      const ds = new DecompressionStream("gzip");
+      return await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
+    }
+    return buf;
+  }
+
   async function init() {
     try {
-      const [atlasRes, idxRes, binRes] = await Promise.all([
-        fetch("../../research/osteology_206_reference_atlas.json?v=7"),
-        fetch("./data/osteology_meshes_index.json?v=7"),
-        fetch("./data/osteology_meshes.bin?v=7"),
+      const vq = "?v=12";
+      // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
+      const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
+      const atlasUrl = isLocalTools
+        ? `../../research/osteology_206_reference_atlas.json${vq}`
+        : `./osteology_206_reference_atlas.json${vq}`;
+      const [atlasRes, idxRes] = await Promise.all([
+        fetch(atlasUrl),
+        fetch(`./data/osteology_meshes_index.json${vq}`),
       ]);
-      if (!atlasRes.ok || !idxRes.ok || !binRes.ok) {
+      if (!atlasRes.ok || !idxRes.ok) {
         throw new Error("Run tools/osteology_viewer/launch_viewer.sh to build local osteology data.");
       }
       state.atlas = await atlasRes.json();
       state.meshIndex = await idxRes.json();
-      state.meshBin = await binRes.arrayBuffer();
+
+      // Use compact gzipped `.bsz` on GitHub Pages (~50% smaller download!) and raw `.bin` locally (zero 404s!).
+      const useCompressed = !isLocalTools && (typeof DecompressionStream === "function");
+      const primaryBinUrl = useCompressed ? `./data/osteology_meshes.bsz${vq}` : `./data/osteology_meshes.bin${vq}`;
+      try {
+        state.meshBin = await fetchBinaryWithProgress(primaryBinUrl, useCompressed);
+      } catch (_binErr) {
+        state.meshBin = await fetchBinaryWithProgress(`./data/osteology_meshes.bin${vq}`, false);
+      }
 
       document.getElementById("hud-fps").innerHTML =
         `${state.meshIndex.meshes.length} CT Views &middot; 20-Joint GPU Rig (${(state.meshBin.byteLength/1048576).toFixed(1)} MiB)`;

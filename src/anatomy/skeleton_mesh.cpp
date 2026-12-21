@@ -2,6 +2,7 @@
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_pathology.h"
 #include "anatomy/skeleton_sdf_math.h"
+#include "anatomy/skeleton_temporal_micro.h"
 
 #include <algorithm>
 #include <array>
@@ -311,6 +312,15 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::NeoplasticOsteoid: return "neoplastic_osteoid";
     case BoneMaterialKind::OsteolyticLesion: return "osteolytic_lesion";
     case BoneMaterialKind::SyndesmophyteOssification: return "syndesmophyte_ossification";
+    case BoneMaterialKind::NeuralCanal: return "neural_canal";
+    case BoneMaterialKind::ArterialCanal: return "arterial_canal";
+    case BoneMaterialKind::VenousSinusGroove: return "venous_sinus_groove";
+    case BoneMaterialKind::LabyrinthMembrane: return "labyrinth_membrane";
+    case BoneMaterialKind::AirCellCavity: return "air_cell_cavity";
+    case BoneMaterialKind::DentalDentin: return "dental_dentin";
+    case BoneMaterialKind::DentalPulp: return "dental_pulp";
+    case BoneMaterialKind::CariesLesion: return "caries_lesion";
+    case BoneMaterialKind::TrabecularArch: return "trabecular_arch";
   }
   return "cortical_bone";
 }
@@ -720,6 +730,12 @@ ProceduralSkeleton build_isolated_bone(const BodyGenome& genome, BoneIsolationTa
                  {L.ankle_r.x - 0.062f * hs, L.floor_y - 0.015f * hs, L.ankle_r.z - 0.075f * hs},
                  {L.ankle_r.x + 0.072f * hs, L.floor_y + 0.095f * hs, L.ankle_r.z + 0.215f * hs},
                  std::min(vx, 0.0016f), [&](Vec3 p) { return eval_foot_r_sdf(L, p); });
+      break;
+    case BoneIsolationTarget::TemporalPetrousMicroRight:
+      skel = build_temporal_petrous_micro(nullptr, nullptr, genome);
+      break;
+    case BoneIsolationTarget::CranialBaseCanals:
+      skel = build_cranial_base_canals(nullptr, genome, nullptr);
       break;
     default:
       break;

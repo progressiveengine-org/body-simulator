@@ -57,6 +57,8 @@ constexpr TargetEntry kTargets[] = {
     {"FrontalBone",              bs::anatomy::BoneIsolationTarget::FrontalBone,              2.4f},
     {"ParietalRight",            bs::anatomy::BoneIsolationTarget::ParietalRight,            2.4f},
     {"TemporalRight",            bs::anatomy::BoneIsolationTarget::TemporalRight,            2.2f},
+    {"TemporalPetrousMicroRight",bs::anatomy::BoneIsolationTarget::TemporalPetrousMicroRight,1.2f},
+    {"CranialBaseCanals",        bs::anatomy::BoneIsolationTarget::CranialBaseCanals,        1.8f},
     {"OccipitalBone",            bs::anatomy::BoneIsolationTarget::OccipitalBone,            2.4f},
     {"SphenoidBone",             bs::anatomy::BoneIsolationTarget::SphenoidBone,             1.8f},
     {"EthmoidBone",              bs::anatomy::BoneIsolationTarget::EthmoidBone,              1.6f},
@@ -69,6 +71,7 @@ constexpr TargetEntry kTargets[] = {
     {"VomerBone",                bs::anatomy::BoneIsolationTarget::VomerBone,                1.4f},
     {"AuditoryOssiclesRight",    bs::anatomy::BoneIsolationTarget::AuditoryOssiclesRight,    0.5f},
     {"Mandible",                 bs::anatomy::BoneIsolationTarget::Mandible,                 2.4f},
+    {"MolarCariesSpecimen",      bs::anatomy::BoneIsolationTarget::MolarCariesSpecimen,      0.6f},
     {"Hyoid",                    bs::anatomy::BoneIsolationTarget::Hyoid,                    1.4f},
     {"ScapulaRight",             bs::anatomy::BoneIsolationTarget::ScapulaRight,             3.0f},
     {"ClavicleRight",            bs::anatomy::BoneIsolationTarget::ClavicleRight,            2.4f},
@@ -78,6 +81,7 @@ constexpr TargetEntry kTargets[] = {
     {"ForearmRight",             bs::anatomy::BoneIsolationTarget::ForearmRight,             3.2f},
     {"HandRight27",              bs::anatomy::BoneIsolationTarget::HandRight27,              2.2f},
     {"FemurRight",               bs::anatomy::BoneIsolationTarget::FemurRight,               4.0f},
+    {"FemurProximalTrabecular",  bs::anatomy::BoneIsolationTarget::FemurProximalTrabecular,  2.2f},
     {"FemurRightOsteosarcoma",   bs::anatomy::BoneIsolationTarget::FemurRightOsteosarcoma,   3.6f},
     {"PatellaRight",             bs::anatomy::BoneIsolationTarget::PatellaRight,             1.8f},
     {"TibiaRight",               bs::anatomy::BoneIsolationTarget::TibiaRight,               3.2f},
@@ -469,22 +473,32 @@ int main(int argc, char** argv) {
   bin.reserve(64u * 1024u * 1024u);
   std::vector<PackedMorphRecord> manifest;
 
-  // Evaluate Female 28y CT Head once as a consistent cranial suture mask reference so all
-  // 22 separated skull bones retain 100% identical vertex/triangle topology for 60 FPS morphing!
-  bs::anatomy::ProceduralBoneMesh ref_head_f;
+  // Evaluate Female 28y CT Head & Femur_R once as consistent cut-mask references so separated
+  // skull bones and proximal femur trabecular cutaways retain 100% identical topology for 60 FPS morphing!
+  bs::anatomy::ProceduralBoneMesh ref_head_f, ref_femur_f;
   const bool has_ref_head = use_ct_ssm && (ssm.find_bone("Head") >= 0);
+  const bool has_ref_femur = use_ct_ssm && (ssm.find_bone("Femur_R") >= 0);
   if (has_ref_head) {
     ref_head_f = ssm.evaluate_bone(ssm.find_bone("Head"), f28, df, 0u, false);
+  }
+  if (has_ref_femur) {
+    ref_femur_f = ssm.evaluate_bone(ssm.find_bone("Femur_R"), f28, df, 0u, false);
   }
 
   for (const auto& t : kTargets) {
     bs::anatomy::ProceduralSkeleton sf, sm, sa;
     std::string src_tag = "Procedural_SDF";
     if (use_ct_ssm) {
-      src_tag = (t.target == bs::anatomy::BoneIsolationTarget::AuditoryOssiclesRight)
+      src_tag = (t.target == bs::anatomy::BoneIsolationTarget::AuditoryOssiclesRight ||
+                 t.target == bs::anatomy::BoneIsolationTarget::TemporalPetrousMicroRight)
                     ? "OpenEar_125um_MicroCT"
-                    : "OpenSkeleton_CT_SSM_102Adults";
-      const bs::anatomy::ProceduralBoneMesh* cref = has_ref_head ? &ref_head_f : nullptr;
+                    : ((t.target == bs::anatomy::BoneIsolationTarget::MolarCariesSpecimen)
+                           ? "Dental_Histology_ICDAS"
+                           : "OpenSkeleton_CT_SSM_102Adults");
+      const bs::anatomy::ProceduralBoneMesh* cref =
+          (t.target == bs::anatomy::BoneIsolationTarget::FemurProximalTrabecular)
+              ? (has_ref_femur ? &ref_femur_f : nullptr)
+              : (has_ref_head ? &ref_head_f : nullptr);
       sf = ssm.evaluate_region(t.target, f28, df, true, 0.0f, cref);
       sm = ssm.evaluate_region(t.target, m28, dm, true, 0.0f, cref);
       sa = ssm.evaluate_region(t.target, f82, d82, true, 0.0f, cref);

@@ -79,6 +79,22 @@ int main() {
   BS_REQUIRE(opt.after.l5_s1_compression_kgf < opt.before.l5_s1_compression_kgf);
   BS_REQUIRE(opt.after.com_balance_err_mm < opt.before.com_balance_err_mm);
 
+  // 3b. Extreme 50 kg Right-Hand load held out to the side: optimizer MUST physically reposition the
+  //     right arm downward/medially toward midline/between widened legs, straighten the elbow, and slash torque!
+  RigPoseDegrees bad50 = neutral;
+  bad50[9] = {-20.0f, 0.0f, -35.0f};   // Unrealistically abducted out to the side with 50 kg!
+  bad50[11] = {-70.0f, 0.0f, 0.0f};    // Bent elbow under 50 kg!
+  const auto bag50 = make_load_preset(LoadAttachmentPreset::RightHandBag, 50.0);
+  const auto opt50 = optimize_ergonomic_posture(g, rig, bad50, bag50);
+  std::printf("[ergo_test] 50kg Heavy Bag Optimize: R-ShAbd %.1f -> %.1f deg | R-Elb %.1f -> %.1f deg | HipStance %.1f deg | R-ShTorque %.1f -> %.1f N*m\n",
+              bad50[9][2], opt50.optimized_pose_deg[9][2], bad50[11][0], opt50.optimized_pose_deg[11][0],
+              opt50.optimized_pose_deg[14][2],
+              opt50.before.joints[9].torque_nm, opt50.after.joints[9].torque_nm);
+  BS_REQUIRE(opt50.optimized_pose_deg[9][2] > bad50[9][2] + 25.0f);   // Pulls right arm sharply inward from -35 deg!
+  BS_REQUIRE(opt50.optimized_pose_deg[11][0] > bad50[11][0] + 35.0f); // Straightens elbow under 50 kg gravity!
+  BS_REQUIRE(opt50.after.joints[9].torque_nm < opt50.before.joints[9].torque_nm * 0.65);
+  BS_REQUIRE(opt50.after.objective_cost < opt50.before.objective_cost * 0.45);
+
   // 4. 0-G Microgravity check: zero weight, non-zero inertial reaction under dynamic acceleration!
   const auto dyn0g = make_load_preset(LoadAttachmentPreset::RightHandBag, 15.0, {0.0f, 4.0f, 0.0f});
   const auto r0g = evaluate_body_loads(g, rig, neutral, dyn0g, 0.0);

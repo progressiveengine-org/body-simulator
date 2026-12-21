@@ -400,6 +400,89 @@
       "notes": ""
     },
     {
+      "bone_id": "temporal_petrous_micro",
+      "name": "Petrous Temporal Pyramid (125 um Micro-Canals)",
+      "latin_name": "Pars petrosa ossis temporalis",
+      "fma_id": "FMA:52879",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 0,
+      "isolation_mesh_key": "TemporalPetrousMicroRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Petrous_part_of_the_temporal_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Petrous%20part%20temporal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Eminentia arcuata (Superior semicircular canal)",
+        "Tegmen tympani & Canalis musculotubarius",
+        "Hiatus canalis facialis & Ganglion geniculi (CN VII + Chorda tympani)",
+        "Canalis caroticus (ICA) & Foramen lacerum",
+        "Impressio trigemini (Meckel's cave, CN V)",
+        "Gruber's ligament (lig. petrosphenoidale) & Dorello's canal (CN VI)",
+        "Meatus acusticus internus (CN VII, VIII), Fossa subarcuata & Aquaeductus vestibuli",
+        "Sulcus sinus sigmoidei, Sinus petrosus superior/inferior & Mastoid air cells"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC6342029",
+          "doi": "10.1038/sdata.2018.297",
+          "title": "OpenEar 125 um 3D Human Temporal Bone Library (Sieber et al., Scientific Data 2019)",
+          "url": "https://doi.org/10.5281/zenodo.1473724"
+        },
+        {
+          "pmcid": "",
+          "doi": "10.7759/cureus.23045",
+          "title": "Review of the Petroclinoid / Gruber Ligament & Dorello's Canal (PMID:35095019)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/35095019/"
+        },
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "Relationship between mastoid pneumatization and sigmoid sinus depth (PMID:8891487)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/8891487/"
+        }
+      ],
+      "notes": "Color-coded surgical micro-anatomy (switch to X-Ray or Slice to see inside the pyramid): Gold = Cranial Nerves (CN V/VI/VII/VIII + Dorello's canal), Crimson = Internal Carotid Artery, Blue = Sigmoid & Petrosal Venous Sinuses, Cyan = 125 um Cochlea/Semicircular Canals/Vestibular Aqueduct, Slate = Mastoid Air Cells & Musculotubal Canal."
+    },
+    {
+      "bone_id": "cranial_base_canals",
+      "name": "Endocranial Skull Base & 25+ Foramina / Sinuses",
+      "latin_name": "Basis cranii interna",
+      "fma_id": "FMA:52801",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 0,
+      "isolation_mesh_key": "CranialBaseCanals",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Base_of_skull",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Base%20of%20skull%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Anterior Fossa: Crista galli, Lamina cribrosa (CN I), Canalis opticus (CN II)",
+        "Middle Fossa: Sella turcica, Sup. orbital fissure, Foramen rotundum/ovale/spinosum (MMA), Foramen lacerum & Carotid canal",
+        "Petrous Apex: Bilateral Gruber's ligament & Dorello's canal (CN VI), Meckel's cave (CN V), 125 um Inner-Ear Labyrinths",
+        "Posterior Fossa: Meatus acusticus internus, Foramen jugulare (CN IX-XI), Canalis hypoglossi (CN XII), Foramen magnum",
+        "Dural Venous Sinuses: Confluens sinuum (Torcular Herophili) -> Transverse -> Sigmoid -> Jugular Bulbs"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "Morphometric and Anatomic Variations of Foramen Ovale in 124 Adult Skulls (PMID:31903352)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/31903352/"
+        },
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "Topographic & Morphometric Study of Foramen Spinosum & Middle Meningeal Vessels (PMID:36556942)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/36556942/"
+        },
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "CT Evaluation of Sigmoid Plate Dehiscence & Venous Sinus Dominance (PMID:25991486)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/25991486/"
+        }
+      ],
+      "notes": "Open top-down calvariotomy view (click 'Sup' camera preset!) showing Anterior, Middle & Posterior Cranial Fossae with bilateral cranial nerves (CN I-XII), carotid & middle meningeal arteries, Gruber/Dorello canals, inner-ear labyrinths, and Torcular-to-Sigmoid dural venous sinuses."
+    },
+    {
       "bone_id": "sphenoid",
       "name": "Sphenoid bone",
       "latin_name": "Os sphenoidale",
@@ -533,7 +616,8 @@
         "Ramus",
         "Coronoid process",
         "Mandibular notch",
-        "TMJ condyle"
+        "TMJ condyle",
+        "Foramen mandibulae -> Canalis mandibulae (Inferior Alveolar Nerve) -> Foramen mentale"
       ],
       "curated_papers": [
         {
@@ -873,6 +957,47 @@
       "notes": "Not counted in the 206 skeletal bones; modeled as 32 distinct glossy enamel crowns."
     },
     {
+      "bone_id": "molar_caries_fdi46",
+      "name": "Molar Caries Cutaway (FDI 46, ICDAS 1-6)",
+      "latin_name": "Dens molaris primus inferior (Caries dentium)",
+      "fma_id": "FMA:55698",
+      "division": "Dental (Non-bone)",
+      "region": "Cranium",
+      "canonical_count": 0,
+      "isolation_mesh_key": "MolarCariesSpecimen",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Tooth_decay",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Mandibular%20first%20molar%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "5-cusp DentalEnamel crown (2650 HU) with occlusal cavitation",
+        "Tubular DentalDentin core (1750 HU) & bifurcated Mesial/Distal roots",
+        "Coronal DentalPulp chamber, pulp horns & 3 curved root canals (MB, ML, Distal)",
+        "Occlusal & Class II proximal CariesLesion flaring laterally along DEJ (ICDAS 5-6)",
+        "Periapical alveolar bone OsteolyticLesion halo at mesial root apex",
+        "Cross-sectioned mandibular alveolar socket & Canalis mandibulae (IAN)"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "Radiographic Detection of Dental Caries by Bitewing Examination: Meta-Analysis (PMID:38450159)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38450159/"
+        },
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "ICDAS Scoring and Age-Dependent Dentin-Pulp Remodeling Across 1,500 Teeth (PMID:29800639)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/29800639/"
+        },
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "Root and Root Canal Morphology of Mandibular First Molars (PMID:29422476)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/29422476/"
+        }
+      ],
+      "notes": "Switch to Slice (Z Coronal) or X-Ray mode to inspect every histological tooth layer: bright white Enamel -> dark brown-black Caries cone flaring along DEJ -> warm ivory Dentin -> pink-red Pulp chamber & 3 root canals -> dark periapical osteolysis -> gold Inferior Alveolar Nerve!"
+    },
+    {
       "bone_id": "atlas_c1",
       "name": "Atlas (C1 cervical vertebra)",
       "latin_name": "Atlas (Vertebra cervicalis I)",
@@ -975,9 +1100,9 @@
       "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Cervical%20vertebrae%20BodyParts3D&title=Special:MediaSearch&type=image",
       "landmarks": [
         "Cervical lordosis",
-        "Transverse foramina (C3-C6)",
-        "C7 vertebra prominens",
-        "Open spinal canal"
+        "Transverse foramina (C1-C6) with bilateral Vertebral Arteries (A. vertebralis)",
+        "C1 posterior arch Sulcus arteriae vertebralis loop",
+        "C7 vertebra prominens & exiting cervical spinal nerve roots (Foramina intervertebralia)"
       ],
       "curated_papers": [
         {
@@ -1512,6 +1637,46 @@
         }
       ],
       "notes": ""
+    },
+    {
+      "bone_id": "femur_proximal_trabecular",
+      "name": "Proximal Femur (Wolff's Law & Ward's Triangle)",
+      "latin_name": "Femur proximale (Trigonum Wardi)",
+      "fma_id": "FMA:24018",
+      "division": "Appendicular",
+      "region": "Lower Limb",
+      "canonical_count": 0,
+      "isolation_mesh_key": "FemurProximalTrabecular",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Wolff%27s_law",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Femur%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Primary compressive trabecular group (Calcar femorale -> superior femoral head dome)",
+        "Primary tensile trabecular arch (lateral subtrochanteric cortex -> superior neck -> medial head)",
+        "Ward's Triangle (Trigonum Wardi) central low-BMD void expanding with Age (Singh Index 6 -> 3)",
+        "Endosteal medullary canal expanding with age",
+        "Posterior diaphyseal Foramen nutricium nutrient artery along Linea aspera"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "Age-Related Bone Loss and Trabecular Microarchitecture in Ward's Triangle (PMID:9807585)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/9807585/"
+        },
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "Proximal Femur Trabecular BMD Across Ward's Triangle and Femoral Neck (PMID:9854685)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/9854685/"
+        },
+        {
+          "pmcid": "",
+          "doi": "",
+          "title": "Biomechanical Significance of Singh Index & Femoral Neck Trabeculae (PMID:8250992)",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/8250992/"
+        }
+      ],
+      "notes": "Switch to X-Ray or Coronal (Z) Slice and drag the Age slider (23y -> 85y) to observe Wolff's Law primary compressive/tensile trabecular arches thinning and Ward's Triangle expanding per the Singh Index!"
     },
     {
       "bone_id": "patella",

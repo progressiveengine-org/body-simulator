@@ -4,6 +4,8 @@
 #include "anatomy/skeleton_cranium22.h"
 #include "anatomy/skeleton_ossicles.h"
 #include "anatomy/skeleton_pathology.h"
+#include "anatomy/skeleton_temporal_micro.h"
+#include "anatomy/skeleton_micro_bones.h"
 
 #include <algorithm>
 #include <cmath>
@@ -848,11 +850,16 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       if (const auto* sac = find_part("Sacrum")) {
         skel.parts.push_back(build_ct_anchored_coccyx(*sac, genome));
       }
+      append_sacral_micro_neurovascular(skel, genome);
       break;
     }
     case BoneIsolationTarget::AtlasC1:          add_named("C1"); break;
     case BoneIsolationTarget::AxisC2:           add_named("C2"); break;
-    case BoneIsolationTarget::LumbarVertebraL4: add_named("L4"); break;
+    case BoneIsolationTarget::LumbarVertebraL4: {
+      add_named("L4");
+      append_lumbar_micro_neurovascular(skel, genome);
+      break;
+    }
     case BoneIsolationTarget::Sternum:          add_named("Sternum"); break;
     case BoneIsolationTarget::ThoracicCage: {
       add_named("Sternum");
@@ -906,6 +913,27 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       }
       break;
     }
+    case BoneIsolationTarget::TemporalPetrousMicroRight: {
+      const int hi = find_bone("Head");
+      if (hi >= 0) {
+        const auto hd = evaluate_bone(hi, genome, dim, 0u, false);
+        const auto tr = extract_isolated_cranial_bone(hd, BoneIsolationTarget::TemporalRight, genome, cranial_mask_ref);
+        skel = build_temporal_petrous_micro(&hd, &tr, genome);
+      } else {
+        skel = build_temporal_petrous_micro(nullptr, nullptr, genome);
+      }
+      break;
+    }
+    case BoneIsolationTarget::CranialBaseCanals: {
+      const int hi = find_bone("Head");
+      if (hi >= 0) {
+        const auto hd = evaluate_bone(hi, genome, dim, 0u, false);
+        skel = build_cranial_base_canals(&hd, genome, cranial_mask_ref);
+      } else {
+        skel = build_cranial_base_canals(nullptr, genome, nullptr);
+      }
+      break;
+    }
     case BoneIsolationTarget::AuditoryOssiclesRight: {
       const int hi = find_bone("Head");
       ProceduralBoneMesh hd;
@@ -928,6 +956,7 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       const auto bmap = build_map();
       auto cd = build_ct_anchored_intervertebral_discs(bmap, genome);
       if (!cd.indices.empty()) skel.parts.push_back(std::move(cd));
+      append_cervical_micro_neurovascular(skel, genome);
       break;
     }
     case BoneIsolationTarget::ThoracicSpineT1T12: {
@@ -942,6 +971,11 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       const auto* jw = find_part("Jaw");
       auto teeth = build_ct_anchored_teeth(nullptr, jw, genome, false, true);
       if (!teeth.indices.empty()) skel.parts.push_back(std::move(teeth));
+      append_mandible_inferior_alveolar_canals(skel, genome);
+      break;
+    }
+    case BoneIsolationTarget::MolarCariesSpecimen: {
+      skel = build_molar_caries_specimen(genome);
       break;
     }
     case BoneIsolationTarget::ScapulaRight:     add_named("Scapula_R"); break;
@@ -997,6 +1031,16 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       apply_skeletal_pathology_to_skeleton(skel, tumor_g);
       break;
     }
+    case BoneIsolationTarget::FemurProximalTrabecular: {
+      const int fi = find_bone("Femur_R");
+      if (fi >= 0) {
+        const auto fm = evaluate_bone(fi, genome, dim, 0u, false);
+        skel = build_femur_proximal_trabecular(&fm, genome, cranial_mask_ref);
+      } else {
+        skel = build_femur_proximal_trabecular(nullptr, genome, nullptr);
+      }
+      break;
+    }
     case BoneIsolationTarget::PatellaRight:     add_named("Patella_R"); break;
     case BoneIsolationTarget::TibiaRight: {
       add_named("Tibia_R");
@@ -1021,6 +1065,7 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
   }
 
   if (target != BoneIsolationTarget::FemurRightOsteosarcoma &&
+      target != BoneIsolationTarget::MolarCariesSpecimen &&
       genome.skeletal_pathology.kind != SkeletalPathologyKind::Healthy &&
       genome.skeletal_pathology.severity_01 > 1e-4) {
     apply_skeletal_pathology_to_skeleton(skel, genome);

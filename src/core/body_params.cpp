@@ -144,6 +144,33 @@ std::string_view validate_body_genome(const BodyGenome& g) noexcept {
       g.skeletal_pathology.cobb_angle_deg < 0.0 || g.skeletal_pathology.cobb_angle_deg > 65.0) {
     return "Rejected: skeletal_pathology.cobb_angle_deg must lie within [0.0, 65.0] deg.";
   }
+  if (g.skeletal_pathology.caries_icdas_stage > 6u) {
+    return "Rejected: skeletal_pathology.caries_icdas_stage must lie within [0, 6] (ICDAS II scale).";
+  }
+  {
+    const uint8_t fdi = g.skeletal_pathology.caries_fdi_tooth;
+    const uint8_t quad = static_cast<uint8_t>(fdi / 10u);
+    const uint8_t pos = static_cast<uint8_t>(fdi % 10u);
+    if (quad < 1u || quad > 4u || pos < 1u || pos > 8u) {
+      return "Rejected: skeletal_pathology.caries_fdi_tooth must be a valid adult permanent FDI tooth (11-18, 21-28, 31-38, 41-48).";
+    }
+  }
+  if (!std::isfinite(g.temporal_micro.mastoid_air_cell_volume_cm3) ||
+      g.temporal_micro.mastoid_air_cell_volume_cm3 < 1.0 || g.temporal_micro.mastoid_air_cell_volume_cm3 > 22.0) {
+    return "Rejected: temporal_micro.mastoid_air_cell_volume_cm3 must lie within [1.0, 22.0] cm^3.";
+  }
+  if (!std::isfinite(g.temporal_micro.sigmoid_sinus_depth_mm) ||
+      g.temporal_micro.sigmoid_sinus_depth_mm < 4.5 || g.temporal_micro.sigmoid_sinus_depth_mm > 16.0) {
+    return "Rejected: temporal_micro.sigmoid_sinus_depth_mm must lie within [4.5, 16.0] mm.";
+  }
+  if (!std::isfinite(g.temporal_micro.gruber_ligament_ossification_01) ||
+      g.temporal_micro.gruber_ligament_ossification_01 < 0.0 || g.temporal_micro.gruber_ligament_ossification_01 > 1.0) {
+    return "Rejected: temporal_micro.gruber_ligament_ossification_01 must lie within [0.0, 1.0].";
+  }
+  if (!std::isfinite(g.temporal_micro.tegmen_tympani_thickness_mm) ||
+      g.temporal_micro.tegmen_tympani_thickness_mm < 0.15 || g.temporal_micro.tegmen_tympani_thickness_mm > 2.8) {
+    return "Rejected: temporal_micro.tegmen_tympani_thickness_mm must lie within [0.15, 2.8] mm.";
+  }
   return {};
 }
 

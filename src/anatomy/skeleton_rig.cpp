@@ -260,4 +260,302 @@ void assign_skeleton_joint_ids(ProceduralSkeleton& skel, const SkeletonRig& rig)
   }
 }
 
+namespace {
+
+constexpr float kRigPi = 3.14159265358979323846f;
+constexpr float kDeg2Rad = kRigPi / 180.0f;
+
+struct Mat4f {
+  std::array<float, 16> m{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+};
+
+Mat4f mul4(const Mat4f& a, const Mat4f& b) noexcept {
+  Mat4f o{};
+  for (int c = 0; c < 4; ++c) {
+    for (int r = 0; r < 4; ++r) {
+      float s = 0.0f;
+      for (int k = 0; k < 4; ++k) s += a.m[static_cast<size_t>(k * 4 + r)] * b.m[static_cast<size_t>(c * 4 + k)];
+      o.m[static_cast<size_t>(c * 4 + r)] = s;
+    }
+  }
+  return o;
+}
+
+Mat4f trans4(float x, float y, float z) noexcept {
+  Mat4f o{};
+  o.m[12] = x; o.m[13] = y; o.m[14] = z;
+  return o;
+}
+
+Mat4f euler_xyz4(float rx_deg, float ry_deg, float rz_deg) noexcept {
+  const float x = rx_deg * kDeg2Rad, y = ry_deg * kDeg2Rad, z = rz_deg * kDeg2Rad;
+  const float cx = std::cos(x), sx = std::sin(x);
+  const float cy = std::cos(y), sy = std::sin(y);
+  const float cz = std::cos(z), sz = std::sin(z);
+  Mat4f mx{}; mx.m[5] = cx; mx.m[6] = sx; mx.m[9] = -sx; mx.m[10] = cx;
+  Mat4f my{}; my.m[0] = cy; my.m[2] = -sy; my.m[8] = sy; my.m[10] = cy;
+  Mat4f mz{}; mz.m[0] = cz; mz.m[1] = sz; mz.m[4] = -sz; mz.m[5] = cz;
+  return mul4(mz, mul4(my, mx));
+}
+
+struct V3 {
+  float x = 0.0f, y = 0.0f, z = 0.0f;
+  V3 operator+(const V3& o) const noexcept { return {x + o.x, y + o.y, z + o.z}; }
+  V3 operator-(const V3& o) const noexcept { return {x - o.x, y - o.y, z - o.z}; }
+  V3 operator*(float s) const noexcept { return {x * s, y * s, z * s}; }
+};
+
+float dot3f(const V3& a, const V3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+float len3f(const V3& a) noexcept { return std::sqrt(dot3f(a, a)); }
+
+V3 cross3f(const V3& a, const V3& b) noexcept {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+
+V3 norm3f(const V3& a) noexcept {
+  const float l = len3f(a);
+  return (l > 1e-8f) ? (a * (1.0f / l)) : V3{1.0f, 0.0f, 0.0f};
+}
+
+V3 xform_pt(const Mat4f& m, const std::array<float, 3>& p) noexcept {
+  return {
+      m.m[0] * p[0] + m.m[4] * p[1] + m.m[8] * p[2] + m.m[12],
+      m.m[1] * p[0] + m.m[5] * p[1] + m.m[9] * p[2] + m.m[13],
+      m.m[2] * p[0] + m.m[6] * p[1] + m.m[10] * p[2] + m.m[14],
+  };
+}
+
+V3 xform_dir(const Mat4f& m, const V3& d) noexcept {
+  return {
+      m.m[0] * d.x + m.m[4] * d.y + m.m[8] * d.z,
+      m.m[1] * d.x + m.m[5] * d.y + m.m[9] * d.z,
+      m.m[2] * d.x + m.m[6] * d.y + m.m[10] * d.z,
+  };
+}
+
+/// Exact closest-point distance between 3D line segments [p0,p1] and [q0,q1] (Ericson Real-Time Collision Detection).
+struct SegDistResult {
+  float dist = 1e9f;
+  V3 p_a{};
+  V3 p_b{};
+};
+
+SegDistResult segment_segment_dist(const V3& p0, const V3& p1, const V3& q0, const V3& q1) noexcept {
+  const V3 d1 = p1 - p0;
+  const V3 d2 = q1 - q0;
+  const V3 r = p0 - q0;
+  const float a = dot3f(d1, d1);
+  const float e = dot3f(d2, d2);
+  const float f = dot3f(d2, r);
+  float s = 0.0f, t = 0.0f;
+  if (a <= 1e-10f && e <= 1e-10f) {
+    return {len3f(p0 - q0), p0, q0};
+  }
+  if (a <= 1e-10f) {
+    t = std::clamp(f / e, 0.0f, 1.0f);
+  } else {
+    const float c = dot3f(d1, r);
+    if (e <= 1e-10f) {
+      s = std::clamp(-c / a, 0.0f, 1.0f);
+    } else {
+      const float b = dot3f(d1, d2);
+      const float denom = a * e - b * b;
+      s = (denom > 1e-10f) ? std::clamp((b * f - c * e) / denom, 0.0f, 1.0f) : 0.0f;
+      t = (b * s + f) / e;
+      if (t < 0.0f) {
+        t = 0.0f;
+        s = std::clamp(-c / a, 0.0f, 1.0f);
+      } else if (t > 1.0f) {
+        t = 1.0f;
+        s = std::clamp((b - c) / a, 0.0f, 1.0f);
+      }
+    }
+  }
+  const V3 ca = p0 + d1 * s;
+  const V3 cb = q0 + d2 * t;
+  return {len3f(ca - cb), ca, cb};
+}
+
+}  // namespace
+
+RigCollisionReport resolve_rig_self_collisions(
+    const SkeletonRig& rig,
+    std::array<std::array<float, 3>, kRigJointCount>& e,
+    const std::array<float, 3>& root_rot_deg) noexcept {
+  RigCollisionReport rep{};
+
+  auto eval_fk = [&](std::array<Mat4f, kRigJointCount>& mats, std::array<V3, kRigJointCount>& pw) {
+    const auto& p0 = rig.joints[0].pivot;
+    mats[0] = mul4(trans4(p0[0], p0[1], p0[2]),
+                   mul4(euler_xyz4(root_rot_deg[0] + e[0][0], root_rot_deg[1] + e[0][1], root_rot_deg[2] + e[0][2]),
+                        trans4(-p0[0], -p0[1], -p0[2])));
+    pw[0] = xform_pt(mats[0], p0);
+    for (uint32_t i = 1; i < kRigJointCount; ++i) {
+      const auto& j = rig.joints[i];
+      const auto& p = j.pivot;
+      const Mat4f loc = mul4(trans4(p[0], p[1], p[2]),
+                             mul4(euler_xyz4(e[i][0], e[i][1], e[i][2]), trans4(-p[0], -p[1], -p[2])));
+      mats[i] = (j.parent >= 0) ? mul4(mats[static_cast<size_t>(j.parent)], loc) : loc;
+      pw[i] = xform_pt(mats[i], p);
+    }
+  };
+
+  std::array<Mat4f, kRigJointCount> mats{};
+  std::array<V3, kRigJointCount> pw{};
+
+  for (int iter = 0; iter < 12; ++iter) {
+    eval_fk(mats, pw);
+    bool any_pen = false;
+
+    // Anatomical bone capsule hitboxes derived directly from live CT joint pivots:
+    // 1. Cranium capsule (vault + zygoma + jaw clearance)
+    const V3 head_c0 = pw[4] + xform_dir(mats[4], {0.0f, 0.068f, 0.010f});
+    const V3 head_c1 = pw[4] + xform_dir(mats[4], {0.0f, 0.128f, 0.008f});
+    constexpr float kHeadR = 0.098f;
+
+    // 2. Thorax / Ribcage capsule
+    const V3 thx_c0 = pw[1] + xform_dir(mats[2], {0.0f, 0.06f, 0.024f});
+    const V3 thx_c1 = pw[3] + xform_dir(mats[2], {0.0f, -0.05f, 0.018f});
+    constexpr float kThxR = 0.125f;
+
+    // 3. Pelvis capsule
+    const V3 pel_l = pw[0] + xform_dir(mats[0], { 0.085f, 0.02f, 0.015f});
+    const V3 pel_r = pw[0] + xform_dir(mats[0], {-0.085f, 0.02f, 0.015f});
+    constexpr float kPelR = 0.088f;
+
+    // 4. Left & Right Thigh + Lower Leg capsules
+    constexpr float kThighR = 0.056f;
+    constexpr float kShinR = 0.044f;
+
+    // 4a. Prevent Thigh-vs-Thigh / Knee-vs-Knee self-penetration
+    const auto dd_legs = segment_segment_dist(pw[14], pw[16], pw[15], pw[17]);
+    const float pen_legs = (2.0f * kThighR) - dd_legs.dist;
+    if (pen_legs > 0.001f) {
+      const float push_deg = std::clamp(pen_legs * 180.0f, 0.5f, 12.0f);
+      e[14][2] = std::min(rig.joints[14].rom_max_deg[2], e[14][2] + push_deg * 0.5f);
+      e[15][2] = std::max(rig.joints[15].rom_min_deg[2], e[15][2] - push_deg * 0.5f);
+      rep.deflected_off_legs_midline = true;
+      ++rep.contacts_resolved;
+      any_pen = true;
+    }
+
+    // 4b. Test Left (side=0: joints 8,10,12, sgn=+1) and Right (side=1: joints 9,11,13, sgn=-1) arms
+    for (int side = 0; side < 2; ++side) {
+      const size_t j_sh = (side == 0) ? 8u : 9u;
+      const size_t j_par = static_cast<size_t>(rig.joints[j_sh].parent);
+      const size_t j_el = (side == 0) ? 10u : 11u;
+      const size_t j_wr = (side == 0) ? 12u : 13u;
+      const float sgn = (side == 0) ? 1.0f : -1.0f;  // +X Left, -X Right
+
+      const V3 p_sh = pw[j_sh];
+      const V3 p_el = pw[j_el];
+      const V3 p_wr = pw[j_wr];
+      const V3 p_ht = p_wr + xform_dir(mats[j_wr], {0.0f, -0.145f, 0.0f});
+      const V3 z_axis = norm3f(xform_dir(mats[j_par], {0.0f, 0.0f, 1.0f}));
+      const V3 x_axis = norm3f(xform_dir(mats[j_sh], {1.0f, 0.0f, 0.0f}));
+
+      struct ArmSeg { V3 a, b; float r; };
+      const std::array<ArmSeg, 3> arm_segs = {{
+          {p_sh + (p_el - p_sh) * 0.20f, p_el, 0.028f},
+          {p_el, p_wr, 0.026f},
+          {p_wr, p_ht, 0.032f},
+      }};
+
+      // Exact Jacobian-transpose collision projection (works identically when arms hang down, reach forward, or lift overhead!)
+      auto resolve_contact = [&](const SegDistResult& d, float pen_m, float gain, bool allow_flex) {
+        const V3 raw_n = d.p_a - d.p_b;
+        const V3 n_out = (len3f(raw_n) > 1e-5f) ? norm3f(raw_n) : V3{sgn, 0.0f, 0.0f};
+        const V3 r_arm = d.p_a - p_sh;
+        const V3 v_z = cross3f(z_axis, r_arm);
+        const V3 v_x = cross3f(x_axis, r_arm);
+        const float jz = dot3f(v_z, n_out);
+        const float jx = allow_flex ? dot3f(v_x, n_out) : 0.0f;
+        const float denom = std::max(0.012f, jz * jz + jx * jx);
+        const float step_scale = (pen_m * gain / denom) * (180.0f / kRigPi);
+        const float dz_deg = std::clamp(jz * step_scale, -18.0f, 18.0f);
+        const float dx_deg = std::clamp(jx * step_scale, -14.0f, 14.0f);
+        // Allow overhead outward deflection even when arm is raised above 90 deg (requires negative Z on Left, positive on Right)
+        const float z_lo = std::min(rig.joints[j_sh].rom_min_deg[2], -55.0f);
+        const float z_hi = std::max(rig.joints[j_sh].rom_max_deg[2],  55.0f);
+        e[j_sh][2] = std::clamp(e[j_sh][2] + dz_deg, z_lo, z_hi);
+        if (allow_flex) {
+          e[j_sh][0] = std::clamp(e[j_sh][0] + dx_deg,
+                                  rig.joints[j_sh].rom_min_deg[0], rig.joints[j_sh].rom_max_deg[0]);
+        }
+      };
+
+      for (const auto& seg : arm_segs) {
+        // Cranium hitbox (prevents raising arms through the skull -> smoothly parts arms around head!)
+        const auto dh = segment_segment_dist(seg.a, seg.b, head_c0, head_c1);
+        const float pen_h = (seg.r + kHeadR) - dh.dist;
+        if (pen_h > 0.001f) {
+          resolve_contact(dh, pen_h, 1.10f, false);
+          rep.deflected_off_cranium = true;
+          ++rep.contacts_resolved;
+          any_pen = true;
+        }
+        // Thorax hitbox
+        const auto dt = segment_segment_dist(seg.a, seg.b, thx_c0, thx_c1);
+        const float pen_t = (seg.r + kThxR) - dt.dist;
+        if (pen_t > 0.001f) {
+          resolve_contact(dt, pen_t, 1.05f, false);
+          rep.deflected_off_thorax = true;
+          ++rep.contacts_resolved;
+          any_pen = true;
+        }
+        // Pelvis hitbox
+        const auto dp = segment_segment_dist(seg.a, seg.b, pel_l, pel_r);
+        const float pen_p = (seg.r + kPelR) - dp.dist;
+        if (pen_p > 0.001f) {
+          resolve_contact(dp, pen_p, 1.05f, true);
+          rep.deflected_off_thorax = true;
+          ++rep.contacts_resolved;
+          any_pen = true;
+        }
+        // Both Thighs & Shins (prevents arms clipping through legs in Ergonomic Squat, Sitting, etc.!)
+        const std::array<std::tuple<V3, V3, float>, 4> leg_caps = {{
+            {pw[14], pw[16], kThighR}, {pw[15], pw[17], kThighR},
+            {pw[16], pw[18], kShinR},  {pw[17], pw[19], kShinR},
+        }};
+        for (const auto& [la, lb, lr] : leg_caps) {
+          const auto dl = segment_segment_dist(seg.a, seg.b, la, lb);
+          const float pen_l = (seg.r + lr) - dl.dist;
+          if (pen_l > 0.001f) {
+            resolve_contact(dl, pen_l, 1.15f, true);
+            rep.deflected_off_thigh = true;
+            ++rep.contacts_resolved;
+            any_pen = true;
+          }
+        }
+      }
+      (void)j_el;
+    }
+    if (!any_pen) break;
+  }
+
+  // Final post-resolution minimum clearance audit (in mm)
+  eval_fk(mats, pw);
+  const V3 head_c0 = pw[4] + xform_dir(mats[4], {0.0f, 0.068f, 0.010f});
+  const V3 head_c1 = pw[4] + xform_dir(mats[4], {0.0f, 0.128f, 0.008f});
+  float min_clr = 1.0f;
+  for (int side = 0; side < 2; ++side) {
+    const size_t j_sh = (side == 0) ? 8u : 9u;
+    const size_t j_el = (side == 0) ? 10u : 11u;
+    const size_t j_wr = (side == 0) ? 12u : 13u;
+    const V3 p_ht = pw[j_wr] + xform_dir(mats[j_wr], {0.0f, -0.145f, 0.0f});
+    const std::array<std::tuple<V3, V3, float>, 3> segs = {{
+        {pw[j_sh] + (pw[j_el] - pw[j_sh]) * 0.20f, pw[j_el], 0.028f},
+        {pw[j_el], pw[j_wr], 0.026f},
+        {pw[j_wr], p_ht, 0.032f},
+    }};
+    for (const auto& [sa, sb, sr] : segs) {
+      min_clr = std::min(min_clr, segment_segment_dist(sa, sb, head_c0, head_c1).dist - (sr + 0.098f));
+      min_clr = std::min(min_clr, segment_segment_dist(sa, sb, pw[14], pw[16]).dist - (sr + 0.056f));
+      min_clr = std::min(min_clr, segment_segment_dist(sa, sb, pw[15], pw[17]).dist - (sr + 0.056f));
+    }
+  }
+  rep.min_clearance_mm = min_clr * 1000.0f;
+  return rep;
+}
+
 }  // namespace bs::anatomy

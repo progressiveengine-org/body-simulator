@@ -569,6 +569,28 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       r.pmid_references = "PMID:27252741";
       break;
     }
+    case SkeletalPathologyKind::DentalCaries: {
+      // PMID:38450159, PMID:29800639, PMID:31774207, PMID:29422476, PMID:31485423, PMID:11680189
+      // Untreated permanent-tooth caries affects ~34-44% of living adults globally (~2.0-2.5B adults!)
+      const int stage = (g.skeletal_pathology.caries_icdas_stage > 0u)
+                            ? static_cast<int>(std::min<uint8_t>(6u, g.skeletal_pathology.caries_icdas_stage))
+                            : static_cast<int>(std::clamp(std::lround(1.0 + 5.0 * sev), 1l, 6l));
+      r.icdas_stage = stage;
+      r.adult_prevalence_pct = std::clamp(33.5 + 0.16 * std::max(0.0, age - 18.0), 33.0, 45.0);
+      r.annual_incidence_per_million = 68000.0;
+      // Odontogenic pain (hydrodynamic dentinal fluid / irreversible pulpitis, PMID:11680189) & coronal loss
+      // sharply reduce maximal functional molar bite force on the affected arch!
+      const double s_norm = static_cast<double>(stage - 1) / 5.0;
+      r.bite_force_factor = std::clamp(1.0 - 0.56 * s_norm * s_norm - 0.06 * s_norm, 0.38, 1.0);
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = "Dental Caries (Adult Permanent Dentition)";
+      r.icd11_code = "DA08.0";
+      r.radiographic_hallmark =
+          "Radiolucent enamel-dentin demineralization cone flaring laterally at DEJ (ICDAS 1-6), occlusal/proximal cavitation & periapical osteolysis";
+      r.pmid_references = "PMID:38450159, PMID:29800639, PMID:31774207, PMID:29422476, PMID:11680189";
+      break;
+    }
     default:
       break;
   }
@@ -818,6 +840,71 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
         }
         recompute_mesh_normals(p);
       }
+      break;
+    }
+    case SkeletalPathologyKind::DentalCaries: {
+      // Sculpt occlusal/proximal carious cavitations directly onto posterior molars of LowerDentition16 / UpperDentition16
+      // and append explicit `CariesLesion` (65 HU) + periapical `OsteolyticLesion` meshes for Bone/X-Ray/Slice!
+      const int stage = std::max(1, imp.icdas_stage);
+      const float s_fac = static_cast<float>(stage) / 6.0f;
+      std::vector<ProceduralBoneMesh> caries_meshes;
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
+        const auto bb = compute_bone_bbox(p);
+        const float span_x = std::max(0.025f, bb.mx.x - bb.mn.x);
+        const float span_z = std::max(0.020f, bb.mx.z - bb.mn.z);
+        const float span_y = std::max(0.008f, bb.mx.y - bb.mn.y);
+        // Primary mandibular right 1st molar (FDI 46: -X right side, posterior 35% of arch) + optional contralateral molar
+        std::vector<Vec3f> loci;
+        loci.push_back({bb.ctr.x - 0.36f * span_x, is_lower ? (bb.mx.y - 0.20f * span_y) : (bb.mn.y + 0.20f * span_y),
+                        bb.mn.z + 0.34f * span_z});
+        if (stage >= 4 || genome.skeletal_pathology.bilateral) {
+          loci.push_back({bb.ctr.x + 0.36f * span_x, is_lower ? (bb.mx.y - 0.22f * span_y) : (bb.mn.y + 0.22f * span_y),
+                          bb.mn.z + 0.28f * span_z});
+        }
+        const float rad = 0.0018f + 0.0024f * s_fac;
+        const size_t nv = p.positions.size() / 3u;
+        for (size_t i = 0; i < nv; ++i) {
+          const Vec3f vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+          for (const auto& lc : loci) {
+            const float d = len3(vp - lc);
+            if (d < rad * 1.4f) {
+              const float env = std::exp(-(d * d) / (rad * rad * 0.65f));
+              p.positions[i * 3u + 1u] += (is_lower ? -1.0f : 1.0f) * (0.0022f * s_fac * env);
+              if (p.vertex_ao.size() == nv) p.vertex_ao[i] = static_cast<uint8_t>(std::min<int>(p.vertex_ao[i], 65));
+            }
+          }
+        }
+        recompute_mesh_normals(p);
+
+        ProceduralBoneMesh cm;
+        cm.fma_id = "ICD11:DA08.0";
+        cm.name = is_lower ? "DentalCaries_LowerMolars" : "DentalCaries_UpperMolars";
+        cm.material = BoneMaterialKind::CariesLesion;
+        cm.hounsfield_units = 65.0f;
+        const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
+        for (size_t k = 0; k < loci.size(); ++k) {
+          append_lobulated_mass(cm, loci[k], {rad * 0.92f, rad * 0.80f, rad * 0.92f}, 8, 10, 0.16f, 80u, jid, 910u + static_cast<uint32_t>(k));
+        }
+        recompute_mesh_normals(cm);
+        if (!cm.indices.empty()) caries_meshes.push_back(std::move(cm));
+
+        // Advanced ICDAS 5-6 periapical alveolar osteolysis beneath affected mandibular 1st molar!
+        if (is_lower && (stage >= 5 || genome.skeletal_pathology.periapical_osteolysis)) {
+          ProceduralBoneMesh peri;
+          peri.fma_id = "ICD11:DA09.6";
+          peri.name = "DentalCaries_PeriapicalOsteolysis_FDI46";
+          peri.material = BoneMaterialKind::OsteolyticLesion;
+          peri.hounsfield_units = 40.0f;
+          const Vec3f apex{loci[0].x, loci[0].y - 0.0135f, loci[0].z};
+          append_lobulated_mass(peri, apex, {0.0024f, 0.0022f, 0.0022f}, 8, 10, 0.14f, 85u,
+                                static_cast<uint8_t>(RigJointId::Mandible), 955u);
+          recompute_mesh_normals(peri);
+          caries_meshes.push_back(std::move(peri));
+        }
+      }
+      for (auto& cm : caries_meshes) skel.parts.push_back(std::move(cm));
       break;
     }
     default:

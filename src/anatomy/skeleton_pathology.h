@@ -46,17 +46,20 @@ struct PathologyBiomechImpact {
   double spinal_rom_factor = 1.0;
   double hip_knee_rom_factor = 1.0;
   double cortical_thickness_factor = 1.0;
+  double bite_force_factor = 1.0;
   double mean_cortical_hu = 1350.0;
 
   // Clinical scoring & epidemiology
   double bmd_t_score = 0.2;                     // WHO Dual-Energy X-ray Absorptiometry (DXA) T-score
   int mirels_score = 0;                         // 0 (non-neoplastic) or 4..12 (>=9 = high pathologic fracture risk)
+  int icdas_stage = 0;                          // 0 (healthy dentition) or 1..6 (ICDAS II adult dental caries stage)
   double annual_incidence_per_million = 0.0;    // Age/sex-adjusted adult annual incidence per 1,000,000
   double adult_prevalence_pct = 0.0;            // Estimated point prevalence (% of living adults in matching cohort)
   bool affects_right_femur = false;
   bool affects_right_tibia = false;
   bool affects_spine = false;
   bool affects_cranium = false;
+  bool affects_dentition = false;
 
   std::string_view clinical_name = "Healthy Adult Skeleton";
   std::string_view icd11_code = "None";

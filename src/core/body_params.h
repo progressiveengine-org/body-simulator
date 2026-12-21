@@ -126,6 +126,7 @@ enum class SkeletalPathologyKind : uint8_t {
   AnkylosingSpondylitis = 6,      // "Bamboo spine" marginal syndesmophyte fusion + SI ankylosis + rigid ROM
   OsteoarthritisHipKnee = 7,      // Marginal periarticular osteophytes, subchondral sclerosis & joint space narrowing
   PagetsDiseaseTibia = 8,         // Anterior-lateral "saber shin" tibial bowing & hypertrophic mosaic cortex
+  DentalCaries = 9,               // Adult permanent-tooth demineralization & cavitation (ICD-11 DA08.0, ICDAS 1-6)
 };
 
 struct SkeletalPathologySpec {
@@ -133,6 +134,26 @@ struct SkeletalPathologySpec {
   double severity_01 = 0.0;       // [0.0, 1.0] clinical stage / structural progression
   double cobb_angle_deg = 0.0;    // [0.0, 65.0] coronal Cobb angle for AdultScoliosis
   bool bilateral = false;         // Optional bilateral involvement (e.g., OA, Myeloma, Paget's)
+  uint8_t caries_icdas_stage = 0u;// 0 = derive from severity_01; 1..6 = explicit ICDAS II lesion stage
+  uint8_t caries_fdi_tooth = 46u; // Primary affected adult permanent tooth (FDI notation, default 46 lower-right 1st molar)
+  bool periapical_osteolysis = false; // Periapical alveolar radiolucency/abscess at advanced caries (ICDAS 5-6)
+};
+
+/// Mastoid air-cell pneumatization phenotype (strongly coupled to sigmoid sinus anterior position, PMID:8891487).
+enum class MastoidPneumatizationType : uint8_t {
+  Pneumatic = 0,  // Extensive air cells (~8-18 cm^3), wider EAC-to-sigmoid corridor (~11-15 mm)
+  Diploic = 1,    // Mixed marrow & air cells (~4-8 cm^3), intermediate corridor (~8-11 mm)
+  Sclerotic = 2,  // Dense sclerotic mastoid (~1-3.5 cm^3), anteriorly encroaching sigmoid sinus (~5-8 mm)
+};
+
+/// Sub-millimeter petrous temporal pyramid & endocranial skull-base surgical micro-anatomy parameters.
+struct TemporalMicroAnatomySpec {
+  MastoidPneumatizationType mastoid_pneumatization = MastoidPneumatizationType::Pneumatic;
+  double mastoid_air_cell_volume_cm3 = 11.5;      // [1.0, 22.0] cm^3 pneumatic mastoid volume
+  double sigmoid_sinus_depth_mm = 11.8;           // [4.5, 16.0] mm distance from EAC to anterior sigmoid sinus margin
+  double gruber_ligament_ossification_01 = 0.65;  // [0.0, 1.0] ossification of lig. petrosphenoidale (Dorello's canal roof)
+  double tegmen_tympani_thickness_mm = 1.1;       // [0.15, 2.8] mm (<0.4 mm indicates tegmen dehiscence risk)
+  bool superior_canal_dehiscence = false;         // SCDS bony defect over eminentia arcuata (PMID:33522990)
 };
 
 /// Systemic extracellular matrix (ECM) protein modifiers (1.0 = healthy adult baseline).
@@ -205,6 +226,7 @@ struct BodyGenome {
   MetabolicCatabolicProfile metabolic{};
   PhysiologicalState physiology{};
   SkeletalPathologySpec skeletal_pathology{};
+  TemporalMicroAnatomySpec temporal_micro{};
 };
 
 /// Resolves requested clothing preset under active compile-time edition rules.

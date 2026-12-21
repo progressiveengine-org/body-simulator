@@ -77,14 +77,15 @@ BiomechanicalFacts compute_biomechanical_facts(const BodyGenome& g) noexcept {
   const double musc_d = (g.metabolic.skeletal_muscle_mass_index - (is_male ? 9.0 : 7.4)) * 1.4;
   f.estimated_body_mass_kg = std::clamp(base_bmi + fat_d + musc_d, 13.5, 52.0) * g.height_m * g.height_m;
 
-  // 1. Max molar bite force (Braun et al. / van Eijden: ~540 N F, ~740 N M in young adults, modulated by muscle & age)
+  const auto patho = anatomy::compute_pathology_biomech_impact(g);
+
+  // 1. Max molar bite force (Braun et al. / van Eijden: ~540 N F, ~740 N M in young adults, modulated by muscle, age & caries!)
   const double bite_base_n = is_male ? 735.0 : 545.0;
   const double age_musc = 1.0 - 0.34 * std::clamp((g.age_years - 35.0) / 55.0, 0.0, 1.0);
   const double musc_fac = std::clamp(g.metabolic.skeletal_muscle_mass_index / (is_male ? 9.0 : 7.4), 0.55, 1.45);
-  f.max_molar_bite_force_n = bite_base_n * age_musc * std::pow(musc_fac, 0.65) * std::clamp(g.skeletal_frame_scale, 0.80, 1.25);
+  f.max_molar_bite_force_n = bite_base_n * age_musc * std::pow(musc_fac, 0.65) *
+                             std::clamp(g.skeletal_frame_scale, 0.80, 1.25) * patho.bite_force_factor;
   f.max_molar_bite_force_kgf = f.max_molar_bite_force_n / kG;
-
-  const auto patho = anatomy::compute_pathology_biomech_impact(g);
 
   // 2. L5/S1 vertebral axial compressive fracture limit (Brinckmann / Mosekilde, coupled to skeletal pathology)
   const double vert_base_n = is_male ? 7400.0 : 6100.0;

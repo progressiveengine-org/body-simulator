@@ -70,4 +70,23 @@ struct SkeletonRig {
 /// Populates `vertex_joint_id` on every part of `skel` (assigning discs per-vertex to lumbar/thoracic/cervical!).
 void assign_skeleton_joint_ids(ProceduralSkeleton& skel, const SkeletonRig& rig);
 
+/// Telemetry returned by the anatomical capsule self-collision & kinematic deflection solver.
+struct RigCollisionReport {
+  uint32_t contacts_resolved = 0u;
+  bool deflected_off_cranium = false;
+  bool deflected_off_thorax = false;
+  bool deflected_off_thigh = false;
+  bool deflected_off_legs_midline = false;
+  float min_clearance_mm = 100.0f;
+};
+
+/// Resolves skeletal bone-on-bone capsule self-collisions (arms vs cranium, thorax, pelvis, thighs,
+/// knees/shins; and thigh vs thigh) by smoothly deflecting shoulder/elbow/hip joint Euler angles
+/// within physiological ROM so raising arms overhead spreads cleanly around the skull and poses such
+/// as Ergonomic Squat never intersect the femora or tibiae!
+[[nodiscard]] RigCollisionReport resolve_rig_self_collisions(
+    const SkeletonRig& rig,
+    std::array<std::array<float, 3>, kRigJointCount>& joint_euler_deg,
+    const std::array<float, 3>& root_rot_deg = {0.0f, 0.0f, 0.0f}) noexcept;
+
 }  // namespace bs::anatomy
