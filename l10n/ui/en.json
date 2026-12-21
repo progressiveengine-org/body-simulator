@@ -1,0 +1,15 @@
+{
+  "locale": "en",
+  "app.title": "Body Simulator",
+  "adult_only_notice": "Strictly for adult human anatomy education (ages 18-95).",
+  "pose.standing": "Standing",
+  "pose.lying_supine": "Lying (Supine)",
+  "pose.lying_prone": "Lying (Prone)",
+  "pose.sitting": "Sitting",
+  "pose.lithotomy": "Lithotomy",
+  "pose.custom": "Custom Pose",
+  "environment.earth_gravity": "Earth Gravity (1g)",
+  "environment.microgravity": "Microgravity (0g)",
+  "edition.censored_badge": "Censored Edition - Non-removable Undergarments Enforced",
+  "edition.full_badge": "Full Medical Edition - 18+ Verified Account Required"
+}

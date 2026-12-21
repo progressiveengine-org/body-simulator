@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Body Simulator - Parametric adult human anatomy & biomechanics simulator
+# built on Progressive Engine (C++26, Native + WebAssembly).
+
+cmake_minimum_required(VERSION 3.20)
+project(body-simulator VERSION 0.1.0 LANGUAGES CXX C)
+
+set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+set(BS_EDITION "CENSORED" CACHE STRING "Build edition: CENSORED or FULL")
+set_property(CACHE BS_EDITION PROPERTY STRINGS CENSORED FULL)
+
+if(NOT BS_EDITION STREQUAL "CENSORED" AND NOT BS_EDITION STREQUAL "FULL")
+  message(FATAL_ERROR "BS_EDITION must be either CENSORED or FULL, got '${BS_EDITION}'")
+endif()
+
+option(BS_TESTS "Build Body Simulator unit tests" ON)
+option(BS_WITH_ENGINE "Link Progressive Engine submodule when initialized" ON)
+
+set(BS_WARN -Wall -Wextra -Wpedantic -Wno-unused-parameter)
+
+set(BS_ENGINE_AVAILABLE FALSE)
+if(BS_WITH_ENGINE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/progressive-engine/CMakeLists.txt")
+  set(PE_TESTS OFF CACHE BOOL "Disable Progressive Engine tests in host build" FORCE)
+  add_subdirectory(external/progressive-engine)
+  set(BS_ENGINE_AVAILABLE TRUE)
+endif()
+
+add_library(bs_core STATIC
+  src/core/invariants.cpp
+)
+target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_compile_options(bs_core PRIVATE ${BS_WARN})
+
+if(BS_EDITION STREQUAL "FULL")
+  target_compile_definitions(bs_core PUBLIC BS_EDITION_FULL=1 BS_EDITION_CENSORED=0)
+else()
+  target_compile_definitions(bs_core PUBLIC BS_EDITION_FULL=0 BS_EDITION_CENSORED=1)
+endif()
+
+if(BS_ENGINE_AVAILABLE AND TARGET pe_core)
+  target_link_libraries(bs_core PUBLIC pe_core)
+  target_compile_definitions(bs_core PUBLIC BS_HAS_PROGRESSIVE_ENGINE=1)
+else()
+  target_compile_definitions(bs_core PUBLIC BS_HAS_PROGRESSIVE_ENGINE=0)
+endif()
+
+if(BS_TESTS)
+  enable_testing()
+  add_executable(bs_invariants_test tests/invariants_test.cpp)
+  target_link_libraries(bs_invariants_test PRIVATE bs_core)
+  target_compile_options(bs_invariants_test PRIVATE ${BS_WARN})
+  add_test(NAME bs_invariants_test COMMAND bs_invariants_test)
+endif()

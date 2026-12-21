@@ -1,0 +1,277 @@
+{
+  "schema_version": "1.0.0",
+  "project": "body-simulator",
+  "adult_age_bounds_years": [18, 95],
+  "default_phenotype_baseline": {
+    "ancestry_cluster": "Northern/Northeastern European (Finnish, Estonian, Irish, Norwegian)",
+    "health_state": "healthy_adult",
+    "pose": "standing",
+    "clothing": "unclothed_full_or_structural_underwear_censored"
+  },
+  "domains": [
+    {
+      "id": "D01",
+      "key": "osteology_skeleton",
+      "tier": 1,
+      "title": "Osteology, Skeletal Morphometry & Topologically Exact Foramina",
+      "description": "Adult 206-bone geometry, pelvic inlet/outlet/obturator foramina, cranial sutures and foramina, vertebral column morphometry, teeth/gingiva/alveolar bone, sexual dimorphism, and aging bone remodeling (18-95).",
+      "queries": {
+        "europepmc": [
+          "(\"pelvic morphometry\" OR \"pelvic inlet\" OR \"obturator foramen\") AND (adult OR sex OR dimorphism) AND HAS_FT:y",
+          "(\"vertebral morphometry\" OR \"cervical\" OR \"lumbar\" OR \"sacrum\") AND (CT OR morphometric) AND adult AND HAS_FT:y",
+          "(\"cranial morphometry\" OR \"skull foramina\" OR \"foramen magnum\") AND adult AND (sex OR ancestry) AND HAS_FT:y",
+          "(\"femur\" OR \"tibia\" OR \"humerus\") AND \"cortical thickness\" AND (aging OR age) AND adult AND HAS_FT:y",
+          "(\"dental arch\" OR \"tooth morphometry\" OR \"gingival thickness\") AND adult AND HAS_FT:y"
+        ],
+        "openalex": [
+          "human pelvic morphometry sexual dimorphism CT adult",
+          "human vertebral column morphometry CT adult dimensions",
+          "human skull cranial foramina morphometry adult",
+          "cortical trabecular bone thickness aging adult femur",
+          "statistical shape model human skeleton CT"
+        ],
+        "pubmed": [
+          "(\"Pelvis/anatomy and histology\"[Mesh] OR \"pelvic morphometry\"[tiab]) AND (\"Adult\"[Mesh] OR \"Aged\"[Mesh]) AND \"pmc open access\"[filter]",
+          "(\"Spine/anatomy and histology\"[Mesh] AND morphometry[tiab]) AND \"Adult\"[Mesh] AND \"pmc open access\"[filter]",
+          "(\"Bone Density\"[Mesh] AND \"Cortical Bone\"[Mesh] AND \"Aging\"[Mesh]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:\"statistical shape model\" AND all:skeleton AND all:human",
+          "all:\"pelvis\" AND all:morphometry AND all:3D"
+        ]
+      }
+    },
+    {
+      "id": "D02",
+      "key": "anthropometry_populations",
+      "tier": 1,
+      "title": "Adult Anthropometry, Population Variation & Somatotypes (18-95)",
+      "description": "Global adult anthropometric surveys (ANSUR II, NHANES, European/Nordic/Baltic/Celtic and worldwide including indigenous populations), regional adipose and muscle distribution, hand/finger proportions, skin melanin/pigmentation, hair traits.",
+      "queries": {
+        "europepmc": [
+          "(\"ANSUR\" OR \"anthropometric survey\") AND adult AND (body composition OR stature OR hand) AND HAS_FT:y",
+          "(\"regional body fat\" OR \"subcutaneous adipose thickness\" OR \"muscle mass\") AND (age OR aging) AND adult AND HAS_FT:y",
+          "(\"skin pigmentation\" OR \"melanin\" OR \"eyelash\" OR \"hair follicle density\") AND (population OR ancestry OR ethnicity) AND HAS_FT:y",
+          "(\"breast morphometry\" OR \"nipple-areola\" OR \"vulvar morphometry\" OR \"penile morphometry\") AND adult AND HAS_FT:y"
+        ],
+        "openalex": [
+          "ANSUR II human anthropometry body shape variation",
+          "regional subcutaneous adipose tissue thickness ultrasound MRI adult",
+          "human hair follicle density diameter ancestry variation",
+          "adult female male breast genital morphometry reference ranges"
+        ],
+        "pubmed": [
+          "(\"Anthropometry\"[Mesh] AND \"Body Composition\"[Mesh] AND \"Adult\"[Mesh]) AND \"pmc open access\"[filter]",
+          "(\"Skin Pigmentation\"[Mesh] AND \"Melanins\"[Mesh] AND \"Human\"[tiab]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:SMPL AND all:anthropometry AND all:body",
+          "all:\"body shape\" AND all:adipose AND all:3D"
+        ]
+      }
+    },
+    {
+      "id": "D03",
+      "key": "biomechanics_soft_tissue",
+      "tier": 1,
+      "title": "Soft-Tissue, Ligament, Fascia & Organ Continuum Biomechanics",
+      "description": "Constitutive laws (Ogden, Mooney-Rivlin, Neo-Hookean, Holzapfel-Gasser-Ogden, Fung viscoelasticity) for skin, subcutaneous fat, skeletal muscle, fascia, ligaments, pelvic floor/uterosacral ligaments, internal organs, indentation and stretch.",
+      "queries": {
+        "europepmc": [
+          "(\"skin biomechanics\" OR \"human skin\") AND (\"Ogden\" OR \"Mooney-Rivlin\" OR \"Holzapfel\" OR \"hyperelastic\") AND HAS_FT:y",
+          "(\"adipose tissue\" OR \"skeletal muscle\" OR \"fascia\") AND (\"hyperelastic\" OR \"viscoelastic\" OR \"constitutive\") AND human AND HAS_FT:y",
+          "(\"pelvic floor\" OR \"uterosacral ligament\" OR \"pelvic organ prolapse\") AND (\"biomechanics\" OR \"finite element\" OR \"stiffness\") AND HAS_FT:y",
+          "(\"liver\" OR \"kidney\" OR \"heart\" OR \"lung\" OR \"brain\") AND \"constitutive model\" AND \"human\" AND \"hyperelastic\" AND HAS_FT:y"
+        ],
+        "openalex": [
+          "human skin hyperelastic constitutive model Ogden Holzapfel indentation",
+          "human adipose tissue skeletal muscle hyperelastic viscoelastic parameters",
+          "pelvic organ prolapse uterosacral ligament biomechanics finite element",
+          "human ligament tendon mechanical properties constitutive model"
+        ],
+        "pubmed": [
+          "(\"Skin/physiology\"[Mesh] AND \"Biomechanical Phenomena\"[Mesh] AND hyperelastic[tiab]) AND \"pmc open access\"[filter]",
+          "(\"Pelvic Organ Prolapse\"[Mesh] AND \"Biomechanical Phenomena\"[Mesh]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:\"soft tissue\" AND all:hyperelastic AND all:\"finite element\"",
+          "all:\"human skin\" AND all:constitutive AND all:indentation"
+        ]
+      }
+    },
+    {
+      "id": "D04",
+      "key": "pathology_adult_epidemiology",
+      "tier": 1,
+      "title": "Adult Pathology, Anatomical Variants & Stratified Epidemiology",
+      "description": "ICD-11 / HPO / StatPearls adult disease catalog, age/sex/ancestry prevalence priors, structural and biomechanical impacts of common and rare adult diseases.",
+      "queries": {
+        "europepmc": [
+          "(\"ICD-11\" OR \"Human Phenotype Ontology\") AND (\"prevalence\" OR \"disease ontology\" OR \"comorbidity\") AND adult AND HAS_FT:y",
+          "(\"anatomical variations\" OR \"anatomical variant\") AND (vascular OR arterial OR skeletal OR muscular) AND meta-analysis AND HAS_FT:y",
+          "(\"pelvic organ prolapse\" OR \"osteoarthritis\" OR \"osteoporosis\" OR \"hernia\") AND prevalence AND (age OR elderly) AND HAS_FT:y"
+        ],
+        "openalex": [
+          "ICD-11 disease ontology comorbidity prevalence age sex",
+          "human anatomical variations systematic review meta-analysis prevalence",
+          "pelvic organ prolapse prevalence age parity epidemiology"
+        ],
+        "pubmed": [
+          "(\"Anatomic Variation\"[Mesh] AND \"Meta-Analysis\"[pt]) AND \"pmc open access\"[filter]",
+          "(\"Pelvic Organ Prolapse/epidemiology\"[Mesh] AND \"Aged\"[Mesh]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:\"disease comorbidity\" AND all:network AND all:age"
+        ]
+      }
+    },
+    {
+      "id": "D05",
+      "key": "physiology_reproductive",
+      "tier": 2,
+      "title": "Dynamic Physiological States, Menstrual Cycle, Pregnancy & Parturition",
+      "description": "Acute respiratory states (common cold/rhinitis mucosal edema), menstrual cycle endometrial/ovarian/breast morphodynamics, pregnancy weeks 1-40, uterine/cervical remodeling, childbirth and lithotomy biomechanics.",
+      "queries": {
+        "europepmc": [
+          "(\"childbirth\" OR \"parturition\" OR \"vaginal delivery\") AND (\"finite element\" OR \"biomechanical simulation\" OR \"pelvic floor\") AND HAS_FT:y",
+          "(\"menstrual cycle\" AND \"endometrial thickness\" AND \"ovarian volume\") AND (MRI OR ultrasound) AND adult AND HAS_FT:y",
+          "(\"pregnancy\" AND \"uterine\" AND \"cervical\") AND (\"biomechanics\" OR \"constitutive\" OR \"remodeling\") AND HAS_FT:y",
+          "(\"common cold\" OR \"viral rhinitis\") AND (\"nasal mucosa\" OR \"edema\" OR \"airway\") AND HAS_FT:y"
+        ],
+        "openalex": [
+          "childbirth pelvic floor finite element biomechanical simulation",
+          "pregnant uterus cervix biomechanical constitutive model",
+          "menstrual cycle uterus ovary MRI volumetric changes"
+        ],
+        "pubmed": [
+          "(\"Parturition\"[Mesh] AND \"Finite Element Analysis\"[Mesh]) AND \"pmc open access\"[filter]",
+          "(\"Cervix Uteri\"[Mesh] AND \"Pregnancy\"[Mesh] AND \"Biomechanical Phenomena\"[Mesh]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:childbirth AND all:\"finite element\" AND all:pelvic"
+        ]
+      }
+    },
+    {
+      "id": "D06",
+      "key": "space_medicine_zero_g",
+      "tier": 2,
+      "title": "Space Medicine & Microgravity Human Biomechanics (0-G)",
+      "description": "Microgravity cephalad fluid shift, spinal elongation and intervertebral disc swelling, muscle/bone unloading, visceral organ displacement, cardiovascular adaptation in 0-G.",
+      "queries": {
+        "europepmc": [
+          "(\"microgravity\" OR \"spaceflight\") AND (\"fluid shift\" OR \"spinal elongation\" OR \"intervertebral disc\") AND human AND HAS_FT:y",
+          "(\"microgravity\" OR \"weightlessness\") AND (\"musculoskeletal\" OR \"soft tissue\" OR \"organ displacement\") AND biomechanics AND HAS_FT:y"
+        ],
+        "openalex": [
+          "microgravity spaceflight human spine elongation intervertebral disc MRI",
+          "microgravity cephalad fluid shift biomechanics human modeling"
+        ],
+        "pubmed": [
+          "(\"Weightlessness\"[Mesh] AND (\"Spine\"[Mesh] OR \"Body Fluids\"[Mesh])) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:microgravity AND all:biomechanics AND all:human"
+        ]
+      }
+    },
+    {
+      "id": "D07",
+      "key": "graphics_soft_fem_xpbd",
+      "tier": 1,
+      "title": "Real-Time Soft-Tissue Physics, XPBD, Hyperelastic FEM, MPM & Surgical Cutting",
+      "description": "XPBD Neo-Hookean solids, Projective Dynamics, MLS-MPM, Cosserat rods, self-collision, real-time soft tissue cutting/suturing, GPU compute solvers (WebGPU/Vulkan).",
+      "queries": {
+        "europepmc": [
+          "(\"surgical simulation\" OR \"soft tissue deformation\") AND (\"position based dynamics\" OR \"XPBD\" OR \"finite element\" OR \"real-time\") AND HAS_FT:y"
+        ],
+        "openalex": [
+          "Extended Position Based Dynamics Neo-Hookean soft body simulation",
+          "real-time surgical simulation soft tissue cutting tetrahedral mesh",
+          "Cosserat rods real-time simulation position based dynamics",
+          "material point method MLS-MPM real-time GPU soft tissue"
+        ],
+        "pubmed": [
+          "(\"Surgical Procedures, Operative\"[Mesh] AND \"Computer Simulation\"[Mesh] AND \"Finite Element Analysis\"[Mesh]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:\"position based dynamics\" AND (all:XPBD OR all:\"Neo-Hookean\" OR all:tetrahedral)",
+          "all:\"soft tissue\" AND all:\"surgical simulation\" AND all:real-time",
+          "all:\"Cosserat\" AND all:rod AND all:simulation",
+          "all:\"projective dynamics\" AND all:hyperelastic"
+        ]
+      }
+    },
+    {
+      "id": "D08",
+      "key": "graphics_sss_skin_volumetric",
+      "tier": 1,
+      "title": "Real-Time Biological Skin Rendering, Subsurface Scattering & Volumetric Cross-Sections",
+      "description": "Separable SSS, Christensen-Burley diffusion, melanin/hemoglobin spectral skin shading, pore/wrinkle micro-displacement, wet/mucous tissue rendering, real-time cross-section slicing.",
+      "queries": {
+        "europepmc": [
+          "(\"subsurface scattering\" OR \"skin reflectance\") AND (\"melanin\" OR \"hemoglobin\" OR \"rendering\") AND HAS_FT:y"
+        ],
+        "openalex": [
+          "separable subsurface scattering real-time human skin rendering",
+          "biophysically based human skin reflectance melanin hemoglobin rendering",
+          "real-time surgical endoscopic wet tissue shading rendering"
+        ],
+        "pubmed": [],
+        "arxiv": [
+          "all:\"subsurface scattering\" AND all:skin AND all:real-time",
+          "all:melanin AND all:hemoglobin AND all:rendering AND all:skin",
+          "all:\"order-independent transparency\" AND all:real-time"
+        ]
+      }
+    },
+    {
+      "id": "D09",
+      "key": "graphics_foss_hair",
+      "tier": 1,
+      "title": "FOSS Strand-Level Hair Simulation & Rendering (Marschner/Chiang, 1A-4C)",
+      "description": "GPU strand dynamics (Cosserat/Super-Helices/XPBD hair), curly/kinky hair physics across all types 1A-4C, Marschner/Chiang/dual-scattering shading, deep opacity maps / visibility buffers, eyelashes.",
+      "queries": {
+        "europepmc": [],
+        "openalex": [
+          "real-time hair rendering Marschner Chiang dual scattering",
+          "real-time strand hair simulation GPU Cosserat position based",
+          "curly hair simulation super-helices mechanics rendering",
+          "deep opacity maps order independent transparency hair rendering"
+        ],
+        "pubmed": [],
+        "arxiv": [
+          "all:\"hair simulation\" AND (all:real-time OR all:strand OR all:Cosserat OR all:XPBD)",
+          "all:\"hair rendering\" AND (all:Marschner OR all:scattering OR all:real-time)",
+          "all:\"curly hair\" AND all:simulation"
+        ]
+      }
+    },
+    {
+      "id": "D10",
+      "key": "procedural_geometry_patents",
+      "tier": 2,
+      "title": "Procedural & Implicit Anatomical Geometry, Multiscale LOD & Patent Landscape",
+      "description": "SDF/implicit anatomical modeling, watertight tetrahedral meshing (fTetWild/TetGen), open anatomical datasets (BodyParts3D, TotalSegmentator, FMA, TA2), multiscale/cellular hooks, patent awareness.",
+      "queries": {
+        "europepmc": [
+          "(\"TotalSegmentator\" OR \"BodyParts3D\" OR \"Foundational Model of Anatomy\") AND (3D OR segmentation OR ontology) AND HAS_FT:y"
+        ],
+        "openalex": [
+          "TotalSegmentator CT anatomical structures open dataset",
+          "Foundational Model of Anatomy Terminologia Anatomica ontology",
+          "implicit signed distance field anatomical mesh generation tetrahedral",
+          "multiscale biomechanics tissue cellular finite element coupling"
+        ],
+        "pubmed": [
+          "(\"TotalSegmentator\"[tiab] OR \"Foundational Model of Anatomy\"[tiab]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:fTetWild OR (all:\"tetrahedral meshing\" AND all:watertight)",
+          "all:\"signed distance\" AND all:anatomy AND all:3D",
+          "all:TotalSegmentator"
+        ]
+      }
+    }
+  ]
+}

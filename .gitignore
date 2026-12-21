@@ -1,0 +1,44 @@
+# Build outputs
+build/
+build-*/
+cmake-build-*/
+.cache/
+compile_commands.json
+
+# Local literature vault staging (raw PDFs, JATS XML, datasets live in Google Drive 30 TB vault)
+vault_staging/
+*.pdf
+*.epub
+*.djvu
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.tar.gz
+*.zip
+*.nii
+*.nii.gz
+*.dcm
+
+# Python & tooling
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+
+# Secrets & local environment
+.env
+.env.*
+*.key
+*.pem
+credentials*.json
+token*.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
