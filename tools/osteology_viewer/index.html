@@ -602,7 +602,8 @@
   out vec3 vRestPos;
   out vec3 vWorldPos;
   out vec3 vNorm;
-  out float vMat;
+  flat out float vMat;
+  out float vCartBlend;
   out float vAo;
   out float vStress;
   out float vJointId;
@@ -663,7 +664,16 @@
     vec4 wp = uModel * vec4(p, 1.0);
     vWorldPos = wp.xyz;
     vNorm = normalize(mat3(uModel) * n);
-    vMat = aMat;
+    if (aMat >= 99.5) {
+      vMat = 0.0;
+      vCartBlend = clamp((aMat - 100.0) * 0.01, 0.0, 1.0);
+    } else if (aMat > 17.5) {
+      vMat = 0.0;
+      vCartBlend = 1.0;
+    } else {
+      vMat = aMat;
+      vCartBlend = 0.0;
+    }
     vAo = aAo;
     gl_Position = uMvp * wp;
   }`;
@@ -675,7 +685,8 @@
   in vec3 vRestPos;
   in vec3 vWorldPos;
   in vec3 vNorm;
-  in float vMat;
+  flat in float vMat;
+  in float vCartBlend;
   in float vAo;
   in float vStress;
   in float vJointId;
@@ -701,6 +712,8 @@
   uniform int uPathoKind;
   uniform float uPathoSev;
   uniform vec3 uLesionCenter;
+  uniform int uHasCraniumSutures;
+  uniform vec3 uHeadCenter;
   layout(location=0) out vec4 fragColor;
   layout(location=1) out vec4 fragNorm;
 
@@ -756,6 +769,45 @@
     return 1.0 - smoothstep(r * 0.65, r, minD);
   }
 
+  // Anatomical interdigitating serrate cranial sutures (Coronal, Sagittal, Lambdoid, Squamous, Nasofrontal, Frontozygomatic)
+  // with Meindl & Lovejoy (1985, PMID:4073235) progressive adult synostosis obliteration (ages 18-95)!
+  float cranialSutureGroove(vec3 rp, vec3 hCtr, float ageOss) {
+    vec3 q = rp - hCtr;
+    if (length(q) > 0.135 || q.y < -0.055) return 0.0;
+    float ser1 = sin(q.x * 290.0 + q.y * 230.0 + q.z * 260.0) * 0.0022;
+    float ser2 = sin(q.x * 610.0 - q.y * 540.0 + q.z * 480.0) * 0.0011;
+    float ser3 = (noise3(q * 340.0) - 0.5) * 0.0026;
+    float wig = ser1 + ser2 + ser3;
+
+    // 1. Sutura coronalis (bregma arc down to pterion)
+    float dCor = abs((q.z - (0.010 - 0.15 * q.y + 0.22 * q.x * q.x)) + wig * 1.15);
+    float mCor = smoothstep(0.0022, 0.00035, dCor) * smoothstep(0.005, 0.025, q.y);
+    // 2. Sutura sagittalis (midline from bregma posteriorly to lambda)
+    float dSag = abs(q.x + wig * 1.45);
+    float mSag = smoothstep(0.0024, 0.00035, dSag) * smoothstep(0.022, 0.048, q.y)
+               * smoothstep(0.012, -0.008, q.z) * smoothstep(-0.072, -0.052, q.z);
+    // 3. Sutura lambdoidea (inverted-V from lambda posteriorly down to asterion)
+    float lamTargetZ = -0.066 + abs(q.x) * 0.34 - (q.y - 0.020) * 0.42;
+    float dLam = abs((q.z - lamTargetZ) + wig * 1.35);
+    float mLam = smoothstep(0.0023, 0.00035, dLam) * smoothstep(-0.025, -0.005, q.y)
+               * smoothstep(0.062, 0.042, q.y) * smoothstep(-0.020, -0.045, q.z);
+    // 4. Sutura squamosa (lateral temporal arch)
+    float sqTargetY = 0.012 - (q.z + 0.012) * (q.z + 0.012) * 14.0;
+    float dSq = abs((q.y - sqTargetY) + wig * 0.65);
+    float mSq = smoothstep(0.0018, 0.00035, dSq) * smoothstep(0.052, 0.062, abs(q.x))
+              * smoothstep(-0.055, -0.035, q.z) * smoothstep(0.035, 0.015, q.z);
+    // 5. Sutura frontonasalis (strictly at Nasion bridge) & frontozygomatica (lateral orbital rim)
+    float dFn = abs((q.y - (-0.011)) + wig * 0.30);
+    float mFn = smoothstep(0.0014, 0.0003, dFn) * smoothstep(0.010, 0.004, abs(q.x)) * smoothstep(0.072, 0.082, q.z);
+    float dFz = abs((q.y - (-0.004)) + wig * 0.35);
+    float mFz = smoothstep(0.0014, 0.0003, dFz) * smoothstep(0.042, 0.049, abs(q.x))
+              * smoothstep(0.062, 0.055, abs(q.x)) * smoothstep(0.046, 0.058, q.z);
+
+    float rawSuture = max(max(mCor, mSag), max(max(mLam, mSq), max(mFn, mFz)));
+    float synVis = 1.0 - 0.84 * smoothstep(0.12, 1.08, ageOss);
+    return rawSuture * synVis;
+  }
+
   // Fine anatomical periosteal micro-relief: silky smooth cortical bone with subtle Haversian grain & delicate nutrient micro-pores
   float boneHeight(vec3 lp) {
     float macro = noise3(lp * 22.0 + vec3(1.7, 3.1, 5.2)) * 0.22;
@@ -770,13 +822,13 @@
   vec2 evalShadowAndThickness(vec3 wPos, vec3 nGeo, vec3 lDir) {
     if (uUseShadow == 0) return vec2(1.0, 0.5);
     float ndl = max(0.0, dot(nGeo, lDir));
-    float normalOff = (0.0020 + 0.0046 * (1.0 - ndl)) * uShadowHalf;
+    float normalOff = (0.0026 + 0.0058 * (1.0 - ndl)) * uShadowHalf;
     vec4 ls = uLightVP * vec4(wPos + nGeo * normalOff, 1.0);
     vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
     if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) {
       return vec2(1.0, 0.5);
     }
-    float zBias = 0.00055 + 0.0014 * (1.0 - ndl);
+    float zBias = 0.00075 + 0.0020 * (1.0 - ndl);
     float angle = ign(gl_FragCoord.xy) * 6.2831853;
     float ca = cos(angle), sa = sin(angle);
     mat2 rot = mat2(ca, -sa, sa, ca);
@@ -932,7 +984,7 @@
                        : ((vMat > 3.5)  ? mix(0.28, 0.96, smoothstep(0.18, 0.92, ageOss))
                        : ((vMat > 2.5)  ? 1.58
                        : ((vMat > 1.5)  ? mix(0.26, 0.72, smoothstep(0.25, 0.95, ageOss))
-                       : ((vMat > 0.5)  ? discDensity : 1.0))))))))))))))));
+                       : ((vMat > 0.5)  ? discDensity : mix(1.0, 0.52, clamp(vCartBlend, 0.0, 1.0))))))))))))))))));
       if (vMat < 0.5) {
         if (uPathoKind == 4) matDensity *= mix(1.0, 0.44, uPathoSev);
         if (lytic > 0.05) matDensity *= mix(1.0, 0.05, lytic);
@@ -1057,14 +1109,19 @@
       baseCol = mix(vec3(0.16, 0.042, 0.028), vec3(0.52, 0.31, 0.16), smoothstep(0.30, 0.72, trab));
       rough = 0.66; sss = 0.32; coat = 0.25;
     } else if (vMat > 3.5) {
-      // Pubic symphysis fibrocartilage -> age-dependent bony synostosis
+      // Anatomical Pubic Symphysis fibrocartilage (Discus interpubicus): warm pearl-ivory crisscrossing collagen fibers -> age synostosis
       float syn = smoothstep(0.18, 0.92, ageOss);
-      float patchN = noise3(vRestPos * 95.0);
+      float fibA = sin((vRestPos.x * 920.0 + vRestPos.y * 540.0) + noise3(vRestPos * 220.0) * 2.4) * 0.5 + 0.5;
+      float fibB = sin((vRestPos.x * 920.0 - vRestPos.y * 540.0) + noise3(vRestPos * 240.0) * 2.4) * 0.5 + 0.5;
+      float weave = 0.5 * (fibA + fibB);
+      float patchN = fbm3(vRestPos * 110.0);
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (patchN - 0.5) * 0.42);
-      vec3 cartCol = vec3(0.46, 0.52, 0.55);
-      vec3 boneCol = vec3(0.66, 0.58, 0.44);
-      baseCol = mix(cartCol, boneCol, ossMask);
-      rough = mix(0.26, 0.46, ossMask); sss = mix(0.55, 0.32, ossMask); coat = mix(0.52, 0.18, ossMask); coatRough = 0.14;
+      vec3 fibroCol = mix(vec3(0.58, 0.56, 0.52), vec3(0.74, 0.70, 0.63), weave * 0.62 + patchN * 0.38);
+      vec3 boneCol  = vec3(0.72, 0.63, 0.48);
+      baseCol = mix(fibroCol, boneCol, ossMask);
+      n = normalize(n + vec3(0.0, (fibA - fibB) * 0.028 * uRelief, 0.0));
+      rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask);
+      coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
     } else if (vMat > 2.5) {
       // Permanent Adult Dental Enamel (Hydroxyapatite IOR 1.62, clean warm-white Vita A1/A2 with delicate enamel sheen!)
       float perikymata = sin(vRestPos.y * 1650.0 + noise3(vRestPos * 260.0) * 3.0) * 0.5 + 0.5;
@@ -1090,11 +1147,11 @@
       // Natural Translucent Pearlescent Hyaline Costal Cartilage (with age-dependent calcific bridging 50-85y)
       float calcN = fbm3(vRestPos * 62.0);
       float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-      vec3 hyalCol = mix(vec3(0.52, 0.58, 0.60), vec3(0.66, 0.71, 0.72), calcN);
+      vec3 hyalCol = mix(vec3(0.62, 0.67, 0.68), vec3(0.75, 0.78, 0.77), calcN);
       vec3 calcCol = vec3(0.68, 0.60, 0.46);
       baseCol = mix(hyalCol, calcCol, calcMask);
-      rough = mix(0.24, 0.46, calcMask); sss = mix(0.64, 0.34, calcMask);
-      coat = mix(0.58, 0.18, calcMask); coatRough = 0.13; sssTint = vec3(0.76, 0.82, 0.86);
+      rough = mix(0.22, 0.44, calcMask); sss = mix(0.66, 0.34, calcMask);
+      coat = mix(0.62, 0.18, calcMask); coatRough = 0.12; sssTint = vec3(0.76, 0.82, 0.86);
     } else if (vMat > 0.5) {
       // Natural Fibrocartilaginous Intervertebral Disc (Anulus fibrosus pearlescent warm-cool grey-ivory -> Bamboo Spine bone!)
       float asOss = (uPathoKind == 6) ? smoothstep(0.10, 0.85, uPathoSev) : 0.0;
@@ -1143,6 +1200,23 @@
       coatRough = 0.16 + 0.10 * (1.0 - toneT);
       sss = 0.40;
 
+      // High-resolution anatomical interdigitating cranial sutures (Coronal, Sagittal, Lambdoid, Squamous, Nasofrontal)
+      if (uHasCraniumSutures == 1) {
+        float sut0 = cranialSutureGroove(lp, uHeadCenter, ageOss);
+        if (sut0 > 0.01) {
+          float se = 0.00045;
+          vec3 sg = vec3(
+            cranialSutureGroove(lp + vec3(se, 0.0, 0.0), uHeadCenter, ageOss) - sut0,
+            cranialSutureGroove(lp + vec3(0.0, se, 0.0), uHeadCenter, ageOss) - sut0,
+            cranialSutureGroove(lp + vec3(0.0, 0.0, se), uHeadCenter, ageOss) - sut0
+          ) / se;
+          n = normalize(n + (sg - n * dot(sg, n)) * (0.00042 * uRelief));
+          baseCol = mix(baseCol, vec3(0.18, 0.11, 0.06), sut0 * 0.78);
+          rough = mix(rough, 0.78, sut0);
+          coat *= (1.0 - sut0 * 0.85);
+        }
+      }
+
       // Real-time cortical pathology shading
       if (lytic > 0.02) {
         baseCol = mix(baseCol, vec3(0.045, 0.012, 0.014), smoothstep(0.08, 0.72, lytic));
@@ -1163,10 +1237,36 @@
         float mos = fbm3(lp * 75.0);
         baseCol = mix(baseCol, mix(vec3(0.50, 0.30, 0.20), vec3(0.74, 0.60, 0.42), mos), 0.55 * uPathoSev);
       }
+
+      // Smooth sub-pixel hyaline Articular Cartilage blend (ZERO sawtooth triangles, organic anatomical margin!)
+      if (vCartBlend > 0.005) {
+        float edgeN = (fbm3(lp * 165.0) - 0.5) * 0.10;
+        float cW = smoothstep(0.18, 0.82, vCartBlend + edgeN);
+        float microC = fbm3(lp * 140.0);
+        vec3 youngCart = mix(vec3(0.68, 0.75, 0.79), vec3(0.84, 0.87, 0.89), microC);
+        vec3 oldCart   = mix(vec3(0.74, 0.68, 0.54), vec3(0.84, 0.78, 0.64), microC);
+        vec3 cartCol = mix(youngCart, oldCart, smoothstep(0.15, 1.0, ageOss) * 0.65);
+        float cartRough = mix(0.13, 0.26, ageOss);
+        float cartCoat = mix(0.88, 0.48, ageOss);
+        if (uPathoKind == 7 && uPathoSev > 0.02) {
+          float fib = fbm3(lp * 260.0);
+          float eburn = smoothstep(0.55 - 0.30 * uPathoSev, 0.78, fib);
+          cartCol = mix(cartCol, vec3(0.68, 0.55, 0.38), eburn * uPathoSev);
+          cartRough = mix(cartRough, 0.58, eburn * uPathoSev);
+          cartCoat *= (1.0 - 0.72 * eburn * uPathoSev);
+        }
+        baseCol = mix(baseCol, cartCol, cW);
+        rough = mix(rough, cartRough, cW);
+        coat = mix(coat, cartCoat, cW);
+        coatRough = mix(coatRough, 0.06, cW);
+        sss = mix(sss, 0.68, cW);
+        sssTint = mix(sssTint, vec3(0.76, 0.88, 0.95), cW);
+        n = normalize(mix(n, nGeo, cW * 0.88));
+      }
     }
 
-    // Apply warm multi-bounce baked anatomical occlusion (softer on clean enamel crowns, deeper in bone sockets)
-    float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30 : 0.62;
+    // Apply warm multi-bounce baked anatomical occlusion (softer on clean enamel crowns & articular cartilage, deeper in bone sockets)
+    float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0));
     vec3 bakedAoCol = mix(baseCol * vec3(0.58, 0.40, 0.24), vec3(1.0), smoothstep(0.18, 0.96, bakedAo));
     baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
 
@@ -1198,8 +1298,17 @@
       keyIrr = vec3(2.85, 2.52, 2.10); fillIrr = vec3(0.46, 0.58, 0.78); rimIrr = vec3(0.98, 1.16, 1.46);
     }
 
+    // Filament/UE-style View-Normal Horizon Clamping: prevents interpolated/bumped grazing normals
+    // on sharp vertebral endplate rims from flipping away from camera (eliminates breathing black edge bands!)
+    float rawNdv = dot(n, v);
+    if (rawNdv < 0.05) {
+      n = normalize(n + v * (0.05 - rawNdv));
+    }
+    float rawGeoNdv = dot(nGeo, v);
+    vec3 nGeoSafe = (rawGeoNdv < 0.06) ? normalize(nGeo + v * (0.06 - rawGeoNdv)) : nGeo;
+
     // Real-time 16-tap Soft Shadow Map + Optical Bone Thickness for Back-Lit SSS Translucency!
-    vec2 shThick = evalShadowAndThickness(vWorldPos, nGeo, lKey);
+    vec2 shThick = evalShadowAndThickness(vWorldPos, nGeoSafe, lKey);
     float shadow = shThick.x;
     float thinness = pow(1.0 - shThick.y, 2.2);
 
@@ -1247,7 +1356,9 @@
     } else {
       fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 1.0);
     }
-    vec3 nView = normalize(mat3(uView) * n);
+    // Write camera-facing geometric view-space normal into SSAO G-buffer (guarantees SSAO hemisphere never flips into bone!)
+    vec3 nView = normalize(mat3(uView) * nGeoSafe);
+    if (nView.z < 0.14) nView = normalize(vec3(nView.xy, 0.14));
     fragNorm = vec4(nView * 0.5 + 0.5, 1.0);
   }`;
 
@@ -1459,14 +1570,17 @@
       float dist = length(diff);
       float rangeW = 1.0 - smoothstep(rad * 0.55, rad * 1.45, dist);
       float nd = dot(n0, diff / max(dist, 1e-4));
-      float bias = isMacro ? 0.08 : 0.05;
-      occ += smoothstep(bias, 0.42, nd) * rangeW * (isMacro ? 0.85 : 1.15);
+      float grazing = 1.0 - clamp(n0.z, 0.0, 1.0);
+      float bias = (isMacro ? 0.09 : 0.06) + 0.16 * grazing;
+      occ += smoothstep(bias, 0.44, nd) * rangeW * (isMacro ? 0.85 : 1.15);
     }
-    float ao = clamp(1.0 - (occ / float(N_TAPS)) * 1.95 * uStrength * nData.a, 0.14, 1.0);
-    fragColor = vec4(ao, d0, 0.0, 1.0);
+    float grazeFade = smoothstep(0.12, 0.34, clamp(n0.z, 0.0, 1.0));
+    float ao = clamp(1.0 - (occ / float(N_TAPS)) * 1.90 * uStrength * nData.a * grazeFade, 0.16, 1.0);
+    float linDepth = clamp(-p0.z * 0.125, 0.0, 1.0);
+    fragColor = vec4(ao, linDepth, 0.0, 1.0);
   }`;
 
-  // Separable Edge-Preserving Bilateral Blur for Silk-Smooth Noise-Free SSAO
+  // Separable Edge-Preserving Linear-Depth Bilateral Blur for Silk-Smooth Noise-Free SSAO
   const SSAO_BLUR_FS = `#version 300 es
   precision highp float;
   in vec2 vUv;
@@ -1482,8 +1596,8 @@
       vec2 off = uDir * float(i);
       vec2 s1 = texture(uAoTex, vUv + off).rg;
       vec2 s2 = texture(uAoTex, vUv - off).rg;
-      float e1 = exp(-abs(s1.g - c.g) * 280.0) * W[i - 1];
-      float e2 = exp(-abs(s2.g - c.g) * 280.0) * W[i - 1];
+      float e1 = exp(-abs(s1.g - c.g) * 140.0) * W[i - 1];
+      float e2 = exp(-abs(s2.g - c.g) * 140.0) * W[i - 1];
       sum += s1.r * e1 + s2.r * e2;
       wSum += e1 + e2;
     }
@@ -1674,6 +1788,8 @@
     uPathoKind: gl.getUniformLocation(prog, "uPathoKind"),
     uPathoSev: gl.getUniformLocation(prog, "uPathoSev"),
     uLesionCenter: gl.getUniformLocation(prog, "uLesionCenter"),
+    uHasCraniumSutures: gl.getUniformLocation(prog, "uHasCraniumSutures"),
+    uHeadCenter: gl.getUniformLocation(prog, "uHeadCenter"),
   };
   const sLoc = {
     uLightVP: gl.getUniformLocation(shadowProg, "uLightVP"),
@@ -2020,8 +2136,29 @@
       ? rec.parts.map(p => ({ name: p[0], vStart: p[1], vCount: p[2], iStart: p[3], iCount: p[4] }))
       : [{ name: rec.key, vStart: 0, vCount: nv, iStart: 0, iCount: ni }];
 
+    // Compute exact Female/Male cranial vault center directly from the "Head" part for anatomical 3D sutures!
+    let hasHeadPart = false;
+    let headCtrF = [0, 0, 0], headCtrM = [0, 0, 0];
+    const headPt = parts.find(p => p.name === "Head");
+    if (headPt && headPt.vCount > 0) {
+      hasHeadPart = true;
+      const calcC = (arr) => {
+        let mnx=1e9,mny=1e9,mnz=1e9, mxx=-1e9,mxy=-1e9,mxz=-1e9;
+        for (let i = headPt.vStart; i < headPt.vStart + headPt.vCount; ++i) {
+          const x = arr[i*3], y = arr[i*3+1], z = arr[i*3+2];
+          if (x < mnx) mnx = x; if (x > mxx) mxx = x;
+          if (y < mny) mny = y; if (y > mxy) mxy = y;
+          if (z < mnz) mnz = z; if (z > mxz) mxz = z;
+        }
+        return [0.5*(mnx+mxx), 0.5*(mny+mxy), 0.5*(mnz+mxz)];
+      };
+      headCtrF = calcC(posF);
+      headCtrM = calcC(posM);
+    }
+
     const obj = {
       vao, numIndices: ni, numVerts: nv, posF, posM, posAge, jid, idxs, contactPts, parts,
+      hasHeadPart, headCtrF, headCtrM,
       morphable: rec.morphable, rigged: !!rec.rigged, rig: rec.rig || null, source: rec.source, key: rec.key,
       bminF: rec.bmin_f, bmaxF: rec.bmax_f, bminM: rec.bmin_m, bmaxM: rec.bmax_m,
       center: [
@@ -4526,6 +4663,14 @@
         gl.uniform1f(loc.uSpineZ, inst.rigData.spineZ);
         gl.uniform1f(loc.uSexMorph, inst.sxMorph);
         gl.uniform3f(loc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
+        gl.uniform1i(loc.uHasCraniumSutures, m.hasHeadPart ? 1 : 0);
+        if (m.hasHeadPart) {
+          const sxm = inst.sxMorph;
+          const hcx = m.headCtrF[0]*(1-sxm) + m.headCtrM[0]*sxm;
+          const hcy = m.headCtrF[1]*(1-sxm) + m.headCtrM[1]*sxm;
+          const hcz = m.headCtrF[2]*(1-sxm) + m.headCtrM[2]*sxm;
+          gl.uniform3f(loc.uHeadCenter, hcx, hcy, hcz);
+        }
         emitMeshTriangles(inst.tumorOv);
       }
 
@@ -4805,7 +4950,7 @@
 
   async function init() {
     try {
-      const vq = "?v=14";
+      const vq = "?v=16";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

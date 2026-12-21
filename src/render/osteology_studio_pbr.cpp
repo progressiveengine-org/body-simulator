@@ -1,0 +1,879 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include "render/osteology_studio_pbr.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace bs::render {
+
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+
+constexpr const char* kShadowVs = R"GLSL(#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in float aMat;
+layout(location=3) in float aAo;
+uniform mat4 uLightVP;
+uniform mat4 uModel;
+void main() {
+  gl_Position = uLightVP * (uModel * vec4(aPos, 1.0));
+}
+)GLSL";
+
+constexpr const char* kShadowFs = R"GLSL(#version 300 es
+precision highp float;
+void main() {}
+)GLSL";
+
+constexpr const char* kBoneVs = R"GLSL(#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in float aMat;
+layout(location=3) in float aAo;
+uniform mat4 uMvp;
+uniform mat4 uModel;
+out vec3 vRestPos;
+out vec3 vWorldPos;
+out vec3 vNorm;
+flat out float vMat;
+out float vCartBlend;
+out float vAo;
+void main() {
+  vRestPos = aPos;
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vWorldPos = wp.xyz;
+  vNorm = normalize(mat3(uModel) * aNorm);
+  if (aMat >= 99.5) {
+    vMat = 0.0;
+    vCartBlend = clamp((aMat - 100.0) * 0.01, 0.0, 1.0);
+  } else if (aMat > 17.5) {
+    vMat = 0.0;
+    vCartBlend = 1.0;
+  } else {
+    vMat = aMat;
+    vCartBlend = 0.0;
+  }
+  vAo = aAo;
+  gl_Position = uMvp * wp;
+}
+)GLSL";
+
+constexpr const char* kBoneFs = R"GLSL(#version 300 es
+precision highp float;
+precision highp int;
+in vec3 vRestPos;
+in vec3 vWorldPos;
+in vec3 vNorm;
+flat in float vMat;
+in float vCartBlend;
+in float vAo;
+uniform mat4 uView;
+uniform mat4 uLightVP;
+uniform sampler2D uShadowMap;
+uniform int uUseShadow;
+uniform float uShadowTexel;
+uniform float uShadowHalf;
+uniform vec3 uKeyDir;
+uniform int uLightPreset;
+uniform float uExposure;
+uniform float uHdrEncode;
+uniform int uDirectOut;
+uniform vec3 uCamPos;
+uniform float uRelief;
+uniform float uAgeMorph;
+uniform int uPathoKind;
+uniform float uPathoSev;
+uniform int uHasCraniumSutures;
+uniform vec3 uHeadCenter;
+uniform vec3 uHeadCenter2;
+layout(location=0) out vec4 fragColor;
+layout(location=1) out vec4 fragNorm;
+
+const float PI = 3.14159265359;
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float noise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash31(i+vec3(0,0,0)), hash31(i+vec3(1,0,0)), u.x),
+        mix(hash31(i+vec3(0,1,0)), hash31(i+vec3(1,1,0)), u.x), u.y),
+    mix(mix(hash31(i+vec3(0,0,1)), hash31(i+vec3(1,0,1)), u.x),
+        mix(hash31(i+vec3(0,1,1)), hash31(i+vec3(1,1,1)), u.x), u.y),
+    u.z);
+}
+float fbm3(vec3 p) {
+  return noise3(p) * 0.54 + noise3(p * 2.13 + vec3(4.1, 1.7, 8.3)) * 0.30
+       + noise3(p * 4.41 + vec3(9.2, 5.4, 2.1)) * 0.16;
+}
+float ign(vec2 xy) {
+  return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
+}
+
+// Anatomical interdigitating serrate cranial sutures (Coronal, Sagittal, Lambdoid, Squamous, Nasofrontal)
+// with Meindl & Lovejoy (1985, PMID:4073235) progressive adult synostosis obliteration (ages 18-95)!
+float cranialSutureGroove(vec3 rp, vec3 hCtr, float ageOss) {
+  vec3 q = rp - hCtr;
+  if (length(q) > 0.135 || q.y < -0.055) return 0.0;
+  float ser1 = sin(q.x * 290.0 + q.y * 230.0 + q.z * 260.0) * 0.0022;
+  float ser2 = sin(q.x * 610.0 - q.y * 540.0 + q.z * 480.0) * 0.0011;
+  float ser3 = (noise3(q * 340.0) - 0.5) * 0.0026;
+  float wig = ser1 + ser2 + ser3;
+
+  // 1. Sutura coronalis (bregma arc down to pterion)
+  float dCor = abs((q.z - (0.010 - 0.15 * q.y + 0.22 * q.x * q.x)) + wig * 1.15);
+  float mCor = smoothstep(0.0022, 0.00035, dCor) * smoothstep(0.005, 0.025, q.y);
+  // 2. Sutura sagittalis (midline from bregma posteriorly to lambda — deepest interdigitation!)
+  float dSag = abs(q.x + wig * 1.45);
+  float mSag = smoothstep(0.0024, 0.00035, dSag) * smoothstep(0.022, 0.048, q.y)
+             * smoothstep(0.012, -0.008, q.z) * smoothstep(-0.072, -0.052, q.z);
+  // 3. Sutura lambdoidea (inverted-V from lambda posteriorly down to asterion)
+  float lamTargetZ = -0.066 + abs(q.x) * 0.34 - (q.y - 0.020) * 0.42;
+  float dLam = abs((q.z - lamTargetZ) + wig * 1.35);
+  float mLam = smoothstep(0.0023, 0.00035, dLam) * smoothstep(-0.025, -0.005, q.y)
+             * smoothstep(0.062, 0.042, q.y) * smoothstep(-0.020, -0.045, q.z);
+  // 4. Sutura squamosa (lateral temporal arch)
+  float sqTargetY = 0.012 - (q.z + 0.012) * (q.z + 0.012) * 14.0;
+  float dSq = abs((q.y - sqTargetY) + wig * 0.65);
+  float mSq = smoothstep(0.0018, 0.00035, dSq) * smoothstep(0.052, 0.062, abs(q.x))
+            * smoothstep(-0.055, -0.035, q.z) * smoothstep(0.035, 0.015, q.z);
+  // 5. Sutura frontonasalis (strictly at Nasion bridge) & frontozygomatica (lateral orbital rim)
+  float dFn = abs((q.y - (-0.011)) + wig * 0.30);
+  float mFn = smoothstep(0.0014, 0.0003, dFn) * smoothstep(0.010, 0.004, abs(q.x)) * smoothstep(0.072, 0.082, q.z);
+  float dFz = abs((q.y - (-0.004)) + wig * 0.35);
+  float mFz = smoothstep(0.0014, 0.0003, dFz) * smoothstep(0.042, 0.049, abs(q.x))
+            * smoothstep(0.062, 0.055, abs(q.x)) * smoothstep(0.046, 0.058, q.z);
+
+  float rawSuture = max(max(mCor, mSag), max(max(mLam, mSq), max(mFn, mFz)));
+  float synVis = 1.0 - 0.84 * smoothstep(0.12, 1.08, ageOss);
+  return rawSuture * synVis;
+}
+
+float boneHeight(vec3 lp) {
+  float macro = noise3(lp * 22.0 + vec3(1.7, 3.1, 5.2)) * 0.22;
+  float haversian = noise3(vec3(lp.x * 260.0, lp.y * 42.0, lp.z * 260.0)) * 0.26
+                  + noise3(vec3(lp.x * 540.0, lp.y * 110.0, lp.z * 540.0)) * 0.14;
+  float p1 = pow(noise3(lp * 420.0 + vec3(2.3, 6.1, 1.9)), 6.0);
+  float p2 = pow(noise3(lp * 780.0 + vec3(8.4, 2.2, 4.7)), 6.5);
+  return macro + haversian - p1 * 0.42 - p2 * 0.34;
+}
+
+vec2 evalShadowAndThickness(vec3 wPos, vec3 nGeo, vec3 lDir) {
+  if (uUseShadow == 0) return vec2(1.0, 0.5);
+  float ndl = max(0.0, dot(nGeo, lDir));
+  float normalOff = (0.0026 + 0.0058 * (1.0 - ndl)) * uShadowHalf;
+  vec4 ls = uLightVP * vec4(wPos + nGeo * normalOff, 1.0);
+  vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
+  if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) {
+    return vec2(1.0, 0.5);
+  }
+  float zBias = 0.00075 + 0.0020 * (1.0 - ndl);
+  float angle = ign(gl_FragCoord.xy) * 6.2831853;
+  mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
+  float radius = uShadowTexel * 2.85;
+  float lit = 0.0, thicknessSum = 0.0;
+  for (int i = 0; i < 16; ++i) {
+    float fi = float(i);
+    float r = sqrt((fi + 0.5) / 16.0);
+    float th = fi * 2.39996323;
+    vec2 off = rot * (vec2(cos(th), sin(th)) * (r * radius));
+    float dBlocker = texture(uShadowMap, proj.xy + off).r;
+    lit += (proj.z - zBias <= dBlocker) ? 1.0 : 0.0;
+    thicknessSum += max(0.0, proj.z - dBlocker);
+  }
+  return vec2(lit / 16.0, clamp((thicknessSum / 16.0) * 24.0, 0.0, 1.0));
+}
+
+vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
+  vec3 d = normalize(dir);
+  vec3 fillDir = normalize(vec3(-keyDir.z * 0.88 - keyDir.x * 0.35, 0.24, keyDir.x * 0.88 - keyDir.z * 0.35));
+  vec3 rimDir  = normalize(vec3(-keyDir.x * 0.78, 0.56, -keyDir.z * 0.78));
+  vec3 topDir  = normalize(vec3(0.05, 0.98, 0.14));
+
+  vec3 domeBot, domeMid, domeTop, keyCol, fillCol, rimCol, topCol;
+  if (preset == 1) {
+    domeBot = vec3(0.045, 0.036, 0.028); domeMid = vec3(0.095, 0.080, 0.066); domeTop = vec3(0.18, 0.15, 0.12);
+    keyCol  = vec3(1.55, 1.24, 0.88);    fillCol = vec3(0.32, 0.36, 0.44);
+    rimCol  = vec3(0.92, 0.78, 0.58);    topCol  = vec3(0.42, 0.36, 0.28);
+  } else if (preset == 2) {
+    domeBot = vec3(0.055, 0.072, 0.092); domeMid = vec3(0.13, 0.16, 0.20); domeTop = vec3(0.28, 0.33, 0.38);
+    keyCol  = vec3(1.38, 1.46, 1.56);    fillCol = vec3(0.46, 0.56, 0.68);
+    rimCol  = vec3(0.76, 0.92, 1.10);    topCol  = vec3(0.95, 1.02, 1.08);
+  } else if (preset == 3) {
+    domeBot = vec3(0.28, 0.28, 0.29); domeMid = vec3(0.46, 0.48, 0.51); domeTop = vec3(0.68, 0.71, 0.75);
+    keyCol  = vec3(1.32, 1.26, 1.18); fillCol = vec3(0.58, 0.64, 0.74);
+    rimCol  = vec3(0.86, 0.90, 0.96); topCol  = vec3(0.75, 0.77, 0.80);
+  } else {
+    domeBot = vec3(0.052, 0.050, 0.054); domeMid = vec3(0.115, 0.122, 0.138); domeTop = vec3(0.21, 0.225, 0.255);
+    keyCol  = vec3(1.42, 1.28, 1.10);    fillCol = vec3(0.38, 0.46, 0.58);
+    rimCol  = vec3(0.74, 0.86, 1.04);    topCol  = vec3(0.52, 0.54, 0.58);
+  }
+
+  float upT = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 env = mix(domeBot, domeMid, smoothstep(0.0, 0.52, upT));
+  env = mix(env, domeTop, smoothstep(0.48, 1.0, upT));
+
+  float sharp = mix(28.0, 1.8, sqrt(clamp(rough, 0.02, 1.0)));
+  float kLobe = pow(max(0.0, dot(d, keyDir)), sharp) * mix(1.55, 0.45, rough);
+  float fLobe = pow(max(0.0, dot(d, fillDir)), sharp * 0.45) * mix(0.95, 0.48, rough);
+  float rLobe = pow(max(0.0, dot(d, rimDir)), sharp * 0.65) * mix(1.25, 0.42, rough);
+  float tLobe = pow(max(0.0, dot(d, topDir)), sharp * 0.35) * mix(0.85, 0.45, rough);
+  float keyRect = smoothstep(0.86 - rough * 0.35, 0.96 - rough * 0.18, dot(d, keyDir)) * (1.0 - rough * 0.85) * 1.65;
+  float topRect = smoothstep(0.84 - rough * 0.35, 0.95 - rough * 0.18, dot(d, topDir)) * (1.0 - rough * 0.85) * 0.85;
+  return env + keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect);
+}
+
+vec3 evalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
+  float ndl = max(dot(n, l), 0.0);
+  float ndv = max(dot(n, v), 1e-4);
+  if (ndl <= 0.0) return vec3(0.0);
+  vec3 h = normalize(l + v);
+  float ndh = max(dot(n, h), 0.0);
+  float vdh = max(dot(v, h), 0.0);
+  float a = max(0.045, rough * rough);
+  float a2 = a * a;
+  float dDen = ndh * ndh * (a2 - 1.0) + 1.0;
+  float D = a2 / (PI * dDen * dDen + 1e-6);
+  float gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
+  float gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
+  float Vis = 0.5 / max(gv + gl, 1e-5);
+  vec3 F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+  return D * Vis * F * ndl;
+}
+
+vec3 agxToneMap(vec3 col) {
+  const mat3 agxMat = mat3(
+    0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+    0.0784335999999992, 0.878468636469772, 0.0784336,
+    0.0792237451477643, 0.0791661274605434, 0.879142973793104
+  );
+  const mat3 agxInv = mat3(
+    1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+    -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+    -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+  );
+  vec3 v = agxMat * max(col, vec3(0.0));
+  v = clamp((log2(max(v, vec3(1e-6))) + 12.47393) / 16.5, 0.0, 1.0);
+  vec3 v2 = v * v, v4 = v2 * v2;
+  v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+  v = clamp(agxInv * v, 0.0, 1.0);
+  v = pow(v, vec3(1.06));
+  float luma = dot(v, vec3(0.2126, 0.7152, 0.0722));
+  return clamp(mix(vec3(luma), v, 1.12), 0.0, 1.0);
+}
+
+void main() {
+  vec3 nGeo = normalize(vNorm);
+  vec3 n = nGeo;
+  vec3 v = normalize(uCamPos - vWorldPos);
+  if (!gl_FrontFacing) { n = -n; nGeo = -nGeo; }
+
+  vec3 baseCol;
+  vec3 sssTint = vec3(0.96, 0.48, 0.22);
+  float rough = 0.36, sss = 0.40, coat = 0.24, coatRough = 0.18, f0Scalar = 0.042;
+  float ageOss = clamp(uAgeMorph, 0.0, 1.0);
+  float bakedAo = clamp(vAo, 0.24, 1.0);
+
+  if (vMat > 16.5) {
+    float m = fbm3(vRestPos * 120.0);
+    baseCol = mix(vec3(0.56, 0.43, 0.25), vec3(0.79, 0.69, 0.50), m);
+    rough = mix(0.56, 0.38, m); sss = 0.42; coat = 0.20;
+  } else if (vMat > 15.5) {
+    float m = fbm3(vRestPos * 380.0);
+    baseCol = mix(vec3(0.022, 0.008, 0.004), vec3(0.13, 0.048, 0.016), m);
+    rough = 0.86; sss = 0.06; coat = 0.10;
+  } else if (vMat > 14.5) {
+    baseCol = vec3(0.62, 0.072, 0.105); rough = 0.24; sss = 0.62; coat = 0.72; coatRough = 0.10; sssTint = vec3(1.0, 0.20, 0.24);
+  } else if (vMat > 13.5) {
+    float m = fbm3(vRestPos * 240.0);
+    baseCol = mix(vec3(0.60, 0.48, 0.24), vec3(0.78, 0.67, 0.39), m);
+    rough = 0.34; sss = 0.44; coat = 0.26; coatRough = 0.18;
+  } else if (vMat > 12.5) {
+    baseCol = vec3(0.08, 0.17, 0.24); rough = 0.60; sss = 0.22; coat = 0.14;
+  } else if (vMat > 11.5) {
+    baseCol = vec3(0.08, 0.58, 0.64); rough = 0.22; sss = 0.52; coat = 0.68; coatRough = 0.10;
+  } else if (vMat > 10.5) {
+    baseCol = vec3(0.055, 0.18, 0.62); rough = 0.28; sss = 0.40; coat = 0.58; coatRough = 0.12;
+  } else if (vMat > 9.5) {
+    baseCol = vec3(0.62, 0.048, 0.055); rough = 0.25; sss = 0.48; coat = 0.64; coatRough = 0.11;
+  } else if (vMat > 8.5) {
+    baseCol = vec3(0.78, 0.54, 0.085); rough = 0.30; sss = 0.46; coat = 0.45; coatRough = 0.15;
+  } else if (vMat > 3.5 && vMat < 4.5) {
+    // Anatomical Pubic Symphysis fibrocartilage (Discus interpubicus): warm pearl-ivory crisscrossing collagen fibers -> age synostosis
+    float syn = smoothstep(0.18, 0.92, ageOss);
+    float fibA = sin((vRestPos.x * 920.0 + vRestPos.y * 540.0) + noise3(vRestPos * 220.0) * 2.4) * 0.5 + 0.5;
+    float fibB = sin((vRestPos.x * 920.0 - vRestPos.y * 540.0) + noise3(vRestPos * 240.0) * 2.4) * 0.5 + 0.5;
+    float weave = 0.5 * (fibA + fibB);
+    float patchN = fbm3(vRestPos * 110.0);
+    float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (patchN - 0.5) * 0.42);
+    vec3 fibroCol = mix(vec3(0.58, 0.56, 0.52), vec3(0.74, 0.70, 0.63), weave * 0.62 + patchN * 0.38);
+    vec3 boneCol  = vec3(0.72, 0.63, 0.48);
+    baseCol = mix(fibroCol, boneCol, ossMask);
+    n = normalize(n + vec3(0.0, (fibA - fibB) * 0.028 * uRelief, 0.0));
+    rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask);
+    coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
+  } else if (vMat > 2.5 && vMat < 3.5) {
+    float perikymata = sin(vRestPos.y * 1650.0 + noise3(vRestPos * 260.0) * 3.0) * 0.5 + 0.5;
+    float microEn = noise3(vRestPos * 380.0);
+    float cervicalWarmth = smoothstep(0.84, 0.30, bakedAo);
+    baseCol = mix(vec3(0.95, 0.92, 0.85), vec3(0.82, 0.72, 0.54), cervicalWarmth * 0.42) * (0.97 + 0.03 * microEn);
+    f0Scalar = 0.052; rough = 0.14 + 0.04 * perikymata; coat = 0.52; coatRough = 0.07; sss = 0.62; sssTint = vec3(1.0, 0.86, 0.62);
+  } else if (vMat > 1.5 && vMat < 2.5) {
+    float calcN = fbm3(vRestPos * 62.0);
+    float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
+    baseCol = mix(mix(vec3(0.62, 0.67, 0.68), vec3(0.75, 0.78, 0.77), calcN), vec3(0.68, 0.60, 0.46), calcMask);
+    rough = mix(0.22, 0.44, calcMask); sss = mix(0.66, 0.34, calcMask); coat = mix(0.62, 0.18, calcMask); coatRough = 0.12;
+  } else if (vMat > 0.5 && vMat < 1.5) {
+    float lam = sin(vRestPos.y * 520.0 + noise3(vRestPos * 140.0) * 4.0) * 0.5 + 0.5;
+    baseCol = mix(vec3(0.42, 0.46, 0.49), vec3(0.58, 0.60, 0.61), lam * 0.65);
+    rough = 0.30; sss = 0.54; coat = 0.46; coatRough = 0.16;
+  } else {
+    vec3 lp = vRestPos;
+    float macroVar = fbm3(lp * 12.0 + vec3(2.4, 5.1, 1.8));
+    float midVar   = fbm3(lp * 38.0 + vec3(11.3, 7.1, 3.7));
+    float fineVar  = noise3(lp * 145.0 + vec3(3.7, 9.2, 6.4));
+    float toneT = clamp(macroVar * 0.62 + midVar * 0.38, 0.0, 1.0);
+    baseCol = mix(vec3(0.62, 0.51, 0.37), vec3(0.82, 0.74, 0.60), smoothstep(0.20, 0.84, toneT));
+    baseCol = mix(baseCol, vec3(0.70, 0.53, 0.41), smoothstep(0.54, 0.86, fineVar) * 0.14);
+
+    float h0 = boneHeight(lp);
+    float eps = 0.00065;
+    vec3 g = vec3(
+      boneHeight(lp + vec3(eps, 0.0, 0.0)) - h0,
+      boneHeight(lp + vec3(0.0, eps, 0.0)) - h0,
+      boneHeight(lp + vec3(0.0, 0.0, eps)) - h0
+    ) / eps;
+    n = normalize(n - (g - n * dot(g, n)) * (0.00024 * uRelief));
+
+    if (uHasCraniumSutures >= 1) {
+      vec3 hc = (uHasCraniumSutures >= 2 && length(lp - uHeadCenter2) < length(lp - uHeadCenter))
+                    ? uHeadCenter2 : uHeadCenter;
+      float sut0 = cranialSutureGroove(lp, hc, ageOss);
+      if (sut0 > 0.01) {
+        float se = 0.00045;
+        vec3 sg = vec3(
+          cranialSutureGroove(lp + vec3(se, 0.0, 0.0), hc, ageOss) - sut0,
+          cranialSutureGroove(lp + vec3(0.0, se, 0.0), hc, ageOss) - sut0,
+          cranialSutureGroove(lp + vec3(0.0, 0.0, se), hc, ageOss) - sut0
+        ) / se;
+        n = normalize(n + (sg - n * dot(sg, n)) * (0.00042 * uRelief));
+        baseCol = mix(baseCol, vec3(0.18, 0.11, 0.06), sut0 * 0.78);
+        rough = mix(rough, 0.78, sut0);
+        coat *= (1.0 - sut0 * 0.85);
+      }
+    }
+
+    float poreCav = clamp((-h0 + 0.06) * 0.28 * uRelief, 0.0, 0.42);
+    float crevMask = smoothstep(0.84, 0.32, bakedAo);
+    baseCol = mix(baseCol, vec3(0.28, 0.19, 0.11), crevMask * 0.56);
+    baseCol *= (1.0 - poreCav * 0.22);
+    rough = clamp(0.26 + (1.0 - toneT) * 0.17 + poreCav * 0.22 + crevMask * 0.22, 0.20, 0.82);
+    coat = mix(0.34, 0.05, clamp(crevMask * 0.85 + poreCav * 0.65, 0.0, 1.0));
+    coatRough = 0.16 + 0.10 * (1.0 - toneT);
+    sss = 0.40;
+
+    // Smooth sub-pixel hyaline Articular Cartilage blend (ZERO sawtooth triangles, organic anatomical margin!)
+    if (vCartBlend > 0.005) {
+      float edgeN = (fbm3(lp * 165.0) - 0.5) * 0.10;
+      float cW = smoothstep(0.18, 0.82, vCartBlend + edgeN);
+      float microC = fbm3(lp * 140.0);
+      vec3 youngCart = mix(vec3(0.68, 0.75, 0.79), vec3(0.84, 0.87, 0.89), microC);
+      vec3 oldCart   = mix(vec3(0.74, 0.68, 0.54), vec3(0.84, 0.78, 0.64), microC);
+      vec3 cartCol = mix(youngCart, oldCart, smoothstep(0.15, 1.0, ageOss) * 0.65);
+      float cartRough = mix(0.13, 0.26, ageOss);
+      float cartCoat = mix(0.88, 0.48, ageOss);
+      if (uPathoKind == 7 && uPathoSev > 0.02) {
+        float fib = fbm3(lp * 260.0);
+        float eburn = smoothstep(0.55 - 0.30 * uPathoSev, 0.78, fib);
+        cartCol = mix(cartCol, vec3(0.68, 0.55, 0.38), eburn * uPathoSev);
+        cartRough = mix(cartRough, 0.58, eburn * uPathoSev);
+        cartCoat *= (1.0 - 0.72 * eburn * uPathoSev);
+      }
+      baseCol = mix(baseCol, cartCol, cW);
+      rough = mix(rough, cartRough, cW);
+      coat = mix(coat, cartCoat, cW);
+      coatRough = mix(coatRough, 0.06, cW);
+      sss = mix(sss, 0.68, cW);
+      sssTint = mix(sssTint, vec3(0.76, 0.88, 0.95), cW);
+      n = normalize(mix(n, nGeo, cW * 0.88));
+    }
+  }
+
+  float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0));
+  vec3 bakedAoCol = mix(baseCol * vec3(0.58, 0.40, 0.24), vec3(1.0), smoothstep(0.18, 0.96, bakedAo));
+  baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
+
+  vec3 lKey  = normalize(uKeyDir);
+  vec3 lFill = normalize(vec3(-lKey.z * 0.88 - lKey.x * 0.35, 0.24, lKey.x * 0.88 - lKey.z * 0.35));
+  vec3 lRim  = normalize(vec3(-lKey.x * 0.78, 0.56, -lKey.z * 0.78));
+  vec3 keyIrr, fillIrr, rimIrr;
+  if (uLightPreset == 1) {
+    keyIrr = vec3(3.10, 2.38, 1.56); fillIrr = vec3(0.36, 0.44, 0.58); rimIrr = vec3(1.35, 1.04, 0.68);
+  } else if (uLightPreset == 2) {
+    keyIrr = vec3(2.65, 2.82, 3.04); fillIrr = vec3(0.58, 0.70, 0.86); rimIrr = vec3(0.95, 1.15, 1.42);
+  } else if (uLightPreset == 3) {
+    keyIrr = vec3(2.45, 2.35, 2.20); fillIrr = vec3(0.74, 0.82, 0.94); rimIrr = vec3(1.05, 1.10, 1.18);
+  } else {
+    keyIrr = vec3(2.85, 2.52, 2.10); fillIrr = vec3(0.46, 0.58, 0.78); rimIrr = vec3(0.98, 1.16, 1.46);
+  }
+
+  float rawNdv = dot(n, v);
+  if (rawNdv < 0.05) n = normalize(n + v * (0.05 - rawNdv));
+  float rawGeoNdv = dot(nGeo, v);
+  vec3 nGeoSafe = (rawGeoNdv < 0.06) ? normalize(nGeo + v * (0.06 - rawGeoNdv)) : nGeo;
+
+  vec2 shThick = evalShadowAndThickness(vWorldPos, nGeoSafe, lKey);
+  float shadow = shThick.x;
+  float thinness = pow(1.0 - shThick.y, 2.2);
+  float ndlKey  = max(0.0, dot(n, lKey));
+  float ndlFill = max(0.0, dot(n, lFill));
+  float ndlRim  = max(0.0, dot(n, lRim));
+  float ndv     = max(0.001, dot(n, v));
+
+  float wrapKey = max(0.0, (dot(n, lKey) + sss * 0.85) / (1.0 + sss * 0.85));
+  float termBand = max(0.0, wrapKey - ndlKey) * (0.28 + 0.72 * shadow);
+  float backScatter = pow(clamp(dot(v, -lKey + n * 0.38), 0.0, 1.0), 3.0) * thinness * sss * (1.0 - shadow * 0.55);
+  vec3 sssContrib = sssTint * (termBand * 0.48 * sss + backScatter * 0.58) * keyIrr;
+
+  vec3 f0 = vec3(f0Scalar);
+  vec3 specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
+  vec3 specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
+  vec3 specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+  vec3 coatSpec = (evalGGX(n, v, lKey, coatRough, vec3(0.04)) * keyIrr * shadow
+                 + evalGGX(n, v, lFill, coatRough, vec3(0.04)) * fillIrr * 0.65
+                 + evalGGX(n, v, lRim, coatRough, vec3(0.04)) * rimIrr * 0.60) * coat;
+
+  vec3 reflDir = reflect(-v, n);
+  vec3 iblDiff = evalStudioIBL(n, 0.96, lKey, uLightPreset);
+  vec3 iblSpec = evalStudioIBL(reflDir, rough, lKey, uLightPreset);
+  vec3 iblCoat = evalStudioIBL(reflDir, coatRough, lKey, uLightPreset);
+  vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
+  float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
+
+  vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40);
+  vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
+  vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
+  vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42;
+
+  vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec) * uExposure;
+  if (uDirectOut == 1) fragColor = vec4(agxToneMap(hdrCol), 1.0);
+  else fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 1.0);
+  vec3 nView = normalize(mat3(uView) * nGeoSafe);
+  if (nView.z < 0.14) nView = normalize(vec3(nView.xy, 0.14));
+  fragNorm = vec4(nView * 0.5 + 0.5, 1.0);
+}
+)GLSL";
+
+constexpr const char* kQuadVs = R"GLSL(#version 300 es
+const vec2 P[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+out vec2 vUv;
+void main() {
+  vUv = P[gl_VertexID] * 0.5 + 0.5;
+  gl_Position = vec4(P[gl_VertexID], 0.9999, 1.0);
+}
+)GLSL";
+
+constexpr const char* kBgFs = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform int uLightPreset;
+uniform float uExposure;
+uniform float uHdrEncode;
+layout(location=0) out vec4 fragColor;
+layout(location=1) out vec4 fragNorm;
+void main() {
+  vec2 ctr = vUv - vec2(0.50, 0.56);
+  float r = length(ctr * vec2(1.15, 0.92));
+  float spot = exp(-r * r * 2.45);
+  float vGrad = smoothstep(0.0, 1.0, vUv.y);
+  vec3 bgEdge, bgCenter, bgTop;
+  if (uLightPreset == 1) {
+    bgEdge = vec3(0.005, 0.004, 0.003); bgCenter = vec3(0.036, 0.026, 0.017); bgTop = vec3(0.010, 0.008, 0.006);
+  } else if (uLightPreset == 2) {
+    bgEdge = vec3(0.007, 0.012, 0.020); bgCenter = vec3(0.042, 0.062, 0.088); bgTop = vec3(0.014, 0.022, 0.034);
+  } else if (uLightPreset == 3) {
+    bgEdge = vec3(0.54, 0.56, 0.60); bgCenter = vec3(1.18, 1.20, 1.24); bgTop = vec3(0.84, 0.87, 0.91);
+  } else {
+    bgEdge = vec3(0.006, 0.008, 0.012); bgCenter = vec3(0.038, 0.044, 0.056); bgTop = vec3(0.012, 0.015, 0.022);
+  }
+  vec3 col = mix(mix(bgEdge, bgTop, vGrad * 0.55), bgCenter, spot * 0.92) * uExposure;
+  fragColor = vec4(col * uHdrEncode, 1.0);
+  fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
+}
+)GLSL";
+
+constexpr const char* kFloorVs = R"GLSL(#version 300 es
+layout(location=0) in vec2 aXZ;
+uniform mat4 uMvp;
+uniform float uFloorY;
+out vec3 vWorldPos;
+void main() {
+  vWorldPos = vec3(aXZ.x, uFloorY, aXZ.y);
+  gl_Position = uMvp * vec4(vWorldPos, 1.0);
+}
+)GLSL";
+
+constexpr const char* kFloorFs = R"GLSL(#version 300 es
+precision highp float;
+in vec3 vWorldPos;
+uniform mat4 uView;
+uniform mat4 uLightVP;
+uniform sampler2D uShadowMap;
+uniform int uUseShadow;
+uniform float uShadowTexel;
+uniform vec3 uCamPos;
+uniform vec3 uKeyDir;
+uniform int uLightPreset;
+uniform int uShowGrid;
+uniform float uExposure;
+uniform float uHdrEncode;
+layout(location=0) out vec4 fragColor;
+layout(location=1) out vec4 fragNorm;
+float ign(vec2 xy) { return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715)))); }
+float evalFloorShadow(vec3 wPos) {
+  if (uUseShadow == 0) return 1.0;
+  vec4 ls = uLightVP * vec4(wPos + vec3(0.0, 0.0025, 0.0), 1.0);
+  vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
+  if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) return 1.0;
+  float angle = ign(gl_FragCoord.xy) * 6.2831853;
+  mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
+  float rad = uShadowTexel * 4.5, lit = 0.0;
+  for (int i = 0; i < 16; ++i) {
+    float fi = float(i);
+    vec2 off = rot * (vec2(cos(fi * 2.39996323), sin(fi * 2.39996323)) * (sqrt((fi + 0.5) / 16.0) * rad));
+    lit += (proj.z - 0.0008 <= texture(uShadowMap, proj.xy + off).r) ? 1.0 : 0.0;
+  }
+  return lit / 16.0;
+}
+void main() {
+  float r = length(vWorldPos.xz);
+  float fade = 1.0 - smoothstep(1.35, 3.85, r);
+  if (fade < 0.003) discard;
+  vec3 lKey = normalize(uKeyDir), v = normalize(uCamPos - vWorldPos), n = vec3(0.0, 1.0, 0.0);
+  float sh = evalFloorShadow(vWorldPos);
+  vec3 flBase, gridCol, majorCol, keyCol;
+  if (uLightPreset == 1) {
+    flBase = vec3(0.026, 0.020, 0.014); gridCol = vec3(0.07, 0.055, 0.04); majorCol = vec3(0.18, 0.13, 0.08); keyCol = vec3(1.4, 1.12, 0.80);
+  } else if (uLightPreset == 2) {
+    flBase = vec3(0.028, 0.042, 0.060); gridCol = vec3(0.08, 0.12, 0.18); majorCol = vec3(0.18, 0.30, 0.44); keyCol = vec3(1.25, 1.35, 1.48);
+  } else if (uLightPreset == 3) {
+    flBase = vec3(0.96, 0.98, 1.01); gridCol = vec3(0.62, 0.66, 0.72); majorCol = vec3(0.38, 0.46, 0.56); keyCol = vec3(1.15, 1.12, 1.08);
+  } else {
+    flBase = vec3(0.024, 0.028, 0.038); gridCol = vec3(0.068, 0.086, 0.12); majorCol = vec3(0.15, 0.24, 0.36); keyCol = vec3(1.32, 1.22, 1.08);
+  }
+  float spec = pow(max(0.0, dot(n, normalize(lKey + v))), 32.0) * 0.075 * sh;
+  vec3 col = flBase * (0.36 + 0.74 * exp(-r * r * 0.52) * (0.20 + 0.80 * sh)) + keyCol * spec;
+  if (uShowGrid == 1) {
+    vec2 g = vWorldPos.xz / 0.25;
+    vec2 line = abs(fract(g - 0.5) - 0.5) / max(fwidth(g), vec2(1e-4));
+    float minorMask = 1.0 - min(min(line.x, line.y), 1.0);
+    vec2 maj = abs(vWorldPos.xz) / max(fwidth(vWorldPos.xz), vec2(1e-4));
+    float majorMask = 1.0 - min(min(maj.x, maj.y), 1.0);
+    float gFade = 1.0 - smoothstep(0.85, 2.75, r);
+    col = mix(col, gridCol, minorMask * 0.36 * gFade * (0.45 + 0.55 * sh));
+    col = mix(col, majorCol, majorMask * 0.55 * gFade);
+  }
+  fragColor = vec4(col * uExposure * uHdrEncode, fade);
+  fragNorm = vec4(normalize(mat3(uView) * n) * 0.5 + 0.5, 0.55 * fade);
+}
+)GLSL";
+
+constexpr const char* kSsaoFs = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uDepthTex;
+uniform sampler2D uNormTex;
+uniform mat4 uProj;
+uniform mat4 uInvProj;
+uniform float uRadiusMicro;
+uniform float uRadiusMacro;
+uniform float uStrength;
+out vec4 fragColor;
+float ign(vec2 xy) { return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715)))); }
+vec3 viewPosFromDepth(vec2 uv, float d) {
+  vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  return vp.xyz / vp.w;
+}
+void main() {
+  float d0 = texture(uDepthTex, vUv).r;
+  if (d0 >= 0.99992) { fragColor = vec4(1.0); return; }
+  vec4 nData = texture(uNormTex, vUv);
+  if (nData.a < 0.05) { fragColor = vec4(1.0); return; }
+  vec3 p0 = viewPosFromDepth(vUv, d0);
+  vec3 n0 = normalize(nData.xyz * 2.0 - 1.0);
+  vec3 up = abs(n0.z) < 0.92 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+  vec3 t1 = normalize(cross(up, n0)), t2 = cross(n0, t1);
+  float rotA = ign(gl_FragCoord.xy) * 6.2831853, occ = 0.0;
+  for (int i = 0; i < 16; ++i) {
+    float fi = float(i);
+    bool isMacro = (i >= 8);
+    float rad = isMacro ? uRadiusMacro : uRadiusMicro;
+    float th = fi * 2.39996323 + rotA;
+    float rH = sqrt((fi + 0.5) / 16.0) * (isMacro ? 1.0 : 0.85);
+    float zH = 0.14 + 0.84 * fract(fi * 0.61803399 + rotA * 0.15915);
+    vec3 dir = normalize(t1 * (cos(th) * rH) + t2 * (sin(th) * rH) + n0 * zH);
+    vec3 sp = p0 + dir * (rad * (0.28 + 0.72 * fract(fi * 0.381966 + rotA * 0.11)));
+    vec4 sc = uProj * vec4(sp, 1.0);
+    vec2 suv = (sc.xy / sc.w) * 0.5 + 0.5;
+    if (suv.x <= 0.002 || suv.x >= 0.998 || suv.y <= 0.002 || suv.y >= 0.998) continue;
+    float sd = texture(uDepthTex, suv).r;
+    if (sd >= 0.99992) continue;
+    vec3 diff = viewPosFromDepth(suv, sd) - p0;
+    float dist = length(diff);
+    float rangeW = 1.0 - smoothstep(rad * 0.55, rad * 1.45, dist);
+    float grazing = 1.0 - clamp(n0.z, 0.0, 1.0);
+    float bias = (isMacro ? 0.09 : 0.06) + 0.16 * grazing;
+    occ += smoothstep(bias, 0.44, dot(n0, diff / max(dist, 1e-4))) * rangeW * (isMacro ? 0.85 : 1.15);
+  }
+  float grazeFade = smoothstep(0.12, 0.34, clamp(n0.z, 0.0, 1.0));
+  float linDepth = clamp(-p0.z * 0.125, 0.0, 1.0);
+  fragColor = vec4(clamp(1.0 - (occ / 16.0) * 1.90 * uStrength * nData.a * grazeFade, 0.16, 1.0), linDepth, 0.0, 1.0);
+}
+)GLSL";
+
+constexpr const char* kSsaoBlurFs = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uAoTex;
+uniform vec2 uDir;
+out vec4 fragColor;
+void main() {
+  vec2 c = texture(uAoTex, vUv).rg;
+  float sum = c.r * 0.227027, wSum = 0.227027;
+  const float W[4] = float[4](0.1945946, 0.1216216, 0.054054, 0.016216);
+  for (int i = 1; i <= 4; ++i) {
+    vec2 off = uDir * float(i);
+    vec2 s1 = texture(uAoTex, vUv + off).rg, s2 = texture(uAoTex, vUv - off).rg;
+    float e1 = exp(-abs(s1.g - c.g) * 140.0) * W[i - 1];
+    float e2 = exp(-abs(s2.g - c.g) * 140.0) * W[i - 1];
+    sum += s1.r * e1 + s2.r * e2; wSum += e1 + e2;
+  }
+  fragColor = vec4(sum / max(wSum, 1e-4), c.g, 0.0, 1.0);
+}
+)GLSL";
+
+constexpr const char* kBloomExtractFs = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uColorTex;
+uniform float uHdrDecode;
+out vec4 fragColor;
+void main() {
+  vec3 c = texture(uColorTex, vUv).rgb * uHdrDecode;
+  float br = max(c.r, max(c.g, c.b));
+  fragColor = vec4(c * smoothstep(0.82, 1.65, br) * 0.65 / uHdrDecode, 1.0);
+}
+)GLSL";
+
+constexpr const char* kBloomBlurFs = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+out vec4 fragColor;
+void main() {
+  vec3 sum = texture(uTex, vUv).rgb * 0.227027;
+  const float W[4] = float[4](0.1945946, 0.1216216, 0.054054, 0.016216);
+  for (int i = 1; i <= 4; ++i) {
+    vec2 off = uDir * (float(i) * 1.45);
+    sum += (texture(uTex, vUv + off).rgb + texture(uTex, vUv - off).rgb) * W[i - 1];
+  }
+  fragColor = vec4(sum, 1.0);
+}
+)GLSL";
+
+constexpr const char* kPostFs = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uColorTex;
+uniform sampler2D uAoTex;
+uniform sampler2D uBloomTex;
+uniform sampler2D uDepthTex;
+uniform vec2 uInvRes;
+uniform float uHdrDecode;
+uniform int uUseSsao;
+uniform float uBloomStrength;
+uniform int uLightPreset;
+out vec4 fragColor;
+vec3 multiBounceAO(float vis, vec3 albedo) {
+  vec3 a =  2.0404 * albedo - 0.3324;
+  vec3 b = -4.7951 * albedo + 0.6417;
+  vec3 c =  2.7552 * albedo + 0.6903;
+  return max(vec3(vis), ((vis * a + b) * vis + c) * vis);
+}
+vec3 agxToneMap(vec3 col) {
+  const mat3 agxMat = mat3(
+    0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+    0.0784335999999992, 0.878468636469772, 0.0784336,
+    0.0792237451477643, 0.0791661274605434, 0.879142973793104
+  );
+  const mat3 agxInv = mat3(
+    1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+    -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+    -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+  );
+  vec3 v = agxMat * max(col, vec3(0.0));
+  v = clamp((log2(max(v, vec3(1e-6))) + 12.47393) / 16.5, 0.0, 1.0);
+  vec3 v2 = v * v, v4 = v2 * v2;
+  v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+  v = clamp(agxInv * v, 0.0, 1.0);
+  v = pow(v, vec3(1.06));
+  float luma = dot(v, vec3(0.2126, 0.7152, 0.0722));
+  return clamp(mix(vec3(luma), v, 1.12), 0.0, 1.0);
+}
+vec3 sampleComposite(vec2 uv) {
+  vec3 hdr = texture(uColorTex, uv).rgb * uHdrDecode;
+  if (uUseSsao == 1 && texture(uDepthTex, uv).r < 0.9999) {
+    float ao = texture(uAoTex, uv).r;
+    vec3 approxAlb = clamp(hdr / max(0.35, max(hdr.r, max(hdr.g, hdr.b))) * 0.78, vec3(0.18), vec3(0.92));
+    hdr *= multiBounceAO(ao, approxAlb);
+  }
+  if (uBloomStrength > 0.001) hdr += texture(uBloomTex, uv).rgb * uHdrDecode * uBloomStrength;
+  return agxToneMap(hdr);
+}
+void main() {
+  vec3 cM = sampleComposite(vUv);
+  vec3 cNW = sampleComposite(vUv + vec2(-uInvRes.x, -uInvRes.y));
+  vec3 cNE = sampleComposite(vUv + vec2( uInvRes.x, -uInvRes.y));
+  vec3 cSW = sampleComposite(vUv + vec2(-uInvRes.x,  uInvRes.y));
+  vec3 cSE = sampleComposite(vUv + vec2( uInvRes.x,  uInvRes.y));
+  const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+  float lM = dot(cM, LUMA), lNW = dot(cNW, LUMA), lNE = dot(cNE, LUMA), lSW = dot(cSW, LUMA), lSE = dot(cSE, LUMA);
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+  vec3 outCol = cM;
+  if (lMax - lMin > max(0.035, lMax * 0.11)) {
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+    float dRed = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + dRed), vec2(-4.0), vec2(4.0)) * uInvRes;
+    vec3 rA = 0.5 * (sampleComposite(vUv + dir * (1.0/3.0 - 0.5)) + sampleComposite(vUv + dir * (2.0/3.0 - 0.5)));
+    vec3 rB = rA * 0.5 + 0.25 * (sampleComposite(vUv + dir * -0.5) + sampleComposite(vUv + dir * 0.5));
+    float lB = dot(rB, LUMA);
+    outCol = (lB < lMin || lB > lMax) ? rA : rB;
+  }
+  vec2 vig = vUv - 0.5;
+  outCol *= clamp(1.0 - dot(vig, vig) * ((uLightPreset == 3) ? 0.12 : 0.28), 0.72, 1.0);
+  fragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
+}
+)GLSL";
+
+}  // namespace
+
+float fresnel_f0_from_ior(float ior) noexcept {
+  const float r = (ior - 1.0f) / std::max(ior + 1.0f, 1e-4f);
+  return r * r;
+}
+
+float cranial_suture_visibility_for_age(double age_years) noexcept {
+  // Meindl & Lovejoy (1985, PMID:4073235): open serrate sutures in young adults (18-28y)
+  // progressively synostose/obliterate through middle and late adulthood (35-95y).
+  const float age_morph = static_cast<float>((age_years - 28.0) / (82.0 - 28.0));
+  const float t = std::clamp((age_morph - 0.12f) / (1.08f - 0.12f), 0.0f, 1.0f);
+  const float smooth = t * t * (3.0f - 2.0f * t);
+  return 1.0f - 0.84f * smooth;
+}
+
+TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noexcept {
+  using K = anatomy::BoneMaterialKind;
+  switch (kind) {
+    case K::CorticalBone:
+      return {"cortical_bone", {0.72f, 0.63f, 0.49f}, {0.96f, 0.48f, 0.22f}, 0.34f, 1.52f, fresnel_f0_from_ior(1.52f), 0.26f, 0.18f, 0.40f, 1350.0f};
+    case K::IntervertebralDisc:
+      return {"intervertebral_disc", {0.50f, 0.53f, 0.55f}, {0.78f, 0.76f, 0.74f}, 0.30f, 1.44f, fresnel_f0_from_ior(1.44f), 0.46f, 0.16f, 0.54f, 85.0f};
+    case K::CostalCartilage:
+      return {"costal_cartilage", {0.59f, 0.65f, 0.66f}, {0.76f, 0.82f, 0.86f}, 0.24f, 1.42f, fresnel_f0_from_ior(1.42f), 0.58f, 0.13f, 0.64f, 120.0f};
+    case K::DentalEnamel:
+      return {"dental_enamel", {0.95f, 0.92f, 0.85f}, {1.00f, 0.86f, 0.62f}, 0.14f, 1.62f, fresnel_f0_from_ior(1.62f), 0.52f, 0.07f, 0.62f, 2650.0f};
+    case K::PubicSymphysis:
+      return {"pubic_symphysis", {0.48f, 0.53f, 0.56f}, {0.78f, 0.76f, 0.74f}, 0.28f, 1.44f, fresnel_f0_from_ior(1.44f), 0.48f, 0.14f, 0.52f, 95.0f};
+    case K::EndostealMarrow:
+      return {"endosteal_marrow", {0.34f, 0.17f, 0.09f}, {0.88f, 0.28f, 0.16f}, 0.64f, 1.40f, fresnel_f0_from_ior(1.40f), 0.28f, 0.18f, 0.35f, 45.0f};
+    case K::NeoplasticOsteoid:
+      return {"neoplastic_osteoid", {0.54f, 0.30f, 0.18f}, {0.92f, 0.24f, 0.18f}, 0.50f, 1.48f, fresnel_f0_from_ior(1.48f), 0.28f, 0.20f, 0.38f, 680.0f};
+    case K::OsteolyticLesion:
+      return {"osteolytic_lesion", {0.14f, 0.024f, 0.022f}, {0.72f, 0.14f, 0.14f}, 0.82f, 1.38f, fresnel_f0_from_ior(1.38f), 0.18f, 0.24f, 0.18f, 40.0f};
+    case K::SyndesmophyteOssification:
+      return {"syndesmophyte_ossification", {0.62f, 0.52f, 0.36f}, {0.92f, 0.52f, 0.26f}, 0.46f, 1.52f, fresnel_f0_from_ior(1.52f), 0.18f, 0.22f, 0.32f, 1180.0f};
+    case K::NeuralCanal:
+      return {"neural_canal", {0.78f, 0.54f, 0.085f}, {1.00f, 0.82f, 0.25f}, 0.30f, 1.42f, fresnel_f0_from_ior(1.42f), 0.45f, 0.15f, 0.46f, 40.0f};
+    case K::ArterialCanal:
+      return {"arterial_canal", {0.62f, 0.048f, 0.055f}, {1.00f, 0.20f, 0.18f}, 0.25f, 1.40f, fresnel_f0_from_ior(1.40f), 0.64f, 0.11f, 0.48f, 55.0f};
+    case K::VenousSinusGroove:
+      return {"venous_sinus_groove", {0.055f, 0.18f, 0.62f}, {0.24f, 0.46f, 1.00f}, 0.28f, 1.40f, fresnel_f0_from_ior(1.40f), 0.58f, 0.12f, 0.40f, 52.0f};
+    case K::LabyrinthMembrane:
+      return {"labyrinth_membrane", {0.08f, 0.58f, 0.64f}, {0.25f, 0.90f, 0.95f}, 0.22f, 1.38f, fresnel_f0_from_ior(1.38f), 0.68f, 0.10f, 0.52f, 35.0f};
+    case K::AirCellCavity:
+      return {"air_cell_cavity", {0.08f, 0.17f, 0.24f}, {0.24f, 0.45f, 0.60f}, 0.60f, 1.00f, 0.02f, 0.14f, 0.28f, 0.20f, -950.0f};
+    case K::DentalDentin:
+      return {"dental_dentin", {0.69f, 0.58f, 0.32f}, {0.96f, 0.68f, 0.32f}, 0.34f, 1.54f, fresnel_f0_from_ior(1.54f), 0.26f, 0.18f, 0.44f, 1750.0f};
+    case K::DentalPulp:
+      return {"dental_pulp", {0.62f, 0.072f, 0.105f}, {1.00f, 0.20f, 0.24f}, 0.24f, 1.38f, fresnel_f0_from_ior(1.38f), 0.72f, 0.10f, 0.62f, 35.0f};
+    case K::CariesLesion:
+      return {"caries_lesion", {0.07f, 0.026f, 0.010f}, {0.35f, 0.14f, 0.05f}, 0.86f, 1.45f, fresnel_f0_from_ior(1.45f), 0.08f, 0.30f, 0.06f, 65.0f};
+    case K::TrabecularArch:
+      return {"trabecular_arch", {0.68f, 0.56f, 0.38f}, {0.94f, 0.56f, 0.28f}, 0.44f, 1.50f, fresnel_f0_from_ior(1.50f), 0.20f, 0.20f, 0.42f, 780.0f};
+    case K::ArticularCartilage:
+      return {"articular_cartilage", {0.76f, 0.81f, 0.84f}, {0.76f, 0.88f, 0.95f}, 0.13f, 1.41f, fresnel_f0_from_ior(1.41f), 0.88f, 0.06f, 0.68f, 95.0f};
+  }
+  return tissue_optical_profile(K::CorticalBone);
+}
+
+std::array<float, 3> agx_tonemap_srgb(std::array<float, 3> linear_hdr) noexcept {
+  const float r0 = std::max(linear_hdr[0], 0.0f);
+  const float g0 = std::max(linear_hdr[1], 0.0f);
+  const float b0 = std::max(linear_hdr[2], 0.0f);
+
+  // Column-major equivalent of Blender 4 / Wrensch AgX inset matrix
+  float vx = 0.842479062253094f * r0 + 0.0784335999999992f * g0 + 0.0792237451477643f * b0;
+  float vy = 0.0423282422610123f * r0 + 0.878468636469772f * g0 + 0.0791661274605434f * b0;
+  float vz = 0.0423756549057051f * r0 + 0.0784336f * g0 + 0.879142973793104f * b0;
+
+  auto curve = [](float x) -> float {
+    float v = std::clamp((std::log2(std::max(x, 1e-6f)) + 12.47393f) / 16.5f, 0.0f, 1.0f);
+    const float v2 = v * v, v4 = v2 * v2;
+    return 15.5f * v4 * v2 - 40.14f * v4 * v + 31.96f * v4 - 6.868f * v2 * v +
+           0.4298f * v2 + 0.1191f * v - 0.00232f;
+  };
+  vx = curve(vx);
+  vy = curve(vy);
+  vz = curve(vz);
+
+  float ox = std::clamp(1.19687900512017f * vx - 0.0980208811401368f * vy - 0.0990297440797205f * vz, 0.0f, 1.0f);
+  float oy = std::clamp(-0.0528968517574562f * vx + 1.15190312990417f * vy - 0.0989611768448433f * vz, 0.0f, 1.0f);
+  float oz = std::clamp(-0.0529716355144438f * vx - 0.0980434501171241f * vy + 1.15107367264116f * vz, 0.0f, 1.0f);
+
+  ox = std::pow(ox, 1.06f);
+  oy = std::pow(oy, 1.06f);
+  oz = std::pow(oz, 1.06f);
+  const float luma = 0.2126f * ox + 0.7152f * oy + 0.0722f * oz;
+  return {
+      std::clamp(luma + (ox - luma) * 1.12f, 0.0f, 1.0f),
+      std::clamp(luma + (oy - luma) * 1.12f, 0.0f, 1.0f),
+      std::clamp(luma + (oz - luma) * 1.12f, 0.0f, 1.0f),
+  };
+}
+
+std::array<float, 3> studio_key_light_dir(StudioLightPreset preset, float light_yaw_deg) noexcept {
+  const float rad = light_yaw_deg * (kPi / 180.0f);
+  const float bx = 0.52f;
+  const float by = (preset == StudioLightPreset::SurgicalOR) ? 0.88f : 0.72f;
+  const float bz = 0.54f;
+  const float rx = bx * std::cos(rad) + bz * std::sin(rad);
+  const float rz = -bx * std::sin(rad) + bz * std::cos(rad);
+  const float l = std::sqrt(rx * rx + by * by + rz * rz);
+  return (l > 1e-6f) ? std::array<float, 3>{rx / l, by / l, rz / l} : std::array<float, 3>{0.5f, 0.7f, 0.5f};
+}
+
+StudioShaderSources studio_gles3_shaders() noexcept {
+  return {
+      kShadowVs, kShadowFs, kBoneVs, kBoneFs, kQuadVs, kBgFs,
+      kFloorVs, kFloorFs, kSsaoFs, kSsaoBlurFs, kBloomExtractFs, kBloomBlurFs, kPostFs,
+  };
+}
+
+}  // namespace bs::render

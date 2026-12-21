@@ -121,8 +121,11 @@ struct PackedMorphRecord {
 
 struct CellKey {
   int32_t x, y, z;
-  int8_t nb;  // Dominant-axis signed normal bucket (0..5): prevents merging outer & inner cranial/scapular walls!
-  bool operator==(const CellKey& o) const noexcept { return x == o.x && y == o.y && z == o.z && nb == o.nb; }
+  int8_t nb;    // Dominant-axis signed normal bucket (0..5): prevents merging outer & inner cranial/scapular walls!
+  uint8_t mat;  // Per-vertex material bucket: preserves crisp articular cartilage borders during LOD decimation!
+  bool operator==(const CellKey& o) const noexcept {
+    return x == o.x && y == o.y && z == o.z && nb == o.nb && mat == o.mat;
+  }
 };
 struct CellKeyHash {
   size_t operator()(const CellKey& k) const noexcept {
@@ -130,6 +133,7 @@ struct CellKeyHash {
     h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.y)) * 19349663ull;
     h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.z)) * 83492791ull;
     h ^= static_cast<uint64_t>(static_cast<uint8_t>(k.nb)) * 2654435761ull;
+    h ^= static_cast<uint64_t>(k.mat) * 2246822519ull;
     return static_cast<size_t>(h);
   }
 };
@@ -200,11 +204,13 @@ void decimate_triple_synchronized(
     std::unordered_map<CellKey, uint32_t, CellKeyHash> cell_map;
     cell_map.reserve(nv / 2u + 16u);
     std::vector<uint32_t> remap(nv, 0u);
-    std::vector<double> sx_f, sy_f, sz_f, sx_m, sy_m, sz_m, sx_a, sy_a, sz_a, sao;
+    std::vector<double> sx_f, sy_f, sz_f, sx_m, sy_m, sz_m, sx_a, sy_a, sz_a, sao, scart;
     std::vector<uint32_t> cnt;
     const bool has_ao = (pf.vertex_ao.size() == nv);
     const bool has_jid = (pf.vertex_joint_id.size() == nv);
-    std::vector<uint8_t> new_jid;
+    const bool has_vmat = (pf.vertex_material.size() == nv);
+    const uint8_t def_mat = static_cast<uint8_t>(pf.material);
+    std::vector<uint8_t> new_jid, new_vmat;
     for (size_t i = 0; i < nv; ++i) {
       const float mx = 0.5f * (pf.positions[i * 3u] + pm.positions[i * 3u]);
       const float my = 0.5f * (pf.positions[i * 3u + 1u] + pm.positions[i * 3u + 1u]);
@@ -212,11 +218,18 @@ void decimate_triple_synchronized(
       const int8_t nb = has_norm
                             ? normal_bucket_6(pf.normals[i * 3u], pf.normals[i * 3u + 1u], pf.normals[i * 3u + 2u])
                             : 0;
+      const uint8_t vm = has_vmat ? pf.vertex_material[i] : def_mat;
+      // Keep cortical bone (0) & smooth articular cartilage (18 or 100..200) welded in the SAME CellKey
+      // so synovial joint borders stay 100% watertight & smooth-normal continuous with ZERO sawtooth creases!
+      const bool is_cart_vm = (vm == 18u || vm >= 100u);
+      const double cw = (vm >= 100u) ? (static_cast<double>(vm - 100u) * 0.01) : (vm == 18u ? 1.0 : 0.0);
+      const uint8_t key_mat = is_cart_vm ? 0u : vm;
       const CellKey ck{
           static_cast<int32_t>(std::floor(mx * inv)),
           static_cast<int32_t>(std::floor(my * inv)),
           static_cast<int32_t>(std::floor(mz * inv)),
           nb,
+          key_mat,
       };
       auto it = cell_map.find(ck);
       uint32_t nid = 0u;
@@ -227,7 +240,9 @@ void decimate_triple_synchronized(
         sx_m.push_back(pm.positions[i * 3u]);     sy_m.push_back(pm.positions[i * 3u + 1u]); sz_m.push_back(pm.positions[i * 3u + 2u]);
         sx_a.push_back(pa.positions[i * 3u]);     sy_a.push_back(pa.positions[i * 3u + 1u]); sz_a.push_back(pa.positions[i * 3u + 2u]);
         sao.push_back(has_ao ? static_cast<double>(pf.vertex_ao[i]) : 225.0);
+        scart.push_back(cw);
         new_jid.push_back(has_jid ? pf.vertex_joint_id[i] : 0u);
+        if (has_vmat) new_vmat.push_back(key_mat);
         cnt.push_back(1u);
       } else {
         nid = it->second;
@@ -235,6 +250,7 @@ void decimate_triple_synchronized(
         sx_m[nid] += pm.positions[i * 3u]; sy_m[nid] += pm.positions[i * 3u + 1u]; sz_m[nid] += pm.positions[i * 3u + 2u];
         sx_a[nid] += pa.positions[i * 3u]; sy_a[nid] += pa.positions[i * 3u + 1u]; sz_a[nid] += pa.positions[i * 3u + 2u];
         sao[nid] += has_ao ? static_cast<double>(pf.vertex_ao[i]) : 225.0;
+        scart[nid] += cw;
         cnt[nid] += 1u;
       }
       remap[i] = nid;
@@ -255,6 +271,12 @@ void decimate_triple_synchronized(
       new_pa[i * 3u + 1u] = static_cast<float>(sy_a[i] * ic);
       new_pa[i * 3u + 2u] = static_cast<float>(sz_a[i] * ic);
       new_ao[i] = static_cast<uint8_t>(std::clamp(sao[i] * ic, 0.0, 255.0));
+      if (has_vmat && new_vmat[i] == 0u) {
+        const double avg_c = scart[i] * ic;
+        if (avg_c > 0.01) {
+          new_vmat[i] = static_cast<uint8_t>(std::clamp(100 + static_cast<int>(std::lround(avg_c * 100.0)), 101, 200));
+        }
+      }
     }
 
     std::vector<uint32_t> new_idx;
@@ -287,6 +309,7 @@ void decimate_triple_synchronized(
     pa.positions = std::move(new_pa);
     pf.vertex_ao = std::move(new_ao);
     if (has_jid) pf.vertex_joint_id = std::move(new_jid);
+    if (has_vmat) pf.vertex_material = std::move(new_vmat);
     pf.indices = new_idx;
     pm.indices = new_idx;
     pa.indices = new_idx;
@@ -424,17 +447,20 @@ void append_morph_bundle_entry(
     const uint8_t mid = static_cast<uint8_t>(p.material);
     const bool has_ao = (p.vertex_ao.size() == nv);
     const bool has_jid = (p.vertex_joint_id.size() == nv);
+    const bool has_vmat = (p.vertex_material.size() == nv);
     const uint8_t fallback_j = enable_rig ? static_cast<uint8_t>(bs::anatomy::classify_bone_joint(p.name)) : 0u;
     for (uint32_t i = 0; i < nv; ++i) {
-      qmat.push_back(mid);
+      qmat.push_back(has_vmat ? p.vertex_material[i] : mid);
       qao.push_back(has_ao ? p.vertex_ao[i] : 225u);
       qjid.push_back(has_jid ? p.vertex_joint_id[i] : fallback_j);
     }
     for (uint32_t idx : p.indices) idxs.push_back(v_base + idx);
 
-    // Expose every single permanent tooth individually (FDI 11-48) so users can right-click hide/inspect any single tooth!
-    if ((p.name == "UpperDentition16" || p.name == "LowerDentition16") && nv % 16u == 0u && ni % 16u == 0u) {
-      const bool is_upper = (p.name == "UpperDentition16");
+    // Expose every single permanent tooth individually (FDI 11-48, both enamel crown & dentin roots!)
+    const bool is_dental_16 = (p.name == "UpperDentition16" || p.name == "LowerDentition16" ||
+                               p.name == "UpperToothRoots16" || p.name == "LowerToothRoots16");
+    if (is_dental_16 && nv % 16u == 0u && ni % 16u == 0u) {
+      const bool is_upper = (p.name == "UpperDentition16" || p.name == "UpperToothRoots16");
       const uint32_t tv = nv / 16u;
       const uint32_t ti_cnt = ni / 16u;
       for (uint32_t t_idx = 0u; t_idx < 16u; ++t_idx) {

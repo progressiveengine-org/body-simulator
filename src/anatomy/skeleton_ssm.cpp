@@ -771,6 +771,9 @@ ProceduralBoneMesh OsteologySsmModel::evaluate_bone(
     apply_cranial_suture_ao(out, genome);
   }
   recompute_smooth_normals(out);
+  if (pelvis_subpart_filter == 0u) {
+    paint_ct_articular_cartilage(out, genome);
+  }
   return out;
 }
 
@@ -881,10 +884,14 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       const auto* jw = find_part("Jaw");
       auto upper_t = build_ct_anchored_teeth(hd, jw, genome, true, false);
       auto lower_t = build_ct_anchored_teeth(hd, jw, genome, false, true);
+      auto upper_r = build_ct_anchored_tooth_roots(hd, jw, genome, true, false);
+      auto lower_r = build_ct_anchored_tooth_roots(hd, jw, genome, false, true);
       std::vector<ProceduralBoneMesh> oss;
       if (hd) oss = build_auditory_ossicles_6(hd, genome, false);
       if (!upper_t.indices.empty()) skel.parts.push_back(std::move(upper_t));
       if (!lower_t.indices.empty()) skel.parts.push_back(std::move(lower_t));
+      if (!upper_r.indices.empty()) skel.parts.push_back(std::move(upper_r));
+      if (!lower_r.indices.empty()) skel.parts.push_back(std::move(lower_r));
       for (auto& om : oss) skel.parts.push_back(std::move(om));
       break;
     }
@@ -971,7 +978,9 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       add_named("Jaw");
       const auto* jw = find_part("Jaw");
       auto teeth = build_ct_anchored_teeth(nullptr, jw, genome, false, true);
+      auto roots = build_ct_anchored_tooth_roots(nullptr, jw, genome, false, true);
       if (!teeth.indices.empty()) skel.parts.push_back(std::move(teeth));
+      if (!roots.indices.empty()) skel.parts.push_back(std::move(roots));
       append_mandible_inferior_alveolar_canals(skel, genome);
       break;
     }
@@ -1110,6 +1119,8 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     if (const auto* hd = get_p("Head"); const auto* jw = get_p("Jaw")) {
       extras.push_back(build_ct_anchored_teeth(hd, jw, genome, true, false));
       extras.push_back(build_ct_anchored_teeth(hd, jw, genome, false, true));
+      extras.push_back(build_ct_anchored_tooth_roots(hd, jw, genome, true, false));
+      extras.push_back(build_ct_anchored_tooth_roots(hd, jw, genome, false, true));
       // Add the 6 real 125 um OpenEar middle-ear auditory ossicles (Malleus, Incus, Stapes L & R)
       auto oss = build_auditory_ossicles_6(hd, genome, false);
       for (auto& om : oss) extras.push_back(std::move(om));

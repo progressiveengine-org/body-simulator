@@ -47,6 +47,7 @@ add_library(bs_core STATIC
   src/anatomy/skeleton_micro_bones.cpp
   src/anatomy/skeleton_rig.cpp
   src/anatomy/skeleton_ssm.cpp
+  src/render/osteology_studio_pbr.cpp
 )
 target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(bs_core PRIVATE ${BS_WARN})
@@ -69,7 +70,7 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test temporal_micro_test dental_micro_test)
+  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test temporal_micro_test dental_micro_test studio_pbr_test)
     add_executable(bs_${t} tests/${t}.cpp)
     target_link_libraries(bs_${t} PRIVATE bs_core)
     target_compile_options(bs_${t} PRIVATE ${BS_WARN})
@@ -80,3 +81,22 @@ endif()
 add_executable(bs_osteology_exporter tools/osteology_viewer/bs_osteology_exporter.cpp)
 target_link_libraries(bs_osteology_exporter PRIVATE bs_core)
 target_compile_options(bs_osteology_exporter PRIVATE ${BS_WARN})
+
+# Native C++26 Headless GPU (EGL + GLES 3.2) Photorealistic Studio Offline Renderer (1080p / 4K / 8K PNG)
+find_package(PkgConfig QUIET)
+find_package(ZLIB QUIET)
+if(PkgConfig_FOUND AND ZLIB_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/progressive-engine/src/platform/pngwrite.cpp")
+  pkg_check_modules(BS_EGL QUIET egl glesv2)
+  if(BS_EGL_FOUND)
+    add_executable(bs_studio_render
+      tools/native_studio_render/bs_studio_render.cpp
+      external/progressive-engine/src/platform/pngwrite.cpp
+    )
+    target_include_directories(bs_studio_render PRIVATE
+      "${CMAKE_CURRENT_SOURCE_DIR}/external/progressive-engine/src"
+      ${BS_EGL_INCLUDE_DIRS}
+    )
+    target_link_libraries(bs_studio_render PRIVATE bs_core ZLIB::ZLIB ${BS_EGL_LIBRARIES})
+    target_compile_options(bs_studio_render PRIVATE ${BS_WARN})
+  endif()
+endif()

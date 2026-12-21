@@ -103,7 +103,7 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
   if (n == "HyoidBone" || (n.size() == 2 && n[0] == 'C' && n[1] >= '1' && n[1] <= '7')) {
     return RigJointId::Cervical;
   }
-  if (n == "Head" || n == "UpperDentition16" || n == "PermanentDentition32" ||
+  if (n == "Head" || n == "UpperDentition16" || n == "UpperToothRoots16" || n == "PermanentDentition32" ||
       n == "FrontalBone" || starts_with(n, "Parietal_") || starts_with(n, "Temporal_") ||
       n == "OccipitalBone" || n == "SphenoidBone" || n == "EthmoidBone" ||
       starts_with(n, "Maxilla_") || starts_with(n, "Zygomatic_") || starts_with(n, "Nasal_") ||
@@ -112,7 +112,7 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
       starts_with(n, "Malleus_") || starts_with(n, "Incus_") || starts_with(n, "Stapes_")) {
     return RigJointId::Cranium;
   }
-  if (n == "Jaw" || n == "LowerDentition16") {
+  if (n == "Jaw" || n == "LowerDentition16" || n == "LowerToothRoots16") {
     return RigJointId::Mandible;
   }
   if (n == "Clavicula_L" || n == "Scapula_L") return RigJointId::ShoulderL;

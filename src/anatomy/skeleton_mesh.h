@@ -59,6 +59,7 @@ enum class BoneMaterialKind : uint32_t {
   DentalPulp = 15u,              // Vascular/innervated coronal pulp chamber & root canals (~35 HU, radiolucent)
   CariesLesion = 16u,            // Demineralized necrotic enamel/dentin carious cavity (~65 HU, dark bitewing shadow)
   TrabecularArch = 17u,          // Wolff's law anisotropic compressive/tensile trabecular arches framing Ward's triangle
+  ArticularCartilage = 18u,      // Smooth pearlescent hyaline articular cartilage capping synovial joint surfaces (~95 HU)
 };
 
 struct ProceduralBoneMesh {
@@ -71,6 +72,7 @@ struct ProceduralBoneMesh {
   std::vector<float> normals;            // 3 * num_vertices unit outward normals
   std::vector<uint8_t> vertex_ao;        // Optional per-vertex baked cavity AO (0..255, empty if unused)
   std::vector<uint8_t> vertex_joint_id;  // Optional per-vertex kinematic RigJointId (0..19, empty if unused)
+  std::vector<uint8_t> vertex_material;  // Optional per-vertex BoneMaterialKind override (empty = use `material`)
   std::vector<uint32_t> indices;         // 3 * num_triangles
 };
 

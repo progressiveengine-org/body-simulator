@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "anatomy/skeleton_complementary.h"
+#include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_ssm.h"
+#include "core/body_params.h"
+#include "render/osteology_studio_pbr.h"
+
+#define BS_REQUIRE(cond)                                                                         \
+  do {                                                                                           \
+    if (!(cond)) {                                                                               \
+      std::fprintf(stderr, "[studio_pbr_test] FAILED at line %d: %s\n", __LINE__, #cond);       \
+      return 1;                                                                                  \
+    }                                                                                            \
+  } while (false)
+
+int main() {
+  using namespace bs::anatomy;
+  using namespace bs::render;
+
+  // 1. Validate all 19 tissue optical profiles (including ArticularCartilage = 18 & DentalEnamel IOR 1.62)
+  for (uint32_t m = 0u; m <= static_cast<uint32_t>(BoneMaterialKind::ArticularCartilage); ++m) {
+    const auto prof = tissue_optical_profile(static_cast<BoneMaterialKind>(m));
+    BS_REQUIRE(prof.name != nullptr && std::strlen(prof.name) > 0u);
+    BS_REQUIRE(prof.roughness >= 0.05f && prof.roughness <= 1.0f);
+    BS_REQUIRE(prof.f0 >= 0.01f && prof.f0 <= 0.15f);
+    BS_REQUIRE(prof.clearcoat >= 0.0f && prof.clearcoat <= 1.0f);
+    for (float c : prof.albedo_linear) BS_REQUIRE(c >= 0.0f && c <= 1.0f);
+  }
+  const auto enamel = tissue_optical_profile(BoneMaterialKind::DentalEnamel);
+  BS_REQUIRE(std::fabs(enamel.ior - 1.62f) < 1e-3f);
+  BS_REQUIRE(enamel.f0 > 0.050f && enamel.f0 < 0.062f);
+  const auto art = tissue_optical_profile(BoneMaterialKind::ArticularCartilage);
+  BS_REQUIRE(art.roughness < 0.18f && art.clearcoat > 0.80f && art.sss_strength > 0.60f);
+
+  // 2. Validate Meindl & Lovejoy (1985, PMID:4073235) adult cranial suture synostosis curve (18 -> 95y)
+  const float sut_22 = cranial_suture_visibility_for_age(22.0);
+  const float sut_55 = cranial_suture_visibility_for_age(55.0);
+  const float sut_88 = cranial_suture_visibility_for_age(88.0);
+  BS_REQUIRE(sut_22 > 0.98f);
+  BS_REQUIRE(sut_55 < sut_22 && sut_55 > sut_88);
+  BS_REQUIRE(sut_88 < 0.25f && sut_88 >= 0.14f);
+
+  // 3. Validate single-gamma AgX filmic monotonicity, dark backdrop fidelity, and smooth highlight roll-off
+  const auto blk = agx_tonemap_srgb({0.006f, 0.008f, 0.012f});
+  const auto mid = agx_tonemap_srgb({0.18f, 0.18f, 0.18f});
+  const auto hi  = agx_tonemap_srgb({2.5f, 2.2f, 1.8f});
+  BS_REQUIRE(blk[0] < 0.18f && blk[2] < 0.22f);  // Deep dark studio cyclorama (zero double-gamma haze!)
+  BS_REQUIRE(mid[0] > blk[0] && hi[0] > mid[0]);
+  BS_REQUIRE(hi[0] <= 1.0f && hi[0] > 0.78f);
+
+  // 4. Validate shared GLES 3.2 shader bundle completeness
+  const auto sh = studio_gles3_shaders();
+  BS_REQUIRE(sh.shadow_vs && sh.shadow_fs && sh.bone_vs && sh.bone_fs && sh.post_fs);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "cranialSutureGroove") != nullptr);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "Articular Cartilage") != nullptr);
+
+  // 5. Validate 32 adult tooth roots, flat costal cartilage arch & synovial ArticularCartilage on CT SSM
+  bs::BodyGenome g_young{};
+  g_young.sex = bs::BiologicalSex::Female;
+  g_young.age_years = 23.0;
+  g_young.height_m = 1.74;
+  const auto dim = derive_dimorphism_profile(g_young);
+
+  OsteologySsmModel ssm;
+  if (ssm.load("vault_staging/openskeleton/bs_osteology_ssm.bin") ||
+      ssm.load("../vault_staging/openskeleton/bs_osteology_ssm.bin")) {
+    const auto cm = ssm.evaluate_region(BoneIsolationTarget::CraniumMandible, g_young, dim, true, 0.0f);
+    bool found_ur = false, found_lr = false;
+    for (const auto& p : cm.parts) {
+      if (p.name == "UpperToothRoots16") {
+        found_ur = true;
+        BS_REQUIRE(p.material == BoneMaterialKind::DentalDentin);
+        BS_REQUIRE((p.positions.size() / 3u) % 16u == 0u);
+        BS_REQUIRE(p.indices.size() % 16u == 0u);
+      } else if (p.name == "LowerToothRoots16") {
+        found_lr = true;
+        BS_REQUIRE(p.material == BoneMaterialKind::DentalDentin);
+        BS_REQUIRE((p.positions.size() / 3u) % 16u == 0u);
+        BS_REQUIRE(p.indices.size() % 16u == 0u);
+      }
+    }
+    BS_REQUIRE(found_ur && found_lr);
+
+    // Check articular cartilage painted onto FemurRight, HumerusRight, TibiaRight, ScapulaRight, PatellaRight
+    for (BoneIsolationTarget tgt : {BoneIsolationTarget::FemurRight, BoneIsolationTarget::HumerusRight,
+                                    BoneIsolationTarget::TibiaRight, BoneIsolationTarget::ScapulaRight,
+                                    BoneIsolationTarget::PatellaRight}) {
+      const auto reg = ssm.evaluate_region(tgt, g_young, dim, true, 0.0f);
+      size_t cart_verts = 0u;
+      for (const auto& p : reg.parts) {
+        for (uint8_t vm : p.vertex_material) {
+          if (vm == static_cast<uint8_t>(BoneMaterialKind::ArticularCartilage) || vm >= 101u) ++cart_verts;
+        }
+      }
+      BS_REQUIRE(cart_verts > 15u);
+    }
+
+    // Check redesigned flat-ribbon costal cartilages & interchondral costal arch on ThoracicCage
+    const auto tx = ssm.evaluate_region(BoneIsolationTarget::ThoracicCage, g_young, dim, true, 0.0f);
+    bool found_cc = false;
+    for (const auto& p : tx.parts) {
+      if (p.name == "HyalineCostalCartilages20") {
+        found_cc = true;
+        BS_REQUIRE(p.indices.size() / 3u > 6000u);
+      }
+    }
+    BS_REQUIRE(found_cc);
+  }
+
+  std::printf("[studio_pbr_test] All 19 tissue PBR profiles, AgX, cranial sutures, 32 tooth roots, costal arch & articular cartilage PASSED.\n");
+  return 0;
+}

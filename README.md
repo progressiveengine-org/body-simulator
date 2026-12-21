@@ -1,12 +1,21 @@
 # Body Simulator
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL_3.0_only-blue.svg)](LICENSE)
-[![C++26](https://img.shields.io/badge/C%2B%2B-26-00599C.svg)](#build-and-test)
+[![C++26](https://img.shields.io/badge/C%2B%2B-26-00599C.svg)](#quick-start-native)
 [![Engine: Progressive Engine](https://img.shields.io/badge/Engine-Progressive%20Engine-orange.svg)](https://github.com/progressiveengine-org/progressive-engine)
+[![Live WebGL2 Demo](https://img.shields.io/badge/Live_Demo-WebGL2_Osteology_Viewer-2ea44f.svg)](https://progressiveengine-org.github.io/body-simulator/)
 
 An open-source, physically grounded, parametric 3D human anatomy, biomechanics, and soft-tissue simulator built on top of **[Progressive Engine](https://github.com/progressiveengine-org/progressive-engine)**.
 
-Designed for medical education, anatomical research, space-medicine (microgravity) biomechanics, and future full-scope surgical simulation.
+Designed for medical education, anatomical research, space-medicine (microgravity) biomechanics, `DriveSim.org` articulated driver-rig integration, and future full-scope surgical simulation.
+
+> **Interactive 206-Bone CT Osteology & Kinematics Viewer (WebGL2):** [progressiveengine-org.github.io/body-simulator](https://progressiveengine-org.github.io/body-simulator/)
+
+<p align="center">
+  <img src="docs/media/body_simulator_dimorphism_1440p.png" alt="Body Simulator — Native C++26 1440x2560 Studio Render of Parametric Adult Female (left) and Adult Male (right) 206-Bone CT Skeletons" width="480" />
+  <br />
+  <em>Native C++26 GPU/EGL studio render (1440x2560, 3.0M triangles, 4096px soft PCF shadows, dual-scale SSAO, single-gamma AgX): adult female (23 y, left) and adult male (25 y, right) 206-bone clinical CT statistical shape models with smooth hyaline articular cartilage, oblique pubic symphysis fibrocartilage, flat-ribbon costal arches, 32 permanent teeth with roots, and serrate cranial sutures.</em>
+</p>
 
 ## Core Principles & Hard Invariants
 

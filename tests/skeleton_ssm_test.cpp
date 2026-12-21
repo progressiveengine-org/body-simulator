@@ -107,7 +107,7 @@ int main(int argc, char** argv) {
   BS_REQUIRE(rm.femur_length_mm > rf.femur_length_mm + 12.0f);
 
   // Verify realistic adult skeletal aging (28y -> 82y):
-  //   1. ZERO spurious long-bone leg growth (< 0.5 mm change on Femur!)
+  //   1. ZERO spurious long-bone leg growth (<= +0.1 mm), at most slight physiological hyaline cartilage thinning (<= 0.5 mm)!
   //   2. Realistic stature shrinkage due to intervertebral disc compression & thoracic kyphosis!
   BodyGenome f82 = f28;
   f82.age_years = 82.0;
@@ -115,6 +115,7 @@ int main(int argc, char** argv) {
   std::printf("[ssm_test] Aging F28 -> F82: stature=%.3fm -> %.3fm (delta=%.1fmm) | femur=%.1fmm -> %.1fmm (delta=%.2fmm)\n",
               rf.stature_m, r82.stature_m, (r82.stature_m - rf.stature_m) * 1000.0f,
               rf.femur_length_mm, r82.femur_length_mm, r82.femur_length_mm - rf.femur_length_mm);
+  BS_REQUIRE(r82.femur_length_mm <= rf.femur_length_mm + 0.1f);
   BS_REQUIRE(std::fabs(r82.femur_length_mm - rf.femur_length_mm) < 0.5f);
   BS_REQUIRE(r82.stature_m < rf.stature_m - 0.015f);
 
@@ -137,7 +138,7 @@ int main(int argc, char** argv) {
   BS_REQUIRE(pubis_f.total_triangles() > 4000u);
   BS_REQUIRE(ilium_f.total_triangles() > 12000u);
   BS_REQUIRE(isch_f.total_triangles() > 4000u);
-  BS_REQUIRE(skull_f.parts.size() == 10u);  // Head + Jaw + Upper/Lower teeth + 6 OpenEar auditory ossicles
+  BS_REQUIRE(skull_f.parts.size() == 12u);  // Head + Jaw + Upper/Lower crowns + Upper/Lower roots + 6 OpenEar auditory ossicles
   BS_REQUIRE(sphen_f.total_triangles() > 400u);
   BS_REQUIRE(ethm_f.total_triangles() > 200u);
   BS_REQUIRE(vomer_f.total_triangles() > 80u);
@@ -171,11 +172,11 @@ int main(int argc, char** argv) {
   BS_REQUIRE(std::fabs(min_skel_y(full_f82)) < 0.0005f);
 
   // Verify grid-LOD decimation + all complementary & 206-bone assemblies:
-  //   182 CT bones + 2 teeth arches + costal cartilages + discs + symphysis + coccyx + hyoid + 6 OpenEar ossicles + 9 deep cranial bones = 204 parts!
+  //   182 CT bones + 2 teeth arches + 2 tooth-root arches + costal cartilages + discs + symphysis + coccyx + hyoid + 6 OpenEar ossicles + 9 deep cranial bones = 206 parts!
   auto lod_full = ssm.evaluate_full_skeleton(f28, df, true, 0.0042f);
   std::printf("[ssm_test] Full 206-bone CT skeleton LOD1 (4.2mm): %zu parts, %zu tris\n",
               lod_full.parts.size(), lod_full.total_triangles());
-  BS_REQUIRE(lod_full.parts.size() == 204u);
+  BS_REQUIRE(lod_full.parts.size() == 206u);
   BS_REQUIRE(lod_full.total_triangles() > 160000u && lod_full.total_triangles() < 600000u);
 
   // Verify 20-joint anatomical CT kinematic rig pivot ordering (Cranium > Thorax > Pelvis > Knee > Ankle)

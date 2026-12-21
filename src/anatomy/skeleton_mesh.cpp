@@ -321,6 +321,7 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::DentalPulp: return "dental_pulp";
     case BoneMaterialKind::CariesLesion: return "caries_lesion";
     case BoneMaterialKind::TrabecularArch: return "trabecular_arch";
+    case BoneMaterialKind::ArticularCartilage: return "articular_cartilage";
   }
   return "cortical_bone";
 }

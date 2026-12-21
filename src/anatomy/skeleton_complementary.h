@@ -25,10 +25,23 @@
 
 namespace bs::anatomy {
 
-/// Builds 16 maxillary + 16 mandibular (or mandible-only) multi-cusp permanent teeth anchored to CT Head/Jaw.
+/// Builds 16 maxillary + 16 mandibular (or mandible-only) multi-cusp permanent tooth enamel crowns anchored to CT Head/Jaw.
 [[nodiscard]] ProceduralBoneMesh build_ct_anchored_teeth(
     const ProceduralBoneMesh* ct_head, const ProceduralBoneMesh* ct_jaw,
     const BodyGenome& genome, bool upper_arch, bool lower_arch);
+
+/// Builds anatomically accurate permanent adult tooth roots (DentalDentin cementum/root cones,
+/// bifurcated mesial/distal roots on molars, longest roots on canines, lingual alveolar tilt)
+/// seated cleanly inside CT alveolar bone and revealed on Jaw dissection, Slice, or X-Ray!
+[[nodiscard]] ProceduralBoneMesh build_ct_anchored_tooth_roots(
+    const ProceduralBoneMesh* ct_head, const ProceduralBoneMesh* ct_jaw,
+    const BodyGenome& genome, bool upper_arch, bool lower_arch);
+
+/// Paints smooth pearlescent hyaline articular cartilage (`BoneMaterialKind::ArticularCartilage`)
+/// onto synovial joint surfaces (femoral head excluding fovea capitis, femoral condyles/trochlea,
+/// humeral head/trochlea, tibial plateau/plafond, glenoid cavity, acetabular lunate, patellar facet)
+/// using per-vertex `vertex_material` with age- and osteoarthritis-modulated cartilage thickness.
+void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& genome);
 
 /// Builds all 20 hyaline costal cartilages (Rib1..10 L/R -> Sternum + costal arch) anchored to live CT thorax.
 [[nodiscard]] ProceduralBoneMesh build_ct_anchored_costal_cartilages(

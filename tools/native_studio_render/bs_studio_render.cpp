@@ -1,0 +1,651 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Native C++26 GPU Photorealistic Osteology Studio Offline Renderer (`bs_studio_render`).
+ *
+ * Uses EGL 1.5 + OpenGL ES 3.2 (headless pbuffer/surfaceless context) + Progressive Engine's
+ * cross-platform `fs::encodePng` to render any parametric adult skeleton or isolated bone
+ * specimen at arbitrary resolutions (1080p, 4K, 8K) using the exact 4-pass studio PBR pipeline
+ * (`2048px Soft PCF Shadows + MRT HDR + Dual-Scale SSAO + Optical Bloom + Single-Gamma AgX + FXAA`).
+ *
+ * Usage:
+ *   ./bs_studio_render --target CraniumMandible --out skull_4k.png --width 1920 --height 1080 \
+ *                      --preset studio --age 23 --sex female --yaw 22 --pitch 6 --dist 2.35
+ */
+#include <EGL/egl.h>
+#include <GLES3/gl32.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_ssm.h"
+#include "core/body_params.h"
+#include "platform/pngwrite.h"
+#include "render/osteology_studio_pbr.h"
+
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kDeg2Rad = kPi / 180.0f;
+
+using Mat4 = std::array<float, 16>;
+
+Mat4 mat4_id() {
+  return {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+}
+Mat4 mat4_mul(const Mat4& a, const Mat4& b) {
+  Mat4 o{};
+  for (int c = 0; c < 4; ++c) {
+    for (int r = 0; r < 4; ++r) {
+      o[static_cast<size_t>(c * 4 + r)] =
+          a[static_cast<size_t>(r)] * b[static_cast<size_t>(c * 4)] +
+          a[static_cast<size_t>(4 + r)] * b[static_cast<size_t>(c * 4 + 1)] +
+          a[static_cast<size_t>(8 + r)] * b[static_cast<size_t>(c * 4 + 2)] +
+          a[static_cast<size_t>(12 + r)] * b[static_cast<size_t>(c * 4 + 3)];
+    }
+  }
+  return o;
+}
+Mat4 mat4_scale_trans(float s, float tx, float ty, float tz) {
+  return {s,0,0,0, 0,s,0,0, 0,0,s,0, tx,ty,tz,1};
+}
+Mat4 mat4_persp(float fovy, float aspect, float zn, float zf) {
+  const float f = 1.0f / std::tan(fovy * 0.5f), nf = 1.0f / (zn - zf);
+  return {f / aspect,0,0,0, 0,f,0,0, 0,0,(zf + zn) * nf,-1, 0,0,2 * zf * zn * nf,0};
+}
+Mat4 mat4_ortho(float half_h, float aspect, float zn, float zf) {
+  const float half_w = half_h * aspect, nf = 1.0f / (zn - zf);
+  return {1.0f / half_w,0,0,0, 0,1.0f / half_h,0,0, 0,0,2.0f * nf,0, 0,0,(zf + zn) * nf,1};
+}
+Mat4 mat4_look_at(std::array<float, 3> eye, std::array<float, 3> ctr, std::array<float, 3> up) {
+  float zx = eye[0] - ctr[0], zy = eye[1] - ctr[1], zz = eye[2] - ctr[2];
+  float l = std::sqrt(zx * zx + zy * zy + zz * zz);
+  if (l < 1e-6f) l = 1.0f;
+  zx /= l; zy /= l; zz /= l;
+  float xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  l = std::sqrt(xx * xx + xy * xy + xz * xz);
+  if (l < 1e-6f) l = 1.0f;
+  xx /= l; xy /= l; xz /= l;
+  const float yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  return {
+      xx, yx, zx, 0,
+      xy, yy, zy, 0,
+      xz, yz, zz, 0,
+      -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+      -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+      -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+      1,
+  };
+}
+Mat4 mat4_invert(const Mat4& m) {
+  Mat4 o{};
+  const float a00=m[0],a01=m[1],a02=m[2],a03=m[3], a10=m[4],a11=m[5],a12=m[6],a13=m[7];
+  const float a20=m[8],a21=m[9],a22=m[10],a23=m[11], a30=m[12],a31=m[13],a32=m[14],a33=m[15];
+  const float b00=a00*a11-a01*a10, b01=a00*a12-a02*a10, b02=a00*a13-a03*a10, b03=a01*a12-a02*a11;
+  const float b04=a01*a13-a03*a11, b05=a02*a13-a03*a12, b06=a20*a31-a21*a30, b07=a20*a32-a22*a30;
+  const float b08=a20*a33-a23*a30, b09=a21*a32-a22*a31, b10=a21*a33-a23*a31, b11=a22*a33-a23*a32;
+  float det = b00*b11 - b01*b10 + b02*b09 + b03*b08 - b04*b07 + b05*b06;
+  if (std::fabs(det) < 1e-12f) return mat4_id();
+  det = 1.0f / det;
+  o[0]=(a11*b11-a12*b10+a13*b09)*det; o[1]=(a02*b10-a01*b11-a03*b09)*det;
+  o[2]=(a31*b05-a32*b04+a33*b03)*det; o[3]=(a22*b04-a21*b05-a23*b03)*det;
+  o[4]=(a12*b08-a10*b11-a13*b07)*det; o[5]=(a00*b11-a02*b08+a03*b07)*det;
+  o[6]=(a32*b02-a30*b05-a33*b01)*det; o[7]=(a20*b05-a22*b02+a23*b01)*det;
+  o[8]=(a10*b10-a11*b08+a13*b06)*det; o[9]=(a01*b08-a00*b10-a03*b06)*det;
+  o[10]=(a30*b04-a31*b02+a33*b00)*det; o[11]=(a21*b02-a20*b04-a23*b00)*det;
+  o[12]=(a11*b07-a10*b09-a12*b06)*det; o[13]=(a00*b09-a01*b07+a02*b06)*det;
+  o[14]=(a31*b01-a30*b03-a32*b00)*det; o[15]=(a20*b03-a21*b01+a22*b00)*det;
+  return o;
+}
+
+GLuint compile_prog(const char* vs_src, const char* fs_src, const char* label) {
+  auto comp = [&](GLenum type, const char* src) -> GLuint {
+    GLuint sh = glCreateShader(type);
+    glShaderSource(sh, 1, &src, nullptr);
+    glCompileShader(sh);
+    GLint ok = 0;
+    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+      char log[2048]{};
+      glGetShaderInfoLog(sh, sizeof(log), nullptr, log);
+      std::fprintf(stderr, "[bs_studio_render] Shader compile error (%s, sh=%u, err=0x%x): %s\n",
+                   label, sh, glGetError(), log);
+      std::exit(2);
+    }
+    return sh;
+  };
+  GLuint p = glCreateProgram();
+  GLuint vs = comp(GL_VERTEX_SHADER, vs_src);
+  GLuint fs = comp(GL_FRAGMENT_SHADER, fs_src);
+  glAttachShader(p, vs);
+  glAttachShader(p, fs);
+  glLinkProgram(p);
+  GLint ok = 0;
+  glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  if (!ok) {
+    char log[2048];
+    glGetProgramInfoLog(p, sizeof(log), nullptr, log);
+    std::fprintf(stderr, "[bs_studio_render] Program link error (%s): %s\n", label, log);
+    std::exit(2);
+  }
+  glDeleteShader(vs);
+  glDeleteShader(fs);
+  return p;
+}
+
+GLuint make_tex(int w, int h, GLint int_fmt, GLenum fmt, GLenum type, GLint filter) {
+  GLuint t = 0;
+  glGenTextures(1, &t);
+  glBindTexture(GL_TEXTURE_2D, t);
+  glTexImage2D(GL_TEXTURE_2D, 0, int_fmt, w, h, 0, fmt, type, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  return t;
+}
+
+bs::anatomy::BoneIsolationTarget parse_target(const std::string& s) {
+  using T = bs::anatomy::BoneIsolationTarget;
+  if (s == "FullSkeleton206") return T::FullSkeleton206;
+  if (s == "CraniumMandible") return T::CraniumMandible;
+  if (s == "Mandible") return T::Mandible;
+  if (s == "FemurRight") return T::FemurRight;
+  if (s == "FemurProximalTrabecular") return T::FemurProximalTrabecular;
+  if (s == "HumerusRight") return T::HumerusRight;
+  if (s == "PelvisSacrum") return T::PelvisSacrum;
+  if (s == "ThoracicCage") return T::ThoracicCage;
+  if (s == "MolarCariesSpecimen") return T::MolarCariesSpecimen;
+  if (s == "TemporalPetrousMicroRight") return T::TemporalPetrousMicroRight;
+  if (s == "CranialBaseCanals") return T::CranialBaseCanals;
+  return T::CraniumMandible;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::string target_name = "CraniumMandible";
+  std::string out_png = "studio_render.png";
+  std::string hide_part;
+  std::string ssm_path = "vault_staging/openskeleton/bs_osteology_ssm.bin";
+  int width = 1280, height = 960;
+  double age_years = 23.0;
+  bool is_male = false;
+  int preset_idx = 0;
+  float yaw_deg = 22.0f, pitch_deg = 6.0f, dist = 2.25f, light_yaw_deg = 0.0f;
+  float fov_deg = 36.0f, cam_y_off = 0.0f, sbs_gap_m = 0.045f;
+  bool show_grid = true;
+  bool side_by_side = false;
+
+  for (int i = 1; i < argc; ++i) {
+    const std::string k = argv[i];
+    if (k == "--side-by-side") { side_by_side = true; continue; }
+    if (i + 1 >= argc) break;
+    const std::string v = argv[++i];
+    if (k == "--target") target_name = v;
+    else if (k == "--out") out_png = v;
+    else if (k == "--hide") hide_part = v;
+    else if (k == "--ssm") ssm_path = v;
+    else if (k == "--width") width = std::clamp(std::atoi(v.c_str()), 128, 7680);
+    else if (k == "--height") height = std::clamp(std::atoi(v.c_str()), 128, 4320);
+    else if (k == "--age") age_years = std::clamp(std::atof(v.c_str()), 18.0, 95.0);
+    else if (k == "--sex") is_male = (v == "male" || v == "m" || v == "1");
+    else if (k == "--preset") {
+      if (v == "warm" || v == "museum") preset_idx = 1;
+      else if (v == "or" || v == "surgical") preset_idx = 2;
+      else if (v == "bright" || v == "lab") preset_idx = 3;
+      else preset_idx = 0;
+    } else if (k == "--yaw") yaw_deg = std::strtof(v.c_str(), nullptr);
+    else if (k == "--pitch") pitch_deg = std::strtof(v.c_str(), nullptr);
+    else if (k == "--dist") dist = std::strtof(v.c_str(), nullptr);
+    else if (k == "--fov") fov_deg = std::clamp(std::strtof(v.c_str(), nullptr), 18.0f, 65.0f);
+    else if (k == "--cam-y") cam_y_off = std::strtof(v.c_str(), nullptr);
+    else if (k == "--gap") sbs_gap_m = std::strtof(v.c_str(), nullptr);
+    else if (k == "--light-yaw") light_yaw_deg = std::strtof(v.c_str(), nullptr);
+    else if (k == "--grid") show_grid = (v != "0" && v != "false");
+  }
+
+  // 1. Evaluate live parametric adult skeleton(s) from 102-adult clinical CT SSM (or parametric fallback)
+  bs::anatomy::OsteologySsmModel ssm;
+  const bool has_ssm = ssm.load(ssm_path);
+  const auto target = side_by_side ? bs::anatomy::BoneIsolationTarget::FullSkeleton206 : parse_target(target_name);
+  if (side_by_side) target_name = "SideBySide_FemaleMale_206";
+
+  auto eval_one = [&](bool male_flag, double age_y, double h_m) {
+    bs::BodyGenome g{};
+    g.sex = male_flag ? bs::BiologicalSex::Male : bs::BiologicalSex::Female;
+    g.age_years = age_y;
+    g.height_m = h_m;
+    const auto d = bs::anatomy::derive_dimorphism_profile(g);
+    return has_ssm ? ssm.evaluate_region(target, g, d, true, 0.0f)
+                   : bs::anatomy::build_isolated_bone(g, target, 1.4f);
+  };
+
+  bs::anatomy::ProceduralSkeleton skel;
+  std::vector<std::array<float, 3>> head_centers;
+
+  auto append_skeleton_shifted = [&](const bs::anatomy::ProceduralSkeleton& src, float dx, float dy) {
+    std::array<float, 3> hmn{1e9f, 1e9f, 1e9f}, hmx{-1e9f, -1e9f, -1e9f};
+    bool found_h = false;
+    for (auto p : src.parts) {
+      if (!hide_part.empty() && p.name == hide_part) continue;
+      for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+        p.positions[i] += dx;
+        p.positions[i + 1u] += dy;
+        if (p.name == "Head") {
+          hmn[0] = std::min(hmn[0], p.positions[i]);     hmx[0] = std::max(hmx[0], p.positions[i]);
+          hmn[1] = std::min(hmn[1], p.positions[i + 1]); hmx[1] = std::max(hmx[1], p.positions[i + 1]);
+          hmn[2] = std::min(hmn[2], p.positions[i + 2]); hmx[2] = std::max(hmx[2], p.positions[i + 2]);
+          found_h = true;
+        }
+      }
+      skel.parts.push_back(std::move(p));
+    }
+    if (found_h) {
+      head_centers.push_back({0.5f * (hmn[0] + hmx[0]), 0.5f * (hmn[1] + hmx[1]), 0.5f * (hmn[2] + hmx[2])});
+    }
+  };
+
+  if (side_by_side) {
+    auto skel_f = eval_one(false, age_years, 1.74);
+    auto skel_m = eval_one(true, std::max(age_years, 25.0), 1.80);
+    auto bbox_x_y = [](const bs::anatomy::ProceduralSkeleton& s) {
+      float mnx = 1e9f, mxx = -1e9f, mny = 1e9f;
+      for (const auto& p : s.parts) {
+        for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+          mnx = std::min(mnx, p.positions[i]); mxx = std::max(mxx, p.positions[i]);
+          mny = std::min(mny, p.positions[i + 1u]);
+        }
+      }
+      return std::array<float, 3>{mnx, mxx, mny};
+    };
+    const auto bf = bbox_x_y(skel_f);
+    const auto bm = bbox_x_y(skel_m);
+    // Place Female on left (-X) and Male on right (+X) standing closely side-by-side on the exact same floor (y=0)!
+    const float dx_f = -bf[1] - 0.5f * sbs_gap_m;
+    const float dx_m = -bm[0] + 0.5f * sbs_gap_m;
+    const float cx_pair = 0.5f * ((bf[0] + dx_f) + (bm[1] + dx_m));
+    append_skeleton_shifted(skel_f, dx_f - cx_pair, -bf[2]);
+    append_skeleton_shifted(skel_m, dx_m - cx_pair, -bm[2]);
+  } else {
+    auto s_one = eval_one(is_male, age_years, is_male ? 1.78 : 1.74);
+    append_skeleton_shifted(s_one, 0.0f, 0.0f);
+  }
+
+  // Flatten vertex & index arrays
+  std::vector<float> vpos, vnrm, vmat, vao;
+  std::vector<uint32_t> idxs;
+  std::array<float, 3> bmin{1e9f, 1e9f, 1e9f}, bmax{-1e9f, -1e9f, -1e9f};
+  const std::array<float, 3> head_ctr  = !head_centers.empty() ? head_centers[0] : std::array<float, 3>{0, 0, 0};
+  const std::array<float, 3> head_ctr2 = (head_centers.size() >= 2u) ? head_centers[1] : head_ctr;
+  const int num_heads = static_cast<int>(std::min<size_t>(head_centers.size(), 2u));
+
+  for (const auto& p : skel.parts) {
+    const uint32_t nv = static_cast<uint32_t>(p.positions.size() / 3u);
+    if (nv == 0u || p.indices.empty()) continue;
+    const uint32_t vbase = static_cast<uint32_t>(vpos.size() / 3u);
+    const bool has_ao = (p.vertex_ao.size() == nv);
+    const bool has_vm = (p.vertex_material.size() == nv);
+    const uint8_t def_m = static_cast<uint8_t>(p.material);
+    for (uint32_t i = 0; i < nv; ++i) {
+      const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
+      bmin[0] = std::min(bmin[0], x); bmax[0] = std::max(bmax[0], x);
+      bmin[1] = std::min(bmin[1], y); bmax[1] = std::max(bmax[1], y);
+      bmin[2] = std::min(bmin[2], z); bmax[2] = std::max(bmax[2], z);
+      vpos.push_back(x); vpos.push_back(y); vpos.push_back(z);
+      vnrm.push_back(p.normals[i * 3u]); vnrm.push_back(p.normals[i * 3u + 1u]); vnrm.push_back(p.normals[i * 3u + 2u]);
+      vmat.push_back(static_cast<float>(has_vm ? p.vertex_material[i] : def_m));
+      vao.push_back(has_ao ? static_cast<float>(p.vertex_ao[i]) / 255.0f : 0.88f);
+    }
+    for (uint32_t idx : p.indices) idxs.push_back(vbase + idx);
+  }
+  if (idxs.empty()) {
+    std::fprintf(stderr, "[bs_studio_render] No geometry to render for %s\n", target_name.c_str());
+    return 1;
+  }
+
+  // 2. Initialize headless EGL 1.5 + OpenGL ES 3.2 context (surfaceless Mesa/GPU first, pbuffer fallback!)
+  EGLDisplay dpy = EGL_NO_DISPLAY;
+  using GetPlatformDisplayFn = EGLDisplay (*)(EGLenum, void*, const EGLAttrib*);
+  auto get_plat_dpy = reinterpret_cast<GetPlatformDisplayFn>(eglGetProcAddress("eglGetPlatformDisplay"));
+  constexpr EGLenum kPlatformSurfacelessMesa = 0x31DDu;
+  constexpr EGLenum kPlatformDeviceExt = 0x313Fu;
+  (void)kPlatformDeviceExt;
+  if (get_plat_dpy) {
+    dpy = get_plat_dpy(kPlatformSurfacelessMesa, EGL_DEFAULT_DISPLAY, nullptr);
+  }
+  if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, nullptr, nullptr)) {
+    dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, nullptr, nullptr)) {
+      std::fprintf(stderr, "[bs_studio_render] Failed to initialize EGL display.\n");
+      return 1;
+    }
+  }
+  eglBindAPI(EGL_OPENGL_ES_API);
+  EGLConfig cfg = nullptr;
+  EGLint ncfg = 0;
+  const EGLint cfg_surfaceless[] = {
+      EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+      EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+      EGL_NONE,
+  };
+  const EGLint cfg_pbuf[] = {
+      EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+      EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+      EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+      EGL_NONE,
+  };
+  bool use_pbuffer = false;
+  if (!eglChooseConfig(dpy, cfg_surfaceless, &cfg, 1, &ncfg) || ncfg < 1) {
+    if (!eglChooseConfig(dpy, cfg_pbuf, &cfg, 1, &ncfg) || ncfg < 1) {
+      std::fprintf(stderr, "[bs_studio_render] No compatible EGL GLES3 config.\n");
+      return 1;
+    }
+    use_pbuffer = true;
+  }
+  const EGLint ctx_attr[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+  EGLContext ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, ctx_attr);
+  EGLSurface surf = EGL_NO_SURFACE;
+  bool ctx_current = false;
+  if (ctx != EGL_NO_CONTEXT && !use_pbuffer) {
+    ctx_current = (eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx) == EGL_TRUE);
+  }
+  if (!ctx_current) {
+    const EGLint pb_attr[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+    surf = eglCreatePbufferSurface(dpy, cfg, pb_attr);
+    if (ctx == EGL_NO_CONTEXT || surf == EGL_NO_SURFACE || !eglMakeCurrent(dpy, surf, surf, ctx)) {
+      std::fprintf(stderr, "[bs_studio_render] Failed to make EGL GLES3 context current.\n");
+      return 1;
+    }
+  }
+
+  // 3. Compile shared C++26 studio shaders
+  const auto sh = bs::render::studio_gles3_shaders();
+  const GLuint p_shadow = compile_prog(sh.shadow_vs, sh.shadow_fs, "shadow");
+  const GLuint p_bone   = compile_prog(sh.bone_vs, sh.bone_fs, "bone");
+  const GLuint p_bg     = compile_prog(sh.quad_vs, sh.bg_fs, "bg");
+  const GLuint p_floor  = compile_prog(sh.floor_vs, sh.floor_fs, "floor");
+  const GLuint p_ssao   = compile_prog(sh.quad_vs, sh.ssao_fs, "ssao");
+  const GLuint p_aob    = compile_prog(sh.quad_vs, sh.ssao_blur_fs, "ssao_blur");
+  const GLuint p_bext   = compile_prog(sh.quad_vs, sh.bloom_extract_fs, "bloom_ext");
+  const GLuint p_bblur  = compile_prog(sh.quad_vs, sh.bloom_blur_fs, "bloom_blur");
+  const GLuint p_post   = compile_prog(sh.quad_vs, sh.post_fs, "post");
+
+  // Upload mesh VAO + floor quad + empty fullscreen VAO
+  GLuint mesh_vao = 0, quad_vao = 0, floor_vao = 0;
+  glGenVertexArrays(1, &mesh_vao);
+  glGenVertexArrays(1, &quad_vao);
+  glGenVertexArrays(1, &floor_vao);
+
+  glBindVertexArray(mesh_vao);
+  auto up_buf = [](GLuint loc, const std::vector<float>& arr, GLint comps) {
+    GLuint b = 0;
+    glGenBuffers(1, &b);
+    glBindBuffer(GL_ARRAY_BUFFER, b);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(arr.size() * sizeof(float)), arr.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(loc);
+    glVertexAttribPointer(loc, comps, GL_FLOAT, GL_FALSE, 0, nullptr);
+  };
+  up_buf(0, vpos, 3); up_buf(1, vnrm, 3); up_buf(2, vmat, 1); up_buf(3, vao, 1);
+  GLuint ibo = 0;
+  glGenBuffers(1, &ibo);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(idxs.size() * sizeof(uint32_t)), idxs.data(), GL_STATIC_DRAW);
+  glBindVertexArray(0);
+
+  glBindVertexArray(floor_vao);
+  const float fverts[12] = {-5.5f,-5.5f, 5.5f,-5.5f, -5.5f,5.5f, 5.5f,-5.5f, 5.5f,5.5f, -5.5f,5.5f};
+  GLuint fbo_v = 0;
+  glGenBuffers(1, &fbo_v);
+  glBindBuffer(GL_ARRAY_BUFFER, fbo_v);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(fverts), fverts, GL_STATIC_DRAW);
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+  glBindVertexArray(0);
+
+  // Build 4-pass render targets (Shadow 4096px for 2K/4K/8K, MRT HDR Scene, Half-Res SSAO, Quarter-Res Bloom, Output)
+  const int sh_size = (width >= 1400 || height >= 1400) ? 4096 : 2048;
+  GLuint sh_fbo = 0, sh_depth = make_tex(sh_size, sh_size, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST);
+  glGenFramebuffers(1, &sh_fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, sh_fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sh_depth, 0);
+  const GLenum none_buf = GL_NONE;
+  glDrawBuffers(1, &none_buf);
+
+  const GLint hdr_int = GL_RGBA16F;
+  const GLenum hdr_typ = GL_HALF_FLOAT;
+  GLuint sc_fbo = 0;
+  GLuint sc_col = make_tex(width, height, hdr_int, GL_RGBA, hdr_typ, GL_LINEAR);
+  GLuint sc_nrm = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_NEAREST);
+  GLuint sc_dep = make_tex(width, height, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST);
+  glGenFramebuffers(1, &sc_fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, sc_fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sc_col, 0);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, sc_nrm, 0);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sc_dep, 0);
+  const GLenum mrt_bufs[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+  glDrawBuffers(2, mrt_bufs);
+  const bool hdr_ok = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  const float hdr_enc = hdr_ok ? 1.0f : 0.25f;
+  const float hdr_dec = hdr_ok ? 1.0f : 4.0f;
+  if (!hdr_ok) {
+    glDeleteTextures(1, &sc_col);
+    sc_col = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sc_col, 0);
+  }
+
+  const int ao_w = std::max(1, width / 2), ao_h = std::max(1, height / 2);
+  GLuint ao_fbo_a = 0, ao_fbo_b = 0;
+  GLuint ao_tex_a = make_tex(ao_w, ao_h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+  GLuint ao_tex_b = make_tex(ao_w, ao_h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+  glGenFramebuffers(1, &ao_fbo_a); glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_a);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ao_tex_a, 0);
+  glGenFramebuffers(1, &ao_fbo_b); glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_b);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ao_tex_b, 0);
+
+  const int bm_w = std::max(1, width / 4), bm_h = std::max(1, height / 4);
+  GLuint bm_fbo_a = 0, bm_fbo_b = 0;
+  GLuint bm_tex_a = make_tex(bm_w, bm_h, hdr_ok ? hdr_int : GL_RGBA8, GL_RGBA, hdr_ok ? hdr_typ : GL_UNSIGNED_BYTE, GL_LINEAR);
+  GLuint bm_tex_b = make_tex(bm_w, bm_h, hdr_ok ? hdr_int : GL_RGBA8, GL_RGBA, hdr_ok ? hdr_typ : GL_UNSIGNED_BYTE, GL_LINEAR);
+  glGenFramebuffers(1, &bm_fbo_a); glBindFramebuffer(GL_FRAMEBUFFER, bm_fbo_a);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bm_tex_a, 0);
+  glGenFramebuffers(1, &bm_fbo_b); glBindFramebuffer(GL_FRAMEBUFFER, bm_fbo_b);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bm_tex_b, 0);
+
+  GLuint out_fbo = 0, out_tex = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_NEAREST);
+  glGenFramebuffers(1, &out_fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, out_fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, out_tex, 0);
+
+  // Camera & normalized model transform
+  const float sx = bmax[0] - bmin[0], sy = bmax[1] - bmin[1], sz = bmax[2] - bmin[2];
+  const float max_dim = std::max({sx, sy, sz, 1e-4f});
+  const float scale_s = 1.62f / max_dim;
+  const std::array<float, 3> ctr{0.5f * (bmin[0] + bmax[0]), 0.5f * (bmin[1] + bmax[1]), 0.5f * (bmin[2] + bmax[2])};
+  const Mat4 model = mat4_scale_trans(scale_s, -ctr[0] * scale_s, -ctr[1] * scale_s, -ctr[2] * scale_s);
+
+  const float yaw = yaw_deg * kDeg2Rad, pitch = pitch_deg * kDeg2Rad;
+  const std::array<float, 3> target_pt{0.0f, cam_y_off, 0.0f};
+  const std::array<float, 3> cam_pos{std::cos(pitch) * std::sin(yaw) * dist, cam_y_off + std::sin(pitch) * dist, std::cos(pitch) * std::cos(yaw) * dist};
+  const float aspect = static_cast<float>(width) / static_cast<float>(height);
+  const Mat4 view = mat4_look_at(cam_pos, target_pt, {0, 1, 0});
+  const Mat4 proj = mat4_persp(fov_deg * kDeg2Rad, aspect, 0.02f, 50.0f);
+  const Mat4 mvp = mat4_mul(proj, view);
+  const Mat4 inv_proj = mat4_invert(proj);
+
+  const auto key_dir = bs::render::studio_key_light_dir(static_cast<bs::render::StudioLightPreset>(preset_idx), light_yaw_deg);
+  const float sh_half = 1.16f;
+  const Mat4 light_vp = mat4_mul(mat4_ortho(sh_half, 1.0f, 0.5f, 6.8f),
+                                 mat4_look_at({key_dir[0] * 3.4f, key_dir[1] * 3.4f, key_dir[2] * 3.4f}, {0, 0, 0}, {0, 1, 0}));
+  const float age_morph = static_cast<float>((age_years - 28.0) / (82.0 - 28.0));
+  const float floor_y = (bmin[1] - ctr[1]) * scale_s - 0.002f;
+
+  // PASS 1: 2048x2048 Shadow Map
+  glBindFramebuffer(GL_FRAMEBUFFER, sh_fbo);
+  glViewport(0, 0, sh_size, sh_size);
+  glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+  glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDisable(GL_BLEND); glDisable(GL_CULL_FACE);
+  glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(1.6f, 2.2f);
+  glClear(GL_DEPTH_BUFFER_BIT);
+  glUseProgram(p_shadow);
+  glUniformMatrix4fv(glGetUniformLocation(p_shadow, "uLightVP"), 1, GL_FALSE, light_vp.data());
+  glUniformMatrix4fv(glGetUniformLocation(p_shadow, "uModel"), 1, GL_FALSE, model.data());
+  glBindVertexArray(mesh_vao);
+  glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs.size()), GL_UNSIGNED_INT, nullptr);
+  glDisable(GL_POLYGON_OFFSET_FILL);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+  // PASS 2: Studio Backdrop + Shadow-Receiving Floor + MRT PBR Bone/Enamel/Cartilage
+  glBindFramebuffer(GL_FRAMEBUFFER, sc_fbo);
+  glDrawBuffers(2, mrt_bufs);
+  glViewport(0, 0, width, height);
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+  glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glDisable(GL_BLEND); glDisable(GL_CULL_FACE);
+  glUseProgram(p_bg);
+  glUniform1i(glGetUniformLocation(p_bg, "uLightPreset"), preset_idx);
+  glUniform1f(glGetUniformLocation(p_bg, "uExposure"), 1.08f);
+  glUniform1f(glGetUniformLocation(p_bg, "uHdrEncode"), hdr_enc);
+  glBindVertexArray(quad_vao);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
+
+  glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glUseProgram(p_floor);
+  glUniformMatrix4fv(glGetUniformLocation(p_floor, "uMvp"), 1, GL_FALSE, mvp.data());
+  glUniform1f(glGetUniformLocation(p_floor, "uFloorY"), floor_y);
+  glUniformMatrix4fv(glGetUniformLocation(p_floor, "uView"), 1, GL_FALSE, view.data());
+  glUniformMatrix4fv(glGetUniformLocation(p_floor, "uLightVP"), 1, GL_FALSE, light_vp.data());
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sh_depth);
+  glUniform1i(glGetUniformLocation(p_floor, "uShadowMap"), 0);
+  glUniform1i(glGetUniformLocation(p_floor, "uUseShadow"), 1);
+  glUniform1f(glGetUniformLocation(p_floor, "uShadowTexel"), 1.0f / static_cast<float>(sh_size));
+  glUniform3fv(glGetUniformLocation(p_floor, "uCamPos"), 1, cam_pos.data());
+  glUniform3fv(glGetUniformLocation(p_floor, "uKeyDir"), 1, key_dir.data());
+  glUniform1i(glGetUniformLocation(p_floor, "uLightPreset"), preset_idx);
+  glUniform1i(glGetUniformLocation(p_floor, "uShowGrid"), show_grid ? 1 : 0);
+  glUniform1f(glGetUniformLocation(p_floor, "uExposure"), 1.08f);
+  glUniform1f(glGetUniformLocation(p_floor, "uHdrEncode"), hdr_enc);
+  glBindVertexArray(floor_vao);
+  glDrawArrays(GL_TRIANGLES, 0, 6);
+  glDisable(GL_BLEND);
+
+  glEnable(GL_CULL_FACE); glCullFace(GL_BACK);
+  glUseProgram(p_bone);
+  glUniformMatrix4fv(glGetUniformLocation(p_bone, "uMvp"), 1, GL_FALSE, mvp.data());
+  glUniformMatrix4fv(glGetUniformLocation(p_bone, "uModel"), 1, GL_FALSE, model.data());
+  glUniformMatrix4fv(glGetUniformLocation(p_bone, "uView"), 1, GL_FALSE, view.data());
+  glUniformMatrix4fv(glGetUniformLocation(p_bone, "uLightVP"), 1, GL_FALSE, light_vp.data());
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sh_depth);
+  glUniform1i(glGetUniformLocation(p_bone, "uShadowMap"), 0);
+  glUniform1i(glGetUniformLocation(p_bone, "uUseShadow"), 1);
+  glUniform1f(glGetUniformLocation(p_bone, "uShadowTexel"), 1.0f / static_cast<float>(sh_size));
+  glUniform1f(glGetUniformLocation(p_bone, "uShadowHalf"), sh_half);
+  glUniform3fv(glGetUniformLocation(p_bone, "uKeyDir"), 1, key_dir.data());
+  glUniform1i(glGetUniformLocation(p_bone, "uLightPreset"), preset_idx);
+  glUniform1f(glGetUniformLocation(p_bone, "uExposure"), 1.08f);
+  glUniform1f(glGetUniformLocation(p_bone, "uHdrEncode"), hdr_enc);
+  glUniform1i(glGetUniformLocation(p_bone, "uDirectOut"), 0);
+  glUniform3fv(glGetUniformLocation(p_bone, "uCamPos"), 1, cam_pos.data());
+  glUniform1f(glGetUniformLocation(p_bone, "uRelief"), 1.0f);
+  glUniform1f(glGetUniformLocation(p_bone, "uAgeMorph"), age_morph);
+  glUniform1i(glGetUniformLocation(p_bone, "uPathoKind"), 0);
+  glUniform1f(glGetUniformLocation(p_bone, "uPathoSev"), 0.0f);
+  glUniform1i(glGetUniformLocation(p_bone, "uHasCraniumSutures"), num_heads);
+  glUniform3fv(glGetUniformLocation(p_bone, "uHeadCenter"), 1, head_ctr.data());
+  glUniform3fv(glGetUniformLocation(p_bone, "uHeadCenter2"), 1, head_ctr2.data());
+  glBindVertexArray(mesh_vao);
+  glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs.size()), GL_UNSIGNED_INT, nullptr);
+
+  // PASS 3: Half-Res Dual-Scale SSAO + Separable Bilateral Blur
+  glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glDisable(GL_CULL_FACE); glDisable(GL_BLEND);
+  glBindVertexArray(quad_vao);
+  const float r_micro = std::clamp(dist * 0.022f, 0.014f, 0.085f);
+  glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_a);
+  glViewport(0, 0, ao_w, ao_h);
+  glUseProgram(p_ssao);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sc_dep); glUniform1i(glGetUniformLocation(p_ssao, "uDepthTex"), 0);
+  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, sc_nrm); glUniform1i(glGetUniformLocation(p_ssao, "uNormTex"), 1);
+  glUniformMatrix4fv(glGetUniformLocation(p_ssao, "uProj"), 1, GL_FALSE, proj.data());
+  glUniformMatrix4fv(glGetUniformLocation(p_ssao, "uInvProj"), 1, GL_FALSE, inv_proj.data());
+  glUniform1f(glGetUniformLocation(p_ssao, "uRadiusMicro"), r_micro);
+  glUniform1f(glGetUniformLocation(p_ssao, "uRadiusMacro"), r_micro * 3.1f);
+  glUniform1f(glGetUniformLocation(p_ssao, "uStrength"), 1.05f);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+
+  glUseProgram(p_aob);
+  glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_b);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, ao_tex_a); glUniform1i(glGetUniformLocation(p_aob, "uAoTex"), 0);
+  glUniform2f(glGetUniformLocation(p_aob, "uDir"), 1.0f / static_cast<float>(ao_w), 0.0f);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_a);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, ao_tex_b); glUniform1i(glGetUniformLocation(p_aob, "uAoTex"), 0);
+  glUniform2f(glGetUniformLocation(p_aob, "uDir"), 0.0f, 1.0f / static_cast<float>(ao_h));
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+
+  // PASS 4A: Quarter-Res Optical Specular Bloom
+  glBindFramebuffer(GL_FRAMEBUFFER, bm_fbo_a);
+  glViewport(0, 0, bm_w, bm_h);
+  glUseProgram(p_bext);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sc_col); glUniform1i(glGetUniformLocation(p_bext, "uColorTex"), 0);
+  glUniform1f(glGetUniformLocation(p_bext, "uHdrDecode"), hdr_dec);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+
+  glUseProgram(p_bblur);
+  glBindFramebuffer(GL_FRAMEBUFFER, bm_fbo_b);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, bm_tex_a); glUniform1i(glGetUniformLocation(p_bblur, "uTex"), 0);
+  glUniform2f(glGetUniformLocation(p_bblur, "uDir"), 1.0f / static_cast<float>(bm_w), 0.0f);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glBindFramebuffer(GL_FRAMEBUFFER, bm_fbo_a);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, bm_tex_b); glUniform1i(glGetUniformLocation(p_bblur, "uTex"), 0);
+  glUniform2f(glGetUniformLocation(p_bblur, "uDir"), 0.0f, 1.0f / static_cast<float>(bm_h));
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+
+  // PASS 4B: Final Composite (Multi-Bounce AO + Bloom + Single-Gamma AgX + FXAA) -> Output FBO -> PNG
+  glBindFramebuffer(GL_FRAMEBUFFER, out_fbo);
+  glViewport(0, 0, width, height);
+  glUseProgram(p_post);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sc_col);   glUniform1i(glGetUniformLocation(p_post, "uColorTex"), 0);
+  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, ao_tex_a); glUniform1i(glGetUniformLocation(p_post, "uAoTex"), 1);
+  glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, bm_tex_a); glUniform1i(glGetUniformLocation(p_post, "uBloomTex"), 2);
+  glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, sc_dep);   glUniform1i(glGetUniformLocation(p_post, "uDepthTex"), 3);
+  glUniform2f(glGetUniformLocation(p_post, "uInvRes"), 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height));
+  glUniform1f(glGetUniformLocation(p_post, "uHdrDecode"), hdr_dec);
+  glUniform1i(glGetUniformLocation(p_post, "uUseSsao"), 1);
+  glUniform1f(glGetUniformLocation(p_post, "uBloomStrength"), 0.22f);
+  glUniform1i(glGetUniformLocation(p_post, "uLightPreset"), preset_idx);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+
+  glFinish();
+  std::vector<uint8_t> rgba(static_cast<size_t>(width) * static_cast<size_t>(height) * 4u);
+  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+
+  const auto png = fs::encodePng(rgba.data(), width, height, true, 6);
+  if (png.empty()) {
+    std::fprintf(stderr, "[bs_studio_render] Failed to encode PNG.\n");
+    return 1;
+  }
+  std::ofstream ofs(out_png, std::ios::binary);
+  ofs.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+  ofs.close();
+
+  std::printf("[bs_studio_render] Rendered %s (%zu tris, %dx%d, HDR=%d, preset=%d) -> %s (%.1f KiB)\n",
+              target_name.c_str(), idxs.size() / 3u, width, height, hdr_ok ? 1 : 0, preset_idx,
+              out_png.c_str(), static_cast<double>(png.size()) / 1024.0);
+
+  eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+  eglDestroyContext(dpy, ctx);
+  if (surf != EGL_NO_SURFACE) eglDestroySurface(dpy, surf);
+  eglTerminate(dpy);
+  return 0;
+}
