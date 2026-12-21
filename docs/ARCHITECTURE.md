@@ -347,6 +347,10 @@ To drive autonomous multi-year living simulations (Section 3.11) without brittle
 2. **Dynamic Stochastic Circadian & Weekly Habit Scheduler (`HabitUtilityScheduler`)**:
    - Fully user-editable, procedurally randomized per individual, and hot-regenerable without restarting simulation.
    - Evaluates composite action utilities from **circadian/weekly time priors** (e.g., higher domestic cleaning weight on weekend middays), **individual personality & habit traits** (chronotype, neatness, activity level, frequency/duration distributions), **endocrine/homeostatic drives** (hunger, thirst, fatigue, skin deposit level, hormonal phase), and **environmental/privacy context** (home/work/outdoors/alone/partner), sampling transitions via tunable Boltzmann exploration so multi-year daily life stays organic and causally responsive to user perturbations.
+3. **Affective Motivation, Pro-Social Life Narratives & Adult Household Scenarios (`NarrativePurposeEngine`)**:
+   - Gives long-horizon simulations authentic human purpose and emotional depth while strictly upholding the **adult-only (`18-95`) 3D invariant** (zero pediatric 3D entities anywhere in the simulator).
+   - Supports data-driven JSON life scenarios for solo adults or cohabiting adult couples — such as community philanthropy/supporting families financially through dedicated work, independent home inventing/scientific research, artistic/athletic mastery, or navigating chronic health conditions (e.g., infertility) with resilience and pro-social purpose.
+   - **Psychoneuroendocrine Coupling**: Purposeful engagement, partner warmth, gratitude/altruism, or chronic stress feed directly into Tier 2-4 autonomic & endocrine variables (`cortisol`, `oxytocin`, `HRV`, sleep architecture, and inflammatory tone), making lifestyle and emotional context physiologically measurable over multi-year runs.
 
 ---
 
