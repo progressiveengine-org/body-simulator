@@ -1,6 +1,6 @@
 # Literature Taxonomy & 30 TB Vault Policy
 
-## 10 Core Research Domains
+## 13 Core Research Domains
 
 | ID | Key | Scope | Format Priority |
 |---|---|---|---|
@@ -14,6 +14,9 @@
 | `D08` | `graphics_sss_skin_volumetric` | Biological skin rendering, multi-layer subsurface scattering, OIT, deep opacity, volumetric cross-sections | arXiv, PDF, JATS XML |
 | `D09` | `graphics_foss_hair` | Hair strand simulation (Cosserat rods/super-helices), interpolation, Marschner/Chiang shading, eyelashes, HairWorks comparison | arXiv, PDF, patents |
 | `D10` | `procedural_geometry_patents` | SDF/implicit surfaces, procedural anatomy meshes, medical visualization, FOSS graphics patents & clearance | Patents, arXiv, PDF |
+| `D11` | `motion_musculoskeletal_thermoregulation` | Hill-type muscle activation, joint torques (OpenSim/Rajagopal), dynamic actions & crowds, Fiala/Stolwijk thermoregulation, regional eccrine sweating, dermal flushing, GPU crowd LOD | JATS XML, OpenSim models, arXiv PDF |
+| `D12` | `tissue_damage_fatigue_ergonomics_forensics` | Universal tissue strength/fracture/mucus rheology, cyclic intervertebral disc & cartilage fatigue wear, NIOSH/optimal ergonomic motion synthesis, chemical/oxidative (`KMnO4`, caustic) & Arrhenius thermal burns, severe trauma & forensic biomechanics | JATS XML, PMC OA, arXiv PDF |
+| `D13` | `biological_fluids_hemodynamics_rheology` | External & internal human fluids: non-Newtonian blood (Carreau-Yasuda/Casson, coagulation, hemorrhage), CSF, synovial, interstitial/lymphatic Starling flow, tears/saliva/sweat thin-film & GPU SPH/PBF/MPM fluid rendering | JATS XML, arXiv PDF |
 
 ## Open-Access vs Paywall Handling Policy
 

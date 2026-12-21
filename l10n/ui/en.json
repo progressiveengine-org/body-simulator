@@ -11,5 +11,6 @@
   "environment.earth_gravity": "Earth Gravity (1g)",
   "environment.microgravity": "Microgravity (0g)",
   "edition.censored_badge": "Censored Edition - Non-removable Undergarments Enforced",
-  "edition.full_badge": "Full Medical Edition - 18+ Verified Account Required"
+  "edition.full_badge": "Full Medical Edition - 18+ Verified Account Required",
+  "legal.coincidental_likeness": "All simulated bodies are procedural anatomical models. Any resemblance to real persons, living or deceased, is purely coincidental."
 }

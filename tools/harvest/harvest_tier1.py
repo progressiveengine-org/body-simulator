@@ -88,9 +88,12 @@ def reconstruct_openalex_abstract(inv_index: Optional[Dict[str, List[int]]]) -> 
     return " ".join(pos_map[i] for i in sorted(pos_map.keys()))
 
 
-def run_uv(script: Path, args: List[str], timeout: int = 120) -> subprocess.CompletedProcess:
+def run_uv(script: Path, args: List[str], timeout: int = 60) -> subprocess.CompletedProcess:
     cmd = ["uv", "run", str(script), *args]
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        return subprocess.CompletedProcess(cmd, returncode=124, stdout="", stderr=f"Timeout after {timeout}s: {exc}")
 
 
 def harvest_europepmc(db: VaultDB, domain: Dict[str, Any], max_results: int, tmpdir: Path) -> int:
@@ -281,33 +284,63 @@ def download_top_oa_fulltexts(
     xml_ok = 0
     pdf_ok = 0
 
-    xml_rows = db.conn.execute(
+    # Select balanced per-domain guaranteed Europe PMC OA full-text JATS XMLs
+    all_xml_candidates = db.conn.execute(
         """
-        SELECT paper_key, pmcid, domain_ids_json, year
+        SELECT paper_key, pmcid, domain_ids_json, year, cited_by_count
         FROM papers
-        WHERE is_oa = 1 AND xml_available = 1 AND pmcid IS NOT NULL
-          AND download_status != 'downloaded'
+        WHERE source_api = 'europepmc' AND is_oa = 1 AND xml_available = 1
+          AND pmcid IS NOT NULL AND download_status != 'downloaded'
         ORDER BY tier ASC, cited_by_count DESC
-        LIMIT ?
-        """,
-        (max_xml,),
+        LIMIT 200
+        """
     ).fetchall()
+
+    # Round-robin across domains so D01 (skeleton), D03 (biomechanics), D11, D12, D13 all get coverage
+    by_dom: Dict[str, List[Any]] = {}
+    for r in all_xml_candidates:
+        doms = json.loads(r["domain_ids_json"] or '["D01"]')
+        d = doms[0] if doms else "D01"
+        by_dom.setdefault(d, []).append(r)
+
+    xml_rows: List[Any] = []
+    seen_keys = set()
+    round_idx = 0
+    while len(xml_rows) < max_xml and by_dom:
+        progressed = False
+        for d in sorted(by_dom.keys()):
+            if round_idx < len(by_dom[d]):
+                cand = by_dom[d][round_idx]
+                if cand["paper_key"] not in seen_keys:
+                    seen_keys.add(cand["paper_key"])
+                    xml_rows.append(cand)
+                    progressed = True
+                    if len(xml_rows) >= max_xml:
+                        break
+        if not progressed:
+            break
+        round_idx += 1
 
     for r in xml_rows:
         domains = json.loads(r["domain_ids_json"] or '["D01"]')
         dom = domains[0] if domains else "D01"
         year = str(r["year"] or "unknown")
-        pmcid = r["pmcid"]
+        pmcid = str(r["pmcid"]).strip().upper()
+        if pmcid.isdigit():
+            pmcid = f"PMC{pmcid}"
         rel = Path("papers") / dom / year / f"pmc_{pmcid}" / "main.xml"
         out_path = vault_dir / rel
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        res = run_uv(EUROPEPMC_CLI, ["get_fulltext", pmcid, "--format", "xml", "--output", str(out_path)])
+        res = run_uv(EUROPEPMC_CLI, ["get_fulltext", pmcid, "--format", "xml", "--output", str(out_path)], timeout=20)
         if res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 500:
             sha = hashlib.sha256(out_path.read_bytes()).hexdigest()
             db.mark_downloaded(r["paper_key"], str(rel), sha)
             xml_ok += 1
-        elif out_path.exists() and out_path.stat().st_size <= 500:
-            out_path.unlink(missing_ok=True)
+            print(f"  [XML OK] {dom} {pmcid} ({out_path.stat().st_size} B)", flush=True)
+        else:
+            if out_path.exists() and out_path.stat().st_size <= 500:
+                out_path.unlink(missing_ok=True)
+            print(f"  [XML SKIP] {dom} {pmcid} rc={res.returncode}", flush=True)
 
     arxiv_rows = db.conn.execute(
         """
@@ -330,13 +363,14 @@ def download_top_oa_fulltexts(
         rel = Path("papers") / dom / year / f"arxiv_{safe_aid}" / "main.pdf"
         out_path = vault_dir / rel
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        res = run_uv(ARXIV_DL_CLI, ["--id", aid, "--format", "pdf", "--output", str(out_path)])
+        res = run_uv(ARXIV_DL_CLI, ["--id", aid, "--format", "pdf", "--output", str(out_path)], timeout=25)
         if res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 1000:
             header = out_path.read_bytes()[:5]
             if header == b"%PDF-":
                 sha = hashlib.sha256(out_path.read_bytes()).hexdigest()
                 db.mark_downloaded(r["paper_key"], str(rel), sha)
                 pdf_ok += 1
+                print(f"  [PDF OK] {dom} arxiv:{aid} ({out_path.stat().st_size} B)", flush=True)
             else:
                 out_path.unlink(missing_ok=True)
         elif out_path.exists() and out_path.stat().st_size <= 1000:
@@ -355,6 +389,7 @@ def main() -> int:
     parser.add_argument("--download-xml", type=int, default=10, help="Max Europe PMC JATS XML fulltexts to download")
     parser.add_argument("--download-arxiv", type=int, default=6, help="Max arXiv PDFs to download")
     parser.add_argument("--skip-openalex", action="store_true", help="Skip OpenAlex queries")
+    parser.add_argument("--download-only", action="store_true", help="Skip search queries; only download & export")
     args = parser.parse_args()
 
     repo_root = Path(args.repo_root).resolve()
@@ -362,19 +397,20 @@ def main() -> int:
     vault_dir = repo_root / "vault_staging"
     db = VaultDB(vault_dir / "corpus.sqlite")
 
-    selected_domains = [
-        d for d in taxonomy["domains"]
-        if d["tier"] <= args.tier and (not args.domains or d["id"] in args.domains)
-    ]
+    if not args.download_only:
+        selected_domains = [
+            d for d in taxonomy["domains"]
+            if d["tier"] <= args.tier and (not args.domains or d["id"] in args.domains)
+        ]
 
-    with tempfile.TemporaryDirectory(prefix="bs_harvest_") as td:
-        tmpdir = Path(td)
-        for dom in selected_domains:
-            print(f"[Harvest] {dom['id']} ({dom['key']}) ...", flush=True)
-            n_epmc = harvest_europepmc(db, dom, args.per_query, tmpdir)
-            n_oa = 0 if args.skip_openalex else harvest_openalex(db, dom, min(args.per_query, 25), tmpdir)
-            n_arx = harvest_arxiv(db, dom, min(args.per_query, 10))
-            print(f"  -> europepmc={n_epmc}, openalex={n_oa}, arxiv={n_arx}", flush=True)
+        with tempfile.TemporaryDirectory(prefix="bs_harvest_") as td:
+            tmpdir = Path(td)
+            for dom in selected_domains:
+                print(f"[Harvest] {dom['id']} ({dom['key']}) ...", flush=True)
+                n_epmc = harvest_europepmc(db, dom, args.per_query, tmpdir)
+                n_oa = 0 if args.skip_openalex else harvest_openalex(db, dom, min(args.per_query, 25), tmpdir)
+                n_arx = harvest_arxiv(db, dom, min(args.per_query, 10))
+                print(f"  -> europepmc={n_epmc}, openalex={n_oa}, arxiv={n_arx}", flush=True)
 
     dl_stats = download_top_oa_fulltexts(db, vault_dir, args.download_xml, args.download_arxiv)
     stats = db.export_manifests(repo_root / "research/manifests")

@@ -1,0 +1,1 @@
+Notified user on 2026-12-21T12:49:18Z to review arXiv API Terms of Use at https://info.arxiv.org/help/api/index.html and verify per-paper licenses for any restrictions.

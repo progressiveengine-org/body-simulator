@@ -21,8 +21,10 @@ Milestones are gated by deliverables and verification criteria rather than calen
 - [ ] Implement sex-specific dimorphism and aging presets (`18` to `95`).
 - [ ] Render parameterized skeleton natively and via WebAssembly inside Progressive Engine with cross-section slicing.
 
-## Week 3 — Articulation, Ligaments, and First Soft-Tissue Layers
-- [ ] Implement anatomical joint hierarchy and pose presets (standing, supine, prone, sitting, lithotomy, custom).
+## Week 3 — Articulation, Ligaments, Motion & First Soft-Tissue Layers
+- [ ] Implement data-oriented multi-body scene registry (`BodyInstanceId` SoA, zero hard limit on body count, adaptive `LOD0/LOD1/LOD2+` crowd scaling).
+- [ ] Implement anatomical joint hierarchy, pose presets (standing, supine, prone, sitting, lithotomy, custom), and live dynamic motion/actions (walking, dancing, athletics) with non-pausing runtime body reconfiguration.
+- [ ] Implement Hill-type muscle activation, joint torque overlays, and coupled thermoregulation/sweating/flushing prototype.
 - [ ] Prototype `pe_physics` foundations: XPBD constraints + hyperelastic tetrahedral FEM + Cosserat ligament/tendon rods, parametric gravity (`0g` microgravity test).
 - [ ] Attach first soft-tissue envelopes around skeleton (subcutaneous fat, skin, muscle groups) driven by regional anthropometry.
 - [ ] Implement skin indentation/pulling soft-tissue interaction and basic jiggle dynamics.
@@ -39,8 +41,10 @@ Milestones are gated by deliverables and verification criteria rather than calen
 - [ ] Verify hair/soft-tissue jiggle fidelity and 0-G behavior in browser WASM and native desktop.
 - [ ] Implement physiological states (fever/cold, menstrual cycle, pregnancy/labor) and garment simulation (t-shirts, pants, skirts, underwear).
 
-## Milestone 6 — Full Surgical Simulator & Hosted Access Control
+## Milestone 6 — Full Surgical Simulator, Ergonomic/Damage Prognosis & Hosted Access Control
 - [ ] Dynamic incision, tearing, bleeding/fluid simulation, and layer-by-layer dissection tools.
+- [ ] Universal tissue strength, mucus/barrier rheology, cyclic multi-year fatigue wear integrator (e.g. intervertebral disc wear from repetitive twisting/lifting), and least-harming ergonomic motion optimizer.
+- [ ] Chemical/oxidative (`KMnO4`, caustic) and Henriques-Moritz thermal burn damage plus severe trauma / forensic biomechanics headroom.
 - [ ] Hosted web service with verified 18+ student/researcher authentication for `FULL` edition; public `CENSORED` bundle demo.
 - [ ] Account + browser cookie/IndexedDB preset persistence.
 - [ ] Medical educator validation suite and performance budgets across desktop/mobile/web.

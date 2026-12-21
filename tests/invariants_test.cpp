@@ -30,8 +30,10 @@ int main() {
   assert(!bs::is_undergarment_removal_allowed(true));
   assert(bs::is_undergarment_removal_allowed(false));
 
-  // 4. Compile-time edition consistency.
+  // 4. Compile-time edition consistency & required legal notices.
   assert(bs::is_full_edition() != bs::is_censored_edition());
+  assert(!bs::adult_only_notice().empty());
+  assert(bs::synthetic_likeness_disclaimer().find("coincidental") != std::string_view::npos);
   std::cout << "Edition: " << bs::edition_name(bs::kActiveEdition) << "\n";
   std::cout << "Invariants test passed.\n";
   return 0;

@@ -70,4 +70,7 @@ struct AdultBodyConstraints {
 /// Returns canonical minimum-age legal notice in English.
 [[nodiscard]] std::string_view adult_only_notice() noexcept;
 
+/// Returns canonical synthetic-model / coincidental-likeness disclaimer in English.
+[[nodiscard]] std::string_view synthetic_likeness_disclaimer() noexcept;
+
 }  // namespace bs

@@ -35,4 +35,9 @@ std::string_view adult_only_notice() noexcept {
          "Pediatric models and child-generation tools are excluded from all editions.";
 }
 
+std::string_view synthetic_likeness_disclaimer() noexcept {
+  return "All simulated bodies are purely procedural, statistical, and anatomical models. "
+         "Any resemblance to real persons, living or deceased, is purely coincidental.";
+}
+
 }  // namespace bs

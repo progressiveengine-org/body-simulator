@@ -5,13 +5,16 @@
 Body Simulator is an open-source (`AGPL-3.0-only`) physics-based 3D simulator of the **adult human body** (ages **18-95**, sexes: **male** and **female**, all human populations with a default healthy white European phenotype: Finnish, Estonian, Irish, Norwegian). It builds on **[Progressive Engine](https://github.com/progressiveengine-org/progressive-engine)** (C++26, native + WebAssembly/WebGL2).
 
 ### Primary Applications
-1. **Anatomical education** for medical students (arbitrary poses, cross-sections, tissue layers, physiological conditions).
+1. **Anatomical education** for medical students (arbitrary poses, live motion, cross-sections, tissue layers, physiological conditions).
 2. **Full-scope surgical simulation** on adult humans (arbitrary cuts, organ/vascular/anatomical variants, pathology).
 3. **Space-medicine biomechanics** (zero-gravity fluid/tissue/ligament dynamics).
-4. **Research platform** for anatomical morphometry and biomechanics.
+4. **Dynamic musculoskeletal, ergonomic, and multi-body performance analysis** (unbounded number of simultaneous bodies — from a single surgical subject to a full crowd dancing in a club, exercising, or interacting — with live parameter reconfiguration without pausing motion, plus real-time muscle activation, joint torque, metabolic heat, hyperemia/flushing, and sweating overlays).
+5. **Occupational ergonomics, long-horizon fatigue wear & optimal movement synthesis** (predicting multi-year intervertebral disc, cartilage, tendon, and joint wear from repetitive tasks — e.g. twisting while transferring boxes between conveyors — plus trajectory optimizers that compute the least-harming human motion).
+6. **Traumatology, toxicology/chemical-thermal injury & forensic biomechanics** (universal strength/failure properties for every tissue down to mucosa and mucus barrier films, acute severe trauma/fracture/laceration, thermal Arrhenius burns, and chemical/oxidative injury such as potassium permanganate `KMnO4` exposure).
 
 ### Hard Product Invariants
 - **Adults Only (`18-95`)**: No pediatric bodies or generation tools exist in any edition.
+- **Unbounded Multi-Body Scene Architecture**: Zero singleton body state. Every simulated human is an independent `BodyInstanceId` in a data-oriented / SoA registry, scaling seamlessly from 1 hero body to crowds of dozens or hundreds of simultaneously animated, live-reconfigurable bodies via adaptive simulation/rendering LOD.
 - **Two Compile-Time Editions (`BS_EDITION`)**:
   - `CENSORED`: public build. Genital/pelvic uncensored modules are absent from compilation; non-removable underwear is integrated into surface topology and enforced in core API.
   - `FULL`: uncensored medical build. Official hosted deployment requires verified 18+ student/researcher accounts; source code remains AGPL-3.0-only.
@@ -65,9 +68,82 @@ The skeleton is the kinematic backbone and primary morphometric driver:
 - **FOSS Hair System**: Guide curves + procedural child strands (density, length, curl, thickness, pigmentation, medullation, eyelash thresholds) with collision-aware Cosserat dynamics and Marschner/Chiang scattering.
 - **Multiscale Extension**: Cortex/dermis boundary first; future LOD hooks for histological/cellular detail without architectural refactoring.
 
-### 3.4 Pathology & Physiological States
-- Extensible disease graph derived from ICD-11 + adult epidemiology (age/sex/race-conditioned Bayesian priors, e.g., uterine prolapse in elderly women, osteoarthritis, varicose veins, atherosclerosis).
-- Dynamic physiological states: common cold/fever, menstrual cycle phases, pregnancy and labor/delivery mechanics for teaching obstetrics/gynecology, wound healing/surgical states.
+### 3.4 Pathology, Dynamic Motion & Physiological States
+- **Dynamic Actions, Performances & Live Reconfiguration**:
+  - Arbitrary animation/physics-driven motion (walking, running, dancing, athletics, obstetric labor, zero-G tumbling, custom IK/FK or mocap/procedural controllers).
+  - Decoupled **Morphometric Synthesis** (async `ThreadPool` rebuild of rest-pose landmarks, bone proportions, tissue volumes) and **Dynamic Kinematic/Physics State** so any body in a moving crowd can be reconfigured live without stopping motion.
+  - **Multi-Tier Adaptive LOD**:
+    - `LOD0` (Hero/Close-up/Surgical): full 206-bone procedural skeleton, tetrahedral hyperelastic soft tissues, Cosserat ligaments/vessels, strand hair, micro-sweat droplets, multi-layer SSS.
+    - `LOD1` (Mid-field Active): articulated skeleton, muscle-activation & jiggle soft-tissue proxies, live sweating/flushing shader response, guide-strand hair.
+    - `LOD2+` (Dense Crowd): GPU-instanced / compute-batched parametric bodies with real-time muscle-load heatmaps, sweating/flushing uniforms, and instant zero-pop promotion to `LOD0` when inspected.
+- **Musculoskeletal Activation, Thermoregulation & Exertion Coupling**:
+  - Hill-type musculotendinous force/activation & joint torque solver (inspect which muscles and joints bear load in real time during any movement).
+  - Coupled metabolic heat generation, multi-node thermoregulation (Fiala/Stolwijk), dermal vasodilation/flushing (dynamic `f_blood` in skin SSS), respiratory/cardiac rate elevation, and regional eccrine/apocrine **sweating** (skin wetness roughness/specular modulation + dynamic sweat droplets/streaks).
+- **Adult Pathology & Biological States**:
+  - Extensible disease graph derived from ICD-11 + adult epidemiology (age/sex/race-conditioned Bayesian priors, e.g., uterine prolapse in elderly women, osteoarthritis, varicose veins, atherosclerosis).
+  - Dynamic physiological states: common cold/fever, menstrual cycle phases, pregnancy and labor/delivery mechanics for teaching obstetrics/gynecology, wound healing/surgical states.
+
+### 3.5 Universal Tissue Strength, Fatigue Wear, Chemical/Thermal Injury & Forensic Headroom
+Every biological material in Body Simulator — cortical/trabecular bone, intervertebral discs (annulus fibrosus + nucleus pulposus), articular cartilage, ligaments, tendons, muscle, skin layers, mucosa, vessels, organs, and even surface **mucus/sebum/tear barrier films** — carries an explicit **Strength, Rheology & Damage State Vector**:
+
+1. **Mechanical Failure & Severe Trauma (Traumatology / Forensics)**:
+   - Fracture toughness (`G_c`), ultimate tensile/compressive/shear stress, yield strain, anisotropic tearing/delamination, and blunt/crush/penetrating/ballistic injury tolerance hooks (mapped to AIS / forensic biomechanics standards).
+   - Biological fluids and mucus films use non-Newtonian shear-thinning / yield-stress rheology and thickness depletion before exposing underlying epithelium.
+2. **Cyclic Fatigue, Wear & Multi-Year Ergonomic Prognosis**:
+   - Biphasic/poroelastic disc and cartilage stress-strain tensors extracted over representative motion cycles feed a **cycle-jump continuum damage integrator** (Miner's rule / S-N fatigue + biological healing/remodeling rate vs age `18-95`).
+   - Enables direct quantitative answers such as: *"How many years until L4-L5 / L5-S1 disc degeneration or annular herniation occurs for a worker twisting boxes between two conveyors at rate N/hour?"*
+3. **Least-Harming Ergonomic Motion Optimizer**:
+   - Trajectory optimization / inverse-dynamics controller minimizing cumulative multi-tissue damage (lumbar compression + torsional shear, shoulder rotator-cuff tension, knee/hip cartilage contact stress, carpal load) to synthesize and visualize the least harmful movement strategy for any physical task.
+4. **Chemical, Oxidative & Thermal Tissue Damage**:
+   - **Chemical/Contact Injury**: Surface diffusion + barrier depletion + reactive necrosis model parameterized by reagent properties (concentration, pH, redox oxidation potential — e.g. potassium permanganate `KMnO4` depleting protective mucus, oxidizing epidermis/mucosa, depositing dark `MnO2` staining, and driving coagulative necrosis depth over exposure time).
+   - **Thermal Injury**: Henriques-Moritz Arrhenius burn integral for heat/cold exposure across 1st-4th degree burn depths, edema, blistering, and scarring.
+
+### 3.6 External & Internal Biological Fluids and Trans-Orifice Ingress/Egress FSI
+Progressive Engine already provides ping-pong fullscreen PDE passes, `copyColorDepth`, refraction, and meniscus post-pass foundations. Body Simulator extends these into a universal `pe_fluids` + `bs_fluids` layer covering **internal compartments, bidirectional fluid ingress/egress through natural orifices or surgical/traumatic breaches, collapsible ducts, soft-tissue wetting, and external free-surface jets/splashing**:
+
+1. **Non-Newtonian Biological Rheology & Optical/Chemical Properties**:
+   - **Blood**: Shear-thinning Carreau-Yasuda / Casson viscosity (hematocrit- and temperature-dependent), Fahraeus-Lindqvist effect in microvessels, arterial/venous pulsatile pressure, surgical hemorrhage jet/pooling, and coagulation/clotting transition.
+   - **Mucus, Saliva, Tears, Sebum, Synovial, Urine, Amniotic & Serous Fluids**: Parameterized by density, dynamic/viscoelastic shear-thinning viscosity, surface tension (`gamma`), tissue wetting contact angle (`theta_c`), Beer-Lambert spectral absorption, temperature, pH, and solute/chemical reactivity (coupled directly to Section 3.5 barrier/damage dynamics).
+   - **Sweat & Exudates**: Thin-film skin wetness + gravity/0-G droplet & rivulet transport over deforming skin meshes coupled to thermoregulation and evaporative cooling.
+
+2. **Four-Regime Bidirectional Trans-Orifice / Trans-Barrier FSI Architecture**:
+   Applies uniformly to all fluid entry and exit phenomena (physiological filling and voiding, obstetrics/parturition, surgical bleeding/irrigation/suction, catheterization/infusion, trauma, airway/GI transport):
+   - **Regime A — Deformable Fluid-Filled Reservoirs (0D/3D Compliant Cavities)**:
+     - Hollow organs and cavities combine passive hyperelastic wall stiffness (Ogden/Holzapfel) with active smooth/striated muscular contractility and pathological remodeling (inflammation, edema, fibrosis).
+     - Internal pressure `P_res(V, t)` is derived from fluid volume conservation plus gravitational head (`rho * g * h`), making reservoir mechanics inherently sensitive to posture (standing, seated, supine, lithotomy) and microgravity (`0-G`).
+   - **Regime B — Collapsible Compliant Ducts, Lumens & Sphincters (1D/3D Reduced-Order FSI)**:
+     - Internal passages, ducts, vessels, and wound tracks are modeled as collapsible elastic tubes governed by a transmural-pressure tube law (`P_tm = P_fluid - P_ext`), active sphincter tone, external organ/pelvic-floor compression, and spatially varying mucosal edema or stricture.
+     - Unsteady 1D mass/momentum conservation with Poiseuille/Darcy-Weisbach wall friction and Reynolds turbulence transition (`Re`) — upgradable to local 3D SPH/MLS-MPM when inspecting internal vortices — captures how subtle lumen narrowing or mucosal inflammation alters pressure drops, peak flow rate, turbulence, and residual volume.
+     - Bidirectional pressure gradients (`Delta P`) and external boundary sources/sinks natively support both **egress** and **ingress** (e.g., irrigation, infusion, suction, aspiration) using the exact same solver.
+   - **Regime C — Flux-Conserving Orifice & Incision Boundary Portals**:
+     - Every anatomical orifice, ostium, meatus, or dynamically generated surgical/traumatic breach carries a portal anchored to the deforming local tissue mesh/SDF.
+     - At each substep, the portal computes the instantaneous deformed 3D aperture contour (including edema, asymmetry, or tissue stretch) and transfers exact mass flux (`dot_m`), cross-sectional velocity profile, turbulence intensity, and fluid state across the internal-to-external boundary (emitting free-surface particles/jets on egress or absorbing incoming external fluid on ingress).
+     - Exit contour geometry naturally drives Weber/Rayleigh-Plateau jet instability, stream deflection, splitting, or dripping without scripted animations.
+   - **Regime D — External Free-Surface Jets, Two-Way Soft-Tissue Contact, Coanda Wetting & Splash**:
+     - **Free-Surface Solver**: GPU compute PBF / IISPH / MLS-MPM (`pe_rhi_webgpu`, with GLES3/WebGL2 fallback) resolving coherent jets, surface-tension cohesion, air drag, droplet breakup, splashing, and two-way momentum exchange with adjacent deformable soft tissues and hair strands.
+     - **Wetting, Coanda Attachment & Thin-Film Coupling**: Particles contacting skin, mucosa, or anatomical folds below a Weber/adhesion threshold transition smoothly into a surface thin-film lubrication PDE (modeling Coanda attachment along curved surfaces, capillary wicking into creases/hair, wet-surface roughness modulation, and re-detachment into falling droplets when gravity/inertia overcomes surface tension).
+     - **Rendering**: Screen-space narrow-range bilateral depth smoothing, Beer-Lambert thickness absorption, `copyColorDepth` refraction, Fresnel reflections, meniscus post-pass, and dynamic wet-tissue PBR modulation.
+
+3. **Internal Compartments & Microgravity Coupling**:
+   - Coupled 0D/1D Windkessel vascular network + poroelastic Darcy interstitial/lymphatic flow (Starling filtration, edema, cephalad fluid shift in `0-G`), plus cerebrospinal (CSF), pleural, pericardial, peritoneal, urinary, and obstetric (amniotic) compartments.
+
+### 3.7 Systemic Molecular/ECM & Metabolic Coupling (Connective Tissue Dysplasias & Extreme Dystrophy)
+To simulate systemic conditions mechanistically rather than with ad-hoc visual morphs, every body carries two systemic tissue-property fields coupled across all anatomical layers:
+
+1. **Extracellular Matrix (`ECMMaterialProfile`) for Connective Tissue Dysplasias**:
+   - Continuous modifiers for Collagen I / III / V, Fibrillin-1, Elastin, and enzymatic cross-linking propagate automatically into continuum material laws across the entire body (supporting Marfan syndrome, Ehlers-Danlos syndromes, Osteogenesis Imperfecta, Loeys-Dietz, and age-related elastosis):
+     - **Ligaments & Joint Capsules**: Reduced stiffness and extended slack thresholds -> joint hypermobility (Beighton spectrum), subluxation/dislocation risk, and pelvic organ prolapse.
+     - **Skin & Fascia**: Lower HGO fiber stiffening (`k_2`) and fracture toughness (`G_c`) -> dermal hyperextensibility, fragility, easy bruising, and atrophic scarring.
+     - **Vasculature & Valves**: Weakened arterial media elastin/collagen III -> aortic/vascular dilatation, aneurysm formation, and dissection/rupture under Windkessel systolic pressure (Section 3.6).
+     - **Skeleton**: Morphometric proportions (e.g., arachnodactyly, pectus deformity, scoliosis) and reduced cortical bone fracture toughness (Section 3.5).
+2. **Systemic Metabolic/Catabolic Profile & Non-Collapse Skin-Over-Bone Contact (Extreme Dystrophy / Cachexia / Sarcopenia)**:
+   - **Minimum-Thickness Dermal/Fascial Barrier + Unilateral Bone-SDF Contact**: When subcutaneous adipose and muscle volumes drop toward extreme cachexia (`< 1-3 mm` soft-tissue cover), unilateral IPC/XPBD contact barriers between the dermal shell and procedural bone SDF guarantee realistic skin draping, hollowing (buccal/orbital/temporal fat pads, supraclavicular/intercostal/iliac prominences), and skin folding with **zero bone poke-through or tetrahedral inversion**.
+   - **Multi-Organ Catabolic Coupling**: Links severe caloric/protein depletion across skeletal muscle fiber atrophy, visceral organ mass reduction, cortical osteopenia, skin thinning/xerosis/lanugo, impaired thermoregulation, and hypoalbuminemic drops in plasma oncotic pressure (`pi_c`, triggering Starling interstitial edema/ascites in Section 3.6).
+
+### 3.8 Quantitative Ground-Truth Validation & Reference Hygiene
+- **Primary Geometric Ground Truth**: Anonymized volumetric medical imaging and open anthropometric surveys (Visible Human cryosections, TotalSegmentator CT, NMDID adult CT ages 18-95, BodyParts3D, ANSUR II, NHANES) — avoiding 2D lens distortion and validating 3D bone-to-skin distances, internal cross-sections, and population statistics directly.
+- **Clinical Surface & Pathology Reference**: Strictly verified adult (18+), explicitly licensed/open-access peer-reviewed clinical literature and medical dermatology/anatomy atlases (stored privately in the Google Drive vault, never committed to public Git).
+- **Synthetic Likeness Disclaimer**: All generated human models are purely procedural, statistical, and anatomical simulations. Any resemblance to real individuals, living or deceased, is purely coincidental.
 
 ---
 

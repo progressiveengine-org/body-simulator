@@ -91,12 +91,26 @@ def normalize_doi(doi: Optional[str]) -> Optional[str]:
     return d.lower() or None
 
 
+def normalize_pmcid(pmcid: Optional[str]) -> Optional[str]:
+    if not pmcid:
+        return None
+    p = str(pmcid).strip().rstrip("/").split("/")[-1].upper()
+    if not p:
+        return None
+    if p.isdigit():
+        return f"PMC{p}"
+    if p.startswith("PMC") and p[3:].isdigit():
+        return p
+    return p
+
+
 def make_paper_key(record: Dict[str, Any]) -> str:
     doi = normalize_doi(record.get("doi"))
     if doi:
         return f"doi:{doi}"
-    if record.get("pmcid"):
-        return f"pmcid:{str(record['pmcid']).strip().upper()}"
+    pmcid = normalize_pmcid(record.get("pmcid"))
+    if pmcid:
+        return f"pmcid:{pmcid}"
     if record.get("pmid"):
         return f"pmid:{str(record['pmid']).strip()}"
     if record.get("arxiv_id"):
@@ -125,7 +139,9 @@ class VaultDB:
     def upsert_paper(self, record: Dict[str, Any]) -> str:
         now = utc_now()
         doi = normalize_doi(record.get("doi"))
-        key = make_paper_key({**record, "doi": doi})
+        pmcid = normalize_pmcid(record.get("pmcid"))
+        record = {**record, "doi": doi, "pmcid": pmcid}
+        key = make_paper_key(record)
 
         existing = self.conn.execute(
             "SELECT * FROM papers WHERE paper_key = ?", (key,)

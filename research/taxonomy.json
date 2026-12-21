@@ -109,7 +109,9 @@
         "europepmc": [
           "(\"ICD-11\" OR \"Human Phenotype Ontology\") AND (\"prevalence\" OR \"disease ontology\" OR \"comorbidity\") AND adult AND HAS_FT:y",
           "(\"anatomical variations\" OR \"anatomical variant\") AND (vascular OR arterial OR skeletal OR muscular) AND meta-analysis AND HAS_FT:y",
-          "(\"pelvic organ prolapse\" OR \"osteoarthritis\" OR \"osteoporosis\" OR \"hernia\") AND prevalence AND (age OR elderly) AND HAS_FT:y"
+          "(\"pelvic organ prolapse\" OR \"osteoarthritis\" OR \"osteoporosis\" OR \"hernia\") AND prevalence AND (age OR elderly) AND HAS_FT:y",
+          "(\"Ehlers-Danlos\" OR \"Marfan syndrome\" OR \"connective tissue dysplasia\") AND (\"biomechanics\" OR \"skin extensibility\" OR \"joint hypermobility\" OR \"aortic\") AND adult AND HAS_FT:y",
+          "(\"cachexia\" OR \"severe malnutrition\" OR \"sarcopenia\") AND (\"body composition\" OR \"muscle atrophy\" OR \"adipose\" OR \"organ mass\") AND adult AND HAS_FT:y"
         ],
         "openalex": [
           "ICD-11 disease ontology comorbidity prevalence age sex",
@@ -270,6 +272,94 @@
           "all:fTetWild OR (all:\"tetrahedral meshing\" AND all:watertight)",
           "all:\"signed distance\" AND all:anatomy AND all:3D",
           "all:TotalSegmentator"
+        ]
+      }
+    },
+    {
+      "id": "D11",
+      "key": "motion_musculoskeletal_thermoregulation",
+      "tier": 1,
+      "title": "Musculoskeletal Dynamics, Live Motion/Crowds, Thermoregulation & Sweating",
+      "description": "Hill-type muscle-tendon activation, inverse/forward joint torque dynamics (OpenSim/Rajagopal), dynamic actions (locomotion, dance, athletics), Fiala/Stolwijk thermoregulation, regional eccrine sweat gland rates, dermal flushing/hyperemia, and GPU crowd LOD.",
+      "queries": {
+        "europepmc": [
+          "(\"Hill-type\" OR \"OpenSim\" OR \"musculoskeletal model\") AND (\"muscle activation\" OR \"joint torque\") AND (human OR adult) AND HAS_FT:y",
+          "(\"thermoregulation\" OR \"Fiala\" OR \"Stolwijk\") AND (\"sweat rate\" OR \"eccrine\" OR \"skin blood flow\") AND human AND adult AND HAS_FT:y",
+          "(\"regional sweat\" OR \"sweat gland density\") AND (mapping OR human OR exercise) AND adult AND HAS_FT:y"
+        ],
+        "openalex": [
+          "OpenSim full body musculoskeletal model Rajagopal Hill-type muscle activation",
+          "Fiala human thermoregulation model sweating skin blood flow",
+          "human regional sweat rate mapping exercise adult body",
+          "real-time GPU crowd simulation LOD human character animation"
+        ],
+        "pubmed": [
+          "(\"Sweating/physiology\"[Mesh] AND \"Body Temperature Regulation\"[Mesh] AND \"Adult\"[Mesh]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:musculoskeletal AND all:\"muscle activation\" AND all:simulation",
+          "all:crowd AND all:animation AND all:LOD AND all:GPU"
+        ]
+      }
+    },
+    {
+      "id": "D12",
+      "key": "tissue_damage_fatigue_ergonomics_forensics",
+      "tier": 1,
+      "title": "Universal Tissue Strength, Cyclic Fatigue Wear, Ergonomic Optimization, Chemical/Thermal Injury & Forensic Trauma",
+      "description": "Ultimate strength and fracture toughness across all human tissues and mucus rheology; cyclic intervertebral disc/cartilage/tendon fatigue wear (multi-year ergonomic prediction); optimal least-harming motion synthesis; chemical/oxidative (e.g. potassium permanganate KMnO4, acids/alkalis) and Henriques-Moritz thermal burn damage; blunt/crush/penetrating traumatology and forensic biomechanics.",
+      "queries": {
+        "europepmc": [
+          "(\"intervertebral disc\" AND (\"fatigue\" OR \"cumulative loading\" OR \"degeneration\")) AND (\"lifting\" OR \"torsion\" OR \"shear\" OR \"repetitive\") AND human AND HAS_FT:y",
+          "(\"ergonomic\" OR \"lifting\" OR \"occupational\") AND (\"spine\" OR \"L5-S1\" OR \"lumbar\") AND (\"optimization\" OR \"biomechanical model\" OR \"NIOSH\") AND HAS_FT:y",
+          "(\"potassium permanganate\" OR \"chemical burn\" OR \"caustic injury\") AND (\"skin\" OR \"mucosa\" OR \"necrosis\" OR \"histology\") AND human AND HAS_FT:y",
+          "(\"mucus\" OR \"mucin\") AND (\"rheology\" OR \"yield stress\" OR \"viscoelastic\" OR \"barrier\") AND human AND HAS_FT:y",
+          "(\"forensic biomechanics\" OR \"blunt trauma\" OR \"bone fracture\" OR \"Henriques\") AND (\"finite element\" OR \"tolerance\" OR \"injury criterion\") AND adult AND HAS_FT:y"
+        ],
+        "openalex": [
+          "intervertebral disc cyclic fatigue damage cumulative loading lifting lumbar spine",
+          "ergonomic trajectory optimization human lifting musculoskeletal injury minimization",
+          "potassium permanganate chemical burn skin mucosa necrosis toxicology",
+          "human mucus rheology yield stress viscoelastic barrier mechanics",
+          "forensic traumatology human tissue fracture toughness blunt trauma finite element",
+          "Henriques Moritz thermal burn damage skin Arrhenius model"
+        ],
+        "pubmed": [
+          "(\"Intervertebral Disc Degeneration\"[Mesh] AND \"Biomechanical Phenomena\"[Mesh] AND \"Lifting\"[Mesh]) AND \"pmc open access\"[filter]",
+          "(\"Burns, Chemical\"[Mesh] AND \"Potassium Permanganate\"[Mesh]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:ergonomic AND all:optimization AND all:musculoskeletal AND all:lifting",
+          "all:\"continuum damage\" AND all:fatigue AND all:\"soft tissue\""
+        ]
+      }
+    },
+    {
+      "id": "D13",
+      "key": "biological_fluids_hemodynamics_rheology",
+      "tier": 1,
+      "title": "External & Internal Biological Fluids, Hemodynamics, Non-Newtonian Rheology & Real-Time Fluid Simulation",
+      "description": "Blood non-Newtonian rheology (Carreau-Yasuda, Casson, Fahraeus-Lindqvist, coagulation, surgical bleeding), interstitial/lymphatic Starling flow, cerebrospinal and synovial fluid mechanics, tear/saliva/sweat thin-film transport on skin, and real-time GPU PBF/SPH/MLS-MPM biological fluid rendering.",
+      "queries": {
+        "europepmc": [
+          "(\"blood viscosity\" OR \"hemorheology\") AND (\"Carreau-Yasuda\" OR \"Casson\" OR \"shear-thinning\") AND human AND HAS_FT:y",
+          "(\"synovial fluid\" OR \"cerebrospinal fluid\" OR \"interstitial fluid\") AND (\"rheology\" OR \"viscosity\" OR \"Starling\" OR \"lubrication\") AND human AND HAS_FT:y",
+          "(\"surgical bleeding\" OR \"hemorrhage simulation\" OR \"coagulation\") AND (\"SPH\" OR \"fluid simulation\" OR \"real-time\") AND HAS_FT:y",
+          "(\"collapsible tube\" OR \"fluid-structure interaction\" OR \"urodynamics\" OR \"micturition\") AND (\"lumen\" OR \"sphincter\" OR \"flow rate\" OR \"computational fluid dynamics\") AND human AND HAS_FT:y"
+        ],
+        "openalex": [
+          "human blood rheology Carreau-Yasuda Casson viscosity hematocrit",
+          "position based fluids SPH real-time blood simulation surgical rendering",
+          "human synovial fluid viscoelastic lubrication cartilage wear",
+          "thin film liquid droplet flow deforming surface real-time rendering",
+          "collapsible biological tube fluid structure interaction Starling resistor sphincter flow"
+        ],
+        "pubmed": [
+          "(\"Blood Viscosity\"[Mesh] AND \"Rheology\"[Mesh] AND \"Adult\"[Mesh]) AND \"pmc open access\"[filter]"
+        ],
+        "arxiv": [
+          "all:\"position based fluids\" OR (all:SPH AND all:\"real-time\" AND all:viscoelastic)",
+          "all:\"thin film\" AND all:droplet AND all:simulation AND all:surface"
         ]
       }
     }
