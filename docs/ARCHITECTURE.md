@@ -281,6 +281,23 @@ To support interactive medical training, longitudinal procedures, and realistic 
      - `AnalgesiaOrInsensitivity` (`CIPA`, diabetic neuropathy, regional/spinal anesthesia): Disables nociceptive feedback and protective guarding, demonstrating real clinical injury mechanisms (Charcot joint destruction, unnoticed thermal/IPL burns, silent soft-tissue tears).
      - `SandboxNoDamage`: Displays full stress and pain maps while clamping structural tissue failure.
 
+### 3.17 Physically Based Synthetic Medical Imaging (X-Ray, CT, MRI, Ultrasound & Thermography)
+Because every simulated adult body carries volumetric tissue properties, internal bones/organs, and live 3D velocity-resolved `pe_fluids` inside the same `pe_gi` Two-Level TLAS/BLAS hierarchy, virtual clinical imaging modalities are synthesized **from physical forward models** rather than post-process filters:
+
+1. **Digital X-Ray Radiography, Fluoroscopy & Angiography (`pe_gi` Attenuation Integrator)**:
+   - Every anatomical material and fluid carries energy-dependent linear X-ray attenuation (`Hounsfield Units`, `HU`: air `-1000`, fat `-100`, water/soft fluid `0`, muscle/organs `+40..+60`, trabecular/cortical bone `+300..+2000` modulated by osteopenia, enamel `+3000`, metallic implants/accessories `> +10000`, plus injectable iodinated/barium **radiocontrast agents** transported by `pe_fluids`).
+   - Rays traced from a configurable virtual X-ray tube (`kVp`, `mAs`, focal spot) integrate exact Beer-Lambert attenuation $\exp(-\int \mu(E)\,ds)$ with optional scatter haze and quantum mottle, producing clinical PA/AP/lateral radiographs, dental films, and real-time **fluoroscopy / contrast angiography**.
+2. **Computed Tomography (`CT`)**:
+   - Samples volumetric `HU` density across arbitrary axial, sagittal, coronal, oblique, or 3D MIP/volume planes with standard clinical **Window Width / Window Level (`WW/WL`)** presets (Bone, Soft Tissue, Lung, Brain, CTA) and optional simulated metal-streak / beam-hardening artifacts.
+3. **Magnetic Resonance Imaging (`MRI` — T1, T2, FLAIR, DWI)**:
+   - Tissue materials carry physical **proton density (`PD`)**, relaxation times **`T1` / `T2`**, and diffusion **`ADC`** (capturing bright T1 fat, bright T2 edema/CSF/inflammation/abscess/fluid, dark cortical bone, disc degeneration, ligament tears, and hemoglobin oxygenation states), evaluated analytically via Bloch/spin-echo signal equations for user-selectable `TR / TE / TI` pulse sequences.
+4. **Real-Time B-Mode Ultrasound & Color/Spectral Doppler**:
+   - Assigns **acoustic impedance ($Z = \rho c$)** and frequency-dependent attenuation (`dB/cm/MHz`) for virtual convex/linear/endocavitary probes (`3-15 MHz`), tracing acoustic reflections, Rayleigh tissue speckle, **posterior acoustic shadowing** behind bone/gas, **posterior acoustic enhancement** behind fluid cavities, and **Color/Spectral Doppler** directly from `pe_fluids` 3D velocity fields.
+5. **Medical LWIR Thermography (`8-14 um`)**:
+   - Renders surface temperature fields from the coupled thermoregulation and Pennes bioheat solvers (highlighting inflammation, perfusion asymmetry, exercise hyperemia, IPL heating, and ischemia).
+6. **Paired Ground-Truth Clinical Education**:
+   - Students can view live synchronized **3D cutaway anatomy side-by-side with X-ray, CT, MRI, or Ultrasound** of the exact same customizable patient and pathology (fractures, disc herniation, prolapse, abscesses, vascular stenosis).
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence
