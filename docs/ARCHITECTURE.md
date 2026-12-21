@@ -338,6 +338,16 @@ To keep physical trauma, running dynamics, dermatological hygiene, and long-hori
      - **Active Contact Hero Focus (`LOD0`)**: Spatially refines FEM/XPBD and `pe_fluids` domains strictly around active interaction zones (contact footprint, incision, wet region) while keeping distant body regions lightweight.
      - **Millisecond Forensic Slow-Motion Mode**: When scrubbing or replaying acute millisecond events on the timeline (Section 3.16), reallocates full GPU compute budget to sub-millimeter tissue rupture, fluid jets, and spectral optics in the inspected region.
 
+### 3.20 Combinatorial Behavioral Action Ontology, Parametric Motor Grammar & Stochastic Habit Scheduler
+To drive autonomous multi-year living simulations (Section 3.11) without brittle hardcoded animation libraries, everyday human actions are structured as a **combinatorial biomechanical action tree** coupled to a dynamically reconfigurable stochastic habit scheduler:
+
+1. **Hierarchical Action Ontology (`research/behavioral_action_ontology.json`)**:
+   - Organizes hundreds of discrete daily tasks across 12 adult life domains: household cleaning & maintenance (multi-style dusting, vacuuming, sweeping, mopping, laundry), cooking & nutrition, personal hygiene & grooming (washing, hair styling/backcombing, shaving/IPL, skincare), elimination & menstrual care, sleep/rest, desk/cognitive work, industrial/manual labor, outdoor errands, sports/dance, social/clinical motor tasks, medical self-care, and private autonomic/intimate self-regulation (strictly gated by `BS_EDITION=FULL`, privacy context, and user policy flags, defined via biomechanical/physiological parameters).
+   - **Combinatorial Motor Grammar**: Each action template specifies compatible postures, limb laterality, kinematic motion primitives (linear, circular, reciprocating, sweeping, sustained grip), cadence (`Hz`), force (`N`), metabolic intensity (`MET`), primary muscle groups, ergonomic fatigue-risk joints (feeding Section 3.5), and required scene object affordances — multiplying a compact ontology into thousands of physically distinct motion realizations.
+2. **Dynamic Stochastic Circadian & Weekly Habit Scheduler (`HabitUtilityScheduler`)**:
+   - Fully user-editable, procedurally randomized per individual, and hot-regenerable without restarting simulation.
+   - Evaluates composite action utilities from **circadian/weekly time priors** (e.g., higher domestic cleaning weight on weekend middays), **individual personality & habit traits** (chronotype, neatness, activity level, frequency/duration distributions), **endocrine/homeostatic drives** (hunger, thirst, fatigue, skin deposit level, hormonal phase), and **environmental/privacy context** (home/work/outdoors/alone/partner), sampling transitions via tunable Boltzmann exploration so multi-year daily life stays organic and causally responsive to user perturbations.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence
