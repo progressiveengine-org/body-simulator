@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 
 namespace fs_std = std::filesystem;
@@ -68,6 +69,7 @@ struct PackedMorphRecord {
   std::string key;
   std::string source;
   bool morphable = false;
+  bool rigged = false;
   uint64_t byte_offset = 0;
   uint32_t num_verts = 0;
   uint32_t num_indices = 0;
@@ -77,6 +79,9 @@ struct PackedMorphRecord {
   std::array<float, 3> bmax_m{0, 0, 0};
   std::array<float, 3> bmin_age{0, 0, 0};
   std::array<float, 3> bmax_age{0, 0, 0};
+  bs::anatomy::SkeletonRig rig_f{};
+  bs::anatomy::SkeletonRig rig_m{};
+  bs::anatomy::SkeletonRig rig_age{};
 };
 
 struct CellKey {
@@ -146,7 +151,8 @@ void decimate_triple_synchronized(
     std::vector<double> sx_f, sy_f, sz_f, sx_m, sy_m, sz_m, sx_a, sy_a, sz_a, sao;
     std::vector<uint32_t> cnt;
     const bool has_ao = (pf.vertex_ao.size() == nv);
-
+    const bool has_jid = (pf.vertex_joint_id.size() == nv);
+    std::vector<uint8_t> new_jid;
     for (size_t i = 0; i < nv; ++i) {
       const float mx = 0.5f * (pf.positions[i * 3u] + pm.positions[i * 3u]);
       const float my = 0.5f * (pf.positions[i * 3u + 1u] + pm.positions[i * 3u + 1u]);
@@ -165,6 +171,7 @@ void decimate_triple_synchronized(
         sx_m.push_back(pm.positions[i * 3u]);     sy_m.push_back(pm.positions[i * 3u + 1u]); sz_m.push_back(pm.positions[i * 3u + 2u]);
         sx_a.push_back(pa.positions[i * 3u]);     sy_a.push_back(pa.positions[i * 3u + 1u]); sz_a.push_back(pa.positions[i * 3u + 2u]);
         sao.push_back(has_ao ? static_cast<double>(pf.vertex_ao[i]) : 225.0);
+        new_jid.push_back(has_jid ? pf.vertex_joint_id[i] : 0u);
         cnt.push_back(1u);
       } else {
         nid = it->second;
@@ -193,6 +200,7 @@ void decimate_triple_synchronized(
     pm.positions.resize(new_nv * 3u);
     pa.positions.resize(new_nv * 3u);
     pf.vertex_ao.resize(new_nv);
+    if (has_jid) pf.vertex_joint_id = std::move(new_jid);
     for (size_t i = 0; i < new_nv; ++i) {
       const double ic = 1.0 / static_cast<double>(cnt[i]);
       pf.positions[i * 3u] = static_cast<float>(sx_f[i] * ic);
@@ -256,9 +264,9 @@ void quantize_normals(const bs::anatomy::ProceduralSkeleton& skel, std::vector<i
 }
 
 void append_morph_bundle_entry(
-    const bs::anatomy::ProceduralSkeleton& sf, const bs::anatomy::ProceduralSkeleton& sm,
-    const bs::anatomy::ProceduralSkeleton& sa, const std::string& key, const std::string& source,
-    std::vector<uint8_t>& bin, std::vector<PackedMorphRecord>& manifest) {
+    bs::anatomy::ProceduralSkeleton& sf, bs::anatomy::ProceduralSkeleton& sm,
+    bs::anatomy::ProceduralSkeleton& sa, const std::string& key, const std::string& source,
+    bool enable_rig, std::vector<uint8_t>& bin, std::vector<PackedMorphRecord>& manifest) {
   const uint32_t nv_f = static_cast<uint32_t>(sf.total_vertices());
   const uint32_t ni_f = static_cast<uint32_t>(sf.total_triangles() * 3u);
   if (nv_f == 0u || ni_f == 0u) return;
@@ -275,34 +283,43 @@ void append_morph_bundle_entry(
   rec.key = key;
   rec.source = source;
   rec.morphable = morphable;
+  rec.rigged = enable_rig;
   rec.byte_offset = bin.size();
   rec.num_verts = nv_f;
   rec.num_indices = ni_f;
   rec.bmin_f = mn_f; rec.bmax_f = mx_f;
   rec.bmin_m = mn_m; rec.bmax_m = mx_m;
   rec.bmin_age = mn_a; rec.bmax_age = mx_a;
+  if (enable_rig) {
+    rec.rig_f = bs::anatomy::extract_ct_skeleton_rig(sf);
+    rec.rig_m = morphable ? bs::anatomy::extract_ct_skeleton_rig(sm) : rec.rig_f;
+    rec.rig_age = morphable ? bs::anatomy::extract_ct_skeleton_rig(sa) : rec.rig_f;
+    bs::anatomy::assign_skeleton_joint_ids(sf, rec.rig_f);
+  }
 
   auto push_bytes = [&](const void* ptr, size_t n) {
     const auto* b = static_cast<const uint8_t*>(ptr);
     bin.insert(bin.end(), b, b + n);
   };
 
-  // Layout (version 2):
+  // Layout (version 3):
   //   1. uint16 pos_f[3*nv]
   //   2. int8   norm_f[3*nv]
   //   3. if morphable: uint16 pos_m[3*nv], int8 norm_m[3*nv], uint16 pos_age[3*nv]
   //   4. uint8  mat[nv]
-  //   5. uint8  ao[nv]       (baked CT crevice AO: 0..255 -> 0.0..1.0)
-  //   6. pad to 4 bytes
-  //   7. uint32 indices[ni]
+  //   5. uint8  ao[nv]
+  //   6. uint8  joint_id[nv]   (0..19 anatomical RigJointId; 0 if unrigged single bone)
+  //   7. pad to 4 bytes
+  //   8. uint32 indices[ni]
   std::vector<uint16_t> qpos_f, qpos_m, qpos_a;
   std::vector<int8_t> qnorm_f, qnorm_m;
-  std::vector<uint8_t> qmat, qao;
+  std::vector<uint8_t> qmat, qao, qjid;
   std::vector<uint32_t> idxs;
   qpos_f.reserve(static_cast<size_t>(nv_f) * 3u);
   qnorm_f.reserve(static_cast<size_t>(nv_f) * 3u);
   qmat.reserve(nv_f);
   qao.reserve(nv_f);
+  qjid.reserve(nv_f);
   idxs.reserve(ni_f);
 
   quantize_positions(sf, mn_f, mx_f, qpos_f);
@@ -327,9 +344,12 @@ void append_morph_bundle_entry(
     const uint32_t nv = static_cast<uint32_t>(p.positions.size() / 3u);
     const uint8_t mid = static_cast<uint8_t>(p.material);
     const bool has_ao = (p.vertex_ao.size() == nv);
+    const bool has_jid = (p.vertex_joint_id.size() == nv);
+    const uint8_t fallback_j = enable_rig ? static_cast<uint8_t>(bs::anatomy::classify_bone_joint(p.name)) : 0u;
     for (uint32_t i = 0; i < nv; ++i) {
       qmat.push_back(mid);
       qao.push_back(has_ao ? p.vertex_ao[i] : 225u);
+      qjid.push_back(has_jid ? p.vertex_joint_id[i] : fallback_j);
     }
     for (uint32_t idx : p.indices) idxs.push_back(v_base + idx);
     v_base += nv;
@@ -337,6 +357,7 @@ void append_morph_bundle_entry(
 
   push_bytes(qmat.data(), qmat.size());
   push_bytes(qao.data(), qao.size());
+  push_bytes(qjid.data(), qjid.size());
   while ((bin.size() & 3u) != 0u) bin.push_back(0u);
   push_bytes(idxs.data(), idxs.size() * sizeof(uint32_t));
   manifest.push_back(std::move(rec));
@@ -405,10 +426,14 @@ int main(int argc, char** argv) {
       sm = bs::anatomy::build_isolated_bone(m28, t.target, t.fallback_voxel_mm);
       sa = sf;
     }
-    append_morph_bundle_entry(sf, sm, sa, t.key, src_tag, bin, manifest);
-    std::printf("[atlas_export] %-18s [%s]: %7zu tris (morph=%d)\n",
+    const bool enable_rig =
+        use_ct_ssm && (t.target == bs::anatomy::BoneIsolationTarget::FullSkeleton206 ||
+                       t.target == bs::anatomy::BoneIsolationTarget::CraniumMandible);
+    append_morph_bundle_entry(sf, sm, sa, t.key, src_tag, enable_rig, bin, manifest);
+    std::printf("[atlas_export] %-18s [%s]: %7zu tris (morph=%d, rig=%d)\n",
                 t.key, src_tag.c_str(), sf.total_triangles(),
-                manifest.empty() ? 0 : static_cast<int>(manifest.back().morphable));
+                manifest.empty() ? 0 : static_cast<int>(manifest.back().morphable),
+                enable_rig ? 1 : 0);
   }
 
   {
@@ -419,7 +444,7 @@ int main(int argc, char** argv) {
   {
     std::ofstream jf(out_dir / "osteology_meshes_index.json", std::ios::trunc);
     jf << "{\n"
-       << "  \"format_version\": 2,\n"
+       << "  \"format_version\": 3,\n"
        << "  \"source_mode\": \"" << (use_ct_ssm ? "OpenSkeleton_CT_SSM_102Adults" : "Procedural_SDF") << "\",\n"
        << "  \"binary_file\": \"osteology_meshes.bin\",\n"
        << "  \"total_bytes\": " << bin.size() << ",\n"
@@ -428,6 +453,7 @@ int main(int argc, char** argv) {
       const auto& r = manifest[i];
       jf << "    {\"key\":\"" << r.key << "\",\"source\":\"" << r.source
          << "\",\"morphable\":" << (r.morphable ? "true" : "false")
+         << ",\"rigged\":" << (r.rigged ? "true" : "false")
          << ",\"byte_offset\":" << r.byte_offset
          << ",\"num_verts\":" << r.num_verts
          << ",\"num_indices\":" << r.num_indices
@@ -436,8 +462,24 @@ int main(int argc, char** argv) {
          << ",\"bmin_m\":[" << r.bmin_m[0] << "," << r.bmin_m[1] << "," << r.bmin_m[2] << "]"
          << ",\"bmax_m\":[" << r.bmax_m[0] << "," << r.bmax_m[1] << "," << r.bmax_m[2] << "]"
          << ",\"bmin_age\":[" << r.bmin_age[0] << "," << r.bmin_age[1] << "," << r.bmin_age[2] << "]"
-         << ",\"bmax_age\":[" << r.bmax_age[0] << "," << r.bmax_age[1] << "," << r.bmax_age[2] << "]}"
-         << (i + 1 < manifest.size() ? "," : "") << "\n";
+         << ",\"bmax_age\":[" << r.bmax_age[0] << "," << r.bmax_age[1] << "," << r.bmax_age[2] << "]";
+      if (r.rigged) {
+        jf << ",\"rig\":[";
+        for (uint32_t j = 0; j < bs::anatomy::kRigJointCount; ++j) {
+          const auto& jf_d = r.rig_f.joints[j];
+          const auto& jm_d = r.rig_m.joints[j];
+          const auto& ja_d = r.rig_age.joints[j];
+          jf << "{\"id\":" << j << ",\"parent\":" << jf_d.parent << ",\"name\":\"" << jf_d.name << "\""
+             << ",\"pf\":[" << jf_d.pivot[0] << "," << jf_d.pivot[1] << "," << jf_d.pivot[2] << "]"
+             << ",\"pm\":[" << jm_d.pivot[0] << "," << jm_d.pivot[1] << "," << jm_d.pivot[2] << "]"
+             << ",\"pa\":[" << ja_d.pivot[0] << "," << ja_d.pivot[1] << "," << ja_d.pivot[2] << "]"
+             << ",\"rmin\":[" << jf_d.rom_min_deg[0] << "," << jf_d.rom_min_deg[1] << "," << jf_d.rom_min_deg[2] << "]"
+             << ",\"rmax\":[" << jf_d.rom_max_deg[0] << "," << jf_d.rom_max_deg[1] << "," << jf_d.rom_max_deg[2] << "]}"
+             << (j + 1 < bs::anatomy::kRigJointCount ? "," : "");
+        }
+        jf << "]";
+      }
+      jf << "}" << (i + 1 < manifest.size() ? "," : "") << "\n";
     }
     jf << "  ]\n}\n";
   }

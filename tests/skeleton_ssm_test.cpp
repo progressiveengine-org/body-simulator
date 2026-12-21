@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string>
 
+#include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 
 #define BS_REQUIRE(cond)                                                                         \
@@ -130,16 +131,28 @@ int main(int argc, char** argv) {
   BS_REQUIRE(pubis_f.total_triangles() > 4000u);
   BS_REQUIRE(ilium_f.total_triangles() > 12000u);
   BS_REQUIRE(isch_f.total_triangles() > 4000u);
-  BS_REQUIRE(skull_f.parts.size() == 3u);  // Head + Jaw + PermanentDentition32
+  BS_REQUIRE(skull_f.parts.size() == 4u);  // Head + Jaw + UpperDentition16 + LowerDentition16
   BS_REQUIRE(hand_f.parts.size() == 27u);
   BS_REQUIRE(foot_f.parts.size() == 28u);  // 26 canonical foot bones + 2 hallux sesamoids
 
-  // Verify grid-LOD decimation + all 6 complementary assemblies (182 CT bones + teeth/cartilage/discs/symphysis/coccyx/hyoid = 188 parts)
-  const auto lod_full = ssm.evaluate_full_skeleton(f28, df, true, 0.0042f);
+  // Verify grid-LOD decimation + all 7 complementary assemblies (182 CT bones + upper/lower teeth + cartilages + discs + symphysis + coccyx + hyoid = 189 parts)
+  auto lod_full = ssm.evaluate_full_skeleton(f28, df, true, 0.0042f);
   std::printf("[ssm_test] Full CT skeleton LOD1 (4.2mm): %zu parts, %zu tris (vs ~1.44M full-res)\n",
               lod_full.parts.size(), lod_full.total_triangles());
-  BS_REQUIRE(lod_full.parts.size() == 188u);
+  BS_REQUIRE(lod_full.parts.size() == 189u);
   BS_REQUIRE(lod_full.total_triangles() > 150000u && lod_full.total_triangles() < 560000u);
+
+  // Verify 20-joint anatomical CT kinematic rig pivot ordering (Cranium > Thorax > Pelvis > Knee > Ankle)
+  const auto rig = extract_ct_skeleton_rig(lod_full);
+  assign_skeleton_joint_ids(lod_full, rig);
+  const float y_cr = rig.joints[static_cast<size_t>(RigJointId::Cranium)].pivot[1];
+  const float y_th = rig.joints[static_cast<size_t>(RigJointId::Thorax)].pivot[1];
+  const float y_pl = rig.joints[static_cast<size_t>(RigJointId::PelvisRoot)].pivot[1];
+  const float y_kn = rig.joints[static_cast<size_t>(RigJointId::LowerLegR)].pivot[1];
+  const float y_an = rig.joints[static_cast<size_t>(RigJointId::FootR)].pivot[1];
+  std::printf("[ssm_test] 20-joint CT rig pivots Y(m): Cranium=%.3f > Thorax=%.3f > Pelvis=%.3f > Knee=%.3f > Ankle=%.3f\n",
+              y_cr, y_th, y_pl, y_kn, y_an);
+  BS_REQUIRE(y_cr > y_th && y_th > y_pl && y_pl > y_kn && y_kn > y_an);
 
   std::printf("bs_skeleton_ssm_test PASSED.\n");
   return 0;

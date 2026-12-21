@@ -38,6 +38,7 @@ add_library(bs_core STATIC
   src/anatomy/skeleton_appendicular.cpp
   src/anatomy/skeleton_mesh.cpp
   src/anatomy/skeleton_complementary.cpp
+  src/anatomy/skeleton_rig.cpp
   src/anatomy/skeleton_ssm.cpp
 )
 target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")

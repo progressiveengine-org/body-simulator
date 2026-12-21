@@ -254,7 +254,8 @@ ProceduralBoneMesh build_ct_anchored_teeth(
     const BodyGenome& genome, bool upper_arch, bool lower_arch) {
   ProceduralBoneMesh out;
   out.fma_id = "FMA:75150";
-  out.name = "PermanentDentition32";
+  out.name = (upper_arch && lower_arch) ? "PermanentDentition32"
+                                        : (upper_arch ? "UpperDentition16" : "LowerDentition16");
   out.material = BoneMaterialKind::DentalEnamel;
   out.hounsfield_units = 2650.0f;
   out.represented_bone_count = 0u;

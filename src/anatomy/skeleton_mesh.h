@@ -56,6 +56,7 @@ struct ProceduralBoneMesh {
   std::vector<float> positions;          // 3 * num_vertices (meters, Y-up, pelvis centered at Y=0)
   std::vector<float> normals;            // 3 * num_vertices unit outward normals
   std::vector<uint8_t> vertex_ao;        // Optional per-vertex baked cavity AO (0..255, empty if unused)
+  std::vector<uint8_t> vertex_joint_id;  // Optional per-vertex kinematic RigJointId (0..19, empty if unused)
   std::vector<uint32_t> indices;         // 3 * num_triangles
 };
 

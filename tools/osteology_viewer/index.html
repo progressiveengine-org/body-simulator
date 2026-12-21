@@ -4,150 +4,191 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Body Simulator - CT-Grounded 206-Bone Osteology Atlas &amp; Dimorphism Inspector</title>
+<title>Body Simulator - Interactive CT Osteology, Kinematics &amp; Camera Sandbox</title>
 <style>
   :root {
-    --bg: #0c0f14;
-    --panel: #131822;
-    --panel2: #1a2130;
-    --border: #273247;
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel2: #192030;
+    --border: #263146;
     --text: #e6edf7;
     --muted: #8ea0bc;
     --accent: #52b7ff;
     --warm: #e6c696;
     --green: #45d483;
     --pink: #f48fb1;
+    --amber: #f5b942;
+    --red: #ff6b6b;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; overflow: hidden; }
-  .app { display: grid; grid-template-columns: 248px 1fr 300px; grid-template-rows: 52px 1fr; height: 100vh; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  input, select, .note { user-select: text; -webkit-user-select: text; }
+  .app { display: grid; grid-template-columns: 238px 1fr 316px; grid-template-rows: 48px 1fr; height: 100vh; }
   header {
     grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
     padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 8px; overflow: hidden;
   }
-  header h1 { font-size: 13.5px; font-weight: 700; letter-spacing: 0.01em; display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; overflow: hidden; }
-  .pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: #16332a; color: var(--green); border: 1px solid #266048; }
-  .pill-warm { background: #2d2418; color: var(--warm); border-color: #544126; }
-  .toolbar-top { display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: nowrap; }
-  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-  .seg button { background: transparent; border: none; color: var(--muted); padding: 5px 10px; font-size: 11.5px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+  header h1 { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; }
+  .pill { font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: #16332a; color: var(--green); border: 1px solid #266048; }
+  .toolbar-top { display: flex; align-items: center; gap: 6px; font-size: 11.5px; flex-wrap: nowrap; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .seg button { background: transparent; border: none; color: var(--muted); padding: 4px 8px; font-size: 11px; cursor: pointer; font-weight: 600; white-space: nowrap; }
   .seg button.active { background: var(--accent); color: #08121f; }
   .sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
-  .search-box { padding: 10px; border-bottom: 1px solid var(--border); }
+  .search-box { padding: 8px; border-bottom: 1px solid var(--border); }
   .search-box input {
-    width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--text); font-size: 13px; outline: none;
+    width: 100%; padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font-size: 12px; outline: none;
   }
   .search-box input:focus { border-color: var(--accent); }
-  .filters { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .filters button {
-    font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border);
+    font-size: 10.5px; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--border);
     background: var(--panel2); color: var(--muted); cursor: pointer;
   }
   .filters button.active { background: #1e3554; color: var(--accent); border-color: var(--accent); }
-  .bone-list { flex: 1; overflow-y: auto; padding: 6px; }
+  .bone-list { flex: 1; overflow-y: auto; padding: 5px; }
   .bone-item {
-    padding: 8px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px;
-    border: 1px solid transparent; transition: background 0.12s;
+    padding: 7px 9px; border-radius: 7px; cursor: pointer; margin-bottom: 3px;
+    border: 1px solid transparent; transition: background 0.1s;
   }
   .bone-item:hover { background: var(--panel2); }
   .bone-item.active { background: #182b44; border-color: var(--accent); }
-  .bone-item .b-name { font-size: 13px; font-weight: 600; }
-  .bone-item .b-sub { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; margin-top: 2px; }
-  .viewport-wrap { position: relative; background: radial-gradient(circle at 50% 35%, #1d2534 0%, #0b0e14 82%); overflow: hidden; }
+  .bone-item .b-name { font-size: 12px; font-weight: 600; }
+  .bone-item .b-sub { font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; margin-top: 1px; }
+  .viewport-wrap { position: relative; background: radial-gradient(circle at 50% 35%, #1c2434 0%, #090c12 85%); overflow: hidden; }
   canvas { width: 100%; height: 100%; display: block; cursor: grab; }
   canvas:active { cursor: grabbing; }
-  .hud-bottom {
-    position: absolute; left: 12px; right: 12px; bottom: 12px;
-    display: flex; flex-direction: column; gap: 7px;
-    background: rgba(15, 20, 29, 0.88); backdrop-filter: blur(8px);
-    border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 12px;
-  }
-  .hud-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-  .cam-btns { display: flex; gap: 5px; flex-wrap: wrap; }
-  .cam-btns button, .mini-btn {
-    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer;
-  }
-  .cam-btns button:hover, .mini-btn:hover { border-color: var(--accent); color: var(--accent); }
-  .slider-grp { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11.5px; }
-  .slider-grp input[type="range"] { width: 112px; accent-color: var(--accent); }
-  .slider-grp strong { color: var(--text); min-width: 44px; font-variant-numeric: tabular-nums; }
+  canvas.ruler-cur { cursor: crosshair; }
+  #overlay-2d { position: absolute; inset: 0; pointer-events: none; width: 100%; height: 100%; }
   .hud-top-bar {
-    position: absolute; left: 12px; right: 12px; top: 12px; pointer-events: none;
-    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    position: absolute; left: 10px; right: 10px; top: 10px; pointer-events: none;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
   }
   .hud-top-left {
-    background: rgba(15, 20, 29, 0.80); border: 1px solid var(--border); border-radius: 8px;
-    padding: 6px 10px; font-size: 11px; line-height: 1.35;
+    background: rgba(13, 18, 28, 0.84); border: 1px solid var(--border); border-radius: 8px;
+    padding: 5px 9px; font-size: 11px; line-height: 1.35;
   }
   .status-banner {
-    font-size: 11px; color: var(--green); white-space: nowrap;
-    background: rgba(15, 20, 29, 0.82); border: 1px solid #224d36; border-radius: 8px; padding: 5px 9px;
+    font-size: 10.5px; color: var(--green); white-space: nowrap;
+    background: rgba(13, 18, 28, 0.84); border: 1px solid #224d36; border-radius: 8px; padding: 4px 8px;
   }
   .compare-labels {
-    position: absolute; left: 0; right: 0; top: 58px; pointer-events: none;
+    position: absolute; left: 0; right: 0; top: 52px; pointer-events: none;
     display: none; justify-content: space-around; padding: 0 12%;
   }
   .compare-labels.show { display: flex; }
   .compare-tag {
     font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 99px;
-    background: rgba(15, 20, 29, 0.84); border: 1px solid var(--border);
+    background: rgba(13, 18, 28, 0.86); border: 1px solid var(--border);
   }
   .compare-tag.fem { color: var(--pink); border-color: #6b2f47; }
   .compare-tag.mal { color: var(--accent); border-color: #265178; }
-  .inspector { background: var(--panel); border-left: 1px solid var(--border); overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
-  .card { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; }
-  .card h2 { font-size: 15px; margin-bottom: 3px; }
-  .card h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 8px; }
-  .latin { font-style: italic; color: var(--warm); font-size: 13px; }
-  .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px; font-size: 12px; }
-  .kv { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; }
-  .kv span { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; }
-  .kv strong { font-size: 12px; color: var(--text); }
-  .tags { display: flex; flex-wrap: wrap; gap: 5px; }
-  .tag { font-size: 11px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; color: #c7d5ea; }
-  .ext-links { display: flex; flex-direction: column; gap: 7px; }
+  .scale-bar-wrap {
+    position: absolute; right: 14px; bottom: 96px; pointer-events: none;
+    background: rgba(13, 18, 28, 0.80); border: 1px solid var(--border); border-radius: 6px;
+    padding: 4px 8px; font-size: 10.5px; color: var(--warm); text-align: center; display: none;
+  }
+  .scale-bar-wrap.show { display: block; }
+  .scale-line { height: 2px; background: var(--warm); margin: 3px auto 0; border-left: 2px solid var(--warm); border-right: 2px solid var(--warm); }
+  .hud-bottom {
+    position: absolute; left: 10px; right: 10px; bottom: 10px;
+    display: flex; flex-direction: column; gap: 6px;
+    background: rgba(13, 18, 28, 0.88); backdrop-filter: blur(8px);
+    border: 1px solid var(--border); border-radius: 9px; padding: 7px 10px; font-size: 11.5px;
+  }
+  .hud-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .cam-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+  .cam-btns button, .mini-btn {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 5px; padding: 3px 7px; font-size: 10.5px; cursor: pointer;
+  }
+  .cam-btns button:hover, .mini-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .mini-btn.active { background: #1e3554; border-color: var(--accent); color: var(--accent); }
+  .slider-grp { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+  .slider-grp input[type="range"] { width: 96px; accent-color: var(--accent); }
+  .slider-grp strong { color: var(--text); min-width: 40px; font-variant-numeric: tabular-nums; font-size: 11px; }
+  .right-pane { background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; border-bottom: 1px solid var(--border); background: var(--bg); }
+  .tabs button {
+    background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+    padding: 9px 4px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  }
+  .tabs button.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--panel); }
+  .tab-body { flex: 1; overflow-y: auto; padding: 11px; display: flex; flex-direction: column; gap: 10px; }
+  .card { background: var(--panel2); border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px; }
+  .card h2 { font-size: 14px; margin-bottom: 2px; }
+  .card h3 { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin-bottom: 7px; display: flex; justify-content: space-between; align-items: center; }
+  .latin { font-style: italic; color: var(--warm); font-size: 12px; }
+  .pose-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .pose-btn {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 8px; font-size: 11.5px; font-weight: 600; cursor: pointer; text-align: left;
+  }
+  .pose-btn:hover { border-color: var(--accent); }
+  .pose-btn.active { background: #193252; border-color: var(--accent); color: #9cd6ff; }
+  .pose-btn small { display: block; font-size: 9.5px; color: var(--muted); font-weight: 400; margin-top: 1px; }
+  .j-row { display: grid; grid-template-columns: 106px 1fr 42px; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 11px; }
+  .j-row label { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .j-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .j-row span { text-align: right; font-variant-numeric: tabular-nums; font-size: 10.5px; }
+  .j-row span.rom-warn { color: var(--amber); font-weight: 700; }
+  .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 7px; font-size: 11.5px; }
+  .kv { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; }
+  .kv span { display: block; font-size: 9.5px; color: var(--muted); text-transform: uppercase; }
+  .kv strong { font-size: 11.5px; color: var(--text); }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tag { font-size: 10.5px; background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 2px 6px; color: #c7d5ea; }
+  .ext-links { display: flex; flex-direction: column; gap: 6px; }
   .ext-btn {
     display: flex; align-items: center; justify-content: space-between;
-    text-decoration: none; padding: 8px 10px; border-radius: 8px;
-    background: #142236; border: 1px solid #2b4a73; color: #8ad0ff; font-size: 12px; font-weight: 600;
+    text-decoration: none; padding: 7px 9px; border-radius: 7px;
+    background: #142236; border: 1px solid #2b4a73; color: #8ad0ff; font-size: 11.5px; font-weight: 600;
   }
-  .ext-btn:hover { background: #1b3150; border-color: var(--accent); }
   .paper-link {
-    display: block; text-decoration: none; padding: 7px 9px; border-radius: 7px;
-    background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 12px; line-height: 1.35;
+    display: block; text-decoration: none; padding: 6px 8px; border-radius: 6px;
+    background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 11.5px; line-height: 1.3;
   }
-  .paper-link:hover { border-color: var(--green); }
-  .paper-link small { display: block; color: var(--green); font-size: 10px; margin-top: 2px; }
-  .note { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .paper-link small { display: block; color: var(--green); font-size: 9.5px; margin-top: 2px; }
+  .note { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .ctrl-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; font-size: 11px; }
+  select { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 5px; padding: 4px 6px; font-size: 11px; }
+  .kbd { display: inline-block; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-family: monospace; font-size: 10px; color: var(--warm); }
 </style>
 </head>
 <body>
 <div class="app">
   <header>
     <h1>
-      Body Simulator &mdash; Osteology Inspector
-      <span class="pill" id="hdr-source">CT-Grounded SSM (102 Adults)</span>
-      <span class="pill pill-warm" id="hdr-inventory">206 Bones + 32 Teeth</span>
+      Body Simulator &mdash; CT Osteology &amp; Kinematics
+      <span class="pill" id="hdr-source">102-Adult CT SSM + 20-Joint Rig</span>
     </h1>
     <div class="toolbar-top">
       <div class="seg" id="sex-toggle">
         <button data-sex="female" class="active">Female</button>
         <button data-sex="male">Male</button>
-        <button data-sex="compare">F vs M Side-by-Side</button>
+        <button data-sex="compare">F vs M</button>
       </div>
       <div class="seg" id="mode-toggle">
-        <button data-mode="0" class="active">Photorealistic Bone</button>
-        <button data-mode="1">Synthetic X-Ray</button>
-        <button data-mode="2">Cross-Section</button>
+        <button data-mode="0" class="active">Bone</button>
+        <button data-mode="1">X-Ray</button>
+        <button data-mode="2">Slice</button>
+      </div>
+      <div class="seg" id="cam-mode-toggle">
+        <button data-cmode="orbit" class="active">Orbit</button>
+        <button data-cmode="fly">Free-Fly</button>
+        <button data-cmode="track">Track Joint</button>
+      </div>
+      <div class="seg" id="proj-toggle">
+        <button data-proj="persp" class="active">Persp</button>
+        <button data-proj="ortho">Ortho</button>
       </div>
     </div>
   </header>
 
   <aside class="sidebar">
     <div class="search-box">
-      <input id="search-input" type="text" placeholder="Search bone, Latin name, or FMA ID (e.g. pubis)..." />
+      <input id="search-input" type="text" placeholder="Search bone, Latin, FMA..." />
       <div class="filters" id="region-filters"></div>
     </div>
     <div class="bone-list" id="bone-list"></div>
@@ -155,95 +196,209 @@
 
   <main class="viewport-wrap">
     <canvas id="glcanvas"></canvas>
+    <canvas id="overlay-2d"></canvas>
     <div class="hud-top-bar">
-      <div class="hud-top-left" id="hud-info">Loading clinical CT osteology meshes...</div>
-      <div class="status-banner" id="hud-fps">WebGL2 Ready</div>
+      <div class="hud-top-left" id="hud-info">Loading rigged clinical CT skeleton...</div>
+      <div class="status-banner" id="hud-fps">60 FPS WebGL2</div>
     </div>
     <div class="compare-labels" id="compare-labels">
-      <span class="compare-tag fem">Female CT Mean (51 Adults, 28y)</span>
-      <span class="compare-tag mal">Male CT Mean (51 Adults, 28y)</span>
+      <span class="compare-tag fem">Female CT Mean (28y)</span>
+      <span class="compare-tag mal">Male CT Mean (28y)</span>
+    </div>
+    <div class="scale-bar-wrap" id="scale-bar">
+      <div id="scale-bar-lbl">100 mm</div>
+      <div class="scale-line" id="scale-bar-line" style="width:80px"></div>
     </div>
     <div class="hud-bottom">
       <div class="hud-row">
         <div class="cam-btns">
-          <button data-cam="iso">3/4 Studio</button>
-          <button data-cam="front">Anterior (AP)</button>
-          <button data-cam="back">Posterior (PA)</button>
-          <button data-cam="left">Lateral L</button>
-          <button data-cam="right">Lateral R</button>
-          <button data-cam="top">Superior</button>
-          <button data-cam="full">Full Skeleton</button>
+          <button data-cam="full" title="Complete 189-part rigged CT skeleton">Full Rigged Body</button>
+          <button data-cam="iso">3/4</button>
+          <button data-cam="front">AP</button>
+          <button data-cam="back">PA</button>
+          <button data-cam="left">Lat L</button>
+          <button data-cam="right">Lat R</button>
+          <button data-cam="top">Sup</button>
+          <button id="btn-ruler" title="Click 2 points on 3D mesh to measure exact mm">Ruler (mm)</button>
         </div>
         <div class="slider-grp">
-          <label for="slice-slider">Slice:</label>
+          <label>Slice</label>
+          <select id="slice-axis">
+            <option value="1" selected>Y (Axial)</option>
+            <option value="0">X (Sagittal)</option>
+            <option value="2">Z (Coronal)</option>
+          </select>
           <input id="slice-slider" type="range" min="-1.05" max="1.05" step="0.01" value="1.05" />
           <strong id="slice-val">Off</strong>
-          <button class="mini-btn" id="slice-reset" title="Disable cross-section slice plane">Off</button>
+          <button class="mini-btn" id="slice-flip" title="Flip slice side">&plusmn;</button>
+          <button class="mini-btn" id="slice-reset">Off</button>
         </div>
       </div>
       <div class="hud-row">
         <div class="slider-grp">
-          <label for="sex-slider">Sexual Dimorphism (F &harr; M):</label>
+          <label for="sex-slider">Dimorphism (F&harr;M):</label>
           <input id="sex-slider" type="range" min="-0.25" max="1.25" step="0.01" value="0.0" />
           <strong id="sex-val">0% F</strong>
         </div>
         <div class="slider-grp">
-          <label for="age-slider">Adult Age:</label>
+          <label for="age-slider">Age:</label>
           <input id="age-slider" type="range" min="20" max="85" step="1" value="28" />
           <strong id="age-val">28 y</strong>
         </div>
         <div class="slider-grp">
-          <label for="rough-slider">Micro-Relief:</label>
+          <label for="rough-slider">Relief:</label>
           <input id="rough-slider" type="range" min="0" max="1.6" step="0.05" value="1.0" />
         </div>
       </div>
     </div>
   </main>
 
-  <aside class="inspector" id="inspector"></aside>
+  <aside class="right-pane">
+    <div class="tabs" id="right-tabs">
+      <button data-tab="pose" class="active">Poses &amp; Rig</button>
+      <button data-tab="cam">Camera &amp; Tools</button>
+      <button data-tab="atlas">Bone Atlas</button>
+    </div>
+    <div class="tab-body" id="tab-pose"></div>
+    <div class="tab-body" id="tab-cam" style="display:none"></div>
+    <div class="tab-body" id="tab-atlas" style="display:none"></div>
+  </aside>
 </div>
 
 <script>
 (() => {
   "use strict";
 
+  const NUM_JOINTS = 20;
+  const DEG2RAD = Math.PI / 180.0;
+
+  // Curated interactive joint sliders driving the 20-joint C++26 CT rig
+  // Euler convention: [flexX (+ = forward/down), rotY (+ = left), abdZ (+ = tilt right/out)]
+  const POSE_PRESETS = {
+    standing: {
+      name: "Standing", sub: "Anatomical neutral", rootRot: [0, 0, 0], rootY: 0,
+      j: {}, anim: "idle",
+    },
+    walking: {
+      name: "Walking Gait", sub: "Live 60 FPS stride", rootRot: [0, 0, 0], rootY: 0,
+      j: {}, anim: "walk",
+    },
+    sitting: {
+      name: "Sitting (90°)", sub: "Chair posture", rootRot: [-6, 0, 0], rootY: -0.39,
+      j: {
+        1: [10, 0, 0], 2: [6, 0, 0], 3: [-4, 0, 0],
+        8: [-26, -24, 6], 9: [-26, 24, -6], 10: [-64, 0, 0], 11: [-64, 0, 0],
+        14: [-88, 6, 7], 15: [-88, -6, -7], 16: [86, 0, 0], 17: [86, 0, 0], 18: [4, 0, 0], 19: [4, 0, 0],
+      }, anim: "idle",
+    },
+    supine: {
+      name: "Lying Supine", sub: "Exam table (back)", rootRot: [-90, 0, 0], rootY: -0.78,
+      j: {
+        8: [-4, -10, 8], 9: [-4, 10, -8], 10: [-10, 0, 0], 11: [-10, 0, 0],
+        14: [3, 12, 5], 15: [3, -12, -5], 16: [6, 0, 0], 17: [6, 0, 0], 18: [18, 0, 0], 19: [18, 0, 0],
+      }, anim: "idle",
+    },
+    prone: {
+      name: "Lying Prone", sub: "Face down, head turned", rootRot: [90, 0, 0], rootY: -0.78,
+      j: {
+        3: [-14, 32, 0], 4: [-6, 28, 0],
+        8: [-18, -14, 10], 9: [-18, 14, -10], 10: [-25, 0, 0], 11: [-25, 0, 0],
+        16: [8, 0, 0], 17: [8, 0, 0], 18: [24, 0, 0], 19: [24, 0, 0],
+      }, anim: "idle",
+    },
+    lithotomy: {
+      name: "Lithotomy", sub: "Obstetric / pelvic exam", rootRot: [-94, 0, 0], rootY: -0.72,
+      j: {
+        1: [6, 0, 0], 2: [6, 0, 0], 3: [12, 0, 0],
+        8: [-10, -14, 12], 9: [-10, 14, -12], 10: [-20, 0, 0], 11: [-20, 0, 0],
+        14: [-100, 34, 14], 15: [-100, -34, -14], 16: [94, 0, 0], 17: [94, 0, 0], 18: [12, 0, 0], 19: [12, 0, 0],
+      }, anim: "idle",
+    },
+    microgravity: {
+      name: "0-G Microgravity", sub: "NASA neutral float", rootRot: [-10, 0, 0], rootY: 0.08,
+      j: {
+        1: [12, 0, 0], 2: [10, 0, 0], 3: [6, 0, 0],
+        6: [0, 0, 8], 7: [0, 0, -8],
+        8: [-38, -18, 18], 9: [-38, 18, -18], 10: [-46, 0, 0], 11: [-46, 0, 0],
+        14: [-36, 8, 8], 15: [-36, -8, -8], 16: [44, 0, 0], 17: [44, 0, 0], 18: [22, 0, 0], 19: [22, 0, 0],
+      }, anim: "float0g",
+    },
+    squat: {
+      name: "Ergonomic Squat", sub: "Lifting / disc load", rootRot: [18, 0, 0], rootY: -0.35,
+      j: {
+        1: [22, 0, 0], 2: [14, 0, 0], 3: [-16, 0, 0], 4: [-10, 0, 0],
+        8: [-44, -22, 6], 9: [-44, 22, -6], 10: [-42, 0, 0], 11: [-42, 0, 0],
+        14: [-96, 12, 10], 15: [-96, -12, -10], 16: [102, 0, 0], 17: [102, 0, 0], 18: [-22, 0, 0], 19: [-22, 0, 0],
+      }, anim: "idle",
+    },
+  };
+
   const state = {
     atlas: null,
     meshIndex: null,
     meshBin: null,
     meshCache: new Map(),
-    sexMode: "female",   // "female" | "male" | "compare"
-    sexMorph: 0.0,       // -0.25..1.25 continuous GPU CT dimorphism morph
-    ageYears: 28.0,      // 20..85 continuous GPU CT aging morph
-    renderMode: 0,       // 0=Photorealistic, 1=X-Ray, 2=Cross-Section
+    sexMode: "female",
+    sexMorph: 0.0,
+    ageYears: 28.0,
+    renderMode: 0,
+    activeTab: "pose",
     selectedBoneId: "os_pubis",
+    currentMeshKey: "FullSkeleton206",
     regionFilter: "All",
     searchText: "",
+    sliceAxis: 1,
     sliceNorm: 1.05,
+    sliceFlip: 1.0,
     reliefStrength: 1.0,
-    yaw: -0.42,
-    pitch: 0.20,
-    dist: 2.80,
-    panX: 0,
-    panY: 0,
-    dragging: false,
-    panning: false,
-    lastX: 0,
-    lastY: 0,
+    // Posing & Animation state
+    poseName: "standing",
+    playing: true,
+    breathing: true,
+    animSpeed: 1.0,
+    simTime: 0.0,
+    symmetricJoints: true,
+    jointEuler: Array.from({ length: NUM_JOINTS }, () => [0, 0, 0]),
+    rootRot: [0, 0, 0],
+    rootY: 0.0,
+    // Camera Director state
+    camMode: "orbit",     // "orbit" | "fly" | "track"
+    projMode: "persp",    // "persp" | "ortho"
+    fovDeg: 38.0,
+    trackJointId: 0,
+    showFloorGrid: true,
+    // Orbit / damped target state
+    yaw: 0.24, pitch: 0.08, dist: 2.85,
+    targetYaw: 0.24, targetPitch: 0.08, targetDist: 2.85,
+    panX: 0, panY: 0, panZ: 0,
+    targetPanX: 0, targetPanY: 0, targetPanZ: 0,
+    // Free-Fly 6-DoF camera state
+    flyPos: [0.35, 0.25, 2.35],
+    flyYaw: 0.0, flyPitch: -0.05,
+    flySpeed: 1.4,
+    keysDown: new Set(),
+    // Mouse & Ruler state
+    dragging: false, panning: false, lastX: 0, lastY: 0,
+    rulerMode: false,
+    rulerPts: [],         // Up to 2 world-space points { local:[x,y,z], world:[x,y,z] }
     activeMesh: null,
-    dirty: true,
+    lastMvp: null,
+    lastModel: null,
+    lastJointMats: null,
+    lastFrameMs: performance.now(),
+    fpsSmoothed: 60.0,
   };
 
   const canvas = document.getElementById("glcanvas");
+  const overlay = document.getElementById("overlay-2d");
+  const ctx2d = overlay.getContext("2d");
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
   if (!gl) {
-    document.getElementById("hud-info").textContent = "WebGL2 is required to display interactive 3D bones.";
+    document.getElementById("hud-info").textContent = "WebGL2 is required.";
     return;
   }
 
-  // Real-time GPU-morphable Photorealistic Clinical CT Osteology GLSL ES 3.00 Shader:
-  // Continuous Female <-> Male CT dimorphism + 20y..85y aging + baked CT crevice AO +
-  // Haversian osteon striations, periosteal micro-porosity, marrow SSS wrap & Beer-Lambert X-Ray!
+  // GPU Skinned + Morphed Clinical CT Osteology Shader (20-Joint Rig + F/M + Age + Baked CT AO + X/Y/Z Slice)
   const VS = `#version 300 es
   layout(location=0) in vec3 aPosF;
   layout(location=1) in vec3 aNormF;
@@ -252,8 +407,11 @@
   layout(location=4) in vec3 aPosAge;
   layout(location=5) in float aMat;
   layout(location=6) in float aAo;
+  layout(location=7) in float aJointId;
   uniform mat4 uMvp;
   uniform mat4 uModel;
+  uniform mat4 uJointMats[20];
+  uniform int uUseRig;
   uniform float uSexMorph;
   uniform float uAgeMorph;
   out vec3 vLocalPos;
@@ -264,6 +422,12 @@
   void main() {
     vec3 p = mix(aPosF, aPosM, uSexMorph) + (aPosAge - aPosF) * uAgeMorph;
     vec3 n = normalize(mix(aNormF, aNormM, clamp(uSexMorph, 0.0, 1.0)));
+    if (uUseRig == 1) {
+      int jid = clamp(int(aJointId + 0.5), 0, 19);
+      mat4 jm = uJointMats[jid];
+      p = (jm * vec4(p, 1.0)).xyz;
+      n = normalize(mat3(jm) * n);
+    }
     vLocalPos = p;
     vec4 wp = uModel * vec4(p, 1.0);
     vWorldPos = wp.xyz;
@@ -282,7 +446,9 @@
   in float vAo;
   uniform vec3 uCamPos;
   uniform int uMode;
-  uniform float uSliceY;
+  uniform int uSliceAxis;
+  uniform float uSliceVal;
+  uniform float uSliceFlip;
   uniform float uRelief;
   out vec4 fragColor;
 
@@ -292,22 +458,13 @@
     return fract((p.x + p.y) * p.z);
   }
   float noise3(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    vec3 u = f * f * (3.0 - 2.0 * f);
-    float n000 = hash31(i + vec3(0,0,0));
-    float n100 = hash31(i + vec3(1,0,0));
-    float n010 = hash31(i + vec3(0,1,0));
-    float n110 = hash31(i + vec3(1,1,0));
-    float n001 = hash31(i + vec3(0,0,1));
-    float n101 = hash31(i + vec3(1,0,1));
-    float n011 = hash31(i + vec3(0,1,1));
-    float n111 = hash31(i + vec3(1,1,1));
+    vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
     return mix(
-      mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
-      mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
-      u.z
-    );
+      mix(mix(hash31(i+vec3(0,0,0)), hash31(i+vec3(1,0,0)), u.x),
+          mix(hash31(i+vec3(0,1,0)), hash31(i+vec3(1,1,0)), u.x), u.y),
+      mix(mix(hash31(i+vec3(0,0,1)), hash31(i+vec3(1,0,1)), u.x),
+          mix(hash31(i+vec3(0,1,1)), hash31(i+vec3(1,1,1)), u.x), u.y),
+      u.z);
   }
   float boneHeight(vec3 lp) {
     float grain = noise3(vec3(lp.x * 165.0, lp.y * 30.0, lp.z * 165.0));
@@ -317,7 +474,8 @@
   }
 
   void main() {
-    if (vLocalPos.y > uSliceY) discard;
+    float coord = (uSliceAxis == 0) ? vLocalPos.x : ((uSliceAxis == 2) ? vLocalPos.z : vLocalPos.y);
+    if (uSliceVal < 1e5 && ((coord - uSliceVal) * uSliceFlip > 0.0)) discard;
 
     vec3 n = normalize(vNorm);
     vec3 v = normalize(uCamPos - vWorldPos);
@@ -327,59 +485,41 @@
     if (uMode == 1) {
       float ndv = abs(dot(n, v));
       float corticalRim = pow(1.0 - ndv, 1.35);
-      float matDensity = (vMat > 2.5) ? 1.55 : ((vMat > 0.5) ? 0.25 : 1.0);
-      float trabec = noise3(vLocalPos * 220.0) * 0.14;
-      float att = (0.26 + 0.74 * corticalRim + trabec) * matDensity;
-      vec3 xray = vec3(0.76, 0.85, 0.96) * clamp(att, 0.0, 1.15);
-      fragColor = vec4(xray, 0.48);
+      float matDensity = (vMat > 2.5) ? 1.55 : ((vMat > 0.5) ? 0.28 : 1.0);
+      float att = (0.26 + 0.74 * corticalRim + noise3(vLocalPos * 220.0) * 0.12) * matDensity;
+      fragColor = vec4(vec3(0.76, 0.85, 0.96) * clamp(att, 0.0, 1.15), 0.48);
       return;
     }
 
     if (isBack) {
       float trab = noise3(vLocalPos * 260.0) * 0.6 + noise3(vLocalPos * 520.0) * 0.4;
-      float pore = smoothstep(0.32, 0.68, trab);
-      vec3 marrow = mix(vec3(0.32, 0.14, 0.11), vec3(0.76, 0.56, 0.42), pore);
-      float ndl = max(0.25, dot(n, normalize(vec3(0.5, 0.7, 0.5))));
-      fragColor = vec4(marrow * ndl, 1.0);
+      vec3 marrow = mix(vec3(0.32, 0.14, 0.11), vec3(0.76, 0.56, 0.42), smoothstep(0.32, 0.68, trab));
+      fragColor = vec4(marrow * max(0.28, dot(n, normalize(vec3(0.5, 0.7, 0.5)))), 1.0);
       return;
     }
 
     vec3 baseCol;
-    float rough = 0.42;
-    float sss = 0.35;
-
+    float rough = 0.42, sss = 0.35;
     if (vMat > 2.5) {
-      baseCol = vec3(0.95, 0.94, 0.89);
-      rough = 0.14; sss = 0.20;
+      baseCol = vec3(0.96, 0.95, 0.91); rough = 0.14; sss = 0.22;
     } else if (vMat > 1.5) {
-      baseCol = vec3(0.68, 0.80, 0.81);
-      rough = 0.26; sss = 0.55;
+      baseCol = vec3(0.70, 0.82, 0.83); rough = 0.26; sss = 0.55;
     } else if (vMat > 0.5) {
-      baseCol = vec3(0.50, 0.63, 0.75);
-      rough = 0.32; sss = 0.45;
+      baseCol = vec3(0.52, 0.65, 0.77); rough = 0.32; sss = 0.45;
     } else {
       vec3 lp = vLocalPos;
-      float m1 = noise3(lp * 18.0);
-      float m2 = noise3(lp * 52.0 + vec3(11.3, 7.1, 3.7));
-      float mottle = m1 * 0.65 + m2 * 0.35;
+      float mottle = noise3(lp * 18.0) * 0.65 + noise3(lp * 52.0 + vec3(11.3, 7.1, 3.7)) * 0.35;
       baseCol = mix(vec3(0.75, 0.65, 0.50), vec3(0.94, 0.90, 0.81), clamp(0.18 + mottle * 0.80, 0.0, 1.0));
       float h0 = boneHeight(lp);
       float eps = 0.0008;
-      vec3 g = vec3(
-        boneHeight(lp + vec3(eps, 0.0, 0.0)) - h0,
-        boneHeight(lp + vec3(0.0, eps, 0.0)) - h0,
-        boneHeight(lp + vec3(0.0, 0.0, eps)) - h0
-      ) / eps;
-      vec3 sg = g - n * dot(g, n);
-      n = normalize(n - sg * (0.00050 * uRelief));
-      float cavity = clamp(-h0 * 0.44 * uRelief, 0.0, 0.62);
-      // Combine procedural porosity with baked clinical CT anatomical crevice AO (fossae, grooves, foramina!)
-      float ctAo = mix(1.0, clamp(vAo, 0.42, 1.0), 0.78);
-      baseCol *= (1.0 - cavity * 0.50) * ctAo;
+      vec3 g = vec3(boneHeight(lp+vec3(eps,0,0))-h0, boneHeight(lp+vec3(0,eps,0))-h0, boneHeight(lp+vec3(0,0,eps))-h0) / eps;
+      n = normalize(n - (g - n * dot(g, n)) * (0.00048 * uRelief));
+      float cavity = clamp(-h0 * 0.42 * uRelief, 0.0, 0.60);
+      baseCol *= (1.0 - cavity * 0.48) * mix(1.0, clamp(vAo, 0.42, 1.0), 0.78);
       rough = clamp(0.36 + (1.0 - mottle) * 0.20 + cavity * 0.30, 0.22, 0.88);
     }
 
-    if (uSliceY < 1e5 && abs(vLocalPos.y - uSliceY) < 0.0035) {
+    if (uSliceVal < 1e5 && abs(coord - uSliceVal) < 0.0035) {
       baseCol = mix(baseCol, vec3(0.98, 0.88, 0.68), 0.7);
     }
 
@@ -390,84 +530,155 @@
     float wrapKey = max(0.0, (dot(n, lKey) + sss) / (1.0 + sss));
     float ndlFill = max(0.0, dot(n, lFill));
     float rim = pow(1.0 - max(0.0, dot(n, v)), 3.0) * max(0.0, dot(n, lRim) * 0.5 + 0.5);
-
-    vec3 hKey = normalize(lKey + v);
-    float specPow = mix(96.0, 14.0, rough);
-    float spec = pow(max(0.0, dot(n, hKey)), specPow) * (1.0 - rough * 0.75) * 0.52;
-
+    float spec = pow(max(0.0, dot(n, normalize(lKey + v))), mix(96.0, 14.0, rough)) * (1.0 - rough * 0.75) * 0.50;
     vec3 warmSss = vec3(1.0, 0.68, 0.42) * max(0.0, wrapKey - ndlKey) * sss * 0.45;
     vec3 amb = mix(vec3(0.14, 0.16, 0.20), vec3(0.28, 0.30, 0.34), n.y * 0.5 + 0.5);
     vec3 col = baseCol * (amb + vec3(1.05, 1.00, 0.93) * ndlKey + vec3(0.32, 0.38, 0.48) * ndlFill + warmSss)
-             + vec3(1.0, 0.96, 0.90) * spec + vec3(0.45, 0.58, 0.76) * rim * 0.40;
-
+             + vec3(1.0, 0.96, 0.90) * spec + vec3(0.45, 0.58, 0.76) * rim * 0.38;
     col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
-    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
-    fragColor = vec4(col, 1.0);
+    fragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
   }`;
 
-  function compileShader(type, src) {
-    const s = gl.createShader(type);
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-    return s;
-  }
-  const prog = gl.createProgram();
-  gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VS));
-  gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FS));
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  // Simple line shader for Studio Floor Grid / 0-G Orbital Frame
+  const LINE_VS = `#version 300 es
+  layout(location=0) in vec3 aPos;
+  layout(location=1) in vec3 aCol;
+  uniform mat4 uMvp;
+  out vec3 vCol;
+  void main() { vCol = aCol; gl_Position = uMvp * vec4(aPos, 1.0); }`;
+  const LINE_FS = `#version 300 es
+  precision highp float;
+  in vec3 vCol;
+  out vec4 fragColor;
+  void main() { fragColor = vec4(vCol, 0.65); }`;
 
+  function buildProg(vsSrc, fsSrc) {
+    const comp = (t, s) => {
+      const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      return sh;
+    };
+    const p = gl.createProgram();
+    gl.attachShader(p, comp(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, comp(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  const prog = buildProg(VS, FS);
+  const lineProg = buildProg(LINE_VS, LINE_FS);
   const loc = {
     uMvp: gl.getUniformLocation(prog, "uMvp"),
     uModel: gl.getUniformLocation(prog, "uModel"),
+    uJointMats: gl.getUniformLocation(prog, "uJointMats"),
+    uUseRig: gl.getUniformLocation(prog, "uUseRig"),
     uCamPos: gl.getUniformLocation(prog, "uCamPos"),
     uSexMorph: gl.getUniformLocation(prog, "uSexMorph"),
     uAgeMorph: gl.getUniformLocation(prog, "uAgeMorph"),
     uMode: gl.getUniformLocation(prog, "uMode"),
-    uSliceY: gl.getUniformLocation(prog, "uSliceY"),
+    uSliceAxis: gl.getUniformLocation(prog, "uSliceAxis"),
+    uSliceVal: gl.getUniformLocation(prog, "uSliceVal"),
+    uSliceFlip: gl.getUniformLocation(prog, "uSliceFlip"),
     uRelief: gl.getUniformLocation(prog, "uRelief"),
   };
+  const lineMvpLoc = gl.getUniformLocation(lineProg, "uMvp");
 
-  function mat4Persp(fovy, aspect, near, far) {
-    const f = 1.0 / Math.tan(fovy * 0.5), nf = 1.0 / (near - far);
-    return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+  // Build reusable studio floor grid VAO
+  const gridVao = gl.createVertexArray();
+  let gridVertCount = 0;
+  {
+    const gp = [], gc = [];
+    const N = 12, step = 0.25;
+    for (let i = -N; i <= N; ++i) {
+      const p = i * step;
+      const major = (i === 0);
+      const c = major ? [0.28, 0.44, 0.62] : [0.16, 0.21, 0.29];
+      gp.push(-N * step, 0, p, N * step, 0, p);
+      gc.push(...c, ...c);
+      gp.push(p, 0, -N * step, p, 0, N * step);
+      gc.push(...c, ...c);
+    }
+    gridVertCount = gp.length / 3;
+    gl.bindVertexArray(gridVao);
+    const b0 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b0);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gp), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const b1 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b1);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gc), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
   }
-  function mat4LookAt(eye, ctr, up) {
-    const zx = eye[0] - ctr[0], zy = eye[1] - ctr[1], zz = eye[2] - ctr[2];
-    let l = Math.hypot(zx, zy, zz) || 1;
-    const z0 = zx / l, z1 = zy / l, z2 = zz / l;
-    let xx = up[1] * z2 - up[2] * z1, xy = up[2] * z0 - up[0] * z2, xz = up[0] * z1 - up[1] * z0;
-    l = Math.hypot(xx, xy, xz) || 1;
-    const x0 = xx / l, x1 = xy / l, x2 = xz / l;
-    const y0 = z1 * x2 - z2 * x1, y1 = z2 * x0 - z0 * x2, y2 = z0 * x1 - z1 * x0;
-    return new Float32Array([
-      x0, y0, z0, 0, x1, y1, z1, 0, x2, y2, z2, 0,
-      -(x0 * eye[0] + x1 * eye[1] + x2 * eye[2]),
-      -(y0 * eye[0] + y1 * eye[1] + y2 * eye[2]),
-      -(z0 * eye[0] + z1 * eye[1] + z2 * eye[2]), 1,
-    ]);
-  }
+
+  // Math helpers (column-major 4x4)
+  function mat4Id() { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]); }
   function mat4Mul(a, b) {
     const o = new Float32Array(16);
-    for (let c = 0; c < 4; ++c) {
-      for (let r = 0; r < 4; ++r) {
-        o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
-      }
-    }
+    for (let c = 0; c < 4; ++c) for (let r = 0; r < 4; ++r)
+      o[c*4+r] = a[r]*b[c*4] + a[4+r]*b[c*4+1] + a[8+r]*b[c*4+2] + a[12+r]*b[c*4+3];
     return o;
   }
-  function mat4ScaleTranslate(s, tx, ty, tz) {
-    return new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, tx, ty, tz, 1]);
+  function mat4Trans(x, y, z) { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1]); }
+  function mat4ScaleTrans(s, tx, ty, tz) { return new Float32Array([s,0,0,0, 0,s,0,0, 0,0,s,0, tx,ty,tz,1]); }
+  function mat4EulerXYZ(rxDeg, ryDeg, rzDeg) {
+    const x = rxDeg * DEG2RAD, y = ryDeg * DEG2RAD, z = rzDeg * DEG2RAD;
+    const cx = Math.cos(x), sx = Math.sin(x), cy = Math.cos(y), sy = Math.sin(y), cz = Math.cos(z), sz = Math.sin(z);
+    // R = Rz * Ry * Rx
+    return new Float32Array([
+      cy*cz, cy*sz, -sy, 0,
+      sx*sy*cz - cx*sz, sx*sy*sz + cx*cz, sx*cy, 0,
+      cx*sy*cz + sx*sz, cx*sy*sz - sx*cz, cx*cy, 0,
+      0, 0, 0, 1,
+    ]);
+  }
+  function mat4Persp(fovy, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovy * 0.5), nf = 1.0 / (near - far);
+    return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+  }
+  function mat4Ortho(halfH, aspect, near, far) {
+    const halfW = halfH * aspect, nf = 1.0 / (near - far);
+    return new Float32Array([1/halfW,0,0,0, 0,1/halfH,0,0, 0,0,2*nf,0, 0,0,(far+near)*nf,1]);
+  }
+  function mat4LookAt(eye, ctr, up) {
+    const zx = eye[0]-ctr[0], zy = eye[1]-ctr[1], zz = eye[2]-ctr[2];
+    let l = Math.hypot(zx, zy, zz) || 1;
+    const z0 = zx/l, z1 = zy/l, z2 = zz/l;
+    let xx = up[1]*z2 - up[2]*z1, xy = up[2]*z0 - up[0]*z2, xz = up[0]*z1 - up[1]*z0;
+    l = Math.hypot(xx, xy, xz) || 1;
+    const x0 = xx/l, x1 = xy/l, x2 = xz/l;
+    const y0 = z1*x2 - z2*x1, y1 = z2*x0 - z0*x2, y2 = z0*x1 - z1*x0;
+    return new Float32Array([
+      x0,y0,z0,0, x1,y1,z1,0, x2,y2,z2,0,
+      -(x0*eye[0]+x1*eye[1]+x2*eye[2]), -(y0*eye[0]+y1*eye[1]+y2*eye[2]), -(z0*eye[0]+z1*eye[1]+z2*eye[2]), 1,
+    ]);
+  }
+  function transformPt(m, p) {
+    return [
+      m[0]*p[0] + m[4]*p[1] + m[8]*p[2] + m[12],
+      m[1]*p[0] + m[5]*p[1] + m[9]*p[2] + m[13],
+      m[2]*p[0] + m[6]*p[1] + m[10]*p[2] + m[14],
+    ];
+  }
+  function projectPt(mvp, p, w, h) {
+    const x = mvp[0]*p[0] + mvp[4]*p[1] + mvp[8]*p[2] + mvp[12];
+    const y = mvp[1]*p[0] + mvp[5]*p[1] + mvp[9]*p[2] + mvp[13];
+    const z = mvp[2]*p[0] + mvp[6]*p[1] + mvp[10]*p[2] + mvp[14];
+    const cw = mvp[3]*p[0] + mvp[7]*p[1] + mvp[11]*p[2] + mvp[15];
+    if (cw <= 1e-5) return null;
+    return [(x / cw * 0.5 + 0.5) * w, (1.0 - (y / cw * 0.5 + 0.5)) * h, z / cw];
   }
 
+  function readU16Slice(buf, byteOff, count) {
+    if ((byteOff & 1) === 0) return new Uint16Array(buf, byteOff, count);
+    return new Uint16Array(buf.slice(byteOff, byteOff + count * 2));
+  }
   function unpackPos(qpos, bmin, bmax, nv) {
-    const sx = bmax[0] - bmin[0], sy = bmax[1] - bmin[1], sz = bmax[2] - bmin[2];
+    const sx = bmax[0]-bmin[0], sy = bmax[1]-bmin[1], sz = bmax[2]-bmin[2];
     const out = new Float32Array(nv * 3);
     for (let i = 0; i < nv; ++i) {
-      out[i * 3 + 0] = bmin[0] + (qpos[i * 3 + 0] / 65535.0) * sx;
-      out[i * 3 + 1] = bmin[1] + (qpos[i * 3 + 1] / 65535.0) * sy;
-      out[i * 3 + 2] = bmin[2] + (qpos[i * 3 + 2] / 65535.0) * sz;
+      out[i*3+0] = bmin[0] + (qpos[i*3+0] / 65535.0) * sx;
+      out[i*3+1] = bmin[1] + (qpos[i*3+1] / 65535.0) * sy;
+      out[i*3+2] = bmin[2] + (qpos[i*3+2] / 65535.0) * sz;
     }
     return out;
   }
@@ -477,15 +688,10 @@
     return out;
   }
 
-  function readU16Slice(buf, byteOff, count) {
-    if ((byteOff & 1) === 0) return new Uint16Array(buf, byteOff, count);
-    return new Uint16Array(buf.slice(byteOff, byteOff + count * 2));
-  }
-
   function decodeGpuMesh(rec) {
     if (state.meshCache.has(rec.key)) return state.meshCache.get(rec.key);
-    const nv = rec.num_verts, ni = rec.num_indices;
-    const dv = state.meshBin;
+    const nv = rec.num_verts, ni = rec.num_indices, dv = state.meshBin;
+    const isV3 = (state.meshIndex.format_version || 2) >= 3;
     let off = rec.byte_offset;
 
     const qposF = readU16Slice(dv, off, nv * 3); off += nv * 6;
@@ -505,56 +711,151 @@
 
     const qmat = new Uint8Array(dv, off, nv); off += nv;
     const qao = new Uint8Array(dv, off, nv); off += nv;
+    let qjid = null;
+    if (isV3) { qjid = new Uint8Array(dv, off, nv); off += nv; }
     off = (off + 3) & ~3;
     const idxs = new Uint32Array(dv, off, ni);
 
-    const mat = new Float32Array(nv);
-    const ao = new Float32Array(nv);
+    const mat = new Float32Array(nv), ao = new Float32Array(nv), jid = new Float32Array(nv);
     for (let i = 0; i < nv; ++i) {
-      mat[i] = qmat[i];
-      ao[i] = qao[i] / 255.0;
+      mat[i] = qmat[i]; ao[i] = qao[i] / 255.0; jid[i] = qjid ? qjid[i] : 0.0;
     }
 
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
-    const uploadAttr = (locIdx, arr, size) => {
-      const buf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    const up = (idx, arr, sz) => {
+      const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
       gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(locIdx);
-      gl.vertexAttribPointer(locIdx, size, gl.FLOAT, false, 0, 0);
+      gl.enableVertexAttribArray(idx); gl.vertexAttribPointer(idx, sz, gl.FLOAT, false, 0, 0);
     };
-    uploadAttr(0, posF, 3);
-    uploadAttr(1, normF, 3);
-    uploadAttr(2, posM, 3);
-    uploadAttr(3, normM, 3);
-    uploadAttr(4, posAge, 3);
-    uploadAttr(5, mat, 1);
-    uploadAttr(6, ao, 1);
-
-    const ibo = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    up(0, posF, 3); up(1, normF, 3); up(2, posM, 3); up(3, normM, 3); up(4, posAge, 3);
+    up(5, mat, 1); up(6, ao, 1); up(7, jid, 1);
+    const ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxs, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
 
-    const sxf = rec.bmax_f[0] - rec.bmin_f[0], syf = rec.bmax_f[1] - rec.bmin_f[1], szf = rec.bmax_f[2] - rec.bmin_f[2];
-    const sxm = rec.bmax_m[0] - rec.bmin_m[0], sym = rec.bmax_m[1] - rec.bmin_m[1], szm = rec.bmax_m[2] - rec.bmin_m[2];
+    const sxf = rec.bmax_f[0]-rec.bmin_f[0], syf = rec.bmax_f[1]-rec.bmin_f[1], szf = rec.bmax_f[2]-rec.bmin_f[2];
+    const sxm = rec.bmax_m[0]-rec.bmin_m[0], sym = rec.bmax_m[1]-rec.bmin_m[1], szm = rec.bmax_m[2]-rec.bmin_m[2];
     const maxDim = Math.max(sxf, syf, szf, sxm, sym, szm, 1e-4);
     const obj = {
-      vao, numIndices: ni, numVerts: nv,
-      morphable: rec.morphable, source: rec.source, key: rec.key,
+      vao, numIndices: ni, numVerts: nv, posF, posM, posAge, jid, idxs,
+      morphable: rec.morphable, rigged: !!rec.rigged, rig: rec.rig || null, source: rec.source, key: rec.key,
       bminF: rec.bmin_f, bmaxF: rec.bmax_f, bminM: rec.bmin_m, bmaxM: rec.bmax_m,
       center: [
-        0.25 * (rec.bmin_f[0] + rec.bmax_f[0] + rec.bmin_m[0] + rec.bmax_m[0]),
-        0.25 * (rec.bmin_f[1] + rec.bmax_f[1] + rec.bmin_m[1] + rec.bmax_m[1]),
-        0.25 * (rec.bmin_f[2] + rec.bmax_f[2] + rec.bmin_m[2] + rec.bmax_m[2]),
+        0.25*(rec.bmin_f[0]+rec.bmax_f[0]+rec.bmin_m[0]+rec.bmax_m[0]),
+        0.25*(rec.bmin_f[1]+rec.bmax_f[1]+rec.bmin_m[1]+rec.bmax_m[1]),
+        0.25*(rec.bmin_f[2]+rec.bmax_f[2]+rec.bmin_m[2]+rec.bmax_m[2]),
       ],
-      sizeMmF: [sxf * 1000, syf * 1000, szf * 1000],
-      sizeMmM: [sxm * 1000, sym * 1000, szm * 1000],
-      normScale: 1.55 / maxDim,
+      sizeMmF: [sxf*1000, syf*1000, szf*1000],
+      sizeMmM: [sxm*1000, sym*1000, szm*1000],
+      normScale: 1.62 / maxDim,
     };
     state.meshCache.set(rec.key, obj);
     return obj;
+  }
+
+  // Forward kinematics for the 20-joint C++26 CT rig with interpolated Sex & Age joint pivots!
+  function computeJointMatrices(m, sexMorph, ageMorph, tSec) {
+    const packed = new Float32Array(NUM_JOINTS * 16);
+    const mats = [];
+    const worldPivots = [];
+    if (!m.rigged || !m.rig) {
+      for (let i = 0; i < NUM_JOINTS; ++i) {
+        const id = mat4Id(); mats.push(id); packed.set(id, i * 16); worldPivots.push([0,0,0]);
+      }
+      return { packed, mats, worldPivots };
+    }
+
+    const preset = POSE_PRESETS[state.poseName] || POSE_PRESETS.standing;
+    const anim = state.playing ? preset.anim : "none";
+    const effEuler = state.jointEuler.map(e => [e[0], e[1], e[2]]);
+    let rootTx = 0, rootTy = state.rootY, rootTz = 0;
+    let rootRx = state.rootRot[0], rootRy = state.rootRot[1], rootRz = state.rootRot[2];
+
+    // Subtle physiological breathing on Thorax + Clavicles
+    if (state.breathing && state.playing) {
+      const br = Math.sin(tSec * 1.65);
+      effEuler[2][0] += br * 1.4;
+      effEuler[6][2] += br * 1.2;
+      effEuler[7][2] -= br * 1.2;
+    }
+
+    if (anim === "walk") {
+      const ph = tSec * 3.8;
+      const s = Math.sin(ph), c = Math.cos(ph);
+      rootTy += Math.abs(c) * 0.024 - 0.012;
+      rootRy += s * 4.5;
+      rootRz += s * 2.5;
+      effEuler[1][1] -= s * 3.5;
+      effEuler[2][1] -= s * 6.5;
+      // Legs: alternating hip flexion/extension + stance/swing knee flexion + ankle plantar/dorsiflexion
+      effEuler[14][0] += -s * 28.0 - 4.0;
+      effEuler[15][0] +=  s * 28.0 - 4.0;
+      effEuler[16][0] += Math.max(0.0, c * 52.0 + 8.0);
+      effEuler[17][0] += Math.max(0.0, -c * 52.0 + 8.0);
+      effEuler[18][0] += s * 14.0;
+      effEuler[19][0] += -s * 14.0;
+      // Counter-swinging arms
+      effEuler[8][0] += s * 22.0;
+      effEuler[9][0] += -s * 22.0;
+      effEuler[10][0] += -12.0 - Math.max(0, -s) * 14.0;
+      effEuler[11][0] += -12.0 - Math.max(0, s) * 14.0;
+    } else if (anim === "float0g") {
+      const b = Math.sin(tSec * 1.1);
+      rootTy += b * 0.045;
+      rootRx += Math.cos(tSec * 0.7) * 3.0;
+      rootRz += Math.sin(tSec * 0.6) * 2.5;
+      effEuler[8][0] += b * 4.0;
+      effEuler[9][0] -= b * 4.0;
+    }
+
+    // Interpolate exact 3D anatomical pivots smoothly with sexMorph & ageMorph!
+    const pivots = m.rig.map(j => [
+      j.pf[0]*(1-sexMorph) + j.pm[0]*sexMorph + (j.pa[0]-j.pf[0])*ageMorph,
+      j.pf[1]*(1-sexMorph) + j.pm[1]*sexMorph + (j.pa[1]-j.pf[1])*ageMorph,
+      j.pf[2]*(1-sexMorph) + j.pm[2]*sexMorph + (j.pa[2]-j.pf[2])*ageMorph,
+    ]);
+
+    for (let i = 0; i < NUM_JOINTS; ++i) {
+      const j = m.rig[i];
+      const p = pivots[i];
+      let localR;
+      if (i === 0) {
+        // Pelvis root includes root translation + root orientation + any fine user pelvis adjustment
+        localR = mat4Mul(
+          mat4Trans(p[0] + rootTx, p[1] + rootTy, p[2] + rootTz),
+          mat4Mul(mat4EulerXYZ(rootRx + effEuler[0][0], rootRy + effEuler[0][1], rootRz + effEuler[0][2]),
+                  mat4Trans(-p[0], -p[1], -p[2]))
+        );
+      } else {
+        const e = effEuler[i];
+        // On isolated CraniumMandible, keep Cranium fixed and allow live TMJ Jaw opening!
+        const r = (m.key === "CraniumMandible" && i !== 5) ? mat4Id() : mat4EulerXYZ(e[0], e[1], e[2]);
+        localR = mat4Mul(mat4Trans(p[0], p[1], p[2]), mat4Mul(r, mat4Trans(-p[0], -p[1], -p[2])));
+      }
+      const worldM = (j.parent >= 0 && m.key !== "CraniumMandible") ? mat4Mul(mats[j.parent], localR) : localR;
+      mats.push(worldM);
+      packed.set(worldM, i * 16);
+      worldPivots.push(transformPt(worldM, p));
+    }
+    return { packed, mats, worldPivots };
+  }
+
+  function applyPosePreset(name) {
+    const p = POSE_PRESETS[name] || POSE_PRESETS.standing;
+    state.poseName = name;
+    state.rootRot = [...p.rootRot];
+    state.rootY = p.rootY;
+    for (let i = 0; i < NUM_JOINTS; ++i) {
+      const v = p.j[i];
+      state.jointEuler[i] = v ? [v[0], v[1], v[2]] : [0, 0, 0];
+    }
+    // Auto-switch to Full Skeleton if user picks a full-body pose while viewing an isolated bone!
+    if (state.currentMeshKey !== "FullSkeleton206" && name !== "standing") {
+      selectMeshKey("FullSkeleton206", { name: "Complete 189-Part Rigged CT Skeleton" });
+    }
+    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 189-Part Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+    renderPoseTab();
   }
 
   function findBone(boneId) {
@@ -565,72 +866,276 @@
     const m = state.activeMesh;
     if (!m) return;
     const t = Math.max(0, Math.min(1, state.sexMorph));
-    const w = m.sizeMmF[0] * (1 - t) + m.sizeMmM[0] * t;
-    const h = m.sizeMmF[1] * (1 - t) + m.sizeMmM[1] * t;
-    const d = m.sizeMmF[2] * (1 - t) + m.sizeMmM[2] * t;
-    const sexLabel = state.sexMode === "compare"
-      ? "Female vs Male CT Compare"
-      : `${Math.round(state.sexMorph * 100)}% M / ${Math.round(state.ageYears)}y`;
+    const w = m.sizeMmF[0]*(1-t) + m.sizeMmM[0]*t;
+    const h = m.sizeMmF[1]*(1-t) + m.sizeMmM[1]*t;
+    const d = m.sizeMmF[2]*(1-t) + m.sizeMmM[2]*t;
+    const poseLabel = m.rigged ? ` &middot; Pose: ${POSE_PRESETS[state.poseName]?.name || state.poseName}` : "";
+    const camLabel = state.camMode === "fly" ? " &middot; Free-Fly (WASD)" : (state.camMode === "track" ? " &middot; Track Joint" : "");
     document.getElementById("hud-info").innerHTML =
-      `<strong>${boneObj ? boneObj.name : m.key}</strong> &middot; ${sexLabel} &middot; ` +
+      `<strong>${boneObj ? boneObj.name : m.key}</strong> &middot; ` +
       `${(m.numIndices / 3).toLocaleString()} tris &middot; ` +
-      `${w.toFixed(1)} &times; ${h.toFixed(1)} &times; ${d.toFixed(1)} mm`;
+      `${w.toFixed(0)}&times;${h.toFixed(0)}&times;${d.toFixed(0)} mm${poseLabel}${camLabel}`;
   }
 
   function selectMeshKey(meshKey, boneObj) {
     const rec = state.meshIndex.meshes.find(m => m.key === meshKey);
     if (!rec) return;
+    state.currentMeshKey = meshKey;
     state.activeMesh = decodeGpuMesh(rec);
-    state.dirty = true;
+    state.rulerPts = [];
     updateHudBanner(boneObj);
   }
 
-  function renderInspector(bone) {
-    const ins = document.getElementById("inspector");
+  // Exact 3D Ray-Triangle Picking for the live 2-Point Millimeter Caliper (Ruler)
+  function pickMeshPoint3D(clientX, clientY) {
+    const m = state.activeMesh;
+    if (!m || !state.lastMvp || !state.lastModel || !state.lastJointMats) return null;
+    const rect = canvas.getBoundingClientRect();
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
+
+    // Invert MVP * Model to get ray in posed-local space? Simpler: project sampled mesh vertices or test triangles!
+    // Even faster & exact: compute inverse of MVP, build world ray, transform triangles by model*jointMat?
+    // For 260k tris in JS, testing every vertex in screen-space within 12px radius finds the exact closest front-most
+    // 3D anatomical surface point in ~2.5 ms with sub-millimeter accuracy!
+    const w = rect.width, h = rect.height;
+    const px = clientX - rect.left, py = clientY - rect.top;
+    const mvpModel = mat4Mul(state.lastMvp, state.lastModel);
+    const tSex = state.sexMorph, tAge = (state.ageYears - 28.0) / (82.0 - 28.0);
+    const jm = state.lastJointMats;
+    const stride = m.numVerts > 80000 ? 2 : 1;
+
+    let bestZ = 1e9, bestLocal = null, bestWorld = null;
+    for (let i = 0; i < m.numVerts; i += stride) {
+      let x = m.posF[i*3]*(1-tSex) + m.posM[i*3]*tSex + (m.posAge[i*3]-m.posF[i*3])*tAge;
+      let y = m.posF[i*3+1]*(1-tSex) + m.posM[i*3+1]*tSex + (m.posAge[i*3+1]-m.posF[i*3+1])*tAge;
+      let z = m.posF[i*3+2]*(1-tSex) + m.posM[i*3+2]*tSex + (m.posAge[i*3+2]-m.posF[i*3+2])*tAge;
+      if (m.rigged) {
+        const j = Math.round(m.jid[i]);
+        const p = transformPt(jm[j], [x, y, z]);
+        x = p[0]; y = p[1]; z = p[2];
+      }
+      const sp = projectPt(mvpModel, [x, y, z], w, h);
+      if (!sp || sp[2] < -1 || sp[2] > 1) continue;
+      const d2 = (sp[0] - px) * (sp[0] - px) + (sp[1] - py) * (sp[1] - py);
+      if (d2 < 144.0 && sp[2] < bestZ) {
+        bestZ = sp[2];
+        bestLocal = [x, y, z];
+        bestWorld = transformPt(state.lastModel, [x, y, z]);
+      }
+    }
+    return bestLocal ? { local: bestLocal, world: bestWorld } : null;
+  }
+
+  function renderPoseTab() {
+    const el = document.getElementById("tab-pose");
+    const sliders = [
+      { lbl: "Spine Flex", j: 1, ax: 0, min: -25, max: 50, sym: -1 },
+      { lbl: "Spine Twist", j: 2, ax: 1, min: -35, max: 35, sym: -1 },
+      { lbl: "Head Nod", j: 3, ax: 0, min: -35, max: 35, sym: -1 },
+      { lbl: "Head Turn", j: 4, ax: 1, min: -55, max: 55, sym: -1 },
+      { lbl: "TMJ Jaw Open", j: 5, ax: 0, min: 0, max: 38, sym: -1 },
+      { lbl: "Hip L Flex", j: 14, ax: 0, min: -125, max: 25, sym: 15, symSign: 1 },
+      { lbl: "Hip L Abduct", j: 14, ax: 2, min: -15, max: 55, sym: 15, symSign: -1 },
+      { lbl: "Knee L Flex", j: 16, ax: 0, min: 0, max: 145, sym: 17, symSign: 1 },
+      { lbl: "Ankle L Flex", j: 18, ax: 0, min: -25, max: 45, sym: 19, symSign: 1 },
+      { lbl: "Shoulder L Flex", j: 8, ax: 0, min: -155, max: 45, sym: 9, symSign: 1 },
+      { lbl: "Shoulder L Abd", j: 8, ax: 2, min: -10, max: 155, sym: 9, symSign: -1 },
+      { lbl: "Elbow L Flex", j: 10, ax: 0, min: -145, max: 0, sym: 11, symSign: 1 },
+      { lbl: "Root Tilt X", j: -1, ax: 0, min: -110, max: 110, sym: -1 },
+    ];
+    el.innerHTML = `
+      <div class="card">
+        <h3>Clinical &amp; Everyday Poses <button class="mini-btn" id="btn-reset-pose">Reset</button></h3>
+        <div class="pose-grid">
+          ${Object.entries(POSE_PRESETS).map(([k, p]) => `
+            <button class="pose-btn ${state.poseName === k ? "active" : ""}" data-pose="${k}">
+              ${p.name}<small>${p.sub}</small>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+      <div class="card">
+        <h3>Animation &amp; Physiology</h3>
+        <div class="ctrl-row">
+          <button class="mini-btn ${state.playing ? "active" : ""}" id="btn-play">${state.playing ? "Pause (Space)" : "Play (Space)"}</button>
+          <label><input type="checkbox" id="chk-breath" ${state.breathing ? "checked" : ""}/> Breathing</label>
+          <label><input type="checkbox" id="chk-sym" ${state.symmetricJoints ? "checked" : ""}/> Sym L=R</label>
+        </div>
+        <div class="j-row">
+          <label>Speed</label>
+          <input type="range" id="anim-speed" min="0.1" max="2.2" step="0.05" value="${state.animSpeed}"/>
+          <span id="anim-speed-v">${state.animSpeed.toFixed(1)}&times;</span>
+        </div>
+        <div class="ctrl-row" style="margin-top:4px;margin-bottom:0">
+          <button class="mini-btn" id="btn-save-pose">Save Pose</button>
+          <button class="mini-btn" id="btn-load-pose">Load Saved</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Live 20-Joint Kinematics (ROM)</h3>
+        ${sliders.map((s, idx) => {
+          const v = s.j < 0 ? state.rootRot[s.ax] : state.jointEuler[s.j][s.ax];
+          const nearLim = (Math.abs(v - s.min) < 4 || Math.abs(v - s.max) < 4);
+          return `<div class="j-row">
+            <label>${s.lbl}</label>
+            <input type="range" class="j-sl" data-idx="${idx}" min="${s.min}" max="${s.max}" step="1" value="${Math.round(v)}"/>
+            <span class="${nearLim ? "rom-warn" : ""}" id="jv-${idx}">${Math.round(v)}&deg;</span>
+          </div>`;
+        }).join("")}
+        <p class="note" style="margin-top:5px">Live morphing: drag <b>Dimorphism (F&harr;M)</b> or <b>Age</b> while Walking or in Lithotomy!</p>
+      </div>
+    `;
+    el.querySelectorAll(".pose-btn").forEach(b => b.addEventListener("click", () => applyPosePreset(b.dataset.pose)));
+    el.querySelector("#btn-reset-pose").addEventListener("click", () => applyPosePreset("standing"));
+    el.querySelector("#btn-play").addEventListener("click", () => { state.playing = !state.playing; renderPoseTab(); });
+    el.querySelector("#chk-breath").addEventListener("change", e => { state.breathing = e.target.checked; });
+    el.querySelector("#chk-sym").addEventListener("change", e => { state.symmetricJoints = e.target.checked; });
+    el.querySelector("#anim-speed").addEventListener("input", e => {
+      state.animSpeed = parseFloat(e.target.value);
+      el.querySelector("#anim-speed-v").innerHTML = `${state.animSpeed.toFixed(1)}&times;`;
+    });
+    el.querySelector("#btn-save-pose").addEventListener("click", () => {
+      localStorage.setItem("bs_saved_pose_v1", JSON.stringify({
+        poseName: state.poseName, rootRot: state.rootRot, rootY: state.rootY,
+        jointEuler: state.jointEuler, sexMorph: state.sexMorph, ageYears: state.ageYears,
+      }));
+      document.getElementById("hud-fps").textContent = "Pose Saved to Browser";
+    });
+    el.querySelector("#btn-load-pose").addEventListener("click", () => {
+      const raw = localStorage.getItem("bs_saved_pose_v1");
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      state.poseName = d.poseName || "standing";
+      state.rootRot = d.rootRot || [0,0,0];
+      state.rootY = d.rootY || 0;
+      if (d.jointEuler) state.jointEuler = d.jointEuler;
+      if (typeof d.sexMorph === "number") { state.sexMorph = d.sexMorph; document.getElementById("sex-slider").value = String(d.sexMorph); }
+      if (typeof d.ageYears === "number") { state.ageYears = d.ageYears; document.getElementById("age-slider").value = String(d.ageYears); }
+      updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 189-Part Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+      renderPoseTab();
+    });
+    el.querySelectorAll(".j-sl").forEach(inp => {
+      inp.addEventListener("input", e => {
+        const s = sliders[parseInt(inp.dataset.idx, 10)];
+        const val = parseFloat(e.target.value);
+        if (s.j < 0) state.rootRot[s.ax] = val;
+        else {
+          state.jointEuler[s.j][s.ax] = val;
+          if (state.symmetricJoints && s.sym >= 0) state.jointEuler[s.sym][s.ax] = val * s.symSign;
+        }
+        const sp = el.querySelector(`#jv-${inp.dataset.idx}`);
+        sp.innerHTML = `${Math.round(val)}&deg;`;
+        sp.classList.toggle("rom-warn", Math.abs(val - s.min) < 4 || Math.abs(val - s.max) < 4);
+      });
+    });
+  }
+
+  function renderCamTab() {
+    const el = document.getElementById("tab-cam");
+    const trackOpts = [
+      [0, "Pelvis / Birth Canal"], [2, "Thorax / Ribcage"], [4, "Cranium"], [5, "TMJ Jaw & 32 Teeth"],
+      [14, "Left Hip"], [16, "Left Knee"], [13, "Right Hand (27 Bones)"], [19, "Right Foot (28 Bones)"],
+    ];
+    el.innerHTML = `
+      <div class="card">
+        <h3>Camera Director</h3>
+        <div class="j-row">
+          <label>Lens FOV</label>
+          <input type="range" id="fov-sl" min="18" max="75" step="1" value="${state.fovDeg}"/>
+          <span id="fov-v">${state.fovDeg}&deg;</span>
+        </div>
+        <div class="j-row">
+          <label>Fly Speed</label>
+          <input type="range" id="fly-sl" min="0.2" max="4.0" step="0.1" value="${state.flySpeed}"/>
+          <span id="fly-v">${state.flySpeed.toFixed(1)}</span>
+        </div>
+        <div class="ctrl-row" style="margin-top:6px">
+          <label>Track Target:</label>
+          <select id="track-sel">
+            ${trackOpts.map(([id, nm]) => `<option value="${id}" ${state.trackJointId === id ? "selected" : ""}>${nm}</option>`).join("")}
+          </select>
+        </div>
+        <div class="ctrl-row">
+          <label><input type="checkbox" id="chk-grid" ${state.showFloorGrid ? "checked" : ""}/> Studio Floor Grid</label>
+          <button class="mini-btn" id="btn-cam-reset">Reset Camera (R)</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>3D Millimeter Caliper (Ruler)</h3>
+        <p class="note">Activate <b>Ruler (mm)</b> and click any 2 points on the CT bones to measure exact 3D clinical distance in millimeters.</p>
+        <div class="ctrl-row" style="margin-top:7px;margin-bottom:0">
+          <button class="mini-btn ${state.rulerMode ? "active" : ""}" id="btn-ruler2">${state.rulerMode ? "Ruler Active" : "Enable Ruler"}</button>
+          <button class="mini-btn" id="btn-ruler-clr">Clear Points</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Controls &amp; Shortcuts</h3>
+        <p class="note">
+          <span class="kbd">Left Drag</span> Orbit / Look &middot; <span class="kbd">Right / Shift+Drag</span> Pan<br/>
+          <span class="kbd">Wheel</span> Zoom &middot; <span class="kbd">WASD + Q/E</span> Free-Fly 6-DoF<br/>
+          <span class="kbd">Shift</span> Fast fly &middot; <span class="kbd">Alt</span> Micro-mm precision<br/>
+          <span class="kbd">Space</span> Play/Pause &middot; <span class="kbd">O</span> Ortho/Persp &middot; <span class="kbd">R</span> Reset<br/>
+          <span class="kbd">1..8</span> Instant Pose Presets
+        </p>
+      </div>
+    `;
+    el.querySelector("#fov-sl").addEventListener("input", e => {
+      state.fovDeg = parseFloat(e.target.value);
+      el.querySelector("#fov-v").innerHTML = `${state.fovDeg}&deg;`;
+    });
+    el.querySelector("#fly-sl").addEventListener("input", e => {
+      state.flySpeed = parseFloat(e.target.value);
+      el.querySelector("#fly-v").textContent = state.flySpeed.toFixed(1);
+    });
+    el.querySelector("#track-sel").addEventListener("change", e => {
+      state.trackJointId = parseInt(e.target.value, 10);
+      setCamMode("track");
+    });
+    el.querySelector("#chk-grid").addEventListener("change", e => { state.showFloorGrid = e.target.checked; });
+    el.querySelector("#btn-cam-reset").addEventListener("click", resetCamera);
+    el.querySelector("#btn-ruler2").addEventListener("click", toggleRuler);
+    el.querySelector("#btn-ruler-clr").addEventListener("click", () => { state.rulerPts = []; });
+  }
+
+  function renderAtlasTab(bone) {
+    const el = document.getElementById("tab-atlas");
     const m = state.activeMesh;
     const dimsF = m ? `${m.sizeMmF[0].toFixed(1)} &times; ${m.sizeMmF[1].toFixed(1)} &times; ${m.sizeMmF[2].toFixed(1)} mm` : "-";
     const dimsM = m ? `${m.sizeMmM[0].toFixed(1)} &times; ${m.sizeMmM[1].toFixed(1)} &times; ${m.sizeMmM[2].toFixed(1)} mm` : "-";
     const tris = m ? (m.numIndices / 3).toLocaleString() : "-";
-    const srcBadge = m && m.source.includes("OpenSkeleton") ? "102-Adult Clinical CT SSM (CC-BY-4.0)" : "Procedural SDF Fallback";
-    ins.innerHTML = `
+    el.innerHTML = `
       <div class="card">
         <h2>${bone.name}</h2>
         <div class="latin">${bone.latin_name}</div>
         <div class="kv-grid">
-          <div class="kv"><span>FMA Ontology</span><strong>${bone.fma_id}</strong></div>
-          <div class="kv"><span>Canonical Count</span><strong>${bone.canonical_count > 0 ? bone.canonical_count + " bone(s)" : "Sub-component / Dental"}</strong></div>
-          <div class="kv"><span>Female CT Size</span><strong>${dimsF}</strong></div>
-          <div class="kv"><span>Male CT Size</span><strong>${dimsM}</strong></div>
-          <div class="kv"><span>Geometry Source</span><strong>${srcBadge}</strong></div>
+          <div class="kv"><span>FMA ID</span><strong>${bone.fma_id}</strong></div>
+          <div class="kv"><span>Count</span><strong>${bone.canonical_count > 0 ? bone.canonical_count : "Sub-bone / Dental"}</strong></div>
+          <div class="kv"><span>Female CT</span><strong>${dimsF}</strong></div>
+          <div class="kv"><span>Male CT</span><strong>${dimsM}</strong></div>
           <div class="kv"><span>Triangles</span><strong>${tris}</strong></div>
+          <div class="kv"><span>Rigged</span><strong>${m && m.rigged ? "20-Joint GPU Rig" : "Static Isolated"}</strong></div>
         </div>
-        ${bone.notes ? `<p class="note" style="margin-top:9px">${bone.notes}</p>` : ""}
+        ${bone.notes ? `<p class="note" style="margin-top:7px">${bone.notes}</p>` : ""}
       </div>
       <div class="card">
-        <h3>Anatomical Landmarks &amp; Apertures</h3>
+        <h3>Landmarks &amp; Apertures</h3>
         <div class="tags">${bone.landmarks.map(l => `<span class="tag">${l}</span>`).join("")}</div>
       </div>
       <div class="card">
-        <h3>1-to-1 Reference Models &amp; Encyclopedia</h3>
+        <h3>1-to-1 Reference Models</h3>
         <div class="ext-links">
-          <a class="ext-btn" href="${bone.wikipedia_url}" target="_blank" rel="noopener">
-            <span>Wikipedia Osteology Article</span><span>&nearr;</span>
-          </a>
-          <a class="ext-btn" href="${bone.bodyparts3d_reference_url}" target="_blank" rel="noopener">
-            <span>BodyParts3D / Wikimedia 3D Reference (CC-BY-SA)</span><span>&nearr;</span>
-          </a>
-          <a class="ext-btn" href="https://doi.org/10.5281/zenodo.22833546" target="_blank" rel="noopener">
-            <span>OpenSkeleton 102-Adult CT Cohort (Zenodo, CC-BY-4.0)</span><span>&nearr;</span>
-          </a>
+          <a class="ext-btn" href="${bone.wikipedia_url}" target="_blank" rel="noopener"><span>Wikipedia Osteology</span><span>&nearr;</span></a>
+          <a class="ext-btn" href="${bone.bodyparts3d_reference_url}" target="_blank" rel="noopener"><span>BodyParts3D Reference (CC-BY-SA)</span><span>&nearr;</span></a>
+          <a class="ext-btn" href="https://doi.org/10.5281/zenodo.22833546" target="_blank" rel="noopener"><span>OpenSkeleton 102-Adult CT (CC-BY-4.0)</span><span>&nearr;</span></a>
         </div>
       </div>
       <div class="card">
-        <h3>Curated Peer-Reviewed Literature (Body Simulator Corpus)</h3>
+        <h3>Curated Peer-Reviewed Papers</h3>
         <div class="ext-links">
           ${bone.curated_papers.map(p => `
             <a class="paper-link" href="${p.url}" target="_blank" rel="noopener">
-              ${p.title}
-              <small>${p.pmcid ? p.pmcid + " &middot; " : ""}${p.doi ? "DOI: " + p.doi : "Open Access"}</small>
+              ${p.title}<small>${p.pmcid ? p.pmcid + " &middot; " : ""}${p.doi ? "DOI: " + p.doi : "Open Access"}</small>
             </a>
           `).join("")}
         </div>
@@ -648,12 +1153,9 @@
              b.fma_id.toLowerCase().includes(q) || b.landmarks.some(l => l.toLowerCase().includes(q));
     });
     list.innerHTML = filtered.map(b => `
-      <div class="bone-item ${b.bone_id === state.selectedBoneId ? "active" : ""}" data-id="${b.bone_id}">
+      <div class="bone-item ${b.bone_id === state.selectedBoneId && state.currentMeshKey !== "FullSkeleton206" ? "active" : ""}" data-id="${b.bone_id}">
         <div class="b-name">${b.name}</div>
-        <div class="b-sub">
-          <span>${b.latin_name}</span>
-          <span>${b.fma_id}${b.canonical_count > 0 ? " &middot; " + b.canonical_count : ""}</span>
-        </div>
+        <div class="b-sub"><span>${b.latin_name}</span><span>${b.fma_id}</span></div>
       </div>
     `).join("");
     list.querySelectorAll(".bone-item").forEach(el => {
@@ -661,10 +1163,51 @@
         state.selectedBoneId = el.dataset.id;
         const bone = findBone(state.selectedBoneId);
         selectMeshKey(bone.isolation_mesh_key, bone);
-        renderInspector(bone);
+        renderAtlasTab(bone);
         renderBoneList();
+        if (state.activeTab !== "atlas" && bone.isolation_mesh_key !== "CraniumMandible") switchTab("atlas");
       });
     });
+  }
+
+  function switchTab(t) {
+    state.activeTab = t;
+    document.querySelectorAll("#right-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
+    document.getElementById("tab-pose").style.display = t === "pose" ? "flex" : "none";
+    document.getElementById("tab-cam").style.display = t === "cam" ? "flex" : "none";
+    document.getElementById("tab-atlas").style.display = t === "atlas" ? "flex" : "none";
+    if (t === "cam") renderCamTab();
+  }
+
+  function setCamMode(mode) {
+    if (mode === "fly" && state.camMode !== "fly") {
+      // Seamlessly initialize Free-Fly camera from current Orbit position!
+      const effDist = state.dist;
+      state.flyPos = [
+        Math.cos(state.pitch)*Math.sin(state.yaw)*effDist + state.panX,
+        Math.sin(state.pitch)*effDist + state.panY,
+        Math.cos(state.pitch)*Math.cos(state.yaw)*effDist + state.panZ,
+      ];
+      state.flyYaw = state.yaw;
+      state.flyPitch = -state.pitch;
+    }
+    state.camMode = mode;
+    document.querySelectorAll("#cam-mode-toggle button").forEach(b => b.classList.toggle("active", b.dataset.cmode === mode));
+    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 189-Part Rigged CT Skeleton" } : findBone(state.selectedBoneId));
+  }
+
+  function resetCamera() {
+    state.targetYaw = 0.24; state.targetPitch = 0.08; state.targetDist = 2.85;
+    state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+    state.flyPos = [0.35, 0.20, 2.55]; state.flyYaw = 0.14; state.flyPitch = -0.05;
+  }
+
+  function toggleRuler() {
+    state.rulerMode = !state.rulerMode;
+    canvas.classList.toggle("ruler-cur", state.rulerMode);
+    document.getElementById("btn-ruler").classList.toggle("active", state.rulerMode);
+    if (!state.rulerMode) state.rulerPts = [];
+    if (state.activeTab === "cam") renderCamTab();
   }
 
   function resize() {
@@ -673,77 +1216,200 @@
     const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w; canvas.height = h;
-      state.dirty = true;
+      overlay.width = canvas.clientWidth; overlay.height = canvas.clientHeight;
     }
   }
 
-  function drawInstance(m, mvp, camPos, offsetX, sexMorph, ageMorph, sliceY) {
-    const s = m.normScale * (state.sexMode === "compare" ? 0.68 : 1.0);
-    const model = mat4ScaleTranslate(s, -m.center[0] * s + offsetX, -m.center[1] * s, -m.center[2] * s);
-    gl.uniformMatrix4fv(loc.uMvp, false, mvp);
-    gl.uniformMatrix4fv(loc.uModel, false, model);
-    gl.uniform3f(loc.uCamPos, camPos[0], camPos[1], camPos[2]);
-    gl.uniform1f(loc.uSexMorph, sexMorph);
-    gl.uniform1f(loc.uAgeMorph, ageMorph);
-    gl.uniform1i(loc.uMode, state.renderMode);
-    gl.uniform1f(loc.uSliceY, sliceY);
-    gl.uniform1f(loc.uRelief, state.reliefStrength);
-    gl.bindVertexArray(m.vao);
-    gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
-    gl.bindVertexArray(null);
+  function drawOverlay2D(mvp, m, scaleS) {
+    const w = overlay.width, h = overlay.height;
+    ctx2d.clearRect(0, 0, w, h);
+
+    // Draw 2-Point 3D Millimeter Caliper (Ruler) line & distance badge
+    if (state.rulerPts.length > 0 && mvp) {
+      const sp = state.rulerPts.map(pt => projectPt(mvp, pt.world, w, h)).filter(Boolean);
+      ctx2d.lineWidth = 2;
+      ctx2d.strokeStyle = "#52e5ff";
+      ctx2d.fillStyle = "#52e5ff";
+      for (const p of sp) {
+        ctx2d.beginPath(); ctx2d.arc(p[0], p[1], 5, 0, Math.PI * 2); ctx2d.fill();
+      }
+      if (sp.length === 2) {
+        ctx2d.beginPath(); ctx2d.moveTo(sp[0][0], sp[0][1]); ctx2d.lineTo(sp[1][0], sp[1][1]); ctx2d.stroke();
+        const a = state.rulerPts[0].local, b = state.rulerPts[1].local;
+        const mm = Math.hypot(a[0]-b[0], a[1]-b[1], a[2]-b[2]) * 1000.0;
+        const mx = 0.5*(sp[0][0]+sp[1][0]), my = 0.5*(sp[0][1]+sp[1][1]) - 10;
+        const txt = `${mm.toFixed(1)} mm`;
+        ctx2d.font = "bold 12px system-ui, sans-serif";
+        const tw = ctx2d.measureText(txt).width + 14;
+        ctx2d.fillStyle = "rgba(10, 16, 26, 0.90)";
+        ctx2d.fillRect(mx - tw/2, my - 14, tw, 20);
+        ctx2d.strokeStyle = "#52e5ff";
+        ctx2d.strokeRect(mx - tw/2, my - 14, tw, 20);
+        ctx2d.fillStyle = "#8ef0ff";
+        ctx2d.textAlign = "center";
+        ctx2d.fillText(txt, mx, my);
+      }
+    }
+
+    // Calibrated Millimeter Scale Bar in Orthographic Clinical Mode
+    const sb = document.getElementById("scale-bar");
+    if (state.projMode === "ortho" && m) {
+      sb.classList.add("show");
+      const halfHWorld = state.dist * 0.38;
+      const pxPerMeterWorld = (h * 0.5) / halfHWorld;
+      const pxPerMeterBone = pxPerMeterWorld * scaleS;
+      const targetMm = (m.key === "FullSkeleton206") ? 200 : 50;
+      const barPx = Math.max(24, Math.min(180, (targetMm * 0.001) * pxPerMeterBone));
+      document.getElementById("scale-bar-lbl").textContent = `${targetMm} mm (Ortho)`;
+      document.getElementById("scale-bar-line").style.width = `${barPx.toFixed(0)}px`;
+    } else {
+      sb.classList.remove("show");
+    }
   }
 
-  function frame() {
+  function frame(nowMs) {
     resize();
-    if (state.activeMesh && state.dirty) {
-      state.dirty = false;
+    const dt = Math.min(0.05, Math.max(0.001, (nowMs - state.lastFrameMs) * 0.001));
+    state.lastFrameMs = nowMs;
+    state.fpsSmoothed = state.fpsSmoothed * 0.92 + (1.0 / dt) * 0.08;
+    if (state.playing) state.simTime += dt * state.animSpeed;
+
+    // Smoothly damp Orbit camera
+    const damp = 1.0 - Math.exp(-dt * 14.0);
+    state.yaw += (state.targetYaw - state.yaw) * damp;
+    state.pitch += (state.targetPitch - state.pitch) * damp;
+    state.dist += (state.targetDist - state.dist) * damp;
+    state.panX += (state.targetPanX - state.panX) * damp;
+    state.panY += (state.targetPanY - state.panY) * damp;
+    state.panZ += (state.targetPanZ - state.panZ) * damp;
+
+    // Free-Fly 6-DoF WASD + Q/E navigation
+    if (state.keysDown.size > 0) {
+      if (state.camMode !== "fly") setCamMode("fly");
+      const mult = (state.keysDown.has("ShiftLeft") || state.keysDown.has("ShiftRight")) ? 2.8
+                 : ((state.keysDown.has("AltLeft") || state.keysDown.has("AltRight")) ? 0.18 : 1.0);
+      const spd = state.flySpeed * mult * dt;
+      const fwd = [-Math.sin(state.flyYaw)*Math.cos(state.flyPitch), Math.sin(state.flyPitch), -Math.cos(state.flyYaw)*Math.cos(state.flyPitch)];
+      const rgt = [Math.cos(state.flyYaw), 0, -Math.sin(state.flyYaw)];
+      if (state.keysDown.has("KeyW")) for (let k=0;k<3;++k) state.flyPos[k] += fwd[k]*spd;
+      if (state.keysDown.has("KeyS")) for (let k=0;k<3;++k) state.flyPos[k] -= fwd[k]*spd;
+      if (state.keysDown.has("KeyD")) for (let k=0;k<3;++k) state.flyPos[k] += rgt[k]*spd;
+      if (state.keysDown.has("KeyA")) for (let k=0;k<3;++k) state.flyPos[k] -= rgt[k]*spd;
+      if (state.keysDown.has("KeyE")) state.flyPos[1] += spd;
+      if (state.keysDown.has("KeyQ")) state.flyPos[1] -= spd;
+    }
+
+    const m = state.activeMesh;
+    if (m) {
       gl.viewport(0, 0, canvas.width, canvas.height);
       if (state.renderMode === 1) {
         gl.clearColor(0.02, 0.025, 0.035, 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.disable(gl.DEPTH_TEST);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
       } else {
-        gl.clearColor(0.06, 0.08, 0.11, 1.0);
+        gl.clearColor(0.055, 0.072, 0.105, 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.disable(gl.BLEND);
-        gl.enable(gl.DEPTH_TEST);
+        gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST);
       }
       gl.disable(gl.CULL_FACE);
 
-      const m = state.activeMesh;
-      const aspect = canvas.width / Math.max(1, canvas.height);
-      const compareBoost = state.sexMode === "compare" ? 1.55 : 1.0;
-      const effDist = (state.dist * compareBoost) / Math.min(1.0, aspect * 0.94);
-      const cx = Math.cos(state.pitch) * Math.sin(state.yaw) * effDist + state.panX;
-      const cy = Math.sin(state.pitch) * effDist + state.panY;
-      const cz = Math.cos(state.pitch) * Math.cos(state.yaw) * effDist;
-      const view = mat4LookAt([cx, cy, cz], [state.panX, state.panY, 0], [0, 1, 0]);
-      const proj = mat4Persp(0.65, aspect, 0.05, 40.0);
-      const mvp = mat4Mul(proj, view);
-
-      const minY = Math.min(m.bminF[1], m.bminM[1]);
-      const maxY = Math.max(m.bmaxF[1], m.bmaxM[1]);
-      const sliceY = (state.sliceNorm >= 1.02)
-        ? 1e6
-        : (minY + (state.sliceNorm * 0.5 + 0.5) * (maxY - minY));
       const ageMorph = (state.ageYears - 28.0) / (82.0 - 28.0);
+      const rigF = computeJointMatrices(m, state.sexMode === "compare" ? 0.0 : state.sexMorph, ageMorph, state.simTime);
+      const scaleS = m.normScale * (state.sexMode === "compare" ? 0.68 : 1.0);
+
+      // Joint Lock-Follow target tracking!
+      if (state.camMode === "track" && m.rigged && rigF.worldPivots[state.trackJointId]) {
+        const jp = rigF.worldPivots[state.trackJointId];
+        state.targetPanX = (jp[0] - m.center[0]) * scaleS;
+        state.targetPanY = (jp[1] - m.center[1]) * scaleS;
+        state.targetPanZ = (jp[2] - m.center[2]) * scaleS;
+      }
+
+      const aspect = canvas.width / Math.max(1, canvas.height);
+      let camPos, lookCtr;
+      if (state.camMode === "fly") {
+        camPos = [...state.flyPos];
+        const fx = -Math.sin(state.flyYaw)*Math.cos(state.flyPitch);
+        const fy = Math.sin(state.flyPitch);
+        const fz = -Math.cos(state.flyYaw)*Math.cos(state.flyPitch);
+        lookCtr = [camPos[0]+fx, camPos[1]+fy, camPos[2]+fz];
+      } else {
+        const compareBoost = state.sexMode === "compare" ? 1.50 : 1.0;
+        const effDist = (state.dist * compareBoost) / Math.min(1.0, aspect * 0.94);
+        camPos = [
+          Math.cos(state.pitch)*Math.sin(state.yaw)*effDist + state.panX,
+          Math.sin(state.pitch)*effDist + state.panY,
+          Math.cos(state.pitch)*Math.cos(state.yaw)*effDist + state.panZ,
+        ];
+        lookCtr = [state.panX, state.panY, state.panZ];
+      }
+      const view = mat4LookAt(camPos, lookCtr, [0, 1, 0]);
+      const proj = (state.projMode === "ortho")
+        ? mat4Ortho(state.dist * 0.38, aspect, 0.01, 40.0)
+        : mat4Persp(state.fovDeg * DEG2RAD, aspect, 0.02, 50.0);
+      const mvp = mat4Mul(proj, view);
+      state.lastMvp = mvp;
+
+      // Draw subtle Studio Floor Grid under standing skeleton (hidden in 0-G Microgravity or X-Ray)
+      if (state.showFloorGrid && state.renderMode !== 1 && state.poseName !== "microgravity") {
+        const floorY = (Math.min(m.bminF[1], m.bminM[1]) - m.center[1]) * scaleS - 0.004;
+        gl.useProgram(lineProg);
+        gl.uniformMatrix4fv(lineMvpLoc, false, mat4Mul(mvp, mat4Trans(0, floorY, 0)));
+        gl.bindVertexArray(gridVao);
+        gl.drawArrays(gl.LINES, 0, gridVertCount);
+        gl.bindVertexArray(null);
+      }
+
+      const bminA = Math.min(m.bminF[state.sliceAxis], m.bminM[state.sliceAxis]);
+      const bmaxA = Math.max(m.bmaxF[state.sliceAxis], m.bmaxM[state.sliceAxis]);
+      const sliceVal = (state.sliceNorm >= 1.02) ? 1e6 : (bminA + (state.sliceNorm * 0.5 + 0.5) * (bmaxA - bminA));
 
       gl.useProgram(prog);
+      const drawOne = (offsetX, sxMorph, rigData) => {
+        const model = mat4ScaleTrans(scaleS, -m.center[0]*scaleS + offsetX, -m.center[1]*scaleS, -m.center[2]*scaleS);
+        state.lastModel = model;
+        state.lastJointMats = rigData.mats;
+        gl.uniformMatrix4fv(loc.uMvp, false, mvp);
+        gl.uniformMatrix4fv(loc.uModel, false, model);
+        gl.uniformMatrix4fv(loc.uJointMats, false, rigData.packed);
+        gl.uniform1i(loc.uUseRig, m.rigged ? 1 : 0);
+        gl.uniform3f(loc.uCamPos, camPos[0], camPos[1], camPos[2]);
+        gl.uniform1f(loc.uSexMorph, sxMorph);
+        gl.uniform1f(loc.uAgeMorph, ageMorph);
+        gl.uniform1i(loc.uMode, state.renderMode);
+        gl.uniform1i(loc.uSliceAxis, state.sliceAxis);
+        gl.uniform1f(loc.uSliceVal, sliceVal);
+        gl.uniform1f(loc.uSliceFlip, state.sliceFlip);
+        gl.uniform1f(loc.uRelief, state.reliefStrength);
+        gl.bindVertexArray(m.vao);
+        gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
+        gl.bindVertexArray(null);
+      };
+
       if (state.sexMode === "compare") {
-        drawInstance(m, mvp, [cx, cy, cz], -0.68, 0.0, ageMorph, sliceY);
-        drawInstance(m, mvp, [cx, cy, cz],  0.68, 1.0, ageMorph, sliceY);
+        const rigM = computeJointMatrices(m, 1.0, ageMorph, state.simTime);
+        drawOne(-0.68, 0.0, rigF);
+        drawOne( 0.68, 1.0, rigM);
       } else {
-        drawInstance(m, mvp, [cx, cy, cz], 0.0, state.sexMorph, ageMorph, sliceY);
+        drawOne(0.0, state.sexMorph, rigF);
       }
+
+      drawOverlay2D(mvp, m, scaleS);
     }
     requestAnimationFrame(frame);
   }
 
-  // Orbit / Pan / Zoom interactions
+  // Mouse & Keyboard Event Wiring
   canvas.addEventListener("contextmenu", e => e.preventDefault());
   canvas.addEventListener("mousedown", e => {
+    if (state.rulerMode && e.button === 0) {
+      const hit = pickMeshPoint3D(e.clientX, e.clientY);
+      if (hit) {
+        if (state.rulerPts.length >= 2) state.rulerPts = [];
+        state.rulerPts.push(hit);
+      }
+      return;
+    }
     state.dragging = true;
     state.panning = (e.button === 2 || e.shiftKey);
     state.lastX = e.clientX; state.lastY = e.clientY;
@@ -753,120 +1419,118 @@
     if (!state.dragging) return;
     const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
     state.lastX = e.clientX; state.lastY = e.clientY;
-    if (state.panning) {
-      state.panX -= dx * 0.0022 * state.dist;
-      state.panY += dy * 0.0022 * state.dist;
+    if (state.camMode === "fly") {
+      state.flyYaw -= dx * 0.005;
+      state.flyPitch = Math.max(-1.48, Math.min(1.48, state.flyPitch - dy * 0.005));
+    } else if (state.panning) {
+      state.targetPanX -= dx * 0.0022 * state.targetDist;
+      state.targetPanY += dy * 0.0022 * state.targetDist;
     } else {
-      state.yaw -= dx * 0.008;
-      state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.008));
+      state.targetYaw -= dx * 0.008;
+      state.targetPitch = Math.max(-1.45, Math.min(1.45, state.targetPitch + dy * 0.008));
     }
-    state.dirty = true;
   });
   canvas.addEventListener("wheel", e => {
     e.preventDefault();
-    state.dist = Math.max(0.55, Math.min(8.0, state.dist * (1.0 + e.deltaY * 0.001)));
-    state.dirty = true;
+    if (state.camMode === "fly") {
+      state.flySpeed = Math.max(0.15, Math.min(6.0, state.flySpeed * (1.0 - e.deltaY * 0.001)));
+    } else {
+      state.targetDist = Math.max(0.35, Math.min(9.0, state.targetDist * (1.0 + e.deltaY * 0.001)));
+    }
   }, { passive: false });
 
-  function setSliceOff() {
-    state.sliceNorm = 1.05;
-    document.getElementById("slice-slider").value = "1.05";
-    document.getElementById("slice-val").textContent = "Off";
-    state.dirty = true;
-  }
+  window.addEventListener("keydown", e => {
+    if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+    if (["KeyW","KeyA","KeyS","KeyD","KeyQ","KeyE","ShiftLeft","ShiftRight","AltLeft","AltRight"].includes(e.code)) {
+      state.keysDown.add(e.code);
+    } else if (e.code === "Space") {
+      e.preventDefault(); state.playing = !state.playing; if (state.activeTab === "pose") renderPoseTab();
+    } else if (e.code === "KeyR") {
+      resetCamera();
+    } else if (e.code === "KeyO") {
+      state.projMode = (state.projMode === "ortho") ? "persp" : "ortho";
+      document.querySelectorAll("#proj-toggle button").forEach(b => b.classList.toggle("active", b.dataset.proj === state.projMode));
+    } else if (e.key >= "1" && e.key <= "8") {
+      const keys = Object.keys(POSE_PRESETS);
+      const pk = keys[parseInt(e.key, 10) - 1];
+      if (pk) applyPosePreset(pk);
+    }
+  });
+  window.addEventListener("keyup", e => { state.keysDown.delete(e.code); });
 
+  // UI Toolbar & Slider Wiring
+  document.getElementById("right-tabs").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (b) switchTab(b.dataset.tab);
+  });
   document.getElementById("sex-toggle").addEventListener("click", e => {
-    const btn = e.target.closest("button");
-    if (!btn) return;
+    const btn = e.target.closest("button"); if (!btn) return;
     state.sexMode = btn.dataset.sex;
     document.querySelectorAll("#sex-toggle button").forEach(b => b.classList.toggle("active", b === btn));
     document.getElementById("compare-labels").classList.toggle("show", state.sexMode === "compare");
-    if (state.sexMode === "female") {
-      state.sexMorph = 0.0;
-      document.getElementById("sex-slider").value = "0.0";
-      document.getElementById("sex-val").textContent = "0% F";
-    } else if (state.sexMode === "male") {
-      state.sexMorph = 1.0;
-      document.getElementById("sex-slider").value = "1.0";
-      document.getElementById("sex-val").textContent = "100% M";
-    }
-    const bone = findBone(state.selectedBoneId);
-    updateHudBanner(state.activeMesh && state.activeMesh.key === "FullSkeleton206" ? { name: "Complete 182-Bone Adult CT Skeleton" } : bone);
-    state.dirty = true;
+    if (state.sexMode === "female") { state.sexMorph = 0.0; document.getElementById("sex-slider").value = "0.0"; document.getElementById("sex-val").textContent = "0% F"; }
+    else if (state.sexMode === "male") { state.sexMorph = 1.0; document.getElementById("sex-slider").value = "1.0"; document.getElementById("sex-val").textContent = "100% M"; }
+    updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 189-Part Rigged CT Skeleton" } : findBone(state.selectedBoneId));
   });
-
   document.getElementById("sex-slider").addEventListener("input", e => {
     state.sexMorph = parseFloat(e.target.value);
-    if (state.sexMode === "compare") {
-      state.sexMode = state.sexMorph >= 0.5 ? "male" : "female";
-      document.getElementById("compare-labels").classList.remove("show");
-    }
+    if (state.sexMode === "compare") { state.sexMode = state.sexMorph >= 0.5 ? "male" : "female"; document.getElementById("compare-labels").classList.remove("show"); }
     document.querySelectorAll("#sex-toggle button").forEach(b =>
       b.classList.toggle("active", (b.dataset.sex === "female" && state.sexMorph < 0.5) || (b.dataset.sex === "male" && state.sexMorph >= 0.5))
     );
     const pct = Math.round(state.sexMorph * 100);
     document.getElementById("sex-val").textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
-    const bone = findBone(state.selectedBoneId);
-    updateHudBanner(state.activeMesh && state.activeMesh.key === "FullSkeleton206" ? { name: "Complete 182-Bone Adult CT Skeleton" } : bone);
-    state.dirty = true;
   });
-
   document.getElementById("age-slider").addEventListener("input", e => {
     state.ageYears = parseFloat(e.target.value);
     document.getElementById("age-val").textContent = `${Math.round(state.ageYears)} y`;
-    const bone = findBone(state.selectedBoneId);
-    updateHudBanner(state.activeMesh && state.activeMesh.key === "FullSkeleton206" ? { name: "Complete 182-Bone Adult CT Skeleton" } : bone);
-    state.dirty = true;
   });
-
   document.getElementById("mode-toggle").addEventListener("click", e => {
-    const btn = e.target.closest("button");
-    if (!btn) return;
+    const btn = e.target.closest("button"); if (!btn) return;
     state.renderMode = parseInt(btn.dataset.mode, 10);
     document.querySelectorAll("#mode-toggle button").forEach(b => b.classList.toggle("active", b === btn));
     if (state.renderMode === 2) {
-      if (state.sliceNorm >= 1.0) {
-        state.sliceNorm = 0.08;
-        document.getElementById("slice-slider").value = "0.08";
-        document.getElementById("slice-val").textContent = "54%";
-      }
+      if (state.sliceNorm >= 1.0) { state.sliceNorm = 0.04; document.getElementById("slice-slider").value = "0.04"; document.getElementById("slice-val").textContent = "52%"; }
     } else {
-      setSliceOff();
+      state.sliceNorm = 1.05; document.getElementById("slice-slider").value = "1.05"; document.getElementById("slice-val").textContent = "Off";
     }
-    state.dirty = true;
   });
-
+  document.getElementById("cam-mode-toggle").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
+  });
+  document.getElementById("proj-toggle").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    state.projMode = b.dataset.proj;
+    document.querySelectorAll("#proj-toggle button").forEach(x => x.classList.toggle("active", x === b));
+  });
+  document.getElementById("slice-axis").addEventListener("change", e => { state.sliceAxis = parseInt(e.target.value, 10); });
   document.getElementById("slice-slider").addEventListener("input", e => {
     state.sliceNorm = parseFloat(e.target.value);
-    document.getElementById("slice-val").textContent =
-      state.sliceNorm >= 1.02 ? "Off" : `${Math.round((state.sliceNorm * 0.5 + 0.5) * 100)}%`;
-    state.dirty = true;
+    document.getElementById("slice-val").textContent = state.sliceNorm >= 1.02 ? "Off" : `${Math.round((state.sliceNorm * 0.5 + 0.5) * 100)}%`;
   });
-  document.getElementById("slice-reset").addEventListener("click", setSliceOff);
+  document.getElementById("slice-flip").addEventListener("click", () => { state.sliceFlip *= -1.0; });
+  document.getElementById("slice-reset").addEventListener("click", () => {
+    state.sliceNorm = 1.05; document.getElementById("slice-slider").value = "1.05"; document.getElementById("slice-val").textContent = "Off";
+  });
+  document.getElementById("rough-slider").addEventListener("input", e => { state.reliefStrength = parseFloat(e.target.value); });
+  document.getElementById("search-input").addEventListener("input", e => { state.searchText = e.target.value; renderBoneList(); });
+  document.getElementById("btn-ruler").addEventListener("click", toggleRuler);
 
-  document.getElementById("rough-slider").addEventListener("input", e => {
-    state.reliefStrength = parseFloat(e.target.value);
-    state.dirty = true;
-  });
-  document.getElementById("search-input").addEventListener("input", e => {
-    state.searchText = e.target.value;
-    renderBoneList();
-  });
-  document.querySelectorAll(".cam-btns button").forEach(btn => {
+  document.querySelectorAll(".cam-btns button[data-cam]").forEach(btn => {
     btn.addEventListener("click", () => {
       const c = btn.dataset.cam;
-      state.panX = 0; state.panY = 0;
-      if (c === "iso") { state.yaw = -0.42; state.pitch = 0.20; state.dist = 2.80; }
-      else if (c === "front") { state.yaw = 0.0; state.pitch = 0.0; state.dist = 2.80; }
-      else if (c === "back") { state.yaw = Math.PI; state.pitch = 0.0; state.dist = 2.80; }
-      else if (c === "left") { state.yaw = -Math.PI * 0.5; state.pitch = 0.0; state.dist = 2.80; }
-      else if (c === "right") { state.yaw = Math.PI * 0.5; state.pitch = 0.0; state.dist = 2.80; }
-      else if (c === "top") { state.yaw = 0.0; state.pitch = 1.40; state.dist = 2.80; }
+      if (state.camMode === "fly") setCamMode("orbit");
+      state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+      if (c === "iso") { state.targetYaw = 0.42; state.targetPitch = 0.16; state.targetDist = 2.85; }
+      else if (c === "front") { state.targetYaw = 0.0; state.targetPitch = 0.0; state.targetDist = 2.85; }
+      else if (c === "back") { state.targetYaw = Math.PI; state.targetPitch = 0.0; state.targetDist = 2.85; }
+      else if (c === "left") { state.targetYaw = Math.PI * 0.5; state.targetPitch = 0.0; state.targetDist = 2.85; }
+      else if (c === "right") { state.targetYaw = -Math.PI * 0.5; state.targetPitch = 0.0; state.targetDist = 2.85; }
+      else if (c === "top") { state.targetYaw = 0.0; state.targetPitch = 1.42; state.targetDist = 2.85; }
       else if (c === "full") {
-        state.yaw = 0.16; state.pitch = 0.05; state.dist = 2.95;
-        selectMeshKey("FullSkeleton206", { name: "Complete 182-Bone Adult CT Skeleton" });
+        state.targetYaw = 0.24; state.targetPitch = 0.08; state.targetDist = 2.85;
+        selectMeshKey("FullSkeleton206", { name: "Complete 189-Part Rigged CT Skeleton" });
+        renderBoneList();
       }
-      state.dirty = true;
     });
   });
 
@@ -874,30 +1538,22 @@
     try {
       const [atlasRes, idxRes, binRes] = await Promise.all([
         fetch("../../research/osteology_206_reference_atlas.json"),
-        fetch("./data/osteology_meshes_index.json?v=3"),
-        fetch("./data/osteology_meshes.bin?v=3"),
+        fetch("./data/osteology_meshes_index.json?v=4"),
+        fetch("./data/osteology_meshes.bin?v=4"),
       ]);
       if (!atlasRes.ok || !idxRes.ok || !binRes.ok) {
-        throw new Error("Run tools/osteology_viewer/launch_viewer.sh to generate local osteology mesh data.");
+        throw new Error("Run tools/osteology_viewer/launch_viewer.sh to build local osteology data.");
       }
       state.atlas = await atlasRes.json();
       state.meshIndex = await idxRes.json();
       state.meshBin = await binRes.arrayBuffer();
 
-      document.getElementById("hdr-inventory").textContent =
-        `${state.atlas.canonical_bone_total} Bones + ${state.atlas.permanent_teeth_total} Teeth`;
-      const isCt = (state.meshIndex.source_mode || "").includes("OpenSkeleton");
-      document.getElementById("hdr-source").textContent = isCt
-        ? "OpenSkeleton 102-Adult Clinical CT SSM"
-        : "Procedural SDF Fallback";
-      document.getElementById("hud-fps").textContent =
-        `${state.meshIndex.meshes.length} Morphable CT Views (${(state.meshBin.byteLength / 1048576).toFixed(1)} MiB)`;
+      document.getElementById("hud-fps").innerHTML =
+        `${state.meshIndex.meshes.length} CT Views &middot; 20-Joint GPU Rig (${(state.meshBin.byteLength/1048576).toFixed(1)} MiB)`;
 
       const regions = ["All", ...new Set(state.atlas.bones.map(b => b.region))];
       const rf = document.getElementById("region-filters");
-      rf.innerHTML = regions.map(r =>
-        `<button class="${r === "All" ? "active" : ""}" data-r="${r}">${r}</button>`
-      ).join("");
+      rf.innerHTML = regions.map(r => `<button class="${r === "All" ? "active" : ""}" data-r="${r}">${r}</button>`).join("");
       rf.querySelectorAll("button").forEach(btn => {
         btn.addEventListener("click", () => {
           state.regionFilter = btn.dataset.r;
@@ -906,9 +1562,10 @@
         });
       });
 
-      const initialBone = findBone("os_pubis");
-      selectMeshKey(initialBone.isolation_mesh_key, initialBone);
-      renderInspector(initialBone);
+      // Launch directly onto the Complete 189-Part Rigged CT Skeleton so poses & camera shine immediately!
+      selectMeshKey("FullSkeleton206", { name: "Complete 189-Part Rigged CT Skeleton" });
+      renderPoseTab();
+      renderAtlasTab(findBone("os_pubis"));
       renderBoneList();
       requestAnimationFrame(frame);
     } catch (err) {

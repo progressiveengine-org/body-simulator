@@ -770,8 +770,10 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       add_named("Head"); add_named("Jaw");
       const auto* hd = find_part("Head");
       const auto* jw = find_part("Jaw");
-      auto teeth = build_ct_anchored_teeth(hd, jw, genome, true, true);
-      if (!teeth.indices.empty()) skel.parts.push_back(std::move(teeth));
+      auto upper_t = build_ct_anchored_teeth(hd, jw, genome, true, false);
+      auto lower_t = build_ct_anchored_teeth(hd, jw, genome, false, true);
+      if (!upper_t.indices.empty()) skel.parts.push_back(std::move(upper_t));
+      if (!lower_t.indices.empty()) skel.parts.push_back(std::move(lower_t));
       break;
     }
     case BoneIsolationTarget::Mandible: {
@@ -842,7 +844,8 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     };
     std::vector<ProceduralBoneMesh> extras;
     if (const auto* hd = get_p("Head"); const auto* jw = get_p("Jaw")) {
-      extras.push_back(build_ct_anchored_teeth(hd, jw, genome, true, true));
+      extras.push_back(build_ct_anchored_teeth(hd, jw, genome, true, false));
+      extras.push_back(build_ct_anchored_teeth(hd, jw, genome, false, true));
     }
     extras.push_back(build_ct_anchored_costal_cartilages(bmap, genome));
     extras.push_back(build_ct_anchored_intervertebral_discs(bmap, genome));
