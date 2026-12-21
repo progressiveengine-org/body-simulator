@@ -33,6 +33,7 @@ Body Simulator must **never break or strip** Progressive Engine features used by
 | `pe_platform` | SDL3/EGL/GLES3, Web/WASM, pthreads, Canvas 2D, gzip, WebSocket | Reused as-is |
 | `pe_engine` | Scene graph, PBR, MRT, renderFullscreen, raycasting, float/half-float textures | Extended non-breaking |
 | `pe_rhi_webgpu` *(new, optional)* | Modern compute + storage buffer RHI (WebGPU in browser, Dawn/wgpu native) while keeping WebGL2/GLES3 fallback | Additive, default falls back to GLES3/WebGL2 |
+| `pe_gi` *(new, QuasiRay-derived MIT->AGPL)* | Hybrid raster-visibility + WGSL compute BVH ray tracing, mesh-bound Gaussian Surfel GI cache, photon-splatted caustics, SVGF temporal/spatial denoiser & TSR upscaling — upgraded in C++26 with TLAS/BLAS GPU refit & barycentric surfels for deforming bodies/crowds | Additive on `pe_rhi_webgpu`; benefits DriveSim & Body Simulator alike |
 | `pe_physics` *(new)* | Stiff-body + joints, XPBD soft solids, hyperelastic FEM, Cosserat rod strands, cloth, parametric gravity `g` (native `0-G`) | Additive, reusable for vehicles/fluid/hair |
 | `pe_hair` *(new, FOSS)* | Strand-based hair simulation (Cosserat rods + guide/child LOD + Marschner/Chiang dual-scattering shading + deep-opacity/OIT), targeting superior fidelity to HairWorks | Additive |
 | `pe_subsurface` *(new)* | Multi-layer biological SSS (epidermis/dermis/subcutaneous), translucency, micro-normal skin | Additive PBR extensions |

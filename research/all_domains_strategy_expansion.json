@@ -1,0 +1,389 @@
+[
+  {
+    "canonical_textbooks_or_datasets": [
+      "BodyParts3D / Anatomography (DBCLS) - Open-access CC-BY-SA 3D adult human bone and organ surface meshes mapped to FMA IDs",
+      "Foundational Model of Anatomy (FMA) and Uberon Ontology - Open-access anatomical ontologies covering all 206 adult bones, foramina, and permanent teeth",
+      "New Mexico Decedent Image Database (NMDID) - Open-access (registration and data use agreement required) whole-body postmortem CT repository covering adult ages 18-95 years",
+      "TotalSegmentator and SICAS / Virtual Skeleton Database (VSD) - Open-access annotated adult skeletal CT segmentation datasets and bone statistical shape models",
+      "Standring S. (Ed.), Gray's Anatomy: The Anatomical Basis of Clinical Practice (42nd ed., Elsevier) - Canonical osteology, cranial foramina, and dental reference textbook (paywalled)",
+      "White T.D., Black M.T., Folkens P.A., Human Osteology (3rd ed., Academic Press) and Buikstra J.E., Ubelaker D.H., Standards for Data Collection from Human Skeletal Remains (paywalled)"
+    ],
+    "domain_id": "D01",
+    "high_yield_queries": [
+      "(\"statistical shape model\" OR \"parametric skeleton\" OR \"3D bone atlas\") AND (\"adult human\" OR \"whole body\") AND (CT OR morphometry) NOT (pediatric OR child OR adolescent OR fetal)",
+      "(\"pelvic inlet\" OR \"pelvic outlet\" OR \"obturator foramen\" OR \"greater sciatic\" OR \"subpubic angle\") AND (morphometry OR \"three-dimensional\" OR CT) AND (adult OR elderly) NOT (pediatric OR child OR animal)",
+      "(\"cranial foramina\" OR \"foramen magnum\" OR \"jugular foramen\" OR \"foramen ovale\" OR \"optic canal\" OR \"carotid canal\") AND (morphometry OR diameter OR area) AND adult NOT (pediatric OR congenital OR tumor)",
+      "(\"vertebral morphometry\" OR \"pedicle width\" OR \"spinal canal diameter\" OR \"vertebral body height\") AND (cervical OR thoracic OR lumbar OR sacrum) AND (CT OR \"statistical shape model\") AND adult NOT (pediatric OR adolescent)",
+      "(\"permanent teeth\" OR \"dental morphometry\" OR \"crown dimensions\" OR \"root length\" OR \"gingival thickness\" OR \"alveolar bone\") AND (CBCT OR \"micro-CT\") AND adult NOT (deciduous OR pediatric OR child)",
+      "(\"cortical thickness\" OR \"trabecular\" OR \"bone remodeling\" OR \"bone mineral density\") AND (\"age-related\" OR aging OR elderly) AND (femur OR vertebra OR pelvis OR cranium) NOT (pediatric OR mouse OR rat)",
+      "(\"BodyParts3D\" OR \"New Mexico Decedent Image Database\" OR \"Virtual Skeleton Database\" OR \"TotalSegmentator\") AND (skeleton OR osteology OR bone OR mesh) AND adult"
+    ],
+    "key_numeric_parameters_needed": [
+      "Segmental bone linear dimensions (length, diaphyseal outer and cortical inner diameters, epiphyseal widths in mm) and landmark coordinates for all 206 adult bones stratified by sex and age 18-95 years",
+      "Pelvic aperture and foramen metrics: obstetric conjugate, transverse inlet, bispinous midpelvic, and anteroposterior/transverse outlet diameters (mm), obturator and sciatic foramen axes (mm), and subpubic angle (deg)",
+      "Cranial base and facial foramina morphometry: major and minor diameters (mm), cross-sectional area (mm2), canal length (mm), and 3D orientation angles (deg) for foramen magnum, jugular, ovale, rotundum, spinosum, carotid, and optic canals",
+      "Vertebral morphometry across C1-L5 and S1: anterior/middle/posterior body heights (mm), endplate width and depth (mm), pedicle width/height (mm) and transverse angle (deg), spinal canal diameters (mm), and thoracic kyphosis/lumbar lordosis angles (deg)",
+      "Adult dentition (32 permanent teeth) and gingiva morphometry: mesiodistal and buccolingual crown widths (mm), crown height (mm), root length (mm), pulp chamber volume (mm3), periodontal ligament width (mm), and gingival thickness and keratinized width (mm)",
+      "Age-related skeletal remodeling parameters (ages 18-95 years): cortical thickness (mm), volumetric bone mineral density vBMD (mg HA/cm3), trabecular bone volume fraction BV/TV (percent), trabecular thickness (micrometers), and cortical porosity (percent)",
+      "Adult bone density and mass constants: apparent wet and dry cortical/trabecular bone density (g/cm3), total skeletal mass (kg) by age and sex, and regional Hounsfield unit ranges (HU) for CT-derived mesh parameterization"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "ANSUR II (2012 Anthropometric Survey of U.S. Army Personnel) - Open Dataset",
+      "NHANES (National Health and Nutrition Examination Survey, CDC/NCHS) Body Measures and DXA Datasets - Open Dataset",
+      "NCD-RisC (NCD Risk Factor Collaboration) Adult Height, Weight, and BMI Pooled Datasets - Open Dataset",
+      "CAESAR (Civilian American and European Surface Anthropometry Resource) 3D Scan Dataset - Licensed Dataset (Paywalled)",
+      "Uberon Multi-Species Anatomy Ontology and Foundational Model of Anatomy (FMA) - Open Ontologies",
+      "Human Body Composition (Heymsfield et al., Human Kinetics) - Reference Textbook (Likely Paywalled)"
+    ],
+    "domain_id": "D02",
+    "high_yield_queries": [
+      "(\"ANSUR II\" OR \"CAESAR\" OR \"SizeUSA\") AND (\"anthropometry\" OR \"body shape\" OR \"3D body scan\") AND (\"adult\" NOT \"pediatric\" NOT \"child\") AND (\"principal component\" OR \"percentile\" OR \"covariance\")",
+      "(\"NHANES\") AND (\"DXA\" OR \"dual-energy X-ray absorptiometry\") AND (\"appendicular lean mass\" OR \"visceral adipose\" OR \"subcutaneous fat\" OR \"regional fat\") AND (\"adult\" OR \"elderly\") NOT (\"pediatric\" OR \"adolescent\")",
+      "(\"anthropometry\" OR \"somatotype\" OR \"Cormic index\" OR \"limb proportion\") AND (\"Nordic\" OR \"Baltic\" OR \"Celtic\" OR \"indigenous\" OR \"NCD-RisC\" OR \"population variation\") AND (\"adult\" NOT \"child\" NOT \"adolescent\")",
+      "(\"skin pigmentation\" OR \"melanin\" OR \"melanosome volume fraction\") AND (\"spectrophotometry\" OR \"CIELAB\" OR \"individual typology angle\" OR \"reflectance\" OR \"eumelanin\") AND (\"epidermis\" OR \"Fitzpatrick\" OR \"population variation\") AND \"adult\"",
+      "(\"hair follicle density\" OR \"follicular unit\" OR \"terminal hair\") AND (\"phototrichogram\" OR \"histomorphometry\" OR \"shaft diameter\" OR \"ellipticity\") AND (\"ancestry\" OR \"ethnicity\" OR \"scalp\" OR \"body hair\") AND \"adult\"",
+      "(\"subcutaneous adipose tissue thickness\" OR \"epidermal thickness\" OR \"dermal thickness\") AND (\"ultrasound\" OR \"MRI\" OR \"optical coherence tomography\") AND (\"anatomical site\" OR \"regional\") AND (\"adult\" OR \"aging\") NOT \"pediatric\"",
+      "(\"skeletal muscle volume\" OR \"cross-sectional area\" OR \"lean body mass\") AND (\"MRI\" OR \"CT\" OR \"whole-body\") AND (\"age\" OR \"sex differences\" OR \"sarcopenia\") AND (\"adult\" NOT \"pediatric\")"
+    ],
+    "key_numeric_parameters_needed": [
+      "Standing stature, sitting height, biacromial breadth, and waist/hip/thigh circumferences by sex, adult age decade (18-95 years), and population group (cm, mm, kg)",
+      "Cormic index (sitting height to stature ratio, dimensionless) and brachial/crural limb segment length ratios across Nordic, Baltic, Celtic, indigenous, and global adult populations (dimensionless, cm)",
+      "Regional DXA/MRI body composition: appendicular skeletal muscle mass index (kg/m^2), android/gynoid/trunk fat mass fraction (%), and visceral vs. subcutaneous adipose tissue volume (L, cm^3)",
+      "Anatomical site-specific skin layer thicknesses (stratum corneum, viable epidermis, dermis) and subcutaneous adipose tissue thickness across BMI, sex, and adult age (micrometer, mm)",
+      "Epidermal melanosome volume fraction (%), melanin concentration (mg/mL), eumelanin-to-pheomelanin ratio (dimensionless), and CIELAB L*, a*, b* with Individual Typology Angle (degrees)",
+      "Anatomical site-specific hair follicle density (follicles/cm^2), follicular unit density (units/cm^2), terminal-to-vellus ratio (dimensionless), shaft diameter (micrometer), and cross-sectional ellipticity (dimensionless) across ancestry groups",
+      "Adult lifespan anthropometric and tissue trajectories (ages 18-95 years): stature loss rate (cm/decade), skeletal muscle mass change (%/decade), and regional fat redistribution slopes (%/decade)"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "Biomechanics of Living Organs: Hyperelastic Constitutive Laws for Finite Element Modeling (Payan and Ohayon, Academic Press, 2017) [likely paywalled]",
+      "Nonlinear Solid Mechanics: A Continuum Approach for Engineering (Holzapfel, Wiley, 2000) [likely paywalled]",
+      "Biomechanics: Mechanical Properties of Living Tissues (Fung, Springer, 2nd ed., 1993) [likely paywalled]",
+      "IT'IS Foundation Database for Thermal and Electromagnetic Parameters of Biological Tissues (includes tissue density and mechanical/acoustic constants; open access)",
+      "FEBio Software Suite and Benchmark Material Parameter Repository (open-source finite element constitutive models for Ogden, Mooney-Rivlin, Fung, and Holzapfel-Gasser-Ogden soft tissues; open access)",
+      "UBERON Cross-Species Anatomy Ontology and Foundational Model of Anatomy (FMA) for canonical adult human soft-tissue and organ structure mapping (open access)"
+    ],
+    "domain_id": "D03",
+    "high_yield_queries": [
+      "(\"human skin\" OR \"subcutaneous adipose\" OR \"subcutis\") AND (\"Ogden\" OR \"Mooney-Rivlin\" OR \"Holzapfel\") AND (\"hyperelastic\" OR \"constitutive\") AND (\"biaxial\" OR \"uniaxial\" OR \"indentation\") AND \"adult\" NOT (\"pediatric\" OR \"neonatal\" OR \"porcine\" OR \"murine\")",
+      "(\"skeletal muscle\" OR \"epimysium\" OR \"aponeurosis\" OR \"fascia lata\" OR \"deep fascia\") AND (\"transversely isotropic\" OR \"Holzapfel\" OR \"Fung\" OR \"Ogden\") AND (\"passive\" OR \"hyperelastic\" OR \"viscoelastic\") AND \"human\" NOT (\"pediatric\" OR \"rat\" OR \"rabbit\")",
+      "(\"uterosacral ligament\" OR \"cardinal ligament\" OR \"pelvic floor\" OR \"levator ani\" OR \"vaginal wall\") AND (\"Ogden\" OR \"Mooney-Rivlin\" OR \"Fung\" OR \"Holzapfel\" OR \"hyperelastic\") AND (\"tensile\" OR \"biaxial\" OR \"constitutive\") AND \"human\" NOT (\"pediatric\" OR \"ovine\" OR \"murine\")",
+      "(\"human liver\" OR \"human kidney\" OR \"human spleen\" OR \"parenchyma\") AND (\"Ogden\" OR \"Mooney-Rivlin\" OR \"Neo-Hookean\" OR \"Prony\") AND (\"hyperelastic\" OR \"viscoelastic\" OR \"shear modulus\") AND (\"adult\" OR \"cadaver\") NOT (\"pediatric\" OR \"porcine\" OR \"bovine\")",
+      "(\"human uterus\" OR \"myometrium\" OR \"urinary bladder\" OR \"detrusor\" OR \"gastrointestinal\") AND (\"Holzapfel\" OR \"Ogden\" OR \"Fung\" OR \"Mooney-Rivlin\") AND (\"constitutive parameters\" OR \"strain energy\") AND \"human\" NOT (\"pediatric\" OR \"fetal\" OR \"porcine\")",
+      "(\"soft tissue\" OR \"adipose tissue\" OR \"viscera\") AND (\"quasi-linear viscoelasticity\" OR \"QLV\" OR \"Prony series\") AND (\"strain rate\" OR \"stress relaxation\") AND \"human\" AND (\"18\" OR \"adult\" OR \"elderly\" OR \"postmortem\") NOT (\"pediatric\" OR \"infant\")",
+      "(\"continuum biomechanics\" OR \"finite element\") AND (\"constitutive model\" OR \"parameter identification\") AND (\"human soft tissue\" OR \"pelvic organ\" OR \"fascia\") AND (\"open dataset\" OR \"supplementary data\" OR \"inverse FE\") NOT (\"pediatric\" OR \"animal model\")"
+    ],
+    "key_numeric_parameters_needed": [
+      "Ogden strain-energy parameters: shear-like moduli mu_i (kPa or MPa) and dimensionless nonlinearity exponents alpha_i (N = 1 to 3 terms) for adult human skin, adipose, muscle, fascia, ligaments, and viscera",
+      "Mooney-Rivlin polynomial coefficients: C_10, C_01, C_20, C_11, C_02 (kPa or MPa) and small-strain initial shear modulus mu_0 (kPa) across physiological strain ranges",
+      "Holzapfel-Gasser-Ogden (HGO) anisotropic parameters: matrix shear modulus mu (kPa), fiber family stiffness k_1 (kPa), dimensionless fiber exponential parameter k_2, fiber dispersion kappa (dimensionless, 0 to 0.333), and mean collagen/muscle fiber orientation angle theta (degrees)",
+      "Fung exponential and quasi-linear viscoelastic (QLV) parameters: stress-scaling coefficient c (kPa), dimensionless quadratic strain-exponent matrix constants b_ij, reduced relaxation weights g_i (dimensionless), and Prony relaxation time constants tau_i (seconds)",
+      "Volumetric and compressibility constants: bulk modulus K (MPa or GPa), compressibility parameter D_1 (kPa^-1 or MPa^-1), and effective Poisson ratio nu (dimensionless, typically 0.45 to 0.4999 for nearly incompressible soft tissues)",
+      "Tissue mass density rho (kg/m^3) and in-vivo physiological pre-stretch / residual stretch ratio lambda_0 (dimensionless) stratified by adult age bracket (18-95 years) and anatomical direction (parallel vs. perpendicular to Langer lines or fiber axis)",
+      "Failure and damage thresholds: ultimate Cauchy tensile stress sigma_ult (kPa or MPa), ultimate stretch ratio lambda_max (dimensionless), and physiological strain validity bounds (percent strain) per tissue type"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "WHO ICD-11 (International Classification of Diseases 11th Revision) Mortality and Morbidity Statistics and ICD-11 API (Open access, WHO)",
+      "Human Phenotype Ontology (HPO) and HPO Disease-Phenotype Annotations (phenotype.hpoa with frequency and onset qualifiers; Open access, Monarch Initiative)",
+      "StatPearls (NCBI Bookshelf) adult clinical pathology monographs (Open access via NCBI Bookshelf / PubMed Central)",
+      "IHME Global Burden of Disease (GBD) Results Tool age- and sex-stratified prevalence and incidence datasets (Open access for non-commercial use; verify AGPL-3.0 redistribution compatibility)",
+      "CDC NHANES (National Health and Nutrition Examination Survey) adult examination and prevalence datasets (Public domain / Open access) and UK Biobank showcase summary statistics (Controlled access for individual-level data)",
+      "Bergman's Comprehensive Encyclopedia of Human Anatomic Variation (Tubbs, Shoja, Loukas; Wiley, paywalled textbook) and Gray's Anatomy: The Anatomical Basis of Clinical Practice (Standring; Elsevier, paywalled textbook)"
+    ],
+    "domain_id": "D04",
+    "high_yield_queries": [
+      "(\"adult\" OR \"aged 18\" OR \"older adults\") AND (\"age-specific prevalence\" OR \"sex-stratified prevalence\") AND (\"Global Burden of Disease\" OR \"NHANES\" OR \"UK Biobank\") NOT (\"pediatric\" OR \"paediatric\" OR \"neonate\" OR \"infant\")",
+      "(\"pelvic organ prolapse\" OR \"POP-Q\") AND (\"prevalence\" OR \"stage II\" OR \"apical prolapse\" OR \"anterior compartment\") AND (\"adult women\" OR \"postmenopausal\" OR \"parity\" OR \"age-stratified\") NOT (\"pediatric\" OR \"paediatric\")",
+      "(\"osteoarthritis\" OR \"Kellgren-Lawrence\") AND (\"knee\" OR \"hip\" OR \"hand\" OR \"spine\") AND (\"age-stratified\" OR \"sex differences\" OR \"prevalence\" OR \"joint space width\") AND \"adult\" NOT (\"pediatric\" OR \"juvenile\")",
+      "(\"anatomical variation\" OR \"vascular variant\" OR \"Circle of Willis\" OR \"accessory renal artery\" OR \"aortic arch branching\" OR \"coronary dominance\") AND (\"prevalence\" OR \"meta-analysis\" OR \"CT angiography\" OR \"cadaveric\") AND \"adult\" NOT (\"pediatric\" OR \"fetal\")",
+      "(\"lumbosacral transitional vertebrae\" OR \"Castellvi\" OR \"fabella\" OR \"cervical rib\" OR \"palmaris longus\" OR \"skeletal variant\") AND (\"prevalence\" OR \"meta-analysis\" OR \"systematic review\") AND (\"adult\" OR \"CT\" OR \"radiograph\") NOT (\"pediatric\" OR \"paediatric\")",
+      "(\"Human Phenotype Ontology\" OR \"HPO\" OR \"ICD-11\" OR \"Mondo\" OR \"StatPearls\") AND (\"phenotype frequency\" OR \"age of onset\" OR \"disease ontology\" OR \"comorbidity network\") AND \"adult\"",
+      "(\"anatomical variants\" OR \"accessory spleen\" OR \"pancreas divisum\" OR \"appendix position\" OR \"horseshoe kidney\" OR \"bipartite patella\") AND (\"prevalence\" OR \"incidence\") AND (\"CT\" OR \"MRI\" OR \"meta-analysis\") AND \"adult\" NOT (\"pediatric\" OR \"neonate\")"
+    ],
+    "key_numeric_parameters_needed": [
+      "Age- and sex-stratified disease point prevalence (percent) and annual incidence rates (cases per 100,000 person-years) across adult age brackets from 18 to 95 years for core ICD-11 adult pathologies",
+      "Pelvic organ prolapse (POP-Q) stage-specific prevalence (Stages I-IV in percent) and anatomical landmark positions (Aa, Ba, C, D, Ap, Bp in cm relative to the hymen) stratified by age (years) and parity (count)",
+      "Radiographic (Kellgren-Lawrence grade >= 2) and symptomatic osteoarthritis prevalence (percent) plus minimum joint space width (mm) at knee, hip, and hand joints stratified by age (years) and sex",
+      "Vascular anatomical variant frequencies (percent of adult population): incomplete Circle of Willis configurations, accessory renal arteries, aortic arch branching variants (bovine arch, aberrant right subclavian artery), and coronary artery dominance distribution",
+      "Musculoskeletal and visceral anatomical variant frequencies (percent of adult population): lumbosacral transitional vertebrae (Castellvi types I-IV), fabella, cervical rib, absent palmaris longus, retrocecal vs. pelvic appendix orientation, and accessory spleen",
+      "HPO phenotype-to-disease conditional frequencies (percent or fraction) and adult age-of-onset distribution statistics (median or mean onset age in years, interquartile range or standard deviation in years)",
+      "Sex-specific odds ratios (dimensionless) and body mass index (BMI in kg/m^2) or parity risk multipliers for adult structural and degenerative pathologies (pelvic organ prolapse, osteoarthritis, lumbar disc degeneration, abdominal wall hernias)"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "[PAYWALLED] Cunningham FG, Leveno KJ, Dashe JS, Hoffman BL, Spong CY, Casey BM. Williams Obstetrics (26th ed., McGraw Hill, 2022) - Canonical clinical and quantitative reference for gestational weeks 1-40 uterine mass and volume scaling, myometrial thickness, amniotic fluid volume curves, cervical effacement/dilation, and intrapartum pressures.",
+      "[PAYWALLED] Taylor HS, Pal L, Seli E. Speroff's Clinical Gynecologic Endocrinology and Infertility (9th ed., Wolters Kluwer, 2020) - Authoritative reference for adult menstrual cycle endocrine curves, endometrial thickness dynamics, dominant ovarian follicle growth rates, and ovarian volume morphometry.",
+      "[PAYWALLED] Resnik R, Lockwood CJ, Moore TR, Greene MF, Copel JA, Silver RM (eds.). Creasy and Resnik's Maternal-Fetal Medicine: Principles and Practice (9th ed., Elsevier, 2023) - Comprehensive maternal-fetal physiology and biomechanics reference covering cervical extracellular matrix remodeling, myometrial contractility, and human parturition mechanics.",
+      "[PAYWALLED] Eccles R, Weber O (eds.). Common Cold (Birkhauser Advances in Infectious Diseases, Springer/Birkhauser, 2009) - Definitive monograph on adult human experimental rhinovirus challenge pathophysiology, inferior turbinate venous sinusoid engorgement, mucosal edema, and nasal airway resistance.",
+      "[PAYWALLED report / OPEN ACCESS companion MRCP datasets] ICRP Publication 89: Basic Anatomical and Physiological Data for Use in Radiological Protection: Reference Values (Annals of the ICRP, 2002) and ICRP Pregnant-Female Mesh-Type Reference Computational Phantoms (MRCPs, 8-38 weeks fetal age / 10-40 weeks gestation) - Normative adult female reference organ masses, blood volume shifts, and tetrahedral mesh geometries across pregnancy.",
+      "[OPEN ACCESS] Zenodo and SimTK Biomechanical Repositories: NasalSeg 3D CT Nasal Cavity Dataset (Zenodo) and Female Pelvic Floor Visualiser / Finite-Element Levator Ani Models (Zenodo / SimTK) - Open-access segmented adult human anatomical meshes, hyperelastic constitutive parameters, and boundary conditions for turbinate airflow CFD and second-stage parturition simulation."
+    ],
+    "domain_id": "D05",
+    "high_yield_queries": [
+      "[PubMed/Europe PMC] (\"menstrual cycle\" OR \"follicular phase\" OR \"luteal phase\") AND (\"endometrial thickness\" OR \"endometrial volume\" OR \"ovarian volume\" OR \"follicle diameter\") AND (\"3D ultrasound\" OR \"transvaginal ultrasound\" OR \"MRI\" OR \"volumetry\") AND (\"adult\" OR \"premenopausal\" OR \"women\") AND \"human\" NOT (\"pediatric\" OR \"paediatric\" OR \"child\" OR \"adolescent\" OR \"mouse\" OR \"mice\" OR \"rat\" OR \"rats\" OR \"murine\" OR \"bovine\" OR \"ovine\" OR \"porcine\" OR \"primate\" OR \"animal\" OR \"fossil\" OR \"paleo\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"menstrual cycle\" OR \"follicular\" OR \"luteal\") AND (\"fibroglandular volume\" OR \"breast density\" OR \"breast volume\" OR \"tissue water content\") AND (\"MRI\" OR \"Dixon\" OR \"quantitative imaging\") AND (\"premenopausal\" OR \"adult women\") AND \"human\" NOT (\"pediatric\" OR \"paediatric\" OR \"child\" OR \"adolescent\" OR \"mouse\" OR \"mice\" OR \"rat\" OR \"rats\" OR \"murine\" OR \"animal\" OR \"fossil\" OR \"paleo\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"pregnancy\" OR \"gestational age\" OR \"weeks gestation\") AND (\"uterine volume\" OR \"myometrial thickness\" OR \"amniotic fluid volume\" OR \"uterine growth\") AND (\"MRI\" OR \"3D ultrasound\" OR \"biomechanics\" OR \"finite element\") AND (\"adult\" OR \"women\" OR \"pregnant\") AND \"human\" NOT (\"pediatric\" OR \"paediatric\" OR \"child\" OR \"adolescent\" OR \"neonate\" OR \"mouse\" OR \"mice\" OR \"rat\" OR \"rats\" OR \"murine\" OR \"ovine\" OR \"porcine\" OR \"bovine\" OR \"animal\" OR \"fossil\" OR \"paleo\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"cervical remodeling\" OR \"cervical softening\" OR \"cervical length\" OR \"cervical stiffness\") AND (\"shear wave elastography\" OR \"aspiration\" OR \"Young's modulus\" OR \"transvaginal ultrasound\") AND (\"first trimester\" OR \"second trimester\" OR \"third trimester\" OR \"gestational\") AND \"human\" NOT (\"pediatric\" OR \"paediatric\" OR \"child\" OR \"adolescent\" OR \"mouse\" OR \"mice\" OR \"rat\" OR \"rats\" OR \"murine\" OR \"ovine\" OR \"porcine\" OR \"bovine\" OR \"animal\" OR \"fossil\" OR \"paleo\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC/arXiv] (\"parturition\" OR \"childbirth\" OR \"second stage of labor\" OR \"active labor\") AND (\"intrauterine pressure\" OR \"expulsive force\" OR \"cervical dilation\" OR \"myometrial stress\") AND (\"quantitative\" OR \"biomechanical\" OR \"finite element\" OR \"manometry\") AND (\"adult\" OR \"women\") AND \"human\" NOT (\"pediatric\" OR \"paediatric\" OR \"child\" OR \"adolescent\" OR \"neonate\" OR \"mouse\" OR \"mice\" OR \"rat\" OR \"rats\" OR \"ovine\" OR \"bovine\" OR \"porcine\" OR \"primate\" OR \"animal\" OR \"fossil\" OR \"paleo\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC/arXiv] (\"levator ani\" OR \"pubovisceralis\" OR \"puborectalis\" OR \"pelvic floor\") AND (\"stretch ratio\" OR \"strain\" OR \"hyperelastic\" OR \"viscoelastic\" OR \"finite element\") AND (\"vaginal delivery\" OR \"childbirth\" OR \"fetal head descent\") AND (\"adult\" OR \"women\") AND \"human\" NOT (\"pediatric\" OR \"paediatric\" OR \"child\" OR \"adolescent\" OR \"mouse\" OR \"mice\" OR \"rat\" OR \"rats\" OR \"ovine\" OR \"porcine\" OR \"animal\" OR \"fossil\" OR \"paleo\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC/arXiv] (\"common cold\" OR \"viral rhinitis\" OR \"rhinovirus\") AND (\"inferior turbinate\" OR \"mucosal edema\" OR \"nasal airway resistance\" OR \"acoustic rhinometry\" OR \"rhinomanometry\" OR \"mucociliary clearance\") AND (\"cross-sectional area\" OR \"computational fluid dynamics\" OR \"Pa\" OR \"volume\") AND (\"adult\" OR \"healthy volunteers\") AND \"human\" NOT (\"pediatric\" OR \"paediatric\" OR \"child\" OR \"infant\" OR \"adolescent\" OR \"mouse\" OR \"mice\" OR \"rat\" OR \"rats\" OR \"ferret\" OR \"animal\" OR \"fossil\" OR \"paleo\" OR \"COVID-19\" OR \"SARS-CoV-2\" OR \"coronavirus\")"
+    ],
+    "key_numeric_parameters_needed": [
+      "Endometrial thickness (m) and endometrial cavity volume (m^3) across menstrual cycle phases (baseline shedding ~1.0e-3 to 4.0e-3 m; periovulatory ~8.0e-3 to 1.1e-2 m; luteal peak ~7.0e-3 to 1.6e-2 m), paired with dominant ovarian follicle diameter (m, growing ~1.5e-3 to 2.0e-3 m/day to 1.8e-2 to 2.4e-2 m pre-ovulatory) and ovarian volume (m^3, ~3.0e-6 to 1.2e-5 m^3).",
+      "Premenopausal breast fibroglandular tissue volume (m^3), tissue water content fraction (dimensionless, 1), and relative cyclic parenchymal volume modulation (dimensionless ratio, ~0.10 to 0.38) between early follicular nadir and late luteal peak.",
+      "Gestational uterine tissue mass (kg, scaling from ~0.070 kg non-pregnant to ~1.10 kg at week 40), internal uterine cavity volume (m^3, scaling from ~1.0e-5 m^3 to ~5.0e-3 m^3 at term), myometrial wall thickness (m, thinning to ~1.0e-2 to 2.0e-2 m at term), and gestational amniotic fluid volume (m^3).",
+      "Cervical length (m, transvaginal ultrasound baseline tapering toward effacement near term) and cervical shear wave elastography Young's modulus (Pa, softening from ~9.0e3 to 1.3e4 Pa in first trimester, ~7.5e3 to 9.0e3 Pa in second trimester, down to ~4.0e3 to 6.7e3 Pa in third trimester).",
+      "Intrapartum intrauterine pressure (Pa: ~2.6e3 Pa resting baseline tone, ~8.5e3 Pa peak spontaneous contraction, up to ~1.9e4 Pa peak maternal pushing), downward fetal head expulsive force (N, ~54 to 120 N), and active cervical dilation velocity (m/s).",
+      "Pelvic floor and levator ani muscle peak fiber stretch ratio lambda (dimensionless, 1: ~2.5 to 2.7 in iliococcygeus and ~3.26 to >5.0 in medial pubovisceralis/pubococcygeus), peak Cauchy tissue stress (Pa, ~1.0e6 Pa order of magnitude), and hyperelastic/viscoelastic constitutive coefficients (Pa, s).",
+      "Viral rhinitis nasal geometry and mucosal edema displacement: inferior turbinate mucosal thickness change (m), acoustic rhinometry minimal cross-sectional areas MCA1 (nasal valve) and MCA2 (inferior turbinate head) (m^2), and anterior nasal cavity volume (m^3).",
+      "Viral rhinitis functional airflow and clearance: rhinomanometric total nasal airway resistance (Pa*s/m^3, rising from healthy adult baseline ~1.0e5 to 4.0e5 Pa*s/m^3 to ~5.0e5 to 1.0e6 Pa*s/m^3 or higher at 150 Pa reference pressure), nasal mucociliary transit velocity (m/s), and mucosal secretion rate (m^3/s)."
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "NASA Human Integration Design Handbook (HIDH), NASA/SP-2010-3407, and OCHMO-HB-004 Anthropometry, Biomechanics, and Strength (supporting NASA-STD-3001) [Open Access / Public Domain]",
+      "NASA Open Science Data Repository (OSDR) & Life Sciences Data Archive (LSDA) - Human Spaceflight and Head-Down Tilt Bed Rest (HDBR) Datasets [Open Access]",
+      "Barratt MR, Baker ES, Pool SL (Eds.). Principles of Clinical Medicine for Space Flight, 2nd ed., Springer (2020) [Paywalled]",
+      "Buckey JC Jr. Space Physiology, Oxford University Press (2006) [Paywalled]",
+      "Young LR, Sutton JP (Eds.). Handbook of Bioastronautics, Springer (2021) [Paywalled]",
+      "Davis JR, Stepanek J, Blue RS, Fogarty JA (Eds.). Fundamentals of Aerospace Medicine, 5th ed., Wolters Kluwer (2022) [Paywalled]"
+    ],
+    "domain_id": "D06",
+    "high_yield_queries": [
+      "[PubMed / Europe PMC] (\"spaceflight\"[Title/Abstract] OR \"microgravity\"[Title/Abstract] OR \"head-down tilt\"[Title/Abstract]) AND (\"fluid shift\"[Title/Abstract] OR \"plasma volume\"[Title/Abstract] OR \"extracellular fluid\"[Title/Abstract]) AND (\"adult\"[MeSH Terms] OR \"astronaut*\"[Title/Abstract] OR \"human\"[Title/Abstract]) AND (\"volume\"[Title/Abstract] OR \"circumference\"[Title/Abstract] OR \"mL\"[Title/Abstract] OR \"L\"[Title/Abstract] OR \"quantitative\"[Title/Abstract]) NOT (\"pediatric\"[Title/Abstract] OR \"child*\"[Title/Abstract] OR \"infant\"[Title/Abstract] OR \"rat\"[Title/Abstract] OR \"mouse\"[Title/Abstract] OR \"mice\"[Title/Abstract] OR \"rodent*\"[Title/Abstract] OR \"porcine\"[Title/Abstract] OR \"animal\"[Title/Abstract] OR \"fossil\"[Title/Abstract] OR \"COVID-19\"[Title/Abstract] OR \"SARS-CoV-2\"[Title/Abstract])",
+      "[PubMed / Europe PMC] (\"spaceflight\"[Title/Abstract] OR \"microgravity\"[Title/Abstract] OR \"weightlessness\"[Title/Abstract] OR \"bed rest\"[Title/Abstract]) AND (\"spinal elongation\"[Title/Abstract] OR \"intervertebral disc\"[Title/Abstract] OR \"lumbar lordosis\"[Title/Abstract] OR \"paraspinal\"[Title/Abstract]) AND (\"MRI\"[Title/Abstract] OR \"magnetic resonance imaging\"[Title/Abstract] OR \"stature\"[Title/Abstract]) AND (\"mm\"[Title/Abstract] OR \"cm\"[Title/Abstract] OR \"height\"[Title/Abstract] OR \"CSA\"[Title/Abstract] OR \"cross-sectional area\"[Title/Abstract]) AND (\"adult\"[Title/Abstract] OR \"astronaut*\"[Title/Abstract] OR \"crewmember*\"[Title/Abstract] OR \"human\"[Title/Abstract]) NOT (\"pediatric\"[Title/Abstract] OR \"child*\"[Title/Abstract] OR \"adolescent\"[Title/Abstract] OR \"rat\"[Title/Abstract] OR \"mouse\"[Title/Abstract] OR \"mice\"[Title/Abstract] OR \"rodent*\"[Title/Abstract] OR \"animal\"[Title/Abstract] OR \"fossil\"[Title/Abstract] OR \"COVID-19\"[Title/Abstract] OR \"SARS-CoV-2\"[Title/Abstract])",
+      "[PubMed / Europe PMC] (\"spaceflight\"[Title/Abstract] OR \"microgravity\"[Title/Abstract] OR \"unloading\"[Title/Abstract] OR \"bed rest\"[Title/Abstract]) AND (\"bone mineral density\"[Title/Abstract] OR \"muscle volume\"[Title/Abstract] OR \"skeletal muscle\"[Title/Abstract] OR \"atrophy\"[Title/Abstract]) AND (\"DXA\"[Title/Abstract] OR \"QCT\"[Title/Abstract] OR \"MRI\"[Title/Abstract] OR \"ultrasound\"[Title/Abstract]) AND (\"BMD\"[Title/Abstract] OR \"cross-sectional area\"[Title/Abstract] OR \"rate\"[Title/Abstract] OR \"percent\"[Title/Abstract]) AND (\"adult\"[MeSH Terms] OR \"astronaut*\"[Title/Abstract] OR \"human\"[Title/Abstract]) NOT (\"pediatric\"[Title/Abstract] OR \"child*\"[Title/Abstract] OR \"rat\"[Title/Abstract] OR \"mouse\"[Title/Abstract] OR \"mice\"[Title/Abstract] OR \"rodent*\"[Title/Abstract] OR \"animal\"[Title/Abstract] OR \"fossil\"[Title/Abstract] OR \"COVID-19\"[Title/Abstract] OR \"SARS-CoV-2\"[Title/Abstract])",
+      "[PubMed / Europe PMC] (\"microgravity\"[Title/Abstract] OR \"weightlessness\"[Title/Abstract] OR \"parabolic flight\"[Title/Abstract] OR \"head-down tilt\"[Title/Abstract]) AND (\"diaphragm\"[Title/Abstract] OR \"visceral\"[Title/Abstract] OR \"liver\"[Title/Abstract] OR \"mediastin*\"[Title/Abstract] OR \"cardiac displacement\"[Title/Abstract] OR \"intra-abdominal pressure\"[Title/Abstract]) AND (\"ultrasound\"[Title/Abstract] OR \"MRI\"[Title/Abstract] OR \"displacement\"[Title/Abstract] OR \"mm\"[Title/Abstract] OR \"cm\"[Title/Abstract] OR \"kPa\"[Title/Abstract]) AND (\"adult\"[Title/Abstract] OR \"human\"[Title/Abstract] OR \"astronaut*\"[Title/Abstract]) NOT (\"pediatric\"[Title/Abstract] OR \"child*\"[Title/Abstract] OR \"rat\"[Title/Abstract] OR \"mouse\"[Title/Abstract] OR \"mice\"[Title/Abstract] OR \"rodent*\"[Title/Abstract] OR \"porcine\"[Title/Abstract] OR \"animal\"[Title/Abstract] OR \"fossil\"[Title/Abstract] OR \"COVID-19\"[Title/Abstract] OR \"SARS-CoV-2\"[Title/Abstract])",
+      "[PubMed / Europe PMC] (\"spaceflight\"[Title/Abstract] OR \"microgravity\"[Title/Abstract] OR \"parabolic flight\"[Title/Abstract]) AND (\"stroke volume\"[Title/Abstract] OR \"cardiac output\"[Title/Abstract] OR \"central venous pressure\"[Title/Abstract] OR \"left ventricular mass\"[Title/Abstract] OR \"jugular vein\"[Title/Abstract]) AND (\"echocardiography\"[Title/Abstract] OR \"catheter*\"[Title/Abstract] OR \"MRI\"[Title/Abstract] OR \"mmHg\"[Title/Abstract] OR \"mL\"[Title/Abstract]) AND (\"adult\"[MeSH Terms] OR \"astronaut*\"[Title/Abstract] OR \"human\"[Title/Abstract]) NOT (\"pediatric\"[Title/Abstract] OR \"child*\"[Title/Abstract] OR \"rat\"[Title/Abstract] OR \"mouse\"[Title/Abstract] OR \"mice\"[Title/Abstract] OR \"rodent*\"[Title/Abstract] OR \"animal\"[Title/Abstract] OR \"fossil\"[Title/Abstract] OR \"COVID-19\"[Title/Abstract] OR \"SARS-CoV-2\"[Title/Abstract])",
+      "[PubMed / Europe PMC] (\"microgravity\"[Title/Abstract] OR \"spaceflight\"[Title/Abstract] OR \"weightlessness\"[Title/Abstract]) AND (\"neutral body posture\"[Title/Abstract] OR \"anthropometry\"[Title/Abstract] OR \"joint angle\"[Title/Abstract] OR \"soft tissue\"[Title/Abstract] OR \"neck circumference\"[Title/Abstract] OR \"calf volume\"[Title/Abstract]) AND (\"degrees\"[Title/Abstract] OR \"rad\"[Title/Abstract] OR \"cm\"[Title/Abstract] OR \"mm\"[Title/Abstract] OR \"3D\"[Title/Abstract]) AND (\"adult\"[Title/Abstract] OR \"astronaut*\"[Title/Abstract] OR \"crewmember*\"[Title/Abstract] OR \"human\"[Title/Abstract]) NOT (\"pediatric\"[Title/Abstract] OR \"child*\"[Title/Abstract] OR \"rat\"[Title/Abstract] OR \"mouse\"[Title/Abstract] OR \"mice\"[Title/Abstract] OR \"rodent*\"[Title/Abstract] OR \"animal\"[Title/Abstract] OR \"fossil\"[Title/Abstract] OR \"COVID-19\"[Title/Abstract] OR \"SARS-CoV-2\"[Title/Abstract])",
+      "[arXiv] (\"microgravity\" OR \"weightlessness\" OR \"head-down tilt\") AND (\"human\" OR \"astronaut\") AND (\"fluid shift\" OR \"hemodynamic\" OR \"cardiovascular\" OR \"spinal\" OR \"intervertebral disc\" OR \"biomechanics\") AND (\"lumped parameter\" OR \"finite element\" OR \"CFD\" OR \"multiscale\" OR \"quantitative\") ANDNOT (\"rat\" OR \"mouse\" OR \"mice\" OR \"rodent\" OR \"pediatric\" OR \"child\" OR \"fossil\" OR \"COVID-19\")"
+    ],
+    "key_numeric_parameters_needed": [
+      "Cephalad blood and extracellular fluid shift volume (m^3) from lower extremities to thorax/head and plasma volume contraction fraction (dimensionless ratio per 1.21e6 s [14 days], baseline m^3)",
+      "Total stature elongation (m) and segmental lumbar/thoracic intervertebral disc height change (m) and spinal lordosis curvature change (rad) under 0-G axial unloading",
+      "Regional skeletal muscle volume (m^3) and anatomical cross-sectional area (m^2) unloading rate per 2.592e6 s [30 days] for triceps surae, quadriceps, and paraspinal lean muscle fraction (dimensionless)",
+      "Weight-bearing skeletal areal bone mineral density (kg/m^2) and volumetric bone mineral density (kg/m^3) loss rate per 2.592e6 s [30 days] at lumbar spine, femoral neck, and proximal femur",
+      "Cranial visceral displacement (m) of diaphragm dome, liver, stomach, and cardiac apex, and thoraco-abdominal hydrostatic pressure gradient reduction (Pa) in 0-G",
+      "Cardiovascular hemodynamic adaptation: acute and steady-state stroke volume (m^3), cardiac output (m^3/s), central venous pressure (Pa), internal jugular vein cross-sectional area (m^2), and left ventricular mass (kg)",
+      "Neutral body posture (NBP) equilibrium joint angles (rad) across cervical spine, thoracolumbar trunk, shoulder, elbow, hip, knee, and ankle joints in 0-G",
+      "Regional soft-tissue anthropometric shifts: calf volume (m^3), lower-limb circumference (m), neck circumference (m), and facial/periorbital soft-tissue thickness (m) from acute cephalad fluid redistribution"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "Holzapfel, G. A. (2000). Nonlinear Solid Mechanics: A Continuum Approach for Engineering. Wiley. (Reference textbook; likely paywalled)",
+      "Fung, Y. C. (1993). Biomechanics: Mechanical Properties of Living Tissues (2nd ed.). Springer. (Reference textbook; likely paywalled)",
+      "Sifakis, E., & Barbic, J. (2012). FEM Simulation of 3D Deformable Solids: A Practitioner's Guide to Theory, Discretization and Model Reduction. ACM SIGGRAPH Course Notes. (Open-access course notes)",
+      "Macklin, M., Muller, M., & Chentanez, N. (2016-2021). XPBD: Position-Based Simulation of Compliant Constrained Dynamics & Small Steps in Physics Simulation (Neo-Hookean XPBD). ACM SIGGRAPH / SCA / Eurographics. (Open-access papers and course notes)",
+      "Visible Human Project (NLM) Adult Male & Female Anatomical Datasets and SOFA Framework Open-Access Soft-Tissue Simulation Benchmarks. (Open-access datasets and reference meshes)",
+      "Foundational Model of Anatomy (FMA) & Uberon Multi-Species Anatomy Ontology for adult human soft-tissue and fascial structure mapping. (Open-access ontologies)"
+    ],
+    "domain_id": "D07",
+    "high_yield_queries": [
+      "(\"Extended Position Based Dynamics\" OR XPBD) AND (\"Neo-Hookean\" OR hyperelastic OR \"soft tissue\") AND (\"real-time\" OR interactive OR surgical) NOT (pediatric OR infant OR child)",
+      "(\"Projective Dynamics\" OR \"ADMM\" OR \"local-global solver\") AND (\"soft tissue\" OR hyperelastic OR \"finite element\") AND (GPU OR \"real-time\" OR surgery) NOT (pediatric OR neonatal)",
+      "(\"MLS-MPM\" OR \"Moving Least Squares Material Point Method\" OR \"Material Point Method\") AND (\"soft tissue\" OR cutting OR fracture OR surgery OR organ)",
+      "(\"Cosserat rod\" OR \"discrete elastic rod\" OR \"Kirchhoff rod\") AND (suture OR suturing OR catheter OR surgical OR thread) AND (\"real-time\" OR simulation)",
+      "(\"continuous collision detection\" OR \"incremental potential contact\" OR \"self-collision\" OR \"spatial hashing\") AND (deformable OR \"soft tissue\" OR XPBD OR \"tetrahedral mesh\")",
+      "(\"surgical cutting\" OR \"mesh cutting\" OR \"virtual suturing\" OR \"tissue tearing\") AND (\"finite element\" OR \"position-based\" OR \"XPBD\" OR meshless) AND (\"real-time\" OR haptic)",
+      "(\"WebGPU\" OR \"compute shader\" OR \"WGSL\") AND (\"position based dynamics\" OR XPBD OR MPM OR \"soft body\" OR \"finite element\" OR \"physics simulation\")",
+      "(\"human\" AND (liver OR muscle OR skin OR fascia OR artery)) AND (\"Neo-Hookean\" OR Ogden OR \"Mooney-Rivlin\" OR \"Young's modulus\" OR \"shear modulus\") AND (adult OR \"ex vivo\" OR \"in vivo\") NOT (pediatric OR infant OR neonatal OR child)"
+    ],
+    "key_numeric_parameters_needed": [
+      "Neo-Hookean Lame first parameter (lambda) and shear modulus (mu) for adult human soft tissues (parenchyma, skeletal muscle, skin, adipose, fascia) in kPa or MPa",
+      "Bulk modulus (K, in MPa or GPa), Young's modulus (E, in kPa to MPa), and Poisson's ratio (nu, dimensionless, 0.45 to 0.499 for nearly incompressible tissues) across adult ages 18-95 years",
+      "Mass density (rho) of adult human soft tissues (skeletal muscle, adipose tissue, liver, dermis, arterial wall) in kg/m^3",
+      "XPBD compliance (alpha, in m/N or 1/(Pa*m^3)) and damping parameters (beta, dimensionless or s) calibrated to continuum Neo-Hookean elasticity at sub-millisecond time steps",
+      "Cosserat rod bending stiffness (EI, in N*m^2), torsional stiffness (GJ, in N*m^2), and axial stretch stiffness (EA, in N) for surgical sutures and needle-tissue interaction",
+      "Tissue fracture toughness / critical energy release rate (G_c, in J/m^2) and ultimate tensile or shear failure stress (sigma_max, in kPa or MPa) for real-time surgical cutting and suture pull-out",
+      "Static and kinetic friction coefficients (mu_s, mu_k, dimensionless) and contact barrier thickness (d_hat, in mm) for organ-organ self-collision and instrument-tissue contact",
+      "Real-time solver budget parameters: physics substep duration (dt, in ms), solver substeps and iterations per frame at 60-120 Hz (or 1000 Hz for haptics), max tetrahedral/particle count, and WebGPU compute workgroup size / VRAM footprint (MB)"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "Physically Based Rendering: From Theory to Implementation (4th ed., Pharr, Jakob, Humphreys) - open online edition covering BSSRDFs, dipole/beam diffusion, and Christensen-Burley normalized diffusion",
+      "Tuchin, Tissue Optics: Light Scattering Methods and Instruments for Medical Diagnosis (SPIE Press; likely paywalled) - canonical absorption, scattering, anisotropy, and refractive index reference for skin and mucosa",
+      "Jacques, Optical Properties of Biological Tissues: A Review and Oregon Medical Laser Center (OMLC) Skin Optical Properties Compendium (open reference) - standard chromophore and tissue scattering spectra and analytic formulas",
+      "OMLC Hemoglobin Molar Extinction Spectra (Prahl) and University of Eastern Finland Spectral Skin/Tissue Databases (open access) - wavelength-resolved oxyhemoglobin, deoxyhemoglobin, melanin, and water absorption data",
+      "USC ICT Digital Ira / Light Stage Facial Microgeometry Datasets and MERL BRDF Database (open research datasets; verify per-asset license for AGPL-3.0 compatibility) - high-resolution pore micro-displacement and skin specular/diffuse reflectance measurements",
+      "Visible Human Project (NLM, NIH) and Uberon Anatomy Ontology (open access) - adult human cryosection cross-sectional imagery and standardized anatomical tissue taxonomy"
+    ],
+    "domain_id": "D08",
+    "high_yield_queries": [
+      "(\"separable subsurface scattering\" OR \"screen-space subsurface scattering\") AND (skin OR \"diffusion profile\") AND (\"real-time\" OR GPU OR shader)",
+      "(\"Christensen-Burley\" OR \"normalized diffusion\" OR \"dipole diffusion\") AND (\"subsurface scattering\" OR BSSRDF) AND (skin OR tissue)",
+      "(melanin AND (hemoglobin OR oxyhemoglobin OR deoxyhemoglobin)) AND (\"absorption coefficient\" OR \"reduced scattering coefficient\" OR \"Kubelka-Munk\" OR \"Monte Carlo\") AND (\"human skin\" OR dermis OR epidermis) NOT (pediatric OR infant OR neonatal)",
+      "(\"human skin\" OR facial) AND (\"microgeometry\" OR \"pore\" OR \"mesostructure\" OR \"micro-displacement\") AND (BRDF OR specular OR roughness OR gonioreflectometer)",
+      "(mucosa OR mucosal OR \"wet skin\" OR \"mucous membrane\") AND (\"refractive index\" OR \"specular reflectance\" OR \"subsurface scattering\" OR \"optical properties\") AND (adult OR human) NOT (pediatric OR child)",
+      "(\"subsurface scattering\" OR \"radiative transfer\" OR \"photon transport\") AND (heterogeneous OR volumetric OR \"cross-section\" OR \"multi-layered\") AND (\"biological tissue\" OR \"human tissue\" OR cryosection)",
+      "(epidermis AND dermis) AND (thickness OR \"optical properties\" OR \"melanin volume fraction\") AND (adult OR aging) NOT (pediatric OR neonatal OR infant)"
+    ],
+    "key_numeric_parameters_needed": [
+      "Spectral absorption coefficient mu_a(lambda) in mm^-1 across 380-780 nm for eumelanin, pheomelanin, oxyhemoglobin, deoxyhemoglobin, water, and bilirubin",
+      "Reduced scattering coefficient mu_s_prime(lambda) in mm^-1, scattering coefficient mu_s in mm^-1, and Henyey-Greenstein anisotropy factor g (dimensionless, typically 0.70-0.95) for epidermis, dermis, subcutis, and mucosa",
+      "Chromophore volume fractions in adult skin (ages 18-95): epidermal melanin volume fraction f_mel (percent), dermal blood volume fraction f_blood (percent), and hemoglobin oxygen saturation S_O2 (percent)",
+      "Adult layered tissue thicknesses (ages 18-95): stratum corneum (um), viable epidermis (um), dermis (mm), and mucosal epithelium (um) by anatomical site and adult age",
+      "Layer refractive indices n (dimensionless, 589 nm / visible band): sebum/lipid film (~1.47-1.50), water/tear/mucus film (~1.33-1.36), stratum corneum (~1.50-1.55), and viable epidermis/dermis (~1.38-1.42)",
+      "Christensen-Burley normalized diffusion shape parameter d (mm), RGB mean free path (mm), and separable SSS Gaussian kernel weights and variances sigma^2 (mm^2)",
+      "Dual-lobe specular BRDF roughness alpha_1 and alpha_2 (dimensionless GGX/Beckmann), lobe weight ratio, normal-incidence Fresnel reflectance F0 (percent), pore diameter (um), and micro-displacement height RMS sigma_h (um)",
+      "Volumetric cross-section extinction coefficient mu_t = mu_a + mu_s (mm^-1) and single-scattering albedo omega_0 = mu_s / mu_t (dimensionless) per adult tissue class (skin, adipose, muscle, fascia, cartilage, cortical/trabecular bone, blood)"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "Pharr, Jakob, and Humphreys, 'Physically Based Rendering: From Theory to Implementation' (4th ed., open online book at pbr-book.org) - canonical reference for Chiang hair BSDF, dual-scattering approximation, and melanin absorption",
+      "Yuksel and Tariq (SIGGRAPH Course Notes / open author preprints), 'Advanced Techniques in Real-Time Hair Rendering and Simulation' - foundational reference for Deep Opacity Maps, OIT, and GPU strand dynamics",
+      "USC-HairSalon and CT2Hair Datasets (open academic 3D strand-level hair geometry datasets; verify non-commercial/research license terms before bundling into AGPL-3.0 assets)",
+      "Bertails, Audoly, Cani et al. ('Super-Helices for Predicting the Dynamics of Natural Hair') and Kugelstadt & Schoemer ('Position and Orientation Based Cosserat Rods') - open-access canonical strand-mechanics formulations",
+      "Robbins, 'Chemical and Physical Behavior of Human Hair' (5th ed., Springer; paywalled textbook) - empirical baseline for adult hair fiber diameter, ellipticity, cuticle tilt, and viscoelastic moduli",
+      "UBERON and Foundational Model of Anatomy (FMA) (open biomedical ontologies) - standardized anatomical terms for adult scalp hair, eyelashes (cilia), eyebrows, and body hair regions"
+    ],
+    "domain_id": "D09",
+    "high_yield_queries": [
+      "(\"Cosserat rod\" OR \"Super-Helices\" OR \"XPBD\" OR \"position based dynamics\") AND (\"hair simulation\" OR \"strand-level hair\" OR \"curly hair\") AND (GPU OR CUDA OR Vulkan OR \"compute shader\")",
+      "(\"hair curl\" OR \"kink\" OR \"1A\" OR \"4C\" OR \"ellipticity\") AND (\"morphometry\" OR \"diameter\" OR \"curvature\" OR \"cross-section\" OR \"mechanical properties\") AND (human OR adult) NOT (pediatric OR child OR infant)",
+      "(\"Marschner\" OR \"Chiang\" OR \"dual scattering\" OR \"far-field\" OR \"near-field\") AND (\"hair shading\" OR \"hair reflectance\" OR \"melanin\" OR \"eumelanin\" OR \"pheomelanin\") AND (\"real-time\" OR \"path tracing\")",
+      "(\"deep opacity maps\" OR \"deep shadow maps\" OR \"order-independent transparency\" OR \"OIT\" OR \"adaptive transparency\") AND (\"hair rendering\" OR \"strand rendering\") AND (GPU OR \"real-time\")",
+      "(\"eyelash\" OR \"eyelashes\" OR \"cilia\") AND (\"morphometry\" OR \"length\" OR \"curvature\" OR \"follicle density\" OR \"biomechanics\") AND (human OR adult) NOT (pediatric OR child OR infant)",
+      "(\"scalp hair\" OR \"hair fiber\") AND (\"adult\" OR \"aging\") AND (\"Young's modulus\" OR \"bending stiffness\" OR \"torsional\" OR \"follicle density\") NOT (pediatric OR child)",
+      "(\"TressFX\" OR \"follow-the-leader\" OR \"XPBD\" OR \"open-source\") AND (\"strand\" OR \"hair physics\" OR \"hair grooming\") AND simulation"
+    ],
+    "key_numeric_parameters_needed": [
+      "Adult scalp hair cross-sectional major/minor diameters (micrometers, um) and ellipticity ratio (dimensionless major/minor) across curl/kink types 1A-4C and ages 18-95 years",
+      "Intrinsic hair strand curvature (1/mm), curl radius (mm), and wave index (dimensionless) across types 1A-4C",
+      "Hair keratin Young's modulus (GPa), shear modulus (GPa), bending stiffness (N*m^2), and torsional stiffness (N*m^2) across relative humidity (%) and adult age (18-95 years)",
+      "Adult scalp follicle density (follicles/cm^2), total active strand count (strands), and linear mass density (mg/m or g/cm)",
+      "Marschner/Chiang reflectance constants: cuticle scale tilt alpha (degrees), longitudinal roughness beta_M (dimensionless), azimuthal roughness beta_N (dimensionless), refractive index eta (dimensionless), and melanin absorption sigma_a (1/mm)",
+      "Adult upper and lower eyelid eyelash morphometry: count per eyelid (strands), arc length (mm), root-to-tip diameter taper (micrometers, um), curvature radius (mm), and emergence angle (degrees)",
+      "GPU Cosserat/XPBD solver parameters: segments per strand (count), constraint iterations and substeps per 16.67 ms frame (count at 60 Hz), and stretch/bend/twist compliance (m/N and rad/(N*m))",
+      "Deep Opacity Maps / OIT rendering parameters: opacity map slice count (layers), depth slab spacing (mm), and per-pixel k-buffer or linked-list fragment budget (fragments/pixel)"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "BodyParts3D / Anatomography (Mitsuhashi et al., 2009, Database Center for Life Science - DBCLS) [OPEN ACCESS - CC BY-SA 2.1 JP; adult human polygon surface meshes indexed to FMA anatomical IDs]",
+      "TotalSegmentator CT and MRI Multi-Organ Dataset (Wasserthal et al., 2023, University Hospital Basel) [OPEN ACCESS - CC BY 4.0 data / Apache 2.0 code; 104+ adult human structures; specialized sub-task extensions may have separate non-commercial/commercial terms]",
+      "New Mexico Decedent Image Database - NMDID (Edgar et al., 2020, University of New Mexico) [OPEN RESEARCH ACCESS WITH DUA - institutional registration and non-commercial Data Use Agreement required; 15,000+ whole-body post-mortem CT scans with adult age 18-95 and anthropometric metadata]",
+      "Foundational Model of Anatomy (FMA, Rosse & Mejino, University of Washington) and Terminologia Anatomica, 2nd Edition (TA2, FIPAT, 2019) [OPEN ACCESS; canonical human anatomical ontology, FMAIDs, and standardized partonomy hierarchies]",
+      "Multiscale Computer Modeling in Biomechanics and Biomedical Engineering (Edited by Amit Gefen, Springer, Studies in Mechanobiology, Tissue Engineering and Biomaterials) [PAYWALLED - authoritative monograph on organ-to-tissue-to-cell hierarchical coupling and RVE homogenization]",
+      "Biomechanics: Concepts and Computation (Oomens, Brekelmans, & Baaijens, Cambridge University Press) and Computational Biomechanics (Tanaka, Springer) [PAYWALLED - foundational continuum mechanics and finite element meshing references for human soft and hard tissues]"
+    ],
+    "domain_id": "D10",
+    "high_yield_queries": [
+      "[PubMed/Europe PMC] (\"signed distance\" OR \"implicit surface\" OR \"neural implicit\" OR \"DeepSDF\") AND (\"human\" AND (\"adult\" OR \"elderly\" OR \"18-95\")) AND (\"bone\" OR \"femur\" OR \"pelvis\" OR \"vertebra\" OR \"liver\" OR \"heart\" OR \"organ\") AND (\"CT\" OR \"MRI\" OR \"geometry\" OR \"morphometry\" OR \"Hausdorff\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"neonatal\" OR \"adolescent\" OR \"mouse\" OR \"rat\" OR \"rodent\" OR \"porcine\" OR \"canine\" OR \"ovine\" OR \"primate\" OR \"fossil\" OR \"hominid\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"tetrahedral mesh\" OR \"fTetWild\" OR \"TetGen\" OR \"Delaunay\" OR \"watertight mesh\") AND (\"human\" AND \"adult\") AND (\"finite element\" OR \"biomechanical\") AND (\"scaled Jacobian\" OR \"dihedral angle\" OR \"element size\" OR \"mesh quality\" OR \"voxel\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"fetal\" OR \"animal\" OR \"mouse\" OR \"rat\" OR \"porcine\" OR \"bovine\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"TotalSegmentator\" OR \"BodyParts3D\" OR \"NMDID\" OR \"New Mexico Decedent Image Database\") AND (\"adult\" OR \"age\" OR \"sex\" OR \"anthropometry\" OR \"morphometry\" OR \"statistical shape model\") AND (\"volume\" OR \"surface area\" OR \"thickness\" OR \"CT\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"adolescent\" OR \"animal\" OR \"mouse\" OR \"rat\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"Foundational Model of Anatomy\" OR \"FMA\" OR \"Terminologia Anatomica\" OR \"TA2\") AND (\"3D\" OR \"mesh\" OR \"ontology\" OR \"segmentation\" OR \"atlas\") AND (\"human\" AND \"adult\") AND (\"organ\" OR \"skeleton\" OR \"vasculature\" OR \"musculoskeletal\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"veterinary\" OR \"mouse\" OR \"rat\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"multiscale\" OR \"homogenization\" OR \"representative volume element\" OR \"RVE\") AND (\"human\" AND \"adult\") AND (\"bone\" OR \"trabecular\" OR \"osteon\" OR \"liver\" OR \"myocardium\" OR \"tissue-to-cell\") AND (\"length scale\" OR \"volume fraction\" OR \"finite element\" OR \"cell density\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"mouse\" OR \"rat\" OR \"rodent\" OR \"porcine\" OR \"ovine\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[arXiv] (\"signed distance field\" OR \"implicit representation\" OR \"neural SDF\") AND (\"watertight\" OR \"fTetWild\" OR \"TetGen\" OR \"tetrahedral\") AND (\"human\" AND (\"adult\" OR \"organ\" OR \"bone\" OR \"skeleton\" OR \"anatomy\")) AND (\"CT\" OR \"segmentation\" OR \"Hausdorff\" OR \"Jacobian\") -pediatric -child -infant -mouse -rat -animal -fossil -COVID",
+      "[arXiv] (\"multi-organ\" OR \"whole-body\" OR \"anatomical\" OR \"TotalSegmentator\" OR \"BodyParts3D\") AND (\"diffeomorphic\" OR \"parametric\" OR \"statistical shape\" OR \"collision-free\" OR \"contact\") AND (\"adult\" AND \"human\") AND (\"mesh\" OR \"implicit\" OR \"volumetric\") -pediatric -child -infant -animal -rodent -fossil -COVID"
+    ],
+    "key_numeric_parameters_needed": [
+      "Isotropic CT/MRI voxel spacing (delta_x, delta_y, delta_z) in meters [m]: adult whole-body clinical CT range 5.0e-4 m to 2.0e-3 m; high-resolution trabecular/cortical peripheral QCT range 6.0e-5 m to 1.0e-4 m",
+      "Surface reconstruction and SDF isosurface geometric error (bidirectional Hausdorff distance and Chamfer distance against segmented ground truth) in meters [m]: target sub-voxel tolerance <= 5.0e-4 m",
+      "Tetrahedral edge length (h_min, h_max) in meters [m] and element volume (V_tet) in cubic meters [m^3]: macro-organ mesh range 1.0e-3 m to 5.0e-3 m; thin cortical bone and major vessel wall range 2.0e-4 m to 1.0e-3 m",
+      "Volumetric tetrahedral mesh quality thresholds: scaled Jacobian determinant [dimensionless, strictly > 0.0 for watertight non-inverted elements, target >= 0.2] and dihedral angle bounds in radians [rad, target range 0.17 rad to 2.79 rad]",
+      "Implicit-to-tetrahedral envelope tolerance (epsilon) in meters [m] (fTetWild envelope half-width 1.0e-4 m to 1.0e-3 m) and topological watertight closure metrics (Euler characteristic chi and zero non-manifold edges) [dimensionless integer]",
+      "Adult anatomical shell wall thickness and inter-organ clearance gap in meters [m]: adult cortical bone thickness ~1.0e-3 m to 8.0e-3 m; multi-organ contact/fascial clearance >= 1.0e-4 m to prevent mesh interpenetration",
+      "Multiscale Representative Volume Element (RVE) characteristic length scale (L_RVE) in meters [m] and solid/void volume fraction (phi) [dimensionless]: trabecular/osteon bone RVE 2.0e-3 m to 5.0e-3 m; parenchymal lobule/acinus RVE 5.0e-4 m to 2.0e-3 m",
+      "Tissue-to-cell spatial hook scale: characteristic adult parenchymal/stromal cell diameter in meters [m] (~1.0e-5 m to 3.0e-5 m) and local cellular packing density in reciprocal cubic meters [m^-3] (~1.0e14 m^-3 to 1.0e15 m^-3)"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "Rajagopal, A., Dembia, C. L., DeMers, M. S., Delp, D. D., Hicks, J. L., & Delp, S. L. (2016). Full-Body Musculoskeletal Model for Muscle-Driven Simulation of Human Gait. IEEE Transactions on Biomedical Engineering, 63(10), 2068-2079, plus SimTK full_body OpenSim (.osim) model and gait simulation dataset [OPEN ACCESS model and dataset on SimTK; publisher paper PAYWALLED]",
+      "Winter, D. A. (2009). Biomechanics and Motor Control of Human Movement (4th ed.). John Wiley & Sons [PAYWALLED textbook]",
+      "Stolwijk, J. A. J. (1971). A Mathematical Model of Physiological Temperature Regulation in Man (NASA Contractor Report NASA CR-1855). National Aeronautics and Space Administration [OPEN ACCESS public domain technical report]",
+      "Parsons, K. (2014). Human Thermal Environments: The Effects of Hot, Moderate, and Cold Environments on Human Health, Comfort, and Performance (3rd ed.). CRC Press / Taylor & Francis [PAYWALLED textbook]",
+      "Smith, C. J., & Havenith, G. (2011). Body mapping of sweating patterns in male athletes in mild exercise-induced hyperthermia. European Journal of Applied Physiology, 111(7), 1391-1404 (plus companion adult female and heat-acclimation regional sweat datasets) [PAYWALLED publisher journal; OPEN ACCESS author repository versions available]",
+      "Thalmann, D., & Musse, S. R. (2013). Crowd Simulation (2nd ed.). Springer London [PAYWALLED textbook]"
+    ],
+    "domain_id": "D11",
+    "high_yield_queries": [
+      "[PubMed/Europe PMC] (\"OpenSim\" OR \"Rajagopal\" OR \"Hill-type muscle\") AND (\"muscle activation\" OR \"joint torque\" OR \"joint moment\") AND (\"gait\" OR \"locomotion\" OR \"running\") AND (\"adult\" OR \"adults\") AND \"human\" NOT (\"child\" OR \"children\" OR \"pediatric\" OR \"infant\" OR \"adolescent\" OR \"mouse\" OR \"rat\" OR \"rodent\" OR \"porcine\" OR \"canine\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"Fiala\" OR \"Stolwijk\" OR \"multi-node thermoregulation\") AND (\"metabolic heat\" OR \"shivering\" OR \"core temperature\" OR \"skin temperature\") AND (\"adult\" OR \"adults\") AND \"human\" NOT (\"child\" OR \"children\" OR \"pediatric\" OR \"infant\" OR \"neonatal\" OR \"mouse\" OR \"rat\" OR \"animal\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"regional sweat rate\" OR \"body mapping\" OR \"eccrine sweat\") AND (\"thermoregulation\" OR \"hyperthermia\" OR \"exercise\") AND (\"adult\" OR \"adults\") AND \"human\" AND (\"g*m^-2*h^-1\" OR \"mg*cm^-2*min^-1\" OR \"sweat rate\") NOT (\"child\" OR \"pediatric\" OR \"infant\" OR \"adolescent\" OR \"mouse\" OR \"rat\" OR \"equine\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"cutaneous vasodilation\" OR \"skin blood flow\" OR \"dermal perfusion\") AND (\"flushing\" OR \"erythema\" OR \"hemoglobin reflectance\" OR \"hyperthermia\") AND (\"adult\" OR \"adults\") AND \"human\" NOT (\"child\" OR \"pediatric\" OR \"infant\" OR \"mouse\" OR \"rat\" OR \"porcine\" OR \"rabbit\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[PubMed/Europe PMC] (\"inverse dynamics\" OR \"forward dynamics\" OR \"electromyography-driven\") AND (\"joint moment\" OR \"muscle-tendon\") AND (\"adult\" OR \"young adult\" OR \"older adult\") AND \"human\" NOT (\"child\" OR \"pediatric\" OR \"adolescent\" OR \"mouse\" OR \"rat\" OR \"primate\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "[arXiv] (\"crowd rendering\" OR \"crowd simulation\" OR \"large-scale skeletal animation\") AND (\"LOD\" OR \"level of detail\") AND (\"GPU\" OR \"instancing\" OR \"compute shader\" OR \"Gaussian splatting\" OR \"impostor\") AND (\"human\" OR \"character\") AND NOT (\"COVID-19\" OR \"SARS-CoV-2\" OR \"pediatric\" OR \"mouse\" OR \"rat\" OR \"fossil\")",
+      "[PubMed/Europe PMC] (\"heat strain\" OR \"thermal strain\" OR \"heat balance\") AND (\"locomotion\" OR \"musculoskeletal\" OR \"biomechanics\" OR \"metabolic rate\") AND (\"adult\" OR \"adults\") AND \"human\" NOT (\"child\" OR \"pediatric\" OR \"infant\" OR \"mouse\" OR \"rat\" OR \"livestock\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")"
+    ],
+    "key_numeric_parameters_needed": [
+      "Hill-type muscle-tendon actuator parameters for adult human upper/lower limbs (maximum isometric force F0_max in N, optimal fiber length l_opt in m, tendon slack length l_slack in m, pennation angle at l_opt in rad, and activation/deactivation time constants tau_act and tau_deact in s)",
+      "Adult dynamic net joint moments/torques across hip, knee, ankle, lumbar, and shoulder degrees of freedom during walking, running, and loaded motion (SI unit N*m, or body-mass-normalized N*m*kg^-1)",
+      "Segmental resting and exercise-induced metabolic heat generation rate M and tissue thermal properties in Fiala/Stolwijk multi-node compartments (metabolic power in W or W*m^-3, thermal conductivity in W*m^-1*K^-1, and specific heat capacity in J*kg^-1*K^-1)",
+      "Autonomic thermoregulatory control setpoints and proportional-derivative gains for sweating, shivering, and cutaneous vasomotion (core and mean skin temperature thresholds in K, sweating sensitivity gain in kg*s^-1*K^-1, and vasomotor conductance sensitivity in W*m^-2*K^-1)",
+      "Regional eccrine sweat rate (RSR) across adult body segments from rest to intense exercise hyperthermia (SI unit kg*m^-2*s^-1; for example, adult trunk/forehead peaks around 3.0e-4 to 4.7e-4 kg*m^-2*s^-1 versus extremities below 7.0e-5 kg*m^-2*s^-1)",
+      "Adult cutaneous blood flow (skin perfusion) across vasoconstricted baseline to maximal reflex hyperthermic vasodilation (whole-body flow up to roughly 1.0e-4 to 1.33e-4 m^3*s^-1, or local dermal tissue perfusion up to roughly 5.0e-5 to 6.7e-5 m^3*s^-1*kg^-1)",
+      "Dermal blood volume fraction and oxy-hemoglobin/deoxy-hemoglobin spectral absorption and scattering parameters governing visible flushing color shift (dimensionless blood volume fraction in m^3*m^-3 and optical attenuation coefficients in m^-1 across wavelengths 4.0e-7 to 7.0e-7 m)",
+      "Unbounded GPU crowd LOD switching thresholds and simulation budgets (camera-to-agent distance in m, angular subtense in rad, skeletal bone count per LOD tier in dimensionless integer count, and per-tier physics/skinning update interval in s)"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "White, A. A. III, & Panjabi, M. M. (1990). Clinical Biomechanics of the Spine (2nd ed.). Lippincott Williams & Wilkins. [PAYWALLED textbook: adult human L4-L5 and L5-S1 load-displacement stiffness, coupled kinematics, and compressive/torsional failure thresholds]",
+      "Yoganandan, N., Nahum, A. M., & Melvin, J. W. (Eds.). (2015). Accidental Injury: Biomechanics and Prevention (3rd ed.). Springer. [PAYWALLED textbook: adult PMHS blunt trauma tolerances, skeletal fracture mechanics, and AIS injury risk functions]",
+      "Chaffin, D. B., Andersson, G. B. J., & Martin, B. J. (2006). Occupational Biomechanics (4th ed.). John Wiley & Sons. [PAYWALLED textbook: adult occupational lifting biomechanics, L5-S1 compressive/shear limits, and torso muscle moment-arm models]",
+      "Waters, T. R., Putz-Anderson, V., & Garg, A. (1994). Applications Manual for the Revised NIOSH Lifting Equation (DHHS/NIOSH Publication No. 94-110). U.S. Centers for Disease Control and Prevention / NIOSH. [OPEN / PUBLIC DOMAIN manual: 3400 N adult L5-S1 disc compression limit and lifting/twisting asymmetry multipliers]",
+      "VIVA+ Open-Source Finite Element Human Body Models (50F and 50M, OpenVT / Zenodo). [OPEN / AGPL-3.0-COMPATIBLE dataset: GNU LGPL-3.0 models, Apache-2.0 validation setups, CC-BY-4.0 docs; adult female and male lumbar spine and blunt impact corridors]",
+      "NHTSA Biomechanics Test Database (U.S. Department of Transportation / National Highway Traffic Safety Administration). [OPEN / PUBLIC DOMAIN dataset: adult PMHS impact time-history kinematics, force-deflection corridors, and thoracic/pelvic/extremity fracture thresholds]"
+    ],
+    "domain_id": "D12",
+    "high_yield_queries": [
+      "(\"intervertebral disc\" OR \"L4-L5\" OR \"L5-S1\" OR \"lumbar motion segment\") AND (\"cyclic fatigue\" OR \"fatigue failure\" OR \"S-N curve\" OR \"compressive\" OR \"torsion\" OR \"torsional\") AND (\"ultimate strength\" OR \"endplate fracture\" OR \"herniation\" OR \"stiffness\" OR \"creep\") AND (\"adult\" OR \"cadaver\" OR \"cadaveric\" OR \"post-mortem human\" OR \"PMHS\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"adolescent\" OR \"rat\" OR \"mouse\" OR \"porcine\" OR \"bovine\" OR \"ovine\" OR \"canine\" OR \"rabbit\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "(\"lifting\" OR \"manual material handling\" OR \"torso twisting\" OR \"axial rotation\") AND (\"optimal control\" OR \"trajectory optimization\" OR \"inverse dynamics\" OR \"ergonomic optimization\" OR \"minimization\") AND (\"L4-L5\" OR \"L5-S1\" OR \"lumbar compression\" OR \"shear force\" OR \"muscle activation\") AND (\"adult\" OR \"human\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"rat\" OR \"mouse\" OR \"porcine\" OR \"exoskeleton robot\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "(\"mucus\" OR \"mucin\") AND (\"rheology\" OR \"yield stress\" OR \"Herschel-Bulkley\" OR \"viscoelasticity\" OR \"storage modulus\" OR \"loss modulus\" OR \"shear thinning\") AND (\"viscosity\" OR \"Pa\" OR \"threshold\") AND (\"human\" OR \"adult\" OR \"bronchial\" OR \"gastric\" OR \"cervical\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"neonate\" OR \"rat\" OR \"mouse\" OR \"porcine\" OR \"slug\" OR \"snail\" OR \"hagfish\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "(\"potassium permanganate\" OR \"KMnO4\" OR \"caustic injury\" OR \"corrosive burn\" OR \"alkali burn\" OR \"chemical burn\") AND (\"necrosis\" OR \"penetration depth\" OR \"perforation\" OR \"coagulation\" OR \"liquefaction\" OR \"kinetics\" OR \"molarity\" OR \"pH\") AND (\"adult\" OR \"human\" OR \"esophageal\" OR \"gastric\" OR \"dermal\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"toddler\" OR \"rat\" OR \"mouse\" OR \"rabbit\" OR \"porcine\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "(\"Henriques\" OR \"Moritz\" OR \"Arrhenius\") AND (\"thermal burn\" OR \"burn injury\" OR \"damage integral\" OR \"activation energy\" OR \"frequency factor\" OR \"pre-exponential\") AND (\"epidermal\" OR \"dermal\" OR \"necrosis\" OR \"threshold\") AND (\"human\" OR \"adult\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"rat\" OR \"mouse\" OR \"porcine\" OR \"pig\" OR \"fossil\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "(\"forensic biomechanics\" OR \"blunt impact\" OR \"blunt trauma\" OR \"fracture mechanics\") AND (\"fracture toughness\" OR \"critical strain energy\" OR \"viscous criterion\" OR \"impact force\" OR \"energy threshold\" OR \"injury risk curve\") AND (\"skull\" OR \"rib\" OR \"femur\" OR \"cortical bone\" OR \"trabecular bone\" OR \"liver\") AND (\"adult\" OR \"cadaver\" OR \"PMHS\" OR \"post-mortem human\") NOT (\"pediatric\" OR \"child\" OR \"infant\" OR \"shaken baby\" OR \"rat\" OR \"mouse\" OR \"porcine\" OR \"bovine\" OR \"fossil\" OR \"archaeological\" OR \"COVID-19\" OR \"SARS-CoV-2\")",
+      "(cat:physics.bio-ph OR cat:cs.GR OR cat:cs.RO OR cat:q-bio.QM) AND (\"lumbar spine\" OR \"ergonomic\" OR \"lifting\" OR \"viscoelastic\" OR \"fracture\" OR \"Arrhenius\") AND (\"optimal control\" OR \"finite element\" OR \"constitutive model\" OR \"fatigue\") AND \"human\" -pediatric -child -rat -mouse -porcine -fossil -covid"
+    ],
+    "key_numeric_parameters_needed": [
+      "L4-L5 and L5-S1 adult motion segment ultimate compressive strength, axial-torsional shear failure torque, and cyclic fatigue S-N curve slope/exponent (N, N*m, Pa, cycles to endplate or annulus failure)",
+      "L4-L5/L5-S1 viscoelastic hysteresis loss per cycle, axial creep rate, and allowable compressive/anteroposterior shear action limits for optimal lifting-twisting synthesis (N, m, J/cycle, rad/s)",
+      "Adult human airway, gastric, and cervical mucus Herschel-Bulkley yield stress tau_0, consistency index K, power-law index n, and storage/loss moduli G_prime and G_double_prime (Pa, Pa*s^n, dimensionless, s^-1)",
+      "Potassium permanganate (KMnO4) and strong caustic acid/alkali mucosal/dermal chemical injury front propagation velocity, reaction-diffusion rate, and critical concentration-time necrosis thresholds (mol/m^3, m/s, m, s)",
+      "Henriques-Moritz Arrhenius thermal burn damage integral pre-exponential frequency factor A and activation energy E_a below and above the 323-325 K breakpoint, plus damage index Omega thresholds for first-, second-, and third-degree burns (s^-1, J/mol, K, dimensionless)",
+      "Adult human cortical and trabecular bone Mode I/II fracture toughness K_Ic, critical strain energy release rate G_c, ultimate stress sigma_ult, and yield strain epsilon_y across physiological strain rates (Pa*m^0.5, J/m^2, Pa, m/m, s^-1)",
+      "Adult PMHS blunt forensic impact thresholds for skull, rib cage, sternum, femur, and solid abdominal organs: peak force, Viscous Criterion (V*C)_max, impact energy, and AIS 3+ logistic risk curve coefficients (N, m/s, J, Pa)",
+      "Adult soft-tissue (skin, fascia, skeletal muscle, spinal ligament) strain-rate-dependent hyperelastic shear modulus mu, tearing energy, and blunt laceration/contusion failure stress (Pa, J/m^2, s^-1)"
+    ]
+  },
+  {
+    "canonical_textbooks_or_datasets": [
+      "Fung YC. Biomechanics: Circulation (2nd ed., Springer, 1997) [Paywalled] - foundational quantitative reference for adult human blood Casson rheology, microcirculation filtration, and collapsible vessel fluid mechanics.",
+      "Pedley TJ. The Fluid Mechanics of Large Blood Vessels (Cambridge University Press, 1980) [Paywalled] - canonical mathematical and experimental text on collapsible biological tubes, Starling resistors, transmural tube laws, wave speed, and Reynolds transition.",
+      "Baskurt OK, Hardeman MR, Rampling MW, Meiselman HJ (eds.). Handbook of Hemorheology and Hemodynamics (IOS Press, 2007) [Paywalled] - authoritative reference for human adult Carreau-Yasuda and Casson blood viscosity parameters, hematocrit dependence, erythrocyte aggregation, and coagulation rheology.",
+      "Levick JR, Herring N, Paterson DJ. Levick's Introduction to Cardiovascular Physiology (6th ed., CRC Press, 2018) [Paywalled] - standard quantitative source for the revised Starling principle, endothelial glycocalyx reflection coefficient (sigma), interstitial pressures, and human lymphatic drainage rates.",
+      "de Gennes PG, Brochard-Wyart F, Quere D. Capillarity and Wetting Phenomena: Drops, Bubbles, Pearls, Waves (Springer, 2004) [Paywalled] - canonical physics reference for surface tension, contact-angle hysteresis, Coanda wetting, thin-film lubrication, and Rayleigh-Plateau free-surface jet breakup.",
+      "Physiome Model Repository (IUPS Physiome Project, https://models.physiomeproject.org) and PhysioNet (https://physionet.org) [Open Access] - open-access curated CellML biofluid models and adult human physiological pressure, flow, and cerebrospinal/cardiovascular waveform datasets."
+    ],
+    "domain_id": "D13",
+    "high_yield_queries": [
+      "[PubMed/Europe PMC] (\"Carreau-Yasuda\" OR \"Casson\") AND (\"blood viscosity\" OR \"hemorheology\" OR \"coagulation\" OR \"thromboelastography\") AND (\"human\" OR \"adult\" OR \"healthy volunteers\") AND (\"shear rate\" OR \"yield stress\" OR \"Pa s\" OR \"mPa s\") NOT (pediatric OR child* OR infant OR neonat* OR adolescent OR rodent* OR rat OR mouse OR murine OR porcine OR canine OR bovine OR ovine OR fossil OR COVID-19 OR SARS-CoV-2)",
+      "[PubMed/Europe PMC] (\"Starling\" OR \"glycocalyx\" OR \"transcapillary\") AND (\"interstitial\" OR \"lymphatic\" OR \"oncotic pressure\" OR \"hydraulic conductivity\") AND (\"human\" OR \"adult\") AND (\"mmHg\" OR \"Pa\" OR \"mL/min\" OR \"reflection coefficient\") NOT (pediatric OR child* OR infant OR neonat* OR rodent* OR rat OR mouse OR murine OR porcine OR canine OR ovine OR frog OR amphibian OR fossil OR COVID-19 OR SARS-CoV-2)",
+      "[PubMed/Europe PMC] (\"synovial fluid\" OR \"cerebrospinal fluid\") AND (\"viscosity\" OR \"rheology\" OR \"shear-thinning\" OR \"lubrication\" OR \"squeeze film\") AND (\"human\" OR \"adult\") AND (\"Pa s\" OR \"mPa s\" OR \"shear rate\" OR \"friction coefficient\") NOT (pediatric OR child* OR infant OR neonat* OR rodent* OR rat OR mouse OR murine OR bovine OR equine OR porcine OR canine OR fossil OR COVID-19 OR SARS-CoV-2)",
+      "[PubMed/Europe PMC] (\"Starling resistor\" OR \"collapsible tube\" OR \"tube law\" OR \"transmural pressure\") AND (\"urethra\" OR \"airway\" OR \"pharynx\" OR \"sphincter\" OR \"vein\") AND (\"human\" OR \"adult\") AND (\"compliance\" OR \"Reynolds\" OR \"flutter\" OR \"flow limitation\") NOT (pediatric OR child* OR infant OR neonat* OR rodent* OR rat OR mouse OR murine OR porcine OR canine OR ovine OR fossil OR COVID-19 OR SARS-CoV-2)",
+      "[PubMed/Europe PMC] (\"fluid-structure interaction\" OR \"FSI\") AND (\"orifice\" OR \"valve\" OR \"sphincter\" OR \"glottis\" OR \"urethral\") AND (\"human\" OR \"adult\") AND (\"Reynolds number\" OR \"Womersley\" OR \"Strouhal\" OR \"transvalvular\" OR \"pressure drop\") NOT (pediatric OR child* OR infant OR neonat* OR rodent* OR rat OR mouse OR murine OR porcine OR ovine OR fossil OR COVID-19 OR SARS-CoV-2)",
+      "[arXiv] (all:\"liquid jet\" OR all:\"Rayleigh-Plateau\" OR all:\"free-surface jet\") AND (all:\"breakup\" OR all:\"pinch-off\" OR all:\"urodynamics\" OR all:\"biofluid\") AND (all:\"Weber\" OR all:\"Ohnesorge\" OR all:\"non-Newtonian\") NOT (all:pediatric OR all:mouse OR all:murine OR all:fossil OR all:COVID)",
+      "[PubMed/Europe PMC] (\"human skin\" OR \"stratum corneum\") AND (\"wetting\" OR \"contact angle\" OR \"Coanda\" OR \"thin-film\" OR \"sweat\" OR \"sebum\") AND (\"adult\" OR \"in vivo\") AND (\"surface tension\" OR \"N/m\" OR \"mN/m\" OR \"film thickness\" OR \"capillary\") NOT (pediatric OR infant OR neonat* OR rodent* OR rat OR mouse OR porcine OR hairless OR fossil OR COVID-19 OR SARS-CoV-2)"
+    ],
+    "key_numeric_parameters_needed": [
+      "Carreau-Yasuda adult human whole-blood rheological parameters at 310.15 K (hematocrit 0.40-0.45): zero-shear viscosity eta_0 (Pa s), infinite-shear viscosity eta_inf (Pa s), relaxation time constant lambda (s), power-law index n (dimensionless), and Yasuda transition exponent a (dimensionless).",
+      "Casson yield stress tau_y (Pa) and Casson plastic viscosity eta_c (Pa s) of adult human blood, plus whole-blood viscoelastic clotting storage modulus G_prime (Pa) and loss modulus G_double_prime (Pa) across coagulation time t_clot (s).",
+      "Microvascular Starling exchange and lymphatic drainage parameters in adult humans: endothelial hydraulic conductivity L_p (m/(s Pa)), capillary and interstitial hydrostatic pressures P_c and P_i (Pa), plasma and subglycocalyx colloid osmotic pressures pi_p and pi_g (Pa), Staverman reflection coefficient sigma (dimensionless), and thoracic-duct lymphatic flow rate Q_lymph (m^3/s).",
+      "Adult human synovial fluid and cerebrospinal fluid (CSF) rheological and lubrication parameters: zero-shear viscosity eta_0 (Pa s) and high-shear viscosity eta_inf (Pa s) over shear rate gamma_dot (1/s), minimum squeeze-film thickness h_min (m), and boundary/mixed friction coefficient mu_f (dimensionless).",
+      "Collapsible biological duct transmural tube law parameters (adult human veins, airways, urethra, and sphincters): transmural pressure P_tm (Pa), reference unstressed cross-sectional area A_0 (m^2), flexural stiffness scale K_p (Pa), collapse power exponents n_1 and n_2 (dimensionless), and axial wall tension T_z (N/m).",
+      "Trans-orifice and collapsible-duct flow transition numbers in adult humans: critical Reynolds number Re_c (dimensionless) for laminar-to-turbulent transition, Womersley number alpha (dimensionless) for pulsatile orifice flow, and Strouhal number St (dimensionless) for self-excited Starling-resistor oscillation frequency f (Hz).",
+      "Free-surface physiological liquid jet breakup parameters: orifice exit diameter D_0 (m), mean exit velocity U_0 (m/s), Weber number We (dimensionless), Ohnesorge number Oh (dimensionless), intact jet breakup length L_b (m), and primary droplet diameter d_drop (m).",
+      "Coanda wetting and thin-film flow parameters on adult human skin (stratum corneum): fluid-skin-air surface tension gamma_LV (N/m), advancing, receding, and equilibrium contact angles theta_a, theta_r, and theta_e (rad), capillary length l_c (m), and thin-film thickness h_film (m) at spreading velocity U_film (m/s)."
+    ]
+  }
+]

@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string_view>
+
+#include "core/invariants.h"
+
+namespace bs {
+
+enum class AncestryCluster : uint16_t {
+  NorthernNortheasternEuropean = 0,  // Default baseline (Finnish, Estonian, Irish, Norwegian)
+  CentralWesternEuropean = 1,
+  SouthernMediterranean = 2,
+  EasternEuropean = 3,
+  SubSaharanAfrican = 4,
+  NorthAfricanMiddleEastern = 5,
+  EastAsian = 6,
+  SouthAsian = 7,
+  SoutheastAsian = 8,
+  IndigenousAmericas = 9,
+  IndigenousOceania = 10,
+  IndigenousCircumpolar = 11,
+  CustomAdmixed = 12,
+};
+
+enum class PosePreset : uint8_t {
+  Standing = 0,
+  LyingSupine = 1,
+  LyingProne = 2,
+  Sitting = 3,
+  Lithotomy = 4,
+  MicrogravityNeutral = 5,
+  CustomDynamic = 6,
+};
+
+enum class ClothingPreset : uint8_t {
+  Unclothed = 0,  // Disallowed in BS_EDITION_CENSORED (structurally locked to UnderwearOnly)
+  UnderwearOnly = 1,
+  CasualTshirtPants = 2,
+  CasualTshirtSkirt = 3,
+  CasualTshirtSkirtChain = 4,
+  SurgicalDrape = 5,
+  Custom = 6,
+};
+
+enum class HairCurlClass : uint8_t {
+  Type1A = 0, Type1B = 1, Type1C = 2,
+  Type2A = 3, Type2B = 4, Type2C = 5,
+  Type3A = 6, Type3B = 7, Type3C = 8,
+  Type4A = 9, Type4B = 10, Type4C = 11,
+};
+
+/// Systemic extracellular matrix (ECM) protein modifiers (1.0 = healthy adult baseline).
+/// Lowering specific components mechanistically drives connective tissue dysplasias
+/// (Marfan, Ehlers-Danlos spectrum, Osteogenesis Imperfecta) and aging elastosis.
+struct ECMMaterialProfile {
+  double collagen_I_factor = 1.0;    // Bone, tendon, dermis tensile strength
+  double collagen_III_factor = 1.0;  // Vascular media, hollow organ walls
+  double collagen_V_factor = 1.0;    // Dermal fibril assembly (classic EDS)
+  double fibrillin_1_factor = 1.0;   // Elastic microfibrils, aorta, zonules (Marfan)
+  double elastin_factor = 1.0;       // Skin recoil, arterial compliance
+  double crosslink_factor = 1.0;     // Enzymatic lysyl-oxidase cross-linking
+};
+
+/// Systemic nutritional, catabolic, and dermal-barrier parameters for modeling
+/// healthy baselines through extreme dystrophy/cachexia without mesh collapse.
+struct MetabolicCatabolicProfile {
+  double skeletal_muscle_mass_index = 8.4;   // ASM/height^2 (kg/m^2); Wave 1 DXA sarcopenia cut-offs: 7.26 M / 5.5 F
+  double body_fat_fraction = 0.20;           // Total adipose fraction [0.03, 0.65]
+  double serum_albumin_g_L = 42.0;           // Normal 35-50 g/L; <25 drives Starling hypoalbuminemic edema
+  double hydration_fraction = 1.0;           // 1.0 = euhydrated; modulates turgor, disc height, hematocrit
+  double min_dermal_barrier_mm = 1.2;        // Unilateral bone-SDF contact floor preventing poke-through in cachexia
+};
+
+/// Dynamic physiological, hormonal, and exertion state coupled to fluids & SSS rendering.
+struct PhysiologicalState {
+  double core_temperature_c = 37.0;
+  double metabolic_exertion_w = 85.0;        // Basal ~80-100 W; vigorous dance/exercise 400-1000 W
+  double sweat_rate_g_per_min = 0.0;         // Drives thin-film skin wetness & evaporative cooling
+  double dermal_blood_volume_fraction = 0.02;// Modulates hyperemia/flushing in multi-layer skin SSS
+  double parity_count = 0.0;                 // Adult parity (>= 0) affecting pelvic floor & pedal ray geometry
+  double pregnancy_weeks = 0.0;              // 0.0 (non-pregnant) to 42.0; triggers relaxin & uterine remodeling
+  double menstrual_cycle_day = 0.0;          // 0.0 (inactive/male) or 1.0..28.0
+  double mucosal_inflammation_index = 0.0;   // [0, 1] acute mucosal swelling (e.g., rhinitis or duct edema)
+};
+
+/// Complete parametric specification of one adult human instance (ages 18-95).
+struct BodyGenome {
+  double age_years = 28.0;
+  double height_m = 1.74;
+  BiologicalSex sex = BiologicalSex::Female;
+  AncestryCluster ancestry = AncestryCluster::NorthernNortheasternEuropean;
+  double skeletal_frame_scale = 1.0;         // [0.80, 1.25] relative biacromial/pelvic frame width
+  double skin_melanin_fraction = 0.04;       // Epidermal melanosome fraction [0.01, 0.43]
+  HairCurlClass hair_curl = HairCurlClass::Type1B;
+  double hair_follicle_density_cm2 = 82.0;
+  double eyelash_length_mm = 9.5;
+  PosePreset initial_pose = PosePreset::Standing;
+  ClothingPreset clothing =
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+      ClothingPreset::Unclothed;
+#else
+      ClothingPreset::UnderwearOnly;
+#endif
+  ECMMaterialProfile ecm{};
+  MetabolicCatabolicProfile metabolic{};
+  PhysiologicalState physiology{};
+};
+
+/// Resolves requested clothing preset under active compile-time edition rules.
+[[nodiscard]] ClothingPreset enforce_edition_clothing(ClothingPreset requested) noexcept;
+
+/// Validates all hard biological, physical, and edition invariants on a BodyGenome.
+/// Returns empty string_view when valid, or an English diagnostic reason otherwise.
+[[nodiscard]] std::string_view validate_body_genome(const BodyGenome& genome) noexcept;
+
+}  // namespace bs

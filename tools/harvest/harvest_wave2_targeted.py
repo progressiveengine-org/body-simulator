@@ -33,8 +33,13 @@ from harvest_tier1 import (
 def harvest_targeted_europepmc(db: VaultDB, domain_id: str, queries: List[str], max_results: int, tmpdir: Path) -> int:
     total = 0
     for idx, raw_q in enumerate(queries):
-        # Ensure full-text XML availability and exclude COVID/pediatric noise
-        q = f"({raw_q}) AND HAS_FT:y NOT (COVID-19 OR SARS-CoV-2 OR pediatric OR paediatric OR infant OR neonate)"
+        # Ensure full-text OA availability and strictly exclude pediatric/animal/fossil/COVID noise
+        q = (
+            f"({raw_q}) AND HAS_FT:y "
+            "NOT (COVID-19 OR SARS-CoV-2 OR pediatric OR paediatric OR infant OR neonate OR fetus "
+            "OR rat OR rats OR mouse OR mice OR murine OR porcine OR pig OR bovine OR ovine OR canine "
+            "OR rabbit OR elephant OR dinosaur OR sauropod OR fossil OR zebrafish OR macaque)"
+        )
         out_file = tmpdir / f"w2_epmc_{domain_id}_{idx}.json"
         # Relevance ranking (omit --sort CITED desc so specialized morphometry papers rank #1!)
         res = run_uv(
@@ -152,8 +157,11 @@ def main() -> int:
     args = parser.parse_args()
 
     repo = Path(args.repo_root).resolve()
-    expansions = json.loads((repo / "research/tier1_strategy_expansion.json").read_text(encoding="utf-8"))
-    by_id = {e["domain_id"]: e for e in expansions}
+    exp_path = repo / "research/all_domains_strategy_expansion.json"
+    if not exp_path.exists():
+        exp_path = repo / "research/tier1_strategy_expansion.json"
+    expansions = json.loads(exp_path.read_text(encoding="utf-8"))
+    by_id = {e["domain_id"].split(":")[0].strip(): e for e in expansions}
     vault_dir = repo / "vault_staging"
     db = VaultDB(vault_dir / "corpus.sqlite")
 

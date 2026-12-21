@@ -32,6 +32,8 @@ endif()
 
 add_library(bs_core STATIC
   src/core/invariants.cpp
+  src/core/body_params.cpp
+  src/anatomy/skeleton_spec.cpp
 )
 target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(bs_core PRIVATE ${BS_WARN})
@@ -51,8 +53,10 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  add_executable(bs_invariants_test tests/invariants_test.cpp)
-  target_link_libraries(bs_invariants_test PRIVATE bs_core)
-  target_compile_options(bs_invariants_test PRIVATE ${BS_WARN})
-  add_test(NAME bs_invariants_test COMMAND bs_invariants_test)
+  foreach(t invariants_test body_schema_test)
+    add_executable(bs_${t} tests/${t}.cpp)
+    target_link_libraries(bs_${t} PRIVATE bs_core)
+    target_compile_options(bs_${t} PRIVATE ${BS_WARN})
+    add_test(NAME bs_${t} COMMAND bs_${t})
+  endforeach()
 endif()
