@@ -20,6 +20,9 @@ vault_staging/
 *.nii.gz
 *.dcm
 
+# Generated interactive osteology viewer binary mesh bundles (regenerated in ~5s via launch_viewer.sh)
+tools/osteology_viewer/data/
+
 # Python & tooling
 __pycache__/
 *.py[cod]

@@ -406,6 +406,24 @@ To ensure tight elastic apparel behaves identically to real cloth over living de
      - **Multi-Viewport Split-Screen & Picture-in-Picture (`MultiCamRig`)**: Arbitrary simultaneous viewports (external 3D + internal organ cutaway + live synthetic X-Ray/CT/MRI/Ultrasound + macro contact zoom), each with independent `RenderPrivacyFilter` rules (`3.21.3`) and simultaneous recording in `OfflineRenderOrchestrator` (`3.21.2`).
      - **Cinematic Spline & Optical Rig (`SplineDollyTrackCamera`)**: Keyframed spline paths, physical lens focal length and depth-of-field (`f/1.4-f/22`), automatic FMA target rack-focus, turntable, and macro-microscope inspection presets.
 
+### 3.23 Live Action Interruption/Reassignment, Action Plan Composer, Photorealistic Osteology Micro-Surface & Interactive Single-Bone Reference Atlas
+To make autonomous living control effortless and elevate skeletal modeling from accurate macro-geometry to true photorealistic, reference-verifiable osteology:
+
+1. **Live Action Interruption, Immediate Reassignment & Action Plan Composer (`ActionInterruptAndPlanEngine`)**:
+   - Extends `HabitUtilityScheduler` (Section 3.20) with full interactive and programmatic runtime control over any active body in the scene:
+     - **Interrupt Modes**: `GracefulInterrupt` (safely sets down held objects, restores bipedal/seated balance, and cleanly terminates current motor primitive) vs `ImmediateHardAbort` (instantaneous motor release with physically authentic consequences such as object drop, fluid spill, or momentum carry-through).
+     - **Immediate Action Reassignment**: User or script can inject any action template from `research/behavioral_action_ontology.json` (with custom posture, laterality, style, force, target object, duration, and pain compliance mode) to preempt the current task on the very next physics step.
+     - **Multi-Step Action Plan Composer (`ActionPlanQueue`)**: Supports authoring, reordering, saving, and hot-editing sequential or conditional daily/clinical action plans (linear queues, recurring loops, wall-clock triggers, and state-conditioned branches such as soil-triggered garment washing or pain-triggered posture switching).
+
+2. **Photorealistic Procedural Osteology Surface & Material Pipeline (`OsteologyPhotorealism`)**:
+   - Eliminates smooth plastic appearance on bare bones via procedural multi-scale micro-relief and physically grounded bone optics in `pe_gi`:
+     - **Anatomical Micro-Relief & Landmarks**: Jagged interlocking cranial sutures (coronal, sagittal, lambdoid, squamous), longitudinal Haversian/osteon periosteal striations along diaphyses, localized vascular nutrient foramina, roughened fibrocartilaginous muscle/ligament enthesis ridges (linea aspera, deltoid tuberosity, iliac crest, gluteal lines, tibial tuberosity, mastoid), and exposed porous trabecular honeycombing on sectioned/metaphyseal surfaces.
+     - **Optical & Anatomical Material Variation**: Spatially varying cortical ivory-cream albedo, subtle warm amber-ochre marrow subsurface scattering through thinner bone zones (iliac fossa, scapular blade, epiphyses, rib shafts), darkened micro-cavity occlusion inside foramina and sutures, smooth bluish-white hyaline articular cartilage caps over joint surfaces (humeral/femoral heads, condyles, glenoid, acetabular lunate), and high-specularity slightly translucent dental enamel.
+
+3. **Interactive Single-Bone Osteology Inspector & Reference Cross-Link Atlas (`InteractiveBoneAtlasViewer`)**:
+   - Provides a dedicated interactive 3D inspection mode (both standalone and integrated into the main simulator UI) allowing users and developers to search, filter, and **isolate any single bone or anatomical sub-region** out of all 206 adult bones and 32 teeth (e.g., *Os pubis / Pubic bone*, *Ilium*, *Ischium*, *C1 Atlas*, *Scapula*, *Scaphoid*, *Talus*, *Maxilla*).
+   - Each isolated bone displays live 3D inspection controls (orbit, zoom, orthographic measurement grid, cortical-trabecular cross-section slider, live synthetic X-Ray toggle), parametric sliders (`age`, `sex`, `stature`, `collagen_I`, `parity/pregnancy`), FMA / Terminologia Anatomica identifiers, and **curated external reference links** — binding directly to verified PubMed/PMC/DOI studies in our corpus and open-license reference osteology atlases (e.g., Wikipedia osteology articles and CC-BY-SA **BodyParts3D / Anatomography** reference models) for direct 1-to-1 anatomical validation.
+
 ---
 
 ## 4. Configuration, Accounts, and Persistence

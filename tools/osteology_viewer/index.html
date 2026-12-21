@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Body Simulator - Interactive 206-Bone Osteology Atlas &amp; Reference Inspector</title>
+<style>
+  :root {
+    --bg: #0c0f14;
+    --panel: #131822;
+    --panel2: #1a2130;
+    --border: #273247;
+    --text: #e6edf7;
+    --muted: #8ea0bc;
+    --accent: #52b7ff;
+    --warm: #e6c696;
+    --green: #45d483;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; overflow: hidden; }
+  .app { display: grid; grid-template-columns: 310px 1fr 355px; grid-template-rows: 52px 1fr; height: 100vh; }
+  header {
+    grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 18px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  header h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.02em; display: flex; align-items: center; gap: 10px; }
+  .pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: #1c2c42; color: var(--accent); border: 1px solid #2b476b; }
+  .pill-warm { background: #2d2418; color: var(--warm); border-color: #544126; }
+  .toolbar-top { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { background: transparent; border: none; color: var(--muted); padding: 5px 11px; font-size: 12px; cursor: pointer; font-weight: 600; }
+  .seg button.active { background: var(--accent); color: #08121f; }
+  .sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  .search-box { padding: 10px; border-bottom: 1px solid var(--border); }
+  .search-box input {
+    width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font-size: 13px; outline: none;
+  }
+  .search-box input:focus { border-color: var(--accent); }
+  .filters { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .filters button {
+    font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--panel2); color: var(--muted); cursor: pointer;
+  }
+  .filters button.active { background: #1e3554; color: var(--accent); border-color: var(--accent); }
+  .bone-list { flex: 1; overflow-y: auto; padding: 6px; }
+  .bone-item {
+    padding: 8px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px;
+    border: 1px solid transparent; transition: background 0.12s;
+  }
+  .bone-item:hover { background: var(--panel2); }
+  .bone-item.active { background: #182b44; border-color: var(--accent); }
+  .bone-item .b-name { font-size: 13px; font-weight: 600; }
+  .bone-item .b-sub { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; margin-top: 2px; }
+  .viewport-wrap { position: relative; background: radial-gradient(circle at 50% 35%, #1d2534 0%, #0b0e14 82%); overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  .hud-bottom {
+    position: absolute; left: 14px; right: 14px; bottom: 14px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    background: rgba(15, 20, 29, 0.84); backdrop-filter: blur(8px);
+    border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 12px;
+  }
+  .cam-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+  .cam-btns button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer;
+  }
+  .cam-btns button:hover { border-color: var(--accent); color: var(--accent); }
+  .slider-grp { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .slider-grp input[type="range"] { width: 120px; accent-color: var(--accent); }
+  .hud-top-left {
+    position: absolute; left: 14px; top: 14px; pointer-events: none;
+    background: rgba(15, 20, 29, 0.72); border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 11px; font-size: 12px;
+  }
+  .inspector { background: var(--panel); border-left: 1px solid var(--border); overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; }
+  .card h2 { font-size: 15px; margin-bottom: 3px; }
+  .card h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 8px; }
+  .latin { font-style: italic; color: var(--warm); font-size: 13px; }
+  .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px; font-size: 12px; }
+  .kv { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; }
+  .kv span { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; }
+  .kv strong { font-size: 12px; color: var(--text); }
+  .tags { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag { font-size: 11px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; color: #c7d5ea; }
+  .ext-links { display: flex; flex-direction: column; gap: 7px; }
+  .ext-btn {
+    display: flex; align-items: center; justify-content: space-between;
+    text-decoration: none; padding: 8px 10px; border-radius: 8px;
+    background: #142236; border: 1px solid #2b4a73; color: #8ad0ff; font-size: 12px; font-weight: 600;
+  }
+  .ext-btn:hover { background: #1b3150; border-color: var(--accent); }
+  .paper-link {
+    display: block; text-decoration: none; padding: 7px 9px; border-radius: 7px;
+    background: var(--bg); border: 1px solid var(--border); color: var(--text); font-size: 12px; line-height: 1.35;
+  }
+  .paper-link:hover { border-color: var(--green); }
+  .paper-link small { display: block; color: var(--green); font-size: 10px; margin-top: 2px; }
+  .note { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .status-banner {
+    position: absolute; top: 14px; right: 14px; font-size: 11px; color: var(--green);
+    background: rgba(15, 20, 29, 0.8); border: 1px solid #224d36; border-radius: 8px; padding: 5px 10px;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>
+      Body Simulator &mdash; 206-Bone Osteology Inspector
+      <span class="pill">Zero-GLB Procedural SDF</span>
+      <span class="pill pill-warm" id="hdr-inventory">206 Bones + 32 Teeth</span>
+    </h1>
+    <div class="toolbar-top">
+      <div class="seg" id="sex-toggle">
+        <button data-sex="female" class="active">Female 28y (1.68 m)</button>
+        <button data-sex="male">Male 28y (1.80 m)</button>
+      </div>
+      <div class="seg" id="mode-toggle">
+        <button data-mode="0" class="active">Photorealistic Bone</button>
+        <button data-mode="1">Synthetic X-Ray</button>
+        <button data-mode="2">Cortical Cross-Section</button>
+      </div>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <div class="search-box">
+      <input id="search-input" type="text" placeholder="Search bone, Latin name, or FMA ID (e.g. pubis)..." />
+      <div class="filters" id="region-filters"></div>
+    </div>
+    <div class="bone-list" id="bone-list"></div>
+  </aside>
+
+  <main class="viewport-wrap">
+    <canvas id="glcanvas"></canvas>
+    <div class="hud-top-left" id="hud-info">Loading procedural bone geometry...</div>
+    <div class="status-banner" id="hud-fps">WebGL2 Ready</div>
+    <div class="hud-bottom">
+      <div class="cam-btns">
+        <button data-cam="iso">3/4 Studio</button>
+        <button data-cam="front">Anterior (AP)</button>
+        <button data-cam="back">Posterior (PA)</button>
+        <button data-cam="left">Lateral L</button>
+        <button data-cam="right">Lateral R</button>
+        <button data-cam="top">Superior</button>
+        <button data-cam="full">Full 206 Skeleton</button>
+      </div>
+      <div class="slider-grp">
+        <label for="slice-slider">Slice Plane:</label>
+        <input id="slice-slider" type="range" min="-1.05" max="1.05" step="0.01" value="1.05" />
+        <span id="slice-val">Off</span>
+      </div>
+      <div class="slider-grp">
+        <label for="rough-slider">Micro-Relief:</label>
+        <input id="rough-slider" type="range" min="0" max="1.6" step="0.05" value="1.0" />
+      </div>
+    </div>
+  </main>
+
+  <aside class="inspector" id="inspector"></aside>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const state = {
+    atlas: null,
+    meshIndex: null,
+    meshBin: null,
+    meshCache: new Map(),
+    sex: "female",
+    renderMode: 0,
+    selectedBoneId: "os_pubis",
+    regionFilter: "All",
+    searchText: "",
+    sliceNorm: 1.05,
+    reliefStrength: 1.0,
+    yaw: -0.45,
+    pitch: 0.22,
+    dist: 2.35,
+    panX: 0,
+    panY: 0,
+    dragging: false,
+    panning: false,
+    lastX: 0,
+    lastY: 0,
+    activeMesh: null,
+    dirty: true,
+  };
+
+  const canvas = document.getElementById("glcanvas");
+  const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+  if (!gl) {
+    document.getElementById("hud-info").textContent = "WebGL2 is required to display interactive 3D bones.";
+    return;
+  }
+
+  // Photorealistic Procedural Osteology GLSL ES 3.00 Shader:
+  // Haversian osteon striations, periosteal micro-porosity, serrated cranial sutures,
+  // warm marrow SSS wrap, live cross-section cortical vs trabecular interior, and Beer-Lambert X-Ray!
+  const VS = `#version 300 es
+  layout(location=0) in vec3 aPos;
+  layout(location=1) in vec3 aNorm;
+  layout(location=2) in float aMat;
+  uniform mat4 uMvp;
+  uniform mat4 uModel;
+  out vec3 vLocalPos;
+  out vec3 vWorldPos;
+  out vec3 vNorm;
+  out float vMat;
+  void main() {
+    vLocalPos = aPos;
+    vec4 wp = uModel * vec4(aPos, 1.0);
+    vWorldPos = wp.xyz;
+    vNorm = normalize(mat3(uModel) * aNorm);
+    vMat = aMat;
+    gl_Position = uMvp * wp;
+  }`;
+
+  const FS = `#version 300 es
+  precision highp float;
+  in vec3 vLocalPos;
+  in vec3 vWorldPos;
+  in vec3 vNorm;
+  in float vMat;
+  uniform vec3 uCamPos;
+  uniform float uScale;
+  uniform int uMode;
+  uniform float uSliceY;
+  uniform float uRelief;
+  out vec4 fragColor;
+
+  float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+  float noise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    float n000 = hash31(i + vec3(0,0,0));
+    float n100 = hash31(i + vec3(1,0,0));
+    float n010 = hash31(i + vec3(0,1,0));
+    float n110 = hash31(i + vec3(1,1,0));
+    float n001 = hash31(i + vec3(0,0,1));
+    float n101 = hash31(i + vec3(1,0,1));
+    float n011 = hash31(i + vec3(0,1,1));
+    float n111 = hash31(i + vec3(1,1,1));
+    return mix(
+      mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+      mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
+      u.z
+    );
+  }
+  float boneHeight(vec3 lp) {
+    float grain = noise3(vec3(lp.x * 165.0, lp.y * 30.0, lp.z * 165.0));
+    float p1 = pow(noise3(lp * 280.0), 4.0);
+    float p2 = pow(noise3(lp * 520.0), 5.0);
+    return grain * 0.45 - p1 * 0.90 - p2 * 0.70;
+  }
+
+  void main() {
+    if (vLocalPos.y > uSliceY) discard;
+
+    vec3 n = normalize(vNorm);
+    vec3 v = normalize(uCamPos - vWorldPos);
+    bool isBack = !gl_FrontFacing;
+    if (isBack) n = -n;
+
+    // Mode 1: Physically inspired Beer-Lambert Synthetic Digital X-Ray Radiograph
+    if (uMode == 1) {
+      float ndv = abs(dot(n, v));
+      float corticalRim = pow(1.0 - ndv, 1.35);
+      float matDensity = (vMat > 2.5) ? 1.55 : ((vMat > 0.5) ? 0.25 : 1.0);
+      float trabec = noise3(vLocalPos * 220.0) * 0.14;
+      float att = (0.28 + 0.72 * corticalRim + trabec) * matDensity;
+      vec3 xray = vec3(0.76, 0.85, 0.96) * clamp(att, 0.0, 1.15);
+      fragColor = vec4(xray, 0.52);
+      return;
+    }
+
+    // Back-face inside active cross-section reveals reddish-ochre porous trabecular cancellous marrow!
+    if (isBack) {
+      float trab = noise3(vLocalPos * 260.0) * 0.6 + noise3(vLocalPos * 520.0) * 0.4;
+      float pore = smoothstep(0.32, 0.68, trab);
+      vec3 marrow = mix(vec3(0.32, 0.14, 0.11), vec3(0.76, 0.56, 0.42), pore);
+      float ndl = max(0.25, dot(n, normalize(vec3(0.5, 0.7, 0.5))));
+      fragColor = vec4(marrow * ndl, 1.0);
+      return;
+    }
+
+    vec3 baseCol;
+    float rough = 0.42;
+    float sss = 0.35;
+
+    if (vMat > 2.5) {
+      // Dental enamel: bright glossy white
+      baseCol = vec3(0.95, 0.94, 0.89);
+      rough = 0.14;
+      sss = 0.20;
+    } else if (vMat > 1.5) {
+      // Hyaline costal cartilage: pale sea-ivory
+      baseCol = vec3(0.68, 0.80, 0.81);
+      rough = 0.26;
+      sss = 0.55;
+    } else if (vMat > 0.5) {
+      // Intervertebral disc / pubic symphysis fibrocartilage
+      baseCol = vec3(0.50, 0.63, 0.75);
+      rough = 0.32;
+      sss = 0.45;
+    } else {
+      // Photorealistic cortical osteology bone with Haversian striations, porosity & mottling
+      vec3 lp = vLocalPos;
+      float m1 = noise3(lp * 18.0);
+      float m2 = noise3(lp * 52.0 + vec3(11.3, 7.1, 3.7));
+      float mottle = m1 * 0.65 + m2 * 0.35;
+      baseCol = mix(vec3(0.75, 0.65, 0.50), vec3(0.94, 0.90, 0.81), clamp(0.18 + mottle * 0.80, 0.0, 1.0));
+      float h0 = boneHeight(lp);
+      float eps = 0.0008;
+      vec3 g = vec3(
+        boneHeight(lp + vec3(eps, 0.0, 0.0)) - h0,
+        boneHeight(lp + vec3(0.0, eps, 0.0)) - h0,
+        boneHeight(lp + vec3(0.0, 0.0, eps)) - h0
+      ) / eps;
+      vec3 sg = g - n * dot(g, n);
+      n = normalize(n - sg * (0.00055 * uRelief));
+      float cavity = clamp(-h0 * 0.48 * uRelief, 0.0, 0.68);
+      baseCol *= (1.0 - cavity * 0.55);
+      rough = clamp(0.36 + (1.0 - mottle) * 0.20 + cavity * 0.32, 0.22, 0.88);
+    }
+
+    // Highlight cortical wall edge near cross-section cut plane
+    if (uMode == 2 && abs(vLocalPos.y - uSliceY) < 0.0035) {
+      baseCol = mix(baseCol, vec3(0.98, 0.88, 0.68), 0.7);
+    }
+
+    // Studio 3-point key + rim + warm fill lighting with subsurface wrap
+    vec3 lKey = normalize(vec3(0.55, 0.72, 0.58));
+    vec3 lFill = normalize(vec3(-0.65, 0.25, 0.45));
+    vec3 lRim = normalize(vec3(-0.20, 0.50, -0.84));
+    float ndlKey = max(0.0, dot(n, lKey));
+    float wrapKey = max(0.0, (dot(n, lKey) + sss) / (1.0 + sss));
+    float ndlFill = max(0.0, dot(n, lFill));
+    float rim = pow(1.0 - max(0.0, dot(n, v)), 3.0) * max(0.0, dot(n, lRim) * 0.5 + 0.5);
+
+    vec3 hKey = normalize(lKey + v);
+    float specPow = mix(96.0, 14.0, rough);
+    float spec = pow(max(0.0, dot(n, hKey)), specPow) * (1.0 - rough * 0.75) * 0.55;
+
+    vec3 warmSss = vec3(1.0, 0.68, 0.42) * max(0.0, wrapKey - ndlKey) * sss * 0.45;
+    vec3 amb = mix(vec3(0.14, 0.16, 0.20), vec3(0.28, 0.30, 0.34), n.y * 0.5 + 0.5);
+    vec3 col = baseCol * (amb + vec3(1.05, 1.00, 0.93) * ndlKey + vec3(0.32, 0.38, 0.48) * ndlFill + warmSss)
+             + vec3(1.0, 0.96, 0.90) * spec + vec3(0.45, 0.58, 0.76) * rim * 0.42;
+
+    // ACES-like filmic curve + sRGB gamma
+    col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+    fragColor = vec4(col, 1.0);
+  }`;
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(prog));
+  }
+  const loc = {
+    uMvp: gl.getUniformLocation(prog, "uMvp"),
+    uModel: gl.getUniformLocation(prog, "uModel"),
+    uCamPos: gl.getUniformLocation(prog, "uCamPos"),
+    uScale: gl.getUniformLocation(prog, "uScale"),
+    uMode: gl.getUniformLocation(prog, "uMode"),
+    uSliceY: gl.getUniformLocation(prog, "uSliceY"),
+    uRelief: gl.getUniformLocation(prog, "uRelief"),
+  };
+
+  function mat4Persp(fovy, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovy * 0.5), nf = 1.0 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0,
+    ]);
+  }
+  function mat4LookAt(eye, ctr, up) {
+    const zx = eye[0] - ctr[0], zy = eye[1] - ctr[1], zz = eye[2] - ctr[2];
+    let l = Math.hypot(zx, zy, zz) || 1;
+    const z0 = zx / l, z1 = zy / l, z2 = zz / l;
+    let xx = up[1] * z2 - up[2] * z1, xy = up[2] * z0 - up[0] * z2, xz = up[0] * z1 - up[1] * z0;
+    l = Math.hypot(xx, xy, xz) || 1;
+    const x0 = xx / l, x1 = xy / l, x2 = xz / l;
+    const y0 = z1 * x2 - z2 * x1, y1 = z2 * x0 - z0 * x2, y2 = z0 * x1 - z1 * x0;
+    return new Float32Array([
+      x0, y0, z0, 0,
+      x1, y1, z1, 0,
+      x2, y2, z2, 0,
+      -(x0 * eye[0] + x1 * eye[1] + x2 * eye[2]),
+      -(y0 * eye[0] + y1 * eye[1] + y2 * eye[2]),
+      -(z0 * eye[0] + z1 * eye[1] + z2 * eye[2]),
+      1,
+    ]);
+  }
+  function mat4Mul(a, b) {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; ++c) {
+      for (let r = 0; r < 4; ++r) {
+        o[c * 4 + r] = a[0 * 4 + r] * b[c * 4 + 0] + a[1 * 4 + r] * b[c * 4 + 1]
+                     + a[2 * 4 + r] * b[c * 4 + 2] + a[3 * 4 + r] * b[c * 4 + 3];
+      }
+    }
+    return o;
+  }
+  function mat4ScaleTranslate(s, tx, ty, tz) {
+    return new Float32Array([
+      s, 0, 0, 0,
+      0, s, 0, 0,
+      0, 0, s, 0,
+      tx, ty, tz, 1,
+    ]);
+  }
+
+  function decodeGpuMesh(rec) {
+    const cacheKey = `${rec.sex}:${rec.key}`;
+    if (state.meshCache.has(cacheKey)) return state.meshCache.get(cacheKey);
+    const nv = rec.num_verts, ni = rec.num_indices;
+    const dv = state.meshBin;
+    let off = rec.byte_offset;
+    const qpos = new Uint16Array(dv, off, nv * 3); off += nv * 6;
+    const qnorm = new Int8Array(dv, off, nv * 3); off += nv * 3;
+    const qmat = new Uint8Array(dv, off, nv); off += nv;
+    off = (off + 3) & ~3;
+    const idxs = new Uint32Array(dv, off, ni);
+
+    const [minx, miny, minz] = rec.bmin;
+    const [maxx, maxy, maxz] = rec.bmax;
+    const sx = maxx - minx, sy = maxy - miny, sz = maxz - minz;
+    const pos = new Float32Array(nv * 3);
+    const norm = new Float32Array(nv * 3);
+    const mat = new Float32Array(nv);
+    for (let i = 0; i < nv; ++i) {
+      pos[i * 3 + 0] = minx + (qpos[i * 3 + 0] / 65535.0) * sx;
+      pos[i * 3 + 1] = miny + (qpos[i * 3 + 1] / 65535.0) * sy;
+      pos[i * 3 + 2] = minz + (qpos[i * 3 + 2] / 65535.0) * sz;
+      norm[i * 3 + 0] = qnorm[i * 3 + 0] / 127.0;
+      norm[i * 3 + 1] = qnorm[i * 3 + 1] / 127.0;
+      norm[i * 3 + 2] = qnorm[i * 3 + 2] / 127.0;
+      mat[i] = qmat[i];
+    }
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const uploadAttr = (locIdx, arr, size) => {
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(locIdx);
+      gl.vertexAttribPointer(locIdx, size, gl.FLOAT, false, 0, 0);
+    };
+    uploadAttr(0, pos, 3);
+    uploadAttr(1, norm, 3);
+    uploadAttr(2, mat, 1);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idxs, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+
+    const maxDim = Math.max(sx, sy, sz, 1e-4);
+    const obj = {
+      vao, numIndices: ni, numVerts: nv,
+      bmin: rec.bmin, bmax: rec.bmax,
+      center: [(minx + maxx) * 0.5, (miny + maxy) * 0.5, (minz + maxz) * 0.5],
+      sizeMm: [sx * 1000, sy * 1000, sz * 1000],
+      normScale: 1.55 / maxDim,
+      key: rec.key,
+    };
+    state.meshCache.set(cacheKey, obj);
+    return obj;
+  }
+
+  function findBone(boneId) {
+    return state.atlas.bones.find(b => b.bone_id === boneId) || state.atlas.bones[0];
+  }
+
+  function selectMeshKey(meshKey, boneObj) {
+    const rec = state.meshIndex.meshes.find(m => m.sex === state.sex && m.key === meshKey);
+    if (!rec) return;
+    state.activeMesh = decodeGpuMesh(rec);
+    state.dirty = true;
+    const [w, h, d] = state.activeMesh.sizeMm;
+    document.getElementById("hud-info").innerHTML =
+      `<strong>${boneObj ? boneObj.name : meshKey}</strong> &middot; ` +
+      `${state.sex === "female" ? "Female 28y" : "Male 28y"} &middot; ` +
+      `${(state.activeMesh.numIndices / 3).toLocaleString()} tris &middot; ` +
+      `${w.toFixed(1)} &times; ${h.toFixed(1)} &times; ${d.toFixed(1)} mm`;
+  }
+
+  function renderInspector(bone) {
+    const ins = document.getElementById("inspector");
+    const m = state.activeMesh;
+    const dims = m ? `${m.sizeMm[0].toFixed(1)} &times; ${m.sizeMm[1].toFixed(1)} &times; ${m.sizeMm[2].toFixed(1)} mm` : "-";
+    const tris = m ? (m.numIndices / 3).toLocaleString() : "-";
+    ins.innerHTML = `
+      <div class="card">
+        <h2>${bone.name}</h2>
+        <div class="latin">${bone.latin_name}</div>
+        <div class="kv-grid">
+          <div class="kv"><span>FMA Ontology</span><strong>${bone.fma_id}</strong></div>
+          <div class="kv"><span>Canonical Count</span><strong>${bone.canonical_count > 0 ? bone.canonical_count + " bone(s)" : "Sub-component / Dental"}</strong></div>
+          <div class="kv"><span>Region</span><strong>${bone.region}</strong></div>
+          <div class="kv"><span>Isolated Size</span><strong>${dims}</strong></div>
+          <div class="kv"><span>Mesh Key</span><strong>${bone.isolation_mesh_key}</strong></div>
+          <div class="kv"><span>Triangles</span><strong>${tris}</strong></div>
+        </div>
+        ${bone.notes ? `<p class="note" style="margin-top:9px">${bone.notes}</p>` : ""}
+      </div>
+      <div class="card">
+        <h3>Anatomical Landmarks &amp; Apertures</h3>
+        <div class="tags">${bone.landmarks.map(l => `<span class="tag">${l}</span>`).join("")}</div>
+      </div>
+      <div class="card">
+        <h3>1-to-1 Reference Models &amp; Encyclopedia</h3>
+        <div class="ext-links">
+          <a class="ext-btn" href="${bone.wikipedia_url}" target="_blank" rel="noopener">
+            <span>Wikipedia Osteology Article</span><span>&nearr;</span>
+          </a>
+          <a class="ext-btn" href="${bone.bodyparts3d_reference_url}" target="_blank" rel="noopener">
+            <span>BodyParts3D / Wikimedia 3D Reference (CC-BY-SA)</span><span>&nearr;</span>
+          </a>
+          <a class="ext-btn" href="${state.atlas.open_reference_atlas_attribution.portal_url}" target="_blank" rel="noopener">
+            <span>Anatomography / BodyParts3D Portal (DBCLS)</span><span>&nearr;</span>
+          </a>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Curated Peer-Reviewed Literature (Body Simulator Corpus)</h3>
+        <div class="ext-links">
+          ${bone.curated_papers.map(p => `
+            <a class="paper-link" href="${p.url}" target="_blank" rel="noopener">
+              ${p.title}
+              <small>${p.pmcid ? p.pmcid + " &middot; " : ""}${p.doi ? "DOI: " + p.doi : "Open Access"}</small>
+            </a>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderBoneList() {
+    const list = document.getElementById("bone-list");
+    const q = state.searchText.trim().toLowerCase();
+    const filtered = state.atlas.bones.filter(b => {
+      if (state.regionFilter !== "All" && b.region !== state.regionFilter) return false;
+      if (!q) return true;
+      return b.name.toLowerCase().includes(q) || b.latin_name.toLowerCase().includes(q) ||
+             b.fma_id.toLowerCase().includes(q) || b.landmarks.some(l => l.toLowerCase().includes(q));
+    });
+    list.innerHTML = filtered.map(b => `
+      <div class="bone-item ${b.bone_id === state.selectedBoneId ? "active" : ""}" data-id="${b.bone_id}">
+        <div class="b-name">${b.name}</div>
+        <div class="b-sub">
+          <span>${b.latin_name}</span>
+          <span>${b.fma_id}${b.canonical_count > 0 ? " &middot; " + b.canonical_count : ""}</span>
+        </div>
+      </div>
+    `).join("");
+    list.querySelectorAll(".bone-item").forEach(el => {
+      el.addEventListener("click", () => {
+        state.selectedBoneId = el.dataset.id;
+        const bone = findBone(state.selectedBoneId);
+        selectMeshKey(bone.isolation_mesh_key, bone);
+        renderInspector(bone);
+        renderBoneList();
+      });
+    });
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w; canvas.height = h;
+      state.dirty = true;
+    }
+  }
+
+  function frame() {
+    resize();
+    if (state.activeMesh && state.dirty) {
+      state.dirty = false;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      if (state.renderMode === 1) {
+        gl.clearColor(0.02, 0.025, 0.035, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.disable(gl.DEPTH_TEST);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      } else {
+        gl.clearColor(0.06, 0.08, 0.11, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.disable(gl.BLEND);
+        gl.enable(gl.DEPTH_TEST);
+      }
+      gl.disable(gl.CULL_FACE);
+
+      const m = state.activeMesh;
+      const s = m.normScale;
+      const model = mat4ScaleTranslate(s, -m.center[0] * s, -m.center[1] * s, -m.center[2] * s);
+      const cx = Math.cos(state.pitch) * Math.sin(state.yaw) * state.dist + state.panX;
+      const cy = Math.sin(state.pitch) * state.dist + state.panY;
+      const cz = Math.cos(state.pitch) * Math.cos(state.yaw) * state.dist;
+      const view = mat4LookAt([cx, cy, cz], [state.panX, state.panY, 0], [0, 1, 0]);
+      const proj = mat4Persp(0.65, canvas.width / canvas.height, 0.05, 40.0);
+      const mvp = mat4Mul(proj, view);
+
+      const ySpan = m.bmax[1] - m.bmin[1];
+      const sliceY = (state.sliceNorm >= 1.02)
+        ? 1e6
+        : (m.bmin[1] + (state.sliceNorm * 0.5 + 0.5) * ySpan);
+
+      gl.useProgram(prog);
+      gl.uniformMatrix4fv(loc.uMvp, false, mvp);
+      gl.uniformMatrix4fv(loc.uModel, false, model);
+      gl.uniform3f(loc.uCamPos, cx, cy, cz);
+      gl.uniform1f(loc.uScale, s);
+      gl.uniform1i(loc.uMode, state.renderMode);
+      gl.uniform1f(loc.uSliceY, sliceY);
+      gl.uniform1f(loc.uRelief, state.reliefStrength);
+
+      gl.bindVertexArray(m.vao);
+      gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
+      gl.bindVertexArray(null);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // Orbit / Pan / Zoom interactions
+  canvas.addEventListener("contextmenu", e => e.preventDefault());
+  canvas.addEventListener("mousedown", e => {
+    state.dragging = true;
+    state.panning = (e.button === 2 || e.shiftKey);
+    state.lastX = e.clientX; state.lastY = e.clientY;
+  });
+  window.addEventListener("mouseup", () => { state.dragging = false; });
+  window.addEventListener("mousemove", e => {
+    if (!state.dragging) return;
+    const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
+    state.lastX = e.clientX; state.lastY = e.clientY;
+    if (state.panning) {
+      state.panX -= dx * 0.0022 * state.dist;
+      state.panY += dy * 0.0022 * state.dist;
+    } else {
+      state.yaw -= dx * 0.008;
+      state.pitch = Math.max(-1.45, Math.min(1.45, state.pitch + dy * 0.008));
+    }
+    state.dirty = true;
+  });
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    state.dist = Math.max(0.55, Math.min(8.0, state.dist * (1.0 + e.deltaY * 0.001)));
+    state.dirty = true;
+  }, { passive: false });
+
+  // UI controls
+  document.getElementById("sex-toggle").addEventListener("click", e => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.sex = btn.dataset.sex;
+    document.querySelectorAll("#sex-toggle button").forEach(b => b.classList.toggle("active", b === btn));
+    const bone = findBone(state.selectedBoneId);
+    selectMeshKey(state.activeMesh && state.activeMesh.key === "FullSkeleton206" ? "FullSkeleton206" : bone.isolation_mesh_key, bone);
+    renderInspector(bone);
+  });
+  document.getElementById("mode-toggle").addEventListener("click", e => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.renderMode = parseInt(btn.dataset.mode, 10);
+    document.querySelectorAll("#mode-toggle button").forEach(b => b.classList.toggle("active", b === btn));
+    if (state.renderMode === 2 && state.sliceNorm >= 1.0) {
+      state.sliceNorm = 0.08;
+      document.getElementById("slice-slider").value = "0.08";
+      document.getElementById("slice-val").textContent = "54%";
+    }
+    state.dirty = true;
+  });
+  document.getElementById("slice-slider").addEventListener("input", e => {
+    state.sliceNorm = parseFloat(e.target.value);
+    document.getElementById("slice-val").textContent =
+      state.sliceNorm >= 1.02 ? "Off" : `${Math.round((state.sliceNorm * 0.5 + 0.5) * 100)}%`;
+    state.dirty = true;
+  });
+  document.getElementById("rough-slider").addEventListener("input", e => {
+    state.reliefStrength = parseFloat(e.target.value);
+    state.dirty = true;
+  });
+  document.getElementById("search-input").addEventListener("input", e => {
+    state.searchText = e.target.value;
+    renderBoneList();
+  });
+  document.querySelectorAll(".cam-btns button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const c = btn.dataset.cam;
+      state.panX = 0; state.panY = 0;
+      if (c === "iso") { state.yaw = -0.45; state.pitch = 0.22; state.dist = 2.35; }
+      else if (c === "front") { state.yaw = 0.0; state.pitch = 0.0; state.dist = 2.35; }
+      else if (c === "back") { state.yaw = Math.PI; state.pitch = 0.0; state.dist = 2.35; }
+      else if (c === "left") { state.yaw = -Math.PI * 0.5; state.pitch = 0.0; state.dist = 2.35; }
+      else if (c === "right") { state.yaw = Math.PI * 0.5; state.pitch = 0.0; state.dist = 2.35; }
+      else if (c === "top") { state.yaw = 0.0; state.pitch = 1.40; state.dist = 2.35; }
+      else if (c === "full") {
+        state.yaw = 0.18; state.pitch = 0.05; state.dist = 2.55;
+        selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone + 32-Tooth Adult Skeleton" });
+      }
+      state.dirty = true;
+    });
+  });
+
+  async function init() {
+    try {
+      const [atlasRes, idxRes, binRes] = await Promise.all([
+        fetch("../../research/osteology_206_reference_atlas.json"),
+        fetch("./data/osteology_meshes_index.json"),
+        fetch("./data/osteology_meshes.bin"),
+      ]);
+      if (!atlasRes.ok || !idxRes.ok || !binRes.ok) {
+        throw new Error("Run tools/osteology_viewer/launch_viewer.sh to generate local procedural mesh data.");
+      }
+      state.atlas = await atlasRes.json();
+      state.meshIndex = await idxRes.json();
+      state.meshBin = await binRes.arrayBuffer();
+
+      document.getElementById("hdr-inventory").textContent =
+        `${state.atlas.canonical_bone_total} Bones + ${state.atlas.permanent_teeth_total} Teeth`;
+      document.getElementById("hud-fps").textContent =
+        `${state.meshIndex.meshes.length} Procedural Meshes (${(state.meshBin.byteLength / 1048576).toFixed(1)} MiB)`;
+
+      const regions = ["All", ...new Set(state.atlas.bones.map(b => b.region))];
+      const rf = document.getElementById("region-filters");
+      rf.innerHTML = regions.map(r =>
+        `<button class="${r === "All" ? "active" : ""}" data-r="${r}">${r}</button>`
+      ).join("");
+      rf.querySelectorAll("button").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.regionFilter = btn.dataset.r;
+          rf.querySelectorAll("button").forEach(b => b.classList.toggle("active", b === btn));
+          renderBoneList();
+        });
+      });
+
+      const initialBone = findBone("os_pubis");
+      selectMeshKey(initialBone.isolation_mesh_key, initialBone);
+      renderInspector(initialBone);
+      renderBoneList();
+      requestAnimationFrame(frame);
+    } catch (err) {
+      document.getElementById("hud-info").textContent = String(err);
+    }
+  }
+  init();
+})();
+</script>
+</body>
+</html>

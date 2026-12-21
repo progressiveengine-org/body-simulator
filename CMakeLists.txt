@@ -34,6 +34,8 @@ add_library(bs_core STATIC
   src/core/invariants.cpp
   src/core/body_params.cpp
   src/anatomy/skeleton_spec.cpp
+  src/anatomy/skeleton_axial.cpp
+  src/anatomy/skeleton_appendicular.cpp
   src/anatomy/skeleton_mesh.cpp
 )
 target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -64,3 +66,7 @@ if(BS_TESTS)
     add_test(NAME bs_${t} COMMAND bs_${t})
   endforeach()
 endif()
+
+add_executable(bs_osteology_exporter tools/osteology_viewer/bs_osteology_exporter.cpp)
+target_link_libraries(bs_osteology_exporter PRIVATE bs_core)
+target_compile_options(bs_osteology_exporter PRIVATE ${BS_WARN})
