@@ -561,16 +561,17 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
   const auto ss = compute_stats(st);
   const float st_h = std::max(ss.bmax.y - ss.bmin.y, 0.08f);
 
-  // Estimate anterior thoracic cage midline Z behind sternum so ribbon cross-sections always lie flat on the chest wall!
+  // Estimate anterior thoracic cage midline Z behind sternum so flat cartilage plates hug the chest wall!
   float chest_back_z = ss.mean.z - 0.12f;
   if (auto it_t6 = ct_bones.find("T6"); it_t6 != ct_bones.end() && it_t6->second && !it_t6->second->positions.empty()) {
     chest_back_z = compute_stats(*it_t6->second).mean.z;
   }
 
-  // Exact anatomical sternocostal notch heights along adult Sternum (Incisurae costales I..VII):
-  //   1: Manubrium lateral border; 2: Sternal angle (Angle of Louis); 3-5: Body of sternum;
-  //   6-7: Clustered tightly at xiphisternal junction forming the crisp infrasternal angle!
-  static constexpr float kNotchFrac[7] = {0.86f, 0.70f, 0.56f, 0.44f, 0.34f, 0.255f, 0.195f};
+  // True adult anatomical sternocostal notch heights along Sternum (Incisurae costales I..VII):
+  //   1: Lateral manubrium below clavicular notch; 2: Exact Sternal Angle (Angulus sterni of Louis);
+  //   3-5: Lateral margins of sternal body (aligned with transverse sternebrae lines);
+  //   6: Lower lateral corner of sternal body; 7: Exact xiphisternal junction flanking Xiphoid base!
+  static constexpr float kNotchFrac[7] = {0.855f, 0.695f, 0.520f, 0.370f, 0.235f, 0.125f, 0.048f};
 
   // Helper: evaluate 3D cubic Hermite curve & tangent at parameter u in [0..1]
   auto eval_hermite = [](Vec3 p0, Vec3 t0, Vec3 p1, Vec3 t1, float u) -> std::pair<Vec3, Vec3> {
@@ -582,8 +583,8 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
     return {pos, tan};
   };
 
-  // Helper: flat anatomical costal cartilage ribbon (rounded superellipse cross-section aligned to chest wall
-  // with guaranteed outward-facing counter-clockwise triangle winding on BOTH Left & Right sides!)
+  // Helper: flat, slim anatomical costal cartilage strap aligned flush to the chest wall
+  // with strictly right-handed outward normals on BOTH Left & Right sides!
   auto append_cartilage_ribbon = [&](Vec3 p0, Vec3 t0, Vec3 p1, Vec3 t1,
                                      float h0, float th0, float h1, float th1, int segs) {
     constexpr int kRings = 14;
@@ -591,24 +592,20 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
     for (int i = 0; i <= segs; ++i) {
       const float u = static_cast<float>(i) / static_cast<float>(segs);
       const auto [pos, tang] = eval_hermite(p0, t0, p1, t1, u);
-      // Chest-wall outward normal points horizontally outward from thoracic spine axis
-      Vec3 out_wall = normalize({pos.x - ss.mean.x, 0.06f, std::max(0.03f, pos.z - chest_back_z)});
+      Vec3 out_wall = normalize({pos.x - ss.mean.x, 0.08f, std::max(0.035f, pos.z - chest_back_z)});
       out_wall = normalize(out_wall - tang * dot(out_wall, tang));
-      // Right-handed frame: ribbon_h = cross(tang, out_wall) guarantees det(tang, out_wall, ribbon_h) == +1!
-      // In append_grid_surface, outward normal is cross(d_row (tang), d_col).
-      // For d_col = -sin(a)*out_wall + cos(a)*ribbon_h, cross(tang, d_col) = +cos(a)*out_wall + sin(a)*ribbon_h (ALWAYS OUTWARD!).
       const Vec3 ribbon_h = normalize(cross(tang, out_wall));
 
-      // Subtle anatomical mid-arch fullness + gentle taper into sternocostal / interchondral junction
-      const float mid_swell = 1.0f + 0.07f * std::sin(u * kPi);
+      // Gentle mid-bar anatomical profile (no bulbous inflation; smoothly blends into bone at both ends!)
+      const float mid_swell = 1.0f + 0.04f * std::sin(u * kPi);
       const float half_h = (h0 * (1.0f - u) + h1 * u) * mid_swell;
       const float half_th = (th0 * (1.0f - u) + th1 * u) * mid_swell;
       for (int j = 0; j < kRings; ++j) {
         const float a = (2.0f * kPi * static_cast<float>(j)) / static_cast<float>(kRings);
         const float ca = std::cos(a), sa = std::sin(a);
-        // Superellipse exponent 0.74 creates realistic flat strap-like costal cartilage with smooth beveled borders!
-        const float ex = std::copysign(std::pow(std::fabs(ca), 0.74f), ca);
-        const float ey = std::copysign(std::pow(std::fabs(sa), 0.74f), sa);
+        // Flat anatomical strap cross-section (beveled superellipse exp=0.78)
+        const float ex = std::copysign(std::pow(std::fabs(ca), 0.78f), ca);
+        const float ey = std::copysign(std::pow(std::fabs(sa), 0.78f), sa);
         grid[static_cast<size_t>(i * kRings + j)] =
             pos + out_wall * (ex * half_th) + ribbon_h * (ey * half_h);
       }
@@ -616,9 +613,50 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
     append_grid_surface(out, segs + 1, kRings, true, true, grid);
   };
 
+  // Helper: confluent interchondral cartilage web panel lofted smoothly between two adjacent costal curves
+  // with strictly right-handed outward normals (det(tang, out_wall, up_axis) == +1 on BOTH Left & Right!)
+  auto append_interchondral_web = [&](Vec3 a0, Vec3 ta0, Vec3 a1, Vec3 ta1, float ua_s, float ua_e,
+                                      Vec3 b0, Vec3 tb0, Vec3 b1, Vec3 tb1, float ub_s, float ub_e,
+                                      float half_th, int segs) {
+    constexpr int kRings = 12;
+    std::vector<Vec3> grid(static_cast<size_t>((segs + 1) * kRings));
+    for (int i = 0; i <= segs; ++i) {
+      const float s = static_cast<float>(i) / static_cast<float>(segs);
+      const float ua = ua_s + (ua_e - ua_s) * s;
+      const float ub = ub_s + (ub_e - ub_s) * s;
+      const auto [pa, ta] = eval_hermite(a0, ta0, a1, ta1, ua);
+      const auto [pb, tb] = eval_hermite(b0, tb0, b1, tb1, ub);
+      const Vec3 mid = (pa + pb) * 0.5f;
+      const Vec3 tang = normalize((ta + tb) * 0.5f);
+      Vec3 out_wall = normalize({mid.x - ss.mean.x, 0.08f, std::max(0.035f, mid.z - chest_back_z)});
+      out_wall = normalize(out_wall - tang * dot(out_wall, tang));
+      const Vec3 up_axis = normalize(cross(tang, out_wall));
+      const float span_h = std::max(0.0020f, 0.5f * std::fabs(dot(pa - pb, up_axis)));
+      const float env = 0.78f + 0.22f * std::sin(s * kPi);
+      const float eff_h = span_h * 1.12f;
+      const float eff_th = half_th * env;
+      for (int j = 0; j < kRings; ++j) {
+        const float a = (2.0f * kPi * static_cast<float>(j)) / static_cast<float>(kRings);
+        const float ca = std::cos(a), sa = std::sin(a);
+        const float ex = std::copysign(std::pow(std::fabs(ca), 0.80f), ca);
+        const float ey = std::copysign(std::pow(std::fabs(sa), 0.72f), sa);
+        grid[static_cast<size_t>(i * kRings + j)] =
+            mid + out_wall * (ex * eff_th) + up_axis * (ey * eff_h);
+      }
+    }
+    append_grid_surface(out, segs + 1, kRings, true, true, grid);
+  };
+
   struct CartCurve {
     Vec3 p0{}, t0{}, p1{}, t1{};
-    float h0 = 0.006f, th0 = 0.0036f, h1 = 0.005f, th1 = 0.0032f;
+    float h0 = 0.0055f, th0 = 0.0024f, h1 = 0.0046f, th1 = 0.0022f;
+    bool valid = false;
+  };
+  struct RibTipInfo {
+    Vec3 tip{};
+    Vec3 t_rib{};
+    float half_h = 0.0055f;
+    float half_th = 0.0024f;
     bool valid = false;
   };
 
@@ -626,146 +664,181 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
     const std::string suf = (side_i == 0) ? "_L" : "_R";
     const float sgn = (side_i == 0) ? 1.0f : -1.0f;
 
-    std::array<CartCurve, 11> curves{};
-
+    // 1. Measure exact 3D anterior osteochondral face, height, thickness & C1 exit tangent for Ribs 1..10!
+    std::array<RibTipInfo, 11> tips{};
     for (int r = 1; r <= 10; ++r) {
       auto it_rib = ct_bones.find("Rib" + std::to_string(r) + suf);
       if (it_rib == ct_bones.end() || !it_rib->second || it_rib->second->positions.empty()) continue;
       const auto& rib = *it_rib->second;
       const size_t nv = rib.positions.size() / 3u;
 
-      // Locate anterior bony end of Rib r (highest Z vertices on anterior rib end) & measure exact rib height!
-      float max_z = -1e9f;
-      for (size_t i = 0; i < nv; ++i) max_z = std::max(max_z, rib.positions[i * 3u + 2u]);
-      Vec3 tip{};
-      float tip_ymin = 1e9f, tip_ymax = -1e9f;
-      int cnt = 0;
+      // Project along each rib's natural anterior-medial axis to locate its exact osteochondral cup face!
+      const Vec3 d_tip = normalize({-sgn * ((r <= 6) ? 0.60f : 0.25f), -0.18f, (r <= 6) ? 0.78f : 0.95f});
+      float max_proj = -1e9f;
       for (size_t i = 0; i < nv; ++i) {
-        if (rib.positions[i * 3u + 2u] >= max_z - 0.010f) {
-          const float y = rib.positions[i * 3u + 1u];
-          tip.x += rib.positions[i * 3u];
-          tip.y += y;
-          tip.z += rib.positions[i * 3u + 2u];
-          tip_ymin = std::min(tip_ymin, y);
-          tip_ymax = std::max(tip_ymax, y);
-          cnt++;
+        const float pr = rib.positions[i * 3u] * d_tip.x + rib.positions[i * 3u + 1u] * d_tip.y +
+                         rib.positions[i * 3u + 2u] * d_tip.z;
+        if (pr > max_proj) max_proj = pr;
+      }
+
+      Vec3 tip{}, back{};
+      int cnt = 0, bcnt = 0;
+      std::vector<Vec3> face_pts;
+      face_pts.reserve(64u);
+      for (size_t i = 0; i < nv; ++i) {
+        const Vec3 p{rib.positions[i * 3u], rib.positions[i * 3u + 1u], rib.positions[i * 3u + 2u]};
+        const float pr = dot(p, d_tip);
+        if (pr >= max_proj - 0.0075f) {
+          tip = tip + p;
+          face_pts.push_back(p);
+          ++cnt;
+        } else if (pr >= max_proj - 0.030f && pr < max_proj - 0.011f) {
+          back = back + p;
+          ++bcnt;
         }
       }
-      if (cnt == 0) continue;
+      if (cnt < 3) continue;
       tip = tip * (1.0f / static_cast<float>(cnt));
-      const float measured_half_h = std::clamp(0.5f * (tip_ymax - tip_ymin), 0.0050f, 0.0082f);
+      Vec3 t_rib = (bcnt >= 3) ? normalize(tip - back * (1.0f / static_cast<float>(bcnt)))
+                               : normalize({-sgn * 0.65f, -0.45f, 0.60f});
 
-      // Compute exact anterior rib sweep tangent from 14-36 mm behind the costochondral tip
-      Vec3 back{};
-      int bcnt = 0;
-      for (size_t i = 0; i < nv; ++i) {
-        const float z = rib.positions[i * 3u + 2u];
-        if (z >= max_z - 0.036f && z < max_z - 0.014f) {
-          back.x += rib.positions[i * 3u];
-          back.y += rib.positions[i * 3u + 1u];
-          back.z += rib.positions[i * 3u + 2u];
-          bcnt++;
+      // Measure TRUE cross-sectional half-height & chest-wall thickness of this exact CT rib end
+      // so the cartilage emerges 100% flush with ZERO bulbous sleeve & ZERO protruding bone corner!
+      Vec3 out_w = normalize({tip.x - ss.mean.x, 0.08f, std::max(0.035f, tip.z - chest_back_z)});
+      out_w = normalize(out_w - t_rib * dot(out_w, t_rib));
+      const Vec3 h_dir = normalize(cross(t_rib, out_w));
+      float hmin = 1e9f, hmax = -1e9f, thmin = 1e9f, thmax = -1e9f;
+      for (const auto& fp : face_pts) {
+        const Vec3 dp = fp - tip;
+        const float vh = dot(dp, h_dir);
+        const float vt = dot(dp, out_w);
+        hmin = std::min(hmin, vh); hmax = std::max(hmax, vh);
+        thmin = std::min(thmin, vt); thmax = std::max(thmax, vt);
+      }
+      const float m_hh = std::clamp(0.47f * (hmax - hmin), 0.0038f, (r == 1) ? 0.0082f : 0.0066f);
+      const float m_th = std::clamp(0.46f * (thmax - thmin), 0.0020f, (r == 1) ? 0.0038f : 0.0030f);
+      tips[r] = {tip, t_rib, m_hh, m_th, true};
+    }
+
+    // Helper: measure exact LATERAL notch edge (x, z_mid) on Sternum at fraction frac in [0..1]
+    // (inserts strictly into the lateral margin at z_mid so cartilage NEVER slaps onto the front face of Sternum!)
+    auto sternal_notch_anchor = [&](float frac, int r) -> Vec3 {
+      const float ty = ss.bmin.y + frac * st_h;
+      float extreme_x = -1e9f;
+      float edge_x = ss.mean.x + sgn * ((r == 1) ? 0.022f : 0.014f);
+      float z_sum = 0.0f;
+      int z_cnt = 0;
+      for (size_t i = 0; i < st.positions.size() / 3u; ++i) {
+        const float y = st.positions[i * 3u + 1u];
+        if (std::fabs(y - ty) < 0.0095f) {
+          const float x = st.positions[i * 3u];
+          const float z = st.positions[i * 3u + 2u];
+          if (sgn * x > extreme_x) {
+            extreme_x = sgn * x;
+            edge_x = x;
+          }
+          z_sum += z;
+          ++z_cnt;
         }
       }
-      Vec3 t_rib = (bcnt > 0) ? normalize(tip - back * (1.0f / static_cast<float>(bcnt)))
-                              : normalize({-sgn * 0.78f, -0.18f, 0.58f});
-      // Seat cartilage 3 mm inside the bony costochondral cup for a 100% seamless anatomical joint!
-      const Vec3 p_start = tip - t_rib * 0.0032f;
+      const float z_mid = (z_cnt > 0) ? (z_sum / static_cast<float>(z_cnt)) : ss.mean.z;
+      // Tuck 2.8 mm inside the lateral sternal notch wall at the exact mid-thickness Z plane (zero front protrusion!)
+      return {edge_x - sgn * 0.0028f, ty, z_mid - 0.0005f};
+    };
 
-      Vec3 p_end{};
+    std::array<CartCurve, 11> curves{};
+
+    // 2. Build True Ribs 1..7: strictly C1-tangent continuous out of each CT bony rib tip -> graceful J-dip ->
+    //    crisp lateral insertion into the exact sternocostal notch!
+    for (int r = 1; r <= 7; ++r) {
+      if (!tips[r].valid) continue;
+      const auto& rt = tips[r];
+      // Start 2.4 mm inside the bony costochondral cup for an invisible seamless union!
+      const Vec3 p_start = rt.tip - rt.t_rib * 0.0024f;
+      const Vec3 p_end = sternal_notch_anchor(kNotchFrac[r - 1], r);
+      const float dist = length(p_end - p_start);
+
       Vec3 t0{}, t1{};
-      float h0 = (r == 1) ? std::max(measured_half_h, 0.0076f) : measured_half_h;
-      float th0 = (r == 1) ? 0.0046f : std::clamp(h0 * 0.56f, 0.0031f, 0.0042f);
-      float h1 = h0 * 0.80f;
+      float h0 = (r == 1) ? std::max(rt.half_h, 0.0072f) : rt.half_h;
+      float th0 = (r == 1) ? std::max(rt.half_th, 0.0032f) : std::min(rt.half_th, h0 * 0.48f);
+      float h1 = h0 * ((r == 1) ? 0.94f : ((r <= 4) ? 0.80f : 0.74f));
       float th1 = th0 * 0.88f;
 
-      if (r <= 7) {
-        const float ty = ss.bmin.y + kNotchFrac[r - 1] * st_h;
-        float lat_x = ss.mean.x + sgn * ((r == 1) ? 0.022f : 0.015f);
-        float best_z = ss.mean.z;
-        float extreme_x = -1e9f;
-        for (size_t i = 0; i < st.positions.size() / 3u; ++i) {
-          const float y = st.positions[i * 3u + 1u];
-          if (std::fabs(y - ty) < 0.013f) {
-            const float x = st.positions[i * 3u];
-            if (sgn * x > extreme_x) {
-              extreme_x = sgn * x;
-              lat_x = x;
-              best_z = st.positions[i * 3u + 2u];
-            }
-          }
-        }
-        p_end = {lat_x - sgn * 0.0035f, ty, best_z + 0.0015f};
-        const float dist = length(p_end - p_start);
-
-        if (r == 1) {
-          // Rib 1: short, broad, sturdy, slightly descending directly into the manubrium
-          t0 = normalize(p_end - p_start) * (dist * 0.85f);
-          t1 = normalize(p_end - p_start) * (dist * 0.85f);
-          h1 = h0 * 0.92f;
-        } else if (r == 2) {
-          // Rib 2: nearly straight horizontal bar into the sternal angle
-          t0 = normalize(Vec3{-sgn * 0.92f, -0.04f, 0.32f}) * (dist * 0.78f);
-          t1 = normalize(Vec3{-sgn * 0.96f,  0.04f, -0.22f}) * (dist * 0.78f);
-        } else if (r <= 4) {
-          // Ribs 3-4: gentle smooth sweep medially and slightly upward into sternal body
-          t0 = normalize(Vec3{-sgn * 0.80f, -0.18f, 0.56f}) * (dist * 0.82f);
-          t1 = normalize(Vec3{-sgn * 0.92f,  0.22f, -0.24f}) * (dist * 0.82f);
-        } else {
-          // Ribs 5-7: classic J-shaped arch descending out of the bony rib, then sweeping sharply UPWARD
-          // to converge tightly at the xiphisternal junction (crisp Wikipedia/Netter infrasternal angle!)
-          const float up_sweep = (r == 5) ? 0.44f : ((r == 6) ? 0.68f : 0.86f);
-          const float dn_start = (r == 5) ? -0.26f : ((r == 6) ? -0.34f : -0.38f);
-          t0 = normalize(Vec3{-sgn * 0.70f, dn_start, 0.62f}) * (dist * 0.92f);
-          t1 = normalize(Vec3{-sgn * 0.64f, up_sweep, -0.22f}) * (dist * 0.96f);
-          h1 = h0 * ((r == 7) ? 0.82f : 0.84f);
-        }
+      if (r == 1) {
+        // Rib 1: short, broad, flat synchondrosis directly into Manubrium superolateral notch
+        const Vec3 chord = normalize(p_end - p_start);
+        t0 = normalize(rt.t_rib * 0.55f + chord * 0.45f) * (dist * 0.88f);
+        t1 = chord * (dist * 0.85f);
+      } else if (r == 2) {
+        // Rib 2: exits C1-tangent to Rib 2 and levels smoothly into Sternal Angle (Angulus sterni)
+        t0 = normalize(rt.t_rib * 0.72f + Vec3{-sgn * 0.28f, 0.04f, 0.04f}) * (dist * 0.80f);
+        t1 = normalize(Vec3{-sgn * 0.96f, 0.14f, -0.18f}) * (dist * 0.78f);
+      } else if (r <= 4) {
+        // Ribs 3-4: smooth gentle downward exit from bony rib -> rounded curve into sternal body notch!
+        const Vec3 chord = normalize(p_end - p_start);
+        t0 = normalize(rt.t_rib * 0.80f + chord * 0.20f) * (dist * 0.68f);
+        t1 = normalize(Vec3{-sgn * 0.90f, 0.30f, -0.16f}) * (dist * 0.76f);
       } else {
-        // False ribs 8, 9, 10: each cartilage sweeps upward & medially along the costal margin (Arcus costalis)
-        // and merges monolithically into the ascending parent cartilage (8->7, 9->8, 10->9) with ZERO step gap!
-        const int parent_r = r - 1;
-        const float fuse_u = (r == 8) ? 0.62f : ((r == 9) ? 0.65f : 0.68f);
-        if (curves[parent_r].valid) {
-          const auto& pc = curves[parent_r];
-          const auto [p_attach, t_attach] = eval_hermite(pc.p0, pc.t0, pc.p1, pc.t1, fuse_u);
-          // Blend directly onto the parent's centerline-inferior border so ribbons fuse seamlessly into one arch!
-          p_end = p_attach + Vec3{0.0f, -pc.h0 * 0.24f, 0.0005f};
-          const float dist = length(p_end - p_start);
-          t0 = normalize(Vec3{-sgn * 0.60f, -0.10f, 0.76f}) * (dist * 0.84f);
-          t1 = normalize(t_attach * 0.86f + normalize(p_end - p_start) * 0.28f) * (dist * 0.94f);
-        } else {
-          p_end = {ss.mean.x + sgn * (0.032f + 0.016f * (r - 7)), ss.bmin.y - 0.012f * (r - 7), ss.mean.z};
-          const float dist = length(p_end - p_start);
-          t0 = t_rib * (dist * 0.75f);
-          t1 = normalize(p_end - p_start) * (dist * 0.75f);
-        }
-        // Broad, smooth tapering hyaline arch strips merging seamlessly onto the 7th costal margin
-        h0 = std::clamp(measured_half_h * (1.04f - 0.08f * (r - 7)), 0.0046f, 0.0074f);
-        h1 = h0 * 0.86f;
-        th0 = h0 * 0.54f;
-        th1 = th0 * 0.86f;
+        // Ribs 5-7: smooth organic rounded J-arch (zero sharp V-elbow!) sweeping gracefully up into sternum!
+        const Vec3 chord = normalize(p_end - p_start);
+        const float up_arr = (r == 5) ? 0.48f : ((r == 6) ? 0.68f : 0.82f);
+        const float rib_w  = (r == 5) ? 0.76f : ((r == 6) ? 0.68f : 0.60f);
+        t0 = normalize(rt.t_rib * rib_w + chord * (1.0f - rib_w)) * (dist * 0.66f);
+        t1 = normalize(Vec3{-sgn * 0.68f, up_arr, -0.14f}) * (dist * 0.84f);
       }
+
+      curves[r] = {p_start, t0, p_end, t1, h0, th0, h1, th1, true};
+      append_cartilage_ribbon(p_start, t0, p_end, t1, h0, th0, h1, th1, 16);
+    }
+
+    // 3. Build Unified Confluent False Costal Arch (Ribs 8, 9, 10 -> ONE sleek flowing inferior costal margin
+    //    merging tangentially into Rib 7, NOT 4 parallel detached sticks!)
+    for (int r = 8; r <= 10; ++r) {
+      if (!tips[r].valid) continue;
+      const auto& rt = tips[r];
+      const Vec3 p_start = rt.tip - rt.t_rib * 0.0022f;
+      const int parent_r = r - 1;
+      // Short, graceful upward-curving margin slips fusing early & tangentially into the parent cartilage above!
+      const float fuse_u = (r == 8) ? 0.44f : ((r == 9) ? 0.48f : 0.54f);
+      Vec3 p_end{}, t0{}, t1{};
+      if (curves[parent_r].valid) {
+        const auto& pc = curves[parent_r];
+        const auto [p_att, t_att] = eval_hermite(pc.p0, pc.t0, pc.p1, pc.t1, fuse_u);
+        // Merge directly onto the parent's centerline-inferior margin so the Y-junction is 100% seamless!
+        p_end = p_att + Vec3{0.0f, -pc.h0 * 0.14f, 0.0f};
+        const float dist = length(p_end - p_start);
+        // Sweep cleanly upward & medially along the chest wall out of the rib tip and blend tangentially into parent!
+        const Vec3 chord = normalize(p_end - p_start);
+        t0 = normalize(rt.t_rib * 0.30f + chord * 0.70f) * (dist * 0.70f);
+        t1 = normalize(t_att * 0.84f + chord * 0.28f) * (dist * 0.85f);
+      } else {
+        p_end = {ss.mean.x + sgn * (0.032f + 0.016f * (r - 7)), ss.bmin.y - 0.012f * (r - 7), ss.mean.z};
+        const float dist = length(p_end - p_start);
+        t0 = rt.t_rib * (dist * 0.75f);
+        t1 = normalize(p_end - p_start) * (dist * 0.75f);
+      }
+      const float h0 = std::clamp(rt.half_h * (0.94f - 0.08f * (r - 8)), 0.0032f, 0.0056f);
+      const float h1 = h0 * 0.82f;
+      const float th0 = std::min(rt.half_th * 0.92f, h0 * 0.46f);
+      const float th1 = th0 * 0.86f;
 
       curves[r] = {p_start, t0, p_end, t1, h0, th0, h1, th1, true};
       append_cartilage_ribbon(p_start, t0, p_end, t1, h0, th0, h1, th1, 14);
     }
 
-    // Add confluent anatomical interchondral synchondrosis bridges between 5-6, 6-7, 7-8, and 8-9
-    // unconditionally (fixed vertex count -> 100% GPU morph=1 across Sex & Age!)
-    for (int pair_top : {5, 6, 7, 8}) {
-      const int pair_bot = pair_top + 1;
-      if (curves[pair_top].valid && curves[pair_bot].valid) {
-        const float u_top = (pair_top == 5) ? 0.58f : ((pair_top == 6) ? 0.54f : ((pair_top == 7) ? 0.44f : 0.46f));
-        const float u_bot = (pair_top == 5) ? 0.64f : ((pair_top == 6) ? 0.64f : ((pair_top == 7) ? 0.74f : 0.76f));
-        const auto [pa, ta] = eval_hermite(curves[pair_top].p0, curves[pair_top].t0, curves[pair_top].p1, curves[pair_top].t1, u_top);
-        const auto [pb, tb] = eval_hermite(curves[pair_bot].p0, curves[pair_bot].t0, curves[pair_bot].p1, curves[pair_bot].t1, u_bot);
-        const float d_bridge = length(pa - pb);
-        const Vec3 dir = (d_bridge > 1e-4f) ? normalize(pa - pb) : Vec3{0.0f, 1.0f, 0.0f};
-        const float bh = (d_bridge < 0.036f) ? ((pair_top >= 6) ? 0.0068f : 0.0048f) : 0.0005f;
-        const float bth = (d_bridge < 0.036f) ? 0.0033f : 0.0004f;
-        append_cartilage_ribbon(pb, dir * (d_bridge * 0.95f), pa, dir * (d_bridge * 0.95f),
-                                bh, bth, bh, bth, 6);
-      }
+    // 4. Loft smooth, flush confluent interchondral cartilage web panels between 6-7 and 7-8
+    //    (fixed topology -> 100% GPU morph=1; creates the authentic solid anatomical costal-arch shield!)
+    if (curves[6].valid && curves[7].valid) {
+      append_interchondral_web(
+          curves[6].p0, curves[6].t0, curves[6].p1, curves[6].t1, 0.42f, 0.86f,
+          curves[7].p0, curves[7].t0, curves[7].p1, curves[7].t1, 0.44f, 0.88f,
+          0.0024f, 10);
+    }
+    if (curves[7].valid && curves[8].valid) {
+      append_interchondral_web(
+          curves[7].p0, curves[7].t0, curves[7].p1, curves[7].t1, 0.14f, 0.46f,
+          curves[8].p0, curves[8].t0, curves[8].p1, curves[8].t1, 0.30f, 0.92f,
+          0.0022f, 8);
     }
   }
 
@@ -1378,18 +1451,18 @@ ProceduralBoneMesh build_ct_anchored_xiphoid(
   if (cnt < 4) return out;
   base_c = base_c * (1.0f / static_cast<float>(cnt));
 
-  const float half_w_base = std::clamp(0.40f * (base_maxx - base_minx), 0.0068f, 0.0105f);
-  const float len = std::clamp(sy * 0.21f, 0.024f, 0.034f);
+  const float half_w_base = std::clamp(0.32f * (base_maxx - base_minx), 0.0054f, 0.0084f);
+  const float len = std::clamp(sy * 0.19f, 0.022f, 0.030f);
 
-  // Flattened lanceolate spearhead Processus xiphoideus descending from xiphisternal junction
-  // with subtle posterior-then-anterior physiological contour & right-handed outward normals!
+  // Flattened lanceolate spearhead Processus xiphoideus recessed slightly behind the xiphisternal junction
+  // and cleanly framed between the bilateral 7th sternocostal cartilages!
   constexpr int kRows = 10;
   constexpr int kCols = 16;
   std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
   for (int r = 0; r < kRows; ++r) {
     const float u = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0 = inside sternum, 1 = inferior apex
-    const float y_cur = base_c.y + 0.0030f - (len + 0.0030f) * u;
-    const float z_cur = base_c.z - 0.0022f * std::sin(u * kPi * 0.85f) + 0.0012f * u * u;
+    const float y_cur = base_c.y + 0.0040f - (len + 0.0040f) * u;
+    const float z_cur = (base_c.z - 0.0014f) - 0.0018f * std::sin(u * kPi * 0.85f) + 0.0008f * u * u;
     // Smooth organic lanceolate xiphoid profile: slightly waisted neck, rounded paddle body, soft blunt apex
     const float w_prof = (u < 0.35f) ? (0.84f + 0.16f * std::sin((u / 0.35f) * (0.5f * kPi)))
                                      : std::max(0.24f, 1.00f * std::pow(1.0f - (u - 0.35f) / 0.65f, 0.55f));
@@ -1666,11 +1739,15 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         y -= 0.0024f * t * t * (1.0f - std::min(1.0f, std::fabs(dx) / (0.5f * sx)));
       }
     } else if (is_sternum) {
-      // Crisp transverse Manubriosternal Synchondrosis groove (Angulus sterni of Louis at uy = 0.69!)
-      const float w_ms = gauss(uy, 0.695f, 0.014f);
+      // Crisp transverse Manubriosternal Synchondrosis (Angulus sterni at uy=0.695) + subtle sternebrae lines (3-5)!
+      const float w_ms = gauss(uy, 0.695f, 0.013f);
+      const float w_st = std::max({gauss(uy, 0.52f, 0.009f), gauss(uy, 0.37f, 0.009f), gauss(uy, 0.235f, 0.009f)}) * 0.45f;
       if (w_ms > 0.08f) {
         z -= 0.0010f * w_ms * std::max(0.0f, nz);
-        darken_ao(i, 0.32f * w_ms);
+        darken_ao(i, 0.34f * w_ms);
+      } else if (w_st > 0.06f) {
+        z += 0.00035f * w_st * std::max(0.0f, nz);
+        darken_ao(i, 0.12f * w_st);
       }
     } else if (is_head) {
       const float dx = x - st.mean.x;

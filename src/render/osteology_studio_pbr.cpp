@@ -324,13 +324,15 @@ void main() {
     baseCol = mix(vec3(0.95, 0.92, 0.85), vec3(0.82, 0.72, 0.54), cervicalWarmth * 0.42) * (0.97 + 0.03 * microEn);
     f0Scalar = 0.052; rough = 0.14 + 0.04 * perikymata; coat = 0.52; coatRough = 0.07; sss = 0.62; sssTint = vec3(1.0, 0.86, 0.62);
   } else if (vMat > 1.5 && vMat < 2.5) {
-    // Cool pearlescent translucent hyaline Costal Cartilage (distinct from warm cortical bone; calcifies with age!)
-    float calcN = fbm3(vRestPos * 62.0);
+    // Realistic satin-matte fibrous perichondrium over translucent hyaline Costal Cartilage (zero ceramic plastic gloss!)
+    float calcN = fbm3(vRestPos * 58.0);
+    float fiber = noise3(vec3(vRestPos.x * 95.0, vRestPos.y * 280.0, vRestPos.z * 95.0));
     float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-    vec3 hyalCol = mix(vec3(0.64, 0.72, 0.78), vec3(0.80, 0.86, 0.90), calcN);
-    baseCol = mix(hyalCol, vec3(0.68, 0.60, 0.46), calcMask);
-    rough = mix(0.18, 0.44, calcMask); sss = mix(0.72, 0.34, calcMask); coat = mix(0.74, 0.18, calcMask); coatRough = 0.09;
-    sssTint = mix(vec3(0.74, 0.86, 0.94), vec3(0.96, 0.48, 0.22), calcMask);
+    vec3 hyalCol = mix(vec3(0.67, 0.71, 0.72), vec3(0.79, 0.82, 0.81), calcN * 0.65 + fiber * 0.35);
+    baseCol = mix(hyalCol, vec3(0.70, 0.62, 0.48), calcMask);
+    rough = mix(0.34, 0.48, calcMask) + (fiber - 0.5) * 0.05;
+    sss = mix(0.60, 0.34, calcMask); coat = mix(0.26, 0.14, calcMask); coatRough = 0.20;
+    sssTint = mix(vec3(0.78, 0.84, 0.86), vec3(0.96, 0.48, 0.22), calcMask);
   } else if (vMat > 0.5 && vMat < 1.5) {
     float lam = sin(vRestPos.y * 520.0 + noise3(vRestPos * 140.0) * 4.0) * 0.5 + 0.5;
     baseCol = mix(vec3(0.42, 0.46, 0.49), vec3(0.58, 0.60, 0.61), lam * 0.65);
