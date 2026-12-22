@@ -325,6 +325,13 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::ArticularCartilage: return "articular_cartilage";
     case BoneMaterialKind::DentalPlaque: return "dental_plaque";
     case BoneMaterialKind::DentalCalculus: return "dental_calculus";
+    case BoneMaterialKind::DentalAmalgam: return "dental_amalgam";
+    case BoneMaterialKind::DentalCompositeResin: return "dental_composite_resin";
+    case BoneMaterialKind::DentalGoldAlloy: return "dental_gold_alloy";
+    case BoneMaterialKind::DentalCeramicCrown: return "dental_ceramic_crown";
+    case BoneMaterialKind::TitaniumImplant: return "titanium_implant";
+    case BoneMaterialKind::PurulentAbscessPus: return "purulent_abscess_pus";
+    case BoneMaterialKind::GuttaPerchaEndo: return "gutta_percha_endo";
   }
   return "cortical_bone";
 }

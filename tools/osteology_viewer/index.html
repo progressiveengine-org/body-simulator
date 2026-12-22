@@ -412,9 +412,13 @@
     pathoCobbDeg: 38.0,
     pathoBilateral: false,
     pathoFdiTooth: 46,
+    pathoRestMat: "auto",   // "auto" | "amalgam" | "composite" | "ceramic" | "gold"
+    pathoBridge: false,
+    pathoEndo: true,
     pathoCat: "all",        // "all" | "tumor" | "dental" | "spine" | "cong"
-    activePathos: new Map(),// Multi-layer composable map: kindId -> { sev, cobb, fdi, bilateral }
-    pathoMaskArr: new Float32Array(24),
+    activePathos: new Map(),// Multi-layer composable map: kindId -> { sev, cobb, fdi, bilateral, rmat, bridge, endo }
+    pathoMaskArr: new Float32Array(32),
+    hideToothPt: [0, 0, 0, 0],
     pathoCheckKind: 14,     // Smart Anatomical Site Plausibility Validator selected condition
     pathoCheckSite: 8,      // Smart Anatomical Site Plausibility Validator selected site (0..13)
     tumorOverlayCache: new Map(),
@@ -524,8 +528,9 @@
   uniform float uAgeMorph;
   uniform int uPathoKind;
   uniform float uPathoSev;
-  uniform float uPathoMask[24];
+  uniform float uPathoMask[32];
   uniform vec3 uLesionCenter;
+  uniform vec4 uHideToothPt;
   out vec3 vLocalPos;
 
   float spineStationParam(vec3 rp, int jid) {
@@ -541,6 +546,17 @@
     vec3 p = mix(aPosF, aPosM, uSexMorph) + (aPosAge - aPosF) * uAgeMorph;
     vec3 n = normalize(mix(aNormF, aNormM, clamp(uSexMorph, 0.0, 1.0)));
     int jid = clamp(int(aJointId + 0.5), 0, 19);
+    if (uHideToothPt.w > 0.0005 && ((aMat > 2.5 && aMat < 3.5) || (aMat > 13.5 && aMat < 14.5))) {
+      float dxT = p.x - uHideToothPt.x, dzT = p.z - uHideToothPt.z, dyT = p.y - uHideToothPt.y;
+      if (length(vec2(dxT, dzT)) < uHideToothPt.w && abs(dyT) < 0.014) {
+        p = uHideToothPt.xyz;
+      }
+    }
+    if (uPathoMask[28] > 0.01 && aMat > 2.5 && aMat < 3.5) {
+      float wearM = (0.0007 + 0.0020 * uPathoMask[28]);
+      float occW = smoothstep(0.45, 0.92, abs(n.y));
+      p.y -= sign(n.y) * wearM * occW;
+    }
     if (uUseRig == 1) {
       float sevPag = uPathoMask[8];
       if (sevPag > 0.01 && jid == 17) {
@@ -633,8 +649,9 @@
   uniform float uAgeMorph;
   uniform int uPathoKind;
   uniform float uPathoSev;
-  uniform float uPathoMask[24];
+  uniform float uPathoMask[32];
   uniform vec3 uLesionCenter;
+  uniform vec4 uHideToothPt;
   out vec3 vLocalPos;
   out vec3 vRestPos;
   out vec3 vWorldPos;
@@ -666,6 +683,17 @@
     int jid = clamp(int(aJointId + 0.5), 0, 19);
     vRestPos = p;
     vJointId = float(jid);
+    if (uHideToothPt.w > 0.0005 && ((aMat > 2.5 && aMat < 3.5) || (aMat > 13.5 && aMat < 14.5))) {
+      float dxT = p.x - uHideToothPt.x, dzT = p.z - uHideToothPt.z, dyT = p.y - uHideToothPt.y;
+      if (length(vec2(dxT, dzT)) < uHideToothPt.w && abs(dyT) < 0.014) {
+        p = uHideToothPt.xyz;
+      }
+    }
+    if (uPathoMask[28] > 0.01 && aMat > 2.5 && aMat < 3.5) {
+      float wearM = (0.0007 + 0.0020 * uPathoMask[28]);
+      float occW = smoothstep(0.45, 0.92, abs(n.y));
+      p.y -= sign(n.y) * wearM * occW;
+    }
 
     if (uUseRig == 1) {
       float sevPag = uPathoMask[8];
@@ -779,7 +807,7 @@
   uniform int uShowHeatmap;
   uniform int uPathoKind;
   uniform float uPathoSev;
-  uniform float uPathoMask[24];
+  uniform float uPathoMask[32];
   uniform vec3 uLesionCenter;
   uniform int uHasCraniumSutures;
   uniform vec3 uHeadCenter;
@@ -1032,6 +1060,8 @@
     float sevEwg = uPathoMask[10];
     float sevPlq = uPathoMask[14];
     float sevHypo = uPathoMask[15];
+    float sevWear = uPathoMask[28];
+    float sevStain = uPathoMask[29];
     float lytic = (sevMye > 0.01 && vMat < 0.5)
                     ? myelomaLyticMask(vRestPos, floor(vJointId + 0.5), sevMye) : 0.0;
     float dLes = length(vRestPos - uLesionCenter);
@@ -1050,7 +1080,21 @@
       float discDensity = (sevAS > 0.01) ? mix(0.06, 1.10, sevAS) : 0.06;
       float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
       float matDensity;
-      if (vMat > 19.5) {
+      if (vMat > 26.5) {
+        matDensity = 2.15;
+      } else if (vMat > 25.5) {
+        matDensity = 0.03;
+      } else if (vMat > 24.5) {
+        matDensity = 3.15;
+      } else if (vMat > 23.5) {
+        matDensity = 2.45;
+      } else if (vMat > 22.5) {
+        matDensity = 3.95;
+      } else if (vMat > 21.5) {
+        matDensity = 1.15;
+      } else if (vMat > 20.5) {
+        matDensity = 3.45;
+      } else if (vMat > 19.5) {
         matDensity = 0.74;
       } else if (vMat > 18.5) {
         matDensity = 0.04;
@@ -1107,7 +1151,10 @@
           matDensity += calcCerv * 0.34 * sevPlq;
         }
       }
-      vec3 xrayTint = (vMat > 19.5) ? vec3(0.96, 0.94, 0.88)
+      vec3 xrayTint = (vMat > 26.5) ? vec3(0.98, 0.96, 0.98)
+                    : ((vMat > 25.5) ? vec3(0.95, 0.90, 0.25)
+                    : ((vMat > 20.5) ? vec3(1.00, 1.00, 1.00)
+                    : ((vMat > 19.5) ? vec3(0.96, 0.94, 0.88)
                     : ((vMat > 18.5) ? vec3(0.75, 0.80, 0.86)
                     : ((vMat > 16.5) ? vec3(0.95, 0.93, 0.86)
                     : ((vMat > 15.5) ? vec3(1.00, 0.42, 0.18)
@@ -1119,7 +1166,7 @@
                     : ((vMat > 9.5)  ? vec3(1.00, 0.30, 0.32)
                     : ((vMat > 8.5)  ? vec3(1.00, 0.86, 0.28)
                     : ((vMat > 6.5 && vMat < 7.5) ? vec3(1.00, 0.28, 0.32)
-                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98)))))))))))));
+                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98))))))))))))))));
       // Crisp dual-rail cortical rim + darker hollow medullary canal + multi-scale anisotropic trabecular spongiosa web!
       float trabV = noise3(vec3(vRestPos.x * 420.0, vRestPos.y * 210.0, vRestPos.z * 420.0));
       float trabO = noise3(vec3(vRestPos.x * 260.0 + vRestPos.y * 170.0, vRestPos.y * 440.0, vRestPos.z * 300.0));
@@ -1145,10 +1192,10 @@
       return;
     }
 
-    // Physically calibrated linear albedo, roughness, clearcoat, F0, and SSS profile per biological tissue
+    // Physically calibrated linear albedo, roughness, clearcoat, F0, metallic, and SSS profile per biological tissue
     vec3 baseCol;
     vec3 sssTint = vec3(0.96, 0.48, 0.22);
-    float rough = 0.44, sss = 0.34, coat = 0.18, coatRough = 0.22, f0Scalar = 0.042;
+    float rough = 0.44, sss = 0.34, coat = 0.18, coatRough = 0.22, f0Scalar = 0.042, metallic = 0.0;
     float ageOss = clamp(uAgeMorph, 0.0, 1.0);
     float bakedAo = clamp(vAo, 0.24, 1.0);
 
@@ -1177,6 +1224,41 @@
       float epsM = 0.0011;
       vec3 gM = vec3(noise3((vRestPos+vec3(epsM,0,0))*320.0)-t1, noise3((vRestPos+vec3(0,epsM,0))*320.0)-t1, noise3((vRestPos+vec3(0,0,epsM))*320.0)-t1);
       n = normalize(n - gM * (0.28 * uRelief));
+    } else if (vMat > 26.5) {
+      // Endodontic Gutta-Percha root canal cone (~2600 HU)
+      float m = fbm3(vRestPos * 280.0);
+      baseCol = mix(vec3(0.78, 0.32, 0.28), vec3(0.92, 0.48, 0.42), m);
+      rough = 0.44; sss = 0.36; coat = 0.24; coatRough = 0.22;
+    } else if (vMat > 25.5) {
+      // Purulent Abscess Pus (~22 HU): viscous wet creamy yellow-green exudate
+      float m = fbm3(vRestPos * 320.0);
+      baseCol = mix(vec3(0.76, 0.74, 0.22), vec3(0.92, 0.89, 0.44), m);
+      rough = 0.22; sss = 0.56; coat = 0.82; coatRough = 0.08; sssTint = vec3(0.95, 0.88, 0.30);
+    } else if (vMat > 24.5) {
+      // Grade-5 Titanium threaded dental implant & abutment (~4800 HU): satin machined metal
+      float brush = sin(vRestPos.y * 3200.0 + noise3(vRestPos * 380.0) * 1.4) * 0.5 + 0.5;
+      baseCol = mix(vec3(0.56, 0.59, 0.63), vec3(0.74, 0.77, 0.80), brush * 0.55 + 0.25);
+      metallic = 0.88; rough = mix(0.24, 0.34, brush); sss = 0.0; coat = 0.0;
+    } else if (vMat > 23.5) {
+      // Monolithic Zirconia / Porcelain Ceramic Crown (~3200 HU): bleached Vita BL1 glaze
+      float m = fbm3(vRestPos * 300.0);
+      baseCol = mix(vec3(0.95, 0.945, 0.925), vec3(0.99, 0.985, 0.975), m);
+      f0Scalar = 0.064; rough = 0.08; sss = 0.48; coat = 0.84; coatRough = 0.04; sssTint = vec3(0.96, 0.94, 0.90);
+    } else if (vMat > 22.5) {
+      // High-Noble 18k-22k Dental Gold Alloy Crown (~14000 HU): rich warm yellow metallic gold
+      float m = fbm3(vRestPos * 420.0);
+      baseCol = mix(vec3(0.96, 0.62, 0.12), vec3(1.00, 0.80, 0.26), m);
+      metallic = 0.92; rough = mix(0.15, 0.24, m); sss = 0.0; coat = 0.0;
+    } else if (vMat > 21.5) {
+      // Nanoceramic Composite Resin Filling (~1450 HU): smooth slightly matte tooth-matched resin
+      float m = fbm3(vRestPos * 360.0);
+      baseCol = mix(vec3(0.88, 0.83, 0.72), vec3(0.94, 0.90, 0.81), m);
+      f0Scalar = 0.048; rough = 0.17; sss = 0.42; coat = 0.56; coatRough = 0.09;
+    } else if (vMat > 20.5) {
+      // Silver-Mercury Dental Amalgam Filling (~8500 HU): burnished metallic silver-grey alloy
+      float m = fbm3(vRestPos * 460.0);
+      baseCol = mix(vec3(0.52, 0.54, 0.58), vec3(0.76, 0.78, 0.81), m);
+      metallic = 0.88; rough = mix(0.20, 0.34, m); sss = 0.0; coat = 0.0;
     } else if (vMat > 19.5) {
       // Mineralized Dental Calculus (Tartar, ~960 HU): porous chalky yellow-amber-brown crust!
       float m = fbm3(vRestPos * 310.0);
@@ -1305,6 +1387,23 @@
         baseCol = mix(baseCol, chalky, hBand * 0.62 * sevHypo);
         rough = mix(rough, 0.54, hBand * 0.75 * sevHypo);
         coat = mix(coat, 0.18, hBand * 0.75 * sevHypo);
+      }
+      if (sevWear > 0.01) {
+        // Bruxism flat occlusal/incisal facets exposing warm amber secondary dentin islands!
+        float occFac = smoothstep(0.56 - 0.18 * sevWear, 0.86, abs(nGeo.y)) * sevWear;
+        vec3 secDentin = mix(vec3(0.64, 0.50, 0.24), vec3(0.78, 0.66, 0.36), microEn);
+        baseCol = mix(baseCol, secDentin, clamp(occFac * 0.92, 0.0, 0.94));
+        rough = mix(rough, 0.36, occFac);
+        coat = mix(coat, 0.22, occFac);
+      }
+      if (sevStain > 0.01) {
+        // Heavy smoker's tar/nicotine & coffee extrinsic staining (yellowed enamel + dark cervical/crevice tar!)
+        baseCol = mix(baseCol, baseCol * vec3(0.90, 0.80, 0.56), 0.68 * sevStain);
+        float stWave = (fbm3(vRestPos * 230.0) - 0.5) * 0.26;
+        float tarMask = smoothstep(0.78 - 0.16 * sevStain, 0.34, bakedAo + stWave) * sevStain;
+        baseCol = mix(baseCol, vec3(0.08, 0.036, 0.014), clamp(tarMask * 0.92, 0.0, 0.94));
+        rough = mix(rough, 0.72, tarMask);
+        coat = mix(coat, 0.12, tarMask);
       }
       if (sevCar > 0.01) {
         float cNoise = fbm3(vRestPos * 240.0);
@@ -1526,8 +1625,8 @@
     float backScatter = pow(clamp(dot(v, -lKey + n * 0.38), 0.0, 1.0), 3.0) * thinness * sss * (1.0 - shadow * 0.55);
     vec3 sssContrib = sssTint * (termBand * 0.48 * sss + backScatter * 0.58) * keyIrr;
 
-    // Specular Energy-Conserving GGX (Primary Bone/Enamel Lobe + Secondary Wet/Clearcoat Lobe)
-    vec3 f0 = vec3(f0Scalar);
+    // Specular Energy-Conserving GGX (Primary Dielectric/Metallic Lobe + Secondary Wet/Clearcoat Lobe)
+    vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
     vec3 specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
     vec3 specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
     vec3 specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
@@ -1546,7 +1645,7 @@
     vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
     float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
 
-    vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40);
+    vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
     vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
     vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
     vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42;
@@ -2066,6 +2165,7 @@
     uPathoSev: gl.getUniformLocation(prog, "uPathoSev"),
     uPathoMask: gl.getUniformLocation(prog, "uPathoMask"),
     uLesionCenter: gl.getUniformLocation(prog, "uLesionCenter"),
+    uHideToothPt: gl.getUniformLocation(prog, "uHideToothPt"),
     uHasCraniumSutures: gl.getUniformLocation(prog, "uHasCraniumSutures"),
     uHeadCenter: gl.getUniformLocation(prog, "uHeadCenter"),
   };
@@ -2084,6 +2184,7 @@
     uPathoSev: gl.getUniformLocation(shadowProg, "uPathoSev"),
     uPathoMask: gl.getUniformLocation(shadowProg, "uPathoMask"),
     uLesionCenter: gl.getUniformLocation(shadowProg, "uLesionCenter"),
+    uHideToothPt: gl.getUniformLocation(shadowProg, "uHideToothPt"),
     uSliceAxis: gl.getUniformLocation(shadowProg, "uSliceAxis"),
     uSliceVal: gl.getUniformLocation(shadowProg, "uSliceVal"),
     uSliceFlip: gl.getUniformLocation(shadowProg, "uSliceFlip"),
@@ -3608,6 +3709,20 @@
       hallmark: "Shallow steep acetabular roof (LCEA < 20 deg) with superior-lateral femoral head subluxation & early hip OA.", pmids: ["29528971","31082972"] },
     { id: 23, cat: "cong",   name: "Hallux Valgus (Bunion Deformity)", short: "Hallux Valgus", sub: "1st MTP lateral drift", danger: false, icd11: "FA34.0",
       hallmark: "Medial 1st metatarsal deviation + lateral hallux drift (HVA > 15-45 deg) with medial 1st MTP bunion exostosis.", pmids: ["20956108","32920624"] },
+    { id: 24, cat: "dental", name: "Deep Cavity & Purulent Abscess (Pus)", short: "Deep Hole + Pus", sub: "Pulp pus + sinus tract", danger: true, icd11: "DA09.6",
+      hallmark: "Deep open carious hole breaching the pulp chamber with viscous intradental pus accumulation, periapical abscess (~22 HU) & buccal drainage fistula.", pmids: ["34157305","29422476"] },
+    { id: 25, cat: "dental", name: "Dental Filling (Amalgam / Composite)", short: "Dental Filling", sub: "Silver or resin plug", danger: false, icd11: "QA01.2",
+      hallmark: "Conformal Class I/II Silver Amalgam (~8500 HU blazing white on X-Ray) or tooth-colored Nanoceramic Composite (~1450 HU) restoration.", pmids: ["33851506"] },
+    { id: 26, cat: "dental", name: "Prosthetic Crown & 3-Unit Bridge", short: "Crown / 3-Unit Bridge", sub: "Zirconia, 22k Gold + Endo", danger: false, icd11: "QA01.3",
+      hallmark: "Full-coverage Monolithic Zirconia (~3200 HU) or 22k Gold (~14000 HU) crown, optional 3-unit fixed bridge & radiopaque gutta-percha root canals.", pmids: ["34218886"] },
+    { id: 27, cat: "dental", name: "Titanium Dental Implant + Crown", short: "Titanium Implant", sub: "Threaded screw in jaw", danger: false, icd11: "QA01.4",
+      hallmark: "Osseointegrated 9-thread Grade-5 Titanium screw (~4800 HU) inside alveolar bone with machined abutment & monolithic ceramic crown.", pmids: ["32629164"] },
+    { id: 28, cat: "dental", name: "Bruxism / Occlusal Tooth Wear", short: "Worn Teeth (Bruxism)", sub: "Flat facets + dentin", danger: false, icd11: "DA08.2",
+      hallmark: "Flattened incisal/occlusal edges shortening crown height (0.8-3.2 mm) with bull's-eye exposed amber secondary dentin plateaus.", pmids: ["31541664"] },
+    { id: 29, cat: "dental", name: "Smoker's Tar & Coffee Staining", short: "Smoker's Stain", sub: "Nicotine/tar pellicle", danger: false, icd11: "DA07.0",
+      hallmark: "Heavy yellow nicotine tinting + smooth dark brown-black tar & coffee stains along lingual necks, crevices & occlusal fissures.", pmids: ["29577234"] },
+    { id: 30, cat: "dental", name: "Missing Tooth / Partial Edentulism", short: "Missing Tooth", sub: "Extracted socket gap", danger: false, icd11: "DA0A.0",
+      hallmark: "Extracted adult permanent tooth crown & root leaving an edentulous alveolar gap with ridge resorption.", pmids: ["32167891"] },
   ];
 
   const ANATOMICAL_SITES = [
@@ -3669,9 +3784,9 @@
       if (site === 8) return P("impossible", 0, "Paget's disease is disordered osteoclastic/osteoblastic bone remodeling — cannot affect enamel.");
       return P("rare", 4, "Uncommon appendicular Paget's focus.");
     }
-    if (kind === 9 || kind === 14 || kind === 15) {
-      if (site === 8) return P("primary", 99, "Exclusively affects erupted permanent teeth (enamel/dentin/cementum & oral salivary biofilm).");
-      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: Dental caries, plaque/tartar & enamel hypoplasia require erupted tooth enamel and oral microbiome — cannot form on bones!");
+    if (kind === 9 || kind === 14 || kind === 15 || (kind >= 24 && kind <= 30)) {
+      if (site === 8) return P("primary", 99, "Exclusively applies to erupted permanent teeth & alveolar sockets (enamel, dentin, pulp, restorations, implants & oral biofilm).");
+      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: Dental caries, pus abscesses, fillings, crowns, implants, bruxism wear & smoker's stains apply strictly to teeth & jaw sockets — never long bones or hands!");
     }
     if (kind === 10) {
       if (site === 2 || site === 4) return P("primary", 52, "Classic Ewing sarcoma sites: mid-femoral diaphysis (~26%) & pelvic flat bones (~25%).");
@@ -3751,6 +3866,9 @@
         cobb: state.pathoCobbDeg,
         fdi: state.pathoFdiTooth,
         bilateral: state.pathoBilateral,
+        rmat: state.pathoRestMat,
+        bridge: state.pathoBridge,
+        endo: state.pathoEndo,
       });
       state.pathoKind = id;
       state.pathoCheckKind = id;
@@ -3765,11 +3883,12 @@
     let l5Str = 1.0, femStr = 1.0, tibStr = 1.0, spinalRom = 1.0, hipKneeRom = 1.0, biteFac = 1.0;
     let mirels = 0, icdasStage = 0, incPerM = 0.0, prevPct = 0.0;
     let plaqueIdx = 0.0, calcGrade = 0, perioMm = 0.0, hallerIdx = 2.52, hvDeg = 9.0, hasCong = false;
+    let dentalWearMm = 0.0, dentalStain = 0.0, restorationCnt = 0, hasPus = false;
 
     state.pathoMaskArr.fill(0.0);
     for (const [k, cfg] of state.activePathos.entries()) {
       const sev = Math.max(0.0, Math.min(1.0, cfg.sev));
-      if (k >= 1 && k < 24) state.pathoMaskArr[k] = sev;
+      if (k >= 1 && k < 32) state.pathoMaskArr[k] = sev;
       if (sev < 1e-3) continue;
       if (k === 1) {
         const yp = Math.exp(-Math.pow((age - 20)/8.5, 2)) * 3.1, ep = Math.exp(-Math.pow((age - 68)/14.0, 2)) * 2.4;
@@ -3844,6 +3963,20 @@
         hasCong = true; prevPct = Math.max(prevPct, 0.30); hipKneeRom *= Math.max(0.56, 1.0 - 0.38 * sev); femStr *= (1.0 - 0.14 * sev);
       } else if (k === 23) {
         hasCong = true; prevPct = Math.max(prevPct, isFemale ? 28.0 : 12.0); hvDeg = 12.0 + 34.0 * sev;
+      } else if (k === 24) {
+        hasPus = true; icdasStage = 6; prevPct = Math.max(prevPct, 8.4); biteFac *= Math.max(0.32, 1.0 - 0.62 * sev);
+      } else if (k === 25) {
+        restorationCnt += 1; prevPct = Math.max(prevPct, 65.0); biteFac *= 0.96;
+      } else if (k === 26) {
+        restorationCnt += (cfg.bridge ? 3 : 1); prevPct = Math.max(prevPct, 28.0); biteFac *= (cfg.bridge ? 0.92 : 0.97);
+      } else if (k === 27) {
+        restorationCnt += 1; prevPct = Math.max(prevPct, 8.5); biteFac *= 0.95;
+      } else if (k === 28) {
+        dentalWearMm = Math.max(dentalWearMm, 0.8 + 2.4 * sev); prevPct = Math.max(prevPct, 24.0);
+      } else if (k === 29) {
+        dentalStain = Math.max(dentalStain, sev); prevPct = Math.max(prevPct, 26.5);
+      } else if (k === 30) {
+        prevPct = Math.max(prevPct, 22.0); biteFac *= Math.max(0.72, 1.0 - 0.18 * sev);
       }
     }
 
@@ -3856,20 +3989,92 @@
       bmdT, l5Str: Math.max(0.22, l5Str), femStr: Math.max(0.20, femStr), tibStr: Math.max(0.22, tibStr),
       spinalRom: Math.max(0.14, spinalRom), hipKneeRom: Math.max(0.36, hipKneeRom), biteFac: Math.max(0.32, biteFac),
       mirels, icdasStage, incPerM, prevPct, worldCases: 5.96e9 * (prevPct * 0.01),
-      plaqueIdx, calcGrade, perioMm, hallerIdx, hvDeg, hasCong, meta,
+      plaqueIdx, calcGrade, perioMm, hallerIdx, hvDeg, hasCong,
+      dentalWearMm, dentalStain, restorationCnt, hasPus, meta,
     };
   }
 
-  // Composable 3D WebGL2 Skinned Pathology & Congenital Anomaly Mesh Builder
-  // Builds rigidly skinned, F/M/Age-morphing 3D overlays for Tumors (1,2,10,11,12,13) & Anomalies (16,19,20,23)!
-  function getSinglePathologyOverlay(m, kind, sev) {
-    if (!m || !m.rig || sev < 0.05) return null;
-    const supported = [1, 2, 10, 11, 12, 13, 16, 19, 20, 23];
-    if (!supported.includes(kind)) return null;
-    if (m.key !== "FullSkeleton206" && !(m.key === "CraniumMandible" && kind === 12)) return null;
+  // Resolves any adult FDI permanent tooth (11..48) onto the exact 3D enamel crown location of `m` (F/M/Age)!
+  function resolveWebFdiTooth(m, fdi) {
+    if (!m || !m.posF || !m.mat) return null;
+    if (!m._enamelCache) {
+      let uMn=[1e9,1e9,1e9], uMx=[-1e9,-1e9,-1e9], lMn=[1e9,1e9,1e9], lMx=[-1e9,-1e9,-1e9];
+      const uPts=[], lPts=[];
+      const nv = m.mat.length;
+      // Split upper vs lower enamel by joint id (Mandible=5 vs Cranium=4) or vertical median if isolated
+      let ySum = 0, yCnt = 0;
+      for (let i = 0; i < nv; ++i) {
+        if (Math.abs(m.mat[i] - 3.0) < 0.5) { ySum += m.posF[i*3+1]; yCnt++; }
+      }
+      const yMid = yCnt > 0 ? (ySum / yCnt) : 0;
+      for (let i = 0; i < nv; ++i) {
+        if (Math.abs(m.mat[i] - 3.0) > 0.5) continue;
+        const j = m.jid ? Math.round(m.jid[i]) : 0;
+        const isL = m.rigged ? (j === 5) : (m.posF[i*3+1] < yMid);
+        const x=m.posF[i*3], y=m.posF[i*3+1], z=m.posF[i*3+2];
+        const mn = isL ? lMn : uMn, mx = isL ? lMx : uMx;
+        if (x<mn[0]) mn[0]=x; if (y<mn[1]) mn[1]=y; if (z<mn[2]) mn[2]=z;
+        if (x>mx[0]) mx[0]=x; if (y>mx[1]) mx[1]=y; if (z>mx[2]) mx[2]=z;
+        (isL ? lPts : uPts).push(i);
+      }
+      m._enamelCache = { uMn, uMx, lMn, lMx, uPts, lPts };
+    }
+    const isLower = (fdi >= 31);
+    const ec = m._enamelCache;
+    const pts = isLower ? ec.lPts : ec.uPts;
+    if (!pts || pts.length === 0) return null;
+    const mn = isLower ? ec.lMn : ec.uMn, mx = isLower ? ec.lMx : ec.uMx;
+    const sx = Math.max(0.025, mx[0]-mn[0]), sy = Math.max(0.008, mx[1]-mn[1]), sz = Math.max(0.020, mx[2]-mn[2]);
+    const quad = Math.floor(fdi / 10), pos = Math.max(1, Math.min(8, fdi % 10));
+    const sideSgn = (quad === 2 || quad === 3) ? 1.0 : -1.0;
+    const t = (pos - 1) / 7.0, ang = 0.08 + t * 1.38;
+    const tx = 0.5*(mn[0]+mx[0]) + sideSgn * Math.sin(ang) * (0.48 * sx);
+    const tz = mx[2] - (1.0 - Math.cos(ang)) * (0.84 * sz);
+    const ty = isLower ? (mx[1] - 0.35 * sy) : (mn[1] + 0.35 * sy);
 
+    let bestI = pts[0], bestD = 1e9;
+    for (let k = 0; k < pts.length; ++k) {
+      const i = pts[k];
+      const dx = m.posF[i*3]-tx, dy = m.posF[i*3+1]-ty, dz = m.posF[i*3+2]-tz;
+      const d = dx*dx + dy*dy*0.4 + dz*dz;
+      if (d < bestD) { bestD = d; bestI = i; }
+    }
+    const avg = (arr) => {
+      let sx=0, sy=0, sz=0, c=0;
+      const bx = m.posF[bestI*3], by = m.posF[bestI*3+1], bz = m.posF[bestI*3+2];
+      for (let k = 0; k < pts.length; ++k) {
+        const i = pts[k];
+        const dx = m.posF[i*3]-bx, dy = m.posF[i*3+1]-by, dz = m.posF[i*3+2]-bz;
+        if (dx*dx + dz*dz < 0.0042*0.0042 && Math.abs(dy) < 0.009) {
+          sx += arr[i*3]; sy += arr[i*3+1]; sz += arr[i*3+2]; c++;
+        }
+      }
+      return c > 0 ? [sx/c, sy/c, sz/c] : [arr[bestI*3], arr[bestI*3+1], arr[bestI*3+2]];
+    };
+    const cF = avg(m.posF), cM = avg(m.posM), cA = avg(m.posAge);
+    const archCz = mn[2] + 0.14 * sz, archCx = 0.5*(mn[0]+mx[0]);
+    let ox = cF[0] - archCx, oz = cF[2] - archCz;
+    const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
+    return { cF, cM, cA, isLower, pos, outDir: [ox, 0, oz], jidVal: isLower ? 5.0 : 4.0 };
+  }
+
+  // Composable 3D WebGL2 Skinned Pathology & Restorative Dentistry Mesh Builder
+  // Builds rigidly skinned, F/M/Age-morphing 3D overlays for Tumors (1,2,10,11,12,13), Anomalies (16,19,20,23) & Dentistry (24,25,26,27)!
+  function getSinglePathologyOverlay(m, kind, sev, cfg) {
+    if (!m || sev < 0.05) return null;
+    const isDentalOv = (kind === 24 || kind === 25 || kind === 26 || kind === 27);
+    const supported = [1, 2, 10, 11, 12, 13, 16, 19, 20, 23, 24, 25, 26, 27];
+    if (!supported.includes(kind)) return null;
+    const dentalHostOk = (m.key === "FullSkeleton206" || m.key === "CraniumMandible" || m.key === "Mandible");
+    if (isDentalOv && !dentalHostOk) return null;
+    if (!isDentalOv && (!m.rig || (m.key !== "FullSkeleton206" && !(m.key === "CraniumMandible" && kind === 12)))) return null;
+
+    const fdi = (cfg && cfg.fdi) ? cfg.fdi : state.pathoFdiTooth;
+    const rmat = (cfg && cfg.rmat) ? cfg.rmat : state.pathoRestMat;
+    const br = !!(cfg && cfg.bridge);
+    const en = !!(cfg && cfg.endo);
     const sevKey = Math.round(sev * 20);
-    const cacheKey = `${m.key}_${kind}_${sevKey}`;
+    const cacheKey = `${m.key}_${kind}_${sevKey}_${isDentalOv ? `${fdi}_${rmat}_${br?1:0}_${en?1:0}` : "0"}`;
     if (state.tumorOverlayCache.has(cacheKey)) return state.tumorOverlayCache.get(cacheKey);
 
     const rigPt = (jIdx, k) => m.rig[jIdx] ? m.rig[jIdx][k] : [0, 0, 0];
@@ -4103,6 +4308,116 @@
       cF = ctr.cF; cM = ctr.cM; cA = ctr.cA; jidVal = 19.0;
       const rb = 0.0055 + 0.0065 * sev;
       addLobed(0, 0, 0, rb*1.15, rb*0.86, rb*1.32, 12, 16, 0.14, 0.0, 0.88, 7.1);
+    } else if (kind === 24 || kind === 25 || kind === 26 || kind === 27) {
+      // Real 3D Restorative Dentistry & Purulent Abscess Overlays snapped directly onto FDI 11..48!
+      const tc = resolveWebFdiTooth(m, fdi);
+      if (!tc) return null;
+      cF = tc.cF; cM = tc.cM; cA = tc.cA; jidVal = tc.jidVal;
+      const rootDirY = tc.isLower ? -1.0 : 1.0;
+      const occDirY = -rootDirY;
+      const isAnt = (tc.pos <= 3);
+      const isMol = (tc.pos >= 6);
+      const rx = isMol ? 0.0046 : (isAnt ? 0.0036 : 0.0038);
+      const ry = isAnt ? 0.0052 : 0.0042;
+      const rz = isMol ? 0.0050 : (isAnt ? 0.0028 : 0.0038);
+
+      const addCrownSculpt = (ox, oy, oz, mt) => {
+        // Sculpted anatomic crown shell hugging the tooth coordinates
+        addLobed(ox, oy, oz, rx*1.04, ry*1.02, rz*1.04, 14, 20, 0.06, mt, 0.94, 12.3);
+      };
+      const addEndoCones = (ox, oy, oz) => {
+        const nc = isMol ? 2 : 1;
+        for (let ci = 0; ci < nc; ++ci) {
+          const dz = isMol ? (ci === 0 ? -0.0020 : 0.0020) : 0.0;
+          addTube([[ox, oy, oz+dz], [ox, oy+rootDirY*0.0055, oz+dz*1.1], [ox, oy+rootDirY*0.0115, oz+dz*1.2]], [0.0009, 0.0006, 0.0003], 10, 27.0, 0.88);
+        }
+      };
+
+      if (kind === 24) {
+        // Deep Carious Cavity Hole + Glistening Yellow-Green Coronal Pus + Periapical Abscess & Buccal Fistula!
+        const cx = isAnt ? tc.outDir[0]*rz*0.82 : 0;
+        const cy = isAnt ? 0 : occDirY * ry * 0.78;
+        const cz = isAnt ? tc.outDir[2]*rz*0.82 : 0;
+        const cr = (isAnt ? 0.0020 : 0.0026) * (0.75 + 0.30*sev);
+        addLobed(cx, cy, cz, cr, cr*0.65, cr, 12, 16, 0.14, 16.0, 0.25, 24.1);
+        addLobed(cx + (isAnt?tc.outDir[0]*0.0004:0), cy + (isAnt?0:occDirY*0.0004), cz + (isAnt?tc.outDir[2]*0.0004:0), cr*0.58, cr*0.48, cr*0.58, 12, 16, 0.12, 26.0, 0.92, 24.2);
+        const ax = 0, ay = rootDirY * 0.0128, az = 0;
+        const ar = 0.0028 + 0.0020 * sev;
+        addLobed(ax, ay, az, ar*1.20, ar*1.10, ar*1.20, 12, 16, 0.14, 7.0, 0.32, 24.3);
+        addLobed(ax, ay, az, ar, ar*0.92, ar, 12, 16, 0.16, 26.0, 0.85, 24.4);
+        const fx = tc.outDir[0]*0.0058, fz = tc.outDir[2]*0.0058;
+        addTube([[ax, ay, az], [ax+fx*0.55, ay, az+fz*0.55], [ax+fx, ay, az+fz]], [0.0012, 0.0009, 0.0015], 10, 26.0, 0.94);
+      } else if (kind === 25) {
+        // Restorative Filling: Silver Amalgam (21) or Composite Resin (22)
+        const useComp = (rmat === "composite") || (rmat === "auto" && isAnt);
+        const fmt = useComp ? 22.0 : 21.0;
+        const cx = isAnt ? tc.outDir[0]*rz*0.86 : 0;
+        const cy = isAnt ? 0 : occDirY * ry * 0.72;
+        const cz = isAnt ? tc.outDir[2]*rz*0.86 : 0;
+        const fx = (isAnt ? 0.0020 : 0.0026) * (0.75 + 0.30*sev);
+        const fz = (isAnt ? 0.0018 : 0.0034) * (0.75 + 0.30*sev);
+        addLobed(cx, cy, cz, fx, 0.0015, fz, 12, 18, 0.10, fmt, 0.92, 25.1);
+        addLobed(cx, cy - occDirY*0.0012, cz, fx*0.72, 0.0014, fz*0.72, 10, 14, 0.05, fmt, 0.88, 25.2);
+      } else if (kind === 26) {
+        // Full-Coverage Crown (22k Gold = 23 or Monolithic Zirconia = 24) + Optional 3-Unit Bridge + Gutta-Percha Endo (27)!
+        const cmt = (rmat === "gold") ? 23.0 : 24.0;
+        addCrownSculpt(0, 0, 0, cmt);
+        if (en && !br) addEndoCones(0, 0, 0);
+        if (br) {
+          const quad = Math.floor(fdi / 10);
+          const pA = Math.max(1, Math.min(6, tc.pos - 1));
+          const pB = Math.max(3, Math.min(8, tc.pos + 1));
+          const tA = resolveWebFdiTooth(m, quad * 10 + pA);
+          const tB = resolveWebFdiTooth(m, quad * 10 + pB);
+          if (tA) {
+            const dA = [tA.cF[0]-cF[0], tA.cF[1]-cF[1], tA.cF[2]-cF[2]];
+            addCrownSculpt(dA[0], dA[1], dA[2], cmt);
+            addTube([[0,0,0], [dA[0]*0.5, dA[1]*0.5, dA[2]*0.5], dA], [0.0021, 0.0018, 0.0021], 12, cmt, 0.90);
+            if (en) addEndoCones(dA[0], dA[1], dA[2]);
+          }
+          if (tB) {
+            const dB = [tB.cF[0]-cF[0], tB.cF[1]-cF[1], tB.cF[2]-cF[2]];
+            addCrownSculpt(dB[0], dB[1], dB[2], cmt);
+            addTube([[0,0,0], [dB[0]*0.5, dB[1]*0.5, dB[2]*0.5], dB], [0.0021, 0.0018, 0.0021], 12, cmt, 0.90);
+            if (en) addEndoCones(dB[0], dB[1], dB[2]);
+          }
+        }
+      } else if (kind === 27) {
+        // Real 3D 9-Thread Helical Grade-5 Titanium Dental Implant Screw (25) + Abutment + Zirconia/Gold Crown!
+        const cmt = (rmat === "gold") ? 23.0 : 24.0;
+        addCrownSculpt(0, 0, 0, cmt);
+        const crestY = rootDirY * (ry * 0.78);
+        const lenM = 0.0102 + 0.0016 * sev;
+        const radM = isMol ? 0.00225 : 0.00180;
+        const abutH = 0.0028, kR = 48, kS = 24, st = kS + 1, nThr = 9;
+        const base = posF.length / 3;
+        for (let r = 0; r <= kR; ++r) {
+          const u = r / kR, s = -abutH + u * (lenM + abutH);
+          const y = crestY + rootDirY * s;
+          let bR = radM, tAmp = 0;
+          if (s < 0) {
+            bR = radM * (0.86 - 0.16 * (-s / abutH));
+          } else {
+            const tb = Math.max(0, Math.min(1, s / lenM));
+            bR = radM * (1.0 - 0.24 * tb * tb);
+            if (tb > 0.88) bR *= Math.sqrt(Math.max(0.02, 1.0 - Math.pow((tb - 0.88) / 0.12, 2)));
+            const env = Math.max(0, Math.min(1, (tb - 0.08)/0.08)) * Math.max(0, Math.min(1, (0.88 - tb)/0.08));
+            tAmp = 0.00044 * env;
+          }
+          for (let i = 0; i <= kS; ++i) {
+            const a = (i / kS) * Math.PI * 2;
+            const hlx = Math.sin(a + (s / lenM) * nThr * Math.PI * 2);
+            const rdg = Math.pow(0.5 + 0.5 * hlx, 1.75);
+            const rr = bR + tAmp * rdg;
+            pushV(Math.cos(a)*rr, y, Math.sin(a)*rr, Math.cos(a), 0, Math.sin(a), 25.0, 0.76 + 0.18*rdg);
+          }
+        }
+        const flp = (rootDirY > 0);
+        for (let r = 0; r < kR; ++r) for (let i = 0; i < kS; ++i) {
+          const a = base + r*st + i, b = a+1, c = a+st, d = c+1;
+          if (!flp) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d);
+        }
+      }
     }
 
     const vao = gl.createVertexArray();
@@ -4125,7 +4440,7 @@
   function getPathologyOverlays(m) {
     const ovs = [];
     for (const [k, cfg] of state.activePathos.entries()) {
-      const ov = getSinglePathologyOverlay(m, k, cfg.sev);
+      const ov = getSinglePathologyOverlay(m, k, cfg.sev, cfg);
       if (ov) ovs.push(ov);
     }
     return ovs;
@@ -4168,7 +4483,7 @@
           </div>
         ` : `<p class="note" style="margin-bottom:6px">Click any condition below to stack up to <b>8 simultaneous</b> dental, tumor, spinal &amp; congenital layers!</p>`}
         <div style="display:flex;gap:3px;margin-bottom:6px;flex-wrap:wrap">
-          ${[["all","All (23)"],["tumor","Tumors"],["dental","Dental"],["spine","Spine/Sys"],["cong","Congenital"]].map(([k, lb]) =>
+          ${[["all","All (30)"],["tumor","Tumors"],["dental","Dental (10)"],["spine","Spine/Sys"],["cong","Congenital"]].map(([k, lb]) =>
             `<button class="mini-btn ${state.pathoCat === k ? "active" : ""}" data-pcat="${k}" style="flex:1;font-size:10px;padding:3px 4px">${lb}</button>`
           ).join("")}
         </div>
@@ -4193,12 +4508,30 @@
             <span id="patho-cobb-v">${Math.round(state.activePathos.get(5).cobb || state.pathoCobbDeg)}&deg;</span>
           </div>
         ` : ""}
-        ${state.activePathos.has(9) ? `
-          <div class="ctrl-row" style="margin-top:4px;margin-bottom:0">
-            <label>Caries Tooth (FDI):</label>
+        ${(state.activePathos.has(9) || state.activePathos.has(24) || state.activePathos.has(25) || state.activePathos.has(26) || state.activePathos.has(27) || state.activePathos.has(30)) ? `
+          <div class="ctrl-row" style="margin-top:5px;margin-bottom:3px">
+            <label>Target Tooth:</label>
             <select id="patho-fdi-sel" style="flex:1">
               ${fdiChoices.map(n => `<option value="${n}" ${state.pathoFdiTooth === n ? "selected" : ""}>FDI ${n} (${n < 30 ? "Upper" : "Lower"})</option>`).join("")}
             </select>
+          </div>
+        ` : ""}
+        ${(state.activePathos.has(25) || state.activePathos.has(26) || state.activePathos.has(27)) ? `
+          <div class="ctrl-row" style="margin-bottom:3px">
+            <label>Material:</label>
+            <select id="patho-rmat-sel" style="flex:1">
+              <option value="auto" ${state.pathoRestMat==="auto"?"selected":""}>Auto (Clinical Default)</option>
+              <option value="amalgam" ${state.pathoRestMat==="amalgam"?"selected":""}>Silver Amalgam (~8500 HU)</option>
+              <option value="composite" ${state.pathoRestMat==="composite"?"selected":""}>Composite Resin (~1450 HU)</option>
+              <option value="ceramic" ${state.pathoRestMat==="ceramic"?"selected":""}>Zirconia Ceramic (~3200 HU)</option>
+              <option value="gold" ${state.pathoRestMat==="gold"?"selected":""}>22k Dental Gold (~14000 HU)</option>
+            </select>
+          </div>
+        ` : ""}
+        ${state.activePathos.has(26) ? `
+          <div class="ctrl-row" style="margin-bottom:0">
+            <label><input type="checkbox" id="chk-p-bridge" ${state.pathoBridge ? "checked" : ""}/> 3-Unit Bridge</label>
+            <label><input type="checkbox" id="chk-p-endo" ${state.pathoEndo ? "checked" : ""}/> Root Canal (Endo)</label>
           </div>
         ` : ""}
       </div>
@@ -4285,8 +4618,8 @@
     el.querySelectorAll("[data-pk]").forEach(b => b.addEventListener("click", () => {
       const id = parseInt(b.dataset.pk, 10);
       togglePathologyLayer(id);
-      const isDentalOnly = (id === 9 || id === 14 || id === 15);
-      if (state.currentMeshKey !== "FullSkeleton206" && !(isDentalOnly && state.currentMeshKey === "CraniumMandible")) {
+      const isDentalOnly = (id === 9 || id === 14 || id === 15 || (id >= 24 && id <= 30));
+      if (state.currentMeshKey !== "FullSkeleton206" && !(isDentalOnly && (state.currentMeshKey === "CraniumMandible" || state.currentMeshKey === "Mandible"))) {
         selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
       }
       renderPathologyTab();
@@ -4310,7 +4643,23 @@
     const fdiSel = el.querySelector("#patho-fdi-sel");
     if (fdiSel) fdiSel.addEventListener("change", e => {
       state.pathoFdiTooth = parseInt(e.target.value, 10);
-      if (state.activePathos.has(9)) state.activePathos.get(9).fdi = state.pathoFdiTooth;
+      if (state.activePathos.has(state.pathoKind)) state.activePathos.get(state.pathoKind).fdi = state.pathoFdiTooth;
+    });
+    const rmatSel = el.querySelector("#patho-rmat-sel");
+    if (rmatSel) rmatSel.addEventListener("change", e => {
+      state.pathoRestMat = e.target.value;
+      for (const dk of [25, 26, 27]) if (state.activePathos.has(dk)) state.activePathos.get(dk).rmat = state.pathoRestMat;
+    });
+    const brChk = el.querySelector("#chk-p-bridge");
+    if (brChk) brChk.addEventListener("change", e => {
+      state.pathoBridge = e.target.checked;
+      if (state.activePathos.has(26)) state.activePathos.get(26).bridge = state.pathoBridge;
+      renderPathologyTab();
+    });
+    const enChk = el.querySelector("#chk-p-endo");
+    if (enChk) enChk.addEventListener("change", e => {
+      state.pathoEndo = e.target.checked;
+      if (state.activePathos.has(26)) state.activePathos.get(26).endo = state.pathoEndo;
     });
     const vKind = el.querySelector("#val-kind");
     if (vKind) vKind.addEventListener("change", e => { state.pathoCheckKind = parseInt(e.target.value, 10); renderPathologyTab(); });
@@ -4335,9 +4684,11 @@
         state.targetYaw = -0.45; state.targetPitch = 0.04; state.targetDist = 0.96; state.targetPanX = -0.09; state.targetPanY = -0.48; state.targetPanZ = 0.02;
       } else if (k === 3 || k === 12) {
         state.targetYaw = -0.32; state.targetPitch = 0.16; state.targetDist = 0.88; state.targetPanX = 0.0; state.targetPanY = 0.68; state.targetPanZ = 0.02;
-      } else if (k === 9 || k === 14 || k === 15) {
+      } else if (k === 9 || k === 14 || k === 15 || (k >= 24 && k <= 30)) {
         if (state.currentMeshKey === "CraniumMandible") {
           state.targetYaw = 0.22; state.targetPitch = -0.04; state.targetDist = 1.05; state.targetPanX = 0; state.targetPanY = -0.32; state.targetPanZ = 0.25;
+        } else if (state.currentMeshKey === "Mandible") {
+          state.targetYaw = -0.25; state.targetPitch = 0.65; state.targetDist = 1.35; state.targetPanX = 0; state.targetPanY = 0.04; state.targetPanZ = 0.0;
         } else {
           state.targetYaw = 0.26; state.targetPitch = -0.02; state.targetDist = 0.62; state.targetPanX = 0.0; state.targetPanY = 0.63; state.targetPanZ = 0.08;
         }
@@ -5223,7 +5574,22 @@
       const effPathoSev = effPathoKind === 0 ? 0.0 : state.pathoSeverity;
       getPathologyImpact(); // refreshes state.pathoMaskArr for multi-layer shader uniforms
       const effPathoMask = (m.key === "FemurRightOsteosarcoma" || m.key === "MolarCariesSpecimen")
-        ? new Float32Array(24) : state.pathoMaskArr;
+        ? new Float32Array(32) : state.pathoMaskArr;
+      let hideTooth = [0, 0, 0, 0];
+      if ((state.activePathos.has(30) || state.activePathos.has(27)) &&
+          (m.key === "FullSkeleton206" || m.key === "CraniumMandible" || m.key === "Mandible")) {
+        const hCfg = state.activePathos.get(30) || state.activePathos.get(27);
+        const hTc = resolveWebFdiTooth(m, hCfg.fdi || state.pathoFdiTooth);
+        if (hTc) {
+          const sxm = state.sexMorph;
+          hideTooth = [
+            hTc.cF[0]*(1-sxm) + hTc.cM[0]*sxm + (hTc.cA[0]-hTc.cF[0])*ageMorph,
+            hTc.cF[1]*(1-sxm) + hTc.cM[1]*sxm + (hTc.cA[1]-hTc.cF[1])*ageMorph,
+            hTc.cF[2]*(1-sxm) + hTc.cM[2]*sxm + (hTc.cA[2]-hTc.cF[2])*ageMorph,
+            hTc.pos >= 6 ? 0.0052 : 0.0040,
+          ];
+        }
+      }
 
       // Studio Key Softbox Direction (rotatable via state.lightYawDeg)
       const lyR = state.lightYawDeg * DEG2RAD;
@@ -5296,7 +5662,7 @@
 
       const prepInstance = (offsetX, sxMorph, rigData) => {
         const model = mat4ScaleTrans(scaleS, -m.center[0]*scaleS + offsetX, -m.center[1]*scaleS, -m.center[2]*scaleS);
-        const tumorOvs = (m.key === "FullSkeleton206" || m.key === "CraniumMandible")
+        const tumorOvs = (m.key === "FullSkeleton206" || m.key === "CraniumMandible" || m.key === "Mandible")
           ? getPathologyOverlays(m) : [];
         let lesionRest = state.activeLesionRest;
         const callouts = [];
@@ -5339,6 +5705,7 @@
         gl.uniform1i(sLoc.uPathoKind, effPathoKind);
         gl.uniform1f(sLoc.uPathoSev, effPathoSev);
         gl.uniform1fv(sLoc.uPathoMask, effPathoMask);
+        gl.uniform4f(sLoc.uHideToothPt, hideTooth[0], hideTooth[1], hideTooth[2], hideTooth[3]);
         gl.uniform1i(sLoc.uSliceAxis, state.sliceAxis);
         gl.uniform1f(sLoc.uSliceVal, sliceVal);
         gl.uniform1f(sLoc.uSliceFlip, state.sliceFlip);
@@ -5456,6 +5823,7 @@
       gl.uniform1i(loc.uPathoKind, effPathoKind);
       gl.uniform1f(loc.uPathoSev, effPathoSev);
       gl.uniform1fv(loc.uPathoMask, effPathoMask);
+      gl.uniform4f(loc.uHideToothPt, hideTooth[0], hideTooth[1], hideTooth[2], hideTooth[3]);
 
       for (const inst of instances) {
         state.lastModel = inst.model;
@@ -5772,7 +6140,7 @@
 
   async function init() {
     try {
-      const vq = "?v=36";
+      const vq = "?v=37";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

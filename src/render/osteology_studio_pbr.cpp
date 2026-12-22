@@ -278,11 +278,46 @@ void main() {
 
   vec3 baseCol;
   vec3 sssTint = vec3(0.96, 0.48, 0.22);
-  float rough = 0.36, sss = 0.40, coat = 0.24, coatRough = 0.18, f0Scalar = 0.042;
+  float rough = 0.36, sss = 0.40, coat = 0.24, coatRough = 0.18, f0Scalar = 0.042, metallic = 0.0;
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.24, 1.0);
 
-  if (vMat > 19.5) {
+  if (vMat > 26.5) {
+    // Endodontic Gutta-Percha root canal obturation cone (~2600 HU): warm salmon-pink elastomeric cone
+    float m = fbm3(vRestPos * 280.0);
+    baseCol = mix(vec3(0.78, 0.32, 0.28), vec3(0.92, 0.48, 0.42), m);
+    rough = 0.44; sss = 0.36; coat = 0.24; coatRough = 0.22; sssTint = vec3(0.98, 0.46, 0.38);
+  } else if (vMat > 25.5) {
+    // Purulent Abscess Pus (~22 HU): viscous wet creamy yellow-green exudate inside pulp/periapical pocket
+    float m = fbm3(vRestPos * 320.0);
+    baseCol = mix(vec3(0.76, 0.74, 0.22), vec3(0.92, 0.89, 0.44), m);
+    rough = 0.22; sss = 0.56; coat = 0.82; coatRough = 0.08; sssTint = vec3(0.95, 0.88, 0.30);
+  } else if (vMat > 24.5) {
+    // Grade-5 Titanium (Ti-6Al-4V) endosseous dental implant fixture & abutment (~4800 HU): satin machined metal!
+    float brush = sin(vRestPos.y * 3200.0 + noise3(vRestPos * 380.0) * 1.4) * 0.5 + 0.5;
+    baseCol = mix(vec3(0.56, 0.59, 0.63), vec3(0.74, 0.77, 0.80), brush * 0.55 + 0.25);
+    metallic = 0.88; rough = mix(0.24, 0.34, brush); sss = 0.0; coat = 0.0;
+  } else if (vMat > 23.5) {
+    // Monolithic Zirconia / Porcelain Ceramic Crown (~3200 HU): pristine opalescent bleached Vita BL1 glaze
+    float m = fbm3(vRestPos * 300.0);
+    baseCol = mix(vec3(0.95, 0.945, 0.925), vec3(0.99, 0.985, 0.975), m);
+    f0Scalar = 0.064; rough = 0.08; sss = 0.48; coat = 0.84; coatRough = 0.04; sssTint = vec3(0.96, 0.94, 0.90);
+  } else if (vMat > 22.5) {
+    // High-Noble 18k-22k Dental Gold Alloy Crown/Inlay (~14000 HU): rich warm polished yellow dental gold!
+    float m = fbm3(vRestPos * 420.0);
+    baseCol = mix(vec3(0.96, 0.62, 0.12), vec3(1.00, 0.80, 0.26), m);
+    metallic = 0.92; rough = mix(0.15, 0.24, m); sss = 0.0; coat = 0.0;
+  } else if (vMat > 21.5) {
+    // Nanoceramic Tooth-Colored Composite Resin Filling (~1450 HU): smooth slightly matte resin vs perikymata
+    float m = fbm3(vRestPos * 360.0);
+    baseCol = mix(vec3(0.88, 0.83, 0.72), vec3(0.94, 0.90, 0.81), m);
+    f0Scalar = 0.048; rough = 0.17; sss = 0.42; coat = 0.56; coatRough = 0.09; sssTint = vec3(0.96, 0.84, 0.62);
+  } else if (vMat > 20.5) {
+    // Silver-Mercury Dental Amalgam Filling (~8500 HU): burnished metallic grey-silver alloy!
+    float m = fbm3(vRestPos * 460.0);
+    baseCol = mix(vec3(0.52, 0.54, 0.58), vec3(0.76, 0.78, 0.81), m);
+    metallic = 0.88; rough = mix(0.20, 0.34, m); sss = 0.0; coat = 0.0;
+  } else if (vMat > 19.5) {
     // Mineralized supragingival/subgingival Dental Calculus (Tartar): chalky ochre-amber/brownish granular crust
     float m = fbm3(vRestPos * 310.0);
     float gran = noise3(vRestPos * 680.0);
@@ -522,7 +557,7 @@ void main() {
   float backScatter = pow(clamp(dot(v, -lKey + n * 0.38), 0.0, 1.0), 3.0) * thinness * sss * (1.0 - shadow * 0.55);
   vec3 sssContrib = sssTint * (termBand * 0.48 * sss + backScatter * 0.58) * keyIrr;
 
-  vec3 f0 = vec3(f0Scalar);
+  vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
   vec3 specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
   vec3 specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
   vec3 specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
@@ -537,7 +572,7 @@ void main() {
   vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
   float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
 
-  vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40);
+  vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
   vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
   vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
   vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42;
@@ -927,7 +962,28 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 19.5) {
+  if (vMat > 26.5) {
+    // Gutta-Percha Root Canal Obturation (~2600 HU): crisp white endodontic cones inside tooth roots!
+    muBulk = 1.85; muCort = 2.45; wallM = 0.0022;
+  } else if (vMat > 25.5) {
+    // Purulent Abscess Pus (~22 HU): dark radiolucent fluid-filled periapical/coronal abscess void
+    muBulk = 0.02; muCort = 0.02; wallM = 0.0002;
+  } else if (vMat > 24.5) {
+    // Grade-5 Titanium Threaded Dental Implant (~4800 HU): blazing-white machined screw inside jawbone!
+    muBulk = 2.95; muCort = 3.85; wallM = 0.0032;
+  } else if (vMat > 23.5) {
+    // Monolithic Zirconia Ceramic Crown (~3200 HU): bright radiopaque prosthetic crown shell!
+    muBulk = 2.15; muCort = 2.85; wallM = 0.0026;
+  } else if (vMat > 22.5) {
+    // High-Noble Dental Gold Alloy Crown (~14000 HU): peak metallic X-Ray attenuation!
+    muBulk = 3.85; muCort = 4.65; wallM = 0.0036;
+  } else if (vMat > 21.5) {
+    // Nanoceramic Composite Resin Filling (~1450 HU): moderate radiopacity distinct from enamel & metal
+    muBulk = 0.92; muCort = 1.24; wallM = 0.0018;
+  } else if (vMat > 20.5) {
+    // Silver-Mercury Dental Amalgam Filling (~8500 HU): classic brilliant-white metallic restoration!
+    muBulk = 3.30; muCort = 4.10; wallM = 0.0034;
+  } else if (vMat > 19.5) {
     // Mineralized Dental Calculus (~960 HU): visibly radiopaque tartar spurs along gingival/interproximal necks!
     muBulk = 0.42; muCort = 0.86; wallM = 0.0014;
   } else if (vMat > 18.5) {
@@ -1167,6 +1223,20 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"dental_plaque", {0.86f, 0.81f, 0.52f}, {0.96f, 0.86f, 0.48f}, 0.76f, 1.37f, fresnel_f0_from_ior(1.37f), 0.14f, 0.28f, 0.36f, 18.0f};
     case K::DentalCalculus:
       return {"dental_calculus", {0.62f, 0.50f, 0.24f}, {0.78f, 0.56f, 0.22f}, 0.74f, 1.50f, fresnel_f0_from_ior(1.50f), 0.06f, 0.36f, 0.14f, 960.0f};
+    case K::DentalAmalgam:
+      return {"dental_amalgam", {0.66f, 0.68f, 0.71f}, {0.0f, 0.0f, 0.0f}, 0.26f, 2.40f, 0.68f, 0.0f, 0.12f, 0.0f, 8500.0f};
+    case K::DentalCompositeResin:
+      return {"dental_composite_resin", {0.91f, 0.87f, 0.77f}, {0.96f, 0.84f, 0.62f}, 0.17f, 1.54f, fresnel_f0_from_ior(1.54f), 0.56f, 0.09f, 0.42f, 1450.0f};
+    case K::DentalGoldAlloy:
+      return {"dental_gold_alloy", {0.94f, 0.73f, 0.26f}, {0.0f, 0.0f, 0.0f}, 0.20f, 2.80f, 0.90f, 0.0f, 0.10f, 0.0f, 14000.0f};
+    case K::DentalCeramicCrown:
+      return {"dental_ceramic_crown", {0.97f, 0.965f, 0.95f}, {0.96f, 0.94f, 0.90f}, 0.08f, 1.68f, fresnel_f0_from_ior(1.68f), 0.84f, 0.04f, 0.48f, 3200.0f};
+    case K::TitaniumImplant:
+      return {"titanium_implant", {0.64f, 0.67f, 0.71f}, {0.0f, 0.0f, 0.0f}, 0.28f, 2.50f, 0.64f, 0.0f, 0.12f, 0.0f, 4800.0f};
+    case K::PurulentAbscessPus:
+      return {"purulent_abscess_pus", {0.84f, 0.82f, 0.34f}, {0.95f, 0.88f, 0.30f}, 0.22f, 1.37f, fresnel_f0_from_ior(1.37f), 0.82f, 0.08f, 0.56f, 22.0f};
+    case K::GuttaPerchaEndo:
+      return {"gutta_percha_endo", {0.86f, 0.40f, 0.35f}, {0.98f, 0.46f, 0.38f}, 0.44f, 1.52f, fresnel_f0_from_ior(1.52f), 0.24f, 0.22f, 0.36f, 2600.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

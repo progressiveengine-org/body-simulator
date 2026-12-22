@@ -344,7 +344,70 @@ int main() {
     for (const auto& p : hand_poly.parts) if (p.name == "PolydactylyHand_6thRay_R") ct_poly = true;
     check(ct_poly, "CT HandRight27 with PolydactylyHand must synthesize 6th finger ray");
 
-    std::printf("[patho_test] CT FemurRightOsteosarcoma: %zu parts, %zu tris | CT Calculus & Polydactyly PASSED\n",
+    // 10. Comprehensive Restorative Dentistry & Odontopathology CT SSM check:
+    //     Titanium Implant (FDI 21) + Gold Crown (FDI 12) + 3-Unit Ceramic Bridge w/ Endo (FDI 46)
+    //     + Amalgam Filling (FDI 36) + Deep Cavity & Pus Abscess (FDI 16) + Bruxism Wear + Smoker's Stain!
+    {
+      using P = bs::SkeletalPathologyKind;
+      using M = bs::DentalRestorationMaterial;
+      using K = bs::anatomy::BoneMaterialKind;
+      using S = bs::anatomy::AnatomicalSiteId;
+      using T = bs::anatomy::PathologyPlausibilityTier;
+
+      check(bs::anatomy::evaluate_pathology_site_plausibility(P::DentalImplantFixture, S::JawAlveolarArch).tier == T::ClassicPrimary,
+            "Dental implant on jaw alveolar arch must be ClassicPrimary");
+      check(bs::anatomy::evaluate_pathology_site_plausibility(P::DentalImplantFixture, S::FemurMetaphysis).tier == T::AnatomicallyImpossible,
+            "Dental implant on femur must be AnatomicallyImpossible");
+      check(bs::anatomy::evaluate_pathology_site_plausibility(P::DentalDeepCavityAndPus, S::HandDigits).tier == T::AnatomicallyImpossible,
+            "Dental deep cavity & pus on hand must be AnatomicallyImpossible");
+
+      bs::BodyGenome g_dent = healthy;
+      g_dent.skeletal_pathology.kind = P::DentalImplantFixture;
+      g_dent.skeletal_pathology.severity_01 = 0.90;
+      g_dent.skeletal_pathology.caries_fdi_tooth = 21u;
+
+      bs::SkeletalPathologySpec l_gold{};
+      l_gold.kind = P::DentalCrownAndBridge; l_gold.severity_01 = 0.85; l_gold.caries_fdi_tooth = 12u;
+      l_gold.restoration_material = M::GoldAlloy;
+      bs::SkeletalPathologySpec l_bridge{};
+      l_bridge.kind = P::DentalCrownAndBridge; l_bridge.severity_01 = 0.90; l_bridge.caries_fdi_tooth = 46u;
+      l_bridge.restoration_material = M::MonolithicZirconia; l_bridge.include_fixed_bridge = true; l_bridge.include_root_canal_endo = true;
+      bs::SkeletalPathologySpec l_fill{};
+      l_fill.kind = P::DentalRestorativeFilling; l_fill.severity_01 = 0.85; l_fill.caries_fdi_tooth = 36u;
+      l_fill.restoration_material = M::SilverAmalgam;
+      bs::SkeletalPathologySpec l_pus{};
+      l_pus.kind = P::DentalDeepCavityAndPus; l_pus.severity_01 = 0.90; l_pus.caries_fdi_tooth = 16u;
+      bs::SkeletalPathologySpec l_wear{};
+      l_wear.kind = P::DentalAttritionBruxism; l_wear.severity_01 = 0.80;
+      bs::SkeletalPathologySpec l_stain{};
+      l_stain.kind = P::DentalExtrinsicStaining; l_stain.severity_01 = 0.85;
+
+      check(bs::add_pathology_layer(g_dent, l_gold) && bs::add_pathology_layer(g_dent, l_bridge) &&
+            bs::add_pathology_layer(g_dent, l_fill) && bs::add_pathology_layer(g_dent, l_pus) &&
+            bs::add_pathology_layer(g_dent, l_wear) && bs::add_pathology_layer(g_dent, l_stain),
+            "adding 6 restorative & odontopathology layers must succeed");
+
+      const auto imp_d = bs::anatomy::compute_pathology_biomech_impact(g_dent);
+      check(imp_d.active_layer_count == 7u && imp_d.has_purulent_abscess &&
+            imp_d.dental_restoration_count >= 5u && imp_d.dental_wear_mm > 2.0 && imp_d.dental_stain_index_01 > 0.8,
+            "composite dental telemetry must aggregate restorations, abscess, wear & stain");
+
+      const auto cm_dent = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::CraniumMandible, g_dent, df, true);
+      bool saw_ti = false, saw_gold = false, saw_cer = false, saw_endo = false, saw_am = false, saw_pus = false, saw_wd = false;
+      for (const auto& p : cm_dent.parts) {
+        if (p.material == K::TitaniumImplant && !p.indices.empty()) saw_ti = true;
+        if (p.material == K::DentalGoldAlloy && !p.indices.empty()) saw_gold = true;
+        if (p.material == K::DentalCeramicCrown && !p.indices.empty()) saw_cer = true;
+        if (p.material == K::GuttaPerchaEndo && !p.indices.empty()) saw_endo = true;
+        if (p.material == K::DentalAmalgam && !p.indices.empty()) saw_am = true;
+        if (p.material == K::PurulentAbscessPus && !p.indices.empty()) saw_pus = true;
+        if (p.name.rfind("DentalWearDentin_", 0) == 0 && !p.indices.empty()) saw_wd = true;
+      }
+      check(saw_ti && saw_gold && saw_cer && saw_endo && saw_am && saw_pus && saw_wd,
+            "CT CraniumMandible must synthesize titanium implant, gold/ceramic crown+bridge, gutta-percha endo, amalgam filling, purulent abscess & bruxism dentin wear");
+    }
+
+    std::printf("[patho_test] CT FemurRightOsteosarcoma: %zu parts, %zu tris | CT Restorative Dentistry & Polydactyly PASSED\n",
                 fem_tumor.parts.size(), fem_tumor.total_triangles());
   }
 

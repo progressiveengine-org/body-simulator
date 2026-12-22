@@ -510,6 +510,213 @@ Vec3f resolve_fdi_tooth_crown_point(const ProceduralBoneMesh& enamel, uint8_t fd
   return best_p;
 }
 
+struct ToothCluster {
+  std::vector<uint8_t> mask;
+  Vec3f ctr{0.0f, 0.0f, 0.0f};
+  Vec3f mn{1e9f, 1e9f, 1e9f};
+  Vec3f mx{-1e9f, -1e9f, -1e9f};
+  Vec3f occ_pt{0.0f, 0.0f, 0.0f};
+  Vec3f out_dir{0.0f, 0.0f, 1.0f};
+  size_t count = 0u;
+};
+
+/// Extracts the exact topological vertex cluster of a single adult FDI tooth (11..48) from an enamel arch mesh.
+ToothCluster extract_single_tooth_cluster(const ProceduralBoneMesh& enamel, uint8_t fdi, bool is_lower) {
+  ToothCluster tc{};
+  const size_t nv = enamel.positions.size() / 3u;
+  tc.mask.assign(nv, 0u);
+  if (nv == 0u) return tc;
+
+  const auto arch_bb = compute_bone_bbox(enamel);
+  const float span_z = std::max(0.020f, arch_bb.mx.z - arch_bb.mn.z);
+  const Vec3f arch_ctr{arch_bb.ctr.x, arch_bb.ctr.y, arch_bb.mn.z + 0.14f * span_z};
+  tc.occ_pt = resolve_fdi_tooth_crown_point(enamel, fdi, is_lower);
+
+  size_t seed = 0u;
+  float best_d2 = 1e9f;
+  for (size_t i = 0; i < nv; ++i) {
+    const Vec3f vp{enamel.positions[i * 3u], enamel.positions[i * 3u + 1u], enamel.positions[i * 3u + 2u]};
+    const float dx = vp.x - tc.occ_pt.x, dy = vp.y - tc.occ_pt.y, dz = vp.z - tc.occ_pt.z;
+    const float d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < best_d2) { best_d2 = d2; seed = i; }
+  }
+
+  std::vector<uint8_t> near_v(nv, 0u);
+  for (size_t i = 0; i < nv; ++i) {
+    const float dx = enamel.positions[i * 3u] - tc.occ_pt.x;
+    const float dy = enamel.positions[i * 3u + 1u] - tc.occ_pt.y;
+    const float dz = enamel.positions[i * 3u + 2u] - tc.occ_pt.z;
+    if (dx * dx + dz * dz < 0.0085f * 0.0085f && std::fabs(dy) < 0.015f) near_v[i] = 1u;
+  }
+  near_v[seed] = 1u;
+
+  std::vector<std::vector<uint32_t>> adj(nv);
+  for (size_t t = 0; t + 2 < enamel.indices.size(); t += 3u) {
+    const uint32_t a = enamel.indices[t], b = enamel.indices[t + 1u], c = enamel.indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv) continue;
+    if (!near_v[a] && !near_v[b] && !near_v[c]) continue;
+    if (near_v[a] && near_v[b]) { adj[a].push_back(b); adj[b].push_back(a); }
+    if (near_v[b] && near_v[c]) { adj[b].push_back(c); adj[c].push_back(b); }
+    if (near_v[c] && near_v[a]) { adj[c].push_back(a); adj[a].push_back(c); }
+  }
+
+  std::vector<uint32_t> q;
+  q.reserve(1024u);
+  tc.mask[seed] = 1u;
+  q.push_back(static_cast<uint32_t>(seed));
+  for (size_t qi = 0; qi < q.size(); ++qi) {
+    const uint32_t u = q[qi];
+    for (uint32_t nb : adj[u]) {
+      if (!tc.mask[nb]) {
+        tc.mask[nb] = 1u;
+        q.push_back(nb);
+      }
+    }
+  }
+
+  Vec3f sum{0.0f, 0.0f, 0.0f};
+  for (size_t i = 0; i < nv; ++i) {
+    if (!tc.mask[i]) continue;
+    const Vec3f vp{enamel.positions[i * 3u], enamel.positions[i * 3u + 1u], enamel.positions[i * 3u + 2u]};
+    sum = sum + vp;
+    tc.mn.x = std::min(tc.mn.x, vp.x); tc.mn.y = std::min(tc.mn.y, vp.y); tc.mn.z = std::min(tc.mn.z, vp.z);
+    tc.mx.x = std::max(tc.mx.x, vp.x); tc.mx.y = std::max(tc.mx.y, vp.y); tc.mx.z = std::max(tc.mx.z, vp.z);
+    ++tc.count;
+  }
+  if (tc.count > 0u) {
+    tc.ctr = sum * (1.0f / static_cast<float>(tc.count));
+  } else {
+    tc.ctr = tc.occ_pt;
+    tc.mn = tc.occ_pt - Vec3f{0.003f, 0.004f, 0.003f};
+    tc.mx = tc.occ_pt + Vec3f{0.003f, 0.004f, 0.003f};
+  }
+  tc.out_dir = norm3({tc.ctr.x - arch_ctr.x, 0.0f, tc.ctr.z - arch_ctr.z});
+  return tc;
+}
+
+void remove_masked_triangles(ProceduralBoneMesh& mesh, const std::vector<uint8_t>& mask) {
+  std::vector<uint32_t> kept;
+  kept.reserve(mesh.indices.size());
+  for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3u) {
+    const uint32_t a = mesh.indices[t], b = mesh.indices[t + 1u], c = mesh.indices[t + 2u];
+    const int hits = (a < mask.size() ? mask[a] : 0) + (b < mask.size() ? mask[b] : 0) + (c < mask.size() ? mask[c] : 0);
+    if (hits >= 2) continue;
+    kept.push_back(a); kept.push_back(b); kept.push_back(c);
+  }
+  mesh.indices.swap(kept);
+}
+
+void remove_natural_root_at(ProceduralSkeleton& skel, bool is_lower, const Vec3f& crown_ctr) {
+  auto* roots = find_bone_mut(skel, is_lower ? "LowerToothRoots16" : "UpperToothRoots16");
+  if (!roots || roots->positions.empty()) return;
+  const size_t nv = roots->positions.size() / 3u;
+  std::vector<uint8_t> rmask(nv, 0u);
+  for (size_t i = 0; i < nv; ++i) {
+    const float dx = roots->positions[i * 3u] - crown_ctr.x;
+    const float dz = roots->positions[i * 3u + 2u] - crown_ctr.z;
+    if (dx * dx + dz * dz < 0.0046f * 0.0046f) rmask[i] = 1u;
+  }
+  remove_masked_triangles(*roots, rmask);
+}
+
+/// Appends a real 3D helically threaded Grade-5 Titanium endosseous dental implant + transmucosal abutment!
+void append_threaded_titanium_implant(
+    ProceduralBoneMesh& dst, const Vec3f& crest_pt, float root_dir_y, float len_m, float rad_m,
+    int n_threads, uint8_t jid) {
+  const uint32_t base = static_cast<uint32_t>(dst.positions.size() / 3u);
+  constexpr int kRings = 56;
+  constexpr int kSegs = 28;
+  const float abut_h = 0.0028f;
+  for (int r = 0; r <= kRings; ++r) {
+    const float u = static_cast<float>(r) / static_cast<float>(kRings);
+    const float s = -abut_h + u * (len_m + abut_h);
+    const float y = crest_pt.y + root_dir_y * s;
+    float base_r = rad_m;
+    float thread_amp = 0.0f;
+    if (s < 0.0f) {
+      const float ta = -s / abut_h;
+      base_r = rad_m * (0.86f - 0.16f * ta);
+    } else {
+      const float tb = std::clamp(s / std::max(1e-4f, len_m), 0.0f, 1.0f);
+      base_r = rad_m * (1.0f - 0.24f * tb * tb);
+      if (tb > 0.88f) {
+        const float cap = (tb - 0.88f) / 0.12f;
+        base_r *= std::sqrt(std::max(0.02f, 1.0f - cap * cap));
+      }
+      const float th_env = std::clamp((tb - 0.08f) / 0.08f, 0.0f, 1.0f) * std::clamp((0.88f - tb) / 0.08f, 0.0f, 1.0f);
+      thread_amp = 0.00044f * th_env;
+    }
+    for (int i = 0; i <= kSegs; ++i) {
+      const float ang = (2.0f * kPi * static_cast<float>(i)) / static_cast<float>(kSegs);
+      const float helix = std::sin(ang + (s / std::max(1e-4f, len_m)) * static_cast<float>(n_threads) * 2.0f * kPi);
+      const float ridge = std::pow(0.5f + 0.5f * helix, 1.75f);
+      const float rad = base_r + thread_amp * ridge;
+      dst.positions.push_back(crest_pt.x + std::cos(ang) * rad);
+      dst.positions.push_back(y);
+      dst.positions.push_back(crest_pt.z + std::sin(ang) * rad);
+      dst.vertex_ao.push_back(static_cast<uint8_t>(188u + static_cast<uint8_t>(48.0f * ridge)));
+      dst.vertex_joint_id.push_back(jid);
+    }
+  }
+  const int stride = kSegs + 1;
+  const bool flip = (root_dir_y > 0.0f);
+  for (int r = 0; r < kRings; ++r) {
+    for (int i = 0; i < kSegs; ++i) {
+      const uint32_t a = base + static_cast<uint32_t>(r * stride + i);
+      const uint32_t b = a + 1u;
+      const uint32_t c = a + static_cast<uint32_t>(stride);
+      const uint32_t d = c + 1u;
+      if (!flip) {
+        dst.indices.push_back(a); dst.indices.push_back(b); dst.indices.push_back(c);
+        dst.indices.push_back(b); dst.indices.push_back(d); dst.indices.push_back(c);
+      } else {
+        dst.indices.push_back(a); dst.indices.push_back(c); dst.indices.push_back(b);
+        dst.indices.push_back(b); dst.indices.push_back(c); dst.indices.push_back(d);
+      }
+    }
+  }
+}
+
+/// Appends radiopaque tapered Gutta-Percha root canal obturation cones down into the tooth roots!
+void append_endo_gutta_percha(
+    ProceduralBoneMesh& dst, const Vec3f& crown_ctr, float root_dir_y, bool is_molar, uint8_t jid) {
+  const int n_canals = is_molar ? 2 : 1;
+  for (int c = 0; c < n_canals; ++c) {
+    const float dz = is_molar ? ((c == 0) ? -0.0022f : 0.0022f) : 0.0f;
+    const Vec3f p0{crown_ctr.x, crown_ctr.y, crown_ctr.z + dz};
+    const Vec3f p1{crown_ctr.x, crown_ctr.y + root_dir_y * 0.0055f, crown_ctr.z + dz * 1.15f};
+    const Vec3f p2{crown_ctr.x, crown_ctr.y + root_dir_y * 0.0115f, crown_ctr.z + dz * 1.25f};
+    append_organic_bony_tube(dst, {p0, p1, p2}, {0.00095f, 0.00062f, 0.00030f}, {0.00095f, 0.00062f, 0.00030f}, 10, 220u, jid);
+  }
+}
+
+/// Emits a conformal prosthetic full-coverage crown cloned directly from one single tooth's crown mesh.
+void append_conformal_tooth_crown_shell(
+    ProceduralBoneMesh& dst, const ProceduralBoneMesh& enamel, const ToothCluster& tc,
+    float inflate_m, uint8_t ao_val, uint8_t jid) {
+  const size_t nv = enamel.positions.size() / 3u;
+  const bool has_n = (enamel.normals.size() == nv * 3u);
+  std::vector<int32_t> vmap(nv, -1);
+  for (size_t t = 0; t + 2 < enamel.indices.size(); t += 3u) {
+    const uint32_t a = enamel.indices[t], b = enamel.indices[t + 1u], c = enamel.indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv) continue;
+    if (!tc.mask[a] && !tc.mask[b] && !tc.mask[c]) continue;
+    for (uint32_t k : {a, b, c}) {
+      if (vmap[k] < 0) {
+        vmap[k] = static_cast<int32_t>(dst.positions.size() / 3u);
+        const Vec3f vn = has_n ? norm3({enamel.normals[k * 3u], enamel.normals[k * 3u + 1u], enamel.normals[k * 3u + 2u]})
+                               : norm3(Vec3f{enamel.positions[k * 3u], enamel.positions[k * 3u + 1u], enamel.positions[k * 3u + 2u]} - tc.ctr);
+        dst.positions.push_back(enamel.positions[k * 3u + 0u] + vn.x * inflate_m);
+        dst.positions.push_back(enamel.positions[k * 3u + 1u] + vn.y * inflate_m);
+        dst.positions.push_back(enamel.positions[k * 3u + 2u] + vn.z * inflate_m);
+        dst.vertex_ao.push_back(ao_val);
+        dst.vertex_joint_id.push_back(jid);
+      }
+      dst.indices.push_back(static_cast<uint32_t>(vmap[k]));
+    }
+  }
+}
+
 /// Evaluates clinical & biomechanical impact for a single SkeletalPathologySpec layer.
 PathologyBiomechImpact eval_single_pathology_layer(
     const BodyGenome& g, const SkeletalPathologySpec& sp) noexcept {
@@ -863,6 +1070,104 @@ PathologyBiomechImpact eval_single_pathology_layer(
       r.radiographic_hallmark =
           "Metatarsus primus varus (IMA > 15 deg), medial 1st metatarsal head bunion exostosis & lateral hallux valgus deviation (HVA 20-42 deg)";
       r.pmid_references = "PMID:34156822";
+      break;
+    }
+    case SkeletalPathologyKind::DentalDeepCavityAndPus: {
+      r.icdas_stage = 6;
+      r.has_purulent_abscess = true;
+      r.bite_force_factor = std::clamp(1.0 - 0.62 * sev, 0.32, 1.0);
+      r.adult_prevalence_pct = 8.4;
+      r.annual_incidence_per_million = 14500.0;
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = "Deep Carious Cavity & Purulent Periapical Abscess";
+      r.icd11_code = "DA09.6";
+      r.radiographic_hallmark =
+          "Deep coronal cavitation breaching pulp chamber with intradental pus accumulation, radiolucent periapical abscess halo (~22 HU) & cortical sinus tract";
+      r.pmid_references = "PMID:34157305, PMID:29422476";
+      break;
+    }
+    case SkeletalPathologyKind::DentalRestorativeFilling: {
+      r.dental_restoration_count = sp.bilateral ? 2u : 1u;
+      r.bite_force_factor = 0.96;
+      r.adult_prevalence_pct = std::clamp(48.0 + 0.55 * std::max(0.0, age - 18.0), 45.0, 92.0);
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = (sp.restoration_material == DentalRestorationMaterial::CompositeResin)
+                            ? "Dental Composite Resin Filling (Nanoceramic)"
+                            : "Dental Silver Amalgam Filling (Class I/II)";
+      r.icd11_code = "QA01.2";
+      r.radiographic_hallmark = (sp.restoration_material == DentalRestorationMaterial::CompositeResin)
+                                    ? "Conformal tooth-colored moderately radiopaque composite restoration (~1450 HU) flush in prepared crown fossa"
+                                    : "Sharply demarcated ultra-radiopaque metallic silver-mercury amalgam filling (~8500 HU) within prepared occlusal cavity";
+      r.pmid_references = "PMID:33851506";
+      break;
+    }
+    case SkeletalPathologyKind::DentalCrownAndBridge: {
+      r.dental_restoration_count = sp.include_fixed_bridge ? 3u : 1u;
+      r.bite_force_factor = sp.include_fixed_bridge ? 0.92 : 0.97;
+      r.adult_prevalence_pct = std::clamp(12.0 + 0.68 * std::max(0.0, age - 25.0), 8.0, 58.0);
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = sp.include_fixed_bridge
+                            ? "3-Unit Fixed Dental Bridge & Prosthetic Crowns"
+                            : ((sp.restoration_material == DentalRestorationMaterial::GoldAlloy)
+                                   ? "Full-Coverage 18k Gold Dental Crown"
+                                   : "Monolithic Zirconia Ceramic Dental Crown");
+      r.icd11_code = "QA01.3";
+      r.radiographic_hallmark =
+          "High-attenuation full-coverage prosthetic crown shell (3200-14000 HU), rigid interproximal bridge connectors & optional radiopaque gutta-percha root canal cones";
+      r.pmid_references = "PMID:34218886";
+      break;
+    }
+    case SkeletalPathologyKind::DentalImplantFixture: {
+      r.dental_restoration_count = sp.bilateral ? 2u : 1u;
+      r.bite_force_factor = 0.95;
+      r.adult_prevalence_pct = std::clamp(2.5 + 0.28 * std::max(0.0, age - 30.0), 1.5, 19.0);
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = "Endosseous Titanium Dental Implant & Ceramic Crown";
+      r.icd11_code = "QA01.4";
+      r.radiographic_hallmark =
+          "Ultra-crisp radiopaque helically threaded Grade-5 Titanium screw (~4800 HU) osseointegrated in alveolar bone supporting a zirconia crown";
+      r.pmid_references = "PMID:32629164";
+      break;
+    }
+    case SkeletalPathologyKind::DentalAttritionBruxism: {
+      r.dental_wear_mm = 0.8 + 2.4 * sev;
+      r.bite_force_factor = std::clamp(1.0 + 0.14 * sev, 1.0, 1.18);
+      r.adult_prevalence_pct = std::clamp(16.0 + 0.35 * std::max(0.0, age - 20.0), 14.0, 48.0);
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = "Occlusal Attrition & Bruxism Tooth Wear";
+      r.icd11_code = "DA08.2";
+      r.radiographic_hallmark =
+          "Flattened incisal/occlusal wear facets shortening crown height by 0.8-3.2 mm with bull's-eye exposed amber secondary dentin plateaus";
+      r.pmid_references = "PMID:31541664";
+      break;
+    }
+    case SkeletalPathologyKind::DentalExtrinsicStaining: {
+      r.dental_stain_index_01 = sev;
+      r.adult_prevalence_pct = 26.5;
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = "Smoker's Tar & Chromogenic Extrinsic Tooth Staining";
+      r.icd11_code = "DA07.0";
+      r.radiographic_hallmark =
+          "Smooth dark brown-black nicotine/tar and coffee chromogen staining concentrated along lingual necks, interproximal crevices & molar fissures (radiolucent)";
+      r.pmid_references = "PMID:29577234";
+      break;
+    }
+    case SkeletalPathologyKind::DentalToothLossEdentulism: {
+      r.bite_force_factor = std::clamp(1.0 - 0.18 * sev, 0.72, 1.0);
+      r.adult_prevalence_pct = std::clamp(6.0 + 0.85 * std::max(0.0, age - 25.0), 4.0, 62.0);
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = "Adult Tooth Loss / Partial Edentulism";
+      r.icd11_code = "DA0A.0";
+      r.radiographic_hallmark =
+          "Absent permanent tooth crown & root with concave post-extraction alveolar ridge resorption";
+      r.pmid_references = "PMID:32167891";
       break;
     }
     default:
@@ -1895,6 +2200,520 @@ void apply_single_pathology_layer(
       }
       break;
     }
+    case SkeletalPathologyKind::DentalDeepCavityAndPus: {
+      const uint8_t target_fdi = sp.caries_fdi_tooth;
+      const bool target_lower = (target_fdi >= 31u);
+      std::vector<ProceduralBoneMesh> extra;
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
+        if (p.name != "PermanentDentition32" && is_lower != target_lower) continue;
+
+        const auto tc = extract_single_tooth_cluster(p, target_fdi, is_lower);
+        if (tc.count < 8u) continue;
+        const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
+        const float root_dir_y = is_lower ? -1.0f : 1.0f;
+        const bool is_ant = ((target_fdi % 10u) <= 3u);
+        const Vec3f cav_ctr = is_ant
+            ? Vec3f{tc.ctr.x, tc.ctr.y, tc.mx.z - 0.0005f}
+            : Vec3f{tc.ctr.x, is_lower ? tc.mx.y : tc.mn.y, tc.ctr.z};
+        const Vec3f cav_n = is_ant ? tc.out_dir : Vec3f{0.0f, is_lower ? 1.0f : -1.0f, 0.0f};
+        const float rad = (is_ant ? 0.0019f : 0.0026f) * (0.72f + 0.35f * sev);
+        const float depth_max = (is_ant ? 0.0013f : 0.0026f) * (0.70f + 0.35f * sev);
+
+        const size_t nv = p.positions.size() / 3u;
+        std::vector<float> cav_s(nv, -1.0f);
+        for (size_t i = 0; i < nv; ++i) {
+          if (!tc.mask[i]) continue;
+          const Vec3f vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+          const Vec3f dv = vp - cav_ctr;
+          const float d = len3(dv);
+          if (d >= rad * 1.75f) continue;
+          if (p.normals.size() == nv * 3u) {
+            const Vec3f vn{p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]};
+            if (vn.x * cav_n.x + vn.y * cav_n.y + vn.z * cav_n.z < 0.0f) continue;
+          }
+          const float r_eff = rad * (1.0f + 0.14f * std::sin(dv.x * 1500.0f + dv.z * 1700.0f));
+          cav_s[i] = 1.0f - d / std::max(1e-4f, r_eff);
+          if (d < r_eff * 1.30f) {
+            const float u = std::clamp(1.0f - d / (r_eff * 1.15f), 0.0f, 1.0f);
+            const float env = u * u * (3.0f - 2.0f * u);
+            const float dep = depth_max * env;
+            p.positions[i * 3u + 0u] -= cav_n.x * dep;
+            p.positions[i * 3u + 1u] -= cav_n.y * dep;
+            p.positions[i * 3u + 2u] -= cav_n.z * dep;
+            if (p.vertex_ao.size() == nv) {
+              p.vertex_ao[i] = static_cast<uint8_t>(std::min<int>(p.vertex_ao[i], static_cast<int>(125.0f - 95.0f * env)));
+            }
+          }
+        }
+        recompute_mesh_normals(p);
+
+        ProceduralBoneMesh wall;
+        wall.fma_id = "ICD11:DA09.6_CAVITY";
+        wall.name = is_lower ? "DentalCaries_LowerDeepHole" : "DentalCaries_UpperDeepHole";
+        wall.material = BoneMaterialKind::CariesLesion;
+        wall.hounsfield_units = 45.0f;
+        std::vector<int32_t> wmap(nv, -1);
+        for (size_t t = 0; t + 2 < p.indices.size(); t += 3u) {
+          const uint32_t a = p.indices[t], b = p.indices[t + 1u], c = p.indices[t + 2u];
+          if (a >= nv || b >= nv || c >= nv) continue;
+          if (cav_s[a] <= 0.0f && cav_s[b] <= 0.0f && cav_s[c] <= 0.0f) continue;
+          for (uint32_t k : {a, b, c}) {
+            if (wmap[k] < 0) {
+              wmap[k] = static_cast<int32_t>(wall.positions.size() / 3u);
+              const Vec3f vn = (p.normals.size() == nv * 3u)
+                                   ? norm3({p.normals[k * 3u], p.normals[k * 3u + 1u], p.normals[k * 3u + 2u]})
+                                   : cav_n;
+              const float sv = cav_s[k];
+              const float off = (sv > 0.0f) ? (0.00005f + 0.00014f * std::sqrt(std::min(1.0f, sv)))
+                                            : std::max(-0.00038f, sv * 0.00055f - 0.00005f);
+              wall.positions.push_back(p.positions[k * 3u + 0u] + vn.x * off);
+              wall.positions.push_back(p.positions[k * 3u + 1u] + vn.y * off);
+              wall.positions.push_back(p.positions[k * 3u + 2u] + vn.z * off);
+              wall.vertex_ao.push_back(65u);
+              wall.vertex_joint_id.push_back(jid);
+            }
+            wall.indices.push_back(static_cast<uint32_t>(wmap[k]));
+          }
+        }
+        recompute_mesh_normals(wall);
+        if (!wall.indices.empty()) extra.push_back(std::move(wall));
+
+        ProceduralBoneMesh pus;
+        pus.fma_id = "ICD11:DA09.6_PUS";
+        pus.name = is_lower ? "DentalPus_LowerAbscess" : "DentalPus_UpperAbscess";
+        pus.material = BoneMaterialKind::PurulentAbscessPus;
+        pus.hounsfield_units = 22.0f;
+        const Vec3f coro_pus = cav_ctr - cav_n * (depth_max * 0.62f);
+        append_lobulated_mass(pus, coro_pus, {rad * 0.52f, rad * 0.36f, rad * 0.52f}, 12, 16, 0.14f, 224u, jid, 8101u);
+        const Vec3f apex{tc.ctr.x, tc.ctr.y + root_dir_y * 0.0128f, tc.ctr.z};
+        const float r_abs = 0.0028f + 0.0022f * sev;
+        append_lobulated_mass(pus, apex, {r_abs, r_abs * 0.92f, r_abs}, 14, 18, 0.16f, 210u, jid, 8102u);
+        const Vec3f fist_out = apex + tc.out_dir * (0.0052f + 0.0018f * sev);
+        append_organic_bony_tube(pus, {apex, apex + tc.out_dir * 0.0030f, fist_out},
+                                 {0.0012f, 0.0009f, 0.0014f}, {0.0012f, 0.0009f, 0.0014f}, 12, 232u, jid);
+        recompute_mesh_normals(pus);
+        extra.push_back(std::move(pus));
+
+        ProceduralBoneMesh halo;
+        halo.fma_id = "ICD11:DA09.6_LYSIS";
+        halo.name = is_lower ? "DentalPus_LowerPeriapicalLysis" : "DentalPus_UpperPeriapicalLysis";
+        halo.material = BoneMaterialKind::OsteolyticLesion;
+        halo.hounsfield_units = 32.0f;
+        append_lobulated_mass(halo, apex, {r_abs * 1.24f, r_abs * 1.15f, r_abs * 1.24f}, 12, 16, 0.14f, 80u, jid, 8103u);
+        recompute_mesh_normals(halo);
+        extra.push_back(std::move(halo));
+      }
+      for (auto& e : extra) skel.parts.push_back(std::move(e));
+      break;
+    }
+    case SkeletalPathologyKind::DentalRestorativeFilling: {
+      const uint8_t target_fdi = sp.caries_fdi_tooth;
+      const bool target_lower = (target_fdi >= 31u);
+      const uint8_t pos = static_cast<uint8_t>(target_fdi % 10u);
+      const bool use_composite =
+          (sp.restoration_material == DentalRestorationMaterial::CompositeResin) ||
+          (sp.restoration_material == DentalRestorationMaterial::AutoDefault && pos <= 3u);
+      const BoneMaterialKind fmat = use_composite ? BoneMaterialKind::DentalCompositeResin : BoneMaterialKind::DentalAmalgam;
+      const float fhu = use_composite ? 1450.0f : 8500.0f;
+      std::vector<ProceduralBoneMesh> fillings;
+
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
+        if (p.name != "PermanentDentition32" && is_lower != target_lower) continue;
+
+        std::vector<uint8_t> fdis{target_fdi};
+        if (sp.bilateral) {
+          const uint8_t q = static_cast<uint8_t>(target_fdi / 10u);
+          const uint8_t oq = (q == 1u) ? 2u : ((q == 2u) ? 1u : ((q == 3u) ? 4u : 3u));
+          fdis.push_back(static_cast<uint8_t>(oq * 10u + pos));
+        }
+
+        const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
+        ProceduralBoneMesh fm;
+        fm.fma_id = use_composite ? "ICD11:QA01_COMPOSITE" : "ICD11:QA01_AMALGAM";
+        fm.name = is_lower ? "DentalFilling_Lower" : "DentalFilling_Upper";
+        fm.material = fmat;
+        fm.hounsfield_units = fhu;
+
+        const size_t nv = p.positions.size() / 3u;
+        const bool has_n = (p.normals.size() == nv * 3u);
+        for (uint8_t fdi : fdis) {
+          const auto tc = extract_single_tooth_cluster(p, fdi, is_lower);
+          if (tc.count < 8u) continue;
+          const bool is_ant = ((fdi % 10u) <= 3u);
+          const Vec3f fill_ctr = is_ant
+              ? Vec3f{tc.ctr.x, tc.ctr.y + (is_lower ? 0.0004f : -0.0004f), tc.mx.z - 0.0004f}
+              : Vec3f{tc.ctr.x, is_lower ? tc.mx.y : tc.mn.y, tc.ctr.z};
+          const Vec3f fill_n = is_ant ? tc.out_dir : Vec3f{0.0f, is_lower ? 1.0f : -1.0f, 0.0f};
+          const float rx = (is_ant ? 0.0019f : 0.0024f) * (0.72f + 0.34f * sev);
+          const float rz = (is_ant ? 0.0018f : 0.0033f) * (0.72f + 0.34f * sev);
+
+          std::vector<float> f_s(nv, -1.0f);
+          for (size_t i = 0; i < nv; ++i) {
+            if (!tc.mask[i]) continue;
+            const Vec3f vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+            if (has_n) {
+              const Vec3f vn{p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]};
+              if (vn.x * fill_n.x + vn.y * fill_n.y + vn.z * fill_n.z < 0.12f) continue;
+            }
+            const Vec3f dv = vp - fill_ctr;
+            const float u = dv.x / std::max(1e-4f, rx);
+            const float v = (is_ant ? dv.y : dv.z) / std::max(1e-4f, rz);
+            const float waist = is_ant ? 1.0f : (0.86f + 0.22f * std::cos(v * 3.14159f));
+            const float rn = std::hypot(u / waist, v);
+            f_s[i] = 1.0f - rn;
+          }
+          std::vector<int32_t> fmap(nv, -1);
+          for (size_t t = 0; t + 2 < p.indices.size(); t += 3u) {
+            const uint32_t a = p.indices[t], b = p.indices[t + 1u], c = p.indices[t + 2u];
+            if (a >= nv || b >= nv || c >= nv) continue;
+            if (f_s[a] <= 0.0f && f_s[b] <= 0.0f && f_s[c] <= 0.0f) continue;
+            for (uint32_t k : {a, b, c}) {
+              if (fmap[k] < 0) {
+                fmap[k] = static_cast<int32_t>(fm.positions.size() / 3u);
+                const Vec3f vn = has_n ? norm3({p.normals[k * 3u], p.normals[k * 3u + 1u], p.normals[k * 3u + 2u]}) : fill_n;
+                const float sv = f_s[k];
+                const float off = (sv > 0.0f) ? (0.00014f + 0.00024f * std::pow(std::min(1.0f, sv), 0.55f))
+                                              : std::max(-0.00042f, sv * 0.00070f - 0.00005f);
+                fm.positions.push_back(p.positions[k * 3u + 0u] + vn.x * off);
+                fm.positions.push_back(p.positions[k * 3u + 1u] + vn.y * off);
+                fm.positions.push_back(p.positions[k * 3u + 2u] + vn.z * off);
+                fm.vertex_ao.push_back(232u);
+                fm.vertex_joint_id.push_back(jid);
+              }
+              fm.indices.push_back(static_cast<uint32_t>(fmap[k]));
+            }
+          }
+          const Vec3f plug_ctr = fill_ctr - fill_n * 0.0014f;
+          append_lobulated_mass(fm, plug_ctr, {rx * 0.66f, 0.0013f, rz * 0.66f}, 10, 14, 0.06f, 220u, jid, 8201u + fdi);
+        }
+        recompute_mesh_normals(fm);
+        if (!fm.indices.empty()) fillings.push_back(std::move(fm));
+      }
+      for (auto& fm : fillings) skel.parts.push_back(std::move(fm));
+      break;
+    }
+    case SkeletalPathologyKind::DentalCrownAndBridge: {
+      const uint8_t target_fdi = sp.caries_fdi_tooth;
+      const bool target_lower = (target_fdi >= 31u);
+      const bool use_gold = (sp.restoration_material == DentalRestorationMaterial::GoldAlloy);
+      const BoneMaterialKind cmat = use_gold ? BoneMaterialKind::DentalGoldAlloy : BoneMaterialKind::DentalCeramicCrown;
+      const float chu = use_gold ? 14000.0f : 3200.0f;
+      std::vector<ProceduralBoneMesh> pros;
+
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
+        if (p.name != "PermanentDentition32" && is_lower != target_lower) continue;
+
+        const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
+        const float root_dir_y = is_lower ? -1.0f : 1.0f;
+        const uint8_t quad = static_cast<uint8_t>(target_fdi / 10u);
+        const uint8_t pos = static_cast<uint8_t>(std::clamp<int>(target_fdi % 10u, 1, 8));
+
+        ProceduralBoneMesh cr;
+        cr.fma_id = sp.include_fixed_bridge ? "ICD11:QA01_BRIDGE3" : (use_gold ? "ICD11:QA01_GOLD" : "ICD11:QA01_ZIRCONIA");
+        cr.name = sp.include_fixed_bridge
+                      ? (is_lower ? "DentalBridge_Lower3Unit" : "DentalBridge_Upper3Unit")
+                      : (is_lower ? "DentalCrown_Lower" : "DentalCrown_Upper");
+        cr.material = cmat;
+        cr.hounsfield_units = chu;
+
+        ProceduralBoneMesh endo;
+        endo.fma_id = "ICD11:QA01_ENDO";
+        endo.name = is_lower ? "DentalEndo_LowerGuttaPercha" : "DentalEndo_UpperGuttaPercha";
+        endo.material = BoneMaterialKind::GuttaPerchaEndo;
+        endo.hounsfield_units = 2600.0f;
+
+        auto crown_one = [&](uint8_t fdi, bool is_pontic) -> Vec3f {
+          const auto tc = extract_single_tooth_cluster(p, fdi, is_lower);
+          if (tc.count < 8u) return tc.ctr;
+          append_conformal_tooth_crown_shell(cr, p, tc, 0.00018f, 240u, jid);
+          remove_masked_triangles(p, tc.mask);
+          if (is_pontic) {
+            remove_natural_root_at(skel, is_lower, tc.ctr);
+          } else if (sp.include_root_canal_endo || sev >= 0.75f) {
+            append_endo_gutta_percha(endo, tc.ctr, root_dir_y, (fdi % 10u) >= 6u, jid);
+          }
+          return tc.ctr;
+        };
+
+        if (sp.include_fixed_bridge) {
+          const uint8_t mid_p = static_cast<uint8_t>(std::clamp<int>(pos, 2, 7));
+          const Vec3f c_a = crown_one(static_cast<uint8_t>(quad * 10u + (mid_p - 1u)), false);
+          const Vec3f c_m = crown_one(static_cast<uint8_t>(quad * 10u + mid_p), true);
+          const Vec3f c_b = crown_one(static_cast<uint8_t>(quad * 10u + (mid_p + 1u)), false);
+          append_organic_bony_tube(cr, {c_a, (c_a + c_m) * 0.5f, c_m}, {0.0020f, 0.0018f, 0.0020f}, {0.0020f, 0.0018f, 0.0020f}, 14, 232u, jid);
+          append_organic_bony_tube(cr, {c_m, (c_m + c_b) * 0.5f, c_b}, {0.0020f, 0.0018f, 0.0020f}, {0.0020f, 0.0018f, 0.0020f}, 14, 232u, jid);
+        } else {
+          (void)crown_one(target_fdi, false);
+        }
+
+        recompute_mesh_normals(cr);
+        if (!cr.indices.empty()) pros.push_back(std::move(cr));
+        if (!endo.indices.empty()) {
+          recompute_mesh_normals(endo);
+          pros.push_back(std::move(endo));
+        }
+      }
+      for (auto& pr : pros) skel.parts.push_back(std::move(pr));
+      break;
+    }
+    case SkeletalPathologyKind::DentalImplantFixture: {
+      const uint8_t target_fdi = sp.caries_fdi_tooth;
+      const bool target_lower = (target_fdi >= 31u);
+      const bool use_gold = (sp.restoration_material == DentalRestorationMaterial::GoldAlloy);
+      std::vector<ProceduralBoneMesh> imp_parts;
+
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
+        if (p.name != "PermanentDentition32" && is_lower != target_lower) continue;
+
+        const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
+        const float root_dir_y = is_lower ? -1.0f : 1.0f;
+        std::vector<uint8_t> fdis{target_fdi};
+        if (sp.bilateral) {
+          const uint8_t q = static_cast<uint8_t>(target_fdi / 10u);
+          const uint8_t pos = static_cast<uint8_t>(target_fdi % 10u);
+          const uint8_t oq = (q == 1u) ? 2u : ((q == 2u) ? 1u : ((q == 3u) ? 4u : 3u));
+          fdis.push_back(static_cast<uint8_t>(oq * 10u + pos));
+        }
+
+        ProceduralBoneMesh ti_screw;
+        ti_screw.fma_id = "ICD11:QA01_IMPLANT_TI";
+        ti_screw.name = is_lower ? "DentalImplant_LowerTitaniumScrew" : "DentalImplant_UpperTitaniumScrew";
+        ti_screw.material = BoneMaterialKind::TitaniumImplant;
+        ti_screw.hounsfield_units = 4800.0f;
+
+        ProceduralBoneMesh cr;
+        cr.fma_id = "ICD11:QA01_IMPLANT_CROWN";
+        cr.name = is_lower ? "DentalImplant_LowerCrown" : "DentalImplant_UpperCrown";
+        cr.material = use_gold ? BoneMaterialKind::DentalGoldAlloy : BoneMaterialKind::DentalCeramicCrown;
+        cr.hounsfield_units = use_gold ? 14000.0f : 3200.0f;
+
+        for (uint8_t fdi : fdis) {
+          const auto tc = extract_single_tooth_cluster(p, fdi, is_lower);
+          if (tc.count < 8u) continue;
+          const Vec3f crest_pt{tc.ctr.x, is_lower ? tc.mn.y : tc.mx.y, tc.ctr.z};
+          const bool is_molar = ((fdi % 10u) >= 6u);
+          const float rad = is_molar ? 0.00225f : 0.00180f;
+          const float len = 0.0102f + 0.0016f * sev;
+          append_conformal_tooth_crown_shell(cr, p, tc, 0.00016f, 242u, jid);
+          remove_masked_triangles(p, tc.mask);
+          remove_natural_root_at(skel, is_lower, tc.ctr);
+          append_threaded_titanium_implant(ti_screw, crest_pt, root_dir_y, len, rad, 9, jid);
+        }
+        recompute_mesh_normals(ti_screw);
+        recompute_mesh_normals(cr);
+        if (!ti_screw.indices.empty()) imp_parts.push_back(std::move(ti_screw));
+        if (!cr.indices.empty()) imp_parts.push_back(std::move(cr));
+      }
+      for (auto& ip : imp_parts) skel.parts.push_back(std::move(ip));
+      break;
+    }
+    case SkeletalPathologyKind::DentalAttritionBruxism: {
+      const float wear_m = 0.0008f + 0.0022f * sev;
+      std::vector<ProceduralBoneMesh> dentin_islands;
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
+        const auto bb = compute_bone_bbox(p);
+        const float span_z = std::max(0.020f, bb.mx.z - bb.mn.z);
+        const Vec3f arch_ctr{bb.ctr.x, bb.ctr.y, bb.mn.z + 0.14f * span_z};
+        const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
+        const size_t nv = p.positions.size() / 3u;
+
+        std::array<float, 32> bin_occ_y{};
+        bin_occ_y.fill(is_lower ? -1e9f : 1e9f);
+        auto arch_bin = [&](float x, float z) -> size_t {
+          const float ang = std::atan2(x - arch_ctr.x, std::max(0.002f, z - arch_ctr.z));
+          return static_cast<size_t>(std::clamp((ang + 1.55f) / 3.10f, 0.0f, 0.999f) * 32.0f);
+        };
+        for (size_t i = 0; i < nv; ++i) {
+          const size_t b = arch_bin(p.positions[i * 3u], p.positions[i * 3u + 2u]);
+          const float vy = p.positions[i * 3u + 1u];
+          if (is_lower) bin_occ_y[b] = std::max(bin_occ_y[b], vy);
+          else bin_occ_y[b] = std::min(bin_occ_y[b], vy);
+        }
+        // Smooth adjacent angular bins to eliminate any 0.3 mm inter-bin step across wide molar crowns!
+        std::array<float, 32> smooth_occ_y = bin_occ_y;
+        for (size_t b = 0; b < 32u; ++b) {
+          if (std::fabs(bin_occ_y[b]) > 1e8f) continue;
+          float sum = bin_occ_y[b] * 2.0f, wt = 2.0f;
+          if (b > 0u && std::fabs(bin_occ_y[b - 1u]) < 1e8f) { sum += bin_occ_y[b - 1u]; wt += 1.0f; }
+          if (b + 1u < 32u && std::fabs(bin_occ_y[b + 1u]) < 1e8f) { sum += bin_occ_y[b + 1u]; wt += 1.0f; }
+          smooth_occ_y[b] = sum / wt;
+        }
+        bin_occ_y = smooth_occ_y;
+
+        std::vector<float> dent_s(nv, -1.0f);
+        for (size_t i = 0; i < nv; ++i) {
+          const float vx = p.positions[i * 3u], vy = p.positions[i * 3u + 1u], vz = p.positions[i * 3u + 2u];
+          const size_t b = arch_bin(vx, vz);
+          const float tip_y = (std::fabs(bin_occ_y[b]) < 1e8f) ? bin_occ_y[b] : (is_lower ? bb.mx.y : bb.mn.y);
+          const float plane_y = is_lower ? (tip_y - wear_m) : (tip_y + wear_m);
+          const float excess = is_lower ? (vy - plane_y) : (plane_y - vy);
+          if (excess > 0.0f) {
+            p.positions[i * 3u + 1u] = plane_y + (is_lower ? 1.0f : -1.0f) * (excess * 0.08f);
+            dent_s[i] = std::clamp((excess / std::max(0.0004f, wear_m)) - 0.28f, -0.5f, 1.0f);
+          }
+        }
+        recompute_mesh_normals(p);
+
+        ProceduralBoneMesh dent;
+        dent.fma_id = "ICD11:DA08.2_DENTIN";
+        dent.name = is_lower ? "DentalWearDentin_Lower" : "DentalWearDentin_Upper";
+        dent.material = BoneMaterialKind::DentalDentin;
+        dent.hounsfield_units = 1750.0f;
+        std::vector<int32_t> dmap(nv, -1);
+        for (size_t t = 0; t + 2 < p.indices.size(); t += 3u) {
+          const uint32_t a = p.indices[t], b = p.indices[t + 1u], c = p.indices[t + 2u];
+          if (a >= nv || b >= nv || c >= nv) continue;
+          if (dent_s[a] <= 0.0f && dent_s[b] <= 0.0f && dent_s[c] <= 0.0f) continue;
+          for (uint32_t k : {a, b, c}) {
+            if (dmap[k] < 0) {
+              dmap[k] = static_cast<int32_t>(dent.positions.size() / 3u);
+              const float sv = dent_s[k];
+              const float dir_y = is_lower ? 1.0f : -1.0f;
+              const float off = (sv > 0.0f) ? (0.00006f + 0.00008f * sv) : std::max(-0.00030f, sv * 0.00045f - 0.00004f);
+              dent.positions.push_back(p.positions[k * 3u + 0u]);
+              dent.positions.push_back(p.positions[k * 3u + 1u] + dir_y * off);
+              dent.positions.push_back(p.positions[k * 3u + 2u]);
+              dent.vertex_ao.push_back(205u);
+              dent.vertex_joint_id.push_back(jid);
+            }
+            dent.indices.push_back(static_cast<uint32_t>(dmap[k]));
+          }
+        }
+        recompute_mesh_normals(dent);
+        if (!dent.indices.empty()) dentin_islands.push_back(std::move(dent));
+      }
+      for (auto& di : dentin_islands) skel.parts.push_back(std::move(di));
+      break;
+    }
+    case SkeletalPathologyKind::DentalExtrinsicStaining: {
+      std::vector<ProceduralBoneMesh> stains;
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
+        const auto bb = compute_bone_bbox(p);
+        const float span_z = std::max(0.020f, bb.mx.z - bb.mn.z);
+        const Vec3f arch_ctr{bb.ctr.x, bb.ctr.y, bb.mn.z + 0.14f * span_z};
+        const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
+        const size_t nv = p.positions.size() / 3u;
+        const bool has_n = (p.normals.size() == nv * 3u);
+        const bool has_ao = (p.vertex_ao.size() == nv);
+
+        std::array<float, 32> bin_cej_y{};
+        bin_cej_y.fill(is_lower ? 1e9f : -1e9f);
+        auto arch_bin = [&](float x, float z) -> size_t {
+          const float ang = std::atan2(x - arch_ctr.x, std::max(0.002f, z - arch_ctr.z));
+          return static_cast<size_t>(std::clamp((ang + 1.55f) / 3.10f, 0.0f, 0.999f) * 32.0f);
+        };
+        for (size_t i = 0; i < nv; ++i) {
+          const size_t b = arch_bin(p.positions[i * 3u], p.positions[i * 3u + 2u]);
+          const float vy = p.positions[i * 3u + 1u];
+          if (is_lower) bin_cej_y[b] = std::min(bin_cej_y[b], vy);
+          else bin_cej_y[b] = std::max(bin_cej_y[b], vy);
+        }
+
+        std::vector<float> st_off(nv, -0.00035f);
+        for (size_t i = 0; i < nv; ++i) {
+          const Vec3f vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+          const Vec3f vn = has_n ? norm3({p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]})
+                                 : norm3({vp.x - arch_ctr.x, 0.0f, vp.z - arch_ctr.z});
+          const size_t b = arch_bin(vp.x, vp.z);
+          const float ref_cej = (std::fabs(bin_cej_y[b]) < 1e8f) ? bin_cej_y[b] : (is_lower ? bb.mn.y : bb.mx.y);
+          const float h_cej = is_lower ? std::max(0.0f, vp.y - ref_cej) : std::max(0.0f, ref_cej - vp.y);
+          const float ao_crev = has_ao ? std::clamp((205.0f - static_cast<float>(p.vertex_ao[i])) / 85.0f, 0.0f, 1.0f) : 0.0f;
+          const Vec3f out_d = norm3({vp.x - arch_ctr.x, 0.0f, vp.z - arch_ctr.z});
+          const float lingual_w = std::clamp((-(vn.x * out_d.x + vn.z * out_d.z) + 0.25f) / 0.85f, 0.0f, 1.0f);
+          const float wave = 0.00075f * std::sin(vp.x * 520.0f + vp.z * 410.0f) + 0.00040f * std::cos(vp.y * 980.0f);
+          const float band = (0.0016f + 0.0022f * sev) * (0.72f + 0.55f * lingual_w) + 0.0018f * ao_crev + wave;
+          const float s_st = (band - h_cej) / std::max(0.0005f, band);
+          if (has_ao) {
+            const float tint_drop = (22.0f + 58.0f * std::clamp(s_st + 0.35f, 0.0f, 1.0f)) * sev;
+            p.vertex_ao[i] = static_cast<uint8_t>(std::max(55, static_cast<int>(p.vertex_ao[i]) - static_cast<int>(tint_drop)));
+          }
+          if (s_st > 0.0f) {
+            st_off[i] = (0.00004f + 0.00006f * sev) * std::sqrt(std::min(1.0f, s_st));
+          } else {
+            st_off[i] = std::clamp(s_st * 0.00065f - 0.00004f, -0.00035f, -0.00004f);
+          }
+        }
+
+        ProceduralBoneMesh st;
+        st.fma_id = "ICD11:DA07.0_TAR";
+        st.name = is_lower ? "DentalStain_LowerTobaccoTar" : "DentalStain_UpperTobaccoTar";
+        st.material = BoneMaterialKind::CariesLesion;
+        st.hounsfield_units = 20.0f;
+        std::vector<int32_t> smap(nv, -1);
+        for (size_t t = 0; t + 2 < p.indices.size(); t += 3u) {
+          const uint32_t a = p.indices[t], b = p.indices[t + 1u], c = p.indices[t + 2u];
+          if (a >= nv || b >= nv || c >= nv) continue;
+          if (st_off[a] <= 0.0f && st_off[b] <= 0.0f && st_off[c] <= 0.0f) continue;
+          for (uint32_t k : {a, b, c}) {
+            if (smap[k] < 0) {
+              smap[k] = static_cast<int32_t>(st.positions.size() / 3u);
+              const Vec3f vn = has_n ? norm3({p.normals[k * 3u], p.normals[k * 3u + 1u], p.normals[k * 3u + 2u]})
+                                     : Vec3f{0.0f, 0.0f, 1.0f};
+              st.positions.push_back(p.positions[k * 3u + 0u] + vn.x * st_off[k]);
+              st.positions.push_back(p.positions[k * 3u + 1u] + vn.y * st_off[k]);
+              st.positions.push_back(p.positions[k * 3u + 2u] + vn.z * st_off[k]);
+              st.vertex_ao.push_back(135u);
+              st.vertex_joint_id.push_back(jid);
+            }
+            st.indices.push_back(static_cast<uint32_t>(smap[k]));
+          }
+        }
+        recompute_mesh_normals(st);
+        if (!st.indices.empty()) stains.push_back(std::move(st));
+      }
+      for (auto& st : stains) skel.parts.push_back(std::move(st));
+      break;
+    }
+    case SkeletalPathologyKind::DentalToothLossEdentulism: {
+      const uint8_t target_fdi = sp.caries_fdi_tooth;
+      const bool target_lower = (target_fdi >= 31u);
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
+        if (p.name != "PermanentDentition32" && is_lower != target_lower) continue;
+
+        std::vector<uint8_t> fdis{target_fdi};
+        if (sp.bilateral) {
+          const uint8_t q = static_cast<uint8_t>(target_fdi / 10u);
+          const uint8_t pos = static_cast<uint8_t>(target_fdi % 10u);
+          const uint8_t oq = (q == 1u) ? 2u : ((q == 2u) ? 1u : ((q == 3u) ? 4u : 3u));
+          fdis.push_back(static_cast<uint8_t>(oq * 10u + pos));
+        }
+        for (uint8_t fdi : fdis) {
+          const auto tc = extract_single_tooth_cluster(p, fdi, is_lower);
+          if (tc.count < 8u) continue;
+          remove_masked_triangles(p, tc.mask);
+          remove_natural_root_at(skel, is_lower, tc.ctr);
+          auto* alv = find_bone_mut(skel, is_lower ? "LowerAlveolarProcess16" : "UpperAlveolarProcess16");
+          if (alv && !alv->positions.empty()) {
+            const size_t anv = alv->positions.size() / 3u;
+            for (size_t i = 0; i < anv; ++i) {
+              const float dx = alv->positions[i * 3u] - tc.ctr.x;
+              const float dz = alv->positions[i * 3u + 2u] - tc.ctr.z;
+              const float d2 = dx * dx + dz * dz;
+              if (d2 < 0.006f * 0.006f) {
+                const float w = std::exp(-d2 / (0.0036f * 0.0036f));
+                alv->positions[i * 3u + 1u] += (is_lower ? -1.0f : 1.0f) * (0.0022f * sev * w);
+              }
+            }
+            recompute_mesh_normals(*alv);
+          }
+        }
+      }
+      break;
+    }
     default:
       break;
   }
@@ -1997,6 +2816,32 @@ SitePlausibilityReport evaluate_pathology_site_plausibility(
       if (site == S::DentalEnamelCrowns)
         return {kind, site, T::ClassicPrimary, 100.0, "Ameloblast secretory disturbance during crown mineralization causes permanent horizontal enamel defects.", r.preferred_sites};
       return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible outside ameloblast-formed dental enamel.", r.preferred_sites};
+
+    case K::DentalDeepCavityAndPus:
+      r.preferred_sites = "Permanent Dental Crowns & Periapical Jaw Alveolar Bone (100%)";
+      if (site == S::DentalEnamelCrowns || site == S::JawAlveolarArch)
+        return {kind, site, T::ClassicPrimary, 100.0, "Deep carious pulpal necrosis accumulates purulent pus inside the pulp chamber and drains through periapical jawbone.", r.preferred_sites};
+      if (site == S::DentalGingivalCervical)
+        return {kind, site, T::KnownSecondary, 45.0, "Periapical abscesses frequently drain via a buccal gingival sinus tract ('gumboil').", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: odontogenic pulpal cavitation and periapical abscesses arise strictly in teeth and alveolar bone.", r.preferred_sites};
+
+    case K::DentalRestorativeFilling:
+    case K::DentalCrownAndBridge:
+    case K::DentalAttritionBruxism:
+    case K::DentalExtrinsicStaining:
+      r.preferred_sites = "Erupted Permanent Dental Enamel Crowns (100%)";
+      if (site == S::DentalEnamelCrowns)
+        return {kind, site, T::ClassicPrimary, 100.0, "Directly restores, wears, or stains erupted permanent dental crowns.", r.preferred_sites};
+      if (site == S::DentalGingivalCervical && (kind == K::DentalExtrinsicStaining || kind == K::DentalCrownAndBridge))
+        return {kind, site, T::KnownSecondary, 60.0, "Cervical margins accumulate tobacco/coffee stains and seat full-coverage crown finish lines.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: dental fillings, crowns, bruxism attrition, and smoker's stains apply strictly to erupted teeth.", r.preferred_sites};
+
+    case K::DentalImplantFixture:
+    case K::DentalToothLossEdentulism:
+      r.preferred_sites = "Maxillary & Mandibular Alveolar Ridges / Edentulous Tooth Sockets (100%)";
+      if (site == S::JawAlveolarArch || site == S::DentalEnamelCrowns)
+        return {kind, site, T::ClassicPrimary, 100.0, "Endosseous titanium dental implants osseointegrate directly into maxillary/mandibular alveolar bone at missing tooth sockets.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: dental implants and tooth loss belong exclusively to maxillary/mandibular tooth sockets.", r.preferred_sites};
 
     case K::CervicalRibC7:
       r.preferred_sites = "Cervical Vertebra C7 Transverse Process (100%)";
@@ -2112,6 +2957,10 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
     acc.dental_plaque_index_01 = std::max(acc.dental_plaque_index_01, sub.dental_plaque_index_01);
     acc.dental_calculus_grade = std::max(acc.dental_calculus_grade, sub.dental_calculus_grade);
     acc.periodontal_bone_loss_mm = std::max(acc.periodontal_bone_loss_mm, sub.periodontal_bone_loss_mm);
+    acc.dental_wear_mm = std::max(acc.dental_wear_mm, sub.dental_wear_mm);
+    acc.dental_stain_index_01 = std::max(acc.dental_stain_index_01, sub.dental_stain_index_01);
+    acc.dental_restoration_count += sub.dental_restoration_count;
+    acc.has_purulent_abscess = acc.has_purulent_abscess || sub.has_purulent_abscess;
     if (std::fabs(sub.haller_index - 2.5) > std::fabs(acc.haller_index - 2.5)) acc.haller_index = sub.haller_index;
     acc.hallux_valgus_deg = std::max(acc.hallux_valgus_deg, sub.hallux_valgus_deg);
     acc.affects_right_femur = acc.affects_right_femur || sub.affects_right_femur;

@@ -96,6 +96,10 @@ struct PathologyBiomechImpact {
   double dental_plaque_index_01 = 0.0;          // [0..1] Silness-Loe supragingival plaque biofilm coverage
   int dental_calculus_grade = 0;                // 0..3 Greene-Vermillion CI-S tartar grade
   double periodontal_bone_loss_mm = 0.0;        // 0..6.5 mm horizontal alveolar bone loss
+  double dental_wear_mm = 0.0;                  // 0..3.5 mm bruxism occlusal/incisal attrition loss
+  double dental_stain_index_01 = 0.0;           // 0..1.0 extrinsic smoker/tar/coffee staining intensity
+  uint32_t dental_restoration_count = 0u;       // Count of active fillings, crowns, bridges & titanium implants
+  bool has_purulent_abscess = false;            // Active intradental/periapical pus pocket
   double haller_index = 2.5;                    // Normal ~2.5; Pectus Excavatum >= 3.25
   double hallux_valgus_deg = 9.0;               // Normal <= 15 deg; Hallux Valgus 20..44 deg
   double annual_incidence_per_million = 0.0;    // Age/sex-adjusted adult annual incidence per 1,000,000

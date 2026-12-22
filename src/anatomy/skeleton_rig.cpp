@@ -136,9 +136,17 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
   if (starts_with(n, "CervicalRibC7")) return RigJointId::Cervical;
   if (starts_with(n, "OsteolyticCranium") || starts_with(n, "CranialOsteoma") ||
       starts_with(n, "DentalPlaque_Upper") || starts_with(n, "DentalCalculus_Upper") ||
-      starts_with(n, "DentalCaries_Upper")) return RigJointId::Cranium;
+      starts_with(n, "DentalCaries_Upper") || starts_with(n, "DentalPus_Upper") ||
+      starts_with(n, "DentalFilling_Upper") || starts_with(n, "DentalCrown_Upper") ||
+      starts_with(n, "DentalBridge_Upper") || starts_with(n, "DentalImplant_Upper") ||
+      starts_with(n, "DentalEndo_Upper") || starts_with(n, "DentalStain_Upper") ||
+      starts_with(n, "DentalWearDentin_Upper")) return RigJointId::Cranium;
   if (starts_with(n, "DentalPlaque_Lower") || starts_with(n, "DentalCalculus_Lower") ||
-      starts_with(n, "DentalCaries_Lower") || starts_with(n, "DentalCaries_Periapical")) return RigJointId::Mandible;
+      starts_with(n, "DentalCaries_Lower") || starts_with(n, "DentalCaries_Periapical") ||
+      starts_with(n, "DentalPus_Lower") || starts_with(n, "DentalFilling_Lower") ||
+      starts_with(n, "DentalCrown_Lower") || starts_with(n, "DentalBridge_Lower") ||
+      starts_with(n, "DentalImplant_Lower") || starts_with(n, "DentalEndo_Lower") ||
+      starts_with(n, "DentalStain_Lower") || starts_with(n, "DentalWearDentin_Lower")) return RigJointId::Mandible;
   if (starts_with(n, "OsteolyticPelvis") || starts_with(n, "OsteophyteAcetabulum") ||
       starts_with(n, "ChondrosarcomaPelvis")) return RigJointId::PelvisRoot;
   if (starts_with(n, "EwingSarcomaFemur") || starts_with(n, "OsteochondromaFemur")) {

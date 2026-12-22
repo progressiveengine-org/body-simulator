@@ -223,7 +223,23 @@ bs::SkeletalPathologyKind parse_pathology(const std::string& s) {
   if (s == "radial_hypoplasia") return P::RadialLongitudinalHypoplasia;
   if (s == "hip_dysplasia" || s == "ddh") return P::DevelopmentalHipDysplasia;
   if (s == "hallux_valgus" || s == "bunion") return P::HalluxValgusDeformity;
+  if (s == "deep_cavity_pus" || s == "abscess" || s == "pus") return P::DentalDeepCavityAndPus;
+  if (s == "filling" || s == "filling_amalgam" || s == "filling_composite") return P::DentalRestorativeFilling;
+  if (s == "crown" || s == "crown_ceramic" || s == "crown_gold" || s == "bridge" || s == "bridge_3unit") return P::DentalCrownAndBridge;
+  if (s == "implant" || s == "dental_implant") return P::DentalImplantFixture;
+  if (s == "attrition" || s == "bruxism" || s == "wear") return P::DentalAttritionBruxism;
+  if (s == "smoker_stain" || s == "stain" || s == "tobacco") return P::DentalExtrinsicStaining;
+  if (s == "missing_tooth" || s == "edentulism") return P::DentalToothLossEdentulism;
   return P::Healthy;
+}
+
+bs::DentalRestorationMaterial parse_restoration_mat(const std::string& s) {
+  using M = bs::DentalRestorationMaterial;
+  if (s == "amalgam" || s == "silver") return M::SilverAmalgam;
+  if (s == "composite" || s == "resin") return M::CompositeResin;
+  if (s == "ceramic" || s == "zirconia") return M::MonolithicZirconia;
+  if (s == "gold") return M::GoldAlloy;
+  return M::AutoDefault;
 }
 
 }  // namespace
@@ -250,7 +266,17 @@ int main(int argc, char** argv) {
   double patho_cobb = 38.0;
   bool patho_bilateral = false;
   uint8_t patho_fdi = 46u;
-  std::vector<bs::SkeletalPathologyKind> extra_pathos;
+  bs::DentalRestorationMaterial patho_rmat = bs::DentalRestorationMaterial::AutoDefault;
+  bool patho_bridge = false;
+  bool patho_endo = false;
+  struct ExtraLayerArg {
+    bs::SkeletalPathologyKind kind = bs::SkeletalPathologyKind::Healthy;
+    uint8_t fdi = 46u;
+    bs::DentalRestorationMaterial rmat = bs::DentalRestorationMaterial::AutoDefault;
+    bool bridge = false;
+    bool endo = false;
+  };
+  std::vector<ExtraLayerArg> extra_pathos;
 
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
@@ -258,17 +284,51 @@ int main(int argc, char** argv) {
     if (k == "--xray") { xray_mode = true; continue; }
     if (k == "--ortho") { ortho_mode = true; continue; }
     if (k == "--bilateral") { patho_bilateral = true; continue; }
+    if (k == "--bridge") { patho_bridge = true; continue; }
+    if (k == "--endo") { patho_endo = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
-    if (k == "--target") target_name = v;
+    if (k == "--target" || k == "--region") target_name = v;
     else if (k == "--out") out_png = v;
     else if (k == "--hide") hide_part = v;
     else if (k == "--ssm") ssm_path = v;
-    else if (k == "--pathology") patho_kind = parse_pathology(v);
-    else if (k == "--add-pathology") {
-      const auto ep = parse_pathology(v);
-      if (ep != bs::SkeletalPathologyKind::Healthy) extra_pathos.push_back(ep);
-    } else if (k == "--severity") patho_sev = std::clamp(std::atof(v.c_str()), 0.0, 1.0);
+    else if (k == "--pathology") {
+      patho_kind = parse_pathology(v);
+      if (v == "filling_amalgam") patho_rmat = bs::DentalRestorationMaterial::SilverAmalgam;
+      else if (v == "filling_composite") patho_rmat = bs::DentalRestorationMaterial::CompositeResin;
+      else if (v == "crown_gold") patho_rmat = bs::DentalRestorationMaterial::GoldAlloy;
+      else if (v == "crown_ceramic") patho_rmat = bs::DentalRestorationMaterial::MonolithicZirconia;
+      else if (v == "bridge" || v == "bridge_3unit") patho_bridge = true;
+    } else if (k == "--add-pathology") {
+      // Optional format: "name[:fdi[:mat]]" e.g. "crown_gold:12" or "implant:21" or "filling_amalgam:46"
+      std::string nm = v, fdi_s, mat_s;
+      const size_t c1 = v.find(':');
+      if (c1 != std::string::npos) {
+        nm = v.substr(0, c1);
+        const size_t c2 = v.find(':', c1 + 1);
+        if (c2 != std::string::npos) {
+          fdi_s = v.substr(c1 + 1, c2 - c1 - 1);
+          mat_s = v.substr(c2 + 1);
+        } else {
+          fdi_s = v.substr(c1 + 1);
+        }
+      }
+      const auto ep = parse_pathology(nm);
+      if (ep != bs::SkeletalPathologyKind::Healthy) {
+        ExtraLayerArg arg{};
+        arg.kind = ep;
+        arg.fdi = fdi_s.empty() ? patho_fdi : static_cast<uint8_t>(std::clamp(std::atoi(fdi_s.c_str()), 11, 48));
+        arg.rmat = mat_s.empty() ? bs::DentalRestorationMaterial::AutoDefault : parse_restoration_mat(mat_s);
+        if (nm == "filling_amalgam") arg.rmat = bs::DentalRestorationMaterial::SilverAmalgam;
+        else if (nm == "filling_composite") arg.rmat = bs::DentalRestorationMaterial::CompositeResin;
+        else if (nm == "crown_gold") arg.rmat = bs::DentalRestorationMaterial::GoldAlloy;
+        else if (nm == "crown_ceramic") arg.rmat = bs::DentalRestorationMaterial::MonolithicZirconia;
+        arg.bridge = (nm == "bridge" || nm == "bridge_3unit") ? true : patho_bridge;
+        arg.endo = patho_endo;
+        extra_pathos.push_back(arg);
+      }
+    } else if (k == "--restoration-mat") patho_rmat = parse_restoration_mat(v);
+    else if (k == "--severity") patho_sev = std::clamp(std::atof(v.c_str()), 0.0, 1.0);
     else if (k == "--cobb") patho_cobb = std::clamp(std::atof(v.c_str()), 0.0, 65.0);
     else if (k == "--fdi") patho_fdi = static_cast<uint8_t>(std::clamp(std::atoi(v.c_str()), 11, 48));
     else if (k == "--width") width = std::clamp(std::atoi(v.c_str()), 128, 7680);
@@ -311,14 +371,20 @@ int main(int argc, char** argv) {
       g.skeletal_pathology.cobb_angle_deg = patho_cobb;
       g.skeletal_pathology.bilateral = patho_bilateral;
       g.skeletal_pathology.caries_fdi_tooth = patho_fdi;
+      g.skeletal_pathology.restoration_material = patho_rmat;
+      g.skeletal_pathology.include_fixed_bridge = patho_bridge;
+      g.skeletal_pathology.include_root_canal_endo = patho_endo;
     }
-    for (auto ep : extra_pathos) {
+    for (const auto& ep : extra_pathos) {
       bs::SkeletalPathologySpec lay{};
-      lay.kind = ep;
+      lay.kind = ep.kind;
       lay.severity_01 = patho_sev;
       lay.cobb_angle_deg = patho_cobb;
       lay.bilateral = patho_bilateral;
-      lay.caries_fdi_tooth = patho_fdi;
+      lay.caries_fdi_tooth = ep.fdi;
+      lay.restoration_material = ep.rmat;
+      lay.include_fixed_bridge = ep.bridge;
+      lay.include_root_canal_endo = ep.endo;
       (void)bs::add_pathology_layer(g, lay);
     }
     const auto d = bs::anatomy::derive_dimorphism_profile(g);

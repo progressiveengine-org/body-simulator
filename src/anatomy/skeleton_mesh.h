@@ -62,6 +62,13 @@ enum class BoneMaterialKind : uint32_t {
   ArticularCartilage = 18u,      // Smooth pearlescent hyaline articular cartilage capping synovial joint surfaces (~95 HU)
   DentalPlaque = 19u,            // Soft matte creamy-yellow supragingival bacterial biofilm pellicle (~18 HU, radiolucent)
   DentalCalculus = 20u,          // Mineralized chalky-amber supragingival/subgingival dental tartar crust (~960 HU, radiopaque)
+  DentalAmalgam = 21u,           // Metallic silver-mercury alloy dental filling (~8500 HU, ultra-radiopaque)
+  DentalCompositeResin = 22u,    // Tooth-colored nanoceramic resin composite filling (~1450 HU, moderately radiopaque)
+  DentalGoldAlloy = 23u,         // High-noble 18k yellow dental gold crown/inlay (~14000 HU, peak metallic radiopacity)
+  DentalCeramicCrown = 24u,      // Monolithic zirconia / porcelain prosthetic crown & bridge (~3200 HU, bright radiopaque)
+  TitaniumImplant = 25u,         // Grade-5 Ti-6Al-4V helically threaded endosseous dental implant & abutment (~4800 HU)
+  PurulentAbscessPus = 26u,      // Creamy yellow-green purulent exudate inside necrotic pulp / periapical abscess (~22 HU)
+  GuttaPerchaEndo = 27u,         // Radiopaque pink-orange gutta-percha root canal obturation cone (~2600 HU)
 };
 
 struct ProceduralBoneMesh {

@@ -142,6 +142,22 @@ enum class SkeletalPathologyKind : uint8_t {
   RadialLongitudinalHypoplasia = 21,// Congenital hypoplastic/shortened radius with compensatory ulnar bowing (LB99)
   DevelopmentalHipDysplasia = 22,   // Adult acetabular dysplasia (shallow roof) with coxa valga femoral neck (LB74.4)
   HalluxValgusDeformity = 23,       // Medial MT1 deviation + bunion exostosis + lateral hallux valgus angulation (FA31.0)
+  DentalDeepCavityAndPus = 24,      // Deep open carious cavity + intradental necrotic pus chamber & periapical abscess (DA09.6)
+  DentalRestorativeFilling = 25,    // Restorative Class I/II dental filling (Silver Amalgam or tooth-colored Composite Resin)
+  DentalCrownAndBridge = 26,        // Full-coverage prosthetic Zirconia/Gold crown, 3-unit fixed bridge & root canal obturation
+  DentalImplantFixture = 27,        // Osseointegrated Grade-5 Titanium threaded dental implant + abutment + ceramic crown
+  DentalAttritionBruxism = 28,      // Occlusal/incisal bruxism tooth wear flattening crowns with exposed amber dentin islands (DA08.2)
+  DentalExtrinsicStaining = 29,     // Heavy smoker's tar/nicotine, coffee & chromogenic cervical/fissure enamel staining (DA07.0)
+  DentalToothLossEdentulism = 30,   // Extracted/missing permanent adult tooth with post-extraction alveolar ridge resorption
+};
+
+/// Prosthetic / restorative dental material selector for fillings, crowns, bridges, and implants.
+enum class DentalRestorationMaterial : uint8_t {
+  AutoDefault = 0,     // Amalgam for posterior fillings, Monolithic Zirconia Ceramic for crowns/implants
+  SilverAmalgam = 1,   // Metallic silver-mercury alloy (~8500 HU)
+  CompositeResin = 2,  // Tooth-colored nanoceramic composite resin (~1450 HU)
+  MonolithicZirconia = 3, // Bright opalescent white zirconia ceramic (~3200 HU)
+  GoldAlloy = 4,       // High-noble yellow dental gold alloy (~14000 HU)
 };
 
 struct SkeletalPathologySpec {
@@ -155,6 +171,9 @@ struct SkeletalPathologySpec {
   double plaque_index_01 = 0.0;     // [0.0, 1.0] Silness-Loe plaque biofilm coverage (0 = derive from severity_01)
   uint8_t calculus_grade_0to3 = 0u; // 0 = derive from severity_01; 1..3 = Greene-Vermillion tartar grade (CI-S)
   double periodontal_bone_loss_01 = 0.0; // [0.0, 1.0] horizontal alveolar bone loss / root exposure
+  DentalRestorationMaterial restoration_material = DentalRestorationMaterial::AutoDefault;
+  bool include_fixed_bridge = false;  // When DentalCrownAndBridge is active, bridges across adjacent missing pontic!
+  bool include_root_canal_endo = false; // Adds radiopaque gutta-percha root canal cones inside restored tooth roots
 };
 
 inline constexpr size_t kMaxPathologyLayers = 8u;

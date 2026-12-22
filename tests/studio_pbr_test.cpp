@@ -22,15 +22,18 @@ int main() {
   using namespace bs::anatomy;
   using namespace bs::render;
 
-  // 1. Validate all 21 tissue optical profiles (including ArticularCartilage=18, DentalPlaque=19, DentalCalculus=20)
-  for (uint32_t m = 0u; m <= static_cast<uint32_t>(BoneMaterialKind::DentalCalculus); ++m) {
+  // 1. Validate all 28 tissue & restorative dental optical profiles (0..27 including metals, ceramic, pus & gutta-percha)
+  for (uint32_t m = 0u; m <= static_cast<uint32_t>(BoneMaterialKind::GuttaPerchaEndo); ++m) {
     const auto prof = tissue_optical_profile(static_cast<BoneMaterialKind>(m));
     BS_REQUIRE(prof.name != nullptr && std::strlen(prof.name) > 0u);
     BS_REQUIRE(prof.roughness >= 0.05f && prof.roughness <= 1.0f);
-    BS_REQUIRE(prof.f0 >= 0.01f && prof.f0 <= 0.15f);
+    BS_REQUIRE(prof.f0 >= 0.01f && prof.f0 <= 0.96f);
     BS_REQUIRE(prof.clearcoat >= 0.0f && prof.clearcoat <= 1.0f);
     for (float c : prof.albedo_linear) BS_REQUIRE(c >= 0.0f && c <= 1.0f);
   }
+  BS_REQUIRE(tissue_optical_profile(BoneMaterialKind::DentalGoldAlloy).hounsfield_units > 10000.0f);
+  BS_REQUIRE(tissue_optical_profile(BoneMaterialKind::TitaniumImplant).f0 > 0.50f);
+  BS_REQUIRE(tissue_optical_profile(BoneMaterialKind::PurulentAbscessPus).hounsfield_units < 40.0f);
   const auto enamel = tissue_optical_profile(BoneMaterialKind::DentalEnamel);
   BS_REQUIRE(std::fabs(enamel.ior - 1.62f) < 1e-3f);
   BS_REQUIRE(enamel.f0 > 0.050f && enamel.f0 < 0.062f);
