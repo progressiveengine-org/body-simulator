@@ -6282,6 +6282,92 @@
     }
     return { hit: false, nearP: orig, nearN: d, farP: sV3Sub(orig, sV3Mul(d, fallbackThick)), thick: fallbackThick };
   }
+  function sRaycastLine(solid, orig, dir) {
+    const d = v3Norm(dir), pos = solid.posF, idx = solid.idx, hits = [];
+    for (let t = 0; t + 2 < idx.length; t += 3) {
+      const i0 = idx[t]*3, i1 = idx[t+1]*3, i2 = idx[t+2]*3;
+      const v0x=pos[i0], v0y=pos[i0+1], v0z=pos[i0+2];
+      const e1x=pos[i1]-v0x, e1y=pos[i1+1]-v0y, e1z=pos[i1+2]-v0z;
+      const e2x=pos[i2]-v0x, e2y=pos[i2+1]-v0y, e2z=pos[i2+2]-v0z;
+      const px = d[1]*e2z - d[2]*e2y, py = d[2]*e2x - d[0]*e2z, pz = d[0]*e2y - d[1]*e2x;
+      const det = e1x*px + e1y*py + e1z*pz;
+      if (Math.abs(det) < 1e-10) continue;
+      const inv = 1.0 / det;
+      const tx = orig[0]-v0x, ty = orig[1]-v0y, tz = orig[2]-v0z;
+      const u = (tx*px + ty*py + tz*pz) * inv;
+      if (u < -1e-4 || u > 1.0001) continue;
+      const qx = ty*e1z - tz*e1y, qy = tz*e1x - tx*e1z, qz = tx*e1y - ty*e1x;
+      const v = (d[0]*qx + d[1]*qy + d[2]*qz) * inv;
+      if (v < -1e-4 || u + v > 1.0001) continue;
+      hits.push((e2x*qx + e2y*qy + e2z*qz) * inv);
+    }
+    hits.sort((a, b) => a - b);
+    return hits;
+  }
+  function sMeasureFirstSolidChord(solid, headPos, dirIntoBone, fallbackThick) {
+    const allHits = sRaycastLine(solid, headPos, dirIntoBone);
+    const fwd = [];
+    for (const h of allHits) {
+      if (h < -0.0020) continue;
+      if (fwd.length > 0 && Math.abs(h - fwd[fwd.length - 1]) < 0.0009) continue;
+      fwd.push(h);
+    }
+    if (fwd.length >= 2 && fwd[0] < 0.012) {
+      const tEntry = Math.max(0.0, fwd[0]);
+      const wall = Math.max(0.0025, fwd[1] - tEntry);
+      return { hit: true, tEntry, wall, totalLen: tEntry + wall };
+    }
+    return { hit: false, tEntry: 0.004, wall: fallbackThick, totalLen: 0.004 + fallbackThick };
+  }
+  function sBuildZeroClipPlateFrames(solids, spineIn, normalsIn, halfW, smoothPasses = 2) {
+    const n = spineIn.length;
+    if (n < 2 || normalsIn.length !== n) return [];
+    const spine = spineIn.map(p => p.slice());
+    const normals = normalsIn.map(nm => nm.slice());
+    for (let pass = 0; pass < smoothPasses; ++pass) {
+      const pp = spine.map(p => p.slice()), np = normals.map(nm => nm.slice());
+      for (let i = 1; i + 1 < n; ++i) {
+        spine[i] = [0.25*pp[i-1][0]+0.5*pp[i][0]+0.25*pp[i+1][0],
+                    0.25*pp[i-1][1]+0.5*pp[i][1]+0.25*pp[i+1][1],
+                    0.25*pp[i-1][2]+0.5*pp[i][2]+0.25*pp[i+1][2]];
+        normals[i] = v3Norm([0.25*np[i-1][0]+0.5*np[i][0]+0.25*np[i+1][0],
+                             0.25*np[i-1][1]+0.5*np[i][1]+0.25*np[i+1][1],
+                             0.25*np[i-1][2]+0.5*np[i][2]+0.25*np[i+1][2]]);
+      }
+    }
+    let frames = [];
+    const buildBasis = () => {
+      frames = [];
+      for (let i = 0; i < n; ++i) {
+        const tang = v3Norm(i === 0 ? sV3Sub(spine[1], spine[0]) : (i + 1 === n ? sV3Sub(spine[n-1], spine[n-2]) : sV3Sub(spine[i+1], spine[i-1])));
+        const nrm = v3Norm(normals[i]);
+        const side = v3Norm(sV3Cross(tang, nrm));
+        const up = v3Norm(sV3Cross(side, tang));
+        frames.push({ pos: spine[i], tang, side, up });
+      }
+    };
+    buildBasis();
+    if (solids && solids.length > 0) {
+      for (let i = 0; i < n; ++i) {
+        let maxPush = 0.0;
+        for (const wf of [-0.95, -0.48, 0.0, 0.48, 0.95]) {
+          const probeP = sV3Add(frames[i].pos, sV3Mul(frames[i].side, wf * halfW));
+          for (const sol of solids) {
+            if (!sol) continue;
+            const hits = sRaycastLine(sol, probeP, frames[i].up);
+            for (const h of hits) {
+              if (h > -0.012 && h < 0.018 && h > maxPush) maxPush = h;
+            }
+          }
+        }
+        if (maxPush > 0.0) {
+          spine[i] = sV3Add(spine[i], sV3Mul(frames[i].up, maxPush));
+        }
+      }
+      buildBasis();
+    }
+    return frames;
+  }
   function sExtractCenterlineY(solid, nPts, u0, u1) {
     const bb = sArrBBox(solid.posF), pos = solid.posF, nv = pos.length / 3;
     const band = Math.max(0.008, (u1 - u0) * bb.span[1] / Math.max(1, nPts - 1));
@@ -6486,24 +6572,21 @@
                   this.addV(c[fcs[f][2]], fns[f], ao), this.addV(c[fcs[f][3]], fns[f], ao));
       }
     }
-    addConformalPlate(spine, normals, halfW, thick, nHoles, standoff = 0.0006) {
-      const n = spine.length;
+    addConformalPlateFrames(frames, halfW, thick, nHoles, standoff = 0.0006) {
+      const n = frames.length;
       if (n < 2) return;
       const w0 = halfW, w1 = halfW*0.78, t0 = standoff, t1 = standoff + thick*0.30, t2 = standoff + thick;
       const prof = [[-w1,t0],[w1,t0],[w0,t1],[w0,t2*0.76+t1*0.24],[w1,t2],[-w1,t2],[-w0,t2*0.76+t1*0.24],[-w0,t1]];
       const base = this.posF.length / 3;
       for (let i = 0; i < n; ++i) {
         const s = i / (n - 1);
-        const tang = v3Norm(i === 0 ? sV3Sub(spine[1], spine[0]) : (i + 1 === n ? sV3Sub(spine[n-1], spine[n-2]) : sV3Sub(spine[i+1], spine[i-1])));
-        const nrm = v3Norm(normals[i]);
-        const side = v3Norm(sV3Cross(tang, nrm));
-        const up = v3Norm(sV3Cross(side, tang));
-        const endT = Math.sqrt(Math.max(0.14, Math.min(1.0, 1.0 - Math.pow(2*s - 1, 8))));
+        const side = frames[i].side, up = frames[i].up;
+        const endT = Math.sqrt(Math.max(0.18, Math.min(1.0, 1.0 - Math.pow(2*s - 1, 8))));
         const hW = nHoles > 1 ? (0.86 + 0.14 * Math.pow(0.5 + 0.5*Math.cos(s*(nHoles-1)*2*Math.PI), 1.5)) : 1.0;
         const ws = endT * hW;
         for (let k = 0; k < 8; ++k) {
           const px = prof[k][0]*ws, py = prof[k][1];
-          const p = sV3Add(sV3Add(spine[i], sV3Mul(side, px)), sV3Mul(up, py));
+          const p = sV3Add(sV3Add(frames[i].pos, sV3Mul(side, px)), sV3Mul(up, py));
           const vn = v3Norm(sV3Add(sV3Mul(side, px / w0), sV3Mul(up, (py - (t0+t2)*0.5) / (thick*0.5))));
           this.addV(p, vn, k <= 1 ? 0.58 : (k === 4 || k === 5 ? 0.96 : 0.86));
         }
@@ -6527,8 +6610,12 @@
           if (flip) this.tri(cid, v1, v0); else this.tri(cid, v0, v1);
         }
       };
-      cap(0, sV3Sub(spine[0], spine[1]), false);
-      cap(n - 1, sV3Sub(spine[n-1], spine[n-2]), true);
+      cap(0, sV3Mul(frames[0].tang, -1), false);
+      cap(n - 1, frames[n - 1].tang, true);
+    }
+    addConformalPlate(spine, normals, halfW, thick, nHoles, standoff = 0.0006) {
+      const frames = sBuildZeroClipPlateFrames([], spine, normals, halfW, 0);
+      this.addConformalPlateFrames(frames, halfW, thick, nHoles, standoff);
     }
     addPedicleTulip(basePos, outDir, rodDir, outerR = 0.0056, heightM = 0.0135) {
       const up = v3Norm(outDir);
@@ -6619,75 +6706,79 @@
         const sR = extractPartSolid(m, ptR), sL = extractPartSolid(m, ptL), sS = extractPartSolid(m, ptS);
         const bbR = sArrBBox(sR.posF), bbL = sArrBBox(sL.posF), bbS = sArrBBox(sS.posF);
         const mpR = sMakeMorphMapper(sR), mpL = sMakeMorphMapper(sL), mpS = sMakeMorphMapper(sS);
-        // A. Anterior Symphyseal 6-Hole Plate + 6 Screws
+        // A. Anterior Symphyseal 6-Hole Plate + 6 Zero-Clip Flush First-Chord Screws
         const ySym = 0.5*(bbR.mn[1] + bbL.mn[1]) + 0.25*bbR.span[1];
         const zAnt = Math.max(bbR.mx[2], bbL.mx[2]);
-        const xSpan = Math.min(0.056, 0.42*(bbL.mx[0] - bbR.mn[0]));
+        const xSpan = Math.min(0.054, 0.40*(bbL.mx[0] - bbR.mn[0]));
         const spPts = [], spNrm = [];
-        for (let i = 0; i < 15; ++i) {
-          const x = -xSpan + 2*xSpan*(i/14);
+        for (let i = 0; i < 17; ++i) {
+          const x = -xSpan + 2*xSpan*(i/16);
           const dir = v3Norm([x*0.25, 0.42, 0.90]);
           const pr = sProbeSurface(x < 0 ? sR : sL, [x, ySym + 0.005*Math.abs(x/xSpan), zAnt - 0.025], dir, 0.018);
           spPts.push(pr.hit ? pr.nearP : [x, ySym, zAnt - 0.008]);
-          spNrm.push(v3Norm(sV3Add(sV3Mul(pr.nearN, 0.65), sV3Mul(dir, 0.35))));
+          spNrm.push(pr.hit ? v3Norm(sV3Add(sV3Mul(pr.nearN, 0.65), sV3Mul(dir, 0.35))) : dir);
         }
-        for (let p = 0; p < 3; ++p) {
-          const cp = spPts.map(q => q.slice());
-          for (let i = 1; i + 1 < spPts.length; ++i) spPts[i] = [0.25*cp[i-1][0]+0.5*cp[i][0]+0.25*cp[i+1][0], 0.25*cp[i-1][1]+0.5*cp[i][1]+0.25*cp[i+1][1], 0.25*cp[i-1][2]+0.5*cp[i][2]+0.25*cp[i+1][2]];
-        }
+        const symStand = 0.0008, symThick = 0.0034, symHw = 0.0055;
+        const symFrames = sBuildZeroClipPlateFrames([sR, sL], spPts, spNrm, symHw, 3);
         const bSym = new SurgMeshBuilder(mpS, 29);
-        bSym.addConformalPlate(spPts, spNrm, 0.0055, 0.0034, 6, 0.0008);
+        bSym.addConformalPlateFrames(symFrames, symHw, symThick, 6, symStand);
         addComp(bSym, "Anterior Symphyseal 6-Hole Recon Plate", "Plate", "Anodized Ti-6Al-4V", xSpan*2000, 11.0, 14.5);
-        for (const k of [1, 3, 5, 9, 11, 13]) {
-          const n = spNrm[k], p = sV3Add(spPts[k], sV3Mul(n, 0.0042));
-          const pr = sProbeSurface(p[0] < 0 ? sR : sL, sV3Sub(p, sV3Mul(n, 0.014)), n, 0.022);
-          const sl = Math.max(0.022, Math.min(0.042, pr.thick + 0.0045));
+        for (const k of [1, 3, 6, 10, 13, 15]) {
+          const up = symFrames[k].up, p = sV3Add(symFrames[k].pos, sV3Mul(up, symStand + symThick + 0.0003));
+          const ch = sMeasureFirstSolidChord(p[0] < 0 ? sR : sL, p, sV3Mul(up, -1), 0.018);
+          const sl = Math.max(0.012, Math.min(0.032, ch.totalLen + 0.0008));
           const bs = new SurgMeshBuilder(p[0] < 0 ? mpR : mpL, 25);
-          bs.addScrew(p, sV3Mul(n, -1), sl, 0.00185, 0.0033, 0.0018, 0.0014, 0.88);
+          bs.addScrew(p, sV3Mul(up, -1), sl, 0.00185, 0.0032, 0.0016, 0.0013, 0.88);
           addComp(bs, "Symphyseal 3.5 mm Cortical Screw", "Screw", "Ti-6Al-4V", sl*1000, 3.5, 1.4);
         }
-        // B. Right Pelvic Brim 10-Hole Plate + 8 Screws
+        // B. Right Pelvic Brim 10-Hole Plate + 8 Zero-Air First-Chord Screws
         const bPts = [], bNrm = [];
-        for (let i = 0; i < 17; ++i) {
-          const u = i / 16;
-          const orig = [bbR.mx[0] - (0.24 + 0.56*u)*bbR.span[0], bbR.mn[1] + (0.34 + 0.48*Math.pow(u,0.92))*bbR.span[1], bbR.mn[2] + (0.82 - 0.38*u + 0.08*Math.sin(u*Math.PI))*bbR.span[2]];
-          const dir = v3Norm([-0.52 - 0.25*u, 0.45, 0.72 - 0.35*u]);
+        for (let i = 0; i < 19; ++i) {
+          const u = i / 18;
+          const orig = [bbR.mx[0] - (0.28 + 0.52*u)*bbR.span[0], bbR.mn[1] + (0.36 + 0.46*Math.pow(u,0.92))*bbR.span[1], bbR.mn[2] + (0.80 - 0.36*u + 0.06*Math.sin(u*Math.PI))*bbR.span[2]];
+          const dir = v3Norm([-0.52 - 0.24*u, 0.46, 0.72 - 0.34*u]);
           const pr = sProbeSurface(sR, orig, dir, 0.018);
           bPts.push(pr.nearP); bNrm.push(v3Norm(sV3Add(sV3Mul(pr.nearN, 0.55), sV3Mul(dir, 0.45))));
         }
-        for (let p = 0; p < 3; ++p) {
-          const cp = bPts.map(q => q.slice());
-          for (let i = 1; i + 1 < bPts.length; ++i) bPts[i] = [0.25*cp[i-1][0]+0.5*cp[i][0]+0.25*cp[i+1][0], 0.25*cp[i-1][1]+0.5*cp[i][1]+0.25*cp[i+1][1], 0.25*cp[i-1][2]+0.5*cp[i][2]+0.25*cp[i+1][2]];
-        }
+        const brStand = 0.0009, brThick = 0.0036, brHw = 0.0056;
+        const brFrames = sBuildZeroClipPlateFrames([sR], bPts, bNrm, brHw, 3);
         const bBrim = new SurgMeshBuilder(mpR, 29);
-        bBrim.addConformalPlate(bPts, bNrm, 0.0056, 0.0036, 10, 0.0008);
+        bBrim.addConformalPlateFrames(brFrames, brHw, brThick, 10, brStand);
         addComp(bBrim, "Right Pelvic Brim 10-Hole Recon Plate", "Plate", "Anodized Ti-6Al-4V", 145, 11.2, 22.8);
         for (let hi = 0; hi < 8; ++hi) {
-          const k = 1 + Math.floor(hi * 14 / 7), n = bNrm[k], p = sV3Add(bPts[k], sV3Mul(n, 0.0044));
-          const pr = sProbeSurface(sR, sV3Sub(p, sV3Mul(n, 0.008)), n, 0.015);
-          const sl = Math.max(0.010, Math.min(hi >= 4 ? 0.017 : 0.036, pr.thick + 0.0022));
+          const k = 1 + Math.floor(hi * 16 / 7), up = brFrames[k].up, p = sV3Add(brFrames[k].pos, sV3Mul(up, brStand + brThick + 0.0003));
+          let sdir = sV3Mul(up, -1);
+          let ch = sMeasureFirstSolidChord(sR, p, sdir, 0.011);
+          if (!ch.hit) {
+            const altDir = v3Norm(sV3Add(sV3Mul(sdir, 0.85), sV3Mul(v3Norm(sV3Sub(bbR.ctr, p)), 0.45)));
+            const ch2 = sMeasureFirstSolidChord(sR, p, altDir, 0.011);
+            if (ch2.hit) { sdir = altDir; ch = ch2; }
+          }
+          const sl = ch.hit ? Math.max(0.009, Math.min(0.026, ch.totalLen + 0.0005)) : 0.011;
           const bs = new SurgMeshBuilder(mpR, 25);
-          bs.addScrew(p, sV3Mul(n, -1), sl, 0.00185, 0.0033, 0.0018, 0.0014, 0.88);
+          bs.addScrew(p, sdir, sl, 0.00185, 0.0032, 0.0016, 0.0013, 0.88);
           addComp(bs, "Right Pelvic Brim Screw", "Screw", "Ti-6Al-4V", sl*1000, 3.5, 1.8);
         }
-        // C. Left Iliac Wing 6-Hole Plate + 6 Screws
+        // C. Left Iliac Wing 6-Hole Plate + 6 Zero-Clip Flush First-Chord Screws
         const liPts = [], liNrm = [];
-        for (let i = 0; i < 11; ++i) {
-          const u = i / 10;
+        for (let i = 0; i < 13; ++i) {
+          const u = i / 12;
           const orig = [bbL.mn[0] + (0.54 + 0.28*u)*bbL.span[0], bbL.mn[1] + (0.62 + 0.24*u)*bbL.span[1], bbL.mn[2] + (0.36 + 0.42*u)*bbL.span[2]];
           const dir = v3Norm([0.78, 0.24, 0.56]);
           const pr = sProbeSurface(sL, orig, dir, 0.014);
           liPts.push(pr.nearP); liNrm.push(v3Norm(sV3Add(sV3Mul(pr.nearN, 0.55), sV3Mul(dir, 0.45))));
         }
+        const liStand = 0.0008, liThick = 0.0034, liHw = 0.0054;
+        const liFrames = sBuildZeroClipPlateFrames([sL], liPts, liNrm, liHw, 2);
         const bLi = new SurgMeshBuilder(mpL, 29);
-        bLi.addConformalPlate(liPts, liNrm, 0.0054, 0.0034, 6, 0.0008);
+        bLi.addConformalPlateFrames(liFrames, liHw, liThick, 6, liStand);
         addComp(bLi, "Left Iliac Wing LC3 6-Hole Plate", "Plate", "Anodized Ti-6Al-4V", 88, 10.8, 13.6);
         for (let hi = 0; hi < 6; ++hi) {
-          const k = 1 + Math.floor(hi * 8 / 5), n = liNrm[k], p = sV3Add(liPts[k], sV3Mul(n, 0.0042));
-          const pr = sProbeSurface(sL, sV3Sub(p, sV3Mul(n, 0.007)), n, 0.012);
-          const sl = Math.max(0.010, Math.min(0.016, pr.thick + 0.0020));
+          const k = 1 + Math.floor(hi * 10 / 5), up = liFrames[k].up, p = sV3Add(liFrames[k].pos, sV3Mul(up, liStand + liThick + 0.0003));
+          const ch = sMeasureFirstSolidChord(sL, p, sV3Mul(up, -1), 0.010);
+          const sl = Math.max(0.009, Math.min(0.015, ch.totalLen + 0.0004));
           const bs = new SurgMeshBuilder(mpL, 25);
-          bs.addScrew(p, sV3Mul(n, -1), sl, 0.00185, 0.0033, 0.0018, 0.0014, 0.88);
+          bs.addScrew(p, sV3Mul(up, -1), sl, 0.00185, 0.0032, 0.0016, 0.0013, 0.88);
           addComp(bs, "Left Iliac Wing Screw", "Screw", "Ti-6Al-4V", sl*1000, 3.5, 1.3);
         }
         // D. Bilateral Percutaneous S1 & S2 7.3 mm Cannulated SI Lag Screws + Washers
@@ -6715,10 +6806,11 @@
       else if (findPt("L4")) levels = ["L4"];
       if (levels.length > 0 && state.surgHardware) {
         const rodR = [], rodL = [];
-        let lastBb = null, prevBb = null, lastMp = null;
+        let lastBb = null, prevBb = null, lastMp = null, minSpinousZ = 1e9;
         for (const lv of levels) {
           const pt = findPt(lv), sol = extractPartSolid(m, pt), bb = sArrBBox(sol.posF), mp = sMakeMorphMapper(sol);
           lastMp = mp;
+          if (bb.mn[2] < minSpinousZ) minSpinousZ = bb.mn[2];
           for (let si = 0; si < 2; ++si) {
             const ps = si === 0 ? -1 : 1;
             const tgt = [bb.ctr[0] + ps*0.14*bb.span[0], bb.mn[1] + 0.54*bb.span[1], bb.mn[2] + 0.86*bb.span[2]];
@@ -6778,10 +6870,26 @@
           br.addSweptTube(rp, rp.map(() => 0.00275), 14, true, 0.96);
           addComp(br, nm, "Rod", "CoCrMo (ASTM F1537)", 95, 5.5, 18.5);
         }
-        const mr = rodR[Math.floor(rodR.length/2)], ml = rodL[Math.floor(rodL.length/2)];
-        const mid = sV3Add(sV3Mul(sV3Add(mr, ml), 0.5), [0, 0.008, -0.012]);
+        let mr, ml, rdR, rdL;
+        if (rodR.length >= 4) {
+          mr = sV3Lerp(rodR[1], rodR[2], 0.50);
+          ml = sV3Lerp(rodL[1], rodL[2], 0.50);
+          rdR = v3Norm(sV3Sub(rodR[1], rodR[2]));
+          rdL = v3Norm(sV3Sub(rodL[1], rodL[2]));
+        } else {
+          mr = sV3Lerp(rodR[0], rodR[1], 0.35);
+          ml = sV3Lerp(rodL[0], rodL[1], 0.35);
+          rdR = v3Norm(sV3Sub(rodR[0], rodR[1]));
+          rdL = v3Norm(sV3Sub(rodL[0], rodL[1]));
+        }
+        const clearZ = Math.min(Math.min(mr[2], ml[2]) - 0.008, minSpinousZ - 0.006);
+        const midR = [mr[0]*0.72 + ml[0]*0.28, mr[1], clearZ];
+        const midC = [0.5*(mr[0]+ml[0]), 0.5*(mr[1]+ml[1]), clearZ - 0.003];
+        const midL = [mr[0]*0.28 + ml[0]*0.72, ml[1], clearZ];
         const bx = new SurgMeshBuilder(lastMp, 29);
-        bx.addSweptTube([mr, sV3Lerp(mr, mid, 0.55), mid, sV3Lerp(mid, ml, 0.45), ml], [0.0038,0.0022,0.0022,0.0022,0.0038], 10, true, 0.92);
+        bx.addLathe(mr, rdR, [-0.0042,-0.0038,0.0038,0.0042], [0.0032,0.0046,0.0046,0.0032], [0.75,0.95,0.95,0.75], 14);
+        bx.addLathe(ml, rdL, [-0.0042,-0.0038,0.0038,0.0042], [0.0032,0.0046,0.0046,0.0032], [0.75,0.95,0.95,0.75], 14);
+        bx.addSweptTube([mr, midR, midC, midL, ml], [0.0028,0.0022,0.0022,0.0022,0.0028], 12, true, 0.94);
         addComp(bx, "Transverse Cross-Link Connector", "Rod", "Anodized Ti-6Al-4V", sV3Len(sV3Sub(ml,mr))*1000, 4.4, 6.8);
       }
     } else if (proc === 3) {
@@ -6821,21 +6929,21 @@
         const nOut = prC.hit ? prC.nearN : outD;
         const [tU, tV] = sOrthoBasis(nOut);
         const hx = 0.026, hy = 0.021, rc = 0.009;
-        const burrs = [[-hx+0.003, hy-0.003], [hx-0.003, hy-0.003], [0, -hy+0.002]];
+        const burrs = [[-hx + rc, hy - rc], [hx - rc, hy - rc], [0, -hy + 0.006]];
         const fCr = (x, y, z) => {
           const rx = x-cCtr[0], ry = y-cCtr[1], rz = z-cCtr[2];
           if (rx*nOut[0]+ry*nOut[1]+rz*nOut[2] < -0.026) return 0.05;
           const u = rx*tU[0]+ry*tU[1]+rz*tU[2], v = rx*tV[0]+ry*tV[1]+rz*tV[2];
           const qx = Math.abs(u)-(hx-rc), qy = Math.abs(v)-(hy-rc);
           let d = Math.hypot(Math.max(qx,0), Math.max(qy,0)) + Math.min(Math.max(qx,qy), 0) - rc;
-          for (const bh of burrs) d = Math.min(d, Math.hypot(u-bh[0], v-bh[1]) - 0.0065);
+          for (const bh of burrs) d = Math.min(d, Math.hypot(u-bh[0], v-bh[1]) - 0.0052);
           return d;
         };
         const kept = clipSolidJs(sol, fCr, nOut, false, 17, true);
         replacedParts.add(hPt.name); clippedSolids.push(kept); ++resected;
         if (state.surgHardware) {
           const bm = new SurgMeshBuilder(mp, 25);
-          const muM = hx + 0.0095, mvM = hy + 0.0095, thick = 0.0012;
+          const muM = hx + 0.0115, mvM = hy + 0.0115, thick = 0.0012;
           const projUV = (u, v) => {
             const tp = sV3Add(sV3Add(cCtr, sV3Mul(tU, u)), sV3Mul(tV, v));
             const rd = v3Norm(sV3Sub(tp, vCtr));
@@ -6944,23 +7052,27 @@
         }
       }
     } else if (proc === 6) {
-      // 6. Lateral 12-Hole 4.5 mm Femoral LCP Locking Plate + 8 Bicortical Screws
+      // 6. Lateral 12-Hole 4.5 mm Femoral LCP Locking Plate + 8 Zero-Clip Bicortical Screws
       const fPt = findPt("Femur" + sideSuf);
       if (fPt && state.surgHardware) {
         const sol = extractPartSolid(m, fPt), mp = sMakeMorphMapper(sol);
-        const ctr = sExtractCenterlineY(sol, 17, 0.25, 0.75), ld = v3Norm([sgnLat, 0, 0.14]);
+        const ctr = sExtractCenterlineY(sol, 19, 0.25, 0.75), ld = v3Norm([sgnLat, 0, 0.14]);
         const pPts = [], pNrm = [], pThk = [];
         for (const cp of ctr) {
           const pr = sProbeSurface(sol, cp, ld, 0.028);
           pPts.push(pr.nearP); pNrm.push(v3Norm(sV3Add(sV3Mul(pr.nearN, 0.45), sV3Mul(ld, 0.55)))); pThk.push(pr.thick);
         }
+        const fStand = 0.0007, fThick = 0.0046, fHw = 0.0086;
+        const fFrames = sBuildZeroClipPlateFrames([sol], pPts, pNrm, fHw, 1);
         const bp = new SurgMeshBuilder(mp, 29);
-        bp.addConformalPlate(pPts, pNrm, 0.0086, 0.0046, 12, 0.0007);
-        addComp(bp, "12-Hole 4.5 mm Broad Femoral LCP Plate", "Plate", "Anodized Ti-6Al-4V", sV3Len(sV3Sub(pPts[16],pPts[0]))*1000, 17.2, 54.0);
-        for (const [idx, k] of [1,3,5,6,10,11,13,15].entries()) {
-          const n = pNrm[k], p = sV3Add(pPts[k], sV3Mul(n, 0.0054)), sl = Math.max(0.028, Math.min(0.052, pThk[k] + 0.0068));
+        bp.addConformalPlateFrames(fFrames, fHw, fThick, 12, fStand);
+        addComp(bp, "12-Hole 4.5 mm Broad Femoral LCP Plate", "Plate", "Anodized Ti-6Al-4V", sV3Len(sV3Sub(fFrames[18].pos,fFrames[0].pos))*1000, 17.2, 54.0);
+        for (const [idx, k] of [1,3,5,7,11,13,15,17].entries()) {
+          const up = fFrames[k].up, p = sV3Add(fFrames[k].pos, sV3Mul(up, fStand + fThick + 0.0003));
+          const ch = sMeasureFirstSolidChord(sol, p, sV3Mul(up, -1), pThk[k]);
+          const sl = Math.max(0.026, Math.min(0.048, ch.totalLen + 0.0012));
           const bs = new SurgMeshBuilder(mp, 25);
-          bs.addScrew(p, sV3Mul(n, -1), sl, 0.00225, 0.0039, 0.0020, 0.0016, 0.90);
+          bs.addScrew(p, sV3Mul(up, -1), sl, 0.00225, 0.0038, 0.0018, 0.0016, 0.90);
           addComp(bs, `4.5 mm Bicortical Locking Screw #${idx+1}`, "Screw", "Ti-6Al-4V", sl*1000, 4.5, 3.1);
         }
       }
@@ -6984,42 +7096,49 @@
         }
         if (fPt) {
           const solF = extractPartSolid(m, fPt), mpF = sMakeMorphMapper(solF);
-          const fc = sExtractCenterlineY(solF, 11, 0.44, 0.80), ld = v3Norm([sgnLat, 0, -0.10]);
+          const fc = sExtractCenterlineY(solF, 13, 0.44, 0.80), ld = v3Norm([sgnLat, 0, -0.10]);
           const fp = [], fn = [], ft = [];
           for (const cp of fc) {
             const pr = sProbeSurface(solF, cp, ld, 0.012);
             fp.push(pr.nearP); fn.push(v3Norm(sV3Add(sV3Mul(pr.nearN,0.45), sV3Mul(ld,0.55)))); ft.push(pr.thick);
           }
+          const fbStand = 0.0006, fbThick = 0.0022, fbHw = 0.0046;
+          const fbFrames = sBuildZeroClipPlateFrames([solF], fp, fn, fbHw, 1);
           const bf = new SurgMeshBuilder(mpF, 29);
-          bf.addConformalPlate(fp, fn, 0.0046, 0.0022, 6, 0.0005);
+          bf.addConformalPlateFrames(fbFrames, fbHw, fbThick, 6, fbStand);
           addComp(bf, "6-Hole Fibular 1/3-Tubular Plate", "Plate", "Anodized Ti-6Al-4V", 110, 9.2, 11.5);
           for (let hi = 0; hi < 6; ++hi) {
-            const k = 1 + Math.floor(hi * 8 / 5), n = fn[k], p = sV3Add(fp[k], sV3Mul(n, 0.0028));
-            const sl = Math.max(0.014, Math.min(0.026, ft[k] + 0.0042));
+            const k = 1 + Math.floor(hi * 10 / 5), up = fbFrames[k].up, p = sV3Add(fbFrames[k].pos, sV3Mul(up, fbStand + fbThick + 0.0002));
+            const ch = sMeasureFirstSolidChord(solF, p, sV3Mul(up, -1), ft[k]);
+            const sl = Math.max(0.012, Math.min(0.024, ch.totalLen + 0.0008));
             const bs = new SurgMeshBuilder(mpF, 25);
-            bs.addScrew(p, sV3Mul(n, -1), sl, 0.00165, 0.0030, 0.0015, 0.0012, 0.88);
+            bs.addScrew(p, sV3Mul(up, -1), sl, 0.00165, 0.0029, 0.0014, 0.0012, 0.88);
             addComp(bs, `Fibular 3.5 mm Screw #${hi+1}`, "Screw", "Ti-6Al-4V", sl*1000, 3.5, 0.9);
           }
         }
       }
     } else if (proc === 8) {
-      // 8. Superior Pre-Contoured S-Curved Clavicle LCP Plate + 6 Screws
+      // 8. Superior Pre-Contoured S-Curved Clavicle LCP Plate + 6 Zero-Clip Screws
       const cPt = findPt("Clavicula" + sideSuf);
       if (cPt && state.surgHardware) {
         const sol = extractPartSolid(m, cPt), mp = sMakeMorphMapper(sol);
-        const ctr = sExtractCenterlineX(sol, 13, 0.16, 0.84, !state.surgRight), sd = v3Norm([0, 1, 0.08]);
+        const ctr = sExtractCenterlineX(sol, 15, 0.16, 0.84, !state.surgRight), sd = v3Norm([0, 1, 0.08]);
         const cp = [], cn = [], ct = [];
         for (const pt of ctr) {
           const pr = sProbeSurface(sol, pt, sd, 0.013);
           cp.push(pr.nearP); cn.push(v3Norm(sV3Add(sV3Mul(pr.nearN,0.40), sV3Mul(sd,0.60)))); ct.push(pr.thick);
         }
+        const cStand = 0.0006, cThick = 0.0028, cHw = 0.0052;
+        const cFrames = sBuildZeroClipPlateFrames([sol], cp, cn, cHw, 2);
         const bp = new SurgMeshBuilder(mp, 29);
-        bp.addConformalPlate(cp, cn, 0.0052, 0.0028, 7, 0.0005);
+        bp.addConformalPlateFrames(cFrames, cHw, cThick, 7, cStand);
         addComp(bp, "Superior S-Curved 7-Hole Clavicle LCP Plate", "Plate", "Anodized Ti-6Al-4V", 98, 10.4, 12.2);
-        for (const [hi, k] of [1, 3, 4, 8, 9, 11].entries()) {
-          const n = cn[k], p = sV3Add(cp[k], sV3Mul(n, 0.0035)), sl = Math.max(0.014, Math.min(0.026, ct[k] + 0.0048));
+        for (const [hi, k] of [1, 3, 5, 9, 11, 13].entries()) {
+          const up = cFrames[k].up, p = sV3Add(cFrames[k].pos, sV3Mul(up, cStand + cThick + 0.0002));
+          const ch = sMeasureFirstSolidChord(sol, p, sV3Mul(up, -1), ct[k]);
+          const sl = Math.max(0.011, Math.min(0.022, ch.totalLen + 0.0004));
           const bs = new SurgMeshBuilder(mp, 25);
-          bs.addScrew(p, sV3Mul(n, -1), sl, 0.00175, 0.0031, 0.0016, 0.0012, 0.88);
+          bs.addScrew(p, sV3Mul(up, -1), sl, 0.00175, 0.0030, 0.0015, 0.0012, 0.88);
           addComp(bs, `Clavicle 3.5 mm Locking Screw #${hi+1}`, "Screw", "Ti-6Al-4V", sl*1000, 3.5, 1.0);
         }
       }
@@ -7048,16 +7167,23 @@
           bcm.addSweptTube(stemPts, stemPts.map((_, i) => 0.0062 + 0.0052*(i/(stemPts.length-1))), 12, true, 0.85);
           addComp(bcm, "BaSO4 Radiopaque PMMA Cement Mantle", "Cement", "PMMA (~1600 HU)", 135, 22.0, 26.0);
           const pelPt = findPt("Pelvis" + sideSuf);
-          const mpCup = pelPt ? sMakeMorphMapper(extractPartSolid(m, pelPt)) : mp;
+          const solPel = pelPt ? extractPartSolid(m, pelPt) : null;
+          const mpCup = solPel ? sMakeMorphMapper(solPel) : mp;
           const bcup = new SurgMeshBuilder(mpCup, 25);
           bcup.addCup(headCtr, v3Norm([sgnLat*0.68, -0.68, 0.27]), 0.0172, 0.0235, 10, 20);
           addComp(bcup, "Porous Ti-6Al-4V Acetabular Cup (47 mm)", "Prosthesis", "Porous Ti-6Al-4V", 23.5, 47.0, 52.0);
+          const safeDirs = [v3Norm([-sgnLat*0.10, 0.90, -0.42]), v3Norm([-sgnLat*0.04, 0.83, -0.55])];
           for (let k = 0; k < 2; ++k) {
-            const sd = v3Norm([-sgnLat*(0.35 + 0.12*k), 0.86, k===0 ? -0.22 : 0.08]);
+            const sd = safeDirs[k];
             const bp = sV3Add(headCtr, sV3Mul(sd, 0.0175));
+            let sl = 0.025;
+            if (solPel) {
+              const ch = sMeasureFirstSolidChord(solPel, bp, sd, 0.024);
+              if (ch.hit) sl = Math.max(0.016, Math.min(0.028, ch.totalLen - 0.0035));
+            }
             const bs = new SurgMeshBuilder(mpCup, 29);
-            bs.addScrew(bp, sd, 0.032, 0.00325, 0.0048, 0.0022, 0.0024, 0.84);
-            addComp(bs, `Acetabular Dome Screw #${k+1}`, "Screw", "Anodized Ti (6.5mm)", 32, 6.5, 4.4);
+            bs.addScrew(bp, sd, sl, 0.00325, 0.0048, 0.0022, 0.0024, 0.84);
+            addComp(bs, `Acetabular Dome Screw #${k+1}`, "Screw", "Anodized Ti (6.5mm Safe-Quad)", sl*1000, 6.5, 4.4);
           }
         }
       }
@@ -7102,20 +7228,25 @@
         if (state.surgHardware) {
           const hub = [bb.ctr[0] - sgnLat*0.35*bb.span[0], bb.ctr[1], bb.ctr[2]];
           const sp = [], sn = [];
-          for (let i = 0; i < 13; ++i) {
-            const ap = sV3Add(cCtr, sV3Mul(cTang, -0.056 + 0.112*(i/12)));
+          for (let i = 0; i < 15; ++i) {
+            const ap = sV3Add(cCtr, sV3Mul(cTang, -0.066 + 0.132*(i/14)));
             const od = v3Norm([ap[0]-hub[0], 0.06*(ap[1]-hub[1]), ap[2]-hub[2]]);
             const pr = sProbeSurface(sol, sV3Sub(ap, sV3Mul(od, 0.014)), od, 0.008);
             sp.push(pr.nearP); sn.push(v3Norm(sV3Add(sV3Mul(pr.nearN,0.5), sV3Mul(od,0.5))));
           }
+          const rStand = 0.0007, rThick = 0.0018, rHw = 0.0042;
+          const rFrames = sBuildZeroClipPlateFrames([sol], sp, sn, rHw, 2);
           const bp = new SurgMeshBuilder(mp, 29);
-          bp.addConformalPlate(sp, sn, 0.0044, 0.0018, 8, 0.0005);
-          addComp(bp, "MatrixRIB Titanium Bridging Splint", "Plate", "Anodized Ti-6Al-4V", 112, 8.8, 7.6);
-          for (const [hi, k] of [0, 1, 2, 10, 11, 12].entries()) {
-            const n = sn[k], p = sV3Add(sp[k], sV3Mul(n, 0.0024));
+          bp.addConformalPlateFrames(rFrames, rHw, rThick, 8, rStand);
+          addComp(bp, "MatrixRIB Titanium Bridging Splint", "Plate", "Anodized Ti-6Al-4V", 132, 8.4, 8.4);
+          for (const [hi, k] of [1, 2, 3, 11, 12, 13].entries()) {
+            const up = rFrames[k].up, p = sV3Add(rFrames[k].pos, sV3Mul(up, rStand + rThick + 0.0002));
+            const stubSol = hi < 3 ? pStub : aStub;
+            const ch = sMeasureFirstSolidChord(stubSol, p, sV3Mul(up, -1), 0.0052);
+            const sl = Math.max(0.0046, Math.min(0.0072, ch.totalLen - 0.0006));
             const bs = new SurgMeshBuilder(mp, 25);
-            bs.addScrew(p, sV3Mul(n, -1), 0.0115, 0.00145, 0.0025, 0.0012, 0.0010, 0.88, false, 10);
-            addComp(bs, `Rib Locking Screw #${hi+1}`, "Screw", "Ti-6Al-4V (2.9mm)", 11.5, 2.9, 0.5);
+            bs.addScrew(p, sV3Mul(up, -1), sl, 0.00145, 0.0024, 0.0011, 0.0010, 0.88, false, 10);
+            addComp(bs, `Rib Locking Screw #${hi+1}`, "Screw", "Ti-6Al-4V (2.9mm Flush)", sl*1000, 2.9, 0.5);
           }
         }
       }
@@ -8465,7 +8596,7 @@
 
   async function init() {
     try {
-      const vq = "?v=40";
+      const vq = "?v=41";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

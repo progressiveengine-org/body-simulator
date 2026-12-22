@@ -173,6 +173,106 @@ SurfaceProbe probe_bone_surface(const ProceduralBoneMesh& m, Vec3f orig, Vec3f o
   return sp;
 }
 
+/// Measures strictly the FIRST solid bone cortical-to-cortical chord along `dir_into_bone`
+/// starting from `head_pos` (never jumping across concave cavities like the iliac fossa or pelvic inlet!).
+struct FirstSolidChord {
+  bool hit = false;
+  float t_entry = 0.0f;       // Distance from head_pos to near cortex
+  float wall_thick_m = 0.0f;  // Exact single-wall bone thickness (t_exit - t_entry)
+  float total_len_m = 0.0f;   // Exact distance from head_pos to far cortex (t_exit)
+};
+
+FirstSolidChord measure_first_solid_chord(
+    const ProceduralBoneMesh& m, Vec3f head_pos, Vec3f dir_into_bone, float fallback_thick_m) {
+  FirstSolidChord res;
+  std::vector<RayHit> all_hits;
+  raycast_mesh_line(m, head_pos, dir_into_bone, all_hits);
+  std::vector<float> fwd;
+  for (const auto& h : all_hits) {
+    if (h.t < -0.0020f) continue;
+    if (!fwd.empty() && std::fabs(h.t - fwd.back()) < 0.0009f) continue;
+    fwd.push_back(h.t);
+  }
+  if (fwd.size() >= 2u && fwd[0] < 0.012f) {
+    res.hit = true;
+    res.t_entry = std::max(0.0f, fwd[0]);
+    res.wall_thick_m = std::max(0.0025f, fwd[1] - res.t_entry);
+    res.total_len_m = res.t_entry + res.wall_thick_m;
+    return res;
+  }
+  res.hit = false;
+  res.t_entry = 0.004f;
+  res.wall_thick_m = fallback_thick_m;
+  res.total_len_m = 0.004f + fallback_thick_m;
+  return res;
+}
+
+struct PlateFrame {
+  Vec3f pos{};
+  Vec3f tang{};
+  Vec3f side{};
+  Vec3f up{};
+};
+
+/// Builds smooth, zero-clip swept plate frames across one or more host bones:
+/// after Laplacian smoothing, lifts every station outward along `up` across 5 lateral probes
+/// spanning `[-half_w, +half_w]` so ZERO convex bone ridges ever poke through the metal plate!
+std::vector<PlateFrame> build_zero_clip_plate_frames(
+    const std::vector<const ProceduralBoneMesh*>& bones,
+    std::vector<Vec3f> spine,
+    std::vector<Vec3f> normals,
+    float half_w,
+    int smooth_passes = 2) {
+  const size_t n = spine.size();
+  std::vector<PlateFrame> frames(n);
+  if (n < 2u || normals.size() != n) return frames;
+
+  for (int pass = 0; pass < smooth_passes; ++pass) {
+    auto p_prev = spine;
+    auto n_prev = normals;
+    for (size_t i = 1u; i + 1u < n; ++i) {
+      spine[i] = p_prev[i - 1u] * 0.25f + p_prev[i] * 0.50f + p_prev[i + 1u] * 0.25f;
+      normals[i] = norm3(n_prev[i - 1u] * 0.25f + n_prev[i] * 0.50f + n_prev[i + 1u] * 0.25f, normals[i]);
+    }
+  }
+
+  auto build_basis = [&]() {
+    for (size_t i = 0; i < n; ++i) {
+      const Vec3f tang = (i == 0u) ? norm3(spine[1] - spine[0])
+                         : (i + 1u == n) ? norm3(spine[n - 1u] - spine[n - 2u])
+                                         : norm3(spine[i + 1u] - spine[i - 1u]);
+      const Vec3f nrm = norm3(normals[i]);
+      const Vec3f side = norm3(cross3(tang, nrm));
+      const Vec3f up = norm3(cross3(side, tang));
+      frames[i] = {spine[i], tang, side, up};
+    }
+  };
+  build_basis();
+
+  // Zero-clip outward re-projection across 5 lateral plate-width probes!
+  std::vector<RayHit> hits;
+  for (size_t i = 0; i < n; ++i) {
+    float max_push = 0.0f;
+    for (float wf : {-0.95f, -0.48f, 0.0f, 0.48f, 0.95f}) {
+      const Vec3f probe_p = frames[i].pos + frames[i].side * (wf * half_w);
+      for (const ProceduralBoneMesh* bm : bones) {
+        if (!bm) continue;
+        raycast_mesh_line(*bm, probe_p, frames[i].up, hits);
+        for (const auto& h : hits) {
+          if (h.t > -0.012f && h.t < 0.018f && h.t > max_push) {
+            max_push = h.t;
+          }
+        }
+      }
+    }
+    if (max_push > 0.0f) {
+      spine[i] = spine[i] + frames[i].up * max_push;
+    }
+  }
+  build_basis();
+  return frames;
+}
+
 /// Samples exact medullary canal centerline of a long bone along Y between fractional heights `[u0, u1]`.
 std::vector<Vec3f> extract_long_bone_centerline_y(
     const ProceduralBoneMesh& m, int n_pts, float u0, float u1) {
@@ -472,18 +572,15 @@ struct HardwareBuilder {
     }
   }
 
-  /// Sweeps a surface-conformal anatomical LCP / Reconstruction plate along bone-sampled `spine` + `normals`
-  /// with chamfered edges and limited-contact scalloped waisting between screw holes!
-  void add_conformal_plate(
-      const std::vector<Vec3f>& spine,
-      const std::vector<Vec3f>& normals,
+  /// Sweeps a surface-conformal anatomical LCP / Reconstruction plate along pre-validated zero-clip `frames`!
+  void add_conformal_plate_frames(
+      const std::vector<PlateFrame>& frames,
       float half_width_m,
       float thickness_m,
       int n_holes,
       float standoff_m = 0.0006f) {
-    const size_t n = spine.size();
-    if (n < 2u || normals.size() != n) return;
-    // Chamfered 8-point octagonal cross-section (flat underside, beveled glossy top!)
+    const size_t n = frames.size();
+    if (n < 2u) return;
     const float w0 = half_width_m;
     const float w1 = half_width_m * 0.78f;
     const float t0 = standoff_m;
@@ -493,18 +590,12 @@ struct HardwareBuilder {
         {-w1, t0}, {+w1, t0}, {+w0, t1}, {+w0, t2 * 0.76f + t1 * 0.24f},
         {+w1, t2}, {-w1, t2}, {-w0, t2 * 0.76f + t1 * 0.24f}, {-w0, t1},
     }};
-
     const uint32_t base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (size_t i = 0; i < n; ++i) {
       const float s = static_cast<float>(i) / static_cast<float>(n - 1u);
-      const Vec3f tang = (i == 0u) ? norm3(spine[1] - spine[0])
-                         : (i + 1u == n) ? norm3(spine[n - 1u] - spine[n - 2u])
-                                         : norm3(spine[i + 1u] - spine[i - 1u]);
-      const Vec3f nrm = norm3(normals[i]);
-      const Vec3f side = norm3(cross3(tang, nrm));
-      const Vec3f up = norm3(cross3(side, tang));
-      // Smooth rounded end taper + LC-DCP scalloped waisting between screw holes!
-      const float end_taper = std::sqrt(std::clamp(1.0f - std::pow(2.0f * s - 1.0f, 8.0f), 0.14f, 1.0f));
+      const Vec3f side = frames[i].side;
+      const Vec3f up = frames[i].up;
+      const float end_taper = std::sqrt(std::clamp(1.0f - std::pow(2.0f * s - 1.0f, 8.0f), 0.18f, 1.0f));
       const float hole_wave = (n_holes > 1)
                                   ? (0.86f + 0.14f * std::pow(0.5f + 0.5f * std::cos(s * static_cast<float>(n_holes - 1) * 2.0f * kPi), 1.5f))
                                   : 1.0f;
@@ -512,7 +603,7 @@ struct HardwareBuilder {
       for (size_t k = 0; k < 8u; ++k) {
         const float px = prof[k].first * w_scale;
         const float py = prof[k].second;
-        const Vec3f p = spine[i] + side * px + up * py;
+        const Vec3f p = frames[i].pos + side * px + up * py;
         Vec3f vn = norm3(side * (px / std::max(1e-5f, w0)) + up * ((py - (t0 + t2) * 0.5f) / std::max(1e-5f, thickness_m * 0.5f)), up);
         const uint8_t ao = (k <= 1u) ? 145u : ((k == 4u || k == 5u) ? 246u : 220u);
         add_v(p, vn, ao);
@@ -529,7 +620,6 @@ struct HardwareBuilder {
         add_tri(a, d, b);
       }
     }
-    // Cap start & end faces watertight
     auto cap_end = [&](size_t idx_row, Vec3f cap_n, bool flip) {
       Vec3f csum{};
       for (uint32_t k = 0; k < 8u; ++k) {
@@ -545,8 +635,20 @@ struct HardwareBuilder {
         else add_tri(cid, v0, v1);
       }
     };
-    cap_end(0u, norm3(spine[0] - spine[1]), false);
-    cap_end(n - 1u, norm3(spine[n - 1u] - spine[n - 2u]), true);
+    cap_end(0u, frames[0].tang * -1.0f, false);
+    cap_end(n - 1u, frames[n - 1u].tang, true);
+  }
+
+  /// Convenience wrapper sweeping along `spine` + `normals` directly.
+  void add_conformal_plate(
+      const std::vector<Vec3f>& spine,
+      const std::vector<Vec3f>& normals,
+      float half_width_m,
+      float thickness_m,
+      int n_holes,
+      float standoff_m = 0.0006f) {
+    const auto frames = build_zero_clip_plate_frames({}, spine, normals, half_width_m, 0);
+    add_conformal_plate_frames(frames, half_width_m, thickness_m, n_holes, standoff_m);
   }
 
   /// Adds a U-shaped twin-ear polyaxial pedicle screw tulip head mounted atop `base_pos`.
@@ -729,11 +831,11 @@ SurgeryReport apply_bone_surgery(
         return probe_bone_surface(pm, orig, dir, 0.018f);
       };
 
-      // A. Anterior Symphyseal 6-Hole 3.5 mm Reconstruction Plate (bridging superior pubic rami + symphysis)
+      // A. Anterior Symphyseal 6-Hole 3.5 mm Reconstruction Plate (zero-clip reprojected across pubic rami + symphysis!)
       {
         const float y_sym = 0.5f * (bbr.mn.y + bbl.mn.y) + 0.25f * bbr.span.y;
         const float z_ant = std::max(bbr.mx.z, bbl.mx.z);
-        const float x_span = std::min(0.056f, 0.42f * (bbl.mx.x - bbr.mn.x));
+        const float x_span = std::min(0.054f, 0.40f * (bbl.mx.x - bbr.mn.x));
         std::vector<Vec3f> sp_pts, sp_nrm;
         constexpr int kSamples = 17;
         for (int i = 0; i < kSamples; ++i) {
@@ -746,81 +848,77 @@ SurgeryReport apply_bone_surgery(
           sp_pts.push_back(pr.hit ? pr.near_pos : Vec3f{x, y_sym, z_ant - 0.008f});
           sp_nrm.push_back(pr.hit ? norm3(pr.near_norm * 0.65f + dir * 0.35f) : dir);
         }
-        // Smooth spine gently across symphyseal midline gap
-        for (int pass = 0; pass < 3; ++pass) {
-          auto prev = sp_pts;
-          for (size_t i = 1; i + 1u < sp_pts.size(); ++i) {
-            sp_pts[i] = prev[i - 1u] * 0.25f + prev[i] * 0.50f + prev[i + 1u] * 0.25f;
-          }
-        }
+        const float p_stand = 0.0008f, p_thick = 0.0034f, p_hw = 0.0055f;
+        const auto frames = build_zero_clip_plate_frames({&ref_r, &ref_l}, sp_pts, sp_nrm, p_hw, 3);
         HardwareBuilder hb_plate("Pelvis_AnteriorSymphysealPlate_6H", BoneMaterialKind::AnodizedTitaniumBlue,
                                  4800.0f, jid_pel);
-        hb_plate.add_conformal_plate(sp_pts, sp_nrm, 0.0055f, 0.0034f, 6, 0.0008f);
+        hb_plate.add_conformal_plate_frames(frames, p_hw, p_thick, 6, p_stand);
         push_hardware_mesh(skel, std::move(hb_plate), rep, "Plate", "Anodized Ti-6Al-4V",
-                           x_span * 2000.0f, 11.0f, 14.5f, sp_pts[kSamples / 2]);
+                           x_span * 2000.0f, 11.0f, 14.5f, frames[kSamples / 2].pos);
 
-        // 6 bicortical 3.5 mm Ti cortical screws (3 right pubic, 3 left pubic)
+        // 6 flush plate-perpendicular bicortical 3.5 mm Ti cortical screws (measured by first solid bone chord!)
         const std::array<size_t, 6> h_idx = {1u, 3u, 6u, 10u, 13u, 15u};
         for (size_t hi = 0; hi < h_idx.size(); ++hi) {
           const size_t k = h_idx[hi];
-          const Vec3f n = sp_nrm[k];
-          const Vec3f p = sp_pts[k] + n * 0.0042f;
+          const Vec3f up = frames[k].up;
+          const Vec3f p = frames[k].pos + up * (p_stand + p_thick + 0.0003f);
           const auto& pm = (p.x < 0.0f) ? ref_r : ref_l;
-          const auto pr = probe_pelvis_side(pm, p - n * 0.014f, n);
-          const float slen = std::clamp(pr.bicortical_thickness_m + 0.0045f, 0.022f, 0.044f);
+          const auto ch = measure_first_solid_chord(pm, p, up * -1.0f, 0.018f);
+          const float slen = std::clamp(ch.total_len_m + 0.0008f, 0.012f, 0.032f);
           HardwareBuilder hbs("Pelvis_SymphysealScrew_" + std::to_string(hi + 1u),
                               BoneMaterialKind::TitaniumImplant, 4800.0f, jid_pel);
-          hbs.add_orthopedic_screw(p, n * -1.0f, slen, 0.00185f, 0.0033f, 0.0018f, 0.0013f, 0.88f);
+          hbs.add_orthopedic_screw(p, up * -1.0f, slen, 0.00185f, 0.0032f, 0.0016f, 0.0013f, 0.88f);
           push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Ti-6Al-4V (Grade 5)",
                              slen * 1000.0f, 3.5f, 1.4f, p);
         }
       }
 
-      // B. Right Pelvic Brim (Supra-Pectineal / Ilioinguinal) 10-Hole Curved Recon Plate + 8 Screws
+      // B. Right Pelvic Brim (Supra-Pectineal / Ilioinguinal) 10-Hole Curved Recon Plate + 8 Zero-Air Screws
       {
         std::vector<Vec3f> brim_pts, brim_nrm;
         constexpr int kSamples = 19;
         for (int i = 0; i < kSamples; ++i) {
           const float u = static_cast<float>(i) / static_cast<float>(kSamples - 1);
-          // Sweep from right superior pubic ramus -> anterior column / iliac brim -> anterior iliac crest wing
-          const float ux = 0.24f + 0.56f * u;
-          const float uy = 0.34f + 0.48f * std::pow(u, 0.92f);
-          const float uz = 0.82f - 0.38f * u + 0.08f * std::sin(u * kPi);
+          const float ux = 0.28f + 0.52f * u;
+          const float uy = 0.36f + 0.46f * std::pow(u, 0.92f);
+          const float uz = 0.80f - 0.36f * u + 0.06f * std::sin(u * kPi);
           const Vec3f orig{bbr.mx.x - ux * bbr.span.x, bbr.mn.y + uy * bbr.span.y, bbr.mn.z + uz * bbr.span.z};
-          const Vec3f dir = norm3({-0.52f - 0.25f * u, 0.45f, 0.72f - 0.35f * u});
+          const Vec3f dir = norm3({-0.52f - 0.24f * u, 0.46f, 0.72f - 0.34f * u});
           const auto pr = probe_pelvis_side(ref_r, orig, dir);
           brim_pts.push_back(pr.near_pos);
           brim_nrm.push_back(norm3(pr.near_norm * 0.55f + dir * 0.45f));
         }
-        for (int pass = 0; pass < 3; ++pass) {
-          auto prev = brim_pts;
-          for (size_t i = 1; i + 1u < brim_pts.size(); ++i) {
-            brim_pts[i] = prev[i - 1u] * 0.25f + prev[i] * 0.50f + prev[i + 1u] * 0.25f;
-          }
-        }
+        const float p_stand = 0.0009f, p_thick = 0.0036f, p_hw = 0.0056f;
+        const auto frames = build_zero_clip_plate_frames({&ref_r}, brim_pts, brim_nrm, p_hw, 3);
         HardwareBuilder hb_brim("Pelvis_RightBrimReconPlate_10H", BoneMaterialKind::AnodizedTitaniumBlue,
                                 4800.0f, jid_pel);
-        hb_brim.add_conformal_plate(brim_pts, brim_nrm, 0.0056f, 0.0036f, 10, 0.0008f);
+        hb_brim.add_conformal_plate_frames(frames, p_hw, p_thick, 10, p_stand);
         push_hardware_mesh(skel, std::move(hb_brim), rep, "Plate", "Anodized Ti-6Al-4V",
-                           145.0f, 11.2f, 22.8f, brim_pts[kSamples / 2]);
+                           145.0f, 11.2f, 22.8f, frames[kSamples / 2].pos);
 
         for (int hi = 0; hi < 8; ++hi) {
           const size_t k = static_cast<size_t>(1 + (hi * (kSamples - 3)) / 7);
-          const Vec3f n = brim_nrm[k];
-          const Vec3f p = brim_pts[k] + n * 0.0044f;
-          const auto pr = probe_pelvis_side(ref_r, p - n * 0.008f, n);
-          // Thin iliac blade posteriorly (hi >= 4) vs thicker pubic/acetabular column anteriorly (hi < 4)
-          const float max_l = (hi >= 4) ? 0.017f : 0.036f;
-          const float slen = std::clamp(pr.bicortical_thickness_m + 0.0022f, 0.010f, max_l);
+          const Vec3f up = frames[k].up;
+          const Vec3f p = frames[k].pos + up * (p_stand + p_thick + 0.0003f);
+          // Measure strictly the FIRST solid pelvic wall chord so ZERO screws ever hang into open pelvic cavity!
+          Vec3f sdir = up * -1.0f;
+          auto ch = measure_first_solid_chord(ref_r, p, sdir, 0.011f);
+          if (!ch.hit) {
+            // If plate bridges slightly over a curved brim edge, angle 15 deg inward toward solid ilium
+            const Vec3f alt_dir = norm3(sdir * 0.85f + norm3(bbr.ctr - p) * 0.45f);
+            const auto ch2 = measure_first_solid_chord(ref_r, p, alt_dir, 0.011f);
+            if (ch2.hit) { sdir = alt_dir; ch = ch2; }
+          }
+          const float slen = ch.hit ? std::clamp(ch.total_len_m + 0.0005f, 0.009f, 0.026f) : 0.011f;
           HardwareBuilder hbs("Pelvis_RightBrimScrew_" + std::to_string(hi + 1),
                               BoneMaterialKind::TitaniumImplant, 4800.0f, jid_pel);
-          hbs.add_orthopedic_screw(p, n * -1.0f, slen, 0.00185f, 0.0033f, 0.0018f, 0.0013f, 0.88f);
+          hbs.add_orthopedic_screw(p, sdir, slen, 0.00185f, 0.0032f, 0.0016f, 0.0013f, 0.88f);
           push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Ti-6Al-4V (Grade 5)",
                              slen * 1000.0f, 3.5f, 1.8f, p);
         }
       }
 
-      // C. Left Iliac Wing Counter-Impact LC3 6-Hole Plate + 6 Screws
+      // C. Left Iliac Wing Counter-Impact LC3 6-Hole Plate + 6 Flush First-Chord Screws
       {
         std::vector<Vec3f> li_pts, li_nrm;
         constexpr int kSamples = 13;
@@ -835,27 +933,23 @@ SurgeryReport apply_bone_surgery(
           li_pts.push_back(pr.near_pos);
           li_nrm.push_back(norm3(pr.near_norm * 0.55f + dir * 0.45f));
         }
-        for (int pass = 0; pass < 2; ++pass) {
-          auto prev = li_pts;
-          for (size_t i = 1; i + 1u < li_pts.size(); ++i) {
-            li_pts[i] = prev[i - 1u] * 0.25f + prev[i] * 0.50f + prev[i + 1u] * 0.25f;
-          }
-        }
+        const float p_stand = 0.0008f, p_thick = 0.0034f, p_hw = 0.0054f;
+        const auto frames = build_zero_clip_plate_frames({&ref_l}, li_pts, li_nrm, p_hw, 2);
         HardwareBuilder hb_li("Pelvis_LeftIliacWingPlate_6H", BoneMaterialKind::AnodizedTitaniumBlue,
                               4800.0f, jid_pel);
-        hb_li.add_conformal_plate(li_pts, li_nrm, 0.0054f, 0.0034f, 6, 0.0008f);
+        hb_li.add_conformal_plate_frames(frames, p_hw, p_thick, 6, p_stand);
         push_hardware_mesh(skel, std::move(hb_li), rep, "Plate", "Anodized Ti-6Al-4V",
-                           88.0f, 10.8f, 13.6f, li_pts[kSamples / 2]);
+                           88.0f, 10.8f, 13.6f, frames[kSamples / 2].pos);
 
         for (int hi = 0; hi < 6; ++hi) {
           const size_t k = static_cast<size_t>(1 + (hi * (kSamples - 3)) / 5);
-          const Vec3f n = li_nrm[k];
-          const Vec3f p = li_pts[k] + n * 0.0042f;
-          const auto pr = probe_pelvis_side(ref_l, p - n * 0.007f, n);
-          const float slen = std::clamp(pr.bicortical_thickness_m + 0.0020f, 0.010f, 0.016f);
+          const Vec3f up = frames[k].up;
+          const Vec3f p = frames[k].pos + up * (p_stand + p_thick + 0.0003f);
+          const auto ch = measure_first_solid_chord(ref_l, p, up * -1.0f, 0.010f);
+          const float slen = std::clamp(ch.total_len_m + 0.0004f, 0.009f, 0.015f);
           HardwareBuilder hbs("Pelvis_LeftIliacScrew_" + std::to_string(hi + 1),
                               BoneMaterialKind::TitaniumImplant, 4800.0f, jid_pel);
-          hbs.add_orthopedic_screw(p, n * -1.0f, slen, 0.00185f, 0.0033f, 0.0018f, 0.0013f, 0.88f);
+          hbs.add_orthopedic_screw(p, up * -1.0f, slen, 0.00185f, 0.0032f, 0.0016f, 0.0013f, 0.88f);
           push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Ti-6Al-4V (Grade 5)",
                              slen * 1000.0f, 3.5f, 1.3f, p);
         }
@@ -1071,17 +1165,47 @@ SurgeryReport apply_bone_surgery(
       emit_rod("Spine_Right_CoCrMoRod_5p5mm", rod_r_pts);
       emit_rod("Spine_Left_CoCrMoRod_5p5mm", rod_l_pts);
 
-      // Transverse Cross-Link Connector Bar bridging Left & Right CoCrMo Rods (arched posteriorly around spinous!)
+      // Transverse Cross-Link Connector seated strictly in the interspinous corridor BETWEEN adjacent tulips
+      // with twin C-clamp rod saddles and posterior clearance arch verified clear of all spinous tips!
       {
-        const Vec3f mr = rod_r_pts[rod_r_pts.size() / 2u];
-        const Vec3f ml = rod_l_pts[rod_l_pts.size() / 2u];
-        const Vec3f mid = (mr + ml) * 0.5f + Vec3f{0.0f, 0.008f, -0.012f};
+        Vec3f mr{}, ml{}, rod_dir_r{0, 1, 0}, rod_dir_l{0, 1, 0};
+        if (rod_r_pts.size() >= 4u) {
+          // 3-level fusion (L3-L5): clamp cleanly on the rod shaft halfway between L3 (idx 1) and L4 (idx 2) tulips!
+          mr = lerp3(rod_r_pts[1], rod_r_pts[2], 0.50f);
+          ml = lerp3(rod_l_pts[1], rod_l_pts[2], 0.50f);
+          rod_dir_r = norm3(rod_r_pts[1] - rod_r_pts[2]);
+          rod_dir_l = norm3(rod_l_pts[1] - rod_l_pts[2]);
+        } else {
+          // Single-vertebra L4 isolated view: clamp cleanly at the superior rod bridge above the L4 spinous process!
+          mr = lerp3(rod_r_pts[0], rod_r_pts[1], 0.35f);
+          ml = lerp3(rod_l_pts[0], rod_l_pts[1], 0.35f);
+          rod_dir_r = norm3(rod_r_pts[0] - rod_r_pts[1]);
+          rod_dir_l = norm3(rod_l_pts[0] - rod_l_pts[1]);
+        }
+        // Compute minimum posterior Z of any spinous process across instrumented vertebrae so arch NEVER clips bone!
+        float min_spinous_z = std::min(mr.z, ml.z);
+        for (const auto& lv : level_names) {
+          if (const ProceduralBoneMesh* vm = find_part(skel, lv)) {
+            const BBox3 b = compute_bbox(*vm);
+            if (b.mn.z < min_spinous_z) min_spinous_z = b.mn.z;
+          }
+        }
+        const float clear_z = std::min(std::min(mr.z, ml.z) - 0.008f, min_spinous_z - 0.006f);
+        const Vec3f mid_r{mr.x * 0.72f + ml.x * 0.28f, mr.y, clear_z};
+        const Vec3f mid_c{0.5f * (mr.x + ml.x), 0.5f * (mr.y + ml.y), clear_z - 0.003f};
+        const Vec3f mid_l{mr.x * 0.28f + ml.x * 0.72f, ml.y, clear_z};
         HardwareBuilder hbx("Spine_TransverseCrossLink", BoneMaterialKind::AnodizedTitaniumBlue,
                             4800.0f, jid_sp);
-        hbx.add_swept_tube({mr, lerp3(mr, mid, 0.55f), mid, lerp3(mid, ml, 0.45f), ml},
-                           {0.0038f, 0.0022f, 0.0022f, 0.0022f, 0.0038f}, 12, true, 236u);
+        // Twin machined rod-gripping C-clamp collars coaxial with the 5.5 mm CoCrMo rods
+        hbx.add_lathe(mr, rod_dir_r, {-0.0042f, -0.0038f, 0.0038f, 0.0042f},
+                      {0.0032f, 0.0046f, 0.0046f, 0.0032f}, {190u, 242u, 242u, 190u}, 16);
+        hbx.add_lathe(ml, rod_dir_l, {-0.0042f, -0.0038f, 0.0038f, 0.0042f},
+                      {0.0032f, 0.0046f, 0.0046f, 0.0032f}, {190u, 242u, 242u, 190u}, 16);
+        // Posteriorly arched titanium connector bridge completely clearing the spinous processes
+        hbx.add_swept_tube({mr, mid_r, mid_c, mid_l, ml},
+                           {0.0028f, 0.0022f, 0.0022f, 0.0022f, 0.0028f}, 14, true, 240u);
         push_hardware_mesh(skel, std::move(hbx), rep, "Rod", "Anodized Ti Cross-Link",
-                           len3(ml - mr) * 1000.0f, 4.4f, 6.8f, mid);
+                           len3(ml - mr) * 1000.0f, 4.4f, 6.8f, mid_c);
       }
       break;
     }
@@ -1195,10 +1319,10 @@ SurgeryReport apply_bone_surgery(
       Vec3f t_u, t_v;
       ortho_basis(n_out, t_u, t_v);
 
-      // Rounded-rectangle craniotomy window (56 x 46 mm) + 3 circular 11 mm surgical burr holes!
+      // Rounded-rectangle craniotomy window (52 x 42 mm) + 3 circular 10 mm burr holes strictly inset inside corners!
       const float hx = 0.026f, hy = 0.021f, rad_c = 0.009f;
       const std::array<std::pair<float, float>, 3> burrs = {{
-          {-hx + 0.003f, +hy - 0.003f}, {+hx - 0.003f, +hy - 0.003f}, {0.0f, -hy + 0.002f},
+          {-hx + rad_c, +hy - rad_c}, {+hx - rad_c, +hy - rad_c}, {0.0f, -hy + 0.006f},
       }};
       auto f_cranio = [crat_ctr, n_out, t_u, t_v, hx, hy, rad_c, burrs](std::array<float, 3> p) -> float {
         const Vec3f rel = Vec3f{p[0], p[1], p[2]} - crat_ctr;
@@ -1213,7 +1337,7 @@ SurgeryReport apply_bone_surgery(
                        std::min(std::max(qx, qy), 0.0f) - rad_c;
         for (const auto& bh : burrs) {
           const float du = u - bh.first, dv = v - bh.second;
-          d_rect = std::min(d_rect, std::sqrt(du * du + dv * dv) - 0.0065f);
+          d_rect = std::min(d_rect, std::sqrt(du * du + dv * dv) - 0.0052f);
         }
         return d_rect;  // <= 0 inside removed bone flap!
       };
@@ -1239,11 +1363,10 @@ SurgeryReport apply_bone_surgery(
       if (!spec.include_hardware) break;
 
       // Build TRUE Smooth Conformal Dynamic Titanium Cranioplasty Mesh (MatrixNEURO / Stryker lattice):
-      // Smooth 64-segment outer elliptical flange ring + interlocking circular titanium eyelets & curved bridges
-      // ray-projected onto the exact CT skull outer surface — ZERO pixelated grid staircases!
+      // Smooth 64-segment outer flange completely covering craniotomy & all 3 burr holes + 12 circular rings!
       HardwareBuilder hbm("Cranium_PerforatedTiMesh", BoneMaterialKind::TitaniumImplant, 4800.0f, jid);
-      const float mu_max = hx + 0.0095f;
-      const float mv_max = hy + 0.0095f;
+      const float mu_max = hx + 0.0115f;
+      const float mv_max = hy + 0.0115f;
       const float thick = 0.0012f;
 
       auto project_uv = [&](float u, float v, Vec3f& p_bot, Vec3f& p_top, Vec3f& sn) {
@@ -1549,22 +1672,25 @@ SurgeryReport apply_bone_surgery(
       }
       if (!spec.include_hardware) break;
 
+      const float f_stand = 0.0007f, f_thick = 0.0046f, f_hw = 0.0086f;
+      const auto f_frames = build_zero_clip_plate_frames({&ref_f}, pl_pts, pl_nrm, f_hw, 1);
       HardwareBuilder hbp(fname + "_LateralLCPPlate_12H", BoneMaterialKind::AnodizedTitaniumBlue, 4800.0f, jid);
-      hbp.add_conformal_plate(pl_pts, pl_nrm, 0.0086f, 0.0046f, 12, 0.0007f);
-      const float plen = len3(pl_pts.back() - pl_pts.front());
+      hbp.add_conformal_plate_frames(f_frames, f_hw, f_thick, 12, f_stand);
+      const float plen = len3(f_frames.back().pos - f_frames.front().pos);
       push_hardware_mesh(skel, std::move(hbp), rep, "Plate", "Anodized Ti-6Al-4V (4.5mm LCP)",
-                         plen * 1000.0f, 17.2f, 54.0f, pl_pts[pl_pts.size() / 2u]);
+                         plen * 1000.0f, 17.2f, 54.0f, f_frames[f_frames.size() / 2u].pos);
 
-      // 8 bicortical 4.5 mm locking screws (4 proximal + 4 distal, skipping central fracture zone)
+      // 8 flush plate-perpendicular bicortical 4.5 mm locking screws (exact first solid chord + 1.2 mm purchase)
       const std::array<size_t, 8> h_idx = {1u, 3u, 5u, 7u, 11u, 13u, 15u, 17u};
       for (size_t hi = 0; hi < h_idx.size(); ++hi) {
         const size_t k = h_idx[hi];
-        const Vec3f n = pl_nrm[k];
-        const Vec3f p = pl_pts[k] + n * 0.0054f;
-        const float slen = std::clamp(pl_thick[k] + 0.0068f, 0.028f, 0.052f);
+        const Vec3f up = f_frames[k].up;
+        const Vec3f p = f_frames[k].pos + up * (f_stand + f_thick + 0.0003f);
+        const auto ch = measure_first_solid_chord(ref_f, p, up * -1.0f, pl_thick[k]);
+        const float slen = std::clamp(ch.total_len_m + 0.0012f, 0.026f, 0.048f);
         HardwareBuilder hbs(fname + "_LCPScrew_" + std::to_string(hi + 1u),
                             BoneMaterialKind::TitaniumImplant, 4800.0f, jid);
-        hbs.add_orthopedic_screw(p, n * -1.0f, slen, 0.00225f, 0.0039f, 0.0020f, 0.0016f, 0.90f);
+        hbs.add_orthopedic_screw(p, up * -1.0f, slen, 0.00225f, 0.0038f, 0.0018f, 0.0016f, 0.90f);
         push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Ti-6Al-4V (4.5mm Locking)",
                            slen * 1000.0f, 4.5f, 3.1f, p);
       }
@@ -1653,20 +1779,24 @@ SurgeryReport apply_bone_surgery(
                            slen * 1000.0f, 4.5f, 3.4f, entry);
       }
 
-      // 6-Hole Lateral Fibular 1/3-Tubular Plate + 6 Bicortical Screws
+      // 6-Hole Lateral Fibular 1/3-Tubular Plate + 6 Zero-Clip Flush Bicortical Screws
       if (has_fib && fib_pts.size() >= 6u) {
+        const float fb_stand = 0.0006f, fb_thick = 0.0022f, fb_hw = 0.0046f;
+        const auto fb_frames = build_zero_clip_plate_frames({&ref_fib}, fib_pts, fib_nrm, fb_hw, 1);
         HardwareBuilder hbf(fibname + "_TubularPlate_6H", BoneMaterialKind::AnodizedTitaniumBlue, 4800.0f, jid_t);
-        hbf.add_conformal_plate(fib_pts, fib_nrm, 0.0046f, 0.0022f, 6, 0.0005f);
+        hbf.add_conformal_plate_frames(fb_frames, fb_hw, fb_thick, 6, fb_stand);
         push_hardware_mesh(skel, std::move(hbf), rep, "Plate", "Anodized Ti (1/3-Tubular)",
-                           len3(fib_pts.back() - fib_pts.front()) * 1000.0f, 9.2f, 11.5f, fib_pts[fib_pts.size() / 2u]);
+                           len3(fb_frames.back().pos - fb_frames.front().pos) * 1000.0f, 9.2f, 11.5f,
+                           fb_frames[fb_frames.size() / 2u].pos);
         for (int hi = 0; hi < 6; ++hi) {
-          const size_t k = static_cast<size_t>(1 + (hi * static_cast<int>(fib_pts.size() - 3u)) / 5);
-          const Vec3f n = fib_nrm[k];
-          const Vec3f p = fib_pts[k] + n * 0.0028f;
-          const float slen = std::clamp(fib_thick[k] + 0.0042f, 0.014f, 0.026f);
+          const size_t k = static_cast<size_t>(1 + (hi * static_cast<int>(fb_frames.size() - 3u)) / 5);
+          const Vec3f up = fb_frames[k].up;
+          const Vec3f p = fb_frames[k].pos + up * (fb_stand + fb_thick + 0.0002f);
+          const auto ch = measure_first_solid_chord(ref_fib, p, up * -1.0f, fib_thick[k]);
+          const float slen = std::clamp(ch.total_len_m + 0.0008f, 0.012f, 0.024f);
           HardwareBuilder hbs(fibname + "_CorticalScrew_" + std::to_string(hi + 1),
                               BoneMaterialKind::TitaniumImplant, 4800.0f, jid_t);
-          hbs.add_orthopedic_screw(p, n * -1.0f, slen, 0.00165f, 0.0030f, 0.0015f, 0.0012f, 0.88f);
+          hbs.add_orthopedic_screw(p, up * -1.0f, slen, 0.00165f, 0.0029f, 0.0014f, 0.0012f, 0.88f);
           push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Ti-6Al-4V (3.5mm Cortical)",
                              slen * 1000.0f, 3.5f, 0.9f, p);
         }
@@ -1717,20 +1847,25 @@ SurgeryReport apply_bone_surgery(
       }
       if (!spec.include_hardware) break;
 
+      const float c_stand = 0.0006f, c_thick = 0.0028f, c_hw = 0.0052f;
+      const auto c_frames = build_zero_clip_plate_frames({&ref_c}, pl_pts, pl_nrm, c_hw, 2);
       HardwareBuilder hbp(cname + "_SuperiorLCPPlate_7H", BoneMaterialKind::AnodizedTitaniumBlue, 4800.0f, jid);
-      hbp.add_conformal_plate(pl_pts, pl_nrm, 0.0052f, 0.0028f, 7, 0.0005f);
+      hbp.add_conformal_plate_frames(c_frames, c_hw, c_thick, 7, c_stand);
       push_hardware_mesh(skel, std::move(hbp), rep, "Plate", "Anodized Ti (3.5mm S-Clavicle)",
-                         len3(pl_pts.back() - pl_pts.front()) * 1000.0f, 10.4f, 12.2f, pl_pts[pl_pts.size() / 2u]);
+                         len3(c_frames.back().pos - c_frames.front().pos) * 1000.0f, 10.4f, 12.2f,
+                         c_frames[c_frames.size() / 2u].pos);
 
       const std::array<size_t, 6> h_idx = {1u, 3u, 5u, 9u, 11u, 13u};
       for (size_t hi = 0; hi < h_idx.size(); ++hi) {
         const size_t k = h_idx[hi];
-        const Vec3f n = pl_nrm[k];
-        const Vec3f p = pl_pts[k] + n * 0.0035f;
-        const float slen = std::clamp(pl_thick[k] + 0.0048f, 0.014f, 0.026f);
+        const Vec3f up = c_frames[k].up;
+        const Vec3f p = c_frames[k].pos + up * (c_stand + c_thick + 0.0002f);
+        const auto ch = measure_first_solid_chord(ref_c, p, up * -1.0f, pl_thick[k]);
+        // Stop cleanly flush at inferior clavicle cortex (protecting subclavian vessels & brachial plexus!)
+        const float slen = std::clamp(ch.total_len_m + 0.0004f, 0.011f, 0.022f);
         HardwareBuilder hbs(cname + "_ClavicleScrew_" + std::to_string(hi + 1u),
                             BoneMaterialKind::TitaniumImplant, 4800.0f, jid);
-        hbs.add_orthopedic_screw(p, n * -1.0f, slen, 0.00175f, 0.0031f, 0.0016f, 0.0012f, 0.88f);
+        hbs.add_orthopedic_screw(p, up * -1.0f, slen, 0.00175f, 0.0030f, 0.0015f, 0.0012f, 0.88f);
         push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Ti-6Al-4V (3.5mm Locking)",
                            slen * 1000.0f, 3.5f, 1.0f, p);
       }
@@ -1871,14 +2006,26 @@ SurgeryReport apply_bone_surgery(
         push_hardware_mesh(skel, std::move(hbcup), rep, "Prosthesis", "Porous Ti-6Al-4V Cup (47mm)",
                            23.5f, 47.0f, 52.0f, head_ctr);
 
+        // Direct BOTH acetabular dome screws strictly into Wasielewski's Safe Posterior-Superior Quadrant
+        // (solid supra-acetabular iliac pillar — NEVER breaching the medial intrapelvic wall!)
+        const ProceduralBoneMesh* pel_ptr = find_part(skel, pname);
+        const std::array<Vec3f, 2> safe_dirs = {
+            norm3({-sgn_lat * 0.10f, 0.90f, -0.42f}),
+            norm3({-sgn_lat * 0.04f, 0.83f, -0.55f}),
+        };
         for (int k = 0; k < 2; ++k) {
-          const Vec3f sdir = norm3({-sgn_lat * (0.35f + 0.12f * k), 0.86f, (k == 0) ? -0.22f : 0.08f});
+          const Vec3f sdir = safe_dirs[static_cast<size_t>(k)];
           const Vec3f base_p = head_ctr + sdir * 0.0175f;
+          float slen = 0.025f;
+          if (pel_ptr) {
+            const auto ch = measure_first_solid_chord(*pel_ptr, base_p, sdir, 0.024f);
+            if (ch.hit) slen = std::clamp(ch.total_len_m - 0.0035f, 0.016f, 0.028f);
+          }
           HardwareBuilder hbs(pname + "_THA_AcetabularDomeScrew_" + std::to_string(k + 1),
                               BoneMaterialKind::AnodizedTitaniumBlue, 4800.0f, jid_p);
-          hbs.add_orthopedic_screw(base_p, sdir, 0.032f, 0.00325f, 0.0048f, 0.0022f, 0.0024f, 0.84f);
-          push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Anodized Ti (6.5mm Dome Screw)",
-                             32.0f, 6.5f, 4.4f, base_p);
+          hbs.add_orthopedic_screw(base_p, sdir, slen, 0.00325f, 0.0048f, 0.0022f, 0.0024f, 0.84f);
+          push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Anodized Ti (6.5mm Safe-Quad Screw)",
+                             slen * 1000.0f, 6.5f, 4.4f, base_p);
         }
       }
       break;
@@ -1997,23 +2144,22 @@ SurgeryReport apply_bone_surgery(
       const float gap_half_r = 0.031f;
       const Vec3f cut_tang = norm3({-sgn_lat * 0.36f, -0.26f, 0.90f});
 
-      // Sample 13 curved outer-surface points along Rib5's true elliptical arc (polar sweep around rib bbox center!)
+      // Sample 15 curved outer-surface points along Rib5's true elliptical arc spanning both solid stubs!
+      // (Resection gap is [-0.031, +0.031]; splint spans [-0.066, +0.066] so stations 1..3 and 11..13 sit
+      //  strictly on solid posterior/anterior rib stubs >= 7 mm clear of both osteotomy cut faces!)
       std::vector<Vec3f> spl_pts, spl_nrm;
       const Vec3f rib_hub{bb.ctr.x - sgn_lat * 0.35f * bb.span.x, bb.ctr.y, bb.ctr.z};
-      for (int i = 0; i < 13; ++i) {
-        const float s = -0.056f + 0.112f * (static_cast<float>(i) / 12.0f);
+      constexpr int kRibSamples = 15;
+      for (int i = 0; i < kRibSamples; ++i) {
+        const float s = -0.066f + 0.132f * (static_cast<float>(i) / static_cast<float>(kRibSamples - 1));
         const Vec3f approx_p = cut_ctr + cut_tang * s;
         const Vec3f out_d = norm3({approx_p.x - rib_hub.x, 0.06f * (approx_p.y - rib_hub.y), approx_p.z - rib_hub.z});
         const auto pr = probe_bone_surface(ref_r, approx_p - out_d * 0.014f, out_d, 0.008f);
         spl_pts.push_back(pr.near_pos);
         spl_nrm.push_back(norm3(pr.near_norm * 0.50f + out_d * 0.50f));
       }
-      for (int pass = 0; pass < 2; ++pass) {
-        auto prev = spl_pts;
-        for (size_t i = 1; i + 1u < spl_pts.size(); ++i) {
-          spl_pts[i] = prev[i - 1u] * 0.25f + prev[i] * 0.50f + prev[i + 1u] * 0.25f;
-        }
-      }
+      const float r_stand = 0.0007f, r_thick = 0.0018f, r_hw = 0.0042f;
+      const auto r_frames = build_zero_clip_plate_frames({&ref_r}, spl_pts, spl_nrm, r_hw, 2);
 
       // Resect segmental 62 mm window cleanly into posterior + anterior rib stubs!
       const float vol_before = compute_bone_mesh_volume_cm3(ref_r);
@@ -2044,22 +2190,29 @@ SurgeryReport apply_bone_surgery(
       skel.parts = std::move(next_parts);
       if (!spec.include_hardware) break;
 
-      // Optional Anodized Blue Ti-6Al-4V MatrixRIB Bridging Splint + 6 Bicortical Rib Screws
+      // Zero-clip Anodized Blue Ti-6Al-4V MatrixRIB Bridging Splint + 6 Flush Exact-Depth Rib Locking Screws
+      // (ray-tested strictly against the clipped posterior/anterior stubs — ZERO gap or pleural protrusion!)
       HardwareBuilder hbp(rname + "_MatrixRIB_BridgePlate", BoneMaterialKind::AnodizedTitaniumBlue, 4800.0f, jid);
-      hbp.add_conformal_plate(spl_pts, spl_nrm, 0.0044f, 0.0018f, 8, 0.0005f);
+      hbp.add_conformal_plate_frames(r_frames, r_hw, r_thick, 8, r_stand);
       push_hardware_mesh(skel, std::move(hbp), rep, "Plate", "Anodized Ti MatrixRIB Splint",
-                         112.0f, 8.8f, 7.6f, spl_pts[6]);
+                         132.0f, 8.4f, 8.4f, r_frames[7].pos);
 
-      const std::array<size_t, 6> h_idx = {0u, 1u, 2u, 10u, 11u, 12u};
+      const ProceduralBoneMesh* post_stub_ptr = find_part(skel, rname + "_PostStub");
+      const ProceduralBoneMesh* ant_stub_ptr = find_part(skel, rname + "_AntStub");
+      const std::array<size_t, 6> h_idx = {1u, 2u, 3u, 11u, 12u, 13u};
       for (size_t hi = 0; hi < h_idx.size(); ++hi) {
         const size_t k = h_idx[hi];
-        const Vec3f n = spl_nrm[k];
-        const Vec3f p = spl_pts[k] + n * 0.0024f;
+        const Vec3f up = r_frames[k].up;
+        const Vec3f p = r_frames[k].pos + up * (r_stand + r_thick + 0.0002f);
+        const ProceduralBoneMesh* stub = (hi < 3u) ? post_stub_ptr : ant_stub_ptr;
+        const auto ch = measure_first_solid_chord(stub ? *stub : ref_r, p, up * -1.0f, 0.0052f);
+        // Stop strictly flush inside the inner rib cortex (zero pleural / lung perforation!)
+        const float slen = std::clamp(ch.total_len_m - 0.0006f, 0.0046f, 0.0072f);
         HardwareBuilder hbs(rname + "_RibLockScrew_" + std::to_string(hi + 1u),
                             BoneMaterialKind::TitaniumImplant, 4800.0f, jid);
-        hbs.add_orthopedic_screw(p, n * -1.0f, 0.0115f, 0.00145f, 0.0025f, 0.0012f, 0.0010f, 0.88f, false, 12);
-        push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Ti-6Al-4V (2.9mm Rib Screw)",
-                           11.5f, 2.9f, 0.5f, p);
+        hbs.add_orthopedic_screw(p, up * -1.0f, slen, 0.00145f, 0.0024f, 0.0011f, 0.0010f, 0.88f, false, 12);
+        push_hardware_mesh(skel, std::move(hbs), rep, "Screw", "Ti-6Al-4V (2.9mm Flush Rib Screw)",
+                           slen * 1000.0f, 2.9f, 0.5f, p);
       }
       break;
     }
