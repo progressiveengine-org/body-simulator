@@ -197,10 +197,12 @@ void decimate_triple_synchronized(
         nv < 400u || pm.positions.size() != pf.positions.size() || pa.positions.size() != pf.positions.size()) {
       continue;
     }
-    // Keep thin double-walled cranial vault ("Head") at crisp 2.8 mm & separate inner/outer walls via normal bucket!
+    // Keep thin double-walled cranial vault ("Head") at crisp 2.8 mm & sculpted Sternum costal notches at 1.8 mm!
     const float local_cell = (pf.name == "Head")
                                  ? std::min(cell_size_m, 0.0028f)
-                                 : ((pf.indices.size() / 3u > 12000u) ? cell_size_m : (cell_size_m * 0.58f));
+                                 : ((pf.name == "Sternum")
+                                        ? std::min(cell_size_m, 0.0018f)
+                                        : ((pf.indices.size() / 3u > 12000u) ? cell_size_m : (cell_size_m * 0.58f)));
     const float inv = 1.0f / local_cell;
     const bool has_norm = (pf.normals.size() == nv * 3u);
 

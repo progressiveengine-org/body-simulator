@@ -82,6 +82,10 @@ add_executable(bs_osteology_exporter tools/osteology_viewer/bs_osteology_exporte
 target_link_libraries(bs_osteology_exporter PRIVATE bs_core)
 target_compile_options(bs_osteology_exporter PRIVATE ${BS_WARN})
 
+add_executable(bs_thorax_fit_eval tools/osteology_viewer/bs_thorax_fit_eval.cpp)
+target_link_libraries(bs_thorax_fit_eval PRIVATE bs_core)
+target_compile_options(bs_thorax_fit_eval PRIVATE ${BS_WARN})
+
 # Native C++26 Headless GPU (EGL + GLES 3.2) Photorealistic Studio Offline Renderer (1080p / 4K / 8K PNG)
 find_package(PkgConfig QUIET)
 find_package(ZLIB QUIET)
