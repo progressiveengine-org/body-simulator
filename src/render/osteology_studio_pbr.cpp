@@ -339,11 +339,27 @@ void main() {
     rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask);
     coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
   } else if (vMat > 2.5 && vMat < 3.5) {
-    float perikymata = sin(vRestPos.y * 1650.0 + noise3(vRestPos * 260.0) * 3.0) * 0.5 + 0.5;
-    float microEn = noise3(vRestPos * 380.0);
-    float cervicalWarmth = smoothstep(0.84, 0.30, bakedAo);
-    baseCol = mix(vec3(0.95, 0.92, 0.85), vec3(0.82, 0.72, 0.54), cervicalWarmth * 0.42) * (0.97 + 0.03 * microEn);
-    f0Scalar = 0.052; rough = 0.14 + 0.04 * perikymata; coat = 0.52; coatRough = 0.07; sss = 0.62; sssTint = vec3(1.0, 0.86, 0.62);
+    // Vita Classical Adult Dental Enamel (Hydroxyapatite IOR 1.62):
+    // 3-zone optical gradient (warm cervical dentin -> clean ivory body -> translucent opalescent incisal halo),
+    // horizontal perikymata micro-relief, and physiological age-coupled dentin sclerosis (A1 -> A3.5)!
+    float pkAmp = mix(1.0, 0.25, ageOss);
+    float perikymata = sin(vRestPos.y * 1850.0 + noise3(vRestPos * 280.0) * 2.6) * 0.5 + 0.5;
+    float microEn = fbm3(vRestPos * 340.0);
+    float cervicalWarmth = smoothstep(0.86, 0.34, bakedAo);
+    float incisalZone = smoothstep(0.84, 0.98, bakedAo) * (1.0 - 0.55 * ageOss);
+    vec3 enamelBody = mix(vec3(0.96, 0.935, 0.875), vec3(0.87, 0.79, 0.63), smoothstep(0.10, 1.0, ageOss) * 0.78);
+    vec3 enamelCerv = mix(vec3(0.81, 0.70, 0.50), vec3(0.68, 0.54, 0.34), ageOss);
+    baseCol = mix(enamelBody, enamelCerv, cervicalWarmth * (0.46 + 0.16 * ageOss)) * (0.97 + 0.03 * microEn);
+    float fresOp = pow(1.0 - max(0.0, dot(n, v)), 2.8);
+    baseCol = mix(baseCol, vec3(0.86, 0.91, 0.97), clamp(incisalZone * 0.12 + fresOp * 0.08 * (1.0 - 0.5 * ageOss), 0.0, 0.18));
+    float pkSlope = cos(vRestPos.y * 1850.0 + noise3(vRestPos * 280.0) * 2.6) * (0.0055 * pkAmp * uRelief);
+    n = normalize(n + vec3(0.0, pkSlope, 0.0));
+    f0Scalar = 0.056;
+    rough = mix(0.12, 0.09, ageOss) + 0.035 * perikymata * pkAmp + cervicalWarmth * 0.05;
+    coat = mix(0.66, 0.54, ageOss);
+    coatRough = mix(0.055, 0.085, ageOss);
+    sss = mix(0.68, 0.52, ageOss);
+    sssTint = mix(vec3(1.00, 0.87, 0.64), vec3(0.95, 0.76, 0.44), ageOss);
   } else if (vMat > 1.5 && vMat < 2.5) {
     // Realistic fibrous satin opalescent hyaline Costal Cartilage + organic CCJ periosteal collar blend
     vec3 lp = vRestPos;

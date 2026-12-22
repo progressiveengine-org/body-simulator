@@ -73,18 +73,18 @@ int main() {
       ssm.load("../vault_staging/openskeleton/bs_osteology_ssm.bin")) {
     const auto cm = ssm.evaluate_region(BoneIsolationTarget::CraniumMandible, g_young, dim, true, 0.0f);
     bool found_ur = false, found_lr = false, found_ua = false, found_la = false;
-    size_t ua_nv = 0u, la_nv = 0u;
+    size_t ur_nv = 0u, lr_nv = 0u, ua_nv = 0u, la_nv = 0u;
     for (const auto& p : cm.parts) {
       if (p.name == "UpperToothRoots16") {
         found_ur = true;
         BS_REQUIRE(p.material == BoneMaterialKind::DentalDentin);
-        BS_REQUIRE((p.positions.size() / 3u) % 16u == 0u);
-        BS_REQUIRE(p.indices.size() % 16u == 0u);
+        ur_nv = p.positions.size() / 3u;
+        BS_REQUIRE(ur_nv > 2000u && p.indices.size() / 3u > 4000u);
       } else if (p.name == "LowerToothRoots16") {
         found_lr = true;
         BS_REQUIRE(p.material == BoneMaterialKind::DentalDentin);
-        BS_REQUIRE((p.positions.size() / 3u) % 16u == 0u);
-        BS_REQUIRE(p.indices.size() % 16u == 0u);
+        lr_nv = p.positions.size() / 3u;
+        BS_REQUIRE(lr_nv > 2000u && p.indices.size() / 3u > 4000u);
       } else if (p.name == "UpperAlveolarProcess16") {
         found_ua = true;
         BS_REQUIRE(p.material == BoneMaterialKind::CorticalBone);
@@ -99,12 +99,14 @@ int main() {
     }
     BS_REQUIRE(found_ur && found_lr && found_ua && found_la);
 
-    // Verify 100% morph=1 fixed alveolar topology across adult aging (23y -> 82y)!
+    // Verify 100% morph=1 fixed dental root & alveolar topology across adult aging (23y -> 82y)!
     bs::BodyGenome g_old = g_young;
     g_old.age_years = 82.0;
     const auto dim_old = derive_dimorphism_profile(g_old);
     const auto cm_old = ssm.evaluate_region(BoneIsolationTarget::CraniumMandible, g_old, dim_old, true, 0.0f);
     for (const auto& p : cm_old.parts) {
+      if (p.name == "UpperToothRoots16") BS_REQUIRE(p.positions.size() / 3u == ur_nv);
+      if (p.name == "LowerToothRoots16") BS_REQUIRE(p.positions.size() / 3u == lr_nv);
       if (p.name == "UpperAlveolarProcess16") BS_REQUIRE(p.positions.size() / 3u == ua_nv);
       if (p.name == "LowerAlveolarProcess16") BS_REQUIRE(p.positions.size() / 3u == la_nv);
     }

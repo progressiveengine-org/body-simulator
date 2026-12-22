@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skeleton_ssm.h"
+#include "anatomy/dental_atlas.h"
 #include "anatomy/skeleton_complementary.h"
 #include "anatomy/skeleton_cranium22.h"
 #include "anatomy/skeleton_ossicles.h"
@@ -335,6 +336,7 @@ OsteologyDimorphismProfile derive_dimorphism_profile(const BodyGenome& genome) n
 }
 
 bool OsteologySsmModel::load(const std::string& bin_path, std::string* error_out) {
+  DentalAtlas::register_search_dir_from_file(bin_path);
   std::ifstream f(bin_path, std::ios::binary | std::ios::ate);
   if (!f) {
     if (error_out) *error_out = "Cannot open SSM binary: " + bin_path;
