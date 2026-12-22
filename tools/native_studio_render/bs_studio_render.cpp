@@ -28,9 +28,12 @@
 #include "anatomy/ligament_system.h"
 #include "anatomy/skeleton_fracture.h"
 #include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skeleton_surgery.h"
 #include "core/body_params.h"
+#include "physics/drivesim_cockpit_ik.h"
+#include "physics/spine_and_contact_solver.h"
 #include "platform/pngwrite.h"
 #include "render/osteology_studio_pbr.h"
 
@@ -284,6 +287,12 @@ int main(int argc, char** argv) {
   bs::anatomy::BoneSurgerySpec surg_spec{};
   bs::anatomy::LigamentBuildOptions lig_opts{};
   lig_opts.regions = bs::anatomy::LigamentRegionMask::None;
+  std::string pose_name;
+  bool pose_collision_guard = true;
+  float drivesim_steer_deg = 0.0f;
+  float drivesim_shift_01 = 0.0f;
+  int drivesim_signal = 0;
+  bool drivesim_props = true;
 
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
@@ -299,6 +308,8 @@ int main(int argc, char** argv) {
     if (k == "--surgery-no-hardware") { surg_spec.include_hardware = false; continue; }
     if (k == "--surgery-no-fracture") { surg_spec.pair_with_reduced_fracture = false; continue; }
     if (k == "--ligament-left") { lig_opts.right_side_injury = false; continue; }
+    if (k == "--no-collision-guard") { pose_collision_guard = false; continue; }
+    if (k == "--no-cockpit-props") { drivesim_props = false; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -384,7 +395,10 @@ int main(int argc, char** argv) {
           lig_opts.injury != bs::anatomy::LigamentInjuryPreset::None) {
         lig_opts.regions = bs::anatomy::LigamentRegionMask::All;
       }
-    }
+    } else if (k == "--pose") pose_name = v;
+    else if (k == "--steer") drivesim_steer_deg = std::clamp(std::strtof(v.c_str(), nullptr), -540.0f, 540.0f);
+    else if (k == "--shift") drivesim_shift_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    else if (k == "--signal") drivesim_signal = std::clamp(std::atoi(v.c_str()), -1, 1);
   }
 
   // 1. Evaluate live parametric adult skeleton(s) from 102-adult clinical CT SSM (or parametric fallback)
@@ -452,10 +466,49 @@ int main(int argc, char** argv) {
           return false;
         });
       }
+      const auto pre_rig = bs::anatomy::extract_ct_skeleton_rig(sk);
+      bs::anatomy::assign_skeleton_joint_ids(sk, pre_rig);
       const auto lrep = bs::anatomy::attach_ligaments_to_skeleton(sk, g, lig_opts);
       std::printf("[bs_studio_render] Attached Stage 3.1 ligaments: %u structures (%u intact, %u injured), meshes=%zu, ecm=%.2f, relaxin=%.2f\n",
                   lrep.total_ligaments_built, lrep.intact_count, lrep.injured_count,
                   lrep.meshes.size(), lrep.ecm_stiffness_factor, lrep.relaxin_compliance_factor);
+    }
+    if (!pose_name.empty()) {
+      const auto rig = bs::anatomy::extract_ct_skeleton_rig(sk);
+      bs::anatomy::assign_skeleton_joint_ids(sk, rig);
+      if (pose_name == "drivesim" || pose_name == "drivesim_steer" || pose_name == "drivesim_shift") {
+        bs::physics::CockpitSpec cock{};
+        bs::physics::DriveSimControlInputs inp{};
+        inp.steer_angle_deg = drivesim_steer_deg;
+        inp.shifting_blend_01 = (pose_name == "drivesim_shift") ? std::max(drivesim_shift_01, 1.0f) : drivesim_shift_01;
+        inp.gear = bs::physics::GearSelector::Gear5;
+        inp.turn_signal = drivesim_signal;
+        inp.clutch_01 = (inp.shifting_blend_01 > 0.5f) ? 0.85f : 0.0f;
+        inp.throttle_01 = (inp.shifting_blend_01 > 0.5f) ? 0.0f : 0.35f;
+        const auto dp = bs::physics::solve_drivesim_cockpit_pose(rig, cock, inp, pose_collision_guard);
+        std::printf("[bs_studio_render] DriveSim pose (%s): steer=%.0f deg, shift=%.2f, reach_err=(%.1f,%.1f)mm, xover=%d, pen=%.2fmm\n",
+                    pose_name.c_str(), inp.steer_angle_deg, inp.shifting_blend_01,
+                    dp.left_hand_reach_err_mm, dp.right_hand_reach_err_mm,
+                    static_cast<int>(dp.hand_over_hand_crossover_active),
+                    dp.collision_report.max_penetration_after_mm);
+        bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, dp.joint_euler_deg, dp.root_rot_deg, false, &g);
+        if (drivesim_props) {
+          sk.parts.push_back(bs::physics::build_drivesim_cockpit_props_mesh(rig, cock, inp, 0.0f));
+        }
+      } else {
+        std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> pe{};
+        std::array<float, 3> pr{};
+        if (bs::physics::fill_named_body_pose(pose_name, pe, pr)) {
+          if (pose_collision_guard) {
+            const auto crep = bs::physics::solve_body_self_collisions(rig, pe, pr);
+            std::printf("[bs_studio_render] Pose '%s' collision guard: pen %.1f -> %.2f mm (resolved=%u, cranium=%d, thigh=%d)\n",
+                        pose_name.c_str(), crep.max_penetration_before_mm, crep.max_penetration_after_mm,
+                        crep.contacts_resolved, static_cast<int>(crep.deflected_off_cranium),
+                        static_cast<int>(crep.deflected_off_thigh_knee));
+          }
+          bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, pe, pr, true, &g);
+        }
+      }
     }
     return sk;
   };

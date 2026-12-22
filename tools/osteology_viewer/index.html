@@ -392,6 +392,27 @@
         14: [-94, 18, 22], 15: [-94, -18, -22], 16: [100, 0, 0], 17: [100, 0, 0], 18: [-22, 0, 0], 19: [-22, 0, 0],
       }, anim: "idle",
     },
+    overhead: {
+      name: "Overhead Reach", sub: "Cranium parting guard", rootRot: [0, 0, 0], rootY: 0.0,
+      j: {
+        6: [0, 0, 16], 7: [0, 0, -16],
+        8: [-156, 0, 14], 9: [-156, 0, -14],
+        10: [-12, 0, 0], 11: [-12, 0, 0],
+      }, anim: "idle",
+    },
+    drivesim: {
+      name: "DriveSim Cockpit", sub: "Steering, shift & pedals", rootRot: [-8, 0, 0], rootY: 0.0,
+      j: {
+        1: [-4, 0, 0], 2: [8, 0, 0], 3: [4, 0, 0], 4: [2, 0, 0],
+        6: [-4, 8, 2], 7: [-4, -8, -2],
+        8: [-52, -16, 16], 9: [-52, 16, -16],
+        10: [-44, 0, 0], 11: [-44, 0, 0],
+        12: [-12, -22, -6], 13: [-12, 22, 6],
+        14: [-76, 8, 12], 15: [-76, -8, -12],
+        16: [68, 0, 0], 17: [64, 0, 0],
+        18: [4, 0, 0], 19: [10, 0, 0],
+      }, anim: "drivesim",
+    },
   };
 
   const state = {
@@ -2775,6 +2796,19 @@
       rootRz += Math.sin(tSec * 0.6) * 2.5;
       effEuler[8][0] += b * 4.0;
       effEuler[9][0] -= b * 4.0;
+    } else if (anim === "drivesim") {
+      // Smooth continuous DriveSim.org steering wheel turn + head gaze follow + periodic right-hand gear shift!
+      const st = Math.sin(tSec * 0.85);
+      const shiftPulse = Math.max(0, Math.sin(tSec * 0.42 - 1.2) - 0.55) / 0.45;
+      effEuler[3][1] += st * 8.0;
+      effEuler[4][1] += st * 5.0;
+      effEuler[8][0] += st * 14.0;
+      effEuler[8][2] -= st * 8.0;
+      effEuler[9][0] += (-st * 14.0) * (1 - shiftPulse) + 24.0 * shiftPulse;
+      effEuler[9][2] += (-st * 8.0) * (1 - shiftPulse) - 10.0 * shiftPulse;
+      effEuler[11][0] += -12.0 * shiftPulse;
+      effEuler[18][0] += 18.0 * shiftPulse;
+      effEuler[19][0] += 8.0 * (1 - shiftPulse) * (0.5 + 0.5 * Math.sin(tSec * 0.6));
     }
 
     // Physiological Heavy-Load Muscle Strength / Gravity-Sag Compliance:
@@ -3005,44 +3039,72 @@
           hitTags.add("Thighs"); anyPen = true;
         }
 
+        const armPts = [];
         for (let side = 0; side < 2; ++side) {
           const jSh = side === 0 ? 8 : 9, jPar = side === 0 ? 6 : 7, jEl = side === 0 ? 10 : 11, jWr = side === 0 ? 12 : 13;
           const sgn = side === 0 ? 1.0 : -1.0;
           const pSh = pW[jSh], pEl = pW[jEl], pWr = pW[jWr];
           const pHt = addV(pWr, rotV(hier.outM[jWr], [0, -0.145, 0]));
+          armPts.push([pSh, pEl, pWr, pHt]);
           const zAx = nrmV(rotV(hier.outM[jPar], [0, 0, 1]));
+          const yAx = nrmV(rotV(hier.outM[jSh], [0, 1, 0]));
           const xAx = nrmV(rotV(hier.outM[jSh], [1, 0, 0]));
+          const elX = nrmV(rotV(hier.outM[jEl], [1, 0, 0]));
           const armSegs = [
-            [[pSh[0]+(pEl[0]-pSh[0])*0.20, pSh[1]+(pEl[1]-pSh[1])*0.20, pSh[2]+(pEl[2]-pSh[2])*0.20], pEl, 0.028],
-            [pEl, pWr, 0.026],
-            [pWr, pHt, 0.032],
+            [[pSh[0]+(pEl[0]-pSh[0])*0.22, pSh[1]+(pEl[1]-pSh[1])*0.22, pSh[2]+(pEl[2]-pSh[2])*0.22], pEl, 0.029, false],
+            [pEl, pWr, 0.027, true],
+            [pWr, pHt, 0.033, true],
           ];
-          const resolveHit = (dRes, pen, gain, allowFlex) => {
+          const resolveHit = (dRes, pen, gain, allowFlex, isDistal, biasOut) => {
             const rawN = subV(dRes.pA, dRes.pB);
-            const nOut = Math.hypot(rawN[0], rawN[1], rawN[2]) > 1e-5 ? nrmV(rawN) : [sgn, 0, 0];
+            let nOut = Math.hypot(rawN[0], rawN[1], rawN[2]) > 1e-5 ? nrmV(rawN) : [sgn, 0, 0.25];
+            if (biasOut && (dRes.dist < 0.045 || (nOut[0] * sgn < -0.25 && nOut[2] < 0.35))) {
+              nOut = nrmV([sgn * 0.85, 0, 0.52]);
+            }
             const rArm = subV(dRes.pA, pSh);
             const jz = dotV(crsV(zAx, rArm), nOut);
             const jx = allowFlex ? dotV(crsV(xAx, rArm), nOut) : 0.0;
-            const denom = Math.max(0.012, jz*jz + jx*jx);
+            const jy = dotV(crsV(yAx, rArm), nOut) * 0.60;
+            const je = isDistal ? dotV(crsV(elX, subV(dRes.pA, pEl)), nOut) * 0.60 : 0.0;
+            const denom = Math.max(0.010, jz*jz + jx*jx + jy*jy + je*je);
             const step = (pen * gain / denom) * (180 / Math.PI);
-            const dzDeg = Math.max(-18, Math.min(18, jz * step));
-            const dxDeg = Math.max(-14, Math.min(14, jx * step));
             const rMin = m.rig[jSh].rmin, rMax = m.rig[jSh].rmax;
-            const zLo = Math.min(rMin[2], -85), zHi = Math.max(rMax[2], 85);
-            effEuler[jSh][2] = Math.max(zLo, Math.min(zHi, effEuler[jSh][2] + dzDeg));
-            if (allowFlex) effEuler[jSh][0] = Math.max(rMin[0], Math.min(rMax[0], effEuler[jSh][0] + dxDeg));
+            const overhead = effEuler[jSh][0] < -90;
+            const zLo = overhead ? Math.min(rMin[2], -95) : rMin[2];
+            const zHi = overhead ? Math.max(rMax[2], 95) : rMax[2];
+            effEuler[jSh][2] = Math.max(zLo, Math.min(zHi, effEuler[jSh][2] + Math.max(-18, Math.min(18, jz * step))));
+            if (allowFlex) effEuler[jSh][0] = Math.max(rMin[0], Math.min(rMax[0], effEuler[jSh][0] + Math.max(-14, Math.min(14, jx * step))));
+            effEuler[jSh][1] = Math.max(rMin[1], Math.min(rMax[1], effEuler[jSh][1] + Math.max(-12, Math.min(12, jy * step))));
+            if (isDistal) {
+              const eMin = m.rig[jEl].rmin[0], eMax = m.rig[jEl].rmax[0];
+              effEuler[jEl][0] = Math.max(eMin, Math.min(eMax, effEuler[jEl][0] + Math.max(-12, Math.min(12, je * step))));
+            }
           };
-          for (const [sa, sb, sr] of armSegs) {
+          for (const [sa, sb, sr, isDistal] of armSegs) {
             const dh = segSegDist(sa, sb, h0, h1);
-            if (sr + kHeadR - dh.dist > 0.001) { resolveHit(dh, sr + kHeadR - dh.dist, 1.10, false); hitTags.add("Cranium"); anyPen = true; }
+            if (sr + kHeadR - dh.dist > 0.001) { resolveHit(dh, sr + kHeadR - dh.dist, 1.15, false, isDistal, true); hitTags.add("Cranium"); anyPen = true; }
             const dt = segSegDist(sa, sb, t0, t1);
-            if (sr + kThxR - dt.dist > 0.001) { resolveHit(dt, sr + kThxR - dt.dist, 1.05, false); hitTags.add("Thorax"); anyPen = true; }
+            if (sr + kThxR - dt.dist > 0.001) { resolveHit(dt, sr + kThxR - dt.dist, 1.12, true, isDistal, true); hitTags.add("Thorax"); anyPen = true; }
             const dp = segSegDist(sa, sb, pl0, pl1);
-            if (sr + kPelR - dp.dist > 0.001) { resolveHit(dp, sr + kPelR - dp.dist, 1.05, true); hitTags.add("Pelvis"); anyPen = true; }
+            if (sr + kPelR - dp.dist > 0.001) { resolveHit(dp, sr + kPelR - dp.dist, 1.10, true, isDistal, true); hitTags.add("Pelvis"); anyPen = true; }
             for (const [la, lb, lr] of [[pW[14], pW[16], kThighR], [pW[15], pW[17], kThighR], [pW[16], pW[18], kShinR], [pW[17], pW[19], kShinR]]) {
               const dl = segSegDist(sa, sb, la, lb);
-              if (sr + lr - dl.dist > 0.001) { resolveHit(dl, sr + lr - dl.dist, 1.15, true); hitTags.add("Thigh/Knee"); anyPen = true; }
+              if (sr + lr - dl.dist > 0.001) { resolveHit(dl, sr + lr - dl.dist, 1.18, true, isDistal, false); hitTags.add("Thigh/Knee"); anyPen = true; }
             }
+          }
+        }
+        // Bilateral Arm-vs-Arm Crossover Self-Collision Guard (Phase 3.2 parity!)
+        if (armPts.length === 2) {
+          const pHH = 0.066 - segSegDist(armPts[0][2], armPts[0][3], armPts[1][2], armPts[1][3]).dist;
+          const pFF = 0.054 - segSegDist(armPts[0][1], armPts[0][2], armPts[1][1], armPts[1][2]).dist;
+          const pAA = Math.max(pHH, pFF);
+          if (pAA > 0.001) {
+            const sep = Math.min(12, Math.max(1.0, pAA * 165));
+            effEuler[8][2] = Math.min(165, effEuler[8][2] + sep * 0.45);
+            effEuler[9][2] = Math.max(-165, effEuler[9][2] - sep * 0.45);
+            effEuler[8][1] = Math.min(85, effEuler[8][1] + sep * 0.55);
+            effEuler[9][1] = Math.max(-85, effEuler[9][1] - sep * 0.55);
+            hitTags.add("Arm-Arm"); anyPen = true;
           }
         }
         if (!anyPen) break;
@@ -8675,7 +8737,7 @@
 
   async function init() {
     try {
-      const vq = "?v=45";
+      const vq = "?v=46";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

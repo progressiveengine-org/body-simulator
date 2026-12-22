@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/ligament_system.h"
+#include "anatomy/skeleton_rig.h"
 
 #include <algorithm>
 #include <array>
@@ -74,6 +75,8 @@ BoneIndex index_bone(const ProceduralBoneMesh& m) {
   }
   if (!m.vertex_joint_id.empty()) {
     bi.joint_id = m.vertex_joint_id[m.vertex_joint_id.size() / 2u];
+  } else {
+    bi.joint_id = static_cast<uint8_t>(classify_bone_joint(m.name));
   }
   return bi;
 }

@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+
+#include "anatomy/skeleton_rig.h"
+#include "anatomy/skeleton_ssm.h"
+#include "core/body_registry.h"
+#include "physics/drivesim_cockpit_ik.h"
+#include "physics/spine_and_contact_solver.h"
+
+#define BS_REQUIRE(cond)                                                              \
+  do {                                                                                \
+    if (!(cond)) {                                                                    \
+      std::fprintf(stderr, "BS_REQUIRE failed at %s:%d: %s\n", __FILE__, __LINE__,    \
+                   #cond);                                                            \
+      std::exit(1);                                                                   \
+    }                                                                                 \
+  } while (0)
+
+int main() {
+  // Build a live clinical CT adult female 23y 1.74m skeleton rig (or procedural fallback)
+  bs::BodyGenome f23{};
+  f23.sex = bs::BiologicalSex::Female;
+  f23.age_years = 23.0;
+  f23.height_m = 1.74;
+  f23.metabolic.body_fat_fraction = 0.21;
+
+  bs::anatomy::OsteologySsmModel ssm;
+  std::string ssm_path = "vault_staging/openskeleton/bs_osteology_ssm.bin";
+  if (!std::filesystem::exists(ssm_path) && std::filesystem::exists("../" + ssm_path)) {
+    ssm_path = "../" + ssm_path;
+  }
+  const bool has_ssm = std::filesystem::exists(ssm_path) && ssm.load(ssm_path);
+  bs::anatomy::SkeletonRig rig{};
+  if (has_ssm) {
+    const auto df = bs::anatomy::derive_dimorphism_profile(f23);
+    const auto skel = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, f23, df, true, 0.0f);
+    rig = bs::anatomy::extract_ct_skeleton_rig(skel);
+  } else {
+    // Clean canonical anthropometric adult female 1.74 m rig when running in CI without external CT SSM
+    const auto skel = bs::anatomy::build_isolated_bone(f23, bs::anatomy::BoneIsolationTarget::FullSkeleton206, 6.0f);
+    rig = bs::anatomy::extract_ct_skeleton_rig(skel);
+    rig.joints[0].pivot  = { 0.000f, 0.920f,  0.000f};  // PelvisRoot
+    rig.joints[1].pivot  = { 0.000f, 0.990f, -0.025f};  // Lumbar L5/S1
+    rig.joints[2].pivot  = { 0.000f, 1.150f, -0.032f};  // Thorax T12/L1
+    rig.joints[3].pivot  = { 0.000f, 1.440f, -0.035f};  // Cervical C7/T1
+    rig.joints[4].pivot  = { 0.000f, 1.565f, -0.020f};  // Cranium C1/Occiput
+    rig.joints[5].pivot  = { 0.000f, 1.585f,  0.015f};  // Mandible TMJ
+    rig.joints[6].pivot  = { 0.022f, 1.415f,  0.055f};  // ShoulderL SC
+    rig.joints[7].pivot  = {-0.022f, 1.415f,  0.055f};  // ShoulderR SC
+    rig.joints[8].pivot  = { 0.178f, 1.410f, -0.020f};  // UpperArmL GH
+    rig.joints[9].pivot  = {-0.178f, 1.410f, -0.020f};  // UpperArmR GH
+    rig.joints[10].pivot = { 0.195f, 1.115f, -0.025f};  // ForearmL Elbow
+    rig.joints[11].pivot = {-0.195f, 1.115f, -0.025f};  // ForearmR Elbow
+    rig.joints[12].pivot = { 0.228f, 0.865f, -0.015f};  // HandL Wrist
+    rig.joints[13].pivot = {-0.228f, 0.865f, -0.015f};  // HandR Wrist
+    rig.joints[14].pivot = { 0.092f, 0.890f,  0.005f};  // ThighL Hip
+    rig.joints[15].pivot = {-0.092f, 0.890f,  0.005f};  // ThighR Hip
+    rig.joints[16].pivot = { 0.088f, 0.465f,  0.000f};  // LowerLegL Knee
+    rig.joints[17].pivot = {-0.088f, 0.465f,  0.000f};  // LowerLegR Knee
+    rig.joints[18].pivot = { 0.085f, 0.075f, -0.010f};  // FootL Ankle
+    rig.joints[19].pivot = {-0.085f, 0.075f, -0.010f};  // FootR Ankle
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. Distributed 24-Vertebra Spine Kinematics (White & Panjabi 1990)
+  // ---------------------------------------------------------------------------
+  {
+    std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> e{};
+    std::array<float, 3> root_r{};
+    BS_REQUIRE(bs::physics::fill_named_body_pose("spine_twist", e, root_r));
+    const auto sp = bs::physics::solve_distributed_spine_24(rig, e, root_r, {0.0f, 0.0f, 0.0f}, &f23);
+    // Total commanded thoracolumbar twist = 18 + 34 = 52 deg, smoothly distributed across 17 segments!
+    BS_REQUIRE(std::fabs(sp.total_thoracolumbar_twist_deg - 52.0f) < 2.0f);
+    // ZERO sharp local hinge kink: no single lumbar vertebra twists > 2.6 deg, no thoracic > 5.5 deg!
+    float lum_sum = 0.0f, thx_sum = 0.0f;
+    for (uint32_t k = 0u; k < 5u; ++k) {
+      lum_sum += sp.segments[k].local_euler_deg[1];
+      BS_REQUIRE(std::fabs(sp.segments[k].local_euler_deg[1]) < 2.6f);
+    }
+    for (uint32_t k = 5u; k < 17u; ++k) {
+      thx_sum += sp.segments[k].local_euler_deg[1];
+      BS_REQUIRE(std::fabs(sp.segments[k].local_euler_deg[1]) < 5.5f);
+    }
+    // Thoracic carries ~85% of trunk twist, lumbar ~15%; C1-C2 carries ~48% of neck twist!
+    BS_REQUIRE(thx_sum > lum_sum * 4.0f);
+    BS_REQUIRE(sp.segments[23].local_euler_deg[1] > sp.segments[18].local_euler_deg[1] * 4.0f);
+    std::printf("[stage32_test] 24-vertebra spine twist OK: Lumbar=%.1f deg (max %.2f/lvl), Thoracic=%.1f deg (max %.2f/lvl), C1-C2=%.1f deg\n",
+                lum_sum, std::fabs(sp.segments[4].local_euler_deg[1]), thx_sum, sp.max_single_level_twist_deg,
+                sp.segments[23].local_euler_deg[1]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. Overhead Arm Raise vs Cranium Self-Collision ("part around skull")
+  // ---------------------------------------------------------------------------
+  {
+    std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> e{};
+    std::array<float, 3> root_r{};
+    BS_REQUIRE(bs::physics::fill_named_body_pose("overhead_reach", e, root_r));
+    const auto rep = bs::physics::solve_body_self_collisions(rig, e, root_r);
+    BS_REQUIRE(rep.deflected_off_cranium);
+    BS_REQUIRE(rep.max_penetration_before_mm > 15.0f);
+    BS_REQUIRE(rep.max_penetration_after_mm < 2.0f);
+    std::printf("[stage32_test] Overhead vs Cranium OK: pen %.1f mm -> %.2f mm (resolved=%u, iters=%u)\n",
+                rep.max_penetration_before_mm, rep.max_penetration_after_mm,
+                rep.contacts_resolved, rep.iterations_used);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. Ergonomic Squat Arm vs Thigh/Knee Self-Collision
+  // ---------------------------------------------------------------------------
+  {
+    std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> e{};
+    std::array<float, 3> root_r{};
+    BS_REQUIRE(bs::physics::fill_named_body_pose("squat", e, root_r));
+    const auto rep = bs::physics::solve_body_self_collisions(rig, e, root_r);
+    BS_REQUIRE(rep.deflected_off_thigh_knee);
+    BS_REQUIRE(rep.max_penetration_before_mm > 10.0f);
+    BS_REQUIRE(rep.max_penetration_after_mm < 2.5f);
+    std::printf("[stage32_test] Ergonomic Squat vs Thigh OK: pen %.1f mm -> %.2f mm (resolved=%u, iters=%u)\n",
+                rep.max_penetration_before_mm, rep.max_penetration_after_mm,
+                rep.contacts_resolved, rep.iterations_used);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. Left Arm vs Right Arm Crossover Self-Collision
+  // ---------------------------------------------------------------------------
+  {
+    std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> e{};
+    // Cross both forearms straight inward into the midline directly colliding!
+    e[8]  = {-48.0f, -58.0f, -14.0f};
+    e[9]  = {-48.0f,  58.0f,  14.0f};
+    e[10] = {-78.0f, 0.0f, 0.0f};
+    e[11] = {-78.0f, 0.0f, 0.0f};
+    const auto rep = bs::physics::solve_body_self_collisions(rig, e);
+    BS_REQUIRE(rep.deflected_arm_vs_arm || rep.deflected_off_thorax);
+    BS_REQUIRE(rep.max_penetration_after_mm < 3.5f);
+    std::printf("[stage32_test] Arm-vs-Arm Crossover OK: pen %.1f mm -> %.2f mm (arm_vs_arm=%d)\n",
+                rep.max_penetration_before_mm, rep.max_penetration_after_mm,
+                static_cast<int>(rep.deflected_arm_vs_arm));
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. DriveSim.org Cockpit IK (Steering, Crossover, Gear Shifter, Stalk, Pedals)
+  // ---------------------------------------------------------------------------
+  {
+    bs::physics::CockpitSpec cock{};
+    bs::physics::DriveSimControlInputs inp{};
+    inp.steer_angle_deg = 25.0f;
+    inp.throttle_01 = 0.40f;
+    const auto p_steer = bs::physics::solve_drivesim_cockpit_pose(rig, cock, inp, true);
+    BS_REQUIRE(p_steer.left_hand_reach_err_mm < 15.0f);
+    BS_REQUIRE(p_steer.right_hand_reach_err_mm < 15.0f);
+    BS_REQUIRE(!p_steer.hand_over_hand_crossover_active);
+    BS_REQUIRE(p_steer.hand_left.grip == bs::physics::HandGripKind::SteeringWheelRimGrip);
+    BS_REQUIRE(p_steer.hand_left.estimated_grip_force_n > 40.0f);
+
+    // Sharp 220 deg turn triggers automatic hand-over-hand crossover!
+    inp.steer_angle_deg = 220.0f;
+    const auto p_xover = bs::physics::solve_drivesim_cockpit_pose(rig, cock, inp, true);
+    BS_REQUIRE(p_xover.hand_over_hand_crossover_active);
+    BS_REQUIRE(p_xover.collision_report.max_penetration_after_mm < 3.5f);
+
+    // Right-hand shifting into Gear 5 + Left-hand turn-signal stalk flick + Clutch pressed!
+    inp.steer_angle_deg = -12.0f;
+    inp.gear = bs::physics::GearSelector::Gear5;
+    inp.shifting_blend_01 = 1.0f;
+    inp.turn_signal = -1;
+    inp.clutch_01 = 0.90f;
+    inp.throttle_01 = 0.0f;
+    const auto p_shift = bs::physics::solve_drivesim_cockpit_pose(rig, cock, inp, true);
+    BS_REQUIRE(p_shift.hand_right.grip == bs::physics::HandGripKind::GearKnobPalmGrip);
+    BS_REQUIRE(p_shift.hand_left.grip == bs::physics::HandGripKind::StalkFingerFlick);
+    BS_REQUIRE(p_shift.right_hand_reach_err_mm < 18.0f);
+    BS_REQUIRE(p_shift.left_hand_reach_err_mm < 18.0f);
+
+    const auto props = bs::physics::build_drivesim_cockpit_props_mesh(rig, cock, inp, 0.0f);
+    BS_REQUIRE(props.indices.size() >= 1800u);
+    std::printf("[stage32_test] DriveSim Cockpit IK OK: steer_err=(%.1f,%.1f)mm, xover=%d, shift_err=%.1fmm, props=%zu tris\n",
+                p_steer.left_hand_reach_err_mm, p_steer.right_hand_reach_err_mm,
+                static_cast<int>(p_xover.hand_over_hand_crossover_active),
+                p_shift.right_hand_reach_err_mm, props.indices.size() / 3u);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. Data-Oriented Multi-Body `BodyRegistry` SoA (32 concurrent adults + invariant guard!)
+  // ---------------------------------------------------------------------------
+  {
+    bs::BodyRegistry reg(32u);
+
+    // Hard adult invariant check: spawning a minor (<18y) MUST fail!
+    bs::BodyGenome minor = f23;
+    minor.age_years = 16.5;
+    BS_REQUIRE(!reg.spawn(minor, rig).valid());
+    BS_REQUIRE(reg.active_count() == 0u);
+
+    std::vector<bs::BodyHandle> handles;
+    for (int i = 0; i < 32; ++i) {
+      bs::BodyGenome g = f23;
+      g.age_years = 19.0 + static_cast<double>(i) * 2.1;
+      g.sex = (i % 2 == 0) ? bs::BiologicalSex::Female : bs::BiologicalSex::Male;
+      g.metabolic.body_fat_fraction = 0.14 + static_cast<double>(i % 8) * 0.035;
+      const auto h = reg.spawn(g, rig, {static_cast<float>(i) * 1.2f, 0.0f, 0.0f}, 0.0f);
+      BS_REQUIRE(h.valid());
+      std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> pe{};
+      std::array<float, 3> pr{};
+      bs::physics::fill_named_body_pose((i % 3 == 0) ? "squat" : ((i % 3 == 1) ? "overhead_reach" : "spine_twist"), pe, pr);
+      BS_REQUIRE(reg.set_pose(h, pe, pr));
+      handles.push_back(h);
+    }
+    BS_REQUIRE(reg.active_count() == 32u);
+
+    const auto stats = reg.step_all_kinematics_and_collisions(true);
+    BS_REQUIRE(stats.active_bodies_stepped == 32u);
+    BS_REQUIRE(stats.total_contacts_resolved > 20u);
+    BS_REQUIRE(stats.worst_residual_penetration_mm < 3.5f);
+
+    // Generational safety on despawn & slot reuse
+    const auto stale = handles[5];
+    BS_REQUIRE(reg.despawn(stale));
+    BS_REQUIRE(!reg.is_alive(stale));
+    BS_REQUIRE(reg.active_count() == 31u);
+    const auto fresh = reg.spawn(f23, rig);
+    BS_REQUIRE(fresh.valid() && fresh.index == stale.index && fresh.generation > stale.generation);
+    BS_REQUIRE(!reg.is_alive(stale));
+    BS_REQUIRE(reg.is_alive(fresh));
+
+    std::printf("[stage32_test] BodyRegistry SoA OK: 32 adult bodies stepped in %.2f ms (%.3f ms/body, contacts=%u, max_res=%.2f mm)\n",
+                stats.elapsed_ms, stats.elapsed_ms / 32.0, stats.total_contacts_resolved,
+                stats.worst_residual_penetration_mm);
+  }
+
+  std::printf("bs_stage32_kinematics_test PASSED.\n");
+  return 0;
+}
