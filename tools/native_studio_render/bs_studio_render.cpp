@@ -292,9 +292,14 @@ int main(int argc, char** argv) {
   mus_opts.regions = bs::anatomy::MuscleRegionMask::None;
   double smmi_override = -1.0;
   std::string pose_name;
+  std::string vehicle_name = "compact";
   bool pose_collision_guard = true;
   float drivesim_steer_deg = 0.0f;
   float drivesim_shift_01 = 0.0f;
+  float drivesim_brake_01 = 0.0f;
+  float drivesim_clutch_01 = 0.0f;
+  float drivesim_throttle_01 = 0.35f;
+  float drivesim_anim_t = -1.0f;
   int drivesim_signal = 0;
   bool drivesim_props = true;
 
@@ -410,8 +415,13 @@ int main(int argc, char** argv) {
     } else if (k == "--smmi") {
       smmi_override = std::clamp(std::atof(v.c_str()), 4.5, 14.0);
     } else if (k == "--pose") pose_name = v;
+    else if (k == "--vehicle") vehicle_name = v;
     else if (k == "--steer") drivesim_steer_deg = std::clamp(std::strtof(v.c_str(), nullptr), -540.0f, 540.0f);
     else if (k == "--shift") drivesim_shift_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    else if (k == "--brake") drivesim_brake_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    else if (k == "--clutch") drivesim_clutch_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    else if (k == "--throttle") drivesim_throttle_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    else if (k == "--drivesim-t") drivesim_anim_t = std::strtof(v.c_str(), nullptr);
     else if (k == "--signal") drivesim_signal = std::clamp(std::atoi(v.c_str()), -1, 1);
   }
 
@@ -505,21 +515,29 @@ int main(int argc, char** argv) {
       const auto rig = bs::anatomy::extract_ct_skeleton_rig(sk);
       bs::anatomy::assign_skeleton_joint_ids(sk, rig);
       if (pose_name == "drivesim" || pose_name == "drivesim_steer" || pose_name == "drivesim_shift") {
-        bs::physics::CockpitSpec cock{};
-        bs::physics::DriveSimControlInputs inp{};
-        inp.steer_angle_deg = drivesim_steer_deg;
-        inp.shifting_blend_01 = (pose_name == "drivesim_shift") ? std::max(drivesim_shift_01, 1.0f) : drivesim_shift_01;
-        inp.gear = bs::physics::GearSelector::Gear5;
-        inp.turn_signal = drivesim_signal;
-        inp.clutch_01 = (inp.shifting_blend_01 > 0.5f) ? 0.85f : 0.0f;
-        inp.throttle_01 = (inp.shifting_blend_01 > 0.5f) ? 0.0f : 0.35f;
+        const auto vpreset = bs::physics::parse_vehicle_preset(vehicle_name);
+        const bs::physics::CockpitSpec cock = bs::physics::make_vehicle_cockpit_preset(vpreset);
+        bs::physics::DriveSimControlInputs inp =
+            (drivesim_anim_t >= 0.0f) ? bs::physics::evaluate_drivesim_animation_inputs(vpreset, drivesim_anim_t)
+                                      : bs::physics::DriveSimControlInputs{};
+        if (drivesim_anim_t < 0.0f) {
+          inp.steer_angle_deg = drivesim_steer_deg;
+          inp.shifting_blend_01 = (pose_name == "drivesim_shift") ? std::max(drivesim_shift_01, 1.0f) : drivesim_shift_01;
+          inp.gear = bs::physics::GearSelector::Gear5;
+          inp.sequential_pull = (inp.shifting_blend_01 > 0.5f) ? 1 : 0;
+          inp.turn_signal = drivesim_signal;
+          inp.clutch_01 = (drivesim_clutch_01 > 0.01f) ? drivesim_clutch_01 : ((inp.shifting_blend_01 > 0.5f) ? 0.85f : 0.0f);
+          inp.brake_01 = drivesim_brake_01;
+          inp.throttle_01 = (inp.shifting_blend_01 > 0.5f || inp.brake_01 > 0.1f) ? 0.0f : drivesim_throttle_01;
+        }
         const auto dp = bs::physics::solve_drivesim_cockpit_pose(rig, cock, inp, pose_collision_guard);
-        std::printf("[bs_studio_render] DriveSim pose (%s): steer=%.0f deg, shift=%.2f, reach_err=(%.1f,%.1f)mm, xover=%d, pen=%.2fmm\n",
-                    pose_name.c_str(), inp.steer_angle_deg, inp.shifting_blend_01,
-                    dp.left_hand_reach_err_mm, dp.right_hand_reach_err_mm,
+        std::printf("[bs_studio_render] DriveSim '%s' (%s): steer=%.0f deg, shift=%.2f, palm_err=(%.1f,%.1f)mm, xover=%d, pen=%.2fmm\n",
+                    vehicle_name.c_str(), pose_name.c_str(), inp.steer_angle_deg, inp.shifting_blend_01,
+                    dp.left_palm_grip_err_mm, dp.right_palm_grip_err_mm,
                     static_cast<int>(dp.hand_over_hand_crossover_active),
                     dp.collision_report.max_penetration_after_mm);
         bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, dp.joint_euler_deg, dp.root_rot_deg, false, &g);
+        bs::physics::apply_drivesim_hand_articulation_to_skeleton(sk, rig, dp, 0.0f);
         if (drivesim_props) {
           sk.parts.push_back(bs::physics::build_drivesim_cockpit_props_mesh(rig, cock, inp, 0.0f));
         }

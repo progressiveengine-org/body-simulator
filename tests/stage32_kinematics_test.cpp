@@ -179,10 +179,51 @@ int main() {
 
     const auto props = bs::physics::build_drivesim_cockpit_props_mesh(rig, cock, inp, 0.0f);
     BS_REQUIRE(props.indices.size() >= 1800u);
-    std::printf("[stage32_test] DriveSim Cockpit IK OK: steer_err=(%.1f,%.1f)mm, xover=%d, shift_err=%.1fmm, props=%zu tris\n",
-                p_steer.left_hand_reach_err_mm, p_steer.right_hand_reach_err_mm,
+    BS_REQUIRE(p_steer.left_palm_grip_err_mm < 15.0f && p_steer.right_palm_grip_err_mm < 15.0f);
+    std::printf("[stage32_test] DriveSim Cockpit IK OK: palm_err=(%.1f,%.1f)mm, xover=%d, shift_err=%.1fmm, props=%zu tris\n",
+                p_steer.left_palm_grip_err_mm, p_steer.right_palm_grip_err_mm,
                 static_cast<int>(p_xover.hand_over_hand_crossover_active),
-                p_shift.right_hand_reach_err_mm, props.indices.size() / 3u);
+                p_shift.right_palm_grip_err_mm, props.indices.size() / 3u);
+
+    // Multi-vehicle ergonomics sweep (CompactCar, CityBus 62-deg flat wheel, Motorcycle handlebars, FormulaGT yoke, Rally sequential)
+    for (auto vp : {bs::physics::VehiclePresetKind::CompactCar, bs::physics::VehiclePresetKind::CityBus,
+                    bs::physics::VehiclePresetKind::Motorcycle, bs::physics::VehiclePresetKind::FormulaGT,
+                    bs::physics::VehiclePresetKind::RallySequential}) {
+      const auto vc = bs::physics::make_vehicle_cockpit_preset(vp);
+      const auto vi = bs::physics::evaluate_drivesim_animation_inputs(vp, 3.0f);
+      const auto vpose = bs::physics::solve_drivesim_cockpit_pose(rig, vc, vi, true);
+      const auto vprops = bs::physics::build_drivesim_cockpit_props_mesh(rig, vc, vi, 0.0f);
+      std::printf("[stage32_test] Vehicle preset %d: palm_err=(%.1f,%.1f)mm, pen=%.2fmm, props=%zu tris\n",
+                  static_cast<int>(vp), vpose.left_palm_grip_err_mm, vpose.right_palm_grip_err_mm,
+                  vpose.collision_report.max_penetration_after_mm, vprops.indices.size() / 3u);
+      BS_REQUIRE(vpose.left_palm_grip_err_mm < 15.0f && vpose.right_palm_grip_err_mm < 15.0f);
+      BS_REQUIRE(vprops.indices.size() >= 900u);
+    }
+
+    // Verify 38-bone 5-finger phalangeal bone-wrapping actually curls fingertips onto the rim!
+    if (has_ssm) {
+      const auto df = bs::anatomy::derive_dimorphism_profile(f23);
+      auto sk_wrap = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, f23, df, true, 0.0f);
+      bs::anatomy::assign_skeleton_joint_ids(sk_wrap, rig);
+      bs::physics::apply_posed_kinematics_to_skeleton(sk_wrap, rig, p_steer.joint_euler_deg, p_steer.root_rot_deg, false, &f23);
+      auto tip_pos = [&]() -> std::array<float, 3> {
+        for (const auto& pt : sk_wrap.parts) {
+          if (pt.name == "HandDistP3_L" && !pt.positions.empty()) {
+            return {pt.positions[0], pt.positions[1], pt.positions[2]};
+          }
+        }
+        return {0, 0, 0};
+      };
+      const auto before_tip = tip_pos();
+      bs::physics::apply_drivesim_hand_articulation_to_skeleton(sk_wrap, rig, p_steer, 0.0f);
+      const auto after_tip = tip_pos();
+      const float curl_disp_mm = std::sqrt(
+          (after_tip[0] - before_tip[0]) * (after_tip[0] - before_tip[0]) +
+          (after_tip[1] - before_tip[1]) * (after_tip[1] - before_tip[1]) +
+          (after_tip[2] - before_tip[2]) * (after_tip[2] - before_tip[2])) * 1000.0f;
+      std::printf("[stage32_test] 38-bone finger wrap curl displacement (HandDistP3_L): %.1f mm\n", curl_disp_mm);
+      BS_REQUIRE(curl_disp_mm > 35.0f && curl_disp_mm < 130.0f);
+    }
   }
 
   // ---------------------------------------------------------------------------
