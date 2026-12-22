@@ -138,7 +138,7 @@ int main(int argc, char** argv) {
   BS_REQUIRE(pubis_f.total_triangles() > 4000u);
   BS_REQUIRE(ilium_f.total_triangles() > 12000u);
   BS_REQUIRE(isch_f.total_triangles() > 4000u);
-  BS_REQUIRE(skull_f.parts.size() == 13u);  // Head + Jaw + Upper/Lower crowns + Upper/Lower roots + StyloidProcesses_LR + 6 OpenEar auditory ossicles
+  BS_REQUIRE(skull_f.parts.size() == 15u);  // Head + Jaw + Upper/Lower crowns + Upper/Lower roots + Upper/Lower alveolar processes + StyloidProcesses_LR + 6 OpenEar auditory ossicles
   BS_REQUIRE(sphen_f.total_triangles() > 400u);
   BS_REQUIRE(ethm_f.total_triangles() > 200u);
   BS_REQUIRE(vomer_f.total_triangles() > 80u);
@@ -274,13 +274,13 @@ int main(int argc, char** argv) {
   BS_REQUIRE((uln_r_miny - tri_r_maxy) > 0.0010f);
 
   // Verify grid-LOD decimation + all complementary & 206-bone assemblies:
-  //   182 CT bones + 2 teeth arches + 2 tooth-root arches + styloids + xiphoid + costal cartilages + discs +
-  //   2 thumb sesamoid pairs + 2 bilateral knee menisci + symphysis + coccyx + hyoid + 6 OpenEar ossicles +
-  //   9 deep cranial bones = 212 parts!
+  //   182 CT bones + 2 teeth arches + 2 tooth-root arches + 2 alveolar processes + styloids + xiphoid +
+  //   costal cartilages + discs + 2 thumb sesamoid pairs + 2 bilateral knee menisci + symphysis +
+  //   coccyx + hyoid + 6 OpenEar ossicles + 9 deep cranial bones = 214 parts!
   auto lod_full = ssm.evaluate_full_skeleton(f28, df, true, 0.0042f);
   std::printf("[ssm_test] Full 206-bone CT skeleton LOD1 (4.2mm): %zu parts, %zu tris\n",
               lod_full.parts.size(), lod_full.total_triangles());
-  BS_REQUIRE(lod_full.parts.size() == 212u);
+  BS_REQUIRE(lod_full.parts.size() == 214u);
   BS_REQUIRE(lod_full.total_triangles() > 160000u && lod_full.total_triangles() < 600000u);
 
   // Verify dedicated articulated KneeJointRight (5 parts: distal Femur_R, Patella_R, proximal Tibia_R/Fibula_R,

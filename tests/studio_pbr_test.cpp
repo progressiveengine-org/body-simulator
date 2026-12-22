@@ -72,7 +72,8 @@ int main() {
   if (ssm.load("vault_staging/openskeleton/bs_osteology_ssm.bin") ||
       ssm.load("../vault_staging/openskeleton/bs_osteology_ssm.bin")) {
     const auto cm = ssm.evaluate_region(BoneIsolationTarget::CraniumMandible, g_young, dim, true, 0.0f);
-    bool found_ur = false, found_lr = false;
+    bool found_ur = false, found_lr = false, found_ua = false, found_la = false;
+    size_t ua_nv = 0u, la_nv = 0u;
     for (const auto& p : cm.parts) {
       if (p.name == "UpperToothRoots16") {
         found_ur = true;
@@ -84,9 +85,29 @@ int main() {
         BS_REQUIRE(p.material == BoneMaterialKind::DentalDentin);
         BS_REQUIRE((p.positions.size() / 3u) % 16u == 0u);
         BS_REQUIRE(p.indices.size() % 16u == 0u);
+      } else if (p.name == "UpperAlveolarProcess16") {
+        found_ua = true;
+        BS_REQUIRE(p.material == BoneMaterialKind::CorticalBone);
+        ua_nv = p.positions.size() / 3u;
+        BS_REQUIRE(ua_nv > 2400u && p.indices.size() / 3u > 5000u);
+      } else if (p.name == "LowerAlveolarProcess16") {
+        found_la = true;
+        BS_REQUIRE(p.material == BoneMaterialKind::CorticalBone);
+        la_nv = p.positions.size() / 3u;
+        BS_REQUIRE(la_nv > 2400u && p.indices.size() / 3u > 5000u);
       }
     }
-    BS_REQUIRE(found_ur && found_lr);
+    BS_REQUIRE(found_ur && found_lr && found_ua && found_la);
+
+    // Verify 100% morph=1 fixed alveolar topology across adult aging (23y -> 82y)!
+    bs::BodyGenome g_old = g_young;
+    g_old.age_years = 82.0;
+    const auto dim_old = derive_dimorphism_profile(g_old);
+    const auto cm_old = ssm.evaluate_region(BoneIsolationTarget::CraniumMandible, g_old, dim_old, true, 0.0f);
+    for (const auto& p : cm_old.parts) {
+      if (p.name == "UpperAlveolarProcess16") BS_REQUIRE(p.positions.size() / 3u == ua_nv);
+      if (p.name == "LowerAlveolarProcess16") BS_REQUIRE(p.positions.size() / 3u == la_nv);
+    }
 
     // Check smooth articular cartilage painted onto all major & medium synovial joint bones!
     for (BoneIsolationTarget tgt : {BoneIsolationTarget::FemurRight, BoneIsolationTarget::HumerusRight,

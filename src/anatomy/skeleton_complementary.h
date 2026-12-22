@@ -37,6 +37,20 @@ namespace bs::anatomy {
     const ProceduralBoneMesh* ct_head, const ProceduralBoneMesh* ct_jaw,
     const BodyGenome& genome, bool upper_arch, bool lower_arch);
 
+/// Sculpts seamless anatomical maxillary & mandibular buccal root prominences (`Juga alveolaria`,
+/// prominent `Jugum caninum`), interradicular depressions, and full cervical root-neck coverage
+/// directly into live CT `Head` and `Jaw` meshes using exact `measure_ct_dental_arch()` coordinates
+/// (zero mesh seams, zero X-Ray double-wall artifacts, 100% fixed-topology morph=1!).
+void sculpt_ct_alveolar_arches(
+    ProceduralBoneMesh* ct_head, ProceduralBoneMesh* ct_jaw, const BodyGenome& genome);
+
+/// Builds the compact high-resolution scalloped alveolar crest & interdental bony septa
+/// (`Alveoli dentales` + `Septa interalveolaria`) hugging all 16 tooth necks with physiological
+/// age-coupled crestal recession (24 -> 86y) and flush sub-cortical tucking into live CT Head / Jaw.
+[[nodiscard]] ProceduralBoneMesh build_ct_anchored_alveolar_process(
+    const ProceduralBoneMesh* ct_head, const ProceduralBoneMesh* ct_jaw,
+    const BodyGenome& genome, bool upper_arch);
+
 /// Sculpts physical Wolff's-Law bony landmarks, crests, foramina, and rough/sharp muscle entheses
 /// smoothed away by ~1.2 mm clinical CT (Linea aspera, Anterior tibial crest, Tibial/Deltoid/Radial
 /// tuberosities, Intertubercular groove, Ischial spine, ASIS/AIIS, Mental spines, Mental/Orbital

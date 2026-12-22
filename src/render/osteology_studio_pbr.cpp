@@ -891,56 +891,77 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float trabTex = fbm3(vRestPos * 160.0);
 
-  // Physically calibrated relative X-ray linear attenuation (bulk trabecular/interior vs cortical shell wall)
-  float muBulk = 0.68;
-  float muCort = 1.00;
-  float wallM  = 0.0024;
+  // Physically calibrated relative X-ray linear attenuation (radiolucent medullary core vs dense cortical shell)
+  float muBulk = 0.22;
+  float muCort = 1.08;
+  float wallM  = 0.0023;
 
   if (vMat > 16.5) {
-    muBulk = 0.55; muCort = 0.72; wallM = 0.0014;
+    // Open-cell load-bearing trabecular bone struts (Substantia spongiosa): crisp delicate arches without blowout
+    muBulk = 0.20; muCort = 0.46; wallM = 0.0010;
   } else if (vMat > 15.5) {
-    muBulk = 0.06; muCort = 0.05; wallM = 0.0005;
-  } else if (vMat > 14.5) {
-    muBulk = 0.05; muCort = 0.04; wallM = 0.0004;
-  } else if (vMat > 13.5) {
-    muBulk = 1.18; muCort = 0.88; wallM = 0.0020;
-  } else if (vMat > 12.5) {
-    muBulk = 0.02; muCort = 0.02; wallM = 0.0003;
-  } else if (vMat > 8.5) {
-    muBulk = 0.08; muCort = 0.12; wallM = 0.0006;
-  } else if (vMat > 7.5) {
-    muBulk = 0.88; muCort = 1.12; wallM = 0.0024;
-  } else if (vMat > 6.5) {
+    // Dental caries (demineralized radiolucent cavity)
     muBulk = 0.04; muCort = 0.03; wallM = 0.0004;
+  } else if (vMat > 14.5) {
+    // Dental pulp chamber (radiolucent soft neurovascular core)
+    muBulk = 0.03; muCort = 0.03; wallM = 0.0003;
+  } else if (vMat > 13.5) {
+    // Dental dentin / tooth roots (~1750 HU): solid radiopaque roots clearly legible inside alveolar bone
+    muBulk = 0.62; muCort = 0.88; wallM = 0.0018;
+  } else if (vMat > 12.5) {
+    // Air-filled paranasal sinuses / acoustic cavities (radiolucent)
+    muBulk = 0.01; muCort = 0.01; wallM = 0.0002;
+  } else if (vMat > 8.5) {
+    // Neural canals & micro-vasculature (radiolucent soft tissue)
+    muBulk = 0.05; muCort = 0.08; wallM = 0.0005;
+  } else if (vMat > 7.5) {
+    // Osteophyte / syndesmophyte sclerotic bone spur
+    muBulk = 0.42; muCort = 1.15; wallM = 0.0022;
+  } else if (vMat > 6.5) {
+    // Osteolytic marrow lesion (punched-out radiolucent defect)
+    muBulk = 0.03; muCort = 0.02; wallM = 0.0003;
   } else if (vMat > 5.5) {
-    muBulk = 0.92; muCort = 1.18; wallM = 0.0028;
+    // Osteosarcoma mineralizing sunburst spicules
+    muBulk = 0.56; muCort = 1.24; wallM = 0.0026;
   } else if (vMat > 4.5) {
-    muBulk = 0.06; muCort = 0.05; wallM = 0.0005;
+    // Knee menisci fibrocartilage (radiolucent -> crisp dark knee joint space!)
+    muBulk = 0.05; muCort = 0.04; wallM = 0.0004;
   } else if (vMat > 3.5) {
-    float syn = smoothstep(0.18, 0.92, ageOss);
-    muBulk = mix(0.08, 0.62, syn); muCort = mix(0.08, 0.72, syn); wallM = 0.0012;
+    // Pubic symphysis: radiolucent cleft in young adults -> progressive senescent chondral ossification
+    float syn = smoothstep(0.22, 0.92, ageOss);
+    muBulk = mix(0.05, 0.28, syn); muCort = mix(0.05, 0.65, syn); wallM = mix(0.0006, 0.0014, syn);
   } else if (vMat > 2.5) {
-    muBulk = 1.95; muCort = 1.65; wallM = 0.0026;
+    // Dental enamel (~2650 HU): densest biological tissue -> crisp bright tooth crowns
+    muBulk = 1.48; muCort = 1.98; wallM = 0.0025;
   } else if (vMat > 1.5) {
-    float calc = smoothstep(0.32, 0.92, ageOss) * smoothstep(0.28, 0.78, fbm3(vRestPos * 68.0));
-    float ccjBone = smoothstep(0.15, 0.90, vCartBlend);
-    muBulk = mix(mix(0.12, 0.46, calc), 0.64, ccjBone * 0.75);
-    muCort = mix(mix(0.14, 0.56, calc), 0.88, ccjBone * 0.75);
-    wallM  = mix(0.0011, 0.0020, max(calc, ccjBone));
+    // Hyaline costal cartilage: radiolucent in young adults! Suppress attenuation inside the 6-8 mm
+    // endosteal rib-cup overlap (`vCartBlend`) to eliminate false radiopaque CCJ overlap blobs, and
+    // synthesize realistic fine granular/marginal senescent costal calcification for older adults (45-85y).
+    float overlapFade = 1.0 - smoothstep(0.04, 0.55, vCartBlend);
+    float fineGran = smoothstep(0.46, 0.84, fbm3(vRestPos * 155.0)) *
+                     smoothstep(0.38, 0.82, noise3(vRestPos * 290.0 + vec3(2.1, 4.7, 1.3)));
+    float margCalc = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.65) * smoothstep(0.36, 0.78, fbm3(vRestPos * 115.0));
+    float calc = smoothstep(0.32, 0.96, ageOss) * clamp(fineGran * 0.85 + margCalc * 0.55, 0.0, 1.0);
+    muBulk = mix(0.038, 0.16, calc) * overlapFade;
+    muCort = mix(0.045, 0.42, calc) * overlapFade;
+    wallM  = mix(0.00042, 0.0012, calc) * overlapFade;
   } else if (vMat > 0.5) {
-    muBulk = 0.11; muCort = 0.10; wallM = 0.0009;
+    // Intervertebral fibrocartilage discs (radiolucent -> clean vertebral endplate separation!)
+    muBulk = 0.052; muCort = 0.045; wallM = 0.00048;
   } else {
-    float ageScale = mix(1.0, 0.74, ageOss);
-    muBulk = 0.64 * ageScale * mix(1.0, 0.65, vCartBlend * 0.35);
-    muCort = 1.00 * ageScale * mix(1.0, 0.80, vCartBlend * 0.30);
-    wallM  = mix(0.0024, 0.0018, ageOss);
+    // Cortical bone with hollow radiolucent medullary core & age-dependent osteopenic thinning
+    float ageScale = mix(1.0, 0.72, ageOss);
+    muBulk = 0.19 * ageScale * mix(1.0, 0.72, vCartBlend * 0.35);
+    muCort = 1.12 * ageScale * mix(1.0, 0.84, vCartBlend * 0.25);
+    wallM  = mix(0.0023, 0.0015, ageOss);
   }
 
   float depthMeters = max(0.0, -vViewPos.z) * uInvModelScale;
   float signedBulk  = (gl_FrontFacing ? -1.0 : 1.0) * depthMeters * muBulk;
-  float invCos      = 1.0 / clamp(ndv, 0.23, 1.0);
-  float cortPath    = muCort * wallM * pow(invCos, 0.88);
-  float trabSignal  = muCort * wallM * (0.42 + 0.58 * trabTex) * 0.65;
+  // Grazing chord amplification through cylindrical cortical walls (dark medullary canal, bright dual cortex!)
+  float invCos      = 1.0 / clamp(ndv, 0.14, 1.0);
+  float cortPath    = muCort * wallM * pow(invCos, 0.96);
+  float trabSignal  = muCort * wallM * (0.28 + 0.72 * trabTex) * 0.42;
 
   fragAcc = vec4(signedBulk, cortPath, trabSignal, 1.0);
 }
@@ -968,32 +989,79 @@ float evalTau(vec2 uv) {
   float bulk = max(0.0, acc.r);
   float cort = max(0.0, acc.g);
   float trab = max(0.0, acc.b);
-  float kvpFactor = pow(75.0 / clamp(uKvp, 35.0, 140.0), 1.32);
-  return (bulk * 22.0 + cort * 56.0 + trab * 28.0) * kvpFactor * uDose * uScaleComp;
+  // Hollow-core attenuation saturation: thin solid bone scales linearly, while thick hollow cavities
+  // (145 mm cranial cavity, long-bone medullary canals, vertebral marrow) softly saturate bulk density
+  // so cranial vault diploe, sinuses, pedicles, individual tarsals, and dental roots stay legible!
+  float effBulk = 0.0155 * log(1.0 + bulk / 0.0155);
+  float kvpFactor = pow(75.0 / clamp(uKvp, 35.0, 140.0), 1.18);
+  return (effBulk * 24.0 + cort * 48.0 + trab * 20.0) * kvpFactor * uDose * uScaleComp;
 }
 
 void main() {
   float tauC = evalTau(vUv);
-  float tauBlur = 0.25 * (
-      evalTau(vUv + vec2( uInvRes.x * 1.6, 0.0)) +
-      evalTau(vUv + vec2(-uInvRes.x * 1.6, 0.0)) +
-      evalTau(vUv + vec2(0.0,  uInvRes.y * 1.6)) +
-      evalTau(vUv + vec2(0.0, -uInvRes.y * 1.6)));
-  float tau = max(0.0, tauC + 0.30 * (tauC - tauBlur));
+  if (tauC < 1e-4) {
+    float mottleBg = (hash12(gl_FragCoord.xy * 0.73) - 0.5) * 0.007;
+    vec2 vigBg = vUv - 0.5;
+    float colliBg = clamp(1.0 - dot(vigBg, vigBg) * 0.28, 0.76, 1.0);
+    fragColor = vec4(clamp(vec3(0.010, 0.013, 0.018) * colliBg + vec3(mottleBg), 0.0, 1.0), 1.0);
+    return;
+  }
 
+  // Hospital DR log-optical-density domain (MUSICA / UNIQUE multi-scale detail processing):
+  float dC = log(1.0 + tauC * 1.40);
+
+  // Fine scale (1.4 px): sharpens cortical walls, trabecular arches, sutures, joint margins & dental roots
+  float dF1 = log(1.0 + evalTau(vUv + vec2( uInvRes.x * 1.4, 0.0)) * 1.40);
+  float dF2 = log(1.0 + evalTau(vUv + vec2(-uInvRes.x * 1.4, 0.0)) * 1.40);
+  float dF3 = log(1.0 + evalTau(vUv + vec2(0.0,  uInvRes.y * 1.4)) * 1.40);
+  float dF4 = log(1.0 + evalTau(vUv + vec2(0.0, -uInvRes.y * 1.4)) * 1.40);
+  float dFine = 0.25 * (dF1 + dF2 + dF3 + dF4);
+
+  // Broad scale (5.5 px, foreground-masked local contrast): separates overlapping bones (spine through
+  // sternum, tarsals, skull base/sinuses) without dark/bright ringing halos along external silhouettes!
+  float bSum = 0.0;
+  float bW = 0.0;
+  vec2 offsets[8] = vec2[8](
+    vec2( 5.5,  0.0), vec2(-5.5,  0.0), vec2( 0.0,  5.5), vec2( 0.0, -5.5),
+    vec2( 3.9,  3.9), vec2(-3.9,  3.9), vec2( 3.9, -3.9), vec2(-3.9, -3.9)
+  );
+  for (int i = 0; i < 8; ++i) {
+    float ts = evalTau(vUv + offsets[i] * uInvRes);
+    if (ts > 0.02) {
+      bSum += log(1.0 + ts * 1.40);
+      bW += 1.0;
+    }
+  }
+  float dBroad = (bW > 0.5) ? (bSum / bW) : dC;
+  float interiorMask = clamp((bW - 2.0) / 6.0, 0.0, 1.0);
+
+  float hf = dC - dFine;
+  float mf = (dC - dBroad) * interiorMask;
+  float dEnh = max(0.0, dC + 0.46 * hf + 0.36 * mf);
+
+  // Dual-regime Beer-Lambert + Wide-Latitude DICOM GSDF film response:
+  // Exact Beer-Lambert transmittance (`1 - exp(-tau)`) at low/mid density, transitioning smoothly into
+  // a wide-dynamic-range logarithmic shoulder so dense overlaps NEVER blow out to flat #FFFFFF!
+  float tau = max(0.0, (exp(dEnh) - 1.0) / 1.40);
   float att = 1.0 - exp(-tau);
-  float film = pow(clamp(att, 0.0, 1.0), 0.90);
-  film = smoothstep(0.0, 1.0, film * 1.03);
+  float logLat = dEnh / log(1.0 + 7.2 * 1.40);
+  float hiBlend = smoothstep(0.45, 2.60, tau);
+  float film = mix(att * 0.86, clamp(logLat * 1.02, 0.0, 0.985), hiBlend);
+  film = clamp(pow(clamp(film, 0.0, 1.0), 0.94), 0.0, 0.99);
 
-  vec3 bgAir   = vec3(0.012, 0.016, 0.022);
-  vec3 midTone = vec3(0.66, 0.75, 0.84);
-  vec3 hiBone  = vec3(0.96, 0.98, 1.00);
-  vec3 col = mix(bgAir, midTone, smoothstep(0.0, 0.56, film));
-  col = mix(col, hiBone, smoothstep(0.42, 0.96, film));
+  // Clinical PACS neutral silver-halide DR monochrome palette (subtle 2% phosphor cool cast)
+  vec3 bgAir   = vec3(0.010, 0.012, 0.015);
+  vec3 lowBone = vec3(0.28, 0.31, 0.35);
+  vec3 midTone = vec3(0.69, 0.73, 0.77);
+  vec3 hiBone  = vec3(0.96, 0.97, 0.99);
+  vec3 col = mix(bgAir, lowBone, smoothstep(0.0, 0.30, film));
+  col = mix(col, midTone, smoothstep(0.24, 0.68, film));
+  col = mix(col, hiBone,  smoothstep(0.62, 0.98, film));
 
-  float mottle = (hash12(gl_FragCoord.xy * 0.73) - 0.5) * (0.010 + 0.010 * film);
+  // Subtle realistic radiographic quantum mottle + collimator edge falloff
+  float mottle = (hash12(gl_FragCoord.xy * 0.73) - 0.5) * (0.008 + 0.010 * film);
   vec2 vig = vUv - 0.5;
-  float colli = clamp(1.0 - dot(vig, vig) * 0.32, 0.74, 1.0);
+  float colli = clamp(1.0 - dot(vig, vig) * 0.28, 0.76, 1.0);
   col = clamp(col * colli + vec3(mottle), 0.0, 1.0);
   fragColor = vec4(col, 1.0);
 }

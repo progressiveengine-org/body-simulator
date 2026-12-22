@@ -964,32 +964,53 @@
                        (uPathoKind == 2 && abs(vJointId - 17.0) < 0.5))
                         ? exp(-(dLes * dLes) / 0.0028) * uPathoSev : 0.0;
 
-    // Mode 1: Additive Clinical Digital Radiograph (X-Ray)
+    // Mode 1: Hospital-Grade Digital Radiograph (X-Ray: 2-Pass HDR DICOM GSDF + 1-Pass Fast Fallback)
     if (uMode == 1) {
       float ndv = abs(dot(n, v));
-      // Physically-based cortical-wall inverse-cosine attenuation + Beer-Lambert film compression
-      float invCosCort = 1.0 / clamp(ndv, 0.23, 1.0);
-      float corticalRim = clamp((pow(invCosCort, 0.85) - 1.0) * 0.42, 0.0, 1.45);
+      // Sharp inverse-cosine cortical wall chord amplification (dark radiolucent medullary canal, bright dual cortex!)
+      float invCosCort = 1.0 / clamp(ndv, 0.15, 1.0);
+      float corticalRim = clamp((pow(invCosCort, 0.94) - 1.0) * 0.38, 0.0, 2.20);
       float ageOss = clamp(uAgeMorph, 0.0, 1.0);
-      float discDensity = (uPathoKind == 6) ? mix(0.14, 1.18, uPathoSev) : 0.14;
+      float discDensity = (uPathoKind == 6) ? mix(0.06, 1.10, uPathoSev) : 0.06;
       float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
-      float matDensity = (vMat > 16.5) ? 0.96
-                       : ((vMat > 15.5) ? 0.48
-                       : ((vMat > 14.5) ? 0.46
-                       : ((vMat > 13.5) ? 1.08
-                       : ((vMat > 12.5) ? 0.08
-                       : ((vMat > 11.5) ? 0.92
-                       : ((vMat > 10.5) ? 0.88
-                       : ((vMat > 9.5)  ? 0.92
-                       : ((vMat > 8.5)  ? 0.90
-                       : ((vMat > 7.5)  ? 1.24
-                       : ((vMat > 6.5)  ? 0.34
-                       : ((vMat > 5.5)  ? (1.14 + 0.38 * cloudN)
-                       : ((vMat > 4.5)  ? 0.10
-                       : ((vMat > 3.5)  ? mix(0.16, 0.84, smoothstep(0.18, 0.92, ageOss))
-                       : ((vMat > 2.5)  ? 1.82
-                       : ((vMat > 1.5)  ? mix(0.15, 0.58, smoothstep(0.28, 0.95, ageOss))
-                       : ((vMat > 0.5)  ? discDensity : mix(1.0, 0.62, clamp(vCartBlend, 0.0, 1.0)) * mix(1.0, 0.78, ageOss))))))))))))))))));
+      float matDensity;
+      if (vMat > 16.5) {
+        matDensity = 0.56;
+      } else if (vMat > 15.5) {
+        matDensity = 0.24;
+      } else if (vMat > 14.5) {
+        matDensity = 0.28;
+      } else if (vMat > 13.5) {
+        matDensity = 1.18;
+      } else if (vMat > 12.5) {
+        matDensity = 0.03;
+      } else if (vMat > 8.5) {
+        matDensity = 0.55;
+      } else if (vMat > 7.5) {
+        matDensity = 1.24;
+      } else if (vMat > 6.5) {
+        matDensity = 0.18;
+      } else if (vMat > 5.5) {
+        matDensity = 1.16 + 0.38 * cloudN;
+      } else if (vMat > 4.5) {
+        matDensity = 0.05;
+      } else if (vMat > 3.5) {
+        matDensity = mix(0.06, 0.72, smoothstep(0.22, 0.92, ageOss));
+      } else if (vMat > 2.5) {
+        matDensity = 1.98;
+      } else if (vMat > 1.5) {
+        // Hyaline costal cartilage: radiolucent in young adults, ZERO false radiopaque CCJ overlap blobs!
+        float overlapFade = 1.0 - smoothstep(0.04, 0.55, clamp(vCartBlend, 0.0, 1.0));
+        float fineGran = smoothstep(0.46, 0.84, fbm3(vRestPos * 155.0)) *
+                         smoothstep(0.38, 0.82, noise3(vRestPos * 290.0 + vec3(2.1, 4.7, 1.3)));
+        float margCalc = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.65) * smoothstep(0.36, 0.78, fbm3(vRestPos * 115.0));
+        float calc = smoothstep(0.32, 0.96, ageOss) * clamp(fineGran * 0.85 + margCalc * 0.55, 0.0, 1.0);
+        matDensity = mix(0.040, 0.42, calc) * overlapFade;
+      } else if (vMat > 0.5) {
+        matDensity = discDensity;
+      } else {
+        matDensity = mix(1.0, 0.74, clamp(vCartBlend, 0.0, 1.0) * 0.35) * mix(1.0, 0.72, ageOss);
+      }
       if (vMat < 0.5) {
         if (uPathoKind == 4) matDensity *= mix(1.0, 0.44, uPathoSev);
         if (lytic > 0.05) matDensity *= mix(1.0, 0.05, lytic);
@@ -999,26 +1020,32 @@
         float mZone = smoothstep(0.014, 0.024, abs(vRestPos.x)) * smoothstep(0.05, 0.90, noise3(vRestPos * 195.0));
         matDensity *= mix(1.0, 0.22, mZone * uPathoSev);
       }
-      float rawTau = (0.20 + 0.62 * corticalRim + noise3(vRestPos * 190.0) * 0.11) * matDensity;
-      float att = (1.0 - exp(-rawTau * 1.18)) * 1.16;
-      vec3 xrayTint = (vMat > 16.5) ? vec3(0.95, 0.92, 0.82)
+      vec3 xrayTint = (vMat > 16.5) ? vec3(0.95, 0.93, 0.86)
                     : ((vMat > 15.5) ? vec3(1.00, 0.42, 0.18)
                     : ((vMat > 14.5) ? vec3(0.98, 0.42, 0.62)
-                    : ((vMat > 13.5) ? vec3(0.84, 0.90, 0.98)
+                    : ((vMat > 13.5) ? vec3(0.88, 0.93, 0.99)
                     : ((vMat > 12.5) ? vec3(0.28, 0.54, 0.68)
                     : ((vMat > 11.5) ? vec3(0.30, 0.96, 0.98)
                     : ((vMat > 10.5) ? vec3(0.28, 0.60, 1.00)
                     : ((vMat > 9.5)  ? vec3(1.00, 0.30, 0.32)
                     : ((vMat > 8.5)  ? vec3(1.00, 0.86, 0.28)
                     : ((vMat > 6.5 && vMat < 7.5) ? vec3(1.00, 0.28, 0.32)
-                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.84, 0.91, 0.99)))))))))));
-      float xrayAlpha = (vMat > 16.5) ? 0.52
-                      : ((vMat > 14.5 && vMat < 16.5) ? 0.56
-                      : ((vMat > 13.5 && vMat < 14.5) ? 0.36
-                      : ((vMat > 8.5 && vMat < 12.5) ? 0.60
-                      : ((vMat > 12.5 && vMat < 13.5) ? 0.16
-                      : ((vMat > 6.5 && vMat < 7.5) ? 0.44 : 0.38)))));
-      fragColor = vec4(xrayTint * clamp(att, 0.0, 1.35), xrayAlpha);
+                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98)))))))))));
+      float layerTau = (0.11 + 0.56 * corticalRim + noise3(vRestPos * 190.0) * 0.07) * matDensity;
+      if (uDirectOut == 0) {
+        // 2-Pass HDR DICOM accumulation (decoded in XRAY_POST_FS with MUSICA multi-scale contrast!)
+        float enc = uHdrEncode * 0.22;
+        fragColor = vec4(xrayTint * (layerTau * enc), 0.12 * enc);
+      } else {
+        float att = (1.0 - exp(-layerTau * 1.05)) * 0.92;
+        float xrayAlpha = (vMat > 16.5) ? 0.42
+                        : ((vMat > 14.5 && vMat < 16.5) ? 0.52
+                        : ((vMat > 13.5 && vMat < 14.5) ? 0.36
+                        : ((vMat > 8.5 && vMat < 12.5) ? 0.55
+                        : ((vMat > 12.5 && vMat < 13.5) ? 0.12
+                        : ((vMat > 6.5 && vMat < 7.5) ? 0.42 : 0.30)))));
+        fragColor = vec4(xrayTint * clamp(att, 0.0, 1.10), xrayAlpha);
+      }
       fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
       return;
     }
@@ -1764,6 +1791,79 @@
     fragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
   }`;
 
+  // Hospital-Grade 2-Pass DICOM GSDF + MUSICA Multi-Scale Digital Radiograph Post-Pass
+  const XRAY_POST_FS = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  uniform sampler2D uAccTex;
+  uniform vec2 uInvRes;
+  uniform float uHdrDecode;
+  uniform float uExposure;
+  out vec4 fragColor;
+
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+  vec3 sampleTauRGB(vec2 uv) {
+    vec4 a = texture(uAccTex, uv);
+    if (a.a < 1e-4) return vec3(0.0);
+    return max(vec3(0.0), a.rgb * (uHdrDecode / 0.22) * uExposure);
+  }
+  float sampleTau(vec2 uv) {
+    vec3 c = sampleTauRGB(uv);
+    return max(c.r, max(c.g, c.b));
+  }
+  void main() {
+    vec3 rgbC = sampleTauRGB(vUv);
+    float tauC = max(rgbC.r, max(rgbC.g, rgbC.b));
+    if (tauC < 1e-4) {
+      float mBg = (hash12(gl_FragCoord.xy * 0.73) - 0.5) * 0.007;
+      vec2 vigBg = vUv - 0.5;
+      float colliBg = clamp(1.0 - dot(vigBg, vigBg) * 0.26, 0.76, 1.0);
+      fragColor = vec4(clamp(vec3(0.010, 0.013, 0.018) * colliBg + vec3(mBg), 0.0, 1.0), 1.0);
+      return;
+    }
+    vec3 tint = rgbC / max(tauC, 1e-4);
+    float dC = log(1.0 + tauC * 1.45);
+    float dFine = 0.25 * (
+      log(1.0 + sampleTau(vUv + vec2( uInvRes.x * 1.4, 0.0)) * 1.45) +
+      log(1.0 + sampleTau(vUv + vec2(-uInvRes.x * 1.4, 0.0)) * 1.45) +
+      log(1.0 + sampleTau(vUv + vec2(0.0,  uInvRes.y * 1.4)) * 1.45) +
+      log(1.0 + sampleTau(vUv + vec2(0.0, -uInvRes.y * 1.4)) * 1.45));
+    float bSum = 0.0, bW = 0.0;
+    vec2 offs[8] = vec2[8](
+      vec2( 5.5,  0.0), vec2(-5.5,  0.0), vec2( 0.0,  5.5), vec2( 0.0, -5.5),
+      vec2( 3.9,  3.9), vec2(-3.9,  3.9), vec2( 3.9, -3.9), vec2(-3.9, -3.9));
+    for (int i = 0; i < 8; ++i) {
+      float ts = sampleTau(vUv + offs[i] * uInvRes);
+      if (ts > 0.02) { bSum += log(1.0 + ts * 1.45); bW += 1.0; }
+    }
+    float dBroad = (bW > 0.5) ? (bSum / bW) : dC;
+    float interiorMask = clamp((bW - 2.0) / 6.0, 0.0, 1.0);
+    float dEnh = max(0.0, dC + 0.42 * (dC - dFine) + 0.34 * (dC - dBroad) * interiorMask);
+
+    float tau = max(0.0, (exp(dEnh) - 1.0) / 1.45);
+    float att = 1.0 - exp(-tau);
+    float logLat = dEnh / log(1.0 + 7.5 * 1.45);
+    float film = mix(att * 0.86, clamp(logLat * 1.02, 0.0, 0.985), smoothstep(0.45, 2.60, tau));
+    film = clamp(pow(clamp(film, 0.0, 1.0), 0.94), 0.0, 0.99);
+
+    vec3 bgAir   = vec3(0.010, 0.012, 0.015);
+    vec3 lowBone = vec3(0.28, 0.31, 0.35) * (tint / max(0.85, max(tint.r, max(tint.g, tint.b))));
+    vec3 midTone = vec3(0.70, 0.74, 0.78) * (tint / max(0.85, max(tint.r, max(tint.g, tint.b))));
+    vec3 hiBone  = mix(vec3(0.96, 0.97, 0.99), tint, 0.22);
+    vec3 col = mix(bgAir, lowBone, smoothstep(0.0, 0.30, film));
+    col = mix(col, midTone, smoothstep(0.24, 0.68, film));
+    col = mix(col, hiBone,  smoothstep(0.62, 0.98, film));
+
+    float mottle = (hash12(gl_FragCoord.xy * 0.73) - 0.5) * (0.008 + 0.010 * film);
+    vec2 vig = vUv - 0.5;
+    float colli = clamp(1.0 - dot(vig, vig) * 0.26, 0.76, 1.0);
+    fragColor = vec4(clamp(col * colli + vec3(mottle), 0.0, 1.0), 1.0);
+  }`;
+
   function buildProg(vsSrc, fsSrc) {
     const comp = (t, s) => {
       const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
@@ -1787,6 +1887,7 @@
   const bloomExtProg = buildProg(QUAD_VS, BLOOM_EXTRACT_FS);
   const bloomBlurProg = buildProg(QUAD_VS, BLOOM_BLUR_FS);
   const postProg = buildProg(QUAD_VS, POST_FS);
+  const xrayPostProg = buildProg(QUAD_VS, XRAY_POST_FS);
 
   const loc = {
     uMvp: gl.getUniformLocation(prog, "uMvp"),
@@ -1896,6 +1997,12 @@
     uUseSsao: gl.getUniformLocation(postProg, "uUseSsao"),
     uBloomStrength: gl.getUniformLocation(postProg, "uBloomStrength"),
     uLightPreset: gl.getUniformLocation(postProg, "uLightPreset"),
+  };
+  const xpLoc = {
+    uAccTex: gl.getUniformLocation(xrayPostProg, "uAccTex"),
+    uInvRes: gl.getUniformLocation(xrayPostProg, "uInvRes"),
+    uHdrDecode: gl.getUniformLocation(xrayPostProg, "uHdrDecode"),
+    uExposure: gl.getUniformLocation(xrayPostProg, "uExposure"),
   };
 
   // Empty VAO for full-screen triangle passes + Studio Floor Quad VAO
@@ -4547,9 +4654,11 @@
 
       const isXray = (state.renderMode === 1);
       const wantFancy = !isXray && (state.gfxQuality !== "fast");
+      const wantXrayPipe = isXray && (state.gfxQuality !== "fast");
       const shSize = (state.gfxQuality === "ultra") ? 2048 : 1024;
-      if (wantFancy) rebuildRenderTargets(canvas.width, canvas.height, shSize);
+      if (wantFancy || wantXrayPipe) rebuildRenderTargets(canvas.width, canvas.height, shSize);
       const usePipeline = wantFancy && rts.ready;
+      const useXrayPipe = wantXrayPipe && rts.ready;
 
       const shadowHalf = (state.sexMode === "compare") ? 1.62 : 1.16;
       const lightEye = [keyDir[0] * 3.4, keyDir[1] * 3.4, keyDir[2] * 3.4];
@@ -4656,19 +4765,25 @@
         gl.colorMask(true, true, true, true);
       }
 
-      // ---- PASS 2: Studio Cyclorama Backdrop + Shadow-Receiving Floor + PBR Bone MRT ----
-      if (usePipeline) {
+      // ---- PASS 2: Studio Cyclorama Backdrop + Shadow-Receiving Floor + PBR Bone MRT (or 2-Pass DICOM X-Ray Accum) ----
+      if (usePipeline || useXrayPipe) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, rts.scFbo);
-        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        gl.drawBuffers(useXrayPipe ? [gl.COLOR_ATTACHMENT0] : [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
       } else {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
       gl.viewport(0, 0, canvas.width, canvas.height);
 
       if (isXray) {
-        gl.clearColor(0.02, 0.025, 0.035, 1.0);
-        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        if (useXrayPipe) {
+          gl.clearColor(0.0, 0.0, 0.0, 0.0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+        } else {
+          gl.clearColor(0.012, 0.016, 0.022, 1.0);
+          gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+          gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        }
       } else {
         gl.clearColor(0.0, 0.0, 0.0, 1.0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -4733,7 +4848,7 @@
       gl.uniform1i(loc.uLightPreset, state.lightPreset);
       gl.uniform1f(loc.uExposure, state.exposure);
       gl.uniform1f(loc.uHdrEncode, HDR_ENCODE);
-      gl.uniform1i(loc.uDirectOut, usePipeline ? 0 : 1);
+      gl.uniform1i(loc.uDirectOut, (usePipeline || useXrayPipe) ? 0 : 1);
       gl.uniform1i(loc.uUseSpineSpline, (m.key === "FullSkeleton206") ? 1 : 0);
       gl.uniform1fv(loc.uJointStress, state.jointStressArr);
       const heatOn = (m.key === "FullSkeleton206" && state.showHeatmap &&
@@ -4775,8 +4890,22 @@
         emitMeshTriangles(inst.tumorOv, inst.rigData, loc.uJointMats);
       }
 
-      // ---- PASS 3 & 4: Dual-Scale SSAO + Bilateral Blur + Optical Bloom + AgX Filmic Composite + FXAA ----
-      if (usePipeline) {
+      // ---- PASS 3 & 4: 2-Pass DICOM GSDF X-Ray Post-Pass OR Dual-Scale SSAO + Bloom + AgX + FXAA ----
+      if (useXrayPipe) {
+        gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.useProgram(xrayPostProg);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, rts.scCol);
+        gl.uniform1i(xpLoc.uAccTex, 0);
+        gl.uniform2f(xpLoc.uInvRes, 1.0 / canvas.width, 1.0 / canvas.height);
+        gl.uniform1f(xpLoc.uHdrDecode, HDR_DECODE);
+        gl.uniform1f(xpLoc.uExposure, state.exposure);
+        gl.bindVertexArray(quadVao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(null);
+        gl.depthMask(true);
+      } else if (usePipeline) {
         gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
         gl.bindVertexArray(quadVao);
 
@@ -5051,7 +5180,7 @@
 
   async function init() {
     try {
-      const vq = "?v=28";
+      const vq = "?v=29";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

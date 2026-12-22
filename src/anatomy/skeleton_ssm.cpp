@@ -1961,12 +1961,19 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
     }
     case BoneIsolationTarget::CraniumMandible: {
       add_named("Head"); add_named("Jaw");
+      auto find_part_mut = [&](const char* n) -> ProceduralBoneMesh* {
+        for (auto& p : skel.parts) if (p.name == n) return &p;
+        return nullptr;
+      };
+      sculpt_ct_alveolar_arches(find_part_mut("Head"), find_part_mut("Jaw"), genome);
       const auto* hd = find_part("Head");
       const auto* jw = find_part("Jaw");
       auto upper_t = build_ct_anchored_teeth(hd, jw, genome, true, false);
       auto lower_t = build_ct_anchored_teeth(hd, jw, genome, false, true);
       auto upper_r = build_ct_anchored_tooth_roots(hd, jw, genome, true, false);
       auto lower_r = build_ct_anchored_tooth_roots(hd, jw, genome, false, true);
+      auto upper_alv = build_ct_anchored_alveolar_process(hd, jw, genome, true);
+      auto lower_alv = build_ct_anchored_alveolar_process(hd, jw, genome, false);
       ProceduralBoneMesh styloids = hd ? build_ct_anchored_styloid_processes(*hd, genome, false) : ProceduralBoneMesh{};
       std::vector<ProceduralBoneMesh> oss;
       if (hd) oss = build_auditory_ossicles_6(hd, genome, false);
@@ -1974,6 +1981,8 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       if (!lower_t.indices.empty()) skel.parts.push_back(std::move(lower_t));
       if (!upper_r.indices.empty()) skel.parts.push_back(std::move(upper_r));
       if (!lower_r.indices.empty()) skel.parts.push_back(std::move(lower_r));
+      if (!upper_alv.indices.empty()) skel.parts.push_back(std::move(upper_alv));
+      if (!lower_alv.indices.empty()) skel.parts.push_back(std::move(lower_alv));
       if (!styloids.indices.empty()) skel.parts.push_back(std::move(styloids));
       for (auto& om : oss) skel.parts.push_back(std::move(om));
       break;
@@ -2061,11 +2070,16 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
     }
     case BoneIsolationTarget::Mandible: {
       add_named("Jaw");
+      for (auto& p : skel.parts) {
+        if (p.name == "Jaw") { sculpt_ct_alveolar_arches(nullptr, &p, genome); break; }
+      }
       const auto* jw = find_part("Jaw");
       auto teeth = build_ct_anchored_teeth(nullptr, jw, genome, false, true);
       auto roots = build_ct_anchored_tooth_roots(nullptr, jw, genome, false, true);
+      auto alv   = build_ct_anchored_alveolar_process(nullptr, jw, genome, false);
       if (!teeth.indices.empty()) skel.parts.push_back(std::move(teeth));
       if (!roots.indices.empty()) skel.parts.push_back(std::move(roots));
+      if (!alv.indices.empty())   skel.parts.push_back(std::move(alv));
       append_mandible_inferior_alveolar_canals(skel, genome);
       break;
     }
@@ -2394,6 +2408,14 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     }
   }
   if (include_complementary_soft_structures) {
+    ProceduralBoneMesh* hd_mut = nullptr;
+    ProceduralBoneMesh* jw_mut = nullptr;
+    for (auto& p : skel.parts) {
+      if (p.name == "Head") hd_mut = &p;
+      else if (p.name == "Jaw") jw_mut = &p;
+    }
+    if (hd_mut || jw_mut) sculpt_ct_alveolar_arches(hd_mut, jw_mut, genome);
+
     std::unordered_map<std::string, const ProceduralBoneMesh*> bmap;
     bmap.reserve(skel.parts.size());
     for (const auto& p : skel.parts) bmap.emplace(p.name, &p);
@@ -2408,6 +2430,8 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
       extras.push_back(build_ct_anchored_teeth(hd, jw, genome, false, true));
       extras.push_back(build_ct_anchored_tooth_roots(hd, jw, genome, true, false));
       extras.push_back(build_ct_anchored_tooth_roots(hd, jw, genome, false, true));
+      extras.push_back(build_ct_anchored_alveolar_process(hd, jw, genome, true));
+      extras.push_back(build_ct_anchored_alveolar_process(hd, jw, genome, false));
       extras.push_back(build_ct_anchored_styloid_processes(*hd, genome, false));
       // Add the 6 real 125 um OpenEar middle-ear auditory ossicles (Malleus, Incus, Stapes L & R)
       auto oss = build_auditory_ossicles_6(hd, genome, false);

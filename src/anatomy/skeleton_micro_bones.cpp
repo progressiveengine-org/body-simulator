@@ -1593,7 +1593,7 @@ void append_mandible_inferior_alveolar_canals(ProceduralSkeleton& skel, const Bo
         {x_m3,                   b.mn.y + 0.24f * sy, b.mn.z + 0.50f * sz},  // Inside body under M3/M2 roots
         {x_m1,                   b.mn.y + 0.20f * sy, b.mn.z + 0.67f * sz},  // Inside body under M1 roots
         {x_pm,                   b.mn.y + 0.22f * sy, b.mn.z + 0.80f * sz},  // Mental loop inside premolar bone
-        {x_pm + sgn * 0.0038f,   b.mn.y + 0.23f * sy, b.mn.z + 0.84f * sz},  // Emerging cleanly at Foramen mentale!
+        {x_pm + sgn * 0.0018f,   b.mn.y + 0.23f * sy, b.mn.z + 0.835f * sz},  // Emerging flush at Foramen mentale!
     }, {0.0014f, 0.0013f, 0.0013f, 0.0012f, 0.0011f, 0.0010f}, 9, 236u, true);
   }
   compute_normals(ian, 236u);
