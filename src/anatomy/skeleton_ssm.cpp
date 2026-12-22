@@ -1297,7 +1297,7 @@ void calibrate_standing_major_joints(ProceduralSkeleton& skel, const BodyGenome&
   const float target_tf_gap    = std::max(0.0012f, (0.0040f - 0.0011f * age_01) * (1.0f - 0.65f * oa_sev));
   const float target_ankle_gap = std::max(0.0011f, (0.0030f - 0.0007f * age_01) * (1.0f - 0.55f * oa_sev));
   const float target_sc_gap    = std::max(0.0012f, 0.0020f - 0.0004f * age_01);
-  const float target_gh_gap    = std::max(0.0012f, 0.0022f - 0.0005f * age_01);
+  const float target_gh_gap    = std::max(0.0014f, 0.0025f - 0.0005f * age_01);
   const float target_elbow_gap = std::max(0.0012f, 0.0024f - 0.0005f * age_01);
   const float target_wrist_gap = std::max(0.0012f, 0.0020f - 0.0004f * age_01);
   const float target_tfcc_gap  = std::max(0.0014f, 0.0025f - 0.0004f * age_01);
@@ -1339,18 +1339,19 @@ void calibrate_standing_major_joints(ProceduralSkeleton& skel, const BodyGenome&
         const float fem_dome = quantile_of(fem_dome_ys, 0.90f);
         std::vector<float> pel_roof_ys;
         const bool has_pn = (pel->normals.size() == pel->positions.size());
+        // Measure true superior weight-bearing acetabular sourcil dome (ny < -0.50, 75th pct -> ignores lower rim!)
         for (size_t i = 0; i + 2 < pel->positions.size(); i += 3u) {
           const float x = pel->positions[i], y = pel->positions[i + 1u], z = pel->positions[i + 2u];
           const float ny = has_pn ? pel->normals[i + 1u] : -1.0f;
-          if (ny < -0.30f && std::fabs(x - hcx) < 0.011f && std::fabs(z - hcz) < 0.011f &&
-              y > hcy && y < hcy + 0.045f) {
+          if (ny < -0.50f && std::fabs(x - hcx) < 0.012f && std::fabs(z - hcz) < 0.012f &&
+              y > hcy + 0.008f && y < hcy + 0.048f) {
             pel_roof_ys.push_back(y);
           }
         }
         if (pel_roof_ys.size() >= 4u) {
-          const float pel_roof = quantile_of(pel_roof_ys, 0.15f);
+          const float pel_roof = quantile_of(pel_roof_ys, 0.75f);
           const float cur_gap = pel_roof - fem_dome;
-          const float dy_leg = std::clamp(cur_gap - target_hip_gap, -0.016f, 0.008f);
+          const float dy_leg = std::clamp(cur_gap - target_hip_gap, -0.018f, 0.018f);
           if (std::fabs(dy_leg) > 0.0002f) {
             for (auto& p : skel.parts) {
               if (is_leg_part_side(p.name, suf)) translate_mesh(p, 0.0f, dy_leg, 0.0f);
@@ -1662,7 +1663,7 @@ void calibrate_standing_major_joints(ProceduralSkeleton& skel, const BodyGenome&
           }
         }
         if (gl_xs.size() >= 6u && hm_xs.size() >= 6u) {
-          // Use median (50th pct) of concave glenoid fossa floor so humeral head sits snugly inside the cup!
+          // Use median (50th pct) of concave glenoid fossa floor so humeral head sits snugly inside the labrum cup!
           const float gl_floor = quantile_of(gl_xs, 0.50f);
           const float hm_med   = quantile_of(hm_xs, (side_i == 0) ? 0.15f : 0.85f);
           const float cur_gap  = sgn * (hm_med - gl_floor);
