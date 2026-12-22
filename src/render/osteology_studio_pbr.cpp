@@ -166,16 +166,16 @@ float boneHeight(vec3 lp) {
 vec2 evalShadowAndThickness(vec3 wPos, vec3 nGeo, vec3 lDir) {
   if (uUseShadow == 0) return vec2(1.0, 0.5);
   float ndl = max(0.0, dot(nGeo, lDir));
-  float normalOff = (0.0026 + 0.0058 * (1.0 - ndl)) * uShadowHalf;
+  float normalOff = (0.0042 + 0.0076 * (1.0 - ndl)) * uShadowHalf;
   vec4 ls = uLightVP * vec4(wPos + nGeo * normalOff, 1.0);
   vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
   if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) {
     return vec2(1.0, 0.5);
   }
-  float zBias = 0.00075 + 0.0020 * (1.0 - ndl);
+  float zBias = 0.0022 + 0.0046 * (1.0 - ndl);
   float angle = ign(gl_FragCoord.xy) * 6.2831853;
   mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
-  float radius = uShadowTexel * 2.85;
+  float radius = uShadowTexel * 3.35;
   float lit = 0.0, thicknessSum = 0.0;
   for (int i = 0; i < 16; ++i) {
     float fi = float(i);
@@ -324,15 +324,15 @@ void main() {
     baseCol = mix(vec3(0.95, 0.92, 0.85), vec3(0.82, 0.72, 0.54), cervicalWarmth * 0.42) * (0.97 + 0.03 * microEn);
     f0Scalar = 0.052; rough = 0.14 + 0.04 * perikymata; coat = 0.52; coatRough = 0.07; sss = 0.62; sssTint = vec3(1.0, 0.86, 0.62);
   } else if (vMat > 1.5 && vMat < 2.5) {
-    // Realistic satin-matte fibrous perichondrium over translucent hyaline Costal Cartilage (zero ceramic plastic gloss!)
+    // Realistic satin opalescent bluish-ivory hyaline Costal Cartilage with age-dependent calcification
     float calcN = fbm3(vRestPos * 58.0);
     float fiber = noise3(vec3(vRestPos.x * 95.0, vRestPos.y * 280.0, vRestPos.z * 95.0));
     float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-    vec3 hyalCol = mix(vec3(0.76, 0.80, 0.84), vec3(0.88, 0.90, 0.92), calcN * 0.65 + fiber * 0.35);
+    vec3 hyalCol = mix(vec3(0.74, 0.83, 0.89), vec3(0.87, 0.91, 0.94), calcN * 0.65 + fiber * 0.35);
     baseCol = mix(hyalCol, vec3(0.70, 0.62, 0.48), calcMask);
-    rough = mix(0.34, 0.48, calcMask) + (fiber - 0.5) * 0.05;
-    sss = mix(0.60, 0.34, calcMask); coat = mix(0.26, 0.14, calcMask); coatRough = 0.20;
-    sssTint = mix(vec3(0.78, 0.84, 0.86), vec3(0.96, 0.48, 0.22), calcMask);
+    rough = mix(0.36, 0.50, calcMask) + (fiber - 0.5) * 0.05;
+    sss = mix(0.62, 0.34, calcMask); coat = mix(0.28, 0.12, calcMask); coatRough = 0.20;
+    sssTint = mix(vec3(0.68, 0.86, 0.96), vec3(0.96, 0.48, 0.22), calcMask);
   } else if (vMat > 0.5 && vMat < 1.5) {
     float lam = sin(vRestPos.y * 520.0 + noise3(vRestPos * 140.0) * 4.0) * 0.5 + 0.5;
     baseCol = mix(vec3(0.42, 0.46, 0.49), vec3(0.58, 0.60, 0.61), lam * 0.65);
@@ -377,10 +377,10 @@ void main() {
     float crevMask = smoothstep(0.84, 0.32, bakedAo);
     baseCol = mix(baseCol, vec3(0.28, 0.19, 0.11), crevMask * 0.56);
     baseCol *= (1.0 - poreCav * 0.22);
-    rough = clamp(0.26 + (1.0 - toneT) * 0.17 + poreCav * 0.22 + crevMask * 0.22, 0.20, 0.82);
-    coat = mix(0.34, 0.05, clamp(crevMask * 0.85 + poreCav * 0.65, 0.0, 1.0));
-    coatRough = 0.16 + 0.10 * (1.0 - toneT);
-    sss = 0.40;
+    rough = clamp(0.50 + (1.0 - toneT) * 0.16 + poreCav * 0.18 + crevMask * 0.18, 0.42, 0.86);
+    coat = mix(0.11, 0.02, clamp(crevMask * 0.85 + poreCav * 0.65, 0.0, 1.0));
+    coatRough = 0.26 + 0.10 * (1.0 - toneT);
+    sss = 0.36;
 
     // Smooth sub-pixel hyaline Articular Cartilage blend (ZERO sawtooth triangles, organic anatomical margin!)
     if (vCartBlend > 0.005) {

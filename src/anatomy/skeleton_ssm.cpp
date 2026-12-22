@@ -1108,6 +1108,50 @@ void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
   }
 }
 
+/// Removes raw supine-CT coronal roll (~3.3-3.4 deg, 10.6-12.0 mm L/R rib height tilt) and
+/// residual axial yaw on isolated ThoracicCage using paired bilateral Ribs 2..10 centroids.
+/// Pure rigid transform -> 100% morph=1 preserving; NEVER runs on FullSkeleton206.
+void align_thoracic_cage_level(ProceduralSkeleton& skel) {
+  auto find_part = [&](const std::string& name) -> const ProceduralBoneMesh* {
+    for (const auto& p : skel.parts) {
+      if (p.name == name && !p.positions.empty()) return &p;
+    }
+    return nullptr;
+  };
+  double sum_dx = 0.0, sum_dy = 0.0, sum_dz = 0.0;
+  double piv_x = 0.0, piv_y = 0.0, piv_z = 0.0;
+  int pairs = 0;
+  for (int r = 2; r <= 10; ++r) {
+    const auto* rl = find_part("Rib" + std::to_string(r) + "_L");
+    const auto* rr = find_part("Rib" + std::to_string(r) + "_R");
+    if (!rl || !rr) continue;
+    const auto bl = compute_part_bounds(*rl);
+    const auto br = compute_part_bounds(*rr);
+    if (!bl.valid || !br.valid) continue;
+    sum_dx += static_cast<double>(bl.cx - br.cx);
+    sum_dy += static_cast<double>(bl.cy - br.cy);
+    sum_dz += static_cast<double>(bl.cz - br.cz);
+    piv_x += 0.5 * static_cast<double>(bl.cx + br.cx);
+    piv_y += 0.5 * static_cast<double>(bl.cy + br.cy);
+    piv_z += 0.5 * static_cast<double>(bl.cz + br.cz);
+    ++pairs;
+  }
+  if (pairs < 4 || sum_dx < 0.15) return;
+  const float px = static_cast<float>(piv_x / static_cast<double>(pairs));
+  const float py = static_cast<float>(piv_y / static_cast<double>(pairs));
+  const float pz = static_cast<float>(piv_z / static_cast<double>(pairs));
+  const float roll_z = std::clamp(
+      static_cast<float>(-std::atan2(sum_dy, std::max(sum_dx, 0.15))), -0.10f, 0.10f);
+  const float yaw_y = std::clamp(
+      static_cast<float>(std::atan2(sum_dz, std::max(sum_dx, 0.15))), -0.10f, 0.10f);
+  const float cz = std::cos(roll_z), sz = std::sin(roll_z);
+  const float cy = std::cos(yaw_y),  sy = std::sin(yaw_y);
+  for (auto& p : skel.parts) {
+    rotate_mesh_z(p, px, py, cz, sz);
+    rotate_mesh_y(p, px, pz, cy, sy);
+  }
+}
+
 /// Calibrates ALL major standing adult synovial joints (Hip, Knee, Patellofemoral, Ankle, SC, GH,
 /// Elbow, Forearm Ulna alignment, and Wrist) using opposing surface-normal compartments so
 /// independent per-bone CT regression NEVER creates bone-on-bone interpenetration, while keeping
@@ -1886,6 +1930,7 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       add_prefix_suffix("Rib", "_L");
       add_prefix_suffix("Rib", "_R");
       for (int t = 1; t <= 12; ++t) add_named("T" + std::to_string(t));
+      align_thoracic_cage_level(skel);
       apply_hierarchical_adult_aging(skel, genome);
       const auto bmap = build_map();
       auto cc = build_ct_anchored_costal_cartilages(bmap, genome);

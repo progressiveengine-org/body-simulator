@@ -309,6 +309,76 @@ int main(int argc, char** argv) {
               y_cr, y_th, y_pl, y_kn, y_an);
   BS_REQUIRE(y_cr > y_th && y_th > y_pl && y_pl > y_kn && y_kn > y_an);
 
+  // Gate 5: Isolated ThoracicCage Centering, Bilateral Rib Symmetry & 24-Bar True-3D Swept Costal Cartilages
+  const auto tc_f28 = ssm.evaluate_region(BoneIsolationTarget::ThoracicCage, f28, df, true, 0.0f);
+  const auto tc_m28 = ssm.evaluate_region(BoneIsolationTarget::ThoracicCage, m28, dm, true, 0.0f);
+  const auto tc_f82 = ssm.evaluate_region(BoneIsolationTarget::ThoracicCage, f82, derive_dimorphism_profile(f82), true, 0.0f);
+  const auto tc_st_f = part_center(tc_f28, "Sternum");
+  const auto tc_st_m = part_center(tc_m28, "Sternum");
+  double rib_dy_sum_f = 0.0, rib_dy_sum_m = 0.0;
+  for (int r = 1; r <= 10; ++r) {
+    const std::string rl = "Rib" + std::to_string(r) + "_L";
+    const std::string rr = "Rib" + std::to_string(r) + "_R";
+    rib_dy_sum_f += static_cast<double>(part_center(tc_f28, rl.c_str())[1] - part_center(tc_f28, rr.c_str())[1]);
+    rib_dy_sum_m += static_cast<double>(part_center(tc_m28, rl.c_str())[1] - part_center(tc_m28, rr.c_str())[1]);
+  }
+  const double mean_rib_dy_f_mm = (rib_dy_sum_f / 10.0) * 1000.0;
+  const double mean_rib_dy_m_mm = (rib_dy_sum_m / 10.0) * 1000.0;
+  BS_REQUIRE(std::fabs(tc_st_f[0]) < 0.0030f && std::fabs(tc_st_m[0]) < 0.0030f);
+  BS_REQUIRE(std::fabs(mean_rib_dy_f_mm) < 2.5 && std::fabs(mean_rib_dy_m_mm) < 2.5);
+
+  const auto* cc_f = find_part(tc_f28, "HyalineCostalCartilages20");
+  const auto* cc_m = find_part(tc_m28, "HyalineCostalCartilages20");
+  const auto* cc_a = find_part(tc_f82, "HyalineCostalCartilages20");
+  const auto* xp_f = find_part(tc_f28, "XiphoidProcess");
+  BS_REQUIRE(cc_f != nullptr && cc_m != nullptr && cc_a != nullptr && xp_f != nullptr);
+  // Fixed 24-bar watertight topology across sex & age (morph=1 invariant, 9008 verts, 17920 tris, 0 orphans)
+  BS_REQUIRE(cc_f->positions.size() == 9008u * 3u && cc_f->indices.size() == 17920u * 3u);
+  BS_REQUIRE(cc_m->positions.size() == cc_f->positions.size() && cc_m->indices.size() == cc_f->indices.size());
+  BS_REQUIRE(cc_a->positions.size() == cc_f->positions.size() && cc_a->indices.size() == cc_f->indices.size());
+  BS_REQUIRE(cc_a->hounsfield_units > cc_f->hounsfield_units + 40.0f);
+  {
+    const size_t ncv = cc_f->positions.size() / 3u;
+    std::vector<uint8_t> used(ncv, 0u);
+    for (uint32_t idx : cc_f->indices) {
+      BS_REQUIRE(idx < ncv);
+      used[idx] = 1u;
+    }
+    size_t orphans = 0u;
+    for (size_t i = 0; i < ncv; ++i) {
+      if (!used[i]) ++orphans;
+      BS_REQUIRE(std::isfinite(cc_f->positions[i * 3u + 0u]) &&
+                 std::isfinite(cc_f->positions[i * 3u + 1u]) &&
+                 std::isfinite(cc_f->positions[i * 3u + 2u]));
+    }
+    BS_REQUIRE(orphans == 0u);
+  }
+  // Verify positive free-tip clearance between HyalineCostalCartilages20 and lower 60% of XiphoidProcess
+  {
+    float xp_ymin = 1e9f, xp_ymax = -1e9f;
+    for (size_t i = 1; i < xp_f->positions.size(); i += 3u) {
+      xp_ymin = std::min(xp_ymin, xp_f->positions[i]);
+      xp_ymax = std::max(xp_ymax, xp_f->positions[i]);
+    }
+    const float free_cut_y = xp_ymin + 0.60f * (xp_ymax - xp_ymin);
+    float min_d2 = 1e9f;
+    for (size_t ix = 0; ix < xp_f->positions.size(); ix += 3u) {
+      if (xp_f->positions[ix + 1u] > free_cut_y) continue;
+      for (size_t ic = 0; ic < cc_f->positions.size(); ic += 3u) {
+        const float dx = xp_f->positions[ix + 0u] - cc_f->positions[ic + 0u];
+        const float dy = xp_f->positions[ix + 1u] - cc_f->positions[ic + 1u];
+        const float dz = xp_f->positions[ix + 2u] - cc_f->positions[ic + 2u];
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < min_d2) min_d2 = d2;
+      }
+    }
+    const float xiph_clear_mm = std::sqrt(min_d2) * 1000.0f;
+    std::printf("[ssm_test] ThoracicCage QA: St.cx=(%+.2f,%+.2f)mm, Rib_dY=(%+.2f,%+.2f)mm, CC=%zu tris (0 orphans), XiphClear=%.2fmm\n",
+                tc_st_f[0] * 1000.0f, tc_st_m[0] * 1000.0f, mean_rib_dy_f_mm, mean_rib_dy_m_mm,
+                cc_f->indices.size() / 3u, xiph_clear_mm);
+    BS_REQUIRE(xiph_clear_mm >= 1.5f);
+  }
+
   std::printf("bs_skeleton_ssm_test PASSED.\n");
   return 0;
 }
