@@ -4161,26 +4161,28 @@ ProceduralBoneMesh build_ct_anchored_glenoid_labrum(
     rim_ax = sa_arr;
   }
 
-  // 3. Sweep 12-point anatomical triangular-wedge fibrocartilage cross-section around the glenoid rim
-  //    (base recessed 1.0 mm into bony rim, concave inner bearing lip deepening socket by ~4.4 mm!)
+  // 3. Sweep 12-point confluent triangular-wedge fibrocartilage cross-section around the glenoid rim
+  //    (outer base deeply recessed flush onto bony glenoid rim crest -> ZERO outward lip flare;
+  //     sleek rounded inner lip hugging humeral head smoothly across superior/inferior poles!)
   static constexpr float kLabR[kProf] = {
-      -0.62f, -0.25f, 0.12f, 0.42f, 0.50f, 0.42f, 0.22f, 0.04f, -0.14f, -0.34f, -0.52f, -0.64f,
+      -0.64f, -0.28f,  0.08f,  0.38f,  0.42f,  0.28f,  0.06f, -0.14f, -0.30f, -0.44f, -0.56f, -0.66f,
   };
   static constexpr float kLabA[kProf] = {
-       0.04f, -0.20f, -0.22f, -0.14f, 0.12f, 0.46f, 0.84f, 1.00f,  0.84f,  0.54f,  0.28f,  0.14f,
+      -0.22f, -0.48f, -0.58f, -0.50f, -0.10f,  0.34f,  0.80f,  1.00f,  0.76f,  0.42f,  0.12f, -0.08f,
   };
   const float thin_age = 1.0f - 0.16f * age_01;
   std::vector<Vec3> grid(static_cast<size_t>(kSegs * kProf));
-  std::vector<uint8_t> ao_grid(static_cast<size_t>(kSegs * kProf), 232u);
+  std::vector<uint8_t> ao_grid(static_cast<size_t>(kSegs * kProf), 234u);
 
   for (int i = 0; i < kSegs; ++i) {
     const float phi = (2.0f * kPi * static_cast<float>(i)) / static_cast<float>(kSegs);
     const Vec3 rad_d = g_ant * std::cos(phi) + g_sup * std::sin(phi);
     const float sup_w = std::max(0.0f, std::sin(phi));
-    // Superior labrum slightly taller/fuller at long-head biceps anchor (SLAP zone)
-    const float base_w = (0.0038f + 0.0005f * sup_w) * scale_g;
-    const float lip_h  = (0.0042f + 0.0008f * sup_w) * scale_g * thin_age;
-    const Vec3 anchor = g_ctr + rad_d * rim_r[static_cast<size_t>(i)] + g_norm * rim_ax[static_cast<size_t>(i)];
+    // Confluent Cooper/Carey proportions: modest ~3.4 mm base & ~3.1-3.6 mm sleek inward-cradling lip
+    const float base_w = (0.0034f + 0.0004f * sup_w) * scale_g;
+    const float lip_h  = (0.0030f + 0.0006f * sup_w) * scale_g * thin_age;
+    const Vec3 anchor = g_ctr + rad_d * (rim_r[static_cast<size_t>(i)] - 0.0007f)
+                      + g_norm * (rim_ax[static_cast<size_t>(i)] - 0.0010f);
 
     for (int c = 0; c < kProf; ++c) {
       Vec3 p = anchor + rad_d * (kLabR[c] * base_w) + g_norm * (kLabA[c] * lip_h);
@@ -4193,7 +4195,7 @@ ProceduralBoneMesh build_ct_anchored_glenoid_labrum(
       }
       const size_t gi = static_cast<size_t>(i * kProf + c);
       grid[gi] = p;
-      ao_grid[gi] = (c <= 3) ? 196u : ((c >= 6 && c <= 8) ? 244u : 228u);
+      ao_grid[gi] = (c <= 3) ? 216u : ((c >= 6 && c <= 8) ? 244u : 232u);
     }
   }
 

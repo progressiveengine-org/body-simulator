@@ -316,7 +316,29 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.24, 1.0);
 
-  if (vMat > 30.5) {
+  if (vMat > 34.5) {
+    // Phase 3.1 Acute Hemorrhagic Ligament Sprain / Tear (~48 HU): bruised venous-crimson frayed collagen fibers
+    float fib = fbm3(vec3(vRestPos.x * 520.0, vRestPos.y * 160.0, vRestPos.z * 520.0));
+    baseCol = mix(vec3(0.32, 0.032, 0.045), vec3(0.68, 0.12, 0.11), fib);
+    rough = mix(0.50, 0.28, fib); sss = 0.65; coat = 0.56; coatRough = 0.12; sssTint = vec3(0.95, 0.18, 0.14);
+  } else if (vMat > 33.5) {
+    // Phase 3.1 Interosseous / Obturator Aponeurotic Membrane (~55 HU): silvery-ivory crisscrossed collagen sheet
+    float weave = 0.5 + 0.5 * sin((vRestPos.x + vRestPos.y * 0.7) * 1450.0) * sin((vRestPos.z - vRestPos.y * 0.7) * 1450.0);
+    float fib = fbm3(vec3(vRestPos.x * 380.0 + vRestPos.y * 240.0, vRestPos.y * 180.0, vRestPos.z * 380.0));
+    baseCol = mix(vec3(0.76, 0.73, 0.64), vec3(0.90, 0.87, 0.79), fib * 0.65 + weave * 0.35);
+    rough = mix(0.42, 0.28, weave); sss = 0.58; coat = 0.40; coatRough = 0.16; sssTint = vec3(0.95, 0.78, 0.62);
+  } else if (vMat > 32.5) {
+    // Phase 3.1 Fibrous Synovial Joint Capsule / Elastin Ligament (~60 HU): warm creamy-apricot woven collagen cuff
+    float fib = fbm3(vRestPos * 340.0);
+    baseCol = mix(vec3(0.80, 0.73, 0.58), vec3(0.92, 0.86, 0.72), fib);
+    rough = mix(0.42, 0.28, fib); sss = 0.56; coat = 0.46; coatRough = 0.14; sssTint = vec3(0.96, 0.72, 0.52);
+  } else if (vMat > 31.5) {
+    // Phase 3.1 Dense Type-I Collagen Fibrous Ligament (~75 HU): warm pearly-ivory silk parallel fascicle bundles!
+    float stria = 0.5 + 0.5 * sin((vRestPos.x * 1850.0 + vRestPos.z * 1850.0) + fbm3(vRestPos * 280.0) * 3.5);
+    float fib = fbm3(vec3(vRestPos.x * 540.0, vRestPos.y * 120.0, vRestPos.z * 540.0));
+    baseCol = mix(vec3(0.82, 0.79, 0.70), vec3(0.96, 0.94, 0.86), fib * 0.58 + stria * 0.42);
+    rough = mix(0.32, 0.18, stria); sss = 0.50; coat = 0.64; coatRough = 0.10; sssTint = vec3(0.97, 0.80, 0.62);
+  } else if (vMat > 30.5) {
     // Radiopaque BaSO4-loaded PMMA Orthopedic Bone Cement (~1600 HU): smooth cool satin ivory-slate acrylic mantle
     float m = fbm3(vRestPos * 260.0);
     baseCol = mix(vec3(0.81, 0.83, 0.84), vec3(0.90, 0.91, 0.90), m);
@@ -1016,7 +1038,10 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 30.5) {
+  if (vMat > 31.5) {
+    // Phase 3.1 Dense Fibrous Ligaments / Capsules / Membranes (~50-75 HU): subtle soft-tissue radiographic shadow!
+    muBulk = 0.042; muCort = 0.055; wallM = 0.0005;
+  } else if (vMat > 30.5) {
     // Radiopaque BaSO4-loaded PMMA Bone Cement (~1600 HU): distinct moderately bright acrylic mantle around prosthesis stems
     muBulk = 0.88; muCort = 1.28; wallM = 0.0020;
   } else if (vMat > 29.5) {
@@ -1311,6 +1336,14 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"peek_polymer_cage", {0.74f, 0.65f, 0.48f}, {0.82f, 0.72f, 0.48f}, 0.36f, 1.65f, fresnel_f0_from_ior(1.65f), 0.22f, 0.18f, 0.16f, 110.0f};
     case K::PmmaBoneCement:
       return {"pmma_bone_cement", {0.85f, 0.87f, 0.87f}, {0.86f, 0.88f, 0.90f}, 0.28f, 1.49f, fresnel_f0_from_ior(1.49f), 0.42f, 0.14f, 0.28f, 1600.0f};
+    case K::FibrousLigament:
+      return {"fibrous_ligament", {0.87f, 0.85f, 0.79f}, {0.96f, 0.82f, 0.68f}, 0.26f, 1.44f, fresnel_f0_from_ior(1.44f), 0.58f, 0.11f, 0.48f, 75.0f};
+    case K::JointCapsule:
+      return {"joint_capsule", {0.83f, 0.79f, 0.70f}, {0.95f, 0.74f, 0.58f}, 0.34f, 1.42f, fresnel_f0_from_ior(1.42f), 0.44f, 0.15f, 0.54f, 60.0f};
+    case K::InterosseousMembrane:
+      return {"interosseous_membrane", {0.80f, 0.78f, 0.73f}, {0.92f, 0.80f, 0.68f}, 0.36f, 1.42f, fresnel_f0_from_ior(1.42f), 0.36f, 0.18f, 0.56f, 55.0f};
+    case K::InjuredLigamentTear:
+      return {"injured_ligament_tear", {0.56f, 0.12f, 0.11f}, {0.95f, 0.22f, 0.18f}, 0.44f, 1.40f, fresnel_f0_from_ior(1.40f), 0.45f, 0.14f, 0.62f, 48.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

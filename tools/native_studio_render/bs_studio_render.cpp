@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "anatomy/ligament_system.h"
 #include "anatomy/skeleton_fracture.h"
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_ssm.h"
@@ -281,6 +282,8 @@ int main(int argc, char** argv) {
   std::vector<ExtraLayerArg> extra_pathos;
   bs::anatomy::BoneFractureSpec frac_spec{};
   bs::anatomy::BoneSurgerySpec surg_spec{};
+  bs::anatomy::LigamentBuildOptions lig_opts{};
+  lig_opts.regions = bs::anatomy::LigamentRegionMask::None;
 
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
@@ -295,6 +298,7 @@ int main(int argc, char** argv) {
     if (k == "--surgery-left") { surg_spec.right_side = false; continue; }
     if (k == "--surgery-no-hardware") { surg_spec.include_hardware = false; continue; }
     if (k == "--surgery-no-fracture") { surg_spec.pair_with_reduced_fracture = false; continue; }
+    if (k == "--ligament-left") { lig_opts.right_side_injury = false; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -372,6 +376,15 @@ int main(int argc, char** argv) {
       bs::anatomy::BoneSurgeryProcedure sp{};
       if (bs::anatomy::parse_surgery_procedure(v, sp)) surg_spec.procedure = sp;
     } else if (k == "--surgery-gap") surg_spec.reduction_gap_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 0.40f);
+    else if (k == "--ligaments") {
+      lig_opts.regions = bs::anatomy::parse_ligament_region_mask(v);
+    } else if (k == "--ligament-tear") {
+      lig_opts.injury = bs::anatomy::parse_ligament_injury_preset(v);
+      if (lig_opts.regions == bs::anatomy::LigamentRegionMask::None &&
+          lig_opts.injury != bs::anatomy::LigamentInjuryPreset::None) {
+        lig_opts.regions = bs::anatomy::LigamentRegionMask::All;
+      }
+    }
   }
 
   // 1. Evaluate live parametric adult skeleton(s) from 102-adult clinical CT SSM (or parametric fallback)
@@ -425,6 +438,25 @@ int main(int argc, char** argv) {
                   srep.cages_or_prostheses_placed, srep.bones_resected_or_removed,
                   srep.resected_bone_volume_cm3, srep.total_hardware_mass_g);
     }
+    if (lig_opts.regions != bs::anatomy::LigamentRegionMask::None) {
+      if (!hide_part.empty()) {
+        std::erase_if(sk.parts, [&](const bs::anatomy::ProceduralBoneMesh& part) {
+          size_t pos = 0;
+          while (pos <= hide_part.size()) {
+            const size_t comma = hide_part.find(',', pos);
+            const std::string tok = (comma == std::string::npos) ? hide_part.substr(pos) : hide_part.substr(pos, comma - pos);
+            if (!tok.empty() && tok == part.name) return true;
+            if (comma == std::string::npos) break;
+            pos = comma + 1u;
+          }
+          return false;
+        });
+      }
+      const auto lrep = bs::anatomy::attach_ligaments_to_skeleton(sk, g, lig_opts);
+      std::printf("[bs_studio_render] Attached Stage 3.1 ligaments: %u structures (%u intact, %u injured), meshes=%zu, ecm=%.2f, relaxin=%.2f\n",
+                  lrep.total_ligaments_built, lrep.intact_count, lrep.injured_count,
+                  lrep.meshes.size(), lrep.ecm_stiffness_factor, lrep.relaxin_compliance_factor);
+    }
     return sk;
   };
 
@@ -434,8 +466,20 @@ int main(int argc, char** argv) {
   auto append_skeleton_shifted = [&](const bs::anatomy::ProceduralSkeleton& src, float dx, float dy) {
     std::array<float, 3> hmn{1e9f, 1e9f, 1e9f}, hmx{-1e9f, -1e9f, -1e9f};
     bool found_h = false;
+    auto is_hidden = [&](const std::string& nm) -> bool {
+      if (hide_part.empty()) return false;
+      size_t pos = 0;
+      while (pos <= hide_part.size()) {
+        size_t comma = hide_part.find(',', pos);
+        const std::string tok = (comma == std::string::npos) ? hide_part.substr(pos) : hide_part.substr(pos, comma - pos);
+        if (!tok.empty() && tok == nm) return true;
+        if (comma == std::string::npos) break;
+        pos = comma + 1u;
+      }
+      return false;
+    };
     for (auto p : src.parts) {
-      if (!hide_part.empty() && p.name == hide_part) continue;
+      if (is_hidden(p.name)) continue;
       for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
         p.positions[i] += dx;
         p.positions[i + 1u] += dy;

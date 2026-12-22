@@ -213,6 +213,9 @@
         <button data-mode="1">X-Ray</button>
         <button data-mode="2">Slice</button>
       </div>
+      <div class="seg" id="lig-toggle" title="Toggle Phase 3.1 Ligaments, Joint Capsules & Interosseous Membranes">
+        <button id="btn-ligaments" class="active">Ligaments</button>
+      </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
         <button data-cmode="fly">Free-Fly</button>
@@ -505,6 +508,7 @@
     // Mouse, Right-Click Dissection Context Menu & Ruler state
     dragging: false, panning: false, lastX: 0, lastY: 0, rDownX: 0, rDownY: 0,
     hiddenParts: new Set(),
+    showLigaments: true,
     rulerMode: false,
     rulerPts: [],         // Up to 2 world-space points { local:[x,y,z], world:[x,y,z] }
     activeMesh: null,
@@ -1145,7 +1149,9 @@
       float discDensity = (sevAS > 0.01) ? mix(0.06, 1.10, sevAS) : 0.06;
       float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
       float matDensity;
-      if (vMat > 30.5) {
+      if (vMat > 31.5) {
+        matDensity = 0.045;  // Phase 3.1 radiolucent fibrous ligaments, joint capsules & membranes (~50-75 HU)
+      } else if (vMat > 30.5) {
         matDensity = 1.32;  // Radiopaque BaSO4 PMMA orthopedic bone cement (~1600 HU)
       } else if (vMat > 29.5) {
         matDensity = 0.06;  // Radiolucent medical PEEK spinal interbody cage (~110 HU, visible via Ti markers!)
@@ -1224,7 +1230,9 @@
           matDensity += calcCerv * 0.34 * sevPlq;
         }
       }
-      vec3 xrayTint = (vMat > 30.5) ? vec3(0.92, 0.96, 1.00)
+      vec3 xrayTint = (vMat > 34.5) ? vec3(1.00, 0.38, 0.36)
+                    : ((vMat > 31.5) ? vec3(0.84, 0.88, 0.92)
+                    : ((vMat > 30.5) ? vec3(0.92, 0.96, 1.00)
                     : ((vMat > 29.5) ? vec3(0.74, 0.80, 0.86)
                     : ((vMat > 27.5) ? vec3(1.00, 1.00, 1.00)
                     : ((vMat > 26.5) ? vec3(0.98, 0.96, 0.98)
@@ -1242,7 +1250,7 @@
                     : ((vMat > 9.5)  ? vec3(1.00, 0.30, 0.32)
                     : ((vMat > 8.5)  ? vec3(1.00, 0.86, 0.28)
                     : ((vMat > 6.5 && vMat < 7.5) ? vec3(1.00, 0.28, 0.32)
-                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98)))))))))))))))))));
+                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98)))))))))))))))))))));
       // Crisp dual-rail cortical rim + darker hollow medullary canal + multi-scale anisotropic trabecular spongiosa web!
       float trabV = noise3(vec3(vRestPos.x * 420.0, vRestPos.y * 210.0, vRestPos.z * 420.0));
       float trabO = noise3(vec3(vRestPos.x * 260.0 + vRestPos.y * 170.0, vRestPos.y * 440.0, vRestPos.z * 300.0));
@@ -1300,6 +1308,28 @@
       float epsM = 0.0011;
       vec3 gM = vec3(noise3((vRestPos+vec3(epsM,0,0))*320.0)-t1, noise3((vRestPos+vec3(0,epsM,0))*320.0)-t1, noise3((vRestPos+vec3(0,0,epsM))*320.0)-t1);
       n = normalize(n - gM * (0.28 * uRelief));
+    } else if (vMat > 34.5) {
+      // Phase 3.1 Acute Hemorrhagic Ligament Tear (~48 HU): bruised venous-crimson frayed collagen fibers
+      float fib = fbm3(vec3(vRestPos.x * 520.0, vRestPos.y * 160.0, vRestPos.z * 520.0));
+      baseCol = mix(vec3(0.32, 0.032, 0.045), vec3(0.68, 0.12, 0.11), fib);
+      rough = mix(0.50, 0.28, fib); sss = 0.65; coat = 0.56; coatRough = 0.12; sssTint = vec3(0.95, 0.18, 0.14);
+    } else if (vMat > 33.5) {
+      // Phase 3.1 Interosseous / Obturator Membrane (~55 HU): silvery-ivory crisscrossed collagen sheet
+      float weave = 0.5 + 0.5 * sin((vRestPos.x + vRestPos.y * 0.7) * 1450.0) * sin((vRestPos.z - vRestPos.y * 0.7) * 1450.0);
+      float fib = fbm3(vec3(vRestPos.x * 380.0 + vRestPos.y * 240.0, vRestPos.y * 180.0, vRestPos.z * 380.0));
+      baseCol = mix(vec3(0.76, 0.73, 0.64), vec3(0.90, 0.87, 0.79), fib * 0.65 + weave * 0.35);
+      rough = mix(0.42, 0.28, weave); sss = 0.58; coat = 0.40; coatRough = 0.16; sssTint = vec3(0.95, 0.78, 0.62);
+    } else if (vMat > 32.5) {
+      // Phase 3.1 Fibrous Synovial Joint Capsule / Elastin Ligament (~60 HU): warm creamy-apricot woven collagen cuff
+      float fib = fbm3(vRestPos * 340.0);
+      baseCol = mix(vec3(0.80, 0.73, 0.58), vec3(0.92, 0.86, 0.72), fib);
+      rough = mix(0.42, 0.28, fib); sss = 0.56; coat = 0.46; coatRough = 0.14; sssTint = vec3(0.96, 0.72, 0.52);
+    } else if (vMat > 31.5) {
+      // Phase 3.1 Dense Type-I Collagen Fibrous Ligament (~75 HU): warm pearly-ivory silk parallel fascicle bundles!
+      float stria = 0.5 + 0.5 * sin((vRestPos.x * 1850.0 + vRestPos.z * 1850.0) + fbm3(vRestPos * 280.0) * 3.5);
+      float fib = fbm3(vec3(vRestPos.x * 540.0, vRestPos.y * 120.0, vRestPos.z * 540.0));
+      baseCol = mix(vec3(0.82, 0.79, 0.70), vec3(0.96, 0.94, 0.86), fib * 0.58 + stria * 0.42);
+      rough = mix(0.32, 0.18, stria); sss = 0.50; coat = 0.64; coatRough = 0.10; sssTint = vec3(0.97, 0.80, 0.62);
     } else if (vMat > 30.5) {
       // Radiopaque BaSO4-loaded PMMA Orthopedic Bone Cement (~1600 HU)
       float m = fbm3(vRestPos * 260.0);
@@ -3164,6 +3194,12 @@
     if (n.startsWith("HandThumbSesamoids")) return { title: n.endsWith("_L") ? "Left Thumb MCP1 Sesamoids (2)" : "Right Thumb MCP1 Sesamoids (2)", group: "Hand Sesamoid Bones", atlasKey: "HandRight27", atlasId: "hand_27", isTooth: false, isJaw: false };
     if (n.startsWith("Rib")) return { title: n.replace("_", " "), group: "Thoracic Rib", atlasKey: "ThoracicCage", atlasId: "ribs_true_1_7", isTooth: false, isJaw: false };
     if (n.startsWith("MolarFDI46_")) return { title: n.replace("MolarFDI46_", "FDI 46: "), group: "Dental Histology Layer", atlasKey: null, atlasId: null, isTooth: true, isJaw: false };
+    if (n === "Ligaments_ShoulderGirdle") return { title: "Shoulder Ligaments & AC/GH Capsules", group: "Phase 3.1 Fibrous Connective Tissue", atlasKey: null, atlasId: null, isTooth: false, isJaw: false };
+    if (n === "Ligaments_ElbowForearm") return { title: "Elbow Collaterals, Annular & Interosseous Membrane", group: "Phase 3.1 Fibrous Connective Tissue", atlasKey: "ForearmRight", atlasId: "radius", isTooth: false, isJaw: false };
+    if (n === "Ligaments_SpineAxial") return { title: "Spinal ALL, Nuchal, Supraspinous & Flava Ligaments", group: "Phase 3.1 Fibrous Connective Tissue", atlasKey: "ThoracicSpineT1T12", atlasId: "thoracic_t1_t12", isTooth: false, isJaw: false };
+    if (n === "Ligaments_PelvisHip") return { title: "Bigelow Y-Ligament, Sacrotuberous & Obturator Membrane", group: "Phase 3.1 Fibrous Connective Tissue", atlasKey: "PelvisSacrum", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Ligaments_KneeLowerLeg") return { title: "Knee ACL/PCL/MCL/LCL, Patellar & Crural Membrane", group: "Phase 3.1 Fibrous Connective Tissue", atlasKey: "KneeJointRight", atlasId: "knee_joint", isTooth: false, isJaw: false };
+    if (n === "Ligaments_AnkleFoot") return { title: "Ankle ATFL/CFL/PTFL, Deltoid & Long Plantar Ligaments", group: "Phase 3.1 Fibrous Connective Tissue", atlasKey: "FootRight26", atlasId: "foot_26", isTooth: false, isJaw: false };
     if (n.startsWith("OpenEar_") || n.startsWith("Temporal_")) return { title: n.replaceAll("_", " "), group: "Petrous Temporal Micro-Anatomy", atlasKey: "TemporalPetrousMicroRight", atlasId: "temporal_petrous_micro", isTooth: false, isJaw: false };
     return { title: n.replaceAll("_", " "), group: "Anatomical Structure", atlasKey: null, atlasId: null, isTooth: false, isJaw: false };
   }
@@ -3186,7 +3222,7 @@
     let bestZ = 1e9, bestLocal = null, bestWorld = null, bestPart = null;
     for (let pi = 0; pi < m.parts.length; ++pi) {
       const pt = m.parts[pi];
-      if (state.hiddenParts.has(pt.name)) continue;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_"))) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -8079,7 +8115,8 @@
         const needPatSplit = Boolean(m.rigged && rigData && rigData.patActive && jointMatLoc && m.parts && m.parts.length > 1);
         const hasFracSkip = Boolean(fCache && fCache.replacedParts && fCache.replacedParts.size > 0);
         const hasSurgSkip = Boolean(sCache && sCache.replacedParts && sCache.replacedParts.size > 0);
-        if (!needPatSplit && !hasFracSkip && !hasSurgSkip && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        const hasLigHide = !state.showLigaments;
+        if (!needPatSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -8093,6 +8130,7 @@
           for (let pi = 0; pi < m.parts.length; ++pi) {
             const pt = m.parts[pi];
             if (state.hiddenParts.has(pt.name) ||
+                (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -8554,6 +8592,10 @@
       state.sliceNorm = 1.05; document.getElementById("slice-slider").value = "1.05"; document.getElementById("slice-val").textContent = "Off";
     }
   });
+  document.getElementById("btn-ligaments").addEventListener("click", e => {
+    state.showLigaments = !state.showLigaments;
+    e.currentTarget.classList.toggle("active", state.showLigaments);
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -8616,7 +8658,7 @@
       if (hud) {
         const mb = (loaded / 1048576).toFixed(1);
         const totStr = total > 0 ? ` / ${(total / 1048576).toFixed(1)} MiB (${Math.min(100, Math.round(loaded * 100 / total))}%)` : " MiB";
-        hud.innerHTML = `<strong>Loading 50 CT Osteology Views...</strong> ${mb}${totStr}`;
+        hud.innerHTML = `<strong>Loading 52 CT Osteology &amp; Ligament Views...</strong> ${mb}${totStr}`;
       }
     }
     const buf = await new Blob(chunks).arrayBuffer();
@@ -8624,7 +8666,7 @@
     const isGzipBytes = (magic.length === 2 && magic[0] === 0x1f && magic[1] === 0x8b);
     if (isGzip || isGzipBytes) {
       if (!isGzipBytes) return buf;
-      if (hud) hud.innerHTML = `<strong>Decompressing 50 CT Osteology Views...</strong>`;
+      if (hud) hud.innerHTML = `<strong>Decompressing 52 CT Osteology &amp; Ligament Views...</strong>`;
       const ds = new DecompressionStream("gzip");
       return await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
     }
@@ -8633,7 +8675,7 @@
 
   async function init() {
     try {
-      const vq = "?v=44";
+      const vq = "?v=45";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

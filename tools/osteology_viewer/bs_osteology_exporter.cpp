@@ -25,6 +25,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "anatomy/ligament_system.h"
 #include "anatomy/skeleton_entheses.h"
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
@@ -608,8 +609,44 @@ int main(int argc, char** argv) {
         record_bone_centers(sa, bone_ctr_a);
         // Synchronized 4.8 mm LOD so the entire 206-bone CT skeleton stays crisp AND morphs smoothly at 60 FPS!
         decimate_triple_synchronized(sf, sm, sa, 0.0048f);
+        // Attach Phase 3.1 live bone-anchored ligaments, capsules & interosseous membranes (100% morph=1 + rigged!)
+        bs::anatomy::LigamentBuildOptions lig_opts{};
+        lig_opts.regions = bs::anatomy::LigamentRegionMask::All;
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sf, f28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sm, m28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sa, f82, lig_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicSpineT1T12) {
         decimate_triple_synchronized(sf, sm, sa, 0.0026f);
+        bs::anatomy::LigamentBuildOptions lig_opts{};
+        lig_opts.regions = bs::anatomy::LigamentRegionMask::SpineThorax;
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sf, f28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sm, m28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sa, f82, lig_opts);
+      } else if (t.target == bs::anatomy::BoneIsolationTarget::KneeJointRight ||
+                 t.target == bs::anatomy::BoneIsolationTarget::LowerLegRight) {
+        bs::anatomy::LigamentBuildOptions lig_opts{};
+        lig_opts.regions = bs::anatomy::LigamentRegionMask::KneeLeg;
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sf, f28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sm, m28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sa, f82, lig_opts);
+      } else if (t.target == bs::anatomy::BoneIsolationTarget::PelvisSacrum) {
+        bs::anatomy::LigamentBuildOptions lig_opts{};
+        lig_opts.regions = bs::anatomy::LigamentRegionMask::PelvisHip;
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sf, f28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sm, m28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sa, f82, lig_opts);
+      } else if (t.target == bs::anatomy::BoneIsolationTarget::ForearmRight) {
+        bs::anatomy::LigamentBuildOptions lig_opts{};
+        lig_opts.regions = bs::anatomy::LigamentRegionMask::ElbowForearm;
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sf, f28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sm, m28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sa, f82, lig_opts);
+      } else if (t.target == bs::anatomy::BoneIsolationTarget::CervicalSpineC1C7) {
+        bs::anatomy::LigamentBuildOptions lig_opts{};
+        lig_opts.regions = bs::anatomy::LigamentRegionMask::SpineThorax;
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sf, f28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sm, m28, lig_opts);
+        (void)bs::anatomy::attach_ligaments_to_skeleton(sa, f82, lig_opts);
       }
     } else {
       sf = bs::anatomy::build_isolated_bone(f28, t.target, t.fallback_voxel_mm);

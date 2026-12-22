@@ -73,6 +73,10 @@ enum class BoneMaterialKind : uint32_t {
   AnodizedTitaniumBlue = 29u,    // Type-II clinical anodized royal-blue Grade-5 Ti-6Al-4V plates & tulips (~4800 HU)
   PeekPolymerCage = 30u,         // Radiolucent medical PEEK spinal interbody cage polymer (~110 HU, visible via Ti markers)
   PmmaBoneCement = 31u,          // Radiopaque BaSO4-loaded polymethylmethacrylate orthopedic bone cement (~1600 HU)
+  FibrousLigament = 32u,         // Phase 3.1 dense parallel-fiber Type-I collagen ligament (~75 HU, pearly satin sheen)
+  JointCapsule = 33u,            // Phase 3.1 fibrous synovial joint capsule sleeve (~60 HU, warm-ivory translucent)
+  InterosseousMembrane = 34u,    // Phase 3.1 thin aponeurotic fibrous sheet (forearm, crural, obturator, ~55 HU)
+  InjuredLigamentTear = 35u,     // Phase 3.1 acute Grade II-III sprain / hemorrhagic frayed collagen tear (~48 HU)
 };
 
 struct ProceduralBoneMesh {
