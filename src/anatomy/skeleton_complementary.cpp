@@ -3597,81 +3597,92 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         darken_ao(i, 0.14f * w_mt);
       }
     } else if (is_hand_dp) {
-      // ALL 10 FINGERTIPS: Authentic horseshoe Ungual Tuberosity (Tuberositas phalangis distalis),
-      // paired lateral ungual spines, smooth convex dorsal nail-bed plate, nail-matrix sulcus,
-      // prominent dorsal extensor tubercle (nail root anchor!) & palmar flexor tuberosity!
-      const bool is_thumb = (n.rfind("HandDistP1", 0) == 0);
-      const float dx_m = x - st.mean.x;
-      const float dz_m = z - st.mean.z;
-      const float abs_ux = std::fabs(dx_m) / (0.5f * sx);
-      if (uy < 0.38f) {
-        // Horseshoe apical tuft / spade flare + lateral ungual spines (uy ~ 0.25)
-        const float t = (0.38f - uy) / 0.38f;
-        const float tuft_amp = is_thumb ? 0.34f : 0.38f;
-        const float flare = tuft_amp * std::sin(std::pow(t, 0.78f) * kPi * 0.88f);
-        const float spine_w = gauss(uy, 0.24f, 0.055f) * smoothstepf_local(0.42f, 0.88f, abs_ux);
-        x = st.mean.x + dx_m * (1.0f + flare + 0.14f * spine_w);
-        z = st.mean.z + dz_m * (1.0f - 0.22f * std::pow(t, 0.85f));
-        // Roughened palmar horseshoe ungual ridge (+Z) enclosing recessed fingertip pulp pad
-        if (nz > 0.22f) {
-          const float rim_w = smoothstepf_local(0.32f, 0.78f, abs_ux) + smoothstepf_local(0.24f, 0.06f, uy);
-          const float ridge = std::clamp(rim_w, 0.0f, 1.0f) * std::sin(t * kPi);
-          z += 0.00038f * nz * ridge;
-          darken_ao(i, 0.24f * ridge);
-        }
-      } else if (uy < 0.70f) {
-        // Sleek hourglass waisted diaphysis + subtle dorsal nail-matrix groove (-Z, uy ~ 0.62)
-        const float w_waist = std::sin(((uy - 0.38f) / 0.32f) * kPi);
-        x = st.mean.x + dx_m * (1.0f - 0.15f * w_waist);
-        if (nz < -0.25f) {
-          const float w_sulc = gauss(uy, 0.62f, 0.075f) * (-nz);
-          z += 0.00026f * w_sulc;
-          darken_ao(i, 0.12f * w_sulc);
+      // ALL 10 FINGERTIPS:
+      // High-res hybrid BodyParts3D sub-mm meshes (nv >= 750) ALREADY possess authentic bicondylar
+      // DIP bases, smooth flat dorsal nail-bed plates, and palmar horseshoe ungual tuberosities —
+      // preserve 100% genuine anatomical geometry with ONLY subtle non-deforming palmar tuft crevice AO!
+      if (nv >= 750u) {
+        if (uy < 0.36f && nz > 0.25f) {
+          const float t = (0.36f - uy) / 0.36f;
+          darken_ao(i, 0.14f * nz * std::sin(t * kPi));
         }
       } else {
-        // Flared bicondylar DIP base + dorsal extensor tubercle (nail-root anchor) + palmar FDP crest
-        const float q_b = (uy - 0.70f) / 0.30f;
-        x = st.mean.x + dx_m * (1.0f + 0.11f * q_b);
-        const float w_ext = gauss(uy, 0.84f, 0.08f) * std::max(0.0f, -nz);
-        const float w_flx = gauss(uy, 0.78f, 0.08f) * std::max(0.0f, nz);
-        z -= 0.00048f * w_ext;
-        z += 0.00042f * w_flx;
-        darken_ao(i, 0.14f * std::max(w_ext, w_flx));
+        // Fallback procedural sculpting ONLY for coarse OpenSkeleton template meshes (nv < 750)
+        const bool is_thumb = (n.rfind("HandDistP1", 0) == 0);
+        const float dx_m = x - st.mean.x;
+        const float dz_m = z - st.mean.z;
+        const float abs_ux = std::fabs(dx_m) / (0.5f * sx);
+        if (uy < 0.38f) {
+          const float t = (0.38f - uy) / 0.38f;
+          const float tuft_amp = is_thumb ? 0.34f : 0.38f;
+          const float flare = tuft_amp * std::sin(std::pow(t, 0.78f) * kPi * 0.88f);
+          const float spine_w = gauss(uy, 0.24f, 0.055f) * smoothstepf_local(0.42f, 0.88f, abs_ux);
+          x = st.mean.x + dx_m * (1.0f + flare + 0.14f * spine_w);
+          z = st.mean.z + dz_m * (1.0f - 0.22f * std::pow(t, 0.85f));
+          if (nz > 0.22f) {
+            const float rim_w = smoothstepf_local(0.32f, 0.78f, abs_ux) + smoothstepf_local(0.24f, 0.06f, uy);
+            const float ridge = std::clamp(rim_w, 0.0f, 1.0f) * std::sin(t * kPi);
+            z += 0.00038f * nz * ridge;
+            darken_ao(i, 0.24f * ridge);
+          }
+        } else if (uy < 0.70f) {
+          const float w_waist = std::sin(((uy - 0.38f) / 0.32f) * kPi);
+          x = st.mean.x + dx_m * (1.0f - 0.15f * w_waist);
+          if (nz < -0.25f) {
+            const float w_sulc = gauss(uy, 0.62f, 0.075f) * (-nz);
+            z += 0.00026f * w_sulc;
+            darken_ao(i, 0.12f * w_sulc);
+          }
+        } else {
+          const float q_b = (uy - 0.70f) / 0.30f;
+          x = st.mean.x + dx_m * (1.0f + 0.11f * q_b);
+          const float w_ext = gauss(uy, 0.84f, 0.08f) * std::max(0.0f, -nz);
+          const float w_flx = gauss(uy, 0.78f, 0.08f) * std::max(0.0f, nz);
+          z -= 0.00048f * w_ext;
+          z += 0.00042f * w_flx;
+          darken_ao(i, 0.14f * std::max(w_ext, w_flx));
+        }
       }
     } else if (is_foot_dp) {
-      // ALL 10 TOETIPS: Authentic pedal horseshoe Ungual Tuberosity (bold wide hallux spade on FootDistP1!),
-      // smooth dorsal toenail-bed plate (+Y), extensor nail-matrix ridge, and roughened plantar tuft (-Y)!
-      const bool is_hallux = (n.rfind("FootDistP1", 0) == 0);
-      const float dx_m = x - st.mean.x;
-      const float dy_m = y - st.mean.y;
-      const float abs_ux = std::fabs(dx_m) / (0.5f * sx);
-      if (uz > 0.62f) {
-        const float t = (uz - 0.62f) / 0.38f;
-        const float tuft_amp = is_hallux ? 0.36f : 0.30f;
-        const float flare = tuft_amp * std::sin(std::pow(t, 0.80f) * kPi * 0.88f);
-        const float spine_w = gauss(uz, 0.76f, 0.06f) * smoothstepf_local(0.45f, 0.88f, abs_ux);
-        x = st.mean.x + dx_m * (1.0f + flare + 0.12f * spine_w);
-        y = st.mean.y + dy_m * (1.0f - 0.20f * std::pow(t, 0.85f));
-        if (ny < -0.22f) {
-          const float rim_w = std::clamp(smoothstepf_local(0.32f, 0.78f, abs_ux) + smoothstepf_local(0.76f, 0.94f, uz), 0.0f, 1.0f);
-          const float ridge = rim_w * std::sin(t * kPi);
-          y -= 0.00038f * (-ny) * ridge;
-          darken_ao(i, 0.24f * ridge);
-        }
-      } else if (uz > 0.30f) {
-        const float w_waist = std::sin(((uz - 0.30f) / 0.32f) * kPi);
-        x = st.mean.x + dx_m * (1.0f - 0.14f * w_waist);
-        if (ny > 0.25f) {
-          const float w_sulc = gauss(uz, 0.38f, 0.075f) * ny;
-          y -= 0.00024f * w_sulc;
-          darken_ao(i, 0.12f * w_sulc);
+      // ALL 10 TOETIPS: preserve authentic sub-mm hybrid BodyParts3D pedal geometry (nv >= 750)!
+      if (nv >= 750u) {
+        if (uz > 0.64f && ny < -0.25f) {
+          const float t = (uz - 0.64f) / 0.36f;
+          darken_ao(i, 0.14f * (-ny) * std::sin(t * kPi));
         }
       } else {
-        const float q_b = (0.30f - uz) / 0.30f;
-        x = st.mean.x + dx_m * (1.0f + 0.12f * q_b);
-        const float w_ext = gauss(uz, 0.16f, 0.08f) * std::max(0.0f, ny);
-        y += 0.00045f * w_ext;
-        darken_ao(i, 0.14f * w_ext);
+        const bool is_hallux = (n.rfind("FootDistP1", 0) == 0);
+        const float dx_m = x - st.mean.x;
+        const float dy_m = y - st.mean.y;
+        const float abs_ux = std::fabs(dx_m) / (0.5f * sx);
+        if (uz > 0.62f) {
+          const float t = (uz - 0.62f) / 0.38f;
+          const float tuft_amp = is_hallux ? 0.36f : 0.30f;
+          const float flare = tuft_amp * std::sin(std::pow(t, 0.80f) * kPi * 0.88f);
+          const float spine_w = gauss(uz, 0.76f, 0.06f) * smoothstepf_local(0.45f, 0.88f, abs_ux);
+          x = st.mean.x + dx_m * (1.0f + flare + 0.12f * spine_w);
+          y = st.mean.y + dy_m * (1.0f - 0.20f * std::pow(t, 0.85f));
+          if (ny < -0.22f) {
+            const float rim_w = std::clamp(smoothstepf_local(0.32f, 0.78f, abs_ux) + smoothstepf_local(0.76f, 0.94f, uz), 0.0f, 1.0f);
+            const float ridge = rim_w * std::sin(t * kPi);
+            y -= 0.00038f * (-ny) * ridge;
+            darken_ao(i, 0.24f * ridge);
+          }
+        } else if (uz > 0.30f) {
+          const float w_waist = std::sin(((uz - 0.30f) / 0.32f) * kPi);
+          x = st.mean.x + dx_m * (1.0f - 0.14f * w_waist);
+          if (ny > 0.25f) {
+            const float w_sulc = gauss(uz, 0.38f, 0.075f) * ny;
+            y -= 0.00024f * w_sulc;
+            darken_ao(i, 0.12f * w_sulc);
+          }
+        } else {
+          const float q_b = (0.30f - uz) / 0.30f;
+          x = st.mean.x + dx_m * (1.0f + 0.12f * q_b);
+          const float w_ext = gauss(uz, 0.16f, 0.08f) * std::max(0.0f, ny);
+          y += 0.00045f * w_ext;
+          darken_ao(i, 0.14f * w_ext);
+        }
       }
     } else if (is_phalanx_pm) {
       // Proximal & middle hand/foot phalanges: lateral flexor tendon sheath crests & distal bicondylar trochlear groove
@@ -3691,29 +3702,29 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
       }
     } else if (is_triquetrum) {
       // Pyramidal / Triangular Carpal Bone (Os triquetrum, FMA:23721):
-      // sharpen classic 3-sided pyramidal silhouette (apex ulnar-distal, base radial-proximal),
-      // flat oval palmar pisiform facet, concave-convex hamate face, and rough dorsal Crista triquetri!
-      const float dx_t = x - st.mean.x;
-      const float dy_t = y - st.mean.y;
-      const float dz_t = z - st.mean.z;
-      const float u_uln = (side > 0.0f) ? (1.0f - ux) : ux;  // 1 = ulnar apex, 0 = radial lunate base
-      // Pyramidal taper toward ulnar-distal apex + sharp three-sided carpal ridges!
-      const float pyr = 1.0f - 0.25f * smoothstepf_local(0.46f, 0.98f, u_uln) * smoothstepf_local(0.70f, 0.08f, uy);
-      y = st.mean.y + dy_t * pyr;
-      z = st.mean.z + dz_t * pyr;
-      // Distinct rough dorsal triquetral crest (Crista triquetri for dorsal radiocarpal ligament, -Z)
-      const float w_dc = gauss(uy, 0.56f, 0.14f) * std::pow(std::max(0.0f, -nz), 2.2f);
-      z -= 0.00105f * w_dc;
-      darken_ao(i, 0.30f * w_dc);
-      // Flatten oval palmar pisiform facet (+Z, ulnar-distal) with crisp raised peripheral rim
-      const float w_pis = smoothstepf_local(0.42f, 0.76f, u_uln) * gauss(uy, 0.42f, 0.20f) * std::pow(std::max(0.0f, nz), 2.0f);
-      z -= 0.00065f * w_pis;
-      const float w_rim = gauss(u_uln, 0.44f, 0.07f) * gauss(uy, 0.42f, 0.24f) * std::max(0.0f, nz);
-      z += 0.00038f * w_rim;
-      darken_ao(i, 0.16f * w_rim);
-      // Crisp radial lunate articular border
-      const float w_lun = smoothstepf_local(0.32f, 0.08f, u_uln) * smoothstepf_local(0.40f, 0.82f, uy);
-      x = st.mean.x + dx_t * (1.0f - 0.05f * w_lun);
+      // Preserve 100% authentic 0.33 mm BoneHub Visible Human CT scan geometry when nv >= 750!
+      if (nv >= 750u) {
+        const float w_dc = gauss(uy, 0.56f, 0.16f) * std::pow(std::max(0.0f, -nz), 2.2f);
+        darken_ao(i, 0.14f * w_dc);
+      } else {
+        const float dx_t = x - st.mean.x;
+        const float dy_t = y - st.mean.y;
+        const float dz_t = z - st.mean.z;
+        const float u_uln = (side > 0.0f) ? (1.0f - ux) : ux;
+        const float pyr = 1.0f - 0.25f * smoothstepf_local(0.46f, 0.98f, u_uln) * smoothstepf_local(0.70f, 0.08f, uy);
+        y = st.mean.y + dy_t * pyr;
+        z = st.mean.z + dz_t * pyr;
+        const float w_dc = gauss(uy, 0.56f, 0.14f) * std::pow(std::max(0.0f, -nz), 2.2f);
+        z -= 0.00105f * w_dc;
+        darken_ao(i, 0.30f * w_dc);
+        const float w_pis = smoothstepf_local(0.42f, 0.76f, u_uln) * gauss(uy, 0.42f, 0.20f) * std::pow(std::max(0.0f, nz), 2.0f);
+        z -= 0.00065f * w_pis;
+        const float w_rim = gauss(u_uln, 0.44f, 0.07f) * gauss(uy, 0.42f, 0.24f) * std::max(0.0f, nz);
+        z += 0.00038f * w_rim;
+        darken_ao(i, 0.16f * w_rim);
+        const float w_lun = smoothstepf_local(0.32f, 0.08f, u_uln) * smoothstepf_local(0.40f, 0.82f, uy);
+        x = st.mean.x + dx_t * (1.0f - 0.05f * w_lun);
+      }
     } else if (is_vertebra) {
       // Regional posterior & transverse process osteology across ALL 24 adult vertebrae (C1-C7, T1-T12, L1-L5):
       // eliminates chubby rounded cartoon transverse processes & adds authentic facets, keels, mammillary & bifid tips!
@@ -3835,12 +3846,18 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
   const bool is_hand_mc  = (n.rfind("HandMeta", 0) == 0);
   const bool is_foot_mt  = (n.rfind("FootMeta", 0) == 0);
   const bool is_triquetrum = (n == "HandTriquetrum_L" || n == "HandTriquetrum_R");
+  const bool is_carpal_other = (n.rfind("HandScaphoid", 0) == 0 || n.rfind("HandLuna", 0) == 0 ||
+                                n.rfind("HandPisiform", 0) == 0 || n.rfind("HandTrapezium", 0) == 0 ||
+                                n.rfind("HandTrapezoideum", 0) == 0 || n.rfind("HandCapitatum", 0) == 0 ||
+                                n.rfind("HandHamata", 0) == 0);
   const bool is_phalanx  = (n.rfind("HandProxP", 0) == 0 || n.rfind("HandMidP", 0) == 0 ||
                             n.rfind("FootProxP", 0) == 0 || n.rfind("FootMidP", 0) == 0);
+  const bool is_dist_phalanx = (n.rfind("HandDistP", 0) == 0 || n.rfind("FootDistP", 0) == 0);
   if (!is_femur && !is_humerus && !is_radius && !is_ulna && !is_tibia && !is_fibula &&
       !is_talus && !is_calc && !is_scapula && !is_clavicle && !is_sternum &&
       !is_patella && !is_pelvis && !is_sacrum && !is_head && !is_jaw &&
-      !is_vertebra && !is_hand_mc && !is_foot_mt && !is_triquetrum && !is_phalanx) {
+      !is_vertebra && !is_hand_mc && !is_foot_mt && !is_triquetrum && !is_carpal_other &&
+      !is_phalanx && !is_dist_phalanx) {
     return;
   }
 
@@ -4143,21 +4160,53 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
       w_cart = smoothstepf(0.89f, 0.96f, uz) * smoothstepf(0.36f, 0.72f, nz) * smoothstepf(0.62f, 0.24f, ny);
       pad_m = 0.00022f;
     } else if (is_triquetrum) {
-      // Three synovial facets of Os triquetrum: palmar Pisiform oval, radial Lunate face, distolateral Hamate face
+      // Three synovial facets of Os triquetrum: palmar Pisiform oval, radial Lunate face, distolateral Hamate face,
+      // keeping the entire dorsal ligamentous crest (Crista triquetri, nz < -0.25) 100% bare warm cortical bone!
       const float u_uln = (side > 0.0f) ? (1.0f - ux) : ux;
+      const float non_dorsal = smoothstepf(-0.34f, 0.04f, nz);
       const float w_pis = smoothstepf(0.45f, 0.72f, u_uln) * smoothstepf(0.18f, 0.34f, uy) *
-                          smoothstepf(0.70f, 0.52f, uy) * smoothstepf(0.42f, 0.76f, nz);
-      const float w_lun = smoothstepf(0.34f, 0.12f, u_uln) * smoothstepf(0.32f, 0.60f, uy) *
-                          smoothstepf(0.32f, 0.68f, (side > 0.0f) ? nx : -nx);
-      const float w_ham = smoothstepf(0.44f, 0.18f, uy) * smoothstepf(-0.34f, -0.70f, ny);
+                          smoothstepf(0.70f, 0.52f, uy) * smoothstepf(0.45f, 0.78f, nz);
+      const float w_lun = smoothstepf(0.32f, 0.10f, u_uln) * smoothstepf(0.32f, 0.60f, uy) *
+                          smoothstepf(0.48f, 0.78f, (side > 0.0f) ? nx : -nx) * non_dorsal;
+      const float w_ham = smoothstepf(0.40f, 0.14f, uy) * smoothstepf(-0.42f, -0.74f, ny) * non_dorsal;
       w_cart = std::max({w_pis, w_lun, w_ham}) * 0.84f;
-      pad_m = 0.00018f;
+      pad_m = 0.00014f;
+    } else if (is_carpal_other) {
+      // Authentic hyaline radiocarpal, midcarpal, and carpometacarpal articular facets on high-res CT carpals,
+      // keeping palmar Hook of Hamate, Scaphoid tubercle, Pisiform pole, and dorsal ligament crests 100% bare bone!
+      const bool is_pis = (n.rfind("HandPisiform", 0) == 0);
+      const bool is_ham = (n.rfind("HandHamata", 0) == 0);
+      const bool is_cap = (n.rfind("HandCapitatum", 0) == 0);
+      if (is_pis) {
+        w_cart = smoothstepf(0.38f, 0.16f, uz) * smoothstepf(-0.32f, -0.68f, nz) * 0.82f;
+      } else if (is_ham) {
+        const float no_hook = smoothstepf(0.68f, 0.48f, uz);
+        const float w_prox = smoothstepf(0.66f, 0.86f, uy) * smoothstepf(0.28f, 0.64f, ny);
+        const float w_dist = smoothstepf(0.26f, 0.08f, uy) * smoothstepf(-0.32f, -0.68f, ny);
+        w_cart = std::max(w_prox, w_dist) * no_hook * 0.82f;
+      } else if (is_cap) {
+        const float w_head = smoothstepf(0.66f, 0.84f, uy) * smoothstepf(0.22f, 0.58f, ny);
+        const float w_base = smoothstepf(0.20f, 0.06f, uy) * smoothstepf(-0.36f, -0.70f, ny);
+        w_cart = std::max(w_head, w_base) * 0.82f;
+      } else {
+        // Scaphoid, Lunate, Trapezium, Trapezoid: proximal & distal synovial facets, bare palmar tubercles
+        const float w_prox = smoothstepf(0.68f, 0.86f, uy) * smoothstepf(0.30f, 0.66f, ny);
+        const float w_dist = smoothstepf(0.26f, 0.08f, uy) * smoothstepf(-0.30f, -0.66f, ny);
+        w_cart = std::max(w_prox, w_dist) * smoothstepf(0.84f, 0.64f, uz) * 0.80f;
+      }
+      pad_m = 0.00014f;
     } else if (is_phalanx) {
       // Distal interphalangeal trochlear condyles (PIP/DIP synovial caps, zero dorsal shaft bleed!)
       const bool is_foot_p = (n.rfind("Foot", 0) == 0);
       w_cart = is_foot_p ? (smoothstepf(0.88f, 0.96f, uz) * smoothstepf(0.38f, 0.74f, nz) * smoothstepf(0.65f, 0.25f, ny) * 0.78f)
                          : (smoothstepf(0.14f, 0.04f, uy) * smoothstepf(-0.08f, -0.52f, ny) * 0.78f);
       pad_m = 0.00018f;
+    } else if (is_dist_phalanx) {
+      // Proximal bicondylar DIP/IP joint articular base ONLY (strictly zero bleed onto dorsal nail-bed plate or ungual tuft!)
+      const bool is_foot_d = (n.rfind("Foot", 0) == 0);
+      w_cart = is_foot_d ? (smoothstepf(0.18f, 0.05f, uz) * smoothstepf(-0.30f, -0.68f, nz) * 0.80f)
+                         : (smoothstepf(0.82f, 0.95f, uy) * smoothstepf(0.30f, 0.68f, ny) * 0.80f);
+      pad_m = 0.00012f;
     }
 
     if (w_cart > 0.01f) {

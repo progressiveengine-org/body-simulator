@@ -23,15 +23,22 @@ their respective permissive licenses:
 ## 3. BoneHub Visible Human 3D Bone Models (CC-BY-4.0)
 - **DOI / arXiv**: `10.57967/hf/10464` / `arXiv:2503.08373`
 - **Source**: Hugging Face (`https://huggingface.co/datasets/BoneHub/visible-human-3d-models`),
-  derived from the U.S. National Library of Medicine (NLM) Visible Human Male & Female CT scans.
+  derived from the U.S. National Library of Medicine (NLM) Visible Human Male & Female CT scans
+  (0.33 mm isotropic Female CT segmentation and Male CT cross-validation).
 - **License**: Creative Commons Attribution 4.0 International (`CC-BY-4.0`).
-- **Usage in Body Simulator**: Cross-validation of individual bone morphology, cortical thickness,
-  and NURBS osteological reference geometry.
+- **Usage in Body Simulator**: Provides the 16 bilateral sub-millimeter clinical CT carpal bone
+  meshes (Scaphoid, Lunate, Triquetrum, Pisiform, Trapezium, Trapezoid, Capitate, and Hamate
+  including `Hamulus ossis hamati`, Left & Right) registered into the hybrid Statistical Shape Model
+  via 3D Conditionally Positive Definite Thin-Plate Spline (TPS/RBF) deformation transfer, plus
+  morphological and dimorphism cross-validation. Raw STL archives remain outside Git.
 
-## 3. Open Anatomical Reference Atlases & Ontologies (External Links Only)
+## 4. BodyParts3D / Anatomography & Open Ontologies (CC-BY-4.0)
 - **Foundational Model of Anatomy (FMA)** (`http://si.washington.edu/projects/fma`): Canonical
   anatomical identifiers (`FMA:*`) referenced throughout code, schemas, and JSON catalogs.
-- **BodyParts3D / Anatomography** (Database Center for Life Science, DBCLS; `CC-BY-SA-2.1-JP` /
-  Wikimedia Commons `CC-BY-SA-4.0`): Linked externally from `tools/osteology_viewer/index.html` and
-  `research/osteology_206_reference_atlas.json` solely for side-by-side educational validation; no
-  BodyParts3D polygon meshes are bundled or redistributed in this repository.
+- **BodyParts3D / Anatomography** (Database Center for Life Science, DBCLS; Mitsuhashi et al.,
+  *Nucleic Acids Research* 37, D782–D785, 2009; official license updated to `CC-BY-4.0` on
+  2025-02-27; source repository `Kevin-Mattheus-Moerman/BodyParts3D`): Provides the 20 individual
+  FMA-coded distal phalanx meshes (10 fingernails + 10 toenails, refined via exact manifold Loop
+  subdivision) registered into the hybrid Statistical Shape Model via 3D TPS/RBF deformation
+  transfer, alongside external reference links in `tools/osteology_viewer/index.html` and
+  `research/osteology_206_reference_atlas.json`. Raw STL archives remain outside Git.
