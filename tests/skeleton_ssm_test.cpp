@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string>
 
+#include "anatomy/skeleton_complementary.h"
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 
@@ -418,6 +419,84 @@ int main(int argc, char** argv) {
     BS_REQUIRE(has_shell && has_trab && has_marrow && has_bv && has_disc);
     std::printf("[ssm_test] TriquetrumRight=%zu tris (morph=1) | VertebraL4Internal=%zu parts, %zu tris (morph=1) OK\n",
                 tri_f.total_triangles(), l4i_f.parts.size(), l4i_f.total_triangles());
+  }
+
+  // Gate 7: Ruff/Jepsen Long-Bone Cortical Cross-Sectional Geometry (28y vs 82y endosteal thinning + M > F J)
+  //         & Scheuer-Black 18y -> 32y Late Epiphyseal Fusion morph=1 topological invariance!
+  {
+    const auto* fem_f28 = find_part(full_f28, "Femur_R");
+    const auto* fem_m28 = find_part(full_m28, "Femur_R");
+    const auto* fem_f82 = find_part(full_f82, "Femur_R");
+    BS_REQUIRE(fem_f28 != nullptr && fem_m28 != nullptr && fem_f82 != nullptr);
+    const auto cs_f28 = compute_long_bone_cortical_section(*fem_f28, f28, 0.50f);
+    const auto cs_m28 = compute_long_bone_cortical_section(*fem_m28, m28, 0.50f);
+    const auto cs_f82 = compute_long_bone_cortical_section(*fem_f82, f82, 0.50f);
+    std::printf("[ssm_test] Ruff Mid-Femur Cortical Section: F28(t=%.2fmm %%CA=%.1f%% J=%.0fmm4 M=%.0fNm) | "
+                "M28(t=%.2fmm J=%.0fmm4 M=%.0fNm) | F82(t=%.2fmm %%CA=%.1f%% M=%.0fNm)\n",
+                cs_f28.mean_cortical_thickness_mm, cs_f28.percent_cortical_area, cs_f28.polar_moment_j_mm4, cs_f28.estimated_bending_failure_nm,
+                cs_m28.mean_cortical_thickness_mm, cs_m28.polar_moment_j_mm4, cs_m28.estimated_bending_failure_nm,
+                cs_f82.mean_cortical_thickness_mm, cs_f82.percent_cortical_area, cs_f82.estimated_bending_failure_nm);
+    BS_REQUIRE(cs_f28.mean_cortical_thickness_mm > 3.5f && cs_f28.mean_cortical_thickness_mm < 9.5f);
+    BS_REQUIRE(cs_f28.percent_cortical_area > 60.0f && cs_f82.percent_cortical_area < cs_f28.percent_cortical_area - 12.0f);
+    BS_REQUIRE(cs_m28.polar_moment_j_mm4 > cs_f28.polar_moment_j_mm4 * 1.10f);
+    BS_REQUIRE(cs_f82.estimated_bending_failure_nm < cs_f28.estimated_bending_failure_nm * 0.78f);
+
+    // Late adult epiphyseal fusion (18y open sternal clavicle epiphysis -> 32y obliterated) keeps morph=1!
+    BodyGenome f18 = f28; f18.age_years = 18.5;
+    BodyGenome f32 = f28; f32.age_years = 32.0;
+    const auto cl18 = ssm.evaluate_region(BoneIsolationTarget::ClavicleRight, f18, derive_dimorphism_profile(f18), true, 0.0f);
+    const auto cl32 = ssm.evaluate_region(BoneIsolationTarget::ClavicleRight, f32, derive_dimorphism_profile(f32), true, 0.0f);
+    BS_REQUIRE(!cl18.parts.empty() && !cl32.parts.empty());
+    BS_REQUIRE(cl18.total_vertices() == cl32.total_vertices() && cl18.total_triangles() == cl32.total_triangles());
+  }
+
+  // Gate 8: Zero Scapulothoracic Rib-Through-Scapula Interpenetration on BOTH L & R across F28, M28, and F82!
+  {
+    auto check_zero_scap_rib_clip = [&](const ProceduralSkeleton& sk, const char* tag) -> float {
+      float max_pen_mm = -999.0f;
+      for (int side_i = 0; side_i < 2; ++side_i) {
+        const char* suf = (side_i == 0) ? "_L" : "_R";
+        const auto* sc = find_part(sk, side_i == 0 ? "Scapula_L" : "Scapula_R");
+        BS_REQUIRE(sc != nullptr && !sc->positions.empty());
+        float sc_mny = 1e9f, sc_mxy = -1e9f, sc_mnx = 1e9f, sc_mxx = -1e9f;
+        for (size_t i = 0; i < sc->positions.size(); i += 3u) {
+          sc_mnx = std::min(sc_mnx, sc->positions[i]); sc_mxx = std::max(sc_mxx, sc->positions[i]);
+          sc_mny = std::min(sc_mny, sc->positions[i + 1u]); sc_mxy = std::max(sc_mxy, sc->positions[i + 1u]);
+        }
+        const float sx = std::max(sc_mxx - sc_mnx, 1e-4f);
+        const float sy = std::max(sc_mxy - sc_mny, 1e-4f);
+        for (int r = 2; r <= 9; ++r) {
+          const std::string rn = "Rib" + std::to_string(r) + suf;
+          const auto* rb = find_part(sk, rn.c_str());
+          if (!rb) continue;
+          float r_mnz = 1e9f, r_mxz = -1e9f;
+          for (size_t i = 2u; i < rb->positions.size(); i += 3u) {
+            r_mnz = std::min(r_mnz, rb->positions[i]); r_mxz = std::max(r_mxz, rb->positions[i]);
+          }
+          const float z_cut = 0.5f * (r_mnz + r_mxz);
+          for (size_t i = 0; i < rb->positions.size(); i += 3u) {
+            const float rx = rb->positions[i], ry = rb->positions[i + 1u], rz = rb->positions[i + 2u];
+            if (rz > z_cut) continue;
+            for (size_t j = 0; j < sc->positions.size(); j += 3u) {
+              const float x = sc->positions[j], y = sc->positions[j + 1u], z = sc->positions[j + 2u];
+              const float uy = (y - sc_mny) / sy;
+              const float umed = (side_i == 0) ? (sc_mxx - x) / sx : (x - sc_mnx) / sx;
+              if (uy >= 0.84f || umed <= 0.18f) continue;
+              if (std::fabs(x - rx) < 0.0065f && std::fabs(y - ry) < 0.0065f) {
+                const float pen_mm = (z - rz) * 1000.0f;
+                if (pen_mm > max_pen_mm) max_pen_mm = pen_mm;
+              }
+            }
+          }
+        }
+      }
+      std::printf("[ssm_test] Scapulothoracic clearance %s: worst_pen=%+.2fmm (must be <= -1.0mm -> ZERO rib clip!)\n",
+                  tag, max_pen_mm);
+      return max_pen_mm;
+    };
+    BS_REQUIRE(check_zero_scap_rib_clip(full_f28, "F28") <= -1.0f);
+    BS_REQUIRE(check_zero_scap_rib_clip(full_m28, "M28") <= -1.0f);
+    BS_REQUIRE(check_zero_scap_rib_clip(full_f82, "F82") <= -1.0f);
   }
 
   std::printf("bs_skeleton_ssm_test PASSED.\n");

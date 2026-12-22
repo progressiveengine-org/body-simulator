@@ -127,8 +127,32 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
     const ProceduralBoneMesh& ct_c3, const ProceduralBoneMesh& ct_c4,
     const BodyGenome& genome);
 
+/// Quantitative biomechanical cross-sectional cortical geometry of a long bone diaphysis
+/// (Ruff 2008; Auerbach & Ruff 2006, PMID:16470815; Jepsen et al. 2015, PMID:26067945; Seeman 2003).
+struct LongBoneCorticalSection {
+  float level_01 = 0.50f;                     // Fractional diaphyseal height (0=distal .. 1=proximal)
+  float periosteal_diameter_ap_mm = 0.0f;     // Anteroposterior outer shaft diameter (mm)
+  float periosteal_diameter_ml_mm = 0.0f;     // Mediolateral outer shaft diameter (mm)
+  float medullary_diameter_mm = 0.0f;         // Mean inner endosteal canal diameter (mm)
+  float mean_cortical_thickness_mm = 0.0f;    // Mean cortical wall thickness (mm)
+  float total_area_ta_mm2 = 0.0f;             // Total subperiosteal cross-sectional area TA (mm^2)
+  float cortical_area_ca_mm2 = 0.0f;          // Cortical bone area CA = TA - MA (mm^2)
+  float percent_cortical_area = 0.0f;         // %CA = 100 * CA / TA (declines physiologically with age/osteoporosis)
+  float second_moment_ix_mm4 = 0.0f;          // AP bending rigidity Ix (mm^4)
+  float second_moment_iy_mm4 = 0.0f;          // ML bending rigidity Iy (mm^4)
+  float polar_moment_j_mm4 = 0.0f;            // Polar second moment J = Ix + Iy (torsional/overall rigidity, mm^4)
+  float section_modulus_zp_mm3 = 0.0f;        // Polar section modulus Zp (strength, mm^3)
+  float estimated_bending_failure_nm = 0.0f;  // Estimated quasi-static cortical bending failure moment (N*m)
+};
+
+/// Computes quantitative Ruff/Jepsen cross-sectional cortical geometry & bending strength at `level_01`
+/// directly on any evaluated CT long bone (`Femur`, `Tibia`, `Fibula`, `Humerus`, `Radius`, `Ulna`).
+[[nodiscard]] LongBoneCorticalSection compute_long_bone_cortical_section(
+    const ProceduralBoneMesh& long_bone, const BodyGenome& genome, float level_01 = 0.50f);
+
 /// Builds an inward-facing endosteal cortical wall / hollow medullary canal inside a long bone
-/// diaphysis (Femur, Tibia, Humerus, Radius, Ulna) with age-dependent cortical thinning (PMID:36177864).
+/// diaphysis (Femur, Tibia, Humerus, Radius, Ulna) with Ruff axial/directional cortical buttressing
+/// and age/post-menopausal/osteoporosis endosteal expansion (PMID:36177864, PMID:16470815).
 [[nodiscard]] ProceduralBoneMesh build_long_bone_medullary_liner(
     const ProceduralBoneMesh& long_bone, const BodyGenome& genome);
 

@@ -3206,6 +3206,157 @@ ProceduralBoneMesh build_ct_anchored_hyoid(
   return out;
 }
 
+namespace {
+
+/// Computes directional & axial Ruff (2008) / Seeman (2003) endosteal-to-periosteal radius ratio
+/// at diaphyseal fraction `v_shaft` (0=distal 20%, 0.5=midshaft 50%, 1=proximal 80%) and angle `th`
+/// (`cos(th)=+X`, `sin(th)=+Z` anterior). Captures thick mid-diaphyseal cortex, thinner metaphyses,
+/// Wolff's Law posterior femoral pilaster / anterior tibial crest buttressing, and accelerated
+/// post-menopausal female & osteoporotic endosteal resorption!
+float ruff_endosteal_ratio(
+    const std::string& bone_name, const BodyGenome& genome, float v_shaft, float th) noexcept {
+  const float age_y = static_cast<float>(std::clamp(genome.age_years, 18.0, 95.0));
+  const float age_lin = std::clamp((age_y - 25.0f) / 60.0f, 0.0f, 1.0f);
+  // Seeman (2003) / Ruff & Hayes (1988): accelerated female post-menopausal endosteal expansion after age 50!
+  const float post_meno = (genome.sex == BiologicalSex::Female)
+                              ? std::clamp((age_y - 50.0f) / 30.0f, 0.0f, 1.0f)
+                              : 0.0f;
+  const float osteo_sev = (genome.skeletal_pathology.kind == SkeletalPathologyKind::OsteoporosisSevere)
+                              ? static_cast<float>(genome.skeletal_pathology.severity_01)
+                              : 0.0f;
+  // Base mid-diaphyseal endosteal ratio (~0.51 in young adult femur/tibia -> ~0.71 elderly/osteoporotic)
+  const bool is_fem = (bone_name.rfind("Femur", 0) == 0);
+  const bool is_tib = (bone_name.rfind("Tibia", 0) == 0);
+  const bool is_hum = (bone_name.rfind("Humerus", 0) == 0);
+  float base_mid = is_fem ? 0.515f : (is_tib ? 0.525f : (is_hum ? 0.560f : 0.545f));
+  if (genome.sex == BiologicalSex::Female) base_mid += 0.018f;
+  const float age_exp = 0.115f * age_lin + 0.075f * post_meno + 0.095f * osteo_sev;
+
+  // Axial cortical profile (Ruff 2008): thickest cortex at mid-diaphysis (v=0.48), thinner toward metaphyses!
+  const float dv = (v_shaft - 0.48f) / 0.52f;
+  const float meta_flare = 0.11f * dv * dv;
+
+  // Directional cortical buttressing (thicker posterior femoral pilaster & anterior tibial shin crest!)
+  const float sin_t = std::sin(th);  // +1 = anterior (+Z), -1 = posterior (-Z)
+  const float cos_t = std::cos(th);  // +-1 = mediolateral (+-X)
+  float dir_mod = 0.0f;
+  if (is_fem) {
+    // Thicker posterior Linea aspera pilaster (-Z) & anterolateral tension wall -> smaller r_endo there!
+    const float side = (bone_name.size() >= 2u && bone_name.back() == 'L') ? 1.0f : -1.0f;
+    dir_mod = 0.045f * sin_t - 0.025f * (side * cos_t);
+  } else if (is_tib) {
+    // Thicker anterior shin crest (+Z) & posterior weight-bearing wall -> smaller r_endo at +-Z!
+    dir_mod = -0.055f * std::max(0.0f, sin_t) + 0.025f * std::fabs(cos_t);
+  }
+  return std::clamp(base_mid + age_exp + meta_flare + dir_mod, 0.42f, 0.80f);
+}
+
+}  // namespace
+
+LongBoneCorticalSection compute_long_bone_cortical_section(
+    const ProceduralBoneMesh& long_bone, const BodyGenome& genome, float level_01) {
+  LongBoneCorticalSection sec{};
+  sec.level_01 = std::clamp(level_01, 0.18f, 0.82f);
+  const size_t nv = long_bone.positions.size() / 3u;
+  if (nv < 48u) return sec;
+  const auto st = compute_stats(long_bone);
+  const float span_y = st.bmax.y - st.bmin.y;
+  if (span_y < 0.12f) return sec;
+
+  const float y_cur = st.bmin.y + sec.level_01 * span_y;
+  const float band = 0.032f * span_y;
+  Vec3 c{0.0f, y_cur, 0.0f};
+  int cnt = 0;
+  float min_x = 1e9f, max_x = -1e9f, min_z = 1e9f, max_z = -1e9f;
+  for (size_t i = 0; i < nv; ++i) {
+    if (std::fabs(long_bone.positions[i * 3u + 1u] - y_cur) <= band) {
+      const float x = long_bone.positions[i * 3u + 0u];
+      const float z = long_bone.positions[i * 3u + 2u];
+      c.x += x; c.z += z; ++cnt;
+      min_x = std::min(min_x, x); max_x = std::max(max_x, x);
+      min_z = std::min(min_z, z); max_z = std::max(max_z, z);
+    }
+  }
+  if (cnt < 8) return sec;
+  c.x /= static_cast<float>(cnt);
+  c.z /= static_cast<float>(cnt);
+
+  constexpr int kSec = 32;
+  std::array<float, kSec> sec_r{};
+  std::array<int, kSec> sec_n{};
+  for (size_t i = 0; i < nv; ++i) {
+    if (std::fabs(long_bone.positions[i * 3u + 1u] - y_cur) <= band) {
+      const float dx = long_bone.positions[i * 3u + 0u] - c.x;
+      const float dz = long_bone.positions[i * 3u + 2u] - c.z;
+      const float rad = std::hypot(dx, dz);
+      float ang = std::atan2(dz, dx);
+      if (ang < 0.0f) ang += 2.0f * kPi;
+      const int bin = std::clamp(static_cast<int>(ang / (2.0f * kPi) * static_cast<float>(kSec)), 0, kSec - 1);
+      sec_r[static_cast<size_t>(bin)] += rad;
+      sec_n[static_cast<size_t>(bin)] += 1;
+    }
+  }
+  float avg_r = 0.012f, sum_r = 0.0f;
+  int sum_n = 0;
+  for (int k = 0; k < kSec; ++k) { sum_r += sec_r[static_cast<size_t>(k)]; sum_n += sec_n[static_cast<size_t>(k)]; }
+  if (sum_n > 0) avg_r = std::clamp(sum_r / static_cast<float>(sum_n), 0.003f, 0.026f);
+
+  const float v_shaft = std::clamp((sec.level_01 - 0.20f) / 0.60f, 0.0f, 1.0f);
+  const float dth = (2.0f * kPi) / static_cast<float>(kSec);
+  double ta = 0.0, ma = 0.0, ix = 0.0, iy = 0.0;
+  double sum_r_endo = 0.0, sum_thick = 0.0;
+  float max_r_mm = 0.0f, max_z_mm = 0.0f;
+
+  for (int k = 0; k < kSec; ++k) {
+    const float th = (2.0f * kPi * (static_cast<float>(k) + 0.5f)) / static_cast<float>(kSec);
+    const float r_peri_m = (sec_n[static_cast<size_t>(k)] > 0)
+                               ? (sec_r[static_cast<size_t>(k)] / static_cast<float>(sec_n[static_cast<size_t>(k)]))
+                               : avg_r;
+    const float er = ruff_endosteal_ratio(long_bone.name, genome, v_shaft, th);
+    const float r_peri_mm = r_peri_m * 1000.0f;
+    const float r_endo_mm = r_peri_mm * er;
+    const double R = static_cast<double>(r_peri_mm);
+    const double r = static_cast<double>(r_endo_mm);
+    const double R4 = R * R * R * R;
+    const double r4 = r * r * r * r;
+    const double st_v = std::sin(static_cast<double>(th));
+    const double ct_v = std::cos(static_cast<double>(th));
+    ta += 0.5 * R * R * static_cast<double>(dth);
+    ma += 0.5 * r * r * static_cast<double>(dth);
+    ix += 0.25 * (R4 - r4) * st_v * st_v * static_cast<double>(dth);
+    iy += 0.25 * (R4 - r4) * ct_v * ct_v * static_cast<double>(dth);
+    sum_r_endo += r;
+    sum_thick += (R - r);
+    max_r_mm = std::max(max_r_mm, r_peri_mm);
+    max_z_mm = std::max(max_z_mm, r_peri_mm * std::fabs(std::sin(th)));
+  }
+
+  const double ca = std::max(0.0, ta - ma);
+  const double j_pol = ix + iy;
+  const float age_01 = static_cast<float>(std::clamp((genome.age_years - 25.0) / 65.0, 0.0, 1.0));
+  const float osteo_sev = (genome.skeletal_pathology.kind == SkeletalPathologyKind::OsteoporosisSevere)
+                              ? static_cast<float>(genome.skeletal_pathology.severity_01)
+                              : 0.0f;
+  // Currey (2002) adult cortical tensile/bending yield strength (~138 MPa young adult -> degrades with age/osteoporosis)
+  const float sigma_yield_mpa = 138.0f * (1.0f - 0.16f * age_01) * (1.0f - 0.30f * osteo_sev);
+  const float zx_mm3 = (max_z_mm > 1.0f) ? static_cast<float>(ix / static_cast<double>(max_z_mm)) : 0.0f;
+
+  sec.periosteal_diameter_ap_mm = (max_z - min_z) * 1000.0f;
+  sec.periosteal_diameter_ml_mm = (max_x - min_x) * 1000.0f;
+  sec.medullary_diameter_mm = static_cast<float>((sum_r_endo / static_cast<double>(kSec)) * 2.0);
+  sec.mean_cortical_thickness_mm = static_cast<float>(sum_thick / static_cast<double>(kSec));
+  sec.total_area_ta_mm2 = static_cast<float>(ta);
+  sec.cortical_area_ca_mm2 = static_cast<float>(ca);
+  sec.percent_cortical_area = (ta > 1e-4) ? static_cast<float>((ca / ta) * 100.0) : 0.0f;
+  sec.second_moment_ix_mm4 = static_cast<float>(ix);
+  sec.second_moment_iy_mm4 = static_cast<float>(iy);
+  sec.polar_moment_j_mm4 = static_cast<float>(j_pol);
+  sec.section_modulus_zp_mm3 = (max_r_mm > 1.0f) ? static_cast<float>(j_pol / static_cast<double>(max_r_mm)) : 0.0f;
+  // M_fail (N*m) = sigma (N/mm^2) * Z (mm^3) * 1e-3 (m/mm)
+  sec.estimated_bending_failure_nm = sigma_yield_mpa * zx_mm3 * 0.001f;
+  return sec;
+}
+
 ProceduralBoneMesh build_long_bone_medullary_liner(
     const ProceduralBoneMesh& long_bone, const BodyGenome& genome) {
   ProceduralBoneMesh out;
@@ -3220,12 +3371,6 @@ ProceduralBoneMesh build_long_bone_medullary_liner(
   const auto st = compute_stats(long_bone);
   const float span_y = st.bmax.y - st.bmin.y;
   if (span_y < 0.14f) return out;
-
-  // PMID:36177864 & senile osteoporosis: cortical thickness ratio thins from ~0.44 at 28y to ~0.31 at 82y
-  // (endosteal medullary cavity expands significantly with adult age!)
-  const float age_01 = static_cast<float>(std::clamp((genome.age_years - 25.0) / 60.0, 0.0, 1.0));
-  const float sex_thin = (genome.sex == BiologicalSex::Female) ? 0.04f : 0.0f;
-  const float endo_ratio = std::clamp(0.56f + 0.14f * age_01 + sex_thin * age_01, 0.52f, 0.74f);
 
   constexpr int kRows = 16;
   constexpr int kCols = 16;
@@ -3275,12 +3420,13 @@ ProceduralBoneMesh build_long_bone_medullary_liner(
     for (int k = 0; k < kCols; ++k) { sum_r += sec_r[k]; sum_n += sec_n[k]; }
     if (sum_n > 0) avg_r = std::clamp(sum_r / static_cast<float>(sum_n), 0.004f, 0.022f);
 
-    // Taper smoothly at proximal & distal metaphyseal transition
-    const float end_taper = (r == 0 || r == kRows - 1) ? 0.35f : ((r == 1 || r == kRows - 2) ? 0.78f : 1.0f);
+    // Smooth metaphyseal pinch at the top & bottom caps while applying Ruff axial/directional cortical profile!
+    const float end_taper = (r == 0 || r == kRows - 1) ? 0.36f : ((r == 1 || r == kRows - 2) ? 0.78f : 1.0f);
     for (int k = 0; k < kCols; ++k) {
       const float th = (2.0f * kPi * (static_cast<float>(k) + 0.5f)) / static_cast<float>(kCols);
       const float r_peri = (sec_n[k] > 0) ? (sec_r[k] / static_cast<float>(sec_n[k])) : avg_r;
-      const float r_endo = std::clamp(r_peri * endo_ratio * end_taper, 0.0018f, r_peri * 0.80f);
+      const float er = ruff_endosteal_ratio(long_bone.name, genome, v, th);
+      const float r_endo = std::clamp(r_peri * er * end_taper, 0.0016f, r_peri * 0.82f);
       // Reverse column order so triangle normals point INWARD into the hollow medullary lumen!
       const int col_inv = (kCols - 1 - k);
       grid[static_cast<size_t>(r * kCols + col_inv)] = {
@@ -4331,6 +4477,10 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
   const bool is_radius  = (n == "Radius_L" || n == "Radius_R");
   const bool is_ulna    = (n == "Ulna_L" || n == "Ulna_R");
   const bool is_pelvis  = (n == "Pelvis_L" || n == "Pelvis_R");
+  const bool is_clavicle = (n == "Clavicula_L" || n == "Clavicula_R");
+  const bool is_sacrum  = (n == "Sacrum");
+  const bool is_calcaneus = (n == "Cal_L" || n == "Cal_R");
+  const bool is_talus   = (n == "Tal_L" || n == "Tal_R");
   const bool is_patella = (n == "Patella_L" || n == "Patella_R");
   const bool is_sternum = (n == "Sternum");
   const bool is_head    = (n == "Head");
@@ -4347,7 +4497,8 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
                            (n.rfind("Rib11_", 0) != 0) &&
                            (n.rfind("Rib12_", 0) != 0);
   if (!is_femur && !is_tibia && !is_fibula && !is_humerus && !is_radius && !is_ulna &&
-      !is_pelvis && !is_patella && !is_sternum && !is_head && !is_jaw && !is_hand_dp &&
+      !is_pelvis && !is_clavicle && !is_sacrum && !is_calcaneus && !is_talus &&
+      !is_patella && !is_sternum && !is_head && !is_jaw && !is_hand_dp &&
       !is_foot_dp && !is_phalanx_pm && !is_triquetrum && !is_vertebra && !is_rib_1_10) {
     return;
   }
@@ -4544,6 +4695,12 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
   const float smmi_fac = static_cast<float>(std::clamp((genome.metabolic.skeletal_muscle_mass_index - 6.0) / 5.0, 0.55, 1.45));
   const float sex_fac = (genome.sex == BiologicalSex::Male) ? 1.15f : 0.92f;
   const float enthesis_amp = std::clamp(smmi_fac * sex_fac, 0.55f, 1.50f);
+  const float age_y = static_cast<float>(std::clamp(genome.age_years, 18.0, 95.0));
+  // Scheuer & Black / Webb & Suchey (1985, PMID:4037067) / Schmeling (2004, PMID:14635069) late adult epiphyseal closure:
+  const float clav_epiph_open = smoothstepf_local(28.0f, 18.2f, age_y);   // Medial clavicle sternal epiphysis (18..28y)
+  const float iliac_epiph_open = smoothstepf_local(24.5f, 18.0f, age_y);  // Iliac crest apophysis Risser 4->5 (18..24y)
+  const float isch_epiph_open = smoothstepf_local(21.5f, 18.0f, age_y);   // Ischial tuberosity apophysis (18..21y)
+  const float sac_s12_open = smoothstepf_local(29.0f, 18.0f, age_y);      // Sacral S1-S2 transverse line (Belcastro 2008)
 
   auto gauss = [](float x, float mu, float sig) {
     const float d = (x - mu) / sig;
@@ -4620,6 +4777,14 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
       if (w_icf > 0.05f) {
         darken_ao(i, 0.36f * w_icf);
       }
+      // 7. Primary Femoral Diaphyseal Nutrient Foramen (Foramen nutricium femoris, Kizilkanat 2007 PMID:17351742):
+      //    posterior along Linea aspera at 43% from proximal (uy=0.57), obliquely directed proximally (away from knee!)
+      const float w_nf = gauss(uy, 0.570f, 0.0085f) * gauss(umed, 0.50f, 0.065f) * std::pow(std::max(0.0f, -nz), 2.2f);
+      const float w_ng = gauss(uy, 0.548f, 0.016f) * gauss(umed, 0.50f, 0.045f) * std::pow(std::max(0.0f, -nz), 2.2f);
+      if (w_nf > 0.06f || w_ng > 0.08f) {
+        z += 0.00145f * w_nf + 0.00042f * w_ng;
+        darken_ao(i, 0.62f * w_nf + 0.24f * w_ng);
+      }
     } else if (is_tibia) {
       // 1. Sharp Anterior Tibial Crest (Crista anterior tibiae — iconic anterior shin ridge!)
       const float w_sh = gauss(uy, 0.48f, 0.28f) * std::pow(std::max(0.0f, nz), 3.4f);
@@ -4660,6 +4825,20 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         x += nx * disp; z += nz * disp;
         darken_ao(i, 0.12f * w_pes);
       }
+      // 6. Primary Tibial Nutrient Foramen (LARGEST nutrient foramen in the human skeleton! Kizilkanat 2007):
+      //    posterior surface just below Soleal Line at 32% from proximal (uy=0.68), directed distally (away from knee!)
+      const float w_tnf = gauss(uy, 0.680f, 0.0105f) * gauss(umed, 0.44f, 0.075f) * std::pow(std::max(0.0f, -nz), 2.2f);
+      const float w_tng = gauss(uy, 0.706f, 0.018f) * gauss(umed, 0.44f, 0.055f) * std::pow(std::max(0.0f, -nz), 2.2f);
+      if (w_tnf > 0.06f || w_tng > 0.08f) {
+        z += 0.00175f * w_tnf + 0.00050f * w_tng;
+        darken_ao(i, 0.66f * w_tnf + 0.25f * w_tng);
+      }
+      // 7. Distal Posterior Malleolar Groove (Sulcus malleolaris — M. tibialis posterior tendon, Gray's 42nd ed.)
+      const float w_mal = gauss(uy, 0.082f, 0.034f) * gauss(umed_d, 0.80f, 0.095f) * std::pow(std::max(0.0f, -nz), 2.0f);
+      if (w_mal > 0.06f) {
+        z += 0.00125f * w_mal;
+        darken_ao(i, 0.30f * w_mal);
+      }
     } else if (is_fibula) {
       // 1. Authentic pointed-blunt posterolateral Fibular Styloid Process (Apex capitis fibulae — biceps femoris & LCL!)
       //    Rises cleanly +3.4 mm toward the posterolateral tibial overhang WITHOUT disturbing the distal ankle mortise!
@@ -4677,6 +4856,12 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         x = st.mean.x + (x - st.mean.x) * (1.0f - 0.08f * w_neck);
         z = st.mean.z + (z - st.mean.z) * (1.0f - 0.08f * w_neck);
       }
+      // 3. Primary Fibular Nutrient Foramen (posterior crest at 45% from proximal, uy=0.55, directed distally)
+      const float w_fnf = gauss(uy, 0.550f, 0.009f) * std::pow(std::max(0.0f, -nz), 2.4f);
+      if (w_fnf > 0.06f) {
+        z += 0.00110f * w_fnf;
+        darken_ao(i, 0.58f * w_fnf);
+      }
     } else if (is_humerus) {
       // 1. Deepened Intertubercular (Bicipital) Groove anteriorly between greater & lesser tubercles
       const float w_bg = gauss(uy, 0.875f, 0.055f) * gauss(umed, 0.48f, 0.10f) * std::pow(std::max(0.0f, nz), 2.0f);
@@ -4691,20 +4876,61 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         x += nx * disp; z += nz * disp;
         darken_ao(i, 0.15f * w_dt);
       }
+      // 3. Oblique Posterior Radial / Spiral Groove (Sulcus nervi radialis — radial nerve & profunda brachii!)
+      const float rad_y = 0.52f + 0.14f * (umed - 0.50f);
+      const float w_rg = gauss(uy, rad_y, 0.032f) * smoothstepf_local(0.28f, 0.72f, uy) * std::pow(std::max(0.0f, -nz), 2.2f);
+      if (w_rg > 0.05f) {
+        z += 0.00095f * w_rg;
+        darken_ao(i, 0.18f * w_rg);
+      }
+      // 4. Primary Humeral Nutrient Foramen (anteromedial surface at 55% from proximal, uy=0.45, directed distally toward elbow!)
+      const float w_hnf = gauss(uy, 0.450f, 0.010f) * std::pow(std::max(0.0f, n_med * 0.65f + nz * 0.76f), 2.4f);
+      if (w_hnf > 0.06f) {
+        x -= nx * 0.00125f * w_hnf;
+        z -= nz * 0.00125f * w_hnf;
+        darken_ao(i, 0.60f * w_hnf);
+      }
     } else if (is_radius) {
-      // Prominent Radial Tuberosity (Biceps brachii supination torque enthesis!)
+      // 1. Prominent Radial Tuberosity (Biceps brachii supination torque enthesis!)
       const float w_rt = gauss(uy, 0.84f, 0.038f) * std::max(0.0f, n_med * 0.75f + nz * 0.66f);
       if (w_rt > 0.04f) {
         const float disp = (0.0020f + 0.0004f * hf) * enthesis_amp * w_rt;
         x += nx * disp; z += nz * disp;
         darken_ao(i, 0.14f * w_rt);
       }
+      // 2. Primary Radial Nutrient Foramen (anterior surface at 36% from proximal, uy=0.64, directed proximally toward elbow!)
+      const float w_rnf = gauss(uy, 0.640f, 0.010f) * std::pow(std::max(0.0f, nz), 2.4f);
+      if (w_rnf > 0.06f) {
+        z -= 0.00110f * w_rnf;
+        darken_ao(i, 0.56f * w_rnf);
+      }
+      // 3. Distal Dorsal Lister's Tubercle (Tuberculum dorsale) flanked by EPL & ECRB/ECRL extensor tendon grooves (Gray's 42nd ed.)!
+      if (uy < 0.14f && nz < -0.35f) {
+        const float dors = std::pow(std::max(0.0f, -nz), 1.8f);
+        const float w_lister = gauss(uy, 0.068f, 0.022f) * gauss(umed, 0.48f, 0.085f) * dors;
+        const float w_epl    = gauss(uy, 0.068f, 0.028f) * gauss(umed, 0.64f, 0.075f) * dors;
+        const float w_ecrb   = gauss(uy, 0.068f, 0.028f) * gauss(umed, 0.30f, 0.085f) * dors;
+        z += (-0.00145f * w_lister + 0.00095f * w_epl + 0.00085f * w_ecrb);
+        darken_ao(i, 0.28f * std::max(w_epl, w_ecrb));
+      }
     } else if (is_ulna) {
-      // Sharp interosseous border & Ulnar tuberosity (Brachialis)
+      // 1. Sharp interosseous border & Ulnar tuberosity (Brachialis)
       const float w_ut = gauss(uy, 0.85f, 0.036f) * std::pow(std::max(0.0f, nz), 2.0f);
       if (w_ut > 0.04f) {
         z += (0.0016f + 0.0004f * hf) * enthesis_amp * w_ut;
         darken_ao(i, 0.14f * w_ut);
+      }
+      // 2. Primary Ulnar Nutrient Foramen (anterior surface at 34% from proximal, uy=0.66, directed proximally toward elbow!)
+      const float w_unf = gauss(uy, 0.660f, 0.010f) * std::pow(std::max(0.0f, nz), 2.4f);
+      if (w_unf > 0.06f) {
+        z -= 0.00110f * w_unf;
+        darken_ao(i, 0.56f * w_unf);
+      }
+      // 3. Distal Dorsal ECU Tendon Groove (Sulcus tendinis m. extensoris carpi ulnaris, Gray's 42nd ed.)
+      const float w_ecu = gauss(uy, 0.058f, 0.026f) * gauss(umed, 0.44f, 0.11f) * std::pow(std::max(0.0f, -nz), 2.0f);
+      if (w_ecu > 0.06f) {
+        z += 0.00105f * w_ecu;
+        darken_ao(i, 0.28f * w_ecu);
       }
     } else if (is_pelvis) {
       // 1. Sharper posteromedial Ischial Spine (Spina ischiadica — sacrospinous ligament & pelvic floor!)
@@ -4713,17 +4939,130 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         x -= side * 0.0028f * w_is;
         z -= 0.0018f * w_is;
       }
-      // 2. Rough Ischial Tuberosity (hamstring & sacrotuberous enthesis)
+      // 2. Rough Ischial Tuberosity (hamstring & sacrotuberous enthesis) + 18-21y Ischial Apophysis fusion seam!
       const float w_it = gauss(uy, 0.10f, 0.065f) * gauss(uz, 0.32f, 0.14f) * std::max(0.0f, -ny * 0.6f - nz * 0.8f);
       if (w_it > 0.04f) {
         const float disp = (0.0012f + 0.0005f * hf) * enthesis_amp * w_it;
         x += nx * disp; y += ny * disp; z += nz * disp;
         darken_ao(i, 0.16f * w_it);
       }
+      if (isch_epiph_open > 0.02f) {
+        const float w_ie = gauss(uy, 0.158f, 0.011f) * gauss(uz, 0.31f, 0.13f) * std::max(0.0f, -nz - 0.20f) * isch_epiph_open;
+        if (w_ie > 0.04f) {
+          x -= nx * 0.00045f * w_ie; y -= ny * 0.00045f * w_ie; z -= nz * 0.00045f * w_ie;
+          darken_ao(i, 0.36f * w_ie);
+        }
+      }
       // 3. Crisp Pubic Tubercle (inguinal ligament attachment)
       const float w_pt = gauss(uy, 0.22f, 0.032f) * gauss(umed, 0.86f, 0.07f) * std::pow(std::max(0.0f, nz), 2.0f);
       if (w_pt > 0.05f) {
         z += 0.0015f * enthesis_amp * w_pt;
+      }
+      // 4. Late-Fusing Iliac Crest Apophysis Fusion Line (Risser 4->5, Webb & Suchey 1985, ages 18-24y!)
+      if (iliac_epiph_open > 0.02f && uy > 0.82f) {
+        // Follows superior iliac crest contour ~10 mm below outer crest summit, smoothly obliterating by age 24!
+        const float crest_y = 0.918f - 0.055f * std::pow(uz - 0.48f, 2.0f);
+        const float w_ic = gauss(uy, crest_y, 0.0095f) * smoothstepf_local(0.10f, 0.22f, uz) *
+                           smoothstepf_local(0.92f, 0.78f, uz) * std::max(0.0f, 1.0f - std::fabs(ny)) * iliac_epiph_open;
+        if (w_ic > 0.04f) {
+          const float billow = 0.00042f * w_ic * (0.85f + 0.15f * hf);
+          x -= nx * billow; y -= ny * billow; z -= nz * billow;
+          darken_ao(i, 0.42f * w_ic);
+        }
+      }
+    } else if (is_clavicle) {
+      // 1. Medial Clavicular Sternal Epiphysis (Epiphysis sternalis claviculae — VERY LAST epiphysis to fuse
+      //    in the human skeleton! Webb & Suchey 1985 PMID:4037067, Schmeling Stages 2-5, ages 18..28y!)
+      if (clav_epiph_open > 0.02f && umed > 0.80f) {
+        const float w_ep = gauss(umed, 0.892f, 0.015f) * clav_epiph_open;
+        const float w_lip = std::max(gauss(umed, 0.870f, 0.014f), gauss(umed, 0.914f, 0.014f)) * clav_epiph_open;
+        if (w_ep > 0.04f) {
+          const float d_ep = (0.00068f + 0.00018f * hf) * w_ep;
+          x -= nx * d_ep; y -= ny * d_ep; z -= nz * d_ep;
+          darken_ao(i, 0.48f * w_ep);
+        } else if (w_lip > 0.05f) {
+          const float d_lp = 0.00028f * w_lip;
+          x += nx * d_lp; y += ny * d_lp; z += nz * d_lp;
+        }
+      }
+      // 2. Inferior Conoid Tubercle (Tuberculum conoideum), Trapezoid Line & Subclavian Groove (White/Folkens 3rd ed.)!
+      if (ny < -0.22f) {
+        const float inf_n = smoothstepf_local(-0.22f, -0.68f, ny);
+        const float w_con = gauss(umed, 0.25f, 0.048f) * std::max(0.0f, -nz * 0.65f - ny * 0.75f);
+        const float w_trp = gauss(umed, 0.16f, 0.042f) * inf_n;
+        const float w_sub = smoothstepf_local(0.32f, 0.42f, umed) * smoothstepf_local(0.72f, 0.60f, umed) * inf_n;
+        if (w_con > 0.05f) {
+          y -= 0.00185f * enthesis_amp * w_con;
+          z -= 0.00110f * enthesis_amp * w_con;
+          darken_ao(i, 0.18f * w_con);
+        }
+        if (w_trp > 0.05f) {
+          y -= (0.00085f + 0.00030f * hf) * enthesis_amp * w_trp;
+          darken_ao(i, 0.16f * w_trp);
+        }
+        if (w_sub > 0.05f) {
+          y += 0.00085f * w_sub;  // Recessed subclavian groove
+          darken_ao(i, 0.22f * w_sub);
+        }
+      }
+    } else if (is_sacrum) {
+      // 1. Anterior Sacral Transverse Lines (Lineae transversae) + Late S1-S2 Synostosis Cleft (18-29y, Belcastro 2008)!
+      const float uabs = std::fabs(ux - 0.5f) * 2.0f;
+      if (nz > 0.28f && uabs < 0.46f) {
+        const float ant_w = smoothstepf_local(0.28f, 0.72f, nz) * smoothstepf_local(0.46f, 0.30f, uabs);
+        const float w_s12 = gauss(uy, 0.725f, 0.015f) * ant_w;
+        const float w_s23 = gauss(uy, 0.515f, 0.014f) * ant_w;
+        const float w_s34 = gauss(uy, 0.335f, 0.014f) * ant_w;
+        if (w_s12 > 0.04f) {
+          // Open recessed anterior S1-S2 epiphyseal cleft at 18-26y -> fuses into subtle raised adult ridge at 30y+!
+          z += (-0.00115f * sac_s12_open + 0.00055f * (1.0f - sac_s12_open)) * w_s12;
+          darken_ao(i, (0.44f * sac_s12_open + 0.14f) * w_s12);
+        }
+        const float w_lo = std::max(w_s23, w_s34);
+        if (w_lo > 0.05f) {
+          z += 0.00060f * w_lo;
+          darken_ao(i, 0.14f * w_lo);
+        }
+      }
+      // 2. Crisp Dorsal Median Sacral Crest (Crista sacralis mediana — fused S1-S4 spinous tubercles!)
+      if (nz < -0.40f && uabs < 0.12f && uy > 0.18f && uy < 0.88f) {
+        const float w_mc = gauss(uabs, 0.0f, 0.055f) * std::pow(std::max(0.0f, -nz), 2.0f);
+        const float tub = 0.65f + 0.35f * std::cos(uy * 26.0f);
+        z -= 0.00145f * enthesis_amp * w_mc * tub;
+        darken_ao(i, 0.14f * w_mc);
+      }
+    } else if (is_calcaneus) {
+      // 1. Lateral Peroneal Trochlea (Trochlea fibularis) flanked by fibularis brevis (sup) & longus (inf) tendon grooves!
+      if (-n_med > 0.38f) {
+        const float lat_w = smoothstepf_local(0.38f, 0.78f, -n_med);
+        const float w_troch = gauss(uy, 0.38f, 0.055f) * gauss(uz, 0.62f, 0.10f) * lat_w;
+        const float w_pbr   = gauss(uy, 0.49f, 0.045f) * gauss(uz, 0.62f, 0.13f) * lat_w;
+        const float w_plg   = gauss(uy, 0.27f, 0.045f) * gauss(uz, 0.60f, 0.13f) * lat_w;
+        x += nx * (0.00145f * w_troch - 0.00075f * w_pbr - 0.00085f * w_plg);
+        darken_ao(i, 0.26f * std::max(w_pbr, w_plg));
+      }
+      // 2. Medial Sustentaculum Tali Underside FHL Tendon Groove (Sulcus tendinis m. flexoris hallucis longi!)
+      const float w_fhl = gauss(uy, 0.48f, 0.065f) * gauss(uz, 0.56f, 0.13f) * std::max(0.0f, n_med * 0.70f - ny * 0.70f);
+      if (w_fhl > 0.05f) {
+        x -= nx * 0.00110f * w_fhl;
+        y += 0.00065f * w_fhl;
+        darken_ao(i, 0.34f * w_fhl);
+      }
+      // 3. Rough Lower Posterior Achilles Enthesis (Tuber calcanei) vs Smooth Upper Retrocalcaneal Bursa Facet!
+      const float w_ach = gauss(uy, 0.36f, 0.14f) * std::pow(std::max(0.0f, -nz), 2.2f);
+      if (w_ach > 0.05f) {
+        z -= (0.00085f + 0.00040f * hf) * enthesis_amp * w_ach;
+        darken_ao(i, 0.16f * w_ach);
+      }
+    } else if (is_talus) {
+      // Posterior Talar Process FHL Tendon Groove flanked by Medial & Lateral Posterior Tubercles (Gray's 42nd ed.)!
+      if (uz < 0.22f && nz < -0.35f) {
+        const float post_w = smoothstepf_local(-0.35f, -0.75f, nz) * smoothstepf_local(0.22f, 0.06f, uz);
+        const float w_fhl  = gauss(umed, 0.48f, 0.075f) * gauss(uy, 0.36f, 0.14f) * post_w;
+        const float w_tlat = gauss(umed, 0.30f, 0.075f) * gauss(uy, 0.36f, 0.14f) * post_w;
+        const float w_tmed = gauss(umed, 0.66f, 0.075f) * gauss(uy, 0.38f, 0.14f) * post_w;
+        z += (0.00135f * w_fhl - 0.00110f * w_tlat - 0.00085f * w_tmed);
+        darken_ao(i, 0.36f * w_fhl);
       }
     } else if (is_patella) {
       // Authentic broad rounded adult chestnut/shield Patella (PMID:43101480 meta-analysis, n=3438):
@@ -4899,6 +5238,13 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
       if (w_nuch > 0.05f) {
         z -= (0.0018f + 0.0004f * hf) * enthesis_amp * w_nuch;
         darken_ao(i, 0.18f * w_nuch);
+      }
+      // 4. Bilateral Parietal Emissary Foramina (Foramina parietalia — flanking posterior sagittal suture, White/Folkens 3rd ed.)
+      const float w_pf = gauss(std::fabs(dx), 0.0115f, 0.0019f) * gauss(uy, 0.825f, 0.016f) * gauss(uz, 0.245f, 0.022f)
+                       * std::max(0.0f, ny * 0.72f - nz * 0.68f);
+      if (w_pf > 0.08f) {
+        x -= nx * 0.00110f * w_pf; y -= ny * 0.00110f * w_pf; z -= nz * 0.00110f * w_pf;
+        darken_ao(i, 0.56f * w_pf);
       }
     } else if (is_jaw) {
       const float dx = x - st.mean.x;

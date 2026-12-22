@@ -1093,6 +1093,117 @@ void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
     }
   }
 
+  // 3.5. Restore standing scapulothoracic posture out of supine CT compression (ZERO rib-through-scapula clipping
+  //      AND ZERO pathological scapular winging!):
+  //      In supine clinical CT (OpenSkeleton), gravity presses both shoulders anteriorly ~14 mm and pitches the
+  //      lower scapular blade forward into posterior Ribs 4-8 (~20-36 mm penetration!).
+  //      Step A: Smooth physiological standing shoulder retraction (-14 mm Z on Scapula + Arm -> aligns humeral
+  //              head cleanly onto the standing sagittal plumb line without altering L/R symmetry or aging drift!).
+  //      Step B: Smooth continuous 0.1-deg 1D bisection on PURE sagittal posterior scapular tilt around each
+  //              Glenoid pivot (ZERO winging yaw -> broad triangular scapulae lie flat-tangential across the
+  //              back parallel to the spine!) until ALL posterior Ribs 2-10 have >= 3.5 mm subscapularis cushion!
+  for (int side_i = 0; side_i < 2; ++side_i) {
+    const char* suf = (side_i == 0) ? "_L" : "_R";
+    const float sgn = (side_i == 0) ? 1.0f : -1.0f;
+    auto* sc = find_part_mut(side_i == 0 ? "Scapula_L" : "Scapula_R");
+    if (!sc || sc->positions.empty()) continue;
+
+    // Step A: Gentle physiological standing retraction from supine CT protraction (-14 mm Z on Scapula + Arm)
+    constexpr float kStandingRetractZ = -0.014f;
+    translate_mesh(*sc, 0.0f, 0.0f, kStandingRetractZ);
+    for (auto& p : skel.parts) {
+      if (is_arm_part_side(p.name, suf)) translate_mesh(p, 0.0f, 0.0f, kStandingRetractZ);
+    }
+
+    // Collect posterior-arch vertices of ipsilateral Ribs 2..10 (convex posterior thoracic wall)
+    struct Pt3 { float x, y, z; };
+    std::vector<Pt3> rib_post;
+    rib_post.reserve(2400u);
+    for (int r = 2; r <= 10; ++r) {
+      const std::string rn = "Rib" + std::to_string(r) + suf;
+      const auto* rb = find_part_mut(rn.c_str());
+      if (!rb || rb->positions.empty()) continue;
+      float r_mnz = 1e9f, r_mxz = -1e9f;
+      for (size_t i = 2u; i < rb->positions.size(); i += 3u) {
+        r_mnz = std::min(r_mnz, rb->positions[i]);
+        r_mxz = std::max(r_mxz, rb->positions[i]);
+      }
+      const float z_cut = 0.5f * (r_mnz + r_mxz) + 0.010f;
+      const size_t nvr = rb->positions.size() / 3u;
+      const size_t step = std::max<size_t>(1u, nvr / 260u);
+      for (size_t i = 0u; i < nvr; i += step) {
+        const float rz = rb->positions[i * 3u + 2u];
+        if (rz <= z_cut) {
+          rib_post.push_back(Pt3{rb->positions[i * 3u], rb->positions[i * 3u + 1u], rz});
+        }
+      }
+    }
+    if (rib_post.size() < 40u) continue;
+
+    const auto sb = compute_part_bounds(*sc);
+    const float sx = std::max(sb.b[3] - sb.b[0], 1e-4f);
+    const float sy = std::max(sb.b[4] - sb.b[1], 1e-4f);
+    const float sz = std::max(sb.b[5] - sb.b[2], 1e-4f);
+    // Exact calibrated CT Glenoid socket pivot (leaves humeral head congruence untouched!)
+    const float gy = sb.b[1] + 0.742f * sy;
+    const float gz = sb.b[2] + 0.665f * sz;
+
+    // Sample costal blade vertices (uy < 0.86, excluding lateral acromion/glenoid overhang)
+    std::vector<Pt3> blade_pts;
+    const size_t nvs = sc->positions.size() / 3u;
+    const size_t sstep = std::max<size_t>(1u, nvs / 420u);
+    blade_pts.reserve(440u);
+    for (size_t i = 0u; i < nvs; i += sstep) {
+      const float x = sc->positions[i * 3u], y = sc->positions[i * 3u + 1u], z = sc->positions[i * 3u + 2u];
+      const float uy = (y - sb.b[1]) / sy;
+      const float umed = (sgn > 0.0f) ? (sb.b[3] - x) / sx : (x - sb.b[0]) / sx;
+      if (uy < 0.86f && umed > 0.16f) blade_pts.push_back(Pt3{x, y, z});
+    }
+    if (blade_pts.size() < 20u) continue;
+
+    constexpr float kDeg2Rad = 3.14159265358979323846f / 180.0f;
+    // Target >= 3.5 mm physiological subscapularis + serratus anterior scapulothoracic cushion!
+    constexpr float kTargetClearMm = 3.5f;
+
+    auto eval_worst_pen_mm = [&](float pitch_deg) -> float {
+      const float px = pitch_deg * kDeg2Rad;
+      const float cx = std::cos(px), s_x = std::sin(px);
+      float worst = -999.0f;
+      for (const auto& bp : blade_pts) {
+        const float dy0 = bp.y - gy, dz0 = bp.z - gz;
+        const float y1 = gy + dy0 * cx - dz0 * s_x;
+        const float z1 = gz + dy0 * s_x + dz0 * cx;
+        for (const auto& rp : rib_post) {
+          if (std::fabs(bp.x - rp.x) < 0.0085f && std::fabs(y1 - rp.y) < 0.0085f) {
+            const float pen_mm = (z1 - rp.z) * 1000.0f;
+            if (pen_mm > worst) worst = pen_mm;
+          }
+        }
+      }
+      return worst;
+    };
+
+    // Smooth continuous 1D bisection on pure sagittal posterior tilt (0..22 deg -> ZERO scapular winging!)
+    if (eval_worst_pen_mm(0.0f) > -kTargetClearMm) {
+      float lo = 0.0f, hi = 22.0f;
+      if (eval_worst_pen_mm(hi) <= -kTargetClearMm) {
+        for (int it = 0; it < 12; ++it) {
+          const float mid = 0.5f * (lo + hi);
+          if (eval_worst_pen_mm(mid) <= -kTargetClearMm) hi = mid; else lo = mid;
+        }
+      }
+      apply_rigid_to_mesh(*sc, make_rot_x_pivot(hi * kDeg2Rad, gy, gz));
+      const float rem = eval_worst_pen_mm(hi);
+      if (rem > -kTargetClearMm) {
+        const float dz_extra = -std::clamp((rem + kTargetClearMm) * 0.001f, 0.0f, 0.010f);
+        translate_mesh(*sc, 0.0f, 0.0f, dz_extra);
+        for (auto& p : skel.parts) {
+          if (is_arm_part_side(p.name, suf)) translate_mesh(p, 0.0f, 0.0f, dz_extra);
+        }
+      }
+    }
+  }
+
   // 4. Gently equalize residual raw-CT anterior-tilt asymmetry between Scapula_L and Scapula_R
   //    (OpenSkeleton's raw supine template has Scapula_L ~10 mm shorter in Y due to supine winging/tilt)
   auto* scl = find_part_mut("Scapula_L");
@@ -1138,8 +1249,8 @@ void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
     if (jaw) apply_rigid_to_mesh(*jaw, xf_fh);
   }
 
-  // 6. Close residual supine-CT AC-joint superior step on lateral Clavicula_L/R by gently seating
-  //    the lateral acromial end down ~2.8 mm into the Scapular acromion (pivoting cleanly around the SC head!)
+  // 6. Align lateral Clavicula_L/R AC end in BOTH elevation (Y) and AP depth (Z) directly to the live
+  //    Scapular Acromion AC facet by pure rigid SC-head-pivoted rotation (zero AC step & zero SC drift!)
   for (int side_i = 0; side_i < 2; ++side_i) {
     auto* cl = find_part_mut(side_i == 0 ? "Clavicula_L" : "Clavicula_R");
     auto* sc = find_part_mut(side_i == 0 ? "Scapula_L" : "Scapula_R");
@@ -1147,20 +1258,49 @@ void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
     const float sgn = (side_i == 0) ? 1.0f : -1.0f;
     const auto cb = compute_part_bounds(*cl);
     const auto sb = compute_part_bounds(*sc);
+    const float sx_s = std::max(sb.b[3] - sb.b[0], 1e-4f);
+    const float sy_s = std::max(sb.b[4] - sb.b[1], 1e-4f);
     const float sc_x = (side_i == 0) ? cb.b[0] : cb.b[3];
     const float span_x = std::max(cb.b[3] - cb.b[0], 0.08f);
-    // Measure acromion superior apex (top 14% of scapula) vs lateral clavicle bottom
-    const float acrom_top_y = sb.b[4];
+
+    // Measure SC sternal head centroid (t_lat < 0.12) and AC lateral tip centroid (t_lat > 0.86)
+    double sc_sy = 0.0, sc_sz = 0.0, cl_ay = 0.0, cl_az = 0.0;
+    int n_sc = 0, n_ac = 0;
     float lat_min_y = 1e9f;
     for (size_t i = 0; i + 2 < cl->positions.size(); i += 3u) {
-      const float t_lat = sgn * (cl->positions[i] - sc_x) / span_x;
-      if (t_lat > 0.85f) lat_min_y = std::min(lat_min_y, cl->positions[i + 1u]);
+      const float x = cl->positions[i], y = cl->positions[i + 1u], z = cl->positions[i + 2u];
+      const float t_lat = sgn * (x - sc_x) / span_x;
+      if (t_lat < 0.12f) { sc_sy += y; sc_sz += z; ++n_sc; }
+      if (t_lat > 0.86f) { cl_ay += y; cl_az += z; lat_min_y = std::min(lat_min_y, y); ++n_ac; }
     }
-    const float ac_step = lat_min_y - (acrom_top_y - 0.0035f);
-    if (ac_step > 0.0005f && ac_step < 0.014f) {
-      const float drop = std::clamp(ac_step, 0.0f, 0.0065f);
-      const float ang_ac = -sgn * std::atan2(drop, span_x);
-      rotate_mesh_z(*cl, sc_x, cb.cy, std::cos(ang_ac), std::sin(ang_ac));
+    // Measure Scapular Acromion AC facet centroid & superior roof (top 14% & lateral 24% of scapula!)
+    double acr_y = 0.0, acr_z = 0.0;
+    float acr_top_y = -1e9f;
+    int n_acr = 0;
+    for (size_t i = 0; i + 2 < sc->positions.size(); i += 3u) {
+      const float x = sc->positions[i], y = sc->positions[i + 1u], z = sc->positions[i + 2u];
+      const float umed = (sgn > 0.0f) ? (sb.b[3] - x) / sx_s : (x - sb.b[0]) / sx_s;
+      const float uy = (y - sb.b[1]) / sy_s;
+      if (uy > 0.84f && umed < 0.24f) {
+        acr_y += y; acr_z += z; acr_top_y = std::max(acr_top_y, y); ++n_acr;
+      }
+    }
+    if (n_sc >= 4 && n_ac >= 4 && n_acr >= 4) {
+      const float piv_y = static_cast<float>(sc_sy / n_sc);
+      const float piv_z = static_cast<float>(sc_sz / n_sc);
+      const float target_z = static_cast<float>(acr_z / n_acr);
+      const float cur_z = static_cast<float>(cl_az / n_ac);
+      const float dz_ac = std::clamp(target_z - cur_z, -0.022f, 0.022f);
+      if (std::fabs(dz_ac) > 0.0005f) {
+        const float ang_y = -sgn * std::atan2(dz_ac, span_x);
+        rotate_mesh_y(*cl, sc_x, piv_z, std::cos(ang_y), std::sin(ang_y));
+      }
+      const float ac_step = lat_min_y - (acr_top_y - 0.0055f);
+      if (std::fabs(ac_step) > 0.0005f && std::fabs(ac_step) < 0.022f) {
+        const float drop = std::clamp(ac_step, -0.012f, 0.014f);
+        const float ang_ac = -sgn * std::atan2(drop, span_x);
+        rotate_mesh_z(*cl, sc_x, piv_y, std::cos(ang_ac), std::sin(ang_ac));
+      }
     }
   }
 }
