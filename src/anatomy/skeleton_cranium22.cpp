@@ -735,15 +735,17 @@ void apply_cranial_suture_ao(ProceduralBoneMesh& ct_head, const BodyGenome& geno
   const float suture_vis = static_cast<float>(1.0 - 0.72 * std::clamp((genome.age_years - 25.0) / 62.0, 0.0, 1.0));
   if (suture_vis <= 0.05f) return;
 
+  // Keep vertex AO patina ultra-subtle on the unified Head mesh so the sub-pixel fractal
+  // suture shader renders razor-sharp 0.4-0.7 mm interdigitating grooves with ZERO blurry halo!
   for (size_t i = 0; i < nv; ++i) {
     const float ux = (ct_head.positions[i * 3u + 0u] - hf.ctr.x) / hf.half.x;
     const float uy = (ct_head.positions[i * 3u + 1u] - hf.ctr.y) / hf.half.y;
     const float uz = (ct_head.positions[i * 3u + 2u] - hf.ctr.z) / hf.half.z;
     const float d = classify_head_vertex(ux, uy, uz).second;
-    if (d < 0.022f) {
-      const float g = (1.0f - d / 0.022f);
-      const float darken = 1.0f - 0.44f * suture_vis * g * g;
-      ct_head.vertex_ao[i] = static_cast<uint8_t>(std::clamp(static_cast<float>(ct_head.vertex_ao[i]) * darken, 45.0f, 255.0f));
+    if (d < 0.011f) {
+      const float g = (1.0f - d / 0.011f);
+      const float darken = 1.0f - 0.07f * suture_vis * g * g;
+      ct_head.vertex_ao[i] = static_cast<uint8_t>(std::clamp(static_cast<float>(ct_head.vertex_ao[i]) * darken, 72.0f, 255.0f));
     }
   }
 }

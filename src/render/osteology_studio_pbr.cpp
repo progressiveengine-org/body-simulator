@@ -118,43 +118,77 @@ float ign(vec2 xy) {
   return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
 }
 
-// Anatomical interdigitating serrate cranial sutures (Coronal, Sagittal, Lambdoid, Squamous, Nasofrontal)
-// with Meindl & Lovejoy (1985, PMID:4073235) progressive adult synostosis obliteration (ages 18-95)!
+// Fine multi-octave fractal sawtooth interdigitation wave along a cranial suture arc coordinate `t`
+float sutureZigzag(float t, vec3 q, float seed) {
+  float a1 = sin(t * 420.0 + seed) * 0.00115;
+  float tri1 = (abs(fract(t * 145.0 + seed * 0.37) - 0.5) - 0.25) * 0.0028;
+  float a2 = sin(t * 980.0 - seed * 1.7) * 0.00052;
+  float n3 = (noise3(q * 520.0 + vec3(seed, seed * 1.9, -seed * 0.7)) - 0.5) * 0.0014;
+  float n4 = (noise3(q * 1180.0 + vec3(-seed, seed * 0.6, seed * 2.1)) - 0.5) * 0.00065;
+  return a1 + tri1 + a2 + n3 + n4;
+}
+
+// High-resolution anatomical interdigitating fractal cranial sutures (0.35-0.75 mm hairline width):
+// Coronal, Sagittal, Lambdoid, Squamous, Pterion H-junction (Sphenoparietal/Sphenofrontal/Sphenosquamosal),
+// Frontonasal & Frontozygomatic, with regional Meindl & Lovejoy (1985, PMID:4073235) adult synostosis (18-95y)!
 float cranialSutureGroove(vec3 rp, vec3 hCtr, float ageOss) {
   vec3 q = rp - hCtr;
   if (length(q) > 0.135 || q.y < -0.055) return 0.0;
-  float ser1 = sin(q.x * 290.0 + q.y * 230.0 + q.z * 260.0) * 0.0022;
-  float ser2 = sin(q.x * 610.0 - q.y * 540.0 + q.z * 480.0) * 0.0011;
-  float ser3 = (noise3(q * 340.0) - 0.5) * 0.0026;
-  float wig = ser1 + ser2 + ser3;
 
-  // 1. Sutura coronalis (bregma arc down to pterion)
-  float dCor = abs((q.z - (0.010 - 0.15 * q.y + 0.22 * q.x * q.x)) + wig * 1.15);
-  float mCor = smoothstep(0.0022, 0.00035, dCor) * smoothstep(0.005, 0.025, q.y);
-  // 2. Sutura sagittalis (midline from bregma posteriorly to lambda — deepest interdigitation!)
-  float dSag = abs(q.x + wig * 1.45);
-  float mSag = smoothstep(0.0024, 0.00035, dSag) * smoothstep(0.022, 0.048, q.y)
-             * smoothstep(0.012, -0.008, q.z) * smoothstep(-0.072, -0.052, q.z);
-  // 3. Sutura lambdoidea (inverted-V from lambda posteriorly down to asterion)
+  // Regional Meindl & Lovejoy (1985) obliteration schedules: vault obliterates earlier than squamosal/facial!
+  float synVault = 1.0 - 0.88 * smoothstep(0.10, 0.96, ageOss);
+  float synLam   = 1.0 - 0.80 * smoothstep(0.18, 1.04, ageOss);
+  float synLat   = 1.0 - 0.62 * smoothstep(0.32, 1.15, ageOss);
+
+  // 1. Sutura coronalis (bregma superiorly down to pterion — crisp denticulate interdigitation)
+  float zCor = 0.010 - 0.15 * q.y + 0.22 * q.x * q.x;
+  float wCor = sutureZigzag(q.y + abs(q.x) * 0.38, q, 1.1) * (0.75 + 0.55 * smoothstep(0.010, 0.055, q.y));
+  float dCor = abs((q.z - zCor) + wCor);
+  float mCor = smoothstep(0.00072, 0.00016, dCor) * smoothstep(0.006, 0.020, q.y) * synVault;
+
+  // 2. Sutura sagittalis (midline bregma -> lambda — richest fractal interdigitation!)
+  float wSag = sutureZigzag(q.z, q, 3.7) * 1.45;
+  float dSag = abs(q.x + wSag);
+  float mSag = smoothstep(0.00076, 0.00016, dSag) * smoothstep(0.026, 0.046, q.y)
+             * smoothstep(0.011, -0.003, q.z) * smoothstep(-0.070, -0.054, q.z) * synVault;
+
+  // 3. Sutura lambdoidea (inverted-V lambda -> asterion — deepest wormian-style serration!)
   float lamTargetZ = -0.066 + abs(q.x) * 0.34 - (q.y - 0.020) * 0.42;
-  float dLam = abs((q.z - lamTargetZ) + wig * 1.35);
-  float mLam = smoothstep(0.0023, 0.00035, dLam) * smoothstep(-0.025, -0.005, q.y)
-             * smoothstep(0.062, 0.042, q.y) * smoothstep(-0.020, -0.045, q.z);
-  // 4. Sutura squamosa (lateral temporal arch)
-  float sqTargetY = 0.012 - (q.z + 0.012) * (q.z + 0.012) * 14.0;
-  float dSq = abs((q.y - sqTargetY) + wig * 0.65);
-  float mSq = smoothstep(0.0018, 0.00035, dSq) * smoothstep(0.052, 0.062, abs(q.x))
-            * smoothstep(-0.055, -0.035, q.z) * smoothstep(0.035, 0.015, q.z);
-  // 5. Sutura frontonasalis (strictly at Nasion bridge) & frontozygomatica (lateral orbital rim)
-  float dFn = abs((q.y - (-0.011)) + wig * 0.30);
-  float mFn = smoothstep(0.0014, 0.0003, dFn) * smoothstep(0.010, 0.004, abs(q.x)) * smoothstep(0.072, 0.082, q.z);
-  float dFz = abs((q.y - (-0.004)) + wig * 0.35);
-  float mFz = smoothstep(0.0014, 0.0003, dFz) * smoothstep(0.042, 0.049, abs(q.x))
-            * smoothstep(0.062, 0.055, abs(q.x)) * smoothstep(0.046, 0.058, q.z);
+  float wLam = sutureZigzag(abs(q.x) * 0.92 - q.y * 0.52, q, 6.4) * 1.55;
+  float dLam = abs((q.z - lamTargetZ) + wLam);
+  float mLam = smoothstep(0.00078, 0.00016, dLam) * smoothstep(-0.026, -0.008, q.y)
+             * smoothstep(0.060, 0.044, q.y) * smoothstep(-0.022, -0.042, q.z) * synLam;
 
-  float rawSuture = max(max(mCor, mSag), max(max(mLam, mSq), max(mFn, mFz)));
-  float synVis = 1.0 - 0.84 * smoothstep(0.12, 1.08, ageOss);
-  return rawSuture * synVis;
+  // 4. Sutura squamosa (smoothly beveled temporal squama arch — terminates cleanly at posterior Pterion!)
+  float sqTargetY = 0.012 - (q.z + 0.012) * (q.z + 0.012) * 14.0;
+  float wSq = sutureZigzag(q.z, q, 9.2) * 0.38;
+  float dSq = abs((q.y - sqTargetY) + wSq);
+  float mSq = smoothstep(0.00060, 0.00014, dSq) * smoothstep(0.054, 0.063, abs(q.x))
+            * smoothstep(-0.052, -0.036, q.z) * smoothstep(0.006, -0.004, q.z) * synLat;
+
+  // 5. Textbook H-Shaped Pterion (Sphenoparietal bar linking posterior Sphenosquamosal & anterior Coronal/Sphenofrontal!)
+  float pterMask = smoothstep(0.052, 0.061, abs(q.x));
+  float wPt = sutureZigzag(q.z + q.y * 0.5, q, 12.5) * 0.30;
+  float dSpP = abs((q.y - 0.007) + wPt);
+  float mSpP = smoothstep(0.00056, 0.00013, dSpP) * pterMask
+             * smoothstep(0.000, 0.005, q.z) * smoothstep(0.025, 0.018, q.z);
+  float dSpS = abs((q.z - (0.001 - 0.14 * q.y)) + wPt);
+  float mSpS = smoothstep(0.00056, 0.00013, dSpS) * pterMask
+             * smoothstep(-0.026, -0.016, q.y) * smoothstep(0.009, 0.003, q.y);
+  float dSpF = abs((q.y - (0.007 - 0.42 * (q.z - 0.020))) + wPt);
+  float mSpF = smoothstep(0.00056, 0.00013, dSpF) * pterMask
+             * smoothstep(0.017, 0.022, q.z) * smoothstep(0.044, 0.034, q.z);
+  float mPter = max(mSpP, max(mSpS, mSpF)) * synLat;
+
+  // 6. Sutura frontonasalis (Nasion bridge) & Sutura frontozygomatica (lateral orbital pillar)
+  float dFn = abs((q.y - (-0.011)) + sutureZigzag(q.x, q, 15.1) * 0.25);
+  float mFn = smoothstep(0.00058, 0.00013, dFn) * smoothstep(0.010, 0.004, abs(q.x))
+            * smoothstep(0.072, 0.082, q.z) * synLat;
+  float dFz = abs((q.y - (-0.004)) + sutureZigzag(q.x, q, 17.8) * 0.28);
+  float mFz = smoothstep(0.00058, 0.00013, dFz) * smoothstep(0.042, 0.049, abs(q.x))
+            * smoothstep(0.062, 0.055, abs(q.x)) * smoothstep(0.046, 0.058, q.z) * synLat;
+
+  return max(max(mCor, mSag), max(max(mLam, mSq), max(mPter, max(mFn, mFz))));
 }
 
 float boneHeight(vec3 lp) {
@@ -489,16 +523,16 @@ void main() {
                     ? uHeadCenter2 : uHeadCenter;
       float sut0 = cranialSutureGroove(lp, hc, ageOss);
       if (sut0 > 0.01) {
-        float se = 0.00045;
+        float se = 0.00022;
         vec3 sg = vec3(
           cranialSutureGroove(lp + vec3(se, 0.0, 0.0), hc, ageOss) - sut0,
           cranialSutureGroove(lp + vec3(0.0, se, 0.0), hc, ageOss) - sut0,
           cranialSutureGroove(lp + vec3(0.0, 0.0, se), hc, ageOss) - sut0
         ) / se;
-        n = normalize(n + (sg - n * dot(sg, n)) * (0.00042 * uRelief));
-        baseCol = mix(baseCol, vec3(0.18, 0.11, 0.06), sut0 * 0.78);
-        rough = mix(rough, 0.78, sut0);
-        coat *= (1.0 - sut0 * 0.85);
+        n = normalize(n + (sg - n * dot(sg, n)) * (0.00026 * uRelief));
+        baseCol = mix(baseCol, vec3(0.19, 0.12, 0.07), sut0 * 0.72);
+        rough = mix(rough, 0.80, sut0);
+        coat *= (1.0 - sut0 * 0.88);
       }
     }
 
@@ -516,11 +550,11 @@ void main() {
       float edgeN = (fbm3(lp * 165.0) - 0.5) * 0.10;
       float cW = smoothstep(0.18, 0.82, vCartBlend + edgeN);
       float microC = fbm3(lp * 140.0);
-      vec3 youngCart = mix(vec3(0.75, 0.78, 0.81), vec3(0.88, 0.89, 0.90), microC);
+      vec3 youngCart = mix(vec3(0.70, 0.77, 0.85), vec3(0.87, 0.91, 0.95), microC);
       vec3 oldCart   = mix(vec3(0.74, 0.68, 0.54), vec3(0.84, 0.78, 0.64), microC);
       vec3 cartCol = mix(youngCart, oldCart, smoothstep(0.15, 1.0, ageOss) * 0.65);
-      float cartRough = mix(0.16, 0.28, ageOss);
-      float cartCoat = mix(0.66, 0.36, ageOss);
+      float cartRough = mix(0.13, 0.27, ageOss);
+      float cartCoat = mix(0.78, 0.40, ageOss);
       if (uPathoKind == 7 && uPathoSev > 0.02) {
         float fib = fbm3(lp * 260.0);
         float eburn = smoothstep(0.55 - 0.30 * uPathoSev, 0.78, fib);

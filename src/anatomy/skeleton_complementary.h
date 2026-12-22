@@ -86,6 +86,20 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
     const ProceduralBoneMesh& ct_femur, const ProceduralBoneMesh& ct_tibia,
     const BodyGenome& genome, bool left_side);
 
+/// Builds the adult Fibrocartilaginous Glenoid Labrum (Labrum glenoidale, FMA:23251) anchored flush
+/// around the live CT pear-shaped scapular glenoid rim, deepening the glenohumeral socket by ~50%
+/// while cradling the humeral head cleanly (100% fixed closed-ring topology -> morph=1!).
+[[nodiscard]] ProceduralBoneMesh build_ct_anchored_glenoid_labrum(
+    const ProceduralBoneMesh& ct_scapula, const ProceduralBoneMesh* ct_humerus,
+    const BodyGenome& genome, bool left_side);
+
+/// Builds the adult Fibrocartilaginous Acetabular Labrum (Labrum acetabulare, FMA:43544) + inferior
+/// Transverse Acetabular Ligament (Ligamentum transversum acetabuli) anchored flush around the live CT
+/// pelvic acetabular rim, forming an anatomical suction-seal lip embracing the femoral head (morph=1!).
+[[nodiscard]] ProceduralBoneMesh build_ct_anchored_acetabular_labrum(
+    const ProceduralBoneMesh& ct_pelvis, const ProceduralBoneMesh* ct_femur,
+    const BodyGenome& genome, bool left_side);
+
 /// Builds all 20 hyaline costal cartilages (Rib1..10 L/R -> Sternum + costal arch) anchored to live CT thorax.
 [[nodiscard]] ProceduralBoneMesh build_ct_anchored_costal_cartilages(
     const std::unordered_map<std::string, const ProceduralBoneMesh*>& ct_bones,

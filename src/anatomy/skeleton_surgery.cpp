@@ -1018,7 +1018,8 @@ SurgeryReport apply_bone_surgery(
       for (const auto& lv : level_names) {
         const ProceduralBoneMesh* vm = find_part(skel, lv);
         if (!vm) continue;
-        const BBox3 bb = compute_bbox(*vm);
+        const ProceduralBoneMesh ref_vm = *vm;  // Value copy immune to skel.parts reallocation during push_hardware_mesh!
+        const BBox3 bb = compute_bbox(ref_vm);
         const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(lv));
         jid_sp = jid;
 
@@ -1037,7 +1038,7 @@ SurgeryReport apply_bone_surgery(
               bb.mn.z + 0.34f * bb.span.z,
           };
           const Vec3f out_dir = norm3(ped_entry_guess - body_target);
-          const auto pr = probe_bone_surface(*vm, ped_entry_guess, out_dir, 0.042f);
+          const auto pr = probe_bone_surface(ref_vm, ped_entry_guess, out_dir, 0.042f);
           const Vec3f screw_head = pr.hit ? (pr.near_pos + out_dir * 0.0025f) : ped_entry_guess;
           const Vec3f screw_dir = norm3(body_target - screw_head);
           const float slen = std::clamp(len3(body_target - screw_head), 0.038f, 0.052f);
@@ -1944,7 +1945,11 @@ SurgeryReport apply_bone_surgery(
         return dot3(Vec3f{p[0], p[1], p[2]} - cut_origin, cut_norm);
       };
       (void)f_neck;
+      const std::string labname = "LabrumAcetabulare" + side_suf;
       for (const auto& p : skel.parts) {
+        if (p.name == labname) {
+          continue;  // Excise native acetabular labrum during acetabular cup reaming!
+        }
         if (p.name == fname || p.name == (fname + "_MedullaryCanal")) {
           float kept_v = 0.0f, cut_a = 0.0f;
           clip_bone_mesh_by_field(p, f_neck_clean, {cut_norm.x, cut_norm.y, cut_norm.z}, true,
@@ -2009,6 +2014,8 @@ SurgeryReport apply_bone_surgery(
         // Direct BOTH acetabular dome screws strictly into Wasielewski's Safe Posterior-Superior Quadrant
         // (solid supra-acetabular iliac pillar — NEVER breaching the medial intrapelvic wall!)
         const ProceduralBoneMesh* pel_ptr = find_part(skel, pname);
+        const bool has_pel = (pel_ptr != nullptr);
+        const ProceduralBoneMesh ref_pel = has_pel ? *pel_ptr : ProceduralBoneMesh{};
         const std::array<Vec3f, 2> safe_dirs = {
             norm3({-sgn_lat * 0.10f, 0.90f, -0.42f}),
             norm3({-sgn_lat * 0.04f, 0.83f, -0.55f}),
@@ -2017,8 +2024,8 @@ SurgeryReport apply_bone_surgery(
           const Vec3f sdir = safe_dirs[static_cast<size_t>(k)];
           const Vec3f base_p = head_ctr + sdir * 0.0175f;
           float slen = 0.025f;
-          if (pel_ptr) {
-            const auto ch = measure_first_solid_chord(*pel_ptr, base_p, sdir, 0.024f);
+          if (has_pel) {
+            const auto ch = measure_first_solid_chord(ref_pel, base_p, sdir, 0.024f);
             if (ch.hit) slen = std::clamp(ch.total_len_m - 0.0035f, 0.016f, 0.028f);
           }
           HardwareBuilder hbs(pname + "_THA_AcetabularDomeScrew_" + std::to_string(k + 1),
@@ -2199,13 +2206,14 @@ SurgeryReport apply_bone_surgery(
 
       const ProceduralBoneMesh* post_stub_ptr = find_part(skel, rname + "_PostStub");
       const ProceduralBoneMesh* ant_stub_ptr = find_part(skel, rname + "_AntStub");
+      const ProceduralBoneMesh ref_post_stub = post_stub_ptr ? *post_stub_ptr : ref_r;
+      const ProceduralBoneMesh ref_ant_stub = ant_stub_ptr ? *ant_stub_ptr : ref_r;
       const std::array<size_t, 6> h_idx = {1u, 2u, 3u, 11u, 12u, 13u};
       for (size_t hi = 0; hi < h_idx.size(); ++hi) {
         const size_t k = h_idx[hi];
         const Vec3f up = r_frames[k].up;
         const Vec3f p = r_frames[k].pos + up * (r_stand + r_thick + 0.0002f);
-        const ProceduralBoneMesh* stub = (hi < 3u) ? post_stub_ptr : ant_stub_ptr;
-        const auto ch = measure_first_solid_chord(stub ? *stub : ref_r, p, up * -1.0f, 0.0052f);
+        const auto ch = measure_first_solid_chord((hi < 3u) ? ref_post_stub : ref_ant_stub, p, up * -1.0f, 0.0052f);
         // Stop strictly flush inside the inner rib cortex (zero pleural / lung perforation!)
         const float slen = std::clamp(ch.total_len_m - 0.0006f, 0.0046f, 0.0072f);
         HardwareBuilder hbs(rname + "_RibLockScrew_" + std::to_string(hi + 1u),

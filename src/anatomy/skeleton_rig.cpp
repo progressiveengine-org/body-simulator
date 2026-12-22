@@ -90,7 +90,8 @@ std::array<float, 3> end_centroid(const ProceduralBoneMesh* m, bool top, float f
 
 RigJointId classify_bone_joint(const std::string& n) noexcept {
   if (n == "Pelvis_L" || n == "Pelvis_R" || n == "Sacrum" ||
-      n == "PubicSymphysisFibrocartilage" || n == "CoccyxCo1ToCo4") {
+      n == "PubicSymphysisFibrocartilage" || n == "CoccyxCo1ToCo4" ||
+      n == "LabrumAcetabulare_L" || n == "LabrumAcetabulare_R") {
     return RigJointId::PelvisRoot;
   }
   if (n == "L1" || n == "L2" || n == "L3" || n == "L4" || n == "L5") {
@@ -116,8 +117,8 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
   if (n == "Jaw" || n == "LowerDentition16" || n == "LowerToothRoots16" || n == "LowerAlveolarProcess16") {
     return RigJointId::Mandible;
   }
-  if (n == "Clavicula_L" || n == "Scapula_L") return RigJointId::ShoulderL;
-  if (n == "Clavicula_R" || n == "Scapula_R") return RigJointId::ShoulderR;
+  if (n == "Clavicula_L" || n == "Scapula_L" || n == "LabrumGlenoidale_L") return RigJointId::ShoulderL;
+  if (n == "Clavicula_R" || n == "Scapula_R" || n == "LabrumGlenoidale_R") return RigJointId::ShoulderR;
   if (starts_with(n, "Humerus_L")) return RigJointId::UpperArmL;
   if (starts_with(n, "Humerus_R")) return RigJointId::UpperArmR;
   if (starts_with(n, "Radius_L") || starts_with(n, "Ulna_L")) return RigJointId::ForearmL;

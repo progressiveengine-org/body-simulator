@@ -1136,10 +1136,14 @@ void sculpt_ct_alveolar_arches(
 
       const float h_eff = h_ap - age_rec;
       const float rh = sa.root_h[bi];
-      // Subtle minimum root coverage right along the intact cortex (never inflates a boxy ledge!)
-      const float env_cover = smoothstepf_local(0.0008f, 0.0036f, h_eff) *
+      const bool is_upper_molar = is_upper && (sa.ti[bi] >= 6);
+      // Subtle minimum root coverage right along the intact cortex (tight maxillary buccal molar wall
+      // around Crista buccinatoria for upper molars 16-18 / 26-28 eliminating any 0.5 mm buccal gap!)
+      const float env_cover = smoothstepf_local(is_upper_molar ? 0.00015f : 0.0008f,
+                                                is_upper_molar ? 0.0024f : 0.0036f, h_eff) *
                               (1.0f - smoothstepf_local(rh * 0.60f, rh * 1.15f, h_eff));
-      const float r_target_min = sa.d_half[bi] * (is_upper ? 0.94f : 0.90f) + 0.00055f;
+      const float r_target_min = sa.d_half[bi] * (is_upper_molar ? 0.99f : (is_upper ? 0.94f : 0.90f)) +
+                                 (is_upper_molar ? 0.00085f : 0.00055f);
       if (env_cover > 0.01f && r_lab < r_target_min) {
         const float push = (r_target_min - r_lab) * env_cover * face_w;
         vx += out_n.x * push;
@@ -1324,17 +1328,22 @@ ProceduralBoneMesh build_ct_anchored_alveolar_process(
     const float end_w = smoothstepf_local(0.0f, 4.5f, end_t);
 
     // Seamless organic bony socket collars & interdental septa (Septa interalveolaria) tucked cleanly
-    // flush with the natural uncarved CT alveolar cortex (ZERO double-wall ridge or protruding thin ribbon!)
-    const float rim_center_ap = (upper_arch ? 0.00045f : ((ti >= 4) ? 0.00015f : 0.00035f)) + age_rec;
-    const float sept_peak_h = (ti <= 3 ? 0.00105f : (ti <= 5 ? 0.00085f : 0.00068f)) * (1.0f - 0.36f * age01) * end_w;
+    // flush with the natural uncarved CT alveolar cortex (tight buccal crest fit on upper molars 16-18 / 26-28!)
+    const bool is_upper_molar = upper_arch && (ti >= 6);
+    const float rim_center_ap = (is_upper_molar ? 0.00005f : (upper_arch ? 0.00038f : ((ti >= 4) ? 0.00015f : 0.00035f))) + age_rec;
+    const float sept_peak_h = (ti <= 3 ? 0.00105f : (ti <= 5 ? 0.00085f : 0.00072f)) * (1.0f - 0.36f * age01) * end_w;
     const float u_rim_lab = rim_center_ap - sept_peak_h * std::pow(sep, 1.45f);
     const float u_rim_lin = (rim_center_ap + 0.00018f) - sept_peak_h * 0.85f * std::pow(sep, 1.45f);
 
-    // Tuck labial rim strictly inside CT cortical envelope -> 100% monolithic bone-to-enamel union!
-    const float r_tooth_neck = d_h * (upper_arch ? 0.86f : 0.84f);
-    const float r_lab_cap = ct_lab_arr[ri] - 0.00028f;
-    const float r_lab_rim = std::min(r_tooth_neck + 0.00024f, r_lab_cap) * (1.0f - 0.34f * sep) +
-                            (d_h * 0.26f) * (0.34f * sep);
+    // Tuck labial rim cleanly against cervical tooth necks -> 100% monolithic bone-to-enamel union
+    // with ZERO buccal crevice at upper posterior molars!
+    const float r_tooth_neck = d_h * (is_upper_molar ? 0.95f : (upper_arch ? 0.88f : 0.84f));
+    const float r_lab_cap = ct_lab_arr[ri] - (is_upper_molar ? 0.00005f : 0.00028f);
+    const float r_lab_base = is_upper_molar
+                                 ? std::clamp(std::max(r_tooth_neck + 0.00038f, r_lab_cap),
+                                              r_tooth_neck + 0.00028f, r_tooth_neck + 0.00078f)
+                                 : std::min(r_tooth_neck + 0.00024f, r_lab_cap);
+    const float r_lab_rim = r_lab_base * (1.0f - 0.34f * sep) + (d_h * 0.26f) * (0.34f * sep);
     const float r_lin_rim = std::min(r_tooth_neck + 0.00028f, ct_lin_arr[ri] - 0.00022f) * (1.0f - 0.34f * sep) +
                             (d_h * 0.26f) * (0.34f * sep);
 
@@ -3708,9 +3717,9 @@ ProceduralBoneMesh build_ct_anchored_knee_menisci(
         }
       }
       if (max_proj > 0.008f) {
-        // Tuck 91% inside measured bony tibial rim (sleek anatomical crescent, zero cushion overhang!)
+        // Tuck 87% inside measured bony tibial rim (100% flush seating on sloped anterior plateau, zero curl!)
         const float ext = (is_medial ? 0.0020f : 0.0008f) * oa_sev;
-        best_r = std::clamp(max_proj * 0.91f + ext, nom_r * 0.70f, nom_r * 1.03f);
+        best_r = std::clamp(max_proj * 0.87f + ext, nom_r * 0.68f, nom_r * 0.98f);
       }
       rim_rad[static_cast<size_t>(i)] = best_r;
     }
@@ -3746,15 +3755,17 @@ ProceduralBoneMesh build_ct_anchored_knee_menisci(
     const Vec3 o_mid = rim_out[kSegs / 2];
     const float wind_sign = (dot(cross(Vec3{0.0f, 1.0f, 0.0f}, t_mid), o_mid) >= 0.0f) ? 1.0f : -1.0f;
 
-    // 14-point anatomical concave-wedge cross-section: flat seated tibial base + tall convex capsular rim
-    // + deep concave femoral cradle sloping cleanly down to a 0.6 mm inner free edge!
+    // 14-point sturdy anatomical triangular-concave meniscus wedge (PMID:38725543 & PMID:36687326):
+    // broad flat tibial floor + robust thick vertical-convex peripheral capsular wall + smooth rounded
+    // superior rim apex (ZERO thin upturned petal lip!) + gently concave femoral cradle tapering cleanly
+    // down to a 0.75 mm rounded inner free margin!
     static constexpr float kProfR[kProf] = {
-        0.00f, 0.20f, 0.45f, 0.72f, 0.94f, 1.00f, 1.00f,
-        0.95f, 0.82f, 0.64f, 0.44f, 0.25f, 0.10f, 0.02f,
+        0.00f, 0.22f, 0.48f, 0.74f, 0.93f, 0.99f, 0.99f,
+        0.92f, 0.78f, 0.60f, 0.42f, 0.24f, 0.10f, 0.02f,
     };
     static constexpr float kProfY[kProf] = {
-        0.05f, 0.00f, 0.00f, 0.02f, 0.10f, 0.38f, 0.76f,
-        1.00f, 0.82f, 0.52f, 0.30f, 0.18f, 0.11f, 0.09f,
+        0.08f, 0.00f, 0.00f, 0.01f, 0.06f, 0.34f, 0.72f,
+        0.94f, 0.80f, 0.56f, 0.36f, 0.22f, 0.14f, 0.11f,
     };
 
     for (int i = 0; i <= kSegs; ++i) {
@@ -3762,41 +3773,57 @@ ProceduralBoneMesh build_ct_anchored_knee_menisci(
       const Vec3 rp = rim_pts[static_cast<size_t>(i)];
       const Vec3 eo = rim_out[static_cast<size_t>(i)];
 
-      // Smooth root-horn taper: full anatomical wedge across body/horns, tapering smoothly down into bony tibial root!
+      // Smooth root-horn taper: robust anatomical wedge across body/posterior horn, gently lowering along
+      // anterior horn so the lateral anterior horn sits firmly flush on the sloped plateau (ZERO petal curl!)
       const float s_sin = std::clamp(std::sin(s * kPi), 0.0f, 1.0f);
-      const float horn_w_env = std::pow(std::max(0.05f, s_sin), 0.36f);
-      const float horn_h_env = std::pow(std::max(0.04f, s_sin), 0.42f);
+      const float horn_w_env = std::pow(std::max(0.06f, s_sin), 0.34f);
+      const float horn_h_env = std::pow(std::max(0.06f, s_sin), 0.38f);
+      const float ant_taper = smoothstepf_local(0.62f, 0.96f, s);
 
-      float breadth = 0.0082f;
-      float wall_h = 0.0044f;
+      float breadth = 0.0086f;
+      float wall_h = 0.0056f;
       if (is_medial) {
-        // PMID:38725543: Medial meniscus wider posteriorly (11.0 mm), sleeker mid-body (7.2 mm), medium anterior (7.8 mm)
+        // PMID:38725543: Medial meniscus wider & taller posteriorly (11.2 mm W, 6.2 mm H), sleeker mid/ant
         const float post_w = std::pow(std::max(0.0f, 1.0f - s * 1.8f), 1.4f);
         const float ant_w  = std::pow(std::max(0.0f, (s - 0.55f) / 0.45f), 1.4f);
-        breadth = (0.0070f + 0.0038f * post_w + 0.0007f * ant_w) * scale_w * horn_w_env;
-        wall_h  = (0.0044f + 0.0006f * post_w + 0.0003f * ant_w) * h_scale * horn_h_env;
+        breadth = (0.0074f + 0.0038f * post_w + 0.0007f * ant_w) * scale_w * horn_w_env;
+        wall_h  = (0.0056f + 0.0009f * post_w - 0.0012f * ant_taper) * h_scale * horn_h_env;
       } else {
-        // PMID:38725543: Lateral meniscus uniform ring (8.8 mm post -> 7.8 mm mid -> 8.4 mm ant)
+        // PMID:38725543: Lateral meniscus uniform ring (9.0 mm W, 5.8 mm H post/mid -> sleek 3.8 mm ant horn!)
         const float mid_dip = s_sin;
-        breadth = (0.0084f - 0.0007f * mid_dip) * scale_w * horn_w_env;
-        wall_h  = (0.0042f - 0.0003f * std::max(0.0f, s - 0.5f)) * h_scale * horn_h_env;
+        breadth = (0.0086f - 0.0006f * mid_dip) * scale_w * horn_w_env;
+        wall_h  = (0.0056f - 0.0018f * ant_taper) * h_scale * horn_h_env;
       }
-      breadth = std::min(breadth, rim_rad[static_cast<size_t>(i)] * 0.72f);
+      breadth = std::min(breadth, rim_rad[static_cast<size_t>(i)] * 0.74f);
 
       for (int c = 0; c < kProf; ++c) {
         const int idx_p = (wind_sign > 0.0f) ? c : ((kProf - c) % kProf);
         const float ru = kProfR[idx_p];
         const float yu = kProfY[idx_p];
         const Vec3 p_xz = rp - eo * ((1.0f - ru) * breadth);
-        // Seat base 0.7 mm snugly ONTO the exact local CT tibial plateau surface -> ZERO floating!
-        const float y_tib_loc = sample_tibia_y(p_xz.x, p_xz.z) - 0.0007f;
-        const float y_fem_loc = sample_femur_y(p_xz.x, p_xz.z, y_tib_loc + 0.0085f);
-        // Upper surface hugs femoral condyle underside cleanly (zero clipping into femoral cortex!)
+        // Seat flat tibial floor 1.0 mm snugly ONTO the exact local CT tibial plateau -> ZERO anterior lift!
+        const float y_tib_loc = sample_tibia_y(p_xz.x, p_xz.z) - 0.0010f;
+        const float y_fem_loc = sample_femur_y(p_xz.x, p_xz.z, y_tib_loc + wall_h + 0.0010f);
         const float y_raw = y_tib_loc + yu * wall_h;
-        const float y_lim = (yu > 0.06f) ? std::min(y_raw, y_fem_loc - 0.0003f) : y_raw;
-        const float y_final = std::max(y_tib_loc, y_lim);
+        // Gently conform superior bearing face beneath convex femoral condyle while preserving sturdy rim thickness
+        const float min_up = (yu > 0.08f) ? (y_tib_loc + std::min(0.0009f, yu * wall_h * 0.45f)) : y_tib_loc;
+        const float y_lim = (yu > 0.08f) ? std::min(y_raw, y_fem_loc - 0.00025f) : y_raw;
+        const float y_final = std::max(min_up, y_lim);
         grid[static_cast<size_t>(i * kProf + c)] = {p_xz.x, y_final, p_xz.z};
       }
+    }
+    // 2 passes of longitudinal height smoothing along each profile fiber (eliminates local femur-boundary kinks!)
+    for (int pass = 0; pass < 2; ++pass) {
+      std::vector<Vec3> sm = grid;
+      for (int i = 1; i < kSegs; ++i) {
+        for (int c = 0; c < kProf; ++c) {
+          const size_t gi = static_cast<size_t>(i * kProf + c);
+          sm[gi].y = 0.25f * grid[static_cast<size_t>((i - 1) * kProf + c)].y +
+                     0.50f * grid[gi].y +
+                     0.25f * grid[static_cast<size_t>((i + 1) * kProf + c)].y;
+        }
+      }
+      grid.swap(sm);
     }
     append_grid_surface(out, kSegs + 1, kProf, true, true, grid);
   };
@@ -3804,6 +3831,411 @@ ProceduralBoneMesh build_ct_anchored_knee_menisci(
   append_one_meniscus(true);   // Medial Meniscus (C-shaped)
   append_one_meniscus(false);  // Lateral Meniscus (O/C-shaped)
   compute_normals_and_ao(out, 232u);
+  return out;
+}
+
+namespace {
+
+/// Appends a watertight closed periodic ring mesh (rows x cols torus with guaranteed outward normals).
+void append_closed_ring_grid(
+    ProceduralBoneMesh& mesh, int rows, int cols,
+    const std::vector<Vec3>& grid, const std::vector<uint8_t>* ao_opt, bool flip_winding) {
+  const uint32_t base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+  mesh.positions.reserve(mesh.positions.size() + static_cast<size_t>(rows * cols) * 3u);
+  for (int i = 0; i < rows * cols; ++i) {
+    mesh.positions.push_back(grid[static_cast<size_t>(i)].x);
+    mesh.positions.push_back(grid[static_cast<size_t>(i)].y);
+    mesh.positions.push_back(grid[static_cast<size_t>(i)].z);
+  }
+  for (int r = 0; r < rows; ++r) {
+    const int rn = (r + 1) % rows;
+    for (int c = 0; c < cols; ++c) {
+      const int cn = (c + 1) % cols;
+      const uint32_t a = base + static_cast<uint32_t>(r * cols + c);
+      const uint32_t b = base + static_cast<uint32_t>(r * cols + cn);
+      const uint32_t d = base + static_cast<uint32_t>(rn * cols + c);
+      const uint32_t e = base + static_cast<uint32_t>(rn * cols + cn);
+      if (!flip_winding) {
+        mesh.indices.push_back(a); mesh.indices.push_back(b); mesh.indices.push_back(e);
+        mesh.indices.push_back(a); mesh.indices.push_back(e); mesh.indices.push_back(d);
+      } else {
+        mesh.indices.push_back(a); mesh.indices.push_back(e); mesh.indices.push_back(b);
+        mesh.indices.push_back(a); mesh.indices.push_back(d); mesh.indices.push_back(e);
+      }
+    }
+  }
+  compute_normals_and_ao(mesh, 232u);
+  if (ao_opt && ao_opt->size() == static_cast<size_t>(rows * cols)) {
+    mesh.vertex_ao.resize(mesh.positions.size() / 3u, 232u);
+    for (size_t i = 0; i < ao_opt->size(); ++i) mesh.vertex_ao[base + i] = (*ao_opt)[i];
+  }
+}
+
+}  // namespace
+
+ProceduralBoneMesh build_ct_anchored_glenoid_labrum(
+    const ProceduralBoneMesh& ct_scapula, const ProceduralBoneMesh* ct_humerus,
+    const BodyGenome& genome, bool left_side) {
+  ProceduralBoneMesh out;
+  out.fma_id = "FMA:23251";
+  out.name = left_side ? "LabrumGlenoidale_L" : "LabrumGlenoidale_R";
+  out.material = BoneMaterialKind::PubicSymphysis;  // Dense white circumferential fibrocartilage ring
+  const float age_01 = static_cast<float>(std::clamp((genome.age_years - 25.0) / 65.0, 0.0, 1.0));
+  out.hounsfield_units = 86.0f + 52.0f * age_01;
+  out.represented_bone_count = 0u;
+
+  const size_t nvs = ct_scapula.positions.size() / 3u;
+  if (nvs < 32u || ct_scapula.normals.size() != nvs * 3u) return out;
+
+  const auto st = compute_stats(ct_scapula);
+  const float sx = std::max(st.bmax.x - st.bmin.x, 1e-4f);
+  const float sy = std::max(st.bmax.y - st.bmin.y, 1e-4f);
+  const float sz = std::max(st.bmax.z - st.bmin.z, 1e-4f);
+  const float side = left_side ? 1.0f : -1.0f;  // +X = anatomical Left, -X = anatomical Right
+
+  // 1. Collect live CT pear-shaped Glenoid Cavity (Cavitas glenoidalis) surface vertices strictly around
+  //    calibrated CT glenoid fossa center (umed=0.275, uy=0.742, uz=0.665), EXCLUDING acromion & axillary border!
+  const Vec3 nom_gn = normalize({side * 0.965f, 0.160f, 0.160f});
+  const float seed_x = (side > 0.0f) ? (st.bmax.x - 0.275f * sx) : (st.bmin.x + 0.275f * sx);
+  const Vec3 g_seed{seed_x, st.bmin.y + 0.742f * sy, st.bmin.z + 0.665f * sz};
+  const float scale_g = std::clamp(sy / 0.145f, 0.78f, 1.32f);
+
+  std::vector<Vec3> glen_pts;
+  glen_pts.reserve(nvs / 10u);
+  Vec3 g_sum{}, n_sum{};
+  for (size_t i = 0; i < nvs; ++i) {
+    const Vec3 p{ct_scapula.positions[i * 3u], ct_scapula.positions[i * 3u + 1u], ct_scapula.positions[i * 3u + 2u]};
+    const Vec3 n{ct_scapula.normals[i * 3u], ct_scapula.normals[i * 3u + 1u], ct_scapula.normals[i * 3u + 2u]};
+    const float d_seed = length(p - g_seed);
+    if (d_seed < 0.024f * scale_g && dot(n, nom_gn) > 0.48f && n.y > -0.32f && n.y < 0.52f) {
+      glen_pts.push_back(p);
+      g_sum = g_sum + p;
+      n_sum = n_sum + n;
+    }
+  }
+  if (glen_pts.size() < 12u) return out;
+
+  const Vec3 g_ctr = g_sum * (1.0f / static_cast<float>(glen_pts.size()));
+  Vec3 g_norm = normalize(n_sum * 0.70f + nom_gn * 0.30f);
+
+  // Measure optional opposing humeral head center & radius for zero-clip suction-cup clearance
+  bool has_hum = false;
+  Vec3 hum_ctr{};
+  float hum_r = 0.022f;
+  if (ct_humerus && ct_humerus->positions.size() >= 96u) {
+    const auto sh = compute_stats(*ct_humerus);
+    const float hsy = std::max(sh.bmax.y - sh.bmin.y, 1e-4f);
+    Vec3 hsum{};
+    int hcnt = 0;
+    const size_t nvh = ct_humerus->positions.size() / 3u;
+    for (size_t i = 0; i < nvh; ++i) {
+      const Vec3 p{ct_humerus->positions[i * 3u], ct_humerus->positions[i * 3u + 1u], ct_humerus->positions[i * 3u + 2u]};
+      if ((p.y - sh.bmin.y) / hsy > 0.90f) { hsum = hsum + p; ++hcnt; }
+    }
+    if (hcnt >= 12) {
+      hum_ctr = hsum * (1.0f / static_cast<float>(hcnt));
+      float rsum = 0.0f;
+      for (size_t i = 0; i < nvh; ++i) {
+        const Vec3 p{ct_humerus->positions[i * 3u], ct_humerus->positions[i * 3u + 1u], ct_humerus->positions[i * 3u + 2u]};
+        if ((p.y - sh.bmin.y) / hsy > 0.90f) rsum += length(p - hum_ctr);
+      }
+      hum_r = std::clamp(rsum / static_cast<float>(hcnt), 0.017f, 0.027f);
+      has_hum = true;
+    }
+  }
+
+  // Orthonormal glenoid rim frame: g_sup (superior), g_ant (anterior, +Z), g_norm (lateral outward)
+  Vec3 g_sup = normalize(Vec3{0.0f, 1.0f, 0.0f} - g_norm * g_norm.y);
+  Vec3 g_ant = normalize(cross(g_sup, g_norm));
+  if (g_ant.z < 0.0f) g_ant = g_ant * -1.0f;
+
+  // 2. Sample exact live CT inverted-pear bony glenoid perimeter strictly from true glenoid cavity vertices!
+  constexpr int kSegs = 36;
+  constexpr int kProf = 12;
+  std::array<float, kSegs> rim_r{}, rim_ax{};
+  for (int i = 0; i < kSegs; ++i) {
+    const float phi = (2.0f * kPi * static_cast<float>(i)) / static_cast<float>(kSegs);
+    const float ca = std::cos(phi), sa = std::sin(phi);
+    // Anatomical inverted-pear glenoid rim: ~24 mm AP inferiorly -> ~17 mm superiorly, ~33 mm superoinferiorly!
+    const float rx_pear = (0.0114f - 0.0022f * std::max(0.0f, sa)) * scale_g;
+    const float ry_pear = 0.0158f * scale_g;
+    const float nom_r = 1.0f / std::hypot(ca / rx_pear, sa / ry_pear);
+    const Vec3 rad_d = g_ant * ca + g_sup * sa;
+
+    std::vector<std::pair<float, float>> cand;
+    for (const auto& p : glen_pts) {
+      const Vec3 dv = p - g_ctr;
+      const float ax = dot(dv, g_norm);
+      const Vec3 pl = dv - g_norm * ax;
+      const float pr = dot(pl, rad_d);
+      const float perp = length(pl - rad_d * pr);
+      if (pr > 0.004f && pr < nom_r * 1.25f && perp < 0.0040f) cand.push_back({pr, ax});
+    }
+    if (cand.size() >= 3u) {
+      std::sort(cand.begin(), cand.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+      const size_t q = (cand.size() * 88u) / 100u;
+      rim_r[static_cast<size_t>(i)]  = std::clamp(cand[q].first * 0.94f, nom_r * 0.78f, nom_r * 1.12f);
+      rim_ax[static_cast<size_t>(i)] = std::clamp(cand[q].second, -0.0045f, 0.0055f);
+    } else {
+      rim_r[static_cast<size_t>(i)]  = nom_r;
+      rim_ax[static_cast<size_t>(i)] = 0.0005f;
+    }
+  }
+  for (int pass = 0; pass < 3; ++pass) {
+    auto sr = rim_r, sa_arr = rim_ax;
+    for (int i = 0; i < kSegs; ++i) {
+      const size_t im = static_cast<size_t>((i + kSegs - 1) % kSegs);
+      const size_t ic = static_cast<size_t>(i);
+      const size_t ip = static_cast<size_t>((i + 1) % kSegs);
+      sr[ic]     = 0.25f * rim_r[im]  + 0.50f * rim_r[ic]  + 0.25f * rim_r[ip];
+      sa_arr[ic] = 0.25f * rim_ax[im] + 0.50f * rim_ax[ic] + 0.25f * rim_ax[ip];
+    }
+    rim_r = sr;
+    rim_ax = sa_arr;
+  }
+
+  // 3. Sweep 12-point anatomical triangular-wedge fibrocartilage cross-section around the glenoid rim
+  //    (base recessed 1.0 mm into bony rim, concave inner bearing lip deepening socket by ~4.4 mm!)
+  static constexpr float kLabR[kProf] = {
+      -0.62f, -0.25f, 0.12f, 0.42f, 0.50f, 0.42f, 0.22f, 0.04f, -0.14f, -0.34f, -0.52f, -0.64f,
+  };
+  static constexpr float kLabA[kProf] = {
+       0.04f, -0.20f, -0.22f, -0.14f, 0.12f, 0.46f, 0.84f, 1.00f,  0.84f,  0.54f,  0.28f,  0.14f,
+  };
+  const float thin_age = 1.0f - 0.16f * age_01;
+  std::vector<Vec3> grid(static_cast<size_t>(kSegs * kProf));
+  std::vector<uint8_t> ao_grid(static_cast<size_t>(kSegs * kProf), 232u);
+
+  for (int i = 0; i < kSegs; ++i) {
+    const float phi = (2.0f * kPi * static_cast<float>(i)) / static_cast<float>(kSegs);
+    const Vec3 rad_d = g_ant * std::cos(phi) + g_sup * std::sin(phi);
+    const float sup_w = std::max(0.0f, std::sin(phi));
+    // Superior labrum slightly taller/fuller at long-head biceps anchor (SLAP zone)
+    const float base_w = (0.0038f + 0.0005f * sup_w) * scale_g;
+    const float lip_h  = (0.0042f + 0.0008f * sup_w) * scale_g * thin_age;
+    const Vec3 anchor = g_ctr + rad_d * rim_r[static_cast<size_t>(i)] + g_norm * rim_ax[static_cast<size_t>(i)];
+
+    for (int c = 0; c < kProf; ++c) {
+      Vec3 p = anchor + rad_d * (kLabR[c] * base_w) + g_norm * (kLabA[c] * lip_h);
+      if (has_hum) {
+        const Vec3 from_h = p - hum_ctr;
+        const float dh = length(from_h);
+        if (dh < hum_r + 0.00035f && dh > 1e-5f) {
+          p = hum_ctr + from_h * ((hum_r + 0.00035f) / dh);
+        }
+      }
+      const size_t gi = static_cast<size_t>(i * kProf + c);
+      grid[gi] = p;
+      ao_grid[gi] = (c <= 3) ? 196u : ((c >= 6 && c <= 8) ? 244u : 228u);
+    }
+  }
+
+  // Verify outward winding automatically on Left & Right shoulders
+  const Vec3 d_row = grid[static_cast<size_t>(1 * kProf + 7)] - grid[static_cast<size_t>(0 * kProf + 7)];
+  const Vec3 d_col = grid[static_cast<size_t>(0 * kProf + 8)] - grid[static_cast<size_t>(0 * kProf + 6)];
+  const bool flip_w = (dot(cross(d_col, d_row), g_norm) < 0.0f);
+  append_closed_ring_grid(out, kSegs, kProf, grid, &ao_grid, flip_w);
+  return out;
+}
+
+ProceduralBoneMesh build_ct_anchored_acetabular_labrum(
+    const ProceduralBoneMesh& ct_pelvis, const ProceduralBoneMesh* ct_femur,
+    const BodyGenome& genome, bool left_side) {
+  ProceduralBoneMesh out;
+  out.fma_id = "FMA:43544";
+  out.name = left_side ? "LabrumAcetabulare_L" : "LabrumAcetabulare_R";
+  out.material = BoneMaterialKind::PubicSymphysis;  // Dense circumferential hip fibrocartilage suction-seal ring
+  const float age_01 = static_cast<float>(std::clamp((genome.age_years - 25.0) / 65.0, 0.0, 1.0));
+  out.hounsfield_units = 88.0f + 56.0f * age_01;
+  out.represented_bone_count = 0u;
+
+  const size_t nvp = ct_pelvis.positions.size() / 3u;
+  if (nvp < 64u || ct_pelvis.normals.size() != nvp * 3u) return out;
+
+  const auto st = compute_stats(ct_pelvis);
+  const float sx = std::max(st.bmax.x - st.bmin.x, 1e-4f);
+  const float sy = std::max(st.bmax.y - st.bmin.y, 1e-4f);
+  const float sz = std::max(st.bmax.z - st.bmin.z, 1e-4f);
+  const float side = left_side ? 1.0f : -1.0f;
+
+  // 1. Locate exact live CT Acetabulum spherical cavity center directly from calibrated OpenSkeleton landmarks
+  //    (umed=0.471, uy=0.257, uz=0.612, opening norm={side*0.774, -0.478, +0.416}) — ZERO supra-acetabular ilium drift!
+  const Vec3 nom_open = normalize({side * 0.774f, -0.478f, 0.416f});
+  const float scale_p = std::clamp(sy / 0.204f, 0.80f, 1.32f);
+  const float seed_ax = (side > 0.0f) ? (st.bmax.x - 0.471f * sx) : (st.bmin.x + 0.471f * sx);
+  Vec3 a_seed{seed_ax, st.bmin.y + 0.257f * sy, st.bmin.z + 0.612f * sz};
+
+  // Measure optional live CT femoral head center & radius strictly inside proximal 14% femur bbox
+  bool has_fem = false;
+  Vec3 fem_ctr{};
+  float fem_r = 0.022f;
+  if (ct_femur && ct_femur->positions.size() >= 96u) {
+    const auto sf = compute_stats(*ct_femur);
+    const float fsy = std::max(sf.bmax.y - sf.bmin.y, 1e-4f);
+    const size_t nvf = ct_femur->positions.size() / 3u;
+    float pmnx = 1e9f, pmxx = -1e9f;
+    for (size_t i = 0; i < nvf; ++i) {
+      const float y = ct_femur->positions[i * 3u + 1u];
+      if ((y - sf.bmin.y) / fsy > 0.86f) {
+        const float x = ct_femur->positions[i * 3u];
+        pmnx = std::min(pmnx, x); pmxx = std::max(pmxx, x);
+      }
+    }
+    const float pspan = std::max(0.02f, pmxx - pmnx);
+    Vec3 fsum{};
+    int fcnt = 0;
+    for (size_t i = 0; i < nvf; ++i) {
+      const Vec3 p{ct_femur->positions[i * 3u], ct_femur->positions[i * 3u + 1u], ct_femur->positions[i * 3u + 2u]};
+      const float umed = (side > 0.0f) ? (p.x - pmnx) / pspan : (pmxx - p.x) / pspan;
+      if ((p.y - sf.bmin.y) / fsy > 0.90f && umed < 0.44f) { fsum = fsum + p; ++fcnt; }
+    }
+    if (fcnt >= 12) {
+      fem_ctr = fsum * (1.0f / static_cast<float>(fcnt));
+      float rsum = 0.0f;
+      for (size_t i = 0; i < nvf; ++i) {
+        const Vec3 p{ct_femur->positions[i * 3u], ct_femur->positions[i * 3u + 1u], ct_femur->positions[i * 3u + 2u]};
+        const float umed = (side > 0.0f) ? (p.x - pmnx) / pspan : (pmxx - p.x) / pspan;
+        if ((p.y - sf.bmin.y) / fsy > 0.90f && umed < 0.44f) rsum += length(p - fem_ctr);
+      }
+      fem_r = std::clamp(rsum / static_cast<float>(fcnt), 0.018f, 0.027f);
+      a_seed = fem_ctr;
+      has_fem = true;
+    }
+  }
+
+  // Collect strictly vertices inside/bordering the true spherical acetabular cup (distance < 34 mm of a_seed!)
+  std::vector<Vec3> acet_pts;
+  acet_pts.reserve(nvp / 12u);
+  Vec3 n_sum{};
+  for (size_t i = 0; i < nvp; ++i) {
+    const Vec3 p{ct_pelvis.positions[i * 3u], ct_pelvis.positions[i * 3u + 1u], ct_pelvis.positions[i * 3u + 2u]};
+    const Vec3 n{ct_pelvis.normals[i * 3u], ct_pelvis.normals[i * 3u + 1u], ct_pelvis.normals[i * 3u + 2u]};
+    const float d = length(p - a_seed);
+    if (d < 0.034f * scale_p && dot(n, nom_open) > 0.22f) {
+      const Vec3 to_ctr = normalize(a_seed - p);
+      if (dot(to_ctr, n) > 0.20f) {
+        acet_pts.push_back(p);
+        n_sum = n_sum + n;
+      }
+    }
+  }
+  if (acet_pts.size() < 24u) return out;
+
+  const Vec3 a_ctr = a_seed;
+  const Vec3 a_norm = normalize(n_sum * 0.65f + nom_open * 0.35f);
+
+  // Orthonormal acetabular rim plane: a_sup (superior roof), a_ant (anterior rim), a_norm (cup mouth outward)
+  Vec3 a_sup = normalize(Vec3{0.0f, 1.0f, 0.0f} - a_norm * a_norm.y);
+  Vec3 a_ant = normalize(cross(a_sup, a_norm));
+  if (a_ant.z < 0.0f) a_ant = a_ant * -1.0f;
+
+  // 2. Measure exact live CT bony Limbus acetabuli crest (maximum axial lip around tight circular band!)
+  constexpr int kSegs = 40;
+  constexpr int kProf = 12;
+  std::array<float, kSegs> rim_r{}, rim_ax{};
+  std::array<bool, kSegs> has_rim{};
+  const float nom_r = has_fem ? std::clamp(fem_r * 1.08f, 0.0210f, 0.0275f) : (0.0235f * scale_p);
+
+  for (int i = 0; i < kSegs; ++i) {
+    const float phi = (2.0f * kPi * static_cast<float>(i)) / static_cast<float>(kSegs);
+    const float ca = std::cos(phi), sa = std::sin(phi);
+    const Vec3 rad_d = a_ant * ca + a_sup * sa;
+    // Detect inferior Acetabular Notch (Incisura acetabuli) where bony rim opens toward ischium/pubis
+    const bool in_notch = (sa < -0.56f && ca > -0.68f && ca < 0.55f);
+    float best_ax = -1e9f;
+    float best_r = nom_r;
+    int hits = 0;
+    if (!in_notch) {
+      for (const auto& p : acet_pts) {
+        const Vec3 dv = p - a_ctr;
+        const float ax = dot(dv, a_norm);
+        const Vec3 pl = dv - a_norm * ax;
+        const float pr = dot(pl, rad_d);
+        const float perp = length(pl - rad_d * pr);
+        if (pr > nom_r * 0.78f && pr < nom_r * 1.12f && perp < 0.0042f && ax > -0.010f && ax < 0.012f) {
+          ++hits;
+          if (ax > best_ax) { best_ax = ax; best_r = pr; }
+        }
+      }
+    }
+    if (hits >= 2 && best_ax > -0.009f) {
+      has_rim[static_cast<size_t>(i)] = true;
+      rim_r[static_cast<size_t>(i)]  = std::clamp(best_r * 0.96f, nom_r * 0.88f, nom_r * 1.03f);
+      rim_ax[static_cast<size_t>(i)] = std::clamp(best_ax - 0.0018f, -0.009f, 0.008f);
+    } else {
+      has_rim[static_cast<size_t>(i)] = false;
+      rim_r[static_cast<size_t>(i)]  = nom_r * 0.90f;
+      rim_ax[static_cast<size_t>(i)] = -0.0015f;
+    }
+  }
+  // Smoothly bridge the inferior acetabular notch (taut Transverse Acetabular Ligament chord across notch pillars!)
+  for (int i = 0; i < kSegs; ++i) {
+    if (has_rim[static_cast<size_t>(i)]) continue;
+    int lo = i, hi = i;
+    for (int k = 1; k < kSegs; ++k) { if (has_rim[static_cast<size_t>((i - k + kSegs) % kSegs)]) { lo = (i - k + kSegs) % kSegs; break; } }
+    for (int k = 1; k < kSegs; ++k) { if (has_rim[static_cast<size_t>((i + k) % kSegs)]) { hi = (i + k) % kSegs; break; } }
+    const int d_lo = (i - lo + kSegs) % kSegs;
+    const int d_hi = (hi - i + kSegs) % kSegs;
+    const float t = static_cast<float>(d_lo) / static_cast<float>(std::max(1, d_lo + d_hi));
+    const float chord_pull = 1.0f - 0.08f * std::sin(t * kPi);
+    rim_r[static_cast<size_t>(i)]  = (rim_r[static_cast<size_t>(lo)] * (1.0f - t) + rim_r[static_cast<size_t>(hi)] * t) * chord_pull;
+    rim_ax[static_cast<size_t>(i)] = rim_ax[static_cast<size_t>(lo)] * (1.0f - t) + rim_ax[static_cast<size_t>(hi)] * t;
+  }
+  for (int pass = 0; pass < 3; ++pass) {
+    auto sr = rim_r, sa_arr = rim_ax;
+    for (int i = 0; i < kSegs; ++i) {
+      const size_t im = static_cast<size_t>((i + kSegs - 1) % kSegs);
+      const size_t ic = static_cast<size_t>(i);
+      const size_t ip = static_cast<size_t>((i + 1) % kSegs);
+      sr[ic]     = 0.25f * rim_r[im]  + 0.50f * rim_r[ic]  + 0.25f * rim_r[ip];
+      sa_arr[ic] = 0.25f * rim_ax[im] + 0.50f * rim_ax[ic] + 0.25f * rim_ax[ip];
+    }
+    rim_r = sr;
+    rim_ax = sa_arr;
+  }
+
+  // 3. Sweep 12-point triangular suction-seal acetabular labrum cross-section (thickest superolaterally,
+  //    transitioning smoothly across the inferior acetabular notch as the Transverse Acetabular Ligament!)
+  static constexpr float kLabR[kProf] = {
+      -0.58f, -0.22f, 0.14f, 0.44f, 0.48f, 0.36f, 0.12f, -0.10f, -0.26f, -0.40f, -0.52f, -0.60f,
+  };
+  static constexpr float kLabA[kProf] = {
+       0.04f, -0.22f, -0.24f, -0.14f, 0.12f, 0.48f, 0.86f,  1.00f,  0.82f,  0.52f,  0.26f,  0.14f,
+  };
+  const float thin_age = 1.0f - 0.16f * age_01;
+  std::vector<Vec3> grid(static_cast<size_t>(kSegs * kProf));
+  std::vector<uint8_t> ao_grid(static_cast<size_t>(kSegs * kProf), 232u);
+
+  for (int i = 0; i < kSegs; ++i) {
+    const float phi = (2.0f * kPi * static_cast<float>(i)) / static_cast<float>(kSegs);
+    const float ca = std::cos(phi), sa = std::sin(phi);
+    const Vec3 rad_d = a_ant * ca + a_sup * sa;
+    // Inferior Acetabular Notch (Incisura acetabuli) -> taut sleek Transverse Acetabular Ligament bridge
+    const float notch_w = smoothstepf_local(-0.62f, -0.92f, sa) * smoothstepf_local(-0.65f, 0.25f, ca);
+    const float roof_w  = std::max(0.0f, sa);
+    const float base_w = (0.0044f + 0.0008f * roof_w - 0.0012f * notch_w) * (nom_r / 0.025f);
+    const float lip_h  = (0.0050f + 0.0010f * roof_w - 0.0016f * notch_w) * (nom_r / 0.025f) * thin_age;
+    const Vec3 anchor = a_ctr + rad_d * rim_r[static_cast<size_t>(i)] + a_norm * rim_ax[static_cast<size_t>(i)];
+
+    for (int c = 0; c < kProf; ++c) {
+      Vec3 p = anchor + rad_d * (kLabR[c] * base_w) + a_norm * (kLabA[c] * lip_h);
+      if (has_fem) {
+        const Vec3 from_f = p - fem_ctr;
+        const float df = length(from_f);
+        if (df < fem_r + 0.00045f && df > 1e-5f) {
+          p = fem_ctr + from_f * ((fem_r + 0.00045f) / df);
+        }
+      }
+      const size_t gi = static_cast<size_t>(i * kProf + c);
+      grid[gi] = p;
+      ao_grid[gi] = (c <= 3) ? 194u : ((c >= 6 && c <= 8) ? 244u : 228u);
+    }
+  }
+
+  const Vec3 d_row = grid[static_cast<size_t>(1 * kProf + 7)] - grid[static_cast<size_t>(0 * kProf + 7)];
+  const Vec3 d_col = grid[static_cast<size_t>(0 * kProf + 8)] - grid[static_cast<size_t>(0 * kProf + 6)];
+  const bool flip_w = (dot(cross(d_col, d_row), a_norm) < 0.0f);
+  append_closed_ring_grid(out, kSegs, kProf, grid, &ao_grid, flip_w);
   return out;
 }
 
@@ -3937,6 +4369,35 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
               // Crisp outer-inferior costal crest (Crista costae)
               const float cr_w = inf_w * smoothstepf_local(0.12f, 0.65f, out_dot);
               bone.positions[i * 3u + 1u] -= 0.00038f * cr_w;
+            }
+          }
+        }
+
+        // 1b. Posterior Costotransverse Rib Tubercle (Tuberculum costae, d ~ 13..29 mm from rib head)
+        //     & Posterior Rib Angle crest (Angulus costae, d ~ 42..64 mm — M. iliocostalis attachment)!
+        if (!is_rib1 && d_post_euc > 0.008f && d_post_euc < 0.072f && vn.z < -0.24f) {
+          const float post_f = smoothstepf_local(-0.24f, -0.68f, vn.z);
+          // Crisp Rib Tubercle eminence + medial neck sulcus separating Collum costae from Tuberculum costae
+          const float w_tub = std::exp(-std::pow((d_post_euc - 0.021f) / 0.0062f, 2.0f)) * post_f;
+          const float w_neck = std::exp(-std::pow((d_post_euc - 0.012f) / 0.0042f, 2.0f)) * post_f;
+          if (w_tub > 0.03f) {
+            bone.positions[i * 3u + 2u] -= 0.00105f * w_tub;
+            bone.positions[i * 3u + 1u] -= 0.00030f * w_tub;
+            const float cur_ao = static_cast<float>(bone.vertex_ao[i]);
+            bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao * (1.0f + 0.05f * w_tub), 70.0f, 252.0f));
+          }
+          if (w_neck > 0.03f) {
+            bone.positions[i * 3u + 2u] += 0.00042f * w_neck;
+            const float cur_ao = static_cast<float>(bone.vertex_ao[i]);
+            bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao * (1.0f - 0.16f * w_neck), 70.0f, 250.0f));
+          }
+          // Crisp oblique Posterior Rib Angle ridge (Angulus costae on Ribs 3..10)
+          if (!is_rib2) {
+            const float w_ang = std::exp(-std::pow((d_post_euc - 0.052f) / 0.0075f, 2.0f)) * post_f;
+            if (w_ang > 0.04f) {
+              bone.positions[i * 3u + 2u] -= 0.00062f * w_ang;
+              const float cur_ao = static_cast<float>(bone.vertex_ao[i]);
+              bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao * (1.0f - 0.12f * w_ang), 70.0f, 250.0f));
             }
           }
         }
@@ -4390,92 +4851,97 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         }
       }
     } else if (is_hand_dp) {
-      // ALL 10 FINGERTIPS:
-      // High-res hybrid BodyParts3D sub-mm meshes (nv >= 750) ALREADY possess authentic bicondylar
-      // DIP bases, smooth flat dorsal nail-bed plates, and palmar horseshoe ungual tuberosities —
-      // preserve 100% genuine anatomical geometry with ONLY subtle non-deforming palmar tuft crevice AO!
-      if (nv >= 750u) {
-        if (uy < 0.36f && nz > 0.25f) {
-          const float t = (0.36f - uy) / 0.36f;
-          darken_ao(i, 0.14f * nz * std::sin(t * kPi));
+      // ALL 10 FINGERTIPS (HandDistP1..5 L/R):
+      // Authentic horseshoe-shaped roughened ungual tuberosity (Tuberositas phalangis distalis),
+      // paired lateral ungual spines (Spinae unguiculares), flat dorsal nail-bed plate, and crisp
+      // proximal dorsal extensor-tendon nail-matrix ridge! Calibrated gently on sub-mm hybrid scans (nv >= 750)
+      // and fuller on coarse fallback templates (nv < 750), 100% fixed topology morph=1.
+      const bool is_thumb = (n.rfind("HandDistP1", 0) == 0);
+      const bool is_hires = (nv >= 750u);
+      const float dx_m = x - st.mean.x;
+      const float dz_m = z - st.mean.z;
+      const float abs_ux = std::fabs(dx_m) / (0.5f * sx);
+      if (uy < 0.38f) {
+        const float t = (0.38f - uy) / 0.38f;
+        const float tuft_amp = is_hires ? (is_thumb ? 0.12f : 0.17f) : (is_thumb ? 0.34f : 0.38f);
+        const float flare = tuft_amp * std::sin(std::pow(t, 0.78f) * kPi * 0.90f);
+        // Paired lateral ungual spines (Spinae unguiculares) at proximal corners of horseshoe tuft
+        const float spine_w = gauss(uy, 0.25f, 0.052f) * smoothstepf_local(0.52f, 0.90f, abs_ux);
+        x = st.mean.x + dx_m * (1.0f + flare + (is_hires ? 0.11f : 0.16f) * spine_w);
+        // Dorsal nail-bed plate flattening (-Z) so the fingertip shows a crisp flat ungual shelf
+        const float flat_amp = is_hires ? (nz < -0.15f ? 0.14f : 0.07f) : 0.22f;
+        z = st.mean.z + dz_m * (1.0f - flat_amp * std::pow(t, 0.85f));
+        // Horseshoe palmar fibrofatty septa crest (micro-rugose ridge around outer rim + central palmar fossa!)
+        if (nz > 0.18f) {
+          const float rim_w = std::clamp(smoothstepf_local(0.36f, 0.80f, abs_ux) + smoothstepf_local(0.22f, 0.05f, uy), 0.0f, 1.0f);
+          const float ridge = rim_w * std::sin(t * kPi);
+          const float rug = 0.82f + 0.18f * std::sin(ux * 36.0f) * std::cos(uy * 44.0f);
+          z += (is_hires ? 0.00034f : 0.00042f) * nz * ridge * rug;
+          // Recessed central palmar fossa inside horseshoe arc
+          const float fossa = (1.0f - rim_w) * std::sin(t * kPi) * nz;
+          z -= (is_hires ? 0.00018f : 0.00022f) * fossa;
+          darken_ao(i, 0.22f * ridge + 0.18f * fossa);
+        }
+      } else if (uy < 0.70f) {
+        const float w_waist = std::sin(((uy - 0.38f) / 0.32f) * kPi);
+        x = st.mean.x + dx_m * (1.0f - (is_hires ? 0.06f : 0.15f) * w_waist);
+        // Subtle transverse dorsal nail-matrix groove (Sulcus unguicularis) proximal to nail plate
+        if (nz < -0.25f) {
+          const float w_sulc = gauss(uy, 0.60f, 0.070f) * (-nz);
+          z += (is_hires ? 0.00020f : 0.00028f) * w_sulc;
+          darken_ao(i, 0.15f * w_sulc);
         }
       } else {
-        // Fallback procedural sculpting ONLY for coarse OpenSkeleton template meshes (nv < 750)
-        const bool is_thumb = (n.rfind("HandDistP1", 0) == 0);
-        const float dx_m = x - st.mean.x;
-        const float dz_m = z - st.mean.z;
-        const float abs_ux = std::fabs(dx_m) / (0.5f * sx);
-        if (uy < 0.38f) {
-          const float t = (0.38f - uy) / 0.38f;
-          const float tuft_amp = is_thumb ? 0.34f : 0.38f;
-          const float flare = tuft_amp * std::sin(std::pow(t, 0.78f) * kPi * 0.88f);
-          const float spine_w = gauss(uy, 0.24f, 0.055f) * smoothstepf_local(0.42f, 0.88f, abs_ux);
-          x = st.mean.x + dx_m * (1.0f + flare + 0.14f * spine_w);
-          z = st.mean.z + dz_m * (1.0f - 0.22f * std::pow(t, 0.85f));
-          if (nz > 0.22f) {
-            const float rim_w = smoothstepf_local(0.32f, 0.78f, abs_ux) + smoothstepf_local(0.24f, 0.06f, uy);
-            const float ridge = std::clamp(rim_w, 0.0f, 1.0f) * std::sin(t * kPi);
-            z += 0.00038f * nz * ridge;
-            darken_ao(i, 0.24f * ridge);
-          }
-        } else if (uy < 0.70f) {
-          const float w_waist = std::sin(((uy - 0.38f) / 0.32f) * kPi);
-          x = st.mean.x + dx_m * (1.0f - 0.15f * w_waist);
-          if (nz < -0.25f) {
-            const float w_sulc = gauss(uy, 0.62f, 0.075f) * (-nz);
-            z += 0.00026f * w_sulc;
-            darken_ao(i, 0.12f * w_sulc);
-          }
-        } else {
-          const float q_b = (uy - 0.70f) / 0.30f;
-          x = st.mean.x + dx_m * (1.0f + 0.11f * q_b);
-          const float w_ext = gauss(uy, 0.84f, 0.08f) * std::max(0.0f, -nz);
-          const float w_flx = gauss(uy, 0.78f, 0.08f) * std::max(0.0f, nz);
-          z -= 0.00048f * w_ext;
-          z += 0.00042f * w_flx;
-          darken_ao(i, 0.14f * std::max(w_ext, w_flx));
-        }
+        const float q_b = (uy - 0.70f) / 0.30f;
+        if (!is_hires) x = st.mean.x + dx_m * (1.0f + 0.11f * q_b);
+        // Crisp dorsal extensor-tendon ridge (Crista extensoria — exact origin of nail matrix!) & palmar FDP crest
+        const float w_ext = gauss(uy, 0.84f, 0.075f) * std::max(0.0f, -nz);
+        const float w_flx = gauss(uy, 0.78f, 0.075f) * std::max(0.0f, nz);
+        z -= (is_hires ? 0.00032f : 0.00048f) * w_ext;
+        z += (is_hires ? 0.00028f : 0.00042f) * w_flx;
+        darken_ao(i, 0.16f * std::max(w_ext, w_flx));
       }
     } else if (is_foot_dp) {
-      // ALL 10 TOETIPS: preserve authentic sub-mm hybrid BodyParts3D pedal geometry (nv >= 750)!
-      if (nv >= 750u) {
-        if (uz > 0.64f && ny < -0.25f) {
-          const float t = (uz - 0.64f) / 0.36f;
-          darken_ao(i, 0.14f * (-ny) * std::sin(t * kPi));
+      // ALL 10 TOETIPS (FootDistP1..5 L/R):
+      // Authentic horseshoe pedal ungual tuberosity (Tuberositas phalangis distalis pedis),
+      // paired lateral ungual spines, flat dorsal toenail-bed plate, and proximal extensor ridge
+      // (especially giving toes 2-5 distinct horseshoe tufts instead of rounded capsules!)
+      const bool is_hallux = (n.rfind("FootDistP1", 0) == 0);
+      const bool is_hires = (nv >= 750u);
+      const float dx_m = x - st.mean.x;
+      const float dy_m = y - st.mean.y;
+      const float abs_ux = std::fabs(dx_m) / (0.5f * sx);
+      if (uz > 0.62f) {
+        const float t = (uz - 0.62f) / 0.38f;
+        const float tuft_amp = is_hires ? (is_hallux ? 0.13f : 0.22f) : (is_hallux ? 0.36f : 0.32f);
+        const float flare = tuft_amp * std::sin(std::pow(t, 0.78f) * kPi * 0.90f);
+        const float spine_w = gauss(uz, 0.74f, 0.055f) * smoothstepf_local(0.50f, 0.88f, abs_ux);
+        x = st.mean.x + dx_m * (1.0f + flare + (is_hires ? 0.12f : 0.15f) * spine_w);
+        const float flat_amp = is_hires ? (ny > 0.15f ? 0.15f : 0.07f) : 0.20f;
+        y = st.mean.y + dy_m * (1.0f - flat_amp * std::pow(t, 0.85f));
+        if (ny < -0.18f) {
+          const float rim_w = std::clamp(smoothstepf_local(0.36f, 0.80f, abs_ux) + smoothstepf_local(0.78f, 0.95f, uz), 0.0f, 1.0f);
+          const float ridge = rim_w * std::sin(t * kPi);
+          const float rug = 0.82f + 0.18f * std::sin(ux * 34.0f) * std::cos(uz * 42.0f);
+          y -= (is_hires ? 0.00035f : 0.00042f) * (-ny) * ridge * rug;
+          const float fossa = (1.0f - rim_w) * std::sin(t * kPi) * (-ny);
+          y += (is_hires ? 0.00018f : 0.00022f) * fossa;
+          darken_ao(i, 0.24f * ridge + 0.18f * fossa);
+        }
+      } else if (uz > 0.30f) {
+        const float w_waist = std::sin(((uz - 0.30f) / 0.32f) * kPi);
+        x = st.mean.x + dx_m * (1.0f - (is_hires ? 0.07f : 0.14f) * w_waist);
+        if (ny > 0.25f) {
+          const float w_sulc = gauss(uz, 0.40f, 0.072f) * ny;
+          y -= (is_hires ? 0.00020f : 0.00026f) * w_sulc;
+          darken_ao(i, 0.15f * w_sulc);
         }
       } else {
-        const bool is_hallux = (n.rfind("FootDistP1", 0) == 0);
-        const float dx_m = x - st.mean.x;
-        const float dy_m = y - st.mean.y;
-        const float abs_ux = std::fabs(dx_m) / (0.5f * sx);
-        if (uz > 0.62f) {
-          const float t = (uz - 0.62f) / 0.38f;
-          const float tuft_amp = is_hallux ? 0.36f : 0.30f;
-          const float flare = tuft_amp * std::sin(std::pow(t, 0.80f) * kPi * 0.88f);
-          const float spine_w = gauss(uz, 0.76f, 0.06f) * smoothstepf_local(0.45f, 0.88f, abs_ux);
-          x = st.mean.x + dx_m * (1.0f + flare + 0.12f * spine_w);
-          y = st.mean.y + dy_m * (1.0f - 0.20f * std::pow(t, 0.85f));
-          if (ny < -0.22f) {
-            const float rim_w = std::clamp(smoothstepf_local(0.32f, 0.78f, abs_ux) + smoothstepf_local(0.76f, 0.94f, uz), 0.0f, 1.0f);
-            const float ridge = rim_w * std::sin(t * kPi);
-            y -= 0.00038f * (-ny) * ridge;
-            darken_ao(i, 0.24f * ridge);
-          }
-        } else if (uz > 0.30f) {
-          const float w_waist = std::sin(((uz - 0.30f) / 0.32f) * kPi);
-          x = st.mean.x + dx_m * (1.0f - 0.14f * w_waist);
-          if (ny > 0.25f) {
-            const float w_sulc = gauss(uz, 0.38f, 0.075f) * ny;
-            y -= 0.00024f * w_sulc;
-            darken_ao(i, 0.12f * w_sulc);
-          }
-        } else {
-          const float q_b = (0.30f - uz) / 0.30f;
-          x = st.mean.x + dx_m * (1.0f + 0.12f * q_b);
-          const float w_ext = gauss(uz, 0.16f, 0.08f) * std::max(0.0f, ny);
-          y += 0.00045f * w_ext;
-          darken_ao(i, 0.14f * w_ext);
-        }
+        const float q_b = (0.30f - uz) / 0.30f;
+        if (!is_hires) x = st.mean.x + dx_m * (1.0f + 0.12f * q_b);
+        const float w_ext = gauss(uz, 0.16f, 0.075f) * std::max(0.0f, ny);
+        y += (is_hires ? 0.00034f : 0.00045f) * w_ext;
+        darken_ao(i, 0.16f * w_ext);
       }
     } else if (is_phalanx_pm) {
       // Proximal & middle hand/foot phalanges: lateral flexor tendon sheath crests & distal bicondylar trochlear groove
@@ -4542,14 +5008,16 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
           if (!is_lower_t) {
             z -= 0.0014f * w_tp * smoothstepf_local(0.55f, 0.96f, abs_ux);
             y += 0.0009f * w_tp * smoothstepf_local(0.60f, 0.96f, abs_ux);
-            // Concave anterolateral costal facet (Fovea costalis processus transversi) on transverse tip!
+            // Concave anterolateral costal facet (Fovea costalis processus transversi) + crisp peri-articular rim!
             const float w_cf = smoothstepf_local(0.76f, 0.96f, abs_ux) * std::max(0.0f, nz * 0.72f + (sgn_x * nx) * 0.55f);
-            z -= 0.00095f * w_cf;
-            darken_ao(i, 0.26f * w_cf);
+            z -= 0.00105f * w_cf;
+            darken_ao(i, 0.28f * w_cf);
+            const float w_cfrim = gauss(abs_ux, 0.76f, 0.055f) * std::max(0.0f, nz * 0.55f + (sgn_x * nx) * 0.65f);
+            z += 0.00048f * w_cfrim;
             // Crisp posterior transverse ligament ridge (-Z)
             const float w_pr = smoothstepf_local(0.58f, 0.92f, abs_ux) * std::pow(std::max(0.0f, -nz), 2.2f);
-            z -= 0.00055f * w_pr;
-            darken_ao(i, 0.14f * w_pr);
+            z -= 0.00062f * w_pr;
+            darken_ao(i, 0.16f * w_pr);
           } else {
             // T11-T12 transitional short stubby tubercles
             x = st.mean.x + dx_v * (1.0f - 0.12f * w_tp);
@@ -4561,10 +5029,29 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
           x = st.mean.x + dx_v * (1.0f - 0.24f * w_sp);
           // Sharp dorsal median spinous crest (-Z)
           const float w_keel = smoothstepf_local(0.30f, 0.06f, uz) * gauss(abs_ux, 0.0f, 0.07f) * std::max(0.0f, -nz);
-          z -= 0.0011f * w_keel;
-          darken_ao(i, 0.16f * w_sp);
+          z -= 0.00115f * w_keel;
+          darken_ao(i, 0.18f * w_sp);
         }
-        // 3. Posterolateral vertebral body costovertebral demifacets (Foveae costales superior & inferior)
+        // 3. Shingled Thoracic Laminae (Laminae arcus vertebrae) & Coronal Zygapophyseal Facet Margins!
+        //    Creates authentic roof-tile imbrication & crisp facet-joint articular clefts across T1-T12!
+        if (abs_ux > 0.10f && abs_ux < 0.46f && uz < 0.44f && nz < -0.22f) {
+          const float post_n = smoothstepf_local(-0.22f, -0.68f, nz);
+          const float lat_band = smoothstepf_local(0.10f, 0.20f, abs_ux) * smoothstepf_local(0.46f, 0.34f, abs_ux);
+          // Overlapping inferior lamina shingle bevel (roof-tile edge at uy ~ 0.26..0.46 + shaded interlaminar notch below)
+          const float w_shingle = gauss(uy, 0.34f, 0.11f) * lat_band * post_n * smoothstepf_local(0.40f, 0.22f, uz);
+          const float w_notch   = gauss(uy, 0.15f, 0.065f) * lat_band * post_n * smoothstepf_local(0.40f, 0.22f, uz);
+          z -= 0.00088f * w_shingle;
+          z += 0.00052f * w_notch;
+          darken_ao(i, 0.24f * w_notch);
+          // Crisp coronal Superior Articular Process (Processus articularis superior) rim & facet cleft
+          const float w_fac_rim = gauss(uy, 0.78f, 0.095f) * smoothstepf_local(0.18f, 0.30f, abs_ux) *
+                                  smoothstepf_local(0.48f, 0.36f, abs_ux) * post_n;
+          const float w_fac_grv = gauss(uy, 0.64f, 0.055f) * lat_band * post_n;
+          z -= 0.00078f * w_fac_rim;
+          z += 0.00045f * w_fac_grv;
+          darken_ao(i, 0.22f * w_fac_grv);
+        }
+        // 4. Posterolateral vertebral body costovertebral demifacets (Foveae costales superior & inferior)
         if (uz > 0.44f && uz < 0.70f && abs_ux > 0.22f && abs_ux < 0.52f) {
           const float w_df = gauss(uz, 0.56f, 0.07f) *
                              std::max(gauss(uy, 0.84f, 0.10f), gauss(uy, 0.22f, 0.10f)) *
@@ -4852,11 +5339,16 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
              * smoothstepf(0.24f, 0.42f, uz) * smoothstepf(0.92f, 0.74f, uz);
       pad_m = 0.00038f;
     } else if (is_scapula) {
-      // Pear-shaped Glenoid cavity (Cavitas glenoidalis) + Acromial AC articular facet
-      const float wg = smoothstepf(0.03f, 0.12f, umed) * smoothstepf(0.52f, 0.38f, umed)
-                     * smoothstepf(0.38f, 0.48f, uy) * smoothstepf(0.84f, 0.72f, uy)
-                     * smoothstepf(0.36f, 0.50f, uz) * smoothstepf(0.22f, 0.46f, -n_med);
-      const float wac = smoothstepf(0.84f, 0.94f, uy) * smoothstepf(0.68f, 0.84f, uz)
+      // Pear-shaped Glenoid cavity (Cavitas glenoidalis) strictly localized to calibrated CT fossa
+      // (umed=0.275, uy=0.742, uz=0.665 -> ZERO bleed down axillary border or onto acromion!) + AC facet
+      const float dg_y = (uy - 0.742f) / 0.115f;
+      const float dg_z = (uz - 0.665f) / 0.145f;
+      const float dg_x = (umed - 0.275f) / 0.145f;
+      const float gr2 = dg_y * dg_y + dg_z * dg_z + dg_x * dg_x * 0.65f;
+      const float wg = smoothstepf(1.18f, 0.72f, gr2)
+                     * smoothstepf(0.42f, 0.68f, -n_med)
+                     * smoothstepf(-0.34f, -0.05f, ny) * smoothstepf(0.56f, 0.30f, ny);
+      const float wac = smoothstepf(0.86f, 0.94f, uy) * smoothstepf(0.70f, 0.86f, uz)
                       * smoothstepf(0.18f, 0.45f, n_med);
       w_cart = std::max(wg, wac);
       pad_m = 0.00040f;
@@ -4877,16 +5369,17 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
              * smoothstepf(0.22f, 0.34f, uy) * smoothstepf(0.93f, 0.84f, uy);
       pad_m = 0.00040f;
     } else if (is_pelvis) {
-      // Horseshoe-shaped Facies lunata strictly inside anteverted Acetabulum cup (nz > -0.18 prevents
-      // ANY grey cartilage bleed-through onto the posterior ischio-iliac cortical wall!) + Sacroiliac Auricular Surface!
-      const float dc_y = (uy - 0.37f) / 0.11f;
-      const float dc_z = (uz - 0.48f) / 0.13f;
+      // Horseshoe-shaped Facies lunata strictly inside calibrated CT Acetabulum cup
+      // (umed=0.471, uy=0.257, uz=0.612 -> leaving central Fossa acetabuli bare bone & ZERO ilium bleed!)
+      const float dc_x = (umed - 0.471f) / 0.165f;
+      const float dc_y = (uy - 0.257f) / 0.125f;
+      const float dc_z = (uz - 0.612f) / 0.150f;
       const float r2 = dc_y * dc_y + dc_z * dc_z;
-      const float w_acet = smoothstepf(0.24f, 0.31f, uy) * smoothstepf(0.55f, 0.47f, uy)
-                         * smoothstepf(0.46f, 0.32f, umed) * smoothstepf(0.32f, 0.41f, uz) * smoothstepf(0.68f, 0.57f, uz)
-                         * smoothstepf(0.34f, 0.58f, -n_med) * smoothstepf(0.32f, 0.04f, ny)
-                         * smoothstepf(-0.18f, 0.12f, nz)
-                         * smoothstepf(0.10f, 0.26f, r2) * smoothstepf(1.22f, 0.88f, r2);
+      const float d3 = dc_x * dc_x + r2;
+      const float n_acet = (-n_med) * 0.774f + (-ny) * 0.478f + nz * 0.416f;
+      const float w_acet = smoothstepf(0.24f, 0.52f, n_acet)
+                         * smoothstepf(0.14f, 0.32f, r2) * smoothstepf(1.30f, 0.88f, d3)
+                         * smoothstepf(-0.18f, 0.10f, uy - 0.16f + (uz - 0.55f) * 0.2f);
       const float w_si = smoothstepf(0.54f, 0.64f, uy) * smoothstepf(0.82f, 0.72f, uy)
                        * smoothstepf(0.68f, 0.82f, umed) * smoothstepf(0.36f, 0.22f, uz)
                        * smoothstepf(0.35f, 0.65f, n_med) * 0.85f;

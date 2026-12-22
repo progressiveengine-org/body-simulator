@@ -275,13 +275,24 @@ int main(int argc, char** argv) {
 
   // Verify grid-LOD decimation + all complementary & 206-bone assemblies:
   //   182 CT bones + 2 teeth arches + 2 tooth-root arches + 2 alveolar processes + styloids + xiphoid +
-  //   costal cartilages + discs + 2 thumb sesamoid pairs + 2 bilateral knee menisci + symphysis +
-  //   coccyx + hyoid + 6 OpenEar ossicles + 9 deep cranial bones = 214 parts!
+  //   costal cartilages + discs + 2 thumb sesamoid pairs + 2 bilateral knee menisci + 2 glenoid labra +
+  //   2 acetabular labra + symphysis + coccyx + hyoid + 6 OpenEar ossicles + 9 deep cranial bones = 218 parts!
   auto lod_full = ssm.evaluate_full_skeleton(f28, df, true, 0.0042f);
   std::printf("[ssm_test] Full 206-bone CT skeleton LOD1 (4.2mm): %zu parts, %zu tris\n",
               lod_full.parts.size(), lod_full.total_triangles());
-  BS_REQUIRE(lod_full.parts.size() == 214u);
+  BS_REQUIRE(lod_full.parts.size() == 218u);
   BS_REQUIRE(lod_full.total_triangles() > 160000u && lod_full.total_triangles() < 600000u);
+
+  // Verify bilateral Glenoid & Acetabular Fibrocartilaginous Labra exist with fixed morph=1 topology!
+  for (const char* lab_nm : {"LabrumGlenoidale_L", "LabrumGlenoidale_R", "LabrumAcetabulare_L", "LabrumAcetabulare_R"}) {
+    const auto* lf = find_part(full_f28, lab_nm);
+    const auto* lm = find_part(full_m28, lab_nm);
+    const auto* la = find_part(full_f82, lab_nm);
+    BS_REQUIRE(lf != nullptr && lm != nullptr && la != nullptr);
+    BS_REQUIRE(lf->indices.size() >= 800u * 3u);
+    BS_REQUIRE(lf->positions.size() == lm->positions.size() && lf->indices.size() == lm->indices.size());
+    BS_REQUIRE(lf->positions.size() == la->positions.size() && lf->indices.size() == la->indices.size());
+  }
 
   // Verify dedicated articulated KneeJointRight (5 parts: distal Femur_R, Patella_R, proximal Tibia_R/Fibula_R,
   // C/O-shaped KneeMenisci_R) keeps 100% identical vertex topology across Female & Male (morph=1) and

@@ -2024,8 +2024,12 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       const auto* sac = find_part("Sacrum");
       ProceduralBoneMesh sym = (pl && pr) ? build_ct_anchored_pubic_symphysis(*pl, *pr, genome) : ProceduralBoneMesh{};
       ProceduralBoneMesh coc = sac ? build_ct_anchored_coccyx(*sac, genome) : ProceduralBoneMesh{};
+      ProceduralBoneMesh lab_l = pl ? build_ct_anchored_acetabular_labrum(*pl, nullptr, genome, true) : ProceduralBoneMesh{};
+      ProceduralBoneMesh lab_r = pr ? build_ct_anchored_acetabular_labrum(*pr, nullptr, genome, false) : ProceduralBoneMesh{};
       if (!sym.indices.empty()) skel.parts.push_back(std::move(sym));
       if (!coc.indices.empty()) skel.parts.push_back(std::move(coc));
+      if (!lab_l.indices.empty()) skel.parts.push_back(std::move(lab_l));
+      if (!lab_r.indices.empty()) skel.parts.push_back(std::move(lab_r));
       break;
     }
     case BoneIsolationTarget::SacrumCoccyx: {
@@ -2214,7 +2218,14 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       skel = build_molar_caries_specimen(genome);
       break;
     }
-    case BoneIsolationTarget::ScapulaRight:     add_named("Scapula_R"); break;
+    case BoneIsolationTarget::ScapulaRight: {
+      add_named("Scapula_R");
+      if (const auto* sc = find_part("Scapula_R")) {
+        auto gl = build_ct_anchored_glenoid_labrum(*sc, nullptr, genome, false);
+        if (!gl.indices.empty()) skel.parts.push_back(std::move(gl));
+      }
+      break;
+    }
     case BoneIsolationTarget::ClavicleRight:    add_named("Clavicula_R"); break;
     case BoneIsolationTarget::HumerusRight: {
       add_named("Humerus_R");
@@ -2584,8 +2595,16 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     if (const auto* fr = get_p("Femur_R"); const auto* tr = get_p("Tibia_R")) {
       extras.push_back(build_ct_anchored_knee_menisci(*fr, *tr, genome, false));
     }
+    if (const auto* sl = get_p("Scapula_L")) {
+      extras.push_back(build_ct_anchored_glenoid_labrum(*sl, get_p("Humerus_L"), genome, true));
+    }
+    if (const auto* sr = get_p("Scapula_R")) {
+      extras.push_back(build_ct_anchored_glenoid_labrum(*sr, get_p("Humerus_R"), genome, false));
+    }
     if (const auto* pl = get_p("Pelvis_L"); const auto* pr = get_p("Pelvis_R")) {
       extras.push_back(build_ct_anchored_pubic_symphysis(*pl, *pr, genome));
+      extras.push_back(build_ct_anchored_acetabular_labrum(*pl, get_p("Femur_L"), genome, true));
+      extras.push_back(build_ct_anchored_acetabular_labrum(*pr, get_p("Femur_R"), genome, false));
     }
     if (const auto* sac = get_p("Sacrum")) {
       extras.push_back(build_ct_anchored_coccyx(*sac, genome));
