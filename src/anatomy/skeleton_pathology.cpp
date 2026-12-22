@@ -2526,41 +2526,111 @@ void apply_single_pathology_layer(
         const Vec3f arch_ctr{bb.ctr.x, bb.ctr.y, bb.mn.z + 0.14f * span_z};
         const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
         const size_t nv = p.positions.size() / 3u;
+        const float dir_y = is_lower ? 1.0f : -1.0f;
 
-        std::array<float, 32> bin_occ_y{};
-        bin_occ_y.fill(is_lower ? -1e9f : 1e9f);
-        auto arch_bin = [&](float x, float z) -> size_t {
-          const float ang = std::atan2(x - arch_ctr.x, std::max(0.002f, z - arch_ctr.z));
-          return static_cast<size_t>(std::clamp((ang + 1.55f) / 3.10f, 0.0f, 0.999f) * 32.0f);
+        // Connected-component tooth clustering so EVERY individual tooth wears on ONE continuous
+        // C-infinity Curve-of-Wilson plane — completely eliminating discrete angular-bin staircase steps!
+        std::vector<std::vector<uint32_t>> adj(nv);
+        for (size_t t = 0; t + 2 < p.indices.size(); t += 3u) {
+          const uint32_t a = p.indices[t], b = p.indices[t + 1u], c = p.indices[t + 2u];
+          if (a >= nv || b >= nv || c >= nv) continue;
+          adj[a].push_back(b); adj[a].push_back(c);
+          adj[b].push_back(a); adj[b].push_back(c);
+          adj[c].push_back(a); adj[c].push_back(b);
+        }
+        std::vector<int32_t> comp(nv, -1);
+        struct ToothPlane {
+          float cut_y = 0.0f;
+          float cx = 0.0f, cz = 0.0f;
+          float bx = 0.0f, bz = 1.0f;
+          float tilt = 0.0f;
         };
-        for (size_t i = 0; i < nv; ++i) {
-          const size_t b = arch_bin(p.positions[i * 3u], p.positions[i * 3u + 2u]);
-          const float vy = p.positions[i * 3u + 1u];
-          if (is_lower) bin_occ_y[b] = std::max(bin_occ_y[b], vy);
-          else bin_occ_y[b] = std::min(bin_occ_y[b], vy);
+        std::vector<ToothPlane> planes;
+        std::vector<uint32_t> q;
+        q.reserve(1024u);
+        for (size_t seed = 0; seed < nv; ++seed) {
+          if (comp[seed] >= 0) continue;
+          const int32_t cid = static_cast<int32_t>(planes.size());
+          q.clear();
+          q.push_back(static_cast<uint32_t>(seed));
+          comp[seed] = cid;
+          std::vector<float> ys;
+          ys.reserve(512u);
+          double sx = 0.0, sz = 0.0;
+          for (size_t qi = 0; qi < q.size(); ++qi) {
+            const uint32_t u = q[qi];
+            sx += p.positions[u * 3u + 0u];
+            ys.push_back(p.positions[u * 3u + 1u]);
+            sz += p.positions[u * 3u + 2u];
+            for (uint32_t nb : adj[u]) {
+              if (comp[nb] < 0) {
+                comp[nb] = cid;
+                q.push_back(nb);
+              }
+            }
+          }
+          std::sort(ys.begin(), ys.end());
+          const size_t n_cl = ys.size();
+          // 97th (lower) / 3rd (upper) percentile cusp height gives stable smooth attrition ceiling per tooth
+          const float tip_y = is_lower
+              ? ys[std::min(n_cl - 1u, static_cast<size_t>(0.97f * static_cast<float>(n_cl - 1u)))]
+              : ys[static_cast<size_t>(0.03f * static_cast<float>(n_cl - 1u))];
+          const float cx = static_cast<float>(sx / std::max<size_t>(1u, n_cl));
+          const float cz = static_cast<float>(sz / std::max<size_t>(1u, n_cl));
+          const float rdx = cx - arch_ctr.x;
+          const float rdz = cz - arch_ctr.z;
+          const float rlen = std::sqrt(rdx * rdx + rdz * rdz) + 1e-6f;
+          // Physiological Curve of Wilson transverse inclination (~5 deg: mandibular buccal / maxillary palatal)
+          ToothPlane tp;
+          tp.cut_y = tip_y - dir_y * wear_m;
+          tp.cx = cx; tp.cz = cz;
+          tp.bx = rdx / rlen; tp.bz = rdz / rlen;
+          tp.tilt = is_lower ? -0.075f : 0.075f;
+          planes.push_back(tp);
         }
-        // Smooth adjacent angular bins to eliminate any 0.3 mm inter-bin step across wide molar crowns!
-        std::array<float, 32> smooth_occ_y = bin_occ_y;
-        for (size_t b = 0; b < 32u; ++b) {
-          if (std::fabs(bin_occ_y[b]) > 1e8f) continue;
-          float sum = bin_occ_y[b] * 2.0f, wt = 2.0f;
-          if (b > 0u && std::fabs(bin_occ_y[b - 1u]) < 1e8f) { sum += bin_occ_y[b - 1u]; wt += 1.0f; }
-          if (b + 1u < 32u && std::fabs(bin_occ_y[b + 1u]) < 1e8f) { sum += bin_occ_y[b + 1u]; wt += 1.0f; }
-          smooth_occ_y[b] = sum / wt;
-        }
-        bin_occ_y = smooth_occ_y;
+
+        auto sstep = [](float e0, float e1, float x) noexcept {
+          const float t = std::clamp((x - e0) / std::max(1e-7f, e1 - e0), 0.0f, 1.0f);
+          return t * t * (3.0f - 2.0f * t);
+        };
 
         std::vector<float> dent_s(nv, -1.0f);
+        std::vector<float> facet_w(nv, 0.0f);
         for (size_t i = 0; i < nv; ++i) {
           const float vx = p.positions[i * 3u], vy = p.positions[i * 3u + 1u], vz = p.positions[i * 3u + 2u];
-          const size_t b = arch_bin(vx, vz);
-          const float tip_y = (std::fabs(bin_occ_y[b]) < 1e8f) ? bin_occ_y[b] : (is_lower ? bb.mx.y : bb.mn.y);
-          const float plane_y = is_lower ? (tip_y - wear_m) : (tip_y + wear_m);
-          const float excess = is_lower ? (vy - plane_y) : (plane_y - vy);
-          if (excess > 0.0f) {
-            p.positions[i * 3u + 1u] = plane_y + (is_lower ? 1.0f : -1.0f) * (excess * 0.08f);
-            dent_s[i] = std::clamp((excess / std::max(0.0004f, wear_m)) - 0.28f, -0.5f, 1.0f);
+          const auto& tp = planes[static_cast<size_t>(comp[i])];
+          const float radial = (vx - tp.cx) * tp.bx + (vz - tp.cz) * tp.bz;
+          const float plane_y = tp.cut_y + tp.tilt * radial;
+          const float d = dir_y * (vy - plane_y);
+          // Smooth C2 rounded enamel perimeter bevel (zero sharp kinks or terraced cliffs!)
+          const float w_bevel = sstep(-0.00055f, 0.00055f, d);
+          facet_w[i] = w_bevel;
+          if (w_bevel > 1e-4f) {
+            // Exposed central secondary dentin wears softer -> subtle concave physiological dentin cupping!
+            const float cup_w = sstep(0.30f * wear_m, 0.92f * wear_m, d);
+            const float cup_depth = (0.00014f + 0.00018f * sev) * cup_w;
+            const float target_y = plane_y - dir_y * cup_depth
+                                 + dir_y * (0.00003f * std::tanh(std::max(0.0f, d) / 0.0012f));
+            p.positions[i * 3u + 1u] = vy + (target_y - vy) * w_bevel;
+            dent_s[i] = std::clamp((d / std::max(0.00045f, wear_m)) - 0.34f, -0.55f, 1.0f);
           }
+        }
+        // Two gentle Y-fairing passes strictly inside the worn occlusal facet to eliminate mesh-grid ripples
+        for (int pass = 0; pass < 2; ++pass) {
+          std::vector<float> y_next(nv);
+          for (size_t i = 0; i < nv; ++i) {
+            const float y0 = p.positions[i * 3u + 1u];
+            const float fw = facet_w[i];
+            if (fw < 0.25f || adj[i].empty()) {
+              y_next[i] = y0;
+              continue;
+            }
+            float sy = 0.0f;
+            for (uint32_t nb : adj[i]) sy += p.positions[nb * 3u + 1u];
+            const float avg_y = sy / static_cast<float>(adj[i].size());
+            y_next[i] = y0 + (avg_y - y0) * (0.42f * fw);
+          }
+          for (size_t i = 0; i < nv; ++i) p.positions[i * 3u + 1u] = y_next[i];
         }
         recompute_mesh_normals(p);
 
@@ -2578,12 +2648,14 @@ void apply_single_pathology_layer(
             if (dmap[k] < 0) {
               dmap[k] = static_cast<int32_t>(dent.positions.size() / 3u);
               const float sv = dent_s[k];
-              const float dir_y = is_lower ? 1.0f : -1.0f;
-              const float off = (sv > 0.0f) ? (0.00006f + 0.00008f * sv) : std::max(-0.00030f, sv * 0.00045f - 0.00004f);
+              // Flush conformal cupped dentin core; feathered smoothly beneath enamel rim at boundary
+              const float off = (sv > 0.0f)
+                  ? (0.000035f + 0.000030f * std::sqrt(sv))
+                  : std::max(-0.00028f, sv * 0.00050f - 0.00003f);
               dent.positions.push_back(p.positions[k * 3u + 0u]);
               dent.positions.push_back(p.positions[k * 3u + 1u] + dir_y * off);
               dent.positions.push_back(p.positions[k * 3u + 2u]);
-              dent.vertex_ao.push_back(205u);
+              dent.vertex_ao.push_back(202u);
               dent.vertex_joint_id.push_back(jid);
             }
             dent.indices.push_back(static_cast<uint32_t>(dmap[k]));
@@ -2610,24 +2682,35 @@ void apply_single_pathology_layer(
 
         std::array<float, 32> bin_cej_y{};
         bin_cej_y.fill(is_lower ? 1e9f : -1e9f);
-        auto arch_bin = [&](float x, float z) -> size_t {
+        auto arch_param = [&](float x, float z) -> float {
           const float ang = std::atan2(x - arch_ctr.x, std::max(0.002f, z - arch_ctr.z));
-          return static_cast<size_t>(std::clamp((ang + 1.55f) / 3.10f, 0.0f, 0.999f) * 32.0f);
+          return std::clamp((ang + 1.55f) / 3.10f, 0.0f, 1.0f) * 31.0f;
         };
         for (size_t i = 0; i < nv; ++i) {
-          const size_t b = arch_bin(p.positions[i * 3u], p.positions[i * 3u + 2u]);
+          const size_t b = static_cast<size_t>(std::round(arch_param(p.positions[i * 3u], p.positions[i * 3u + 2u])));
           const float vy = p.positions[i * 3u + 1u];
           if (is_lower) bin_cej_y[b] = std::min(bin_cej_y[b], vy);
           else bin_cej_y[b] = std::max(bin_cej_y[b], vy);
         }
+        // Fill sparse bins & linearly interpolate so staining has zero angular-bin steps
+        const float fallback_cej = is_lower ? bb.mn.y : bb.mx.y;
+        for (size_t b = 0; b < 32u; ++b) {
+          if (std::fabs(bin_cej_y[b]) > 1e8f) bin_cej_y[b] = fallback_cej;
+        }
+        auto eval_cej = [&](float x, float z) -> float {
+          const float fp = arch_param(x, z);
+          const size_t b0 = static_cast<size_t>(std::floor(fp));
+          const size_t b1 = std::min<size_t>(31u, b0 + 1u);
+          const float ft = fp - static_cast<float>(b0);
+          return bin_cej_y[b0] * (1.0f - ft) + bin_cej_y[b1] * ft;
+        };
 
         std::vector<float> st_off(nv, -0.00035f);
         for (size_t i = 0; i < nv; ++i) {
           const Vec3f vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
           const Vec3f vn = has_n ? norm3({p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]})
                                  : norm3({vp.x - arch_ctr.x, 0.0f, vp.z - arch_ctr.z});
-          const size_t b = arch_bin(vp.x, vp.z);
-          const float ref_cej = (std::fabs(bin_cej_y[b]) < 1e8f) ? bin_cej_y[b] : (is_lower ? bb.mn.y : bb.mx.y);
+          const float ref_cej = eval_cej(vp.x, vp.z);
           const float h_cej = is_lower ? std::max(0.0f, vp.y - ref_cej) : std::max(0.0f, ref_cej - vp.y);
           const float ao_crev = has_ao ? std::clamp((205.0f - static_cast<float>(p.vertex_ao[i])) / 85.0f, 0.0f, 1.0f) : 0.0f;
           const Vec3f out_d = norm3({vp.x - arch_ctr.x, 0.0f, vp.z - arch_ctr.z});

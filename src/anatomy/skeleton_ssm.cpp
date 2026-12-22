@@ -2,6 +2,7 @@
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/dental_atlas.h"
 #include "anatomy/skeleton_complementary.h"
+#include "anatomy/skeleton_entheses.h"
 #include "anatomy/skeleton_cranium22.h"
 #include "anatomy/skeleton_ossicles.h"
 #include "anatomy/skeleton_pathology.h"
@@ -783,6 +784,8 @@ ProceduralBoneMesh OsteologySsmModel::evaluate_bone(
     sculpt_ct_bony_landmarks_and_entheses(out, genome);
     recompute_smooth_normals(out);
     paint_ct_articular_cartilage(out, genome);
+    sculpt_bone_entheses_from_atlas(out, genome);
+    recompute_smooth_normals(out);
   }
   return out;
 }

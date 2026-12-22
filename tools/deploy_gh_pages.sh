@@ -11,6 +11,7 @@ cd "$REPO_ROOT"
 
 BIN_FILE="tools/osteology_viewer/data/osteology_meshes.bin"
 IDX_FILE="tools/osteology_viewer/data/osteology_meshes_index.json"
+ENT_FILE="tools/osteology_viewer/data/entheses_atlas.json"
 ATLAS_FILE="research/osteology_206_reference_atlas.json"
 HTML_FILE="tools/osteology_viewer/index.html"
 
@@ -26,6 +27,9 @@ mkdir -p "$STAGE/data"
 cp "$HTML_FILE" "$STAGE/index.html"
 cp "$ATLAS_FILE" "$STAGE/osteology_206_reference_atlas.json"
 cp "$IDX_FILE" "$STAGE/data/osteology_meshes_index.json"
+if [[ -f "$ENT_FILE" ]]; then
+  cp "$ENT_FILE" "$STAGE/data/entheses_atlas.json"
+fi
 # Ship gzip-compressed binary as `.bsz` (~50% smaller download; avoids CDN Content-Encoding double-gunzip!)
 gzip -9 -c "$BIN_FILE" > "$STAGE/data/osteology_meshes.bsz"
 touch "$STAGE/.nojekyll"

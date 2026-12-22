@@ -25,6 +25,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "anatomy/skeleton_entheses.h"
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
@@ -538,6 +539,35 @@ int main(int argc, char** argv) {
   std::vector<uint8_t> bin;
   bin.reserve(64u * 1024u * 1024u);
   std::vector<PackedMorphRecord> manifest;
+  std::vector<bs::anatomy::ResolvedEnthesisSite> ent_f, ent_m, ent_a;
+  std::unordered_map<std::string, std::array<float, 3>> bone_ctr_f, bone_ctr_m, bone_ctr_a;
+
+  auto escape_json = [](const std::string& s) -> std::string {
+    std::string out;
+    out.reserve(s.size() + 8u);
+    for (char c : s) {
+      if (c == '\\') out += "\\\\";
+      else if (c == '"') out += "\\\"";
+      else if (c == '\n') out += "\\n";
+      else out.push_back(c);
+    }
+    return out;
+  };
+  auto record_bone_centers = [](const bs::anatomy::ProceduralSkeleton& sk,
+                                std::unordered_map<std::string, std::array<float, 3>>& out_map) {
+    for (const auto& p : sk.parts) {
+      if (p.positions.empty() || out_map.count(p.name)) continue;
+      float mn[3] = {1e9f, 1e9f, 1e9f}, mx[3] = {-1e9f, -1e9f, -1e9f};
+      for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+        for (int k = 0; k < 3; ++k) {
+          mn[k] = std::min(mn[k], p.positions[i + k]);
+          mx[k] = std::max(mx[k], p.positions[i + k]);
+        }
+      }
+      out_map.emplace(p.name, std::array<float, 3>{
+          0.5f * (mn[0] + mx[0]), 0.5f * (mn[1] + mx[1]), 0.5f * (mn[2] + mx[2])});
+    }
+  };
 
   // Evaluate Female 28y CT Head & Femur_R once as consistent cut-mask references so separated
   // skull bones and proximal femur trabecular cutaways retain 100% identical topology for 60 FPS morphing!
@@ -569,6 +599,13 @@ int main(int argc, char** argv) {
       sm = ssm.evaluate_region(t.target, m28, dm, true, 0.0f, cref);
       sa = ssm.evaluate_region(t.target, f82, d82, true, 0.0f, cref);
       if (t.target == bs::anatomy::BoneIsolationTarget::FullSkeleton206) {
+        // Resolve all 734 canonical TA2 enthesis sites at full un-decimated CT resolution before LOD!
+        ent_f = bs::anatomy::resolve_skeleton_entheses(sf, f28);
+        ent_m = bs::anatomy::resolve_skeleton_entheses(sm, m28);
+        ent_a = bs::anatomy::resolve_skeleton_entheses(sa, f82);
+        record_bone_centers(sf, bone_ctr_f);
+        record_bone_centers(sm, bone_ctr_m);
+        record_bone_centers(sa, bone_ctr_a);
         // Synchronized 4.8 mm LOD so the entire 206-bone CT skeleton stays crisp AND morphs smoothly at 60 FPS!
         decimate_triple_synchronized(sf, sm, sa, 0.0048f);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicSpineT1T12) {
@@ -648,6 +685,51 @@ int main(int argc, char** argv) {
 
   std::printf("[atlas_export] Wrote %zu views (%.2f MiB) to %s\n",
               manifest.size(), static_cast<double>(bin.size()) / (1024.0 * 1024.0), out_dir.c_str());
+
+  if (!ent_f.empty() && ent_f.size() == ent_m.size() && ent_f.size() == ent_a.size()) {
+    std::ofstream ef(out_dir / "entheses_atlas.json", std::ios::trunc);
+    ef << "{\n  \"version\": 1,\n  \"count\": " << ent_f.size() << ",\n  \"bone_centers\": {";
+    bool first_b = true;
+    for (const auto& [bname, cf] : bone_ctr_f) {
+      if (bs::anatomy::entheses_for_bone(bname).empty()) continue;
+      const auto cm = bone_ctr_m.count(bname) ? bone_ctr_m[bname] : cf;
+      const auto ca = bone_ctr_a.count(bname) ? bone_ctr_a[bname] : cf;
+      ef << (first_b ? "\n" : ",\n") << "    \"" << escape_json(bname) << "\":[["
+         << cf[0] << "," << cf[1] << "," << cf[2] << "],["
+         << cm[0] << "," << cm[1] << "," << cm[2] << "],["
+         << ca[0] << "," << ca[1] << "," << ca[2] << "]]";
+      first_b = false;
+    }
+    ef << "\n  },\n  \"sites\": [\n";
+    for (size_t i = 0; i < ent_f.size(); ++i) {
+      const auto& rf = ent_f[i];
+      const auto& rm = ent_m[i];
+      const auto& ra = ent_a[i];
+      ef << "    {\"id\":" << rf.id
+         << ",\"bone\":\"" << escape_json(rf.bone_name) << "\""
+         << ",\"ta2\":\"" << escape_json(rf.ta2_code) << "\""
+         << ",\"latin\":\"" << escape_json(rf.latin_name) << "\""
+         << ",\"name\":\"" << escape_json(rf.english_name) << "\""
+         << ",\"att\":\"" << escape_json(rf.attached_structures) << "\""
+         << ",\"reg\":" << static_cast<int>(rf.region)
+         << ",\"kind\":" << static_cast<int>(rf.kind)
+         << ",\"hist\":" << static_cast<int>(rf.histology)
+         << ",\"morph\":" << static_cast<int>(rf.morphology)
+         << ",\"side\":" << static_cast<int>(rf.side)
+         << ",\"jid\":" << static_cast<int>(rf.joint_id)
+         << ",\"pf\":[" << rf.center_m[0] << "," << rf.center_m[1] << "," << rf.center_m[2] << "]"
+         << ",\"pm\":[" << rm.center_m[0] << "," << rm.center_m[1] << "," << rm.center_m[2] << "]"
+         << ",\"pa\":[" << ra.center_m[0] << "," << ra.center_m[1] << "," << ra.center_m[2] << "]"
+         << ",\"nf\":[" << rf.normal[0] << "," << rf.normal[1] << "," << rf.normal[2] << "]"
+         << ",\"area\":" << static_cast<int>(std::round(rf.footprint_area_mm2))
+         << ",\"load\":" << static_cast<int>(std::round(rf.peak_load_n))
+         << ",\"rel\":" << (std::round(rf.effective_relief_mm * 100.0f) * 0.01f)
+         << "}" << (i + 1 < ent_f.size() ? "," : "") << "\n";
+    }
+    ef << "  ]\n}\n";
+    std::printf("[atlas_export] Wrote %zu morphable TA2 enthesis sites -> %s/entheses_atlas.json\n",
+                ent_f.size(), out_dir.c_str());
+  }
 
   // Optional: Export 100% Full-Resolution Clinical CT Wavefront OBJs for QuasiRay++ WebGPU GI Studio!
   if (!quasiray_dir.empty() && use_ct_ssm) {
