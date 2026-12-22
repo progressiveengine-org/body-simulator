@@ -2596,39 +2596,43 @@ void apply_single_pathology_layer(
 
         std::vector<float> dent_s(nv, -1.0f);
         std::vector<float> facet_w(nv, 0.0f);
+        const float fillet_r = 0.0020f;  // 2.0 mm strictly-subtractive burnished physiological enamel rounding radius
         for (size_t i = 0; i < nv; ++i) {
           const float vx = p.positions[i * 3u], vy = p.positions[i * 3u + 1u], vz = p.positions[i * 3u + 2u];
           const auto& tp = planes[static_cast<size_t>(comp[i])];
           const float radial = (vx - tp.cx) * tp.bx + (vz - tp.cz) * tp.bz;
           const float plane_y = tp.cut_y + tp.tilt * radial;
           const float d = dir_y * (vy - plane_y);
-          // Smooth C2 rounded enamel perimeter bevel (zero sharp kinks or terraced cliffs!)
-          const float w_bevel = sstep(-0.00055f, 0.00055f, d);
-          facet_w[i] = w_bevel;
-          if (w_bevel > 1e-4f) {
-            // Exposed central secondary dentin wears softer -> subtle concave physiological dentin cupping!
-            const float cup_w = sstep(0.30f * wear_m, 0.92f * wear_m, d);
-            const float cup_depth = (0.00014f + 0.00018f * sev) * cup_w;
-            const float target_y = plane_y - dir_y * cup_depth
-                                 + dir_y * (0.00003f * std::tanh(std::max(0.0f, d) / 0.0012f));
-            p.positions[i * 3u + 1u] = vy + (target_y - vy) * w_bevel;
-            dent_s[i] = std::clamp((d / std::max(0.00045f, wear_m)) - 0.34f, -0.55f, 1.0f);
+          // Strictly-monotone, strictly-subtractive quadratic smooth-min (`smin`) fillet:
+          //   - For d <= -R: exact intact axial wall (ZERO upward pulling or pinching!)
+          //   - Around d = 0: smooth 45-deg rounded enamel rim curving gracefully onto occlusal table
+          //   - For d >= +R: flat ground occlusal plane + subtle concave secondary dentin cupping
+          const float h = std::max(fillet_r - std::fabs(d), 0.0f) / fillet_r;
+          const float smin_d = std::min(d, 0.0f) - (0.25f * fillet_r) * h * h;
+          const float cup_w = sstep(0.32f * wear_m, 0.98f * wear_m, d);
+          const float cup_depth = (0.00014f + 0.00018f * sev) * cup_w;
+          const float new_d = smin_d - cup_depth;
+          p.positions[i * 3u + 1u] = plane_y + dir_y * new_d;
+          facet_w[i] = sstep(-fillet_r, 0.45f * fillet_r, d);
+          if (d > -0.20f * fillet_r) {
+            // Preserve authentic ~1.0-1.3 mm rounded white enamel collar around cupped secondary dentin
+            dent_s[i] = std::clamp((d / std::max(0.00050f, wear_m)) - 0.46f, -0.55f, 1.0f);
           }
         }
-        // Two gentle Y-fairing passes strictly inside the worn occlusal facet to eliminate mesh-grid ripples
+        // Two gentle Y-fairing passes strictly on the rounded bevel & occlusal facet
         for (int pass = 0; pass < 2; ++pass) {
           std::vector<float> y_next(nv);
           for (size_t i = 0; i < nv; ++i) {
             const float y0 = p.positions[i * 3u + 1u];
             const float fw = facet_w[i];
-            if (fw < 0.25f || adj[i].empty()) {
+            if (fw < 0.15f || adj[i].empty()) {
               y_next[i] = y0;
               continue;
             }
             float sy = 0.0f;
             for (uint32_t nb : adj[i]) sy += p.positions[nb * 3u + 1u];
             const float avg_y = sy / static_cast<float>(adj[i].size());
-            y_next[i] = y0 + (avg_y - y0) * (0.42f * fw);
+            y_next[i] = y0 + (avg_y - y0) * (0.40f * fw);
           }
           for (size_t i = 0; i < nv; ++i) p.positions[i * 3u + 1u] = y_next[i];
         }
