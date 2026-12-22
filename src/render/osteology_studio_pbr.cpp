@@ -311,7 +311,7 @@ void main() {
     float weave = 0.5 * (fibA + fibB);
     float patchN = fbm3(vRestPos * 110.0);
     float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (patchN - 0.5) * 0.42);
-    vec3 fibroCol = mix(vec3(0.58, 0.56, 0.52), vec3(0.74, 0.70, 0.63), weave * 0.62 + patchN * 0.38);
+    vec3 fibroCol = mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + patchN * 0.38);
     vec3 boneCol  = vec3(0.72, 0.63, 0.48);
     baseCol = mix(fibroCol, boneCol, ossMask);
     n = normalize(n + vec3(0.0, (fibA - fibB) * 0.028 * uRelief, 0.0));
@@ -328,7 +328,7 @@ void main() {
     float calcN = fbm3(vRestPos * 58.0);
     float fiber = noise3(vec3(vRestPos.x * 95.0, vRestPos.y * 280.0, vRestPos.z * 95.0));
     float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-    vec3 hyalCol = mix(vec3(0.67, 0.71, 0.72), vec3(0.79, 0.82, 0.81), calcN * 0.65 + fiber * 0.35);
+    vec3 hyalCol = mix(vec3(0.76, 0.80, 0.84), vec3(0.88, 0.90, 0.92), calcN * 0.65 + fiber * 0.35);
     baseCol = mix(hyalCol, vec3(0.70, 0.62, 0.48), calcMask);
     rough = mix(0.34, 0.48, calcMask) + (fiber - 0.5) * 0.05;
     sss = mix(0.60, 0.34, calcMask); coat = mix(0.26, 0.14, calcMask); coatRough = 0.20;
@@ -387,11 +387,11 @@ void main() {
       float edgeN = (fbm3(lp * 165.0) - 0.5) * 0.10;
       float cW = smoothstep(0.18, 0.82, vCartBlend + edgeN);
       float microC = fbm3(lp * 140.0);
-      vec3 youngCart = mix(vec3(0.68, 0.75, 0.79), vec3(0.84, 0.87, 0.89), microC);
+      vec3 youngCart = mix(vec3(0.75, 0.78, 0.81), vec3(0.88, 0.89, 0.90), microC);
       vec3 oldCart   = mix(vec3(0.74, 0.68, 0.54), vec3(0.84, 0.78, 0.64), microC);
       vec3 cartCol = mix(youngCart, oldCart, smoothstep(0.15, 1.0, ageOss) * 0.65);
-      float cartRough = mix(0.13, 0.26, ageOss);
-      float cartCoat = mix(0.88, 0.48, ageOss);
+      float cartRough = mix(0.16, 0.28, ageOss);
+      float cartCoat = mix(0.66, 0.36, ageOss);
       if (uPathoKind == 7 && uPathoSev > 0.02) {
         float fib = fbm3(lp * 260.0);
         float eburn = smoothstep(0.55 - 0.30 * uPathoSev, 0.78, fib);

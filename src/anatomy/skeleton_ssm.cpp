@@ -928,19 +928,13 @@ void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
   const float dx_lr = bl.cx - br.cx;
   if (std::fabs(dx_lr) < 0.05f) return;
 
-  // 1. Measure & un-roll supine CT coronal pelvic tilt around pelvic midpoint
+  // 1. Measure & un-roll supine CT coronal pelvic tilt around pelvic midpoint using Pelvis_L/R
+  //    itself (iliac crests + acetabular body centroids) rather than pre-calibrated femora so a
+  //    supine-impaction hip offset never tilts the pelvic ring!
   const float piv_x = 0.5f * (bl.cx + br.cx);
   const float piv_y = 0.5f * (bl.cy + br.cy);
-  float roll_rad = 0.0f;
-  if (auto* fl = find_part_mut("Femur_L"); auto* fr = find_part_mut("Femur_R")) {
-    const auto flb = compute_part_bounds(*fl);
-    const auto frb = compute_part_bounds(*fr);
-    const float dy_h = flb.b[4] - frb.b[4];
-    const float dx_h = std::max(std::fabs(flb.cx - frb.cx), 0.14f);
-    roll_rad = std::clamp(-std::atan2(dy_h, dx_h), -0.070f, 0.070f);
-  } else {
-    roll_rad = std::clamp(-std::atan2(bl.cy - br.cy, dx_lr), -0.070f, 0.070f);
-  }
+  const float dy_pelv = 0.5f * ((bl.b[4] - br.b[4]) + (bl.cy - br.cy));
+  const float roll_rad = std::clamp(-std::atan2(dy_pelv, std::max(std::fabs(dx_lr), 0.14f)), -0.070f, 0.070f);
 
   const float cr = std::cos(roll_rad), sr = std::sin(roll_rad);
   rotate_mesh_z(*pl, piv_x, piv_y, cr, sr);
@@ -1074,6 +1068,44 @@ void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
       }
     }
   }
+
+  // 5. Level cranium + mandible pitch gently into the standing Frankfort Horizontal Plane (+4.0 deg
+  //    forward chin tuck around C1 occipital condyles, removing slight supine CT table chin-up extension!)
+  auto* c1 = find_part_mut("C1");
+  auto* jaw = find_part_mut("Jaw");
+  if (hd && c1) {
+    const auto b_c1 = compute_part_bounds(*c1);
+    constexpr float kFrankfortPitchRad = 4.0f * 3.14159265358979323846f / 180.0f;
+    const RigidXform xf_fh = make_rot_x_pivot(kFrankfortPitchRad, b_c1.b[4], b_c1.cz);
+    apply_rigid_to_mesh(*hd, xf_fh);
+    if (jaw) apply_rigid_to_mesh(*jaw, xf_fh);
+  }
+
+  // 6. Close residual supine-CT AC-joint superior step on lateral Clavicula_L/R by gently seating
+  //    the lateral acromial end down ~2.8 mm into the Scapular acromion (pivoting cleanly around the SC head!)
+  for (int side_i = 0; side_i < 2; ++side_i) {
+    auto* cl = find_part_mut(side_i == 0 ? "Clavicula_L" : "Clavicula_R");
+    auto* sc = find_part_mut(side_i == 0 ? "Scapula_L" : "Scapula_R");
+    if (!cl || !sc || cl->positions.empty() || sc->positions.empty()) continue;
+    const float sgn = (side_i == 0) ? 1.0f : -1.0f;
+    const auto cb = compute_part_bounds(*cl);
+    const auto sb = compute_part_bounds(*sc);
+    const float sc_x = (side_i == 0) ? cb.b[0] : cb.b[3];
+    const float span_x = std::max(cb.b[3] - cb.b[0], 0.08f);
+    // Measure acromion superior apex (top 14% of scapula) vs lateral clavicle bottom
+    const float acrom_top_y = sb.b[4];
+    float lat_min_y = 1e9f;
+    for (size_t i = 0; i + 2 < cl->positions.size(); i += 3u) {
+      const float t_lat = sgn * (cl->positions[i] - sc_x) / span_x;
+      if (t_lat > 0.85f) lat_min_y = std::min(lat_min_y, cl->positions[i + 1u]);
+    }
+    const float ac_step = lat_min_y - (acrom_top_y - 0.0035f);
+    if (ac_step > 0.0005f && ac_step < 0.014f) {
+      const float drop = std::clamp(ac_step, 0.0f, 0.0065f);
+      const float ang_ac = -sgn * std::atan2(drop, span_x);
+      rotate_mesh_z(*cl, sc_x, cb.cy, std::cos(ang_ac), std::sin(ang_ac));
+    }
+  }
 }
 
 /// Calibrates ALL major standing adult synovial joints (Hip, Knee, Patellofemoral, Ankle, SC, GH,
@@ -1103,16 +1135,11 @@ void calibrate_standing_major_joints(ProceduralSkeleton& skel, const BodyGenome&
   const float target_wrist_gap = std::max(0.0012f, 0.0020f - 0.0004f * age_01);
   const float target_tfcc_gap  = std::max(0.0014f, 0.0025f - 0.0004f * age_01);
 
-  // --- LOWER LIMBS: Hip -> Knee -> Ankle -> Flat Sole -> Mid-Tibia Bilateral Equalization ---
-  std::array<float, 2> foot_min_y{1e9f, 1e9f};
+  // --- LOWER LIMBS: Step 1 (Hip L/R) -> Step 1.5 (Level Knees) -> Steps 2-4 (Knee/Ankle/Sole) ---
   for (int side_i = 0; side_i < 2; ++side_i) {
     const char* suf = (side_i == 0) ? "_L" : "_R";
     auto* pel = find_part_mut(side_i == 0 ? "Pelvis_L" : "Pelvis_R");
     auto* fem = find_part_mut(side_i == 0 ? "Femur_L" : "Femur_R");
-    auto* pat = find_part_mut(side_i == 0 ? "Patella_L" : "Patella_R");
-    auto* tib = find_part_mut(side_i == 0 ? "Tibia_L" : "Tibia_R");
-    auto* tal = find_part_mut(side_i == 0 ? "Tal_L" : "Tal_R");
-    auto* cal = find_part_mut(side_i == 0 ? "Cal_L" : "Cal_R");
 
     // 1. Hip Joint (Acetabular Roof ny < -0.30 vs Femoral Head Dome ny > +0.45, PMID:16254971)
     if (pel && fem && !pel->positions.empty() && !fem->positions.empty()) {
@@ -1165,6 +1192,52 @@ void calibrate_standing_major_joints(ProceduralSkeleton& skel, const BodyGenome&
         }
       }
     }
+  }
+
+  // 1.5. Equalize bilateral femoral condyle (knee-line) elevation via smooth mid-diaphysis Femur
+  //      micro-adjustment (< 1.5% shaft length) so BOTH knees & patellae sit dead-level horizontally
+  //      WITHOUT disturbing either femoral head inside its acetabulum!
+  auto* fl = find_part_mut("Femur_L");
+  auto* fr = find_part_mut("Femur_R");
+  if (fl && fr && !fl->positions.empty() && !fr->positions.empty()) {
+    const auto flb = compute_part_bounds(*fl);
+    const auto frb = compute_part_bounds(*fr);
+    const float target_knee_y = 0.5f * (flb.b[1] + frb.b[1]);
+    for (int side_i = 0; side_i < 2; ++side_i) {
+      auto* fem = (side_i == 0) ? fl : fr;
+      const auto& fb = (side_i == 0) ? flb : frb;
+      const float rem = target_knee_y - fb.b[1];
+      if (std::fabs(rem) > 0.0002f && std::fabs(rem) < 0.015f) {
+        const char* suf = (side_i == 0) ? "_L" : "_R";
+        const float y_hi = fb.b[1] + 0.76f * (fb.b[4] - fb.b[1]);
+        const float y_lo = fb.b[1] + 0.24f * (fb.b[4] - fb.b[1]);
+        for (size_t i = 1; i < fem->positions.size(); i += 3u) {
+          const float y = fem->positions[i];
+          if (y <= y_lo) {
+            fem->positions[i] += rem;
+          } else if (y < y_hi) {
+            const float t = (y_hi - y) / std::max(y_hi - y_lo, 1e-4f);
+            const float s = t * t * (3.0f - 2.0f * t);
+            fem->positions[i] += rem * s;
+          }
+        }
+        for (auto& p : skel.parts) {
+          if (p.name == (side_i == 0 ? "Patella_L" : "Patella_R") || is_below_knee_side(p.name, suf)) {
+            translate_mesh(p, 0.0f, rem, 0.0f);
+          }
+        }
+      }
+    }
+  }
+
+  std::array<float, 2> foot_min_y{1e9f, 1e9f};
+  for (int side_i = 0; side_i < 2; ++side_i) {
+    const char* suf = (side_i == 0) ? "_L" : "_R";
+    auto* fem = find_part_mut(side_i == 0 ? "Femur_L" : "Femur_R");
+    auto* pat = find_part_mut(side_i == 0 ? "Patella_L" : "Patella_R");
+    auto* tib = find_part_mut(side_i == 0 ? "Tibia_L" : "Tibia_R");
+    auto* tal = find_part_mut(side_i == 0 ? "Tal_L" : "Tal_R");
+    auto* cal = find_part_mut(side_i == 0 ? "Cal_L" : "Cal_R");
 
     // 2. Knee Joint (Tibiofemoral weight-bearing compartments + Patellofemoral clearance!)
     if (fem && tib && !fem->positions.empty() && !tib->positions.empty()) {

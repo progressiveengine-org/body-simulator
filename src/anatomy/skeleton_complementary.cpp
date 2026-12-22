@@ -165,14 +165,15 @@ void append_anatomical_tooth(
   static constexpr float kLowerW[8] = {0.0054f, 0.0059f, 0.0068f, 0.0070f, 0.0071f, 0.0110f, 0.0102f, 0.0094f};
   static constexpr float kUpperD[8] = {0.0071f, 0.0062f, 0.0081f, 0.0090f, 0.0089f, 0.0112f, 0.0108f, 0.0098f};
   static constexpr float kLowerD[8] = {0.0060f, 0.0063f, 0.0076f, 0.0078f, 0.0081f, 0.0104f, 0.0099f, 0.0092f};
-  static constexpr float kUpperH[8] = {0.0098f, 0.0088f, 0.0098f, 0.0082f, 0.0076f, 0.0072f, 0.0069f, 0.0064f};
-  static constexpr float kLowerH[8] = {0.0086f, 0.0088f, 0.0098f, 0.0081f, 0.0077f, 0.0072f, 0.0068f, 0.0063f};
+  static constexpr float kUpperH[8] = {0.0108f, 0.0098f, 0.0106f, 0.0088f, 0.0082f, 0.0076f, 0.0072f, 0.0066f};
+  static constexpr float kLowerH[8] = {0.0096f, 0.0098f, 0.0106f, 0.0087f, 0.0082f, 0.0076f, 0.0072f, 0.0066f};
 
   const int idx = std::clamp(tooth_idx_1to8 - 1, 0, 7);
-  const float w = 0.46f * (is_upper ? kUpperW[idx] : kLowerW[idx]);
+  // Subtle mesiodistal embrasure separation (0.435 vs 0.46) so every individual incisor/canine/premolar reads crisply!
+  const float w = 0.435f * (is_upper ? kUpperW[idx] : kLowerW[idx]);
   const float d = 0.44f * (is_upper ? kUpperD[idx] : kLowerD[idx]);
-  // Full clinical adult enamel crown exposure (~9.5 mm upper central incisor, natural attrition with age!)
-  const float h_crown = (is_upper ? kUpperH[idx] : kLowerH[idx]) * (1.02f - 0.14f * wear_01);
+  // Full clinical adult enamel crown exposure (~10.8 mm upper central incisor, natural attrition with age!)
+  const float h_crown = (is_upper ? kUpperH[idx] : kLowerH[idx]) * (1.03f - 0.14f * wear_01);
   const float h_collar = 0.0014f;  // Compact enamel CEJ collar overlapping seamlessly onto cementum root neck!
 
   const Vec3 ax_md = normalize(tangent_arch);
@@ -259,7 +260,28 @@ void append_anatomical_tooth(
           ax_y * (y_off + cej_scallop + cusp_h);
     }
   }
+  const size_t v_start = mesh.positions.size() / 3u;
   append_grid_surface(mesh, kRows, kCols, true, true, grid);
+  // Bake anatomical per-tooth AO: warm cervical CEJ shadow + crisp mesial/distal interdental embrasure lines!
+  const size_t v_end = mesh.positions.size() / 3u;
+  mesh.vertex_ao.resize(v_end, 246u);
+  for (int r = 0; r < kRows; ++r) {
+    const float u = static_cast<float>(r) / static_cast<float>(kRows - 1);
+    // Warm cervical CEJ shadow at u < 0.36; bright gleaming mid-crown & incisal edge
+    const float cerv_dark = std::clamp((0.38f - u) / 0.38f, 0.0f, 1.0f);
+    for (int c = 0; c < kCols; ++c) {
+      const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(kCols);
+      // Mesial & distal proximal contact faces (|cos(th)| near 1) get crisp dark interdental embrasure AO!
+      const float prox = std::pow(std::fabs(std::cos(th)), 3.2f);
+      const float ao_f = 248.0f - 82.0f * cerv_dark - 92.0f * prox;
+      mesh.vertex_ao[v_start + static_cast<size_t>(r * kCols + c)] =
+          static_cast<uint8_t>(std::clamp(ao_f, 92.0f, 250.0f));
+    }
+  }
+  if (v_end >= v_start + static_cast<size_t>(kRows * kCols) + 2u) {
+    mesh.vertex_ao[v_end - 2u] = 148u;  // Root-collar cap
+    mesh.vertex_ao[v_end - 1u] = 242u;  // Occlusal table center cap
+  }
 }
 
 /// Appends anatomically grounded permanent adult tooth root(s) (cementum/dentin below CEJ)
@@ -492,7 +514,9 @@ ProceduralBoneMesh build_ct_anchored_teeth(
 
   if (upper_arch) emit_arch(true);
   if (lower_arch) emit_arch(false);
+  auto saved_ao = out.vertex_ao;
   compute_normals_and_ao(out, 245u);
+  if (saved_ao.size() == out.vertex_ao.size()) out.vertex_ao = std::move(saved_ao);
   return out;
 }
 
@@ -641,51 +665,62 @@ static constexpr float kArchCanonHalfZ = 0.0215f;
 float eval_canonical_costal_arch_sdf(float xi, float eta, float z_iso, float* out_rib_groove = nullptr) {
   const Vec2 p{xi, eta};
 
-  // 1. Continuous Costal Margin Spine (Arcus costalis): graceful rounded 7th xiphisternal arch S7 ->
-  //    smooth sweeping concave infrasternal margin -> sleek tapered tail into bony Rib 10!
+  // 1. Broad, sculptural monolithic Costal Margin Plate (Arcus costalis, matching classic anatomy plates):
+  //    robust 7th xiphisternal arch S7 -> sweeping broad fused cartilaginous wing -> sleek tapered Rib 10 tail!
   const float d_m_upper = sd_bezier_2d(
-      p, {0.08f, 0.85f}, {0.19f, 0.80f}, {0.34f, 0.62f}, {0.50f, 0.46f},
-      0.030f, 0.034f, 0.036f, 0.037f);
+      p, {0.07f, 0.84f}, {0.20f, 0.72f}, {0.35f, 0.56f}, {0.51f, 0.43f},
+      0.035f, 0.042f, 0.049f, 0.052f);
   const float d_m_lower = sd_bezier_2d(
-      p, {0.50f, 0.46f}, {0.64f, 0.32f}, {0.79f, 0.17f}, {0.95f, 0.05f},
-      0.037f, 0.033f, 0.025f, 0.019f);
+      p, {0.51f, 0.43f}, {0.65f, 0.29f}, {0.80f, 0.16f}, {0.95f, 0.05f},
+      0.052f, 0.041f, 0.027f, 0.017f);
   const float d_margin = std::min(d_m_upper, d_m_lower);
 
-  // 2. Rib 6 Costal Cartilage: wide, buttery-smooth rounded U-arc out of R6 -> Incisura costalis VI!
+  // 2. Rib 6 Costal Cartilage: clean rounded U-arc out of R6 -> Incisura costalis VI with an unambiguous
+  //    open 6-7 sternal keyhole window (eliminating any paper-thin voxel pinching near the sternum!)
   const float d_rib6 = sd_bezier_2d(
-      p, {0.68f, 0.61f}, {0.54f, 0.56f}, {0.35f, 0.78f}, {0.11f, 0.94f},
-      0.031f, 0.031f, 0.030f, 0.025f);
+      p, {0.68f, 0.61f}, {0.54f, 0.59f}, {0.35f, 0.82f}, {0.11f, 0.95f},
+      0.031f, 0.033f, 0.032f, 0.027f);
 
-  // 3. Organic 6-7 Interchondral Joint Bridge (connects mid-Rib 6 down to mid-Rib 7 arch, sculpting
-  //    BOTH the delicate medial oval keyhole window AND the wide open lateral teardrop space!)
+  // 3. Broad Organic 6-7 & 7-8 Interchondral Synchondrosis Bridges (sculpting a clean anatomical oval
+  //    6-7 keyhole window while fusing 7-8-9-10 into a cohesive sweeping cartilaginous arch plate!)
   static constexpr Vec2 kBridge67Pts[3] = {
-      {0.34f, 0.74f},
-      {0.34f, 0.67f},
-      {0.34f, 0.61f},
+      {0.35f, 0.78f},
+      {0.37f, 0.68f},
+      {0.39f, 0.57f},
   };
-  static constexpr float kBridge67Rad[3] = {0.027f, 0.026f, 0.029f};
+  static constexpr float kBridge67Rad[3] = {0.029f, 0.032f, 0.036f};
   const float d_b67 = sd_polyline_2d(p, kBridge67Pts, kBridge67Rad, 3);
 
-  // 4. Rib 7 Lateral Branch: wide graceful C2 Bezier arc out of bony R7 -> seamless merge into arch!
+  static constexpr Vec2 kBridge78Pts[3] = {
+      {0.58f, 0.44f},
+      {0.64f, 0.35f},
+      {0.71f, 0.26f},
+  };
+  static constexpr float kBridge78Rad[3] = {0.036f, 0.038f, 0.032f};
+  const float d_b78 = sd_polyline_2d(p, kBridge78Pts, kBridge78Rad, 3);
+
+  // 4. Rib 7 Lateral Branch: full C2 Bezier sweeping seamlessly into the broad arch plate!
   const float d_rib7 = sd_bezier_2d(
-      p, {0.80f, 0.42f}, {0.68f, 0.36f}, {0.58f, 0.40f}, {0.46f, 0.50f},
-      0.030f, 0.030f, 0.033f, 0.034f);
+      p, {0.80f, 0.42f}, {0.68f, 0.37f}, {0.57f, 0.40f}, {0.45f, 0.48f},
+      0.033f, 0.037f, 0.041f, 0.044f);
 
-  // 5. Rib 8 Lateral Branch: wide graceful C2 Bezier arc out of bony R8 -> seamless merge into arch!
+  // 5. Rib 8 Lateral Branch: full C2 Bezier fusing broadly into the lower arch plate!
   const float d_rib8 = sd_bezier_2d(
-      p, {0.87f, 0.26f}, {0.77f, 0.21f}, {0.70f, 0.25f}, {0.62f, 0.33f},
-      0.027f, 0.027f, 0.030f, 0.031f);
+      p, {0.87f, 0.26f}, {0.77f, 0.22f}, {0.69f, 0.26f}, {0.60f, 0.33f},
+      0.029f, 0.033f, 0.036f, 0.039f);
 
-  // 6. Rib 9 Lateral Branch: sleek C2 Bezier arc out of bony R9 -> clean merge above Rib 10 tail!
+  // 6. Rib 9 Lateral Branch: sleek C2 Bezier merging cleanly above Rib 10 tail (zero lateral webbing flare!)
   const float d_rib9 = sd_bezier_2d(
-      p, {0.93f, 0.15f}, {0.85f, 0.13f}, {0.80f, 0.16f}, {0.73f, 0.22f},
-      0.022f, 0.023f, 0.025f, 0.026f);
+      p, {0.92f, 0.15f}, {0.84f, 0.14f}, {0.78f, 0.17f}, {0.72f, 0.23f},
+      0.019f, 0.022f, 0.026f, 0.030f);
 
-  // Smooth polynomial smooth-minimum (smin) fillets keeping EVERY intercostal bay open & organic!
-  float d_arch = smin_poly(d_margin, d_rib7, 0.034f);
-  d_arch = smin_poly(d_arch, d_rib8, 0.030f);
+  // Smooth-minimum fillets fusing 7-8-9-10 into a unified sculptural cartilaginous wing
+  // with crisp shallow anatomical interchondral contour valleys and zero sternal pinching!
+  float d_arch = smin_poly(d_margin, d_rib7, 0.044f);
+  d_arch = smin_poly(d_arch, d_b78, 0.038f);
+  d_arch = smin_poly(d_arch, d_rib8, 0.040f);
   d_arch = smin_poly(d_arch, d_rib9, 0.024f);
-  const float d_6b = smin_poly(d_rib6, d_b67, 0.025f);
+  const float d_6b = smin_poly(d_rib6, d_b67, 0.028f);
   const float d2 = smin_poly(d_arch, d_6b, 0.026f);
 
   // Subtle anatomical shallow perichondrial contour grooves along interchondral junctions
@@ -713,9 +748,9 @@ float eval_canonical_costal_arch_sdf(float xi, float eta, float z_iso, float* ou
 const CanonicalArchTemplate& get_canonical_costal_arch() {
   static const CanonicalArchTemplate kCache = []() {
     CanonicalArchTemplate tmpl;
-    constexpr int kNx = 74;
-    constexpr int kNy = 68;
-    constexpr int kNz = 10;
+    constexpr int kNx = 84;
+    constexpr int kNy = 76;
+    constexpr int kNz = 12;
     constexpr float kXiMin = 0.00f, kXiMax = 1.03f;
     constexpr float kEtMin = -0.02f, kEtMax = 1.02f;
     constexpr float kZMin = -0.029f, kZMax = 0.029f;
@@ -1239,9 +1274,9 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
 
       ArchTpsWarp tps;
       if (tps.solve(kArchCanonAnchors, dst)) {
-        // Measure live CT rib half-thickness (typically 2.6-3.2 mm -> 5.2-6.4 mm total cartilage plate!)
+        // Measure live CT rib half-thickness (broadened slightly for authentic sculptural costal plate!)
         const float avg_th = 0.25f * (tips[6].half_th + tips[7].half_th + tips[8].half_th + tips[9].half_th);
-        const float base_half_th = std::clamp(avg_th * 1.05f, 0.0025f, 0.0033f);
+        const float base_half_th = std::clamp(avg_th * 1.16f, 0.0028f, 0.0036f);
 
         const uint32_t v_base = static_cast<uint32_t>(out.positions.size() / 3u);
         const size_t ntv = arch_tmpl.verts.size();
@@ -1593,8 +1628,9 @@ ProceduralBoneMesh build_ct_anchored_pubic_symphysis(
   const auto rr = measure_contour(pts_r, c_r);
   std::array<float, kCols> rad{};
   for (int b = 0; b < kCols; ++b) {
-    // Take conservative minimum of Left & Right bony faces, tucked cleanly inside subchondral rim -> ZERO cork overhang!
-    rad[static_cast<size_t>(b)] = std::min(rl[static_cast<size_t>(b)], rr[static_cast<size_t>(b)]) * 0.87f;
+    // Sit flush with anterior pubic symphyseal cortex (0.96 vs 0.87) so the clean vertical fibrocartilage
+    // cushion reads crisply in anterior view instead of hiding deep inside a dark shadow cleft!
+    rad[static_cast<size_t>(b)] = std::min(rl[static_cast<size_t>(b)], rr[static_cast<size_t>(b)]) * 0.96f;
   }
   for (int pass = 0; pass < 3; ++pass) {
     std::array<float, kCols> sm{};
@@ -1620,9 +1656,8 @@ ProceduralBoneMesh build_ct_anchored_pubic_symphysis(
     const float u = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0 = Right face (-X) .. 1 = Left face (+X)
     const float s = (u - 0.5f) * 2.0f;  // -1 .. +1
     const float s_mid = std::sin(u * kPi);  // 0 at bony faces, 1 at exact sagittal midline
-    // Subtle hourglass waist in young adults (-7% recessed at midline so it blends smoothly into pubic crest & subpubic arch!)
-    // transitioning into a subtle bridged anterior bony rim in elderly synostosis (65-95y)
-    const float waist = 1.0f + (-0.075f * (1.0f - age_oss_01) + 0.045f * age_oss_01) * s_mid;
+    // Flush convex anterior cushion in young adults (slight -2% midline bevel) transitioning to bridged synostosis at 85y
+    const float waist = 1.0f + (-0.020f * (1.0f - age_oss_01) + 0.045f * age_oss_01) * s_mid;
     for (int c = 0; c < kCols; ++c) {
       const float th = (2.0f * kPi * (static_cast<float>(c) + 0.5f)) / static_cast<float>(kCols);
       const float ct = std::cos(th), st = std::sin(th);
@@ -1630,13 +1665,14 @@ ProceduralBoneMesh build_ct_anchored_pubic_symphysis(
       // Real interpubic disc is a physiological wedge: wider anteriorly (+28%), sleeker posteriorly (-18%)
       const float wedge_hw = half_w_base * (1.0f + 0.24f * ant_fac);
       // Taper gently toward inferior subpubic arch (st < 0) so the subpubic arch forms a smooth continuous curve!
-      const float inf_taper = (st < 0.0f) ? (1.0f - 0.14f * (-st) * s_mid) : 1.0f;
+      const float inf_taper = (st < 0.0f) ? (1.0f - 0.12f * (-st) * s_mid) : 1.0f;
       // Subtle rounded bevel where fibrocartilage enters bone cortex at u=0 and u=1
-      const float edge_seat = 0.96f + 0.04f * s_mid;
+      const float edge_seat = 0.97f + 0.03f * s_mid;
       const float r_eff = rad[static_cast<size_t>(c)] * waist * inf_taper * edge_seat;
+      const float ant_flush = (ant_fac > 0.25f) ? (0.0018f * ant_fac * s_mid) : 0.0f;
       const float ant_osteophyte = (ant_fac > 0.35f) ? (0.0012f * age_oss_01 * ant_fac * s_mid) : 0.0f;
       const float x_pos = mid_x + s * wedge_hw;
-      const Vec3 yz_off = e_thick * (ct * r_eff + ant_osteophyte * ant_sign) + e_long * (st * r_eff);
+      const Vec3 yz_off = e_thick * (ct * r_eff + (ant_flush + ant_osteophyte) * ant_sign) + e_long * (st * r_eff);
       grid[static_cast<size_t>(r * kCols + c)] = {x_pos, mid.y + yz_off.y, mid.z + yz_off.z};
     }
   }
@@ -1901,14 +1937,12 @@ ProceduralBoneMesh build_ct_anchored_xiphoid(
   const float x_mid = 0.5f * (base_minx + base_maxx);
   const float z_mid = 0.5f * (base_minz + base_maxz);
 
-  const float half_w_base = std::clamp(0.30f * (base_maxx - base_minx), 0.0056f, 0.0074f);
-  const float len = std::clamp(sy * 0.225f, 0.026f, 0.034f);
+  const float half_w_base = std::clamp(0.34f * (base_maxx - base_minx), 0.0062f, 0.0082f);
+  const float len = std::clamp(sy * 0.190f, 0.021f, 0.028f);
 
-  // Classic anatomical adult elongated oval-tongue / spatula Processus xiphoideus:
-  //   - Embedded 6.5 mm up inside inferior Corpus sterni for zero disconnected seam
-  //   - Subtle horizontal xiphisternal synchondrosis waist at u=0.18
-  //   - Slender oval blade gently curving ventrally (+1.2 mm, Akin et al. 65.4%)
-  //   - Smooth blunt semicircular rounded apex (ZERO pointed shark-tooth spike!)
+  // Classic anatomical adult sword-tip / tapered-oval Processus xiphoideus (Akin et al. PMID:20721551):
+  //   - Embedded 6.5 mm up inside inferior Corpus sterni, smoothly continuing the lower sternal taper
+  //   - Flat slender profile gently curving ventrally (+1.1 mm) and tapering cleanly to a soft narrow apex!
   constexpr int kRows = 14;
   constexpr int kCols = 18;
   std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
@@ -1916,29 +1950,25 @@ ProceduralBoneMesh build_ct_anchored_xiphoid(
   std::vector<uint8_t> vao(static_cast<size_t>(kRows * kCols + 2), 234u);
 
   for (int r = 0; r < kRows; ++r) {
-    const float u = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0 = inside sternum .. 1 = blunt oval tip
+    const float u = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0 = inside sternum .. 1 = tapered sword tip
     const float y_cur = st.bmin.y + 0.0065f - (len + 0.0065f) * u;
-    // Slight xiphisternal step-back (-0.8 mm) then gentle ventral curl (+1.3 mm) toward blunt distal tip
-    const float z_cur = (z_mid - 0.0007f) - 0.0006f * std::sin(u * kPi) + 0.0014f * u * u;
+    const float z_cur = (z_mid - 0.0005f) - 0.0004f * std::sin(u * kPi) + 0.0012f * u * u;
 
-    // Smooth elongated oval tongue width profile (never collapses to a sharp point before the semicircular cap!)
+    // Graceful anatomical sword-blade taper (wide smooth root -> slim tapered tip with softly rounded point!)
     float w_prof = 1.0f;
-    if (u < 0.24f) {
-      // Gentle waisted xiphisternal neck transitioning smoothly from lower sternal body
-      const float q = u / 0.24f;
-      w_prof = 1.04f - 0.14f * std::sin(q * kPi);
-    } else if (u < 0.72f) {
-      // Gently tapering slender oval-spatula body
-      const float q = (u - 0.24f) / 0.48f;
-      w_prof = 1.04f - 0.12f * q;
+    if (u < 0.22f) {
+      const float q = u / 0.22f;
+      w_prof = 1.10f - 0.12f * std::sin(q * kPi);
+    } else if (u < 0.80f) {
+      const float q = (u - 0.22f) / 0.58f;
+      w_prof = 1.06f * (1.0f - 0.64f * std::pow(q, 1.15f));
     } else {
-      // True semicircular blunt oval apex!
-      const float q = std::clamp((u - 0.72f) / 0.28f, 0.0f, 0.992f);
-      w_prof = 0.92f * std::sqrt(std::max(0.02f, 1.0f - q * q));
+      const float q = std::clamp((u - 0.80f) / 0.20f, 0.0f, 0.990f);
+      w_prof = 0.38f * std::sqrt(std::max(0.03f, 1.0f - q * q));
     }
     const float rx = half_w_base * w_prof;
-    const float rz_env = (u > 0.78f) ? std::sqrt(std::max(0.08f, 1.0f - std::pow((u - 0.78f) / 0.22f, 2.0f))) : 1.0f;
-    const float rz = std::clamp((0.0033f - 0.0010f * u) * rz_env, 0.0012f, 0.0034f);
+    const float rz_env = (u > 0.78f) ? std::sqrt(std::max(0.10f, 1.0f - std::pow((u - 0.78f) / 0.22f, 2.0f))) : 1.0f;
+    const float rz = std::clamp((0.0028f - 0.0012f * u) * rz_env, 0.0010f, 0.0029f);
 
     // Subtle age-dependent perichondrial hyaline tip sheen (young 23y: subtle 0.22-0.30 tip tint; elderly 82y: 0.0 bone!)
     const float tip_cart = (1.0f - age_oss) * 0.26f * std::clamp((u - 0.45f) / 0.55f, 0.0f, 1.0f);
@@ -2575,14 +2605,19 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
       }
     } else if (is_sternum) {
       // 1. Crisp transverse Manubriosternal Synchondrosis (Angulus sterni at uy=0.695) + sternebrae lines (3-5)
-      const float w_ms = gauss(uy, 0.695f, 0.013f);
-      const float w_st = std::max({gauss(uy, 0.520f, 0.009f), gauss(uy, 0.375f, 0.009f), gauss(uy, 0.255f, 0.009f)}) * 0.45f;
+      const float w_ms = gauss(uy, 0.695f, 0.012f);
+      const float w_st = std::max({gauss(uy, 0.520f, 0.009f), gauss(uy, 0.375f, 0.009f), gauss(uy, 0.255f, 0.009f)}) * 0.52f;
       if (w_ms > 0.08f) {
-        z -= 0.0010f * w_ms * std::max(0.0f, nz);
-        darken_ao(i, 0.34f * w_ms);
+        z -= 0.0012f * w_ms * std::max(0.0f, nz);
+        darken_ao(i, 0.42f * w_ms);
       } else if (w_st > 0.06f) {
-        z += 0.00035f * w_st * std::max(0.0f, nz);
-        darken_ao(i, 0.12f * w_st);
+        z += 0.00038f * w_st * std::max(0.0f, nz);
+        darken_ao(i, 0.16f * w_st);
+      }
+      // Subtle anatomical lower sternal-body wedge taper toward the xiphisternal junction (uy < 0.16)
+      if (uy < 0.16f) {
+        const float q = (0.16f - uy) / 0.16f;
+        x = st.mean.x + (x - st.mean.x) * (1.0f - 0.22f * q * q);
       }
       // 2. Sculpted bilateral lateral costal notch facets (Incisurae costales II..VI) along lateral sternal margins
       const float lat_w = std::pow(std::clamp(std::fabs(nx), 0.0f, 1.0f), 1.8f);
@@ -2873,17 +2908,17 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
       w_cart = std::max(wd, wp);
       pad_m = 0.00032f;
     } else if (is_talus) {
-      // Authentic anatomical Trochlea tali (posterior-superior ankle dome uz in [0.14..0.60]) + narrow
-      // anterior Talar Head navicular cap (uz > 0.84), keeping the cortical Collum tali (neck uz 0.62..0.82)
-      // 100% bare warm bone (eliminates "white shin-guard" artifact on the ankle neck)!
-      const float troch_z = smoothstepf(0.10f, 0.22f, uz) * smoothstepf(0.64f, 0.52f, uz);
-      const float wdome = smoothstepf(0.62f, 0.80f, uy) * smoothstepf(0.28f, 0.62f, ny) * troch_z;
-      const float wmall = smoothstepf(0.46f, 0.64f, uy) * smoothstepf(0.92f, 0.76f, uy)
-                        * smoothstepf(0.48f, 0.76f, std::fabs(nx)) * troch_z * 0.85f;
-      const float whead = smoothstepf(0.83f, 0.93f, uz) * smoothstepf(0.44f, 0.72f, nz)
-                        * smoothstepf(0.20f, 0.38f, uy) * smoothstepf(0.82f, 0.66f, uy);
+      // Authentic anatomical Trochlea tali (posterior-superior ankle dome uz in [0.14..0.52]) + narrow
+      // anterior Talar Head navicular cap (uz > 0.85), keeping the entire cortical Collum tali (neck uz 0.54..0.84)
+      // 100% bare warm bone!
+      const float troch_z = smoothstepf(0.10f, 0.20f, uz) * smoothstepf(0.56f, 0.44f, uz);
+      const float wdome = smoothstepf(0.66f, 0.82f, uy) * smoothstepf(0.32f, 0.66f, ny) * troch_z;
+      const float wmall = smoothstepf(0.48f, 0.66f, uy) * smoothstepf(0.92f, 0.76f, uy)
+                        * smoothstepf(0.50f, 0.78f, std::fabs(nx)) * troch_z * 0.85f;
+      const float whead = smoothstepf(0.84f, 0.94f, uz) * smoothstepf(0.48f, 0.74f, nz)
+                        * smoothstepf(0.20f, 0.38f, uy) * smoothstepf(0.80f, 0.64f, uy);
       w_cart = std::max({wdome, wmall, whead});
-      pad_m = 0.00038f;
+      pad_m = 0.00036f;
     } else if (is_calc) {
       // Superior posterior/middle subtalar articular facets
       w_cart = smoothstepf(0.68f, 0.86f, uy) * smoothstepf(0.32f, 0.68f, ny)
