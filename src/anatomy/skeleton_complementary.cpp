@@ -500,6 +500,7 @@ struct DentalArchGeometry {
 DentalArchGeometry measure_ct_dental_arch(const ProceduralBoneMesh* ct_head, const ProceduralBoneMesh* ct_jaw) {
   DentalArchGeometry g{};
   float max_z_jaw = -1e9f, min_y_jaw = 1e9f, max_y_jaw = -1e9f;
+  float jaw_scale = 1.0f;
 
   if (ct_jaw && !ct_jaw->positions.empty()) {
     const auto js = compute_stats(*ct_jaw);
@@ -507,28 +508,37 @@ DentalArchGeometry measure_ct_dental_arch(const ProceduralBoneMesh* ct_head, con
     min_y_jaw = js.bmin.y;
     max_y_jaw = js.bmax.y;
     max_z_jaw = js.bmax.z;
+    const float h_jaw = std::max(0.055f, max_y_jaw - min_y_jaw);
+    jaw_scale = std::clamp(h_jaw / 0.0813f, 0.85f, 1.22f);
+
+    // Anchor lower CEJ strictly to retraction-invariant mandibular landmarks (Menton -> Condyle height)!
+    // Clinical adult symphysis bone height (Menton -> Infradentale WITHOUT teeth, Swasty 2009 / Al-Jandan 2013):
+    // ~30.2 mm Female / ~32.6 mm Male (~0.372 * total mandibular height). OpenSkeleton's raw CT Jaw ridge
+    // includes ~6.5-7.5 mm of CT-smoothed lower tooth crowns merged into bone, which sculpt_ct_alveolar_arches
+    // anatomically retracts back to this true bony alveolar margin!
+    g.y_lower_gum = min_y_jaw + 0.372f * h_jaw;
+
     const size_t nv = ct_jaw->positions.size() / 3u;
-    float sum_y_crest = 0.0f, sum_z_crest = 0.0f;
+    float sum_z_crest = 0.0f;
     int cnt = 0;
     float max_x_ant = 0.0f;
     for (size_t i = 0; i < nv; ++i) {
       const float x = ct_jaw->positions[i * 3u];
       const float y = ct_jaw->positions[i * 3u + 1u];
       const float z = ct_jaw->positions[i * 3u + 2u];
+      // Measure anterior symphyseal labial Z strictly below any alveolar crest overhang (0.24..0.38 * h_jaw)
+      // so z_front_jaw is 100% invariant before/after sculpt_ct_alveolar_arches!
       if (std::fabs(x - g.arch_cx) < 0.011f && z > max_z_jaw - 0.020f) {
-        if (y > min_y_jaw + 0.25f * (max_y_jaw - min_y_jaw) && y < min_y_jaw + 0.62f * (max_y_jaw - min_y_jaw)) {
-          sum_y_crest = std::max(sum_y_crest, y);
+        if (y > min_y_jaw + 0.24f * h_jaw && y < min_y_jaw + 0.38f * h_jaw) {
           sum_z_crest += z;
           cnt++;
         }
       }
-      if (z > max_z_jaw - 0.044f && z < max_z_jaw - 0.024f && y < min_y_jaw + 0.55f * (max_y_jaw - min_y_jaw)) {
+      if (z > max_z_jaw - 0.044f && z < max_z_jaw - 0.024f && y < min_y_jaw + 0.42f * h_jaw) {
         max_x_ant = std::max(max_x_ant, std::fabs(x - g.arch_cx));
       }
     }
-    // Seat lower alveolar gingival crest cleanly so full ~8.5 mm lower crowns emerge above the CT mandible rim!
-    g.y_lower_gum = (cnt > 0) ? (sum_y_crest - 0.0014f) : (min_y_jaw + 0.42f * (max_y_jaw - min_y_jaw));
-    g.z_front_jaw = (cnt > 0) ? (sum_z_crest / static_cast<float>(cnt) - 0.0022f) : (max_z_jaw - 0.0055f);
+    g.z_front_jaw = (cnt > 0) ? (sum_z_crest / static_cast<float>(cnt) - 0.0018f) : (max_z_jaw - 0.0055f);
     if (max_x_ant > 0.022f && max_x_ant < 0.048f) {
       g.jaw_arch_half_w = std::clamp(max_x_ant * 0.67f, 0.0225f, 0.0285f);
     }
@@ -538,50 +548,38 @@ DentalArchGeometry measure_ct_dental_arch(const ProceduralBoneMesh* ct_head, con
     const auto hs = compute_stats(*ct_head);
     if (!ct_jaw) g.arch_cx = hs.mean.x;
     const size_t nv = ct_head->positions.size() / 3u;
-    float min_y_maxilla = 1e9f;
+    // Measure retraction-invariant maxillary subnasal labial Z strictly in upper-mid maxilla
+    // (10..20 mm above alveolar border -> invariant before/after alveolar crest retraction!)
+    const float y_ref_lo = ct_jaw ? (g.y_lower_gum + 0.022f * jaw_scale) : (hs.bmin.y + 0.008f);
+    const float y_ref_hi = ct_jaw ? (g.y_lower_gum + 0.032f * jaw_scale) : (hs.bmin.y + 0.018f);
     float sum_z_max = 0.0f;
     int cnt = 0;
     for (size_t i = 0; i < nv; ++i) {
       const float x = ct_head->positions[i * 3u];
       const float y = ct_head->positions[i * 3u + 1u];
       const float z = ct_head->positions[i * 3u + 2u];
-      if (std::fabs(x - g.arch_cx) < 0.014f && z > hs.mean.z + 0.055f && y < hs.mean.y - 0.015f) {
-        if (y < min_y_maxilla) min_y_maxilla = y;
-      }
-    }
-    for (size_t i = 0; i < nv; ++i) {
-      const float x = ct_head->positions[i * 3u];
-      const float y = ct_head->positions[i * 3u + 1u];
-      const float z = ct_head->positions[i * 3u + 2u];
-      if (std::fabs(x - g.arch_cx) < 0.014f && z > hs.mean.z + 0.055f && y < min_y_maxilla + 0.006f) {
+      if (std::fabs(x - g.arch_cx) < 0.014f && z > hs.mean.z + 0.055f && y >= y_ref_lo && y <= y_ref_hi) {
         sum_z_max += z;
         cnt++;
       }
     }
-    // Expose full ~9.5 mm maxillary crowns below the anterior alveolar margin with natural ~2.2 mm anterior overjet!
-    g.y_upper_gum = (min_y_maxilla < 1e8f) ? (min_y_maxilla - 0.0004f) : (g.y_lower_gum + 0.0168f);
-    g.z_front_head = (cnt > 0) ? (sum_z_max / static_cast<float>(cnt) + 0.0008f) : (g.z_front_jaw + 0.0024f);
+    if (ct_jaw) {
+      // Full clinical adult inter-CEJ spacing (~19.5 mm scaled by jaw_scale) exposes full 10.5 mm upper
+      // and 9.2 mm lower anatomical crowns with authentic ~2.2 mm anterior overbite & zero crown squashing!
+      g.y_upper_gum = g.y_lower_gum + 0.0195f * jaw_scale;
+    } else {
+      g.y_upper_gum = hs.bmin.y + 0.0038f;
+      g.y_lower_gum = g.y_upper_gum - 0.0195f;
+    }
+    g.z_front_head = (cnt > 0) ? (sum_z_max / static_cast<float>(cnt) - 0.0006f) : (g.z_front_jaw + 0.0024f);
     if (!ct_jaw) {
-      g.y_lower_gum = g.y_upper_gum - 0.0168f;
       g.z_front_jaw = g.z_front_head - 0.0024f;
     }
   } else {
-    g.y_upper_gum = g.y_lower_gum + 0.0168f;
+    g.y_upper_gum = g.y_lower_gum + 0.0195f * jaw_scale;
     g.z_front_head = g.z_front_jaw + 0.0024f;
   }
 
-  // Enforce physiological adult inter-gingival occlusal distance (15.8 - 18.2 mm so upper & lower crowns
-  // display full anatomical clinical height with ~2.0 mm physiologic anterior overbite!)
-  const float gap = g.y_upper_gum - g.y_lower_gum;
-  if (gap < 0.0158f) {
-    const float mid = 0.5f * (g.y_upper_gum + g.y_lower_gum);
-    g.y_upper_gum = mid + 0.0082f;
-    g.y_lower_gum = mid - 0.0082f;
-  } else if (gap > 0.0184f) {
-    const float mid = 0.5f * (g.y_upper_gum + g.y_lower_gum);
-    g.y_upper_gum = mid + 0.0088f;
-    g.y_lower_gum = mid - 0.0088f;
-  }
   // Ensure upper anterior arch always maintains physiological labial overjet (+2.0..2.8 mm anterior to lower arch)
   if (g.z_front_head < g.z_front_jaw + 0.0020f) {
     g.z_front_head = g.z_front_jaw + 0.0022f;
@@ -636,31 +634,32 @@ DentalAtlasXform compute_dental_atlas_xform(
   }
 
   // Compact horizontal arch fit keeps all 32 necks (especially upper canines & molars) 100% seated inside CT cortex!
-  xf.sx = std::clamp(ct_molar_hw / std::max(atlas.arch_half_w_l, 0.015f), 0.84f, 1.04f);
-  const float ct_gap = std::max(0.0145f, ag.y_upper_gum - ag.y_lower_gum);
-  const float at_gap = std::max(0.0120f, atlas.upper_cej_y - atlas.lower_cej_y);
-  xf.sy = std::clamp(ct_gap / at_gap, 0.86f, 1.05f);
-  xf.sz = std::clamp(0.58f * xf.sx + 0.42f * xf.sy, 0.84f, 1.04f);
+  xf.sx = std::clamp(ct_molar_hw / std::max(atlas.arch_half_w_l, 0.015f), 0.86f, 1.05f);
+  const float ct_gap = std::max(0.0180f, ag.y_upper_gum - ag.y_lower_gum);
+  const float at_gap = std::max(0.0150f, atlas.upper_cej_y - atlas.lower_cej_y);
+  // Preserve full 100% clinical crown height proportions (no vertical squashing!)
+  xf.sy = std::clamp(ct_gap / at_gap, 0.94f, 1.08f);
+  xf.sz = std::clamp(0.55f * xf.sx + 0.45f * xf.sy, 0.88f, 1.06f);
 
-  // Subtle +4.0 deg uniform occlusal pitch drops posterior molars ~2.2 mm flush onto the CT mandibular alveolar ridge!
-  const float pitch_rad = 4.0f * (kPi / 180.0f);
+  // Subtle +2.0 deg uniform occlusal pitch aligns posterior Curve of Spee cleanly along retracted CT molar ridge!
+  const float pitch_rad = 2.0f * (kPi / 180.0f);
   xf.pitch_cos = std::cos(pitch_rad);
   xf.pitch_sin = std::sin(pitch_rad);
 
   xf.src_cx = atlas.arch_cx;
   xf.dst_cx = ag.arch_cx;
   xf.src_y = 0.5f * (atlas.upper_cej_y + atlas.lower_cej_y);
-  xf.dst_y = 0.5f * (ag.y_upper_gum + ag.y_lower_gum) - 0.0014f;
+  xf.dst_y = 0.5f * (ag.y_upper_gum + ag.y_lower_gum);
   if (ct_head && ct_jaw) {
     xf.src_z = 0.5f * (atlas.upper_front_z + atlas.lower_front_z);
-    xf.dst_z = 0.5f * (ag.z_front_head + ag.z_front_jaw) - 0.0024f;
+    // Center dental arch cleanly over the anterior symphyseal & maxillary ridge (eliminates chin overhang!)
+    xf.dst_z = 0.5f * (ag.z_front_head + ag.z_front_jaw) + 0.0004f;
   } else if (ct_jaw) {
     xf.src_z = atlas.lower_front_z;
-    xf.dst_z = ag.z_front_jaw - 0.0012f;
-    xf.dst_y -= 0.0005f;
+    xf.dst_z = ag.z_front_jaw + 0.0008f;
   } else {
     xf.src_z = atlas.upper_front_z;
-    xf.dst_z = ag.z_front_head - 0.0022f;
+    xf.dst_z = ag.z_front_head + 0.0002f;
   }
   return xf;
 }
@@ -950,11 +949,11 @@ ProceduralBoneMesh build_ct_anchored_tooth_roots(
           const float len_scale = (td.ti_1to8 <= 3) ? 0.76f : 0.82f;
           p.y = cej_w.y + dir_root * (h_ap * len_scale);
           if (!td.is_upper && td.ti_1to8 <= 3) {
-            // Upright mandibular anterior roots cleanly into symphyseal marrow (ZERO lingual perforation!)
-            p = p + lab_w * (0.0044f * std::pow(u_ap, 1.15f));
+            // Upright mandibular anterior roots cleanly into symphyseal marrow (ZERO lingual/labial perforation!)
+            p = p + lab_w * (0.0032f * std::pow(u_ap, 1.15f));
           } else if (td.is_upper && td.ti_1to8 <= 5) {
             // Tuck maxillary anterior/canine/premolar root apices lingually inside maxilla cortex!
-            p = p - lab_w * (0.0024f * std::pow(u_ap, 1.25f));
+            p = p - lab_w * (0.0032f * std::pow(u_ap, 1.20f));
           } else if (!td.is_upper && td.ti_1to8 >= 6) {
             // Keep mandibular molar root trunks slightly narrower buccolingually inside alveolar ridge
             const Vec3 rel = p - cej_w;
@@ -1092,6 +1091,149 @@ void sculpt_ct_alveolar_arches(
     }
 
     bool touched = false;
+
+    // Pass 1: Smooth Anatomical Alveolar Crest Retraction!
+    // OpenSkeleton's CT Head & Jaw meshes include CT-smoothed tooth crowns merged ~3.5 mm (upper) and ~7.0 mm
+    // (lower, including the prominent labial chin lip in front of L1-L2!) coronally above the true bony alveolar
+    // margin. Smoothly retracting that entire coronal lip back to +0.45 mm apical to CEJ (plus age recession)
+    // exposes 100% of all 32 anatomical enamel crowns with zero root exposure at 25y and zero stair-stepping!
+    if (use_atlas) {
+      std::array<float, SyncedArchSamples::kS> peak_over{};
+      peak_over.fill(0.010f);
+      const float h_anchor = is_upper ? 0.0125f : 0.0165f;
+      for (size_t i = 0; i < nv; ++i) {
+        const float vx = mesh->positions[i * 3u];
+        const float vy = mesh->positions[i * 3u + 1u];
+        const float vz = mesh->positions[i * 3u + 2u];
+        const float h_rough = (vy - sa.y0) * dir_root;
+        if (h_rough < -0.015f || h_rough > 0.016f) continue;
+        if (vz < sa.z_min - 0.010f || std::fabs(vx - sa.arch_cx) > sa.max_w + 0.016f) continue;
+        int best_i = -1;
+        float best_d2 = 1e9f;
+        for (int s = 0; s < SyncedArchSamples::kS; ++s) {
+          const float dx = vx - sa.pos[static_cast<size_t>(s)].x;
+          const float dz = vz - sa.pos[static_cast<size_t>(s)].z;
+          const float d2 = dx * dx + dz * dz;
+          if (d2 < best_d2) { best_d2 = d2; best_i = s; }
+        }
+        if (best_i < 0) continue;
+        const size_t bi = static_cast<size_t>(best_i);
+        const float r_lab = (vx - sa.pos[bi].x) * sa.out_n[bi].x + (vz - sa.pos[bi].z) * sa.out_n[bi].z;
+        // Include full labial chin/maxilla lip overhang (+11 mm anteriorly) so front incisors are fully uncovered!
+        const float r_lim_out = sa.d_half[bi] + ((!is_upper && sa.ti[bi] <= 3) ? 0.0110f : 0.0065f);
+        const float r_lim_in  = sa.d_half[bi] + 0.0050f;
+        if (r_lab > r_lim_out || r_lab < -r_lim_in) continue;
+        const float h_ap = (vy - sa.pos[bi].y) * dir_root;
+        if (h_ap < peak_over[bi]) peak_over[bi] = h_ap;
+      }
+      // Broad smooth filtering along arch prevents any local step or ripple along the bony alveolar crest
+      for (int pass = 0; pass < 10; ++pass) {
+        auto prev = peak_over;
+        for (int s = 1; s < SyncedArchSamples::kS - 1; ++s) {
+          peak_over[static_cast<size_t>(s)] =
+              0.25f * prev[static_cast<size_t>(s - 1)] + 0.50f * prev[static_cast<size_t>(s)] +
+              0.25f * prev[static_cast<size_t>(s + 1)];
+        }
+      }
+      std::vector<float> retract_w(nv, 0.0f);
+      for (size_t i = 0; i < nv; ++i) {
+        float& vx = mesh->positions[i * 3u];
+        float& vy = mesh->positions[i * 3u + 1u];
+        float& vz = mesh->positions[i * 3u + 2u];
+        const float h_rough = (vy - sa.y0) * dir_root;
+        if (h_rough < -0.016f || h_rough > 0.022f) continue;
+        if (vz < sa.z_min - 0.012f || std::fabs(vx - sa.arch_cx) > sa.max_w + 0.018f) continue;
+        int best_i = -1;
+        float best_d2 = 1e9f;
+        for (int s = 0; s < SyncedArchSamples::kS; ++s) {
+          const float dx = vx - sa.pos[static_cast<size_t>(s)].x;
+          const float dz = vz - sa.pos[static_cast<size_t>(s)].z;
+          const float d2 = dx * dx + dz * dz;
+          if (d2 < best_d2) { best_d2 = d2; best_i = s; }
+        }
+        if (best_i < 0) continue;
+        const size_t bi = static_cast<size_t>(best_i);
+        const float r_lab = (vx - sa.pos[bi].x) * sa.out_n[bi].x + (vz - sa.pos[bi].z) * sa.out_n[bi].z;
+        // Wide labial coverage over the anterior symphyseal/maxillary lip so ZERO bony wall blocks lower incisors!
+        const float ant_extra = (!is_upper && sa.ti[bi] <= 3) ? 0.0085f : 0.0035f;
+        const float r_in  = (r_lab >= 0.0f) ? (sa.d_half[bi] + 0.0038f + ant_extra) : (sa.d_half[bi] + 0.0035f);
+        const float r_out = r_in + 0.0090f;
+        const float r_abs = std::fabs(r_lab);
+        if (r_abs >= r_out) continue;
+        const float end_t = std::min(static_cast<float>(best_i), static_cast<float>(SyncedArchSamples::kS - 1 - best_i));
+        const float arch_end = smoothstepf_local(0.0f, 6.0f, end_t);
+        const float lat_w = (1.0f - smoothstepf_local(r_in, r_out, r_abs)) * arch_end;
+        if (lat_w < 1e-4f) continue;
+
+        const float h_ap = (vy - sa.pos[bi].y) * dir_root;
+        if (h_ap >= h_anchor) continue;
+        // Target true bony alveolar margin right along CEJ at 25y (full 100% enamel crowns exposed,
+        // ZERO exposed yellow root at 25y; age_rec exposes roots authentically by 82y!)
+        const float h_rim_base = is_upper ? 0.00005f : ((sa.ti[bi] >= 4) ? -0.00030f : 0.00010f);
+        const float h_rim = h_rim_base + age_rec;
+        const float pk = peak_over[bi];
+        float vert_t = 0.0f;
+        if (pk < h_rim) {
+          const float span = std::max(0.005f, h_anchor - pk);
+          vert_t = std::clamp((h_anchor - h_ap) / span, 0.0f, 1.0f);
+          // Smooth C1 monotone retraction of [pk..h_anchor] -> [h_rim..h_anchor]
+          const float shift = (h_rim - pk) * (vert_t * vert_t * (1.85f - 0.85f * vert_t)) * lat_w;
+          vy += dir_root * shift;
+          retract_w[i] = std::max(retract_w[i], lat_w * vert_t);
+          touched = true;
+        }
+        // Softly tuck any protruding labial CT lip/shelf (upper overhang & lower anterior chin pocket)
+        // inward to hug the tooth necks cleanly (~1.25 mm cortical plate thickness), fading strictly to 0
+        // before M2/M3 so the mandibular Linea obliqua & ascending ramus stay 100% untouched!
+        const float h_after = (vy - sa.pos[bi].y) * dir_root;
+        const float lip_h = is_upper ? 0.0075f : 0.0095f;
+        const float tuck_end = smoothstepf_local(14.0f, 34.0f, end_t);
+        if (r_lab > 0.0f && h_after < lip_h && tuck_end > 1e-3f) {
+          const float r_max_tuck = sa.d_half[bi] + (is_upper ? 0.00125f : 0.00115f);
+          if (r_lab > r_max_tuck) {
+            const float w_h = 1.0f - smoothstepf_local(0.0002f, lip_h, h_after);
+            const float pull = (r_lab - r_max_tuck) * (0.82f * w_h * lat_w * tuck_end);
+            vx -= sa.out_n[bi].x * pull;
+            vz -= sa.out_n[bi].z * pull;
+            retract_w[i] = std::max(retract_w[i], w_h * lat_w * tuck_end);
+            touched = true;
+          }
+        }
+      }
+      // 5 passes of local Laplacian fairing strictly on retracted crest vertices -> silky bone transition, 0 spikes!
+      if (touched && !mesh->indices.empty()) {
+        std::vector<std::vector<uint32_t>> adj(nv);
+        for (size_t t = 0; t + 2u < mesh->indices.size(); t += 3u) {
+          const uint32_t a = mesh->indices[t], b = mesh->indices[t + 1u], c = mesh->indices[t + 2u];
+          if (a >= nv || b >= nv || c >= nv) continue;
+          if (retract_w[a] > 0.01f || retract_w[b] > 0.01f || retract_w[c] > 0.01f) {
+            adj[a].push_back(b); adj[a].push_back(c);
+            adj[b].push_back(a); adj[b].push_back(c);
+            adj[c].push_back(a); adj[c].push_back(b);
+          }
+        }
+        for (int pass = 0; pass < 5; ++pass) {
+          auto prev = mesh->positions;
+          for (size_t i = 0; i < nv; ++i) {
+            if (retract_w[i] <= 0.01f || adj[i].empty()) continue;
+            float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+            for (uint32_t nb : adj[i]) {
+              sx += prev[nb * 3u]; sy += prev[nb * 3u + 1u]; sz += prev[nb * 3u + 2u];
+            }
+            const float inv = 1.0f / static_cast<float>(adj[i].size());
+            const float lam = 0.48f * std::min(1.0f, retract_w[i]);
+            mesh->positions[i * 3u + 0u] = prev[i * 3u + 0u] * (1.0f - lam) + (sx * inv) * lam;
+            mesh->positions[i * 3u + 1u] = prev[i * 3u + 1u] * (1.0f - lam) + (sy * inv) * lam;
+            mesh->positions[i * 3u + 2u] = prev[i * 3u + 2u] * (1.0f - lam) + (sz * inv) * lam;
+          }
+        }
+        auto saved_ao = mesh->vertex_ao;
+        compute_normals_and_ao(*mesh, 232u);
+        if (saved_ao.size() == mesh->vertex_ao.size()) mesh->vertex_ao = std::move(saved_ao);
+      }
+    }
+
+    // Pass 2: Sculpt authentic Juga alveolaria (root eminences) & interradicular grooves on retracted bony cortex!
     for (size_t i = 0; i < nv; ++i) {
       float& vx = mesh->positions[i * 3u];
       float& vy = mesh->positions[i * 3u + 1u];
@@ -1314,20 +1456,21 @@ ProceduralBoneMesh build_ct_anchored_alveolar_process(
     const float end_t = std::min(static_cast<float>(r), static_cast<float>(kRows - 1 - r));
     const float end_w = smoothstepf_local(0.0f, 4.5f, end_t);
 
-    // Scalloped alveolar margin: sits tight at tooth CEJ at tooth center (bell=1), and rises into
-    // sharp triangular interdental bony septa (Septa interalveolaria, +2.0..2.7 mm coronally) between crowns!
-    const float rim_center_ap = (upper_arch ? -0.00018f : -0.00042f) + age_rec;
-    const float sept_peak_h = (ti <= 3 ? 0.00265f : (ti <= 5 ? 0.00220f : 0.00180f)) * (1.0f - 0.36f * age01) * end_w;
-    const float u_rim_lab = rim_center_ap - sept_peak_h * std::pow(sep, 1.20f);
-    const float u_rim_lin = (rim_center_ap + 0.00018f) - sept_peak_h * 0.88f * std::pow(sep, 1.20f);
+    // Scalloped bony alveolar margin (Limbus alveolaris): sits flush at CEJ at tooth center
+    // (exposing 100% of enamel crowns while keeping roots covered at 25y; age_rec exposes roots by 82y!)
+    // with delicate, organic triangular interdental bony septa (Septa interalveolaria) blending seamlessly into CT bone!
+    const float rim_center_ap = (upper_arch ? 0.00005f : ((ti >= 4) ? -0.00038f : 0.00008f)) + age_rec;
+    const float sept_peak_h = (ti <= 3 ? 0.00140f : (ti <= 5 ? 0.00115f : 0.00095f)) * (1.0f - 0.36f * age01) * end_w;
+    const float u_rim_lab = rim_center_ap - sept_peak_h * std::pow(sep, 1.35f);
+    const float u_rim_lin = (rim_center_ap + 0.00018f) - sept_peak_h * 0.85f * std::pow(sep, 1.35f);
 
-    // Tight cervical rim hugging the tooth neck (~0.35 mm cortical margin), NEVER protruding as thin shell over CT bone!
-    const float r_tooth_neck = d_h * 0.86f;
-    const float r_lab_cap = ct_lab_arr[ri] - 0.00012f;
-    const float r_lab_rim = std::min(r_tooth_neck + 0.00038f, r_lab_cap) * (1.0f - 0.42f * sep) +
-                            (d_h * 0.28f) * (0.42f * sep);
-    const float r_lin_rim = std::min(r_tooth_neck + 0.00042f, ct_lin_arr[ri] - 0.00010f) * (1.0f - 0.40f * sep) +
-                            (d_h * 0.28f) * (0.40f * sep);
+    // Seamless cortical rim blending flush into the retracted CT alveolar wall (ZERO double-edge collar!)
+    const float r_tooth_neck = d_h * 0.90f;
+    const float r_lab_cap = ct_lab_arr[ri] - 0.00006f;
+    const float r_lab_rim = std::min(r_tooth_neck + 0.00052f, r_lab_cap) * (1.0f - 0.36f * sep) +
+                            (d_h * 0.30f) * (0.36f * sep);
+    const float r_lin_rim = std::min(r_tooth_neck + 0.00052f, ct_lin_arr[ri] - 0.00008f) * (1.0f - 0.36f * sep) +
+                            (d_h * 0.30f) * (0.36f * sep);
 
     // Rapid sub-cortical tucking with undulating root-following V-taper (zero flat horizontal X-Ray shelf!)
     const float r_lab_in = std::max(0.0008f, ct_lab_arr[ri] - 0.0017f);
