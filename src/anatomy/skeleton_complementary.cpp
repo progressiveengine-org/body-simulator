@@ -3505,28 +3505,69 @@ ProceduralBoneMesh build_ct_anchored_thumb_sesamoids(
     if (cnt >= 4) mc_head = sum * (1.0f / static_cast<float>(cnt));
   }
   const Vec3 axis = normalize(sp.mean - sm.mean);
-  const Vec3 mcp = mc_head * 0.80f + Vec3{sp.mean.x, sp.bmax.y, sp.mean.z} * 0.20f;
-  Vec3 palmar = normalize(Vec3{0.0f, 0.0f, 1.0f} - axis * dot(Vec3{0.0f, 0.0f, 1.0f}, axis));
-  const Vec3 radio_ulnar = normalize(cross(axis, palmar));
+  // Pronated palmar vector of the 1st metacarpal head (primarily anterior +Z with gentle medial tilt
+  // so radial & ulnar sesamoids nest cleanly on MCP1 without colliding with HandMeta2!)
+  const float med_s = left_side ? -1.0f : 1.0f;
+  const Vec3 palm_ref = normalize(Vec3{med_s * 0.32f, 0.0f, 0.95f});
+  const Vec3 palmar = normalize(palm_ref - axis * dot(palm_ref, axis));
+  // Strictly right-handed orthonormal basis [radio_ulnar, palmar, axis] (det = +1 -> outward normals!)
+  const Vec3 radio_ulnar = normalize(cross(palmar, axis));
+
+  // Measure actual palmar-most cortical surface of HandMeta1 distal head so both radial & ulnar
+  // sesamoids seat snugly on the palmar MCP1 condylar grooves (ZERO burial & ZERO collision with MC2!)
+  const Vec3 mcp = mc_head * 0.72f + Vec3{sp.mean.x, sp.bmax.y, sp.mean.z} * 0.28f;
+  float max_palm_proj = 0.0046f;
+  {
+    const float y_cut = sm.bmin.y + 0.24f * std::max(1e-4f, sm.bmax.y - sm.bmin.y);
+    const size_t mnv = it_mc->second->positions.size() / 3u;
+    for (size_t i = 0; i < mnv; ++i) {
+      if (it_mc->second->positions[i * 3u + 1u] <= y_cut) {
+        const Vec3 p{it_mc->second->positions[i * 3u],
+                     it_mc->second->positions[i * 3u + 1u],
+                     it_mc->second->positions[i * 3u + 2u]};
+        max_palm_proj = std::max(max_palm_proj, dot(p - mcp, palmar));
+      }
+    }
+  }
 
   for (float pair_s : {-1.0f, 1.0f}) {
-    const Vec3 sc = mcp + palmar * 0.0052f + radio_ulnar * (pair_s * 0.0029f) + axis * (-0.0008f);
-    constexpr int kRows = 7, kCols = 12;
+    const float rx = 0.0019f, ry = 0.0025f, rz = 0.0015f;
+    // Seat snugly +0.20 mm outside palmar MC1 condylar grooves (radial & ulnar sesamoids!)
+    const Vec3 sc = mcp + palmar * (max_palm_proj + rz * 0.78f + 0.00020f)
+                        + radio_ulnar * (pair_s * 0.0027f)
+                        + axis * (-0.0004f);
+    constexpr int kRows = 9, kCols = 14;
     std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
-    const float rx = 0.0018f, ry = 0.0025f, rz = 0.0016f;
     for (int r = 0; r < kRows; ++r) {
       const float phi = -0.5f * kPi + kPi * (static_cast<float>(r) / static_cast<float>(kRows - 1));
-      const float cp = std::max(0.08f, std::cos(phi));
+      const float cp = std::max(0.06f, std::cos(phi));
       const float sp_a = std::sin(phi);
       for (int c = 0; c < kCols; ++c) {
         const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(kCols);
+        // Slightly flattened dorsal facet gliding on MC1 condylar groove, rounded palmar dome
+        const float z_scale = (std::sin(th) < 0.0f) ? 0.74f : 1.04f;
         grid[static_cast<size_t>(r * kCols + c)] =
             sc + radio_ulnar * (std::cos(th) * cp * rx)
-               + palmar * (std::sin(th) * cp * rz)
+               + palmar * (std::sin(th) * cp * rz * z_scale)
                + axis * (sp_a * ry);
       }
     }
+    const size_t idx_start = out.indices.size();
     append_grid_surface(out, kRows, kCols, true, true, grid);
+    // Guarantee strictly positive signed volume (outward normals — never inverted craters!)
+    double vol6 = 0.0;
+    for (size_t t = idx_start; t + 2 < out.indices.size(); t += 3u) {
+      const uint32_t i0 = out.indices[t], i1 = out.indices[t + 1u], i2 = out.indices[t + 2u];
+      const Vec3 a{out.positions[i0 * 3u] - sc.x, out.positions[i0 * 3u + 1u] - sc.y, out.positions[i0 * 3u + 2u] - sc.z};
+      const Vec3 b{out.positions[i1 * 3u] - sc.x, out.positions[i1 * 3u + 1u] - sc.y, out.positions[i1 * 3u + 2u] - sc.z};
+      const Vec3 c{out.positions[i2 * 3u] - sc.x, out.positions[i2 * 3u + 1u] - sc.y, out.positions[i2 * 3u + 2u] - sc.z};
+      vol6 += static_cast<double>(dot(a, cross(b, c)));
+    }
+    if (vol6 < 0.0) {
+      for (size_t t = idx_start; t + 2 < out.indices.size(); t += 3u) {
+        std::swap(out.indices[t + 1u], out.indices[t + 2u]);
+      }
+    }
   }
   compute_normals_and_ao(out, 224u);
   return out;
@@ -4794,17 +4835,17 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
       w_cart = std::max(wd, wp);
       pad_m = 0.00032f;
     } else if (is_talus) {
-      // Authentic anatomical Trochlea tali (posterior-superior ankle dome uz in [0.14..0.52]) + narrow
-      // anterior Talar Head navicular cap (uz > 0.85), keeping the entire cortical Collum tali (neck uz 0.54..0.84)
+      // Authentic anatomical Trochlea tali (posterior-superior ankle dome uz in [0.12..0.48]) + narrow
+      // anterior Talar Head navicular cap (uz > 0.87), keeping the entire cortical Collum tali (neck uz 0.50..0.86)
       // 100% bare warm bone!
-      const float troch_z = smoothstepf(0.10f, 0.20f, uz) * smoothstepf(0.56f, 0.44f, uz);
-      const float wdome = smoothstepf(0.66f, 0.82f, uy) * smoothstepf(0.32f, 0.66f, ny) * troch_z;
-      const float wmall = smoothstepf(0.48f, 0.66f, uy) * smoothstepf(0.92f, 0.76f, uy)
-                        * smoothstepf(0.50f, 0.78f, std::fabs(nx)) * troch_z * 0.85f;
-      const float whead = smoothstepf(0.84f, 0.94f, uz) * smoothstepf(0.48f, 0.74f, nz)
-                        * smoothstepf(0.20f, 0.38f, uy) * smoothstepf(0.80f, 0.64f, uy);
+      const float troch_z = smoothstepf(0.10f, 0.20f, uz) * smoothstepf(0.50f, 0.38f, uz);
+      const float wdome = smoothstepf(0.68f, 0.84f, uy) * smoothstepf(0.36f, 0.70f, ny) * troch_z;
+      const float wmall = smoothstepf(0.50f, 0.68f, uy) * smoothstepf(0.92f, 0.76f, uy)
+                        * smoothstepf(0.52f, 0.80f, std::fabs(nx)) * troch_z * 0.85f;
+      const float whead = smoothstepf(0.87f, 0.96f, uz) * smoothstepf(0.50f, 0.76f, nz)
+                        * smoothstepf(0.22f, 0.40f, uy) * smoothstepf(0.78f, 0.62f, uy);
       w_cart = std::max({wdome, wmall, whead});
-      pad_m = 0.00036f;
+      pad_m = 0.00032f;
     } else if (is_calc) {
       // Superior posterior/middle subtalar articular facets
       w_cart = smoothstepf(0.68f, 0.86f, uy) * smoothstepf(0.32f, 0.68f, ny)
@@ -4906,13 +4947,16 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
       w_cart = smoothstepf(0.90f, 0.97f, uy) * smoothstepf(0.36f, 0.14f, uz) * smoothstepf(0.15f, 0.50f, ny);
       pad_m = 0.00032f;
     } else if (is_hand_mc) {
-      // Distal Metacarpal heads (MCP synovial joint caps)
-      w_cart = smoothstepf(0.16f, 0.05f, uy) * smoothstepf(0.10f, -0.35f, ny);
-      pad_m = 0.00024f;
+      // Distal Metacarpal heads (MCP synovial caps: deeper palmarly than dorsally, zero harsh dorsal stripe!)
+      const float dorsal_tuck = smoothstepf(0.105f, 0.035f, uy) * smoothstepf(-0.18f, -0.58f, ny);
+      const float palmar_wrap = smoothstepf(0.155f, 0.055f, uy) * smoothstepf(0.22f, 0.65f, nz)
+                              * smoothstepf(0.20f, -0.30f, ny);
+      w_cart = std::max(dorsal_tuck, palmar_wrap) * 0.86f;
+      pad_m = 0.00020f;
     } else if (is_foot_mt) {
       // Distal Metatarsal heads (strictly confined to anterior MTP articular dome -> zero dorsal shaft bleed!)
-      w_cart = smoothstepf(0.89f, 0.96f, uz) * smoothstepf(0.36f, 0.72f, nz) * smoothstepf(0.62f, 0.24f, ny);
-      pad_m = 0.00022f;
+      w_cart = smoothstepf(0.90f, 0.97f, uz) * smoothstepf(0.42f, 0.76f, nz) * smoothstepf(0.58f, 0.20f, ny) * 0.84f;
+      pad_m = 0.00018f;
     } else if (is_triquetrum) {
       // Three synovial facets of Os triquetrum: palmar Pisiform oval, radial Lunate face, distolateral Hamate face,
       // keeping the entire dorsal ligamentous crest (Crista triquetri, nz < -0.25) 100% bare warm cortical bone!
@@ -4952,15 +4996,24 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
     } else if (is_phalanx) {
       // Distal interphalangeal trochlear condyles (PIP/DIP synovial caps, zero dorsal shaft bleed!)
       const bool is_foot_p = (n.rfind("Foot", 0) == 0);
-      w_cart = is_foot_p ? (smoothstepf(0.88f, 0.96f, uz) * smoothstepf(0.38f, 0.74f, nz) * smoothstepf(0.65f, 0.25f, ny) * 0.78f)
-                         : (smoothstepf(0.14f, 0.04f, uy) * smoothstepf(-0.08f, -0.52f, ny) * 0.78f);
-      pad_m = 0.00018f;
+      w_cart = is_foot_p ? (smoothstepf(0.90f, 0.97f, uz) * smoothstepf(0.44f, 0.78f, nz) * smoothstepf(0.58f, 0.20f, ny) * 0.76f)
+                         : (smoothstepf(0.11f, 0.03f, uy) * smoothstepf(-0.22f, -0.62f, ny) * 0.76f);
+      pad_m = 0.00014f;
     } else if (is_dist_phalanx) {
-      // Proximal bicondylar DIP/IP joint articular base ONLY (strictly zero bleed onto dorsal nail-bed plate or ungual tuft!)
+      // Strictly inside the concave proximal bicondylar DIP/IP articular socket ONLY!
+      // Tight proximal normal threshold guarantees ZERO bright white mushroom collar on outer dorsal/palmar rim!
       const bool is_foot_d = (n.rfind("Foot", 0) == 0);
-      w_cart = is_foot_d ? (smoothstepf(0.18f, 0.05f, uz) * smoothstepf(-0.30f, -0.68f, nz) * 0.80f)
-                         : (smoothstepf(0.82f, 0.95f, uy) * smoothstepf(0.30f, 0.68f, ny) * 0.80f);
-      pad_m = 0.00012f;
+      const bool is_thumb_d = (n.rfind("HandDistP1", 0) == 0);
+      if (is_foot_d) {
+        w_cart = smoothstepf(0.11f, 0.03f, uz) * smoothstepf(-0.56f, -0.84f, nz) * 0.78f;
+      } else if (is_thumb_d) {
+        // Thumb proximal socket faces superomedially toward HandProxP1 along (~+side*0.52, +0.85, -0.05)
+        const float n_prox = (-side * 0.52f) * nx + 0.85f * ny - 0.05f * nz;
+        w_cart = smoothstepf(0.86f, 0.95f, uy) * smoothstepf(0.58f, 0.86f, n_prox) * 0.78f;
+      } else {
+        w_cart = smoothstepf(0.88f, 0.96f, uy) * smoothstepf(0.58f, 0.86f, ny) * 0.78f;
+      }
+      pad_m = 0.00008f;
     }
 
     if (w_cart > 0.01f) {
