@@ -1234,18 +1234,87 @@ FemurMicroAuditReport audit_femur_trabecular_specimen(
 
 void append_cervical_micro_neurovascular(ProceduralSkeleton& skel, const BodyGenome& genome) {
   (void)genome;
-  // Collect C1..C7 bboxes from the isolated cervical spine
+  // Collect C1..C7 actual CT meshes & bboxes from the isolated cervical spine
+  std::array<const ProceduralBoneMesh*, 7> cm{};
   std::array<BBox, 7> cb{};
   for (int i = 0; i < 7; ++i) {
     const std::string nm = "C" + std::to_string(i + 1);
     for (const auto& p : skel.parts) {
-      if (p.name == nm) { cb[static_cast<size_t>(i)] = mesh_bbox(p); break; }
+      if (p.name == nm) {
+        cm[static_cast<size_t>(i)] = &p;
+        cb[static_cast<size_t>(i)] = mesh_bbox(p);
+        break;
+      }
     }
   }
   if (!cb[0].valid || !cb[5].valid) return;
 
+  // Chaikin spline smoother for organic vascular & neural trajectories
+  auto chaikin = [](std::vector<Vec3>& pts, std::vector<float>& rads, int iters) {
+    for (int it = 0; it < iters && pts.size() >= 3u; ++it) {
+      std::vector<Vec3> np;
+      std::vector<float> nr;
+      np.reserve(pts.size() * 2u);
+      nr.reserve(rads.size() * 2u);
+      np.push_back(pts.front());
+      nr.push_back(rads.front());
+      for (size_t i = 0; i + 1 < pts.size(); ++i) {
+        np.push_back(pts[i] * 0.75f + pts[i + 1u] * 0.25f);
+        nr.push_back(rads[i] * 0.75f + rads[i + 1u] * 0.25f);
+        np.push_back(pts[i] * 0.25f + pts[i + 1u] * 0.75f);
+        nr.push_back(rads[i] * 0.25f + rads[i + 1u] * 0.75f);
+      }
+      np.push_back(pts.back());
+      nr.push_back(rads.back());
+      pts = std::move(np);
+      rads = std::move(nr);
+    }
+  };
+
+  // Measure actual open vertebral canal Z center and bilateral Foramen Transversarium centers from CT meshes!
+  std::array<float, 7> canal_z{};
+  std::array<float, 7> ft_x_abs{};
+  std::array<float, 7> ft_z{};
+  float c1_arch_top_y = cb[0].mx.y;
+  for (int i = 0; i < 7; ++i) {
+    if (!cb[static_cast<size_t>(i)].valid || !cm[static_cast<size_t>(i)]) continue;
+    const auto& b = cb[static_cast<size_t>(i)];
+    const auto& m = *cm[static_cast<size_t>(i)];
+    const float hw = 0.5f * (b.mx.x - b.mn.x);
+    const float sz = b.mx.z - b.mn.z;
+    // Open vertebral foramen sits between posterior vertebral body (~65% Z) and anterior lamina (~32% Z)
+    canal_z[static_cast<size_t>(i)] = b.mn.z + ((i == 0) ? 0.46f : 0.48f) * sz;
+
+    // Measure lateral transverse-process compartment to locate bilateral Foramina Transversaria accurately!
+    double sum_x = 0.0, sum_z = 0.0;
+    int cnt = 0;
+    const float x_lo = (i == 0) ? 0.56f * hw : 0.50f * hw;
+    const float x_hi = (i == 0) ? 0.80f * hw : 0.76f * hw;
+    const size_t nv = m.positions.size() / 3u;
+    for (size_t v = 0; v < nv; ++v) {
+      const float ax = std::fabs(m.positions[v * 3u] - b.ctr.x);
+      const float y = m.positions[v * 3u + 1u];
+      const float z = m.positions[v * 3u + 2u];
+      if (ax >= x_lo && ax <= x_hi) {
+        sum_x += static_cast<double>(ax);
+        sum_z += static_cast<double>(z);
+        ++cnt;
+      }
+      if (i == 0 && ax >= 0.22f * hw && ax <= 0.52f * hw && z < b.ctr.z) {
+        c1_arch_top_y = std::max(c1_arch_top_y, y);
+      }
+    }
+    if (cnt >= 8) {
+      ft_x_abs[static_cast<size_t>(i)] = static_cast<float>(sum_x / static_cast<double>(cnt));
+      ft_z[static_cast<size_t>(i)] = static_cast<float>(sum_z / static_cast<double>(cnt));
+    } else {
+      ft_x_abs[static_cast<size_t>(i)] = hw * ((i == 0) ? 0.68f : 0.60f);
+      ft_z[static_cast<size_t>(i)] = b.ctr.z + ((i == 0) ? 0.002f : 0.004f);
+    }
+  }
+
   // 1. Bilateral Vertebral Arteries (`A. vertebralis`) ascending cleanly through C6->C1 `Foramina transversaria`
-  //    and looping posteromedially over the posterior arch of C1 (`Sulcus arteriae vertebralis`)!
+  //    and looping smoothly posteromedially ABOVE the C1 posterior arch (`Sulcus arteriae vertebralis`) -> ZERO C1/C2 bone clip!
   ProceduralBoneMesh va;
   va.fma_id = "FMA:3956";
   va.name = "Cervical_VertebralArteries_ForaminaTransversaria";
@@ -1258,53 +1327,176 @@ void append_cervical_micro_neurovascular(ProceduralSkeleton& skel, const BodyGen
   nerves.material = BoneMaterialKind::NeuralCanal;
   nerves.hounsfield_units = 52.0f;
 
+  // 2. Organic Elliptical Cervical Spinal Cord (`Intumescentia cervicalis` C4-C6 enlargement + median sulci!)
   std::vector<Vec3> cord_pts;
-  std::vector<float> cord_r;
+  std::vector<float> cord_rx;
+  std::vector<float> cord_rz;
+  // Extend gracefully 6 mm below C7 and 7 mm above C1 into medulla transition
+  if (cb[6].valid) {
+    cord_pts.push_back({cb[6].ctr.x, cb[6].mn.y - 0.005f, canal_z[6]});
+    cord_rx.push_back(0.0058f); cord_rz.push_back(0.0044f);
+  }
   for (int i = 6; i >= 0; --i) {
     if (!cb[static_cast<size_t>(i)].valid) continue;
     const auto& b = cb[static_cast<size_t>(i)];
-    // Spinal cord center inside vertebral foramen (just posterior to vertebral body center)
-    cord_pts.push_back({b.ctr.x, b.ctr.y, b.ctr.z - 0.002f});
-    cord_r.push_back(0.0056f);
+    cord_pts.push_back({b.ctr.x, b.ctr.y, canal_z[static_cast<size_t>(i)]});
+    // Authentic Cervical Enlargement (Intumescentia cervicalis) peaking over C4-C6 (indices 3..5)
+    const float enl = (i >= 3 && i <= 5) ? 1.14f : ((i == 2 || i == 6) ? 1.06f : 0.96f);
+    cord_rx.push_back(0.0061f * enl);
+    cord_rz.push_back(0.0046f * (0.96f + 0.04f * enl));
   }
-  if (cord_pts.size() >= 2u) append_tube(nerves, cord_pts, cord_r, 12, 232u, true);
+  if (cb[0].valid) {
+    cord_pts.push_back({cb[0].ctr.x, cb[0].mx.y + 0.007f, canal_z[0] + 0.001f});
+    cord_rx.push_back(0.0058f); cord_rz.push_back(0.0047f);
+  }
+  if (cord_pts.size() >= 3u) {
+    // Chaikin smooth center & bilateral elliptical radii
+    for (int it = 0; it < 3; ++it) {
+      std::vector<Vec3> np;
+      std::vector<float> nrx, nrz;
+      np.push_back(cord_pts.front()); nrx.push_back(cord_rx.front()); nrz.push_back(cord_rz.front());
+      for (size_t i = 0; i + 1 < cord_pts.size(); ++i) {
+        np.push_back(cord_pts[i] * 0.75f + cord_pts[i + 1u] * 0.25f);
+        nrx.push_back(cord_rx[i] * 0.75f + cord_rx[i + 1u] * 0.25f);
+        nrz.push_back(cord_rz[i] * 0.75f + cord_rz[i + 1u] * 0.25f);
+        np.push_back(cord_pts[i] * 0.25f + cord_pts[i + 1u] * 0.75f);
+        nrx.push_back(cord_rx[i] * 0.25f + cord_rx[i + 1u] * 0.75f);
+        nrz.push_back(cord_rz[i] * 0.25f + cord_rz[i + 1u] * 0.75f);
+      }
+      np.push_back(cord_pts.back()); nrx.push_back(cord_rx.back()); nrz.push_back(cord_rz.back());
+      cord_pts = std::move(np); cord_rx = std::move(nrx); cord_rz = std::move(nrz);
+    }
+    // Emit elliptical spinal cord with anterior median fissure (sin=-1 -> +Z) & posterior median sulcus (-Z)!
+    constexpr int kSegs = 20;
+    const uint32_t base_v = static_cast<uint32_t>(nerves.positions.size() / 3u);
+    const size_t n = cord_pts.size();
+    for (size_t i = 0; i < n; ++i) {
+      const float t_end = (i == 0 || i + 1 == n) ? 0.88f : 1.0f;
+      const float rx = cord_rx[i] * t_end;
+      const float rz = cord_rz[i] * t_end;
+      for (int s = 0; s < kSegs; ++s) {
+        const float th = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kSegs);
+        const float ct = std::cos(th), st = std::sin(th);
+        // Subtle anterior median fissure (+Z, st ~ +1) & posterior median sulcus (-Z, st ~ -1)
+        const float fiss_ant = std::exp(-14.0f * ct * ct) * std::max(0.0f, st);
+        const float sulc_post = std::exp(-18.0f * ct * ct) * std::max(0.0f, -st);
+        const float r_mod = 1.0f - 0.14f * fiss_ant - 0.08f * sulc_post;
+        const Vec3 q{cord_pts[i].x + ct * rx * r_mod, cord_pts[i].y, cord_pts[i].z + st * rz * r_mod};
+        nerves.positions.push_back(q.x);
+        nerves.positions.push_back(q.y);
+        nerves.positions.push_back(q.z);
+        const int ao = std::clamp(static_cast<int>(236.0f - 28.0f * fiss_ant - 18.0f * sulc_post), 195, 240);
+        nerves.vertex_ao.push_back(static_cast<uint8_t>(ao));
+      }
+    }
+    for (size_t i = 0; i + 1 < n; ++i) {
+      for (int s = 0; s < kSegs; ++s) {
+        const int sn = (s + 1) % kSegs;
+        const uint32_t i0 = base_v + static_cast<uint32_t>(i * kSegs + s);
+        const uint32_t i1 = base_v + static_cast<uint32_t>(i * kSegs + sn);
+        const uint32_t i2 = base_v + static_cast<uint32_t>((i + 1u) * kSegs + s);
+        const uint32_t i3 = base_v + static_cast<uint32_t>((i + 1u) * kSegs + sn);
+        // Increasing i goes +Y, increasing s goes +X -> +Z: cross(T_i (+Y), T_s (+Z at +X)) = +X outward!
+        nerves.indices.push_back(i0); nerves.indices.push_back(i2); nerves.indices.push_back(i1);
+        nerves.indices.push_back(i1); nerves.indices.push_back(i2); nerves.indices.push_back(i3);
+      }
+    }
+    // Smooth dome-rounded endcaps so the top/bottom spinal cord sections look organic (no flat cylinder cut!)
+    const uint32_t c_bot = static_cast<uint32_t>(nerves.positions.size() / 3u);
+    nerves.positions.push_back(cord_pts.front().x); nerves.positions.push_back(cord_pts.front().y - 0.0022f); nerves.positions.push_back(cord_pts.front().z);
+    nerves.vertex_ao.push_back(224u);
+    const uint32_t c_top = c_bot + 1u;
+    nerves.positions.push_back(cord_pts.back().x); nerves.positions.push_back(cord_pts.back().y + 0.0024f); nerves.positions.push_back(cord_pts.back().z);
+    nerves.vertex_ao.push_back(228u);
+    const uint32_t top_r = base_v + static_cast<uint32_t>((n - 1u) * kSegs);
+    for (int s = 0; s < kSegs; ++s) {
+      const int sn = (s + 1) % kSegs;
+      nerves.indices.push_back(c_bot); nerves.indices.push_back(base_v + static_cast<uint32_t>(s)); nerves.indices.push_back(base_v + static_cast<uint32_t>(sn));
+      nerves.indices.push_back(c_top); nerves.indices.push_back(top_r + static_cast<uint32_t>(sn)); nerves.indices.push_back(top_r + static_cast<uint32_t>(s));
+    }
+  }
 
   for (float sgn : {-1.0f, 1.0f}) {
     std::vector<Vec3> pts;
     std::vector<float> rads;
-    // Start slightly below C6 (where vertebral artery enters the C6 transverse foramen!)
     const auto& c6 = cb[5];
-    const float w6 = 0.5f * (c6.mx.x - c6.mn.x);
-    pts.push_back({c6.ctr.x + sgn * w6 * 0.64f, c6.mn.y - 0.014f, c6.ctr.z + 0.005f});
-    rads.push_back(0.0021f);
-    for (int i = 5; i >= 0; --i) {
+    // V1 pre-foraminal ascent entering C6 transverse foramen cleanly from below
+    pts.push_back({c6.ctr.x + sgn * ft_x_abs[5] * 0.96f, c6.mn.y - 0.012f, ft_z[5] + 0.002f});
+    rads.push_back(0.0020f);
+    // V2 foraminal segment ascending straight through C6 -> C5 -> C4 -> C3 -> C2 transverse foramina
+    for (int i = 5; i >= 1; --i) {
       if (!cb[static_cast<size_t>(i)].valid) continue;
       const auto& b = cb[static_cast<size_t>(i)];
-      const float hw = 0.5f * (b.mx.x - b.mn.x);
-      const float lat = (i == 0) ? 0.66f : 0.62f;
-      const float z_off = (i == 0) ? 0.000f : 0.002f;
-      pts.push_back({b.ctr.x + sgn * hw * lat, b.ctr.y, b.ctr.z + z_off});
-      rads.push_back(0.0020f);
+      const float x_pos = b.ctr.x + sgn * ft_x_abs[static_cast<size_t>(i)];
+      pts.push_back({x_pos, b.ctr.y, ft_z[static_cast<size_t>(i)]});
+      rads.push_back(0.0019f);
     }
-    // Classic V3 suboccipital loop over posterior arch of C1 toward Foramen Magnum!
+    // Smooth lateral step from C2 foramen out to C1 wide transverse foramen (clears C2-C1 lateral mass!)
     const auto& c1 = cb[0];
+    const auto& c2 = cb[1];
     const float w1 = 0.5f * (c1.mx.x - c1.mn.x);
-    pts.push_back({c1.ctr.x + sgn * w1 * 0.54f, c1.mx.y + 0.003f, c1.ctr.z - 0.009f});
+    pts.push_back({c1.ctr.x + sgn * (ft_x_abs[0] * 0.96f), 0.5f * (c2.mx.y + c1.mn.y), ft_z[0] + 0.001f});
     rads.push_back(0.0019f);
-    pts.push_back({c1.ctr.x + sgn * w1 * 0.22f, c1.mx.y + 0.007f, c1.ctr.z - 0.006f});
+    pts.push_back({c1.ctr.x + sgn * ft_x_abs[0], c1.ctr.y + 0.002f, ft_z[0]});
+    rads.push_back(0.0019f);
+    // V3 suboccipital horizontal loop curving posteromedially CLEARLY ABOVE Sulcus arteriae vertebralis on C1!
+    pts.push_back({c1.ctr.x + sgn * w1 * 0.60f, c1_arch_top_y + 0.0032f, canal_z[0] - 0.003f});
     rads.push_back(0.0018f);
-    append_tube(va, pts, rads, 10, 234u, true);
+    pts.push_back({c1.ctr.x + sgn * w1 * 0.34f, c1_arch_top_y + 0.0046f, canal_z[0] - 0.002f});
+    rads.push_back(0.0018f);
+    // V4 intracranial ascent curving medially into Foramen Magnum toward basilar confluence
+    pts.push_back({c1.ctr.x + sgn * w1 * 0.16f, c1_arch_top_y + 0.0110f, canal_z[0] + 0.002f});
+    rads.push_back(0.0017f);
+    chaikin(pts, rads, 3);
+    append_tube(va, pts, rads, 14, 234u, true);
 
-    // Exiting cervical spinal nerve roots through bilateral `Foramina intervertebralia`!
-    for (int i = 1; i < 7; ++i) {
-      if (!cb[static_cast<size_t>(i)].valid) continue;
-      const auto& b = cb[static_cast<size_t>(i)];
-      const float hw = 0.5f * (b.mx.x - b.mn.x);
-      append_tube(nerves, {
-          {b.ctr.x + sgn * 0.004f, b.ctr.y + 0.002f, b.ctr.z - 0.002f},
-          {b.ctr.x + sgn * hw * 0.72f, b.ctr.y - 0.003f, b.ctr.z - 0.001f},
-          {b.ctr.x + sgn * (hw * 1.15f), b.ctr.y - 0.008f, b.ctr.z + 0.002f},
-      }, {0.0015f, 0.0014f, 0.0012f}, 8, 236u, true);
+    // Exiting cervical spinal nerves (C2..C7) with paired dorsal + ventral rootlets, fusiform Dorsal Root Ganglion
+    // seated strictly inside each open anterior Foramen Intervertebrale (ZERO lamina/facet clipping!)
+    for (int i = 0; i < 6; ++i) {
+      if (!cb[static_cast<size_t>(i)].valid || !cb[static_cast<size_t>(i + 1)].valid) continue;
+      const auto& bu = cb[static_cast<size_t>(i)];
+      const auto& bl = cb[static_cast<size_t>(i + 1)];
+      const float hw = 0.5f * (bl.mx.x - bl.mn.x);
+      // Open Foramen Intervertebrale sits at disc height & anterolateral to facet column (tucked forward for C6-C7!)
+      const float y_ivf = (i == 0) ? (0.34f * bu.mn.y + 0.66f * bl.mx.y)
+                                   : (0.44f * bu.mn.y + 0.56f * bl.mx.y);
+      const float z_fwd = (i >= 4) ? 0.0055f : 0.0032f;
+      const float z_ivf = 0.5f * (canal_z[static_cast<size_t>(i)] + canal_z[static_cast<size_t>(i + 1)]) + z_fwd;
+      const float x_cord = 0.5f * (bu.ctr.x + bl.ctr.x);
+      const Vec3 drg_pos{x_cord + sgn * hw * 0.52f, y_ivf - 0.0005f, z_ivf};
+
+      // Ventral motor rootlet + Dorsal sensory rootlet emerging from cord into DRG
+      std::vector<Vec3> vr = {
+          {x_cord + sgn * 0.0048f, y_ivf + 0.0026f, z_ivf + 0.0018f},
+          {x_cord + sgn * hw * 0.30f, y_ivf + 0.0010f, z_ivf + 0.0010f},
+          drg_pos,
+      };
+      std::vector<float> vr_r = {0.00085f, 0.00095f, 0.00105f};
+      chaikin(vr, vr_r, 2);
+      append_tube(nerves, vr, vr_r, 8, 236u, true);
+
+      std::vector<Vec3> dr = {
+          {x_cord + sgn * 0.0046f, y_ivf + 0.0030f, z_ivf - 0.0020f},
+          {x_cord + sgn * hw * 0.30f, y_ivf + 0.0012f, z_ivf - 0.0010f},
+          drg_pos,
+      };
+      std::vector<float> dr_r = {0.00095f, 0.00105f, 0.00115f};
+      chaikin(dr, dr_r, 2);
+      append_tube(nerves, dr, dr_r, 8, 236u, true);
+
+      // Organic fusiform Dorsal Root Ganglion (Ganglion spinale) nested inside the foramen!
+      append_ellipsoid(nerves, drg_pos, {0.0022f, 0.0018f, 0.0017f}, 8, 10, 238u);
+
+      // Mixed cervical spinal nerve curving gracefully anterolaterally & inferiorly (brachial plexus slope!)
+      std::vector<Vec3> trunk = {
+          drg_pos,
+          {x_cord + sgn * hw * 0.78f, y_ivf - 0.0038f, z_ivf + 0.0030f},
+          {x_cord + sgn * hw * 1.00f, y_ivf - 0.0092f, z_ivf + 0.0068f},
+          {x_cord + sgn * hw * 1.12f, y_ivf - 0.0145f, z_ivf + 0.0098f},
+      };
+      std::vector<float> tr_r = {0.00150f, 0.00135f, 0.00110f, 0.00060f};
+      chaikin(trunk, tr_r, 2);
+      append_tube(nerves, trunk, tr_r, 10, 236u, true);
     }
   }
   compute_normals(va, 234u);

@@ -181,20 +181,21 @@ void recompute_mesh_normals(ProceduralBoneMesh& m, uint8_t default_ao = 230u) {
 void append_box_plate(
     ProceduralBoneMesh& m, const Vec3& ctr, const Vec3& half,
     int nx = 4, int ny = 4, float bend_x = 0.0f, float bend_y = 0.0f, uint8_t ao = 228u) {
-  // Watertight rounded anatomical bony plate / prism
+  // Watertight rounded anatomical bony plate / prism with strictly outward-facing normals
   const uint32_t base = static_cast<uint32_t>(m.positions.size() / 3u);
-  const int rings = std::max(3, ny);
-  const int cols = std::max(6, nx * 2);
+  const int rings = std::max(5, ny + 2);
+  const int cols = std::max(10, nx * 2);
   for (int r = 0; r < rings; ++r) {
     const float v = static_cast<float>(r) / static_cast<float>(rings - 1);  // 0..1
     const float sy = (v - 0.5f) * 2.0f;
-    const float taper = (r == 0 || r == rings - 1) ? 0.45f : 1.0f;
+    // Smooth organic pillow dome rounding at top/bottom ends (no flat sharp cuts)
+    const float dome = std::sqrt(std::max(0.08f, 1.0f - 0.72f * sy * sy));
+    const float taper = (r == 0 || r == rings - 1) ? 0.52f : dome;
     for (int c = 0; c < cols; ++c) {
       const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(cols);
       const float ct = std::cos(th), st = std::sin(th);
-      // Rounded superellipse cross-section
-      const float ex = std::copysign(std::pow(std::fabs(ct), 0.72f), ct);
-      const float ez = std::copysign(std::pow(std::fabs(st), 0.72f), st);
+      const float ex = std::copysign(std::pow(std::fabs(ct), 0.78f), ct);
+      const float ez = std::copysign(std::pow(std::fabs(st), 0.78f), st);
       const float px = ctr.x + ex * half.x * taper + bend_x * sy * sy;
       const float py = ctr.y + sy * half.y + bend_y * ex * ex;
       const float pz = ctr.z + ez * half.z * taper;
@@ -211,11 +212,12 @@ void append_box_plate(
       const uint32_t i1 = base + static_cast<uint32_t>(r * cols + cn);
       const uint32_t i2 = base + static_cast<uint32_t>((r + 1) * cols + c);
       const uint32_t i3 = base + static_cast<uint32_t>((r + 1) * cols + cn);
-      m.indices.push_back(i0); m.indices.push_back(i1); m.indices.push_back(i2);
-      m.indices.push_back(i1); m.indices.push_back(i3); m.indices.push_back(i2);
+      // Right-handed outward winding: T_r (+Y) x T_c (+Z at +X) = +X outward!
+      m.indices.push_back(i0); m.indices.push_back(i2); m.indices.push_back(i1);
+      m.indices.push_back(i1); m.indices.push_back(i2); m.indices.push_back(i3);
     }
   }
-  // End caps
+  // Outward-wound end caps
   const uint32_t c_bot = static_cast<uint32_t>(m.positions.size() / 3u);
   m.positions.push_back(ctr.x + bend_x); m.positions.push_back(ctr.y - half.y); m.positions.push_back(ctr.z);
   m.vertex_ao.push_back(ao);
@@ -224,16 +226,19 @@ void append_box_plate(
   m.vertex_ao.push_back(ao);
   for (int c = 0; c < cols; ++c) {
     const int cn = (c + 1) % cols;
-    m.indices.push_back(c_bot); m.indices.push_back(base + static_cast<uint32_t>(cn)); m.indices.push_back(base + static_cast<uint32_t>(c));
+    // Bottom cap: normal -Y (cross((+1,0,0), (0,0,+1)) = (0,-1,0))
+    m.indices.push_back(c_bot); m.indices.push_back(base + static_cast<uint32_t>(c)); m.indices.push_back(base + static_cast<uint32_t>(cn));
     const uint32_t top_b = base + static_cast<uint32_t>((rings - 1) * cols);
-    m.indices.push_back(c_top); m.indices.push_back(top_b + static_cast<uint32_t>(c)); m.indices.push_back(top_b + static_cast<uint32_t>(cn));
+    // Top cap: normal +Y (cross((0,0,+1), (+1,0,0)) = (0,+1,0))
+    m.indices.push_back(c_top); m.indices.push_back(top_b + static_cast<uint32_t>(cn)); m.indices.push_back(top_b + static_cast<uint32_t>(c));
   }
 }
 
 void append_swept_wing(
     ProceduralBoneMesh& m, const Vec3& p0, const Vec3& p1, const Vec3& p2,
-    float w0, float t0, float w2, float t2, int steps = 10, int cols = 12, uint8_t ao = 232u) {
+    float w0, float t0, float w2, float t2, int steps = 12, int cols = 14, uint8_t ao = 232u) {
   const uint32_t base = static_cast<uint32_t>(m.positions.size() / 3u);
+  const size_t idx_start = m.indices.size();
   for (int i = 0; i < steps; ++i) {
     const float u = static_cast<float>(i) / static_cast<float>(steps - 1);
     const float om = 1.0f - u;
@@ -242,8 +247,10 @@ void append_swept_wing(
     const Vec3 ref = (std::fabs(tang.y) < 0.85f) ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{0.0f, 0.0f, 1.0f};
     const Vec3 b1 = normalize(cross(tang, ref));
     const Vec3 b2 = cross(b1, tang);
-    const float w = w0 * om + w2 * u;
-    const float thk = t0 * om + t2 * u;
+    // Gently round end tips so wings have smooth cortical borders rather than chopped slabs
+    const float tip_env = (i == 0 || i == steps - 1) ? 0.62f : 1.0f;
+    const float w = (w0 * om + w2 * u) * tip_env;
+    const float thk = (t0 * om + t2 * u) * tip_env;
     for (int c = 0; c < cols; ++c) {
       const float a = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(cols);
       const Vec3 q = pos + b1 * (std::cos(a) * w) + b2 * (std::sin(a) * thk);
@@ -262,6 +269,35 @@ void append_swept_wing(
       m.indices.push_back(i1); m.indices.push_back(i2); m.indices.push_back(i3);
     }
   }
+  // Watertight rounded endcaps
+  const uint32_t c0 = static_cast<uint32_t>(m.positions.size() / 3u);
+  m.positions.push_back(p0.x); m.positions.push_back(p0.y); m.positions.push_back(p0.z);
+  m.vertex_ao.push_back(ao);
+  const uint32_t c1 = c0 + 1u;
+  m.positions.push_back(p2.x); m.positions.push_back(p2.y); m.positions.push_back(p2.z);
+  m.vertex_ao.push_back(ao);
+  const uint32_t last_ring = base + static_cast<uint32_t>((steps - 1) * cols);
+  for (int c = 0; c < cols; ++c) {
+    const int cn = (c + 1) % cols;
+    m.indices.push_back(c0); m.indices.push_back(base + static_cast<uint32_t>(c)); m.indices.push_back(base + static_cast<uint32_t>(cn));
+    m.indices.push_back(c1); m.indices.push_back(last_ring + static_cast<uint32_t>(cn)); m.indices.push_back(last_ring + static_cast<uint32_t>(c));
+  }
+  // Guarantee strictly positive signed volume (outward normals regardless of sweep direction!)
+  const Vec3 ctr = (p0 + p1 + p2) * (1.0f / 3.0f);
+  double vol6 = 0.0;
+  for (size_t t = idx_start; t + 2 < m.indices.size(); t += 3u) {
+    const uint32_t ia = m.indices[t], ib = m.indices[t + 1u], ic = m.indices[t + 2u];
+    const Vec3 a{m.positions[ia * 3u] - ctr.x, m.positions[ia * 3u + 1u] - ctr.y, m.positions[ia * 3u + 2u] - ctr.z};
+    const Vec3 b{m.positions[ib * 3u] - ctr.x, m.positions[ib * 3u + 1u] - ctr.y, m.positions[ib * 3u + 2u] - ctr.z};
+    const Vec3 c{m.positions[ic * 3u] - ctr.x, m.positions[ic * 3u + 1u] - ctr.y, m.positions[ic * 3u + 2u] - ctr.z};
+    const Vec3 cr = cross(b, c);
+    vol6 += static_cast<double>(a.x * cr.x + a.y * cr.y + a.z * cr.z);
+  }
+  if (vol6 < 0.0) {
+    for (size_t t = idx_start; t + 2 < m.indices.size(); t += 3u) {
+      std::swap(m.indices[t + 1u], m.indices[t + 2u]);
+    }
+  }
 }
 
 /// Anatomically complete Sphenoid ("bat/butterfly" cranial base keystone) anchored to CT Head frame.
@@ -276,44 +312,41 @@ ProceduralBoneMesh build_anatomical_sphenoid(const HeadFrame& hf) {
   const float sx = hf.half.x / 0.070f;
   const float sy = hf.half.y / 0.076f;
   const float sz = hf.half.z / 0.096f;
-  // Sella turcica center sits dead-center in middle cranial fossa
-  const Vec3 body_c{hf.ctr.x, hf.ctr.y - 0.024f * sy, hf.ctr.z + 0.006f * sz};
+  // Sella turcica center sits dead-center in middle cranial fossa (seated flush with CT endocranial floor!)
+  const Vec3 body_c{hf.ctr.x, hf.ctr.y - 0.030f * sy, hf.ctr.z + 0.004f * sz};
 
   // 1. Sphenoid body (housing sphenoid sinus) + anterior/posterior walls of Sella Turcica + Dorsum Sellae
-  append_box_plate(m, body_c + Vec3{0.0f, -0.004f * sy, 0.0f}, {0.0115f * sx, 0.0075f * sy, 0.0115f * sz}, 6, 5, 0, 0, 224u);
-  // Dorsum sellae + bilateral posterior clinoid processes
-  append_box_plate(m, body_c + Vec3{0.0f, 0.0055f * sy, -0.0085f * sz}, {0.0085f * sx, 0.0055f * sy, 0.0024f * sz}, 5, 4, 0, 0, 232u);
-  // Tuberculum sellae (anterior pituitary fossa wall)
-  append_box_plate(m, body_c + Vec3{0.0f, 0.0040f * sy, 0.0075f * sz}, {0.0080f * sx, 0.0038f * sy, 0.0024f * sz}, 5, 4, 0, 0, 232u);
+  append_box_plate(m, body_c + Vec3{0.0f, -0.0055f * sy, 0.0f}, {0.0108f * sx, 0.0062f * sy, 0.0108f * sz}, 7, 5, 0, 0, 224u);
+  // Dorsum sellae + bilateral posterior clinoid processes (clean rounded backrest of Turkish saddle!)
+  append_box_plate(m, body_c + Vec3{0.0f, 0.0042f * sy, -0.0080f * sz}, {0.0074f * sx, 0.0044f * sy, 0.0020f * sz}, 7, 5, 0, 0, 232u);
+  // Tuberculum sellae (anterior pituitary fossa rim)
+  append_box_plate(m, body_c + Vec3{0.0f, 0.0028f * sy, 0.0070f * sz}, {0.0070f * sx, 0.0028f * sy, 0.0020f * sz}, 7, 5, 0, 0, 232u);
 
   for (float sgn : {-1.0f, 1.0f}) {
-    // 2. Lesser wings (alae minores) sweeping laterally from body above superior orbital fissure + anterior clinoid!
+    // 2. Lesser wings (alae minores) arching smoothly laterally along the sphenoid ridge (between anterior & middle fossae)
     append_swept_wing(m,
-        body_c + Vec3{sgn * 0.007f * sx, 0.0075f * sy, 0.005f * sz},
-        body_c + Vec3{sgn * 0.020f * sx, 0.0095f * sy, 0.009f * sz},
-        body_c + Vec3{sgn * 0.036f * sx, 0.0105f * sy, 0.006f * sz},
-        0.0058f * sz, 0.0020f * sy, 0.0022f * sz, 0.0012f * sy, 10, 10, 236u);
-    // Anterior clinoid process
-    append_box_plate(m, body_c + Vec3{sgn * 0.010f * sx, 0.0075f * sy, -0.001f * sz}, {0.0026f * sx, 0.0022f * sy, 0.0042f * sz}, 4, 3, 0, 0, 234u);
+        body_c + Vec3{sgn * 0.005f * sx, 0.0048f * sy, 0.005f * sz},
+        body_c + Vec3{sgn * 0.018f * sx, 0.0055f * sy, 0.009f * sz},
+        body_c + Vec3{sgn * 0.032f * sx, 0.0058f * sy, 0.006f * sz},
+        0.0038f * sz, 0.0014f * sy, 0.0014f * sz, 0.0009f * sy, 14, 14, 234u);
+    // Anterior clinoid process (graceful medial-posterior spur overhanging optic canal)
+    append_box_plate(m, body_c + Vec3{sgn * 0.0090f * sx, 0.0052f * sy, -0.001f * sz}, {0.0020f * sx, 0.0016f * sy, 0.0035f * sz}, 5, 4, 0, 0, 234u);
+    // Posterior clinoid process tubercle
+    append_box_plate(m, body_c + Vec3{sgn * 0.0068f * sx, 0.0074f * sy, -0.0078f * sz}, {0.0016f * sx, 0.0015f * sy, 0.0016f * sz}, 5, 4, 0, 0, 236u);
 
-    // 3. Broad Greater wings (alae majores) sweeping laterally & superiorly to Pterion (bat wings!)
+    // 3. Concave Greater wings (alae majores) cupped anatomically low inside the middle cranial fossa floor
+    //    (submerged gently beneath the CT middle fossa surface so they complete isolated Sphenoid without slab clutter!)
     append_swept_wing(m,
-        body_c + Vec3{sgn * 0.010f * sx, -0.004f * sy, -0.001f * sz},
-        body_c + Vec3{sgn * 0.032f * sx, -0.002f * sy, 0.008f * sz},
-        body_c + Vec3{sgn * 0.052f * sx, 0.016f * sy, 0.014f * sz},
-        0.0110f * sz, 0.0042f * sy, 0.0155f * sz, 0.0026f * sy, 12, 12, 232u);
-    // Orbital surface & temporal flare of Greater wing
-    append_swept_wing(m,
-        body_c + Vec3{sgn * 0.022f * sx, -0.004f * sy, 0.006f * sz},
-        body_c + Vec3{sgn * 0.038f * sx, 0.006f * sy, 0.018f * sz},
-        body_c + Vec3{sgn * 0.048f * sx, 0.024f * sy, 0.022f * sz},
-        0.0085f * sz, 0.0025f * sy, 0.0070f * sz, 0.0018f * sy, 10, 10, 236u);
+        body_c + Vec3{sgn * 0.009f * sx, -0.0095f * sy, -0.001f * sz},
+        body_c + Vec3{sgn * 0.025f * sx, -0.0115f * sy,  0.005f * sz},
+        body_c + Vec3{sgn * 0.039f * sx, -0.0045f * sy,  0.010f * sz},
+        0.0085f * sz, 0.0022f * sy, 0.0080f * sz, 0.0018f * sy, 16, 14, 230u);
 
-    // 4. Descending Medial & Lateral Pterygoid Plates (iconic "legs" of the sphenoid!)
+    // 4. Descending Medial & Lateral Pterygoid Plates (iconic "legs" of the sphenoid beneath cranial base!)
     append_box_plate(m, body_c + Vec3{sgn * 0.0115f * sx, -0.023f * sy, 0.004f * sz},
-                     {0.0020f * sx, 0.0155f * sy, 0.0065f * sz}, 4, 5, 0, 0, 224u);
-    append_box_plate(m, body_c + Vec3{sgn * 0.0185f * sx, -0.022f * sy, 0.001f * sz},
-                     {0.0022f * sx, 0.0145f * sy, 0.0085f * sz}, 4, 5, sgn * 0.002f * sx, 0, 228u);
+                     {0.0020f * sx, 0.0145f * sy, 0.0062f * sz}, 5, 5, 0, 0, 224u);
+    append_box_plate(m, body_c + Vec3{sgn * 0.0180f * sx, -0.022f * sy, 0.001f * sz},
+                     {0.0022f * sx, 0.0138f * sy, 0.0080f * sz}, 5, 5, sgn * 0.0018f * sx, 0, 228u);
   }
   recompute_mesh_normals(m, 230u);
   return m;
@@ -332,26 +365,26 @@ ProceduralBoneMesh build_anatomical_ethmoid(const HeadFrame& hf) {
   const float sx = hf.half.x / 0.070f;
   const float sy = hf.half.y / 0.076f;
   const float sz = hf.half.z / 0.096f;
-  const Vec3 crib_c{hf.ctr.x, hf.ctr.y - 0.011f * sy, hf.ctr.z + 0.036f * sz};
+  const Vec3 crib_c{hf.ctr.x, hf.ctr.y - 0.0165f * sy, hf.ctr.z + 0.036f * sz};
 
-  // 1. Crista galli (shark-fin midline crest projecting into anterior cranial fossa: 19.5 x 12.7 x 5.2 mm)
-  append_box_plate(m, crib_c + Vec3{0.0f, 0.0063f * sy, 0.002f * sz},
-                   {0.0026f * sx, 0.0063f * sy, 0.0097f * sz}, 5, 5, 0, 0, 236u);
-  // 2. Horizontal Cribriform plate (22.2 mm AP x 13 mm wide olfactory fossae)
-  append_box_plate(m, crib_c, {0.0085f * sx, 0.0014f * sy, 0.0111f * sz}, 6, 4, 0, 0, 220u);
-  // 3. Midline Perpendicular plate (superior nasal septum descending ~22 mm)
-  append_box_plate(m, crib_c + Vec3{0.0f, -0.0125f * sy, 0.001f * sz},
-                   {0.0013f * sx, 0.0125f * sy, 0.0120f * sz}, 5, 6, 0, 0, 228u);
-  // 4. Twin Ethmoidal Labyrinths (orbital lamina papyracea + superior & middle nasal conchae!)
+  // 1. Crista galli (slender shark-fin midline crest rising gracefully between the two olfactory bulbs!)
+  append_box_plate(m, crib_c + Vec3{0.0f, 0.0052f * sy, 0.0015f * sz},
+                   {0.0017f * sx, 0.0052f * sy, 0.0082f * sz}, 6, 6, 0, 0, 236u);
+  // 2. Horizontal Cribriform plate (recessed cleanly flush in anterior fossa midline beneath olfactory bulbs!)
+  append_box_plate(m, crib_c + Vec3{0.0f, -0.0012f * sy, 0.0f}, {0.0076f * sx, 0.0012f * sy, 0.0105f * sz}, 7, 4, 0, 0, 218u);
+  // 3. Midline Perpendicular plate (superior nasal septum descending ~22 mm strictly below cribriform plate)
+  append_box_plate(m, crib_c + Vec3{0.0f, -0.0135f * sy, 0.001f * sz},
+                   {0.0012f * sx, 0.0115f * sy, 0.0115f * sz}, 5, 6, 0, 0, 228u);
+  // 4. Twin Ethmoidal Labyrinths strictly sub-cribriform inside the nasal/medial-orbital compartment!
   for (float sgn : {-1.0f, 1.0f}) {
-    append_box_plate(m, crib_c + Vec3{sgn * 0.0125f * sx, -0.0105f * sy, -0.001f * sz},
-                     {0.0052f * sx, 0.0115f * sy, 0.0145f * sz}, 5, 6, 0, 0, 222u);
+    append_box_plate(m, crib_c + Vec3{sgn * 0.0118f * sx, -0.0135f * sy, -0.001f * sz},
+                     {0.0044f * sx, 0.0095f * sy, 0.0130f * sz}, 5, 6, 0, 0, 222u);
     // Scrolled middle nasal concha projecting medially into nasal cavity
     append_swept_wing(m,
-        crib_c + Vec3{sgn * 0.0090f * sx, -0.015f * sy, 0.011f * sz},
-        crib_c + Vec3{sgn * 0.0055f * sx, -0.021f * sy, -0.001f * sz},
-        crib_c + Vec3{sgn * 0.0085f * sx, -0.019f * sy, -0.014f * sz},
-        0.0022f * sx, 0.0042f * sy, 0.0018f * sx, 0.0032f * sy, 9, 10, 230u);
+        crib_c + Vec3{sgn * 0.0085f * sx, -0.016f * sy, 0.010f * sz},
+        crib_c + Vec3{sgn * 0.0052f * sx, -0.021f * sy, -0.001f * sz},
+        crib_c + Vec3{sgn * 0.0080f * sx, -0.019f * sy, -0.013f * sz},
+        0.0020f * sx, 0.0038f * sy, 0.0016f * sx, 0.0030f * sy, 10, 10, 230u);
   }
   recompute_mesh_normals(m, 228u);
   return m;

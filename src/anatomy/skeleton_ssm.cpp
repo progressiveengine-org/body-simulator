@@ -1206,6 +1206,72 @@ void align_thoracic_cage_level(ProceduralSkeleton& skel) {
   }
 }
 
+/// Closes residual posterior costovertebral rib-head gaps on floating ribs (Rib11/Rib12 -> T11/T12)
+/// via exact rigid translation toward the paired vertebral body costal facet (target ~0.85 mm synovial gap).
+/// Pure rigid translation -> 100% morph=1 preserving; zero effect on R1-R10 anterior costal arch!
+void seat_posterior_floating_rib_heads(ProceduralSkeleton& skel) {
+  auto find_part_mut = [&](const std::string& name) -> ProceduralBoneMesh* {
+    for (auto& p : skel.parts) {
+      if (p.name == name && !p.positions.empty()) return &p;
+    }
+    return nullptr;
+  };
+  for (int r : {11, 12}) {
+    const auto* vt = find_part_mut("T" + std::to_string(r));
+    if (!vt) continue;
+    const auto tb = compute_part_bounds(*vt);
+    if (!tb.valid) continue;
+    const size_t nvt = vt->positions.size() / 3u;
+    for (const char* suf : {"_L", "_R"}) {
+      auto* rib = find_part_mut("Rib" + std::to_string(r) + suf);
+      if (!rib) continue;
+      const auto rb = compute_part_bounds(*rib);
+      if (!rb.valid) continue;
+      const size_t nvr = rib->positions.size() / 3u;
+      // Find closest 3D vertex pair between posterior-medial rib head & paired thoracic vertebra T_r
+      float best_d2 = 1e9f;
+      float rx_b = 0.0f, ry_b = 0.0f, rz_b = 0.0f;
+      float tx_b = 0.0f, ty_b = 0.0f, tz_b = 0.0f;
+      const float z_lim = rb.cz + 0.15f * (rb.b[5] - rb.b[2]);
+      for (size_t i = 0; i < nvr; ++i) {
+        const float rx = rib->positions[i * 3u + 0u];
+        const float ry = rib->positions[i * 3u + 1u];
+        const float rz = rib->positions[i * 3u + 2u];
+        if (rz > z_lim) continue;
+        // Quick AABB filter against vertebra
+        if (std::fabs(rx - tb.cx) > 0.045f || std::fabs(ry - tb.cy) > 0.040f) continue;
+        for (size_t j = 0; j < nvt; ++j) {
+          const float dx = vt->positions[j * 3u + 0u] - rx;
+          const float dy = vt->positions[j * 3u + 1u] - ry;
+          const float dz = vt->positions[j * 3u + 2u] - rz;
+          const float d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            rx_b = rx; ry_b = ry; rz_b = rz;
+            tx_b = vt->positions[j * 3u + 0u];
+            ty_b = vt->positions[j * 3u + 1u];
+            tz_b = vt->positions[j * 3u + 2u];
+          }
+        }
+      }
+      const float gap = std::sqrt(best_d2);
+      constexpr float kTargetGap = 0.00085f;
+      if (gap > 0.0012f && gap < 0.015f) {
+        const float pull = gap - kTargetGap;
+        const float inv = pull / gap;
+        const float shift_x = (tx_b - rx_b) * inv;
+        const float shift_y = (ty_b - ry_b) * inv;
+        const float shift_z = (tz_b - rz_b) * inv;
+        for (size_t i = 0; i < nvr; ++i) {
+          rib->positions[i * 3u + 0u] += shift_x;
+          rib->positions[i * 3u + 1u] += shift_y;
+          rib->positions[i * 3u + 2u] += shift_z;
+        }
+      }
+    }
+  }
+}
+
 /// Calibrates ALL major standing adult synovial joints (Hip, Knee, Patellofemoral, Ankle, SC, GH,
 /// Elbow, Forearm Ulna alignment, and Wrist) using opposing surface-normal compartments so
 /// independent per-bone CT regression NEVER creates bone-on-bone interpenetration, while keeping
@@ -2002,6 +2068,7 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       add_prefix_suffix("Rib", "_R");
       for (int t = 1; t <= 12; ++t) add_named("T" + std::to_string(t));
       align_thoracic_cage_level(skel);
+      seat_posterior_floating_rib_heads(skel);
       apply_hierarchical_adult_aging(skel, genome);
       const auto bmap = build_map();
       auto cc = build_ct_anchored_costal_cartilages(bmap, genome);
@@ -2452,7 +2519,8 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
   // 2. Calibrate ALL major standing synovial joint spaces (Hip, Knee, Patella, Ankle, SC, GH, Elbow, Ulna, Wrist)
   //    and plant BOTH heels + forefeet dead flat on y = 0.000 m without crushing either hip socket!
   calibrate_standing_major_joints(skel, genome);
-  // 3. Apply coherent hierarchical adult skeletal aging (28y -> 95y) with ZERO shoulder/elbow/wrist/C0-C1 dislocation!
+  // 3. Seat posterior floating rib heads (Rib11/Rib12) cleanly onto T11/T12 & apply coherent adult aging
+  seat_posterior_floating_rib_heads(skel);
   apply_hierarchical_adult_aging(skel, genome);
   min_y = 1e9f; max_y = -1e9f;
   for (const auto& p : skel.parts) {

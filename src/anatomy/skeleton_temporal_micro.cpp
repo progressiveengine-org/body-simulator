@@ -136,8 +136,9 @@ void append_tube(
       const uint32_t i1 = base + static_cast<uint32_t>(i * static_cast<size_t>(segs) + static_cast<size_t>(sn));
       const uint32_t i2 = base + static_cast<uint32_t>((i + 1u) * static_cast<size_t>(segs) + static_cast<size_t>(s));
       const uint32_t i3 = base + static_cast<uint32_t>((i + 1u) * static_cast<size_t>(segs) + static_cast<size_t>(sn));
-      dst.indices.push_back(i0); dst.indices.push_back(i2); dst.indices.push_back(i1);
-      dst.indices.push_back(i1); dst.indices.push_back(i2); dst.indices.push_back(i3);
+      // Right-handed (t, u, v) basis: cross(T_s (+v), T_i (+t)) = +u strictly outward!
+      dst.indices.push_back(i0); dst.indices.push_back(i1); dst.indices.push_back(i2);
+      dst.indices.push_back(i1); dst.indices.push_back(i3); dst.indices.push_back(i2);
     }
   }
   if (cap_ends) {
@@ -150,10 +151,39 @@ void append_tube(
     const uint32_t last_ring = base + static_cast<uint32_t>((n - 1u) * static_cast<size_t>(segs));
     for (int s = 0; s < segs; ++s) {
       const int sn = (s + 1) % segs;
-      dst.indices.push_back(c0); dst.indices.push_back(base + static_cast<uint32_t>(s)); dst.indices.push_back(base + static_cast<uint32_t>(sn));
-      dst.indices.push_back(c1); dst.indices.push_back(last_ring + static_cast<uint32_t>(sn)); dst.indices.push_back(last_ring + static_cast<uint32_t>(s));
+      // Start cap normal -t, end cap normal +t
+      dst.indices.push_back(c0); dst.indices.push_back(base + static_cast<uint32_t>(sn)); dst.indices.push_back(base + static_cast<uint32_t>(s));
+      dst.indices.push_back(c1); dst.indices.push_back(last_ring + static_cast<uint32_t>(s)); dst.indices.push_back(last_ring + static_cast<uint32_t>(sn));
     }
   }
+}
+
+/// Chaikin corner-cutting spline refinement for smooth C2 organic dural sinuses, arteries & cranial nerves!
+void append_smooth_tube(
+    ProceduralBoneMesh& dst, const std::vector<Vec3>& ctrl_pts, const std::vector<float>& ctrl_rads,
+    int segs = 14, int chaikin_iters = 3, uint8_t ao = 230u, bool cap_ends = true) {
+  if (ctrl_pts.size() < 2u || ctrl_pts.size() != ctrl_rads.size()) return;
+  std::vector<Vec3> pts = ctrl_pts;
+  std::vector<float> rads = ctrl_rads;
+  for (int it = 0; it < chaikin_iters && pts.size() >= 3u; ++it) {
+    std::vector<Vec3> np;
+    std::vector<float> nr;
+    np.reserve(pts.size() * 2u);
+    nr.reserve(rads.size() * 2u);
+    np.push_back(pts.front());
+    nr.push_back(rads.front());
+    for (size_t i = 0; i + 1 < pts.size(); ++i) {
+      np.push_back(pts[i] * 0.75f + pts[i + 1u] * 0.25f);
+      nr.push_back(rads[i] * 0.75f + rads[i + 1u] * 0.25f);
+      np.push_back(pts[i] * 0.25f + pts[i + 1u] * 0.75f);
+      nr.push_back(rads[i] * 0.25f + rads[i + 1u] * 0.75f);
+    }
+    np.push_back(pts.back());
+    nr.push_back(rads.back());
+    pts = std::move(np);
+    rads = std::move(nr);
+  }
+  append_tube(dst, pts, rads, segs, ao, cap_ends);
 }
 
 void append_ellipsoid(
@@ -177,8 +207,9 @@ void append_ellipsoid(
       const uint32_t b = a + 1u;
       const uint32_t c = a + static_cast<uint32_t>(st);
       const uint32_t d = c + 1u;
-      dst.indices.push_back(a); dst.indices.push_back(c); dst.indices.push_back(b);
-      dst.indices.push_back(b); dst.indices.push_back(c); dst.indices.push_back(d);
+      // Right-handed outward winding: T_th (+Z) x T_phi (-Y) = +X outward!
+      dst.indices.push_back(a); dst.indices.push_back(b); dst.indices.push_back(c);
+      dst.indices.push_back(b); dst.indices.push_back(d); dst.indices.push_back(c);
     }
   }
 }
@@ -241,55 +272,19 @@ Vec3 map_openear_mm_to_ct(const HeadAnchor& a, float ox_mm, float oy_mm, float o
   return {rx, ry, rz};
 }
 
-/// Loads one real 125 um OpenEar PLY mesh registered into CT Head space (optional mirror to Left ear).
-bool load_registered_openear_mesh(
-    const std::filesystem::path& ply_path, const HeadAnchor& anchor, const std::string& name,
-    const std::string& fma, BoneMaterialKind mat, float hu, bool mirror_left,
-    const Vec3& extra_shift_m, ProceduralBoneMesh& out) {
-  ProceduralBoneMesh raw;
-  if (!std::filesystem::exists(ply_path) || !load_openear_ply_mm(ply_path, raw)) return false;
-
-  out.fma_id = fma;
-  out.name = name;
-  out.material = mat;
-  out.hounsfield_units = hu;
-  out.represented_bone_count = 0u;
-  out.indices = std::move(raw.indices);
-  const size_t nv = raw.positions.size() / 3u;
-  out.positions.resize(nv * 3u);
-  for (size_t i = 0; i < nv; ++i) {
-    Vec3 p = map_openear_mm_to_ct(
-        anchor, raw.positions[i * 3u], raw.positions[i * 3u + 1u], raw.positions[i * 3u + 2u], mirror_left);
-    p = p + extra_shift_m;
-    out.positions[i * 3u + 0u] = p.x;
-    out.positions[i * 3u + 1u] = p.y;
-    out.positions[i * 3u + 2u] = p.z;
-  }
-  if (mirror_left) {
-    for (size_t t = 0; t + 2 < out.indices.size(); t += 3u) {
-      std::swap(out.indices[t + 1u], out.indices[t + 2u]);
-    }
-  }
-  compute_normals(out, 232u);
-  return true;
-}
-
-/// Fast uniform vertex stride/cluster reduction for very dense OpenEar Sinus Dura (50k -> ~10k tris)
-/// keeping identical topology across Female/Male/Age morphs!
-void simplify_micro_mesh_fixed(ProceduralBoneMesh& m, float cell_mm) {
+/// Deterministic uniform millimeter-grid reduction on raw OpenEar PLY meshes BEFORE CT registration/scaling.
+/// Because raw PLY coordinates are invariant across sex/height/age/mirroring, every morph target produces
+/// 100% bit-identical vertex and triangle counts -> guaranteed morph=1 on TemporalPetrousMicroRight & CranialBaseCanals!
+void simplify_raw_openear_mm(ProceduralBoneMesh& m, float cell_mm) {
   const size_t nv = m.positions.size() / 3u;
   if (nv < 6000u || cell_mm <= 0.05f) return;
-  // Quantize in local normalized bbox space so morphs produce identical vertex counts!
-  Vec3 mn{1e9f, 1e9f, 1e9f}, mx{-1e9f, -1e9f, -1e9f};
+  Vec3 mn{1e9f, 1e9f, 1e9f};
   for (size_t i = 0; i < nv; ++i) {
-    mn.x = std::min(mn.x, m.positions[i * 3u]);     mx.x = std::max(mx.x, m.positions[i * 3u]);
-    mn.y = std::min(mn.y, m.positions[i * 3u + 1u]); mx.y = std::max(mx.y, m.positions[i * 3u + 1u]);
-    mn.z = std::min(mn.z, m.positions[i * 3u + 2u]); mx.z = std::max(mx.z, m.positions[i * 3u + 2u]);
+    mn.x = std::min(mn.x, m.positions[i * 3u]);
+    mn.y = std::min(mn.y, m.positions[i * 3u + 1u]);
+    mn.z = std::min(mn.z, m.positions[i * 3u + 2u]);
   }
-  const float cell_m = cell_mm * 0.001f;
-  const float inv_x = 1.0f / std::max(cell_m, (mx.x - mn.x) / 48.0f);
-  const float inv_y = 1.0f / std::max(cell_m, (mx.y - mn.y) / 48.0f);
-  const float inv_z = 1.0f / std::max(cell_m, (mx.z - mn.z) / 48.0f);
+  const float inv = 1.0f / std::max(cell_mm, 0.25f);
 
   std::unordered_map<uint64_t, uint32_t> cmap;
   cmap.reserve(nv / 3u);
@@ -297,9 +292,9 @@ void simplify_micro_mesh_fixed(ProceduralBoneMesh& m, float cell_mm) {
   std::vector<double> sx, sy, sz;
   std::vector<uint32_t> cnt;
   for (size_t i = 0; i < nv; ++i) {
-    const uint64_t ix = static_cast<uint64_t>(std::max(0, static_cast<int>((m.positions[i * 3u] - mn.x) * inv_x)));
-    const uint64_t iy = static_cast<uint64_t>(std::max(0, static_cast<int>((m.positions[i * 3u + 1u] - mn.y) * inv_y)));
-    const uint64_t iz = static_cast<uint64_t>(std::max(0, static_cast<int>((m.positions[i * 3u + 2u] - mn.z) * inv_z)));
+    const uint64_t ix = static_cast<uint64_t>(std::max(0, static_cast<int>((m.positions[i * 3u] - mn.x) * inv)));
+    const uint64_t iy = static_cast<uint64_t>(std::max(0, static_cast<int>((m.positions[i * 3u + 1u] - mn.y) * inv)));
+    const uint64_t iz = static_cast<uint64_t>(std::max(0, static_cast<int>((m.positions[i * 3u + 2u] - mn.z) * inv)));
     const uint64_t key = (ix << 40) ^ (iy << 20) ^ iz;
     auto it = cmap.find(key);
     if (it == cmap.end()) {
@@ -332,8 +327,40 @@ void simplify_micro_mesh_fixed(ProceduralBoneMesh& m, float cell_mm) {
     m.positions[i * 3u + 2u] = static_cast<float>(sz[i] * ic);
   }
   m.indices = std::move(nidx);
-  m.vertex_ao.clear();
-  compute_normals(m, 224u);
+}
+
+/// Loads one real 125 um OpenEar PLY mesh registered into CT Head space (optional mirror to Left ear).
+bool load_registered_openear_mesh(
+    const std::filesystem::path& ply_path, const HeadAnchor& anchor, const std::string& name,
+    const std::string& fma, BoneMaterialKind mat, float hu, bool mirror_left,
+    const Vec3& extra_shift_m, ProceduralBoneMesh& out, float simplify_cell_mm = 0.0f) {
+  ProceduralBoneMesh raw;
+  if (!std::filesystem::exists(ply_path) || !load_openear_ply_mm(ply_path, raw)) return false;
+  if (simplify_cell_mm > 0.05f) simplify_raw_openear_mm(raw, simplify_cell_mm);
+
+  out.fma_id = fma;
+  out.name = name;
+  out.material = mat;
+  out.hounsfield_units = hu;
+  out.represented_bone_count = 0u;
+  out.indices = std::move(raw.indices);
+  const size_t nv = raw.positions.size() / 3u;
+  out.positions.resize(nv * 3u);
+  for (size_t i = 0; i < nv; ++i) {
+    Vec3 p = map_openear_mm_to_ct(
+        anchor, raw.positions[i * 3u], raw.positions[i * 3u + 1u], raw.positions[i * 3u + 2u], mirror_left);
+    p = p + extra_shift_m;
+    out.positions[i * 3u + 0u] = p.x;
+    out.positions[i * 3u + 1u] = p.y;
+    out.positions[i * 3u + 2u] = p.z;
+  }
+  if (mirror_left) {
+    for (size_t t = 0; t + 2 < out.indices.size(); t += 3u) {
+      std::swap(out.indices[t + 1u], out.indices[t + 2u]);
+    }
+  }
+  compute_normals(out, 228u);
+  return true;
 }
 
 /// Synthesizes procedural anatomical petrous bone shell when no CT Temporal_R mesh is passed.
@@ -391,14 +418,12 @@ void append_petrous_apex_micro_structures(
     ProceduralBoneMesh m_st, m_sv;
     if (load_registered_openear_mesh(
             oe_dir / "01_Scala_Tympani.ply", a, "OpenEar_ScalaTympani" + sfx, "FMA:61337",
-            BoneMaterialKind::LabyrinthMembrane, 165.0f, mirror_left, {}, m_st)) {
-      simplify_micro_mesh_fixed(m_st, 0.55f);
+            BoneMaterialKind::LabyrinthMembrane, 165.0f, mirror_left, {}, m_st, 0.55f)) {
       skel.parts.push_back(std::move(m_st));
     }
     if (load_registered_openear_mesh(
             oe_dir / "02_Scala_Vestibuli.ply", a, "OpenEar_VestibuleSemicircularCanals" + sfx, "FMA:60184",
-            BoneMaterialKind::LabyrinthMembrane, 170.0f, mirror_left, {}, m_sv)) {
-      simplify_micro_mesh_fixed(m_sv, 0.55f);
+            BoneMaterialKind::LabyrinthMembrane, 170.0f, mirror_left, {}, m_sv, 0.55f)) {
       skel.parts.push_back(std::move(m_sv));
     }
   } else if (include_openear_fallbacks) {
@@ -432,8 +457,7 @@ void append_petrous_apex_micro_structures(
     ProceduralBoneMesh m_fn;
     if (load_registered_openear_mesh(
             oe_dir / "06_Facial_Nerve.ply", a, "OpenEar_FacialNerve_CN7" + sfx, "FMA:50868",
-            BoneMaterialKind::NeuralCanal, 55.0f, mirror_left, {}, m_fn)) {
-      simplify_micro_mesh_fixed(m_fn, 0.55f);
+            BoneMaterialKind::NeuralCanal, 55.0f, mirror_left, {}, m_fn, 0.55f)) {
       skel.parts.push_back(std::move(m_fn));
     }
   } else if (include_openear_fallbacks) {
@@ -462,8 +486,7 @@ void append_petrous_apex_micro_structures(
     ProceduralBoneMesh m_cv;
     if (load_registered_openear_mesh(
             oe_dir / "08_Cochleovestibular_Nerve.ply", a, "OpenEar_MeatusAcusticusInternus_CN8" + sfx, "FMA:50869",
-            BoneMaterialKind::NeuralCanal, 55.0f, mirror_left, {}, m_cv)) {
-      simplify_micro_mesh_fixed(m_cv, 0.55f);
+            BoneMaterialKind::NeuralCanal, 55.0f, mirror_left, {}, m_cv, 0.55f)) {
       skel.parts.push_back(std::move(m_cv));
     }
   } else if (include_openear_fallbacks) {
@@ -485,8 +508,7 @@ void append_petrous_apex_micro_structures(
       ProceduralBoneMesh m_tm;
       if (load_registered_openear_mesh(
               oe_dir / "09_Tympanic_Membrane.ply", a, "OpenEar_TympanicMembrane" + sfx, "FMA:9595",
-              BoneMaterialKind::LabyrinthMembrane, 90.0f, mirror_left, {}, m_tm)) {
-        simplify_micro_mesh_fixed(m_tm, 0.55f);
+              BoneMaterialKind::LabyrinthMembrane, 90.0f, mirror_left, {}, m_tm, 0.55f)) {
         skel.parts.push_back(std::move(m_tm));
       }
     }
@@ -494,8 +516,7 @@ void append_petrous_apex_micro_structures(
       ProceduralBoneMesh m_eac;
       if (load_registered_openear_mesh(
               oe_dir / "10_External_Auditory_Canal.ply", a, "OpenEar_ExternalAuditoryCanal" + sfx, "FMA:61734",
-              BoneMaterialKind::AirCellCavity, -900.0f, mirror_left, {}, m_eac)) {
-        simplify_micro_mesh_fixed(m_eac, 0.70f);
+              BoneMaterialKind::AirCellCavity, -900.0f, mirror_left, {}, m_eac, 0.70f)) {
         skel.parts.push_back(std::move(m_eac));
       }
     }
@@ -506,8 +527,7 @@ void append_petrous_apex_micro_structures(
     ProceduralBoneMesh m_ica;
     if (load_registered_openear_mesh(
             oe_dir / "12_Carotis_Interna.ply", a, "OpenEar_CanalisCaroticus_ICA" + sfx, "FMA:3947",
-            BoneMaterialKind::ArterialCanal, 60.0f, mirror_left, {}, m_ica)) {
-      simplify_micro_mesh_fixed(m_ica, 0.65f);
+            BoneMaterialKind::ArterialCanal, 60.0f, mirror_left, {}, m_ica, 0.65f)) {
       skel.parts.push_back(std::move(m_ica));
     }
   } else if (include_openear_fallbacks) {
@@ -534,8 +554,8 @@ void append_petrous_apex_micro_structures(
     sig.name = "SulcusSinusSigmoidei" + sfx;
     sig.material = BoneMaterialKind::VenousSinusGroove;
     sig.hounsfield_units = 65.0f;
-    // Smooth 11-station S-curve along the posterior mastoid groove into the jugular bulb (radius 2.9-3.6 mm)
-    append_tube(sig, {
+    // Smooth C2 multi-station S-curve along the posterior mastoid groove into the jugular bulb (radius 2.9-3.6 mm)
+    append_smooth_tube(sig, {
         pt( 0.006f + sig_shift_x,  0.0115f, -0.0290f + sig_shift_z),
         pt(-0.001f + sig_shift_x,  0.0110f, -0.0265f + sig_shift_z),
         pt(-0.007f + sig_shift_x,  0.0095f, -0.0235f + sig_shift_z),
@@ -548,7 +568,7 @@ void append_petrous_apex_micro_structures(
         pt( 0.006f,               -0.0150f, -0.0085f),
         pt( 0.009f,               -0.0155f, -0.0065f),
     }, {0.0029f, 0.0031f, 0.0033f, 0.0035f, 0.0035f, 0.0034f, 0.0033f, 0.0033f, 0.0035f, 0.0038f, 0.0036f},
-                14, 226u, true);
+                16, 2, 226u, true);
     compute_normals(sig, 226u);
     skel.parts.push_back(std::move(sig));
   }
@@ -591,10 +611,10 @@ void append_petrous_apex_micro_structures(
     ips.material = BoneMaterialKind::VenousSinusGroove;
     ips.hounsfield_units = 62.0f;
     // Runs along petroclival fissure from cavernous sinus through Dorello's canal down to jugular bulb!
-    append_tube(ips, {
+    append_smooth_tube(ips, {
         pt(0.030f, 0.0040f, 0.018f), pt(0.027f, 0.0022f, 0.011f),
         pt(0.020f, -0.0055f, 0.001f), pt(0.011f, -0.0120f, -0.007f),
-    }, {0.0016f, 0.0015f, 0.0017f, 0.0021f}, 8, 226u, true);
+    }, {0.0016f, 0.0015f, 0.0017f, 0.0021f}, 12, 2, 226u, true);
     compute_normals(ips, 226u);
     skel.parts.push_back(std::move(ips));
   }
@@ -606,11 +626,11 @@ void append_petrous_apex_micro_structures(
     gspn.name = "HiatusCanalisFacialis_GSPN" + sfx;
     gspn.material = BoneMaterialKind::NeuralCanal;
     gspn.hounsfield_units = 50.0f;
-    // Geniculate ganglion swelling -> hiatus canalis facialis -> groove running anteromedially to foramen lacerum
-    append_ellipsoid(gspn, pt(0.0085f, 0.0055f, 0.0055f), {0.0018f, 0.0014f, 0.0018f}, 7, 10, 236u);
-    append_tube(gspn, {
-        pt(0.009f, 0.0055f, 0.006f), pt(0.016f, 0.0040f, 0.011f), pt(0.024f, 0.0025f, 0.016f),
-    }, {0.00085f, 0.00075f, 0.00080f}, 8, 235u, true);
+    // Subtle geniculate ganglion -> smooth curved GSPN hugging anterior petrous slope into foramen lacerum
+    append_ellipsoid(gspn, pt(0.0090f, 0.0032f, 0.0050f), {0.0013f, 0.0010f, 0.0013f}, 8, 10, 236u);
+    append_smooth_tube(gspn, {
+        pt(0.0095f, 0.0032f, 0.0055f), pt(0.0155f, 0.0022f, 0.0100f), pt(0.0225f, 0.0012f, 0.0145f),
+    }, {0.00070f, 0.00062f, 0.00050f}, 10, 2, 235u, true);
     compute_normals(gspn, 235u);
     skel.parts.push_back(std::move(gspn));
 
@@ -619,13 +639,21 @@ void append_petrous_apex_micro_structures(
     trig.name = "ImpressioTrigemini_MeckelCave_CN5" + sfx;
     trig.material = BoneMaterialKind::NeuralCanal;
     trig.hounsfield_units = 56.0f;
-    // Gasserian (semilunar) trigeminal ganglion seated directly in Impressio trigemini on anterior petrous apex!
-    append_ellipsoid(trig, pt(0.023f, 0.0052f, 0.0105f), {0.0048f, 0.0024f, 0.0042f}, 8, 12, 236u);
-    // Posterior sensory root crossing superior petrous ridge + V1/V2/V3 branches running anteriorly
-    append_tube(trig, {pt(0.022f, 0.0045f, 0.003f), pt(0.023f, 0.0052f, 0.010f)}, {0.0019f, 0.0022f}, 8, 234u, true);
-    append_tube(trig, {pt(0.024f, 0.0052f, 0.012f), pt(0.026f, 0.0062f, 0.022f)}, {0.0013f, 0.0011f}, 8, 234u, true); // V1
-    append_tube(trig, {pt(0.022f, 0.0045f, 0.012f), pt(0.022f, 0.0035f, 0.022f)}, {0.0014f, 0.0013f}, 8, 234u, true); // V2 -> foramen rotundum
-    append_tube(trig, {pt(0.019f, 0.0038f, 0.011f), pt(0.017f, -0.0035f, 0.017f)}, {0.0017f, 0.0016f}, 8, 234u, true); // V3 -> foramen ovale
+    // Semilunar Gasserian trigeminal ganglion nestled smoothly in Impressio trigemini on anterior petrous apex!
+    append_ellipsoid(trig, pt(0.023f, 0.0032f, 0.0105f), {0.0040f, 0.0019f, 0.0036f}, 10, 14, 236u);
+    // Smooth Chaikin-curved sensory root + V1/V2/V3 branches tapering gracefully into their foramina!
+    append_smooth_tube(trig, {
+        pt(0.0215f, 0.0022f, 0.0020f), pt(0.0225f, 0.0030f, 0.0065f), pt(0.0230f, 0.0032f, 0.0100f),
+    }, {0.0016f, 0.0018f, 0.0019f}, 10, 2, 234u, true);
+    append_smooth_tube(trig, {
+        pt(0.0240f, 0.0032f, 0.0120f), pt(0.0252f, 0.0036f, 0.0170f), pt(0.0262f, 0.0040f, 0.0220f),
+    }, {0.0012f, 0.0010f, 0.00075f}, 10, 2, 234u, true);  // V1 -> SOF
+    append_smooth_tube(trig, {
+        pt(0.0220f, 0.0028f, 0.0120f), pt(0.0220f, 0.0020f, 0.0170f), pt(0.0220f, 0.0012f, 0.0220f),
+    }, {0.0013f, 0.0011f, 0.00085f}, 10, 2, 234u, true);  // V2 -> foramen rotundum
+    append_smooth_tube(trig, {
+        pt(0.0195f, 0.0024f, 0.0110f), pt(0.0182f, -0.0005f, 0.0140f), pt(0.0170f, -0.0045f, 0.0165f),
+    }, {0.0015f, 0.0013f, 0.0010f}, 10, 2, 234u, true);  // V3 -> foramen ovale
     compute_normals(trig, 235u);
     skel.parts.push_back(std::move(trig));
   }
@@ -659,17 +687,25 @@ void append_petrous_apex_micro_structures(
     skel.parts.push_back(std::move(mt));
   }
 
-  // 2f. Superior Petrosal Sinus running cleanly along the superior petrous crest (dividing Middle & Posterior Fossae!)
+  // 2f. Superior Petrosal Sinus hugging the superior petrous crest & terminating cleanly INTO the transverse-sigmoid junction!
   {
     ProceduralBoneMesh sps;
     sps.fma_id = "FMA:50773";
     sps.name = "SinusPetrosusSuperior" + sfx;
     sps.material = BoneMaterialKind::VenousSinusGroove;
     sps.hounsfield_units = 62.0f;
-    append_tube(sps, {
-        pt(0.029f, 0.0065f, 0.015f), pt(0.015f, 0.0075f, 0.004f),
-        pt(0.002f, 0.0085f, -0.008f), pt(-0.008f + sig_shift_x, 0.0085f, -0.019f + sig_shift_z),
-    }, {0.0015f, 0.0016f, 0.0018f, 0.0022f}, 9, 226u, true);
+    // Lateral endpoint anchored directly inside the transverse-sigmoid sinus elbow (zero overshooting blue stick!)
+    const Vec3 ts_junc{
+        a.ctr.x + (mirror_left ? 1.0f : -1.0f) * a.half.x * 0.63f,
+        a.ctr.y - a.half.y * 0.39f,
+        a.ctr.z - a.half.z * 0.44f + sig_shift_z * 0.6f,
+    };
+    append_smooth_tube(sps, {
+        pt(0.028f, 0.0032f, 0.013f),
+        pt(0.016f, 0.0038f, 0.004f),
+        pt(0.004f, 0.0040f, -0.005f),
+        ts_junc,
+    }, {0.0013f, 0.0014f, 0.0016f, 0.0019f}, 12, 3, 226u, true);
     compute_normals(sps, 226u);
     skel.parts.push_back(std::move(sps));
   }
@@ -791,11 +827,12 @@ ProceduralBoneMesh make_sculpted_petrous_pyramid_housing(const HeadAnchor& a, co
       const uint32_t i1 = base_v + static_cast<uint32_t>(r * kSegs + sn);
       const uint32_t i2 = base_v + static_cast<uint32_t>((r + 1) * kSegs + s);
       const uint32_t i3 = base_v + static_cast<uint32_t>((r + 1) * kSegs + sn);
-      m.indices.push_back(i0); m.indices.push_back(i2); m.indices.push_back(i1);
-      m.indices.push_back(i1); m.indices.push_back(i2); m.indices.push_back(i3);
+      // Right-handed (axis, side, up): cross(T_s (+up), T_r (+axis)) = +side strictly outward!
+      m.indices.push_back(i0); m.indices.push_back(i1); m.indices.push_back(i2);
+      m.indices.push_back(i1); m.indices.push_back(i3); m.indices.push_back(i2);
     }
   }
-  // Watertight endcaps at lateral mastoid junction and medial petrous apex
+  // Watertight outward-wound endcaps at lateral mastoid junction and medial petrous apex
   const uint32_t c_base = static_cast<uint32_t>(m.positions.size() / 3u);
   m.positions.push_back(p_base.x); m.positions.push_back(p_base.y); m.positions.push_back(p_base.z);
   m.vertex_ao.push_back(200u);
@@ -805,8 +842,8 @@ ProceduralBoneMesh make_sculpted_petrous_pyramid_housing(const HeadAnchor& a, co
   const uint32_t last_ring = static_cast<uint32_t>(kRings * kSegs);
   for (int s = 0; s < kSegs; ++s) {
     const int sn = (s + 1) % kSegs;
-    m.indices.push_back(c_base); m.indices.push_back(static_cast<uint32_t>(s)); m.indices.push_back(static_cast<uint32_t>(sn));
-    m.indices.push_back(c_apex); m.indices.push_back(last_ring + static_cast<uint32_t>(sn)); m.indices.push_back(last_ring + static_cast<uint32_t>(s));
+    m.indices.push_back(c_base); m.indices.push_back(static_cast<uint32_t>(sn)); m.indices.push_back(static_cast<uint32_t>(s));
+    m.indices.push_back(c_apex); m.indices.push_back(last_ring + static_cast<uint32_t>(s)); m.indices.push_back(last_ring + static_cast<uint32_t>(sn));
   }
 
   // Posterior-inferior mastoid cortex dome joining cleanly behind the external auditory canal
@@ -878,9 +915,22 @@ ProceduralSkeleton build_cranial_base_canals(
                                         ? *mask_ref_head
                                         : *ct_head;
     const HeadAnchor ref_a = compute_head_anchor(&ref, genome);
-    // Slanted anatomical calvariotomy cut plane: slightly higher anteriorly (supraorbital) than posteriorly (inion)
+    // Exact deterministic surgical calvariotomy plane clip evaluated strictly on canonical `ref`
+    // -> razor-clean laser-straight osteotomy rim (ZERO jagged sawtooth triangles!) AND 100% morph=1!
     const size_t nv = ct_head->positions.size() / 3u;
+    const float inv_hy = 1.0f / std::max(0.04f, ref_a.half.y);
+    const float inv_hz = 1.0f / std::max(0.05f, ref_a.half.z);
+    std::vector<float> d_ref(nv, 0.0f);
+    for (size_t i = 0; i < nv; ++i) {
+      const float uy = (ref.positions[i * 3u + 1u] - ref_a.ctr.y) * inv_hy;
+      const float uz = (ref.positions[i * 3u + 2u] - ref_a.ctr.z) * inv_hz;
+      // Keep entire cranial base & facial base below smooth surgical calvariotomy plane
+      d_ref[i] = uy - (-0.01f + 0.12f * uz);
+    }
+
     std::vector<int32_t> vmap(nv, -1);
+    std::unordered_map<uint64_t, uint32_t> edge_vmap;
+    edge_vmap.reserve(nv / 8u);
     ProceduralBoneMesh bowl;
     bowl.fma_id = "FMA:52801";
     bowl.name = "EndocranialSkullBase_CT";
@@ -889,24 +939,65 @@ ProceduralSkeleton build_cranial_base_canals(
     bowl.represented_bone_count = 6u;
 
     const bool has_ao = (ct_head->vertex_ao.size() == nv);
+    auto get_orig_v = [&](uint32_t k) -> uint32_t {
+      if (vmap[k] >= 0) return static_cast<uint32_t>(vmap[k]);
+      const uint32_t nid = static_cast<uint32_t>(bowl.positions.size() / 3u);
+      vmap[k] = static_cast<int32_t>(nid);
+      bowl.positions.push_back(ct_head->positions[k * 3u + 0u]);
+      bowl.positions.push_back(ct_head->positions[k * 3u + 1u]);
+      bowl.positions.push_back(ct_head->positions[k * 3u + 2u]);
+      bowl.vertex_ao.push_back(has_ao ? ct_head->vertex_ao[k] : 228u);
+      return nid;
+    };
+    auto get_cut_v = [&](uint32_t a, uint32_t b) -> uint32_t {
+      const uint32_t lo = std::min(a, b), hi = std::max(a, b);
+      const uint64_t key = (static_cast<uint64_t>(lo) << 32) | static_cast<uint64_t>(hi);
+      auto it = edge_vmap.find(key);
+      if (it != edge_vmap.end()) return it->second;
+      const float da = d_ref[lo], db = d_ref[hi];
+      const float denom = da - db;
+      const float t = (std::fabs(denom) > 1e-8f) ? std::clamp(da / denom, 0.0f, 1.0f) : 0.5f;
+      const uint32_t nid = static_cast<uint32_t>(bowl.positions.size() / 3u);
+      edge_vmap.emplace(key, nid);
+      for (int c = 0; c < 3; ++c) {
+        bowl.positions.push_back(ct_head->positions[lo * 3u + static_cast<size_t>(c)] * (1.0f - t) +
+                                 ct_head->positions[hi * 3u + static_cast<size_t>(c)] * t);
+      }
+      const float ao_a = has_ao ? static_cast<float>(ct_head->vertex_ao[lo]) : 228.0f;
+      const float ao_b = has_ao ? static_cast<float>(ct_head->vertex_ao[hi]) : 228.0f;
+      // Subtle diploe cut-rim contrast along surgical osteotomy edge
+      const int ao_cut = std::clamp(static_cast<int>(ao_a * (1.0f - t) + ao_b * t) - 10, 180, 238);
+      bowl.vertex_ao.push_back(static_cast<uint8_t>(ao_cut));
+      return nid;
+    };
+
     for (size_t t = 0; t + 2 < ct_head->indices.size(); t += 3u) {
-      const uint32_t i0 = ct_head->indices[t], i1 = ct_head->indices[t + 1u], i2 = ct_head->indices[t + 2u];
-      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-      const float cy = (ref.positions[i0 * 3u + 1u] + ref.positions[i1 * 3u + 1u] + ref.positions[i2 * 3u + 1u]) / 3.0f;
-      const float cz = (ref.positions[i0 * 3u + 2u] + ref.positions[i1 * 3u + 2u] + ref.positions[i2 * 3u + 2u]) / 3.0f;
-      const float uy = (cy - ref_a.ctr.y) / std::max(0.04f, ref_a.half.y);
-      const float uz = (cz - ref_a.ctr.z) / std::max(0.05f, ref_a.half.z);
-      // Keep entire cranial base & facial base below horizontal calvariotomy plane (uy <= -0.02 + 0.14*uz)
-      if (uy > -0.02f + 0.14f * uz) continue;
-      for (uint32_t k : {i0, i1, i2}) {
-        if (vmap[k] < 0) {
-          vmap[k] = static_cast<int32_t>(bowl.positions.size() / 3u);
-          bowl.positions.push_back(ct_head->positions[k * 3u + 0u]);
-          bowl.positions.push_back(ct_head->positions[k * 3u + 1u]);
-          bowl.positions.push_back(ct_head->positions[k * 3u + 2u]);
-          bowl.vertex_ao.push_back(has_ao ? ct_head->vertex_ao[k] : 228u);
-        }
-        bowl.indices.push_back(static_cast<uint32_t>(vmap[k]));
+      const uint32_t idx[3] = {ct_head->indices[t], ct_head->indices[t + 1u], ct_head->indices[t + 2u]};
+      if (idx[0] >= nv || idx[1] >= nv || idx[2] >= nv) continue;
+      const bool in[3] = {d_ref[idx[0]] <= 0.0f, d_ref[idx[1]] <= 0.0f, d_ref[idx[2]] <= 0.0f};
+      const int n_in = (in[0] ? 1 : 0) + (in[1] ? 1 : 0) + (in[2] ? 1 : 0);
+      if (n_in == 0) continue;
+      if (n_in == 3) {
+        bowl.indices.push_back(get_orig_v(idx[0]));
+        bowl.indices.push_back(get_orig_v(idx[1]));
+        bowl.indices.push_back(get_orig_v(idx[2]));
+      } else if (n_in == 1) {
+        // Rotate so v0 is the single kept vertex (preserves exact outward winding!)
+        int r = in[0] ? 0 : (in[1] ? 1 : 2);
+        const uint32_t v0 = idx[r], v1 = idx[(r + 1) % 3], v2 = idx[(r + 2) % 3];
+        bowl.indices.push_back(get_orig_v(v0));
+        bowl.indices.push_back(get_cut_v(v0, v1));
+        bowl.indices.push_back(get_cut_v(v0, v2));
+      } else {
+        // n_in == 2: rotate so v2 is the single dropped vertex (emit quad as 2 triangles preserving winding!)
+        int r = !in[0] ? 1 : (!in[1] ? 2 : 0);
+        const uint32_t v0 = idx[r], v1 = idx[(r + 1) % 3], v2 = idx[(r + 2) % 3];
+        const uint32_t o0 = get_orig_v(v0);
+        const uint32_t o1 = get_orig_v(v1);
+        const uint32_t c12 = get_cut_v(v1, v2);
+        const uint32_t c20 = get_cut_v(v2, v0);
+        bowl.indices.push_back(o0); bowl.indices.push_back(o1);  bowl.indices.push_back(c12);
+        bowl.indices.push_back(o0); bowl.indices.push_back(c12); bowl.indices.push_back(c20);
       }
     }
     compute_normals(bowl, 228u);
@@ -929,7 +1020,7 @@ ProceduralSkeleton build_cranial_base_canals(
   append_petrous_apex_micro_structures(skel, anchor, genome, true, false, true, oe_dir);
 
   // 3. Complete Bilateral Dural Venous Sinus Tree: Confluens Sinuum (Torcular Herophili) ->
-  //    Transverse Sinuses -> Sigmoid Sinuses -> Jugular Bulbs (Foramen Jugulare)!
+  //    Smooth C2 Transverse Sinuses -> Sigmoid Sinuses -> Jugular Bulbs (Foramen Jugulare)!
   auto base_pt = [&](float ux, float uy, float uz) -> Vec3 {
     return {
         anchor.ctr.x + ux * anchor.half.x,
@@ -944,22 +1035,25 @@ ProceduralSkeleton build_cranial_base_canals(
     sinuses.material = BoneMaterialKind::VenousSinusGroove;
     sinuses.hounsfield_units = 68.0f;
 
-    // Confluens sinuum (Torcular Herophili) at internal occipital protuberance
-    const Vec3 torcular = base_pt(0.0f, -0.34f, -0.82f);
-    append_ellipsoid(sinuses, torcular, {0.0085f, 0.0065f, 0.0060f}, 8, 12, 228u);
+    // Confluens sinuum (Torcular Herophili) nested cleanly inside internal occipital protuberance
+    const Vec3 torcular = base_pt(0.0f, -0.34f, -0.78f);
+    append_ellipsoid(sinuses, torcular, {0.0072f, 0.0056f, 0.0052f}, 10, 14, 228u);
 
     const float sig_encroach = static_cast<float>((11.8 - genome.temporal_micro.sigmoid_sinus_depth_mm) * 0.001);
+    const float sig_uz = sig_encroach / std::max(0.05f, anchor.half.z);
     for (float sgn : {-1.0f, 1.0f}) {
-      // Right transverse sinus is classically slightly dominant (~1.15x radius, PMID:25991486)
+      // Right transverse sinus is classically slightly dominant (~1.12x radius, PMID:25991486)
       const float dom = (sgn < 0.0f) ? 1.12f : 0.94f;
-      append_tube(sinuses, {
+      append_smooth_tube(sinuses, {
           torcular,
-          base_pt(sgn * 0.34f, -0.34f, -0.76f),
-          base_pt(sgn * 0.68f, -0.36f, -0.56f),
-          base_pt(sgn * 0.72f, -0.44f, -0.36f + sig_encroach / std::max(0.05f, anchor.half.z)),
-          base_pt(sgn * 0.56f, -0.56f, -0.26f + sig_encroach / std::max(0.05f, anchor.half.z)),
-          base_pt(sgn * 0.38f, -0.64f, -0.20f),  // Jugular bulb inside Foramen Jugulare!
-      }, {0.0044f * dom, 0.0046f * dom, 0.0048f * dom, 0.0050f * dom, 0.0048f * dom, 0.0056f * dom}, 12, 226u, true);
+          base_pt(sgn * 0.28f, -0.34f, -0.74f),
+          base_pt(sgn * 0.56f, -0.35f, -0.60f),
+          base_pt(sgn * 0.65f, -0.39f, -0.44f + sig_uz * 0.6f),
+          base_pt(sgn * 0.63f, -0.46f, -0.33f + sig_uz),
+          base_pt(sgn * 0.52f, -0.56f, -0.25f + sig_uz * 0.7f),
+          base_pt(sgn * 0.37f, -0.63f, -0.19f),  // Jugular bulb inside Foramen Jugulare!
+      }, {0.0040f * dom, 0.0042f * dom, 0.0044f * dom, 0.0046f * dom, 0.0046f * dom, 0.0045f * dom, 0.0052f * dom},
+      16, 3, 226u, true);
     }
     compute_normals(sinuses, 226u);
     skel.parts.push_back(std::move(sinuses));
@@ -973,34 +1067,60 @@ ProceduralSkeleton build_cranial_base_canals(
     nerves.material = BoneMaterialKind::NeuralCanal;
     nerves.hounsfield_units = 52.0f;
 
+    // Optic Chiasm (Chiasma opticum) bridging bilateral CN II above Tuberculum sellae
+    append_ellipsoid(nerves, base_pt(0.0f, -0.27f, 0.14f), {0.0058f, 0.0020f, 0.0032f}, 10, 14, 238u);
+
     for (float sgn : {-1.0f, 1.0f}) {
-      // Anterior Fossa: CN I Olfactory bulb & tract above Lamina cribrosa (flanking Crista galli)
-      append_tube(nerves, {base_pt(sgn * 0.09f, -0.15f, 0.50f), base_pt(sgn * 0.08f, -0.18f, 0.24f)},
-                  {0.0022f, 0.0014f}, 8, 236u, true);
-      // Optic Canal: CN II Optic nerve converging toward chiasmatic sulcus above Sella turcica
-      append_tube(nerves, {base_pt(sgn * 0.24f, -0.20f, 0.30f), base_pt(sgn * 0.09f, -0.22f, 0.14f)},
-                  {0.0024f, 0.0024f}, 10, 238u, true);
+      // Anterior Fossa: Paired CN I Olfactory Bulbs & Tracts seated symmetrically ABOVE Lamina cribrosa flanking Crista galli!
+      append_ellipsoid(nerves, base_pt(sgn * 0.082f, -0.125f, 0.44f), {0.0022f, 0.0015f, 0.0044f}, 10, 12, 238u);
+      append_smooth_tube(nerves, {
+          base_pt(sgn * 0.082f, -0.130f, 0.42f),
+          base_pt(sgn * 0.078f, -0.175f, 0.31f),
+          base_pt(sgn * 0.068f, -0.230f, 0.20f),
+      }, {0.0014f, 0.0011f, 0.0009f}, 10, 3, 236u, true);
+      // Optic Canal: CN II Optic nerve curving smoothly from orbit into Optic Chiasm (tapered organic ends)
+      append_smooth_tube(nerves, {
+          base_pt(sgn * 0.21f, -0.255f, 0.28f),
+          base_pt(sgn * 0.13f, -0.262f, 0.21f),
+          base_pt(sgn * 0.05f, -0.270f, 0.14f),
+      }, {0.0018f, 0.0020f, 0.0019f}, 12, 3, 238u, true);
       // Superior Orbital Fissure: CN III / IV / V1 bundle
-      append_tube(nerves, {base_pt(sgn * 0.28f, -0.26f, 0.26f), base_pt(sgn * 0.17f, -0.29f, 0.08f)},
-                  {0.0018f, 0.0017f}, 8, 234u, true);
+      append_smooth_tube(nerves, {
+          base_pt(sgn * 0.25f, -0.31f, 0.24f),
+          base_pt(sgn * 0.20f, -0.32f, 0.16f),
+          base_pt(sgn * 0.15f, -0.33f, 0.08f),
+      }, {0.0012f, 0.0014f, 0.0013f}, 10, 3, 234u, true);
       // Foramen Rotundum (CN V2, PMID:35241388)
-      append_tube(nerves, {base_pt(sgn * 0.26f, -0.35f, 0.18f), base_pt(sgn * 0.25f, -0.36f, 0.08f)},
-                  {0.0016f, 0.0016f}, 8, 234u, true);
-      // Foramen Ovale (CN V3, PMID:31903352: ~7.2 x 3.8 mm)
-      append_tube(nerves, {base_pt(sgn * 0.34f, -0.39f, 0.04f), base_pt(sgn * 0.35f, -0.56f, 0.04f)},
-                  {0.0024f, 0.0023f}, 10, 234u, true);
+      append_smooth_tube(nerves, {
+          base_pt(sgn * 0.24f, -0.37f, 0.17f),
+          base_pt(sgn * 0.23f, -0.38f, 0.11f),
+          base_pt(sgn * 0.22f, -0.38f, 0.06f),
+      }, {0.0011f, 0.0013f, 0.0012f}, 10, 2, 234u, true);
+      // Foramen Ovale (CN V3, PMID:31903352)
+      append_smooth_tube(nerves, {
+          base_pt(sgn * 0.30f, -0.40f, 0.04f),
+          base_pt(sgn * 0.31f, -0.47f, 0.04f),
+          base_pt(sgn * 0.32f, -0.54f, 0.04f),
+      }, {0.0018f, 0.0018f, 0.0015f}, 10, 2, 234u, true);
       // Posterior Fossa: Foramen Jugulare (CN IX, X, XI descending anteromedial to jugular bulb!)
-      append_tube(nerves, {base_pt(sgn * 0.24f, -0.50f, -0.18f), base_pt(sgn * 0.36f, -0.66f, -0.20f)},
-                  {0.0019f, 0.0022f}, 9, 234u, true);
+      append_smooth_tube(nerves, {
+          base_pt(sgn * 0.20f, -0.48f, -0.18f),
+          base_pt(sgn * 0.28f, -0.56f, -0.19f),
+          base_pt(sgn * 0.34f, -0.64f, -0.20f),
+      }, {0.0014f, 0.0016f, 0.0016f}, 10, 2, 234u, true);
       // Canalis Hypoglossi (CN XII motor nerve to the tongue, PMID:26288545!)
-      append_tube(nerves, {base_pt(sgn * 0.13f, -0.60f, -0.20f), base_pt(sgn * 0.25f, -0.66f, -0.18f)},
-                  {0.0018f, 0.0018f}, 9, 236u, true);
+      append_smooth_tube(nerves, {
+          base_pt(sgn * 0.12f, -0.58f, -0.20f),
+          base_pt(sgn * 0.18f, -0.62f, -0.19f),
+          base_pt(sgn * 0.24f, -0.65f, -0.18f),
+      }, {0.0013f, 0.0014f, 0.0013f}, 10, 2, 236u, true);
     }
     compute_normals(nerves, 235u);
     skel.parts.push_back(std::move(nerves));
   }
 
-  // 5. Middle Meningeal Arteries emerging through Foramen Spinosum (PMID:36556942) & ascending grooves!
+  // 5. Middle Meningeal Arteries emerging through Foramen Spinosum (PMID:36556942) & hugging the concave middle
+  //    cranial fossa floor & lateral wall with organic Y-bifurcation & slender tapered tips (ZERO wall poke-through!)
   {
     ProceduralBoneMesh mma;
     mma.fma_id = "FMA:49650";
@@ -1008,13 +1128,21 @@ ProceduralSkeleton build_cranial_base_canals(
     mma.material = BoneMaterialKind::ArterialCanal;
     mma.hounsfield_units = 62.0f;
     for (float sgn : {-1.0f, 1.0f}) {
-      // Emerges posterolateral to Foramen Ovale through Foramen Spinosum -> runs laterally to pterion groove
-      append_tube(mma, {
-          base_pt(sgn * 0.40f, -0.54f, -0.01f),
-          base_pt(sgn * 0.42f, -0.40f, -0.01f),
-          base_pt(sgn * 0.66f, -0.34f,  0.06f),
-          base_pt(sgn * 0.80f, -0.16f,  0.14f),
-      }, {0.0013f, 0.0013f, 0.0011f, 0.0009f}, 8, 232u, true);
+      // Main trunk curving gracefully from Foramen Spinosum -> anterior (frontal) pterion branch
+      append_smooth_tube(mma, {
+          base_pt(sgn * 0.37f, -0.52f, -0.02f),
+          base_pt(sgn * 0.41f, -0.43f,  0.00f),
+          base_pt(sgn * 0.54f, -0.40f,  0.04f),
+          base_pt(sgn * 0.63f, -0.31f,  0.10f),
+          base_pt(sgn * 0.65f, -0.19f,  0.14f),
+      }, {0.0011f, 0.0011f, 0.0010f, 0.00075f, 0.00040f}, 12, 3, 232u, true);
+      // Smooth Y-bifurcating posterior (parietal) meningeal branch hugging inner temporal squama
+      append_smooth_tube(mma, {
+          base_pt(sgn * 0.48f, -0.41f,  0.02f),
+          base_pt(sgn * 0.57f, -0.38f,  0.01f),
+          base_pt(sgn * 0.64f, -0.31f, -0.05f),
+          base_pt(sgn * 0.66f, -0.21f, -0.13f),
+      }, {0.00095f, 0.00085f, 0.00068f, 0.00038f}, 12, 3, 232u, true);
     }
     compute_normals(mma, 232u);
     skel.parts.push_back(std::move(mma));
