@@ -14,7 +14,7 @@ Designed for medical education, anatomical research, space-medicine (microgravit
 <p align="center">
   <img src="docs/media/body_simulator_dimorphism_1440p.png" alt="Body Simulator — Native C++26 1440x2560 Studio Render of Parametric Adult Female (left) and Adult Male (right) 206-Bone CT Skeletons" width="480" />
   <br />
-  <em>Native C++26 GPU/EGL studio render (1440x2560, 3.0M triangles, 4096px soft PCF shadows, dual-scale SSAO, single-gamma AgX): adult female (23 y, left) and adult male (25 y, right) 206-bone clinical CT statistical shape models with smooth hyaline articular cartilage, oblique pubic symphysis fibrocartilage, flat-ribbon costal arches, 32 permanent teeth with roots, and serrate cranial sutures.</em>
+  <em>Native C++26 GPU/EGL studio render (1440x2560, 3.5M triangles, 4096px soft PCF shadows, dual-scale SSAO, single-gamma AgX): adult female (23 y, left) and adult male (25 y, right) 206-bone clinical CT statistical shape models with smooth hyaline articular cartilage, oblique pubic symphysis fibrocartilage, flat-ribbon costal arches, 32 permanent teeth with roots, and serrate cranial sutures.</em>
 </p>
 
 ## Core Principles & Hard Invariants

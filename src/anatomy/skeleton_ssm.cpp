@@ -1459,13 +1459,16 @@ void calibrate_standing_major_joints(ProceduralSkeleton& skel, const BodyGenome&
         const float p_cy = 0.5f * (pb.b[1] + pb.b[4]);
         float f_troch_z = -1e9f;
         for (size_t i = 0; i + 2 < fem->positions.size(); i += 3u) {
-          if (std::fabs(fem->positions[i] - p_cx) < 0.008f && std::fabs(fem->positions[i + 1u] - p_cy) < 0.012f) {
+          if (std::fabs(fem->positions[i] - p_cx) < 0.010f && std::fabs(fem->positions[i + 1u] - p_cy) < 0.014f) {
             f_troch_z = std::max(f_troch_z, fem->positions[i + 2u]);
           }
         }
         if (f_troch_z > -1e8f) {
-          const float dz_pat = std::clamp((f_troch_z + 0.0018f) - pb.b[2], 0.0f, 0.0055f);
-          if (dz_pat > 0.0002f) translate_mesh(*pat, 0.0f, 0.0f, dz_pat);
+          // Clinical standing patellofemoral radiographic cartilage track (~3.2 mm young adult, thins with age/OA).
+          // Bi-directional clamp pulls anteriorly floating patellae snugly back into the femoral trochlear groove!
+          const float target_pf_gap = std::max(0.0014f, (0.0032f - 0.0007f * age_01) * (1.0f - 0.55f * oa_sev));
+          const float dz_pat = std::clamp((f_troch_z + target_pf_gap) - pb.b[2], -0.014f, 0.006f);
+          if (std::fabs(dz_pat) > 0.0002f) translate_mesh(*pat, 0.0f, 0.0f, dz_pat);
         }
       }
     }

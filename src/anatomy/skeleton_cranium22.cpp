@@ -572,6 +572,37 @@ ProceduralBoneMesh extract_ct_head_subset(
     }
   }
 
+  // Iteratively prune protruding 1-triangle sawtooth "ears" (triangles with >= 2 open boundary edges)
+  // strictly on the canonical `mask_ref` triangle list -> removes zigzag boundary teeth while keeping morph=1!
+  for (int pass = 0; pass < 3; ++pass) {
+    std::unordered_map<uint64_t, int> edge_cnt;
+    edge_cnt.reserve(n_cand * 2u);
+    auto ekey = [](uint32_t a, uint32_t b) -> uint64_t {
+      const uint32_t lo = std::min(a, b), hi = std::max(a, b);
+      return (static_cast<uint64_t>(lo) << 32) | static_cast<uint64_t>(hi);
+    };
+    for (size_t ci = 0; ci < n_cand; ++ci) {
+      if (!keep_cand[ci]) continue;
+      const size_t t = cand_tris[ci];
+      const uint32_t a = ct_head.indices[t], b = ct_head.indices[t + 1u], c = ct_head.indices[t + 2u];
+      ++edge_cnt[ekey(a, b)]; ++edge_cnt[ekey(b, c)]; ++edge_cnt[ekey(c, a)];
+    }
+    bool removed_any = false;
+    for (size_t ci = 0; ci < n_cand; ++ci) {
+      if (!keep_cand[ci]) continue;
+      const size_t t = cand_tris[ci];
+      const uint32_t a = ct_head.indices[t], b = ct_head.indices[t + 1u], c = ct_head.indices[t + 2u];
+      const int b_edges = (edge_cnt[ekey(a, b)] == 1 ? 1 : 0) +
+                          (edge_cnt[ekey(b, c)] == 1 ? 1 : 0) +
+                          (edge_cnt[ekey(c, a)] == 1 ? 1 : 0);
+      if (b_edges >= 2) {
+        keep_cand[ci] = 0u;
+        removed_any = true;
+      }
+    }
+    if (!removed_any) break;
+  }
+
   std::unordered_map<uint32_t, uint32_t> remap;
   remap.reserve(nv / 6u);
   const bool has_ao = (ct_head.vertex_ao.size() == nv);
@@ -602,6 +633,92 @@ ProceduralBoneMesh extract_ct_head_subset(
     }
   }
   if (out.normals.size() != out.positions.size()) recompute_mesh_normals(out, 228u);
+
+  // Surface-preserving tangential fairing of open cranial suture boundary loops + 1-ring interior relaxation:
+  // turns jagged triangle-grid sawtooth cuts into razor-smooth organic suture curves glued to the CT bone
+  // while keeping 100% identical vertex/triangle counts (`morph=1`) across Female / Male / Ages 18-95!
+  const size_t out_nv = out.positions.size() / 3u;
+  if (out_nv > 64u && !out.indices.empty()) {
+    std::unordered_map<uint64_t, int> b_edge_cnt;
+    b_edge_cnt.reserve(out.indices.size());
+    auto ekey = [](uint32_t a, uint32_t b) -> uint64_t {
+      const uint32_t lo = std::min(a, b), hi = std::max(a, b);
+      return (static_cast<uint64_t>(lo) << 32) | static_cast<uint64_t>(hi);
+    };
+    for (size_t t = 0; t + 2 < out.indices.size(); t += 3u) {
+      const uint32_t a = out.indices[t], b = out.indices[t + 1u], c = out.indices[t + 2u];
+      ++b_edge_cnt[ekey(a, b)]; ++b_edge_cnt[ekey(b, c)]; ++b_edge_cnt[ekey(c, a)];
+    }
+    std::vector<std::vector<uint32_t>> b_adj(out_nv);
+    std::vector<uint8_t> is_bndry(out_nv, 0u);
+    for (const auto& [k, cnt] : b_edge_cnt) {
+      if (cnt != 1) continue;
+      const uint32_t u = static_cast<uint32_t>(k >> 32);
+      const uint32_t v = static_cast<uint32_t>(k & 0xffffffffu);
+      b_adj[u].push_back(v);
+      b_adj[v].push_back(u);
+      is_bndry[u] = 1u;
+      is_bndry[v] = 1u;
+    }
+    // 1-ring interior neighbors of boundary vertices (to prevent pinched slivers next to faired edges)
+    std::vector<std::vector<uint32_t>> ring1_adj(out_nv);
+    std::vector<uint8_t> is_ring1(out_nv, 0u);
+    for (size_t t = 0; t + 2 < out.indices.size(); t += 3u) {
+      const uint32_t vs[3] = {out.indices[t], out.indices[t + 1u], out.indices[t + 2u]};
+      const bool touches_b = is_bndry[vs[0]] || is_bndry[vs[1]] || is_bndry[vs[2]];
+      if (!touches_b) continue;
+      for (int k = 0; k < 3; ++k) {
+        if (!is_bndry[vs[k]]) {
+          is_ring1[vs[k]] = 1u;
+          ring1_adj[vs[k]].push_back(vs[(k + 1) % 3]);
+          ring1_adj[vs[k]].push_back(vs[(k + 2) % 3]);
+        }
+      }
+    }
+    std::vector<float> tmp_pos = out.positions;
+    // 10 iterations of tangential boundary curve smoothing + gentle 1-ring equilibration
+    for (int it = 0; it < 10; ++it) {
+      tmp_pos = out.positions;
+      for (size_t v = 0; v < out_nv; ++v) {
+        if (is_bndry[v] && b_adj[v].size() == 2u) {
+          const uint32_t p = b_adj[v][0], q = b_adj[v][1];
+          const Vec3 pv{out.positions[v * 3u], out.positions[v * 3u + 1u], out.positions[v * 3u + 2u]};
+          const Vec3 mid{
+              0.5f * (out.positions[p * 3u] + out.positions[q * 3u]),
+              0.5f * (out.positions[p * 3u + 1u] + out.positions[q * 3u + 1u]),
+              0.5f * (out.positions[p * 3u + 2u] + out.positions[q * 3u + 2u]),
+          };
+          const Vec3 n{out.normals[v * 3u], out.normals[v * 3u + 1u], out.normals[v * 3u + 2u]};
+          Vec3 d = mid - pv;
+          // Project out surface-normal component so boundary stays strictly on the CT cortical surface!
+          const float dn = d.x * n.x + d.y * n.y + d.z * n.z;
+          d = d - n * dn;
+          tmp_pos[v * 3u + 0u] = pv.x + d.x * 0.48f;
+          tmp_pos[v * 3u + 1u] = pv.y + d.y * 0.48f;
+          tmp_pos[v * 3u + 2u] = pv.z + d.z * 0.48f;
+        } else if (is_ring1[v] && !ring1_adj[v].empty() && (it % 2 == 1)) {
+          Vec3 avg{};
+          for (uint32_t nb : ring1_adj[v]) {
+            avg.x += out.positions[nb * 3u + 0u];
+            avg.y += out.positions[nb * 3u + 1u];
+            avg.z += out.positions[nb * 3u + 2u];
+          }
+          const float inv_n = 1.0f / static_cast<float>(ring1_adj[v].size());
+          avg = avg * inv_n;
+          const Vec3 pv{out.positions[v * 3u], out.positions[v * 3u + 1u], out.positions[v * 3u + 2u]};
+          const Vec3 n{out.normals[v * 3u], out.normals[v * 3u + 1u], out.normals[v * 3u + 2u]};
+          Vec3 d = avg - pv;
+          const float dn = d.x * n.x + d.y * n.y + d.z * n.z;
+          d = d - n * dn;
+          tmp_pos[v * 3u + 0u] = pv.x + d.x * 0.24f;
+          tmp_pos[v * 3u + 1u] = pv.y + d.y * 0.24f;
+          tmp_pos[v * 3u + 2u] = pv.z + d.z * 0.24f;
+        }
+      }
+      out.positions.swap(tmp_pos);
+    }
+    recompute_mesh_normals(out, 228u);
+  }
   return out;
 }
 

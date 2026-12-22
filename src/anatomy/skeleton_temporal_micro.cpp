@@ -97,14 +97,17 @@ bool load_openear_ply_mm(const std::filesystem::path& path, ProceduralBoneMesh& 
   return !out.indices.empty();
 }
 
-/// Appends a smooth watertight swept tube along a 3D polyline (for canals, nerves, arteries, sinuses).
+/// Appends a smooth watertight swept tube along a 3D polyline with hemispherical dome endcaps (zero flat polygonal pipe cuts!).
 void append_tube(
     ProceduralBoneMesh& dst, const std::vector<Vec3>& pts, const std::vector<float>& radii,
-    int segs = 10, uint8_t ao = 230u, bool cap_ends = true) {
+    int segs = 16, uint8_t ao = 230u, bool cap_ends = true) {
   if (pts.size() < 2u || pts.size() != radii.size()) return;
+  segs = std::max(segs, 16);
   const uint32_t base = static_cast<uint32_t>(dst.positions.size() / 3u);
   const size_t n = pts.size();
   Vec3 prev_u{1.0f, 0.0f, 0.0f};
+  Vec3 t_first{0.0f, 1.0f, 0.0f}, u_first{1.0f, 0.0f, 0.0f}, v_first{0.0f, 0.0f, 1.0f};
+  Vec3 t_last{0.0f, 1.0f, 0.0f}, u_last{1.0f, 0.0f, 0.0f}, v_last{0.0f, 0.0f, 1.0f};
   for (size_t i = 0; i < n; ++i) {
     const Vec3 t = normalize((i == 0) ? (pts[1] - pts[0])
                                       : ((i + 1 == n) ? (pts[n - 1] - pts[n - 2]) : (pts[i + 1] - pts[i - 1])));
@@ -119,6 +122,8 @@ void append_tube(
     }
     prev_u = u;
     const Vec3 v = cross(t, u);
+    if (i == 0) { t_first = t; u_first = u; v_first = v; }
+    if (i + 1 == n) { t_last = t; u_last = u; v_last = v; }
     const float r = radii[i];
     for (int s = 0; s < segs; ++s) {
       const float th = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(segs);
@@ -142,18 +147,68 @@ void append_tube(
     }
   }
   if (cap_ends) {
-    const uint32_t c0 = static_cast<uint32_t>(dst.positions.size() / 3u);
-    dst.positions.push_back(pts.front().x); dst.positions.push_back(pts.front().y); dst.positions.push_back(pts.front().z);
+    // 3-ring smooth hemispherical dome caps at both ends (zero chopped flat pipe rims!)
+    static constexpr float kPhi[3] = {0.52f, 1.02f, 1.38f};
+    // Start dome extending along -t_first
+    uint32_t prev_ring = base;
+    const float r0 = radii.front();
+    for (float phi : kPhi) {
+      const uint32_t ring = static_cast<uint32_t>(dst.positions.size() / 3u);
+      const float rr = r0 * std::cos(phi);
+      const Vec3 c = pts.front() - t_first * (r0 * std::sin(phi) * 0.85f);
+      for (int s = 0; s < segs; ++s) {
+        const float th = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(segs);
+        const Vec3 q = c + u_first * (std::cos(th) * rr) + v_first * (std::sin(th) * rr);
+        dst.positions.push_back(q.x); dst.positions.push_back(q.y); dst.positions.push_back(q.z);
+        dst.vertex_ao.push_back(ao);
+      }
+      for (int s = 0; s < segs; ++s) {
+        const int sn = (s + 1) % segs;
+        const uint32_t i0 = ring + static_cast<uint32_t>(s), i1 = ring + static_cast<uint32_t>(sn);
+        const uint32_t i2 = prev_ring + static_cast<uint32_t>(s), i3 = prev_ring + static_cast<uint32_t>(sn);
+        dst.indices.push_back(i0); dst.indices.push_back(i1); dst.indices.push_back(i2);
+        dst.indices.push_back(i1); dst.indices.push_back(i3); dst.indices.push_back(i2);
+      }
+      prev_ring = ring;
+    }
+    const uint32_t pole0 = static_cast<uint32_t>(dst.positions.size() / 3u);
+    const Vec3 p0_tip = pts.front() - t_first * (r0 * 0.85f);
+    dst.positions.push_back(p0_tip.x); dst.positions.push_back(p0_tip.y); dst.positions.push_back(p0_tip.z);
     dst.vertex_ao.push_back(ao);
-    const uint32_t c1 = c0 + 1u;
-    dst.positions.push_back(pts.back().x); dst.positions.push_back(pts.back().y); dst.positions.push_back(pts.back().z);
-    dst.vertex_ao.push_back(ao);
-    const uint32_t last_ring = base + static_cast<uint32_t>((n - 1u) * static_cast<size_t>(segs));
     for (int s = 0; s < segs; ++s) {
       const int sn = (s + 1) % segs;
-      // Start cap normal -t, end cap normal +t
-      dst.indices.push_back(c0); dst.indices.push_back(base + static_cast<uint32_t>(sn)); dst.indices.push_back(base + static_cast<uint32_t>(s));
-      dst.indices.push_back(c1); dst.indices.push_back(last_ring + static_cast<uint32_t>(s)); dst.indices.push_back(last_ring + static_cast<uint32_t>(sn));
+      dst.indices.push_back(pole0); dst.indices.push_back(prev_ring + static_cast<uint32_t>(sn)); dst.indices.push_back(prev_ring + static_cast<uint32_t>(s));
+    }
+
+    // End dome extending along +t_last
+    prev_ring = base + static_cast<uint32_t>((n - 1u) * static_cast<size_t>(segs));
+    const float r1 = radii.back();
+    for (float phi : kPhi) {
+      const uint32_t ring = static_cast<uint32_t>(dst.positions.size() / 3u);
+      const float rr = r1 * std::cos(phi);
+      const Vec3 c = pts.back() + t_last * (r1 * std::sin(phi) * 0.85f);
+      for (int s = 0; s < segs; ++s) {
+        const float th = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(segs);
+        const Vec3 q = c + u_last * (std::cos(th) * rr) + v_last * (std::sin(th) * rr);
+        dst.positions.push_back(q.x); dst.positions.push_back(q.y); dst.positions.push_back(q.z);
+        dst.vertex_ao.push_back(ao);
+      }
+      for (int s = 0; s < segs; ++s) {
+        const int sn = (s + 1) % segs;
+        const uint32_t i0 = prev_ring + static_cast<uint32_t>(s), i1 = prev_ring + static_cast<uint32_t>(sn);
+        const uint32_t i2 = ring + static_cast<uint32_t>(s), i3 = ring + static_cast<uint32_t>(sn);
+        dst.indices.push_back(i0); dst.indices.push_back(i1); dst.indices.push_back(i2);
+        dst.indices.push_back(i1); dst.indices.push_back(i3); dst.indices.push_back(i2);
+      }
+      prev_ring = ring;
+    }
+    const uint32_t pole1 = static_cast<uint32_t>(dst.positions.size() / 3u);
+    const Vec3 p1_tip = pts.back() + t_last * (r1 * 0.85f);
+    dst.positions.push_back(p1_tip.x); dst.positions.push_back(p1_tip.y); dst.positions.push_back(p1_tip.z);
+    dst.vertex_ao.push_back(ao);
+    for (int s = 0; s < segs; ++s) {
+      const int sn = (s + 1) % segs;
+      dst.indices.push_back(pole1); dst.indices.push_back(prev_ring + static_cast<uint32_t>(s)); dst.indices.push_back(prev_ring + static_cast<uint32_t>(sn));
     }
   }
 }
@@ -187,7 +242,9 @@ void append_smooth_tube(
 }
 
 void append_ellipsoid(
-    ProceduralBoneMesh& dst, const Vec3& ctr, const Vec3& rad, int lat = 8, int lon = 12, uint8_t ao = 220u) {
+    ProceduralBoneMesh& dst, const Vec3& ctr, const Vec3& rad, int lat = 14, int lon = 20, uint8_t ao = 220u) {
+  lat = std::max(lat, 12);
+  lon = std::max(lon, 18);
   const uint32_t base = static_cast<uint32_t>(dst.positions.size() / 3u);
   for (int iy = 0; iy <= lat; ++iy) {
     const float phi = (static_cast<float>(iy) / static_cast<float>(lat)) * kPi;
@@ -508,7 +565,7 @@ void append_petrous_apex_micro_structures(
       ProceduralBoneMesh m_tm;
       if (load_registered_openear_mesh(
               oe_dir / "09_Tympanic_Membrane.ply", a, "OpenEar_TympanicMembrane" + sfx, "FMA:9595",
-              BoneMaterialKind::LabyrinthMembrane, 90.0f, mirror_left, {}, m_tm, 0.55f)) {
+              BoneMaterialKind::LabyrinthMembrane, 90.0f, mirror_left, {}, m_tm, 0.0f)) {
         skel.parts.push_back(std::move(m_tm));
       }
     }
@@ -516,7 +573,7 @@ void append_petrous_apex_micro_structures(
       ProceduralBoneMesh m_eac;
       if (load_registered_openear_mesh(
               oe_dir / "10_External_Auditory_Canal.ply", a, "OpenEar_ExternalAuditoryCanal" + sfx, "FMA:61734",
-              BoneMaterialKind::AirCellCavity, -900.0f, mirror_left, {}, m_eac, 0.70f)) {
+              BoneMaterialKind::AirCellCavity, -900.0f, mirror_left, {}, m_eac, 0.0f)) {
         skel.parts.push_back(std::move(m_eac));
       }
     }
@@ -665,10 +722,10 @@ void append_petrous_apex_micro_structures(
     aq.name = "AquaeductusVestibuli_EndolymphaticSac" + sfx;
     aq.material = BoneMaterialKind::LabyrinthMembrane;
     aq.hounsfield_units = 140.0f;
-    append_tube(aq, {
+    append_smooth_tube(aq, {
         pt(0.0055f, 0.0015f, -0.002f), pt(0.0065f, 0.0005f, -0.0075f), pt(0.0075f, -0.0015f, -0.0115f),
-    }, {0.00075f, 0.00085f, 0.0015f}, 8, 234u, true);
-    append_ellipsoid(aq, pt(0.0075f, -0.0025f, -0.0125f), {0.0026f, 0.0032f, 0.0011f}, 7, 10, 234u);
+    }, {0.00075f, 0.00085f, 0.0015f}, 16, 3, 234u, true);
+    append_ellipsoid(aq, pt(0.0075f, -0.0025f, -0.0125f), {0.0026f, 0.0032f, 0.0011f}, 14, 20, 234u);
     compute_normals(aq, 234u);
     skel.parts.push_back(std::move(aq));
   }
@@ -680,10 +737,10 @@ void append_petrous_apex_micro_structures(
     mt.name = "CanalisMusculotubarius" + sfx;
     mt.material = BoneMaterialKind::AirCellCavity;
     mt.hounsfield_units = -780.0f;
-    append_tube(mt, {
+    append_smooth_tube(mt, {
         pt(0.003f, -0.002f, 0.005f), pt(0.010f, -0.004f, 0.012f), pt(0.017f, -0.006f, 0.019f),
-    }, {0.0019f, 0.0017f, 0.0021f}, 9, 210u, true);
-    compute_normals(mt, 210u);
+    }, {0.0017f, 0.0016f, 0.0019f}, 18, 3, 214u, true);
+    compute_normals(mt, 214u);
     skel.parts.push_back(std::move(mt));
   }
 
@@ -723,7 +780,7 @@ void append_petrous_apex_micro_structures(
             : ((tm.mastoid_pneumatization == MastoidPneumatizationType::Diploic) ? 0.72f : 1.0f);
     const float vol_fac = std::clamp(static_cast<float>(std::cbrt(tm.mastoid_air_cell_volume_cm3 / 11.5)), 0.50f, 1.35f) * pneu_scale;
     // Mastoid antrum immediately posterior to epitympanum (aditus ad antrum)
-    append_ellipsoid(cells, pt(-0.005f, 0.003f, -0.010f), {0.0038f * vol_fac, 0.0042f * vol_fac, 0.0045f * vol_fac}, 7, 10, 195u);
+    append_ellipsoid(cells, pt(-0.005f, 0.003f, -0.010f), {0.0038f * vol_fac, 0.0042f * vol_fac, 0.0045f * vol_fac}, 16, 24, 200u);
     // 14 honeycomb mastoid air cells descending posterolaterally toward mastoid tip (always fixed count for morph=1!)
     static constexpr std::array<std::array<float, 4>, 14> kCells = {{
         {-0.009f, -0.001f, -0.013f, 0.0028f}, {-0.012f, -0.005f, -0.016f, 0.0025f},
@@ -736,7 +793,7 @@ void append_petrous_apex_micro_structures(
     }};
     for (const auto& c : kCells) {
       const float r = c[3] * vol_fac;
-      append_ellipsoid(cells, pt(c[0], c[1], c[2]), {r, r * 1.08f, r * 0.96f}, 5, 8, 190u);
+      append_ellipsoid(cells, pt(c[0], c[1], c[2]), {r, r * 1.08f, r * 0.96f}, 14, 20, 198u);
     }
     compute_normals(cells, 192u);
     skel.parts.push_back(std::move(cells));
@@ -757,34 +814,34 @@ ProceduralBoneMesh make_sculpted_petrous_pyramid_housing(const HeadAnchor& a, co
   m.hounsfield_units = 1580.0f;  // Petrous bone is the densest cortical bone in the adult human body!
   m.represented_bone_count = 0u;
 
-  // Axis sweeps from posterolateral mastoid junction (-19, -2, -13 mm) anteromedially to petrous apex (+26, +2.5, +12 mm)
-  const Vec3 p_base = a.tymp_r + Vec3{-0.0185f, -0.0025f, -0.0125f};
+  // Axis sweeps from posterolateral mastoid junction (-21.5, -2.2, -13 mm) anteromedially to petrous apex (+25.5, +2.0, +11.5 mm)
+  const Vec3 p_base = a.tymp_r + Vec3{-0.0215f, -0.0022f, -0.0130f};
   const Vec3 p_apex = a.tymp_r + Vec3{ 0.0255f,  0.0020f,  0.0115f};
   const Vec3 axis = normalize(p_apex - p_base);
   const Vec3 up_ref{0.0f, 1.0f, 0.0f};
   const Vec3 side = normalize(cross(axis, up_ref));  // Anterolateral vs posteromedial perpendicular
   const Vec3 up = normalize(cross(side, axis));
 
-  constexpr int kRings = 18;
-  constexpr int kSegs = 24;
+  constexpr int kRings = 32;
+  constexpr int kSegs = 44;
   const uint32_t base_v = 0u;
   const float tegmen_fac = static_cast<float>(std::clamp(genome.temporal_micro.tegmen_tympani_thickness_mm / 1.1, 0.55, 1.45));
 
   for (int r = 0; r <= kRings; ++r) {
     const float u = static_cast<float>(r) / static_cast<float>(kRings);  // 0 = lateral mastoid base .. 1 = medial petrous apex
     const Vec3 ctr = p_base * (1.0f - u) + p_apex * u;
-    // Pyramid tapers from broad mastoid base (~16x15 mm) through labyrinth core (~12x11 mm) to blunt petrous apex (~5.5x4.8 mm)
-    const float taper = std::pow(1.0f - 0.64f * u, 0.85f);
-    // Gentle round-off at lateral/medial endcaps
-    const float cap_env = std::sin(std::clamp(u, 0.02f, 0.98f) * kPi);
-    const float r_side = (0.0155f * taper) * (0.72f + 0.28f * std::pow(cap_env, 0.35f));
-    const float r_up   = (0.0140f * taper) * (0.72f + 0.28f * std::pow(cap_env, 0.35f));
+    // Pyramid tapers organically from flared mastoid base (~18x16.5 mm, sealing flush into Temporal_R) to rounded petrous apex (~5.5x4.8 mm)
+    const float taper = std::pow(1.0f - 0.66f * u, 0.85f);
+    // Smooth spherical-dome rounding at both lateral base and medial apex (zero flat faceted rims!)
+    const float cap_env = std::sqrt(std::max(0.03f, 4.0f * u * (1.0f - u)));
+    const float r_side = (0.0180f * taper) * (0.28f + 0.72f * std::pow(cap_env, 0.42f));
+    const float r_up   = (0.0165f * taper) * (0.28f + 0.72f * std::pow(cap_env, 0.42f));
 
     for (int s = 0; s < kSegs; ++s) {
       const float th = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kSegs);
       const float cs = std::cos(th), sn = std::sin(th);
-      // 3-sided rounded triangular prism profile: sharp superior petrous crest (sn ~ +1), broad inferior base (sn ~ -0.6)
-      const float tri_mod = 1.0f + 0.14f * std::sin(3.0f * th - 0.5f * kPi);
+      // 3-sided rounded triangular prism profile: smooth superior petrous crest (sn ~ +1), broad inferior base
+      const float tri_mod = 1.0f + 0.13f * std::sin(3.0f * th - 0.5f * kPi);
       float ls = cs * r_side * tri_mod;
       float lu = sn * r_up * tri_mod;
 
@@ -814,8 +871,8 @@ ProceduralBoneMesh make_sculpted_petrous_pyramid_housing(const HeadAnchor& a, co
       m.positions.push_back(q.x);
       m.positions.push_back(q.y);
       m.positions.push_back(q.z);
-      // Darker AO in sulci/impressions, brighter on superior petrous crest
-      const uint8_t ao = static_cast<uint8_t>(std::clamp(static_cast<int>(212.0f + 26.0f * sn), 175, 245));
+      // Warm ivory cortical AO matching CT Temporal_R (no grey tonal drop!)
+      const uint8_t ao = static_cast<uint8_t>(std::clamp(static_cast<int>(224.0f + 18.0f * sn), 205, 244));
       m.vertex_ao.push_back(ao);
     }
   }
@@ -832,13 +889,15 @@ ProceduralBoneMesh make_sculpted_petrous_pyramid_housing(const HeadAnchor& a, co
       m.indices.push_back(i1); m.indices.push_back(i3); m.indices.push_back(i2);
     }
   }
-  // Watertight outward-wound endcaps at lateral mastoid junction and medial petrous apex
+  // Watertight outward-wound rounded endpoles at lateral mastoid junction and medial petrous apex
   const uint32_t c_base = static_cast<uint32_t>(m.positions.size() / 3u);
-  m.positions.push_back(p_base.x); m.positions.push_back(p_base.y); m.positions.push_back(p_base.z);
-  m.vertex_ao.push_back(200u);
+  const Vec3 p_base_pole = p_base - axis * 0.0022f;
+  m.positions.push_back(p_base_pole.x); m.positions.push_back(p_base_pole.y); m.positions.push_back(p_base_pole.z);
+  m.vertex_ao.push_back(224u);
   const uint32_t c_apex = c_base + 1u;
-  m.positions.push_back(p_apex.x); m.positions.push_back(p_apex.y); m.positions.push_back(p_apex.z);
-  m.vertex_ao.push_back(228u);
+  const Vec3 p_apex_pole = p_apex + axis * 0.0018f;
+  m.positions.push_back(p_apex_pole.x); m.positions.push_back(p_apex_pole.y); m.positions.push_back(p_apex_pole.z);
+  m.vertex_ao.push_back(234u);
   const uint32_t last_ring = static_cast<uint32_t>(kRings * kSegs);
   for (int s = 0; s < kSegs; ++s) {
     const int sn = (s + 1) % kSegs;
@@ -847,13 +906,13 @@ ProceduralBoneMesh make_sculpted_petrous_pyramid_housing(const HeadAnchor& a, co
   }
 
   // Posterior-inferior mastoid cortex dome joining cleanly behind the external auditory canal
-  append_ellipsoid(m, a.tymp_r + Vec3{-0.0115f, -0.0110f, -0.0155f}, {0.0105f, 0.0155f, 0.0125f}, 10, 14, 218u);
+  append_ellipsoid(m, a.tymp_r + Vec3{-0.0115f, -0.0110f, -0.0155f}, {0.0105f, 0.0155f, 0.0125f}, 16, 24, 224u);
   // Styloid process descending inferiorly from tympanic base (anatomical landmark!)
-  append_tube(m, {
+  append_smooth_tube(m, {
       a.tymp_r + Vec3{-0.002f, -0.011f, -0.002f},
       a.tymp_r + Vec3{ 0.002f, -0.022f,  0.003f},
       a.tymp_r + Vec3{ 0.005f, -0.031f,  0.007f},
-  }, {0.0024f, 0.0014f, 0.00055f}, 8, 224u, true);
+  }, {0.0024f, 0.0014f, 0.00055f}, 16, 2, 226u, true);
 
   compute_normals(m, 228u);
   return m;

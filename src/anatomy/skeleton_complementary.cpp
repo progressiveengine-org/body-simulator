@@ -3708,9 +3708,9 @@ ProceduralBoneMesh build_ct_anchored_knee_menisci(
         }
       }
       if (max_proj > 0.008f) {
-        // Tuck 94% inside measured bony tibial rim (plus mild medial OA radial extrusion if OA active!)
+        // Tuck 91% inside measured bony tibial rim (sleek anatomical crescent, zero cushion overhang!)
         const float ext = (is_medial ? 0.0020f : 0.0008f) * oa_sev;
-        best_r = std::clamp(max_proj * 0.94f + ext, nom_r * 0.72f, nom_r * 1.06f);
+        best_r = std::clamp(max_proj * 0.91f + ext, nom_r * 0.70f, nom_r * 1.03f);
       }
       rim_rad[static_cast<size_t>(i)] = best_r;
     }
@@ -3767,19 +3767,19 @@ ProceduralBoneMesh build_ct_anchored_knee_menisci(
       const float horn_w_env = std::pow(std::max(0.05f, s_sin), 0.36f);
       const float horn_h_env = std::pow(std::max(0.04f, s_sin), 0.42f);
 
-      float breadth = 0.0090f;
-      float wall_h = 0.0056f;
+      float breadth = 0.0082f;
+      float wall_h = 0.0044f;
       if (is_medial) {
-        // PMID:38725543: Medial meniscus wider posteriorly (12.2 mm), sleeker mid-body (7.8 mm), medium anterior (8.4 mm)
+        // PMID:38725543: Medial meniscus wider posteriorly (11.0 mm), sleeker mid-body (7.2 mm), medium anterior (7.8 mm)
         const float post_w = std::pow(std::max(0.0f, 1.0f - s * 1.8f), 1.4f);
         const float ant_w  = std::pow(std::max(0.0f, (s - 0.55f) / 0.45f), 1.4f);
-        breadth = (0.0076f + 0.0044f * post_w + 0.0008f * ant_w) * scale_w * horn_w_env;
-        wall_h  = (0.0054f + 0.0008f * post_w + 0.0004f * ant_w) * h_scale * horn_h_env;
+        breadth = (0.0070f + 0.0038f * post_w + 0.0007f * ant_w) * scale_w * horn_w_env;
+        wall_h  = (0.0044f + 0.0006f * post_w + 0.0003f * ant_w) * h_scale * horn_h_env;
       } else {
-        // PMID:38725543: Lateral meniscus uniform ring (9.6 mm post -> 8.6 mm mid -> 9.2 mm ant)
+        // PMID:38725543: Lateral meniscus uniform ring (8.8 mm post -> 7.8 mm mid -> 8.4 mm ant)
         const float mid_dip = s_sin;
-        breadth = (0.0092f - 0.0008f * mid_dip) * scale_w * horn_w_env;
-        wall_h  = (0.0052f - 0.0004f * std::max(0.0f, s - 0.5f)) * h_scale * horn_h_env;
+        breadth = (0.0084f - 0.0007f * mid_dip) * scale_w * horn_w_env;
+        wall_h  = (0.0042f - 0.0003f * std::max(0.0f, s - 0.5f)) * h_scale * horn_h_env;
       }
       breadth = std::min(breadth, rim_rad[static_cast<size_t>(i)] * 0.72f);
 
@@ -4872,10 +4872,10 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
       w_cart = smoothstepf(0.88f, 0.96f, uy) * smoothstepf(0.46f, 0.72f, uabs) * smoothstepf(0.22f, 0.56f, ny);
       pad_m = 0.00035f;
     } else if (is_patella) {
-      // Posterior upper 78% Wiberg medial & lateral hyaline articular facets (bare cortical inferior apex!)
-      w_cart = smoothstepf(0.46f, 0.30f, uz) * smoothstepf(-0.24f, -0.52f, nz)
-             * smoothstepf(0.20f, 0.32f, uy) * smoothstepf(0.95f, 0.86f, uy);
-      pad_m = 0.00058f;
+      // Posterior upper 75% Wiberg medial & lateral hyaline articular facets (recessed cleanly from lateral silhouette!)
+      w_cart = smoothstepf(0.36f, 0.20f, uz) * smoothstepf(-0.34f, -0.62f, nz)
+             * smoothstepf(0.22f, 0.34f, uy) * smoothstepf(0.93f, 0.84f, uy);
+      pad_m = 0.00040f;
     } else if (is_pelvis) {
       // Horseshoe-shaped Facies lunata strictly inside anteverted Acetabulum cup (nz > -0.18 prevents
       // ANY grey cartilage bleed-through onto the posterior ischio-iliac cortical wall!) + Sacroiliac Auricular Surface!

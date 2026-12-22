@@ -905,11 +905,15 @@ void main() {
   vec3 nV = normalize(vViewNorm);
   float ndv = abs(dot(nV, vDir));
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
-  float trabTex = fbm3(vRestPos * 160.0);
+  // Multi-scale anisotropic cancellous trabecular architecture (vertical compressive + oblique tensile webbing!)
+  float trabV = noise3(vec3(vRestPos.x * 430.0, vRestPos.y * 210.0, vRestPos.z * 430.0));
+  float trabO = noise3(vec3(vRestPos.x * 265.0 + vRestPos.y * 175.0, vRestPos.y * 440.0, vRestPos.z * 310.0));
+  float trabF = noise3(vRestPos * 740.0 + vec3(3.1, 7.4, 1.9));
+  float trabTex = smoothstep(0.24, 0.80, trabV * 0.44 + trabO * 0.34 + trabF * 0.22);
 
   // Physically calibrated relative X-ray linear attenuation (radiolucent medullary core vs dense cortical shell)
-  float muBulk = 0.22;
-  float muCort = 1.08;
+  float muBulk = 0.115;
+  float muCort = 1.18;
   float wallM  = 0.0023;
 
   if (vMat > 16.5) {
@@ -965,19 +969,21 @@ void main() {
     // Intervertebral fibrocartilage discs (radiolucent -> clean vertebral endplate separation!)
     muBulk = 0.052; muCort = 0.045; wallM = 0.00048;
   } else {
-    // Cortical bone with hollow radiolucent medullary core & age-dependent osteopenic thinning
-    float ageScale = mix(1.0, 0.72, ageOss);
-    muBulk = 0.19 * ageScale * mix(1.0, 0.72, vCartBlend * 0.35);
-    muCort = 1.12 * ageScale * mix(1.0, 0.84, vCartBlend * 0.25);
-    wallM  = mix(0.0023, 0.0015, ageOss);
+    // Cortical bone with hollow radiolucent fatty medullary canal & age-dependent osteopenic cortical thinning
+    float ageScale = mix(1.0, 0.70, ageOss);
+    muBulk = 0.105 * ageScale * mix(1.0, 0.72, vCartBlend * 0.35);
+    muCort = 1.24 * ageScale * mix(1.0, 0.84, vCartBlend * 0.25);
+    wallM  = mix(0.0024, 0.0015, ageOss);
   }
 
   float depthMeters = max(0.0, -vViewPos.z) * uInvModelScale;
   float signedBulk  = (gl_FrontFacing ? -1.0 : 1.0) * depthMeters * muBulk;
-  // Grazing chord amplification through cylindrical cortical walls (dark medullary canal, bright dual cortex!)
-  float invCos      = 1.0 / clamp(ndv, 0.14, 1.0);
-  float cortPath    = muCort * wallM * pow(invCos, 0.96);
-  float trabSignal  = muCort * wallM * (0.28 + 0.72 * trabTex) * 0.42;
+  // Physical hollow-tube grazing chord amplification: razor-crisp bright parallel cortical rails
+  // enclosing a visibly darker radiolucent medullary canal + crisp cancellous trabecular webbing!
+  float invCos      = 1.0 / clamp(ndv, 0.15, 1.0);
+  float rimBand     = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.85);
+  float cortPath    = muCort * wallM * (0.44 + 0.56 * invCos + 1.38 * rimBand);
+  float trabSignal  = muCort * wallM * (0.18 + 0.82 * trabTex) * 0.56 * (0.55 + 0.45 * ndv);
 
   fragAcc = vec4(signedBulk, cortPath, trabSignal, 1.0);
 }
@@ -1008,9 +1014,9 @@ float evalTau(vec2 uv) {
   // Hollow-core attenuation saturation: thin solid bone scales linearly, while thick hollow cavities
   // (145 mm cranial cavity, long-bone medullary canals, vertebral marrow) softly saturate bulk density
   // so cranial vault diploe, sinuses, pedicles, individual tarsals, and dental roots stay legible!
-  float effBulk = 0.0155 * log(1.0 + bulk / 0.0155);
+  float effBulk = 0.0135 * log(1.0 + bulk / 0.0135);
   float kvpFactor = pow(75.0 / clamp(uKvp, 35.0, 140.0), 1.18);
-  return (effBulk * 24.0 + cort * 48.0 + trab * 20.0) * kvpFactor * uDose * uScaleComp;
+  return (effBulk * 21.0 + cort * 50.0 + trab * 28.0) * kvpFactor * uDose * uScaleComp;
 }
 
 void main() {
