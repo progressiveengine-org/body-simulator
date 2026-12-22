@@ -45,7 +45,10 @@ void main() {
   vec4 wp = uModel * vec4(aPos, 1.0);
   vWorldPos = wp.xyz;
   vNorm = normalize(mat3(uModel) * aNorm);
-  if (aMat >= 99.5) {
+  if (aMat >= 200.5) {
+    vMat = 2.0;
+    vCartBlend = clamp((aMat - 200.0) / 55.0, 0.0, 1.0);
+  } else if (aMat >= 99.5) {
     vMat = 0.0;
     vCartBlend = clamp((aMat - 100.0) * 0.01, 0.0, 1.0);
   } else if (aMat > 17.5) {
@@ -324,15 +327,39 @@ void main() {
     baseCol = mix(vec3(0.95, 0.92, 0.85), vec3(0.82, 0.72, 0.54), cervicalWarmth * 0.42) * (0.97 + 0.03 * microEn);
     f0Scalar = 0.052; rough = 0.14 + 0.04 * perikymata; coat = 0.52; coatRough = 0.07; sss = 0.62; sssTint = vec3(1.0, 0.86, 0.62);
   } else if (vMat > 1.5 && vMat < 2.5) {
-    // Realistic satin opalescent bluish-ivory hyaline Costal Cartilage with age-dependent calcification
-    float calcN = fbm3(vRestPos * 58.0);
-    float fiber = noise3(vec3(vRestPos.x * 95.0, vRestPos.y * 280.0, vRestPos.z * 95.0));
+    // Realistic fibrous satin opalescent hyaline Costal Cartilage + organic CCJ periosteal collar blend
+    vec3 lp = vRestPos;
+    float calcN = fbm3(lp * 58.0);
+    float fiber = noise3(vec3(lp.x * 110.0, lp.y * 280.0, lp.z * 110.0));
+    float microPerich = fbm3(lp * 210.0);
     float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-    vec3 hyalCol = mix(vec3(0.74, 0.83, 0.89), vec3(0.87, 0.91, 0.94), calcN * 0.65 + fiber * 0.35);
+    vec3 hyalCol = mix(vec3(0.74, 0.82, 0.87), vec3(0.86, 0.90, 0.92), calcN * 0.62 + fiber * 0.38);
     baseCol = mix(hyalCol, vec3(0.70, 0.62, 0.48), calcMask);
-    rough = mix(0.36, 0.50, calcMask) + (fiber - 0.5) * 0.05;
-    sss = mix(0.62, 0.34, calcMask); coat = mix(0.28, 0.12, calcMask); coatRough = 0.20;
-    sssTint = mix(vec3(0.68, 0.86, 0.96), vec3(0.96, 0.48, 0.22), calcMask);
+    rough = mix(0.38, 0.52, calcMask) + (fiber - 0.5) * 0.05 + (microPerich - 0.5) * 0.04;
+    sss = mix(0.60, 0.34, calcMask); coat = mix(0.24, 0.12, calcMask); coatRough = 0.22;
+    sssTint = mix(vec3(0.70, 0.85, 0.94), vec3(0.96, 0.48, 0.22), calcMask);
+    // Subtle perichondrial collagen micro-bump (tactile satin perichondrium, never glossy PVC!)
+    float pe = 0.0008;
+    vec3 pg = vec3(
+      fbm3((lp + vec3(pe, 0.0, 0.0)) * 185.0) - microPerich,
+      fbm3((lp + vec3(0.0, pe, 0.0)) * 185.0) - microPerich,
+      fbm3((lp + vec3(0.0, 0.0, pe)) * 185.0) - microPerich
+    ) / pe;
+    n = normalize(n - (pg - n * dot(pg, n)) * (0.00009 * uRelief));
+    // Seamless organic CCJ periosteal-perichondrial collar transition (vCartBlend from aMat 201..255)
+    if (vCartBlend > 0.005) {
+      float edgeN = (fbm3(lp * 165.0) - 0.5) * 0.22;
+      float ccjW = smoothstep(0.08, 0.92, vCartBlend + edgeN);
+      float bh = boneHeight(lp);
+      vec3 ccjBone = mix(vec3(0.66, 0.56, 0.42), vec3(0.80, 0.72, 0.58), clamp(calcN * 0.65 + 0.25, 0.0, 1.0));
+      ccjBone *= (1.0 - clamp((-bh + 0.06) * 0.22 * uRelief, 0.0, 0.25));
+      baseCol = mix(baseCol, ccjBone, ccjW * 0.88);
+      rough = mix(rough, 0.54, ccjW * 0.85);
+      coat = mix(coat, 0.11, ccjW * 0.85);
+      coatRough = mix(coatRough, 0.28, ccjW * 0.85);
+      sss = mix(sss, 0.38, ccjW * 0.80);
+      sssTint = mix(sssTint, vec3(0.96, 0.48, 0.22), ccjW * 0.75);
+    }
   } else if (vMat > 0.5 && vMat < 1.5) {
     float lam = sin(vRestPos.y * 520.0 + noise3(vRestPos * 140.0) * 4.0) * 0.5 + 0.5;
     baseCol = mix(vec3(0.42, 0.46, 0.49), vec3(0.58, 0.60, 0.61), lam * 0.65);
@@ -409,8 +436,11 @@ void main() {
     }
   }
 
-  float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0));
-  vec3 bakedAoCol = mix(baseCol * vec3(0.58, 0.40, 0.24), vec3(1.0), smoothstep(0.18, 0.96, bakedAo));
+  float isCostalCart = (vMat > 1.5 && vMat < 2.5) ? 1.0 : 0.0;
+  float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30
+                        : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0)));
+  vec3 aoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
+  vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), smoothstep(0.18, 0.96, bakedAo));
   baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
 
   vec3 lKey  = normalize(uKeyDir);

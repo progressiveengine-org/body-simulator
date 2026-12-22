@@ -655,6 +655,8 @@ struct SweptBarSpine {
   std::vector<float> half_th;
   std::vector<float> sup_contact_w;
   std::vector<float> inf_contact_w;
+  std::vector<float> sup_flange;
+  std::vector<float> inf_flange;
   int junction_idx = 2;
 };
 
@@ -938,13 +940,14 @@ void refresh_spine_frames(SweptBarSpine& sp, const ThoracicBarrel& barrel) {
 }
 
 void emit_swept_cartilage_bar(
-    ProceduralBoneMesh& out, std::vector<uint8_t>& custom_ao,
+    ProceduralBoneMesh& out, std::vector<uint8_t>& custom_ao, std::vector<uint8_t>& custom_vmat,
     const SweptBarSpine& sp, const RibEndCap& cap,
     const ThoracicBarrel& barrel, int rib_num, bool has_sternal_end, bool is_floating_cap) {
   const int rows = static_cast<int>(sp.pts.size());
   std::vector<Vec3> grid(static_cast<size_t>(rows * kCartRingVerts));
   const size_t ao_base = custom_ao.size();
   custom_ao.resize(ao_base + static_cast<size_t>(rows * kCartRingVerts + 2), 238u);
+  custom_vmat.resize(ao_base + static_cast<size_t>(rows * kCartRingVerts + 2), 2u);
 
   auto sample_bone_r = [&](float phi_pos) -> float {
     const float f = (phi_pos / (2.0f * kPi)) * static_cast<float>(kCartRingVerts);
@@ -966,7 +969,7 @@ void emit_swept_cartilage_bar(
 
     const float w_morph = is_floating_cap
                               ? 0.0f
-                              : smoothstepf_local(u_junc, std::min(0.95f, u_junc + 0.24f), u);
+                              : smoothstepf_local(u_junc, std::min(0.95f, u_junc + 0.22f), u);
     const float stern_bevel = (has_sternal_end && u > 0.88f)
                                   ? (1.0f - 0.14f * std::pow((u - 0.88f) / 0.12f, 2.0f))
                                   : 1.0f;
@@ -975,17 +978,31 @@ void emit_swept_cartilage_bar(
                                     static_cast<float>(i - sp.junction_idx) /
                                     static_cast<float>(rows - 1 - sp.junction_idx), 2.2f)))
                               : 1.0f;
+    // Subtle biological axial contour variation (eliminates sterile CAD extrusion uniformity)
+    const float org_w = is_floating_cap ? 1.0f
+                                        : (1.0f + 0.024f * std::sin(u * 10.5f + static_cast<float>(rib_num) * 1.65f) *
+                                                      std::sin(u * kPi));
 
-    const float hh = sp.half_h[static_cast<size_t>(i)] * stern_bevel;
+    const float hh = sp.half_h[static_cast<size_t>(i)] * stern_bevel * org_w;
     const float ht = sp.half_th[static_cast<size_t>(i)] * stern_bevel;
     const float cw_sup = sp.sup_contact_w[static_cast<size_t>(i)];
     const float cw_inf = sp.inf_contact_w[static_cast<size_t>(i)];
+    const float fl_sup = (i < static_cast<int>(sp.sup_flange.size())) ? sp.sup_flange[static_cast<size_t>(i)] : 0.0f;
+    const float fl_inf = (i < static_cast<int>(sp.inf_flange.size())) ? sp.inf_flange[static_cast<size_t>(i)] : 0.0f;
 
-    const float cc_ao = (i == sp.junction_idx) ? 26.0f
-                        : ((i == sp.junction_idx + 1) ? 10.0f : 0.0f);
+    const float cc_ao = (i == sp.junction_idx) ? 28.0f
+                        : ((i == sp.junction_idx + 1) ? 11.0f : 0.0f);
     const float st_ao = (has_sternal_end && u > 0.90f)
                             ? (78.0f * std::pow((u - 0.90f) / 0.10f, 2.0f))
                             : 0.0f;
+
+    // Seamless CCJ periosteal-perichondrial collar encoding (aMat 201..255 -> vMat=2 + warm bone blend)
+    uint8_t row_vmat = 2u;
+    if (i <= 1) row_vmat = 252u;
+    else if (i == 2) row_vmat = is_floating_cap ? 236u : 238u;
+    else if (i == 3) row_vmat = is_floating_cap ? 214u : 216u;
+    else if (i == 4 && !is_floating_cap) row_vmat = 205u;
+    else if (has_sternal_end && u > 0.93f) row_vmat = 214u;
 
     for (int j = 0; j < kCartRingVerts; ++j) {
       // Signed sweep guarantees strictly outward normals (+n_out) on BOTH Left (+1) and Right (-1)
@@ -998,18 +1015,35 @@ void emit_swept_cartilage_bar(
       const float qn_bone = cn * rb;
       const float qb_bone = sb * rb;
 
-      const float qn_sup = std::copysign(std::pow(std::fabs(cn), 0.78f), cn) * ht;
-      const float qb_sup = std::copysign(std::pow(std::fabs(sb), 0.78f), sb) * hh;
+      // Anatomical flat costal cartilage ribbon plate (C1 stays stouter as a manubrial synchondrosis):
+      // gently convex anterior face, flatter posterior pleural face, fuller superior rim, crisper inferior crest
+      const float ant_post_fac = (cn >= 0.0f) ? 0.98f : ((rib_num == 1) ? 0.94f : 0.78f);
+      const float inf_pinch = (sb < 0.0f) ? (1.0f - 0.15f * (-sb)) : 1.0f;
+      const float qn_sup = std::copysign(std::pow(std::fabs(cn), 0.72f), cn) * ht * ant_post_fac * inf_pinch;
+      const float edge_asym = (sb >= 0.0f) ? 1.03f : 0.95f;
+      const float qb_sup = std::copysign(std::pow(std::fabs(sb), 0.74f), sb) * hh * edge_asym;
 
-      const float qn = qn_bone * (1.0f - w_morph) + qn_sup * w_morph;
+      float qn = qn_bone * (1.0f - w_morph) + qn_sup * w_morph;
       float qb = qb_bone * (1.0f - w_morph) + qb_sup * w_morph;
 
-      // Perichondrial contact-bevel sulcus along interchondral abutment seams (0.42 mm / 0.32 mm)
-      if (cw_sup > 0.01f && sb > 0.22f) {
-        qb -= 0.00042f * cw_sup * smoothstepf_local(0.22f, 0.85f, sb);
+      // Sculpted flat interchondral articular bridges & teardrop costal-margin fillet shoulders
+      if (fl_sup > 1e-5f && sb > 0.12f) {
+        const float fw = std::pow(std::clamp((sb - 0.12f) / 0.88f, 0.0f, 1.0f), 1.25f);
+        qb += fl_sup * fw;
+        qn *= (1.0f - 0.18f * fw);
       }
-      if (cw_inf > 0.01f && sb < -0.22f) {
-        qb += 0.00032f * cw_inf * smoothstepf_local(0.22f, 0.85f, -sb);
+      if (fl_inf > 1e-5f && sb < -0.12f) {
+        const float fw = std::pow(std::clamp((-sb - 0.12f) / 0.88f, 0.0f, 1.0f), 1.25f);
+        qb -= fl_inf * fw;
+        qn *= (1.0f - 0.18f * fw);
+      }
+
+      // Perichondrial synovial-fissure contact bevel along interchondral seams (0.38 mm / 0.30 mm)
+      if (cw_sup > 0.01f && sb > 0.28f) {
+        qb -= 0.00038f * cw_sup * smoothstepf_local(0.28f, 0.88f, sb);
+      }
+      if (cw_inf > 0.01f && sb < -0.28f) {
+        qb += 0.00030f * cw_inf * smoothstepf_local(0.28f, 0.88f, -sb);
       }
 
       const size_t idx = static_cast<size_t>(i * kCartRingVerts + j);
@@ -1035,14 +1069,17 @@ void emit_swept_cartilage_bar(
 
       const float post_ao = (cn < -0.20f) ? (22.0f * std::clamp((-cn - 0.20f) / 0.80f, 0.0f, 1.0f)) : 0.0f;
       const float seam_w = std::max(
-          cw_sup * std::pow(std::max(0.0f, sb), 1.6f),
-          cw_inf * std::pow(std::max(0.0f, -sb), 1.6f));
-      const float ao_f = 240.0f - post_ao - 98.0f * seam_w - cc_ao - st_ao;
-      custom_ao[ao_base + idx] = static_cast<uint8_t>(std::clamp(ao_f, 128.0f, 244.0f));
+          cw_sup * std::pow(std::max(0.0f, sb), 1.8f),
+          cw_inf * std::pow(std::max(0.0f, -sb), 1.8f));
+      const float ao_f = 240.0f - post_ao - 86.0f * seam_w - cc_ao - st_ao;
+      custom_ao[ao_base + idx] = static_cast<uint8_t>(std::clamp(ao_f, 134.0f, 244.0f));
+      custom_vmat[ao_base + idx] = row_vmat;
     }
   }
   custom_ao[ao_base + static_cast<size_t>(rows * kCartRingVerts + 0)] = 160u;
   custom_ao[ao_base + static_cast<size_t>(rows * kCartRingVerts + 1)] = has_sternal_end ? 162u : 236u;
+  custom_vmat[ao_base + static_cast<size_t>(rows * kCartRingVerts + 0)] = 252u;
+  custom_vmat[ao_base + static_cast<size_t>(rows * kCartRingVerts + 1)] = has_sternal_end ? 214u : 2u;
 
   append_grid_surface(out, rows, kCartRingVerts, /*closed_u=*/true, /*cap_ends=*/true, grid);
   // Seat proximal end-cap hub at the anatomical costochondral cup center c_tip (hidden inside bony rib cortex)
@@ -1109,7 +1146,9 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
   };
 
   std::vector<uint8_t> custom_ao;
+  std::vector<uint8_t> custom_vmat;
   custom_ao.reserve(9008u);
+  custom_vmat.reserve(9008u);
 
   for (int side_i = 0; side_i < 2; ++side_i) {
     const std::string suf = (side_i == 0) ? "_L" : "_R";
@@ -1206,17 +1245,17 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
       }
     }
 
-    // 3. Build True Costal Cartilages C1..C7 via single seamless cubic Bezier directly from c_tip
-    //    (shifts peak curvature smoothly to mid-arc u~0.35 -> ZERO "drinking-straw" elbow at CCJ!)
+    // 3. Build True Costal Cartilages C1..C7 as broad, flat, sweeping anatomical ribbon plates
+    //    (softened vertical exit tangent + balanced L1/L2 handles -> smooth wide bow matching Gray's 112, ZERO J-hook dip!)
     std::array<SweptBarSpine, 13> spines{};
-    static constexpr std::array<float, 7> kBarrelStr = {0.15f, 0.25f, 0.36f, 0.44f, 0.52f, 0.68f, 0.80f};
-    static constexpr std::array<float, 7> kL1Frac    = {0.30f, 0.30f, 0.32f, 0.30f, 0.28f, 0.25f, 0.22f};
-    static constexpr std::array<float, 7> kL2Frac    = {0.30f, 0.32f, 0.34f, 0.34f, 0.34f, 0.34f, 0.42f};
-    static constexpr std::array<float, 7> kEndDirX   = {0.00f, 0.98f, 0.94f, 0.88f, 0.80f, 0.76f, 0.62f};
-    static constexpr std::array<float, 7> kEndDirY   = {0.00f, 0.04f, 0.20f, 0.34f, 0.48f, 0.56f, 0.76f};
+    static constexpr std::array<float, 7> kBarrelStr = {0.15f, 0.25f, 0.36f, 0.44f, 0.54f, 0.68f, 0.80f};
+    static constexpr std::array<float, 7> kL1Frac    = {0.28f, 0.28f, 0.28f, 0.27f, 0.26f, 0.26f, 0.26f};
+    static constexpr std::array<float, 7> kL2Frac    = {0.30f, 0.32f, 0.34f, 0.36f, 0.38f, 0.40f, 0.44f};
+    static constexpr std::array<float, 7> kEndDirX   = {0.00f, 0.98f, 0.95f, 0.90f, 0.84f, 0.78f, 0.66f};
+    static constexpr std::array<float, 7> kEndDirY   = {0.00f, 0.04f, 0.16f, 0.26f, 0.38f, 0.48f, 0.68f};
     static constexpr std::array<float, 7> kEndDirZ   = {0.00f,-0.16f,-0.16f,-0.16f,-0.16f,-0.16f,-0.14f};
-    static constexpr std::array<float, 7> kTermH     = {0.88f, 0.84f, 0.84f, 0.82f, 0.80f, 0.80f, 0.76f};
-    static constexpr std::array<float, 7> kTermT     = {0.85f, 0.84f, 0.82f, 0.80f, 0.78f, 0.76f, 0.74f};
+    static constexpr std::array<float, 7> kTermH     = {0.96f, 0.92f, 0.90f, 0.88f, 0.86f, 0.86f, 0.84f};
+    static constexpr std::array<float, 7> kTermT     = {0.72f, 0.72f, 0.70f, 0.68f, 0.66f, 0.66f, 0.64f};
 
     for (int r = 1; r <= 7; ++r) {
       const auto& cap = caps[static_cast<size_t>(r)];
@@ -1230,21 +1269,31 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
       sp.half_th.resize(static_cast<size_t>(rows));
       sp.sup_contact_w.assign(static_cast<size_t>(rows), 0.0f);
       sp.inf_contact_w.assign(static_cast<size_t>(rows), 0.0f);
+      sp.sup_flange.assign(static_cast<size_t>(rows), 0.0f);
+      sp.inf_flange.assign(static_cast<size_t>(rows), 0.0f);
 
       // Recessed osteochondral sleeve tailored to Rib 2 oblique cup vs Rib 1,3..7 (flush rim + coaxial exit)
-      const float s0 = (r == 2) ? 0.00172f : 0.00134f;
-      const float s1 = (r == 2) ? 0.00152f : 0.00114f;
+      const float s0 = (r == 2) ? 0.00200f : 0.00134f;
+      const float s1 = (r == 2) ? 0.00180f : 0.00114f;
       sp.pts[0] = cap.c_tip - cap.t_exit * s0;
       sp.pts[1] = cap.c_tip - cap.t_exit * s1;
-      const Vec3 p0 = cap.c_tip + cap.t_exit * 0.00165f;
+      const Vec3 p0 = cap.c_tip + cap.t_exit * ((r <= 4) ? 0.00165f : 0.00190f);
       sp.pts[2] = p0;
       const Vec3 p3 = notch.pos;
       const float d = std::max(0.010f, length(p3 - p0));
       const Vec3 chord = (p3 - p0) * (1.0f / d);
 
+      // Preserve exact coaxial exit on C3..C4 while damping steep downward pitch on C5..C7 (ZERO elbow, ZERO J-hook!)
       Vec3 d0 = cap.t_exit;
-      if (r == 1) d0 = normalize(cap.t_exit * 0.78f + chord * 0.22f);
-      else if (r == 2) d0 = normalize(cap.t_exit * 0.90f + chord * 0.10f);
+      if (r == 1) {
+        d0 = normalize(cap.t_exit * 0.78f + chord * 0.22f);
+      } else if (r == 2) {
+        d0 = normalize(cap.t_exit * 0.90f + chord * 0.10f);
+      } else if (r >= 5) {
+        const float y_damp = (r == 5) ? 0.72f : 0.56f;
+        Vec3 d0_soft = normalize({cap.t_exit.x, std::max(cap.t_exit.y * y_damp, -0.34f), cap.t_exit.z});
+        d0 = normalize(d0_soft * 0.88f + chord * 0.12f);
+      }
       const Vec3 p1 = p0 + d0 * (d * kL1Frac[static_cast<size_t>(r - 1)]);
 
       const Vec3 d1_in = (r == 1)
@@ -1254,8 +1303,8 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
                                           kEndDirZ[static_cast<size_t>(r - 1)]});
       Vec3 p2 = p3 - d1_in * (d * kL2Frac[static_cast<size_t>(r - 1)]);
       if (r == 7) {
-        // Gentle anatomical dome swell widening female/male subcostal arch to textbook ~73-88 deg
-        p2.x += sgn * 0.017f;
+        // Broad sweeping subcostal arch bow matching textbook female (~76 deg) & male (~88 deg) infrasternal angle
+        p2.x += sgn * 0.019f;
       }
 
       std::vector<Vec3> free_pts(static_cast<size_t>(segs - 1));
@@ -1277,8 +1326,11 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
                                   max_th_ant});
       for (int i = 0; i < rows; ++i) {
         const float u = (i <= 2) ? 0.0f : (static_cast<float>(i - 2) / static_cast<float>(segs - 2));
-        sp.half_h[static_cast<size_t>(i)]  = h0 * (1.0f - u) + h1 * u;
-        sp.half_th[static_cast<size_t>(i)] = th0 * (1.0f - u) + th1 * u;
+        // Subtle anatomical sternal-end flare on C1-C2 (Gray's 115) & gentle mid-plate flattening
+        const float st_flare = (r <= 2) ? (1.0f + 0.08f * smoothstepf_local(0.65f, 0.94f, u)) : 1.0f;
+        const float flat_u = smoothstepf_local(0.05f, 0.35f, u);
+        sp.half_h[static_cast<size_t>(i)]  = (h0 * (1.0f - u) + h1 * u) * st_flare;
+        sp.half_th[static_cast<size_t>(i)] = th0 * (1.0f - flat_u) + (th0 * (1.0f - u) + th1 * u) * flat_u * 0.90f;
       }
 
       // Guard medial sternal approach against anterior sternal face slap across full 14 mm approach band (G3-B)
@@ -1296,20 +1348,24 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
       refresh_spine_frames(sp, barrel);
     }
 
-    // 4. Adaptive Articulatio interchondralis VI-VII tangential kiss (preserves open medial 6-7 oval window)
+    // 4. Anatomical Interchondral Articular Bridges (Articulationes interchondrales V-VI & VI-VII)
+    //    Uses gentle centerline convergence + opposing sculpted flat cartilaginous flanges (Gray's 115/315),
+    //    preserving the classic open medial 6-7 oval window and wide graceful C6/C7 sweep!
     {
+      auto& s5 = spines[5];
       auto& s6 = spines[6];
       auto& s7 = spines[7];
+      const int n5 = static_cast<int>(s5.pts.size());
       const int n6 = static_cast<int>(s6.pts.size());
       const int n7 = static_cast<int>(s7.pts.size());
       float best_gap = 1e9f;
       int best_i6 = n6 / 2, best_i7 = n7 / 2;
       for (int i6 = 3; i6 < n6 - 2; ++i6) {
         const float u6 = static_cast<float>(i6) / static_cast<float>(n6 - 1);
-        if (u6 < 0.30f || u6 > 0.64f) continue;
+        if (u6 < 0.28f || u6 > 0.62f) continue;
         for (int i7 = 3; i7 < n7 - 2; ++i7) {
           const float u7 = static_cast<float>(i7) / static_cast<float>(n7 - 1);
-          if (u7 < 0.38f || u7 > 0.72f) continue;
+          if (u7 < 0.36f || u7 > 0.70f) continue;
           const float g = length(s6.pts[static_cast<size_t>(i6)] - s7.pts[static_cast<size_t>(i7)]) -
                           (s6.half_h[static_cast<size_t>(i6)] + s7.half_h[static_cast<size_t>(i7)]);
           if (g < best_gap) {
@@ -1321,22 +1377,54 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
       }
       const float u6_star = static_cast<float>(best_i6) / static_cast<float>(n6 - 1);
       const float u7_star = static_cast<float>(best_i7) / static_cast<float>(n7 - 1);
-      const float delta_67 = std::clamp(best_gap - (-0.00120f), -0.0030f, 0.0195f);
+      // True visible broad interchondral bridge at C6-C7 (Gray's 112 / 115 / 315):
+      // gentle centerline pull + generous opposing flat articular flanges (2.2-4.6 mm each) framing a crisp oval window!
+      const float total_close = std::clamp(best_gap - (-0.00220f), -0.0015f, 0.0250f);
+      const float flange_each = std::clamp(0.32f * std::max(0.0f, total_close), 0.0022f, 0.0048f);
+      const float spine_close = std::max(0.0f, total_close - 1.75f * flange_each);
       for (int i = 3; i < n7 - 1; ++i) {
         const float u = static_cast<float>(i) / static_cast<float>(n7 - 1);
-        const float w = std::exp(-std::pow((u - u7_star) / 0.17f, 2.0f)) * std::sin(u * kPi);
-        s7.pts[static_cast<size_t>(i)] = s7.pts[static_cast<size_t>(i)] + s7.b_sup[static_cast<size_t>(i)] * (0.68f * delta_67 * w);
-        s7.sup_contact_w[static_cast<size_t>(i)] = std::max(
-            s7.sup_contact_w[static_cast<size_t>(i)],
-            std::exp(-std::pow((u - u7_star) / 0.090f, 2.0f)));
+        const float w_sp = std::exp(-std::pow((u - u7_star) / 0.22f, 2.0f)) * std::sin(u * kPi);
+        const float w_fl = std::exp(-std::pow((u - u7_star) / 0.115f, 2.0f));
+        s7.pts[static_cast<size_t>(i)] = s7.pts[static_cast<size_t>(i)] + s7.b_sup[static_cast<size_t>(i)] * (0.64f * spine_close * w_sp);
+        s7.sup_flange[static_cast<size_t>(i)] = std::max(s7.sup_flange[static_cast<size_t>(i)], flange_each * w_fl);
+        s7.sup_contact_w[static_cast<size_t>(i)] = std::max(s7.sup_contact_w[static_cast<size_t>(i)], w_fl);
       }
       for (int i = 3; i < n6 - 1; ++i) {
         const float u = static_cast<float>(i) / static_cast<float>(n6 - 1);
-        const float w = std::exp(-std::pow((u - u6_star) / 0.16f, 2.0f)) * std::sin(u * kPi);
-        s6.pts[static_cast<size_t>(i)] = s6.pts[static_cast<size_t>(i)] - s6.b_sup[static_cast<size_t>(i)] * (0.32f * delta_67 * w);
-        s6.inf_contact_w[static_cast<size_t>(i)] = std::max(
-            s6.inf_contact_w[static_cast<size_t>(i)],
-            std::exp(-std::pow((u - u6_star) / 0.090f, 2.0f)));
+        const float w_sp = std::exp(-std::pow((u - u6_star) / 0.21f, 2.0f)) * std::sin(u * kPi);
+        const float w_fl = std::exp(-std::pow((u - u6_star) / 0.115f, 2.0f));
+        s6.pts[static_cast<size_t>(i)] = s6.pts[static_cast<size_t>(i)] - s6.b_sup[static_cast<size_t>(i)] * (0.36f * spine_close * w_sp);
+        s6.inf_flange[static_cast<size_t>(i)] = std::max(s6.inf_flange[static_cast<size_t>(i)], flange_each * w_fl);
+        s6.inf_contact_w[static_cast<size_t>(i)] = std::max(s6.inf_contact_w[static_cast<size_t>(i)], w_fl);
+      }
+
+      // Subtle anatomical C5-C6 opposing interchondral articular swell (Gray's 315) when spacing < 13 mm
+      float best_g56 = 1e9f;
+      int best_i5 = n5 / 2, best_i6_5 = n6 / 2;
+      for (int i5 = 3; i5 < n5 - 2; ++i5) {
+        const float u5 = static_cast<float>(i5) / static_cast<float>(n5 - 1);
+        if (u5 < 0.26f || u5 > 0.56f) continue;
+        for (int i6 = 3; i6 < n6 - 2; ++i6) {
+          const float u6 = static_cast<float>(i6) / static_cast<float>(n6 - 1);
+          if (u6 < 0.26f || u6 > 0.56f) continue;
+          const float g = length(s5.pts[static_cast<size_t>(i5)] - s6.pts[static_cast<size_t>(i6)]) -
+                          (s5.half_h[static_cast<size_t>(i5)] + s6.half_h[static_cast<size_t>(i6)]);
+          if (g < best_g56) { best_g56 = g; best_i5 = i5; best_i6_5 = i6; }
+        }
+      }
+      if (best_g56 < 0.013f) {
+        const float u5_s = static_cast<float>(best_i5) / static_cast<float>(n5 - 1);
+        const float u6_s = static_cast<float>(best_i6_5) / static_cast<float>(n6 - 1);
+        const float fl56 = std::clamp(0.20f * std::max(0.0f, 0.013f - best_g56), 0.0006f, 0.0018f);
+        for (int i = 3; i < n5 - 1; ++i) {
+          const float u = static_cast<float>(i) / static_cast<float>(n5 - 1);
+          s5.inf_flange[static_cast<size_t>(i)] += fl56 * std::exp(-std::pow((u - u5_s) / 0.10f, 2.0f));
+        }
+        for (int i = 3; i < n6 - 1; ++i) {
+          const float u = static_cast<float>(i) / static_cast<float>(n6 - 1);
+          s6.sup_flange[static_cast<size_t>(i)] += fl56 * std::exp(-std::pow((u - u6_s) / 0.10f, 2.0f));
+        }
       }
 
       // Smooth C-infinity clearance around free XiphoidProcess (ZERO hard-step kink!)
@@ -1379,12 +1467,12 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
       barrel.eval_frame(out_p, out_t, out_n, out_b);
     };
 
-    static constexpr std::array<float, 3> kSMeet  = {0.30f, 0.38f, 0.24f};
-    static constexpr std::array<float, 3> kSEnd   = {0.62f, 0.66f, 0.50f};
-    static constexpr std::array<float, 3> kL1F    = {0.28f, 0.34f, 0.24f};
-    static constexpr std::array<float, 3> kRhoH   = {0.24f, 0.22f, 0.22f};
-    static constexpr std::array<float, 3> kRhoT   = {0.44f, 0.42f, 0.40f};
-    constexpr float kDeltaSeam = 0.00110f;
+    static constexpr std::array<float, 3> kSMeet  = {0.28f, 0.38f, 0.26f};
+    static constexpr std::array<float, 3> kSEnd   = {0.60f, 0.64f, 0.50f};
+    static constexpr std::array<float, 3> kL1F    = {0.26f, 0.30f, 0.24f};
+    static constexpr std::array<float, 3> kRhoH   = {0.14f, 0.12f, 0.12f};
+    static constexpr std::array<float, 3> kRhoT   = {0.26f, 0.24f, 0.22f};
+    constexpr float kDeltaSeam = 0.00210f;
 
     for (int idx_f = 0; idx_f < 3; ++idx_f) {
       const int r = 8 + idx_f;
@@ -1400,14 +1488,16 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
       sp.half_th.resize(static_cast<size_t>(rows));
       sp.sup_contact_w.assign(static_cast<size_t>(rows), 0.0f);
       sp.inf_contact_w.assign(static_cast<size_t>(rows), 0.0f);
+      sp.sup_flange.assign(static_cast<size_t>(rows), 0.0f);
+      sp.inf_flange.assign(static_cast<size_t>(rows), 0.0f);
 
       const float h0 = cap.half_h;
       const float th0 = cap.half_th;
-      const float h_join = h0 * 0.86f;
-      const float th_join = th0 * 0.88f;
+      const float h_join = h0 * 0.88f;
+      const float th_join = th0 * 0.72f;
 
-      // Span 1: recessed osteochondral sleeve -> smooth cubic Bezier up to parent inferior border
-      const float junc_ext = (r == 10) ? 0.00150f : 0.00165f;
+      // Span 1: recessed osteochondral sleeve -> smooth C1 cubic Bezier up to parent inferior border
+      const float junc_ext = (r == 10) ? 0.00160f : 0.00205f;
       sp.pts[0] = cap.c_tip - cap.t_exit * 0.00134f;
       sp.pts[1] = cap.c_tip - cap.t_exit * 0.00114f;
       const Vec3 p0 = cap.c_tip + cap.t_exit * junc_ext;
@@ -1418,8 +1508,11 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
       eval_parent(par, kSMeet[static_cast<size_t>(idx_f)], pp, pt, pn, pb, phh);
       const Vec3 q_meet = pp - pb * (phh + h_join - kDeltaSeam);
       const float d1 = std::max(0.010f, length(q_meet - p0));
-      const Vec3 bp1 = p0 + cap.t_exit * (d1 * kL1F[static_cast<size_t>(idx_f)]);
-      const Vec3 bp2 = q_meet - pt * (d1 * 0.30f);
+      // Preserve clean C1 exit along Rib 8-10 while gently moderating downward plunge (perp_off <= 2.4 mm!)
+      const Vec3 t_soft = normalize({cap.t_exit.x, std::max(cap.t_exit.y * 0.60f, -0.36f), cap.t_exit.z});
+      const Vec3 t_false_dir = normalize(cap.t_exit * 0.58f + t_soft * 0.42f);
+      const Vec3 bp1 = p0 + t_false_dir * (d1 * kL1F[static_cast<size_t>(idx_f)]);
+      const Vec3 bp2 = q_meet - pt * (d1 * 0.34f);
 
       std::vector<Vec3> s1_pts(static_cast<size_t>(n1 - 1));
       for (int k = 0; k <= n1 - 2; ++k) {
@@ -1470,33 +1563,40 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
         }
       }
 
-      // Span 2: parametrically locked tight abutment along parent inferior border [s_meet .. s_end]
-      // Gently tucks the tapering chisel apex INTO the parent's inferior rim (ZERO protruding spikes!)
+      // Span 2: unified sculpted costal margin plate (flush feathered merge into parent blade with teardrop crotch fillet!)
+      const float crotch_fl = (r == 8) ? 0.0032f : ((r == 9) ? 0.0026f : 0.0018f);
+      for (int i = std::max(3, n1 - 3); i <= std::min(rows - 1, n1 + 2); ++i) {
+        const float d_crotch = static_cast<float>(i - n1) / 2.2f;
+        sp.sup_flange[static_cast<size_t>(i)] = std::max(
+            sp.sup_flange[static_cast<size_t>(i)], crotch_fl * std::exp(-d_crotch * d_crotch));
+      }
       for (int k = 1; k <= n2; ++k) {
         const float q = static_cast<float>(k) / static_cast<float>(n2);
         const float s = kSMeet[static_cast<size_t>(idx_f)] +
                         q * (kSEnd[static_cast<size_t>(idx_f)] - kSMeet[static_cast<size_t>(idx_f)]);
-        const float hh_cur = h0 * (0.86f * (1.0f - q) + kRhoH[static_cast<size_t>(idx_f)] * q) *
-                             (1.0f - 0.28f * std::pow(q, 2.0f));
-        const float th_cur = th0 * (0.88f * (1.0f - q) + kRhoT[static_cast<size_t>(idx_f)] * q);
+        const float hh_cur = h0 * (0.88f * (1.0f - q) + kRhoH[static_cast<size_t>(idx_f)] * q) *
+                             (1.0f - 0.34f * std::pow(q, 1.8f));
+        const float th_cur = th0 * (0.72f * (1.0f - q) + kRhoT[static_cast<size_t>(idx_f)] * q);
         eval_parent(par, s, pp, pt, pn, pb, phh);
-        const float apex_tuck = 0.0010f * q * q;
+        const float apex_tuck = 0.0022f * q * q;
         sp.pts[static_cast<size_t>(n1 + k)] =
-            pp - pb * (phh + hh_cur - kDeltaSeam - apex_tuck) - pn * (0.00025f * q);
+            pp - pb * (phh + hh_cur - kDeltaSeam - apex_tuck) - pn * (0.00055f * q);
         sp.half_h[static_cast<size_t>(n1 + k)] = hh_cur;
         sp.half_th[static_cast<size_t>(n1 + k)] = th_cur;
         sp.sup_contact_w[static_cast<size_t>(n1 + k)] =
-            smoothstepf_local(0.0f, 0.20f, q) * smoothstepf_local(1.0f, 0.92f, q);
+            smoothstepf_local(0.0f, 0.18f, q) * smoothstepf_local(1.0f, 0.90f, q);
       }
-      // Stamp matching inferior seam weight onto parent spine over [s_meet .. s_end]
+      // Stamp matching inferior seam weight & teardrop fillet shoulder onto parent spine over [s_meet .. s_end]
       for (size_t j = 0; j < par.pts.size(); ++j) {
         const float s = static_cast<float>(j) / static_cast<float>(par.pts.size() - 1u);
+        const float ds_c = (s - kSMeet[static_cast<size_t>(idx_f)]) / 0.075f;
+        par.inf_flange[j] = std::max(par.inf_flange[j], 0.55f * crotch_fl * std::exp(-ds_c * ds_c));
         if (s >= kSMeet[static_cast<size_t>(idx_f)] - 0.03f && s <= kSEnd[static_cast<size_t>(idx_f)] + 0.03f) {
           const float q = std::clamp(
               (s - kSMeet[static_cast<size_t>(idx_f)]) /
                   std::max(1e-4f, kSEnd[static_cast<size_t>(idx_f)] - kSMeet[static_cast<size_t>(idx_f)]),
               0.0f, 1.0f);
-          const float w = smoothstepf_local(0.0f, 0.20f, q) * smoothstepf_local(1.0f, 0.90f, q);
+          const float w = smoothstepf_local(0.0f, 0.18f, q) * smoothstepf_local(1.0f, 0.90f, q);
           par.inf_contact_w[j] = std::max(par.inf_contact_w[j], w);
         }
       }
@@ -1515,6 +1615,8 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
       sp.half_th.assign(static_cast<size_t>(rows), cap.half_th);
       sp.sup_contact_w.assign(static_cast<size_t>(rows), 0.0f);
       sp.inf_contact_w.assign(static_cast<size_t>(rows), 0.0f);
+      sp.sup_flange.assign(static_cast<size_t>(rows), 0.0f);
+      sp.inf_flange.assign(static_cast<size_t>(rows), 0.0f);
 
       const Vec3 p_junc = cap.c_tip + cap.t_exit * 0.0012f;
       sp.pts[0] = cap.c_tip - cap.t_exit * 0.0016f;
@@ -1533,7 +1635,7 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
     // 7. Unconditionally emit all 12 swept watertight bars for this side (100% morph=1)
     for (int r = 1; r <= 12; ++r) {
       emit_swept_cartilage_bar(
-          out, custom_ao, spines[static_cast<size_t>(r)], caps[static_cast<size_t>(r)],
+          out, custom_ao, custom_vmat, spines[static_cast<size_t>(r)], caps[static_cast<size_t>(r)],
           barrel, r, /*has_sternal_end=*/(r <= 7), /*is_floating_cap=*/(r >= 11));
     }
   }
@@ -1541,6 +1643,9 @@ ProceduralBoneMesh build_ct_anchored_costal_cartilages(
   compute_normals_and_ao(out, 238u);
   if (custom_ao.size() == out.vertex_ao.size()) {
     out.vertex_ao = std::move(custom_ao);
+  }
+  if (custom_vmat.size() == out.positions.size() / 3u) {
+    out.vertex_material = std::move(custom_vmat);
   }
   return out;
 }
@@ -2159,12 +2264,12 @@ ProceduralBoneMesh build_ct_anchored_xiphoid(
   const float x_mid = 0.5f * (base_minx + base_maxx);
   const float z_mid = 0.5f * (base_minz + base_maxz);
 
-  const float half_w_base = std::clamp(0.40f * (base_maxx - base_minx), 0.0074f, 0.0102f);
+  const float half_w_base = std::clamp(0.35f * (base_maxx - base_minx), 0.0064f, 0.0090f);
   const float len = std::clamp(sy * 0.185f, 0.020f, 0.027f);
 
   // Classic anatomical adult sword-tip / tapered-oval Processus xiphoideus (Akin et al. PMID:20721551):
-  //   - Embedded 6.5 mm up inside inferior Corpus sterni, smoothly continuing the lower sternal taper
-  //   - Flat slender profile gently curving ventrally (+1.1 mm) and tapering cleanly to a soft narrow apex!
+  //   - Narrowed root buried 6.5 mm up inside inferior Corpus sterni (ZERO protruding top corners!)
+  //   - Flat slender profile flush with lower sternum, gently curving ventrally and tapering to a rounded apex!
   constexpr int kRows = 14;
   constexpr int kCols = 18;
   std::vector<Vec3> grid(static_cast<size_t>(kRows * kCols));
@@ -2172,44 +2277,50 @@ ProceduralBoneMesh build_ct_anchored_xiphoid(
   std::vector<uint8_t> vao(static_cast<size_t>(kRows * kCols + 2), 234u);
 
   for (int r = 0; r < kRows; ++r) {
-    const float u = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0 = inside sternum .. 1 = tapered sword tip
+    const float u = static_cast<float>(r) / static_cast<float>(kRows - 1);  // 0 = buried root .. 1 = tapered sword tip
     const float y_cur = st.bmin.y + 0.0065f - (len + 0.0065f) * u;
-    const float z_cur = (z_mid - 0.0010f) - 0.0004f * std::sin(u * kPi) + 0.0012f * u * u;
+    const float z_cur = (z_mid - 0.0005f) + 0.0006f * smoothstepf_local(0.08f, 0.35f, u) + 0.0012f * u * u;
 
-    // Classic spatulate-tongue Processus xiphoideus (broad smooth root -> gentle rounded tip)
+    // Buried narrow root (u < 0.24) flaring gently inside lower sternal taper -> spatulate tongue -> rounded tip
     float w_prof = 1.0f;
-    if (u < 0.22f) {
-      const float q = u / 0.22f;
-      w_prof = 1.06f - 0.08f * std::sin(q * kPi);
+    if (u < 0.24f) {
+      const float q = u / 0.24f;
+      w_prof = 0.68f + 0.30f * smoothstepf_local(0.0f, 1.0f, q);
     } else if (u < 0.80f) {
-      const float q = (u - 0.22f) / 0.58f;
-      w_prof = 1.04f * (1.0f - 0.40f * std::pow(q, 1.25f));
+      const float q = (u - 0.24f) / 0.56f;
+      w_prof = 0.98f * (1.0f - 0.36f * std::pow(q, 1.25f));
     } else {
       const float q = std::clamp((u - 0.80f) / 0.20f, 0.0f, 0.990f);
       w_prof = 0.62f * std::sqrt(std::max(0.05f, 1.0f - q * q));
     }
     const float rx = half_w_base * w_prof;
     const float rz_env = (u > 0.78f) ? std::sqrt(std::max(0.10f, 1.0f - std::pow((u - 0.78f) / 0.22f, 2.0f))) : 1.0f;
-    const float rz = std::clamp((0.0024f - 0.0010f * u) * rz_env, 0.0009f, 0.0025f);
+    const float rz_root = (u < 0.20f) ? (0.72f + 0.28f * (u / 0.20f)) : 1.0f;
+    const float rz = std::clamp((0.0025f - 0.0010f * u) * rz_env * rz_root, 0.0009f, 0.0026f);
 
-    // Subtle age-dependent perichondrial hyaline tip sheen (young 23y: 0.56 cartilaginous spatulate tip; elderly 82y: ossified bone)
-    const float tip_cart = (1.0f - age_oss) * 0.56f * std::clamp((u - 0.25f) / 0.65f, 0.0f, 1.0f);
+    // Subtle age-dependent perichondrial hyaline tip sheen (young 23y: 0.52 cartilaginous spatulate tip; elderly 82y: ossified bone)
+    const float tip_cart = (1.0f - age_oss) * 0.52f * std::clamp((u - 0.30f) / 0.62f, 0.0f, 1.0f);
     const uint8_t vm_row = (tip_cart > 0.015f)
                                ? static_cast<uint8_t>(std::clamp(100 + static_cast<int>(std::lround(tip_cart * 100.0f)), 101, 200))
                                : 0u;
-    // Subtle anatomical xiphisternal synchondrosis crease AO right around u=0.18 (fades with age synostosis!)
+    // Subtle anatomical xiphisternal synchondrosis crease AO right around u=0.19 (fades with age synostosis!)
     const float xiph_crease = (1.0f - 0.75f * age_oss) * std::exp(-std::pow((u - 0.19f) / 0.065f, 2.0f));
-    const uint8_t ao_row = static_cast<uint8_t>(std::clamp(236.0f - 30.0f * xiph_crease, 195.0f, 240.0f));
+    const float fovea_u = std::exp(-std::pow((u - 0.56f) / 0.13f, 2.0f));
 
     for (int c = 0; c < kCols; ++c) {
       const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(kCols);
       const float ct = std::cos(th), st_a = std::sin(th);
       const float ex = std::copysign(std::pow(std::fabs(ct), 0.78f), ct);
       const float ez = std::copysign(std::pow(std::fabs(st_a), 0.82f), st_a);
+      // Subtle anatomical anterior midline xiphoid fovea/dimple (OpenStax 721a / Gray's 115) + fine cortical wave
+      const float mid_w = std::exp(-std::pow(ex / 0.34f, 2.0f)) * std::max(0.0f, st_a);
+      const float fovea_dz = -0.00042f * fovea_u * mid_w;
+      const float org_dz = 0.00012f * std::sin(u * 19.0f + ex * 4.5f) * std::sin(u * kPi);
       const size_t idx = static_cast<size_t>(r * kCols + c);
-      grid[idx] = {x_mid + ex * rx, y_cur, z_cur + ez * rz};
+      grid[idx] = {x_mid + ex * rx, y_cur, z_cur + ez * rz + fovea_dz + org_dz};
       vmat[idx] = vm_row;
-      vao[idx] = ao_row;
+      const float ao_v = 236.0f - 28.0f * xiph_crease - 16.0f * fovea_u * mid_w;
+      vao[idx] = static_cast<uint8_t>(std::clamp(ao_v, 192.0f, 240.0f));
     }
   }
   // Cap center vertices inherit proximal & distal ring material/AO
@@ -2594,45 +2705,50 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
   const float sz = std::max(st.bmax.z - st.bmin.z, 1e-4f);
 
   if (is_rib_1_10) {
-    // Smooth raw OpenSkeleton CT corrugation facets on Rib 1 (2 volume-preserving Taubin passes, morph=1!)
-    if (n == "Rib1_L" || n == "Rib1_R") {
-      std::vector<std::vector<uint32_t>> adj(nv);
-      for (size_t t = 0; t + 2 < bone.indices.size(); t += 3u) {
-        const uint32_t a = bone.indices[t], b = bone.indices[t + 1u], c = bone.indices[t + 2u];
-        if (a >= nv || b >= nv || c >= nv) continue;
-        adj[a].push_back(b); adj[a].push_back(c);
-        adj[b].push_back(a); adj[b].push_back(c);
-        adj[c].push_back(a); adj[c].push_back(b);
-      }
-      std::vector<float> tmp(nv * 3u);
-      auto taubin_rib1 = [&](float lam) {
-        for (size_t i = 0; i < nv; ++i) {
-          if (adj[i].empty()) {
-            tmp[i * 3u + 0u] = bone.positions[i * 3u + 0u];
-            tmp[i * 3u + 1u] = bone.positions[i * 3u + 1u];
-            tmp[i * 3u + 2u] = bone.positions[i * 3u + 2u];
-            continue;
-          }
-          float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
-          for (uint32_t j : adj[i]) {
-            sx_a += bone.positions[j * 3u + 0u];
-            sy_a += bone.positions[j * 3u + 1u];
-            sz_a += bone.positions[j * 3u + 2u];
-          }
-          const float inv_n = 1.0f / static_cast<float>(adj[i].size());
-          tmp[i * 3u + 0u] = bone.positions[i * 3u + 0u] + (sx_a * inv_n - bone.positions[i * 3u + 0u]) * lam;
-          tmp[i * 3u + 1u] = bone.positions[i * 3u + 1u] + (sy_a * inv_n - bone.positions[i * 3u + 1u]) * lam;
-          tmp[i * 3u + 2u] = bone.positions[i * 3u + 2u] + (sz_a * inv_n - bone.positions[i * 3u + 2u]) * lam;
-        }
-        bone.positions.swap(tmp);
-      };
-      for (int pass = 0; pass < 3; ++pass) {
-        taubin_rib1(0.42f);
-        taubin_rib1(-0.44f);
-      }
+    // Volume-preserving Taubin smoothing: 5 passes on CT Rib 1 (+ mid-arch polish), 2 gentle passes on Rib 3..10
+    const bool is_rib1 = (n == "Rib1_L" || n == "Rib1_R");
+    const bool is_rib2 = (n == "Rib2_L" || n == "Rib2_R");
+    std::vector<std::vector<uint32_t>> adj(nv);
+    for (size_t t = 0; t + 2 < bone.indices.size(); t += 3u) {
+      const uint32_t a = bone.indices[t], b = bone.indices[t + 1u], c = bone.indices[t + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      adj[a].push_back(b); adj[a].push_back(c);
+      adj[b].push_back(a); adj[b].push_back(c);
+      adj[c].push_back(a); adj[c].push_back(b);
     }
-    // Topology-preserving micro-bevel on the anterior costochondral cortical rim of Ribs 1..10
-    // so sharp side-facing cortical facets never poke through the 1.035x hyaline cartilage sleeve.
+    std::vector<float> tmp(nv * 3u);
+    auto taubin_pass = [&](float lam, const std::vector<float>* mask) {
+      for (size_t i = 0; i < nv; ++i) {
+        const float w = (mask != nullptr) ? (*mask)[i] : 1.0f;
+        if (adj[i].empty() || w <= 1e-4f) {
+          tmp[i * 3u + 0u] = bone.positions[i * 3u + 0u];
+          tmp[i * 3u + 1u] = bone.positions[i * 3u + 1u];
+          tmp[i * 3u + 2u] = bone.positions[i * 3u + 2u];
+          continue;
+        }
+        float sx_a = 0.0f, sy_a = 0.0f, sz_a = 0.0f;
+        for (uint32_t j : adj[i]) {
+          sx_a += bone.positions[j * 3u + 0u];
+          sy_a += bone.positions[j * 3u + 1u];
+          sz_a += bone.positions[j * 3u + 2u];
+        }
+        const float inv_n = 1.0f / static_cast<float>(adj[i].size());
+        const float lw = lam * w;
+        tmp[i * 3u + 0u] = bone.positions[i * 3u + 0u] + (sx_a * inv_n - bone.positions[i * 3u + 0u]) * lw;
+        tmp[i * 3u + 1u] = bone.positions[i * 3u + 1u] + (sy_a * inv_n - bone.positions[i * 3u + 1u]) * lw;
+        tmp[i * 3u + 2u] = bone.positions[i * 3u + 2u] + (sz_a * inv_n - bone.positions[i * 3u + 2u]) * lw;
+      }
+      bone.positions.swap(tmp);
+    };
+    const int n_passes = is_rib1 ? 6 : (is_rib2 ? 0 : 2);
+    const float lam_pos = is_rib1 ? 0.44f : 0.30f;
+    const float lam_neg = is_rib1 ? -0.455f : -0.31f;
+    for (int pass = 0; pass < n_passes; ++pass) {
+      taubin_pass(lam_pos, nullptr);
+      taubin_pass(lam_neg, nullptr);
+    }
+    // Anatomical costal blade sharpening (Crista costae + Sulcus costae on mid-shaft of Ribs 3..10)
+    // and concave periosteal costochondral cup collar flare (Fovea costochondralis) on Ribs 2..10.
     Vec3 post_seed{st.mean.x, st.bmax.y, st.bmin.z};
     float best_post = 1e9f;
     for (size_t i = 0; i < nv; ++i) {
@@ -2651,22 +2767,68 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
       const Vec3 rim_plane = rcap.c_tip + rcap.t_exit * 0.0003f;
       for (size_t i = 0; i < nv; ++i) {
         const Vec3 p{bone.positions[i * 3u], bone.positions[i * 3u + 1u], bone.positions[i * 3u + 2u]};
+        const Vec3 vn{bone.normals[i * 3u], bone.normals[i * 3u + 1u], bone.normals[i * 3u + 2u]};
         const Vec3 dp = p - rim_plane;
         const float axial = dot(dp, rcap.t_exit);
-        if (axial > -0.0030f && axial < 0.0035f) {
-          const float radial = length(dp - rcap.t_exit * axial);
-          if (radial < 0.016f) {
-            const Vec3 vn{bone.normals[i * 3u], bone.normals[i * 3u + 1u], bone.normals[i * 3u + 2u]};
-            const float side_w = std::clamp(1.0f - std::fabs(dot(vn, rcap.t_exit)) / 0.45f, 0.0f, 1.0f);
-            const float ax_w = smoothstepf_local(-0.0030f, 0.0005f, axial);
-            const float bev = 0.00035f * side_w * ax_w;
+        const float radial = length(dp - rcap.t_exit * axial);
+        const float d_tip_euc = length(p - rcap.c_tip);
+        const float d_post_euc = length(p - post_seed);
+
+        // 1. Mid-shaft anatomical Sulcus costae (inner-inferior groove) & crisp Crista costae (outer-inferior crest)
+        if (!is_rib1 && !is_rib2 && d_tip_euc > 0.018f && d_post_euc > 0.025f) {
+          const float shaft_w = smoothstepf_local(0.018f, 0.036f, d_tip_euc) *
+                                smoothstepf_local(0.025f, 0.045f, d_post_euc);
+          const Vec3 out_rad = normalize({p.x - (post_seed.x - side * 0.015f), 0.0f, p.z - (post_seed.z + 0.04f)});
+          const float out_dot = dot(vn, out_rad);
+          if (vn.y < -0.32f) {
+            const float inf_w = smoothstepf_local(-0.32f, -0.78f, vn.y) * shaft_w;
+            if (out_dot < -0.10f) {
+              // Inner-inferior concave Sulcus costae (intercostal neurovascular groove)
+              const float sulc_w = inf_w * smoothstepf_local(-0.10f, -0.60f, out_dot);
+              bone.positions[i * 3u + 0u] -= vn.x * (0.00050f * sulc_w);
+              bone.positions[i * 3u + 1u] += 0.00035f * sulc_w;
+              bone.positions[i * 3u + 2u] -= vn.z * (0.00050f * sulc_w);
+              const float cur_ao = static_cast<float>(bone.vertex_ao[i]);
+              bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao * (1.0f - 0.16f * sulc_w), 70.0f, 250.0f));
+            } else if (out_dot > 0.12f) {
+              // Crisp outer-inferior costal crest (Crista costae)
+              const float cr_w = inf_w * smoothstepf_local(0.12f, 0.65f, out_dot);
+              bone.positions[i * 3u + 1u] -= 0.00038f * cr_w;
+            }
+          }
+        }
+
+        // 2. Concave periosteal costochondral cup collar flare (-5.5..-1.4mm) + smooth anterior rim bevel
+        if (radial < 0.016f) {
+          const float side_w = std::clamp(1.0f - std::fabs(dot(vn, rcap.t_exit)) / 0.45f, 0.0f, 1.0f);
+          if (is_rib1) {
+            if (axial > -0.0030f && axial < 0.0035f) {
+              const float ax_w = smoothstepf_local(-0.0030f, 0.0005f, axial);
+              const float bev = 0.00035f * side_w * ax_w;
+              if (bev > 1e-6f) {
+                bone.positions[i * 3u + 0u] -= vn.x * bev;
+                bone.positions[i * 3u + 1u] -= vn.y * bev;
+                bone.positions[i * 3u + 2u] -= vn.z * bev;
+              }
+              const float cur_ao = static_cast<float>(bone.vertex_ao[i]);
+              bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao * (1.0f - 0.14f * ax_w), 70.0f, 250.0f));
+            }
+          } else if (axial > -0.0058f && axial < -0.0012f) {
+            const float flare_w = std::exp(-std::pow((axial + 0.0030f) / 0.0014f, 2.0f)) * side_w;
+            const float fl = (is_rib2 ? 0.00018f : 0.00032f) * flare_w;
+            bone.positions[i * 3u + 0u] += vn.x * fl;
+            bone.positions[i * 3u + 1u] += vn.y * fl;
+            bone.positions[i * 3u + 2u] += vn.z * fl;
+          } else if (axial >= -0.0014f && axial < 0.0032f) {
+            const float ax_w = smoothstepf_local(-0.0014f, 0.0008f, axial);
+            const float bev = 0.00028f * side_w * ax_w;
             if (bev > 1e-6f) {
               bone.positions[i * 3u + 0u] -= vn.x * bev;
               bone.positions[i * 3u + 1u] -= vn.y * bev;
               bone.positions[i * 3u + 2u] -= vn.z * bev;
             }
             const float cur_ao = static_cast<float>(bone.vertex_ao[i]);
-            bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao * (1.0f - 0.12f * ax_w), 70.0f, 250.0f));
+            bone.vertex_ao[i] = static_cast<uint8_t>(std::clamp(cur_ao * (1.0f - 0.15f * ax_w), 70.0f, 250.0f));
           }
         }
       }
@@ -2910,47 +3072,81 @@ void sculpt_ct_bony_landmarks_and_entheses(ProceduralBoneMesh& bone, const BodyG
         z += (-0.0014f * ridge + 0.0008f * lat_cup + 0.0005f * med_cup) * env_p;
       }
     } else if (is_sternum) {
-      // 1. Crisp transverse Manubriosternal Synchondrosis (Angulus sterni at uy=0.695) + sternebrae lines (3-5)
-      const float w_ms = gauss(uy, 0.695f, 0.013f);
-      const float w_st = std::max({gauss(uy, 0.520f, 0.010f), gauss(uy, 0.378f, 0.010f), gauss(uy, 0.260f, 0.010f)}) * 0.62f;
-      if (w_ms > 0.08f) {
-        z -= 0.0016f * w_ms * std::max(0.0f, nz);
-        darken_ao(i, 0.48f * w_ms);
-      } else if (w_st > 0.06f) {
-        z += 0.00050f * w_st * std::max(0.0f, nz);
-        darken_ao(i, 0.20f * w_st);
+      // Fit local sternal sagittal tilt plane (preserves ~15 deg anatomical forward slant while flattening CT pillow bulge)
+      thread_local float st_z_slope = 0.0f;
+      if (i == 0u) {
+        double syy = 0.0, syz = 0.0;
+        for (size_t k = 0; k < nv; ++k) {
+          const double dyk = static_cast<double>(bone.positions[k * 3u + 1u] - st.mean.y);
+          const double dzk = static_cast<double>(bone.positions[k * 3u + 2u] - st.mean.z);
+          syy += dyk * dyk;
+          syz += dyk * dzk;
+        }
+        st_z_slope = (syy > 1e-8) ? static_cast<float>(syz / syy) : 0.0f;
       }
-      // 2. Sculpted Jugular (suprasternal) U-notch scoop (-4.8 mm) & bilateral clavicular notch concavities
+      const float z_plane = st.mean.z + st_z_slope * (y - st.mean.y);
+      const float dz_loc = z - z_plane;
+      // 0. Flatten puffy CT anterior pillow into a crisp anatomical shield/dagger blade (OpenStax 721a / Gray's 115, 117)
+      const float z_flat = (uy > 0.695f) ? 0.84f : 0.78f;
+      const float xiph_thin = (uy < 0.14f) ? (1.0f - 0.24f * std::pow((0.14f - uy) / 0.14f, 1.6f)) : 1.0f;
+      z = z_plane + dz_loc * z_flat * xiph_thin;
+
+      // Shield silhouette: broader manubrial shoulders (+5.5%), crisp waisted Angle of Louis neck (-5.5%), slight mid-body swell (+3.5%)
+      const float dx_st = x - st.mean.x;
+      const float w_shld = gauss(uy, 0.855f, 0.075f);
+      const float w_neck = gauss(uy, 0.695f, 0.048f);
+      const float w_midb = gauss(uy, 0.340f, 0.140f);
+      const float x_prof = 1.0f + 0.055f * w_shld - 0.055f * w_neck + 0.035f * w_midb;
+      x = st.mean.x + dx_st * x_prof;
+
+      // 1. Crisp transverse Manubriosternal Synchondrosis (Angulus sterni at uy=0.695) + sternebrae ridges (3-5)
+      const float w_ms = gauss(uy, 0.695f, 0.012f);
+      const float w_ms_lip = std::max(gauss(uy, 0.715f, 0.014f), gauss(uy, 0.675f, 0.014f));
+      const float w_st = std::max({gauss(uy, 0.520f, 0.010f), gauss(uy, 0.378f, 0.010f), gauss(uy, 0.260f, 0.010f)}) * 0.72f;
+      if (w_ms > 0.08f) {
+        z -= 0.0015f * w_ms * std::max(0.0f, nz);
+        darken_ao(i, 0.52f * w_ms);
+      } else {
+        if (w_ms_lip > 0.06f) z += 0.00045f * w_ms_lip * std::max(0.0f, nz);
+        if (w_st > 0.06f) {
+          z += 0.00055f * w_st * std::max(0.0f, nz);
+          darken_ao(i, 0.22f * w_st);
+        }
+      }
+      // 2. Deep sculpted Jugular (suprasternal) U-notch (-5.2 mm) & oblique clavicular notch concavities
       const float abs_dx_st = std::fabs(x - st.mean.x);
       if (uy > 0.88f && ny > 0.22f && abs_dx_st < 0.016f) {
         const float w_jug = smoothstepf_local(0.88f, 0.99f, uy) *
-                            std::exp(-std::pow(abs_dx_st / 0.0105f, 2.0f)) *
+                            std::exp(-std::pow(abs_dx_st / 0.0102f, 2.0f)) *
                             std::clamp((ny - 0.18f) / 0.68f, 0.0f, 1.0f);
-        y -= 0.0048f * w_jug;
-        darken_ao(i, 0.24f * w_jug);
-      } else if (uy > 0.88f && ny > 0.20f && abs_dx_st > 0.013f && abs_dx_st < 0.032f) {
+        y -= 0.0052f * w_jug;
+        darken_ao(i, 0.28f * w_jug);
+      } else if (uy > 0.88f && ny > 0.20f && abs_dx_st > 0.013f && abs_dx_st < 0.034f) {
         const float w_cl = smoothstepf_local(0.88f, 0.98f, uy) *
-                           std::exp(-std::pow((abs_dx_st - 0.0215f) / 0.0070f, 2.0f)) *
+                           std::exp(-std::pow((abs_dx_st - 0.0225f) / 0.0072f, 2.0f)) *
                            std::clamp((ny - 0.18f) / 0.70f, 0.0f, 1.0f);
-        x -= nx * 0.0018f * w_cl;
-        y -= ny * 0.0018f * w_cl;
-        darken_ao(i, 0.20f * w_cl);
+        x -= nx * 0.0020f * w_cl;
+        y -= ny * 0.0020f * w_cl;
+        darken_ao(i, 0.24f * w_cl);
       }
-      // Subtle anatomical lower sternal-body wedge taper toward the xiphisternal junction (uy < 0.16)
+      // Smooth anatomical lower sternal-body taper toward the xiphisternal junction (uy < 0.16)
       if (uy < 0.16f) {
         const float q = (0.16f - uy) / 0.16f;
-        x = st.mean.x + (x - st.mean.x) * (1.0f - 0.22f * q * q);
+        x = st.mean.x + (x - st.mean.x) * (1.0f - 0.24f * q * q);
       }
-      // 3. Sculpted bilateral lateral costal notch facets (Incisurae costales I..VII) unified on kSternalNotchUy
-      const float lat_w = std::pow(std::clamp(std::fabs(nx), 0.0f, 1.0f), 1.8f);
-      if (lat_w > 0.15f && uy > 0.015f && uy < 0.90f) {
+      // 3. Scalloped bilateral lateral costal notch facets (Incisurae costales I..VII) + convex inter-notch ridges
+      const float lat_w = std::pow(std::clamp(std::fabs(nx), 0.0f, 1.0f), 1.7f);
+      if (lat_w > 0.14f && uy > 0.015f && uy < 0.90f) {
         float w_cn = 0.0f;
         for (float nu : kSternalNotchUy) {
-          w_cn = std::max(w_cn, gauss(uy, nu, 0.023f));
+          w_cn = std::max(w_cn, gauss(uy, nu, 0.022f));
         }
         if (w_cn > 0.10f) {
-          x -= nx * 0.0014f * lat_w * w_cn;
-          darken_ao(i, 0.24f * lat_w * w_cn);
+          x -= nx * 0.0017f * lat_w * w_cn;
+          darken_ao(i, 0.28f * lat_w * w_cn);
+        } else if (uy > 0.12f && uy < 0.66f) {
+          // Subtle convex intercostal scallop crests between notches II..VI (Gray's 115 / OpenStax 721a)
+          x += nx * 0.00055f * lat_w * (1.0f - w_cn * 4.0f);
         }
       }
     } else if (is_head) {
