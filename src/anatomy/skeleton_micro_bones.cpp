@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "anatomy/skeleton_complementary.h"
+#include "anatomy/trabecular_mc.h"
 
 namespace bs::anatomy {
 
@@ -143,10 +144,7 @@ void append_ellipsoid(
   }
 }
 
-Vec3 quad_bezier(const Vec3& p0, const Vec3& p1, const Vec3& p2, float t) noexcept {
-  const float u = 1.0f - t;
-  return p0 * (u * u) + p1 * (2.0f * u * t) + p2 * (t * t);
-}
+// (quad_bezier removed — superseded by 3D anisotropic SDF Marching Tetrahedra trabecular engine)
 
 struct BBox {
   Vec3 mn{1e9f, 1e9f, 1e9f};
@@ -585,6 +583,7 @@ ProceduralSkeleton build_femur_proximal_trabecular(
   Vec3 lat_cort{-0.120f, -0.152f, -0.002f};
   Vec3 shaft_mid{-0.098f, -0.230f, 0.002f};
   float head_r = 0.0225f;
+  float coronal_z_live = 0.002f;
 
   if (ct_femur_r && !ct_femur_r->positions.empty()) {
     const auto bb = mesh_bbox(*ct_femur_r);
@@ -596,46 +595,15 @@ ProceduralSkeleton build_femur_proximal_trabecular(
     const auto ref_bb = mesh_bbox(ref);
     const float ref_span_y = std::max(0.20f, ref_bb.mx.y - ref_bb.mn.y);
     const float ref_y_cut = ref_bb.mx.y - 0.54f * ref_span_y;
-
-    // Extract upper 54% of CT Femur_R using consistent mask reference so Female/Male/Age keep identical topology (morph=1)!
     const size_t nv = ct_femur_r->positions.size() / 3u;
-    std::vector<int32_t> vmap(nv, -1);
-    ProceduralBoneMesh prox;
-    prox.fma_id = "FMA:9611";
-    prox.name = "Femur_R_ProximalCortex";
-    prox.material = BoneMaterialKind::CorticalBone;
-    prox.hounsfield_units = ct_femur_r->hounsfield_units;
-    prox.represented_bone_count = 1u;
-    const bool has_ao = (ct_femur_r->vertex_ao.size() == nv);
 
-    for (size_t t = 0; t + 2 < ct_femur_r->indices.size(); t += 3u) {
-      const uint32_t i0 = ct_femur_r->indices[t], i1 = ct_femur_r->indices[t + 1u], i2 = ct_femur_r->indices[t + 2u];
-      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-      const float cy = (ref.positions[i0 * 3u + 1u] + ref.positions[i1 * 3u + 1u] +
-                        ref.positions[i2 * 3u + 1u]) / 3.0f;
-      if (cy < ref_y_cut) continue;
-      for (uint32_t k : {i0, i1, i2}) {
-        if (vmap[k] < 0) {
-          vmap[k] = static_cast<int32_t>(prox.positions.size() / 3u);
-          prox.positions.push_back(ct_femur_r->positions[k * 3u + 0u]);
-          prox.positions.push_back(ct_femur_r->positions[k * 3u + 1u]);
-          prox.positions.push_back(ct_femur_r->positions[k * 3u + 2u]);
-          prox.vertex_ao.push_back(has_ao ? ct_femur_r->vertex_ao[k] : 228u);
-        }
-        prox.indices.push_back(static_cast<uint32_t>(vmap[k]));
-      }
-    }
-    compute_normals(prox, 228u);
-
-    // Measure exact right-femur (+X medial toward midline, -X lateral) landmarks on CT surface!
-    // Right femur in OpenSkeleton has x < 0, so max_x is MEDIAL (femoral head) and min_x is LATERAL (greater trochanter)!
+    // Measure exact right-femur (+X medial toward midline, -X lateral) landmarks on CT surface first!
     float head_max_x = -1e9f, gt_min_x = 1e9f;
     for (size_t i = 0; i < nv; ++i) {
       const float x = ct_femur_r->positions[i * 3u], y = ct_femur_r->positions[i * 3u + 1u];
       if (y > bb.mx.y - 0.14f * span_y) head_max_x = std::max(head_max_x, x);
       if (y > bb.mx.y - 0.22f * span_y && y < bb.mx.y - 0.04f * span_y) gt_min_x = std::min(gt_min_x, x);
     }
-    // Femoral head center sits ~21 mm lateral & ~20 mm inferior from medial-superior articular surface
     Vec3 h_sum{}, gt_sum{}, cal_sum{}, lat_sum{}, sh_sum{};
     int h_n = 0, gt_n = 0, cal_n = 0, lat_n = 0, sh_n = 0;
     for (size_t i = 0; i < nv; ++i) {
@@ -661,9 +629,174 @@ ProceduralSkeleton build_femur_proximal_trabecular(
     if (sh_n > 0) shaft_mid = sh_sum * (1.0f / static_cast<float>(sh_n));
     head_r = std::clamp(0.0215f * static_cast<float>(genome.height_m / 1.70), 0.018f, 0.027f);
 
+    // Measure smooth height-adaptive coronal centerline `z_cut(y)` strictly on `ref` from head dome
+    // all the way down the proximal shaft (`ref_y_cut`) so the entire museum coronal section opens
+    // cleanly with ZERO horizontal X-Ray density step and 100% FIXED TOPOLOGY (`morph=1`)!
+    constexpr int kZBins = 20;
+    std::array<float, kZBins> ref_z_bin{};
+    std::array<int, kZBins> ref_z_cnt{};
+    for (size_t i = 0; i < nv; ++i) {
+      const float ry = ref.positions[i * 3u + 1u];
+      if (ry < ref_y_cut) continue;
+      const float u = std::clamp((ry - ref_y_cut) / std::max(0.05f, ref_bb.mx.y - ref_y_cut), 0.0f, 0.999f);
+      const int bi = static_cast<int>(u * static_cast<float>(kZBins));
+      ref_z_bin[static_cast<size_t>(bi)] += ref.positions[i * 3u + 2u];
+      ref_z_cnt[static_cast<size_t>(bi)] += 1;
+    }
+    float fallback_z = ref_bb.ctr.z;
+    for (int bi = 0; bi < kZBins; ++bi) {
+      if (ref_z_cnt[static_cast<size_t>(bi)] > 0) {
+        ref_z_bin[static_cast<size_t>(bi)] /= static_cast<float>(ref_z_cnt[static_cast<size_t>(bi)]);
+        fallback_z = ref_z_bin[static_cast<size_t>(bi)];
+      } else {
+        ref_z_bin[static_cast<size_t>(bi)] = fallback_z;
+      }
+    }
+    auto sample_ref_z = [&](float ry) -> float {
+      const float f = std::clamp((ry - ref_y_cut) / std::max(0.05f, ref_bb.mx.y - ref_y_cut), 0.0f, 1.0f) *
+                      static_cast<float>(kZBins - 1);
+      const int i0 = std::clamp(static_cast<int>(f), 0, kZBins - 1);
+      const int i1 = std::min(kZBins - 1, i0 + 1);
+      const float t = f - static_cast<float>(i0);
+      return ref_z_bin[static_cast<size_t>(i0)] * (1.0f - t) + ref_z_bin[static_cast<size_t>(i1)] * t + 0.0018f;
+    };
+    coronal_z_live = 0.50f * head_ctr.z + 0.25f * gt_peak.z + 0.25f * calcar.z + 0.0018f;
+
+    // Exact-plane full-length coronal anterior hemisection cutaway of proximal CT Femur_R (`morph=1`!)
+    // + SOLID DOUBLE-WALLED INNER CORTICAL SHELL (eliminates GL_CULL_FACE invisible back-wall!)
+    std::vector<float> phi(nv, -1.0f);
+    for (size_t i = 0; i < nv; ++i) {
+      const float ry = ref.positions[i * 3u + 1u];
+      const float rz = ref.positions[i * 3u + 2u];
+      phi[i] = rz - sample_ref_z(ry);
+    }
+
+    ProceduralBoneMesh prox;
+    prox.fma_id = "FMA:9611";
+    prox.name = "Femur_R_ProximalCortex";
+    prox.material = BoneMaterialKind::CorticalBone;
+    prox.hounsfield_units = ct_femur_r->hounsfield_units;
+    prox.represented_bone_count = 1u;
+    const bool has_ao = (ct_femur_r->vertex_ao.size() == nv);
+
+    std::vector<int32_t> remap(nv, -1);
+    std::unordered_map<uint64_t, uint32_t> edge_vert;
+    edge_vert.reserve(512u);
+
+    auto emit_orig = [&](uint32_t v) -> uint32_t {
+      if (remap[v] >= 0) return static_cast<uint32_t>(remap[v]);
+      const uint32_t nid = static_cast<uint32_t>(prox.positions.size() / 3u);
+      remap[v] = static_cast<int32_t>(nid);
+      prox.positions.push_back(ct_femur_r->positions[v * 3u + 0u]);
+      prox.positions.push_back(ct_femur_r->positions[v * 3u + 1u]);
+      prox.positions.push_back(ct_femur_r->positions[v * 3u + 2u]);
+      prox.vertex_ao.push_back(has_ao ? ct_femur_r->vertex_ao[v] : 228u);
+      return nid;
+    };
+
+    auto emit_interp = [&](uint32_t a, uint32_t b_i) -> uint32_t {
+      const uint32_t lo = std::min(a, b_i), hi = std::max(a, b_i);
+      const uint64_t key = (static_cast<uint64_t>(lo) << 32) | static_cast<uint64_t>(hi);
+      auto it = edge_vert.find(key);
+      if (it != edge_vert.end()) return it->second;
+      const float pa = phi[lo], pb = phi[hi];
+      const float denom = pb - pa;
+      const float t = (std::fabs(denom) > 1e-9f) ? std::clamp(-pa / denom, 0.0f, 1.0f) : 0.5f;
+      const float om = 1.0f - t;
+      const uint32_t nid = static_cast<uint32_t>(prox.positions.size() / 3u);
+      prox.positions.push_back(ct_femur_r->positions[lo * 3u + 0u] * om + ct_femur_r->positions[hi * 3u + 0u] * t);
+      prox.positions.push_back(ct_femur_r->positions[lo * 3u + 1u] * om + ct_femur_r->positions[hi * 3u + 1u] * t);
+      prox.positions.push_back(ct_femur_r->positions[lo * 3u + 2u] * om + ct_femur_r->positions[hi * 3u + 2u] * t);
+      const uint8_t ao_a = has_ao ? ct_femur_r->vertex_ao[lo] : 228u;
+      const uint8_t ao_b = has_ao ? ct_femur_r->vertex_ao[hi] : 228u;
+      prox.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(static_cast<int>(ao_a * om + ao_b * t), 165, 245)));
+      edge_vert.emplace(key, nid);
+      return nid;
+    };
+
+    std::vector<std::pair<uint32_t, uint32_t>> cut_edges;
+    cut_edges.reserve(512u);
+
+    for (size_t t = 0; t + 2 < ct_femur_r->indices.size(); t += 3u) {
+      const uint32_t idx[3] = {ct_femur_r->indices[t], ct_femur_r->indices[t + 1u], ct_femur_r->indices[t + 2u]};
+      if (idx[0] >= nv || idx[1] >= nv || idx[2] >= nv) continue;
+      const float cy = (ref.positions[idx[0] * 3u + 1u] + ref.positions[idx[1] * 3u + 1u] +
+                        ref.positions[idx[2] * 3u + 1u]) / 3.0f;
+      if (cy < ref_y_cut) continue;
+      const bool in[3] = {phi[idx[0]] <= 0.0f, phi[idx[1]] <= 0.0f, phi[idx[2]] <= 0.0f};
+      const int n_in = (in[0] ? 1 : 0) + (in[1] ? 1 : 0) + (in[2] ? 1 : 0);
+      if (n_in == 0) continue;
+      if (n_in == 3) {
+        prox.indices.push_back(emit_orig(idx[0]));
+        prox.indices.push_back(emit_orig(idx[1]));
+        prox.indices.push_back(emit_orig(idx[2]));
+      } else if (n_in == 1) {
+        int k = in[0] ? 0 : (in[1] ? 1 : 2);
+        const uint32_t v0 = idx[k], v1 = idx[(k + 1) % 3], v2 = idx[(k + 2) % 3];
+        const uint32_t e0 = emit_orig(v0);
+        const uint32_t e1 = emit_interp(v0, v1);
+        const uint32_t e2 = emit_interp(v0, v2);
+        prox.indices.push_back(e0); prox.indices.push_back(e1); prox.indices.push_back(e2);
+        cut_edges.emplace_back(e1, e2);
+      } else {
+        int k = !in[0] ? 0 : (!in[1] ? 1 : 2);
+        const uint32_t v_out = idx[k], v1 = idx[(k + 1) % 3], v2 = idx[(k + 2) % 3];
+        const uint32_t o1 = emit_orig(v1);
+        const uint32_t o2 = emit_orig(v2);
+        const uint32_t c1 = emit_interp(v_out, v1);
+        const uint32_t c2 = emit_interp(v_out, v2);
+        prox.indices.push_back(o1); prox.indices.push_back(o2); prox.indices.push_back(c2);
+        prox.indices.push_back(o1); prox.indices.push_back(c2); prox.indices.push_back(c1);
+        cut_edges.emplace_back(c2, c1);
+      }
+    }
+
+    // Build SOLID DOUBLE-WALLED ENDOSTEAL BACK-SHELL (reversed winding facing into the coronal cavity!)
+    // offset inward by variable physiological cortical thickness (1.4 mm femoral head -> 4.4 mm Calcar & shaft!)
+    // and stitch cleanly along every cut edge -> 100% solid carved bone bowl with ZERO backface culling holes!
+    compute_normals(prox, 228u);
+    const size_t outer_nv = prox.positions.size() / 3u;
+    const size_t outer_ni = prox.indices.size();
+    const Vec3 sh_axis_c = {0.50f * (calcar.x + lat_cort.x), 0.50f * (calcar.y + lat_cort.y), coronal_z_live};
+    const Vec3 neck_axis_c = head_ctr * 0.50f + (calcar + gt_peak) * 0.25f;
+    prox.positions.resize(outer_nv * 2u * 3u);
+    prox.vertex_ao.resize(outer_nv * 2u, 198u);
+    for (size_t i = 0; i < outer_nv; ++i) {
+      const Vec3 p{prox.positions[i * 3u], prox.positions[i * 3u + 1u], prox.positions[i * 3u + 2u]};
+      const Vec3 n{prox.normals[i * 3u], prox.normals[i * 3u + 1u], prox.normals[i * 3u + 2u]};
+      const float d_h = length(p - head_ctr);
+      const Vec3 local_ctr = (d_h < head_r * 1.25f) ? head_ctr
+                           : ((p.y > calcar.y - 0.015f) ? neck_axis_c : Vec3{shaft_mid.x, p.y, shaft_mid.z});
+      const Vec3 to_ctr = normalize(local_ctr - p);
+      // Blend inward surface normal with radial bone-center vector -> ZERO outward crease spikes!
+      const Vec3 dir_in = normalize(n * -0.58f + to_ctr * 0.42f);
+      const float u_head = std::clamp(1.0f - d_h / (head_r * 1.55f), 0.0f, 1.0f);
+      const float u_med  = (p.x > sh_axis_c.x && p.y < head_ctr.y - 0.02f) ? 1.0f : 0.0f;
+      const float wall_m = (0.0030f + 0.0012f * u_med) * (1.0f - 0.55f * u_head);
+      const Vec3 pin = p + dir_in * wall_m;
+      const size_t ii = outer_nv + i;
+      prox.positions[ii * 3u + 0u] = pin.x;
+      prox.positions[ii * 3u + 1u] = pin.y;
+      prox.positions[ii * 3u + 2u] = pin.z;
+      prox.vertex_ao[ii] = 186u;
+    }
+    prox.indices.reserve(outer_ni * 2u + cut_edges.size() * 6u);
+    for (size_t t = 0; t + 2 < outer_ni; t += 3u) {
+      prox.indices.push_back(static_cast<uint32_t>(outer_nv) + prox.indices[t + 0u]);
+      prox.indices.push_back(static_cast<uint32_t>(outer_nv) + prox.indices[t + 2u]);
+      prox.indices.push_back(static_cast<uint32_t>(outer_nv) + prox.indices[t + 1u]);
+    }
+    for (const auto& [ea, eb] : cut_edges) {
+      const uint32_t ia = static_cast<uint32_t>(outer_nv) + ea;
+      const uint32_t ib = static_cast<uint32_t>(outer_nv) + eb;
+      prox.indices.push_back(ea); prox.indices.push_back(ib); prox.indices.push_back(eb);
+      prox.indices.push_back(ea); prox.indices.push_back(ia); prox.indices.push_back(ib);
+    }
+
+    compute_normals(prox, 228u);
     if (!prox.indices.empty()) skel.parts.push_back(std::move(prox));
 
-    // Fixed-topology upper diaphyseal medullary canal (matches cortical thinning with age & guarantees morph=1!)
+    // Fixed-topology upper diaphyseal medullary canal seated cleanly INSIDE the open posterior cortical hollow!
     {
       ProceduralBoneMesh prox_med;
       prox_med.fma_id = "FMA:9915";
@@ -671,12 +804,20 @@ ProceduralSkeleton build_femur_proximal_trabecular(
       prox_med.material = BoneMaterialKind::EndostealMarrow;
       prox_med.hounsfield_units = -45.0f;
       const float age_m = static_cast<float>(std::clamp((genome.age_years - 25.0) / 60.0, 0.0, 1.0));
-      const float r_m = (0.0072f + 0.0022f * age_m) * static_cast<float>(genome.height_m / 1.70);
-      const Vec3 med_top = calcar * 0.52f + lat_cort * 0.48f + Vec3{0.0f, -0.014f, 0.0f};
-      const Vec3 med_bot = {shaft_mid.x, bb.mx.y - 0.52f * span_y, shaft_mid.z};
-      append_tube(prox_med, {med_top, (med_top + shaft_mid) * 0.5f, shaft_mid, med_bot},
-                  {r_m * 0.85f, r_m * 1.04f, r_m * 0.96f, r_m * 0.88f}, 14, 170u, true);
-      compute_normals(prox_med, 170u);
+      const float r_m = (0.0066f + 0.0018f * age_m) * static_cast<float>(genome.height_m / 1.70);
+      const Vec3 med_top = calcar * 0.52f + lat_cort * 0.48f + Vec3{0.0f, -0.014f, -0.0018f};
+      const Vec3 med_mid = {shaft_mid.x, shaft_mid.y, shaft_mid.z - 0.0008f};
+      const Vec3 med_bot = {shaft_mid.x, bb.mx.y - 0.52f * span_y, shaft_mid.z - 0.0008f};
+      append_tube(prox_med, {med_top, (med_top + med_mid) * 0.5f, med_mid, med_bot},
+                  {r_m * 0.80f, r_m * 0.86f, r_m * 0.82f, r_m * 0.78f}, 14, 168u, true);
+      // Recessed warm endosteal marrow backing cleanly tucked behind the spongiosa pores!
+      const Vec3 h_bk = head_ctr + Vec3{-0.002f, -0.001f, -0.0068f};
+      const Vec3 n_bk = (head_ctr * 0.50f + (calcar + gt_peak) * 0.25f) + Vec3{0.0f, 0.0f, -0.0062f};
+      const Vec3 g_bk = (gt_peak * 0.55f + lat_cort * 0.45f) + Vec3{0.003f, 0.004f, -0.0062f};
+      append_ellipsoid(prox_med, h_bk, {head_r * 0.62f, head_r * 0.62f, 0.0038f}, 10, 14, 148u);
+      append_tube(prox_med, {h_bk, n_bk, med_top}, {head_r * 0.38f, 0.0088f, r_m * 0.76f}, 10, 148u, true);
+      append_ellipsoid(prox_med, g_bk, {0.0100f, 0.0148f, 0.0038f}, 8, 12, 148u);
+      compute_normals(prox_med, 162u);
       skel.parts.push_back(std::move(prox_med));
     }
   } else {
@@ -716,98 +857,47 @@ ProceduralSkeleton build_femur_proximal_trabecular(
   const float tens_scale = std::clamp(1.0f - 0.52f * age_01 - 0.35f * osteo_pen, 0.26f, 1.05f);
 
   // Pull landmarks strictly INSIDE the cortical shaft/neck/head centerlines so 100% of trabecular
-  // strands stay enclosed inside the femoral cortex with zero outer protrusion!
-  const Vec3 head_in   = head_ctr + Vec3{-0.0045f, -0.0025f, 0.0f};  // Centered deep inside spherical head
+  // spongiosa stays enclosed cleanly inside the coronal cutaway cortical walls!
+  const Vec3 head_in   = head_ctr + Vec3{-0.0035f, -0.0020f, 0.0f};
   const Vec3 neck_mid  = head_in * 0.50f + (calcar + gt_peak) * 0.25f;
   const Vec3 shaft_top = {0.50f * (calcar.x + lat_cort.x), 0.50f * (calcar.y + lat_cort.y), shaft_mid.z};
   const Vec3 calcar_in = shaft_top * 0.45f + calcar * 0.40f + neck_mid * 0.15f;
   const Vec3 lat_in    = shaft_top * 0.45f + lat_cort * 0.40f + gt_peak * 0.15f;
-  const Vec3 gt_in     = gt_peak * 0.52f + neck_mid * 0.32f + shaft_top * 0.16f;
+  const Vec3 gt_in     = gt_peak * 0.54f + neck_mid * 0.30f + shaft_top * 0.16f;
 
-  // 1. Primary Compressive Trabecular Group (Calcar Femorale -> Superior Weight-Bearing Femoral Head Dome)
+  // 1 & 2. True 3D Anisotropic SDF + Marching Tetrahedra Wolff's Law Cancellous Bone Sponges (`morph=1`!):
+  //        - Primary Compressive Trabecular Sponge (Calcar Femorale -> Superior Weight-Bearing Head Dome)
+  //        - Primary Tensile & Greater Trochanteric Sponge framing authentic low-density Ward's Triangle!
   {
-    ProceduralBoneMesh comp;
-    comp.fma_id = "FMA:24018";
-    comp.name = "Femur_R_PrimaryCompressiveTrabeculae";
-    comp.material = BoneMaterialKind::TrabecularArch;
-    comp.hounsfield_units = 610.0f * comp_scale;
-    // 12 delicate curved stress-trajectory columns fanned strictly inside medial calcar -> superior femoral head
-    for (int i = 0; i < 12; ++i) {
-      const float u = (static_cast<float>(i % 4) - 1.5f) / 1.5f;  // -1..+1 mediolateral fan
-      const float w = (static_cast<float>(i / 4) - 1.0f);         // -1, 0, +1 AP layers
-      const Vec3 p0 = calcar_in + Vec3{u * 0.0028f - 0.0025f, -0.005f + u * 0.0025f, w * 0.0032f};
-      const Vec3 p2 = head_in + Vec3{u * 0.0058f, head_r * (0.52f - 0.10f * std::fabs(u)), w * 0.0044f};
-      // Curves smoothly medially along the inferior-medial border of Ward's Triangle
-      const Vec3 p1 = p0 * 0.46f + p2 * 0.54f + Vec3{0.0022f + 0.0014f * age_01, -0.0015f, w * 0.0028f};
-      std::vector<Vec3> pts;
-      std::vector<float> rads;
-      for (int s = 0; s <= 9; ++s) {
-        const float t = static_cast<float>(s) / 9.0f;
-        pts.push_back(quad_bezier(p0, p1, p2, t));
-        const float taper = 0.72f + 0.28f * std::sin(t * kPi);
-        rads.push_back((0.00082f - 0.00014f * std::fabs(w)) * comp_scale * taper);
-      }
-      append_tube(comp, pts, rads, 6, 232u, true);
-    }
-    compute_normals(comp, 232u);
-    skel.parts.push_back(std::move(comp));
+    FemurTrabecularFrame tf{};
+    tf.head_in    = {head_in.x, head_in.y, head_in.z};
+    tf.neck_mid   = {neck_mid.x, neck_mid.y, neck_mid.z};
+    tf.calcar_in  = {calcar_in.x, calcar_in.y, calcar_in.z};
+    tf.lat_in     = {lat_in.x, lat_in.y, lat_in.z};
+    tf.gt_in      = {gt_in.x, gt_in.y, gt_in.z};
+    tf.shaft_top  = {shaft_top.x, shaft_top.y, shaft_top.z};
+    tf.head_r     = head_r;
+    tf.coronal_z  = coronal_z_live;
+    tf.comp_scale = comp_scale;
+    tf.tens_scale = tens_scale;
+    tf.age_01     = age_01;
+    tf.osteo_pen  = osteo_pen;
+    auto sponges = synthesize_femur_trabecular_sponge(tf);
+    skel.parts.push_back(std::move(sponges.primary_compressive));
+    skel.parts.push_back(std::move(sponges.primary_tensile_and_troch));
   }
 
-  // 2. Primary Tensile Trabecular Arch (Lateral Subtrochanteric Cortex -> Superior Neck -> Inferior-Medial Head)
-  //    Forms the graceful superior arch over Ward's Triangle (thins sharply with age/osteoporosis per Singh Index!)
-  {
-    ProceduralBoneMesh tens;
-    tens.fma_id = "FMA:24018_TENSILE";
-    tens.name = "Femur_R_PrimaryTensileTrabeculae";
-    tens.material = BoneMaterialKind::TrabecularArch;
-    tens.hounsfield_units = 490.0f * tens_scale;
-    for (int i = 0; i < 10; ++i) {
-      const float u = (static_cast<float>(i % 5) - 2.0f) / 2.0f;
-      const float w = (i < 5) ? -0.55f : 0.55f;
-      const Vec3 p0 = lat_in + Vec3{0.0028f, u * 0.0075f - 0.004f, w * 0.0030f};
-      const Vec3 p2 = head_in + Vec3{head_r * 0.30f, -head_r * (0.20f - 0.14f * u), w * 0.0038f};
-      // Arches gracefully across superior femoral neck, framing the dark central Ward's Triangle below!
-      const Vec3 p1 = neck_mid + Vec3{-0.0025f, 0.0095f + 0.0022f * age_01 + 0.0018f * u, w * 0.0030f};
-      std::vector<Vec3> pts;
-      std::vector<float> rads;
-      for (int s = 0; s <= 10; ++s) {
-        const float t = static_cast<float>(s) / 10.0f;
-        pts.push_back(quad_bezier(p0, p1, p2, t));
-        const float taper = 0.72f + 0.28f * std::sin(t * kPi);
-        rads.push_back(0.00068f * tens_scale * taper);
-      }
-      append_tube(tens, pts, rads, 6, 224u, true);
-    }
-    // Secondary Compressive + Greater Trochanteric struts bounding lateral side of Ward's Triangle
-    for (int i = 0; i < 6; ++i) {
-      const float w = (static_cast<float>(i) - 2.5f) * 0.0016f;
-      const Vec3 p0 = calcar_in + Vec3{-0.0035f, -0.008f, w};
-      const Vec3 p2 = gt_in + Vec3{0.0025f, 0.004f, w * 0.9f};
-      const Vec3 p1 = (p0 + p2) * 0.5f + Vec3{-0.0032f - 0.0018f * age_01, -0.0025f, w};
-      std::vector<Vec3> pts;
-      std::vector<float> rads;
-      for (int s = 0; s <= 7; ++s) {
-        const float t = static_cast<float>(s) / 7.0f;
-        pts.push_back(quad_bezier(p0, p1, p2, t));
-        rads.push_back(0.00062f * tens_scale);
-      }
-      append_tube(tens, pts, rads, 5, 220u, true);
-    }
-    compute_normals(tens, 224u);
-    skel.parts.push_back(std::move(tens));
-  }
-
-  // 3. Ward's Triangle (Trigonum Wardi) Reference Void Marker (subtle low-density marrow zone at neck intersection!)
+  // 3. Ward's Triangle (Trigonum Wardi) Recessed Low-BMD Marrow Cavity (age & osteoporosis expandable!)
   {
     ProceduralBoneMesh ward;
     ward.fma_id = "FMA:24018_WARD";
     ward.name = "Femur_R_WardsTriangleVoid";
-    ward.material = BoneMaterialKind::AirCellCavity;
+    ward.material = BoneMaterialKind::EndostealMarrow;
     ward.hounsfield_units = 45.0f;  // Low-BMD yellow marrow void (PMID:9807585)
-    const Vec3 ward_ctr = neck_mid + Vec3{-0.0025f, -0.0025f, 0.0f};
+    const Vec3 ward_ctr = neck_mid + Vec3{-0.0028f, -0.0020f, -0.0038f};
     const float w_expand = 1.0f + 0.42f * age_01 + 0.35f * osteo_pen;
-    append_ellipsoid(ward, ward_ctr, {0.0052f * w_expand, 0.0058f * w_expand, 0.0042f * w_expand}, 8, 12, 180u);
-    compute_normals(ward, 180u);
+    append_ellipsoid(ward, ward_ctr, {0.0046f * w_expand, 0.0052f * w_expand, 0.0032f * w_expand}, 8, 12, 138u);
+    compute_normals(ward, 138u);
     skel.parts.push_back(std::move(ward));
   }
 
@@ -1183,30 +1273,36 @@ ProceduralSkeleton build_vertebra_l4_internal(
       }
     }
 
-    // Extrude a solid 2.2 mm thick anatomical cortical bone rim inward toward the vertebral body centroid
-    // along every clipped boundary edge so the cortical shell looks thick and solid (NEVER paper-thin)!
-    const Vec3 rim_ctr{body_cx, body_cy, body_cz};
-    std::unordered_map<uint32_t, uint32_t> inner_rim;
-    inner_rim.reserve(cut_edges.size() * 2u);
-    auto get_inner = [&](uint32_t vid) -> uint32_t {
-      auto it = inner_rim.find(vid);
-      if (it != inner_rim.end()) return it->second;
-      const Vec3 p{shell.positions[vid * 3u], shell.positions[vid * 3u + 1u], shell.positions[vid * 3u + 2u]};
-      Vec3 to_in = rim_ctr - p;
-      const float dl = length(to_in);
-      if (dl > 1e-5f) to_in = to_in * (0.0022f / dl);
-      const Vec3 pin = p + to_in;
-      const uint32_t nid = static_cast<uint32_t>(shell.positions.size() / 3u);
-      shell.positions.push_back(pin.x); shell.positions.push_back(pin.y); shell.positions.push_back(pin.z);
-      const Vec3 n_in = normalize(to_in * -1.0f);
-      shell.normals.push_back(n_in.x); shell.normals.push_back(n_in.y); shell.normals.push_back(n_in.z);
-      shell.vertex_ao.push_back(202u);
-      inner_rim.emplace(vid, nid);
-      return nid;
-    };
+    // Build SOLID DOUBLE-WALLED ENDOSTEAL BACK-SHELL (2.2 mm thick cortical wall + reversed-winding inner
+    // wall facing into the cutaway cavity + stitched rim!) blended strictly toward body center -> ZERO rim spikes!
+    compute_normals(shell, 228u);
+    const size_t outer_nv = shell.positions.size() / 3u;
+    const size_t outer_ni = shell.indices.size();
+    const Vec3 body_ctr_v{body_cx, body_cy, body_cz};
+    shell.positions.resize(outer_nv * 2u * 3u);
+    shell.vertex_ao.resize(outer_nv * 2u, 192u);
+    for (size_t i = 0; i < outer_nv; ++i) {
+      const Vec3 p{shell.positions[i * 3u], shell.positions[i * 3u + 1u], shell.positions[i * 3u + 2u]};
+      const Vec3 n{shell.normals[i * 3u], shell.normals[i * 3u + 1u], shell.normals[i * 3u + 2u]};
+      const bool in_body = (p.z > z_body_back);
+      const Vec3 to_in = in_body ? normalize(n * -0.55f + normalize(body_ctr_v - p) * 0.45f) : (n * -1.0f);
+      const float wall_m = in_body ? 0.0020f : 0.0012f;
+      const Vec3 pin = p + to_in * wall_m;
+      const size_t ii = outer_nv + i;
+      shell.positions[ii * 3u + 0u] = pin.x;
+      shell.positions[ii * 3u + 1u] = pin.y;
+      shell.positions[ii * 3u + 2u] = pin.z;
+      shell.vertex_ao[ii] = 188u;
+    }
+    shell.indices.reserve(outer_ni * 2u + cut_edges.size() * 6u);
+    for (size_t t = 0; t + 2 < outer_ni; t += 3u) {
+      shell.indices.push_back(static_cast<uint32_t>(outer_nv) + shell.indices[t + 0u]);
+      shell.indices.push_back(static_cast<uint32_t>(outer_nv) + shell.indices[t + 2u]);
+      shell.indices.push_back(static_cast<uint32_t>(outer_nv) + shell.indices[t + 1u]);
+    }
     for (const auto& [ea, eb] : cut_edges) {
-      const uint32_t ia = get_inner(ea);
-      const uint32_t ib = get_inner(eb);
+      const uint32_t ia = static_cast<uint32_t>(outer_nv) + ea;
+      const uint32_t ib = static_cast<uint32_t>(outer_nv) + eb;
       shell.indices.push_back(ea); shell.indices.push_back(ib); shell.indices.push_back(eb);
       shell.indices.push_back(ea); shell.indices.push_back(ia); shell.indices.push_back(ib);
     }
@@ -1232,95 +1328,44 @@ ProceduralSkeleton build_vertebra_l4_internal(
   const float x_cut_w = b.ctr.x - 0.0015f;
   const float z_cut_w = b.mn.z + 0.555f * sz;
 
-  // 2. Deep Red Hematopoietic Marrow Spongiosa Backing (`EndostealMarrow`) recessed cleanly inside
-  //    the two cutaway half-walls + central cavity so the trabecular honeycomb sits against rich dark red marrow!
+  // 2. Deep Red Hematopoietic Marrow Spongiosa Backing (`EndostealMarrow`) strictly recessed behind
+  //    the 3D porous trabecular honeycomb so every deep intertrabecular pore shows rich dark red marrow!
   {
     ProceduralBoneMesh marrow;
     marrow.fma_id = "FMA:9608_L4";
     marrow.name = "L4_RedMarrowSpongiosaCore";
     marrow.material = BoneMaterialKind::EndostealMarrow;
     marrow.hounsfield_units = 48.0f;
-    // Recessed sagittal (+X facing) & coronal (+Z facing) curved spongiosa marrow backing pads strictly inside the cutaway body!
-    append_ellipsoid(marrow, {x_cut_w + 0.0018f, y_mid, body_cz + safe_rz * 0.14f},
-                     {0.0024f, (y_top - y_bot) * 0.42f, safe_rz * 0.64f}, 10, 14, 175u);
-    append_ellipsoid(marrow, {body_cx + safe_rx * 0.24f, y_mid, z_cut_w + 0.0022f},
-                     {safe_rx * 0.38f, (y_top - y_bot) * 0.42f, 0.0024f}, 10, 14, 175u);
-    // Central recessed marrow chamber behind the anterior trabecular lattice (stays cleanly inside lateral cortex!)
-    append_ellipsoid(marrow, {body_cx + safe_rx * 0.20f, y_mid, body_cz + safe_rz * 0.12f},
-                     {safe_rx * 0.44f, (y_top - y_bot) * 0.41f, safe_rz * 0.46f}, 12, 16, 165u);
-    compute_normals(marrow, 172u);
+    // Recessed sagittal (+X) & coronal (+Z) inner backing slabs tucked behind the cutaway trabecular sponge
+    append_ellipsoid(marrow, {x_cut_w + 0.0014f, y_mid, body_cz + safe_rz * 0.06f},
+                     {0.0018f, (y_top - y_bot) * 0.44f, safe_rz * 0.62f}, 10, 14, 150u);
+    append_ellipsoid(marrow, {body_cx + safe_rx * 0.28f, y_mid, z_cut_w + 0.0014f},
+                     {safe_rx * 0.56f, (y_top - y_bot) * 0.44f, 0.0018f}, 10, 14, 150u);
+    // Deep recessed central hematopoietic core nested cleanly inside the trabecular sponge (zero protrusion!)
+    append_ellipsoid(marrow, {body_cx + safe_rx * 0.16f, y_mid, body_cz + safe_rz * 0.04f},
+                     {safe_rx * 0.42f, (y_top - y_bot) * 0.42f, safe_rz * 0.42f}, 12, 16, 138u);
+    compute_normals(marrow, 150u);
     skel.parts.push_back(std::move(marrow));
   }
 
-  // 3. Organic Wolff's-Law Cancellous Trabecular Lattice (`Substantia spongiosa`) — curved hourglass
-  //    compressive pillars + organic arching horizontal/diagonal cross-plates strictly inside the cortex!
+  // 3. True 3D Anisotropic SDF + Marching Tetrahedra Cancellous Bone Sponge (`Substantia spongiosa`, `morph=1`!)
+  //    Hourglass Wolff's-Law vertical compressive trabecular columns & horizontal tie plates thickened near
+  //    endplates, with a carved osseous venous canal for the Y-shaped Basivertebral Vein!
   {
-    ProceduralBoneMesh trabs;
-    trabs.fma_id = "FMA:24018_L4";
-    trabs.name = "L4_CancellousTrabecularLattice";
-    trabs.material = BoneMaterialKind::TrabecularArch;
-    trabs.hounsfield_units = 240.0f * vert_scale;
-
-    // 22 gracefully curved hourglass principal compressive trabecular columns inside the exposed anterior-right window
-    for (int ix = 0; ix < 5; ++ix) {
-      for (int iz = 0; iz < 5; ++iz) {
-        const float ux = -0.02f + 0.90f * (static_cast<float>(ix) / 4.0f);
-        const float uz = -0.30f + 1.15f * (static_cast<float>(iz) / 4.0f);
-        if (ux * ux * 0.95f + uz * uz * 0.95f > 0.76f) continue;
-        // Deterministic organic micro-jitter so columns read as biological spongy bone, NOT CAD dowels!
-        const float jx = 0.00075f * std::sin(static_cast<float>(ix * 7 + iz * 13) * 1.7f);
-        const float jz = 0.00075f * std::cos(static_cast<float>(ix * 11 + iz * 5) * 1.9f);
-        const float px = body_cx + ux * safe_rx + jx;
-        const float pz = body_cz + uz * safe_rz + jz;
-        // Hourglass inward waist bowing (Wolff's law principal compressive trajectory!)
-        const float bow_x = -ux * 0.0022f;
-        const float bow_z = -uz * 0.0018f;
-        const float r_col = (0.00062f - 0.00010f * std::fabs(ux - 0.35f)) * vert_scale;
-        const Vec3 p0{px, y_bot, pz};
-        const Vec3 p1{px + bow_x, y_mid, pz + bow_z};
-        const Vec3 p2{px, y_top, pz};
-        std::vector<Vec3> pts;
-        std::vector<float> rads;
-        for (int s = 0; s <= 6; ++s) {
-          const float t = static_cast<float>(s) / 6.0f;
-          pts.push_back(quad_bezier(p0, p1, p2, t));
-          const float flare = 1.30f - 0.44f * std::sin(t * kPi);  // Thicker where trabeculae merge into endplates!
-          rads.push_back(r_col * flare);
-        }
-        append_tube(trabs, pts, rads, 6, 224u, true);
-      }
-    }
-    // 4 arching horizontal/diagonal cross-bracing trabecular tiers connecting the vertical arches!
-    for (int tier = 0; tier < 4; ++tier) {
-      const float ft = 0.16f + 0.22f * static_cast<float>(tier);
-      const float yt = y_bot + (y_top - y_bot) * ft;
-      const float waist = 1.0f - 0.16f * std::sin(ft * kPi);
-      const float r_h = 0.00044f * horz_scale;
-      for (int j = 0; j < 4; ++j) {
-        const float fz = -0.22f + 0.96f * (static_cast<float>(j) / 3.0f);
-        const float pz = body_cz + fz * safe_rz * waist;
-        const float x_span = std::sqrt(std::max(0.06f, 0.74f - fz * fz)) * safe_rx * waist;
-        const float arch_y = ((tier + j) % 2 == 0 ? 1.0f : -1.0f) * 0.0012f;
-        append_tube(trabs, {
-            {body_cx - x_span * 0.05f, yt, pz},
-            {body_cx + x_span * 0.45f, yt + arch_y, pz + 0.0006f},
-            {body_cx + x_span * 0.94f, yt - arch_y * 0.35f, pz},
-        }, {r_h * 1.15f, r_h * 0.78f, r_h * 1.15f}, 5, 214u, true);
-      }
-      for (int k = 0; k < 3; ++k) {
-        const float fx = 0.12f + 0.60f * (static_cast<float>(k) / 2.0f);
-        const float px = body_cx + fx * safe_rx * waist;
-        const float z_span = std::sqrt(std::max(0.06f, 0.74f - fx * fx)) * safe_rz * waist;
-        const float arch_y = ((tier + k) % 2 == 0 ? -1.0f : 1.0f) * 0.0011f;
-        append_tube(trabs, {
-            {px, yt, body_cz - z_span * 0.28f},
-            {px - 0.0005f, yt + arch_y, body_cz + z_span * 0.32f},
-            {px, yt - arch_y * 0.3f, body_cz + z_span * 0.90f},
-        }, {r_h * 1.12f, r_h * 0.76f, r_h * 1.12f}, 5, 214u, true);
-      }
-    }
-    compute_normals(trabs, 222u);
-    skel.parts.push_back(std::move(trabs));
+    L4TrabecularFrame l4f{};
+    l4f.body_center = {body_cx, body_cy, body_cz};
+    l4f.body_rx     = body_rx;
+    l4f.body_ry     = 0.5f * (y_top - y_bot);
+    l4f.body_rz     = body_rz;
+    l4f.x_cut       = x_cut_w;
+    l4f.z_cut       = z_cut_w;
+    l4f.y_bot       = y_bot;
+    l4f.y_top       = y_top;
+    l4f.vert_scale  = vert_scale;
+    l4f.horz_scale  = horz_scale;
+    l4f.age_01      = age_01;
+    l4f.osteo_pen   = osteo_pen;
+    skel.parts.push_back(synthesize_l4_trabecular_sponge(l4f));
   }
 
   // 4. Branching Y-Shaped Basivertebral Venous Canal (`Canalis basivertebralis`) + Endplate Sinusoids

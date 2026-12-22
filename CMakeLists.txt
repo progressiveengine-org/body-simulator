@@ -45,6 +45,7 @@ add_library(bs_core STATIC
   src/anatomy/skeleton_pathology.cpp
   src/anatomy/skeleton_temporal_micro.cpp
   src/anatomy/skeleton_micro_bones.cpp
+  src/anatomy/trabecular_mc.cpp
   src/anatomy/skeleton_rig.cpp
   src/anatomy/skeleton_ssm.cpp
   src/render/osteology_studio_pbr.cpp
