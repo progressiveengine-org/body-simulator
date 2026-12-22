@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "anatomy/skeleton_fracture.h"
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_ssm.h"
 #include "core/body_params.h"
@@ -277,6 +278,7 @@ int main(int argc, char** argv) {
     bool endo = false;
   };
   std::vector<ExtraLayerArg> extra_pathos;
+  bs::anatomy::BoneFractureSpec frac_spec{};
 
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
@@ -286,6 +288,8 @@ int main(int argc, char** argv) {
     if (k == "--bilateral") { patho_bilateral = true; continue; }
     if (k == "--bridge") { patho_bridge = true; continue; }
     if (k == "--endo") { patho_endo = true; continue; }
+    if (k == "--fracture-left") { frac_spec.right_side = false; continue; }
+    if (k == "--fracture-open") { frac_spec.closed_envelope = false; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -352,6 +356,13 @@ int main(int argc, char** argv) {
     else if (k == "--gap") sbs_gap_m = std::strtof(v.c_str(), nullptr);
     else if (k == "--light-yaw") light_yaw_deg = std::strtof(v.c_str(), nullptr);
     else if (k == "--grid") show_grid = (v != "0" && v != "false");
+    else if (k == "--fracture") {
+      bs::anatomy::BoneFracturePattern fp{};
+      if (bs::anatomy::parse_fracture_pattern(v, fp)) frac_spec.pattern = fp;
+    } else if (k == "--fracture-disp") frac_spec.displacement_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    else if (k == "--fracture-comm") frac_spec.comminution_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    else if (k == "--fracture-level") frac_spec.level_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.18f, 0.82f);
+    else if (k == "--fracture-seed") frac_spec.seed = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
   }
 
   // 1. Evaluate live parametric adult skeleton(s) from 102-adult clinical CT SSM (or parametric fallback)
@@ -388,8 +399,16 @@ int main(int argc, char** argv) {
       (void)bs::add_pathology_layer(g, lay);
     }
     const auto d = bs::anatomy::derive_dimorphism_profile(g);
-    return has_ssm ? ssm.evaluate_region(target, g, d, true, 0.0f)
-                   : bs::anatomy::build_isolated_bone(g, target, 1.4f);
+    auto sk = has_ssm ? ssm.evaluate_region(target, g, d, true, 0.0f)
+                      : bs::anatomy::build_isolated_bone(g, target, 1.4f);
+    if (frac_spec.pattern != bs::anatomy::BoneFracturePattern::None) {
+      const auto rep = bs::anatomy::apply_bone_fracture(sk, g, frac_spec);
+      std::printf("[bs_studio_render] Applied fracture %s (%s): %u fragments, max_disp=%.1f mm, area=%.0f mm^2, loss~%.0f mL, AIS=%d\n",
+                  rep.ao_ota_code.c_str(), rep.classification_name.c_str(),
+                  rep.fragment_count, rep.max_displacement_mm, rep.total_fracture_area_mm2,
+                  rep.estimated_blood_loss_ml, rep.ais_severity);
+    }
+    return sk;
   };
 
   bs::anatomy::ProceduralSkeleton skel;
