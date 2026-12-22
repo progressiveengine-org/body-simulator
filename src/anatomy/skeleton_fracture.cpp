@@ -1551,4 +1551,85 @@ bool parse_fracture_pattern(const std::string& key, BoneFracturePattern& out) no
   return false;
 }
 
+float compute_bone_mesh_volume_cm3(const ProceduralBoneMesh& src) noexcept {
+  const size_t nv = src.positions.size() / 3u;
+  const size_t nt = src.indices.size() / 3u;
+  double vol6 = 0.0;
+  for (size_t t = 0; t < nt; ++t) {
+    const uint32_t i0 = src.indices[t * 3u + 0u];
+    const uint32_t i1 = src.indices[t * 3u + 1u];
+    const uint32_t i2 = src.indices[t * 3u + 2u];
+    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+    const Vec3f p0{src.positions[i0 * 3u], src.positions[i0 * 3u + 1u], src.positions[i0 * 3u + 2u]};
+    const Vec3f p1{src.positions[i1 * 3u], src.positions[i1 * 3u + 1u], src.positions[i1 * 3u + 2u]};
+    const Vec3f p2{src.positions[i2 * 3u], src.positions[i2 * 3u + 1u], src.positions[i2 * 3u + 2u]};
+    vol6 += static_cast<double>(dot3(p0, cross3(p1, p2)));
+  }
+  return static_cast<float>((std::fabs(vol6) / 6.0) * 1e6);
+}
+
+void clip_bone_mesh_by_field(
+    const ProceduralBoneMesh& src,
+    const std::function<float(std::array<float, 3>)>& field,
+    std::array<float, 3> approx_grad_dir,
+    bool keep_neg,
+    BoneMaterialKind core_material,
+    const std::string& name_suffix,
+    std::vector<ProceduralBoneMesh>& out_parts,
+    float cortical_wall_mm,
+    bool bridge_thin_shell_loops,
+    float* kept_volume_cm3_out,
+    float* cut_area_mm2_out) {
+  const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(src.name));
+  const SolidFragment base = from_bone_mesh(src, jid);
+  auto f_vec3 = [&field](Vec3f p) -> float { return field({p.x, p.y, p.z}); };
+  const SolidFragment clipped = clip_solid_by_field(
+      base, f_vec3, {approx_grad_dir[0], approx_grad_dir[1], approx_grad_dir[2]},
+      keep_neg, cortical_wall_mm, bridge_thin_shell_loops);
+  float vol_cm3 = 0.0f, cap_mm2 = 0.0f;
+  Vec3f ctr{};
+  compute_solid_volume_and_centroid(clipped, vol_cm3, ctr, cap_mm2);
+  if (kept_volume_cm3_out) *kept_volume_cm3_out = vol_cm3;
+  if (cut_area_mm2_out) *cut_area_mm2_out = cap_mm2;
+  if (clipped.idx.empty()) return;
+
+  const size_t nv = clipped.pos.size() / 3u;
+  const size_t nt = clipped.idx.size() / 3u;
+  auto emit_sub = [&](bool want_core, const std::string& suf, BoneMaterialKind mat, float hu) {
+    ProceduralBoneMesh m;
+    m.fma_id = src.fma_id;
+    m.name = src.name + name_suffix + suf;
+    m.material = mat;
+    m.hounsfield_units = hu;
+    m.represented_bone_count = want_core ? 0u : src.represented_bone_count;
+    std::vector<int32_t> remap(nv, -1);
+    for (size_t t = 0; t < nt; ++t) {
+      const bool is_core = (t < clipped.tri_tag.size() && clipped.tri_tag[t] == 2u);
+      if (is_core != want_core) continue;
+      const uint32_t a = clipped.idx[t * 3u + 0u];
+      const uint32_t b = clipped.idx[t * 3u + 1u];
+      const uint32_t c = clipped.idx[t * 3u + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      for (uint32_t k : {a, b, c}) {
+        if (remap[k] < 0) {
+          remap[k] = static_cast<int32_t>(m.positions.size() / 3u);
+          m.positions.push_back(clipped.pos[k * 3u + 0u]);
+          m.positions.push_back(clipped.pos[k * 3u + 1u]);
+          m.positions.push_back(clipped.pos[k * 3u + 2u]);
+          m.vertex_ao.push_back(clipped.ao[k]);
+          m.vertex_joint_id.push_back(clipped.jid[k]);
+        }
+        m.indices.push_back(static_cast<uint32_t>(remap[k]));
+      }
+    }
+    if (!m.indices.empty()) {
+      recompute_mesh_normals(m);
+      out_parts.push_back(std::move(m));
+    }
+  };
+  emit_sub(false, "", src.material, src.hounsfield_units);
+  const float core_hu = (core_material == BoneMaterialKind::EndostealMarrow) ? 45.0f : 380.0f;
+  emit_sub(true, "_OstCore", core_material, core_hu);
+}
+
 }  // namespace bs::anatomy

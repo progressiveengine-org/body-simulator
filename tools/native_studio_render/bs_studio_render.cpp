@@ -28,6 +28,7 @@
 #include "anatomy/skeleton_fracture.h"
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_ssm.h"
+#include "anatomy/skeleton_surgery.h"
 #include "core/body_params.h"
 #include "platform/pngwrite.h"
 #include "render/osteology_studio_pbr.h"
@@ -279,6 +280,7 @@ int main(int argc, char** argv) {
   };
   std::vector<ExtraLayerArg> extra_pathos;
   bs::anatomy::BoneFractureSpec frac_spec{};
+  bs::anatomy::BoneSurgerySpec surg_spec{};
 
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
@@ -290,6 +292,9 @@ int main(int argc, char** argv) {
     if (k == "--endo") { patho_endo = true; continue; }
     if (k == "--fracture-left") { frac_spec.right_side = false; continue; }
     if (k == "--fracture-open") { frac_spec.closed_envelope = false; continue; }
+    if (k == "--surgery-left") { surg_spec.right_side = false; continue; }
+    if (k == "--surgery-no-hardware") { surg_spec.include_hardware = false; continue; }
+    if (k == "--surgery-no-fracture") { surg_spec.pair_with_reduced_fracture = false; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -363,6 +368,10 @@ int main(int argc, char** argv) {
     else if (k == "--fracture-comm") frac_spec.comminution_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     else if (k == "--fracture-level") frac_spec.level_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.18f, 0.82f);
     else if (k == "--fracture-seed") frac_spec.seed = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+    else if (k == "--surgery") {
+      bs::anatomy::BoneSurgeryProcedure sp{};
+      if (bs::anatomy::parse_surgery_procedure(v, sp)) surg_spec.procedure = sp;
+    } else if (k == "--surgery-gap") surg_spec.reduction_gap_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 0.40f);
   }
 
   // 1. Evaluate live parametric adult skeleton(s) from 102-adult clinical CT SSM (or parametric fallback)
@@ -407,6 +416,14 @@ int main(int argc, char** argv) {
                   rep.ao_ota_code.c_str(), rep.classification_name.c_str(),
                   rep.fragment_count, rep.max_displacement_mm, rep.total_fracture_area_mm2,
                   rep.estimated_blood_loss_ml, rep.ais_severity);
+    }
+    if (surg_spec.procedure != bs::anatomy::BoneSurgeryProcedure::None) {
+      const auto srep = bs::anatomy::apply_bone_surgery(sk, g, surg_spec);
+      std::printf("[bs_studio_render] Applied surgery %s (%s): screws=%u, plates/mesh=%u, rods/nails=%u, cages/prosth=%u, resected=%u (%.1f cm^3), hw=%.1f g\n",
+                  srep.cpt_code.c_str(), srep.procedure_name.c_str(),
+                  srep.screws_placed, srep.plates_or_meshes_placed, srep.rods_or_nails_placed,
+                  srep.cages_or_prostheses_placed, srep.bones_resected_or_removed,
+                  srep.resected_bone_volume_cm3, srep.total_hardware_mass_g);
     }
     return sk;
   };

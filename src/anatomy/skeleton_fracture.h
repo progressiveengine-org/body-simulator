@@ -20,6 +20,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -93,5 +94,26 @@ struct FractureReport {
 [[nodiscard]] const char* fracture_pattern_name(BoneFracturePattern p) noexcept;
 [[nodiscard]] const char* fracture_pattern_cli_key(BoneFracturePattern p) noexcept;
 [[nodiscard]] bool parse_fracture_pattern(const std::string& key, BoneFracturePattern& out) noexcept;
+
+/// Watertight geometric osteotomy / bone-resection helper shared with Stage 3
+/// (`BoneSurgeryAndHardwareEngine`): keeps the portion of `src` where `field(p) <= 0`
+/// (`keep_neg == true`) or `field(p) >= 0` (`keep_neg == false`), sealing all cut loops
+/// with dual-zone cortical-collar + spongy/marrow core meshes (or annular diploe walls
+/// when `bridge_thin_shell_loops == true` for cranial vaults).
+void clip_bone_mesh_by_field(
+    const ProceduralBoneMesh& src,
+    const std::function<float(std::array<float, 3>)>& field,
+    std::array<float, 3> approx_grad_dir,
+    bool keep_neg,
+    BoneMaterialKind core_material,
+    const std::string& name_suffix,
+    std::vector<ProceduralBoneMesh>& out_parts,
+    float cortical_wall_mm = 1.8f,
+    bool bridge_thin_shell_loops = false,
+    float* kept_volume_cm3_out = nullptr,
+    float* cut_area_mm2_out = nullptr);
+
+/// Computes signed closed-mesh volume in cm^3 for any watertight `ProceduralBoneMesh`.
+[[nodiscard]] float compute_bone_mesh_volume_cm3(const ProceduralBoneMesh& src) noexcept;
 
 }  // namespace bs::anatomy

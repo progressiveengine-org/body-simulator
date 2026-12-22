@@ -332,6 +332,10 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::TitaniumImplant: return "titanium_implant";
     case BoneMaterialKind::PurulentAbscessPus: return "purulent_abscess_pus";
     case BoneMaterialKind::GuttaPerchaEndo: return "gutta_percha_endo";
+    case BoneMaterialKind::CobaltChromeAlloy: return "cobalt_chrome_alloy";
+    case BoneMaterialKind::AnodizedTitaniumBlue: return "anodized_titanium_blue";
+    case BoneMaterialKind::PeekPolymerCage: return "peek_polymer_cage";
+    case BoneMaterialKind::PmmaBoneCement: return "pmma_bone_cement";
   }
   return "cortical_bone";
 }

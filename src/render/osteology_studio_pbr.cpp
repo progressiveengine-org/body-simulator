@@ -282,7 +282,27 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.24, 1.0);
 
-  if (vMat > 26.5) {
+  if (vMat > 30.5) {
+    // Radiopaque BaSO4-loaded PMMA Orthopedic Bone Cement (~1600 HU): smooth cool satin ivory-slate acrylic mantle
+    float m = fbm3(vRestPos * 260.0);
+    baseCol = mix(vec3(0.81, 0.83, 0.84), vec3(0.90, 0.91, 0.90), m);
+    rough = 0.28; sss = 0.28; coat = 0.42; coatRough = 0.14; sssTint = vec3(0.86, 0.88, 0.90);
+  } else if (vMat > 29.5) {
+    // Medical PEEK Polymer Spinal Interbody Cage (~110 HU, radiolucent!): warm machined beige-tan engineering polymer
+    float m = fbm3(vRestPos * 320.0);
+    baseCol = mix(vec3(0.68, 0.59, 0.42), vec3(0.79, 0.71, 0.54), m);
+    rough = 0.36; sss = 0.16; coat = 0.22; coatRough = 0.18; sssTint = vec3(0.82, 0.72, 0.48);
+  } else if (vMat > 28.5) {
+    // Type-II Anodized Royal-Blue Grade-5 Titanium Orthopedic Plate / Pedicle Tulip (~4800 HU): satin bead-blasted metal
+    float micro = fbm3(vRestPos * 680.0) * 0.65 + noise3(vRestPos * 1450.0) * 0.35;
+    baseCol = mix(vec3(0.18, 0.39, 0.74), vec3(0.29, 0.53, 0.86), micro);
+    metallic = 0.90; rough = mix(0.21, 0.29, micro); sss = 0.0; coat = 0.0;
+  } else if (vMat > 27.5) {
+    // Mirror-Polished Surgical Cobalt-Chrome Alloy (CoCrMo, ~10500 HU): spinal fusion rods & femoral arthroplasty head
+    float m = fbm3(vRestPos * 520.0);
+    baseCol = mix(vec3(0.78, 0.81, 0.85), vec3(0.92, 0.94, 0.97), m * 0.45 + 0.35);
+    metallic = 0.96; rough = mix(0.08, 0.14, m); sss = 0.0; coat = 0.0;
+  } else if (vMat > 26.5) {
     // Endodontic Gutta-Percha root canal obturation cone (~2600 HU): warm salmon-pink elastomeric cone
     float m = fbm3(vRestPos * 280.0);
     baseCol = mix(vec3(0.78, 0.32, 0.28), vec3(0.92, 0.48, 0.42), m);
@@ -293,10 +313,10 @@ void main() {
     baseCol = mix(vec3(0.76, 0.74, 0.22), vec3(0.92, 0.89, 0.44), m);
     rough = 0.22; sss = 0.56; coat = 0.82; coatRough = 0.08; sssTint = vec3(0.95, 0.88, 0.30);
   } else if (vMat > 24.5) {
-    // Grade-5 Titanium (Ti-6Al-4V) endosseous dental implant fixture & abutment (~4800 HU): satin machined metal!
-    float brush = sin(vRestPos.y * 3200.0 + noise3(vRestPos * 380.0) * 1.4) * 0.5 + 0.5;
-    baseCol = mix(vec3(0.56, 0.59, 0.63), vec3(0.74, 0.77, 0.80), brush * 0.55 + 0.25);
-    metallic = 0.88; rough = mix(0.24, 0.34, brush); sss = 0.0; coat = 0.0;
+    // Grade-5 Titanium (Ti-6Al-4V) orthopedic & dental implant (~4800 HU): silky bead-blasted satin metal!
+    float micro = fbm3(vRestPos * 720.0) * 0.65 + noise3(vRestPos * 1550.0) * 0.35;
+    baseCol = mix(vec3(0.58, 0.61, 0.65), vec3(0.75, 0.78, 0.82), micro);
+    metallic = 0.89; rough = mix(0.24, 0.33, micro); sss = 0.0; coat = 0.0;
   } else if (vMat > 23.5) {
     // Monolithic Zirconia / Porcelain Ceramic Crown (~3200 HU): pristine opalescent bleached Vita BL1 glaze
     float m = fbm3(vRestPos * 300.0);
@@ -962,7 +982,19 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 26.5) {
+  if (vMat > 30.5) {
+    // Radiopaque BaSO4-loaded PMMA Bone Cement (~1600 HU): distinct moderately bright acrylic mantle around prosthesis stems
+    muBulk = 0.88; muCort = 1.28; wallM = 0.0020;
+  } else if (vMat > 29.5) {
+    // Medical PEEK Polymer Interbody Cage (~110 HU): clinically radiolucent polymer body (tracked via Ti marker pins!)
+    muBulk = 0.055; muCort = 0.070; wallM = 0.0006;
+  } else if (vMat > 28.5) {
+    // Type-II Anodized Grade-5 Titanium Plates & Polyaxial Tulips (~4800 HU): crisp blazing-white radiographic plates!
+    muBulk = 3.00; muCort = 3.90; wallM = 0.0032;
+  } else if (vMat > 27.5) {
+    // Surgical Cobalt-Chrome Alloy CoCrMo (~10500 HU): peak orthopedic radiopacity (spinal rods, hip femoral head/stem)
+    muBulk = 3.60; muCort = 4.45; wallM = 0.0036;
+  } else if (vMat > 26.5) {
     // Gutta-Percha Root Canal Obturation (~2600 HU): crisp white endodontic cones inside tooth roots!
     muBulk = 1.85; muCort = 2.45; wallM = 0.0022;
   } else if (vMat > 25.5) {
@@ -1237,6 +1269,14 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"purulent_abscess_pus", {0.84f, 0.82f, 0.34f}, {0.95f, 0.88f, 0.30f}, 0.22f, 1.37f, fresnel_f0_from_ior(1.37f), 0.82f, 0.08f, 0.56f, 22.0f};
     case K::GuttaPerchaEndo:
       return {"gutta_percha_endo", {0.86f, 0.40f, 0.35f}, {0.98f, 0.46f, 0.38f}, 0.44f, 1.52f, fresnel_f0_from_ior(1.52f), 0.24f, 0.22f, 0.36f, 2600.0f};
+    case K::CobaltChromeAlloy:
+      return {"cobalt_chrome_alloy", {0.85f, 0.88f, 0.91f}, {0.0f, 0.0f, 0.0f}, 0.11f, 2.75f, 0.84f, 0.0f, 0.08f, 0.0f, 10500.0f};
+    case K::AnodizedTitaniumBlue:
+      return {"anodized_titanium_blue", {0.25f, 0.48f, 0.82f}, {0.0f, 0.0f, 0.0f}, 0.24f, 2.50f, 0.66f, 0.0f, 0.10f, 0.0f, 4800.0f};
+    case K::PeekPolymerCage:
+      return {"peek_polymer_cage", {0.74f, 0.65f, 0.48f}, {0.82f, 0.72f, 0.48f}, 0.36f, 1.65f, fresnel_f0_from_ior(1.65f), 0.22f, 0.18f, 0.16f, 110.0f};
+    case K::PmmaBoneCement:
+      return {"pmma_bone_cement", {0.85f, 0.87f, 0.87f}, {0.86f, 0.88f, 0.90f}, 0.28f, 1.49f, fresnel_f0_from_ior(1.49f), 0.42f, 0.14f, 0.28f, 1600.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

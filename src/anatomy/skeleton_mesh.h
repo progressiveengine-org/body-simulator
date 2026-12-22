@@ -69,6 +69,10 @@ enum class BoneMaterialKind : uint32_t {
   TitaniumImplant = 25u,         // Grade-5 Ti-6Al-4V helically threaded endosseous dental implant & abutment (~4800 HU)
   PurulentAbscessPus = 26u,      // Creamy yellow-green purulent exudate inside necrotic pulp / periapical abscess (~22 HU)
   GuttaPerchaEndo = 27u,         // Radiopaque pink-orange gutta-percha root canal obturation cone (~2600 HU)
+  CobaltChromeAlloy = 28u,       // Mirror-polished CoCrMo surgical alloy (spinal rods, hip/knee prosthesis, ~10500 HU)
+  AnodizedTitaniumBlue = 29u,    // Type-II clinical anodized royal-blue Grade-5 Ti-6Al-4V plates & tulips (~4800 HU)
+  PeekPolymerCage = 30u,         // Radiolucent medical PEEK spinal interbody cage polymer (~110 HU, visible via Ti markers)
+  PmmaBoneCement = 31u,          // Radiopaque BaSO4-loaded polymethylmethacrylate orthopedic bone cement (~1600 HU)
 };
 
 struct ProceduralBoneMesh {
