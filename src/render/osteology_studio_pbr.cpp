@@ -51,6 +51,9 @@ void main() {
   } else if (aMat >= 99.5) {
     vMat = 0.0;
     vCartBlend = clamp((aMat - 100.0) * 0.01, 0.0, 1.0);
+  } else if (aMat >= 49.5) {
+    vMat = 36.0;
+    vCartBlend = clamp((aMat - 50.0) / 48.0, 0.0, 1.0);
   } else if (aMat > 17.5 && aMat < 18.5) {
     vMat = 0.0;
     vCartBlend = 1.0;
@@ -316,7 +319,54 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.24, 1.0);
 
-  if (vMat > 34.5) {
+  if (vMat > 38.5) {
+    // Phase 3.3 Hyperemic Fatigued / Strained Skeletal Muscle (~50 HU): deep congested maroon-crimson myofibrils
+    float fasc = 0.5 + 0.5 * sin((vRestPos.x * 1650.0 + vRestPos.z * 1650.0) + fbm3(vRestPos * 180.0) * 4.2);
+    float fib = fbm3(vec3(vRestPos.x * 460.0, vRestPos.y * 95.0, vRestPos.z * 460.0));
+    float seam = smoothstep(0.76, 0.95, fbm3(vec3(vRestPos.x * 260.0, vRestPos.y * 55.0, vRestPos.z * 260.0)));
+    baseCol = mix(vec3(0.24, 0.022, 0.026), vec3(0.52, 0.068, 0.062), fib * 0.62 + fasc * 0.38);
+    baseCol = mix(baseCol, vec3(0.74, 0.54, 0.50), seam * 0.22);
+    n = normalize(n + vec3(cos(vRestPos.x * 1650.0) * 0.022 * uRelief, 0.0, sin(vRestPos.z * 1650.0) * 0.022 * uRelief));
+    rough = mix(0.46, 0.28, fasc); sss = 0.68; coat = 0.62; coatRough = 0.13; sssTint = vec3(0.96, 0.14, 0.10);
+  } else if (vMat > 37.5) {
+    // Phase 3.3 Deep Fascia & Aponeurosis Sheet (~58 HU): silvery-pearlescent crisscrossed collagen aponeurosis
+    float weave = 0.5 + 0.5 * sin((vRestPos.x * 1550.0 + vRestPos.y * 920.0) + noise3(vRestPos * 260.0) * 2.2)
+                      * sin((vRestPos.z * 1550.0 - vRestPos.y * 920.0) + noise3(vRestPos * 260.0) * 2.2);
+    float fib = fbm3(vec3(vRestPos.x * 340.0, vRestPos.y * 140.0, vRestPos.z * 340.0));
+    baseCol = mix(vec3(0.76, 0.75, 0.71), vec3(0.93, 0.92, 0.89), fib * 0.58 + weave * 0.42);
+    rough = mix(0.38, 0.20, weave); sss = 0.52; coat = 0.54; coatRough = 0.14; sssTint = vec3(0.92, 0.82, 0.74);
+  } else if (vMat > 36.5) {
+    // Phase 3.3 Dense Type-I Collagen Tendon (~72 HU): glistening pearly-ivory longitudinal silk collagen cord/ribbon
+    float stria = 0.5 + 0.5 * sin((vRestPos.x * 2150.0 + vRestPos.z * 2150.0) + fbm3(vRestPos * 240.0) * 3.0);
+    float fib = fbm3(vec3(vRestPos.x * 580.0, vRestPos.y * 105.0, vRestPos.z * 580.0));
+    baseCol = mix(vec3(0.83, 0.79, 0.71), vec3(0.97, 0.95, 0.89), fib * 0.52 + stria * 0.48);
+    n = normalize(n + vec3(cos(vRestPos.x * 2150.0) * 0.015 * uRelief, 0.0, sin(vRestPos.z * 2150.0) * 0.015 * uRelief));
+    rough = mix(0.30, 0.16, stria); sss = 0.48; coat = 0.70; coatRough = 0.09; sssTint = vec3(0.98, 0.82, 0.66);
+  } else if (vMat > 35.5) {
+    // Phase 3.3 Striated Skeletal Muscle Belly (~55 HU) + sub-pixel feathered Myotendinous Junction (MTJ) blend!
+    float fasc = 0.5 + 0.5 * sin((vRestPos.x * 1600.0 + vRestPos.z * 1600.0) + fbm3(vRestPos * 165.0) * 4.4);
+    float fib = fbm3(vec3(vRestPos.x * 420.0, vRestPos.y * 85.0, vRestPos.z * 420.0));
+    float perimys = smoothstep(0.74, 0.94, fbm3(vec3(vRestPos.x * 250.0, vRestPos.y * 50.0, vRestPos.z * 250.0)));
+    baseCol = mix(vec3(0.42, 0.088, 0.076), vec3(0.68, 0.195, 0.165), fib * 0.58 + fasc * 0.42);
+    baseCol = mix(baseCol, vec3(0.85, 0.69, 0.64), perimys * 0.30);
+    n = normalize(n + vec3(cos(vRestPos.x * 1600.0 + fib * 3.0) * 0.024 * uRelief, 0.0, sin(vRestPos.z * 1600.0 + fib * 3.0) * 0.024 * uRelief));
+    rough = mix(0.50, 0.31, fasc); sss = 0.64; coat = 0.54; coatRough = 0.15; sssTint = vec3(0.98, 0.18, 0.13);
+    if (vCartBlend > 0.005) {
+      float fibFeather = (fbm3(vec3(vRestPos.x * 480.0, vRestPos.y * 52.0, vRestPos.z * 480.0)) - 0.5) * 0.36;
+      float mtjW = smoothstep(0.10, 0.90, vCartBlend + fibFeather);
+      float tStria = 0.5 + 0.5 * sin((vRestPos.x * 2150.0 + vRestPos.z * 2150.0) + fbm3(vRestPos * 240.0) * 3.0);
+      vec3 tendCol = mix(vec3(0.83, 0.78, 0.70), vec3(0.96, 0.94, 0.88), fib * 0.52 + tStria * 0.48);
+      vec3 roseEdge = vec3(0.76, 0.52, 0.46);
+      float edgeBand = 4.0 * mtjW * (1.0 - mtjW);
+      baseCol = mix(baseCol, tendCol, mtjW);
+      baseCol = mix(baseCol, roseEdge, edgeBand * 0.24);
+      rough = mix(rough, mix(0.30, 0.16, tStria), mtjW);
+      sss = mix(sss, 0.48, mtjW);
+      coat = mix(coat, 0.70, mtjW);
+      coatRough = mix(coatRough, 0.09, mtjW);
+      sssTint = mix(sssTint, vec3(0.98, 0.82, 0.66), mtjW);
+    }
+  } else if (vMat > 34.5) {
     // Phase 3.1 Acute Hemorrhagic Ligament Sprain / Tear (~48 HU): bruised venous-crimson frayed collagen fibers
     float fib = fbm3(vec3(vRestPos.x * 520.0, vRestPos.y * 160.0, vRestPos.z * 520.0));
     baseCol = mix(vec3(0.32, 0.032, 0.045), vec3(0.68, 0.12, 0.11), fib);
@@ -982,6 +1032,9 @@ void main() {
   } else if (aMat > 100.5) {
     vMat = 0.0;
     vCartBlend = clamp((aMat - 100.0) / 100.0, 0.0, 1.0);
+  } else if (aMat >= 49.5) {
+    vMat = 36.0;
+    vCartBlend = clamp((aMat - 50.0) / 48.0, 0.0, 1.0);
   } else {
     vMat = aMat;
     vCartBlend = 0.0;
@@ -1038,7 +1091,13 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 31.5) {
+  if (vMat > 35.5) {
+    // Phase 3.3 Volumetric Skeletal Muscle Bellies, Tendons & Fasciae (~50-72 HU): authentic clinical soft-tissue radiographic shadow!
+    float isTendon = (vMat > 36.5 && vMat < 38.5) ? 1.0 : 0.0;
+    muBulk = mix(0.044, 0.052, isTendon);
+    muCort = mix(0.050, 0.064, isTendon);
+    wallM  = 0.0005;
+  } else if (vMat > 31.5) {
     // Phase 3.1 Dense Fibrous Ligaments / Capsules / Membranes (~50-75 HU): subtle soft-tissue radiographic shadow!
     muBulk = 0.042; muCort = 0.055; wallM = 0.0005;
   } else if (vMat > 30.5) {
@@ -1344,6 +1403,14 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"interosseous_membrane", {0.80f, 0.78f, 0.73f}, {0.92f, 0.80f, 0.68f}, 0.36f, 1.42f, fresnel_f0_from_ior(1.42f), 0.36f, 0.18f, 0.56f, 55.0f};
     case K::InjuredLigamentTear:
       return {"injured_ligament_tear", {0.56f, 0.12f, 0.11f}, {0.95f, 0.22f, 0.18f}, 0.44f, 1.40f, fresnel_f0_from_ior(1.40f), 0.45f, 0.14f, 0.62f, 48.0f};
+    case K::SkeletalMuscleBelly:
+      return {"skeletal_muscle_belly", {0.55f, 0.14f, 0.12f}, {0.98f, 0.18f, 0.13f}, 0.40f, 1.41f, fresnel_f0_from_ior(1.41f), 0.54f, 0.15f, 0.64f, 55.0f};
+    case K::DenseTendon:
+      return {"dense_tendon", {0.90f, 0.87f, 0.80f}, {0.98f, 0.82f, 0.66f}, 0.23f, 1.45f, fresnel_f0_from_ior(1.45f), 0.70f, 0.09f, 0.48f, 72.0f};
+    case K::DeepFasciaAponeurosis:
+      return {"deep_fascia_aponeurosis", {0.85f, 0.84f, 0.80f}, {0.92f, 0.82f, 0.74f}, 0.29f, 1.43f, fresnel_f0_from_ior(1.43f), 0.54f, 0.14f, 0.52f, 58.0f};
+    case K::FatiguedStrainedMuscle:
+      return {"fatigued_strained_muscle", {0.38f, 0.045f, 0.044f}, {0.96f, 0.14f, 0.10f}, 0.37f, 1.40f, fresnel_f0_from_ior(1.40f), 0.62f, 0.13f, 0.68f, 50.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

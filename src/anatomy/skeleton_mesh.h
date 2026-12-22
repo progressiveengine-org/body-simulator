@@ -77,6 +77,10 @@ enum class BoneMaterialKind : uint32_t {
   JointCapsule = 33u,            // Phase 3.1 fibrous synovial joint capsule sleeve (~60 HU, warm-ivory translucent)
   InterosseousMembrane = 34u,    // Phase 3.1 thin aponeurotic fibrous sheet (forearm, crural, obturator, ~55 HU)
   InjuredLigamentTear = 35u,     // Phase 3.1 acute Grade II-III sprain / hemorrhagic frayed collagen tear (~48 HU)
+  SkeletalMuscleBelly = 36u,     // Phase 3.3 striated skeletal muscle belly (~55 HU, crimson myofibrils + epimysium SSS)
+  DenseTendon = 37u,             // Phase 3.3 glistening pearly-ivory parallel Type-I collagen tendon (~72 HU)
+  DeepFasciaAponeurosis = 38u,   // Phase 3.3 silvery-pearlescent aponeurotic fascia sheet (IT band, thoracolumbar, ~58 HU)
+  FatiguedStrainedMuscle = 39u,  // Phase 3.3 hyperemic congested fatigued / acutely strained muscle belly (~50 HU)
 };
 
 struct ProceduralBoneMesh {

@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anatomy/ligament_system.h"
+#include "anatomy/muscle_system.h"
 #include "anatomy/skeleton_fracture.h"
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
@@ -287,6 +288,9 @@ int main(int argc, char** argv) {
   bs::anatomy::BoneSurgerySpec surg_spec{};
   bs::anatomy::LigamentBuildOptions lig_opts{};
   lig_opts.regions = bs::anatomy::LigamentRegionMask::None;
+  bs::anatomy::MuscleBuildOptions mus_opts{};
+  mus_opts.regions = bs::anatomy::MuscleRegionMask::None;
+  double smmi_override = -1.0;
   std::string pose_name;
   bool pose_collision_guard = true;
   float drivesim_steer_deg = 0.0f;
@@ -308,6 +312,7 @@ int main(int argc, char** argv) {
     if (k == "--surgery-no-hardware") { surg_spec.include_hardware = false; continue; }
     if (k == "--surgery-no-fracture") { surg_spec.pair_with_reduced_fracture = false; continue; }
     if (k == "--ligament-left") { lig_opts.right_side_injury = false; continue; }
+    if (k == "--muscle-no-fascia") { mus_opts.include_fasciae = false; continue; }
     if (k == "--no-collision-guard") { pose_collision_guard = false; continue; }
     if (k == "--no-cockpit-props") { drivesim_props = false; continue; }
     if (i + 1 >= argc) break;
@@ -395,6 +400,15 @@ int main(int argc, char** argv) {
           lig_opts.injury != bs::anatomy::LigamentInjuryPreset::None) {
         lig_opts.regions = bs::anatomy::LigamentRegionMask::All;
       }
+    } else if (k == "--muscles") {
+      mus_opts.regions = bs::anatomy::parse_muscle_region_mask(v);
+    } else if (k == "--muscle-preset") {
+      mus_opts.preset = bs::anatomy::parse_muscle_activation_preset(v);
+      if (mus_opts.regions == bs::anatomy::MuscleRegionMask::None) {
+        mus_opts.regions = bs::anatomy::MuscleRegionMask::All;
+      }
+    } else if (k == "--smmi") {
+      smmi_override = std::clamp(std::atof(v.c_str()), 4.5, 14.0);
     } else if (k == "--pose") pose_name = v;
     else if (k == "--steer") drivesim_steer_deg = std::clamp(std::strtof(v.c_str(), nullptr), -540.0f, 540.0f);
     else if (k == "--shift") drivesim_shift_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
@@ -412,6 +426,11 @@ int main(int argc, char** argv) {
     g.sex = male_flag ? bs::BiologicalSex::Male : bs::BiologicalSex::Female;
     g.age_years = age_y;
     g.height_m = h_m;
+    if (smmi_override > 0.0) {
+      g.metabolic.skeletal_muscle_mass_index = smmi_override;
+    } else {
+      g.metabolic.skeletal_muscle_mass_index = male_flag ? 9.0 : 7.8;
+    }
     if (patho_kind != bs::SkeletalPathologyKind::Healthy) {
       g.skeletal_pathology.kind = patho_kind;
       g.skeletal_pathology.severity_01 = patho_sev;
@@ -472,6 +491,15 @@ int main(int argc, char** argv) {
       std::printf("[bs_studio_render] Attached Stage 3.1 ligaments: %u structures (%u intact, %u injured), meshes=%zu, ecm=%.2f, relaxin=%.2f\n",
                   lrep.total_ligaments_built, lrep.intact_count, lrep.injured_count,
                   lrep.meshes.size(), lrep.ecm_stiffness_factor, lrep.relaxin_compliance_factor);
+    }
+    if (mus_opts.regions != bs::anatomy::MuscleRegionMask::None) {
+      const auto pre_rig = bs::anatomy::extract_ct_skeleton_rig(sk);
+      bs::anatomy::assign_skeleton_joint_ids(sk, pre_rig);
+      const auto mrep = bs::anatomy::attach_muscles_to_skeleton(sk, g, mus_opts);
+      std::printf("[bs_studio_render] Attached Stage 3.3 muscles: %u structures (%u active, %u fasciae), meshes=%zu, vol=%.0f cm^3, smmi_sc=%.2f, sarc=%.2f, bite=%.0f N\n",
+                  mrep.total_muscles_built, mrep.active_muscle_count, mrep.aponeurosis_count,
+                  mrep.meshes.size(), mrep.total_muscle_volume_cm3, mrep.smmi_hypertrophy_scale,
+                  mrep.age_sarcopenia_factor, mrep.bilateral_jaw_bite_force_n);
     }
     if (!pose_name.empty()) {
       const auto rig = bs::anatomy::extract_ct_skeleton_rig(sk);

@@ -213,8 +213,9 @@
         <button data-mode="1">X-Ray</button>
         <button data-mode="2">Slice</button>
       </div>
-      <div class="seg" id="lig-toggle" title="Toggle Phase 3.1 Ligaments, Joint Capsules & Interosseous Membranes">
+      <div class="seg" id="lig-toggle" title="Toggle Phase 3.1 Ligaments & Phase 3.3 Volumetric Muscles">
         <button id="btn-ligaments" class="active">Ligaments</button>
+        <button id="btn-muscles" class="active">Muscles</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -530,6 +531,7 @@
     dragging: false, panning: false, lastX: 0, lastY: 0, rDownX: 0, rDownY: 0,
     hiddenParts: new Set(),
     showLigaments: true,
+    showMuscles: true,
     rulerMode: false,
     rulerPts: [],         // Up to 2 world-space points { local:[x,y,z], world:[x,y,z] }
     activeMesh: null,
@@ -820,6 +822,9 @@
     } else if (aMat >= 99.5) {
       vMat = 0.0;
       vCartBlend = clamp((aMat - 100.0) * 0.01, 0.0, 1.0);
+    } else if (aMat >= 49.5) {
+      vMat = 36.0;
+      vCartBlend = clamp((aMat - 50.0) / 48.0, 0.0, 1.0);
     } else if (aMat > 17.5 && aMat < 18.5) {
       vMat = 0.0;
       vCartBlend = 1.0;
@@ -1170,7 +1175,9 @@
       float discDensity = (sevAS > 0.01) ? mix(0.06, 1.10, sevAS) : 0.06;
       float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
       float matDensity;
-      if (vMat > 31.5) {
+      if (vMat > 35.5) {
+        matDensity = (vMat > 36.5 && vMat < 38.5) ? 0.052 : 0.044;  // Phase 3.3 radiolucent soft-tissue muscle/tendon/fascia (~50-72 HU)
+      } else if (vMat > 31.5) {
         matDensity = 0.045;  // Phase 3.1 radiolucent fibrous ligaments, joint capsules & membranes (~50-75 HU)
       } else if (vMat > 30.5) {
         matDensity = 1.32;  // Radiopaque BaSO4 PMMA orthopedic bone cement (~1600 HU)
@@ -1251,7 +1258,10 @@
           matDensity += calcCerv * 0.34 * sevPlq;
         }
       }
-      vec3 xrayTint = (vMat > 34.5) ? vec3(1.00, 0.38, 0.36)
+      vec3 xrayTint = (vMat > 38.5) ? vec3(0.95, 0.40, 0.38)
+                    : ((vMat > 36.5) ? vec3(0.86, 0.90, 0.94)
+                    : ((vMat > 35.5) ? vec3(0.82, 0.86, 0.90)
+                    : ((vMat > 34.5) ? vec3(1.00, 0.38, 0.36)
                     : ((vMat > 31.5) ? vec3(0.84, 0.88, 0.92)
                     : ((vMat > 30.5) ? vec3(0.92, 0.96, 1.00)
                     : ((vMat > 29.5) ? vec3(0.74, 0.80, 0.86)
@@ -1271,7 +1281,7 @@
                     : ((vMat > 9.5)  ? vec3(1.00, 0.30, 0.32)
                     : ((vMat > 8.5)  ? vec3(1.00, 0.86, 0.28)
                     : ((vMat > 6.5 && vMat < 7.5) ? vec3(1.00, 0.28, 0.32)
-                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98)))))))))))))))))))));
+                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98))))))))))))))))))))))));
       // Crisp dual-rail cortical rim + darker hollow medullary canal + multi-scale anisotropic trabecular spongiosa web!
       float trabV = noise3(vec3(vRestPos.x * 420.0, vRestPos.y * 210.0, vRestPos.z * 420.0));
       float trabO = noise3(vec3(vRestPos.x * 260.0 + vRestPos.y * 170.0, vRestPos.y * 440.0, vRestPos.z * 300.0));
@@ -1329,6 +1339,53 @@
       float epsM = 0.0011;
       vec3 gM = vec3(noise3((vRestPos+vec3(epsM,0,0))*320.0)-t1, noise3((vRestPos+vec3(0,epsM,0))*320.0)-t1, noise3((vRestPos+vec3(0,0,epsM))*320.0)-t1);
       n = normalize(n - gM * (0.28 * uRelief));
+    } else if (vMat > 38.5) {
+      // Phase 3.3 Hyperemic Fatigued / Strained Skeletal Muscle (~50 HU)
+      float fasc = 0.5 + 0.5 * sin((vRestPos.x * 1650.0 + vRestPos.z * 1650.0) + fbm3(vRestPos * 180.0) * 4.2);
+      float fib = fbm3(vec3(vRestPos.x * 460.0, vRestPos.y * 95.0, vRestPos.z * 460.0));
+      float seam = smoothstep(0.76, 0.95, fbm3(vec3(vRestPos.x * 260.0, vRestPos.y * 55.0, vRestPos.z * 260.0)));
+      baseCol = mix(vec3(0.24, 0.022, 0.026), vec3(0.52, 0.068, 0.062), fib * 0.62 + fasc * 0.38);
+      baseCol = mix(baseCol, vec3(0.74, 0.54, 0.50), seam * 0.22);
+      n = normalize(n + vec3(cos(vRestPos.x * 1650.0) * 0.022 * uRelief, 0.0, sin(vRestPos.z * 1650.0) * 0.022 * uRelief));
+      rough = mix(0.46, 0.28, fasc); sss = 0.68; coat = 0.62; coatRough = 0.13; sssTint = vec3(0.96, 0.14, 0.10);
+    } else if (vMat > 37.5) {
+      // Phase 3.3 Deep Fascia & Aponeurosis Sheet (~58 HU): silvery-pearlescent crisscrossed collagen aponeurosis
+      float weave = 0.5 + 0.5 * sin((vRestPos.x * 1550.0 + vRestPos.y * 920.0) + noise3(vRestPos * 260.0) * 2.2)
+                        * sin((vRestPos.z * 1550.0 - vRestPos.y * 920.0) + noise3(vRestPos * 260.0) * 2.2);
+      float fib = fbm3(vec3(vRestPos.x * 340.0, vRestPos.y * 140.0, vRestPos.z * 340.0));
+      baseCol = mix(vec3(0.76, 0.75, 0.71), vec3(0.93, 0.92, 0.89), fib * 0.58 + weave * 0.42);
+      rough = mix(0.38, 0.20, weave); sss = 0.52; coat = 0.54; coatRough = 0.14; sssTint = vec3(0.92, 0.82, 0.74);
+    } else if (vMat > 36.5) {
+      // Phase 3.3 Dense Type-I Collagen Tendon (~72 HU): glistening pearly-ivory longitudinal silk collagen
+      float stria = 0.5 + 0.5 * sin((vRestPos.x * 2150.0 + vRestPos.z * 2150.0) + fbm3(vRestPos * 240.0) * 3.0);
+      float fib = fbm3(vec3(vRestPos.x * 580.0, vRestPos.y * 105.0, vRestPos.z * 580.0));
+      baseCol = mix(vec3(0.83, 0.79, 0.71), vec3(0.97, 0.95, 0.89), fib * 0.52 + stria * 0.48);
+      n = normalize(n + vec3(cos(vRestPos.x * 2150.0) * 0.015 * uRelief, 0.0, sin(vRestPos.z * 2150.0) * 0.015 * uRelief));
+      rough = mix(0.30, 0.16, stria); sss = 0.48; coat = 0.70; coatRough = 0.09; sssTint = vec3(0.98, 0.82, 0.66);
+    } else if (vMat > 35.5) {
+      // Phase 3.3 Striated Skeletal Muscle Belly (~55 HU) + sub-pixel feathered Myotendinous Junction (MTJ) blend!
+      float fasc = 0.5 + 0.5 * sin((vRestPos.x * 1600.0 + vRestPos.z * 1600.0) + fbm3(vRestPos * 165.0) * 4.4);
+      float fib = fbm3(vec3(vRestPos.x * 420.0, vRestPos.y * 85.0, vRestPos.z * 420.0));
+      float perimys = smoothstep(0.74, 0.94, fbm3(vec3(vRestPos.x * 250.0, vRestPos.y * 50.0, vRestPos.z * 250.0)));
+      baseCol = mix(vec3(0.42, 0.088, 0.076), vec3(0.68, 0.195, 0.165), fib * 0.58 + fasc * 0.42);
+      baseCol = mix(baseCol, vec3(0.85, 0.69, 0.64), perimys * 0.30);
+      n = normalize(n + vec3(cos(vRestPos.x * 1600.0 + fib * 3.0) * 0.024 * uRelief, 0.0, sin(vRestPos.z * 1600.0 + fib * 3.0) * 0.024 * uRelief));
+      rough = mix(0.50, 0.31, fasc); sss = 0.64; coat = 0.54; coatRough = 0.15; sssTint = vec3(0.98, 0.18, 0.13);
+      if (vCartBlend > 0.005) {
+        float fibFeather = (fbm3(vec3(vRestPos.x * 480.0, vRestPos.y * 52.0, vRestPos.z * 480.0)) - 0.5) * 0.36;
+        float mtjW = smoothstep(0.10, 0.90, vCartBlend + fibFeather);
+        float tStria = 0.5 + 0.5 * sin((vRestPos.x * 2150.0 + vRestPos.z * 2150.0) + fbm3(vRestPos * 240.0) * 3.0);
+        vec3 tendCol = mix(vec3(0.83, 0.78, 0.70), vec3(0.96, 0.94, 0.88), fib * 0.52 + tStria * 0.48);
+        vec3 roseEdge = vec3(0.76, 0.52, 0.46);
+        float edgeBand = 4.0 * mtjW * (1.0 - mtjW);
+        baseCol = mix(baseCol, tendCol, mtjW);
+        baseCol = mix(baseCol, roseEdge, edgeBand * 0.24);
+        rough = mix(rough, mix(0.30, 0.16, tStria), mtjW);
+        sss = mix(sss, 0.48, mtjW);
+        coat = mix(coat, 0.70, mtjW);
+        coatRough = mix(coatRough, 0.09, mtjW);
+        sssTint = mix(sssTint, vec3(0.98, 0.82, 0.66), mtjW);
+      }
     } else if (vMat > 34.5) {
       // Phase 3.1 Acute Hemorrhagic Ligament Tear (~48 HU): bruised venous-crimson frayed collagen fibers
       float fib = fbm3(vec3(vRestPos.x * 520.0, vRestPos.y * 160.0, vRestPos.z * 520.0));
@@ -3262,6 +3319,11 @@
     if (n === "Ligaments_PelvisHip") return { title: "Bigelow Y-Ligament, Sacrotuberous & Obturator Membrane", group: "Phase 3.1 Fibrous Connective Tissue", atlasKey: "PelvisSacrum", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n === "Ligaments_KneeLowerLeg") return { title: "Knee ACL/PCL/MCL/LCL, Patellar & Crural Membrane", group: "Phase 3.1 Fibrous Connective Tissue", atlasKey: "KneeJointRight", atlasId: "knee_joint", isTooth: false, isJaw: false };
     if (n === "Ligaments_AnkleFoot") return { title: "Ankle ATFL/CFL/PTFL, Deltoid & Long Plantar Ligaments", group: "Phase 3.1 Fibrous Connective Tissue", atlasKey: "FootRight26", atlasId: "foot_26", isTooth: false, isJaw: false };
+    if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
+    if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
+    if (n === "Muscles_HipThigh") return { title: "Glutes, Quadriceps, Sartorius, IT Band, Adductors & Hamstrings", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "PelvisSacrum", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Muscles_LowerLeg") return { title: "Gastrocnemius, Soleus (Achilles Tendon), Tibialis & Plantar Fascia", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "LowerLegRight", atlasId: "tibia", isTooth: false, isJaw: false };
     if (n.startsWith("OpenEar_") || n.startsWith("Temporal_")) return { title: n.replaceAll("_", " "), group: "Petrous Temporal Micro-Anatomy", atlasKey: "TemporalPetrousMicroRight", atlasId: "temporal_petrous_micro", isTooth: false, isJaw: false };
     return { title: n.replaceAll("_", " "), group: "Anatomical Structure", atlasKey: null, atlasId: null, isTooth: false, isJaw: false };
   }
@@ -3284,7 +3346,7 @@
     let bestZ = 1e9, bestLocal = null, bestWorld = null, bestPart = null;
     for (let pi = 0; pi < m.parts.length; ++pi) {
       const pt = m.parts[pi];
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_"))) continue;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_"))) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -8178,7 +8240,8 @@
         const hasFracSkip = Boolean(fCache && fCache.replacedParts && fCache.replacedParts.size > 0);
         const hasSurgSkip = Boolean(sCache && sCache.replacedParts && sCache.replacedParts.size > 0);
         const hasLigHide = !state.showLigaments;
-        if (!needPatSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        const hasMusHide = !state.showMuscles;
+        if (!needPatSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -8193,6 +8256,7 @@
             const pt = m.parts[pi];
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
+                (hasMusHide && pt.name.startsWith("Muscles_")) ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -8658,6 +8722,10 @@
     state.showLigaments = !state.showLigaments;
     e.currentTarget.classList.toggle("active", state.showLigaments);
   });
+  document.getElementById("btn-muscles").addEventListener("click", e => {
+    state.showMuscles = !state.showMuscles;
+    e.currentTarget.classList.toggle("active", state.showMuscles);
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -8728,7 +8796,7 @@
     const isGzipBytes = (magic.length === 2 && magic[0] === 0x1f && magic[1] === 0x8b);
     if (isGzip || isGzipBytes) {
       if (!isGzipBytes) return buf;
-      if (hud) hud.innerHTML = `<strong>Decompressing 52 CT Osteology &amp; Ligament Views...</strong>`;
+      if (hud) hud.innerHTML = `<strong>Decompressing 52 CT Osteology, Ligament &amp; Muscle Views...</strong>`;
       const ds = new DecompressionStream("gzip");
       return await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
     }
@@ -8737,7 +8805,7 @@
 
   async function init() {
     try {
-      const vq = "?v=46";
+      const vq = "?v=47";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

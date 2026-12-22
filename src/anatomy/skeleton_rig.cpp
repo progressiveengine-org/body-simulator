@@ -267,8 +267,8 @@ void assign_skeleton_joint_ids(ProceduralSkeleton& skel, const SkeletonRig& rig)
 
   for (auto& p : skel.parts) {
     const size_t nv = p.positions.size() / 3u;
-    // Preserve exact per-vertex bone-enthesis joint IDs already baked on Phase 3.1 ligament/capsule meshes!
-    if (starts_with(p.name, "Ligaments_") && p.vertex_joint_id.size() == nv) continue;
+    // Preserve exact per-vertex bone-enthesis joint IDs already baked on Phase 3.1/3.3 soft-tissue meshes!
+    if ((starts_with(p.name, "Ligaments_") || starts_with(p.name, "Muscles_")) && p.vertex_joint_id.size() == nv) continue;
     p.vertex_joint_id.resize(nv);
     if (p.name == "IntervertebralDiscs23") {
       // Assign each intervertebral disc vertex cleanly to Lumbar, Thorax, or Cervical by Y elevation!

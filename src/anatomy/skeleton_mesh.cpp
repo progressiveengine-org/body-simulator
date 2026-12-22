@@ -340,6 +340,10 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::JointCapsule: return "joint_capsule";
     case BoneMaterialKind::InterosseousMembrane: return "interosseous_membrane";
     case BoneMaterialKind::InjuredLigamentTear: return "injured_ligament_tear";
+    case BoneMaterialKind::SkeletalMuscleBelly: return "skeletal_muscle_belly";
+    case BoneMaterialKind::DenseTendon: return "dense_tendon";
+    case BoneMaterialKind::DeepFasciaAponeurosis: return "deep_fascia_aponeurosis";
+    case BoneMaterialKind::FatiguedStrainedMuscle: return "fatigued_strained_muscle";
   }
   return "cortical_bone";
 }

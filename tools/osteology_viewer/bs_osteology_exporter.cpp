@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anatomy/ligament_system.h"
+#include "anatomy/muscle_system.h"
 #include "anatomy/skeleton_entheses.h"
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
@@ -615,6 +616,16 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_ligaments_to_skeleton(sf, f28, lig_opts);
         (void)bs::anatomy::attach_ligaments_to_skeleton(sm, m28, lig_opts);
         (void)bs::anatomy::attach_ligaments_to_skeleton(sa, f82, lig_opts);
+        // Attach Phase 3.3 live bone-anchored volumetric muscles, tendons & deep fasciae (100% morph=1 + rigged!)
+        bs::BodyGenome f28_mus = f28, m28_mus = m28, f82_mus = f82;
+        f28_mus.metabolic.skeletal_muscle_mass_index = 7.8;
+        m28_mus.metabolic.skeletal_muscle_mass_index = 9.4;
+        f82_mus.metabolic.skeletal_muscle_mass_index = 6.2;
+        bs::anatomy::MuscleBuildOptions mus_opts{};
+        mus_opts.regions = bs::anatomy::MuscleRegionMask::All;
+        (void)bs::anatomy::attach_muscles_to_skeleton(sf, f28_mus, mus_opts);
+        (void)bs::anatomy::attach_muscles_to_skeleton(sm, m28_mus, mus_opts);
+        (void)bs::anatomy::attach_muscles_to_skeleton(sa, f82_mus, mus_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicSpineT1T12) {
         decimate_triple_synchronized(sf, sm, sa, 0.0026f);
         bs::anatomy::LigamentBuildOptions lig_opts{};
