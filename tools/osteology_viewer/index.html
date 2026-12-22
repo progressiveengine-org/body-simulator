@@ -967,27 +967,29 @@
     // Mode 1: Additive Clinical Digital Radiograph (X-Ray)
     if (uMode == 1) {
       float ndv = abs(dot(n, v));
-      float corticalRim = pow(1.0 - ndv, 1.35);
+      // Physically-based cortical-wall inverse-cosine attenuation + Beer-Lambert film compression
+      float invCosCort = 1.0 / clamp(ndv, 0.23, 1.0);
+      float corticalRim = clamp((pow(invCosCort, 0.85) - 1.0) * 0.42, 0.0, 1.45);
       float ageOss = clamp(uAgeMorph, 0.0, 1.0);
-      float discDensity = (uPathoKind == 6) ? mix(0.24, 1.26, uPathoSev) : 0.24;
+      float discDensity = (uPathoKind == 6) ? mix(0.14, 1.18, uPathoSev) : 0.14;
       float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
-      float matDensity = (vMat > 16.5) ? 0.92
-                       : ((vMat > 15.5) ? 0.68
-                       : ((vMat > 14.5) ? 0.66
-                       : ((vMat > 13.5) ? 0.84
-                       : ((vMat > 12.5) ? 0.14
-                       : ((vMat > 11.5) ? 1.18
-                       : ((vMat > 10.5) ? 1.12
-                       : ((vMat > 9.5)  ? 1.16
-                       : ((vMat > 8.5)  ? 1.15
-                       : ((vMat > 7.5)  ? 1.32
-                       : ((vMat > 6.5)  ? 0.56
-                       : ((vMat > 5.5)  ? (1.18 + 0.42 * cloudN)
-                       : ((vMat > 4.5)  ? 0.14
-                       : ((vMat > 3.5)  ? mix(0.28, 0.96, smoothstep(0.18, 0.92, ageOss))
-                       : ((vMat > 2.5)  ? 1.58
-                       : ((vMat > 1.5)  ? mix(0.26, 0.72, smoothstep(0.25, 0.95, ageOss))
-                       : ((vMat > 0.5)  ? discDensity : mix(1.0, 0.52, clamp(vCartBlend, 0.0, 1.0))))))))))))))))));
+      float matDensity = (vMat > 16.5) ? 0.96
+                       : ((vMat > 15.5) ? 0.48
+                       : ((vMat > 14.5) ? 0.46
+                       : ((vMat > 13.5) ? 1.08
+                       : ((vMat > 12.5) ? 0.08
+                       : ((vMat > 11.5) ? 0.92
+                       : ((vMat > 10.5) ? 0.88
+                       : ((vMat > 9.5)  ? 0.92
+                       : ((vMat > 8.5)  ? 0.90
+                       : ((vMat > 7.5)  ? 1.24
+                       : ((vMat > 6.5)  ? 0.34
+                       : ((vMat > 5.5)  ? (1.14 + 0.38 * cloudN)
+                       : ((vMat > 4.5)  ? 0.10
+                       : ((vMat > 3.5)  ? mix(0.16, 0.84, smoothstep(0.18, 0.92, ageOss))
+                       : ((vMat > 2.5)  ? 1.82
+                       : ((vMat > 1.5)  ? mix(0.15, 0.58, smoothstep(0.28, 0.95, ageOss))
+                       : ((vMat > 0.5)  ? discDensity : mix(1.0, 0.62, clamp(vCartBlend, 0.0, 1.0)) * mix(1.0, 0.78, ageOss))))))))))))))))));
       if (vMat < 0.5) {
         if (uPathoKind == 4) matDensity *= mix(1.0, 0.44, uPathoSev);
         if (lytic > 0.05) matDensity *= mix(1.0, 0.05, lytic);
@@ -997,24 +999,25 @@
         float mZone = smoothstep(0.014, 0.024, abs(vRestPos.x)) * smoothstep(0.05, 0.90, noise3(vRestPos * 195.0));
         matDensity *= mix(1.0, 0.22, mZone * uPathoSev);
       }
-      float att = (0.26 + 0.74 * corticalRim + noise3(vRestPos * 220.0) * 0.12) * matDensity;
-      vec3 xrayTint = (vMat > 16.5) ? vec3(0.98, 0.90, 0.70)
+      float rawTau = (0.20 + 0.62 * corticalRim + noise3(vRestPos * 190.0) * 0.11) * matDensity;
+      float att = (1.0 - exp(-rawTau * 1.18)) * 1.16;
+      vec3 xrayTint = (vMat > 16.5) ? vec3(0.95, 0.92, 0.82)
                     : ((vMat > 15.5) ? vec3(1.00, 0.42, 0.18)
                     : ((vMat > 14.5) ? vec3(0.98, 0.42, 0.62)
-                    : ((vMat > 13.5) ? vec3(0.74, 0.84, 0.95)
+                    : ((vMat > 13.5) ? vec3(0.84, 0.90, 0.98)
                     : ((vMat > 12.5) ? vec3(0.28, 0.54, 0.68)
                     : ((vMat > 11.5) ? vec3(0.30, 0.96, 0.98)
                     : ((vMat > 10.5) ? vec3(0.28, 0.60, 1.00)
                     : ((vMat > 9.5)  ? vec3(1.00, 0.30, 0.32)
                     : ((vMat > 8.5)  ? vec3(1.00, 0.86, 0.28)
                     : ((vMat > 6.5 && vMat < 7.5) ? vec3(1.00, 0.28, 0.32)
-                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.76, 0.85, 0.96)))))))))));
-      float xrayAlpha = (vMat > 16.5) ? 0.58
-                      : ((vMat > 14.5 && vMat < 16.5) ? 0.62
-                      : ((vMat > 13.5 && vMat < 14.5) ? 0.38
-                      : ((vMat > 8.5 && vMat < 12.5) ? 0.68
-                      : ((vMat > 12.5 && vMat < 13.5) ? 0.20
-                      : ((vMat > 6.5 && vMat < 7.5) ? 0.48 : 0.44)))));
+                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.84, 0.91, 0.99)))))))))));
+      float xrayAlpha = (vMat > 16.5) ? 0.52
+                      : ((vMat > 14.5 && vMat < 16.5) ? 0.56
+                      : ((vMat > 13.5 && vMat < 14.5) ? 0.36
+                      : ((vMat > 8.5 && vMat < 12.5) ? 0.60
+                      : ((vMat > 12.5 && vMat < 13.5) ? 0.16
+                      : ((vMat > 6.5 && vMat < 7.5) ? 0.44 : 0.38)))));
       fragColor = vec4(xrayTint * clamp(att, 0.0, 1.35), xrayAlpha);
       fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
       return;
@@ -1153,11 +1156,11 @@
       float fiber = noise3(vec3(lp.x * 110.0, lp.y * 280.0, lp.z * 110.0));
       float microPerich = fbm3(lp * 210.0);
       float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-      vec3 hyalCol = mix(vec3(0.74, 0.82, 0.87), vec3(0.86, 0.90, 0.92), calcN * 0.62 + fiber * 0.38);
+      vec3 hyalCol = mix(vec3(0.76, 0.81, 0.84), vec3(0.87, 0.90, 0.91), calcN * 0.62 + fiber * 0.38);
       vec3 calcCol = vec3(0.70, 0.62, 0.48);
       baseCol = mix(hyalCol, calcCol, calcMask);
-      rough = mix(0.38, 0.52, calcMask) + (fiber - 0.5) * 0.05 + (microPerich - 0.5) * 0.04;
-      sss = mix(0.60, 0.34, calcMask); coat = mix(0.24, 0.12, calcMask); coatRough = 0.22;
+      rough = mix(0.45, 0.56, calcMask) + (fiber - 0.5) * 0.05 + (microPerich - 0.5) * 0.04;
+      sss = mix(0.56, 0.34, calcMask); coat = mix(0.15, 0.08, calcMask); coatRough = 0.26;
       sssTint = mix(vec3(0.70, 0.85, 0.94), vec3(0.96, 0.48, 0.22), calcMask);
       float pe = 0.0008;
       vec3 pg = vec3(
@@ -2702,6 +2705,8 @@
     if (n === "HyalineCostalCartilages20") return { title: "Costal Cartilages (1-10) & Costal Arch", group: "Thoracic Hyaline Cartilage", atlasKey: "ThoracicCage", atlasId: "ribs_true_1_7", isTooth: false, isJaw: false };
     if (n === "PubicSymphysisFibrocartilage") return { title: "Pubic Symphysis (Discus interpubicus)", group: "Pelvic Fibrocartilage", atlasKey: "PelvisSacrum", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n.startsWith("StyloidProcess")) return { title: "Temporal Styloid Process (Processus styloideus)", group: "Temporal Bone / Cranial Base", atlasKey: "CraniumMandible", atlasId: "temporal", isTooth: false, isJaw: false };
+    if (n === "HandTriquetrum_R" || n === "HandTriquetrum_L") return { title: n === "HandTriquetrum_R" ? "Right Pyramidal Bone (Os triquetrum)" : "Left Pyramidal Bone (Os triquetrum)", group: "Carpal Bone (Pyramidal)", atlasKey: "TriquetrumRight", atlasId: "triquetrum", isTooth: false, isJaw: false };
+    if (n === "L4" || n.startsWith("L4_")) return { title: "Lumbar Vertebra L4 (Internal Cutaway)", group: "Lumbar Spine / Cancellous Spongiosa", atlasKey: "VertebraL4Internal", atlasId: "vertebra_l4_internal", isTooth: false, isJaw: false };
     if (n.startsWith("HandThumbSesamoids")) return { title: n.endsWith("_L") ? "Left Thumb MCP1 Sesamoids (2)" : "Right Thumb MCP1 Sesamoids (2)", group: "Hand Sesamoid Bones", atlasKey: "HandRight27", atlasId: "hand_27", isTooth: false, isJaw: false };
     if (n.startsWith("Rib")) return { title: n.replace("_", " "), group: "Thoracic Rib", atlasKey: "ThoracicCage", atlasId: "ribs_true_1_7", isTooth: false, isJaw: false };
     if (n.startsWith("MolarFDI46_")) return { title: n.replace("MolarFDI46_", "FDI 46: "), group: "Dental Histology Layer", atlasKey: null, atlasId: null, isTooth: true, isJaw: false };
@@ -3166,6 +3171,8 @@
           <button class="mini-btn active" id="btn-micro-base" style="padding:5px">Skull Base (25+ Canals)</button>
           <button class="mini-btn active" id="btn-micro-molar" style="padding:5px">Molar Caries (FDI 46)</button>
           <button class="mini-btn active" id="btn-micro-femur" style="padding:5px">Femur Ward's Triangle</button>
+          <button class="mini-btn active" id="btn-micro-l4int" style="padding:5px">L4 Vertebra Cutaway</button>
+          <button class="mini-btn active" id="btn-micro-triq" style="padding:5px">Pyramidal (Triquetrum)</button>
         </div>
         <p class="note" style="margin-top:5px">
           <b style="color:#f5cc3d">Gold</b> CN I-XII / IAN &middot; <b style="color:#e0383e">Red</b> Carotid/VA/Nutrient &middot;
@@ -3233,6 +3240,26 @@
       const b = findBone("femur_proximal_trabecular");
       selectMeshKey("FemurProximalTrabecular", b);
       state.targetYaw = 0.14; state.targetPitch = 0.06; state.targetDist = 2.05;
+      state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+      renderAtlasTab(b);
+      renderBoneList();
+    });
+    const btnL4Int = el.querySelector("#btn-micro-l4int");
+    if (btnL4Int) btnL4Int.addEventListener("click", () => {
+      state.selectedBoneId = "vertebra_l4_internal";
+      const b = findBone("vertebra_l4_internal");
+      selectMeshKey("VertebraL4Internal", b);
+      state.targetYaw = 0.56; state.targetPitch = 0.28; state.targetDist = 2.25;
+      state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+      renderAtlasTab(b);
+      renderBoneList();
+    });
+    const btnTriq = el.querySelector("#btn-micro-triq");
+    if (btnTriq) btnTriq.addEventListener("click", () => {
+      state.selectedBoneId = "triquetrum";
+      const b = findBone("triquetrum");
+      selectMeshKey("TriquetrumRight", b);
+      state.targetYaw = 0.42; state.targetPitch = 0.24; state.targetDist = 2.75;
       state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
       renderAtlasTab(b);
       renderBoneList();
@@ -5024,7 +5051,7 @@
 
   async function init() {
     try {
-      const vq = "?v=24";
+      const vq = "?v=25";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

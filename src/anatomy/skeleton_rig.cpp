@@ -406,7 +406,7 @@ RigCollisionReport resolve_rig_self_collisions(
   std::array<Mat4f, kRigJointCount> mats{};
   std::array<V3, kRigJointCount> pw{};
 
-  for (int iter = 0; iter < 12; ++iter) {
+  for (int iter = 0; iter < 24; ++iter) {
     eval_fk(mats, pw);
     bool any_pen = false;
 
@@ -478,8 +478,8 @@ RigCollisionReport resolve_rig_self_collisions(
         const float dz_deg = std::clamp(jz * step_scale, -18.0f, 18.0f);
         const float dx_deg = std::clamp(jx * step_scale, -14.0f, 14.0f);
         // Allow overhead outward deflection even when arm is raised above 90 deg (requires negative Z on Left, positive on Right)
-        const float z_lo = std::min(rig.joints[j_sh].rom_min_deg[2], -55.0f);
-        const float z_hi = std::max(rig.joints[j_sh].rom_max_deg[2],  55.0f);
+        const float z_lo = std::min(rig.joints[j_sh].rom_min_deg[2], -85.0f);
+        const float z_hi = std::max(rig.joints[j_sh].rom_max_deg[2],  85.0f);
         e[j_sh][2] = std::clamp(e[j_sh][2] + dz_deg, z_lo, z_hi);
         if (allow_flex) {
           e[j_sh][0] = std::clamp(e[j_sh][0] + dx_deg,

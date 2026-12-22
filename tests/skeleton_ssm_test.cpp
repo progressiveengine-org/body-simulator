@@ -379,6 +379,36 @@ int main(int argc, char** argv) {
     BS_REQUIRE(xiph_clear_mm >= 1.5f);
   }
 
+  // Gate 6: Pyramidal Carpal Bone (TriquetrumRight, subdivided morph=1) & L4 Internal Cutaway (VertebraL4Internal, morph=1)
+  {
+    const auto tri_f = ssm.evaluate_region(BoneIsolationTarget::TriquetrumRight, f28, df, true, 0.0f);
+    const auto tri_m = ssm.evaluate_region(BoneIsolationTarget::TriquetrumRight, m28, dm, true, 0.0f);
+    BS_REQUIRE(!tri_f.parts.empty() && !tri_m.parts.empty());
+    BS_REQUIRE(tri_f.total_triangles() >= 2000u);
+    BS_REQUIRE(tri_f.total_vertices() == tri_m.total_vertices() &&
+               tri_f.total_triangles() == tri_m.total_triangles());
+
+    const int l4i = ssm.find_bone("L4");
+    BS_REQUIRE(l4i >= 0);
+    const auto l4_ref = ssm.evaluate_bone(l4i, f28, df, 0u, false);
+    const auto l4i_f = ssm.evaluate_region(BoneIsolationTarget::VertebraL4Internal, f28, df, true, 0.0f, &l4_ref);
+    const auto l4i_m = ssm.evaluate_region(BoneIsolationTarget::VertebraL4Internal, m28, dm, true, 0.0f, &l4_ref);
+    BS_REQUIRE(l4i_f.parts.size() >= 7u);
+    BS_REQUIRE(l4i_f.total_vertices() == l4i_m.total_vertices() &&
+               l4i_f.total_triangles() == l4i_m.total_triangles());
+    bool has_shell = false, has_trab = false, has_marrow = false, has_bv = false, has_disc = false;
+    for (const auto& p : l4i_f.parts) {
+      if (p.name == "L4_CorticalShellCutaway") has_shell = true;
+      if (p.name == "L4_CancellousTrabecularLattice") has_trab = true;
+      if (p.name == "L4_RedMarrowSpongiosaCore") has_marrow = true;
+      if (p.name == "L4_BasivertebralVenousCanal") has_bv = true;
+      if (p.name == "L4_IntervertebralDisc_AnnulusFibrosus") has_disc = true;
+    }
+    BS_REQUIRE(has_shell && has_trab && has_marrow && has_bv && has_disc);
+    std::printf("[ssm_test] TriquetrumRight=%zu tris (morph=1) | VertebraL4Internal=%zu parts, %zu tris (morph=1) OK\n",
+                tri_f.total_triangles(), l4i_f.parts.size(), l4i_f.total_triangles());
+  }
+
   std::printf("bs_skeleton_ssm_test PASSED.\n");
   return 0;
 }

@@ -1917,6 +1917,23 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       append_lumbar_micro_neurovascular(skel, genome);
       break;
     }
+    case BoneIsolationTarget::VertebraL4Internal: {
+      const int li = find_bone("L4");
+      if (li >= 0) {
+        const auto l4 = evaluate_bone(li, genome, dim, 0u, false);
+        // Canonical F28 reference mask guarantees 100% fixed vertex/triangle topology (morph=1)!
+        BodyGenome ref_g{};
+        ref_g.sex = BiologicalSex::Female;
+        ref_g.age_years = 28.0;
+        ref_g.height_m = 1.66;
+        const auto ref_d = derive_dimorphism_profile(ref_g);
+        const auto l4_ref = evaluate_bone(li, ref_g, ref_d, 0u, false);
+        skel = build_vertebra_l4_internal(&l4, genome, &l4_ref);
+      } else {
+        skel = build_vertebra_l4_internal(nullptr, genome, nullptr);
+      }
+      break;
+    }
     case BoneIsolationTarget::Sternum: {
       add_named("Sternum");
       if (const auto* st = find_part("Sternum")) {
@@ -2091,6 +2108,118 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
       const auto bmap = build_map();
       auto tses = build_ct_anchored_thumb_sesamoids(bmap, genome, false);
       if (!tses.indices.empty()) skel.parts.push_back(std::move(tses));
+      break;
+    }
+    case BoneIsolationTarget::TriquetrumRight: {
+      add_named("HandTriquetrum_R");
+      // Deterministic 1-level Loop subdivision (616 -> 2,464 tris, 100% fixed topology morph=1!)
+      // + high-res re-sculpt of the 3-sided pyramidal facets & dorsal Crista triquetri for macro inspection!
+      if (!skel.parts.empty()) {
+        auto& m = skel.parts.back();
+        const size_t nv = m.positions.size() / 3u;
+        const size_t nt = m.indices.size() / 3u;
+        if (nv >= 16u && nt >= 24u && nt < 2000u) {
+          // Build vertex adjacency + edge-opposite vertex map for exact Loop smoothing weights
+          std::vector<std::vector<uint32_t>> v_adj(nv);
+          struct EdgeInfo { uint32_t mid = UINT32_MAX; uint32_t opp0 = UINT32_MAX; uint32_t opp1 = UINT32_MAX; };
+          std::unordered_map<uint64_t, EdgeInfo> edges;
+          edges.reserve(nt * 2u);
+          auto ekey = [](uint32_t a, uint32_t b) -> uint64_t {
+            const uint32_t lo = std::min(a, b), hi = std::max(a, b);
+            return (static_cast<uint64_t>(lo) << 32) | static_cast<uint64_t>(hi);
+          };
+          for (size_t t = 0; t < nt; ++t) {
+            const uint32_t v[3] = {m.indices[t * 3u], m.indices[t * 3u + 1u], m.indices[t * 3u + 2u]};
+            for (int k = 0; k < 3; ++k) {
+              const uint32_t a = v[k], b = v[(k + 1) % 3], c = v[(k + 2) % 3];
+              v_adj[a].push_back(b);
+              auto& ei = edges[ekey(a, b)];
+              if (ei.opp0 == UINT32_MAX) ei.opp0 = c;
+              else if (ei.opp1 == UINT32_MAX) ei.opp1 = c;
+            }
+          }
+          ProceduralBoneMesh sub;
+          sub.fma_id = m.fma_id;
+          sub.name = m.name;
+          sub.material = m.material;
+          sub.hounsfield_units = m.hounsfield_units;
+          sub.represented_bone_count = m.represented_bone_count;
+          sub.positions.resize(nv * 3u);
+          sub.vertex_ao.resize(nv, 228u);
+          // Even vertices (Loop stencil)
+          for (size_t i = 0; i < nv; ++i) {
+            auto& nb = v_adj[i];
+            std::sort(nb.begin(), nb.end());
+            nb.erase(std::unique(nb.begin(), nb.end()), nb.end());
+            const size_t deg = nb.size();
+            const float beta = (deg == 3u) ? (3.0f / 16.0f) : (3.0f / (8.0f * static_cast<float>(std::max<size_t>(deg, 1u))));
+            const float w0 = 1.0f - static_cast<float>(deg) * beta;
+            float px = m.positions[i * 3u] * w0, py = m.positions[i * 3u + 1u] * w0, pz = m.positions[i * 3u + 2u] * w0;
+            for (uint32_t j : nb) {
+              px += m.positions[j * 3u] * beta;
+              py += m.positions[j * 3u + 1u] * beta;
+              pz += m.positions[j * 3u + 2u] * beta;
+            }
+            sub.positions[i * 3u] = px; sub.positions[i * 3u + 1u] = py; sub.positions[i * 3u + 2u] = pz;
+            sub.vertex_ao[i] = (i < m.vertex_ao.size()) ? m.vertex_ao[i] : 228u;
+          }
+          // Odd edge midpoint vertices (deterministic insertion order by triangle walk!)
+          auto get_mid = [&](uint32_t a, uint32_t b) -> uint32_t {
+            auto& ei = edges[ekey(a, b)];
+            if (ei.mid != UINT32_MAX) return ei.mid;
+            const uint32_t nid = static_cast<uint32_t>(sub.positions.size() / 3u);
+            ei.mid = nid;
+            float px = 0.0f, py = 0.0f, pz = 0.0f;
+            if (ei.opp0 != UINT32_MAX && ei.opp1 != UINT32_MAX) {
+              px = 0.375f * (m.positions[a * 3u] + m.positions[b * 3u]) + 0.125f * (m.positions[ei.opp0 * 3u] + m.positions[ei.opp1 * 3u]);
+              py = 0.375f * (m.positions[a * 3u + 1u] + m.positions[b * 3u + 1u]) + 0.125f * (m.positions[ei.opp0 * 3u + 1u] + m.positions[ei.opp1 * 3u + 1u]);
+              pz = 0.375f * (m.positions[a * 3u + 2u] + m.positions[b * 3u + 2u]) + 0.125f * (m.positions[ei.opp0 * 3u + 2u] + m.positions[ei.opp1 * 3u + 2u]);
+            } else {
+              px = 0.5f * (m.positions[a * 3u] + m.positions[b * 3u]);
+              py = 0.5f * (m.positions[a * 3u + 1u] + m.positions[b * 3u + 1u]);
+              pz = 0.5f * (m.positions[a * 3u + 2u] + m.positions[b * 3u + 2u]);
+            }
+            sub.positions.push_back(px); sub.positions.push_back(py); sub.positions.push_back(pz);
+            const uint8_t aoa = (a < m.vertex_ao.size()) ? m.vertex_ao[a] : 228u;
+            const uint8_t aob = (b < m.vertex_ao.size()) ? m.vertex_ao[b] : 228u;
+            sub.vertex_ao.push_back(static_cast<uint8_t>((static_cast<int>(aoa) + static_cast<int>(aob)) / 2));
+            return nid;
+          };
+          sub.indices.reserve(nt * 12u);
+          for (size_t t = 0; t < nt; ++t) {
+            const uint32_t v0 = m.indices[t * 3u], v1 = m.indices[t * 3u + 1u], v2 = m.indices[t * 3u + 2u];
+            const uint32_t m01 = get_mid(v0, v1), m12 = get_mid(v1, v2), m20 = get_mid(v2, v0);
+            sub.indices.push_back(v0);  sub.indices.push_back(m01); sub.indices.push_back(m20);
+            sub.indices.push_back(v1);  sub.indices.push_back(m12); sub.indices.push_back(m01);
+            sub.indices.push_back(v2);  sub.indices.push_back(m20); sub.indices.push_back(m12);
+            sub.indices.push_back(m01); sub.indices.push_back(m12); sub.indices.push_back(m20);
+          }
+          // Recompute unit normals, sculpt fine pyramidal facets & repaint crisp hyaline facets!
+          const size_t snv = sub.positions.size() / 3u;
+          sub.normals.assign(snv * 3u, 0.0f);
+          for (size_t t = 0; t + 2 < sub.indices.size(); t += 3u) {
+            const uint32_t a = sub.indices[t], b = sub.indices[t + 1u], c = sub.indices[t + 2u];
+            const float ax = sub.positions[a * 3u], ay = sub.positions[a * 3u + 1u], az = sub.positions[a * 3u + 2u];
+            const float ux = sub.positions[b * 3u] - ax, uy = sub.positions[b * 3u + 1u] - ay, uz = sub.positions[b * 3u + 2u] - az;
+            const float vx = sub.positions[c * 3u] - ax, vy = sub.positions[c * 3u + 1u] - ay, vz = sub.positions[c * 3u + 2u] - az;
+            const float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+            for (uint32_t k : {a, b, c}) {
+              sub.normals[k * 3u] += nx; sub.normals[k * 3u + 1u] += ny; sub.normals[k * 3u + 2u] += nz;
+            }
+          }
+          for (size_t i = 0; i < snv; ++i) {
+            const float l = std::sqrt(sub.normals[i * 3u] * sub.normals[i * 3u] +
+                                      sub.normals[i * 3u + 1u] * sub.normals[i * 3u + 1u] +
+                                      sub.normals[i * 3u + 2u] * sub.normals[i * 3u + 2u]);
+            if (l > 1e-8f) {
+              sub.normals[i * 3u] /= l; sub.normals[i * 3u + 1u] /= l; sub.normals[i * 3u + 2u] /= l;
+            }
+          }
+          sculpt_ct_bony_landmarks_and_entheses(sub, genome);
+          paint_ct_articular_cartilage(sub, genome);
+          m = std::move(sub);
+        }
+      }
       break;
     }
     case BoneIsolationTarget::FemurRight: {

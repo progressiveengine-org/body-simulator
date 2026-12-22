@@ -159,19 +159,42 @@ bs::anatomy::BoneIsolationTarget parse_target(const std::string& s) {
   if (s == "FullSkeleton206") return T::FullSkeleton206;
   if (s == "CraniumMandible") return T::CraniumMandible;
   if (s == "Mandible") return T::Mandible;
+  if (s == "Hyoid") return T::Hyoid;
+  if (s == "PubicBoneRight") return T::PubicBoneRight;
+  if (s == "IliumRight") return T::IliumRight;
+  if (s == "IschiumRight") return T::IschiumRight;
+  if (s == "PelvisSacrum") return T::PelvisSacrum;
+  if (s == "SacrumCoccyx") return T::SacrumCoccyx;
+  if (s == "Coccyx") return T::Coccyx;
+  if (s == "AtlasC1") return T::AtlasC1;
+  if (s == "AxisC2") return T::AxisC2;
+  if (s == "CervicalSpineC1C7") return T::CervicalSpineC1C7;
+  if (s == "ThoracicSpineT1T12") return T::ThoracicSpineT1T12;
+  if (s == "LumbarVertebraL4") return T::LumbarVertebraL4;
+  if (s == "VertebraL4Internal") return T::VertebraL4Internal;
+  if (s == "Sternum") return T::Sternum;
+  if (s == "ThoracicCage") return T::ThoracicCage;
+  if (s == "ScapulaRight") return T::ScapulaRight;
+  if (s == "ClavicleRight") return T::ClavicleRight;
+  if (s == "HumerusRight") return T::HumerusRight;
+  if (s == "RadiusRight") return T::RadiusRight;
+  if (s == "UlnaRight") return T::UlnaRight;
+  if (s == "ForearmRight") return T::ForearmRight;
+  if (s == "HandRight27") return T::HandRight27;
+  if (s == "TriquetrumRight") return T::TriquetrumRight;
   if (s == "FemurRight") return T::FemurRight;
   if (s == "FemurProximalTrabecular") return T::FemurProximalTrabecular;
+  if (s == "FemurRightOsteosarcoma") return T::FemurRightOsteosarcoma;
   if (s == "KneeJointRight") return T::KneeJointRight;
   if (s == "PatellaRight") return T::PatellaRight;
   if (s == "TibiaRight") return T::TibiaRight;
   if (s == "FibulaRight") return T::FibulaRight;
   if (s == "LowerLegRight") return T::LowerLegRight;
-  if (s == "HumerusRight") return T::HumerusRight;
-  if (s == "PelvisSacrum") return T::PelvisSacrum;
-  if (s == "ThoracicCage") return T::ThoracicCage;
+  if (s == "FootRight26") return T::FootRight26;
   if (s == "MolarCariesSpecimen") return T::MolarCariesSpecimen;
   if (s == "TemporalPetrousMicroRight") return T::TemporalPetrousMicroRight;
   if (s == "CranialBaseCanals") return T::CranialBaseCanals;
+  if (s == "AuditoryOssiclesRight") return T::AuditoryOssiclesRight;
   return T::CraniumMandible;
 }
 
@@ -187,13 +210,19 @@ int main(int argc, char** argv) {
   bool is_male = false;
   int preset_idx = 0;
   float yaw_deg = 22.0f, pitch_deg = 6.0f, dist = 2.25f, light_yaw_deg = 0.0f;
-  float fov_deg = 36.0f, cam_y_off = 0.0f, sbs_gap_m = 0.045f;
+  float fov_deg = 36.0f, cam_y_off = 0.0f, cam_x_off = 0.0f, cam_z_off = 0.0f, sbs_gap_m = 0.045f;
   bool show_grid = true;
   bool side_by_side = false;
+  bool xray_mode = false;
+  bool ortho_mode = false;
+  float xray_kvp = 75.0f;
+  float xray_dose = 1.0f;
 
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
     if (k == "--side-by-side") { side_by_side = true; continue; }
+    if (k == "--xray") { xray_mode = true; continue; }
+    if (k == "--ortho") { ortho_mode = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target") target_name = v;
@@ -213,7 +242,11 @@ int main(int argc, char** argv) {
     else if (k == "--pitch") pitch_deg = std::strtof(v.c_str(), nullptr);
     else if (k == "--dist") dist = std::strtof(v.c_str(), nullptr);
     else if (k == "--fov") fov_deg = std::clamp(std::strtof(v.c_str(), nullptr), 18.0f, 65.0f);
+    else if (k == "--cam-x") cam_x_off = std::strtof(v.c_str(), nullptr);
     else if (k == "--cam-y") cam_y_off = std::strtof(v.c_str(), nullptr);
+    else if (k == "--cam-z") cam_z_off = std::strtof(v.c_str(), nullptr);
+    else if (k == "--kvp") xray_kvp = std::clamp(std::strtof(v.c_str(), nullptr), 35.0f, 140.0f);
+    else if (k == "--dose") xray_dose = std::clamp(std::strtof(v.c_str(), nullptr), 0.1f, 8.0f);
     else if (k == "--gap") sbs_gap_m = std::strtof(v.c_str(), nullptr);
     else if (k == "--light-yaw") light_yaw_deg = std::strtof(v.c_str(), nullptr);
     else if (k == "--grid") show_grid = (v != "0" && v != "false");
@@ -384,6 +417,8 @@ int main(int argc, char** argv) {
   const GLuint p_bext   = compile_prog(sh.quad_vs, sh.bloom_extract_fs, "bloom_ext");
   const GLuint p_bblur  = compile_prog(sh.quad_vs, sh.bloom_blur_fs, "bloom_blur");
   const GLuint p_post   = compile_prog(sh.quad_vs, sh.post_fs, "post");
+  const GLuint p_xacc   = xray_mode ? compile_prog(sh.xray_acc_vs, sh.xray_acc_fs, "xray_acc") : 0u;
+  const GLuint p_xpost  = xray_mode ? compile_prog(sh.quad_vs, sh.xray_post_fs, "xray_post") : 0u;
 
   // Upload mesh VAO + floor quad + empty fullscreen VAO
   GLuint mesh_vao = 0, quad_vao = 0, floor_vao = 0;
@@ -479,11 +514,17 @@ int main(int argc, char** argv) {
   const Mat4 model = mat4_scale_trans(scale_s, -ctr[0] * scale_s, -ctr[1] * scale_s, -ctr[2] * scale_s);
 
   const float yaw = yaw_deg * kDeg2Rad, pitch = pitch_deg * kDeg2Rad;
-  const std::array<float, 3> target_pt{0.0f, cam_y_off, 0.0f};
-  const std::array<float, 3> cam_pos{std::cos(pitch) * std::sin(yaw) * dist, cam_y_off + std::sin(pitch) * dist, std::cos(pitch) * std::cos(yaw) * dist};
+  const std::array<float, 3> target_pt{cam_x_off, cam_y_off, cam_z_off};
+  const std::array<float, 3> cam_pos{
+      cam_x_off + std::cos(pitch) * std::sin(yaw) * dist,
+      cam_y_off + std::sin(pitch) * dist,
+      cam_z_off + std::cos(pitch) * std::cos(yaw) * dist,
+  };
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
   const Mat4 view = mat4_look_at(cam_pos, target_pt, {0, 1, 0});
-  const Mat4 proj = mat4_persp(fov_deg * kDeg2Rad, aspect, 0.02f, 50.0f);
+  const Mat4 proj = ortho_mode
+      ? mat4_ortho(dist * std::tan(fov_deg * 0.5f * kDeg2Rad), aspect, 0.02f, 50.0f)
+      : mat4_persp(fov_deg * kDeg2Rad, aspect, 0.02f, 50.0f);
   const Mat4 mvp = mat4_mul(proj, view);
   const Mat4 inv_proj = mat4_invert(proj);
 
@@ -494,6 +535,42 @@ int main(int argc, char** argv) {
   const float age_morph = static_cast<float>((age_years - 28.0) / (82.0 - 28.0));
   const float floor_y = (bmin[1] - ctr[1]) * scale_s - 0.002f;
 
+  if (xray_mode) {
+    // 2-PASS PHYSICALLY-BASED BEER-LAMBERT X-RAY RADIOGRAPH PIPELINE:
+    glBindFramebuffer(GL_FRAMEBUFFER, sc_fbo);
+    const GLenum single_buf = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &single_buf);
+    glViewport(0, 0, width, height);
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glUseProgram(p_xacc);
+    glUniformMatrix4fv(glGetUniformLocation(p_xacc, "uMvp"), 1, GL_FALSE, mvp.data());
+    glUniformMatrix4fv(glGetUniformLocation(p_xacc, "uModel"), 1, GL_FALSE, model.data());
+    glUniformMatrix4fv(glGetUniformLocation(p_xacc, "uView"), 1, GL_FALSE, view.data());
+    glUniform1f(glGetUniformLocation(p_xacc, "uAgeMorph"), age_morph);
+    glUniform1f(glGetUniformLocation(p_xacc, "uInvModelScale"), 1.0f / std::max(scale_s, 1e-4f));
+    glBindVertexArray(mesh_vao);
+    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs.size()), GL_UNSIGNED_INT, nullptr);
+    glDisable(GL_BLEND);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, out_fbo);
+    glViewport(0, 0, width, height);
+    glUseProgram(p_xpost);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sc_col);
+    glUniform1i(glGetUniformLocation(p_xpost, "uAccTex"), 0);
+    glUniform2f(glGetUniformLocation(p_xpost, "uInvRes"), 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height));
+    glUniform1f(glGetUniformLocation(p_xpost, "uKvp"), xray_kvp);
+    glUniform1f(glGetUniformLocation(p_xpost, "uDose"), xray_dose);
+    const float scale_comp = std::clamp(std::pow(0.45f / std::max(max_dim, 0.015f), 0.30f), 0.68f, 2.60f);
+    glUniform1f(glGetUniformLocation(p_xpost, "uScaleComp"), scale_comp);
+    glBindVertexArray(quad_vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+  } else {
   // PASS 1: 2048x2048 Shadow Map
   glBindFramebuffer(GL_FRAMEBUFFER, sh_fbo);
   glViewport(0, 0, sh_size, sh_size);
@@ -630,6 +707,7 @@ int main(int argc, char** argv) {
   glUniform1f(glGetUniformLocation(p_post, "uBloomStrength"), 0.22f);
   glUniform1i(glGetUniformLocation(p_post, "uLightPreset"), preset_idx);
   glDrawArrays(GL_TRIANGLES, 0, 3);
+  }  // end studio PBR vs Beer-Lambert X-Ray
 
   glFinish();
   std::vector<uint8_t> rgba(static_cast<size_t>(width) * static_cast<size_t>(height) * 4u);
@@ -644,8 +722,9 @@ int main(int argc, char** argv) {
   ofs.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
   ofs.close();
 
-  std::printf("[bs_studio_render] Rendered %s (%zu tris, %dx%d, HDR=%d, preset=%d) -> %s (%.1f KiB)\n",
-              target_name.c_str(), idxs.size() / 3u, width, height, hdr_ok ? 1 : 0, preset_idx,
+  std::printf("[bs_studio_render] Rendered %s (%zu tris, %dx%d, HDR=%d, mode=%s) -> %s (%.1f KiB)\n",
+              target_name.c_str(), idxs.size() / 3u, width, height, hdr_ok ? 1 : 0,
+              xray_mode ? "xray" : "pbr",
               out_png.c_str(), static_cast<double>(png.size()) / 1024.0);
 
   eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

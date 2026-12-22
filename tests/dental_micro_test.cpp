@@ -157,11 +157,16 @@ int main() {
     const auto full_ct = ssm.evaluate_full_skeleton(g, df, true, 0.006f);
     const auto rig = bs::anatomy::extract_ct_skeleton_rig(full_ct);
 
-    // 6a. Overhead arm raise (-160 deg) trying to slice straight through the skull must deflect off Cranium!
+    // 6a. Overhead arm raise (-168 deg) angled sharply INWARD (28 deg) straight into the skull must deflect off Cranium!
     std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> e_head{};
-    e_head[8] = {-155.0f, 0.0f,  10.0f};  // Left arm raised overhead & angled INWARD (+Z pushes raised arm toward skull!)
-    e_head[9] = {-155.0f, 0.0f, -10.0f};  // Right arm raised overhead & angled INWARD toward skull!
+    e_head[8] = {-168.0f, 0.0f,  28.0f};  // Left arm raised overhead & angled sharply INWARD into skull!
+    e_head[9] = {-168.0f, 0.0f, -28.0f};  // Right arm raised overhead & angled sharply INWARD into skull!
     const auto col_head = bs::anatomy::resolve_rig_self_collisions(rig, e_head);
+    if (!(col_head.deflected_off_cranium && col_head.min_clearance_mm > -3.0f)) {
+      std::fprintf(stderr, "  DEBUG col_head: deflected=%d contacts=%u min_clr=%.2f mm e8=(%.1f,%.1f,%.1f) e9=(%.1f,%.1f,%.1f)\n",
+                   col_head.deflected_off_cranium ? 1 : 0, col_head.contacts_resolved, col_head.min_clearance_mm,
+                   e_head[8][0], e_head[8][1], e_head[8][2], e_head[9][0], e_head[9][1], e_head[9][2]);
+    }
     check(col_head.deflected_off_cranium && col_head.min_clearance_mm > -3.0f,
           "Raising arms into skull must automatically deflect shoulder cleanly around Cranium with zero clip");
 

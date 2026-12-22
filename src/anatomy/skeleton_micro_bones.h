@@ -109,4 +109,13 @@ void append_sacral_micro_neurovascular(ProceduralSkeleton& skel, const BodyGenom
 /// to `Foramen mentale`) cleanly onto an isolated `Mandible` skeleton.
 void append_mandible_inferior_alveolar_canals(ProceduralSkeleton& skel, const BodyGenome& genome);
 
+/// Builds a hemisected L4 lumbar vertebra cutaway specimen (`VertebraL4Internal`, `morph=1` via
+/// canonical `mask_ref_l4`) exposing dense vertical compressive & horizontal tensile cancellous
+/// trabecular struts (age/osteoporosis modulated), red spongiosa marrow core, Y-shaped
+/// `Canalis basivertebralis` venous plexus, concentric lamellar intervertebral disc with central
+/// `Nucleus pulposus`, and open vertebral canal with cauda equina & exiting L4 nerve roots.
+[[nodiscard]] ProceduralSkeleton build_vertebra_l4_internal(
+    const ProceduralBoneMesh* ct_l4, const BodyGenome& genome,
+    const ProceduralBoneMesh* mask_ref_l4 = nullptr);
+
 }  // namespace bs::anatomy

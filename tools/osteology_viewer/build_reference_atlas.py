@@ -239,6 +239,13 @@ def build_atlas() -> dict:
               "Thoracic_vertebrae", "Thoracic vertebrae", ["Thoracic kyphosis", "Costovertebral articulations", "Steep downward-overlapping spinous processes", "Zygapophyseal facets"], P_SPINE),
         entry("lumbar_l1_l5", "Lumbar vertebrae L1-L5 (L4 isolated hero)", "Vertebrae lumbales I-V", "FMA:13076", "Axial", "Spine", 5, "LumbarVertebraL4",
               "Lumbar_vertebrae", "Lumbar vertebra", ["Waisted flat-endplate bodies", "CT-calibrated pedicles", "Laminae & broad spinous processes", "Open lordotic lumbar canal"], P_SPINE),
+        entry("vertebra_l4_internal", "Lumbar Vertebra L4 (Internal Trabeculae & Disc Cutaway)", "Vertebra lumbalis IV (Sectio)", "FMA:13076", "Axial", "Spine", 0, "VertebraL4Internal",
+              "Lumbar_vertebrae", "Lumbar vertebra cross-section", [
+                  "Hemisected cortical shell exposing internal spongiosa architecture (morph=1)",
+                  "Wolff's law vertical compressive pillars & horizontal tensile cross-struts (age/osteoporosis remodeling)",
+                  "Y-shaped Canalis basivertebralis venous plexus & red hematopoietic marrow core",
+                  "Cutaway concentric Annulus fibrosus lamellae + hydrated Nucleus pulposus core + cauda equina",
+              ], P_SPINE),
 
         # --- THORACIC CAGE (25 bones + 20 hyaline costal cartilages) ---
         entry("sternum", "Sternum (Breastbone)", "Sternum", "FMA:7485", "Axial", "Thorax", 1, "Sternum",
@@ -263,6 +270,12 @@ def build_atlas() -> dict:
               "Ulna", "Ulna", ["Hooked olecranon process", "Trochlear notch", "Coronoid process", "Distal ulnar head & styloid"], P_UPPER_LIMB),
         entry("carpals", "Carpal bones (8 per wrist x2 = 16 bones)", "Ossa carpi", "FMA:23889", "Appendicular", "Hand", 16, "HandRight27",
               "Carpal_bones", "Carpal bones", ["Proximal: Scaphoid, Lunate, Triquetrum, Pisiform", "Distal: Trapezium, Trapezoid, Capitate, Hamate", "Concave palmar carpal tunnel"], P_UPPER_LIMB),
+        entry("triquetrum", "Triquetral / Pyramidal Bone (Isolated Carpal Hero)", "Os triquetrum (Os pyramidale)", "FMA:23721", "Appendicular", "Hand", 0, "TriquetrumRight",
+              "Triquetral_bone", "Triquetral bone", [
+                  "Pyramidal 3-sided proximal-row carpal bone (ulnar apex, radial lunate base)",
+                  "Oval palmar articular facet for the Pisiform bone",
+                  "Helicoidal distolateral articular facet for the Hamate & rough dorsal Crista triquetri",
+              ], P_UPPER_LIMB),
         entry("metacarpals", "Metacarpal bones (5 per hand x2 = 10 bones)", "Ossa metacarpi I-V", "FMA:23914", "Appendicular", "Hand", 10, "HandRight27",
               "Metacarpal_bones", "Metacarpal bones", ["Opposed 1st thumb metacarpal", "2nd-5th waisted shafts with rounded knuckle heads"], P_UPPER_LIMB),
         entry("manual_phalanges", "Manual phalanges (14 per hand x2 = 28 bones)", "Phalanges manus", "FMA:23915", "Appendicular", "Hand", 28, "HandRight27",

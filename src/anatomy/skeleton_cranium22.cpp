@@ -488,16 +488,65 @@ ProceduralBoneMesh extract_ct_head_subset(
     vcls[i] = classify_head_vertex(ux, uy, uz).first;
   }
 
+  // Collect candidate triangles strictly from `mask_ref` -> prune tiny detached shards (< 8% of largest island)
+  // while guaranteeing 100% FIXED TOPOLOGY (`morph=1`) across Female / Male / Ages 18-95!
+  std::vector<size_t> cand_tris;
+  cand_tris.reserve(ct_head.indices.size() / 18u);
+  for (size_t t = 0; t + 2 < ct_head.indices.size(); t += 3u) {
+    const uint32_t i0 = ct_head.indices[t], i1 = ct_head.indices[t + 1u], i2 = ct_head.indices[t + 2u];
+    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+    int hits = (vcls[i0] == want_id) + (vcls[i1] == want_id) + (vcls[i2] == want_id);
+    if (hits >= 2) cand_tris.push_back(t);
+  }
+  const size_t n_cand = cand_tris.size();
+  std::vector<uint8_t> keep_cand(n_cand, 1u);
+  if (n_cand > 64u) {
+    std::unordered_map<uint32_t, std::vector<size_t>> v2t;
+    v2t.reserve(n_cand);
+    for (size_t ci = 0; ci < n_cand; ++ci) {
+      const size_t t = cand_tris[ci];
+      v2t[ct_head.indices[t]].push_back(ci);
+      v2t[ct_head.indices[t + 1u]].push_back(ci);
+      v2t[ct_head.indices[t + 2u]].push_back(ci);
+    }
+    std::vector<int> comp_id(n_cand, -1);
+    std::vector<size_t> comp_sz;
+    std::vector<size_t> q;
+    q.reserve(n_cand);
+    for (size_t ci = 0; ci < n_cand; ++ci) {
+      if (comp_id[ci] >= 0) continue;
+      const int cid = static_cast<int>(comp_sz.size());
+      q.clear();
+      q.push_back(ci);
+      comp_id[ci] = cid;
+      size_t head_q = 0u;
+      while (head_q < q.size()) {
+        const size_t cur = q[head_q++];
+        const size_t t = cand_tris[cur];
+        for (uint32_t v : {ct_head.indices[t], ct_head.indices[t + 1u], ct_head.indices[t + 2u]}) {
+          for (size_t nxt : v2t[v]) {
+            if (comp_id[nxt] < 0) { comp_id[nxt] = cid; q.push_back(nxt); }
+          }
+        }
+      }
+      comp_sz.push_back(q.size());
+    }
+    size_t max_sz = 0u;
+    for (size_t s : comp_sz) max_sz = std::max(max_sz, s);
+    const size_t min_keep = std::max<size_t>(48u, max_sz / 12u);
+    for (size_t ci = 0; ci < n_cand; ++ci) {
+      if (comp_sz[static_cast<size_t>(comp_id[ci])] < min_keep) keep_cand[ci] = 0u;
+    }
+  }
+
   std::unordered_map<uint32_t, uint32_t> remap;
   remap.reserve(nv / 6u);
   const bool has_ao = (ct_head.vertex_ao.size() == nv);
   const bool has_norm = (ct_head.normals.size() == nv * 3u);
-  for (size_t t = 0; t + 2 < ct_head.indices.size(); t += 3u) {
+  for (size_t ci = 0; ci < n_cand; ++ci) {
+    if (!keep_cand[ci]) continue;
+    const size_t t = cand_tris[ci];
     const uint32_t i0 = ct_head.indices[t], i1 = ct_head.indices[t + 1u], i2 = ct_head.indices[t + 2u];
-    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
-    // Assign triangle to majority bone (or exact hit on small bones)
-    int hits = (vcls[i0] == want_id) + (vcls[i1] == want_id) + (vcls[i2] == want_id);
-    if (hits < 2) continue;
     for (uint32_t orig : {i0, i1, i2}) {
       auto it = remap.find(orig);
       uint32_t nid = 0u;

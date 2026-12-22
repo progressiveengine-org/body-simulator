@@ -96,6 +96,9 @@ struct StudioShaderSources {
   const char* bloom_extract_fs = nullptr;
   const char* bloom_blur_fs = nullptr;
   const char* post_fs = nullptr;
+  const char* xray_acc_vs = nullptr;
+  const char* xray_acc_fs = nullptr;
+  const char* xray_post_fs = nullptr;
 };
 
 [[nodiscard]] StudioShaderSources studio_gles3_shaders() noexcept;

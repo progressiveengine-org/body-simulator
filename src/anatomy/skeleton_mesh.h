@@ -182,6 +182,8 @@ enum class BoneIsolationTarget : uint32_t {
   MolarCariesSpecimen = 47u,       // High-res multi-layer mandibular 1st molar (FDI 46) with ICDAS 1-6 caries & pulp/roots
   FemurProximalTrabecular = 48u,   // Proximal right femur with Wolff's law trabecular arches, Ward's triangle & nutrient canal
   KneeJointRight = 49u,            // Articulated right knee complex (Femur + Patella + Medial/Lateral Menisci + Tibia + Fibula)
+  TriquetrumRight = 50u,           // Isolated right Os triquetrum (pyramidal/triangular wrist carpal bone, FMA:23721)
+  VertebraL4Internal = 51u,        // Hemisected L4 lumbar vertebra exposing Wolff's-law trabeculae, marrow, basivertebral canal & disc
 };
 
 /// Synthesizes an isolated, origin-centered high-resolution 3D mesh for a single bone or region.

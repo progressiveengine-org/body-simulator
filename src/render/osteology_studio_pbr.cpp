@@ -306,6 +306,24 @@ void main() {
     baseCol = vec3(0.62, 0.048, 0.055); rough = 0.25; sss = 0.48; coat = 0.64; coatRough = 0.11;
   } else if (vMat > 8.5) {
     baseCol = vec3(0.78, 0.54, 0.085); rough = 0.30; sss = 0.46; coat = 0.45; coatRough = 0.15;
+  } else if (vMat > 7.5) {
+    float m = fbm3(vRestPos * 90.0);
+    baseCol = mix(vec3(0.52, 0.46, 0.36), vec3(0.74, 0.66, 0.52), m);
+    rough = 0.64; sss = 0.24; coat = 0.10;
+  } else if (vMat > 6.5) {
+    float m = fbm3(vRestPos * 160.0);
+    baseCol = mix(vec3(0.18, 0.04, 0.03), vec3(0.36, 0.10, 0.07), m);
+    rough = 0.76; sss = 0.18; coat = 0.12;
+  } else if (vMat > 5.5) {
+    float m = fbm3(vRestPos * 140.0);
+    baseCol = mix(vec3(0.68, 0.52, 0.38), vec3(0.86, 0.72, 0.56), m);
+    rough = 0.58; sss = 0.32; coat = 0.16;
+  } else if (vMat > 4.5) {
+    // Rich dark-crimson hematopoietic red marrow & spongy cancellous matrix (EndostealMarrow)
+    float m = fbm3(vRestPos * 260.0);
+    float pore = noise3(vRestPos * 520.0);
+    baseCol = mix(vec3(0.22, 0.038, 0.032), vec3(0.42, 0.095, 0.072), m * 0.68 + pore * 0.32);
+    rough = mix(0.68, 0.46, pore); sss = 0.48; coat = 0.22; coatRough = 0.22; sssTint = vec3(0.88, 0.16, 0.14);
   } else if (vMat > 3.5 && vMat < 4.5) {
     // Anatomical Pubic Symphysis fibrocartilage (Discus interpubicus): warm pearl-ivory crisscrossing collagen fibers -> age synostosis
     float syn = smoothstep(0.18, 0.92, ageOss);
@@ -333,10 +351,10 @@ void main() {
     float fiber = noise3(vec3(lp.x * 110.0, lp.y * 280.0, lp.z * 110.0));
     float microPerich = fbm3(lp * 210.0);
     float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-    vec3 hyalCol = mix(vec3(0.74, 0.82, 0.87), vec3(0.86, 0.90, 0.92), calcN * 0.62 + fiber * 0.38);
+    vec3 hyalCol = mix(vec3(0.76, 0.81, 0.84), vec3(0.87, 0.90, 0.91), calcN * 0.62 + fiber * 0.38);
     baseCol = mix(hyalCol, vec3(0.70, 0.62, 0.48), calcMask);
-    rough = mix(0.38, 0.52, calcMask) + (fiber - 0.5) * 0.05 + (microPerich - 0.5) * 0.04;
-    sss = mix(0.60, 0.34, calcMask); coat = mix(0.24, 0.12, calcMask); coatRough = 0.22;
+    rough = mix(0.45, 0.56, calcMask) + (fiber - 0.5) * 0.05 + (microPerich - 0.5) * 0.04;
+    sss = mix(0.56, 0.34, calcMask); coat = mix(0.15, 0.08, calcMask); coatRough = 0.26;
     sssTint = mix(vec3(0.70, 0.85, 0.94), vec3(0.96, 0.48, 0.22), calcMask);
     // Subtle perichondrial collagen micro-bump (tactile satin perichondrium, never glossy PVC!)
     float pe = 0.0008;
@@ -361,9 +379,11 @@ void main() {
       sssTint = mix(sssTint, vec3(0.96, 0.48, 0.22), ccjW * 0.75);
     }
   } else if (vMat > 0.5 && vMat < 1.5) {
-    float lam = sin(vRestPos.y * 520.0 + noise3(vRestPos * 140.0) * 4.0) * 0.5 + 0.5;
-    baseCol = mix(vec3(0.42, 0.46, 0.49), vec3(0.58, 0.60, 0.61), lam * 0.65);
-    rough = 0.30; sss = 0.54; coat = 0.46; coatRough = 0.16;
+    // Organic concentric fibrocartilage Annulus fibrosus (warm pearlescent pale-ivory lamellar collagen!)
+    float lam = sin(vRestPos.y * 540.0 + noise3(vRestPos * 160.0) * 3.6) * 0.5 + 0.5;
+    float fib = fbm3(vRestPos * 190.0);
+    baseCol = mix(vec3(0.58, 0.60, 0.62), vec3(0.76, 0.77, 0.76), lam * 0.55 + fib * 0.45);
+    rough = 0.40; sss = 0.52; coat = 0.22; coatRough = 0.22; sssTint = vec3(0.82, 0.86, 0.90);
   } else {
     vec3 lp = vRestPos;
     float macroVar = fbm3(lp * 12.0 + vec3(2.4, 5.1, 1.8));
@@ -797,6 +817,188 @@ void main() {
 }
 )GLSL";
 
+// Physically-based 2-Pass Beer-Lambert Digital X-Ray Radiograph Shaders:
+// Pass 1 (Additive RGBA16F): accumulates exact signed geometric volume path length (back - front)
+// weighted by per-tissue Hounsfield Unit linear attenuation + inverse-cosine cortical shell wall thickness!
+// Pass 2 (Clinical DICOM Film Tone-Map): computes transmittance T = exp(-tau * k_kVp), subtle diagnostic
+// unsharp mask for cortical/trabecular crispness, phosphor bone-window curve, and realistic quantum mottle.
+constexpr const char* kXrayAccVs = R"GLSL(#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNorm;
+layout(location=2) in float aMat;
+layout(location=3) in float aAo;
+uniform mat4 uMvp;
+uniform mat4 uModel;
+uniform mat4 uView;
+out vec3 vViewPos;
+out vec3 vViewNorm;
+out vec3 vRestPos;
+out float vMat;
+out float vCartBlend;
+void main() {
+  vRestPos = aPos;
+  if (aMat > 200.5) {
+    vMat = 2.0;
+    vCartBlend = clamp((aMat - 200.0) / 55.0, 0.0, 1.0);
+  } else if (aMat > 100.5) {
+    vMat = 0.0;
+    vCartBlend = clamp((aMat - 100.0) / 100.0, 0.0, 1.0);
+  } else {
+    vMat = aMat;
+    vCartBlend = 0.0;
+  }
+  vec4 wp = uModel * vec4(aPos, 1.0);
+  vec4 vp = uView * wp;
+  vViewPos = vp.xyz;
+  vViewNorm = normalize(mat3(uView) * normalize(aNorm));
+  gl_Position = uMvp * wp;
+}
+)GLSL";
+
+constexpr const char* kXrayAccFs = R"GLSL(#version 300 es
+precision highp float;
+in vec3 vViewPos;
+in vec3 vViewNorm;
+in vec3 vRestPos;
+in float vMat;
+in float vCartBlend;
+uniform float uAgeMorph;
+uniform float uInvModelScale;
+out vec4 fragAcc;
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float noise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x), mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x), mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+    f.z);
+}
+float fbm3(vec3 p) {
+  return noise3(p) * 0.62 + noise3(p * 2.13 + vec3(5.2, 1.7, 3.1)) * 0.38;
+}
+
+void main() {
+  vec3 vDir = normalize(-vViewPos);
+  vec3 nV = normalize(vViewNorm);
+  float ndv = abs(dot(nV, vDir));
+  float ageOss = clamp(uAgeMorph, 0.0, 1.0);
+  float trabTex = fbm3(vRestPos * 160.0);
+
+  // Physically calibrated relative X-ray linear attenuation (bulk trabecular/interior vs cortical shell wall)
+  float muBulk = 0.68;
+  float muCort = 1.00;
+  float wallM  = 0.0024;
+
+  if (vMat > 16.5) {
+    muBulk = 0.55; muCort = 0.72; wallM = 0.0014;
+  } else if (vMat > 15.5) {
+    muBulk = 0.06; muCort = 0.05; wallM = 0.0005;
+  } else if (vMat > 14.5) {
+    muBulk = 0.05; muCort = 0.04; wallM = 0.0004;
+  } else if (vMat > 13.5) {
+    muBulk = 1.18; muCort = 0.88; wallM = 0.0020;
+  } else if (vMat > 12.5) {
+    muBulk = 0.02; muCort = 0.02; wallM = 0.0003;
+  } else if (vMat > 8.5) {
+    muBulk = 0.08; muCort = 0.12; wallM = 0.0006;
+  } else if (vMat > 7.5) {
+    muBulk = 0.88; muCort = 1.12; wallM = 0.0024;
+  } else if (vMat > 6.5) {
+    muBulk = 0.04; muCort = 0.03; wallM = 0.0004;
+  } else if (vMat > 5.5) {
+    muBulk = 0.92; muCort = 1.18; wallM = 0.0028;
+  } else if (vMat > 4.5) {
+    muBulk = 0.06; muCort = 0.05; wallM = 0.0005;
+  } else if (vMat > 3.5) {
+    float syn = smoothstep(0.18, 0.92, ageOss);
+    muBulk = mix(0.08, 0.62, syn); muCort = mix(0.08, 0.72, syn); wallM = 0.0012;
+  } else if (vMat > 2.5) {
+    muBulk = 1.95; muCort = 1.65; wallM = 0.0026;
+  } else if (vMat > 1.5) {
+    float calc = smoothstep(0.32, 0.92, ageOss) * smoothstep(0.28, 0.78, fbm3(vRestPos * 68.0));
+    float ccjBone = smoothstep(0.15, 0.90, vCartBlend);
+    muBulk = mix(mix(0.12, 0.46, calc), 0.64, ccjBone * 0.75);
+    muCort = mix(mix(0.14, 0.56, calc), 0.88, ccjBone * 0.75);
+    wallM  = mix(0.0011, 0.0020, max(calc, ccjBone));
+  } else if (vMat > 0.5) {
+    muBulk = 0.11; muCort = 0.10; wallM = 0.0009;
+  } else {
+    float ageScale = mix(1.0, 0.74, ageOss);
+    muBulk = 0.64 * ageScale * mix(1.0, 0.65, vCartBlend * 0.35);
+    muCort = 1.00 * ageScale * mix(1.0, 0.80, vCartBlend * 0.30);
+    wallM  = mix(0.0024, 0.0018, ageOss);
+  }
+
+  float depthMeters = max(0.0, -vViewPos.z) * uInvModelScale;
+  float signedBulk  = (gl_FrontFacing ? -1.0 : 1.0) * depthMeters * muBulk;
+  float invCos      = 1.0 / clamp(ndv, 0.23, 1.0);
+  float cortPath    = muCort * wallM * pow(invCos, 0.88);
+  float trabSignal  = muCort * wallM * (0.42 + 0.58 * trabTex) * 0.65;
+
+  fragAcc = vec4(signedBulk, cortPath, trabSignal, 1.0);
+}
+)GLSL";
+
+constexpr const char* kXrayPostFs = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uAccTex;
+uniform vec2 uInvRes;
+uniform float uKvp;
+uniform float uDose;
+uniform float uScaleComp;
+out vec4 fragColor;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float evalTau(vec2 uv) {
+  vec4 acc = texture(uAccTex, uv);
+  if (acc.a < 0.5) return 0.0;
+  float bulk = max(0.0, acc.r);
+  float cort = max(0.0, acc.g);
+  float trab = max(0.0, acc.b);
+  float kvpFactor = pow(75.0 / clamp(uKvp, 35.0, 140.0), 1.32);
+  return (bulk * 22.0 + cort * 56.0 + trab * 28.0) * kvpFactor * uDose * uScaleComp;
+}
+
+void main() {
+  float tauC = evalTau(vUv);
+  float tauBlur = 0.25 * (
+      evalTau(vUv + vec2( uInvRes.x * 1.6, 0.0)) +
+      evalTau(vUv + vec2(-uInvRes.x * 1.6, 0.0)) +
+      evalTau(vUv + vec2(0.0,  uInvRes.y * 1.6)) +
+      evalTau(vUv + vec2(0.0, -uInvRes.y * 1.6)));
+  float tau = max(0.0, tauC + 0.30 * (tauC - tauBlur));
+
+  float att = 1.0 - exp(-tau);
+  float film = pow(clamp(att, 0.0, 1.0), 0.90);
+  film = smoothstep(0.0, 1.0, film * 1.03);
+
+  vec3 bgAir   = vec3(0.012, 0.016, 0.022);
+  vec3 midTone = vec3(0.66, 0.75, 0.84);
+  vec3 hiBone  = vec3(0.96, 0.98, 1.00);
+  vec3 col = mix(bgAir, midTone, smoothstep(0.0, 0.56, film));
+  col = mix(col, hiBone, smoothstep(0.42, 0.96, film));
+
+  float mottle = (hash12(gl_FragCoord.xy * 0.73) - 0.5) * (0.010 + 0.010 * film);
+  vec2 vig = vUv - 0.5;
+  float colli = clamp(1.0 - dot(vig, vig) * 0.32, 0.74, 1.0);
+  col = clamp(col * colli + vec3(mottle), 0.0, 1.0);
+  fragColor = vec4(col, 1.0);
+}
+)GLSL";
+
 }  // namespace
 
 float fresnel_f0_from_ior(float ior) noexcept {
@@ -908,6 +1110,7 @@ StudioShaderSources studio_gles3_shaders() noexcept {
   return {
       kShadowVs, kShadowFs, kBoneVs, kBoneFs, kQuadVs, kBgFs,
       kFloorVs, kFloorFs, kSsaoFs, kSsaoBlurFs, kBloomExtractFs, kBloomBlurFs, kPostFs,
+      kXrayAccVs, kXrayAccFs, kXrayPostFs,
   };
 }
 

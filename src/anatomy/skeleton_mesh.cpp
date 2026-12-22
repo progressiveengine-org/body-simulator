@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_micro_bones.h"
 #include "anatomy/skeleton_pathology.h"
 #include "anatomy/skeleton_sdf_math.h"
 #include "anatomy/skeleton_temporal_micro.h"
@@ -751,6 +752,15 @@ ProceduralSkeleton build_isolated_bone(const BodyGenome& genome, BoneIsolationTa
       break;
     case BoneIsolationTarget::CranialBaseCanals:
       skel = build_cranial_base_canals(nullptr, genome, nullptr);
+      break;
+    case BoneIsolationTarget::TriquetrumRight:
+      add_single("FMA:23721", "triquetrum_right", BoneMaterialKind::CorticalBone, hu * 0.96f, 1u,
+                 {L.wrist_r.x - 0.025f * hs, L.wrist_r.y - 0.035f * hs, L.wrist_r.z - 0.025f * hs},
+                 {L.wrist_r.x + 0.035f * hs, L.wrist_r.y + 0.015f * hs, L.wrist_r.z + 0.025f * hs},
+                 std::min(vx, 0.0010f), [&](Vec3 p) { return eval_hand_r_sdf(L, p); });
+      break;
+    case BoneIsolationTarget::VertebraL4Internal:
+      skel = build_vertebra_l4_internal(nullptr, genome, nullptr);
       break;
     default:
       break;

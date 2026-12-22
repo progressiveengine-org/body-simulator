@@ -1098,6 +1098,51 @@
       "notes": ""
     },
     {
+      "bone_id": "vertebra_l4_internal",
+      "name": "Lumbar Vertebra L4 (Internal Trabeculae & Disc Cutaway)",
+      "latin_name": "Vertebra lumbalis IV (Sectio)",
+      "fma_id": "FMA:13076",
+      "division": "Axial",
+      "region": "Spine",
+      "canonical_count": 0,
+      "isolation_mesh_key": "VertebraL4Internal",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Lumbar_vertebrae",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Lumbar%20vertebra%20cross-section%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Hemisected cortical shell exposing internal spongiosa architecture (morph=1)",
+        "Wolff's law vertical compressive pillars & horizontal tensile cross-struts (age/osteoporosis remodeling)",
+        "Y-shaped Canalis basivertebralis venous plexus & red hematopoietic marrow core",
+        "Cutaway concentric Annulus fibrosus lamellae + hydrated Nucleus pulposus core + cauda equina"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13030672",
+          "doi": "10.3390/tomography12030040",
+          "title": "CT morphometry of adult lumbar pedicle widths L1-L5 (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13030672/"
+        },
+        {
+          "pmcid": "PMC13162009",
+          "doi": "10.13107/jocr.2026.v16.i05.7298",
+          "title": "Vertebral pedicle isthmus transverse diameter analysis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13162009/"
+        },
+        {
+          "pmcid": "PMC13782151",
+          "doi": "10.1007/s00256-026-05381-2",
+          "title": "Cervical spine dual-echo Dixon bone marrow fat fraction (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13782151/"
+        },
+        {
+          "pmcid": "PMC13394184",
+          "doi": "10.1113/ep091745",
+          "title": "Spinal unloading stature elongation under buoyancy/microgravity (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13394184/"
+        }
+      ],
+      "notes": ""
+    },
+    {
       "bone_id": "sternum",
       "name": "Sternum (Breastbone)",
       "latin_name": "Sternum",
@@ -1393,6 +1438,38 @@
         "Proximal: Scaphoid, Lunate, Triquetrum, Pisiform",
         "Distal: Trapezium, Trapezoid, Capitate, Hamate",
         "Concave palmar carpal tunnel"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13760022",
+          "doi": "10.7759/cureus.117885",
+          "title": "First carpometacarpal joint and trapezium biomechanics (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13760022/"
+        },
+        {
+          "pmcid": "PMC13864108",
+          "doi": "",
+          "title": "Arthrodesis mechanics of the first carpometacarpal joint (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13864108/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "triquetrum",
+      "name": "Triquetral / Pyramidal Bone (Isolated Carpal Hero)",
+      "latin_name": "Os triquetrum (Os pyramidale)",
+      "fma_id": "FMA:23721",
+      "division": "Appendicular",
+      "region": "Hand",
+      "canonical_count": 0,
+      "isolation_mesh_key": "TriquetrumRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Triquetral_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Triquetral%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Pyramidal 3-sided proximal-row carpal bone (ulnar apex, radial lunate base)",
+        "Oval palmar articular facet for the Pisiform bone",
+        "Helicoidal distolateral articular facet for the Hamate & rough dorsal Crista triquetri"
       ],
       "curated_papers": [
         {
