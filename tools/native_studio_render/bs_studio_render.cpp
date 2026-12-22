@@ -198,6 +198,34 @@ bs::anatomy::BoneIsolationTarget parse_target(const std::string& s) {
   return T::CraniumMandible;
 }
 
+bs::SkeletalPathologyKind parse_pathology(const std::string& s) {
+  using P = bs::SkeletalPathologyKind;
+  if (s == "osteosarcoma_femur") return P::OsteosarcomaDistalFemur;
+  if (s == "osteosarcoma_tibia") return P::OsteosarcomaProximalTibia;
+  if (s == "myeloma") return P::MultipleMyelomaLytic;
+  if (s == "osteoporosis") return P::OsteoporosisSevere;
+  if (s == "scoliosis") return P::AdultScoliosis;
+  if (s == "ankylosing" || s == "bamboo") return P::AnkylosingSpondylitis;
+  if (s == "osteoarthritis" || s == "oa") return P::OsteoarthritisHipKnee;
+  if (s == "pagets") return P::PagetsDiseaseTibia;
+  if (s == "caries") return P::DentalCaries;
+  if (s == "ewing") return P::EwingSarcomaDiaphysis;
+  if (s == "osteochondroma") return P::OsteochondromaExostosis;
+  if (s == "osteoma") return P::CranialOsteoma;
+  if (s == "chondrosarcoma") return P::ChondrosarcomaPelvis;
+  if (s == "plaque_calculus" || s == "tartar") return P::DentalPlaqueAndCalculus;
+  if (s == "hypoplasia" || s == "fluorosis") return P::EnamelHypoplasiaFluorosis;
+  if (s == "cervical_rib") return P::CervicalRibC7;
+  if (s == "pectus_excavatum") return P::PectusExcavatum;
+  if (s == "pectus_carinatum") return P::PectusCarinatum;
+  if (s == "sacralization_l5" || s == "bertolotti") return P::LumbosacralTransitionalL5;
+  if (s == "polydactyly") return P::PolydactylyHand;
+  if (s == "radial_hypoplasia") return P::RadialLongitudinalHypoplasia;
+  if (s == "hip_dysplasia" || s == "ddh") return P::DevelopmentalHipDysplasia;
+  if (s == "hallux_valgus" || s == "bunion") return P::HalluxValgusDeformity;
+  return P::Healthy;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -217,18 +245,32 @@ int main(int argc, char** argv) {
   bool ortho_mode = false;
   float xray_kvp = 75.0f;
   float xray_dose = 1.0f;
+  bs::SkeletalPathologyKind patho_kind = bs::SkeletalPathologyKind::Healthy;
+  double patho_sev = 0.85;
+  double patho_cobb = 38.0;
+  bool patho_bilateral = false;
+  uint8_t patho_fdi = 46u;
+  std::vector<bs::SkeletalPathologyKind> extra_pathos;
 
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
     if (k == "--side-by-side") { side_by_side = true; continue; }
     if (k == "--xray") { xray_mode = true; continue; }
     if (k == "--ortho") { ortho_mode = true; continue; }
+    if (k == "--bilateral") { patho_bilateral = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target") target_name = v;
     else if (k == "--out") out_png = v;
     else if (k == "--hide") hide_part = v;
     else if (k == "--ssm") ssm_path = v;
+    else if (k == "--pathology") patho_kind = parse_pathology(v);
+    else if (k == "--add-pathology") {
+      const auto ep = parse_pathology(v);
+      if (ep != bs::SkeletalPathologyKind::Healthy) extra_pathos.push_back(ep);
+    } else if (k == "--severity") patho_sev = std::clamp(std::atof(v.c_str()), 0.0, 1.0);
+    else if (k == "--cobb") patho_cobb = std::clamp(std::atof(v.c_str()), 0.0, 65.0);
+    else if (k == "--fdi") patho_fdi = static_cast<uint8_t>(std::clamp(std::atoi(v.c_str()), 11, 48));
     else if (k == "--width") width = std::clamp(std::atoi(v.c_str()), 128, 7680);
     else if (k == "--height") height = std::clamp(std::atoi(v.c_str()), 128, 4320);
     else if (k == "--age") age_years = std::clamp(std::atof(v.c_str()), 18.0, 95.0);
@@ -263,6 +305,22 @@ int main(int argc, char** argv) {
     g.sex = male_flag ? bs::BiologicalSex::Male : bs::BiologicalSex::Female;
     g.age_years = age_y;
     g.height_m = h_m;
+    if (patho_kind != bs::SkeletalPathologyKind::Healthy) {
+      g.skeletal_pathology.kind = patho_kind;
+      g.skeletal_pathology.severity_01 = patho_sev;
+      g.skeletal_pathology.cobb_angle_deg = patho_cobb;
+      g.skeletal_pathology.bilateral = patho_bilateral;
+      g.skeletal_pathology.caries_fdi_tooth = patho_fdi;
+    }
+    for (auto ep : extra_pathos) {
+      bs::SkeletalPathologySpec lay{};
+      lay.kind = ep;
+      lay.severity_01 = patho_sev;
+      lay.cobb_angle_deg = patho_cobb;
+      lay.bilateral = patho_bilateral;
+      lay.caries_fdi_tooth = patho_fdi;
+      (void)bs::add_pathology_layer(g, lay);
+    }
     const auto d = bs::anatomy::derive_dimorphism_profile(g);
     return has_ssm ? ssm.evaluate_region(target, g, d, true, 0.0f)
                    : bs::anatomy::build_isolated_bone(g, target, 1.4f);

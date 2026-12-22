@@ -76,6 +76,41 @@ FootwearPreset resolve_effective_footwear(const BodyGenome& genome, bool is_left
   return is_left_foot ? genome.garment_style.footwear_left : genome.garment_style.footwear_right;
 }
 
+bool add_pathology_layer(BodyGenome& genome, const SkeletalPathologySpec& layer) noexcept {
+  if (genome.pathology_layer_count >= static_cast<uint8_t>(kMaxPathologyLayers)) return false;
+  genome.pathology_layers[genome.pathology_layer_count++] = layer;
+  return true;
+}
+
+std::string_view validate_pathology_spec(const SkeletalPathologySpec& sp) noexcept {
+  if (!std::isfinite(sp.severity_01) || sp.severity_01 < 0.0 || sp.severity_01 > 1.0) {
+    return "Rejected: skeletal_pathology.severity_01 must lie within [0.0, 1.0].";
+  }
+  if (!std::isfinite(sp.cobb_angle_deg) || sp.cobb_angle_deg < 0.0 || sp.cobb_angle_deg > 65.0) {
+    return "Rejected: skeletal_pathology.cobb_angle_deg must lie within [0.0, 65.0] deg.";
+  }
+  if (sp.caries_icdas_stage > 6u) {
+    return "Rejected: skeletal_pathology.caries_icdas_stage must lie within [0, 6] (ICDAS II scale).";
+  }
+  if (sp.calculus_grade_0to3 > 3u) {
+    return "Rejected: skeletal_pathology.calculus_grade_0to3 must lie within [0, 3] (Greene-Vermillion CI-S).";
+  }
+  if (!std::isfinite(sp.plaque_index_01) || sp.plaque_index_01 < 0.0 || sp.plaque_index_01 > 1.0) {
+    return "Rejected: skeletal_pathology.plaque_index_01 must lie within [0.0, 1.0].";
+  }
+  if (!std::isfinite(sp.periodontal_bone_loss_01) ||
+      sp.periodontal_bone_loss_01 < 0.0 || sp.periodontal_bone_loss_01 > 1.0) {
+    return "Rejected: skeletal_pathology.periodontal_bone_loss_01 must lie within [0.0, 1.0].";
+  }
+  const uint8_t fdi = sp.caries_fdi_tooth;
+  const uint8_t quad = static_cast<uint8_t>(fdi / 10u);
+  const uint8_t pos = static_cast<uint8_t>(fdi % 10u);
+  if (quad < 1u || quad > 4u || pos < 1u || pos > 8u) {
+    return "Rejected: skeletal_pathology.caries_fdi_tooth must be a valid adult permanent FDI tooth (11-18, 21-28, 31-38, 41-48).";
+  }
+  return {};
+}
+
 std::string_view validate_body_genome(const BodyGenome& g) noexcept {
   const AdultBodyConstraints base{
       .age_years = g.age_years,
@@ -136,23 +171,15 @@ std::string_view validate_body_genome(const BodyGenome& g) noexcept {
       g.garment_style.toe_box_width_factor < 0.6 || g.garment_style.toe_box_width_factor > 1.5) {
     return "Rejected: toe_box_width_factor must lie within [0.6, 1.5].";
   }
-  if (!std::isfinite(g.skeletal_pathology.severity_01) ||
-      g.skeletal_pathology.severity_01 < 0.0 || g.skeletal_pathology.severity_01 > 1.0) {
-    return "Rejected: skeletal_pathology.severity_01 must lie within [0.0, 1.0].";
+  if (const auto err = validate_pathology_spec(g.skeletal_pathology); !err.empty()) {
+    return err;
   }
-  if (!std::isfinite(g.skeletal_pathology.cobb_angle_deg) ||
-      g.skeletal_pathology.cobb_angle_deg < 0.0 || g.skeletal_pathology.cobb_angle_deg > 65.0) {
-    return "Rejected: skeletal_pathology.cobb_angle_deg must lie within [0.0, 65.0] deg.";
+  if (g.pathology_layer_count > static_cast<uint8_t>(kMaxPathologyLayers)) {
+    return "Rejected: pathology_layer_count exceeds kMaxPathologyLayers (8).";
   }
-  if (g.skeletal_pathology.caries_icdas_stage > 6u) {
-    return "Rejected: skeletal_pathology.caries_icdas_stage must lie within [0, 6] (ICDAS II scale).";
-  }
-  {
-    const uint8_t fdi = g.skeletal_pathology.caries_fdi_tooth;
-    const uint8_t quad = static_cast<uint8_t>(fdi / 10u);
-    const uint8_t pos = static_cast<uint8_t>(fdi % 10u);
-    if (quad < 1u || quad > 4u || pos < 1u || pos > 8u) {
-      return "Rejected: skeletal_pathology.caries_fdi_tooth must be a valid adult permanent FDI tooth (11-18, 21-28, 31-38, 41-48).";
+  for (uint8_t i = 0u; i < g.pathology_layer_count; ++i) {
+    if (const auto err = validate_pathology_spec(g.pathology_layers[i]); !err.empty()) {
+      return err;
     }
   }
   if (!std::isfinite(g.temporal_micro.mastoid_air_cell_volume_cm3) ||

@@ -51,7 +51,7 @@ void main() {
   } else if (aMat >= 99.5) {
     vMat = 0.0;
     vCartBlend = clamp((aMat - 100.0) * 0.01, 0.0, 1.0);
-  } else if (aMat > 17.5) {
+  } else if (aMat > 17.5 && aMat < 18.5) {
     vMat = 0.0;
     vCartBlend = 1.0;
   } else {
@@ -282,7 +282,18 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.24, 1.0);
 
-  if (vMat > 16.5) {
+  if (vMat > 19.5) {
+    // Mineralized supragingival/subgingival Dental Calculus (Tartar): chalky ochre-amber/brownish granular crust
+    float m = fbm3(vRestPos * 310.0);
+    float gran = noise3(vRestPos * 680.0);
+    baseCol = mix(vec3(0.46, 0.34, 0.14), vec3(0.76, 0.65, 0.34), m * 0.72 + gran * 0.28);
+    rough = mix(0.64, 0.84, gran); sss = 0.14; coat = 0.06; coatRough = 0.36; sssTint = vec3(0.78, 0.56, 0.22);
+  } else if (vMat > 18.5) {
+    // Soft bacterial Dental Plaque biofilm: matte creamy-yellow mucopolysaccharide pellicle
+    float m = fbm3(vRestPos * 260.0);
+    baseCol = mix(vec3(0.80, 0.75, 0.44), vec3(0.92, 0.88, 0.62), m);
+    rough = 0.76; sss = 0.36; coat = 0.14; coatRough = 0.28; sssTint = vec3(0.96, 0.86, 0.48);
+  } else if (vMat > 16.5) {
     float m = fbm3(vRestPos * 120.0);
     baseCol = mix(vec3(0.56, 0.43, 0.25), vec3(0.79, 0.69, 0.50), m);
     rough = mix(0.56, 0.38, m); sss = 0.42; coat = 0.20;
@@ -916,7 +927,13 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 16.5) {
+  if (vMat > 19.5) {
+    // Mineralized Dental Calculus (~960 HU): visibly radiopaque tartar spurs along gingival/interproximal necks!
+    muBulk = 0.42; muCort = 0.86; wallM = 0.0014;
+  } else if (vMat > 18.5) {
+    // Soft Dental Plaque biofilm (~18 HU): radiolucent organic film
+    muBulk = 0.02; muCort = 0.02; wallM = 0.0002;
+  } else if (vMat > 16.5) {
     // Open-cell load-bearing trabecular bone struts (Substantia spongiosa): crisp delicate arches without blowout
     muBulk = 0.20; muCort = 0.46; wallM = 0.0010;
   } else if (vMat > 15.5) {
@@ -1146,6 +1163,10 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"trabecular_arch", {0.68f, 0.56f, 0.38f}, {0.94f, 0.56f, 0.28f}, 0.44f, 1.50f, fresnel_f0_from_ior(1.50f), 0.20f, 0.20f, 0.42f, 780.0f};
     case K::ArticularCartilage:
       return {"articular_cartilage", {0.76f, 0.81f, 0.84f}, {0.76f, 0.88f, 0.95f}, 0.13f, 1.41f, fresnel_f0_from_ior(1.41f), 0.88f, 0.06f, 0.68f, 95.0f};
+    case K::DentalPlaque:
+      return {"dental_plaque", {0.86f, 0.81f, 0.52f}, {0.96f, 0.86f, 0.48f}, 0.76f, 1.37f, fresnel_f0_from_ior(1.37f), 0.14f, 0.28f, 0.36f, 18.0f};
+    case K::DentalCalculus:
+      return {"dental_calculus", {0.62f, 0.50f, 0.24f}, {0.78f, 0.56f, 0.22f}, 0.74f, 1.50f, fresnel_f0_from_ior(1.50f), 0.06f, 0.36f, 0.14f, 960.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

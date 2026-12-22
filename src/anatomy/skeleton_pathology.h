@@ -34,10 +34,50 @@
 
 namespace bs::anatomy {
 
-/// Quantitative mechanical, radiological, and clinical impact of an active skeletal pathology.
+/// Anatomical target region categories for intelligent site-plausibility validation.
+enum class AnatomicalSiteId : uint8_t {
+  CraniumVault = 0,
+  JawAlveolarArch = 1,
+  DentalEnamelCrowns = 2,
+  DentalGingivalCervical = 3,
+  CervicalSpineC7 = 4,
+  ThoracicLumbarSpine = 5,
+  SternumCostalArch = 6,
+  PelvisAcetabulum = 7,
+  FemurMetaphysis = 8,
+  FemurDiaphysis = 9,
+  TibiaMetaphysis = 10,
+  RadiusUlnaForearm = 11,
+  HandDigits = 12,
+  FootHalluxRay = 13,
+};
+
+/// Clinical anatomical plausibility rating for applying a pathology or anomaly to a target region.
+enum class PathologyPlausibilityTier : uint8_t {
+  ClassicPrimary = 0,         // High predilection / hallmark anatomical site
+  KnownSecondary = 1,         // Recognized secondary clinical site
+  RarePossible = 2,           // Biologically possible but uncommon (<3%)
+  AnatomicallyImpossible = 3, // Structurally or embryologically impossible at this site
+};
+
+struct SitePlausibilityReport {
+  SkeletalPathologyKind kind = SkeletalPathologyKind::Healthy;
+  AnatomicalSiteId site = AnatomicalSiteId::FemurMetaphysis;
+  PathologyPlausibilityTier tier = PathologyPlausibilityTier::ClassicPrimary;
+  double relative_site_probability_pct = 0.0;  // 0.0..100.0%
+  std::string_view rationale = "";
+  std::string_view preferred_sites = "";
+};
+
+/// Evaluates whether applying `kind` at `site` is anatomically classic, secondary, rare, or impossible.
+[[nodiscard]] SitePlausibilityReport evaluate_pathology_site_plausibility(
+    SkeletalPathologyKind kind, AnatomicalSiteId site) noexcept;
+
+/// Quantitative mechanical, radiological, and clinical impact of active skeletal pathology/anomaly stack.
 struct PathologyBiomechImpact {
   SkeletalPathologyKind kind = SkeletalPathologyKind::Healthy;
   double effective_severity_01 = 0.0;
+  uint32_t active_layer_count = 0u;
 
   // Multipliers applied directly to RNEA fracture limits & joint ROM (1.0 = healthy baseline)
   double l5_s1_strength_factor = 1.0;
@@ -49,10 +89,15 @@ struct PathologyBiomechImpact {
   double bite_force_factor = 1.0;
   double mean_cortical_hu = 1350.0;
 
-  // Clinical scoring & epidemiology
+  // Clinical scoring, dental biofilm/tartar indices, congenital metrics & epidemiology
   double bmd_t_score = 0.2;                     // WHO Dual-Energy X-ray Absorptiometry (DXA) T-score
   int mirels_score = 0;                         // 0 (non-neoplastic) or 4..12 (>=9 = high pathologic fracture risk)
   int icdas_stage = 0;                          // 0 (healthy dentition) or 1..6 (ICDAS II adult dental caries stage)
+  double dental_plaque_index_01 = 0.0;          // [0..1] Silness-Loe supragingival plaque biofilm coverage
+  int dental_calculus_grade = 0;                // 0..3 Greene-Vermillion CI-S tartar grade
+  double periodontal_bone_loss_mm = 0.0;        // 0..6.5 mm horizontal alveolar bone loss
+  double haller_index = 2.5;                    // Normal ~2.5; Pectus Excavatum >= 3.25
+  double hallux_valgus_deg = 9.0;               // Normal <= 15 deg; Hallux Valgus 20..44 deg
   double annual_incidence_per_million = 0.0;    // Age/sex-adjusted adult annual incidence per 1,000,000
   double adult_prevalence_pct = 0.0;            // Estimated point prevalence (% of living adults in matching cohort)
   bool affects_right_femur = false;
@@ -60,6 +105,7 @@ struct PathologyBiomechImpact {
   bool affects_spine = false;
   bool affects_cranium = false;
   bool affects_dentition = false;
+  bool has_congenital_anomaly = false;
 
   std::string_view clinical_name = "Healthy Adult Skeleton";
   std::string_view icd11_code = "None";
@@ -67,13 +113,13 @@ struct PathologyBiomechImpact {
   std::string_view pmid_references = "PMID:36177864";
 };
 
-/// Evaluates clinical, radiological, biomechanical, and epidemiological pathology impact from `BodyGenome`.
+/// Evaluates combined clinical, radiological, biomechanical, and epidemiological impact from `BodyGenome`
+/// (combining `skeletal_pathology` and all active `pathology_layers`).
 [[nodiscard]] PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& genome) noexcept;
 
-/// Synthesizes structural 3D skeletal pathology geometry (e.g., Osteosarcoma tumor + sunburst spicules +
-/// Codman's triangle + lytic medullary core, Myeloma raindrop lytic cavities, Bamboo Spine syndesmophytes,
-/// Scoliosis 3D Cobb curve, Osteoporotic wedge kyphosis, OA osteophytes, Paget's saber shin) directly
-/// onto an evaluated `ProceduralSkeleton`.
+/// Synthesizes structural 3D geometry for ALL active conditions in `BodyGenome` (bone tumors, dental
+/// caries/plaque/calculus/hypoplasia, metabolic/spine disorders, and congenital anomalies/hypoplasias)
+/// directly onto an evaluated `ProceduralSkeleton`.
 void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGenome& genome);
 
 }  // namespace bs::anatomy

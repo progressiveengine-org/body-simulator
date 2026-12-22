@@ -60,6 +60,8 @@ enum class BoneMaterialKind : uint32_t {
   CariesLesion = 16u,            // Demineralized necrotic enamel/dentin carious cavity (~65 HU, dark bitewing shadow)
   TrabecularArch = 17u,          // Wolff's law anisotropic compressive/tensile trabecular arches framing Ward's triangle
   ArticularCartilage = 18u,      // Smooth pearlescent hyaline articular cartilage capping synovial joint surfaces (~95 HU)
+  DentalPlaque = 19u,            // Soft matte creamy-yellow supragingival bacterial biofilm pellicle (~18 HU, radiolucent)
+  DentalCalculus = 20u,          // Mineralized chalky-amber supragingival/subgingival dental tartar crust (~960 HU, radiopaque)
 };
 
 struct ProceduralBoneMesh {

@@ -406,14 +406,21 @@
     lastLoadReport: null,
     lastOptSummary: "",
     jointStressArr: new Float32Array(20),
-    // Adult Skeletal Pathology state (mirrors C++26 bs::SkeletalPathologySpec)
-    pathoKind: 0,           // 0=Healthy, 1=OsteosarcomaFemur, 2=OsteosarcomaTibia, 3=Myeloma, 4=Osteoporosis, 5=Scoliosis, 6=AS, 7=OA, 8=Pagets
+    // Adult Skeletal Pathology & Congenital Anomaly state (mirrors C++26 bs::SkeletalPathologySpec + 8-layer stack)
+    pathoKind: 0,           // Currently inspected condition id (0..23)
     pathoSeverity: 0.85,
     pathoCobbDeg: 38.0,
     pathoBilateral: false,
+    pathoFdiTooth: 46,
+    pathoCat: "all",        // "all" | "tumor" | "dental" | "spine" | "cong"
+    activePathos: new Map(),// Multi-layer composable map: kindId -> { sev, cobb, fdi, bilateral }
+    pathoMaskArr: new Float32Array(24),
+    pathoCheckKind: 14,     // Smart Anatomical Site Plausibility Validator selected condition
+    pathoCheckSite: 8,      // Smart Anatomical Site Plausibility Validator selected site (0..13)
     tumorOverlayCache: new Map(),
     activeLesionRest: [0, 0, 0],
     activeLesionWorld: [0, 0, 0],
+    activeCallouts: [],
     activeTab: "pose",
     selectedBoneId: "os_pubis",
     currentMeshKey: "FullSkeleton206",
@@ -517,6 +524,7 @@
   uniform float uAgeMorph;
   uniform int uPathoKind;
   uniform float uPathoSev;
+  uniform float uPathoMask[24];
   uniform vec3 uLesionCenter;
   out vec3 vLocalPos;
 
@@ -533,18 +541,46 @@
     vec3 p = mix(aPosF, aPosM, uSexMorph) + (aPosAge - aPosF) * uAgeMorph;
     vec3 n = normalize(mix(aNormF, aNormM, clamp(uSexMorph, 0.0, 1.0)));
     int jid = clamp(int(aJointId + 0.5), 0, 19);
-    if (uUseRig == 1 && uPathoSev > 0.01) {
-      if (uPathoKind == 8 && jid == 17) {
+    if (uUseRig == 1) {
+      float sevPag = uPathoMask[8];
+      if (sevPag > 0.01 && jid == 17) {
         float u = clamp((p.y - 0.07) / 0.38, 0.0, 1.0);
         float bow = sin(u * 3.14159265);
-        p.z += 0.024 * uPathoSev * bow;
-        p.x -= 0.014 * uPathoSev * bow;
-        p += n * (0.0045 * uPathoSev * bow);
-      } else if (((uPathoKind == 1 && jid == 15) || (uPathoKind == 2 && jid == 17)) && aMat < 0.5) {
+        p.z += 0.024 * sevPag * bow;
+        p.x -= 0.014 * sevPag * bow;
+        p += n * (0.0045 * sevPag * bow);
+      }
+      float sevOst = (jid == 15) ? uPathoMask[1] : ((jid == 17) ? uPathoMask[2] : 0.0);
+      if (sevOst > 0.01 && aMat < 0.5) {
         float dLes = length(p - uLesionCenter);
         float env = exp(-(dLes * dLes) / 0.0022);
         float mth = sin(p.x * 130.0 + p.y * 165.0) * cos(p.z * 140.0);
-        p += n * (uPathoSev * env * (0.0065 + 0.0032 * mth));
+        p += n * (sevOst * env * (0.0065 + 0.0032 * mth));
+      }
+      float sevPec = uPathoMask[18] - uPathoMask[17];
+      if (abs(sevPec) > 0.01 && jid == 2 && p.z > uSpineZ + 0.045) {
+        float yMid = mix(uSpineBounds.y, uSpineBounds.z, 0.42);
+        float wX = exp(-(p.x * p.x) / 0.0085);
+        float wY = exp(-((p.y - yMid) * (p.y - yMid)) / 0.0095);
+        float wZ = smoothstep(uSpineZ + 0.055, uSpineZ + 0.145, p.z);
+        p.z += sevPec * 0.036 * wX * wY * wZ;
+      }
+      float sevRad = uPathoMask[21];
+      if (sevRad > 0.01 && (jid == 11 || jid == 13)) {
+        float uFore = clamp((1.06 - p.y) / 0.27, 0.0, 1.0);
+        p.y += 0.042 * sevRad * uFore;
+        p.x -= 0.026 * sevRad * uFore * uFore;
+      }
+      float sevDdh = uPathoMask[22];
+      if (sevDdh > 0.01 && jid == 15) {
+        float wProx = smoothstep(0.55, 0.88, p.y);
+        p.y += 0.016 * sevDdh * wProx;
+        p.x -= 0.014 * sevDdh * wProx;
+      }
+      float sevHv = uPathoMask[23];
+      if (sevHv > 0.01 && jid == 19 && p.x > -0.14 && p.z > 0.035) {
+        float wToe = smoothstep(0.055, 0.135, p.z) * smoothstep(-0.135, -0.055, p.x);
+        p.x -= 0.020 * sevHv * wToe;
       }
     }
     if (uUseRig == 1) {
@@ -597,6 +633,7 @@
   uniform float uAgeMorph;
   uniform int uPathoKind;
   uniform float uPathoSev;
+  uniform float uPathoMask[24];
   uniform vec3 uLesionCenter;
   out vec3 vLocalPos;
   out vec3 vRestPos;
@@ -630,18 +667,46 @@
     vRestPos = p;
     vJointId = float(jid);
 
-    if (uUseRig == 1 && uPathoSev > 0.01) {
-      if (uPathoKind == 8 && jid == 17) {
+    if (uUseRig == 1) {
+      float sevPag = uPathoMask[8];
+      if (sevPag > 0.01 && jid == 17) {
         float u = clamp((p.y - 0.07) / 0.38, 0.0, 1.0);
         float bow = sin(u * 3.14159265);
-        p.z += 0.024 * uPathoSev * bow;
-        p.x -= 0.014 * uPathoSev * bow;
-        p += n * (0.0045 * uPathoSev * bow);
-      } else if (((uPathoKind == 1 && jid == 15) || (uPathoKind == 2 && jid == 17)) && aMat < 0.5) {
+        p.z += 0.024 * sevPag * bow;
+        p.x -= 0.014 * sevPag * bow;
+        p += n * (0.0045 * sevPag * bow);
+      }
+      float sevOst = (jid == 15) ? uPathoMask[1] : ((jid == 17) ? uPathoMask[2] : 0.0);
+      if (sevOst > 0.01 && aMat < 0.5) {
         float dLes = length(p - uLesionCenter);
         float env = exp(-(dLes * dLes) / 0.0022);
         float mth = sin(p.x * 130.0 + p.y * 165.0) * cos(p.z * 140.0);
-        p += n * (uPathoSev * env * (0.0065 + 0.0032 * mth));
+        p += n * (sevOst * env * (0.0065 + 0.0032 * mth));
+      }
+      float sevPec = uPathoMask[18] - uPathoMask[17];
+      if (abs(sevPec) > 0.01 && jid == 2 && p.z > uSpineZ + 0.045) {
+        float yMid = mix(uSpineBounds.y, uSpineBounds.z, 0.42);
+        float wX = exp(-(p.x * p.x) / 0.0085);
+        float wY = exp(-((p.y - yMid) * (p.y - yMid)) / 0.0095);
+        float wZ = smoothstep(uSpineZ + 0.055, uSpineZ + 0.145, p.z);
+        p.z += sevPec * 0.036 * wX * wY * wZ;
+      }
+      float sevRad = uPathoMask[21];
+      if (sevRad > 0.01 && (jid == 11 || jid == 13)) {
+        float uFore = clamp((1.06 - p.y) / 0.27, 0.0, 1.0);
+        p.y += 0.042 * sevRad * uFore;
+        p.x -= 0.026 * sevRad * uFore * uFore;
+      }
+      float sevDdh = uPathoMask[22];
+      if (sevDdh > 0.01 && jid == 15) {
+        float wProx = smoothstep(0.55, 0.88, p.y);
+        p.y += 0.016 * sevDdh * wProx;
+        p.x -= 0.014 * sevDdh * wProx;
+      }
+      float sevHv = uPathoMask[23];
+      if (sevHv > 0.01 && jid == 19 && p.x > -0.14 && p.z > 0.035) {
+        float wToe = smoothstep(0.055, 0.135, p.z) * smoothstep(-0.135, -0.055, p.x);
+        p.x -= 0.020 * sevHv * wToe;
       }
     }
 
@@ -670,7 +735,7 @@
     } else if (aMat >= 99.5) {
       vMat = 0.0;
       vCartBlend = clamp((aMat - 100.0) * 0.01, 0.0, 1.0);
-    } else if (aMat > 17.5) {
+    } else if (aMat > 17.5 && aMat < 18.5) {
       vMat = 0.0;
       vCartBlend = 1.0;
     } else {
@@ -714,6 +779,7 @@
   uniform int uShowHeatmap;
   uniform int uPathoKind;
   uniform float uPathoSev;
+  uniform float uPathoMask[24];
   uniform vec3 uLesionCenter;
   uniform int uHasCraniumSutures;
   uniform vec3 uHeadCenter;
@@ -957,12 +1023,22 @@
     bool isBack = !gl_FrontFacing;
     if (isBack) { n = -n; nGeo = -nGeo; }
 
-    float lytic = (uPathoKind == 3 && uPathoSev > 0.01 && vMat < 0.5)
-                    ? myelomaLyticMask(vRestPos, floor(vJointId + 0.5), uPathoSev) : 0.0;
+    float sevMye = uPathoMask[3];
+    float sevOstp = uPathoMask[4];
+    float sevAS = uPathoMask[6];
+    float sevOA = uPathoMask[7];
+    float sevPag = uPathoMask[8];
+    float sevCar = uPathoMask[9];
+    float sevEwg = uPathoMask[10];
+    float sevPlq = uPathoMask[14];
+    float sevHypo = uPathoMask[15];
+    float lytic = (sevMye > 0.01 && vMat < 0.5)
+                    ? myelomaLyticMask(vRestPos, floor(vJointId + 0.5), sevMye) : 0.0;
     float dLes = length(vRestPos - uLesionCenter);
-    float osteoZone = ((uPathoKind == 1 && abs(vJointId - 15.0) < 0.5) ||
-                       (uPathoKind == 2 && abs(vJointId - 17.0) < 0.5))
-                        ? exp(-(dLes * dLes) / 0.0028) * uPathoSev : 0.0;
+    float osteoSev = (abs(vJointId - 15.0) < 0.5) ? uPathoMask[1] : ((abs(vJointId - 17.0) < 0.5) ? uPathoMask[2] : 0.0);
+    float osteoZone = (osteoSev > 0.01) ? exp(-(dLes * dLes) / 0.0028) * osteoSev : 0.0;
+    float ewingZone = (sevEwg > 0.01 && abs(vJointId - 15.0) < 0.5 && vMat < 0.5)
+                        ? exp(-pow((vRestPos.y - 0.65) / 0.075, 2.0)) * sevEwg : 0.0;
 
     // Mode 1: Hospital-Grade Digital Radiograph (X-Ray: 2-Pass HDR DICOM GSDF + 1-Pass Fast Fallback)
     if (uMode == 1) {
@@ -971,10 +1047,14 @@
       float invCosCort = 1.0 / clamp(ndv, 0.15, 1.0);
       float corticalRim = clamp((pow(invCosCort, 0.94) - 1.0) * 0.38, 0.0, 2.20);
       float ageOss = clamp(uAgeMorph, 0.0, 1.0);
-      float discDensity = (uPathoKind == 6) ? mix(0.06, 1.10, uPathoSev) : 0.06;
+      float discDensity = (sevAS > 0.01) ? mix(0.06, 1.10, sevAS) : 0.06;
       float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
       float matDensity;
-      if (vMat > 16.5) {
+      if (vMat > 19.5) {
+        matDensity = 0.74;
+      } else if (vMat > 18.5) {
+        matDensity = 0.04;
+      } else if (vMat > 16.5) {
         matDensity = 0.56;
       } else if (vMat > 15.5) {
         matDensity = 0.24;
@@ -1012,15 +1092,24 @@
         matDensity = mix(1.0, 0.74, clamp(vCartBlend, 0.0, 1.0) * 0.35) * mix(1.0, 0.72, ageOss);
       }
       if (vMat < 0.5) {
-        if (uPathoKind == 4) matDensity *= mix(1.0, 0.44, uPathoSev);
+        if (sevOstp > 0.01) matDensity *= mix(1.0, 0.44, sevOstp);
         if (lytic > 0.05) matDensity *= mix(1.0, 0.05, lytic);
         if (osteoZone > 0.05) matDensity *= mix(1.0, 0.32 + 0.95 * cloudN, osteoZone);
-        if (uPathoKind == 7 && (abs(vJointId - 15.0) < 0.5 || abs(vJointId - 17.0) < 0.5)) matDensity *= (1.0 + 0.28 * uPathoSev);
-      } else if (vMat > 2.5 && vMat < 3.5 && uPathoKind == 9 && uPathoSev > 0.01) {
-        float mZone = smoothstep(0.014, 0.024, abs(vRestPos.x)) * smoothstep(0.05, 0.90, noise3(vRestPos * 195.0));
-        matDensity *= mix(1.0, 0.22, mZone * uPathoSev);
+        if (ewingZone > 0.05) matDensity *= mix(1.0, 0.42 + 0.40 * cloudN, ewingZone);
+        if (sevOA > 0.01 && (abs(vJointId - 15.0) < 0.5 || abs(vJointId - 17.0) < 0.5)) matDensity *= (1.0 + 0.28 * sevOA);
+      } else if (vMat > 2.5 && vMat < 3.5) {
+        if (sevCar > 0.01) {
+          float mZone = smoothstep(0.008, 0.018, abs(vRestPos.x)) * smoothstep(0.05, 0.90, noise3(vRestPos * 195.0));
+          matDensity *= mix(1.0, 0.22, mZone * sevCar);
+        }
+        if (sevPlq > 0.25) {
+          float calcCerv = smoothstep(0.76, 0.38, clamp(vAo, 0.24, 1.0));
+          matDensity += calcCerv * 0.34 * sevPlq;
+        }
       }
-      vec3 xrayTint = (vMat > 16.5) ? vec3(0.95, 0.93, 0.86)
+      vec3 xrayTint = (vMat > 19.5) ? vec3(0.96, 0.94, 0.88)
+                    : ((vMat > 18.5) ? vec3(0.75, 0.80, 0.86)
+                    : ((vMat > 16.5) ? vec3(0.95, 0.93, 0.86)
                     : ((vMat > 15.5) ? vec3(1.00, 0.42, 0.18)
                     : ((vMat > 14.5) ? vec3(0.98, 0.42, 0.62)
                     : ((vMat > 13.5) ? vec3(0.88, 0.93, 0.99)
@@ -1030,7 +1119,7 @@
                     : ((vMat > 9.5)  ? vec3(1.00, 0.30, 0.32)
                     : ((vMat > 8.5)  ? vec3(1.00, 0.86, 0.28)
                     : ((vMat > 6.5 && vMat < 7.5) ? vec3(1.00, 0.28, 0.32)
-                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98)))))))))));
+                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98)))))))))))));
       // Crisp dual-rail cortical rim + darker hollow medullary canal + multi-scale anisotropic trabecular spongiosa web!
       float trabV = noise3(vec3(vRestPos.x * 420.0, vRestPos.y * 210.0, vRestPos.z * 420.0));
       float trabO = noise3(vec3(vRestPos.x * 260.0 + vRestPos.y * 170.0, vRestPos.y * 440.0, vRestPos.z * 300.0));
@@ -1081,13 +1170,24 @@
         baseCol = vec3(0.78, 0.74, 0.65); rough = 0.16; coat = 0.65;
       } else if (vMat > 5.5 && vMat < 7.5) {
         baseCol = mix(vec3(0.10, 0.015, 0.018), vec3(0.42, 0.10, 0.07), pore);
-      } else if (uPathoKind == 4) {
-        baseCol = mix(baseCol, vec3(0.24, 0.08, 0.05), 0.45 * uPathoSev);
+      } else if (sevOstp > 0.01) {
+        baseCol = mix(baseCol, vec3(0.24, 0.08, 0.05), 0.45 * sevOstp);
       }
       // Subtle normal perturbation for spongy cancellous interior
       float epsM = 0.0011;
       vec3 gM = vec3(noise3((vRestPos+vec3(epsM,0,0))*320.0)-t1, noise3((vRestPos+vec3(0,epsM,0))*320.0)-t1, noise3((vRestPos+vec3(0,0,epsM))*320.0)-t1);
       n = normalize(n - gM * (0.28 * uRelief));
+    } else if (vMat > 19.5) {
+      // Mineralized Dental Calculus (Tartar, ~960 HU): porous chalky yellow-amber-brown crust!
+      float m = fbm3(vRestPos * 310.0);
+      float f = noise3(vRestPos * 720.0);
+      baseCol = mix(vec3(0.46, 0.35, 0.16), vec3(0.76, 0.64, 0.36), m * 0.70 + f * 0.30);
+      rough = mix(0.82, 0.62, m); sss = 0.16; coat = 0.08; coatRough = 0.38;
+    } else if (vMat > 18.5) {
+      // Soft Matte Dental Plaque Biofilm (~18 HU): dull creamy-yellow bacterial pellicle!
+      float m = fbm3(vRestPos * 260.0);
+      baseCol = mix(vec3(0.80, 0.75, 0.48), vec3(0.91, 0.87, 0.66), m);
+      rough = 0.78; sss = 0.32; coat = 0.14; coatRough = 0.32; sssTint = vec3(0.96, 0.86, 0.56);
     } else if (vMat > 16.5) {
       // Wolff's law load-bearing trabecular bone arches
       float m = fbm3(vRestPos * 120.0);
@@ -1183,12 +1283,35 @@
       coatRough = mix(0.055, 0.085, ageOss);
       sss = mix(0.68, 0.52, ageOss);
       sssTint = mix(vec3(1.00, 0.87, 0.64), vec3(0.95, 0.76, 0.44), ageOss);
-      if (uPathoKind == 9 && uPathoSev > 0.01) {
+      // Real-time conformal Dental Plaque, Tartar Calculus, Enamel Hypoplasia & ICDAS Caries on all 32 teeth!
+      if (sevPlq > 0.01) {
+        float wave = (fbm3(vRestPos * 210.0) - 0.5) * 0.24;
+        float plqBand = smoothstep(0.88 - 0.16 * sevPlq, 0.42, bakedAo + wave) * sevPlq;
+        vec3 plqCol = mix(vec3(0.82, 0.77, 0.50), vec3(0.90, 0.86, 0.64), microEn);
+        baseCol = mix(baseCol, plqCol, clamp(plqBand * 0.88, 0.0, 0.90));
+        rough = mix(rough, 0.76, clamp(plqBand * 0.90, 0.0, 0.92));
+        coat = mix(coat, 0.12, clamp(plqBand * 0.92, 0.0, 0.95));
+        float calcMask = smoothstep(0.66 - 0.12 * sevPlq, 0.30, bakedAo + wave * 0.8) * smoothstep(0.20, 0.85, sevPlq);
+        float cGrain = fbm3(vRestPos * 420.0);
+        vec3 calcCol = mix(vec3(0.48, 0.36, 0.16), vec3(0.74, 0.62, 0.34), cGrain);
+        baseCol = mix(baseCol, calcCol, clamp(calcMask * 0.95, 0.0, 0.96));
+        rough = mix(rough, 0.82, clamp(calcMask, 0.0, 0.95));
+        coat = mix(coat, 0.05, clamp(calcMask, 0.0, 0.95));
+      }
+      if (sevHypo > 0.01) {
+        float hBand = smoothstep(0.35, 0.88, sin(vRestPos.y * 1450.0 + noise3(vRestPos * 260.0) * 3.0) * 0.5 + 0.5);
+        float mottle = fbm3(vRestPos * 320.0);
+        vec3 chalky = mix(vec3(0.98, 0.98, 0.95), vec3(0.68, 0.48, 0.24), smoothstep(0.45, 0.85, mottle * sevHypo));
+        baseCol = mix(baseCol, chalky, hBand * 0.62 * sevHypo);
+        rough = mix(rough, 0.54, hBand * 0.75 * sevHypo);
+        coat = mix(coat, 0.18, hBand * 0.75 * sevHypo);
+      }
+      if (sevCar > 0.01) {
         float cNoise = fbm3(vRestPos * 240.0);
-        float cSpot = smoothstep(0.013, 0.022, abs(vRestPos.x)) * smoothstep(0.46 - 0.22 * uPathoSev, 0.74, cNoise);
-        baseCol = mix(baseCol, vec3(0.042, 0.015, 0.006), cSpot * 0.94 * uPathoSev);
-        rough = mix(rough, 0.82, cSpot * uPathoSev);
-        coat = mix(coat, 0.08, cSpot * uPathoSev);
+        float cSpot = smoothstep(0.008, 0.018, abs(vRestPos.x)) * smoothstep(0.48 - 0.24 * sevCar, 0.74, cNoise);
+        baseCol = mix(baseCol, vec3(0.042, 0.015, 0.006), cSpot * 0.94 * sevCar);
+        rough = mix(rough, 0.84, cSpot * sevCar);
+        coat = mix(coat, 0.06, cSpot * sevCar);
       }
     } else if (vMat > 1.5) {
       // Realistic fibrous satin opalescent hyaline Costal Cartilage + organic CCJ periosteal collar blend
@@ -1225,7 +1348,7 @@
       }
     } else if (vMat > 0.5) {
       // Natural Fibrocartilaginous Intervertebral Disc (Anulus fibrosus pearlescent warm-cool grey-ivory -> Bamboo Spine bone!)
-      float asOss = (uPathoKind == 6) ? smoothstep(0.10, 0.85, uPathoSev) : 0.0;
+      float asOss = (sevAS > 0.01) ? smoothstep(0.10, 0.85, sevAS) : 0.0;
       float lamellae = sin(vRestPos.y * 520.0 + noise3(vRestPos * 140.0) * 4.0) * 0.5 + 0.5;
       vec3 discCol = mix(vec3(0.42, 0.46, 0.49), vec3(0.58, 0.60, 0.61), lamellae * 0.65);
       baseCol = mix(discCol, vec3(0.70, 0.62, 0.46), asOss);
@@ -1299,14 +1422,20 @@
         baseCol = mix(baseCol, lesionCol, clamp(osteoZone * 0.85, 0.0, 0.88));
         rough = mix(rough, 0.76, osteoZone);
       }
-      if (uPathoKind == 4 && uPathoSev > 0.01) {
-        float pores = pow(noise3(lp * 260.0), 3.0) * uPathoSev;
-        baseCol = mix(baseCol, vec3(0.66, 0.61, 0.52), 0.28 * uPathoSev) * (1.0 - 0.42 * pores);
-        rough = min(0.90, rough + 0.24 * uPathoSev); coat *= (1.0 - 0.65 * uPathoSev);
+      if (ewingZone > 0.04) {
+        float mth = fbm3(lp * 145.0);
+        vec3 eCol = mix(vec3(0.32, 0.08, 0.06), vec3(0.68, 0.52, 0.34), mth);
+        baseCol = mix(baseCol, eCol, clamp(ewingZone * 0.72, 0.0, 0.78));
+        rough = mix(rough, 0.74, ewingZone);
       }
-      if (uPathoKind == 8 && abs(vJointId - 17.0) < 0.5 && uPathoSev > 0.01) {
+      if (sevOstp > 0.01) {
+        float pores = pow(noise3(lp * 260.0), 3.0) * sevOstp;
+        baseCol = mix(baseCol, vec3(0.66, 0.61, 0.52), 0.28 * sevOstp) * (1.0 - 0.42 * pores);
+        rough = min(0.90, rough + 0.24 * sevOstp); coat *= (1.0 - 0.65 * sevOstp);
+      }
+      if (sevPag > 0.01 && abs(vJointId - 17.0) < 0.5) {
         float mos = fbm3(lp * 75.0);
-        baseCol = mix(baseCol, mix(vec3(0.50, 0.30, 0.20), vec3(0.74, 0.60, 0.42), mos), 0.55 * uPathoSev);
+        baseCol = mix(baseCol, mix(vec3(0.50, 0.30, 0.20), vec3(0.74, 0.60, 0.42), mos), 0.55 * sevPag);
       }
 
       // Smooth sub-pixel hyaline Articular Cartilage blend (ZERO sawtooth triangles, organic anatomical margin!)
@@ -1319,12 +1448,12 @@
         vec3 cartCol = mix(youngCart, oldCart, smoothstep(0.15, 1.0, ageOss) * 0.65);
         float cartRough = mix(0.16, 0.28, ageOss);
         float cartCoat = mix(0.66, 0.36, ageOss);
-        if (uPathoKind == 7 && uPathoSev > 0.02) {
+        if (sevOA > 0.02) {
           float fib = fbm3(lp * 260.0);
-          float eburn = smoothstep(0.55 - 0.30 * uPathoSev, 0.78, fib);
-          cartCol = mix(cartCol, vec3(0.68, 0.55, 0.38), eburn * uPathoSev);
-          cartRough = mix(cartRough, 0.58, eburn * uPathoSev);
-          cartCoat *= (1.0 - 0.72 * eburn * uPathoSev);
+          float eburn = smoothstep(0.55 - 0.30 * sevOA, 0.78, fib);
+          cartCol = mix(cartCol, vec3(0.68, 0.55, 0.38), eburn * sevOA);
+          cartRough = mix(cartRough, 0.58, eburn * sevOA);
+          cartCoat *= (1.0 - 0.72 * eburn * sevOA);
         }
         baseCol = mix(baseCol, cartCol, cW);
         rough = mix(rough, cartRough, cW);
@@ -1935,6 +2064,7 @@
     uRelief: gl.getUniformLocation(prog, "uRelief"),
     uPathoKind: gl.getUniformLocation(prog, "uPathoKind"),
     uPathoSev: gl.getUniformLocation(prog, "uPathoSev"),
+    uPathoMask: gl.getUniformLocation(prog, "uPathoMask"),
     uLesionCenter: gl.getUniformLocation(prog, "uLesionCenter"),
     uHasCraniumSutures: gl.getUniformLocation(prog, "uHasCraniumSutures"),
     uHeadCenter: gl.getUniformLocation(prog, "uHeadCenter"),
@@ -1952,6 +2082,7 @@
     uAgeMorph: gl.getUniformLocation(shadowProg, "uAgeMorph"),
     uPathoKind: gl.getUniformLocation(shadowProg, "uPathoKind"),
     uPathoSev: gl.getUniformLocation(shadowProg, "uPathoSev"),
+    uPathoMask: gl.getUniformLocation(shadowProg, "uPathoMask"),
     uLesionCenter: gl.getUniformLocation(shadowProg, "uLesionCenter"),
     uSliceAxis: gl.getUniformLocation(shadowProg, "uSliceAxis"),
     uSliceVal: gl.getUniformLocation(shadowProg, "uSliceVal"),
@@ -2523,21 +2654,23 @@
       stDeg[k][1] = neckTwist * wTwist[k];
       stDeg[k][2] = neckBend * wBend[k];
     }
-    if (useSpline && pathoImp.sev > 0.01) {
-      if (state.pathoKind === 5) {
-        // Silky-smooth 12-station 3D Scoliosis S-curve + coupled Nash-Moe vertebral axial rotation!
-        const c = state.pathoCobbDeg;
+    if (useSpline && pathoImp.activeCount > 0) {
+      const sevScol = state.activePathos.has(5) ? state.activePathos.get(5).sev : 0;
+      const sevOstp = state.activePathos.has(4) ? state.activePathos.get(4).sev : 0;
+      const sevAS   = state.activePathos.has(6) ? state.activePathos.get(6).sev : 0;
+      if (sevScol > 0.01) {
+        const c = state.activePathos.get(5).cobb || state.pathoCobbDeg;
         const sBend = [0,  0.14, 0.16, 0.12, -0.18, -0.24, -0.22, -0.14, 0.10, 0.12, 0.08, 0.06];
         const sRot  = [0,  0.05, 0.07, 0.06, -0.09, -0.12, -0.11, -0.06, 0.04, 0.04, 0.03, 0.02];
         for (let k = 1; k <= 11; ++k) { stDeg[k][2] += c * sBend[k]; stDeg[k][1] += c * sRot[k]; }
-      } else if (state.pathoKind === 4) {
-        // Osteoporotic mid-thoracic T6-T10 wedge compression hyperkyphosis + cervical compensation
+      }
+      if (sevOstp > 0.01) {
         const sK = [0, 0.5, 0.5, 1.0, 3.5, 5.5, 5.5, 4.0, 2.0, -3.5, -3.5, -3.0];
-        for (let k = 1; k <= 11; ++k) stDeg[k][0] += sK[k] * pathoImp.sev;
-      } else if (state.pathoKind === 6) {
-        // Ankylosing Spondylitis smooth rigid thoracolumbar C-kyphosis ("question-mark spine")
+        for (let k = 1; k <= 11; ++k) stDeg[k][0] += sK[k] * sevOstp;
+      }
+      if (sevAS > 0.01) {
         const sA = [0, 3.5, 3.8, 3.8, 3.6, 3.6, 3.4, 3.0, 2.5, 2.2, 2.0, 1.8];
-        for (let k = 1; k <= 11; ++k) stDeg[k][0] += sA[k] * pathoImp.sev;
+        for (let k = 1; k <= 11; ++k) stDeg[k][0] += sA[k] * sevAS;
       }
     }
 
@@ -2946,7 +3079,8 @@
         <button class="mini-btn ${state.lightPreset===2?"active":""}" data-clit="2" style="flex:1;font-size:10px">OR</button>
         <button class="mini-btn ${state.lightPreset===3?"active":""}" data-clit="3" style="flex:1;font-size:10px">Bright</button>
       </div>
-      ${isDentalOrSkull ? `<button class="ctx-btn" id="ctx-toggle-caries" style="margin-top:3px"><span>${state.pathoKind===9 ? "Clear Dental Caries" : "Simulate Dental Caries (ICDAS)"}</span><span>&#9879;</span></button>` : ""}
+      ${isDentalOrSkull ? `<button class="ctx-btn" id="ctx-toggle-caries" style="margin-top:3px"><span>${state.activePathos.has(9) ? "Clear Dental Caries" : "Add Dental Caries (ICDAS)"}</span><span>&#9879;</span></button>
+      <button class="ctx-btn" id="ctx-toggle-plaque" style="margin-top:2px"><span>${state.activePathos.has(14) ? "Clear Plaque &amp; Tartar" : "Add Plaque &amp; Dental Calculus"}</span><span>&#9879;</span></button>` : ""}
     `;
 
     // Position menu cleanly inside viewport bounds
@@ -2992,7 +3126,13 @@
     });
     bind("#ctx-show-all", () => { state.hiddenParts.clear(); updateHiddenPill(); closeContextMenu(); });
     bind("#ctx-toggle-caries", () => {
-      state.pathoKind = (state.pathoKind === 9) ? 0 : 9;
+      togglePathologyLayer(9);
+      if (state.activeTab === "patho") renderPathologyTab();
+      if (state.activeTab === "stats") renderStatsTab();
+      closeContextMenu();
+    });
+    bind("#ctx-toggle-plaque", () => {
+      togglePathologyLayer(14);
       if (state.activeTab === "patho") renderPathologyTab();
       if (state.activeTab === "stats") renderStatsTab();
       closeContextMenu();
@@ -3415,136 +3555,333 @@
   }
 
   // ============================================================================
-  // Adult Skeletal Pathology Engine (Mirrors C++26 bs::anatomy::skeleton_pathology)
-  // + Real 3D Skinned Sunburst / Codman Osteosarcoma Mesh Builder for WebGL2
+  // Adult Skeletal Pathology, Dental Biofilm & Congenital Anomalies Engine v2
+  // (Mirrors C++26 bs::anatomy::skeleton_pathology: 24 conditions, 8-layer stack,
+  //  14-site anatomical plausibility validator & skinned 3D WebGL2 overlay builders)
   // ============================================================================
   const PATHO_CATALOG = [
-    { id: 0, name: "Healthy Skeleton", short: "Healthy", sub: "Intact adult baseline", danger: false, icd11: "None",
-      hallmark: "Intact cortical walls, preserved trabecular architecture & joint spaces.", pmids: ["36177864"] },
-    { id: 1, name: "Osteosarcoma (Distal Femur)", short: "Bone Cancer (Femur)", sub: "Sunburst + Codman", danger: true, icd11: "2B51.0",
-      hallmark: "Malignant osteoid mass, radiating 'sunburst' periosteal spicules, Codman's triangle & permeative cortical breach (40% primary site).", pmids: ["36481668","17244349","20213383"] },
-    { id: 2, name: "Osteosarcoma (Proximal Tibia)", short: "Bone Cancer (Tibia)", sub: "Metaphyseal tumor", danger: true, icd11: "2B51.0",
+    { id: 0,  cat: "all",    name: "Healthy Skeleton", short: "Healthy", sub: "Clear all layers", danger: false, icd11: "None",
+      hallmark: "Intact cortical walls, preserved trabecular architecture, clean dental enamel & joint spaces.", pmids: ["36177864"] },
+    { id: 1,  cat: "tumor",  name: "Osteosarcoma (Distal Femur)", short: "Osteosarcoma (Femur)", sub: "Sunburst + Codman", danger: true, icd11: "2B51.0",
+      hallmark: "Malignant osteoid mass, radiating 'sunburst' periosteal spicules, Codman's triangle & cortical breach (40% primary site).", pmids: ["36481668","17244349","20213383"] },
+    { id: 2,  cat: "tumor",  name: "Osteosarcoma (Proximal Tibia)", short: "Osteosarcoma (Tibia)", sub: "Metaphyseal tumor", danger: true, icd11: "2B51.0",
       hallmark: "Aggressive proximal tibial osteoid tumor with sunburst spicules, Codman cuff & cortical destruction (~18% site).", pmids: ["36481668","17244349"] },
-    { id: 3, name: "Multiple Myeloma (Lytic)", short: "Multiple Myeloma", sub: "Raindrop skull / lytic", danger: true, icd11: "2A83.1",
+    { id: 3,  cat: "tumor",  name: "Multiple Myeloma (Lytic)", short: "Multiple Myeloma", sub: "Raindrop skull / lytic", danger: true, icd11: "2A83.1",
       hallmark: "Sharp punched-out osteolytic lesions ('raindrop skull', vertebrae, pelvis, femora) without reactive sclerosis.", pmids: ["38468661","29429912","40956405"] },
-    { id: 4, name: "Severe Osteoporosis", short: "Osteoporosis", sub: "WHO T <= -2.5", danger: false, icd11: "FB83.1",
+    { id: 4,  cat: "spine",  name: "Severe Osteoporosis", short: "Osteoporosis", sub: "WHO T <= -2.5", danger: false, icd11: "FB83.1",
       hallmark: "Cortical thinning, trabecular rarefaction ('picture-frame' X-Ray) & Genant thoracic wedge kyphosis.", pmids: ["38107796","33454384","27446290"] },
-    { id: 5, name: "Adult Scoliosis", short: "Scoliosis (3D)", sub: "Cobb S-curve + twist", danger: false, icd11: "FA70.0",
+    { id: 5,  cat: "spine",  name: "Adult Scoliosis", short: "Scoliosis (3D)", sub: "Cobb S-curve + twist", danger: false, icd11: "FA70.0",
       hallmark: "3D coronal S-curve (Cobb >= 10 deg) with coupled axial vertebral rotation, rib hump & asymmetric disc shear.", pmids: ["27630444","31828343"] },
-    { id: 6, name: "Ankylosing Spondylitis", short: "Bamboo Spine (AS)", sub: "Syndesmophyte fusion", danger: false, icd11: "FA92.0",
+    { id: 6,  cat: "spine",  name: "Ankylosing Spondylitis", short: "Bamboo Spine (AS)", sub: "Syndesmophyte fusion", danger: false, icd11: "FA92.0",
       hallmark: "Marginal syndesmophyte ossification fusing discs into a rigid 'bamboo spine' with chalk-stick fracture risk.", pmids: ["19299108","10875317","33826929"] },
-    { id: 7, name: "Hip & Knee Osteoarthritis", short: "Osteoarthritis", sub: "Osteophytes + sclerosis", danger: false, icd11: "FA00.0",
-      hallmark: "Marginal periarticular osteophytes, joint space narrowing & dense subchondral sclerosis.", pmids: ["35672094","8978176","24971870"] },
-    { id: 8, name: "Paget's Disease ('Saber Shin')", short: "Paget's Disease", sub: "Tibial bowing", danger: false, icd11: "FB85.0",
+    { id: 7,  cat: "spine",  name: "Hip & Knee Osteoarthritis", short: "Osteoarthritis", sub: "Osteophytes + sclerosis", danger: false, icd11: "FA00.0",
+      hallmark: "Marginal periarticular osteophytes, joint space narrowing, cartilage fibrillation & subchondral sclerosis.", pmids: ["35672094","8978176","24971870"] },
+    { id: 8,  cat: "spine",  name: "Paget's Disease ('Saber Shin')", short: "Paget's Disease", sub: "Tibial bowing", danger: false, icd11: "FB85.0",
       hallmark: "Anterior-lateral 'saber shin' tibial bowing, hypertrophic mosaic woven cortex & ~1% sarcoma risk.", pmids: ["27252741"] },
-    { id: 9, name: "Dental Caries (Adult Permanent)", short: "Dental Caries", sub: "ICDAS 1-6 (DA08.0)", danger: false, icd11: "DA08.0",
-      hallmark: "Radiolucent enamel-dentin demineralization cone flaring laterally at DEJ, occlusal/proximal cavitation (ICDAS 1-6), pulpitis & periapical osteolysis.", pmids: ["38450159","29800639","31774207","29422476","11680189"] },
+    { id: 9,  cat: "dental", name: "Dental Caries (Adult Permanent)", short: "Dental Caries", sub: "ICDAS 1-6 (DA08.0)", danger: false, icd11: "DA08.0",
+      hallmark: "Radiolucent enamel-dentin demineralization cone flaring laterally at DEJ, occlusal/proximal cavitation (ICDAS 1-6), pulpitis & periapical osteolysis.", pmids: ["38450159","29800639","31774207"] },
+    { id: 10, cat: "tumor",  name: "Ewing Sarcoma (Femoral Diaphysis)", short: "Ewing Sarcoma", sub: "Onion-skin lamellae", danger: true, icd11: "2B52",
+      hallmark: "Moth-eaten diaphyseal permeative osteolysis with concentric laminated 'onion-skin' periosteal reaction.", pmids: ["35421004","31227719"] },
+    { id: 11, cat: "tumor",  name: "Osteochondroma (Exostosis)", short: "Osteochondroma", sub: "Cartilage-capped stalk", danger: false, icd11: "2E83.0",
+      hallmark: "Benign pedunculated bony stalk angling away from knee joint with contiguous medullary canal & hyaline cartilage cap.", pmids: ["28783344","30098463"] },
+    { id: 12, cat: "tumor",  name: "Cranial Ivory Osteoma", short: "Cranial Osteoma", sub: "Dense frontal dome", danger: false, icd11: "2E83.1",
+      hallmark: "Well-circumscribed ultra-dense (~1780 HU) benign cortical ivory dome on the frontal/paranasal outer table.", pmids: ["25847644"] },
+    { id: 13, cat: "tumor",  name: "Pelvic Chondrosarcoma", short: "Chondrosarcoma", sub: "Rings-and-arcs mass", danger: true, icd11: "2B50",
+      hallmark: "Expansile lobulated iliac wing chondroid mass with pathognomonic 'rings-and-arcs' calcifications.", pmids: ["32248102","29517792"] },
+    { id: 14, cat: "dental", name: "Dental Plaque & Calculus (Tartar)", short: "Plaque & Tartar", sub: "Wharton/Stensen + Perio", danger: false, icd11: "DA08.1",
+      hallmark: "Conformal cervical bacterial plaque biofilm (~18 HU) + mineralized salivary-duct calculus (~960 HU) & alveolar bone loss.", pmids: ["32609692","29926949"] },
+    { id: 15, cat: "dental", name: "Enamel Hypoplasia & Fluorosis", short: "Enamel Hypoplasia", sub: "Linear grooves / mottle", danger: false, icd11: "DA07.1",
+      hallmark: "Developmental horizontal hypoplastic enamel grooves & chalky-amber fluorotic mottling bands.", pmids: ["31542989","28973836"] },
+    { id: 16, cat: "cong",   name: "Cervical Rib (C7 Supernumerary)", short: "Cervical Rib (C7)", sub: "Thoracic outlet variant", danger: false, icd11: "LB73.20",
+      hallmark: "Congenital supernumerary rib articulating with C7 (~0.7% adults); narrows interscalene triangle (TOS risk).", pmids: ["23572357","29262205"] },
+    { id: 17, cat: "cong",   name: "Pectus Excavatum (Funnel Chest)", short: "Pectus Excavatum", sub: "Sternal depression", danger: false, icd11: "LB73.0",
+      hallmark: "Posterior inward depression of sternum & lower costal cartilages; elevates Haller Index (> 3.25 surgical threshold).", pmids: ["27742388","33199502"] },
+    { id: 18, cat: "cong",   name: "Pectus Carinatum (Pigeon Chest)", short: "Pectus Carinatum", sub: "Sternal keel protrusion", danger: false, icd11: "LB73.1",
+      hallmark: "Anterior keel-like protrusion of sternum & costal cartilages due to asymmetric costal overgrowth.", pmids: ["30037590"] },
+    { id: 19, cat: "cong",   name: "L5 Sacralization (Bertolotti LSTV)", short: "L5 Sacralization", sub: "Castellvi Type IIIb", danger: false, icd11: "LB73.2Y",
+      hallmark: "Hypertrophic L5 transverse process fusing to sacral ala (~10% adults), stiffening L5/S1 & overloading L4/L5.", pmids: ["20479764","31746421"] },
+    { id: 20, cat: "cong",   name: "Postaxial Polydactyly (6-Finger Hand)", short: "Polydactyly (6th)", sub: "Supernumerary ulnar digit", danger: false, icd11: "LB78.1",
+      hallmark: "Congenital articulated 6th postaxial ulnar finger branching from the 5th metacarpal head (~0.15% adults).", pmids: ["26711509","30872793"] },
+    { id: 21, cat: "cong",   name: "Radial Longitudinal Hypoplasia", short: "Radial Hypoplasia", sub: "Shortened forearm/drift", danger: false, icd11: "LB99.0",
+      hallmark: "Congenital radius underdevelopment with ulnar bowing & radial hand deviation ('radial clubhand' spectrum).", pmids: ["24797265"] },
+    { id: 22, cat: "cong",   name: "Developmental Hip Dysplasia (DDH)", short: "Hip Dysplasia (DDH)", sub: "Shallow acetabulum", danger: false, icd11: "LB74.0",
+      hallmark: "Shallow steep acetabular roof (LCEA < 20 deg) with superior-lateral femoral head subluxation & early hip OA.", pmids: ["29528971","31082972"] },
+    { id: 23, cat: "cong",   name: "Hallux Valgus (Bunion Deformity)", short: "Hallux Valgus", sub: "1st MTP lateral drift", danger: false, icd11: "FA34.0",
+      hallmark: "Medial 1st metatarsal deviation + lateral hallux drift (HVA > 15-45 deg) with medial 1st MTP bunion exostosis.", pmids: ["20956108","32920624"] },
   ];
 
+  const ANATOMICAL_SITES = [
+    "Distal Femur Metaphysis", "Proximal Tibia Metaphysis", "Mid-Femur Diaphysis",
+    "Cranium / Skull Vault", "Pelvis / Sacrum", "Thoracic / Lumbar Spine",
+    "Cervical Spine (C7)", "Sternum / Anterior Chest", "Permanent Dentition (Teeth)",
+    "Hand / Fingers", "Forearm (Radius / Ulna)", "Hip Joint / Acetabulum",
+    "Foot / 1st MTP (Hallux)", "Knee Joint",
+  ];
+
+  // Mirrors C++26 evaluate_pathology_site_plausibility(kind, site) — clinical anatomical site validator!
+  function evaluateSitePlausibility(kind, site) {
+    const P = (tier, pct, reason) => ({ tier, pct, reason });
+    if (kind === 0) return P("primary", 100, "Intact baseline adult anatomy at every skeletal site.");
+    if (kind === 1) {
+      if (site === 0) return P("primary", 40, "Classic primary site: distal femoral metaphysis accounts for ~40% of adult osteosarcomas.");
+      if (site === 1 || site === 13) return P("secondary", 18, "Proximal tibia around the knee is the #2 metaphyseal site (~18%).");
+      if (site === 2 || site === 4 || site === 3) return P("rare", 4, "Less common secondary locations (diaphysis, pelvis, jaw/craniofacial).");
+      if (site === 8) return P("impossible", 0, "Osteosarcoma originates from bone-forming osteoblasts, NEVER acellular dental enamel.");
+      return P("rare", 1, "Rare non-metaphyseal presentation (<2% of cases).");
+    }
+    if (kind === 2) {
+      if (site === 1 || site === 13) return P("primary", 18, "Classic proximal tibial metaphyseal osteosarcoma (~18% of all osteosarcomas).");
+      if (site === 0) return P("secondary", 40, "Distal femur is the paired primary knee-region osteosarcoma locus.");
+      if (site === 8) return P("impossible", 0, "Cannot arise inside non-osseous tooth enamel crowns.");
+      return P("rare", 2, "Atypical extratibial site for this specific lesion profile.");
+    }
+    if (kind === 3) {
+      if (site === 5 || site === 4 || site === 3) return P("primary", 78, "Classic hematopoietic red-marrow distribution: spine, pelvis & 'raindrop' calvarium.");
+      if (site === 0 || site === 2 || site === 7 || site === 6) return P("secondary", 32, "Frequent proximal appendicular & axial marrow involvement.");
+      if (site === 8) return P("impossible", 0, "Tooth enamel has no bone marrow plasma cells; myeloma cannot punch lesions in enamel.");
+      if (site === 9 || site === 12) return P("impossible", 0, "Distal acral digits/toes lack red marrow in adults; myeloma lytic lesions virtually never occur there.");
+      return P("rare", 5, "Uncommon distal bone marrow focus.");
+    }
+    if (kind === 4) {
+      if (site === 5 || site === 11 || site === 4 || site === 10) return P("primary", 85, "Classic fragility zones: trabecular vertebral bodies, femoral neck/hip & distal radius.");
+      if (site === 8) return P("impossible", 0, "Dental enamel does not undergo osteoclastic systemic osteoporosis remodeling.");
+      return P("secondary", 35, "Generalized systemic cortical thinning across adult skeleton.");
+    }
+    if (kind === 5) {
+      if (site === 5) return P("primary", 95, "By definition a 3D coronal + axial rotational curvature of the thoracolumbar spine.");
+      if (site === 6 || site === 7) return P("secondary", 28, "Secondary compensatory cervical curve or rib-cage thoracic hump asymmetry.");
+      return P("impossible", 0, "Scoliosis is exclusively a spinal deformity and cannot occur on limbs, skull, or teeth.");
+    }
+    if (kind === 6) {
+      if (site === 5 || site === 4 || site === 6) return P("primary", 92, "Classic sacroiliitis + ascending thoracolumbar/cervical syndesmophyte 'bamboo spine'.");
+      if (site === 11 || site === 7) return P("secondary", 24, "Enthesitis at hip/costosternal joints occurs in ~25% of AS adults.");
+      if (site === 8) return P("impossible", 0, "Teeth lack synovial/fibrocartilaginous axial entheses.");
+      return P("impossible", 0, "Axial spondyloarthritis does not fuse distal phalanges or skull sutures.");
+    }
+    if (kind === 7) {
+      if (site === 13 || site === 11) return P("primary", 82, "Primary weight-bearing synovial joints: knee & hip osteoarthritis.");
+      if (site === 9 || site === 5 || site === 12) return P("secondary", 42, "Common hand DIP/PIP, facet spine & 1st MTP osteoarthritis.");
+      if (site === 2 || site === 3 || site === 8) return P("impossible", 0, "Osteoarthritis requires a synovial articular cartilage joint — impossible on mid-shaft diaphysis, cranial vault, or enamel.");
+      return P("rare", 8, "Secondary post-traumatic synovial joint degeneration.");
+    }
+    if (kind === 8) {
+      if (site === 1 || site === 4 || site === 5 || site === 3 || site === 0 || site === 2) return P("primary", 68, "Classic Paget's distribution: tibia ('saber shin'), pelvis, spine, skull & femur.");
+      if (site === 8) return P("impossible", 0, "Paget's disease is disordered osteoclastic/osteoblastic bone remodeling — cannot affect enamel.");
+      return P("rare", 4, "Uncommon appendicular Paget's focus.");
+    }
+    if (kind === 9 || kind === 14 || kind === 15) {
+      if (site === 8) return P("primary", 99, "Exclusively affects erupted permanent teeth (enamel/dentin/cementum & oral salivary biofilm).");
+      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: Dental caries, plaque/tartar & enamel hypoplasia require erupted tooth enamel and oral microbiome — cannot form on bones!");
+    }
+    if (kind === 10) {
+      if (site === 2 || site === 4) return P("primary", 52, "Classic Ewing sarcoma sites: mid-femoral diaphysis (~26%) & pelvic flat bones (~25%).");
+      if (site === 0 || site === 1 || site === 5 || site === 7) return P("secondary", 16, "Known secondary diaphyseal, rib & vertebral locations.");
+      if (site === 8) return P("impossible", 0, "Small round-cell bone sarcoma cannot arise in dental enamel.");
+      return P("rare", 3, "Rare acral or cranial Ewing sarcoma (<3%).");
+    }
+    if (kind === 11) {
+      if (site === 0 || site === 1 || site === 13) return P("primary", 62, "Classic solitary osteochondroma around the knee metaphyses (~50-65% of all exostoses).");
+      if (site === 4 || site === 10 || site === 9) return P("secondary", 14, "Secondary endochondral bone sites (pelvis, scapula, forearm, phalanges).");
+      if (site === 3 || site === 8) return P("impossible", 0, "Osteochondromas arise from endochondral growth plates — impossible on intramembranous skull vault or teeth.");
+      return P("rare", 5, "Less common endochondral exostosis site.");
+    }
+    if (kind === 12) {
+      if (site === 3) return P("primary", 94, "Classic intramembranous ivory osteoma: frontal bone, paranasal sinuses & mandible.");
+      if (site === 8) return P("impossible", 0, "Bone osteoma arises from craniofacial periosteum, never tooth enamel.");
+      return P("impossible", 0, "True ivory osteomas are almost exclusively restricted to intramembranous craniofacial bones.");
+    }
+    if (kind === 13) {
+      if (site === 4 || site === 0 || site === 11) return P("primary", 58, "Classic adult chondrosarcoma: pelvic iliac wing/acetabulum & proximal femur.");
+      if (site === 7 || site === 5 || site === 2) return P("secondary", 18, "Ribs, sternum, spine & diaphyseal long bones.");
+      if (site === 8) return P("impossible", 0, "Cartilaginous sarcoma cannot develop on dental enamel.");
+      return P("rare", 4, "Rare distal extremity chondrosarcoma.");
+    }
+    if (kind === 16) {
+      if (site === 6) return P("primary", 100, "By anatomical definition, a supernumerary costal element articulating strictly with vertebra C7.");
+      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: A C7 cervical rib can ONLY arise from the 7th cervical vertebra.");
+    }
+    if (kind === 17 || kind === 18) {
+      if (site === 7) return P("primary", 100, "Congenital anterior chest wall deformity of sternum & costal cartilages 3-7.");
+      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: Pectus excavatum/carinatum exclusively involves the anterior sternocostal chest wall.");
+    }
+    if (kind === 19) {
+      if (site === 5 || site === 4) return P("primary", 100, "Congenital lumbosacral transitional vertebra (L5 transverse process fused to sacral ala).");
+      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: L5 sacralization occurs strictly at the L5/S1 lumbosacral junction.");
+    }
+    if (kind === 20) {
+      if (site === 9) return P("primary", 82, "Postaxial supernumerary 6th finger on ulnar hand margin.");
+      if (site === 12) return P("secondary", 38, "Pedal polydactyly (6th toe) also occurs in feet.");
+      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: Polydactyly is a limb-bud autopod digit anomaly (hands/feet only).");
+    }
+    if (kind === 21) {
+      if (site === 10 || site === 9) return P("primary", 100, "Congenital preaxial forearm & thumb/radial wrist longitudinal deficiency.");
+      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: Radial longitudinal hypoplasia is strictly a forearm/wrist preaxial ray defect.");
+    }
+    if (kind === 22) {
+      if (site === 11 || site === 4) return P("primary", 100, "Developmental dysplasia of the acetabulum & proximal femoral head.");
+      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: DDH specifically affects the hip acetabulofemoral joint.");
+    }
+    if (kind === 23) {
+      if (site === 12) return P("primary", 100, "Lateral deviation of great toe (hallux) & medial prominence of 1st metatarsal head.");
+      return P("impossible", 0, "ANATOMICALLY IMPOSSIBLE: Hallux valgus exclusively affects the 1st MTP joint of the foot.");
+    }
+    return P("rare", 1, "Unusual anatomical site.");
+  }
+
+  function togglePathologyLayer(id) {
+    if (id === 0) {
+      state.activePathos.clear();
+      state.pathoKind = 0;
+      return;
+    }
+    if (state.activePathos.has(id)) {
+      state.activePathos.delete(id);
+      const keys = Array.from(state.activePathos.keys());
+      state.pathoKind = keys.length > 0 ? keys[keys.length - 1] : 0;
+    } else {
+      if (state.activePathos.size >= 8) {
+        const oldest = state.activePathos.keys().next().value;
+        state.activePathos.delete(oldest);
+      }
+      // Pectus Excavatum (17) and Carinatum (18) are mutually exclusive chest deformities
+      if (id === 17) state.activePathos.delete(18);
+      if (id === 18) state.activePathos.delete(17);
+      state.activePathos.set(id, {
+        sev: state.pathoSeverity,
+        cobb: state.pathoCobbDeg,
+        fdi: state.pathoFdiTooth,
+        bilateral: state.pathoBilateral,
+      });
+      state.pathoKind = id;
+      state.pathoCheckKind = id;
+    }
+  }
+
   function getPathologyImpact() {
-    const k = state.pathoKind;
-    const sev = (k === 0) ? 0.0 : Math.max(0.0, Math.min(1.0, state.pathoSeverity));
     const isFemale = state.sexMorph < 0.5;
     const age = state.ageYears;
     const ageTDrop = Math.max(0, Math.min(1.2, (age - 30) / 55)) * (isFemale ? 2.1 : 1.35);
     let bmdT = 0.35 - ageTDrop;
     let l5Str = 1.0, femStr = 1.0, tibStr = 1.0, spinalRom = 1.0, hipKneeRom = 1.0, biteFac = 1.0;
     let mirels = 0, icdasStage = 0, incPerM = 0.0, prevPct = 0.0;
-    if (k === 1 && sev > 1e-3) {
-      const yp = Math.exp(-Math.pow((age - 20)/8.5, 2)) * 3.1;
-      const ep = Math.exp(-Math.pow((age - 68)/14.0, 2)) * 2.4;
-      incPerM = (1.1 + yp + ep) * (isFemale ? 0.86 : 1.16);
-      prevPct = incPerM * 0.00045;
-      femStr = Math.max(0.24, 1.0 - 0.72 * sev);
-      tibStr = 1.0 - 0.08 * sev;
-      hipKneeRom = Math.max(0.48, 1.0 - 0.42 * sev);
-      mirels = Math.round(7 + 4 * sev);
-    } else if (k === 2 && sev > 1e-3) {
-      const yp = Math.exp(-Math.pow((age - 20)/8.5, 2)) * 1.4;
-      const ep = Math.exp(-Math.pow((age - 68)/14.0, 2)) * 1.0;
-      incPerM = (0.55 + yp + ep) * (isFemale ? 0.86 : 1.16);
-      prevPct = incPerM * 0.00045;
-      tibStr = Math.max(0.26, 1.0 - 0.70 * sev);
-      femStr = 1.0 - 0.08 * sev;
-      hipKneeRom = Math.max(0.52, 1.0 - 0.38 * sev);
-      mirels = Math.round(7 + 4 * sev);
-    } else if (k === 3 && sev > 1e-3) {
-      const af = age < 40 ? 0.06 : Math.max(0.08, Math.min(1.85, (age - 38)/34));
-      incPerM = 66 * af * (isFemale ? 0.85 : 1.15);
-      prevPct = incPerM * 0.00055;
-      l5Str = Math.max(0.34, 1.0 - 0.62 * sev);
-      femStr = Math.max(0.44, 1.0 - 0.50 * sev);
-      tibStr = Math.max(0.60, 1.0 - 0.34 * sev);
-      bmdT -= 1.6 * sev;
-      mirels = Math.round(7 + 4 * sev);
-    } else if (k === 4 && sev > 1e-3) {
-      prevPct = Math.max(0.2, Math.min(46, age < 45 ? 0.4 : (isFemale ? 2.5 + 0.68*(age-45) : 1.2 + 0.30*(age-45))));
-      incPerM = prevPct * 850;
-      l5Str = Math.max(0.36, 1.0 - 0.60 * sev);
-      femStr = Math.max(0.42, 1.0 - 0.54 * sev);
-      tibStr = Math.max(0.55, 1.0 - 0.40 * sev);
-      spinalRom = Math.max(0.68, 1.0 - 0.28 * sev);
-      bmdT = Math.min(bmdT, -2.5) - 1.3 * sev;
-    } else if (k === 5 && sev > 1e-3) {
-      const cn = state.pathoCobbDeg / 60.0;
-      prevPct = age > 55 ? 14.5 : 4.2; incPerM = 1600;
-      l5Str = Math.max(0.72, 1.0 - 0.24 * cn);
-      spinalRom = Math.max(0.58, 1.0 - 0.35 * cn);
-    } else if (k === 6 && sev > 1e-3) {
-      const nEu = state.ancestry === "north_eu";
-      prevPct = (nEu ? 0.92 : 0.38) * (isFemale ? 0.65 : 1.35);
-      incPerM = nEu ? 72 : 32;
-      l5Str = Math.max(0.52, 1.0 - 0.44 * sev);
-      spinalRom = Math.max(0.14, 1.0 - 0.82 * sev);
-      bmdT -= 0.95 * sev;
-    } else if (k === 7 && sev > 1e-3) {
-      prevPct = Math.max(1, Math.min(34, age < 40 ? 1.2 : 3.0 + 0.52*(age-40)));
-      incPerM = 4800;
-      hipKneeRom = Math.max(0.42, 1.0 - 0.52 * sev);
-    } else if (k === 8 && sev > 1e-3) {
-      prevPct = age < 45 ? 0.08 : Math.max(0.1, Math.min(4.5, 0.4 + 0.09*(age-45)));
-      incPerM = age < 45 ? 15 : 180;
-      tibStr = Math.max(0.58, 1.0 - 0.36 * sev);
-      femStr = Math.max(0.78, 1.0 - 0.18 * sev);
-    } else if (k === 9 && sev > 1e-3) {
-      icdasStage = Math.max(1, Math.min(6, Math.round(1 + 5 * sev)));
-      prevPct = Math.max(33.0, Math.min(45.0, 33.5 + 0.16 * Math.max(0, age - 18)));
-      incPerM = 68000;
-      const sn = (icdasStage - 1) / 5.0;
-      biteFac = Math.max(0.38, 1.0 - 0.56 * sn * sn - 0.06 * sn);
+    let plaqueIdx = 0.0, calcGrade = 0, perioMm = 0.0, hallerIdx = 2.52, hvDeg = 9.0, hasCong = false;
+
+    state.pathoMaskArr.fill(0.0);
+    for (const [k, cfg] of state.activePathos.entries()) {
+      const sev = Math.max(0.0, Math.min(1.0, cfg.sev));
+      if (k >= 1 && k < 24) state.pathoMaskArr[k] = sev;
+      if (sev < 1e-3) continue;
+      if (k === 1) {
+        const yp = Math.exp(-Math.pow((age - 20)/8.5, 2)) * 3.1, ep = Math.exp(-Math.pow((age - 68)/14.0, 2)) * 2.4;
+        incPerM = Math.max(incPerM, (1.1 + yp + ep) * (isFemale ? 0.86 : 1.16));
+        femStr *= Math.max(0.24, 1.0 - 0.72 * sev); tibStr *= (1.0 - 0.08 * sev);
+        hipKneeRom *= Math.max(0.48, 1.0 - 0.42 * sev); mirels = Math.max(mirels, Math.round(7 + 4 * sev));
+      } else if (k === 2) {
+        const yp = Math.exp(-Math.pow((age - 20)/8.5, 2)) * 1.4, ep = Math.exp(-Math.pow((age - 68)/14.0, 2)) * 1.0;
+        incPerM = Math.max(incPerM, (0.55 + yp + ep) * (isFemale ? 0.86 : 1.16));
+        tibStr *= Math.max(0.26, 1.0 - 0.70 * sev); femStr *= (1.0 - 0.08 * sev);
+        hipKneeRom *= Math.max(0.52, 1.0 - 0.38 * sev); mirels = Math.max(mirels, Math.round(7 + 4 * sev));
+      } else if (k === 3) {
+        const af = age < 40 ? 0.06 : Math.max(0.08, Math.min(1.85, (age - 38)/34));
+        incPerM = Math.max(incPerM, 66 * af * (isFemale ? 0.85 : 1.15));
+        l5Str *= Math.max(0.34, 1.0 - 0.62 * sev); femStr *= Math.max(0.44, 1.0 - 0.50 * sev);
+        tibStr *= Math.max(0.60, 1.0 - 0.34 * sev); bmdT -= 1.6 * sev; mirels = Math.max(mirels, Math.round(7 + 4 * sev));
+      } else if (k === 4) {
+        prevPct = Math.max(prevPct, Math.max(0.2, Math.min(46, age < 45 ? 0.4 : (isFemale ? 2.5 + 0.68*(age-45) : 1.2 + 0.30*(age-45)))));
+        l5Str *= Math.max(0.36, 1.0 - 0.60 * sev); femStr *= Math.max(0.42, 1.0 - 0.54 * sev);
+        tibStr *= Math.max(0.55, 1.0 - 0.40 * sev); spinalRom *= Math.max(0.68, 1.0 - 0.28 * sev);
+        bmdT = Math.min(bmdT, -2.5) - 1.3 * sev;
+      } else if (k === 5) {
+        const cn = (cfg.cobb || state.pathoCobbDeg) / 60.0;
+        prevPct = Math.max(prevPct, age > 55 ? 14.5 : 4.2);
+        l5Str *= Math.max(0.72, 1.0 - 0.24 * cn); spinalRom *= Math.max(0.58, 1.0 - 0.35 * cn);
+      } else if (k === 6) {
+        const nEu = state.ancestry === "north_eu";
+        prevPct = Math.max(prevPct, (nEu ? 0.92 : 0.38) * (isFemale ? 0.65 : 1.35));
+        l5Str *= Math.max(0.52, 1.0 - 0.44 * sev); spinalRom *= Math.max(0.14, 1.0 - 0.82 * sev); bmdT -= 0.95 * sev;
+      } else if (k === 7) {
+        prevPct = Math.max(prevPct, Math.max(1, Math.min(34, age < 40 ? 1.2 : 3.0 + 0.52*(age-40))));
+        hipKneeRom *= Math.max(0.42, 1.0 - 0.52 * sev);
+      } else if (k === 8) {
+        prevPct = Math.max(prevPct, age < 45 ? 0.08 : Math.max(0.1, Math.min(4.5, 0.4 + 0.09*(age-45))));
+        tibStr *= Math.max(0.58, 1.0 - 0.36 * sev); femStr *= Math.max(0.78, 1.0 - 0.18 * sev);
+      } else if (k === 9) {
+        icdasStage = Math.max(icdasStage, Math.max(1, Math.min(6, Math.round(1 + 5 * sev))));
+        prevPct = Math.max(prevPct, Math.max(33.0, Math.min(45.0, 33.5 + 0.16 * Math.max(0, age - 18))));
+        const sn = (icdasStage - 1) / 5.0;
+        biteFac *= Math.max(0.38, 1.0 - 0.56 * sn * sn - 0.06 * sn);
+      } else if (k === 10) {
+        incPerM = Math.max(incPerM, 1.5);
+        femStr *= Math.max(0.28, 1.0 - 0.66 * sev); mirels = Math.max(mirels, Math.round(7 + 4 * sev));
+      } else if (k === 11) {
+        prevPct = Math.max(prevPct, 1.5); hipKneeRom *= Math.max(0.78, 1.0 - 0.18 * sev);
+      } else if (k === 12) {
+        prevPct = Math.max(prevPct, 0.42);
+      } else if (k === 13) {
+        incPerM = Math.max(incPerM, 2.2); femStr *= Math.max(0.52, 1.0 - 0.42 * sev);
+        hipKneeRom *= Math.max(0.55, 1.0 - 0.38 * sev); mirels = Math.max(mirels, Math.round(6 + 4 * sev));
+      } else if (k === 14) {
+        prevPct = Math.max(prevPct, 62.0);
+        plaqueIdx = Math.max(plaqueIdx, sev);
+        calcGrade = Math.max(calcGrade, Math.max(1, Math.min(3, Math.round(sev * 3))));
+        perioMm = Math.max(perioMm, 4.8 * Math.max(0, sev - 0.2));
+        biteFac *= Math.max(0.65, 1.0 - 0.28 * sev);
+      } else if (k === 15) {
+        prevPct = Math.max(prevPct, 14.0); biteFac *= Math.max(0.86, 1.0 - 0.12 * sev);
+      } else if (k === 16) {
+        hasCong = true; prevPct = Math.max(prevPct, 0.7); spinalRom *= (1.0 - 0.06 * sev);
+      } else if (k === 17) {
+        hasCong = true; prevPct = Math.max(prevPct, 0.25); hallerIdx = 2.52 + 2.85 * sev;
+      } else if (k === 18) {
+        hasCong = true; prevPct = Math.max(prevPct, 0.07); hallerIdx = Math.max(1.55, 2.52 - 0.72 * sev);
+      } else if (k === 19) {
+        hasCong = true; prevPct = Math.max(prevPct, 10.0); l5Str *= (1.0 - 0.14 * sev); spinalRom *= (1.0 - 0.18 * sev);
+      } else if (k === 20) {
+        hasCong = true; prevPct = Math.max(prevPct, 0.15);
+      } else if (k === 21) {
+        hasCong = true; prevPct = Math.max(prevPct, 0.01);
+      } else if (k === 22) {
+        hasCong = true; prevPct = Math.max(prevPct, 0.30); hipKneeRom *= Math.max(0.56, 1.0 - 0.38 * sev); femStr *= (1.0 - 0.14 * sev);
+      } else if (k === 23) {
+        hasCong = true; prevPct = Math.max(prevPct, isFemale ? 28.0 : 12.0); hvDeg = 12.0 + 34.0 * sev;
+      }
     }
-    const meta = PATHO_CATALOG[k] || PATHO_CATALOG[0];
+
+    const focusKind = state.pathoKind;
+    const focusCfg = state.activePathos.get(focusKind);
+    const sev = focusCfg ? focusCfg.sev : (state.activePathos.size > 0 ? 0.85 : 0.0);
+    const meta = PATHO_CATALOG[focusKind] || PATHO_CATALOG[0];
     return {
-      kind: k, sev, bmdT, l5Str, femStr, tibStr, spinalRom, hipKneeRom, biteFac, mirels, icdasStage, incPerM, prevPct,
-      worldCases: 5.96e9 * (prevPct * 0.01), meta,
+      kind: focusKind, sev, activeCount: state.activePathos.size,
+      bmdT, l5Str: Math.max(0.22, l5Str), femStr: Math.max(0.20, femStr), tibStr: Math.max(0.22, tibStr),
+      spinalRom: Math.max(0.14, spinalRom), hipKneeRom: Math.max(0.36, hipKneeRom), biteFac: Math.max(0.32, biteFac),
+      mirels, icdasStage, incPerM, prevPct, worldCases: 5.96e9 * (prevPct * 0.01),
+      plaqueIdx, calcGrade, perioMm, hallerIdx, hvDeg, hasCong, meta,
     };
   }
 
-  // Synthesizes a real 3D WebGL2 Sunburst + Codman Triangle + Internal Lytic Core tumor mesh
-  // rigidly skinned onto FullSkeleton206's distal Femur_R (joint 15) or proximal Tibia_R (joint 17)!
-  function getOsteosarcomaOverlay(m, kind, sev) {
-    if (!m || !m.rig || (kind !== 1 && kind !== 2) || sev < 0.05) return null;
+  // Composable 3D WebGL2 Skinned Pathology & Congenital Anomaly Mesh Builder
+  // Builds rigidly skinned, F/M/Age-morphing 3D overlays for Tumors (1,2,10,11,12,13) & Anomalies (16,19,20,23)!
+  function getSinglePathologyOverlay(m, kind, sev) {
+    if (!m || !m.rig || sev < 0.05) return null;
+    const supported = [1, 2, 10, 11, 12, 13, 16, 19, 20, 23];
+    if (!supported.includes(kind)) return null;
+    if (m.key !== "FullSkeleton206" && !(m.key === "CraniumMandible" && kind === 12)) return null;
+
     const sevKey = Math.round(sev * 20);
     const cacheKey = `${m.key}_${kind}_${sevKey}`;
     if (state.tumorOverlayCache.has(cacheKey)) return state.tumorOverlayCache.get(cacheKey);
 
-    const isFem = (kind === 1);
-    const jTop = isFem ? 15 : 17;
-    const jBot = isFem ? 17 : 19;
-    const fracDown = isFem ? 0.74 : 0.22;  // Distal femoral metaphysis vs proximal tibial metaphysis
-    const interpCtr = (pfKey) => {
-      const a = m.rig[jTop][pfKey], b = m.rig[jBot][pfKey];
-      return [
-        a[0] + (b[0] - a[0]) * fracDown + (isFem ? 0.004 : -0.002),
-        a[1] + (b[1] - a[1]) * fracDown,
-        a[2] + (b[2] - a[2]) * fracDown + 0.004,
-      ];
+    const rigPt = (jIdx, k) => m.rig[jIdx] ? m.rig[jIdx][k] : [0, 0, 0];
+    const interpJ = (jA, jB, frac, ox=0, oy=0, oz=0) => {
+      const f = (k) => {
+        const a = rigPt(jA, k), b = rigPt(jB, k);
+        return [a[0]+(b[0]-a[0])*frac+ox, a[1]+(b[1]-a[1])*frac+oy, a[2]+(b[2]-a[2])*frac+oz];
+      };
+      return { cF: f("pf"), cM: f("pm"), cA: f("pa") };
     };
-    const cF = interpCtr("pf"), cM = interpCtr("pm"), cA = interpCtr("pa");
-    const shaftR = isFem ? 0.019 : 0.017;
-    const halfH = 0.044 + 0.032 * sev;
-    const jidVal = isFem ? 15.0 : 17.0;
 
+    let cF = [0,0,0], cM = [0,0,0], cA = [0,0,0], jidVal = 0.0;
     const posF = [], posM = [], posA = [], nrm = [], mat = [], ao = [], jid = [], idx = [];
     const hash1 = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
     const pushV = (ox, oy, oz, nx, ny, nz, mt, aov) => {
@@ -3571,8 +3908,37 @@
       const st = lon + 1;
       for (let iy = 0; iy < lat; ++iy) for (let ix = 0; ix < lon; ++ix) {
         const a = base + iy*st + ix, b = a+1, c = a+st, d = c+1;
+        idx.push(a, b, c, b, d, c);
+      }
+    };
+    const addTube = (pts, rads, segs, mt, aov) => {
+      const nSt = pts.length;
+      if (nSt < 2) return;
+      const base = posF.length / 3;
+      const st = segs + 1;
+      for (let k = 0; k < nSt; ++k) {
+        const p = pts[k], pPrev = pts[Math.max(0, k-1)], pNext = pts[Math.min(nSt-1, k+1)];
+        let tx = pNext[0]-pPrev[0], ty = pNext[1]-pPrev[1], tz = pNext[2]-pPrev[2];
+        const tl = Math.hypot(tx, ty, tz) || 1; tx/=tl; ty/=tl; tz/=tl;
+        const rx = Math.abs(ty) < 0.85 ? 0 : 1, ry = Math.abs(ty) < 0.85 ? 1 : 0, rz = 0;
+        let b1x = ty*rz-tz*ry, b1y = tz*rx-tx*rz, b1z = tx*ry-ty*rx;
+        const b1l = Math.hypot(b1x, b1y, b1z) || 1; b1x/=b1l; b1y/=b1l; b1z/=b1l;
+        const b2x = ty*b1z-tz*b1y, b2y = tz*b1x-tx*b1z, b2z = tx*b1y-ty*b1x;
+        const r = rads[k];
+        for (let i = 0; i <= segs; ++i) {
+          const a = (i / segs) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+          const nx = b1x*ca + b2x*sa, ny = b1y*ca + b2y*sa, nz = b1z*ca + b2z*sa;
+          pushV(p[0]+nx*r, p[1]+ny*r, p[2]+nz*r, nx, ny, nz, mt, aov);
+        }
+      }
+      for (let k = 0; k < nSt - 1; ++k) for (let i = 0; i < segs; ++i) {
+        const a = base + k*st + i, b = a+1, c = a+st, d = c+1;
         idx.push(a, c, b, b, c, d);
       }
+      // Hemispherical endcaps
+      const p0 = pts[0], pN = pts[nSt-1];
+      addLobed(p0[0], p0[1], p0[2], rads[0], rads[0], rads[0], 6, 10, 0.0, mt, aov, 1.0);
+      addLobed(pN[0], pN[1], pN[2], rads[nSt-1], rads[nSt-1], rads[nSt-1], 6, 10, 0.0, mt, aov, 2.0);
     };
     const addSpicule = (ox, oy, oz, dx, dy, dz, len, rad) => {
       const dl = Math.hypot(dx, dy, dz) || 1;
@@ -3614,27 +3980,130 @@
       }
     };
 
-    const mRx = shaftR * (1.28 + 0.85 * sev), mRy = halfH * (0.82 + 0.28 * sev), mRz = shaftR * (1.32 + 0.88 * sev);
-    addLobed(0.005*sev, 0, 0.006*sev, mRx, mRy, mRz, 16, 22, 0.24, 6.0, 0.78, 1.7);
-    for (let lb = 0; lb < 5; ++lb) {
-      const a = lb * 1.25 + 0.35, yo = (hash1(lb + 10) - 0.5) * halfH;
-      const lr = shaftR * (0.42 + 0.34 * sev * hash1(lb + 40));
-      addLobed(0.005*sev + Math.cos(a)*mRx*0.52, yo, 0.006*sev + Math.sin(a)*mRz*0.52, lr, lr*1.2, lr, 8, 12, 0.22, 6.0, 0.82, lb*3.1);
+    if (kind === 1 || kind === 2) {
+      const isFem = (kind === 1);
+      const ctr = interpJ(isFem ? 15 : 17, isFem ? 17 : 19, isFem ? 0.74 : 0.22, isFem ? 0.004 : -0.002, 0, 0.004);
+      cF = ctr.cF; cM = ctr.cM; cA = ctr.cA; jidVal = isFem ? 15.0 : 17.0;
+      const shaftR = isFem ? 0.019 : 0.017, halfH = 0.044 + 0.032 * sev;
+      const mRx = shaftR * (1.28 + 0.85 * sev), mRy = halfH * (0.82 + 0.28 * sev), mRz = shaftR * (1.32 + 0.88 * sev);
+      addLobed(0.005*sev, 0, 0.006*sev, mRx, mRy, mRz, 16, 22, 0.24, 6.0, 0.78, 1.7);
+      for (let lb = 0; lb < 5; ++lb) {
+        const a = lb * 1.25 + 0.35, yo = (hash1(lb + 10) - 0.5) * halfH;
+        const lr = shaftR * (0.42 + 0.34 * sev * hash1(lb + 40));
+        addLobed(0.005*sev + Math.cos(a)*mRx*0.52, yo, 0.006*sev + Math.sin(a)*mRz*0.52, lr, lr*1.2, lr, 8, 12, 0.22, 6.0, 0.82, lb*3.1);
+      }
+      const nSpic = 44 + Math.round(28 * sev);
+      for (let s = 0; s < nSpic; ++s) {
+        const yn = (((s + 0.5) / nSpic) * 2.0 - 1.0) * 0.88;
+        const th = s * 2.39996323, rxy = Math.sqrt(Math.max(0.08, 1.0 - yn*yn*0.82));
+        const dx = rxy * Math.cos(th), dy = yn*0.42 + (hash1(s+70)-0.5)*0.16, dz = rxy * Math.sin(th);
+        const len = (0.016 + 0.025 * sev) * (0.65 + 0.60 * hash1(s+170));
+        const rad = (0.0014 + 0.0011 * hash1(s+270)) * (0.85 + 0.35 * sev);
+        addSpicule(0.005*sev + dx*shaftR*0.82, yn*halfH*0.76, 0.006*sev + dz*shaftR*0.82, dx, dy, dz, len, rad);
+      }
+      const cuffH = 0.026 + 0.018 * sev;
+      addCodman(shaftR * 1.02, mRx * 0.90,  halfH + cuffH,  halfH * 0.62);
+      addCodman(shaftR * 1.02, mRx * 0.86, -halfH - cuffH, -halfH * 0.62);
+      addLobed(0, 0, 0, shaftR*(0.66+0.22*sev), halfH*0.76, shaftR*(0.66+0.22*sev), 10, 14, 0.14, 7.0, 0.38, 9.4);
+    } else if (kind === 10) {
+      // Ewing Sarcoma: 4 concentric fusiform "onion-skin" periosteal shells aligned along tilted femoral diaphysis
+      const ctr = interpJ(15, 17, 0.48, 0.0, 0.0, 0.0);
+      cF = ctr.cF; cM = ctr.cM; cA = ctr.cA; jidVal = 15.0;
+      const pTop = rigPt(15, "pf"), pBot = rigPt(17, "pf");
+      const tiltX = (pTop[0] - pBot[0]) * 0.24, tiltZ = (pTop[2] - pBot[2]) * 0.24;
+      const halfH = 0.068 + 0.036 * sev, sr = 0.0155;
+      const nLay = 2 + Math.round(2 * sev);
+      for (let lay = 0; lay < nLay; ++lay) {
+        const lf = lay + 1, lh = halfH * (1.02 - 0.12 * lay);
+        const base = posF.length / 3, kR = 18, kS = 24, st = kS + 1;
+        for (let r = 0; r <= kR; ++r) {
+          const u = r / kR, tAx = (u - 0.5) * 2.0;
+          const sw = Math.sin(u * Math.PI);
+          const rad = sr * (0.94 + 0.08 * sw) + sr * (0.12 * lf * (0.65 + 0.48 * sev)) * Math.pow(sw, 1.15);
+          const cx = tiltX * tAx, cy = lh * tAx, cz = tiltZ * tAx;
+          for (let s = 0; s <= kS; ++s) {
+            const a = (s / kS) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+            const j = 1.0 + 0.05 * sw * Math.sin(a * 5 + u * 9 + lf);
+            pushV(cx + ca*rad*j, cy, cz + sa*rad*j, ca, -0.15*tAx, sa, 6.0, 0.72 + 0.14*sw);
+          }
+        }
+        for (let r = 0; r < kR; ++r) for (let s = 0; s < kS; ++s) {
+          const a = base + r*st + s, b = a+1, c = a+st, d = c+1;
+          idx.push(a, b, c, b, d, c);
+        }
+      }
+    } else if (kind === 11) {
+      // Osteochondroma: pedunculated bony stalk angling away from right knee + hyaline cartilage cap!
+      const ctr = interpJ(15, 17, 0.78, 0.014, 0.0, 0.006);
+      cF = ctr.cF; cM = ctr.cM; cA = ctr.cA; jidVal = 15.0;
+      const len = 0.024 + 0.022 * sev, rb = 0.0065 + 0.004 * sev;
+      const d = [0.74, 0.54, 0.40];
+      const pts = [[0,0,0], [d[0]*len*0.45, d[1]*len*0.45, d[2]*len*0.45], [d[0]*len, d[1]*len, d[2]*len]];
+      addTube(pts, [rb*1.05, rb*0.76, rb*0.92], 14, 0.0, 0.88);
+      const rc = rb * (1.20 + 0.18 * sev);
+      addLobed(d[0]*(len+rc*0.28), d[1]*(len+rc*0.28), d[2]*(len+rc*0.28), rc, rc*0.84, rc, 12, 16, 0.16, 18.0, 0.94, 3.3);
+    } else if (kind === 12) {
+      // Cranial Ivory Osteoma: smooth dense frontal button dome (~1780 HU)
+      if (m.hasHeadPart) {
+        cF = [m.headCtrF[0] - 0.028, m.headCtrF[1] + 0.044, m.headCtrF[2] + 0.072];
+        cM = [m.headCtrM[0] - 0.030, m.headCtrM[1] + 0.046, m.headCtrM[2] + 0.076];
+        cA = [...cF];
+      } else {
+        const ctr = interpJ(4, 4, 0.0, -0.028, 0.125, 0.074);
+        cF = ctr.cF; cM = ctr.cM; cA = ctr.cA;
+      }
+      jidVal = 4.0;
+      const rl = 0.009 + 0.009 * sev, rh = 0.006 + 0.006 * sev;
+      addLobed(0, 0, 0, rl, rl*0.92, rh, 14, 20, 0.05, 0.0, 0.92, 4.1);
+    } else if (kind === 13) {
+      // Pelvic Chondrosarcoma: lobulated right iliac chondroid mass + rings-and-arcs calcifications
+      const ctr = interpJ(0, 0, 0.0, -0.092, 0.048, -0.014);
+      cF = ctr.cF; cM = ctr.cM; cA = ctr.cA; jidVal = 0.0;
+      const rx = 0.024 + 0.022 * sev, ry = 0.030 + 0.024 * sev, rz = 0.022 + 0.018 * sev;
+      addLobed(0, 0, 0, rx, ry, rz, 16, 20, 0.28, 6.0, 0.78, 5.1);
+      for (let k = 0; k < 14; ++k) {
+        const th = k * 2.39996323, u = (hash1(k+51) - 0.5) * 1.4, rf = 0.45 + 0.55 * hash1(k+81);
+        const nr = 0.0034 + 0.0034 * sev * hash1(k+111);
+        addLobed(Math.cos(th)*rx*rf*0.82, u*ry*0.72, Math.sin(th)*rz*rf*0.82, nr, nr*0.9, nr, 8, 10, 0.20, 8.0, 0.88, k*2.3);
+      }
+    } else if (kind === 16) {
+      // C7 Cervical Rib: curved supernumerary bony arch sweeping anterolaterally from C7 toward 1st rib
+      const ctr = interpJ(3, 2, 0.22, -0.018, 0.012, -0.010);
+      cF = ctr.cF; cM = ctr.cM; cA = ctr.cA; jidVal = 3.0;
+      const reach = 0.042 + 0.030 * sev;
+      const pts = [], rads = [];
+      for (let k = 0; k <= 12; ++k) {
+        const t = k / 12, ang = t * 1.85;
+        pts.push([-Math.sin(ang)*reach*0.72, -t*0.024, (1.0-Math.cos(ang))*reach*0.64]);
+        rads.push(0.0036 * (1.0 - 0.40 * t));
+      }
+      addTube(pts, rads, 10, 0.0, 0.90);
+    } else if (kind === 19) {
+      // L5 Sacralization (Bertolotti LSTV Castellvi Type IIIb): hypertrophic bony fusion wing L5 -> sacral ala
+      const ctr = interpJ(1, 0, 0.55, -0.026, -0.010, -0.014);
+      cF = ctr.cF; cM = ctr.cM; cA = ctr.cA; jidVal = 1.0;
+      addTube([[0, 0.012, 0], [-0.016, 0.002, -0.004], [-0.028, -0.016, -0.008]], [0.0085, 0.0105*(0.7+0.35*sev), 0.0095], 12, 0.0, 0.86);
+      addTube([[0.052, 0.012, 0], [0.068, 0.002, -0.004], [0.080, -0.016, -0.008]], [0.0085, 0.0105*(0.7+0.35*sev), 0.0095], 12, 0.0, 0.86);
+    } else if (kind === 20) {
+      // Postaxial Polydactyly: articulated supernumerary 6th ulnar finger branching off right 5th metacarpal!
+      const ctr = interpJ(13, 13, 0.0, -0.028, -0.072, -0.016);
+      cF = ctr.cF; cM = ctr.cM; cA = ctr.cA; jidVal = 13.0;
+      const sc = 0.72 + 0.32 * sev;
+      const pts = [
+        [0, 0, 0],
+        [-0.010*sc, -0.016*sc, -0.004*sc],
+        [-0.018*sc, -0.036*sc, -0.006*sc],
+        [-0.022*sc, -0.054*sc, -0.004*sc],
+        [-0.024*sc, -0.068*sc, -0.001*sc],
+      ];
+      addTube(pts, [0.0052*sc, 0.0044*sc, 0.0038*sc, 0.0032*sc, 0.0026*sc], 12, 0.0, 0.90);
+    } else if (kind === 23) {
+      // Hallux Valgus medial 1st MTP bunion exostosis prominence on right foot
+      const ctr = interpJ(19, 19, 0.0, 0.028, -0.042, 0.098);
+      cF = ctr.cF; cM = ctr.cM; cA = ctr.cA; jidVal = 19.0;
+      const rb = 0.0055 + 0.0065 * sev;
+      addLobed(0, 0, 0, rb*1.15, rb*0.86, rb*1.32, 12, 16, 0.14, 0.0, 0.88, 7.1);
     }
-    const nSpic = 44 + Math.round(28 * sev);
-    for (let s = 0; s < nSpic; ++s) {
-      const yn = (((s + 0.5) / nSpic) * 2.0 - 1.0) * 0.88;
-      const th = s * 2.39996323, rxy = Math.sqrt(Math.max(0.08, 1.0 - yn*yn*0.82));
-      const dx = rxy * Math.cos(th), dy = yn*0.42 + (hash1(s+70)-0.5)*0.16, dz = rxy * Math.sin(th);
-      const len = (0.016 + 0.025 * sev) * (0.65 + 0.60 * hash1(s+170));
-      const rad = (0.0014 + 0.0011 * hash1(s+270)) * (0.85 + 0.35 * sev);
-      addSpicule(0.005*sev + dx*shaftR*0.82, yn*halfH*0.76, 0.006*sev + dz*shaftR*0.82, dx, dy, dz, len, rad);
-    }
-    const cuffH = 0.026 + 0.018 * sev;
-    addCodman(shaftR * 1.02, mRx * 0.90,  halfH + cuffH,  halfH * 0.62);
-    addCodman(shaftR * 1.02, mRx * 0.86, -halfH - cuffH, -halfH * 0.62);
-    // Internal necrotic osteolytic medullary cavity core (revealed on X/Y/Z Slice!)
-    addLobed(0, 0, 0, shaftR*(0.66+0.22*sev), halfH*0.76, shaftR*(0.66+0.22*sev), 10, 14, 0.14, 7.0, 0.38, 9.4);
 
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -3648,9 +4117,18 @@
     const ibo = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    const entry = { vao, numIndices: idx.length, cF, cM, cA, jidVal: Math.round(jidVal) };
+    const entry = { kind, vao, numIndices: idx.length, cF, cM, cA, jidVal: Math.round(jidVal) };
     state.tumorOverlayCache.set(cacheKey, entry);
     return entry;
+  }
+
+  function getPathologyOverlays(m) {
+    const ovs = [];
+    for (const [k, cfg] of state.activePathos.entries()) {
+      const ov = getSinglePathologyOverlay(m, k, cfg.sev);
+      if (ov) ovs.push(ov);
+    }
+    return ovs;
   }
 
   function renderPathologyTab() {
@@ -3663,48 +4141,103 @@
     const l5Lim = Math.max(85, (isMale ? 7400 : 6100) * (state.heightM/1.70) * ageBmd * imp.l5Str / 9.80665);
     const mirelsCol = imp.mirels >= 9 ? "var(--red)" : (imp.mirels >= 7 ? "var(--amber)" : "var(--green)");
     const tScoreCol = imp.bmdT <= -2.5 ? "var(--red)" : (imp.bmdT <= -1.0 ? "var(--amber)" : "var(--green)");
+    const activeIds = Array.from(state.activePathos.keys());
+    const visibleCatalog = PATHO_CATALOG.filter(p => p.id !== 0 && (state.pathoCat === "all" || p.cat === state.pathoCat));
+    const focusCfg = state.activePathos.get(state.pathoKind);
+    const checkRes = evaluateSitePlausibility(state.pathoCheckKind, state.pathoCheckSite);
+    const tierBadge = {
+      primary:    { txt: "CLASSIC PRIMARY SITE",    bg: "#103224", fg: "#45d483", bd: "#2a7c52" },
+      secondary:  { txt: "KNOWN SECONDARY SITE",    bg: "#10283d", fg: "#52b7ff", bd: "#2b6b9e" },
+      rare:       { txt: "RARE / POSSIBLE",         bg: "#382910", fg: "#f5b942", bd: "#8e631e" },
+      impossible: { txt: "ANATOMICALLY IMPOSSIBLE", bg: "#3a1218", fg: "#ff6b6b", bd: "#9c2d3b" },
+    }[checkRes.tier];
+    const fdiChoices = [18,17,16,15,14,13,12,11,21,22,23,24,25,26,27,28,48,47,46,45,44,43,42,41,31,32,33,34,35,36,37,38];
 
     el.innerHTML = `
       <div class="card">
-        <h3>Adult Skeletal Pathologies <button class="mini-btn" id="btn-patho-clear">Healthy</button></h3>
-        <div class="pose-grid">
-          ${PATHO_CATALOG.map(p => `
-            <button class="pose-btn ${p.danger ? "danger" : ""} ${state.pathoKind === p.id ? "active" : ""}" data-pk="${p.id}">
+        <h3>Pathology &amp; Anomalies Stack (${activeIds.length}/8) <button class="mini-btn" id="btn-patho-clear">Clear All</button></h3>
+        ${activeIds.length > 0 ? `
+          <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:7px">
+            ${activeIds.map(id => {
+              const pm = PATHO_CATALOG[id];
+              const isFoc = (id === state.pathoKind);
+              return `<span class="tag" data-chip="${id}" style="cursor:pointer;border:1px solid ${isFoc ? "var(--accent)" : (pm.danger ? "var(--red)" : "var(--border)")};color:${pm.danger ? "#ffb8b8" : "var(--text)"};display:inline-flex;align-items:center;gap:4px">
+                ${pm.short} <b data-rm="${id}" style="color:var(--red);padding-left:2px">&times;</b>
+              </span>`;
+            }).join("")}
+          </div>
+        ` : `<p class="note" style="margin-bottom:6px">Click any condition below to stack up to <b>8 simultaneous</b> dental, tumor, spinal &amp; congenital layers!</p>`}
+        <div style="display:flex;gap:3px;margin-bottom:6px;flex-wrap:wrap">
+          ${[["all","All (23)"],["tumor","Tumors"],["dental","Dental"],["spine","Spine/Sys"],["cong","Congenital"]].map(([k, lb]) =>
+            `<button class="mini-btn ${state.pathoCat === k ? "active" : ""}" data-pcat="${k}" style="flex:1;font-size:10px;padding:3px 4px">${lb}</button>`
+          ).join("")}
+        </div>
+        <div class="pose-grid" style="max-height:220px;overflow-y:auto;padding-right:2px">
+          ${visibleCatalog.map(p => `
+            <button class="pose-btn ${p.danger ? "danger" : ""} ${state.activePathos.has(p.id) ? "active" : ""}" data-pk="${p.id}">
               ${p.short}<small>${p.sub}</small>
             </button>
           `).join("")}
         </div>
-        ${state.pathoKind !== 0 ? `
+        ${focusCfg ? `
           <div class="j-row" style="margin-top:8px">
-            <label>Stage / Severity</label>
-            <input type="range" id="patho-sev-sl" min="0.10" max="1.00" step="0.05" value="${state.pathoSeverity.toFixed(2)}"/>
-            <span id="patho-sev-v">${Math.round(state.pathoSeverity * 100)}%</span>
+            <label style="color:var(--accent)">${imp.meta.short.slice(0,14)}</label>
+            <input type="range" id="patho-sev-sl" min="0.10" max="1.00" step="0.05" value="${focusCfg.sev.toFixed(2)}"/>
+            <span id="patho-sev-v">${Math.round(focusCfg.sev * 100)}%</span>
           </div>
         ` : ""}
-        ${state.pathoKind === 5 ? `
+        ${state.activePathos.has(5) ? `
           <div class="j-row">
             <label>Cobb Angle</label>
-            <input type="range" id="patho-cobb-sl" min="10" max="65" step="1" value="${Math.round(state.pathoCobbDeg)}"/>
-            <span id="patho-cobb-v">${Math.round(state.pathoCobbDeg)}&deg;</span>
+            <input type="range" id="patho-cobb-sl" min="10" max="65" step="1" value="${Math.round(state.activePathos.get(5).cobb || state.pathoCobbDeg)}"/>
+            <span id="patho-cobb-v">${Math.round(state.activePathos.get(5).cobb || state.pathoCobbDeg)}&deg;</span>
+          </div>
+        ` : ""}
+        ${state.activePathos.has(9) ? `
+          <div class="ctrl-row" style="margin-top:4px;margin-bottom:0">
+            <label>Caries Tooth (FDI):</label>
+            <select id="patho-fdi-sel" style="flex:1">
+              ${fdiChoices.map(n => `<option value="${n}" ${state.pathoFdiTooth === n ? "selected" : ""}>FDI ${n} (${n < 30 ? "Upper" : "Lower"})</option>`).join("")}
+            </select>
           </div>
         ` : ""}
       </div>
       ${imp.mirels >= 9 ? `
         <div class="alert-box">
-          <b>PATHOLOGIC FRACTURE DANGER (Mirels ${imp.mirels}/12):</b> Cortical destruction slashes bone load tolerance to <b>${(state.pathoKind===2?tibLim:femLim).toFixed(0)} kgf</b>. Prophylactic surgical fixation clinically indicated.
+          <b>PATHOLOGIC FRACTURE DANGER (Mirels ${imp.mirels}/12):</b> Cortical destruction slashes bone load tolerance to <b>${Math.min(femLim, tibLim).toFixed(0)} kgf</b>. Prophylactic surgical fixation clinically indicated.
         </div>
       ` : ""}
       <div class="card">
-        <h3>Clinical &amp; Fracture Telemetry</h3>
+        <h3>Smart Anatomical Site Validator</h3>
+        <div class="ctrl-row" style="margin-bottom:4px">
+          <select id="val-kind" style="flex:1">
+            ${PATHO_CATALOG.filter(p => p.id !== 0).map(p => `<option value="${p.id}" ${state.pathoCheckKind === p.id ? "selected" : ""}>${p.short}</option>`).join("")}
+          </select>
+        </div>
+        <div class="ctrl-row" style="margin-bottom:6px">
+          <select id="val-site" style="flex:1">
+            ${ANATOMICAL_SITES.map((s, idx) => `<option value="${idx}" ${state.pathoCheckSite === idx ? "selected" : ""}>Site: ${s}</option>`).join("")}
+          </select>
+        </div>
+        <div style="padding:7px 8px;border-radius:6px;background:${tierBadge.bg};border:1px solid ${tierBadge.bd}">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:10.5px;font-weight:700;color:${tierBadge.fg}">
+            <span>${tierBadge.txt}</span>
+            <span>${checkRes.pct}%</span>
+          </div>
+          <div style="font-size:10.5px;color:var(--text);margin-top:3px;line-height:1.35">${checkRes.reason}</div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Clinical &amp; Biomechanical Telemetry</h3>
         <div class="kv-grid">
           <div class="kv"><span>ICD-11 Code</span><strong>${imp.meta.icd11}</strong></div>
-          <div class="kv"><span>${state.pathoKind === 9 ? "ICDAS II Stage" : "WHO BMD T-Score"}</span><strong style="color:${state.pathoKind === 9 ? (imp.icdasStage >= 5 ? "var(--red)" : "var(--amber)") : tScoreCol}">${state.pathoKind === 9 ? ("Stage " + imp.icdasStage + " / 6") : ((imp.bmdT >= 0 ? "+" : "") + imp.bmdT.toFixed(1))}</strong></div>
-          <div class="kv"><span>${state.pathoKind === 9 ? "Max Bite Force" : "Mirels Risk"}</span><strong style="color:${state.pathoKind === 9 ? (imp.biteFac < 0.65 ? "var(--amber)" : "var(--text)") : mirelsCol}">${state.pathoKind === 9 ? (((isMale ? 735 : 545) * (1 - 0.34*Math.max(0,Math.min(1,(state.ageYears-35)/55))) * imp.biteFac / 9.80665).toFixed(1) + " kgf (" + Math.round(imp.biteFac*100) + "%)") : (imp.mirels > 0 ? imp.mirels + " / 12" : "N/A")}</strong></div>
+          <div class="kv"><span>WHO BMD T-Score</span><strong style="color:${tScoreCol}">${(imp.bmdT >= 0 ? "+" : "") + imp.bmdT.toFixed(1)}</strong></div>
+          <div class="kv"><span>Mirels Fracture</span><strong style="color:${mirelsCol}">${imp.mirels > 0 ? imp.mirels + " / 12" : "Baseline"}</strong></div>
           <div class="kv"><span>Femur Limit</span><strong style="color:${imp.femStr < 0.55 ? "var(--red)" : "var(--text)"}">${femLim.toFixed(0)} kgf (${Math.round(imp.femStr*100)}%)</strong></div>
           <div class="kv"><span>L5/S1 Limit</span><strong style="color:${imp.l5Str < 0.65 ? "var(--amber)" : "var(--text)"}">${l5Lim.toFixed(0)} kgf (${Math.round(imp.l5Str*100)}%)</strong></div>
-          <div class="kv"><span>Incidence / World</span><strong>${imp.incPerM > 0 ? (imp.incPerM < 20 ? imp.incPerM.toFixed(1)+"/M/yr" : fmtPop(imp.worldCases)+" adults") : "Baseline"}</strong></div>
+          <div class="kv"><span>${imp.calcGrade > 0 ? "Plaque / Tartar" : (imp.icdasStage > 0 ? "ICDAS Caries" : (state.activePathos.has(17) || state.activePathos.has(18) ? "Haller Index" : (state.activePathos.has(23) ? "Hallux Angle" : "World Cases")))}</span><strong>${imp.calcGrade > 0 ? `PI ${(imp.plaqueIdx*3).toFixed(1)} · Gr ${imp.calcGrade}` : (imp.icdasStage > 0 ? `Stage ${imp.icdasStage}/6` : (state.activePathos.has(17) || state.activePathos.has(18) ? imp.hallerIdx.toFixed(2) : (state.activePathos.has(23) ? `${imp.hvDeg.toFixed(0)}&deg;` : (imp.prevPct > 0 ? fmtPop(imp.worldCases) : "Baseline"))))}</strong></div>
         </div>
-        <p class="note" style="margin-top:6px"><b>Radiographic Hallmark:</b> ${imp.meta.hallmark}</p>
+        <p class="note" style="margin-top:6px"><b>${imp.meta.name}:</b> ${imp.meta.hallmark}</p>
         <div class="tags" style="margin-top:5px">
           ${imp.meta.pmids.map(id => `<a class="tag" style="text-decoration:none;color:var(--accent)" href="https://pubmed.ncbi.nlm.nih.gov/${id}/" target="_blank" rel="noopener">PMID:${id} &nearr;</a>`).join("")}
         </div>
@@ -3713,9 +4246,9 @@
         <h3>Diagnostic Inspection Tools</h3>
         <div class="pose-grid">
           <button class="mini-btn" id="btn-p-focus">Focus Lesion</button>
+          <button class="mini-btn" id="btn-p-teeth">Zoom to Teeth</button>
           <button class="mini-btn" id="btn-p-xray">X-Ray Radiograph</button>
-          <button class="mini-btn" id="btn-p-slice">Axial Slice Tumor</button>
-          <button class="mini-btn" id="btn-p-stress">Stress Test (10 kg)</button>
+          <button class="mini-btn" id="btn-p-slice">Axial Slice</button>
         </div>
         <button class="mini-btn active" id="btn-p-femur-spec" style="width:100%;margin-top:6px;padding:6px">
           Open High-Res C++26 Osteosarcoma Femur Specimen
@@ -3727,55 +4260,97 @@
     `;
 
     el.querySelector("#btn-patho-clear").addEventListener("click", () => {
-      state.pathoKind = 0;
+      togglePathologyLayer(0);
       if (state.currentMeshKey === "FemurRightOsteosarcoma" || state.currentMeshKey === "MolarCariesSpecimen") {
         selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
       }
       renderPathologyTab();
       if (state.activeTab === "stats") renderStatsTab();
     });
-    el.querySelectorAll("[data-pk]").forEach(b => b.addEventListener("click", () => {
-      state.pathoKind = parseInt(b.dataset.pk, 10);
-      if (state.currentMeshKey !== "FullSkeleton206") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+    el.querySelectorAll("[data-pcat]").forEach(b => b.addEventListener("click", () => {
+      state.pathoCat = b.dataset.pcat;
       renderPathologyTab();
-      updateHudBanner({ name: "Complete 206-Bone Rigged CT Skeleton" });
+    }));
+    el.querySelectorAll("[data-chip]").forEach(ch => ch.addEventListener("click", e => {
+      const rmId = e.target && e.target.dataset && e.target.dataset.rm;
+      if (rmId) {
+        togglePathologyLayer(parseInt(rmId, 10));
+      } else {
+        const cid = parseInt(ch.dataset.chip, 10);
+        state.pathoKind = cid;
+        state.pathoCheckKind = cid;
+      }
+      renderPathologyTab();
+    }));
+    el.querySelectorAll("[data-pk]").forEach(b => b.addEventListener("click", () => {
+      const id = parseInt(b.dataset.pk, 10);
+      togglePathologyLayer(id);
+      const isDentalOnly = (id === 9 || id === 14 || id === 15);
+      if (state.currentMeshKey !== "FullSkeleton206" && !(isDentalOnly && state.currentMeshKey === "CraniumMandible")) {
+        selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+      }
+      renderPathologyTab();
+      updateHudBanner({ name: state.currentMeshKey === "CraniumMandible" ? "Cranium & Mandible (32 Teeth)" : "Complete 206-Bone Rigged CT Skeleton" });
     }));
     const sevSl = el.querySelector("#patho-sev-sl");
     if (sevSl) sevSl.addEventListener("input", e => {
-      state.pathoSeverity = parseFloat(e.target.value);
-      el.querySelector("#patho-sev-v").textContent = `${Math.round(state.pathoSeverity * 100)}%`;
+      const v = parseFloat(e.target.value);
+      state.pathoSeverity = v;
+      if (state.activePathos.has(state.pathoKind)) state.activePathos.get(state.pathoKind).sev = v;
+      el.querySelector("#patho-sev-v").textContent = `${Math.round(v * 100)}%`;
       renderPathologyTab();
     });
     const cobbSl = el.querySelector("#patho-cobb-sl");
     if (cobbSl) cobbSl.addEventListener("input", e => {
-      state.pathoCobbDeg = parseFloat(e.target.value);
-      el.querySelector("#patho-cobb-v").innerHTML = `${Math.round(state.pathoCobbDeg)}&deg;`;
+      const v = parseFloat(e.target.value);
+      state.pathoCobbDeg = v;
+      if (state.activePathos.has(5)) state.activePathos.get(5).cobb = v;
+      el.querySelector("#patho-cobb-v").innerHTML = `${Math.round(v)}&deg;`;
+    });
+    const fdiSel = el.querySelector("#patho-fdi-sel");
+    if (fdiSel) fdiSel.addEventListener("change", e => {
+      state.pathoFdiTooth = parseInt(e.target.value, 10);
+      if (state.activePathos.has(9)) state.activePathos.get(9).fdi = state.pathoFdiTooth;
+    });
+    const vKind = el.querySelector("#val-kind");
+    if (vKind) vKind.addEventListener("change", e => { state.pathoCheckKind = parseInt(e.target.value, 10); renderPathologyTab(); });
+    const vSite = el.querySelector("#val-site");
+    if (vSite) vSite.addEventListener("change", e => { state.pathoCheckSite = parseInt(e.target.value, 10); renderPathologyTab(); });
+
+    el.querySelector("#btn-p-teeth").addEventListener("click", () => {
+      if (state.camMode === "fly") setCamMode("orbit");
+      selectMeshKey("CraniumMandible", { name: "Cranium & Mandible (32 Permanent Teeth)" });
+      state.targetYaw = 0.22; state.targetPitch = -0.04; state.targetDist = 1.05;
+      state.targetPanX = 0.0; state.targetPanY = -0.32; state.targetPanZ = 0.25;
+      renderPathologyTab();
     });
     el.querySelector("#btn-p-focus").addEventListener("click", () => {
       if (state.camMode === "fly") setCamMode("orbit");
+      const k = state.pathoKind;
       if (state.currentMeshKey === "FemurRightOsteosarcoma") {
-        state.targetYaw = 0.45; state.targetPitch = 0.08; state.targetDist = 1.55;
-        state.targetPanX = 0; state.targetPanY = -0.35; state.targetPanZ = 0;
-      } else if (state.pathoKind === 1) {
-        state.targetYaw = -0.45; state.targetPitch = 0.05; state.targetDist = 0.92;
-        state.targetPanX = -0.09; state.targetPanY = -0.26; state.targetPanZ = 0.02;
-      } else if (state.pathoKind === 2 || state.pathoKind === 8) {
-        state.targetYaw = -0.45; state.targetPitch = 0.04; state.targetDist = 0.96;
-        state.targetPanX = -0.09; state.targetPanY = -0.48; state.targetPanZ = 0.02;
-      } else if (state.pathoKind === 3) {
-        state.targetYaw = 0.35; state.targetPitch = 0.14; state.targetDist = 0.95;
-        state.targetPanX = 0.0; state.targetPanY = 0.68; state.targetPanZ = 0.0;
-      } else if (state.pathoKind === 9) {
-        if (state.currentMeshKey === "MolarCariesSpecimen") {
-          state.targetYaw = 0.35; state.targetPitch = 0.24; state.targetDist = 1.85;
-          state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+        state.targetYaw = 0.45; state.targetPitch = 0.08; state.targetDist = 1.55; state.targetPanX = 0; state.targetPanY = -0.35; state.targetPanZ = 0;
+      } else if (k === 1 || k === 10 || k === 11) {
+        state.targetYaw = -0.45; state.targetPitch = 0.05; state.targetDist = 0.92; state.targetPanX = -0.09; state.targetPanY = -0.22; state.targetPanZ = 0.02;
+      } else if (k === 2 || k === 8) {
+        state.targetYaw = -0.45; state.targetPitch = 0.04; state.targetDist = 0.96; state.targetPanX = -0.09; state.targetPanY = -0.48; state.targetPanZ = 0.02;
+      } else if (k === 3 || k === 12) {
+        state.targetYaw = -0.32; state.targetPitch = 0.16; state.targetDist = 0.88; state.targetPanX = 0.0; state.targetPanY = 0.68; state.targetPanZ = 0.02;
+      } else if (k === 9 || k === 14 || k === 15) {
+        if (state.currentMeshKey === "CraniumMandible") {
+          state.targetYaw = 0.22; state.targetPitch = -0.04; state.targetDist = 1.05; state.targetPanX = 0; state.targetPanY = -0.32; state.targetPanZ = 0.25;
         } else {
-          state.targetYaw = 0.28; state.targetPitch = 0.02; state.targetDist = 0.68;
-          state.targetPanX = 0.0; state.targetPanY = 0.64; state.targetPanZ = 0.08;
+          state.targetYaw = 0.26; state.targetPitch = -0.02; state.targetDist = 0.62; state.targetPanX = 0.0; state.targetPanY = 0.63; state.targetPanZ = 0.08;
         }
+      } else if (k === 13 || k === 19 || k === 22) {
+        state.targetYaw = -0.38; state.targetPitch = 0.10; state.targetDist = 0.96; state.targetPanX = -0.06; state.targetPanY = 0.02; state.targetPanZ = 0.0;
+      } else if (k === 16 || k === 17 || k === 18) {
+        state.targetYaw = 0.58; state.targetPitch = 0.08; state.targetDist = 1.05; state.targetPanX = 0.0; state.targetPanY = 0.34; state.targetPanZ = 0.04;
+      } else if (k === 20 || k === 21) {
+        state.targetYaw = -0.45; state.targetPitch = 0.05; state.targetDist = 0.85; state.targetPanX = -0.24; state.targetPanY = -0.02; state.targetPanZ = 0.02;
+      } else if (k === 23) {
+        state.targetYaw = -0.25; state.targetPitch = 0.35; state.targetDist = 0.78; state.targetPanX = -0.08; state.targetPanY = -0.78; state.targetPanZ = 0.06;
       } else {
-        state.targetYaw = 0.18; state.targetPitch = 0.06; state.targetDist = 1.55;
-        state.targetPanX = 0.0; state.targetPanY = 0.18; state.targetPanZ = 0.0;
+        state.targetYaw = 0.18; state.targetPitch = 0.06; state.targetDist = 1.55; state.targetPanX = 0.0; state.targetPanY = 0.18; state.targetPanZ = 0.0;
       }
     });
     el.querySelector("#btn-p-xray").addEventListener("click", () => {
@@ -3792,20 +4367,15 @@
       document.getElementById("slice-slider").value = String(targetNorm);
       document.getElementById("slice-val").textContent = `${Math.round((targetNorm * 0.5 + 0.5) * 100)}%`;
     });
-    el.querySelector("#btn-p-stress").addEventListener("click", () => {
-      if (state.currentMeshKey !== "FullSkeleton206") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
-      state.loadPreset = "r_bag"; state.loadMassKg = 10; state.showHeatmap = true; state.showForceVectors = true;
-      switchTab("loads");
-    });
     el.querySelector("#btn-p-femur-spec").addEventListener("click", () => {
-      state.pathoKind = 1;
+      if (!state.activePathos.has(1)) togglePathologyLayer(1);
       selectMeshKey("FemurRightOsteosarcoma", { name: "Right Femur — Osteosarcoma (C++26 Sunburst + Codman)" });
       state.targetYaw = 0.52; state.targetPitch = 0.08; state.targetDist = 1.95;
       state.targetPanX = 0; state.targetPanY = -0.18; state.targetPanZ = 0;
       renderPathologyTab();
     });
     el.querySelector("#btn-p-molar-spec").addEventListener("click", () => {
-      state.pathoKind = 9;
+      if (!state.activePathos.has(9)) togglePathologyLayer(9);
       state.selectedBoneId = "molar_caries_fdi46";
       const b = findBone("molar_caries_fdi46");
       selectMeshKey("MolarCariesSpecimen", b || { name: "Molar Caries Cutaway (FDI 46, ICDAS 1-6)" });
@@ -3944,7 +4514,7 @@
       else if (i === 17) lim = Math.min(lim, tibLimKgf * 9.80665 * 0.55);
       const sr = Math.min(2.0, fComp / Math.max(lim, 160));
       // Highlight focal malignant bone cancer / severe lytic bone on the 3D stress map immediately!
-      stressArr[i] = ((state.pathoKind === 1 && i === 15) || (state.pathoKind === 2 && i === 17))
+      stressArr[i] = ((state.activePathos.has(1) && i === 15) || (state.activePathos.has(10) && i === 15) || (state.activePathos.has(2) && i === 17))
         ? Math.max(sr, 0.55 + 0.55 * pathoImp.sev)
         : sr;
       joints.push({ fComp, fSh, tMag, kgf: fComp / 9.80665, shearKgf: fSh / 9.80665, mpa, sr });
@@ -3967,7 +4537,7 @@
       cEff += 1.45 * rEl * rEl + (rEl > 1 ? 5.0 * (rEl - 1) * (rEl - 1) : 0);
     }
     const cost = 2.4*Math.pow(lum.fComp/2000,2) + 1.8*Math.pow(lum.fSh/500,2) + 2.2*Math.pow(comErrMm/35,2) + cEff;
-    const pathoImminent = (pathoImp.mirels >= 9) || (state.pathoKind === 4 && stressFrac > 0.55);
+    const pathoImminent = (pathoImp.mirels >= 9) || (state.activePathos.has(4) && stressFrac > 0.55);
 
     return {
       bodyMass, extMass, gAcc, vertLimKgf, femLimKgf, tibLimKgf, pathoImp, pathoImminent, comW, bosMid, comErrMm,
@@ -4507,35 +5077,29 @@
       drawBadge(rep.pW[1], `L5/S1: ${rep.l5Kgf.toFixed(0)} kgf · ${rep.l5Mpa.toFixed(2)} MPa`, lCol, "#eef6ff");
     }
 
-    // Draw Live 3D Clinical Pathology Callout Badge (Osteosarcoma sunburst tumor, Myeloma, Scoliosis)
-    if (state.pathoKind !== 0 && mvp && state.lastModel && (m.key === "FullSkeleton206" || m.key === "FemurRightOsteosarcoma")) {
+    // Draw Live 3D Clinical Pathology & Congenital Anomaly Callout Badges (multi-layer!)
+    if ((state.activePathos.size > 0 || m.key === "FemurRightOsteosarcoma") && mvp && state.lastModel) {
       const mvpModel = mat4Mul(mvp, state.lastModel);
       const imp = getPathologyImpact();
-      let anchor = null, lbl = "";
-      if ((state.pathoKind === 1 || state.pathoKind === 2) && m.key === "FullSkeleton206") {
-        anchor = state.activeLesionWorld;
-        lbl = `${imp.meta.short} · Mirels ${imp.mirels}/12`;
-      } else if (m.key === "FemurRightOsteosarcoma") {
-        anchor = [0.02, -0.10, 0.02];
-        lbl = `Osteosarcoma · Sunburst + Codman · Mirels ${imp.mirels}/12`;
-      } else if (state.pathoKind === 5 && state.lastLoadReport) {
-        anchor = state.lastLoadReport.pW[2];
-        lbl = `Scoliosis · Cobb ${Math.round(state.pathoCobbDeg)}°`;
+      const callouts = [...state.activeCallouts];
+      if (m.key === "FemurRightOsteosarcoma") {
+        callouts.push({ anchor: [0.02, -0.10, 0.02], lbl: `Osteosarcoma · Sunburst + Codman · Mirels ${imp.mirels}/12`, danger: true });
+      } else if (state.activePathos.has(5) && state.lastLoadReport) {
+        callouts.push({ anchor: state.lastLoadReport.pW[2], lbl: `Scoliosis · Cobb ${Math.round(state.activePathos.get(5).cobb || state.pathoCobbDeg)}°`, danger: false });
       }
-      if (anchor) {
-        const sp = projectPt(mvpModel, anchor, w, h);
-        if (sp) {
-          ctx2d.font = "bold 11px system-ui, sans-serif";
-          const tw = ctx2d.measureText(lbl).width + 14;
-          const bx = sp[0] + 14, by = sp[1] - 18;
-          ctx2d.strokeStyle = "#ff6b6b"; ctx2d.lineWidth = 1.5;
-          ctx2d.beginPath(); ctx2d.moveTo(sp[0], sp[1]); ctx2d.lineTo(bx, by + 9); ctx2d.stroke();
-          ctx2d.fillStyle = "rgba(38, 10, 14, 0.92)";
-          ctx2d.fillRect(bx, by, tw, 18);
-          ctx2d.strokeRect(bx, by, tw, 18);
-          ctx2d.fillStyle = "#ffc2c2"; ctx2d.textAlign = "left";
-          ctx2d.fillText(lbl, bx + 7, by + 13);
-        }
+      for (const co of callouts) {
+        const sp = projectPt(mvpModel, co.anchor, w, h);
+        if (!sp) continue;
+        ctx2d.font = "bold 11px system-ui, sans-serif";
+        const tw = ctx2d.measureText(co.lbl).width + 14;
+        const bx = sp[0] + 14, by = sp[1] - 18;
+        ctx2d.strokeStyle = co.danger ? "#ff6b6b" : "#52b7ff"; ctx2d.lineWidth = 1.5;
+        ctx2d.beginPath(); ctx2d.moveTo(sp[0], sp[1]); ctx2d.lineTo(bx, by + 9); ctx2d.stroke();
+        ctx2d.fillStyle = co.danger ? "rgba(38, 10, 14, 0.92)" : "rgba(10, 22, 38, 0.92)";
+        ctx2d.fillRect(bx, by, tw, 18);
+        ctx2d.strokeRect(bx, by, tw, 18);
+        ctx2d.fillStyle = co.danger ? "#ffc2c2" : "#bde4ff"; ctx2d.textAlign = "left";
+        ctx2d.fillText(co.lbl, bx + 7, by + 13);
       }
     }
 
@@ -4657,6 +5221,9 @@
       const sliceVal = (state.sliceNorm >= 1.02) ? 1e6 : (bminA + (state.sliceNorm * 0.5 + 0.5) * (bmaxA - bminA));
       const effPathoKind = (m.key === "FemurRightOsteosarcoma" || m.key === "MolarCariesSpecimen") ? 0 : state.pathoKind;
       const effPathoSev = effPathoKind === 0 ? 0.0 : state.pathoSeverity;
+      getPathologyImpact(); // refreshes state.pathoMaskArr for multi-layer shader uniforms
+      const effPathoMask = (m.key === "FemurRightOsteosarcoma" || m.key === "MolarCariesSpecimen")
+        ? new Float32Array(24) : state.pathoMaskArr;
 
       // Studio Key Softbox Direction (rotatable via state.lightYawDeg)
       const lyR = state.lightYawDeg * DEG2RAD;
@@ -4678,8 +5245,8 @@
       const lightEye = [keyDir[0] * 3.4, keyDir[1] * 3.4, keyDir[2] * 3.4];
       const lightVP = mat4Mul(mat4Ortho(shadowHalf, 1.0, 0.5, 6.8), mat4LookAt(lightEye, [0, 0, 0], [0, 1, 0]));
 
-      // Shared draw helper honoring hidden parts, biomechanical Patellar tracking, + skinned Osteosarcoma overlay
-      const emitMeshTriangles = (tumorOv, rigData, jointMatLoc) => {
+      // Shared draw helper honoring hidden parts, biomechanical Patellar tracking, + skinned pathology overlays
+      const emitMeshTriangles = (tumorOvs, rigData, jointMatLoc) => {
         gl.bindVertexArray(m.vao);
         const needPatSplit = Boolean(m.rigged && rigData && rigData.patActive && jointMatLoc && m.parts && m.parts.length > 1);
         if (!needPatSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
@@ -4718,27 +5285,36 @@
           }
           flushRun();
         }
-        if (tumorOv) {
-          gl.bindVertexArray(tumorOv.vao);
-          gl.drawElements(gl.TRIANGLES, tumorOv.numIndices, gl.UNSIGNED_INT, 0);
+        if (tumorOvs && tumorOvs.length > 0) {
+          for (const ov of tumorOvs) {
+            gl.bindVertexArray(ov.vao);
+            gl.drawElements(gl.TRIANGLES, ov.numIndices, gl.UNSIGNED_INT, 0);
+          }
         }
         gl.bindVertexArray(null);
       };
 
       const prepInstance = (offsetX, sxMorph, rigData) => {
         const model = mat4ScaleTrans(scaleS, -m.center[0]*scaleS + offsetX, -m.center[1]*scaleS, -m.center[2]*scaleS);
-        const tumorOv = (m.key === "FullSkeleton206" && (state.pathoKind === 1 || state.pathoKind === 2))
-          ? getOsteosarcomaOverlay(m, state.pathoKind, state.pathoSeverity) : null;
+        const tumorOvs = (m.key === "FullSkeleton206" || m.key === "CraniumMandible")
+          ? getPathologyOverlays(m) : [];
         let lesionRest = state.activeLesionRest;
-        if (tumorOv) {
-          const lx = tumorOv.cF[0]*(1-sxMorph) + tumorOv.cM[0]*sxMorph + (tumorOv.cA[0]-tumorOv.cF[0])*ageMorph;
-          const ly = tumorOv.cF[1]*(1-sxMorph) + tumorOv.cM[1]*sxMorph + (tumorOv.cA[1]-tumorOv.cF[1])*ageMorph;
-          const lz = tumorOv.cF[2]*(1-sxMorph) + tumorOv.cM[2]*sxMorph + (tumorOv.cA[2]-tumorOv.cF[2])*ageMorph;
-          lesionRest = [lx, ly, lz];
-          state.activeLesionRest = lesionRest;
-          state.activeLesionWorld = transformPt(rigData.mats[tumorOv.jidVal], lesionRest);
+        const callouts = [];
+        for (const ov of tumorOvs) {
+          const lx = ov.cF[0]*(1-sxMorph) + ov.cM[0]*sxMorph + (ov.cA[0]-ov.cF[0])*ageMorph;
+          const ly = ov.cF[1]*(1-sxMorph) + ov.cM[1]*sxMorph + (ov.cA[1]-ov.cF[1])*ageMorph;
+          const lz = ov.cF[2]*(1-sxMorph) + ov.cM[2]*sxMorph + (ov.cA[2]-ov.cF[2])*ageMorph;
+          const wp = transformPt(rigData.mats[ov.jidVal], [lx, ly, lz]);
+          if (ov.kind === 1 || ov.kind === 2) {
+            lesionRest = [lx, ly, lz];
+            state.activeLesionRest = lesionRest;
+            state.activeLesionWorld = wp;
+          }
+          const pm = PATHO_CATALOG[ov.kind];
+          if (pm) callouts.push({ anchor: wp, lbl: pm.short, danger: pm.danger });
         }
-        return { model, sxMorph, rigData, tumorOv, lesionRest };
+        state.activeCallouts = callouts;
+        return { model, sxMorph, rigData, tumorOvs, lesionRest };
       };
 
       const instances = (state.sexMode === "compare")
@@ -4762,6 +5338,7 @@
         gl.uniform1f(sLoc.uAgeMorph, ageMorph);
         gl.uniform1i(sLoc.uPathoKind, effPathoKind);
         gl.uniform1f(sLoc.uPathoSev, effPathoSev);
+        gl.uniform1fv(sLoc.uPathoMask, effPathoMask);
         gl.uniform1i(sLoc.uSliceAxis, state.sliceAxis);
         gl.uniform1f(sLoc.uSliceVal, sliceVal);
         gl.uniform1f(sLoc.uSliceFlip, state.sliceFlip);
@@ -4773,7 +5350,7 @@
           gl.uniform1f(sLoc.uSpineZ, inst.rigData.spineZ);
           gl.uniform1f(sLoc.uSexMorph, inst.sxMorph);
           gl.uniform3f(sLoc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
-          emitMeshTriangles(inst.tumorOv, inst.rigData, sLoc.uJointMats);
+          emitMeshTriangles(inst.tumorOvs, inst.rigData, sLoc.uJointMats);
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.colorMask(true, true, true, true);
@@ -4878,6 +5455,7 @@
       gl.uniform1f(loc.uRelief, state.reliefStrength);
       gl.uniform1i(loc.uPathoKind, effPathoKind);
       gl.uniform1f(loc.uPathoSev, effPathoSev);
+      gl.uniform1fv(loc.uPathoMask, effPathoMask);
 
       for (const inst of instances) {
         state.lastModel = inst.model;
@@ -4901,7 +5479,7 @@
           const hcz = m.headCtrF[2]*(1-sxm) + m.headCtrM[2]*sxm;
           gl.uniform3f(loc.uHeadCenter, hcx, hcy, hcz);
         }
-        emitMeshTriangles(inst.tumorOv, inst.rigData, loc.uJointMats);
+        emitMeshTriangles(inst.tumorOvs, inst.rigData, loc.uJointMats);
       }
 
       // ---- PASS 3 & 4: 2-Pass DICOM GSDF X-Ray Post-Pass OR Dual-Scale SSAO + Bloom + AgX + FXAA ----
@@ -5194,7 +5772,7 @@
 
   async function init() {
     try {
-      const vq = "?v=35";
+      const vq = "?v=36";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

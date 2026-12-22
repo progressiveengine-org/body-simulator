@@ -2487,8 +2487,9 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
 
   if (target != BoneIsolationTarget::FemurRightOsteosarcoma &&
       target != BoneIsolationTarget::MolarCariesSpecimen &&
-      genome.skeletal_pathology.kind != SkeletalPathologyKind::Healthy &&
-      genome.skeletal_pathology.severity_01 > 1e-4) {
+      ((genome.skeletal_pathology.kind != SkeletalPathologyKind::Healthy &&
+        genome.skeletal_pathology.severity_01 > 1e-4) ||
+       genome.pathology_layer_count > 0u)) {
     apply_skeletal_pathology_to_skeleton(skel, genome);
   }
   skel.canonical_bones_synthesized = static_cast<uint32_t>(skel.parts.size());
@@ -2594,8 +2595,9 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
     }
   }
 
-  if (genome.skeletal_pathology.kind != SkeletalPathologyKind::Healthy &&
-      genome.skeletal_pathology.severity_01 > 1e-4) {
+  if ((genome.skeletal_pathology.kind != SkeletalPathologyKind::Healthy &&
+       genome.skeletal_pathology.severity_01 > 1e-4) ||
+      genome.pathology_layer_count > 0u) {
     apply_skeletal_pathology_to_skeleton(skel, genome);
   }
 

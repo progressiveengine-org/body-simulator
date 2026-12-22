@@ -215,7 +215,110 @@ int main() {
   tib_mean_z /= static_cast<double>(skel_pg.parts.back().positions.size() / 3u);
   check(tib_mean_z > 0.010, "Paget's disease must produce anterior 'saber shin' tibial bowing");
 
-  // 8. Optional CT SSM integration check when local bs_osteology_ssm.bin is staged
+  // 8. v2 Expanded Bone Tumors, Dental Plaque/Calculus/Hypoplasia & Congenital Anomalies + Multi-Layer Composition!
+  {
+    using P = bs::SkeletalPathologyKind;
+    using S = bs::anatomy::AnatomicalSiteId;
+    using T = bs::anatomy::PathologyPlausibilityTier;
+
+    // 8a. Site plausibility validator checks ("where possible vs impossible")
+    const auto pl_caries_fem = bs::anatomy::evaluate_pathology_site_plausibility(P::DentalCaries, S::FemurMetaphysis);
+    check(pl_caries_fem.tier == T::AnatomicallyImpossible && pl_caries_fem.relative_site_probability_pct == 0.0,
+          "Dental caries on femur must be flagged AnatomicallyImpossible");
+    const auto pl_caries_en = bs::anatomy::evaluate_pathology_site_plausibility(P::DentalCaries, S::DentalEnamelCrowns);
+    check(pl_caries_en.tier == T::ClassicPrimary && pl_caries_en.relative_site_probability_pct > 90.0,
+          "Dental caries on enamel crowns must be ClassicPrimary");
+    const auto pl_calc_ging = bs::anatomy::evaluate_pathology_site_plausibility(P::DentalPlaqueAndCalculus, S::DentalGingivalCervical);
+    check(pl_calc_ging.tier == T::ClassicPrimary && pl_calc_ging.relative_site_probability_pct > 85.0,
+          "Dental plaque & calculus on gingival/cervical zone must be ClassicPrimary");
+    const auto pl_crib_c7 = bs::anatomy::evaluate_pathology_site_plausibility(P::CervicalRibC7, S::CervicalSpineC7);
+    const auto pl_crib_l = bs::anatomy::evaluate_pathology_site_plausibility(P::CervicalRibC7, S::ThoracicLumbarSpine);
+    check(pl_crib_c7.tier == T::ClassicPrimary && pl_crib_l.tier == T::AnatomicallyImpossible,
+          "Cervical rib must only be valid at C7");
+    const auto pl_oc_skull = bs::anatomy::evaluate_pathology_site_plausibility(P::OsteochondromaExostosis, S::CraniumVault);
+    check(pl_oc_skull.tier == T::AnatomicallyImpossible,
+          "Osteochondroma on intramembranous cranial vault must be AnatomicallyImpossible");
+    const auto pl_ew_dia = bs::anatomy::evaluate_pathology_site_plausibility(P::EwingSarcomaDiaphysis, S::FemurDiaphysis);
+    check(pl_ew_dia.tier == T::ClassicPrimary, "Ewing sarcoma on femoral diaphysis must be ClassicPrimary");
+
+    // 8b. Composable Multi-Layer Stack: Scoliosis + Dental Plaque/Calculus + Caries(FDI 16) + Ewing + Osteochondroma + Osteoma!
+    bs::BodyGenome combo = healthy;
+    combo.skeletal_pathology.kind = P::AdultScoliosis;
+    combo.skeletal_pathology.severity_01 = 0.60;
+    combo.skeletal_pathology.cobb_angle_deg = 24.0;
+    bs::SkeletalPathologySpec lay_calc{};
+    lay_calc.kind = P::DentalPlaqueAndCalculus;
+    lay_calc.severity_01 = 0.85;
+    lay_calc.calculus_grade_0to3 = 3u;
+    bs::SkeletalPathologySpec lay_caries{};
+    lay_caries.kind = P::DentalCaries;
+    lay_caries.severity_01 = 0.75;
+    lay_caries.caries_fdi_tooth = 16u;
+    bs::SkeletalPathologySpec lay_ost{};
+    lay_ost.kind = P::CranialOsteoma;
+    lay_ost.severity_01 = 0.80;
+    bs::SkeletalPathologySpec lay_ewing{};
+    lay_ewing.kind = P::EwingSarcomaDiaphysis;
+    lay_ewing.severity_01 = 0.80;
+    check(bs::add_pathology_layer(combo, lay_calc), "add dental calculus layer must succeed");
+    check(bs::add_pathology_layer(combo, lay_caries), "add dental caries layer must succeed");
+    check(bs::add_pathology_layer(combo, lay_ost), "add cranial osteoma layer must succeed");
+    check(bs::add_pathology_layer(combo, lay_ewing), "add Ewing sarcoma layer must succeed");
+    check(bs::validate_body_genome(combo).empty(), "multi-layer pathology genome must pass validation");
+
+    const auto imp_combo = bs::anatomy::compute_pathology_biomech_impact(combo);
+    check(imp_combo.active_layer_count == 5u, "multi-layer impact must count all 5 active layers");
+    check(imp_combo.dental_calculus_grade == 3 && imp_combo.dental_plaque_index_01 > 0.75,
+          "multi-layer impact must preserve dental plaque & grade-3 calculus");
+    check(imp_combo.icdas_stage >= 4 && imp_combo.bite_force_factor < 0.75,
+          "multi-layer impact must combine caries & periodontal bite force reduction");
+    check(imp_combo.mirels_score >= 9 && imp_combo.femur_strength_factor < 0.50,
+          "multi-layer impact must capture Ewing femoral strength collapse");
+
+    auto skel_c = make_minimal_skeleton();
+    // Add Upper/Lower dentition proxy meshes to verify dental plaque/calculus/caries synthesis
+    auto add_arch = [&](const std::string& nm, float cy) {
+      bs::anatomy::ProceduralBoneMesh d;
+      d.name = nm; d.material = bs::anatomy::BoneMaterialKind::DentalEnamel; d.hounsfield_units = 2650.0f;
+      for (int i = 0; i < 32; ++i) {
+        const float a = -1.3f + (2.6f * static_cast<float>(i)) / 31.0f;
+        d.positions.push_back(std::sin(a) * 0.026f);
+        d.positions.push_back(cy);
+        d.positions.push_back(0.055f + std::cos(a) * 0.026f);
+        d.normals.push_back(std::sin(a)); d.normals.push_back(0.0f); d.normals.push_back(std::cos(a));
+        d.vertex_ao.push_back(220u);
+      }
+      d.indices = {0, 1, 2};
+      skel_c.parts.push_back(std::move(d));
+    };
+    add_arch("UpperDentition16", 1.545f);
+    add_arch("LowerDentition16", 1.530f);
+    bs::anatomy::apply_skeletal_pathology_to_skeleton(skel_c, combo);
+
+    bool saw_plq = false, saw_calc = false, saw_car = false, saw_ost = false, saw_onion = false;
+    for (const auto& p : skel_c.parts) {
+      if (p.material == bs::anatomy::BoneMaterialKind::DentalPlaque && !p.indices.empty()) saw_plq = true;
+      if (p.material == bs::anatomy::BoneMaterialKind::DentalCalculus && !p.indices.empty()) saw_calc = true;
+      if (p.material == bs::anatomy::BoneMaterialKind::CariesLesion && !p.indices.empty()) saw_car = true;
+      if (p.name == "CranialOsteoma_FrontalIvory" && !p.indices.empty()) saw_ost = true;
+      if (p.name == "EwingSarcomaFemur_R_OnionSkin" && !p.indices.empty()) saw_onion = true;
+    }
+    check(saw_plq && saw_calc && saw_car && saw_ost && saw_onion,
+          "multi-layer stack must synthesize plaque, calculus, caries, cranial osteoma & Ewing onion-skin simultaneously");
+
+    // 8c. Congenital anomalies impact checks (Pectus Excavatum Haller Index + Hallux Valgus HVA + Cervical Rib)
+    bs::BodyGenome cong = healthy;
+    cong.skeletal_pathology.kind = P::PectusExcavatum;
+    cong.skeletal_pathology.severity_01 = 0.85;
+    bs::SkeletalPathologySpec hv{}; hv.kind = P::HalluxValgusDeformity; hv.severity_01 = 0.90;
+    bs::SkeletalPathologySpec cr{}; cr.kind = P::CervicalRibC7; cr.severity_01 = 0.85; cr.bilateral = true;
+    check(bs::add_pathology_layer(cong, hv) && bs::add_pathology_layer(cong, cr), "add congenital layers must succeed");
+    const auto imp_cong = bs::anatomy::compute_pathology_biomech_impact(cong);
+    check(imp_cong.has_congenital_anomaly && imp_cong.haller_index > 4.5 && imp_cong.hallux_valgus_deg > 35.0,
+          "congenital stack must compute elevated Haller Index & Hallux Valgus angle");
+  }
+
+  // 9. Optional CT SSM integration check when local bs_osteology_ssm.bin is staged
   const std::string ssm_path = "vault_staging/openskeleton/bs_osteology_ssm.bin";
   if (std::filesystem::exists(ssm_path)) {
     bs::anatomy::OsteologySsmModel ssm;
@@ -223,7 +326,25 @@ int main() {
     const auto df = bs::anatomy::derive_dimorphism_profile(healthy);
     const auto fem_tumor = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FemurRightOsteosarcoma, healthy, df, true);
     check(fem_tumor.parts.size() >= 4u, "CT FemurRightOsteosarcoma must contain cortex + marrow + sunburst + lytic core");
-    std::printf("[patho_test] CT FemurRightOsteosarcoma: %zu parts, %zu tris\n",
+
+    // Verify real CT SSM dental plaque/calculus + polydactyly + hallux valgus + cervical rib + osteochondroma synthesis!
+    bs::BodyGenome g_ct = healthy;
+    g_ct.skeletal_pathology.kind = bs::SkeletalPathologyKind::DentalPlaqueAndCalculus;
+    g_ct.skeletal_pathology.severity_01 = 0.85;
+    const auto cm_calc = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::CraniumMandible, g_ct, df, true);
+    bool ct_calc = false;
+    for (const auto& p : cm_calc.parts) if (p.material == bs::anatomy::BoneMaterialKind::DentalCalculus) ct_calc = true;
+    check(ct_calc, "CT CraniumMandible with DentalPlaqueAndCalculus must synthesize radiopaque tartar ledges");
+
+    bs::BodyGenome g_poly = healthy;
+    g_poly.skeletal_pathology.kind = bs::SkeletalPathologyKind::PolydactylyHand;
+    g_poly.skeletal_pathology.severity_01 = 0.90;
+    const auto hand_poly = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::HandRight27, g_poly, df, true);
+    bool ct_poly = false;
+    for (const auto& p : hand_poly.parts) if (p.name == "PolydactylyHand_6thRay_R") ct_poly = true;
+    check(ct_poly, "CT HandRight27 with PolydactylyHand must synthesize 6th finger ray");
+
+    std::printf("[patho_test] CT FemurRightOsteosarcoma: %zu parts, %zu tris | CT Calculus & Polydactyly PASSED\n",
                 fem_tumor.parts.size(), fem_tumor.total_triangles());
   }
 

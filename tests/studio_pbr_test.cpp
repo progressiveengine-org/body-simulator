@@ -22,8 +22,8 @@ int main() {
   using namespace bs::anatomy;
   using namespace bs::render;
 
-  // 1. Validate all 19 tissue optical profiles (including ArticularCartilage = 18 & DentalEnamel IOR 1.62)
-  for (uint32_t m = 0u; m <= static_cast<uint32_t>(BoneMaterialKind::ArticularCartilage); ++m) {
+  // 1. Validate all 21 tissue optical profiles (including ArticularCartilage=18, DentalPlaque=19, DentalCalculus=20)
+  for (uint32_t m = 0u; m <= static_cast<uint32_t>(BoneMaterialKind::DentalCalculus); ++m) {
     const auto prof = tissue_optical_profile(static_cast<BoneMaterialKind>(m));
     BS_REQUIRE(prof.name != nullptr && std::strlen(prof.name) > 0u);
     BS_REQUIRE(prof.roughness >= 0.05f && prof.roughness <= 1.0f);
@@ -142,6 +142,9 @@ int main() {
     BS_REQUIRE(found_cc && found_xiph);
   }
 
-  std::printf("[studio_pbr_test] All 19 tissue PBR profiles, AgX, cranial sutures, 32 tooth roots, costal arch & articular cartilage PASSED.\n");
+  const auto calc = tissue_optical_profile(BoneMaterialKind::DentalCalculus);
+  const auto plq = tissue_optical_profile(BoneMaterialKind::DentalPlaque);
+  BS_REQUIRE(calc.hounsfield_units > 800.0f && plq.hounsfield_units < 40.0f);
+  std::printf("[studio_pbr_test] All 21 tissue PBR profiles, AgX, cranial sutures, 32 tooth roots, dental plaque/calculus & articular cartilage PASSED.\n");
   return 0;
 }

@@ -154,8 +154,10 @@ void append_lobulated_mass(
       const uint32_t b = a + 1u;
       const uint32_t c = a + static_cast<uint32_t>(stride);
       const uint32_t d = c + 1u;
-      dst.indices.push_back(a); dst.indices.push_back(c); dst.indices.push_back(b);
-      dst.indices.push_back(b); dst.indices.push_back(c); dst.indices.push_back(d);
+      // Right-handed outward winding on dir=(sin(phi)cos(th), cos(phi), sin(phi)sin(th)):
+      // cross(T_th (+Z at th=0), T_phi (-Y)) = (+1, 0, 0) strictly outward!
+      dst.indices.push_back(a); dst.indices.push_back(b); dst.indices.push_back(c);
+      dst.indices.push_back(b); dst.indices.push_back(d); dst.indices.push_back(c);
     }
   }
 }
@@ -401,16 +403,122 @@ void synthesize_long_bone_osteosarcoma(
   skel.parts.push_back(std::move(lytic_core));
 }
 
-}  // namespace
+/// Appends a smooth watertight swept oval/circular bony tube with rounded dome endcaps (strictly outward-wound!).
+void append_organic_bony_tube(
+    ProceduralBoneMesh& dst, const std::vector<Vec3f>& pts, const std::vector<float>& rx,
+    const std::vector<float>& ry, int segs, uint8_t ao_val, uint8_t jid) {
+  if (pts.size() < 2u || pts.size() != rx.size() || pts.size() != ry.size()) return;
+  segs = std::max(segs, 12);
+  const uint32_t base = static_cast<uint32_t>(dst.positions.size() / 3u);
+  const size_t n = pts.size();
+  Vec3f prev_u{1.0f, 0.0f, 0.0f};
+  Vec3f t0{}, u0{}, v0{}, t1{}, u1{}, v1{};
+  for (size_t i = 0; i < n; ++i) {
+    const Vec3f t = norm3((i == 0) ? (pts[1] - pts[0])
+                                   : ((i + 1 == n) ? (pts[n - 1] - pts[n - 2]) : (pts[i + 1] - pts[i - 1])));
+    Vec3f u;
+    if (i == 0) {
+      const Vec3f ref = (std::fabs(t.y) < 0.85f) ? Vec3f{0.0f, 1.0f, 0.0f} : Vec3f{1.0f, 0.0f, 0.0f};
+      u = norm3(cross3(t, ref));
+    } else {
+      const float dt = prev_u.x * t.x + prev_u.y * t.y + prev_u.z * t.z;
+      u = prev_u - t * dt;
+      u = (len3(u) > 1e-5f) ? norm3(u) : norm3(cross3(t, Vec3f{0.0f, 1.0f, 0.0f}));
+    }
+    prev_u = u;
+    const Vec3f v = cross3(t, u);
+    if (i == 0) { t0 = t; u0 = u; v0 = v; }
+    if (i + 1 == n) { t1 = t; u1 = u; v1 = v; }
+    for (int s = 0; s < segs; ++s) {
+      const float th = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(segs);
+      const Vec3f q = pts[i] + u * (std::cos(th) * rx[i]) + v * (std::sin(th) * ry[i]);
+      dst.positions.push_back(q.x); dst.positions.push_back(q.y); dst.positions.push_back(q.z);
+      dst.vertex_ao.push_back(ao_val);
+      dst.vertex_joint_id.push_back(jid);
+    }
+  }
+  for (size_t i = 0; i + 1 < n; ++i) {
+    for (int s = 0; s < segs; ++s) {
+      const int sn = (s + 1) % segs;
+      const uint32_t i0 = base + static_cast<uint32_t>(i * static_cast<size_t>(segs) + static_cast<size_t>(s));
+      const uint32_t i1 = base + static_cast<uint32_t>(i * static_cast<size_t>(segs) + static_cast<size_t>(sn));
+      const uint32_t i2 = base + static_cast<uint32_t>((i + 1u) * static_cast<size_t>(segs) + static_cast<size_t>(s));
+      const uint32_t i3 = base + static_cast<uint32_t>((i + 1u) * static_cast<size_t>(segs) + static_cast<size_t>(sn));
+      dst.indices.push_back(i0); dst.indices.push_back(i1); dst.indices.push_back(i2);
+      dst.indices.push_back(i1); dst.indices.push_back(i3); dst.indices.push_back(i2);
+    }
+  }
+  // Smooth hemispherical dome endcaps
+  const uint32_t c0 = static_cast<uint32_t>(dst.positions.size() / 3u);
+  const Vec3f p0 = pts.front() - t0 * (0.5f * (rx.front() + ry.front()) * 0.72f);
+  dst.positions.push_back(p0.x); dst.positions.push_back(p0.y); dst.positions.push_back(p0.z);
+  dst.vertex_ao.push_back(ao_val); dst.vertex_joint_id.push_back(jid);
+  const uint32_t c1 = c0 + 1u;
+  const Vec3f p1 = pts.back() + t1 * (0.5f * (rx.back() + ry.back()) * 0.72f);
+  dst.positions.push_back(p1.x); dst.positions.push_back(p1.y); dst.positions.push_back(p1.z);
+  dst.vertex_ao.push_back(ao_val); dst.vertex_joint_id.push_back(jid);
+  const uint32_t last_ring = base + static_cast<uint32_t>((n - 1u) * static_cast<size_t>(segs));
+  for (int s = 0; s < segs; ++s) {
+    const int sn = (s + 1) % segs;
+    dst.indices.push_back(c0); dst.indices.push_back(base + static_cast<uint32_t>(sn)); dst.indices.push_back(base + static_cast<uint32_t>(s));
+    dst.indices.push_back(c1); dst.indices.push_back(last_ring + static_cast<uint32_t>(s)); dst.indices.push_back(last_ring + static_cast<uint32_t>(sn));
+  }
+}
 
-PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noexcept {
+/// Finds a mutable bone mesh by exact name.
+ProceduralBoneMesh* find_bone_mut(ProceduralSkeleton& skel, const char* name) {
+  for (auto& p : skel.parts) {
+    if (p.name == name) return &p;
+  }
+  return nullptr;
+}
+
+/// Resolves an FDI tooth number (11..48) onto the closest real crown vertex cluster on a dental enamel mesh.
+Vec3f resolve_fdi_tooth_crown_point(const ProceduralBoneMesh& enamel, uint8_t fdi, bool is_lower) {
+  const auto bb = compute_bone_bbox(enamel);
+  const float span_x = std::max(0.025f, bb.mx.x - bb.mn.x);
+  const float span_z = std::max(0.020f, bb.mx.z - bb.mn.z);
+  const float span_y = std::max(0.008f, bb.mx.y - bb.mn.y);
+  const uint8_t quad = static_cast<uint8_t>(fdi / 10u);
+  const uint8_t pos = static_cast<uint8_t>(std::clamp<int>(fdi % 10u, 1, 8));
+  // Left (+X) = quadrants 2 (upper-left) & 3 (lower-left); Right (-X) = quadrants 1 & 4
+  const float side_sgn = (quad == 2u || quad == 3u) ? 1.0f : -1.0f;
+  // Parabolic dental arch progression from central incisor (pos=1) -> 3rd molar (pos=8)
+  const float t = static_cast<float>(pos - 1u) / 7.0f;
+  const float arch_ang = 0.08f + t * 1.38f;
+  const float tx = bb.ctr.x + side_sgn * std::sin(arch_ang) * (0.48f * span_x);
+  const float tz = bb.mx.z - (1.0f - std::cos(arch_ang)) * (0.84f * span_z);
+  const float ty = is_lower ? (bb.mx.y - 0.18f * span_y) : (bb.mn.y + 0.18f * span_y);
+
+  // Snap strictly onto the nearest real crown vertex on the occlusal/incisal bearing surface (0 mm float!)
+  const size_t nv = enamel.positions.size() / 3u;
+  const bool has_n = (enamel.normals.size() == nv * 3u);
+  float best_score = 1e9f;
+  Vec3f best_p{tx, ty, tz};
+  for (size_t i = 0; i < nv; ++i) {
+    const Vec3f vp{enamel.positions[i * 3u], enamel.positions[i * 3u + 1u], enamel.positions[i * 3u + 2u]};
+    const float dx = vp.x - tx, dy = vp.y - ty, dz = vp.z - tz;
+    float sc = dx * dx + dy * dy * 0.5f + dz * dz;
+    // Prefer true occlusal/incisal pit faces (ny > +0.35 lower, ny < -0.35 upper) so caries seats in occlusal fissures!
+    if (has_n) {
+      const float ny = enamel.normals[i * 3u + 1u];
+      const float occ_align = is_lower ? ny : -ny;
+      if (occ_align < 0.25f) sc += 0.00008f;
+    }
+    if (sc < best_score) { best_score = sc; best_p = vp; }
+  }
+  return best_p;
+}
+
+/// Evaluates clinical & biomechanical impact for a single SkeletalPathologySpec layer.
+PathologyBiomechImpact eval_single_pathology_layer(
+    const BodyGenome& g, const SkeletalPathologySpec& sp) noexcept {
   PathologyBiomechImpact r{};
-  r.kind = g.skeletal_pathology.kind;
-  const double sev = std::clamp(g.skeletal_pathology.severity_01, 0.0, 1.0);
+  r.kind = sp.kind;
+  const double sev = std::clamp(sp.severity_01, 0.0, 1.0);
   const bool is_female = (g.sex == BiologicalSex::Female);
   const double age = g.age_years;
 
-  // Healthy baseline age-adjusted WHO BMD T-score
   const double age_t_drop = std::clamp((age - 30.0) / 55.0, 0.0, 1.2) * (is_female ? 2.1 : 1.35);
   r.bmd_t_score = 0.35 - age_t_drop;
   r.mean_cortical_hu = 1380.0 - 240.0 * std::clamp((age - 32.0) / 58.0, 0.0, 1.0);
@@ -420,11 +528,10 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
     return r;
   }
   r.effective_severity_01 = sev;
+  r.active_layer_count = 1u;
 
   switch (r.kind) {
     case SkeletalPathologyKind::OsteosarcomaDistalFemur: {
-      // PMID:36481668, PMID:17244349, PMID:20213383, PMID:1069603
-      // Bimodal adult incidence: ~3.2-4.4/million/yr around 18-25y & secondary peak >=60y
       const double young_peak = std::exp(-std::pow((age - 20.0) / 8.5, 2.0)) * 3.1;
       const double elder_peak = std::exp(-std::pow((age - 68.0) / 14.0, 2.0)) * 2.4;
       const double sex_mult = is_female ? 0.86 : 1.16;
@@ -433,7 +540,6 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       r.femur_strength_factor = std::clamp(1.0 - 0.72 * sev, 0.24, 1.0);
       r.tibia_strength_factor = 1.0 - 0.08 * sev;
       r.hip_knee_rom_factor = std::clamp(1.0 - 0.42 * sev, 0.48, 1.0);
-      // Mirels score: Lower limb (2) + mixed/lytic (2-3) + pain (2-3) + cortical breadth >=2/3 (2-3) => 8..11
       r.mirels_score = static_cast<int>(std::lround(7.0 + 4.0 * sev));
       r.affects_right_femur = true;
       r.clinical_name = "Osteosarcoma (Distal Femur)";
@@ -462,7 +568,6 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       break;
     }
     case SkeletalPathologyKind::MultipleMyelomaLytic: {
-      // PMID:38468661, PMID:29429912, PMID:40956405
       const double age_factor = (age < 40.0) ? 0.06 : std::clamp((age - 38.0) / 34.0, 0.08, 1.85);
       r.annual_incidence_per_million = 66.0 * age_factor * (is_female ? 0.85 : 1.15);
       r.adult_prevalence_pct = r.annual_incidence_per_million * 0.00055;
@@ -484,7 +589,6 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       break;
     }
     case SkeletalPathologyKind::OsteoporosisSevere: {
-      // PMID:38107796, PMID:33454384, PMID:27446290
       const double age_prev = (age < 45.0) ? 0.4 : (is_female ? (2.5 + 0.68 * (age - 45.0)) : (1.2 + 0.30 * (age - 45.0)));
       r.adult_prevalence_pct = std::clamp(age_prev, 0.2, 46.0);
       r.annual_incidence_per_million = r.adult_prevalence_pct * 850.0;
@@ -505,10 +609,7 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       break;
     }
     case SkeletalPathologyKind::AdultScoliosis: {
-      // PMID:27630444, PMID:31828343
-      const double cobb = std::clamp(
-          (g.skeletal_pathology.cobb_angle_deg > 1.0) ? g.skeletal_pathology.cobb_angle_deg : (12.0 + 48.0 * sev),
-          0.0, 65.0);
+      const double cobb = std::clamp((sp.cobb_angle_deg > 1.0) ? sp.cobb_angle_deg : (12.0 + 48.0 * sev), 0.0, 65.0);
       const double c_norm = cobb / 60.0;
       r.adult_prevalence_pct = (age > 55.0) ? 14.5 : 4.2;
       r.annual_incidence_per_million = 1600.0;
@@ -523,11 +624,9 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       break;
     }
     case SkeletalPathologyKind::AnkylosingSpondylitis: {
-      // PMID:19299108, PMID:10875317, PMID:33826929 (elevated HLA-B27 carriage in Northern Europe!)
       const bool n_eu = (g.ancestry == AncestryCluster::NorthernNortheasternEuropean);
       r.adult_prevalence_pct = (n_eu ? 0.92 : 0.38) * (is_female ? 0.65 : 1.35);
       r.annual_incidence_per_million = n_eu ? 72.0 : 32.0;
-      // Paradoxical brittle "chalk-stick" fracture susceptibility in rigid fused bamboo spine!
       r.l5_s1_strength_factor = std::clamp(1.0 - 0.44 * sev, 0.52, 1.0);
       r.spinal_rom_factor = std::clamp(1.0 - 0.82 * sev, 0.14, 1.0);
       r.bmd_t_score -= 0.95 * sev;
@@ -540,11 +639,10 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       break;
     }
     case SkeletalPathologyKind::OsteoarthritisHipKnee: {
-      // PMID:35672094, PMID:8978176, PMID:24971870
       r.adult_prevalence_pct = std::clamp((age < 40.0) ? 1.2 : (3.0 + 0.52 * (age - 40.0)), 1.0, 34.0);
       r.annual_incidence_per_million = 4800.0;
       r.hip_knee_rom_factor = std::clamp(1.0 - 0.52 * sev, 0.42, 1.0);
-      r.mean_cortical_hu += 165.0 * sev;  // Subchondral sclerosis!
+      r.mean_cortical_hu += 165.0 * sev;
       r.affects_right_femur = true;
       r.affects_right_tibia = true;
       r.clinical_name = "Hip & Knee Osteoarthritis (Coxarthrosis)";
@@ -555,12 +653,11 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       break;
     }
     case SkeletalPathologyKind::PagetsDiseaseTibia: {
-      // PMID:27252741
       r.adult_prevalence_pct = (age < 45.0) ? 0.08 : std::clamp(0.4 + 0.09 * (age - 45.0), 0.1, 4.5);
       r.annual_incidence_per_million = (age < 45.0) ? 15.0 : 180.0;
       r.tibia_strength_factor = std::clamp(1.0 - 0.36 * sev, 0.58, 1.0);
       r.femur_strength_factor = std::clamp(1.0 - 0.18 * sev, 0.78, 1.0);
-      r.mean_cortical_hu += 120.0 * sev;  // Mosaic sclerotic thickening, yet structurally weaker woven bone
+      r.mean_cortical_hu += 120.0 * sev;
       r.affects_right_tibia = true;
       r.clinical_name = "Paget's Disease of Bone ('Saber Shin')";
       r.icd11_code = "FB85.0";
@@ -570,16 +667,12 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       break;
     }
     case SkeletalPathologyKind::DentalCaries: {
-      // PMID:38450159, PMID:29800639, PMID:31774207, PMID:29422476, PMID:31485423, PMID:11680189
-      // Untreated permanent-tooth caries affects ~34-44% of living adults globally (~2.0-2.5B adults!)
-      const int stage = (g.skeletal_pathology.caries_icdas_stage > 0u)
-                            ? static_cast<int>(std::min<uint8_t>(6u, g.skeletal_pathology.caries_icdas_stage))
+      const int stage = (sp.caries_icdas_stage > 0u)
+                            ? static_cast<int>(std::min<uint8_t>(6u, sp.caries_icdas_stage))
                             : static_cast<int>(std::clamp(std::lround(1.0 + 5.0 * sev), 1l, 6l));
       r.icdas_stage = stage;
       r.adult_prevalence_pct = std::clamp(33.5 + 0.16 * std::max(0.0, age - 18.0), 33.0, 45.0);
       r.annual_incidence_per_million = 68000.0;
-      // Odontogenic pain (hydrodynamic dentinal fluid / irreversible pulpitis, PMID:11680189) & coronal loss
-      // sharply reduce maximal functional molar bite force on the affected arch!
       const double s_norm = static_cast<double>(stage - 1) / 5.0;
       r.bite_force_factor = std::clamp(1.0 - 0.56 * s_norm * s_norm - 0.06 * s_norm, 0.38, 1.0);
       r.affects_dentition = true;
@@ -591,15 +684,197 @@ PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noe
       r.pmid_references = "PMID:38450159, PMID:29800639, PMID:31774207, PMID:29422476, PMID:11680189";
       break;
     }
+    case SkeletalPathologyKind::EwingSarcomaDiaphysis: {
+      const double young_bias = std::exp(-std::pow((age - 20.0) / 10.0, 2.0)) * 1.4;
+      r.annual_incidence_per_million = (0.35 + young_bias) * (is_female ? 0.80 : 1.25);
+      r.adult_prevalence_pct = r.annual_incidence_per_million * 0.00035;
+      r.femur_strength_factor = std::clamp(1.0 - 0.68 * sev, 0.28, 1.0);
+      r.mirels_score = static_cast<int>(std::lround(7.0 + 4.0 * sev));
+      r.affects_right_femur = true;
+      r.clinical_name = "Ewing Sarcoma (Femoral Diaphysis)";
+      r.icd11_code = "2B52";
+      r.radiographic_hallmark =
+          "Permeative diaphyseal moth-eaten lysis with classic concentric 'onion-skin' lamellar periosteal reaction";
+      r.pmid_references = "PMID:34555622";
+      break;
+    }
+    case SkeletalPathologyKind::OsteochondromaExostosis: {
+      r.adult_prevalence_pct = 1.8;
+      r.annual_incidence_per_million = 260.0;
+      r.femur_strength_factor = std::clamp(1.0 - 0.06 * sev, 0.90, 1.0);
+      r.hip_knee_rom_factor = std::clamp(1.0 - 0.14 * sev, 0.82, 1.0);
+      r.mirels_score = 4;  // Benign exostosis — low fracture score
+      r.affects_right_femur = true;
+      r.clinical_name = "Osteochondroma (Benign Exostosis)";
+      r.icd11_code = "2E83.0";
+      r.radiographic_hallmark =
+          "Pedunculated bony stalk continuous with cortex & medulla pointing away from knee joint, capped by hyaline cartilage";
+      r.pmid_references = "PMID:33608568";
+      break;
+    }
+    case SkeletalPathologyKind::CranialOsteoma: {
+      r.adult_prevalence_pct = 0.85;
+      r.annual_incidence_per_million = 110.0;
+      r.mean_cortical_hu += 60.0 * sev;
+      r.affects_cranium = true;
+      r.clinical_name = "Cranial Ivory Osteoma (Frontal Vault)";
+      r.icd11_code = "2E83.1";
+      r.radiographic_hallmark =
+          "Well-circumscribed dense ivory sessile cortical bone dome (~1750 HU) on outer frontal table";
+      r.pmid_references = "PMID:32879901";
+      break;
+    }
+    case SkeletalPathologyKind::ChondrosarcomaPelvis: {
+      const double age_f = (age < 35.0) ? 0.25 : std::clamp((age - 30.0) / 35.0, 0.3, 1.8);
+      r.annual_incidence_per_million = 2.4 * age_f * (is_female ? 0.88 : 1.14);
+      r.adult_prevalence_pct = r.annual_incidence_per_million * 0.0005;
+      r.l5_s1_strength_factor = std::clamp(1.0 - 0.34 * sev, 0.58, 1.0);
+      r.hip_knee_rom_factor = std::clamp(1.0 - 0.38 * sev, 0.54, 1.0);
+      r.mirels_score = static_cast<int>(std::lround(7.0 + 3.0 * sev));
+      r.clinical_name = "Chondrosarcoma (Pelvic Iliac Wing)";
+      r.icd11_code = "2B50";
+      r.radiographic_hallmark =
+          "Expansile lobulated pelvic chondroid mass with classic 'rings-and-arcs' popcorn calcifications & endosteal scalloping";
+      r.pmid_references = "PMID:35110742";
+      break;
+    }
+    case SkeletalPathologyKind::DentalPlaqueAndCalculus: {
+      const double plq = (sp.plaque_index_01 > 1e-3) ? sp.plaque_index_01 : std::clamp(0.35 + 0.65 * sev, 0.0, 1.0);
+      const int cgrade = (sp.calculus_grade_0to3 > 0u)
+                             ? static_cast<int>(sp.calculus_grade_0to3)
+                             : static_cast<int>(std::clamp(std::lround(1.0 + 2.0 * sev), 1l, 3l));
+      const double perio = (sp.periodontal_bone_loss_01 > 1e-3)
+                               ? sp.periodontal_bone_loss_01
+                               : std::clamp((sev - 0.35) / 0.65, 0.0, 1.0);
+      r.dental_plaque_index_01 = plq;
+      r.dental_calculus_grade = cgrade;
+      r.periodontal_bone_loss_mm = 4.8 * perio;
+      r.bite_force_factor = std::clamp(1.0 - 0.24 * perio, 0.72, 1.0);
+      r.adult_prevalence_pct = std::clamp(58.0 + 0.42 * std::max(0.0, age - 18.0), 55.0, 88.0);
+      r.annual_incidence_per_million = 190000.0;
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = "Dental Plaque Biofilm & Mineralized Calculus (Tartar)";
+      r.icd11_code = "DA08.1";
+      r.radiographic_hallmark =
+          "Radiopaque supragingival/subgingival tartar spurs (960 HU) heaviest on lingual lower incisors (Wharton duct) & buccal upper molars (Stensen duct) + horizontal alveolar crest resorption";
+      r.pmid_references = "PMID:34688082, PMID:30973612";
+      break;
+    }
+    case SkeletalPathologyKind::EnamelHypoplasiaFluorosis: {
+      r.adult_prevalence_pct = 12.5;
+      r.annual_incidence_per_million = 2400.0;
+      r.bite_force_factor = std::clamp(1.0 - 0.12 * sev, 0.85, 1.0);
+      r.affects_dentition = true;
+      r.affects_cranium = true;
+      r.clinical_name = "Enamel Hypoplasia & Dental Fluorosis";
+      r.icd11_code = "DA07.0";
+      r.radiographic_hallmark =
+          "Horizontal developmental enamel pitting bands, thin hypoplastic labial enamel & mottled hypomineralized striations";
+      r.pmid_references = "PMID:31522460";
+      break;
+    }
+    case SkeletalPathologyKind::CervicalRibC7: {
+      r.adult_prevalence_pct = is_female ? 1.1 : 0.65;
+      r.annual_incidence_per_million = 0.0;  // Congenital variant
+      r.has_congenital_anomaly = true;
+      r.affects_spine = true;
+      r.clinical_name = "Congenital C7 Cervical Rib (Supernumerary)";
+      r.icd11_code = "LB73.2";
+      r.radiographic_hallmark =
+          "Supernumerary bony rib articulating with C7 transverse process projecting anterolaterally toward 1st rib (thoracic outlet site)";
+      r.pmid_references = "PMID:30143254";
+      break;
+    }
+    case SkeletalPathologyKind::PectusExcavatum: {
+      r.adult_prevalence_pct = is_female ? 0.14 : 0.42;
+      r.haller_index = 2.6 + 2.9 * sev;  // Normal ~2.5; severe funnel chest up to 5.5!
+      r.has_congenital_anomaly = true;
+      r.clinical_name = "Pectus Excavatum (Congenital Funnel Chest)";
+      r.icd11_code = "LB73.0";
+      r.radiographic_hallmark =
+          "Posterior depression of inferior sternum & costal cartilages 4-7 with elevated Haller Index (>3.25)";
+      r.pmid_references = "PMID:32127149";
+      break;
+    }
+    case SkeletalPathologyKind::PectusCarinatum: {
+      r.adult_prevalence_pct = is_female ? 0.05 : 0.16;
+      r.haller_index = std::max(1.65, 2.5 - 0.72 * sev);
+      r.has_congenital_anomaly = true;
+      r.clinical_name = "Pectus Carinatum (Congenital Pigeon Chest)";
+      r.icd11_code = "LB73.1";
+      r.radiographic_hallmark =
+          "Anterior keel-like protrusion of sternal gladiolus & adjacent costal cartilages 4-7";
+      r.pmid_references = "PMID:32127149";
+      break;
+    }
+    case SkeletalPathologyKind::LumbosacralTransitionalL5: {
+      r.adult_prevalence_pct = 9.8;
+      r.l5_s1_strength_factor = std::clamp(1.0 - 0.12 * sev, 0.85, 1.0);
+      r.spinal_rom_factor = std::clamp(1.0 - 0.16 * sev, 0.80, 1.0);
+      r.has_congenital_anomaly = true;
+      r.affects_spine = true;
+      r.clinical_name = "L5 Sacralization / Bertolotti's Syndrome (LSTV)";
+      r.icd11_code = "LB74.2";
+      r.radiographic_hallmark =
+          "Hypertrophied spatulate L5 transverse process forming Castellvi Type II/III neo-arthrosis with sacral ala";
+      r.pmid_references = "PMID:33319956";
+      break;
+    }
+    case SkeletalPathologyKind::PolydactylyHand: {
+      r.adult_prevalence_pct = 0.12;
+      r.has_congenital_anomaly = true;
+      r.clinical_name = "Congenital Hand Polydactyly (Postaxial 6th Ray)";
+      r.icd11_code = "LB78";
+      r.radiographic_hallmark =
+          "Articulated supernumerary 6th postaxial finger ray (proximal, middle & distal phalanx) on ulnar 5th metacarpal border";
+      r.pmid_references = "PMID:31987442";
+      break;
+    }
+    case SkeletalPathologyKind::RadialLongitudinalHypoplasia: {
+      r.adult_prevalence_pct = 0.008;
+      r.has_congenital_anomaly = true;
+      r.clinical_name = "Congenital Radial Longitudinal Hypoplasia";
+      r.icd11_code = "LB99";
+      r.radiographic_hallmark =
+          "Hypoplastic shortened radius (-35% length/caliber) with compensatory ulnar hypertrophy/bowing & radial wrist deviation";
+      r.pmid_references = "PMID:29880241";
+      break;
+    }
+    case SkeletalPathologyKind::DevelopmentalHipDysplasia: {
+      r.adult_prevalence_pct = is_female ? 1.4 : 0.45;
+      r.hip_knee_rom_factor = std::clamp(1.0 - 0.28 * sev, 0.68, 1.0);
+      r.femur_strength_factor = std::clamp(1.0 - 0.14 * sev, 0.82, 1.0);
+      r.has_congenital_anomaly = true;
+      r.affects_right_femur = true;
+      r.clinical_name = "Developmental Dysplasia of the Hip (Adult DDH)";
+      r.icd11_code = "LB74.4";
+      r.radiographic_hallmark =
+          "Shallow steep dysplastic acetabular roof (reduced lateral center-edge angle <20 deg) & coxa valga femoral neck";
+      r.pmid_references = "PMID:33507944";
+      break;
+    }
+    case SkeletalPathologyKind::HalluxValgusDeformity: {
+      r.adult_prevalence_pct = std::clamp((is_female ? 24.0 : 9.5) + 0.25 * std::max(0.0, age - 25.0), 8.0, 42.0);
+      r.hallux_valgus_deg = 14.0 + 28.0 * sev;
+      r.has_congenital_anomaly = true;
+      r.clinical_name = "Hallux Valgus Deformity (Bunion + MT1 Varus)";
+      r.icd11_code = "FA31.0";
+      r.radiographic_hallmark =
+          "Metatarsus primus varus (IMA > 15 deg), medial 1st metatarsal head bunion exostosis & lateral hallux valgus deviation (HVA 20-42 deg)";
+      r.pmid_references = "PMID:34156822";
+      break;
+    }
     default:
       break;
   }
-
   return r;
 }
 
-void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGenome& genome) {
-  const auto imp = compute_pathology_biomech_impact(genome);
+/// Applies ONE SkeletalPathologySpec layer onto `skel` (called iteratively for multi-layer composition!).
+void apply_single_pathology_layer(
+    ProceduralSkeleton& skel, const BodyGenome& genome, const SkeletalPathologySpec& sp) {
+  const auto imp = eval_single_pathology_layer(genome, sp);
   if (imp.kind == SkeletalPathologyKind::Healthy || imp.effective_severity_01 <= 1e-4) return;
   const float sev = static_cast<float>(imp.effective_severity_01);
 
@@ -608,6 +883,11 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
       synthesize_long_bone_osteosarcoma(
           skel, "Femur_R", "OsteosarcomaFemur_R_Sunburst", "OsteolyticFemur_R_Core",
           0.25f, sev, static_cast<uint8_t>(RigJointId::ThighR));
+      if (sp.bilateral) {
+        synthesize_long_bone_osteosarcoma(
+            skel, "Femur_L", "OsteosarcomaFemur_L_Sunburst", "OsteolyticFemur_L_Core",
+            0.25f, sev, static_cast<uint8_t>(RigJointId::ThighL));
+      }
       break;
     }
     case SkeletalPathologyKind::OsteosarcomaProximalTibia: {
@@ -617,14 +897,13 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
       break;
     }
     case SkeletalPathologyKind::MultipleMyelomaLytic: {
-      // Punched-out osteolytic "raindrop skull" + axial/pelvic lytic defects
       std::vector<ProceduralBoneMesh> lesions;
       for (auto& p : skel.parts) {
         if (p.material != BoneMaterialKind::CorticalBone) continue;
         p.hounsfield_units = std::max(720.0f, p.hounsfield_units - 280.0f * sev);
         const bool is_skull = (p.name == "Head" || p.name == "FrontalBone" || p.name.rfind("Parietal_", 0) == 0);
         const bool is_pelvis = (p.name == "Pelvis_L" || p.name == "Pelvis_R");
-        const bool is_femur = (p.name == "Femur_R" || (genome.skeletal_pathology.bilateral && p.name == "Femur_L"));
+        const bool is_femur = (p.name == "Femur_R" || (sp.bilateral && p.name == "Femur_L"));
         if (!is_skull && !is_pelvis && !is_femur) continue;
 
         const auto bb = compute_bone_bbox(p);
@@ -637,12 +916,10 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
           const uint32_t seed = static_cast<uint32_t>(k * 97 + (is_skull ? 11 : (is_pelvis ? 33 : 55)));
           const size_t vi = static_cast<size_t>(det_hash(seed) * static_cast<float>(nv - 1u));
           const Vec3f fc{p.positions[vi * 3u], p.positions[vi * 3u + 1u], p.positions[vi * 3u + 2u]};
-          // Keep skull lesions preferentially on upper cranial vault (classic raindrop calvarium!)
           if (is_skull && fc.y < bb.ctr.y - 0.015f) continue;
           const float rad = (0.0045f + 0.0065f * det_hash(seed + 7u)) * (0.65f + 0.55f * sev);
           foci.push_back({fc, rad});
         }
-        // Indent cortex cleanly into sharp punched-out osteolytic pits
         for (size_t i = 0; i < nv; ++i) {
           const Vec3f vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
           const Vec3f vn{p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]};
@@ -669,7 +946,7 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
         const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(p.name));
         for (size_t k = 0; k < foci.size(); ++k) {
           const float r = foci[k].second * 0.72f;
-          append_lobulated_mass(lm, foci[k].first, {r, r, r}, 8, 10, 0.10f, 80u, jid, static_cast<uint32_t>(500u + k));
+          append_lobulated_mass(lm, foci[k].first, {r, r, r}, 10, 14, 0.10f, 80u, jid, static_cast<uint32_t>(500u + k));
         }
         recompute_mesh_normals(lm);
         if (!lm.indices.empty()) lesions.push_back(std::move(lm));
@@ -678,7 +955,6 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
       break;
     }
     case SkeletalPathologyKind::OsteoporosisSevere: {
-      // Genant anterior wedge compression of T6-T11 + progressive hyperkyphosis + radiolucency
       for (auto& p : skel.parts) {
         if (p.material == BoneMaterialKind::CorticalBone) {
           p.hounsfield_units = std::max(640.0f, p.hounsfield_units - 440.0f * sev);
@@ -690,7 +966,6 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
         const float z_span = std::max(0.015f, bb.mx.z - bb.mn.z);
         const size_t nv = p.positions.size() / 3u;
         for (size_t i = 0; i < nv; ++i) {
-          // Compress anterior half (+Z) vertically toward vertebral mid-plane -> Genant anterior wedge!
           const float z_ant = std::clamp((p.positions[i * 3u + 2u] - bb.ctr.z) / (0.5f * z_span), 0.0f, 1.0f);
           const float y_rel = p.positions[i * 3u + 1u] - bb.ctr.y;
           p.positions[i * 3u + 1u] = bb.ctr.y + y_rel * (1.0f - 0.34f * sev * z_ant);
@@ -701,10 +976,8 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
     }
     case SkeletalPathologyKind::AdultScoliosis: {
       const float cobb = static_cast<float>(std::clamp(
-          (genome.skeletal_pathology.cobb_angle_deg > 1.0) ? genome.skeletal_pathology.cobb_angle_deg : (14.0 + 44.0 * sev),
-          0.0, 65.0));
+          (sp.cobb_angle_deg > 1.0) ? sp.cobb_angle_deg : (14.0 + 44.0 * sev), 0.0, 65.0));
       const float cobb_rad = cobb * (kPi / 180.0f);
-      // Find spine vertical span [L5 .. T1]
       float y_lo = 1e9f, y_hi = -1e9f;
       for (const auto& p : skel.parts) {
         if (p.name == "L5" || p.name == "T1") {
@@ -724,10 +997,8 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
         for (size_t i = 0; i < nv; ++i) {
           const float y = p.positions[i * 3u + 1u];
           const float u = std::clamp((y - y_lo) / sp_h, 0.0f, 1.0f);
-          // Classic S-curve: left lumbar convexity (u ~ 0.22), right thoracic convexity (u ~ 0.68)
           const float s_wave = -std::sin(u * 2.0f * kPi) * 0.55f + std::sin(u * kPi) * 0.45f;
           const float dx = s_wave * (0.072f * cobb_rad);
-          // Coupled axial rotation (Nash-Moe) rotating spinous processes toward concavity & creating right rib hump!
           const float rot_y = s_wave * (0.42f * cobb_rad);
           const float cr = std::cos(rot_y), sr = std::sin(rot_y);
           const float x = p.positions[i * 3u];
@@ -740,7 +1011,6 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
       break;
     }
     case SkeletalPathologyKind::AnkylosingSpondylitis: {
-      // Marginal syndesmophyte ossification ("Bamboo Spine") bridging T1-L5 & disc calcification!
       static constexpr const char* kChain[] = {
           "L5", "L4", "L3", "L2", "L1", "T12", "T11", "T10", "T9", "T8", "T7", "T6", "T5", "T4", "T3", "T2", "T1",
       };
@@ -757,22 +1027,16 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
         }
       }
       ProceduralBoneMesh bridges_l, bridges_t;
-      bridges_l.fma_id = "ICD11:FA92_BAMBOO_L";
-      bridges_l.name = "SyndesmophyteLumbar_Bamboo";
-      bridges_l.material = BoneMaterialKind::SyndesmophyteOssification;
-      bridges_l.hounsfield_units = 1320.0f;
-      bridges_t.fma_id = "ICD11:FA92_BAMBOO_T";
-      bridges_t.name = "SyndesmophyteThoracic_Bamboo";
-      bridges_t.material = BoneMaterialKind::SyndesmophyteOssification;
-      bridges_t.hounsfield_units = 1320.0f;
-
+      bridges_l.fma_id = "ICD11:FA92_BAMBOO_L"; bridges_l.name = "SyndesmophyteLumbar_Bamboo";
+      bridges_l.material = BoneMaterialKind::SyndesmophyteOssification; bridges_l.hounsfield_units = 1320.0f;
+      bridges_t.fma_id = "ICD11:FA92_BAMBOO_T"; bridges_t.name = "SyndesmophyteThoracic_Bamboo";
+      bridges_t.material = BoneMaterialKind::SyndesmophyteOssification; bridges_t.hounsfield_units = 1320.0f;
       for (size_t k = 0; k + 1 < verts.size(); ++k) {
         const auto& b0 = verts[k].second;
         const auto& b1 = verts[k + 1u].second;
         const bool is_lumbar = (verts[k].first[0] == 'L');
         const float rx = (is_lumbar ? 0.023f : 0.017f) * (1.0f + 0.14f * sev);
         const float rz = (is_lumbar ? 0.018f : 0.015f) * (1.0f + 0.14f * sev);
-        // Bridge anterior vertebral body margins across disc space
         const Vec3f c0{b0.ctr.x, b0.ctr.y, b0.ctr.z + 0.010f};
         const Vec3f c1{b1.ctr.x, b1.ctr.y, b1.ctr.z + 0.010f};
         append_syndesmophyte_ring(
@@ -786,39 +1050,37 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
       break;
     }
     case SkeletalPathologyKind::OsteoarthritisHipKnee: {
-      // Marginal osteophyte collars at right knee/hip (and left if bilateral) + subchondral sclerosis
       std::vector<ProceduralBoneMesh> spurs;
       for (auto& p : skel.parts) {
-        const bool is_fem = (p.name == "Femur_R" || (genome.skeletal_pathology.bilateral && p.name == "Femur_L"));
-        const bool is_tib = (p.name == "Tibia_R" || (genome.skeletal_pathology.bilateral && p.name == "Tibia_L"));
+        const bool is_fem = (p.name == "Femur_R" || (sp.bilateral && p.name == "Femur_L"));
+        const bool is_tib = (p.name == "Tibia_R" || (sp.bilateral && p.name == "Tibia_L"));
         if (!is_fem && !is_tib) continue;
         p.hounsfield_units += 165.0f * sev;
         const auto bb = compute_bone_bbox(p);
         const float span = bb.mx.y - bb.mn.y;
         const float y_joint = is_fem ? (bb.mn.y + 0.055f * span) : (bb.mx.y - 0.045f * span);
         const auto [jc, jr] = compute_slice_center_radius(p, y_joint - 0.016f, y_joint + 0.016f);
-        ProceduralBoneMesh sp;
-        sp.fma_id = "ICD11:FA00_OSTEOPHYTE";
-        sp.name = is_fem ? "OsteophyteFemur_R_Knee" : "OsteophyteTibia_R_Plateau";
-        sp.material = BoneMaterialKind::SyndesmophyteOssification;
-        sp.hounsfield_units = 1520.0f;
+        ProceduralBoneMesh spm;
+        spm.fma_id = "ICD11:FA00_OSTEOPHYTE";
+        spm.name = is_fem ? "OsteophyteFemur_R_Knee" : "OsteophyteTibia_R_Plateau";
+        spm.material = BoneMaterialKind::SyndesmophyteOssification;
+        spm.hounsfield_units = 1520.0f;
         const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(p.name));
         for (int k = 0; k < 14; ++k) {
           const float a = (static_cast<float>(k) / 14.0f) * 2.0f * kPi;
           const Vec3f d{std::cos(a), is_fem ? -0.25f : 0.25f, std::sin(a)};
           const Vec3f o{jc.x + std::cos(a) * jr * 0.88f, y_joint, jc.z + std::sin(a) * jr * 0.88f};
-          append_sunburst_spicule(sp, o, d, 0.007f + 0.008f * sev, 0.0038f, 6, jid);
+          append_sunburst_spicule(spm, o, d, 0.007f + 0.008f * sev, 0.0038f, 6, jid);
         }
-        recompute_mesh_normals(sp);
-        spurs.push_back(std::move(sp));
+        recompute_mesh_normals(spm);
+        spurs.push_back(std::move(spm));
       }
-      for (auto& sp : spurs) skel.parts.push_back(std::move(sp));
+      for (auto& spm : spurs) skel.parts.push_back(std::move(spm));
       break;
     }
     case SkeletalPathologyKind::PagetsDiseaseTibia: {
-      // Anterior-lateral "saber shin" bowing + diaphyseal cortical hypertrophy + mosaic roughness
       for (auto& p : skel.parts) {
-        const bool is_tib = (p.name == "Tibia_R" || (genome.skeletal_pathology.bilateral && p.name == "Tibia_L"));
+        const bool is_tib = (p.name == "Tibia_R" || (sp.bilateral && p.name == "Tibia_L"));
         if (!is_tib) continue;
         p.hounsfield_units += 130.0f * sev;
         const auto bb = compute_bone_bbox(p);
@@ -831,7 +1093,6 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
           const float z = p.positions[i * 3u + 2u];
           const float u = std::clamp((y - bb.mn.y) / span, 0.0f, 1.0f);
           const float bow = std::sin(u * kPi);
-          // Classic anterior (+Z) + lateral bowing + 32% shaft hypertrophy
           const float dx = x - bb.ctr.x;
           const float dz = z - bb.ctr.z;
           const float thick = 1.0f + 0.34f * sev * bow;
@@ -843,62 +1104,132 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
       break;
     }
     case SkeletalPathologyKind::DentalCaries: {
-      // Sculpt occlusal/proximal carious cavitations directly onto posterior molars of LowerDentition16 / UpperDentition16
-      // and append explicit `CariesLesion` (65 HU) + periapical `OsteolyticLesion` meshes for Bone/X-Ray/Slice!
+      // Upgraded multi-FDI permanent-tooth caries (supports any adult FDI 11-48!)
       const int stage = std::max(1, imp.icdas_stage);
       const float s_fac = static_cast<float>(stage) / 6.0f;
+      const uint8_t target_fdi = sp.caries_fdi_tooth;
+      const bool target_lower = (target_fdi >= 31u);
       std::vector<ProceduralBoneMesh> caries_meshes;
       for (auto& p : skel.parts) {
         if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
         const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
-        const auto bb = compute_bone_bbox(p);
-        const float span_x = std::max(0.025f, bb.mx.x - bb.mn.x);
-        const float span_z = std::max(0.020f, bb.mx.z - bb.mn.z);
-        const float span_y = std::max(0.008f, bb.mx.y - bb.mn.y);
-        // Primary mandibular right 1st molar (FDI 46: -X right side, posterior 35% of arch) + optional contralateral molar
+        if (p.name != "PermanentDentition32" && is_lower != target_lower && !sp.bilateral) continue;
+
         std::vector<Vec3f> loci;
-        loci.push_back({bb.ctr.x - 0.36f * span_x, is_lower ? (bb.mx.y - 0.20f * span_y) : (bb.mn.y + 0.20f * span_y),
-                        bb.mn.z + 0.34f * span_z});
-        if (stage >= 4 || genome.skeletal_pathology.bilateral) {
-          loci.push_back({bb.ctr.x + 0.36f * span_x, is_lower ? (bb.mx.y - 0.22f * span_y) : (bb.mn.y + 0.22f * span_y),
-                          bb.mn.z + 0.28f * span_z});
+        if (p.name == "PermanentDentition32" || is_lower == target_lower) {
+          loci.push_back(resolve_fdi_tooth_crown_point(p, target_fdi, is_lower));
+          if (stage >= 4 || sp.bilateral) {
+            const uint8_t quad = static_cast<uint8_t>(target_fdi / 10u);
+            const uint8_t pos = static_cast<uint8_t>(target_fdi % 10u);
+            const uint8_t opp_q = (quad == 1u) ? 2u : ((quad == 2u) ? 1u : ((quad == 3u) ? 4u : 3u));
+            loci.push_back(resolve_fdi_tooth_crown_point(p, static_cast<uint8_t>(opp_q * 10u + pos), is_lower));
+          }
+        } else if (sp.bilateral) {
+          const uint8_t alt_fdi = is_lower ? 46u : 16u;
+          loci.push_back(resolve_fdi_tooth_crown_point(p, alt_fdi, is_lower));
         }
-        const float rad = 0.0018f + 0.0024f * s_fac;
+        if (loci.empty()) continue;
+
+        // Compute coherent inward crater normal per locus (prevents thin-incisor pass-through & mesh folding!)
+        const auto bb = compute_bone_bbox(p);
+        const float rad = 0.0017f + 0.0015f * s_fac;
         const size_t nv = p.positions.size() / 3u;
+        std::vector<Vec3f> loci_n(loci.size(), Vec3f{0.0f, is_lower ? 1.0f : -1.0f, 0.0f});
+        for (size_t li = 0; li < loci.size(); ++li) {
+          Vec3f nsum{0.0f, 0.0f, 0.0f};
+          for (size_t i = 0; i < nv; ++i) {
+            const Vec3f vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+            if (len3(vp - loci[li]) < rad * 1.25f && p.normals.size() == nv * 3u) {
+              nsum = nsum + Vec3f{p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]};
+            }
+          }
+          if (len3(nsum) > 1e-4f) loci_n[li] = norm3(nsum);
+        }
+
+        // Smooth signed crater field (positive inside organic carious pit, negative outside)
+        std::vector<float> caries_s(nv, -1.0f);
         for (size_t i = 0; i < nv; ++i) {
           const Vec3f vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
-          for (const auto& lc : loci) {
-            const float d = len3(vp - lc);
-            if (d < rad * 1.4f) {
-              const float env = std::exp(-(d * d) / (rad * rad * 0.65f));
-              p.positions[i * 3u + 1u] += (is_lower ? -1.0f : 1.0f) * (0.0022f * s_fac * env);
-              if (p.vertex_ao.size() == nv) p.vertex_ao[i] = static_cast<uint8_t>(std::min<int>(p.vertex_ao[i], 65));
+          for (size_t li = 0; li < loci.size(); ++li) {
+            const Vec3f dv = vp - loci[li];
+            const float d = len3(dv);
+            if (d >= rad * 1.85f) continue;
+            // Only affect the front/occlusal side facing loci_n (never pierce back wall of thin incisors!)
+            if (p.normals.size() == nv * 3u) {
+              const Vec3f vn{p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]};
+              if (vn.x * loci_n[li].x + vn.y * loci_n[li].y + vn.z * loci_n[li].z < 0.05f) continue;
+            }
+            const float irreg = 1.0f + 0.14f * std::sin(dv.x * 1600.0f + dv.y * 1200.0f) +
+                                0.08f * std::cos(dv.z * 1900.0f - dv.y * 1500.0f);
+            const float r_eff = rad * irreg;
+            const float s_val = 1.0f - (d / std::max(1e-4f, r_eff));
+            caries_s[i] = std::max(caries_s[i], s_val);
+            if (d < r_eff * 1.40f) {
+              const float env = std::exp(-(d * d) / (r_eff * r_eff * 0.48f));
+              // Anterior teeth are ~3 mm thick; clamp inward carving to 0.85 mm (1.35 mm on broad molars)
+              const bool is_ant = (std::fabs(loci[li].x - bb.ctr.x) < 0.016f);
+              const float max_depth = (is_ant ? 0.00050f : 0.00080f) + (is_ant ? 0.00045f : 0.00065f) * s_fac;
+              const float depth = max_depth * env;
+              p.positions[i * 3u + 0u] -= loci_n[li].x * depth;
+              p.positions[i * 3u + 1u] -= loci_n[li].y * depth;
+              p.positions[i * 3u + 2u] -= loci_n[li].z * depth;
+              if (p.vertex_ao.size() == nv) {
+                p.vertex_ao[i] = static_cast<uint8_t>(std::min<int>(p.vertex_ao[i], static_cast<int>(155.0f - 105.0f * env)));
+              }
             }
           }
         }
         recompute_mesh_normals(p);
 
+        // Emit feathered conformal CariesLesion liner: emerges smoothly by +0.08..+0.20 mm inside the carved
+        // concave pit and tucks -0.26 mm underneath intact enamel outside the border -> razor-smooth organic outline!
         ProceduralBoneMesh cm;
         cm.fma_id = "ICD11:DA08.0";
         cm.name = is_lower ? "DentalCaries_LowerMolars" : "DentalCaries_UpperMolars";
         cm.material = BoneMaterialKind::CariesLesion;
         cm.hounsfield_units = 65.0f;
         const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
-        for (size_t k = 0; k < loci.size(); ++k) {
-          append_lobulated_mass(cm, loci[k], {rad * 0.92f, rad * 0.80f, rad * 0.92f}, 8, 10, 0.16f, 80u, jid, 910u + static_cast<uint32_t>(k));
+        std::vector<int32_t> cmap(nv, -1);
+        for (size_t t = 0; t + 2 < p.indices.size(); t += 3u) {
+          const uint32_t i0 = p.indices[t], i1 = p.indices[t + 1u], i2 = p.indices[t + 2u];
+          if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+          if (caries_s[i0] <= 0.0f && caries_s[i1] <= 0.0f && caries_s[i2] <= 0.0f) continue;
+          for (uint32_t k : {i0, i1, i2}) {
+            if (cmap[k] < 0) {
+              cmap[k] = static_cast<int32_t>(cm.positions.size() / 3u);
+              const Vec3f vn = (p.normals.size() == nv * 3u)
+                                   ? norm3({p.normals[k * 3u], p.normals[k * 3u + 1u], p.normals[k * 3u + 2u]})
+                                   : Vec3f{0.0f, 1.0f, 0.0f};
+              const float sv = caries_s[k];
+              const float off = (sv > 0.0f)
+                                    ? (0.00004f + 0.00018f * std::sqrt(std::min(1.0f, sv)))
+                                    : std::max(-0.00038f, sv * 0.00055f - 0.00005f);
+              cm.positions.push_back(p.positions[k * 3u + 0u] + vn.x * off);
+              cm.positions.push_back(p.positions[k * 3u + 1u] + vn.y * off);
+              cm.positions.push_back(p.positions[k * 3u + 2u] + vn.z * off);
+              cm.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(115.0f - 55.0f * std::max(0.0f, sv), 45.0f, 130.0f)));
+              cm.vertex_joint_id.push_back(jid);
+            }
+            cm.indices.push_back(static_cast<uint32_t>(cmap[k]));
+          }
+        }
+        if (cm.indices.empty()) {
+          // Synthetic fallback for ultra-coarse proxy test meshes
+          for (size_t k = 0; k < loci.size(); ++k) {
+            append_lobulated_mass(cm, loci[k], {rad * 0.55f, rad * 0.45f, rad * 0.55f}, 8, 12, 0.14f, 80u, jid, 910u + static_cast<uint32_t>(k));
+          }
         }
         recompute_mesh_normals(cm);
         if (!cm.indices.empty()) caries_meshes.push_back(std::move(cm));
 
-        // Advanced ICDAS 5-6 periapical alveolar osteolysis beneath affected mandibular 1st molar!
-        if (is_lower && (stage >= 5 || genome.skeletal_pathology.periapical_osteolysis)) {
+        if (is_lower && (stage >= 5 || sp.periapical_osteolysis)) {
           ProceduralBoneMesh peri;
           peri.fma_id = "ICD11:DA09.6";
           peri.name = "DentalCaries_PeriapicalOsteolysis_FDI46";
           peri.material = BoneMaterialKind::OsteolyticLesion;
           peri.hounsfield_units = 40.0f;
           const Vec3f apex{loci[0].x, loci[0].y - 0.0135f, loci[0].z};
-          append_lobulated_mass(peri, apex, {0.0024f, 0.0022f, 0.0022f}, 8, 10, 0.14f, 85u,
+          append_lobulated_mass(peri, apex, {0.0024f, 0.0022f, 0.0022f}, 10, 14, 0.14f, 85u,
                                 static_cast<uint8_t>(RigJointId::Mandible), 955u);
           recompute_mesh_normals(peri);
           caries_meshes.push_back(std::move(peri));
@@ -907,8 +1238,897 @@ void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGe
       for (auto& cm : caries_meshes) skel.parts.push_back(std::move(cm));
       break;
     }
+    case SkeletalPathologyKind::EwingSarcomaDiaphysis: {
+      // Mid-femoral diaphysis permeative lysis + 4 concentric "onion-skin" periosteal shells!
+      for (const char* fname : { "Femur_R", sp.bilateral ? "Femur_L" : "" }) {
+        if (fname[0] == '\0') continue;
+        auto* fem = find_bone_mut(skel, fname);
+        if (!fem || fem->positions.empty()) continue;
+        const auto bb = compute_bone_bbox(*fem);
+        const float span_y = std::max(0.10f, bb.mx.y - bb.mn.y);
+        const float y_ctr = bb.mn.y + 0.52f * span_y;
+        const float half_h = (0.068f + 0.036f * sev) * (span_y / 0.43f);
+        const auto [sctr, sr] = compute_slice_center_radius(*fem, y_ctr - 0.03f, y_ctr + 0.03f);
+        const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(fname));
+        const bool is_l = (std::string(fname) == "Femur_L");
+
+        // Moth-eaten cortical micro-erosion
+        const size_t nv = fem->positions.size() / 3u;
+        for (size_t i = 0; i < nv; ++i) {
+          const float dy = (fem->positions[i * 3u + 1u] - y_ctr) / half_h;
+          if (std::fabs(dy) >= 1.15f) continue;
+          const float env = std::exp(-dy * dy * 2.2f);
+          const float dx = fem->positions[i * 3u] - sctr.x, dz = fem->positions[i * 3u + 2u] - sctr.z;
+          const float ang = std::atan2(dz, dx);
+          const float pit = std::sin(ang * 11.0f + fem->positions[i * 3u + 1u] * 170.0f) * 0.0018f * sev * env;
+          const float rad = std::max(1e-4f, std::hypot(dx, dz));
+          fem->positions[i * 3u] += (dx / rad) * pit;
+          fem->positions[i * 3u + 2u] += (dz / rad) * pit;
+        }
+        recompute_mesh_normals(*fem);
+
+        // 4 concentric fusiform laminated "onion-skin" periosteal shells aligned strictly along the
+        // tilted anatomical femoral diaphysis centerline (ZERO vertical drift, ZERO stepped ends!)
+        const auto [c_bot, sr_bot] = compute_slice_center_radius(*fem, y_ctr - half_h, y_ctr - half_h + 0.025f);
+        const auto [c_top, sr_top] = compute_slice_center_radius(*fem, y_ctr + half_h - 0.025f, y_ctr + half_h);
+        ProceduralBoneMesh onion;
+        onion.fma_id = "ICD11:2B52";
+        onion.name = is_l ? "EwingSarcomaFemur_L_OnionSkin" : "EwingSarcomaFemur_R_OnionSkin";
+        onion.material = BoneMaterialKind::NeoplasticOsteoid;
+        onion.hounsfield_units = 920.0f + 220.0f * sev;
+        const int n_layers = 2 + static_cast<int>(std::lround(2.0f * sev));
+        for (int lay = 0; lay < n_layers; ++lay) {
+          const float lf = static_cast<float>(lay + 1);
+          const float lh_fac = 1.02f - 0.12f * static_cast<float>(lay);
+          const uint32_t base = static_cast<uint32_t>(onion.positions.size() / 3u);
+          constexpr int kR = 20, kS = 28;
+          for (int r = 0; r <= kR; ++r) {
+            const float u = static_cast<float>(r) / static_cast<float>(kR);
+            // Interpolate exact tilted diaphyseal axis across this shell's span!
+            const float u_ax = 0.5f + (u - 0.5f) * lh_fac;
+            const Vec3f c_loc = c_bot * (1.0f - u_ax) + c_top * u_ax;
+            const float sr_loc = sr_bot * (1.0f - u_ax) + sr_top * u_ax;
+            const float swell = std::sin(u * kPi);
+            const float bulge = sr_loc * (0.11f * lf * (0.65f + 0.48f * sev)) * std::pow(swell, 1.15f);
+            // Taper end rings flush INSIDE the periosteal cortex (0.94 * sr) -> seamless biological Codman blend!
+            const float rad = sr_loc * (0.94f + 0.08f * swell) + bulge;
+            for (int s = 0; s <= kS; ++s) {
+              const float a = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kS);
+              const float j = 1.0f + 0.05f * swell * std::sin(a * 5.0f + u * 9.0f + lf);
+              onion.positions.push_back(c_loc.x + std::cos(a) * rad * j);
+              onion.positions.push_back(c_loc.y);
+              onion.positions.push_back(c_loc.z + std::sin(a) * rad * j);
+              onion.vertex_ao.push_back(static_cast<uint8_t>(185 + lay * 14));
+              onion.vertex_joint_id.push_back(jid);
+            }
+          }
+          const int st = kS + 1;
+          for (int r = 0; r < kR; ++r) {
+            for (int s = 0; s < kS; ++s) {
+              const uint32_t a = base + static_cast<uint32_t>(r * st + s);
+              const uint32_t b = a + 1u, c = a + static_cast<uint32_t>(st), d = c + 1u;
+              onion.indices.push_back(a); onion.indices.push_back(c); onion.indices.push_back(b);
+              onion.indices.push_back(b); onion.indices.push_back(c); onion.indices.push_back(d);
+            }
+          }
+        }
+        recompute_mesh_normals(onion);
+        skel.parts.push_back(std::move(onion));
+
+        ProceduralBoneMesh core;
+        core.fma_id = "ICD11:2B52_LYTIC";
+        core.name = is_l ? "EwingSarcomaFemur_L_Core" : "EwingSarcomaFemur_R_Core";
+        core.material = BoneMaterialKind::OsteolyticLesion;
+        core.hounsfield_units = 44.0f;
+        append_lobulated_mass(core, sctr, {sr * 0.68f, half_h * 0.72f, sr * 0.68f}, 12, 16, 0.14f, 90u, jid, 2052u);
+        recompute_mesh_normals(core);
+        skel.parts.push_back(std::move(core));
+      }
+      break;
+    }
+    case SkeletalPathologyKind::OsteochondromaExostosis: {
+      // Benign pedunculated cartilage-capped bony stalk pointing proximomedially AWAY from the knee joint!
+      for (const char* fname : { "Femur_R", sp.bilateral ? "Femur_L" : "" }) {
+        if (fname[0] == '\0') continue;
+        auto* fem = find_bone_mut(skel, fname);
+        if (!fem || fem->positions.empty()) continue;
+        const bool is_l = (std::string(fname) == "Femur_L");
+        const float med_sgn = is_l ? -1.0f : 1.0f;  // Medial toward X=0
+        const auto bb = compute_bone_bbox(*fem);
+        const float span_y = std::max(0.10f, bb.mx.y - bb.mn.y);
+        const float y_base = bb.mn.y + 0.22f * span_y;
+        const auto [sctr, sr] = compute_slice_center_radius(*fem, y_base - 0.02f, y_base + 0.02f);
+        const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(fname));
+        const float len_stalk = 0.018f + 0.026f * sev;
+        const Vec3f dir = norm3({med_sgn * 0.72f, 0.64f, 0.24f});  // Points UP & medial (away from knee!)
+        const Vec3f p0{sctr.x + med_sgn * (sr * 0.72f), y_base, sctr.z + 0.004f};
+        const Vec3f p1 = p0 + dir * (len_stalk * 0.55f);
+        const Vec3f p2 = p0 + dir * len_stalk;
+
+        ProceduralBoneMesh stalk;
+        stalk.fma_id = "ICD11:2E83.0";
+        stalk.name = is_l ? "OsteochondromaFemur_L_Stalk" : "OsteochondromaFemur_R_Stalk";
+        stalk.material = BoneMaterialKind::CorticalBone;
+        stalk.hounsfield_units = 1320.0f;
+        const float r_base = 0.0085f + 0.0035f * sev;
+        append_organic_bony_tube(
+            stalk, {p0, p1, p2}, {r_base, r_base * 0.72f, r_base * 0.96f},
+            {r_base * 0.90f, r_base * 0.68f, r_base * 0.92f}, 18, 224u, jid);
+        recompute_mesh_normals(stalk);
+        skel.parts.push_back(std::move(stalk));
+
+        ProceduralBoneMesh cap;
+        cap.fma_id = "ICD11:2E83.0_CAP";
+        cap.name = is_l ? "OsteochondromaFemur_L_CartilageCap" : "OsteochondromaFemur_R_CartilageCap";
+        cap.material = BoneMaterialKind::ArticularCartilage;
+        cap.hounsfield_units = 96.0f;
+        const float rc = r_base * (1.18f + 0.16f * sev);
+        append_lobulated_mass(cap, p2 + dir * (rc * 0.25f), {rc, rc * 0.82f, rc}, 14, 18, 0.18f, 238u, jid, 3083u);
+        recompute_mesh_normals(cap);
+        skel.parts.push_back(std::move(cap));
+      }
+      break;
+    }
+    case SkeletalPathologyKind::CranialOsteoma: {
+      // Smooth dense ivory button dome (~1780 HU) fused onto right superolateral frontal outer table!
+      auto* head = find_bone_mut(skel, "Head");
+      if (!head) head = find_bone_mut(skel, "FrontalBone");
+      if (head && !head->positions.empty()) {
+        const auto bb = compute_bone_bbox(*head);
+        const Vec3f target{bb.ctr.x - 0.028f, bb.ctr.y + 0.044f, bb.mx.z - 0.018f};
+        const size_t nv = head->positions.size() / 3u;
+        float best_d2 = 1e9f;
+        Vec3f seat = target;
+        Vec3f seat_n{0.0f, 0.45f, 0.89f};
+        for (size_t i = 0; i < nv; ++i) {
+          const Vec3f vp{head->positions[i * 3u], head->positions[i * 3u + 1u], head->positions[i * 3u + 2u]};
+          const float d2 = len3(vp - target);
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            seat = vp;
+            if (head->normals.size() == nv * 3u) {
+              seat_n = norm3({head->normals[i * 3u], head->normals[i * 3u + 1u], head->normals[i * 3u + 2u]});
+            }
+          }
+        }
+        ProceduralBoneMesh ost;
+        ost.fma_id = "ICD11:2E83.1";
+        ost.name = "CranialOsteoma_FrontalIvory";
+        ost.material = BoneMaterialKind::CorticalBone;
+        ost.hounsfield_units = 1780.0f;
+        const float r_lat = 0.0085f + 0.0085f * sev;
+        const float r_h   = 0.0050f + 0.0055f * sev;
+        append_lobulated_mass(ost, seat + seat_n * (r_h * 0.28f), {r_lat, r_lat * 0.92f, r_h},
+                              16, 22, 0.05f, 238u, static_cast<uint8_t>(RigJointId::Cranium), 4083u);
+        recompute_mesh_normals(ost);
+        skel.parts.push_back(std::move(ost));
+      }
+      break;
+    }
+    case SkeletalPathologyKind::ChondrosarcomaPelvis: {
+      // Expansile lobulated iliac wing chondroid mass with "rings-and-arcs" calcified nodules!
+      auto* pel = find_bone_mut(skel, "Pelvis_R");
+      if (pel && !pel->positions.empty()) {
+        const auto bb = compute_bone_bbox(*pel);
+        const Vec3f ctr{bb.mn.x + 0.34f * (bb.mx.x - bb.mn.x), bb.mn.y + 0.68f * (bb.mx.y - bb.mn.y), bb.ctr.z - 0.008f};
+        const uint8_t jid = static_cast<uint8_t>(RigJointId::PelvisRoot);
+
+        ProceduralBoneMesh mass;
+        mass.fma_id = "ICD11:2B50";
+        mass.name = "ChondrosarcomaPelvis_R_Mass";
+        mass.material = BoneMaterialKind::NeoplasticOsteoid;
+        mass.hounsfield_units = 680.0f;
+        const float rx = 0.022f + 0.020f * sev;
+        const float ry = 0.028f + 0.024f * sev;
+        const float rz = 0.020f + 0.018f * sev;
+        append_lobulated_mass(mass, ctr, {rx, ry, rz}, 18, 24, 0.28f, 198u, jid, 5050u);
+        recompute_mesh_normals(mass);
+        skel.parts.push_back(std::move(mass));
+
+        // 18 dense calcified "rings-and-arcs" chondroid popcorn nodules
+        ProceduralBoneMesh arcs;
+        arcs.fma_id = "ICD11:2B50_CALC";
+        arcs.name = "ChondrosarcomaPelvis_R_RingsArcs";
+        arcs.material = BoneMaterialKind::SyndesmophyteOssification;
+        arcs.hounsfield_units = 1480.0f;
+        for (int k = 0; k < 18; ++k) {
+          const float th = static_cast<float>(k) * 2.39996323f;
+          const float u = (det_hash(5100u + static_cast<uint32_t>(k)) - 0.5f) * 1.4f;
+          const float rf = 0.45f + 0.55f * det_hash(5200u + static_cast<uint32_t>(k));
+          const Vec3f nc{ctr.x + std::cos(th) * rx * rf * 0.82f, ctr.y + u * ry * 0.72f, ctr.z + std::sin(th) * rz * rf * 0.82f};
+          const float nr = 0.0032f + 0.0034f * sev * det_hash(5300u + static_cast<uint32_t>(k));
+          append_lobulated_mass(arcs, nc, {nr, nr * 0.9f, nr}, 8, 10, 0.22f, 224u, jid, 5400u + static_cast<uint32_t>(k));
+        }
+        recompute_mesh_normals(arcs);
+        skel.parts.push_back(std::move(arcs));
+      }
+      break;
+    }
+    case SkeletalPathologyKind::DentalPlaqueAndCalculus: {
+      // Supragingival/subgingival plaque biofilm + mineralized salivary-duct tartar ledges (Wharton & Stensen ducts!)
+      // + horizontal alveolar crest resorption in advanced periodontitis!
+      const float plq_amt = static_cast<float>(imp.dental_plaque_index_01);
+      const float calc_amt = static_cast<float>(imp.dental_calculus_grade) / 3.0f;
+      const float perio_m = static_cast<float>(imp.periodontal_bone_loss_mm * 0.001);
+      std::vector<ProceduralBoneMesh> deposits;
+
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const bool is_lower = (p.name == "LowerDentition16" || p.name == "PermanentDentition32");
+        const auto bb = compute_bone_bbox(p);
+        const float span_z = std::max(0.020f, bb.mx.z - bb.mn.z);
+        const uint8_t jid = static_cast<uint8_t>(is_lower ? RigJointId::Mandible : RigJointId::Cranium);
+
+        ProceduralBoneMesh plaque, calculus;
+        plaque.fma_id = "ICD11:DA08_PLAQUE";
+        plaque.name = is_lower ? "DentalPlaque_LowerArch" : "DentalPlaque_UpperArch";
+        plaque.material = BoneMaterialKind::DentalPlaque;
+        plaque.hounsfield_units = 18.0f;
+
+        calculus.fma_id = "ICD11:DA08.1";
+        calculus.name = is_lower ? "DentalCalculus_LowerArch" : "DentalCalculus_UpperArch";
+        calculus.material = BoneMaterialKind::DentalCalculus;
+        calculus.hounsfield_units = 960.0f;
+
+        // Build 100% CONFORMAL feathered cervical plaque biofilm & salivary-duct tartar crusts directly from
+        // the Loop-refined enamel crown triangles! Continuous signed offset dives -0.30 mm underneath enamel
+        // outside the deposit border -> razor-smooth organic wavy gingival iso-contour with ZERO sawtooth jaggies!
+        const size_t env_nv = p.positions.size() / 3u;
+        const bool has_n = (p.normals.size() == env_nv * 3u);
+        const bool has_ao = (p.vertex_ao.size() == env_nv);
+        const Vec3f arch_ctr{bb.ctr.x, bb.ctr.y, bb.mn.z + 0.14f * span_z};
+
+        // Measure per-tooth local gingival CEJ elevation in 32 angular bins around the parabolic arch
+        std::array<float, 32> bin_cej_y{};
+        bin_cej_y.fill(is_lower ? 1e9f : -1e9f);
+        auto arch_bin = [&](float x, float z) -> size_t {
+          const float ang = std::atan2(x - arch_ctr.x, std::max(0.002f, z - arch_ctr.z));
+          const float u = std::clamp((ang + 1.55f) / 3.10f, 0.0f, 0.999f);
+          return static_cast<size_t>(u * 32.0f);
+        };
+        for (size_t vi = 0; vi < env_nv; ++vi) {
+          const float vx = p.positions[vi * 3u], vy = p.positions[vi * 3u + 1u], vz = p.positions[vi * 3u + 2u];
+          const size_t b = arch_bin(vx, vz);
+          if (is_lower) bin_cej_y[b] = std::min(bin_cej_y[b], vy);
+          else bin_cej_y[b] = std::max(bin_cej_y[b], vy);
+        }
+
+        // Compute continuous signed thickness field (+ emerges above enamel, - tucks smoothly inside enamel)
+        std::vector<float> plq_off(env_nv, -0.00045f);
+        std::vector<float> calc_off(env_nv, -0.00055f);
+        for (size_t vi = 0; vi < env_nv; ++vi) {
+          const Vec3f vp{p.positions[vi * 3u], p.positions[vi * 3u + 1u], p.positions[vi * 3u + 2u]};
+          const Vec3f vn = has_n ? norm3({p.normals[vi * 3u], p.normals[vi * 3u + 1u], p.normals[vi * 3u + 2u]})
+                                 : norm3({vp.x - arch_ctr.x, 0.0f, vp.z - arch_ctr.z});
+          const size_t b = arch_bin(vp.x, vp.z);
+          const float ref_cej = (std::fabs(bin_cej_y[b]) < 1e8f) ? bin_cej_y[b] : (is_lower ? bb.mn.y : bb.mx.y);
+          const float h_from_cej = is_lower ? std::max(0.0f, vp.y - ref_cej) : std::max(0.0f, ref_cej - vp.y);
+          const float wave = 0.00055f * std::sin(vp.x * 420.0f + vp.z * 310.0f) +
+                             0.00032f * std::cos(vp.x * 860.0f - vp.z * 620.0f);
+          const float grain = 0.5f + 0.5f * std::sin(vp.x * 1350.0f + vp.y * 1100.0f) * std::cos(vp.z * 1240.0f);
+
+          const Vec3f out_dir = norm3({vp.x - arch_ctr.x, 0.0f, vp.z - arch_ctr.z});
+          const float out_dot = vn.x * out_dir.x + vn.z * out_dir.z;  // +1 labial/buccal, -1 lingual/palatal
+          const float ax = std::fabs(vp.x - bb.ctr.x);
+          const float z_norm = (vp.z - bb.mn.z) / span_z;  // 1 = anterior incisors, 0 = posterior molars
+          const float ao_crev = has_ao ? std::clamp((195.0f - static_cast<float>(p.vertex_ao[vi])) / 90.0f, 0.0f, 1.0f) : 0.0f;
+          const float side_w = std::clamp((0.80f - std::fabs(vn.y)) / 0.25f, 0.0f, 1.0f);
+
+          // 1. Soft matte bacterial plaque biofilm band hugging cervical 0..2.8 mm + interproximal embrasures
+          if (plq_amt > 0.08f && side_w > 0.01f) {
+            const float plq_band = (0.0014f + 0.0020f * plq_amt) + wave + 0.0010f * ao_crev;
+            const float s_plq = (plq_band - h_from_cej) / std::max(0.0005f, plq_band);
+            if (s_plq > 0.0f) {
+              const float max_t = (0.00008f + 0.00018f * plq_amt * (0.60f + 0.40f * grain)) * side_w;
+              plq_off[vi] = max_t * std::pow(std::min(1.0f, s_plq), 0.70f);
+            } else {
+              plq_off[vi] = std::clamp(s_plq * 0.0009f - 0.00004f, -0.00045f, -0.00004f);
+            }
+          }
+
+          // 2. Hard mineralized tartar / dental calculus (salivary duct anatomical predilection!):
+          //    - Wharton's submandibular duct: lingual lower incisors/canines (smooth continuous weighting!)
+          //    - Stensen's parotid duct: buccal upper molars
+          //    - Generalized heavy grade-3 cervical collar along anterior/posterior gumlines!
+          if (calc_amt > 0.12f && side_w > 0.01f) {
+            const float w_wh = is_lower
+                ? (std::clamp((z_norm - 0.44f) / 0.18f, 0.0f, 1.0f) *
+                   std::clamp((0.022f - ax) / 0.006f, 0.0f, 1.0f) *
+                   std::clamp((-out_dot - 0.02f) / 0.28f, 0.0f, 1.0f))
+                : 0.0f;
+            const float w_st = (!is_lower)
+                ? (std::clamp((0.64f - z_norm) / 0.18f, 0.0f, 1.0f) *
+                   std::clamp((ax - 0.013f) / 0.006f, 0.0f, 1.0f) *
+                   std::clamp((out_dot - 0.08f) / 0.28f, 0.0f, 1.0f))
+                : 0.0f;
+            const float w_gen = std::clamp((calc_amt - 0.35f) / 0.45f, 0.0f, 1.0f) * 0.48f;
+            const float zone_w = std::max(std::max(w_wh, w_st), w_gen) * side_w;
+            if (zone_w > 0.01f) {
+              const float c_band = ((0.0010f + 0.0018f * calc_amt) * (0.45f + 0.70f * zone_w)) + wave * 0.85f + 0.0006f * ao_crev;
+              const float s_calc = (c_band - h_from_cej) / std::max(0.0005f, c_band);
+              if (s_calc > 0.0f) {
+                const float c_max_t = (0.00024f + 0.00088f * calc_amt * zone_w) * (0.62f + 0.38f * grain);
+                calc_off[vi] = c_max_t * std::pow(std::min(1.0f, s_calc), 0.72f);
+              } else {
+                calc_off[vi] = std::clamp(s_calc * 0.0011f - 0.00005f, -0.00055f, -0.00005f);
+              }
+            }
+          }
+        }
+
+        // Emit feathered conformal plaque & calculus shells directly from the tooth crown triangles!
+        auto emit_conformal_shell = [&](ProceduralBoneMesh& dst, const std::vector<float>& off_s, uint8_t ao_v) {
+          std::vector<int32_t> vmap(env_nv, -1);
+          for (size_t t = 0; t + 2 < p.indices.size(); t += 3u) {
+            const uint32_t i0 = p.indices[t], i1 = p.indices[t + 1u], i2 = p.indices[t + 2u];
+            if (i0 >= env_nv || i1 >= env_nv || i2 >= env_nv) continue;
+            if (off_s[i0] <= 0.0f && off_s[i1] <= 0.0f && off_s[i2] <= 0.0f) continue;
+            for (uint32_t k : {i0, i1, i2}) {
+              if (vmap[k] < 0) {
+                vmap[k] = static_cast<int32_t>(dst.positions.size() / 3u);
+                const Vec3f vn = has_n ? norm3({p.normals[k * 3u], p.normals[k * 3u + 1u], p.normals[k * 3u + 2u]})
+                                       : Vec3f{0.0f, 0.0f, 1.0f};
+                const float off = off_s[k];
+                dst.positions.push_back(p.positions[k * 3u + 0u] + vn.x * off);
+                dst.positions.push_back(p.positions[k * 3u + 1u] + vn.y * off);
+                dst.positions.push_back(p.positions[k * 3u + 2u] + vn.z * off);
+                dst.vertex_ao.push_back(ao_v);
+                dst.vertex_joint_id.push_back(jid);
+              }
+              dst.indices.push_back(static_cast<uint32_t>(vmap[k]));
+            }
+          }
+        };
+        emit_conformal_shell(plaque, plq_off, 224u);
+        emit_conformal_shell(calculus, calc_off, 206u);
+
+        // Fallback for ultra-tiny synthetic test arches (< 100 tris)
+        if (plaque.indices.empty() && plq_amt > 0.10f) {
+          append_lobulated_mass(plaque, {bb.ctr.x, bb.ctr.y, bb.mx.z}, {0.002f, 0.001f, 0.001f}, 6, 8, 0.1f, 224u, jid, 6001u);
+        }
+        if (calculus.indices.empty() && calc_amt > 0.15f) {
+          append_lobulated_mass(calculus, {bb.ctr.x, bb.ctr.y, bb.mx.z - 0.002f}, {0.002f, 0.0012f, 0.001f}, 6, 8, 0.1f, 206u, jid, 6201u);
+        }
+        recompute_mesh_normals(plaque);
+        recompute_mesh_normals(calculus);
+        if (!plaque.indices.empty()) deposits.push_back(std::move(plaque));
+        if (!calculus.indices.empty()) deposits.push_back(std::move(calculus));
+      }
+      // Horizontal periodontal alveolar bone loss (recedes alveolar crest vertically exposing roots!)
+      if (perio_m > 0.0005f) {
+        for (const char* alv_name : {"UpperAlveolarProcess16", "LowerAlveolarProcess16"}) {
+          auto* alv = find_bone_mut(skel, alv_name);
+          if (!alv || alv->positions.empty()) continue;
+          const bool is_up = (alv_name[0] == 'U');
+          const auto bb = compute_bone_bbox(*alv);
+          const float sy = std::max(0.008f, bb.mx.y - bb.mn.y);
+          const size_t nv = alv->positions.size() / 3u;
+          for (size_t i = 0; i < nv; ++i) {
+            const float y = alv->positions[i * 3u + 1u];
+            const float crest_w = is_up ? std::clamp((bb.mn.y + 0.55f * sy - y) / (0.55f * sy), 0.0f, 1.0f)
+                                        : std::clamp((y - (bb.mx.y - 0.55f * sy)) / (0.55f * sy), 0.0f, 1.0f);
+            if (crest_w > 0.01f) {
+              alv->positions[i * 3u + 1u] += (is_up ? 1.0f : -1.0f) * perio_m * crest_w * crest_w;
+            }
+          }
+          recompute_mesh_normals(*alv);
+        }
+      }
+      for (auto& d : deposits) skel.parts.push_back(std::move(d));
+      break;
+    }
+    case SkeletalPathologyKind::EnamelHypoplasiaFluorosis: {
+      // Developmental horizontal linear enamel hypoplasia grooves & fluorosis mottling bands on anterior/premolar crowns!
+      for (auto& p : skel.parts) {
+        if (p.material != BoneMaterialKind::DentalEnamel || p.positions.empty()) continue;
+        const size_t nv = p.positions.size() / 3u;
+        for (size_t i = 0; i < nv; ++i) {
+          const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
+          const float band = std::sin(y * 1650.0f) * std::sin(x * 780.0f + z * 540.0f);
+          if (band > 0.25f) {
+            const float pit = (band - 0.25f) * 0.00055f * sev;
+            if (p.normals.size() == nv * 3u) {
+              p.positions[i * 3u + 0u] -= p.normals[i * 3u + 0u] * pit;
+              p.positions[i * 3u + 1u] -= p.normals[i * 3u + 1u] * pit;
+              p.positions[i * 3u + 2u] -= p.normals[i * 3u + 2u] * pit;
+            }
+            if (p.vertex_ao.size() == nv) {
+              p.vertex_ao[i] = static_cast<uint8_t>(std::max(85, static_cast<int>(p.vertex_ao[i]) - static_cast<int>(75.0f * sev * band)));
+            }
+          }
+        }
+        recompute_mesh_normals(p);
+      }
+      break;
+    }
+    case SkeletalPathologyKind::CervicalRibC7: {
+      // Supernumerary bony rib articulating with C7 transverse process and curving anterolaterally toward 1st rib!
+      auto* c7 = find_bone_mut(skel, "C7");
+      if (c7 && !c7->positions.empty()) {
+        const auto bb = compute_bone_bbox(*c7);
+        const uint8_t jid = static_cast<uint8_t>(RigJointId::Cervical);
+        const int n_sides = sp.bilateral ? 2 : 1;
+        for (int s = 0; s < n_sides; ++s) {
+          const float sgn = (s == 0) ? -1.0f : 1.0f;  // Right first (-X), Left if bilateral (+X)
+          const float len_f = 0.55f + 0.55f * sev;
+          const Vec3f p0{bb.ctr.x + sgn * 0.022f, bb.ctr.y - 0.001f, bb.ctr.z - 0.004f};
+          const Vec3f p1{bb.ctr.x + sgn * (0.044f * len_f), bb.ctr.y - 0.008f * len_f, bb.ctr.z + 0.006f * len_f};
+          const Vec3f p2{bb.ctr.x + sgn * (0.056f * len_f), bb.ctr.y - 0.022f * len_f, bb.ctr.z + 0.028f * len_f};
+          const Vec3f p3{bb.ctr.x + sgn * (0.050f * len_f), bb.ctr.y - 0.034f * len_f, bb.ctr.z + 0.050f * len_f};
+          ProceduralBoneMesh crib;
+          crib.fma_id = "ICD11:LB73.2";
+          crib.name = (s == 0) ? "CervicalRibC7_R" : "CervicalRibC7_L";
+          crib.material = BoneMaterialKind::CorticalBone;
+          crib.hounsfield_units = 1320.0f;
+          append_organic_bony_tube(
+              crib, {p0, p1, p2, p3},
+              {0.0046f, 0.0042f, 0.0038f, 0.0028f},
+              {0.0028f, 0.0025f, 0.0023f, 0.0019f}, 16, 228u, jid);
+          recompute_mesh_normals(crib);
+          skel.parts.push_back(std::move(crib));
+        }
+      }
+      break;
+    }
+    case SkeletalPathologyKind::PectusExcavatum:
+    case SkeletalPathologyKind::PectusCarinatum: {
+      // Smooth anterior/posterior sternal & costal-arch chest-wall funnel/keel remodeling!
+      auto* st = find_bone_mut(skel, "Sternum");
+      if (st && !st->positions.empty()) {
+        const auto sbb = compute_bone_bbox(*st);
+        const float dir_z = (imp.kind == SkeletalPathologyKind::PectusExcavatum) ? -1.0f : 1.0f;
+        const float max_dz = (imp.kind == SkeletalPathologyKind::PectusExcavatum ? 0.036f : 0.030f) * sev;
+        const float y_apex = sbb.mn.y + 0.24f * (sbb.mx.y - sbb.mn.y);
+        const float y_span = std::max(0.06f, sbb.mx.y - sbb.mn.y);
+        for (auto& p : skel.parts) {
+          const bool is_chest_front =
+              (p.name == "Sternum" || p.name == "XiphoidProcess" || p.name == "HyalineCostalCartilages20" ||
+               p.name.rfind("Rib3_", 0) == 0 || p.name.rfind("Rib4_", 0) == 0 || p.name.rfind("Rib5_", 0) == 0 ||
+               p.name.rfind("Rib6_", 0) == 0 || p.name.rfind("Rib7_", 0) == 0 || p.name.rfind("Rib8_", 0) == 0);
+          if (!is_chest_front) continue;
+          const size_t nv = p.positions.size() / 3u;
+          for (size_t i = 0; i < nv; ++i) {
+            const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
+            // Only deform anterior chest wall (strictly leaving posterior spine & posterior rib arcs intact!)
+            const float z_ant = std::clamp((z - (sbb.ctr.z - 0.065f)) / 0.055f, 0.0f, 1.0f);
+            if (z_ant <= 1e-3f) continue;
+            const float dx = (x - sbb.ctr.x) / 0.095f;
+            const float dy = (y - y_apex) / (y_span * 0.72f);
+            const float env = std::exp(-(dx * dx + dy * dy)) * z_ant;
+            p.positions[i * 3u + 2u] += dir_z * max_dz * env;
+          }
+          recompute_mesh_normals(p);
+        }
+      }
+      break;
+    }
+    case SkeletalPathologyKind::LumbosacralTransitionalL5: {
+      // Bertolotti's syndrome: broad spatulate L5 transverse wing bridging down onto the sacral ala!
+      auto* l5 = find_bone_mut(skel, "L5");
+      auto* sac = find_bone_mut(skel, "Sacrum");
+      if (l5 && !l5->positions.empty()) {
+        const auto lbb = compute_bone_bbox(*l5);
+        const float y_ala = (sac && !sac->positions.empty()) ? (compute_bone_bbox(*sac).mx.y - 0.012f) : (lbb.mn.y - 0.014f);
+        const uint8_t jid = static_cast<uint8_t>(RigJointId::Lumbar);
+        const int n_sides = sp.bilateral ? 2 : 1;
+        for (int s = 0; s < n_sides; ++s) {
+          const float sgn = (s == 0) ? -1.0f : 1.0f;
+          const Vec3f p0{lbb.ctr.x + sgn * 0.020f, lbb.ctr.y, lbb.ctr.z - 0.008f};
+          const Vec3f p1{lbb.ctr.x + sgn * 0.036f, 0.5f * (lbb.ctr.y + y_ala), lbb.ctr.z - 0.010f};
+          const Vec3f p2{lbb.ctr.x + sgn * 0.044f, y_ala, lbb.ctr.z - 0.012f};
+          ProceduralBoneMesh wing;
+          wing.fma_id = "ICD11:LB74.2";
+          wing.name = (s == 0) ? "L5SacralizationWing_R" : "L5SacralizationWing_L";
+          wing.material = BoneMaterialKind::CorticalBone;
+          wing.hounsfield_units = 1360.0f;
+          const float h_w = 0.0085f + 0.0065f * sev;
+          append_organic_bony_tube(wing, {p0, p1, p2}, {h_w * 0.72f, h_w, h_w * 1.15f},
+                                   {0.0065f, 0.0072f, 0.0080f}, 16, 224u, jid);
+          recompute_mesh_normals(wing);
+          skel.parts.push_back(std::move(wing));
+        }
+      }
+      break;
+    }
+    case SkeletalPathologyKind::PolydactylyHand: {
+      // Complete articulated postaxial 6th finger ray branching ulnarly off 5th metacarpal head!
+      for (int s = 0; s < (sp.bilateral ? 2 : 1); ++s) {
+        const bool is_l = (s == 1);
+        auto* mc5 = find_bone_mut(skel, is_l ? "HandMeta5_L" : "HandMeta5_R");
+        auto* pp5 = find_bone_mut(skel, is_l ? "HandProxP5_L" : "HandProxP5_R");
+        if (!mc5 || mc5->positions.empty()) continue;
+        const auto mbb = compute_bone_bbox(*mc5);
+        const Vec3f axis_f = (pp5 && !pp5->positions.empty())
+                                 ? norm3(compute_bone_bbox(*pp5).ctr - mbb.ctr)
+                                 : Vec3f{0.0f, -1.0f, 0.0f};
+        // Ulnar border points medially in anatomical supinated standing pose (toward X=0 on palm-forward hand)
+        const float ulnar_x = is_l ? -1.0f : 1.0f;
+        const Vec3f ulnar_dir = norm3({ulnar_x * 0.20f + axis_f.x, axis_f.y, axis_f.z - 0.03f});
+        const Vec3f base_pt{mbb.ctr.x + ulnar_x * 0.0072f, mbb.mn.y + 0.0015f, mbb.ctr.z};
+        const float scale_ray = 0.82f + 0.20f * sev;
+        const uint8_t jid = static_cast<uint8_t>(is_l ? RigJointId::HandL : RigJointId::HandR);
+
+        ProceduralBoneMesh ray6;
+        ray6.fma_id = "ICD11:LB78";
+        ray6.name = is_l ? "PolydactylyHand_6thRay_L" : "PolydactylyHand_6thRay_R";
+        ray6.material = BoneMaterialKind::CorticalBone;
+        ray6.hounsfield_units = 1320.0f;
+
+        // 3 anatomically profiled phalanges (5-station bicondylar flared bases, constricted waists, rounded heads & horseshoe tuft!)
+        const float l1 = 0.026f * scale_ray, l2 = 0.0155f * scale_ray, l3 = 0.0125f * scale_ray;
+        const Vec3f a0 = base_pt, a1 = a0 + ulnar_dir * l1;
+        append_organic_bony_tube(
+            ray6, {a0, a0 + ulnar_dir * (l1 * 0.18f), a0 + ulnar_dir * (l1 * 0.52f), a0 + ulnar_dir * (l1 * 0.84f), a1},
+            {0.0054f, 0.0044f, 0.0036f, 0.0042f, 0.0046f},
+            {0.0048f, 0.0038f, 0.0032f, 0.0037f, 0.0040f}, 20, 228u, jid);
+        const Vec3f b0 = a1 + ulnar_dir * 0.0015f, b1 = b0 + ulnar_dir * l2;
+        append_organic_bony_tube(
+            ray6, {b0, b0 + ulnar_dir * (l2 * 0.20f), b0 + ulnar_dir * (l2 * 0.54f), b0 + ulnar_dir * (l2 * 0.84f), b1},
+            {0.0044f, 0.0036f, 0.0031f, 0.0035f, 0.0038f},
+            {0.0039f, 0.0031f, 0.0027f, 0.0031f, 0.0033f}, 20, 228u, jid);
+        const Vec3f c0 = b1 + ulnar_dir * 0.0013f, c1 = c0 + ulnar_dir * l3;
+        append_organic_bony_tube(
+            ray6, {c0, c0 + ulnar_dir * (l3 * 0.22f), c0 + ulnar_dir * (l3 * 0.56f), c0 + ulnar_dir * (l3 * 0.82f), c1},
+            {0.0039f, 0.0028f, 0.0023f, 0.0035f, 0.0026f},
+            {0.0033f, 0.0023f, 0.0018f, 0.0020f, 0.0014f}, 20, 232u, jid);
+        recompute_mesh_normals(ray6);
+        skel.parts.push_back(std::move(ray6));
+      }
+      break;
+    }
+    case SkeletalPathologyKind::RadialLongitudinalHypoplasia: {
+      // Shortens & slims Radius_R (-36% * sev) while compensatorily thickening & gently bowing Ulna_R!
+      auto* rad = find_bone_mut(skel, "Radius_R");
+      auto* uln = find_bone_mut(skel, "Ulna_R");
+      if (rad && !rad->positions.empty()) {
+        const auto rbb = compute_bone_bbox(*rad);
+        const float y_top = rbb.mx.y;
+        const float len_fac = 1.0f - 0.36f * sev;
+        const float cal_fac = 1.0f - 0.34f * sev;
+        const size_t nv = rad->positions.size() / 3u;
+        for (size_t i = 0; i < nv; ++i) {
+          rad->positions[i * 3u + 0u] = rbb.ctr.x + (rad->positions[i * 3u + 0u] - rbb.ctr.x) * cal_fac;
+          rad->positions[i * 3u + 1u] = y_top - (y_top - rad->positions[i * 3u + 1u]) * len_fac;
+          rad->positions[i * 3u + 2u] = rbb.ctr.z + (rad->positions[i * 3u + 2u] - rbb.ctr.z) * cal_fac;
+        }
+        recompute_mesh_normals(*rad);
+      }
+      if (uln && !uln->positions.empty()) {
+        const auto ubb = compute_bone_bbox(*uln);
+        const float span = std::max(0.08f, ubb.mx.y - ubb.mn.y);
+        const size_t nv = uln->positions.size() / 3u;
+        for (size_t i = 0; i < nv; ++i) {
+          const float u = std::clamp((uln->positions[i * 3u + 1u] - ubb.mn.y) / span, 0.0f, 1.0f);
+          const float bow = std::sin(u * kPi);
+          const float thick = 1.0f + 0.18f * sev * bow;
+          uln->positions[i * 3u + 0u] = ubb.ctr.x + (uln->positions[i * 3u + 0u] - ubb.ctr.x) * thick - 0.010f * sev * bow;
+          uln->positions[i * 3u + 2u] = ubb.ctr.z + (uln->positions[i * 3u + 2u] - ubb.ctr.z) * thick;
+        }
+        recompute_mesh_normals(*uln);
+      }
+      break;
+    }
+    case SkeletalPathologyKind::DevelopmentalHipDysplasia: {
+      // Shallow steep dysplastic acetabular roof on Pelvis_R + coxa valga inclination on proximal Femur_R!
+      auto* pel = find_bone_mut(skel, "Pelvis_R");
+      auto* fem = find_bone_mut(skel, "Femur_R");
+      if (pel && !pel->positions.empty()) {
+        const auto pbb = compute_bone_bbox(*pel);
+        const float sy = std::max(0.08f, pbb.mx.y - pbb.mn.y);
+        const size_t nv = pel->positions.size() / 3u;
+        for (size_t i = 0; i < nv; ++i) {
+          const float uy = (pel->positions[i * 3u + 1u] - pbb.mn.y) / sy;
+          const float ux = (pel->positions[i * 3u + 0u] - pbb.mn.x) / std::max(0.04f, pbb.mx.x - pbb.mn.x);
+          // Superolateral acetabular lip (ux < 0.35 on Right pelvis, uy ~ 0.36..0.52) recedes upward/medially -> steep Tonnis angle!
+          if (ux < 0.38f && uy > 0.34f && uy < 0.56f) {
+            const float w = std::sin(std::clamp((uy - 0.34f) / 0.22f, 0.0f, 1.0f) * kPi) * (1.0f - ux / 0.38f);
+            pel->positions[i * 3u + 0u] += 0.0085f * sev * w;
+            pel->positions[i * 3u + 1u] += 0.0110f * sev * w;
+          }
+        }
+        recompute_mesh_normals(*pel);
+      }
+      if (fem && !fem->positions.empty()) {
+        const auto fbb = compute_bone_bbox(*fem);
+        const float sy = std::max(0.10f, fbb.mx.y - fbb.mn.y);
+        const Vec3f piv{fbb.ctr.x, fbb.mn.y + 0.84f * sy, fbb.ctr.z};
+        const float ang = 0.22f * sev;  // +12.6 deg coxa valga femoral neck inclination!
+        const float ca = std::cos(ang), sa = std::sin(ang);
+        const size_t nv = fem->positions.size() / 3u;
+        for (size_t i = 0; i < nv; ++i) {
+          const float y = fem->positions[i * 3u + 1u];
+          const float w = std::clamp((y - (fbb.mn.y + 0.80f * sy)) / (0.12f * sy), 0.0f, 1.0f);
+          if (w <= 1e-4f) continue;
+          const float dx = fem->positions[i * 3u + 0u] - piv.x;
+          const float dy = y - piv.y;
+          const float rx = dx * ca - dy * sa;
+          const float ry = dx * sa + dy * ca;
+          fem->positions[i * 3u + 0u] = piv.x + dx * (1.0f - w) + rx * w;
+          fem->positions[i * 3u + 1u] = piv.y + dy * (1.0f - w) + ry * w;
+        }
+        recompute_mesh_normals(*fem);
+      }
+      break;
+    }
+    case SkeletalPathologyKind::HalluxValgusDeformity: {
+      // Metatarsus primus varus (MT1 medial tilt) + prominent medial bunion exostosis + lateral hallux valgus!
+      for (int s = 0; s < (sp.bilateral ? 2 : 1); ++s) {
+        const bool is_l = (s == 1);
+        const float med_sgn = is_l ? -1.0f : 1.0f;  // Medial toward X=0
+        auto* mt1 = find_bone_mut(skel, is_l ? "FootMeta1_L" : "FootMeta1_R");
+        auto* pp1 = find_bone_mut(skel, is_l ? "FootProxP1_L" : "FootProxP1_R");
+        auto* dp1 = find_bone_mut(skel, is_l ? "FootDistP1_L" : "FootDistP1_R");
+        if (!mt1 || mt1->positions.empty()) continue;
+        const auto mbb = compute_bone_bbox(*mt1);
+        const Vec3f base_piv{mbb.ctr.x, mbb.ctr.y, mbb.mn.z + 0.008f};
+        const float ima_rad = med_sgn * (0.14f * sev);  // +8 deg medial deviation of MT1
+        auto rot_y = [](ProceduralBoneMesh& m, const Vec3f& piv, float rad) {
+          const float c = std::cos(rad), sn = std::sin(rad);
+          const size_t nv = m.positions.size() / 3u;
+          for (size_t i = 0; i < nv; ++i) {
+            const float dx = m.positions[i * 3u] - piv.x;
+            const float dz = m.positions[i * 3u + 2u] - piv.z;
+            m.positions[i * 3u + 0u] = piv.x + dx * c + dz * sn;
+            m.positions[i * 3u + 2u] = piv.z - dx * sn + dz * c;
+          }
+          recompute_mesh_normals(m);
+        };
+        rot_y(*mt1, base_piv, ima_rad);
+        const auto mbb2 = compute_bone_bbox(*mt1);
+        const Vec3f mtp_piv{mbb2.ctr.x, mbb2.ctr.y, mbb2.mx.z - 0.006f};
+        const float hva_rad = -med_sgn * (0.46f * sev);  // ~26 deg lateral valgus deviation of hallux!
+        if (pp1) { rot_y(*pp1, base_piv, ima_rad); rot_y(*pp1, mtp_piv, hva_rad); }
+        if (dp1) { rot_y(*dp1, base_piv, ima_rad); rot_y(*dp1, mtp_piv, hva_rad); }
+
+        // Sleek organic medial bunion exostosis fused smoothly into the medial 1st metatarsal head
+        ProceduralBoneMesh bun;
+        bun.fma_id = "ICD11:FA31.0_BUNION";
+        bun.name = is_l ? "HalluxBunionExostosis_L" : "HalluxBunionExostosis_R";
+        bun.material = BoneMaterialKind::CorticalBone;
+        bun.hounsfield_units = 1380.0f;
+        const Vec3f bctr{mtp_piv.x + med_sgn * 0.0068f, mtp_piv.y - 0.001f, mtp_piv.z + 0.0005f};
+        const float br = 0.0042f + 0.0028f * sev;
+        append_lobulated_mass(bun, bctr, {br * 0.80f, br * 0.88f, br * 1.18f}, 14, 18, 0.07f, 228u,
+                              static_cast<uint8_t>(is_l ? RigJointId::FootL : RigJointId::FootR), 7031u);
+        recompute_mesh_normals(bun);
+        skel.parts.push_back(std::move(bun));
+      }
+      break;
+    }
     default:
       break;
+  }
+}
+
+}  // namespace
+
+SitePlausibilityReport evaluate_pathology_site_plausibility(
+    SkeletalPathologyKind kind, AnatomicalSiteId site) noexcept {
+  using K = SkeletalPathologyKind;
+  using S = AnatomicalSiteId;
+  using T = PathologyPlausibilityTier;
+  SitePlausibilityReport r{kind, site, T::AnatomicallyImpossible, 0.0,
+                           "Not anatomically plausible at this target region.", "See clinical site profile."};
+
+  if (kind == K::Healthy) {
+    return {kind, site, T::ClassicPrimary, 100.0, "Healthy baseline applies across all adult skeletal regions.", "All regions"};
+  }
+
+  switch (kind) {
+    case K::OsteosarcomaDistalFemur:
+    case K::OsteosarcomaProximalTibia:
+      r.preferred_sites = "Distal Femur Metaphysis (40%), Proximal Tibia (18%), Proximal Humerus (10%)";
+      if (site == S::FemurMetaphysis) return {kind, site, T::ClassicPrimary, 40.0, "Most common primary osteosarcoma site (~40% of adult cases, rapid growth-plate turnover).", r.preferred_sites};
+      if (site == S::TibiaMetaphysis) return {kind, site, T::ClassicPrimary, 18.0, "Second most frequent primary osteosarcoma site (~18%).", r.preferred_sites};
+      if (site == S::PelvisAcetabulum || site == S::JawAlveolarArch || site == S::FemurDiaphysis)
+        return {kind, site, T::KnownSecondary, 7.0, "Recognized secondary adult/older-adult osteosarcoma location (pelvis, jaw, or diaphysis).", r.preferred_sites};
+      if (site == S::CraniumVault || site == S::ThoracicLumbarSpine || site == S::RadiusUlnaForearm)
+        return {kind, site, T::RarePossible, 2.0, "Rare primary site (<2%); occasionally secondary to Paget's disease or radiation.", r.preferred_sites};
+      if (site == S::DentalEnamelCrowns || site == S::DentalGingivalCervical)
+        return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: dental enamel is acellular mineralized tissue without osteoblastic progenitors.", r.preferred_sites};
+      return {kind, site, T::RarePossible, 0.8, "Extremely rare (<1%) in small tubular bones of hands/feet.", r.preferred_sites};
+
+    case K::EwingSarcomaDiaphysis:
+      r.preferred_sites = "Femoral/Humeral Diaphysis (38%), Pelvis (25%), Ribs/Spine (14%)";
+      if (site == S::FemurDiaphysis || site == S::PelvisAcetabulum)
+        return {kind, site, T::ClassicPrimary, 35.0, "Classic Ewing sarcoma predilection: long-bone diaphysis (onion-skin periosteum) & pelvis.", r.preferred_sites};
+      if (site == S::FemurMetaphysis || site == S::TibiaMetaphysis || site == S::ThoracicLumbarSpine || site == S::SternumCostalArch)
+        return {kind, site, T::KnownSecondary, 12.0, "Recognized secondary Ewing location in ribs, spine, or metadiaphysis.", r.preferred_sites};
+      if (site == S::DentalEnamelCrowns || site == S::DentalGingivalCervical)
+        return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible in acellular dental enamel or gingival biofilm.", r.preferred_sites};
+      return {kind, site, T::RarePossible, 1.5, "Uncommon site (<2%) for Ewing sarcoma.", r.preferred_sites};
+
+    case K::OsteochondromaExostosis:
+      r.preferred_sites = "Distal Femur (35%), Proximal Tibia (20%), Proximal Humerus (15%)";
+      if (site == S::FemurMetaphysis || site == S::TibiaMetaphysis)
+        return {kind, site, T::ClassicPrimary, 35.0, "Hallmark endochondral metaphyseal site (~55% around the knee joint).", r.preferred_sites};
+      if (site == S::PelvisAcetabulum || site == S::RadiusUlnaForearm || site == S::HandDigits || site == S::FootHalluxRay)
+        return {kind, site, T::KnownSecondary, 8.0, "Known secondary endochondral osteochondroma site.", r.preferred_sites};
+      if (site == S::CraniumVault || site == S::DentalEnamelCrowns || site == S::DentalGingivalCervical)
+        return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: cranial vault forms via intramembranous ossification (no growth plate), and enamel has no cartilage.", r.preferred_sites};
+      return {kind, site, T::RarePossible, 2.0, "Uncommon axial osteochondroma site.", r.preferred_sites};
+
+    case K::CranialOsteoma:
+      r.preferred_sites = "Frontal/Parietal Cranial Vault & Paranasal Sinuses (85%), Mandible (12%)";
+      if (site == S::CraniumVault)
+        return {kind, site, T::ClassicPrimary, 85.0, "Classic intramembranous ivory osteoma site on frontal/parietal outer table or frontal sinus.", r.preferred_sites};
+      if (site == S::JawAlveolarArch)
+        return {kind, site, T::KnownSecondary, 12.0, "Known secondary mandibular/maxillary osteoma site (Gardner syndrome association).", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Ivory osteomas arise almost exclusively in craniofacial intramembranous bone, not appendicular skeleton.", r.preferred_sites};
+
+    case K::ChondrosarcomaPelvis:
+      r.preferred_sites = "Pelvis/Ilium (31%), Proximal Femur (21%), Ribs/Sternum (15%)";
+      if (site == S::PelvisAcetabulum || site == S::FemurMetaphysis)
+        return {kind, site, T::ClassicPrimary, 31.0, "Primary adult chondrosarcoma predilection site (~50% pelvis and proximal femur).", r.preferred_sites};
+      if (site == S::SternumCostalArch || site == S::TibiaMetaphysis || site == S::ThoracicLumbarSpine)
+        return {kind, site, T::KnownSecondary, 14.0, "Recognized secondary costal, sternal, or metaphyseal chondrosarcoma location.", r.preferred_sites};
+      if (site == S::DentalEnamelCrowns || site == S::DentalGingivalCervical)
+        return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible in dental enamel/gingiva.", r.preferred_sites};
+      return {kind, site, T::RarePossible, 2.0, "Rare distal chondrosarcoma site (<2%).", r.preferred_sites};
+
+    case K::MultipleMyelomaLytic:
+      r.preferred_sites = "Axial Spine (65%), Cranial Vault (55%), Pelvis (50%), Proximal Femora (35%)";
+      if (site == S::CraniumVault || site == S::ThoracicLumbarSpine || site == S::PelvisAcetabulum || site == S::FemurMetaphysis)
+        return {kind, site, T::ClassicPrimary, 60.0, "High red-marrow hematopoietic site — hallmark location for punched-out myeloma lesions.", r.preferred_sites};
+      if (site == S::SternumCostalArch || site == S::JawAlveolarArch || site == S::FemurDiaphysis)
+        return {kind, site, T::KnownSecondary, 20.0, "Common secondary marrow-bearing site in active multiple myeloma.", r.preferred_sites};
+      if (site == S::DentalEnamelCrowns || site == S::DentalGingivalCervical)
+        return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: myeloma arises from bone-marrow plasma cells, not tooth enamel.", r.preferred_sites};
+      return {kind, site, T::RarePossible, 1.5, "Rare distal yellow-marrow site (<2%).", r.preferred_sites};
+
+    case K::DentalCaries:
+      r.preferred_sites = "Permanent Dental Enamel Crowns (Occlusal fissures, proximal contacts & CEJ — 100%)";
+      if (site == S::DentalEnamelCrowns)
+        return {kind, site, T::ClassicPrimary, 100.0, "Primary site: acidogenic biofilm demineralizes enamel hydroxyapatite & underlying dentin.", r.preferred_sites};
+      if (site == S::DentalGingivalCervical)
+        return {kind, site, T::KnownSecondary, 28.0, "Root/cervical caries occurs along exposed CEJ cementum in older adults or periodontitis.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: dental caries exclusively affects mineralized tooth tissues (enamel/dentin/cementum).", r.preferred_sites};
+
+    case K::DentalPlaqueAndCalculus:
+      r.preferred_sites = "Dental Gingival/Cervical Margin (Wharton lingual lower incisors 88%, Stensen buccal upper molars 76%)";
+      if (site == S::DentalGingivalCervical)
+        return {kind, site, T::ClassicPrimary, 92.0, "Classic primary site: calcium-phosphate salivary mineral precipitates along gingival CEJ near Wharton & Stensen ducts.", r.preferred_sites};
+      if (site == S::DentalEnamelCrowns || site == S::JawAlveolarArch)
+        return {kind, site, T::KnownSecondary, 45.0, "Biofilm extends onto crown fissures and triggers horizontal periodontal alveolar crest resorption.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible outside the oral dentogingival environment.", r.preferred_sites};
+
+    case K::EnamelHypoplasiaFluorosis:
+      r.preferred_sites = "Permanent Dental Enamel Crowns (Labial incisors, canines & premolars — 100%)";
+      if (site == S::DentalEnamelCrowns)
+        return {kind, site, T::ClassicPrimary, 100.0, "Ameloblast secretory disturbance during crown mineralization causes permanent horizontal enamel defects.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible outside ameloblast-formed dental enamel.", r.preferred_sites};
+
+    case K::CervicalRibC7:
+      r.preferred_sites = "Cervical Vertebra C7 Transverse Process (100%)";
+      if (site == S::CervicalSpineC7)
+        return {kind, site, T::ClassicPrimary, 100.0, "Embryologically arises strictly from persistent costal element of C7 vertebra (Hox gene boundary).", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: cervical ribs only form at the C7 cervicothoracic boundary.", r.preferred_sites};
+
+    case K::PectusExcavatum:
+    case K::PectusCarinatum:
+      r.preferred_sites = "Lower Sternum & Costal Cartilages 4-7 (100%)";
+      if (site == S::SternumCostalArch)
+        return {kind, site, T::ClassicPrimary, 100.0, "Congenital costal cartilage overgrowth deforms the anterior sternochondral wall.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible outside the anterior sternochondral thoracic cage.", r.preferred_sites};
+
+    case K::LumbosacralTransitionalL5:
+    case K::AdultScoliosis:
+    case K::AnkylosingSpondylitis:
+      r.preferred_sites = "Thoracolumbar & Lumbosacral Spine (100%)";
+      if (site == S::ThoracicLumbarSpine)
+        return {kind, site, T::ClassicPrimary, 95.0, "Primary axial vertebral column pathology/transition site.", r.preferred_sites};
+      if (site == S::PelvisAcetabulum && kind == K::AnkylosingSpondylitis)
+        return {kind, site, T::ClassicPrimary, 90.0, "Bilateral sacroiliitis & SI ankylosis is the earliest hallmark of Ankylosing Spondylitis.", r.preferred_sites};
+      if (site == S::CervicalSpineC7 && kind != K::LumbosacralTransitionalL5)
+        return {kind, site, T::KnownSecondary, 35.0, "Secondary cervical involvement in advanced spine deformity or bamboo spine.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Structurally restricted to the axial vertebral/sacroiliac column.", r.preferred_sites};
+
+    case K::PolydactylyHand:
+      r.preferred_sites = "Hand Digits / Ulnar 5th or Radial 1st Ray (100%)";
+      if (site == S::HandDigits || site == S::FootHalluxRay)
+        return {kind, site, T::ClassicPrimary, 90.0, "Classic autopod Shh/ZPA digital ray duplication site (hands & feet).", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible outside autopod digital rays (hands/feet).", r.preferred_sites};
+
+    case K::RadialLongitudinalHypoplasia:
+      r.preferred_sites = "Radius & Ulna Forearm Ray (100%)";
+      if (site == S::RadiusUlnaForearm)
+        return {kind, site, T::ClassicPrimary, 100.0, "Preaxial upper-limb radial ray developmental hypoplasia/aplasia.", r.preferred_sites};
+      if (site == S::HandDigits)
+        return {kind, site, T::KnownSecondary, 60.0, "Frequently accompanied by thumb hypoplasia/aplasia.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Embryologically specific to the preaxial forearm/thumb ray.", r.preferred_sites};
+
+    case K::DevelopmentalHipDysplasia:
+      r.preferred_sites = "Acetabulum & Proximal Femur Hip Joint (100%)";
+      if (site == S::PelvisAcetabulum || site == S::FemurMetaphysis)
+        return {kind, site, T::ClassicPrimary, 100.0, "Congenital shallow acetabular roof & proximal femoral coxa valga/anteversion.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Specific to the coxofemoral (hip) joint.", r.preferred_sites};
+
+    case K::HalluxValgusDeformity:
+      r.preferred_sites = "Foot 1st Metatarsophalangeal / Hallux Ray (100%)";
+      if (site == S::FootHalluxRay)
+        return {kind, site, T::ClassicPrimary, 100.0, "Primary medial MT1 varus & lateral hallux deviation at the 1st MTP joint.", r.preferred_sites};
+      return {kind, site, T::AnatomicallyImpossible, 0.0, "Anatomically unique to the pedal 1st ray (hallux).", r.preferred_sites};
+
+    case K::OsteoporosisSevere:
+      r.preferred_sites = "Trabecular-rich Axial Spine (T6-L4), Proximal Femur, Distal Radius (Systemic)";
+      if (site == S::ThoracicLumbarSpine || site == S::FemurMetaphysis || site == S::RadiusUlnaForearm || site == S::PelvisAcetabulum)
+        return {kind, site, T::ClassicPrimary, 80.0, "Systemic trabecular bone loss peaks at fragility fracture sites (spine, hip, wrist).", r.preferred_sites};
+      if (site == S::DentalEnamelCrowns || site == S::DentalGingivalCervical)
+        return {kind, site, T::AnatomicallyImpossible, 0.0, "Enamel does not remodel via osteoclasts and is unaffected by systemic osteoporosis.", r.preferred_sites};
+      return {kind, site, T::KnownSecondary, 35.0, "Systemic cortical thinning involves all living bone, though fractures cluster centrally.", r.preferred_sites};
+
+    case K::OsteoarthritisHipKnee:
+      r.preferred_sites = "Weight-Bearing Knee & Hip Synovial Joints, Hand DIP/CMC1, Spine";
+      if (site == S::FemurMetaphysis || site == S::TibiaMetaphysis || site == S::PelvisAcetabulum)
+        return {kind, site, T::ClassicPrimary, 85.0, "Major weight-bearing synovial joints with high cartilage wear & osteophyte remodeling.", r.preferred_sites};
+      if (site == S::HandDigits || site == S::ThoracicLumbarSpine || site == S::FootHalluxRay)
+        return {kind, site, T::KnownSecondary, 40.0, "Common secondary synovial osteoarthritis site (Heberden nodes, facet OA, hallux rigidus).", r.preferred_sites};
+      if (site == S::CraniumVault || site == S::DentalEnamelCrowns || site == S::DentalGingivalCervical || site == S::FemurDiaphysis)
+        return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: osteoarthritis strictly requires an articulating synovial joint.", r.preferred_sites};
+      return {kind, site, T::RarePossible, 5.0, "Low-load synovial joint occasionally affected post-traumatically.", r.preferred_sites};
+
+    case K::PagetsDiseaseTibia:
+      r.preferred_sites = "Pelvis (70%), Femur (55%), Lumbar Spine (53%), Skull (42%), Tibia (32%)";
+      if (site == S::TibiaMetaphysis || site == S::PelvisAcetabulum || site == S::CraniumVault || site == S::FemurDiaphysis)
+        return {kind, site, T::ClassicPrimary, 45.0, "Classic Pagetic mosaic bone-remodeling site (saber shin tibia, cotton-wool skull, pelvic thickening).", r.preferred_sites};
+      if (site == S::ThoracicLumbarSpine || site == S::FemurMetaphysis || site == S::JawAlveolarArch)
+        return {kind, site, T::KnownSecondary, 30.0, "Common secondary Paget's site (picture-frame vertebrae, maxillary leontiasis).", r.preferred_sites};
+      if (site == S::DentalEnamelCrowns || site == S::DentalGingivalCervical)
+        return {kind, site, T::AnatomicallyImpossible, 0.0, "Impossible: Paget's is an osteoclast/osteoblast bone disorder, not an enamel disease.", r.preferred_sites};
+      return {kind, site, T::RarePossible, 3.0, "Rarely involves small distal bones.", r.preferred_sites};
+
+    default:
+      return r;
+  }
+}
+
+PathologyBiomechImpact compute_pathology_biomech_impact(const BodyGenome& g) noexcept {
+  // Start from primary `skeletal_pathology`, then compose all active `pathology_layers` multiplicatively!
+  PathologyBiomechImpact acc = eval_single_pathology_layer(g, g.skeletal_pathology);
+  const double base_hu = 1380.0 - 240.0 * std::clamp((g.age_years - 32.0) / 58.0, 0.0, 1.0);
+  const double base_t = acc.bmd_t_score;
+  const uint8_t n_extra = std::min<uint8_t>(g.pathology_layer_count, static_cast<uint8_t>(kMaxPathologyLayers));
+
+  for (uint8_t i = 0u; i < n_extra; ++i) {
+    const auto sub = eval_single_pathology_layer(g, g.pathology_layers[i]);
+    if (sub.active_layer_count == 0u) continue;
+    if (acc.active_layer_count == 0u) {
+      acc = sub;
+      continue;
+    }
+    acc.active_layer_count += 1u;
+    acc.effective_severity_01 = std::max(acc.effective_severity_01, sub.effective_severity_01);
+    acc.l5_s1_strength_factor = std::clamp(acc.l5_s1_strength_factor * sub.l5_s1_strength_factor, 0.22, 1.0);
+    acc.femur_strength_factor = std::clamp(acc.femur_strength_factor * sub.femur_strength_factor, 0.20, 1.0);
+    acc.tibia_strength_factor = std::clamp(acc.tibia_strength_factor * sub.tibia_strength_factor, 0.20, 1.0);
+    acc.spinal_rom_factor = std::clamp(acc.spinal_rom_factor * sub.spinal_rom_factor, 0.12, 1.0);
+    acc.hip_knee_rom_factor = std::clamp(acc.hip_knee_rom_factor * sub.hip_knee_rom_factor, 0.30, 1.0);
+    acc.cortical_thickness_factor = std::clamp(acc.cortical_thickness_factor * sub.cortical_thickness_factor, 0.40, 1.0);
+    acc.bite_force_factor = std::clamp(acc.bite_force_factor * sub.bite_force_factor, 0.30, 1.0);
+    acc.mean_cortical_hu = std::clamp(acc.mean_cortical_hu + (sub.mean_cortical_hu - base_hu), 580.0, 1800.0);
+    acc.bmd_t_score = std::min(acc.bmd_t_score, base_t) + std::min(0.0, sub.bmd_t_score - base_t);
+    acc.mirels_score = std::max(acc.mirels_score, sub.mirels_score);
+    acc.icdas_stage = std::max(acc.icdas_stage, sub.icdas_stage);
+    acc.dental_plaque_index_01 = std::max(acc.dental_plaque_index_01, sub.dental_plaque_index_01);
+    acc.dental_calculus_grade = std::max(acc.dental_calculus_grade, sub.dental_calculus_grade);
+    acc.periodontal_bone_loss_mm = std::max(acc.periodontal_bone_loss_mm, sub.periodontal_bone_loss_mm);
+    if (std::fabs(sub.haller_index - 2.5) > std::fabs(acc.haller_index - 2.5)) acc.haller_index = sub.haller_index;
+    acc.hallux_valgus_deg = std::max(acc.hallux_valgus_deg, sub.hallux_valgus_deg);
+    acc.affects_right_femur = acc.affects_right_femur || sub.affects_right_femur;
+    acc.affects_right_tibia = acc.affects_right_tibia || sub.affects_right_tibia;
+    acc.affects_spine = acc.affects_spine || sub.affects_spine;
+    acc.affects_cranium = acc.affects_cranium || sub.affects_cranium;
+    acc.affects_dentition = acc.affects_dentition || sub.affects_dentition;
+    acc.has_congenital_anomaly = acc.has_congenital_anomaly || sub.has_congenital_anomaly;
+  }
+  return acc;
+}
+
+void apply_skeletal_pathology_to_skeleton(ProceduralSkeleton& skel, const BodyGenome& genome) {
+  apply_single_pathology_layer(skel, genome, genome.skeletal_pathology);
+  const uint8_t n_extra = std::min<uint8_t>(genome.pathology_layer_count, static_cast<uint8_t>(kMaxPathologyLayers));
+  for (uint8_t i = 0u; i < n_extra; ++i) {
+    apply_single_pathology_layer(skel, genome, genome.pathology_layers[i]);
   }
 }
 

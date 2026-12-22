@@ -114,30 +114,50 @@ enum class HairCurlClass : uint8_t {
   Type4A = 9, Type4B = 10, Type4C = 11,
 };
 
-/// Structural, neoplastic, metabolic, inflammatory, and degenerative adult skeletal pathologies.
+/// Structural, neoplastic, dental/periodontal, metabolic, inflammatory, degenerative, and congenital
+/// adult skeletal pathologies and anomalies.
 /// Evaluated in C++26 across 3D CT geometry, X-Ray attenuation, slice cross-sections, and RNEA loads.
 enum class SkeletalPathologyKind : uint8_t {
   Healthy = 0,
-  OsteosarcomaDistalFemur = 1,    // Primary malignant bone cancer (distal femur: sunburst spicules + Codman triangle)
-  OsteosarcomaProximalTibia = 2,  // Primary malignant bone cancer (proximal tibia metaphysis)
-  MultipleMyelomaLytic = 3,       // Punched-out osteolytic lesions ("raindrop skull", spine, pelvis, femora)
-  OsteoporosisSevere = 4,         // Systemic bone loss (WHO T-score <= -2.5), cortical thinning, thoracic wedge fractures
-  AdultScoliosis = 5,             // 3D coronal Cobb curve + coupled axial vertebral rotation & rib hump
-  AnkylosingSpondylitis = 6,      // "Bamboo spine" marginal syndesmophyte fusion + SI ankylosis + rigid ROM
-  OsteoarthritisHipKnee = 7,      // Marginal periarticular osteophytes, subchondral sclerosis & joint space narrowing
-  PagetsDiseaseTibia = 8,         // Anterior-lateral "saber shin" tibial bowing & hypertrophic mosaic cortex
-  DentalCaries = 9,               // Adult permanent-tooth demineralization & cavitation (ICD-11 DA08.0, ICDAS 1-6)
+  OsteosarcomaDistalFemur = 1,      // Primary malignant bone cancer (distal femur: sunburst spicules + Codman triangle)
+  OsteosarcomaProximalTibia = 2,    // Primary malignant bone cancer (proximal tibia metaphysis)
+  MultipleMyelomaLytic = 3,         // Punched-out osteolytic lesions ("raindrop skull", spine, pelvis, femora)
+  OsteoporosisSevere = 4,           // Systemic bone loss (WHO T-score <= -2.5), cortical thinning, thoracic wedge fractures
+  AdultScoliosis = 5,               // 3D coronal Cobb curve + coupled axial vertebral rotation & rib hump
+  AnkylosingSpondylitis = 6,        // "Bamboo spine" marginal syndesmophyte fusion + SI ankylosis + rigid ROM
+  OsteoarthritisHipKnee = 7,        // Marginal periarticular osteophytes, subchondral sclerosis & joint space narrowing
+  PagetsDiseaseTibia = 8,           // Anterior-lateral "saber shin" tibial bowing & hypertrophic mosaic cortex
+  DentalCaries = 9,                 // Adult permanent-tooth demineralization & cavitation (ICD-11 DA08.0, ICDAS 1-6)
+  EwingSarcomaDiaphysis = 10,       // Malignant diaphyseal tumor with concentric "onion-skin" periosteal layers (2B52)
+  OsteochondromaExostosis = 11,     // Benign cartilage-capped pedunculated exostosis growing away from knee joint (2E83.0)
+  CranialOsteoma = 12,              // Benign dense ivory button-like cortical osteoma of frontal/cranial vault (2E83.1)
+  ChondrosarcomaPelvis = 13,        // Malignant pelvic chondroid tumor with "rings-and-arcs" calcifications (2B50)
+  DentalPlaqueAndCalculus = 14,     // Supragingival/subgingival plaque biofilm, tartar ledges (salivary ducts) & alveolar loss
+  EnamelHypoplasiaFluorosis = 15,   // Developmental horizontal enamel pitting/grooves & mottled fluorosis bands (DA07.0)
+  CervicalRibC7 = 16,               // Congenital supernumerary C7 cervical rib (thoracic outlet landmark, LB73.2)
+  PectusExcavatum = 17,             // Congenital funnel chest sternal/costal-arch posterior depression (LB73.0)
+  PectusCarinatum = 18,             // Congenital pigeon chest anterior sternal keel protrusion (LB73.1)
+  LumbosacralTransitionalL5 = 19,   // Bertolotti syndrome: hypertrophied spatulate L5 sacralization wing (LB74.2)
+  PolydactylyHand = 20,             // Congenital postaxial 6th articulated finger ray on ulnar hand border (LB78)
+  RadialLongitudinalHypoplasia = 21,// Congenital hypoplastic/shortened radius with compensatory ulnar bowing (LB99)
+  DevelopmentalHipDysplasia = 22,   // Adult acetabular dysplasia (shallow roof) with coxa valga femoral neck (LB74.4)
+  HalluxValgusDeformity = 23,       // Medial MT1 deviation + bunion exostosis + lateral hallux valgus angulation (FA31.0)
 };
 
 struct SkeletalPathologySpec {
   SkeletalPathologyKind kind = SkeletalPathologyKind::Healthy;
-  double severity_01 = 0.0;       // [0.0, 1.0] clinical stage / structural progression
-  double cobb_angle_deg = 0.0;    // [0.0, 65.0] coronal Cobb angle for AdultScoliosis
-  bool bilateral = false;         // Optional bilateral involvement (e.g., OA, Myeloma, Paget's)
-  uint8_t caries_icdas_stage = 0u;// 0 = derive from severity_01; 1..6 = explicit ICDAS II lesion stage
-  uint8_t caries_fdi_tooth = 46u; // Primary affected adult permanent tooth (FDI notation, default 46 lower-right 1st molar)
+  double severity_01 = 0.0;         // [0.0, 1.0] clinical stage / structural progression
+  double cobb_angle_deg = 0.0;      // [0.0, 65.0] coronal Cobb angle for AdultScoliosis
+  bool bilateral = false;           // Optional bilateral involvement (e.g., OA, Myeloma, CervicalRib, Polydactyly)
+  uint8_t caries_icdas_stage = 0u;  // 0 = derive from severity_01; 1..6 = explicit ICDAS II lesion stage
+  uint8_t caries_fdi_tooth = 46u;   // Primary affected adult permanent tooth (FDI notation, default 46 lower-right M1)
   bool periapical_osteolysis = false; // Periapical alveolar radiolucency/abscess at advanced caries (ICDAS 5-6)
+  double plaque_index_01 = 0.0;     // [0.0, 1.0] Silness-Loe plaque biofilm coverage (0 = derive from severity_01)
+  uint8_t calculus_grade_0to3 = 0u; // 0 = derive from severity_01; 1..3 = Greene-Vermillion tartar grade (CI-S)
+  double periodontal_bone_loss_01 = 0.0; // [0.0, 1.0] horizontal alveolar bone loss / root exposure
 };
+
+inline constexpr size_t kMaxPathologyLayers = 8u;
 
 /// Mastoid air-cell pneumatization phenotype (strongly coupled to sigmoid sinus anterior position, PMID:8891487).
 enum class MastoidPneumatizationType : uint8_t {
@@ -226,8 +246,16 @@ struct BodyGenome {
   MetabolicCatabolicProfile metabolic{};
   PhysiologicalState physiology{};
   SkeletalPathologySpec skeletal_pathology{};
+  /// Optional composable multi-pathology / congenital-anomaly stack (up to 8 simultaneous conditions!).
+  /// Evaluated additively alongside `skeletal_pathology` so an adult can combine e.g. Scoliosis +
+  /// Dental Plaque/Calculus + Caries on FDI 16 & 46 + C7 Cervical Rib + Hallux Valgus simultaneously.
+  std::array<SkeletalPathologySpec, kMaxPathologyLayers> pathology_layers{};
+  uint8_t pathology_layer_count = 0u;
   TemporalMicroAnatomySpec temporal_micro{};
 };
+
+/// Appends an additional condition to `BodyGenome::pathology_layers` (returns false if stack is full).
+[[nodiscard]] bool add_pathology_layer(BodyGenome& genome, const SkeletalPathologySpec& layer) noexcept;
 
 /// Resolves requested clothing preset under active compile-time edition rules.
 [[nodiscard]] ClothingPreset enforce_edition_clothing(ClothingPreset requested) noexcept;

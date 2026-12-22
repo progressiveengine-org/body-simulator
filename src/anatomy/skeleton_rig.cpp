@@ -131,10 +131,21 @@ RigJointId classify_bone_joint(const std::string& n) noexcept {
   if (starts_with(n, "Tibia_R") || starts_with(n, "Fibula_R") || n == "KneeMenisci_R" ||
       starts_with(n, "OsteosarcomaTibia_R") ||
       starts_with(n, "OsteolyticTibia_R") || starts_with(n, "OsteophyteTibia_R")) return RigJointId::LowerLegR;
-  if (starts_with(n, "SyndesmophyteLumbar")) return RigJointId::Lumbar;
+  if (starts_with(n, "SyndesmophyteLumbar") || starts_with(n, "L5Sacralization")) return RigJointId::Lumbar;
   if (starts_with(n, "SyndesmophyteThoracic")) return RigJointId::Thorax;
-  if (starts_with(n, "OsteolyticCranium")) return RigJointId::Cranium;
-  if (starts_with(n, "OsteolyticPelvis") || starts_with(n, "OsteophyteAcetabulum")) return RigJointId::PelvisRoot;
+  if (starts_with(n, "CervicalRibC7")) return RigJointId::Cervical;
+  if (starts_with(n, "OsteolyticCranium") || starts_with(n, "CranialOsteoma") ||
+      starts_with(n, "DentalPlaque_Upper") || starts_with(n, "DentalCalculus_Upper") ||
+      starts_with(n, "DentalCaries_Upper")) return RigJointId::Cranium;
+  if (starts_with(n, "DentalPlaque_Lower") || starts_with(n, "DentalCalculus_Lower") ||
+      starts_with(n, "DentalCaries_Lower") || starts_with(n, "DentalCaries_Periapical")) return RigJointId::Mandible;
+  if (starts_with(n, "OsteolyticPelvis") || starts_with(n, "OsteophyteAcetabulum") ||
+      starts_with(n, "ChondrosarcomaPelvis")) return RigJointId::PelvisRoot;
+  if (starts_with(n, "EwingSarcomaFemur") || starts_with(n, "OsteochondromaFemur")) {
+    return ends_with(n, "_L") ? RigJointId::ThighL : RigJointId::ThighR;
+  }
+  if (starts_with(n, "PolydactylyHand")) return ends_with(n, "_L") ? RigJointId::HandL : RigJointId::HandR;
+  if (starts_with(n, "HalluxBunion")) return ends_with(n, "_L") ? RigJointId::FootL : RigJointId::FootR;
   if (starts_with(n, "Foot") || starts_with(n, "Cal_") || starts_with(n, "Tal_") ||
       starts_with(n, "Nav_") || starts_with(n, "Cub_") || starts_with(n, "MedCun_") ||
       starts_with(n, "InterCun_") || starts_with(n, "LatCun_")) {
