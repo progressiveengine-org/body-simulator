@@ -81,6 +81,14 @@ enum class BoneMaterialKind : uint32_t {
   DenseTendon = 37u,             // Phase 3.3 glistening pearly-ivory parallel Type-I collagen tendon (~72 HU)
   DeepFasciaAponeurosis = 38u,   // Phase 3.3 silvery-pearlescent aponeurotic fascia sheet (IT band, thoracolumbar, ~58 HU)
   FatiguedStrainedMuscle = 39u,  // Phase 3.3 hyperemic congested fatigued / acutely strained muscle belly (~50 HU)
+  SubcutaneousAdipose = 40u,     // Phase 3.4 golden-yellow lobular subcutaneous hypodermis fat (~-95 HU)
+  HumanSkin = 41u,               // Phase 3.4 multi-layer epidermis/dermis with hemoglobin & melanin SSS (~42 HU)
+  ScleraCornea = 42u,            // Phase 3.4 moist glossy scleral globe & clear corneal dome (~35 HU)
+  IrisBlue = 43u,                // Phase 3.4 fibrous blue stromal iris & dark central pupil aperture (~38 HU)
+  LipMucosa = 44u,               // Phase 3.4 vascular vermilion labial mucosa with satin sheen (~40 HU)
+  KeratinNail = 45u,             // Phase 3.4 translucent hard alpha-keratin fingernail/toenail plate (~120 HU)
+  PeripheralNerve = 46u,         // Phase 3.5 myelinated peripheral nerve trunk / plexus cord (~32 HU, pearly gold)
+  ModestyGarment = 47u,          // CENSORED-edition matte athletic modesty apparel over torso/pelvis (~-350 HU)
 };
 
 struct ProceduralBoneMesh {
@@ -92,8 +100,10 @@ struct ProceduralBoneMesh {
   std::vector<float> positions;          // 3 * num_vertices (meters, Y-up, pelvis centered at Y=0)
   std::vector<float> normals;            // 3 * num_vertices unit outward normals
   std::vector<uint8_t> vertex_ao;        // Optional per-vertex baked cavity AO (0..255, empty if unused)
-  std::vector<uint8_t> vertex_joint_id;  // Optional per-vertex kinematic RigJointId (0..19, empty if unused)
-  std::vector<uint8_t> vertex_material;  // Optional per-vertex BoneMaterialKind override (empty = use `material`)
+  std::vector<uint8_t> vertex_joint_id;    // Optional per-vertex primary kinematic RigJointId (0..19)
+  std::vector<uint8_t> vertex_joint_id_b;  // Optional secondary RigJointId for smooth 2-bone soft-tissue LBS
+  std::vector<float> vertex_joint_w_a;     // Optional primary joint blend weight [0..1] (empty = rigid 1-bone)
+  std::vector<uint8_t> vertex_material;    // Optional per-vertex BoneMaterialKind override (empty = use `material`)
   std::vector<uint32_t> indices;         // 3 * num_triangles
 };
 

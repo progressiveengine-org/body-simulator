@@ -402,13 +402,34 @@ float append_muscle_belly(
                                      ? (t_bel_m * (0.42f + 0.58f * end_taper))
                                      : ((t_tend * (1.0f - env) + t_bel_m * env) * end_taper * inscr_mod));
 
-    uint8_t ring_jid = a0.joint_id;
-    if (sp.belly_joint_override >= 0) {
-      if (u <= 0.09f) ring_jid = a0.joint_id;
-      else if (u >= 0.91f) ring_jid = a1.joint_id;
-      else ring_jid = static_cast<uint8_t>(sp.belly_joint_override);
+    // Smooth 2-bone Linear Blend Skinning (LBS) across origin -> belly -> insertion:
+    // eliminates rigid joint-boundary tearing & sawtooth spikes in deep Squat, Sitting, and DriveSim poses!
+    auto smooth01_lbs = [](float e0, float e1, float x) -> float {
+      const float t = std::clamp((x - e0) / std::max(1e-4f, e1 - e0), 0.0f, 1.0f);
+      return t * t * (3.0f - 2.0f * t);
+    };
+    const uint8_t j_mid = (sp.belly_joint_override >= 0)
+                              ? static_cast<uint8_t>(sp.belly_joint_override)
+                              : a0.joint_id;
+    uint8_t ring_jid = j_mid;
+    uint8_t ring_jid_b = j_mid;
+    float ring_wa = 1.0f;
+    if (a0.joint_id == j_mid && j_mid == a1.joint_id) {
+      ring_jid = a0.joint_id;
+      ring_jid_b = a0.joint_id;
+      ring_wa = 1.0f;
+    } else if (u < 0.50f) {
+      // Blend smoothly across the proximal tendon/joint crossing (`u in [0, 0.18]`):
+      // keeps the muscle belly firmly attached to `j_mid` while eliminating rigid seam tears!
+      const float tb = smooth01_lbs(0.00f, 0.18f, u);
+      ring_jid = (tb < 0.5f) ? a0.joint_id : j_mid;
+      ring_jid_b = (tb < 0.5f) ? j_mid : a0.joint_id;
+      ring_wa = (tb < 0.5f) ? (1.0f - tb) : tb;
     } else {
-      ring_jid = (u < 0.85f) ? a0.joint_id : a1.joint_id;
+      const float tb = smooth01_lbs(0.82f, 1.00f, u);
+      ring_jid = (tb < 0.5f) ? j_mid : a1.joint_id;
+      ring_jid_b = (tb < 0.5f) ? a1.joint_id : j_mid;
+      ring_wa = (tb < 0.5f) ? (1.0f - tb) : tb;
     }
 
     const Vec3 c_pos = spine[static_cast<size_t>(i)];
@@ -462,6 +483,8 @@ float append_muscle_belly(
       const float ao_f = 0.76f + 0.16f * std::max(0.0f, ct) + 0.08f * env * (0.5f + 0.5f * ct);
       dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(ao_f * 255.0f, 170.0f, 255.0f)));
       dst.vertex_joint_id.push_back(ring_jid);
+      dst.vertex_joint_id_b.push_back(ring_jid_b);
+      dst.vertex_joint_w_a.push_back(ring_wa);
       dst.vertex_material.push_back(encoded_mat);
     }
   }
@@ -479,12 +502,16 @@ float append_muscle_belly(
   dst.positions.push_back(spine[0].x); dst.positions.push_back(spine[0].y); dst.positions.push_back(spine[0].z);
   dst.vertex_ao.push_back(192u);
   dst.vertex_joint_id.push_back(a0.joint_id);
+  dst.vertex_joint_id_b.push_back(a0.joint_id);
+  dst.vertex_joint_w_a.push_back(1.0f);
   dst.vertex_material.push_back(mat0);
 
   const uint32_t cap1_v = cap0_v + 1u;
   dst.positions.push_back(spine[kLenSegs].x); dst.positions.push_back(spine[kLenSegs].y); dst.positions.push_back(spine[kLenSegs].z);
   dst.vertex_ao.push_back(192u);
   dst.vertex_joint_id.push_back(a1.joint_id);
+  dst.vertex_joint_id_b.push_back(a1.joint_id);
+  dst.vertex_joint_w_a.push_back(1.0f);
   dst.vertex_material.push_back(mat1);
 
   for (int i = 0; i < kLenSegs; ++i) {
@@ -812,38 +839,76 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
       const BoneIndex* rib1 = get_b(std::string("Rib1") + suf);
 
       if (hd && jaw) {
-        // 1a. Temporalis (3 broad thin overlapping slips covering the complete temporal fossa -> coronoid process!)
-        const AnchorPoint t_ins = resolve_bone_anchor(jaw, 0.5f + s * 0.41f, 0.78f, 0.44f, {s, 0.2f, 0.2f}, 1.0f);
+        // 1a. Temporalis (3 flush skull-hugging slips filling the temporal fossa -> coronoid process; ZERO bunny-ear winging!)
+        const AnchorPoint t_ins = resolve_bone_anchor(jaw, 0.5f + s * 0.40f, 0.78f, 0.44f, {s, 0.15f, 0.15f}, 0.8f);
         const std::array<std::tuple<const char*, float, float, float, float>, 3> temp_slips = {{
-            {"TemporalisAnterior",  0.40f, 0.74f, 0.62f, 4.0f},
-            {"TemporalisMiddle",    0.44f, 0.76f, 0.44f, 4.2f},
-            {"TemporalisPosterior", 0.43f, 0.64f, 0.24f, 3.0f},
+            {"TemporalisAnterior",  0.39f, 0.65f, 0.60f, 4.0f},
+            {"TemporalisMiddle",    0.42f, 0.66f, 0.44f, 4.2f},
+            {"TemporalisPosterior", 0.37f, 0.54f, 0.30f, 3.0f},
         }};
         for (const auto& [tnm, ux_off, uy, uz, pcsa] : temp_slips) {
-          const AnchorPoint t_o = resolve_bone_anchor(hd, 0.5f + s * ux_off, uy, uz, {s, 0.25f, (uz - 0.44f)}, 0.4f);
+          const AnchorPoint t_o = resolve_bone_anchor(hd, 0.5f + s * ux_off, uy, uz, {s, 0.14f, (uz - 0.44f)}, 0.0f);
           MuscleLoftSpec sp_t{};
-          sp_t.width_origin_mm = 30.0f; sp_t.width_belly_mm = 34.0f; sp_t.width_insert_mm = 8.5f;
-          sp_t.thick_belly_mm = 8.5f; sp_t.u_peak = 0.36f; sp_t.t_tendon_prox = 0.04f; sp_t.t_tendon_dist = 0.82f;
-          sp_t.bow_out_mm = 3.0f; sp_t.flat_inner = 0.35f; sp_t.avoid = {hd, nullptr, nullptr, nullptr};
+          sp_t.width_origin_mm = 22.0f; sp_t.width_belly_mm = 26.0f; sp_t.width_insert_mm = 8.0f;
+          sp_t.thick_belly_mm = 3.8f; sp_t.u_peak = 0.42f; sp_t.t_tendon_prox = 0.05f; sp_t.t_tendon_dist = 0.84f;
+          sp_t.bow_out_mm = 0.2f; sp_t.flat_inner = 0.85f; sp_t.avoid = {hd, nullptr, nullptr, nullptr};
           sp_t.has_via1 = true;
-          sp_t.via1 = bone_hug_via(hd, 0.5f + s * 0.46f, 0.52f, 0.5f * (uz + 0.44f), {s, 0.05f, (uz - 0.44f)}, 4.5f);
+          sp_t.via1 = bone_hug_via(hd, 0.5f + s * 0.44f, 0.48f, 0.5f * (uz + 0.44f), {s, 0.02f, (uz - 0.44f)}, 0.8f);
           sp_t.belly_joint_override = static_cast<int>(RigJointId::Cranium);
           add_muscle(mesh, std::string(tnm) + suf, "TA2:2107", "Musculus temporalis",
-                     "Head", "Jaw", t_o, t_ins, side_out(s, {0.98f, 0.12f, (uz - 0.44f)}),
+                     "Head", "Jaw", t_o, t_ins, side_out(s, {0.98f, 0.10f, (uz - 0.44f)}),
                      sp_t, MuscleRegionMask::HeadNeck, pcsa, 14.0f, 0.46f);
         }
 
-        // 1b. Masseter (lush quadrilateral cheek mastication powerhouse: zygomatic arch -> mandibular angle!)
-        const AnchorPoint m_o = resolve_bone_anchor(hd, 0.5f + s * 0.45f, 0.34f, 0.56f, {s, -0.05f, 0.35f}, 1.0f);
-        const AnchorPoint m_i = resolve_bone_anchor(jaw, 0.5f + s * 0.46f, 0.18f, 0.28f, {s, -0.10f, 0.20f}, 1.0f);
+        // 1b. Masseter (flush sculpted cheek mastication powerhouse: zygomatic arch -> mandibular angle!)
+        const AnchorPoint m_o = resolve_bone_anchor(hd, 0.5f + s * 0.44f, 0.34f, 0.56f, {s, -0.05f, 0.35f}, 0.8f);
+        const AnchorPoint m_i = resolve_bone_anchor(jaw, 0.5f + s * 0.45f, 0.18f, 0.28f, {s, -0.10f, 0.20f}, 0.8f);
         MuscleLoftSpec sp_m{};
-        sp_m.width_origin_mm = 26.0f; sp_m.width_belly_mm = 31.0f; sp_m.width_insert_mm = 26.0f;
-        sp_m.thick_belly_mm = 13.0f; sp_m.u_peak = 0.50f; sp_m.t_tendon_prox = 0.06f; sp_m.t_tendon_dist = 0.93f;
-        sp_m.bow_out_mm = 2.6f; sp_m.flat_inner = 0.45f; sp_m.avoid = {jaw, nullptr, nullptr, nullptr};
+        sp_m.width_origin_mm = 25.0f; sp_m.width_belly_mm = 30.0f; sp_m.width_insert_mm = 25.0f;
+        sp_m.thick_belly_mm = 11.5f; sp_m.u_peak = 0.50f; sp_m.t_tendon_prox = 0.06f; sp_m.t_tendon_dist = 0.93f;
+        sp_m.bow_out_mm = 1.8f; sp_m.flat_inner = 0.60f; sp_m.avoid = {jaw, nullptr, nullptr, nullptr};
         sp_m.belly_joint_override = static_cast<int>(RigJointId::Mandible);
         add_muscle(mesh, std::string("Masseter") + suf, "TA2:2105", "Musculus masseter",
                    "Head", "Jaw", m_o, m_i, side_out(s, {0.96f, 0.0f, 0.28f}),
                    sp_m, MuscleRegionMask::HeadNeck, 10.6f, 16.0f, 0.44f);
+
+        // 1b2. Mimetic Facial Muscles (Frontalis brow sheet, Zygomaticus Major, Buccinator — paper-thin skull-hugging!)
+        {
+          const AnchorPoint fr_o = resolve_bone_anchor(hd, 0.5f + s * 0.15f, 0.82f, 0.84f, {s * 0.18f, 0.42f, 0.88f}, 0.0f);
+          const AnchorPoint fr_i = resolve_bone_anchor(hd, 0.5f + s * 0.16f, 0.58f, 0.94f, {s * 0.16f, 0.10f, 0.98f}, 0.0f);
+          MuscleLoftSpec sp_fr{};
+          sp_fr.width_origin_mm = 20.0f; sp_fr.width_belly_mm = 26.0f; sp_fr.width_insert_mm = 22.0f;
+          sp_fr.thick_belly_mm = 1.4f; sp_fr.u_peak = 0.50f; sp_fr.t_tendon_prox = 0.22f; sp_fr.t_tendon_dist = 0.94f;
+          sp_fr.bow_out_mm = 0.0f; sp_fr.flat_inner = 0.92f; sp_fr.avoid = {hd, nullptr, nullptr, nullptr};
+          sp_fr.has_via1 = true;
+          sp_fr.via1 = bone_hug_via(hd, 0.5f + s * 0.16f, 0.70f, 0.92f, {s * 0.18f, 0.24f, 0.95f}, 0.3f);
+          sp_fr.belly_joint_override = static_cast<int>(RigJointId::Cranium);
+          add_muscle(mesh, std::string("Frontalis") + suf, "TA2:2058", "Musculus occipitofrontalis (venter frontalis)",
+                     "Head", "Head", fr_o, fr_i, side_out(s, {0.18f, 0.24f, 0.95f}),
+                     sp_fr, MuscleRegionMask::HeadNeck, 1.4f, 0.0f, 0.54f);
+
+          const AnchorPoint zy_o = resolve_bone_anchor(hd, 0.5f + s * 0.38f, 0.36f, 0.72f, {s * 0.72f, 0.0f, 0.68f}, 0.5f);
+          const AnchorPoint zy_i = resolve_bone_anchor(jaw, 0.5f + s * 0.22f, 0.50f, 0.88f, {s * 0.32f, 0.0f, 0.94f}, 0.5f);
+          MuscleLoftSpec sp_zy{};
+          sp_zy.width_origin_mm = 7.5f; sp_zy.width_belly_mm = 9.0f; sp_zy.width_insert_mm = 7.0f;
+          sp_zy.thick_belly_mm = 3.2f; sp_zy.u_peak = 0.50f; sp_zy.t_tendon_prox = 0.06f; sp_zy.t_tendon_dist = 0.94f;
+          sp_zy.bow_out_mm = 0.8f; sp_zy.flat_inner = 0.75f; sp_zy.avoid = {hd, jaw, nullptr, nullptr};
+          sp_zy.belly_joint_override = static_cast<int>(RigJointId::Cranium);
+          add_muscle(mesh, std::string("ZygomaticusMajor") + suf, "TA2:2084", "Musculus zygomaticus major",
+                     "Head", "Jaw", zy_o, zy_i, side_out(s, {0.58f, 0.0f, 0.81f}),
+                     sp_zy, MuscleRegionMask::HeadNeck, 0.9f, 0.0f, 0.42f);
+
+          const AnchorPoint bu_o = resolve_bone_anchor(hd, 0.5f + s * 0.34f, 0.26f, 0.66f, {s * 0.82f, 0.0f, 0.56f}, 0.4f);
+          const AnchorPoint bu_i = resolve_bone_anchor(jaw, 0.5f + s * 0.24f, 0.44f, 0.84f, {s * 0.45f, 0.0f, 0.88f}, 0.4f);
+          MuscleLoftSpec sp_bu{};
+          sp_bu.width_origin_mm = 14.0f; sp_bu.width_belly_mm = 18.0f; sp_bu.width_insert_mm = 12.0f;
+          sp_bu.thick_belly_mm = 3.6f; sp_bu.u_peak = 0.50f; sp_bu.t_tendon_prox = 0.05f; sp_bu.t_tendon_dist = 0.95f;
+          sp_bu.bow_out_mm = 1.0f; sp_bu.flat_inner = 0.80f; sp_bu.avoid = {jaw, nullptr, nullptr, nullptr};
+          sp_bu.belly_joint_override = static_cast<int>(RigJointId::Mandible);
+          add_muscle(mesh, std::string("Buccinator") + suf, "TA2:2089", "Musculus buccinator",
+                     "Head", "Jaw", bu_o, bu_i, side_out(s, {0.72f, 0.0f, 0.68f}),
+                     sp_bu, MuscleRegionMask::HeadNeck, 1.3f, 0.0f, 0.52f);
+        }
       }
 
       // 1c. Sternocleidomastoid (Sternal + Clavicular sleek sculpted V-neck ribbons)
@@ -952,73 +1017,73 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
       const BoneIndex* rib8 = get_b(std::string("Rib8") + suf);
       const BoneIndex* rib9 = get_b(std::string("Rib9") + suf);
 
-      // 2b. Pectoralis Major (4 broad flat rib-hugging converging fan bands -> ZERO floating sausages!)
+      // 2b. Pectoralis Major (4 broad flat overlapping sculpted fan sheets -> ZERO gaps, ZERO hot-dog sausages!)
       if (hum && st) {
-        const AnchorPoint pec_i1 = resolve_bone_anchor(hum, 0.56f, 0.78f, 0.82f, {0.2f, 0.0f, 1.0f}, 1.0f);
-        const AnchorPoint pec_i2 = resolve_bone_anchor(hum, 0.56f, 0.80f, 0.80f, {0.2f, 0.0f, 1.0f}, 1.0f);
-        const AnchorPoint pec_i3 = resolve_bone_anchor(hum, 0.54f, 0.82f, 0.78f, {0.2f, 0.0f, 1.0f}, 1.0f);
+        const AnchorPoint pec_i1 = resolve_bone_anchor(hum, 0.46f, 0.78f, 0.74f, {0.15f, 0.0f, 0.98f}, 0.6f);
+        const AnchorPoint pec_i2 = resolve_bone_anchor(hum, 0.46f, 0.80f, 0.72f, {0.15f, 0.0f, 0.98f}, 0.6f);
+        const AnchorPoint pec_i3 = resolve_bone_anchor(hum, 0.45f, 0.82f, 0.70f, {0.15f, 0.0f, 0.98f}, 0.6f);
 
         if (clav) {
-          const AnchorPoint pc_o = resolve_bone_anchor(clav, 0.30f, 0.36f, 0.88f, {0.0f, -0.15f, 1.0f}, 1.0f);
+          const AnchorPoint pc_o = resolve_bone_anchor(clav, 0.28f, 0.36f, 0.88f, {0.0f, -0.15f, 1.0f}, 0.8f);
           MuscleLoftSpec sp_pc{};
-          sp_pc.width_origin_mm = 34.0f; sp_pc.width_belly_mm = 36.0f; sp_pc.width_insert_mm = 11.0f;
-          sp_pc.thick_belly_mm = 11.5f; sp_pc.u_peak = 0.42f; sp_pc.t_tendon_prox = 0.05f; sp_pc.t_tendon_dist = 0.84f;
-          sp_pc.bow_out_mm = 4.5f; sp_pc.flat_inner = 0.34f; sp_pc.avoid = {rib2, rib3, clav, nullptr};
+          sp_pc.width_origin_mm = 42.0f; sp_pc.width_belly_mm = 44.0f; sp_pc.width_insert_mm = 15.0f;
+          sp_pc.thick_belly_mm = 8.8f; sp_pc.u_peak = 0.42f; sp_pc.t_tendon_prox = 0.04f; sp_pc.t_tendon_dist = 0.88f;
+          sp_pc.bow_out_mm = 2.0f; sp_pc.flat_inner = 0.78f; sp_pc.avoid = {rib2, rib3, clav, nullptr};
           sp_pc.belly_joint_override = static_cast<int>(RigJointId::Thorax);
           add_muscle(mesh, std::string("PectoralisMajorClavicular") + suf, "TA2:2324", "Musculus pectoralis major (pars clavicularis)",
                      std::string("Clavicula") + suf, std::string("Humerus") + suf, pc_o, pec_i1,
-                     side_out(s, {0.25f, 0.12f, 0.96f}), sp_pc, MuscleRegionMask::TrunkCore, 7.2f, 14.0f, 0.42f);
+                     side_out(s, {0.25f, 0.10f, 0.96f}), sp_pc, MuscleRegionMask::TrunkCore, 7.2f, 14.0f, 0.42f);
         }
 
         // Upper Sternocostal band (manubrium/body junction -> humerus)
         {
-          const AnchorPoint ps1_o = resolve_bone_anchor(st, 0.5f + s * 0.24f, 0.70f, 0.90f, {s * 0.1f, 0.0f, 1.0f}, 1.0f);
+          const AnchorPoint ps1_o = resolve_bone_anchor(st, 0.5f + s * 0.22f, 0.70f, 0.90f, {s * 0.08f, 0.0f, 1.0f}, 0.8f);
           MuscleLoftSpec sp_ps{};
-          sp_ps.width_origin_mm = 38.0f; sp_ps.width_belly_mm = 44.0f; sp_ps.width_insert_mm = 13.0f;
-          sp_ps.thick_belly_mm = 13.5f; sp_ps.u_peak = 0.40f; sp_ps.t_tendon_prox = 0.05f; sp_ps.t_tendon_dist = 0.83f;
-          sp_ps.bow_out_mm = 5.5f; sp_ps.flat_inner = 0.34f; sp_ps.avoid = {rib3, rib4, nullptr, nullptr};
+          sp_ps.width_origin_mm = 46.0f; sp_ps.width_belly_mm = 54.0f; sp_ps.width_insert_mm = 17.0f;
+          sp_ps.thick_belly_mm = 10.2f; sp_ps.u_peak = 0.40f; sp_ps.t_tendon_prox = 0.04f; sp_ps.t_tendon_dist = 0.88f;
+          sp_ps.bow_out_mm = 2.4f; sp_ps.flat_inner = 0.78f; sp_ps.avoid = {rib3, rib4, nullptr, nullptr};
           if (rib3) {
             sp_ps.has_via1 = true;
-            sp_ps.via1 = bone_hug_via(rib3, 0.54f, 0.50f, 0.92f, {0.25f, 0.0f, 0.96f}, 8.0f);
+            sp_ps.via1 = bone_hug_via(rib3, 0.54f, 0.50f, 0.92f, {0.25f, 0.0f, 0.96f}, 5.5f);
           }
           sp_ps.belly_joint_override = static_cast<int>(RigJointId::Thorax);
           add_muscle(mesh, std::string("PectoralisMajorUpperSternal") + suf, "TA2:2325", "Musculus pectoralis major (pars sternocostalis superior)",
                      "Sternum", std::string("Humerus") + suf, ps1_o, pec_i2,
                      side_out(s, {0.25f, 0.0f, 0.97f}), sp_ps, MuscleRegionMask::TrunkCore, 7.6f, 16.0f, 0.40f);
         }
-        // Lower Sternocostal band (mid/lower sternum -> hugs Rib 4/5 -> twists to humerus)
+        // Lower Sternocostal band (mid/lower sternum -> hugs Rib 4/5 -> twists smoothly into humerus)
         {
-          const AnchorPoint ps2_o = resolve_bone_anchor(st, 0.5f + s * 0.26f, 0.36f, 0.90f, {s * 0.1f, 0.0f, 1.0f}, 1.0f);
+          const AnchorPoint ps2_o = resolve_bone_anchor(st, 0.5f + s * 0.24f, 0.38f, 0.90f, {s * 0.08f, 0.0f, 1.0f}, 0.8f);
           MuscleLoftSpec sp_ps2{};
-          sp_ps2.width_origin_mm = 40.0f; sp_ps2.width_belly_mm = 46.0f; sp_ps2.width_insert_mm = 13.0f;
-          sp_ps2.thick_belly_mm = 13.5f; sp_ps2.u_peak = 0.38f; sp_ps2.t_tendon_prox = 0.05f; sp_ps2.t_tendon_dist = 0.82f;
-          sp_ps2.bow_out_mm = 4.5f; sp_ps2.flat_inner = 0.34f; sp_ps2.avoid = {rib4, rib5, nullptr, nullptr};
+          sp_ps2.width_origin_mm = 48.0f; sp_ps2.width_belly_mm = 56.0f; sp_ps2.width_insert_mm = 17.0f;
+          sp_ps2.thick_belly_mm = 10.2f; sp_ps2.u_peak = 0.38f; sp_ps2.t_tendon_prox = 0.04f; sp_ps2.t_tendon_dist = 0.88f;
+          sp_ps2.bow_out_mm = 2.0f; sp_ps2.flat_inner = 0.78f; sp_ps2.avoid = {rib4, rib5, nullptr, nullptr};
           if (rib4) {
             sp_ps2.has_via1 = true;
-            sp_ps2.via1 = bone_hug_via(rib4, 0.62f, 0.48f, 0.90f, {0.35f, 0.0f, 0.94f}, 8.5f);
+            sp_ps2.via1 = bone_hug_via(rib4, 0.60f, 0.48f, 0.90f, {0.35f, 0.0f, 0.94f}, 5.8f);
           }
           sp_ps2.belly_joint_override = static_cast<int>(RigJointId::Thorax);
           add_muscle(mesh, std::string("PectoralisMajorLowerSternal") + suf, "TA2:2325", "Musculus pectoralis major (pars sternocostalis inferior)",
                      "Sternum", std::string("Humerus") + suf, ps2_o, pec_i3,
-                     side_out(s, {0.30f, -0.06f, 0.95f}), sp_ps2, MuscleRegionMask::TrunkCore, 7.4f, 16.0f, 0.40f);
+                     side_out(s, {0.30f, -0.05f, 0.95f}), sp_ps2, MuscleRegionMask::TrunkCore, 7.4f, 16.0f, 0.40f);
         }
         // Abdominal/Costal head (Rib 6 margin -> wraps smoothly up into anterior axillary fold!)
         {
           const AnchorPoint pa_o = rib6
-              ? resolve_bone_anchor(rib6, 0.16f, 0.45f, 0.96f, {0.10f, -0.1f, 0.99f}, 1.0f)
-              : resolve_bone_anchor(st, 0.5f + s * 0.32f, 0.12f, 0.88f, {s * 0.15f, -0.1f, 1.0f}, 1.0f);
+              ? resolve_bone_anchor(rib6, 0.16f, 0.45f, 0.96f, {0.10f, -0.1f, 0.99f}, 0.8f)
+              : resolve_bone_anchor(st, 0.5f + s * 0.30f, 0.14f, 0.88f, {s * 0.15f, -0.1f, 1.0f}, 0.8f);
           MuscleLoftSpec sp_pa{};
-          sp_pa.width_origin_mm = 34.0f; sp_pa.width_belly_mm = 38.0f; sp_pa.width_insert_mm = 12.0f;
-          sp_pa.thick_belly_mm = 11.5f; sp_pa.u_peak = 0.38f; sp_pa.t_tendon_prox = 0.06f; sp_pa.t_tendon_dist = 0.82f;
-          sp_pa.bow_out_mm = 3.5f; sp_pa.flat_inner = 0.34f; sp_pa.avoid = {rib5, rib6, rib4, nullptr};
+          sp_pa.width_origin_mm = 42.0f; sp_pa.width_belly_mm = 48.0f; sp_pa.width_insert_mm = 16.0f;
+          sp_pa.thick_belly_mm = 8.8f; sp_pa.u_peak = 0.38f; sp_pa.t_tendon_prox = 0.05f; sp_pa.t_tendon_dist = 0.88f;
+          sp_pa.bow_out_mm = 1.6f; sp_pa.flat_inner = 0.78f; sp_pa.avoid = {rib5, rib6, rib4, nullptr};
           if (rib5) {
             sp_pa.has_via1 = true;
-            sp_pa.via1 = bone_hug_via(rib5, 0.72f, 0.50f, 0.86f, {0.48f, 0.0f, 0.88f}, 8.0f);
+            sp_pa.via1 = bone_hug_via(rib5, 0.70f, 0.50f, 0.86f, {0.46f, 0.0f, 0.88f}, 5.5f);
           }
           sp_pa.belly_joint_override = static_cast<int>(RigJointId::Thorax);
           add_muscle(mesh, std::string("PectoralisMajorAbdominal") + suf, "TA2:2326", "Musculus pectoralis major (pars abdominalis)",
                      rib6 ? rib6->mesh->name : "Sternum", std::string("Humerus") + suf, pa_o, pec_i3,
-                     side_out(s, {0.36f, -0.10f, 0.92f}), sp_pa, MuscleRegionMask::TrunkCore, 6.4f, 18.0f, 0.40f);
+                     side_out(s, {0.36f, -0.08f, 0.92f}), sp_pa, MuscleRegionMask::TrunkCore, 6.4f, 18.0f, 0.40f);
         }
       }
 
@@ -1090,51 +1155,62 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
                    side_out(s, {0.98f, 0.0f, 0.10f}), sp_eo, MuscleRegionMask::TrunkCore, 4.4f, 8.0f, 0.54f);
       }
 
-      // 2f. Trapezius (4 broad overlapping flat kite-shaped posterior sheets hugging neck & scapula!)
+      // 2f. Trapezius (4 anatomically contoured sheets with concave cervical swoop -> ZERO Dracula bat-wings!)
       if (scap) {
+        const BoneIndex* c7_tr = get_b("C7");
         if (hd && clav) {
-          const AnchorPoint tu_o = resolve_bone_anchor(hd, 0.5f + s * 0.10f, 0.20f, 0.08f, {s * 0.15f, -0.1f, -0.98f}, 1.0f);
-          const AnchorPoint tu_i = resolve_bone_anchor(clav, 0.80f, 0.72f, 0.22f, {0.2f, 0.7f, -0.65f}, 1.0f);
+          const AnchorPoint tu_o = resolve_bone_anchor(hd, 0.5f + s * 0.09f, 0.18f, 0.10f, {s * 0.14f, -0.1f, -0.98f}, 0.6f);
+          const AnchorPoint tu_i = resolve_bone_anchor(clav, 0.76f, 0.70f, 0.22f, {0.18f, 0.68f, -0.68f}, 0.6f);
           MuscleLoftSpec sp_tu{};
-          sp_tu.width_origin_mm = 26.0f; sp_tu.width_belly_mm = 42.0f; sp_tu.width_insert_mm = 26.0f;
-          sp_tu.thick_belly_mm = 11.5f; sp_tu.u_peak = 0.55f; sp_tu.t_tendon_prox = 0.06f; sp_tu.t_tendon_dist = 0.92f;
-          sp_tu.bow_out_mm = 4.0f; sp_tu.flat_inner = 0.36f;
+          sp_tu.width_origin_mm = 15.0f; sp_tu.width_belly_mm = 25.0f; sp_tu.width_insert_mm = 22.0f;
+          sp_tu.thick_belly_mm = 7.8f; sp_tu.u_peak = 0.62f; sp_tu.t_tendon_prox = 0.06f; sp_tu.t_tendon_dist = 0.92f;
+          sp_tu.bow_out_mm = 1.2f; sp_tu.flat_inner = 0.68f;
+          if (c7_tr || c5) {
+            const BoneIndex* c_ref = c7_tr ? c7_tr : c5;
+            sp_tu.has_via1 = true;
+            // Tuck inward tightly along posterolateral neck base to form real concave human neck-shoulder curve!
+            sp_tu.via1 = bone_hug_via(c_ref, 0.5f + s * 0.68f, 0.52f, 0.26f, {s * 0.52f, 0.18f, -0.82f}, 11.0f);
+          }
           sp_tu.belly_joint_override = static_cast<int>(RigJointId::Cervical);
           add_muscle(mesh, std::string("TrapeziusUpper") + suf, "TA2:2253", "Musculus trapezius (pars descendens)",
                      "Head", std::string("Clavicula") + suf, tu_o, tu_i,
-                     side_out(s, {0.35f, 0.45f, -0.82f}), sp_tu, MuscleRegionMask::TrunkCore, 5.4f, 6.0f, 0.58f);
+                     side_out(s, {0.28f, 0.35f, -0.89f}), sp_tu, MuscleRegionMask::TrunkCore, 5.4f, 6.0f, 0.58f);
         }
         if (c5 && scap) {
-          const AnchorPoint tc_o = resolve_bone_anchor(c5, 0.5f + s * 0.08f, 0.50f, 0.10f, {s * 0.15f, 0.0f, -0.98f}, 1.0f);
-          const AnchorPoint tc_i = resolve_bone_anchor(scap, 0.90f, 0.90f, 0.26f, {0.4f, 0.55f, -0.72f}, 1.0f);
+          const AnchorPoint tc_o = resolve_bone_anchor(c5, 0.5f + s * 0.07f, 0.50f, 0.10f, {s * 0.12f, 0.0f, -0.98f}, 0.6f);
+          const AnchorPoint tc_i = resolve_bone_anchor(scap, 0.86f, 0.88f, 0.22f, {0.35f, 0.45f, -0.82f}, 0.6f);
           MuscleLoftSpec sp_tc{};
-          sp_tc.width_origin_mm = 32.0f; sp_tc.width_belly_mm = 46.0f; sp_tc.width_insert_mm = 26.0f;
-          sp_tc.thick_belly_mm = 10.5f; sp_tc.u_peak = 0.48f; sp_tc.t_tendon_prox = 0.06f; sp_tc.t_tendon_dist = 0.92f;
-          sp_tc.bow_out_mm = 4.5f; sp_tc.flat_inner = 0.34f;
+          sp_tc.width_origin_mm = 26.0f; sp_tc.width_belly_mm = 38.0f; sp_tc.width_insert_mm = 24.0f;
+          sp_tc.thick_belly_mm = 8.2f; sp_tc.u_peak = 0.52f; sp_tc.t_tendon_prox = 0.06f; sp_tc.t_tendon_dist = 0.92f;
+          sp_tc.bow_out_mm = 1.6f; sp_tc.flat_inner = 0.68f;
+          if (c7_tr) {
+            sp_tc.has_via1 = true;
+            sp_tc.via1 = bone_hug_via(c7_tr, 0.5f + s * 0.55f, 0.42f, 0.16f, {s * 0.32f, 0.10f, -0.94f}, 12.0f);
+          }
           sp_tc.belly_joint_override = static_cast<int>(RigJointId::Cervical);
           add_muscle(mesh, std::string("TrapeziusCervical") + suf, "TA2:2253", "Musculus trapezius (pars cervicalis)",
                      "C5", std::string("Scapula") + suf, tc_o, tc_i,
-                     side_out(s, {0.25f, 0.30f, -0.92f}), sp_tc, MuscleRegionMask::TrunkCore, 4.4f, 5.0f, 0.58f);
+                     side_out(s, {0.20f, 0.22f, -0.95f}), sp_tc, MuscleRegionMask::TrunkCore, 4.4f, 5.0f, 0.58f);
         }
         if (t1 && t4) {
-          const AnchorPoint tm_o = resolve_bone_anchor(t1, 0.5f + s * 0.08f, 0.50f, 0.08f, {s * 0.1f, 0.0f, -1.0f}, 1.0f);
-          const AnchorPoint tm_i = resolve_bone_anchor(scap, 0.78f, 0.82f, 0.16f, {0.2f, 0.25f, -0.94f}, 1.0f);
+          const AnchorPoint tm_o = resolve_bone_anchor(t1, 0.5f + s * 0.08f, 0.50f, 0.08f, {s * 0.1f, 0.0f, -1.0f}, 0.8f);
+          const AnchorPoint tm_i = resolve_bone_anchor(scap, 0.78f, 0.82f, 0.16f, {0.2f, 0.22f, -0.95f}, 0.8f);
           MuscleLoftSpec sp_tm{};
-          sp_tm.width_origin_mm = 52.0f; sp_tm.width_belly_mm = 58.0f; sp_tm.width_insert_mm = 28.0f;
-          sp_tm.thick_belly_mm = 10.5f; sp_tm.u_peak = 0.45f; sp_tm.t_tendon_prox = 0.06f; sp_tm.t_tendon_dist = 0.90f;
-          sp_tm.bow_out_mm = 4.5f; sp_tm.flat_inner = 0.34f; sp_tm.avoid = {scap, nullptr, nullptr, nullptr};
+          sp_tm.width_origin_mm = 64.0f; sp_tm.width_belly_mm = 68.0f; sp_tm.width_insert_mm = 32.0f;
+          sp_tm.thick_belly_mm = 9.0f; sp_tm.u_peak = 0.45f; sp_tm.t_tendon_prox = 0.06f; sp_tm.t_tendon_dist = 0.90f;
+          sp_tm.bow_out_mm = 2.0f; sp_tm.flat_inner = 0.72f; sp_tm.avoid = {scap, nullptr, nullptr, nullptr};
           sp_tm.belly_joint_override = static_cast<int>(RigJointId::Thorax);
           add_muscle(mesh, std::string("TrapeziusMiddle") + suf, "TA2:2254", "Musculus trapezius (pars transversa)",
                      "T1", std::string("Scapula") + suf, tm_o, tm_i,
                      side_out(s, {0.15f, 0.08f, -0.98f}), sp_tm, MuscleRegionMask::TrunkCore, 6.2f, 5.0f, 0.58f);
         }
         if (t10) {
-          const AnchorPoint tl_o = resolve_bone_anchor(t10, 0.5f + s * 0.08f, 0.50f, 0.08f, {s * 0.1f, 0.0f, -1.0f}, 1.0f);
-          const AnchorPoint tl_i = resolve_bone_anchor(scap, 0.22f, 0.68f, 0.14f, {0.0f, 0.1f, -1.0f}, 1.0f);
+          const AnchorPoint tl_o = resolve_bone_anchor(t10, 0.5f + s * 0.08f, 0.50f, 0.08f, {s * 0.1f, 0.0f, -1.0f}, 0.8f);
+          const AnchorPoint tl_i = resolve_bone_anchor(scap, 0.24f, 0.66f, 0.14f, {0.0f, 0.1f, -1.0f}, 0.8f);
           MuscleLoftSpec sp_tl{};
-          sp_tl.width_origin_mm = 24.0f; sp_tl.width_belly_mm = 48.0f; sp_tl.width_insert_mm = 24.0f;
-          sp_tl.thick_belly_mm = 9.5f; sp_tl.u_peak = 0.56f; sp_tl.t_tendon_prox = 0.08f; sp_tl.t_tendon_dist = 0.89f;
-          sp_tl.bow_out_mm = 4.5f; sp_tl.flat_inner = 0.34f; sp_tl.avoid = {scap, rib7, nullptr, nullptr};
+          sp_tl.width_origin_mm = 36.0f; sp_tl.width_belly_mm = 60.0f; sp_tl.width_insert_mm = 28.0f;
+          sp_tl.thick_belly_mm = 8.5f; sp_tl.u_peak = 0.54f; sp_tl.t_tendon_prox = 0.08f; sp_tl.t_tendon_dist = 0.89f;
+          sp_tl.bow_out_mm = 2.0f; sp_tl.flat_inner = 0.72f; sp_tl.avoid = {scap, rib7, nullptr, nullptr};
           sp_tl.belly_joint_override = static_cast<int>(RigJointId::Thorax);
           add_muscle(mesh, std::string("TrapeziusLower") + suf, "TA2:2255", "Musculus trapezius (pars ascendens)",
                      "T10", std::string("Scapula") + suf, tl_o, tl_i,
@@ -1142,43 +1218,43 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
         }
       }
 
-      // 2g. Latissimus Dorsi (3 broad flat rib-hugging sweeping back sheets -> proximal Humerus!)
+      // 2g. Latissimus Dorsi (3 broad overlapping flat rib-hugging V-back sheets -> proximal Humerus!)
       if (hum && t7 && t11 && pel) {
-        const AnchorPoint ld_i = resolve_bone_anchor(hum, 0.42f, 0.79f, 0.44f, {-0.4f, 0.0f, -0.5f}, 1.0f);
-        const AnchorPoint ld1_o = resolve_bone_anchor(t7, 0.5f + s * 0.12f, 0.45f, 0.10f, {s * 0.15f, 0.0f, -1.0f}, 1.0f);
+        const AnchorPoint ld_i = resolve_bone_anchor(hum, 0.42f, 0.79f, 0.44f, {-0.4f, 0.0f, -0.5f}, 0.8f);
+        const AnchorPoint ld1_o = resolve_bone_anchor(t7, 0.5f + s * 0.12f, 0.45f, 0.10f, {s * 0.15f, 0.0f, -1.0f}, 0.8f);
         MuscleLoftSpec sp_ld{};
-        sp_ld.width_origin_mm = 44.0f; sp_ld.width_belly_mm = 54.0f; sp_ld.width_insert_mm = 13.0f;
-        sp_ld.thick_belly_mm = 9.5f; sp_ld.u_peak = 0.46f; sp_ld.t_tendon_prox = 0.10f; sp_ld.t_tendon_dist = 0.84f;
+        sp_ld.width_origin_mm = 58.0f; sp_ld.width_belly_mm = 68.0f; sp_ld.width_insert_mm = 15.0f;
+        sp_ld.thick_belly_mm = 8.5f; sp_ld.u_peak = 0.46f; sp_ld.t_tendon_prox = 0.10f; sp_ld.t_tendon_dist = 0.85f;
         sp_ld.prox_is_aponeurosis = true;
-        sp_ld.bow_out_mm = 3.0f; sp_ld.flat_inner = 0.34f; sp_ld.avoid = {scap, rib6, rib7, nullptr};
+        sp_ld.bow_out_mm = 1.6f; sp_ld.flat_inner = 0.72f; sp_ld.avoid = {scap, rib6, rib7, nullptr};
         sp_ld.belly_joint_override = static_cast<int>(RigJointId::Thorax);
         if (scap) {
           sp_ld.has_via1 = true;
-          sp_ld.via1 = bone_hug_via(scap, 0.38f, 0.12f, 0.16f, {0.25f, -0.15f, -0.95f}, 6.0f);
+          sp_ld.via1 = bone_hug_via(scap, 0.38f, 0.12f, 0.16f, {0.25f, -0.15f, -0.95f}, 4.2f);
         }
         add_muscle(mesh, std::string("LatissimusDorsiUpper") + suf, "TA2:2256", "Musculus latissimus dorsi (pars vertebralis)",
                    "T7", std::string("Humerus") + suf, ld1_o, ld_i,
                    side_out(s, {0.42f, 0.0f, -0.90f}), sp_ld, MuscleRegionMask::TrunkCore, 7.8f, 10.0f, 0.50f);
 
-        const AnchorPoint ld2_o = resolve_bone_anchor(t11, 0.5f + s * 0.16f, 0.42f, 0.10f, {s * 0.2f, 0.0f, -1.0f}, 1.0f);
+        const AnchorPoint ld2_o = resolve_bone_anchor(t11, 0.5f + s * 0.16f, 0.42f, 0.10f, {s * 0.2f, 0.0f, -1.0f}, 0.8f);
         MuscleLoftSpec sp_ld2 = sp_ld;
-        sp_ld2.width_origin_mm = 48.0f; sp_ld2.width_belly_mm = 58.0f; sp_ld2.t_tendon_prox = 0.18f;
+        sp_ld2.width_origin_mm = 60.0f; sp_ld2.width_belly_mm = 70.0f; sp_ld2.t_tendon_prox = 0.18f;
         sp_ld2.avoid = {rib7, rib8, scap, nullptr};
         if (rib7) {
           sp_ld2.has_via1 = true;
-          sp_ld2.via1 = bone_hug_via(rib7, 0.90f, 0.45f, 0.32f, {0.72f, 0.0f, -0.68f}, 6.0f);
+          sp_ld2.via1 = bone_hug_via(rib7, 0.90f, 0.45f, 0.32f, {0.72f, 0.0f, -0.68f}, 3.8f);
         }
         add_muscle(mesh, std::string("LatissimusDorsiMid") + suf, "TA2:2256", "Musculus latissimus dorsi (pars costalis)",
                    "T11", std::string("Humerus") + suf, ld2_o, ld_i,
                    side_out(s, {0.62f, 0.0f, -0.78f}), sp_ld2, MuscleRegionMask::TrunkCore, 8.2f, 10.0f, 0.50f);
 
-        const AnchorPoint ld3_o = resolve_bone_anchor(pel, 0.48f, 0.92f, 0.20f, {0.35f, 0.3f, -0.88f}, 1.0f);
+        const AnchorPoint ld3_o = resolve_bone_anchor(pel, 0.48f, 0.92f, 0.20f, {0.35f, 0.3f, -0.88f}, 0.8f);
         MuscleLoftSpec sp_ld3 = sp_ld2;
-        sp_ld3.width_origin_mm = 38.0f; sp_ld3.width_belly_mm = 48.0f; sp_ld3.t_tendon_prox = 0.24f;
+        sp_ld3.width_origin_mm = 48.0f; sp_ld3.width_belly_mm = 60.0f; sp_ld3.t_tendon_prox = 0.24f;
         sp_ld3.avoid = {rib8, rib9, scap, nullptr};
         if (rib9) {
           sp_ld3.has_via1 = true;
-          sp_ld3.via1 = bone_hug_via(rib9, 0.92f, 0.50f, 0.34f, {0.84f, 0.0f, -0.54f}, 6.0f);
+          sp_ld3.via1 = bone_hug_via(rib9, 0.92f, 0.50f, 0.34f, {0.84f, 0.0f, -0.54f}, 3.8f);
         }
         add_muscle(mesh, std::string("LatissimusDorsiIliac") + suf, "TA2:2256", "Musculus latissimus dorsi (pars iliaca)",
                    std::string("Pelvis") + suf, std::string("Humerus") + suf, ld3_o, ld_i,
@@ -1372,46 +1448,126 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
           add_muscle(mesh, std::string("TricepsLateral") + suf, "TA2:2462", "Musculus triceps brachii (caput laterale)",
                      std::string("Humerus") + suf, std::string("Ulna") + suf, tlat_o, tri_ins,
                      side_out(s, {0.55f, 0.0f, -0.83f}), sp_trlat, MuscleRegionMask::UpperLimb, 9.4f, 14.0f, 0.34f);
+
+          // Triceps Medial head (deep distal posterior elbow fill!)
+          const AnchorPoint tmed_o = resolve_bone_anchor(hum, 0.46f, 0.52f, 0.22f, {-0.15f, 0.0f, -0.98f}, 0.8f);
+          MuscleLoftSpec sp_trmed = sp_trl;
+          sp_trmed.width_origin_mm = 18.0f; sp_trmed.width_belly_mm = 26.0f; sp_trmed.thick_belly_mm = 14.0f;
+          sp_trmed.u_peak = 0.52f; sp_trmed.t_tendon_prox = 0.05f; sp_trmed.t_tendon_dist = 0.86f;
+          sp_trmed.has_via1 = false; sp_trmed.bow_out_mm = 2.0f;
+          add_muscle(mesh, std::string("TricepsMedial") + suf, "TA2:2463", "Musculus triceps brachii (caput mediale)",
+                     std::string("Humerus") + suf, std::string("Ulna") + suf, tmed_o, tri_ins,
+                     side_out(s, {0.0f, 0.0f, -1.0f}), sp_trmed, MuscleRegionMask::UpperLimb, 6.2f, 12.0f, 0.56f);
         }
 
-        // 3g. Brachioradialis + Forearm Flexor & Extensor bellies (sleekly tapered wrist tendons!)
+        // 3g. Brachioradialis + Full Forearm Flexor/Extensor Sleeve + Hand Thenar/Hypothenar Pads!
         if (rad && uln) {
-          const AnchorPoint brr_o = resolve_bone_anchor(hum, 0.86f, 0.22f, 0.56f, {0.90f, 0.0f, 0.40f}, 1.0f);
-          const AnchorPoint brr_i = resolve_bone_anchor(rad, 0.86f, 0.08f, 0.62f, {0.90f, 0.0f, 0.40f}, 1.0f);
+          const int j_hand = static_cast<int>((si == 0) ? RigJointId::HandL : RigJointId::HandR);
+          const BoneIndex* hm1 = get_b(std::string("HandMeta1") + suf);
+          const BoneIndex* hm5 = get_b(std::string("HandMeta5") + suf);
+
+          const AnchorPoint brr_o = resolve_bone_anchor(hum, 0.86f, 0.22f, 0.56f, {0.90f, 0.0f, 0.40f}, 0.8f);
+          const AnchorPoint brr_i = resolve_bone_anchor(rad, 0.86f, 0.08f, 0.62f, {0.90f, 0.0f, 0.40f}, 0.8f);
           MuscleLoftSpec sp_brr{};
-          sp_brr.width_origin_mm = 12.0f; sp_brr.width_belly_mm = 22.0f; sp_brr.width_insert_mm = 6.5f;
-          sp_brr.thick_belly_mm = 15.0f; sp_brr.u_peak = 0.30f; sp_brr.t_tendon_prox = 0.06f; sp_brr.t_tendon_dist = 0.66f;
-          sp_brr.bow_out_mm = 4.5f; sp_brr.avoid = {rad, hum, nullptr, nullptr};
+          sp_brr.width_origin_mm = 13.0f; sp_brr.width_belly_mm = 24.0f; sp_brr.width_insert_mm = 7.0f;
+          sp_brr.thick_belly_mm = 16.0f; sp_brr.u_peak = 0.30f; sp_brr.t_tendon_prox = 0.06f; sp_brr.t_tendon_dist = 0.66f;
+          sp_brr.bow_out_mm = 4.0f; sp_brr.avoid = {rad, hum, nullptr, nullptr};
           sp_brr.belly_joint_override = j_fore;
           add_muscle(mesh, std::string("Brachioradialis") + suf, "TA2:2488", "Musculus brachioradialis",
                      std::string("Humerus") + suf, std::string("Radius") + suf, brr_o, brr_i,
                      side_out(s, {0.82f, 0.0f, 0.56f}), sp_brr, MuscleRegionMask::UpperLimb, 3.6f, 2.0f, 0.42f);
 
-          const AnchorPoint flx_o = resolve_bone_anchor(hum, 0.12f, 0.12f, 0.52f, {-0.80f, 0.0f, 0.58f}, 1.0f);
+          // Pronator Teres (oblique cubital crease contour from medial epicondyle -> mid lateral radius)
+          const AnchorPoint pt_o = resolve_bone_anchor(hum, 0.14f, 0.14f, 0.64f, {-0.65f, 0.0f, 0.76f}, 0.8f);
+          const AnchorPoint pt_i = resolve_bone_anchor(rad, 0.78f, 0.54f, 0.70f, {0.65f, 0.0f, 0.76f}, 0.8f);
+          MuscleLoftSpec sp_pt{};
+          sp_pt.width_origin_mm = 13.0f; sp_pt.width_belly_mm = 19.0f; sp_pt.width_insert_mm = 10.0f;
+          sp_pt.thick_belly_mm = 12.0f; sp_pt.u_peak = 0.45f; sp_pt.t_tendon_prox = 0.06f; sp_pt.t_tendon_dist = 0.88f;
+          sp_pt.bow_out_mm = 3.0f; sp_pt.avoid = {rad, uln, nullptr, nullptr};
+          sp_pt.belly_joint_override = j_fore;
+          add_muscle(mesh, std::string("PronatorTeres") + suf, "TA2:2470", "Musculus pronator teres",
+                     std::string("Humerus") + suf, std::string("Radius") + suf, pt_o, pt_i,
+                     side_out(s, {0.0f, 0.0f, 1.0f}), sp_pt, MuscleRegionMask::UpperLimb, 3.4f, 9.0f, 0.46f);
+
+          const AnchorPoint flx_o = resolve_bone_anchor(hum, 0.12f, 0.12f, 0.52f, {-0.80f, 0.0f, 0.58f}, 0.8f);
           const AnchorPoint flx_i = hm3
-              ? resolve_bone_anchor(hm3, 0.50f, 0.86f, 0.84f, {0.0f, 0.0f, 1.0f}, 1.0f)
-              : resolve_bone_anchor(rad, 0.38f, 0.05f, 0.84f, {0.0f, 0.0f, 1.0f}, 1.0f);
+              ? resolve_bone_anchor(hm3, 0.50f, 0.86f, 0.84f, {0.0f, 0.0f, 1.0f}, 0.8f)
+              : resolve_bone_anchor(rad, 0.38f, 0.05f, 0.84f, {0.0f, 0.0f, 1.0f}, 0.8f);
           MuscleLoftSpec sp_flx{};
-          sp_flx.width_origin_mm = 14.0f; sp_flx.width_belly_mm = 31.0f; sp_flx.width_insert_mm = 9.0f;
-          sp_flx.thick_belly_mm = 18.0f; sp_flx.u_peak = 0.28f; sp_flx.t_tendon_prox = 0.06f; sp_flx.t_tendon_dist = 0.65f;
-          sp_flx.bow_out_mm = 5.0f; sp_flx.avoid = {uln, rad, nullptr, nullptr};
+          sp_flx.width_origin_mm = 15.0f; sp_flx.width_belly_mm = 33.0f; sp_flx.width_insert_mm = 9.5f;
+          sp_flx.thick_belly_mm = 18.5f; sp_flx.u_peak = 0.28f; sp_flx.t_tendon_prox = 0.06f; sp_flx.t_tendon_dist = 0.65f;
+          sp_flx.bow_out_mm = 4.5f; sp_flx.avoid = {uln, rad, nullptr, nullptr};
           sp_flx.belly_joint_override = j_fore;
           add_muscle(mesh, std::string("ForearmFlexors") + suf, "TA2:2469", "Musculi flexores antebrachii",
                      std::string("Humerus") + suf, hm3 ? hm3->mesh->name : rad->mesh->name, flx_o, flx_i,
                      side_out(s, {-0.26f, 0.0f, 0.96f}), sp_flx, MuscleRegionMask::UpperLimb, 9.2f, 10.0f, 0.46f);
 
-          const AnchorPoint ext_o = resolve_bone_anchor(hum, 0.88f, 0.12f, 0.34f, {0.82f, 0.0f, -0.56f}, 1.0f);
+          // Flexor Carpi Ulnaris (fills ulnar medial forearm silhouette!)
+          const AnchorPoint fcu_o = resolve_bone_anchor(uln, 0.22f, 0.90f, 0.34f, {-0.85f, 0.0f, -0.35f}, 0.8f);
+          const AnchorPoint fcu_i = hm5
+              ? resolve_bone_anchor(hm5, 0.35f, 0.90f, 0.72f, {-0.65f, 0.0f, 0.75f}, 0.8f)
+              : resolve_bone_anchor(uln, 0.25f, 0.06f, 0.68f, {-0.75f, 0.0f, 0.65f}, 0.8f);
+          MuscleLoftSpec sp_fcu{};
+          sp_fcu.width_origin_mm = 12.0f; sp_fcu.width_belly_mm = 21.0f; sp_fcu.width_insert_mm = 7.0f;
+          sp_fcu.thick_belly_mm = 14.0f; sp_fcu.u_peak = 0.34f; sp_fcu.t_tendon_prox = 0.06f; sp_fcu.t_tendon_dist = 0.72f;
+          sp_fcu.bow_out_mm = 3.0f; sp_fcu.avoid = {uln, nullptr, nullptr, nullptr};
+          sp_fcu.belly_joint_override = j_fore;
+          add_muscle(mesh, std::string("FlexorCarpiUlnaris") + suf, "TA2:2474", "Musculus flexor carpi ulnaris",
+                     std::string("Ulna") + suf, hm5 ? hm5->mesh->name : uln->mesh->name, fcu_o, fcu_i,
+                     side_out(s, {-0.92f, 0.0f, 0.36f}), sp_fcu, MuscleRegionMask::UpperLimb, 3.8f, 12.0f, 0.48f);
+
+          const AnchorPoint ext_o = resolve_bone_anchor(hum, 0.88f, 0.12f, 0.34f, {0.82f, 0.0f, -0.56f}, 0.8f);
           const AnchorPoint ext_i = hm3
-              ? resolve_bone_anchor(hm3, 0.50f, 0.82f, 0.16f, {0.0f, 0.0f, -1.0f}, 1.0f)
-              : resolve_bone_anchor(rad, 0.55f, 0.05f, 0.16f, {0.0f, 0.0f, -1.0f}, 1.0f);
+              ? resolve_bone_anchor(hm3, 0.50f, 0.82f, 0.16f, {0.0f, 0.0f, -1.0f}, 0.8f)
+              : resolve_bone_anchor(rad, 0.55f, 0.05f, 0.16f, {0.0f, 0.0f, -1.0f}, 0.8f);
           MuscleLoftSpec sp_ext{};
-          sp_ext.width_origin_mm = 13.0f; sp_ext.width_belly_mm = 28.0f; sp_ext.width_insert_mm = 8.5f;
-          sp_ext.thick_belly_mm = 15.5f; sp_ext.u_peak = 0.28f; sp_ext.t_tendon_prox = 0.06f; sp_ext.t_tendon_dist = 0.66f;
-          sp_ext.bow_out_mm = 4.5f; sp_ext.avoid = {rad, uln, nullptr, nullptr};
+          sp_ext.width_origin_mm = 14.0f; sp_ext.width_belly_mm = 30.0f; sp_ext.width_insert_mm = 9.0f;
+          sp_ext.thick_belly_mm = 16.0f; sp_ext.u_peak = 0.28f; sp_ext.t_tendon_prox = 0.06f; sp_ext.t_tendon_dist = 0.66f;
+          sp_ext.bow_out_mm = 4.0f; sp_ext.avoid = {rad, uln, nullptr, nullptr};
           sp_ext.belly_joint_override = j_fore;
           add_muscle(mesh, std::string("ForearmExtensors") + suf, "TA2:2491", "Musculi extensores antebrachii",
                      std::string("Humerus") + suf, hm3 ? hm3->mesh->name : rad->mesh->name, ext_o, ext_i,
                      side_out(s, {0.28f, 0.0f, -0.96f}), sp_ext, MuscleRegionMask::UpperLimb, 6.8f, 9.0f, 0.46f);
+
+          // Extensor Carpi Radialis (fills lateral dorsal forearm ridge!)
+          const AnchorPoint ecr_o = resolve_bone_anchor(hum, 0.90f, 0.16f, 0.44f, {0.95f, 0.0f, -0.25f}, 0.8f);
+          const AnchorPoint ecr_i = hm3
+              ? resolve_bone_anchor(hm3, 0.72f, 0.86f, 0.24f, {0.55f, 0.0f, -0.82f}, 0.8f)
+              : resolve_bone_anchor(rad, 0.78f, 0.06f, 0.28f, {0.70f, 0.0f, -0.70f}, 0.8f);
+          MuscleLoftSpec sp_ecr{};
+          sp_ecr.width_origin_mm = 12.0f; sp_ecr.width_belly_mm = 20.0f; sp_ecr.width_insert_mm = 6.5f;
+          sp_ecr.thick_belly_mm = 13.0f; sp_ecr.u_peak = 0.28f; sp_ecr.t_tendon_prox = 0.06f; sp_ecr.t_tendon_dist = 0.64f;
+          sp_ecr.bow_out_mm = 3.0f; sp_ecr.avoid = {rad, nullptr, nullptr, nullptr};
+          sp_ecr.belly_joint_override = j_fore;
+          add_muscle(mesh, std::string("ExtensorCarpiRadialis") + suf, "TA2:2489", "Musculus extensor carpi radialis longus",
+                     std::string("Humerus") + suf, hm3 ? hm3->mesh->name : rad->mesh->name, ecr_o, ecr_i,
+                     side_out(s, {0.90f, 0.0f, -0.42f}), sp_ecr, MuscleRegionMask::UpperLimb, 3.2f, 8.0f, 0.46f);
+
+          // Intrinsic Hand Palm Pads: Thenar & Hypothenar Eminences!
+          if (hm1) {
+            const AnchorPoint th_o = resolve_bone_anchor(hm1, 0.35f, 0.88f, 0.80f, {-0.20f, 0.0f, 0.98f}, 0.5f);
+            const AnchorPoint th_i = resolve_bone_anchor(hm1, 0.55f, 0.14f, 0.84f, {0.20f, 0.0f, 0.98f}, 0.5f);
+            MuscleLoftSpec sp_th{};
+            sp_th.width_origin_mm = 16.0f; sp_th.width_belly_mm = 22.0f; sp_th.width_insert_mm = 10.0f;
+            sp_th.thick_belly_mm = 12.0f; sp_th.u_peak = 0.44f; sp_th.t_tendon_prox = 0.04f; sp_th.t_tendon_dist = 0.92f;
+            sp_th.bow_out_mm = 3.2f; sp_th.flat_inner = 0.65f; sp_th.avoid = {hm1, nullptr, nullptr, nullptr};
+            sp_th.belly_joint_override = j_hand;
+            add_muscle(mesh, std::string("ThenarEminence") + suf, "TA2:2513", "Musculi thenaris",
+                       hm1->mesh->name, hm1->mesh->name, th_o, th_i,
+                       side_out(s, {0.25f, 0.0f, 0.96f}), sp_th, MuscleRegionMask::UpperLimb, 2.2f, 6.0f, 0.54f);
+          }
+          if (hm5) {
+            const AnchorPoint hy_o = resolve_bone_anchor(hm5, 0.30f, 0.90f, 0.80f, {-0.45f, 0.0f, 0.88f}, 0.5f);
+            const AnchorPoint hy_i = resolve_bone_anchor(hm5, 0.40f, 0.14f, 0.80f, {-0.45f, 0.0f, 0.88f}, 0.5f);
+            MuscleLoftSpec sp_hy{};
+            sp_hy.width_origin_mm = 11.0f; sp_hy.width_belly_mm = 15.0f; sp_hy.width_insert_mm = 8.0f;
+            sp_hy.thick_belly_mm = 9.5f; sp_hy.u_peak = 0.46f; sp_hy.t_tendon_prox = 0.04f; sp_hy.t_tendon_dist = 0.92f;
+            sp_hy.bow_out_mm = 2.4f; sp_hy.flat_inner = 0.65f; sp_hy.avoid = {hm5, nullptr, nullptr, nullptr};
+            sp_hy.belly_joint_override = j_hand;
+            add_muscle(mesh, std::string("HypothenarEminence") + suf, "TA2:2517", "Musculi hypothenaris",
+                       hm5->mesh->name, hm5->mesh->name, hy_o, hy_i,
+                       side_out(s, {-0.45f, 0.0f, 0.89f}), sp_hy, MuscleRegionMask::UpperLimb, 1.6f, 6.0f, 0.54f);
+          }
         }
       }
     }
@@ -1440,47 +1596,62 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
       const BoneIndex* fib = get_b(std::string("Fibula") + suf);
 
       if (pel && fem) {
-        // 4a. Gluteus Maximus (3 full sculpted posterior hip bundles)
-        const AnchorPoint gm1_o = resolve_bone_anchor(pel, 0.46f, 0.86f, 0.14f, {0.20f, 0.25f, -0.94f}, 1.0f);
-        const AnchorPoint gm1_i = resolve_bone_anchor(fem, 0.86f, 0.74f, 0.28f, {0.85f, 0.0f, -0.52f}, 1.0f);
+        // 4a. Gluteus Maximus (3 wide overlapping sculpted posterior hip bundles -> cohesive gluteal hemisphere!)
+        const AnchorPoint gm1_o = resolve_bone_anchor(pel, 0.46f, 0.86f, 0.14f, {0.20f, 0.25f, -0.94f}, 0.8f);
+        const AnchorPoint gm1_i = resolve_bone_anchor(fem, 0.86f, 0.74f, 0.28f, {0.85f, 0.0f, -0.52f}, 0.8f);
         MuscleLoftSpec sp_gm{};
-        sp_gm.width_origin_mm = 42.0f; sp_gm.width_belly_mm = 56.0f; sp_gm.width_insert_mm = 24.0f;
-        sp_gm.thick_belly_mm = 26.0f; sp_gm.u_peak = 0.46f; sp_gm.t_tendon_prox = 0.06f; sp_gm.t_tendon_dist = 0.88f;
-        sp_gm.bow_out_mm = 11.0f; sp_gm.flat_inner = 0.46f; sp_gm.avoid = {pel, fem, nullptr, nullptr};
+        sp_gm.width_origin_mm = 54.0f; sp_gm.width_belly_mm = 70.0f; sp_gm.width_insert_mm = 32.0f;
+        sp_gm.thick_belly_mm = 24.0f; sp_gm.u_peak = 0.46f; sp_gm.t_tendon_prox = 0.05f; sp_gm.t_tendon_dist = 0.88f;
+        sp_gm.bow_out_mm = 9.0f; sp_gm.flat_inner = 0.66f; sp_gm.avoid = {pel, fem, nullptr, nullptr};
         sp_gm.belly_joint_override = static_cast<int>(RigJointId::PelvisRoot);
         add_muscle(mesh, std::string("GluteusMaximusUpper") + suf, "TA2:2602", "Musculus gluteus maximus (pars superior)",
                    std::string("Pelvis") + suf, std::string("Femur") + suf, gm1_o, gm1_i,
                    side_out(s, {0.42f, 0.08f, -0.90f}), sp_gm, MuscleRegionMask::HipThigh, 13.5f, 16.0f, 0.52f);
 
         const AnchorPoint gm2_o = sac
-            ? resolve_bone_anchor(sac, 0.5f + s * 0.38f, 0.56f, 0.12f, {s * 0.15f, 0.0f, -0.98f}, 1.0f)
-            : resolve_bone_anchor(pel, 0.22f, 0.54f, 0.12f, {0.10f, 0.0f, -0.99f}, 1.0f);
-        const AnchorPoint gm2_i = resolve_bone_anchor(fem, 0.78f, 0.70f, 0.20f, {0.65f, 0.0f, -0.76f}, 1.0f);
-        sp_gm.width_belly_mm = 60.0f; sp_gm.thick_belly_mm = 30.0f; sp_gm.bow_out_mm = 15.0f;
+            ? resolve_bone_anchor(sac, 0.5f + s * 0.36f, 0.56f, 0.12f, {s * 0.15f, 0.0f, -0.98f}, 0.8f)
+            : resolve_bone_anchor(pel, 0.22f, 0.54f, 0.12f, {0.10f, 0.0f, -0.99f}, 0.8f);
+        const AnchorPoint gm2_i = resolve_bone_anchor(fem, 0.78f, 0.70f, 0.20f, {0.65f, 0.0f, -0.76f}, 0.8f);
+        sp_gm.width_origin_mm = 58.0f; sp_gm.width_belly_mm = 74.0f; sp_gm.width_insert_mm = 34.0f;
+        sp_gm.thick_belly_mm = 27.0f; sp_gm.bow_out_mm = 12.0f;
         add_muscle(mesh, std::string("GluteusMaximusMid") + suf, "TA2:2602", "Musculus gluteus maximus (pars media)",
                    sac ? "Sacrum" : pel->mesh->name, std::string("Femur") + suf, gm2_o, gm2_i,
                    side_out(s, {0.32f, 0.0f, -0.95f}), sp_gm, MuscleRegionMask::HipThigh, 16.5f, 18.0f, 0.52f);
 
         const AnchorPoint gm3_o = sac
-            ? resolve_bone_anchor(sac, 0.5f + s * 0.28f, 0.24f, 0.16f, {s * 0.10f, -0.15f, -0.98f}, 1.0f)
-            : resolve_bone_anchor(pel, 0.26f, 0.22f, 0.18f, {0.10f, -0.15f, -0.98f}, 1.0f);
-        const AnchorPoint gm3_i = resolve_bone_anchor(fem, 0.68f, 0.64f, 0.18f, {0.45f, 0.0f, -0.89f}, 1.0f);
-        sp_gm.width_belly_mm = 52.0f; sp_gm.thick_belly_mm = 26.0f; sp_gm.bow_out_mm = 13.0f;
+            ? resolve_bone_anchor(sac, 0.5f + s * 0.26f, 0.24f, 0.16f, {s * 0.10f, -0.15f, -0.98f}, 0.8f)
+            : resolve_bone_anchor(pel, 0.26f, 0.22f, 0.18f, {0.10f, -0.15f, -0.98f}, 0.8f);
+        const AnchorPoint gm3_i = resolve_bone_anchor(fem, 0.68f, 0.64f, 0.18f, {0.45f, 0.0f, -0.89f}, 0.8f);
+        sp_gm.width_origin_mm = 52.0f; sp_gm.width_belly_mm = 66.0f; sp_gm.width_insert_mm = 30.0f;
+        sp_gm.thick_belly_mm = 24.0f; sp_gm.bow_out_mm = 10.5f;
         add_muscle(mesh, std::string("GluteusMaximusLower") + suf, "TA2:2602", "Musculus gluteus maximus (pars inferior)",
                    sac ? "Sacrum" : pel->mesh->name, std::string("Femur") + suf, gm3_o, gm3_i,
                    side_out(s, {0.25f, -0.12f, -0.96f}), sp_gm, MuscleRegionMask::HipThigh, 12.2f, 18.0f, 0.52f);
 
-        // 4b. Gluteus Medius
-        const AnchorPoint gmed_o = resolve_bone_anchor(pel, 0.80f, 0.82f, 0.44f, {0.92f, 0.25f, -0.25f}, 1.0f);
-        const AnchorPoint gmed_i = resolve_bone_anchor(fem, 0.94f, 0.86f, 0.44f, {0.96f, 0.10f, -0.15f}, 1.0f);
+        // 4b. Gluteus Medius + Gluteus Minimus + Pectineus (closes lateral hip & anterior inguinal triangle!)
+        const AnchorPoint gmed_o = resolve_bone_anchor(pel, 0.80f, 0.82f, 0.44f, {0.92f, 0.25f, -0.25f}, 0.8f);
+        const AnchorPoint gmed_i = resolve_bone_anchor(fem, 0.94f, 0.86f, 0.44f, {0.96f, 0.10f, -0.15f}, 0.8f);
         MuscleLoftSpec sp_gmed{};
-        sp_gmed.width_origin_mm = 54.0f; sp_gmed.width_belly_mm = 58.0f; sp_gmed.width_insert_mm = 22.0f;
+        sp_gmed.width_origin_mm = 58.0f; sp_gmed.width_belly_mm = 62.0f; sp_gmed.width_insert_mm = 24.0f;
         sp_gmed.thick_belly_mm = 20.0f; sp_gmed.u_peak = 0.42f; sp_gmed.t_tendon_prox = 0.05f; sp_gmed.t_tendon_dist = 0.86f;
-        sp_gmed.bow_out_mm = 5.5f; sp_gmed.flat_inner = 0.44f; sp_gmed.avoid = {pel, fem, nullptr, nullptr};
+        sp_gmed.bow_out_mm = 4.5f; sp_gmed.flat_inner = 0.58f; sp_gmed.avoid = {pel, fem, nullptr, nullptr};
         sp_gmed.belly_joint_override = static_cast<int>(RigJointId::PelvisRoot);
         add_muscle(mesh, std::string("GluteusMedius") + suf, "TA2:2603", "Musculus gluteus medius",
                    std::string("Pelvis") + suf, std::string("Femur") + suf, gmed_o, gmed_i,
                    side_out(s, {0.95f, 0.10f, -0.24f}), sp_gmed, MuscleRegionMask::HipThigh, 18.5f, 19.0f, 0.58f);
+
+        {
+          const AnchorPoint pec_o = resolve_bone_anchor(pel, 0.30f, 0.32f, 0.88f, {-0.15f, 0.10f, 0.98f}, 0.8f);
+          const AnchorPoint pec_i = resolve_bone_anchor(fem, 0.32f, 0.72f, 0.56f, {-0.45f, 0.0f, 0.88f}, 0.8f);
+          MuscleLoftSpec sp_pec{};
+          sp_pec.width_origin_mm = 24.0f; sp_pec.width_belly_mm = 28.0f; sp_pec.width_insert_mm = 16.0f;
+          sp_pec.thick_belly_mm = 13.0f; sp_pec.u_peak = 0.46f; sp_pec.t_tendon_prox = 0.06f; sp_pec.t_tendon_dist = 0.90f;
+          sp_pec.bow_out_mm = 2.5f; sp_pec.flat_inner = 0.65f; sp_pec.avoid = {pel, fem, nullptr, nullptr};
+          sp_pec.belly_joint_override = j_thigh;
+          add_muscle(mesh, std::string("Pectineus") + suf, "TA2:2622", "Musculus pectineus",
+                     std::string("Pelvis") + suf, std::string("Femur") + suf, pec_o, pec_i,
+                     side_out(s, {-0.30f, 0.0f, 0.95f}), sp_pec, MuscleRegionMask::HipThigh, 5.2f, 8.0f, 0.52f);
+        }
 
         // 4c. Iliopsoas (tucked smoothly inside iliac fossa over anterior pelvic brim -> lesser trochanter!)
         if (l3) {
@@ -1515,11 +1686,14 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
           const AnchorPoint itb_o = resolve_bone_anchor(pel, 0.90f, 0.78f, 0.60f, {0.96f, 0.15f, 0.20f}, 0.6f);
           const AnchorPoint itb_i = resolve_bone_anchor(tib, 0.90f, 0.93f, 0.74f, {0.88f, 0.0f, 0.46f}, 0.6f);
           MuscleLoftSpec sp_itb{};
-          sp_itb.width_origin_mm = 26.0f; sp_itb.width_belly_mm = 30.0f; sp_itb.width_insert_mm = 18.0f;
-          sp_itb.thick_belly_mm = 3.8f; sp_itb.u_peak = 0.50f; sp_itb.bow_out_mm = 3.0f;
-          sp_itb.is_aponeurosis = true; sp_itb.flat_inner = 0.85f; sp_itb.avoid = {fem, nullptr, nullptr, nullptr};
+          sp_itb.width_origin_mm = 28.0f; sp_itb.width_belly_mm = 32.0f; sp_itb.width_insert_mm = 18.0f;
+          sp_itb.thick_belly_mm = 3.4f; sp_itb.u_peak = 0.50f; sp_itb.bow_out_mm = 1.0f;
+          sp_itb.is_aponeurosis = true; sp_itb.flat_inner = 0.88f; sp_itb.avoid = {fem, nullptr, nullptr, nullptr};
           sp_itb.has_via1 = true;
-          sp_itb.via1 = bone_hug_via(fem, 0.90f, 0.50f, 0.54f, {0.98f, 0.0f, 0.15f}, 29.0f);
+          // Flushly hugs Vastus Lateralis outer contour (`15.0 mm` + distal `9.5 mm`) -> ZERO floating bowstring!
+          sp_itb.via1 = bone_hug_via(fem, 0.88f, 0.54f, 0.54f, {0.98f, 0.0f, 0.15f}, 15.0f);
+          sp_itb.has_via2 = true;
+          sp_itb.via2 = bone_hug_via(fem, 0.90f, 0.22f, 0.58f, {0.96f, 0.0f, 0.25f}, 9.5f);
           sp_itb.belly_joint_override = j_thigh;
           add_muscle(mesh, std::string("IliotibialBand") + suf, "TA2:2678", "Tractus iliotibialis",
                      std::string("Pelvis") + suf, std::string("Tibia") + suf, itb_o, itb_i,

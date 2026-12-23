@@ -692,6 +692,7 @@ void apply_posed_kinematics_to_skeleton(
     if (nv == 0u) continue;
     const bool has_n = (part.normals.size() == nv * 3u);
     const bool has_jid = (part.vertex_joint_id.size() == nv);
+    const bool has_lbs = (has_jid && part.vertex_joint_id_b.size() == nv && part.vertex_joint_w_a.size() == nv);
     const int exact_v = parse_vertebra_index(part.name);
     const int exact_rib_v = parse_rib_vertebra_index(part.name);
     const bool is_pat_l = (part.name == "Patella_L");
@@ -701,6 +702,12 @@ void apply_posed_kinematics_to_skeleton(
     const bool is_spline_part = (part.name == "IntervertebralDiscs23" ||
                                  part.name == "Ligaments_SpineAxial" || is_sternum_cc);
     const uint8_t def_jid = static_cast<uint8_t>(anatomy::classify_bone_joint(part.name));
+
+    auto mat_for_joint = [&](uint8_t jid, const V3& pt) -> Mat4 {
+      const uint8_t cj = std::min<uint8_t>(jid, anatomy::kRigJointCount - 1u);
+      if (cj >= 1u && cj <= 3u) return sample_spine_mat_by_y(pt.y, pt.z, cj == 2u);
+      return jmats[cj];
+    };
 
     for (size_t i = 0u; i < nv; ++i) {
       const V3 p{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
@@ -715,13 +722,37 @@ void apply_posed_kinematics_to_skeleton(
         m = pat_r;
       } else if (is_spline_part) {
         m = sample_spine_mat_by_y(p.y, p.z, is_sternum_cc);
+      } else if (has_lbs) {
+        const uint8_t ja = part.vertex_joint_id[i];
+        const uint8_t jb = part.vertex_joint_id_b[i];
+        const float wa = std::clamp(part.vertex_joint_w_a[i], 0.0f, 1.0f);
+        const Mat4 ma = mat_for_joint(ja, p);
+        if (ja == jb || wa >= 0.999f) {
+          m = ma;
+        } else if (wa <= 0.001f) {
+          m = mat_for_joint(jb, p);
+        } else {
+          // Smooth volume-preserving rigid blend across joint seam (eliminates deep-flexion tendon/skin tearing!)
+          const Mat4 mb = mat_for_joint(jb, p);
+          const V3 pa = xform_pt(ma, p);
+          const V3 pb = xform_pt(mb, p);
+          const V3 wp = pa * wa + pb * (1.0f - wa);
+          part.positions[i * 3u + 0u] = wp.x;
+          part.positions[i * 3u + 1u] = wp.y;
+          part.positions[i * 3u + 2u] = wp.z;
+          min_y = std::min(min_y, wp.y);
+          if (has_n) {
+            const V3 n{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]};
+            const V3 wn = norm3(xform_dir(ma, n) * wa + xform_dir(mb, n) * (1.0f - wa));
+            part.normals[i * 3u + 0u] = wn.x;
+            part.normals[i * 3u + 1u] = wn.y;
+            part.normals[i * 3u + 2u] = wn.z;
+          }
+          continue;
+        }
       } else {
         const uint8_t jid = has_jid ? std::min<uint8_t>(part.vertex_joint_id[i], anatomy::kRigJointCount - 1u) : def_jid;
-        if (jid >= 1u && jid <= 3u) {
-          m = sample_spine_mat_by_y(p.y, p.z, jid == 2u);
-        } else {
-          m = jmats[jid];
-        }
+        m = mat_for_joint(jid, p);
       }
       const V3 wp = xform_pt(m, p);
       part.positions[i * 3u + 0u] = wp.x;
