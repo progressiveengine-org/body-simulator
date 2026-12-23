@@ -1488,40 +1488,56 @@
       n = normalize(n + vec3(cos(vRestPos.x * 1650.0) * 0.022 * uRelief, 0.0, sin(vRestPos.z * 1650.0) * 0.022 * uRelief));
       rough = mix(0.46, 0.28, fasc); sss = 0.68; coat = 0.62; coatRough = 0.13; sssTint = vec3(0.96, 0.14, 0.10);
     } else if (vMat > 37.5) {
-      // Phase 3.3 Deep Fascia & Aponeurosis Sheet (~58 HU): silvery-pearlescent crisscrossed collagen aponeurosis
-      float weave = 0.5 + 0.5 * sin((vRestPos.x * 1550.0 + vRestPos.y * 920.0) + noise3(vRestPos * 260.0) * 2.2)
-                        * sin((vRestPos.z * 1550.0 - vRestPos.y * 920.0) + noise3(vRestPos * 260.0) * 2.2);
-      float fib = fbm3(vec3(vRestPos.x * 340.0, vRestPos.y * 140.0, vRestPos.z * 340.0));
-      baseCol = mix(vec3(0.76, 0.75, 0.71), vec3(0.93, 0.92, 0.89), fib * 0.58 + weave * 0.42);
-      rough = mix(0.38, 0.20, weave); sss = 0.52; coat = 0.54; coatRough = 0.14; sssTint = vec3(0.92, 0.82, 0.74);
+      // Phase 3.3 Deep Fascia & Aponeurosis Sheet (~58 HU): silky pearlescent fine cross-ply collagen
+      vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+      vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
+      vec3 bFib = normalize(cross(n, tFib));
+      float uL = dot(vRestPos, tFib), uC = dot(vRestPos, bFib), uN = dot(vRestPos, n);
+      float plyA = fbm3(vec3((uC + uL * 0.35) * 520.0, (uL - uC * 0.35) * 75.0, uN * 140.0));
+      float plyB = fbm3(vec3((uC - uL * 0.35) * 520.0, (uL + uC * 0.35) * 75.0, uN * 140.0));
+      float weave = 0.5 * (plyA + plyB);
+      baseCol = mix(vec3(0.78, 0.76, 0.72), vec3(0.94, 0.93, 0.89), weave);
+      rough = mix(0.36, 0.22, weave); sss = 0.52; coat = 0.52; coatRough = 0.14; sssTint = vec3(0.92, 0.82, 0.74);
     } else if (vMat > 36.5) {
-      // Phase 3.3 Dense Type-I Collagen Tendon (~72 HU): glistening pearly-ivory longitudinal silk collagen
-      float stria = 0.5 + 0.5 * sin((vRestPos.x * 2150.0 + vRestPos.z * 2150.0) + fbm3(vRestPos * 240.0) * 3.0);
-      float fib = fbm3(vec3(vRestPos.x * 580.0, vRestPos.y * 105.0, vRestPos.z * 580.0));
-      baseCol = mix(vec3(0.83, 0.79, 0.71), vec3(0.97, 0.95, 0.89), fib * 0.52 + stria * 0.48);
-      n = normalize(n + vec3(cos(vRestPos.x * 2150.0) * 0.015 * uRelief, 0.0, sin(vRestPos.z * 2150.0) * 0.015 * uRelief));
-      rough = mix(0.30, 0.16, stria); sss = 0.48; coat = 0.70; coatRough = 0.09; sssTint = vec3(0.98, 0.82, 0.66);
+      // Phase 3.3 Dense Type-I Collagen Tendon (~72 HU): glistening pearly-ivory parallel silk fibrils
+      vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+      vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
+      vec3 bFib = normalize(cross(n, tFib));
+      float uL = dot(vRestPos, tFib), uC = dot(vRestPos, bFib), uN = dot(vRestPos, n);
+      float silk = fbm3(vec3(uC * 760.0, uL * 58.0, uN * 150.0)) * 0.65 +
+                   noise3(vec3(uC * 1650.0, uL * 105.0, uN * 260.0)) * 0.35;
+      baseCol = mix(vec3(0.83, 0.79, 0.72), vec3(0.97, 0.95, 0.90), silk);
+      float dS = noise3(vec3((uC + 0.0004) * 1650.0, uL * 105.0, uN * 260.0)) - silk;
+      n = normalize(n + bFib * (dS * 0.022 * uRelief));
+      rough = mix(0.28, 0.15, silk); sss = 0.48; coat = 0.68; coatRough = 0.09; sssTint = vec3(0.98, 0.82, 0.66);
     } else if (vMat > 35.5) {
-      // Phase 3.3 Striated Skeletal Muscle Belly (~55 HU) + sub-pixel feathered Myotendinous Junction (MTJ) blend!
-      float fasc = 0.5 + 0.5 * sin((vRestPos.x * 1600.0 + vRestPos.z * 1600.0) + fbm3(vRestPos * 165.0) * 4.4);
-      float fib = fbm3(vec3(vRestPos.x * 420.0, vRestPos.y * 85.0, vRestPos.z * 420.0));
-      float perimys = smoothstep(0.74, 0.94, fbm3(vec3(vRestPos.x * 250.0, vRestPos.y * 50.0, vRestPos.z * 250.0)));
-      baseCol = mix(vec3(0.42, 0.088, 0.076), vec3(0.68, 0.195, 0.165), fib * 0.58 + fasc * 0.42);
-      baseCol = mix(baseCol, vec3(0.85, 0.69, 0.64), perimys * 0.30);
-      n = normalize(n + vec3(cos(vRestPos.x * 1600.0 + fib * 3.0) * 0.024 * uRelief, 0.0, sin(vRestPos.z * 1600.0 + fib * 3.0) * 0.024 * uRelief));
-      rough = mix(0.50, 0.31, fasc); sss = 0.64; coat = 0.54; coatRough = 0.15; sssTint = vec3(0.98, 0.18, 0.13);
+      // Phase 3.3 Striated Skeletal Muscle Belly (~55 HU): true surface-tangent anisotropic myofibril fascicles!
+      vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+      vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
+      vec3 bFib = normalize(cross(n, tFib));
+      float uL = dot(vRestPos, tFib), uC = dot(vRestPos, bFib), uN = dot(vRestPos, n);
+      float bundle = fbm3(vec3(uC * 580.0, uL * 48.0, uN * 130.0));
+      float fineF  = noise3(vec3(uC * 1350.0, uL * 88.0, uN * 220.0));
+      float microF = noise3(vec3(uC * 2350.0, uL * 130.0, uN * 310.0));
+      float fasc = bundle * 0.52 + fineF * 0.32 + microF * 0.16;
+      float perimys = smoothstep(0.75, 0.95, fbm3(vec3(uC * 240.0, uL * 32.0, uN * 80.0)));
+      baseCol = mix(vec3(0.40, 0.082, 0.072), vec3(0.66, 0.188, 0.160), fasc);
+      baseCol = mix(baseCol, vec3(0.84, 0.68, 0.63), perimys * 0.20);
+      float fineNext = noise3(vec3((uC + 0.0005) * 1350.0, uL * 88.0, uN * 220.0));
+      n = normalize(n + bFib * ((fineNext - fineF) * 0.036 * uRelief));
+      rough = mix(0.49, 0.32, fasc); sss = 0.65; coat = 0.50; coatRough = 0.16; sssTint = vec3(0.98, 0.18, 0.13);
       if (vCartBlend > 0.005) {
-        float fibFeather = (fbm3(vec3(vRestPos.x * 480.0, vRestPos.y * 52.0, vRestPos.z * 480.0)) - 0.5) * 0.36;
+        float fibFeather = (fbm3(vec3(uC * 420.0, uL * 42.0, uN * 110.0)) - 0.5) * 0.34;
         float mtjW = smoothstep(0.10, 0.90, vCartBlend + fibFeather);
-        float tStria = 0.5 + 0.5 * sin((vRestPos.x * 2150.0 + vRestPos.z * 2150.0) + fbm3(vRestPos * 240.0) * 3.0);
-        vec3 tendCol = mix(vec3(0.83, 0.78, 0.70), vec3(0.96, 0.94, 0.88), fib * 0.52 + tStria * 0.48);
+        float tSilk = fbm3(vec3(uC * 760.0, uL * 58.0, uN * 150.0)) * 0.65 + fineF * 0.35;
+        vec3 tendCol = mix(vec3(0.83, 0.78, 0.71), vec3(0.96, 0.94, 0.89), tSilk);
         vec3 roseEdge = vec3(0.76, 0.52, 0.46);
         float edgeBand = 4.0 * mtjW * (1.0 - mtjW);
         baseCol = mix(baseCol, tendCol, mtjW);
-        baseCol = mix(baseCol, roseEdge, edgeBand * 0.24);
-        rough = mix(rough, mix(0.30, 0.16, tStria), mtjW);
+        baseCol = mix(baseCol, roseEdge, edgeBand * 0.22);
+        rough = mix(rough, mix(0.28, 0.15, tSilk), mtjW);
         sss = mix(sss, 0.48, mtjW);
-        coat = mix(coat, 0.70, mtjW);
+        coat = mix(coat, 0.68, mtjW);
         coatRough = mix(coatRough, 0.09, mtjW);
         sssTint = mix(sssTint, vec3(0.98, 0.82, 0.66), mtjW);
       }
@@ -3862,10 +3878,10 @@
       const fwdL = dsNorm(dsCross(mb.barL, [0, 1, 0]));
       const fwdR = dsNorm(dsCross([0, 1, 0], mb.barR));
       const clPiv = dsAdd(dsAdd(inL, dsMul(fwdL, 0.036)), [0, -0.003, 0]);
-      const clTip = dsAdd(dsSub(dsAdd(mb.gripL, dsMul(fwdL, 0.060 - 0.020*inp.clutch01)), dsMul(mb.barL, 0.014)), [0, -0.004, 0]);
+      const clTip = dsAdd(dsAdd(dsAdd(mb.gripL, dsMul(fwdL, 0.060 - 0.020*inp.clutch01)), dsMul(mb.barL, 0.001)), [0, -0.004, 0]);
       addTube(clPiv, clTip, 0.0050, 0.0042, MAT_STEEL, 8); addSphere(clTip, 0.0056, MAT_STEEL);
       const brPiv = dsAdd(dsAdd(inR, dsMul(fwdR, 0.036)), [0, -0.003, 0]);
-      const brTip = dsAdd(dsSub(dsAdd(mb.gripR, dsMul(fwdR, 0.060 - 0.020*inp.brake01)), dsMul(mb.barR, 0.014)), [0, -0.004, 0]);
+      const brTip = dsAdd(dsAdd(dsAdd(mb.gripR, dsMul(fwdR, 0.060 - 0.020*inp.brake01)), dsMul(mb.barR, 0.001)), [0, -0.004, 0]);
       addTube(brPiv, brTip, 0.0050, 0.0042, MAT_STEEL, 8); addSphere(brTip, 0.0056, MAT_STEEL);
     } else {
       const wf = dsEvalWheelFrame(p0, c, floorSnapY);
@@ -4257,9 +4273,9 @@
         const inL = dsAdd(mb.stem, dsMul(mb.barL, hwM * 0.62));
         const inR = dsAdd(mb.stem, dsMul(mb.barR, hwM * 0.62));
         const clPiv = dsAdd(dsAdd(inL, dsMul(fwdL, 0.036)), [0, -0.003, 0]);
-        const clTip = dsAdd(dsSub(dsAdd(gripL, dsMul(fwdL, 0.060 - 0.020 * clP)), dsMul(mb.barL, 0.014)), [0, -0.004, 0]);
+        const clTip = dsAdd(dsAdd(dsAdd(gripL, dsMul(fwdL, 0.060 - 0.020 * clP)), dsMul(mb.barL, 0.001)), [0, -0.004, 0]);
         const brPiv = dsAdd(dsAdd(inR, dsMul(fwdR, 0.036)), [0, -0.003, 0]);
-        const brTip = dsAdd(dsSub(dsAdd(gripR, dsMul(fwdR, 0.060 - 0.020 * brP)), dsMul(mb.barR, 0.014)), [0, -0.004, 0]);
+        const brTip = dsAdd(dsAdd(dsAdd(gripR, dsMul(fwdR, 0.060 - 0.020 * brP)), dsMul(mb.barR, 0.001)), [0, -0.004, 0]);
         primL = { kind: "cyl", c: gripL, a: mb.barL, r: rTubeL, majorR: 0, hasSec: true, secA: clPiv, secB: clTip, secR: 0.0048 };
         primR = { kind: "cyl", c: gripR, a: mb.barR, r: rTubeR, majorR: 0, hasSec: true, secA: brPiv, secB: brTip, secR: 0.0048 };
         hdL = inp.clutch01 > 0.12 ? evaluateHandGrip20DofJs("lever_pull", inp.clutch01) : evaluateHandGrip20DofJs("handlebar", 0.94);
@@ -10725,7 +10741,7 @@
 
   async function init() {
     try {
-      const vq = "?v=58";
+      const vq = "?v=59";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

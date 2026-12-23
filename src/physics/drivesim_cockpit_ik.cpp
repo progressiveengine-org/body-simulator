@@ -411,14 +411,15 @@ void eval_motorcycle_bars(
 }
 
 /// Evaluates authentic shorty 2-finger motorcycle brake/clutch lever pivot & ball-tip coordinates.
-/// Terminates cleanly beneath the Middle finger (`-bar_dir * 0.014 m`) so Ring & Pinky fingers wrap
-/// unobstructed around the handlebar grip with zero finger-pinch hazard even at 100% full pull!
+/// Extends cleanly past the lateral side of Middle finger (`+bar_dir * 0.001 m`) so BOTH Index & Middle
+/// fingers pull squarely on the flat lever blade (never slipping past the ball tip!) while Ring & Pinky
+/// wrap tightly around the handlebar grip with pinch-free clearance even at 100% full pull!
 void eval_motorcycle_lever(
     const V3& grip_in, const V3& grip_c, const V3& bar_dir, const V3& fwd_dir,
     float pull_01, V3& out_piv, V3& out_tip) noexcept {
   const float p = std::clamp(pull_01, 0.0f, 1.0f);
   out_piv = grip_in + fwd_dir * 0.036f - V3{0.0f, 0.003f, 0.0f};
-  out_tip = grip_c + fwd_dir * (0.060f - 0.020f * p) - bar_dir * 0.014f - V3{0.0f, 0.004f, 0.0f};
+  out_tip = grip_c + fwd_dir * (0.060f - 0.020f * p) + bar_dir * 0.001f - V3{0.0f, 0.004f, 0.0f};
 }
 
 void append_tube_prop(
@@ -1681,9 +1682,14 @@ void apply_drivesim_hand_articulation_to_skeleton(
       frec[static_cast<size_t>(f)].p_dip0 = p_dip;
       frec[static_cast<size_t>(f)].splay_ax = hz;
 
-      // Keep fingers tight & cohesive around rims/bars/knobs (prevents pinky flaring off gear knobs!)
-      const float max_splay = (prim.kind == GripPrimitiveKind::Sphere) ? 3.5f : 1.5f;
-      const float splay_deg = std::clamp(hd.fingers_deg[static_cast<size_t>(f)][3], -max_splay, max_splay);
+      // Keep fingers tight & cohesive around rims/bars/knobs (and pair Index+Middle cleanly on 2-finger moto lever!)
+      const float max_splay = (prim.kind == GripPrimitiveKind::Sphere) ? 3.5f : 3.5f;
+      float splay_deg = std::clamp(hd.fingers_deg[static_cast<size_t>(f)][3], -max_splay, max_splay);
+      if (is_lever_pull && prim.has_secondary) {
+        // Slightly converge Index/Middle onto the 2-finger lever blade and keep Ring/Pinky neatly seated on grip!
+        static constexpr float kLeverSplay[4] = {-1.8f, -3.2f, 2.5f, 3.0f};
+        splay_deg = kLeverSplay[f];
+      }
       const float splay_r = sgn * splay_deg * kDeg2Rad;
       V3 cur_hx = hx;
       if (std::fabs(splay_r) > 1e-4f) {
@@ -1736,11 +1742,18 @@ void apply_drivesim_hand_articulation_to_skeleton(
                                                 : (is_sphere ? (52.0f * grip_c) : (82.0f * grip_c));
         const bool closest_guard = !extended_for_sec;
 
-        const bool use_sec = prim.has_secondary;
-        float mcp_deg = solve_mesh_contact_curl_deg(prox, prim, p_mcp, cur_hx, -4.0f, mcp_goal, -16.0f, true, use_sec, closest_guard);
+        // Full-contact anatomical wrap (eliminates under-grip air gaps & hovering Pinky claw on moto grips!):
+        // Seat ProxP tangent on top of cylinder (0.00 mm pen), then curl MidP & DistP tightly around grip!
+        const bool is_moto_grip_finger = (is_lever_pull && !lever_finger);
+        const float mcp_lo = is_moto_grip_finger ? 0.0f : -4.0f;
+        const float mcp_back = is_moto_grip_finger ? -12.0f : -16.0f;
+        const float pip_min_clr = is_moto_grip_finger ? 0.0036f : 0.0055f;
+        const float dip_min_clr = is_moto_grip_finger ? 0.0036f : 0.0068f;
+        const bool use_sec = is_moto_grip_finger ? false : prim.has_secondary;
+        float mcp_deg = solve_mesh_contact_curl_deg(prox, prim, p_mcp, cur_hx, mcp_lo, mcp_goal, mcp_back, true, use_sec, closest_guard);
         if (prim.kind != GripPrimitiveKind::None && mid) {
-          while (mcp_deg > -16.0f &&
-                 prim_sdf(prim, rotate_pt_axis(p_pip, p_mcp, cur_hx, -mcp_deg * kDeg2Rad), use_sec) < 0.0055f) {
+          while (mcp_deg > mcp_back &&
+                 prim_sdf(prim, rotate_pt_axis(p_pip, p_mcp, cur_hx, -mcp_deg * kDeg2Rad), use_sec) < pip_min_clr) {
             mcp_deg -= 2.0f;
           }
         }
@@ -1752,10 +1765,12 @@ void apply_drivesim_hand_articulation_to_skeleton(
         frec[static_cast<size_t>(f)].p_pip_after_mcp = p_pip;
 
         if (mid) {
-          float pip_deg = solve_mesh_contact_curl_deg(mid, prim, p_pip, cur_hx, 0.0f, pip_goal, -24.0f, false, use_sec, closest_guard);
+          const float pip_lo = is_moto_grip_finger ? 8.0f : 0.0f;
+          const float pip_back = is_moto_grip_finger ? -6.0f : -24.0f;
+          float pip_deg = solve_mesh_contact_curl_deg(mid, prim, p_pip, cur_hx, pip_lo, pip_goal, pip_back, false, use_sec, closest_guard);
           if (prim.kind != GripPrimitiveKind::None && dist) {
-            while (pip_deg > -24.0f &&
-                   prim_sdf(prim, rotate_pt_axis(p_dip, p_pip, cur_hx, -pip_deg * kDeg2Rad), use_sec) < 0.0068f) {
+            while (pip_deg > pip_back &&
+                   prim_sdf(prim, rotate_pt_axis(p_dip, p_pip, cur_hx, -pip_deg * kDeg2Rad), use_sec) < dip_min_clr) {
               pip_deg -= 2.0f;
             }
           }
@@ -1766,7 +1781,9 @@ void apply_drivesim_hand_articulation_to_skeleton(
           frec[static_cast<size_t>(f)].p_dip_after_pip = p_dip;
         }
         if (dist) {
-          const float dip_deg = solve_mesh_contact_curl_deg(dist, prim, p_dip, cur_hx, 0.0f, dip_goal, -36.0f, false, use_sec, closest_guard);
+          const float dip_lo = is_moto_grip_finger ? 8.0f : 0.0f;
+          const float dip_back = is_moto_grip_finger ? -6.0f : -36.0f;
+          const float dip_deg = solve_mesh_contact_curl_deg(dist, prim, p_dip, cur_hx, dip_lo, dip_goal, dip_back, false, use_sec, closest_guard);
           frec[static_cast<size_t>(f)].dip_r = -dip_deg * kDeg2Rad;
           rotate_mesh(dist, p_dip, cur_hx, -dip_deg * kDeg2Rad);
         }

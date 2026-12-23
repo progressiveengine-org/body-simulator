@@ -395,9 +395,62 @@ int main() {
               }
             }
           }
-          std::printf("[stage32_test] Moto shorty lever pull=%.2f Ring/Pinky clearance=%.2f mm\n",
-                      pull, min_ring_pinky_lever_mm);
+          // Also verify BOTH Index (d=2) and Middle (d=3) sit squarely ON the lever blade (not slipping off ball tip!)
+          // AND Ring (d=4) & Pinky (d=5) wrap tightly around the handlebar cylinder (`gap <= 3.0 mm`)!
+          float worst_lever_digit_gap_mm = 0.0f;
+          float worst_lever_digit_t = 0.0f;
+          for (int d : {2, 3}) {
+            float d_min = 999.0f;
+            float d_t_at_min = 0.0f;
+            for (const char* pre : {"HandMidP", "HandDistP"}) {
+              const std::string bn = std::string(pre) + std::to_string(d) + "_R";
+              for (const auto& pt : sk_m.parts) {
+                if (pt.name != bn) continue;
+                const size_t nv = pt.positions.size() / 3u;
+                for (size_t i = 0; i < nv; ++i) {
+                  const float x = pt.positions[i * 3u], y = pt.positions[i * 3u + 1u], z = pt.positions[i * 3u + 2u];
+                  const float ax = pr.secondary_pt_b_m[0] - pr.secondary_pt_m[0];
+                  const float ay = pr.secondary_pt_b_m[1] - pr.secondary_pt_m[1];
+                  const float az = pr.secondary_pt_b_m[2] - pr.secondary_pt_m[2];
+                  const float ab2 = ax * ax + ay * ay + az * az;
+                  const float t_raw = (ab2 > 1e-8f) ? (((x - pr.secondary_pt_m[0]) * ax +
+                                                        (y - pr.secondary_pt_m[1]) * ay +
+                                                        (z - pr.secondary_pt_m[2]) * az) / ab2) : 0.0f;
+                  const float t = std::clamp(t_raw, 0.0f, 1.0f);
+                  const float qx = x - (pr.secondary_pt_m[0] + ax * t);
+                  const float qy = y - (pr.secondary_pt_m[1] + ay * t);
+                  const float qz = z - (pr.secondary_pt_m[2] + az * t);
+                  const float dist_mm = (std::sqrt(qx * qx + qy * qy + qz * qz) - pr.secondary_radius_m) * 1000.0f;
+                  if (dist_mm < d_min) { d_min = dist_mm; d_t_at_min = t_raw; }
+                }
+              }
+            }
+            worst_lever_digit_gap_mm = std::max(worst_lever_digit_gap_mm, d_min);
+            worst_lever_digit_t = std::max(worst_lever_digit_t, d_t_at_min);
+          }
+          float pinky_grip_gap_mm = 999.0f;
+          for (const char* pre : {"HandProxP5_R", "HandMidP5_R", "HandDistP5_R"}) {
+            for (const auto& pt : sk_m.parts) {
+              if (pt.name != pre) continue;
+              const size_t nv = pt.positions.size() / 3u;
+              for (size_t i = 0; i < nv; ++i) {
+                const float dx = pt.positions[i * 3u] - pr.center_m[0];
+                const float dy = pt.positions[i * 3u + 1u] - pr.center_m[1];
+                const float dz = pt.positions[i * 3u + 2u] - pr.center_m[2];
+                const float along = dx * pr.axis_u[0] + dy * pr.axis_u[1] + dz * pr.axis_u[2];
+                const float rx = dx - pr.axis_u[0] * along;
+                const float ry = dy - pr.axis_u[1] * along;
+                const float rz = dz - pr.axis_u[2] * along;
+                const float gd = (std::sqrt(rx * rx + ry * ry + rz * rz) - pr.radius_m) * 1000.0f;
+                pinky_grip_gap_mm = std::min(pinky_grip_gap_mm, gd);
+              }
+            }
+          }
+          std::printf("[stage32_test] Moto shorty lever pull=%.2f Ring/Pinky clr=%.2f mm | Idx/Mid gap=%.2f mm (t=%.2f) | Pinky grip gap=%.2f mm\n",
+                      pull, min_ring_pinky_lever_mm, worst_lever_digit_gap_mm, worst_lever_digit_t, pinky_grip_gap_mm);
           BS_REQUIRE(min_ring_pinky_lever_mm >= 6.0f);
+          BS_REQUIRE(worst_lever_digit_gap_mm <= 3.0f && worst_lever_digit_t <= 0.98f);
+          BS_REQUIRE(pinky_grip_gap_mm <= 2.5f);
         }
       }
       {

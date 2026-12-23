@@ -1367,9 +1367,10 @@ int main(int argc, char** argv) {
         pts = std::move(nxt);
       }
     };
-    // 3-pass Taubin smoothing on Pectoralis Major & 2-pass on External Oblique to eliminate sternal/costal notches!
-    const int taubin_passes = contains(nl_fixed, "pectoralis major") ? 3
-                            : (contains(nl_fixed, "external oblique") ? 2 : 1);
+    // Multi-pass Taubin smoothing on broad superficial hero sheets to eliminate QEM sawtooth borders
+    // (Pectoralis sternal edge, External oblique rib digitations, Gluteus maximus lateral edge)!
+    const int taubin_passes = (contains(nl_fixed, "pectoralis major") || contains(nl_fixed, "external oblique")) ? 3
+                            : (contains(nl_fixed, "gluteus maximus") || contains(nl_fixed, "trapezius")) ? 2 : 1;
     for (int tp = 0; tp < taubin_passes; ++tp) {
       taubin_smooth(pf);
       taubin_smooth(pm);
@@ -1412,28 +1413,130 @@ int main(int argc, char** argv) {
     }
 
     // External Oblique (`FJ1452/FJ1452M`) authentic curved Linea Semilunaris window:
-    // True Linea semilunaris curves smoothly from |x|~0.072m at costal margin down to |x|~0.036m at pubis!
-    // Keep everything LATERAL to Linea semilunaris 100% rich crimson muscle, and tuck ONLY the medial
-    // anterior rectus-sheath zone (-8.0 mm Z) cleanly behind our sculpted 6-pack Rectus abdominis!
+    // True Linea semilunaris curves smoothly from |x|~0.074m at costal margin down to |x|~0.036m at pubis!
+    // Tuck the medial anterior rectus-sheath zone cleanly (-13.5 mm Z) behind our sculpted 6-pack Rectus abdominis
+    // so there are ZERO lower-abdomen Z-fighting red polka-dots!
     const bool is_ext_oblique = contains(nl_fixed, "external oblique");
+    const bool is_pec_major   = contains(nl_fixed, "pectoralis major");
+    const bool is_glut_max    = contains(nl_fixed, "gluteus maximus");
+    const bool is_deep_t2_back =
+        contains(nl_fixed, "splenius") || contains(nl_fixed, "rhomboid") ||
+        contains(nl_fixed, "semispinalis") || contains(nl_fixed, "spinalis") ||
+        contains(nl_fixed, "iliocostalis cervicis");
+    const bool is_pubo_sling =
+        contains(nl_fixed, "puborectalis") || contains(nl_fixed, "pubococcygeus") ||
+        contains(nl_fixed, "superficial perineal");
     auto linea_semi_x = [](double y) -> double {
       const double t = std::clamp((y - 0.90) / 0.34, 0.0, 1.0);
       return 0.036 + 0.038 * t;
     };
     if (is_ext_oblique) {
       auto tuck_rectus_window = [&](std::vector<D3>& pts) {
+        const auto ne = compute_vertex_normals(pts, mesh.tris);
         for (size_t i = 0; i < nv; ++i) {
-          if (pts[i].z > 0.025) {
+          if (pts[i].z > 0.022) {
             const double xs = linea_semi_x(pts[i].y);
-            const double rw = smoothstep01_d(xs + 0.008, xs - 0.014, std::fabs(pts[i].x));
-            const double zw = smoothstep01_d(0.025, 0.056, pts[i].z);
-            pts[i].z -= 0.0088 * rw * zw;
+            const double rw = smoothstep01_d(xs + 0.008, xs - 0.012, std::fabs(pts[i].x));
+            const double zw = smoothstep01_d(0.022, 0.052, pts[i].z);
+            pts[i].z -= 0.0138 * rw * zw;
+          }
+          // Smoothly feather sharp superior-lateral costal teeth interdigitating with Serratus anterior!
+          if (pts[i].y > 1.13 && std::fabs(pts[i].x) > 0.105) {
+            const double fw = smoothstep01_d(1.13, 1.24, pts[i].y) * smoothstep01_d(0.105, 0.145, std::fabs(pts[i].x));
+            pts[i] = pts[i] - ne[i] * (0.0048 * fw);
           }
         }
       };
       tuck_rectus_window(pf);
       tuck_rectus_window(pm);
       tuck_rectus_window(pa);
+    }
+    if (is_pec_major) {
+      // Smoothly bevel sternal origin edge flush onto sternum AND align jagged medial X-silhouette along clean sternal curve!
+      auto smooth_sternal_pec = [&](std::vector<D3>& pts) {
+        for (size_t i = 0; i < nv; ++i) {
+          const double ax = std::fabs(pts[i].x);
+          if (pts[i].z > 0.058 && ax < 0.036) {
+            const double sw = smoothstep01_d(0.036, 0.012, ax);
+            pts[i].z -= 0.0028 * sw;
+            // Clean anatomical sternal margin curve (eliminates voxel sawtooth notches flanking sternum!)
+            const double sgn = (pts[i].x >= 0.0) ? 1.0 : -1.0;
+            const double y_curve = 0.0155 + 0.0165 * smoothstep01_d(1.31, 1.18, pts[i].y);
+            if (ax < y_curve + 0.014) {
+              const double ew = smoothstep01_d(y_curve + 0.014, y_curve - 0.002, ax);
+              const double target_x = std::max(ax, y_curve);
+              pts[i].x = sgn * (ax + (target_x - ax) * (0.78 * ew));
+            }
+          }
+        }
+      };
+      smooth_sternal_pec(pf);
+      smooth_sternal_pec(pm);
+      smooth_sternal_pec(pa);
+    }
+    if (contains(nl_fixed, "trapezius")) {
+      // Drape Trapezius smoothly & symmetrically over C7-T4 spinous processes (clean diamond speculum!)
+      auto smooth_trap_diamond = [&](std::vector<D3>& pts) {
+        for (size_t i = 0; i < nv; ++i) {
+          if (pts[i].y >= 1.30 && pts[i].y <= 1.44 && std::fabs(pts[i].x) < 0.052 && pts[i].z < -0.120) {
+            const double yw = smoothstep01_d(1.30, 1.34, pts[i].y) * smoothstep01_d(1.44, 1.40, pts[i].y);
+            const double xw = smoothstep01_d(0.052, 0.025, std::fabs(pts[i].x));
+            pts[i].z -= 0.0028 * yw * xw;
+          }
+        }
+      };
+      smooth_trap_diamond(pf);
+      smooth_trap_diamond(pm);
+      smooth_trap_diamond(pa);
+    }
+    if (is_glut_max) {
+      // Gently feather Gluteus maximus anterior-lateral margin into Iliotibial tract (eliminates abrupt hip cliff!)
+      auto feather_glute_edge = [&](std::vector<D3>& pts) {
+        const auto ng = compute_vertex_normals(pts, mesh.tris);
+        for (size_t i = 0; i < nv; ++i) {
+          const double lat_w = smoothstep01_d(0.112, 0.148, std::fabs(pts[i].x)) *
+                               smoothstep01_d(-0.088, -0.025, pts[i].z);
+          if (lat_w > 0.01) {
+            pts[i] = pts[i] - ng[i] * (0.0038 * lat_w);
+          }
+        }
+      };
+      feather_glute_edge(pf);
+      feather_glute_edge(pm);
+      feather_glute_edge(pa);
+    }
+    if (is_deep_t2_back) {
+      // Keep deep upper-back/neck tendons cleanly anterior (+6.5 mm Z) beneath superficial Trapezius C7-T4 speculum
+      // (eliminates asymmetric protruding grey tendon pebbles flanking the dorsal thoracic midline!)
+      const double tuck_amt = contains(nl_fixed, "rhomboid") ? 0.0055 : 0.0075;
+      auto tuck_under_trap = [&](std::vector<D3>& pts) {
+        for (size_t i = 0; i < nv; ++i) {
+          if (pts[i].y >= 1.22 && pts[i].y <= 1.44 && std::fabs(pts[i].x) < 0.068 && pts[i].z < -0.105) {
+            const double yw = smoothstep01_d(1.22, 1.26, pts[i].y) * smoothstep01_d(1.44, 1.40, pts[i].y);
+            const double xw = smoothstep01_d(0.068, 0.045, std::fabs(pts[i].x));
+            pts[i].z += tuck_amt * yw * xw;
+          }
+        }
+      };
+      tuck_under_trap(pf);
+      tuck_under_trap(pm);
+      tuck_under_trap(pa);
+    }
+    if (is_pubo_sling) {
+      // Fuse Left & Right Puborectalis / Pubococcygeus posterior midline smoothly into a continuous U-shaped
+      // anorectal sling & anococcygeal raphe (closes the artificial 7.6 mm BP3D segmentation gap behind rectum!)
+      auto fuse_anorectal_sling = [&](std::vector<D3>& pts) {
+        for (size_t i = 0; i < nv; ++i) {
+          if (pts[i].z < -0.036 && std::fabs(pts[i].x) < 0.014) {
+            const double zw = smoothstep01_d(-0.036, -0.052, pts[i].z);
+            const double xw = smoothstep01_d(0.014, 0.003, std::fabs(pts[i].x));
+            pts[i].x *= (1.0 - 0.94 * zw * xw);
+          }
+        }
+      };
+      fuse_anorectal_sling(pf);
+      fuse_anorectal_sling(pm);
+      fuse_anorectal_sling(pa);
     }
 
     auto apply_cortical_clearance = [&](std::vector<D3>& pts, const SkelHash& shash) {
@@ -1507,26 +1610,27 @@ int main(int argc, char** argv) {
       jmask = bit(0) | bit(1) | bit(2) | bit(3) | bit(6) | bit(7) | bit(8) | bit(9);
     }
 
-    // Periosteal Tendon Enthesis Pinning (eliminates floating elbow/finger/knee tendon tips in Spine Twist & Squat!):
-    // Smoothly pulls extreme proximal/distal limb tendon tips flush onto nearest bone cortex, with strict
-    // 96% phalanx-cortex hugging on distal hand tendons so ZERO thin needles jut off open fingers!
-    if ((region_id == 2u || region_id == 3u || region_id == 4u) && !is_aponeurosis && !is_pelvic_floor_m) {
+    // Periosteal Tendon Enthesis Pinning (eliminates floating elbow/finger/knee/subscapularis tendon tips!):
+    if ((region_id == 2u || region_id == 3u || region_id == 4u || (region_id == 1u && nv < 48u)) && !is_aponeurosis && !is_pelvic_floor_m) {
+      const bool is_subscap = contains(nl_fixed, "subscapularis");
       auto pin_enthesis_tips = [&](std::vector<D3>& pts, const SkelHash& shash) {
         const double y_wrist = static_cast<double>(rig_f23.joints[(side >= 0) ? 12u : 13u].pivot[1]);
         for (size_t i = 0; i < nv; ++i) {
           const double u = std::clamp((dot3(pts[i] - ctr_f, pca) - u_min) / u_span, 0.0, 1.0);
-          const double tip_w = std::max(1.0 - smoothstep01_d(0.0, 0.070, u), smoothstep01_d(0.930, 1.0, u));
+          const double tip_w = std::max(1.0 - smoothstep01_d(0.0, is_subscap ? 0.14 : 0.075, u),
+                                        smoothstep01_d(is_subscap ? 0.86 : 0.925, 1.0, u));
           const bool is_finger_tendon = (is_forearm_or_hand && pts[i].y < y_wrist - 0.010);
           if (!is_finger_tendon && tip_w < 0.05) continue;
           SkelVertex sv{};
           double db = 0.0;
-          if (shash.nearest(pts[i], is_finger_tendon ? 0.032 : 0.022, sv, db, side, jmask)) {
+          const double sr = (is_finger_tendon || is_subscap) ? 0.036 : 0.024;
+          if (shash.nearest(pts[i], sr, sv, db, side, jmask)) {
             if (is_finger_tendon && db > 0.0010) {
               const D3 anchor = sv.pos + sv.norm * 0.0006;
               pts[i] = pts[i] + (anchor - pts[i]) * 0.96;
             } else if (tip_w >= 0.05 && db > 0.0014) {
               const D3 anchor = sv.pos + sv.norm * 0.0008;
-              pts[i] = pts[i] + (anchor - pts[i]) * (0.80 * tip_w);
+              pts[i] = pts[i] + (anchor - pts[i]) * (0.94 * tip_w);
             }
           }
         }
@@ -1639,14 +1743,26 @@ int main(int argc, char** argv) {
                                 contains(nl_fixed, "deltoid") || contains(nl_fixed, "gluteus") ||
                                 contains(nl_fixed, "diaphragm") || is_pelvic_floor_m;
     const double mtj_end = is_broad_sheet ? 0.08 : 0.13;
-    // Scale contraction radial bulge amplitude with muscle cross-sectional fullness (up to 22 mm on major prime movers!)
+    // Physiological Hill Constant-Volume Contraction Bulge (~9-12% radius delta = 3.0..8.2 mm max!):
+    // Prevents over-inflated Michelin-man arms, Gluteus border cliffs & distal ankle bulbs at 100% flex!
     const double pcsa_est = std::max(0.5, (vol_m3 * 1e6) / std::max(2.0, u_span * 100.0));
-    const double bulge_amp_m = std::clamp(0.008 + 0.0012 * std::sqrt(pcsa_est) * 3.8, 0.007, 0.022);
+    const double bulge_amp_m = std::clamp(0.0026 + 0.00052 * std::sqrt(pcsa_est) * 2.2, 0.0024, 0.0080);
 
     std::vector<double> wa_f(nv, 1.0);
     for (size_t i = 0; i < nv; ++i) {
       const double u = std::clamp((dot3(pf[i] - ctr_f, pca) - u_min) / u_span, 0.0, 1.0);
-      const double belly_w = (is_aponeurosis || is_tendon) ? 0.0 : std::pow(std::sin(kPi * u), 1.30);
+      double belly_w = (is_aponeurosis || is_tendon) ? 0.0 : std::pow(std::sin(kPi * u), 1.65);
+      // Taper lower-leg ankle region (y < 0.165 m) cleanly to zero bulge so malleoli stay crisp & slender!
+      if (region_id == 4u && pf[i].y < 0.185) {
+        belly_w *= smoothstep01_d(0.115, 0.185, pf[i].y);
+      }
+      // Damp bulge on Gluteus/Oblique perimeter edges so borders stay seamlessly flush with fascia!
+      if (is_glut_max) {
+        belly_w *= (1.0 - 0.85 * smoothstep01_d(0.105, 0.145, std::fabs(pf[i].x)));
+      }
+      if (is_ext_oblique) {
+        belly_w *= 0.60;
+      }
 
       // Authentic adult age-85 sarcopenia (Lexell 1995 / Janssen 2000: ~20% radial belly atrophy)
       const double sarc_m = -0.0042 * belly_w;
@@ -1675,10 +1791,15 @@ int main(int argc, char** argv) {
         encoded_mat = 98u;
       } else {
         const D3 rel = pf[i] - ctr_f;
-        const double wave = 0.032 * std::sin(rel.x * 85.0 + rel.y * 70.0 + rel.z * 80.0);
-        const double tw_prox = 1.0 - smoothstep01_d(std::max(0.0, mtj_end - 0.06 + wave), mtj_end + 0.08 + wave, u);
-        const double tw_dist = smoothstep01_d(1.0 - mtj_end - 0.08 + wave, std::min(1.0, 1.0 - mtj_end + 0.06 + wave), u);
+        const bool suppress_wave = (is_pec_major && std::fabs(pf[i].x) < 0.036);
+        const double wave = suppress_wave ? 0.0 : (0.022 * std::sin(rel.x * 85.0 + rel.y * 70.0 + rel.z * 80.0));
+        const double tw_prox = 1.0 - smoothstep01_d(std::max(0.0, mtj_end - 0.05 + wave), mtj_end + 0.08 + wave, u);
+        const double tw_dist = smoothstep01_d(1.0 - mtj_end - 0.08 + wave, std::min(1.0, 1.0 - mtj_end + 0.05 + wave), u);
         double tw = std::clamp(std::max(tw_prox, tw_dist), 0.0, 1.0);
+        // Smooth distal ankle tendon transition on lower-leg muscles (y < 0.145 m) for crisp ankle silhouette!
+        if (region_id == 4u && pf[i].y < 0.155 && pf[i].y > 0.035 && !contains(nl_fixed, "brevis")) {
+          tw = std::max(tw, 0.85 * smoothstep01_d(0.155, 0.095, pf[i].y));
+        }
         if (is_ext_oblique && pf[i].z > 0.024) {
           // Authentic curved Linea Semilunaris transition strictly medial to x_semi(y) -> rich crimson flanks!
           const double xs = linea_semi_x(pf[i].y);

@@ -164,6 +164,27 @@ struct MuscleMuscleContactReport {
   std::string worst_muscle_part;
 };
 
+/// Single detached, levitating, or unanchored muscle/fascia component flagged by the engine validator.
+struct MuscleAttachmentViolation {
+  std::string region_part;          // Region mesh containing the component (e.g. "Muscles_HeadNeck")
+  size_t component_verts = 0u;      // Vertex count of this connected component
+  float origin_gap_mm = 0.0f;       // Distance from proximal end (u<=0.12) to nearest bone or attached muscle
+  float insertion_gap_mm = 0.0f;    // Distance from distal end (u>=0.88) to nearest bone or attached muscle
+  float p95_support_gap_mm = 0.0f;  // 95th-percentile distance of component to nearest bone/muscle support
+  std::array<float, 3> centroid_m{};
+};
+
+/// Systemic engine audit verifying EVERY muscle component is anchored at BOTH ends (no levitating sheets!).
+struct MuscleAttachmentAuditReport {
+  size_t total_components = 0u;
+  size_t detached_components = 0u;
+  size_t head_detached_components = 0u;
+  float max_origin_gap_mm = 0.0f;
+  float max_insertion_gap_mm = 0.0f;
+  float max_head_p95_float_mm = 0.0f;
+  std::vector<MuscleAttachmentViolation> violations;
+};
+
 /// Audits all muscle mid-belly & deep-fascia vertices in `skel` against the full live CT bone cortex
 /// using true nearest-surface signed distance (zero false positives from far faces of thin bones).
 [[nodiscard]] MuscleBonePenetrationReport audit_muscle_bone_clearance(
@@ -172,6 +193,15 @@ struct MuscleMuscleContactReport {
 /// Audits all distinct muscle components in `skel` for inter-muscle volumetric interpenetration.
 [[nodiscard]] MuscleMuscleContactReport audit_muscle_muscle_interpenetration(
     const ProceduralSkeleton& skel, float overlap_tol_mm = 1.0f);
+
+/// Systemic hard engine attachment & levitation audit across every connected muscle/fascia component:
+/// flags any component whose origin or insertion fails to contact bone or an interdigitating muscle/fascia,
+/// or whose facial belly levitates unsupported in mid-air (`emit_stderr_warnings = true` logs hard warnings).
+[[nodiscard]] MuscleAttachmentAuditReport audit_muscle_attachments(
+    const ProceduralSkeleton& skel,
+    float max_endpoint_gap_mm = 4.5f,
+    float max_head_float_mm = 7.5f,
+    bool emit_stderr_warnings = true);
 
 /// Systemic whole-skeleton cortical clearance resolver: detects any muscle mid-belly or aponeurosis
 /// vertex intruding into bone cortex (ribs, sternum, clavicles, scapula, skull, limb shafts) and

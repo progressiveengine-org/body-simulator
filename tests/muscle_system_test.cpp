@@ -254,12 +254,32 @@ int main() {
     }
     const auto pen_neutral = audit_muscle_bone_clearance(sk_att, 0.0f);
     const auto mm_neutral = audit_muscle_muscle_interpenetration(sk_att, 1.0f);
+    const auto att_audit = audit_muscle_attachments(sk_att, 4.5f, 7.5f, true);
     std::printf("[muscle_system_test] Neutral clearance: bone_pen=%zu/%zu (%.2f%%, p99=%.2fmm, max=%.2fmm %s vs %s) | muscle_overlap=%zu (%zu comps, p99=%.2fmm) | lbs2=%zu\n",
                 pen_neutral.penetrating_verts, pen_neutral.total_belly_verts,
                 100.0 * static_cast<double>(pen_neutral.penetrating_verts) / std::max<size_t>(1u, pen_neutral.total_belly_verts),
                 pen_neutral.p99_penetration_mm, pen_neutral.max_penetration_mm,
                 pen_neutral.worst_muscle_part.c_str(), pen_neutral.worst_bone_part.c_str(),
                 mm_neutral.interpenetrating_verts, mm_neutral.distinct_components, mm_neutral.p99_interpenetration_mm, lbs2_verts);
+    std::printf("[muscle_system_test] Hard Attachment Audit: %zu comps | detached=%zu (head=%zu) | max_orig=%.2fmm | max_ins=%.2fmm | head_p95_float=%.2fmm\n",
+                att_audit.total_components, att_audit.detached_components, att_audit.head_detached_components,
+                att_audit.max_origin_gap_mm, att_audit.max_insertion_gap_mm, att_audit.max_head_p95_float_mm);
+    expect(att_audit.head_detached_components == 0u,
+           "Zero facial/head-neck muscles may detach or levitate off the skull/modiolus/orbicularis");
+    expect(att_audit.detached_components == 0u,
+           "Zero body muscle/fascia components may have detached origin or insertion (>4.5 mm gap)");
+    expect(att_audit.max_head_p95_float_mm < 7.5f,
+           "All facial mimetic muscles must hug the skull & nasal cartilage (p95 float < 7.5 mm)");
+    // Verify 3-layer TA2 Perineum structures are synthesized on both Female & Male!
+    bool has_pb = false, has_eas = false, has_bs = false, has_stp = false;
+    for (const auto& st : att_rep.states) {
+      if (st.name == "PerinealBody") has_pb = true;
+      if (st.name == "ExternalAnalSphincter") has_eas = true;
+      if (st.name == "Bulbospongiosus_L") has_bs = true;
+      if (st.name == "SuperficialTransversePerineal_L") has_stp = true;
+    }
+    expect(has_pb && has_eas && has_bs && has_stp,
+           "3-layer TA2 Perineum (PerinealBody, ExternalAnalSphincter, Bulbospongiosus, SuperficialTransversePerineal) must be built");
     expect(lbs2_verts >= 500u, "Joint-crossing muscles must carry smooth 2-bone LBS weights");
     expect(pen_neutral.penetrating_verts * 100u < pen_neutral.total_belly_verts * 3u,
            "Neutral post-resolution mid-belly cortical intrusion rate must stay < 3%");
