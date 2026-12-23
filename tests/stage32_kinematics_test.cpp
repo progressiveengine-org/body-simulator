@@ -193,14 +193,18 @@ int main() {
       const auto vi = bs::physics::evaluate_drivesim_animation_inputs(vp, 3.0f);
       const auto vpose = bs::physics::solve_drivesim_cockpit_pose(rig, vc, vi, true);
       const auto vprops = bs::physics::build_drivesim_cockpit_props_mesh(rig, vc, vi, 0.0f);
-      std::printf("[stage32_test] Vehicle preset %d: palm_err=(%.1f,%.1f)mm, pen=%.2fmm, props=%zu tris\n",
+      std::printf("[stage32_test] Vehicle preset %d: palm_err=(%.1f,%.1f)mm, pron=(%.0f,%.0f)deg, wr_tw=(%.1f,%.1f)deg, wr_sw=(%.1f,%.1f)deg, pen=%.2fmm, props=%zu tris\n",
                   static_cast<int>(vp), vpose.left_palm_grip_err_mm, vpose.right_palm_grip_err_mm,
+                  vpose.left_forearm_pronation_deg, vpose.right_forearm_pronation_deg,
+                  vpose.left_wrist_axial_twist_deg, vpose.right_wrist_axial_twist_deg,
+                  vpose.left_wrist_swing_deg, vpose.right_wrist_swing_deg,
                   vpose.collision_report.max_penetration_after_mm, vprops.indices.size() / 3u);
       BS_REQUIRE(vpose.left_palm_grip_err_mm < 15.0f && vpose.right_palm_grip_err_mm < 15.0f);
+      BS_REQUIRE(std::fabs(vpose.left_wrist_axial_twist_deg) < 12.0f && std::fabs(vpose.right_wrist_axial_twist_deg) < 12.0f);
       BS_REQUIRE(vprops.indices.size() >= 900u);
     }
 
-    // Verify 38-bone 5-finger tangent-wrap curls tightly around the rim with ZERO bone-through-rim penetration!
+    // Verify 38-bone 5-finger tangent-wrap curls tightly around the EXACT curved Torus rim with ZERO penetration!
     if (has_ssm) {
       const auto df = bs::anatomy::derive_dimorphism_profile(f23);
       auto sk_wrap = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, f23, df, true, 0.0f);
@@ -222,7 +226,7 @@ int main() {
           (after_tip[1] - before_tip[1]) * (after_tip[1] - before_tip[1]) +
           (after_tip[2] - before_tip[2]) * (after_tip[2] - before_tip[2])) * 1000.0f;
 
-      // Measure worst vertex-level bone penetration across ALL finger & thumb bones against the steering rim cylinder!
+      // Measure worst vertex-level bone penetration across ALL finger & thumb bones against the EXACT Torus/Cylinder/Sphere!
       auto prim_pen_mm = [](const bs::physics::GripContactPrimitive& pr, float x, float y, float z) -> float {
         const float dx = x - pr.center_m[0], dy = y - pr.center_m[1], dz = z - pr.center_m[2];
         float d = 0.0f;
@@ -231,7 +235,13 @@ int main() {
         } else {
           const float dot = dx * pr.axis_u[0] + dy * pr.axis_u[1] + dz * pr.axis_u[2];
           const float px = dx - pr.axis_u[0] * dot, py = dy - pr.axis_u[1] * dot, pz = dz - pr.axis_u[2] * dot;
-          d = std::sqrt(px * px + py * py + pz * pz);
+          const float rad_l = std::sqrt(px * px + py * py + pz * pz);
+          if (pr.kind == bs::physics::GripPrimitiveKind::Torus) {
+            const float qx = rad_l - pr.major_radius_m;
+            d = std::sqrt(qx * qx + dot * dot);
+          } else {
+            d = rad_l;
+          }
         }
         return std::max(0.0f, (pr.radius_m - d) * 1000.0f);
       };
@@ -253,10 +263,10 @@ int main() {
           }
         }
       }
-      std::printf("[stage32_test] 38-bone tangent-wrap OK: curl_disp=%.1f mm, worst_vertex_pen=(L=%.2f, R=%.2f) mm [%s]\n",
+      std::printf("[stage32_test] 38-bone exact-torus tangent-wrap OK: curl_disp=%.1f mm, worst_vertex_pen=(L=%.2f, R=%.2f) mm [%s]\n",
                   curl_disp_mm, max_pen_l, max_pen_r, worst_bone.c_str());
       BS_REQUIRE(curl_disp_mm > 20.0f && curl_disp_mm < 130.0f);
-      BS_REQUIRE(max_pen_l < 1.8f && max_pen_r < 1.8f);
+      BS_REQUIRE(max_pen_l < 0.8f && max_pen_r < 0.8f);
     }
   }
 

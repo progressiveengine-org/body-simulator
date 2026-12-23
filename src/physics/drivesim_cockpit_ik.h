@@ -152,16 +152,18 @@ struct TwoBoneIkResult {
 
 enum class GripPrimitiveKind : uint8_t {
   None = 0u,
-  Cylinder = 1u,  // Steering wheel rim tangent tube, motorcycle handlebar, F1 yoke grip, rally sequential stick
+  Cylinder = 1u,  // Motorcycle handlebar, F1 yoke vertical grip, rally sequential stick
   Sphere = 2u,    // H-pattern / bus spherical gear knob
+  Torus = 3u,     // Exact curved circular steering wheel rim (CompactCar, CityBus, Rally wheel!)
 };
 
 /// Exact 3D world-space contact geometry that a driver hand physically wraps around (before floor_shift_y).
 struct GripContactPrimitive {
   GripPrimitiveKind kind = GripPrimitiveKind::None;
-  std::array<float, 3> center_m{0.0f, 0.0f, 0.0f};
-  std::array<float, 3> axis_u{0.0f, 1.0f, 0.0f};  // Unit axis for Cylinder
-  float radius_m = 0.017f;
+  std::array<float, 3> center_m{0.0f, 0.0f, 0.0f};  // Hub for Torus, grip center for Cylinder/Sphere
+  std::array<float, 3> axis_u{0.0f, 1.0f, 0.0f};    // Unit axis (wheel column axis for Torus, tube axis for Cylinder)
+  float radius_m = 0.017f;                          // Tube or sphere radius
+  float major_radius_m = 0.0f;                      // Major wheel radius for Torus
   // Optional secondary control (motorcycle brake/clutch lever or F1 behind-wheel shift paddle)
   bool has_secondary = false;
   std::array<float, 3> secondary_pt_m{0.0f, 0.0f, 0.0f};
@@ -175,6 +177,14 @@ struct DriveSimCockpitPose {
   HandArticulation20DOF hand_right{};
   GripContactPrimitive left_grip_prim{};
   GripContactPrimitive right_grip_prim{};
+  // Exact Kapandji physiological forearm pronation (`Radius` rotating anteriorly over `Ulna`, [-15..+168] deg)
+  // so 100% of axial forearm rotation occurs across the radioulnar joints instead of shearing the wrist!
+  float left_forearm_pronation_deg = 0.0f;
+  float right_forearm_pronation_deg = 0.0f;
+  float left_wrist_axial_twist_deg = 0.0f;
+  float right_wrist_axial_twist_deg = 0.0f;
+  float left_wrist_swing_deg = 0.0f;
+  float right_wrist_swing_deg = 0.0f;
   std::array<float, 3> left_hand_target_world_m{0.0f, 0.0f, 0.0f};   // Wrist IK target
   std::array<float, 3> right_hand_target_world_m{0.0f, 0.0f, 0.0f};
   std::array<float, 3> left_grip_center_world_m{0.0f, 0.0f, 0.0f};   // Actual palm-on-rim/bar/knob contact center

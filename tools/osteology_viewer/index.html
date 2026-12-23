@@ -2871,6 +2871,88 @@
       c2: [a.c0[0]*b.c0[2]+a.c1[0]*b.c1[2]+a.c2[0]*b.c2[2], a.c0[1]*b.c0[2]+a.c1[1]*b.c1[2]+a.c2[1]*b.c2[2], a.c0[2]*b.c0[2]+a.c1[2]*b.c1[2]+a.c2[2]*b.c2[2]],
     };
   }
+  function dsSolveDls3x4(J, err, lambda = 2e-7) {
+    let a00 = lambda, a01 = 0, a02 = 0, a11 = lambda, a12 = 0, a22 = lambda;
+    for (let d = 0; d < 4; ++d) {
+      const cx = J[d][0], cy = J[d][1], cz = J[d][2];
+      a00 += cx*cx; a01 += cx*cy; a02 += cx*cz;
+      a11 += cy*cy; a12 += cy*cz; a22 += cz*cz;
+    }
+    const c00 = a11*a22 - a12*a12, c01 = a02*a12 - a01*a22, c02 = a01*a12 - a02*a11;
+    const c11 = a00*a22 - a02*a02, c12 = a01*a02 - a00*a12, c22 = a00*a11 - a01*a01;
+    const det = a00*c00 + a01*c01 + a02*c02;
+    if (Math.abs(det) < 1e-24) return [0, 0, 0, 0];
+    const inv = 1.0 / det;
+    const yx = (c00*err[0] + c01*err[1] + c02*err[2]) * inv;
+    const yy = (c01*err[0] + c11*err[1] + c12*err[2]) * inv;
+    const yz = (c02*err[0] + c12*err[1] + c22*err[2]) * inv;
+    const stepD = (c) => dsClamp(0.80 * (c[0]*yx + c[1]*yy + c[2]*yz), -16, 16);
+    return [stepD(J[0]), stepD(J[1]), stepD(J[2]), stepD(J[3])];
+  }
+  function dsKapandjiForearmAxis(pivots, side) {
+    const sgn = side === 0 ? 1.0 : -1.0;
+    const pEl = pivots[side === 0 ? 10 : 11];
+    const pWr = pivots[side === 0 ? 12 : 13];
+    const L = Math.max(0.16, dsLen(dsSub(pWr, pEl)));
+    const pRh = [pEl[0] + sgn * 0.072 * L, pEl[1] - 0.096 * L, pEl[2] + 0.012 * L];
+    const pUh = [pWr[0] - sgn * 0.098 * L, pWr[1] - 0.019 * L, pWr[2] - 0.002 * L];
+    const pronAx = dsNorm(dsSub(pUh, pRh));
+    return { pRh, pUh, pronAx };
+  }
+  function dsDecomposePronationDeg(c0, c1, c2, u, sgn) {
+    const m00 = c0[0], m10 = c0[1], m20 = c0[2];
+    const m01 = c1[0], m11 = c1[1], m21 = c1[2];
+    const m02 = c2[0], m12 = c2[1], m22 = c2[2];
+    const tr = m00 + m11 + m22;
+    let qw = 1, qx = 0, qy = 0, qz = 0;
+    if (tr > 0) {
+      const s = Math.sqrt(tr + 1) * 2;
+      qw = 0.25 * s; qx = (m21 - m12) / s; qy = (m02 - m20) / s; qz = (m10 - m01) / s;
+    } else if (m00 > m11 && m00 > m22) {
+      const s = Math.sqrt(Math.max(1e-8, 1 + m00 - m11 - m22)) * 2;
+      qw = (m21 - m12) / s; qx = 0.25 * s; qy = (m01 + m10) / s; qz = (m02 + m20) / s;
+    } else if (m11 > m22) {
+      const s = Math.sqrt(Math.max(1e-8, 1 + m11 - m00 - m22)) * 2;
+      qw = (m02 - m20) / s; qx = (m01 + m10) / s; qy = 0.25 * s; qz = (m12 + m21) / s;
+    } else {
+      const s = Math.sqrt(Math.max(1e-8, 1 + m22 - m00 - m11)) * 2;
+      qw = (m10 - m01) / s; qx = (m02 + m20) / s; qy = (m12 + m21) / s; qz = 0.25 * s;
+    }
+    const ql = Math.sqrt(Math.max(1e-12, qw*qw + qx*qx + qy*qy + qz*qz));
+    qw /= ql; qx /= ql; qy /= ql; qz /= ql;
+    const proj = qx*u[0] + qy*u[1] + qz*u[2];
+    let rawDeg = sgn * (2.0 * Math.atan2(proj, qw)) / DEG2RAD;
+    while (rawDeg < -65.0) rawDeg += 360.0;
+    while (rawDeg > 295.0) rawDeg -= 360.0;
+    return dsClamp(rawDeg, -15.0, 168.0);
+  }
+  function dsAlignGripBasisToForearm(refB, gripPt, elbowPt, blendStrength, minPalmDot = 0.18, maxDevDeg = 16.0) {
+    const fDir = dsNorm(dsSub(gripPt, elbowPt));
+    let c0 = refB.c0;
+    const sinDev = dsClamp(dsDot(fDir, c0), -0.98, 0.98);
+    const devDeg = Math.abs(Math.asin(sinDev) / DEG2RAD);
+    if (devDeg > maxDevDeg) {
+      const c0Perp = dsNorm(dsSub(c0, dsMul(fDir, sinDev)));
+      const tgtSin = (sinDev >= 0 ? 1 : -1) * Math.sin(maxDevDeg * DEG2RAD);
+      const cosT = Math.sqrt(Math.max(0, 1 - tgtSin*tgtSin));
+      const c0Lim = dsNorm(dsAdd(dsMul(c0Perp, cosT), dsMul(fDir, tgtSin)));
+      c0 = dsNorm(dsLerp(c0, c0Lim, dsClamp(blendStrength, 0, 1)));
+    }
+    const dPerp = dsSub(fDir, dsMul(c0, dsDot(fDir, c0)));
+    if (dsLen(dPerp) < 0.22) return refB;
+    const c1Nat = dsMul(dsNorm(dPerp), -1);
+    const c2Nat = dsNorm(dsCross(c0, c1Nat));
+    const refC2 = dsNorm(dsSub(refB.c2, dsMul(c0, dsDot(refB.c2, c0))));
+    const dPal = dsDot(c2Nat, refC2);
+    if (dPal < -0.10) return refB;
+    let eff = dsClamp(blendStrength, 0, 1);
+    if (dPal < minPalmDot) eff *= dsClamp((dPal + 0.10) / Math.max(0.05, minPalmDot + 0.10), 0, 1);
+    let c2 = dsNorm(dsLerp(refC2, c2Nat, eff));
+    c2 = dsNorm(dsSub(c2, dsMul(c0, dsDot(c2, c0))));
+    const c1 = dsNorm(dsCross(c2, c0));
+    c2 = dsNorm(dsCross(c0, c1));
+    return { c0, c1, c2 };
+  }
   function dsBuildHandBasis(sgn, desThumb, desPalm) {
     const c0 = dsMul(dsNorm(desThumb), sgn);
     let c2 = dsSub(desPalm, dsMul(c0, dsDot(desPalm, c0)));
@@ -2903,20 +2985,20 @@
       return {
         preset: "bus", steeringKind: "wheel", shifterKind: "bus_tall", pedalLayout: "bus_floor",
         rightHandDrive: false, backrestReclineDeg: 6.0, hipStraddleSplayDeg: 13.0,
-        wheelRadiusM: 0.220, rimTubeRadiusM: 0.019, wheelTiltDeg: 54.0,
-        wheelRelPelvis: [0.0, 0.36, 0.31], shifterRelPelvis: [-0.26, 0.24, 0.28], shifterStalkLenM: 0.44,
+        wheelRadiusM: 0.215, rimTubeRadiusM: 0.019, wheelTiltDeg: 52.0,
+        wheelRelPelvis: [0.0, 0.37, 0.33], shifterRelPelvis: [-0.26, 0.24, 0.28], shifterStalkLenM: 0.44,
         pedalsRelPelvis: [0.0, -0.39, 0.56], pedalSpacingM: 0.145,
-        handlebarHalfWidthM: 0.33, handlebarSweepDeg: 18.0, handlebarDropDeg: 8.0,
+        handlebarHalfWidthM: 0.32, handlebarSweepDeg: 16.0, handlebarDropDeg: 6.0,
       };
     }
     if (vehicleKey === "motorcycle") {
       return {
         preset: "motorcycle", steeringKind: "handlebars", shifterKind: "foot_toe", pedalLayout: "moto_pegs",
-        rightHandDrive: false, backrestReclineDeg: -24.0, hipStraddleSplayDeg: 25.0,
+        rightHandDrive: false, backrestReclineDeg: -22.0, hipStraddleSplayDeg: 25.0,
         wheelRadiusM: 0.16, rimTubeRadiusM: 0.017, wheelTiltDeg: 20.0,
-        wheelRelPelvis: [0.0, 0.30, 0.44], shifterRelPelvis: [-0.24, 0.18, 0.32], shifterStalkLenM: 0.16,
+        wheelRelPelvis: [0.0, 0.36, 0.44], shifterRelPelvis: [-0.24, 0.18, 0.32], shifterStalkLenM: 0.16,
         pedalsRelPelvis: [0.0, -0.36, 0.12], pedalSpacingM: 0.22,
-        handlebarHalfWidthM: 0.33, handlebarSweepDeg: 18.0, handlebarDropDeg: 8.0,
+        handlebarHalfWidthM: 0.32, handlebarSweepDeg: 16.0, handlebarDropDeg: 6.0,
       };
     }
     if (vehicleKey === "formula") {
@@ -3211,11 +3293,13 @@
     return m.handRigPivots;
   }
 
-  // Exact Zero-Penetration 38-Bone 5-Finger Tangent-Wrap GPU Skinning (60 FPS, 1:1 parity with C++26!)
-  function buildDriveSimFingerMats(m, sexMorph, handMatL, handMatR, hdL, hdR, primL, primR, floorSnapY) {
+  // Exact Zero-Penetration 38-Bone 5-Finger Tangent-Wrap + Kapandji Radius Pronation GPU Skinning (60 FPS, 1:1 C++26!)
+  function buildDriveSimFingerMats(m, sexMorph, handMatL, handMatR, hdL, hdR, primL, primR, floorSnapY, radMatL = null, radMatR = null) {
     const hr = getHandRigPivots(m);
     if (!hr) return null;
     const out = new Map();
+    if (radMatL) out.set("Radius_L", radMatL);
+    if (radMatR) out.set("Radius_R", radMatR);
     const tS = dsClamp(sexMorph, 0, 1);
     const lp = (a, b) => dsLerp(a, b, tS);
     const rotPt = (p, piv, axU, rad) => dsAdd(piv, dsRotVecAxis(dsSub(p, piv), axU, rad));
@@ -3225,7 +3309,12 @@
       if (pl.kind === "sphere") return Math.hypot(dx, dy, dz) - pl.r;
       const dot = dx*pl.a[0] + dy*pl.a[1] + dz*pl.a[2];
       const px = dx - pl.a[0]*dot, py = dy - pl.a[1]*dot, pz = dz - pl.a[2]*dot;
-      return Math.hypot(px, py, pz) - pl.r;
+      const radL = Math.hypot(px, py, pz);
+      if (pl.kind === "torus") {
+        const qx = radL - (pl.majorR || 0.175);
+        return Math.hypot(qx, dot) - pl.r;
+      }
+      return radL - pl.r;
     };
     const ptsMinSdf = (ptsF, ptsM, pl, preMat, piv, axU, deg) => {
       if (!pl || !ptsF || ptsF.length === 0) return 1.0;
@@ -3245,7 +3334,7 @@
     };
     const solveContactCurlDeg = (ptsF, ptsM, pl, preMat, piv, axU, degMin, degGoal, backoffMin = -35) => {
       if (!pl || !ptsF || ptsF.length === 0) return degGoal;
-      const kClear = 0.0008;
+      const kClear = 0.0014;
       let lo = degMin;
       if (ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, lo) < kClear) {
         let bestA = lo, bestS = ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, lo);
@@ -3281,9 +3370,9 @@
       const rb = dsHandRestBasis(sgn);
       const hx = rb.c0, hz = rb.c2;
 
-      // Transform posed grip primitive into rest-pose local hand coordinates once!
+      // Transform posed grip primitive (Torus / Cylinder / Sphere) into rest-pose local hand coordinates once!
       const pl = prW ? {
-        kind: prW.kind, r: prW.r,
+        kind: prW.kind, r: prW.r, majorR: prW.majorR || 0.0,
         c: dsInvRigidPt(mHand, [prW.c[0], prW.c[1] + floorSnapY, prW.c[2]]),
         a: dsNorm(dsInvRigidDir(mHand, prW.a || [0, 1, 0])),
       } : null;
@@ -3293,7 +3382,7 @@
       const isPaddle = hd.kind === "paddle_pull";
       const isStalk = hd.kind === "stalk_flick";
 
-      // 1. Fingers 2..5: Exact Tangent-Wrap Contact Sweep (`ProxP -> MidP -> DistP`)
+      // 1. Fingers 2..5: Exact Tangent-Wrap Contact Sweep with physiological DIP & 176 deg total curl ceiling!
       for (let f = 0; f < 4; ++f) {
         const fgF = sF.fingers[f], fgM = sM.fingers[f];
         if (!fgF || !fgM) continue;
@@ -3301,14 +3390,15 @@
         const pPip0 = lp(fgF.pPip, fgM.pPip);
         const pDip0 = lp(fgF.pDip, fgM.pDip);
         const fd = hd.fingers[f];
-        const splayRad = sgn * fd[3] * DEG2RAD;
+        const maxSplay = (pl && pl.kind === "sphere") ? 7.0 : 1.5;
+        const splayRad = sgn * dsClamp(fd[3], -maxSplay, maxSplay) * DEG2RAD;
         const mSplay = dsMat4RotAround(pMcp, hz, splayRad);
         const curHx = dsNorm(dsRotVecAxis(hx, hz, splayRad));
 
         const extSec = (isLever && (f === 0 || f === 1)) || (isPaddle && (f === 1 || f === 2)) || (isStalk && (f === 0 || f === 1));
-        const mcpGoal = extSec ? fd[0] : (86.0 * closure);
-        const pipGoal = extSec ? fd[1] : (104.0 * closure);
-        const dipGoal = extSec ? fd[2] : (78.0 * closure);
+        const mcpGoal = extSec ? fd[0] : (78.0 * closure);
+        const pipGoal = extSec ? fd[1] : (88.0 * closure);
+        const dipGoal = extSec ? fd[2] : (44.0 * closure);
 
         const mcpDeg = solveContactCurlDeg(fgF.ptsProx, fgM.ptsProx, pl, mSplay, pMcp, curHx, -10, mcpGoal);
         const mProx = mat4Mul(dsMat4RotAround(pMcp, curHx, -mcpDeg * DEG2RAD), mSplay);
@@ -3316,12 +3406,14 @@
 
         if (fgF.midName) {
           const pPipW = transformPt(mProx, pPip0);
-          const pipDeg = solveContactCurlDeg(fgF.ptsMid, fgM.ptsMid, pl, mProx, pPipW, curHx, 0, pipGoal);
+          const pipCap = dsClamp(142.0 - mcpDeg, 12.0, pipGoal);
+          const pipDeg = solveContactCurlDeg(fgF.ptsMid, fgM.ptsMid, pl, mProx, pPipW, curHx, 0, pipCap);
           const mMid = mat4Mul(dsMat4RotAround(pPipW, curHx, -pipDeg * DEG2RAD), mProx);
           out.set(fgF.midName, mat4Mul(mHand, mMid));
           if (fgF.distName) {
             const pDipW = transformPt(mMid, pDip0);
-            const dipDeg = solveContactCurlDeg(fgF.ptsDist, fgM.ptsDist, pl, mMid, pDipW, curHx, 0, dipGoal);
+            const dipCap = dsClamp(176.0 - mcpDeg - pipDeg, 6.0, dipGoal);
+            const dipDeg = solveContactCurlDeg(fgF.ptsDist, fgM.ptsDist, pl, mMid, pDipW, curHx, 0, dipCap);
             const mDist = mat4Mul(dsMat4RotAround(pDipW, curHx, -dipDeg * DEG2RAD), mMid);
             out.set(fgF.distName, mat4Mul(mHand, mDist));
           }
@@ -3909,36 +4001,39 @@
       let rTubeL = c.rimTubeRadiusM, rTubeR = c.rimTubeRadiusM;
       let sphereL = false, sphereR = false;
       let xover = false;
+      const isMoto = c.steeringKind === "handlebars";
+      let flatBGlobal = 0.0;
+      let motoBarR = [1, 0, 0];
       const stCl = dsClamp(inp.steerDeg, -540, 540);
 
-      if (c.steeringKind === "handlebars") {
+      if (isMoto) {
         const mb = dsEvalMotorcycleBars(p0, c, inp, 0.0);
         gripL = mb.gripL; gripR = mb.gripR;
-        const basePalm = dsNorm([0, -0.94, -0.34]);
-        const twistRad = -dsClamp(inp.throttle01, 0, 1) * 28 * DEG2RAD;
-        const palmR = dsNorm(dsRotVecAxis(basePalm, mb.barR, twistRad));
+        motoBarR = mb.barR;
+        const basePalm = dsNorm([0, -0.96, -0.28]);
         basisL = dsBuildHandBasis( 1, dsMul(mb.barL, -1), basePalm);
-        basisR = dsBuildHandBasis(-1, dsMul(mb.barR, -1), palmR);
-        primL = { kind: "cyl", c: gripL, a: mb.barL, r: rTubeL };
-        primR = { kind: "cyl", c: gripR, a: mb.barR, r: rTubeR };
+        basisR = dsBuildHandBasis(-1, dsMul(mb.barR, -1), basePalm);
+        primL = { kind: "cyl", c: gripL, a: mb.barL, r: rTubeL, majorR: 0 };
+        primR = { kind: "cyl", c: gripR, a: mb.barR, r: rTubeR, majorR: 0 };
         hdL = inp.clutch01 > 0.12 ? evaluateHandGrip20DofJs("lever_pull", inp.clutch01) : evaluateHandGrip20DofJs("handlebar", 0.94);
         hdR = inp.brake01  > 0.12 ? evaluateHandGrip20DofJs("lever_pull", inp.brake01)  : evaluateHandGrip20DofJs("handlebar", 0.94);
       } else {
         const wf = dsEvalWheelFrame(p0, c, 0.0);
         const flatB = dsClamp((c.wheelTiltDeg - 32.0) / 30.0, 0, 1);
-        const baseL = c.steeringKind === "yoke" ? 0.0 : (10.0 - 18.0 * flatB);
-        const baseR = c.steeringKind === "yoke" ? 180.0 : (170.0 + 18.0 * flatB);
+        flatBGlobal = flatB;
+        const baseL = c.steeringKind === "yoke" ? 0.0 : (10.0 - 14.0 * flatB);
+        const baseR = c.steeringKind === "yoke" ? 180.0 : (170.0 + 14.0 * flatB);
         const wrapHand = (rawDeg, restDeg, minOk, maxOk) => {
           if (c.steeringKind === "yoke") return { ang: dsClamp(rawDeg, restDeg - 115, restDeg + 115), lift: 0 };
           if (rawDeg < minOk || rawDeg > maxOk) {
             xover = true;
-            const cyc = (Math.max(0, Math.abs(stCl) - 62.0) % 130.0) / 130.0;
+            const cyc = (Math.max(0, Math.abs(stCl) - 52.0) % 130.0) / 130.0;
             const lift = cyc > 0.65 ? (0.042 * Math.sin(Math.PI * (cyc - 0.65) / 0.35)) : 0;
-            return { ang: restDeg + (rawDeg > maxOk ? 36 : -36) * (1 - cyc), lift };
+            return { ang: restDeg + (rawDeg > maxOk ? 32 : -32) * (1 - cyc), lift };
           }
           return { ang: rawDeg, lift: 0 };
         };
-        const spanOk = 80.0 - 30.0 * flatB;
+        const spanOk = 80.0 - 34.0 * flatB;
         const wl = wrapHand(baseL - stCl, baseL, baseL - spanOk, baseL + spanOk);
         const wr = wrapHand(baseR - stCl, baseR, baseR - spanOk, baseR + spanOk);
         let angL = wl.ang, angR = wr.ang;
@@ -3951,21 +4046,26 @@
           const rOut = dsAdd(dsMul(wf.wRight, Math.cos(rad)), dsMul(wf.wUp, Math.sin(rad)));
           const pt = dsSub(dsAdd(wf.hub, dsMul(rOut, c.wheelRadiusM)), dsMul(wf.wAxis, liftM));
           const thumbD = dsNorm(dsMul(dsCross(wf.wAxis, rOut), sgn));
-          const axW = 0.48 * flatB - 0.28 * (1.0 - flatB);
-          const palmD = dsNorm(dsAdd(dsMul(rOut, -0.92), dsMul(wf.wAxis, axW)));
+          const axW = 0.52 * flatB - 0.28 * (1.0 - flatB);
+          const palmD = dsNorm(dsAdd(dsMul(rOut, -0.90), dsMul(wf.wAxis, axW)));
           return { pt, ax: thumbD, b: dsBuildHandBasis(sgn, thumbD, palmD) };
         };
         const gL = wheelGrip( 1, angL, wl.lift);
         const gR = wheelGrip(-1, angR, wr.lift);
         gripL = gL.pt; basisL = gL.b;
         gripR = gR.pt; basisR = gR.b;
-        primL = { kind: "cyl", c: gripL, a: gL.ax, r: rTubeL };
-        primR = { kind: "cyl", c: gripR, a: gR.ax, r: rTubeR };
+        const isYoke = (c.steeringKind === "yoke");
+        primL = isYoke
+          ? { kind: "cyl", c: gripL, a: gL.ax, r: rTubeL, majorR: 0 }
+          : { kind: "torus", c: wf.hub, a: wf.wAxis, r: rTubeL, majorR: c.wheelRadiusM };
+        primR = isYoke
+          ? { kind: "cyl", c: gripR, a: gR.ax, r: rTubeR, majorR: 0 }
+          : { kind: "torus", c: wf.hub, a: wf.wAxis, r: rTubeR, majorR: c.wheelRadiusM };
         hdL = evaluateHandGrip20DofJs("rim", wl.lift > 0.01 ? 0.22 : 0.94);
         hdR = evaluateHandGrip20DofJs("rim", wr.lift > 0.01 ? 0.22 : 0.94);
         if (inp.signal !== 0 && wl.lift < 0.005) {
           gripL = dsAdd(dsSub(gripL, dsMul(wf.wAxis, 0.006)), dsMul(wf.wUp, inp.signal > 0 ? 0.010 : -0.010));
-          primL.c = gripL;
+          if (isYoke) primL.c = gripL;
           hdL = evaluateHandGrip20DofJs("stalk_flick", 0.88, inp.signal);
         }
         const shB = dsClamp(inp.shift01, 0, 1);
@@ -3978,7 +4078,7 @@
           const shSgn = c.rightHandDrive ? 1.0 : -1.0;
           const isSeq = c.shifterKind === "rally_seq";
           const shB3 = isSeq
-            ? dsBuildHandBasis(shSgn, [0, 0.96, 0.28], [-shSgn * 0.95, 0, -0.31])
+            ? dsBuildHandBasis(shSgn, [0, 0.99, 0.12], [-shSgn * 0.96, 0, -0.28])
             : dsBuildHandBasis(shSgn, [-shSgn * 0.92, 0, 0.38], [0, -0.96, -0.28]);
           const shR = isSeq ? 0.017 : 0.024;
           const gk = isSeq ? "seq_stick" : "gear_knob";
@@ -3988,7 +4088,7 @@
             sphereR = (!isSeq && shB > 0.45);
             if (shB > 0.45) {
               hdR = evaluateHandGrip20DofJs(gk, 0.94);
-              primR = { kind: isSeq ? "cyl" : "sphere", c: knobW, a: [0, 1, 0], r: shR };
+              primR = { kind: isSeq ? "cyl" : "sphere", c: knobW, a: [0, 1, 0], r: shR, majorR: 0 };
             }
           } else {
             gripL = dsLerp(gripL, knobW, shB); basisL = dsBlendHandBasis(basisL, shB3, shB);
@@ -3996,25 +4096,24 @@
             sphereL = (!isSeq && shB > 0.45);
             if (shB > 0.45) {
               hdL = evaluateHandGrip20DofJs(gk, 0.94);
-              primL = { kind: isSeq ? "cyl" : "sphere", c: knobW, a: [0, 1, 0], r: shR };
+              primL = { kind: isSeq ? "cyl" : "sphere", c: knobW, a: [0, 1, 0], r: shR, majorR: 0 };
             }
           }
         }
       }
 
-      const tgtL = dsWristFromPalmGrip(gripL, basisL, rTubeL, sphereL);
-      const tgtR = dsWristFromPalmGrip(gripR, basisR, rTubeR, sphereR);
+      let tgtL = dsWristFromPalmGrip(gripL, basisL, rTubeL, sphereL);
+      let tgtR = dsWristFromPalmGrip(gripR, basisR, rTubeR, sphereR);
 
-      const refineLimb = (jUp, jMid, jEnd, tgtW, midMin, midMax) => {
-        const eps = 0.35;
-        for (let it = 0; it < 12; ++it) {
+      const refineLimb = (jUp, jMid, jEnd, tgtW, midMin, midMax, maxIt = 10) => {
+        const eps = 0.25;
+        for (let it = 0; it < maxIt; ++it) {
           hier = evalHierarchy(0.0);
           const cur = transformPt(hier.outM[jEnd], pivots[jEnd]);
           const err = dsSub(tgtW, cur);
-          if (dsLen(err) < 0.0008) break;
+          if (dsLen(err) < 0.0005) break;
           const dofs = [[jUp, 0], [jUp, 1], [jUp, 2], [jMid, 0]];
           const J = [];
-          let j2 = 1e-6;
           for (let d = 0; d < 4; ++d) {
             const [jj, ax] = dofs[d];
             const orig = effEuler[jj][ax];
@@ -4022,27 +4121,83 @@
             const h2 = evalHierarchy(0.0);
             const p2 = transformPt(h2.outM[jEnd], pivots[jEnd]);
             effEuler[jj][ax] = orig;
-            const col = dsMul(dsSub(p2, cur), 1 / eps);
-            J.push(col); j2 += dsDot(col, col);
+            J.push(dsMul(dsSub(p2, cur), 1 / eps));
           }
+          const dq = dsSolveDls3x4(J, err, 2e-7);
           for (let d = 0; d < 4; ++d) {
             const [jj, ax] = dofs[d];
-            effEuler[jj][ax] += dsClamp(0.76 * dsDot(J[d], err) / j2, -16, 16);
+            effEuler[jj][ax] += dq[d];
           }
           effEuler[jMid][0] = dsClamp(effEuler[jMid][0], midMin, midMax);
         }
       };
 
-      // Analytical 2-Bone Arm IK + Jacobian Polish
+      // Pass 1: Analytical 2-Bone Arm IK -> Forearm-Aligned Neutral Wrist -> Coupled Kapandji Pronation DLS Polish!
       for (let side = 0; side < 2; ++side) {
         const jPar = side === 0 ? 6 : 7, jSh = side === 0 ? 8 : 9, jEl = side === 0 ? 10 : 11, jWr = side === 0 ? 12 : 13;
-        const sgn = side === 0 ? 1 : -1;
-        const tw = side === 0 ? tgtL : tgtR;
+        const sgn = side === 0 ? 1.0 : -1.0;
+        let tw = side === 0 ? tgtL : tgtR;
+        let desB = side === 0 ? basisL : basisR;
+        const gPt = side === 0 ? gripL : gripR;
+        const rTb = side === 0 ? rTubeL : rTubeR;
+        const isSph = side === 0 ? sphereL : sphereR;
+        const poleW = isMoto
+          ? [sgn * 0.28, -0.72, -0.64]
+          : [sgn * (0.64 + 0.14 * flatBGlobal), -0.62 + 0.48 * flatBGlobal, -0.46 - 0.10 * flatBGlobal];
         const tLoc = dsInvRigidPt(hier.outM[jPar], tw);
-        const poleLoc = dsInvRigidDir(hier.outM[jPar], [sgn * 0.90, -0.74, -0.26]);
+        const poleLoc = dsInvRigidDir(hier.outM[jPar], poleW);
         const ik = dsSolveTwoBoneLocal(pivots[jSh], pivots[jEl], pivots[jWr], tLoc, poleLoc, -1, 8, 140);
         effEuler[jSh] = ik.upperEuler; effEuler[jEl] = ik.lowerEuler;
-        refineLimb(jSh, jEl, jWr, tw, -142, -6);
+        refineLimb(jSh, jEl, jWr, tw, -142, -6, 8);
+
+        hier = evalHierarchy(0.0);
+        if (!isSph) {
+          const elW = transformPt(hier.outM[jEl], pivots[jEl]);
+          const alignW = isMoto ? 0.98 : (0.92 + 0.06 * flatBGlobal);
+          desB = dsAlignGripBasisToForearm(desB, gPt, elW, alignW, 0.18, isMoto ? 12.0 : 16.0);
+          if (isMoto && side === 1) {
+            const twRad = -dsClamp(inp.throttle01, 0, 1) * 18.0 * DEG2RAD;
+            const pRot = dsNorm(dsRotVecAxis(desB.c2, motoBarR, twRad));
+            desB = dsBuildHandBasis(-1.0, dsMul(motoBarR, -1), pRot);
+          }
+          tw = dsWristFromPalmGrip(gPt, desB, rTb, false);
+          if (side === 0) { basisL = desB; tgtL = tw; } else { basisR = desB; tgtR = tw; }
+        }
+        const kap = dsKapandjiForearmAxis(pivots, side);
+        const wWorld = dsBasisMulTranspose(desB, dsHandRestBasis(sgn));
+        const evalLivePronWrW = (hObj) => {
+          const mf = hObj.outM[jEl];
+          const lc0 = dsInvRigidDir(mf, wWorld.c0);
+          const lc1 = dsInvRigidDir(mf, wWorld.c1);
+          const lc2 = dsInvRigidDir(mf, wWorld.c2);
+          const pd = dsDecomposePronationDeg(lc0, lc1, lc2, kap.pronAx, sgn);
+          const pPr = dsAdd(kap.pRh, dsRotVecAxis(dsSub(pivots[jWr], kap.pRh), kap.pronAx, sgn * pd * DEG2RAD));
+          return transformPt(mf, pPr);
+        };
+        const eps = 0.25;
+        for (let it = 0; it < 14; ++it) {
+          hier = evalHierarchy(0.0);
+          const cur = evalLivePronWrW(hier);
+          const err = dsSub(tw, cur);
+          if (dsLen(err) < 0.0005) break;
+          const dofs = [[jSh, 0], [jSh, 1], [jSh, 2], [jEl, 0]];
+          const J = [];
+          for (let d = 0; d < 4; ++d) {
+            const [jj, ax] = dofs[d];
+            const orig = effEuler[jj][ax];
+            effEuler[jj][ax] = orig + eps;
+            const h2 = evalHierarchy(0.0);
+            const p2 = evalLivePronWrW(h2);
+            effEuler[jj][ax] = orig;
+            J.push(dsMul(dsSub(p2, cur), 1 / eps));
+          }
+          const dq = dsSolveDls3x4(J, err, 2e-7);
+          for (let d = 0; d < 4; ++d) {
+            const [jj, ax] = dofs[d];
+            effEuler[jj][ax] += dq[d];
+          }
+          effEuler[jEl][0] = dsClamp(effEuler[jEl][0], -142, -6);
+        }
       }
 
       // Exact Bilateral Parallel Ball-of-Foot Pedal / Motorcycle Footpeg IK (1:1 parity with C++26!)
@@ -4257,8 +4412,8 @@
       cLbl.style.color = state.lastCollisionLabel.startsWith("Deflected") ? "var(--amber)" : "var(--green)";
     }
 
-    // Exact Post-Collision Wrist Alignment (`R_wrist = R_fore^T * R_hand_des * B_rest^T`) so the TRUE CT metacarpal
-    // palmar plane & knuckle axis stay locked flush against the steering rim, bus wheel, moto grip, yoke or shift knob!
+    // Exact Post-Collision Kapandji Forearm Pronation + Wrist Alignment (`R_wrist = R_fore^T * R_hand_des * B_rest^T`)!
+    let drivePronDeg = [0.0, 0.0];
     if (driveCtx) {
       for (let side = 0; side < 2; ++side) {
         const jEl = side === 0 ? 10 : 11, jWr = side === 0 ? 12 : 13;
@@ -4269,6 +4424,8 @@
         const lc1 = dsInvRigidDir(hier.outM[jEl], wWorld.c1);
         const lc2 = dsInvRigidDir(hier.outM[jEl], wWorld.c2);
         effEuler[jWr] = dsBasisToEulerXYZDeg(lc0, lc1, lc2);
+        const kap = dsKapandjiForearmAxis(pivots, side);
+        drivePronDeg[side] = dsDecomposePronationDeg(lc0, lc1, lc2, kap.pronAx, sgn);
       }
       hier = evalHierarchy(0.0);
     }
@@ -4291,6 +4448,27 @@
       hier = evalHierarchy(floorSnapY);
     }
 
+    // Apply True Anatomical Kapandji Pronation: Radius orbits anteriorly over Ulna around `(RadHead -> UlnHead)`
+    // while Hand (Carpals + Metacarpals + Phalanges) translates rigidly onto the pronated Distal Radius face!
+    let radMatL = null, radMatR = null;
+    if (driveCtx) {
+      for (let side = 0; side < 2; ++side) {
+        const pronDeg = drivePronDeg[side];
+        const jEl = side === 0 ? 10 : 11, jWr = side === 0 ? 12 : 13;
+        const sgn = side === 0 ? 1.0 : -1.0;
+        const kap = dsKapandjiForearmAxis(pivots, side);
+        const pronRad = sgn * pronDeg * DEG2RAD;
+        const mPron = dsMat4RotAround(kap.pRh, kap.pronAx, pronRad);
+        const rMat = mat4Mul(hier.outM[jEl], mPron);
+        if (side === 0) radMatL = rMat; else radMatR = rMat;
+        const pWrPr = dsAdd(kap.pRh, dsRotVecAxis(dsSub(pivots[jWr], kap.pRh), kap.pronAx, pronRad));
+        const dHandW = dsSub(transformPt(hier.outM[jEl], pWrPr), transformPt(hier.outM[jEl], pivots[jWr]));
+        const mh = hier.outM[jWr].slice();
+        mh[12] += dHandW[0]; mh[13] += dHandW[1]; mh[14] += dHandW[2];
+        hier.outM[jWr] = mh;
+      }
+    }
+
     for (let i = 0; i < NUM_JOINTS; ++i) {
       mats.push(hier.outM[i]);
       packed.set(hier.outM[i], i * 16);
@@ -4298,12 +4476,12 @@
     }
     for (let s = 0; s < 12; ++s) spinePacked.set(hier.outS[s], s * 16);
 
-    // 38-Bone Zero-Penetration Tangent-Wrap GPU Skinning & Live Telemetry for DriveSim Vehicles!
+    // 38-Bone Zero-Penetration Tangent-Wrap + Kapandji Radius Pronation GPU Skinning & Live Telemetry!
     let fingerMats = null, driveMeta = null;
     if (driveCtx) {
       fingerMats = buildDriveSimFingerMats(
         m, sexMorph, hier.outM[12], hier.outM[13],
-        driveCtx.hdL, driveCtx.hdR, driveCtx.primL, driveCtx.primR, floorSnapY
+        driveCtx.hdL, driveCtx.hdR, driveCtx.primL, driveCtx.primR, floorSnapY, radMatL, radMatR
       );
       const evalPalmW = (jWr, sgn, tubeR, isSph) => {
         const wr = worldPivots[jWr], mw = hier.outM[jWr];
@@ -9616,7 +9794,9 @@
             }
             if (needFingerSplit && rigData.fingerMats.has(pt.name)) {
               flushRun();
-              const jIdx = pt.name.endsWith("_L") ? 12 : 13;
+              const jIdx = pt.name.startsWith("Radius_")
+                ? (pt.name.endsWith("_L") ? 10 : 11)
+                : (pt.name.endsWith("_L") ? 12 : 13);
               workPacked.set(rigData.fingerMats.get(pt.name), jIdx * 16);
               gl.uniformMatrix4fv(jointMatLoc, false, workPacked);
               gl.drawElements(gl.TRIANGLES, pt.iCount, gl.UNSIGNED_INT, pt.iStart * 4);
@@ -10166,7 +10346,7 @@
 
   async function init() {
     try {
-      const vq = "?v=49";
+      const vq = "?v=50";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools
