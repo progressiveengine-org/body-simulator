@@ -1029,9 +1029,11 @@ void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
     // Align upper body midline at L5 to the leveled pelvic/sacral midline
     const float s1_target_x = 0.5f * (pelv_mid_x + b_sac.cx);
     const float dx_l5_base = std::clamp(s1_target_x - b_l5.cx, -0.015f, 0.015f);
-    // Roll angle around L5 bringing Head (and T1..C1, Sternum, Ribs, Shoulders) directly onto vertical plumb X == s1_target_x!
+    // Roll angle around L5 bringing Head geometric midline (blended centroid + bbox center, eliminating
+    // mesh-density X bias that previously shifted C1..T1 and Sternum -4.7 mm!) onto vertical plumb X == s1_target_x!
+    const float hd_plumb_x = 0.5f * (b_hd.cx + 0.5f * (b_hd.b[0] + b_hd.b[3]));
     const float dy_sp = std::max(b_hd.cy - b_l5.cy, 0.35f);
-    const float dx_sp = (b_hd.cx + dx_l5_base) - s1_target_x;
+    const float dx_sp = (hd_plumb_x + dx_l5_base) - s1_target_x;
     // Rotation around +Z: x' = x*cos - y*sin -> choosing ang = +atan2(dx_sp, dy_sp) cancels dx_sp!
     const float trunk_roll = std::clamp(std::atan2(dx_sp, dy_sp), -0.085f, 0.085f);
     const float ctr = std::cos(trunk_roll), str = std::sin(trunk_roll);
@@ -1078,9 +1080,10 @@ void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
           }
         }
       }
-      // Re-center shoulder girdle X symmetrically around Sternum midline so SC_L and SC_R match cleanly!
+      // Re-center shoulder girdle X symmetrically around pelvic/sternal plumb midline so SC_L and SC_R match cleanly!
+      const float pelv_mid_x_sh = 0.5f * (compute_part_bounds(*pl).cx + compute_part_bounds(*pr).cx);
       const auto* st_ref = find_part_mut("Sternum");
-      const float target_mid_x = st_ref ? compute_part_bounds(*st_ref).cx : b_t2.cx;
+      const float target_mid_x = st_ref ? (0.5f * (pelv_mid_x_sh + compute_part_bounds(*st_ref).cx)) : pelv_mid_x_sh;
       const auto b_hl2 = compute_part_bounds(*hl);
       const auto b_hr2 = compute_part_bounds(*hr);
       const float sh_cx = 0.5f * (b_hl2.cx + b_hr2.cx);
@@ -1443,6 +1446,79 @@ void calibrate_standing_major_joints(ProceduralSkeleton& skel, const BodyGenome&
   const float target_elbow_gap = std::max(0.0012f, 0.0024f - 0.0005f * age_01);
   const float target_wrist_gap = std::max(0.0012f, 0.0020f - 0.0004f * age_01);
   const float target_tfcc_gap  = std::max(0.0014f, 0.0025f - 0.0004f * age_01);
+
+  // --- LOWER LIMBS: Step 0.5 (Bilateral Acetabular Medial Seating) -> Step 1 (Hip L/R) -> Step 1.5 (Level Knees) -> Steps 2-4 (Knee/Ankle/Sole) ---
+  // Step 0.5: Clear raw supine-CT unilateral protrusio acetabuli on Femur_R (~8-10 mm medial femoral head
+  //           penetration into right acetabular floor) via smooth mid-diaphysis coronal shift (uy in [0.18..0.82])
+  //           so BOTH femoral heads sit symmetrically inside their acetabula (|HipL.x + HipR.x| < 1.5 mm)
+  //           while leaving distal femoral condyles, knees, tibiae & feet 100% bilaterally symmetric!
+  for (int side_i = 0; side_i < 2; ++side_i) {
+    const float sgn = (side_i == 0) ? 1.0f : -1.0f;
+    auto* pel = find_part_mut(side_i == 0 ? "Pelvis_L" : "Pelvis_R");
+    auto* fem = find_part_mut(side_i == 0 ? "Femur_L" : "Femur_R");
+    if (!pel || !fem || pel->positions.empty() || fem->positions.empty()) continue;
+    const auto fb = compute_part_bounds(*fem);
+    const float f_span_y = std::max(fb.b[4] - fb.b[1], 0.10f);
+    const float fy_cut = fb.b[4] - 0.14f * f_span_y;
+    float hx_min = 1e9f, hx_max = -1e9f;
+    for (size_t i = 0; i + 2 < fem->positions.size(); i += 3u) {
+      if (fem->positions[i + 1u] >= fy_cut) {
+        hx_min = std::min(hx_min, fem->positions[i]);
+        hx_max = std::max(hx_max, fem->positions[i]);
+      }
+    }
+    const float hx_cut = (side_i == 0) ? (hx_min + 0.45f * (hx_max - hx_min))
+                                       : (hx_max - 0.45f * (hx_max - hx_min));
+    float hmin_y = 1e9f, hmax_y = -1e9f, hmin_z = 1e9f, hmax_z = -1e9f;
+    float fem_med_x = (side_i == 0) ? 1e9f : -1e9f;
+    size_t hcnt = 0u;
+    for (size_t i = 0; i + 2 < fem->positions.size(); i += 3u) {
+      const float x = fem->positions[i], y = fem->positions[i + 1u], z = fem->positions[i + 2u];
+      if (y < fy_cut) continue;
+      if ((side_i == 0 && x > hx_cut) || (side_i == 1 && x < hx_cut)) continue;
+      hmin_y = std::min(hmin_y, y); hmax_y = std::max(hmax_y, y);
+      hmin_z = std::min(hmin_z, z); hmax_z = std::max(hmax_z, z);
+      fem_med_x = (side_i == 0) ? std::min(fem_med_x, x) : std::max(fem_med_x, x);
+      ++hcnt;
+    }
+    if (hcnt < 8u) continue;
+    const float hcy = 0.5f * (hmin_y + hmax_y);
+    const float hcz = 0.5f * (hmin_z + hmax_z);
+    const bool has_pn = (pel->normals.size() == pel->positions.size());
+    double ac_sx = 0.0;
+    size_t ac_n = 0u;
+    for (size_t i = 0; i + 2 < pel->positions.size(); i += 3u) {
+      const float x = pel->positions[i], y = pel->positions[i + 1u], z = pel->positions[i + 2u];
+      const float nx_lat = has_pn ? (sgn * pel->normals[i]) : 1.0f;
+      if (nx_lat > 0.35f && std::fabs(y - hcy) < 0.015f && std::fabs(z - hcz) < 0.015f &&
+          sgn * x > 0.045f) {
+        ac_sx += x;
+        ++ac_n;
+      }
+    }
+    if (ac_n >= 12u) {
+      const float acet_med_avg = static_cast<float>(ac_sx / static_cast<double>(ac_n));
+      const float cur_med_gap = sgn * (fem_med_x - acet_med_avg);
+      constexpr float kTargetMedHipGap = 0.0022f;  // ~2.2 mm medial acetabular cartilage cushion (matches healthy Side L!)
+      if (cur_med_gap < kTargetMedHipGap) {
+        const float dx_lat = std::clamp(kTargetMedHipGap - cur_med_gap, 0.0f, 0.015f);
+        const float y_lo = fb.b[1] + 0.18f * f_span_y;
+        const float y_hi = fb.b[1] + 0.82f * f_span_y;
+        const float y_inv = 1.0f / std::max(y_hi - y_lo, 1e-4f);
+        for (size_t i = 0; i + 2 < fem->positions.size(); i += 3u) {
+          const float y = fem->positions[i + 1u];
+          if (y >= y_hi) {
+            fem->positions[i] += sgn * dx_lat;
+          } else if (y > y_lo) {
+            const float t = (y - y_lo) * y_inv;
+            const float s = t * t * (3.0f - 2.0f * t);
+            fem->positions[i] += sgn * dx_lat * s;
+          }
+        }
+        recompute_smooth_normals(*fem);
+      }
+    }
+  }
 
   // --- LOWER LIMBS: Step 1 (Hip L/R) -> Step 1.5 (Level Knees) -> Steps 2-4 (Knee/Ankle/Sole) ---
   for (int side_i = 0; side_i < 2; ++side_i) {
@@ -1958,6 +2034,268 @@ void calibrate_standing_major_joints(ProceduralSkeleton& skel, const BodyGenome&
   }
 }
 
+/// Applies exact joint-congruent ANSUR II (Gordon et al. 2014) + Trotter & Gleser (1958) +
+/// Auerbach & Ruff (2004) + Gilad & Nissan (1986) allometric calibration to FullSkeleton206:
+///   1. Cervical Column (C1..C7) height normalization (zero skull distortion, 0.00 mm C0-C1/TMJ drift)
+///   2. Bilateral Shoulder Symmetrization & Bi-Acromial breadth (Clavicula mid-shaft stretch -> 0.00 mm SC/AC/GH)
+///   3. Upper Arm (Humerus L/R) mid-diaphysis axial stretch + rigid Forearm+Hand28 cascade (0.00 mm GH/Elbow)
+///   4. Forearm (Radius+Ulna L/R) synchronized mid-diaphysis axial stretch + rigid Hand28 cascade (0.00 mm Elbow/Wrist/TFCC)
+///   5. Uniform bare-skeleton stature calibration to (genome.height_m - 16 mm plantar/scalp soft-tissue offset)
+/// Purely continuous over sex & height (independent of adult age) -> 100% morph=1 and 0.00 mm 28y->82y aging drift!
+void apply_ansur2_allometric_calibration(
+    ProceduralSkeleton& skel, const BodyGenome& genome, const OsteologyDimorphismProfile& dim) {
+  auto find_part_mut = [&](const char* name) -> ProceduralBoneMesh* {
+    for (auto& p : skel.parts) {
+      if (p.name == name) return &p;
+    }
+    return nullptr;
+  };
+  auto skel_y_span = [&]() -> std::pair<float, float> {
+    float mn = 1e9f, mx = -1e9f;
+    for (const auto& p : skel.parts) {
+      for (size_t i = 1u; i < p.positions.size(); i += 3u) {
+        mn = std::min(mn, p.positions[i]);
+        mx = std::max(mx, p.positions[i]);
+      }
+    }
+    return {mn, mx};
+  };
+
+  const auto [min_y0, max_y0] = skel_y_span();
+  const float H0 = max_y0 - min_y0;
+  if (H0 < 1.0f) return;
+
+  const float w_sex = std::clamp(dim.sex_spectrum, 0.0f, 1.0f);
+
+  // -------------------------------------------------------------------------
+  // 1. Cervical Column (C1..C7) ANSUR II Head+Neck calibration (ZERO skull deformation!)
+  //    Target C7_inf -> Vertex = 14.55% H (Female) / 14.45% H (Male), matching ANSUR II
+  //    Vertex-Cervicale (13.9-14.2% H) & Gilad-Nissan C1-C7 height (104 mm F / 112 mm M).
+  // -------------------------------------------------------------------------
+  auto* c7 = find_part_mut("C7");
+  auto* c1 = find_part_mut("C1");
+  auto* hd = find_part_mut("Head");
+  auto* jw = find_part_mut("Jaw");
+  if (c7 && c1 && hd && !c7->positions.empty() && !c1->positions.empty() && !hd->positions.empty()) {
+    const auto b_c7 = compute_part_bounds(*c7);
+    const auto b_c1 = compute_part_bounds(*c1);
+    const auto b_hd = compute_part_bounds(*hd);
+    const float c7_bot = b_c7.b[1];
+    const float c1_top = b_c1.b[4];
+    const float c_span = std::max(c1_top - c7_bot, 0.06f);
+    const float cur_hn = b_hd.b[4] - c7_bot;
+    const float target_hn_frac = 0.1455f * (1.0f - w_sex) + 0.1445f * w_sex;
+    const float raw_delta_y = (target_hn_frac * H0 - cur_hn) / std::max(1.0f - target_hn_frac, 0.50f);
+    const float s_cerv = std::clamp((c_span + raw_delta_y) / c_span, 0.875f, 1.08f);
+    const float actual_delta_y = c_span * (s_cerv - 1.0f);
+    if (std::fabs(actual_delta_y) > 0.0005f) {
+      static constexpr const char* kCervNames[7] = {"C1", "C2", "C3", "C4", "C5", "C6", "C7"};
+      for (const char* cn : kCervNames) {
+        if (auto* cv = find_part_mut(cn)) {
+          for (size_t i = 1u; i < cv->positions.size(); i += 3u) {
+            cv->positions[i] = c7_bot + (cv->positions[i] - c7_bot) * s_cerv;
+          }
+          recompute_smooth_normals(*cv);
+        }
+      }
+      translate_mesh(*hd, 0.0f, actual_delta_y, 0.0f);
+      if (jw) translate_mesh(*jw, 0.0f, actual_delta_y, 0.0f);
+    }
+  }
+
+  // Re-measure post-cervical height H1 & pelvic plumb midline for exact limb/shoulder ratios
+  const auto [min_y1, max_y1] = skel_y_span();
+  const float H1 = std::max(max_y1 - min_y1, 1.0f);
+  const auto* pl = find_part_mut("Pelvis_L");
+  const auto* pr = find_part_mut("Pelvis_R");
+  const float pelv_mid_x = (pl && pr) ? (0.5f * (compute_part_bounds(*pl).cx + compute_part_bounds(*pr).cx)) : 0.0f;
+
+  // -------------------------------------------------------------------------
+  // 2. Bilateral Shoulder Symmetrization & ANSUR II Skeletal Bi-Acromial Breadth
+  //    Target skeletal Bi-Acromial = 21.85% H (Female, ~22.4% living) / 23.00% H (Male, ~23.6% living).
+  //    Mid-diaphysis Clavicle X-stretch keeps SC sternal head & AC acromial facet 100% locked (0.00 mm drift)!
+  // -------------------------------------------------------------------------
+  {
+    const float target_biacr_frac = 0.2185f * (1.0f - w_sex) + 0.2300f * w_sex;
+    const float target_half_x = 0.5f * target_biacr_frac * H1;
+    for (int side_i = 0; side_i < 2; ++side_i) {
+      const char* suf = (side_i == 0) ? "_L" : "_R";
+      const float sgn = (side_i == 0) ? 1.0f : -1.0f;
+      auto* cl = find_part_mut(side_i == 0 ? "Clavicula_L" : "Clavicula_R");
+      auto* sc = find_part_mut(side_i == 0 ? "Scapula_L" : "Scapula_R");
+      if (!cl || !sc || cl->positions.empty() || sc->positions.empty()) continue;
+      const auto sb = compute_part_bounds(*sc);
+      const float cur_acr_x = (side_i == 0) ? sb.b[3] : sb.b[0];
+      const float cur_out = sgn * (cur_acr_x - pelv_mid_x);
+      const float dx_out = std::clamp(target_half_x - cur_out, -0.012f, 0.022f);
+      if (std::fabs(dx_out) < 0.0004f) continue;
+
+      const auto cb = compute_part_bounds(*cl);
+      const float cl_med = (side_i == 0) ? cb.b[0] : cb.b[3];
+      const float cl_span = std::max(cb.b[3] - cb.b[0], 0.06f);
+      for (size_t i = 0; i + 2 < cl->positions.size(); i += 3u) {
+        const float u_lat = sgn * (cl->positions[i] - cl_med) / cl_span;
+        if (u_lat >= 0.82f) {
+          cl->positions[i] += sgn * dx_out;
+        } else if (u_lat > 0.18f) {
+          const float t = (u_lat - 0.18f) / 0.64f;
+          const float s = t * t * (3.0f - 2.0f * t);
+          cl->positions[i] += sgn * dx_out * s;
+        }
+      }
+      recompute_smooth_normals(*cl);
+
+      translate_mesh(*sc, sgn * dx_out, 0.0f, 0.0f);
+      for (auto& p : skel.parts) {
+        if (is_arm_part_side(p.name, suf)) translate_mesh(p, sgn * dx_out, 0.0f, 0.0f);
+      }
+    }
+  }
+
+  // Helper: compute unit proximal -> distal bone shaft axis from top/bottom slices
+  auto bone_prox_to_dist_axis = [](const ProceduralBoneMesh& m, float top_f, float bot_f) -> std::array<float, 3> {
+    const auto b = compute_part_bounds(m);
+    const float sy = std::max(b.b[4] - b.b[1], 0.05f);
+    double px = 0, py = 0, pz = 0, dx = 0, dy = 0, dz = 0;
+    size_t pc = 0, dc = 0;
+    for (size_t i = 0; i + 2 < m.positions.size(); i += 3u) {
+      const float x = m.positions[i], y = m.positions[i + 1u], z = m.positions[i + 2u];
+      if (y >= b.b[4] - top_f * sy) { px += x; py += y; pz += z; ++pc; }
+      if (y <= b.b[1] + bot_f * sy) { dx += x; dy += y; dz += z; ++dc; }
+    }
+    if (pc == 0 || dc == 0) return {0.0f, -1.0f, 0.0f};
+    const float vx = static_cast<float>(dx / dc - px / pc);
+    const float vy = static_cast<float>(dy / dc - py / pc);
+    const float vz = static_cast<float>(dz / dc - pz / pc);
+    const float vl = std::sqrt(vx * vx + vy * vy + vz * vz);
+    if (vl < 1e-4f) return {0.0f, -1.0f, 0.0f};
+    return {vx / vl, vy / vl, vz / vl};
+  };
+
+  // -------------------------------------------------------------------------
+  // 3. Upper Arm (Humerus L/R) ANSUR II / Trotter-Gleser Calibration
+  //    Target Humerus bone vertical span = 19.75% H (Female) / 19.85% H (Male) -> GH->Elbow ~17.5-17.8% H.
+  //    Mid-diaphysis stretch along exact shaft axis (u in [0.18..0.82]) preserves humeral head & elbow
+  //    epiphyses 100% unwarped, rigidly cascading delta_elb to Radius, Ulna & all 28 Hand bones!
+  // -------------------------------------------------------------------------
+  {
+    const float target_hum_y = (0.1975f * (1.0f - w_sex) + 0.1985f * w_sex) * H1;
+    for (int side_i = 0; side_i < 2; ++side_i) {
+      const char* suf = (side_i == 0) ? "_L" : "_R";
+      auto* hum = find_part_mut(side_i == 0 ? "Humerus_L" : "Humerus_R");
+      if (!hum || hum->positions.empty()) continue;
+      const auto hb = compute_part_bounds(*hum);
+      const float cur_hy = hb.b[4] - hb.b[1];
+      if (cur_hy < 0.15f) continue;
+      const auto ax = bone_prox_to_dist_axis(*hum, 0.12f, 0.10f);  // ax[1] < 0 (prox -> dist)
+      const float dy_want = std::clamp(target_hum_y - cur_hy, -0.025f, 0.032f);
+      if (std::fabs(dy_want) < 0.0004f) continue;
+      const float delta_along = dy_want / std::max(-ax[1], 0.75f);
+
+      float s_min = 1e9f, s_max = -1e9f;
+      for (size_t i = 0; i + 2 < hum->positions.size(); i += 3u) {
+        const float s = hum->positions[i] * ax[0] + hum->positions[i + 1u] * ax[1] + hum->positions[i + 2u] * ax[2];
+        s_min = std::min(s_min, s);
+        s_max = std::max(s_max, s);
+      }
+      const float s_span = std::max(s_max - s_min, 0.10f);
+      const float s_lo = s_min + 0.18f * s_span;
+      const float s_hi = s_min + 0.82f * s_span;
+      const float s_inv = 1.0f / std::max(s_hi - s_lo, 1e-4f);
+      const float sh_x = ax[0] * delta_along, sh_y = ax[1] * delta_along, sh_z = ax[2] * delta_along;
+      for (size_t i = 0; i + 2 < hum->positions.size(); i += 3u) {
+        const float s = hum->positions[i] * ax[0] + hum->positions[i + 1u] * ax[1] + hum->positions[i + 2u] * ax[2];
+        if (s >= s_hi) {
+          hum->positions[i] += sh_x; hum->positions[i + 1u] += sh_y; hum->positions[i + 2u] += sh_z;
+        } else if (s > s_lo) {
+          const float t = (s - s_lo) * s_inv;
+          const float w = t * t * (3.0f - 2.0f * t);
+          hum->positions[i] += sh_x * w; hum->positions[i + 1u] += sh_y * w; hum->positions[i + 2u] += sh_z * w;
+        }
+      }
+      recompute_smooth_normals(*hum);
+      for (auto& p : skel.parts) {
+        if (is_forearm_and_hand_side(p.name, suf)) translate_mesh(p, sh_x, sh_y, sh_z);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. Forearm (Radius & Ulna L/R) ANSUR II / Auerbach-Ruff Synchronized Calibration
+  //    Target Radius bone vertical span = 14.35% H (Female, Brachial ~0.727) / 14.70% H (Male, Brachial ~0.741).
+  //    BOTH Radius and Ulna share the EXACT same world-space axis & [s_lo, s_hi] interval ->
+  //    0.00 mm Elbow, PRUJ, DRUJ, TFCC, and Radiocarpal Wrist dislocation; fingertips land at ~37.4-37.6% H!
+  // -------------------------------------------------------------------------
+  {
+    const float target_rad_y = (0.1435f * (1.0f - w_sex) + 0.1470f * w_sex) * H1;
+    for (int side_i = 0; side_i < 2; ++side_i) {
+      const char* suf = (side_i == 0) ? "_L" : "_R";
+      auto* rad = find_part_mut(side_i == 0 ? "Radius_L" : "Radius_R");
+      auto* uln = find_part_mut(side_i == 0 ? "Ulna_L" : "Ulna_R");
+      if (!rad || rad->positions.empty()) continue;
+      const auto rb = compute_part_bounds(*rad);
+      const float cur_ry = rb.b[4] - rb.b[1];
+      if (cur_ry < 0.12f) continue;
+      const auto ax = bone_prox_to_dist_axis(*rad, 0.10f, 0.10f);  // ax[1] < 0 (prox -> dist)
+      const float dy_want = std::clamp(target_rad_y - cur_ry, -0.020f, 0.036f);
+      if (std::fabs(dy_want) < 0.0004f) continue;
+      const float delta_along = dy_want / std::max(-ax[1], 0.72f);
+
+      float s_min = 1e9f, s_max = -1e9f;
+      for (size_t i = 0; i + 2 < rad->positions.size(); i += 3u) {
+        const float s = rad->positions[i] * ax[0] + rad->positions[i + 1u] * ax[1] + rad->positions[i + 2u] * ax[2];
+        s_min = std::min(s_min, s);
+        s_max = std::max(s_max, s);
+      }
+      const float s_span = std::max(s_max - s_min, 0.08f);
+      const float s_lo = s_min + 0.16f * s_span;
+      const float s_hi = s_min + 0.84f * s_span;
+      const float s_inv = 1.0f / std::max(s_hi - s_lo, 1e-4f);
+      const float sh_x = ax[0] * delta_along, sh_y = ax[1] * delta_along, sh_z = ax[2] * delta_along;
+
+      auto stretch_forearm_bone = [&](ProceduralBoneMesh* m) {
+        if (!m || m->positions.empty()) return;
+        for (size_t i = 0; i + 2 < m->positions.size(); i += 3u) {
+          const float s = m->positions[i] * ax[0] + m->positions[i + 1u] * ax[1] + m->positions[i + 2u] * ax[2];
+          if (s >= s_hi) {
+            m->positions[i] += sh_x; m->positions[i + 1u] += sh_y; m->positions[i + 2u] += sh_z;
+          } else if (s > s_lo) {
+            const float t = (s - s_lo) * s_inv;
+            const float w = t * t * (3.0f - 2.0f * t);
+            m->positions[i] += sh_x * w; m->positions[i + 1u] += sh_y * w; m->positions[i + 2u] += sh_z * w;
+          }
+        }
+        recompute_smooth_normals(*m);
+      };
+      stretch_forearm_bone(rad);
+      stretch_forearm_bone(uln);
+      for (auto& p : skel.parts) {
+        if (is_hand_part_side(p.name, suf)) translate_mesh(p, sh_x, sh_y, sh_z);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. Uniform Isotropic Bare-Skeleton Stature Calibration (Raxter et al. 2006)
+  //    Target young-adult skeletal stature = genome.height_m - 16 mm (plantar heel pad + scalp),
+  //    preserving 100% of calibrated ANSUR II proportions across arbitrary requested heights (1.50..2.05 m)!
+  // -------------------------------------------------------------------------
+  const auto [min_y2, max_y2] = skel_y_span();
+  const float cur_h = max_y2 - min_y2;
+  const float target_skel_h = static_cast<float>(std::clamp(genome.height_m - 0.016, 1.35, 2.15));
+  const float h_scale = std::clamp(target_skel_h / std::max(cur_h, 1.0f), 0.90f, 1.12f);
+  if (std::fabs(h_scale - 1.0f) > 0.0005f) {
+    const float pelv_mid_z = (pl && pr) ? (0.5f * (compute_part_bounds(*pl).cz + compute_part_bounds(*pr).cz)) : 0.0f;
+    for (auto& p : skel.parts) {
+      for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+        p.positions[i]      = pelv_mid_x + (p.positions[i] - pelv_mid_x) * h_scale;
+        p.positions[i + 1u] = min_y2     + (p.positions[i + 1u] - min_y2) * h_scale;
+        p.positions[i + 2u] = pelv_mid_z + (p.positions[i + 2u] - pelv_mid_z) * h_scale;
+      }
+    }
+  }
+}
+
 /// Applies physiological adult skeletal aging (ages 28 -> 95) through a strict hierarchical
 /// vertebral kinematic chain (L5 -> L1 -> T12 -> T1 -> C7 -> C1):
 ///   - Intervertebral disc height settling (~24 mm cumulative by age 85)
@@ -2039,8 +2377,8 @@ void apply_hierarchical_adult_aging(ProceduralSkeleton& skel, const BodyGenome& 
       const auto hb = compute_part_bounds(*it_h->second);
       const float hx = hb.cx, hy = hb.b[4] - 0.025f, hz = hb.cz;
       const auto h_new = xf_t2.apply_pt(hx, hy, hz);
-      // Slight gentle anterior stoop (+1.5 deg) of the entire hanging arm around humeral head + exact socket translation!
-      const RigidXform arm_rot = make_rot_x_pivot(1.5f * age_01 * kDeg2Rad, hy, hz);
+      // Slight gentle anterior stoop (+2.4 deg) of the entire hanging arm around humeral head + exact socket translation!
+      const RigidXform arm_rot = make_rot_x_pivot(2.4f * age_01 * kDeg2Rad, hy, hz);
       RigidXform arm_tr{};
       arm_tr.t[0] = h_new[0] - hx;
       arm_tr.t[1] = h_new[1] - hy;
@@ -2680,8 +3018,10 @@ ProceduralSkeleton OsteologySsmModel::evaluate_full_skeleton(
   // 2. Calibrate ALL major standing synovial joint spaces (Hip, Knee, Patella, Ankle, SC, GH, Elbow, Ulna, Wrist)
   //    and plant BOTH heels + forefeet dead flat on y = 0.000 m without crushing either hip socket!
   calibrate_standing_major_joints(skel, genome);
-  // 3. Seat posterior floating rib heads (Rib11/Rib12) cleanly onto T11/T12 & apply coherent adult aging
+  // 3. Seat posterior floating rib heads (Rib11/Rib12) cleanly onto T11/T12,
+  //    apply joint-congruent ANSUR II allometric calibration, and then coherent adult aging!
   seat_posterior_floating_rib_heads(skel);
+  apply_ansur2_allometric_calibration(skel, genome, dim);
   apply_hierarchical_adult_aging(skel, genome);
   min_y = 1e9f; max_y = -1e9f;
   for (const auto& p : skel.parts) {

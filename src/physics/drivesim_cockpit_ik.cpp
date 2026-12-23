@@ -419,7 +419,7 @@ void eval_motorcycle_lever(
     float pull_01, V3& out_piv, V3& out_tip) noexcept {
   const float p = std::clamp(pull_01, 0.0f, 1.0f);
   out_piv = grip_in + fwd_dir * 0.036f - V3{0.0f, 0.003f, 0.0f};
-  out_tip = grip_c + fwd_dir * (0.060f - 0.020f * p) + bar_dir * 0.001f - V3{0.0f, 0.004f, 0.0f};
+  out_tip = grip_c + fwd_dir * (0.060f - 0.020f * p) + bar_dir * 0.004f - V3{0.0f, 0.004f, 0.0f};
 }
 
 void append_tube_prop(

@@ -499,6 +499,84 @@ int main(int argc, char** argv) {
     BS_REQUIRE(check_zero_scap_rib_clip(full_f82, "F82") <= -1.0f);
   }
 
+  // Gate 9: Exact ANSUR II (Gordon et al. 2014) + Trotter-Gleser + Auerbach-Ruff Allometric Proportions
+  //         & Bilateral Hip/Shoulder Symmetry across Female (23y 1.74m, 28y 1.65m) and Male (28y 1.78m)!
+  {
+    BodyGenome f23 = f28;
+    f23.age_years = 23.0;
+    f23.height_m = 1.74;
+    const auto full_f23 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, f23, derive_dimorphism_profile(f23), true, 0.0048f);
+
+    auto check_ansur2 = [&](const ProceduralSkeleton& sk, const BodyGenome& g, bool is_male, const char* tag) -> int {
+      float mn_y = 1e9f, mx_y = -1e9f;
+      float acr_l = -1e9f, acr_r = 1e9f;
+      float tip3_l = 1e9f, tip3_r = 1e9f;
+      for (const auto& p : sk.parts) {
+        for (size_t i = 1u; i < p.positions.size(); i += 3u) {
+          mn_y = std::min(mn_y, p.positions[i]);
+          mx_y = std::max(mx_y, p.positions[i]);
+        }
+        if (p.name == "Scapula_L") for (size_t i = 0u; i < p.positions.size(); i += 3u) acr_l = std::max(acr_l, p.positions[i]);
+        if (p.name == "Scapula_R") for (size_t i = 0u; i < p.positions.size(); i += 3u) acr_r = std::min(acr_r, p.positions[i]);
+        if (p.name == "HandDistP3_L") for (size_t i = 1u; i < p.positions.size(); i += 3u) tip3_l = std::min(tip3_l, p.positions[i]);
+        if (p.name == "HandDistP3_R") for (size_t i = 1u; i < p.positions.size(); i += 3u) tip3_r = std::min(tip3_r, p.positions[i]);
+      }
+      const float H = mx_y - mn_y;
+      const auto rig_k = extract_ct_skeleton_rig(sk);
+      const float hum_l = part_span_y(sk, "Humerus_L");
+      const float hum_r = part_span_y(sk, "Humerus_R");
+      const float rad_l = part_span_y(sk, "Radius_L");
+      const float rad_r = part_span_y(sk, "Radius_R");
+      const float hum_pct = 50.0f * (hum_l + hum_r) / H;
+      const float rad_pct = 50.0f * (rad_l + rad_r) / H;
+      const float brachial = (rad_l + rad_r) / std::max(hum_l + hum_r, 0.1f);
+      const float biacr_pct = 100.0f * (acr_l - acr_r) / H;
+      const float tip3_pct = 50.0f * (tip3_l + tip3_r) / H;
+      const float c7_y = rig_k.joints[static_cast<size_t>(RigJointId::Cervical)].pivot[1];
+      const float hn_pct = 100.0f * (mx_y - c7_y) / H;
+      const auto& gh_l = rig_k.joints[static_cast<size_t>(RigJointId::UpperArmL)].pivot;
+      const auto& gh_r = rig_k.joints[static_cast<size_t>(RigJointId::UpperArmR)].pivot;
+      const auto& hp_l = rig_k.joints[static_cast<size_t>(RigJointId::ThighL)].pivot;
+      const auto& hp_r = rig_k.joints[static_cast<size_t>(RigJointId::ThighR)].pivot;
+      const auto& kn_l = rig_k.joints[static_cast<size_t>(RigJointId::LowerLegL)].pivot;
+      const auto& kn_r = rig_k.joints[static_cast<size_t>(RigJointId::LowerLegR)].pivot;
+      const float hip_y = 0.5f * (hp_l[1] + hp_r[1]);
+      const float leg_trunk = hip_y / std::max(c7_y - hip_y, 0.1f);
+      const float inter_hip_pct = 100.0f * (hp_l[0] - hp_r[0]) / H;
+      const float gh_asym_mm = std::fabs(gh_l[0] + gh_r[0]) * 1000.0f;
+      const float hip_asym_mm = std::fabs(hp_l[0] + hp_r[0]) * 1000.0f;
+      const float knee_asym_mm = std::fabs(kn_l[0] + kn_r[0]) * 1000.0f;
+
+      std::printf("[ssm_test] ANSUR II %-3s (H=%.4fm): Hum=%.2f%% Rad=%.2f%% (BI=%.3f) Tip3=%.2f%% HN=%.2f%% BiAcr=%.2f%% HipW=%.2f%% L/T=%.3f | asym(mm) GH=%.2f Hip=%.2f Knee=%.2f\n",
+                  tag, H, hum_pct, rad_pct, brachial, tip3_pct, hn_pct, biacr_pct, inter_hip_pct, leg_trunk,
+                  gh_asym_mm, hip_asym_mm, knee_asym_mm);
+
+      BS_REQUIRE(std::fabs(H - static_cast<float>(g.height_m - 0.016)) < 0.008f);
+      BS_REQUIRE(hum_pct >= 19.3f && hum_pct <= 20.3f);
+      BS_REQUIRE(std::fabs(hum_l - hum_r) < 0.0020f);
+      BS_REQUIRE(rad_pct >= 13.9f && rad_pct <= 15.2f);
+      BS_REQUIRE(std::fabs(rad_l - rad_r) < 0.0020f);
+      BS_REQUIRE(brachial >= 0.710f && brachial <= 0.775f);
+      BS_REQUIRE(tip3_pct >= 36.8f && tip3_pct <= 38.6f);
+      BS_REQUIRE(hn_pct >= 14.0f && hn_pct <= 15.2f);
+      if (is_male) {
+        BS_REQUIRE(biacr_pct >= 22.4f && biacr_pct <= 23.6f);
+        BS_REQUIRE(leg_trunk >= 1.54f && leg_trunk <= 1.65f);
+      } else {
+        BS_REQUIRE(biacr_pct >= 21.3f && biacr_pct <= 22.4f);
+        BS_REQUIRE(inter_hip_pct >= 9.7f && inter_hip_pct <= 11.0f);
+        BS_REQUIRE(leg_trunk >= 1.51f && leg_trunk <= 1.61f);
+      }
+      BS_REQUIRE(gh_asym_mm < 2.5f);
+      BS_REQUIRE(hip_asym_mm < 2.5f);
+      BS_REQUIRE(knee_asym_mm < 2.5f);
+      return 0;
+    };
+    BS_REQUIRE(check_ansur2(full_f23, f23, false, "F23") == 0);
+    BS_REQUIRE(check_ansur2(full_f28, f28, false, "F28") == 0);
+    BS_REQUIRE(check_ansur2(full_m28, m28, true,  "M28") == 0);
+  }
+
   std::printf("bs_skeleton_ssm_test PASSED.\n");
   return 0;
 }
