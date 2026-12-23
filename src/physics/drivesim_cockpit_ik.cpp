@@ -284,8 +284,8 @@ V3 wrist_target_from_palm_grip(const V3& grip_center, const Basis3& basis, float
   //   Cylinder (wheel rim / bar / rally stick): center at distal palmar crease (88 mm along -c1),
   //     clearance = 15.5 mm + tube_r -> metacarpals kiss back of tube cleanly, ProxP wraps around front!
   //   Sphere (gear knob): center tucked under palmar arch (72 mm along -c1) so palm cups top of knob!
-  const float distal_offset_m = is_sphere ? 0.072f : 0.088f;
-  const float palm_offset_m = 0.0155f + std::clamp(tube_r_m, 0.010f, 0.032f);
+  const float distal_offset_m = is_sphere ? 0.070f : 0.083f;
+  const float palm_offset_m = 0.0148f + std::clamp(tube_r_m, 0.010f, 0.032f);
   return grip_center + basis.c1 * distal_offset_m - basis.c2 * palm_offset_m;
 }
 
@@ -900,13 +900,20 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
     const V3 fwd_r = norm3(cross3(V3{0.0f, 1.0f, 0.0f}, bar_r));
     const float cl_p = std::clamp(inputs.clutch_01, 0.0f, 1.0f);
     const float br_p = std::clamp(inputs.brake_01, 0.0f, 1.0f);
-    const V3 cl_mid = grip_l + fwd_l * (0.044f - 0.018f * cl_p) - V3{0.0f, 0.006f, 0.0f};
-    const V3 br_mid = grip_r + fwd_r * (0.044f - 0.018f * br_p) - V3{0.0f, 0.006f, 0.0f};
+    const float hw = std::clamp(cockpit.handlebar_half_width_m, 0.22f, 0.44f);
+    const V3 grip_in_l = stem + bar_l * (hw * 0.62f);
+    const V3 grip_in_r = stem + bar_r * (hw * 0.62f);
+    const V3 cl_piv = grip_in_l + fwd_l * 0.020f - V3{0.0f, 0.005f, 0.0f};
+    const V3 cl_tip = grip_l + fwd_l * (0.039f - 0.015f * cl_p) + bar_l * 0.036f - V3{0.0f, 0.009f, 0.0f};
+    const V3 br_piv = grip_in_r + fwd_r * 0.020f - V3{0.0f, 0.005f, 0.0f};
+    const V3 br_tip = grip_r + fwd_r * (0.039f - 0.015f * br_p) + bar_r * 0.036f - V3{0.0f, 0.009f, 0.0f};
 
     out.left_grip_prim  = {GripPrimitiveKind::Cylinder, {grip_l.x, grip_l.y, grip_l.z}, {bar_l.x, bar_l.y, bar_l.z},
-                           r_tube_l, 0.0f, cl_p > 0.12f, {cl_mid.x, cl_mid.y, cl_mid.z}, 0.0055f};
+                           r_tube_l, 0.0f, cl_p > 0.12f,
+                           {cl_piv.x, cl_piv.y, cl_piv.z}, {cl_tip.x, cl_tip.y, cl_tip.z}, 0.0048f};
     out.right_grip_prim = {GripPrimitiveKind::Cylinder, {grip_r.x, grip_r.y, grip_r.z}, {bar_r.x, bar_r.y, bar_r.z},
-                           r_tube_r, 0.0f, br_p > 0.12f, {br_mid.x, br_mid.y, br_mid.z}, 0.0055f};
+                           r_tube_r, 0.0f, br_p > 0.12f,
+                           {br_piv.x, br_piv.y, br_piv.z}, {br_tip.x, br_tip.y, br_tip.z}, 0.0048f};
 
     out.hand_left = (cl_p > 0.12f)
                         ? evaluate_hand_grip_20dof(HandGripKind::HandlebarLeverPull, cl_p)
@@ -968,14 +975,14 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
     const bool is_yoke = (cockpit.steering_kind == SteeringControlKind::ButterflyYoke);
     if (is_yoke) {
       out.left_grip_prim  = {GripPrimitiveKind::Cylinder, {grip_l.x, grip_l.y, grip_l.z}, {axis_l.x, axis_l.y, axis_l.z},
-                             r_tube_l, 0.0f, false, {}, 0.0f};
+                             r_tube_l, 0.0f, false, {}, {}, 0.0f};
       out.right_grip_prim = {GripPrimitiveKind::Cylinder, {grip_r.x, grip_r.y, grip_r.z}, {axis_r.x, axis_r.y, axis_r.z},
-                             r_tube_r, 0.0f, false, {}, 0.0f};
+                             r_tube_r, 0.0f, false, {}, {}, 0.0f};
     } else {
       out.left_grip_prim  = {GripPrimitiveKind::Torus, {hub.x, hub.y, hub.z}, {w_axis.x, w_axis.y, w_axis.z},
-                             r_tube_l, cockpit.wheel_radius_m, false, {}, 0.0f};
+                             r_tube_l, cockpit.wheel_radius_m, false, {}, {}, 0.0f};
       out.right_grip_prim = {GripPrimitiveKind::Torus, {hub.x, hub.y, hub.z}, {w_axis.x, w_axis.y, w_axis.z},
-                             r_tube_r, cockpit.wheel_radius_m, false, {}, 0.0f};
+                             r_tube_r, cockpit.wheel_radius_m, false, {}, {}, 0.0f};
     }
 
     out.hand_left  = evaluate_hand_grip_20dof(HandGripKind::SteeringWheelRimGrip, lift_l > 0.01f ? 0.22f : 0.94f);
@@ -995,6 +1002,7 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
       const V3 pad_r = hub - r_rot * (cockpit.wheel_radius_m * 0.72f) + w_axis * (0.032f - 0.010f * sh_blend);
       out.right_grip_prim.has_secondary = true;
       out.right_grip_prim.secondary_pt_m = {pad_r.x, pad_r.y, pad_r.z};
+      out.right_grip_prim.secondary_pt_b_m = {pad_r.x, pad_r.y, pad_r.z};
       out.right_grip_prim.secondary_radius_m = 0.006f;
       out.hand_right = evaluate_hand_grip_20dof(HandGripKind::PaddleShiftPull, sh_blend);
     } else if (sh_blend > 0.01f &&
@@ -1027,7 +1035,7 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
         if (sh_blend > 0.45f) {
           out.hand_right = evaluate_hand_grip_20dof(gk, 0.94f);
           out.right_grip_prim = {is_seq ? GripPrimitiveKind::Cylinder : GripPrimitiveKind::Sphere,
-                                 {knob_w.x, knob_w.y, knob_w.z}, {0.0f, 1.0f, 0.0f}, sh_r, 0.0f, false, {}, 0.0f};
+                                 {knob_w.x, knob_w.y, knob_w.z}, {0.0f, 1.0f, 0.0f}, sh_r, 0.0f, false, {}, {}, 0.0f};
         }
       } else {
         grip_l = lerp3(grip_l, knob_w, sh_blend);
@@ -1037,7 +1045,7 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
         if (sh_blend > 0.45f) {
           out.hand_left = evaluate_hand_grip_20dof(gk, 0.94f);
           out.left_grip_prim = {is_seq ? GripPrimitiveKind::Cylinder : GripPrimitiveKind::Sphere,
-                                {knob_w.x, knob_w.y, knob_w.z}, {0.0f, 1.0f, 0.0f}, sh_r, 0.0f, false, {}, 0.0f};
+                                {knob_w.x, knob_w.y, knob_w.z}, {0.0f, 1.0f, 0.0f}, sh_r, 0.0f, false, {}, {}, 0.0f};
         }
       }
     }
@@ -1331,8 +1339,8 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
     };
     const V3 c1 = rot_m(rb.c1);
     const V3 c2 = rot_m(rb.c2);
-    const float d_dist = is_sph ? 0.072f : 0.088f;
-    return wr - c1 * d_dist + c2 * (0.0155f + std::clamp(tube_r, 0.010f, 0.032f));
+    const float d_dist = is_sph ? 0.070f : 0.083f;
+    return wr - c1 * d_dist + c2 * (0.0148f + std::clamp(tube_r, 0.010f, 0.032f));
   };
   out.left_hand_reach_err_mm  = len3(final_pron_wr_w[0] - target_l) * 1000.0f;
   out.right_hand_reach_err_mm = len3(final_pron_wr_w[1] - target_r) * 1000.0f;
@@ -1411,29 +1419,59 @@ void apply_drivesim_hand_articulation_to_skeleton(
   };
 
   // Exact signed distance from any 3D point to the outer surface of a posed GripContactPrimitive!
-  // Supports Torus (curved steering wheels!), Cylinder (handlebars/sticks/yoke), and Sphere (gear knobs)!
-  auto prim_sdf = [floor_shift_y_m](const GripContactPrimitive& pr, const V3& pt) -> float {
+  // Supports Torus (curved steering wheels!), Cylinder (handlebars/sticks/yoke), Sphere (gear knobs),
+  // AND optional secondary 3D Capsule (motorcycle brake/clutch lever or F1 shift paddle)!
+  auto prim_sdf = [floor_shift_y_m](const GripContactPrimitive& pr, const V3& pt, bool include_sec = false) -> float {
     if (pr.kind == GripPrimitiveKind::None) return 1.0f;
     const V3 ctr{pr.center_m[0], pr.center_m[1] + floor_shift_y_m, pr.center_m[2]};
     const V3 d = pt - ctr;
+    float d_main = 1.0f;
     if (pr.kind == GripPrimitiveKind::Sphere) {
-      return len3(d) - pr.radius_m;
+      d_main = len3(d) - pr.radius_m;
+    } else {
+      const V3 ax = norm3({pr.axis_u[0], pr.axis_u[1], pr.axis_u[2]});
+      const float axial = dot3(d, ax);
+      const V3 perp = d - ax * axial;
+      if (pr.kind == GripPrimitiveKind::Torus) {
+        const float qx = len3(perp) - pr.major_radius_m;
+        d_main = std::sqrt(qx * qx + axial * axial) - pr.radius_m;
+      } else {
+        d_main = len3(perp) - pr.radius_m;
+      }
     }
+    if (include_sec && pr.has_secondary) {
+      const V3 sa{pr.secondary_pt_m[0], pr.secondary_pt_m[1] + floor_shift_y_m, pr.secondary_pt_m[2]};
+      const V3 sb{pr.secondary_pt_b_m[0], pr.secondary_pt_b_m[1] + floor_shift_y_m, pr.secondary_pt_b_m[2]};
+      const V3 ab = sb - sa;
+      const float ab2 = dot3(ab, ab);
+      const float t = (ab2 > 1e-8f) ? std::clamp(dot3(pt - sa, ab) / ab2, 0.0f, 1.0f) : 0.0f;
+      const float d_sec = len3(pt - (sa + ab * t)) - pr.secondary_radius_m;
+      return std::min(d_main, d_sec);
+    }
+    return d_main;
+  };
+
+  // Exact interior core point (sphere center / cylinder axis / torus ring centerline):
+  // ALWAYS strictly inside the object core, so `core_pt - pivot` has 100% consistent inward direction!
+  auto core_pt_on_prim = [floor_shift_y_m](const GripContactPrimitive& pr, const V3& pt) -> V3 {
+    const V3 ctr{pr.center_m[0], pr.center_m[1] + floor_shift_y_m, pr.center_m[2]};
+    if (pr.kind == GripPrimitiveKind::Sphere) return ctr;
+    const V3 d = pt - ctr;
     const V3 ax = norm3({pr.axis_u[0], pr.axis_u[1], pr.axis_u[2]});
     const float axial = dot3(d, ax);
     const V3 perp = d - ax * axial;
     if (pr.kind == GripPrimitiveKind::Torus) {
-      const float qx = len3(perp) - pr.major_radius_m;
-      return std::sqrt(qx * qx + axial * axial) - pr.radius_m;
+      return ctr + norm3(perp) * pr.major_radius_m;
     }
-    return len3(perp) - pr.radius_m;
+    return ctr + ax * axial;
   };
 
   // Exact vertex-level minimum signed distance across bone vertices (`step = 1`).
   // When `skip_base` is true (fingers 2..5 proximal phalanx MCP hinge), ignores the stationary
   // articular base cup within 7.5 mm of `piv` so proximal condyles never false-trigger finger lift-off!
   auto mesh_min_sdf = [&](const anatomy::ProceduralBoneMesh* m, const GripContactPrimitive& pr,
-                          const V3& piv, const V3& axis_u, float deg, bool skip_base = false) -> float {
+                          const V3& piv, const V3& axis_u, float deg, bool skip_base = false,
+                          bool include_sec = false) -> float {
     if (!m || m->positions.empty() || pr.kind == GripPrimitiveKind::None) return 1.0f;
     const float rad = -deg * kDeg2Rad;
     const size_t nv = m->positions.size() / 3u;
@@ -1444,54 +1482,64 @@ void apply_drivesim_hand_articulation_to_skeleton(
       if (skip_base && len3(p - piv) < 0.0075f) continue;
       any_far = true;
       const V3 rp = (std::fabs(rad) > 1e-5f) ? rotate_pt_axis(p, piv, axis_u, rad) : p;
-      mn = std::min(mn, prim_sdf(pr, rp));
+      mn = std::min(mn, prim_sdf(pr, rp, include_sec));
     }
     if (!any_far) {
       for (size_t i = 0; i < nv; ++i) {
         const V3 p{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
         const V3 rp = (std::fabs(rad) > 1e-5f) ? rotate_pt_axis(p, piv, axis_u, rad) : p;
-        mn = std::min(mn, prim_sdf(pr, rp));
+        mn = std::min(mn, prim_sdf(pr, rp, include_sec));
       }
     }
     return mn;
   };
 
-  // Exact Zero-Penetration Tangent-Wrap Contact Sweep Solver (uses ALL bone mesh vertices!):
-  // Sweeps phalanx mesh `m` inward around `(piv, axis_u, -deg)` from `deg_min` up to `deg_goal`,
-  // stopping AT THE EXACT MILLIMETER the actual palmar bone cortex kisses `prim` (`sdf >= +1.4 mm`)!
+  // Exact Zero-Penetration Closest-Approach Contact Sweep Solver (uses ALL bone mesh vertices!):
+  // Sweeps phalanx mesh `m` inward around `(piv, axis_u, -deg)` from `deg_min` up to `deg_max`:
+  //   - If bone cortex kisses `prim` (`sdf < kClearM`), bisects to exact millimeter flush contact (`sdf == +0.9 mm`)!
+  //   - If bone does not intersect before `deg_max` and `stop_at_closest` is true, stops at the exact angle
+  //     of closest tangency (preventing both under-grip air gaps AND empty-air scorpion over-curl!).
   auto solve_mesh_contact_curl_deg = [&](const anatomy::ProceduralBoneMesh* m, const GripContactPrimitive& pr,
                                          const V3& piv, const V3& axis_u, float deg_min, float deg_goal,
-                                         float backoff_min = -35.0f, bool skip_base = false) -> float {
+                                         float backoff_min = -35.0f, bool skip_base = false,
+                                         bool include_sec = false, bool stop_at_closest = false) -> float {
     if (!m || pr.kind == GripPrimitiveKind::None) return deg_goal;
-    constexpr float kClearM = 0.0014f;  // 1.4 mm periosteum/skin-pad clearance -> 0.00 mm cortex penetration!
+    constexpr float kClearM = 0.0011f;  // 1.1 mm crisp periosteum/skin-pad contact -> ZERO air gap & 0.00 mm pen!
     float lo = deg_min;
-    if (mesh_min_sdf(m, pr, piv, axis_u, lo, skip_base) < kClearM) {
-      float best_a = lo, best_s = mesh_min_sdf(m, pr, piv, axis_u, lo, skip_base);
+    if (mesh_min_sdf(m, pr, piv, axis_u, lo, skip_base, include_sec) < kClearM) {
+      float best_a = lo, best_s = mesh_min_sdf(m, pr, piv, axis_u, lo, skip_base, include_sec);
       for (float a = deg_min; a >= backoff_min; a -= 2.5f) {
-        const float s = mesh_min_sdf(m, pr, piv, axis_u, a, skip_base);
+        const float s = mesh_min_sdf(m, pr, piv, axis_u, a, skip_base, include_sec);
         if (s > best_s) { best_s = s; best_a = a; }
         if (s >= kClearM) { lo = a; break; }
       }
-      if (mesh_min_sdf(m, pr, piv, axis_u, lo, skip_base) < kClearM) lo = best_a;
+      if (mesh_min_sdf(m, pr, piv, axis_u, lo, skip_base, include_sec) < kClearM) lo = best_a;
     }
     if (deg_goal <= lo) return lo;
     float prev_a = lo;
+    float best_close_a = lo;
+    float best_close_s = mesh_min_sdf(m, pr, piv, axis_u, lo, skip_base, include_sec);
     bool hit = false;
     float hit_a = deg_goal;
-    for (float a = lo + 3.0f; a <= deg_goal + 0.01f; a += 3.0f) {
+    for (float a = lo + 2.5f; a <= deg_goal + 0.01f; a += 2.5f) {
       const float ca = std::min(a, deg_goal);
-      if (mesh_min_sdf(m, pr, piv, axis_u, ca, skip_base) < kClearM) {
+      const float s = mesh_min_sdf(m, pr, piv, axis_u, ca, skip_base, include_sec);
+      if (s < kClearM) {
         hit = true;
         hit_a = ca;
         break;
       }
+      if (s < best_close_s) {
+        best_close_s = s;
+        best_close_a = ca;
+      }
       prev_a = ca;
     }
-    if (!hit) return deg_goal;
+    if (!hit) return stop_at_closest ? best_close_a : deg_goal;
     float a0 = prev_a, a1 = hit_a;
     for (int it = 0; it < 8; ++it) {
       const float mid = 0.5f * (a0 + a1);
-      if (mesh_min_sdf(m, pr, piv, axis_u, mid, skip_base) >= kClearM) a0 = mid;
+      if (mesh_min_sdf(m, pr, piv, axis_u, mid, skip_base, include_sec) >= kClearM) a0 = mid;
       else a1 = mid;
     }
     return a0;
@@ -1569,6 +1617,8 @@ void apply_drivesim_hand_articulation_to_skeleton(
     const bool is_lever_pull = (hd.grip == HandGripKind::HandlebarLeverPull);
     const bool is_paddle_pull = (hd.grip == HandGripKind::PaddleShiftPull);
     const bool is_stalk_flick = (hd.grip == HandGripKind::StalkFingerFlick);
+    // Gripping digits (Ring/Pinky + Thumb during 2-finger lever/paddle/stalk actions) ALWAYS clench at 100% power!
+    const float grip_c = (is_lever_pull || is_paddle_pull || is_stalk_flick) ? 1.0f : closure;
 
     // 1. Articulate Fingers 2..5 via Exact Vertex-Level Tangent-Wrap Contact Sweep
     //    with physiological DIP limits & 178 deg cumulative curl cap (prevents pinky scorpion-hook)!
@@ -1596,46 +1646,66 @@ void apply_drivesim_hand_articulation_to_skeleton(
         cur_hx = norm3(rotate_vec_axis(cur_hx, hz, splay_r));
       }
 
+      const bool lever_finger = (is_lever_pull && (f == 0 || f == 1));
       const bool extended_for_sec =
-          (is_lever_pull && (f == 0 || f == 1)) ||
           (is_paddle_pull && (f == 1 || f == 2)) ||
           (is_stalk_flick && (f == 0 || f == 1));
       const bool is_sphere = (prim.kind == GripPrimitiveKind::Sphere);
 
-      const float mcp_goal = extended_for_sec ? hd.fingers_deg[static_cast<size_t>(f)][0]
-                                              : (is_sphere ? hd.fingers_deg[static_cast<size_t>(f)][0] : (78.0f * closure));
-      const float pip_goal = extended_for_sec ? hd.fingers_deg[static_cast<size_t>(f)][1]
-                                              : (is_sphere ? hd.fingers_deg[static_cast<size_t>(f)][1] : (88.0f * closure));
-      const float dip_goal = extended_for_sec ? hd.fingers_deg[static_cast<size_t>(f)][2]
-                                              : (is_sphere ? hd.fingers_deg[static_cast<size_t>(f)][2] : (40.0f * closure));
+      if (lever_finger && prim.has_secondary) {
+        // True 2-finger motorcycle brake/clutch squeeze:
+        //   ProxP seats naturally along top of handlebar grip -> MidP & DistP close directly onto the 3D lever capsule!
+        const float mcp_deg = solve_mesh_contact_curl_deg(prox, prim, p_mcp, cur_hx, -8.0f, 44.0f + 8.0f * closure, -14.0f, true, true, false);
+        const float mcp_r = -mcp_deg * kDeg2Rad;
+        for (auto* b : {prox, mid, dist}) rotate_mesh(b, p_mcp, cur_hx, mcp_r);
+        p_pip = rotate_pt_axis(p_pip, p_mcp, cur_hx, mcp_r);
+        p_dip = rotate_pt_axis(p_dip, p_mcp, cur_hx, mcp_r);
 
-      const float mcp_deg = solve_mesh_contact_curl_deg(prox, prim, p_mcp, cur_hx, -4.0f, mcp_goal, -8.0f, true);
-      const float mcp_r = -mcp_deg * kDeg2Rad;
-      for (auto* b : {prox, mid, dist}) rotate_mesh(b, p_mcp, cur_hx, mcp_r);
-      p_pip = rotate_pt_axis(p_pip, p_mcp, cur_hx, mcp_r);
-      p_dip = rotate_pt_axis(p_dip, p_mcp, cur_hx, mcp_r);
+        if (mid) {
+          const float pip_deg = solve_mesh_contact_curl_deg(mid, prim, p_pip, cur_hx, 0.0f, 94.0f, -10.0f, false, true, true);
+          const float pip_r = -pip_deg * kDeg2Rad;
+          for (auto* b : {mid, dist}) rotate_mesh(b, p_pip, cur_hx, pip_r);
+          p_dip = rotate_pt_axis(p_dip, p_pip, cur_hx, pip_r);
+        }
+        if (dist) {
+          const float dip_deg = solve_mesh_contact_curl_deg(dist, prim, p_dip, cur_hx, 0.0f, 82.0f, -8.0f, false, true, true);
+          rotate_mesh(dist, p_dip, cur_hx, -dip_deg * kDeg2Rad);
+        }
+      } else {
+        // Full-contact anatomical wrap (eliminates under-grip air gaps on thick bus wheels & motorcycle grips!):
+        // Each phalanx curls through its full physiological ROM up to exact +1.1 mm cortical tangency (or closest approach).
+        const float mcp_goal = extended_for_sec ? hd.fingers_deg[static_cast<size_t>(f)][0]
+                                                : (is_sphere ? (62.0f * grip_c) : (88.0f * grip_c));
+        const float pip_goal = extended_for_sec ? hd.fingers_deg[static_cast<size_t>(f)][1]
+                                                : (is_sphere ? (74.0f * grip_c) : (106.0f * grip_c));
+        const float dip_goal = extended_for_sec ? hd.fingers_deg[static_cast<size_t>(f)][2]
+                                                : (is_sphere ? (52.0f * grip_c) : (82.0f * grip_c));
+        const bool closest_guard = !extended_for_sec;
 
-      float pip_deg = 0.0f;
-      if (mid) {
-        const float pip_cap = std::clamp(142.0f - mcp_deg, 12.0f, pip_goal);
-        pip_deg = solve_mesh_contact_curl_deg(mid, prim, p_pip, cur_hx, 0.0f, pip_cap, -8.0f, false);
-        const float pip_r = -pip_deg * kDeg2Rad;
-        for (auto* b : {mid, dist}) rotate_mesh(b, p_pip, cur_hx, pip_r);
-        p_dip = rotate_pt_axis(p_dip, p_pip, cur_hx, pip_r);
-      }
-      if (dist) {
-        // Physiological cumulative wrap ceiling (<= 172 deg total): prevents distal pinky from curling back in mid-air!
-        const float dip_cap = std::clamp(172.0f - mcp_deg - pip_deg, 6.0f, dip_goal);
-        const float dip_deg = solve_mesh_contact_curl_deg(dist, prim, p_dip, cur_hx, 0.0f, dip_cap, -6.0f, false);
-        rotate_mesh(dist, p_dip, cur_hx, -dip_deg * kDeg2Rad);
+        const float mcp_deg = solve_mesh_contact_curl_deg(prox, prim, p_mcp, cur_hx, -4.0f, mcp_goal, -10.0f, true, false, closest_guard);
+        const float mcp_r = -mcp_deg * kDeg2Rad;
+        for (auto* b : {prox, mid, dist}) rotate_mesh(b, p_mcp, cur_hx, mcp_r);
+        p_pip = rotate_pt_axis(p_pip, p_mcp, cur_hx, mcp_r);
+        p_dip = rotate_pt_axis(p_dip, p_mcp, cur_hx, mcp_r);
+
+        if (mid) {
+          const float pip_deg = solve_mesh_contact_curl_deg(mid, prim, p_pip, cur_hx, 0.0f, pip_goal, -10.0f, false, false, closest_guard);
+          const float pip_r = -pip_deg * kDeg2Rad;
+          for (auto* b : {mid, dist}) rotate_mesh(b, p_pip, cur_hx, pip_r);
+          p_dip = rotate_pt_axis(p_dip, p_pip, cur_hx, pip_r);
+        }
+        if (dist) {
+          const float dip_deg = solve_mesh_contact_curl_deg(dist, prim, p_dip, cur_hx, 0.0f, dip_goal, -8.0f, false, false, closest_guard);
+          rotate_mesh(dist, p_dip, cur_hx, -dip_deg * kDeg2Rad);
+        }
       }
     }
 
     // 2. Articulate Opposable Thumb (HandMeta1 -> HandProxP1 -> HandDistP1 + Sesamoids):
-    //    Step A: Open the thumb C-web space via CMC1 palmar abduction (`Rx(-abd)` around `hx`) so `MCP1`
-    //            clears the top-front (`+Z`) of the rim/bar/knob cleanly with ZERO penetration!
-    //    Step B: Curl `HandProxP1` & `HandDistP1` back around the front (`+Z`) surface of the grip until
-    //            their actual cortical bone surfaces kiss `prim` (`sdf >= +0.8 mm`), locking the ring!
+    //    Step A: Open the thumb C-web space via CMC1 palmar abduction just enough to clear rim cleanly.
+    //    Step B: Sweep CMC1 medial opposition to seat HandMeta1 snugly along the grip shoulder.
+    //    Step C: Compute exact live closing axis toward closest point on `prim` and curl HandProxP1 & HandDistP1
+    //            directly down onto the rim/bar/knob cortex (`+0.9 mm` contact -> ZERO floating thumb!).
     auto* t_meta = by_name[std::string("HandMeta1")  + suf];
     auto* t_prox = by_name[std::string("HandProxP1") + suf];
     auto* t_dist = by_name[std::string("HandDistP1") + suf];
@@ -1645,13 +1715,11 @@ void apply_drivesim_hand_articulation_to_skeleton(
       V3 p_tmcp = shared_joint_pivot(t_meta, t_prox);
       V3 p_tip  = t_dist ? shared_joint_pivot(t_prox, t_dist) : extremal_end(t_prox, hy * -1.0f);
 
-      // Step A: CMC1 palmar abduction opens the web (`-rad` around `hx` lifts MCP1 forward-upward to clear rim!)
-      float abd_deg = (prim.kind == GripPrimitiveKind::Sphere) ? 28.0f : 34.0f;
+      float abd_deg = (prim.kind == GripPrimitiveKind::Sphere) ? 24.0f : 28.0f;
       if (prim.kind != GripPrimitiveKind::None) {
-        // Increase web opening up to 52 deg if needed so BOTH HandMeta1 and HandProxP1 base clear the tube!
-        for (float a = 24.0f; a <= 52.0f; a += 2.0f) {
+        for (float a = 18.0f; a <= 56.0f; a += 2.0f) {
           if (mesh_min_sdf(t_meta, prim, p_cmc, hx, a) >= 0.0012f &&
-              prim_sdf(prim, rotate_pt_axis(p_tmcp, p_cmc, hx, -a * kDeg2Rad)) >= 0.0075f) {
+              prim_sdf(prim, rotate_pt_axis(p_tmcp, p_cmc, hx, -a * kDeg2Rad)) >= 0.0072f) {
             abd_deg = a;
             break;
           }
@@ -1664,32 +1732,65 @@ void apply_drivesim_hand_articulation_to_skeleton(
       p_tip  = rotate_pt_axis(p_tip,  p_cmc, hx, abd_r);
       const V3 t_hz = norm3(rotate_vec_axis(hz, hx, abd_r));
 
-      // Step B: Gentle CMC medial opposition swing across the front of the rim (bounded by HandMeta1 clearance!)
+      // Step B: Sweep CMC1 medial opposition toward grip while keeping BOTH HandMeta1 AND p_tmcp cleanly outside!
       const V3 cmc_opp_ax = t_hz * sgn;
-      const float opp_deg = solve_mesh_contact_curl_deg(t_meta, prim, p_cmc, cmc_opp_ax, 0.0f, 24.0f * closure, -18.0f);
+      float opp_deg = 0.0f;
+      if (prim.kind != GripPrimitiveKind::None) {
+        const float opp_max = 36.0f * grip_c;
+        float best_s = prim_sdf(prim, p_tmcp);
+        for (float a = 0.0f; a <= opp_max + 0.01f; a += 2.0f) {
+          const float ms = mesh_min_sdf(t_meta, prim, p_cmc, cmc_opp_ax, a);
+          const float ps = prim_sdf(prim, rotate_pt_axis(p_tmcp, p_cmc, cmc_opp_ax, -a * kDeg2Rad));
+          if (ms < 0.0012f || ps < 0.0068f) break;
+          if (ps <= best_s + 0.0005f) {
+            best_s = ps;
+            opp_deg = a;
+          }
+        }
+      }
       const float opp_r = -opp_deg * kDeg2Rad;
       for (auto* b : {t_meta, t_ses, t_prox, t_dist}) rotate_mesh(b, p_cmc, cmc_opp_ax, opp_r);
       p_tmcp = rotate_pt_axis(p_tmcp, p_cmc, cmc_opp_ax, opp_r);
       p_tip  = rotate_pt_axis(p_tip,  p_cmc, cmc_opp_ax, opp_r);
       const V3 t_hx = norm3(rotate_vec_axis(hx, cmc_opp_ax, opp_r));
 
-      // Step C: Curl `HandProxP1` & `HandDistP1` snugly around the grip with pure anatomical IP hinge flexion
-      // (zero outward/backward thumb-tip twist on spherical gear knobs or cylindrical grips!)
-      const V3 t_wrap_ax = (prim.kind == GripPrimitiveKind::Sphere)
-                               ? norm3(t_hx * -0.18f + t_hz * (sgn * 0.98f))
-                               : norm3(t_hx * -0.40f + t_hz * (sgn * 0.92f));
-      const float tmcp_goal = (prim.kind == GripPrimitiveKind::Sphere) ? (40.0f * closure) : (52.0f * closure);
-      const float tmcp_back = (prim.kind == GripPrimitiveKind::Sphere) ? -14.0f : -32.0f;
-      const float tmcp_deg = solve_mesh_contact_curl_deg(t_prox, prim, p_tmcp, t_wrap_ax, 0.0f, tmcp_goal, tmcp_back, false);
+      auto thumb_closing_axis = [&](const V3& piv, const V3& end_pt) -> V3 {
+        const V3 fallback = norm3(t_hx * -0.35f + t_hz * (sgn * 0.94f));
+        if (prim.kind == GripPrimitiveKind::None) return fallback;
+        const V3 v_b = norm3(end_pt - piv);
+        const V3 core = core_pt_on_prim(prim, end_pt);
+        const V3 v_to = norm3(core - piv);
+        const V3 cr = cross3(v_to, v_b);
+        V3 ax = (len3(cr) > 0.12f) ? norm3(cr) : fallback;
+        // Self-verify sign against core distance: positive curl (`-4 deg` around `ax`) MUST move `end_pt` toward `core`!
+        const float d0 = len3(end_pt - core);
+        const float d1 = len3(rotate_pt_axis(end_pt, piv, ax, -4.0f * kDeg2Rad) - core);
+        if (d1 > d0) ax = ax * -1.0f;
+        return ax;
+      };
+
+      const V3 ax_tmcp = thumb_closing_axis(p_tmcp, p_tip);
+      const float tmcp_goal = (prim.kind == GripPrimitiveKind::Sphere) ? (58.0f * grip_c) : (74.0f * grip_c);
+      const float tmcp_back = (prim.kind == GripPrimitiveKind::Sphere) ? -22.0f : -45.0f;
+      float tmcp_deg = solve_mesh_contact_curl_deg(t_prox, prim, p_tmcp, ax_tmcp, 0.0f, tmcp_goal, tmcp_back, false, false, true);
+      // Ensure IP1 hinge (`p_tip`) itself stays >= 4.8 mm outside `prim` so `HandDistP1` condyle never penetrates!
+      if (prim.kind != GripPrimitiveKind::None) {
+        while (tmcp_deg > tmcp_back &&
+               prim_sdf(prim, rotate_pt_axis(p_tip, p_tmcp, ax_tmcp, -tmcp_deg * kDeg2Rad)) < 0.0048f) {
+          tmcp_deg -= 2.0f;
+        }
+      }
       const float tmcp_r = -tmcp_deg * kDeg2Rad;
-      for (auto* b : {t_prox, t_dist}) rotate_mesh(b, p_tmcp, t_wrap_ax, tmcp_r);
-      p_tip = rotate_pt_axis(p_tip, p_tmcp, t_wrap_ax, tmcp_r);
+      for (auto* b : {t_prox, t_dist}) rotate_mesh(b, p_tmcp, ax_tmcp, tmcp_r);
+      p_tip = rotate_pt_axis(p_tip, p_tmcp, ax_tmcp, tmcp_r);
 
       if (t_dist) {
-        const float tip_goal = (prim.kind == GripPrimitiveKind::Sphere) ? (32.0f * closure) : (48.0f * closure);
-        const float tip_back = (prim.kind == GripPrimitiveKind::Sphere) ? -10.0f : -28.0f;
-        const float tip_deg = solve_mesh_contact_curl_deg(t_dist, prim, p_tip, t_wrap_ax, 0.0f, tip_goal, tip_back, false);
-        rotate_mesh(t_dist, p_tip, t_wrap_ax, -tip_deg * kDeg2Rad);
+        const V3 tip_end = extremal_end(t_dist, norm3(mesh_centroid(t_dist) - p_tip));
+        const V3 ax_tip = thumb_closing_axis(p_tip, tip_end);
+        const float tip_goal = (prim.kind == GripPrimitiveKind::Sphere) ? (58.0f * grip_c) : (82.0f * grip_c);
+        const float tip_back = -55.0f;
+        const float tip_deg = solve_mesh_contact_curl_deg(t_dist, prim, p_tip, ax_tip, 0.0f, tip_goal, tip_back, false, false, true);
+        rotate_mesh(t_dist, p_tip, ax_tip, -tip_deg * kDeg2Rad);
       }
     }
   }
@@ -1744,13 +1845,13 @@ anatomy::ProceduralBoneMesh build_drivesim_cockpit_props_mesh(
     const V3 fwd_r = norm3(cross3(V3{0.0f, 1.0f, 0.0f}, bar_r));
     const float cl_pull = std::clamp(inputs.clutch_01, 0.0f, 1.0f);
     const float br_pull = std::clamp(inputs.brake_01, 0.0f, 1.0f);
-    const V3 cl_piv = grip_in_l + fwd_l * 0.022f - V3{0.0f, 0.005f, 0.0f};
-    const V3 cl_tip = grip_l + fwd_l * (0.048f - 0.020f * cl_pull) + bar_l * 0.036f - V3{0.0f, 0.010f, 0.0f};
+    const V3 cl_piv = grip_in_l + fwd_l * 0.020f - V3{0.0f, 0.005f, 0.0f};
+    const V3 cl_tip = grip_l + fwd_l * (0.039f - 0.015f * cl_pull) + bar_l * 0.036f - V3{0.0f, 0.009f, 0.0f};
     append_tube_prop(m, cl_piv, cl_tip, 0.0050f, 0.0042f, anatomy::BoneMaterialKind::CobaltChromeAlloy, 10);
     append_sphere_prop(m, cl_tip, 0.0065f, anatomy::BoneMaterialKind::CobaltChromeAlloy);
 
-    const V3 br_piv = grip_in_r + fwd_r * 0.022f - V3{0.0f, 0.005f, 0.0f};
-    const V3 br_tip = grip_r + fwd_r * (0.048f - 0.020f * br_pull) + bar_r * 0.036f - V3{0.0f, 0.010f, 0.0f};
+    const V3 br_piv = grip_in_r + fwd_r * 0.020f - V3{0.0f, 0.005f, 0.0f};
+    const V3 br_tip = grip_r + fwd_r * (0.039f - 0.015f * br_pull) + bar_r * 0.036f - V3{0.0f, 0.009f, 0.0f};
     append_tube_prop(m, br_piv, br_tip, 0.0050f, 0.0042f, anatomy::BoneMaterialKind::CobaltChromeAlloy, 10);
     append_sphere_prop(m, br_tip, 0.0065f, anatomy::BoneMaterialKind::CobaltChromeAlloy);
   } else {

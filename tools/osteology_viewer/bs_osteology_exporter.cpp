@@ -31,7 +31,6 @@
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
-#include "anatomy/soft_tissue_body.h"
 #include "physiology/neuro_sensory_engine.h"
 
 namespace fs_std = std::filesystem;
@@ -636,20 +635,6 @@ int main(int argc, char** argv) {
         sf.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sf, f28_mus).mesh);
         sm.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sm, m28_mus).mesh);
         sa.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sa, f82_mus).mesh);
-        // Attach Phase 3.4 sculpted Living Skin Envelope, Blue Eyes & Keratin Nails (public modesty enforced, 100% morph=1!)
-        bs::anatomy::SoftTissueBuildOptions skin_opts{};
-        skin_opts.build_skin_envelope = true;
-        skin_opts.build_subcutaneous_adipose = false;
-        skin_opts.build_eyeballs_and_irises = true;
-        skin_opts.build_nails = true;
-        skin_opts.enforce_modesty_garment = true;
-        skin_opts.cutaway = bs::anatomy::SoftTissueCutawayMode::None;
-        f28_mus.metabolic.body_fat_fraction = 0.21;
-        m28_mus.metabolic.body_fat_fraction = 0.16;
-        f82_mus.metabolic.body_fat_fraction = 0.25;
-        (void)bs::anatomy::attach_soft_tissue_to_skeleton(sf, f28_mus, skin_opts);
-        (void)bs::anatomy::attach_soft_tissue_to_skeleton(sm, m28_mus, skin_opts);
-        (void)bs::anatomy::attach_soft_tissue_to_skeleton(sa, f82_mus, skin_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicSpineT1T12) {
         decimate_triple_synchronized(sf, sm, sa, 0.0026f);
         bs::anatomy::LigamentBuildOptions lig_opts{};

@@ -164,10 +164,11 @@ struct GripContactPrimitive {
   std::array<float, 3> axis_u{0.0f, 1.0f, 0.0f};    // Unit axis (wheel column axis for Torus, tube axis for Cylinder)
   float radius_m = 0.017f;                          // Tube or sphere radius
   float major_radius_m = 0.0f;                      // Major wheel radius for Torus
-  // Optional secondary control (motorcycle brake/clutch lever or F1 behind-wheel shift paddle)
+  // Optional secondary control (motorcycle brake/clutch lever capsule [secondary_pt_m -> secondary_pt_b_m] or F1 paddle)
   bool has_secondary = false;
   std::array<float, 3> secondary_pt_m{0.0f, 0.0f, 0.0f};
-  float secondary_radius_m = 0.0055f;
+  std::array<float, 3> secondary_pt_b_m{0.0f, 0.0f, 0.0f};
+  float secondary_radius_m = 0.0050f;
 };
 
 struct DriveSimCockpitPose {

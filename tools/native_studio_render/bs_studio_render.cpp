@@ -32,7 +32,6 @@
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skeleton_surgery.h"
-#include "anatomy/soft_tissue_body.h"
 #include "core/body_params.h"
 #include "physics/drivesim_cockpit_ik.h"
 #include "physics/spine_and_contact_solver.h"
@@ -292,11 +291,7 @@ int main(int argc, char** argv) {
   lig_opts.regions = bs::anatomy::LigamentRegionMask::None;
   bs::anatomy::MuscleBuildOptions mus_opts{};
   mus_opts.regions = bs::anatomy::MuscleRegionMask::None;
-  bool enable_skin = false;
-  bool enable_adipose = false;
   bool enable_nerves = false;
-  bool force_modesty = false;
-  bs::anatomy::SoftTissueCutawayMode skin_cutaway = bs::anatomy::SoftTissueCutawayMode::None;
   double fat_override = -1.0;
   double smmi_override = -1.0;
   std::string pose_name;
@@ -326,10 +321,7 @@ int main(int argc, char** argv) {
     if (k == "--surgery-no-fracture") { surg_spec.pair_with_reduced_fracture = false; continue; }
     if (k == "--ligament-left") { lig_opts.right_side_injury = false; continue; }
     if (k == "--muscle-no-fascia") { mus_opts.include_fasciae = false; continue; }
-    if (k == "--skin") { enable_skin = true; continue; }
-    if (k == "--adipose") { enable_adipose = true; continue; }
     if (k == "--nerves") { enable_nerves = true; continue; }
-    if (k == "--modesty") { force_modesty = true; continue; }
     if (k == "--no-collision-guard") { pose_collision_guard = false; continue; }
     if (k == "--no-cockpit-props") { drivesim_props = false; continue; }
     if (i + 1 >= argc) break;
@@ -428,9 +420,6 @@ int main(int argc, char** argv) {
       smmi_override = std::clamp(std::atof(v.c_str()), 4.5, 14.0);
     } else if (k == "--fat") {
       fat_override = std::clamp(std::atof(v.c_str()), 0.06, 0.50);
-    } else if (k == "--cutaway") {
-      skin_cutaway = bs::anatomy::parse_cutaway_mode(v);
-      enable_skin = true;
     } else if (k == "--pose") pose_name = v;
     else if (k == "--vehicle") vehicle_name = v;
     else if (k == "--steer") drivesim_steer_deg = std::clamp(std::strtof(v.c_str(), nullptr), -540.0f, 540.0f);
@@ -532,20 +521,6 @@ int main(int argc, char** argv) {
                   mrep.total_muscles_built, mrep.active_muscle_count, mrep.aponeurosis_count,
                   mrep.meshes.size(), mrep.total_muscle_volume_cm3, mrep.smmi_hypertrophy_scale,
                   mrep.age_sarcopenia_factor, mrep.bilateral_jaw_bite_force_n);
-    }
-    if (enable_skin || enable_adipose) {
-      bs::anatomy::SoftTissueBuildOptions sopts{};
-      sopts.build_skin_envelope = enable_skin;
-      sopts.build_subcutaneous_adipose = enable_adipose;
-      sopts.build_eyeballs_and_irises = enable_skin;
-      sopts.build_nails = enable_skin;
-      if (force_modesty) sopts.enforce_modesty_garment = true;
-      sopts.cutaway = skin_cutaway;
-      const auto srep = bs::anatomy::attach_soft_tissue_to_skeleton(sk, g, sopts);
-      std::printf("[bs_studio_render] Attached Stage 3.4 soft-tissue: %u verts, %u tris, mass=%.1f kg, W=%.1f H=%.1f cm (WHR=%.2f), clear=%.2f mm, modesty=%d\n",
-                  srep.total_vertices, srep.total_triangles, srep.estimated_body_mass_kg,
-                  srep.waist_circumference_cm, srep.hip_circumference_cm, srep.waist_to_hip_ratio,
-                  srep.min_bone_clearance_mm, static_cast<int>(srep.modesty_garment_applied));
     }
     if (enable_nerves) {
       const auto nrep = bs::physiology::build_peripheral_nerve_tree(sk, g);

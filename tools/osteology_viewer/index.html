@@ -213,11 +213,10 @@
         <button data-mode="1">X-Ray</button>
         <button data-mode="2">Slice</button>
       </div>
-      <div class="seg" id="lig-toggle" title="Toggle Phase 3 Anatomy Layers (Ligaments, Muscles, Nerves & Living Skin)">
-        <button id="btn-ligaments" class="active">Lig</button>
+      <div class="seg" id="lig-toggle" title="Toggle Phase 3 Anatomy Layers (Ligaments, Muscles &amp; Nerves)">
+        <button id="btn-ligaments" class="active">Ligaments</button>
         <button id="btn-muscles" class="active">Muscles</button>
         <button id="btn-nerves" class="active">Nerves</button>
-        <button id="btn-skin" class="active" title="Cycle Living Skin: Half Cutaway / Full Body / Off">Skin: Half</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -551,7 +550,6 @@
     showLigaments: true,
     showMuscles: true,
     showNerves: true,
-    skinMode: "half",   // "half" (4-layer cutaway) | "full" (complete living body) | "off" (ecorche/skeleton)
     // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
     physAmbC: 22.0,
     physMets: 1.2,
@@ -626,8 +624,6 @@
   uniform vec3 uLesionCenter;
   uniform vec4 uHideToothPt;
   out vec3 vLocalPos;
-  out vec3 vRestPos;
-  flat out float vMat;
 
   float spineStationParam(vec3 rp, int jid) {
     float yEff = rp.y;
@@ -641,8 +637,6 @@
   void main() {
     vec3 p = mix(aPosF, aPosM, uSexMorph) + (aPosAge - aPosF) * uAgeMorph;
     vec3 n = normalize(mix(aNormF, aNormM, clamp(uSexMorph, 0.0, 1.0)));
-    vRestPos = p;
-    vMat = (aMat > 99.5) ? 0.0 : aMat;
     int jid = clamp(int(aJointId + 0.5), 0, 19);
     if (uHideToothPt.w > 0.0005 && ((aMat > 2.5 && aMat < 3.5) || (aMat > 13.5 && aMat < 14.5))) {
       float dxT = p.x - uHideToothPt.x, dzT = p.z - uHideToothPt.z, dyT = p.y - uHideToothPt.y;
@@ -716,15 +710,10 @@
   const SHADOW_FS = `#version 300 es
   precision highp float;
   in vec3 vLocalPos;
-  in vec3 vRestPos;
-  flat in float vMat;
   uniform int uSliceAxis;
   uniform float uSliceVal;
   uniform float uSliceFlip;
-  uniform int uSkinHalfCut;
   void main() {
-    bool isSkinLayer = (vMat > 39.5 && (vMat < 45.5 || vMat > 46.5));
-    if (uSkinHalfCut == 1 && isSkinLayer && vRestPos.x > 0.001) discard;
     float coord = (uSliceAxis == 0) ? vLocalPos.x : ((uSliceAxis == 2) ? vLocalPos.z : vLocalPos.y);
     if (uSliceVal < 1e5 && ((coord - uSliceVal) * uSliceFlip > 0.0)) discard;
   }`;
@@ -917,7 +906,6 @@
   uniform vec3 uLesionCenter;
   uniform int uHasCraniumSutures;
   uniform vec3 uHeadCenter;
-  uniform int uSkinHalfCut;
   layout(location=0) out vec4 fragColor;
   layout(location=1) out vec4 fragNorm;
 
@@ -1182,8 +1170,6 @@
   }
 
   void main() {
-    bool isSkinLayer = (vMat > 39.5 && (vMat < 45.5 || vMat > 46.5));
-    if (uSkinHalfCut == 1 && isSkinLayer && vRestPos.x > 0.001) discard;
     float coord = (uSliceAxis == 0) ? vLocalPos.x : ((uSliceAxis == 2) ? vLocalPos.z : vLocalPos.y);
     if (uSliceVal < 1e5 && ((coord - uSliceVal) * uSliceFlip > 0.0)) discard;
 
@@ -2499,7 +2485,6 @@
     uHideToothPt: gl.getUniformLocation(prog, "uHideToothPt"),
     uHasCraniumSutures: gl.getUniformLocation(prog, "uHasCraniumSutures"),
     uHeadCenter: gl.getUniformLocation(prog, "uHeadCenter"),
-    uSkinHalfCut: gl.getUniformLocation(prog, "uSkinHalfCut"),
   };
   const sLoc = {
     uLightVP: gl.getUniformLocation(shadowProg, "uLightVP"),
@@ -2520,7 +2505,6 @@
     uSliceAxis: gl.getUniformLocation(shadowProg, "uSliceAxis"),
     uSliceVal: gl.getUniformLocation(shadowProg, "uSliceVal"),
     uSliceFlip: gl.getUniformLocation(shadowProg, "uSliceFlip"),
-    uSkinHalfCut: gl.getUniformLocation(shadowProg, "uSkinHalfCut"),
   };
   const bgLoc = {
     uLightPreset: gl.getUniformLocation(bgProg, "uLightPreset"),
@@ -3088,8 +3072,8 @@
     return { c0, c1, c2 };
   }
   function dsWristFromPalmGrip(gripCtr, basis, tubeR, isSphere = false) {
-    const distalOff = isSphere ? 0.072 : 0.088;
-    const palmOff = 0.0155 + dsClamp(tubeR, 0.010, 0.032);
+    const distalOff = isSphere ? 0.070 : 0.083;
+    const palmOff = 0.0148 + dsClamp(tubeR, 0.010, 0.032);
     return dsSub(dsAdd(gripCtr, dsMul(basis.c1, distalOff)), dsMul(basis.c2, palmOff));
   }
 
@@ -3416,20 +3400,46 @@
     const tS = dsClamp(sexMorph, 0, 1);
     const lp = (a, b) => dsLerp(a, b, tS);
     const rotPt = (p, piv, axU, rad) => dsAdd(piv, dsRotVecAxis(dsSub(p, piv), axU, rad));
-    const primSdfLoc = (pl, pt) => {
+    const primSdfLoc = (pl, pt, includeSec = false) => {
       if (!pl) return 1.0;
       const dx = pt[0]-pl.c[0], dy = pt[1]-pl.c[1], dz = pt[2]-pl.c[2];
-      if (pl.kind === "sphere") return Math.hypot(dx, dy, dz) - pl.r;
+      let dMain = 1.0;
+      if (pl.kind === "sphere") {
+        dMain = Math.hypot(dx, dy, dz) - pl.r;
+      } else {
+        const dot = dx*pl.a[0] + dy*pl.a[1] + dz*pl.a[2];
+        const px = dx - pl.a[0]*dot, py = dy - pl.a[1]*dot, pz = dz - pl.a[2]*dot;
+        const radL = Math.hypot(px, py, pz);
+        if (pl.kind === "torus") {
+          const qx = radL - (pl.majorR || 0.175);
+          dMain = Math.hypot(qx, dot) - pl.r;
+        } else {
+          dMain = radL - pl.r;
+        }
+      }
+      if (includeSec && pl.hasSec && pl.secA && pl.secB) {
+        const abx = pl.secB[0] - pl.secA[0], aby = pl.secB[1] - pl.secA[1], abz = pl.secB[2] - pl.secA[2];
+        const ab2 = abx*abx + aby*aby + abz*abz;
+        const t = ab2 > 1e-8 ? dsClamp(((pt[0]-pl.secA[0])*abx + (pt[1]-pl.secA[1])*aby + (pt[2]-pl.secA[2])*abz) / ab2, 0, 1) : 0;
+        const qx = pt[0] - (pl.secA[0] + abx*t), qy = pt[1] - (pl.secA[1] + aby*t), qz = pt[2] - (pl.secA[2] + abz*t);
+        const dSec = Math.hypot(qx, qy, qz) - (pl.secR || 0.0052);
+        return Math.min(dMain, dSec);
+      }
+      return dMain;
+    };
+    const corePtOnPrimLoc = (pl, pt) => {
+      if (!pl || pl.kind === "sphere") return pl ? pl.c : pt;
+      const dx = pt[0]-pl.c[0], dy = pt[1]-pl.c[1], dz = pt[2]-pl.c[2];
       const dot = dx*pl.a[0] + dy*pl.a[1] + dz*pl.a[2];
       const px = dx - pl.a[0]*dot, py = dy - pl.a[1]*dot, pz = dz - pl.a[2]*dot;
-      const radL = Math.hypot(px, py, pz);
       if (pl.kind === "torus") {
-        const qx = radL - (pl.majorR || 0.175);
-        return Math.hypot(qx, dot) - pl.r;
+        const pr = dsNorm([px, py, pz]);
+        const mr = pl.majorR || 0.175;
+        return [pl.c[0] + pr[0]*mr, pl.c[1] + pr[1]*mr, pl.c[2] + pr[2]*mr];
       }
-      return radL - pl.r;
+      return [pl.c[0] + pl.a[0]*dot, pl.c[1] + pl.a[1]*dot, pl.c[2] + pl.a[2]*dot];
     };
-    const ptsMinSdf = (ptsF, ptsM, pl, preMat, piv, axU, deg, skipBase = false) => {
+    const ptsMinSdf = (ptsF, ptsM, pl, preMat, piv, axU, deg, skipBase = false, includeSec = false) => {
       if (!pl || !ptsF || ptsF.length === 0) return 1.0;
       const rad = -deg * DEG2RAD;
       const useRot = Math.abs(rad) > 1e-5;
@@ -3442,7 +3452,7 @@
         if (skipBase && Math.hypot(p[0]-piv[0], p[1]-piv[1], p[2]-piv[2]) < 0.0075) continue;
         anyFar = true;
         if (useRot) p = rotPt(p, piv, axU, rad);
-        const s = primSdfLoc(pl, p);
+        const s = primSdfLoc(pl, p, includeSec);
         if (s < mn) mn = s;
       }
       if (!anyFar) {
@@ -3451,37 +3461,40 @@
           let p = [pf[0]+(pm[0]-pf[0])*tS, pf[1]+(pm[1]-pf[1])*tS, pf[2]+(pm[2]-pf[2])*tS];
           if (preMat) p = transformPt(preMat, p);
           if (useRot) p = rotPt(p, piv, axU, rad);
-          const s = primSdfLoc(pl, p);
+          const s = primSdfLoc(pl, p, includeSec);
           if (s < mn) mn = s;
         }
       }
       return mn;
     };
-    const solveContactCurlDeg = (ptsF, ptsM, pl, preMat, piv, axU, degMin, degGoal, backoffMin = -35, skipBase = false) => {
+    const solveContactCurlDeg = (ptsF, ptsM, pl, preMat, piv, axU, degMin, degGoal, backoffMin = -35, skipBase = false, includeSec = false, stopAtClosest = false) => {
       if (!pl || !ptsF || ptsF.length === 0) return degGoal;
-      const kClear = 0.0014;
+      const kClear = 0.0011;
       let lo = degMin;
-      if (ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, lo, skipBase) < kClear) {
-        let bestA = lo, bestS = ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, lo, skipBase);
-        for (let a = degMin; a >= backoffMin; a -= 3.0) {
-          const s = ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, a, skipBase);
+      if (ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, lo, skipBase, includeSec) < kClear) {
+        let bestA = lo, bestS = ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, lo, skipBase, includeSec);
+        for (let a = degMin; a >= backoffMin; a -= 2.5) {
+          const s = ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, a, skipBase, includeSec);
           if (s > bestS) { bestS = s; bestA = a; }
           if (s >= kClear) { lo = a; break; }
         }
-        if (ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, lo, skipBase) < kClear) lo = bestA;
+        if (ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, lo, skipBase, includeSec) < kClear) lo = bestA;
       }
       if (degGoal <= lo) return lo;
-      let prevA = lo, hit = false, hitA = degGoal;
-      for (let a = lo + 4.0; a <= degGoal + 0.01; a += 4.0) {
+      let prevA = lo, bestCloseA = lo, bestCloseS = ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, lo, skipBase, includeSec);
+      let hit = false, hitA = degGoal;
+      for (let a = lo + 2.5; a <= degGoal + 0.01; a += 2.5) {
         const ca = Math.min(a, degGoal);
-        if (ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, ca, skipBase) < kClear) { hit = true; hitA = ca; break; }
+        const s = ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, ca, skipBase, includeSec);
+        if (s < kClear) { hit = true; hitA = ca; break; }
+        if (s < bestCloseS) { bestCloseS = s; bestCloseA = ca; }
         prevA = ca;
       }
-      if (!hit) return degGoal;
+      if (!hit) return stopAtClosest ? bestCloseA : degGoal;
       let a0 = prevA, a1 = hitA;
-      for (let it = 0; it < 6; ++it) {
+      for (let it = 0; it < 8; ++it) {
         const mid = 0.5 * (a0 + a1);
-        if (ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, mid, skipBase) >= kClear) a0 = mid; else a1 = mid;
+        if (ptsMinSdf(ptsF, ptsM, pl, preMat, piv, axU, mid, skipBase, includeSec) >= kClear) a0 = mid; else a1 = mid;
       }
       return a0;
     };
@@ -3495,19 +3508,24 @@
       const rb = dsHandRestBasis(sgn);
       const hx = rb.c0, hz = rb.c2;
 
-      // Transform posed grip primitive (Torus / Cylinder / Sphere) into rest-pose local hand coordinates once!
+      // Transform posed grip primitive (Torus / Cylinder / Sphere + optional Lever Capsule) into local hand coordinates!
       const pl = prW ? {
         kind: prW.kind, r: prW.r, majorR: prW.majorR || 0.0,
         c: dsInvRigidPt(mHand, [prW.c[0], prW.c[1] + floorSnapY, prW.c[2]]),
         a: dsNorm(dsInvRigidDir(mHand, prW.a || [0, 1, 0])),
+        hasSec: !!prW.hasSec,
+        secA: prW.hasSec ? dsInvRigidPt(mHand, [prW.secA[0], prW.secA[1] + floorSnapY, prW.secA[2]]) : null,
+        secB: prW.hasSec ? dsInvRigidPt(mHand, [prW.secB[0], prW.secB[1] + floorSnapY, prW.secB[2]]) : null,
+        secR: prW.secR || 0.0052,
       } : null;
 
       const closure = dsClamp(hd.closure ?? 0.92, 0, 1);
       const isLever = hd.kind === "lever_pull";
       const isPaddle = hd.kind === "paddle_pull";
       const isStalk = hd.kind === "stalk_flick";
+      const gripC = (isLever || isPaddle || isStalk) ? 1.0 : closure;
 
-      // 1. Fingers 2..5: Exact Tangent-Wrap Contact Sweep with physiological DIP & 176 deg total curl ceiling!
+      // 1. Fingers 2..5: Exact Per-Phalanx Closest-Approach Contact Sweep (v56 1:1 C++26!)
       for (let f = 0; f < 4; ++f) {
         const fgF = sF.fingers[f], fgM = sM.fingers[f];
         if (!fgF || !fgM) continue;
@@ -3520,43 +3538,62 @@
         const mSplay = dsMat4RotAround(pMcp, hz, splayRad);
         const curHx = dsNorm(dsRotVecAxis(hx, hz, splayRad));
 
-        const extSec = (isLever && (f === 0 || f === 1)) || (isPaddle && (f === 1 || f === 2)) || (isStalk && (f === 0 || f === 1));
+        const leverFinger = isLever && (f === 0 || f === 1);
+        const extSec = (isPaddle && (f === 1 || f === 2)) || (isStalk && (f === 0 || f === 1));
         const isSph = (pl && pl.kind === "sphere");
-        const mcpGoal = (extSec || isSph) ? fd[0] : (78.0 * closure);
-        const pipGoal = (extSec || isSph) ? fd[1] : (88.0 * closure);
-        const dipGoal = (extSec || isSph) ? fd[2] : (40.0 * closure);
 
-        const mcpDeg = solveContactCurlDeg(fgF.ptsProx, fgM.ptsProx, pl, mSplay, pMcp, curHx, -4, mcpGoal, -8, true);
-        const mProx = mat4Mul(dsMat4RotAround(pMcp, curHx, -mcpDeg * DEG2RAD), mSplay);
-        out.set(fgF.proxName, mat4Mul(mHand, mProx));
+        if (leverFinger && pl && pl.hasSec) {
+          const mcpDeg = solveContactCurlDeg(fgF.ptsProx, fgM.ptsProx, pl, mSplay, pMcp, curHx, -8, 44.0 + 8.0 * closure, -14, true, true, false);
+          const mProx = mat4Mul(dsMat4RotAround(pMcp, curHx, -mcpDeg * DEG2RAD), mSplay);
+          out.set(fgF.proxName, mat4Mul(mHand, mProx));
+          if (fgF.midName) {
+            const pPipW = transformPt(mProx, pPip0);
+            const pipDeg = solveContactCurlDeg(fgF.ptsMid, fgM.ptsMid, pl, mProx, pPipW, curHx, 0, 94.0, -10, false, true, true);
+            const mMid = mat4Mul(dsMat4RotAround(pPipW, curHx, -pipDeg * DEG2RAD), mProx);
+            out.set(fgF.midName, mat4Mul(mHand, mMid));
+            if (fgF.distName) {
+              const pDipW = transformPt(mMid, pDip0);
+              const dipDeg = solveContactCurlDeg(fgF.ptsDist, fgM.ptsDist, pl, mMid, pDipW, curHx, 0, 82.0, -8, false, true, true);
+              const mDist = mat4Mul(dsMat4RotAround(pDipW, curHx, -dipDeg * DEG2RAD), mMid);
+              out.set(fgF.distName, mat4Mul(mHand, mDist));
+            }
+          }
+        } else {
+          const mcpGoal = extSec ? fd[0] : (isSph ? (62.0 * gripC) : (88.0 * gripC));
+          const pipGoal = extSec ? fd[1] : (isSph ? (74.0 * gripC) : (106.0 * gripC));
+          const dipGoal = extSec ? fd[2] : (isSph ? (52.0 * gripC) : (82.0 * gripC));
+          const closeGuard = !extSec;
 
-        if (fgF.midName) {
-          const pPipW = transformPt(mProx, pPip0);
-          const pipCap = dsClamp(142.0 - mcpDeg, 12.0, pipGoal);
-          const pipDeg = solveContactCurlDeg(fgF.ptsMid, fgM.ptsMid, pl, mProx, pPipW, curHx, 0, pipCap, -8, false);
-          const mMid = mat4Mul(dsMat4RotAround(pPipW, curHx, -pipDeg * DEG2RAD), mProx);
-          out.set(fgF.midName, mat4Mul(mHand, mMid));
-          if (fgF.distName) {
-            const pDipW = transformPt(mMid, pDip0);
-            const dipCap = dsClamp(172.0 - mcpDeg - pipDeg, 6.0, dipGoal);
-            const dipDeg = solveContactCurlDeg(fgF.ptsDist, fgM.ptsDist, pl, mMid, pDipW, curHx, 0, dipCap, -6, false);
-            const mDist = mat4Mul(dsMat4RotAround(pDipW, curHx, -dipDeg * DEG2RAD), mMid);
-            out.set(fgF.distName, mat4Mul(mHand, mDist));
+          const mcpDeg = solveContactCurlDeg(fgF.ptsProx, fgM.ptsProx, pl, mSplay, pMcp, curHx, -4, mcpGoal, -10, true, false, closeGuard);
+          const mProx = mat4Mul(dsMat4RotAround(pMcp, curHx, -mcpDeg * DEG2RAD), mSplay);
+          out.set(fgF.proxName, mat4Mul(mHand, mProx));
+
+          if (fgF.midName) {
+            const pPipW = transformPt(mProx, pPip0);
+            const pipDeg = solveContactCurlDeg(fgF.ptsMid, fgM.ptsMid, pl, mProx, pPipW, curHx, 0, pipGoal, -10, false, false, closeGuard);
+            const mMid = mat4Mul(dsMat4RotAround(pPipW, curHx, -pipDeg * DEG2RAD), mProx);
+            out.set(fgF.midName, mat4Mul(mHand, mMid));
+            if (fgF.distName) {
+              const pDipW = transformPt(mMid, pDip0);
+              const dipDeg = solveContactCurlDeg(fgF.ptsDist, fgM.ptsDist, pl, mMid, pDipW, curHx, 0, dipGoal, -8, false, false, closeGuard);
+              const mDist = mat4Mul(dsMat4RotAround(pDipW, curHx, -dipDeg * DEG2RAD), mMid);
+              out.set(fgF.distName, mat4Mul(mHand, mDist));
+            }
           }
         }
       }
 
-      // 2. Opposable Thumb (`HandMeta1 -> HandProxP1 -> HandDistP1`): CMC web-opening + contact-bounded curl!
+      // 2. Opposable Thumb (`HandMeta1 -> HandProxP1 -> HandDistP1`): CMC web-opening + core-targeted closing IK!
       const thF = sF.thumb, thM = sM.thumb;
       if (thF && thM) {
         const pCmc  = lp(thF.pCmc,  thM.pCmc);
         const pTmcp0 = lp(thF.pTmcp, thM.pTmcp);
         const pTip0  = lp(thF.pTip,  thM.pTip);
-        let abdDeg = (pl && pl.kind === "sphere") ? 28.0 : 34.0;
+        let abdDeg = (pl && pl.kind === "sphere") ? 24.0 : 28.0;
         if (pl) {
-          for (let a = 24.0; a <= 52.0; a += 3.0) {
+          for (let a = 18.0; a <= 56.0; a += 2.0) {
             if (ptsMinSdf(thF.ptsMeta, thM.ptsMeta, pl, null, pCmc, hx, a) >= 0.0012 &&
-                primSdfLoc(pl, rotPt(pTmcp0, pCmc, hx, -a * DEG2RAD)) >= 0.0075) {
+                primSdfLoc(pl, rotPt(pTmcp0, pCmc, hx, -a * DEG2RAD)) >= 0.0072) {
               abdDeg = a; break;
             }
             abdDeg = a;
@@ -3565,18 +3602,47 @@
         const mAbd = dsMat4RotAround(pCmc, hx, -abdDeg * DEG2RAD);
         const tHz = dsNorm(dsRotVecAxis(hz, hx, -abdDeg * DEG2RAD));
         const cmcOppAx = dsMul(tHz, sgn);
-        const oppDeg = solveContactCurlDeg(thF.ptsMeta, thM.ptsMeta, pl, mAbd, pCmc, cmcOppAx, 0, 24.0 * closure, -18);
+        const pTmcpAbd = transformPt(mAbd, pTmcp0);
+        let oppDeg = 0.0;
+        if (pl) {
+          const oppMax = 36.0 * gripC;
+          let bestS = primSdfLoc(pl, pTmcpAbd);
+          for (let a = 0.0; a <= oppMax + 0.01; a += 2.0) {
+            const ms = ptsMinSdf(thF.ptsMeta, thM.ptsMeta, pl, mAbd, pCmc, cmcOppAx, a);
+            const ps = primSdfLoc(pl, rotPt(pTmcpAbd, pCmc, cmcOppAx, -a * DEG2RAD));
+            if (ms < 0.0012 || ps < 0.0068) break;
+            if (ps <= bestS + 0.0005) { bestS = ps; oppDeg = a; }
+          }
+        }
         const mTmeta = mat4Mul(dsMat4RotAround(pCmc, cmcOppAx, -oppDeg * DEG2RAD), mAbd);
         const tHx = dsNorm(dsRotVecAxis(hx, cmcOppAx, -oppDeg * DEG2RAD));
 
-        const tWrapAx = (pl && pl.kind === "sphere")
-          ? dsNorm(dsAdd(dsMul(tHx, -0.18), dsMul(tHz, sgn * 0.98)))
-          : dsNorm(dsAdd(dsMul(tHx, -0.40), dsMul(tHz, sgn * 0.92)));
+        const thumbClosingAxis = (piv, endPt) => {
+          const fallback = dsNorm(dsAdd(dsMul(tHx, -0.35), dsMul(tHz, sgn * 0.94)));
+          if (!pl) return fallback;
+          const vB = dsNorm(dsSub(endPt, piv));
+          const core = corePtOnPrimLoc(pl, endPt);
+          const vTo = dsNorm(dsSub(core, piv));
+          const cr = dsCross(vTo, vB);
+          let ax = dsLen(cr) > 0.12 ? dsNorm(cr) : fallback;
+          const d0 = dsLen(dsSub(endPt, core));
+          const d1 = dsLen(dsSub(rotPt(endPt, piv, ax, -4.0 * DEG2RAD), core));
+          if (d1 > d0) ax = dsMul(ax, -1.0);
+          return ax;
+        };
+
         const pTmcp1 = transformPt(mTmeta, pTmcp0);
-        const tmcpGoal = (pl && pl.kind === "sphere") ? (40.0 * closure) : (52.0 * closure);
-        const tmcpBack = (pl && pl.kind === "sphere") ? -14 : -32;
-        const tmcpDeg = solveContactCurlDeg(thF.ptsProx, thM.ptsProx, pl, mTmeta, pTmcp1, tWrapAx, 0, tmcpGoal, tmcpBack, false);
-        const mTprox = mat4Mul(dsMat4RotAround(pTmcp1, tWrapAx, -tmcpDeg * DEG2RAD), mTmeta);
+        const pTipPre = transformPt(mTmeta, pTip0);
+        const axTmcp = thumbClosingAxis(pTmcp1, pTipPre);
+        const tmcpGoal = (pl && pl.kind === "sphere") ? (58.0 * gripC) : (74.0 * gripC);
+        const tmcpBack = (pl && pl.kind === "sphere") ? -22 : -45;
+        let tmcpDeg = solveContactCurlDeg(thF.ptsProx, thM.ptsProx, pl, mTmeta, pTmcp1, axTmcp, 0, tmcpGoal, tmcpBack, false, false, true);
+        if (pl) {
+          while (tmcpDeg > tmcpBack && primSdfLoc(pl, rotPt(pTipPre, pTmcp1, axTmcp, -tmcpDeg * DEG2RAD)) < 0.0048) {
+            tmcpDeg -= 2.0;
+          }
+        }
+        const mTprox = mat4Mul(dsMat4RotAround(pTmcp1, axTmcp, -tmcpDeg * DEG2RAD), mTmeta);
 
         const wMeta = mat4Mul(mHand, mTmeta);
         out.set(thF.metaName, wMeta);
@@ -3584,10 +3650,12 @@
         out.set(thF.proxName, mat4Mul(mHand, mTprox));
         if (thF.distName) {
           const pTip1 = transformPt(mTprox, pTip0);
-          const tipGoal = (pl && pl.kind === "sphere") ? (32.0 * closure) : (48.0 * closure);
-          const tipBack = (pl && pl.kind === "sphere") ? -10 : -28;
-          const tipDeg = solveContactCurlDeg(thF.ptsDist, thM.ptsDist, pl, mTprox, pTip1, tWrapAx, 0, tipGoal, tipBack, false);
-          const mTdist = mat4Mul(dsMat4RotAround(pTip1, tWrapAx, -tipDeg * DEG2RAD), mTprox);
+          let tipDir = dsNorm(dsSub(pTip1, pTmcp1));
+          const tipEnd = dsAdd(pTip1, dsMul(tipDir, 0.024));
+          const axTip = thumbClosingAxis(pTip1, tipEnd);
+          const tipGoal = (pl && pl.kind === "sphere") ? (58.0 * gripC) : (82.0 * gripC);
+          const tipDeg = solveContactCurlDeg(thF.ptsDist, thM.ptsDist, pl, mTprox, pTip1, axTip, 0, tipGoal, -55, false, false, true);
+          const mTdist = mat4Mul(dsMat4RotAround(pTip1, axTip, -tipDeg * DEG2RAD), mTprox);
           out.set(thF.distName, mat4Mul(mHand, mTdist));
         }
       }
@@ -4143,8 +4211,15 @@
         const basePalm = dsNorm([0, -0.96, -0.28]);
         basisL = dsBuildHandBasis( 1, dsMul(mb.barL, -1), basePalm);
         basisR = dsBuildHandBasis(-1, dsMul(mb.barR, -1), basePalm);
-        primL = { kind: "cyl", c: gripL, a: mb.barL, r: rTubeL, majorR: 0 };
-        primR = { kind: "cyl", c: gripR, a: mb.barR, r: rTubeR, majorR: 0 };
+        const fwdL = dsNorm(dsCross([0, 1, 0], mb.barL));
+        const fwdR = dsNorm(dsCross(mb.barR, [0, 1, 0]));
+        const clP = dsClamp(inp.clutch01, 0, 1), brP = dsClamp(inp.brake01, 0, 1);
+        const clPiv = dsAdd(dsSub(gripL, dsMul(mb.barL, 0.068)), dsAdd(dsMul(fwdL, 0.020), [0, -0.005, 0]));
+        const clTip = dsAdd(gripL, dsAdd(dsMul(fwdL, 0.039 - 0.015 * clP), dsAdd(dsMul(mb.barL, 0.036), [0, -0.009, 0])));
+        const brPiv = dsAdd(dsSub(gripR, dsMul(mb.barR, 0.068)), dsAdd(dsMul(fwdR, 0.020), [0, -0.005, 0]));
+        const brTip = dsAdd(gripR, dsAdd(dsMul(fwdR, 0.039 - 0.015 * brP), dsAdd(dsMul(mb.barR, 0.036), [0, -0.009, 0])));
+        primL = { kind: "cyl", c: gripL, a: mb.barL, r: rTubeL, majorR: 0, hasSec: true, secA: clPiv, secB: clTip, secR: 0.0052 };
+        primR = { kind: "cyl", c: gripR, a: mb.barR, r: rTubeR, majorR: 0, hasSec: true, secA: brPiv, secB: brTip, secR: 0.0052 };
         hdL = inp.clutch01 > 0.12 ? evaluateHandGrip20DofJs("lever_pull", inp.clutch01) : evaluateHandGrip20DofJs("handlebar", 0.94);
         hdR = inp.brake01  > 0.12 ? evaluateHandGrip20DofJs("lever_pull", inp.brake01)  : evaluateHandGrip20DofJs("handlebar", 0.94);
       } else {
@@ -4820,7 +4895,7 @@
     let bestZ = 1e9, bestLocal = null, bestWorld = null, bestPart = null;
     for (let pi = 0; pi < m.parts.length; ++pi) {
       const pt = m.parts[pi];
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (state.skinMode === "off" && pt.name.startsWith("Body_"))) continue;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_"))) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10016,8 +10091,7 @@
         const hasLigHide = !state.showLigaments;
         const hasMusHide = !state.showMuscles;
         const hasNrvHide = !state.showNerves;
-        const hasSknHide = (state.skinMode === "off");
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasSknHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10034,7 +10108,6 @@
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
-                (hasSknHide && pt.name.startsWith("Body_")) ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -10146,7 +10219,6 @@
         gl.uniform1i(sLoc.uSliceAxis, state.sliceAxis);
         gl.uniform1f(sLoc.uSliceVal, sliceVal);
         gl.uniform1f(sLoc.uSliceFlip, state.sliceFlip);
-        gl.uniform1i(sLoc.uSkinHalfCut, state.skinMode === "half" ? 1 : 0);
         for (const inst of instances) {
           gl.uniformMatrix4fv(sLoc.uModel, false, inst.model);
           gl.uniformMatrix4fv(sLoc.uJointMats, false, inst.rigData.packed);
@@ -10257,7 +10329,6 @@
       gl.uniform1i(loc.uSliceAxis, state.sliceAxis);
       gl.uniform1f(loc.uSliceVal, sliceVal);
       gl.uniform1f(loc.uSliceFlip, state.sliceFlip);
-      gl.uniform1i(loc.uSkinHalfCut, state.skinMode === "half" ? 1 : 0);
       gl.uniform1f(loc.uRelief, state.reliefStrength);
       gl.uniform1i(loc.uPathoKind, effPathoKind);
       gl.uniform1f(loc.uPathoSev, effPathoSev);
@@ -10531,11 +10602,6 @@
     state.showNerves = !state.showNerves;
     e.currentTarget.classList.toggle("active", state.showNerves);
   });
-  document.getElementById("btn-skin").addEventListener("click", e => {
-    state.skinMode = (state.skinMode === "half") ? "full" : ((state.skinMode === "full") ? "off" : "half");
-    e.currentTarget.textContent = (state.skinMode === "half") ? "Skin: Half" : ((state.skinMode === "full") ? "Skin: Full" : "Skin: Off");
-    e.currentTarget.classList.toggle("active", state.skinMode !== "off");
-  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -10615,7 +10681,7 @@
 
   async function init() {
     try {
-      const vq = "?v=55";
+      const vq = "?v=56";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

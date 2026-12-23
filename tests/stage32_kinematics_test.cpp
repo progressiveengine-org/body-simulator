@@ -265,8 +265,98 @@ int main() {
       }
       std::printf("[stage32_test] 38-bone exact-torus tangent-wrap OK: curl_disp=%.1f mm, worst_vertex_pen=(L=%.2f, R=%.2f) mm [%s]\n",
                   curl_disp_mm, max_pen_l, max_pen_r, worst_bone.c_str());
-      BS_REQUIRE(curl_disp_mm > 20.0f && curl_disp_mm < 130.0f);
+      BS_REQUIRE(curl_disp_mm > 20.0f && curl_disp_mm < 140.0f);
       BS_REQUIRE(max_pen_l < 0.8f && max_pen_r < 0.8f);
+
+      // Strict per-digit contact-gap AND zero-penetration audit across CityBus (both hands) & Motorcycle (lever + grip)!
+      auto prim_sdf_mm = [](const bs::physics::GripContactPrimitive& pr, float x, float y, float z, bool inc_sec) -> float {
+        const float dx = x - pr.center_m[0], dy = y - pr.center_m[1], dz = z - pr.center_m[2];
+        float d_main = 1000.0f;
+        if (pr.kind == bs::physics::GripPrimitiveKind::Sphere) {
+          d_main = (std::sqrt(dx * dx + dy * dy + dz * dz) - pr.radius_m) * 1000.0f;
+        } else {
+          const float dot = dx * pr.axis_u[0] + dy * pr.axis_u[1] + dz * pr.axis_u[2];
+          const float px = dx - pr.axis_u[0] * dot, py = dy - pr.axis_u[1] * dot, pz = dz - pr.axis_u[2] * dot;
+          const float rad_l = std::sqrt(px * px + py * py + pz * pz);
+          if (pr.kind == bs::physics::GripPrimitiveKind::Torus) {
+            const float qx = rad_l - pr.major_radius_m;
+            d_main = (std::sqrt(qx * qx + dot * dot) - pr.radius_m) * 1000.0f;
+          } else {
+            d_main = (rad_l - pr.radius_m) * 1000.0f;
+          }
+        }
+        if (inc_sec && pr.has_secondary) {
+          const float ax = pr.secondary_pt_b_m[0] - pr.secondary_pt_m[0];
+          const float ay = pr.secondary_pt_b_m[1] - pr.secondary_pt_m[1];
+          const float az = pr.secondary_pt_b_m[2] - pr.secondary_pt_m[2];
+          const float ab2 = ax * ax + ay * ay + az * az;
+          const float t = (ab2 > 1e-8f) ? std::clamp(((x - pr.secondary_pt_m[0]) * ax +
+                                                      (y - pr.secondary_pt_m[1]) * ay +
+                                                      (z - pr.secondary_pt_m[2]) * az) / ab2, 0.0f, 1.0f) : 0.0f;
+          const float qx = x - (pr.secondary_pt_m[0] + ax * t);
+          const float qy = y - (pr.secondary_pt_m[1] + ay * t);
+          const float qz = z - (pr.secondary_pt_m[2] + az * t);
+          const float d_sec = (std::sqrt(qx * qx + qy * qy + qz * qz) - pr.secondary_radius_m) * 1000.0f;
+          return std::min(d_main, d_sec);
+        }
+        return d_main;
+      };
+
+      auto audit_vehicle_grip = [&](const char* label, bs::physics::VehiclePresetKind vp,
+                                    const bs::physics::DriveSimControlInputs& vi) {
+        const auto vc = bs::physics::make_vehicle_cockpit_preset(vp);
+        const auto vpose = bs::physics::solve_drivesim_cockpit_pose(rig, vc, vi, true);
+        auto sk_v = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, f23, df, true, 0.0f);
+        bs::anatomy::assign_skeleton_joint_ids(sk_v, rig);
+        bs::physics::apply_posed_kinematics_to_skeleton(sk_v, rig, vpose.joint_euler_deg, vpose.root_rot_deg, false, &f23);
+        bs::physics::apply_drivesim_hand_articulation_to_skeleton(sk_v, rig, vpose, 0.0f);
+
+        for (int side = 0; side < 2; ++side) {
+          const char* suf = (side == 0) ? "_L" : "_R";
+          const auto& pr = (side == 0) ? vpose.left_grip_prim : vpose.right_grip_prim;
+          const auto& hd = (side == 0) ? vpose.hand_left : vpose.hand_right;
+          float max_pen = 0.0f;
+          float worst_digit_gap = 0.0f;
+          for (int d = 1; d <= 5; ++d) {
+            const bool is_lev = (hd.grip == bs::physics::HandGripKind::HandlebarLeverPull && (d == 2 || d == 3));
+            float best_d_mm = 999.0f;
+            for (const char* pre : {"HandProxP", "HandMidP", "HandDistP"}) {
+              const std::string bn = std::string(pre) + std::to_string(d) + suf;
+              for (const auto& pt : sk_v.parts) {
+                if (pt.name != bn) continue;
+                const size_t nv = pt.positions.size() / 3u;
+                for (size_t i = 0; i < nv; ++i) {
+                  const float s_mm = prim_sdf_mm(pr, pt.positions[i*3u], pt.positions[i*3u+1u], pt.positions[i*3u+2u], is_lev);
+                  if (s_mm < 0.0f) max_pen = std::max(max_pen, -s_mm);
+                  best_d_mm = std::min(best_d_mm, s_mm);
+                }
+              }
+            }
+            worst_digit_gap = std::max(worst_digit_gap, best_d_mm);
+          }
+          std::printf("[stage32_test] Grip contact %-12s %s: worst_pen=%.2f mm, worst_5digit_gap=%.2f mm\n",
+                      label, suf, max_pen, worst_digit_gap);
+          BS_REQUIRE(max_pen < 0.8f);
+          BS_REQUIRE(worst_digit_gap < 4.5f);
+        }
+      };
+
+      {
+        bs::physics::DriveSimControlInputs bus_in{};
+        bus_in.steer_angle_deg = 22.0f;
+        audit_vehicle_grip("CityBus", bs::physics::VehiclePresetKind::CityBus, bus_in);
+      }
+      {
+        bs::physics::DriveSimControlInputs moto_in{};
+        moto_in.brake_01 = 0.72f;
+        moto_in.throttle_01 = 0.25f;
+        audit_vehicle_grip("MotoBrake", bs::physics::VehiclePresetKind::Motorcycle, moto_in);
+      }
+      {
+        bs::physics::DriveSimControlInputs car_in{};
+        car_in.steer_angle_deg = -18.0f;
+        audit_vehicle_grip("CompactCar", bs::physics::VehiclePresetKind::CompactCar, car_in);
+      }
     }
   }
 
