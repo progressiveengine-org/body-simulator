@@ -213,9 +213,11 @@
         <button data-mode="1">X-Ray</button>
         <button data-mode="2">Slice</button>
       </div>
-      <div class="seg" id="lig-toggle" title="Toggle Phase 3.1 Ligaments & Phase 3.3 Volumetric Muscles">
-        <button id="btn-ligaments" class="active">Ligaments</button>
+      <div class="seg" id="lig-toggle" title="Toggle Phase 3 Anatomy Layers (Ligaments, Muscles, Nerves & Living Skin)">
+        <button id="btn-ligaments" class="active">Lig</button>
         <button id="btn-muscles" class="active">Muscles</button>
+        <button id="btn-nerves" class="active">Nerves</button>
+        <button id="btn-skin" class="active" title="Cycle Living Skin: Half Cutaway / Full Body / Off">Skin: Half</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -308,7 +310,7 @@
       <button data-tab="fracture">Fractures</button>
       <button data-tab="surgery">Surgery</button>
       <button data-tab="enthesis">Entheses</button>
-      <button data-tab="stats">Stats</button>
+      <button data-tab="stats">Phys &amp; Stats</button>
       <button data-tab="cam">Cam</button>
       <button data-tab="atlas">Atlas</button>
     </div>
@@ -548,6 +550,23 @@
     hiddenParts: new Set(),
     showLigaments: true,
     showMuscles: true,
+    showNerves: true,
+    skinMode: "half",   // "half" (4-layer cutaway) | "full" (complete living body) | "off" (ecorche/skeleton)
+    // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
+    physAmbC: 22.0,
+    physMets: 1.2,
+    physClo: 0.65,
+    physBloodLossMl: 0,
+    physCare: "urban",
+    physHour: 9.0,
+    physStress: 0.15,
+    physAffection: 0.35,
+    physToxin: "none",
+    physToxinDose: 0.55,
+    physStrokeCms: 3.2,
+    physContactC: 35.0,
+    physPressKpa: 4.0,
+    physBodyFat: 0.21,
     rulerMode: false,
     rulerPts: [],         // Up to 2 world-space points { local:[x,y,z], world:[x,y,z] }
     activeMesh: null,
@@ -607,6 +626,8 @@
   uniform vec3 uLesionCenter;
   uniform vec4 uHideToothPt;
   out vec3 vLocalPos;
+  out vec3 vRestPos;
+  flat out float vMat;
 
   float spineStationParam(vec3 rp, int jid) {
     float yEff = rp.y;
@@ -620,6 +641,8 @@
   void main() {
     vec3 p = mix(aPosF, aPosM, uSexMorph) + (aPosAge - aPosF) * uAgeMorph;
     vec3 n = normalize(mix(aNormF, aNormM, clamp(uSexMorph, 0.0, 1.0)));
+    vRestPos = p;
+    vMat = (aMat > 99.5) ? 0.0 : aMat;
     int jid = clamp(int(aJointId + 0.5), 0, 19);
     if (uHideToothPt.w > 0.0005 && ((aMat > 2.5 && aMat < 3.5) || (aMat > 13.5 && aMat < 14.5))) {
       float dxT = p.x - uHideToothPt.x, dzT = p.z - uHideToothPt.z, dyT = p.y - uHideToothPt.y;
@@ -693,10 +716,15 @@
   const SHADOW_FS = `#version 300 es
   precision highp float;
   in vec3 vLocalPos;
+  in vec3 vRestPos;
+  flat in float vMat;
   uniform int uSliceAxis;
   uniform float uSliceVal;
   uniform float uSliceFlip;
+  uniform int uSkinHalfCut;
   void main() {
+    bool isSkinLayer = (vMat > 39.5 && (vMat < 45.5 || vMat > 46.5));
+    if (uSkinHalfCut == 1 && isSkinLayer && vRestPos.x > 0.001) discard;
     float coord = (uSliceAxis == 0) ? vLocalPos.x : ((uSliceAxis == 2) ? vLocalPos.z : vLocalPos.y);
     if (uSliceVal < 1e5 && ((coord - uSliceVal) * uSliceFlip > 0.0)) discard;
   }`;
@@ -889,6 +917,7 @@
   uniform vec3 uLesionCenter;
   uniform int uHasCraniumSutures;
   uniform vec3 uHeadCenter;
+  uniform int uSkinHalfCut;
   layout(location=0) out vec4 fragColor;
   layout(location=1) out vec4 fragNorm;
 
@@ -1153,6 +1182,8 @@
   }
 
   void main() {
+    bool isSkinLayer = (vMat > 39.5 && (vMat < 45.5 || vMat > 46.5));
+    if (uSkinHalfCut == 1 && isSkinLayer && vRestPos.x > 0.001) discard;
     float coord = (uSliceAxis == 0) ? vLocalPos.x : ((uSliceAxis == 2) ? vLocalPos.z : vLocalPos.y);
     if (uSliceVal < 1e5 && ((coord - uSliceVal) * uSliceFlip > 0.0)) discard;
 
@@ -1191,7 +1222,9 @@
       float discDensity = (sevAS > 0.01) ? mix(0.06, 1.10, sevAS) : 0.06;
       float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
       float matDensity;
-      if (vMat > 35.5) {
+      if (vMat > 39.5) {
+        matDensity = (vMat > 45.5 && vMat < 46.5) ? 0.042 : 0.022;  // Phase 3.4/3.5 radiolucent skin/nerve soft-tissue silhouette
+      } else if (vMat > 35.5) {
         matDensity = (vMat > 36.5 && vMat < 38.5) ? 0.052 : 0.044;  // Phase 3.3 radiolucent soft-tissue muscle/tendon/fascia (~50-72 HU)
       } else if (vMat > 31.5) {
         matDensity = 0.045;  // Phase 3.1 radiolucent fibrous ligaments, joint capsules & membranes (~50-75 HU)
@@ -1338,7 +1371,11 @@
       float pore = smoothstep(0.28, 0.72, trab);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (vMat > 15.5 && vMat < 16.5) {
+      if (vMat > 39.5) {
+        // Sliced inner dermal / subcutaneous cutaway surface (golden-peach hypodermis instead of bone marrow)
+        baseCol = (vMat > 46.5) ? vec3(0.14, 0.16, 0.21) : vec3(0.76, 0.54, 0.38);
+        rough = 0.56; coat = 0.14; sss = 0.42;
+      } else if (vMat > 15.5 && vMat < 16.5) {
         baseCol = vec3(0.035, 0.012, 0.006); rough = 0.88; coat = 0.05;
       } else if (vMat > 14.5 && vMat < 15.5) {
         baseCol = vec3(0.52, 0.055, 0.085); rough = 0.24; coat = 0.65; sss = 0.58;
@@ -1355,6 +1392,80 @@
       float epsM = 0.0011;
       vec3 gM = vec3(noise3((vRestPos+vec3(epsM,0,0))*320.0)-t1, noise3((vRestPos+vec3(0,epsM,0))*320.0)-t1, noise3((vRestPos+vec3(0,0,epsM))*320.0)-t1);
       n = normalize(n - gM * (0.28 * uRelief));
+    } else if (vMat > 46.5) {
+      // Phase 3.4 Technical Athletic Modesty Apparel: fine micro-ribbed charcoal jersey fabric
+      float rib = 0.5 + 0.5 * sin(vRestPos.x * 2600.0 + noise3(vRestPos * 180.0) * 1.4) * sin(vRestPos.y * 2600.0);
+      float weave = fbm3(vRestPos * 520.0);
+      baseCol = mix(vec3(0.11, 0.13, 0.17), vec3(0.19, 0.22, 0.28), weave * 0.65 + rib * 0.35);
+      rough = mix(0.84, 0.68, rib); sss = 0.04; coat = 0.04; coatRough = 0.50; f0Scalar = 0.025;
+    } else if (vMat > 45.5) {
+      // Phase 3.5 Myelinated Peripheral Nerve Trunk / Plexus (~32 HU): glistening champagne-gold Schwann fascicles
+      float stria = 0.5 + 0.5 * sin((vRestPos.x * 1950.0 + vRestPos.z * 1950.0) + fbm3(vRestPos * 240.0) * 2.6);
+      float fib = fbm3(vec3(vRestPos.x * 480.0, vRestPos.y * 120.0, vRestPos.z * 480.0));
+      baseCol = mix(vec3(0.76, 0.64, 0.24), vec3(0.96, 0.88, 0.52), fib * 0.52 + stria * 0.48);
+      rough = mix(0.32, 0.18, stria); sss = 0.54; coat = 0.62; coatRough = 0.11; sssTint = vec3(0.98, 0.86, 0.38);
+    } else if (vMat > 44.5) {
+      // Phase 3.4 Translucent Hard Alpha-Keratin Fingernail / Toenail Plate (~120 HU)
+      float ridg = 0.5 + 0.5 * sin(vRestPos.x * 2200.0 + vRestPos.z * 1200.0);
+      float m = fbm3(vRestPos * 420.0);
+      baseCol = mix(vec3(0.86, 0.68, 0.64), vec3(0.95, 0.86, 0.82), m * 0.55 + ridg * 0.45);
+      rough = 0.14; sss = 0.58; coat = 0.80; coatRough = 0.06; f0Scalar = 0.046; sssTint = vec3(0.98, 0.54, 0.48);
+    } else if (vMat > 43.5) {
+      // Phase 3.4 Vascular Vermilion Lip Mucosa (~40 HU): subtle labial micro-lines + satin moisture
+      float crease = 0.5 + 0.5 * sin(vRestPos.x * 2100.0 + fbm3(vRestPos * 360.0) * 3.0);
+      float m = fbm3(vRestPos * 280.0);
+      baseCol = mix(vec3(0.58, 0.21, 0.23), vec3(0.74, 0.34, 0.34), m * 0.60 + crease * 0.40);
+      n = normalize(n + vec3(cos(vRestPos.x * 2100.0) * 0.012 * uRelief, 0.0, 0.0));
+      rough = mix(0.34, 0.20, crease); sss = 0.78; coat = 0.48; coatRough = 0.13; sssTint = vec3(0.98, 0.22, 0.20);
+    } else if (vMat > 42.5) {
+      // Phase 3.4 Fibrous Nordic Blue Iris + Central Pupil Aperture (vAo carries normalized radius [0..1]!)
+      float rIris = clamp(vAo, 0.0, 1.0);
+      float ang = atan(vRestPos.y - 0.68, vRestPos.x);
+      float fibers = 0.5 + 0.5 * sin(ang * 38.0 + fbm3(vRestPos * 680.0) * 4.5);
+      float crypts = fbm3(vRestPos * 920.0);
+      vec3 stroma = mix(vec3(0.11, 0.30, 0.56), vec3(0.34, 0.62, 0.86), fibers * 0.58 + crypts * 0.42);
+      float collarette = smoothstep(0.30, 0.42, rIris) * (1.0 - smoothstep(0.42, 0.56, rIris));
+      stroma = mix(stroma, vec3(0.52, 0.56, 0.42), collarette * 0.42);
+      float limbal = smoothstep(0.82, 0.98, rIris);
+      stroma = mix(stroma, vec3(0.05, 0.11, 0.24), limbal * 0.78);
+      float pupilMask = 1.0 - smoothstep(0.30, 0.36, rIris);
+      baseCol = mix(stroma, vec3(0.012, 0.014, 0.018), pupilMask);
+      bakedAo = 1.0;
+      rough = 0.05; sss = mix(0.24, 0.0, pupilMask); coat = 0.98; coatRough = 0.022; f0Scalar = 0.032;
+      sssTint = vec3(0.28, 0.62, 0.92);
+    } else if (vMat > 41.5) {
+      // Phase 3.4 Moist Glossy Sclera & Cornea (~35 HU)
+      float m = fbm3(vRestPos * 420.0);
+      baseCol = mix(vec3(0.89, 0.86, 0.84), vec3(0.95, 0.94, 0.92), m);
+      rough = 0.07; sss = 0.54; coat = 0.96; coatRough = 0.028; f0Scalar = 0.030; sssTint = vec3(0.96, 0.64, 0.56);
+    } else if (vMat > 40.5) {
+      // Phase 3.4 Multi-Layer Biological Human Skin SSS PBR (Velvety Epidermis + Dermal SSS + Micro-Pores!)
+      float macro = fbm3(vRestPos * 18.0);
+      float meso  = fbm3(vRestPos * 155.0);
+      float pore  = noise3(vRestPos * 820.0);
+      float ageWarm = clamp(uAgeMorph, 0.0, 1.0);
+      vec3 skinBase = mix(vec3(0.79, 0.59, 0.50), vec3(0.89, 0.71, 0.62), macro * 0.55 + meso * 0.45);
+      vec3 skinWarm = vec3(0.84, 0.54, 0.47);
+      skinBase = mix(skinBase, skinWarm, smoothstep(0.52, 0.86, macro) * 0.24);
+      skinBase = mix(skinBase, skinBase * vec3(0.95, 0.92, 0.87), ageWarm * 0.35);
+      baseCol = skinBase * mix(0.96, 1.018, pore);
+      vec3 pGrad = vec3(noise3(vRestPos * 820.0 + vec3(0.008,0,0)) - pore,
+                        noise3(vRestPos * 820.0 + vec3(0,0.008,0)) - pore,
+                        noise3(vRestPos * 820.0 + vec3(0,0,0.008)) - pore);
+      n = normalize(n + pGrad * (0.042 + 0.035 * ageWarm) * uRelief);
+      rough = mix(0.60, 0.50, meso) + 0.08 * ageWarm;
+      sss = mix(0.72, 0.52, ageWarm);
+      coat = mix(0.09, 0.05, ageWarm);
+      coatRough = mix(0.36, 0.46, ageWarm);
+      f0Scalar = 0.028;
+      sssTint = vec3(0.96, 0.34, 0.22);
+    } else if (vMat > 39.5) {
+      // Phase 3.4 Golden-Yellow Lobular Subcutaneous Adipose Hypodermis (~-95 HU)
+      float lobA = fbm3(vRestPos * 260.0);
+      float lobB = abs(sin(vRestPos.x * 520.0 + lobA * 4.0) * sin(vRestPos.y * 520.0 + lobA * 4.0) * sin(vRestPos.z * 520.0));
+      float lob = smoothstep(0.08, 0.72, lobB);
+      baseCol = mix(vec3(0.76, 0.54, 0.14), vec3(0.98, 0.83, 0.36), lob * 0.65 + lobA * 0.35);
+      rough = mix(0.32, 0.18, lob); sss = 0.72; coat = 0.66; coatRough = 0.10; sssTint = vec3(0.99, 0.76, 0.24);
     } else if (vMat > 38.5) {
       // Phase 3.3 Hyperemic Fatigued / Strained Skeletal Muscle (~50 HU)
       float fasc = 0.5 + 0.5 * sin((vRestPos.x * 1650.0 + vRestPos.z * 1650.0) + fbm3(vRestPos * 180.0) * 4.2);
@@ -2388,6 +2499,7 @@
     uHideToothPt: gl.getUniformLocation(prog, "uHideToothPt"),
     uHasCraniumSutures: gl.getUniformLocation(prog, "uHasCraniumSutures"),
     uHeadCenter: gl.getUniformLocation(prog, "uHeadCenter"),
+    uSkinHalfCut: gl.getUniformLocation(prog, "uSkinHalfCut"),
   };
   const sLoc = {
     uLightVP: gl.getUniformLocation(shadowProg, "uLightVP"),
@@ -2408,6 +2520,7 @@
     uSliceAxis: gl.getUniformLocation(shadowProg, "uSliceAxis"),
     uSliceVal: gl.getUniformLocation(shadowProg, "uSliceVal"),
     uSliceFlip: gl.getUniformLocation(shadowProg, "uSliceFlip"),
+    uSkinHalfCut: gl.getUniformLocation(shadowProg, "uSkinHalfCut"),
   };
   const bgLoc = {
     uLightPreset: gl.getUniformLocation(bgProg, "uLightPreset"),
@@ -4707,7 +4820,7 @@
     let bestZ = 1e9, bestLocal = null, bestWorld = null, bestPart = null;
     for (let pi = 0; pi < m.parts.length; ++pi) {
       const pt = m.parts[pi];
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_"))) continue;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (state.skinMode === "off" && pt.name.startsWith("Body_"))) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -7029,6 +7142,123 @@
         </div>
       </div>
       <div class="card">
+        <h3>Phase 3.5 Physiology &amp; Neuro-Sensory Lab</h3>
+        ${(() => {
+          const fat = state.physBodyFat;
+          const age = state.ageYears;
+          const ageT = Math.max(0, Math.min(1, (age - 23) / 67));
+          const bsa = Math.sqrt((state.heightM * 100) * massKg / 3600);
+          const bmrW = Math.max(45, (10 * massKg + 625 * state.heightM - 5 * age + (isMale ? 5 : -161)) * 0.04843);
+          const exW = bmrW * Math.max(0, state.physMets - 1) * 0.78;
+          const hConv = 3.2 + 8.4 * Math.pow(0.4, 0.58);
+          const rAir = 1 / (4.6 + hConv);
+          const rFat = 0.02 + 0.145 * fat;
+          const rClo = 0.155 * state.physClo;
+          const dryLoss = (bsa / (rClo + rAir + rFat)) * (37 - state.physAmbC);
+          const netLoad = (bmrW + exW) - dryLoss;
+          const autoG = 1 - 0.25 * ageT;
+          let perf = 1.0, shivW = 0, sweatMl = 25;
+          if (netLoad < -15) {
+            const cd = Math.min(1, (-netLoad - 15) / 240);
+            perf = Math.max(0.08, 1 - 0.90 * cd * autoG);
+            shivW = (isMale ? 340 : 265) * autoG * Math.min(1, Math.max(0, (-netLoad - 55) / 360));
+            sweatMl = 0;
+          } else if (netLoad > 18) {
+            const hd = Math.min(1, (netLoad - 18) / 340);
+            perf = 1 + 4.8 * hd * autoG;
+            sweatMl = (isMale ? 1600 : 1250) * autoG * hd;
+          }
+          const satP = tc => 0.61078 * Math.exp((17.27 * tc) / Math.max(1, tc + 237.3));
+          const eMax = (16.5 * hConv * bsa * Math.max(0.05, satP(35.8) - 0.50 * satP(state.physAmbC))) / (1 + 0.55 * state.physClo);
+          const lossW = dryLoss * (0.62 + 0.38 * Math.min(2.2, perf)) + Math.min(sweatMl * 0.675, eMax);
+          const coreC = Math.max(28, Math.min(42.5, 37.0 + ((bmrW + exW + shivW - lossW) * 1800 / (massKg * 3470)) * 0.72));
+          const zoneT = (cs, fs, ps, off) => {
+            const rl = rClo * cs + rAir + rFat * fs;
+            const ri = 0.045 / Math.pow(Math.min(3, perf), ps);
+            return state.physAmbC + (coreC - off - state.physAmbC) * (rl / Math.max(0.02, rl + ri));
+          };
+          const tHead = zoneT(0.18, 0.25, 0.15, 0.4), tHand = zoneT(0.28, 0.12, 0.85, 0.9), tFoot = zoneT(0.42, 0.15, 0.88, 1.1);
+          const frost = Math.max(0, Math.min(100, (5 - Math.min(tHand, tFoot)) * 10));
+
+          // Hemodynamics & ATLS Shock + Trauma Survival
+          const bv = massKg * (isMale ? 73 : 65);
+          const lossF = Math.min(0.75, state.physBloodLossMl / bv);
+          const shockCls = lossF < 0.05 ? 0 : (lossF < 0.15 ? 1 : (lossF < 0.30 ? 2 : (lossF < 0.40 ? 3 : 4)));
+          const stiff = 1 + 0.65 * ageT * ageT;
+          const ex01 = Math.min(1, Math.max(0, (state.physMets - 1) / 9));
+          const hrMax = Math.max(115, 208 - 0.7 * age);
+          const hr = Math.min(hrMax, (isMale ? 66 : 70) + (hrMax - 68) * (0.78 * ex01 + 0.32 * state.physStress) + lossF * 155);
+          const sbp = Math.max(42, Math.min(235, (isMale ? 118 : 112) + 28 * (stiff - 1) + 54 * ex01 + 22 * state.physStress - Math.max(0, lossF - 0.16) * 185));
+          const dbp = Math.max(25, Math.min(sbp - 12, (isMale ? 75 : 72) + 7 * ageT + 6 * ex01 + 12 * state.physStress + (lossF < 0.28 ? 18 * lossF : -95 * (lossF - 0.24))));
+          const careBon = { l1: 1.35, urban: 0.55, rural: -0.65, wild: -1.95 }[state.physCare] || 0.55;
+          const survPct = 100 / (1 + Math.exp(-(5.4 + careBon - 7.8 * Math.max(0, lossF - 0.12) - Math.max(0, 35.5 - coreC) * 0.55 - Math.max(0, age - 55) * 0.045)));
+
+          // Endocrine Axis (Cortisol CAR, Melatonin, Sex Steroids, Oxytocin)
+          const gfn = (x, s) => Math.exp(-0.5 * (x / s) * (x / s));
+          const cdist = (a, b) => { const d = Math.abs(a - b); return Math.min(d, 24 - d); };
+          const cort = (95 + 375 * Math.min(1.15, gfn(cdist(state.physHour, 8.2), 2.7) + 0.35 * gfn(cdist(state.physHour, 13.5), 4.2))) * (1 + 1.35 * state.physStress + 0.35 * ex01);
+          const mel = (4 + 78 * gfn(cdist(state.physHour, 2.5), 2.6)) * (1 - 0.45 * ageT);
+          const testo = isMale ? (21.5 * (1 - 0.38 * Math.max(0, (age - 30) / 60))) : (1.45 * (1 - 0.30 * ageT));
+          const meno = isMale ? 0 : Math.max(0, Math.min(1, (age - 48) / 8));
+          const e2 = isMale ? 105 : (390 * (1 - meno) + 52 * meno);
+          const oxy = 10 + 44 * state.physAffection * (isMale ? 0.88 : 1.08);
+
+          // Neuro-Sensory Conduction + Neurotoxin + 7 Pain Channels / Local Pleasure (-10..+10)
+          const d = state.physToxinDose;
+          const evalFib = (baseV, baseSf, isSmall, isMotor) => {
+            let sf = baseSf, v = baseV, nmj = 1.0;
+            if (state.physToxin === "ttx") { const a = Math.exp(-4.8 * d); sf *= a; v *= (0.15 + 0.85 * Math.sqrt(a)); }
+            else if (state.physToxin === "lido") { const a = Math.exp(-(isSmall ? 4.6 : 1.15) * d); sf *= a; v *= (0.25 + 0.75 * a); }
+            else if (state.physToxin === "botox" && isMotor) { nmj = Math.exp(-5.5 * d); }
+            else if (state.physToxin === "curare" && isMotor) { nmj = Math.exp(-4.5 * d); }
+            return { v: sf < 1 ? 0 : v, blk: sf < 1, sf, nmj };
+          };
+          const fAA = evalFib(92.8, 5.4, false, true);
+          const fCF = evalFib(1.38, 3.2, true, false);
+          const cfGain = fCF.blk ? 0 : Math.min(1, fCF.sf / 3.0);
+          const painSharp = Math.min(10, 10 * Math.max(Math.max(0, (state.physPressKpa - 90) / 240), Math.max(0, (12 - state.physContactC) / 14) * 0.85) * cfGain);
+          const painBurn  = Math.min(10, 10 * Math.max(Math.max(0, (state.physContactC - 42.5) / 11.5), Math.max(0, (state.physPressKpa - 65) / 280) * 0.72) * cfGain);
+          const totPain = Math.max(painSharp, painBurn);
+          const ctVel = state.physStrokeCms > 0.05 ? gfn(Math.log10(Math.max(0.05, state.physStrokeCms)) - Math.log10(3.2), 0.48) : 0;
+          const ctHz = 48 * ctVel * gfn(state.physContactC - 34.8, 4.2) * cfGain;
+          const pleas = Math.min(10, ((ctHz / 48) * 8.2 * (0.72 + 0.32 * state.physAffection)) * Math.exp(-0.55 * totPain));
+          const valence = Math.max(-10, Math.min(10, pleas - totPain));
+          const valCol = valence >= 1.5 ? "var(--green)" : (valence <= -1.5 ? "var(--red)" : "var(--warm)");
+
+          return `
+            <div class="j-row"><label>Ambient °C</label><input type="range" id="ph-amb" min="-30" max="45" step="1" value="${state.physAmbC}"/><span>${state.physAmbC.toFixed(0)}°C</span></div>
+            <div class="j-row"><label>Exertion</label><input type="range" id="ph-met" min="1" max="12" step="0.5" value="${state.physMets}"/><span>${state.physMets.toFixed(1)} MET</span></div>
+            <div class="j-row"><label>Blood Loss</label><input type="range" id="ph-bl" min="0" max="2200" step="100" value="${state.physBloodLossMl}"/><span>${state.physBloodLossMl} mL</span></div>
+            <div class="j-row"><label>Clock / Stress</label><input type="range" id="ph-hr" min="0" max="23.5" step="0.5" value="${state.physHour}"/><span>${Math.floor(state.physHour).toString().padStart(2,"0")}:${state.physHour%1?"30":"00"}</span></div>
+            <div class="ctrl-row" style="margin:4px 0">
+              <label>Neurotoxin:</label>
+              <select id="ph-tox">
+                <option value="none" ${state.physToxin==="none"?"selected":""}>None (Healthy)</option>
+                <option value="lido" ${state.physToxin==="lido"?"selected":""}>Lidocaine (C/A-delta Block)</option>
+                <option value="ttx" ${state.physToxin==="ttx"?"selected":""}>Tetrodotoxin (Nav Block)</option>
+                <option value="botox" ${state.physToxin==="botox"?"selected":""}>Botulinum A (NMJ Block)</option>
+                <option value="sarin" ${state.physToxin==="sarin"?"selected":""}>Sarin (AChE Crisis)</option>
+                <option value="curare" ${state.physToxin==="curare"?"selected":""}>Curare (nAChR Block)</option>
+              </select>
+            </div>
+            <div class="j-row"><label>Stroke Speed</label><input type="range" id="ph-strk" min="0" max="35" step="0.5" value="${state.physStrokeCms}"/><span>${state.physStrokeCms.toFixed(1)} cm/s</span></div>
+            <div class="j-row"><label>Contact °C</label><input type="range" id="ph-ct" min="4" max="55" step="1" value="${state.physContactC}"/><span>${state.physContactC.toFixed(0)}°C</span></div>
+            <div class="kv-grid">
+              <div class="kv"><span>Core / Head</span><strong>${coreC.toFixed(1)}° / ${tHead.toFixed(1)}°C</strong></div>
+              <div class="kv"><span>Hands / Feet</span><strong style="color:${frost>25?"var(--accent)":"var(--text)"}">${tHand.toFixed(1)}° / ${tFoot.toFixed(1)}°C</strong></div>
+              <div class="kv"><span>Shiver / Sweat</span><strong>${shivW.toFixed(0)}W / ${sweatMl.toFixed(0)}mL</strong></div>
+              <div class="kv"><span>BP / HR</span><strong>${sbp.toFixed(0)}/${dbp.toFixed(0)} &middot; ${hr.toFixed(0)} bpm</strong></div>
+              <div class="kv"><span>Shock / Surv.</span><strong style="color:${shockCls>=3?"var(--red)":"var(--green)"}">Cls ${shockCls} (${survPct.toFixed(1)}%)</strong></div>
+              <div class="kv"><span>Cortisol / Mel.</span><strong>${cort.toFixed(0)} / ${mel.toFixed(0)}</strong></div>
+              <div class="kv"><span>Testo / E2 / Oxy</span><strong>${testo.toFixed(1)} / ${e2.toFixed(0)} / ${oxy.toFixed(0)}</strong></div>
+              <div class="kv"><span>A-&alpha; / C Speed</span><strong>${fAA.blk?"BLK":fAA.v.toFixed(0)} / ${fCF.blk?"BLK":fCF.v.toFixed(1)} m/s</strong></div>
+              <div class="kv"><span>Pain / Pleasure</span><strong>${totPain.toFixed(1)} / ${pleas.toFixed(1)}</strong></div>
+              <div class="kv"><span>Hedonic Valence</span><strong style="color:${valCol}">${valence>=0?"+":""}${valence.toFixed(1)} / 10</strong></div>
+            </div>
+          `;
+        })()}
+      </div>
+      <div class="card">
         <h3>Global / City Prevalence &amp; Forecast</h3>
         <p class="note" style="margin-bottom:6px">
           Humanity (UN WPP Med): <b>8.35B</b> (2027) &rarr; <b>9.66B</b> (2050) &rarr; <b>10.18B</b> (2100).<br/>
@@ -7055,6 +7285,13 @@
     });
     el.querySelector("#st-eyes").addEventListener("change", e => { state.eyeColor = e.target.value; renderStatsTab(); });
     el.querySelector("#st-anc").addEventListener("change", e => { state.ancestry = e.target.value; renderStatsTab(); });
+    el.querySelector("#ph-amb").addEventListener("input", e => { state.physAmbC = parseFloat(e.target.value); renderStatsTab(); });
+    el.querySelector("#ph-met").addEventListener("input", e => { state.physMets = parseFloat(e.target.value); renderStatsTab(); });
+    el.querySelector("#ph-bl").addEventListener("input", e => { state.physBloodLossMl = parseFloat(e.target.value); renderStatsTab(); });
+    el.querySelector("#ph-hr").addEventListener("input", e => { state.physHour = parseFloat(e.target.value); renderStatsTab(); });
+    el.querySelector("#ph-tox").addEventListener("change", e => { state.physToxin = e.target.value; renderStatsTab(); });
+    el.querySelector("#ph-strk").addEventListener("input", e => { state.physStrokeCms = parseFloat(e.target.value); renderStatsTab(); });
+    el.querySelector("#ph-ct").addEventListener("input", e => { state.physContactC = parseFloat(e.target.value); renderStatsTab(); });
   }
 
   function switchTab(t) {
@@ -9778,7 +10015,9 @@
         const hasSurgSkip = Boolean(sCache && sCache.replacedParts && sCache.replacedParts.size > 0);
         const hasLigHide = !state.showLigaments;
         const hasMusHide = !state.showMuscles;
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        const hasNrvHide = !state.showNerves;
+        const hasSknHide = (state.skinMode === "off");
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasSknHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -9794,6 +10033,8 @@
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
+                (hasNrvHide && pt.name.startsWith("Nerves_")) ||
+                (hasSknHide && pt.name.startsWith("Body_")) ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -9905,6 +10146,7 @@
         gl.uniform1i(sLoc.uSliceAxis, state.sliceAxis);
         gl.uniform1f(sLoc.uSliceVal, sliceVal);
         gl.uniform1f(sLoc.uSliceFlip, state.sliceFlip);
+        gl.uniform1i(sLoc.uSkinHalfCut, state.skinMode === "half" ? 1 : 0);
         for (const inst of instances) {
           gl.uniformMatrix4fv(sLoc.uModel, false, inst.model);
           gl.uniformMatrix4fv(sLoc.uJointMats, false, inst.rigData.packed);
@@ -10015,6 +10257,7 @@
       gl.uniform1i(loc.uSliceAxis, state.sliceAxis);
       gl.uniform1f(loc.uSliceVal, sliceVal);
       gl.uniform1f(loc.uSliceFlip, state.sliceFlip);
+      gl.uniform1i(loc.uSkinHalfCut, state.skinMode === "half" ? 1 : 0);
       gl.uniform1f(loc.uRelief, state.reliefStrength);
       gl.uniform1i(loc.uPathoKind, effPathoKind);
       gl.uniform1f(loc.uPathoSev, effPathoSev);
@@ -10284,6 +10527,15 @@
     state.showMuscles = !state.showMuscles;
     e.currentTarget.classList.toggle("active", state.showMuscles);
   });
+  document.getElementById("btn-nerves").addEventListener("click", e => {
+    state.showNerves = !state.showNerves;
+    e.currentTarget.classList.toggle("active", state.showNerves);
+  });
+  document.getElementById("btn-skin").addEventListener("click", e => {
+    state.skinMode = (state.skinMode === "half") ? "full" : ((state.skinMode === "full") ? "off" : "half");
+    e.currentTarget.textContent = (state.skinMode === "half") ? "Skin: Half" : ((state.skinMode === "full") ? "Skin: Full" : "Skin: Off");
+    e.currentTarget.classList.toggle("active", state.skinMode !== "off");
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -10363,7 +10615,7 @@
 
   async function init() {
     try {
-      const vq = "?v=50";
+      const vq = "?v=55";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

@@ -31,6 +31,8 @@
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
+#include "anatomy/soft_tissue_body.h"
+#include "physiology/neuro_sensory_engine.h"
 
 namespace fs_std = std::filesystem;
 
@@ -455,12 +457,16 @@ void append_morph_bundle_entry(
     const uint8_t mid = static_cast<uint8_t>(p.material);
     const bool has_ao = (p.vertex_ao.size() == nv);
     const bool has_jid = (p.vertex_joint_id.size() == nv);
+    const bool has_jid_b = (p.vertex_joint_id_b.size() == nv && p.vertex_joint_w_a.size() == nv);
     const bool has_vmat = (p.vertex_material.size() == nv);
     const uint8_t fallback_j = enable_rig ? static_cast<uint8_t>(bs::anatomy::classify_bone_joint(p.name)) : 0u;
     for (uint32_t i = 0; i < nv; ++i) {
       qmat.push_back(has_vmat ? p.vertex_material[i] : mid);
       qao.push_back(has_ao ? p.vertex_ao[i] : 225u);
-      qjid.push_back(has_jid ? p.vertex_joint_id[i] : fallback_j);
+      const uint8_t jid_out = has_jid
+                                  ? ((has_jid_b && p.vertex_joint_w_a[i] < 0.5f) ? p.vertex_joint_id_b[i] : p.vertex_joint_id[i])
+                                  : fallback_j;
+      qjid.push_back(jid_out);
     }
     for (uint32_t idx : p.indices) idxs.push_back(v_base + idx);
 
@@ -626,6 +632,24 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_muscles_to_skeleton(sf, f28_mus, mus_opts);
         (void)bs::anatomy::attach_muscles_to_skeleton(sm, m28_mus, mus_opts);
         (void)bs::anatomy::attach_muscles_to_skeleton(sa, f82_mus, mus_opts);
+        // Attach Phase 3.5 live bone-anchored 3D Peripheral Nerve Tree (100% morph=1 + rigged!)
+        sf.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sf, f28_mus).mesh);
+        sm.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sm, m28_mus).mesh);
+        sa.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sa, f82_mus).mesh);
+        // Attach Phase 3.4 sculpted Living Skin Envelope, Blue Eyes & Keratin Nails (public modesty enforced, 100% morph=1!)
+        bs::anatomy::SoftTissueBuildOptions skin_opts{};
+        skin_opts.build_skin_envelope = true;
+        skin_opts.build_subcutaneous_adipose = false;
+        skin_opts.build_eyeballs_and_irises = true;
+        skin_opts.build_nails = true;
+        skin_opts.enforce_modesty_garment = true;
+        skin_opts.cutaway = bs::anatomy::SoftTissueCutawayMode::None;
+        f28_mus.metabolic.body_fat_fraction = 0.21;
+        m28_mus.metabolic.body_fat_fraction = 0.16;
+        f82_mus.metabolic.body_fat_fraction = 0.25;
+        (void)bs::anatomy::attach_soft_tissue_to_skeleton(sf, f28_mus, skin_opts);
+        (void)bs::anatomy::attach_soft_tissue_to_skeleton(sm, m28_mus, skin_opts);
+        (void)bs::anatomy::attach_soft_tissue_to_skeleton(sa, f82_mus, skin_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicSpineT1T12) {
         decimate_triple_synchronized(sf, sm, sa, 0.0026f);
         bs::anatomy::LigamentBuildOptions lig_opts{};
