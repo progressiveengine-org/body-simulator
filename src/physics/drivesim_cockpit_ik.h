@@ -150,11 +150,31 @@ struct TwoBoneIkResult {
   bool clamped_to_max_reach = false;
 };
 
+enum class GripPrimitiveKind : uint8_t {
+  None = 0u,
+  Cylinder = 1u,  // Steering wheel rim tangent tube, motorcycle handlebar, F1 yoke grip, rally sequential stick
+  Sphere = 2u,    // H-pattern / bus spherical gear knob
+};
+
+/// Exact 3D world-space contact geometry that a driver hand physically wraps around (before floor_shift_y).
+struct GripContactPrimitive {
+  GripPrimitiveKind kind = GripPrimitiveKind::None;
+  std::array<float, 3> center_m{0.0f, 0.0f, 0.0f};
+  std::array<float, 3> axis_u{0.0f, 1.0f, 0.0f};  // Unit axis for Cylinder
+  float radius_m = 0.017f;
+  // Optional secondary control (motorcycle brake/clutch lever or F1 behind-wheel shift paddle)
+  bool has_secondary = false;
+  std::array<float, 3> secondary_pt_m{0.0f, 0.0f, 0.0f};
+  float secondary_radius_m = 0.0055f;
+};
+
 struct DriveSimCockpitPose {
   std::array<std::array<float, 3>, anatomy::kRigJointCount> joint_euler_deg{};
   std::array<float, 3> root_rot_deg{0.0f, 0.0f, 0.0f};
   HandArticulation20DOF hand_left{};
   HandArticulation20DOF hand_right{};
+  GripContactPrimitive left_grip_prim{};
+  GripContactPrimitive right_grip_prim{};
   std::array<float, 3> left_hand_target_world_m{0.0f, 0.0f, 0.0f};   // Wrist IK target
   std::array<float, 3> right_hand_target_world_m{0.0f, 0.0f, 0.0f};
   std::array<float, 3> left_grip_center_world_m{0.0f, 0.0f, 0.0f};   // Actual palm-on-rim/bar/knob contact center

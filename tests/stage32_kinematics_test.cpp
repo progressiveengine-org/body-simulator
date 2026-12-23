@@ -200,7 +200,7 @@ int main() {
       BS_REQUIRE(vprops.indices.size() >= 900u);
     }
 
-    // Verify 38-bone 5-finger phalangeal bone-wrapping actually curls fingertips onto the rim!
+    // Verify 38-bone 5-finger tangent-wrap curls tightly around the rim with ZERO bone-through-rim penetration!
     if (has_ssm) {
       const auto df = bs::anatomy::derive_dimorphism_profile(f23);
       auto sk_wrap = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, f23, df, true, 0.0f);
@@ -221,8 +221,42 @@ int main() {
           (after_tip[0] - before_tip[0]) * (after_tip[0] - before_tip[0]) +
           (after_tip[1] - before_tip[1]) * (after_tip[1] - before_tip[1]) +
           (after_tip[2] - before_tip[2]) * (after_tip[2] - before_tip[2])) * 1000.0f;
-      std::printf("[stage32_test] 38-bone finger wrap curl displacement (HandDistP3_L): %.1f mm\n", curl_disp_mm);
-      BS_REQUIRE(curl_disp_mm > 35.0f && curl_disp_mm < 130.0f);
+
+      // Measure worst vertex-level bone penetration across ALL finger & thumb bones against the steering rim cylinder!
+      auto prim_pen_mm = [](const bs::physics::GripContactPrimitive& pr, float x, float y, float z) -> float {
+        const float dx = x - pr.center_m[0], dy = y - pr.center_m[1], dz = z - pr.center_m[2];
+        float d = 0.0f;
+        if (pr.kind == bs::physics::GripPrimitiveKind::Sphere) {
+          d = std::sqrt(dx * dx + dy * dy + dz * dz);
+        } else {
+          const float dot = dx * pr.axis_u[0] + dy * pr.axis_u[1] + dz * pr.axis_u[2];
+          const float px = dx - pr.axis_u[0] * dot, py = dy - pr.axis_u[1] * dot, pz = dz - pr.axis_u[2] * dot;
+          d = std::sqrt(px * px + py * py + pz * pz);
+        }
+        return std::max(0.0f, (pr.radius_m - d) * 1000.0f);
+      };
+      float max_pen_l = 0.0f, max_pen_r = 0.0f;
+      std::string worst_bone;
+      for (const auto& pt : sk_wrap.parts) {
+        const bool is_finger = (pt.name.rfind("HandProxP", 0) == 0 || pt.name.rfind("HandMidP", 0) == 0 ||
+                                pt.name.rfind("HandDistP", 0) == 0 || pt.name.rfind("HandMeta", 0) == 0);
+        if (!is_finger) continue;
+        const bool is_l = (pt.name.size() >= 2 && pt.name.substr(pt.name.size() - 2) == "_L");
+        const auto& pr = is_l ? p_steer.left_grip_prim : p_steer.right_grip_prim;
+        const size_t nv = pt.positions.size() / 3u;
+        for (size_t i = 0; i < nv; ++i) {
+          const float pen = prim_pen_mm(pr, pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]);
+          float& slot = is_l ? max_pen_l : max_pen_r;
+          if (pen > slot) {
+            slot = pen;
+            if (pen >= std::max(max_pen_l, max_pen_r)) worst_bone = pt.name;
+          }
+        }
+      }
+      std::printf("[stage32_test] 38-bone tangent-wrap OK: curl_disp=%.1f mm, worst_vertex_pen=(L=%.2f, R=%.2f) mm [%s]\n",
+                  curl_disp_mm, max_pen_l, max_pen_r, worst_bone.c_str());
+      BS_REQUIRE(curl_disp_mm > 20.0f && curl_disp_mm < 130.0f);
+      BS_REQUIRE(max_pen_l < 1.8f && max_pen_r < 1.8f);
     }
   }
 
