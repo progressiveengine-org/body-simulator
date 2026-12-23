@@ -10,6 +10,7 @@
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 #include "core/body_params.h"
+#include "physics/spine_and_contact_solver.h"
 
 namespace {
 
@@ -234,6 +235,63 @@ int main() {
     }
   }
   expect(found_fat_mat, "FatiguedStrain preset must emit FatiguedStrainedMuscle (39) vertices");
+
+  // 10. Systemic Engine Architecture Gate: 2-Bone LBS Skinning + Multi-Pose Muscle-Bone Cortical Clearance!
+  {
+    auto sk_att = sk_f23;
+    const auto att_rep = attach_muscles_to_skeleton(sk_att, g_f23, opt_relax);
+    size_t lbs2_verts = 0u;
+    for (const auto& m : att_rep.meshes) {
+      if (m.vertex_joint_id_b.size() == m.vertex_joint_id.size() &&
+          m.vertex_joint_w_a.size() == m.vertex_joint_id.size()) {
+        for (size_t i = 0; i < m.vertex_joint_id.size(); ++i) {
+          if (m.vertex_joint_id_b[i] != m.vertex_joint_id[i] &&
+              m.vertex_joint_w_a[i] > 0.05f && m.vertex_joint_w_a[i] < 0.95f) {
+            ++lbs2_verts;
+          }
+        }
+      }
+    }
+    const auto pen_neutral = audit_muscle_bone_clearance(sk_att, 0.0f);
+    const auto mm_neutral = audit_muscle_muscle_interpenetration(sk_att, 1.0f);
+    std::printf("[muscle_system_test] Neutral clearance: bone_pen=%zu/%zu (%.2f%%, p99=%.2fmm, max=%.2fmm %s vs %s) | muscle_overlap=%zu (%zu comps, p99=%.2fmm) | lbs2=%zu\n",
+                pen_neutral.penetrating_verts, pen_neutral.total_belly_verts,
+                100.0 * static_cast<double>(pen_neutral.penetrating_verts) / std::max<size_t>(1u, pen_neutral.total_belly_verts),
+                pen_neutral.p99_penetration_mm, pen_neutral.max_penetration_mm,
+                pen_neutral.worst_muscle_part.c_str(), pen_neutral.worst_bone_part.c_str(),
+                mm_neutral.interpenetrating_verts, mm_neutral.distinct_components, mm_neutral.p99_interpenetration_mm, lbs2_verts);
+    expect(lbs2_verts >= 500u, "Joint-crossing muscles must carry smooth 2-bone LBS weights");
+    expect(pen_neutral.penetrating_verts * 100u < pen_neutral.total_belly_verts * 3u,
+           "Neutral post-resolution mid-belly cortical intrusion rate must stay < 3%");
+    expect(pen_neutral.p99_penetration_mm < 5.0f,
+           "Neutral post-resolution 99th-percentile cortical intrusion must stay < 5.0 mm");
+    expect(mm_neutral.interpenetrating_verts * 100u < mm_neutral.total_audited_verts * 5u,
+           "Neutral inter-muscle volumetric overlap rate must stay < 5%");
+
+    const auto rig_f23 = extract_ct_skeleton_rig(sk_f23);
+    for (const char* pose_nm : {"squat", "running", "bicep_curl", "overhead_reach", "spine_twist"}) {
+      auto sk_p = sk_att;
+      std::array<std::array<float, 3>, kRigJointCount> pe{};
+      std::array<float, 3> pr{};
+      expect(physics::fill_named_body_pose(pose_nm, pe, pr), "Named body pose must resolve");
+      (void)physics::solve_body_self_collisions(rig_f23, pe, pr);
+      physics::apply_posed_kinematics_to_skeleton(sk_p, rig_f23, pe, pr, true, &g_f23);
+      const auto pen_p = audit_muscle_bone_clearance(sk_p, 0.0f);
+      const auto mm_p = audit_muscle_muscle_interpenetration(sk_p, 1.0f);
+      std::printf("[muscle_system_test] Pose %-14s: bone_pen=%zu/%zu (%.2f%%, p99=%.2fmm) | muscle_overlap=%zu (%.2f%%, p99=%.2fmm)\n",
+                  pose_nm, pen_p.penetrating_verts, pen_p.total_belly_verts,
+                  100.0 * static_cast<double>(pen_p.penetrating_verts) / std::max<size_t>(1u, pen_p.total_belly_verts),
+                  pen_p.p99_penetration_mm, mm_p.interpenetrating_verts,
+                  100.0 * static_cast<double>(mm_p.interpenetrating_verts) / std::max<size_t>(1u, mm_p.total_audited_verts),
+                  mm_p.p99_interpenetration_mm);
+      expect(pen_p.penetrating_verts * 100u < pen_p.total_belly_verts * 4u,
+             "Posed post-resolution mid-belly cortical intrusion rate must stay < 4%");
+      expect(pen_p.p99_penetration_mm < 6.0f,
+             "Posed post-resolution 99th-percentile cortical intrusion must stay < 6.0 mm");
+      expect(mm_p.interpenetrating_verts * 100u < mm_p.total_audited_verts * 7u,
+             "Posed inter-muscle volumetric overlap rate must stay < 7%");
+    }
+  }
 
   if (g_fail == 0) {
     std::cout << "[PASS] bs_muscle_system_test (" << res_f23.total_muscles_built

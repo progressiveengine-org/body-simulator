@@ -143,7 +143,50 @@ void step_muscle_jiggle_dynamics(
 [[nodiscard]] MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
     const ProceduralSkeleton& skel, const BodyGenome& genome, const MuscleBuildOptions& opts = {});
 
-/// Convenience helper: appends all generated muscle/fascia meshes directly into `skel.parts`.
+/// Quantitative audit report of systemic muscle-vs-bone cortical penetration across the skeleton.
+struct MuscleBonePenetrationReport {
+  size_t total_belly_verts = 0u;      // Mid-belly & aponeurotic vertices audited (excludes tendon entheses)
+  size_t penetrating_verts = 0u;      // Vertices intruding below bone cortical clearance
+  float max_penetration_mm = 0.0f;    // Worst single-vertex cortical intrusion depth (mm)
+  float p99_penetration_mm = 0.0f;    // 99th-percentile intrusion depth among penetrating vertices (mm)
+  std::string worst_muscle_part;      // Region mesh containing worst intrusion
+  std::string worst_bone_part;        // Penetrated bone (e.g. "Rib6_L", "Clavicula_R", "Scapula_L")
+  std::array<float, 3> worst_pos_m{}; // World position of worst intrusion (m)
+};
+
+/// Quantitative audit report of systemic muscle-vs-muscle interpenetration across distinct muscles.
+struct MuscleMuscleContactReport {
+  size_t total_audited_verts = 0u;      // Muscle belly vertices checked against neighboring muscle components
+  size_t interpenetrating_verts = 0u;   // Vertices intruding inside another muscle's volume (sd < -tol)
+  float max_interpenetration_mm = 0.0f; // Worst inter-muscle overlap depth (mm)
+  float p99_interpenetration_mm = 0.0f; // 99th-percentile overlap depth among colliding vertices (mm)
+  size_t distinct_components = 0u;      // Number of distinct connected muscle/fascia bodies audited
+  std::string worst_muscle_part;
+};
+
+/// Audits all muscle mid-belly & deep-fascia vertices in `skel` against the full live CT bone cortex
+/// using true nearest-surface signed distance (zero false positives from far faces of thin bones).
+[[nodiscard]] MuscleBonePenetrationReport audit_muscle_bone_clearance(
+    const ProceduralSkeleton& skel, float clearance_tol_mm = 0.0f);
+
+/// Audits all distinct muscle components in `skel` for inter-muscle volumetric interpenetration.
+[[nodiscard]] MuscleMuscleContactReport audit_muscle_muscle_interpenetration(
+    const ProceduralSkeleton& skel, float overlap_tol_mm = 1.0f);
+
+/// Systemic whole-skeleton cortical clearance resolver: detects any muscle mid-belly or aponeurosis
+/// vertex intruding into bone cortex (ribs, sternum, clavicles, scapula, skull, limb shafts) and
+/// smoothly lifts it outward along the shortest bone escape direction with Laplacian smoothing.
+size_t resolve_muscle_bone_penetrations(
+    ProceduralSkeleton& skel, float min_clearance_mm = 1.4f, int iterations = 3);
+
+/// Systemic muscle-vs-muscle fascial contact resolver: detects vertices of distinct muscles
+/// interpenetrating each other (from sheet overlap, contraction bulging, or joint flexion) and
+/// smoothly separates them onto a clean shared intermuscular fascial plane.
+size_t resolve_muscle_muscle_contacts(
+    ProceduralSkeleton& skel, float target_gap_mm = 0.5f, int iterations = 2);
+
+/// Convenience helper: appends all generated muscle/fascia meshes directly into `skel.parts`
+/// and runs the systemic muscle-vs-bone cortical clearance solver.
 MuscleAssemblyResult attach_muscles_to_skeleton(
     ProceduralSkeleton& skel, const BodyGenome& genome, const MuscleBuildOptions& opts = {});
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "physics/spine_and_contact_solver.h"
+#include "anatomy/muscle_system.h"
 
 #include <algorithm>
 #include <cmath>
@@ -95,6 +96,86 @@ Mat4 blend_rigid_mat4(const Mat4& a, const Mat4& b, float t) noexcept {
   o[13] = a[13]*w0 + b[13]*w1;
   o[14] = a[14]*w0 + b[14]*w1;
   return o;
+}
+
+// Exact Unit Dual-Quaternion Skinning (Kavan et al. 2007): 100% volume-preserving rigid
+// 2-bone blending across extreme flexion (100 deg knees, 104 deg elbows, 156 deg overhead shoulders!)
+struct Quat4 {
+  float w = 1.0f, x = 0.0f, y = 0.0f, z = 0.0f;
+};
+struct DualQuat {
+  Quat4 r{};  // Unit rotation quaternion
+  Quat4 d{};  // Dual translation quaternion: 0.5 * (0, tx, ty, tz) * r
+};
+
+DualQuat mat4_to_dq(const Mat4& m) noexcept {
+  // Column-major 3x3 rotation part: col0=(m[0],m[1],m[2]), col1=(m[4],m[5],m[6]), col2=(m[8],m[9],m[10])
+  const float m00 = m[0], m10 = m[1], m20 = m[2];
+  const float m01 = m[4], m11 = m[5], m21 = m[6];
+  const float m02 = m[8], m12 = m[9], m22 = m[10];
+  Quat4 q{};
+  const float tr = m00 + m11 + m22;
+  if (tr > 0.0f) {
+    const float s = std::sqrt(tr + 1.0f) * 2.0f;
+    q.w = 0.25f * s;
+    q.x = (m21 - m12) / s;
+    q.y = (m02 - m20) / s;
+    q.z = (m10 - m01) / s;
+  } else if (m00 > m11 && m00 > m22) {
+    const float s = std::sqrt(std::max(1e-8f, 1.0f + m00 - m11 - m22)) * 2.0f;
+    q.w = (m21 - m12) / s;
+    q.x = 0.25f * s;
+    q.y = (m01 + m10) / s;
+    q.z = (m02 + m20) / s;
+  } else if (m11 > m22) {
+    const float s = std::sqrt(std::max(1e-8f, 1.0f + m11 - m00 - m22)) * 2.0f;
+    q.w = (m02 - m20) / s;
+    q.x = (m01 + m10) / s;
+    q.y = 0.25f * s;
+    q.z = (m12 + m21) / s;
+  } else {
+    const float s = std::sqrt(std::max(1e-8f, 1.0f + m22 - m00 - m11)) * 2.0f;
+    q.w = (m10 - m01) / s;
+    q.x = (m02 + m20) / s;
+    q.y = (m12 + m21) / s;
+    q.z = 0.25f * s;
+  }
+  const float inv = 1.0f / std::max(1e-8f, std::sqrt(q.w*q.w + q.x*q.x + q.y*q.y + q.z*q.z));
+  q.w *= inv; q.x *= inv; q.y *= inv; q.z *= inv;
+  const float tx = m[12], ty = m[13], tz = m[14];
+  DualQuat dq{};
+  dq.r = q;
+  dq.d.w = -0.5f * ( tx * q.x + ty * q.y + tz * q.z);
+  dq.d.x =  0.5f * ( tx * q.w + ty * q.z - tz * q.y);
+  dq.d.y =  0.5f * (-tx * q.z + ty * q.w + tz * q.x);
+  dq.d.z =  0.5f * ( tx * q.y - ty * q.x + tz * q.w);
+  return dq;
+}
+
+V3 dq_xform_pt_and_dir(const Mat4& ma, const Mat4& mb, float wa, const V3& p,
+                       const V3* n_in, V3* n_out) noexcept {
+  const DualQuat a = mat4_to_dq(ma);
+  DualQuat b = mat4_to_dq(mb);
+  const float dot_ab = a.r.w*b.r.w + a.r.x*b.r.x + a.r.y*b.r.y + a.r.z*b.r.z;
+  const float wb = (dot_ab < 0.0f) ? -(1.0f - wa) : (1.0f - wa);
+  Quat4 qr{wa*a.r.w + wb*b.r.w, wa*a.r.x + wb*b.r.x, wa*a.r.y + wb*b.r.y, wa*a.r.z + wb*b.r.z};
+  Quat4 qd{wa*a.d.w + wb*b.d.w, wa*a.d.x + wb*b.d.x, wa*a.d.y + wb*b.d.y, wa*a.d.z + wb*b.d.z};
+  const float rlen = std::sqrt(qr.w*qr.w + qr.x*qr.x + qr.y*qr.y + qr.z*qr.z);
+  const float inv = 1.0f / std::max(1e-8f, rlen);
+  qr.w *= inv; qr.x *= inv; qr.y *= inv; qr.z *= inv;
+  qd.w *= inv; qd.x *= inv; qd.y *= inv; qd.z *= inv;
+  // Orthogonalize dual part so translation stays strictly rigid
+  const float rd = qr.w*qd.w + qr.x*qd.x + qr.y*qd.y + qr.z*qd.z;
+  qd.w -= qr.w * rd; qd.x -= qr.x * rd; qd.y -= qr.y * rd; qd.z -= qr.z * rd;
+  const V3 qv{qr.x, qr.y, qr.z};
+  const V3 dv{qd.x, qd.y, qd.z};
+  const V3 rot_p = p + cross3(qv, cross3(qv, p) + p * qr.w) * 2.0f;
+  const V3 trans = (dv * qr.w - qv * qd.w + cross3(qv, dv)) * 2.0f;
+  if (n_in && n_out) {
+    const V3 rn = (*n_in) + cross3(qv, cross3(qv, *n_in) + (*n_in) * qr.w) * 2.0f;
+    *n_out = norm3(rn);
+  }
+  return rot_p + trans;
 }
 
 struct SegDist {
@@ -633,6 +714,41 @@ bool fill_named_body_pose(
     out_euler_deg[17] = { 86.0f, 0.0f, 0.0f};
     return true;
   }
+  if (preset_name == "running" || preset_name == "running_stride" || preset_name == "stride") {
+    // Dynamic contralateral gait propulsion: right hip flexed forward, left hip extended back, counter-swinging arms!
+    out_root_rot_deg = {10.0f, -6.0f, 0.0f};
+    out_euler_deg[1]  = {6.0f,  -8.0f,  2.0f};
+    out_euler_deg[2]  = {6.0f, -12.0f,  2.0f};
+    out_euler_deg[3]  = {-8.0f,  8.0f,  0.0f};
+    out_euler_deg[4]  = {-4.0f,  6.0f,  0.0f};
+    out_euler_deg[8]  = {-48.0f, -10.0f,  10.0f};  // Left arm forward swing
+    out_euler_deg[9]  = { 38.0f,   8.0f, -12.0f};  // Right arm back swing
+    out_euler_deg[10] = {-86.0f,   0.0f,   0.0f};
+    out_euler_deg[11] = {-74.0f,   0.0f,   0.0f};
+    out_euler_deg[14] = { 24.0f,   0.0f,   4.0f};  // Left hip trailing extension
+    out_euler_deg[15] = {-56.0f,   0.0f,  -4.0f};  // Right hip leading flexion
+    out_euler_deg[16] = { 52.0f,   0.0f,   0.0f};  // Left knee drive
+    out_euler_deg[17] = { 62.0f,   0.0f,   0.0f};  // Right knee flexion
+    out_euler_deg[18] = { 26.0f,   0.0f,   0.0f};  // Left plantarflexion push-off
+    out_euler_deg[19] = {-12.0f,   0.0f,   0.0f};  // Right dorsiflexion swing
+    return true;
+  }
+  if (preset_name == "bicep_curl" || preset_name == "bicep_flex" || preset_name == "athletic_flex") {
+    // Classic double-biceps / concentric elbow flexion pose (tests deltoid, biceps, brachialis, forearm wrap!)
+    out_euler_deg[1]  = {-3.0f, 0.0f, 0.0f};
+    out_euler_deg[2]  = {-4.0f, 0.0f, 0.0f};
+    out_euler_deg[6]  = {0.0f, 0.0f,  8.0f};
+    out_euler_deg[7]  = {0.0f, 0.0f, -8.0f};
+    out_euler_deg[8]  = {-18.0f, -12.0f,  68.0f};  // Abducted shoulders
+    out_euler_deg[9]  = {-18.0f,  12.0f, -68.0f};
+    out_euler_deg[10] = {-104.0f, 0.0f,   0.0f};   // Deep elbow flexion
+    out_euler_deg[11] = {-104.0f, 0.0f,   0.0f};
+    out_euler_deg[14] = {-6.0f,  8.0f,  6.0f};
+    out_euler_deg[15] = {-6.0f, -8.0f, -6.0f};
+    out_euler_deg[16] = {10.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = {10.0f,  0.0f,  0.0f};
+    return true;
+  }
   return false;
 }
 
@@ -732,18 +848,17 @@ void apply_posed_kinematics_to_skeleton(
         } else if (wa <= 0.001f) {
           m = mat_for_joint(jb, p);
         } else {
-          // Smooth volume-preserving rigid blend across joint seam (eliminates deep-flexion tendon/skin tearing!)
+          // Volume-preserving Dual-Quaternion Skinning (Kavan et al. 2007): eliminates candy-wrapper
+          // pinch & bowstring collapse across 100+ deg elbow/knee/shoulder flexion!
           const Mat4 mb = mat_for_joint(jb, p);
-          const V3 pa = xform_pt(ma, p);
-          const V3 pb = xform_pt(mb, p);
-          const V3 wp = pa * wa + pb * (1.0f - wa);
+          V3 wn{};
+          const V3 n_in = has_n ? V3{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]} : V3{0.0f, 1.0f, 0.0f};
+          const V3 wp = dq_xform_pt_and_dir(ma, mb, wa, p, has_n ? &n_in : nullptr, has_n ? &wn : nullptr);
           part.positions[i * 3u + 0u] = wp.x;
           part.positions[i * 3u + 1u] = wp.y;
           part.positions[i * 3u + 2u] = wp.z;
           min_y = std::min(min_y, wp.y);
           if (has_n) {
-            const V3 n{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]};
-            const V3 wn = norm3(xform_dir(ma, n) * wa + xform_dir(mb, n) * (1.0f - wa));
             part.normals[i * 3u + 0u] = wn.x;
             part.normals[i * 3u + 1u] = wn.y;
             part.normals[i * 3u + 2u] = wn.z;
@@ -775,6 +890,18 @@ void apply_posed_kinematics_to_skeleton(
         part.positions[i] -= min_y;
       }
     }
+  }
+
+  // Systemic post-pose muscle-vs-bone cortical clearance pass: prevents ribs, clavicles, scapula,
+  // and limb shafts from ever poking through deformed muscle bellies across ANY dynamic pose!
+  bool has_muscles = false;
+  for (const auto& part : skel.parts) {
+    if (part.name.rfind("Muscles_", 0) == 0) { has_muscles = true; break; }
+  }
+  if (has_muscles) {
+    (void)anatomy::resolve_muscle_bone_penetrations(skel, 1.4f, 3);
+    (void)anatomy::resolve_muscle_muscle_contacts(skel, 0.4f, 2);
+    (void)anatomy::resolve_muscle_bone_penetrations(skel, 1.2f, 1);
   }
 }
 

@@ -314,11 +314,11 @@ int main() {
         for (int side = 0; side < 2; ++side) {
           const char* suf = (side == 0) ? "_L" : "_R";
           const auto& pr = (side == 0) ? vpose.left_grip_prim : vpose.right_grip_prim;
-          const auto& hd = (side == 0) ? vpose.hand_left : vpose.hand_right;
           float max_pen = 0.0f;
+          std::string max_pen_bone;
           float worst_digit_gap = 0.0f;
           for (int d = 1; d <= 5; ++d) {
-            const bool is_lev = (hd.grip == bs::physics::HandGripKind::HandlebarLeverPull && (d == 2 || d == 3));
+            const bool is_lev = pr.has_secondary;
             float best_d_mm = 999.0f;
             for (const char* pre : {"HandProxP", "HandMidP", "HandDistP"}) {
               const std::string bn = std::string(pre) + std::to_string(d) + suf;
@@ -327,15 +327,15 @@ int main() {
                 const size_t nv = pt.positions.size() / 3u;
                 for (size_t i = 0; i < nv; ++i) {
                   const float s_mm = prim_sdf_mm(pr, pt.positions[i*3u], pt.positions[i*3u+1u], pt.positions[i*3u+2u], is_lev);
-                  if (s_mm < 0.0f) max_pen = std::max(max_pen, -s_mm);
+                  if (s_mm < 0.0f && -s_mm > max_pen) { max_pen = -s_mm; max_pen_bone = bn; }
                   best_d_mm = std::min(best_d_mm, s_mm);
                 }
               }
             }
             worst_digit_gap = std::max(worst_digit_gap, best_d_mm);
           }
-          std::printf("[stage32_test] Grip contact %-12s %s: worst_pen=%.2f mm, worst_5digit_gap=%.2f mm\n",
-                      label, suf, max_pen, worst_digit_gap);
+          std::printf("[stage32_test] Grip contact %-12s %s: worst_pen=%.2f mm [%s], worst_5digit_gap=%.2f mm\n",
+                      label, suf, max_pen, max_pen_bone.c_str(), worst_digit_gap);
           BS_REQUIRE(max_pen < 0.8f);
           BS_REQUIRE(worst_digit_gap < 4.5f);
         }

@@ -283,9 +283,9 @@ V3 wrist_target_from_palm_grip(const V3& grip_center, const Basis3& basis, float
   //   Metacarpal palmar bone face sits at +13 mm along +c2; MCP3 joint center is 98 mm along -c1.
   //   Cylinder (wheel rim / bar / rally stick): center at distal palmar crease (88 mm along -c1),
   //     clearance = 15.5 mm + tube_r -> metacarpals kiss back of tube cleanly, ProxP wraps around front!
-  //   Sphere (gear knob): center tucked under palmar arch (72 mm along -c1) so palm cups top of knob!
-  const float distal_offset_m = is_sphere ? 0.070f : 0.083f;
-  const float palm_offset_m = 0.0148f + std::clamp(tube_r_m, 0.010f, 0.032f);
+  //   Sphere (gear knob): center tucked right under MCP palmar arch (92 mm along -c1) so all 4 fingers cup the ball!
+  const float distal_offset_m = is_sphere ? 0.092f : 0.083f;
+  const float palm_offset_m = (is_sphere ? 0.0128f : 0.0148f) + std::clamp(tube_r_m, 0.010f, 0.032f);
   return grip_center + basis.c1 * distal_offset_m - basis.c2 * palm_offset_m;
 }
 
@@ -903,16 +903,16 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
     const float hw = std::clamp(cockpit.handlebar_half_width_m, 0.22f, 0.44f);
     const V3 grip_in_l = stem + bar_l * (hw * 0.62f);
     const V3 grip_in_r = stem + bar_r * (hw * 0.62f);
-    const V3 cl_piv = grip_in_l + fwd_l * 0.020f - V3{0.0f, 0.005f, 0.0f};
-    const V3 cl_tip = grip_l + fwd_l * (0.039f - 0.015f * cl_p) + bar_l * 0.036f - V3{0.0f, 0.009f, 0.0f};
-    const V3 br_piv = grip_in_r + fwd_r * 0.020f - V3{0.0f, 0.005f, 0.0f};
-    const V3 br_tip = grip_r + fwd_r * (0.039f - 0.015f * br_p) + bar_r * 0.036f - V3{0.0f, 0.009f, 0.0f};
+    const V3 cl_piv = grip_in_l + fwd_l * 0.038f - V3{0.0f, 0.003f, 0.0f};
+    const V3 cl_tip = grip_l + fwd_l * (0.062f - 0.025f * cl_p) + bar_l * 0.006f - V3{0.0f, 0.004f, 0.0f};
+    const V3 br_piv = grip_in_r + fwd_r * 0.038f - V3{0.0f, 0.003f, 0.0f};
+    const V3 br_tip = grip_r + fwd_r * (0.062f - 0.025f * br_p) + bar_r * 0.006f - V3{0.0f, 0.004f, 0.0f};
 
     out.left_grip_prim  = {GripPrimitiveKind::Cylinder, {grip_l.x, grip_l.y, grip_l.z}, {bar_l.x, bar_l.y, bar_l.z},
-                           r_tube_l, 0.0f, cl_p > 0.12f,
+                           r_tube_l, 0.0f, true,
                            {cl_piv.x, cl_piv.y, cl_piv.z}, {cl_tip.x, cl_tip.y, cl_tip.z}, 0.0048f};
     out.right_grip_prim = {GripPrimitiveKind::Cylinder, {grip_r.x, grip_r.y, grip_r.z}, {bar_r.x, bar_r.y, bar_r.z},
-                           r_tube_r, 0.0f, br_p > 0.12f,
+                           r_tube_r, 0.0f, true,
                            {br_piv.x, br_piv.y, br_piv.z}, {br_tip.x, br_tip.y, br_tip.z}, 0.0048f};
 
     out.hand_left = (cl_p > 0.12f)
@@ -927,8 +927,8 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
 
     const float flat_bias = std::clamp((cockpit.wheel_tilt_deg - 32.0f) / 30.0f, 0.0f, 1.0f);
     flat_bias_global = flat_bias;
-    const float base_l = (cockpit.steering_kind == SteeringControlKind::ButterflyYoke) ? 0.0f : (10.0f - 14.0f * flat_bias);
-    const float base_r = (cockpit.steering_kind == SteeringControlKind::ButterflyYoke) ? 180.0f : (170.0f + 14.0f * flat_bias);
+    const float base_l = (cockpit.steering_kind == SteeringControlKind::ButterflyYoke) ? 0.0f : (10.0f + 26.0f * flat_bias);
+    const float base_r = (cockpit.steering_kind == SteeringControlKind::ButterflyYoke) ? 180.0f : (170.0f - 26.0f * flat_bias);
     float ang_l = base_l - steer_clamped;
     float ang_r = base_r - steer_clamped;
     float lift_l = 0.0f, lift_r = 0.0f;
@@ -964,8 +964,9 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
       const V3 r_out = w_right * std::cos(rad) + w_up * std::sin(rad);
       out_pt = hub + r_out * cockpit.wheel_radius_m - w_axis * lift_m;
       out_ax = norm3(cross3(w_axis, r_out) * sgn);
-      const float ax_w = 0.52f * flat_bias - 0.28f * (1.0f - flat_bias);
-      const V3 palm_dir = norm3(r_out * -0.90f + w_axis * ax_w);
+      const float ax_w = 0.72f * flat_bias - 0.28f * (1.0f - flat_bias);
+      const float r_w = -(0.90f - 0.18f * flat_bias);
+      const V3 palm_dir = norm3(r_out * r_w + w_axis * ax_w);
       out_b = build_hand_basis(sgn, out_ax, palm_dir);
     };
     wheel_grip(+1.0f, ang_l, lift_l, grip_l, axis_l, basis_l);
@@ -1125,9 +1126,9 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
     //   - Car / Rally / Formula: relaxed anatomical elbow posture behind-outside torso!
     const V3 pole_w = is_moto
                           ? V3{sgn * 0.28f, -0.72f, -0.64f}
-                          : V3{sgn * (0.64f + 0.14f * flat_bias_global),
-                               -0.62f + 0.48f * flat_bias_global,
-                               -0.46f - 0.10f * flat_bias_global};
+                          : V3{sgn * (0.64f - 0.30f * flat_bias_global),
+                               -0.62f + 0.08f * flat_bias_global,
+                               -0.46f - 0.22f * flat_bias_global};
     const V3 tgt_loc = inv_rigid_pt(mats[j_par], tgt_w);
     const V3 pole_loc = inv_rigid_dir(mats[j_par], pole_w);
     const auto ik = solve_two_bone_limb_local(p_sh, p_el, p_wr, tgt_loc, pole_loc, -1.0f, 8.0f, 140.0f);
@@ -1339,8 +1340,8 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
     };
     const V3 c1 = rot_m(rb.c1);
     const V3 c2 = rot_m(rb.c2);
-    const float d_dist = is_sph ? 0.070f : 0.083f;
-    return wr - c1 * d_dist + c2 * (0.0148f + std::clamp(tube_r, 0.010f, 0.032f));
+    const float d_dist = is_sph ? 0.092f : 0.083f;
+    return wr - c1 * d_dist + c2 * ((is_sph ? 0.0128f : 0.0148f) + std::clamp(tube_r, 0.010f, 0.032f));
   };
   out.left_hand_reach_err_mm  = len3(final_pron_wr_w[0] - target_l) * 1000.0f;
   out.right_hand_reach_err_mm = len3(final_pron_wr_w[1] - target_r) * 1000.0f;
@@ -1563,6 +1564,23 @@ void apply_drivesim_hand_articulation_to_skeleton(
     const HandArticulation20DOF& hd = (side == 0) ? pose.hand_left : pose.hand_right;
     const GripContactPrimitive& prim = (side == 0) ? pose.left_grip_prim : pose.right_grip_prim;
     const float pron_deg = (side == 0) ? pose.left_forearm_pronation_deg : pose.right_forearm_pronation_deg;
+    auto* mus_arm = by_name["Muscles_UpperLimb"];
+
+    struct FingerKinRec {
+      bool valid = false;
+      V3 p_mcp0{}, p_pip0{}, p_dip0{};
+      V3 splay_ax{}, curl_ax{};
+      float splay_r = 0.0f, mcp_r = 0.0f, pip_r = 0.0f, dip_r = 0.0f;
+      V3 p_pip_after_mcp{}, p_dip_after_pip{};
+    };
+    std::array<FingerKinRec, 4> frec{};
+    struct ThumbKinRec {
+      bool valid = false;
+      V3 p_cmc{}, p_tmcp0{}, p_tip0{};
+      V3 ax_abd{}, ax_opp{}, ax_tmcp{}, ax_tip{};
+      V3 p_tmcp_cur{}, p_tip_cur{};
+      float abd_r = 0.0f, opp_r = 0.0f, tmcp_r = 0.0f, tip_r = 0.0f;
+    } trec{};
 
     // 0. True Anatomical Kapandji Forearm Pronation:
     //    - `Ulna` stays 100% locked in Humerus trochlea (`mats[j_el]`).
@@ -1599,6 +1617,20 @@ void apply_drivesim_hand_articulation_to_skeleton(
           translate_mesh(&pt, delta_hand_w);
         }
       }
+      if (mus_arm && mus_arm->vertex_joint_id.size() == mus_arm->positions.size() / 3u) {
+        const size_t mnv = mus_arm->positions.size() / 3u;
+        const bool hl = (mus_arm->vertex_joint_id_b.size() == mnv && mus_arm->vertex_joint_w_a.size() == mnv);
+        for (size_t i = 0; i < mnv; ++i) {
+          float wh = 0.0f;
+          if (mus_arm->vertex_joint_id[i] == j_wr) wh += hl ? mus_arm->vertex_joint_w_a[i] : 1.0f;
+          if (hl && mus_arm->vertex_joint_id_b[i] == j_wr) wh += (1.0f - mus_arm->vertex_joint_w_a[i]);
+          if (wh > 0.01f) {
+            mus_arm->positions[i * 3u + 0u] += delta_hand_w.x * wh;
+            mus_arm->positions[i * 3u + 1u] += delta_hand_w.y * wh;
+            mus_arm->positions[i * 3u + 2u] += delta_hand_w.z * wh;
+          }
+        }
+      }
     }
 
     // Transform the TRUE CT anatomical hand basis `[r0, r1, r2]` by the posed wrist matrix!
@@ -1633,6 +1665,11 @@ void apply_drivesim_hand_articulation_to_skeleton(
       const V3 p_mcp = shared_joint_pivot(meta, prox);
       V3 p_pip = mid ? shared_joint_pivot(prox, mid) : extremal_end(prox, hy * -1.0f);
       V3 p_dip = (mid && dist) ? shared_joint_pivot(mid, dist) : p_pip;
+      frec[static_cast<size_t>(f)].valid = true;
+      frec[static_cast<size_t>(f)].p_mcp0 = p_mcp;
+      frec[static_cast<size_t>(f)].p_pip0 = p_pip;
+      frec[static_cast<size_t>(f)].p_dip0 = p_dip;
+      frec[static_cast<size_t>(f)].splay_ax = hz;
 
       // Keep fingers tight & cohesive around rims/bars/knobs (prevents pinky flaring off gear knobs!)
       const float max_splay = (prim.kind == GripPrimitiveKind::Sphere) ? 3.5f : 1.5f;
@@ -1645,6 +1682,8 @@ void apply_drivesim_hand_articulation_to_skeleton(
         p_dip = rotate_pt_axis(p_dip, p_mcp, hz, splay_r);
         cur_hx = norm3(rotate_vec_axis(cur_hx, hz, splay_r));
       }
+      frec[static_cast<size_t>(f)].splay_r = splay_r;
+      frec[static_cast<size_t>(f)].curl_ax = cur_hx;
 
       const bool lever_finger = (is_lever_pull && (f == 0 || f == 1));
       const bool extended_for_sec =
@@ -1660,15 +1699,20 @@ void apply_drivesim_hand_articulation_to_skeleton(
         for (auto* b : {prox, mid, dist}) rotate_mesh(b, p_mcp, cur_hx, mcp_r);
         p_pip = rotate_pt_axis(p_pip, p_mcp, cur_hx, mcp_r);
         p_dip = rotate_pt_axis(p_dip, p_mcp, cur_hx, mcp_r);
+        frec[static_cast<size_t>(f)].mcp_r = mcp_r;
+        frec[static_cast<size_t>(f)].p_pip_after_mcp = p_pip;
 
         if (mid) {
           const float pip_deg = solve_mesh_contact_curl_deg(mid, prim, p_pip, cur_hx, 0.0f, 94.0f, -10.0f, false, true, true);
           const float pip_r = -pip_deg * kDeg2Rad;
           for (auto* b : {mid, dist}) rotate_mesh(b, p_pip, cur_hx, pip_r);
           p_dip = rotate_pt_axis(p_dip, p_pip, cur_hx, pip_r);
+          frec[static_cast<size_t>(f)].pip_r = pip_r;
+          frec[static_cast<size_t>(f)].p_dip_after_pip = p_dip;
         }
         if (dist) {
           const float dip_deg = solve_mesh_contact_curl_deg(dist, prim, p_dip, cur_hx, 0.0f, 82.0f, -8.0f, false, true, true);
+          frec[static_cast<size_t>(f)].dip_r = -dip_deg * kDeg2Rad;
           rotate_mesh(dist, p_dip, cur_hx, -dip_deg * kDeg2Rad);
         }
       } else {
@@ -1682,20 +1726,38 @@ void apply_drivesim_hand_articulation_to_skeleton(
                                                 : (is_sphere ? (52.0f * grip_c) : (82.0f * grip_c));
         const bool closest_guard = !extended_for_sec;
 
-        const float mcp_deg = solve_mesh_contact_curl_deg(prox, prim, p_mcp, cur_hx, -4.0f, mcp_goal, -10.0f, true, false, closest_guard);
+        const bool use_sec = prim.has_secondary;
+        float mcp_deg = solve_mesh_contact_curl_deg(prox, prim, p_mcp, cur_hx, -4.0f, mcp_goal, -16.0f, true, use_sec, closest_guard);
+        if (prim.kind != GripPrimitiveKind::None && mid) {
+          while (mcp_deg > -16.0f &&
+                 prim_sdf(prim, rotate_pt_axis(p_pip, p_mcp, cur_hx, -mcp_deg * kDeg2Rad), use_sec) < 0.0055f) {
+            mcp_deg -= 2.0f;
+          }
+        }
         const float mcp_r = -mcp_deg * kDeg2Rad;
         for (auto* b : {prox, mid, dist}) rotate_mesh(b, p_mcp, cur_hx, mcp_r);
         p_pip = rotate_pt_axis(p_pip, p_mcp, cur_hx, mcp_r);
         p_dip = rotate_pt_axis(p_dip, p_mcp, cur_hx, mcp_r);
+        frec[static_cast<size_t>(f)].mcp_r = mcp_r;
+        frec[static_cast<size_t>(f)].p_pip_after_mcp = p_pip;
 
         if (mid) {
-          const float pip_deg = solve_mesh_contact_curl_deg(mid, prim, p_pip, cur_hx, 0.0f, pip_goal, -10.0f, false, false, closest_guard);
+          float pip_deg = solve_mesh_contact_curl_deg(mid, prim, p_pip, cur_hx, 0.0f, pip_goal, -24.0f, false, use_sec, closest_guard);
+          if (prim.kind != GripPrimitiveKind::None && dist) {
+            while (pip_deg > -24.0f &&
+                   prim_sdf(prim, rotate_pt_axis(p_dip, p_pip, cur_hx, -pip_deg * kDeg2Rad), use_sec) < 0.0068f) {
+              pip_deg -= 2.0f;
+            }
+          }
           const float pip_r = -pip_deg * kDeg2Rad;
           for (auto* b : {mid, dist}) rotate_mesh(b, p_pip, cur_hx, pip_r);
           p_dip = rotate_pt_axis(p_dip, p_pip, cur_hx, pip_r);
+          frec[static_cast<size_t>(f)].pip_r = pip_r;
+          frec[static_cast<size_t>(f)].p_dip_after_pip = p_dip;
         }
         if (dist) {
-          const float dip_deg = solve_mesh_contact_curl_deg(dist, prim, p_dip, cur_hx, 0.0f, dip_goal, -8.0f, false, false, closest_guard);
+          const float dip_deg = solve_mesh_contact_curl_deg(dist, prim, p_dip, cur_hx, 0.0f, dip_goal, -36.0f, false, use_sec, closest_guard);
+          frec[static_cast<size_t>(f)].dip_r = -dip_deg * kDeg2Rad;
           rotate_mesh(dist, p_dip, cur_hx, -dip_deg * kDeg2Rad);
         }
       }
@@ -1714,6 +1776,7 @@ void apply_drivesim_hand_articulation_to_skeleton(
       const V3 p_cmc  = extremal_end(t_meta, hy);
       V3 p_tmcp = shared_joint_pivot(t_meta, t_prox);
       V3 p_tip  = t_dist ? shared_joint_pivot(t_prox, t_dist) : extremal_end(t_prox, hy * -1.0f);
+      trec.valid = true; trec.p_cmc = p_cmc; trec.p_tmcp0 = p_tmcp; trec.p_tip0 = p_tip; trec.ax_abd = hx;
 
       float abd_deg = (prim.kind == GripPrimitiveKind::Sphere) ? 24.0f : 28.0f;
       if (prim.kind != GripPrimitiveKind::None) {
@@ -1781,6 +1844,8 @@ void apply_drivesim_hand_articulation_to_skeleton(
         }
       }
       const float tmcp_r = -tmcp_deg * kDeg2Rad;
+      trec.abd_r = abd_r; trec.opp_r = opp_r; trec.ax_opp = cmc_opp_ax;
+      trec.ax_tmcp = ax_tmcp; trec.p_tmcp_cur = p_tmcp; trec.tmcp_r = tmcp_r;
       for (auto* b : {t_prox, t_dist}) rotate_mesh(b, p_tmcp, ax_tmcp, tmcp_r);
       p_tip = rotate_pt_axis(p_tip, p_tmcp, ax_tmcp, tmcp_r);
 
@@ -1790,7 +1855,81 @@ void apply_drivesim_hand_articulation_to_skeleton(
         const float tip_goal = (prim.kind == GripPrimitiveKind::Sphere) ? (58.0f * grip_c) : (82.0f * grip_c);
         const float tip_back = -55.0f;
         const float tip_deg = solve_mesh_contact_curl_deg(t_dist, prim, p_tip, ax_tip, 0.0f, tip_goal, tip_back, false, false, true);
+        trec.ax_tip = ax_tip; trec.p_tip_cur = p_tip; trec.tip_r = -tip_deg * kDeg2Rad;
         rotate_mesh(t_dist, p_tip, ax_tip, -tip_deg * kDeg2Rad);
+      }
+    }
+
+    // 3. Articulate distal flexor/extensor finger tendons & hand intrinsics in `Muscles_UpperLimb`
+    //    so hand muscles curl cleanly WITH the posed digits around steering wheels, levers, and gear knobs!
+    if (mus_arm && mus_arm->vertex_joint_id.size() == mus_arm->positions.size() / 3u) {
+      const size_t mnv = mus_arm->positions.size() / 3u;
+      const bool has_n = (mus_arm->normals.size() == mnv * 3u);
+      const V3 dist_dir = hy * -1.0f;
+      for (size_t i = 0; i < mnv; ++i) {
+        if (mus_arm->vertex_joint_id[i] != j_wr &&
+            !(mus_arm->vertex_joint_id_b.size() == mnv && mus_arm->vertex_joint_id_b[i] == j_wr && mus_arm->vertex_joint_w_a[i] < 0.5f)) {
+          continue;
+        }
+        V3 p{mus_arm->positions[i * 3u], mus_arm->positions[i * 3u + 1u], mus_arm->positions[i * 3u + 2u]};
+        V3 n = has_n ? V3{mus_arm->normals[i * 3u], mus_arm->normals[i * 3u + 1u], mus_arm->normals[i * 3u + 2u]} : V3{0, 1, 0};
+
+        // Check thumb ray vs fingers 2..5 rays in pre-curl hand frame (generous lateral catch so splayed pinky/index tips curl too!)
+        int best_f = -1;
+        float best_lat = 0.036f;
+        for (int f = 0; f < 4; ++f) {
+          if (!frec[static_cast<size_t>(f)].valid) continue;
+          const auto& fr = frec[static_cast<size_t>(f)];
+          const float s_d = dot3(p - fr.p_mcp0, dist_dir);
+          if (s_d < -0.004f) continue;
+          const V3 lat_v = (p - fr.p_mcp0) - dist_dir * s_d;
+          const float ld = len3(lat_v);
+          if (ld < best_lat) { best_lat = ld; best_f = f; }
+        }
+        bool is_thumb_v = false;
+        if (trec.valid) {
+          const V3 t_ax = norm3(trec.p_tmcp0 - trec.p_cmc);
+          const float st = dot3(p - trec.p_cmc, t_ax);
+          if (st > 0.008f) {
+            const float lt = len3((p - trec.p_cmc) - t_ax * st);
+            if (lt < best_lat && lt < 0.020f) is_thumb_v = true;
+          }
+        }
+        if (is_thumb_v) {
+          const float st_m = dot3(p - trec.p_tmcp0, norm3(trec.p_tip0 - trec.p_tmcp0));
+          const float st_i = dot3(p - trec.p_tip0, norm3(trec.p_tip0 - trec.p_tmcp0));
+          p = rotate_pt_axis(p, trec.p_cmc, trec.ax_abd, trec.abd_r);
+          p = rotate_pt_axis(p, trec.p_cmc, trec.ax_opp, trec.opp_r);
+          if (st_m > 0.0f) p = rotate_pt_axis(p, trec.p_tmcp_cur, trec.ax_tmcp, trec.tmcp_r);
+          if (st_i > 0.0f) p = rotate_pt_axis(p, trec.p_tip_cur, trec.ax_tip, trec.tip_r);
+          mus_arm->positions[i * 3u] = p.x; mus_arm->positions[i * 3u + 1u] = p.y; mus_arm->positions[i * 3u + 2u] = p.z;
+        } else if (best_f >= 0) {
+          const auto& fr = frec[static_cast<size_t>(best_f)];
+          const float s_mcp = dot3(p - fr.p_mcp0, dist_dir);
+          const float s_pip = dot3(p - fr.p_pip0, dist_dir);
+          const float s_dip = dot3(p - fr.p_dip0, dist_dir);
+          const float w_mcp = std::clamp((s_mcp + 0.004f) / 0.012f, 0.0f, 1.0f);
+          const float w_pip = std::clamp((s_pip + 0.003f) / 0.010f, 0.0f, 1.0f);
+          const float w_dip = std::clamp((s_dip + 0.002f) / 0.008f, 0.0f, 1.0f);
+          if (std::fabs(fr.splay_r) > 1e-4f) {
+            p = rotate_pt_axis(p, fr.p_mcp0, fr.splay_ax, fr.splay_r * w_mcp);
+          }
+          p = rotate_pt_axis(p, fr.p_mcp0, fr.curl_ax, fr.mcp_r * w_mcp);
+          n = rotate_vec_axis(n, fr.curl_ax, fr.mcp_r * w_mcp);
+          if (w_pip > 0.0f) {
+            p = rotate_pt_axis(p, fr.p_pip_after_mcp, fr.curl_ax, fr.pip_r * w_pip);
+            n = rotate_vec_axis(n, fr.curl_ax, fr.pip_r * w_pip);
+          }
+          if (w_dip > 0.0f) {
+            p = rotate_pt_axis(p, fr.p_dip_after_pip, fr.curl_ax, fr.dip_r * w_dip);
+            n = rotate_vec_axis(n, fr.curl_ax, fr.dip_r * w_dip);
+          }
+          mus_arm->positions[i * 3u] = p.x; mus_arm->positions[i * 3u + 1u] = p.y; mus_arm->positions[i * 3u + 2u] = p.z;
+          if (has_n) {
+            n = norm3(n);
+            mus_arm->normals[i * 3u] = n.x; mus_arm->normals[i * 3u + 1u] = n.y; mus_arm->normals[i * 3u + 2u] = n.z;
+          }
+        }
       }
     }
   }
@@ -1845,13 +1984,13 @@ anatomy::ProceduralBoneMesh build_drivesim_cockpit_props_mesh(
     const V3 fwd_r = norm3(cross3(V3{0.0f, 1.0f, 0.0f}, bar_r));
     const float cl_pull = std::clamp(inputs.clutch_01, 0.0f, 1.0f);
     const float br_pull = std::clamp(inputs.brake_01, 0.0f, 1.0f);
-    const V3 cl_piv = grip_in_l + fwd_l * 0.020f - V3{0.0f, 0.005f, 0.0f};
-    const V3 cl_tip = grip_l + fwd_l * (0.039f - 0.015f * cl_pull) + bar_l * 0.036f - V3{0.0f, 0.009f, 0.0f};
+    const V3 cl_piv = grip_in_l + fwd_l * 0.038f - V3{0.0f, 0.003f, 0.0f};
+    const V3 cl_tip = grip_l + fwd_l * (0.062f - 0.025f * cl_pull) + bar_l * 0.006f - V3{0.0f, 0.004f, 0.0f};
     append_tube_prop(m, cl_piv, cl_tip, 0.0050f, 0.0042f, anatomy::BoneMaterialKind::CobaltChromeAlloy, 10);
     append_sphere_prop(m, cl_tip, 0.0065f, anatomy::BoneMaterialKind::CobaltChromeAlloy);
 
-    const V3 br_piv = grip_in_r + fwd_r * 0.020f - V3{0.0f, 0.005f, 0.0f};
-    const V3 br_tip = grip_r + fwd_r * (0.039f - 0.015f * br_pull) + bar_r * 0.036f - V3{0.0f, 0.009f, 0.0f};
+    const V3 br_piv = grip_in_r + fwd_r * 0.038f - V3{0.0f, 0.003f, 0.0f};
+    const V3 br_tip = grip_r + fwd_r * (0.062f - 0.025f * br_pull) + bar_r * 0.006f - V3{0.0f, 0.004f, 0.0f};
     append_tube_prop(m, br_piv, br_tip, 0.0050f, 0.0042f, anatomy::BoneMaterialKind::CobaltChromeAlloy, 10);
     append_sphere_prop(m, br_tip, 0.0065f, anatomy::BoneMaterialKind::CobaltChromeAlloy);
   } else {

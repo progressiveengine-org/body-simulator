@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "anatomy/muscle_system.h"
+#include "anatomy/myology_atlas.h"
 #include "anatomy/skeleton_rig.h"
 
 #include <algorithm>
@@ -550,6 +551,97 @@ std::string to_lower_ascii(std::string_view s) {
   return o;
 }
 
+/// Builds a smooth, closed, watertight 2D anatomical curved sheet muscle or aponeurosis
+/// from a `(nu x nv)` grid of live bone-anchored 3D points (`pts[iu * nv + iv]`) and outward
+/// normals (`nrms[iu * nv + iv]`), with per-grid thickness `thick_m(iu, iv)` and feathered MTJ.
+/// Eliminates boxy/sausage artifacts on broad sheets (Latissimus dorsi, Thoracolumbar fascia,
+/// Rectus abdominis, Occipitofrontalis + Galea, Temporalis, Masseter, Orbicularis, Patellar tendon).
+void append_curved_sheet(
+    ProceduralBoneMesh& dst,
+    int nu, int nv,
+    const std::vector<Vec3>& pts,
+    const std::vector<Vec3>& nrms,
+    const std::vector<float>& thick_m,
+    const std::vector<uint8_t>& mat_ids,
+    const std::vector<uint8_t>& jids,
+    float inner_frac = 0.25f,
+    const std::vector<uint8_t>* jids_b = nullptr,
+    const std::vector<float>* weights_a = nullptr) {
+  if (nu < 2 || nv < 2 || pts.size() != static_cast<size_t>(nu * nv)) return;
+  const uint32_t top_base = static_cast<uint32_t>(dst.positions.size() / 3u);
+  const size_t ngrid = static_cast<size_t>(nu * nv);
+  const uint32_t bot_base = top_base + static_cast<uint32_t>(ngrid);
+  const size_t idx_begin = dst.indices.size();
+  const bool has_lbs2 = (jids_b && weights_a && jids_b->size() == ngrid && weights_a->size() == ngrid);
+
+  Vec3 ctr{};
+  for (const auto& p : pts) ctr = ctr + p;
+  ctr = ctr * (1.0f / static_cast<float>(ngrid));
+
+  // Emit front (outer) and back (deep bone-hugging) sheet surfaces with tapered feathered borders
+  for (int layer = 0; layer < 2; ++layer) {
+    const bool is_top = (layer == 0);
+    for (int iu = 0; iu < nu; ++iu) {
+      const float fu = static_cast<float>(iu) / static_cast<float>(nu - 1);
+      const float eu = std::sin(kPi * fu);
+      for (int iv = 0; iv < nv; ++iv) {
+        const float fv = static_cast<float>(iv) / static_cast<float>(nv - 1);
+        const float ev = std::sin(kPi * fv);
+        const float edge_env = std::sqrt(std::clamp(eu * ev, 0.0f, 1.0f));
+        const size_t k = static_cast<size_t>(iu * nv + iv);
+        const float ht = std::max(0.0005f, thick_m[k] * (0.18f + 0.82f * edge_env));
+        const float off = is_top ? ht : (-ht * inner_frac);
+        const Vec3 vp = pts[k] + nrms[k] * off;
+        dst.positions.push_back(vp.x);
+        dst.positions.push_back(vp.y);
+        dst.positions.push_back(vp.z);
+        const float ao_v = is_top ? (0.80f + 0.16f * edge_env) : 0.68f;
+        dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(ao_v * 255.0f, 150.0f, 250.0f)));
+        dst.vertex_joint_id.push_back(jids[k]);
+        dst.vertex_joint_id_b.push_back(has_lbs2 ? (*jids_b)[k] : jids[k]);
+        dst.vertex_joint_w_a.push_back(has_lbs2 ? (*weights_a)[k] : 1.0f);
+        dst.vertex_material.push_back(mat_ids[k]);
+      }
+    }
+  }
+
+  auto vid = [nv](uint32_t base, int iu, int iv) -> uint32_t {
+    return base + static_cast<uint32_t>(iu * nv + iv);
+  };
+  for (int iu = 0; iu + 1 < nu; ++iu) {
+    for (int iv = 0; iv + 1 < nv; ++iv) {
+      // Top surface
+      const uint32_t a = vid(top_base, iu, iv);
+      const uint32_t b = vid(top_base, iu + 1, iv);
+      const uint32_t c = vid(top_base, iu + 1, iv + 1);
+      const uint32_t d = vid(top_base, iu, iv + 1);
+      dst.indices.push_back(a); dst.indices.push_back(b); dst.indices.push_back(c);
+      dst.indices.push_back(a); dst.indices.push_back(c); dst.indices.push_back(d);
+      // Bottom surface (reversed winding)
+      const uint32_t ba = vid(bot_base, iu, iv);
+      const uint32_t bb = vid(bot_base, iu + 1, iv);
+      const uint32_t bc = vid(bot_base, iu + 1, iv + 1);
+      const uint32_t bd = vid(bot_base, iu, iv + 1);
+      dst.indices.push_back(ba); dst.indices.push_back(bc); dst.indices.push_back(bb);
+      dst.indices.push_back(ba); dst.indices.push_back(bd); dst.indices.push_back(bc);
+    }
+  }
+  // Stitch all 4 boundary skirts so the sheet is 100% closed & manifold
+  auto stitch = [&](uint32_t t0, uint32_t t1, uint32_t b0, uint32_t b1) {
+    dst.indices.push_back(t0); dst.indices.push_back(b0); dst.indices.push_back(b1);
+    dst.indices.push_back(t0); dst.indices.push_back(b1); dst.indices.push_back(t1);
+  };
+  for (int iu = 0; iu + 1 < nu; ++iu) {
+    stitch(vid(top_base, iu, 0), vid(top_base, iu + 1, 0), vid(bot_base, iu, 0), vid(bot_base, iu + 1, 0));
+    stitch(vid(top_base, iu + 1, nv - 1), vid(top_base, iu, nv - 1), vid(bot_base, iu + 1, nv - 1), vid(bot_base, iu, nv - 1));
+  }
+  for (int iv = 0; iv + 1 < nv; ++iv) {
+    stitch(vid(top_base, 0, iv + 1), vid(top_base, 0, iv), vid(bot_base, 0, iv + 1), vid(bot_base, 0, iv));
+    stitch(vid(top_base, nu - 1, iv), vid(top_base, nu - 1, iv + 1), vid(bot_base, nu - 1, iv), vid(bot_base, nu - 1, iv + 1));
+  }
+  ensure_positive_signed_volume(dst, idx_begin, ctr);
+}
+
 }  // namespace
 
 float evaluate_hill_muscle_force_n(
@@ -819,6 +911,645 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
   };
 
   auto side_out = [](float s, Vec3 v) -> Vec3 { return {v.x * s, v.y, v.z}; };
+
+  // =================================================================================================
+  // CLINICAL MRI MYOLOGY ATLAS PATH (`BMYO0001` — BodyParts3D 4.0 CC-BY-4.0 registered onto
+  // 102-adult OpenSkeleton CT SSM + sculpted anatomical sheets for Facial, Latissimus, Rectus & Patella!)
+  // =================================================================================================
+  if (const auto* atlas = MyologyAtlas::global(); atlas && atlas->is_loaded()) {
+    const float w_sex = is_male ? 1.0f : 0.0f;
+    const float w_age = std::clamp((age_y - atlas->ref_age_young) /
+                                       std::max(1.0f, atlas->ref_age_old - atlas->ref_age_young),
+                                   0.0f, 1.0f);
+    // Live CT stature scaling: BMYO0001 vertices are registered directly onto floor-grounded
+    // OpenSkeleton CT targets (F23=1.74m, M25=1.78m, F85=1.74m, floor_y=0.0m), so scaling by
+    // `genome.height_m / ref_h` yields exact 1.0000 alignment on all reference adults!
+    const float ref_h = atlas->ref_female_height_m +
+                        (atlas->ref_male_height_m - atlas->ref_female_height_m) * w_sex;
+    const float st_scale = std::clamp(static_cast<float>(genome.height_m) / std::max(1.20f, ref_h), 0.78f, 1.28f);
+    const float floor_y = 0.0f;
+
+    // 5 canonical regional meshes (strict morph=1 fixed topology!)
+    struct RegDef { MuscleRegionMask mask; const char* fma; const char* name; };
+    const std::array<RegDef, 5> rdefs{{
+        {MuscleRegionMask::HeadNeck,  "FMA:71287", "Muscles_HeadNeck"},
+        {MuscleRegionMask::TrunkCore, "FMA:71288", "Muscles_TrunkCore"},
+        {MuscleRegionMask::UpperLimb, "FMA:71294", "Muscles_UpperLimb"},
+        {MuscleRegionMask::HipThigh,  "FMA:71299", "Muscles_HipThigh"},
+        {MuscleRegionMask::LowerLeg,  "FMA:71300", "Muscles_LowerLeg"},
+    }};
+    std::array<ProceduralBoneMesh, 5> rmeshes;
+    for (size_t r = 0; r < 5u; ++r) {
+      rmeshes[r] = make_region_mesh(rdefs[r].fma, rdefs[r].name);
+    }
+
+    auto resolve_atlas_activation = [&](const std::string& nm_l, MuscleRegionMask reg, bool is_apo) -> std::pair<float, float> {
+      if (is_apo) return {0.0f, 0.0f};
+      float act = 0.06f;
+      float fat = 0.0f;
+      switch (opts.preset) {
+        case MuscleActivationPreset::Relaxed: act = 0.06f; break;
+        case MuscleActivationPreset::BicepCurlFlex:
+          if (nm_l.find("biceps brachii") != std::string::npos || nm_l.find("brachialis") != std::string::npos ||
+              nm_l.find("brachioradialis") != std::string::npos || nm_l.find("flexor") != std::string::npos) {
+            act = 0.94f;
+          } else if (nm_l.find("deltoid") != std::string::npos || nm_l.find("pectoralis") != std::string::npos) {
+            act = 0.34f;
+          } else {
+            act = 0.08f;
+          }
+          break;
+        case MuscleActivationPreset::JawClenchBite:
+          if (nm_l.find("masseter") != std::string::npos || nm_l.find("temporalis") != std::string::npos) act = 0.96f;
+          else if (reg == MuscleRegionMask::HeadNeck) act = 0.28f;
+          else act = 0.06f;
+          break;
+        case MuscleActivationPreset::AthleticFullFlex: act = 0.88f; break;
+        case MuscleActivationPreset::RunningStride:
+          if (reg == MuscleRegionMask::HipThigh || reg == MuscleRegionMask::LowerLeg) act = 0.84f;
+          else if (reg == MuscleRegionMask::TrunkCore) act = 0.42f;
+          else act = 0.25f;
+          break;
+        case MuscleActivationPreset::FatiguedStrain: act = 0.72f; fat = 0.68f; break;
+      }
+      if (opts.global_activation_override >= 0.0f) act = std::clamp(opts.global_activation_override, 0.0f, 1.0f);
+      if (opts.global_fatigue_override >= 0.0f) fat = std::clamp(opts.global_fatigue_override, 0.0f, 1.0f);
+      return {act, fat};
+    };
+
+    const float smmi_bulge_k = (smmi_rad_scale - 1.0f) * 0.95f;
+    for (const auto& s : atlas->structures()) {
+      const size_t rid = std::min<size_t>(s.region_id, 4u);
+      if (!has_muscle_region(opts.regions, rdefs[rid].mask)) continue;
+      const bool is_apo = (s.is_aponeurosis != 0u);
+      if (is_apo && !opts.include_fasciae) continue;
+
+      const std::string nl = to_lower_ascii(s.name);
+      const auto [act, fat] = resolve_atlas_activation(nl, rdefs[rid].mask, is_apo);
+      const float l_eff = is_apo ? 1.0f : std::clamp(opts.strain_probe_l_norm - 0.22f * act, 0.62f, 1.55f);
+      const float bulge = is_apo ? 1.0f : std::clamp(1.0f / std::sqrt(std::max(0.55f, l_eff)), 0.86f, 1.26f);
+      const float bulge_k = is_apo ? 0.0f : std::clamp(smmi_bulge_k + (bulge - 1.0f) * 1.15f, -0.55f, 1.30f);
+
+      auto& dst = rmeshes[rid];
+      const uint32_t vbase = static_cast<uint32_t>(dst.positions.size() / 3u);
+      const size_t nv = static_cast<size_t>(s.num_verts);
+      dst.positions.reserve(dst.positions.size() + nv * 3u);
+      dst.vertex_ao.reserve(dst.vertex_ao.size() + nv);
+      dst.vertex_joint_id.reserve(dst.vertex_joint_id.size() + nv);
+      dst.vertex_joint_id_b.reserve(dst.vertex_joint_id_b.size() + nv);
+      dst.vertex_joint_w_a.reserve(dst.vertex_joint_w_a.size() + nv);
+      dst.vertex_material.reserve(dst.vertex_material.size() + nv);
+
+      const float sm = w_sex * s.scale_male;
+      const float sa = w_age * s.scale_age;
+      const float sb = bulge_k * s.scale_bulge;
+      const bool fatigued = (!is_apo && fat >= 0.55f);
+
+      const bool has_v2_lbs = (s.joint_id_b.size() == nv && s.joint_w_a.size() == nv);
+      for (size_t i = 0; i < nv; ++i) {
+        const float px = (s.pos_female[i * 3u + 0u] + sm * static_cast<float>(s.d_male[i * 3u + 0u]) +
+                          sa * static_cast<float>(s.d_age[i * 3u + 0u]) + sb * static_cast<float>(s.d_bulge[i * 3u + 0u])) * st_scale;
+        const float py = (s.pos_female[i * 3u + 1u] + sm * static_cast<float>(s.d_male[i * 3u + 1u]) +
+                          sa * static_cast<float>(s.d_age[i * 3u + 1u]) + sb * static_cast<float>(s.d_bulge[i * 3u + 1u])) * st_scale + floor_y;
+        const float pz = (s.pos_female[i * 3u + 2u] + sm * static_cast<float>(s.d_male[i * 3u + 2u]) +
+                          sa * static_cast<float>(s.d_age[i * 3u + 2u]) + sb * static_cast<float>(s.d_bulge[i * 3u + 2u])) * st_scale;
+        dst.positions.push_back(px);
+        dst.positions.push_back(py);
+        dst.positions.push_back(pz);
+        dst.vertex_ao.push_back(s.ao[i]);
+        dst.vertex_joint_id.push_back(s.joint_id[i]);
+        dst.vertex_joint_id_b.push_back(has_v2_lbs ? s.joint_id_b[i] : s.joint_id[i]);
+        dst.vertex_joint_w_a.push_back(has_v2_lbs ? (static_cast<float>(s.joint_w_a[i]) / 255.0f) : 1.0f);
+        uint8_t vm = s.mat_id[i];
+        if (fatigued && vm >= 50u && vm < 74u) {
+          vm = static_cast<uint8_t>(BoneMaterialKind::FatiguedStrainedMuscle);
+        }
+        dst.vertex_material.push_back(vm);
+      }
+      dst.indices.reserve(dst.indices.size() + s.indices.size());
+      for (uint32_t idx : s.indices) dst.indices.push_back(vbase + idx);
+
+      // Populate full Hill 3-element MTU & Xia-Frey-Law diagnostics for every clinical MRI muscle
+      MuscleMechanicalState st{};
+      st.name = s.name;
+      st.ta2_code = s.fma_id;
+      st.latin_name = s.name;
+      st.region = rdefs[rid].mask;
+      st.primary_material = is_apo ? BoneMaterialKind::DeepFasciaAponeurosis
+                                   : (fatigued ? BoneMaterialKind::FatiguedStrainedMuscle : BoneMaterialKind::SkeletalMuscleBelly);
+      st.is_aponeurosis = is_apo;
+      st.rest_mtu_length_mm = s.rest_length_mm * st_scale;
+      st.optimal_fiber_length_mm = std::max(12.0f, st.rest_mtu_length_mm * 0.52f);
+      st.tendon_slack_length_mm = std::max(6.0f, st.rest_mtu_length_mm * 0.48f);
+      st.pennation_angle_deg = 12.0f;
+      st.pcsa_cm2 = s.pcsa_cm2_f * smmi_area_ratio * sarcopenia_csa * (is_male ? 1.18f : 1.00f) * (st_scale * st_scale);
+      st.slow_twitch_fraction = (rid == 1u || rid == 4u) ? 0.62f : 0.48f;
+      st.max_isometric_force_n = st.pcsa_cm2 * specific_tension_ncm2;
+      st.activation = act;
+      st.norm_fiber_length = opts.strain_probe_l_norm;
+      st.norm_fiber_velocity = opts.velocity_probe_norm;
+      st.compartment_fatigued = fat;
+      st.compartment_active = std::min(act, 1.0f - fat);
+      st.compartment_resting = std::max(0.0f, 1.0f - st.compartment_fatigued - st.compartment_active);
+      st.belly_bulge_ratio = bulge;
+      const float vol_cm3 = is_apo ? 0.0f : (s.volume_cm3_f * smmi_area_ratio * sarcopenia_csa * (is_male ? 1.24f : 1.00f) * (st_scale * st_scale * st_scale));
+      st.belly_mass_kg = std::max(0.015f, vol_cm3 * 0.00106f);
+      st.jiggle_stiffness_npm = 260.0f + 16.0f * st.pcsa_cm2;
+      st.total_tendon_force_n = evaluate_hill_muscle_force_n(
+          st, st.norm_fiber_length, st.norm_fiber_velocity, st.activation, ecm_col1,
+          &st.active_force_n, &st.passive_force_n);
+      res.total_muscle_volume_cm3 += vol_cm3;
+      ++res.total_muscles_built;
+      if (is_apo) ++res.aponeurosis_count;
+      else ++res.active_muscle_count;
+      res.states.push_back(std::move(st));
+    }
+
+    // Helper: register a sculpted curved-sheet complement for the 4 groups omitted in BP3D 4.0
+    auto record_sheet_state = [&](const std::string& name, const char* ta2, const char* latin,
+                                  MuscleRegionMask reg, bool is_apo, float rest_mm, float base_pcsa_cm2, float pen_deg) {
+      const auto [act, fat] = resolve_preset_activation(name, reg, is_apo);
+      const float l_eff = is_apo ? 1.0f : std::clamp(opts.strain_probe_l_norm - 0.22f * act, 0.62f, 1.55f);
+      const float bulge = is_apo ? 1.0f : std::clamp(1.0f / std::sqrt(std::max(0.55f, l_eff)), 0.86f, 1.26f);
+      MuscleMechanicalState st{};
+      st.name = name; st.ta2_code = ta2; st.latin_name = latin; st.region = reg;
+      st.is_aponeurosis = is_apo;
+      st.primary_material = is_apo ? BoneMaterialKind::DeepFasciaAponeurosis
+                                   : ((fat >= 0.55f) ? BoneMaterialKind::FatiguedStrainedMuscle : BoneMaterialKind::SkeletalMuscleBelly);
+      st.rest_mtu_length_mm = rest_mm;
+      st.optimal_fiber_length_mm = std::max(14.0f, rest_mm * 0.55f);
+      st.tendon_slack_length_mm = std::max(6.0f, rest_mm * 0.45f);
+      st.pennation_angle_deg = pen_deg;
+      st.pcsa_cm2 = base_pcsa_cm2 * smmi_area_ratio * sarcopenia_csa * (is_male ? 1.18f : 0.96f) * (st_scale * st_scale);
+      st.max_isometric_force_n = st.pcsa_cm2 * specific_tension_ncm2;
+      st.activation = act; st.norm_fiber_length = opts.strain_probe_l_norm; st.norm_fiber_velocity = opts.velocity_probe_norm;
+      st.compartment_fatigued = fat; st.compartment_active = std::min(act, 1.0f - fat);
+      st.compartment_resting = std::max(0.0f, 1.0f - fat - st.compartment_active);
+      st.belly_bulge_ratio = bulge;
+      const float vol_cm3 = is_apo ? 0.0f : (st.pcsa_cm2 * st.optimal_fiber_length_mm * 0.1f);
+      st.belly_mass_kg = std::max(0.02f, vol_cm3 * 0.00106f);
+      st.jiggle_stiffness_npm = 260.0f + 16.0f * st.pcsa_cm2;
+      st.total_tendon_force_n = evaluate_hill_muscle_force_n(
+          st, st.norm_fiber_length, st.norm_fiber_velocity, st.activation, ecm_col1,
+          &st.active_force_n, &st.passive_force_n);
+      if (name.find("Masseter") != std::string::npos || name.find("Temporalis") != std::string::npos) {
+        res.bilateral_jaw_bite_force_n += st.total_tendon_force_n * 0.62f;
+      }
+      res.total_muscle_volume_cm3 += vol_cm3;
+      ++res.total_muscles_built;
+      if (is_apo) ++res.aponeurosis_count;
+      else ++res.active_muscle_count;
+      res.states.push_back(std::move(st));
+    };
+
+    // COMPLEMENT 1 (HeadNeck): Sculpted bone-hugging Cranial Cap (Occipitofrontalis + Galea),
+    // Broad Fan Temporalis, Quadrilateral Masseter, Orbicularis Oculi & Oris, Zygomaticus!
+    if (has_muscle_region(opts.regions, MuscleRegionMask::HeadNeck)) {
+      auto& hm = rmeshes[0];
+      const BoneIndex* hd = get_b("Head");
+      const BoneIndex* jaw = get_b("Jaw");
+      const uint8_t j_cr = static_cast<uint8_t>(RigJointId::Cranium);
+      const uint8_t j_jaw = static_cast<uint8_t>(RigJointId::Mandible);
+      if (hd) {
+        // 1a. Continuous Occipitofrontalis + Galea Aponeurotica cranial cap (full brow -> parietal vault -> occiput!)
+        if (opts.include_fasciae) {
+          constexpr int kU = 18, kV = 15;
+          std::vector<Vec3> g_p(kU * kV), g_n(kU * kV);
+          std::vector<float> g_t(kU * kV, 0.0022f);
+          std::vector<uint8_t> g_m(kU * kV, 50u), g_j(kU * kV, j_cr);
+          for (int iu = 0; iu < kU; ++iu) {
+            const float fu = static_cast<float>(iu) / static_cast<float>(kU - 1);  // 0=Supraorbital brow .. 1=Occiput
+            const float ang_ap = (0.08f + 0.83f * fu) * kPi;
+            for (int iv = 0; iv < kV; ++iv) {
+              const float fv = static_cast<float>(iv) / static_cast<float>(kV - 1);  // 0=Right .. 1=Left
+              const float lat = (fv - 0.5f) * 2.0f;  // [-1..+1]
+              const float lat_w = (fu < 0.35f) ? 0.88f : (0.78f * (0.80f + 0.20f * std::sin(kPi * fu)));
+              const Vec3 dir = normalize({lat * lat_w, std::sin(ang_ap), std::cos(ang_ap)});
+              const Vec3 target = hd->center + Vec3{dir.x * hd->span.x * 0.56f,
+                                                    dir.y * hd->span.y * 0.58f,
+                                                    dir.z * hd->span.z * 0.58f};
+              const AnchorPoint ap = project_world_to_bone(hd, target, dir, -2.0f);
+              const size_t k = static_cast<size_t>(iu * kV + iv);
+              g_p[k] = ap.valid ? ap.pos : target;
+              g_n[k] = ap.valid ? normalize(lerp3(ap.normal, dir, 0.45f)) : dir;
+              // Frontalis (fu < 0.26) & Occipitalis (fu > 0.78) = crimson belly; crown = pearly Galea!
+              if (fu > 0.28f && fu < 0.76f) {
+                g_m[k] = static_cast<uint8_t>(BoneMaterialKind::DeepFasciaAponeurosis);
+                g_t[k] = 0.0016f;
+              } else {
+                const float trans = (fu <= 0.28f) ? std::clamp((fu - 0.18f) / 0.10f, 0.0f, 1.0f)
+                                                  : std::clamp((0.84f - fu) / 0.08f, 0.0f, 1.0f);
+                g_m[k] = static_cast<uint8_t>(50 + static_cast<int>(std::lround(trans * 46.0f)));
+                g_t[k] = 0.0022f * global_rad_scale;
+              }
+            }
+          }
+          append_curved_sheet(hm, kU, kV, g_p, g_n, g_t, g_m, g_j, 0.10f);
+          record_sheet_state("OccipitofrontalisGalea", "TA2:2053", "Musculus occipitofrontalis & Galea aponeurotica",
+                             MuscleRegionMask::HeadNeck, true, 240.0f, 4.2f, 0.0f);
+        }
+
+        // 1a2. Paper-thin, symmetric Orbicularis Oris lip sphincter sheet wrapping cleanly around dental arch!
+        if (jaw) {
+          const AnchorPoint u_lip = resolve_bone_anchor(hd, 0.50f, 0.14f, 0.94f, {0.0f, -0.04f, 1.0f}, -2.4f);
+          const AnchorPoint l_lip = resolve_bone_anchor(jaw, 0.50f, 0.66f, 0.94f, {0.0f, 0.04f, 1.0f}, -2.4f);
+          const Vec3 mouth_c{0.0f, 0.45f * u_lip.pos.y + 0.55f * l_lip.pos.y - 0.002f,
+                             std::max(u_lip.pos.z, l_lip.pos.z) + 0.0055f};
+          constexpr int kSeg = 25, kRad = 4;
+          std::vector<Vec3> lp(kSeg * kRad), ln(kSeg * kRad);
+          std::vector<float> lt(kSeg * kRad, 0.0012f * global_rad_scale);
+          std::vector<uint8_t> lm(kSeg * kRad, 52u), lj(kSeg * kRad, j_cr), lj_b(kSeg * kRad, j_jaw);
+          std::vector<float> lw_a(kSeg * kRad, 0.5f);
+          for (int iu = 0; iu < kSeg; ++iu) {
+            const float th = (iu == kSeg - 1) ? 0.0f : (2.0f * kPi * static_cast<float>(iu) / static_cast<float>(kSeg - 1));
+            const float cth = std::cos(th), sth = std::sin(th);
+            for (int iv = 0; iv < kRad; ++iv) {
+              const float fr = static_cast<float>(iv) / static_cast<float>(kRad - 1);
+              const float rx = (0.015f + 0.014f * fr) * h_scale;
+              const float ry = (0.0032f + 0.0125f * fr) * h_scale;
+              const float dx = cth * rx;
+              const float dy = sth * ry;
+              const float u_arch = dx / std::max(0.010f, 0.030f * h_scale);
+              // Cylindrical dental-arch wrap: corners curve smoothly over canines/premolars!
+              const float wrap_z = -0.022f * (u_arch * u_arch) * h_scale - 0.0030f * fr * (sth * sth);
+              const size_t k = static_cast<size_t>(iu * kRad + iv);
+              lp[k] = mouth_c + Vec3{dx, dy, wrap_z};
+              ln[k] = normalize({u_arch * 0.65f, dy * 6.0f, 1.0f});
+              lt[k] = (0.0007f + 0.0010f * std::sin(kPi * fr)) * global_rad_scale;
+              lw_a[k] = std::clamp(0.5f + 0.5f * sth, 0.0f, 1.0f);
+            }
+          }
+          append_curved_sheet(hm, kSeg, kRad, lp, ln, lt, lm, lj, 0.15f, &lj_b, &lw_a);
+          record_sheet_state("OrbicularisOris", "TA2:2084", "Musculus orbicularis oris",
+                             MuscleRegionMask::HeadNeck, false, 64.0f, 1.8f, 0.0f);
+        }
+
+        // 1b. Bilateral Broad Fan Temporalis, Quadrilateral Masseter, Orbicularis Oculi, Zygomaticus Major
+        for (int si = 0; si < 2; ++si) {
+          const float s = (si == 0) ? 1.0f : -1.0f;
+          const char* suf = (si == 0) ? "_L" : "_R";
+
+          if (jaw) {
+            // Broad curved fan Temporalis filling the entire temporal fossa -> mandibular coronoid
+            constexpr int kU = 9, kV = 9;
+            std::vector<Vec3> tp(kU * kV), tn(kU * kV);
+            std::vector<float> tt(kU * kV);
+            std::vector<uint8_t> tm(kU * kV), tj(kU * kV, j_cr);
+            const AnchorPoint cor = resolve_bone_anchor(jaw, 0.5f + s * 0.40f, 0.76f, 0.44f, {s, 0.10f, 0.10f}, 0.8f);
+            for (int iu = 0; iu < kU; ++iu) {
+              const float fu = static_cast<float>(iu) / static_cast<float>(kU - 1);  // 0=Superior temporal line .. 1=Coronoid
+              for (int iv = 0; iv < kV; ++iv) {
+                const float fv = static_cast<float>(iv) / static_cast<float>(kV - 1);  // 0=Anterior .. 1=Posterior
+                const float uz_top = 0.64f - 0.34f * fv;
+                const float uy_top = 0.60f + 0.16f * std::sin(kPi * fv);
+                const AnchorPoint rim = resolve_bone_anchor(hd, 0.5f + s * 0.46f, uy_top, uz_top, {s * 0.92f, 0.35f, 0.10f - 0.25f * fv}, -1.8f);
+                const Vec3 p_raw = lerp3(rim.pos, cor.pos, fu);
+                const Vec3 out_n = normalize({s * 0.96f, 0.22f * (1.0f - fu), 0.12f * (0.5f - fv)});
+                const AnchorPoint proj = (fu < 0.72f) ? project_world_to_bone(hd, p_raw, out_n, -1.8f) : AnchorPoint{};
+                const size_t k = static_cast<size_t>(iu * kV + iv);
+                tp[k] = (proj.valid && fu < 0.72f) ? lerp3(proj.pos, p_raw, std::clamp((fu - 0.45f) / 0.27f, 0.0f, 1.0f)) : p_raw;
+                tn[k] = out_n;
+                tt[k] = (0.0022f + 0.0052f * std::sin(kPi * fu)) * global_rad_scale;
+                const float tw = std::clamp((fu - 0.68f) / 0.26f, 0.0f, 1.0f);
+                tm[k] = static_cast<uint8_t>(50 + static_cast<int>(std::lround(tw * 46.0f)));
+                tj[k] = (fu > 0.78f) ? j_jaw : j_cr;
+              }
+            }
+            append_curved_sheet(hm, kU, kV, tp, tn, tt, tm, tj, 0.20f);
+            record_sheet_state(std::string("Temporalis") + suf, "TA2:2106", "Musculus temporalis",
+                               MuscleRegionMask::HeadNeck, false, 78.0f, 11.4f, 14.0f);
+
+            // Thick quadrilateral Masseter (Zygomatic arch -> lateral mandibular ramus & angle)
+            constexpr int kMU = 8, kMV = 7;
+            std::vector<Vec3> mp(kMU * kMV), mn(kMU * kMV);
+            std::vector<float> mt(kMU * kMV);
+            std::vector<uint8_t> mm(kMU * kMV), mj(kMU * kMV, j_jaw);
+            for (int iu = 0; iu < kMU; ++iu) {
+              const float fu = static_cast<float>(iu) / static_cast<float>(kMU - 1);
+              for (int iv = 0; iv < kMV; ++iv) {
+                const float fv = static_cast<float>(iv) / static_cast<float>(kMV - 1);
+                const AnchorPoint z_top = resolve_bone_anchor(hd, 0.5f + s * 0.46f, 0.28f, 0.66f - 0.22f * fv, {s, -0.15f, 0.20f}, -0.8f);
+                const AnchorPoint j_bot = resolve_bone_anchor(jaw, 0.5f + s * 0.47f, 0.16f + 0.14f * fv, 0.46f - 0.26f * fv, {s, -0.10f, 0.10f}, -0.8f);
+                const size_t k = static_cast<size_t>(iu * kMV + iv);
+                mp[k] = lerp3(z_top.pos, j_bot.pos, fu);
+                mn[k] = normalize({s * 0.94f, -0.05f, 0.28f * (1.0f - fv)});
+                mt[k] = (0.0032f + 0.0072f * std::sin(kPi * fu)) * global_rad_scale;
+                const float tw = std::max(std::clamp((0.14f - fu) / 0.14f, 0.0f, 1.0f),
+                                          std::clamp((fu - 0.84f) / 0.16f, 0.0f, 1.0f));
+                mm[k] = static_cast<uint8_t>(50 + static_cast<int>(std::lround(tw * 44.0f)));
+                mj[k] = (fu < 0.35f) ? j_cr : j_jaw;
+              }
+            }
+            append_curved_sheet(hm, kMU, kMV, mp, mn, mt, mm, mj, 0.25f);
+            record_sheet_state(std::string("Masseter") + suf, "TA2:2103", "Musculus masseter",
+                               MuscleRegionMask::HeadNeck, false, 58.0f, 12.2f, 16.0f);
+          }
+
+          // Orbicularis Oculi paper-thin, skull-hugging orbital sheet (outer perimeter projected flush onto orbital bones!)
+          {
+            const AnchorPoint sup_r = resolve_bone_anchor(hd, 0.5f + s * 0.24f, 0.50f, 0.94f, {s * 0.22f, 0.10f, 0.97f}, -1.5f);
+            const AnchorPoint inf_r = resolve_bone_anchor(hd, 0.5f + s * 0.24f, 0.31f, 0.92f, {s * 0.24f, -0.10f, 0.97f}, -1.5f);
+            const AnchorPoint med_r = resolve_bone_anchor(hd, 0.5f + s * 0.11f, 0.42f, 0.94f, {s * 0.12f, 0.0f, 0.99f}, -1.4f);
+            const AnchorPoint lat_r = resolve_bone_anchor(hd, 0.5f + s * 0.39f, 0.41f, 0.82f, {s * 0.55f, 0.0f, 0.84f}, -1.5f);
+            const Vec3 orb_c = {0.46f * med_r.pos.x + 0.54f * lat_r.pos.x + s * 0.0030f,
+                                0.50f * (sup_r.pos.y + inf_r.pos.y),
+                                0.52f * sup_r.pos.z + 0.48f * inf_r.pos.z + 0.0005f};
+            constexpr int kSeg = 25, kRad = 4;
+            std::vector<Vec3> op(kSeg * kRad), on(kSeg * kRad);
+            std::vector<float> ot(kSeg * kRad, 0.0008f * global_rad_scale);
+            std::vector<uint8_t> om(kSeg * kRad, 52u), oj(kSeg * kRad, j_cr);
+            const Vec3 fn = normalize({s * 0.34f, 0.02f, 0.94f});
+            const Vec3 rt = normalize(cross({0.0f, 1.0f, 0.0f}, fn));
+            const Vec3 up = normalize(cross(fn, rt));
+            for (int iu = 0; iu < kSeg; ++iu) {
+              const float th = (iu == kSeg - 1) ? 0.0f : (2.0f * kPi * static_cast<float>(iu) / static_cast<float>(kSeg - 1));
+              const float cth = std::cos(th), sth = std::sin(th);
+              const bool is_medial = ((rt.x * cth * s) < 0.0f);
+              for (int iv = 0; iv < kRad; ++iv) {
+                const float fr = static_cast<float>(iv) / static_cast<float>(kRad - 1);
+                const float rx = (0.0115f + (is_medial ? 0.0080f : 0.0125f) * fr) * h_scale;
+                const float ry = (0.0075f + 0.0105f * fr) * h_scale;
+                const float wrap = -0.0145f * (cth * cth * (0.45f + 0.55f * fr) + 0.32f * sth * sth * fr) * h_scale;
+                const Vec3 p = orb_c + rt * (cth * rx) + up * (sth * ry) + fn * wrap;
+                const size_t k = static_cast<size_t>(iu * kRad + iv);
+                op[k] = p;
+                on[k] = normalize(fn + rt * (0.35f * cth * fr) + up * (0.25f * sth * fr));
+                ot[k] = (0.0005f + 0.0006f * std::sin(kPi * fr)) * global_rad_scale;
+              }
+            }
+            append_curved_sheet(hm, kSeg, kRad, op, on, ot, om, oj, 0.10f);
+            record_sheet_state(std::string("OrbicularisOculi") + suf, "TA2:2063", "Musculus orbicularis oculi",
+                               MuscleRegionMask::HeadNeck, false, 42.0f, 1.4f, 0.0f);
+          }
+
+          // Zygomaticus Major (cheek smile elevator lifted proudly clear of maxilla)
+          if (jaw) {
+            const AnchorPoint z_o = resolve_bone_anchor(hd, 0.5f + s * 0.37f, 0.30f, 0.78f, {s * 0.55f, 0.0f, 0.82f}, -2.6f);
+            const AnchorPoint m_i = resolve_bone_anchor(jaw, 0.5f + s * 0.21f, 0.48f, 0.90f, {s * 0.28f, 0.0f, 0.96f}, -5.5f);
+            MuscleLoftSpec sp_z{};
+            sp_z.width_origin_mm = 6.0f; sp_z.width_belly_mm = 7.5f; sp_z.width_insert_mm = 5.5f;
+            sp_z.thick_belly_mm = 3.2f; sp_z.u_peak = 0.50f; sp_z.t_tendon_prox = 0.08f; sp_z.t_tendon_dist = 0.90f;
+            sp_z.bow_out_mm = 2.0f; sp_z.flat_inner = 0.55f; sp_z.belly_joint_override = static_cast<int>(j_cr);
+            add_muscle(hm, std::string("ZygomaticusMajor") + suf, "TA2:2081", "Musculus zygomaticus major",
+                       "Head", "Jaw", z_o, m_i, side_out(s, {0.42f, 0.05f, 0.90f}), sp_z, MuscleRegionMask::HeadNeck, 1.2f, 0.0f, 0.50f);
+          }
+        }
+      }
+    }
+
+    // COMPLEMENT 2 (TrunkCore): Broad Curved Fan Latissimus Dorsi + Diamond Thoracolumbar Fascia +
+    // Segmented Rectus Abdominis (alongside BP3D Linea Alba & External Oblique)!
+    if (has_muscle_region(opts.regions, MuscleRegionMask::TrunkCore)) {
+      auto& tm = rmeshes[1];
+      const BoneIndex* st = get_b("Sternum");
+      const BoneIndex* t7 = get_b("T7");
+      const BoneIndex* t10 = get_b("T10");
+      const BoneIndex* l3 = get_b("L3");
+      const BoneIndex* sac = get_b("Sacrum");
+      const BoneIndex* pl_l = get_b("Pelvis_L");
+      const BoneIndex* pl_r = get_b("Pelvis_R");
+      const uint8_t j_th = static_cast<uint8_t>(RigJointId::Thorax);
+      const uint8_t j_lu = static_cast<uint8_t>(RigJointId::Lumbar);
+      const uint8_t j_pv = static_cast<uint8_t>(RigJointId::PelvisRoot);
+
+      // Sample live posterior Z envelope of already-emitted BP3D deep back muscles (Erector spinae,
+      // Serratus posterior inferior) so ThoracolumbarFascia & LatissimusDorsi drape SUPERFICIALLY
+      // over them without deep back muscles poking through!
+      const size_t bp3d_trunk_nv = tm.positions.size() / 3u;
+      auto sample_back_env_z = [&](float qx, float qy, float fallback_z) -> float {
+        float min_z = fallback_z;
+        for (size_t i = 0; i < bp3d_trunk_nv; ++i) {
+          const float px = tm.positions[i * 3u + 0u];
+          const float py = tm.positions[i * 3u + 1u];
+          const float pz = tm.positions[i * 3u + 2u];
+          if (pz < -0.045f && std::fabs(px - qx) < 0.026f && std::fabs(py - qy) < 0.026f) {
+            min_z = std::min(min_z, pz);
+          }
+        }
+        return min_z;
+      };
+
+      // 2a. Sleek Diamond Thoracolumbar Aponeurosis draped flush over lumbar Erector Spinae (T11..Sacrum)
+      if (opts.include_fasciae && t10 && sac && pl_l && pl_r) {
+        constexpr int kU = 11, kV = 9;
+        std::vector<Vec3> fp(kU * kV), fn(kU * kV);
+        std::vector<float> ft(kU * kV, 0.0016f);
+        std::vector<uint8_t> fm(kU * kV, static_cast<uint8_t>(BoneMaterialKind::DeepFasciaAponeurosis));
+        std::vector<uint8_t> fj(kU * kV, j_lu);
+        const AnchorPoint top_c = resolve_bone_anchor(t10, 0.50f, 0.15f, 0.08f, {0.0f, 0.0f, -1.0f}, -1.5f);
+        const AnchorPoint bot_c = resolve_bone_anchor(sac, 0.50f, 0.25f, 0.08f, {0.0f, 0.0f, -1.0f}, -1.5f);
+        const AnchorPoint ic_l = resolve_bone_anchor(pl_l, 0.45f, 0.88f, 0.22f, {0.30f, 0.15f, -0.92f}, -1.5f);
+        const AnchorPoint ic_r = resolve_bone_anchor(pl_r, 0.45f, 0.88f, 0.22f, {-0.30f, 0.15f, -0.92f}, -1.5f);
+        for (int iu = 0; iu < kU; ++iu) {
+          const float fu = static_cast<float>(iu) / static_cast<float>(kU - 1);  // 0=T11 .. 1=Sacrum
+          const Vec3 mid_p = lerp3(top_c.pos, bot_c.pos, fu);
+          const float half_w = (0.008f + 0.038f * std::sin(kPi * std::pow(fu, 0.90f))) * h_scale;
+          for (int iv = 0; iv < kV; ++iv) {
+            const float fv = static_cast<float>(iv) / static_cast<float>(kV - 1);
+            const float lat = (fv - 0.5f) * 2.0f;
+            const Vec3 ic_side = (lat >= 0.0f) ? ic_l.pos : ic_r.pos;
+            Vec3 p = {mid_p.x + lat * half_w, mid_p.y, mid_p.z + 0.022f * (lat * lat)};
+            if (fu > 0.58f && std::fabs(lat) > 0.45f) {
+              p = lerp3(p, ic_side, 0.30f * (fu - 0.58f) / 0.42f);
+            }
+            const float env_z = sample_back_env_z(p.x, p.y, p.z);
+            p.z = std::min(p.z, env_z - 0.0018f);
+            const size_t k = static_cast<size_t>(iu * kV + iv);
+            fp[k] = p;
+            fn[k] = normalize({lat * 0.28f, 0.0f, -0.96f});
+            fj[k] = (fu < 0.30f) ? j_th : ((fu < 0.72f) ? j_lu : j_pv);
+          }
+        }
+        append_curved_sheet(tm, kU, kV, fp, fn, ft, fm, fj, 0.20f);
+        record_sheet_state("ThoracolumbarFascia", "TA2:2391", "Fascia thoracolumbalis",
+                           MuscleRegionMask::TrunkCore, true, 240.0f, 8.0f, 0.0f);
+      }
+
+      // 2b. Bilateral Broad Sweeping Fan Latissimus Dorsi + Segmented Rectus Abdominis
+      const BoneIndex* t6 = get_b("T6");
+      const BoneIndex* t12 = get_b("T12");
+      const BoneIndex* l4 = get_b("L4");
+      for (int si = 0; si < 2; ++si) {
+        const float s = (si == 0) ? 1.0f : -1.0f;
+        const char* suf = (si == 0) ? "_L" : "_R";
+        const BoneIndex* pelv = get_b(std::string("Pelvis") + suf);
+        const BoneIndex* hum = get_b(std::string("Humerus") + suf);
+        const BoneIndex* scap = get_b(std::string("Scapula") + suf);
+        const BoneIndex* r6 = get_b(std::string("Rib6") + suf);
+        const BoneIndex* r8 = get_b(std::string("Rib8") + suf);
+        const BoneIndex* r10 = get_b(std::string("Rib10") + suf);
+        const uint8_t j_arm = static_cast<uint8_t>((si == 0) ? RigJointId::UpperArmL : RigJointId::UpperArmR);
+
+        // Broad Sweeping Triangular Fan Latissimus Dorsi draped SUPERFICIALLY over Serratus Posterior Inferior & Erectors!
+        if ((t6 || t7) && l3 && pelv && hum) {
+          constexpr int kU = 16, kV = 14;
+          std::vector<Vec3> lp(kU * kV), ln(kU * kV);
+          std::vector<float> lt(kU * kV);
+          std::vector<uint8_t> lm(kU * kV), lj(kU * kV, j_th), lj_b(kU * kV, j_arm);
+          std::vector<float> lw_a(kU * kV, 1.0f);
+          const AnchorPoint o_top = resolve_bone_anchor(t7 ? t7 : t6, 0.50f, 0.35f, 0.06f, {s * 0.15f, 0.0f, -0.98f}, -4.0f);
+          const AnchorPoint o_t12 = resolve_bone_anchor(t12 ? t12 : t10, 0.50f, 0.50f, 0.06f, {s * 0.18f, 0.0f, -0.98f}, -4.5f);
+          const AnchorPoint o_l4  = resolve_bone_anchor(l4 ? l4 : l3, 0.50f, 0.45f, 0.06f, {s * 0.22f, 0.0f, -0.97f}, -4.5f);
+          const AnchorPoint o_ic  = resolve_bone_anchor(pelv, 0.58f, 0.90f, 0.30f, {s * 0.50f, 0.15f, -0.84f}, -4.0f);
+          const AnchorPoint h_ins = resolve_bone_anchor(hum, 0.26f, 0.84f, 0.55f, {-s * 0.50f, 0.0f, 0.85f}, 1.0f);
+          const Vec3 ax_via = scap ? bone_hug_via(scap, 0.72f, 0.18f, 0.14f, {s * 0.46f, -0.05f, -0.88f}, 14.0f)
+                                   : lerp3(o_top.pos, h_ins.pos, 0.55f);
+          const Vec3 mid_rib = r8 ? bone_hug_via(r8, 0.90f, 0.46f, 0.34f, {s * 0.72f, 0.0f, -0.68f}, 14.0f)
+                                  : lerp3(o_t12.pos, h_ins.pos, 0.52f);
+          const Vec3 low_rib = r10 ? bone_hug_via(r10, 0.90f, 0.42f, 0.38f, {s * 0.80f, -0.05f, -0.58f}, 12.0f)
+                                   : lerp3(o_ic.pos, h_ins.pos, 0.48f);
+
+          for (int iu = 0; iu < kU; ++iu) {
+            const float fu = static_cast<float>(iu) / static_cast<float>(kU - 1);  // 0=Spine/Iliac origin .. 1=Humerus insertion
+            for (int iv = 0; iv < kV; ++iv) {
+              const float fv = static_cast<float>(iv) / static_cast<float>(kV - 1);  // 0=Superior (T7) .. 1=Inferior (Iliac crest)
+              Vec3 orig_v{};
+              if (fv < 0.36f) orig_v = lerp3(o_top.pos, o_t12.pos, fv / 0.36f);
+              else if (fv < 0.70f) orig_v = lerp3(o_t12.pos, o_l4.pos, (fv - 0.36f) / 0.34f);
+              else orig_v = lerp3(o_l4.pos, o_ic.pos, (fv - 0.70f) / 0.30f);
+              // Organic curved medial origin (slides gently beneath lower Trapezius at T7..T9 & tapers smoothly onto iliac crest!)
+              orig_v.x += s * (0.012f * (1.0f - fv) * (1.0f - fv) + 0.004f);
+              orig_v.y -= 0.018f * (1.0f - fv) * (1.0f - fv) * (1.0f - fu);
+              const Vec3 ctrl_v = (fv < 0.5f) ? lerp3(ax_via, mid_rib, fv * 2.0f)
+                                              : lerp3(mid_rib, low_rib, (fv - 0.5f) * 2.0f);
+              const float om = 1.0f - fu;
+              Vec3 p = orig_v * (om * om) + ctrl_v * (2.0f * om * fu) + h_ins.pos * (fu * fu);
+              for (const BoneIndex* rb : {r6, r8, r10, scap}) {
+                if (rb) p = deflect_from_bone(p, rb, 0.0080f);
+              }
+              // Drape smoothly SUPERFICIAL (posterior) to deep Erector Spinae & Serratus Posterior Inferior!
+              if (fu < 0.68f) {
+                const float drape_w = std::clamp((0.68f - fu) / 0.25f, 0.0f, 1.0f);
+                const float env_z = sample_back_env_z(p.x, p.y, p.z);
+                const float target_z = std::min(p.z, env_z - 0.0042f * drape_w);
+                p.z = lerp3(p, {p.x, p.y, target_z}, drape_w).z;
+              }
+              const Vec3 n_out = normalize({s * (0.24f + 0.66f * fu), -0.08f * fv, -(0.94f - 0.55f * fu)});
+              const size_t k = static_cast<size_t>(iu * kV + iv);
+              lp[k] = p;
+              ln[k] = n_out;
+              lt[k] = (0.0022f + 0.0052f * std::sin(kPi * fu)) * global_rad_scale;
+              // Authentic Netter-style feathered thoracolumbar diamond aponeurosis (narrower over T7..T11, diamond over L1..L5!)
+              const float apo_med = (fv < 0.35f) ? 0.06f
+                                                 : (0.06f + 0.22f * std::sin(kPi * std::clamp((fv - 0.35f) / 0.65f, 0.0f, 1.0f)));
+              const float tw = std::max(std::clamp((apo_med - fu) / 0.12f, 0.0f, 1.0f),
+                                        std::clamp((fu - 0.82f) / 0.14f, 0.0f, 1.0f));
+              lm[k] = static_cast<uint8_t>(50 + static_cast<int>(std::lround(tw * 46.0f)));
+              // Tight humeral-tendon crease weighting (ONLY fu > 0.72 tracks arm -> ZERO armpit bat-wing!)
+              lj[k] = (fu < 0.35f && fv > 0.45f) ? j_lu : j_th;
+              lj_b[k] = j_arm;
+              const float arm_t = std::clamp((fu - 0.72f) / 0.26f, 0.0f, 1.0f);
+              lw_a[k] = 1.0f - (arm_t * arm_t * (3.0f - 2.0f * arm_t));
+            }
+          }
+          // 1-pass spatial smooth on Latissimus grid Z so drape over Serratus posterior is silky smooth
+          for (int iu = 1; iu + 1 < kU; ++iu) {
+            for (int iv = 1; iv + 1 < kV; ++iv) {
+              const size_t k = static_cast<size_t>(iu * kV + iv);
+              lp[k].z = 0.50f * lp[k].z + 0.125f * (lp[(iu-1)*kV + iv].z + lp[(iu+1)*kV + iv].z +
+                                                    lp[iu*kV + (iv-1)].z + lp[iu*kV + (iv+1)].z);
+            }
+          }
+          append_curved_sheet(tm, kU, kV, lp, ln, lt, lm, lj, 0.20f, &lj_b, &lw_a);
+          record_sheet_state(std::string("LatissimusDorsi") + suf, "TA2:2342", "Musculus latissimus dorsi",
+                             MuscleRegionMask::TrunkCore, false, 340.0f, 18.5f, 12.0f);
+        }
+
+        // Segmented Flat Rectus Abdominis (alongside BP3D Linea Alba & External Oblique!)
+        if (st && pelv) {
+          constexpr int kU = 16, kV = 7;
+          std::vector<Vec3> rp(kU * kV), rn(kU * kV);
+          std::vector<float> rt(kU * kV);
+          std::vector<uint8_t> rm(kU * kV), rj(kU * kV, j_lu);
+          const AnchorPoint top_m = resolve_bone_anchor(st, 0.50f + s * 0.28f, 0.16f, 0.84f, {s * 0.12f, 0.0f, 0.99f}, -2.5f);
+          const AnchorPoint bot_m = resolve_bone_anchor(pelv, 0.12f, 0.14f, 0.88f, {s * 0.08f, 0.10f, 0.98f}, -2.0f);
+          const Vec3 top_l = top_m.pos + Vec3{s * 0.046f * h_scale, 0.012f * h_scale, -0.010f * h_scale};
+          const Vec3 bot_l = bot_m.pos + Vec3{s * 0.022f * h_scale, 0.002f * h_scale, -0.004f * h_scale};
+          for (int iu = 0; iu < kU; ++iu) {
+            const float fu = static_cast<float>(iu) / static_cast<float>(kU - 1);
+            // Gentle anterior abdominal contour curve
+            const float ant_bow = 0.018f * std::sin(kPi * fu) * h_scale;
+            for (int iv = 0; iv < kV; ++iv) {
+              const float fv = static_cast<float>(iv) / static_cast<float>(kV - 1);  // 0=Linea Alba .. 1=Semilunaris
+              const Vec3 p_med = lerp3(top_m.pos, bot_m.pos, fu);
+              const Vec3 p_lat = lerp3(top_l, bot_l, fu);
+              Vec3 p = lerp3(p_med, p_lat, fv);
+              p.z += ant_bow * (1.0f - 0.35f * fv * fv);
+              const size_t k = static_cast<size_t>(iu * kV + iv);
+              rp[k] = p;
+              rn[k] = normalize({s * 0.22f * fv, 0.0f, 0.97f});
+              // Subtle realistic 6-pack inscription indentations + feathered tendinous intersections
+              float insc = 0.0f;
+              for (float ui : {0.22f, 0.45f, 0.67f}) {
+                const float du = (fu - ui) / 0.030f;
+                insc = std::max(insc, std::exp(-du * du));
+              }
+              rt[k] = (0.0042f + 0.0045f * std::sin(kPi * fu) * (1.0f - 0.32f * insc)) * global_rad_scale;
+              const float tw = std::max({insc * 0.68f, std::clamp((0.08f - fu) / 0.08f, 0.0f, 1.0f),
+                                         std::clamp((fu - 0.88f) / 0.12f, 0.0f, 1.0f)});
+              rm[k] = static_cast<uint8_t>(50 + static_cast<int>(std::lround(tw * 46.0f)));
+              rj[k] = (fu < 0.32f) ? j_th : ((fu < 0.78f) ? j_lu : j_pv);
+            }
+          }
+          append_curved_sheet(tm, kU, kV, rp, rn, rt, rm, rj, 0.30f);
+          record_sheet_state(std::string("RectusAbdominis") + suf, "TA2:2435", "Musculus rectus abdominis",
+                             MuscleRegionMask::TrunkCore, false, 310.0f, 11.2f, 0.0f);
+        }
+      }
+    }
+
+    // COMPLEMENT 3 (HipThigh): Glistening Quadriceps & Patellar Tendon hood bridging Patella -> Tibial Tuberosity!
+    if (has_muscle_region(opts.regions, MuscleRegionMask::HipThigh) && opts.include_fasciae) {
+      auto& qm = rmeshes[3];
+      for (int si = 0; si < 2; ++si) {
+        const float s = (si == 0) ? 1.0f : -1.0f;
+        const char* suf = (si == 0) ? "_L" : "_R";
+        const BoneIndex* fem = get_b(std::string("Femur") + suf);
+        const BoneIndex* pat = get_b(std::string("Patella") + suf);
+        const BoneIndex* tib = get_b(std::string("Tibia") + suf);
+        const uint8_t j_th = static_cast<uint8_t>((si == 0) ? RigJointId::ThighL : RigJointId::ThighR);
+        const uint8_t j_lg = static_cast<uint8_t>((si == 0) ? RigJointId::LowerLegL : RigJointId::LowerLegR);
+        if (fem && pat && tib) {
+          const AnchorPoint q_top = resolve_bone_anchor(fem, 0.50f, 0.16f, 0.88f, {0.0f, 0.0f, 1.0f}, -3.5f);
+          const AnchorPoint p_mid = resolve_bone_anchor(pat, 0.50f, 0.50f, 0.95f, {0.0f, 0.0f, 1.0f}, -1.2f);
+          const AnchorPoint t_tub = resolve_bone_anchor(tib, 0.50f, 0.84f, 0.92f, {0.0f, 0.0f, 1.0f}, 0.8f);
+          constexpr int kU = 10, kV = 6;
+          std::vector<Vec3> pp(kU * kV), pn(kU * kV);
+          std::vector<float> pt(kU * kV, 0.0028f);
+          std::vector<uint8_t> pm(kU * kV, 98u), pj(kU * kV, j_th), pj_b(kU * kV, j_lg);
+          std::vector<float> pw_a(kU * kV, 1.0f);
+          for (int iu = 0; iu < kU; ++iu) {
+            const float fu = static_cast<float>(iu) / static_cast<float>(kU - 1);
+            const Vec3 ctr_u = (fu < 0.5f) ? lerp3(q_top.pos, p_mid.pos, fu * 2.0f)
+                                           : lerp3(p_mid.pos, t_tub.pos, (fu - 0.5f) * 2.0f);
+            const float hw = (0.017f - 0.005f * fu) * h_scale;
+            const float lg_t = std::clamp((fu - 0.25f) / 0.65f, 0.0f, 1.0f);
+            const float wa_u = 1.0f - (lg_t * lg_t * (3.0f - 2.0f * lg_t));
+            for (int iv = 0; iv < kV; ++iv) {
+              const float fv = static_cast<float>(iv) / static_cast<float>(kV - 1);
+              const float lat = (fv - 0.5f) * 2.0f;
+              const size_t k = static_cast<size_t>(iu * kV + iv);
+              pp[k] = {ctr_u.x + lat * hw * s, ctr_u.y, ctr_u.z - 0.003f * lat * lat};
+              pn[k] = normalize({s * lat * 0.22f, 0.0f, 0.97f});
+              pj[k] = j_th;
+              pj_b[k] = j_lg;
+              pw_a[k] = wa_u;
+            }
+          }
+          append_curved_sheet(qm, kU, kV, pp, pn, pt, pm, pj, 0.30f, &pj_b, &pw_a);
+          record_sheet_state(std::string("PatellarTendon") + suf, "TA2:2601", "Ligamentum patellae",
+                             MuscleRegionMask::HipThigh, true, 95.0f, 4.0f, 0.0f);
+        }
+      }
+    }
+
+    for (size_t r = 0; r < 5u; ++r) {
+      if (!has_muscle_region(opts.regions, rdefs[r].mask)) continue;
+      finalize_mesh_normals(rmeshes[r]);
+      if (!rmeshes[r].indices.empty()) res.meshes.push_back(std::move(rmeshes[r]));
+    }
+    return res;
+  }
 
   // =================================================================================================
   // 1. HEAD & NECK (`Muscles_HeadNeck`): Broad 3-slip Temporalis fan, Masseter, SCM, Splenius, Scalenus
@@ -1991,11 +2722,467 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
   return res;
 }
 
+namespace {
+
+struct BoneCortexSample {
+  Vec3 pos;
+  Vec3 norm;
+  uint16_t part_idx = 0u;
+};
+
+struct BoneCortexHash {
+  float cell = 0.018f;
+  std::vector<BoneCortexSample> samples;
+  std::vector<std::string> part_names;
+  std::unordered_map<int64_t, std::vector<uint32_t>> grid;
+
+  static int64_t key(int ix, int iy, int iz) noexcept {
+    return (static_cast<int64_t>(ix) * 73856093LL) ^
+           (static_cast<int64_t>(iy) * 19349663LL) ^
+           (static_cast<int64_t>(iz) * 83492791LL);
+  }
+
+  static bool is_bone_cortex_part(const std::string& n) noexcept {
+    if (n.rfind("Muscles_", 0) == 0 || n.rfind("Ligaments_", 0) == 0 ||
+        n.rfind("Nerves_", 0) == 0 || n.rfind("DriveSim_", 0) == 0 ||
+        n.rfind("Surgery_", 0) == 0) {
+      return false;
+    }
+    if (n.find("Cartilage") != std::string::npos && n != "HyalineCostalCartilages20") return false;
+    if (n.find("Meniscus") != std::string::npos || n.find("Labrum") != std::string::npos) return false;
+    return true;
+  }
+
+  void build(const ProceduralSkeleton& skel) {
+    samples.clear();
+    part_names.clear();
+    grid.clear();
+    for (const auto& p : skel.parts) {
+      if (!is_bone_cortex_part(p.name)) continue;
+      const size_t nv = p.positions.size() / 3u;
+      if (nv == 0u || p.normals.size() != nv * 3u) continue;
+      const uint16_t pidx = static_cast<uint16_t>(part_names.size());
+      part_names.push_back(p.name);
+      const size_t step = (nv > 8000u) ? 2u : 1u;
+      for (size_t i = 0; i < nv; i += step) {
+        const Vec3 vp{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+        const Vec3 vn = normalize({p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]});
+        const uint32_t sid = static_cast<uint32_t>(samples.size());
+        samples.push_back({vp, vn, pidx});
+        const int ix = static_cast<int>(std::floor(vp.x / cell));
+        const int iy = static_cast<int>(std::floor(vp.y / cell));
+        const int iz = static_cast<int>(std::floor(vp.z / cell));
+        grid[key(ix, iy, iz)].push_back(sid);
+      }
+    }
+  }
+
+  bool nearest_aligned(const Vec3& q, const Vec3& q_nrm, float max_r,
+                       bool require_same_hemi, BoneCortexSample& out_s, float& out_d) const {
+    const int cx = static_cast<int>(std::floor(q.x / cell));
+    const int cy = static_cast<int>(std::floor(q.y / cell));
+    const int cz = static_cast<int>(std::floor(q.z / cell));
+    const int rad = std::max(1, static_cast<int>(std::ceil(max_r / cell)));
+    float best_d2 = max_r * max_r;
+    uint32_t best_i = 0xFFFFFFFFu;
+    for (int dx = -rad; dx <= rad; ++dx)
+      for (int dy = -rad; dy <= rad; ++dy)
+        for (int dz = -rad; dz <= rad; ++dz) {
+          auto it = grid.find(key(cx + dx, cy + dy, cz + dz));
+          if (it == grid.end()) continue;
+          for (uint32_t sid : it->second) {
+            const auto& s = samples[sid];
+            if (require_same_hemi && dot(q_nrm, s.norm) < 0.15f) continue;
+            const Vec3 d = s.pos - q;
+            const float d2 = dot(d, d);
+            if (d2 < best_d2) { best_d2 = d2; best_i = sid; }
+          }
+        }
+    if (best_i == 0xFFFFFFFFu) return false;
+    out_s = samples[best_i];
+    out_d = std::sqrt(best_d2);
+    return true;
+  }
+};
+
+bool is_auditable_muscle_vertex(uint8_t vm) noexcept {
+  // Audit striated muscle bellies [50..71], fatigued bellies, and deep fasciae/aponeuroses;
+  // skip pure collagen tendon entheses [72..99] which legitimately insert into bone periosteum.
+  if (vm >= 50u && vm < 72u) return true;
+  if (vm == static_cast<uint8_t>(BoneMaterialKind::SkeletalMuscleBelly) ||
+      vm == static_cast<uint8_t>(BoneMaterialKind::FatiguedStrainedMuscle) ||
+      vm == static_cast<uint8_t>(BoneMaterialKind::DeepFasciaAponeurosis)) {
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+MuscleBonePenetrationReport audit_muscle_bone_clearance(
+    const ProceduralSkeleton& skel, float clearance_tol_mm) {
+  MuscleBonePenetrationReport rep{};
+  BoneCortexHash bhash;
+  bhash.build(skel);
+  if (bhash.samples.empty()) return rep;
+
+  const float tol_m = -std::max(0.0f, clearance_tol_mm) * 0.001f;
+  std::vector<float> pen_depths_mm;
+
+  for (const auto& part : skel.parts) {
+    if (part.name.rfind("Muscles_", 0) != 0) continue;
+    const size_t nv = part.positions.size() / 3u;
+    if (nv == 0u || part.normals.size() != nv * 3u) continue;
+    const bool has_vm = (part.vertex_material.size() == nv);
+    for (size_t i = 0; i < nv; ++i) {
+      const uint8_t vm = has_vm ? part.vertex_material[i] : static_cast<uint8_t>(part.material);
+      if (!is_auditable_muscle_vertex(vm)) continue;
+      ++rep.total_belly_verts;
+      const Vec3 vp{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+      const Vec3 vn = normalize({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]});
+      BoneCortexSample bs{};
+      float d = 0.0f;
+      // True unfiltered nearest bone surface point (prevents false positives from far faces of thin bones!)
+      if (!bhash.nearest_aligned(vp, vn, 0.015f, false, bs, d)) continue;
+      const float sd = dot(vp - bs.pos, bs.norm);
+      if (sd < tol_m && sd > -0.014f) {
+        const float depth_mm = (tol_m - sd) * 1000.0f;
+        ++rep.penetrating_verts;
+        pen_depths_mm.push_back(depth_mm);
+        if (depth_mm > rep.max_penetration_mm) {
+          rep.max_penetration_mm = depth_mm;
+          rep.worst_muscle_part = part.name;
+          rep.worst_bone_part = bhash.part_names[bs.part_idx];
+          rep.worst_pos_m = {vp.x, vp.y, vp.z};
+        }
+      }
+    }
+  }
+  if (!pen_depths_mm.empty()) {
+    std::sort(pen_depths_mm.begin(), pen_depths_mm.end());
+    const size_t p99_i = std::min(pen_depths_mm.size() - 1u, (pen_depths_mm.size() * 99u) / 100u);
+    rep.p99_penetration_mm = pen_depths_mm[p99_i];
+  }
+  return rep;
+}
+
+size_t resolve_muscle_bone_penetrations(
+    ProceduralSkeleton& skel, float min_clearance_mm, int iterations) {
+  BoneCortexHash bhash;
+  bhash.build(skel);
+  if (bhash.samples.empty()) return 0u;
+
+  const float min_c = std::clamp(min_clearance_mm, 0.4f, 6.0f) * 0.001f;
+  size_t total_resolved = 0u;
+
+  for (auto& part : skel.parts) {
+    if (part.name.rfind("Muscles_", 0) != 0) continue;
+    const size_t nv = part.positions.size() / 3u;
+    if (nv == 0u || part.indices.empty()) continue;
+    if (part.normals.size() != nv * 3u) finalize_mesh_normals(part);
+    const bool has_vm = (part.vertex_material.size() == nv);
+
+    std::vector<std::vector<uint32_t>> adj(nv);
+    for (size_t t = 0; t + 2 < part.indices.size(); t += 3u) {
+      const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+      if (a < nv && b < nv && c < nv) {
+        adj[a].push_back(b); adj[a].push_back(c);
+        adj[b].push_back(a); adj[b].push_back(c);
+        adj[c].push_back(a); adj[c].push_back(b);
+      }
+    }
+
+    for (int it = 0; it < std::max(1, iterations); ++it) {
+      std::vector<Vec3> push(nv, {0.0f, 0.0f, 0.0f});
+      size_t iter_hits = 0u;
+      for (size_t i = 0; i < nv; ++i) {
+        const uint8_t vm = has_vm ? part.vertex_material[i] : static_cast<uint8_t>(part.material);
+        if (!is_auditable_muscle_vertex(vm)) continue;
+        const Vec3 vp{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+        const Vec3 vn = normalize({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]});
+        BoneCortexSample bs{};
+        float d = 0.0f;
+        // True unfiltered nearest bone cortex point (shortest escape path!)
+        if (bhash.nearest_aligned(vp, vn, 0.015f, false, bs, d)) {
+          const float sd = dot(vp - bs.pos, bs.norm);
+          // Superficial faces get full min_c clearance; deep bone-facing walls get 0.8mm clearance
+          const float req_c = (dot(vn, bs.norm) > 0.10f) ? min_c : (0.55f * min_c);
+          if (sd < req_c && sd > -0.014f) {
+            const float mag = std::min(0.012f, req_c - sd);
+            push[i] = bs.norm * mag;
+            ++iter_hits;
+          }
+        }
+      }
+      if (iter_hits == 0u) break;
+      total_resolved += iter_hits;
+
+      // 2-pass topology-aware smoothing preserving full clearance on actively penetrating vertices
+      for (int sp = 0; sp < 2; ++sp) {
+        std::vector<Vec3> next_p = push;
+        for (size_t i = 0; i < nv; ++i) {
+          if (adj[i].empty()) continue;
+          Vec3 avg{};
+          for (uint32_t nb : adj[i]) avg = avg + push[nb];
+          avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+          const float m_self = length(push[i]);
+          const float m_avg = length(avg);
+          if (m_self > 1e-6f) {
+            const Vec3 blended = push[i] * 0.78f + avg * 0.22f;
+            const float mb = length(blended);
+            next_p[i] = (mb > 1e-6f && mb < m_self) ? (blended * (m_self / mb)) : blended;
+          } else if (m_avg > 1e-5f) {
+            next_p[i] = avg * 0.45f;
+          }
+        }
+        push = std::move(next_p);
+      }
+
+      for (size_t i = 0; i < nv; ++i) {
+        if (length(push[i]) > 1e-6f) {
+          part.positions[i * 3u + 0u] += push[i].x;
+          part.positions[i * 3u + 1u] += push[i].y;
+          part.positions[i * 3u + 2u] += push[i].z;
+        }
+      }
+      finalize_mesh_normals(part);
+    }
+  }
+  return total_resolved;
+}
+
+namespace {
+
+// Fast union-find connected-component labeling across all `Muscles_*` parts so every individual
+// muscle/sheet gets a unique `comp_id` for systemic inter-muscle contact auditing & resolution!
+struct MuscleCompVertex {
+  Vec3 pos;
+  Vec3 norm;
+  uint32_t comp_id = 0u;
+  uint16_t part_idx = 0u;
+  uint32_t local_v = 0u;
+};
+
+struct MuscleContactHash {
+  float cell = 0.014f;
+  std::vector<MuscleCompVertex> verts;
+  std::unordered_map<int64_t, std::vector<uint32_t>> grid;
+  size_t num_components = 0u;
+
+  static int64_t key(int ix, int iy, int iz) noexcept {
+    return (static_cast<int64_t>(ix) * 73856093LL) ^
+           (static_cast<int64_t>(iy) * 19349663LL) ^
+           (static_cast<int64_t>(iz) * 83492791LL);
+  }
+
+  void build(const ProceduralSkeleton& skel,
+             std::vector<std::vector<uint32_t>>& out_part_comp) {
+    verts.clear();
+    grid.clear();
+    out_part_comp.assign(skel.parts.size(), {});
+    uint32_t next_comp = 1u;
+
+    for (size_t pi = 0; pi < skel.parts.size(); ++pi) {
+      const auto& part = skel.parts[pi];
+      if (part.name.rfind("Muscles_", 0) != 0) continue;
+      const size_t nv = part.positions.size() / 3u;
+      if (nv == 0u || part.normals.size() != nv * 3u) continue;
+
+      // Union-find over triangles to isolate each individual muscle body in this region
+      std::vector<uint32_t> parent(nv);
+      for (size_t i = 0; i < nv; ++i) parent[i] = static_cast<uint32_t>(i);
+      auto find_r = [&](uint32_t x) {
+        while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+        return x;
+      };
+      auto unite = [&](uint32_t a, uint32_t b) {
+        const uint32_t ra = find_r(a), rb = find_r(b);
+        if (ra != rb) parent[rb] = ra;
+      };
+      for (size_t t = 0; t + 2 < part.indices.size(); t += 3u) {
+        const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+        if (a < nv && b < nv && c < nv) { unite(a, b); unite(b, c); }
+      }
+      std::unordered_map<uint32_t, uint32_t> root_to_id;
+      out_part_comp[pi].resize(nv, 0u);
+      const bool has_vm = (part.vertex_material.size() == nv);
+      for (size_t i = 0; i < nv; ++i) {
+        const uint32_t r = find_r(static_cast<uint32_t>(i));
+        auto [it, ins] = root_to_id.emplace(r, next_comp);
+        if (ins) ++next_comp;
+        const uint32_t cid = it->second;
+        out_part_comp[pi][i] = cid;
+
+        const uint8_t vm = has_vm ? part.vertex_material[i] : static_cast<uint8_t>(part.material);
+        if (!is_auditable_muscle_vertex(vm)) continue;
+        const Vec3 vp{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
+        const Vec3 vn = normalize({part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]});
+        const uint32_t vid = static_cast<uint32_t>(verts.size());
+        verts.push_back({vp, vn, cid, static_cast<uint16_t>(pi), static_cast<uint32_t>(i)});
+        const int ix = static_cast<int>(std::floor(vp.x / cell));
+        const int iy = static_cast<int>(std::floor(vp.y / cell));
+        const int iz = static_cast<int>(std::floor(vp.z / cell));
+        grid[key(ix, iy, iz)].push_back(vid);
+      }
+    }
+    num_components = static_cast<size_t>(next_comp - 1u);
+  }
+
+  bool nearest_other_comp(const Vec3& q, uint32_t my_comp, float max_r,
+                          MuscleCompVertex& out_v, float& out_d) const {
+    const int cx = static_cast<int>(std::floor(q.x / cell));
+    const int cy = static_cast<int>(std::floor(q.y / cell));
+    const int cz = static_cast<int>(std::floor(q.z / cell));
+    const int rad = std::max(1, static_cast<int>(std::ceil(max_r / cell)));
+    float best_d2 = max_r * max_r;
+    uint32_t best_i = 0xFFFFFFFFu;
+    for (int dx = -rad; dx <= rad; ++dx)
+      for (int dy = -rad; dy <= rad; ++dy)
+        for (int dz = -rad; dz <= rad; ++dz) {
+          auto it = grid.find(key(cx + dx, cy + dy, cz + dz));
+          if (it == grid.end()) continue;
+          for (uint32_t vid : it->second) {
+            if (verts[vid].comp_id == my_comp) continue;
+            const Vec3 d = verts[vid].pos - q;
+            const float d2 = dot(d, d);
+            if (d2 < best_d2) { best_d2 = d2; best_i = vid; }
+          }
+        }
+    if (best_i == 0xFFFFFFFFu) return false;
+    out_v = verts[best_i];
+    out_d = std::sqrt(best_d2);
+    return true;
+  }
+};
+
+}  // namespace
+
+MuscleMuscleContactReport audit_muscle_muscle_interpenetration(
+    const ProceduralSkeleton& skel, float overlap_tol_mm) {
+  MuscleMuscleContactReport rep{};
+  std::vector<std::vector<uint32_t>> part_comp;
+  MuscleContactHash mhash;
+  mhash.build(skel, part_comp);
+  rep.distinct_components = mhash.num_components;
+  if (mhash.verts.empty()) return rep;
+
+  const float tol_m = -std::max(0.0f, overlap_tol_mm) * 0.001f;
+  std::vector<float> depths_mm;
+
+  for (const auto& mv : mhash.verts) {
+    ++rep.total_audited_verts;
+    MuscleCompVertex other{};
+    float d = 0.0f;
+    if (!mhash.nearest_other_comp(mv.pos, mv.comp_id, 0.010f, other, d)) continue;
+    // True inter-muscle collision: vertex crosses behind an opposing neighbor's outer surface (`sd < tol`)
+    if (dot(mv.norm, other.norm) > -0.15f) continue;
+    const float sd = dot(mv.pos - other.pos, other.norm);
+    if (sd < tol_m && sd > -0.010f) {
+      const float depth_mm = (tol_m - sd) * 1000.0f;
+      ++rep.interpenetrating_verts;
+      depths_mm.push_back(depth_mm);
+      if (depth_mm > rep.max_interpenetration_mm) {
+        rep.max_interpenetration_mm = depth_mm;
+        rep.worst_muscle_part = skel.parts[mv.part_idx].name;
+      }
+    }
+  }
+  if (!depths_mm.empty()) {
+    std::sort(depths_mm.begin(), depths_mm.end());
+    const size_t p99_i = std::min(depths_mm.size() - 1u, (depths_mm.size() * 99u) / 100u);
+    rep.p99_interpenetration_mm = depths_mm[p99_i];
+  }
+  return rep;
+}
+
+size_t resolve_muscle_muscle_contacts(
+    ProceduralSkeleton& skel, float target_gap_mm, int iterations) {
+  const float gap_m = std::clamp(target_gap_mm, 0.0f, 3.0f) * 0.001f;
+  size_t total_resolved = 0u;
+
+  for (int it = 0; it < std::max(1, iterations); ++it) {
+    std::vector<std::vector<uint32_t>> part_comp;
+    MuscleContactHash mhash;
+    mhash.build(skel, part_comp);
+    if (mhash.verts.empty()) break;
+
+    std::vector<std::vector<Vec3>> pushes(skel.parts.size());
+    for (size_t pi = 0; pi < skel.parts.size(); ++pi) {
+      if (skel.parts[pi].name.rfind("Muscles_", 0) == 0) {
+        pushes[pi].assign(skel.parts[pi].positions.size() / 3u, {0.0f, 0.0f, 0.0f});
+      }
+    }
+
+    size_t iter_hits = 0u;
+    for (const auto& mv : mhash.verts) {
+      MuscleCompVertex other{};
+      float d = 0.0f;
+      if (!mhash.nearest_other_comp(mv.pos, mv.comp_id, 0.010f, other, d)) continue;
+      if (dot(mv.norm, other.norm) > -0.15f) continue;
+      const float sd = dot(mv.pos - other.pos, other.norm);
+      if (sd < gap_m && sd > -0.010f) {
+        // Symmetric fascial-plane flattening: each overlapping face retreats ~55% of intrusion onto shared septum
+        const float mag = std::min(0.0055f, 0.55f * (gap_m - sd));
+        pushes[mv.part_idx][mv.local_v] = other.norm * mag;
+        ++iter_hits;
+      }
+    }
+    if (iter_hits == 0u) break;
+    total_resolved += iter_hits;
+
+    for (size_t pi = 0; pi < skel.parts.size(); ++pi) {
+      if (pushes[pi].empty()) continue;
+      auto& part = skel.parts[pi];
+      const size_t nv = pushes[pi].size();
+      std::vector<std::vector<uint32_t>> adj(nv);
+      for (size_t t = 0; t + 2 < part.indices.size(); t += 3u) {
+        const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+        if (a < nv && b < nv && c < nv) {
+          adj[a].push_back(b); adj[a].push_back(c);
+          adj[b].push_back(a); adj[b].push_back(c);
+          adj[c].push_back(a); adj[c].push_back(b);
+        }
+      }
+      auto& pvec = pushes[pi];
+      for (int sp = 0; sp < 2; ++sp) {
+        std::vector<Vec3> next_p = pvec;
+        for (size_t i = 0; i < nv; ++i) {
+          if (adj[i].empty()) continue;
+          Vec3 avg{};
+          for (uint32_t nb : adj[i]) avg = avg + pvec[nb];
+          avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+          next_p[i] = pvec[i] * 0.65f + avg * 0.35f;
+        }
+        pvec = std::move(next_p);
+      }
+      bool mod = false;
+      for (size_t i = 0; i < nv; ++i) {
+        if (length(pvec[i]) > 1e-6f) {
+          part.positions[i * 3u + 0u] += pvec[i].x;
+          part.positions[i * 3u + 1u] += pvec[i].y;
+          part.positions[i * 3u + 2u] += pvec[i].z;
+          mod = true;
+        }
+      }
+      if (mod) finalize_mesh_normals(part);
+    }
+  }
+  return total_resolved;
+}
+
 MuscleAssemblyResult attach_muscles_to_skeleton(
     ProceduralSkeleton& skel, const BodyGenome& genome, const MuscleBuildOptions& opts) {
   auto res = build_skeleton_muscles_and_fasciae(skel, genome, opts);
+  const size_t start_idx = skel.parts.size();
   for (auto& m : res.meshes) {
     skel.parts.push_back(m);
+  }
+  // Systemic anatomical clearance stack: 1) Muscle-vs-Bone cortex -> 2) Muscle-vs-Muscle fascial septa -> 3) Final Bone guard!
+  (void)resolve_muscle_bone_penetrations(skel, 1.4f, 3);
+  (void)resolve_muscle_muscle_contacts(skel, 0.4f, 2);
+  (void)resolve_muscle_bone_penetrations(skel, 1.2f, 1);
+  for (size_t i = 0; i < res.meshes.size() && (start_idx + i) < skel.parts.size(); ++i) {
+    res.meshes[i] = skel.parts[start_idx + i];
   }
   return res;
 }

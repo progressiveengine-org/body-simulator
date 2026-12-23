@@ -43,6 +43,7 @@ add_library(bs_core STATIC
   src/anatomy/skeleton_appendicular.cpp
   src/anatomy/skeleton_mesh.cpp
   src/anatomy/dental_atlas.cpp
+  src/anatomy/myology_atlas.cpp
   src/anatomy/skeleton_complementary.cpp
   src/anatomy/skeleton_entheses.cpp
   src/anatomy/ligament_system.cpp
@@ -97,6 +98,10 @@ target_compile_options(bs_osteology_exporter PRIVATE ${BS_WARN})
 add_executable(bs_thorax_fit_eval tools/osteology_viewer/bs_thorax_fit_eval.cpp)
 target_link_libraries(bs_thorax_fit_eval PRIVATE bs_core)
 target_compile_options(bs_thorax_fit_eval PRIVATE ${BS_WARN})
+
+add_executable(bs_myology_builder tools/myology/bs_myology_builder.cpp)
+target_link_libraries(bs_myology_builder PRIVATE bs_core)
+target_compile_options(bs_myology_builder PRIVATE ${BS_WARN})
 
 # Native C++26 Headless GPU (EGL + GLES 3.2) Photorealistic Studio Offline Renderer (1080p / 4K / 8K PNG)
 find_package(PkgConfig QUIET)

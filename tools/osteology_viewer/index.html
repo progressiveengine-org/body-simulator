@@ -3072,8 +3072,8 @@
     return { c0, c1, c2 };
   }
   function dsWristFromPalmGrip(gripCtr, basis, tubeR, isSphere = false) {
-    const distalOff = isSphere ? 0.070 : 0.083;
-    const palmOff = 0.0148 + dsClamp(tubeR, 0.010, 0.032);
+    const distalOff = isSphere ? 0.092 : 0.083;
+    const palmOff = (isSphere ? 0.0128 : 0.0148) + dsClamp(tubeR, 0.010, 0.032);
     return dsSub(dsAdd(gripCtr, dsMul(basis.c1, distalOff)), dsMul(basis.c2, palmOff));
   }
 
@@ -3564,18 +3564,31 @@
           const dipGoal = extSec ? fd[2] : (isSph ? (52.0 * gripC) : (82.0 * gripC));
           const closeGuard = !extSec;
 
-          const mcpDeg = solveContactCurlDeg(fgF.ptsProx, fgM.ptsProx, pl, mSplay, pMcp, curHx, -4, mcpGoal, -10, true, false, closeGuard);
+          const useSec = !!(pl && pl.hasSec);
+          let mcpDeg = solveContactCurlDeg(fgF.ptsProx, fgM.ptsProx, pl, mSplay, pMcp, curHx, -4, mcpGoal, -16, true, useSec, closeGuard);
+          if (pl && fgF.midName) {
+            const pPipPre = transformPt(mSplay, pPip0);
+            while (mcpDeg > -16 && primSdfLoc(pl, rotPt(pPipPre, pMcp, curHx, -mcpDeg * DEG2RAD), useSec) < 0.0055) {
+              mcpDeg -= 2.0;
+            }
+          }
           const mProx = mat4Mul(dsMat4RotAround(pMcp, curHx, -mcpDeg * DEG2RAD), mSplay);
           out.set(fgF.proxName, mat4Mul(mHand, mProx));
 
           if (fgF.midName) {
             const pPipW = transformPt(mProx, pPip0);
-            const pipDeg = solveContactCurlDeg(fgF.ptsMid, fgM.ptsMid, pl, mProx, pPipW, curHx, 0, pipGoal, -10, false, false, closeGuard);
+            let pipDeg = solveContactCurlDeg(fgF.ptsMid, fgM.ptsMid, pl, mProx, pPipW, curHx, 0, pipGoal, -24, false, useSec, closeGuard);
+            if (pl && fgF.distName) {
+              const pDipPre = transformPt(mProx, pDip0);
+              while (pipDeg > -24 && primSdfLoc(pl, rotPt(pDipPre, pPipW, curHx, -pipDeg * DEG2RAD), useSec) < 0.0068) {
+                pipDeg -= 2.0;
+              }
+            }
             const mMid = mat4Mul(dsMat4RotAround(pPipW, curHx, -pipDeg * DEG2RAD), mProx);
             out.set(fgF.midName, mat4Mul(mHand, mMid));
             if (fgF.distName) {
               const pDipW = transformPt(mMid, pDip0);
-              const dipDeg = solveContactCurlDeg(fgF.ptsDist, fgM.ptsDist, pl, mMid, pDipW, curHx, 0, dipGoal, -8, false, false, closeGuard);
+              const dipDeg = solveContactCurlDeg(fgF.ptsDist, fgM.ptsDist, pl, mMid, pDipW, curHx, 0, dipGoal, -36, false, useSec, closeGuard);
               const mDist = mat4Mul(dsMat4RotAround(pDipW, curHx, -dipDeg * DEG2RAD), mMid);
               out.set(fgF.distName, mat4Mul(mHand, mDist));
             }
@@ -3822,11 +3835,11 @@
       addSphere(endR, c.rimTubeRadiusM * 0.92, MAT_STEEL);
       const fwdL = dsNorm(dsCross(mb.barL, [0, 1, 0]));
       const fwdR = dsNorm(dsCross([0, 1, 0], mb.barR));
-      const clPiv = dsAdd(dsAdd(inL, dsMul(fwdL, 0.022)), [0, -0.005, 0]);
-      const clTip = dsAdd(dsAdd(dsAdd(mb.gripL, dsMul(fwdL, 0.048 - 0.020*inp.clutch01)), dsMul(mb.barL, 0.036)), [0, -0.010, 0]);
+      const clPiv = dsAdd(dsAdd(inL, dsMul(fwdL, 0.038)), [0, -0.003, 0]);
+      const clTip = dsAdd(dsAdd(dsAdd(mb.gripL, dsMul(fwdL, 0.062 - 0.025*inp.clutch01)), dsMul(mb.barL, 0.006)), [0, -0.004, 0]);
       addTube(clPiv, clTip, 0.0050, 0.0042, MAT_STEEL, 8); addSphere(clTip, 0.0065, MAT_STEEL);
-      const brPiv = dsAdd(dsAdd(inR, dsMul(fwdR, 0.022)), [0, -0.005, 0]);
-      const brTip = dsAdd(dsAdd(dsAdd(mb.gripR, dsMul(fwdR, 0.048 - 0.020*inp.brake01)), dsMul(mb.barR, 0.036)), [0, -0.010, 0]);
+      const brPiv = dsAdd(dsAdd(inR, dsMul(fwdR, 0.038)), [0, -0.003, 0]);
+      const brTip = dsAdd(dsAdd(dsAdd(mb.gripR, dsMul(fwdR, 0.062 - 0.025*inp.brake01)), dsMul(mb.barR, 0.006)), [0, -0.004, 0]);
       addTube(brPiv, brTip, 0.0050, 0.0042, MAT_STEEL, 8); addSphere(brTip, 0.0065, MAT_STEEL);
     } else {
       const wf = dsEvalWheelFrame(p0, c, floorSnapY);
@@ -4211,23 +4224,26 @@
         const basePalm = dsNorm([0, -0.96, -0.28]);
         basisL = dsBuildHandBasis( 1, dsMul(mb.barL, -1), basePalm);
         basisR = dsBuildHandBasis(-1, dsMul(mb.barR, -1), basePalm);
-        const fwdL = dsNorm(dsCross([0, 1, 0], mb.barL));
-        const fwdR = dsNorm(dsCross(mb.barR, [0, 1, 0]));
+        const fwdL = dsNorm(dsCross(mb.barL, [0, 1, 0]));
+        const fwdR = dsNorm(dsCross([0, 1, 0], mb.barR));
         const clP = dsClamp(inp.clutch01, 0, 1), brP = dsClamp(inp.brake01, 0, 1);
-        const clPiv = dsAdd(dsSub(gripL, dsMul(mb.barL, 0.068)), dsAdd(dsMul(fwdL, 0.020), [0, -0.005, 0]));
-        const clTip = dsAdd(gripL, dsAdd(dsMul(fwdL, 0.039 - 0.015 * clP), dsAdd(dsMul(mb.barL, 0.036), [0, -0.009, 0])));
-        const brPiv = dsAdd(dsSub(gripR, dsMul(mb.barR, 0.068)), dsAdd(dsMul(fwdR, 0.020), [0, -0.005, 0]));
-        const brTip = dsAdd(gripR, dsAdd(dsMul(fwdR, 0.039 - 0.015 * brP), dsAdd(dsMul(mb.barR, 0.036), [0, -0.009, 0])));
-        primL = { kind: "cyl", c: gripL, a: mb.barL, r: rTubeL, majorR: 0, hasSec: true, secA: clPiv, secB: clTip, secR: 0.0052 };
-        primR = { kind: "cyl", c: gripR, a: mb.barR, r: rTubeR, majorR: 0, hasSec: true, secA: brPiv, secB: brTip, secR: 0.0052 };
+        const hwM = dsClamp(c.handlebarHalfWidthM, 0.22, 0.44);
+        const inL = dsAdd(mb.stem, dsMul(mb.barL, hwM * 0.62));
+        const inR = dsAdd(mb.stem, dsMul(mb.barR, hwM * 0.62));
+        const clPiv = dsAdd(dsAdd(inL, dsMul(fwdL, 0.038)), [0, -0.003, 0]);
+        const clTip = dsAdd(dsAdd(dsAdd(gripL, dsMul(fwdL, 0.062 - 0.025 * clP)), dsMul(mb.barL, 0.006)), [0, -0.004, 0]);
+        const brPiv = dsAdd(dsAdd(inR, dsMul(fwdR, 0.038)), [0, -0.003, 0]);
+        const brTip = dsAdd(dsAdd(dsAdd(gripR, dsMul(fwdR, 0.062 - 0.025 * brP)), dsMul(mb.barR, 0.006)), [0, -0.004, 0]);
+        primL = { kind: "cyl", c: gripL, a: mb.barL, r: rTubeL, majorR: 0, hasSec: true, secA: clPiv, secB: clTip, secR: 0.0048 };
+        primR = { kind: "cyl", c: gripR, a: mb.barR, r: rTubeR, majorR: 0, hasSec: true, secA: brPiv, secB: brTip, secR: 0.0048 };
         hdL = inp.clutch01 > 0.12 ? evaluateHandGrip20DofJs("lever_pull", inp.clutch01) : evaluateHandGrip20DofJs("handlebar", 0.94);
         hdR = inp.brake01  > 0.12 ? evaluateHandGrip20DofJs("lever_pull", inp.brake01)  : evaluateHandGrip20DofJs("handlebar", 0.94);
       } else {
         const wf = dsEvalWheelFrame(p0, c, 0.0);
         const flatB = dsClamp((c.wheelTiltDeg - 32.0) / 30.0, 0, 1);
         flatBGlobal = flatB;
-        const baseL = c.steeringKind === "yoke" ? 0.0 : (10.0 - 14.0 * flatB);
-        const baseR = c.steeringKind === "yoke" ? 180.0 : (170.0 + 14.0 * flatB);
+        const baseL = c.steeringKind === "yoke" ? 0.0 : (10.0 + 26.0 * flatB);
+        const baseR = c.steeringKind === "yoke" ? 180.0 : (170.0 - 26.0 * flatB);
         const wrapHand = (rawDeg, restDeg, minOk, maxOk) => {
           if (c.steeringKind === "yoke") return { ang: dsClamp(rawDeg, restDeg - 115, restDeg + 115), lift: 0 };
           if (rawDeg < minOk || rawDeg > maxOk) {
@@ -4251,8 +4267,9 @@
           const rOut = dsAdd(dsMul(wf.wRight, Math.cos(rad)), dsMul(wf.wUp, Math.sin(rad)));
           const pt = dsSub(dsAdd(wf.hub, dsMul(rOut, c.wheelRadiusM)), dsMul(wf.wAxis, liftM));
           const thumbD = dsNorm(dsMul(dsCross(wf.wAxis, rOut), sgn));
-          const axW = 0.52 * flatB - 0.28 * (1.0 - flatB);
-          const palmD = dsNorm(dsAdd(dsMul(rOut, -0.90), dsMul(wf.wAxis, axW)));
+          const axW = 0.72 * flatB - 0.28 * (1.0 - flatB);
+          const rW = -(0.90 - 0.18 * flatB);
+          const palmD = dsNorm(dsAdd(dsMul(rOut, rW), dsMul(wf.wAxis, axW)));
           return { pt, ax: thumbD, b: dsBuildHandBasis(sgn, thumbD, palmD) };
         };
         const gL = wheelGrip( 1, angL, wl.lift);
@@ -4348,7 +4365,7 @@
         const isSph = side === 0 ? sphereL : sphereR;
         const poleW = isMoto
           ? [sgn * 0.28, -0.72, -0.64]
-          : [sgn * (0.64 + 0.14 * flatBGlobal), -0.62 + 0.48 * flatBGlobal, -0.46 - 0.10 * flatBGlobal];
+          : [sgn * (0.64 - 0.30 * flatBGlobal), -0.62 + 0.08 * flatBGlobal, -0.46 - 0.22 * flatBGlobal];
         const tLoc = dsInvRigidPt(hier.outM[jPar], tw);
         const poleLoc = dsInvRigidDir(hier.outM[jPar], poleW);
         const ik = dsSolveTwoBoneLocal(pivots[jSh], pivots[jEl], pivots[jWr], tLoc, poleLoc, -1, 8, 140);
@@ -10681,7 +10698,7 @@
 
   async function init() {
     try {
-      const vq = "?v=56";
+      const vq = "?v=57";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools
