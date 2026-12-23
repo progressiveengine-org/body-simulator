@@ -48,6 +48,8 @@ add_library(bs_core STATIC
   src/anatomy/ligament_system.cpp
   src/anatomy/muscle_system.cpp
   src/anatomy/soft_tissue_body.cpp
+  src/physiology/neuro_sensory_engine.cpp
+  src/physiology/thermo_hemodynamics.cpp
   src/anatomy/skeleton_fracture.cpp
   src/anatomy/skeleton_surgery.cpp
   src/anatomy/skeleton_cranium22.cpp
@@ -81,7 +83,7 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test soft_tissue_body_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test)
+  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test soft_tissue_body_test neuro_thermo_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test)
     add_executable(bs_${t} tests/${t}.cpp)
     target_link_libraries(bs_${t} PRIVATE bs_core)
     target_compile_options(bs_${t} PRIVATE ${BS_WARN})

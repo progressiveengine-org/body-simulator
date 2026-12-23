@@ -806,8 +806,8 @@ SoftTissueAssemblyResult build_soft_tissue_body(
   skin_mesh.hounsfield_units = 42.0f;
 
   const float z_neck_base = c7 ? (c7->center.z + 0.015f) : (z_head_c - 0.014f);
-  const float r_neck_x = (is_male ? 0.056f : 0.047f) * h_sc * (0.94f + 0.07f * mus_sc) * (1.0f + 0.30f * fat_delta);
-  const float r_neck_z = (is_male ? 0.057f : 0.048f) * h_sc * (0.94f + 0.07f * mus_sc) * (1.0f + 0.30f * fat_delta);
+  const float r_neck_x = (is_male ? 0.059f : 0.053f) * h_sc * (0.94f + 0.07f * mus_sc) * (1.0f + 0.30f * fat_delta);
+  const float r_neck_z = (is_male ? 0.060f : 0.052f) * h_sc * (0.94f + 0.07f * mus_sc) * (1.0f + 0.30f * fat_delta);
 
   // =================================================================================================
   // 1. CONTINUOUS SCULPTED HEAD, FACE (RECESSED EYELIDS, NOSE, CHEEKBONES, SMOOTH CHIN-NECK, EARS)
@@ -847,7 +847,7 @@ SoftTissueAssemblyResult build_soft_tissue_body(
                                 : (r_head_za * crown_s);
       const float zp_head = r_head_zp * crown_s * (v_face < 0.34f ? lerpf(0.58f, 1.0f, smooth01(0.0f, 0.34f, v_face)) : 1.0f);
 
-      const float neck_flare = 1.0f + 0.22f * std::pow(1.0f - clampf(vr / 0.24f, 0.0f, 1.0f), 1.8f);
+      const float neck_flare = 1.0f + 0.36f * std::pow(1.0f - clampf(vr / 0.28f, 0.0f, 1.0f), 1.5f);
       const float rx_base = lerpf(r_neck_x * neck_flare, rx_head, head_blend);
       const float z_ctr = lerpf(z_neck_base, z_head_c, head_blend);
 
@@ -998,24 +998,25 @@ SoftTissueAssemblyResult build_soft_tissue_body(
 
   // Build C1-smooth anatomical lateral width (`rx`), anterior depth (`zf`), and posterior depth (`zb`) curves!
   // Completely encloses Scapulae, Clavicles, Ribcage, External Obliques & Pelvis with ZERO skeletal/muscle poke-through!
-  const float rx_hip   = std::max(ct_pel_rx + 0.022f, (is_male ? 0.166f : 0.172f) * h_sc) * (1.0f + 0.65f * gynoid_fat);
-  const float rx_iliac = std::max(ct_pel_rx + 0.014f, (is_male ? 0.158f : 0.150f) * h_sc) * (1.0f + 0.55f * gynoid_fat);
-  const float rx_waist = (is_male ? 0.145f : 0.119f) * h_sc * (0.94f + 0.07f * mus_sc) * (1.0f + 0.85f * android_fat);
-  const float rx_under = std::max(ct_rib_rx + 0.018f, (is_male ? 0.162f : 0.138f) * h_sc) * (1.0f + 0.45f * android_fat);
-  const float rx_bust  = std::max(ct_rib_rx + 0.024f, (is_male ? 0.180f : 0.150f) * h_sc) * (0.94f + 0.08f * mus_sc) * (1.0f + 0.38f * android_fat);
-  const float rx_sh    = std::max(rx_bust + 0.010f, ct_sh_rx + (is_male ? 0.006f : 0.002f));
+  const float rx_hip   = std::max(ct_pel_rx + 0.024f, (is_male ? 0.168f : 0.175f) * h_sc) * (1.0f + 0.65f * gynoid_fat);
+  const float rx_iliac = std::max(ct_pel_rx + 0.018f, (is_male ? 0.160f : 0.155f) * h_sc) * (1.0f + 0.55f * gynoid_fat);
+  const float rx_waist = (is_male ? 0.150f : 0.130f) * h_sc * (0.94f + 0.08f * mus_sc) * (1.0f + 0.85f * android_fat);
+  const float rx_under = std::max(ct_rib_rx + 0.022f, (is_male ? 0.165f : 0.144f) * h_sc) * (1.0f + 0.45f * android_fat);
+  const float rx_bust  = std::max(ct_rib_rx + 0.026f, (is_male ? 0.182f : 0.154f) * h_sc) * (0.94f + 0.08f * mus_sc) * (1.0f + 0.38f * android_fat);
+  const float rx_sh    = std::max(rx_bust + 0.008f, ct_sh_rx + (is_male ? 0.004f : 0.000f));
 
   const std::vector<Knot1D> k_rx = {
       {y_torso_lo, 0.036f * h_sc},
-      {y_crotch + 0.028f, rx_hip * 0.88f},
+      {y_crotch + 0.028f, rx_hip * 0.90f},
       {y_hip_max,  rx_hip},
       {y_pel_top,  rx_iliac},
       {y_waist,    rx_waist},
       {y_under,    rx_under},
       {y_bust,     rx_bust},
       {y_sh,       rx_sh},
-      {y_clav + 0.010f, rx_sh * 0.72f},
-      {y_clav + 0.038f, r_neck_x * 1.08f},
+      {y_clav + 0.004f, rx_sh * 0.78f},
+      {y_clav + 0.026f, rx_sh * 0.46f},
+      {y_clav + 0.048f, r_neck_x * 1.12f},
       {y_torso_hi, r_neck_x},
   };
 
@@ -1227,11 +1228,11 @@ SoftTissueAssemblyResult build_soft_tissue_body(
       const Vec3 p_el{rig.joints[j_fore].pivot[0], rig.joints[j_fore].pivot[1], rig.joints[j_fore].pivot[2]};
       const Vec3 p_wr{rig.joints[j_hand].pivot[0], rig.joints[j_hand].pivot[1], rig.joints[j_hand].pivot[2]};
 
-      // Measure real CT palm bounding box (all 5 metacarpals) so ZERO metacarpals or knuckles poke out!
+      // Measure real CT palm bounding box (all 5 metacarpals + thenar/hypothenar eminences) so ZERO bones/muscles poke out!
       Vec3 p_mcp_ctr = p_wr + Vec3{0.0f, -0.082f * h_sc, 0.0f};
       Vec3 hand_lat{s, 0.0f, 0.0f};
-      float palm_hw = (is_male ? 0.044f : 0.039f) * h_sc;
-      float palm_ht = (is_male ? 0.017f : 0.015f) * h_sc;
+      float palm_hw = (is_male ? 0.047f : 0.042f) * h_sc;
+      float palm_ht = (is_male ? 0.022f : 0.020f) * h_sc;
       if (hm2 && hm3 && hm5) {
         p_mcp_ctr = {
             0.5f * (hm2->center.x + hm5->center.x),
@@ -1241,7 +1242,7 @@ SoftTissueAssemblyResult build_soft_tissue_body(
         const Vec3 span_v = hm2->center - hm5->center;
         if (len3(span_v) > 0.01f) {
           hand_lat = norm3(span_v);
-          palm_hw = std::max(palm_hw, 0.5f * len3(span_v) + 0.015f * h_sc);
+          palm_hw = std::max(palm_hw, 0.5f * len3(span_v) + 0.018f * h_sc);
         }
       }
       const Vec3 hand_down = norm3(p_mcp_ctr - p_wr);
@@ -1295,9 +1296,9 @@ SoftTissueAssemblyResult build_soft_tissue_body(
         } else if (u < 0.84f) {
           const float t = (u - 0.46f) / 0.38f;
           ctr = lerp3(p_el, p_wr, t);
-          const float fore_belly = 0.010f * mus_sc * gauss(t - 0.24f, 0.22f);
-          rx = (lerpf(0.036f, 0.027f, t) + fore_belly) * arm_sc;
-          rz = (lerpf(0.034f, 0.020f, t) + fore_belly * 0.82f) * arm_sc;
+          const float fore_belly = 0.012f * mus_sc * gauss(t - 0.28f, 0.25f);
+          rx = (lerpf(0.038f, 0.031f, t) + fore_belly) * arm_sc;
+          rz = (lerpf(0.036f, 0.025f, t) + fore_belly * 0.85f) * arm_sc;
           if (t < 0.18f) {
             ja = j_arm; jb = j_fore; wa = 1.0f - smooth01(0.0f, 0.18f, t);
           } else if (t > 0.84f) {
@@ -1309,9 +1310,9 @@ SoftTissueAssemblyResult build_soft_tissue_body(
           const float t = (u - 0.84f) / 0.16f;
           ctr = lerp3(p_wr, p_mcp_ctr, t);
           // Smoothly widen wrist -> full metacarpal palm & rounded distal knuckle roll!
-          const float end_t = (t > 0.88f) ? std::sqrt(std::max(0.25f, 1.0f - std::pow((t - 0.88f) / 0.12f, 2.0f))) : 1.0f;
-          rx = lerpf(0.027f * arm_sc, palm_hw, smooth01(0.0f, 0.72f, t)) * end_t;
-          rz = lerpf(0.020f * arm_sc, palm_ht, smooth01(0.0f, 0.72f, t)) * end_t;
+          const float end_t = (t > 0.88f) ? std::sqrt(std::max(0.28f, 1.0f - std::pow((t - 0.88f) / 0.12f, 2.0f))) : 1.0f;
+          rx = lerpf(0.031f * arm_sc, palm_hw, smooth01(0.0f, 0.68f, t)) * end_t;
+          rz = lerpf(0.025f * arm_sc, palm_ht, smooth01(0.0f, 0.68f, t)) * end_t;
           ja = jb = j_hand; wa = 1.0f;
         }
 
@@ -1327,9 +1328,10 @@ SoftTissueAssemblyResult build_soft_tissue_body(
           float r_l = rx, r_a = rz;
           if (u >= 0.84f) {
             const float t_p = (u - 0.84f) / 0.16f;
-            const float thenar = gauss(t_p - 0.45f, 0.30f) * std::max(0.0f, ct) * std::max(0.0f, st);
-            r_a += 0.0065f * thenar;
-            r_l += 0.0040f * thenar;
+            const float thenar = gauss(t_p - 0.44f, 0.34f) * std::max(0.0f, ct) * std::max(0.0f, st);
+            const float hypoth = gauss(t_p - 0.48f, 0.34f) * std::max(0.0f, -ct) * std::max(0.0f, st);
+            r_a += 0.0110f * thenar + 0.0085f * hypoth;
+            r_l += 0.0065f * thenar + 0.0045f * hypoth;
           }
           const Vec3 p = ctr + b_lat_o * (r_l * ct) + b_ant * (r_a * st);
           append_vertex(skin_mesh, {p, ja, jb, wa, 234u, kSkinMat});
@@ -1357,8 +1359,8 @@ SoftTissueAssemblyResult build_soft_tissue_body(
         const Vec3 p2 = (dig == 1) ? b_prox->center : (b_mid ? b_mid->center : lerp3(b_prox->center, b_dist->center, 0.50f));
         const Vec3 p3 = b_dist->center + dir_d * (dig == 1 ? 0.0135f : 0.0125f) * h_sc;
 
-        const float r_base = ((dig == 1) ? 0.0138f : ((dig == 5) ? 0.0082f : 0.0094f)) * h_sc * (is_male ? 1.07f : 0.97f);
-        const float r_tip  = ((dig == 1) ? 0.0094f : ((dig == 5) ? 0.0064f : 0.0074f)) * h_sc * (is_male ? 1.07f : 0.97f);
+        const float r_base = ((dig == 1) ? 0.0185f : ((dig == 5) ? 0.0082f : 0.0094f)) * h_sc * (is_male ? 1.07f : 0.97f);
+        const float r_tip  = ((dig == 1) ? 0.0098f : ((dig == 5) ? 0.0064f : 0.0074f)) * h_sc * (is_male ? 1.07f : 0.97f);
 
         Vec3 f_lat = norm3(cross3(hand_palm, dir_d));
         if (len3(f_lat) < 0.2f) f_lat = {1.0f, 0.0f, 0.0f};
@@ -1421,8 +1423,8 @@ SoftTissueAssemblyResult build_soft_tissue_body(
       const Vec3 p_hip{rig.joints[j_th].pivot[0], rig.joints[j_th].pivot[1], rig.joints[j_th].pivot[2]};
       const Vec3 p_kn {rig.joints[j_leg].pivot[0], rig.joints[j_leg].pivot[1], rig.joints[j_leg].pivot[2]};
       const Vec3 p_ank{rig.joints[j_foot].pivot[0], rig.joints[j_foot].pivot[1], rig.joints[j_foot].pivot[2]};
-      // Smoothly embedded deep inside the pelvic hip socket (ZERO horizontal front/back crease!)
-      const Vec3 p_hip_in{p_hip.x * 0.80f, y_pel_top - 0.012f, p_hip.z - 0.004f};
+      // Smoothly embedded deep inside the pelvic hip socket (ZERO protruding diagonal crease on shorts!)
+      const Vec3 p_hip_in{p_hip.x * 0.74f, y_pel_top - 0.016f, p_hip.z - 0.014f};
       // Extend leg ALL THE WAY DOWN into heel (`y_floor + 0.020`) so ankle-to-foot has ZERO gap!
       const Vec3 p_ank_bot{p_ank.x, y_floor + 0.022f, cal ? lerpf(cal->center.z, p_ank.z, 0.50f) : p_ank.z};
 
@@ -1444,16 +1446,16 @@ SoftTissueAssemblyResult build_soft_tissue_body(
 
         if (u < 0.48f) {
           const float t = u / 0.48f;
-          ctr = (t < 0.22f) ? lerp3(p_hip_in, p_hip, t / 0.22f) : lerp3(p_hip, p_kn, (t - 0.22f) / 0.78f);
-          // Smooth hemispherical hip-root taper (`0.52 -> 1.0`) tucked seamlessly inside the torso hips!
-          const float top_tuck = (t < 0.20f) ? lerpf(0.52f, 1.0f, smooth01(0.0f, 0.20f, t)) : 1.0f;
-          const float th_top = (is_male ? 0.083f : 0.088f) * h_sc * leg_fat * leg_mus;
-          const float kn_r   = (is_male ? 0.055f : 0.051f) * h_sc * (0.94f + 0.16f * gynoid_fat);
+          ctr = (t < 0.24f) ? lerp3(p_hip_in, p_hip, t / 0.24f) : lerp3(p_hip, p_kn, (t - 0.24f) / 0.76f);
+          // Smooth deep hip-root taper (`0.38 -> 1.0`) tucked seamlessly inside the pelvis shorts!
+          const float top_tuck = (t < 0.26f) ? lerpf(0.38f, 1.0f, smooth01(0.0f, 0.26f, t)) : 1.0f;
+          const float th_top = (is_male ? 0.082f : 0.086f) * h_sc * leg_fat * leg_mus;
+          const float kn_r   = (is_male ? 0.056f : 0.052f) * h_sc * (0.94f + 0.16f * gynoid_fat);
           const float q_bulge = 0.011f * mus_sc * gauss(t - 0.50f, 0.24f);
           const float h_bulge = 0.010f * mus_sc * gauss(t - 0.40f, 0.24f);
           rx   = (lerpf(th_top, kn_r, std::pow(t, 0.88f)) + 0.40f * q_bulge) * top_tuck;
-          rz_f = (lerpf(th_top * 0.96f, std::max(kn_r * 1.04f, pat_z_clear), std::pow(t, 0.85f)) + q_bulge) * top_tuck;
-          rz_b = (lerpf(th_top * 1.04f, kn_r * 0.98f, std::pow(t, 0.82f)) + h_bulge) * top_tuck;
+          rz_f = (lerpf(th_top * 0.90f, std::max(kn_r * 1.04f, pat_z_clear), std::pow(t, 0.85f)) + q_bulge) * top_tuck;
+          rz_b = (lerpf(th_top * 0.98f, kn_r * 0.98f, std::pow(t, 0.82f)) + h_bulge) * top_tuck;
           if (t < 0.22f) {
             ja = j_pel; jb = j_th; wa = 1.0f - smooth01(0.0f, 0.22f, t);
           } else if (t > 0.84f) {
@@ -1464,13 +1466,13 @@ SoftTissueAssemblyResult build_soft_tissue_body(
         } else if (u < 0.93f) {
           const float t = (u - 0.48f) / 0.45f;
           ctr = lerp3(p_kn, p_ank, t);
-          const float kn_r = (is_male ? 0.055f : 0.051f) * h_sc * (0.94f + 0.16f * gynoid_fat);
-          const float ank_r = (is_male ? 0.038f : 0.035f) * h_sc;
-          const float calf_lat = (is_male ? 0.015f : 0.013f) * h_sc * leg_mus * gauss(t - 0.28f, 0.19f);
-          const float calf_post = (is_male ? 0.024f : 0.020f) * h_sc * leg_mus * gauss(t - 0.29f, 0.18f);
+          const float kn_r = (is_male ? 0.056f : 0.052f) * h_sc * (0.94f + 0.16f * gynoid_fat);
+          const float ank_r = (is_male ? 0.045f : 0.042f) * h_sc;
+          const float calf_lat = (is_male ? 0.017f : 0.015f) * h_sc * leg_mus * gauss(t - 0.34f, 0.26f);
+          const float calf_post = (is_male ? 0.024f : 0.021f) * h_sc * leg_mus * gauss(t - 0.30f, 0.20f);
           rx   = lerpf(kn_r, ank_r, t) + calf_lat;
-          rz_f = lerpf(std::max(kn_r * 1.04f, pat_z_clear), ank_r * 1.12f, t);
-          rz_b = lerpf(kn_r * 0.98f, ank_r * 1.16f, t) + calf_post;
+          rz_f = lerpf(std::max(kn_r * 1.04f, pat_z_clear), ank_r * 1.18f, t);
+          rz_b = lerpf(kn_r * 0.98f, ank_r * 1.18f, t) + calf_post;
           if (t < 0.16f) {
             ja = j_th; jb = j_leg; wa = 1.0f - smooth01(0.0f, 0.16f, t);
           } else if (t > 0.84f) {
@@ -1481,10 +1483,10 @@ SoftTissueAssemblyResult build_soft_tissue_body(
         } else {
           const float t = (u - 0.93f) / 0.07f;
           ctr = lerp3(p_ank, p_ank_bot, t);
-          const float ank_r = (is_male ? 0.038f : 0.035f) * h_sc;
-          rx   = lerpf(ank_r, ank_r * 0.90f, t);
-          rz_f = lerpf(ank_r * 1.12f, ank_r * 1.32f, t);
-          rz_b = lerpf(ank_r * 1.16f, ank_r * 1.28f, t);
+          const float ank_r = (is_male ? 0.045f : 0.042f) * h_sc;
+          rx   = lerpf(ank_r, ank_r * 0.92f, t);
+          rz_f = lerpf(ank_r * 1.18f, ank_r * 1.34f, t);
+          rz_b = lerpf(ank_r * 1.18f, ank_r * 1.28f, t);
           ja = jb = j_foot; wa = 1.0f;
         }
 
@@ -1707,8 +1709,8 @@ SoftTissueAssemblyResult attach_soft_tissue_to_skeleton(
 
 SoftTissueCutawayMode parse_cutaway_mode(std::string_view token) noexcept {
   const std::string t = to_lower_ascii(token);
-  if (t == "half" || t == "half_right" || t == "right" || t == "sagittal") return SoftTissueCutawayMode::HalfRightExposed;
-  if (t == "half_left" || t == "left") return SoftTissueCutawayMode::HalfLeftExposed;
+  if (t == "half" || t == "half_right" || t == "right_half" || t == "right" || t == "sagittal") return SoftTissueCutawayMode::HalfRightExposed;
+  if (t == "half_left" || t == "left_half" || t == "left") return SoftTissueCutawayMode::HalfLeftExposed;
   if (t == "window" || t == "torso" || t == "chest") return SoftTissueCutawayMode::TorsoWindow;
   return SoftTissueCutawayMode::None;
 }

@@ -36,6 +36,7 @@
 #include "core/body_params.h"
 #include "physics/drivesim_cockpit_ik.h"
 #include "physics/spine_and_contact_solver.h"
+#include "physiology/neuro_sensory_engine.h"
 #include "platform/pngwrite.h"
 #include "render/osteology_studio_pbr.h"
 
@@ -293,6 +294,7 @@ int main(int argc, char** argv) {
   mus_opts.regions = bs::anatomy::MuscleRegionMask::None;
   bool enable_skin = false;
   bool enable_adipose = false;
+  bool enable_nerves = false;
   bool force_modesty = false;
   bs::anatomy::SoftTissueCutawayMode skin_cutaway = bs::anatomy::SoftTissueCutawayMode::None;
   double fat_override = -1.0;
@@ -326,6 +328,7 @@ int main(int argc, char** argv) {
     if (k == "--muscle-no-fascia") { mus_opts.include_fasciae = false; continue; }
     if (k == "--skin") { enable_skin = true; continue; }
     if (k == "--adipose") { enable_adipose = true; continue; }
+    if (k == "--nerves") { enable_nerves = true; continue; }
     if (k == "--modesty") { force_modesty = true; continue; }
     if (k == "--no-collision-guard") { pose_collision_guard = false; continue; }
     if (k == "--no-cockpit-props") { drivesim_props = false; continue; }
@@ -543,6 +546,12 @@ int main(int argc, char** argv) {
                   srep.total_vertices, srep.total_triangles, srep.estimated_body_mass_kg,
                   srep.waist_circumference_cm, srep.hip_circumference_cm, srep.waist_to_hip_ratio,
                   srep.min_bone_clearance_mm, static_cast<int>(srep.modesty_garment_applied));
+    }
+    if (enable_nerves) {
+      const auto nrep = bs::physiology::build_peripheral_nerve_tree(sk, g);
+      sk.parts.push_back(nrep.mesh);
+      std::printf("[bs_studio_render] Attached Stage 3.5 peripheral nerve tree: %u trunks, %u verts, %u tris\n",
+                  nrep.nerve_trunks_built, nrep.total_vertices, nrep.total_triangles);
     }
     if (!pose_name.empty()) {
       const auto rig = bs::anatomy::extract_ct_skeleton_rig(sk);
