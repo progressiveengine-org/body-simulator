@@ -395,11 +395,37 @@
       }, anim: "idle",
     },
     overhead: {
-      name: "Overhead Reach", sub: "Cranium parting guard", rootRot: [0, 0, 0], rootY: 0.0,
+      name: "Overhead Reach", sub: "2:1 scapular + cranium guard", rootRot: [0, 0, 0], rootY: 0.0,
       j: {
-        6: [0, 0, 16], 7: [0, 0, -16],
-        8: [-156, 0, 14], 9: [-156, 0, -14],
+        6: [-18, 0, 24], 7: [-18, 0, -24],
+        8: [-136, 12, 8], 9: [-136, -12, -8],
         10: [-12, 0, 0], 11: [-12, 0, 0],
+      }, anim: "idle",
+    },
+    bicep_curl: {
+      name: "Bicep Flex", sub: "Concentric upper-limb pump", rootRot: [0, 0, 0], rootY: 0.0,
+      j: {
+        1: [-3, 0, 0], 2: [-4, 0, 0],
+        6: [0, 0, 16], 7: [0, 0, -16],
+        8: [-18, -12, 58], 9: [-18, 12, -58],
+        10: [-104, 0, 0], 11: [-104, 0, 0],
+        14: [-6, 8, 6], 15: [-6, -8, -6], 16: [10, 0, 0], 17: [10, 0, 0],
+      }, anim: "idle",
+    },
+    lunge: {
+      name: "Split Lunge", sub: "Asymmetric hip flex/ext", rootRot: [10, 0, 0], rootY: 0.0,
+      j: {
+        1: [-4, 0, 0], 2: [-4, 0, 0],
+        8: [-34, -8, 14], 9: [24, 8, -14], 10: [-68, 0, 0], 11: [-56, 0, 0],
+        14: [-84, 6, 6], 15: [26, -4, -6], 16: [88, 0, 0], 17: [54, 0, 0], 18: [-10, 0, 0], 19: [28, 0, 0],
+      }, anim: "idle",
+    },
+    bridge: {
+      name: "Glute Bridge", sub: "Supine posterior chain", rootRot: [-70, 0, 0], rootY: 0.0,
+      j: {
+        1: [-12, 0, 0], 2: [-12, 0, 0], 3: [14, 0, 0],
+        8: [18, 8, 16], 9: [18, -8, -16], 10: [-14, 0, 0], 11: [-14, 0, 0],
+        14: [-12, 8, 12], 15: [-12, -8, -12], 16: [96, 0, 0], 17: [96, 0, 0], 18: [-18, 0, 0], 19: [-18, 0, 0],
       }, anim: "idle",
     },
     drive_compact: {
@@ -3835,12 +3861,12 @@
       addSphere(endR, c.rimTubeRadiusM * 0.92, MAT_STEEL);
       const fwdL = dsNorm(dsCross(mb.barL, [0, 1, 0]));
       const fwdR = dsNorm(dsCross([0, 1, 0], mb.barR));
-      const clPiv = dsAdd(dsAdd(inL, dsMul(fwdL, 0.038)), [0, -0.003, 0]);
-      const clTip = dsAdd(dsAdd(dsAdd(mb.gripL, dsMul(fwdL, 0.062 - 0.025*inp.clutch01)), dsMul(mb.barL, 0.006)), [0, -0.004, 0]);
-      addTube(clPiv, clTip, 0.0050, 0.0042, MAT_STEEL, 8); addSphere(clTip, 0.0065, MAT_STEEL);
-      const brPiv = dsAdd(dsAdd(inR, dsMul(fwdR, 0.038)), [0, -0.003, 0]);
-      const brTip = dsAdd(dsAdd(dsAdd(mb.gripR, dsMul(fwdR, 0.062 - 0.025*inp.brake01)), dsMul(mb.barR, 0.006)), [0, -0.004, 0]);
-      addTube(brPiv, brTip, 0.0050, 0.0042, MAT_STEEL, 8); addSphere(brTip, 0.0065, MAT_STEEL);
+      const clPiv = dsAdd(dsAdd(inL, dsMul(fwdL, 0.036)), [0, -0.003, 0]);
+      const clTip = dsAdd(dsSub(dsAdd(mb.gripL, dsMul(fwdL, 0.060 - 0.020*inp.clutch01)), dsMul(mb.barL, 0.014)), [0, -0.004, 0]);
+      addTube(clPiv, clTip, 0.0050, 0.0042, MAT_STEEL, 8); addSphere(clTip, 0.0056, MAT_STEEL);
+      const brPiv = dsAdd(dsAdd(inR, dsMul(fwdR, 0.036)), [0, -0.003, 0]);
+      const brTip = dsAdd(dsSub(dsAdd(mb.gripR, dsMul(fwdR, 0.060 - 0.020*inp.brake01)), dsMul(mb.barR, 0.014)), [0, -0.004, 0]);
+      addTube(brPiv, brTip, 0.0050, 0.0042, MAT_STEEL, 8); addSphere(brTip, 0.0056, MAT_STEEL);
     } else {
       const wf = dsEvalWheelFrame(p0, c, floorSnapY);
       const rRot = dsAdd(dsMul(wf.wRight, Math.cos(stRad)), dsMul(wf.wUp, Math.sin(stRad)));
@@ -4230,10 +4256,10 @@
         const hwM = dsClamp(c.handlebarHalfWidthM, 0.22, 0.44);
         const inL = dsAdd(mb.stem, dsMul(mb.barL, hwM * 0.62));
         const inR = dsAdd(mb.stem, dsMul(mb.barR, hwM * 0.62));
-        const clPiv = dsAdd(dsAdd(inL, dsMul(fwdL, 0.038)), [0, -0.003, 0]);
-        const clTip = dsAdd(dsAdd(dsAdd(gripL, dsMul(fwdL, 0.062 - 0.025 * clP)), dsMul(mb.barL, 0.006)), [0, -0.004, 0]);
-        const brPiv = dsAdd(dsAdd(inR, dsMul(fwdR, 0.038)), [0, -0.003, 0]);
-        const brTip = dsAdd(dsAdd(dsAdd(gripR, dsMul(fwdR, 0.062 - 0.025 * brP)), dsMul(mb.barR, 0.006)), [0, -0.004, 0]);
+        const clPiv = dsAdd(dsAdd(inL, dsMul(fwdL, 0.036)), [0, -0.003, 0]);
+        const clTip = dsAdd(dsSub(dsAdd(gripL, dsMul(fwdL, 0.060 - 0.020 * clP)), dsMul(mb.barL, 0.014)), [0, -0.004, 0]);
+        const brPiv = dsAdd(dsAdd(inR, dsMul(fwdR, 0.036)), [0, -0.003, 0]);
+        const brTip = dsAdd(dsSub(dsAdd(gripR, dsMul(fwdR, 0.060 - 0.020 * brP)), dsMul(mb.barR, 0.014)), [0, -0.004, 0]);
         primL = { kind: "cyl", c: gripL, a: mb.barL, r: rTubeL, majorR: 0, hasSec: true, secA: clPiv, secB: clTip, secR: 0.0048 };
         primR = { kind: "cyl", c: gripR, a: mb.barR, r: rTubeR, majorR: 0, hasSec: true, secA: brPiv, secB: brTip, secR: 0.0048 };
         hdL = inp.clutch01 > 0.12 ? evaluateHandGrip20DofJs("lever_pull", inp.clutch01) : evaluateHandGrip20DofJs("handlebar", 0.94);
@@ -4584,9 +4610,9 @@
             const step = (pen * gain / denom) * (180 / Math.PI);
             const rMin = m.rig[jSh].rmin, rMax = m.rig[jSh].rmax;
             const overhead = effEuler[jSh][0] < -90;
-            const zLo = overhead ? Math.min(rMin[2], -95) : rMin[2];
-            const zHi = overhead ? Math.max(rMax[2], 95) : rMax[2];
-            effEuler[jSh][2] = Math.max(zLo, Math.min(zHi, effEuler[jSh][2] + Math.max(-18, Math.min(18, jz * step))));
+            const zLo = overhead ? Math.min(rMin[2], -55) : rMin[2];
+            const zHi = overhead ? Math.max(rMax[2], 55) : rMax[2];
+            effEuler[jSh][2] = Math.max(zLo, Math.min(zHi, effEuler[jSh][2] + Math.max(-14, Math.min(14, jz * step))));
             if (allowFlex) effEuler[jSh][0] = Math.max(rMin[0], Math.min(rMax[0], effEuler[jSh][0] + Math.max(-14, Math.min(14, jx * step))));
             effEuler[jSh][1] = Math.max(rMin[1], Math.min(rMax[1], effEuler[jSh][1] + Math.max(-12, Math.min(12, jy * step))));
             if (isDistal) {
@@ -4614,8 +4640,9 @@
           const pAA = Math.max(pHH, pFF);
           if (pAA > 0.001) {
             const sep = Math.min(12, Math.max(1.0, pAA * 165));
-            effEuler[8][2] = Math.min(165, effEuler[8][2] + sep * 0.45);
-            effEuler[9][2] = Math.max(-165, effEuler[9][2] - sep * 0.45);
+            const ovSgn = (effEuler[8][0] < -85 || effEuler[9][0] < -85) ? -1 : 1;
+            effEuler[8][2] = Math.max(-55, Math.min(165, effEuler[8][2] + ovSgn * sep * 0.45));
+            effEuler[9][2] = Math.min(55, Math.max(-165, effEuler[9][2] - ovSgn * sep * 0.45));
             effEuler[8][1] = Math.min(85, effEuler[8][1] + sep * 0.55);
             effEuler[9][1] = Math.max(-85, effEuler[9][1] - sep * 0.55);
             hitTags.add("Arm-Arm"); anyPen = true;
@@ -10698,7 +10725,7 @@
 
   async function init() {
     try {
-      const vq = "?v=57";
+      const vq = "?v=58";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

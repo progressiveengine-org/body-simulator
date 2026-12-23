@@ -410,6 +410,17 @@ void eval_motorcycle_bars(
   grip_r = stem_top + bar_dir_r * (hw * 0.86f);
 }
 
+/// Evaluates authentic shorty 2-finger motorcycle brake/clutch lever pivot & ball-tip coordinates.
+/// Terminates cleanly beneath the Middle finger (`-bar_dir * 0.014 m`) so Ring & Pinky fingers wrap
+/// unobstructed around the handlebar grip with zero finger-pinch hazard even at 100% full pull!
+void eval_motorcycle_lever(
+    const V3& grip_in, const V3& grip_c, const V3& bar_dir, const V3& fwd_dir,
+    float pull_01, V3& out_piv, V3& out_tip) noexcept {
+  const float p = std::clamp(pull_01, 0.0f, 1.0f);
+  out_piv = grip_in + fwd_dir * 0.036f - V3{0.0f, 0.003f, 0.0f};
+  out_tip = grip_c + fwd_dir * (0.060f - 0.020f * p) - bar_dir * 0.014f - V3{0.0f, 0.004f, 0.0f};
+}
+
 void append_tube_prop(
     anatomy::ProceduralBoneMesh& m, const V3& a, const V3& b, float r0, float r1,
     anatomy::BoneMaterialKind mat_k, int segs = 12) {
@@ -903,10 +914,9 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
     const float hw = std::clamp(cockpit.handlebar_half_width_m, 0.22f, 0.44f);
     const V3 grip_in_l = stem + bar_l * (hw * 0.62f);
     const V3 grip_in_r = stem + bar_r * (hw * 0.62f);
-    const V3 cl_piv = grip_in_l + fwd_l * 0.038f - V3{0.0f, 0.003f, 0.0f};
-    const V3 cl_tip = grip_l + fwd_l * (0.062f - 0.025f * cl_p) + bar_l * 0.006f - V3{0.0f, 0.004f, 0.0f};
-    const V3 br_piv = grip_in_r + fwd_r * 0.038f - V3{0.0f, 0.003f, 0.0f};
-    const V3 br_tip = grip_r + fwd_r * (0.062f - 0.025f * br_p) + bar_r * 0.006f - V3{0.0f, 0.004f, 0.0f};
+    V3 cl_piv{}, cl_tip{}, br_piv{}, br_tip{};
+    eval_motorcycle_lever(grip_in_l, grip_l, bar_l, fwd_l, cl_p, cl_piv, cl_tip);
+    eval_motorcycle_lever(grip_in_r, grip_r, bar_r, fwd_r, br_p, br_piv, br_tip);
 
     out.left_grip_prim  = {GripPrimitiveKind::Cylinder, {grip_l.x, grip_l.y, grip_l.z}, {bar_l.x, bar_l.y, bar_l.z},
                            r_tube_l, 0.0f, true,
@@ -1984,15 +1994,14 @@ anatomy::ProceduralBoneMesh build_drivesim_cockpit_props_mesh(
     const V3 fwd_r = norm3(cross3(V3{0.0f, 1.0f, 0.0f}, bar_r));
     const float cl_pull = std::clamp(inputs.clutch_01, 0.0f, 1.0f);
     const float br_pull = std::clamp(inputs.brake_01, 0.0f, 1.0f);
-    const V3 cl_piv = grip_in_l + fwd_l * 0.038f - V3{0.0f, 0.003f, 0.0f};
-    const V3 cl_tip = grip_l + fwd_l * (0.062f - 0.025f * cl_pull) + bar_l * 0.006f - V3{0.0f, 0.004f, 0.0f};
+    V3 cl_piv{}, cl_tip{}, br_piv{}, br_tip{};
+    eval_motorcycle_lever(grip_in_l, grip_l, bar_l, fwd_l, cl_pull, cl_piv, cl_tip);
     append_tube_prop(m, cl_piv, cl_tip, 0.0050f, 0.0042f, anatomy::BoneMaterialKind::CobaltChromeAlloy, 10);
-    append_sphere_prop(m, cl_tip, 0.0065f, anatomy::BoneMaterialKind::CobaltChromeAlloy);
+    append_sphere_prop(m, cl_tip, 0.0056f, anatomy::BoneMaterialKind::CobaltChromeAlloy);
 
-    const V3 br_piv = grip_in_r + fwd_r * 0.038f - V3{0.0f, 0.003f, 0.0f};
-    const V3 br_tip = grip_r + fwd_r * (0.062f - 0.025f * br_pull) + bar_r * 0.006f - V3{0.0f, 0.004f, 0.0f};
+    eval_motorcycle_lever(grip_in_r, grip_r, bar_r, fwd_r, br_pull, br_piv, br_tip);
     append_tube_prop(m, br_piv, br_tip, 0.0050f, 0.0042f, anatomy::BoneMaterialKind::CobaltChromeAlloy, 10);
-    append_sphere_prop(m, br_tip, 0.0065f, anatomy::BoneMaterialKind::CobaltChromeAlloy);
+    append_sphere_prop(m, br_tip, 0.0056f, anatomy::BoneMaterialKind::CobaltChromeAlloy);
   } else {
     V3 hub, w_right, w_up, w_axis;
     eval_wheel_frame(rig, cockpit, floor_shift_y_m, hub, w_right, w_up, w_axis);

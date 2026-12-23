@@ -340,7 +340,7 @@ void simplify_qem(TriMesh& mesh, size_t target_tris) {
         const D3 q1 = (t[1] == moving) ? ec.pos : p1;
         const D3 q2 = (t[2] == moving) ? ec.pos : p2;
         const double max_new = std::max({len3(q1 - q0), len3(q2 - q1), len3(q0 - q2)});
-        if (max_new > std::max(0.032, max_old * 2.0)) {
+        if (max_new > std::max(0.018, max_old * 1.85)) {
           flip = true;
           return;
         }
@@ -747,10 +747,9 @@ bool should_exclude_structure(const std::string& name_lower) {
       "uvular", "veli palatini", "pharyngeal constrictor", "palatopharyngeus",
       "salpingopharyngeus", "stylopharyngeus", "crico-arytenoid", "arytenoid",
       "thyro-arytenoid", "vocalis", "cricothyroid", "aryepiglotticus",
-      "genioglossus", "hyoglossus", "external anal sphincter", "perineal",
-      "levator ani", "iliococcygeus", "pubococcygeus", "puborectalis", "coccygeus",
+      "genioglossus", "hyoglossus", "external anal sphincter",
       "interosseous membrane", "long plantar ligament", "check ligament",
-      "tendinous arch", "artery", "vein", "nerve", "plexus", "ligament",
+      "artery", "vein", "nerve", "plexus", "ligament",
   };
   for (const char* w : kExcl) {
     if (contains(name_lower, w)) return true;
@@ -764,8 +763,14 @@ void classify_muscle(const std::string& name_lower, int8_t side, uint8_t& out_re
                      size_t& out_target_tris, bool& out_is_aponeurosis, bool& out_is_tendon) {
   out_is_aponeurosis = contains(name_lower, "iliotibial") || contains(name_lower, "linea alba") ||
                        contains(name_lower, "retinaculum") || contains(name_lower, "fascia") ||
-                       contains(name_lower, "aponeuro") || contains(name_lower, "decussation");
+                       contains(name_lower, "aponeuro") || contains(name_lower, "decussation") ||
+                       contains(name_lower, "tendinous arch");
   out_is_tendon = contains(name_lower, "calcaneal tendon") || contains(name_lower, "intermediate tendon");
+
+  const bool is_pelvic_floor =
+      contains(name_lower, "coccygeus") || contains(name_lower, "iliococcygeus") ||
+      contains(name_lower, "pubococcygeus") || contains(name_lower, "puborectalis") ||
+      contains(name_lower, "levator ani") || contains(name_lower, "perineal");
 
   // 1. Region & TPS routing
   const bool is_head_neck =
@@ -821,7 +826,12 @@ void classify_muscle(const std::string& name_lower, int8_t side, uint8_t& out_re
       contains(name_lower, "gracilis") || contains(name_lower, "biceps femoris") ||
       contains(name_lower, "semitendinosus") || contains(name_lower, "semimembranosus");
 
-  if (is_lower_leg) {
+  if (is_pelvic_floor) {
+    // Route clinical MRI pelvic floor to HipThigh mesh (`region=3`), warped via bilateral TrunkCore TPS (`tps=1`,
+    // anchored symmetrically onto Pelvis_L + Pelvis_R + Sacrum for authentic Female/Male obstetric outlet dimorphism!)
+    out_region = 3u;
+    out_tps = 1;
+  } else if (is_lower_leg) {
     out_region = 4u;
     out_tps = (side >= 0) ? 4 : 5;
   } else if (is_hip_thigh) {
@@ -841,7 +851,7 @@ void classify_muscle(const std::string& name_lower, int8_t side, uint8_t& out_re
     out_tps = 1;
   }
 
-  // 2. Anatomical triangle budget
+  // 2. Anatomical triangle budget (elevated on bending hero joints to prevent squat/shoulder triangular kinks!)
   const bool is_hero =
       contains(name_lower, "pectoralis major") || contains(name_lower, "deltoid") ||
       contains(name_lower, "trapezius") || contains(name_lower, "gluteus maximus") ||
@@ -856,7 +866,9 @@ void classify_muscle(const std::string& name_lower, int8_t side, uint8_t& out_re
       contains(name_lower, "semitendinosus") || contains(name_lower, "semimembranosus") ||
       contains(name_lower, "sartorius") || contains(name_lower, "gracilis") ||
       contains(name_lower, "tibialis anterior") || contains(name_lower, "brachioradialis") ||
-      contains(name_lower, "adductor magnus") || contains(name_lower, "calcaneal tendon");
+      contains(name_lower, "adductor magnus") || contains(name_lower, "calcaneal tendon") ||
+      contains(name_lower, "tensor fasciae") || contains(name_lower, "brachialis") ||
+      contains(name_lower, "teres major");
 
   const bool is_small =
       contains(name_lower, "lumbrical") || contains(name_lower, "interosse") ||
@@ -869,9 +881,10 @@ void classify_muscle(const std::string& name_lower, int8_t side, uint8_t& out_re
       contains(name_lower, "suboccipital") || contains(name_lower, "obliquus capitis") ||
       contains(name_lower, "rectus capitis");
 
-  if (is_hero) out_target_tris = 820u;
-  else if (is_small) out_target_tris = 130u;
-  else out_target_tris = 320u;
+  if (is_hero) out_target_tris = 1120u;
+  else if (is_pelvic_floor) out_target_tris = (contains(name_lower, "perineal") || contains(name_lower, "tendinous arch")) ? 220u : 360u;
+  else if (is_small) out_target_tris = 140u;
+  else out_target_tris = 360u;
 }
 
 // Principal component axis (power iteration on covariance matrix)
@@ -1214,11 +1227,16 @@ int main(int argc, char** argv) {
   for (const auto& [fma, nm] : fma_to_name) {
     const std::string nl = to_lower(nm);
     if (contains(nl, "iliotibial") || contains(nl, "calcaneal tendon") || contains(nl, "linea alba") ||
-        contains(nl, "flexor retinaculum") || contains(nl, "decussation") || contains(nl, "intermediate tendon")) {
+        contains(nl, "flexor retinaculum") || contains(nl, "decussation") || contains(nl, "intermediate tendon") ||
+        contains(nl, "trapezius") || contains(nl, "tendinous arch of levator ani")) {
       if (auto it = fma_to_els.find(fma); it != fma_to_els.end()) {
         mus_els.insert(it->second.begin(), it->second.end());
       }
     }
+  }
+  // Remove legacy unilateral pelvic-floor duplicates superseded by the complete bilateral FJ2542..FJ2553 MRI set!
+  for (const char* dup_el : {"FJ1449M", "FJ1450", "FJ1450M", "FJ1453M", "FJ1457M", "FJ1458M", "FJ1465", "FJ1465M"}) {
+    mus_els.erase(dup_el);
   }
 
   std::vector<std::string> sorted_els(mus_els.begin(), mus_els.end());
@@ -1328,7 +1346,96 @@ int main(int argc, char** argv) {
     }
     const double u_span = std::max(0.010, u_max - u_min);
 
-    // 4. Spatial-hash Bone Cortical Clearance on mid-belly (prevents rib/scapula/shaft pokethrough!)
+    // 4. Spatial-hash Bone Cortical Clearance + Volume-Preserving Taubin Smooth + Enthesis Pinning +
+    //    Holzbaur (2007) Upper-Limb Physiological Calibration + External Oblique Linea Semilunaris Window!
+    std::vector<std::vector<uint32_t>> adj(nv);
+    for (const auto& t : mesh.tris) {
+      adj[t[0]].push_back(t[1]); adj[t[0]].push_back(t[2]);
+      adj[t[1]].push_back(t[0]); adj[t[1]].push_back(t[2]);
+      adj[t[2]].push_back(t[0]); adj[t[2]].push_back(t[1]);
+    }
+    auto taubin_smooth = [&](std::vector<D3>& pts) {
+      for (double lam : {0.33, -0.34}) {
+        std::vector<D3> nxt = pts;
+        for (size_t i = 0; i < nv; ++i) {
+          if (adj[i].empty()) continue;
+          D3 avg{};
+          for (uint32_t nb : adj[i]) avg = avg + pts[nb];
+          avg = avg * (1.0 / static_cast<double>(adj[i].size()));
+          nxt[i] = pts[i] + (avg - pts[i]) * lam;
+        }
+        pts = std::move(nxt);
+      }
+    };
+    // 3-pass Taubin smoothing on Pectoralis Major & 2-pass on External Oblique to eliminate sternal/costal notches!
+    const int taubin_passes = contains(nl_fixed, "pectoralis major") ? 3
+                            : (contains(nl_fixed, "external oblique") ? 2 : 1);
+    for (int tp = 0; tp < taubin_passes; ++tp) {
+      taubin_smooth(pf);
+      taubin_smooth(pm);
+      taubin_smooth(pa);
+    }
+
+    auto smoothstep01_d = [](double e0, double e1, double x) -> double {
+      const double denom = (std::fabs(e1 - e0) < 1e-6) ? ((e1 >= e0) ? 1e-6 : -1e-6) : (e1 - e0);
+      const double t = std::clamp((x - e0) / denom, 0.0, 1.0);
+      return t * t * (3.0 - 2.0 * t);
+    };
+
+    // Holzbaur et al. (2007) MRI Upper-Limb Volume Calibration: BP3D donor had slim upper-arm bellies
+    // (Deltoid 278 vs ~410 cm^3, Triceps 288 vs ~430 cm^3, Brachialis 86 vs ~135 cm^3) relative to legs/torso!
+    // Inflate along smooth belly normals so upper arms look anatomically proportional to healthy adults!
+    double arm_cal_f = 0.0, arm_cal_m = 0.0;
+    if (region_id == 2u && !is_aponeurosis && !is_tendon) {
+      if (contains(nl_fixed, "deltoid")) { arm_cal_f = 0.0046; arm_cal_m = 0.0068; }
+      else if (contains(nl_fixed, "triceps brachii")) { arm_cal_f = 0.0050; arm_cal_m = 0.0074; }
+      else if (contains(nl_fixed, "biceps brachii")) { arm_cal_f = 0.0034; arm_cal_m = 0.0054; }
+      else if (contains(nl_fixed, "brachialis") || contains(nl_fixed, "coracobrachialis")) { arm_cal_f = 0.0040; arm_cal_m = 0.0058; }
+      else if (contains(nl_fixed, "brachioradialis") || contains(nl_fixed, "carpi") ||
+               contains(nl_fixed, "pronator") || contains(nl_fixed, "supinator") ||
+               contains(nl_fixed, "palmaris") || contains(nl_fixed, "digitorum") ||
+               contains(nl_fixed, "pollicis longus") || contains(nl_fixed, "indicis")) {
+        arm_cal_f = 0.0020; arm_cal_m = 0.0034;
+      }
+    }
+    if (arm_cal_f > 0.0) {
+      const auto n_pre_f = compute_vertex_normals(pf, mesh.tris);
+      const auto n_pre_m = compute_vertex_normals(pm, mesh.tris);
+      const auto n_pre_a = compute_vertex_normals(pa, mesh.tris);
+      for (size_t i = 0; i < nv; ++i) {
+        const double u = std::clamp((dot3(pf[i] - ctr_f, pca) - u_min) / u_span, 0.0, 1.0);
+        const double bw = std::pow(std::sin(kPi * u), 1.10);
+        pf[i] = pf[i] + n_pre_f[i] * (arm_cal_f * bw);
+        pm[i] = pm[i] + n_pre_m[i] * (arm_cal_m * bw);
+        pa[i] = pa[i] + n_pre_a[i] * (arm_cal_f * 0.72 * bw);
+      }
+    }
+
+    // External Oblique (`FJ1452/FJ1452M`) authentic curved Linea Semilunaris window:
+    // True Linea semilunaris curves smoothly from |x|~0.072m at costal margin down to |x|~0.036m at pubis!
+    // Keep everything LATERAL to Linea semilunaris 100% rich crimson muscle, and tuck ONLY the medial
+    // anterior rectus-sheath zone (-8.0 mm Z) cleanly behind our sculpted 6-pack Rectus abdominis!
+    const bool is_ext_oblique = contains(nl_fixed, "external oblique");
+    auto linea_semi_x = [](double y) -> double {
+      const double t = std::clamp((y - 0.90) / 0.34, 0.0, 1.0);
+      return 0.036 + 0.038 * t;
+    };
+    if (is_ext_oblique) {
+      auto tuck_rectus_window = [&](std::vector<D3>& pts) {
+        for (size_t i = 0; i < nv; ++i) {
+          if (pts[i].z > 0.025) {
+            const double xs = linea_semi_x(pts[i].y);
+            const double rw = smoothstep01_d(xs + 0.008, xs - 0.014, std::fabs(pts[i].x));
+            const double zw = smoothstep01_d(0.025, 0.056, pts[i].z);
+            pts[i].z -= 0.0088 * rw * zw;
+          }
+        }
+      };
+      tuck_rectus_window(pf);
+      tuck_rectus_window(pm);
+      tuck_rectus_window(pa);
+    }
+
     auto apply_cortical_clearance = [&](std::vector<D3>& pts, const SkelHash& shash) {
       std::vector<D3> push(nv, {0, 0, 0});
       for (size_t i = 0; i < nv; ++i) {
@@ -1345,13 +1452,6 @@ int main(int argc, char** argv) {
             push[i] = sv.norm * mag;
           }
         }
-      }
-      // 2-pass smooth push displacement across mesh adjacency so silhouette stays silky smooth
-      std::vector<std::vector<uint32_t>> adj(nv);
-      for (const auto& t : mesh.tris) {
-        adj[t[0]].push_back(t[1]); adj[t[0]].push_back(t[2]);
-        adj[t[1]].push_back(t[0]); adj[t[1]].push_back(t[2]);
-        adj[t[2]].push_back(t[0]); adj[t[2]].push_back(t[1]);
       }
       for (int pass = 0; pass < 2; ++pass) {
         std::vector<D3> next_p = push;
@@ -1370,6 +1470,73 @@ int main(int argc, char** argv) {
     apply_cortical_clearance(pm, hash_m25);
     apply_cortical_clearance(pa, hash_f85);
 
+    // Region-aware skeletal joint mask so hanging forearms never steal thigh vertices and
+    // thorax ribs never steal upper-arm/forearm shafts during nearest-bone joint lookup!
+    auto bit = [](uint8_t j) -> uint32_t { return 1u << j; };
+    uint32_t jmask = 0xFFFFFFFFu;
+    const bool is_pelvic_floor_m =
+        contains(nl_fixed, "coccygeus") || contains(nl_fixed, "iliococcygeus") ||
+        contains(nl_fixed, "pubococcygeus") || contains(nl_fixed, "puborectalis") ||
+        contains(nl_fixed, "levator ani") || contains(nl_fixed, "perineal");
+    const bool is_forearm_or_hand = (region_id == 2u) && (
+        contains(nl_fixed, "carpi") || contains(nl_fixed, "pollicis") || contains(nl_fixed, "indicis") ||
+        contains(nl_fixed, "digitorum") || contains(nl_fixed, "digiti minimi") ||
+        contains(nl_fixed, "pronator") || contains(nl_fixed, "supinator") ||
+        contains(nl_fixed, "palmaris") || contains(nl_fixed, "brachioradialis") ||
+        contains(nl_fixed, "anconeus") || contains(nl_fixed, "of left hand") ||
+        contains(nl_fixed, "of right hand") || contains(nl_fixed, "wrist"));
+    const bool is_arm_shaft = (region_id == 2u) && (
+        contains(nl_fixed, "deltoid") || contains(nl_fixed, "biceps brachii") ||
+        contains(nl_fixed, "triceps brachii") || contains(nl_fixed, "brachialis") ||
+        contains(nl_fixed, "coracobrachialis"));
+    const bool is_pec_bridge =
+        contains(nl_fixed, "pectoralis major") || contains(nl_fixed, "pectoralis minor");
+    if (is_pelvic_floor_m) {
+      jmask = bit(0);  // Strictly PelvisRoot (Pelvis_L/R + Sacrum) -> ZERO hip-flex tearing in Squat/Lithotomy!
+    } else if (is_forearm_or_hand) {
+      jmask = bit(8) | bit(9) | bit(10) | bit(11) | bit(12) | bit(13);
+    } else if (is_arm_shaft) {
+      jmask = bit(6) | bit(7) | bit(8) | bit(9) | bit(10) | bit(11);
+    } else if (is_pec_bridge) {
+      jmask = bit(2) | bit(6) | bit(7) | bit(8) | bit(9);
+    } else if (region_id == 3u || region_id == 4u) {
+      jmask = bit(0) | bit(1) | bit(14) | bit(15) | bit(16) | bit(17) | bit(18) | bit(19);
+    } else if (region_id == 0u) {
+      jmask = bit(2) | bit(3) | bit(4) | bit(5) | bit(6) | bit(7);
+    } else if (region_id == 1u) {
+      jmask = bit(0) | bit(1) | bit(2) | bit(3) | bit(6) | bit(7) | bit(8) | bit(9);
+    }
+
+    // Periosteal Tendon Enthesis Pinning (eliminates floating elbow/finger/knee tendon tips in Spine Twist & Squat!):
+    // Smoothly pulls extreme proximal/distal limb tendon tips flush onto nearest bone cortex, with strict
+    // 96% phalanx-cortex hugging on distal hand tendons so ZERO thin needles jut off open fingers!
+    if ((region_id == 2u || region_id == 3u || region_id == 4u) && !is_aponeurosis && !is_pelvic_floor_m) {
+      auto pin_enthesis_tips = [&](std::vector<D3>& pts, const SkelHash& shash) {
+        const double y_wrist = static_cast<double>(rig_f23.joints[(side >= 0) ? 12u : 13u].pivot[1]);
+        for (size_t i = 0; i < nv; ++i) {
+          const double u = std::clamp((dot3(pts[i] - ctr_f, pca) - u_min) / u_span, 0.0, 1.0);
+          const double tip_w = std::max(1.0 - smoothstep01_d(0.0, 0.070, u), smoothstep01_d(0.930, 1.0, u));
+          const bool is_finger_tendon = (is_forearm_or_hand && pts[i].y < y_wrist - 0.010);
+          if (!is_finger_tendon && tip_w < 0.05) continue;
+          SkelVertex sv{};
+          double db = 0.0;
+          if (shash.nearest(pts[i], is_finger_tendon ? 0.032 : 0.022, sv, db, side, jmask)) {
+            if (is_finger_tendon && db > 0.0010) {
+              const D3 anchor = sv.pos + sv.norm * 0.0006;
+              pts[i] = pts[i] + (anchor - pts[i]) * 0.96;
+            } else if (tip_w >= 0.05 && db > 0.0014) {
+              const D3 anchor = sv.pos + sv.norm * 0.0008;
+              pts[i] = pts[i] + (anchor - pts[i]) * (0.80 * tip_w);
+            }
+          }
+        }
+      };
+      pin_enthesis_tips(pf, hash_f23);
+      pin_enthesis_tips(pm, hash_m25);
+      pin_enthesis_tips(pa, hash_f85);
+    }
+
+    vol_m3 = std::fabs(signed_volume_m3(pf, mesh.tris));
     const auto nrm_f = compute_vertex_normals(pf, mesh.tris);
 
     // 5. Compute belly bulge vectors, adult sarcopenia atrophy on F85, MTJ material, AO, and RigJointId
@@ -1392,49 +1559,18 @@ int main(int argc, char** argv) {
     bs_out.joint_w_a.resize(nv, 255u);
     std::vector<D3> dm_vec(nv), da_vec(nv), db_vec(nv);
 
-    // Region-aware skeletal joint mask so hanging forearms never steal thigh vertices and
-    // thorax ribs never steal upper-arm/forearm shafts during nearest-bone joint lookup!
-    auto bit = [](uint8_t j) -> uint32_t { return 1u << j; };
-    uint32_t jmask = 0xFFFFFFFFu;
-    const bool is_forearm_or_hand = (region_id == 2u) && (
-        contains(nl_fixed, "carpi") || contains(nl_fixed, "pollicis") || contains(nl_fixed, "indicis") ||
-        contains(nl_fixed, "digitorum") || contains(nl_fixed, "digiti minimi") ||
-        contains(nl_fixed, "pronator") || contains(nl_fixed, "supinator") ||
-        contains(nl_fixed, "palmaris") || contains(nl_fixed, "brachioradialis") ||
-        contains(nl_fixed, "anconeus") || contains(nl_fixed, "of left hand") ||
-        contains(nl_fixed, "of right hand") || contains(nl_fixed, "wrist"));
-    const bool is_arm_shaft = (region_id == 2u) && (
-        contains(nl_fixed, "deltoid") || contains(nl_fixed, "biceps brachii") ||
-        contains(nl_fixed, "triceps brachii") || contains(nl_fixed, "brachialis") ||
-        contains(nl_fixed, "coracobrachialis"));
-    const bool is_pec_bridge =
-        contains(nl_fixed, "pectoralis major") || contains(nl_fixed, "pectoralis minor");
-    if (is_forearm_or_hand) {
-      jmask = bit(8) | bit(9) | bit(10) | bit(11) | bit(12) | bit(13);
-    } else if (is_arm_shaft) {
-      jmask = bit(6) | bit(7) | bit(8) | bit(9) | bit(10) | bit(11);
-    } else if (is_pec_bridge) {
-      jmask = bit(2) | bit(6) | bit(7) | bit(8) | bit(9);
-    } else if (region_id == 3u || region_id == 4u) {
-      jmask = bit(0) | bit(1) | bit(14) | bit(15) | bit(16) | bit(17) | bit(18) | bit(19);
-    } else if (region_id == 0u) {
-      jmask = bit(2) | bit(3) | bit(4) | bit(5) | bit(6) | bit(7);
-    } else if (region_id == 1u) {
-      jmask = bit(0) | bit(1) | bit(2) | bit(3) | bit(6) | bit(7) | bit(8) | bit(9);
-    }
-
-    uint8_t dom_jid = 2u;
+    uint8_t dom_jid = is_pelvic_floor_m ? 0u : 2u;
     {
       SkelVertex sv{};
       double d = 0.0;
-      if (hash_f23.nearest(ctr_f, 0.16, sv, d, side, jmask)) dom_jid = sv.jid;
+      if (hash_f23.nearest(ctr_f, 0.16, sv, d, is_pelvic_floor_m ? int8_t{0} : side, jmask)) dom_jid = sv.jid;
     }
     std::vector<uint8_t> raw_jid(nv, dom_jid);
     std::vector<double> dist_bone_v(nv, 0.08);
     for (size_t i = 0; i < nv; ++i) {
       SkelVertex sv{};
       double db = 0.08;
-      if (hash_f23.nearest(pf[i], 0.14, sv, db, side, jmask)) {
+      if (hash_f23.nearest(pf[i], 0.14, sv, db, is_pelvic_floor_m ? int8_t{0} : side, jmask)) {
         raw_jid[i] = sv.jid;
         dist_bone_v[i] = db;
       }
@@ -1460,7 +1596,7 @@ int main(int argc, char** argv) {
     const uint8_t j_th = (side >= 0) ? 14u : 15u;
     const uint8_t j_ll = (side >= 0) ? 16u : 17u;
     const uint8_t j_ft = (side >= 0) ? 18u : 19u;
-    if (side != 0) {
+    if (side != 0 && !is_pelvic_floor_m) {
       const D3 p_ua = jpiv(j_ua), p_fa = jpiv(j_fa), p_hd = jpiv(j_hd);
       const D3 p_th = jpiv(j_th), p_ll = jpiv(j_ll), p_ft = jpiv(j_ft);
       const D3 ax_ua = norm3(p_fa - p_ua);
@@ -1468,34 +1604,56 @@ int main(int argc, char** argv) {
       const D3 ax_th = norm3(p_ll - p_th);
       const D3 ax_ll = norm3(p_ft - p_ll);
       if (is_pec_bridge) {
-        creases.push_back({2u, j_ua, p_ua, norm3({static_cast<double>(side), -0.15, -0.10}), 0.055});
+        creases.push_back({2u, j_ua, p_ua, norm3({static_cast<double>(side), -0.15, -0.10}), 0.068});
       } else {
-        creases.push_back({j_sh, j_ua, p_ua, ax_ua, 0.048});
+        creases.push_back({j_sh, j_ua, p_ua, ax_ua, 0.072});
       }
-      creases.push_back({j_ua, j_fa, p_fa, ax_fa, 0.036});
-      creases.push_back({j_fa, j_hd, p_hd, ax_fa, 0.022});
-      creases.push_back({0u, j_th, p_th, ax_th, 0.052});
-      creases.push_back({j_th, j_ll, p_ll, ax_ll, 0.038});
-      creases.push_back({j_ll, j_ft, p_ft, ax_ll, 0.026});
+      // Thorax <-> Shoulder crease zone so Trapezius / Rhomboids / Serratus stretch cleanly in Overhead Reach!
+      const D3 p_sh_piv = jpiv(j_sh);
+      creases.push_back({2u, j_sh, (p_sh_piv + p_ua) * 0.5, norm3({static_cast<double>(side), 0.10, -0.12}), 0.088});
+      creases.push_back({j_ua, j_fa, p_fa, ax_fa, 0.046});
+      creases.push_back({j_fa, j_hd, p_hd, ax_fa, 0.024});
+      creases.push_back({0u, j_th, p_th, ax_th, 0.085});
+      creases.push_back({j_th, j_ll, p_ll, ax_ll, 0.048});
+      creases.push_back({j_ll, j_ft, p_ft, ax_ll, 0.028});
     }
     creases.push_back({4u, 5u, jpiv(5u), norm3({0.0, -0.75, 0.65}), 0.028});
 
-    double max_dm = 1e-6, max_da = 1e-6, max_db = 1e-6;
-    const bool is_broad_sheet = contains(nl, "pectoralis major") || contains(nl, "trapezius") ||
-                                contains(nl, "external oblique") || contains(nl, "platysma") ||
-                                contains(nl, "deltoid") || contains(nl, "gluteus") || contains(nl, "diaphragm");
-    const double mtj_end = is_broad_sheet ? 0.08 : 0.13;
+    // Detect if this hip/thigh muscle spans BOTH PelvisRoot (0) and Thigh (14/15) (Adductors, Hamstrings,
+    // Gracilis, Glutes, Sartorius, Pectineus, Iliopsoas) so we give it a WIDE continuous pelvic-to-thigh
+    // weight gradient — completely eliminating jagged crotch/ischial tears in Lithotomy, Squat & Running!
+    bool spans_hip_joint = false;
+    if (region_id == 3u && !is_pelvic_floor_m && side != 0) {
+      bool has_pelv = false, has_thigh = false;
+      for (uint8_t rj : raw_jid) {
+        if (rj == 0u) has_pelv = true;
+        if (rj == j_th) has_thigh = true;
+      }
+      spans_hip_joint = (has_pelv && has_thigh);
+    }
+    const double y_hip_piv = (side != 0) ? jpiv(j_th).y : 0.89;
 
+    double max_dm = 1e-6, max_da = 1e-6, max_db = 1e-6;
+    const bool is_broad_sheet = contains(nl_fixed, "pectoralis major") || contains(nl_fixed, "trapezius") ||
+                                contains(nl_fixed, "external oblique") || contains(nl_fixed, "platysma") ||
+                                contains(nl_fixed, "deltoid") || contains(nl_fixed, "gluteus") ||
+                                contains(nl_fixed, "diaphragm") || is_pelvic_floor_m;
+    const double mtj_end = is_broad_sheet ? 0.08 : 0.13;
+    // Scale contraction radial bulge amplitude with muscle cross-sectional fullness (up to 22 mm on major prime movers!)
+    const double pcsa_est = std::max(0.5, (vol_m3 * 1e6) / std::max(2.0, u_span * 100.0));
+    const double bulge_amp_m = std::clamp(0.008 + 0.0012 * std::sqrt(pcsa_est) * 3.8, 0.007, 0.022);
+
+    std::vector<double> wa_f(nv, 1.0);
     for (size_t i = 0; i < nv; ++i) {
       const double u = std::clamp((dot3(pf[i] - ctr_f, pca) - u_min) / u_span, 0.0, 1.0);
-      const double belly_w = (is_aponeurosis || is_tendon) ? 0.0 : std::pow(std::sin(kPi * u), 1.35);
+      const double belly_w = (is_aponeurosis || is_tendon) ? 0.0 : std::pow(std::sin(kPi * u), 1.30);
 
       // Authentic adult age-85 sarcopenia (Lexell 1995 / Janssen 2000: ~20% radial belly atrophy)
-      const double sarc_m = -0.0040 * belly_w;
+      const double sarc_m = -0.0042 * belly_w;
       const D3 pa_sarc = pa[i] + nrm_f[i] * sarc_m;
 
-      // Hypertrophy / Hill constant-volume contraction radial bulge vector (12 mm unit amplitude)
-      const D3 bulge_v = nrm_f[i] * (0.012 * belly_w);
+      // Hypertrophy / Hill constant-volume contraction radial bulge vector (up to 22 mm unit amplitude!)
+      const D3 bulge_v = nrm_f[i] * (bulge_amp_m * belly_w);
 
       dm_vec[i] = pm[i] - pf[i];
       da_vec[i] = pa_sarc - pf[i];
@@ -1510,10 +1668,6 @@ int main(int argc, char** argv) {
 
       // Continuous sub-pixel feathered Myotendinous Junction (MTJ) encoding in aMat [50..98]!
       // 50 = 100% rich crimson striated muscle belly -> 98 = 100% pearly-ivory collagen tendon!
-      auto smoothstep01 = [](double e0, double e1, double x) -> double {
-        const double t = std::clamp((x - e0) / std::max(1e-5, e1 - e0), 0.0, 1.0);
-        return t * t * (3.0 - 2.0 * t);
-      };
       uint8_t encoded_mat = 50u;
       if (is_aponeurosis) {
         encoded_mat = static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::DeepFasciaAponeurosis);
@@ -1522,42 +1676,76 @@ int main(int argc, char** argv) {
       } else {
         const D3 rel = pf[i] - ctr_f;
         const double wave = 0.032 * std::sin(rel.x * 85.0 + rel.y * 70.0 + rel.z * 80.0);
-        const double tw_prox = 1.0 - smoothstep01(std::max(0.0, mtj_end - 0.06 + wave), mtj_end + 0.08 + wave, u);
-        const double tw_dist = smoothstep01(1.0 - mtj_end - 0.08 + wave, std::min(1.0, 1.0 - mtj_end + 0.06 + wave), u);
-        const double tw = std::clamp(std::max(tw_prox, tw_dist), 0.0, 1.0);
+        const double tw_prox = 1.0 - smoothstep01_d(std::max(0.0, mtj_end - 0.06 + wave), mtj_end + 0.08 + wave, u);
+        const double tw_dist = smoothstep01_d(1.0 - mtj_end - 0.08 + wave, std::min(1.0, 1.0 - mtj_end + 0.06 + wave), u);
+        double tw = std::clamp(std::max(tw_prox, tw_dist), 0.0, 1.0);
+        if (is_ext_oblique && pf[i].z > 0.024) {
+          // Authentic curved Linea Semilunaris transition strictly medial to x_semi(y) -> rich crimson flanks!
+          const double xs = linea_semi_x(pf[i].y);
+          const double apo_w = smoothstep01_d(xs + 0.004, xs - 0.010, std::fabs(pf[i].x)) *
+                               smoothstep01_d(0.024, 0.054, pf[i].z);
+          tw = std::max(tw, 0.92 * apo_w);
+        }
         encoded_mat = static_cast<uint8_t>(50 + static_cast<int>(std::lround(tw * 48.0)));
       }
       bs_out.mat_id[i] = encoded_mat;
 
       // Local Kinematic-Chain Joint-Crease Dual-Quaternion Skinning Weights!
-      // Locks 100% onto the local bone shaft everywhere outside joint creases (zero skipped bones / banana arcs!),
-      // while blending C1-smoothly across each physiological joint pivot!
       uint8_t out_ja = raw_jid[i];
       uint8_t out_jb = raw_jid[i];
-      uint8_t out_wa = 255u;
-      double best_crease_d = 1e9;
-      for (const auto& cz : creases) {
-        if (raw_jid[i] != cz.parent_j && raw_jid[i] != cz.child_j) continue;
-        const double d_piv = len3(pf[i] - cz.pivot);
-        if (d_piv < cz.radius_m * 1.45 && d_piv < best_crease_d) {
-          const double s_ax = dot3(pf[i] - cz.pivot, cz.axis_to_child);
-          if (std::fabs(s_ax) < cz.radius_m) {
-            best_crease_d = d_piv;
-            const double t_child = smoothstep01(-cz.radius_m, +cz.radius_m, s_ax);
-            out_ja = cz.parent_j;
-            out_jb = cz.child_j;
-            out_wa = static_cast<uint8_t>(std::clamp(std::lround((1.0 - t_child) * 255.0), 0L, 255L));
+      double out_wa_f = 1.0;
+      if (spans_hip_joint && (raw_jid[i] == 0u || raw_jid[i] == j_th) && pf[i].y > y_hip_piv - 0.185) {
+        // Continuous pelvic-to-proximal-thigh C1 blend (y_hip_piv + 0.055 = 100% PelvisRoot -> y_hip_piv - 0.175 = 100% Thigh!)
+        const double t_th = smoothstep01_d(y_hip_piv + 0.055, y_hip_piv - 0.175, pf[i].y);
+        out_ja = 0u;
+        out_jb = j_th;
+        out_wa_f = 1.0 - t_th;
+      } else {
+        double best_crease_d = 1e9;
+        for (const auto& cz : creases) {
+          if (raw_jid[i] != cz.parent_j && raw_jid[i] != cz.child_j) continue;
+          const double d_piv = len3(pf[i] - cz.pivot);
+          if (d_piv < cz.radius_m * 1.65 && d_piv < best_crease_d) {
+            const double s_ax = dot3(pf[i] - cz.pivot, cz.axis_to_child);
+            if (std::fabs(s_ax) < cz.radius_m) {
+              best_crease_d = d_piv;
+              const double t_child = smoothstep01_d(-cz.radius_m, +cz.radius_m, s_ax);
+              out_ja = cz.parent_j;
+              out_jb = cz.child_j;
+              out_wa_f = 1.0 - t_child;
+            }
           }
         }
       }
       bs_out.joint_id[i] = out_ja;
       bs_out.joint_id_b[i] = out_jb;
-      bs_out.joint_w_a[i] = out_wa;
+      wa_f[i] = out_wa_f;
       const double dist_bone = dist_bone_v[i];
       const double bone_ao = 0.72 + 0.28 * std::clamp(dist_bone / 0.024, 0.0, 1.0);
       const double hemi_ao = 0.80 + 0.20 * std::clamp(0.5 + 0.5 * nrm_f[i].y, 0.0, 1.0);
       const double ao_val = std::clamp(bone_ao * hemi_ao, 0.42, 0.98);
       bs_out.ao[i] = static_cast<uint8_t>(std::lround(ao_val * 255.0));
+    }
+
+    // 4-pass topological Laplacian weight smoothing across matching crease pairs (eliminates sharp shoulder/hip/knee bends!)
+    for (int wp = 0; wp < 4; ++wp) {
+      std::vector<double> nxt_w = wa_f;
+      for (size_t i = 0; i < nv; ++i) {
+        if (bs_out.joint_id[i] == bs_out.joint_id_b[i] || adj[i].empty()) continue;
+        const uint8_t ja = bs_out.joint_id[i], jb = bs_out.joint_id_b[i];
+        double sum_w = wa_f[i];
+        int cnt = 1;
+        for (uint32_t nb : adj[i]) {
+          if (bs_out.joint_id[nb] == ja && bs_out.joint_id_b[nb] == jb) { sum_w += wa_f[nb]; ++cnt; }
+          else if (bs_out.joint_id[nb] == ja && bs_out.joint_id_b[nb] == ja) { sum_w += 1.0; ++cnt; }
+          else if (bs_out.joint_id[nb] == jb && bs_out.joint_id_b[nb] == jb) { sum_w += 0.0; ++cnt; }
+        }
+        nxt_w[i] = sum_w / static_cast<double>(cnt);
+      }
+      wa_f = std::move(nxt_w);
+    }
+    for (size_t i = 0; i < nv; ++i) {
+      bs_out.joint_w_a[i] = static_cast<uint8_t>(std::clamp(std::lround(wa_f[i] * 255.0), 0L, 255L));
     }
 
     bs_out.scale_male = static_cast<float>(max_dm / 32760.0);

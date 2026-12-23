@@ -3126,7 +3126,7 @@ ProceduralBoneMesh build_ct_anchored_coccyx(const ProceduralBoneMesh& ct_sacrum,
     const Vec3 pp = eval_spine(std::min(1.0f, u + 0.02f));
     const Vec3 dir = normalize(pp - pm);
     const Vec3 side{1.0f, 0.0f, 0.0f};
-    const Vec3 ant = normalize(cross(side, dir));
+    const Vec3 ant = normalize(cross(dir, side));  // Right-handed outward normal + true +Z anterior orientation!
 
     // Organic triangular taper from broad Co1 (~17.6 mm with soft lateral shoulders) down to blunt Co4 apex (~3.8 mm)
     const float rx_base = (0.0078f * std::pow(1.0f - 0.78f * u, 1.05f) + 0.0005f) * len_scale;

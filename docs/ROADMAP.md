@@ -32,10 +32,17 @@ Milestones are gated by deliverables and verification criteria rather than calen
 - [ ] Attach first soft-tissue envelopes around skeleton (subcutaneous fat, skin, muscle groups) driven by regional anthropometry.
 - [ ] Implement skin indentation/pulling soft-tissue interaction and basic jiggle dynamics.
 
-## Milestone 4 — Internal Organs, Vasculature, and Ontology Scaling
-- [ ] Scale volumetric organ + vascular tree generation (heart, lungs, GI, liver, kidneys, pelvic reproductive organs gated by `BS_EDITION`).
+## Milestone 4 — Internal Organs, Visceral Microstructure & Ontology Scaling (8-Wave SOTA Plan)
+Every major organ system receives its own dedicated geometry, internal microstructure, physiological solver, and multi-angle PBR + cutaway visual audit in strict anatomical dependency order:
+- [ ] **Wave 4.1 — Cranial Cavity, CNS & Sense Organs**: `Brain` (lobes, gyri/sulci, ventricles, corpus callosum), `Cerebellum`, `Brainstem`, `SpinalCord` (inside vertebral canal) + meninges (`Dura/Arachnoid/Pia`) + `Eyeball` (6 extraocular muscles + optic nerve) + middle/inner ear linked to our `125 um` ossicles.
+- [ ] **Wave 4.2 — Cardiothoracic Complex**: `Larynx` / `Trachea` / `Bronchial Tree`, 4-chamber `Heart` + valves + pericardium (cardiac cycle beat), `Lungs` (3 right / 2 left lobes + pleura sculpted to heart cardiac notch & diaphragm dome), and age-involuting `Thymus`.
+- [ ] **Wave 4.3 — Oral & Cervical Viscera**: `LinguaHydrostatModel` (constant-volume 3D muscular hydrostat tongue: 4 intrinsic + 4 extrinsic muscle fiber fields anchored to `Mandible`/`Hyoid`/`Temporal`, `CN V3/VII/IX/X/XII`, papillae/saliva, speech & dental-contact bite safety), soft palate/tonsils, 3 pairs of salivary glands, `Thyroid`/`Parathyroids`, `Pharynx`/`Esophagus`.
+- [ ] **Wave 4.4 — Retroperitoneum (Fixed Posterior Anchors)**: `Kidneys` (cortex/medulla/pyramids/calyces/pelvis) + `Adrenal glands` + `Ureters` anchored flush on `Psoas`/`Quadratus lumborum`, `Pancreas` (head/body/tail + duct) nested inside the C-loop of `Duodenum`.
+- [ ] **Wave 4.5 — Upper Abdominal Viscera**: `Liver` (8 Couinaud segments, falciform ligament, portal triad) + `Gallbladder`/biliary tree, `Spleen` (tucked beneath ribs 9-11), and dynamic-fill `Stomach` (fundus/body/antrum/pylorus/rugae).
+- [ ] **Wave 4.6 — Intestinal Tract & Mesentery**: `Colon` frame (cecum + `Appendix`, ascending/transverse/descending/sigmoid/rectum with haustra & taeniae coli), coiled `Small Intestine` (`Jejunum`/`Ileum`), `Mesentery`, and `Greater Omentum`.
+- [ ] **Wave 4.7 — Pelvic Viscera (Seated on Clinical `Levator Ani` Pelvic Floor)**: `Urinary Bladder` (dynamic fill volume) + `Urethra`, and sex-dimorphic internal/external reproductive organs strictly gated by `BS_EDITION` (`FULL` vs `CENSORED`).
+- [ ] **Wave 4.8 — Hilum Vascular/Neural/Lymphatic Ports & Automotive Crash Trauma**: Standardized `Hilum` connection ports on every organ for Phase 5 arterial/venous/nervous/lymphatic tree routing + `TraumaSurvivalEngine` organ-level `AIS/NISS` & survival scoring for `DriveSim`.
 - [ ] Integrate full ICD-11 adult pathology ontology + Bayesian age/sex/population prevalence generator, including **Gouty Arthritis** (`ICD-11 FA25`, MSU crystal synovial tophi & overhanging-edge erosions) and **Intervertebral Disc Herniation** (`ICD-11 FA80.4`, FEM annulus tearing, nucleus pulposus extrusion & nerve-root radiculopathy).
-- [ ] Implement `LinguaHydrostatModel`: constant-volume 3D muscular hydrostat tongue (4 intrinsic + 4 extrinsic muscle fiber fields anchored to `Mandible`/`Hyoid`/`Temporal`, `CN V3/VII/IX/X/XII` innervation, papillae/saliva, speech articulation & dental-contact bite safety).
 - [ ] Implement anatomical variants and tag-based cross-section / cutaway viewer.
 - [ ] Implement cranial, dental, gingival, vertebral, and dermatological parameter systems.
 

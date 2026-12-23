@@ -373,11 +373,35 @@ void compute_full_rig_and_spine_matrices(
   out_joint_mats[3] = out_spine.segments[20].world_mat;  // Cervical rep = C4
   out_joint_mats[4] = out_spine.segments[23].world_mat;  // Cranium anchored cleanly at C1/Occiput!
 
+  // Physiological 2:1 Scapulohumeral Rhythm (Codman 1934 / Inman 1944 / McClure 2001):
+  // When an arm is elevated overhead (> 85 deg) with low manual scapular upward rotation,
+  // share ~1/3 of excess elevation onto clavicle/scapula (`ShoulderL/R`) and add mild external
+  // humeral rotation to clear the greater tuberosity smoothly beneath the acromion (zero deltoid kink!).
+  std::array<std::array<float, 3>, anatomy::kRigJointCount> e_eff = e;
+  for (int side = 0; side < 2; ++side) {
+    const size_t j_sh = (side == 0) ? 6u : 7u;
+    const size_t j_ua = (side == 0) ? 8u : 9u;
+    const float sgn = (side == 0) ? 1.0f : -1.0f;
+    const float flex_elev = std::max(0.0f, -e_eff[j_ua][0]);
+    const float abd_elev  = std::max(0.0f, sgn * e_eff[j_ua][2]);
+    const float elev = std::max(flex_elev, abd_elev);
+    if (elev > 85.0f && std::fabs(e_eff[j_sh][2]) < 26.0f && std::fabs(e_eff[j_sh][0]) < 16.0f) {
+      const float excess = elev - 60.0f;
+      const float share_z = std::clamp(excess * 0.30f, 0.0f, 34.0f);
+      const float share_x = (flex_elev > abd_elev) ? std::clamp(excess * 0.28f, 0.0f, 32.0f) : 0.0f;
+      e_eff[j_sh][0] -= share_x;
+      e_eff[j_sh][2] += sgn * share_z;
+      e_eff[j_ua][0] += share_x;
+      if (abd_elev >= flex_elev) e_eff[j_ua][2] -= sgn * share_z;
+      if (std::fabs(e_eff[j_ua][1]) < 12.0f) e_eff[j_ua][1] += sgn * std::clamp(excess * 0.18f, 0.0f, 18.0f);
+    }
+  }
+
   for (uint32_t i = 5u; i < anatomy::kRigJointCount; ++i) {
     const auto& j = rig.joints[i];
     const auto& p = j.pivot;
     const Mat4 loc = mat4_mul(mat4_trans(p[0], p[1], p[2]),
-                              mat4_mul(mat4_euler_xyz(e[i][0], e[i][1], e[i][2]),
+                              mat4_mul(mat4_euler_xyz(e_eff[i][0], e_eff[i][1], e_eff[i][2]),
                                        mat4_trans(-p[0], -p[1], -p[2])));
     // Anchor left/right clavicles & scapulae directly to T2 (index 15) so shoulders track upper thorax cleanly!
     const Mat4& par_m = (i == 6u || i == 7u)
@@ -558,9 +582,9 @@ BodyContactReport solve_body_self_collisions(
 
         // Respect physiological non-chest-penetrating Z bounds unless arm is elevated overhead (flexX < -90 deg)!
         const bool overhead = (e[j_sh][0] < -90.0f);
-        const float z_lo = overhead ? std::min(rig.joints[j_sh].rom_min_deg[2], -95.0f) : rig.joints[j_sh].rom_min_deg[2];
-        const float z_hi = overhead ? std::max(rig.joints[j_sh].rom_max_deg[2],  95.0f) : rig.joints[j_sh].rom_max_deg[2];
-        e[j_sh][2] = std::clamp(e[j_sh][2] + std::clamp(jz * scale, -18.0f, 18.0f), z_lo, z_hi);
+        const float z_lo = overhead ? std::min(rig.joints[j_sh].rom_min_deg[2], -55.0f) : rig.joints[j_sh].rom_min_deg[2];
+        const float z_hi = overhead ? std::max(rig.joints[j_sh].rom_max_deg[2],  55.0f) : rig.joints[j_sh].rom_max_deg[2];
+        e[j_sh][2] = std::clamp(e[j_sh][2] + std::clamp(jz * scale, -14.0f, 14.0f), z_lo, z_hi);
         if (allow_flex) {
           e[j_sh][0] = std::clamp(e[j_sh][0] + std::clamp(jx * scale, -14.0f, 14.0f),
                                   rig.joints[j_sh].rom_min_deg[0], rig.joints[j_sh].rom_max_deg[0]);
@@ -629,9 +653,10 @@ BodyContactReport solve_body_self_collisions(
       const float pen_aa = std::max({pen_hh, pen_ff, pen_fh, pen_hf});
       if (pen_aa > 0.0008f) {
         const float sep = std::clamp(pen_aa * 175.0f, 1.0f, 14.0f);
-        // Outward shoulder abduction + external un-crossing rotation + vertical elbow lift clears any arm-vs-arm clip!
-        e[8][2]  = std::clamp(e[8][2]  + sep * 0.45f, -95.0f, 165.0f);
-        e[9][2]  = std::clamp(e[9][2]  - sep * 0.45f, -165.0f, 95.0f);
+        // Respect overhead orientation: when arms are raised overhead (flexX < -85 deg), opposite Z signs separate them!
+        const float ov_sgn = (e[8][0] < -85.0f || e[9][0] < -85.0f) ? -1.0f : 1.0f;
+        e[8][2]  = std::clamp(e[8][2]  + ov_sgn * sep * 0.45f, -55.0f, 165.0f);
+        e[9][2]  = std::clamp(e[9][2]  - ov_sgn * sep * 0.45f, -165.0f, 55.0f);
         e[8][1]  = std::clamp(e[8][1]  + sep * 0.65f, rig.joints[8].rom_min_deg[1], rig.joints[8].rom_max_deg[1]);
         e[9][1]  = std::clamp(e[9][1]  - sep * 0.65f, rig.joints[9].rom_min_deg[1], rig.joints[9].rom_max_deg[1]);
         e[10][0] = std::clamp(e[10][0] - sep * 0.20f, rig.joints[10].rom_min_deg[0], rig.joints[10].rom_max_deg[0]);
@@ -678,11 +703,12 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "overhead_reach" || preset_name == "overhead") {
-    // Deliberately raise both arms straight up & slightly inward to test cranium parting!
-    out_euler_deg[6]  = {0.0f, 0.0f,  16.0f};
-    out_euler_deg[7]  = {0.0f, 0.0f, -16.0f};
-    out_euler_deg[8]  = {-156.0f, 0.0f,  14.0f};
-    out_euler_deg[9]  = {-156.0f, 0.0f, -14.0f};
+    // Physiological 2:1 Scapulohumeral Rhythm overhead reach (~24 deg clavicle/scapula upward rotation +
+    // ~136 deg glenohumeral elevation + external rotation clearance; 100% symmetric cranium parting for Female & Male!)
+    out_euler_deg[6]  = {-18.0f, 0.0f,  24.0f};
+    out_euler_deg[7]  = {-18.0f, 0.0f, -24.0f};
+    out_euler_deg[8]  = {-136.0f,  12.0f,   8.0f};
+    out_euler_deg[9]  = {-136.0f, -12.0f,  -8.0f};
     out_euler_deg[10] = {-12.0f, 0.0f, 0.0f};
     out_euler_deg[11] = {-12.0f, 0.0f, 0.0f};
     return true;
@@ -737,16 +763,69 @@ bool fill_named_body_pose(
     // Classic double-biceps / concentric elbow flexion pose (tests deltoid, biceps, brachialis, forearm wrap!)
     out_euler_deg[1]  = {-3.0f, 0.0f, 0.0f};
     out_euler_deg[2]  = {-4.0f, 0.0f, 0.0f};
-    out_euler_deg[6]  = {0.0f, 0.0f,  8.0f};
-    out_euler_deg[7]  = {0.0f, 0.0f, -8.0f};
-    out_euler_deg[8]  = {-18.0f, -12.0f,  68.0f};  // Abducted shoulders
-    out_euler_deg[9]  = {-18.0f,  12.0f, -68.0f};
+    out_euler_deg[6]  = {0.0f, 0.0f,  16.0f};
+    out_euler_deg[7]  = {0.0f, 0.0f, -16.0f};
+    out_euler_deg[8]  = {-18.0f, -12.0f,  58.0f};  // Physiological 2:1 abducted shoulders
+    out_euler_deg[9]  = {-18.0f,  12.0f, -58.0f};
     out_euler_deg[10] = {-104.0f, 0.0f,   0.0f};   // Deep elbow flexion
     out_euler_deg[11] = {-104.0f, 0.0f,   0.0f};
     out_euler_deg[14] = {-6.0f,  8.0f,  6.0f};
     out_euler_deg[15] = {-6.0f, -8.0f, -6.0f};
     out_euler_deg[16] = {10.0f,  0.0f,  0.0f};
     out_euler_deg[17] = {10.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "lithotomy" || preset_name == "pelvic_floor") {
+    // Clinical supine/reclined lithotomy posture for unobstructed Pelvic Floor (Levator ani / Perineum) inspection!
+    out_root_rot_deg  = {-76.0f, 0.0f, 0.0f};
+    out_euler_deg[1]  = {6.0f, 0.0f, 0.0f};
+    out_euler_deg[2]  = {4.0f, 0.0f, 0.0f};
+    out_euler_deg[3]  = {8.0f, 0.0f, 0.0f};
+    out_euler_deg[8]  = {12.0f,  10.0f,  24.0f};
+    out_euler_deg[9]  = {12.0f, -10.0f, -24.0f};
+    out_euler_deg[10] = {-24.0f, 0.0f, 0.0f};
+    out_euler_deg[11] = {-24.0f, 0.0f, 0.0f};
+    out_euler_deg[14] = {-82.0f,  26.0f,  38.0f};  // Wide bilateral hip flexion + abduction + external rotation
+    out_euler_deg[15] = {-82.0f, -26.0f, -38.0f};
+    out_euler_deg[16] = { 92.0f, 0.0f, 0.0f};
+    out_euler_deg[17] = { 92.0f, 0.0f, 0.0f};
+    out_euler_deg[18] = { 12.0f, 0.0f, 0.0f};
+    out_euler_deg[19] = { 12.0f, 0.0f, 0.0f};
+    return true;
+  }
+  if (preset_name == "lunge" || preset_name == "split_lunge") {
+    // Deep athletic split lunge testing asymmetric hip flexion/extension, glute stretch & quadriceps drive!
+    out_root_rot_deg  = {10.0f, 0.0f, 0.0f};
+    out_euler_deg[1]  = {-4.0f, 0.0f, 0.0f};
+    out_euler_deg[2]  = {-4.0f, 0.0f, 0.0f};
+    out_euler_deg[8]  = {-34.0f, -8.0f,  14.0f};
+    out_euler_deg[9]  = { 24.0f,  8.0f, -14.0f};
+    out_euler_deg[10] = {-68.0f, 0.0f, 0.0f};
+    out_euler_deg[11] = {-56.0f, 0.0f, 0.0f};
+    out_euler_deg[14] = {-84.0f,  6.0f,  6.0f};   // Left leading thigh flexed
+    out_euler_deg[15] = { 26.0f, -4.0f, -6.0f};   // Right trailing thigh extended
+    out_euler_deg[16] = { 88.0f, 0.0f, 0.0f};
+    out_euler_deg[17] = { 54.0f, 0.0f, 0.0f};
+    out_euler_deg[18] = {-10.0f, 0.0f, 0.0f};
+    out_euler_deg[19] = { 28.0f, 0.0f, 0.0f};
+    return true;
+  }
+  if (preset_name == "bridge" || preset_name == "glute_bridge") {
+    // Supine posterior-chain hip bridge testing gluteal/hamstring engagement & lumbar/pelvic floor visibility!
+    out_root_rot_deg  = {-70.0f, 0.0f, 0.0f};
+    out_euler_deg[1]  = {-12.0f, 0.0f, 0.0f};
+    out_euler_deg[2]  = {-12.0f, 0.0f, 0.0f};
+    out_euler_deg[3]  = { 14.0f, 0.0f, 0.0f};
+    out_euler_deg[8]  = { 18.0f,  8.0f,  16.0f};
+    out_euler_deg[9]  = { 18.0f, -8.0f, -16.0f};
+    out_euler_deg[10] = {-14.0f, 0.0f, 0.0f};
+    out_euler_deg[11] = {-14.0f, 0.0f, 0.0f};
+    out_euler_deg[14] = {-12.0f,  8.0f,  12.0f};
+    out_euler_deg[15] = {-12.0f, -8.0f, -12.0f};
+    out_euler_deg[16] = { 96.0f, 0.0f, 0.0f};
+    out_euler_deg[17] = { 96.0f, 0.0f, 0.0f};
+    out_euler_deg[18] = {-18.0f, 0.0f, 0.0f};
+    out_euler_deg[19] = {-18.0f, 0.0f, 0.0f};
     return true;
   }
   return false;
@@ -776,6 +855,26 @@ void apply_posed_kinematics_to_skeleton(
   };
   const Mat4 pat_l = build_pat_mat(14u, 16u);
   const Mat4 pat_r = build_pat_mat(15u, 17u);
+
+  // Measure exact rest Patella centroids so anterior knee extensor tendons (`PatellarTendon` + distal
+  // `Quadriceps`) track `pat_l`/`pat_r` cleanly across 90-100 deg seated/squat flexion (zero detachment!)
+  V3 pat_c_l{rig.joints[16].pivot[0], rig.joints[16].pivot[1] + 0.018f, rig.joints[16].pivot[2] + 0.044f};
+  V3 pat_c_r{rig.joints[17].pivot[0], rig.joints[17].pivot[1] + 0.018f, rig.joints[17].pivot[2] + 0.044f};
+  for (const auto& pt : skel.parts) {
+    if ((pt.name == "Patella_L" || pt.name == "Patella_R") && pt.positions.size() >= 9u) {
+      double sx = 0.0, sy = 0.0, sz = 0.0;
+      const size_t nv = pt.positions.size() / 3u;
+      for (size_t i = 0; i < nv; ++i) {
+        sx += pt.positions[i * 3u]; sy += pt.positions[i * 3u + 1u]; sz += pt.positions[i * 3u + 2u];
+      }
+      const V3 c{static_cast<float>(sx / nv), static_cast<float>(sy / nv), static_cast<float>(sz / nv)};
+      if (pt.name == "Patella_L") pat_c_l = c; else pat_c_r = c;
+    }
+  }
+  auto smooth01_f = [](float e0, float e1, float x) -> float {
+    const float t = std::clamp((x - e0) / std::max(1e-4f, e1 - e0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+  };
 
   const float yL = rig.joints[1].pivot[1];
   const float yT = rig.joints[2].pivot[1];
@@ -842,6 +941,48 @@ void apply_posed_kinematics_to_skeleton(
         const uint8_t ja = part.vertex_joint_id[i];
         const uint8_t jb = part.vertex_joint_id_b[i];
         const float wa = std::clamp(part.vertex_joint_w_a[i], 0.0f, 1.0f);
+
+        // Exact Patellofemoral Tracking for Anterior Knee Extensor Mechanism (`PatellarTendon` + distal
+        // `Quadriceps` in `Muscles_HipThigh`): tracks `Thigh -> Patella -> LowerLeg` smoothly so bent knees
+        // at 90-100 deg never detach the patellar tendon or overlap chaotic layers behind the patella!
+        const bool is_knee_l = (ja == 14u && jb == 16u) || (ja == 16u && jb == 14u) ||
+                               (ja == 14u && ja == jb && p.y < pat_c_l.y + 0.075f && p.y > pat_c_l.y - 0.075f && p.x > 0.0f);
+        const bool is_knee_r = (ja == 15u && jb == 17u) || (ja == 17u && jb == 15u) ||
+                               (ja == 15u && ja == jb && p.y < pat_c_r.y + 0.075f && p.y > pat_c_r.y - 0.075f && p.x < 0.0f);
+        if (part.name == "Muscles_HipThigh" && (is_knee_l || is_knee_r)) {
+          const bool is_l = is_knee_l;
+          const float kflex = std::fabs(e[is_l ? 16u : 17u][0]);
+          const V3& pk = is_l ? V3{rig.joints[16].pivot[0], rig.joints[16].pivot[1], rig.joints[16].pivot[2]}
+                              : V3{rig.joints[17].pivot[0], rig.joints[17].pivot[1], rig.joints[17].pivot[2]};
+          const V3& pc = is_l ? pat_c_l : pat_c_r;
+          if (kflex > 3.0f && p.z > pk.z + 0.008f && std::fabs(p.y - pc.y) < 0.095f && std::fabs(p.x - pc.x) < 0.055f) {
+            const Mat4& m_th = jmats[is_l ? 14u : 15u];
+            const Mat4& m_lg = jmats[is_l ? 16u : 17u];
+            const Mat4& m_pt = is_l ? pat_l : pat_r;
+            const V3 n_in = has_n ? V3{part.normals[i * 3u], part.normals[i * 3u + 1u], part.normals[i * 3u + 2u]} : V3{0.0f, 1.0f, 0.0f};
+            V3 wp{}, wn{};
+            if (p.y >= pc.y) {
+              // Above patella center: 1.0 at patella top -> 0.0 on distal thigh (strictly e0 < e1!)
+              const float t_pat = 1.0f - smooth01_f(pc.y + 0.012f, pc.y + 0.088f, p.y);
+              wp = dq_xform_pt_and_dir(m_th, m_pt, 1.0f - t_pat, p, has_n ? &n_in : nullptr, has_n ? &wn : nullptr);
+            } else {
+              // Below patella center: 0.0 at patella bottom -> 1.0 at tibial tuberosity (strictly e0 < e1!)
+              const float t_leg = 1.0f - smooth01_f(pc.y - 0.078f, pc.y - 0.010f, p.y);
+              wp = dq_xform_pt_and_dir(m_pt, m_lg, 1.0f - t_leg, p, has_n ? &n_in : nullptr, has_n ? &wn : nullptr);
+            }
+            part.positions[i * 3u + 0u] = wp.x;
+            part.positions[i * 3u + 1u] = wp.y;
+            part.positions[i * 3u + 2u] = wp.z;
+            min_y = std::min(min_y, wp.y);
+            if (has_n) {
+              part.normals[i * 3u + 0u] = wn.x;
+              part.normals[i * 3u + 1u] = wn.y;
+              part.normals[i * 3u + 2u] = wn.z;
+            }
+            continue;
+          }
+        }
+
         const Mat4 ma = mat_for_joint(ja, p);
         if (ja == jb || wa >= 0.999f) {
           m = ma;

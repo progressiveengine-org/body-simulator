@@ -351,6 +351,54 @@ int main() {
         moto_in.brake_01 = 0.72f;
         moto_in.throttle_01 = 0.25f;
         audit_vehicle_grip("MotoBrake", bs::physics::VehiclePresetKind::Motorcycle, moto_in);
+
+        // Explicit shorty 2-finger motorcycle brake lever zero-pinch gate at 72% AND 100% emergency pull:
+        // Ring (d=4) & Pinky (d=5) fingers MUST stay >= 6.0 mm clear of the lever blade AND ball tip!
+        for (float pull : {0.72f, 1.00f}) {
+          bs::physics::DriveSimControlInputs mp = moto_in;
+          mp.brake_01 = pull;
+          const auto vc = bs::physics::make_vehicle_cockpit_preset(bs::physics::VehiclePresetKind::Motorcycle);
+          const auto vp = bs::physics::solve_drivesim_cockpit_pose(rig, vc, mp, true);
+          auto sk_m = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, f23, df, true, 0.0f);
+          bs::anatomy::assign_skeleton_joint_ids(sk_m, rig);
+          bs::physics::apply_posed_kinematics_to_skeleton(sk_m, rig, vp.joint_euler_deg, vp.root_rot_deg, false, &f23);
+          bs::physics::apply_drivesim_hand_articulation_to_skeleton(sk_m, rig, vp, 0.0f);
+
+          const auto& pr = vp.right_grip_prim;
+          BS_REQUIRE(pr.has_secondary);
+          float min_ring_pinky_lever_mm = 999.0f;
+          for (int d : {4, 5}) {
+            for (const char* pre : {"HandProxP", "HandMidP", "HandDistP"}) {
+              const std::string bn = std::string(pre) + std::to_string(d) + "_R";
+              for (const auto& pt : sk_m.parts) {
+                if (pt.name != bn) continue;
+                const size_t nv = pt.positions.size() / 3u;
+                for (size_t i = 0; i < nv; ++i) {
+                  const float x = pt.positions[i * 3u], y = pt.positions[i * 3u + 1u], z = pt.positions[i * 3u + 2u];
+                  const float ax = pr.secondary_pt_b_m[0] - pr.secondary_pt_m[0];
+                  const float ay = pr.secondary_pt_b_m[1] - pr.secondary_pt_m[1];
+                  const float az = pr.secondary_pt_b_m[2] - pr.secondary_pt_m[2];
+                  const float ab2 = ax * ax + ay * ay + az * az;
+                  const float t = (ab2 > 1e-8f) ? std::clamp(((x - pr.secondary_pt_m[0]) * ax +
+                                                              (y - pr.secondary_pt_m[1]) * ay +
+                                                              (z - pr.secondary_pt_m[2]) * az) / ab2, 0.0f, 1.0f) : 0.0f;
+                  const float qx = x - (pr.secondary_pt_m[0] + ax * t);
+                  const float qy = y - (pr.secondary_pt_m[1] + ay * t);
+                  const float qz = z - (pr.secondary_pt_m[2] + az * t);
+                  const float d_blade = (std::sqrt(qx * qx + qy * qy + qz * qz) - pr.secondary_radius_m) * 1000.0f;
+                  const float bx = x - pr.secondary_pt_b_m[0];
+                  const float by = y - pr.secondary_pt_b_m[1];
+                  const float bz = z - pr.secondary_pt_b_m[2];
+                  const float d_ball = (std::sqrt(bx * bx + by * by + bz * bz) - 0.0056f) * 1000.0f;
+                  min_ring_pinky_lever_mm = std::min({min_ring_pinky_lever_mm, d_blade, d_ball});
+                }
+              }
+            }
+          }
+          std::printf("[stage32_test] Moto shorty lever pull=%.2f Ring/Pinky clearance=%.2f mm\n",
+                      pull, min_ring_pinky_lever_mm);
+          BS_REQUIRE(min_ring_pinky_lever_mm >= 6.0f);
+        }
       }
       {
         bs::physics::DriveSimControlInputs car_in{};
