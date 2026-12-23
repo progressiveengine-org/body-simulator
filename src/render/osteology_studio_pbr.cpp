@@ -319,7 +319,85 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.24, 1.0);
 
-  if (vMat > 38.5) {
+  if (vMat > 46.5) {
+    // Phase 3.4 CENSORED-Edition Technical Athletic Modesty Apparel: fine micro-ribbed charcoal jersey fabric
+    float rib = 0.5 + 0.5 * sin(vRestPos.x * 2600.0 + noise3(vRestPos * 180.0) * 1.4)
+                    * sin(vRestPos.y * 2600.0);
+    float weave = fbm3(vRestPos * 520.0);
+    baseCol = mix(vec3(0.11, 0.13, 0.17), vec3(0.19, 0.22, 0.28), weave * 0.65 + rib * 0.35);
+    rough = mix(0.84, 0.68, rib); sss = 0.04; coat = 0.04; coatRough = 0.50; f0Scalar = 0.025;
+  } else if (vMat > 45.5) {
+    // Phase 3.5 Myelinated Peripheral Nerve Trunk / Plexus (~32 HU): glistening champagne-gold Schwann fascicles
+    float stria = 0.5 + 0.5 * sin((vRestPos.x * 1950.0 + vRestPos.z * 1950.0) + fbm3(vRestPos * 240.0) * 2.6);
+    float fib = fbm3(vec3(vRestPos.x * 480.0, vRestPos.y * 120.0, vRestPos.z * 480.0));
+    baseCol = mix(vec3(0.76, 0.64, 0.24), vec3(0.96, 0.88, 0.52), fib * 0.52 + stria * 0.48);
+    rough = mix(0.32, 0.18, stria); sss = 0.54; coat = 0.62; coatRough = 0.11; sssTint = vec3(0.98, 0.86, 0.38);
+  } else if (vMat > 44.5) {
+    // Phase 3.4 Translucent Hard Alpha-Keratin Fingernail / Toenail Plate (~120 HU)
+    float ridg = 0.5 + 0.5 * sin(vRestPos.x * 2200.0 + vRestPos.z * 1200.0);
+    float m = fbm3(vRestPos * 420.0);
+    baseCol = mix(vec3(0.86, 0.68, 0.64), vec3(0.95, 0.86, 0.82), m * 0.55 + ridg * 0.45);
+    rough = 0.14; sss = 0.58; coat = 0.80; coatRough = 0.06; f0Scalar = 0.046; sssTint = vec3(0.98, 0.54, 0.48);
+  } else if (vMat > 43.5) {
+    // Phase 3.4 Vascular Vermilion Lip Mucosa (~40 HU): subtle vertical labial micro-lines + satin moisture
+    float crease = 0.5 + 0.5 * sin(vRestPos.x * 2100.0 + fbm3(vRestPos * 360.0) * 3.0);
+    float m = fbm3(vRestPos * 280.0);
+    baseCol = mix(vec3(0.58, 0.21, 0.23), vec3(0.74, 0.34, 0.34), m * 0.60 + crease * 0.40);
+    n = normalize(n + vec3(cos(vRestPos.x * 2100.0) * 0.012 * uRelief, 0.0, 0.0));
+    rough = mix(0.34, 0.20, crease); sss = 0.78; coat = 0.48; coatRough = 0.13; sssTint = vec3(0.98, 0.22, 0.20);
+  } else if (vMat > 42.5) {
+    // Phase 3.4 Fibrous Nordic Blue Iris + Central Pupil Aperture (`vAo` carries exact normalized radius [0..1]!)
+    float rIris = clamp(vAo, 0.0, 1.0);
+    float ang = atan(vRestPos.y - 0.68, vRestPos.x);
+    float fibers = 0.5 + 0.5 * sin(ang * 38.0 + fbm3(vRestPos * 680.0) * 4.5);
+    float crypts = fbm3(vRestPos * 920.0);
+    vec3 stroma = mix(vec3(0.11, 0.30, 0.56), vec3(0.34, 0.62, 0.86), fibers * 0.58 + crypts * 0.42);
+    // Warm amber-hazel peripupillary collarette ring around pupil + deep sapphire outer limbal ring!
+    float collarette = smoothstep(0.30, 0.42, rIris) * (1.0 - smoothstep(0.42, 0.56, rIris));
+    stroma = mix(stroma, vec3(0.52, 0.56, 0.42), collarette * 0.42);
+    float limbal = smoothstep(0.82, 0.98, rIris);
+    stroma = mix(stroma, vec3(0.05, 0.11, 0.24), limbal * 0.78);
+    float pupilMask = 1.0 - smoothstep(0.30, 0.36, rIris);
+    baseCol = mix(stroma, vec3(0.012, 0.014, 0.018), pupilMask);
+    bakedAo = 1.0;  // Do not darken iris by radial coordinate stored in vAo!
+    rough = 0.05; sss = mix(0.24, 0.0, pupilMask); coat = 0.98; coatRough = 0.022; f0Scalar = 0.032;
+    sssTint = vec3(0.28, 0.62, 0.92);
+  } else if (vMat > 41.5) {
+    // Phase 3.4 Moist Glossy Sclera & Cornea (~35 HU): off-white globe with ultra-faint warm peripheral tint
+    float m = fbm3(vRestPos * 420.0);
+    baseCol = mix(vec3(0.89, 0.86, 0.84), vec3(0.95, 0.94, 0.92), m);
+    rough = 0.07; sss = 0.54; coat = 0.96; coatRough = 0.028; f0Scalar = 0.030; sssTint = vec3(0.96, 0.64, 0.56);
+  } else if (vMat > 40.5) {
+    // Phase 3.4 Multi-Layer Biological Human Skin SSS PBR (Velvety Natural Epidermis + Dermal SSS + Micro-Pores!)
+    float macro = fbm3(vRestPos * 18.0);
+    float meso  = fbm3(vRestPos * 155.0);
+    float pore  = noise3(vRestPos * 820.0);
+    float ageWarm = clamp(uAgeMorph, 0.0, 1.0);
+    // Natural fair Northern-European skin palette with velvety diffuse scatter and warm hemoglobin undertones
+    vec3 skinBase = mix(vec3(0.79, 0.59, 0.50), vec3(0.89, 0.71, 0.62), macro * 0.55 + meso * 0.45);
+    vec3 skinWarm = vec3(0.84, 0.54, 0.47);
+    skinBase = mix(skinBase, skinWarm, smoothstep(0.52, 0.86, macro) * 0.24);
+    skinBase = mix(skinBase, skinBase * vec3(0.95, 0.92, 0.87), ageWarm * 0.35);
+    baseCol = skinBase * mix(0.96, 1.018, pore);
+    vec3 pGrad = vec3(noise3(vRestPos * 820.0 + vec3(0.008,0,0)) - pore,
+                      noise3(vRestPos * 820.0 + vec3(0,0.008,0)) - pore,
+                      noise3(vRestPos * 820.0 + vec3(0,0,0.008)) - pore);
+    n = normalize(n + pGrad * (0.042 + 0.035 * ageWarm) * uRelief);
+    rough = mix(0.60, 0.50, meso) + 0.08 * ageWarm;
+    sss = mix(0.72, 0.52, ageWarm);
+    coat = mix(0.09, 0.05, ageWarm);
+    coatRough = mix(0.36, 0.46, ageWarm);
+    f0Scalar = 0.028;
+    sssTint = vec3(0.96, 0.34, 0.22);
+  } else if (vMat > 39.5) {
+    // Phase 3.4 Golden-Yellow Lobular Subcutaneous Adipose Hypodermis (~-95 HU)
+    float lobA = fbm3(vRestPos * 260.0);
+    float lobB = abs(sin(vRestPos.x * 520.0 + lobA * 4.0) * sin(vRestPos.y * 520.0 + lobA * 4.0) * sin(vRestPos.z * 520.0));
+    float lob = smoothstep(0.08, 0.72, lobB);
+    baseCol = mix(vec3(0.76, 0.54, 0.14), vec3(0.98, 0.83, 0.36), lob * 0.65 + lobA * 0.35);
+    n = normalize(n + vec3(cos(vRestPos.x * 520.0) * 0.032, cos(vRestPos.y * 520.0) * 0.032, cos(vRestPos.z * 520.0) * 0.032) * uRelief);
+    rough = mix(0.32, 0.18, lob); sss = 0.72; coat = 0.66; coatRough = 0.10; sssTint = vec3(0.99, 0.76, 0.24);
+  } else if (vMat > 38.5) {
     // Phase 3.3 Hyperemic Fatigued / Strained Skeletal Muscle (~50 HU): deep congested maroon-crimson myofibrils
     float fasc = 0.5 + 0.5 * sin((vRestPos.x * 1650.0 + vRestPos.z * 1650.0) + fbm3(vRestPos * 180.0) * 4.2);
     float fib = fbm3(vec3(vRestPos.x * 460.0, vRestPos.y * 95.0, vRestPos.z * 460.0));
@@ -1411,6 +1489,22 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"deep_fascia_aponeurosis", {0.85f, 0.84f, 0.80f}, {0.92f, 0.82f, 0.74f}, 0.29f, 1.43f, fresnel_f0_from_ior(1.43f), 0.54f, 0.14f, 0.52f, 58.0f};
     case K::FatiguedStrainedMuscle:
       return {"fatigued_strained_muscle", {0.38f, 0.045f, 0.044f}, {0.96f, 0.14f, 0.10f}, 0.37f, 1.40f, fresnel_f0_from_ior(1.40f), 0.62f, 0.13f, 0.68f, 50.0f};
+    case K::SubcutaneousAdipose:
+      return {"subcutaneous_adipose", {0.90f, 0.72f, 0.26f}, {0.99f, 0.76f, 0.24f}, 0.24f, 1.46f, fresnel_f0_from_ior(1.46f), 0.66f, 0.10f, 0.72f, -95.0f};
+    case K::HumanSkin:
+      return {"human_skin", {0.86f, 0.66f, 0.57f}, {0.98f, 0.36f, 0.22f}, 0.42f, 1.40f, fresnel_f0_from_ior(1.40f), 0.22f, 0.20f, 0.76f, 42.0f};
+    case K::ScleraCornea:
+      return {"sclera_cornea", {0.92f, 0.90f, 0.88f}, {0.96f, 0.64f, 0.56f}, 0.07f, 1.38f, fresnel_f0_from_ior(1.38f), 0.96f, 0.03f, 0.54f, 35.0f};
+    case K::IrisBlue:
+      return {"iris_blue", {0.22f, 0.46f, 0.74f}, {0.28f, 0.62f, 0.92f}, 0.05f, 1.38f, fresnel_f0_from_ior(1.38f), 0.98f, 0.02f, 0.20f, 38.0f};
+    case K::LipMucosa:
+      return {"lip_mucosa", {0.66f, 0.27f, 0.28f}, {0.98f, 0.22f, 0.20f}, 0.26f, 1.39f, fresnel_f0_from_ior(1.39f), 0.48f, 0.13f, 0.78f, 40.0f};
+    case K::KeratinNail:
+      return {"keratin_nail", {0.91f, 0.77f, 0.73f}, {0.98f, 0.54f, 0.48f}, 0.14f, 1.51f, fresnel_f0_from_ior(1.51f), 0.80f, 0.06f, 0.58f, 120.0f};
+    case K::PeripheralNerve:
+      return {"peripheral_nerve", {0.88f, 0.78f, 0.38f}, {0.98f, 0.86f, 0.38f}, 0.24f, 1.42f, fresnel_f0_from_ior(1.42f), 0.62f, 0.11f, 0.54f, 32.0f};
+    case K::ModestyGarment:
+      return {"modesty_garment", {0.15f, 0.17f, 0.22f}, {0.20f, 0.22f, 0.26f}, 0.76f, 1.35f, 0.025f, 0.04f, 0.50f, 0.04f, -350.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

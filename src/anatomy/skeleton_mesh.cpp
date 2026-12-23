@@ -344,6 +344,14 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::DenseTendon: return "dense_tendon";
     case BoneMaterialKind::DeepFasciaAponeurosis: return "deep_fascia_aponeurosis";
     case BoneMaterialKind::FatiguedStrainedMuscle: return "fatigued_strained_muscle";
+    case BoneMaterialKind::SubcutaneousAdipose: return "subcutaneous_adipose";
+    case BoneMaterialKind::HumanSkin: return "human_skin";
+    case BoneMaterialKind::ScleraCornea: return "sclera_cornea";
+    case BoneMaterialKind::IrisBlue: return "iris_blue";
+    case BoneMaterialKind::LipMucosa: return "lip_mucosa";
+    case BoneMaterialKind::KeratinNail: return "keratin_nail";
+    case BoneMaterialKind::PeripheralNerve: return "peripheral_nerve";
+    case BoneMaterialKind::ModestyGarment: return "modesty_garment";
   }
   return "cortical_bone";
 }
