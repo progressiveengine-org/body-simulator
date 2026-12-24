@@ -298,6 +298,7 @@ int main(int argc, char** argv) {
   float resp_phase_01 = 0.20f;
   float resp_effort_01 = 0.0f;
   float prandial_01 = 0.0f;
+  float peristalsis_01 = 0.0f;
   bool heart_only = false;
   bool anterior_thorax_cutaway = false;
   double fat_override = -1.0;
@@ -342,6 +343,7 @@ int main(int argc, char** argv) {
     else if (k == "--resp-phase") resp_phase_01 = std::stof(v);
     else if (k == "--resp-effort") resp_effort_01 = std::clamp(std::stof(v), 0.0f, 1.0f);
     else if (k == "--prandial") prandial_01 = std::clamp(std::stof(v), 0.0f, 1.0f);
+    else if (k == "--peristalsis") peristalsis_01 = std::stof(v);
     else if (k == "--out") out_png = v;
     else if (k == "--hide") hide_part = v;
     else if (k == "--ssm") ssm_path = v;
@@ -558,9 +560,18 @@ int main(int argc, char** argv) {
                                organs_mode == "all");
       const bool want_hepato = (organs_mode.rfind("liver", 0) == 0 ||
                                 organs_mode.rfind("hepato", 0) == 0 ||
+                                organs_mode == "digestive" ||
+                                organs_mode == "digestive_cutaway" ||
+                                organs_mode == "gi_vascular" ||
                                 organs_mode == "abdomen" ||
                                 organs_mode == "viscera" ||
                                 organs_mode == "all");
+      const bool want_gi = (organs_mode.rfind("gi", 0) == 0 ||
+                            organs_mode == "digestive" ||
+                            organs_mode == "digestive_cutaway" ||
+                            organs_mode == "abdomen" ||
+                            organs_mode == "viscera" ||
+                            organs_mode == "all");
       float co_l_min = 5.4f;
       if (want_heart) {
         bs::anatomy::CardiacOrganOptions copt{};
@@ -617,6 +628,12 @@ int main(int argc, char** argv) {
           hopt.view_mode = bs::anatomy::HepatobiliaryViewMode::CouinaudSegments;
         } else if (organs_mode == "liver_vascular" || organs_mode == "hepato_vascular") {
           hopt.view_mode = bs::anatomy::HepatobiliaryViewMode::VascularBiliaryOnly;
+        } else if (organs_mode == "digestive_cutaway") {
+          hopt.include_liver = false;
+        } else if (organs_mode == "gi_vascular") {
+          hopt.view_mode = bs::anatomy::HepatobiliaryViewMode::VascularBiliaryOnly;
+          hopt.include_gallbladder_biliary = false;
+          hopt.include_pancreas = false;
         }
         const auto hrep = bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sk, g, hopt);
         std::printf("[bs_studio_render] Attached Phase 4.3 hepatobiliary/spleen organs (%s, prand=%.2f %s, SLV=%.0fmL, PV=%.0fmL/m, GBEF=%.0f%%): %zu structs, %zu tris, pushes=%zu\n",
@@ -624,6 +641,30 @@ int main(int argc, char** argv) {
                     hrep.physio.standard_liver_volume_ml, hrep.physio.portal_venous_flow_ml_min,
                     hrep.physio.gallbladder_ejection_fraction_pct,
                     hrep.total_structures_built, hrep.total_triangles_added, hrep.clearance_pushes);
+      }
+      if (want_gi) {
+        bs::anatomy::GastrointestinalOrganOptions gopt{};
+        gopt.prandial_state_01 = prandial_01;
+        gopt.peristalsis_phase_01 = peristalsis_01;
+        gopt.cardiac_output_l_min = co_l_min;
+        if (organs_mode == "gi_cutaway" || organs_mode == "digestive_cutaway") {
+          gopt.view_mode = bs::anatomy::GastrointestinalViewMode::GastricDuodenalCutaway;
+          if (organs_mode == "digestive_cutaway") gopt.include_gi_vessels = false;
+        } else if (organs_mode == "gi_colon") {
+          gopt.view_mode = bs::anatomy::GastrointestinalViewMode::LowerGiColonFocus;
+          gopt.include_mesentery = false;
+          gopt.include_gi_vessels = true;
+        } else if (organs_mode == "gi_vascular") {
+          gopt.view_mode = bs::anatomy::GastrointestinalViewMode::MesentericVascularOnly;
+        } else if (organs_mode == "gi_mesentery") {
+          gopt.include_mesentery = true;
+        }
+        const auto grep = bs::anatomy::attach_gastrointestinal_organs_to_skeleton(sk, g, gopt);
+        std::printf("[bs_studio_render] Attached Phase 4.4 GI organs (%s, prand=%.2f %s, stomVol=%.0fmL, pH=%.2f, SMA=%.0fmL/m): %zu structs, %zu tris, pushes=%zu\n",
+                    organs_mode.c_str(), prandial_01, grep.physio.digestive_phase_name.c_str(),
+                    grep.physio.gastric_current_volume_ml, grep.physio.gastric_ph,
+                    grep.physio.sma_blood_flow_ml_min,
+                    grep.total_structures_built, grep.total_triangles_added, grep.clearance_pushes);
       }
       if (heart_only) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {

@@ -220,6 +220,7 @@
         <button id="btn-organs" class="active">Heart</button>
         <button id="btn-lungs" class="active">Lungs</button>
         <button id="btn-liver" class="active">Liver</button>
+        <button id="btn-gi" class="active">GI Tract</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -582,6 +583,7 @@
     showOrgans: true,
     showLungs: true,
     showHepatobiliary: true,
+    showGI: true,
     // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
     physAmbC: 22.0,
     physMets: 1.2,
@@ -1000,7 +1002,12 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 136 && mId <= 145) {
+    if (mId >= 144 && mId <= 151) {
+      if (mId == 150) { matDensity = 0.024; xrayTint = vec3(0.80, 0.85, 0.90); }
+      else if (mId == 147) { matDensity = mix(0.022, 0.072, cloudN); xrayTint = vec3(0.82, 0.87, 0.92); }
+      else if (mId == 145) { matDensity = mix(0.026, 0.092, cloudN); xrayTint = vec3(0.83, 0.88, 0.93); }
+      else { matDensity = 0.078; xrayTint = vec3(0.84, 0.89, 0.94); }
+    } else if (mId >= 136 && mId <= 143) {
       if (mId >= 137 && mId <= 139) { matDensity = 0.12; xrayTint = vec3(0.84, 0.89, 0.94); }
       else if (mId == 141 || mId == 142) { matDensity = 0.20; xrayTint = vec3(0.86, 0.90, 0.95); }
       else { matDensity = 0.30; xrayTint = vec3(0.86, 0.91, 0.96); }
@@ -1442,7 +1449,16 @@
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 136 && mId <= 143) {
+      if (mId >= 144 && mId <= 151) {
+        if (mId == 151) { baseCol = vec3(0.48, 0.09, 0.11); rough = 0.18; coat = 0.66; sss = 0.64; }
+        else if (mId == 150) { baseCol = vec3(0.90, 0.74, 0.37); rough = 0.28; coat = 0.44; sss = 0.62; }
+        else if (mId == 149) { baseCol = vec3(0.86, 0.81, 0.76); rough = 0.26; coat = 0.42; sss = 0.56; }
+        else if (mId == 148) { baseCol = vec3(0.57, 0.27, 0.27); rough = 0.26; coat = 0.50; sss = 0.60; }
+        else if (mId == 147) { baseCol = vec3(0.69, 0.49, 0.44); rough = 0.26; coat = 0.50; sss = 0.62; }
+        else if (mId == 146) { baseCol = vec3(0.76, 0.42, 0.39); rough = 0.22; coat = 0.54; sss = 0.66; }
+        else if (mId == 145) { baseCol = vec3(0.75, 0.37, 0.34); rough = 0.20; coat = 0.56; sss = 0.66; }
+        else { baseCol = vec3(0.68, 0.32, 0.30); rough = 0.28; coat = 0.42; sss = 0.62; }
+      } else if (mId >= 136 && mId <= 143) {
         if (mId == 136) { baseCol = vec3(0.35, 0.08, 0.065); rough = 0.22; coat = 0.62; sss = 0.54; }
         else if (mId == 138) { baseCol = vec3(0.16, 0.38, 0.19); rough = 0.22; coat = 0.56; sss = 0.56; }
         else if (mId == 139) { baseCol = vec3(0.45, 0.56, 0.20); rough = 0.26; coat = 0.44; sss = 0.56; }
@@ -1697,6 +1713,53 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
+    } else if (mId >= 144 && mId <= 151) {
+      // Phase 4.4 Gastrointestinal Tract (Esophagus, Stomach, Duodenum, Small & Large Intestine, Rectum, Taeniae & Mesentery)!
+      if (mId == 151) {
+        float mott = smoothstep(0.16, 0.86, nMacro * 0.56 + nMid * 0.44);
+        baseCol = mix(vec3(0.32, 0.042, 0.058), vec3(0.64, 0.145, 0.165), mott);
+        rough = mix(0.22, 0.12, mott); sss = 0.70; coat = 0.68; coatRough = 0.09; f0Scalar = 0.048;
+        sheen = 0.18; sheenTint = vec3(0.96, 0.68, 0.72); sssTint = vec3(0.98, 0.18, 0.18);
+      } else if (mId == 150) {
+        vec3 wM = vec3(noise3(lp * 48.0 + vec3(1.3, 4.7, 2.5)), noise3(lp * 48.0 + vec3(6.2, 2.1, 7.8)), noise3(lp * 48.0 + vec3(3.9, 8.1, 1.4))) - 0.5;
+        float vLob = voronoiEdge3(lp * 145.0 + wM * 0.85);
+        float cleft = 1.0 - smoothstep(0.02, 0.18, vLob);
+        float dome = smoothstep(0.0, 0.36, vLob);
+        vec3 fatCol = mix(vec3(0.84, 0.66, 0.28), vec3(0.96, 0.82, 0.46), nMacro * 0.55 + dome * 0.45);
+        baseCol = mix(fatCol, vec3(0.70, 0.48, 0.28), cleft * 0.22);
+        rough = mix(0.36, 0.20, dome); sss = 0.72; coat = 0.48; coatRough = 0.13; sssTint = vec3(1.00, 0.76, 0.28);
+      } else if (mId == 149) {
+        baseCol = mix(vec3(0.79, 0.73, 0.69), vec3(0.94, 0.89, 0.84), nMid);
+        rough = mix(0.32, 0.20, nMid); sss = 0.62; coat = 0.44; coatRough = 0.15;
+        sheen = 0.18; sheenTint = vec3(0.96, 0.92, 0.90); sssTint = vec3(0.98, 0.72, 0.62);
+      } else if (mId == 148) {
+        float mott = smoothstep(0.18, 0.84, nMacro * 0.60 + nMid * 0.40);
+        baseCol = mix(vec3(0.46, 0.20, 0.21), vec3(0.68, 0.34, 0.33), mott);
+        rough = mix(0.30, 0.19, mott); sss = 0.66; coat = 0.52; coatRough = 0.12;
+        sheen = 0.14; sheenTint = vec3(0.94, 0.74, 0.74); sssTint = vec3(0.96, 0.26, 0.22);
+      } else if (mId == 147) {
+        float mott = smoothstep(0.16, 0.85, nMacro * 0.60 + nMid * 0.40);
+        baseCol = mix(vec3(0.58, 0.38, 0.35), vec3(0.80, 0.60, 0.54), mott);
+        rough = mix(0.32, 0.19, mott); sss = 0.68; coat = 0.52; coatRough = 0.12;
+        sheen = 0.15; sheenTint = vec3(0.96, 0.84, 0.80); sssTint = vec3(0.98, 0.44, 0.34);
+      } else if (mId == 146) {
+        float plic = 0.5 + 0.5 * sin((lp.x * 260.0 + lp.y * 310.0) + nMacro * 4.5);
+        float mott = smoothstep(0.16, 0.86, nMacro * 0.50 + nMid * 0.32 + plic * 0.18);
+        baseCol = mix(vec3(0.64, 0.31, 0.29), vec3(0.88, 0.54, 0.49), mott);
+        rough = mix(0.28, 0.16, mott); sss = 0.72; coat = 0.56; coatRough = 0.11;
+        sheen = 0.16; sheenTint = vec3(0.98, 0.82, 0.80); sssTint = vec3(0.99, 0.34, 0.26);
+      } else if (mId == 145) {
+        float vasc = smoothstep(0.68, 0.86, nMid);
+        float mott = smoothstep(0.16, 0.86, nMacro * 0.58 + nMid * 0.42);
+        baseCol = mix(mix(vec3(0.62, 0.26, 0.24), vec3(0.87, 0.48, 0.43), mott), vec3(0.54, 0.14, 0.16), vasc * 0.28);
+        rough = mix(0.26, 0.15, mott); sss = 0.72; coat = 0.58; coatRough = 0.10;
+        sheen = 0.16; sheenTint = vec3(0.98, 0.80, 0.78); sssTint = vec3(0.98, 0.30, 0.22);
+      } else {
+        float mott = nMacro * 0.45 + nMid * 0.55;
+        baseCol = mix(vec3(0.56, 0.22, 0.21), vec3(0.80, 0.42, 0.38), mott);
+        rough = mix(0.34, 0.22, mott); sss = 0.68; coat = 0.44; coatRough = 0.14;
+        sheen = 0.15; sheenTint = vec3(0.96, 0.76, 0.74); sssTint = vec3(0.98, 0.28, 0.22);
+      }
     } else if (mId >= 136 && mId <= 143) {
       // Phase 4.3 Hepatobiliary System (Liver, Falciform, Gallbladder, Biliary Tree, Portal Vein),
       // Lobulated Retroperitoneal Pancreas + Duct of Wirsung, and Spleen!
@@ -4957,6 +5020,11 @@
     if (n === "Organ_PortalHepaticVessels") return { title: "Hepatic Portal Vein, 3 Hepatic Veins, Celiac/Splenic Arteries, Aorta & IVC", group: "Phase 4.3 Hepatobiliary & Spleen", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Organ_Pancreas") return { title: "Retroperitoneal Pancreas (Exocrine Acini) & Main Duct of Wirsung", group: "Phase 4.3 Hepatobiliary & Spleen", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Organ_Spleen") return { title: "Spleen (Left Hypochondrium Red/White Pulp & Splenic Hilum)", group: "Phase 4.3 Hepatobiliary & Spleen", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_UpperGI") return { title: "Upper GI Tract (Esophagus, Stomach Fundus/Body/Pylorus & Duodenum C-Loop)", group: "Phase 4.4 Gastrointestinal Tract", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_SmallIntestine") return { title: "Small Intestine (Jejunum & Ileum Convoluted Absorptive Coils)", group: "Phase 4.4 Gastrointestinal Tract", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_LargeIntestine") return { title: "Large Intestine (Cecum, Vermiform Appendix, Haustrated Colon, 3 Taeniae Coli & Rectum)", group: "Phase 4.4 Gastrointestinal Tract", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_GiMesentery") return { title: "Visceral Peritoneal Mesentery Fan, Mesoappendix & Transverse Mesocolon", group: "Phase 4.4 Gastrointestinal Tract", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_GiVessels") return { title: "GI Mesenteric Vascular Arcade (SMA, IMA, Gastric, Colic & Rectal Vessels)", group: "Phase 4.4 Gastrointestinal Tract", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -4986,8 +5054,9 @@
       const pt = m.parts[pi];
       const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
       const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
-      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart)) continue;
+      const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
+      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10186,7 +10255,8 @@
         const hasOrgHide = !state.showOrgans;
         const hasLungHide = !state.showLungs;
         const hasHepHide = !state.showHepatobiliary;
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        const hasGiHide = !state.showGI;
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10201,7 +10271,8 @@
             const pt = m.parts[pi];
             const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
             const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
-            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart;
+            const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
+            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart;
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
@@ -10209,6 +10280,7 @@
                 (hasOrgHide && isCardPart) ||
                 (hasLungHide && isRespPart) ||
                 (hasHepHide && isHepPart) ||
+                (hasGiHide && isGiPart) ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -10719,6 +10791,10 @@
     state.showHepatobiliary = !state.showHepatobiliary;
     e.currentTarget.classList.toggle("active", state.showHepatobiliary);
   });
+  document.getElementById("btn-gi").addEventListener("click", e => {
+    state.showGI = !state.showGI;
+    e.currentTarget.classList.toggle("active", state.showGI);
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -10798,7 +10874,7 @@
 
   async function init() {
     try {
-      const vq = "?v=67";
+      const vq = "?v=68";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

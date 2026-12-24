@@ -374,6 +374,14 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::PancreaticParenchyma: return "pancreatic_parenchyma";
     case BoneMaterialKind::PancreaticDuct: return "pancreatic_duct";
     case BoneMaterialKind::SplenicParenchyma: return "splenic_parenchyma";
+    case BoneMaterialKind::GiEsophagusMucosa: return "gi_esophagus_mucosa";
+    case BoneMaterialKind::GiStomachWall: return "gi_stomach_wall";
+    case BoneMaterialKind::GiSmallIntestine: return "gi_small_intestine";
+    case BoneMaterialKind::GiColonWall: return "gi_colon_wall";
+    case BoneMaterialKind::GiRectumWall: return "gi_rectum_wall";
+    case BoneMaterialKind::GiTaeniaColi: return "gi_taenia_coli";
+    case BoneMaterialKind::GiMesenteryAdipose: return "gi_mesentery_adipose";
+    case BoneMaterialKind::GiGastricMucosa: return "gi_gastric_mucosa";
   }
   return "cortical_bone";
 }

@@ -425,7 +425,82 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
-  if (vMat > 142.5) {
+  if (vMat > 150.5) {
+    // Phase 4.4 Internal Gastric & Duodenal Rugae Mucosa (~40 HU): deep velvet-crimson moist corrugated folds
+    float mac = fbm3(vRestPos * 68.0 + vec3(2.4, 5.1, 1.7));
+    float mic = fbm3(vRestPos * 290.0);
+    float mott = smoothstep(0.16, 0.86, mac * 0.56 + mic * 0.44);
+    baseCol = mix(vec3(0.32, 0.042, 0.058), vec3(0.64, 0.145, 0.165), mott);
+    rough = mix(0.22, 0.12, mott); sss = 0.70; coat = 0.68; coatRough = 0.09; f0Scalar = 0.048;
+    epimysSheen = 0.18; epimysCol = vec3(0.96, 0.68, 0.72);
+    sssTint = vec3(0.98, 0.18, 0.18);
+  } else if (vMat > 149.5) {
+    // Phase 4.4 Mesentery & Transverse Mesocolon Adipose (~-75 HU): golden-amber lobular visceral fat w/ peritoneal glaze
+    vec3 wM = vec3(fbm3(vRestPos * 48.0 + vec3(1.3, 4.7, 2.5)),
+                   fbm3(vRestPos * 48.0 + vec3(6.2, 2.1, 7.8)),
+                   fbm3(vRestPos * 48.0 + vec3(3.9, 8.1, 1.4))) - 0.5;
+    float vLob = voronoiEdge3(vRestPos * 145.0 + wM * 0.85);
+    float cleft = 1.0 - smoothstep(0.02, 0.18, vLob);
+    float dome = smoothstep(0.0, 0.36, vLob);
+    vec3 fatCol = mix(vec3(0.84, 0.66, 0.28), vec3(0.96, 0.82, 0.46), fbm3(vRestPos * 42.0) * 0.55 + dome * 0.45);
+    baseCol = mix(fatCol, vec3(0.70, 0.48, 0.28), cleft * 0.22);
+    rough = mix(0.36, 0.20, dome); sss = 0.72; coat = 0.48; coatRough = 0.13; f0Scalar = 0.045;
+    sssTint = vec3(1.00, 0.76, 0.28);
+  } else if (vMat > 148.5) {
+    // Phase 4.4 Taeniae Coli (Libera, Mesocolica, Omentalis, ~45 HU): pearlescent ivory-blush longitudinal smooth-muscle band
+    float fib = fbm3(vRestPos * 220.0);
+    baseCol = mix(vec3(0.79, 0.73, 0.69), vec3(0.94, 0.89, 0.84), fib);
+    rough = mix(0.32, 0.20, fib); sss = 0.62; coat = 0.44; coatRough = 0.15; f0Scalar = 0.046;
+    epimysSheen = 0.18; epimysCol = vec3(0.96, 0.92, 0.90);
+    sssTint = vec3(0.98, 0.72, 0.62);
+  } else if (vMat > 147.5) {
+    // Phase 4.4 Presacral Rectum Muscularis (~36 HU): deeper dusky rose-plum smooth visceral wall
+    float mac = fbm3(vRestPos * 44.0 + vec3(3.1, 1.9, 5.4));
+    float mic = fbm3(vRestPos * 230.0);
+    float mott = smoothstep(0.18, 0.84, mac * 0.60 + mic * 0.40);
+    baseCol = mix(vec3(0.46, 0.20, 0.21), vec3(0.68, 0.34, 0.33), mott);
+    rough = mix(0.30, 0.19, mott); sss = 0.66; coat = 0.52; coatRough = 0.12; f0Scalar = 0.046;
+    epimysSheen = 0.14; epimysCol = vec3(0.94, 0.74, 0.74);
+    sssTint = vec3(0.96, 0.26, 0.22);
+  } else if (vMat > 146.5) {
+    // Phase 4.4 Haustrated Colon, Cecum & Vermiform Appendix (~15 HU): distinctive cool dusty rose-tan serosa
+    float mac = fbm3(vRestPos * 32.0 + vec3(5.2, 2.3, 1.8));
+    float mic = fbm3(vRestPos * 195.0);
+    float mott = smoothstep(0.16, 0.85, mac * 0.60 + mic * 0.40);
+    baseCol = mix(vec3(0.58, 0.38, 0.35), vec3(0.80, 0.60, 0.54), mott);
+    rough = mix(0.32, 0.19, mott); sss = 0.68; coat = 0.52; coatRough = 0.12; f0Scalar = 0.046;
+    epimysSheen = 0.15; epimysCol = vec3(0.96, 0.84, 0.80);
+    sssTint = vec3(0.98, 0.44, 0.34);
+  } else if (vMat > 145.5) {
+    // Phase 4.4 Small Intestine (Duodenum, Jejunum & Ileum, ~25 HU): warm vascular coral-pink serosal coils w/ subtle plicae ripple
+    float mac = fbm3(vRestPos * 36.0 + vec3(1.9, 6.1, 4.3));
+    float mic = fbm3(vRestPos * 235.0);
+    float plic = 0.5 + 0.5 * sin((vRestPos.x * 260.0 + vRestPos.y * 310.0) + mac * 4.5);
+    float mott = smoothstep(0.16, 0.86, mac * 0.50 + mic * 0.32 + plic * 0.18);
+    baseCol = mix(vec3(0.64, 0.31, 0.29), vec3(0.88, 0.54, 0.49), mott);
+    rough = mix(0.28, 0.16, mott); sss = 0.72; coat = 0.56; coatRough = 0.11; f0Scalar = 0.046;
+    epimysSheen = 0.16; epimysCol = vec3(0.98, 0.82, 0.80);
+    sssTint = vec3(0.99, 0.34, 0.26);
+  } else if (vMat > 144.5) {
+    // Phase 4.4 Stomach Serosa & Muscularis (~32 HU): rich rosy-salmon visceral wall w/ subserosal vascular mottling & wet glaze
+    float mac = fbm3(vRestPos * 30.0 + vec3(4.6, 1.4, 7.2));
+    float mic = fbm3(vRestPos * 210.0);
+    float vasc = smoothstep(0.68, 0.86, fbm3(vRestPos * 95.0 + vec3(2.2, 8.3, 1.1)));
+    float mott = smoothstep(0.16, 0.86, mac * 0.58 + mic * 0.42);
+    vec3 stCol = mix(vec3(0.62, 0.26, 0.24), vec3(0.87, 0.48, 0.43), mott);
+    baseCol = mix(stCol, vec3(0.54, 0.14, 0.16), vasc * 0.28);
+    rough = mix(0.26, 0.15, mott); sss = 0.72; coat = 0.58; coatRough = 0.10; f0Scalar = 0.047;
+    epimysSheen = 0.16; epimysCol = vec3(0.98, 0.80, 0.78);
+    sssTint = vec3(0.98, 0.30, 0.22);
+  } else if (vMat > 143.5) {
+    // Phase 4.4 Esophagus Longitudinal Muscularis (~38 HU): warm terracotta-coral vertical muscular tube
+    float fib = fbm3(vec3(vRestPos.x * 260.0, vRestPos.y * 45.0, vRestPos.z * 260.0));
+    float mac = fbm3(vRestPos * 42.0);
+    baseCol = mix(vec3(0.56, 0.22, 0.21), vec3(0.80, 0.42, 0.38), fib * 0.55 + mac * 0.45);
+    rough = mix(0.34, 0.22, fib); sss = 0.68; coat = 0.44; coatRough = 0.14; f0Scalar = 0.046;
+    epimysSheen = 0.15; epimysCol = vec3(0.96, 0.76, 0.74);
+    sssTint = vec3(0.98, 0.28, 0.22);
+  } else if (vMat > 142.5) {
     // Phase 4.3 Spleen Parenchyma & Fibrous Capsule (~52 HU): deep royal plum-burgundy glossy glistening visceral organ
     float mac = fbm3(vRestPos * 42.0 + vec3(4.1, 2.7, 6.3));
     float mic = fbm3(vRestPos * 260.0);
@@ -1613,7 +1688,21 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 135.5) {
+  if (vMat > 143.5) {
+    // Phase 4.4 Gastrointestinal Tract radiographic attenuation:
+    // Authentic clinical abdominal X-ray (KUB): hollow gas-containing Stomach & Haustrated Colon show
+    // faint mottled gas/fluid silhouettes (+15..+32 HU) without washing out the lumbar spine or pelvis!
+    float gasN = smoothstep(0.28, 0.78, fbm3(vRestPos * 38.0));
+    if (vMat > 149.5 && vMat < 150.5) {
+      muBulk = 0.024; muCort = 0.022; wallM = 0.0004;  // Mesenteric adipose (-75 HU, radiolucent fat plane)
+    } else if (vMat > 146.5 && vMat < 147.5) {
+      muBulk = mix(0.022, 0.072, gasN); muCort = 0.068; wallM = 0.0008;  // Haustrated colon (mixed gas/soft tissue)
+    } else if (vMat > 144.5 && vMat < 145.5) {
+      muBulk = mix(0.026, 0.092, gasN); muCort = 0.082; wallM = 0.0009;  // Stomach w/ upright fundus air bubble (Magenblase)
+    } else {
+      muBulk = 0.078; muCort = 0.084; wallM = 0.0009;  // Esophagus, small bowel, rectum & taeniae (+25..+45 HU)
+    }
+  } else if (vMat > 135.5) {
     // Phase 4.3 Hepatobiliary, Pancreas & Spleen radiographic attenuation:
     // Solid right-upper-quadrant Liver (+60 HU) & left-upper-quadrant Spleen (+52 HU) produce authentic
     // radiopaque sub-diaphragmatic shadows beneath both hemidiaphragms on clinical Chest/Abdominal X-Rays!
@@ -2029,6 +2118,22 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"pancreatic_duct", {0.88f, 0.84f, 0.73f}, {0.98f, 0.86f, 0.58f}, 0.27f, 1.41f, fresnel_f0_from_ior(1.41f), 0.40f, 0.16f, 0.60f, 30.0f};
     case K::SplenicParenchyma:
       return {"splenic_parenchyma", {0.32f, 0.06f, 0.11f}, {0.92f, 0.16f, 0.24f}, 0.21f, 1.42f, fresnel_f0_from_ior(1.42f), 0.60f, 0.11f, 0.62f, 52.0f};
+    case K::GiEsophagusMucosa:
+      return {"gi_esophagus_mucosa", {0.68f, 0.32f, 0.30f}, {0.98f, 0.28f, 0.22f}, 0.28f, 1.41f, fresnel_f0_from_ior(1.41f), 0.44f, 0.14f, 0.68f, 38.0f};
+    case K::GiStomachWall:
+      return {"gi_stomach_wall", {0.75f, 0.37f, 0.34f}, {0.98f, 0.30f, 0.22f}, 0.20f, 1.41f, fresnel_f0_from_ior(1.41f), 0.58f, 0.10f, 0.72f, 32.0f};
+    case K::GiSmallIntestine:
+      return {"gi_small_intestine", {0.76f, 0.42f, 0.39f}, {0.99f, 0.34f, 0.26f}, 0.22f, 1.41f, fresnel_f0_from_ior(1.41f), 0.56f, 0.11f, 0.72f, 25.0f};
+    case K::GiColonWall:
+      return {"gi_colon_wall", {0.69f, 0.49f, 0.44f}, {0.98f, 0.44f, 0.34f}, 0.25f, 1.41f, fresnel_f0_from_ior(1.41f), 0.52f, 0.12f, 0.68f, 15.0f};
+    case K::GiRectumWall:
+      return {"gi_rectum_wall", {0.57f, 0.27f, 0.27f}, {0.96f, 0.26f, 0.22f}, 0.24f, 1.41f, fresnel_f0_from_ior(1.41f), 0.52f, 0.12f, 0.66f, 36.0f};
+    case K::GiTaeniaColi:
+      return {"gi_taenia_coli", {0.86f, 0.81f, 0.76f}, {0.98f, 0.72f, 0.62f}, 0.26f, 1.42f, fresnel_f0_from_ior(1.42f), 0.44f, 0.15f, 0.62f, 45.0f};
+    case K::GiMesenteryAdipose:
+      return {"gi_mesentery_adipose", {0.90f, 0.74f, 0.37f}, {1.00f, 0.76f, 0.28f}, 0.28f, 1.40f, fresnel_f0_from_ior(1.40f), 0.48f, 0.13f, 0.72f, -75.0f};
+    case K::GiGastricMucosa:
+      return {"gi_gastric_mucosa", {0.48f, 0.09f, 0.11f}, {0.98f, 0.18f, 0.18f}, 0.17f, 1.42f, fresnel_f0_from_ior(1.42f), 0.68f, 0.09f, 0.70f, 40.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

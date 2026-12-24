@@ -658,6 +658,11 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sf, f28_mus, hep_opts);
         (void)bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sm, m28_mus, hep_opts);
         (void)bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sa, f82_mus, hep_opts);
+        bs::anatomy::GastrointestinalOrganOptions gi_opts{};
+        gi_opts.include_mesentery = false;
+        (void)bs::anatomy::attach_gastrointestinal_organs_to_skeleton(sf, f28_mus, gi_opts);
+        (void)bs::anatomy::attach_gastrointestinal_organs_to_skeleton(sm, m28_mus, gi_opts);
+        (void)bs::anatomy::attach_gastrointestinal_organs_to_skeleton(sa, f82_mus, gi_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

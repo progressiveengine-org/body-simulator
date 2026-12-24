@@ -116,6 +116,14 @@ enum class BoneMaterialKind : uint32_t {
   PancreaticParenchyma = 141u,   // Phase 4.3 warm golden-tan lobulated exocrine pancreatic acini (~+45 HU)
   PancreaticDuct = 142u,         // Phase 4.3 luminous pale ivory Duct of Wirsung & Santorini tree (~+30 HU)
   SplenicParenchyma = 143u,      // Phase 4.3 deep royal plum-crimson glistening splenic capsule (~+52 HU)
+  GiEsophagusMucosa = 144u,      // Phase 4.4 warm salmon-coral longitudinal muscular esophageal tube (~+38 HU)
+  GiStomachWall = 145u,          // Phase 4.4 rosy-peach serosal gastric wall w/ subserosal vessels (~+32 HU)
+  GiSmallIntestine = 146u,       // Phase 4.4 velvety coral-pink duodenum, jejunum & ileum coils (~+25 HU)
+  GiColonWall = 147u,            // Phase 4.4 cool rosy-tan haustrated cecum, appendix & colon wall (~+15 HU)
+  GiRectumWall = 148u,           // Phase 4.4 deeper muscular rose-plum presacral rectal ampulla (~+36 HU)
+  GiTaeniaColi = 149u,           // Phase 4.4 pearlescent ivory longitudinal taeniae coli muscle bands (~+45 HU)
+  GiMesenteryAdipose = 150u,     // Phase 4.4 golden-amber lobular mesenteric adipose & visceral peritoneum (~-75 HU)
+  GiGastricMucosa = 151u,        // Phase 4.4 deep velvet-crimson corrugated internal gastric rugae mucosa (~+40 HU)
 };
 
 struct ProceduralBoneMesh {

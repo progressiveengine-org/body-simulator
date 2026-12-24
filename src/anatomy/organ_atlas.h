@@ -87,6 +87,25 @@ enum class HepatobiliaryStructureRole : uint8_t {
   LiverUnifiedCapsule = 19u,
 };
 
+enum class GastrointestinalStructureRole : uint8_t {
+  GenericGI = 0u,
+  Esophagus = 1u,
+  Stomach = 2u,
+  Duodenum = 3u,
+  Jejunum = 4u,
+  Ileum = 5u,
+  Cecum = 6u,
+  VermiformAppendix = 7u,
+  AscendingColon = 8u,
+  TransverseColon = 9u,
+  DescendingSigmoidColon = 10u,
+  Rectum = 11u,
+  TaeniaeColi = 12u,
+  MesenteryPeritoneum = 13u,
+  GiArterialArcade = 14u,
+  GiVenousArcade = 15u,
+};
+
 struct OrganAtlasStructure {
   std::string fj_id;
   std::string fma_id;

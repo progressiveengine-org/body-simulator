@@ -19,6 +19,7 @@
 #include "physiology/cardiac_mechanics.h"
 #include "physiology/respiratory_mechanics.h"
 #include "physiology/hepatobiliary_physiology.h"
+#include "physiology/gi_physiology.h"
 
 namespace bs::anatomy {
 
@@ -244,6 +245,87 @@ struct HepatobiliaryAnatomyReport {
 /// Audits Liver/Gallbladder/Pancreas/Spleen volumes, laterality, porta hepatis & Ampulla of Vater continuity,
 /// and sub-diaphragmatic dome clearance.
 [[nodiscard]] HepatobiliaryAnatomyReport audit_hepatobiliary_anatomy(
+    const ProceduralSkeleton& skel,
+    const BodyGenome& genome);
+
+// ================================================================================================
+// Phase 4 Wave 4: Gastrointestinal Tract (Esophagus, Stomach w/ Internal Rugae, Duodenum C-Loop,
+//                 Jejunum, Ileum, Cecum, Vermiform Appendix, Ascending/Transverse/Descending/
+//                 Sigmoid Colon, Rectum, 3 Taeniae Coli, Mesentery & Mesenteric Vascular Arcades)
+// ================================================================================================
+
+enum class GastrointestinalViewMode : uint8_t {
+  Intact = 0u,                  // Complete GI tract from cervical esophagus to pelvic rectum + 3 taeniae coli
+  GastricDuodenalCutaway = 1u,  // Opens anterior stomach & duodenum revealing internal gastric rugae & Ampulla of Vater
+  LowerGiColonFocus = 2u,       // Isolates cecum, appendix, colon, rectum, taeniae coli & transverse mesocolon
+  MesentericVascularOnly = 3u,  // Isolates SMA, IMA, gastric, gastroepiploic, pancreaticoduodenal & colic vessels
+};
+
+struct GastrointestinalOrganOptions {
+  float prandial_state_01 = 0.0f;       // 0.0 = fasting, 1.0 = full postprandial meal (distends stomach fundus/body!)
+  float meal_volume_ml = -1.0f;         // <0 = auto from prandial_state_01
+  float meal_fat_fraction_01 = 0.25f;   // [0, 1] dietary fat fraction (CCK/ileal brake)
+  float time_since_meal_min = 35.0f;    // Postprandial elapsed minutes
+  float peristalsis_phase_01 = 0.0f;    // [0, 1) live cyclic smooth-muscle peristalsis phase
+  float vagal_tone_01 = 0.70f;          // Parasympathetic vs sympathetic autonomic drive
+  float cardiac_output_l_min = 5.4f;    // Coupled CO from Wave 1 cardiac engine
+  GastrointestinalViewMode view_mode = GastrointestinalViewMode::Intact;
+  bool include_upper_gi = true;         // Esophagus, Stomach, Duodenum
+  bool include_small_intestine = true;  // Jejunum + Ileum
+  bool include_large_intestine = true;  // Cecum, Appendix, Ascending/Transverse/Descending/Sigmoid Colon, Rectum
+  bool include_taeniae_coli = true;     // Taenia libera, Taenia mesocolica, Taenia omentalis
+  bool include_mesentery = false;       // Visceral peritoneal mesentery fan & transverse mesocolon (opt-in!)
+  bool include_gi_vessels = true;       // Gastric, pancreaticoduodenal, SMA & IMA arterial/venous arcades
+  bool enforce_abdominopelvic_clearance = true;
+  bool emit_audit_warnings = false;
+};
+
+struct GastrointestinalOrganBuildResult {
+  size_t total_structures_built = 0u;
+  size_t atlas_structures_built = 0u;
+  size_t procedural_structures_built = 0u;
+  size_t organ_mesh_parts_added = 0u;
+  size_t total_vertices_added = 0u;
+  size_t total_triangles_added = 0u;
+  size_t clearance_pushes = 0u;
+  bool used_mri_atlas = false;
+  physiology::GiPhysiologyState physio{};
+};
+
+struct GastrointestinalAnatomyReport {
+  bool valid = false;
+  float esophagus_volume_cm3 = 0.0f;
+  float stomach_volume_cm3 = 0.0f;
+  float duodenum_volume_cm3 = 0.0f;
+  float small_intestine_volume_cm3 = 0.0f;
+  float large_intestine_volume_cm3 = 0.0f;
+  float rectum_volume_cm3 = 0.0f;
+  float esophagus_to_stomach_gap_mm = 0.0f;      // Gastroesophageal cardia continuity (< 6 mm)
+  float stomach_to_duodenum_gap_mm = 0.0f;       // Pyloric continuity (< 6 mm)
+  float duodenum_to_small_bowel_gap_mm = 0.0f;   // Ligament of Treitz continuity (< 8 mm)
+  float small_to_large_bowel_gap_mm = 0.0f;      // Ileocecal valve continuity (< 8 mm)
+  float duodenum_to_pancreas_gap_mm = 0.0f;      // Pancreaticoduodenal C-loop hug (< 8 mm)
+  float rectum_centroid_x_mm = 0.0f;             // Seated near pelvic midline (|x| < 25 mm)
+  size_t diaphragm_piercing_verts = 0u;          // Stomach/Colon vertices piercing above live Diaphragm (must be 0!)
+};
+
+/// Attaches Phase 4 Wave 4 Gastrointestinal Tract (Esophagus, Stomach, Duodenum, Jejunum, Ileum,
+/// Cecum, Appendix, Colon, Rectum, Taeniae Coli, optional Mesentery & Mesenteric Vessels) onto `skel`.
+[[nodiscard]] GastrointestinalOrganBuildResult attach_gastrointestinal_organs_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const GastrointestinalOrganOptions& opt = {});
+
+/// Audits that zero GI tract vertices intrude into Ribs, Sternum, Costal Cartilages, Spine (C2-L5),
+/// Sacrum, Coccyx, Pelvis_L/R, or Pubic Symphysis.
+[[nodiscard]] OrganThoracicClearanceReport audit_gastrointestinal_abdominopelvic_clearance(
+    const ProceduralSkeleton& skel,
+    float penetration_tol_mm = 1.0f,
+    bool emit_stderr_warnings = false);
+
+/// Audits GI regional volumes, full 5-junction luminal continuity chain, pancreaticoduodenal C-loop,
+/// pelvic midline rectal seating, and sub-diaphragmatic clearance.
+[[nodiscard]] GastrointestinalAnatomyReport audit_gastrointestinal_anatomy(
     const ProceduralSkeleton& skel,
     const BodyGenome& genome);
 
