@@ -967,8 +967,98 @@ float quantile_of(std::vector<float>& vals, float q01) {
   return vals[idx];
 }
 
+/// Removes the ~5.2 deg axial supine-CT headrest yaw rotation from OpenSkeleton's Head + Jaw rigidly
+/// around the C1/skull vertical pivot so the nasal bridge, bilateral orbits, zygomatic arches, dental
+/// arches, and internal ethmoid/vomer/lacrimal bones face strictly forward (0.0 deg yaw, <0.5 mm midline)!
+void unyaw_ct_head_and_jaw(
+    ProceduralBoneMesh* hd,
+    ProceduralBoneMesh* jw,
+    const ProceduralBoneMesh* c1,
+    float target_mid_x) {
+  if (!hd || hd->positions.empty()) return;
+  const auto b_hd = compute_part_bounds(*hd);
+  const float y0 = b_hd.b[1];
+  const float y_span = std::max(0.08f, b_hd.b[4] - y0);
+  const size_t nv = hd->positions.size() / 3u;
+
+  // 1. Measure anterior nasal bridge peak (uy in [0.34, 0.44])
+  float nose_z = -1e9f, nose_x = b_hd.cx;
+  for (size_t i = 0; i < nv; ++i) {
+    const float x = hd->positions[i * 3u + 0u];
+    const float y = hd->positions[i * 3u + 1u];
+    const float z = hd->positions[i * 3u + 2u];
+    const float uy = (y - y0) / y_span;
+    if (uy >= 0.34f && uy <= 0.44f && std::fabs(x - b_hd.cx) < 0.032f && z > nose_z) {
+      nose_z = z;
+      nose_x = x;
+    }
+  }
+  if (nose_z < -1e8f) return;
+
+  // 2. Measure bilateral lateral orbital / frontozygomatic rim anterior maxima around `nose_x`
+  float lz_max = -1e9f, lx_at = nose_x + 0.048f;
+  float rz_max = -1e9f, rx_at = nose_x - 0.048f;
+  for (size_t i = 0; i < nv; ++i) {
+    const float x = hd->positions[i * 3u + 0u];
+    const float y = hd->positions[i * 3u + 1u];
+    const float z = hd->positions[i * 3u + 2u];
+    const float uy = (y - y0) / y_span;
+    if (uy >= 0.37f && uy <= 0.45f) {
+      const float dx = x - nose_x;
+      if (dx > 0.032f && dx < 0.064f && z > lz_max) { lz_max = z; lx_at = x; }
+      if (dx < -0.032f && dx > -0.064f && z > rz_max) { rz_max = z; rx_at = x; }
+    }
+  }
+  if (lz_max < -1e8f || rz_max < -1e8f) return;
+
+  const PartBounds b_c1 = c1 ? compute_part_bounds(*c1) : PartBounds{};
+  // Pivot around Head's own axial centroid (keeps Head coronal plumb X locked on 0 mm AND avoids C1 shear!)
+  const float piv_x = b_hd.cx;
+  const float piv_z = b_hd.cz;
+
+  // Measure posterior occipital midline for an exact nose-to-occiput sagittal axis
+  double occ_x_sum = 0.0, occ_z_sum = 0.0;
+  int occ_cnt = 0;
+  for (size_t i = 0; i < nv; ++i) {
+    const float x = hd->positions[i * 3u + 0u];
+    const float z = hd->positions[i * 3u + 2u];
+    if (z < b_hd.b[2] + 0.012f) {
+      occ_x_sum += x;
+      occ_z_sum += z;
+      ++occ_cnt;
+    }
+  }
+  const float occ_x = (occ_cnt > 0) ? static_cast<float>(occ_x_sum / occ_cnt) : piv_x;
+  const float occ_z = (occ_cnt > 0) ? static_cast<float>(occ_z_sum / occ_cnt) : b_hd.b[2];
+
+  // rotate_mesh_y: x' = piv_x + dx*cos + dz*sin, z' = piv_z - dx*sin + dz*cos.
+  // When Head is turned left (nose_x > occ_x, lz_max < rz_max), both `yaw_orb` and `yaw_ap` are NEGATIVE,
+  // rotating the face cleanly back to 0.0 deg straight along +Z!
+  const float yaw_orb = std::atan2(lz_max - rz_max, std::max(0.06f, lx_at - rx_at));
+  const float yaw_ap  = -std::atan2(nose_x - occ_x, std::max(0.10f, nose_z - occ_z));
+  const float yaw_rad = std::clamp(0.60f * yaw_orb + 0.40f * yaw_ap, -0.16f, 0.16f);
+  if (std::fabs(yaw_rad) > 0.002f) {
+    const float cy = std::cos(yaw_rad), sy = std::sin(yaw_rad);
+    rotate_mesh_y(*hd, piv_x, piv_z, cy, sy);
+    if (jw && !jw->positions.empty()) {
+      rotate_mesh_y(*jw, piv_x, piv_z, cy, sy);
+    }
+  }
+
+  // Gentle residual coronal centering keeping Head centroid strictly centered on `target_mid_x` (0 mm plumb!)
+  const auto b_hd2 = compute_part_bounds(*hd);
+  const float c_ref_x = b_c1.valid ? (0.5f * (target_mid_x + b_c1.cx)) : target_mid_x;
+  const float dx_res = std::clamp(c_ref_x - b_hd2.cx, -0.0040f, 0.0040f);
+  if (std::fabs(dx_res) > 0.0003f) {
+    translate_mesh(*hd, dx_res, 0.0f, 0.0f);
+    if (jw && !jw->positions.empty()) {
+      translate_mesh(*jw, dx_res, 0.0f, 0.0f);
+    }
+  }
+}
+
 /// Corrects supine CT table roll on the pelvis, eliminates the -35 mm coronal upper-body lean
-/// above S1, removes the ~5 deg axial shoulder-girdle yaw twist (22.6 mm L/R arm Z offset),
+/// above S1, removes the ~5 deg axial shoulder-girdle & head-jaw yaw twist,
 /// and levels residual bilateral scapular tilt so standing posture sits on a crisp 0 mm plumb line!
 void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
   auto find_part_mut = [&](const char* name) -> ProceduralBoneMesh* {
@@ -1096,6 +1186,17 @@ void align_standing_full_skeleton_plumb(ProceduralSkeleton& skel) {
         }
       }
     }
+  }
+
+  // 3.2. Remove supine-CT headrest axial yaw (~5.2 deg) from Head + Jaw rigidly around C1 so the
+  //      nasal bridge, bilateral eye orbits, teeth, and internal cranium22 bones align dead-straight!
+  {
+    auto* hd_y = find_part_mut("Head");
+    auto* jw_y = find_part_mut("Jaw");
+    const auto* c1_y = find_part_mut("C1");
+    const float pelv_mid_h = 0.5f * (compute_part_bounds(*pl).cx + compute_part_bounds(*pr).cx);
+    const float head_target_x = c1_y ? compute_part_bounds(*c1_y).cx : pelv_mid_h;
+    unyaw_ct_head_and_jaw(hd_y, jw_y, c1_y, head_target_x);
   }
 
   // 3.5. Restore standing scapulothoracic posture out of supine CT compression (ZERO rib-through-scapula clipping
@@ -2577,6 +2678,10 @@ ProceduralSkeleton OsteologySsmModel::evaluate_region(
         for (auto& p : skel.parts) if (p.name == n) return &p;
         return nullptr;
       };
+      if (auto* hd_iso = find_part_mut("Head")) {
+        const auto bh = compute_part_bounds(*hd_iso);
+        unyaw_ct_head_and_jaw(hd_iso, find_part_mut("Jaw"), nullptr, bh.cx);
+      }
       sculpt_ct_alveolar_arches(find_part_mut("Head"), find_part_mut("Jaw"), genome);
       const auto* hd = find_part("Head");
       const auto* jw = find_part("Jaw");

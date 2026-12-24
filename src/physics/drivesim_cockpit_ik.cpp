@@ -1916,7 +1916,7 @@ void apply_drivesim_hand_articulation_to_skeleton(
           if (!frec[static_cast<size_t>(f)].valid) continue;
           const auto& fr = frec[static_cast<size_t>(f)];
           const float s_d = dot3(p - fr.p_mcp0, dist_dir);
-          if (s_d < -0.005f) continue;
+          if (s_d < -0.0095f) continue;
           const V3 p_tip_est = fr.p_dip0 + norm3(fr.p_dip0 - fr.p_pip0) * 0.024f;
           const float d_ray = std::min({pt_seg_dist(p, fr.p_mcp0, fr.p_pip0),
                                         pt_seg_dist(p, fr.p_pip0, fr.p_dip0),
@@ -1960,32 +1960,81 @@ void apply_drivesim_hand_articulation_to_skeleton(
           }
         } else if (best_f >= 0) {
           const auto& fr = frec[static_cast<size_t>(best_f)];
-          const float s_mcp = dot3(p - fr.p_mcp0, dist_dir);
-          const float s_pip = dot3(p - fr.p_pip0, dist_dir);
-          const float s_dip = dot3(p - fr.p_dip0, dist_dir);
-          const bool is_tendon_sheath = (mus_arm->vertex_material.size() == mnv && mus_arm->vertex_material[i] >= 78u);
+          const uint8_t vm_i = (mus_arm->vertex_material.size() == mnv) ? mus_arm->vertex_material[i] : 50u;
+          const bool is_tendon_sheath =
+              (vm_i >= 78u || vm_i == static_cast<uint8_t>(anatomy::BoneMaterialKind::DeepFasciaAponeurosis));
+          // Rigid metacarpal intrinsics (Dorsal/Palmar Interossei, Lumbricals, fleshy vm < 78u) stay strictly on
+          // the metacarpal hand frame -> ZERO torn red triangles across 90-deg flexed steering knuckles!
+          if (!is_tendon_sheath) continue;
           auto sstep = [](float x) {
             const float t = std::clamp(x, 0.0f, 1.0f);
             return t * t * (3.0f - 2.0f * t);
           };
-          // Crisp tendon hoods/sheaths track exact phalanx flexion; fleshy interosseous/lumbrical bellies
-          // ramp smoothly past the MCP knuckle (zero jagged fold spikes across adjacent metacarpals!).
-          const float w_mcp = is_tendon_sheath ? sstep((s_mcp + 0.003f) / 0.010f) : sstep(s_mcp / 0.018f);
-          const float w_pip = is_tendon_sheath ? sstep((s_pip + 0.003f) / 0.008f) : sstep((s_pip - 0.002f) / 0.014f);
-          const float w_dip = is_tendon_sheath ? sstep((s_dip + 0.002f) / 0.006f) : sstep((s_dip - 0.002f) / 0.012f);
-          if (std::fabs(fr.splay_r) > 1e-4f) {
-            p = rotate_pt_axis(p, fr.p_mcp0, fr.splay_ax, fr.splay_r * w_mcp);
+          // Exact C1 tangent-circle-tangent condylar arc wrap around flexed MCP / PIP / DIP knuckles:
+          // Eliminates radial sqrt(s^2+d^2) bowstringing & polygonal chamfer on dorsal extensor hoods at 0..120 deg!
+          auto bend_knuckle_c1 = [&](V3& pt, V3& nm, const V3& pj, const V3& ax_u_in, const V3& ax_h,
+                                     float theta, float hw, float r_condyle) {
+            const float ang = std::fabs(theta);
+            if (ang < 1e-4f) return;
+            const V3 ax_u = norm3(ax_u_in - ax_h * dot3(ax_u_in, ax_h));
+            const V3 ax_u_rot = rotate_vec_axis(ax_u, ax_h, theta);
+            const V3 bend_in = ax_u_rot - ax_u * dot3(ax_u_rot, ax_u);
+            const float bend_len = len3(bend_in);
+            const V3 v = pt - pj;
+            const float s = dot3(v, ax_u);
+            if (s <= -hw) return;
+            if (s >= hw) {
+              pt = rotate_pt_axis(pt, pj, ax_h, theta);
+              nm = rotate_vec_axis(nm, ax_h, theta);
+              return;
+            }
+            if (bend_len > 1e-4f) {
+              const V3 ax_d = bend_in * (-1.0f / bend_len);
+              const float v_h = dot3(v, ax_h);
+              const float d = dot3(v, ax_d);
+              if (d > 0.0005f) {
+                const float r_arc = std::max(d, r_condyle);
+                const float l_arc = r_arc * ang;
+                const float l_tot = 2.0f * hw + l_arc;
+                const float u = std::clamp((s + hw) / (2.0f * hw), 0.0f, 1.0f);
+                const float l_pos = u * l_tot;
+                float phi_frac = 0.0f;
+                if (l_pos < hw) {
+                  const float d_cur = d + (r_arc - d) * sstep(l_pos / hw);
+                  pt = pj + ax_h * v_h + ax_u * (l_pos - hw) + ax_d * d_cur;
+                  phi_frac = 0.0f;
+                } else if (l_pos <= hw + l_arc) {
+                  const float phi = (l_pos - hw) / r_arc;
+                  pt = pj + ax_h * v_h + ax_u * (r_arc * std::sin(phi)) + ax_d * (r_arc * std::cos(phi));
+                  phi_frac = phi / ang;
+                } else {
+                  const float td = l_pos - (hw + l_arc);
+                  const float d_cur = r_arc + (d - r_arc) * sstep(td / hw);
+                  const V3 ax_d_rot = ax_u * std::sin(ang) + ax_d * std::cos(ang);
+                  pt = pj + ax_h * v_h + ax_u_rot * td + ax_d_rot * d_cur;
+                  phi_frac = 1.0f;
+                }
+                nm = rotate_vec_axis(nm, ax_h, theta * phi_frac);
+                return;
+              }
+            }
+            const float w = sstep((s + hw) / (2.0f * hw));
+            pt = rotate_pt_axis(pt, pj, ax_h, theta * w);
+            nm = rotate_vec_axis(nm, ax_h, theta * w);
+          };
+
+          const float s_mcp0 = dot3(p - fr.p_mcp0, dist_dir);
+          const float w_splay = sstep((s_mcp0 + 0.007f) / 0.014f);
+          if (std::fabs(fr.splay_r) > 1e-4f && w_splay > 0.0f) {
+            p = rotate_pt_axis(p, fr.p_mcp0, fr.splay_ax, fr.splay_r * w_splay);
+            n = rotate_vec_axis(n, fr.splay_ax, fr.splay_r * w_splay);
           }
-          p = rotate_pt_axis(p, fr.p_mcp0, fr.curl_ax, fr.mcp_r * w_mcp);
-          n = rotate_vec_axis(n, fr.curl_ax, fr.mcp_r * w_mcp);
-          if (w_pip > 0.0f) {
-            p = rotate_pt_axis(p, fr.p_pip_after_mcp, fr.curl_ax, fr.pip_r * w_pip);
-            n = rotate_vec_axis(n, fr.curl_ax, fr.pip_r * w_pip);
-          }
-          if (w_dip > 0.0f) {
-            p = rotate_pt_axis(p, fr.p_dip_after_pip, fr.curl_ax, fr.dip_r * w_dip);
-            n = rotate_vec_axis(n, fr.curl_ax, fr.dip_r * w_dip);
-          }
+          const V3 ax_u_mcp = dist_dir;
+          bend_knuckle_c1(p, n, fr.p_mcp0, ax_u_mcp, fr.curl_ax, fr.mcp_r, 0.0085f, 0.0068f);
+          const V3 ax_u_pip = rotate_vec_axis(ax_u_mcp, fr.curl_ax, fr.mcp_r);
+          bend_knuckle_c1(p, n, fr.p_pip_after_mcp, ax_u_pip, fr.curl_ax, fr.pip_r, 0.0065f, 0.0052f);
+          const V3 ax_u_dip = rotate_vec_axis(ax_u_pip, fr.curl_ax, fr.pip_r);
+          bend_knuckle_c1(p, n, fr.p_dip_after_pip, ax_u_dip, fr.curl_ax, fr.dip_r, 0.0050f, 0.0040f);
           mus_arm->positions[i * 3u] = p.x; mus_arm->positions[i * 3u + 1u] = p.y; mus_arm->positions[i * 3u + 2u] = p.z;
           if (has_n) {
             n = norm3(n);

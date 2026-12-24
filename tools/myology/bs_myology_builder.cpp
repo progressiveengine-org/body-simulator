@@ -748,6 +748,7 @@ bool should_exclude_structure(const std::string& name_lower) {
       "salpingopharyngeus", "stylopharyngeus", "crico-arytenoid", "arytenoid",
       "thyro-arytenoid", "vocalis", "cricothyroid", "aryepiglotticus",
       "genioglossus", "hyoglossus", "external anal sphincter", "superficial perineal muscle",
+      "set of dorsal interossei", "set of palmar interossei", "set of lumbricals",
       "interosseous membrane", "long plantar ligament", "check ligament",
       "artery", "vein", "nerve", "plexus", "ligament",
   };
@@ -1695,24 +1696,41 @@ int main(int argc, char** argv) {
     const bool is_extrinsic_finger_muscle = (region_id == 2u) && (
         contains(nl_fixed, "digitorum superficialis") || contains(nl_fixed, "digitorum profundus") ||
         contains(nl_fixed, "extensor digitorum") || contains(nl_fixed, "extensor digiti minimi") ||
-        contains(nl_fixed, "extensor indicis") || contains(nl_fixed, "extensor pollicis longus") ||
-        contains(nl_fixed, "flexor pollicis longus"));
+        contains(nl_fixed, "extensor indicis") || contains(nl_fixed, "extensor pollicis") ||
+        contains(nl_fixed, "flexor pollicis longus") || contains(nl_fixed, "abductor pollicis longus"));
     if (is_extrinsic_finger_muscle) {
       auto compress_past_mcp = [&](std::vector<D3>& pts, const bs::anatomy::SkeletonRig& rig_ref, const SkelHash& shash) {
         const double y_wrist = static_cast<double>(rig_ref.joints[(side >= 0) ? 12u : 13u].pivot[1]);
-        const double y_cut = contains(nl_fixed, "pollicis") ? (y_wrist - 0.036) : (y_wrist - 0.064);
+        // Terminate extrinsic forearm finger/thumb tendons cleanly at the carpal retinaculum handoff,
+        // tapering radially toward the muscle's own carpal-band centroid so ZERO sideways flat fins poke off the wrist!
+        const double y_cut = contains(nl_fixed, "pollicis") ? (y_wrist - 0.010) : (y_wrist - 0.022);
+        D3 cut_ctr{};
+        int cut_cnt = 0;
+        for (size_t i = 0; i < nv; ++i) {
+          if (pts[i].y >= y_cut && pts[i].y <= y_cut + 0.026) {
+            cut_ctr = cut_ctr + pts[i];
+            ++cut_cnt;
+          }
+        }
+        if (cut_cnt == 0) {
+          for (size_t i = 0; i < nv; ++i) { cut_ctr = cut_ctr + pts[i]; ++cut_cnt; }
+        }
+        if (cut_cnt > 0) cut_ctr = cut_ctr * (1.0 / static_cast<double>(cut_cnt));
         for (size_t i = 0; i < nv; ++i) {
           if (pts[i].y < y_cut) {
             const double dy = y_cut - pts[i].y;
-            pts[i].y = y_cut - 0.007 * std::tanh(dy / 0.016);
+            const double taper = std::exp(-dy / 0.014);
+            pts[i].x = cut_ctr.x + (pts[i].x - cut_ctr.x) * (0.18 + 0.82 * taper);
+            pts[i].z = cut_ctr.z + (pts[i].z - cut_ctr.z) * (0.18 + 0.82 * taper);
+            pts[i].y = y_cut - 0.004 * std::tanh(dy / 0.016);
             SkelVertex sv{};
             double db = 0.0;
-            // Strict <= 12 mm local bone snap so ulnar finger tendons NEVER jump 50 mm across the palm onto the thumb!
+            // Strict <= 12 mm local bone snap so carpal tendon tips seat cleanly flush against wrist bones!
             if (shash.nearest(pts[i], 0.014, sv, db, side, jmask)) {
               const D3 delta = (sv.pos + sv.norm * 0.0008) - pts[i];
               const double dl = len3(delta);
               if (dl > 1e-6) {
-                pts[i] = pts[i] + delta * (std::min(0.008, dl * 0.70) / dl);
+                pts[i] = pts[i] + delta * (std::min(0.008, dl * 0.72) / dl);
               }
             }
           }
@@ -1915,6 +1933,14 @@ int main(int argc, char** argv) {
         // Smooth distal ankle tendon transition on lower-leg muscles (y < 0.145 m) for crisp ankle silhouette!
         if (region_id == 4u && pf[i].y < 0.155 && pf[i].y > 0.035 && !contains(nl_fixed, "brevis")) {
           tw = std::max(tw, 0.85 * smoothstep01_d(0.155, 0.095, pf[i].y));
+        }
+        // Smooth distal wrist tendon transition on extrinsic forearm finger muscles so they hand off seamlessly
+        // as pearly-ivory collagen tendons into our procedural ExtensorHood / FlexorSheath apparatus!
+        if (is_extrinsic_finger_muscle) {
+          const double y_wr_f = static_cast<double>(rig_f23.joints[(side >= 0) ? 12u : 13u].pivot[1]);
+          if (pf[i].y < y_wr_f + 0.048) {
+            tw = std::max(tw, 0.94 * smoothstep01_d(y_wr_f + 0.048, y_wr_f - 0.004, pf[i].y));
+          }
         }
         if (is_ext_oblique && pf[i].z > 0.024) {
           // Authentic curved Linea Semilunaris transition strictly medial to x_semi(y) -> rich crimson flanks!

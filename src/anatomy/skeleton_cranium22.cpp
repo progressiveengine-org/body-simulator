@@ -47,6 +47,23 @@ HeadFrame compute_head_frame(const ProceduralBoneMesh& hd) {
     mx.z = std::max(mx.z, hd.positions[i * 3u + 2u]);
   }
   f.ctr = (mn + mx) * 0.5f;
+  // Anchor coronal midline X directly to the live anterior nasal bridge peak (uy in [0.34, 0.44]) so
+  // internal nasal-septal bones (Vomer, Ethmoid, Lacrimal_L/R, Conchae) NEVER drift toward an orbit!
+  const float y_span = std::max(0.08f, mx.y - mn.y);
+  float nose_z = -1e9f, nose_x = f.ctr.x;
+  for (size_t i = 0; i < nv; ++i) {
+    const float x = hd.positions[i * 3u + 0u];
+    const float y = hd.positions[i * 3u + 1u];
+    const float z = hd.positions[i * 3u + 2u];
+    const float uy = (y - mn.y) / y_span;
+    if (uy >= 0.34f && uy <= 0.44f && std::fabs(x - f.ctr.x) < 0.028f && z > nose_z) {
+      nose_z = z;
+      nose_x = x;
+    }
+  }
+  if (nose_z > -1e8f) {
+    f.ctr.x = nose_x;
+  }
   f.half = {std::max(0.5f * (mx.x - mn.x), 0.04f),
             std::max(0.5f * (mx.y - mn.y), 0.04f),
             std::max(0.5f * (mx.z - mn.z), 0.05f)};
