@@ -418,7 +418,7 @@ void append_morph_bundle_entry(
   //   7. pad to 4 bytes
   //   8. uint32 indices[ni]
   std::vector<uint16_t> qpos_f, qpos_m, qpos_a;
-  std::vector<int8_t> qnorm_f, qnorm_m;
+  std::vector<int8_t> qnorm_f, qnorm_m, qfiber;
   std::vector<uint8_t> qmat, qao, qjid;
   std::vector<uint32_t> idxs;
   qpos_f.reserve(static_cast<size_t>(nv_f) * 3u);
@@ -426,6 +426,7 @@ void append_morph_bundle_entry(
   qmat.reserve(nv_f);
   qao.reserve(nv_f);
   qjid.reserve(nv_f);
+  qfiber.reserve(static_cast<size_t>(nv_f) * 2u);
   idxs.reserve(ni_f);
 
   quantize_positions(sf, mn_f, mx_f, qpos_f);
@@ -459,6 +460,7 @@ void append_morph_bundle_entry(
     const bool has_jid = (p.vertex_joint_id.size() == nv);
     const bool has_jid_b = (p.vertex_joint_id_b.size() == nv && p.vertex_joint_w_a.size() == nv);
     const bool has_vmat = (p.vertex_material.size() == nv);
+    const bool has_fib = (p.vertex_fiber_oct.size() == nv * 2u);
     const uint8_t fallback_j = enable_rig ? static_cast<uint8_t>(bs::anatomy::classify_bone_joint(p.name)) : 0u;
     for (uint32_t i = 0; i < nv; ++i) {
       qmat.push_back(has_vmat ? p.vertex_material[i] : mid);
@@ -467,6 +469,8 @@ void append_morph_bundle_entry(
                                   ? ((has_jid_b && p.vertex_joint_w_a[i] < 0.5f) ? p.vertex_joint_id_b[i] : p.vertex_joint_id[i])
                                   : fallback_j;
       qjid.push_back(jid_out);
+      qfiber.push_back(has_fib ? p.vertex_fiber_oct[i * 2u + 0u] : int8_t{0});
+      qfiber.push_back(has_fib ? p.vertex_fiber_oct[i * 2u + 1u] : int8_t{127});
     }
     for (uint32_t idx : p.indices) idxs.push_back(v_base + idx);
 
@@ -497,6 +501,7 @@ void append_morph_bundle_entry(
   push_bytes(qmat.data(), qmat.size());
   push_bytes(qao.data(), qao.size());
   push_bytes(qjid.data(), qjid.size());
+  push_bytes(qfiber.data(), qfiber.size());
   while ((bin.size() & 3u) != 0u) bin.push_back(0u);
   push_bytes(idxs.data(), idxs.size() * sizeof(uint32_t));
   manifest.push_back(std::move(rec));
@@ -707,7 +712,7 @@ int main(int argc, char** argv) {
   {
     std::ofstream jf(out_dir / "osteology_meshes_index.json", std::ios::trunc);
     jf << "{\n"
-       << "  \"format_version\": 3,\n"
+       << "  \"format_version\": 4,\n"
        << "  \"source_mode\": \"" << (use_ct_ssm ? "OpenSkeleton_CT_SSM_102Adults" : "Procedural_SDF") << "\",\n"
        << "  \"binary_file\": \"osteology_meshes.bin\",\n"
        << "  \"total_bytes\": " << bin.size() << ",\n"

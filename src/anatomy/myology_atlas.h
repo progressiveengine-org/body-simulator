@@ -48,6 +48,7 @@ struct MyologyAtlasStructure {
   std::vector<uint8_t> joint_id;       // num_verts (primary RigJointId 0..19)
   std::vector<uint8_t> joint_id_b;     // num_verts (secondary RigJointId 0..19 for smooth 2-bone LBS)
   std::vector<uint8_t> joint_w_a;      // num_verts (primary blend weight [0..255] -> [0.0..1.0])
+  std::vector<int8_t> fiber_oct;       // num_verts * 2 (octahedral 3D anatomical muscle fiber tangent, v3+)
   std::vector<uint32_t> indices;       // num_tris * 3
 };
 

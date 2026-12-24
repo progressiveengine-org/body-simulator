@@ -489,6 +489,9 @@ float append_muscle_belly(
       dst.vertex_joint_id_b.push_back(ring_jid_b);
       dst.vertex_joint_w_a.push_back(ring_wa);
       dst.vertex_material.push_back(encoded_mat);
+      const auto fo = encode_oct_fiber_i8(tan.x, tan.y, tan.z);
+      dst.vertex_fiber_oct.push_back(fo[0]);
+      dst.vertex_fiber_oct.push_back(fo[1]);
     }
   }
 
@@ -502,12 +505,18 @@ float append_muscle_belly(
                            ? static_cast<uint8_t>(BoneMaterialKind::DeepFasciaAponeurosis)
                            : ((belly_mat == BoneMaterialKind::SkeletalMuscleBelly) ? 98u
                                                                                   : static_cast<uint8_t>(BoneMaterialKind::DenseTendon));
+  const Vec3 tan0 = normalize(spine[1] - spine[0]);
+  const Vec3 tan1 = normalize(spine[static_cast<size_t>(kLenSegs)] - spine[static_cast<size_t>(kLenSegs - 1)]);
+  const auto fo0 = encode_oct_fiber_i8(tan0.x, tan0.y, tan0.z);
+  const auto fo1 = encode_oct_fiber_i8(tan1.x, tan1.y, tan1.z);
   dst.positions.push_back(spine[0].x); dst.positions.push_back(spine[0].y); dst.positions.push_back(spine[0].z);
   dst.vertex_ao.push_back(192u);
   dst.vertex_joint_id.push_back(a0.joint_id);
   dst.vertex_joint_id_b.push_back(a0.joint_id);
   dst.vertex_joint_w_a.push_back(1.0f);
   dst.vertex_material.push_back(mat0);
+  dst.vertex_fiber_oct.push_back(fo0[0]);
+  dst.vertex_fiber_oct.push_back(fo0[1]);
 
   const uint32_t cap1_v = cap0_v + 1u;
   dst.positions.push_back(spine[kLenSegs].x); dst.positions.push_back(spine[kLenSegs].y); dst.positions.push_back(spine[kLenSegs].z);
@@ -516,6 +525,8 @@ float append_muscle_belly(
   dst.vertex_joint_id_b.push_back(a1.joint_id);
   dst.vertex_joint_w_a.push_back(1.0f);
   dst.vertex_material.push_back(mat1);
+  dst.vertex_fiber_oct.push_back(fo1[0]);
+  dst.vertex_fiber_oct.push_back(fo1[1]);
 
   for (int i = 0; i < kLenSegs; ++i) {
     const uint32_t r0 = base_v + static_cast<uint32_t>(i * kRing);
@@ -604,6 +615,13 @@ void append_curved_sheet(
         dst.vertex_joint_id_b.push_back(has_lbs2 ? (*jids_b)[k] : jids[k]);
         dst.vertex_joint_w_a.push_back(has_lbs2 ? (*weights_a)[k] : 1.0f);
         dst.vertex_material.push_back(mat_ids[k]);
+        // Exact anatomical streamline tangent along sheet `iu` axis (wraps seamlessly for concentric Orbicularis/Sphincters!)
+        const int iu_p = closed_u ? ((iu - 1 + (nu - 1)) % (nu - 1)) : std::max(0, iu - 1);
+        const int iu_n = closed_u ? ((iu + 1) % (nu - 1)) : std::min(nu - 1, iu + 1);
+        const Vec3 f_u = normalize(pts[static_cast<size_t>(iu_n * nv + iv)] - pts[static_cast<size_t>(iu_p * nv + iv)]);
+        const auto fo_s = encode_oct_fiber_i8(f_u.x, f_u.y, f_u.z);
+        dst.vertex_fiber_oct.push_back(fo_s[0]);
+        dst.vertex_fiber_oct.push_back(fo_s[1]);
       }
     }
   }
@@ -1028,6 +1046,8 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
       dst.vertex_joint_id_b.reserve(dst.vertex_joint_id_b.size() + nv);
       dst.vertex_joint_w_a.reserve(dst.vertex_joint_w_a.size() + nv);
       dst.vertex_material.reserve(dst.vertex_material.size() + nv);
+      dst.vertex_fiber_oct.reserve(dst.vertex_fiber_oct.size() + nv * 2u);
+      const bool has_v3_fiber = (s.fiber_oct.size() == nv * 2u);
 
       const float sm = w_sex * s.scale_male;
       const float sa = w_age * s.scale_age;
@@ -1062,6 +1082,8 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
           vm = static_cast<uint8_t>(BoneMaterialKind::FatiguedStrainedMuscle);
         }
         dst.vertex_material.push_back(vm);
+        dst.vertex_fiber_oct.push_back(has_v3_fiber ? s.fiber_oct[i * 2u + 0u] : int8_t{0});
+        dst.vertex_fiber_oct.push_back(has_v3_fiber ? s.fiber_oct[i * 2u + 1u] : int8_t{127});
       }
       dst.indices.reserve(dst.indices.size() + s.indices.size());
       for (uint32_t idx : s.indices) dst.indices.push_back(vbase + idx);
@@ -1687,6 +1709,8 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
             hm.vertex_joint_id_b.push_back(j_cr);
             hm.vertex_joint_w_a.push_back(1.0f);
             hm.vertex_material.push_back(mat_id);
+            hm.vertex_fiber_oct.push_back(0);
+            hm.vertex_fiber_oct.push_back(127);
           };
 
           const float cornea_bulge = 0.0012f * h_scale;

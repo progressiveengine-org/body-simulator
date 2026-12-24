@@ -1273,6 +1273,7 @@ int main(int argc, char** argv) {
     std::vector<float> pos_f;
     std::vector<int16_t> d_male, d_age, d_bulge;
     std::vector<uint8_t> mat_id, ao, joint_id, joint_id_b, joint_w_a;
+    std::vector<int8_t> fiber_oct;  // nv * 2 octahedral unit 3D anatomical fiber tangent
     std::vector<uint32_t> indices;
   };
 
@@ -1818,7 +1819,114 @@ int main(int argc, char** argv) {
     bs_out.joint_id.resize(nv);
     bs_out.joint_id_b.resize(nv);
     bs_out.joint_w_a.resize(nv, 255u);
+    bs_out.fiber_oct.resize(nv * 2u, 0);
     std::vector<D3> dm_vec(nv), da_vec(nv), db_vec(nv);
+
+    // 5A. True Anatomical 3D Muscle Fiber Direction Field (convergent fans, obliques, bipennate chevrons, PCA!)
+    const double s_sgn = (side >= 0) ? 1.0 : -1.0;
+    auto eval_anatomical_fiber = [&](const D3& p, const D3& n_v) -> D3 {
+      D3 f = pca;
+      if (contains(nl_fixed, "pectoralis major") || contains(nl_fixed, "pectoralis minor")) {
+        // Fan radiating from broad sternoclavicular/costal origin into humeral bicipital crest!
+        const D3 ins = contains(nl_fixed, "minor") ? D3{s_sgn * 0.145, 1.410, 0.030}
+                                                   : D3{s_sgn * 0.180, 1.385, 0.015};
+        f = norm3(ins - p);
+      } else if (contains(nl_fixed, "latissimus dorsi")) {
+        // Broad dorsal fan converging superiorly-laterally onto humeral intertubercular sulcus!
+        const D3 ins{s_sgn * 0.172, 1.375, -0.015};
+        f = norm3(ins - p);
+      } else if (contains(nl_fixed, "trapezius")) {
+        // 3-part fan: upper descending to acromion, middle transverse, lower ascending to scapular spine!
+        const D3 ins{s_sgn * 0.145, 1.445, -0.055};
+        f = norm3(ins - p);
+      } else if (contains(nl_fixed, "deltoid")) {
+        // 3-head multipennate fan converging from clavicle/acromion/scapular spine down to deltoid tuberosity!
+        const D3 ins{s_sgn * 0.205, 1.255, -0.008};
+        f = norm3(ins - p);
+      } else if (contains(nl_fixed, "external oblique")) {
+        // Iconic 45-deg "hands-in-pockets" inferomedial oblique fibers!
+        f = norm3({-s_sgn * 0.66, -0.69, 0.29});
+      } else if (contains(nl_fixed, "internal oblique")) {
+        // Perpendicular superomedial oblique fibers!
+        f = norm3({-s_sgn * 0.66, +0.69, 0.29});
+      } else if (contains(nl_fixed, "transversus abdominis")) {
+        // Transverse circumferential belt fibers!
+        f = norm3({-s_sgn * 0.90, 0.0, 0.43});
+      } else if (contains(nl_fixed, "serratus anterior")) {
+        // Forward-and-slightly-downward costal digitations!
+        f = norm3({-s_sgn * 0.44, -0.22, 0.87});
+      } else if (contains(nl_fixed, "gluteus maximus")) {
+        // Iconic 45-deg inferolateral gluteal fibers from sacrum/ilium -> gluteal tuberosity & IT band!
+        f = norm3({s_sgn * 0.72, -0.66, 0.20});
+      } else if (contains(nl_fixed, "gluteus medius") || contains(nl_fixed, "gluteus minimus")) {
+        // Fan converging down onto greater trochanter!
+        const D3 ins{s_sgn * 0.165, 0.875, -0.010};
+        f = norm3(ins - p);
+      } else if (contains(nl_fixed, "rectus femoris")) {
+        // Authentic bipennate chevron angling outward from the central anterior aponeurotic tendon!
+        const double dx_mid = p.x - ctr_f.x;
+        f = norm3({(dx_mid >= 0.0 ? 1.0 : -1.0) * 0.26, -0.96, 0.06});
+      } else if (contains(nl_fixed, "vastus medialis")) {
+        // Iconic oblique VMO fibers angling ~48 deg inferolaterally toward medial patellar border!
+        const double vmo_w = std::clamp((0.68 - p.y) / 0.20, 0.0, 1.0);
+        f = norm3({s_sgn * (0.34 + 0.36 * vmo_w), -(0.92 - 0.22 * vmo_w), 0.16});
+      } else if (contains(nl_fixed, "vastus lateralis")) {
+        // Oblique pennate fibers converging inferomedially toward lateral patella!
+        f = norm3({-s_sgn * 0.30, -0.94, 0.15});
+      } else if (contains(nl_fixed, "gastrocnemius")) {
+        // Bipennate convergence toward the central Achilles raphe!
+        const double dx_mid = p.x - ctr_f.x;
+        f = norm3({(dx_mid >= 0.0 ? -1.0 : 1.0) * 0.26, -0.96, -0.08});
+      } else if (contains(nl_fixed, "infraspinatus") || contains(nl_fixed, "supraspinatus") ||
+                 contains(nl_fixed, "subscapularis") || contains(nl_fixed, "teres")) {
+        // Rotator cuff fan converging into humeral greater/lesser tubercle!
+        const D3 ins{s_sgn * 0.185, 1.405, -0.010};
+        f = norm3(ins - p);
+      } else if (contains(nl_fixed, "rhomboid")) {
+        f = norm3({s_sgn * 0.82, -0.57, 0.04});
+      } else if (contains(nl_fixed, "orbicularis")) {
+        // Circular concentric sphincter tangent around local centroid!
+        const D3 rel = p - ctr_f;
+        f = norm3(cross3({0.0, 0.0, 1.0}, rel));
+      } else if (contains(nl_fixed, "buccinator")) {
+        f = norm3({-s_sgn * 0.35, -0.06, 0.93});
+      } else if (contains(nl_fixed, "masseter")) {
+        f = norm3({-s_sgn * 0.12, -0.92, -0.37});
+      } else if (contains(nl_fixed, "temporalis")) {
+        const D3 ins{s_sgn * 0.055, 1.590, 0.048};
+        f = norm3(ins - p);
+      } else if (contains(nl_fixed, "sternocleidomastoid")) {
+        f = norm3({-s_sgn * 0.44, -0.78, 0.44});
+      } else if (contains(nl_fixed, "iliotibial")) {
+        f = {0.0, -1.0, 0.0};
+      }
+      // Project cleanly onto vertex tangent plane so normal mapping & anisotropic GGX are 100% orthogonal!
+      D3 t = f - n_v * dot3(f, n_v);
+      const double tl = len3(t);
+      if (tl < 1e-4) {
+        const D3 fb = (std::fabs(n_v.y) < 0.88) ? D3{0.0, 1.0, 0.0} : D3{1.0, 0.0, 0.0};
+        t = norm3(fb - n_v * dot3(fb, n_v));
+      } else {
+        t = t * (1.0 / tl);
+      }
+      return t;
+    };
+    auto encode_oct = [](const D3& v) -> std::array<int8_t, 2> {
+      const double l1 = std::max(1e-8, std::fabs(v.x) + std::fabs(v.y) + std::fabs(v.z));
+      double ox = v.x / l1, oy = v.y / l1;
+      if (v.z < 0.0) {
+        const double nx = (1.0 - std::fabs(oy)) * (ox >= 0.0 ? 1.0 : -1.0);
+        const double ny = (1.0 - std::fabs(ox)) * (oy >= 0.0 ? 1.0 : -1.0);
+        ox = nx; oy = ny;
+      }
+      return {static_cast<int8_t>(std::clamp(std::llround(ox * 127.0), -127LL, 127LL)),
+              static_cast<int8_t>(std::clamp(std::llround(oy * 127.0), -127LL, 127LL))};
+    };
+    for (size_t i = 0; i < nv; ++i) {
+      const auto eo = encode_oct(eval_anatomical_fiber(pf[i], nrm_f[i]));
+      bs_out.fiber_oct[i * 2u + 0u] = eo[0];
+      bs_out.fiber_oct[i * 2u + 1u] = eo[1];
+    }
 
     uint8_t dom_jid = is_pelvic_floor_m ? 0u : 2u;
     {
@@ -2073,7 +2181,116 @@ int main(int argc, char** argv) {
     built.push_back(std::move(bs_out));
   }
 
-  // 6. Write compact BMYO0001 binary atlas
+  // 5B. Global Cross-Muscle Intermuscular Contact Ambient Occlusion Pass (sculpted anatomical furrows!)
+  // Darkens deep intermuscular clefts (deltopectoral sulcus, bicipital groove, linea semilunaris,
+  // thigh/calf septa, dorsal grooves) while keeping proud convex muscle bellies crisp & bright!
+  {
+    struct MusSample { float x, y, z, nx, ny, nz; uint16_t sidx; };
+    std::vector<MusSample> ms;
+    ms.reserve(360000u);
+    constexpr double kCell = 0.014;
+    auto ckey = [](int ix, int iy, int iz) -> int64_t {
+      return (static_cast<int64_t>(ix) * 73856093LL) ^
+             (static_cast<int64_t>(iy) * 19349663LL) ^
+             (static_cast<int64_t>(iz) * 83492791LL);
+    };
+    std::unordered_map<int64_t, std::vector<uint32_t>> mgrid;
+    mgrid.reserve(65536u);
+    std::vector<std::vector<D3>> all_nrms(built.size());
+    for (size_t si = 0; si < built.size(); ++si) {
+      const auto& s = built[si];
+      const size_t nv_s = s.pos_f.size() / 3u;
+      std::vector<D3> pts_s(nv_s);
+      for (size_t i = 0; i < nv_s; ++i) {
+        pts_s[i] = {s.pos_f[i * 3u], s.pos_f[i * 3u + 1u], s.pos_f[i * 3u + 2u]};
+      }
+      std::vector<std::array<uint32_t, 3>> tris_s(s.indices.size() / 3u);
+      for (size_t t = 0; t < tris_s.size(); ++t) {
+        tris_s[t] = {s.indices[t * 3u], s.indices[t * 3u + 1u], s.indices[t * 3u + 2u]};
+      }
+      all_nrms[si] = compute_vertex_normals(pts_s, tris_s);
+      const size_t stride = (nv_s > 2500u) ? 2u : 1u;
+      for (size_t i = 0; i < nv_s; i += stride) {
+        const uint32_t sid = static_cast<uint32_t>(ms.size());
+        ms.push_back({s.pos_f[i * 3u], s.pos_f[i * 3u + 1u], s.pos_f[i * 3u + 2u],
+                      static_cast<float>(all_nrms[si][i].x), static_cast<float>(all_nrms[si][i].y),
+                      static_cast<float>(all_nrms[si][i].z), static_cast<uint16_t>(si)});
+        mgrid[ckey(static_cast<int>(std::floor(s.pos_f[i * 3u] / kCell)),
+                   static_cast<int>(std::floor(s.pos_f[i * 3u + 1u] / kCell)),
+                   static_cast<int>(std::floor(s.pos_f[i * 3u + 2u] / kCell)))].push_back(sid);
+      }
+    }
+    size_t cleft_verts = 0u;
+    for (size_t si = 0; si < built.size(); ++si) {
+      auto& s = built[si];
+      const size_t nv_s = s.pos_f.size() / 3u;
+      std::vector<float> ao_f(nv_s);
+      for (size_t i = 0; i < nv_s; ++i) {
+        const double px = s.pos_f[i * 3u], py = s.pos_f[i * 3u + 1u], pz = s.pos_f[i * 3u + 2u];
+        const D3 n = all_nrms[si][i];
+        const int cx = static_cast<int>(std::floor(px / kCell));
+        const int cy = static_cast<int>(std::floor(py / kCell));
+        const int cz = static_cast<int>(std::floor(pz / kCell));
+        double occ_other = 0.0;
+        double occ_self = 0.0;
+        for (int dx = -1; dx <= 1; ++dx)
+          for (int dy = -1; dy <= 1; ++dy)
+            for (int dz = -1; dz <= 1; ++dz) {
+              auto it = mgrid.find(ckey(cx + dx, cy + dy, cz + dz));
+              if (it == mgrid.end()) continue;
+              const auto& bin = it->second;
+              const size_t step = std::max<size_t>(1u, bin.size() / 24u);
+              for (size_t k = 0; k < bin.size(); k += step) {
+                const auto& o = ms[bin[k]];
+                const double vx = static_cast<double>(o.x) - px;
+                const double vy = static_cast<double>(o.y) - py;
+                const double vz = static_cast<double>(o.z) - pz;
+                const double d2 = vx * vx + vy * vy + vz * vz;
+                if (d2 < 1.5e-6 || d2 > 0.022 * 0.022) continue;
+                const double d = std::sqrt(d2);
+                const double cos_t = (vx * n.x + vy * n.y + vz * n.z) / d;
+                const double fall = 1.0 - d / 0.022;
+                if (o.sidx != static_cast<uint16_t>(si)) {
+                  // Neighboring muscle wall in cleft or tucked directly overhead!
+                  if (cos_t > -0.10) {
+                    const double w = std::clamp((cos_t + 0.10) / 1.10, 0.0, 1.0) * fall * fall;
+                    occ_other += w;
+                  }
+                } else if (cos_t > 0.22) {
+                  occ_self += (cos_t - 0.22) * fall;
+                }
+              }
+            }
+        const double cleft_dark = std::clamp(1.0 - std::min(0.68, occ_other * 0.145) - std::min(0.24, occ_self * 0.065), 0.26, 1.0);
+        if (cleft_dark < 0.72) ++cleft_verts;
+        const double base_ao = static_cast<double>(s.ao[i]) / 255.0;
+        // Expand dynamic range cleanly: convex peaks shine at 0.96-1.00, intermuscular clefts sink to 0.28-0.46!
+        ao_f[i] = static_cast<float>(std::clamp(base_ao * cleft_dark * 1.06, 0.24, 1.0));
+      }
+      // 1-pass topological Laplacian AO smoothing so clefts shade like velvety airbrushed anatomy!
+      std::vector<std::vector<uint32_t>> aadj(nv_s);
+      for (size_t t = 0; t + 2u < s.indices.size(); t += 3u) {
+        const uint32_t a = s.indices[t], b = s.indices[t + 1u], c = s.indices[t + 2u];
+        if (a < nv_s && b < nv_s && c < nv_s) {
+          aadj[a].push_back(b); aadj[a].push_back(c);
+          aadj[b].push_back(a); aadj[b].push_back(c);
+          aadj[c].push_back(a); aadj[c].push_back(b);
+        }
+      }
+      std::vector<float> ao_sm = ao_f;
+      for (size_t i = 0; i < nv_s; ++i) {
+        if (aadj[i].empty()) continue;
+        float sum = ao_f[i] * 2.0f;
+        for (uint32_t nb : aadj[i]) sum += ao_f[nb];
+        ao_sm[i] = sum / static_cast<float>(aadj[i].size() + 2u);
+        s.ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_sm[i] * 255.0f), 58L, 255L));
+      }
+    }
+    std::printf("[myology_builder] Baked global cross-muscle contact AO: %zu sculpted intermuscular cleft vertices\n",
+                cleft_verts);
+  }
+
+  // 6. Write compact BMYO0001 binary atlas (v3: includes per-vertex octahedral 3D fiber direction + cross-muscle AO!)
   std::filesystem::create_directories(out_path.parent_path());
   std::ofstream out(out_path, std::ios::binary);
   if (!out.is_open()) {
@@ -2081,7 +2298,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   out.write("BMYO0001", 8);
-  const uint32_t version = 2u;
+  const uint32_t version = 3u;
   const uint32_t count = static_cast<uint32_t>(built.size());
   write_pod(out, version);
   write_pod(out, count);
@@ -2123,6 +2340,7 @@ int main(int argc, char** argv) {
     out.write(reinterpret_cast<const char*>(s.joint_id.data()), static_cast<std::streamsize>(s.joint_id.size()));
     out.write(reinterpret_cast<const char*>(s.joint_id_b.data()), static_cast<std::streamsize>(s.joint_id_b.size()));
     out.write(reinterpret_cast<const char*>(s.joint_w_a.data()), static_cast<std::streamsize>(s.joint_w_a.size()));
+    out.write(reinterpret_cast<const char*>(s.fiber_oct.data()), static_cast<std::streamsize>(s.fiber_oct.size()));
     out.write(reinterpret_cast<const char*>(s.indices.data()), static_cast<std::streamsize>(s.indices.size() * sizeof(uint32_t)));
   }
   out.close();

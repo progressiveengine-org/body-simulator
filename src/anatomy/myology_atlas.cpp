@@ -46,7 +46,7 @@ bool MyologyAtlas::load(const std::string& path) {
 
   uint32_t version = 0u;
   uint32_t count = 0u;
-  if (!read_pod(in, version) || (version != 1u && version != 2u)) return false;
+  if (!read_pod(in, version) || (version != 1u && version != 2u && version != 3u)) return false;
   if (!read_pod(in, count) || count == 0u || count > 2048u) return false;
 
   if (!read_pod(in, ref_female_height_m)) return false;
@@ -101,6 +101,10 @@ bool MyologyAtlas::load(const std::string& path) {
       if (!read_bytes(in, s.joint_w_a.data(), s.joint_w_a.size())) return false;
     } else {
       s.joint_id_b = s.joint_id;
+    }
+    if (version >= 3u) {
+      s.fiber_oct.resize(nv * 2u);
+      if (!read_bytes(in, s.fiber_oct.data(), s.fiber_oct.size())) return false;
     }
     if (!read_bytes(in, s.indices.data(), s.indices.size() * sizeof(uint32_t))) return false;
 

@@ -699,7 +699,7 @@ int main(int argc, char** argv) {
   }
 
   // Flatten vertex & index arrays
-  std::vector<float> vpos, vnrm, vmat, vao;
+  std::vector<float> vpos, vnrm, vmat, vao, vfib;
   std::vector<uint32_t> idxs;
   std::array<float, 3> bmin{1e9f, 1e9f, 1e9f}, bmax{-1e9f, -1e9f, -1e9f};
   const std::array<float, 3> head_ctr  = !head_centers.empty() ? head_centers[0] : std::array<float, 3>{0, 0, 0};
@@ -712,6 +712,7 @@ int main(int argc, char** argv) {
     const uint32_t vbase = static_cast<uint32_t>(vpos.size() / 3u);
     const bool has_ao = (p.vertex_ao.size() == nv);
     const bool has_vm = (p.vertex_material.size() == nv);
+    const bool has_fib = (p.vertex_fiber_oct.size() == nv * 2u);
     const uint8_t def_m = static_cast<uint8_t>(p.material);
     for (uint32_t i = 0; i < nv; ++i) {
       const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
@@ -722,6 +723,8 @@ int main(int argc, char** argv) {
       vnrm.push_back(p.normals[i * 3u]); vnrm.push_back(p.normals[i * 3u + 1u]); vnrm.push_back(p.normals[i * 3u + 2u]);
       vmat.push_back(static_cast<float>(has_vm ? p.vertex_material[i] : def_m));
       vao.push_back(has_ao ? static_cast<float>(p.vertex_ao[i]) / 255.0f : 0.88f);
+      vfib.push_back(has_fib ? (static_cast<float>(p.vertex_fiber_oct[i * 2u + 0u]) / 127.0f) : 0.0f);
+      vfib.push_back(has_fib ? (static_cast<float>(p.vertex_fiber_oct[i * 2u + 1u]) / 127.0f) : 1.0f);
     }
     for (uint32_t idx : p.indices) idxs.push_back(vbase + idx);
   }
@@ -814,7 +817,7 @@ int main(int argc, char** argv) {
     glEnableVertexAttribArray(loc);
     glVertexAttribPointer(loc, comps, GL_FLOAT, GL_FALSE, 0, nullptr);
   };
-  up_buf(0, vpos, 3); up_buf(1, vnrm, 3); up_buf(2, vmat, 1); up_buf(3, vao, 1);
+  up_buf(0, vpos, 3); up_buf(1, vnrm, 3); up_buf(2, vmat, 1); up_buf(3, vao, 1); up_buf(4, vfib, 2);
   GLuint ibo = 0;
   glGenBuffers(1, &ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);

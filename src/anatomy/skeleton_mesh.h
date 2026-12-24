@@ -31,7 +31,9 @@
  */
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -113,8 +115,40 @@ struct ProceduralBoneMesh {
   std::vector<uint8_t> vertex_joint_id_b;  // Optional secondary RigJointId for smooth 2-bone soft-tissue LBS
   std::vector<float> vertex_joint_w_a;     // Optional primary joint blend weight [0..1] (empty = rigid 1-bone)
   std::vector<uint8_t> vertex_material;    // Optional per-vertex BoneMaterialKind override (empty = use `material`)
+  std::vector<int8_t> vertex_fiber_oct;    // Optional 2*nv octahedral 3D anatomical fiber tangent (muscles/tendons)
   std::vector<uint32_t> indices;         // 3 * num_triangles
 };
+
+/// Encodes a unit 3D anatomical fiber direction into 2-byte Cigolle octahedral `int8_t` (`[-127..+127]`, <0.5 deg error).
+inline std::array<int8_t, 2> encode_oct_fiber_i8(float x, float y, float z) noexcept {
+  const float l = std::sqrt(x * x + y * y + z * z);
+  if (l < 1e-6f) return {0, 127};
+  x /= l; y /= l; z /= l;
+  const float inv_l1 = 1.0f / std::max(1e-6f, std::fabs(x) + std::fabs(y) + std::fabs(z));
+  float ox = x * inv_l1, oy = y * inv_l1;
+  if (z < 0.0f) {
+    const float nx = (1.0f - std::fabs(oy)) * (ox >= 0.0f ? 1.0f : -1.0f);
+    const float ny = (1.0f - std::fabs(ox)) * (oy >= 0.0f ? 1.0f : -1.0f);
+    ox = nx; oy = ny;
+  }
+  return {static_cast<int8_t>(std::clamp(std::lround(ox * 127.0f), -127L, 127L)),
+          static_cast<int8_t>(std::clamp(std::lround(oy * 127.0f), -127L, 127L))};
+}
+
+/// Decodes a 2-byte octahedral `int8_t` fiber tangent back into a unit 3D vector.
+inline std::array<float, 3> decode_oct_fiber_i8(int8_t ex, int8_t ey) noexcept {
+  float x = static_cast<float>(ex) / 127.0f;
+  float y = static_cast<float>(ey) / 127.0f;
+  float z = 1.0f - std::fabs(x) - std::fabs(y);
+  if (z < 0.0f) {
+    const float nx = (1.0f - std::fabs(y)) * (x >= 0.0f ? 1.0f : -1.0f);
+    const float ny = (1.0f - std::fabs(x)) * (y >= 0.0f ? 1.0f : -1.0f);
+    x = nx; y = ny;
+  }
+  const float l = std::sqrt(x * x + y * y + z * z);
+  if (l < 1e-6f) return {0.0f, 1.0f, 0.0f};
+  return {x / l, y / l, z / l};
+}
 
 struct SkeletalLandmarks {
   std::array<float, 3> obturator_r_center{0.040f, -0.068f, 0.034f};

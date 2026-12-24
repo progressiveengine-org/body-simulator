@@ -32,19 +32,30 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNorm;
 layout(location=2) in float aMat;
 layout(location=3) in float aAo;
+layout(location=4) in vec2 aFiberOct;
 uniform mat4 uMvp;
 uniform mat4 uModel;
 out vec3 vRestPos;
 out vec3 vWorldPos;
 out vec3 vNorm;
+out vec3 vFiberDir;
 flat out float vMat;
 out float vCartBlend;
 out float vAo;
+vec3 decodeOctFiber(vec2 e) {
+  vec3 v = vec3(e.xy, 1.0 - abs(e.x) - abs(e.y));
+  if (v.z < 0.0) {
+    v.xy = (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
+  }
+  return normalize(v);
+}
 void main() {
   vRestPos = aPos;
   vec4 wp = uModel * vec4(aPos, 1.0);
   vWorldPos = wp.xyz;
   vNorm = normalize(mat3(uModel) * aNorm);
+  vec3 fLoc = (dot(aFiberOct, aFiberOct) > 1e-4) ? decodeOctFiber(aFiberOct) : vec3(0.0, 1.0, 0.0);
+  vFiberDir = normalize(mat3(uModel) * fLoc);
   if (aMat >= 200.5) {
     vMat = 2.0;
     vCartBlend = clamp((aMat - 200.0) / 55.0, 0.0, 1.0);
@@ -75,6 +86,7 @@ precision highp int;
 in vec3 vRestPos;
 in vec3 vWorldPos;
 in vec3 vNorm;
+in vec3 vFiberDir;
 flat in float vMat;
 in float vCartBlend;
 in float vAo;
@@ -289,6 +301,69 @@ vec3 evalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
   return D * Vis * F * ndl;
 }
 
+// Physically based Disney/Heitz Anisotropic GGX BRDF for striated myofibril bundles & collagen tendons:
+// stretches specular bands perpendicular to `t` (along fiber axis) like real satin skeletal muscle & silk tendons!
+vec3 evalAnisoGGX(vec3 n, vec3 v, vec3 l, vec3 t, vec3 b, float roughT, float roughB, vec3 f0) {
+  float ndl = max(dot(n, l), 0.0);
+  float ndv = max(dot(n, v), 1e-4);
+  if (ndl <= 0.0) return vec3(0.0);
+  vec3 h = normalize(l + v);
+  float ndh = max(dot(n, h), 0.0);
+  float tdh = dot(t, h), bdh = dot(b, h);
+  float vdh = max(dot(v, h), 0.0);
+  float at = max(0.045, roughT * roughT);
+  float ab = max(0.045, roughB * roughB);
+  float dTerm = (tdh * tdh) / (at * at) + (bdh * bdh) / (ab * ab) + ndh * ndh;
+  float D = 1.0 / (PI * at * ab * dTerm * dTerm + 1e-6);
+  float tdv = dot(t, v), bdv = dot(b, v);
+  float tdl = dot(t, l), bdl = dot(b, l);
+  float lamV = ndl * length(vec3(at * tdv, ab * bdv, ndv));
+  float lamL = ndv * length(vec3(at * tdl, ab * bdl, ndl));
+  float Vis = 0.5 / max(lamV + lamL, 1e-5);
+  vec3 F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+  return D * Vis * F * ndl;
+}
+
+// Variance-Preserving 3D Local-Frame Anisotropic Gabor Fascicle Field (Lagae 2009 + Heitz & Neyret 2018):
+// Evaluates continuous parallel longitudinal muscle/collagen bundles strictly perpendicular to bFib
+// with ZERO |p|*grad(bFib) swirl on curved fan/oblique/concentric muscles, plus exact analytical slope!
+vec2 evalFiberField(vec3 p, vec3 tFib, vec3 bFib, float cellSize, float waveFreq, float waveWobble) {
+  vec3 q = p / cellSize;
+  vec3 i0 = floor(q);
+  vec3 f = fract(q);
+  vec3 s = f * f * (3.0 - 2.0 * f);
+  float sumV = 0.0, sumD = 0.0, sumW2 = 0.0;
+  for (int ix = 0; ix < 2; ++ix) {
+    float fx = float(ix);
+    float wx = (ix == 0) ? (1.0 - s.x) : s.x;
+    for (int iy = 0; iy < 2; ++iy) {
+      float fy = float(iy);
+      float wy = (iy == 0) ? (1.0 - s.y) : s.y;
+      for (int iz = 0; iz < 2; ++iz) {
+        float fz = float(iz);
+        float wz = (iz == 0) ? (1.0 - s.z) : s.z;
+        float w = wx * wy * wz;
+        vec3 cid = i0 + vec3(fx, fy, fz);
+        vec3 d = (f - vec3(fx, fy, fz)) * cellSize;
+        float dC = dot(d, bFib);
+        float dL = dot(d, tFib);
+        float h1 = hash31(cid * 1.37 + vec3(3.1, 7.3, 11.9));
+        float h2 = hash31(cid * 2.13 + vec3(9.7, 2.3, 5.1));
+        float phase = h1 * 6.2831853;
+        float k = waveFreq * (0.78 + 0.44 * h2);
+        float arg = k * dC + phase + waveWobble * sin(dL * 38.0 + phase * 1.7);
+        sumV += w * cos(arg);
+        sumD += w * (-sin(arg));
+        sumW2 += w * w;
+      }
+    }
+  }
+  float invStd = inversesqrt(max(sumW2, 0.08));
+  float v = clamp(sumV * invStd * 0.48 + 0.50, 0.0, 1.0);
+  float sl = clamp(sumD * invStd, -1.6, 1.6);
+  return vec2(v, sl);
+}
+
 vec3 agxToneMap(vec3 col) {
   const mat3 agxMat = mat3(
     0.842479062253094, 0.0423282422610123, 0.0423756549057051,
@@ -319,8 +394,12 @@ void main() {
   vec3 baseCol;
   vec3 sssTint = vec3(0.96, 0.48, 0.22);
   float rough = 0.36, sss = 0.40, coat = 0.24, coatRough = 0.18, f0Scalar = 0.042, metallic = 0.0;
+  float anisoActive = 0.0, anisoRoughT = 0.32, anisoRoughB = 0.60;
+  vec3 anisoT = vec3(0.0, 1.0, 0.0), anisoB = vec3(1.0, 0.0, 0.0);
+  float epimysSheen = 0.0;
+  vec3 epimysCol = vec3(0.92, 0.84, 0.86);
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
-  float bakedAo = clamp(vAo, 0.24, 1.0);
+  float bakedAo = clamp(vAo, 0.22, 1.0);
 
   if (vMat > 105.5) {
     // Phase 4.1 Cardiac Conduction System (SA/AV nodes, Bundle of His & Purkinje fibers): luminous warm golden-ivory
@@ -457,79 +536,113 @@ void main() {
     baseCol = mix(vec3(0.76, 0.54, 0.14), vec3(0.98, 0.83, 0.36), lob * 0.65 + lobA * 0.35);
     n = normalize(n + vec3(cos(vRestPos.x * 520.0) * 0.032, cos(vRestPos.y * 520.0) * 0.032, cos(vRestPos.z * 520.0) * 0.032) * uRelief);
     rough = mix(0.32, 0.18, lob); sss = 0.72; coat = 0.66; coatRough = 0.10; sssTint = vec3(0.99, 0.76, 0.24);
-  } else if (vMat > 38.5) {
-    // Phase 3.3 Hyperemic Fatigued / Strained Skeletal Muscle (~50 HU): true tangent-aligned myofibril fascicles!
-    vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
+  } else if (vMat > 35.5 && vMat < 39.5) {
+    // Phase 3.3 SOTA Anisotropic Striated Skeletal Muscle, Dense Tendon & Deep Fascia (v65 Pass 2):
+    // True baked 3D per-vertex anatomical fiber direction (vFiberDir -> fan/oblique/bipennate/concentric!)
+    // + Variance-Preserving 3D Local-Frame Anisotropic Gabor Fascicle Field (ZERO swirl, analytical normals!)
+    // + screen-space fwidth anti-aliasing + deep oxblood-ruby myoglobin + Burley Anisotropic GGX satin!
+    vec3 fRaw = (dot(vFiberDir, vFiberDir) > 0.01) ? normalize(vFiberDir) : vec3(0.0, 1.0, 0.0);
+    vec3 tProj = fRaw - n * dot(fRaw, n);
+    vec3 tFib = (dot(tProj, tProj) > 1e-4)
+                    ? normalize(tProj)
+                    : normalize(((abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)) - n * ((abs(n.y) < 0.88) ? n.y : n.x));
     vec3 bFib = normalize(cross(n, tFib));
-    float uL = dot(vRestPos, tFib);
-    float uC = dot(vRestPos, bFib);
-    float uN = dot(vRestPos, n);
-    vec3 fc = vec3(uC * 620.0, uL * 54.0, uN * 140.0);
-    float bundle = fbm3(fc) * 0.62 + noise3(vec3(uC * 1380.0, uL * 95.0, uN * 240.0)) * 0.38;
-    float micro = noise3(vec3(uC * 2400.0, uL * 140.0, uN * 320.0));
-    float septa = smoothstep(0.76, 0.94, fbm3(vec3(uC * 280.0, uL * 36.0, uN * 90.0)));
-    baseCol = mix(vec3(0.22, 0.020, 0.024), vec3(0.50, 0.064, 0.058), bundle * 0.72 + micro * 0.28);
-    baseCol = mix(baseCol, vec3(0.72, 0.50, 0.46), septa * 0.18);
-    float dB = noise3(vec3((uC + 0.0005) * 1380.0, uL * 95.0, uN * 240.0)) - micro;
-    n = normalize(n + bFib * (dB * 0.032 * uRelief));
-    rough = mix(0.46, 0.30, bundle); sss = 0.68; coat = 0.58; coatRough = 0.14; sssTint = vec3(0.96, 0.14, 0.10);
-  } else if (vMat > 37.5) {
-    // Phase 3.3 Deep Fascia & Aponeurosis Sheet (~58 HU): silky pearlescent fine cross-ply collagen fibers
-    vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
-    vec3 bFib = normalize(cross(n, tFib));
-    float uL = dot(vRestPos, tFib), uC = dot(vRestPos, bFib), uN = dot(vRestPos, n);
-    float plyA = fbm3(vec3((uC + uL * 0.35) * 520.0, (uL - uC * 0.35) * 75.0, uN * 140.0));
-    float plyB = fbm3(vec3((uC - uL * 0.35) * 520.0, (uL + uC * 0.35) * 75.0, uN * 140.0));
-    float weave = 0.5 * (plyA + plyB);
-    baseCol = mix(vec3(0.78, 0.76, 0.72), vec3(0.94, 0.93, 0.89), weave);
-    rough = mix(0.36, 0.22, weave); sss = 0.52; coat = 0.52; coatRough = 0.14; sssTint = vec3(0.92, 0.82, 0.74);
-  } else if (vMat > 36.5) {
-    // Phase 3.3 Dense Type-I Collagen Tendon (~72 HU): glistening pearly-ivory parallel silk collagen fibrils
-    vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
-    vec3 bFib = normalize(cross(n, tFib));
-    float uL = dot(vRestPos, tFib), uC = dot(vRestPos, bFib), uN = dot(vRestPos, n);
-    float silk = fbm3(vec3(uC * 760.0, uL * 58.0, uN * 150.0)) * 0.65 +
-                 noise3(vec3(uC * 1650.0, uL * 105.0, uN * 260.0)) * 0.35;
-    baseCol = mix(vec3(0.83, 0.79, 0.72), vec3(0.97, 0.95, 0.90), silk);
-    float dS = noise3(vec3((uC + 0.0004) * 1650.0, uL * 105.0, uN * 260.0)) - silk;
-    n = normalize(n + bFib * (dS * 0.022 * uRelief));
-    rough = mix(0.28, 0.15, silk); sss = 0.48; coat = 0.68; coatRough = 0.09; sssTint = vec3(0.98, 0.82, 0.66);
-  } else if (vMat > 35.5) {
-    // Phase 3.3 Striated Skeletal Muscle Belly (~55 HU): true surface-tangent anisotropic myofibril fascicles
-    // (ZERO 45-deg world-space fingerprint / wood-grain sine contour moire!) + feathered MTJ transition!
-    vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
-    vec3 bFib = normalize(cross(n, tFib));
-    float uL = dot(vRestPos, tFib);
-    float uC = dot(vRestPos, bFib);
-    float uN = dot(vRestPos, n);
-    float bundle = fbm3(vec3(uC * 580.0, uL * 48.0, uN * 130.0));
-    float fineF  = noise3(vec3(uC * 1350.0, uL * 88.0, uN * 220.0));
-    float microF = noise3(vec3(uC * 2350.0, uL * 130.0, uN * 310.0));
-    float fasc = bundle * 0.52 + fineF * 0.32 + microF * 0.16;
-    float perimys = smoothstep(0.75, 0.95, fbm3(vec3(uC * 240.0, uL * 32.0, uN * 80.0)));
-    baseCol = mix(vec3(0.40, 0.082, 0.072), vec3(0.66, 0.188, 0.160), fasc);
-    baseCol = mix(baseCol, vec3(0.84, 0.68, 0.63), perimys * 0.20);
-    float fineNext = noise3(vec3((uC + 0.0005) * 1350.0, uL * 88.0, uN * 220.0));
-    n = normalize(n + bFib * ((fineNext - fineF) * 0.036 * uRelief));
-    rough = mix(0.49, 0.32, fasc); sss = 0.65; coat = 0.50; coatRough = 0.16; sssTint = vec3(0.98, 0.18, 0.13);
-    if (vCartBlend > 0.005) {
-      float fibFeather = (fbm3(vec3(uC * 420.0, uL * 42.0, uN * 110.0)) - 0.5) * 0.34;
-      float mtjW = smoothstep(0.10, 0.90, vCartBlend + fibFeather);
-      float tSilk = fbm3(vec3(uC * 760.0, uL * 58.0, uN * 150.0)) * 0.65 + fineF * 0.35;
-      vec3 tendCol = mix(vec3(0.83, 0.78, 0.71), vec3(0.96, 0.94, 0.89), tSilk);
-      vec3 roseEdge = vec3(0.76, 0.52, 0.46);
-      float edgeBand = 4.0 * mtjW * (1.0 - mtjW);
-      baseCol = mix(baseCol, tendCol, mtjW);
-      baseCol = mix(baseCol, roseEdge, edgeBand * 0.22);
-      rough = mix(rough, mix(0.28, 0.15, tSilk), mtjW);
-      sss = mix(sss, 0.48, mtjW);
-      coat = mix(coat, 0.68, mtjW);
-      coatRough = mix(coatRough, 0.09, mtjW);
-      sssTint = mix(sssTint, vec3(0.98, 0.82, 0.66), mtjW);
+    anisoT = tFib; anisoB = bFib; anisoActive = 1.0;
+
+    float macroN = fbm3(vRestPos * 16.0 + vec3(4.1, 1.9, 6.3));
+    float pxScale = length(fwidth(vRestPos));
+    float fineFade  = 1.0 - smoothstep(0.00055, 0.0020, pxScale);
+    float macroFade = 1.0 - smoothstep(0.0018, 0.0062, pxScale);
+    float grazFade  = smoothstep(0.06, 0.30, abs(dot(nGeo, v)));
+
+    if (vMat > 37.5 && vMat < 38.5) {
+      // Deep Fascia & Aponeurosis Sheet (IT band, Rectus sheath, Thoracolumbar fascia, Galea):
+      // Dominantly longitudinal tension-aligned pearlescent silk collagen sheet (ZERO burlap checkerboard!)
+      vec2 gLong = evalFiberField(vRestPos, tFib, bFib, 0.052, 2450.0, 0.16);
+      vec3 tCross = normalize(tFib * 0.866 + bFib * 0.500);
+      vec3 bCross = normalize(cross(n, tCross));
+      vec2 gX = evalFiberField(vRestPos + vec3(0.017, 0.009, 0.013), tCross, bCross, 0.040, 2900.0, 0.18);
+      float weave = 0.80 * gLong.x + 0.20 * gX.x;
+      n = normalize(n + (bFib * gLong.y * 0.048 + bCross * gX.y * 0.016) * (uRelief * macroFade * grazFade));
+      vec3 pearl = mix(vec3(0.75, 0.71, 0.66), vec3(0.93, 0.90, 0.85), smoothstep(0.14, 0.88, weave));
+      float thinT = smoothstep(0.26, 0.86, 1.0 - macroN * 0.65) * 0.13;
+      baseCol = mix(pearl, vec3(0.56, 0.24, 0.22), thinT);
+      rough = mix(0.36, 0.22, weave);
+      anisoRoughT = mix(0.22, 0.14, weave);
+      anisoRoughB = mix(0.48, 0.34, weave);
+      sss = 0.58; coat = 0.26; coatRough = 0.22; f0Scalar = 0.048;
+      epimysSheen = 0.18; epimysCol = vec3(0.95, 0.93, 0.96);
+      sssTint = vec3(0.92, 0.68, 0.58);
+    } else if (vMat > 36.5 && vMat < 37.5) {
+      // Dense Type-I Collagen Tendon (~72 HU): shimmering champagne-ivory braided collagen cords!
+      vec2 gT0 = evalFiberField(vRestPos, tFib, bFib, 0.046, 2500.0, 0.15);
+      vec2 gT1 = evalFiberField(vRestPos + vec3(0.011, 0.007, 0.013), tFib, bFib, 0.022, 4800.0, 0.12);
+      float silk = gT0.x * 0.66 + gT1.x * 0.34;
+      n = normalize(n + bFib * ((gT0.y * 0.14 * macroFade + gT1.y * 0.065 * fineFade) * uRelief * grazFade));
+      baseCol = mix(vec3(0.74, 0.69, 0.61), vec3(0.93, 0.90, 0.83), smoothstep(0.14, 0.86, silk));
+      rough = mix(0.28, 0.16, silk);
+      anisoRoughT = mix(0.15, 0.10, silk);
+      anisoRoughB = mix(0.54, 0.36, silk);
+      sss = 0.52; coat = 0.30; coatRough = 0.18; f0Scalar = 0.050;
+      epimysSheen = 0.16; epimysCol = vec3(0.98, 0.94, 0.89);
+      sssTint = vec3(0.98, 0.78, 0.60);
+    } else {
+      // Striated Skeletal Muscle Belly (36) or Hyperemic Strained Muscle (39):
+      // True 3D local-frame Anisotropic Gabor fascicles: primary ~3.2mm sculpted bundles + secondary ~1.4mm myofibrils!
+      vec2 fibMacro = evalFiberField(vRestPos, tFib, bFib, 0.056, 1920.0, 0.30);
+      vec2 fibFine  = evalFiberField(vRestPos + vec3(0.019, 0.013, 0.023), tFib, bFib, 0.024, 4400.0, 0.20);
+      // Organic fascicle bundle prominence variation so living muscle never looks machine-ribbed!
+      float orgMod = 0.78 + 0.38 * fbm3(vRestPos * 52.0 + vec3(7.3, 2.9, 5.1));
+      float ridgeMacro = pow(clamp(fibMacro.x, 0.0, 1.0), 0.82);
+      float h0 = clamp(mix(0.50, ridgeMacro * 0.64 + fibFine.x * 0.36, clamp(orgMod, 0.68, 1.12)), 0.0, 1.0);
+      float slopeCross = (fibMacro.y * 0.22 * macroFade + fibFine.y * 0.10 * fineFade) * clamp(orgMod, 0.72, 1.08);
+      n = normalize(n + bFib * (slopeCross * uRelief * grazFade));
+
+      // Delicate silvery-rose perimysial collagen filaments nestled tightly in macro fascicle valleys!
+      float valleyMask = pow(smoothstep(0.30, 0.03, fibMacro.x), 1.65);
+      float perimys = valleyMask * smoothstep(0.38, 0.80, macroN) * macroFade;
+      float fascCavity = mix(0.76, 1.04, smoothstep(0.08, 0.78, h0));
+
+      bool isHyper = (vMat > 38.5);
+      vec3 deepOx = isHyper ? vec3(0.11, 0.009, 0.012) : vec3(0.17, 0.020, 0.019);
+      vec3 midRub = isHyper ? vec3(0.30, 0.030, 0.028) : vec3(0.39, 0.056, 0.047);
+      vec3 litFib = isHyper ? vec3(0.43, 0.055, 0.048) : vec3(0.51, 0.098, 0.080);
+      vec3 bellyCol = mix(deepOx, midRub, smoothstep(0.06, 0.56, h0));
+      bellyCol = mix(bellyCol, litFib, smoothstep(0.50, 0.92, h0) * (0.68 + 0.32 * macroN));
+      bellyCol *= mix(0.87, 1.09, macroN) * fascCavity;
+      bellyCol = mix(bellyCol, vec3(0.78, 0.58, 0.54), perimys * 0.16);
+
+      baseCol = bellyCol;
+      rough = mix(0.48, 0.31, h0);
+      anisoRoughT = mix(0.24, 0.16, h0);
+      anisoRoughB = mix(0.64, 0.44, h0);
+      sss = 0.66; f0Scalar = 0.048;
+      // Sleek moist living epimysium sheen on convex fascicle crowns (zero plastic gloss, zero corduroy!)
+      coat = mix(0.18, 0.28, h0) * (1.0 - valleyMask * 0.65);
+      coatRough = mix(0.30, 0.21, h0);
+      epimysSheen = 0.14;
+      epimysCol = vec3(0.95, 0.74, 0.72);
+      sssTint = vec3(0.96, 0.13, 0.09);
+
+      if (!isHyper && vCartBlend > 0.005) {
+        // Feathered comb-interdigitated Myotendinous Junction (MTJ):
+        // crimson fascicle tongues spear along fiber direction directly into warm champagne-ivory collagen cords!
+        float feather = (fibMacro.x - 0.5) * 0.52 + (fibFine.x - 0.5) * 0.18 + (macroN - 0.5) * 0.14;
+        float mtjW = smoothstep(0.12, 0.90, vCartBlend + feather);
+        float tCord = fibMacro.x * 0.52 + fibFine.x * 0.48;
+        vec3 tendCol = mix(vec3(0.74, 0.68, 0.60), vec3(0.92, 0.88, 0.81), smoothstep(0.14, 0.86, tCord));
+        float apronBand = 4.0 * mtjW * (1.0 - mtjW);
+        baseCol = mix(baseCol, tendCol, mtjW);
+        baseCol = mix(baseCol, vec3(0.68, 0.34, 0.32), apronBand * 0.30);
+        rough = mix(rough, mix(0.28, 0.16, tCord), mtjW);
+        anisoRoughT = mix(anisoRoughT, mix(0.15, 0.10, tCord), mtjW);
+        anisoRoughB = mix(anisoRoughB, mix(0.54, 0.36, tCord), mtjW);
+        sss = mix(sss, 0.52, mtjW);
+        coat = mix(coat, 0.30, mtjW);
+        coatRough = mix(coatRough, 0.18, mtjW);
+        epimysCol = mix(epimysCol, vec3(0.98, 0.94, 0.89), mtjW);
+        sssTint = mix(sssTint, vec3(0.98, 0.78, 0.60), mtjW);
+      }
     }
   } else if (vMat > 34.5) {
     // Phase 3.1 Acute Hemorrhagic Ligament Sprain / Tear (~48 HU): bruised venous-crimson frayed collagen fibers
@@ -810,10 +923,17 @@ void main() {
   }
 
   float isCostalCart = (vMat > 1.5 && vMat < 2.5) ? 1.0 : 0.0;
+  float isMuscleMat  = (vMat > 35.5 && vMat < 39.5) ? 1.0 : 0.0;
+  float isTendonLike = (vMat > 36.5 && vMat < 38.5) ? 1.0 : clamp(vCartBlend, 0.0, 1.0);
   float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30
-                        : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0)));
-  vec3 aoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
-  vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), smoothstep(0.18, 0.96, bakedAo));
+                        : ((isMuscleMat > 0.5) ? mix(0.84, 0.68, isTendonLike)
+                        : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0))));
+  vec3 boneAoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
+  // Living muscle intermuscular clefts saturate toward deep burgundy (subsurface multiple scattering, NEVER muddy brown!)
+  vec3 musAoTint  = mix(vec3(0.38, 0.06, 0.08), vec3(0.52, 0.46, 0.44), isTendonLike);
+  vec3 aoTint = mix(boneAoTint, musAoTint, isMuscleMat);
+  float aoCurve = (isMuscleMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
+  vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), aoCurve);
   baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
 
   vec3 lKey  = normalize(uKeyDir);
@@ -849,25 +969,39 @@ void main() {
   vec3 sssContrib = sssTint * (termBand * 0.48 * sss + backScatter * 0.58) * keyIrr;
 
   vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
-  vec3 specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
-  vec3 specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
-  vec3 specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+  vec3 specKey, specFill, specRim;
+  if (anisoActive > 0.5) {
+    // Re-orthogonalize fiber tangent after normal-map perturbation for exact energy-conserving Anisotropic GGX!
+    vec3 tAp = anisoT - n * dot(anisoT, n);
+    vec3 tA = (dot(tAp, tAp) > 1e-5) ? normalize(tAp) : normalize(anisoT);
+    vec3 bA = normalize(cross(n, tA));
+    specKey  = evalAnisoGGX(n, v, lKey,  tA, bA, anisoRoughT, anisoRoughB, f0) * keyIrr * shadow;
+    specFill = evalAnisoGGX(n, v, lFill, tA, bA, anisoRoughT, anisoRoughB, f0) * fillIrr * 0.78;
+    specRim  = evalAnisoGGX(n, v, lRim,  tA, bA, anisoRoughT, anisoRoughB, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+  } else {
+    specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
+    specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
+    specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+  }
   vec3 coatSpec = (evalGGX(n, v, lKey, coatRough, vec3(0.04)) * keyIrr * shadow
                  + evalGGX(n, v, lFill, coatRough, vec3(0.04)) * fillIrr * 0.65
                  + evalGGX(n, v, lRim, coatRough, vec3(0.04)) * rimIrr * 0.60) * coat;
 
-  vec3 reflDir = reflect(-v, n);
+  vec3 nRefl = (anisoActive > 0.5) ? normalize(n - anisoB * (dot(anisoB, v) * 0.24)) : n;
+  vec3 reflDir = reflect(-v, nRefl);
   vec3 iblDiff = evalStudioIBL(n, 0.96, lKey, uLightPreset);
   vec3 iblSpec = evalStudioIBL(reflDir, rough, lKey, uLightPreset);
-  vec3 iblCoat = evalStudioIBL(reflDir, coatRough, lKey, uLightPreset);
+  vec3 iblCoat = evalStudioIBL(reflect(-v, n), coatRough, lKey, uLightPreset);
   vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
   float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
 
   vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
-  // Soft grazing biological tissue sheen (epimysial/collagen velvet rim rolloff under studio softboxes)
+  // Translucent pearlescent epimysial velvet sheen on grazing angles (replaces harsh plastic clearcoat!)
   float isSoftTissue = step(35.5, vMat) * (1.0 - step(41.5, vMat));
-  vec3 sheenCol = mix(vec3(0.94, 0.82, 0.78), sssTint, 0.35) * pow(1.0 - ndv, 3.8) * (0.14 * isSoftTissue) *
-                  (keyIrr * (0.28 + 0.72 * shadow) * 0.38 + rimIrr * 0.42) * (0.50 + 0.50 * bakedAo);
+  float sheenAmt = max(epimysSheen, 0.12 * isSoftTissue);
+  vec3 sheenTint = (epimysSheen > 0.01) ? epimysCol : mix(vec3(0.94, 0.82, 0.78), sssTint, 0.35);
+  vec3 sheenCol = sheenTint * pow(1.0 - ndv, 3.1) * sheenAmt *
+                  (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
   vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
   vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
   vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42;

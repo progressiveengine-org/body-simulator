@@ -906,6 +906,7 @@ void apply_posed_kinematics_to_skeleton(
     const size_t nv = part.positions.size() / 3u;
     if (nv == 0u) continue;
     const bool has_n = (part.normals.size() == nv * 3u);
+    const bool has_fib = (part.vertex_fiber_oct.size() == nv * 2u);
     const bool has_jid = (part.vertex_joint_id.size() == nv);
     const bool has_lbs = (has_jid && part.vertex_joint_id_b.size() == nv && part.vertex_joint_w_a.size() == nv);
     const int exact_v = parse_vertebra_index(part.name);
@@ -979,6 +980,21 @@ void apply_posed_kinematics_to_skeleton(
               part.normals[i * 3u + 1u] = wn.y;
               part.normals[i * 3u + 2u] = wn.z;
             }
+            if (has_fib) {
+              const auto df = anatomy::decode_oct_fiber_i8(part.vertex_fiber_oct[i * 2u], part.vertex_fiber_oct[i * 2u + 1u]);
+              const V3 fin{df[0], df[1], df[2]};
+              V3 wf{};
+              if (p.y >= pc.y) {
+                const float t_pat = 1.0f - smooth01_f(pc.y + 0.012f, pc.y + 0.088f, p.y);
+                (void)dq_xform_pt_and_dir(m_th, m_pt, 1.0f - t_pat, p, &fin, &wf);
+              } else {
+                const float t_leg = 1.0f - smooth01_f(pc.y - 0.078f, pc.y - 0.010f, p.y);
+                (void)dq_xform_pt_and_dir(m_pt, m_lg, 1.0f - t_leg, p, &fin, &wf);
+              }
+              const auto eo = anatomy::encode_oct_fiber_i8(wf.x, wf.y, wf.z);
+              part.vertex_fiber_oct[i * 2u + 0u] = eo[0];
+              part.vertex_fiber_oct[i * 2u + 1u] = eo[1];
+            }
             continue;
           }
         }
@@ -1004,6 +1020,15 @@ void apply_posed_kinematics_to_skeleton(
             part.normals[i * 3u + 1u] = wn.y;
             part.normals[i * 3u + 2u] = wn.z;
           }
+          if (has_fib) {
+            const auto df = anatomy::decode_oct_fiber_i8(part.vertex_fiber_oct[i * 2u], part.vertex_fiber_oct[i * 2u + 1u]);
+            const V3 fin{df[0], df[1], df[2]};
+            V3 wf{};
+            (void)dq_xform_pt_and_dir(ma, mb, wa, p, &fin, &wf);
+            const auto eo = anatomy::encode_oct_fiber_i8(wf.x, wf.y, wf.z);
+            part.vertex_fiber_oct[i * 2u + 0u] = eo[0];
+            part.vertex_fiber_oct[i * 2u + 1u] = eo[1];
+          }
           continue;
         }
       } else {
@@ -1021,6 +1046,13 @@ void apply_posed_kinematics_to_skeleton(
         part.normals[i * 3u + 0u] = wn.x;
         part.normals[i * 3u + 1u] = wn.y;
         part.normals[i * 3u + 2u] = wn.z;
+      }
+      if (has_fib) {
+        const auto df = anatomy::decode_oct_fiber_i8(part.vertex_fiber_oct[i * 2u], part.vertex_fiber_oct[i * 2u + 1u]);
+        const V3 wf = norm3(xform_dir(m, {df[0], df[1], df[2]}));
+        const auto eo = anatomy::encode_oct_fiber_i8(wf.x, wf.y, wf.z);
+        part.vertex_fiber_oct[i * 2u + 0u] = eo[0];
+        part.vertex_fiber_oct[i * 2u + 1u] = eo[1];
       }
     }
   }
