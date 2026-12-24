@@ -89,6 +89,15 @@ enum class BoneMaterialKind : uint32_t {
   KeratinNail = 45u,             // Phase 3.4 translucent hard alpha-keratin fingernail/toenail plate (~120 HU)
   PeripheralNerve = 46u,         // Phase 3.5 myelinated peripheral nerve trunk / plexus cord (~32 HU, pearly gold)
   ModestyGarment = 47u,          // CENSORED-edition matte athletic modesty apparel over torso/pelvis (~-350 HU)
+  // Reserved vertex-material blend ranges: 50..98 = MTJ muscle-tendon, 161..200 = articular cartilage, 201..255 = CCJ.
+  // Phase 4-6 visceral organ & vascular materials occupy dedicated collision-free IDs 100..159!
+  CardiacMyocardium = 100u,      // Phase 4.1 striated cardiac myocardium wall (~45 HU, deep vascular crimson + satin)
+  SystemicArtery = 101u,         // Phase 4.1 elastic/muscular oxygenated systemic artery (~42 HU, arterial crimson-coral)
+  SystemicVein = 102u,           // Phase 4.1 deoxygenated systemic vein / vena cava (~38 HU, deep venous slate-plum)
+  PulmonaryArtery = 103u,        // Phase 4.1 deoxygenated pulmonary trunk/arteries (~40 HU, dusky violet-blue)
+  CardiacValveLeaflet = 104u,    // Phase 4.1 pearlescent fibrous endocardial valve cusp/leaflet & chordae (~58 HU)
+  PericardialMembrane = 105u,    // Phase 4.1 semi-translucent fibrous/serous pericardial sac (~36 HU, pale ivory-blush)
+  CardiacConductionFiber = 106u, // Phase 4.1 specialized SA/AV node, His bundle & Purkinje conduction fibers (~40 HU)
 };
 
 struct ProceduralBoneMesh {

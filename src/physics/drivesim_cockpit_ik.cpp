@@ -1690,8 +1690,9 @@ void apply_drivesim_hand_articulation_to_skeleton(
       const float max_splay = (prim.kind == GripPrimitiveKind::Sphere) ? 3.5f : 3.5f;
       float splay_deg = std::clamp(hd.fingers_deg[static_cast<size_t>(f)][3], -max_splay, max_splay);
       if (is_lever_pull && prim.has_secondary) {
-        // Pair Index/Middle cleanly onto the 2-finger lever blade and keep Ring/Pinky cohesive & inboard on the grip!
-        static constexpr float kLeverSplay[4] = {-1.8f, -3.0f, 1.5f, 0.5f};
+        // Positive splay_deg moves medially (toward Thumb/Index), negative moves laterally (toward Pinky):
+        // seat Index+Middle cleanly inboard on the 2-finger lever blade and fan Ring+Pinky distinctly outboard on the grip!
+        static constexpr float kLeverSplay[4] = {2.2f, 3.4f, -3.8f, -2.5f};
         splay_deg = kLeverSplay[f];
       }
       const float splay_r = sgn * splay_deg * kDeg2Rad;

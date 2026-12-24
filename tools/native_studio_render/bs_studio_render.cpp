@@ -27,6 +27,7 @@
 
 #include "anatomy/ligament_system.h"
 #include "anatomy/muscle_system.h"
+#include "anatomy/visceral_organ_system.h"
 #include "anatomy/skeleton_fracture.h"
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
@@ -292,6 +293,10 @@ int main(int argc, char** argv) {
   bs::anatomy::MuscleBuildOptions mus_opts{};
   mus_opts.regions = bs::anatomy::MuscleRegionMask::None;
   bool enable_nerves = false;
+  std::string organs_mode = "none";
+  float cardiac_phase_01 = 0.85f;
+  bool heart_only = false;
+  bool anterior_thorax_cutaway = false;
   double fat_override = -1.0;
   double smmi_override = -1.0;
   std::string pose_name;
@@ -322,11 +327,15 @@ int main(int argc, char** argv) {
     if (k == "--ligament-left") { lig_opts.right_side_injury = false; continue; }
     if (k == "--muscle-no-fascia") { mus_opts.include_fasciae = false; continue; }
     if (k == "--nerves") { enable_nerves = true; continue; }
+    if (k == "--heart-only") { heart_only = true; continue; }
+    if (k == "--anterior-thorax-cutaway") { anterior_thorax_cutaway = true; continue; }
     if (k == "--no-collision-guard") { pose_collision_guard = false; continue; }
     if (k == "--no-cockpit-props") { drivesim_props = false; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
+    else if (k == "--organs") organs_mode = v;
+    else if (k == "--cardiac-phase") cardiac_phase_01 = std::stof(v);
     else if (k == "--out") out_png = v;
     else if (k == "--hide") hide_part = v;
     else if (k == "--ssm") ssm_path = v;
@@ -378,8 +387,11 @@ int main(int argc, char** argv) {
       else if (v == "or" || v == "surgical") preset_idx = 2;
       else if (v == "bright" || v == "lab") preset_idx = 3;
       else preset_idx = 0;
-    } else if (k == "--yaw") yaw_deg = std::strtof(v.c_str(), nullptr);
-    else if (k == "--pitch") pitch_deg = std::strtof(v.c_str(), nullptr);
+    } else if (k == "--yaw" || k == "--az") yaw_deg = std::strtof(v.c_str(), nullptr);
+    else if (k == "--pitch" || k == "--el") pitch_deg = std::strtof(v.c_str(), nullptr);
+    else if (k == "--mode") {
+      if (v == "xray") xray_mode = true;
+    }
     else if (k == "--dist") dist = std::strtof(v.c_str(), nullptr);
     else if (k == "--fov") fov_deg = std::clamp(std::strtof(v.c_str(), nullptr), 18.0f, 65.0f);
     else if (k == "--cam-x") cam_x_off = std::strtof(v.c_str(), nullptr);
@@ -527,6 +539,53 @@ int main(int argc, char** argv) {
       sk.parts.push_back(nrep.mesh);
       std::printf("[bs_studio_render] Attached Stage 3.5 peripheral nerve tree: %u trunks, %u verts, %u tris\n",
                   nrep.nerve_trunks_built, nrep.total_vertices, nrep.total_triangles);
+    }
+    if (organs_mode != "none") {
+      bs::anatomy::CardiacOrganOptions copt{};
+      copt.cardiac_phase_01 = cardiac_phase_01;
+      if (organs_mode == "heart_window") {
+        copt.pericardium = bs::anatomy::PericardiumMode::Windowed;
+      } else if (organs_mode == "heart_pericardium") {
+        copt.pericardium = bs::anatomy::PericardiumMode::Intact;
+      } else if (organs_mode == "heart_cutaway") {
+        copt.coronal_cutaway = true;
+        copt.include_internal_cavities = true;
+      } else if (organs_mode == "heart_conduction") {
+        copt.coronal_cutaway = true;
+        copt.include_internal_cavities = true;
+        copt.include_conduction_system = true;
+      }
+      const auto crep = bs::anatomy::attach_cardiac_organs_to_skeleton(sk, g, copt);
+      std::printf("[bs_studio_render] Attached Phase 4.1 cardiac organs (%s, phase=%.2f %s, HR=%.0f bpm, EF=%.1f%%): %zu structs, %zu tris, bone_pushes=%zu\n",
+                  organs_mode.c_str(), cardiac_phase_01, crep.cycle.phase_name.c_str(),
+                  crep.cycle.heart_rate_bpm, crep.cycle.ejection_fraction_pct,
+                  crep.total_structures_built, crep.total_triangles_added, crep.thoracic_clearance_pushes);
+      if (heart_only) {
+        std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
+          return part.name.rfind("Organ_", 0) != 0;
+        });
+      } else if (anterior_thorax_cutaway) {
+        std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
+          return part.name == "Sternum" || part.name == "CostalCartilages";
+        });
+        // Trim anterior half (z > +0.032 m) of Ribs 2-9 to open a surgical thoracic window onto the beating heart!
+        for (auto& part : sk.parts) {
+          if (part.name.rfind("Rib", 0) == 0 && part.name != "Rib1_L" && part.name != "Rib1_R" &&
+              part.name != "Rib10_L" && part.name != "Rib10_R" && part.name != "Rib11_L" &&
+              part.name != "Rib11_R" && part.name != "Rib12_L" && part.name != "Rib12_R") {
+            std::vector<uint32_t> keep;
+            keep.reserve(part.indices.size());
+            for (size_t i = 0; i + 2u < part.indices.size(); i += 3u) {
+              const uint32_t a = part.indices[i], b = part.indices[i + 1u], c = part.indices[i + 2u];
+              const float zc = (part.positions[a * 3u + 2u] + part.positions[b * 3u + 2u] + part.positions[c * 3u + 2u]) / 3.0f;
+              if (zc < 0.032f) {
+                keep.push_back(a); keep.push_back(b); keep.push_back(c);
+              }
+            }
+            part.indices.swap(keep);
+          }
+        }
+      }
     }
     if (!pose_name.empty()) {
       const auto rig = bs::anatomy::extract_ct_skeleton_rig(sk);

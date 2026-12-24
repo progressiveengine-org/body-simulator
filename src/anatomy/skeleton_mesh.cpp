@@ -352,6 +352,13 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::KeratinNail: return "keratin_nail";
     case BoneMaterialKind::PeripheralNerve: return "peripheral_nerve";
     case BoneMaterialKind::ModestyGarment: return "modesty_garment";
+    case BoneMaterialKind::CardiacMyocardium: return "cardiac_myocardium";
+    case BoneMaterialKind::SystemicArtery: return "systemic_artery";
+    case BoneMaterialKind::SystemicVein: return "systemic_vein";
+    case BoneMaterialKind::PulmonaryArtery: return "pulmonary_artery";
+    case BoneMaterialKind::CardiacValveLeaflet: return "cardiac_valve_leaflet";
+    case BoneMaterialKind::PericardialMembrane: return "pericardial_membrane";
+    case BoneMaterialKind::CardiacConductionFiber: return "cardiac_conduction_fiber";
   }
   return "cortical_bone";
 }

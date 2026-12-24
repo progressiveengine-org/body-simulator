@@ -44,12 +44,15 @@ add_library(bs_core STATIC
   src/anatomy/skeleton_mesh.cpp
   src/anatomy/dental_atlas.cpp
   src/anatomy/myology_atlas.cpp
+  src/anatomy/organ_atlas.cpp
   src/anatomy/skeleton_complementary.cpp
   src/anatomy/skeleton_entheses.cpp
   src/anatomy/ligament_system.cpp
   src/anatomy/muscle_system.cpp
+  src/anatomy/visceral_organ_system.cpp
   src/physiology/neuro_sensory_engine.cpp
   src/physiology/thermo_hemodynamics.cpp
+  src/physiology/cardiac_mechanics.cpp
   src/anatomy/skeleton_fracture.cpp
   src/anatomy/skeleton_surgery.cpp
   src/anatomy/skeleton_cranium22.cpp
@@ -83,7 +86,7 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test neuro_thermo_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test)
+  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test cardiac_organ_test neuro_thermo_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test)
     add_executable(bs_${t} tests/${t}.cpp)
     target_link_libraries(bs_${t} PRIVATE bs_core)
     target_compile_options(bs_${t} PRIVATE ${BS_WARN})
@@ -102,6 +105,10 @@ target_compile_options(bs_thorax_fit_eval PRIVATE ${BS_WARN})
 add_executable(bs_myology_builder tools/myology/bs_myology_builder.cpp)
 target_link_libraries(bs_myology_builder PRIVATE bs_core)
 target_compile_options(bs_myology_builder PRIVATE ${BS_WARN})
+
+add_executable(bs_organ_builder tools/viscera/bs_organ_builder.cpp)
+target_link_libraries(bs_organ_builder PRIVATE bs_core)
+target_compile_options(bs_organ_builder PRIVATE ${BS_WARN})
 
 # Native C++26 Headless GPU (EGL + GLES 3.2) Photorealistic Studio Offline Renderer (1080p / 4K / 8K PNG)
 find_package(PkgConfig QUIET)

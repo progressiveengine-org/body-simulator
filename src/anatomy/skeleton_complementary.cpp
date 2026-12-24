@@ -5944,8 +5944,8 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
     }
 
     if (w_cart > 0.01f) {
-      const int code = 100 + static_cast<int>(std::lround(std::clamp(w_cart, 0.0f, 1.0f) * 100.0f));
-      bone.vertex_material[i] = static_cast<uint8_t>(std::clamp(code, 101, 200));
+      const int code = 160 + static_cast<int>(std::lround(std::clamp(w_cart, 0.0f, 1.0f) * 40.0f));
+      bone.vertex_material[i] = static_cast<uint8_t>(std::clamp(code, 161, 200));
       const float smooth_pad = pad_m * thick_scale * w_cart;
       bone.positions[i * 3u + 0u] += nx * smooth_pad;
       bone.positions[i * 3u + 1u] += ny * smooth_pad;

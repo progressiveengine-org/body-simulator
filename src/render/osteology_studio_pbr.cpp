@@ -48,9 +48,12 @@ void main() {
   if (aMat >= 200.5) {
     vMat = 2.0;
     vCartBlend = clamp((aMat - 200.0) / 55.0, 0.0, 1.0);
-  } else if (aMat >= 99.5) {
+  } else if (aMat >= 160.5) {
     vMat = 0.0;
-    vCartBlend = clamp((aMat - 100.0) * 0.01, 0.0, 1.0);
+    vCartBlend = clamp((aMat - 160.0) / 40.0, 0.0, 1.0);
+  } else if (aMat >= 99.5) {
+    vMat = aMat;
+    vCartBlend = 0.0;
   } else if (aMat >= 49.5) {
     vMat = 36.0;
     vCartBlend = clamp((aMat - 50.0) / 48.0, 0.0, 1.0);
@@ -319,7 +322,58 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.24, 1.0);
 
-  if (vMat > 46.5) {
+  if (vMat > 105.5) {
+    // Phase 4.1 Cardiac Conduction System (SA/AV nodes, Bundle of His & Purkinje fibers): luminous warm golden-ivory
+    float fib = fbm3(vRestPos * 420.0);
+    float pulse = 0.5 + 0.5 * sin(vRestPos.y * 920.0 + fib * 3.0);
+    baseCol = mix(vec3(0.92, 0.78, 0.24), vec3(1.00, 0.94, 0.58), fib * 0.55 + pulse * 0.45);
+    rough = 0.22; sss = 0.74; coat = 0.62; coatRough = 0.12; sssTint = vec3(1.00, 0.88, 0.34);
+  } else if (vMat > 104.5) {
+    // Phase 4.1 Fibrous & Serous Pericardial Sac (~36 HU): silky matte-satin pale ivory-blush fibrous collagen membrane
+    float weave = fbm3(vRestPos * 340.0);
+    float capil = smoothstep(0.66, 0.88, fbm3(vRestPos * 165.0));
+    baseCol = mix(vec3(0.84, 0.76, 0.72), vec3(0.94, 0.88, 0.84), weave);
+    baseCol = mix(baseCol, vec3(0.74, 0.42, 0.40), capil * 0.24);
+    rough = mix(0.46, 0.34, weave); sss = 0.66; coat = 0.20; coatRough = 0.28; sssTint = vec3(0.98, 0.66, 0.58);
+  } else if (vMat > 103.5) {
+    // Phase 4.1 Cardiac Valve Leaflets, Semilunar Cusps & Chordae Tendineae (~58 HU): pearlescent fibrous endocardium
+    float silk = fbm3(vRestPos * 520.0);
+    baseCol = mix(vec3(0.84, 0.78, 0.74), vec3(0.96, 0.92, 0.88), silk);
+    rough = mix(0.32, 0.22, silk); sss = 0.62; coat = 0.40; coatRough = 0.18; sssTint = vec3(0.98, 0.74, 0.66);
+  } else if (vMat > 102.5) {
+    // Phase 4.1 Pulmonary Trunk & Pulmonary Arteries (~40 HU, deoxygenated): satin dusky violet-slate arterial wall
+    float ring = 0.5 + 0.5 * sin(vRestPos.y * 820.0 + fbm3(vRestPos * 220.0) * 3.2);
+    float adv = fbm3(vRestPos * 310.0);
+    baseCol = mix(vec3(0.24, 0.20, 0.44), vec3(0.38, 0.31, 0.62), adv * 0.65 + ring * 0.35);
+    rough = mix(0.44, 0.32, adv); sss = 0.54; coat = 0.24; coatRough = 0.26; sssTint = vec3(0.46, 0.34, 0.76);
+  } else if (vMat > 101.5) {
+    // Phase 4.1 Systemic Veins, Venae Cavae & Coronary Sinus (~38 HU, deoxygenated): deep venous indigo-plum
+    float adv = fbm3(vRestPos * 280.0);
+    float fine = noise3(vRestPos * 680.0);
+    baseCol = mix(vec3(0.13, 0.22, 0.46), vec3(0.24, 0.36, 0.64), adv * 0.65 + fine * 0.35);
+    rough = mix(0.44, 0.32, adv); sss = 0.56; coat = 0.26; coatRough = 0.25; sssTint = vec3(0.30, 0.44, 0.78);
+  } else if (vMat > 100.5) {
+    // Phase 4.1 Systemic Arteries, Aorta, Pulmonary Veins & Coronary Arteries (~42 HU, oxygenated): arterial crimson-coral
+    float ring = 0.5 + 0.5 * sin(vRestPos.y * 920.0 + fbm3(vRestPos * 240.0) * 3.0);
+    float adv = fbm3(vRestPos * 320.0);
+    baseCol = mix(vec3(0.56, 0.080, 0.080), vec3(0.82, 0.17, 0.14), adv * 0.62 + ring * 0.38);
+    rough = mix(0.42, 0.30, adv); sss = 0.64; coat = 0.28; coatRough = 0.24; sssTint = vec3(0.99, 0.24, 0.18);
+  } else if (vMat > 99.5) {
+    // Phase 4.1 Cardiac Myocardium (~45 HU): helical striated cardiac myofibers + moist epicardial satin sheen
+    vec3 refAxis = normalize(vec3(0.52, -0.68, 0.51));
+    vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
+    vec3 bFib = normalize(cross(n, tFib));
+    float uL = dot(vRestPos, tFib), uC = dot(vRestPos, bFib), uN = dot(vRestPos, n);
+    float fasc = fbm3(vec3(uC * 540.0, uL * 82.0, uN * 160.0)) * 0.58 +
+                 noise3(vec3(uC * 1280.0, uL * 145.0, uN * 280.0)) * 0.42;
+    float epicard = fbm3(vRestPos * 140.0);
+    baseCol = mix(vec3(0.36, 0.078, 0.074), vec3(0.60, 0.160, 0.142), fasc);
+    float sulcus = smoothstep(0.76, 0.42, bakedAo);
+    baseCol = mix(baseCol, vec3(0.76, 0.60, 0.36), sulcus * 0.18 * epicard);
+    float dF = noise3(vec3((uC + 0.0005) * 1280.0, uL * 145.0, uN * 280.0)) - fasc;
+    n = normalize(n + bFib * (dF * 0.036 * uRelief));
+    rough = mix(0.46, 0.33, fasc); sss = 0.68; coat = 0.24; coatRough = 0.26; sssTint = vec3(0.96, 0.16, 0.12);
+  } else if (vMat > 46.5) {
     // Phase 3.4 CENSORED-Edition Technical Athletic Modesty Apparel: fine micro-ribbed charcoal jersey fabric
     float rib = 0.5 + 0.5 * sin(vRestPos.x * 2600.0 + noise3(vRestPos * 180.0) * 1.4)
                     * sin(vRestPos.y * 2600.0);
@@ -1144,9 +1198,12 @@ void main() {
   if (aMat > 200.5) {
     vMat = 2.0;
     vCartBlend = clamp((aMat - 200.0) / 55.0, 0.0, 1.0);
-  } else if (aMat > 100.5) {
+  } else if (aMat > 160.5) {
     vMat = 0.0;
-    vCartBlend = clamp((aMat - 100.0) / 100.0, 0.0, 1.0);
+    vCartBlend = clamp((aMat - 160.0) / 40.0, 0.0, 1.0);
+  } else if (aMat >= 99.5) {
+    vMat = aMat;
+    vCartBlend = 0.0;
   } else if (aMat >= 49.5) {
     vMat = 36.0;
     vCartBlend = clamp((aMat - 50.0) / 48.0, 0.0, 1.0);
@@ -1206,7 +1263,14 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 35.5) {
+  if (vMat > 99.5) {
+    // Phase 4.1 Heart, Pericardium & Great Vessels (~45 HU solid 10-cm blood-filled mediastinal mass -> authentic PA Chest X-Ray CTR!)
+    float isPericard = (vMat > 104.5 && vMat < 105.5) ? 1.0 : 0.0;
+    float isValve    = (vMat > 103.5 && vMat < 104.5) ? 1.0 : 0.0;
+    muBulk = mix(0.29, 0.032, isPericard) * (1.0 - 0.45 * isValve);
+    muCort = mix(0.24, 0.030, isPericard) * (1.0 - 0.45 * isValve);
+    wallM  = mix(0.0017, 0.0003, isPericard);
+  } else if (vMat > 35.5) {
     // Phase 3.3 Volumetric Skeletal Muscle Bellies, Tendons & Fasciae (~50-72 HU): authentic clinical soft-tissue radiographic shadow!
     float isTendon = (vMat > 36.5 && vMat < 38.5) ? 1.0 : 0.0;
     muBulk = mix(0.044, 0.052, isTendon);
@@ -1318,10 +1382,12 @@ void main() {
   float signedBulk  = (gl_FrontFacing ? -1.0 : 1.0) * depthMeters * muBulk;
   // Physical hollow-tube grazing chord amplification: razor-crisp bright parallel cortical rails
   // enclosing a visibly darker radiolucent medullary canal + crisp cancellous trabecular webbing!
-  float invCos      = 1.0 / clamp(ndv, 0.15, 1.0);
-  float rimBand     = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.85);
+  // Soft-tissue visceral organs (vMat > 99.5) cast velvety homogeneous water-density shadows without hollow bone rails or trabecular grain!
+  float isOrganTissue = step(99.5, vMat);
+  float invCos      = 1.0 / clamp(ndv, mix(0.15, 0.55, isOrganTissue), 1.0);
+  float rimBand     = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.85) * (1.0 - isOrganTissue * 0.85);
   float cortPath    = muCort * wallM * (0.44 + 0.56 * invCos + 1.38 * rimBand);
-  float trabSignal  = muCort * wallM * (0.18 + 0.82 * trabTex) * 0.56 * (0.55 + 0.45 * ndv);
+  float trabSignal  = muCort * wallM * (0.18 + 0.82 * trabTex) * 0.56 * (0.55 + 0.45 * ndv) * (1.0 - isOrganTissue);
 
   fragAcc = vec4(signedBulk, cortPath, trabSignal, 1.0);
 }
@@ -1542,6 +1608,20 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"peripheral_nerve", {0.88f, 0.78f, 0.38f}, {0.98f, 0.86f, 0.38f}, 0.24f, 1.42f, fresnel_f0_from_ior(1.42f), 0.62f, 0.11f, 0.54f, 32.0f};
     case K::ModestyGarment:
       return {"modesty_garment", {0.15f, 0.17f, 0.22f}, {0.20f, 0.22f, 0.26f}, 0.76f, 1.35f, 0.025f, 0.04f, 0.50f, 0.04f, -350.0f};
+    case K::CardiacMyocardium:
+      return {"cardiac_myocardium", {0.48f, 0.12f, 0.11f}, {0.96f, 0.16f, 0.12f}, 0.30f, 1.41f, fresnel_f0_from_ior(1.41f), 0.48f, 0.16f, 0.68f, 45.0f};
+    case K::SystemicArtery:
+      return {"systemic_artery", {0.74f, 0.14f, 0.12f}, {0.99f, 0.24f, 0.18f}, 0.24f, 1.40f, fresnel_f0_from_ior(1.40f), 0.58f, 0.12f, 0.66f, 42.0f};
+    case K::SystemicVein:
+      return {"systemic_vein", {0.20f, 0.28f, 0.48f}, {0.30f, 0.44f, 0.78f}, 0.27f, 1.39f, fresnel_f0_from_ior(1.39f), 0.54f, 0.13f, 0.58f, 38.0f};
+    case K::PulmonaryArtery:
+      return {"pulmonary_artery", {0.31f, 0.26f, 0.50f}, {0.46f, 0.34f, 0.76f}, 0.28f, 1.40f, fresnel_f0_from_ior(1.40f), 0.52f, 0.14f, 0.56f, 40.0f};
+    case K::CardiacValveLeaflet:
+      return {"cardiac_valve_leaflet", {0.91f, 0.87f, 0.83f}, {0.98f, 0.74f, 0.66f}, 0.19f, 1.44f, fresnel_f0_from_ior(1.44f), 0.72f, 0.08f, 0.64f, 58.0f};
+    case K::PericardialMembrane:
+      return {"pericardial_membrane", {0.90f, 0.82f, 0.78f}, {0.98f, 0.66f, 0.58f}, 0.26f, 1.41f, fresnel_f0_from_ior(1.41f), 0.46f, 0.16f, 0.68f, 36.0f};
+    case K::CardiacConductionFiber:
+      return {"cardiac_conduction_fiber", {0.96f, 0.86f, 0.40f}, {1.00f, 0.88f, 0.34f}, 0.22f, 1.42f, fresnel_f0_from_ior(1.42f), 0.62f, 0.12f, 0.74f, 40.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }
