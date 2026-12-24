@@ -1451,7 +1451,7 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
     case K::IntervertebralDisc:
       return {"intervertebral_disc", {0.50f, 0.53f, 0.55f}, {0.78f, 0.76f, 0.74f}, 0.30f, 1.44f, fresnel_f0_from_ior(1.44f), 0.46f, 0.16f, 0.54f, 85.0f};
     case K::CostalCartilage:
-      return {"costal_cartilage", {0.59f, 0.65f, 0.66f}, {0.76f, 0.82f, 0.86f}, 0.24f, 1.42f, fresnel_f0_from_ior(1.42f), 0.58f, 0.13f, 0.64f, 120.0f};
+      return {"costal_cartilage", {0.59f, 0.65f, 0.66f}, {0.76f, 0.82f, 0.86f}, 0.28f, 1.42f, fresnel_f0_from_ior(1.42f), 0.36f, 0.22f, 0.64f, 120.0f};
     case K::DentalEnamel:
       return {"dental_enamel", {0.95f, 0.92f, 0.85f}, {1.00f, 0.86f, 0.62f}, 0.14f, 1.62f, fresnel_f0_from_ior(1.62f), 0.52f, 0.07f, 0.62f, 2650.0f};
     case K::PubicSymphysis:
@@ -1519,7 +1519,7 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
     case K::InjuredLigamentTear:
       return {"injured_ligament_tear", {0.56f, 0.12f, 0.11f}, {0.95f, 0.22f, 0.18f}, 0.44f, 1.40f, fresnel_f0_from_ior(1.40f), 0.45f, 0.14f, 0.62f, 48.0f};
     case K::SkeletalMuscleBelly:
-      return {"skeletal_muscle_belly", {0.55f, 0.14f, 0.12f}, {0.98f, 0.18f, 0.13f}, 0.40f, 1.41f, fresnel_f0_from_ior(1.41f), 0.54f, 0.15f, 0.64f, 55.0f};
+      return {"skeletal_muscle_belly", {0.55f, 0.14f, 0.12f}, {0.98f, 0.18f, 0.13f}, 0.46f, 1.41f, fresnel_f0_from_ior(1.41f), 0.20f, 0.34f, 0.64f, 55.0f};
     case K::DenseTendon:
       return {"dense_tendon", {0.90f, 0.87f, 0.80f}, {0.98f, 0.82f, 0.66f}, 0.23f, 1.45f, fresnel_f0_from_ior(1.45f), 0.70f, 0.09f, 0.48f, 72.0f};
     case K::DeepFasciaAponeurosis:

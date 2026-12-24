@@ -406,8 +406,8 @@ void eval_motorcycle_bars(
   bar_dir_l = norm3(rotate_vec_axis(raw_l, fork_axis, yaw_rad));
   bar_dir_r = norm3(rotate_vec_axis(raw_r, fork_axis, yaw_rad));
   const float hw = std::clamp(c.handlebar_half_width_m, 0.22f, 0.44f);
-  grip_l = stem_top + bar_dir_l * (hw * 0.86f);
-  grip_r = stem_top + bar_dir_r * (hw * 0.86f);
+  grip_l = stem_top + bar_dir_l * (hw * 0.81f);
+  grip_r = stem_top + bar_dir_r * (hw * 0.81f);
 }
 
 /// Evaluates authentic shorty 2-finger motorcycle brake/clutch lever pivot & ball-tip coordinates.
@@ -419,7 +419,7 @@ void eval_motorcycle_lever(
     float pull_01, V3& out_piv, V3& out_tip) noexcept {
   const float p = std::clamp(pull_01, 0.0f, 1.0f);
   out_piv = grip_in + fwd_dir * 0.036f - V3{0.0f, 0.003f, 0.0f};
-  out_tip = grip_c + fwd_dir * (0.060f - 0.020f * p) + bar_dir * 0.004f - V3{0.0f, 0.004f, 0.0f};
+  out_tip = grip_c + fwd_dir * (0.060f - 0.020f * p) + bar_dir * 0.014f - V3{0.0f, 0.004f, 0.0f};
 }
 
 void append_tube_prop(
@@ -902,11 +902,14 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
     V3 stem, bar_l, bar_r, fork_ax;
     eval_motorcycle_bars(rig, cockpit, inputs, 0.0f, stem, grip_l, grip_r, bar_l, bar_r, fork_ax);
     moto_bar_r = bar_r;
-    // Thumbs point INWARD (-bar_dir) toward stem; canonical palm rests cleanly on back-top of grips
-    // (refined below by `align_grip_basis_to_forearm` so wrist is DEAD STRAIGHT with the forearm!).
+    // Thumbs point INWARD (-bar_dir) toward stem; authentic Kapandji oblique palmar grip angle (~9 deg)
+    // seats the shorter 5th metacarpal squarely on the 34 mm grip shoulder while keeping radiocarpal
+    // axial twist well inside the physiological < 12 deg envelope on both hands!
     const V3 base_palm = norm3({0.0f, -0.96f, -0.28f});
-    basis_l = build_hand_basis(+1.0f, bar_l * -1.0f, base_palm);
-    basis_r = build_hand_basis(-1.0f, bar_r * -1.0f, base_palm);
+    const V3 obl_l = norm3(rotate_vec_axis(bar_l * -1.0f, base_palm, -9.0f * kDeg2Rad));
+    const V3 obl_r = norm3(rotate_vec_axis(bar_r * -1.0f, base_palm,  9.0f * kDeg2Rad));
+    basis_l = build_hand_basis(+1.0f, obl_l, base_palm);
+    basis_r = build_hand_basis(-1.0f, obl_r, base_palm);
 
     const V3 fwd_l = norm3(cross3(bar_l, V3{0.0f, 1.0f, 0.0f}));
     const V3 fwd_r = norm3(cross3(V3{0.0f, 1.0f, 0.0f}, bar_r));
@@ -1136,7 +1139,7 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
     //   - Flat City Bus: elevated behind-lateral so forearms enter the 52 deg flat wheel naturally from behind-above!
     //   - Car / Rally / Formula: relaxed anatomical elbow posture behind-outside torso!
     const V3 pole_w = is_moto
-                          ? V3{sgn * 0.28f, -0.72f, -0.64f}
+                          ? V3{sgn * 0.50f, -0.58f, -0.64f}
                           : V3{sgn * (0.64f - 0.30f * flat_bias_global),
                                -0.62f + 0.08f * flat_bias_global,
                                -0.46f - 0.22f * flat_bias_global};
@@ -1154,10 +1157,11 @@ DriveSimCockpitPose solve_drivesim_cockpit_pose(
       const float align_w = is_moto ? 0.98f : (0.92f + 0.06f * flat_bias_global);
       des_b = align_grip_basis_to_forearm(des_b, g_pt, el_w, align_w, 0.18f, is_moto ? 12.0f : 16.0f);
       if (is_moto && side == 1) {
-        // Right-hand motorcycle twist throttle rolls smoothly backward (-18 deg) from dead-straight neutral!
+        // Right-hand motorcycle twist throttle rolls smoothly backward (-18 deg) purely around
+        // the wrist radioulnar flexion-extension axis `des_b.c0` (ZERO unwanted axial wrist twist!).
         const float tw = -std::clamp(inputs.throttle_01, 0.0f, 1.0f) * 18.0f * kDeg2Rad;
-        const V3 p_rot = norm3(rotate_vec_axis(des_b.c2, moto_bar_r, tw));
-        des_b = build_hand_basis(-1.0f, moto_bar_r * -1.0f, p_rot);
+        const V3 p_rot = norm3(rotate_vec_axis(des_b.c2, des_b.c0, tw));
+        des_b = build_hand_basis(-1.0f, des_b.c0 * -1.0f, p_rot);
       }
       tgt_w = wrist_target_from_palm_grip(g_pt, des_b, r_tb, false);
     }
@@ -1483,7 +1487,7 @@ void apply_drivesim_hand_articulation_to_skeleton(
   // articular base cup within 7.5 mm of `piv` so proximal condyles never false-trigger finger lift-off!
   auto mesh_min_sdf = [&](const anatomy::ProceduralBoneMesh* m, const GripContactPrimitive& pr,
                           const V3& piv, const V3& axis_u, float deg, bool skip_base = false,
-                          bool include_sec = false) -> float {
+                          bool include_sec = false, float skip_r = 0.0075f) -> float {
     if (!m || m->positions.empty() || pr.kind == GripPrimitiveKind::None) return 1.0f;
     const float rad = -deg * kDeg2Rad;
     const size_t nv = m->positions.size() / 3u;
@@ -1491,7 +1495,7 @@ void apply_drivesim_hand_articulation_to_skeleton(
     bool any_far = false;
     for (size_t i = 0; i < nv; ++i) {
       const V3 p{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
-      if (skip_base && len3(p - piv) < 0.0075f) continue;
+      if (skip_base && len3(p - piv) < skip_r) continue;
       any_far = true;
       const V3 rp = (std::fabs(rad) > 1e-5f) ? rotate_pt_axis(p, piv, axis_u, rad) : p;
       mn = std::min(mn, prim_sdf(pr, rp, include_sec));
@@ -1686,8 +1690,8 @@ void apply_drivesim_hand_articulation_to_skeleton(
       const float max_splay = (prim.kind == GripPrimitiveKind::Sphere) ? 3.5f : 3.5f;
       float splay_deg = std::clamp(hd.fingers_deg[static_cast<size_t>(f)][3], -max_splay, max_splay);
       if (is_lever_pull && prim.has_secondary) {
-        // Slightly converge Index/Middle onto the 2-finger lever blade and keep Ring/Pinky neatly seated on grip!
-        static constexpr float kLeverSplay[4] = {-1.8f, -3.2f, 2.5f, 3.0f};
+        // Pair Index/Middle cleanly onto the 2-finger lever blade and keep Ring/Pinky cohesive & inboard on the grip!
+        static constexpr float kLeverSplay[4] = {-1.8f, -3.0f, 1.5f, 0.5f};
         splay_deg = kLeverSplay[f];
       }
       const float splay_r = sgn * splay_deg * kDeg2Rad;
@@ -1742,13 +1746,13 @@ void apply_drivesim_hand_articulation_to_skeleton(
                                                 : (is_sphere ? (52.0f * grip_c) : (82.0f * grip_c));
         const bool closest_guard = !extended_for_sec;
 
-        // Full-contact anatomical wrap (eliminates under-grip air gaps & hovering Pinky claw on moto grips!):
-        // Seat ProxP tangent on top of cylinder (0.00 mm pen), then curl MidP & DistP tightly around grip!
+        // Full-contact anatomical wrap (eliminates under-grip air gaps & hovering Pinky scorpion-claw on moto grips!):
+        // Ring (D4) & Pinky (D5) keep physiological positive MCP flexion (`>= 32 deg`) wrapping tightly around the throttle!
         const bool is_moto_grip_finger = (is_lever_pull && !lever_finger);
-        const float mcp_lo = is_moto_grip_finger ? 0.0f : -4.0f;
-        const float mcp_back = is_moto_grip_finger ? -12.0f : -16.0f;
-        const float pip_min_clr = is_moto_grip_finger ? 0.0036f : 0.0055f;
-        const float dip_min_clr = is_moto_grip_finger ? 0.0036f : 0.0068f;
+        const float mcp_lo = is_moto_grip_finger ? 40.0f : -4.0f;
+        const float mcp_back = is_moto_grip_finger ? 28.0f : -16.0f;
+        const float pip_min_clr = is_moto_grip_finger ? 0.0014f : 0.0055f;
+        const float dip_min_clr = is_moto_grip_finger ? 0.0014f : 0.0068f;
         const bool use_sec = is_moto_grip_finger ? false : prim.has_secondary;
         float mcp_deg = solve_mesh_contact_curl_deg(prox, prim, p_mcp, cur_hx, mcp_lo, mcp_goal, mcp_back, true, use_sec, closest_guard);
         if (prim.kind != GripPrimitiveKind::None && mid) {

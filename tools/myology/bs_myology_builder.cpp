@@ -895,7 +895,9 @@ void classify_muscle(const std::string& name_lower, int8_t side, uint8_t& out_re
       contains(name_lower, "suboccipital") || contains(name_lower, "obliquus capitis") ||
       contains(name_lower, "rectus capitis");
 
-  if (is_hero_hi) out_target_tris = 1480u;
+  if (contains(name_lower, "gluteus maximus")) out_target_tris = 4800u;
+  else if (contains(name_lower, "pectoralis major")) out_target_tris = 2400u;
+  else if (is_hero_hi) out_target_tris = 1480u;
   else if (is_hero) out_target_tris = 1120u;
   else if (is_mid_hi) out_target_tris = 820u;
   else if (is_hand_intrinsic) out_target_tris = (contains(name_lower, "set of")) ? 520u : 320u;
@@ -1326,8 +1328,35 @@ int main(int argc, char** argv) {
     };
     const double raw_me = measure_max_e(mesh.verts, mesh.tris);
 
-    // 1. Garland-Heckbert QEM simplify in BP3D space before TPS warp
-    simplify_qem(mesh, target_tris);
+    // 1. Subdivide coarse 2376-tri BP3D Gluteus maximus 1->4 before TPS/Taubin smooth (eliminates flat facets!)
+    if (contains(nl_fixed, "gluteus maximus") && mesh.tris.size() < 2800u) {
+      std::unordered_map<uint64_t, uint32_t> mid_cache;
+      mid_cache.reserve(mesh.tris.size() * 2u);
+      auto get_mid = [&](uint32_t a, uint32_t b) -> uint32_t {
+        const uint64_t ek = (static_cast<uint64_t>(std::min(a, b)) << 32u) | static_cast<uint64_t>(std::max(a, b));
+        auto it = mid_cache.find(ek);
+        if (it != mid_cache.end()) return it->second;
+        const uint32_t idx = static_cast<uint32_t>(mesh.verts.size());
+        mesh.verts.push_back((mesh.verts[a] + mesh.verts[b]) * 0.5);
+        mid_cache.emplace(ek, idx);
+        return idx;
+      };
+      std::vector<std::array<uint32_t, 3>> sub_tris;
+      sub_tris.reserve(mesh.tris.size() * 4u);
+      for (const auto& t : mesh.tris) {
+        const uint32_t m01 = get_mid(t[0], t[1]);
+        const uint32_t m12 = get_mid(t[1], t[2]);
+        const uint32_t m20 = get_mid(t[2], t[0]);
+        sub_tris.push_back({t[0], m01, m20});
+        sub_tris.push_back({m01, t[1], m12});
+        sub_tris.push_back({m20, m12, t[2]});
+        sub_tris.push_back({m01, m12, m20});
+      }
+      mesh.tris = std::move(sub_tris);
+    } else {
+      // Garland-Heckbert QEM simplify in BP3D space before TPS warp
+      simplify_qem(mesh, target_tris);
+    }
     if (mesh.verts.size() < 4u || mesh.tris.size() < 2u) { ++skipped; continue; }
     const double qem_me = measure_max_e(mesh.verts, mesh.tris);
 
@@ -1395,10 +1424,10 @@ int main(int argc, char** argv) {
         contains(nl_fixed, "rectus femoris") || contains(nl_fixed, "vastus lateralis") ||
         contains(nl_fixed, "iliotibial") || contains(nl_fixed, "serratus anterior");
     const int taubin_passes =
-        (contains(nl_fixed, "serratus anterior") || contains(nl_fixed, "external oblique")) ? 4
-        : (contains(nl_fixed, "pectoralis major") || is_prox_hip_frame) ? 3
-        : (contains(nl_fixed, "gluteus maximus") || contains(nl_fixed, "trapezius") ||
-           contains(nl_fixed, "of left hand") || contains(nl_fixed, "of right hand")) ? 2 : 1;
+        contains(nl_fixed, "gluteus maximus") ? 7
+        : (contains(nl_fixed, "serratus anterior") || contains(nl_fixed, "external oblique")) ? 4
+        : (contains(nl_fixed, "pectoralis major") || contains(nl_fixed, "trapezius") || is_prox_hip_frame) ? 3
+        : (contains(nl_fixed, "of left hand") || contains(nl_fixed, "of right hand")) ? 2 : 1;
     for (int tp = 0; tp < taubin_passes; ++tp) {
       taubin_smooth(pf);
       taubin_smooth(pm);
@@ -1455,23 +1484,17 @@ int main(int argc, char** argv) {
         contains(nl_fixed, "puborectalis") || contains(nl_fixed, "pubococcygeus") ||
         contains(nl_fixed, "superficial perineal");
     auto linea_semi_x = [](double y) -> double {
-      const double t = std::clamp((y - 0.90) / 0.34, 0.0, 1.0);
-      return 0.036 + 0.038 * t;
+      const double t = std::clamp((y - 0.86) / 0.38, 0.0, 1.0);
+      return 0.052 + 0.030 * t;
     };
     if (is_ext_oblique) {
       auto tuck_rectus_window = [&](std::vector<D3>& pts) {
-        const auto ne = compute_vertex_normals(pts, mesh.tris);
         for (size_t i = 0; i < nv; ++i) {
-          if (pts[i].z > 0.022) {
+          if (pts[i].z > 0.015) {
             const double xs = linea_semi_x(pts[i].y);
-            const double rw = smoothstep01_d(xs + 0.008, xs - 0.012, std::fabs(pts[i].x));
-            const double zw = smoothstep01_d(0.022, 0.052, pts[i].z);
-            pts[i].z -= 0.0138 * rw * zw;
-          }
-          // Smoothly feather sharp superior-lateral costal teeth interdigitating with Serratus anterior!
-          if (pts[i].y > 1.13 && std::fabs(pts[i].x) > 0.105) {
-            const double fw = smoothstep01_d(1.13, 1.24, pts[i].y) * smoothstep01_d(0.105, 0.145, std::fabs(pts[i].x));
-            pts[i] = pts[i] - ne[i] * (0.0048 * fw);
+            const double rw = smoothstep01_d(xs + 0.010, xs - 0.016, std::fabs(pts[i].x));
+            const double zw = smoothstep01_d(0.015, 0.045, pts[i].z);
+            pts[i].z -= 0.0260 * rw * zw;
           }
         }
       };
@@ -1479,21 +1502,32 @@ int main(int argc, char** argv) {
       tuck_rectus_window(pm);
       tuck_rectus_window(pa);
     }
+    if (contains(nl_fixed, "linea alba")) {
+      // Seat Linea alba flush inside the midline rectus furrow (ZERO floating vertical stick in front of pubis!)
+      auto seat_linea_alba = [&](std::vector<D3>& pts) {
+        for (size_t i = 0; i < nv; ++i) {
+          const double low_w = smoothstep01_d(1.18, 0.90, pts[i].y);
+          pts[i].z -= (0.0082 + 0.0032 * low_w);
+          pts[i].x *= 0.76;
+        }
+      };
+      seat_linea_alba(pf);
+      seat_linea_alba(pm);
+      seat_linea_alba(pa);
+    }
     if (is_pec_major) {
-      // Smoothly bevel sternal origin edge flush onto sternum AND align jagged medial X-silhouette along clean sternal curve!
+      // Straighten MRI-voxel staircase along ENTIRE medial sternal origin & keep cleanly proud (+2.4 mm) of sternum cortex!
       auto smooth_sternal_pec = [&](std::vector<D3>& pts) {
         for (size_t i = 0; i < nv; ++i) {
           const double ax = std::fabs(pts[i].x);
-          if (pts[i].z > 0.058 && ax < 0.036) {
-            const double sw = smoothstep01_d(0.036, 0.012, ax);
-            pts[i].z -= 0.0028 * sw;
-            // Clean anatomical sternal margin curve (eliminates voxel sawtooth notches flanking sternum!)
+          if (pts[i].z > 0.015 && ax < 0.052) {
             const double sgn = (pts[i].x >= 0.0) ? 1.0 : -1.0;
-            const double y_curve = 0.0155 + 0.0165 * smoothstep01_d(1.31, 1.18, pts[i].y);
+            const double y_curve = 0.0195 + 0.0165 * smoothstep01_d(1.32, 1.18, pts[i].y);
             if (ax < y_curve + 0.014) {
-              const double ew = smoothstep01_d(y_curve + 0.014, y_curve - 0.002, ax);
+              const double ew = smoothstep01_d(y_curve + 0.014, y_curve - 0.004, ax);
               const double target_x = std::max(ax, y_curve);
-              pts[i].x = sgn * (ax + (target_x - ax) * (0.78 * ew));
+              pts[i].x = sgn * (ax + (target_x - ax) * (0.98 * ew));
+              pts[i].z += 0.0024 * ew;
             }
           }
         }
@@ -1501,15 +1535,20 @@ int main(int argc, char** argv) {
       smooth_sternal_pec(pf);
       smooth_sternal_pec(pm);
       smooth_sternal_pec(pa);
+      for (int p = 0; p < 3; ++p) {
+        taubin_smooth(pf);
+        taubin_smooth(pm);
+        taubin_smooth(pa);
+      }
     }
     if (contains(nl_fixed, "trapezius")) {
       // Drape Trapezius smoothly & symmetrically over C7-T4 spinous processes (clean diamond speculum!)
       auto smooth_trap_diamond = [&](std::vector<D3>& pts) {
         for (size_t i = 0; i < nv; ++i) {
-          if (pts[i].y >= 1.30 && pts[i].y <= 1.44 && std::fabs(pts[i].x) < 0.052 && pts[i].z < -0.120) {
-            const double yw = smoothstep01_d(1.30, 1.34, pts[i].y) * smoothstep01_d(1.44, 1.40, pts[i].y);
-            const double xw = smoothstep01_d(0.052, 0.025, std::fabs(pts[i].x));
-            pts[i].z -= 0.0028 * yw * xw;
+          if (pts[i].y >= 1.28 && pts[i].y <= 1.46 && std::fabs(pts[i].x) < 0.056 && pts[i].z < -0.115) {
+            const double yw = smoothstep01_d(1.28, 1.33, pts[i].y) * smoothstep01_d(1.46, 1.40, pts[i].y);
+            const double xw = smoothstep01_d(0.056, 0.022, std::fabs(pts[i].x));
+            pts[i].z -= 0.0032 * yw * xw;
           }
         }
       };
@@ -1518,14 +1557,14 @@ int main(int argc, char** argv) {
       smooth_trap_diamond(pa);
     }
     if (is_glut_max) {
-      // Gently feather Gluteus maximus anterior-lateral margin into Iliotibial tract (eliminates abrupt hip cliff!)
+      // Gently feather Gluteus maximus anterior-lateral margin over wide smooth band (ZERO abrupt diagonal step crease!)
       auto feather_glute_edge = [&](std::vector<D3>& pts) {
         const auto ng = compute_vertex_normals(pts, mesh.tris);
         for (size_t i = 0; i < nv; ++i) {
-          const double lat_w = smoothstep01_d(0.112, 0.148, std::fabs(pts[i].x)) *
-                               smoothstep01_d(-0.088, -0.025, pts[i].z);
+          const double lat_w = smoothstep01_d(0.095, 0.155, std::fabs(pts[i].x)) *
+                               smoothstep01_d(-0.095, -0.020, pts[i].z);
           if (lat_w > 0.01) {
-            pts[i] = pts[i] - ng[i] * (0.0038 * lat_w);
+            pts[i] = pts[i] - ng[i] * (0.0016 * lat_w);
           }
         }
       };
@@ -1570,21 +1609,6 @@ int main(int argc, char** argv) {
       tuck_vl_under_itb(pm);
       tuck_vl_under_itb(pa);
     }
-    if (contains(nl_fixed, "serratus anterior")) {
-      // Smoothly feather lower costal Serratus anterior slips (-2.2 mm) where they interdigitate with External oblique
-      auto feather_serratus = [&](std::vector<D3>& pts) {
-        const auto ns = compute_vertex_normals(pts, mesh.tris);
-        for (size_t i = 0; i < nv; ++i) {
-          if (pts[i].y < 1.28 && pts[i].z > -0.045) {
-            const double fw = smoothstep01_d(1.28, 1.14, pts[i].y) * smoothstep01_d(-0.045, 0.025, pts[i].z);
-            pts[i] = pts[i] - ns[i] * (0.0024 * fw);
-          }
-        }
-      };
-      feather_serratus(pf);
-      feather_serratus(pm);
-      feather_serratus(pa);
-    }
     if (is_deep_t2_back) {
       // Keep deep upper-back/neck tendons cleanly anterior (+6.5 mm Z) beneath superficial Trapezius C7-T4 speculum
       // (eliminates asymmetric protruding grey tendon pebbles flanking the dorsal thoracic midline!)
@@ -1619,19 +1643,22 @@ int main(int argc, char** argv) {
       fuse_anorectal_sling(pa);
     }
 
+    const bool is_thoracic_drape = is_pec_major || is_ext_oblique || contains(nl_fixed, "serratus anterior");
     auto apply_cortical_clearance = [&](std::vector<D3>& pts, const SkelHash& shash) {
       std::vector<D3> push(nv, {0, 0, 0});
       for (size_t i = 0; i < nv; ++i) {
         const double u = std::clamp((dot3(pts[i] - ctr_f, pca) - u_min) / u_span, 0.0, 1.0);
-        const double belly_w = std::pow(std::sin(kPi * u), 1.15);
+        const double belly_w = is_thoracic_drape
+                                   ? std::max(0.65, std::pow(std::sin(kPi * u), 0.85))
+                                   : std::pow(std::sin(kPi * u), 1.15);
         if (belly_w < 0.15) continue;
         SkelVertex sv{};
         double d = 0.0;
-        if (shash.nearest(pts[i], 0.014, sv, d)) {
+        if (shash.nearest(pts[i], 0.015, sv, d)) {
           const double sd = dot3(pts[i] - sv.pos, sv.norm);
-          const double min_c = 0.0012;
-          if (sd < min_c && sd > -0.010) {
-            const double mag = std::min(0.008, (min_c - sd) * belly_w);
+          const double min_c = is_thoracic_drape ? 0.0036 : 0.0012;
+          if (sd < min_c && sd > -0.012) {
+            const double mag = std::min(0.009, (min_c - sd) * belly_w);
             push[i] = sv.norm * mag;
           }
         }
