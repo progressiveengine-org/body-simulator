@@ -1888,11 +1888,19 @@ void apply_drivesim_hand_articulation_to_skeleton(
     }
 
     // 3. Articulate distal flexor/extensor finger tendons & hand intrinsics in `Muscles_UpperLimb`
-    //    so hand muscles curl cleanly WITH the posed digits around steering wheels, levers, and gear knobs!
+    //    so all 10 articulated digital extensor hoods & palmar flexor tendon sheaths curl flush
+    //    around steering wheels, levers, and gear knobs with ZERO stretched cobwebs!
     if (mus_arm && mus_arm->vertex_joint_id.size() == mus_arm->positions.size() / 3u) {
       const size_t mnv = mus_arm->positions.size() / 3u;
       const bool has_n = (mus_arm->normals.size() == mnv * 3u);
       const V3 dist_dir = hy * -1.0f;
+      auto pt_seg_dist = [](const V3& p, const V3& a, const V3& b) -> float {
+        const V3 ab = b - a;
+        const float l2 = dot3(ab, ab);
+        if (l2 < 1e-10f) return len3(p - a);
+        const float t = std::clamp(dot3(p - a, ab) / l2, 0.0f, 1.0f);
+        return len3(p - (a + ab * t));
+      };
       for (size_t i = 0; i < mnv; ++i) {
         if (mus_arm->vertex_joint_id[i] != j_wr &&
             !(mus_arm->vertex_joint_id_b.size() == mnv && mus_arm->vertex_joint_id_b[i] == j_wr && mus_arm->vertex_joint_w_a[i] < 0.5f)) {
@@ -1901,43 +1909,70 @@ void apply_drivesim_hand_articulation_to_skeleton(
         V3 p{mus_arm->positions[i * 3u], mus_arm->positions[i * 3u + 1u], mus_arm->positions[i * 3u + 2u]};
         V3 n = has_n ? V3{mus_arm->normals[i * 3u], mus_arm->normals[i * 3u + 1u], mus_arm->normals[i * 3u + 2u]} : V3{0, 1, 0};
 
-        // Check thumb ray vs fingers 2..5 rays in pre-curl hand frame (generous lateral catch so splayed pinky/index tips curl too!)
+        // Match vertex to nearest pre-curl digit ray (Thumb CMC->TMCP->IP vs Fingers 2..5 MCP->PIP->DIP)
         int best_f = -1;
-        float best_lat = 0.036f;
+        float best_d = 0.022f;
         for (int f = 0; f < 4; ++f) {
           if (!frec[static_cast<size_t>(f)].valid) continue;
           const auto& fr = frec[static_cast<size_t>(f)];
           const float s_d = dot3(p - fr.p_mcp0, dist_dir);
-          if (s_d < -0.004f) continue;
-          const V3 lat_v = (p - fr.p_mcp0) - dist_dir * s_d;
-          const float ld = len3(lat_v);
-          if (ld < best_lat) { best_lat = ld; best_f = f; }
+          if (s_d < -0.005f) continue;
+          const V3 p_tip_est = fr.p_dip0 + norm3(fr.p_dip0 - fr.p_pip0) * 0.024f;
+          const float d_ray = std::min({pt_seg_dist(p, fr.p_mcp0, fr.p_pip0),
+                                        pt_seg_dist(p, fr.p_pip0, fr.p_dip0),
+                                        pt_seg_dist(p, fr.p_dip0, p_tip_est)});
+          if (d_ray < best_d) { best_d = d_ray; best_f = f; }
         }
         bool is_thumb_v = false;
         if (trec.valid) {
           const V3 t_ax = norm3(trec.p_tmcp0 - trec.p_cmc);
           const float st = dot3(p - trec.p_cmc, t_ax);
-          if (st > 0.008f) {
-            const float lt = len3((p - trec.p_cmc) - t_ax * st);
-            if (lt < best_lat && lt < 0.020f) is_thumb_v = true;
+          if (st > 0.005f) {
+            const V3 t_tip_est = trec.p_tip0 + norm3(trec.p_tip0 - trec.p_tmcp0) * 0.028f;
+            const float d_th = std::min({pt_seg_dist(p, trec.p_cmc, trec.p_tmcp0),
+                                         pt_seg_dist(p, trec.p_tmcp0, trec.p_tip0),
+                                         pt_seg_dist(p, trec.p_tip0, t_tip_est)});
+            if (d_th < best_d && d_th < 0.018f) is_thumb_v = true;
           }
         }
         if (is_thumb_v) {
-          const float st_m = dot3(p - trec.p_tmcp0, norm3(trec.p_tip0 - trec.p_tmcp0));
-          const float st_i = dot3(p - trec.p_tip0, norm3(trec.p_tip0 - trec.p_tmcp0));
-          p = rotate_pt_axis(p, trec.p_cmc, trec.ax_abd, trec.abd_r);
-          p = rotate_pt_axis(p, trec.p_cmc, trec.ax_opp, trec.opp_r);
-          if (st_m > 0.0f) p = rotate_pt_axis(p, trec.p_tmcp_cur, trec.ax_tmcp, trec.tmcp_r);
-          if (st_i > 0.0f) p = rotate_pt_axis(p, trec.p_tip_cur, trec.ax_tip, trec.tip_r);
+          const V3 t_ax1 = norm3(trec.p_tmcp0 - trec.p_cmc);
+          const V3 t_ax2 = norm3(trec.p_tip0 - trec.p_tmcp0);
+          const float w_cmc  = std::clamp((dot3(p - trec.p_cmc,   t_ax1) - 0.005f) / 0.014f, 0.0f, 1.0f);
+          const float w_tmcp = std::clamp((dot3(p - trec.p_tmcp0, t_ax2) + 0.003f) / 0.009f, 0.0f, 1.0f);
+          const float w_tip  = std::clamp((dot3(p - trec.p_tip0,  t_ax2) + 0.002f) / 0.007f, 0.0f, 1.0f);
+          p = rotate_pt_axis(p, trec.p_cmc, trec.ax_abd, trec.abd_r * w_cmc);
+          n = rotate_vec_axis(n, trec.ax_abd, trec.abd_r * w_cmc);
+          p = rotate_pt_axis(p, trec.p_cmc, trec.ax_opp, trec.opp_r * w_cmc);
+          n = rotate_vec_axis(n, trec.ax_opp, trec.opp_r * w_cmc);
+          if (w_tmcp > 0.0f) {
+            p = rotate_pt_axis(p, trec.p_tmcp_cur, trec.ax_tmcp, trec.tmcp_r * w_tmcp);
+            n = rotate_vec_axis(n, trec.ax_tmcp, trec.tmcp_r * w_tmcp);
+          }
+          if (w_tip > 0.0f) {
+            p = rotate_pt_axis(p, trec.p_tip_cur, trec.ax_tip, trec.tip_r * w_tip);
+            n = rotate_vec_axis(n, trec.ax_tip, trec.tip_r * w_tip);
+          }
           mus_arm->positions[i * 3u] = p.x; mus_arm->positions[i * 3u + 1u] = p.y; mus_arm->positions[i * 3u + 2u] = p.z;
+          if (has_n) {
+            n = norm3(n);
+            mus_arm->normals[i * 3u] = n.x; mus_arm->normals[i * 3u + 1u] = n.y; mus_arm->normals[i * 3u + 2u] = n.z;
+          }
         } else if (best_f >= 0) {
           const auto& fr = frec[static_cast<size_t>(best_f)];
           const float s_mcp = dot3(p - fr.p_mcp0, dist_dir);
           const float s_pip = dot3(p - fr.p_pip0, dist_dir);
           const float s_dip = dot3(p - fr.p_dip0, dist_dir);
-          const float w_mcp = std::clamp((s_mcp + 0.004f) / 0.012f, 0.0f, 1.0f);
-          const float w_pip = std::clamp((s_pip + 0.003f) / 0.010f, 0.0f, 1.0f);
-          const float w_dip = std::clamp((s_dip + 0.002f) / 0.008f, 0.0f, 1.0f);
+          const bool is_tendon_sheath = (mus_arm->vertex_material.size() == mnv && mus_arm->vertex_material[i] >= 78u);
+          auto sstep = [](float x) {
+            const float t = std::clamp(x, 0.0f, 1.0f);
+            return t * t * (3.0f - 2.0f * t);
+          };
+          // Crisp tendon hoods/sheaths track exact phalanx flexion; fleshy interosseous/lumbrical bellies
+          // ramp smoothly past the MCP knuckle (zero jagged fold spikes across adjacent metacarpals!).
+          const float w_mcp = is_tendon_sheath ? sstep((s_mcp + 0.003f) / 0.010f) : sstep(s_mcp / 0.018f);
+          const float w_pip = is_tendon_sheath ? sstep((s_pip + 0.003f) / 0.008f) : sstep((s_pip - 0.002f) / 0.014f);
+          const float w_dip = is_tendon_sheath ? sstep((s_dip + 0.002f) / 0.006f) : sstep((s_dip - 0.002f) / 0.012f);
           if (std::fabs(fr.splay_r) > 1e-4f) {
             p = rotate_pt_axis(p, fr.p_mcp0, fr.splay_ax, fr.splay_r * w_mcp);
           }

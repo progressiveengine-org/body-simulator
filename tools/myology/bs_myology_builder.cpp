@@ -747,7 +747,7 @@ bool should_exclude_structure(const std::string& name_lower) {
       "uvular", "veli palatini", "pharyngeal constrictor", "palatopharyngeus",
       "salpingopharyngeus", "stylopharyngeus", "crico-arytenoid", "arytenoid",
       "thyro-arytenoid", "vocalis", "cricothyroid", "aryepiglotticus",
-      "genioglossus", "hyoglossus", "external anal sphincter",
+      "genioglossus", "hyoglossus", "external anal sphincter", "superficial perineal muscle",
       "interosseous membrane", "long plantar ligament", "check ligament",
       "artery", "vein", "nerve", "plexus", "ligament",
   };
@@ -852,39 +852,55 @@ void classify_muscle(const std::string& name_lower, int8_t side, uint8_t& out_re
   }
 
   // 2. Anatomical triangle budget (elevated on bending hero joints to prevent squat/shoulder triangular kinks!)
-  const bool is_hero =
+  const bool is_hero_hi =
       contains(name_lower, "pectoralis major") || contains(name_lower, "deltoid") ||
       contains(name_lower, "trapezius") || contains(name_lower, "gluteus maximus") ||
+      contains(name_lower, "vastus lateralis") || contains(name_lower, "iliotibial") ||
+      contains(name_lower, "external oblique") || contains(name_lower, "serratus anterior") ||
+      contains(name_lower, "adductor magnus") || contains(name_lower, "gracilis");
+
+  const bool is_hero =
+      is_hero_hi ||
       contains(name_lower, "gluteus medius") || contains(name_lower, "rectus femoris") ||
-      contains(name_lower, "vastus lateralis") || contains(name_lower, "vastus medialis") ||
-      contains(name_lower, "vastus intermedius") || contains(name_lower, "biceps brachii") ||
-      contains(name_lower, "triceps brachii") || contains(name_lower, "gastrocnemius") ||
-      contains(name_lower, "soleus") || contains(name_lower, "external oblique") ||
-      contains(name_lower, "iliotibial") || contains(name_lower, "sternocleidomastoid") ||
-      contains(name_lower, "platysma") || contains(name_lower, "serratus anterior") ||
+      contains(name_lower, "vastus medialis") || contains(name_lower, "vastus intermedius") ||
+      contains(name_lower, "biceps brachii") || contains(name_lower, "triceps brachii") ||
+      contains(name_lower, "gastrocnemius") || contains(name_lower, "soleus") ||
+      contains(name_lower, "sternocleidomastoid") || contains(name_lower, "platysma") ||
       contains(name_lower, "infraspinatus") || contains(name_lower, "biceps femoris") ||
       contains(name_lower, "semitendinosus") || contains(name_lower, "semimembranosus") ||
-      contains(name_lower, "sartorius") || contains(name_lower, "gracilis") ||
-      contains(name_lower, "tibialis anterior") || contains(name_lower, "brachioradialis") ||
-      contains(name_lower, "adductor magnus") || contains(name_lower, "calcaneal tendon") ||
+      contains(name_lower, "sartorius") || contains(name_lower, "tibialis anterior") ||
+      contains(name_lower, "brachioradialis") || contains(name_lower, "calcaneal tendon") ||
       contains(name_lower, "tensor fasciae") || contains(name_lower, "brachialis") ||
       contains(name_lower, "teres major");
 
+  const bool is_mid_hi =
+      contains(name_lower, "adductor longus") || contains(name_lower, "adductor brevis") ||
+      contains(name_lower, "adductor minimus") || contains(name_lower, "obturator") ||
+      contains(name_lower, "pectineus") || contains(name_lower, "iliacus") ||
+      contains(name_lower, "psoas") || contains(name_lower, "piriformis") ||
+      contains(name_lower, "extensor digitorum") || contains(name_lower, "flexor digitorum") ||
+      contains(name_lower, "extensor pollicis longus") || contains(name_lower, "flexor pollicis longus");
+
+  const bool is_hand_intrinsic =
+      contains(name_lower, "of left hand") || contains(name_lower, "of right hand") ||
+      contains(name_lower, "pollicis brevis") || contains(name_lower, "opponens") ||
+      contains(name_lower, "adductor pollicis");
+
   const bool is_small =
-      contains(name_lower, "lumbrical") || contains(name_lower, "interosse") ||
       contains(name_lower, "rotator") || contains(name_lower, "intertransversar") ||
       contains(name_lower, "interspinal") || contains(name_lower, "levatores costarum") ||
       contains(name_lower, "of left foot") || contains(name_lower, "of right foot") ||
-      contains(name_lower, "of left hand") || contains(name_lower, "of right hand") ||
       contains(name_lower, "hallucis brevis") || contains(name_lower, "digitorum brevis") ||
-      contains(name_lower, "pollicis brevis") || contains(name_lower, "opponens") ||
       contains(name_lower, "suboccipital") || contains(name_lower, "obliquus capitis") ||
       contains(name_lower, "rectus capitis");
 
-  if (is_hero) out_target_tris = 1120u;
-  else if (is_pelvic_floor) out_target_tris = (contains(name_lower, "perineal") || contains(name_lower, "tendinous arch")) ? 220u : 360u;
-  else if (is_small) out_target_tris = 140u;
-  else out_target_tris = 360u;
+  if (is_hero_hi) out_target_tris = 1480u;
+  else if (is_hero) out_target_tris = 1120u;
+  else if (is_mid_hi) out_target_tris = 820u;
+  else if (is_hand_intrinsic) out_target_tris = (contains(name_lower, "set of")) ? 520u : 320u;
+  else if (is_pelvic_floor) out_target_tris = (contains(name_lower, "perineal") || contains(name_lower, "tendinous arch")) ? 320u : 460u;
+  else if (is_small) out_target_tris = 160u;
+  else out_target_tris = 380u;
 }
 
 // Principal component axis (power iteration on covariance matrix)
@@ -985,6 +1001,8 @@ int main(int argc, char** argv) {
   auto sk_m25 = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, gm25, dm25, true, 0.0f);
   auto sk_f85 = ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, gf85, df85, true, 0.0f);
   const auto rig_f23 = bs::anatomy::extract_ct_skeleton_rig(sk_f23);
+  const auto rig_m25 = bs::anatomy::extract_ct_skeleton_rig(sk_m25);
+  const auto rig_f85 = bs::anatomy::extract_ct_skeleton_rig(sk_f85);
   bs::anatomy::assign_skeleton_joint_ids(sk_f23, rig_f23);
 
   auto index_skel_pts = [](const bs::anatomy::ProceduralSkeleton& sk) {
@@ -1367,10 +1385,19 @@ int main(int argc, char** argv) {
         pts = std::move(nxt);
       }
     };
-    // Multi-pass Taubin smoothing on broad superficial hero sheets to eliminate QEM sawtooth borders
-    // (Pectoralis sternal edge, External oblique rib digitations, Gluteus maximus lateral edge)!
-    const int taubin_passes = (contains(nl_fixed, "pectoralis major") || contains(nl_fixed, "external oblique")) ? 3
-                            : (contains(nl_fixed, "gluteus maximus") || contains(nl_fixed, "trapezius")) ? 2 : 1;
+    // Multi-pass Taubin smoothing on broad superficial hero sheets & proximal hip/pelvic-outlet muscles
+    // to eliminate QEM sawtooth borders, blocky lithotomy adductor slabs, and lateral rib/ITB spikes!
+    const bool is_prox_hip_frame =
+        contains(nl_fixed, "adductor") || contains(nl_fixed, "obturator") ||
+        contains(nl_fixed, "gracilis") || contains(nl_fixed, "pectineus") ||
+        contains(nl_fixed, "iliacus") || contains(nl_fixed, "psoas") ||
+        contains(nl_fixed, "rectus femoris") || contains(nl_fixed, "vastus lateralis") ||
+        contains(nl_fixed, "iliotibial") || contains(nl_fixed, "serratus anterior");
+    const int taubin_passes =
+        (contains(nl_fixed, "serratus anterior") || contains(nl_fixed, "external oblique")) ? 4
+        : (contains(nl_fixed, "pectoralis major") || is_prox_hip_frame) ? 3
+        : (contains(nl_fixed, "gluteus maximus") || contains(nl_fixed, "trapezius") ||
+           contains(nl_fixed, "of left hand") || contains(nl_fixed, "of right hand")) ? 2 : 1;
     for (int tp = 0; tp < taubin_passes; ++tp) {
       taubin_smooth(pf);
       taubin_smooth(pm);
@@ -1505,6 +1532,58 @@ int main(int argc, char** argv) {
       feather_glute_edge(pm);
       feather_glute_edge(pa);
     }
+    if (contains(nl_fixed, "iliotibial")) {
+      // Lift Iliotibial tract cleanly (+2.6 mm superficial/lateral) along mid-thigh so Vastus Lateralis
+      // never pokes red nubs through the white aponeurotic band in Standing, Squat, or Bridge poses!
+      auto lift_itb = [&](std::vector<D3>& pts) {
+        const auto ni = compute_vertex_normals(pts, mesh.tris);
+        for (size_t i = 0; i < nv; ++i) {
+          const double u = std::clamp((dot3(pts[i] - ctr_f, pca) - u_min) / u_span, 0.0, 1.0);
+          const double w = std::pow(std::sin(kPi * u), 0.75);
+          const double lat_out = (pts[i].x >= 0.0) ? 1.0 : -1.0;
+          if (ni[i].x * lat_out > 0.15) {
+            pts[i] = pts[i] + ni[i] * (0.0026 * w);
+          }
+        }
+      };
+      lift_itb(pf);
+      lift_itb(pm);
+      lift_itb(pa);
+    }
+    if (contains(nl_fixed, "vastus lateralis")) {
+      // Gently seat the superficial-lateral Vastus Lateralis ridge (-2.0 mm medial) directly beneath the
+      // Iliotibial band so the aponeurosis glides smoothly across the lateral thigh without piercing!
+      auto tuck_vl_under_itb = [&](std::vector<D3>& pts) {
+        const auto nv_l = compute_vertex_normals(pts, mesh.tris);
+        for (size_t i = 0; i < nv; ++i) {
+          const double lat_out = (pts[i].x >= 0.0) ? 1.0 : -1.0;
+          if (nv_l[i].x * lat_out > 0.45 && pts[i].y > 0.46 && pts[i].y < 0.86 &&
+              pts[i].z > -0.048 && pts[i].z < 0.048) {
+            const double yw = smoothstep01_d(0.46, 0.54, pts[i].y) * smoothstep01_d(0.86, 0.78, pts[i].y);
+            const double zw = 1.0 - smoothstep01_d(0.015, 0.048, std::fabs(pts[i].z));
+            pts[i] = pts[i] - nv_l[i] * (0.0022 * yw * zw);
+          }
+        }
+      };
+      tuck_vl_under_itb(pf);
+      tuck_vl_under_itb(pm);
+      tuck_vl_under_itb(pa);
+    }
+    if (contains(nl_fixed, "serratus anterior")) {
+      // Smoothly feather lower costal Serratus anterior slips (-2.2 mm) where they interdigitate with External oblique
+      auto feather_serratus = [&](std::vector<D3>& pts) {
+        const auto ns = compute_vertex_normals(pts, mesh.tris);
+        for (size_t i = 0; i < nv; ++i) {
+          if (pts[i].y < 1.28 && pts[i].z > -0.045) {
+            const double fw = smoothstep01_d(1.28, 1.14, pts[i].y) * smoothstep01_d(-0.045, 0.025, pts[i].z);
+            pts[i] = pts[i] - ns[i] * (0.0024 * fw);
+          }
+        }
+      };
+      feather_serratus(pf);
+      feather_serratus(pm);
+      feather_serratus(pa);
+    }
     if (is_deep_t2_back) {
       // Keep deep upper-back/neck tendons cleanly anterior (+6.5 mm Z) beneath superficial Trapezius C7-T4 speculum
       // (eliminates asymmetric protruding grey tendon pebbles flanking the dorsal thoracic midline!)
@@ -1610,7 +1689,40 @@ int main(int argc, char** argv) {
       jmask = bit(0) | bit(1) | bit(2) | bit(3) | bit(6) | bit(7) | bit(8) | bit(9);
     }
 
-    // Periosteal Tendon Enthesis Pinning (eliminates floating elbow/finger/knee/subscapularis tendon tips!):
+    // Periosteal Tendon Enthesis Pinning + Smooth Extrinsic Digital-Tendon MCP Compression:
+    // Prevents coarse BP3D forearm tendons from stretching giant cobweb triangles across flexed knuckles
+    // (our high-res articulated per-phalanx Digital Extensor Hoods & Flexor Tendon Sheaths take over cleanly at MCP!).
+    const bool is_extrinsic_finger_muscle = (region_id == 2u) && (
+        contains(nl_fixed, "digitorum superficialis") || contains(nl_fixed, "digitorum profundus") ||
+        contains(nl_fixed, "extensor digitorum") || contains(nl_fixed, "extensor digiti minimi") ||
+        contains(nl_fixed, "extensor indicis") || contains(nl_fixed, "extensor pollicis longus") ||
+        contains(nl_fixed, "flexor pollicis longus"));
+    if (is_extrinsic_finger_muscle) {
+      auto compress_past_mcp = [&](std::vector<D3>& pts, const bs::anatomy::SkeletonRig& rig_ref, const SkelHash& shash) {
+        const double y_wrist = static_cast<double>(rig_ref.joints[(side >= 0) ? 12u : 13u].pivot[1]);
+        const double y_cut = contains(nl_fixed, "pollicis") ? (y_wrist - 0.036) : (y_wrist - 0.064);
+        for (size_t i = 0; i < nv; ++i) {
+          if (pts[i].y < y_cut) {
+            const double dy = y_cut - pts[i].y;
+            pts[i].y = y_cut - 0.007 * std::tanh(dy / 0.016);
+            SkelVertex sv{};
+            double db = 0.0;
+            // Strict <= 12 mm local bone snap so ulnar finger tendons NEVER jump 50 mm across the palm onto the thumb!
+            if (shash.nearest(pts[i], 0.014, sv, db, side, jmask)) {
+              const D3 delta = (sv.pos + sv.norm * 0.0008) - pts[i];
+              const double dl = len3(delta);
+              if (dl > 1e-6) {
+                pts[i] = pts[i] + delta * (std::min(0.008, dl * 0.70) / dl);
+              }
+            }
+          }
+        }
+      };
+      compress_past_mcp(pf, rig_f23, hash_f23);
+      compress_past_mcp(pm, rig_m25, hash_m25);
+      compress_past_mcp(pa, rig_f85, hash_f85);
+    }
+
     if ((region_id == 2u || region_id == 3u || region_id == 4u || (region_id == 1u && nv < 48u)) && !is_aponeurosis && !is_pelvic_floor_m) {
       const bool is_subscap = contains(nl_fixed, "subscapularis");
       auto pin_enthesis_tips = [&](std::vector<D3>& pts, const SkelHash& shash) {
@@ -1741,8 +1853,12 @@ int main(int argc, char** argv) {
     const bool is_broad_sheet = contains(nl_fixed, "pectoralis major") || contains(nl_fixed, "trapezius") ||
                                 contains(nl_fixed, "external oblique") || contains(nl_fixed, "platysma") ||
                                 contains(nl_fixed, "deltoid") || contains(nl_fixed, "gluteus") ||
-                                contains(nl_fixed, "diaphragm") || is_pelvic_floor_m;
-    const double mtj_end = is_broad_sheet ? 0.08 : 0.13;
+                                contains(nl_fixed, "diaphragm") || is_pelvic_floor_m ||
+                                contains(nl_fixed, "adductor") || contains(nl_fixed, "obturator") ||
+                                contains(nl_fixed, "pectineus") || contains(nl_fixed, "gracilis");
+    const double mtj_end = (contains(nl_fixed, "serratus anterior") || contains(nl_fixed, "external oblique"))
+                               ? 0.040
+                               : (is_broad_sheet ? 0.075 : 0.125);
     // Physiological Hill Constant-Volume Contraction Bulge (~9-12% radius delta = 3.0..8.2 mm max!):
     // Prevents over-inflated Michelin-man arms, Gluteus border cliffs & distal ankle bulbs at 100% flex!
     const double pcsa_est = std::max(0.5, (vol_m3 * 1e6) / std::max(2.0, u_span * 100.0));

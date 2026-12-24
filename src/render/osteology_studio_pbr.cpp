@@ -346,27 +346,33 @@ void main() {
     n = normalize(n + vec3(cos(vRestPos.x * 2100.0) * 0.012 * uRelief, 0.0, 0.0));
     rough = mix(0.34, 0.20, crease); sss = 0.78; coat = 0.48; coatRough = 0.13; sssTint = vec3(0.98, 0.22, 0.20);
   } else if (vMat > 42.5) {
-    // Phase 3.4 Fibrous Nordic Blue Iris + Central Pupil Aperture (`vAo` carries exact normalized radius [0..1]!)
+    // Anatomical Fibrous Nordic Blue Iris + Central Pupil Aperture (`vAo` carries exact normalized radius [0..1]!)
+    // Uses convex corneal normal `nGeo.xy` so radial iris fibers center cleanly on EACH eyeball in any pose!
     float rIris = clamp(vAo, 0.0, 1.0);
-    float ang = atan(vRestPos.y - 0.68, vRestPos.x);
-    float fibers = 0.5 + 0.5 * sin(ang * 38.0 + fbm3(vRestPos * 680.0) * 4.5);
-    float crypts = fbm3(vRestPos * 920.0);
-    vec3 stroma = mix(vec3(0.11, 0.30, 0.56), vec3(0.34, 0.62, 0.86), fibers * 0.58 + crypts * 0.42);
-    // Warm amber-hazel peripupillary collarette ring around pupil + deep sapphire outer limbal ring!
-    float collarette = smoothstep(0.30, 0.42, rIris) * (1.0 - smoothstep(0.42, 0.56, rIris));
-    stroma = mix(stroma, vec3(0.52, 0.56, 0.42), collarette * 0.42);
-    float limbal = smoothstep(0.82, 0.98, rIris);
-    stroma = mix(stroma, vec3(0.05, 0.11, 0.24), limbal * 0.78);
-    float pupilMask = 1.0 - smoothstep(0.30, 0.36, rIris);
-    baseCol = mix(stroma, vec3(0.012, 0.014, 0.018), pupilMask);
+    float ang = atan(nGeo.y, nGeo.x);
+    float radialA = 0.5 + 0.5 * sin(ang * 44.0 + fbm3(vRestPos * 740.0) * 4.8);
+    float radialB = 0.5 + 0.5 * sin(ang * 92.0 - rIris * 14.0 + noise3(vRestPos * 1150.0) * 3.2);
+    float crypts = smoothstep(0.24, 0.78, fbm3(vRestPos * 960.0));
+    vec3 deepBlue  = vec3(0.085, 0.24, 0.48);
+    vec3 skyBlue   = vec3(0.32, 0.62, 0.86);
+    vec3 stroma = mix(deepBlue, skyBlue, (radialA * 0.52 + radialB * 0.28 + crypts * 0.20) * (0.68 + 0.32 * (1.0 - rIris)));
+    // Warm golden-amber peripupillary collarette ring + dark peripheral limbal ring
+    float collarette = smoothstep(0.29, 0.41, rIris) * (1.0 - smoothstep(0.41, 0.56, rIris));
+    stroma = mix(stroma, vec3(0.56, 0.58, 0.40), collarette * 0.46);
+    float limbal = smoothstep(0.80, 0.98, rIris);
+    stroma = mix(stroma, vec3(0.038, 0.088, 0.195), limbal * 0.82);
+    float pupilMask = 1.0 - smoothstep(0.29, 0.34, rIris);
+    baseCol = mix(stroma, vec3(0.009, 0.011, 0.015), pupilMask);
     bakedAo = 1.0;  // Do not darken iris by radial coordinate stored in vAo!
-    rough = 0.05; sss = mix(0.24, 0.0, pupilMask); coat = 0.98; coatRough = 0.022; f0Scalar = 0.032;
+    rough = 0.04; sss = mix(0.26, 0.0, pupilMask); coat = 1.00; coatRough = 0.018; f0Scalar = 0.034;
     sssTint = vec3(0.28, 0.62, 0.92);
   } else if (vMat > 41.5) {
-    // Phase 3.4 Moist Glossy Sclera & Cornea (~35 HU): off-white globe with ultra-faint warm peripheral tint
+    // Moist Glossy Sclera & Corneal Tear Film (~35 HU): off-white globe with faint episcleral vascular warmth
     float m = fbm3(vRestPos * 420.0);
-    baseCol = mix(vec3(0.89, 0.86, 0.84), vec3(0.95, 0.94, 0.92), m);
-    rough = 0.07; sss = 0.54; coat = 0.96; coatRough = 0.028; f0Scalar = 0.030; sssTint = vec3(0.96, 0.64, 0.56);
+    float episcl = smoothstep(0.48, 0.86, 1.0 - abs(nGeo.z));
+    vec3 sclCol = mix(vec3(0.89, 0.87, 0.85), vec3(0.96, 0.95, 0.93), m);
+    baseCol = mix(sclCol, vec3(0.90, 0.78, 0.76), episcl * 0.22);
+    rough = 0.06; sss = 0.56; coat = 0.98; coatRough = 0.024; f0Scalar = 0.032; sssTint = vec3(0.96, 0.62, 0.54);
   } else if (vMat > 40.5) {
     // Phase 3.4 Multi-Layer Biological Human Skin SSS PBR (Velvety Natural Epidermis + Dermal SSS + Micro-Pores!)
     float macro = fbm3(vRestPos * 18.0);
@@ -804,11 +810,15 @@ void main() {
   float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
 
   vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
+  // Soft grazing biological tissue sheen (epimysial/collagen velvet rim rolloff under studio softboxes)
+  float isSoftTissue = step(35.5, vMat) * (1.0 - step(41.5, vMat));
+  vec3 sheenCol = mix(vec3(0.94, 0.82, 0.78), sssTint, 0.35) * pow(1.0 - ndv, 3.8) * (0.14 * isSoftTissue) *
+                  (keyIrr * (0.28 + 0.72 * shadow) * 0.38 + rimIrr * 0.42) * (0.50 + 0.50 * bakedAo);
   vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
   vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
   vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42;
 
-  vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec) * uExposure;
+  vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec + sheenCol) * uExposure;
   if (uDirectOut == 1) fragColor = vec4(agxToneMap(hdrCol), 1.0);
   else fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 1.0);
   vec3 nView = normalize(mat3(uView) * nGeoSafe);

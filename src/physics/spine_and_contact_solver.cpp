@@ -1033,13 +1033,61 @@ void apply_posed_kinematics_to_skeleton(
     }
   }
 
-  // Systemic post-pose muscle-vs-bone cortical clearance pass: prevents ribs, clavicles, scapula,
-  // and limb shafts from ever poking through deformed muscle bellies across ANY dynamic pose!
+  // Systemic post-pose muscle-vs-bone cortical clearance + same-facing ITB/fascia drape solver:
+  // prevents ribs, clavicles, scapula, limb shafts, or Vastus Lateralis from ever poking through
+  // deformed muscle bellies or overlying deep fasciae across ANY dynamic pose (squat, bridge, lithotomy)!
   bool has_muscles = false;
   for (const auto& part : skel.parts) {
     if (part.name.rfind("Muscles_", 0) == 0) { has_muscles = true; break; }
   }
   if (has_muscles) {
+    // 1. Chord-weighted soft-tissue crease fairing on flexed hip/thigh joints (inspired by
+    //    kinematic longitudinal crease fairing) to eliminate sharp flexion ridges before contact resolution!
+    const float max_hip_flex = std::max(std::fabs(e[14][0]), std::fabs(e[15][0]));
+    if (max_hip_flex > 10.0f) {
+      const float fair_w = std::clamp((max_hip_flex - 10.0f) / 70.0f, 0.0f, 1.0f) * 0.28f;
+      for (auto& part : skel.parts) {
+        if (part.name != "Muscles_HipThigh") continue;
+        const size_t nv = part.positions.size() / 3u;
+        if (nv == 0u || part.vertex_joint_id.size() != nv || part.vertex_joint_id_b.size() != nv) continue;
+        std::vector<std::vector<uint32_t>> adj(nv);
+        for (size_t t = 0; t + 2 < part.indices.size(); t += 3u) {
+          const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+          if (a < nv && b < nv && c < nv) {
+            adj[a].push_back(b); adj[a].push_back(c);
+            adj[b].push_back(a); adj[b].push_back(c);
+            adj[c].push_back(a); adj[c].push_back(b);
+          }
+        }
+        std::vector<float> next_pos = part.positions;
+        for (size_t i = 0; i < nv; ++i) {
+          const uint8_t ja = part.vertex_joint_id[i], jb = part.vertex_joint_id_b[i];
+          const float wa = part.vertex_joint_w_a[i];
+          const bool is_hip_crease = ((ja == 0u && (jb == 14u || jb == 15u)) || (jb == 0u && (ja == 14u || ja == 15u))) &&
+                                     (wa > 0.04f && wa < 0.96f);
+          if (!is_hip_crease || adj[i].empty()) continue;
+          const float env = 4.0f * wa * (1.0f - wa) * fair_w;
+          double sx = 0.0, sy = 0.0, sz = 0.0, sw = 0.0;
+          const double px = part.positions[i * 3u], py = part.positions[i * 3u + 1u], pz = part.positions[i * 3u + 2u];
+          for (uint32_t nb : adj[i]) {
+            const double dx = part.positions[nb * 3u] - px;
+            const double dy = part.positions[nb * 3u + 1u] - py;
+            const double dz = part.positions[nb * 3u + 2u] - pz;
+            const double w = 1.0 / (std::sqrt(dx * dx + dy * dy + dz * dz) + 0.004);
+            sx += part.positions[nb * 3u] * w;
+            sy += part.positions[nb * 3u + 1u] * w;
+            sz += part.positions[nb * 3u + 2u] * w;
+            sw += w;
+          }
+          if (sw > 1e-6) {
+            next_pos[i * 3u + 0u] = static_cast<float>(px + (sx / sw - px) * env);
+            next_pos[i * 3u + 1u] = static_cast<float>(py + (sy / sw - py) * env);
+            next_pos[i * 3u + 2u] = static_cast<float>(pz + (sz / sw - pz) * env);
+          }
+        }
+        part.positions = std::move(next_pos);
+      }
+    }
     (void)anatomy::resolve_muscle_bone_penetrations(skel, 1.4f, 3);
     (void)anatomy::resolve_muscle_muscle_contacts(skel, 0.4f, 2);
     (void)anatomy::resolve_muscle_bone_penetrations(skel, 1.2f, 1);

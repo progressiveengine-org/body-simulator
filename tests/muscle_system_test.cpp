@@ -252,34 +252,62 @@ int main() {
         }
       }
     }
-    const auto pen_neutral = audit_muscle_bone_clearance(sk_att, 0.0f);
-    const auto mm_neutral = audit_muscle_muscle_interpenetration(sk_att, 1.0f);
+    const auto pen_neutral = audit_muscle_bone_clearance(sk_att, 0.0f, true);
+    const auto mm_neutral = audit_muscle_muscle_interpenetration(sk_att, 1.0f, true);
     const auto att_audit = audit_muscle_attachments(sk_att, 4.5f, 7.5f, true);
-    std::printf("[muscle_system_test] Neutral clearance: bone_pen=%zu/%zu (%.2f%%, p99=%.2fmm, max=%.2fmm %s vs %s) | muscle_overlap=%zu (%zu comps, p99=%.2fmm) | lbs2=%zu\n",
+    const auto sym_f = audit_bilateral_symmetry(sk_att, 5.0f, true);
+    const auto topo_f = audit_mesh_manifold_topology(sk_att, true);
+    std::printf("[muscle_system_test] Neutral clearance: bone_pen=%zu/%zu (%.2f%%, p99=%.2fmm, max=%.2fmm, worst_comp=%.1f%%, flagged=%zu %s vs %s) | muscle_overlap=%zu (fascia_pierce=%zu, %zu comps, p99=%.2fmm, worst_comp=%.1f%%) | lbs2=%zu\n",
                 pen_neutral.penetrating_verts, pen_neutral.total_belly_verts,
                 100.0 * static_cast<double>(pen_neutral.penetrating_verts) / std::max<size_t>(1u, pen_neutral.total_belly_verts),
                 pen_neutral.p99_penetration_mm, pen_neutral.max_penetration_mm,
+                pen_neutral.worst_component_pen_pct, pen_neutral.flagged_components,
                 pen_neutral.worst_muscle_part.c_str(), pen_neutral.worst_bone_part.c_str(),
-                mm_neutral.interpenetrating_verts, mm_neutral.distinct_components, mm_neutral.p99_interpenetration_mm, lbs2_verts);
+                mm_neutral.interpenetrating_verts, mm_neutral.fascia_pierce_verts,
+                mm_neutral.distinct_components, mm_neutral.p99_interpenetration_mm,
+                mm_neutral.worst_component_overlap_pct, lbs2_verts);
     std::printf("[muscle_system_test] Hard Attachment Audit: %zu comps | detached=%zu (head=%zu) | max_orig=%.2fmm | max_ins=%.2fmm | head_p95_float=%.2fmm\n",
                 att_audit.total_components, att_audit.detached_components, att_audit.head_detached_components,
                 att_audit.max_origin_gap_mm, att_audit.max_insertion_gap_mm, att_audit.max_head_p95_float_mm);
+    std::printf("[muscle_system_test] Symmetry & Topology (F23): paired=%zu, asym=%zu (max_c=%.2fmm, max_s=%.2fmm) | verts=%zu, tris=%zu, non_finite=%zu, oob=%zu, bad_nrm=%zu\n",
+                sym_f.audited_paired_components, sym_f.asymmetric_components,
+                sym_f.max_centroid_asym_mm, sym_f.max_span_asym_mm,
+                topo_f.total_verts, topo_f.total_tris, topo_f.non_finite_verts,
+                topo_f.out_of_bounds_indices, topo_f.bad_normal_verts);
+    expect(topo_f.non_finite_verts == 0u && topo_f.out_of_bounds_indices == 0u && topo_f.bad_normal_verts == 0u,
+           "All myology meshes must have finite vertices, in-bounds indices, and valid unit normals");
+    expect(sym_f.audited_paired_components >= 8u && sym_f.asymmetric_components == 0u,
+           "All paired facial and perineal muscle components must satisfy bilateral mirror symmetry (<5.0 mm)");
+    expect(pen_neutral.flagged_components == 0u,
+           "Zero individual muscle components may exhibit localized cortical bone piercing (>18% verts)");
+    expect(mm_neutral.fascia_pierce_verts <= 90u,
+           "Vastus Lateralis & thigh bellies must not pierce outward through overlying Iliotibial Band");
     expect(att_audit.head_detached_components == 0u,
            "Zero facial/head-neck muscles may detach or levitate off the skull/modiolus/orbicularis");
     expect(att_audit.detached_components == 0u,
            "Zero body muscle/fascia components may have detached origin or insertion (>4.5 mm gap)");
     expect(att_audit.max_head_p95_float_mm < 7.5f,
            "All facial mimetic muscles must hug the skull & nasal cartilage (p95 float < 7.5 mm)");
-    // Verify 3-layer TA2 Perineum structures are synthesized on both Female & Male!
+    // Verify 3-layer TA2 Perineum + Bilateral Eyeballs + 10-Finger Articulated Tendons are synthesized!
     bool has_pb = false, has_eas = false, has_bs = false, has_stp = false;
+    bool has_eye_l = false, has_eye_r = false, has_ext2 = false, has_flx2 = false, has_pa = false;
     for (const auto& st : att_rep.states) {
       if (st.name == "PerinealBody") has_pb = true;
       if (st.name == "ExternalAnalSphincter") has_eas = true;
       if (st.name == "Bulbospongiosus_L") has_bs = true;
       if (st.name == "SuperficialTransversePerineal_L") has_stp = true;
+      if (st.name == "Eyeball_L") has_eye_l = true;
+      if (st.name == "Eyeball_R") has_eye_r = true;
+      if (st.name == "ExtensorHood_D2_L") has_ext2 = true;
+      if (st.name == "FlexorSheath_D2_L") has_flx2 = true;
+      if (st.name == "PalmarAponeurosis_L") has_pa = true;
     }
     expect(has_pb && has_eas && has_bs && has_stp,
            "3-layer TA2 Perineum (PerinealBody, ExternalAnalSphincter, Bulbospongiosus, SuperficialTransversePerineal) must be built");
+    expect(has_eye_l && has_eye_r,
+           "Bilateral anatomical Eyeballs (Eyeball_L/R) must be seated inside orbital cavities");
+    expect(has_pa && has_ext2 && has_flx2,
+           "Palmar Aponeurosis + Articulated 10-Finger Extensor Hoods & Flexor Tendon Sheaths must be built");
     expect(lbs2_verts >= 500u, "Joint-crossing muscles must carry smooth 2-bone LBS weights");
     expect(pen_neutral.penetrating_verts * 100u < pen_neutral.total_belly_verts * 3u,
            "Neutral post-resolution mid-belly cortical intrusion rate must stay < 3%");
@@ -288,8 +316,21 @@ int main() {
     expect(mm_neutral.interpenetrating_verts * 100u < mm_neutral.total_audited_verts * 5u,
            "Neutral inter-muscle volumetric overlap rate must stay < 5%");
 
+    // Also audit Male 28y Athlete bilateral symmetry & perineal bone clearance!
+    {
+      auto sk_m_att = sk_m28;
+      (void)attach_muscles_to_skeleton(sk_m_att, g_m28, opt_relax);
+      const auto sym_m = audit_bilateral_symmetry(sk_m_att, 5.5f, true);
+      const auto pen_m = audit_muscle_bone_clearance(sk_m_att, 0.0f, true);
+      std::printf("[muscle_system_test] Male M28 Audit: paired=%zu, asym=%zu (max_c=%.2fmm) | bone_pen=%zu/%zu (flagged=%zu)\n",
+                  sym_m.audited_paired_components, sym_m.asymmetric_components, sym_m.max_centroid_asym_mm,
+                  pen_m.penetrating_verts, pen_m.total_belly_verts, pen_m.flagged_components);
+      expect(sym_m.asymmetric_components == 0u, "Male M28 facial & perineal muscles must be bilaterally symmetric");
+      expect(pen_m.flagged_components == 0u, "Male M28 must have zero localized bone-piercing muscle components");
+    }
+
     const auto rig_f23 = extract_ct_skeleton_rig(sk_f23);
-    for (const char* pose_nm : {"squat", "running", "bicep_curl", "overhead_reach", "spine_twist"}) {
+    for (const char* pose_nm : {"squat", "running", "bicep_curl", "overhead_reach", "spine_twist", "bridge", "lithotomy"}) {
       auto sk_p = sk_att;
       std::array<std::array<float, 3>, kRigJointCount> pe{};
       std::array<float, 3> pr{};
@@ -298,18 +339,20 @@ int main() {
       physics::apply_posed_kinematics_to_skeleton(sk_p, rig_f23, pe, pr, true, &g_f23);
       const auto pen_p = audit_muscle_bone_clearance(sk_p, 0.0f);
       const auto mm_p = audit_muscle_muscle_interpenetration(sk_p, 1.0f);
-      std::printf("[muscle_system_test] Pose %-14s: bone_pen=%zu/%zu (%.2f%%, p99=%.2fmm) | muscle_overlap=%zu (%.2f%%, p99=%.2fmm)\n",
+      std::printf("[muscle_system_test] Pose %-14s: bone_pen=%zu/%zu (%.2f%%, p99=%.2fmm) | muscle_overlap=%zu (%.2f%%, fascia_pierce=%zu, p99=%.2fmm)\n",
                   pose_nm, pen_p.penetrating_verts, pen_p.total_belly_verts,
                   100.0 * static_cast<double>(pen_p.penetrating_verts) / std::max<size_t>(1u, pen_p.total_belly_verts),
                   pen_p.p99_penetration_mm, mm_p.interpenetrating_verts,
                   100.0 * static_cast<double>(mm_p.interpenetrating_verts) / std::max<size_t>(1u, mm_p.total_audited_verts),
-                  mm_p.p99_interpenetration_mm);
+                  mm_p.fascia_pierce_verts, mm_p.p99_interpenetration_mm);
       expect(pen_p.penetrating_verts * 100u < pen_p.total_belly_verts * 4u,
              "Posed post-resolution mid-belly cortical intrusion rate must stay < 4%");
       expect(pen_p.p99_penetration_mm < 6.0f,
              "Posed post-resolution 99th-percentile cortical intrusion must stay < 6.0 mm");
       expect(mm_p.interpenetrating_verts * 100u < mm_p.total_audited_verts * 7u,
              "Posed inter-muscle volumetric overlap rate must stay < 7%");
+      expect(mm_p.fascia_pierce_verts <= 90u,
+             "Posed muscles must not pierce outward through overlying Iliotibial Band / deep fascia");
     }
   }
 

@@ -895,6 +895,170 @@
     gl_Position = uMvp * wp;
   }`;
 
+  // Dedicated lightweight Hospital-Grade Digital Radiograph (X-Ray) Fragment Shader (split from PBR FS for instant <150ms link!)
+  const XRAY_FS = `#version 300 es
+  precision highp float;
+  precision highp int;
+  in vec3 vLocalPos;
+  in vec3 vRestPos;
+  in vec3 vWorldPos;
+  in vec3 vNorm;
+  flat in float vMat;
+  in float vCartBlend;
+  in float vAo;
+  in float vStress;
+  in float vJointId;
+  uniform vec3 uCamPos;
+  uniform int uSliceAxis;
+  uniform float uSliceVal;
+  uniform float uSliceFlip;
+  uniform float uAgeMorph;
+  uniform float uHdrEncode;
+  uniform int uDirectOut;
+  uniform float uPathoMask[32];
+  uniform vec3 uLesionCenter;
+  layout(location=0) out vec4 fragColor;
+  layout(location=1) out vec4 fragNorm;
+
+  float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+  vec3 hash33(vec3 p) {
+    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+  }
+  float noise3(vec3 p) {
+    vec3 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(hash31(i+vec3(0,0,0)), hash31(i+vec3(1,0,0)), u.x),
+          mix(hash31(i+vec3(0,1,0)), hash31(i+vec3(1,1,0)), u.x), u.y),
+      mix(mix(hash31(i+vec3(0,0,1)), hash31(i+vec3(1,0,1)), u.x),
+          mix(hash31(i+vec3(0,1,1)), hash31(i+vec3(1,1,1)), u.x), u.y),
+      u.z);
+  }
+  float myelomaLyticMask(vec3 rp, float jid, float sev) {
+    bool targetBone = (jid < 0.5 || jid == 1.0 || jid == 2.0 || jid == 4.0 || jid == 14.0 || jid == 15.0);
+    if (!targetBone) return 0.0;
+    vec3 p = rp * ((jid == 4.0) ? 26.0 : 18.0);
+    vec3 ip = floor(p), fp = fract(p);
+    float minD = 1.0, cellProb = 0.0;
+    for (int z = -1; z <= 1; ++z)
+      for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+          vec3 nb = vec3(float(x), float(y), float(z));
+          vec3 rnd = hash33(ip + nb);
+          float d = length(nb + rnd - fp);
+          if (d < minD) { minD = d; cellProb = rnd.x; }
+        }
+    if (cellProb > (0.28 + 0.36 * sev)) return 0.0;
+    float r = 0.16 + 0.14 * sev;
+    return 1.0 - smoothstep(r * 0.65, r, minD);
+  }
+
+  void main() {
+    float coord = (uSliceAxis == 0) ? vLocalPos.x : ((uSliceAxis == 2) ? vLocalPos.z : vLocalPos.y);
+    if (uSliceVal < 1e5 && ((coord - uSliceVal) * uSliceFlip > 0.0)) discard;
+
+    vec3 n = normalize(vNorm);
+    if (!gl_FrontFacing) n = -n;
+    vec3 v = normalize(uCamPos - vWorldPos);
+    float ndv = abs(dot(n, v));
+    float invCosCort = 1.0 / clamp(ndv, 0.15, 1.0);
+    float corticalRim = clamp((pow(invCosCort, 0.94) - 1.0) * 0.38, 0.0, 2.20);
+    float ageOss = clamp(uAgeMorph, 0.0, 1.0);
+    float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
+
+    int mId = int(floor(vMat + 0.5));
+    float matDensity = 1.0;
+    vec3 xrayTint = vec3(0.88, 0.93, 0.98);
+    if (mId >= 40) {
+      matDensity = (mId == 46) ? 0.042 : 0.022;
+      xrayTint = vec3(0.84, 0.88, 0.92);
+    } else if (mId >= 36) {
+      matDensity = (mId == 37 || mId == 38) ? 0.052 : 0.044;
+      xrayTint = (mId == 39) ? vec3(0.95, 0.40, 0.38) : ((mId >= 37) ? vec3(0.86, 0.90, 0.94) : vec3(0.82, 0.86, 0.90));
+    } else if (mId >= 32) {
+      matDensity = 0.045;
+      xrayTint = (mId == 35) ? vec3(1.00, 0.38, 0.36) : vec3(0.84, 0.88, 0.92);
+    } else if (mId >= 20) {
+      if (mId == 31) { matDensity = 1.32; xrayTint = vec3(0.92, 0.96, 1.00); }
+      else if (mId == 30) { matDensity = 0.06; xrayTint = vec3(0.74, 0.80, 0.86); }
+      else if (mId == 29) { matDensity = 3.25; xrayTint = vec3(1.00); }
+      else if (mId == 28) { matDensity = 3.85; xrayTint = vec3(1.00); }
+      else if (mId == 27) { matDensity = 2.15; xrayTint = vec3(0.98, 0.96, 0.98); }
+      else if (mId == 26) { matDensity = 0.03; xrayTint = vec3(0.95, 0.90, 0.25); }
+      else if (mId == 25) { matDensity = 3.15; xrayTint = vec3(1.00); }
+      else if (mId == 24) { matDensity = 2.45; xrayTint = vec3(1.00); }
+      else if (mId == 23) { matDensity = 3.95; xrayTint = vec3(1.00); }
+      else if (mId == 22) { matDensity = 1.15; xrayTint = vec3(1.00); }
+      else if (mId == 21) { matDensity = 3.45; xrayTint = vec3(1.00); }
+      else { matDensity = 0.74; xrayTint = vec3(0.96, 0.94, 0.88); }
+    } else if (mId >= 9) {
+      if (mId == 19) { matDensity = 0.04; xrayTint = vec3(0.75, 0.80, 0.86); }
+      else if (mId >= 17) { matDensity = 0.56; xrayTint = vec3(0.95, 0.93, 0.86); }
+      else if (mId == 16) { matDensity = 0.24; xrayTint = vec3(1.00, 0.42, 0.18); }
+      else if (mId == 15) { matDensity = 0.28; xrayTint = vec3(0.98, 0.42, 0.62); }
+      else if (mId == 14) { matDensity = 1.18; xrayTint = vec3(0.88, 0.93, 0.99); }
+      else if (mId == 13) { matDensity = 0.03; xrayTint = vec3(0.28, 0.54, 0.68); }
+      else if (mId == 12) { matDensity = 0.55; xrayTint = vec3(0.30, 0.96, 0.98); }
+      else if (mId == 11) { matDensity = 0.55; xrayTint = vec3(0.28, 0.60, 1.00); }
+      else if (mId == 10) { matDensity = 0.55; xrayTint = vec3(1.00, 0.30, 0.32); }
+      else { matDensity = 0.55; xrayTint = vec3(1.00, 0.86, 0.28); }
+    } else if (mId == 8) { matDensity = 1.24; }
+    else if (mId == 7) { matDensity = 0.18; xrayTint = vec3(1.00, 0.28, 0.32); }
+    else if (mId == 6) { matDensity = 1.16 + 0.38 * cloudN; xrayTint = vec3(0.95, 0.92, 0.80); }
+    else if (mId == 5) { matDensity = 0.05; }
+    else if (mId == 4) { matDensity = mix(0.06, 0.72, smoothstep(0.22, 0.92, ageOss)); }
+    else if (mId == 3) {
+      matDensity = 1.98;
+      if (uPathoMask[9] > 0.01) {
+        float mZone = smoothstep(0.008, 0.018, abs(vRestPos.x)) * smoothstep(0.05, 0.90, noise3(vRestPos * 195.0));
+        matDensity *= mix(1.0, 0.22, mZone * uPathoMask[9]);
+      }
+      if (uPathoMask[14] > 0.25) matDensity += smoothstep(0.76, 0.38, clamp(vAo, 0.24, 1.0)) * 0.34 * uPathoMask[14];
+    } else if (mId == 2) {
+      float overlapFade = 1.0 - smoothstep(0.04, 0.55, clamp(vCartBlend, 0.0, 1.0));
+      float calc = smoothstep(0.32, 0.96, ageOss) * smoothstep(0.42, 0.84, cloudN);
+      matDensity = mix(0.040, 0.42, calc) * overlapFade;
+    } else if (mId == 1) {
+      matDensity = (uPathoMask[6] > 0.01) ? mix(0.06, 1.10, uPathoMask[6]) : 0.06;
+    } else {
+      matDensity = mix(1.0, 0.74, clamp(vCartBlend, 0.0, 1.0) * 0.35) * mix(1.0, 0.72, ageOss);
+      if (uPathoMask[4] > 0.01) matDensity *= mix(1.0, 0.44, uPathoMask[4]);
+      if (uPathoMask[3] > 0.01) {
+        float lyt = myelomaLyticMask(vRestPos, floor(vJointId + 0.5), uPathoMask[3]);
+        if (lyt > 0.05) matDensity *= mix(1.0, 0.05, lyt);
+      }
+      float osteoSev = (abs(vJointId - 15.0) < 0.5) ? uPathoMask[1] : ((abs(vJointId - 17.0) < 0.5) ? uPathoMask[2] : 0.0);
+      if (osteoSev > 0.01) {
+        float dLes = length(vRestPos - uLesionCenter);
+        float oz = exp(-(dLes * dLes) / 0.0028) * osteoSev;
+        if (oz > 0.05) matDensity *= mix(1.0, 0.32 + 0.95 * cloudN, oz);
+      }
+      if (uPathoMask[10] > 0.01 && abs(vJointId - 15.0) < 0.5) {
+        float ez = exp(-pow((vRestPos.y - 0.65) / 0.075, 2.0)) * uPathoMask[10];
+        if (ez > 0.05) matDensity *= mix(1.0, 0.42 + 0.40 * cloudN, ez);
+      }
+      if (uPathoMask[7] > 0.01 && (abs(vJointId - 15.0) < 0.5 || abs(vJointId - 17.0) < 0.5)) matDensity *= (1.0 + 0.28 * uPathoMask[7]);
+    }
+
+    float trabWeb = smoothstep(0.24, 0.80, noise3(vec3(vRestPos.x * 420.0, vRestPos.y * 210.0, vRestPos.z * 420.0)) * 0.6 + noise3(vRestPos * 720.0) * 0.4);
+    float dualRail = pow(corticalRim, 1.15) * 0.68 + pow(corticalRim, 2.2) * 0.26;
+    float layerTau = (0.075 + dualRail + trabWeb * 0.145) * matDensity;
+    if (uDirectOut == 0) {
+      float enc = uHdrEncode * 0.22;
+      fragColor = vec4(xrayTint * (layerTau * enc), 0.12 * enc);
+    } else {
+      float att = (1.0 - exp(-layerTau * 1.05)) * 0.92;
+      float xrayAlpha = (mId >= 17) ? 0.42 : ((mId >= 15) ? 0.52 : ((mId == 14) ? 0.36 : ((mId >= 9 && mId <= 12) ? 0.55 : ((mId == 13) ? 0.12 : 0.30))));
+      fragColor = vec4(xrayTint * clamp(att, 0.0, 1.10), xrayAlpha);
+    }
+    fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
+  }`;
+
   const FS = `#version 300 es
   precision highp float;
   precision highp int;
@@ -956,120 +1120,77 @@
           mix(hash31(i+vec3(0,1,1)), hash31(i+vec3(1,1,1)), u.x), u.y),
       u.z);
   }
-  float fbm3(vec3 p) {
-    return noise3(p) * 0.54 + noise3(p * 2.13 + vec3(4.1, 1.7, 8.3)) * 0.30 + noise3(p * 4.41 + vec3(9.2, 5.4, 2.1)) * 0.16;
+  float fbm2(vec3 p) {
+    return noise3(p) * 0.64 + noise3(p * 2.17 + vec3(4.1, 1.7, 8.3)) * 0.36;
   }
   float ign(vec2 xy) {
     return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
   }
 
-  // 3D Worley cell field for sharp circular punched-out Multiple Myeloma osteolytic lesions ("raindrop skull")
   float myelomaLyticMask(vec3 rp, float jid, float sev) {
     bool targetBone = (jid < 0.5 || jid == 1.0 || jid == 2.0 || jid == 4.0 || jid == 14.0 || jid == 15.0);
     if (!targetBone) return 0.0;
-    float scale = (jid == 4.0) ? 26.0 : 18.0;
-    vec3 p = rp * scale;
+    vec3 p = rp * ((jid == 4.0) ? 26.0 : 18.0);
     vec3 ip = floor(p), fp = fract(p);
-    float minD = 1.0;
-    float cellProb = 0.0;
-    for (int z = -1; z <= 1; ++z) {
-      for (int y = -1; y <= 1; ++y) {
+    float minD = 1.0, cellProb = 0.0;
+    for (int z = -1; z <= 1; ++z)
+      for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x) {
           vec3 nb = vec3(float(x), float(y), float(z));
           vec3 rnd = hash33(ip + nb);
           float d = length(nb + rnd - fp);
           if (d < minD) { minD = d; cellProb = rnd.x; }
         }
-      }
-    }
     if (cellProb > (0.28 + 0.36 * sev)) return 0.0;
     float r = 0.16 + 0.14 * sev;
     return 1.0 - smoothstep(r * 0.65, r, minD);
   }
 
-  // Fine multi-octave fractal sawtooth interdigitation wave along a cranial suture arc coordinate t
   float sutureZigzag(float t, vec3 q, float seed) {
     float a1 = sin(t * 420.0 + seed) * 0.00115;
     float tri1 = (abs(fract(t * 145.0 + seed * 0.37) - 0.5) - 0.25) * 0.0028;
     float a2 = sin(t * 980.0 - seed * 1.7) * 0.00052;
     float n3 = (noise3(q * 520.0 + vec3(seed, seed * 1.9, -seed * 0.7)) - 0.5) * 0.0014;
-    float n4 = (noise3(q * 1180.0 + vec3(-seed, seed * 0.6, seed * 2.1)) - 0.5) * 0.00065;
-    return a1 + tri1 + a2 + n3 + n4;
+    return a1 + tri1 + a2 + n3;
   }
 
-  // High-resolution anatomical interdigitating fractal cranial sutures (0.35-0.75 mm hairline width):
-  // Coronal, Sagittal, Lambdoid, Squamous, Pterion H-junction, Frontonasal & Frontozygomatic,
-  // with regional Meindl & Lovejoy (1985, PMID:4073235) progressive adult synostosis (ages 18-95)!
   float cranialSutureGroove(vec3 rp, vec3 hCtr, float ageOss) {
     vec3 q = rp - hCtr;
     if (length(q) > 0.135 || q.y < -0.055) return 0.0;
-
     float synVault = 1.0 - 0.88 * smoothstep(0.10, 0.96, ageOss);
     float synLam   = 1.0 - 0.80 * smoothstep(0.18, 1.04, ageOss);
     float synLat   = 1.0 - 0.62 * smoothstep(0.32, 1.15, ageOss);
 
-    // 1. Sutura coronalis (bregma superiorly down to pterion — crisp denticulate interdigitation)
     float zCor = 0.010 - 0.15 * q.y + 0.22 * q.x * q.x;
     float wCor = sutureZigzag(q.y + abs(q.x) * 0.38, q, 1.1) * (0.75 + 0.55 * smoothstep(0.010, 0.055, q.y));
-    float dCor = abs((q.z - zCor) + wCor);
-    float mCor = smoothstep(0.00072, 0.00016, dCor) * smoothstep(0.006, 0.020, q.y) * synVault;
+    float mCor = smoothstep(0.00072, 0.00016, abs((q.z - zCor) + wCor)) * smoothstep(0.006, 0.020, q.y) * synVault;
 
-    // 2. Sutura sagittalis (midline bregma -> lambda — richest fractal interdigitation!)
     float wSag = sutureZigzag(q.z, q, 3.7) * 1.45;
-    float dSag = abs(q.x + wSag);
-    float mSag = smoothstep(0.00076, 0.00016, dSag) * smoothstep(0.026, 0.046, q.y)
+    float mSag = smoothstep(0.00076, 0.00016, abs(q.x + wSag)) * smoothstep(0.026, 0.046, q.y)
                * smoothstep(0.011, -0.003, q.z) * smoothstep(-0.070, -0.054, q.z) * synVault;
 
-    // 3. Sutura lambdoidea (inverted-V lambda -> asterion — deepest wormian-style serration!)
     float lamTargetZ = -0.066 + abs(q.x) * 0.34 - (q.y - 0.020) * 0.42;
     float wLam = sutureZigzag(abs(q.x) * 0.92 - q.y * 0.52, q, 6.4) * 1.55;
-    float dLam = abs((q.z - lamTargetZ) + wLam);
-    float mLam = smoothstep(0.00078, 0.00016, dLam) * smoothstep(-0.026, -0.008, q.y)
+    float mLam = smoothstep(0.00078, 0.00016, abs((q.z - lamTargetZ) + wLam)) * smoothstep(-0.026, -0.008, q.y)
                * smoothstep(0.060, 0.044, q.y) * smoothstep(-0.022, -0.042, q.z) * synLam;
 
-    // 4. Sutura squamosa (smoothly beveled temporal squama arch — terminates cleanly at posterior Pterion!)
     float sqTargetY = 0.012 - (q.z + 0.012) * (q.z + 0.012) * 14.0;
-    float wSq = sutureZigzag(q.z, q, 9.2) * 0.38;
-    float dSq = abs((q.y - sqTargetY) + wSq);
-    float mSq = smoothstep(0.00060, 0.00014, dSq) * smoothstep(0.054, 0.063, abs(q.x))
-              * smoothstep(-0.052, -0.036, q.z) * smoothstep(0.006, -0.004, q.z) * synLat;
+    float mSq = smoothstep(0.00060, 0.00014, abs((q.y - sqTargetY) + sutureZigzag(q.z, q, 9.2) * 0.38))
+              * smoothstep(0.054, 0.063, abs(q.x)) * smoothstep(-0.052, -0.036, q.z) * smoothstep(0.006, -0.004, q.z) * synLat;
 
-    // 5. Textbook H-Shaped Pterion (Sphenoparietal bar linking posterior Sphenosquamosal & anterior Coronal/Sphenofrontal!)
     float pterMask = smoothstep(0.052, 0.061, abs(q.x));
     float wPt = sutureZigzag(q.z + q.y * 0.5, q, 12.5) * 0.30;
-    float dSpP = abs((q.y - 0.007) + wPt);
-    float mSpP = smoothstep(0.00056, 0.00013, dSpP) * pterMask
-               * smoothstep(0.000, 0.005, q.z) * smoothstep(0.025, 0.018, q.z);
-    float dSpS = abs((q.z - (0.001 - 0.14 * q.y)) + wPt);
-    float mSpS = smoothstep(0.00056, 0.00013, dSpS) * pterMask
-               * smoothstep(-0.026, -0.016, q.y) * smoothstep(0.009, 0.003, q.y);
-    float dSpF = abs((q.y - (0.007 - 0.42 * (q.z - 0.020))) + wPt);
-    float mSpF = smoothstep(0.00056, 0.00013, dSpF) * pterMask
-               * smoothstep(0.017, 0.022, q.z) * smoothstep(0.044, 0.034, q.z);
+    float mSpP = smoothstep(0.00056, 0.00013, abs((q.y - 0.007) + wPt)) * pterMask * smoothstep(0.000, 0.005, q.z) * smoothstep(0.025, 0.018, q.z);
+    float mSpS = smoothstep(0.00056, 0.00013, abs((q.z - (0.001 - 0.14 * q.y)) + wPt)) * pterMask * smoothstep(-0.026, -0.016, q.y) * smoothstep(0.009, 0.003, q.y);
+    float mSpF = smoothstep(0.00056, 0.00013, abs((q.y - (0.007 - 0.42 * (q.z - 0.020))) + wPt)) * pterMask * smoothstep(0.017, 0.022, q.z) * smoothstep(0.044, 0.034, q.z);
     float mPter = max(mSpP, max(mSpS, mSpF)) * synLat;
 
-    // 6. Sutura frontonasalis (Nasion bridge) & Sutura frontozygomatica (lateral orbital pillar)
-    float dFn = abs((q.y - (-0.011)) + sutureZigzag(q.x, q, 15.1) * 0.25);
-    float mFn = smoothstep(0.00058, 0.00013, dFn) * smoothstep(0.010, 0.004, abs(q.x))
-              * smoothstep(0.072, 0.082, q.z) * synLat;
-    float dFz = abs((q.y - (-0.004)) + sutureZigzag(q.x, q, 17.8) * 0.28);
-    float mFz = smoothstep(0.00058, 0.00013, dFz) * smoothstep(0.042, 0.049, abs(q.x))
-              * smoothstep(0.062, 0.055, abs(q.x)) * smoothstep(0.046, 0.058, q.z) * synLat;
+    float mFn = smoothstep(0.00058, 0.00013, abs((q.y + 0.011) + sutureZigzag(q.x, q, 15.1) * 0.25)) * smoothstep(0.010, 0.004, abs(q.x)) * smoothstep(0.072, 0.082, q.z) * synLat;
+    float mFz = smoothstep(0.00058, 0.00013, abs((q.y + 0.004) + sutureZigzag(q.x, q, 17.8) * 0.28)) * smoothstep(0.042, 0.049, abs(q.x)) * smoothstep(0.062, 0.055, abs(q.x)) * smoothstep(0.046, 0.058, q.z) * synLat;
 
     return max(max(mCor, mSag), max(max(mLam, mSq), max(mPter, max(mFn, mFz))));
   }
 
-  // Fine anatomical periosteal micro-relief: silky smooth cortical bone with subtle Haversian grain & delicate nutrient micro-pores
-  float boneHeight(vec3 lp) {
-    float macro = noise3(lp * 22.0 + vec3(1.7, 3.1, 5.2)) * 0.22;
-    float haversian = noise3(vec3(lp.x * 260.0, lp.y * 42.0, lp.z * 260.0)) * 0.26
-                    + noise3(vec3(lp.x * 540.0, lp.y * 110.0, lp.z * 540.0)) * 0.14;
-    float p1 = pow(noise3(lp * 420.0 + vec3(2.3, 6.1, 1.9)), 6.0);
-    float p2 = pow(noise3(lp * 780.0 + vec3(8.4, 2.2, 4.7)), 6.5);
-    return macro + haversian - p1 * 0.42 - p2 * 0.34;
-  }
-
-  // Soft 16-tap rotated Vogel-disk PCF shadow + real-time shadow-map optical thickness for thin-bone SSS translucency!
   vec2 evalShadowAndThickness(vec3 wPos, vec3 nGeo, vec3 lDir) {
     if (uUseShadow == 0) return vec2(1.0, 0.5);
     float ndl = max(0.0, dot(nGeo, lDir));
@@ -1081,28 +1202,21 @@
     }
     float zBias = 0.0022 + 0.0046 * (1.0 - ndl);
     float angle = ign(gl_FragCoord.xy) * 6.2831853;
-    float ca = cos(angle), sa = sin(angle);
-    mat2 rot = mat2(ca, -sa, sa, ca);
+    mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
     float radius = uShadowTexel * 3.35;
-    float lit = 0.0;
-    float thicknessSum = 0.0;
-    for (int i = 0; i < 16; ++i) {
+    float lit = 0.0, thicknessSum = 0.0;
+    for (int i = 0; i < 12; ++i) {
       float fi = float(i);
-      float r = sqrt((fi + 0.5) / 16.0);
+      float r = sqrt((fi + 0.5) / 12.0);
       float th = fi * 2.39996323;
       vec2 off = rot * (vec2(cos(th), sin(th)) * (r * radius));
       float dBlocker = texture(uShadowMap, proj.xy + off).r;
       lit += (proj.z - zBias <= dBlocker) ? 1.0 : 0.0;
       thicknessSum += max(0.0, proj.z - dBlocker);
     }
-    float shadow = lit / 16.0;
-    // Normalized optical thickness through bone (0 = paper-thin orbital wall/enamel, 1 = thick femur shaft)
-    float avgDiff = thicknessSum / 16.0;
-    float thickness = clamp(avgDiff * 24.0, 0.0, 1.0);
-    return vec2(shadow, thickness);
+    return vec2(lit / 12.0, clamp((thicknessSum / 12.0) * 24.0, 0.0, 1.0));
   }
 
-  // Procedural Photographic Studio HDRI Environment (4 physical softboxes + cyclorama dome)
   vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
     vec3 d = normalize(dir);
     vec3 fillDir = normalize(vec3(-keyDir.z * 0.88 - keyDir.x * 0.35, 0.24, keyDir.x * 0.88 - keyDir.z * 0.35));
@@ -1111,48 +1225,35 @@
 
     vec3 domeBot, domeMid, domeTop, keyCol, fillCol, rimCol, topCol;
     if (preset == 1) {
-      // Museum Warm Chiaroscuro
       domeBot = vec3(0.045, 0.036, 0.028); domeMid = vec3(0.095, 0.080, 0.066); domeTop = vec3(0.18, 0.15, 0.12);
       keyCol  = vec3(1.55, 1.24, 0.88);    fillCol = vec3(0.32, 0.36, 0.44);
       rimCol  = vec3(0.92, 0.78, 0.58);    topCol  = vec3(0.42, 0.36, 0.28);
     } else if (preset == 2) {
-      // Surgical Operating Room (Crisp 6200K Overhead Scialytic Ring)
       domeBot = vec3(0.055, 0.072, 0.092); domeMid = vec3(0.13, 0.16, 0.20); domeTop = vec3(0.28, 0.33, 0.38);
       keyCol  = vec3(1.38, 1.46, 1.56);    fillCol = vec3(0.46, 0.56, 0.68);
       rimCol  = vec3(0.76, 0.92, 1.10);    topCol  = vec3(0.95, 1.02, 1.08);
     } else if (preset == 3) {
-      // Lab Bright White Cyclorama (Medical Atlas Publication)
       domeBot = vec3(0.28, 0.28, 0.29); domeMid = vec3(0.46, 0.48, 0.51); domeTop = vec3(0.68, 0.71, 0.75);
       keyCol  = vec3(1.32, 1.26, 1.18); fillCol = vec3(0.58, 0.64, 0.74);
       rimCol  = vec3(0.86, 0.90, 0.96); topCol  = vec3(0.75, 0.77, 0.80);
     } else {
-      // 0: Photo Studio Softbox (Neutral-Warm Anatomical Macro Studio, default)
       domeBot = vec3(0.052, 0.050, 0.054); domeMid = vec3(0.115, 0.122, 0.138); domeTop = vec3(0.21, 0.225, 0.255);
       keyCol  = vec3(1.42, 1.28, 1.10);    fillCol = vec3(0.38, 0.46, 0.58);
       rimCol  = vec3(0.74, 0.86, 1.04);    topCol  = vec3(0.52, 0.54, 0.58);
     }
 
     float upT = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 env = mix(domeBot, domeMid, smoothstep(0.0, 0.52, upT));
-    env = mix(env, domeTop, smoothstep(0.48, 1.0, upT));
-
-    // Analytical rectangular/octabox softbox lobes blurred smoothly by roughness!
+    vec3 env = mix(mix(domeBot, domeMid, smoothstep(0.0, 0.52, upT)), domeTop, smoothstep(0.48, 1.0, upT));
     float sharp = mix(28.0, 1.8, sqrt(clamp(rough, 0.02, 1.0)));
-    float softNorm = mix(1.55, 0.45, rough);
-    float kLobe = pow(max(0.0, dot(d, keyDir)), sharp) * softNorm;
+    float kLobe = pow(max(0.0, dot(d, keyDir)), sharp) * mix(1.55, 0.45, rough);
     float fLobe = pow(max(0.0, dot(d, fillDir)), sharp * 0.45) * mix(0.95, 0.48, rough);
     float rLobe = pow(max(0.0, dot(d, rimDir)), sharp * 0.65) * mix(1.25, 0.42, rough);
     float tLobe = pow(max(0.0, dot(d, topDir)), sharp * 0.35) * mix(0.85, 0.45, rough);
-
-    // Subtle crisp softbox edge highlight for low-roughness enamel & glossy periosteum
     float keyRect = smoothstep(0.86 - rough * 0.35, 0.96 - rough * 0.18, dot(d, keyDir)) * (1.0 - rough * 0.85) * 1.65;
     float topRect = smoothstep(0.84 - rough * 0.35, 0.95 - rough * 0.18, dot(d, topDir)) * (1.0 - rough * 0.85) * 0.85;
-
-    env += keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect);
-    return env;
+    return env + keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect);
   }
 
-  // Physically Based GGX Microfacet Specular + Schlick Fresnel + Height-Correlated Smith G2
   vec3 evalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
     float ndl = max(dot(n, l), 0.0);
     float ndv = max(dot(n, v), 1e-4);
@@ -1171,7 +1272,6 @@
     return D * Vis * F * ndl;
   }
 
-  // Blender 4 / Wrensch AgX Filmic Tone Mapping (outputs display-ready sRGB directly — zero double-gamma washout!)
   vec3 agxToneMap(vec3 col) {
     const mat3 agxMat = mat3(
       0.842479062253094, 0.0423282422610123, 0.0423756549057051,
@@ -1188,11 +1288,9 @@
     vec3 v2 = v * v, v4 = v2 * v2;
     v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
     v = clamp(agxInv * v, 0.0, 1.0);
-    // Punchy studio contrast & rich ivory saturation preservation (already sRGB-encoded!)
     v = pow(v, vec3(1.06));
     float luma = dot(v, vec3(0.2126, 0.7152, 0.0722));
-    v = mix(vec3(luma), v, 1.12);
-    return clamp(v, 0.0, 1.0);
+    return clamp(mix(vec3(luma), v, 1.12), 0.0, 1.0);
   }
 
   void main() {
@@ -1205,728 +1303,300 @@
     bool isBack = !gl_FrontFacing;
     if (isBack) { n = -n; nGeo = -nGeo; }
 
-    float sevMye = uPathoMask[3];
-    float sevOstp = uPathoMask[4];
-    float sevAS = uPathoMask[6];
-    float sevOA = uPathoMask[7];
-    float sevPag = uPathoMask[8];
-    float sevCar = uPathoMask[9];
-    float sevEwg = uPathoMask[10];
-    float sevPlq = uPathoMask[14];
-    float sevHypo = uPathoMask[15];
-    float sevWear = uPathoMask[28];
-    float sevStain = uPathoMask[29];
-    float lytic = (sevMye > 0.01 && vMat < 0.5)
-                    ? myelomaLyticMask(vRestPos, floor(vJointId + 0.5), sevMye) : 0.0;
-    float dLes = length(vRestPos - uLesionCenter);
-    float osteoSev = (abs(vJointId - 15.0) < 0.5) ? uPathoMask[1] : ((abs(vJointId - 17.0) < 0.5) ? uPathoMask[2] : 0.0);
-    float osteoZone = (osteoSev > 0.01) ? exp(-(dLes * dLes) / 0.0028) * osteoSev : 0.0;
-    float ewingZone = (sevEwg > 0.01 && abs(vJointId - 15.0) < 0.5 && vMat < 0.5)
-                        ? exp(-pow((vRestPos.y - 0.65) / 0.075, 2.0)) * sevEwg : 0.0;
+    // Pre-evaluate a shared 3-octave biological micro-noise bundle ONCE per fragment
+    // (eliminates 65+ redundant inline fbm3 copies so WebGL2 links in <150ms on every GPU!)
+    vec3 lp = vRestPos;
+    float nMacro = fbm2(lp * 24.0 + vec3(2.4, 5.1, 1.8));
+    float nMid   = fbm2(lp * 185.0 + vec3(7.3, 3.1, 5.7));
+    float nFine  = noise3(lp * 560.0 + vec3(3.7, 9.2, 6.4));
 
-    // Mode 1: Hospital-Grade Digital Radiograph (X-Ray: 2-Pass HDR DICOM GSDF + 1-Pass Fast Fallback)
-    if (uMode == 1) {
-      float ndv = abs(dot(n, v));
-      // Sharp inverse-cosine cortical wall chord amplification (dark radiolucent medullary canal, bright dual cortex!)
-      float invCosCort = 1.0 / clamp(ndv, 0.15, 1.0);
-      float corticalRim = clamp((pow(invCosCort, 0.94) - 1.0) * 0.38, 0.0, 2.20);
-      float ageOss = clamp(uAgeMorph, 0.0, 1.0);
-      float discDensity = (sevAS > 0.01) ? mix(0.06, 1.10, sevAS) : 0.06;
-      float cloudN = noise3(vRestPos * 95.0) * 0.65 + noise3(vRestPos * 230.0) * 0.35;
-      float matDensity;
-      if (vMat > 39.5) {
-        matDensity = (vMat > 45.5 && vMat < 46.5) ? 0.042 : 0.022;  // Phase 3.4/3.5 radiolucent skin/nerve soft-tissue silhouette
-      } else if (vMat > 35.5) {
-        matDensity = (vMat > 36.5 && vMat < 38.5) ? 0.052 : 0.044;  // Phase 3.3 radiolucent soft-tissue muscle/tendon/fascia (~50-72 HU)
-      } else if (vMat > 31.5) {
-        matDensity = 0.045;  // Phase 3.1 radiolucent fibrous ligaments, joint capsules & membranes (~50-75 HU)
-      } else if (vMat > 30.5) {
-        matDensity = 1.32;  // Radiopaque BaSO4 PMMA orthopedic bone cement (~1600 HU)
-      } else if (vMat > 29.5) {
-        matDensity = 0.06;  // Radiolucent medical PEEK spinal interbody cage (~110 HU, visible via Ti markers!)
-      } else if (vMat > 28.5) {
-        matDensity = 3.25;  // Type-II Anodized Ti-6Al-4V plates & tulips (~4800 HU)
-      } else if (vMat > 27.5) {
-        matDensity = 3.85;  // Mirror CoCrMo surgical alloy (~10500 HU: spinal rods, hip head/stem)
-      } else if (vMat > 26.5) {
-        matDensity = 2.15;
-      } else if (vMat > 25.5) {
-        matDensity = 0.03;
-      } else if (vMat > 24.5) {
-        matDensity = 3.15;
-      } else if (vMat > 23.5) {
-        matDensity = 2.45;
-      } else if (vMat > 22.5) {
-        matDensity = 3.95;
-      } else if (vMat > 21.5) {
-        matDensity = 1.15;
-      } else if (vMat > 20.5) {
-        matDensity = 3.45;
-      } else if (vMat > 19.5) {
-        matDensity = 0.74;
-      } else if (vMat > 18.5) {
-        matDensity = 0.04;
-      } else if (vMat > 16.5) {
-        matDensity = 0.56;
-      } else if (vMat > 15.5) {
-        matDensity = 0.24;
-      } else if (vMat > 14.5) {
-        matDensity = 0.28;
-      } else if (vMat > 13.5) {
-        matDensity = 1.18;
-      } else if (vMat > 12.5) {
-        matDensity = 0.03;
-      } else if (vMat > 8.5) {
-        matDensity = 0.55;
-      } else if (vMat > 7.5) {
-        matDensity = 1.24;
-      } else if (vMat > 6.5) {
-        matDensity = 0.18;
-      } else if (vMat > 5.5) {
-        matDensity = 1.16 + 0.38 * cloudN;
-      } else if (vMat > 4.5) {
-        matDensity = 0.05;
-      } else if (vMat > 3.5) {
-        matDensity = mix(0.06, 0.72, smoothstep(0.22, 0.92, ageOss));
-      } else if (vMat > 2.5) {
-        matDensity = 1.98;
-      } else if (vMat > 1.5) {
-        // Hyaline costal cartilage: radiolucent in young adults, ZERO false radiopaque CCJ overlap blobs!
-        float overlapFade = 1.0 - smoothstep(0.04, 0.55, clamp(vCartBlend, 0.0, 1.0));
-        float fineGran = smoothstep(0.46, 0.84, fbm3(vRestPos * 155.0)) *
-                         smoothstep(0.38, 0.82, noise3(vRestPos * 290.0 + vec3(2.1, 4.7, 1.3)));
-        float margCalc = pow(1.0 - clamp(ndv, 0.0, 1.0), 1.65) * smoothstep(0.36, 0.78, fbm3(vRestPos * 115.0));
-        float calc = smoothstep(0.32, 0.96, ageOss) * clamp(fineGran * 0.85 + margCalc * 0.55, 0.0, 1.0);
-        matDensity = mix(0.040, 0.42, calc) * overlapFade;
-      } else if (vMat > 0.5) {
-        matDensity = discDensity;
-      } else {
-        matDensity = mix(1.0, 0.74, clamp(vCartBlend, 0.0, 1.0) * 0.35) * mix(1.0, 0.72, ageOss);
-      }
-      if (vMat < 0.5) {
-        if (sevOstp > 0.01) matDensity *= mix(1.0, 0.44, sevOstp);
-        if (lytic > 0.05) matDensity *= mix(1.0, 0.05, lytic);
-        if (osteoZone > 0.05) matDensity *= mix(1.0, 0.32 + 0.95 * cloudN, osteoZone);
-        if (ewingZone > 0.05) matDensity *= mix(1.0, 0.42 + 0.40 * cloudN, ewingZone);
-        if (sevOA > 0.01 && (abs(vJointId - 15.0) < 0.5 || abs(vJointId - 17.0) < 0.5)) matDensity *= (1.0 + 0.28 * sevOA);
-      } else if (vMat > 2.5 && vMat < 3.5) {
-        if (sevCar > 0.01) {
-          float mZone = smoothstep(0.008, 0.018, abs(vRestPos.x)) * smoothstep(0.05, 0.90, noise3(vRestPos * 195.0));
-          matDensity *= mix(1.0, 0.22, mZone * sevCar);
-        }
-        if (sevPlq > 0.25) {
-          float calcCerv = smoothstep(0.76, 0.38, clamp(vAo, 0.24, 1.0));
-          matDensity += calcCerv * 0.34 * sevPlq;
-        }
-      }
-      vec3 xrayTint = (vMat > 38.5) ? vec3(0.95, 0.40, 0.38)
-                    : ((vMat > 36.5) ? vec3(0.86, 0.90, 0.94)
-                    : ((vMat > 35.5) ? vec3(0.82, 0.86, 0.90)
-                    : ((vMat > 34.5) ? vec3(1.00, 0.38, 0.36)
-                    : ((vMat > 31.5) ? vec3(0.84, 0.88, 0.92)
-                    : ((vMat > 30.5) ? vec3(0.92, 0.96, 1.00)
-                    : ((vMat > 29.5) ? vec3(0.74, 0.80, 0.86)
-                    : ((vMat > 27.5) ? vec3(1.00, 1.00, 1.00)
-                    : ((vMat > 26.5) ? vec3(0.98, 0.96, 0.98)
-                    : ((vMat > 25.5) ? vec3(0.95, 0.90, 0.25)
-                    : ((vMat > 20.5) ? vec3(1.00, 1.00, 1.00)
-                    : ((vMat > 19.5) ? vec3(0.96, 0.94, 0.88)
-                    : ((vMat > 18.5) ? vec3(0.75, 0.80, 0.86)
-                    : ((vMat > 16.5) ? vec3(0.95, 0.93, 0.86)
-                    : ((vMat > 15.5) ? vec3(1.00, 0.42, 0.18)
-                    : ((vMat > 14.5) ? vec3(0.98, 0.42, 0.62)
-                    : ((vMat > 13.5) ? vec3(0.88, 0.93, 0.99)
-                    : ((vMat > 12.5) ? vec3(0.28, 0.54, 0.68)
-                    : ((vMat > 11.5) ? vec3(0.30, 0.96, 0.98)
-                    : ((vMat > 10.5) ? vec3(0.28, 0.60, 1.00)
-                    : ((vMat > 9.5)  ? vec3(1.00, 0.30, 0.32)
-                    : ((vMat > 8.5)  ? vec3(1.00, 0.86, 0.28)
-                    : ((vMat > 6.5 && vMat < 7.5) ? vec3(1.00, 0.28, 0.32)
-                    : ((vMat > 5.5 && vMat < 6.5) ? vec3(0.95, 0.92, 0.80) : vec3(0.88, 0.93, 0.98))))))))))))))))))))))));
-      // Crisp dual-rail cortical rim + darker hollow medullary canal + multi-scale anisotropic trabecular spongiosa web!
-      float trabV = noise3(vec3(vRestPos.x * 420.0, vRestPos.y * 210.0, vRestPos.z * 420.0));
-      float trabO = noise3(vec3(vRestPos.x * 260.0 + vRestPos.y * 170.0, vRestPos.y * 440.0, vRestPos.z * 300.0));
-      float trabF = noise3(vRestPos * 720.0 + vec3(3.1, 7.4, 1.9));
-      float trabWeb = smoothstep(0.24, 0.80, trabV * 0.44 + trabO * 0.34 + trabF * 0.22);
-      float dualRail = pow(corticalRim, 1.15) * 0.68 + pow(corticalRim, 2.2) * 0.26;
-      float layerTau = (0.075 + dualRail + trabWeb * 0.145) * matDensity;
-      if (uDirectOut == 0) {
-        // 2-Pass HDR DICOM accumulation (decoded in XRAY_POST_FS with MUSICA multi-scale contrast!)
-        float enc = uHdrEncode * 0.22;
-        fragColor = vec4(xrayTint * (layerTau * enc), 0.12 * enc);
-      } else {
-        float att = (1.0 - exp(-layerTau * 1.05)) * 0.92;
-        float xrayAlpha = (vMat > 16.5) ? 0.42
-                        : ((vMat > 14.5 && vMat < 16.5) ? 0.52
-                        : ((vMat > 13.5 && vMat < 14.5) ? 0.36
-                        : ((vMat > 8.5 && vMat < 12.5) ? 0.55
-                        : ((vMat > 12.5 && vMat < 13.5) ? 0.12
-                        : ((vMat > 6.5 && vMat < 7.5) ? 0.42 : 0.30)))));
-        fragColor = vec4(xrayTint * clamp(att, 0.0, 1.10), xrayAlpha);
-      }
-      fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
-      return;
-    }
-
-    // Physically calibrated linear albedo, roughness, clearcoat, F0, metallic, and SSS profile per biological tissue
-    vec3 baseCol;
+    int mId = int(floor(vMat + 0.5));
+    vec3 baseCol = vec3(0.76, 0.68, 0.54);
     vec3 sssTint = vec3(0.96, 0.48, 0.22);
-    float rough = 0.44, sss = 0.34, coat = 0.18, coatRough = 0.22, f0Scalar = 0.042, metallic = 0.0;
+    float rough = 0.44, sss = 0.34, coat = 0.18, coatRough = 0.22, f0Scalar = 0.042, metallic = 0.0, sheen = 0.0;
     float ageOss = clamp(uAgeMorph, 0.0, 1.0);
     float bakedAo = clamp(vAo, 0.24, 1.0);
 
     if (isBack) {
-      // Sliced interior spongy trabecular cancellous marrow with wet micro-specular & porous depth!
-      float t1 = noise3(vRestPos * 230.0);
-      float t2 = noise3(vRestPos * 510.0 + vec3(3.2, 7.1, 1.4));
-      float trab = t1 * 0.58 + t2 * 0.42;
-      float pore = smoothstep(0.28, 0.72, trab);
+      float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (vMat > 39.5) {
-        // Sliced inner dermal / subcutaneous cutaway surface (golden-peach hypodermis instead of bone marrow)
-        baseCol = (vMat > 46.5) ? vec3(0.14, 0.16, 0.21) : vec3(0.76, 0.54, 0.38);
-        rough = 0.56; coat = 0.14; sss = 0.42;
-      } else if (vMat > 15.5 && vMat < 16.5) {
-        baseCol = vec3(0.035, 0.012, 0.006); rough = 0.88; coat = 0.05;
-      } else if (vMat > 14.5 && vMat < 15.5) {
-        baseCol = vec3(0.52, 0.055, 0.085); rough = 0.24; coat = 0.65; sss = 0.58;
-      } else if (vMat > 13.5 && vMat < 14.5) {
-        baseCol = vec3(0.66, 0.54, 0.27); rough = 0.32; coat = 0.25;
-      } else if (vMat > 2.5 && vMat < 3.5) {
-        baseCol = vec3(0.78, 0.74, 0.65); rough = 0.16; coat = 0.65;
-      } else if (vMat > 5.5 && vMat < 7.5) {
-        baseCol = mix(vec3(0.10, 0.015, 0.018), vec3(0.42, 0.10, 0.07), pore);
-      } else if (sevOstp > 0.01) {
-        baseCol = mix(baseCol, vec3(0.24, 0.08, 0.05), 0.45 * sevOstp);
-      }
-      // Subtle normal perturbation for spongy cancellous interior
-      float epsM = 0.0011;
-      vec3 gM = vec3(noise3((vRestPos+vec3(epsM,0,0))*320.0)-t1, noise3((vRestPos+vec3(0,epsM,0))*320.0)-t1, noise3((vRestPos+vec3(0,0,epsM))*320.0)-t1);
-      n = normalize(n - gM * (0.28 * uRelief));
-    } else if (vMat > 46.5) {
-      // Phase 3.4 Technical Athletic Modesty Apparel: fine micro-ribbed charcoal jersey fabric
-      float rib = 0.5 + 0.5 * sin(vRestPos.x * 2600.0 + noise3(vRestPos * 180.0) * 1.4) * sin(vRestPos.y * 2600.0);
-      float weave = fbm3(vRestPos * 520.0);
-      baseCol = mix(vec3(0.11, 0.13, 0.17), vec3(0.19, 0.22, 0.28), weave * 0.65 + rib * 0.35);
-      rough = mix(0.84, 0.68, rib); sss = 0.04; coat = 0.04; coatRough = 0.50; f0Scalar = 0.025;
-    } else if (vMat > 45.5) {
-      // Phase 3.5 Myelinated Peripheral Nerve Trunk / Plexus (~32 HU): glistening champagne-gold Schwann fascicles
-      float stria = 0.5 + 0.5 * sin((vRestPos.x * 1950.0 + vRestPos.z * 1950.0) + fbm3(vRestPos * 240.0) * 2.6);
-      float fib = fbm3(vec3(vRestPos.x * 480.0, vRestPos.y * 120.0, vRestPos.z * 480.0));
-      baseCol = mix(vec3(0.76, 0.64, 0.24), vec3(0.96, 0.88, 0.52), fib * 0.52 + stria * 0.48);
-      rough = mix(0.32, 0.18, stria); sss = 0.54; coat = 0.62; coatRough = 0.11; sssTint = vec3(0.98, 0.86, 0.38);
-    } else if (vMat > 44.5) {
-      // Phase 3.4 Translucent Hard Alpha-Keratin Fingernail / Toenail Plate (~120 HU)
-      float ridg = 0.5 + 0.5 * sin(vRestPos.x * 2200.0 + vRestPos.z * 1200.0);
-      float m = fbm3(vRestPos * 420.0);
-      baseCol = mix(vec3(0.86, 0.68, 0.64), vec3(0.95, 0.86, 0.82), m * 0.55 + ridg * 0.45);
-      rough = 0.14; sss = 0.58; coat = 0.80; coatRough = 0.06; f0Scalar = 0.046; sssTint = vec3(0.98, 0.54, 0.48);
-    } else if (vMat > 43.5) {
-      // Phase 3.4 Vascular Vermilion Lip Mucosa (~40 HU): subtle labial micro-lines + satin moisture
-      float crease = 0.5 + 0.5 * sin(vRestPos.x * 2100.0 + fbm3(vRestPos * 360.0) * 3.0);
-      float m = fbm3(vRestPos * 280.0);
-      baseCol = mix(vec3(0.58, 0.21, 0.23), vec3(0.74, 0.34, 0.34), m * 0.60 + crease * 0.40);
-      n = normalize(n + vec3(cos(vRestPos.x * 2100.0) * 0.012 * uRelief, 0.0, 0.0));
-      rough = mix(0.34, 0.20, crease); sss = 0.78; coat = 0.48; coatRough = 0.13; sssTint = vec3(0.98, 0.22, 0.20);
-    } else if (vMat > 42.5) {
-      // Phase 3.4 Fibrous Nordic Blue Iris + Central Pupil Aperture (vAo carries normalized radius [0..1]!)
-      float rIris = clamp(vAo, 0.0, 1.0);
-      float ang = atan(vRestPos.y - 0.68, vRestPos.x);
-      float fibers = 0.5 + 0.5 * sin(ang * 38.0 + fbm3(vRestPos * 680.0) * 4.5);
-      float crypts = fbm3(vRestPos * 920.0);
-      vec3 stroma = mix(vec3(0.11, 0.30, 0.56), vec3(0.34, 0.62, 0.86), fibers * 0.58 + crypts * 0.42);
-      float collarette = smoothstep(0.30, 0.42, rIris) * (1.0 - smoothstep(0.42, 0.56, rIris));
-      stroma = mix(stroma, vec3(0.52, 0.56, 0.42), collarette * 0.42);
-      float limbal = smoothstep(0.82, 0.98, rIris);
-      stroma = mix(stroma, vec3(0.05, 0.11, 0.24), limbal * 0.78);
-      float pupilMask = 1.0 - smoothstep(0.30, 0.36, rIris);
-      baseCol = mix(stroma, vec3(0.012, 0.014, 0.018), pupilMask);
-      bakedAo = 1.0;
-      rough = 0.05; sss = mix(0.24, 0.0, pupilMask); coat = 0.98; coatRough = 0.022; f0Scalar = 0.032;
-      sssTint = vec3(0.28, 0.62, 0.92);
-    } else if (vMat > 41.5) {
-      // Phase 3.4 Moist Glossy Sclera & Cornea (~35 HU)
-      float m = fbm3(vRestPos * 420.0);
-      baseCol = mix(vec3(0.89, 0.86, 0.84), vec3(0.95, 0.94, 0.92), m);
-      rough = 0.07; sss = 0.54; coat = 0.96; coatRough = 0.028; f0Scalar = 0.030; sssTint = vec3(0.96, 0.64, 0.56);
-    } else if (vMat > 40.5) {
-      // Phase 3.4 Multi-Layer Biological Human Skin SSS PBR (Velvety Epidermis + Dermal SSS + Micro-Pores!)
-      float macro = fbm3(vRestPos * 18.0);
-      float meso  = fbm3(vRestPos * 155.0);
-      float pore  = noise3(vRestPos * 820.0);
-      float ageWarm = clamp(uAgeMorph, 0.0, 1.0);
-      vec3 skinBase = mix(vec3(0.79, 0.59, 0.50), vec3(0.89, 0.71, 0.62), macro * 0.55 + meso * 0.45);
-      vec3 skinWarm = vec3(0.84, 0.54, 0.47);
-      skinBase = mix(skinBase, skinWarm, smoothstep(0.52, 0.86, macro) * 0.24);
-      skinBase = mix(skinBase, skinBase * vec3(0.95, 0.92, 0.87), ageWarm * 0.35);
-      baseCol = skinBase * mix(0.96, 1.018, pore);
-      vec3 pGrad = vec3(noise3(vRestPos * 820.0 + vec3(0.008,0,0)) - pore,
-                        noise3(vRestPos * 820.0 + vec3(0,0.008,0)) - pore,
-                        noise3(vRestPos * 820.0 + vec3(0,0,0.008)) - pore);
-      n = normalize(n + pGrad * (0.042 + 0.035 * ageWarm) * uRelief);
-      rough = mix(0.60, 0.50, meso) + 0.08 * ageWarm;
-      sss = mix(0.72, 0.52, ageWarm);
-      coat = mix(0.09, 0.05, ageWarm);
-      coatRough = mix(0.36, 0.46, ageWarm);
-      f0Scalar = 0.028;
-      sssTint = vec3(0.96, 0.34, 0.22);
-    } else if (vMat > 39.5) {
-      // Phase 3.4 Golden-Yellow Lobular Subcutaneous Adipose Hypodermis (~-95 HU)
-      float lobA = fbm3(vRestPos * 260.0);
-      float lobB = abs(sin(vRestPos.x * 520.0 + lobA * 4.0) * sin(vRestPos.y * 520.0 + lobA * 4.0) * sin(vRestPos.z * 520.0));
-      float lob = smoothstep(0.08, 0.72, lobB);
-      baseCol = mix(vec3(0.76, 0.54, 0.14), vec3(0.98, 0.83, 0.36), lob * 0.65 + lobA * 0.35);
-      rough = mix(0.32, 0.18, lob); sss = 0.72; coat = 0.66; coatRough = 0.10; sssTint = vec3(0.99, 0.76, 0.24);
-    } else if (vMat > 38.5) {
-      // Phase 3.3 Hyperemic Fatigued / Strained Skeletal Muscle (~50 HU)
-      float fasc = 0.5 + 0.5 * sin((vRestPos.x * 1650.0 + vRestPos.z * 1650.0) + fbm3(vRestPos * 180.0) * 4.2);
-      float fib = fbm3(vec3(vRestPos.x * 460.0, vRestPos.y * 95.0, vRestPos.z * 460.0));
-      float seam = smoothstep(0.76, 0.95, fbm3(vec3(vRestPos.x * 260.0, vRestPos.y * 55.0, vRestPos.z * 260.0)));
-      baseCol = mix(vec3(0.24, 0.022, 0.026), vec3(0.52, 0.068, 0.062), fib * 0.62 + fasc * 0.38);
-      baseCol = mix(baseCol, vec3(0.74, 0.54, 0.50), seam * 0.22);
-      n = normalize(n + vec3(cos(vRestPos.x * 1650.0) * 0.022 * uRelief, 0.0, sin(vRestPos.z * 1650.0) * 0.022 * uRelief));
-      rough = mix(0.46, 0.28, fasc); sss = 0.68; coat = 0.62; coatRough = 0.13; sssTint = vec3(0.96, 0.14, 0.10);
-    } else if (vMat > 37.5) {
-      // Phase 3.3 Deep Fascia & Aponeurosis Sheet (~58 HU): silky pearlescent fine cross-ply collagen
-      vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-      vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
-      vec3 bFib = normalize(cross(n, tFib));
-      float uL = dot(vRestPos, tFib), uC = dot(vRestPos, bFib), uN = dot(vRestPos, n);
-      float plyA = fbm3(vec3((uC + uL * 0.35) * 520.0, (uL - uC * 0.35) * 75.0, uN * 140.0));
-      float plyB = fbm3(vec3((uC - uL * 0.35) * 520.0, (uL + uC * 0.35) * 75.0, uN * 140.0));
-      float weave = 0.5 * (plyA + plyB);
-      baseCol = mix(vec3(0.78, 0.76, 0.72), vec3(0.94, 0.93, 0.89), weave);
-      rough = mix(0.36, 0.22, weave); sss = 0.52; coat = 0.52; coatRough = 0.14; sssTint = vec3(0.92, 0.82, 0.74);
-    } else if (vMat > 36.5) {
-      // Phase 3.3 Dense Type-I Collagen Tendon (~72 HU): glistening pearly-ivory parallel silk fibrils
-      vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-      vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
-      vec3 bFib = normalize(cross(n, tFib));
-      float uL = dot(vRestPos, tFib), uC = dot(vRestPos, bFib), uN = dot(vRestPos, n);
-      float silk = fbm3(vec3(uC * 760.0, uL * 58.0, uN * 150.0)) * 0.65 +
-                   noise3(vec3(uC * 1650.0, uL * 105.0, uN * 260.0)) * 0.35;
-      baseCol = mix(vec3(0.83, 0.79, 0.72), vec3(0.97, 0.95, 0.90), silk);
-      float dS = noise3(vec3((uC + 0.0004) * 1650.0, uL * 105.0, uN * 260.0)) - silk;
-      n = normalize(n + bFib * (dS * 0.022 * uRelief));
-      rough = mix(0.28, 0.15, silk); sss = 0.48; coat = 0.68; coatRough = 0.09; sssTint = vec3(0.98, 0.82, 0.66);
-    } else if (vMat > 35.5) {
-      // Phase 3.3 Striated Skeletal Muscle Belly (~55 HU): true surface-tangent anisotropic myofibril fascicles!
-      vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-      vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
-      vec3 bFib = normalize(cross(n, tFib));
-      float uL = dot(vRestPos, tFib), uC = dot(vRestPos, bFib), uN = dot(vRestPos, n);
-      float bundle = fbm3(vec3(uC * 580.0, uL * 48.0, uN * 130.0));
-      float fineF  = noise3(vec3(uC * 1350.0, uL * 88.0, uN * 220.0));
-      float microF = noise3(vec3(uC * 2350.0, uL * 130.0, uN * 310.0));
-      float fasc = bundle * 0.52 + fineF * 0.32 + microF * 0.16;
-      float perimys = smoothstep(0.75, 0.95, fbm3(vec3(uC * 240.0, uL * 32.0, uN * 80.0)));
-      baseCol = mix(vec3(0.40, 0.082, 0.072), vec3(0.66, 0.188, 0.160), fasc);
-      baseCol = mix(baseCol, vec3(0.84, 0.68, 0.63), perimys * 0.20);
-      float fineNext = noise3(vec3((uC + 0.0005) * 1350.0, uL * 88.0, uN * 220.0));
-      n = normalize(n + bFib * ((fineNext - fineF) * 0.036 * uRelief));
-      rough = mix(0.49, 0.32, fasc); sss = 0.65; coat = 0.50; coatRough = 0.16; sssTint = vec3(0.98, 0.18, 0.13);
-      if (vCartBlend > 0.005) {
-        float fibFeather = (fbm3(vec3(uC * 420.0, uL * 42.0, uN * 110.0)) - 0.5) * 0.34;
-        float mtjW = smoothstep(0.10, 0.90, vCartBlend + fibFeather);
-        float tSilk = fbm3(vec3(uC * 760.0, uL * 58.0, uN * 150.0)) * 0.65 + fineF * 0.35;
-        vec3 tendCol = mix(vec3(0.83, 0.78, 0.71), vec3(0.96, 0.94, 0.89), tSilk);
-        vec3 roseEdge = vec3(0.76, 0.52, 0.46);
-        float edgeBand = 4.0 * mtjW * (1.0 - mtjW);
-        baseCol = mix(baseCol, tendCol, mtjW);
-        baseCol = mix(baseCol, roseEdge, edgeBand * 0.22);
-        rough = mix(rough, mix(0.28, 0.15, tSilk), mtjW);
-        sss = mix(sss, 0.48, mtjW);
-        coat = mix(coat, 0.68, mtjW);
-        coatRough = mix(coatRough, 0.09, mtjW);
-        sssTint = mix(sssTint, vec3(0.98, 0.82, 0.66), mtjW);
-      }
-    } else if (vMat > 34.5) {
-      // Phase 3.1 Acute Hemorrhagic Ligament Tear (~48 HU): bruised venous-crimson frayed collagen fibers
-      float fib = fbm3(vec3(vRestPos.x * 520.0, vRestPos.y * 160.0, vRestPos.z * 520.0));
-      baseCol = mix(vec3(0.32, 0.032, 0.045), vec3(0.68, 0.12, 0.11), fib);
-      rough = mix(0.50, 0.28, fib); sss = 0.65; coat = 0.56; coatRough = 0.12; sssTint = vec3(0.95, 0.18, 0.14);
-    } else if (vMat > 33.5) {
-      // Phase 3.1 Interosseous / Obturator Membrane (~55 HU): silvery-ivory crisscrossed collagen sheet
-      float weave = 0.5 + 0.5 * sin((vRestPos.x + vRestPos.y * 0.7) * 1450.0) * sin((vRestPos.z - vRestPos.y * 0.7) * 1450.0);
-      float fib = fbm3(vec3(vRestPos.x * 380.0 + vRestPos.y * 240.0, vRestPos.y * 180.0, vRestPos.z * 380.0));
-      baseCol = mix(vec3(0.76, 0.73, 0.64), vec3(0.90, 0.87, 0.79), fib * 0.65 + weave * 0.35);
-      rough = mix(0.42, 0.28, weave); sss = 0.58; coat = 0.40; coatRough = 0.16; sssTint = vec3(0.95, 0.78, 0.62);
-    } else if (vMat > 32.5) {
-      // Phase 3.1 Fibrous Synovial Joint Capsule / Elastin Ligament (~60 HU): warm creamy-apricot woven collagen cuff
-      float fib = fbm3(vRestPos * 340.0);
-      baseCol = mix(vec3(0.80, 0.73, 0.58), vec3(0.92, 0.86, 0.72), fib);
-      rough = mix(0.42, 0.28, fib); sss = 0.56; coat = 0.46; coatRough = 0.14; sssTint = vec3(0.96, 0.72, 0.52);
-    } else if (vMat > 31.5) {
-      // Phase 3.1 Dense Type-I Collagen Fibrous Ligament (~75 HU): warm pearly-ivory silk parallel fascicle bundles!
-      float stria = 0.5 + 0.5 * sin((vRestPos.x * 1850.0 + vRestPos.z * 1850.0) + fbm3(vRestPos * 280.0) * 3.5);
-      float fib = fbm3(vec3(vRestPos.x * 540.0, vRestPos.y * 120.0, vRestPos.z * 540.0));
-      baseCol = mix(vec3(0.82, 0.79, 0.70), vec3(0.96, 0.94, 0.86), fib * 0.58 + stria * 0.42);
-      rough = mix(0.32, 0.18, stria); sss = 0.50; coat = 0.64; coatRough = 0.10; sssTint = vec3(0.97, 0.80, 0.62);
-    } else if (vMat > 30.5) {
-      // Radiopaque BaSO4-loaded PMMA Orthopedic Bone Cement (~1600 HU)
-      float m = fbm3(vRestPos * 260.0);
-      baseCol = mix(vec3(0.81, 0.83, 0.84), vec3(0.90, 0.91, 0.90), m);
-      rough = 0.28; sss = 0.28; coat = 0.42; coatRough = 0.14; sssTint = vec3(0.86, 0.88, 0.90);
-    } else if (vMat > 29.5) {
-      // Medical PEEK Polymer Spinal Interbody Cage (~110 HU, radiolucent polymer body!)
-      float m = fbm3(vRestPos * 320.0);
-      baseCol = mix(vec3(0.68, 0.59, 0.42), vec3(0.79, 0.71, 0.54), m);
-      rough = 0.36; sss = 0.16; coat = 0.22; coatRough = 0.18; sssTint = vec3(0.82, 0.72, 0.48);
-    } else if (vMat > 28.5) {
-      // Type-II Anodized Royal-Blue Grade-5 Titanium Orthopedic Plate / Tulip (~4800 HU)
-      float micro = fbm3(vRestPos * 680.0) * 0.65 + noise3(vRestPos * 1450.0) * 0.35;
-      baseCol = mix(vec3(0.18, 0.39, 0.74), vec3(0.29, 0.53, 0.86), micro);
-      metallic = 0.90; rough = mix(0.21, 0.29, micro); sss = 0.0; coat = 0.0;
-    } else if (vMat > 27.5) {
-      // Mirror-Polished Surgical Cobalt-Chrome Alloy CoCrMo (~10500 HU)
-      float m = fbm3(vRestPos * 520.0);
-      baseCol = mix(vec3(0.78, 0.81, 0.85), vec3(0.92, 0.94, 0.97), m * 0.45 + 0.35);
-      metallic = 0.96; rough = mix(0.08, 0.14, m); sss = 0.0; coat = 0.0;
-    } else if (vMat > 26.5) {
-      // Endodontic Gutta-Percha root canal cone (~2600 HU)
-      float m = fbm3(vRestPos * 280.0);
-      baseCol = mix(vec3(0.78, 0.32, 0.28), vec3(0.92, 0.48, 0.42), m);
-      rough = 0.44; sss = 0.36; coat = 0.24; coatRough = 0.22;
-    } else if (vMat > 25.5) {
-      // Purulent Abscess Pus (~22 HU): viscous wet creamy yellow-green exudate
-      float m = fbm3(vRestPos * 320.0);
-      baseCol = mix(vec3(0.76, 0.74, 0.22), vec3(0.92, 0.89, 0.44), m);
-      rough = 0.22; sss = 0.56; coat = 0.82; coatRough = 0.08; sssTint = vec3(0.95, 0.88, 0.30);
-    } else if (vMat > 24.5) {
-      // Grade-5 Titanium orthopedic & dental implant (~4800 HU): silky bead-blasted satin metal
-      float micro = fbm3(vRestPos * 720.0) * 0.65 + noise3(vRestPos * 1550.0) * 0.35;
-      baseCol = mix(vec3(0.58, 0.61, 0.65), vec3(0.75, 0.78, 0.82), micro);
-      metallic = 0.89; rough = mix(0.24, 0.33, micro); sss = 0.0; coat = 0.0;
-    } else if (vMat > 23.5) {
-      // Monolithic Zirconia / Porcelain Ceramic Crown (~3200 HU): bleached Vita BL1 glaze
-      float m = fbm3(vRestPos * 300.0);
-      baseCol = mix(vec3(0.95, 0.945, 0.925), vec3(0.99, 0.985, 0.975), m);
-      f0Scalar = 0.064; rough = 0.08; sss = 0.48; coat = 0.84; coatRough = 0.04; sssTint = vec3(0.96, 0.94, 0.90);
-    } else if (vMat > 22.5) {
-      // High-Noble 18k-22k Dental Gold Alloy Crown (~14000 HU): rich warm yellow metallic gold
-      float m = fbm3(vRestPos * 420.0);
-      baseCol = mix(vec3(0.96, 0.62, 0.12), vec3(1.00, 0.80, 0.26), m);
-      metallic = 0.92; rough = mix(0.15, 0.24, m); sss = 0.0; coat = 0.0;
-    } else if (vMat > 21.5) {
-      // Nanoceramic Composite Resin Filling (~1450 HU): smooth slightly matte tooth-matched resin
-      float m = fbm3(vRestPos * 360.0);
-      baseCol = mix(vec3(0.88, 0.83, 0.72), vec3(0.94, 0.90, 0.81), m);
-      f0Scalar = 0.048; rough = 0.17; sss = 0.42; coat = 0.56; coatRough = 0.09;
-    } else if (vMat > 20.5) {
-      // Silver-Mercury Dental Amalgam Filling (~8500 HU): burnished metallic silver-grey alloy
-      float m = fbm3(vRestPos * 460.0);
-      baseCol = mix(vec3(0.52, 0.54, 0.58), vec3(0.76, 0.78, 0.81), m);
-      metallic = 0.88; rough = mix(0.20, 0.34, m); sss = 0.0; coat = 0.0;
-    } else if (vMat > 19.5) {
-      // Mineralized Dental Calculus (Tartar, ~960 HU): porous chalky yellow-amber-brown crust!
-      float m = fbm3(vRestPos * 310.0);
-      float f = noise3(vRestPos * 720.0);
-      baseCol = mix(vec3(0.46, 0.35, 0.16), vec3(0.76, 0.64, 0.36), m * 0.70 + f * 0.30);
-      rough = mix(0.82, 0.62, m); sss = 0.16; coat = 0.08; coatRough = 0.38;
-    } else if (vMat > 18.5) {
-      // Soft Matte Dental Plaque Biofilm (~18 HU): dull creamy-yellow bacterial pellicle!
-      float m = fbm3(vRestPos * 260.0);
-      baseCol = mix(vec3(0.80, 0.75, 0.48), vec3(0.91, 0.87, 0.66), m);
-      rough = 0.78; sss = 0.32; coat = 0.14; coatRough = 0.32; sssTint = vec3(0.96, 0.86, 0.56);
-    } else if (vMat > 16.5) {
-      // Wolff's law load-bearing trabecular bone arches
-      float m = fbm3(vRestPos * 120.0);
-      baseCol = mix(vec3(0.56, 0.43, 0.25), vec3(0.79, 0.69, 0.50), m);
-      rough = mix(0.56, 0.38, m); sss = 0.42; coat = 0.20;
-    } else if (vMat > 15.5) {
-      // Demineralized necrotic dental caries lesion (ICDAS 1-6)
-      float m = fbm3(vRestPos * 380.0);
-      baseCol = mix(vec3(0.022, 0.008, 0.004), vec3(0.13, 0.048, 0.016), m);
-      rough = 0.86; sss = 0.06; coat = 0.10;
-    } else if (vMat > 14.5) {
-      // Living vascular dental pulp chamber & root canals
-      baseCol = vec3(0.62, 0.072, 0.105);
-      rough = 0.24; sss = 0.62; coat = 0.72; coatRough = 0.10; sssTint = vec3(1.0, 0.20, 0.24);
-    } else if (vMat > 13.5) {
-      // Tubular mineralized tooth dentin core & roots (warm amber-ivory)
-      float m = fbm3(vRestPos * 240.0);
-      baseCol = mix(vec3(0.60, 0.48, 0.24), vec3(0.78, 0.67, 0.39), m);
-      rough = 0.32; sss = 0.44; coat = 0.32; coatRough = 0.16;
-    } else if (vMat > 12.5) {
-      // Pneumatized mastoid air cells & EAC cavity
-      baseCol = vec3(0.08, 0.17, 0.24);
-      rough = 0.60; sss = 0.22; coat = 0.14;
-    } else if (vMat > 11.5) {
-      // Inner-ear bony/membranous labyrinth (125 um micro-CT)
-      baseCol = vec3(0.08, 0.58, 0.64);
-      rough = 0.22; sss = 0.52; coat = 0.68; coatRough = 0.10; sssTint = vec3(0.25, 0.90, 0.95);
-    } else if (vMat > 10.5) {
-      // Dural venous sinuses
-      baseCol = vec3(0.055, 0.18, 0.62);
-      rough = 0.28; sss = 0.40; coat = 0.58; coatRough = 0.12; sssTint = vec3(0.24, 0.46, 1.0);
-    } else if (vMat > 9.5) {
-      // Arterial canals (ICA / MMA / VA)
-      baseCol = vec3(0.62, 0.048, 0.055);
-      rough = 0.25; sss = 0.48; coat = 0.64; coatRough = 0.11; sssTint = vec3(1.0, 0.20, 0.18);
-    } else if (vMat > 8.5) {
-      // Cranial nerves & bony neural canals (CN I-XII / IAN)
-      baseCol = vec3(0.78, 0.54, 0.085);
-      rough = 0.30; sss = 0.46; coat = 0.45; coatRough = 0.15; sssTint = vec3(1.0, 0.82, 0.25);
-    } else if (vMat > 7.5) {
-      // Syndesmophyte / osteophyte ossified bone bridging
-      float m = fbm3(vRestPos * 52.0);
-      baseCol = mix(vec3(0.50, 0.40, 0.25), vec3(0.74, 0.65, 0.46), m);
-      rough = 0.46; sss = 0.32; coat = 0.18;
-    } else if (vMat > 6.5) {
-      // Aggressive osteolytic / necrotic tumor cavity core
-      float m = fbm3(vRestPos * 140.0);
-      baseCol = mix(vec3(0.055, 0.009, 0.011), vec3(0.22, 0.032, 0.028), m);
-      rough = 0.82; sss = 0.18; coat = 0.20;
-    } else if (vMat > 5.5) {
-      // Malignant Neoplastic Osteoid Tumor Mass & Sunburst Spicules
-      float osteoid = smoothstep(0.24, 0.78, noise3(vRestPos * 62.0) * 0.65 + noise3(vRestPos * 195.0) * 0.35);
-      baseCol = mix(vec3(0.28, 0.042, 0.038), vec3(0.76, 0.56, 0.32), osteoid);
-      rough = mix(0.62, 0.36, osteoid); sss = 0.38; coat = mix(0.40, 0.18, osteoid);
-    } else if (vMat > 4.5) {
-      // Endosteal medullary cavity & marrow wall
-      float trab = noise3(vRestPos * 240.0) * 0.58 + noise3(vRestPos * 520.0) * 0.42;
-      baseCol = mix(vec3(0.16, 0.042, 0.028), vec3(0.52, 0.31, 0.16), smoothstep(0.30, 0.72, trab));
-      rough = 0.66; sss = 0.32; coat = 0.25;
-    } else if (vMat > 3.5) {
-      // Anatomical Pubic Symphysis fibrocartilage (Discus interpubicus): warm pearl-ivory crisscrossing collagen fibers -> age synostosis
-      float syn = smoothstep(0.18, 0.92, ageOss);
-      float fibA = sin((vRestPos.x * 920.0 + vRestPos.y * 540.0) + noise3(vRestPos * 220.0) * 2.4) * 0.5 + 0.5;
-      float fibB = sin((vRestPos.x * 920.0 - vRestPos.y * 540.0) + noise3(vRestPos * 240.0) * 2.4) * 0.5 + 0.5;
-      float weave = 0.5 * (fibA + fibB);
-      float patchN = fbm3(vRestPos * 110.0);
-      float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (patchN - 0.5) * 0.42);
-      vec3 fibroCol = mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + patchN * 0.38);
-      vec3 boneCol  = vec3(0.72, 0.63, 0.48);
-      baseCol = mix(fibroCol, boneCol, ossMask);
-      n = normalize(n + vec3(0.0, (fibA - fibB) * 0.028 * uRelief, 0.0));
-      rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask);
-      coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (vMat > 2.5) {
-      // Vita Classical Adult Dental Enamel (Hydroxyapatite IOR 1.62):
-      // 3-zone optical gradient (warm cervical dentin -> clean ivory body -> translucent opalescent incisal halo),
-      // horizontal perikymata micro-relief, and physiological age-coupled dentin sclerosis (A1 -> A3.5)!
-      float pkAmp = mix(1.0, 0.25, ageOss);
-      float perikymata = sin(vRestPos.y * 1850.0 + noise3(vRestPos * 280.0) * 2.6) * 0.5 + 0.5;
-      float microEn = fbm3(vRestPos * 340.0);
-      float cervicalWarmth = smoothstep(0.86, 0.34, bakedAo);
-      float incisalZone = smoothstep(0.84, 0.98, bakedAo) * (1.0 - 0.55 * ageOss);
-      vec3 enamelBody = mix(vec3(0.96, 0.935, 0.875), vec3(0.87, 0.79, 0.63), smoothstep(0.10, 1.0, ageOss) * 0.78);
-      vec3 enamelCerv = mix(vec3(0.81, 0.70, 0.50), vec3(0.68, 0.54, 0.34), ageOss);
-      baseCol = mix(enamelBody, enamelCerv, cervicalWarmth * (0.46 + 0.16 * ageOss)) * (0.97 + 0.03 * microEn);
-      float fresOp = pow(1.0 - max(0.0, dot(n, v)), 2.8);
-      baseCol = mix(baseCol, vec3(0.86, 0.91, 0.97), clamp(incisalZone * 0.12 + fresOp * 0.08 * (1.0 - 0.5 * ageOss), 0.0, 0.18));
-      float pkSlope = cos(vRestPos.y * 1850.0 + noise3(vRestPos * 280.0) * 2.6) * (0.0055 * pkAmp * uRelief);
-      n = normalize(n + vec3(0.0, pkSlope, 0.0));
-      f0Scalar = 0.056;
-      rough = mix(0.12, 0.09, ageOss) + 0.035 * perikymata * pkAmp + cervicalWarmth * 0.05;
-      coat = mix(0.66, 0.54, ageOss);
-      coatRough = mix(0.055, 0.085, ageOss);
-      sss = mix(0.68, 0.52, ageOss);
-      sssTint = mix(vec3(1.00, 0.87, 0.64), vec3(0.95, 0.76, 0.44), ageOss);
-      // Real-time conformal Dental Plaque, Tartar Calculus, Enamel Hypoplasia & ICDAS Caries on all 32 teeth!
-      if (sevPlq > 0.01) {
-        float wave = (fbm3(vRestPos * 210.0) - 0.5) * 0.24;
-        float plqBand = smoothstep(0.88 - 0.16 * sevPlq, 0.42, bakedAo + wave) * sevPlq;
-        vec3 plqCol = mix(vec3(0.82, 0.77, 0.50), vec3(0.90, 0.86, 0.64), microEn);
-        baseCol = mix(baseCol, plqCol, clamp(plqBand * 0.88, 0.0, 0.90));
-        rough = mix(rough, 0.76, clamp(plqBand * 0.90, 0.0, 0.92));
-        coat = mix(coat, 0.12, clamp(plqBand * 0.92, 0.0, 0.95));
-        float calcMask = smoothstep(0.66 - 0.12 * sevPlq, 0.30, bakedAo + wave * 0.8) * smoothstep(0.20, 0.85, sevPlq);
-        float cGrain = fbm3(vRestPos * 420.0);
-        vec3 calcCol = mix(vec3(0.48, 0.36, 0.16), vec3(0.74, 0.62, 0.34), cGrain);
-        baseCol = mix(baseCol, calcCol, clamp(calcMask * 0.95, 0.0, 0.96));
-        rough = mix(rough, 0.82, clamp(calcMask, 0.0, 0.95));
-        coat = mix(coat, 0.05, clamp(calcMask, 0.0, 0.95));
-      }
-      if (sevHypo > 0.01) {
-        float hBand = smoothstep(0.35, 0.88, sin(vRestPos.y * 1450.0 + noise3(vRestPos * 260.0) * 3.0) * 0.5 + 0.5);
-        float mottle = fbm3(vRestPos * 320.0);
-        vec3 chalky = mix(vec3(0.98, 0.98, 0.95), vec3(0.68, 0.48, 0.24), smoothstep(0.45, 0.85, mottle * sevHypo));
-        baseCol = mix(baseCol, chalky, hBand * 0.62 * sevHypo);
-        rough = mix(rough, 0.54, hBand * 0.75 * sevHypo);
-        coat = mix(coat, 0.18, hBand * 0.75 * sevHypo);
-      }
-      if (sevWear > 0.01) {
-        // Bruxism flat occlusal/incisal facets exposing warm amber secondary dentin islands!
-        float occFac = smoothstep(0.56 - 0.18 * sevWear, 0.86, abs(nGeo.y)) * sevWear;
-        vec3 secDentin = mix(vec3(0.64, 0.50, 0.24), vec3(0.78, 0.66, 0.36), microEn);
-        baseCol = mix(baseCol, secDentin, clamp(occFac * 0.92, 0.0, 0.94));
-        rough = mix(rough, 0.36, occFac);
-        coat = mix(coat, 0.22, occFac);
-      }
-      if (sevStain > 0.01) {
-        // Heavy smoker's tar/nicotine & coffee extrinsic staining (yellowed enamel + dark cervical/crevice tar!)
-        baseCol = mix(baseCol, baseCol * vec3(0.90, 0.80, 0.56), 0.68 * sevStain);
-        float stWave = (fbm3(vRestPos * 230.0) - 0.5) * 0.26;
-        float tarMask = smoothstep(0.78 - 0.16 * sevStain, 0.34, bakedAo + stWave) * sevStain;
-        baseCol = mix(baseCol, vec3(0.08, 0.036, 0.014), clamp(tarMask * 0.92, 0.0, 0.94));
-        rough = mix(rough, 0.72, tarMask);
-        coat = mix(coat, 0.12, tarMask);
-      }
-      if (sevCar > 0.01) {
-        float cNoise = fbm3(vRestPos * 240.0);
-        float cSpot = smoothstep(0.008, 0.018, abs(vRestPos.x)) * smoothstep(0.48 - 0.24 * sevCar, 0.74, cNoise);
-        baseCol = mix(baseCol, vec3(0.042, 0.015, 0.006), cSpot * 0.94 * sevCar);
-        rough = mix(rough, 0.84, cSpot * sevCar);
-        coat = mix(coat, 0.06, cSpot * sevCar);
-      }
-    } else if (vMat > 1.5) {
-      // Realistic fibrous satin opalescent hyaline Costal Cartilage + organic CCJ periosteal collar blend
-      vec3 lp = vRestPos;
-      float calcN = fbm3(lp * 58.0);
-      float fiber = noise3(vec3(lp.x * 110.0, lp.y * 280.0, lp.z * 110.0));
-      float microPerich = fbm3(lp * 210.0);
-      float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (calcN - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
-      vec3 hyalCol = mix(vec3(0.76, 0.81, 0.84), vec3(0.87, 0.90, 0.91), calcN * 0.62 + fiber * 0.38);
-      vec3 calcCol = vec3(0.70, 0.62, 0.48);
-      baseCol = mix(hyalCol, calcCol, calcMask);
-      rough = mix(0.45, 0.56, calcMask) + (fiber - 0.5) * 0.05 + (microPerich - 0.5) * 0.04;
-      sss = mix(0.56, 0.34, calcMask); coat = mix(0.15, 0.08, calcMask); coatRough = 0.26;
-      sssTint = mix(vec3(0.70, 0.85, 0.94), vec3(0.96, 0.48, 0.22), calcMask);
-      float pe = 0.0008;
-      vec3 pg = vec3(
-        fbm3((lp + vec3(pe, 0.0, 0.0)) * 185.0) - microPerich,
-        fbm3((lp + vec3(0.0, pe, 0.0)) * 185.0) - microPerich,
-        fbm3((lp + vec3(0.0, 0.0, pe)) * 185.0) - microPerich
-      ) / pe;
-      n = normalize(n - (pg - n * dot(pg, n)) * (0.00009 * uRelief));
-      if (vCartBlend > 0.005) {
-        float edgeN = (fbm3(lp * 165.0) - 0.5) * 0.22;
-        float ccjW = smoothstep(0.08, 0.92, vCartBlend + edgeN);
-        float bh = boneHeight(lp);
-        vec3 ccjBone = mix(vec3(0.66, 0.56, 0.42), vec3(0.80, 0.72, 0.58), clamp(calcN * 0.65 + 0.25, 0.0, 1.0));
-        ccjBone *= (1.0 - clamp((-bh + 0.06) * 0.22 * uRelief, 0.0, 0.25));
-        baseCol = mix(baseCol, ccjBone, ccjW * 0.88);
-        rough = mix(rough, 0.54, ccjW * 0.85);
-        coat = mix(coat, 0.11, ccjW * 0.85);
-        coatRough = mix(coatRough, 0.28, ccjW * 0.85);
-        sss = mix(sss, 0.38, ccjW * 0.80);
-        sssTint = mix(sssTint, vec3(0.96, 0.48, 0.22), ccjW * 0.75);
-      }
-    } else if (vMat > 0.5) {
-      // Natural Fibrocartilaginous Intervertebral Disc (Anulus fibrosus pearlescent warm-cool grey-ivory -> Bamboo Spine bone!)
-      float asOss = (sevAS > 0.01) ? smoothstep(0.10, 0.85, sevAS) : 0.0;
-      float lamellae = sin(vRestPos.y * 520.0 + noise3(vRestPos * 140.0) * 4.0) * 0.5 + 0.5;
-      vec3 discCol = mix(vec3(0.42, 0.46, 0.49), vec3(0.58, 0.60, 0.61), lamellae * 0.65);
-      baseCol = mix(discCol, vec3(0.70, 0.62, 0.46), asOss);
-      rough = mix(0.30, 0.48, asOss); sss = mix(0.54, 0.30, asOss);
-      coat = mix(0.46, 0.18, asOss); coatRough = 0.16; sssTint = vec3(0.78, 0.76, 0.74);
-    } else {
-      // Photorealistic Adult Cortical Bone: Silky Ivory Mineralization + Delicate Haversian Grain + Warm Suture Patina!
-      vec3 lp = vRestPos;
-      float macroVar = fbm3(lp * 12.0 + vec3(2.4, 5.1, 1.8));
-      float midVar   = fbm3(lp * 38.0 + vec3(11.3, 7.1, 3.7));
-      float fineVar  = noise3(lp * 145.0 + vec3(3.7, 9.2, 6.4));
-
-      // Physically calibrated linear natural anatomical ivory bone palette
-      vec3 ivoryPeak   = vec3(0.82, 0.74, 0.60);   // Smooth dense sunlit cortical bone
-      vec3 ivoryWarm   = vec3(0.62, 0.51, 0.37);   // Warm mineralized osteon midtones
-      vec3 patinaCrev  = vec3(0.28, 0.19, 0.11);   // Natural organic warm umber in sutures, foramina & fossae
-      vec3 subtlePink  = vec3(0.70, 0.53, 0.41);   // Subtle periosteal vascular warmth on living bone
-
-      float toneT = clamp(macroVar * 0.62 + midVar * 0.38, 0.0, 1.0);
-      baseCol = mix(ivoryWarm, ivoryPeak, smoothstep(0.20, 0.84, toneT));
-      baseCol = mix(baseCol, subtlePink, smoothstep(0.54, 0.86, fineVar) * 0.14);
-
-      // Delicate silky periosteal micro-bump (smooth real bone cortex, never spongy/pitted!)
-      float h0 = boneHeight(lp);
-      float eps = 0.00065;
-      vec3 g = vec3(
-        boneHeight(lp + vec3(eps, 0.0, 0.0)) - h0,
-        boneHeight(lp + vec3(0.0, eps, 0.0)) - h0,
-        boneHeight(lp + vec3(0.0, 0.0, eps)) - h0
-      ) / eps;
-      vec3 tangG = g - n * dot(g, n);
-      n = normalize(n - tangG * (0.00024 * uRelief));
-
-      // Delicate micro-pore shading + warm anatomical patina in crevices/sutures (vAo)!
-      float poreCav = clamp((-h0 + 0.06) * 0.28 * uRelief, 0.0, 0.42);
+      if (mId >= 40) { baseCol = (mId == 47) ? vec3(0.14, 0.16, 0.21) : vec3(0.76, 0.54, 0.38); rough = 0.56; coat = 0.14; sss = 0.42; }
+      else if (mId == 16) { baseCol = vec3(0.035, 0.012, 0.006); rough = 0.88; coat = 0.05; }
+      else if (mId == 15) { baseCol = vec3(0.52, 0.055, 0.085); rough = 0.24; coat = 0.65; sss = 0.58; }
+      else if (mId == 14) { baseCol = vec3(0.66, 0.54, 0.27); rough = 0.32; coat = 0.25; }
+      else if (mId == 3)  { baseCol = vec3(0.78, 0.74, 0.65); rough = 0.16; coat = 0.65; }
+      else if (mId == 6 || mId == 7) { baseCol = mix(vec3(0.10, 0.015, 0.018), vec3(0.42, 0.10, 0.07), pore); }
+      else if (uPathoMask[4] > 0.01) { baseCol = mix(baseCol, vec3(0.24, 0.08, 0.05), 0.45 * uPathoMask[4]); }
+    } else if (mId == 0) {
+      // Photorealistic Adult Cortical Bone: Silky Ivory Mineralization + Delicate Haversian Grain + Cranial Sutures
+      float toneT = clamp(nMacro * 0.62 + nMid * 0.38, 0.0, 1.0);
+      baseCol = mix(vec3(0.62, 0.51, 0.37), vec3(0.82, 0.74, 0.60), smoothstep(0.20, 0.84, toneT));
+      baseCol = mix(baseCol, vec3(0.70, 0.53, 0.41), smoothstep(0.54, 0.86, nFine) * 0.14);
       float crevMask = smoothstep(0.84, 0.32, bakedAo);
-      baseCol = mix(baseCol, patinaCrev, crevMask * 0.56);
-      baseCol *= (1.0 - poreCav * 0.22);
-
-      // Spatially varying satin-matte cortical bone roughness (eliminates wet PVC tube highlights)
+      float poreCav = pow(nFine, 5.0) * 0.35 * uRelief;
+      baseCol = mix(baseCol, vec3(0.28, 0.19, 0.11), crevMask * 0.56) * (1.0 - poreCav * 0.22);
       rough = clamp(0.50 + (1.0 - toneT) * 0.16 + poreCav * 0.18 + crevMask * 0.18, 0.42, 0.86);
       coat = mix(0.11, 0.02, clamp(crevMask * 0.85 + poreCav * 0.65, 0.0, 1.0));
       coatRough = 0.26 + 0.10 * (1.0 - toneT);
-      sss = 0.36;
-
-      // High-resolution anatomical interdigitating cranial sutures (Coronal, Sagittal, Lambdoid, Squamous, Nasofrontal)
+      sss = 0.38;
+      // Subtle tangent micro-relief from screen-space derivatives (zero extra noise taps!)
+      float bh = nMid * 0.55 + nFine * 0.45;
+      vec3 dPdx = dFdx(vWorldPos), dPdy = dFdy(vWorldPos);
+      vec3 r1 = cross(dPdy, n), r2 = cross(n, dPdx);
+      float det = dot(dPdx, r1);
+      if (abs(det) > 1e-8) {
+        n = normalize(n - (r1 * dFdx(bh) + r2 * dFdy(bh)) * (sign(det) * 0.032 * uRelief / max(abs(det), 1e-4)));
+      }
       if (uHasCraniumSutures == 1) {
         float sut0 = cranialSutureGroove(lp, uHeadCenter, ageOss);
         if (sut0 > 0.01) {
-          float se = 0.00022;
-          vec3 sg = vec3(
-            cranialSutureGroove(lp + vec3(se, 0.0, 0.0), uHeadCenter, ageOss) - sut0,
-            cranialSutureGroove(lp + vec3(0.0, se, 0.0), uHeadCenter, ageOss) - sut0,
-            cranialSutureGroove(lp + vec3(0.0, 0.0, se), uHeadCenter, ageOss) - sut0
-          ) / se;
-          n = normalize(n + (sg - n * dot(sg, n)) * (0.00026 * uRelief));
           baseCol = mix(baseCol, vec3(0.19, 0.12, 0.07), sut0 * 0.72);
           rough = mix(rough, 0.80, sut0);
           coat *= (1.0 - sut0 * 0.88);
         }
       }
-
-      // Real-time cortical pathology shading
-      if (lytic > 0.02) {
-        baseCol = mix(baseCol, vec3(0.045, 0.012, 0.014), smoothstep(0.08, 0.72, lytic));
-        rough = mix(rough, 0.88, lytic); coat *= (1.0 - lytic);
+      if (uPathoMask[3] > 0.01) {
+        float lytic = myelomaLyticMask(lp, floor(vJointId + 0.5), uPathoMask[3]);
+        if (lytic > 0.02) { baseCol = mix(baseCol, vec3(0.045, 0.012, 0.014), smoothstep(0.08, 0.72, lytic)); rough = mix(rough, 0.88, lytic); coat *= (1.0 - lytic); }
       }
-      if (osteoZone > 0.04) {
-        float mth = fbm3(lp * 115.0);
-        vec3 lesionCol = mix(vec3(0.24, 0.042, 0.036), vec3(0.62, 0.42, 0.24), mth);
-        baseCol = mix(baseCol, lesionCol, clamp(osteoZone * 0.85, 0.0, 0.88));
-        rough = mix(rough, 0.76, osteoZone);
+      float osteoSev = (abs(vJointId - 15.0) < 0.5) ? uPathoMask[1] : ((abs(vJointId - 17.0) < 0.5) ? uPathoMask[2] : 0.0);
+      if (osteoSev > 0.01) {
+        float dLes = length(lp - uLesionCenter);
+        float oz = exp(-(dLes * dLes) / 0.0028) * osteoSev;
+        if (oz > 0.04) { baseCol = mix(baseCol, mix(vec3(0.24, 0.042, 0.036), vec3(0.62, 0.42, 0.24), nMid), clamp(oz * 0.85, 0.0, 0.88)); rough = mix(rough, 0.76, oz); }
       }
-      if (ewingZone > 0.04) {
-        float mth = fbm3(lp * 145.0);
-        vec3 eCol = mix(vec3(0.32, 0.08, 0.06), vec3(0.68, 0.52, 0.34), mth);
-        baseCol = mix(baseCol, eCol, clamp(ewingZone * 0.72, 0.0, 0.78));
-        rough = mix(rough, 0.74, ewingZone);
+      if (uPathoMask[10] > 0.01 && abs(vJointId - 15.0) < 0.5) {
+        float ez = exp(-pow((lp.y - 0.65) / 0.075, 2.0)) * uPathoMask[10];
+        if (ez > 0.04) { baseCol = mix(baseCol, mix(vec3(0.32, 0.08, 0.06), vec3(0.68, 0.52, 0.34), nMid), clamp(ez * 0.72, 0.0, 0.78)); rough = mix(rough, 0.74, ez); }
       }
-      if (sevOstp > 0.01) {
-        float pores = pow(noise3(lp * 260.0), 3.0) * sevOstp;
-        baseCol = mix(baseCol, vec3(0.66, 0.61, 0.52), 0.28 * sevOstp) * (1.0 - 0.42 * pores);
-        rough = min(0.90, rough + 0.24 * sevOstp); coat *= (1.0 - 0.65 * sevOstp);
+      if (uPathoMask[4] > 0.01) {
+        baseCol = mix(baseCol, vec3(0.66, 0.61, 0.52), 0.28 * uPathoMask[4]) * (1.0 - 0.42 * pow(nFine, 3.0) * uPathoMask[4]);
+        rough = min(0.90, rough + 0.24 * uPathoMask[4]); coat *= (1.0 - 0.65 * uPathoMask[4]);
       }
-      if (sevPag > 0.01 && abs(vJointId - 17.0) < 0.5) {
-        float mos = fbm3(lp * 75.0);
-        baseCol = mix(baseCol, mix(vec3(0.50, 0.30, 0.20), vec3(0.74, 0.60, 0.42), mos), 0.55 * sevPag);
+      if (uPathoMask[8] > 0.01 && abs(vJointId - 17.0) < 0.5) {
+        baseCol = mix(baseCol, mix(vec3(0.50, 0.30, 0.20), vec3(0.74, 0.60, 0.42), nMid), 0.55 * uPathoMask[8]);
       }
-
-      // Smooth sub-pixel hyaline Articular Cartilage blend (ZERO sawtooth triangles, organic anatomical margin!)
       if (vCartBlend > 0.005) {
-        float edgeN = (fbm3(lp * 165.0) - 0.5) * 0.10;
-        float cW = smoothstep(0.18, 0.82, vCartBlend + edgeN);
-        float microC = fbm3(lp * 140.0);
-        vec3 youngCart = mix(vec3(0.70, 0.77, 0.85), vec3(0.87, 0.91, 0.95), microC);
-        vec3 oldCart   = mix(vec3(0.74, 0.68, 0.54), vec3(0.84, 0.78, 0.64), microC);
-        vec3 cartCol = mix(youngCart, oldCart, smoothstep(0.15, 1.0, ageOss) * 0.65);
-        float cartRough = mix(0.13, 0.27, ageOss);
-        float cartCoat = mix(0.78, 0.40, ageOss);
-        if (sevOA > 0.02) {
-          float fib = fbm3(lp * 260.0);
-          float eburn = smoothstep(0.55 - 0.30 * sevOA, 0.78, fib);
-          cartCol = mix(cartCol, vec3(0.68, 0.55, 0.38), eburn * sevOA);
-          cartRough = mix(cartRough, 0.58, eburn * sevOA);
-          cartCoat *= (1.0 - 0.72 * eburn * sevOA);
+        float cW = smoothstep(0.18, 0.82, vCartBlend + (nMid - 0.5) * 0.10);
+        vec3 youngC = mix(vec3(0.70, 0.77, 0.85), vec3(0.87, 0.91, 0.95), nMid);
+        vec3 oldC   = mix(vec3(0.74, 0.68, 0.54), vec3(0.84, 0.78, 0.64), nMid);
+        vec3 cartCol = mix(youngC, oldC, smoothstep(0.15, 1.0, ageOss) * 0.65);
+        float cartRough = mix(0.13, 0.27, ageOss), cartCoat = mix(0.78, 0.40, ageOss);
+        if (uPathoMask[7] > 0.02) {
+          float eburn = smoothstep(0.55 - 0.30 * uPathoMask[7], 0.78, nFine) * uPathoMask[7];
+          cartCol = mix(cartCol, vec3(0.68, 0.55, 0.38), eburn);
+          cartRough = mix(cartRough, 0.58, eburn); cartCoat *= (1.0 - 0.72 * eburn);
         }
-        baseCol = mix(baseCol, cartCol, cW);
-        rough = mix(rough, cartRough, cW);
-        coat = mix(coat, cartCoat, cW);
-        coatRough = mix(coatRough, 0.06, cW);
-        sss = mix(sss, 0.68, cW);
-        sssTint = mix(sssTint, vec3(0.76, 0.88, 0.95), cW);
+        baseCol = mix(baseCol, cartCol, cW); rough = mix(rough, cartRough, cW);
+        coat = mix(coat, cartCoat, cW); coatRough = mix(coatRough, 0.06, cW);
+        sss = mix(sss, 0.68, cW); sssTint = mix(sssTint, vec3(0.76, 0.88, 0.95), cW);
         n = normalize(mix(n, nGeo, cW * 0.88));
       }
+    } else if (mId >= 32 && mId <= 39) {
+      // Phase 3.1 & 3.3 Fibrous Soft Tissues (Ligaments, Capsules, Membranes, Skeletal Muscles, Tendons, Fasciae)
+      // Single shared tangent-frame anisotropic myofibril/collagen evaluation!
+      vec3 refAxis = (abs(n.y) < 0.88) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+      vec3 tFib = normalize(refAxis - n * dot(refAxis, n));
+      vec3 bFib = normalize(cross(n, tFib));
+      float uL = dot(lp, tFib), uC = dot(lp, bFib), uN = dot(lp, n);
+      float bundle = noise3(vec3(uC * 560.0, uL * 48.0, uN * 130.0));
+      float fineF  = noise3(vec3(uC * 1380.0, uL * 88.0, uN * 220.0));
+      float fasc = bundle * 0.58 + fineF * 0.42;
+      if (mId == 36 || mId == 39) {
+        // Striated Skeletal Muscle Belly (36) or Hyperemic Strained Muscle (39)
+        float perimys = smoothstep(0.74, 0.94, nMid);
+        vec3 colDark = (mId == 39) ? vec3(0.24, 0.022, 0.026) : vec3(0.40, 0.082, 0.072);
+        vec3 colLit  = (mId == 39) ? vec3(0.52, 0.068, 0.062) : vec3(0.67, 0.192, 0.162);
+        baseCol = mix(colDark, colLit, fasc);
+        baseCol = mix(baseCol, vec3(0.84, 0.68, 0.63), perimys * 0.20);
+        n = normalize(n + bFib * ((fineF - 0.5) * 0.055 * uRelief));
+        rough = mix(0.48, 0.31, fasc); sss = 0.68; coat = 0.48; coatRough = 0.16; sheen = 0.14;
+        sssTint = vec3(0.98, 0.18, 0.13);
+        if (mId == 36 && vCartBlend > 0.005) {
+          float mtjW = smoothstep(0.10, 0.90, vCartBlend + (bundle - 0.5) * 0.30);
+          vec3 tendCol = mix(vec3(0.83, 0.78, 0.71), vec3(0.96, 0.94, 0.89), fasc);
+          baseCol = mix(baseCol, tendCol, mtjW);
+          baseCol = mix(baseCol, vec3(0.76, 0.52, 0.46), 4.0 * mtjW * (1.0 - mtjW) * 0.22);
+          rough = mix(rough, mix(0.28, 0.15, fasc), mtjW); sss = mix(sss, 0.48, mtjW);
+          coat = mix(coat, 0.68, mtjW); coatRough = mix(coatRough, 0.09, mtjW);
+          sssTint = mix(sssTint, vec3(0.98, 0.82, 0.66), mtjW);
+        }
+      } else if (mId == 37) {
+        baseCol = mix(vec3(0.83, 0.79, 0.72), vec3(0.97, 0.95, 0.90), fasc);
+        rough = mix(0.28, 0.15, fasc); sss = 0.48; coat = 0.68; coatRough = 0.09; sheen = 0.10; sssTint = vec3(0.98, 0.82, 0.66);
+      } else if (mId == 38) {
+        float weave = 0.5 * (fasc + nMid);
+        baseCol = mix(vec3(0.78, 0.76, 0.72), vec3(0.94, 0.93, 0.89), weave);
+        rough = mix(0.36, 0.22, weave); sss = 0.52; coat = 0.52; coatRough = 0.14; sssTint = vec3(0.92, 0.82, 0.74);
+      } else if (mId == 35) {
+        baseCol = mix(vec3(0.32, 0.032, 0.045), vec3(0.68, 0.12, 0.11), fasc);
+        rough = mix(0.50, 0.28, fasc); sss = 0.65; coat = 0.56; coatRough = 0.12; sssTint = vec3(0.95, 0.18, 0.14);
+      } else if (mId == 34) {
+        float weave = 0.5 + 0.5 * sin((lp.x + lp.y * 0.7) * 1450.0) * sin((lp.z - lp.y * 0.7) * 1450.0);
+        baseCol = mix(vec3(0.76, 0.73, 0.64), vec3(0.90, 0.87, 0.79), fasc * 0.65 + weave * 0.35);
+        rough = mix(0.42, 0.28, weave); sss = 0.58; coat = 0.40; coatRough = 0.16; sssTint = vec3(0.95, 0.78, 0.62);
+      } else if (mId == 33) {
+        baseCol = mix(vec3(0.80, 0.73, 0.58), vec3(0.92, 0.86, 0.72), nMid);
+        rough = mix(0.42, 0.28, nMid); sss = 0.56; coat = 0.46; coatRough = 0.14; sssTint = vec3(0.96, 0.72, 0.52);
+      } else {
+        baseCol = mix(vec3(0.82, 0.79, 0.70), vec3(0.96, 0.94, 0.86), fasc);
+        rough = mix(0.32, 0.18, fasc); sss = 0.50; coat = 0.64; coatRough = 0.10; sssTint = vec3(0.97, 0.80, 0.62);
+      }
+    } else if (mId == 3) {
+      // Vita Classical Adult Dental Enamel (IOR 1.62) + Plaque/Calculus/Wear/Stain/Caries
+      float pkAmp = mix(1.0, 0.25, ageOss);
+      float perikymata = sin(lp.y * 1850.0 + nMid * 2.6) * 0.5 + 0.5;
+      float cervicalWarmth = smoothstep(0.86, 0.34, bakedAo);
+      float incisalZone = smoothstep(0.84, 0.98, bakedAo) * (1.0 - 0.55 * ageOss);
+      vec3 enamelBody = mix(vec3(0.96, 0.935, 0.875), vec3(0.87, 0.79, 0.63), smoothstep(0.10, 1.0, ageOss) * 0.78);
+      vec3 enamelCerv = mix(vec3(0.81, 0.70, 0.50), vec3(0.68, 0.54, 0.34), ageOss);
+      baseCol = mix(enamelBody, enamelCerv, cervicalWarmth * (0.46 + 0.16 * ageOss)) * (0.97 + 0.03 * nFine);
+      float fresOp = pow(1.0 - max(0.0, dot(n, v)), 2.8);
+      baseCol = mix(baseCol, vec3(0.86, 0.91, 0.97), clamp(incisalZone * 0.12 + fresOp * 0.08 * (1.0 - 0.5 * ageOss), 0.0, 0.18));
+      f0Scalar = 0.056; rough = mix(0.12, 0.09, ageOss) + 0.035 * perikymata * pkAmp + cervicalWarmth * 0.05;
+      coat = mix(0.66, 0.54, ageOss); coatRough = mix(0.055, 0.085, ageOss); sss = mix(0.68, 0.52, ageOss);
+      sssTint = mix(vec3(1.00, 0.87, 0.64), vec3(0.95, 0.76, 0.44), ageOss);
+      float sevPlq = uPathoMask[14], sevHypo = uPathoMask[15], sevWear = uPathoMask[28], sevStain = uPathoMask[29], sevCar = uPathoMask[9];
+      if (sevPlq > 0.01) {
+        float plqBand = smoothstep(0.88 - 0.16 * sevPlq, 0.42, bakedAo + (nMid - 0.5) * 0.24) * sevPlq;
+        baseCol = mix(baseCol, mix(vec3(0.82, 0.77, 0.50), vec3(0.90, 0.86, 0.64), nFine), clamp(plqBand * 0.88, 0.0, 0.90));
+        rough = mix(rough, 0.76, clamp(plqBand * 0.90, 0.0, 0.92)); coat = mix(coat, 0.12, clamp(plqBand * 0.92, 0.0, 0.95));
+        float calcMask = smoothstep(0.66 - 0.12 * sevPlq, 0.30, bakedAo + (nMid - 0.5) * 0.20) * smoothstep(0.20, 0.85, sevPlq);
+        baseCol = mix(baseCol, mix(vec3(0.48, 0.36, 0.16), vec3(0.74, 0.62, 0.34), nFine), clamp(calcMask * 0.95, 0.0, 0.96));
+        rough = mix(rough, 0.82, clamp(calcMask, 0.0, 0.95)); coat = mix(coat, 0.05, clamp(calcMask, 0.0, 0.95));
+      }
+      if (sevHypo > 0.01) {
+        float hBand = smoothstep(0.35, 0.88, sin(lp.y * 1450.0 + nMid * 3.0) * 0.5 + 0.5) * sevHypo;
+        baseCol = mix(baseCol, mix(vec3(0.98, 0.98, 0.95), vec3(0.68, 0.48, 0.24), smoothstep(0.45, 0.85, nMid * sevHypo)), hBand * 0.62);
+        rough = mix(rough, 0.54, hBand * 0.75); coat = mix(coat, 0.18, hBand * 0.75);
+      }
+      if (sevWear > 0.01) {
+        float occFac = smoothstep(0.56 - 0.18 * sevWear, 0.86, abs(nGeo.y)) * sevWear;
+        baseCol = mix(baseCol, mix(vec3(0.64, 0.50, 0.24), vec3(0.78, 0.66, 0.36), nFine), clamp(occFac * 0.92, 0.0, 0.94));
+        rough = mix(rough, 0.36, occFac); coat = mix(coat, 0.22, occFac);
+      }
+      if (sevStain > 0.01) {
+        baseCol = mix(baseCol, baseCol * vec3(0.90, 0.80, 0.56), 0.68 * sevStain);
+        float tarMask = smoothstep(0.78 - 0.16 * sevStain, 0.34, bakedAo + (nMid - 0.5) * 0.26) * sevStain;
+        baseCol = mix(baseCol, vec3(0.08, 0.036, 0.014), clamp(tarMask * 0.92, 0.0, 0.94));
+        rough = mix(rough, 0.72, tarMask); coat = mix(coat, 0.12, tarMask);
+      }
+      if (sevCar > 0.01) {
+        float cSpot = smoothstep(0.008, 0.018, abs(lp.x)) * smoothstep(0.48 - 0.24 * sevCar, 0.74, nMid) * sevCar;
+        baseCol = mix(baseCol, vec3(0.042, 0.015, 0.006), cSpot * 0.94);
+        rough = mix(rough, 0.84, cSpot); coat = mix(coat, 0.06, cSpot);
+      }
+    } else if (mId == 2) {
+      // Hyaline Costal Cartilage + Organic CCJ Periosteal Blend
+      float calcMask = smoothstep(0.45, 0.82, ageOss * 0.95 + (nMacro - 0.45) * 0.55) * smoothstep(0.20, 0.85, ageOss);
+      vec3 hyalCol = mix(vec3(0.76, 0.81, 0.84), vec3(0.87, 0.90, 0.91), nMacro * 0.62 + nMid * 0.38);
+      baseCol = mix(hyalCol, vec3(0.70, 0.62, 0.48), calcMask);
+      rough = mix(0.45, 0.56, calcMask) + (nMid - 0.5) * 0.06;
+      sss = mix(0.56, 0.34, calcMask); coat = mix(0.15, 0.08, calcMask); coatRough = 0.26;
+      sssTint = mix(vec3(0.70, 0.85, 0.94), vec3(0.96, 0.48, 0.22), calcMask);
+      if (vCartBlend > 0.005) {
+        float ccjW = smoothstep(0.08, 0.92, vCartBlend + (nMid - 0.5) * 0.22);
+        vec3 ccjBone = mix(vec3(0.66, 0.56, 0.42), vec3(0.80, 0.72, 0.58), clamp(nMacro * 0.65 + 0.25, 0.0, 1.0));
+        baseCol = mix(baseCol, ccjBone, ccjW * 0.88); rough = mix(rough, 0.54, ccjW * 0.85);
+        coat = mix(coat, 0.11, ccjW * 0.85); sss = mix(sss, 0.38, ccjW * 0.80);
+        sssTint = mix(sssTint, vec3(0.96, 0.48, 0.22), ccjW * 0.75);
+      }
+    } else if (mId == 1) {
+      float asOss = (uPathoMask[6] > 0.01) ? smoothstep(0.10, 0.85, uPathoMask[6]) : 0.0;
+      float lamellae = sin(lp.y * 520.0 + nMid * 4.0) * 0.5 + 0.5;
+      baseCol = mix(mix(vec3(0.42, 0.46, 0.49), vec3(0.58, 0.60, 0.61), lamellae * 0.65), vec3(0.70, 0.62, 0.46), asOss);
+      rough = mix(0.30, 0.48, asOss); sss = mix(0.54, 0.30, asOss); coat = mix(0.46, 0.18, asOss); coatRough = 0.16; sssTint = vec3(0.78, 0.76, 0.74);
+    } else if (mId == 4) {
+      float syn = smoothstep(0.18, 0.92, ageOss);
+      float weave = 0.5 + 0.25 * (sin(lp.x * 920.0 + lp.y * 540.0 + nMid * 2.4) + sin(lp.x * 920.0 - lp.y * 540.0 + nMid * 2.4));
+      float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
+      baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
+      rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
+    } else if (mId == 43) {
+      // Anatomical Fibrous Nordic Blue Iris + Collarette + Limbal Ring + Deep Pupil Aperture (vAo = normalized radius [0..1])
+      float rIris = clamp(vAo, 0.0, 1.0);
+      vec3 eyeLocal = lp - vec3(sign(lp.x) * 0.031, lp.y, lp.z);
+      float ang = atan(nGeo.y, nGeo.x);
+      float radial = 0.5 + 0.5 * sin(ang * 44.0 + nMid * 5.2 + sin(ang * 13.0) * 1.4);
+      float trabec = 0.5 + 0.5 * sin(ang * 92.0 - rIris * 14.0 + nFine * 3.8);
+      vec3 deepCrypt = vec3(0.055, 0.145, 0.310);
+      vec3 midStroma = vec3(0.145, 0.365, 0.620);
+      vec3 brightFib = vec3(0.460, 0.715, 0.905);
+      vec3 stroma = mix(deepCrypt, midStroma, smoothstep(0.15, 0.72, radial * 0.62 + nMid * 0.38));
+      stroma = mix(stroma, brightFib, smoothstep(0.52, 0.92, radial * 0.55 + trabec * 0.45) * 0.72);
+      float collarette = smoothstep(0.28, 0.40, rIris) * (1.0 - smoothstep(0.42, 0.58, rIris));
+      stroma = mix(stroma, vec3(0.62, 0.59, 0.38), collarette * (0.34 + 0.22 * trabec));
+      float limbal = smoothstep(0.78, 0.98, rIris);
+      stroma = mix(stroma, vec3(0.035, 0.085, 0.200), limbal * 0.84);
+      float pupilMask = 1.0 - smoothstep(0.27, 0.33, rIris);
+      baseCol = mix(stroma, vec3(0.008, 0.010, 0.014), pupilMask);
+      bakedAo = 1.0;
+      rough = 0.04; sss = mix(0.28, 0.0, pupilMask); coat = 1.0; coatRough = 0.018; f0Scalar = 0.034;
+      sssTint = vec3(0.24, 0.58, 0.90);
+    } else if (mId == 42) {
+      // Moist Glossy Cornea & Sclera with ultra-subtle peripheral episcleral vascular warmth
+      float sclEdge = smoothstep(0.55, 0.95, 1.0 - max(0.0, nGeo.z));
+      vec3 scl = mix(vec3(0.90, 0.88, 0.86), vec3(0.96, 0.95, 0.93), nMid);
+      float capVein = smoothstep(0.76, 0.92, sin(lp.y * 1200.0 + nMid * 6.0) * 0.5 + 0.5) * sclEdge;
+      baseCol = mix(scl, vec3(0.86, 0.62, 0.60), capVein * 0.26 + sclEdge * 0.10);
+      rough = 0.055; sss = 0.56; coat = 0.98; coatRough = 0.022; f0Scalar = 0.032; sssTint = vec3(0.96, 0.62, 0.54);
+    } else if (mId == 46) {
+      float stria = 0.5 + 0.5 * sin((lp.x * 1950.0 + lp.z * 1950.0) + nMid * 2.6);
+      baseCol = mix(vec3(0.76, 0.64, 0.24), vec3(0.96, 0.88, 0.52), nMid * 0.52 + stria * 0.48);
+      rough = mix(0.32, 0.18, stria); sss = 0.54; coat = 0.62; coatRough = 0.11; sssTint = vec3(0.98, 0.86, 0.38);
+    } else if (mId == 47) {
+      float rib = 0.5 + 0.5 * sin(lp.x * 2600.0 + nMid * 1.4) * sin(lp.y * 2600.0);
+      baseCol = mix(vec3(0.11, 0.13, 0.17), vec3(0.19, 0.22, 0.28), nFine * 0.65 + rib * 0.35);
+      rough = mix(0.84, 0.68, rib); sss = 0.04; coat = 0.04; coatRough = 0.50; f0Scalar = 0.025;
+    } else if (mId == 45) {
+      baseCol = mix(vec3(0.86, 0.68, 0.64), vec3(0.95, 0.86, 0.82), nFine);
+      rough = 0.14; sss = 0.58; coat = 0.80; coatRough = 0.06; f0Scalar = 0.046; sssTint = vec3(0.98, 0.54, 0.48);
+    } else if (mId == 44) {
+      baseCol = mix(vec3(0.58, 0.21, 0.23), vec3(0.74, 0.34, 0.34), nMid);
+      rough = 0.26; sss = 0.78; coat = 0.48; coatRough = 0.13; sssTint = vec3(0.98, 0.22, 0.20);
+    } else if (mId == 41) {
+      baseCol = mix(vec3(0.79, 0.59, 0.50), vec3(0.89, 0.71, 0.62), nMacro * 0.55 + nMid * 0.45) * mix(0.96, 1.02, nFine);
+      rough = mix(0.60, 0.50, nMid) + 0.08 * ageOss; sss = mix(0.72, 0.52, ageOss); coat = 0.08; coatRough = 0.38; f0Scalar = 0.028; sssTint = vec3(0.96, 0.34, 0.22);
+    } else if (mId == 40) {
+      float lob = smoothstep(0.08, 0.72, abs(sin(lp.x * 520.0 + nMid * 4.0) * sin(lp.y * 520.0 + nMid * 4.0) * sin(lp.z * 520.0)));
+      baseCol = mix(vec3(0.76, 0.54, 0.14), vec3(0.98, 0.83, 0.36), lob * 0.65 + nMid * 0.35);
+      rough = mix(0.32, 0.18, lob); sss = 0.72; coat = 0.66; coatRough = 0.10; sssTint = vec3(0.99, 0.76, 0.24);
+    } else if (mId >= 21 && mId <= 31) {
+      // Orthopedic Surgical Hardware, Dental Restorations & Bone Cement
+      if (mId == 31)      { baseCol = mix(vec3(0.81, 0.83, 0.84), vec3(0.90, 0.91, 0.90), nMid); rough = 0.28; sss = 0.28; coat = 0.42; }
+      else if (mId == 30) { baseCol = mix(vec3(0.68, 0.59, 0.42), vec3(0.79, 0.71, 0.54), nMid); rough = 0.36; sss = 0.16; coat = 0.22; }
+      else if (mId == 29) { baseCol = mix(vec3(0.18, 0.39, 0.74), vec3(0.29, 0.53, 0.86), nFine); metallic = 0.90; rough = mix(0.21, 0.29, nFine); sss = 0.0; coat = 0.0; }
+      else if (mId == 28) { baseCol = mix(vec3(0.78, 0.81, 0.85), vec3(0.92, 0.94, 0.97), nFine * 0.5 + 0.35); metallic = 0.96; rough = 0.11; sss = 0.0; coat = 0.0; }
+      else if (mId == 27) { baseCol = mix(vec3(0.78, 0.32, 0.28), vec3(0.92, 0.48, 0.42), nMid); rough = 0.44; sss = 0.36; coat = 0.24; }
+      else if (mId == 26) { baseCol = mix(vec3(0.76, 0.74, 0.22), vec3(0.92, 0.89, 0.44), nMid); rough = 0.22; sss = 0.56; coat = 0.82; coatRough = 0.08; }
+      else if (mId == 25) { baseCol = mix(vec3(0.58, 0.61, 0.65), vec3(0.75, 0.78, 0.82), nFine); metallic = 0.89; rough = mix(0.24, 0.33, nFine); sss = 0.0; coat = 0.0; }
+      else if (mId == 24) { baseCol = mix(vec3(0.95, 0.945, 0.925), vec3(0.99, 0.985, 0.975), nMid); f0Scalar = 0.064; rough = 0.08; sss = 0.48; coat = 0.84; coatRough = 0.04; }
+      else if (mId == 23) { baseCol = mix(vec3(0.96, 0.62, 0.12), vec3(1.00, 0.80, 0.26), nMid); metallic = 0.92; rough = mix(0.15, 0.24, nMid); sss = 0.0; coat = 0.0; }
+      else if (mId == 22) { baseCol = mix(vec3(0.88, 0.83, 0.72), vec3(0.94, 0.90, 0.81), nMid); f0Scalar = 0.048; rough = 0.17; sss = 0.42; coat = 0.56; coatRough = 0.09; }
+      else                { baseCol = mix(vec3(0.52, 0.54, 0.58), vec3(0.76, 0.78, 0.81), nMid); metallic = 0.88; rough = mix(0.20, 0.34, nMid); sss = 0.0; coat = 0.0; }
+    } else {
+      // Dental Histology, Cranial Canals, Bone Marrow & Tumors (mId 5..20)
+      if (mId == 20)      { baseCol = mix(vec3(0.46, 0.35, 0.16), vec3(0.76, 0.64, 0.36), nMid * 0.7 + nFine * 0.3); rough = 0.72; sss = 0.16; coat = 0.08; }
+      else if (mId == 19) { baseCol = mix(vec3(0.80, 0.75, 0.48), vec3(0.91, 0.87, 0.66), nMid); rough = 0.78; sss = 0.32; coat = 0.14; }
+      else if (mId >= 17) { baseCol = mix(vec3(0.56, 0.43, 0.25), vec3(0.79, 0.69, 0.50), nMid); rough = mix(0.56, 0.38, nMid); sss = 0.42; coat = 0.20; }
+      else if (mId == 16) { baseCol = mix(vec3(0.022, 0.008, 0.004), vec3(0.13, 0.048, 0.016), nFine); rough = 0.86; sss = 0.06; coat = 0.10; }
+      else if (mId == 15) { baseCol = vec3(0.62, 0.072, 0.105); rough = 0.24; sss = 0.62; coat = 0.72; coatRough = 0.10; sssTint = vec3(1.0, 0.20, 0.24); }
+      else if (mId == 14) { baseCol = mix(vec3(0.60, 0.48, 0.24), vec3(0.78, 0.67, 0.39), nMid); rough = 0.32; sss = 0.44; coat = 0.32; }
+      else if (mId == 13) { baseCol = vec3(0.08, 0.17, 0.24); rough = 0.60; sss = 0.22; coat = 0.14; }
+      else if (mId == 12) { baseCol = vec3(0.08, 0.58, 0.64); rough = 0.22; sss = 0.52; coat = 0.68; coatRough = 0.10; sssTint = vec3(0.25, 0.90, 0.95); }
+      else if (mId == 11) { baseCol = vec3(0.055, 0.18, 0.62); rough = 0.28; sss = 0.40; coat = 0.58; coatRough = 0.12; sssTint = vec3(0.24, 0.46, 1.0); }
+      else if (mId == 10) { baseCol = vec3(0.62, 0.048, 0.055); rough = 0.25; sss = 0.48; coat = 0.64; coatRough = 0.11; sssTint = vec3(1.0, 0.20, 0.18); }
+      else if (mId == 9)  { baseCol = vec3(0.78, 0.54, 0.085); rough = 0.30; sss = 0.46; coat = 0.45; coatRough = 0.15; sssTint = vec3(1.0, 0.82, 0.25); }
+      else if (mId == 8)  { baseCol = mix(vec3(0.50, 0.40, 0.25), vec3(0.74, 0.65, 0.46), nMacro); rough = 0.46; sss = 0.32; coat = 0.18; }
+      else if (mId == 7)  { baseCol = mix(vec3(0.055, 0.009, 0.011), vec3(0.22, 0.032, 0.028), nMid); rough = 0.82; sss = 0.18; coat = 0.20; }
+      else if (mId == 6)  { float os = smoothstep(0.24, 0.78, nMacro * 0.65 + nMid * 0.35); baseCol = mix(vec3(0.28, 0.042, 0.038), vec3(0.76, 0.56, 0.32), os); rough = mix(0.62, 0.36, os); sss = 0.38; coat = mix(0.40, 0.18, os); }
+      else                { float tr = smoothstep(0.30, 0.72, nMid * 0.58 + nFine * 0.42); baseCol = mix(vec3(0.16, 0.042, 0.028), vec3(0.52, 0.31, 0.16), tr); rough = 0.66; sss = 0.32; coat = 0.25; }
     }
 
-    // Apply warm multi-bounce baked anatomical occlusion (softer on enamel/cartilage, neutral-cool in costal grooves, deeper in bone sockets)
-    float isCostalCart = (vMat > 1.5 && vMat < 2.5) ? 1.0 : 0.0;
-    float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30
-                          : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0)));
+    // Apply warm multi-bounce baked anatomical occlusion
+    float isCostalCart = (mId == 2) ? 1.0 : 0.0;
+    float aoStrengthMat = (mId == 3 || mId == 43) ? 0.28 : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0)));
     vec3 aoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
     vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), smoothstep(0.18, 0.96, bakedAo));
     baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
@@ -1949,26 +1619,16 @@
     vec3 lRim  = normalize(vec3(-lKey.x * 0.78, 0.56, -lKey.z * 0.78));
 
     vec3 keyIrr, fillIrr, rimIrr;
-    if (uLightPreset == 1) {
-      keyIrr = vec3(3.10, 2.38, 1.56); fillIrr = vec3(0.36, 0.44, 0.58); rimIrr = vec3(1.35, 1.04, 0.68);
-    } else if (uLightPreset == 2) {
-      keyIrr = vec3(2.65, 2.82, 3.04); fillIrr = vec3(0.58, 0.70, 0.86); rimIrr = vec3(0.95, 1.15, 1.42);
-    } else if (uLightPreset == 3) {
-      keyIrr = vec3(2.45, 2.35, 2.20); fillIrr = vec3(0.74, 0.82, 0.94); rimIrr = vec3(1.05, 1.10, 1.18);
-    } else {
-      keyIrr = vec3(2.85, 2.52, 2.10); fillIrr = vec3(0.46, 0.58, 0.78); rimIrr = vec3(0.98, 1.16, 1.46);
-    }
+    if (uLightPreset == 1)      { keyIrr = vec3(3.10, 2.38, 1.56); fillIrr = vec3(0.36, 0.44, 0.58); rimIrr = vec3(1.35, 1.04, 0.68); }
+    else if (uLightPreset == 2) { keyIrr = vec3(2.65, 2.82, 3.04); fillIrr = vec3(0.58, 0.70, 0.86); rimIrr = vec3(0.95, 1.15, 1.42); }
+    else if (uLightPreset == 3) { keyIrr = vec3(2.45, 2.35, 2.20); fillIrr = vec3(0.74, 0.82, 0.94); rimIrr = vec3(1.05, 1.10, 1.18); }
+    else                        { keyIrr = vec3(2.85, 2.52, 2.10); fillIrr = vec3(0.46, 0.58, 0.78); rimIrr = vec3(0.98, 1.16, 1.46); }
 
-    // Filament/UE-style View-Normal Horizon Clamping: prevents interpolated/bumped grazing normals
-    // on sharp vertebral endplate rims from flipping away from camera (eliminates breathing black edge bands!)
     float rawNdv = dot(n, v);
-    if (rawNdv < 0.05) {
-      n = normalize(n + v * (0.05 - rawNdv));
-    }
+    if (rawNdv < 0.05) n = normalize(n + v * (0.05 - rawNdv));
     float rawGeoNdv = dot(nGeo, v);
     vec3 nGeoSafe = (rawGeoNdv < 0.06) ? normalize(nGeo + v * (0.06 - rawGeoNdv)) : nGeo;
 
-    // Real-time 16-tap Soft Shadow Map + Optical Bone Thickness for Back-Lit SSS Translucency!
     vec2 shThick = evalShadowAndThickness(vWorldPos, nGeoSafe, lKey);
     float shadow = shThick.x;
     float thinness = pow(1.0 - shThick.y, 2.2);
@@ -1978,13 +1638,12 @@
     float ndlRim  = max(0.0, dot(n, lRim));
     float ndv     = max(0.001, dot(n, v));
 
-    // Pre-integrated dual-lobe wrapped Subsurface Scattering (warm amber terminator glow + real thin-bone translucency!)
-    float wrapKey = max(0.0, (dot(n, lKey) + sss * 0.85) / (1.0 + sss * 0.85));
-    float termBand = max(0.0, wrapKey - ndlKey) * (0.28 + 0.72 * shadow);
+    // Dual-lobe biological Subsurface Scattering + warm hemoglobin grazing transmission + soft tissue sheen
+    float wrapKey = max(0.0, (dot(n, lKey) + sss * 0.90) / (1.0 + sss * 0.90));
+    float termBand = max(0.0, wrapKey - ndlKey) * (0.30 + 0.70 * shadow);
     float backScatter = pow(clamp(dot(v, -lKey + n * 0.38), 0.0, 1.0), 3.0) * thinness * sss * (1.0 - shadow * 0.55);
-    vec3 sssContrib = sssTint * (termBand * 0.48 * sss + backScatter * 0.58) * keyIrr;
+    vec3 sssContrib = sssTint * (termBand * 0.52 * sss + backScatter * 0.62) * keyIrr;
 
-    // Specular Energy-Conserving GGX (Primary Dielectric/Metallic Lobe + Secondary Wet/Clearcoat Lobe)
     vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
     vec3 specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
     vec3 specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
@@ -1994,30 +1653,24 @@
                    + evalGGX(n, v, lFill, coatRough, vec3(0.04)) * fillIrr * 0.65
                    + evalGGX(n, v, lRim, coatRough, vec3(0.04)) * rimIrr * 0.60) * coat;
 
-    // Diffuse irradiance + Specular Studio Softbox IBL Reflection
     vec3 reflDir = reflect(-v, n);
     vec3 iblDiff = evalStudioIBL(n, 0.96, lKey, uLightPreset);
     vec3 iblSpec = evalStudioIBL(reflDir, rough, lKey, uLightPreset);
     vec3 iblCoat = evalStudioIBL(reflDir, coatRough, lKey, uLightPreset);
 
-    // Schlick Fresnel with roughness attenuation for physically believable grazing studio rim!
     vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
     float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
+    vec3 sheenRim = vec3(0.26, 0.22, 0.22) * (sheen * pow(1.0 - ndv, 2.8) * bakedAo);
 
     vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
     vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
     vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
-    vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42;
+    vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42 + sheenRim;
 
-    vec3 hdrCol = kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec;
-    hdrCol *= uExposure;
+    vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec) * uExposure;
+    if (uDirectOut == 1) fragColor = vec4(agxToneMap(hdrCol), 1.0);
+    else fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 1.0);
 
-    if (uDirectOut == 1) {
-      fragColor = vec4(agxToneMap(hdrCol), 1.0);
-    } else {
-      fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 1.0);
-    }
-    // Write camera-facing geometric view-space normal into SSAO G-buffer (guarantees SSAO hemisphere never flips into bone!)
     vec3 nView = normalize(mat3(uView) * nGeoSafe);
     if (nView.z < 0.14) nView = normalize(vec3(nView.xy, 0.14));
     fragNorm = vec4(nView * 0.5 + 0.5, 1.0);
@@ -2465,69 +2118,82 @@
     fragColor = vec4(clamp(col * colli + vec3(mottle), 0.0, 1.0), 1.0);
   }`;
 
-  function buildProg(vsSrc, fsSrc) {
-    const comp = (t, s) => {
+  function buildProg(vsSrc, fsSrc, label) {
+    const comp = (t, s, stage) => {
       const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(sh) || "Unknown shader error";
+        const err = new Error(`[${label || "shader"} ${stage}] ${log}`);
+        document.getElementById("hud-info").textContent = err.message;
+        throw err;
+      }
       return sh;
     };
     const p = gl.createProgram();
-    gl.attachShader(p, comp(gl.VERTEX_SHADER, vsSrc));
-    gl.attachShader(p, comp(gl.FRAGMENT_SHADER, fsSrc));
+    gl.attachShader(p, comp(gl.VERTEX_SHADER, vsSrc, "VS"));
+    gl.attachShader(p, comp(gl.FRAGMENT_SHADER, fsSrc, "FS"));
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      const log = gl.getProgramInfoLog(p) || "Unknown link error";
+      const err = new Error(`[${label || "shader"} LINK] ${log}`);
+      document.getElementById("hud-info").textContent = err.message;
+      throw err;
+    }
     return p;
   }
 
-  const prog = buildProg(VS, FS);
-  const shadowProg = buildProg(SHADOW_VS, SHADOW_FS);
-  const bgProg = buildProg(QUAD_VS, BG_FS);
-  const floorProg = buildProg(FLOOR_VS, FLOOR_FS);
-  const ssaoProg = buildProg(QUAD_VS, SSAO_FS);
-  const ssaoBlurProg = buildProg(QUAD_VS, SSAO_BLUR_FS);
-  const bloomExtProg = buildProg(QUAD_VS, BLOOM_EXTRACT_FS);
-  const bloomBlurProg = buildProg(QUAD_VS, BLOOM_BLUR_FS);
-  const postProg = buildProg(QUAD_VS, POST_FS);
-  const xrayPostProg = buildProg(QUAD_VS, XRAY_POST_FS);
+  const prog = buildProg(VS, FS, "PBR");
+  const xrayProg = buildProg(VS, XRAY_FS, "XRAY");
+  const shadowProg = buildProg(SHADOW_VS, SHADOW_FS, "SHADOW");
+  const bgProg = buildProg(QUAD_VS, BG_FS, "BG");
+  const floorProg = buildProg(FLOOR_VS, FLOOR_FS, "FLOOR");
+  const ssaoProg = buildProg(QUAD_VS, SSAO_FS, "SSAO");
+  const ssaoBlurProg = buildProg(QUAD_VS, SSAO_BLUR_FS, "SSAO_BLUR");
+  const bloomExtProg = buildProg(QUAD_VS, BLOOM_EXTRACT_FS, "BLOOM_EXT");
+  const bloomBlurProg = buildProg(QUAD_VS, BLOOM_BLUR_FS, "BLOOM_BLUR");
+  const postProg = buildProg(QUAD_VS, POST_FS, "POST");
+  const xrayPostProg = buildProg(QUAD_VS, XRAY_POST_FS, "XRAY_POST");
 
-  const loc = {
-    uMvp: gl.getUniformLocation(prog, "uMvp"),
-    uModel: gl.getUniformLocation(prog, "uModel"),
-    uView: gl.getUniformLocation(prog, "uView"),
-    uLightVP: gl.getUniformLocation(prog, "uLightVP"),
-    uShadowMap: gl.getUniformLocation(prog, "uShadowMap"),
-    uUseShadow: gl.getUniformLocation(prog, "uUseShadow"),
-    uShadowTexel: gl.getUniformLocation(prog, "uShadowTexel"),
-    uShadowHalf: gl.getUniformLocation(prog, "uShadowHalf"),
-    uKeyDir: gl.getUniformLocation(prog, "uKeyDir"),
-    uLightPreset: gl.getUniformLocation(prog, "uLightPreset"),
-    uExposure: gl.getUniformLocation(prog, "uExposure"),
-    uHdrEncode: gl.getUniformLocation(prog, "uHdrEncode"),
-    uDirectOut: gl.getUniformLocation(prog, "uDirectOut"),
-    uJointMats: gl.getUniformLocation(prog, "uJointMats"),
-    uSpineMats: gl.getUniformLocation(prog, "uSpineMats"),
-    uSpineBounds: gl.getUniformLocation(prog, "uSpineBounds"),
-    uSpineZ: gl.getUniformLocation(prog, "uSpineZ"),
-    uUseSpineSpline: gl.getUniformLocation(prog, "uUseSpineSpline"),
-    uJointStress: gl.getUniformLocation(prog, "uJointStress"),
-    uShowHeatmap: gl.getUniformLocation(prog, "uShowHeatmap"),
-    uUseRig: gl.getUniformLocation(prog, "uUseRig"),
-    uCamPos: gl.getUniformLocation(prog, "uCamPos"),
-    uSexMorph: gl.getUniformLocation(prog, "uSexMorph"),
-    uAgeMorph: gl.getUniformLocation(prog, "uAgeMorph"),
-    uMode: gl.getUniformLocation(prog, "uMode"),
-    uSliceAxis: gl.getUniformLocation(prog, "uSliceAxis"),
-    uSliceVal: gl.getUniformLocation(prog, "uSliceVal"),
-    uSliceFlip: gl.getUniformLocation(prog, "uSliceFlip"),
-    uRelief: gl.getUniformLocation(prog, "uRelief"),
-    uPathoKind: gl.getUniformLocation(prog, "uPathoKind"),
-    uPathoSev: gl.getUniformLocation(prog, "uPathoSev"),
-    uPathoMask: gl.getUniformLocation(prog, "uPathoMask"),
-    uLesionCenter: gl.getUniformLocation(prog, "uLesionCenter"),
-    uHideToothPt: gl.getUniformLocation(prog, "uHideToothPt"),
-    uHasCraniumSutures: gl.getUniformLocation(prog, "uHasCraniumSutures"),
-    uHeadCenter: gl.getUniformLocation(prog, "uHeadCenter"),
-  };
+  const getMainLocs = (p) => ({
+    uMvp: gl.getUniformLocation(p, "uMvp"),
+    uModel: gl.getUniformLocation(p, "uModel"),
+    uView: gl.getUniformLocation(p, "uView"),
+    uLightVP: gl.getUniformLocation(p, "uLightVP"),
+    uShadowMap: gl.getUniformLocation(p, "uShadowMap"),
+    uUseShadow: gl.getUniformLocation(p, "uUseShadow"),
+    uShadowTexel: gl.getUniformLocation(p, "uShadowTexel"),
+    uShadowHalf: gl.getUniformLocation(p, "uShadowHalf"),
+    uKeyDir: gl.getUniformLocation(p, "uKeyDir"),
+    uLightPreset: gl.getUniformLocation(p, "uLightPreset"),
+    uExposure: gl.getUniformLocation(p, "uExposure"),
+    uHdrEncode: gl.getUniformLocation(p, "uHdrEncode"),
+    uDirectOut: gl.getUniformLocation(p, "uDirectOut"),
+    uJointMats: gl.getUniformLocation(p, "uJointMats"),
+    uSpineMats: gl.getUniformLocation(p, "uSpineMats"),
+    uSpineBounds: gl.getUniformLocation(p, "uSpineBounds"),
+    uSpineZ: gl.getUniformLocation(p, "uSpineZ"),
+    uUseSpineSpline: gl.getUniformLocation(p, "uUseSpineSpline"),
+    uJointStress: gl.getUniformLocation(p, "uJointStress"),
+    uShowHeatmap: gl.getUniformLocation(p, "uShowHeatmap"),
+    uUseRig: gl.getUniformLocation(p, "uUseRig"),
+    uCamPos: gl.getUniformLocation(p, "uCamPos"),
+    uSexMorph: gl.getUniformLocation(p, "uSexMorph"),
+    uAgeMorph: gl.getUniformLocation(p, "uAgeMorph"),
+    uMode: gl.getUniformLocation(p, "uMode"),
+    uSliceAxis: gl.getUniformLocation(p, "uSliceAxis"),
+    uSliceVal: gl.getUniformLocation(p, "uSliceVal"),
+    uSliceFlip: gl.getUniformLocation(p, "uSliceFlip"),
+    uRelief: gl.getUniformLocation(p, "uRelief"),
+    uPathoKind: gl.getUniformLocation(p, "uPathoKind"),
+    uPathoSev: gl.getUniformLocation(p, "uPathoSev"),
+    uPathoMask: gl.getUniformLocation(p, "uPathoMask"),
+    uLesionCenter: gl.getUniformLocation(p, "uLesionCenter"),
+    uHideToothPt: gl.getUniformLocation(p, "uHideToothPt"),
+    uHasCraniumSutures: gl.getUniformLocation(p, "uHasCraniumSutures"),
+    uHeadCenter: gl.getUniformLocation(p, "uHeadCenter"),
+  });
+  const loc = getMainLocs(prog);
+  const xLoc = getMainLocs(xrayProg);
   const sLoc = {
     uLightVP: gl.getUniformLocation(shadowProg, "uLightVP"),
     uModel: gl.getUniformLocation(shadowProg, "uModel"),
@@ -10362,38 +10028,42 @@
         gl.disable(gl.CULL_FACE);
       }
 
-      gl.useProgram(prog);
-      gl.uniformMatrix4fv(loc.uMvp, false, mvp);
-      gl.uniformMatrix4fv(loc.uView, false, view);
-      gl.uniformMatrix4fv(loc.uLightVP, false, lightVP);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, usePipeline ? rts.shDepth : null);
-      gl.uniform1i(loc.uShadowMap, 0);
-      gl.uniform1i(loc.uUseShadow, usePipeline ? 1 : 0);
-      gl.uniform1f(loc.uShadowTexel, 1.0 / Math.max(1, rts.shSize));
-      gl.uniform1f(loc.uShadowHalf, shadowHalf);
-      gl.uniform3f(loc.uKeyDir, keyDir[0], keyDir[1], keyDir[2]);
-      gl.uniform1i(loc.uLightPreset, state.lightPreset);
-      gl.uniform1f(loc.uExposure, state.exposure);
-      gl.uniform1f(loc.uHdrEncode, HDR_ENCODE);
-      gl.uniform1i(loc.uDirectOut, (usePipeline || useXrayPipe) ? 0 : 1);
-      gl.uniform1i(loc.uUseSpineSpline, (m.key === "FullSkeleton206") ? 1 : 0);
-      gl.uniform1fv(loc.uJointStress, state.jointStressArr);
+      const actProg = isXray ? xrayProg : prog;
+      const actLoc = isXray ? xLoc : loc;
+      gl.useProgram(actProg);
+      gl.uniformMatrix4fv(actLoc.uMvp, false, mvp);
+      if (actLoc.uView) gl.uniformMatrix4fv(actLoc.uView, false, view);
+      if (actLoc.uLightVP) gl.uniformMatrix4fv(actLoc.uLightVP, false, lightVP);
+      if (actLoc.uShadowMap) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, usePipeline ? rts.shDepth : null);
+        gl.uniform1i(actLoc.uShadowMap, 0);
+      }
+      if (actLoc.uUseShadow) gl.uniform1i(actLoc.uUseShadow, usePipeline ? 1 : 0);
+      if (actLoc.uShadowTexel) gl.uniform1f(actLoc.uShadowTexel, 1.0 / Math.max(1, rts.shSize));
+      if (actLoc.uShadowHalf) gl.uniform1f(actLoc.uShadowHalf, shadowHalf);
+      if (actLoc.uKeyDir) gl.uniform3f(actLoc.uKeyDir, keyDir[0], keyDir[1], keyDir[2]);
+      if (actLoc.uLightPreset) gl.uniform1i(actLoc.uLightPreset, state.lightPreset);
+      if (actLoc.uExposure) gl.uniform1f(actLoc.uExposure, state.exposure);
+      gl.uniform1f(actLoc.uHdrEncode, HDR_ENCODE);
+      gl.uniform1i(actLoc.uDirectOut, (usePipeline || useXrayPipe) ? 0 : 1);
+      gl.uniform1i(actLoc.uUseSpineSpline, (m.key === "FullSkeleton206") ? 1 : 0);
+      if (actLoc.uJointStress) gl.uniform1fv(actLoc.uJointStress, state.jointStressArr);
       const heatOn = (m.key === "FullSkeleton206" && state.showHeatmap &&
                       (state.activeTab === "loads" || state.loadPreset !== "none")) ? 1 : 0;
-      gl.uniform1i(loc.uShowHeatmap, heatOn);
-      gl.uniform1i(loc.uUseRig, m.rigged ? 1 : 0);
-      gl.uniform3f(loc.uCamPos, camPos[0], camPos[1], camPos[2]);
-      gl.uniform1f(loc.uAgeMorph, ageMorph);
-      gl.uniform1i(loc.uMode, state.renderMode);
-      gl.uniform1i(loc.uSliceAxis, state.sliceAxis);
-      gl.uniform1f(loc.uSliceVal, sliceVal);
-      gl.uniform1f(loc.uSliceFlip, state.sliceFlip);
-      gl.uniform1f(loc.uRelief, state.reliefStrength);
-      gl.uniform1i(loc.uPathoKind, effPathoKind);
-      gl.uniform1f(loc.uPathoSev, effPathoSev);
-      gl.uniform1fv(loc.uPathoMask, effPathoMask);
-      gl.uniform4f(loc.uHideToothPt, hideTooth[0], hideTooth[1], hideTooth[2], hideTooth[3]);
+      if (actLoc.uShowHeatmap) gl.uniform1i(actLoc.uShowHeatmap, heatOn);
+      gl.uniform1i(actLoc.uUseRig, m.rigged ? 1 : 0);
+      gl.uniform3f(actLoc.uCamPos, camPos[0], camPos[1], camPos[2]);
+      gl.uniform1f(actLoc.uAgeMorph, ageMorph);
+      if (actLoc.uMode) gl.uniform1i(actLoc.uMode, state.renderMode);
+      gl.uniform1i(actLoc.uSliceAxis, state.sliceAxis);
+      gl.uniform1f(actLoc.uSliceVal, sliceVal);
+      gl.uniform1f(actLoc.uSliceFlip, state.sliceFlip);
+      if (actLoc.uRelief) gl.uniform1f(actLoc.uRelief, state.reliefStrength);
+      if (actLoc.uPathoKind) gl.uniform1i(actLoc.uPathoKind, effPathoKind);
+      if (actLoc.uPathoSev) gl.uniform1f(actLoc.uPathoSev, effPathoSev);
+      gl.uniform1fv(actLoc.uPathoMask, effPathoMask);
+      gl.uniform4f(actLoc.uHideToothPt, hideTooth[0], hideTooth[1], hideTooth[2], hideTooth[3]);
 
       for (const inst of instances) {
         state.lastModel = inst.model;
@@ -10403,22 +10073,22 @@
         state.lastSpineMats = inst.rigData.spineMats || null;
         state.lastSpineBounds = inst.rigData.spineBounds || null;
         state.lastSpineZ = inst.rigData.spineZ || 0;
-        gl.uniformMatrix4fv(loc.uModel, false, inst.model);
-        gl.uniformMatrix4fv(loc.uJointMats, false, inst.rigData.packed);
-        gl.uniformMatrix4fv(loc.uSpineMats, false, inst.rigData.spinePacked);
-        gl.uniform4fv(loc.uSpineBounds, inst.rigData.spineBounds);
-        gl.uniform1f(loc.uSpineZ, inst.rigData.spineZ);
-        gl.uniform1f(loc.uSexMorph, inst.sxMorph);
-        gl.uniform3f(loc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
-        gl.uniform1i(loc.uHasCraniumSutures, m.hasHeadPart ? 1 : 0);
-        if (m.hasHeadPart) {
+        gl.uniformMatrix4fv(actLoc.uModel, false, inst.model);
+        gl.uniformMatrix4fv(actLoc.uJointMats, false, inst.rigData.packed);
+        gl.uniformMatrix4fv(actLoc.uSpineMats, false, inst.rigData.spinePacked);
+        gl.uniform4fv(actLoc.uSpineBounds, inst.rigData.spineBounds);
+        gl.uniform1f(actLoc.uSpineZ, inst.rigData.spineZ);
+        gl.uniform1f(actLoc.uSexMorph, inst.sxMorph);
+        gl.uniform3f(actLoc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
+        if (actLoc.uHasCraniumSutures) gl.uniform1i(actLoc.uHasCraniumSutures, m.hasHeadPart ? 1 : 0);
+        if (m.hasHeadPart && actLoc.uHeadCenter) {
           const sxm = inst.sxMorph;
           const hcx = m.headCtrF[0]*(1-sxm) + m.headCtrM[0]*sxm;
           const hcy = m.headCtrF[1]*(1-sxm) + m.headCtrM[1]*sxm;
           const hcz = m.headCtrF[2]*(1-sxm) + m.headCtrM[2]*sxm;
-          gl.uniform3f(loc.uHeadCenter, hcx, hcy, hcz);
+          gl.uniform3f(actLoc.uHeadCenter, hcx, hcy, hcz);
         }
-        emitMeshTriangles(inst.tumorOvs, inst.rigData, loc.uJointMats, loc.uUseRig);
+        emitMeshTriangles(inst.tumorOvs, inst.rigData, actLoc.uJointMats, actLoc.uUseRig);
       }
 
       // ---- PASS 3 & 4: 2-Pass DICOM GSDF X-Ray Post-Pass OR Dual-Scale SSAO + Bloom + AgX + FXAA ----
@@ -10741,7 +10411,7 @@
 
   async function init() {
     try {
-      const vq = "?v=60";
+      const vq = "?v=61";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

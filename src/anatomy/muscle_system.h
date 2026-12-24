@@ -145,23 +145,58 @@ void step_muscle_jiggle_dynamics(
 
 /// Quantitative audit report of systemic muscle-vs-bone cortical penetration across the skeleton.
 struct MuscleBonePenetrationReport {
-  size_t total_belly_verts = 0u;      // Mid-belly & aponeurotic vertices audited (excludes tendon entheses)
-  size_t penetrating_verts = 0u;      // Vertices intruding below bone cortical clearance
-  float max_penetration_mm = 0.0f;    // Worst single-vertex cortical intrusion depth (mm)
-  float p99_penetration_mm = 0.0f;    // 99th-percentile intrusion depth among penetrating vertices (mm)
-  std::string worst_muscle_part;      // Region mesh containing worst intrusion
-  std::string worst_bone_part;        // Penetrated bone (e.g. "Rib6_L", "Clavicula_R", "Scapula_L")
-  std::array<float, 3> worst_pos_m{}; // World position of worst intrusion (m)
+  size_t total_belly_verts = 0u;        // Mid-belly & aponeurotic vertices audited (excludes tendon entheses)
+  size_t penetrating_verts = 0u;        // Vertices intruding below bone cortical clearance
+  float max_penetration_mm = 0.0f;      // Worst single-vertex cortical intrusion depth (mm)
+  float p99_penetration_mm = 0.0f;      // 99th-percentile intrusion depth among penetrating vertices (mm)
+  float worst_component_pen_pct = 0.0f; // Worst localized per-component bone intrusion rate (%)
+  size_t flagged_components = 0u;       // Distinct components with localized bone piercing (>18% of >=24 verts)
+  std::string worst_muscle_part;        // Region mesh containing worst intrusion
+  std::string worst_bone_part;          // Penetrated bone (e.g. "Rib6_L", "Clavicula_R", "Pelvis_R")
+  std::array<float, 3> worst_pos_m{};   // World position of worst intrusion (m)
 };
 
-/// Quantitative audit report of systemic muscle-vs-muscle interpenetration across distinct muscles.
+/// Quantitative audit report of systemic muscle-vs-muscle & muscle-vs-fascia interpenetration.
 struct MuscleMuscleContactReport {
-  size_t total_audited_verts = 0u;      // Muscle belly vertices checked against neighboring muscle components
-  size_t interpenetrating_verts = 0u;   // Vertices intruding inside another muscle's volume (sd < -tol)
-  float max_interpenetration_mm = 0.0f; // Worst inter-muscle overlap depth (mm)
-  float p99_interpenetration_mm = 0.0f; // 99th-percentile overlap depth among colliding vertices (mm)
-  size_t distinct_components = 0u;      // Number of distinct connected muscle/fascia bodies audited
+  size_t total_audited_verts = 0u;         // Muscle belly & fascia vertices checked against neighboring components
+  size_t interpenetrating_verts = 0u;      // Vertices intruding inside another muscle or piercing overlying fascia
+  size_t fascia_pierce_verts = 0u;         // Same-facing muscle vertices poking outward through overlying fascia (e.g. ITB)
+  float max_interpenetration_mm = 0.0f;    // Worst inter-muscle or fascia-pierce depth (mm)
+  float p99_interpenetration_mm = 0.0f;    // 99th-percentile overlap depth among colliding vertices (mm)
+  float worst_component_overlap_pct = 0.0f;// Worst localized per-component overlap rate (%)
+  size_t flagged_components = 0u;          // Components with localized high overlap (>30% of >=24 verts)
+  size_t distinct_components = 0u;         // Number of distinct connected muscle/fascia bodies audited
   std::string worst_muscle_part;
+};
+
+/// Single bilaterally asymmetric muscle component flagged by the symmetry validator.
+struct BilateralSymmetryViolation {
+  std::string region_part;
+  size_t component_verts = 0u;
+  float centroid_asym_mm = 0.0f;
+  float span_asym_mm = 0.0f;
+  std::array<float, 3> centroid_m{};
+};
+
+/// Systemic bilateral L/R mirror symmetry audit across facial and perineal musculature.
+struct BilateralSymmetryReport {
+  size_t audited_paired_components = 0u;
+  size_t asymmetric_components = 0u;
+  float max_centroid_asym_mm = 0.0f;
+  float max_span_asym_mm = 0.0f;
+  std::vector<BilateralSymmetryViolation> violations;
+};
+
+/// Whole-myology mesh manifold, finite-coordinate, and non-degenerate triangle validator.
+struct MeshTopologyAuditReport {
+  size_t total_parts = 0u;
+  size_t total_verts = 0u;
+  size_t total_tris = 0u;
+  size_t non_finite_verts = 0u;
+  size_t out_of_bounds_indices = 0u;
+  size_t degenerate_tris = 0u;
+  size_t bad_normal_verts = 0u;
+  size_t non_manifold_edges = 0u;
 };
 
 /// Single detached, levitating, or unanchored muscle/fascia component flagged by the engine validator.
@@ -186,13 +221,24 @@ struct MuscleAttachmentAuditReport {
 };
 
 /// Audits all muscle mid-belly & deep-fascia vertices in `skel` against the full live CT bone cortex
-/// using true nearest-surface signed distance (zero false positives from far faces of thin bones).
+/// using true nearest-surface signed distance + per-component localized piercing detection.
 [[nodiscard]] MuscleBonePenetrationReport audit_muscle_bone_clearance(
-    const ProceduralSkeleton& skel, float clearance_tol_mm = 0.0f);
+    const ProceduralSkeleton& skel, float clearance_tol_mm = 0.0f, bool emit_stderr_warnings = false);
 
-/// Audits all distinct muscle components in `skel` for inter-muscle volumetric interpenetration.
+/// Audits all distinct muscle/fascia components in `skel` for opposing-face volumetric overlap,
+/// same-facing fascia piercing (e.g. Vastus Lateralis through Iliotibial Band), and per-component worst overlap.
 [[nodiscard]] MuscleMuscleContactReport audit_muscle_muscle_interpenetration(
-    const ProceduralSkeleton& skel, float overlap_tol_mm = 1.0f);
+    const ProceduralSkeleton& skel, float overlap_tol_mm = 1.0f, bool emit_stderr_warnings = false);
+
+/// Audits bilateral L/R mirror symmetry across paired facial (`Muscles_HeadNeck`) and perineal
+/// (`Muscles_HipThigh`) muscle components, flagging shifts or asymmetric bone anchors on stderr.
+[[nodiscard]] BilateralSymmetryReport audit_bilateral_symmetry(
+    const ProceduralSkeleton& skel, float max_asym_mm = 4.5f, bool emit_stderr_warnings = true);
+
+/// Audits finite coordinates, unit normals, valid indices, degenerate triangles, and manifold edge valence
+/// across all `Muscles_*` parts in `skel`.
+[[nodiscard]] MeshTopologyAuditReport audit_mesh_manifold_topology(
+    const ProceduralSkeleton& skel, bool emit_stderr_warnings = true);
 
 /// Systemic hard engine attachment & levitation audit across every connected muscle/fascia component:
 /// flags any component whose origin or insertion fails to contact bone or an interdigitating muscle/fascia,
