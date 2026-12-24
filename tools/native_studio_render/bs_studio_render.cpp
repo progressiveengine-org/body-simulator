@@ -295,6 +295,8 @@ int main(int argc, char** argv) {
   bool enable_nerves = false;
   std::string organs_mode = "none";
   float cardiac_phase_01 = 0.85f;
+  float resp_phase_01 = 0.20f;
+  float resp_effort_01 = 0.0f;
   bool heart_only = false;
   bool anterior_thorax_cutaway = false;
   double fat_override = -1.0;
@@ -327,7 +329,7 @@ int main(int argc, char** argv) {
     if (k == "--ligament-left") { lig_opts.right_side_injury = false; continue; }
     if (k == "--muscle-no-fascia") { mus_opts.include_fasciae = false; continue; }
     if (k == "--nerves") { enable_nerves = true; continue; }
-    if (k == "--heart-only") { heart_only = true; continue; }
+    if (k == "--heart-only" || k == "--organs-only" || k == "--lungs-only") { heart_only = true; continue; }
     if (k == "--anterior-thorax-cutaway") { anterior_thorax_cutaway = true; continue; }
     if (k == "--no-collision-guard") { pose_collision_guard = false; continue; }
     if (k == "--no-cockpit-props") { drivesim_props = false; continue; }
@@ -336,6 +338,8 @@ int main(int argc, char** argv) {
     if (k == "--target" || k == "--region") target_name = v;
     else if (k == "--organs") organs_mode = v;
     else if (k == "--cardiac-phase") cardiac_phase_01 = std::stof(v);
+    else if (k == "--resp-phase") resp_phase_01 = std::stof(v);
+    else if (k == "--resp-effort") resp_effort_01 = std::clamp(std::stof(v), 0.0f, 1.0f);
     else if (k == "--out") out_png = v;
     else if (k == "--hide") hide_part = v;
     else if (k == "--ssm") ssm_path = v;
@@ -541,25 +545,57 @@ int main(int argc, char** argv) {
                   nrep.nerve_trunks_built, nrep.total_vertices, nrep.total_triangles);
     }
     if (organs_mode != "none") {
-      bs::anatomy::CardiacOrganOptions copt{};
-      copt.cardiac_phase_01 = cardiac_phase_01;
-      if (organs_mode == "heart_window") {
-        copt.pericardium = bs::anatomy::PericardiumMode::Windowed;
-      } else if (organs_mode == "heart_pericardium") {
-        copt.pericardium = bs::anatomy::PericardiumMode::Intact;
-      } else if (organs_mode == "heart_cutaway") {
-        copt.coronal_cutaway = true;
-        copt.include_internal_cavities = true;
-      } else if (organs_mode == "heart_conduction") {
-        copt.coronal_cutaway = true;
-        copt.include_internal_cavities = true;
-        copt.include_conduction_system = true;
+      const bool want_heart = (organs_mode.rfind("heart", 0) == 0 ||
+                               organs_mode.rfind("cardiopulmonary", 0) == 0 ||
+                               organs_mode == "all");
+      const bool want_lungs = (organs_mode.rfind("lung", 0) == 0 ||
+                               organs_mode == "airway" ||
+                               organs_mode.rfind("cardiopulmonary", 0) == 0 ||
+                               organs_mode == "all");
+      float co_l_min = 5.4f;
+      if (want_heart) {
+        bs::anatomy::CardiacOrganOptions copt{};
+        copt.cardiac_phase_01 = cardiac_phase_01;
+        copt.respiration_phase_01 = resp_phase_01;
+        if (organs_mode == "heart_window") {
+          copt.pericardium = bs::anatomy::PericardiumMode::Windowed;
+        } else if (organs_mode == "heart_pericardium") {
+          copt.pericardium = bs::anatomy::PericardiumMode::Intact;
+        } else if (organs_mode == "heart_cutaway") {
+          copt.coronal_cutaway = true;
+          copt.include_internal_cavities = true;
+        } else if (organs_mode == "heart_conduction") {
+          copt.coronal_cutaway = true;
+          copt.include_internal_cavities = true;
+          copt.include_conduction_system = true;
+        }
+        const auto crep = bs::anatomy::attach_cardiac_organs_to_skeleton(sk, g, copt);
+        co_l_min = crep.cycle.cardiac_output_l_min;
+        std::printf("[bs_studio_render] Attached Phase 4.1 cardiac organs (%s, phase=%.2f %s, HR=%.0f bpm, EF=%.1f%%): %zu structs, %zu tris, bone_pushes=%zu\n",
+                    organs_mode.c_str(), cardiac_phase_01, crep.cycle.phase_name.c_str(),
+                    crep.cycle.heart_rate_bpm, crep.cycle.ejection_fraction_pct,
+                    crep.total_structures_built, crep.total_triangles_added, crep.thoracic_clearance_pushes);
       }
-      const auto crep = bs::anatomy::attach_cardiac_organs_to_skeleton(sk, g, copt);
-      std::printf("[bs_studio_render] Attached Phase 4.1 cardiac organs (%s, phase=%.2f %s, HR=%.0f bpm, EF=%.1f%%): %zu structs, %zu tris, bone_pushes=%zu\n",
-                  organs_mode.c_str(), cardiac_phase_01, crep.cycle.phase_name.c_str(),
-                  crep.cycle.heart_rate_bpm, crep.cycle.ejection_fraction_pct,
-                  crep.total_structures_built, crep.total_triangles_added, crep.thoracic_clearance_pushes);
+      if (want_lungs) {
+        bs::anatomy::RespiratoryOrganOptions ropt{};
+        ropt.respiration_phase_01 = resp_phase_01;
+        ropt.breath_effort_01 = resp_effort_01;
+        ropt.cardiac_output_l_min = co_l_min;
+        if (organs_mode == "lungs_cutaway" || organs_mode == "cardiopulmonary_cutaway") {
+          ropt.lung_mode = bs::anatomy::LungViewMode::AnteriorCutaway;
+        } else if (organs_mode == "lungs_right_cutaway" || organs_mode == "cardiopulmonary_right_cutaway") {
+          ropt.lung_mode = bs::anatomy::LungViewMode::RightCutaway;
+        } else if (organs_mode == "airway") {
+          ropt.lung_mode = bs::anatomy::LungViewMode::AirwayOnly;
+        } else if (organs_mode == "lungs_pleura") {
+          ropt.include_parietal_pleura = true;
+        }
+        const auto rrep = bs::anatomy::attach_respiratory_organs_to_skeleton(sk, g, ropt);
+        std::printf("[bs_studio_render] Attached Phase 4.2 respiratory organs (%s, resp=%.2f %s, TLC=%.2fL, VT=%.0fmL, SaO2=%.1f%%): %zu structs, %zu tris, bone_pushes=%zu\n",
+                    organs_mode.c_str(), resp_phase_01, rrep.cycle.phase_name.c_str(),
+                    rrep.cycle.tlc_l, rrep.cycle.tidal_volume_ml, rrep.cycle.sao2_pct,
+                    rrep.total_structures_built, rrep.total_triangles_added, rrep.thoracic_clearance_pushes);
+      }
       if (heart_only) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
           return part.name.rfind("Organ_", 0) != 0;

@@ -100,6 +100,13 @@ enum class BoneMaterialKind : uint32_t {
   CardiacValveLeaflet = 104u,    // Phase 4.1 pearlescent fibrous endocardial valve cusp/leaflet & chordae (~58 HU)
   PericardialMembrane = 105u,    // Phase 4.1 semi-translucent fibrous/serous pericardial sac (~36 HU, pale ivory-blush)
   CardiacConductionFiber = 106u, // Phase 4.1 specialized SA/AV node, His bundle & Purkinje conduction fibers (~40 HU)
+  LungParenchyma = 107u,         // Phase 4.2 aerated spongy lung lobe & visceral pleura (~-780 HU, coral-rose + anthracosis)
+  TrachealCartilage = 108u,      // Phase 4.2 C-shaped hyaline tracheal cartilage ring (~+70 HU, pearlescent blue-white)
+  BronchialWall = 109u,          // Phase 4.2 fibrocartilaginous bronchial tree & annular ligaments (~+35 HU, warm ivory-rose)
+  LaryngealCartilage = 110u,     // Phase 4.2 opalescent thyroid/cricoid/arytenoid/epiglottis laryngeal cartilage (~+95 HU)
+  DiaphragmMuscle = 111u,        // Phase 4.2 radial striated skeletal diaphragm dome & lumbar crura (~+50 HU)
+  DiaphragmCentralTendon = 112u, // Phase 4.2 shimmering mother-of-pearl trefoil central aponeurotic tendon (~+70 HU)
+  ParietalPleura = 113u,         // Phase 4.2 ultra-delicate serous parietal pleural sac (~+20 HU)
 };
 
 struct ProceduralBoneMesh {

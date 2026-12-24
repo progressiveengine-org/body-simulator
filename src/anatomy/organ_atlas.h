@@ -49,6 +49,21 @@ enum class CardiacStructureRole : uint8_t {
   SystemicGreatVein = 14u,
 };
 
+enum class RespiratoryStructureRole : uint8_t {
+  GenericRespiratory = 0u,
+  RightUpperLobe = 1u,
+  RightMiddleLobe = 2u,
+  RightLowerLobe = 3u,
+  LeftUpperLobe = 4u,
+  LeftLowerLobe = 5u,
+  Trachea = 6u,
+  MainBronchus = 7u,
+  LobarSegmentalBronchi = 8u,
+  LarynxCartilage = 9u,
+  ThoracicDiaphragm = 10u,
+  ParietalPleuraSac = 11u,
+};
+
 struct OrganAtlasStructure {
   std::string fj_id;
   std::string fma_id;

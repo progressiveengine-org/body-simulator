@@ -218,6 +218,7 @@
         <button id="btn-muscles" class="active">Muscles</button>
         <button id="btn-nerves" class="active">Nerves</button>
         <button id="btn-organs" class="active">Heart</button>
+        <button id="btn-lungs" class="active">Lungs</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -578,6 +579,7 @@
     showMuscles: true,
     showNerves: true,
     showOrgans: true,
+    showLungs: true,
     // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
     physAmbC: 22.0,
     physMets: 1.2,
@@ -896,6 +898,9 @@
     } else if (aMat >= 160.5) {
       vMat = 0.0;
       vCartBlend = clamp((aMat - 160.0) / 40.0, 0.0, 1.0);
+    } else if (aMat >= 113.5 && aMat <= 134.5) {
+      vMat = 111.0;
+      vCartBlend = clamp((aMat - 114.0) / 20.0, 0.0, 1.0);
     } else if (aMat >= 99.5) {
       vMat = aMat;
       vCartBlend = 0.0;
@@ -993,7 +998,12 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 100) {
+    if (mId >= 107 && mId <= 135) {
+      if (mId == 107) { matDensity = 0.015; xrayTint = vec3(0.76, 0.84, 0.92); }
+      else if (mId == 111 || mId == 112 || mId >= 114) { matDensity = 0.28; xrayTint = vec3(0.86, 0.90, 0.96); }
+      else if (mId == 113) { matDensity = 0.014; xrayTint = vec3(0.80, 0.86, 0.92); }
+      else { matDensity = 0.056; xrayTint = vec3(0.84, 0.89, 0.95); }
+    } else if (mId >= 100) {
       matDensity = (mId == 105) ? 0.032 : 0.28;
       xrayTint = vec3(0.86, 0.90, 0.96);
     } else if (mId >= 40) {
@@ -1354,6 +1364,26 @@
     return vec2(v, sl);
   }
 
+  float voronoiEdge3(vec3 p) {
+    vec3 i0 = floor(p);
+    vec3 f = fract(p);
+    float f1 = 8.0, f2 = 8.0;
+    for (int ix = -1; ix <= 1; ++ix)
+      for (int iy = -1; iy <= 1; ++iy)
+        for (int iz = -1; iz <= 1; ++iz) {
+          vec3 o = vec3(float(ix), float(iy), float(iz));
+          vec3 cid = i0 + o;
+          vec3 jit = vec3(hash31(cid * 1.13 + vec3(1.1, 3.7, 7.3)),
+                          hash31(cid * 1.29 + vec3(5.3, 2.1, 9.7)),
+                          hash31(cid * 1.47 + vec3(8.9, 6.4, 4.2))) * 0.78 + 0.11;
+          vec3 d = o + jit - f;
+          float dist = dot(d, d);
+          if (dist < f1) { f2 = f1; f1 = dist; }
+          else if (dist < f2) { f2 = dist; }
+        }
+    return sqrt(max(0.0, f2)) - sqrt(max(0.0, f1));
+  }
+
   vec3 agxToneMap(vec3 col) {
     const mat3 agxMat = mat3(
       0.842479062253094, 0.0423282422610123, 0.0423756549057051,
@@ -1406,7 +1436,12 @@
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 100) {
+      if (mId >= 107 && mId <= 113) {
+        if (mId == 107) { baseCol = vec3(0.62, 0.30, 0.31); rough = 0.36; coat = 0.36; sss = 0.52; }
+        else if (mId == 111) { baseCol = vec3(0.32, 0.055, 0.050); rough = 0.40; coat = 0.24; sss = 0.46; }
+        else if (mId == 112) { baseCol = vec3(0.84, 0.81, 0.76); rough = 0.26; coat = 0.34; sss = 0.44; }
+        else { baseCol = vec3(0.76, 0.64, 0.62); rough = 0.34; coat = 0.30; sss = 0.44; }
+      } else if (mId >= 100) {
         if (mId == 105) { baseCol = vec3(0.76, 0.72, 0.66); rough = 0.28; coat = 0.34; sss = 0.42; }
         else if (mId == 104) { baseCol = vec3(0.84, 0.79, 0.72); rough = 0.26; coat = 0.36; sss = 0.40; }
         else if (mId == 102) { baseCol = vec3(0.18, 0.24, 0.44); rough = 0.30; coat = 0.26; sss = 0.28; }
@@ -1648,6 +1683,64 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
+    } else if (mId >= 107 && mId <= 113) {
+      // Phase 4.2 Respiratory System: 5-Lobe Spongy Lungs (Voronoi lobules + age anthracosis),
+      // C-Ringed Trachea, Bronchial Tree, Larynx Cartilages, Radial Diaphragm & Central Tendon!
+      if (mId == 107) {
+        vec3 wLob = vec3(noise3(lp * 38.0 + vec3(1.7, 4.1, 2.9)),
+                         noise3(lp * 38.0 + vec3(6.3, 1.2, 8.4)),
+                         noise3(lp * 38.0 + vec3(3.9, 7.6, 5.2))) - 0.5;
+        vec3 pLob = lp * 74.0 + wLob * 1.15;
+        float vEdge = voronoiEdge3(pLob);
+        float septa = 1.0 - smoothstep(0.015, 0.135, vEdge);
+        float lobDome = smoothstep(0.0, 0.32, vEdge);
+        vec3 youngCol = mix(vec3(0.62, 0.27, 0.29), vec3(0.86, 0.50, 0.50), smoothstep(0.16, 0.86, nMacro * 0.52 + nMid * 0.32 + nFine * 0.16) * (0.82 + 0.18 * lobDome));
+        vec3 oldCol   = mix(vec3(0.40, 0.22, 0.25), vec3(0.66, 0.41, 0.42), smoothstep(0.16, 0.86, nMacro * 0.52 + nMid * 0.32 + nFine * 0.16) * (0.82 + 0.18 * lobDome));
+        float anthAmp = mix(0.14, 0.58, ageOss) * (0.45 + 0.55 * smoothstep(0.28, 0.80, nMacro));
+        vec3 septCol  = mix(vec3(0.46, 0.25, 0.30), vec3(0.16, 0.17, 0.21), clamp(ageOss * 1.15 + 0.18, 0.0, 1.0));
+        baseCol = mix(mix(youngCol, oldCol, ageOss), septCol, septa * (0.26 + 0.44 * anthAmp));
+        baseCol = mix(baseCol, vec3(0.10, 0.11, 0.14), smoothstep(0.72, 0.92, nMid) * septa * anthAmp * 0.54);
+        rough = mix(0.40, 0.24, lobDome * 0.6 + nMid * 0.4);
+        sss = 0.74; coat = 0.44 * (1.0 - septa * 0.25); coatRough = 0.14; f0Scalar = 0.044;
+        sheen = 0.14; sheenTint = vec3(0.96, 0.82, 0.84); sssTint = vec3(0.98, 0.28, 0.26);
+      } else if (mId == 108) {
+        baseCol = mix(mix(vec3(0.76, 0.81, 0.85), vec3(0.91, 0.93, 0.94), nMid), vec3(0.84, 0.80, 0.70), ageOss * 0.38);
+        rough = mix(0.34, 0.24, nMid); sss = 0.58; coat = 0.34; coatRough = 0.18; sssTint = vec3(0.76, 0.89, 0.96);
+      } else if (mId == 109) {
+        float ring = 0.5 + 0.5 * sin(lp.y * 860.0 + nMid * 3.0);
+        baseCol = mix(vec3(0.70, 0.50, 0.48), vec3(0.88, 0.72, 0.67), nMid * 0.62 + ring * 0.38);
+        rough = mix(0.42, 0.28, nMid); sss = 0.64; coat = 0.32; coatRough = 0.20; sssTint = vec3(0.98, 0.44, 0.36);
+      } else if (mId == 110) {
+        float oss = smoothstep(0.32, 0.82, ageOss * 0.92 + (nMacro - 0.5) * 0.35) * smoothstep(0.18, 0.88, ageOss);
+        baseCol = mix(mix(vec3(0.73, 0.79, 0.84), vec3(0.88, 0.91, 0.93), nMid), vec3(0.76, 0.68, 0.54), oss * 0.68);
+        rough = mix(0.34, 0.46, oss); sss = mix(0.60, 0.38, oss); coat = mix(0.34, 0.18, oss); coatRough = 0.18;
+        sssTint = mix(vec3(0.74, 0.88, 0.96), vec3(0.96, 0.58, 0.32), oss);
+      } else if (mId == 111) {
+        vec3 fRaw = (dot(vFiberDir, vFiberDir) > 0.01) ? normalize(vFiberDir) : vec3(1.0, 0.0, 0.0);
+        vec3 tProj = fRaw - n * dot(fRaw, n);
+        vec3 tFib = (dot(tProj, tProj) > 1e-4) ? normalize(tProj) : normalize(vec3(1.0, 0.0, 0.0) - n * n.x);
+        vec3 bFib = normalize(cross(n, tFib));
+        anisoActive = 1.0; anisoT = tFib; anisoB = bFib;
+        vec2 fm = evalFiberField(lp, tFib, bFib, 0.048, 1950.0, 0.26);
+        float h0 = pow(clamp(fm.x, 0.0, 1.0), 0.82);
+        float tendW = smoothstep(0.14, 0.88, vCartBlend + (fm.x - 0.5) * 0.42);
+        n = normalize(n + bFib * (fm.y * mix(0.18, 0.055, tendW) * uRelief));
+        vec3 musCol = mix(vec3(0.18, 0.024, 0.022), vec3(0.46, 0.088, 0.074), smoothstep(0.10, 0.85, h0));
+        vec3 tenCol = mix(vec3(0.79, 0.76, 0.71), vec3(0.95, 0.93, 0.88), smoothstep(0.14, 0.86, h0));
+        baseCol = mix(musCol, tenCol, tendW);
+        baseCol = mix(baseCol, vec3(0.68, 0.36, 0.34), 4.0 * tendW * (1.0 - tendW) * 0.28);
+        rough = mix(mix(0.46, 0.30, h0), mix(0.30, 0.18, h0), tendW);
+        anisoRoughT = mix(mix(0.24, 0.16, h0), 0.15, tendW); anisoRoughB = mix(mix(0.60, 0.42, h0), 0.44, tendW);
+        sss = mix(0.66, 0.56, tendW); coat = mix(mix(0.20, 0.30, h0), 0.34, tendW); coatRough = mix(0.22, 0.18, tendW); f0Scalar = 0.048;
+        sheen = mix(0.15, 0.20, tendW); sheenTint = mix(vec3(0.95, 0.76, 0.74), vec3(0.96, 0.94, 0.96), tendW);
+        sssTint = mix(vec3(0.96, 0.15, 0.11), vec3(0.96, 0.80, 0.68), tendW);
+      } else if (mId == 112) {
+        baseCol = mix(vec3(0.78, 0.75, 0.70), vec3(0.95, 0.93, 0.88), nMid);
+        rough = mix(0.32, 0.18, nMid); sss = 0.56; coat = 0.34; coatRough = 0.18; sssTint = vec3(0.96, 0.80, 0.68);
+      } else {
+        baseCol = mix(vec3(0.82, 0.78, 0.80), vec3(0.94, 0.91, 0.92), nMid);
+        rough = mix(0.28, 0.18, nMid); sss = 0.70; coat = 0.48; coatRough = 0.14; sssTint = vec3(0.96, 0.74, 0.76);
+      }
     } else if (mId >= 100 && mId <= 106) {
       // Phase 4.1 Heart Myocardium, Systemic/Pulmonary Great Vessels, Cardiac Valves, Pericardium & Conduction
       if (mId == 100) {
@@ -4791,6 +4884,12 @@
     if (n === "Organ_GreatVessels") return { title: "Aorta, Arch Branches, Pulmonary Trunk/Veins, SVC, IVC & Azygos", group: "Phase 4.1 Cardiovascular System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Organ_Pericardium") return { title: "Fibrous & Serous Pericardial Sac (Anterior Surgical Window)", group: "Phase 4.1 Cardiovascular System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Organ_CardiacConduction") return { title: "SA/AV Nodes, Internodal Tracts, Bundle of His & Purkinje Fibers", group: "Phase 4.1 Cardiovascular System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_LungRightLobes") return { title: "Right Lung (Upper, Middle & Lower Lobes + Oblique/Horizontal Fissures)", group: "Phase 4.2 Respiratory System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_LungLeftLobes") return { title: "Left Lung (Upper Lobe w/ Cardiac Notch & Lingula + Lower Lobe)", group: "Phase 4.2 Respiratory System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_TracheaLarynx") return { title: "Larynx (Thyroid/Cricoid/Epiglottis/Arytenoids) & C-Ringed Trachea", group: "Phase 4.2 Respiratory System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_BronchialTree") return { title: "Carina, Main Bronchi & 5-Lobe / 19-Segment Clinical Bronchial Tree", group: "Phase 4.2 Respiratory System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_Diaphragm") return { title: "Thoracic Diaphragm (Asymmetric Domes, Radial Muscle & Trefoil Central Tendon)", group: "Phase 4.2 Respiratory System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_ParietalPleura") return { title: "Parietal Serous Pleura & Costodiaphragmatic Recess", group: "Phase 4.2 Respiratory System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -4818,7 +4917,9 @@
     let bestZ = 1e9, bestLocal = null, bestWorld = null, bestPart = null;
     for (let pi = 0; pi < m.parts.length; ++pi) {
       const pt = m.parts[pi];
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && pt.name.startsWith("Organ_"))) continue;
+      const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
+      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10015,7 +10116,8 @@
         const hasMusHide = !state.showMuscles;
         const hasNrvHide = !state.showNerves;
         const hasOrgHide = !state.showOrgans;
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        const hasLungHide = !state.showLungs;
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10028,11 +10130,14 @@
           const workPacked = (needPatSplit || needFingerSplit) ? new Float32Array(rigData.packed) : null;
           for (let pi = 0; pi < m.parts.length; ++pi) {
             const pt = m.parts[pi];
+            const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
+            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart;
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
-                (hasOrgHide && pt.name.startsWith("Organ_")) ||
+                (hasOrgHide && isCardPart) ||
+                (hasLungHide && isRespPart) ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -10535,6 +10640,10 @@
     state.showOrgans = !state.showOrgans;
     e.currentTarget.classList.toggle("active", state.showOrgans);
   });
+  document.getElementById("btn-lungs").addEventListener("click", e => {
+    state.showLungs = !state.showLungs;
+    e.currentTarget.classList.toggle("active", state.showLungs);
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -10614,7 +10723,7 @@
 
   async function init() {
     try {
-      const vq = "?v=65";
+      const vq = "?v=66";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

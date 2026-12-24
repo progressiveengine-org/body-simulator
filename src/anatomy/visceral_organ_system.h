@@ -17,6 +17,7 @@
 #include "anatomy/skeleton_mesh.h"
 #include "core/body_params.h"
 #include "physiology/cardiac_mechanics.h"
+#include "physiology/respiratory_mechanics.h"
 
 namespace bs::anatomy {
 
@@ -94,6 +95,77 @@ struct CardiacTopologyAndCtrReport {
 /// Audits clinical Cardiothoracic Ratio (CTR), mediastinal left-shift, great-vessel-to-chamber continuity,
 /// and epicardial coronary adhesion.
 [[nodiscard]] CardiacTopologyAndCtrReport audit_cardiac_topology_and_ctr(
+    const ProceduralSkeleton& skel,
+    const BodyGenome& genome);
+
+// ================================================================================================
+// Phase 4 Wave 2: Respiratory System (5 Lung Lobes, Trachea w/ C-Rings, Larynx, 19-Segment
+//                 Bronchial Tree, Asymmetric Thoracic Diaphragm, & Parietal Pleura)
+// ================================================================================================
+
+enum class LungViewMode : uint8_t {
+  Intact = 0u,           // All 5 intact aerated lung lobes with crisp oblique & horizontal fissures
+  AnteriorCutaway = 1u,  // Opens anterior right/left parenchyma revealing internal 19-segment bronchial tree
+  RightCutaway = 2u,     // Opens anterior right lung while keeping intact left lung + cardiac notch
+  AirwayOnly = 3u,       // Isolates larynx, C-ringed trachea, carina & complete 19-segment bronchial tree
+};
+
+struct RespiratoryOrganOptions {
+  float respiration_phase_01 = 0.25f;  // [0, 1): 0.0 = end-expiratory FRC, 0.37 = peak inspiration
+  float metabolic_mets = 1.2f;         // 1.0 (rest) .. 18.0 (peak aerobic exercise)
+  float breath_effort_01 = 0.0f;       // 0.0 = quiet tidal breath, 1.0 = deep vital capacity maneuver
+  float cardiac_output_l_min = 5.4f;   // Coupled pulmonary perfusion Q from Wave 1 cardiac state
+  LungViewMode lung_mode = LungViewMode::Intact;
+  bool include_larynx = true;
+  bool include_bronchial_tree = true;
+  bool include_diaphragm = true;
+  bool include_parietal_pleura = false;
+  bool enforce_thoracic_clearance = true;
+  bool emit_audit_warnings = false;
+};
+
+struct RespiratoryOrganBuildResult {
+  size_t total_structures_built = 0u;
+  size_t atlas_structures_built = 0u;
+  size_t procedural_structures_built = 0u;
+  size_t organ_mesh_parts_added = 0u;
+  size_t total_vertices_added = 0u;
+  size_t total_triangles_added = 0u;
+  size_t thoracic_clearance_pushes = 0u;
+  bool used_mri_atlas = false;
+  physiology::RespiratoryCycleState cycle{};
+};
+
+struct RespiratoryAnatomyReport {
+  bool valid = false;
+  float right_lung_volume_cm3 = 0.0f;
+  float left_lung_volume_cm3 = 0.0f;
+  float total_lung_volume_cm3 = 0.0f;
+  float right_lung_fraction = 0.0f;          // Clinical normal: ~0.51 .. 0.58 (3 right lobes > 2 left lobes)
+  float diaphragm_right_dome_y_m = 0.0f;
+  float diaphragm_left_dome_y_m = 0.0f;
+  float diaphragm_rl_delta_mm = 0.0f;        // Clinical normal: right dome higher than left (+8 .. +28 mm)
+  float trachea_to_bronchi_gap_mm = 0.0f;    // Carina continuity (< 4 mm)
+  float larynx_to_trachea_gap_mm = 0.0f;     // Cricotracheal junction continuity (< 6 mm)
+  size_t heart_lung_overlap_verts = 0u;      // Cardiac impression clearance audit
+};
+
+/// Attaches Phase 4 Wave 2 Respiratory Organs (5 Lung Lobes, Larynx, C-Ringed Trachea, Carina,
+/// 19-Segment Bronchial Tree, Asymmetric Thoracic Diaphragm, optional Parietal Pleura) onto `skel`.
+[[nodiscard]] RespiratoryOrganBuildResult attach_respiratory_organs_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const RespiratoryOrganOptions& opt = {});
+
+/// Audits that zero respiratory organ vertices intrude into Sternum, Ribs 1-12, Costal Cartilages, or Spine.
+[[nodiscard]] OrganThoracicClearanceReport audit_respiratory_thoracic_clearance(
+    const ProceduralSkeleton& skel,
+    float penetration_tol_mm = 1.0f,
+    bool emit_stderr_warnings = false);
+
+/// Audits 5-lobe lung volumes, right>left asymmetry, diaphragm dome asymmetry, airway continuity,
+/// and cardiac-impression clearance.
+[[nodiscard]] RespiratoryAnatomyReport audit_respiratory_anatomy(
     const ProceduralSkeleton& skel,
     const BodyGenome& genome);
 

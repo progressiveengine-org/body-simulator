@@ -641,21 +641,31 @@ int main(int argc, char** argv) {
         sf.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sf, f28_mus).mesh);
         sm.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sm, m28_mus).mesh);
         sa.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sa, f82_mus).mesh);
-        // Attach Phase 4.1 Heart, 4 Valves, Chordae, Coronaries, Great Vessels & Windowed Pericardium (100% morph=1 + rigged!)
+        // Attach Phase 4.1 Heart & Great Vessels + Phase 4.2 5-Lobe Lungs, Airway & Diaphragm (100% morph=1 + rigged!)
         bs::anatomy::CardiacOrganOptions org_opts{};
         org_opts.cardiac_phase_01 = 0.85f;
         org_opts.pericardium = bs::anatomy::PericardiumMode::Windowed;
         (void)bs::anatomy::attach_cardiac_organs_to_skeleton(sf, f28_mus, org_opts);
         (void)bs::anatomy::attach_cardiac_organs_to_skeleton(sm, m28_mus, org_opts);
         (void)bs::anatomy::attach_cardiac_organs_to_skeleton(sa, f82_mus, org_opts);
+        bs::anatomy::RespiratoryOrganOptions resp_opts{};
+        resp_opts.respiration_phase_01 = 0.18f;
+        (void)bs::anatomy::attach_respiratory_organs_to_skeleton(sf, f28_mus, resp_opts);
+        (void)bs::anatomy::attach_respiratory_organs_to_skeleton(sm, m28_mus, resp_opts);
+        (void)bs::anatomy::attach_respiratory_organs_to_skeleton(sa, f82_mus, resp_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
-        // Attach Phase 4.1 Heart & Great Vessels inside the isolated Thoracic Cage specimen view!
+        // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};
         org_opts.cardiac_phase_01 = 0.85f;
         org_opts.pericardium = bs::anatomy::PericardiumMode::Windowed;
         (void)bs::anatomy::attach_cardiac_organs_to_skeleton(sf, f28, org_opts);
         (void)bs::anatomy::attach_cardiac_organs_to_skeleton(sm, m28, org_opts);
         (void)bs::anatomy::attach_cardiac_organs_to_skeleton(sa, f82, org_opts);
+        bs::anatomy::RespiratoryOrganOptions resp_opts{};
+        resp_opts.respiration_phase_01 = 0.18f;
+        (void)bs::anatomy::attach_respiratory_organs_to_skeleton(sf, f28, resp_opts);
+        (void)bs::anatomy::attach_respiratory_organs_to_skeleton(sm, m28, resp_opts);
+        (void)bs::anatomy::attach_respiratory_organs_to_skeleton(sa, f82, resp_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicSpineT1T12) {
         decimate_triple_synchronized(sf, sm, sa, 0.0026f);
         bs::anatomy::LigamentBuildOptions lig_opts{};

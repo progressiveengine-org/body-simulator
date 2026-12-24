@@ -359,6 +359,13 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::CardiacValveLeaflet: return "cardiac_valve_leaflet";
     case BoneMaterialKind::PericardialMembrane: return "pericardial_membrane";
     case BoneMaterialKind::CardiacConductionFiber: return "cardiac_conduction_fiber";
+    case BoneMaterialKind::LungParenchyma: return "lung_parenchyma";
+    case BoneMaterialKind::TrachealCartilage: return "tracheal_cartilage";
+    case BoneMaterialKind::BronchialWall: return "bronchial_wall";
+    case BoneMaterialKind::LaryngealCartilage: return "laryngeal_cartilage";
+    case BoneMaterialKind::DiaphragmMuscle: return "diaphragm_muscle";
+    case BoneMaterialKind::DiaphragmCentralTendon: return "diaphragm_central_tendon";
+    case BoneMaterialKind::ParietalPleura: return "parietal_pleura";
   }
   return "cortical_bone";
 }

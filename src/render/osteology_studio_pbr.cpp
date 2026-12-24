@@ -62,6 +62,9 @@ void main() {
   } else if (aMat >= 160.5) {
     vMat = 0.0;
     vCartBlend = clamp((aMat - 160.0) / 40.0, 0.0, 1.0);
+  } else if (aMat >= 113.5 && aMat <= 134.5) {
+    vMat = 111.0;
+    vCartBlend = clamp((aMat - 114.0) / 20.0, 0.0, 1.0);
   } else if (aMat >= 99.5) {
     vMat = aMat;
     vCartBlend = 0.0;
@@ -364,6 +367,27 @@ vec2 evalFiberField(vec3 p, vec3 tFib, vec3 bFib, float cellSize, float waveFreq
   return vec2(v, sl);
 }
 
+// True 27-cell 3D Voronoi F2-F1 edge metric for authentic irregular polygonal secondary pulmonary lobules (ZERO brick grid!)
+float voronoiEdge3(vec3 p) {
+  vec3 i0 = floor(p);
+  vec3 f = fract(p);
+  float f1 = 8.0, f2 = 8.0;
+  for (int ix = -1; ix <= 1; ++ix)
+    for (int iy = -1; iy <= 1; ++iy)
+      for (int iz = -1; iz <= 1; ++iz) {
+        vec3 o = vec3(float(ix), float(iy), float(iz));
+        vec3 cid = i0 + o;
+        vec3 jit = vec3(hash31(cid * 1.13 + vec3(1.1, 3.7, 7.3)),
+                        hash31(cid * 1.29 + vec3(5.3, 2.1, 9.7)),
+                        hash31(cid * 1.47 + vec3(8.9, 6.4, 4.2))) * 0.78 + 0.11;
+        vec3 d = o + jit - f;
+        float dist = dot(d, d);
+        if (dist < f1) { f2 = f1; f1 = dist; }
+        else if (dist < f2) { f2 = dist; }
+      }
+  return sqrt(max(0.0, f2)) - sqrt(max(0.0, f1));
+}
+
 vec3 agxToneMap(vec3 col) {
   const mat3 agxMat = mat3(
     0.842479062253094, 0.0423282422610123, 0.0423756549057051,
@@ -401,7 +425,112 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
-  if (vMat > 105.5) {
+  if (vMat > 112.5) {
+    // Phase 4.2 Parietal Pleura (~20 HU): gossamer glistening serous pleural membrane
+    float ser = fbm3(vRestPos * 260.0);
+    baseCol = mix(vec3(0.82, 0.78, 0.80), vec3(0.94, 0.91, 0.92), ser);
+    rough = mix(0.28, 0.18, ser); sss = 0.70; coat = 0.48; coatRough = 0.14;
+    sssTint = vec3(0.96, 0.74, 0.76);
+  } else if (vMat > 111.5) {
+    // Phase 4.2 Thoracic Diaphragm Trefoil Central Tendon (~70 HU): mother-of-pearl collagen aponeurosis
+    vec3 fRaw = (dot(vFiberDir, vFiberDir) > 0.01) ? normalize(vFiberDir) : vec3(1.0, 0.0, 0.0);
+    vec3 tProj = fRaw - n * dot(fRaw, n);
+    vec3 tFib = (dot(tProj, tProj) > 1e-4) ? normalize(tProj) : normalize(vec3(1.0, 0.0, 0.0) - n * n.x);
+    vec3 bFib = normalize(cross(n, tFib));
+    anisoT = tFib; anisoB = bFib; anisoActive = 1.0;
+    vec2 gT = evalFiberField(vRestPos, tFib, bFib, 0.044, 2400.0, 0.18);
+    n = normalize(n + bFib * (gT.y * 0.055 * uRelief));
+    baseCol = mix(vec3(0.78, 0.75, 0.70), vec3(0.95, 0.93, 0.88), smoothstep(0.14, 0.86, gT.x));
+    rough = mix(0.32, 0.18, gT.x); anisoRoughT = 0.16; anisoRoughB = 0.44;
+    sss = 0.56; coat = 0.34; coatRough = 0.18; f0Scalar = 0.050;
+    epimysSheen = 0.20; epimysCol = vec3(0.96, 0.94, 0.96);
+    sssTint = vec3(0.96, 0.80, 0.68);
+  } else if (vMat > 110.5) {
+    // Phase 4.2 Thoracic Diaphragm Muscular Dome & Feathered Trefoil Central Tendon MTJ (~50-70 HU)!
+    vec3 fRaw = (dot(vFiberDir, vFiberDir) > 0.01) ? normalize(vFiberDir) : vec3(1.0, 0.0, 0.0);
+    vec3 tProj = fRaw - n * dot(fRaw, n);
+    vec3 tFib = (dot(tProj, tProj) > 1e-4) ? normalize(tProj) : normalize(vec3(1.0, 0.0, 0.0) - n * n.x);
+    vec3 bFib = normalize(cross(n, tFib));
+    anisoT = tFib; anisoB = bFib; anisoActive = 1.0;
+    vec2 fm = evalFiberField(vRestPos, tFib, bFib, 0.048, 1950.0, 0.26);
+    vec2 ff = evalFiberField(vRestPos + vec3(0.015, 0.011, 0.017), tFib, bFib, 0.022, 4200.0, 0.18);
+    float h0 = pow(clamp(fm.x, 0.0, 1.0), 0.82) * 0.65 + ff.x * 0.35;
+    float tendW = smoothstep(0.14, 0.88, vCartBlend + (fm.x - 0.5) * 0.42 + (ff.x - 0.5) * 0.14);
+    n = normalize(n + bFib * ((fm.y * mix(0.20, 0.06, tendW) + ff.y * mix(0.09, 0.03, tendW)) * uRelief));
+    vec3 musCol = mix(vec3(0.18, 0.024, 0.022), vec3(0.46, 0.088, 0.074), smoothstep(0.10, 0.85, h0));
+    vec3 tenCol = mix(vec3(0.79, 0.76, 0.71), vec3(0.95, 0.93, 0.88), smoothstep(0.14, 0.86, h0));
+    baseCol = mix(musCol, tenCol, tendW);
+    baseCol = mix(baseCol, vec3(0.68, 0.36, 0.34), 4.0 * tendW * (1.0 - tendW) * 0.28);
+    rough = mix(mix(0.46, 0.30, h0), mix(0.30, 0.18, h0), tendW);
+    anisoRoughT = mix(mix(0.24, 0.16, h0), 0.15, tendW);
+    anisoRoughB = mix(mix(0.60, 0.42, h0), 0.44, tendW);
+    sss = mix(0.66, 0.56, tendW); coat = mix(mix(0.20, 0.30, h0), 0.34, tendW); coatRough = mix(0.22, 0.18, tendW); f0Scalar = 0.048;
+    epimysSheen = mix(0.15, 0.20, tendW); epimysCol = mix(vec3(0.95, 0.76, 0.74), vec3(0.96, 0.94, 0.96), tendW);
+    sssTint = mix(vec3(0.96, 0.15, 0.11), vec3(0.96, 0.80, 0.68), tendW);
+  } else if (vMat > 109.5) {
+    // Phase 4.2 Laryngeal Cartilages (Thyroid, Cricoid, Epiglottis, Arytenoids, ~95 HU): opalescent hyaline w/ adult ossification
+    float cn = fbm3(vRestPos * 95.0);
+    float oss = smoothstep(0.32, 0.82, ageOss * 0.92 + (cn - 0.5) * 0.35) * smoothstep(0.18, 0.88, ageOss);
+    vec3 hyal = mix(vec3(0.73, 0.79, 0.84), vec3(0.88, 0.91, 0.93), cn);
+    baseCol = mix(hyal, vec3(0.76, 0.68, 0.54), oss * 0.68);
+    rough = mix(0.34, 0.46, oss); sss = mix(0.60, 0.38, oss); coat = mix(0.34, 0.18, oss); coatRough = 0.18;
+    sssTint = mix(vec3(0.74, 0.88, 0.96), vec3(0.96, 0.58, 0.32), oss);
+  } else if (vMat > 108.5) {
+    // Phase 4.2 Bronchial Tree & Tracheal Annular Ligaments (~35 HU): warm rose-ivory fibrocartilaginous airway wall
+    float fib = fbm3(vRestPos * 310.0);
+    float ring = 0.5 + 0.5 * sin(vRestPos.y * 860.0 + fib * 3.0);
+    baseCol = mix(vec3(0.70, 0.50, 0.48), vec3(0.88, 0.72, 0.67), fib * 0.62 + ring * 0.38);
+    rough = mix(0.42, 0.28, fib); sss = 0.64; coat = 0.32; coatRough = 0.20;
+    sssTint = vec3(0.98, 0.44, 0.36);
+  } else if (vMat > 107.5) {
+    // Phase 4.2 Tracheal C-Shaped Hyaline Cartilage Rings (~70 HU): pearlescent cool ivory-blue rings
+    float cn = fbm3(vRestPos * 140.0);
+    vec3 hyal = mix(vec3(0.76, 0.81, 0.85), vec3(0.91, 0.93, 0.94), cn);
+    baseCol = mix(hyal, vec3(0.84, 0.80, 0.70), ageOss * 0.38);
+    rough = mix(0.34, 0.24, cn); sss = 0.58; coat = 0.34; coatRough = 0.18;
+    sssTint = vec3(0.76, 0.89, 0.96);
+  } else if (vMat > 106.5) {
+    // Phase 4.2 Aerated Lung Parenchyma & Visceral Pleura (~-780 HU):
+    // Living spongy coral-rose lobules outlined by Voronoi polygonal secondary interlobular septa
+    // + authentic adult age-progressive urban anthracotic lymphatic reticulation + moist visceral pleura sheen!
+    float mac = fbm3(vRestPos * 26.0 + vec3(2.3, 5.7, 1.9));
+    float spg = fbm3(vRestPos * 195.0);
+    float fineSp = noise3(vRestPos * 620.0);
+    // ~13 mm organic irregular polygonal secondary pulmonary lobules (27-cell Voronoi F2-F1 + smooth domain warp!)
+    vec3 wLob = vec3(fbm3(vRestPos * 38.0 + vec3(1.7, 4.1, 2.9)),
+                     fbm3(vRestPos * 38.0 + vec3(6.3, 1.2, 8.4)),
+                     fbm3(vRestPos * 38.0 + vec3(3.9, 7.6, 5.2))) - 0.5;
+    vec3 pLob = vRestPos * 74.0 + wLob * 1.15;
+    float vEdge = voronoiEdge3(pLob);
+    float septa = 1.0 - smoothstep(0.015, 0.135, vEdge);
+    float lobDome = smoothstep(0.0, 0.32, vEdge);
+    // Subtle velvety pillowy visceral pleura micro-relief (never cobbled!)
+    float eS = 0.0014;
+    vec3 lobGrad = vec3(
+      voronoiEdge3((vRestPos + vec3(eS, 0.0, 0.0)) * 74.0 + wLob * 1.15) - vEdge,
+      voronoiEdge3((vRestPos + vec3(0.0, eS, 0.0)) * 74.0 + wLob * 1.15) - vEdge,
+      voronoiEdge3((vRestPos + vec3(0.0, 0.0, eS)) * 74.0 + wLob * 1.15) - vEdge
+    );
+    n = normalize(n - (lobGrad - n * dot(lobGrad, n)) * (0.10 * uRelief));
+    // Youthful oxygenated spongy coral-rose (23y) -> slightly muted dusty mauve + anthracotic septa (85y)!
+    vec3 youngDark = vec3(0.62, 0.27, 0.29);
+    vec3 youngLit  = vec3(0.86, 0.50, 0.50);
+    vec3 oldDark   = vec3(0.40, 0.22, 0.25);
+    vec3 oldLit    = vec3(0.66, 0.41, 0.42);
+    vec3 lungCol = mix(mix(youngDark, oldDark, ageOss), mix(youngLit, oldLit, ageOss),
+                       smoothstep(0.16, 0.86, mac * 0.52 + spg * 0.32 + fineSp * 0.16) * (0.82 + 0.18 * lobDome));
+    // Interlobular septa: delicate dusky rose-violet in youth -> authentic charcoal-slate anthracosis with age!
+    float anthAmp = mix(0.14, 0.58, ageOss) * (0.45 + 0.55 * smoothstep(0.28, 0.80, mac));
+    vec3 septCol = mix(vec3(0.46, 0.25, 0.30), vec3(0.16, 0.17, 0.21), clamp(ageOss * 1.15 + 0.18, 0.0, 1.0));
+    baseCol = mix(lungCol, septCol, septa * (0.26 + 0.44 * anthAmp));
+    // Subtle dark anthracotic carbon specks clustered at septal triple junctions
+    float speck = smoothstep(0.72, 0.92, fbm3(vRestPos * 165.0)) * septa * anthAmp;
+    baseCol = mix(baseCol, vec3(0.10, 0.11, 0.14), speck * 0.58);
+    rough = mix(0.40, 0.24, lobDome * 0.6 + spg * 0.4);
+    sss = 0.74; coat = 0.44 * (1.0 - septa * 0.25); coatRough = 0.14; f0Scalar = 0.044;
+    epimysSheen = 0.14; epimysCol = vec3(0.96, 0.82, 0.84);
+    sssTint = vec3(0.98, 0.28, 0.26);
+  } else if (vMat > 105.5) {
     // Phase 4.1 Cardiac Conduction System (SA/AV nodes, Bundle of His & Purkinje fibers): luminous warm golden-ivory
     float fib = fbm3(vRestPos * 420.0);
     float pulse = 0.5 + 0.5 * sin(vRestPos.y * 920.0 + fib * 3.0);
@@ -1335,6 +1464,9 @@ void main() {
   } else if (aMat > 160.5) {
     vMat = 0.0;
     vCartBlend = clamp((aMat - 160.0) / 40.0, 0.0, 1.0);
+  } else if (aMat >= 113.5 && aMat <= 134.5) {
+    vMat = 111.0;
+    vCartBlend = clamp((aMat - 114.0) / 20.0, 0.0, 1.0);
   } else if (aMat >= 99.5) {
     vMat = aMat;
     vCartBlend = 0.0;
@@ -1397,7 +1529,23 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 99.5) {
+  if (vMat > 106.5) {
+    // Phase 4.2 Respiratory System radiographic attenuation:
+    //   107 LungParenchyma (-780 HU): RADIOLUCENT aerated lung fields (delicate faint vascular/alveolar haze!)
+    //   108/110 Tracheal/Laryngeal Cartilage (+70..+95 HU): subtle midline airway cartilage silhouette
+    //   109 BronchialWall (+35 HU): faint hilar bronchovascular markings
+    //   111/112 Diaphragm (+52..+70 HU): crisp dense hemidiaphragm dome silhouette!
+    //   113 ParietalPleura (+20 HU): ultra-faint pleural line
+    if (vMat < 107.5) {
+      muBulk = 0.015; muCort = 0.012; wallM = 0.00030;
+    } else if (vMat > 110.5 && vMat < 135.0) {
+      muBulk = 0.28; muCort = 0.26; wallM = 0.0016;
+    } else if (vMat > 112.5) {
+      muBulk = 0.014; muCort = 0.014; wallM = 0.0002;
+    } else {
+      muBulk = 0.056; muCort = 0.068; wallM = 0.0006;
+    }
+  } else if (vMat > 99.5) {
     // Phase 4.1 Heart, Pericardium & Great Vessels (~45 HU solid 10-cm blood-filled mediastinal mass -> authentic PA Chest X-Ray CTR!)
     float isPericard = (vMat > 104.5 && vMat < 105.5) ? 1.0 : 0.0;
     float isValve    = (vMat > 103.5 && vMat < 104.5) ? 1.0 : 0.0;
@@ -1756,6 +1904,20 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"pericardial_membrane", {0.90f, 0.82f, 0.78f}, {0.98f, 0.66f, 0.58f}, 0.26f, 1.41f, fresnel_f0_from_ior(1.41f), 0.46f, 0.16f, 0.68f, 36.0f};
     case K::CardiacConductionFiber:
       return {"cardiac_conduction_fiber", {0.96f, 0.86f, 0.40f}, {1.00f, 0.88f, 0.34f}, 0.22f, 1.42f, fresnel_f0_from_ior(1.42f), 0.62f, 0.12f, 0.74f, 40.0f};
+    case K::LungParenchyma:
+      return {"lung_parenchyma", {0.72f, 0.38f, 0.39f}, {0.98f, 0.28f, 0.26f}, 0.36f, 1.40f, fresnel_f0_from_ior(1.40f), 0.42f, 0.15f, 0.72f, -780.0f};
+    case K::TrachealCartilage:
+      return {"tracheal_cartilage", {0.84f, 0.87f, 0.90f}, {0.76f, 0.89f, 0.96f}, 0.29f, 1.43f, fresnel_f0_from_ior(1.43f), 0.34f, 0.18f, 0.58f, 70.0f};
+    case K::BronchialWall:
+      return {"bronchial_wall", {0.79f, 0.61f, 0.58f}, {0.98f, 0.44f, 0.36f}, 0.35f, 1.41f, fresnel_f0_from_ior(1.41f), 0.32f, 0.20f, 0.64f, 35.0f};
+    case K::LaryngealCartilage:
+      return {"laryngeal_cartilage", {0.81f, 0.85f, 0.88f}, {0.74f, 0.88f, 0.96f}, 0.34f, 1.44f, fresnel_f0_from_ior(1.44f), 0.34f, 0.18f, 0.60f, 95.0f};
+    case K::DiaphragmMuscle:
+      return {"diaphragm_muscle", {0.34f, 0.06f, 0.05f}, {0.96f, 0.15f, 0.11f}, 0.38f, 1.41f, fresnel_f0_from_ior(1.41f), 0.25f, 0.22f, 0.66f, 50.0f};
+    case K::DiaphragmCentralTendon:
+      return {"diaphragm_central_tendon", {0.87f, 0.84f, 0.79f}, {0.96f, 0.80f, 0.68f}, 0.24f, 1.44f, fresnel_f0_from_ior(1.44f), 0.34f, 0.18f, 0.56f, 70.0f};
+    case K::ParietalPleura:
+      return {"parietal_pleura", {0.88f, 0.85f, 0.86f}, {0.96f, 0.74f, 0.76f}, 0.23f, 1.40f, fresnel_f0_from_ior(1.40f), 0.48f, 0.14f, 0.70f, 20.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }
