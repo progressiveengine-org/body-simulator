@@ -366,6 +366,14 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::DiaphragmMuscle: return "diaphragm_muscle";
     case BoneMaterialKind::DiaphragmCentralTendon: return "diaphragm_central_tendon";
     case BoneMaterialKind::ParietalPleura: return "parietal_pleura";
+    case BoneMaterialKind::HepaticParenchyma: return "hepatic_parenchyma";
+    case BoneMaterialKind::HepaticFalciformLigament: return "hepatic_falciform_ligament";
+    case BoneMaterialKind::GallbladderWall: return "gallbladder_wall";
+    case BoneMaterialKind::BiliaryDuct: return "biliary_duct";
+    case BoneMaterialKind::PortalVein: return "portal_vein";
+    case BoneMaterialKind::PancreaticParenchyma: return "pancreatic_parenchyma";
+    case BoneMaterialKind::PancreaticDuct: return "pancreatic_duct";
+    case BoneMaterialKind::SplenicParenchyma: return "splenic_parenchyma";
   }
   return "cortical_bone";
 }

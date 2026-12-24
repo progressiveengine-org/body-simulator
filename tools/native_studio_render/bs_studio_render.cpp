@@ -297,6 +297,7 @@ int main(int argc, char** argv) {
   float cardiac_phase_01 = 0.85f;
   float resp_phase_01 = 0.20f;
   float resp_effort_01 = 0.0f;
+  float prandial_01 = 0.0f;
   bool heart_only = false;
   bool anterior_thorax_cutaway = false;
   double fat_override = -1.0;
@@ -340,6 +341,7 @@ int main(int argc, char** argv) {
     else if (k == "--cardiac-phase") cardiac_phase_01 = std::stof(v);
     else if (k == "--resp-phase") resp_phase_01 = std::stof(v);
     else if (k == "--resp-effort") resp_effort_01 = std::clamp(std::stof(v), 0.0f, 1.0f);
+    else if (k == "--prandial") prandial_01 = std::clamp(std::stof(v), 0.0f, 1.0f);
     else if (k == "--out") out_png = v;
     else if (k == "--hide") hide_part = v;
     else if (k == "--ssm") ssm_path = v;
@@ -547,11 +549,18 @@ int main(int argc, char** argv) {
     if (organs_mode != "none") {
       const bool want_heart = (organs_mode.rfind("heart", 0) == 0 ||
                                organs_mode.rfind("cardiopulmonary", 0) == 0 ||
+                               organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_lungs = (organs_mode.rfind("lung", 0) == 0 ||
                                organs_mode == "airway" ||
                                organs_mode.rfind("cardiopulmonary", 0) == 0 ||
+                               organs_mode == "viscera" ||
                                organs_mode == "all");
+      const bool want_hepato = (organs_mode.rfind("liver", 0) == 0 ||
+                                organs_mode.rfind("hepato", 0) == 0 ||
+                                organs_mode == "abdomen" ||
+                                organs_mode == "viscera" ||
+                                organs_mode == "all");
       float co_l_min = 5.4f;
       if (want_heart) {
         bs::anatomy::CardiacOrganOptions copt{};
@@ -595,6 +604,26 @@ int main(int argc, char** argv) {
                     organs_mode.c_str(), resp_phase_01, rrep.cycle.phase_name.c_str(),
                     rrep.cycle.tlc_l, rrep.cycle.tidal_volume_ml, rrep.cycle.sao2_pct,
                     rrep.total_structures_built, rrep.total_triangles_added, rrep.thoracic_clearance_pushes);
+      }
+      if (want_hepato) {
+        bs::anatomy::HepatobiliaryOrganOptions hopt{};
+        hopt.prandial_state_01 = prandial_01;
+        hopt.respiration_phase_01 = resp_phase_01;
+        hopt.breath_effort_01 = resp_effort_01;
+        hopt.cardiac_output_l_min = co_l_min;
+        if (organs_mode == "liver_cutaway" || organs_mode == "hepato_cutaway") {
+          hopt.view_mode = bs::anatomy::HepatobiliaryViewMode::LiverAnteriorCutaway;
+        } else if (organs_mode == "liver_couinaud" || organs_mode == "hepato_couinaud") {
+          hopt.view_mode = bs::anatomy::HepatobiliaryViewMode::CouinaudSegments;
+        } else if (organs_mode == "liver_vascular" || organs_mode == "hepato_vascular") {
+          hopt.view_mode = bs::anatomy::HepatobiliaryViewMode::VascularBiliaryOnly;
+        }
+        const auto hrep = bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sk, g, hopt);
+        std::printf("[bs_studio_render] Attached Phase 4.3 hepatobiliary/spleen organs (%s, prand=%.2f %s, SLV=%.0fmL, PV=%.0fmL/m, GBEF=%.0f%%): %zu structs, %zu tris, pushes=%zu\n",
+                    organs_mode.c_str(), prandial_01, hrep.physio.metabolic_phase_name.c_str(),
+                    hrep.physio.standard_liver_volume_ml, hrep.physio.portal_venous_flow_ml_min,
+                    hrep.physio.gallbladder_ejection_fraction_pct,
+                    hrep.total_structures_built, hrep.total_triangles_added, hrep.clearance_pushes);
       }
       if (heart_only) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {

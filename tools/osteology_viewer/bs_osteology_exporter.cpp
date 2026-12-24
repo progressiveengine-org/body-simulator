@@ -653,6 +653,11 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_respiratory_organs_to_skeleton(sf, f28_mus, resp_opts);
         (void)bs::anatomy::attach_respiratory_organs_to_skeleton(sm, m28_mus, resp_opts);
         (void)bs::anatomy::attach_respiratory_organs_to_skeleton(sa, f82_mus, resp_opts);
+        bs::anatomy::HepatobiliaryOrganOptions hep_opts{};
+        hep_opts.respiration_phase_01 = 0.18f;
+        (void)bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sf, f28_mus, hep_opts);
+        (void)bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sm, m28_mus, hep_opts);
+        (void)bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sa, f82_mus, hep_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

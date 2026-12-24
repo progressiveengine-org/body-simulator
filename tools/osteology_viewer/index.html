@@ -219,6 +219,7 @@
         <button id="btn-nerves" class="active">Nerves</button>
         <button id="btn-organs" class="active">Heart</button>
         <button id="btn-lungs" class="active">Lungs</button>
+        <button id="btn-liver" class="active">Liver</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -580,6 +581,7 @@
     showNerves: true,
     showOrgans: true,
     showLungs: true,
+    showHepatobiliary: true,
     // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
     physAmbC: 22.0,
     physMets: 1.2,
@@ -998,7 +1000,11 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 107 && mId <= 135) {
+    if (mId >= 136 && mId <= 145) {
+      if (mId >= 137 && mId <= 139) { matDensity = 0.12; xrayTint = vec3(0.84, 0.89, 0.94); }
+      else if (mId == 141 || mId == 142) { matDensity = 0.20; xrayTint = vec3(0.86, 0.90, 0.95); }
+      else { matDensity = 0.30; xrayTint = vec3(0.86, 0.91, 0.96); }
+    } else if (mId >= 107 && mId <= 135) {
       if (mId == 107) { matDensity = 0.015; xrayTint = vec3(0.76, 0.84, 0.92); }
       else if (mId == 111 || mId == 112 || mId >= 114) { matDensity = 0.28; xrayTint = vec3(0.86, 0.90, 0.96); }
       else if (mId == 113) { matDensity = 0.014; xrayTint = vec3(0.80, 0.86, 0.92); }
@@ -1436,7 +1442,15 @@
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 107 && mId <= 113) {
+      if (mId >= 136 && mId <= 143) {
+        if (mId == 136) { baseCol = vec3(0.35, 0.08, 0.065); rough = 0.22; coat = 0.62; sss = 0.54; }
+        else if (mId == 138) { baseCol = vec3(0.16, 0.38, 0.19); rough = 0.22; coat = 0.56; sss = 0.56; }
+        else if (mId == 139) { baseCol = vec3(0.45, 0.56, 0.20); rough = 0.26; coat = 0.44; sss = 0.56; }
+        else if (mId == 140) { baseCol = vec3(0.32, 0.20, 0.55); rough = 0.26; coat = 0.46; sss = 0.42; }
+        else if (mId == 141) { baseCol = vec3(0.86, 0.68, 0.48); rough = 0.36; coat = 0.32; sss = 0.58; }
+        else if (mId == 143) { baseCol = vec3(0.32, 0.06, 0.11); rough = 0.22; coat = 0.58; sss = 0.56; }
+        else { baseCol = vec3(0.86, 0.82, 0.74); rough = 0.28; coat = 0.40; sss = 0.54; }
+      } else if (mId >= 107 && mId <= 113) {
         if (mId == 107) { baseCol = vec3(0.62, 0.30, 0.31); rough = 0.36; coat = 0.36; sss = 0.52; }
         else if (mId == 111) { baseCol = vec3(0.32, 0.055, 0.050); rough = 0.40; coat = 0.24; sss = 0.46; }
         else if (mId == 112) { baseCol = vec3(0.84, 0.81, 0.76); rough = 0.26; coat = 0.34; sss = 0.44; }
@@ -1683,6 +1697,54 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
+    } else if (mId >= 136 && mId <= 143) {
+      // Phase 4.3 Hepatobiliary System (Liver, Falciform, Gallbladder, Biliary Tree, Portal Vein),
+      // Lobulated Retroperitoneal Pancreas + Duct of Wirsung, and Spleen!
+      if (mId == 136) {
+        float lob = voronoiEdge3(lp * 320.0);
+        float lobSept = 1.0 - smoothstep(0.02, 0.14, lob);
+        vec3 yCol = mix(vec3(0.24, 0.048, 0.042), vec3(0.45, 0.108, 0.088), smoothstep(0.16, 0.86, nMacro * 0.62 + nMid * 0.38));
+        vec3 oCol = mix(vec3(0.30, 0.095, 0.064), vec3(0.54, 0.195, 0.125), smoothstep(0.16, 0.86, nMacro * 0.62 + nMid * 0.38));
+        vec3 livCol = mix(yCol, oCol, ageOss * 0.65);
+        baseCol = mix(livCol, livCol * 0.76 + vec3(0.04, 0.02, 0.02), lobSept * 0.24);
+        rough = mix(0.24, 0.14, nMacro * 0.55 + nMid * 0.45);
+        sss = 0.58; coat = 0.64; coatRough = 0.10; f0Scalar = 0.048;
+        sheen = 0.16; sheenTint = vec3(0.88, 0.72, 0.72); sssTint = vec3(0.94, 0.18, 0.12);
+      } else if (mId == 137) {
+        baseCol = mix(vec3(0.80, 0.76, 0.72), vec3(0.95, 0.92, 0.88), nMid);
+        rough = mix(0.28, 0.18, nMid); sss = 0.68; coat = 0.46; coatRough = 0.14; sssTint = vec3(0.98, 0.76, 0.68);
+      } else if (mId == 138) {
+        float mott = smoothstep(0.18, 0.84, nMacro * 0.60 + nMid * 0.40);
+        baseCol = mix(vec3(0.10, 0.28, 0.14), vec3(0.24, 0.48, 0.24), mott);
+        rough = mix(0.26, 0.15, mott); sss = 0.62; coat = 0.58; coatRough = 0.11; f0Scalar = 0.046;
+        sheen = 0.16; sheenTint = vec3(0.70, 0.86, 0.72); sssTint = vec3(0.34, 0.84, 0.36);
+      } else if (mId == 139) {
+        baseCol = mix(vec3(0.32, 0.46, 0.16), vec3(0.58, 0.66, 0.24), nMid);
+        rough = mix(0.30, 0.19, nMid); sss = 0.64; coat = 0.48; coatRough = 0.14; sssTint = vec3(0.76, 0.88, 0.26);
+      } else if (mId == 140) {
+        baseCol = mix(vec3(0.24, 0.14, 0.46), vec3(0.40, 0.25, 0.64), nMid);
+        rough = mix(0.30, 0.20, nMid); sss = 0.46; coat = 0.50; coatRough = 0.14; f0Scalar = 0.044;
+        sssTint = vec3(0.56, 0.30, 0.88);
+      } else if (mId == 141) {
+        vec3 wP = vec3(noise3(lp * 55.0 + vec3(2.1, 6.4, 3.7)),
+                       noise3(lp * 55.0 + vec3(7.9, 1.5, 4.2)),
+                       noise3(lp * 55.0 + vec3(3.3, 8.2, 1.9))) - 0.5;
+        float vAc = voronoiEdge3(lp * 165.0 + wP * 0.95);
+        float cleft = 1.0 - smoothstep(0.02, 0.19, vAc);
+        float dome = smoothstep(0.0, 0.36, vAc);
+        vec3 acTop = mix(vec3(0.84, 0.64, 0.44), vec3(0.94, 0.78, 0.56), nMacro * 0.6 + dome * 0.4);
+        baseCol = mix(acTop, vec3(0.56, 0.34, 0.24), cleft * 0.56);
+        rough = mix(0.46, 0.28, dome); sss = 0.66; coat = 0.34 * (1.0 - cleft * 0.35); coatRough = 0.18;
+        sssTint = vec3(0.98, 0.66, 0.34);
+      } else if (mId == 142) {
+        baseCol = mix(vec3(0.80, 0.76, 0.64), vec3(0.95, 0.92, 0.82), nMid);
+        rough = mix(0.32, 0.22, nMid); sss = 0.60; coat = 0.40; coatRough = 0.16; sssTint = vec3(0.98, 0.86, 0.58);
+      } else {
+        float mott = smoothstep(0.18, 0.84, nMacro * 0.58 + nMid * 0.42);
+        baseCol = mix(vec3(0.22, 0.036, 0.072), vec3(0.42, 0.088, 0.145), mott);
+        rough = mix(0.26, 0.16, mott); sss = 0.62; coat = 0.60; coatRough = 0.11; f0Scalar = 0.048;
+        sheen = 0.16; sheenTint = vec3(0.84, 0.66, 0.74); sssTint = vec3(0.92, 0.16, 0.24);
+      }
     } else if (mId >= 107 && mId <= 113) {
       // Phase 4.2 Respiratory System: 5-Lobe Spongy Lungs (Voronoi lobules + age anthracosis),
       // C-Ringed Trachea, Bronchial Tree, Larynx Cartilages, Radial Diaphragm & Central Tendon!
@@ -4890,6 +4952,11 @@
     if (n === "Organ_BronchialTree") return { title: "Carina, Main Bronchi & 5-Lobe / 19-Segment Clinical Bronchial Tree", group: "Phase 4.2 Respiratory System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Organ_Diaphragm") return { title: "Thoracic Diaphragm (Asymmetric Domes, Radial Muscle & Trefoil Central Tendon)", group: "Phase 4.2 Respiratory System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Organ_ParietalPleura") return { title: "Parietal Serous Pleura & Costodiaphragmatic Recess", group: "Phase 4.2 Respiratory System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_Liver") return { title: "Liver (8 Couinaud Segments I-VIII, Glisson's Capsule & Falciform Ligament)", group: "Phase 4.3 Hepatobiliary & Spleen", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_GallbladderBiliary") return { title: "Gallbladder, Cystic, Common Bile & Intrahepatic Biliary Tree", group: "Phase 4.3 Hepatobiliary & Spleen", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_PortalHepaticVessels") return { title: "Hepatic Portal Vein, 3 Hepatic Veins, Celiac/Splenic Arteries, Aorta & IVC", group: "Phase 4.3 Hepatobiliary & Spleen", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_Pancreas") return { title: "Retroperitoneal Pancreas (Exocrine Acini) & Main Duct of Wirsung", group: "Phase 4.3 Hepatobiliary & Spleen", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Organ_Spleen") return { title: "Spleen (Left Hypochondrium Red/White Pulp & Splenic Hilum)", group: "Phase 4.3 Hepatobiliary & Spleen", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -4918,8 +4985,9 @@
     for (let pi = 0; pi < m.parts.length; ++pi) {
       const pt = m.parts[pi];
       const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
-      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart)) continue;
+      const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
+      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10117,7 +10185,8 @@
         const hasNrvHide = !state.showNerves;
         const hasOrgHide = !state.showOrgans;
         const hasLungHide = !state.showLungs;
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        const hasHepHide = !state.showHepatobiliary;
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10131,13 +10200,15 @@
           for (let pi = 0; pi < m.parts.length; ++pi) {
             const pt = m.parts[pi];
             const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
-            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart;
+            const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
+            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart;
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
                 (hasOrgHide && isCardPart) ||
                 (hasLungHide && isRespPart) ||
+                (hasHepHide && isHepPart) ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -10644,6 +10715,10 @@
     state.showLungs = !state.showLungs;
     e.currentTarget.classList.toggle("active", state.showLungs);
   });
+  document.getElementById("btn-liver").addEventListener("click", e => {
+    state.showHepatobiliary = !state.showHepatobiliary;
+    e.currentTarget.classList.toggle("active", state.showHepatobiliary);
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -10723,7 +10798,7 @@
 
   async function init() {
     try {
-      const vq = "?v=66";
+      const vq = "?v=67";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

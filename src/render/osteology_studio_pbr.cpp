@@ -425,7 +425,91 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
-  if (vMat > 112.5) {
+  if (vMat > 142.5) {
+    // Phase 4.3 Spleen Parenchyma & Fibrous Capsule (~52 HU): deep royal plum-burgundy glossy glistening visceral organ
+    float mac = fbm3(vRestPos * 42.0 + vec3(4.1, 2.7, 6.3));
+    float mic = fbm3(vRestPos * 260.0);
+    float mott = smoothstep(0.18, 0.84, mac * 0.58 + mic * 0.42);
+    baseCol = mix(vec3(0.22, 0.036, 0.072), vec3(0.42, 0.088, 0.145), mott);
+    rough = mix(0.26, 0.16, mott); sss = 0.62; coat = 0.60; coatRough = 0.11; f0Scalar = 0.048;
+    epimysSheen = 0.16; epimysCol = vec3(0.84, 0.66, 0.74);
+    sssTint = vec3(0.92, 0.16, 0.24);
+  } else if (vMat > 141.5) {
+    // Phase 4.3 Main Pancreatic Duct of Wirsung & Santorini (~30 HU): luminous pale ivory-cream ductal wall
+    float fib = fbm3(vRestPos * 240.0);
+    baseCol = mix(vec3(0.80, 0.76, 0.64), vec3(0.95, 0.92, 0.82), fib);
+    rough = mix(0.32, 0.22, fib); sss = 0.60; coat = 0.40; coatRough = 0.16;
+    sssTint = vec3(0.98, 0.86, 0.58);
+  } else if (vMat > 140.5) {
+    // Phase 4.3 Retroperitoneal Pancreas Parenchyma (~45 HU): warm golden-tan lobulated exocrine acinar clusters!
+    vec3 wP = vec3(fbm3(vRestPos * 55.0 + vec3(2.1, 6.4, 3.7)),
+                   fbm3(vRestPos * 55.0 + vec3(7.9, 1.5, 4.2)),
+                   fbm3(vRestPos * 55.0 + vec3(3.3, 8.2, 1.9))) - 0.5;
+    vec3 pAc = vRestPos * 165.0 + wP * 0.95;
+    float vAc = voronoiEdge3(pAc);
+    float cleft = 1.0 - smoothstep(0.02, 0.19, vAc);
+    float dome = smoothstep(0.0, 0.36, vAc);
+    float eP = 0.0008;
+    vec3 gAc = vec3(
+      voronoiEdge3((vRestPos + vec3(eP, 0.0, 0.0)) * 165.0 + wP * 0.95) - vAc,
+      voronoiEdge3((vRestPos + vec3(0.0, eP, 0.0)) * 165.0 + wP * 0.95) - vAc,
+      voronoiEdge3((vRestPos + vec3(0.0, 0.0, eP)) * 165.0 + wP * 0.95) - vAc
+    );
+    n = normalize(n - (gAc - n * dot(gAc, n)) * (0.28 * uRelief));
+    float mac = fbm3(vRestPos * 38.0);
+    vec3 acTop = mix(vec3(0.84, 0.64, 0.44), vec3(0.94, 0.78, 0.56), mac * 0.6 + dome * 0.4);
+    vec3 acCleft = vec3(0.56, 0.34, 0.24);
+    baseCol = mix(acTop, acCleft, cleft * 0.56);
+    rough = mix(0.46, 0.28, dome); sss = 0.66; coat = 0.34 * (1.0 - cleft * 0.35); coatRough = 0.18;
+    sssTint = vec3(0.98, 0.66, 0.34);
+  } else if (vMat > 139.5) {
+    // Phase 4.3 Hepatic Portal Venous System (~42 HU): distinctive royal plum-indigo / violet-blue venous tree
+    float mac = fbm3(vRestPos * 64.0 + vec3(1.4, 5.2, 3.8));
+    baseCol = mix(vec3(0.24, 0.14, 0.46), vec3(0.40, 0.25, 0.64), mac);
+    rough = mix(0.30, 0.20, mac); sss = 0.46; coat = 0.50; coatRough = 0.14; f0Scalar = 0.044;
+    sssTint = vec3(0.56, 0.30, 0.88);
+  } else if (vMat > 138.5) {
+    // Phase 4.3 Extra- & Intrahepatic Biliary Tree (~28 HU): translucent warm amber-olive bile ducts
+    float mac = fbm3(vRestPos * 120.0);
+    baseCol = mix(vec3(0.32, 0.46, 0.16), vec3(0.58, 0.66, 0.24), mac);
+    rough = mix(0.30, 0.19, mac); sss = 0.64; coat = 0.48; coatRough = 0.14;
+    sssTint = vec3(0.76, 0.88, 0.26);
+  } else if (vMat > 137.5) {
+    // Phase 4.3 Gallbladder Wall (~22 HU): rich olive-emerald fibromuscular pear-shaped sac w/ moist serosal glaze
+    float mac = fbm3(vRestPos * 52.0 + vec3(2.9, 1.3, 5.4));
+    float mic = fbm3(vRestPos * 230.0);
+    float mott = smoothstep(0.18, 0.84, mac * 0.60 + mic * 0.40);
+    baseCol = mix(vec3(0.10, 0.28, 0.14), vec3(0.24, 0.48, 0.24), mott);
+    rough = mix(0.26, 0.15, mott); sss = 0.62; coat = 0.58; coatRough = 0.11; f0Scalar = 0.046;
+    epimysSheen = 0.16; epimysCol = vec3(0.70, 0.86, 0.72);
+    sssTint = vec3(0.34, 0.84, 0.36);
+  } else if (vMat > 136.5) {
+    // Phase 4.3 Hepatic Falciform Ligament & Ligamentum Teres (~30 HU): glistening pearlescent peritoneal fold
+    float fib = fbm3(vRestPos * 180.0);
+    baseCol = mix(vec3(0.80, 0.76, 0.72), vec3(0.95, 0.92, 0.88), fib);
+    rough = mix(0.28, 0.18, fib); sss = 0.68; coat = 0.46; coatRough = 0.14;
+    sssTint = vec3(0.98, 0.76, 0.68);
+  } else if (vMat > 135.5) {
+    // Phase 4.3 Liver Parenchyma & Glisson's Capsule (~60 HU): deep glossy mahogany-burgundy solid organ
+    // with subtle micro-polygonal classic hepatic lobule reticulation & age-progressive steatosis modulation!
+    float mac = fbm3(vRestPos * 28.0 + vec3(1.8, 4.3, 6.1));
+    float mic = fbm3(vRestPos * 240.0);
+    float lob = voronoiEdge3(vRestPos * 320.0);
+    float lobSept = 1.0 - smoothstep(0.02, 0.14, lob);
+    vec3 youngDark = vec3(0.24, 0.048, 0.042);
+    vec3 youngLit  = vec3(0.45, 0.108, 0.088);
+    // Subtle authentic elder steatotic/fibrotic warm bronze-brown shift (23y -> 85y)
+    vec3 oldDark   = vec3(0.30, 0.095, 0.064);
+    vec3 oldLit    = vec3(0.54, 0.195, 0.125);
+    vec3 livCol = mix(mix(youngDark, oldDark, ageOss * 0.65),
+                      mix(youngLit, oldLit, ageOss * 0.65),
+                      smoothstep(0.16, 0.86, mac * 0.62 + mic * 0.38));
+    baseCol = mix(livCol, livCol * 0.76 + vec3(0.04, 0.02, 0.02), lobSept * 0.24);
+    rough = mix(0.24, 0.14, mac * 0.55 + mic * 0.45);
+    sss = 0.58; coat = 0.64; coatRough = 0.10; f0Scalar = 0.048;
+    epimysSheen = 0.16; epimysCol = vec3(0.88, 0.72, 0.72);
+    sssTint = vec3(0.94, 0.18, 0.12);
+  } else if (vMat > 112.5) {
     // Phase 4.2 Parietal Pleura (~20 HU): gossamer glistening serous pleural membrane
     float ser = fbm3(vRestPos * 260.0);
     baseCol = mix(vec3(0.82, 0.78, 0.80), vec3(0.94, 0.91, 0.92), ser);
@@ -1529,7 +1613,18 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 106.5) {
+  if (vMat > 135.5) {
+    // Phase 4.3 Hepatobiliary, Pancreas & Spleen radiographic attenuation:
+    // Solid right-upper-quadrant Liver (+60 HU) & left-upper-quadrant Spleen (+52 HU) produce authentic
+    // radiopaque sub-diaphragmatic shadows beneath both hemidiaphragms on clinical Chest/Abdominal X-Rays!
+    if (vMat > 136.5 && vMat < 139.5) {
+      muBulk = 0.12; muCort = 0.11; wallM = 0.0008;  // Gallbladder/biliary/falciform (+22..+30 HU)
+    } else if (vMat > 140.5 && vMat < 142.5) {
+      muBulk = 0.20; muCort = 0.18; wallM = 0.0012;  // Pancreas (+45 HU)
+    } else {
+      muBulk = 0.30; muCort = 0.28; wallM = 0.0018;  // Solid Liver (+60 HU) & Spleen (+52 HU)
+    }
+  } else if (vMat > 106.5) {
     // Phase 4.2 Respiratory System radiographic attenuation:
     //   107 LungParenchyma (-780 HU): RADIOLUCENT aerated lung fields (delicate faint vascular/alveolar haze!)
     //   108/110 Tracheal/Laryngeal Cartilage (+70..+95 HU): subtle midline airway cartilage silhouette
@@ -1918,6 +2013,22 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"diaphragm_central_tendon", {0.87f, 0.84f, 0.79f}, {0.96f, 0.80f, 0.68f}, 0.24f, 1.44f, fresnel_f0_from_ior(1.44f), 0.34f, 0.18f, 0.56f, 70.0f};
     case K::ParietalPleura:
       return {"parietal_pleura", {0.88f, 0.85f, 0.86f}, {0.96f, 0.74f, 0.76f}, 0.23f, 1.40f, fresnel_f0_from_ior(1.40f), 0.48f, 0.14f, 0.70f, 20.0f};
+    case K::HepaticParenchyma:
+      return {"hepatic_parenchyma", {0.35f, 0.08f, 0.065f}, {0.94f, 0.18f, 0.12f}, 0.19f, 1.42f, fresnel_f0_from_ior(1.42f), 0.64f, 0.10f, 0.58f, 60.0f};
+    case K::HepaticFalciformLigament:
+      return {"hepatic_falciform_ligament", {0.88f, 0.84f, 0.80f}, {0.98f, 0.76f, 0.68f}, 0.23f, 1.41f, fresnel_f0_from_ior(1.41f), 0.46f, 0.14f, 0.68f, 30.0f};
+    case K::GallbladderWall:
+      return {"gallbladder_wall", {0.17f, 0.38f, 0.19f}, {0.34f, 0.84f, 0.36f}, 0.20f, 1.41f, fresnel_f0_from_ior(1.41f), 0.58f, 0.11f, 0.62f, 22.0f};
+    case K::BiliaryDuct:
+      return {"biliary_duct", {0.45f, 0.56f, 0.20f}, {0.76f, 0.88f, 0.26f}, 0.24f, 1.41f, fresnel_f0_from_ior(1.41f), 0.48f, 0.14f, 0.64f, 28.0f};
+    case K::PortalVein:
+      return {"portal_vein", {0.32f, 0.20f, 0.55f}, {0.56f, 0.30f, 0.88f}, 0.25f, 1.40f, fresnel_f0_from_ior(1.40f), 0.50f, 0.14f, 0.46f, 42.0f};
+    case K::PancreaticParenchyma:
+      return {"pancreatic_parenchyma", {0.86f, 0.68f, 0.48f}, {0.98f, 0.66f, 0.34f}, 0.36f, 1.40f, fresnel_f0_from_ior(1.40f), 0.34f, 0.18f, 0.66f, 45.0f};
+    case K::PancreaticDuct:
+      return {"pancreatic_duct", {0.88f, 0.84f, 0.73f}, {0.98f, 0.86f, 0.58f}, 0.27f, 1.41f, fresnel_f0_from_ior(1.41f), 0.40f, 0.16f, 0.60f, 30.0f};
+    case K::SplenicParenchyma:
+      return {"splenic_parenchyma", {0.32f, 0.06f, 0.11f}, {0.92f, 0.16f, 0.24f}, 0.21f, 1.42f, fresnel_f0_from_ior(1.42f), 0.60f, 0.11f, 0.62f, 52.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

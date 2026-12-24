@@ -64,6 +64,29 @@ enum class RespiratoryStructureRole : uint8_t {
   ParietalPleuraSac = 11u,
 };
 
+enum class HepatobiliaryStructureRole : uint8_t {
+  GenericHepatobiliary = 0u,
+  LiverSegment1Caudate = 1u,
+  LiverSegment2LeftLatSup = 2u,
+  LiverSegment3LeftLatInf = 3u,
+  LiverSegment4LeftMed = 4u,
+  LiverSegment5RightAntInf = 5u,
+  LiverSegment6RightPostInf = 6u,
+  LiverSegment7RightPostSup = 7u,
+  LiverSegment8RightAntSup = 8u,
+  Gallbladder = 9u,
+  ExtrahepaticBiliaryDuct = 10u,
+  IntrahepaticBiliaryTree = 11u,
+  PortalVenousSystem = 12u,
+  HepaticVeinSystem = 13u,
+  CeliacHepaticSplenicArtery = 14u,
+  AbdominalGreatVessel = 15u,
+  PancreasParenchyma = 16u,
+  PancreaticDuct = 17u,
+  Spleen = 18u,
+  LiverUnifiedCapsule = 19u,
+};
+
 struct OrganAtlasStructure {
   std::string fj_id;
   std::string fma_id;

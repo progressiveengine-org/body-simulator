@@ -107,6 +107,15 @@ enum class BoneMaterialKind : uint32_t {
   DiaphragmMuscle = 111u,        // Phase 4.2 radial striated skeletal diaphragm dome & lumbar crura (~+50 HU)
   DiaphragmCentralTendon = 112u, // Phase 4.2 shimmering mother-of-pearl trefoil central aponeurotic tendon (~+70 HU)
   ParietalPleura = 113u,         // Phase 4.2 ultra-delicate serous parietal pleural sac (~+20 HU)
+  // Note: 114..134 are reserved for feathered Diaphragm muscular-to-central-tendon vertex MTJ blends!
+  HepaticParenchyma = 136u,      // Phase 4.3 glossy mahogany-burgundy liver & Glisson's capsule (~+60 HU)
+  HepaticFalciformLigament = 137u,// Phase 4.3 pearlescent peritoneal falciform & round ligament fold (~+30 HU)
+  GallbladderWall = 138u,        // Phase 4.3 rich olive-emerald smooth fibromuscular gallbladder sac (~+22 HU)
+  BiliaryDuct = 139u,            // Phase 4.3 translucent amber-ochre extra-/intrahepatic biliary tree (~+28 HU)
+  PortalVein = 140u,             // Phase 4.3 plum-indigo hepatic portal venous system (PV/SMV/splenic, ~+42 HU)
+  PancreaticParenchyma = 141u,   // Phase 4.3 warm golden-tan lobulated exocrine pancreatic acini (~+45 HU)
+  PancreaticDuct = 142u,         // Phase 4.3 luminous pale ivory Duct of Wirsung & Santorini tree (~+30 HU)
+  SplenicParenchyma = 143u,      // Phase 4.3 deep royal plum-crimson glistening splenic capsule (~+52 HU)
 };
 
 struct ProceduralBoneMesh {

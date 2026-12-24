@@ -18,6 +18,7 @@
 #include "core/body_params.h"
 #include "physiology/cardiac_mechanics.h"
 #include "physiology/respiratory_mechanics.h"
+#include "physiology/hepatobiliary_physiology.h"
 
 namespace bs::anatomy {
 
@@ -166,6 +167,83 @@ struct RespiratoryAnatomyReport {
 /// Audits 5-lobe lung volumes, right>left asymmetry, diaphragm dome asymmetry, airway continuity,
 /// and cardiac-impression clearance.
 [[nodiscard]] RespiratoryAnatomyReport audit_respiratory_anatomy(
+    const ProceduralSkeleton& skel,
+    const BodyGenome& genome);
+
+// ================================================================================================
+// Phase 4 Wave 3: Hepatobiliary System (8 Couinaud Liver Segments, Falciform Ligament, Gallbladder,
+//                 Extra-/Intrahepatic Biliary Tree, Portal Vein, 3 Hepatic Veins, Celiac/Hepatic/
+//                 Splenic Arteries), Retroperitoneal Pancreas + Duct of Wirsung, and Spleen
+// ================================================================================================
+
+enum class HepatobiliaryViewMode : uint8_t {
+  Intact = 0u,                // Full glossy liver + falciform ligament, gallbladder, pancreas, spleen & vessels
+  LiverAnteriorCutaway = 1u,  // Opens anterior liver segments (IV/V/VIII) revealing intrahepatic portal triad & hepatic veins
+  CouinaudSegments = 2u,      // Slightly separates all 8 Couinaud surgical territories (I-VIII) showcasing hepatic scissurae
+  VascularBiliaryOnly = 3u,   // Isolates complete gallbladder, biliary tree, portal vein, hepatic veins, arteries & Wirsung duct
+};
+
+struct HepatobiliaryOrganOptions {
+  float prandial_state_01 = 0.0f;       // 0.0 = fasting (gallbladder filled), 1.0 = peak postprandial CCK ejection
+  float respiration_phase_01 = 0.20f;   // Synchronized with Wave 2 diaphragmatic craniocaudal excursion
+  float breath_effort_01 = 0.0f;        // [0, 1] quiet tidal vs deep vital-capacity excursion
+  float cardiac_output_l_min = 5.4f;    // Coupled CO from Wave 1 cardiac engine
+  float portal_resistance_mult = 1.0f;  // 1.0 = healthy; >2.0 = cirrhotic portal hypertension (HABR active)
+  HepatobiliaryViewMode view_mode = HepatobiliaryViewMode::Intact;
+  bool include_liver = true;
+  bool include_falciform_ligament = true;
+  bool include_gallbladder_biliary = true;
+  bool include_portal_hepatic_vessels = true;
+  bool include_pancreas = true;
+  bool include_spleen = true;
+  bool enforce_thoracoabdominal_clearance = true;
+  bool emit_audit_warnings = false;
+};
+
+struct HepatobiliaryOrganBuildResult {
+  size_t total_structures_built = 0u;
+  size_t atlas_structures_built = 0u;
+  size_t procedural_structures_built = 0u;
+  size_t organ_mesh_parts_added = 0u;
+  size_t total_vertices_added = 0u;
+  size_t total_triangles_added = 0u;
+  size_t clearance_pushes = 0u;
+  bool used_mri_atlas = false;
+  physiology::HepatobiliaryState physio{};
+};
+
+struct HepatobiliaryAnatomyReport {
+  bool valid = false;
+  float liver_volume_cm3 = 0.0f;
+  float gallbladder_volume_cm3 = 0.0f;
+  float pancreas_volume_cm3 = 0.0f;
+  float spleen_volume_cm3 = 0.0f;
+  float liver_centroid_x_m = 0.0f;            // Clinical normal: right hypochondrium (X < -0.02 m)
+  float spleen_centroid_x_m = 0.0f;           // Clinical normal: left hypochondrium (X > +0.05 m)
+  float pancreas_span_x_mm = 0.0f;            // Crosses midline from right duodenal head to left splenic hilum
+  float gallbladder_to_liver_gap_mm = 0.0f;   // Seated cleanly in cystic fossa (< 8 mm)
+  float portal_to_liver_gap_mm = 0.0f;        // Porta hepatis continuity (< 6 mm)
+  float bile_to_pancreas_gap_mm = 0.0f;       // Ampulla of Vater confluence (< 10 mm)
+  size_t diaphragm_piercing_verts = 0u;       // Liver/Spleen vertices above live Thoracic Diaphragm underside (must be 0!)
+};
+
+/// Attaches Phase 4 Wave 3 Hepatobiliary System (8-Segment Liver, Falciform Ligament, Gallbladder,
+/// Biliary Tree, Portal/Hepatic/Celiac Vessels), Pancreas + Duct of Wirsung, and Spleen onto `skel`.
+[[nodiscard]] HepatobiliaryOrganBuildResult attach_hepatobiliary_organs_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const HepatobiliaryOrganOptions& opt = {});
+
+/// Audits that zero hepatobiliary/pancreatic/splenic vertices intrude into Ribs 6-12, Costal Cartilages,
+/// Sternum, or Thoracic/Lumbar Spine (T8-L5).
+[[nodiscard]] OrganThoracicClearanceReport audit_hepatobiliary_thoracoabdominal_clearance(
+    const ProceduralSkeleton& skel,
+    float penetration_tol_mm = 1.0f,
+    bool emit_stderr_warnings = false);
+
+/// Audits Liver/Gallbladder/Pancreas/Spleen volumes, laterality, porta hepatis & Ampulla of Vater continuity,
+/// and sub-diaphragmatic dome clearance.
+[[nodiscard]] HepatobiliaryAnatomyReport audit_hepatobiliary_anatomy(
     const ProceduralSkeleton& skel,
     const BodyGenome& genome);
 
