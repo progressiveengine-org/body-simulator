@@ -736,20 +736,24 @@ NervousBuildResult attach_nervous_system_to_skeleton(
       emit_gang(cn5_gang, V3{0.0f, 0.2f, 1.0f}, 0.0046f * r_sc, 0.0062f * r_sc, 0.0032f * r_sc, j_cr, j_cr, 1.0f);
 
       // V1 Ophthalmic -> Superior Orbital Fissure -> Supraorbital Nerve hugging forehead!
-      const V3 v1_so = hug_surface("Head", head_c, head_c + V3{s * 0.025f * h_sc, 0.006f * h_sc, 0.082f * h_sc}, 0.0024f);
-      const V3 v1_fr = hug_surface("Head", head_c, head_c + V3{s * 0.026f * h_sc, 0.056f * h_sc, 0.068f * h_sc}, 0.0022f);
+      const V3 v1_so = hug_surface("Head", head_c, head_c + V3{s * 0.025f * h_sc, 0.006f * h_sc, 0.082f * h_sc}, 0.0026f);
+      const V3 v1_md = hug_surface("Head", head_c, head_c + V3{s * 0.026f * h_sc, 0.032f * h_sc, 0.078f * h_sc}, 0.0025f);
+      const V3 v1_fr = hug_surface("Head", head_c, head_c + V3{s * 0.026f * h_sc, 0.056f * h_sc, 0.068f * h_sc}, 0.0024f);
       emit_cn({{cn5_gang, 0.0013f * r_sc, j_cr, j_cr, 1.0f},
                {head_c + V3{s * 0.022f * h_sc, -0.012f * h_sc, 0.044f * h_sc}, 0.0011f * r_sc, j_cr, j_cr, 1.0f},
                {v1_so, 0.00095f * r_sc, j_cr, j_cr, 1.0f},
-               {v1_fr, 0.00068f * r_sc, j_cr, j_cr, 1.0f}}, 14, 6, false, true, true);
+               {v1_md, 0.00080f * r_sc, j_cr, j_cr, 1.0f},
+               {v1_fr, 0.00064f * r_sc, j_cr, j_cr, 1.0f}}, 16, 6, false, true, true);
 
-      // V2 Maxillary -> Foramen Rotundum -> Infraorbital Nerve onto cheek & upper lip!
-      const V3 v2_io = hug_surface("Head", head_c, head_c + V3{s * 0.032f * h_sc, -0.036f * h_sc, 0.074f * h_sc}, 0.0028f);
-      const V3 v2_lp = hug_surface("Head", head_c, head_c + V3{s * 0.020f * h_sc, -0.056f * h_sc, 0.080f * h_sc}, 0.0024f);
+      // V2 Maxillary -> Foramen Rotundum -> Infraorbital Nerve hugging maxilla onto cheek & upper lip!
+      const V3 v2_io = hug_surface("Head", head_c, head_c + V3{s * 0.030f * h_sc, -0.034f * h_sc, 0.076f * h_sc}, 0.0030f);
+      const V3 v2_md = hug_surface("Head", head_c, head_c + V3{s * 0.026f * h_sc, -0.046f * h_sc, 0.079f * h_sc}, 0.0028f);
+      const V3 v2_lp = hug_surface("Head", head_c, head_c + V3{s * 0.019f * h_sc, -0.056f * h_sc, 0.081f * h_sc}, 0.0025f);
       emit_cn({{cn5_gang, 0.0015f * r_sc, j_cr, j_cr, 1.0f},
                {head_c + V3{s * 0.025f * h_sc, -0.032f * h_sc, 0.036f * h_sc}, 0.0013f * r_sc, j_cr, j_cr, 1.0f},
                {v2_io, 0.00105f * r_sc, j_cr, j_cr, 1.0f},
-               {v2_lp, 0.00072f * r_sc, j_cr, j_cr, 1.0f}}, 12, 6, false, true, true);
+               {v2_md, 0.00088f * r_sc, j_cr, j_cr, 1.0f},
+               {v2_lp, 0.00068f * r_sc, j_cr, j_cr, 1.0f}}, 14, 6, false, true, true);
 
       // V3 Mandibular -> Foramen Ovale -> Inferior Alveolar / Mental Nerve & Lingual Nerve!
       const V3 v3_ov  = head_c + V3{s * 0.028f * h_sc, -0.044f * h_sc, 0.006f * h_sc};
@@ -778,20 +782,27 @@ NervousBuildResult attach_nervous_system_to_skeleton(
                {iam_p, 0.00110f * r_sc, j_cr, j_cr, 1.0f},
                {smf_p, 0.00115f * r_sc, j_cr, j_cr, 1.0f},
                {pes_p, 0.00120f * r_sc, j_cr, j_cr, 1.0f}}, 12, 6, false, true, true);
-      // 5 Bone-Hugging Facial Motor Branches (Temporal, Zygomatic, Buccal, Marginal Mandibular, Cervical)!
-      const V3 f7_tmp = hug_surface("Head", head_c, head_c + V3{s * 0.054f * h_sc, 0.024f * h_sc, 0.048f * h_sc}, 0.0026f);
-      const V3 f7_zyg = hug_surface("Head", head_c, head_c + V3{s * 0.050f * h_sc, -0.020f * h_sc, 0.058f * h_sc}, 0.0030f);
-      const V3 f7_buc = hug_surface("Head", head_c, head_c + V3{s * 0.044f * h_sc, -0.054f * h_sc, 0.062f * h_sc}, 0.0034f);
-      const V3 f7_mmd = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.032f * h_sc, -0.026f * h_sc, 0.032f * h_sc}, 0.0030f);
-      const V3 f7_cer = c3 + V3{s * 0.038f * h_sc, -0.006f * h_sc, 0.026f * h_sc};
+      // 5 Bone-Hugging Facial Motor Branches (Temporal, Zygomatic, Buccal, Marginal Mandibular, Cervical — ZERO bone slicing!)
+      const V3 f7_tmp = hug_surface("Head", head_c, head_c + V3{s * 0.054f * h_sc, 0.024f * h_sc, 0.048f * h_sc}, 0.0028f);
+      const V3 f7_zm1 = hug_surface("Head", head_c, head_c + V3{s * 0.064f * h_sc, -0.034f * h_sc, 0.032f * h_sc}, 0.0032f);
+      const V3 f7_zyg = hug_surface("Head", head_c, head_c + V3{s * 0.050f * h_sc, -0.022f * h_sc, 0.060f * h_sc}, 0.0032f);
+      const V3 f7_bm1 = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.050f * h_sc, 0.004f * h_sc, 0.022f * h_sc}, 0.0042f);
+      const V3 f7_buc = hug_surface("Head", head_c, head_c + V3{s * 0.042f * h_sc, -0.054f * h_sc, 0.068f * h_sc}, 0.0036f);
+      const V3 f7_mm1 = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.046f * h_sc, -0.024f * h_sc, 0.008f * h_sc}, 0.0036f);
+      const V3 f7_mmd = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.032f * h_sc, -0.026f * h_sc, 0.034f * h_sc}, 0.0034f);
+      const V3 f7_cer = c3 + V3{s * 0.036f * h_sc, -0.008f * h_sc, 0.024f * h_sc};
       emit_cn({{pes_p, 0.00075f * r_sc, j_cr, j_cr, 1.0f},
-               {hug_surface("Head", head_c, head_c + V3{s * 0.066f * h_sc, -0.016f * h_sc, 0.024f * h_sc}, 0.0028f), 0.00062f * r_sc, j_cr, j_cr, 1.0f},
-               {f7_tmp, 0.00048f * r_sc, j_cr, j_cr, 1.0f}}, 10, 5, false, true, true);
-      emit_cn({{pes_p, 0.00075f * r_sc, j_cr, j_cr, 1.0f}, {f7_zyg, 0.00050f * r_sc, j_cr, j_cr, 1.0f}}, 9, 5, false, true, true);
-      emit_cn({{pes_p, 0.00075f * r_sc, j_cr, j_cr, 1.0f}, {f7_buc, 0.00050f * r_sc, j_cr, j_cr, 1.0f}}, 9, 5, false, true, true);
+               {hug_surface("Head", head_c, head_c + V3{s * 0.066f * h_sc, -0.016f * h_sc, 0.024f * h_sc}, 0.0030f), 0.00062f * r_sc, j_cr, j_cr, 1.0f},
+               {f7_tmp, 0.00048f * r_sc, j_cr, j_cr, 1.0f}}, 12, 5, false, true, true);
+      emit_cn({{pes_p, 0.00075f * r_sc, j_cr, j_cr, 1.0f},
+               {f7_zm1, 0.00062f * r_sc, j_cr, j_cr, 1.0f},
+               {f7_zyg, 0.00050f * r_sc, j_cr, j_cr, 1.0f}}, 12, 5, false, true, true);
+      emit_cn({{pes_p, 0.00075f * r_sc, j_cr, j_cr, 1.0f},
+               {f7_bm1, 0.00062f * r_sc, j_cr, j_cr, 1.0f},
+               {f7_buc, 0.00050f * r_sc, j_cr, j_cr, 1.0f}}, 12, 5, false, true, true);
       emit_cn({{pes_p, 0.00072f * r_sc, j_cr, j_cr, 1.0f},
-               {hug_surface("Jaw", jaw_c, jaw_c + V3{s * 0.044f * h_sc, -0.024f * h_sc, 0.006f * h_sc}, 0.0032f), 0.00060f * r_sc, j_cr, j_cr, 1.0f},
-               {f7_mmd, 0.00048f * r_sc, j_cr, j_cr, 1.0f}}, 10, 5, false, true, true);
+               {f7_mm1, 0.00060f * r_sc, j_cr, j_cr, 1.0f},
+               {f7_mmd, 0.00048f * r_sc, j_cr, j_cr, 1.0f}}, 12, 5, false, true, true);
       emit_cn({{pes_p, 0.00068f * r_sc, j_cr, j_cv, 0.6f}, {f7_cer, 0.00046f * r_sc, j_cv, j_cv, 1.0f}}, 8, 5, true, true, true);
 
       // CN IX (Glossopharyngeal), CN XI (Spinal Accessory), CN XII (Hypoglossal)!
@@ -799,12 +810,12 @@ NervousBuildResult attach_nervous_system_to_skeleton(
       emit_cn({{bs_medulla + V3{s * 0.010f * h_sc, 0.008f * h_sc, 0.002f * h_sc}, 0.00075f * r_sc, j_cr, j_cr, 1.0f},
                {jug_f, 0.00072f * r_sc, j_cr, j_cr, 1.0f},
                {jaw_c + V3{s * 0.024f * h_sc, -0.014f * h_sc, -0.008f * h_sc}, 0.00060f * r_sc, j_cr, j_cv, 0.7f}}, 10, 5, false);
-      // CN XI: spinal root C1-C4 -> Jugular Foramen -> posterior triangle to SCM/Trapezius!
+      // CN XI: spinal root C1-C4 -> Jugular Foramen -> smooth posterior-triangle arc along SCM to upper Trapezius!
       emit_cn({{c3 + V3{s * 0.010f * h_sc, 0.0f, -0.004f * h_sc}, 0.00080f * r_sc, j_cv, j_cv, 1.0f},
                {bs_medulla + V3{s * 0.011f * h_sc, -0.004f * h_sc, -0.002f * h_sc}, 0.00085f * r_sc, j_cr, j_cr, 1.0f},
                {jug_f + V3{s * 0.003f * h_sc, -0.002f * h_sc, -0.003f * h_sc}, 0.00090f * r_sc, j_cr, j_cv, 0.5f},
-               {c5 + V3{s * 0.052f * h_sc, 0.002f * h_sc, -0.016f * h_sc}, 0.00082f * r_sc, j_cv, j_th, 0.6f},
-               {t1 + V3{s * 0.072f * h_sc, 0.010f * h_sc, -0.044f * h_sc}, 0.00070f * r_sc, j_th, j_cv, 0.7f}}, 16, 6, true, true, true);
+               {c5 + V3{s * 0.038f * h_sc, -0.002f * h_sc, -0.018f * h_sc}, 0.00082f * r_sc, j_cv, j_th, 0.6f},
+               {t1 + V3{s * 0.048f * h_sc, 0.008f * h_sc, -0.036f * h_sc}, 0.00068f * r_sc, j_th, j_cv, 0.7f}}, 16, 6, true, true, true);
       // CN XII: preolivary medulla -> Hypoglossal Canal -> loops smoothly into sublingual tongue floor!
       emit_cn({{bs_medulla + V3{s * 0.006f * h_sc, 0.002f * h_sc, 0.006f * h_sc}, 0.00095f * r_sc, j_cr, j_cr, 1.0f},
                {c1 + V3{s * 0.022f * h_sc, 0.012f * h_sc, 0.008f * h_sc}, 0.00092f * r_sc, j_cr, j_cv, 0.6f},
@@ -896,10 +907,16 @@ NervousBuildResult attach_nervous_system_to_skeleton(
       const V3 r_c8 = lerp3(c7, t1, 0.52f) + V3{s * 0.023f * h_sc, 0.0f, 0.001f * h_sc};
       const V3 r_t1 = t1 + V3{s * 0.023f * h_sc, -0.004f * h_sc, 0.001f * h_sc};
 
-      // Cervical & C8 Dorsal Root Ganglia seated cleanly inside intervertebral foramina!
-      const std::array<V3, 7> cerv_drg{r_c2, r_c3, r_c4, r_c5, r_c6, r_c7, r_c8};
-      for (const V3& dp : cerv_drg) {
+      // Cervical Dorsal Root Ganglia seated cleanly inside intervertebral foramina (C5-C8 emitted when Brachial roots active -> ZERO unattached disks!)
+      const std::array<V3, 3> upper_cerv_drg{r_c2, r_c3, r_c4};
+      for (const V3& dp : upper_cerv_drg) {
         emit_gang(dp, V3{s, 0.0f, 0.1f}, 0.0022f * r_sc, 0.0034f * r_sc, 0.0022f * r_sc, j_cv, j_cv, 1.0f);
+      }
+      if (do_upper_arm) {
+        const std::array<V3, 4> lower_cerv_drg{r_c5, r_c6, r_c7, r_c8};
+        for (const V3& dp : lower_cerv_drg) {
+          emit_gang(dp, V3{s, 0.0f, 0.1f}, 0.0023f * r_sc, 0.0035f * r_sc, 0.0023f * r_sc, j_cv, j_cv, 1.0f);
+        }
       }
 
       // Greater Occipital Nerve (C2 posterior scalp sensory!)
@@ -1003,11 +1020,15 @@ NervousBuildResult attach_nervous_system_to_skeleton(
                     {ax_ctr + V3{-s * 0.012f * h_sc, -0.068f * h_sc, -0.018f * h_sc}, 0.00090f * r_sc, j_th, j_th, 1.0f},
                     {ax_ctr + V3{-s * 0.016f * h_sc, -0.150f * h_sc, -0.006f * h_sc}, 0.00075f * r_sc, j_th, j_th, 1.0f}}, 14, 5);
 
-        // 1) Axillary Nerve (Posterior Cord -> wraps posteriorly around humeral surgical neck to Deltoid!)
-        emit_brach({{cord_post, 0.0016f * r_sc, j_sh, j_arm, 0.6f},
-                    {p_sh + arm_down * (0.034f * h_sc) - arm_ant * (0.022f * h_sc), 0.0014f * r_sc, j_arm, j_sh, 0.7f},
-                    {p_sh + arm_down * (0.038f * h_sc) - arm_med * (0.024f * h_sc) - arm_ant * (0.006f * h_sc), 0.0011f * r_sc, j_arm, j_arm, 1.0f}},
-                   12, 6, true, true, true);
+        // 1) Axillary Nerve (Posterior Cord -> tightly hugs posterior humeral surgical neck, ZERO protruding pin!)
+        const std::string hum_nm = std::string("Humerus") + suf;
+        const V3 hum_neck_c = p_sh + arm_down * (0.036f * h_sc);
+        const V3 ax_post = hug_surface(hum_nm, hum_neck_c, hum_neck_c - arm_ant * (0.022f * h_sc), 0.0032f);
+        const V3 ax_lat  = hug_surface(hum_nm, hum_neck_c, hum_neck_c - arm_med * (0.018f * h_sc) - arm_ant * (0.006f * h_sc), 0.0032f);
+        emit_brach({{cord_post, 0.0015f * r_sc, j_sh, j_arm, 0.6f},
+                    {ax_post, 0.0013f * r_sc, j_arm, j_sh, 0.7f},
+                    {ax_lat, 0.00095f * r_sc, j_arm, j_arm, 1.0f}},
+                   14, 6, true, true, true);
 
         // 2) Musculocutaneous Nerve (Lateral Cord -> anterior coracobrachialis/biceps -> Lateral Antebrachial Cutaneous!)
         emit_brach({{cord_lat, 0.00155f * r_sc, j_sh, j_arm, 0.6f},
@@ -1031,15 +1052,18 @@ NervousBuildResult attach_nervous_system_to_skeleton(
                     {med_mid, 0.00175f * r_sc, j_fore, j_fore, 1.0f},
                     {med_ct, 0.00170f * r_sc, j_fore, j_hand, 0.5f},
                     {med_pm, 0.00150f * r_sc, j_hand, j_hand, 1.0f}}, 30, 7, true, true, true);
-        // Median Palmar Digital Nerves (Thumb, Index, Middle!)
+        // Median Palmar Digital Nerves (Thumb w/ metacarpal contour waypoint, Index, Middle!)
         for (int d = 1; d <= 3; ++d) {
+          const PartBBox* bm = get_bb("HandMeta" + std::to_string(d) + suf);
           const PartBBox* bp = get_bb("HandProxP" + std::to_string(d) + suf);
           const PartBBox* bd = get_bb("HandDistP" + std::to_string(d) + suf);
-          const V3 p1 = bp ? (bp->ctr + h_palm * (0.0046f * h_sc)) : (med_pm + h_dist * (0.040f * h_sc));
-          const V3 p2 = bd ? (bd->ctr + h_palm * (0.0034f * h_sc)) : (p1 + h_dist * (0.036f * h_sc));
-          emit_brach({{med_pm, 0.00088f * r_sc, j_hand, j_hand, 1.0f},
-                      {p1, 0.00068f * r_sc, j_hand, j_hand, 1.0f},
-                      {p2, 0.00046f * r_sc, j_hand, j_hand, 1.0f}}, 9, 5, true, true, true);
+          const V3 p1 = bp ? (bp->ctr + h_palm * (0.0042f * h_sc)) : (med_pm + h_dist * (0.040f * h_sc));
+          const V3 p2 = bd ? (bd->ctr + h_palm * (0.0032f * h_sc)) : (p1 + h_dist * (0.036f * h_sc));
+          const V3 pm_mid = bm ? (bm->ctr + h_palm * (0.0052f * h_sc)) : lerp3(med_pm, p1, 0.5f);
+          emit_brach({{med_pm, 0.00086f * r_sc, j_hand, j_hand, 1.0f},
+                      {pm_mid, 0.00076f * r_sc, j_hand, j_hand, 1.0f},
+                      {p1, 0.00064f * r_sc, j_hand, j_hand, 1.0f},
+                      {p2, 0.00044f * r_sc, j_hand, j_hand, 1.0f}}, 11, 5, true, true, true);
         }
 
         // 4) Ulnar Nerve (Medial Cord -> medial arm -> POSTERIOR to Medial Epicondyle in Cubital Tunnel ->
@@ -1064,11 +1088,13 @@ NervousBuildResult attach_nervous_system_to_skeleton(
                       {p2, 0.00044f * r_sc, j_hand, j_hand, 1.0f}}, 9, 5, true, true, true);
         }
 
-        // 5) Radial Nerve (Posterior Cord -> spirals posteriorly through Humeral Radial Groove -> Lateral Epicondyle ->
+        // 5) Radial Nerve (Posterior Cord -> tightly hugs Humeral Radial Spiral Groove -> Lateral Epicondyle ->
         //    Superficial Radial (dorsal hand) + Posterior Interosseous Nerve!)
-        const V3 rad_sp1 = lerp3(p_sh, p_el, 0.34f) + arm_med * (0.008f * h_sc) - arm_ant * (0.022f * h_sc);
-        const V3 rad_sp2 = lerp3(p_sh, p_el, 0.62f) - arm_med * (0.020f * h_sc) - arm_ant * (0.016f * h_sc);
-        const V3 rad_el  = p_el + fore_rad * (0.024f * h_sc) + fore_ant * (0.006f * h_sc);
+        const V3 arm_c1  = lerp3(p_sh, p_el, 0.36f);
+        const V3 arm_c2  = lerp3(p_sh, p_el, 0.64f);
+        const V3 rad_sp1 = hug_surface(hum_nm, arm_c1, arm_c1 + arm_med * (0.006f * h_sc) - arm_ant * (0.020f * h_sc), 0.0034f);
+        const V3 rad_sp2 = hug_surface(hum_nm, arm_c2, arm_c2 - arm_med * (0.018f * h_sc) - arm_ant * (0.012f * h_sc), 0.0034f);
+        const V3 rad_el  = p_el + fore_rad * (0.022f * h_sc) + fore_ant * (0.006f * h_sc);
         const V3 rad_srw = p_wr + fore_rad * (0.018f * h_sc) - fore_ant * (0.006f * h_sc);
         emit_brach({{cord_post, 0.0022f * r_sc, j_sh, j_arm, 0.6f},
                     {rad_sp1, 0.0021f * r_sc, j_arm, j_arm, 1.0f},
@@ -1111,7 +1137,7 @@ NervousBuildResult attach_nervous_system_to_skeleton(
           p_lat  = {lat_x, rb->ctr.y - 0.0104f * h_sc, rb->ctr.z};
           p_ant  = (rn <= 10)
                        ? V3{s * (0.032f + 0.010f * std::max(0, rn - 6)) * h_sc, rb->bmin.y - 0.0054f * h_sc, rb->bmax.z - 0.006f * h_sc}
-                       : V3{lat_x * 0.82f, rb->bmin.y - 0.0074f * h_sc, rb->bmax.z};
+                       : V3{lat_x * 0.72f, rb->bmin.y - 0.0054f * h_sc, rb->bmax.z - 0.012f * h_sc};
         } else {
           const float y_fb = lerp3(t4, t12, fr).y;
           p_back = {s * 0.036f * h_sc, y_fb - 0.0024f * h_sc, -0.065f * h_sc};
@@ -1176,7 +1202,11 @@ NervousBuildResult attach_nervous_system_to_skeleton(
         const V3 tv = vert_ant(t_names[static_cast<size_t>(tn - 1)], lerp3(t1_ant, t12_ant, static_cast<float>(tn - 1) / 11.0f));
         const V3 gp = tv + V3{s * 0.024f * h_sc, 0.0f, -0.006f * h_sc};
         chain.push_back({gp, 0.00115f * r_sc, j_th, j_th, 1.0f});
-        emit_gang(gp, V3{0.0f, 1.0f, 0.0f}, 0.0023f * r_sc, 0.0036f * r_sc, 0.0021f * r_sc, j_th, j_th, 1.0f);
+        emit_gang(gp, V3{0.0f, 1.0f, 0.0f}, 0.0025f * r_sc, 0.0039f * r_sc, 0.0023f * r_sc, j_th, j_th, 1.0f);
+        // White & Gray Rami Communicantes bridging sympathetic chain ganglion to adjacent thoracic spinal root!
+        const V3 drg_t = vert_canal(t_names[static_cast<size_t>(tn - 1)], lerp3(t1, t12, static_cast<float>(tn - 1) / 11.0f))
+                         + V3{s * 0.022f * h_sc, -0.004f * h_sc, 0.001f * h_sc};
+        emit_thor({{gp, 0.00062f * r_sc, j_th, j_th, 1.0f}, {drg_t, 0.00062f * r_sc, j_th, j_th, 1.0f}}, 5, 5, false, true, true);
         if (tn == 5) sym_t5 = gp;
         if (tn == 9) sym_t9 = gp;
         if (tn == 11) sym_t11 = gp;
@@ -1186,7 +1216,10 @@ NervousBuildResult attach_nervous_system_to_skeleton(
         const V3 lv = vert_ant(l_names[static_cast<size_t>(ln - 1)], lerp3(l1, l4, static_cast<float>(ln - 1) / 3.0f));
         const V3 gp = lv + V3{s * 0.022f * h_sc, 0.0f, 0.002f * h_sc};
         chain.push_back({gp, 0.00115f * r_sc, j_lu, j_lu, 1.0f});
-        emit_gang(gp, V3{0.0f, 1.0f, 0.0f}, 0.0025f * r_sc, 0.0040f * r_sc, 0.0022f * r_sc, j_lu, j_lu, 1.0f);
+        emit_gang(gp, V3{0.0f, 1.0f, 0.0f}, 0.0027f * r_sc, 0.0043f * r_sc, 0.0024f * r_sc, j_lu, j_lu, 1.0f);
+        const V3 drg_l = vert_canal(l_names[static_cast<size_t>(ln - 1)], lerp3(l1, l4, static_cast<float>(ln - 1) / 3.0f))
+                         + V3{s * (0.024f + 0.001f * static_cast<float>(ln - 1)) * h_sc, 0.0f, 0.002f * h_sc};
+        emit_thor({{gp, 0.00065f * r_sc, j_lu, j_lu, 1.0f}, {drg_l, 0.00065f * r_sc, j_lu, j_lu, 1.0f}}, 5, 5, false, true, true);
       }
       for (int sn = 0; sn < 4; ++sn) {
         const float fs = static_cast<float>(sn) / 3.0f;
@@ -1271,8 +1304,8 @@ NervousBuildResult attach_nervous_system_to_skeleton(
                {asis_p + V3{-s * 0.008f * h_sc, 0.018f * h_sc, -0.012f * h_sc}, 0.00110f * r_sc, j_pe, j_pe, 1.0f},
                {sym_c + V3{s * 0.028f * h_sc, 0.024f * h_sc, 0.014f * h_sc}, 0.00085f * r_sc, j_pe, j_pe, 1.0f}}, 14, 5, true, true, true);
       emit_ls({{rl2, 0.00120f * r_sc, j_lu, j_pe, 0.6f},
-               {asis_p + V3{-s * 0.008f * h_sc, -0.008f * h_sc, 0.004f * h_sc}, 0.00110f * r_sc, j_pe, j_thg, 0.5f},
-               {lerp3(p_hp, p_kn, 0.44f) + V3{s * 0.030f * h_sc, 0.0f, 0.026f * h_sc}, 0.00080f * r_sc, j_thg, j_thg, 1.0f}}, 16, 5, true, true, true);
+               {asis_p + V3{-s * 0.010f * h_sc, -0.008f * h_sc, 0.004f * h_sc}, 0.00105f * r_sc, j_pe, j_thg, 0.5f},
+               {lerp3(p_hp, p_kn, 0.42f) + V3{s * 0.020f * h_sc, 0.0f, 0.024f * h_sc}, 0.00075f * r_sc, j_thg, j_thg, 1.0f}}, 16, 5, true, true, true);
 
       // 4B. Femoral Nerve (L2-L4): strictly LATERAL to Femoral Artery (`NAVEL`) -> Quadriceps branches + Saphenous Nerve to medial ankle!
       const V3 fem_n_hub = lerp3(rl3, p_hp, 0.45f) + V3{s * 0.018f * h_sc, 0.018f * h_sc, 0.020f * h_sc};
@@ -1322,11 +1355,12 @@ NervousBuildResult attach_nervous_system_to_skeleton(
       emit_ls({{sci_ntch, 0.0016f * r_sc, j_pe, j_pe, 1.0f},
                {sac_c + V3{s * 0.068f * h_sc, 0.012f * h_sc, -0.052f * h_sc}, 0.00115f * r_sc, j_pe, j_pe, 1.0f}}, 10, 5, true, true, true);
 
-      // Main Sciatic Nerve Trunk (flattened oval `oval_ratio = 1.38f`!) -> Bifurcation!
-      emit_ls({{sci_ntch, 0.0044f * r_sc, j_pe, j_thg, 0.6f},
-               {sci_glu, 0.0046f * r_sc, j_thg, j_pe, 0.8f},
-               {sci_mid, 0.0043f * r_sc, j_thg, j_thg, 1.0f},
-               {sci_bif, 0.0039f * r_sc, j_thg, j_leg, 0.8f}}, 26, 9, true, true, true, 1.38f);
+      // Main Sciatic Nerve Trunk tapering smoothly into Popliteal apex bifurcation (ZERO blunt step!)
+      emit_ls({{sci_ntch, 0.0043f * r_sc, j_pe, j_thg, 0.6f},
+               {sci_glu, 0.0044f * r_sc, j_thg, j_pe, 0.8f},
+               {sci_mid, 0.0040f * r_sc, j_thg, j_thg, 1.0f},
+               {lerp3(sci_mid, sci_bif, 0.68f), 0.0036f * r_sc, j_thg, j_thg, 1.0f},
+               {sci_bif, 0.0030f * r_sc, j_thg, j_leg, 0.8f}}, 28, 9, true, true, true, 1.22f);
 
       const V3 fm3_c = bb_fm3 ? bb_fm3->ctr : (p_ak + V3{0.0f, -0.048f * h_sc, 0.115f * h_sc});
       const V3 fm1_c = bb_fm1 ? bb_fm1->ctr : (fm3_c + V3{-s * 0.026f * h_sc, 0.0f, 0.010f * h_sc});
@@ -1338,35 +1372,39 @@ NervousBuildResult attach_nervous_system_to_skeleton(
       const V3 tib_mid = lerp3(p_kn, p_ak, 0.48f) + V3{-s * 0.006f * h_sc, 0.0f, -0.028f * h_sc};
       const V3 tib_tt  = p_ak + V3{-s * 0.020f * h_sc, -0.010f * h_sc, -0.018f * h_sc};  // Tarsal Tunnel!
       const V3 pl_mid  = fm3_c + V3{-s * 0.008f * h_sc, -0.018f * h_sc, -0.016f * h_sc};
-      emit_ls({{sci_bif, 0.0029f * r_sc, j_thg, j_leg, 0.6f},
-               {tib_kn, 0.0027f * r_sc, j_thg, j_leg, 0.5f},
-               {tib_mid, 0.0024f * r_sc, j_leg, j_leg, 1.0f},
-               {tib_tt, 0.0020f * r_sc, j_leg, j_ft, 0.5f},
-               {pl_mid, 0.0014f * r_sc, j_ft, j_ft, 1.0f},
+      emit_ls({{sci_bif, 0.00285f * r_sc, j_thg, j_leg, 0.6f},
+               {tib_kn, 0.00260f * r_sc, j_thg, j_leg, 0.5f},
+               {tib_mid, 0.00230f * r_sc, j_leg, j_leg, 1.0f},
+               {tib_tt, 0.00195f * r_sc, j_leg, j_ft, 0.5f},
+               {pl_mid, 0.00140f * r_sc, j_ft, j_ft, 1.0f},
                {fm1_c + V3{0.0f, -0.014f * h_sc, 0.028f * h_sc}, 0.00090f * r_sc, j_ft, j_ft, 1.0f}}, 32, 7, true, true, true);
       // Lateral Plantar Nerve!
       emit_ls({{tib_tt, 0.0014f * r_sc, j_ft, j_leg, 0.7f},
                {fm5_c + V3{-s * 0.006f * h_sc, -0.016f * h_sc, -0.024f * h_sc}, 0.0011f * r_sc, j_ft, j_ft, 1.0f},
                {fm5_c + V3{0.0f, -0.012f * h_sc, 0.022f * h_sc}, 0.00080f * r_sc, j_ft, j_ft, 1.0f}}, 12, 5, true, true, true);
 
-      // 4F. Common Fibular (Peroneal) Nerve -> curves smoothly around FIBULAR NECK -> Deep Fibular (1st webspace!) & Superficial Fibular!
-      const V3 fib_head = bb_fib
-          ? V3{(s > 0.0f ? bb_fib->bmax.x : bb_fib->bmin.x) + s * 0.006f * h_sc, bb_fib->bmax.y - 0.024f * h_sc, bb_fib->ctr.z - 0.002f * h_sc}
-          : (lerp3(p_kn, p_ak, 0.14f) + V3{s * 0.036f * h_sc, 0.0f, -0.006f * h_sc});
-      const V3 fib_neck_ant = fib_head + V3{s * 0.003f * h_sc, -0.022f * h_sc, 0.014f * h_sc};
+      // 4F. Common Fibular (Peroneal) Nerve tightly hugging ACTUAL Fibular Neck surface (ZERO lateral spike!) -> Deep & Superficial Fibular!
+      const std::string fib_nm = std::string("Fibula") + suf;
+      const V3 fib_top_c = bb_fib
+          ? V3{bb_fib->ctr.x, bb_fib->bmax.y - 0.032f * h_sc, bb_fib->ctr.z}
+          : (lerp3(p_kn, p_ak, 0.14f) + V3{s * 0.026f * h_sc, 0.0f, -0.008f * h_sc});
+      const V3 fib_post = hug_surface(fib_nm, fib_top_c, fib_top_c + V3{s * 0.008f * h_sc, 0.010f * h_sc, -0.012f * h_sc}, 0.0032f);
+      const V3 fib_lat  = hug_surface(fib_nm, fib_top_c, fib_top_c + V3{s * 0.014f * h_sc, -0.004f * h_sc, 0.000f}, 0.0032f);
+      const V3 fib_ant  = hug_surface(fib_nm, fib_top_c, fib_top_c + V3{s * 0.006f * h_sc, -0.018f * h_sc, 0.012f * h_sc}, 0.0032f);
       // Deep Fibular Nerve (anterior compartment with Anterior Tibial A/V -> 1st dorsal toe webspace!)
-      emit_ls({{sci_bif, 0.0023f * r_sc, j_thg, j_leg, 0.6f},
-               {p_kn + V3{s * 0.026f * h_sc, -0.008f * h_sc, -0.026f * h_sc}, 0.0021f * r_sc, j_thg, j_leg, 0.5f},
-               {fib_head, 0.0020f * r_sc, j_leg, j_leg, 1.0f},
-               {fib_neck_ant, 0.0016f * r_sc, j_leg, j_leg, 1.0f},
+      emit_ls({{sci_bif, 0.00235f * r_sc, j_thg, j_leg, 0.6f},
+               {p_kn + V3{s * 0.022f * h_sc, -0.006f * h_sc, -0.024f * h_sc}, 0.00210f * r_sc, j_thg, j_leg, 0.5f},
+               {fib_post, 0.00195f * r_sc, j_leg, j_leg, 1.0f},
+               {fib_lat, 0.00180f * r_sc, j_leg, j_leg, 1.0f},
+               {fib_ant, 0.00155f * r_sc, j_leg, j_leg, 1.0f},
                {lerp3(p_kn, p_ak, 0.56f) + V3{s * 0.014f * h_sc, 0.0f, 0.022f * h_sc}, 0.00125f * r_sc, j_leg, j_leg, 1.0f},
                {p_ak + V3{s * 0.004f * h_sc, 0.006f * h_sc, 0.030f * h_sc}, 0.00105f * r_sc, j_leg, j_ft, 0.5f},
                {fm1_c + V3{s * 0.010f * h_sc, 0.011f * h_sc, 0.022f * h_sc}, 0.00078f * r_sc, j_ft, j_ft, 1.0f}},
-              30, 6, true, true, true);
+              34, 6, true, true, true);
       // Superficial Fibular Nerve (lateral peroneal compartment -> dorsal lateral foot!)
-      emit_ls({{fib_neck_ant, 0.00145f * r_sc, j_leg, j_leg, 1.0f},
-               {lerp3(p_kn, p_ak, 0.58f) + V3{s * 0.030f * h_sc, 0.0f, 0.008f * h_sc}, 0.00120f * r_sc, j_leg, j_leg, 1.0f},
-               {p_ak + V3{s * 0.020f * h_sc, 0.008f * h_sc, 0.022f * h_sc}, 0.00100f * r_sc, j_leg, j_ft, 0.5f},
+      emit_ls({{fib_ant, 0.00145f * r_sc, j_leg, j_leg, 1.0f},
+               {lerp3(p_kn, p_ak, 0.58f) + V3{s * 0.025f * h_sc, 0.0f, 0.008f * h_sc}, 0.00120f * r_sc, j_leg, j_leg, 1.0f},
+               {p_ak + V3{s * 0.018f * h_sc, 0.008f * h_sc, 0.022f * h_sc}, 0.00100f * r_sc, j_leg, j_ft, 0.5f},
                {fm3_c + V3{s * 0.010f * h_sc, 0.012f * h_sc, 0.024f * h_sc}, 0.00072f * r_sc, j_ft, j_ft, 1.0f}},
               20, 6, true, true, true);
 

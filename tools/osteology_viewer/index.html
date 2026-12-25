@@ -1590,8 +1590,8 @@
       if (mId >= 159 && mId <= 181) {
         if (mId == 181) {
           float gang = smoothstep(0.18, 0.84, nMid * 0.55 + nFine * 0.45);
-          baseCol = mix(vec3(0.68, 0.42, 0.12), vec3(0.92, 0.68, 0.24), gang);
-          rough = 0.22; coat = 0.64; sss = 0.62;
+          baseCol = mix(vec3(0.56, 0.25, 0.06), vec3(0.86, 0.50, 0.12), gang);
+          rough = 0.20; coat = 0.66; sss = 0.62;
         } else if (mId >= 177) {
           float fib = smoothstep(0.18, 0.82, nMid * 0.55 + nFine * 0.45);
           baseCol = (mId == 177) ? mix(vec3(0.24, 0.072, 0.098), vec3(0.42, 0.155, 0.185), fib)
@@ -1961,9 +1961,9 @@
       // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174, 177..180), Wave 8 Lymphatic (175..176) & Phase 5B Autonomic Ganglia (181)!
       if (mId == 181) {
         float gang = smoothstep(0.18, 0.84, nMacro * 0.45 + nMid * 0.40 + nFine * 0.15);
-        baseCol = mix(vec3(0.68, 0.42, 0.12), vec3(0.92, 0.68, 0.24), gang);
-        rough = mix(0.28, 0.18, gang); sss = 0.62; coat = 0.64; coatRough = 0.10; f0Scalar = 0.046;
-        sheen = 0.24; sheenTint = vec3(1.00, 0.88, 0.54); sssTint = vec3(1.00, 0.66, 0.20);
+        baseCol = mix(vec3(0.56, 0.25, 0.06), vec3(0.86, 0.50, 0.12), gang);
+        rough = mix(0.26, 0.16, gang); sss = 0.62; coat = 0.66; coatRough = 0.095; f0Scalar = 0.046;
+        sheen = 0.26; sheenTint = vec3(1.00, 0.82, 0.42); sssTint = vec3(1.00, 0.56, 0.14);
       } else if (mId == 180) {
         float silk = smoothstep(0.16, 0.86, nMacro * 0.45 + nMid * 0.40 + nFine * 0.15);
         float capB = smoothstep(0.72, 0.94, nMid * 0.60 + nFine * 0.40);
@@ -11370,7 +11370,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=90";
+  const LOADER_VQ = "?v=91";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;
