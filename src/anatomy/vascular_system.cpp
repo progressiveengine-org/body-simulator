@@ -80,7 +80,9 @@ bool is_cortical_skeleton_part(const ProceduralBoneMesh& pt) {
 bool is_skull_vault_bone(const std::string& nm) {
   return nm == "Head" || nm == "FrontalBone" || nm == "OccipitalBone" ||
          nm.rfind("Parietal_", 0) == 0 || nm.rfind("Temporal_", 0) == 0 ||
-         nm == "SphenoidBone" || nm == "EthmoidBone";
+         nm == "SphenoidBone" || nm == "EthmoidBone" || nm == "VomerBone" ||
+         nm.rfind("Malleus_", 0) == 0 || nm.rfind("Incus_", 0) == 0 || nm.rfind("Stapes_", 0) == 0 ||
+         nm.rfind("Palatine_", 0) == 0 || nm.rfind("Lacrimal_", 0) == 0;
 }
 
 bool is_cervical_vertebra(const std::string& nm) {
@@ -1588,14 +1590,16 @@ VascularAnatomyReport audit_systemic_vascular_anatomy(
   if (art && hand_dp3) rep.hand_digital_reach_gap_mm = min_dist_between_parts_mm(*art, *hand_dp3);
   if (art && foot_m3)  rep.foot_pedal_reach_gap_mm   = min_dist_between_parts_mm(*art, *foot_m3);
 
-  // Measure lower-limb venous vertical span (ankle to groin = Great Saphenous span)
+  // Measure lower-limb venous vertical span (ankle to hip pivot = Great Saphenous span, coordinate-origin independent!)
   if (vein) {
+    const auto rig_a = extract_ct_skeleton_rig(skel);
+    const float y_hip = rig_a.joints[static_cast<size_t>(RigJointId::ThighL)].pivot[1];
     float y_min_leg = 1e9f, y_max_hip = -1e9f;
     const size_t nv = vein->positions.size() / 3u;
     for (size_t i = 0; i < nv; ++i) {
       const float x = vein->positions[i * 3u];
       const float y = vein->positions[i * 3u + 1u];
-      if (x > 0.02f && y < 0.0f) {
+      if (x > 0.02f && y <= y_hip + 0.025f) {
         y_min_leg = std::min(y_min_leg, y);
         y_max_hip = std::max(y_max_hip, y);
       }
