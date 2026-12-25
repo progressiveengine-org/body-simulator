@@ -426,11 +426,44 @@ void main() {
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
   if (vMat > 158.5) {
-    // Phase 4.6 Central Nervous System (159..166) — compact hoisted-noise block for Mesa NIR stack safety!
+    // Phase 4.6 CNS (159..166) & Phase 4 Internal Organ Cutaway Histology (167..169) — hoisted-noise block!
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 480.0);
-    if (vMat > 165.5) {
+    if (vMat > 168.5) {
+      // 169 HeartEndocardiumWall (~46 HU): beveled thick myocardial cut rim + glistening trabeculae carneae ridges!
+      float trab = 0.5 + 0.5 * sin(vRestPos.x * 480.0 + vRestPos.y * 340.0 + nCnsMac * 6.0)
+                       * cos(vRestPos.y * 420.0 - vRestPos.z * 360.0 + nCnsMid * 3.5);
+      float mott = smoothstep(0.14, 0.86, trab * 0.58 + nCnsMid * 0.42);
+      baseCol = mix(vec3(0.30, 0.048, 0.055), vec3(0.62, 0.175, 0.170), mott);
+      n = normalize(n + vec3(0.0, (trab - 0.5) * 0.055 * uRelief, 0.0));
+      rough = mix(0.26, 0.14, mott); sss = 0.68; coat = 0.66; coatRough = 0.095; f0Scalar = 0.048;
+      epimysSheen = 0.20; epimysCol = vec3(0.96, 0.72, 0.74);
+      sssTint = vec3(0.98, 0.22, 0.18);
+    } else if (vMat > 167.5) {
+      // 168 LiverCutParenchyma (~58 HU): rich mahogany classic hexagonal lobular ("nutmeg") cut hepatic parenchyma!
+      float lobA = abs(sin(vRestPos.x * 520.0 + nCnsMac * 5.0) * cos(vRestPos.y * 520.0 + nCnsMid * 3.2));
+      float lobB = smoothstep(0.18, 0.78, nCnsFin * 0.55 + lobA * 0.45);
+      float portalDot = smoothstep(0.76, 0.92, nCnsMid * 0.6 + nCnsFin * 0.4);
+      vec3 sinCol = mix(vec3(0.17, 0.030, 0.025), vec3(0.38, 0.085, 0.068), lobB);
+      baseCol = mix(sinCol, vec3(0.56, 0.30, 0.24), portalDot * 0.36);
+      rough = mix(0.24, 0.13, lobB); sss = 0.58; coat = 0.68; coatRough = 0.09; f0Scalar = 0.048;
+      epimysSheen = 0.16; epimysCol = vec3(0.90, 0.62, 0.60);
+      sssTint = vec3(0.92, 0.18, 0.14);
+    } else if (vMat > 166.5) {
+      // 167 LungCutParenchyma (~-760 HU): spongy porous alveolar honeycombing cut lung face w/ septal micro-vessels!
+      float alv1 = smoothstep(0.22, 0.74, nCnsFin * 0.56 + (0.5 + 0.5 * sin(vRestPos.x * 680.0 + nCnsMid * 5.0) * sin(vRestPos.y * 680.0 - nCnsMac * 4.0)) * 0.44);
+      float alvPore = 1.0 - smoothstep(0.18, 0.46, nCnsFin);
+      float anthrac = smoothstep(0.68, 0.88, nCnsMac * 0.55 + nCnsMid * 0.45) * (0.20 + 0.55 * ageOss);
+      vec3 septCol = mix(vec3(0.78, 0.46, 0.48), vec3(0.92, 0.66, 0.66), alv1);
+      vec3 poreCol = vec3(0.24, 0.075, 0.095);
+      baseCol = mix(septCol, poreCol, alvPore * 0.64);
+      baseCol = mix(baseCol, vec3(0.16, 0.16, 0.20), anthrac * 0.42);
+      n = normalize(n + vec3((nCnsFin - 0.5) * 0.07 * uRelief, (nCnsMid - 0.5) * 0.07 * uRelief, 0.0));
+      rough = mix(0.32, 0.64, alvPore); sss = 0.64; coat = mix(0.42, 0.14, alvPore); coatRough = 0.16; f0Scalar = 0.045;
+      epimysSheen = 0.14; epimysCol = vec3(0.96, 0.82, 0.84);
+      sssTint = vec3(0.98, 0.36, 0.34);
+    } else if (vMat > 165.5) {
       // 166 MeningesDura (~38 HU): fibrous pearlescent silvery-ivory tentorium cerebelli, falx & dura mater
       float weave = 0.5 + 0.25 * (sin(vRestPos.x * 360.0 + vRestPos.z * 320.0 + nCnsMac * 3.0) +
                                   sin(vRestPos.x * 320.0 - vRestPos.z * 360.0 + nCnsMac * 3.0));
@@ -1822,8 +1855,12 @@ void main() {
   float wallM  = 0.0023;
 
   if (vMat > 158.5) {
-    // Phase 4.6 Central Nervous System radiographic attenuation (+30..+42 HU brain inside dense skull; +8 HU ventricles)
-    if (vMat > 163.5 && vMat < 164.5) {
+    // Phase 4.6 CNS & Phase 4 Internal Cutaway radiographic attenuation
+    if (vMat > 166.5 && vMat < 167.5) {
+      muBulk = 0.018; muCort = 0.016; wallM = 0.00035; // Spongy cut Lung parenchyma (-760 HU)
+    } else if (vMat > 167.5) {
+      muBulk = 0.26; muCort = 0.24; wallM = 0.0014;    // Solid cut Liver (+58 HU) & Heart endocardium (+46 HU)
+    } else if (vMat > 163.5 && vMat < 164.5) {
       muBulk = 0.036; muCort = 0.032; wallM = 0.0005;  // CSF Ventricles (+8 HU, subtly radiolucent)
     } else {
       muBulk = 0.16; muCort = 0.15; wallM = 0.0010;    // Brain parenchyma, cerebellum, brainstem, spinal cord (+30..+38 HU)
@@ -2317,6 +2354,12 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"choroid_plexus", {0.64f, 0.18f, 0.20f}, {0.99f, 0.24f, 0.22f}, 0.20f, 1.41f, fresnel_f0_from_ior(1.41f), 0.62f, 0.10f, 0.72f, 42.0f};
     case K::MeningesDura:
       return {"meninges_dura", {0.82f, 0.80f, 0.77f}, {0.92f, 0.82f, 0.74f}, 0.26f, 1.42f, fresnel_f0_from_ior(1.42f), 0.46f, 0.14f, 0.46f, 38.0f};
+    case K::LungCutParenchyma:
+      return {"lung_cut_parenchyma", {0.66f, 0.34f, 0.36f}, {0.98f, 0.36f, 0.34f}, 0.46f, 1.38f, fresnel_f0_from_ior(1.38f), 0.28f, 0.16f, 0.64f, -760.0f};
+    case K::LiverCutParenchyma:
+      return {"liver_cut_parenchyma", {0.31f, 0.07f, 0.055f}, {0.92f, 0.18f, 0.14f}, 0.19f, 1.42f, fresnel_f0_from_ior(1.42f), 0.68f, 0.09f, 0.58f, 58.0f};
+    case K::HeartEndocardiumWall:
+      return {"heart_endocardium_wall", {0.46f, 0.11f, 0.11f}, {0.98f, 0.22f, 0.18f}, 0.20f, 1.42f, fresnel_f0_from_ior(1.42f), 0.66f, 0.095f, 0.68f, 46.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

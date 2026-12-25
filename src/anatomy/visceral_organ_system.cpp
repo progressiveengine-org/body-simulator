@@ -981,6 +981,7 @@ CardiacOrganBuildResult attach_cardiac_organs_to_skeleton(
     }
 
     std::vector<uint32_t> keep_tris;
+    std::vector<std::pair<V3, V3>> myo_cut_edges;
     if (apply_cut) {
       keep_tris.reserve(s.indices.size());
       auto add_interp = [&](uint32_t u, uint32_t v, float t) -> uint32_t {
@@ -994,6 +995,7 @@ CardiacOrganBuildResult attach_cardiac_organs_to_skeleton(
         out_wa.push_back(out_wa[u] * (1.0f - t) + out_wa[v] * t);
         return nid;
       };
+      const bool rec_rim = (role == CardiacStructureRole::VentricularMyocardium);
       for (size_t i = 0; i + 2u < s.indices.size(); i += 3u) {
         const uint32_t idx[3] = {s.indices[i], s.indices[i + 1u], s.indices[i + 2u]};
         const float sd[3] = {dot3(out_pts[idx[0]], cut_norm) - local_cut_d,
@@ -1001,19 +1003,25 @@ CardiacOrganBuildResult attach_cardiac_organs_to_skeleton(
                              dot3(out_pts[idx[2]], cut_norm) - local_cut_d};
         std::vector<uint32_t> poly;
         poly.reserve(4u);
+        uint32_t ce[2]{}; int cn = 0;
         for (int e = 0; e < 3; ++e) {
           const int ne = (e + 1) % 3;
           const bool in0 = (sd[e] <= 0.0f), in1 = (sd[ne] <= 0.0f);
           if (in0) poly.push_back(idx[e]);
           if (in0 != in1) {
             const float t = sd[e] / (sd[e] - sd[ne]);
-            poly.push_back(add_interp(idx[e], idx[ne], std::clamp(t, 0.0f, 1.0f)));
+            const uint32_t nid = add_interp(idx[e], idx[ne], std::clamp(t, 0.0f, 1.0f));
+            poly.push_back(nid);
+            if (rec_rim && cn < 2) ce[cn++] = nid;
           }
         }
         if (poly.size() >= 3u) {
           keep_tris.push_back(poly[0]); keep_tris.push_back(poly[1]); keep_tris.push_back(poly[2]);
           if (poly.size() == 4u) {
             keep_tris.push_back(poly[0]); keep_tris.push_back(poly[2]); keep_tris.push_back(poly[3]);
+          }
+          if (rec_rim && cn == 2) {
+            myo_cut_edges.push_back({out_pts[ce[0]], out_pts[ce[1]]});
           }
         }
       }
@@ -1033,11 +1041,131 @@ CardiacOrganBuildResult attach_cardiac_organs_to_skeleton(
     }
 
     target->append_submesh(out_pts, use_tris, out_mat, out_ao, out_ja, out_jb, out_wa);
+
+    // Phase 4 v71 Thick Beveled Myocardial Wall Rim (10.5 mm LV vs 4.2 mm RV!) along coronal cutaway!
+    if (!myo_cut_edges.empty() && opt.coronal_cutaway) {
+      V3 lv_c = ev.ctr + V3{0.020f, -0.008f, -0.004f};
+      V3 rv_c = ev.ctr + V3{-0.018f, -0.004f, 0.008f};
+      if (auto it = by_name.find("LeftVentricleCavity"); it != by_name.end()) lv_c = evals[it->second].ctr;
+      if (auto it = by_name.find("RightVentricleCavity"); it != by_name.end()) rv_c = evals[it->second].ctr;
+      const V3 mid_v = (lv_c + rv_c) * 0.5f;
+      std::vector<V3> rp;
+      std::vector<uint32_t> rt;
+      std::vector<uint8_t> rm, rao, rja, rjb;
+      std::vector<float> rwa;
+      const uint8_t m_myo = static_cast<uint8_t>(BoneMaterialKind::CardiacMyocardium);
+      const uint8_t m_end = static_cast<uint8_t>(BoneMaterialKind::HeartEndocardiumWall);
+      const uint8_t jth = static_cast<uint8_t>(RigJointId::Thorax);
+      for (const auto& [pa, pb] : myo_cut_edges) {
+        if (len3(pb - pa) < 0.0003f) continue;
+        auto inset_pt = [&](const V3& p) -> V3 {
+          const float lv_w = std::clamp((p.x - mid_v.x + 0.012f) / 0.028f, 0.0f, 1.0f);
+          const float thick = 0.0042f + 0.0063f * lv_w;  // Physiological 4.2 mm RV -> 10.5 mm LV wall thickness!
+          const V3 cav = lerp3(rv_c, lv_c, lv_w);
+          V3 to_in = cav - p;
+          to_in = to_in - cut_norm * dot3(to_in, cut_norm);
+          const float tl = len3(to_in);
+          if (tl < 1e-4f) return p;
+          return p + to_in * (std::min(thick, tl * 0.48f) / tl) - cut_norm * 0.0014f;
+        };
+        const V3 ia = inset_pt(pa), ib = inset_pt(pb);
+        const uint32_t base = static_cast<uint32_t>(rp.size());
+        rp.push_back(pa); rp.push_back(pb); rp.push_back(ia); rp.push_back(ib);
+        rm.push_back(m_myo); rm.push_back(m_myo); rm.push_back(m_end); rm.push_back(m_end);
+        rao.push_back(238u); rao.push_back(238u); rao.push_back(202u); rao.push_back(202u);
+        for (int k = 0; k < 4; ++k) { rja.push_back(jth); rjb.push_back(jth); rwa.push_back(1.0f); }
+        const V3 cr = cross3(pb - pa, ia - pa);
+        if (dot3(cr, cut_norm) >= 0.0f) {
+          rt.push_back(base + 0u); rt.push_back(base + 1u); rt.push_back(base + 3u);
+          rt.push_back(base + 0u); rt.push_back(base + 3u); rt.push_back(base + 2u);
+        } else {
+          rt.push_back(base + 0u); rt.push_back(base + 3u); rt.push_back(base + 1u);
+          rt.push_back(base + 0u); rt.push_back(base + 2u); rt.push_back(base + 3u);
+        }
+      }
+      acc_myo.append_submesh(rp, rt, rm, rao, rja, rjb, rwa);
+    }
     ++res.atlas_structures_built;
   }
 
   constexpr uint8_t jThorLo = static_cast<uint8_t>(RigJointId::Thorax);
   constexpr uint8_t jThorUp = static_cast<uint8_t>(RigJointId::Thorax);
+
+  // Phase 4 v71 Sculpted 3D Endocardial Trabeculae Carneae (LV & RV posterior walls) + Pectinate Muscles (RA)!
+  if (opt.coronal_cutaway) {
+    auto emit_endocardial_ridges = [&](const char* cav_nm, int n_ridges, float rad_m, bool comb_pattern) {
+      auto itc = by_name.find(cav_nm);
+      if (itc == by_name.end()) return;
+      const auto& cav = evals[itc->second];
+      std::vector<V3> post_pts;
+      for (const auto& p : cav.pts) {
+        if (dot3(p, cut_norm) < cut_d - 0.004f) post_pts.push_back(p);
+      }
+      if (post_pts.size() < 24u) return;
+      V3 ctr = cav.ctr;
+      float r_span = 0.0f;
+      for (const auto& p : post_pts) r_span = std::max(r_span, len3(p - ctr));
+      r_span = std::clamp(r_span, 0.014f, 0.042f);
+      const V3 up{0.0f, 1.0f, 0.0f};
+      const V3 side = norm3(cross3(up, cut_norm));
+      const uint8_t m_end = static_cast<uint8_t>(BoneMaterialKind::HeartEndocardiumWall);
+
+      for (int k = 0; k < n_ridges; ++k) {
+        const float fk = (static_cast<float>(k) + 0.5f) / static_cast<float>(n_ridges);
+        // Pick two endpoints on the posterior cavity hemisphere to bridge with a curved muscular trabecula!
+        const float ang0 = comb_pattern ? (-0.75f + 1.50f * fk) : (-1.15f + 2.30f * fk);
+        const float ang1 = comb_pattern ? (ang0 + 0.08f) : (ang0 + ((k % 2 == 0) ? 0.65f : -0.60f));
+        const V3 target_a = ctr + side * (std::sin(ang0) * r_span * 0.72f) + up * ((comb_pattern ? -0.42f : -0.58f) * r_span + (k % 3) * 0.004f) - cut_norm * (r_span * 0.46f);
+        const V3 target_b = ctr + side * (std::sin(ang1) * r_span * 0.72f) + up * ((comb_pattern ?  0.42f :  0.52f) * r_span - (k % 2) * 0.005f) - cut_norm * (r_span * 0.42f);
+        auto snap_post = [&](const V3& q) -> V3 {
+          V3 best = post_pts[0]; float bd = 1e9f;
+          for (const auto& p : post_pts) {
+            const float d = len3(p - q);
+            if (d < bd) { bd = d; best = p; }
+          }
+          return best + cut_norm * 0.0010f;
+        };
+        const V3 pa = snap_post(target_a), pb = snap_post(target_b);
+        if (len3(pb - pa) < 0.008f) continue;
+        const V3 pm = snap_post((pa + pb) * 0.5f + side * ((k % 2 == 0 ? 1.0f : -1.0f) * 0.0045f));
+        constexpr int kSteps = 8;
+        constexpr int kSegs = 6;
+        std::vector<V3> tp;
+        std::vector<uint32_t> tt;
+        std::vector<uint8_t> tm, tao, tja, tjb;
+        std::vector<float> twa;
+        for (int i = 0; i <= kSteps; ++i) {
+          const float u = static_cast<float>(i) / static_cast<float>(kSteps);
+          const V3 p = pa * ((1.0f - u) * (1.0f - u)) + pm * (2.0f * (1.0f - u) * u) + pb * (u * u);
+          const V3 tang = norm3((pm - pa) * (2.0f * (1.0f - u)) + (pb - pm) * (2.0f * u));
+          const V3 u1 = norm3(cross3(tang, cut_norm));
+          const V3 u2 = norm3(cross3(u1, tang));
+          const float r_loc = rad_m * (0.72f + 0.45f * std::sin(u * kPi));
+          for (int s = 0; s < kSegs; ++s) {
+            const float phi = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kSegs);
+            tp.push_back(p + u1 * (std::cos(phi) * r_loc) + u2 * (std::sin(phi) * r_loc));
+            tm.push_back(m_end); tao.push_back(218u);
+            tja.push_back(jThorLo); tjb.push_back(jThorUp); twa.push_back(1.0f);
+          }
+        }
+        for (int i = 0; i < kSteps; ++i) {
+          for (int s = 0; s < kSegs; ++s) {
+            const int ns = (s + 1) % kSegs;
+            const uint32_t a = static_cast<uint32_t>(i * kSegs + s);
+            const uint32_t b = static_cast<uint32_t>(i * kSegs + ns);
+            const uint32_t c = static_cast<uint32_t>((i + 1) * kSegs + s);
+            const uint32_t d = static_cast<uint32_t>((i + 1) * kSegs + ns);
+            tt.push_back(a); tt.push_back(c); tt.push_back(b);
+            tt.push_back(b); tt.push_back(c); tt.push_back(d);
+          }
+        }
+        acc_myo.append_submesh(tp, tt, tm, tao, tja, tjb, twa);
+      }
+    };
+    emit_endocardial_ridges("LeftVentricleCavity",  9, 0.00175f, false);
+    emit_endocardial_ridges("RightVentricleCavity", 7, 0.00145f, false);
+    emit_endocardial_ridges("RightAtriumCavity",    7, 0.00110f, true);
+  }
 
   // Procedural Complement 1: Chordae Tendineae (TA2:4030) connecting live papillary tips -> valve margins!
   if (opt.include_valves_and_chordae) {
@@ -1556,11 +1684,107 @@ RespiratoryOrganBuildResult attach_respiratory_organs_to_skeleton(
       wa_f[i] = static_cast<float>(s.joint_w_a[i]) / 255.0f;
     }
 
+    // Helper: emits a closed solid beveled coronal cut-section disc facing +Z (anterior viewer!) from
+    // boundary cut points on plane `z_cut` — used for solid spongy Lung Cutaway & lobular Liver/Pancreas Cutaway!
+    auto emit_coronal_cut_face = [](MeshAccum& dst,
+                                    const std::vector<V3>& cut_pts,
+                                    float z_cut,
+                                    float recess_m,
+                                    uint8_t rim_mat,
+                                    uint8_t core_mat,
+                                    uint8_t jid_a,
+                                    uint8_t jid_b,
+                                    float wa_val) {
+      if (cut_pts.size() < 16u) return;
+      float xc = 0.0f, yc = 0.0f, xmin = 1e9f, xmax = -1e9f, ymin = 1e9f, ymax = -1e9f;
+      for (const auto& p : cut_pts) {
+        xc += p.x; yc += p.y;
+        xmin = std::min(xmin, p.x); xmax = std::max(xmax, p.x);
+        ymin = std::min(ymin, p.y); ymax = std::max(ymax, p.y);
+      }
+      xc /= static_cast<float>(cut_pts.size());
+      yc /= static_cast<float>(cut_pts.size());
+      const float span_x = xmax - xmin, span_y = ymax - ymin;
+      if (span_x < 0.012f || span_y < 0.012f) return;
+
+      constexpr int kAng = 96;
+      constexpr int kRad = 14;
+      std::array<float, kAng> r_bin{};
+      r_bin.fill(0.0f);
+      for (const auto& p : cut_pts) {
+        const float dx = p.x - xc, dy = p.y - yc;
+        const float r = std::hypot(dx, dy);
+        const float ang = std::atan2(dy, dx);
+        const int bi = std::clamp(static_cast<int>(std::floor((ang + kPi) / (2.0f * kPi) * kAng)), 0, kAng - 1);
+        r_bin[bi] = std::max(r_bin[bi], r);
+      }
+      const float fb_r = 0.36f * std::min(span_x, span_y);
+      for (int i = 0; i < kAng; ++i) {
+        if (r_bin[i] < 0.004f) {
+          float s = 0.0f; int c = 0;
+          for (int d = -4; d <= 4; ++d) {
+            const float v = r_bin[(i + d + kAng) % kAng];
+            if (v >= 0.004f) { s += v; ++c; }
+          }
+          r_bin[i] = (c > 0) ? (s / static_cast<float>(c)) : fb_r;
+        }
+      }
+      for (int sm = 0; sm < 3; ++sm) {
+        auto tmp = r_bin;
+        for (int i = 0; i < kAng; ++i) {
+          r_bin[i] = 0.25f * tmp[(i + kAng - 1) % kAng] + 0.50f * tmp[i] + 0.25f * tmp[(i + 1) % kAng];
+        }
+      }
+
+      const size_t nv = static_cast<size_t>(1 + kRad * kAng);
+      std::vector<V3> cp(nv);
+      std::vector<uint8_t> cm(nv, core_mat), cao(nv, 218u), cja(nv, jid_a), cjb(nv, jid_b);
+      std::vector<float> cwa(nv, wa_val);
+      cp[0] = {xc, yc, z_cut - recess_m};
+      for (int ir = 0; ir < kRad; ++ir) {
+        const float u = static_cast<float>(ir + 1) / static_cast<float>(kRad);
+        // Smooth concave bowl recessing behind bronchial/portal trees with crisp rounded serosal/pleural bevel at rim!
+        const float rim_rise = std::pow(u, 3.2f);
+        const float z_off = -recess_m * (1.0f - rim_rise);
+        const bool is_rim = (ir >= kRad - 2);
+        for (int ia = 0; ia < kAng; ++ia) {
+          const float ang = -kPi + (2.0f * kPi * static_cast<float>(ia)) / static_cast<float>(kAng);
+          const float rr = r_bin[ia] * u * 0.992f;
+          const size_t vi = static_cast<size_t>(1 + ir * kAng + ia);
+          cp[vi] = {xc + std::cos(ang) * rr, yc + std::sin(ang) * rr, z_cut + z_off};
+          cm[vi] = is_rim ? rim_mat : core_mat;
+          cao[vi] = is_rim ? 236u : static_cast<uint8_t>(std::clamp(std::lround(196.0f + 38.0f * u), 170L, 240L));
+        }
+      }
+      std::vector<uint32_t> ct;
+      ct.reserve(static_cast<size_t>(kAng * (1 + (kRad - 1) * 2) * 3));
+      // Strictly CCW in XY -> outward normal points +Z toward anterior viewer!
+      for (int ia = 0; ia < kAng; ++ia) {
+        const int na = (ia + 1) % kAng;
+        ct.push_back(0u); ct.push_back(static_cast<uint32_t>(1 + ia)); ct.push_back(static_cast<uint32_t>(1 + na));
+      }
+      for (int ir = 0; ir + 1 < kRad; ++ir) {
+        for (int ia = 0; ia < kAng; ++ia) {
+          const int na = (ia + 1) % kAng;
+          const uint32_t a = static_cast<uint32_t>(1 + ir * kAng + ia);
+          const uint32_t b = static_cast<uint32_t>(1 + ir * kAng + na);
+          const uint32_t c = static_cast<uint32_t>(1 + (ir + 1) * kAng + ia);
+          const uint32_t d = static_cast<uint32_t>(1 + (ir + 1) * kAng + na);
+          ct.push_back(a); ct.push_back(c); ct.push_back(d);
+          ct.push_back(a); ct.push_back(d); ct.push_back(b);
+        }
+      }
+      dst.append_submesh(cp, ct, cm, cao, cja, cjb, cwa);
+    };
+
     const bool do_cut =
         (is_lobe && opt.lung_mode == LungViewMode::AnteriorCutaway) ||
         (is_lobe_r && opt.lung_mode == LungViewMode::RightCutaway);
+    std::vector<V3> lobe_cut_pts;
+    float lobe_z_cut = med_ctr.z + 0.004f;
     if (do_cut) {
-      const float z_cut = med_ctr.z + 0.016f;
+      const float z_cut = med_ctr.z + 0.004f;
+      lobe_z_cut = z_cut;
       std::vector<uint32_t> clipped;
       clipped.reserve(tris.size());
       auto interp_v = [&](uint32_t u, uint32_t v, float a) -> uint32_t {
@@ -1568,6 +1792,7 @@ RespiratoryOrganBuildResult attach_respiratory_organs_to_skeleton(
         V3 np = lerp3(pts[u], pts[v], a);
         np.z = z_cut;
         pts.push_back(np);
+        lobe_cut_pts.push_back(np);
         mat_out.push_back((u < mat_out.size()) ? mat_out[u] : s.material_kind);
         ao_out.push_back(static_cast<uint8_t>(std::clamp(
             std::lround(((u < ao_out.size()) ? ao_out[u] : 220.0f) * (1.0f - a) +
@@ -1609,6 +1834,14 @@ RespiratoryOrganBuildResult attach_respiratory_organs_to_skeleton(
 
     const size_t v_before = dst->mesh.positions.size() / 3u;
     dst->append_submesh(pts, tris, mat_out, ao_out, ja_out, jb_out, wa_f);
+    if (do_cut && lobe_cut_pts.size() >= 18u) {
+      // Emit solid spongy alveolar parenchyma cross-section face recessed behind the 19-segment bronchial tree!
+      emit_coronal_cut_face(*dst, lobe_cut_pts, lobe_z_cut, 0.0115f,
+                            static_cast<uint8_t>(BoneMaterialKind::LungParenchyma),
+                            static_cast<uint8_t>(BoneMaterialKind::LungCutParenchyma),
+                            static_cast<uint8_t>(RigJointId::Thorax),
+                            static_cast<uint8_t>(RigJointId::Thorax), 1.0f);
+    }
 
     // Populate radial 3D anatomical fiber tangents (`vertex_fiber_oct`) on Diaphragm so v65 Anisotropic Gabor
     // shader renders authentic radial muscle striations radiating from the trefoil central tendon!
@@ -2186,8 +2419,11 @@ HepatobiliaryOrganBuildResult attach_hepatobiliary_organs_to_skeleton(
 
     const bool cut_liver = (opt.view_mode == HepatobiliaryViewMode::LiverAnteriorCutaway) && is_liver;
     const bool cut_panc = (opt.view_mode == HepatobiliaryViewMode::LiverAnteriorCutaway) && is_panc_par;
+    std::vector<V3> hp_cut_pts;
+    float hp_z_cut = liver_ctr.z + 0.015f;
     if (cut_liver || cut_panc) {
       const float z_cut = cut_panc ? (seg_ctr.z - 0.001f) : (liver_ctr.z + 0.015f);
+      hp_z_cut = z_cut;
       std::vector<uint32_t> clipped;
       clipped.reserve(tris.size());
       auto interp_v = [&](uint32_t u, uint32_t v, float a) -> uint32_t {
@@ -2195,6 +2431,7 @@ HepatobiliaryOrganBuildResult attach_hepatobiliary_organs_to_skeleton(
         V3 np = lerp3(pts[u], pts[v], a);
         np.z = z_cut;
         pts.push_back(np);
+        hp_cut_pts.push_back(np);
         mat_out.push_back((u < mat_out.size()) ? mat_out[u] : s.material_kind);
         ao_out.push_back(static_cast<uint8_t>(std::clamp(
             std::lround(((u < ao_out.size()) ? ao_out[u] : 210.0f) * (1.0f - a) +
@@ -2235,6 +2472,88 @@ HepatobiliaryOrganBuildResult attach_hepatobiliary_organs_to_skeleton(
     else if (is_spleen) dst = &acc_spleen;
 
     dst->append_submesh(pts, tris, mat_out, ao_out, ja_out, jb_out, wa_f);
+    // Solid lobular hepatic cut face framing Portal Vein, 3 Hepatic Veins & Biliary Tree (and solid lobular pancreas!)
+    if ((cut_liver || cut_panc) && hp_cut_pts.size() >= 20u) {
+      float xc = 0.0f, yc = 0.0f, xmin = 1e9f, xmax = -1e9f, ymin = 1e9f, ymax = -1e9f;
+      for (const auto& p : hp_cut_pts) {
+        xc += p.x; yc += p.y;
+        xmin = std::min(xmin, p.x); xmax = std::max(xmax, p.x);
+        ymin = std::min(ymin, p.y); ymax = std::max(ymax, p.y);
+      }
+      xc /= static_cast<float>(hp_cut_pts.size());
+      yc /= static_cast<float>(hp_cut_pts.size());
+      const float span_x = xmax - xmin, span_y = ymax - ymin;
+      if (span_x >= 0.015f && span_y >= 0.012f) {
+        constexpr int kAng = 112;
+        constexpr int kRad = 16;
+        std::array<float, kAng> r_bin{};
+        r_bin.fill(0.0f);
+        for (const auto& p : hp_cut_pts) {
+          const float dx = p.x - xc, dy = p.y - yc;
+          const float ang = std::atan2(dy, dx);
+          const int bi = std::clamp(static_cast<int>(std::floor((ang + kPi) / (2.0f * kPi) * kAng)), 0, kAng - 1);
+          r_bin[bi] = std::max(r_bin[bi], std::hypot(dx, dy));
+        }
+        const float fb_r = 0.34f * std::min(span_x, span_y);
+        for (int i = 0; i < kAng; ++i) {
+          if (r_bin[i] < 0.004f) {
+            float s_r = 0.0f; int c_r = 0;
+            for (int d = -5; d <= 5; ++d) {
+              const float v = r_bin[(i + d + kAng) % kAng];
+              if (v >= 0.004f) { s_r += v; ++c_r; }
+            }
+            r_bin[i] = (c_r > 0) ? (s_r / static_cast<float>(c_r)) : fb_r;
+          }
+        }
+        for (int sm = 0; sm < 3; ++sm) {
+          auto tmp = r_bin;
+          for (int i = 0; i < kAng; ++i) {
+            r_bin[i] = 0.25f * tmp[(i + kAng - 1) % kAng] + 0.50f * tmp[i] + 0.25f * tmp[(i + 1) % kAng];
+          }
+        }
+        const float recess = cut_liver ? 0.0135f : 0.0038f;
+        const uint8_t rim_m = static_cast<uint8_t>(cut_liver ? BoneMaterialKind::HepaticParenchyma : BoneMaterialKind::PancreaticParenchyma);
+        const uint8_t cor_m = static_cast<uint8_t>(cut_liver ? BoneMaterialKind::LiverCutParenchyma : BoneMaterialKind::PancreaticParenchyma);
+        const size_t nv_f = static_cast<size_t>(1 + kRad * kAng);
+        std::vector<V3> cp(nv_f);
+        std::vector<uint8_t> cm(nv_f, cor_m), cao(nv_f, 224u),
+            cja(nv_f, static_cast<uint8_t>(RigJointId::Thorax)),
+            cjb(nv_f, static_cast<uint8_t>(RigJointId::Lumbar));
+        std::vector<float> cwa(nv_f, cut_liver ? 0.85f : 0.45f);
+        cp[0] = {xc, yc, hp_z_cut - recess};
+        for (int ir = 0; ir < kRad; ++ir) {
+          const float u = static_cast<float>(ir + 1) / static_cast<float>(kRad);
+          const float z_off = -recess * (1.0f - std::pow(u, 3.0f));
+          const bool is_rim = (ir == kRad - 1);
+          for (int ia = 0; ia < kAng; ++ia) {
+            const float ang = -kPi + (2.0f * kPi * static_cast<float>(ia)) / static_cast<float>(kAng);
+            const float rr = r_bin[ia] * u * 0.992f;
+            const size_t vi = static_cast<size_t>(1 + ir * kAng + ia);
+            cp[vi] = {xc + std::cos(ang) * rr, yc + std::sin(ang) * rr, hp_z_cut + z_off};
+            cm[vi] = is_rim ? rim_m : cor_m;
+            cao[vi] = is_rim ? 236u : static_cast<uint8_t>(std::clamp(std::lround(192.0f + 42.0f * u), 170L, 240L));
+          }
+        }
+        std::vector<uint32_t> ct;
+        ct.reserve(static_cast<size_t>(kAng * (1 + (kRad - 1) * 2) * 3));
+        for (int ia = 0; ia < kAng; ++ia) {
+          const int na = (ia + 1) % kAng;
+          ct.push_back(0u); ct.push_back(static_cast<uint32_t>(1 + ia)); ct.push_back(static_cast<uint32_t>(1 + na));
+        }
+        for (int ir = 0; ir + 1 < kRad; ++ir) {
+          for (int ia = 0; ia < kAng; ++ia) {
+            const int na = (ia + 1) % kAng;
+            const uint32_t a = static_cast<uint32_t>(1 + ir * kAng + ia);
+            const uint32_t b = static_cast<uint32_t>(1 + ir * kAng + na);
+            const uint32_t c = static_cast<uint32_t>(1 + (ir + 1) * kAng + ia);
+            const uint32_t d = static_cast<uint32_t>(1 + (ir + 1) * kAng + na);
+            ct.push_back(a); ct.push_back(c); ct.push_back(d);
+            ct.push_back(a); ct.push_back(d); ct.push_back(b);
+          }
+        }
+        dst->append_submesh(cp, ct, cm, cao, cja, cjb, cwa);
+      }
+    }
     ++res.atlas_structures_built;
   }
 

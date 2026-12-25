@@ -220,8 +220,16 @@ int main() {
   bs::anatomy::HepatobiliaryOrganOptions h_cut = hopt;
   h_cut.view_mode = bs::anatomy::HepatobiliaryViewMode::LiverAnteriorCutaway;
   const auto res_cut = bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sk_f23, f23, h_cut);
-  BS_CHECK(res_cut.total_triangles_added < res_f23.total_triangles_added && res_cut.organ_mesh_parts_added == 5u,
-           "LiverAnteriorCutaway must cleanly clip anterior segments while preserving all 5 organ groups");
+  size_t lobular_cut_verts = 0u;
+  for (const auto& pt : sk_f23.parts) {
+    if (pt.name == "Organ_Liver") {
+      for (uint8_t m : pt.vertex_material) {
+        if (m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::LiverCutParenchyma)) ++lobular_cut_verts;
+      }
+    }
+  }
+  BS_CHECK(res_cut.organ_mesh_parts_added == 5u && lobular_cut_verts >= 400u,
+           "LiverAnteriorCutaway must clip anterior segments, preserve all 5 organ groups, and cap cut face with LiverCutParenchyma");
 
   bs::anatomy::HepatobiliaryOrganOptions h_cou = hopt;
   h_cou.view_mode = bs::anatomy::HepatobiliaryViewMode::CouinaudSegments;

@@ -140,6 +140,9 @@ enum class BoneMaterialKind : uint32_t {
   VentricularCsf = 164u,         // Phase 4.6 translucent crystalline aqua-cerulean CSF-filled ventricular cast (~+8 HU)
   ChoroidPlexus = 165u,          // Phase 4.6 velvety crimson-coral choroid plexus, pituitary & pineal gland (~+42 HU)
   MeningesDura = 166u,           // Phase 4.6 fibrous pearlescent silvery-ivory tentorium cerebelli, falx & dura mater (~+38 HU)
+  LungCutParenchyma = 167u,      // Phase 4.x spongy honeycombed alveolar cutaway lung parenchyma & septal veins (~-760 HU)
+  LiverCutParenchyma = 168u,     // Phase 4.x deep mahogany classic hexagonal lobular hepatic cut parenchyma (~+58 HU)
+  HeartEndocardiumWall = 169u,   // Phase 4.x thick beveled myocardial cut rim, trabeculae carneae & pectinate muscles (~+46 HU)
 };
 
 struct ProceduralBoneMesh {

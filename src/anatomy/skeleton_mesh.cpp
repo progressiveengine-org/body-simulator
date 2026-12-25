@@ -397,6 +397,9 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::VentricularCsf: return "ventricular_csf";
     case BoneMaterialKind::ChoroidPlexus: return "choroid_plexus";
     case BoneMaterialKind::MeningesDura: return "meninges_dura";
+    case BoneMaterialKind::LungCutParenchyma: return "lung_cut_parenchyma";
+    case BoneMaterialKind::LiverCutParenchyma: return "liver_cut_parenchyma";
+    case BoneMaterialKind::HeartEndocardiumWall: return "heart_endocardium_wall";
   }
   return "cortical_bone";
 }

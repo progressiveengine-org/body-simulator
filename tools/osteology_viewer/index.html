@@ -1009,8 +1009,10 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 159 && mId <= 166) {
-      if (mId == 164) { matDensity = 0.036; xrayTint = vec3(0.76, 0.88, 0.96); }
+    if (mId >= 159 && mId <= 169) {
+      if (mId == 167) { matDensity = 0.018; xrayTint = vec3(0.76, 0.84, 0.92); }
+      else if (mId >= 168) { matDensity = 0.26; xrayTint = vec3(0.86, 0.90, 0.96); }
+      else if (mId == 164) { matDensity = 0.036; xrayTint = vec3(0.76, 0.88, 0.96); }
       else { matDensity = 0.16; xrayTint = vec3(0.85, 0.90, 0.96); }
     } else if (mId >= 152 && mId <= 158) {
       if (mId <= 154) { matDensity = 0.24; xrayTint = vec3(0.86, 0.90, 0.96); }
@@ -1460,56 +1462,112 @@
     float bakedAo = clamp(vAo, 0.22, 1.0);
 
     if (isBack) {
+      // Phase 4 v71 Authentic Per-Organ Internal Cross-Sectional Histology when dragging the live 3D Slice plane!
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 159 && mId <= 166) {
-        if (mId == 159) { baseCol = mix(vec3(0.86, 0.81, 0.75), vec3(0.74, 0.54, 0.50), smoothstep(0.32, 0.72, nMid)); rough = 0.22; coat = 0.56; sss = 0.66; }
-        else if (mId == 160) { baseCol = vec3(0.92, 0.88, 0.82); rough = 0.19; coat = 0.58; sss = 0.60; }
+      if (mId >= 159 && mId <= 169) {
+        if (mId == 159) {
+          // Brain cut interior: grey-matter cortical ribbon framing pearly-ivory centrum semiovale white matter!
+          float wmCore = smoothstep(0.30, 0.72, nMacro * 0.55 + nMid * 0.45);
+          baseCol = mix(vec3(0.74, 0.54, 0.50), vec3(0.93, 0.89, 0.84), wmCore);
+          rough = 0.21; coat = 0.58; sss = 0.64;
+        } else if (mId == 162) {
+          // Cerebellum cut interior: radiating branching Arbor Vitae white matter inside rosy folial cortex!
+          float arb = smoothstep(0.38, 0.72, 0.5 + 0.5 * sin(lp.y * 420.0 + lp.z * 320.0 + nMacro * 5.0));
+          baseCol = mix(vec3(0.66, 0.41, 0.39), vec3(0.94, 0.90, 0.85), arb * 0.78);
+          rough = 0.22; coat = 0.56; sss = 0.62;
+        } else if (mId == 167) {
+          float alv = 1.0 - smoothstep(0.03, 0.22, voronoiEdge3(lp * 260.0));
+          baseCol = mix(vec3(0.82, 0.52, 0.54), vec3(0.24, 0.075, 0.095), alv * 0.68);
+          rough = mix(0.32, 0.66, alv); coat = 0.26; sss = 0.58;
+        } else if (mId == 168) {
+          float lob = smoothstep(0.04, 0.24, voronoiEdge3(lp * 300.0));
+          baseCol = mix(vec3(0.50, 0.24, 0.19), vec3(0.24, 0.048, 0.040), lob);
+          rough = 0.18; coat = 0.66; sss = 0.56;
+        } else if (mId == 169) {
+          float trab = 0.5 + 0.5 * sin(lp.x * 480.0 + lp.y * 340.0 + nMacro * 6.0);
+          baseCol = mix(vec3(0.30, 0.048, 0.055), vec3(0.62, 0.175, 0.170), trab);
+          rough = 0.20; coat = 0.66; sss = 0.66;
+        } else if (mId == 160) { baseCol = vec3(0.92, 0.88, 0.82); rough = 0.19; coat = 0.58; sss = 0.60; }
         else if (mId == 161) { baseCol = vec3(0.69, 0.48, 0.45); rough = 0.22; coat = 0.54; sss = 0.62; }
-        else if (mId == 162) { baseCol = mix(vec3(0.90, 0.85, 0.79), vec3(0.70, 0.46, 0.42), smoothstep(0.28, 0.74, nMid)); rough = 0.24; coat = 0.54; sss = 0.62; }
         else if (mId == 163) { baseCol = vec3(0.85, 0.77, 0.70); rough = 0.21; coat = 0.54; sss = 0.62; }
         else if (mId == 164) { baseCol = vec3(0.43, 0.72, 0.87); rough = 0.09; coat = 0.80; sss = 0.78; }
         else if (mId == 165) { baseCol = vec3(0.64, 0.18, 0.20); rough = 0.20; coat = 0.60; sss = 0.68; }
         else { baseCol = vec3(0.82, 0.80, 0.77); rough = 0.26; coat = 0.46; sss = 0.46; }
       } else if (mId >= 152 && mId <= 158) {
-        if (mId == 158) { baseCol = vec3(0.68, 0.34, 0.35); rough = 0.24; coat = 0.52; sss = 0.62; }
+        if (mId == 152) {
+          // Kidney live Slice interior: granular reddish-tan cortex + radially-striated Malpighi medullary pyramids!
+          float pyr = smoothstep(0.32, 0.74, 0.5 + 0.5 * sin(lp.y * 190.0 + abs(lp.x) * 140.0 + nMacro * 3.8));
+          float stria = 0.5 + 0.5 * sin(lp.y * 920.0 + nMid * 4.0);
+          baseCol = mix(vec3(0.68, 0.34, 0.27), mix(vec3(0.24, 0.038, 0.055), vec3(0.48, 0.10, 0.13), stria), pyr * 0.72);
+          rough = 0.24; coat = 0.54; sss = 0.60;
+        } else if (mId == 158) { baseCol = vec3(0.68, 0.34, 0.35); rough = 0.24; coat = 0.52; sss = 0.62; }
         else if (mId == 157) { baseCol = vec3(0.79, 0.49, 0.43); rough = 0.22; coat = 0.56; sss = 0.66; }
         else if (mId == 156) { baseCol = vec3(0.86, 0.66, 0.22); rough = 0.26; coat = 0.46; sss = 0.60; }
         else if (mId == 155) { baseCol = vec3(0.86, 0.81, 0.70); rough = 0.24; coat = 0.46; sss = 0.58; }
         else if (mId == 154) { baseCol = vec3(0.37, 0.07, 0.09); rough = 0.22; coat = 0.52; sss = 0.56; }
-        else if (mId == 153) { baseCol = vec3(0.67, 0.33, 0.26); rough = 0.28; coat = 0.44; sss = 0.60; }
-        else { baseCol = vec3(0.43, 0.13, 0.11); rough = 0.20; coat = 0.60; sss = 0.56; }
+        else { baseCol = vec3(0.67, 0.33, 0.26); rough = 0.28; coat = 0.44; sss = 0.60; }
       } else if (mId >= 144 && mId <= 151) {
-        if (mId == 151) { baseCol = vec3(0.48, 0.09, 0.11); rough = 0.18; coat = 0.66; sss = 0.64; }
-        else if (mId == 150) { baseCol = vec3(0.90, 0.74, 0.37); rough = 0.28; coat = 0.44; sss = 0.62; }
+        if (mId == 145 || mId == 151) {
+          // Stomach interior: deep crimson corrugated gastric mucosal rugae folds!
+          float rugae = 0.5 + 0.5 * sin(lp.x * 360.0 + lp.y * 280.0 + nMacro * 5.2);
+          baseCol = mix(vec3(0.28, 0.036, 0.052), vec3(0.66, 0.15, 0.17), rugae);
+          rough = mix(0.24, 0.11, rugae); coat = 0.70; sss = 0.66;
+        } else if (mId == 150) { baseCol = vec3(0.90, 0.74, 0.37); rough = 0.28; coat = 0.44; sss = 0.62; }
         else if (mId == 149) { baseCol = vec3(0.86, 0.81, 0.76); rough = 0.26; coat = 0.42; sss = 0.56; }
         else if (mId == 148) { baseCol = vec3(0.57, 0.27, 0.27); rough = 0.26; coat = 0.50; sss = 0.60; }
         else if (mId == 147) { baseCol = vec3(0.69, 0.49, 0.44); rough = 0.26; coat = 0.50; sss = 0.62; }
         else if (mId == 146) { baseCol = vec3(0.76, 0.42, 0.39); rough = 0.22; coat = 0.54; sss = 0.66; }
-        else if (mId == 145) { baseCol = vec3(0.75, 0.37, 0.34); rough = 0.20; coat = 0.56; sss = 0.66; }
         else { baseCol = vec3(0.68, 0.32, 0.30); rough = 0.28; coat = 0.42; sss = 0.62; }
       } else if (mId >= 136 && mId <= 143) {
-        if (mId == 136) { baseCol = vec3(0.35, 0.08, 0.065); rough = 0.22; coat = 0.62; sss = 0.54; }
-        else if (mId == 138) { baseCol = vec3(0.16, 0.38, 0.19); rough = 0.22; coat = 0.56; sss = 0.56; }
+        if (mId == 136) {
+          // Liver live Slice interior: hexagonal classic hepatic lobules ("nutmeg parenchyma") + portal triad dots!
+          float lob = smoothstep(0.04, 0.24, voronoiEdge3(lp * 300.0));
+          baseCol = mix(vec3(0.52, 0.25, 0.20), mix(vec3(0.18, 0.032, 0.026), vec3(0.38, 0.088, 0.068), nMid), lob);
+          rough = 0.18; coat = 0.68; sss = 0.56;
+        } else if (mId == 141) {
+          // Pancreas live Slice interior: golden-cream exocrine acinar lobules w/ pale fibrous septa!
+          float acin = smoothstep(0.04, 0.20, voronoiEdge3(lp * 220.0));
+          baseCol = mix(vec3(0.95, 0.88, 0.74), vec3(0.82, 0.61, 0.38), acin);
+          rough = 0.32; coat = 0.36; sss = 0.58;
+        } else if (mId == 143) {
+          // Spleen live Slice interior: royal crimson red pulp speckled w/ ivory white-pulp Malpighian nodules!
+          float wp = smoothstep(0.76, 0.90, nFine * 0.6 + nMid * 0.4);
+          baseCol = mix(vec3(0.28, 0.045, 0.095), vec3(0.84, 0.78, 0.74), wp * 0.65);
+          rough = 0.21; coat = 0.60; sss = 0.56;
+        } else if (mId == 138) { baseCol = vec3(0.16, 0.38, 0.19); rough = 0.22; coat = 0.56; sss = 0.56; }
         else if (mId == 139) { baseCol = vec3(0.45, 0.56, 0.20); rough = 0.26; coat = 0.44; sss = 0.56; }
         else if (mId == 140) { baseCol = vec3(0.32, 0.20, 0.55); rough = 0.26; coat = 0.46; sss = 0.42; }
-        else if (mId == 141) { baseCol = vec3(0.86, 0.68, 0.48); rough = 0.36; coat = 0.32; sss = 0.58; }
-        else if (mId == 143) { baseCol = vec3(0.32, 0.06, 0.11); rough = 0.22; coat = 0.58; sss = 0.56; }
         else { baseCol = vec3(0.86, 0.82, 0.74); rough = 0.28; coat = 0.40; sss = 0.54; }
       } else if (mId >= 107 && mId <= 113) {
-        if (mId == 107) { baseCol = vec3(0.62, 0.30, 0.31); rough = 0.36; coat = 0.36; sss = 0.52; }
-        else if (mId == 111) { baseCol = vec3(0.32, 0.055, 0.050); rough = 0.40; coat = 0.24; sss = 0.46; }
+        if (mId == 107) {
+          // Lung live Slice interior: spongy porous alveolar honeycombing + subtle anthracosis & septal vessels!
+          float alv = 1.0 - smoothstep(0.03, 0.22, voronoiEdge3(lp * 260.0));
+          float anth = smoothstep(0.68, 0.88, nMacro * 0.6 + nMid * 0.4) * (0.18 + 0.52 * ageOss);
+          baseCol = mix(vec3(0.84, 0.54, 0.56), vec3(0.24, 0.072, 0.092), alv * 0.68);
+          baseCol = mix(baseCol, vec3(0.16, 0.16, 0.20), anth * 0.40);
+          rough = mix(0.32, 0.68, alv); coat = mix(0.38, 0.12, alv); sss = 0.58;
+        } else if (mId == 111) { baseCol = vec3(0.32, 0.055, 0.050); rough = 0.40; coat = 0.24; sss = 0.46; }
         else if (mId == 112) { baseCol = vec3(0.84, 0.81, 0.76); rough = 0.26; coat = 0.34; sss = 0.44; }
         else { baseCol = vec3(0.76, 0.64, 0.62); rough = 0.34; coat = 0.30; sss = 0.44; }
       } else if (mId >= 100) {
-        if (mId == 105) { baseCol = vec3(0.76, 0.72, 0.66); rough = 0.28; coat = 0.34; sss = 0.42; }
+        if (mId == 100) {
+          // Heart live Slice interior: criss-crossing endocardial trabeculae carneae & muscular wall!
+          float trab = 0.5 + 0.5 * sin(lp.x * 460.0 + lp.y * 340.0 + nMacro * 5.8) * cos(lp.y * 400.0 - lp.z * 340.0);
+          baseCol = mix(vec3(0.28, 0.044, 0.052), vec3(0.60, 0.165, 0.160), trab);
+          rough = mix(0.28, 0.14, trab); coat = 0.64; sss = 0.60;
+        } else if (mId == 105) { baseCol = vec3(0.76, 0.72, 0.66); rough = 0.28; coat = 0.34; sss = 0.42; }
         else if (mId == 104) { baseCol = vec3(0.84, 0.79, 0.72); rough = 0.26; coat = 0.36; sss = 0.40; }
         else if (mId == 102) { baseCol = vec3(0.18, 0.24, 0.44); rough = 0.30; coat = 0.26; sss = 0.28; }
         else if (mId == 103) { baseCol = vec3(0.30, 0.24, 0.46); rough = 0.30; coat = 0.26; sss = 0.30; }
         else if (mId == 101) { baseCol = vec3(0.50, 0.14, 0.13); rough = 0.28; coat = 0.28; sss = 0.38; }
-        else if (mId == 106) { baseCol = vec3(0.82, 0.74, 0.30); rough = 0.28; coat = 0.26; sss = 0.36; }
-        else { baseCol = vec3(0.42, 0.14, 0.12); rough = 0.34; coat = 0.30; sss = 0.42; }
+        else { baseCol = vec3(0.82, 0.74, 0.30); rough = 0.28; coat = 0.26; sss = 0.36; }
+      } else if (mId == 36) {
+        // Skeletal Muscle live Slice interior: polygonal myofibril fascicle mosaic framed by silvery perimysium!
+        float perim = 1.0 - smoothstep(0.03, 0.16, voronoiEdge3(lp * 185.0));
+        baseCol = mix(mix(vec3(0.42, 0.088, 0.085), vec3(0.58, 0.16, 0.15), nMid), vec3(0.88, 0.83, 0.80), perim * 0.72);
+        rough = mix(0.34, 0.24, perim); coat = 0.36; sss = 0.56;
       } else if (mId >= 40) { baseCol = (mId == 47) ? vec3(0.14, 0.16, 0.21) : vec3(0.76, 0.54, 0.38); rough = 0.56; coat = 0.14; sss = 0.42; }
       else if (mId == 16) { baseCol = vec3(0.035, 0.012, 0.006); rough = 0.88; coat = 0.05; }
       else if (mId == 15) { baseCol = vec3(0.52, 0.055, 0.085); rough = 0.24; coat = 0.65; sss = 0.58; }
@@ -1744,9 +1802,27 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 166) {
-      // Phase 4.6 Central Nervous System (Cerebral Cortex, White Matter, Deep Nuclei, Cerebellum Folia, Brainstem/Spinal Cord, Ventricles, Choroid Plexus & Dura)!
-      if (mId == 166) {
+    } else if (mId >= 159 && mId <= 169) {
+      // Phase 4.6 CNS (159..166) & Phase 4 Internal Organ Cutaway Histology (167..169)!
+      if (mId == 169) {
+        float trab = 0.5 + 0.5 * sin(lp.x * 480.0 + lp.y * 340.0 + nMacro * 6.0) * cos(lp.y * 420.0 - lp.z * 360.0 + nMid * 3.5);
+        float mott = smoothstep(0.14, 0.86, trab * 0.58 + nMid * 0.42);
+        baseCol = mix(vec3(0.30, 0.048, 0.055), vec3(0.62, 0.175, 0.170), mott);
+        rough = mix(0.26, 0.14, mott); sss = 0.68; coat = 0.66; coatRough = 0.095; f0Scalar = 0.048;
+        sheen = 0.20; sheenTint = vec3(0.96, 0.72, 0.74); sssTint = vec3(0.98, 0.22, 0.18);
+      } else if (mId == 168) {
+        float lob = smoothstep(0.04, 0.24, voronoiEdge3(lp * 300.0));
+        baseCol = mix(vec3(0.52, 0.25, 0.20), mix(vec3(0.17, 0.030, 0.025), vec3(0.38, 0.085, 0.068), nMid), lob);
+        rough = 0.18; sss = 0.58; coat = 0.68; coatRough = 0.09; f0Scalar = 0.048;
+        sheen = 0.16; sheenTint = vec3(0.90, 0.62, 0.60); sssTint = vec3(0.92, 0.18, 0.14);
+      } else if (mId == 167) {
+        float alv = 1.0 - smoothstep(0.03, 0.22, voronoiEdge3(lp * 260.0));
+        float anth = smoothstep(0.68, 0.88, nMacro * 0.6 + nMid * 0.4) * (0.18 + 0.52 * ageOss);
+        baseCol = mix(vec3(0.84, 0.54, 0.56), vec3(0.24, 0.072, 0.092), alv * 0.68);
+        baseCol = mix(baseCol, vec3(0.16, 0.16, 0.20), anth * 0.40);
+        rough = mix(0.32, 0.66, alv); sss = 0.64; coat = mix(0.42, 0.14, alv); coatRough = 0.16;
+        sheen = 0.14; sheenTint = vec3(0.96, 0.82, 0.84); sssTint = vec3(0.98, 0.36, 0.34);
+      } else if (mId == 166) {
         float weave = 0.5 + 0.25 * (sin(lp.x * 360.0 + lp.z * 320.0 + nMacro * 3.0) + sin(lp.x * 320.0 - lp.z * 360.0 + nMacro * 3.0));
         baseCol = mix(vec3(0.74, 0.72, 0.69), vec3(0.90, 0.88, 0.85), weave * 0.52 + nMid * 0.48);
         rough = mix(0.32, 0.20, weave); sss = 0.46; coat = 0.46; coatRough = 0.14;
@@ -11053,7 +11129,7 @@
 
   async function init() {
     try {
-      const vq = "?v=70";
+      const vq = "?v=71";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

@@ -176,8 +176,16 @@ int main() {
   // 4. Anterior Cutaway & AirwayOnly Mode Verification
   ropt.lung_mode = LungViewMode::AnteriorCutaway;
   const auto res_cut = attach_respiratory_organs_to_skeleton(sk_f23, gf23, ropt);
-  BS_CHECK(res_cut.total_triangles_added < res_f23.total_triangles_added,
-           "AnteriorCutaway must slice anterior lung triangles to reveal internal bronchial tree");
+  size_t alveolar_cut_verts = 0u;
+  for (const auto& pt : sk_f23.parts) {
+    if (pt.name == "Organ_LungRightLobes" || pt.name == "Organ_LungLeftLobes") {
+      for (uint8_t m : pt.vertex_material) {
+        if (m == static_cast<uint8_t>(BoneMaterialKind::LungCutParenchyma)) ++alveolar_cut_verts;
+      }
+    }
+  }
+  BS_CHECK(res_cut.organ_mesh_parts_added == 5u && alveolar_cut_verts >= 400u,
+           "AnteriorCutaway must slice anterior lobes and synthesize recessed spongy LungCutParenchyma caps");
   ropt.lung_mode = LungViewMode::AirwayOnly;
   const auto res_air = attach_respiratory_organs_to_skeleton(sk_f23, gf23, ropt);
   BS_CHECK(res_air.organ_mesh_parts_added == 3u, "AirwayOnly must emit TracheaLarynx, BronchialTree & Diaphragm");
