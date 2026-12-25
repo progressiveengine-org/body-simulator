@@ -101,7 +101,7 @@ AdiposeFasciaState evaluate_adipose_fascia_physiology(
   st.omental_thickness_mm = std::clamp(8.5f * vat_scale, 3.5f, 30.0f);
   st.epicardial_fat_mm = std::clamp((3.8f + 2.4f * age_u) * std::pow(vat_scale, 0.65f), 2.2f, 13.5f);
   st.hoffa_pad_vol_cm3_side = std::clamp((is_male ? 25.5f : 22.0f) * std::pow(h_ratio, 1.6f), 14.0f, 34.0f);
-  st.heel_shock_attenuation_pct = std::clamp(29.0f * (st.plantar_heel_pad_mm / 18.0f) * (0.86f + 0.14f * elastin), 16.0f, 35.0f);
+  st.heel_shock_attenuation_pct = std::clamp(29.0f * (s.plantar_heel_pad_mm / 18.0f) * (0.86f + 0.14f * elastin), 16.0f, 35.0f);
 
   // 4. Deep fascia biomechanics (Stecco 2011; Schleip 2012)
   st.deep_fascia_thickness_mm = std::clamp((is_male ? 1.52f : 1.38f) * (1.0f + 0.10f * age_u), 0.9f, 2.2f);
