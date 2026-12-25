@@ -351,38 +351,36 @@ struct LiveSubstrateCloud {
     return hit ? max_z : fallback_z;
   }
 
-  /// Projects a facial point radially onto the local weighted-mean live `head` bone+muscle surface
-  /// (using tight local neighborhood — NEVER max-envelope over distant cheekbones so pads NEVER float!).
+  /// Projects a facial point radially onto the local OUTER `head` bone+muscle surface within a tight
+  /// 7 mm ray cylinder (tight enough NEVER to grab the distant zygomatic arch, yet staying strictly
+  /// on the outer surface of the facial muscles rather than averaging with the inner cranial cavity!).
   V3 project_onto_head_surface(const V3& ref_c, const V3& target_p, float search_r, float offset_m) const {
+    (void)search_r;
     const V3 ray = norm3(target_p - ref_c);
-    const float sr = std::min(search_r, 0.011f);
-    const float sr2 = sr * sr;
-    double wsum = 0.0;
-    double psum = 0.0;
-    float nearest_d2 = 1e9f;
-    float nearest_along = 0.0f;
+    constexpr float kTightR2 = 0.0075f * 0.0075f;
+    float best_outer = -1e9f;
+    float fallback_d2 = 1e9f;
+    float fallback_along = 0.0f;
+    bool hit = false;
     for (const auto& s : head) {
       const V3 d = s.p - ref_c;
       const float along = dot3(d, ray);
-      if (along <= 0.015f) continue;
+      if (along <= 0.020f) continue;
       const V3 perp = d - ray * along;
       const float pd2 = dot3(perp, perp);
-      if (pd2 < nearest_d2) {
-        nearest_d2 = pd2;
-        nearest_along = along;
+      if (pd2 <= kTightR2) {
+        if (along > best_outer) {
+          best_outer = along;
+          hit = true;
+        }
       }
-      if (pd2 <= sr2) {
-        const double w = 1.0 / (pd2 + 2.0e-5);
-        wsum += w;
-        psum += w * static_cast<double>(along);
+      if (pd2 < fallback_d2) {
+        fallback_d2 = pd2;
+        fallback_along = along;
       }
     }
-    if (wsum > 1e-6) {
-      return ref_c + ray * (static_cast<float>(psum / wsum) + offset_m);
-    }
-    if (nearest_d2 < 0.032f * 0.032f) {
-      return ref_c + ray * (nearest_along + offset_m);
-    }
+    if (hit) return ref_c + ray * (best_outer + offset_m);
+    if (fallback_d2 < 0.018f * 0.018f) return ref_c + ray * (fallback_along + offset_m);
     return target_p;
   }
 };
@@ -1128,9 +1126,9 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   // 1. LIVE-CONFORMAL TORSO + SLOPED TRAPEZIUS/NECK COLLAR + SCULPTED GLUTEAL/INGUINAL BASE
   // ================================================================================================
   if (do_fas || do_tor) {
-    // Strictly monotonic superior Y spacing (guaranteed >= 4.2 cm per segment -> t_axis stays ~+Y everywhere,
-    // terminating cleanly along the clavicular/T1 margin with ZERO horizontal tilt & ZERO neck collar!)
-    const float clav_top_y = std::max(t5_y + 0.088f * h_sc, stern_top.y + 0.016f * h_sc);
+    // Strictly monotonic superior Y spacing terminating cleanly at the manubrial/clavicular border
+    // (6 mm below jugular notch so the top ring never folds inward onto the narrow trachea/neck!)
+    const float clav_top_y = std::max(t5_y + 0.068f * h_sc, stern_top.y - 0.006f * h_sc);
     const float upper_chest_y = 0.5f * (t5_y + clav_top_y);
     const std::vector<V3> ctrl = {
         {0.0f, sym_c.y - 0.064f * h_sc, pelv_c.z - 0.010f * h_sc},  // Infragluteal / perineal fold
@@ -1139,7 +1137,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
         {0.0f, t12_y,                   pelv_c.z + 0.006f * h_sc},   // Lower ribcage
         {0.0f, t5_y,                    pelv_c.z + 0.003f * h_sc},   // Mid thorax / pectoral
         {0.0f, upper_chest_y,           pelv_c.z - 0.001f * h_sc},   // Upper sternum / infraclavicular
-        {0.0f, clav_top_y,              pelv_c.z - 0.006f * h_sc},   // Clean clavicular margin
+        {0.0f, clav_top_y,              pelv_c.z - 0.004f * h_sc},   // Clean clavicular chest margin
     };
     const std::vector<float> ctrl_max_r = {
         0.240f * h_sc, 0.275f * h_sc, 0.260f * h_sc, 0.275f * h_sc,
@@ -1487,12 +1485,12 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       const float s = (si == 0) ? 1.0f : -1.0f;
       if (m_hemi && si == 1) continue;
 
-      // 4A. Buccal Fat Pad of Bichat — flat contoured teardrop nestled deeply inside buccal hollow!
+      // 4A. Buccal Fat Pad of Bichat — flat contoured teardrop nestled cleanly over buccal hollow!
       acc_fac.append_conformal_facial_sheet(
           cloud, jaw_proj_ref,
-          jaw_c + V3{s * 0.040f * h_sc, 0.017f * h_sc, 0.014f * h_sc},
+          jaw_c + V3{s * 0.042f * h_sc, 0.018f * h_sc, 0.016f * h_sc},
           {0.35f * s, 0.0f, 0.94f}, {0.10f * s, 0.98f, 0.15f},
-          0.013f * bich_sc, 0.017f * bich_sc, 0.0044f * bich_sc, 0.0003f, 0.032f * h_sc,
+          0.014f * bich_sc, 0.018f * bich_sc, 0.0052f * bich_sc, 0.0012f, 0.0075f * h_sc,
           j_cr, j_md, 0.65f);
 
       // 4B. Sub-Orbicularis Oculi Fat (SOOF) — thin contoured crescent hugging infraorbital rim below lower lid!
@@ -1500,7 +1498,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           cloud, head_proj_ref,
           head_c + V3{s * 0.035f * h_sc, -0.022f * h_sc, 0.064f * h_sc},
           {s * 0.86f, -0.14f, -0.49f}, {0.12f * s, 0.96f, 0.24f},
-          0.016f * f_sc, 0.0075f * f_sc, 0.0032f * f_sc, 0.0003f, 0.028f * h_sc,
+          0.016f * f_sc, 0.0080f * f_sc, 0.0038f * f_sc, 0.0010f, 0.0075f * h_sc,
           j_cr, j_cr, 1.0f);
 
       // 4C. Deep Medial Cheek / Malar Fat Compartment (DMCF) — smooth laminar pad over anterior maxilla!
@@ -1508,7 +1506,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           cloud, head_proj_ref,
           head_c + V3{s * 0.030f * h_sc, -0.038f * h_sc, 0.061f * h_sc},
           {s * 0.80f, -0.22f, -0.56f}, {0.18f * s, 0.94f, 0.28f},
-          0.014f * f_sc, 0.0125f * f_sc, 0.0036f * f_sc, 0.0003f, 0.028f * h_sc,
+          0.0145f * f_sc, 0.0130f * f_sc, 0.0042f * f_sc, 0.0010f, 0.0075f * h_sc,
           j_cr, j_md, 0.85f);
 
       // 4D. Superficial Temporal Fat Pad — thin flush laminar pad inside the lateral temporal fossa!
@@ -1516,7 +1514,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           cloud, head_proj_ref,
           head_c + V3{s * 0.066f * h_sc, 0.010f * h_sc, 0.010f * h_sc},
           {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f},
-          0.020f * f_sc, 0.023f * f_sc, 0.0032f * f_sc, 0.0003f, 0.030f * h_sc,
+          0.020f * f_sc, 0.023f * f_sc, 0.0038f * f_sc, 0.0010f, 0.0075f * h_sc,
           j_cr, j_cr, 1.0f);
       res.specialized_pads_built += 4u;
     }
@@ -1527,7 +1525,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
         cloud, jaw_c + V3{0.0f, 0.022f * h_sc, -0.006f * h_sc},
         jaw_c + V3{0.0f, -0.024f * h_sc, 0.018f * h_sc},
         {1.0f, 0.0f, 0.0f}, {0.0f, 0.35f, 0.94f},
-        0.021f * sub_sc, 0.013f * sub_sc, 0.0036f * sub_sc, 0.0003f, 0.028f * h_sc,
+        0.021f * sub_sc, 0.013f * sub_sc, 0.0042f * sub_sc, 0.0010f, 0.0075f * h_sc,
         j_md, j_cv, 0.72f);
     ++res.specialized_pads_built;
   }
