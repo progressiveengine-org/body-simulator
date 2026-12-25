@@ -457,7 +457,8 @@ def neutralize_donor_genitalia(V: np.ndarray, F: np.ndarray):
     relaxed over the patch so ZERO nub, hole, or crease remains!).
     """
     x, y, z = V[:, 0], V[:, 1], V[:, 2]
-    gen_mask = (np.abs(x) < 0.058) & (y > 0.720) & (y < 0.940) & (z > -0.032)
+    # Cover BOTH anterior pubic region AND full posterior scrotal pouch (down to z = -0.078 in BP3D!)
+    gen_mask = (np.abs(x) < 0.058) & (y > 0.720) & (y < 0.940) & (z > -0.078)
     nv = len(V)
     adj = [set() for _ in range(nv)]
     for a, b, c in F:
@@ -471,14 +472,14 @@ def neutralize_donor_genitalia(V: np.ndarray, F: np.ndarray):
         yi = V_out[i, 1]
         xi = V_out[i, 0]
         # Clean neutral pubic/perineal ceiling curving smoothly from anterior mons (y=0.92, z=0.078)
-        # under the pubic arch (y=0.835, z=0.015) back to perineal body (y=0.818, z=-0.030)
-        t_pub = np.clip((yi - 0.810) / 0.120, 0.0, 1.0)
-        z_arch = -0.015 + 0.092 * (t_pub ** 0.78) - 0.006 * (abs(xi) / 0.058) ** 2
+        # under the pubic arch (y=0.835, z=0.010) back to perineal body (y=0.826, z=-0.068)
+        t_pub = np.clip((yi - 0.815) / 0.115, 0.0, 1.0)
+        z_arch = -0.022 + 0.098 * (t_pub ** 0.78) - 0.006 * (abs(xi) / 0.058) ** 2
         if V_out[i, 2] > z_arch:
             V_out[i, 2] = z_arch
-        # Completely lift hanging scrotal floor cleanly up to the smooth perineal arch (y >= 0.822)
-        if yi < 0.838 and abs(xi) < 0.044:
-            arch_y = 0.822 + 0.014 * (abs(xi) / 0.044) ** 2
+        # Completely lift ENTIRE anterior+posterior hanging scrotal floor cleanly up to smooth perineal arch (y >= 0.828)
+        if yi < 0.844 and abs(xi) < 0.048:
+            arch_y = 0.828 + 0.014 * (abs(xi) / 0.048) ** 2
             V_out[i, 1] = max(yi, arch_y)
 
     smooth_set = set(int(i) for i in np.where(gen_mask)[0])
@@ -488,7 +489,7 @@ def neutralize_donor_genitalia(V: np.ndarray, F: np.ndarray):
             ext.update(adj_list[u])
         smooth_set = ext
     interior = [u for u in smooth_set if all(nb in smooth_set for nb in adj_list[u])]
-    for _ in range(48):
+    for _ in range(56):
         nxt = V_out.copy()
         for u in interior:
             nbs = adj_list[u]
@@ -871,11 +872,22 @@ def compute_anatomical_attributes(Vf: np.ndarray, F: np.ndarray, mus_pts: np.nda
         nn = np.argmin(d2, axis=1)
         nn_cls[i:i + bs] = m_cls[nn]
 
-    # Extra anatomical guard: an arm vertex MUST sit above wrist (y > 0.81) and lateral to the torso/axilla wall!
-    is_arm_l = (nn_cls == 1) & (x > 0.140) & (y > 0.81)
-    is_arm_r = (nn_cls == 2) & (x < -0.140) & (y > 0.81)
+    # Extra anatomical & surface-normal consistency guards:
+    # 1) Below y = 1.06, hip/trochanter sits inside |x| < 0.215 and NEVER belongs to the hanging forearm!
+    # 2) Inside the axillary cleft (y in [1.06..1.35]):
+    #    - Outward-facing lateral chest wall (nx * sign(x) > +0.30, |x| < 0.168) is ALWAYS Torso (0)!
+    #    - Inward-facing medial inner arm   (nx * sign(x) < -0.30, |x| > 0.132) is ALWAYS Arm (1/2)!
+    is_arm_l = (nn_cls == 1) & (x > 0.140) & (y > 0.81) & ~((y < 1.06) & (x < 0.215))
+    is_arm_r = (nn_cls == 2) & (x < -0.140) & (y > 0.81) & ~((y < 1.06) & (x > -0.215))
 
-    # 2-pass majority-vote cleanup along the deltopectoral/axillary seam so zero isolated island triangles occur
+    in_ax = (y >= 1.06) & (y <= 1.35)
+    is_arm_l[in_ax & (x > 0.0) & (x < 0.168) & (N[:, 0] > 0.30)] = False
+    is_arm_r[in_ax & (x < 0.0) & (x > -0.168) & (N[:, 0] < -0.30)] = False
+    is_arm_l[in_ax & (x > 0.132) & (N[:, 0] < -0.30)] = True
+    is_arm_r[in_ax & (x < -0.132) & (N[:, 0] > 0.30)] = True
+
+    # 2-pass majority-vote cleanup + KEEP ONLY THE SINGLE LARGEST CONNECTED COMPONENT per arm!
+    # Guarantees ZERO disconnected Arm islands on the lateral hip/flank!
     adj = [set() for _ in range(nv)]
     for a, b, c in F:
         adj[a].add(b); adj[a].add(c); adj[b].add(a); adj[b].add(c); adj[c].add(a); adj[c].add(b)
@@ -891,6 +903,28 @@ def compute_anatomical_attributes(Vf: np.ndarray, F: np.ndarray, mus_pts: np.nda
                 cnts = Counter(int(arm_state[nb]) for nb in nbs)
                 nxt[i] = cnts.most_common(1)[0][0]
         arm_state = nxt
+    for arm_code in (1, 2):
+        verts = set(int(i) for i in np.where(arm_state == arm_code)[0])
+        vis_c = set()
+        comps = []
+        for u in verts:
+            if u in vis_c:
+                continue
+            comp = []
+            st = [u]
+            while st:
+                cur = st.pop()
+                if cur in vis_c:
+                    continue
+                vis_c.add(cur); comp.append(cur)
+                for nb in adj[cur]:
+                    if nb in verts and nb not in vis_c:
+                        st.append(nb)
+            comps.append(comp)
+        if len(comps) > 1:
+            comps.sort(key=len, reverse=True)
+            for minor in comps[1:]:
+                arm_state[minor] = 0
     is_arm_l = (arm_state == 1)
     is_arm_r = (arm_state == 2)
 
