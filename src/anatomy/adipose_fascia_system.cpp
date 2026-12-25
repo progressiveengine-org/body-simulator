@@ -894,6 +894,8 @@ void emit_unified_manifold_subset(
       const float cx = (pts[a].x + pts[b].x + pts[c].x) / 3.0f;
       if (cx < -0.0015f) continue;
     }
+    uint32_t out_tri[3];
+    const uint32_t src_tri[3] = {a, b, c};
     for (int k = 0; k < 3; ++k) {
       const uint32_t vi = src_tri[k];
       if (remap[vi] < 0) {
