@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anatomy/ligament_system.h"
+#include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
 #include "anatomy/nervous_system.h"
 #include "anatomy/vascular_system.h"
@@ -696,6 +697,12 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_nervous_system_to_skeleton(sf, f28_mus, nerv_opts);
         (void)bs::anatomy::attach_nervous_system_to_skeleton(sm, m28_mus, nerv_opts);
         (void)bs::anatomy::attach_nervous_system_to_skeleton(sa, f82_mus, nerv_opts);
+        // Attach Phase 5C Complete Full-Body Lymphatic & Immune System (6 pickable Lymph_* layers, morph=1, rig=1!)
+        // Automatically replaces Wave 8 placeholder while preserving MRI Pirogoff Venous Angles & bridging live hila.
+        bs::anatomy::LymphaticSystemOptions lymph5c_opts{};
+        (void)bs::anatomy::attach_lymphatic_system_to_skeleton(sf, f28_mus, lymph5c_opts);
+        (void)bs::anatomy::attach_lymphatic_system_to_skeleton(sm, m28_mus, lymph5c_opts);
+        (void)bs::anatomy::attach_lymphatic_system_to_skeleton(sa, f82_mus, lymph5c_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anatomy/ligament_system.h"
+#include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
 #include "anatomy/nervous_system.h"
 #include "anatomy/vascular_system.h"
@@ -560,6 +561,7 @@ int main(int argc, char** argv) {
                                organs_mode.rfind("cardiopulmonary", 0) == 0 ||
                                organs_mode == "vascular_viscera" ||
                                organs_mode == "nerves_viscera" ||
+                               organs_mode == "lymph_viscera" ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_lungs = (organs_mode.rfind("lung", 0) == 0 ||
@@ -567,6 +569,7 @@ int main(int argc, char** argv) {
                                organs_mode == "endocrine_neck" ||
                                organs_mode.rfind("cardiopulmonary", 0) == 0 ||
                                organs_mode == "nerves_viscera" ||
+                               organs_mode == "lymph_viscera" ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_hepato = (organs_mode.rfind("liver", 0) == 0 ||
@@ -580,6 +583,7 @@ int main(int argc, char** argv) {
                                 organs_mode == "retroperitoneum" ||
                                 organs_mode == "abdomen" ||
                                 organs_mode == "vascular_viscera" ||
+                                organs_mode == "lymph_viscera" ||
                                 organs_mode == "viscera" ||
                                 organs_mode == "all");
       const bool want_gi = (organs_mode.rfind("gi", 0) == 0 ||
@@ -599,6 +603,7 @@ int main(int argc, char** argv) {
                                organs_mode == "abdomen" ||
                                organs_mode == "vascular_viscera" ||
                                organs_mode == "nerves_viscera" ||
+                               organs_mode == "lymph_viscera" ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_cns = (organs_mode.rfind("cns", 0) == 0 ||
@@ -618,11 +623,21 @@ int main(int argc, char** argv) {
                               organs_mode == "vascular_viscera" ||
                               organs_mode == "viscera" ||
                               organs_mode == "all");
-      const bool want_lymph = (organs_mode.rfind("lymph", 0) == 0 ||
-                               organs_mode == "viscera" ||
-                               organs_mode == "all");
+      const bool want_lymph_legacy = (organs_mode == "lymph" || organs_mode == "lymph_only" ||
+                                      organs_mode == "lymph_duct" ||
+                                      organs_mode == "lymph_full" || organs_mode == "lymph_thorax_central" ||
+                                      organs_mode == "lymph_vascular" || organs_mode == "lymph_viscera" ||
+                                      organs_mode == "viscera" || organs_mode == "all");
+      const bool want_lymph_5c = (organs_mode == "lymph_full" || organs_mode == "lymph_full_only" ||
+                                  organs_mode == "lymph_head_neck" || organs_mode == "lymph_thorax_central" ||
+                                  organs_mode == "lymph_abdomen_pelvis" || organs_mode == "lymph_upper_limb" ||
+                                  organs_mode == "lymph_lower_limb" || organs_mode == "lymph_vascular" ||
+                                  organs_mode == "lymph_viscera" || organs_mode == "all");
       const bool want_vasc = (organs_mode.rfind("vascular", 0) == 0 ||
                               organs_mode == "nerves_vascular" ||
+                              organs_mode == "lymph_vascular" ||
+                              organs_mode == "lymph_upper_limb" ||
+                              organs_mode == "lymph_lower_limb" ||
                               organs_mode == "all");
       const bool want_nerves = (organs_mode.rfind("nerves", 0) == 0 ||
                                 organs_mode == "all");
@@ -815,7 +830,7 @@ int main(int argc, char** argv) {
                     erep.physio.uterus_volume_cm3, erep.physio.prostate_volume_cm3,
                     erep.total_structures_built, erep.total_triangles_added, erep.clearance_pushes);
       }
-      if (want_lymph) {
+      if (want_lymph_legacy) {
         bs::anatomy::LymphaticOrganOptions lopt{};
         lopt.prandial_state_01 = prandial_01;
         if (organs_mode == "lymph_only") {
@@ -838,7 +853,9 @@ int main(int argc, char** argv) {
           vopt.view_mode = bs::anatomy::VascularViewMode::VeinsOnly;
         } else if (organs_mode == "vascular_head_neck" || organs_mode == "vascular_brain") {
           vopt.view_mode = bs::anatomy::VascularViewMode::HeadNeckFocus;
-        } else if (organs_mode == "vascular_limbs") {
+        } else if (organs_mode == "vascular_limbs" ||
+                   organs_mode == "lymph_upper_limb" ||
+                   organs_mode == "lymph_lower_limb") {
           vopt.view_mode = bs::anatomy::VascularViewMode::LimbsFocus;
         }
         const auto vrep = bs::anatomy::attach_systemic_vascular_to_skeleton(sk, g, vopt);
@@ -863,6 +880,27 @@ int main(int argc, char** argv) {
                     organs_mode.c_str(), nrep.physio.median_motor_ncv_mps, nrep.physio.hrv_rmssd_ms,
                     nrep.cranial_nerve_trunks, nrep.spinal_plexus_trunks, nrep.autonomic_trunks,
                     nrep.ganglia_nodes_built, nrep.total_triangles_added, nrep.bone_clearance_pushes);
+      }
+      if (want_lymph_5c) {
+        bs::anatomy::LymphaticSystemOptions l5opt{};
+        l5opt.physio_in.prandial_state_01 = prandial_01;
+        if (organs_mode == "lymph_head_neck") {
+          l5opt.view_mode = bs::anatomy::LymphaticSystemViewMode::HeadNeckWaldeyer;
+        } else if (organs_mode == "lymph_thorax_central") {
+          l5opt.view_mode = bs::anatomy::LymphaticSystemViewMode::ThoracicCentral;
+        } else if (organs_mode == "lymph_abdomen_pelvis") {
+          l5opt.view_mode = bs::anatomy::LymphaticSystemViewMode::Abdominopelvic;
+        } else if (organs_mode == "lymph_upper_limb") {
+          l5opt.view_mode = bs::anatomy::LymphaticSystemViewMode::UpperLimbAxillary;
+        } else if (organs_mode == "lymph_lower_limb") {
+          l5opt.view_mode = bs::anatomy::LymphaticSystemViewMode::LowerLimbInguinal;
+        }
+        const auto l5rep = bs::anatomy::attach_lymphatic_system_to_skeleton(sk, g, l5opt);
+        std::printf("[bs_studio_render] Attached Phase 5C full lymphatic system (%s, Flow=%.2fL/d, TD=%.0fmL/h, Layers=%zu, Nodes=%zu, MALT=%zu, Vessels=%zu): %zu tris, pushes=%zu\n",
+                    organs_mode.c_str(), l5rep.physio.total_lymph_flow_l_day,
+                    l5rep.physio.thoracic_duct_flow_ml_hr, l5rep.layers_built,
+                    l5rep.lymph_nodes_built, l5rep.malt_structures_built, l5rep.collecting_vessels_built,
+                    l5rep.total_triangles_added, l5rep.bone_clearance_pushes);
       }
       if (organs_mode == "cns_skull_cut") {
         // Surgical right cranial vault window (x < -0.004 on Head above supraorbital margin) + right vertebral lamina window!
@@ -1002,7 +1040,7 @@ int main(int argc, char** argv) {
       if (heart_only) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
           return part.name.rfind("Organ_", 0) != 0 && part.name.rfind("Vascular_", 0) != 0 &&
-                 part.name.rfind("Nerves_", 0) != 0;
+                 part.name.rfind("Nerves_", 0) != 0 && part.name.rfind("Lymph_", 0) != 0;
         });
       } else if (anterior_thorax_cutaway) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {

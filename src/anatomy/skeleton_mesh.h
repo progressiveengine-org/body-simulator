@@ -155,6 +155,8 @@ enum class BoneMaterialKind : uint32_t {
   ReproductiveFollicleFluid = 179u,    // Phase 4.7 sub-mm translucent opalescent ovarian antral/Graafian follicle fluid & seminal vesicle honeycomb chamber (~+12 HU)
   ReproductivePeritonealFold = 180u,   // Phase 4.7 sub-mm silky translucent blush-ivory broad ligament (mesometrium/mesosalpinx/mesovarium) (~+28 HU)
   AutonomicGanglion = 181u,            // Phase 5B warm amber-ochre encapsulated sympathetic chain, prevertebral & dorsal root ganglion (~+35 HU)
+  LymphoidMalt = 182u,                 // Phase 5C Waldeyer pharyngeal/palatine/lingual tonsils & Peyer/appendiceal MALT follicles (~+36 HU)
+  ChyleLacteal = 183u,                 // Phase 5C postprandial milky-opalescent celadon-ivory Cisterna Chyli & mesenteric lacteals (~+12 HU)
 };
 
 struct ProceduralBoneMesh {

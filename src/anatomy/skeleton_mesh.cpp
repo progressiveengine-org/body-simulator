@@ -412,6 +412,8 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::ReproductiveFollicleFluid: return "reproductive_follicle_fluid";
     case BoneMaterialKind::ReproductivePeritonealFold: return "reproductive_peritoneal_fold";
     case BoneMaterialKind::AutonomicGanglion: return "autonomic_ganglion";
+    case BoneMaterialKind::LymphoidMalt: return "lymphoid_malt";
+    case BoneMaterialKind::ChyleLacteal: return "chyle_lacteal";
   }
   return "cortical_bone";
 }

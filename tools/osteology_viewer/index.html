@@ -1123,8 +1123,10 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 159 && mId <= 181) {
-      if (mId == 181) { matDensity = 0.14; xrayTint = vec3(0.94, 0.86, 0.68); }
+    if (mId >= 159 && mId <= 183) {
+      if (mId == 183) { matDensity = 0.085; xrayTint = vec3(0.84, 0.96, 0.88); }
+      else if (mId == 182) { matDensity = 0.15; xrayTint = vec3(0.92, 0.84, 0.88); }
+      else if (mId == 181) { matDensity = 0.14; xrayTint = vec3(0.94, 0.86, 0.68); }
       else if (mId >= 177) { matDensity = 0.16; xrayTint = vec3(0.86, 0.90, 0.96); }
       else if (mId >= 175) { matDensity = 0.10; xrayTint = vec3(0.80, 0.94, 0.86); }
       else if (mId == 171) { matDensity = 0.065; xrayTint = vec3(0.84, 0.88, 0.94); }
@@ -1592,6 +1594,11 @@
           float gang = smoothstep(0.18, 0.84, nMid * 0.55 + nFine * 0.45);
           baseCol = mix(vec3(0.56, 0.25, 0.06), vec3(0.86, 0.50, 0.12), gang);
           rough = 0.20; coat = 0.66; sss = 0.62;
+        } else if (mId >= 182) {
+          float fol = smoothstep(0.20, 0.80, voronoiEdge3(lp * 250.0 + vec3(nMacro * 1.3)));
+          baseCol = (mId == 183) ? mix(vec3(0.66, 0.84, 0.72), vec3(0.92, 0.96, 0.86), fol)
+                                 : mix(vec3(0.58, 0.24, 0.30), vec3(0.84, 0.46, 0.48), fol);
+          rough = 0.18; coat = 0.72; sss = 0.78;
         } else if (mId >= 177) {
           float fib = smoothstep(0.18, 0.82, nMid * 0.55 + nFine * 0.45);
           baseCol = (mId == 177) ? mix(vec3(0.24, 0.072, 0.098), vec3(0.42, 0.155, 0.185), fib)
@@ -1957,9 +1964,21 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 181) {
-      // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174, 177..180), Wave 8 Lymphatic (175..176) & Phase 5B Autonomic Ganglia (181)!
-      if (mId == 181) {
+    } else if (mId >= 159 && mId <= 183) {
+      // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174, 177..180),
+      // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183) & Phase 5B Autonomic Ganglia (181)!
+      if (mId == 183) {
+        float bead = 0.5 + 0.5 * sin(lp.y * 360.0 + nMacro * 3.5);
+        float milk = smoothstep(0.16, 0.86, bead * 0.48 + nMid * 0.52);
+        baseCol = mix(vec3(0.66, 0.84, 0.72), vec3(0.92, 0.96, 0.86), milk);
+        rough = mix(0.18, 0.09, milk); sss = 0.84; coat = 0.80; coatRough = 0.065; f0Scalar = 0.048;
+        sheen = 0.28; sheenTint = vec3(0.94, 1.00, 0.94); sssTint = vec3(0.76, 0.98, 0.78);
+      } else if (mId == 182) {
+        float crypt = smoothstep(0.18, 0.84, nMacro * 0.36 + nMid * 0.42 + nFine * 0.22);
+        baseCol = mix(vec3(0.58, 0.24, 0.30), vec3(0.84, 0.46, 0.48), crypt);
+        rough = mix(0.28, 0.16, crypt); sss = 0.74; coat = 0.64; coatRough = 0.095; f0Scalar = 0.047;
+        sheen = 0.22; sheenTint = vec3(1.00, 0.82, 0.84); sssTint = vec3(0.98, 0.34, 0.38);
+      } else if (mId == 181) {
         float gang = smoothstep(0.18, 0.84, nMacro * 0.45 + nMid * 0.40 + nFine * 0.15);
         baseCol = mix(vec3(0.56, 0.25, 0.06), vec3(0.86, 0.50, 0.12), gang);
         rough = mix(0.26, 0.16, gang); sss = 0.62; coat = 0.66; coatRough = 0.095; f0Scalar = 0.046;
@@ -5487,6 +5506,12 @@
     if (n === "Nerves_ThoracicAutonomic") return { title: "Thoracic VAN-Triad Intercostals (T3-T12), Bilateral Paravertebral Sympathetic Chains, Splanchnics & Pelvic Hypogastric Plexus", group: "Phase 5B Peripheral & Cranial Nervous System", atlasKey: "FullSkeleton206", atlasId: "thoracic_t7", isTooth: false, isJaw: false };
     if (n === "Nerves_LumbosacralPelvic") return { title: "Lumbosacral Plexus (NAVEL Femoral/Saphenous, Obturator, Sciatic, Tibial/Tarsal Tunnel, Common/Deep/Superficial Fibular, Sural & Pudendal)", group: "Phase 5B Peripheral & Cranial Nervous System", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n === "Nerves_AutonomicGanglia") return { title: "Sympathetic Chain Ganglia (SCG/MCG/Stellate/T1-S4/Ganglion Impar), Prevertebral Celiac/Mesenteric, Trigeminal & Dorsal Root Ganglia (DRG)", group: "Phase 5B Autonomic & Sensory Ganglia", atlasKey: "FullSkeleton206", atlasId: "thoracic_t7", isTooth: false, isJaw: false };
+    if (n === "Lymph_HeadNeckWaldeyer") return { title: "Head & Neck Lymphatics: Waldeyer's Tonsillar Ring, Pericranial Collar, Robbins Neck Levels I-VII, Left Virchow Sentinel Node & Scalp/Facial Collectors", group: "Phase 5C Full-Body Lymphatic & Immune System", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
+    if (n === "Lymph_ThoracicDuctCentral") return { title: "Central Lymphatic Conduits: Saccular Cisterna Chyli (L1-L2), Valved Thoracic Duct (T5 Crossover -> Left Pirogoff Angle) & Right Lymphatic Duct", group: "Phase 5C Full-Body Lymphatic & Immune System", atlasKey: "FullSkeleton206", atlasId: "thoracic_t7", isTooth: false, isJaw: false };
+    if (n === "Lymph_MediastinalThoracic") return { title: "Thoracic & Mediastinal Lymphatics: IASLC Stations 2-11 (Paratracheal, Subcarinal, Hilar), Parasternal Internal Mammary, Intercostal & Diaphragmatic Chains", group: "Phase 5C Full-Body Lymphatic & Immune System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Lymph_AbdominopelvicMesenteric") return { title: "Abdominopelvic & Mesenteric Lymphatics: Celiac/Hepatic/Splenic Hila, 3-Tier SMA Milky Lacteal Arcade, Peyer/Appendiceal GALT, Para-Aortic/Gonadal & Iliac/Obturator", group: "Phase 5C Full-Body Lymphatic & Immune System", atlasKey: "FullSkeleton206", atlasId: "lumbar_l4", isTooth: false, isJaw: false };
+    if (n === "Lymph_UpperLimbAxillary") return { title: "Upper Limb & Axillary Lymphatics: Berg Levels I-III (Pectoral/Sorgius, Central, Rotter, Apical), Deltopectoral, Epitrochlear & Basilic/Cephalic/Palmar Collectors", group: "Phase 5C Full-Body Lymphatic & Immune System", atlasKey: "FullSkeleton206", atlasId: "humerus", isTooth: false, isJaw: false };
+    if (n === "Lymph_LowerLimbInguinal") return { title: "Lower Limb & Inguinal Lymphatics: Daseler 5-Zone Superficial & Deep Inguinal, Node of Cloquet, Popliteal Fossa & Great/Small Saphenous/Pedal Collectors", group: "Phase 5C Full-Body Lymphatic & Immune System", atlasKey: "FullSkeleton206", atlasId: "femur", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -5520,7 +5545,7 @@
       const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
       const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
       const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
-      const isLymphPart = (pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
+      const isLymphPart = (pt.name.startsWith("Lymph_") || pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
       const isVascPart = pt.name.startsWith("Vascular_");
       const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
       if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
@@ -10771,7 +10796,7 @@
             const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
             const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
             const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
-            const isLymphPart = (pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
+            const isLymphPart = (pt.name.startsWith("Lymph_") || pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
             const isVascPart = pt.name.startsWith("Vascular_");
             const isWrongSexRepro = (pt.name === "Organ_ReproductiveMale" && sexMorphVal < 0.5) || (pt.name === "Organ_ReproductiveFemale" && sexMorphVal >= 0.5);
             const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
@@ -11370,7 +11395,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=91";
+  const LOADER_VQ = "?v=92";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;

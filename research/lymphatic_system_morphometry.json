@@ -1,0 +1,156 @@
+{
+  "schema_version": "1.0.0",
+  "phase": "5C",
+  "title": "Adult Human Full-Body Lymphatic & Immune System Morphometry & Physiology Reference",
+  "age_domain_years": [18.0, 95.0],
+  "baseline_profiles": {
+    "female_23y": { "sex": "female", "age_years": 23.0, "height_m": 1.74 },
+    "male_25y": { "sex": "male", "age_years": 25.0, "height_m": 1.78 }
+  },
+  "references": [
+    {
+      "id": "grays_42_ta2",
+      "citation": "Standring S. Gray's Anatomy: The Anatomical Basis of Clinical Practice, 42nd ed. Elsevier, 2021; Terminologia Anatomica (TA2), FIPAT, 2019."
+    },
+    {
+      "id": "levick_michel_2010",
+      "citation": "Levick JR, Michel CC. Microvascular fluid exchange and the revised Starling principle. Cardiovasc Res. 2010;87(2):198-210."
+    },
+    {
+      "id": "hematti_mehran_2011",
+      "citation": "Hematti H, Mehran RJ. Anatomy of the thoracic duct. Thorac Surg Clin. 2011;21(2):229-238."
+    },
+    {
+      "id": "suami_lymphosomes_2017",
+      "citation": "Suami H. Lymphosome concept: Anatomical study of the lymphatic system. J Surg Oncol. 2017;115(1):13-17."
+    },
+    {
+      "id": "zawieja_2009",
+      "citation": "Zawieja DC. Contractile physiology of lymphatics. Lymphat Res Biol. 2009;7(2):87-96."
+    },
+    {
+      "id": "robbins_neck_2008",
+      "citation": "Robbins KT, Shaha AR, Medina JE, et al. Consensus statement on the classification and terminology of neck dissection. Arch Otolaryngol Head Neck Surg. 2008;134(5):536-538."
+    },
+    {
+      "id": "iaslc_thoracic_2009",
+      "citation": "Rusch VW, Asamura H, Watanabe H, et al. The IASLC Lung Cancer Staging Project: a proposal for a new international lymph node map. J Thorac Oncol. 2009;4(5):568-577."
+    },
+    {
+      "id": "berg_axillary_1955",
+      "citation": "Berg JW. The significance of axillary node levels in the study of breast carcinoma. Cancer. 1955;8(4):776-778."
+    },
+    {
+      "id": "daseler_inguinal_1948",
+      "citation": "Daseler EH, Anson BJ, Reimann AF. Radical excision of the inguinal and iliac lymph glands. Surg Gynecol Obstet. 1948;87(6):679-694."
+    },
+    {
+      "id": "isl_2020",
+      "citation": "Executive Committee of the International Society of Lymphology. The diagnosis and treatment of peripheral lymphedema: 2020 Consensus Document. Lymphology. 2020;53(1):3-19."
+    },
+    {
+      "id": "tso_balint_1986",
+      "citation": "Tso P, Balint JA. Formation and transport of chylomicrons by enterocytes to the lymphatics. Am J Physiol. 1986;250(6 Pt 1):G715-G726."
+    },
+    {
+      "id": "zolla_senescence_2015",
+      "citation": "Zolla V, Nizamutdinova IT, Scharf B, et al. Aging-related anatomical and biochemical changes in lymphatic collectors impair lymph transport, fluid homeostasis, and pathogen clearance. Aging Cell. 2015;14(4):582-594."
+    }
+  ],
+  "central_conduits": {
+    "cisterna_chyli": {
+      "vertebral_level": "L1-L2 anterior-right of aorta",
+      "length_mm": [35.0, 52.0],
+      "width_mm": [7.0, 11.5],
+      "tributaries": ["left_lumbar_trunk", "right_lumbar_trunk", "intestinal_chyle_trunk"]
+    },
+    "thoracic_duct": {
+      "length_mm": [380.0, 450.0],
+      "lumen_diameter_mm": [2.2, 4.8],
+      "valve_spacing_mm": [15.0, 25.0],
+      "t5_left_crossover": true,
+      "arch_apex_above_clavicle_mm": [20.0, 35.0],
+      "drainage_target": "Left Pirogoff Venous Angle (Left IJV + Left SCV)",
+      "systemic_return_fraction": 0.78,
+      "chyle_return_fraction": 1.0
+    },
+    "right_lymphatic_duct": {
+      "length_mm": [12.0, 18.0],
+      "lumen_diameter_mm": [1.5, 2.4],
+      "drainage_territory": ["right_head_neck", "right_upper_limb", "right_hemithorax"],
+      "drainage_target": "Right Pirogoff Venous Angle (Right IJV + Right SCV)",
+      "systemic_return_fraction": 0.22
+    }
+  },
+  "regional_nodal_basins": {
+    "total_adult_nodes_range": [500, 700],
+    "head_neck_robbins_levels": {
+      "clinical_count_est": 195,
+      "groups": [
+        "Waldeyer Ring (Pharyngeal, Tubal, Palatine, Lingual Tonsils)",
+        "Pericranial Collar (Occipital, Mastoid, Parotid, Buccal)",
+        "Level IA Submental & Level IB Submandibular",
+        "Level II Upper Jugular (Jugulodigastric / Kuttner Node)",
+        "Level III Mid Jugular (Jugulo-omohyoid Node)",
+        "Level IV Lower Jugular",
+        "Level VA/VB Posterior Triangle & Supraclavicular (Left Virchow Node)",
+        "Level VI Anterior Cervical (Delphian, Pretracheal, Paratracheal)",
+        "Level VII Superior Mediastinal"
+      ]
+    },
+    "mediastinal_thoracic_iaslc": {
+      "clinical_count_est": 75,
+      "groups": [
+        "Stations 2R/2L & 4R/4L Paratracheal",
+        "Stations 5/6 Aortopulmonary & Para-aortic",
+        "Station 7 Subcarinal",
+        "Stations 8/9 Paraesophageal & Pulmonary Ligament",
+        "Stations 10/11 Hilar & Interlobar",
+        "Parasternal (Internal Mammary) 1st-6th ICS",
+        "Posterior Intercostal & Diaphragmatic (Phrenic)"
+      ]
+    },
+    "upper_limb_axillary_berg": {
+      "clinical_count_est": 56,
+      "groups": [
+        "Berg Level I: Anterior Pectoral (Sorgius), Posterior Subscapular, Lateral Humeral",
+        "Berg Level II: Central Axillary & Interpectoral (Rotter)",
+        "Berg Level III: Apical / Infraclavicular -> Subclavian Trunk",
+        "Deltopectoral (Mohrenheim) along Cephalic Vein",
+        "Epitrochlear (Supratrochlear) proximal to Medial Humeral Epicondyle"
+      ]
+    },
+    "abdominopelvic_visceral": {
+      "clinical_count_est": 240,
+      "groups": [
+        "Celiac, Hepatic Hilar (Porta Hepatis), Perigastric, Splenic Hilar, Pancreaticoduodenal",
+        "Superior Mesenteric 3-Tier Arcade (Juxtaintestinal, Intermediate, Central) + Lacteals",
+        "Ileocecal, Appendiceal GALT & Peyer Patches",
+        "Inferior Mesenteric, Paracolic & Pararectal",
+        "Para-aortic, Interaortocaval & Precaval Lumbar Columns (Renal & Gonadal direct drainage)",
+        "Common Iliac, External Iliac, Internal Iliac, Obturator & Presacral"
+      ]
+    },
+    "lower_limb_inguinal_daseler": {
+      "clinical_count_est": 44,
+      "groups": [
+        "Superficial Inguinal T-Cluster (Superolateral, Superomedial, Inferolateral, Inferomedial, Central)",
+        "Deep Inguinal Femoral Canal + Node of Cloquet (Rosenmuller)",
+        "Popliteal Deep/Superficial Fossa Cluster (Small Saphenous termination)"
+      ]
+    }
+  },
+  "lymphangion_biomechanics": {
+    "normal_contraction_bpm": [6.0, 11.0],
+    "normal_systolic_pressure_mmhg": [15.0, 30.0],
+    "obstructed_peak_pressure_mmhg": [45.0, 58.0],
+    "normal_ejection_fraction": [0.55, 0.72],
+    "guyton_edema_safety_factor_mmhg": [15.0, 19.0],
+    "isl_lymphedema_stages": {
+      "stage_0": "Latent/subclinical impaired transport, volume excess < 5%",
+      "stage_1": "Spontaneously reversible pitting edema, volume excess 5-20%",
+      "stage_2": "Spontaneously irreversible fibrotic tissue, volume excess 20-40%",
+      "stage_3": "Lymphostatic elephantiasis with dermal sclerosis, volume excess > 40%"
+    }
+  }
+}

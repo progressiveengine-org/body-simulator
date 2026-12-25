@@ -4678,8 +4678,9 @@ struct BoneCortexHash {
 
   static bool is_bone_cortex_part(const std::string& n) noexcept {
     if (n.rfind("Muscles_", 0) == 0 || n.rfind("Ligaments_", 0) == 0 ||
-        n.rfind("Nerves_", 0) == 0 || n.rfind("DriveSim_", 0) == 0 ||
-        n.rfind("Surgery_", 0) == 0) {
+        n.rfind("Nerves_", 0) == 0 || n.rfind("Vascular_", 0) == 0 ||
+        n.rfind("Lymph_", 0) == 0 || n.rfind("Organ_", 0) == 0 ||
+        n.rfind("DriveSim_", 0) == 0 || n.rfind("Surgery_", 0) == 0) {
       return false;
     }
     if (n.find("Cartilage") != std::string::npos && n != "HyalineCostalCartilages20") return false;

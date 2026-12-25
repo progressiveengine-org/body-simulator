@@ -269,7 +269,8 @@ void assign_skeleton_joint_ids(ProceduralSkeleton& skel, const SkeletonRig& rig)
     const size_t nv = p.positions.size() / 3u;
     // Preserve exact per-vertex joint IDs already baked on Phase 3.1/3.3/3.4/3.5 soft-tissue & neural meshes!
     if ((starts_with(p.name, "Ligaments_") || starts_with(p.name, "Muscles_") ||
-         starts_with(p.name, "Body_") || starts_with(p.name, "Nerves_")) &&
+         starts_with(p.name, "Body_") || starts_with(p.name, "Nerves_") ||
+         starts_with(p.name, "Vascular_") || starts_with(p.name, "Lymph_")) &&
         p.vertex_joint_id.size() == nv) {
       continue;
     }

@@ -58,6 +58,7 @@ bool is_rigid_cortical_bone(const ProceduralBoneMesh& pt) {
   if (pt.name.rfind("Organ_", 0) == 0 || pt.name.rfind("Vascular_", 0) == 0 ||
       pt.name.rfind("Muscles_", 0) == 0 || pt.name.rfind("Body_", 0) == 0 ||
       pt.name.rfind("Ligaments_", 0) == 0 || pt.name.rfind("Nerves_", 0) == 0 ||
+      pt.name.rfind("Lymph_", 0) == 0 ||
       pt.name.rfind("DriveSim_", 0) == 0 || pt.name.rfind("Surgery_", 0) == 0) {
     return false;
   }

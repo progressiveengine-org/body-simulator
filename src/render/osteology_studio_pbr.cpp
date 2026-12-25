@@ -427,11 +427,30 @@ void main() {
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
   if (vMat > 158.5) {
-    // Phase 4.6 CNS (159..166), Cutaway Histology (167..169), Wave 7 Endocrine/Repro (170..174, 177..180) & Wave 8 Lymphatic (175..176)!
+    // Phase 4.6 CNS (159..166), Cutaway Histology (167..169), Wave 7 Endocrine/Repro (170..174, 177..180),
+    // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183) & Phase 5B Autonomic Ganglia (181)!
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 180.5) {
+    if (vMat > 182.5) {
+      // 183 ChyleLacteal (~+12 HU): luminous opalescent milky-ivory-celadon Cisterna Chyli & mesenteric lacteals
+      float bead = 0.5 + 0.5 * sin(vRestPos.y * 360.0 + nCnsMac * 3.5);
+      float milk = smoothstep(0.16, 0.86, bead * 0.48 + nCnsMid * 0.52);
+      baseCol = mix(vec3(0.66, 0.84, 0.72), vec3(0.92, 0.96, 0.86), milk);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.024 * uRelief, (nCnsFin - 0.5) * 0.020 * uRelief, 0.0));
+      rough = mix(0.18, 0.09, milk); sss = 0.84; coat = 0.80; coatRough = 0.065; f0Scalar = 0.048;
+      epimysSheen = 0.28; epimysCol = vec3(0.94, 1.00, 0.94);
+      sssTint = vec3(0.76, 0.98, 0.78);
+    } else if (vMat > 181.5) {
+      // 182 LymphoidMalt (~+36 HU): crypt-textured warm rose-coral Waldeyer tonsils & Peyer/appendiceal MALT
+      float crypt = smoothstep(0.18, 0.84, nCnsMac * 0.36 + nCnsMid * 0.42 + nCnsFin * 0.22);
+      float foll  = smoothstep(0.28, 0.78, noise3(vRestPos * 760.0));
+      baseCol = mix(vec3(0.58, 0.24, 0.30), vec3(0.84, 0.46, 0.48), crypt * 0.65 + foll * 0.35);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.060 * uRelief, (foll - 0.5) * 0.052 * uRelief, (nCnsFin - 0.5) * 0.032 * uRelief));
+      rough = mix(0.28, 0.16, crypt); sss = 0.74; coat = 0.64; coatRough = 0.095; f0Scalar = 0.047;
+      epimysSheen = 0.22; epimysCol = vec3(1.00, 0.82, 0.84);
+      sssTint = vec3(0.98, 0.34, 0.38);
+    } else if (vMat > 180.5) {
       // 181 AutonomicGanglion (~35 HU): rich warm amber-copper sympathetic, prevertebral & dorsal root ganglion capsule
       float gang = smoothstep(0.18, 0.84, nCnsMac * 0.45 + nCnsMid * 0.40 + nCnsFin * 0.15);
       baseCol = mix(vec3(0.56, 0.25, 0.06), vec3(0.86, 0.50, 0.12), gang);
@@ -1972,7 +1991,11 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway & Wave 7 Endocrine/Repro radiographic attenuation
-    if (vMat > 176.5) {
+    if (vMat > 182.5) {
+      muBulk = 0.085; muCort = 0.080; wallM = 0.0007;  // ChyleLacteal Cisterna Chyli & lacteals (+12 HU)
+    } else if (vMat > 181.5) {
+      muBulk = 0.15; muCort = 0.14; wallM = 0.0010;    // LymphoidMalt Waldeyer tonsils & Peyer GALT (+36 HU)
+    } else if (vMat > 176.5) {
       muBulk = 0.16; muCort = 0.15; wallM = 0.0010;    // Sub-mm reproductive JZ / stroma / follicles / peritoneal folds (+12..+44 HU)
     } else if (vMat > 174.5) {
       muBulk = 0.10; muCort = 0.095; wallM = 0.0008;  // Lymphatic vessels (+15 HU) & nodes (+32 HU)
@@ -2510,6 +2533,10 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"reproductive_peritoneal_fold", {0.90f, 0.80f, 0.77f}, {0.98f, 0.64f, 0.58f}, 0.31f, 1.40f, fresnel_f0_from_ior(1.40f), 0.38f, 0.16f, 0.78f, 28.0f};
     case K::AutonomicGanglion:
       return {"autonomic_ganglion", {0.74f, 0.40f, 0.10f}, {1.00f, 0.56f, 0.14f}, 0.20f, 1.42f, fresnel_f0_from_ior(1.42f), 0.66f, 0.095f, 0.62f, 35.0f};
+    case K::LymphoidMalt:
+      return {"lymphoid_malt", {0.72f, 0.35f, 0.39f}, {0.98f, 0.34f, 0.38f}, 0.22f, 1.41f, fresnel_f0_from_ior(1.41f), 0.64f, 0.095f, 0.74f, 36.0f};
+    case K::ChyleLacteal:
+      return {"chyle_lacteal", {0.80f, 0.90f, 0.79f}, {0.76f, 0.98f, 0.78f}, 0.13f, 1.38f, fresnel_f0_from_ior(1.38f), 0.80f, 0.065f, 0.84f, 12.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }
