@@ -859,7 +859,7 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
          {arch_rise,                                                  td_r * 1.08f, j_cv, j_th, 0.70f},
          {arch_peak,                                                  td_r * 1.12f, j_cv, j_th, 0.82f},
          {va_left,                                                    td_r * 1.20f, j_cv, j_th, 0.75f}},
-        54, 9, td_mat, 0.19f, 0.016f, bh_ptr, true, res.bone_clearance_pushes);
+        86, 9, td_mat, 0.24f, 0.018f, bh_ptr, true, res.bone_clearance_pushes);
     ++res.collecting_vessels_built;
 
     // 1C. Right Lymphatic Duct (~15 mm beaded conduit draining Right Jugular + Subclavian + Bronchomediastinal -> Right Pirogoff!)
@@ -867,7 +867,7 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
         {{rd_root,                                                           td_r * 0.84f, j_th, j_cv, 0.60f},
          {lerp3(rd_root, va_right, 0.50f) + V3{-0.002f * h_sc, 0.003f * h_sc, 0.0f}, td_r * 0.90f, j_cv, j_th, 0.65f},
          {va_right,                                                          td_r * 0.98f, j_cv, j_th, 0.75f}},
-        12, 8, BoneMaterialKind::LymphaticVessel, 0.16f, 0.007f, bh_ptr, true, res.bone_clearance_pushes);
+        18, 8, BoneMaterialKind::LymphaticVessel, 0.22f, 0.007f, bh_ptr, true, res.bone_clearance_pushes);
     ++res.collecting_vessels_built;
 
     // 1D. Left & Right Lumbar Trunks feeding Cisterna Chyli inferiorly + Terminal Thoracic-Duct Valve Ampulla Node
@@ -932,11 +932,12 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
     }
 
     // 2B. Midline Anterior Compartment (Robbins Level IA Submental & Level VI Delphian/Pretracheal)
+    // Curves gently along the left paratracheal groove into Left Pirogoff (no sharp triangular hairpin!)
     {
-      const V3 subment = hug_surface("Jaw", jaw_c, jaw_c + V3{0.0f, -0.028f * h_sc, 0.028f * h_sc}, 0.0055f);
-      const V3 delph   = p_c4 + V3{0.0f, -0.006f * h_sc, 0.036f * h_sc};
-      const V3 pretr1  = p_c6 + V3{0.0f, -0.002f * h_sc, 0.036f * h_sc};
-      const V3 pretr2  = p_c7 + V3{0.0f, -0.008f * h_sc, 0.034f * h_sc};
+      const V3 subment = hug_surface("Jaw", jaw_c, jaw_c + V3{0.0f, -0.026f * h_sc, 0.026f * h_sc}, 0.0042f);
+      const V3 delph   = p_c4 + V3{+0.003f * h_sc, -0.006f * h_sc, 0.030f * h_sc};
+      const V3 pretr1  = p_c6 + V3{+0.010f * h_sc, -0.004f * h_sc, 0.026f * h_sc};
+      const V3 pretr2  = lerp3(pretr1, va_left, 0.52f) + V3{+0.002f * h_sc, -0.002f * h_sc, 0.004f * h_sc};
       emit_node_chain(acc_hn, {subment, delph, pretr1, pretr2},
                       {0.0f, 0.0f, -1.0f}, 0.0050f, 0.0035f, 0.0028f,
                       td_r * 0.56f, j_cv, j_th, 0.82f, va_left);
@@ -948,20 +949,20 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
       const V3 va = (si == 0) ? va_left : va_right;
 
       // Pericranial collar (Occipital, Mastoid/Retroauricular, Parotid Preauricular, Submandibular IB)
-      const V3 occ_n  = hug_surface("Head", head_c, head_c + V3{s * 0.034f * h_sc, -0.054f * h_sc, -0.088f * h_sc}, 0.0050f);
-      const V3 mast_n = hug_surface("Head", head_c, head_c + V3{s * 0.068f * h_sc, -0.044f * h_sc, -0.022f * h_sc}, 0.0050f);
-      const V3 par_n1 = hug_surface("Head", head_c, head_c + V3{s * 0.072f * h_sc, -0.034f * h_sc,  0.016f * h_sc}, 0.0050f);
-      const V3 par_n2 = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.064f * h_sc,  0.010f * h_sc,  0.004f * h_sc}, 0.0055f);
-      const V3 submd1 = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.032f * h_sc, -0.024f * h_sc,  0.020f * h_sc}, 0.0055f);
-      const V3 submd2 = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.046f * h_sc, -0.020f * h_sc,  0.002f * h_sc}, 0.0055f);
+      const V3 occ_n  = hug_surface("Head", head_c, head_c + V3{s * 0.032f * h_sc, -0.052f * h_sc, -0.084f * h_sc}, 0.0042f);
+      const V3 mast_n = hug_surface("Head", head_c, head_c + V3{s * 0.064f * h_sc, -0.044f * h_sc, -0.022f * h_sc}, 0.0042f);
+      const V3 par_n1 = hug_surface("Head", head_c, head_c + V3{s * 0.068f * h_sc, -0.034f * h_sc,  0.016f * h_sc}, 0.0042f);
+      const V3 par_n2 = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.058f * h_sc,  0.010f * h_sc,  0.004f * h_sc}, 0.0045f);
+      const V3 submd1 = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.028f * h_sc, -0.022f * h_sc,  0.018f * h_sc}, 0.0045f);
+      const V3 submd2 = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.042f * h_sc, -0.018f * h_sc,  0.002f * h_sc}, 0.0045f);
 
       // Robbins Levels II (Jugulodigastric), III (Jugulo-omohyoid), IV (Lower Internal Jugular) -> Jugular Trunk -> Pirogoff!
-      const V3 lvl2a{s * 0.044f * h_sc, p_c2.y - 0.004f * h_sc, p_c2.z + 0.018f * h_sc};  // Jugulodigastric (Kuttner)
-      const V3 lvl2b{s * 0.042f * h_sc, p_c2.y - 0.024f * h_sc, p_c2.z + 0.017f * h_sc};
-      const V3 lvl3a{s * 0.040f * h_sc, p_c4.y + 0.002f * h_sc, p_c4.z + 0.018f * h_sc};
-      const V3 lvl3b{s * 0.038f * h_sc, p_c4.y - 0.018f * h_sc, p_c4.z + 0.018f * h_sc};  // Jugulo-omohyoid
-      const V3 lvl4a{s * 0.036f * h_sc, p_c6.y + 0.004f * h_sc, p_c6.z + 0.020f * h_sc};
-      const V3 lvl4b = va + V3{s * 0.008f * h_sc, 0.018f * h_sc, 0.001f * h_sc};
+      const V3 lvl2a{s * 0.042f * h_sc, p_c2.y - 0.004f * h_sc, p_c2.z + 0.016f * h_sc};  // Jugulodigastric (Kuttner)
+      const V3 lvl2b{s * 0.040f * h_sc, p_c2.y - 0.024f * h_sc, p_c2.z + 0.015f * h_sc};
+      const V3 lvl3a{s * 0.038f * h_sc, p_c4.y + 0.002f * h_sc, p_c4.z + 0.016f * h_sc};
+      const V3 lvl3b{s * 0.036f * h_sc, p_c4.y - 0.018f * h_sc, p_c4.z + 0.016f * h_sc};  // Jugulo-omohyoid
+      const V3 lvl4a{s * 0.034f * h_sc, p_c6.y + 0.004f * h_sc, p_c6.z + 0.018f * h_sc};
+      const V3 lvl4b = va + V3{s * 0.007f * h_sc, 0.018f * h_sc, 0.000f};
 
       emit_node_chain(acc_hn, {lvl2a, lvl2b, lvl3a, lvl3b, lvl4a, lvl4b},
                       V3{-s, 0.0f, -0.35f}, 0.0066f, 0.0042f, 0.0033f,
@@ -973,12 +974,11 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
       emit_node_chain(acc_hn, {par_n1, par_n2}, V3{-s, 0.0f, -0.3f}, 0.0056f, 0.0038f, 0.0029f,
                       td_r * 0.54f, j_cr, j_cv, 0.65f, lvl2a);
 
-      // Robbins Level VA/VB Posterior Triangle (Spinal Accessory) + Transverse Cervical Supraclavicular Chain
-      // Left side (si == 0) features classic Virchow / Troisier sentinel node directly above left clavicle!
-      const V3 va_n1{s * 0.056f * h_sc, p_c2.y - 0.016f * h_sc, p_c2.z - 0.014f * h_sc};
-      const V3 va_n2{s * 0.060f * h_sc, p_c4.y - 0.008f * h_sc, p_c4.z - 0.012f * h_sc};
-      const V3 vb_n1{s * 0.062f * h_sc, p_c6.y - 0.002f * h_sc, p_c6.z - 0.004f * h_sc};
-      const V3 supraclav_n = va + V3{s * 0.024f * h_sc, 0.014f * h_sc, -0.002f * h_sc};  // Left = Virchow's Node!
+      // Robbins Level VA/VB Posterior Triangle (tucked tightly along cervical transverse processes -> Supraclavicular!)
+      const V3 va_n1{s * 0.048f * h_sc, p_c2.y - 0.016f * h_sc, p_c2.z - 0.012f * h_sc};
+      const V3 va_n2{s * 0.050f * h_sc, p_c4.y - 0.008f * h_sc, p_c4.z - 0.010f * h_sc};
+      const V3 vb_n1{s * 0.050f * h_sc, p_c6.y - 0.002f * h_sc, p_c6.z - 0.004f * h_sc};
+      const V3 supraclav_n = va + V3{s * 0.022f * h_sc, 0.014f * h_sc, -0.002f * h_sc};  // Left = Virchow's Node!
       emit_node_chain(acc_hn, {occ_n, mast_n, va_n1, va_n2, vb_n1},
                       V3{-s, 0.0f, 0.2f}, 0.0054f, 0.0037f, 0.0029f,
                       td_r * 0.55f, j_cv, j_th, 0.78f, supraclav_n);
@@ -993,45 +993,48 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
           {{supraclav_n, td_r * 0.64f, j_cv, j_th, 0.68f},
            {va + V3{s * 0.006f * h_sc, 0.006f * h_sc, -0.002f * h_sc}, td_r * 0.72f, j_cv, j_th, 0.74f},
            {va, td_r * 0.78f, j_cv, j_th, 0.75f}},
-          10, 7, BoneMaterialKind::LymphaticVessel, 0.15f, 0.010f, bh_ptr, true, res.bone_clearance_pushes);
+          12, 7, BoneMaterialKind::LymphaticVessel, 0.20f, 0.010f, bh_ptr, true, res.bone_clearance_pushes);
       ++res.collecting_vessels_built;
 
-      // Bone-hugging Scalp & Facial Superficial Collectors (Frontal/Temporal -> Parotid; Facial -> Submandibular; Occipital -> Occipital)
-      const V3 fr_top = hug_surface("Head", head_c, head_c + V3{s * 0.022f * h_sc, 0.088f * h_sc, 0.056f * h_sc}, 0.0040f);
-      const V3 fr_mid = hug_surface("Head", head_c, head_c + V3{s * 0.058f * h_sc, 0.044f * h_sc, 0.052f * h_sc}, 0.0040f);
-      const V3 fr_zyg = hug_surface("Head", head_c, head_c + V3{s * 0.072f * h_sc, -0.002f * h_sc, 0.032f * h_sc}, 0.0042f);
+      // Dense Bone-Hugging Scalp & Facial Superficial Collectors (tightly contouring Head & Jaw!)
+      const V3 fr_top = hug_surface("Head", head_c, head_c + V3{s * 0.022f * h_sc, 0.088f * h_sc, 0.056f * h_sc}, 0.0034f);
+      const V3 fr_mid = hug_surface("Head", head_c, head_c + V3{s * 0.056f * h_sc, 0.044f * h_sc, 0.050f * h_sc}, 0.0034f);
+      const V3 fr_zyg = hug_surface("Head", head_c, head_c + V3{s * 0.070f * h_sc, -0.004f * h_sc, 0.030f * h_sc}, 0.0036f);
       acc_hn.append_beaded_vessel(
           {{fr_top, 0.00068f * r_sc, j_cr, j_cr, 1.0f},
            {fr_mid, 0.00074f * r_sc, j_cr, j_cr, 1.0f},
            {fr_zyg, 0.00080f * r_sc, j_cr, j_cr, 1.0f},
            {par_n1, 0.00086f * r_sc, j_cr, j_cv, 0.85f}},
-          16, 6, BoneMaterialKind::LymphaticVessel, 0.14f, 0.011f, bh_ptr, true, res.bone_clearance_pushes);
+          22, 6, BoneMaterialKind::LymphaticVessel, 0.19f, 0.011f, bh_ptr, true, res.bone_clearance_pushes);
 
-      const V3 par_vtx = hug_surface("Head", head_c, head_c + V3{s * 0.024f * h_sc, 0.095f * h_sc, -0.018f * h_sc}, 0.0040f);
-      const V3 par_lat = hug_surface("Head", head_c, head_c + V3{s * 0.068f * h_sc, 0.035f * h_sc, -0.036f * h_sc}, 0.0040f);
+      const V3 par_vtx = hug_surface("Head", head_c, head_c + V3{s * 0.024f * h_sc, 0.095f * h_sc, -0.018f * h_sc}, 0.0034f);
+      const V3 par_lat = hug_surface("Head", head_c, head_c + V3{s * 0.066f * h_sc, 0.035f * h_sc, -0.034f * h_sc}, 0.0034f);
       acc_hn.append_beaded_vessel(
           {{par_vtx, 0.00068f * r_sc, j_cr, j_cr, 1.0f},
            {par_lat, 0.00076f * r_sc, j_cr, j_cr, 1.0f},
            {mast_n,  0.00084f * r_sc, j_cr, j_cv, 0.85f}},
-          14, 6, BoneMaterialKind::LymphaticVessel, 0.14f, 0.011f, bh_ptr, true, res.bone_clearance_pushes);
+          20, 6, BoneMaterialKind::LymphaticVessel, 0.19f, 0.011f, bh_ptr, true, res.bone_clearance_pushes);
 
-      const V3 occ_top = hug_surface("Head", head_c, head_c + V3{s * 0.018f * h_sc, 0.050f * h_sc, -0.088f * h_sc}, 0.0040f);
-      const V3 occ_mid = hug_surface("Head", head_c, head_c + V3{s * 0.032f * h_sc, -0.006f * h_sc, -0.098f * h_sc}, 0.0040f);
+      const V3 occ_top = hug_surface("Head", head_c, head_c + V3{s * 0.018f * h_sc, 0.050f * h_sc, -0.086f * h_sc}, 0.0034f);
+      const V3 occ_mid = hug_surface("Head", head_c, head_c + V3{s * 0.030f * h_sc, -0.006f * h_sc, -0.094f * h_sc}, 0.0034f);
       acc_hn.append_beaded_vessel(
           {{occ_top, 0.00068f * r_sc, j_cr, j_cr, 1.0f},
            {occ_mid, 0.00076f * r_sc, j_cr, j_cr, 1.0f},
            {occ_n,   0.00084f * r_sc, j_cr, j_cv, 0.80f}},
-          12, 6, BoneMaterialKind::LymphaticVessel, 0.14f, 0.011f, bh_ptr, true, res.bone_clearance_pushes);
+          18, 6, BoneMaterialKind::LymphaticVessel, 0.19f, 0.011f, bh_ptr, true, res.bone_clearance_pushes);
 
-      const V3 fac_nas = hug_surface("Head", head_c, head_c + V3{s * 0.018f * h_sc, -0.016f * h_sc, 0.082f * h_sc}, 0.0040f);
-      const V3 fac_chk = hug_surface("Head", head_c, head_c + V3{s * 0.044f * h_sc, -0.042f * h_sc, 0.068f * h_sc}, 0.0044f);
-      const V3 fac_lip = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.036f * h_sc,  0.004f * h_sc, 0.042f * h_sc}, 0.0044f);
+      // Facial collector hugging actual maxilla/malar/mandible contour smoothly into Submandibular IB!
+      const V3 fac_nas = hug_surface("Head", head_c, head_c + V3{s * 0.014f * h_sc, -0.018f * h_sc, 0.068f * h_sc}, 0.0034f);
+      const V3 fac_max = hug_surface("Head", head_c, head_c + V3{s * 0.032f * h_sc, -0.038f * h_sc, 0.058f * h_sc}, 0.0036f);
+      const V3 fac_jaw = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.036f * h_sc,  0.004f * h_sc, 0.022f * h_sc}, 0.0038f);
+      const V3 fac_inf = hug_surface("Jaw",  jaw_c,  jaw_c  + V3{s * 0.032f * h_sc, -0.014f * h_sc, 0.016f * h_sc}, 0.0040f);
       acc_hn.append_beaded_vessel(
           {{fac_nas, 0.00066f * r_sc, j_cr, j_cr, 1.0f},
-           {fac_chk, 0.00076f * r_sc, j_cr, j_md, 0.70f},
-           {fac_lip, 0.00082f * r_sc, j_md, j_cv, 0.65f},
+           {fac_max, 0.00074f * r_sc, j_cr, j_md, 0.75f},
+           {fac_jaw, 0.00080f * r_sc, j_md, j_md, 1.0f},
+           {fac_inf, 0.00084f * r_sc, j_md, j_cv, 0.65f},
            {submd1,  0.00088f * r_sc, j_md, j_cv, 0.60f}},
-          14, 6, BoneMaterialKind::LymphaticVessel, 0.14f, 0.010f, bh_ptr, true, res.bone_clearance_pushes);
+          20, 6, BoneMaterialKind::LymphaticVessel, 0.19f, 0.010f, bh_ptr, true, res.bone_clearance_pushes);
       res.collecting_vessels_built += 4u;
     }
   }
@@ -1108,24 +1111,38 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
                       0.0052f, 0.0036f, 0.0028f, td_r * 0.56f, j_th, j_th, 1.0f, drain);
     }
 
-    // 3D. Posterior Intercostal Nodes (Ribs 4, 6, 8, 10 heads) draining medially into Thoracic Duct
+    // 3D. Posterior Intercostal Nodes (Ribs 4, 6, 8, 10) curving naturally along inner posterior rib arches -> Thoracic Duct!
     const std::array<const char*, 4> ic_t{"T4", "T6", "T8", "T10"};
+    const std::array<int, 4> ic_r{4, 6, 8, 10};
     for (int si = 0; si < 2; ++si) {
       const float s = (si == 0) ? 1.0f : -1.0f;
+      const char* suf = (si == 0) ? "_L" : "_R";
       for (size_t k = 0; k < ic_t.size(); ++k) {
         const V3 tv = vert_ant(ic_t[k], lerp3(p_t2, p_t12, 0.25f + 0.20f * static_cast<float>(k)));
-        const V3 ic_n = tv + V3{s * 0.032f * h_sc, 0.0f, -0.008f * h_sc};
-        const V3 td_hit = tv + V3{(k == 0u ? +0.006f : -0.006f) * h_sc, 0.006f * h_sc, 0.005f * h_sc};
-        acc_med.append_lymph_node(ic_n, {s, 0.0f, 0.0f}, {-s, 0.0f, 0.5f},
+        const std::string rib_nm = "Rib" + std::to_string(ic_r[k]) + suf;
+        const V3 ic_n = tv + V3{s * 0.028f * h_sc, -0.002f * h_sc, -0.005f * h_sc};
+        const V3 td_hit = tv + V3{(k == 0u ? +0.006f : -0.006f) * h_sc, 0.010f * h_sc, 0.005f * h_sc};
+        // Follow curved inner costal groove of the actual posterior rib instead of a straight horizontal pin!
+        V3 rib_post = tv + V3{s * 0.062f * h_sc, -0.014f * h_sc, -0.014f * h_sc};
+        V3 rib_lat  = tv + V3{s * 0.092f * h_sc, -0.028f * h_sc,  0.012f * h_sc};
+        V3 sn{};
+        if (snap_to_part_vertex(skel, pm, rib_nm, rib_post, 0.040f * h_sc, sn)) {
+          rib_post = sn + V3{-s * 0.004f * h_sc, -0.004f * h_sc, 0.006f * h_sc};
+        }
+        if (snap_to_part_vertex(skel, pm, rib_nm, rib_lat, 0.045f * h_sc, sn)) {
+          rib_lat = sn + V3{-s * 0.006f * h_sc, -0.005f * h_sc, 0.004f * h_sc};
+        }
+        acc_med.append_lymph_node(ic_n, {s, 0.25f, 0.1f}, {-s, 0.0f, 0.5f},
                                   0.0046f * n_sc, 0.0032f * n_sc, 0.0026f * n_sc,
                                   j_th, j_th, 1.0f, BoneMaterialKind::LymphNode,
                                   bh_ptr, true, res.bone_clearance_pushes);
         ++res.lymph_nodes_built;
         acc_med.append_beaded_vessel(
-            {{ic_n + V3{s * 0.030f * h_sc, -0.005f * h_sc, 0.010f * h_sc}, 0.00068f * r_sc, j_th, j_th, 1.0f},
-             {ic_n,   0.00078f * r_sc, j_th, j_th, 1.0f},
-             {td_hit, 0.00086f * r_sc, j_th, j_th, 1.0f}},
-            10, 6, BoneMaterialKind::LymphaticVessel, 0.14f, 0.010f, bh_ptr, true, res.bone_clearance_pushes);
+            {{rib_lat,  0.00062f * r_sc, j_th, j_th, 1.0f},
+             {rib_post, 0.00070f * r_sc, j_th, j_th, 1.0f},
+             {ic_n,     0.00078f * r_sc, j_th, j_th, 1.0f},
+             {td_hit,   0.00086f * r_sc, j_th, j_th, 1.0f}},
+            18, 6, BoneMaterialKind::LymphaticVessel, 0.20f, 0.012f, bh_ptr, true, res.bone_clearance_pushes);
         ++res.collecting_vessels_built;
       }
     }
@@ -1137,10 +1154,10 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
   //          Gonadal direct drainage!) & Common/External/Internal Iliac + Obturator + Presacral
   // ================================================================================================
   if (do_abd) {
-    // 4A. Celiac Trunk Cluster + Hepatic Hilar (Porta Hepatis, -X) & Splenic Hilar (+X) Bridges!
-    const V3 celiac_c = p_t12 + V3{0.0f, -0.012f * h_sc, 0.026f * h_sc};
-    V3 liver_hil = p_t12 + V3{-0.048f * h_sc, -0.014f * h_sc, 0.040f * h_sc};
-    V3 spleen_hil = p_t12 + V3{+0.088f * h_sc, -0.010f * h_sc, 0.004f * h_sc};
+    // 4A. Celiac Trunk Cluster + Curved Hepatic Hilar (Porta Hepatis, -X) & Splenic Hilar (+X) Arches!
+    const V3 celiac_c = p_t12 + V3{0.0f, -0.016f * h_sc, 0.028f * h_sc};
+    V3 liver_hil = p_t12 + V3{-0.048f * h_sc, 0.004f * h_sc, 0.040f * h_sc};
+    V3 spleen_hil = p_t12 + V3{+0.082f * h_sc, 0.006f * h_sc, 0.004f * h_sc};
     {
       V3 sn{};
       if (snap_to_part_vertex(skel, pm, "Organ_Liver", liver_hil, 0.055f * h_sc, sn)) {
@@ -1152,53 +1169,59 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
         res.bridged_live_spleen_liver = true;
       }
     }
+    const V3 hep_mid = lerp3(liver_hil, celiac_c, 0.50f) + V3{0.0f, -0.010f * h_sc, 0.010f * h_sc};
+    const V3 spl_mid = lerp3(spleen_hil, celiac_c, 0.48f) + V3{0.0f, -0.012f * h_sc, 0.014f * h_sc};
     emit_node_chain(acc_abd,
-                    {liver_hil, lerp3(liver_hil, celiac_c, 0.50f), celiac_c},
+                    {liver_hil, hep_mid, celiac_c},
                     {0.0f, 0.0f, -1.0f}, 0.0066f, 0.0044f, 0.0035f,
                     td_r * 0.72f, j_lu, j_th, 0.65f, cis_top);
     emit_node_chain(acc_abd,
-                    {spleen_hil, lerp3(spleen_hil, celiac_c, 0.45f) + V3{0.0f, -0.004f * h_sc, 0.010f * h_sc},
-                     lerp3(spleen_hil, celiac_c, 0.82f)},
+                    {spleen_hil, spl_mid, lerp3(spl_mid, celiac_c, 0.62f)},
                     {0.0f, 0.0f, -1.0f}, 0.0064f, 0.0043f, 0.0034f,
                     td_r * 0.68f, j_lu, j_th, 0.65f, celiac_c);
 
-    // 4B. Superior Mesenteric (SMA) 3-Tier Lacteal Arcade + Milky Intestinal Chyle Trunk -> Cisterna Chyli!
+    // 4B. Superior Mesenteric (SMA) 3-Tier Lacteal Arcade + Interconnected Marginal Arcade Web -> Cisterna Chyli!
     const BoneMaterialKind lact_mat = opt.include_chyle_lacteals
                                           ? BoneMaterialKind::ChyleLacteal
                                           : BoneMaterialKind::LymphaticVessel;
     const V3 sma_root = p_l1 + V3{0.002f * h_sc, -0.006f * h_sc, 0.028f * h_sc};
     {
-      // Central SMA nodes -> Intestinal Chyle Trunk -> Cisterna Chyli mid
       const V3 sma_c1 = sma_root + V3{+0.008f * h_sc, -0.016f * h_sc, 0.010f * h_sc};
       const V3 sma_c2 = sma_root + V3{-0.008f * h_sc, -0.012f * h_sc, 0.008f * h_sc};
       emit_node_chain(acc_abd, {sma_c1, sma_c2, sma_root}, {0.0f, 0.0f, -1.0f},
                       0.0068f, 0.0046f, 0.0036f, td_r * 0.88f, j_lu, j_th, 0.80f, cis_mid, lact_mat);
 
-      // 6 Fanning Mesenteric Lacteal Rays (Jejunal + Ileal + Ileocecal/Appendiceal right-lower-quadrant)
       struct RaySpec { float dx; float dy; float dz; bool has_peyer; };
       const std::array<RaySpec, 6> rays = {{
-          {+0.068f, -0.024f, 0.056f, false},  // Proximal jejunal (left upper)
-          {+0.062f, -0.058f, 0.064f, false},  // Mid jejunal
-          {+0.036f, -0.088f, 0.066f, true},   // Distal jejunal/ileal Peyer
-          {+0.004f, -0.098f, 0.064f, true},   // Mid ileal Peyer
-          {-0.038f, -0.092f, 0.060f, true},   // Terminal ileal Peyer
-          {-0.068f, -0.072f, 0.048f, true},   // Ileocecal & Appendiceal GALT (Right Iliac Fossa, -X!)
+          {+0.064f, -0.026f, 0.054f, false},  // Proximal jejunal (left upper)
+          {+0.056f, -0.058f, 0.062f, false},  // Mid jejunal
+          {+0.032f, -0.084f, 0.064f, true},   // Distal jejunal/ileal Peyer
+          {+0.004f, -0.092f, 0.062f, true},   // Mid ileal Peyer
+          {-0.034f, -0.086f, 0.058f, true},   // Terminal ileal Peyer
+          {-0.062f, -0.068f, 0.048f, true},   // Ileocecal & Appendiceal GALT (Right Iliac Fossa, -X!)
       }};
+      std::vector<CtrlPt> marginal_arcade;
+      std::vector<CtrlPt> inter_arcade;
       for (const auto& ry : rays) {
         const V3 juxta = sma_root + V3{ry.dx * h_sc, ry.dy * h_sc, ry.dz * h_sc};
         const V3 inter = lerp3(juxta, sma_root, 0.48f) + V3{0.0f, 0.0f, 0.006f * h_sc};
+        marginal_arcade.push_back({juxta, td_r * 0.48f, j_lu, j_pe, 0.72f});
+        inter_arcade.push_back({inter, td_r * 0.54f, j_lu, j_pe, 0.78f});
         emit_node_chain(acc_abd, {juxta, inter}, {0.0f, 0.0f, -1.0f},
                         0.0052f, 0.0036f, 0.0029f, td_r * 0.62f, j_lu, j_pe, 0.72f, sma_root, lact_mat);
         if (opt.include_waldeyer_malt && ry.has_peyer) {
-          // Elliptical Peyer's Patch / Appendiceal GALT lymphoid plaque along distal ileal wall!
-          const V3 peyer_p = juxta + V3{0.0f, -0.010f * h_sc, 0.007f * h_sc};
+          const V3 peyer_p = juxta + V3{0.0f, -0.006f * h_sc, 0.005f * h_sc};
           acc_abd.append_lymph_node(peyer_p, {0.4f, 0.8f, 0.2f}, {0.0f, 0.0f, -1.0f},
-                                    0.0072f * t_sc, 0.0038f * t_sc, 0.0024f * t_sc,
+                                    0.0068f * t_sc, 0.0036f * t_sc, 0.0024f * t_sc,
                                     j_lu, j_pe, 0.65f, BoneMaterialKind::LymphoidMalt,
                                     bh_ptr, true, res.bone_clearance_pushes, 0.10f);
           ++res.malt_structures_built;
         }
       }
+      // Interconnecting 1st-tier & 2nd-tier marginal lacteal arcades (authentic mesenteric web!)
+      acc_abd.append_beaded_vessel(marginal_arcade, 30, 6, lact_mat, 0.18f, 0.011f, bh_ptr, true, res.bone_clearance_pushes);
+      acc_abd.append_beaded_vessel(inter_arcade,    24, 6, lact_mat, 0.18f, 0.011f, bh_ptr, true, res.bone_clearance_pushes);
+      res.collecting_vessels_built += 2u;
     }
 
     // 4C. Inferior Mesenteric (IMA) & Left Paracolic Chain (Descending/Sigmoid Colon -> Left Para-Aortic!)
@@ -1368,47 +1391,47 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
       emit_node_chain(acc_ul, {epi_n1, epi_n2}, arm_lat,
                       0.0054f, 0.0037f, 0.0029f, td_r * 0.56f, j_arm, j_fore, 0.80f, ax_lat1);
 
-      // Hand axes (live metacarpals 1, 3, 5)
+      // Hand axes (live metacarpals 1, 3, 5) — tightly tracking live Radius & Ulna borders!
       const V3 h_palm = norm3(fore_ant);
       const V3 h_dist = norm3(bb_hm3 ? (bb_hm3->ctr - p_wr) : fore_down);
-      const V3 wr_rad = bb_rad ? V3{bb_rad->ctr.x + s * 0.012f * h_sc, p_wr.y, p_wr.z + 0.008f * h_sc}
-                               : (p_wr + fore_lat * (0.020f * h_sc) + fore_ant * (0.008f * h_sc));
-      const V3 wr_uln = bb_uln ? V3{bb_uln->ctr.x - s * 0.012f * h_sc, p_wr.y, p_wr.z + 0.006f * h_sc}
-                               : (p_wr - fore_lat * (0.020f * h_sc) + fore_ant * (0.006f * h_sc));
-      const V3 wr_mid = lerp3(wr_rad, wr_uln, 0.5f) + h_palm * (0.006f * h_sc);
-      const V3 palm_arch = bb_hm3 ? (bb_hm3->ctr + h_palm * (0.008f * h_sc)) : (wr_mid + h_dist * (0.048f * h_sc));
-      const V3 dors_arch = bb_hm3 ? (bb_hm3->ctr - h_palm * (0.009f * h_sc)) : (wr_mid + h_dist * (0.048f * h_sc) - h_palm * (0.014f * h_sc));
+      const V3 wr_rad = bb_rad ? V3{(si == 0 ? bb_rad->bmax.x : bb_rad->bmin.x) + s * 0.005f * h_sc, p_wr.y, p_wr.z + 0.005f * h_sc}
+                               : (p_wr + fore_lat * (0.014f * h_sc) + fore_ant * (0.005f * h_sc));
+      const V3 wr_uln = bb_uln ? V3{(si == 0 ? bb_uln->bmin.x : bb_uln->bmax.x) - s * 0.005f * h_sc, p_wr.y, p_wr.z + 0.004f * h_sc}
+                               : (p_wr - fore_lat * (0.014f * h_sc) + fore_ant * (0.004f * h_sc));
+      const V3 wr_mid = lerp3(wr_rad, wr_uln, 0.5f) + h_palm * (0.005f * h_sc);
+      const V3 palm_arch = bb_hm3 ? (bb_hm3->ctr + h_palm * (0.007f * h_sc)) : (wr_mid + h_dist * (0.048f * h_sc));
+      const V3 dors_arch = bb_hm3 ? (bb_hm3->ctr - h_palm * (0.008f * h_sc)) : (wr_mid + h_dist * (0.048f * h_sc) - h_palm * (0.014f * h_sc));
 
-      // Suami Medial (Basilic) Superficial Bundle (2 parallel beaded collectors: Ulnar hand -> Epitrochlear -> Axillary)
+      // Suami Medial (Basilic) Superficial Bundle (tightly hugging medial Ulna/Humerus alongside Basilic Vein!)
       for (int bi = 0; bi < 2; ++bi) {
-        const float off = (bi == 0 ? 0.0f : 0.007f) * h_sc;
-        const V3 f_mid = lerp3(wr_uln, p_el, 0.52f) - fore_lat * (0.016f * h_sc) + fore_ant * (0.014f * h_sc + off);
-        const V3 a_mid = lerp3(p_el, p_sh, 0.48f) - arm_lat * (0.024f * h_sc) + arm_ant * (0.014f * h_sc + off);
+        const float off = (bi == 0 ? -0.002f : 0.004f) * h_sc;
+        const V3 f_mid = lerp3(wr_uln, epi_n1, 0.50f) - fore_lat * (0.004f * h_sc) + fore_ant * (0.008f * h_sc + off);
+        const V3 a_mid = lerp3(epi_n1, ax_lat1, 0.50f) - arm_lat * (0.004f * h_sc) + arm_ant * (0.006f * h_sc + off);
         acc_ul.append_beaded_vessel(
-            {{palm_arch - fore_lat * (0.014f * h_sc), 0.00066f * r_sc, j_hand, j_hand, 1.0f},
-             {wr_uln + h_palm * (off * 0.5f),         0.00074f * r_sc, j_hand, j_fore, 0.55f},
+            {{palm_arch - fore_lat * (0.012f * h_sc), 0.00066f * r_sc, j_hand, j_hand, 1.0f},
+             {wr_uln + h_palm * (off * 0.4f),         0.00074f * r_sc, j_hand, j_fore, 0.55f},
              {f_mid,                                  0.00080f * r_sc, j_fore, j_fore, 1.0f},
-             {epi_n1 + arm_ant * (off * 0.6f),        0.00086f * r_sc, j_arm,  j_fore, 0.72f},
+             {epi_n1 + arm_ant * (off * 0.5f),        0.00086f * r_sc, j_arm,  j_fore, 0.72f},
              {a_mid,                                  0.00092f * r_sc, j_arm,  j_arm,  1.0f},
              {ax_lat1,                                0.00102f * r_sc, j_sh,   j_arm,  0.65f}},
-            32, 6, BoneMaterialKind::LymphaticVessel, 0.16f, 0.014f, bh_ptr, true, res.bone_clearance_pushes);
+            44, 6, BoneMaterialKind::LymphaticVessel, 0.21f, 0.015f, bh_ptr, true, res.bone_clearance_pushes);
         ++res.collecting_vessels_built;
       }
 
-      // Suami Lateral (Cephalic) Superficial Bundle (Radial/Thumb hand -> lateral forearm -> Deltopectoral -> Apical!)
+      // Suami Lateral (Cephalic) Superficial Bundle (tightly hugging lateral Radius/Humerus alongside Cephalic Vein!)
       {
-        const V3 f_lat = lerp3(wr_rad, p_el, 0.50f) + fore_lat * (0.018f * h_sc) + fore_ant * (0.012f * h_sc);
-        const V3 el_lat = p_el + arm_lat * (0.022f * h_sc) + arm_ant * (0.016f * h_sc);
-        const V3 a_lat = lerp3(p_el, p_sh, 0.52f) + arm_lat * (0.022f * h_sc) + arm_ant * (0.020f * h_sc);
+        const V3 el_lat = p_el + arm_lat * (0.016f * h_sc) + arm_ant * (0.012f * h_sc);
+        const V3 f_lat  = lerp3(wr_rad, el_lat, 0.50f) + fore_lat * (0.005f * h_sc) + fore_ant * (0.006f * h_sc);
+        const V3 a_lat  = lerp3(el_lat, dp_n1, 0.50f) + arm_lat * (0.006f * h_sc) + arm_ant * (0.010f * h_sc);
         acc_ul.append_beaded_vessel(
-            {{bb_hm1 ? (bb_hm1->ctr - h_palm * (0.008f * h_sc)) : (dors_arch + fore_lat * (0.018f * h_sc)),
+            {{bb_hm1 ? (bb_hm1->ctr - h_palm * (0.007f * h_sc)) : (dors_arch + fore_lat * (0.018f * h_sc)),
               0.00068f * r_sc, j_hand, j_hand, 1.0f},
              {wr_rad, 0.00076f * r_sc, j_hand, j_fore, 0.55f},
              {f_lat,  0.00082f * r_sc, j_fore, j_fore, 1.0f},
              {el_lat, 0.00086f * r_sc, j_fore, j_arm,  0.50f},
              {a_lat,  0.00090f * r_sc, j_arm,  j_arm,  1.0f},
              {dp_n1,  0.00096f * r_sc, j_sh,   j_arm,  0.65f}},
-            32, 6, BoneMaterialKind::LymphaticVessel, 0.16f, 0.014f, bh_ptr, true, res.bone_clearance_pushes);
+            44, 6, BoneMaterialKind::LymphaticVessel, 0.21f, 0.015f, bh_ptr, true, res.bone_clearance_pushes);
         ++res.collecting_vessels_built;
       }
 
@@ -1546,38 +1569,50 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
       const V3 foot_m5 = bb_fm5 ? (bb_fm5->ctr + V3{0.0f, 0.010f * h_sc, 0.008f * h_sc})
                                 : (p_ak + V3{ s * 0.028f * h_sc, -0.056f * h_sc, 0.100f * h_sc});
 
-      // Suami Anteromedial (Great Saphenous) Superficial Bundle (3 parallel beaded collectors:
-      // Medial Foot/Hallux -> Ant to Medial Malleolus -> Medial Calf -> Post-Medial Knee -> Medial Thigh -> Vertical Inguinal!)
+      // Suami Anteromedial (Great Saphenous) Superficial Bundle — tightly hugging medial Tibia/Femur
+      // directly alongside the Great Saphenous Vein (zero midline thigh bow-out!)
+      const float tib_med_x = bb_tib ? (si == 0 ? bb_tib->bmin.x : bb_tib->bmax.x) : (p_ak.x - s * 0.020f * h_sc);
+      const float fem_med_x = bb_fem ? (si == 0 ? bb_fem->bmin.x : bb_fem->bmax.x) : (p_kn.x - s * 0.024f * h_sc);
+      const float kn_med_x  = (si == 0) ? std::max(0.044f * h_sc, std::min(tib_med_x, fem_med_x) - 0.005f * h_sc)
+                                        : std::min(-0.044f * h_sc, std::max(tib_med_x, fem_med_x) + 0.005f * h_sc);
       for (int bi = 0; bi < 3; ++bi) {
-        const float bo = (static_cast<float>(bi) - 1.0f) * 0.009f * h_sc;
-        const V3 calf_m = lerp3(med_mal, p_kn, 0.50f) + V3{-s * 0.036f * h_sc, 0.0f, 0.004f * h_sc + bo};
-        const V3 kn_med = p_kn + V3{-s * 0.044f * h_sc, 0.0f, -0.010f * h_sc + bo * 0.8f};
-        const V3 th_med = lerp3(kn_med, ing_imed, 0.50f) + V3{-s * 0.018f * h_sc, 0.0f, 0.016f * h_sc + bo};
+        const float bo = (static_cast<float>(bi) - 1.0f) * 0.0038f * h_sc;
+        const V3 kn_med{kn_med_x, p_kn.y, p_kn.z - 0.008f * h_sc + bo};
+        const V3 calf_m{lerp3(med_mal, kn_med, 0.50f).x - s * 0.004f * h_sc,
+                        lerp3(med_mal, kn_med, 0.50f).y,
+                        lerp3(med_mal, kn_med, 0.50f).z + 0.004f * h_sc + bo};
+        const V3 th_med{lerp3(kn_med, ing_imed, 0.52f).x - s * 0.003f * h_sc,
+                        lerp3(kn_med, ing_imed, 0.52f).y,
+                        lerp3(kn_med, ing_imed, 0.52f).z + 0.010f * h_sc + bo};
         const V3 start_f = (bi == 0) ? foot_m1 : ((bi == 1) ? foot_m3 : lerp3(foot_m1, foot_m3, 0.5f));
         acc_ll.append_beaded_vessel(
             {{start_f,                               0.00068f * r_sc, j_ft,  j_ft,  1.0f},
-             {med_mal + V3{0.0f, 0.0f, bo * 0.6f},   0.00078f * r_sc, j_ft,  j_leg, 0.55f},
+             {med_mal + V3{0.0f, 0.0f, bo * 0.5f},   0.00078f * r_sc, j_ft,  j_leg, 0.55f},
              {calf_m,                                0.00084f * r_sc, j_leg, j_leg, 1.0f},
              {kn_med,                                0.00090f * r_sc, j_leg, j_thg, 0.50f},
              {th_med,                                0.00096f * r_sc, j_thg, j_thg, 1.0f},
              {ing_imed,                              0.00106f * r_sc, j_thg, j_pe,  0.55f}},
-            40, 6, BoneMaterialKind::LymphaticVessel, 0.16f, 0.018f, bh_ptr, true, res.bone_clearance_pushes);
+            56, 6, BoneMaterialKind::LymphaticVessel, 0.21f, 0.018f, bh_ptr, true, res.bone_clearance_pushes);
         ++res.collecting_vessels_built;
       }
 
-      // Suami Posterolateral (Small Saphenous) Bundle (2 parallel beaded collectors:
-      // Lateral Foot/Heel -> Post to Lateral Malleolus -> Posterior Mid-Calf -> Popliteal Nodes!)
+      // Suami Posterolateral (Small Saphenous) Bundle — hugs posterior calf midline directly alongside
+      // Small Saphenous Vein into Popliteal Fossa (ZERO lateral bow outside Fibula!)
+      const float calf_mid_x = 0.5f * (p_ak.x + p_kn.x);
       for (int bi = 0; bi < 2; ++bi) {
-        const float bo = (bi == 0 ? -0.005f : 0.005f) * h_sc;
-        const V3 calf_p1 = lerp3(lat_mal, pop_n1, 0.35f) + V3{s * 0.010f * h_sc + bo, 0.0f, -0.028f * h_sc};
-        const V3 calf_p2 = lerp3(lat_mal, pop_n1, 0.72f) + V3{bo, 0.0f, -0.026f * h_sc};
+        const float bo = (bi == 0 ? -0.0035f : 0.0035f) * h_sc;
+        const V3 achil_p{lerp3(lat_mal, V3{calf_mid_x, p_ak.y, p_ak.z}, 0.55f).x + bo,
+                         p_ak.y + 0.048f * h_sc, p_ak.z - 0.024f * h_sc};
+        const V3 calf_p1{calf_mid_x + bo, lerp3(p_ak, pop_n1, 0.42f).y, p_ak.z - 0.028f * h_sc};
+        const V3 calf_p2{calf_mid_x + bo, lerp3(p_ak, pop_n1, 0.76f).y, p_kn.z - 0.042f * h_sc};
         acc_ll.append_beaded_vessel(
             {{foot_m5,  0.00066f * r_sc, j_ft,  j_ft,  1.0f},
              {lat_mal,  0.00076f * r_sc, j_ft,  j_leg, 0.55f},
+             {achil_p,  0.00080f * r_sc, j_leg, j_leg, 1.0f},
              {calf_p1,  0.00084f * r_sc, j_leg, j_leg, 1.0f},
              {calf_p2,  0.00090f * r_sc, j_leg, j_leg, 1.0f},
              {pop_n1,   0.00098f * r_sc, j_leg, j_thg, 0.72f}},
-            30, 6, BoneMaterialKind::LymphaticVessel, 0.16f, 0.016f, bh_ptr, true, res.bone_clearance_pushes);
+            40, 6, BoneMaterialKind::LymphaticVessel, 0.21f, 0.016f, bh_ptr, true, res.bone_clearance_pushes);
         ++res.collecting_vessels_built;
       }
 

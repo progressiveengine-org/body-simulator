@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v92)"
+        description: "Artifact prefix tag (e.g. v93)"
         type: string
-        default: "v92"
+        default: "v93"
   push:
     branches: [main]
     paths:
@@ -74,7 +74,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v92' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v93' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
@@ -86,13 +86,13 @@ jobs:
 
           # Sheet 2 — Head/Neck Waldeyer & Virchow, Thoracic Duct + Pirogoff + IASLC, Abdominal Chyle/GALT & Viscera
           ./build/bs_studio_render --target FullSkeleton206 --organs lymph_head_neck --sex female --age 23 --yaw 34 --pitch 8 --cam-y 0.58 --dist 0.68 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_l05_head_neck_waldeyer_virchow.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs lymph_thorax_central --organs-only --sex female --age 23 --yaw 18 --pitch 6 --cam-y 0.28 --dist 0.82 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_l06_thoracic_duct_pirogoff_iaslc.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs lymph_thorax_central --organs-only --sex female --age 23 --yaw 18 --pitch 6 --cam-y 0.28 --dist 1.12 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_l06_thoracic_duct_pirogoff_iaslc.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs lymph_abdomen_pelvis --prandial 0.90 --sex female --age 23 --yaw 18 --pitch 6 --cam-y 0.04 --dist 0.88 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_l07_abdomen_chyle_lacteals_pelvis.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs lymph_viscera --organs-only --prandial 0.85 --sex female --age 23 --yaw 16 --pitch 6 --cam-y 0.20 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_l08_viscera_hilum_lymph_bridges.png"
 
           # Sheet 3 — Lymphatic-Vascular Coupling, Upper Limb Axillary Berg I-III & Lower Limb Inguinal/Popliteal Macros
           ./build/bs_studio_render --target FullSkeleton206 --organs lymph_vascular --sex female --age 23 --yaw 20 --pitch 6 --cam-y 0.34 --dist 0.84 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_l09_pirogoff_vascular_thorax_coupling.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs lymph_upper_limb --sex female --age 23 --yaw 18 --pitch 6 --cam-x 0.22 --cam-y 0.16 --dist 0.88 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_l10_upper_limb_axillary_epitrochlear.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs lymph_upper_limb --sex female --age 23 --yaw 18 --pitch 6 --cam-x 0.20 --cam-y 0.22 --dist 0.96 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_l10_upper_limb_axillary_epitrochlear.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs lymph_lower_limb --sex female --age 23 --yaw 18 --pitch 6 --cam-y -0.26 --dist 1.04 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_l11_lower_limb_inguinal_saphenous_ant.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs lymph_lower_limb --sex female --age 23 --yaw 158 --pitch 8 --cam-y -0.40 --dist 1.08 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_l12_lower_limb_popliteal_small_saph_post.png"
 
