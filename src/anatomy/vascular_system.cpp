@@ -566,7 +566,6 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
   const V3 c3 = ctr_of("C3", {0.0f, 0.525f * h_sc, -0.020f * h_sc});
   const V3 c5 = ctr_of("C5", {0.0f, 0.492f * h_sc, -0.022f * h_sc});
   const V3 c6 = ctr_of("C6", {0.0f, 0.474f * h_sc, -0.024f * h_sc});
-  const V3 c7 = ctr_of("C7", {0.0f, 0.456f * h_sc, -0.028f * h_sc});
   const V3 t1 = vert_ant("T1", {0.0f, 0.435f * h_sc, -0.022f * h_sc});
   const V3 t4 = vert_ant("T4", {0.0f, 0.365f * h_sc, -0.032f * h_sc});
   const V3 t8 = vert_ant("T8", {0.0f, 0.265f * h_sc, -0.036f * h_sc});

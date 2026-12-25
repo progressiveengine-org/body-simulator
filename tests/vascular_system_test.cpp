@@ -29,10 +29,10 @@ int main() {
 
   // 1. Clinical 1D Systemic Hemodynamics, PWV Aging, Orthostatic Hydrostatics & Exercise Redistribution
   BodyGenome f23{};
-  f23.sex = BiologicalSex::Female; f23.age_years = 23.0; f23.height_m = 1.74; f23.mass_kg = 62.0;
+  f23.sex = BiologicalSex::Female; f23.age_years = 23.0; f23.height_m = 1.74;
   BodyGenome f85 = f23; f85.age_years = 85.0;
   BodyGenome m25{};
-  m25.sex = BiologicalSex::Male; m25.age_years = 25.0; m25.height_m = 1.78; m25.mass_kg = 76.0;
+  m25.sex = BiologicalSex::Male; m25.age_years = 25.0; m25.height_m = 1.78;
 
   const auto st_f23 = evaluate_systemic_hemodynamics(f23);
   const auto st_f85 = evaluate_systemic_hemodynamics(f85);

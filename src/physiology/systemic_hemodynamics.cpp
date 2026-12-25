@@ -22,8 +22,11 @@ SystemicVascularState evaluate_systemic_hemodynamics(
   const float age = static_cast<float>(std::clamp(genome.age_years, 18.0, 95.0));
   const float age_u = clampf((age - 23.0f) / 62.0f, 0.0f, 1.0f);  // 0.0 @ 23y -> 1.0 @ 85y
   const float h_m = static_cast<float>(std::clamp(genome.height_m, 1.45, 2.15));
-  const float w_kg = static_cast<float>(std::clamp(genome.mass_kg, 42.0, 150.0));
   const bool is_male = (genome.sex == BiologicalSex::Male);
+  const float smmi = static_cast<float>(std::clamp(genome.metabolic.skeletal_muscle_mass_index, 4.0, 14.0));
+  const float fat_f = static_cast<float>(std::clamp(genome.metabolic.body_fat_fraction, 0.05, 0.60));
+  const float bmi = (is_male ? 23.4f : 20.8f) * (0.65f + 0.35f * (smmi / 8.4f)) * (0.80f / std::max(0.35f, 1.0f - fat_f));
+  const float w_kg = clampf(bmi * h_m * h_m, 42.0f, 150.0f);
   const float bsa = std::sqrt((h_m * 100.0f * w_kg) / 3600.0f);  // Mosteller BSA (m^2)
   const float h_scale = h_m / 1.74f;
 
