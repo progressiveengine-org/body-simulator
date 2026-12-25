@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v83)"
+        description: "Artifact prefix tag (e.g. v84)"
         type: string
-        default: "v83"
+        default: "v84"
   push:
     branches: [main]
     paths:
@@ -74,7 +74,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v83' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v84' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
@@ -85,8 +85,8 @@ jobs:
           ./build/bs_studio_render --target PelvisSacrum --organs reproductive --sex female --age 23 --yaw 0 --pitch 44 --fov 30 --width 1024 --height 1024 --out "$OUT/${TAG}_f04_female_pelvis_insitu.png"
 
           # Sheet 2 — Female Sub-mm Histological Cutaways & 3-Compartment Hemipelvis (4 panels)
-          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -82 --pitch 4 --fov 40 --width 1024 --height 1024 --out "$OUT/${TAG}_f05_female_cutaway_full.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -86 --pitch 2 --cam-x -0.24 --cam-y 0.02 --cam-z 0.10 --dist 1.15 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_f06_female_cervix_4layer_macro.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -82 --pitch 4 --fov 42 --width 1024 --height 1024 --out "$OUT/${TAG}_f05_female_cutaway_full.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -84 --pitch 2 --cam-x -0.24 --cam-y -0.02 --cam-z 0.08 --dist 1.22 --fov 32 --width 1024 --height 1024 --out "$OUT/${TAG}_f06_female_cervix_4layer_macro.png"
           ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw 44 --pitch 4 --cam-x 0.36 --cam-y 0.32 --cam-z 0.05 --dist 0.88 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_f07_female_ovary_cutaway_macro.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex female --age 23 --yaw -88 --pitch 0 --fov 35 --cam-y -0.036 --width 1024 --height 1024 --out "$OUT/${TAG}_f08_female_sagittal_hemipelvis.png"
 
@@ -133,8 +133,8 @@ jobs:
                  ("D. Pelvis In-Situ — True Pelvic Cavity, Broad/Round/Cardinal/Uterosacral Ligaments", f"{out_dir}/{tag}_f04_female_pelvis_insitu.png")])
           sheet(f"{tag}_sheet2_female_submm_cutaways.png",
                 f"Body Simulator {tag} — Sub-mm Female 4-Layer Histological Cutaways & Hemipelvis (23y)",
-                [("A. Full 4-Layer Cutaway — Myometrium, JZ, Endometrium, Full Vagina & Bartholin/Skene", f"{out_dir}/{tag}_f05_female_cutaway_full.png"),
-                 ("B. Macro — Portio Vaginalis, Ant/Post Fornices, 3D Arbor Vitae & Cut Arcuate Vessels", f"{out_dir}/{tag}_f06_female_cervix_4layer_macro.png"),
+                [("A. Full 4-Layer Cutaway — 67mm Ant (Urethra/Pawlik) vs 93mm Post Vagina & Cervix", f"{out_dir}/{tag}_f05_female_cutaway_full.png"),
+                 ("B. Macro — Portio Vaginalis, 6.5/18mm Fornices, Cervical Stroma & 3D Arbor Vitae", f"{out_dir}/{tag}_f06_female_cervix_4layer_macro.png"),
                  ("C. Macro — Hemisected Follicular Ovary (Tunica Albuginea, Cortex, Medulla & Follicles)", f"{out_dir}/{tag}_f07_female_ovary_cutaway_macro.png"),
                  ("D. Female 23y 3-Compartment Mid-Sagittal Hemipelvis (Bladder -> Uterus/Vagina -> Rectum)", f"{out_dir}/{tag}_f08_female_sagittal_hemipelvis.png")])
           sheet(f"{tag}_sheet3_male_prostate_sv_and_testes.png",
