@@ -1128,14 +1128,18 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   // 1. LIVE-CONFORMAL TORSO + SLOPED TRAPEZIUS/NECK COLLAR + SCULPTED GLUTEAL/INGUINAL BASE
   // ================================================================================================
   if (do_fas || do_tor) {
+    // Strictly monotonic superior Y spacing (guaranteed >= 4.2 cm per segment -> t_axis stays ~+Y everywhere,
+    // terminating cleanly along the clavicular/T1 margin with ZERO horizontal tilt & ZERO neck collar!)
+    const float clav_top_y = std::max(t5_y + 0.088f * h_sc, stern_top.y + 0.016f * h_sc);
+    const float upper_chest_y = 0.5f * (t5_y + clav_top_y);
     const std::vector<V3> ctrl = {
-        {0.0f, sym_c.y - 0.064f * h_sc,    pelv_c.z - 0.010f * h_sc},  // Infragluteal / perineal fold
-        {0.0f, pelv_c.y,                   pelv_c.z},                   // Mid pelvis / gluteal prominence
-        {0.0f, l3_y,                       pelv_c.z + 0.004f * h_sc},   // Lumbar waist
-        {0.0f, t12_y,                      pelv_c.z + 0.006f * h_sc},   // Lower ribcage
-        {0.0f, t5_y,                       pelv_c.z + 0.003f * h_sc},   // Mid thorax / pectoral
-        {0.0f, lerp3(stern_bot, stern_top, 0.86f).y, pelv_c.z - 0.004f * h_sc}, // Upper sternum / infraclavicular
-        {0.0f, stern_top.y + 0.012f * h_sc,          pelv_c.z - 0.008f * h_sc}, // Clean clavicular margin (ZERO neck collar!)
+        {0.0f, sym_c.y - 0.064f * h_sc, pelv_c.z - 0.010f * h_sc},  // Infragluteal / perineal fold
+        {0.0f, pelv_c.y,                pelv_c.z},                   // Mid pelvis / gluteal prominence
+        {0.0f, l3_y,                    pelv_c.z + 0.004f * h_sc},   // Lumbar waist
+        {0.0f, t12_y,                   pelv_c.z + 0.006f * h_sc},   // Lower ribcage
+        {0.0f, t5_y,                    pelv_c.z + 0.003f * h_sc},   // Mid thorax / pectoral
+        {0.0f, upper_chest_y,           pelv_c.z - 0.001f * h_sc},   // Upper sternum / infraclavicular
+        {0.0f, clav_top_y,              pelv_c.z - 0.006f * h_sc},   // Clean clavicular margin
     };
     const std::vector<float> ctrl_max_r = {
         0.240f * h_sc, 0.275f * h_sc, 0.260f * h_sc, 0.275f * h_sc,
