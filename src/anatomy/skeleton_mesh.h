@@ -91,8 +91,9 @@ enum class BoneMaterialKind : uint32_t {
   KeratinNail = 45u,             // Phase 3.4 translucent hard alpha-keratin fingernail/toenail plate (~120 HU)
   PeripheralNerve = 46u,         // Phase 3.5 myelinated peripheral nerve trunk / plexus cord (~32 HU, pearly gold)
   ModestyGarment = 47u,          // CENSORED-edition matte athletic modesty apparel over torso/pelvis (~-350 HU)
-  // Reserved vertex-material blend ranges: 50..98 = MTJ muscle-tendon, 161..200 = articular cartilage, 201..255 = CCJ.
-  // Phase 4-6 visceral organ & vascular materials occupy dedicated collision-free IDs 100..159!
+  // Reserved vertex-material blend ranges: 50..98 = MTJ muscle-tendon, 114..134 = Diaphragm MTJ,
+  // 211..232 = articular cartilage blend, 233..255 = costal CCJ blend.
+  // Phase 4-6 visceral organ, CNS, endocrine, lymphatic & vascular materials occupy IDs 100..210!
   CardiacMyocardium = 100u,      // Phase 4.1 striated cardiac myocardium wall (~45 HU, deep vascular crimson + satin)
   SystemicArtery = 101u,         // Phase 4.1 elastic/muscular oxygenated systemic artery (~42 HU, arterial crimson-coral)
   SystemicVein = 102u,           // Phase 4.1 deoxygenated systemic vein / vena cava (~38 HU, deep venous slate-plum)
@@ -131,6 +132,14 @@ enum class BoneMaterialKind : uint32_t {
   AdrenalGland = 156u,           // Phase 4.5 saffron/ochre-gold lipid-rich suprarenal adrenal cortex (~+22 HU)
   UrinaryBladderWall = 157u,     // Phase 4.5 smooth rosy-apricot muscular urinary bladder detrusor wall (~+20 HU)
   UrethraMucosa = 158u,          // Phase 4.5 soft coral-rose dimorphic muscular urethral conduit (~+32 HU)
+  CerebralCortex = 159u,         // Phase 4.6 gyral pinkish-ivory cortical gray matter w/ sulcal pia micro-vessels (~+36 HU)
+  CerebralWhiteMatter = 160u,    // Phase 4.6 luminous pearly-ivory myelinated corpus callosum, tracts & arbor vitae (~+30 HU)
+  DeepGrayNuclei = 161u,         // Phase 4.6 warm rosy-taupe thalamus, caudate, putamen, globus pallidus & limbic (~+37 HU)
+  CerebellumFolia = 162u,        // Phase 4.6 finely horizontally foliated rosy-tan cerebellar cortex (~+36 HU)
+  BrainstemSpinalCord = 163u,    // Phase 4.6 pearlescent cream-ivory midbrain, pons, medulla oblongata & spinal cord (~+32 HU)
+  VentricularCsf = 164u,         // Phase 4.6 translucent crystalline aqua-cerulean CSF-filled ventricular cast (~+8 HU)
+  ChoroidPlexus = 165u,          // Phase 4.6 velvety crimson-coral choroid plexus, pituitary & pineal gland (~+42 HU)
+  MeningesDura = 166u,           // Phase 4.6 fibrous pearlescent silvery-ivory tentorium cerebelli, falx & dura mater (~+38 HU)
 };
 
 struct ProceduralBoneMesh {

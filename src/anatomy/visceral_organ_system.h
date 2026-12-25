@@ -21,6 +21,7 @@
 #include "physiology/hepatobiliary_physiology.h"
 #include "physiology/gi_physiology.h"
 #include "physiology/renal_physiology.h"
+#include "physiology/cns_physiology.h"
 
 namespace bs::anatomy {
 
@@ -405,6 +406,87 @@ struct RenalAnatomyReport {
 /// Audits bilateral kidney volumes, right-lower-than-left hepatic asymmetry, adrenal/ureter/bladder/urethra
 /// and renal-vessel continuities, and retropubic anterior-to-rectum bladder seating.
 [[nodiscard]] RenalAnatomyReport audit_renal_anatomy(
+    const ProceduralSkeleton& skel,
+    const BodyGenome& genome);
+
+// ================================================================================================
+// Phase 4 Wave 6: Central Nervous System (Cerebral Hemispheres w/ Gyri/Sulci, Corpus Callosum,
+//                 Cerebral White Matter & Internal Capsule, Ventricular System, Choroid Plexus,
+//                 Thalamus/Hypothalamus, Basal Ganglia, Hippocampus/Amygdala, Bilateral Cerebellum
+//                 w/ Mid-Sagittal Arbor Vitae, Brainstem, Pituitary/Pineal, Optic Apparatus,
+//                 Circle of Willis, Bilateral Tentorium Cerebelli, & Full C1-L2 Spinal Cord +
+//                 Conus Medullaris + Cauda Equina)
+// ================================================================================================
+
+enum class CnsViewMode : uint8_t {
+  Intact = 0u,                  // Complete intact bilateral cerebrum, cerebellum, brainstem, vessels & spinal cord
+  MidSagittalCutaway = 1u,      // Splits right hemisphere & right cerebellum to reveal Corpus Callosum, Ventricles, Thalamus & Arbor Vitae!
+  VentriclesAndDeepNuclei = 2u, // Isolates CSF ventricles, choroid plexus, corpus callosum, basal ganglia, thalamus, limbic & brainstem
+  CerebralVascularCast = 3u,    // Isolates Circle of Willis, Basilar/Vertebral/ACA/MCA/PCA arterial tree over brainstem & optic nerves
+};
+
+struct CnsOrganOptions {
+  float map_mmhg = 92.0f;               // Mean arterial pressure driving Lassen CBF autoregulation
+  float paco2_mmhg = 40.0f;             // Arterial CO2 tension (cerebrovascular reactivity)
+  float cardiac_output_l_min = 5.4f;    // Coupled systemic cardiac output from Wave 1
+  float cardiac_phase_01 = 0.25f;       // [0, 1) cardiac cycle phase driving CSF aqueduct pulsation
+  float cognitive_load_01 = 0.25f;      // [0, 1] resting wakefulness vs cognitive activation
+  float intracranial_mass_ml = 0.0f;    // Optional Monro-Kellie space-occupying mass volume (mL)
+  CnsViewMode view_mode = CnsViewMode::Intact;
+  bool include_cerebrum = true;
+  bool include_deep_and_ventricles = true;
+  bool include_cerebellum_brainstem = true;
+  bool include_circle_of_willis = true;
+  bool include_tentorium_dura = false;  // Optional fibrous Tentorium Cerebelli (opt-in so intact/sagittal stays crisp)
+  bool include_spinal_cord = true;      // Procedural live C1-L2 Spinal Cord + Conus Medullaris + Filum Terminale + Cauda Equina
+  bool enforce_endocranial_clearance = true;
+  bool emit_audit_warnings = false;
+};
+
+struct CnsOrganBuildResult {
+  size_t total_structures_built = 0u;
+  size_t atlas_structures_built = 0u;
+  size_t procedural_structures_built = 0u;
+  size_t organ_mesh_parts_added = 0u;
+  size_t total_vertices_added = 0u;
+  size_t total_triangles_added = 0u;
+  size_t clearance_pushes = 0u;
+  bool used_mri_atlas = false;
+  physiology::CnsPhysiologyState physio{};
+};
+
+struct CnsAnatomyReport {
+  bool valid = false;
+  float cerebrum_volume_cm3 = 0.0f;
+  float cerebellum_volume_cm3 = 0.0f;
+  float brainstem_volume_cm3 = 0.0f;
+  float ventricles_volume_cm3 = 0.0f;
+  float spinal_cord_length_mm = 0.0f;
+  float cerebrum_to_cerebellum_gap_mm = 0.0f;
+  float cerebellum_to_brainstem_gap_mm = 0.0f;
+  float brainstem_to_spinal_cord_gap_mm = 0.0f;  // Foramen magnum continuity (< 6 mm)
+  float circle_of_willis_to_brainstem_gap_mm = 0.0f;
+  float midline_symmetry_mm = 0.0f;              // |brain centroid X| (< 5 mm)
+  size_t outer_skull_protruding_verts = 0u;      // Must be 0!
+};
+
+/// Attaches Phase 4 Wave 6 Central Nervous System (Brain, Ventricles, Deep Nuclei, Cerebellum,
+/// Brainstem, Circle of Willis, Optional Tentorium, & Live C1-L2 Spinal Cord + Cauda Equina) onto `skel`.
+[[nodiscard]] CnsOrganBuildResult attach_cns_organs_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const CnsOrganOptions& opt = {});
+
+/// Audits that zero intracranial CNS vertices protrude outside the outer cranial table (`Head`)
+/// and zero spinal cord vertices penetrate vertebral arches (`C1-L5`).
+[[nodiscard]] OrganThoracicClearanceReport audit_cns_endocranial_clearance(
+    const ProceduralSkeleton& skel,
+    float penetration_tol_mm = 1.5f,
+    bool emit_stderr_warnings = false);
+
+/// Audits bilateral brain volumes, midline symmetry, brainstem-to-spinal-cord foramen magnum continuity,
+/// spinal cord conus medullaris length, and zero skull-table protrusion.
+[[nodiscard]] CnsAnatomyReport audit_cns_anatomy(
     const ProceduralSkeleton& skel,
     const BodyGenome& genome);
 

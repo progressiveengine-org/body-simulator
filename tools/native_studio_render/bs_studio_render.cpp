@@ -587,6 +587,10 @@ int main(int argc, char** argv) {
                                organs_mode == "abdomen" ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
+      const bool want_cns = (organs_mode.rfind("cns", 0) == 0 ||
+                             organs_mode == "brain" ||
+                             organs_mode == "viscera" ||
+                             organs_mode == "all");
       float co_l_min = 5.4f;
       if (want_heart) {
         bs::anatomy::CardiacOrganOptions copt{};
@@ -711,6 +715,73 @@ int main(int argc, char** argv) {
                     organs_mode.c_str(), bladder_fill_01, rnrep.physio.gfr_ml_min_173m2,
                     rnrep.physio.renal_blood_flow_ml_min, rnrep.physio.bladder_volume_ml,
                     rnrep.total_structures_built, rnrep.total_triangles_added, rnrep.clearance_pushes);
+      }
+      if (want_cns) {
+        bs::anatomy::CnsOrganOptions cnsopt{};
+        cnsopt.cardiac_output_l_min = co_l_min;
+        cnsopt.cardiac_phase_01 = cardiac_phase_01;
+        if (organs_mode == "brain") {
+          cnsopt.include_spinal_cord = false;
+        } else if (organs_mode == "cns_sagittal") {
+          cnsopt.view_mode = bs::anatomy::CnsViewMode::MidSagittalCutaway;
+          cnsopt.include_spinal_cord = false;
+        } else if (organs_mode == "cns_deep") {
+          cnsopt.view_mode = bs::anatomy::CnsViewMode::VentriclesAndDeepNuclei;
+          cnsopt.include_spinal_cord = false;
+        } else if (organs_mode == "cns_vascular") {
+          cnsopt.view_mode = bs::anatomy::CnsViewMode::CerebralVascularCast;
+          cnsopt.include_spinal_cord = false;
+        } else if (organs_mode == "cns_dura") {
+          cnsopt.include_tentorium_dura = true;
+        }
+        const auto cnsrep = bs::anatomy::attach_cns_organs_to_skeleton(sk, g, cnsopt);
+        std::printf("[bs_studio_render] Attached Phase 4.6 CNS organs (%s, Vol=%.0fcm3, ICP=%.1f, CBF=%.0fmL/m, CSF=%.0fmL): %zu structs, %zu tris, pushes=%zu\n",
+                    organs_mode.c_str(), cnsrep.physio.brain_volume_cm3, cnsrep.physio.icp_mmhg,
+                    cnsrep.physio.total_cbf_ml_min, cnsrep.physio.csf_total_volume_ml,
+                    cnsrep.total_structures_built, cnsrep.total_triangles_added, cnsrep.clearance_pushes);
+      }
+      if (organs_mode == "cns_skull_cut") {
+        // Surgical right cranial vault window (x < -0.004 on Head above supraorbital margin) + right vertebral lamina window!
+        for (auto& part : sk.parts) {
+          if (part.name == "Head") {
+            float ymn = 1e9f, ymx = -1e9f;
+            for (size_t i = 0; i + 2u < part.positions.size(); i += 3u) {
+              ymn = std::min(ymn, part.positions[i + 1u]);
+              ymx = std::max(ymx, part.positions[i + 1u]);
+            }
+            const float y_cut = ymn + 0.34f * (ymx - ymn);
+            std::vector<uint32_t> keep;
+            keep.reserve(part.indices.size());
+            for (size_t i = 0; i + 2u < part.indices.size(); i += 3u) {
+              const uint32_t a = part.indices[i], b = part.indices[i + 1u], c = part.indices[i + 2u];
+              const float xc = (part.positions[a * 3u] + part.positions[b * 3u] + part.positions[c * 3u]) / 3.0f;
+              const float yc = (part.positions[a * 3u + 1u] + part.positions[b * 3u + 1u] + part.positions[c * 3u + 1u]) / 3.0f;
+              if (!(xc < -0.004f && yc > y_cut)) {
+                keep.push_back(a); keep.push_back(b); keep.push_back(c);
+              }
+            }
+            part.indices.swap(keep);
+          } else if (part.name.size() >= 2u && (part.name[0] == 'C' || part.name[0] == 'T' || part.name[0] == 'L') &&
+                     std::isdigit(static_cast<unsigned char>(part.name[1]))) {
+            // Trim right posterior hemilamina (`x < -0.003` & posterior half) to showcase Spinal Cord in canal!
+            float zmn = 1e9f, zmx = -1e9f;
+            for (size_t i = 0; i + 2u < part.positions.size(); i += 3u) {
+              zmn = std::min(zmn, part.positions[i + 2u]); zmx = std::max(zmx, part.positions[i + 2u]);
+            }
+            const float z_mid = zmn + 0.56f * (zmx - zmn);
+            std::vector<uint32_t> keep;
+            keep.reserve(part.indices.size());
+            for (size_t i = 0; i + 2u < part.indices.size(); i += 3u) {
+              const uint32_t a = part.indices[i], b = part.indices[i + 1u], c = part.indices[i + 2u];
+              const float xc = (part.positions[a * 3u] + part.positions[b * 3u] + part.positions[c * 3u]) / 3.0f;
+              const float zc = (part.positions[a * 3u + 2u] + part.positions[b * 3u + 2u] + part.positions[c * 3u + 2u]) / 3.0f;
+              if (!(xc < -0.002f && zc < z_mid)) {
+                keep.push_back(a); keep.push_back(b); keep.push_back(c);
+              }
+            }
+            part.indices.swap(keep);
+          }
+        }
       }
       if (heart_only) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {

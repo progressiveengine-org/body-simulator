@@ -56,12 +56,12 @@ void main() {
   vNorm = normalize(mat3(uModel) * aNorm);
   vec3 fLoc = (dot(aFiberOct, aFiberOct) > 1e-4) ? decodeOctFiber(aFiberOct) : vec3(0.0, 1.0, 0.0);
   vFiberDir = normalize(mat3(uModel) * fLoc);
-  if (aMat >= 200.5) {
+  if (aMat >= 232.5) {
     vMat = 2.0;
-    vCartBlend = clamp((aMat - 200.0) / 55.0, 0.0, 1.0);
-  } else if (aMat >= 160.5) {
+    vCartBlend = clamp((aMat - 232.0) / 23.0, 0.0, 1.0);
+  } else if (aMat >= 210.5) {
     vMat = 0.0;
-    vCartBlend = clamp((aMat - 160.0) / 40.0, 0.0, 1.0);
+    vCartBlend = clamp((aMat - 210.0) / 22.0, 0.0, 1.0);
   } else if (aMat >= 113.5 && aMat <= 134.5) {
     vMat = 111.0;
     vCartBlend = clamp((aMat - 114.0) / 20.0, 0.0, 1.0);
@@ -425,7 +425,80 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
-  if (vMat > 143.5) {
+  if (vMat > 158.5) {
+    // Phase 4.6 Central Nervous System (159..166) — compact hoisted-noise block for Mesa NIR stack safety!
+    float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
+    float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
+    float nCnsFin = noise3(vRestPos * 480.0);
+    if (vMat > 165.5) {
+      // 166 MeningesDura (~38 HU): fibrous pearlescent silvery-ivory tentorium cerebelli, falx & dura mater
+      float weave = 0.5 + 0.25 * (sin(vRestPos.x * 360.0 + vRestPos.z * 320.0 + nCnsMac * 3.0) +
+                                  sin(vRestPos.x * 320.0 - vRestPos.z * 360.0 + nCnsMac * 3.0));
+      baseCol = mix(vec3(0.74, 0.72, 0.69), vec3(0.90, 0.88, 0.85), weave * 0.52 + nCnsMid * 0.48);
+      rough = mix(0.32, 0.20, weave); sss = 0.46; coat = 0.46; coatRough = 0.14; f0Scalar = 0.045;
+      epimysSheen = 0.22; epimysCol = vec3(0.96, 0.96, 0.98);
+      sssTint = vec3(0.92, 0.82, 0.74);
+    } else if (vMat > 164.5) {
+      // 165 ChoroidPlexus, Pituitary & Pineal (~42 HU): velvety vascular crimson-coral frond tissue
+      float frond = smoothstep(0.18, 0.86, nCnsMid * 0.58 + nCnsFin * 0.42);
+      baseCol = mix(vec3(0.46, 0.095, 0.125), vec3(0.82, 0.255, 0.275), frond);
+      rough = mix(0.26, 0.14, frond); sss = 0.72; coat = 0.62; coatRough = 0.10; f0Scalar = 0.047;
+      epimysSheen = 0.18; epimysCol = vec3(0.98, 0.74, 0.76);
+      sssTint = vec3(0.99, 0.24, 0.22);
+    } else if (vMat > 163.5) {
+      // 164 VentricularCsf (~8 HU): crystalline translucent aqua-cerulean CSF ventricular cast
+      float fres = pow(1.0 - max(0.0, dot(n, v)), 2.2);
+      baseCol = mix(vec3(0.24, 0.58, 0.78), vec3(0.62, 0.86, 0.96), clamp(fres * 0.62 + nCnsMac * 0.38, 0.0, 1.0));
+      rough = mix(0.12, 0.06, fres); sss = 0.80; coat = 0.82; coatRough = 0.06; f0Scalar = 0.052;
+      epimysSheen = 0.22; epimysCol = vec3(0.84, 0.96, 1.00);
+      sssTint = vec3(0.42, 0.82, 1.00);
+    } else if (vMat > 162.5) {
+      // 163 BrainstemSpinalCord (~32 HU): pearlescent warm cream-ivory midbrain, pons, medulla & spinal cord
+      float trFib = 0.5 + 0.5 * sin(vRestPos.y * 540.0 + nCnsMac * 2.8);
+      float mott = smoothstep(0.16, 0.86, nCnsMac * 0.55 + trFib * 0.45);
+      baseCol = mix(vec3(0.76, 0.68, 0.61), vec3(0.93, 0.86, 0.79), mott);
+      rough = mix(0.26, 0.16, mott); sss = 0.66; coat = 0.56; coatRough = 0.11; f0Scalar = 0.046;
+      epimysSheen = 0.16; epimysCol = vec3(0.98, 0.94, 0.90);
+      sssTint = vec3(0.98, 0.72, 0.56);
+    } else if (vMat > 161.5) {
+      // 162 CerebellumFolia (~36 HU): finely horizontally foliated rosy-tan cerebellar cortex!
+      float folia = 0.5 + 0.5 * sin(vRestPos.y * 1380.0 + vRestPos.z * 260.0 + nCnsMac * 5.2);
+      float folia2 = 0.5 + 0.5 * sin(vRestPos.y * 2760.0 + nCnsMid * 3.4);
+      float groove = smoothstep(0.15, 0.88, folia * 0.72 + folia2 * 0.28);
+      vec3 fCrown = mix(vec3(0.76, 0.54, 0.48), vec3(0.88, 0.67, 0.60), nCnsMac);
+      vec3 fSulc  = vec3(0.42, 0.21, 0.20);
+      baseCol = mix(fSulc, fCrown, 0.34 + 0.66 * groove);
+      n = normalize(n + vec3(0.0, (folia - 0.5) * 0.085 * uRelief, 0.0));
+      rough = mix(0.32, 0.17, groove); sss = 0.68; coat = 0.58; coatRough = 0.11; f0Scalar = 0.046;
+      epimysSheen = 0.16; epimysCol = vec3(0.96, 0.84, 0.82);
+      sssTint = vec3(0.98, 0.46, 0.38);
+    } else if (vMat > 160.5) {
+      // 161 DeepGrayNuclei (~37 HU): warm rosy-taupe thalamus, caudate, putamen, globus pallidus & limbic
+      float mott = smoothstep(0.16, 0.86, nCnsMac * 0.56 + nCnsMid * 0.44);
+      baseCol = mix(vec3(0.58, 0.37, 0.36), vec3(0.80, 0.58, 0.55), mott);
+      rough = mix(0.28, 0.17, mott); sss = 0.66; coat = 0.56; coatRough = 0.11; f0Scalar = 0.046;
+      epimysSheen = 0.15; epimysCol = vec3(0.96, 0.84, 0.84);
+      sssTint = vec3(0.98, 0.44, 0.38);
+    } else if (vMat > 159.5) {
+      // 160 CerebralWhiteMatter (~30 HU): luminous pearly-ivory corpus callosum, internal capsule & arbor vitae
+      float tract = 0.5 + 0.5 * sin(vRestPos.x * 620.0 + vRestPos.z * 280.0 + nCnsMac * 3.0);
+      baseCol = mix(vec3(0.84, 0.79, 0.73), vec3(0.96, 0.93, 0.88), tract * 0.42 + nCnsMid * 0.58);
+      rough = mix(0.24, 0.14, tract); sss = 0.62; coat = 0.58; coatRough = 0.10; f0Scalar = 0.046;
+      epimysSheen = 0.18; epimysCol = vec3(1.00, 0.97, 0.94);
+      sssTint = vec3(0.99, 0.82, 0.68);
+    } else {
+      // 159 CerebralCortex (~36 HU): warm living coral-ivory cortical gyri w/ deep crimson-plum sulcal pial micro-vessels!
+      float sulc = 1.0 - smoothstep(0.36, 0.84, bakedAo);
+      float piaV = smoothstep(0.66, 0.88, nCnsMid) * (0.30 + 0.70 * sulc);
+      vec3 gyrCol = mix(vec3(0.83, 0.61, 0.56), vec3(0.93, 0.75, 0.68), smoothstep(0.18, 0.84, nCnsMac * 0.62 + nCnsFin * 0.38));
+      vec3 sulcCol = vec3(0.48, 0.17, 0.19);
+      baseCol = mix(gyrCol, sulcCol, sulc * 0.54);
+      baseCol = mix(baseCol, vec3(0.58, 0.11, 0.14), piaV * 0.46);
+      rough = mix(0.33, 0.20, 1.0 - sulc * 0.35); sss = 0.74; coat = 0.44; coatRough = 0.155; f0Scalar = 0.045;
+      epimysSheen = 0.16; epimysCol = vec3(0.98, 0.88, 0.86);
+      sssTint = vec3(0.99, 0.42, 0.34);
+    }
+  } else if (vMat > 143.5) {
     // Shared multi-scale 3D tissue noise for Phase 4.4 GI & Phase 4.5 Renal/Urinary (keeps Mesa NIR compact & fast!)
     float nVisMac = fbm3(vRestPos * 40.0 + vec3(2.9, 5.1, 1.8));
     float nVisMid = fbm3(vRestPos * 195.0 + vec3(4.1, 1.7, 6.3));
@@ -1677,12 +1750,12 @@ out float vMat;
 out float vCartBlend;
 void main() {
   vRestPos = aPos;
-  if (aMat > 200.5) {
+  if (aMat > 232.5) {
     vMat = 2.0;
-    vCartBlend = clamp((aMat - 200.0) / 55.0, 0.0, 1.0);
-  } else if (aMat > 160.5) {
+    vCartBlend = clamp((aMat - 232.0) / 23.0, 0.0, 1.0);
+  } else if (aMat > 210.5) {
     vMat = 0.0;
-    vCartBlend = clamp((aMat - 160.0) / 40.0, 0.0, 1.0);
+    vCartBlend = clamp((aMat - 210.0) / 22.0, 0.0, 1.0);
   } else if (aMat >= 113.5 && aMat <= 134.5) {
     vMat = 111.0;
     vCartBlend = clamp((aMat - 114.0) / 20.0, 0.0, 1.0);
@@ -1748,7 +1821,14 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 151.5) {
+  if (vMat > 158.5) {
+    // Phase 4.6 Central Nervous System radiographic attenuation (+30..+42 HU brain inside dense skull; +8 HU ventricles)
+    if (vMat > 163.5 && vMat < 164.5) {
+      muBulk = 0.036; muCort = 0.032; wallM = 0.0005;  // CSF Ventricles (+8 HU, subtly radiolucent)
+    } else {
+      muBulk = 0.16; muCort = 0.15; wallM = 0.0010;    // Brain parenchyma, cerebellum, brainstem, spinal cord (+30..+38 HU)
+    }
+  } else if (vMat > 151.5) {
     // Phase 4.5 Renal, Urinary & Adrenal radiographic attenuation (clinical KUB / IVP silhouettes):
     //   152..154 Kidneys (+48 HU): bilateral retroperitoneal soft-tissue outlines flanking T12-L3
     //   155 Ureters & Renal Pelvis (+30 HU): delicate faint retroperitoneal outline
@@ -2221,6 +2301,22 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"urinary_bladder_wall", {0.79f, 0.49f, 0.43f}, {0.99f, 0.40f, 0.30f}, 0.20f, 1.41f, fresnel_f0_from_ior(1.41f), 0.58f, 0.10f, 0.72f, 20.0f};
     case K::UrethraMucosa:
       return {"urethra_mucosa", {0.68f, 0.34f, 0.35f}, {0.98f, 0.30f, 0.26f}, 0.23f, 1.41f, fresnel_f0_from_ior(1.41f), 0.54f, 0.12f, 0.68f, 32.0f};
+    case K::CerebralCortex:
+      return {"cerebral_cortex", {0.83f, 0.64f, 0.59f}, {0.99f, 0.44f, 0.36f}, 0.19f, 1.41f, fresnel_f0_from_ior(1.41f), 0.64f, 0.095f, 0.72f, 36.0f};
+    case K::CerebralWhiteMatter:
+      return {"cerebral_white_matter", {0.90f, 0.86f, 0.81f}, {0.99f, 0.82f, 0.68f}, 0.19f, 1.41f, fresnel_f0_from_ior(1.41f), 0.58f, 0.10f, 0.62f, 30.0f};
+    case K::DeepGrayNuclei:
+      return {"deep_gray_nuclei", {0.69f, 0.48f, 0.45f}, {0.98f, 0.44f, 0.38f}, 0.22f, 1.41f, fresnel_f0_from_ior(1.41f), 0.56f, 0.11f, 0.66f, 37.0f};
+    case K::CerebellumFolia:
+      return {"cerebellum_folia", {0.75f, 0.54f, 0.48f}, {0.98f, 0.46f, 0.38f}, 0.24f, 1.41f, fresnel_f0_from_ior(1.41f), 0.58f, 0.11f, 0.68f, 36.0f};
+    case K::BrainstemSpinalCord:
+      return {"brainstem_spinal_cord", {0.85f, 0.77f, 0.70f}, {0.98f, 0.72f, 0.56f}, 0.21f, 1.41f, fresnel_f0_from_ior(1.41f), 0.56f, 0.11f, 0.66f, 32.0f};
+    case K::VentricularCsf:
+      return {"ventricular_csf", {0.43f, 0.72f, 0.87f}, {0.42f, 0.82f, 1.00f}, 0.09f, 1.34f, fresnel_f0_from_ior(1.34f), 0.82f, 0.06f, 0.80f, 8.0f};
+    case K::ChoroidPlexus:
+      return {"choroid_plexus", {0.64f, 0.18f, 0.20f}, {0.99f, 0.24f, 0.22f}, 0.20f, 1.41f, fresnel_f0_from_ior(1.41f), 0.62f, 0.10f, 0.72f, 42.0f};
+    case K::MeningesDura:
+      return {"meninges_dura", {0.82f, 0.80f, 0.77f}, {0.92f, 0.82f, 0.74f}, 0.26f, 1.42f, fresnel_f0_from_ior(1.42f), 0.46f, 0.14f, 0.46f, 38.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

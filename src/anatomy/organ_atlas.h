@@ -124,6 +124,28 @@ enum class RenalStructureRole : uint8_t {
   CommonIliacVeins = 14u,
 };
 
+enum class CnsStructureRole : uint8_t {
+  GenericCns = 0u,
+  LeftCerebralHemisphere = 1u,
+  RightCerebralHemisphere = 2u,
+  CorpusCallosum = 3u,
+  LeftWhiteMatter = 4u,
+  RightWhiteMatter = 5u,
+  VentricularSystem = 6u,
+  ChoroidPlexus = 7u,
+  ThalamusHypothalamus = 8u,
+  BasalGanglia = 9u,
+  HippocampusAmygdala = 10u,
+  LeftCerebellum = 11u,
+  RightCerebellum = 12u,
+  Brainstem = 13u,
+  PituitaryPineal = 14u,
+  OpticApparatus = 15u,
+  CircleOfWillis = 16u,
+  TentoriumCerebelli = 17u,
+  SpinalCord = 18u,
+};
+
 struct OrganAtlasStructure {
   std::string fj_id;
   std::string fma_id;

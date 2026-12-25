@@ -389,6 +389,14 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::AdrenalGland: return "adrenal_gland";
     case BoneMaterialKind::UrinaryBladderWall: return "urinary_bladder_wall";
     case BoneMaterialKind::UrethraMucosa: return "urethra_mucosa";
+    case BoneMaterialKind::CerebralCortex: return "cerebral_cortex";
+    case BoneMaterialKind::CerebralWhiteMatter: return "cerebral_white_matter";
+    case BoneMaterialKind::DeepGrayNuclei: return "deep_gray_nuclei";
+    case BoneMaterialKind::CerebellumFolia: return "cerebellum_folia";
+    case BoneMaterialKind::BrainstemSpinalCord: return "brainstem_spinal_cord";
+    case BoneMaterialKind::VentricularCsf: return "ventricular_csf";
+    case BoneMaterialKind::ChoroidPlexus: return "choroid_plexus";
+    case BoneMaterialKind::MeningesDura: return "meninges_dura";
   }
   return "cortical_bone";
 }

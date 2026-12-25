@@ -1832,13 +1832,13 @@ void emit_swept_cartilage_bar(
                             ? (78.0f * std::pow((u - 0.90f) / 0.10f, 2.0f))
                             : 0.0f;
 
-    // Seamless CCJ periosteal-perichondrial collar encoding (aMat 201..255 -> vMat=2 + warm bone blend)
+    // Seamless CCJ periosteal-perichondrial collar encoding (aMat 233..255 -> vMat=2 + warm bone blend)
     uint8_t row_vmat = 2u;
-    if (i <= 1) row_vmat = 252u;
-    else if (i == 2) row_vmat = is_floating_cap ? 236u : 238u;
-    else if (i == 3) row_vmat = is_floating_cap ? 214u : 216u;
-    else if (i == 4 && !is_floating_cap) row_vmat = 205u;
-    else if (has_sternal_end && u > 0.93f) row_vmat = 214u;
+    if (i <= 1) row_vmat = 254u;
+    else if (i == 2) row_vmat = is_floating_cap ? 247u : 248u;
+    else if (i == 3) row_vmat = is_floating_cap ? 238u : 239u;
+    else if (i == 4 && !is_floating_cap) row_vmat = 235u;
+    else if (has_sternal_end && u > 0.93f) row_vmat = 238u;
 
     for (int j = 0; j < kCartRingVerts; ++j) {
       // Signed sweep guarantees strictly outward normals (+n_out) on BOTH Left (+1) and Right (-1)
@@ -5944,8 +5944,8 @@ void paint_ct_articular_cartilage(ProceduralBoneMesh& bone, const BodyGenome& ge
     }
 
     if (w_cart > 0.01f) {
-      const int code = 160 + static_cast<int>(std::lround(std::clamp(w_cart, 0.0f, 1.0f) * 40.0f));
-      bone.vertex_material[i] = static_cast<uint8_t>(std::clamp(code, 161, 200));
+      const int code = 210 + static_cast<int>(std::lround(std::clamp(w_cart, 0.0f, 1.0f) * 22.0f));
+      bone.vertex_material[i] = static_cast<uint8_t>(std::clamp(code, 211, 232));
       const float smooth_pad = pad_m * thick_scale * w_cart;
       bone.positions[i * 3u + 0u] += nx * smooth_pad;
       bone.positions[i * 3u + 1u] += ny * smooth_pad;

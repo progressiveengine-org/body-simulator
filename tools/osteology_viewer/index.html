@@ -225,6 +225,7 @@
         <button id="btn-liver" class="active">Liver</button>
         <button id="btn-gi" class="active">GI Tract</button>
         <button id="btn-renal" class="active">Renal</button>
+        <button id="btn-cns" class="active">CNS</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -589,6 +590,7 @@
     showHepatobiliary: true,
     showGI: true,
     showRenal: true,
+    showCns: true,
     // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
     physAmbC: 22.0,
     physMets: 1.2,
@@ -901,12 +903,12 @@
     vWorldPos = wp.xyz;
     vNorm = normalize(mat3(uModel) * n);
     vFiberDir = normalize(mat3(uModel) * fDir);
-    if (aMat >= 200.5) {
+    if (aMat >= 232.5) {
       vMat = 2.0;
-      vCartBlend = clamp((aMat - 200.0) / 55.0, 0.0, 1.0);
-    } else if (aMat >= 160.5) {
+      vCartBlend = clamp((aMat - 232.0) / 23.0, 0.0, 1.0);
+    } else if (aMat >= 210.5) {
       vMat = 0.0;
-      vCartBlend = clamp((aMat - 160.0) / 40.0, 0.0, 1.0);
+      vCartBlend = clamp((aMat - 210.0) / 22.0, 0.0, 1.0);
     } else if (aMat >= 113.5 && aMat <= 134.5) {
       vMat = 111.0;
       vCartBlend = clamp((aMat - 114.0) / 20.0, 0.0, 1.0);
@@ -1007,7 +1009,10 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 152 && mId <= 158) {
+    if (mId >= 159 && mId <= 166) {
+      if (mId == 164) { matDensity = 0.036; xrayTint = vec3(0.76, 0.88, 0.96); }
+      else { matDensity = 0.16; xrayTint = vec3(0.85, 0.90, 0.96); }
+    } else if (mId >= 152 && mId <= 158) {
       if (mId <= 154) { matDensity = 0.24; xrayTint = vec3(0.86, 0.90, 0.96); }
       else if (mId <= 156) { matDensity = 0.085; xrayTint = vec3(0.84, 0.89, 0.94); }
       else { matDensity = 0.13; xrayTint = vec3(0.85, 0.90, 0.95); }
@@ -1458,7 +1463,16 @@
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 152 && mId <= 158) {
+      if (mId >= 159 && mId <= 166) {
+        if (mId == 159) { baseCol = mix(vec3(0.86, 0.81, 0.75), vec3(0.74, 0.54, 0.50), smoothstep(0.32, 0.72, nMid)); rough = 0.22; coat = 0.56; sss = 0.66; }
+        else if (mId == 160) { baseCol = vec3(0.92, 0.88, 0.82); rough = 0.19; coat = 0.58; sss = 0.60; }
+        else if (mId == 161) { baseCol = vec3(0.69, 0.48, 0.45); rough = 0.22; coat = 0.54; sss = 0.62; }
+        else if (mId == 162) { baseCol = mix(vec3(0.90, 0.85, 0.79), vec3(0.70, 0.46, 0.42), smoothstep(0.28, 0.74, nMid)); rough = 0.24; coat = 0.54; sss = 0.62; }
+        else if (mId == 163) { baseCol = vec3(0.85, 0.77, 0.70); rough = 0.21; coat = 0.54; sss = 0.62; }
+        else if (mId == 164) { baseCol = vec3(0.43, 0.72, 0.87); rough = 0.09; coat = 0.80; sss = 0.78; }
+        else if (mId == 165) { baseCol = vec3(0.64, 0.18, 0.20); rough = 0.20; coat = 0.60; sss = 0.68; }
+        else { baseCol = vec3(0.82, 0.80, 0.77); rough = 0.26; coat = 0.46; sss = 0.46; }
+      } else if (mId >= 152 && mId <= 158) {
         if (mId == 158) { baseCol = vec3(0.68, 0.34, 0.35); rough = 0.24; coat = 0.52; sss = 0.62; }
         else if (mId == 157) { baseCol = vec3(0.79, 0.49, 0.43); rough = 0.22; coat = 0.56; sss = 0.66; }
         else if (mId == 156) { baseCol = vec3(0.86, 0.66, 0.22); rough = 0.26; coat = 0.46; sss = 0.60; }
@@ -1730,6 +1744,56 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
+    } else if (mId >= 159 && mId <= 166) {
+      // Phase 4.6 Central Nervous System (Cerebral Cortex, White Matter, Deep Nuclei, Cerebellum Folia, Brainstem/Spinal Cord, Ventricles, Choroid Plexus & Dura)!
+      if (mId == 166) {
+        float weave = 0.5 + 0.25 * (sin(lp.x * 360.0 + lp.z * 320.0 + nMacro * 3.0) + sin(lp.x * 320.0 - lp.z * 360.0 + nMacro * 3.0));
+        baseCol = mix(vec3(0.74, 0.72, 0.69), vec3(0.90, 0.88, 0.85), weave * 0.52 + nMid * 0.48);
+        rough = mix(0.32, 0.20, weave); sss = 0.46; coat = 0.46; coatRough = 0.14;
+        sheen = 0.22; sheenTint = vec3(0.96, 0.96, 0.98); sssTint = vec3(0.92, 0.82, 0.74);
+      } else if (mId == 165) {
+        float frond = smoothstep(0.18, 0.86, nMid * 0.58 + nFine * 0.42);
+        baseCol = mix(vec3(0.46, 0.095, 0.125), vec3(0.82, 0.255, 0.275), frond);
+        rough = mix(0.26, 0.14, frond); sss = 0.72; coat = 0.62; coatRough = 0.10;
+        sheen = 0.18; sheenTint = vec3(0.98, 0.74, 0.76); sssTint = vec3(0.99, 0.24, 0.22);
+      } else if (mId == 164) {
+        float fres = pow(1.0 - max(0.0, dot(n, v)), 2.2);
+        baseCol = mix(vec3(0.24, 0.58, 0.78), vec3(0.62, 0.86, 0.96), clamp(fres * 0.62 + nMacro * 0.38, 0.0, 1.0));
+        rough = mix(0.12, 0.06, fres); sss = 0.80; coat = 0.82; coatRough = 0.06; f0Scalar = 0.052;
+        sheen = 0.22; sheenTint = vec3(0.84, 0.96, 1.00); sssTint = vec3(0.42, 0.82, 1.00);
+      } else if (mId == 163) {
+        float trFib = 0.5 + 0.5 * sin(lp.y * 540.0 + nMacro * 2.8);
+        float mott = smoothstep(0.16, 0.86, nMacro * 0.55 + trFib * 0.45);
+        baseCol = mix(vec3(0.76, 0.68, 0.61), vec3(0.93, 0.86, 0.79), mott);
+        rough = mix(0.26, 0.16, mott); sss = 0.66; coat = 0.56; coatRough = 0.11;
+        sheen = 0.16; sheenTint = vec3(0.98, 0.94, 0.90); sssTint = vec3(0.98, 0.72, 0.56);
+      } else if (mId == 162) {
+        float folia = 0.5 + 0.5 * sin(lp.y * 1380.0 + lp.z * 260.0 + nMacro * 5.2);
+        float folia2 = 0.5 + 0.5 * sin(lp.y * 2760.0 + nMid * 3.4);
+        float groove = smoothstep(0.15, 0.88, folia * 0.72 + folia2 * 0.28);
+        vec3 fCrown = mix(vec3(0.76, 0.54, 0.48), vec3(0.88, 0.67, 0.60), nMacro);
+        baseCol = mix(vec3(0.42, 0.21, 0.20), fCrown, 0.34 + 0.66 * groove);
+        n = normalize(n + vec3(0.0, (folia - 0.5) * 0.085, 0.0));
+        rough = mix(0.32, 0.17, groove); sss = 0.68; coat = 0.58; coatRough = 0.11;
+        sheen = 0.16; sheenTint = vec3(0.96, 0.84, 0.82); sssTint = vec3(0.98, 0.46, 0.38);
+      } else if (mId == 161) {
+        float mott = smoothstep(0.16, 0.86, nMacro * 0.56 + nMid * 0.44);
+        baseCol = mix(vec3(0.58, 0.37, 0.36), vec3(0.80, 0.58, 0.55), mott);
+        rough = mix(0.28, 0.17, mott); sss = 0.66; coat = 0.56; coatRough = 0.11;
+        sheen = 0.15; sheenTint = vec3(0.96, 0.84, 0.84); sssTint = vec3(0.98, 0.44, 0.38);
+      } else if (mId == 160) {
+        float tract = 0.5 + 0.5 * sin(lp.x * 620.0 + lp.z * 280.0 + nMacro * 3.0);
+        baseCol = mix(vec3(0.84, 0.79, 0.73), vec3(0.96, 0.93, 0.88), tract * 0.42 + nMid * 0.58);
+        rough = mix(0.24, 0.14, tract); sss = 0.62; coat = 0.58; coatRough = 0.10;
+        sheen = 0.18; sheenTint = vec3(1.00, 0.97, 0.94); sssTint = vec3(0.99, 0.82, 0.68);
+      } else {
+        float sulc = 1.0 - smoothstep(0.36, 0.84, bakedAo);
+        float piaV = smoothstep(0.66, 0.88, nMid) * (0.30 + 0.70 * sulc);
+        vec3 gyrCol = mix(vec3(0.83, 0.61, 0.56), vec3(0.93, 0.75, 0.68), smoothstep(0.18, 0.84, nMacro * 0.62 + nFine * 0.38));
+        baseCol = mix(mix(gyrCol, vec3(0.48, 0.17, 0.19), sulc * 0.54), vec3(0.58, 0.11, 0.14), piaV * 0.46);
+        rough = mix(0.33, 0.20, 1.0 - sulc * 0.35); sss = 0.74; coat = 0.44; coatRough = 0.155;
+        sheen = 0.16; sheenTint = vec3(0.98, 0.88, 0.86); sssTint = vec3(0.99, 0.42, 0.34);
+      }
     } else if (mId >= 152 && mId <= 158) {
       // Phase 4.5 Renal, Urinary & Adrenal System (Kidneys, Cortex, Malpighi Pyramids, Calyces/Ureters, Adrenals, Bladder & Urethra)!
       if (mId == 158) {
@@ -5088,6 +5152,12 @@
     if (n === "Organ_AdrenalGlands") return { title: "Suprarenal Adrenal Glands (Left Semilunar & Right Pyramidal Cortex/Medulla)", group: "Phase 4.5 Renal, Urinary & Adrenal", atlasKey: "FullSkeleton206", atlasId: "lumbar_l4", isTooth: false, isJaw: false };
     if (n === "Organ_UretersBladder") return { title: "Urinary Collecting Tract (Renal Calyces, Pelvis, Ureters, Bladder & Dimorphic Urethra)", group: "Phase 4.5 Renal, Urinary & Adrenal", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n === "Organ_RenalVessels") return { title: "Renal, Intrarenal Segmental, Suprarenal & Common Iliac Arteries and Veins", group: "Phase 4.5 Renal, Urinary & Adrenal", atlasKey: "FullSkeleton206", atlasId: "lumbar_l4", isTooth: false, isJaw: false };
+    if (n === "Organ_Cerebrum") return { title: "Bilateral Cerebral Hemispheres (Frontal, Parietal, Temporal, Occipital Lobes, Insula & White Matter)", group: "Phase 4.6 Central Nervous System", atlasKey: "CraniumMandible", atlasId: "frontal_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_DeepBrainVentricles") return { title: "Ventricular System (Lateral/3rd/4th CSF), Corpus Callosum, Basal Ganglia, Thalamus, Hippocampus & Pituitary", group: "Phase 4.6 Central Nervous System", atlasKey: "CraniumMandible", atlasId: "frontal_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_CerebellumBrainstem") return { title: "Bilateral Cerebellum (Folia & Arbor Vitae) and Brainstem (Midbrain, Pons & Medulla Oblongata)", group: "Phase 4.6 Central Nervous System", atlasKey: "CraniumMandible", atlasId: "occipital_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_CerebralVessels") return { title: "Circle of Willis & Cerebral Arterial Tree (Vertebral, Basilar, ACA, MCA, PCA, SCA, AICA, PICA)", group: "Phase 4.6 Central Nervous System", atlasKey: "CraniumMandible", atlasId: "sphenoid_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_MeningesDura") return { title: "Cranial Dura Mater (Bilateral Tentorium Cerebelli)", group: "Phase 4.6 Central Nervous System", atlasKey: "CraniumMandible", atlasId: "occipital_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_SpinalCord") return { title: "Spinal Cord (C1-L2 Cervical/Lumbosacral Enlargements, Conus Medullaris, Filum Terminale & Cauda Equina)", group: "Phase 4.6 Central Nervous System", atlasKey: "FullSkeleton206", atlasId: "thoracic_t7", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -5119,8 +5189,9 @@
       const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
       const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
       const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
-      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart)) continue;
+      const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
+      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10344,7 +10415,8 @@
         const hasHepHide = !state.showHepatobiliary;
         const hasGiHide = !state.showGI;
         const hasRenalHide = !state.showRenal;
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        const hasCnsHide = !state.showCns;
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10361,7 +10433,8 @@
             const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
             const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
             const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
-            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart;
+            const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
+            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart;
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
@@ -10371,6 +10444,7 @@
                 (hasHepHide && isHepPart) ||
                 (hasGiHide && isGiPart) ||
                 (hasRenalHide && isRenalPart) ||
+                (hasCnsHide && isCnsPart) ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -10896,6 +10970,10 @@
     state.showRenal = !state.showRenal;
     e.currentTarget.classList.toggle("active", state.showRenal);
   });
+  document.getElementById("btn-cns").addEventListener("click", e => {
+    state.showCns = !state.showCns;
+    e.currentTarget.classList.toggle("active", state.showCns);
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -10975,7 +11053,7 @@
 
   async function init() {
     try {
-      const vq = "?v=69";
+      const vq = "?v=70";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools
