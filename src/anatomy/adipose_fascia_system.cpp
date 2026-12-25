@@ -273,11 +273,13 @@ struct LiveSubstrateCloud {
                                  jid == static_cast<uint8_t>(RigJointId::Thorax) ||
                                  jid == static_cast<uint8_t>(RigJointId::Cervical));
 
-        // 1. Torso cloud: includes full trunk + scapular/pectoral muscles inside shoulder medial plane
-        //    AND proximal hip/gluteal contour, excluding distal hanging arms!
-        const float axilla_lim = (p.y > sh_y - 0.065f * h_sc) ? (sh_x + 0.016f * h_sc)
-                                                               : (sh_x - 0.008f * h_sc);
-        if ((is_trunk_j || is_sh_j_l || is_sh_j_r) && std::fabs(p.x) <= axilla_lim) {
+        // 1. Torso cloud: NEVER hard-clip trunk joints (Thorax/Lumbar/PelvisRoot) by a tight X threshold,
+        //    otherwise hypertrophied Pectoralis/Latissimus/Obliques at high SMMI cross the cutoff and vanish!
+        //    Only gate Shoulder/Arm joints so hanging arms never create bat-wings on the torso.
+        const float sh_lim = sh_x + 0.042f * h_sc;
+        if (is_trunk_j) {
+          if (std::fabs(p.x) <= sh_x + 0.075f * h_sc) torso.push_back(s);
+        } else if ((is_sh_j_l || is_sh_j_r) && std::fabs(p.x) <= sh_lim) {
           torso.push_back(s);
         } else if ((is_leg_j_l || is_leg_j_r) && p.y >= hip_y - 0.075f * h_sc) {
           torso.push_back(s);
