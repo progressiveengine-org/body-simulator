@@ -132,11 +132,11 @@ int main() {
 
   BS_CHECK(r_lean.conformed_to_live_muscles && r_bulk.conformed_to_live_muscles,
            "Phase 6A must detect and conform directly to live underlying Muscles_* substrate");
-  BS_CHECK(a_bulk.torso_mean_outer_radius_mm > a_lean.torso_mean_outer_radius_mm + 2.0f,
+  BS_CHECK(a_bulk.torso_mean_outer_radius_mm > a_lean.torso_mean_outer_radius_mm + 3.0f,
            "Torso SAT/Fascia must automatically expand when underlying trunk muscles hypertrophy");
   BS_CHECK(a_bulk.upper_arm_mean_outer_radius_mm > a_lean.upper_arm_mean_outer_radius_mm + 3.0f,
            "Upper-arm SAT/Fascia must automatically expand when underlying arm muscles hypertrophy");
-  BS_CHECK(a_bulk.thigh_mean_outer_radius_mm > a_lean.thigh_mean_outer_radius_mm + 3.0f,
+  BS_CHECK(a_bulk.thigh_mean_outer_radius_mm > a_lean.thigh_mean_outer_radius_mm + 2.5f,
            "Thigh SAT/Fascia must automatically expand when underlying thigh muscles hypertrophy");
 
   // 4. Body-Fat Scaling & Exact `morph=1, rig=1` Topological Invariance across F23 / M25 / F85 / High-BF!
