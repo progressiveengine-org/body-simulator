@@ -142,21 +142,49 @@ struct BoneSpatialHash {
   }
 
   bool push_outside_bones(V3& p, float min_clear_m) const {
-    Sample best{};
-    float d = 0.0f;
-    if (!nearest(p, min_clear_m, best, d)) return false;
-    const float signed_d = dot3(p - best.p, best.n);
-    if (signed_d < min_clear_m) {
-      if (signed_d <= 0.0005f) {
-        p = p + best.n * (min_clear_m - signed_d + 0.0006f);
-      } else {
-        V3 away = p - best.p;
-        away = (len3(away) > 1e-5f) ? norm3(away) : best.n;
-        p = best.p + away * (min_clear_m + 0.0005f);
+    const int cx = static_cast<int>(std::floor(p.x / kCell));
+    const int cy = static_cast<int>(std::floor(p.y / kCell));
+    const int cz = static_cast<int>(std::floor(p.z / kCell));
+    const float r2 = min_clear_m * min_clear_m;
+    V3 acc_push{0.0f, 0.0f, 0.0f};
+    float max_pen = 0.0f;
+    V3 worst_n{0.0f, 0.0f, 1.0f};
+    int hits = 0;
+    for (int dx = -1; dx <= 1; ++dx) {
+      for (int dy = -1; dy <= 1; ++dy) {
+        for (int dz = -1; dz <= 1; ++dz) {
+          const auto it = grid.find(key_of(cx + dx, cy + dy, cz + dz));
+          if (it == grid.end()) continue;
+          for (uint32_t idx : it->second) {
+            const Sample& s = pts[idx];
+            const V3 diff = p - s.p;
+            const float d2 = dot3(diff, diff);
+            if (d2 >= r2) continue;
+            const float signed_d = dot3(diff, s.n);
+            const float pen = min_clear_m - signed_d;
+            if (pen <= 0.0f) continue;
+            V3 dir = (signed_d <= 0.0004f || d2 < 1e-9f) ? s.n : norm3(diff);
+            acc_push = acc_push + dir * pen;
+            if (pen > max_pen) {
+              max_pen = pen;
+              worst_n = dir;
+            }
+            ++hits;
+          }
+        }
       }
-      return true;
     }
-    return false;
+    if (hits == 0) return false;
+    V3 avg = acc_push * (1.0f / static_cast<float>(hits));
+    if (len3(avg) < max_pen * 0.25f) {
+      // Opposing bone walls cancelled out in a tight corridor (e.g. intercostal / intermetacarpal):
+      // glide gently along worst_n + slight anterior/superior relief to exit the pinch without ping-pong!
+      avg = norm3(worst_n + V3{0.0f, 0.15f, 0.35f}) * (max_pen * 0.70f);
+    } else {
+      avg = norm3(avg) * std::min(max_pen * 0.75f + 0.0003f, min_clear_m * 0.90f);
+    }
+    p = p + avg;
+    return true;
   }
 };
 
@@ -286,8 +314,8 @@ struct LymphMeshAccum {
         const V3 dir = norm3(nrm * std::cos(ang) + bin * std::sin(ang));
         V3 vp = spine[static_cast<size_t>(i)] + dir * r;
         if (enforce_clear && bh) {
-          for (int pass = 0; pass < 3; ++pass) {
-            if (!bh->push_outside_bones(vp, 0.0032f)) break;
+          for (int pass = 0; pass < 4; ++pass) {
+            if (!bh->push_outside_bones(vp, 0.0024f)) break;
           }
         }
         mesh.positions.push_back(vp.x);
@@ -412,8 +440,8 @@ struct LymphMeshAccum {
         const float lz = st * sph * thk_r * crypt;
         V3 vp = ctr + ex * lx + ey * ly + ez * lz;
         if (enforce_clear && bh) {
-          for (int pass = 0; pass < 3; ++pass) {
-            if (!bh->push_outside_bones(vp, 0.0032f)) break;
+          for (int pass = 0; pass < 4; ++pass) {
+            if (!bh->push_outside_bones(vp, 0.0024f)) break;
           }
         }
         pts.push_back(vp);
@@ -1597,14 +1625,14 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
     if (acc->mesh.positions.empty() || acc->mesh.indices.empty()) continue;
     if (opt.enforce_bone_clearance && bh_ptr) {
       const size_t nv = acc->mesh.positions.size() / 3u;
-      for (int pass = 0; pass < 4; ++pass) {
+      for (int pass = 0; pass < 6; ++pass) {
         for (size_t i = 0; i < nv; ++i) {
           if (i < acc->mesh.vertex_material.size() &&
               acc->mesh.vertex_material[i] == static_cast<uint8_t>(BoneMaterialKind::LymphoidMalt)) {
             continue;
           }
           V3 p{acc->mesh.positions[i * 3u], acc->mesh.positions[i * 3u + 1u], acc->mesh.positions[i * 3u + 2u]};
-          if (bh_ptr->push_outside_bones(p, 0.0036f)) {
+          if (bh_ptr->push_outside_bones(p, 0.0024f)) {
             acc->mesh.positions[i * 3u] = p.x;
             acc->mesh.positions[i * 3u + 1u] = p.y;
             acc->mesh.positions[i * 3u + 2u] = p.z;
