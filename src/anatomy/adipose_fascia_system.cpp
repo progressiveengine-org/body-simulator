@@ -349,25 +349,39 @@ struct LiveSubstrateCloud {
     return hit ? max_z : fallback_z;
   }
 
-  /// Projects a facial point radially outward from `ref_c` onto the live `head` bone+muscle surface!
+  /// Projects a facial point radially onto the local weighted-mean live `head` bone+muscle surface
+  /// (using tight local neighborhood — NEVER max-envelope over distant cheekbones so pads NEVER float!).
   V3 project_onto_head_surface(const V3& ref_c, const V3& target_p, float search_r, float offset_m) const {
     const V3 ray = norm3(target_p - ref_c);
-    float best_proj = -1e9f;
-    const float sr2 = search_r * search_r;
-    bool hit = false;
+    const float sr = std::min(search_r, 0.011f);
+    const float sr2 = sr * sr;
+    double wsum = 0.0;
+    double psum = 0.0;
+    float nearest_d2 = 1e9f;
+    float nearest_along = 0.0f;
     for (const auto& s : head) {
       const V3 d = s.p - ref_c;
       const float along = dot3(d, ray);
-      if (along <= 0.01f) continue;
+      if (along <= 0.015f) continue;
       const V3 perp = d - ray * along;
-      if (dot3(perp, perp) <= sr2) {
-        if (along > best_proj) {
-          best_proj = along;
-          hit = true;
-        }
+      const float pd2 = dot3(perp, perp);
+      if (pd2 < nearest_d2) {
+        nearest_d2 = pd2;
+        nearest_along = along;
+      }
+      if (pd2 <= sr2) {
+        const double w = 1.0 / (pd2 + 2.0e-5);
+        wsum += w;
+        psum += w * static_cast<double>(along);
       }
     }
-    return hit ? (ref_c + ray * (best_proj + offset_m)) : target_p;
+    if (wsum > 1e-6) {
+      return ref_c + ray * (static_cast<float>(psum / wsum) + offset_m);
+    }
+    if (nearest_d2 < 0.032f * 0.032f) {
+      return ref_c + ray * (nearest_along + offset_m);
+    }
+    return target_p;
   }
 };
 
@@ -550,7 +564,8 @@ struct TissueMeshAccum {
         const float thick = max_thick_m * dome;
         const size_t idx = static_cast<size_t>(ir * kS + is);
         pts[idx] = surf + out_n * thick;            // Anterior / outer laminar face
-        pts[n_layer + idx] = surf - out_n * 0.0004f; // Deep flush face
+        // Fuse outer & inner sheets strictly along perimeter rim (ir == kR) for 100% watertight profile!
+        pts[n_layer + idx] = (ir == kR) ? pts[idx] : (surf - out_n * 0.0005f);
       }
     }
 
@@ -1062,7 +1077,6 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   const PartBBox* bb_stern = get_bb("Sternum");
   const PartBBox* bb_sac   = get_bb("Sacrum");
   const PartBBox* bb_sym   = get_bb("PubicSymphysisFibrocartilage");
-  const PartBBox* bb_c7    = get_bb("C7");
   const PartBBox* bb_t5    = get_bb("T5");
   const PartBBox* bb_t12   = get_bb("T12");
   const PartBBox* bb_l3    = get_bb("L3");
@@ -1077,7 +1091,6 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   const V3 sym_c = bb_sym ? bb_sym->ctr : V3{0.0f, -0.058f * h_sc,  0.064f * h_sc};
   const V3 pelv_c{0.0f, 0.5f * (sac_c.y + sym_c.y), 0.5f * (sac_c.z + sym_c.z)};
 
-  const float c7_y  = bb_c7  ? bb_c7->ctr.y  : (0.455f * h_sc);
   const float t5_y  = bb_t5  ? bb_t5->ctr.y  : (0.342f * h_sc);
   const float t12_y = bb_t12 ? bb_t12->ctr.y : (0.168f * h_sc);
   const float l3_y  = bb_l3  ? bb_l3->ctr.y  : (0.075f * h_sc);
@@ -1114,20 +1127,20 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   // ================================================================================================
   if (do_fas || do_tor) {
     const std::vector<V3> ctrl = {
-        {0.0f, sym_c.y - 0.064f * h_sc, pelv_c.z - 0.010f * h_sc},  // Infragluteal / perineal fold
-        {0.0f, pelv_c.y,                pelv_c.z},                   // Mid pelvis / gluteal prominence
-        {0.0f, l3_y,                    pelv_c.z + 0.004f * h_sc},   // Lumbar waist
-        {0.0f, t12_y,                   pelv_c.z + 0.006f * h_sc},   // Lower ribcage
-        {0.0f, t5_y,                    pelv_c.z + 0.003f * h_sc},   // Mid thorax / pectoral
-        {0.0f, c7_y - 0.022f * h_sc,    pelv_c.z - 0.008f * h_sc},   // Clavicular / upper trapezius slope
-        {0.0f, c7_y - 0.002f * h_sc,    pelv_c.z - 0.012f * h_sc},   // Smooth neck-base transition (ZERO turtleneck collar!)
+        {0.0f, sym_c.y - 0.064f * h_sc,    pelv_c.z - 0.010f * h_sc},  // Infragluteal / perineal fold
+        {0.0f, pelv_c.y,                   pelv_c.z},                   // Mid pelvis / gluteal prominence
+        {0.0f, l3_y,                       pelv_c.z + 0.004f * h_sc},   // Lumbar waist
+        {0.0f, t12_y,                      pelv_c.z + 0.006f * h_sc},   // Lower ribcage
+        {0.0f, t5_y,                       pelv_c.z + 0.003f * h_sc},   // Mid thorax / pectoral
+        {0.0f, lerp3(stern_bot, stern_top, 0.86f).y, pelv_c.z - 0.004f * h_sc}, // Upper sternum / infraclavicular
+        {0.0f, stern_top.y + 0.012f * h_sc,          pelv_c.z - 0.008f * h_sc}, // Clean clavicular margin (ZERO neck collar!)
     };
     const std::vector<float> ctrl_max_r = {
         0.220f * h_sc, 0.255f * h_sc, 0.235f * h_sc, 0.250f * h_sc,
-        0.265f * h_sc, 0.215f * h_sc, 0.140f * h_sc,
+        0.265f * h_sc, 0.240f * h_sc, 0.200f * h_sc,
     };
-    const std::vector<uint8_t> ctrl_j = {j_pe, j_pe, j_lu, j_th, j_th, j_cv, j_cv};
-    auto t_rings = build_spline_axis_rings(ctrl, ctrl_max_r, ctrl_j, 48, true, true);
+    const std::vector<uint8_t> ctrl_j = {j_pe, j_pe, j_lu, j_th, j_th, j_th, j_cv};
+    auto t_rings = build_spline_axis_rings(ctrl, ctrl_max_r, ctrl_j, 48, true, false);
 
     auto torso_sat_fn = [&](float vf, float ang) -> float {
       const float ant = std::max(0.0f, std::cos(ang));
