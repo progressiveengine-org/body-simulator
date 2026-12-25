@@ -505,7 +505,8 @@ void append_follicular_ovary(
         cl_pts.push_back(cl_c + (u_ax * std::cos(a) + v_ax * std::sin(a)) * (cl_r * wave_out) + cut_out * 0.00010f);
         cl_mats.push_back(m_lut); cl_ao.push_back(228u);
       }
-      // Note: cross(u_ax, v_ax) = cross(ex, ez) = -ey = +cut_out -> CCW (0, i0, i1) & (i0, o0, o1)/(i0, o1, i1) face +cut_out!
+      // Note: cross(u_ax, v_ax) = cross(ex, ez) = -ey = +cut_out -> CCW (0, i0, i1) faces +cut_out (provoking=i1 -> m_fib),
+      // and BOTH (i0, o0, o1) & (i1, i0, o1) face +cut_out with provoking vertex = o1 -> 100% solid golden m_lut!
       for (int k = 0; k < kClN; ++k) {
         const uint32_t i0 = static_cast<uint32_t>(1 + k);
         const uint32_t i1 = static_cast<uint32_t>(1 + ((k + 1) % kClN));
@@ -513,7 +514,7 @@ void append_follicular_ovary(
         const uint32_t o1 = static_cast<uint32_t>(1 + kClN + ((k + 1) % kClN));
         cl_tris.push_back(0u); cl_tris.push_back(i0); cl_tris.push_back(i1);
         cl_tris.push_back(i0); cl_tris.push_back(o0); cl_tris.push_back(o1);
-        cl_tris.push_back(i0); cl_tris.push_back(o1); cl_tris.push_back(i1);
+        cl_tris.push_back(i1); cl_tris.push_back(i0); cl_tris.push_back(o1);
       }
       append_submesh(mesh, cl_pts, cl_tris, cl_mats, cl_ao, j_pelv);
 
@@ -830,8 +831,10 @@ V3 append_testis_epididymis_cord(
       const float base_r = ((0.00220f + 0.00220f * caput + 0.00032f * cauda) * (1.0f - tail_match) +
                             0.00145f * tail_match) * coil_rip * h_scale;
       const float end_cap = (t < 0.06f) ? std::sqrt(std::max(0.28f, t / 0.06f)) : 1.0f;
-      epi_rx[static_cast<size_t>(k)] = base_r * (1.08f - 0.08f * tail_match) * end_cap;
-      epi_ry[static_cast<size_t>(k)] = base_r * (0.86f + 0.14f * tail_match) * end_cap;
+      // Tuck final 10% smoothly inside the ascending Vas Deferens lumen (0.00 mm collar rim!)
+      const float vas_tuck = 1.0f - 0.34f * smoothstep01((t - 0.88f) / 0.12f);
+      epi_rx[static_cast<size_t>(k)] = base_r * (1.08f - 0.08f * tail_match) * end_cap * vas_tuck;
+      epi_ry[static_cast<size_t>(k)] = base_r * (0.86f + 0.14f * tail_match) * end_cap * vas_tuck;
     }
     append_smooth_tube(mesh, epi_p, epi_rx, epi_ry, 14, BoneMaterialKind::ReproductiveGonad, 222u, j_pelv);
 
@@ -883,8 +886,8 @@ V3 append_testis_epididymis_cord(
       }
       append_round_tube(mesh, vp, vr, 7, BoneMaterialKind::SystemicVein, 222u, j_pelv);
     }
-    // Return penultimate upward point so Vas Deferens overlaps Cauda cleanly along exact upward tangent (0.00 mm seam!)
-    return epi_p[static_cast<size_t>(kEpiN - 4)];
+    // Return tangent-matched point inside Cauda transition so Vas Deferens merges with 0.00 mm collar!
+    return epi_p[static_cast<size_t>(kEpiN - 6)];
   }
 }
 
@@ -1368,10 +1371,9 @@ void build_female_reproductive_submm(
                      std::vector<uint8_t>(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveMucosa)), ao_t, j_pelv);
     }
 
-    // 2B. 16 Delicate Tapered Organic Floral Fimbriae drifting gently over Ovary (rounded petal tips, ZERO macaroni stubs!)
-    //     + Gently Arched Fimbria Ovarica grazing tubal pole (NEVER a stiff skewer!)
-    const V3 infund = t_path.back() + inf_t * (0.0006f * scale_lin);
-    const float r_rim = t_rad.back() * 1.04f;
+    // 2B. 16 Delicate Velvet Floral Fimbriae emerging seamlessly from rolled trumpet lip over Ovary!
+    const V3 infund = t_path.back() + inf_t * (0.0012f * scale_lin);
+    const float r_rim = t_rad.back() * 1.02f;
     const V3 fimb_dir = norm3(ovary_ctr - infund);
     for (int f = 0; f < 16; ++f) {
       const float ang = (2.0f * kPi * static_cast<float>(f)) / 16.0f + 0.08f * std::sin(static_cast<float>(f) * 2.3f);
@@ -1383,15 +1385,15 @@ void build_female_reproductive_submm(
       std::vector<float> frx(14), fry(14);
       for (int j = 0; j < 14; ++j) {
         const float tfm = static_cast<float>(j) / 13.0f;
-        const float flare = (0.0015f * std::sin(kPi * 0.72f * tfm) + 0.0006f * tfm) * scale_lin;
-        const float wave  = 0.00075f * std::sin(kPi * 1.4f * tfm + ang * 1.5f) * tfm * scale_lin;
-        const V3 dir_bl = norm3(lerp3(inf_t, fimb_dir, smoothstep01(tfm / 0.70f)));
+        const float flare = (0.0011f * std::sin(kPi * 0.72f * tfm) + 0.0004f * tfm) * scale_lin;
+        const float wave  = 0.00065f * std::sin(kPi * 1.4f * tfm + ang * 1.5f) * tfm * scale_lin;
+        const V3 dir_bl = norm3(lerp3(inf_t, fimb_dir, smoothstep01(tfm / 0.72f)));
         fp[static_cast<size_t>(j)] = root_p + dir_bl * (len_var * tfm) + rad * flare + tan_f * wave;
-        // Delicate velvety floral frond tapering gracefully from 0.56 mm root to soft 0.16 mm rounded tip!
-        const float tip_round = (tfm > 0.72f) ? std::sqrt(std::max(0.10f, 1.0f - std::pow((tfm - 0.72f) / 0.28f, 2.0f))) : 1.0f;
-        const float wf = (0.00056f - 0.00024f * tfm) * tip_round * scale_lin;
-        frx[static_cast<size_t>(j)] = wf * 1.18f;
-        fry[static_cast<size_t>(j)] = wf * 0.54f;
+        // Slender organically rounded velvet fimbrial fronds tapering smoothly to 0.12 mm rounded tips!
+        const float tip_round = (tfm > 0.68f) ? std::sqrt(std::max(0.08f, 1.0f - std::pow((tfm - 0.68f) / 0.32f, 2.0f))) : 1.0f;
+        const float wf = (0.00048f - 0.00024f * tfm) * tip_round * scale_lin;
+        frx[static_cast<size_t>(j)] = wf * 1.05f;
+        fry[static_cast<size_t>(j)] = wf * 0.78f;
       }
       append_smooth_tube(out_mesh, fp, frx, fry, 10, BoneMaterialKind::ReproductiveMucosa, 234u, j_pelv);
     }
@@ -2165,15 +2167,15 @@ void build_male_reproductive_submm(
       append_round_tube(out_mesh, cd_p, cd_r, 8, BoneMaterialKind::ReproductiveMucosa, 224u, j_pelv);
     }
 
-    // 2F. Paired Slender Anterior Puboprostatic Fascial Bands tucked neatly beneath Santorini venous plexus
+    // 2F. Paired Slender Anterior Puboprostatic Fascial Sheets hugging prostatic apex cleanly behind Santorini arch
     if (!sagittal_cutaway) {
       uint8_t dummy_ao = 220u;
-      const float th_pp = (sgn > 0.0f) ? 0.34f : (2.0f * kPi - 0.34f);
-      const V3 pp0 = eval_prostate_pt(-0.42f, th_pp, dummy_ao);
-      const V3 pp1 = pp0 + V3{sgn * 0.0014f * h_scale, -0.0008f * h_scale, +0.0056f * h_scale};
+      const float th_pp = (sgn > 0.0f) ? 0.44f : (2.0f * kPi - 0.44f);
+      const V3 pp0 = eval_prostate_pt(-0.34f, th_pp, dummy_ao);
+      const V3 pp1 = pp0 + V3{sgn * 0.0020f * h_scale, +0.0008f * h_scale, +0.0042f * h_scale};
       append_smooth_tube(out_mesh, {pp0, lerp3(pp0, pp1, 0.5f), pp1},
-                         {0.0014f * h_scale, 0.0012f * h_scale, 0.0007f * h_scale},
-                         {0.00045f * h_scale, 0.00040f * h_scale, 0.00028f * h_scale},
+                         {0.0013f * h_scale, 0.0011f * h_scale, 0.00055f * h_scale},
+                         {0.00038f * h_scale, 0.00034f * h_scale, 0.00022f * h_scale},
                          8, BoneMaterialKind::ReproductivePeritonealFold, 218u, j_pelv);
     }
   }
