@@ -1245,20 +1245,29 @@ int main(int argc, char** argv) {
   glBindVertexArray(0);
 
   // Build 4-pass render targets (Shadow 4096px for 2K/4K/8K, MRT HDR Scene, Half-Res SSAO, Quarter-Res Bloom, Output)
+  // Prefer GL_DEPTH_COMPONENT32F (GL_FLOAT) over GL_DEPTH_COMPONENT24 to guarantee zero depth-unpack contour banding on Mesa llvmpipe!
   const int sh_size = (width >= 1400 || height >= 1400) ? 4096 : 2048;
-  GLuint sh_fbo = 0, sh_depth = make_tex(sh_size, sh_size, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST);
+  GLuint sh_fbo = 0;
+  GLuint sh_depth = make_tex(sh_size, sh_size, GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, GL_NEAREST);
   glGenFramebuffers(1, &sh_fbo);
   glBindFramebuffer(GL_FRAMEBUFFER, sh_fbo);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sh_depth, 0);
   const GLenum none_buf = GL_NONE;
   glDrawBuffers(1, &none_buf);
+  bool sh_32f_ok = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  if (!sh_32f_ok) {
+    glDeleteTextures(1, &sh_depth);
+    sh_depth = make_tex(sh_size, sh_size, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sh_depth, 0);
+  }
 
   const GLint hdr_int = GL_RGBA16F;
   const GLenum hdr_typ = GL_HALF_FLOAT;
   GLuint sc_fbo = 0;
   GLuint sc_col = make_tex(width, height, hdr_int, GL_RGBA, hdr_typ, GL_LINEAR);
   GLuint sc_nrm = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_NEAREST);
-  GLuint sc_dep = make_tex(width, height, GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST);
+  GLuint sc_dep = make_tex(width, height, sh_32f_ok ? GL_DEPTH_COMPONENT32F : GL_DEPTH_COMPONENT24,
+                           GL_DEPTH_COMPONENT, sh_32f_ok ? GL_FLOAT : GL_UNSIGNED_INT, GL_NEAREST);
   glGenFramebuffers(1, &sc_fbo);
   glBindFramebuffer(GL_FRAMEBUFFER, sc_fbo);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sc_col, 0);
@@ -1274,6 +1283,8 @@ int main(int argc, char** argv) {
     sc_col = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sc_col, 0);
   }
+  const char* gl_ren = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+  std::printf("[bs_studio_render] GL='%s' depth32f=%d hdr16f=%d\n", gl_ren ? gl_ren : "?", sh_32f_ok ? 1 : 0, hdr_ok ? 1 : 0);
 
   const int ao_w = std::max(1, width / 2), ao_h = std::max(1, height / 2);
   GLuint ao_fbo_a = 0, ao_fbo_b = 0;

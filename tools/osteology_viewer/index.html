@@ -1955,27 +1955,25 @@
         rough = mix(0.20, 0.11, chyle); sss = 0.76; coat = 0.72; coatRough = 0.08; f0Scalar = 0.048;
         sheen = 0.24; sheenTint = vec3(0.84, 0.99, 0.86); sssTint = vec3(0.56, 0.94, 0.64);
       } else if (mId == 174) {
-        float plica = 0.5 + 0.5 * sin(lp.x * 520.0 + lp.y * 380.0 + nMacro * 5.2);
-        float fold = smoothstep(0.14, 0.86, plica * 0.42 + nMid * 0.40 + nFine * 0.18);
-        float capV = smoothstep(0.76, 0.94, nMid * 0.65 + nFine * 0.35);
-        baseCol = mix(vec3(0.58, 0.19, 0.22), vec3(0.86, 0.46, 0.45), fold);
-        baseCol = mix(baseCol, vec3(0.48, 0.11, 0.14), capV * 0.28);
-        rough = mix(0.24, 0.13, fold); sss = 0.76; coat = 0.76; coatRough = 0.080; f0Scalar = 0.047;
+        float fold = smoothstep(0.16, 0.84, nMacro * 0.34 + nMid * 0.44 + nFine * 0.22);
+        float capV = smoothstep(0.76, 0.94, nMid * 0.62 + nFine * 0.38);
+        baseCol = mix(vec3(0.56, 0.18, 0.21), vec3(0.84, 0.44, 0.43), fold);
+        baseCol = mix(baseCol, vec3(0.46, 0.10, 0.14), capV * 0.24);
+        rough = mix(0.28, 0.16, fold); sss = 0.78; coat = 0.68; coatRough = 0.095; f0Scalar = 0.046;
         sheen = 0.22; sheenTint = vec3(0.98, 0.78, 0.80); sssTint = vec3(0.98, 0.30, 0.28);
       } else if (mId == 173) {
-        float boss = smoothstep(0.16, 0.84, nMacro * 0.50 + nMid * 0.35 + nFine * 0.15);
-        float sulc = 1.0 - smoothstep(0.18, 0.52, nMacro * 0.62 + nMid * 0.38);
-        baseCol = mix(vec3(0.72, 0.58, 0.53), vec3(0.93, 0.86, 0.80), boss);
-        baseCol = mix(baseCol, vec3(0.62, 0.44, 0.41), sulc * 0.26);
-        rough = mix(0.30, 0.16, boss); sss = 0.70; coat = 0.60; coatRough = 0.115; f0Scalar = 0.046;
-        sheen = 0.24; sheenTint = vec3(0.99, 0.93, 0.89); sssTint = vec3(0.96, 0.52, 0.44);
+        float boss = smoothstep(0.16, 0.84, nMacro * 0.48 + nMid * 0.36 + nFine * 0.16);
+        float sulc = 1.0 - smoothstep(0.18, 0.52, nMacro * 0.60 + nMid * 0.40);
+        baseCol = mix(vec3(0.73, 0.60, 0.54), vec3(0.92, 0.85, 0.79), boss);
+        baseCol = mix(baseCol, vec3(0.60, 0.43, 0.40), sulc * 0.24);
+        rough = mix(0.34, 0.20, boss); sss = 0.70; coat = 0.50; coatRough = 0.135; f0Scalar = 0.045;
+        sheen = 0.22; sheenTint = vec3(0.99, 0.93, 0.89); sssTint = vec3(0.96, 0.52, 0.44);
       } else if (mId == 172) {
-        float whorl = 0.5 + 0.5 * sin(lp.y * 340.0 + lp.x * 240.0 + nMacro * 6.5) * cos(lp.z * 310.0 - lp.y * 220.0 + nMid * 3.2);
-        float mott = smoothstep(0.15, 0.85, whorl * 0.44 + nMid * 0.40 + nFine * 0.16);
-        float subVen = smoothstep(0.78, 0.94, abs(sin(lp.x * 290.0 + nMacro * 7.0)) * nMid);
-        baseCol = mix(vec3(0.43, 0.17, 0.19), vec3(0.70, 0.36, 0.36), mott);
-        baseCol = mix(baseCol, vec3(0.34, 0.11, 0.16), subVen * 0.34);
-        rough = mix(0.28, 0.17, mott); sss = 0.66; coat = 0.60; coatRough = 0.105; f0Scalar = 0.047;
+        float mott = smoothstep(0.16, 0.86, nMacro * 0.46 + nMid * 0.38 + nFine * 0.16);
+        float microV = 1.0 - smoothstep(0.015, 0.095, voronoiEdge3(lp * 195.0));
+        baseCol = mix(vec3(0.46, 0.18, 0.20), vec3(0.71, 0.37, 0.37), mott);
+        baseCol = mix(baseCol, vec3(0.36, 0.11, 0.15), microV * 0.22);
+        rough = mix(0.33, 0.21, mott); sss = 0.68; coat = 0.52; coatRough = 0.125; f0Scalar = 0.046;
         sheen = 0.20; sheenTint = vec3(0.95, 0.76, 0.77); sssTint = vec3(0.96, 0.28, 0.25);
       } else if (mId == 171) {
         float lob = smoothstep(0.22, 0.78, nMid * 0.65 + nFine * 0.35);
@@ -11308,7 +11306,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=75";
+  const LOADER_VQ = "?v=76";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;

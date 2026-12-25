@@ -447,36 +447,33 @@ void main() {
       epimysSheen = 0.24; epimysCol = vec3(0.84, 0.99, 0.86);
       sssTint = vec3(0.56, 0.94, 0.64);
     } else if (vMat > 173.5) {
-      // 174 ReproductiveMucosa (~34 HU): velvety coral-rose plicated tubal/fimbrial, endometrial & urethral mucosa
-      float plica = 0.5 + 0.5 * sin(vRestPos.x * 520.0 + vRestPos.y * 380.0 + nCnsMac * 5.2);
-      float fold = smoothstep(0.14, 0.86, plica * 0.42 + nCnsMid * 0.40 + nCnsFin * 0.18);
-      float capV = smoothstep(0.76, 0.94, nCnsMid * 0.65 + nCnsFin * 0.35);
-      baseCol = mix(vec3(0.58, 0.19, 0.22), vec3(0.86, 0.46, 0.45), fold);
-      baseCol = mix(baseCol, vec3(0.48, 0.11, 0.14), capV * 0.28);
-      n = normalize(n + vec3((plica - 0.5) * 0.055 * uRelief, (nCnsMid - 0.5) * 0.045 * uRelief, (nCnsFin - 0.5) * 0.035 * uRelief));
-      rough = mix(0.24, 0.13, fold); sss = 0.76; coat = 0.76; coatRough = 0.080; f0Scalar = 0.047;
+      // 174 ReproductiveMucosa (~34 HU): velvety coral-rose tubal/fimbrial, endometrial & urethral mucosa
+      float fold = smoothstep(0.16, 0.84, nCnsMac * 0.34 + nCnsMid * 0.44 + nCnsFin * 0.22);
+      float capV = smoothstep(0.76, 0.94, nCnsMid * 0.62 + nCnsFin * 0.38);
+      baseCol = mix(vec3(0.56, 0.18, 0.21), vec3(0.84, 0.44, 0.43), fold);
+      baseCol = mix(baseCol, vec3(0.46, 0.10, 0.14), capV * 0.24);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.048 * uRelief, (nCnsFin - 0.5) * 0.042 * uRelief, (nCnsMac - 0.5) * 0.030 * uRelief));
+      rough = mix(0.28, 0.16, fold); sss = 0.78; coat = 0.68; coatRough = 0.095; f0Scalar = 0.046;
       epimysSheen = 0.22; epimysCol = vec3(0.98, 0.78, 0.80);
       sssTint = vec3(0.98, 0.30, 0.28);
     } else if (vMat > 172.5) {
-      // 173 ReproductiveGonad (~35 HU): pearly tunica-albuginea ovarian cortex w/ follicle domes / lobulated seminal vesicle
-      float boss = smoothstep(0.16, 0.84, nCnsMac * 0.50 + nCnsMid * 0.35 + nCnsFin * 0.15);
-      float sulc = 1.0 - smoothstep(0.18, 0.52, nCnsMac * 0.62 + nCnsMid * 0.38);
-      baseCol = mix(vec3(0.72, 0.58, 0.53), vec3(0.93, 0.86, 0.80), boss);
-      baseCol = mix(baseCol, vec3(0.62, 0.44, 0.41), sulc * 0.26);
-      n = normalize(n + vec3((nCnsMid - 0.5) * 0.060 * uRelief, (nCnsFin - 0.5) * 0.045 * uRelief, (nCnsMac - 0.5) * 0.035 * uRelief));
-      rough = mix(0.30, 0.16, boss); sss = 0.70; coat = 0.60; coatRough = 0.115; f0Scalar = 0.046;
-      epimysSheen = 0.24; epimysCol = vec3(0.99, 0.93, 0.89);
+      // 173 ReproductiveGonad (~35 HU): pearly tunica-albuginea ovarian cortex / lobulated seminal vesicle capsule
+      float boss = smoothstep(0.16, 0.84, nCnsMac * 0.48 + nCnsMid * 0.36 + nCnsFin * 0.16);
+      float sulc = 1.0 - smoothstep(0.18, 0.52, nCnsMac * 0.60 + nCnsMid * 0.40);
+      baseCol = mix(vec3(0.73, 0.60, 0.54), vec3(0.92, 0.85, 0.79), boss);
+      baseCol = mix(baseCol, vec3(0.60, 0.43, 0.40), sulc * 0.24);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.055 * uRelief, (nCnsFin - 0.5) * 0.042 * uRelief, (nCnsMac - 0.5) * 0.030 * uRelief));
+      rough = mix(0.34, 0.20, boss); sss = 0.70; coat = 0.50; coatRough = 0.135; f0Scalar = 0.045;
+      epimysSheen = 0.22; epimysCol = vec3(0.99, 0.93, 0.89);
       sssTint = vec3(0.96, 0.52, 0.44);
     } else if (vMat > 171.5) {
-      // 172 ReproductiveUterusProstate (~40 HU): dense fibromuscular rose-terracotta myometrium / prostate stroma w/ subserosal microvasculature
-      float whorl = 0.5 + 0.5 * sin(vRestPos.y * 340.0 + vRestPos.x * 240.0 + nCnsMac * 6.5)
-                              * cos(vRestPos.z * 310.0 - vRestPos.y * 220.0 + nCnsMid * 3.2);
-      float mott = smoothstep(0.15, 0.85, whorl * 0.44 + nCnsMid * 0.40 + nCnsFin * 0.16);
-      float subVen = smoothstep(0.78, 0.94, abs(sin(vRestPos.x * 290.0 + nCnsMac * 7.0)) * nCnsMid);
-      baseCol = mix(vec3(0.43, 0.17, 0.19), vec3(0.70, 0.36, 0.36), mott);
-      baseCol = mix(baseCol, vec3(0.34, 0.11, 0.16), subVen * 0.34);
-      n = normalize(n + vec3((whorl - 0.5) * 0.048 * uRelief, (nCnsMid - 0.5) * 0.040 * uRelief, (nCnsFin - 0.5) * 0.028 * uRelief));
-      rough = mix(0.28, 0.17, mott); sss = 0.66; coat = 0.60; coatRough = 0.105; f0Scalar = 0.047;
+      // 172 ReproductiveUterusProstate (~40 HU): dense fibromuscular rose-terracotta myometrium / prostate stroma w/ fine capillary filigree
+      float mott = smoothstep(0.16, 0.86, nCnsMac * 0.46 + nCnsMid * 0.38 + nCnsFin * 0.16);
+      float microV = 1.0 - smoothstep(0.015, 0.095, voronoiEdge3(vRestPos * 195.0));
+      baseCol = mix(vec3(0.46, 0.18, 0.20), vec3(0.71, 0.37, 0.37), mott);
+      baseCol = mix(baseCol, vec3(0.36, 0.11, 0.15), microV * 0.22);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.045 * uRelief, (nCnsFin - 0.5) * 0.038 * uRelief, (nCnsMac - 0.5) * 0.028 * uRelief));
+      rough = mix(0.33, 0.21, mott); sss = 0.68; coat = 0.52; coatRough = 0.125; f0Scalar = 0.046;
       epimysSheen = 0.20; epimysCol = vec3(0.95, 0.76, 0.77);
       sssTint = vec3(0.96, 0.28, 0.25);
     } else if (vMat > 170.5) {

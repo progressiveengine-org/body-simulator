@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v75)"
+        description: "Artifact prefix tag (e.g. v76)"
         type: string
-        default: "v75"
+        default: "v76"
   push:
     branches: [main]
     paths:
@@ -74,24 +74,24 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v75' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v76' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
           # Female high-detail isolated anterior-superior 3/4, posterior, sagittal cutaway & in-situ hemipelvis/inlet
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 18 --pitch 24 --fov 32 --width 1024 --height 1024 --out "$OUT/${TAG}_f01_female_macro_ant34.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 165 --pitch 18 --fov 32 --width 1024 --height 1024 --out "$OUT/${TAG}_f02_female_macro_post.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 18 --pitch 22 --fov 40 --width 1024 --height 1024 --out "$OUT/${TAG}_f01_female_macro_ant34.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 164 --pitch 18 --fov 42 --width 1024 --height 1024 --out "$OUT/${TAG}_f02_female_macro_post.png"
           ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -82 --pitch 4 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_f03_female_histology_cutaway.png"
           ./build/bs_studio_render --target PelvisSacrum --organs reproductive --sex female --age 23 --yaw 0 --pitch 46 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_f04_female_pelvis_insitu.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex female --age 23 --yaw -88 --pitch 0 --fov 35 --cam-y -0.036 --width 1024 --height 1024 --out "$OUT/${TAG}_f05_female_sagittal_hemipelvis.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_inlet_insitu --sex female --age 23 --yaw 0 --pitch 52 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_f06_female_inlet_3comp.png"
 
-          # Male high-detail isolated posterior/anterior 3/4, 25y & 85y BPH zonal cutaway & in-situ hemipelvis/pelvis
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 158 --pitch 16 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_m01_male_macro_post34.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 22 --pitch 16 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_m02_male_macro_ant34.png"
+          # Male high-detail isolated posterior/anterior 3/4, 85y BPH zonal cutaway & in-situ hemipelvis/pelvis
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 160 --pitch 16 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_m01_male_macro_post34.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 20 --pitch 14 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_m02_male_macro_ant34.png"
           ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex male --age 85 --yaw -82 --pitch 4 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_m03_male_bph85_zonal_cutaway.png"
           ./build/bs_studio_render --target PelvisSacrum --organs reproductive --sex male --age 25 --yaw 0 --pitch 46 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m04_male_pelvis_insitu.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex male --age 25 --yaw -88 --pitch 0 --fov 35 --cam-y -0.040 --width 1024 --height 1024 --out "$OUT/${TAG}_m05_male_sagittal_hemipelvis.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex male --age 25 --yaw -88 --pitch 0 --fov 36 --cam-y -0.044 --width 1024 --height 1024 --out "$OUT/${TAG}_m05_male_sagittal_hemipelvis.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_inlet_insitu --sex male --age 25 --yaw 0 --pitch 52 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m06_male_inlet_3comp.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
