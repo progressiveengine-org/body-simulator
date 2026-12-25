@@ -1136,8 +1136,8 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
         {0.0f, stern_top.y + 0.012f * h_sc,          pelv_c.z - 0.008f * h_sc}, // Clean clavicular margin (ZERO neck collar!)
     };
     const std::vector<float> ctrl_max_r = {
-        0.220f * h_sc, 0.255f * h_sc, 0.235f * h_sc, 0.250f * h_sc,
-        0.265f * h_sc, 0.240f * h_sc, 0.200f * h_sc,
+        0.240f * h_sc, 0.275f * h_sc, 0.260f * h_sc, 0.275f * h_sc,
+        0.295f * h_sc, 0.285f * h_sc, 0.265f * h_sc,
     };
     const std::vector<uint8_t> ctrl_j = {j_pe, j_pe, j_lu, j_th, j_th, j_th, j_cv};
     auto t_rings = build_spline_axis_rings(ctrl, ctrl_max_r, ctrl_j, 48, true, false);
