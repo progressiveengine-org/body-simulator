@@ -27,6 +27,7 @@
 
 #include "anatomy/ligament_system.h"
 #include "anatomy/muscle_system.h"
+#include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
 #include "anatomy/skeleton_entheses.h"
 #include "anatomy/skeleton_mesh.h"
@@ -687,6 +688,12 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_lymphatic_organs_to_skeleton(sf, f28_mus, lymph_opts);
         (void)bs::anatomy::attach_lymphatic_organs_to_skeleton(sm, m28_mus, lymph_opts);
         (void)bs::anatomy::attach_lymphatic_organs_to_skeleton(sa, f82_mus, lymph_opts);
+        // Attach Phase 5A Full-Body Systemic Arterial & Venous Vascular Tree bridging live MRI organ hila (morph=1, rig=1!)
+        bs::anatomy::VascularBuildOptions vasc_opts{};
+        vasc_opts.include_core_aorta_cava_trunks = false;
+        (void)bs::anatomy::attach_systemic_vascular_to_skeleton(sf, f28_mus, vasc_opts);
+        (void)bs::anatomy::attach_systemic_vascular_to_skeleton(sm, m28_mus, vasc_opts);
+        (void)bs::anatomy::attach_systemic_vascular_to_skeleton(sa, f82_mus, vasc_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

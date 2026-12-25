@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v86)"
+        description: "Artifact prefix tag (e.g. v87)"
         type: string
-        default: "v86"
+        default: "v87"
   push:
     branches: [main]
     paths:
@@ -60,47 +60,41 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libgl1-mesa-dri libharfbuzz-dev g++-14 python3-pil
 
-      - name: Build studio renderer, exporter & endocrine test (FULL)
+      - name: Build studio renderer, exporter & vascular test (FULL)
         env:
           CC: gcc-14
           CXX: g++-14
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
-          cmake --build build --target bs_studio_render bs_osteology_exporter bs_endocrine_reproductive_test -j4
-          ./build/bs_endocrine_reproductive_test
+          cmake --build build --target bs_studio_render bs_osteology_exporter bs_vascular_system_test -j4
+          ./build/bs_vascular_system_test
 
-      - name: Render high-resolution sub-mm reproductive visual audits (Mesa EGL)
+      - name: Render Phase 5A systemic vascular tree & organ-hilum visual audits (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v86' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v87' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
-          # Sheet 1 — Female Gross & Sub-mm Adnexa (4 panels)
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 18 --pitch 18 --fov 42 --width 1024 --height 1024 --out "$OUT/${TAG}_f01_female_ant34.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 164 --pitch 16 --fov 42 --width 1024 --height 1024 --out "$OUT/${TAG}_f02_female_post.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 148 --pitch 10 --cam-x 0.46 --cam-y 0.34 --cam-z 0.02 --dist 1.15 --fov 26 --width 1024 --height 1024 --out "$OUT/${TAG}_f03_female_ovary_fimbriae_macro.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --sex female --age 23 --yaw 0 --pitch 44 --fov 30 --width 1024 --height 1024 --out "$OUT/${TAG}_f04_female_pelvis_insitu.png"
+          # Sheet 1 — Full-Body Systemic Vascular Cast & In-Situ Skeleton (F23 & M25)
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular --organs-only --sex female --age 23 --yaw 10 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_v01_full_cast_ant_f23.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular --organs-only --sex female --age 23 --yaw 170 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_v02_full_cast_post_f23.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular --sex female --age 23 --yaw 14 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_v03_full_insitu_ant_f23.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular --sex male --age 25 --yaw -14 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_v04_full_insitu_ant_m25.png"
 
-          # Sheet 2 — Female Sub-mm Histological Cutaways & 3-Compartment Hemipelvis (4 panels)
-          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -82 --pitch 4 --fov 42 --width 1024 --height 1024 --out "$OUT/${TAG}_f05_female_cutaway_full.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -84 --pitch 2 --cam-x -0.24 --cam-y -0.02 --cam-z 0.08 --dist 1.22 --fov 32 --width 1024 --height 1024 --out "$OUT/${TAG}_f06_female_cervix_4layer_macro.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw 44 --pitch 4 --cam-x 0.36 --cam-y 0.32 --cam-z 0.05 --dist 0.88 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_f07_female_ovary_cutaway_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex female --age 23 --yaw -88 --pitch 0 --fov 35 --cam-y -0.036 --width 1024 --height 1024 --out "$OUT/${TAG}_f08_female_sagittal_hemipelvis.png"
+          # Sheet 2 — Organ-Hilum Bridging & Head/Neck Carotid-Vertebral + Dural Venous Sinuses
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular_viscera --organs-only --sex female --age 23 --yaw 16 --pitch 6 --cam-y 0.22 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v05_viscera_hilum_ant.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular_viscera --organs-only --sex female --age 23 --yaw 164 --pitch 6 --cam-y 0.22 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v06_viscera_hilum_post.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular_brain --organs-only --sex female --age 23 --yaw 34 --pitch 8 --dist 2.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v07_head_neck_carotid_sinuses.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular --sex female --age 23 --yaw 32 --pitch 8 --cam-y 0.62 --dist 0.66 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_v08_head_neck_insitu_skull.png"
 
-          # Sheet 3 — Male Sub-mm Prostate + Multilobular SV + Complete Bilateral Testes/Epididymis/Pampiniform Plexus (4 panels)
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 158 --pitch 14 --cam-x 0.0 --cam-y 0.14 --cam-z -0.30 --dist 1.25 --fov 32 --width 1024 --height 1024 --out "$OUT/${TAG}_m01_male_prostate_sv_post34.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 4 --pitch 26 --cam-x 0.0 --cam-y 0.12 --cam-z -0.24 --dist 1.15 --fov 32 --width 1024 --height 1024 --out "$OUT/${TAG}_m02_male_prostate_ant34.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw -34 --pitch 8 --cam-x 0.0 --cam-y -0.44 --cam-z 0.30 --dist 1.25 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_m03_male_testes_epididymis_cord.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --sex male --age 25 --yaw 22 --pitch 18 --cam-y -0.14 --fov 42 --width 1024 --height 1024 --out "$OUT/${TAG}_m04_male_pelvis_testes_insitu.png"
-
-          # Sheet 4 — Male Sub-mm McNeal 4-Zone BPH & Testicular Cutaways + Pelvimetry (4 panels)
-          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex male --age 85 --yaw -82 --pitch 4 --cam-x -0.20 --cam-y 0.14 --cam-z -0.28 --dist 1.10 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m05_male_bph85_mcneal_cutaway.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex male --age 25 --yaw -84 --pitch 4 --cam-x -0.02 --cam-y -0.54 --cam-z 0.36 --dist 1.12 --fov 32 --width 1024 --height 1024 --out "$OUT/${TAG}_m06_male_testis_cutaway_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex male --age 25 --yaw -88 --pitch 0 --fov 42 --cam-y -0.08 --width 1024 --height 1024 --out "$OUT/${TAG}_m07_male_sagittal_hemipelvis.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_inlet_insitu --sex female --age 23 --yaw 0 --pitch 52 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m08_female_inlet_3comp.png"
+          # Sheet 3 — Extremity Macros: Thorax/Pelvis, Upper Limb Palmar/Cubital & Lower Limb Femoral/Saphenous/Pedal
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular --sex female --age 23 --yaw 160 --pitch 10 --cam-y 0.28 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v09_thorax_azygos_intercostals.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular --sex female --age 23 --yaw 18 --pitch 6 --cam-x 0.24 --cam-y 0.12 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v10_upper_limb_palmar_cubital.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular --sex female --age 23 --yaw 22 --pitch 6 --cam-y -0.26 --dist 1.05 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v11_lower_limb_femoral_gsv.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular --sex female --age 23 --yaw 152 --pitch 8 --cam-y -0.56 --dist 0.82 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v12_lower_leg_popliteal_pedal.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
           import os, sys
@@ -125,36 +119,30 @@ jobs:
                   im.paste(Image.open(path).resize((1024, 1024), Image.LANCZOS), (x0, y0 + 38))
               im.save(os.path.join(out_dir, name), optimize=True)
 
-          sheet(f"{tag}_sheet1_female_gross_and_adnexa.png",
-                f"Body Simulator {tag} — Sub-mm Female Internal Reproductive Anatomy & Adnexa Macro (23y)",
-                [("A. Anterior 3/4 — Uterus, Full Vagina, Translucent Broad Ligament & Vessels", f"{out_dir}/{tag}_f01_female_ant34.png"),
-                 ("B. Posterior — 14-Follicle Ovaries, 22 Branched Fimbriae & Uterosacral Folds", f"{out_dir}/{tag}_f02_female_post.png"),
-                 ("C. Sub-mm Macro — Follicular Ovary, Plical Ostium, 22 Branched Fimbriae & Epoophoron", f"{out_dir}/{tag}_f03_female_ovary_fimbriae_macro.png"),
-                 ("D. Pelvis In-Situ — True Pelvic Cavity, Broad/Round/Cardinal/Uterosacral Ligaments", f"{out_dir}/{tag}_f04_female_pelvis_insitu.png")])
-          sheet(f"{tag}_sheet2_female_submm_cutaways.png",
-                f"Body Simulator {tag} — Sub-mm Female 4-Layer Histological Cutaways & Hemipelvis (23y)",
-                [("A. Full 4-Layer Cutaway — 67mm Ant (Urethra/Pawlik) vs 93mm Post Vagina & Cervix", f"{out_dir}/{tag}_f05_female_cutaway_full.png"),
-                 ("B. Macro — Portio Vaginalis, 6.5/18mm Fornices, Cervical Stroma & 3D Arbor Vitae", f"{out_dir}/{tag}_f06_female_cervix_4layer_macro.png"),
-                 ("C. Macro — Hemisected Follicular Ovary (Tunica Albuginea, Cortex, Medulla & Follicles)", f"{out_dir}/{tag}_f07_female_ovary_cutaway_macro.png"),
-                 ("D. Female 23y 3-Compartment Mid-Sagittal Hemipelvis (Bladder -> Uterus/Vagina -> Rectum)", f"{out_dir}/{tag}_f08_female_sagittal_hemipelvis.png")])
-          sheet(f"{tag}_sheet3_male_prostate_sv_and_testes.png",
-                f"Body Simulator {tag} — Sub-mm Male Prostate, 9-Coil SV & Bilateral Testes/Epididymis (25y)",
-                [("A. Macro Posterior 3/4 — Prostate, 9-Coil/12-Diverticula SV, Ampullae & Walsh NVBs", f"{out_dir}/{tag}_m01_male_prostate_sv_post34.png"),
-                 ("B. Macro Anterior 3/4 — Prostate, Santorini Plexus, Puboprostatic Ligaments & Cowper's", f"{out_dir}/{tag}_m02_male_prostate_ant34.png"),
-                 ("C. Macro Gonadal Complex — Bilateral Testes (L lower), 3-Region Epididymis & Pampiniform", f"{out_dir}/{tag}_m03_male_testes_epididymis_cord.png"),
-                 ("D. Male Complete Pelvis + Inguinal Cord + Bilateral Testes In-Situ (Zero Bone Clip)", f"{out_dir}/{tag}_m04_male_pelvis_testes_insitu.png")])
-          sheet(f"{tag}_sheet4_male_cutaways_and_pelvimetry.png",
-                f"Body Simulator {tag} — Sub-mm McNeal 4-Zone BPH, Testicular Cutaway & Pelvimetry",
-                [("A. Macro 85y BPH McNeal 4-Zone Cutaway — AFMS, TZ Nodules, Surgical Capsule, CZ & PZ", f"{out_dir}/{tag}_m05_male_bph85_mcneal_cutaway.png"),
-                 ("B. Macro Hemisected Testis — Tunica, Mediastinum, Rete, 14 Septula, Lobules & Efferents", f"{out_dir}/{tag}_m06_male_testis_cutaway_macro.png"),
-                 ("C. Male 25y Mid-Sagittal Hemipelvis (Bladder -> Prostate/SV -> Rectum + Testes)", f"{out_dir}/{tag}_m07_male_sagittal_hemipelvis.png"),
-                 ("D. Female 23y 3-Compartment Pelvic Inlet (Bladder -> Uterus -> Rectum)", f"{out_dir}/{tag}_m08_female_inlet_3comp.png")])
+          sheet(f"{tag}_sheet1_fullbody_vascular_tree.png",
+                f"Body Simulator {tag} — Phase 5A Full-Body Systemic Arterial & Venous Vascular Tree",
+                [("A. Full Systemic Vascular Cast Anterior (F23 — Arteries Crimson, Veins Indigo)", f"{out_dir}/{tag}_v01_full_cast_ant_f23.png"),
+                 ("B. Full Systemic Vascular Cast Posterior (F23 — Azygos, Intercostals, Popliteal, SSV)", f"{out_dir}/{tag}_v02_full_cast_post_f23.png"),
+                 ("C. Female 23y In-Situ 206-Bone Skeleton + Full Vascular Tree", f"{out_dir}/{tag}_v03_full_insitu_ant_f23.png"),
+                 ("D. Male 25y In-Situ 206-Bone Skeleton + Full Vascular Tree (morph=1, rig=1)", f"{out_dir}/{tag}_v04_full_insitu_ant_m25.png")])
+          sheet(f"{tag}_sheet2_organ_hilum_and_head_neck.png",
+                f"Body Simulator {tag} — Phase 5A Organ-Hilum Vascular Bridges & Head/Neck/Dural Sinuses",
+                [("A. Anterior Viscera + Systemic Vascular Bridges (Heart/Liver/Kidneys/Pelvis)", f"{out_dir}/{tag}_v05_viscera_hilum_ant.png"),
+                 ("B. Posterior Viscera + Azygos/Renal/Asymmetric Gonadal & Pelvic Bridges", f"{out_dir}/{tag}_v06_viscera_hilum_post.png"),
+                 ("C. Head & Neck Isolated: Carotid/Vertebral -> Circle of Willis + Dural Sinuses & Jugulars", f"{out_dir}/{tag}_v07_head_neck_carotid_sinuses.png"),
+                 ("D. Head & Neck In-Situ Skull/C-Spine: Facial/Temporal/Vertebral Transit & Zero Vault Clip", f"{out_dir}/{tag}_v08_head_neck_insitu_skull.png")])
+          sheet(f"{tag}_sheet3_thorax_and_limb_vascular_macros.png",
+                f"Body Simulator {tag} — Phase 5A Thorax Azygos/Intercostals & Upper/Lower Limb Vascular Macros",
+                [("A. Posterior Thorax: Thoracic Aorta, Azygos/Hemiazygos & 10 Pairs Costal Intercostals", f"{out_dir}/{tag}_v09_thorax_azygos_intercostals.png"),
+                 ("B. Upper Limb: Subclavian/Axillary/Brachial, Cephalic/Basilic/Median Cubital & Palmar Arches", f"{out_dir}/{tag}_v10_upper_limb_palmar_cubital.png"),
+                 ("C. Lower Limb Anterior: External Iliac, Femoral/Profunda, NAVEL Vein & Great Saphenous", f"{out_dir}/{tag}_v11_lower_limb_femoral_gsv.png"),
+                 ("D. Lower Leg & Foot Posterior: Popliteal, Geniculars, Tibials, Small Saphenous & Pedal Arches", f"{out_dir}/{tag}_v12_lower_leg_popliteal_pedal.png")])
           PY
 
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pelvic-audit-renders
+          name: vascular-audit-renders
           path: audit_renders/
           retention-days: 14
 

@@ -27,6 +27,7 @@
 
 #include "anatomy/ligament_system.h"
 #include "anatomy/muscle_system.h"
+#include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
 #include "anatomy/skeleton_fracture.h"
 #include "anatomy/skeleton_mesh.h"
@@ -556,6 +557,7 @@ int main(int argc, char** argv) {
     if (organs_mode != "none") {
       const bool want_heart = (organs_mode.rfind("heart", 0) == 0 ||
                                organs_mode.rfind("cardiopulmonary", 0) == 0 ||
+                               organs_mode == "vascular_viscera" ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_lungs = (organs_mode.rfind("lung", 0) == 0 ||
@@ -574,6 +576,7 @@ int main(int argc, char** argv) {
                                 organs_mode == "renal_vascular" ||
                                 organs_mode == "retroperitoneum" ||
                                 organs_mode == "abdomen" ||
+                                organs_mode == "vascular_viscera" ||
                                 organs_mode == "viscera" ||
                                 organs_mode == "all");
       const bool want_gi = (organs_mode.rfind("gi", 0) == 0 ||
@@ -591,10 +594,13 @@ int main(int argc, char** argv) {
                                organs_mode == "pelvic_inlet_insitu" ||
                                organs_mode == "retroperitoneum" ||
                                organs_mode == "abdomen" ||
+                               organs_mode == "vascular_viscera" ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_cns = (organs_mode.rfind("cns", 0) == 0 ||
                              organs_mode == "brain" ||
+                             organs_mode == "vascular_brain" ||
+                             organs_mode == "vascular_viscera" ||
                              organs_mode == "viscera" ||
                              organs_mode == "all");
       const bool want_endo = (organs_mode.rfind("endocrine", 0) == 0 ||
@@ -603,11 +609,14 @@ int main(int argc, char** argv) {
                               organs_mode == "pelvic_organs" ||
                               organs_mode == "pelvic_sagittal_insitu" ||
                               organs_mode == "pelvic_inlet_insitu" ||
+                              organs_mode == "vascular_viscera" ||
                               organs_mode == "viscera" ||
                               organs_mode == "all");
       const bool want_lymph = (organs_mode.rfind("lymph", 0) == 0 ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
+      const bool want_vasc = (organs_mode.rfind("vascular", 0) == 0 ||
+                              organs_mode == "all");
       float co_l_min = 5.4f;
       if (want_heart) {
         bs::anatomy::CardiacOrganOptions copt{};
@@ -746,8 +755,11 @@ int main(int argc, char** argv) {
         bs::anatomy::CnsOrganOptions cnsopt{};
         cnsopt.cardiac_output_l_min = co_l_min;
         cnsopt.cardiac_phase_01 = cardiac_phase_01;
-        if (organs_mode == "brain") {
+        if (organs_mode == "brain" || organs_mode == "vascular_brain") {
           cnsopt.include_spinal_cord = false;
+          if (organs_mode == "vascular_brain") {
+            cnsopt.view_mode = bs::anatomy::CnsViewMode::CerebralVascularCast;
+          }
         } else if (organs_mode == "cns_sagittal") {
           cnsopt.view_mode = bs::anatomy::CnsViewMode::MidSagittalCutaway;
           cnsopt.include_spinal_cord = false;
@@ -798,6 +810,24 @@ int main(int argc, char** argv) {
                     organs_mode.c_str(), lrep.physio.total_lymph_flow_l_day,
                     lrep.physio.thoracic_duct_flow_ml_hr, lrep.lymph_nodes_built,
                     lrep.total_structures_built, lrep.total_triangles_added, lrep.clearance_pushes);
+      }
+      if (want_vasc) {
+        bs::anatomy::VascularBuildOptions vopt{};
+        vopt.include_core_aorta_cava_trunks = !(want_heart && want_hepato && want_renal);
+        if (organs_mode == "vascular_arteries") {
+          vopt.view_mode = bs::anatomy::VascularViewMode::ArteriesOnly;
+        } else if (organs_mode == "vascular_veins") {
+          vopt.view_mode = bs::anatomy::VascularViewMode::VeinsOnly;
+        } else if (organs_mode == "vascular_head_neck" || organs_mode == "vascular_brain") {
+          vopt.view_mode = bs::anatomy::VascularViewMode::HeadNeckFocus;
+        } else if (organs_mode == "vascular_limbs") {
+          vopt.view_mode = bs::anatomy::VascularViewMode::LimbsFocus;
+        }
+        const auto vrep = bs::anatomy::attach_systemic_vascular_to_skeleton(sk, g, vopt);
+        std::printf("[bs_studio_render] Attached Phase 5A systemic vascular tree (%s, CO=%.2fL/m, cfPWV=%.1fm/s, art=%zu, vein=%zu): %zu tris, pushes=%zu\n",
+                    organs_mode.c_str(), vrep.physio.cardiac_output_l_min, vrep.physio.carotid_femoral_pwv_mps,
+                    vrep.arterial_trunks_built, vrep.venous_trunks_built,
+                    vrep.total_triangles_added, vrep.bone_clearance_pushes);
       }
       if (organs_mode == "cns_skull_cut") {
         // Surgical right cranial vault window (x < -0.004 on Head above supraorbital margin) + right vertebral lamina window!
@@ -936,7 +966,7 @@ int main(int argc, char** argv) {
       }
       if (heart_only) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
-          return part.name.rfind("Organ_", 0) != 0;
+          return part.name.rfind("Organ_", 0) != 0 && part.name.rfind("Vascular_", 0) != 0;
         });
       } else if (anterior_thorax_cutaway) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {

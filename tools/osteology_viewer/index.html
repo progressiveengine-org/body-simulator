@@ -302,6 +302,7 @@
         <button id="btn-cns" class="active">CNS</button>
         <button id="btn-endocrine" class="active">Endocrine</button>
         <button id="btn-lymph" class="active">Lymph</button>
+        <button id="btn-vessels" class="active">Vessels</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -703,6 +704,7 @@
     showCns: true,
     showEndocrine: true,
     showLymph: true,
+    showVessels: true,
     // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
     physAmbC: 22.0,
     physMets: 1.2,
@@ -5468,6 +5470,8 @@
     if (n === "Organ_CerebralVessels") return { title: "Circle of Willis & Cerebral Arterial Tree (Vertebral, Basilar, ACA, MCA, PCA, SCA, AICA, PICA)", group: "Phase 4.6 Central Nervous System", atlasKey: "CraniumMandible", atlasId: "sphenoid_bone", isTooth: false, isJaw: false };
     if (n === "Organ_MeningesDura") return { title: "Cranial Dura Mater (Bilateral Tentorium Cerebelli)", group: "Phase 4.6 Central Nervous System", atlasKey: "CraniumMandible", atlasId: "occipital_bone", isTooth: false, isJaw: false };
     if (n === "Organ_SpinalCord") return { title: "Spinal Cord (C1-L2 Cervical/Lumbosacral Enlargements, Conus Medullaris, Filum Terminale & Cauda Equina)", group: "Phase 4.6 Central Nervous System", atlasKey: "FullSkeleton206", atlasId: "thoracic_t7", isTooth: false, isJaw: false };
+    if (n === "Vascular_Arteries") return { title: "Systemic Arterial Tree (Carotids, Vertebrals, Intercostals, Internal Thoracic, Pelvic/Gonadal, Brachial/Palmar & Femoral/Pedal)", group: "Phase 5A Systemic Vascular Tree", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Vascular_Veins") return { title: "Systemic Venous Tree & Dural Sinuses (Jugulars, Dural Sinuses, Azygos/Hemiazygos, Cephalic/Basilic/Median Cubital & Great/Small Saphenous)", group: "Phase 5A Systemic Vascular Tree", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -5502,8 +5506,9 @@
       const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
       const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
       const isLymphPart = (pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
+      const isVascPart = pt.name.startsWith("Vascular_");
       const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart)) continue;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10730,8 +10735,9 @@
         const hasCnsHide = !state.showCns;
         const hasEndoHide = !state.showEndocrine;
         const hasLymphHide = !state.showLymph;
+        const hasVascHide = !state.showVessels;
         const hasReproSexSplit = Boolean(m.parts && m.parts.some(p => p.name === "Organ_ReproductiveFemale" || p.name === "Organ_ReproductiveMale"));
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasLymphHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasLymphHide && !hasVascHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10751,6 +10757,7 @@
             const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
             const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
             const isLymphPart = (pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
+            const isVascPart = pt.name.startsWith("Vascular_");
             const isWrongSexRepro = (pt.name === "Organ_ReproductiveMale" && sexMorphVal < 0.5) || (pt.name === "Organ_ReproductiveFemale" && sexMorphVal >= 0.5);
             const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
             if (state.hiddenParts.has(pt.name) ||
@@ -10765,6 +10772,7 @@
                 (hasCnsHide && isCnsPart) ||
                 (hasEndoHide && isEndoPart) ||
                 (hasLymphHide && isLymphPart) ||
+                (hasVascHide && isVascPart) ||
                 isWrongSexRepro ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
@@ -11303,6 +11311,10 @@
     state.showLymph = !state.showLymph;
     e.currentTarget.classList.toggle("active", state.showLymph);
   });
+  document.getElementById("btn-vessels").addEventListener("click", e => {
+    state.showVessels = !state.showVessels;
+    e.currentTarget.classList.toggle("active", state.showVessels);
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -11343,7 +11355,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=86";
+  const LOADER_VQ = "?v=87";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;
