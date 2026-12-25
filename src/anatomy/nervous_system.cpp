@@ -62,7 +62,7 @@ bool is_rigid_cortical_bone(const ProceduralBoneMesh& pt) {
     return false;
   }
   return pt.material == BoneMaterialKind::CorticalBone ||
-         pt.material == BoneMaterialKind::HyalineCartilage ||
+         pt.material == BoneMaterialKind::CostalCartilage ||
          pt.material == BoneMaterialKind::ArticularCartilage;
 }
 
