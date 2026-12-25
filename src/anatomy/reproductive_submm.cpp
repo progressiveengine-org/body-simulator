@@ -155,10 +155,14 @@ void append_smooth_tube(
       ao_v.push_back(ao_val);
     }
   }
+  const V3 t_start = norm3(path[1] - path[0]);
+  const V3 t_end   = norm3(path[nr - 1] - path[nr - 2]);
+  const float r0_cap = 0.275f * (rx.front() + ry.front());
+  const float r1_cap = 0.275f * (rx.back()  + ry.back());
   const uint32_t c0 = static_cast<uint32_t>(pts.size());
-  pts.push_back(path.front()); ao_v.push_back(ao_val);
+  pts.push_back(path.front() - t_start * r0_cap); ao_v.push_back(ao_val);
   const uint32_t c1 = static_cast<uint32_t>(pts.size());
-  pts.push_back(path.back());  ao_v.push_back(ao_val);
+  pts.push_back(path.back()  + t_end   * r1_cap); ao_v.push_back(ao_val);
 
   auto keep = [&](uint32_t a, uint32_t b, uint32_t c) -> bool {
     if (!clip_x_neg) return true;
@@ -477,23 +481,47 @@ void append_follicular_ovary(
       append_ellipsoid(mesh, fc + cut_out * 0.00010f, u_ax * (r_base * 0.92f), cut_out * (r_base * 0.12f), v_ax * (r_base * 0.92f),
                        10, 16, BoneMaterialKind::ReproductiveFollicleFluid, 240u, j_pelv);
     }
-    // Authentic Scalloped / Festooned Golden-Lutein Corpus Luteum Ring (12 undulating waves around dark fibrin core!)
+    // Authentic Flush Low-Relief Organically Crenulated Corpus Luteum + Dark Fibrin Core + Pearly Corpus Albicans!
     {
-      const V3 cl_c = ctr + ex * -0.18f + ez * -0.38f + cut_out * 0.00012f;
-      const float cl_r = len3(ez) * 0.20f;
-      constexpr int kClN = 36;
-      std::vector<V3> cl_p(kClN + 1);
-      std::vector<float> cl_rad(kClN + 1);
-      for (int k = 0; k <= kClN; ++k) {
+      const V3 cl_c = ctr + ex * -0.18f + ez * -0.36f;
+      const float cl_r = len3(ez) * 0.22f;
+      constexpr int kClN = 48;
+      std::vector<V3> cl_pts;
+      std::vector<uint8_t> cl_mats, cl_ao;
+      std::vector<uint32_t> cl_tris;
+      const uint8_t m_lut = static_cast<uint8_t>(BoneMaterialKind::AdrenalGland);
+      const uint8_t m_fib = static_cast<uint8_t>(BoneMaterialKind::ReproductiveJunctionalZone);
+      // 0 = center of fibrin core; 1..kClN = inner festooned rim; (1+kClN)..(2*kClN) = outer festooned lutein wall!
+      cl_pts.push_back(cl_c + cut_out * 0.00010f); cl_mats.push_back(m_fib); cl_ao.push_back(132u);
+      for (int k = 0; k < kClN; ++k) {
         const float a = (2.0f * kPi * static_cast<float>(k)) / static_cast<float>(kClN);
-        const float festoon = 1.0f + 0.16f * std::sin(a * 10.0f);
-        cl_p[static_cast<size_t>(k)] = cl_c + (u_ax * std::cos(a) + v_ax * std::sin(a)) * (cl_r * festoon);
-        cl_rad[static_cast<size_t>(k)] = cl_r * (0.28f + 0.06f * std::cos(a * 10.0f));
+        const float wave_in = 0.54f + 0.06f * std::sin(a * 6.0f + 0.4f) + 0.03f * std::cos(a * 9.0f);
+        cl_pts.push_back(cl_c + (u_ax * std::cos(a) + v_ax * std::sin(a)) * (cl_r * wave_in) + cut_out * 0.00014f);
+        cl_mats.push_back(m_fib); cl_ao.push_back(156u);
       }
-      append_round_tube(mesh, cl_p, cl_rad, 8, BoneMaterialKind::AdrenalGland, 234u, j_pelv);
-      // Dark central fibrin-hemorrhagic coagulum inside the scalloped lutein ring!
-      append_ellipsoid(mesh, cl_c, u_ax * (cl_r * 0.62f), cut_out * (cl_r * 0.12f), v_ax * (cl_r * 0.62f),
-                       8, 12, BoneMaterialKind::ReproductiveJunctionalZone, 140u, j_pelv);
+      for (int k = 0; k < kClN; ++k) {
+        const float a = (2.0f * kPi * static_cast<float>(k)) / static_cast<float>(kClN);
+        const float wave_out = 1.00f + 0.09f * std::sin(a * 6.0f) + 0.05f * std::cos(a * 9.0f + 1.1f);
+        cl_pts.push_back(cl_c + (u_ax * std::cos(a) + v_ax * std::sin(a)) * (cl_r * wave_out) + cut_out * 0.00010f);
+        cl_mats.push_back(m_lut); cl_ao.push_back(228u);
+      }
+      // Note: cross(u_ax, v_ax) = cross(ex, ez) = -ey = +cut_out -> CCW (0, i0, i1) & (i0, o0, o1)/(i0, o1, i1) face +cut_out!
+      for (int k = 0; k < kClN; ++k) {
+        const uint32_t i0 = static_cast<uint32_t>(1 + k);
+        const uint32_t i1 = static_cast<uint32_t>(1 + ((k + 1) % kClN));
+        const uint32_t o0 = static_cast<uint32_t>(1 + kClN + k);
+        const uint32_t o1 = static_cast<uint32_t>(1 + kClN + ((k + 1) % kClN));
+        cl_tris.push_back(0u); cl_tris.push_back(i0); cl_tris.push_back(i1);
+        cl_tris.push_back(i0); cl_tris.push_back(o0); cl_tris.push_back(o1);
+        cl_tris.push_back(i0); cl_tris.push_back(o1); cl_tris.push_back(i1);
+      }
+      append_submesh(mesh, cl_pts, cl_tris, cl_mats, cl_ao, j_pelv);
+
+      // Subtle pearly white Corpus Albicans scar tucked in lower cortical stroma
+      const V3 ca_c = ctr + ex * 0.14f + ez * -0.52f + cut_out * 0.00009f;
+      const float ca_r = len3(ez) * 0.11f;
+      append_ellipsoid(mesh, ca_c, u_ax * (ca_r * 1.15f), cut_out * (ca_r * 0.09f), v_ax * (ca_r * 0.85f),
+                       8, 12, BoneMaterialKind::ReproductiveGonad, 236u, j_pelv);
     }
   }
 }
@@ -675,7 +703,6 @@ V3 append_testis_epididymis_cord(
       std::vector<V3> cp;
       std::vector<uint8_t> cm, ca;
       std::vector<uint32_t> ct;
-      const float fr[kTCols] = {0.0f, 0.07f, 0.42f, 0.78f, 0.91f, 1.0f};
       const uint8_t m_tun = static_cast<uint8_t>(BoneMaterialKind::ReproductiveGonad);
       const uint8_t m_lob = static_cast<uint8_t>(BoneMaterialKind::ReproductiveGlandularStroma);
       const uint8_t m_ret = static_cast<uint8_t>(BoneMaterialKind::ReproductiveFollicleFluid);
@@ -683,11 +710,14 @@ V3 append_testis_epididymis_cord(
         const float v = static_cast<float>(ir) / static_cast<float>(kLat);
         const V3 p_ant = pts[static_cast<size_t>(ir * kLonUse)];
         const V3 p_post = pts[static_cast<size_t>(ir * kLonUse + (kLonUse - 1))];
-        const bool in_med = (v > 0.25f && v < 0.86f);
+        // Align Mediastinum/Rete Testis strip cleanly to exact root span of the 12 Septula (ZERO hanging white rectangle!)
+        const float med_env = smoothstep01((v - 0.36f) / 0.06f) * smoothstep01((0.76f - v) / 0.06f);
+        const bool in_med = (med_env > 0.35f);
+        const float fr_row[kTCols] = {0.0f, 0.07f, 0.42f, 0.78f, 0.93f - 0.07f * med_env, 1.0f};
         const uint8_t mr[kTCols] = {m_tun, m_tun, m_lob, m_lob, in_med ? m_ret : m_lob, m_tun};
         const uint8_t ar[kTCols] = {244u, 232u, 224u, 212u, static_cast<uint8_t>(in_med ? 236u : 220u), 240u};
         for (int c = 0; c < kTCols; ++c) {
-          cp.push_back(lerp3(p_ant, p_post, fr[c]));
+          cp.push_back(lerp3(p_ant, p_post, fr_row[c]));
           cm.push_back(mr[c]);
           ca.push_back(ar[c]);
         }
@@ -736,22 +766,32 @@ V3 append_testis_epididymis_cord(
         append_round_tube(mesh, rp, rr, 6, BoneMaterialKind::ReproductiveFollicleFluid, 234u, j_pelv);
       }
 
-      // 11 Strictly-Bounded Densely-Coiled Seminiferous Tubules filling each conical lobule wedge organically!
+      // 22 Densely-Packed Irregular Organic Convoluted Seminiferous Tubules (2 nested meandering strands
+      // per conical lobule wedge -> authentic microscopic histology, ZERO mechanical resistor zigzags!)
       for (int s = 0; s < kSepta - 1; ++s) {
         const V3 r0 = s_root[static_cast<size_t>(s)], r1 = s_root[static_cast<size_t>(s + 1)];
         const V3 t0 = s_rim[static_cast<size_t>(s)],  t1 = s_rim[static_cast<size_t>(s + 1)];
-        constexpr int kLoops = 19;
-        std::vector<V3> st_ctrl(kLoops);
-        for (int k = 0; k < kLoops; ++k) {
-          const float tk = 0.08f + (static_cast<float>(k) / static_cast<float>(kLoops - 1)) * 0.86f;
-          const V3 p_lo = lerp3(r0, t0, tk);
-          const V3 p_hi = lerp3(r1, t1, tk);
-          const float frac = (k % 2 == 0) ? 0.22f : 0.78f;
-          st_ctrl[static_cast<size_t>(k)] = lerp3(p_lo, p_hi, frac) + face_out * 1.05f;
+        for (int strand = 0; strand < 2; ++strand) {
+          constexpr int kLoops = 24;
+          std::vector<V3> st_ctrl(kLoops);
+          const float ph_s = static_cast<float>(s) * 1.37f + static_cast<float>(strand) * 2.41f;
+          for (int k = 0; k < kLoops; ++k) {
+            const float f01 = static_cast<float>(k) / static_cast<float>(kLoops - 1);
+            // Organic non-uniform axial meander along lobule depth
+            const float tk = std::clamp(0.08f + f01 * 0.85f + 0.022f * std::sin(f01 * 17.0f + ph_s), 0.06f, 0.94f);
+            const V3 p_lo = lerp3(r0, t0, tk);
+            const V3 p_hi = lerp3(r1, t1, tk);
+            const float base_lo = (strand == 0) ? 0.16f : 0.44f;
+            const float base_hi = (strand == 0) ? 0.56f : 0.84f;
+            const float osc = 0.5f + 0.5f * std::sin(static_cast<float>(k) * 2.85f + ph_s + 0.45f * std::cos(static_cast<float>(k) * 1.1f));
+            const float frac = base_lo + (base_hi - base_lo) * osc;
+            st_ctrl[static_cast<size_t>(k)] = lerp3(p_lo, p_hi, frac) + face_out * (1.02f + 0.08f * static_cast<float>(strand));
+          }
+          const std::vector<V3> st_p = resample_catmull_rom(st_ctrl, 68);
+          std::vector<float> st_r(68, (strand == 0 ? 0.000175f : 0.000160f) * h_scale);
+          append_round_tube(mesh, st_p, st_r, 6, BoneMaterialKind::ReproductiveGlandularStroma,
+                            static_cast<uint8_t>(strand == 0 ? 232u : 220u), j_pelv);
         }
-        const std::vector<V3> st_p = resample_catmull_rom(st_ctrl, 60);
-        std::vector<float> st_r(60, 0.00020f * h_scale);
-        append_round_tube(mesh, st_p, st_r, 6, BoneMaterialKind::ReproductiveGlandularStroma, 230u, j_pelv);
       }
 
       // 8 delicate Ductuli Efferentes (`0.34 mm`) entering strictly INSIDE inferior concave hilum of Caput Epididymidis!
@@ -766,17 +806,17 @@ V3 append_testis_epididymis_cord(
     }
   }
 
-  // 2. Snug Comma-Shaped 3-Region Epididymis (Caput hugging superior pole -> Corpus -> smooth Cauda-Vas curve!)
+  // 2. Snug Comma-Shaped 3-Region Epididymis (Caput hugging superior pole -> Corpus -> Seamless Tapered Cauda-Vas U-Bend!)
   {
     std::vector<V3> epi_ctrl = {
         testis_ctr + ex * 0.14f + ez * 0.99f,                                  // Snug anterior pole of Caput!
         testis_ctr - ex * 0.52f + ez * 1.04f + ey * (sgn * 0.18f),             // Plump Caput crest hugging pole
         testis_ctr - ex * 1.02f + ez * 0.58f + ey * (sgn * 0.26f),             // Upper Corpus
         testis_ctr - ex * 1.10f + ez * 0.00f + ey * (sgn * 0.24f),             // Mid Corpus (Sinus of Epididymis!)
-        testis_ctr - ex * 1.02f - ez * 0.62f + ey * (sgn * 0.18f),             // Lower Corpus
-        testis_ctr - ex * 0.72f - ez * 0.98f + ey * (sgn * 0.06f),             // Smooth Cauda inferior curve
-        testis_ctr - ex * 1.02f - ez * 0.80f - ey * (sgn * 0.05f),             // Turning upward
-        testis_ctr - ex * 1.04f - ez * 0.56f - ey * (sgn * 0.08f),             // Seamless overlap into ascending Vas!
+        testis_ctr - ex * 1.02f - ez * 0.58f + ey * (sgn * 0.16f),             // Lower Corpus
+        testis_ctr - ex * 0.86f - ez * 0.94f + ey * (sgn * 0.04f),             // Smooth gentle Cauda U-bend
+        testis_ctr - ex * 1.04f - ez * 0.78f - ey * (sgn * 0.05f),             // Smooth upward transition
+        testis_ctr - ex * 1.05f - ez * 0.48f - ey * (sgn * 0.08f),             // Seamless flush join into ascending Vas!
     };
     constexpr int kEpiN = 56;
     const std::vector<V3> epi_p = resample_catmull_rom(epi_ctrl, kEpiN);
@@ -784,14 +824,14 @@ V3 append_testis_epididymis_cord(
     for (int k = 0; k < kEpiN; ++k) {
       const float t = static_cast<float>(k) / static_cast<float>(kEpiN - 1);
       const float caput = std::exp(-std::pow((t - 0.15f) / 0.15f, 2.0f));
-      const float cauda = std::exp(-std::pow((t - 0.80f) / 0.13f, 2.0f));
-      const float coil_rip = 1.0f + 0.05f * std::sin(t * kPi * 24.0f) * (1.0f - smoothstep01((t - 0.85f) / 0.15f));
-      const float tail_match = smoothstep01((t - 0.86f) / 0.14f);
-      const float base_r = ((0.00225f + 0.00225f * caput + 0.00085f * cauda) * (1.0f - tail_match) +
-                            0.00148f * tail_match) * coil_rip * h_scale;
+      const float cauda = std::exp(-std::pow((t - 0.74f) / 0.12f, 2.0f));
+      const float tail_match = smoothstep01((t - 0.72f) / 0.26f);
+      const float coil_rip = 1.0f + 0.04f * std::sin(t * kPi * 24.0f) * (1.0f - tail_match);
+      const float base_r = ((0.00220f + 0.00220f * caput + 0.00032f * cauda) * (1.0f - tail_match) +
+                            0.00145f * tail_match) * coil_rip * h_scale;
       const float end_cap = (t < 0.06f) ? std::sqrt(std::max(0.28f, t / 0.06f)) : 1.0f;
-      epi_rx[static_cast<size_t>(k)] = base_r * (1.10f - 0.10f * tail_match) * end_cap;
-      epi_ry[static_cast<size_t>(k)] = base_r * (0.85f + 0.15f * tail_match) * end_cap;
+      epi_rx[static_cast<size_t>(k)] = base_r * (1.08f - 0.08f * tail_match) * end_cap;
+      epi_ry[static_cast<size_t>(k)] = base_r * (0.86f + 0.14f * tail_match) * end_cap;
     }
     append_smooth_tube(mesh, epi_p, epi_rx, epi_ry, 14, BoneMaterialKind::ReproductiveGonad, 222u, j_pelv);
 
@@ -875,58 +915,74 @@ void build_female_reproductive_submm(
   constexpr int kTotR = kVagN + kUtN;  // 128 continuous rings!
   constexpr int kUvSegs = 60;
 
-  const float max_bot_z = pf.valid ? (pf.sym_post_z - 0.013f * scale_lin) : (cervix_base.z + 0.028f * scale_lin);
-  const float bot_z = std::min(cervix_base.z + 0.025f * scale_lin, max_bot_z);
+  const float max_bot_z = pf.valid ? (pf.sym_post_z - 0.021f * scale_lin) : (cervix_base.z + 0.022f * scale_lin);
+  const float bot_z = std::min(cervix_base.z + 0.022f * scale_lin, max_bot_z);
   const V3 vag_bot{cervix_base.x, cervix_base.y - 0.056f * scale_lin, bot_z};
-  const float ut_len = 0.076f * scale_lin;
+  const float ut_len = 0.077f * scale_lin;
 
-  // Build C1-smooth continuous spine from Introitus -> Cervix -> Anteverted Fundus!
-  std::vector<V3> uv_ctrl;
-  uv_ctrl.reserve(16u);
-  for (int k = 0; k < 5; ++k) {
-    const float t = static_cast<float>(k) / 5.0f;
-    uv_ctrl.push_back(lerp3(vag_bot, cervix_base, t) + V3{0.0f, 0.0f, -0.0024f * std::sin(kPi * t) * scale_lin});
+  // Build ring-synchronized C2-smooth uterovaginal spine (`0..kVagN` = vagina, `kVagN..127` = uterus w/ true
+  // sin/cos ellipsoidal pear fundal dome) + 20 Gaussian-weighted Laplacian smoothing passes around anteversion
+  // bend so R_curv >= 48 mm >> r_tube -> ZERO kink, ZERO anterior wall fold, ZERO pointy fundal pole!
+  std::vector<V3> uv_spine(kTotR);
+  std::vector<float> uv_ut_u(kTotR, 0.0f);
+  for (int i = 0; i < kTotR; ++i) {
+    if (i <= kVagN) {
+      const float tv = static_cast<float>(i) / static_cast<float>(kVagN);
+      uv_spine[static_cast<size_t>(i)] =
+          lerp3(vag_bot, cervix_base, tv) + V3{0.0f, 0.0f, -0.0018f * std::sin(kPi * tv) * scale_lin};
+      uv_ut_u[static_cast<size_t>(i)] = 0.0f;
+    } else {
+      const float lin = static_cast<float>(i - kVagN) / static_cast<float>(kUtN - 1);
+      // True ellipsoidal dome pacing over final 28% (`du/dt -> 0` at apex matching `cos(pi/2*td)` radius -> ZERO cone!)
+      const float u = (lin <= 0.72f)
+          ? lin
+          : (0.72f + 0.28f * std::sin(kPi * 0.5f * ((lin - 0.72f) / 0.28f)));
+      uv_ut_u[static_cast<size_t>(i)] = u;
+      const float y_off = ut_len * (0.91f * u - 0.14f * u * u);
+      const float z_off = ut_len * (0.27f * u + 0.19f * u * u);
+      uv_spine[static_cast<size_t>(i)] = {cervix_base.x, cervix_base.y + y_off, cervix_base.z + z_off};
+    }
   }
-  for (int k = 0; k <= 10; ++k) {
-    const float u = static_cast<float>(k) / 10.0f;
-    const float y_off = ut_len * (0.90f * u - 0.14f * u * u);
-    const float z_off = ut_len * (0.28f * u + 0.20f * u * u);
-    uv_ctrl.push_back({cervix_base.x, cervix_base.y + y_off, cervix_base.z + z_off});
+  for (int pass = 0; pass < 20; ++pass) {
+    std::vector<V3> tmp = uv_spine;
+    for (int i = 16; i <= 92; ++i) {
+      const float d_c = (static_cast<float>(i) - static_cast<float>(kVagN)) / 18.0f;
+      const float w = 0.45f * std::exp(-d_c * d_c);
+      const V3 avg = (uv_spine[static_cast<size_t>(i - 1)] + uv_spine[static_cast<size_t>(i + 1)]) * 0.5f;
+      tmp[static_cast<size_t>(i)] = lerp3(uv_spine[static_cast<size_t>(i)], avg, w);
+    }
+    uv_spine = std::move(tmp);
   }
-  const std::vector<V3> uv_spine = resample_catmull_rom(uv_ctrl, kTotR);
 
-  // Continuous C2-smooth uterovaginal radii across ALL 128 rings — ZERO hard discontinuity at i = kVagN!
-  std::vector<float> uv_rx(kTotR), uv_ry_ant(kTotR), uv_ry_post(kTotR), uv_ut_u(kTotR, -1.0f);
+  // Continuous C2-smooth uterovaginal radii across ALL 128 rings — ZERO crease, silky rounded pear dome!
+  std::vector<float> uv_rx(kTotR), uv_ry_ant(kTotR), uv_ry_post(kTotR);
   for (int i = 0; i < kTotR; ++i) {
     const float fi = static_cast<float>(i);
     const float tv = std::clamp(fi / static_cast<float>(kVagN), 0.0f, 1.0f);
     const float lin = std::clamp((fi - static_cast<float>(kVagN)) / static_cast<float>(kUtN - 1), 0.0f, 1.0f);
-    const float u = (lin <= 0.65f)
-        ? lin
-        : (0.65f + 0.35f * std::sin(kPi * 0.5f * ((lin - 0.65f) / 0.35f)));
-    if (i >= kVagN) uv_ut_u[static_cast<size_t>(i)] = u;
+    const float u = uv_ut_u[static_cast<size_t>(i)];
 
     // 1. Vaginal component (smoothly rounded introitus -> soft H-canal -> wide upper vault!)
-    const float intro = (tv < 0.16f) ? (0.56f + 0.44f * std::sqrt(std::max(0.04f, tv / 0.16f))) : 1.0f;
-    const float vault_v = std::exp(-std::pow((fi - 54.0f) / 11.0f, 2.0f));
-    const float rx_vag  = (0.0118f + 0.0022f * vault_v) * intro;
-    const float rya_vag = (0.0074f + 0.0034f * vault_v) * intro;
-    const float ryp_vag = (0.0080f + 0.0046f * vault_v) * intro;
+    const float intro = (tv < 0.16f) ? (0.58f + 0.42f * std::sqrt(std::max(0.04f, tv / 0.16f))) : 1.0f;
+    const float vault_v = std::exp(-std::pow((fi - 54.0f) / 13.0f, 2.0f));
+    const float rx_vag  = (0.0118f + 0.0020f * vault_v) * intro;
+    const float rya_vag = (0.0076f + 0.0030f * vault_v) * intro;
+    const float ryp_vag = (0.0082f + 0.0040f * vault_v) * intro;
 
-    // 2. Uterine component (cervix -> smooth Isthmus waist at u = 0.34 -> broad piriform corpus -> silky rounded fundal dome!)
-    const float isth = 1.0f - 0.11f * std::exp(-std::pow((u - 0.34f) / 0.085f, 2.0f));
-    const float ub = std::clamp((u - 0.32f) / 0.68f, 0.0f, 1.0f);
-    const float t_dome = std::clamp((ub - 0.56f) / 0.44f, 0.0f, 1.0f);
-    const float dome = std::sqrt(std::max(0.0f, 1.0f - t_dome * t_dome));
-    const float corp_w = smoothstep01(ub / 0.56f);
-    const float rx_ut  = std::max(0.0004f, (0.0112f + 0.0144f * corp_w) * isth * dome);
-    const float asym_w = smoothstep01((u - 0.28f) / 0.40f);
-    const float ap_ut  = (0.0098f + 0.0064f * corp_w) * isth * dome;
-    const float rya_ut = std::max(0.0004f, ap_ut * (1.0f - 0.12f * asym_w));
-    const float ryp_ut = std::max(0.0004f, ap_ut * (1.0f + 0.10f * asym_w));
+    // 2. Uterine component (cervix -> smooth Isthmus waist at u = 0.34 -> plump piriform corpus -> silky ellipsoidal dome!)
+    const float isth = 1.0f - 0.10f * std::exp(-std::pow((u - 0.34f) / 0.090f, 2.0f));
+    const float ub = std::clamp((u - 0.30f) / 0.70f, 0.0f, 1.0f);
+    const float td = std::clamp((lin - 0.72f) / 0.28f, 0.0f, 1.0f);
+    const float dome = std::cos(kPi * 0.5f * td);
+    const float corp_w = smoothstep01(ub / 0.62f);
+    const float rx_ut  = std::max(0.00025f, (0.0114f + 0.0154f * corp_w) * isth * dome);
+    const float asym_w = smoothstep01((u - 0.26f) / 0.42f);
+    const float ap_ut  = (0.0100f + 0.0070f * corp_w) * isth * dome;
+    const float rya_ut = std::max(0.00025f, ap_ut * (1.0f - 0.10f * asym_w));
+    const float ryp_ut = std::max(0.00025f, ap_ut * (1.0f + 0.10f * asym_w));
 
-    // C2-smooth blend across rings 46..62 -> ZERO horizontal crease or step!
-    const float blend_ut = smoothstep01((fi - 46.0f) / 16.0f);
+    // Broad C2-smooth blend across rings 40..62 -> ZERO horizontal crease or step!
+    const float blend_ut = smoothstep01((fi - 40.0f) / 22.0f);
     uv_rx[static_cast<size_t>(i)]      = (rx_vag  * (1.0f - blend_ut) + rx_ut  * blend_ut) * scale_lin;
     uv_ry_ant[static_cast<size_t>(i)]  = (rya_vag * (1.0f - blend_ut) + rya_ut * blend_ut) * scale_lin;
     uv_ry_post[static_cast<size_t>(i)] = (ryp_vag * (1.0f - blend_ut) + ryp_ut * blend_ut) * scale_lin;
@@ -947,27 +1003,28 @@ void build_female_reproductive_submm(
       const V3 v_ax = norm3(cross3(tang, u_ax));  // +v_ax = posterior, -v_ax = anterior
       const float fi_sh = static_cast<float>(i);
       const float u = uv_ut_u[static_cast<size_t>(i)];
-      const float w_ut_sh = smoothstep01((fi_sh - 46.0f) / 16.0f);
-      const float cornu_env = (u >= 0.0f) ? std::exp(-std::pow((u - 0.78f) / 0.072f, 2.0f)) : 0.0f;
+      const float w_ut_sh = smoothstep01((fi_sh - 40.0f) / 22.0f);
+      const float cornu_env = w_ut_sh * std::exp(-std::pow((u - 0.76f) / 0.075f, 2.0f));
       const float rx_i = uv_rx[static_cast<size_t>(i)];
       const float rya  = uv_ry_ant[static_cast<size_t>(i)];
       const float ryp  = uv_ry_post[static_cast<size_t>(i)];
       const float t_all = fi_sh / static_cast<float>(kTotR - 1);
       const float vag_col_w = 1.0f - smoothstep01((fi_sh - 34.0f) / 16.0f);
+      const float dome_fade = smoothstep01((1.0f - u) / 0.10f);
       for (int s = 0; s < kUvSegs; ++s) {
         const float ang = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kUvSegs);
         const float ca = std::cos(ang), sa = std::sin(ang);
         const float ry_s = (sa >= 0.0f) ? ryp : rya;
-        const float cornu_x = 0.0026f * cornu_env * std::pow(std::fabs(ca), 3.0f) * scale_lin;
-        const float post_ridge = (sa > 0.0f && u >= 0.0f) ? (0.00060f * std::pow(sa, 3.0f) * std::sin(kPi * u) * w_ut_sh * scale_lin) : 0.0f;
-        const float h_col = 1.0f + 0.030f * std::cos(2.0f * ang) * vag_col_w;
-        const float micro = (0.00016f * std::sin(t_all * 48.0f + ang * 3.0f)) * std::sin(kPi * t_all) * scale_lin;
+        const float cornu_x = 0.0024f * cornu_env * std::pow(std::fabs(ca), 3.0f) * scale_lin;
+        const float post_ridge = (sa > 0.0f) ? (0.00055f * std::pow(sa, 3.0f) * std::sin(kPi * u) * w_ut_sh * scale_lin) : 0.0f;
+        const float h_col = 1.0f + 0.028f * std::cos(2.0f * ang) * vag_col_w;
+        const float micro = (0.00014f * std::sin(t_all * 48.0f + ang * 3.0f)) * std::sin(kPi * t_all) * dome_fade * scale_lin;
         pts.push_back(uv_spine[static_cast<size_t>(i)] +
                       u_ax * (ca * (rx_i + cornu_x + micro)) +
                       v_ax * (sa * (ry_s * h_col + micro) + post_ridge));
-        const float isth_ao = w_ut_sh * 12.0f * std::exp(-std::pow((std::max(0.0f, u) - 0.34f) / 0.070f, 2.0f));
-        const float lat_ao  = 10.0f * std::pow(std::fabs(ca), 4.0f) * (1.0f - 0.5f * cornu_env);
-        ao_v.push_back(static_cast<uint8_t>(std::clamp(234.0f - isth_ao - lat_ao, 190.0f, 242.0f)));
+        const float isth_ao = w_ut_sh * 11.0f * std::exp(-std::pow((u - 0.34f) / 0.075f, 2.0f));
+        const float lat_ao  = 9.0f * std::pow(std::fabs(ca), 4.0f) * (1.0f - 0.5f * cornu_env) * dome_fade;
+        ao_v.push_back(static_cast<uint8_t>(std::clamp(234.0f - isth_ao - lat_ao, 192.0f, 242.0f)));
       }
     }
     const uint32_t c0 = static_cast<uint32_t>(pts.size());
@@ -1268,29 +1325,29 @@ void build_female_reproductive_submm(
           ao_t.push_back(static_cast<uint8_t>(std::clamp(228.0f + 10.0f * (flute - 1.0f) * 14.0f, 190.0f, 242.0f)));
         }
       }
-      // Smooth round tulip bell rim turning softly into recessed dark Abdominal Ostium (ZERO accordion sawtooth!)
+      // Smooth velvety tulip bell rim turning softly into recessed dark Abdominal Ostium (ZERO umbrella pleats!)
       const float r_mouth = t_rad.back();
       for (int fk = 1; fk <= 8; ++fk) {
         const float lip_z = (fk <= 3)
             ? (0.0014f * std::sin(kPi * 0.5f * (static_cast<float>(fk) / 3.0f)))
-            : (0.0014f - 0.0076f * ((static_cast<float>(fk - 3)) / 5.0f));
+            : (0.0014f - 0.0072f * ((static_cast<float>(fk - 3)) / 5.0f));
         const float rf = (fk <= 3)
             ? (r_mouth * (1.0f + 0.14f * std::sin(kPi * 0.5f * (static_cast<float>(fk) / 3.0f))))
-            : (r_mouth * (1.14f - 0.92f * ((static_cast<float>(fk - 3)) / 5.0f)));
+            : (r_mouth * (1.14f - 0.90f * ((static_cast<float>(fk - 3)) / 5.0f)));
         const V3 ctr_f = t_path.back() + inf_t * (lip_z * scale_lin);
         for (int s = 0; s < kTubeSegs; ++s) {
           const float ang = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kTubeSegs);
-          const float plica = 1.0f + (fk <= 3 ? 0.035f : 0.14f) * std::cos(12.0f * ang);
+          const float plica = 1.0f + (fk <= 3 ? 0.025f : 0.055f) * std::cos(16.0f * ang);
           pts.push_back(ctr_f + inf_u * (rf * plica * std::cos(ang)) + inf_v * (rf * plica * 0.94f * std::sin(ang)));
           const float ao_f = (fk <= 3) ? 232.0f : (220.0f - 118.0f * (static_cast<float>(fk - 3) / 5.0f));
-          ao_t.push_back(static_cast<uint8_t>(std::clamp(ao_f + 10.0f * std::cos(12.0f * ang), 96.0f, 238.0f)));
+          ao_t.push_back(static_cast<uint8_t>(std::clamp(ao_f + 8.0f * std::cos(16.0f * ang), 98.0f, 238.0f)));
         }
       }
       const int total_rings = kTubePts + 8;
       const uint32_t c0 = static_cast<uint32_t>(pts.size());
       pts.push_back(t_path.front()); ao_t.push_back(210u);
       const uint32_t c1 = static_cast<uint32_t>(pts.size());
-      pts.push_back(t_path.back() - inf_t * (0.0068f * scale_lin)); ao_t.push_back(94u);
+      pts.push_back(t_path.back() - inf_t * (0.0064f * scale_lin)); ao_t.push_back(94u);
       for (int k = 0; k + 1 < total_rings; ++k) {
         const uint32_t rA = static_cast<uint32_t>(k * kTubeSegs);
         const uint32_t rB = static_cast<uint32_t>((k + 1) * kTubeSegs);
@@ -1311,30 +1368,30 @@ void build_female_reproductive_submm(
                      std::vector<uint8_t>(nv, static_cast<uint8_t>(BoneMaterialKind::ReproductiveMucosa)), ao_t, j_pelv);
     }
 
-    // 2B. 12 Soft Organically Rounded Floral Fimbrial Petals drifting forward toward Ovary (NO pinched hooks!)
+    // 2B. 16 Delicate Tapered Organic Floral Fimbriae drifting gently over Ovary (rounded petal tips, ZERO macaroni stubs!)
     //     + Gently Arched Fimbria Ovarica grazing tubal pole (NEVER a stiff skewer!)
-    const V3 infund = t_path.back() + inf_t * (0.0008f * scale_lin);
-    const float r_rim = t_rad.back() * 1.06f;
+    const V3 infund = t_path.back() + inf_t * (0.0006f * scale_lin);
+    const float r_rim = t_rad.back() * 1.04f;
     const V3 fimb_dir = norm3(ovary_ctr - infund);
-    for (int f = 0; f < 12; ++f) {
-      const float ang = (2.0f * kPi * static_cast<float>(f)) / 12.0f;
+    for (int f = 0; f < 16; ++f) {
+      const float ang = (2.0f * kPi * static_cast<float>(f)) / 16.0f + 0.08f * std::sin(static_cast<float>(f) * 2.3f);
       const V3 rad = inf_u * std::cos(ang) + inf_v * (0.94f * std::sin(ang));
       const V3 tan_f = inf_u * (-std::sin(ang)) + inf_v * std::cos(ang);
       const V3 root_p = infund + rad * r_rim;
-      const float len_var = (0.0066f + 0.0022f * std::sin(ang * 2.0f + 0.7f)) * scale_lin;
-      std::vector<V3> fp(12);
-      std::vector<float> frx(12), fry(12);
-      for (int j = 0; j < 12; ++j) {
-        const float tfm = static_cast<float>(j) / 11.0f;
-        const float flare = (0.0018f * std::sin(kPi * 0.75f * tfm) + 0.0009f * tfm) * scale_lin;
-        const float wave  = 0.00055f * std::sin(kPi * 1.1f * tfm + ang) * tfm * scale_lin;
-        const V3 dir_bl = norm3(lerp3(inf_t, fimb_dir, smoothstep01(tfm / 0.75f)));
+      const float len_var = (0.0068f + 0.0024f * std::sin(ang * 2.0f + 0.7f) + 0.0010f * std::cos(ang * 3.0f)) * scale_lin;
+      std::vector<V3> fp(14);
+      std::vector<float> frx(14), fry(14);
+      for (int j = 0; j < 14; ++j) {
+        const float tfm = static_cast<float>(j) / 13.0f;
+        const float flare = (0.0015f * std::sin(kPi * 0.72f * tfm) + 0.0006f * tfm) * scale_lin;
+        const float wave  = 0.00075f * std::sin(kPi * 1.4f * tfm + ang * 1.5f) * tfm * scale_lin;
+        const V3 dir_bl = norm3(lerp3(inf_t, fimb_dir, smoothstep01(tfm / 0.70f)));
         fp[static_cast<size_t>(j)] = root_p + dir_bl * (len_var * tfm) + rad * flare + tan_f * wave;
-        // Soft rounded floral finger tapering gently to a rounded 0.34 mm tip (NO sharp claw point!)
-        const float tip_round = (tfm > 0.78f) ? std::sqrt(std::max(0.18f, 1.0f - std::pow((tfm - 0.78f) / 0.22f, 2.0f))) : 1.0f;
-        const float wf = (0.00092f - 0.00032f * tfm) * tip_round * scale_lin;
-        frx[static_cast<size_t>(j)] = wf * 1.15f;
-        fry[static_cast<size_t>(j)] = wf * 0.58f;
+        // Delicate velvety floral frond tapering gracefully from 0.56 mm root to soft 0.16 mm rounded tip!
+        const float tip_round = (tfm > 0.72f) ? std::sqrt(std::max(0.10f, 1.0f - std::pow((tfm - 0.72f) / 0.28f, 2.0f))) : 1.0f;
+        const float wf = (0.00056f - 0.00024f * tfm) * tip_round * scale_lin;
+        frx[static_cast<size_t>(j)] = wf * 1.18f;
+        fry[static_cast<size_t>(j)] = wf * 0.54f;
       }
       append_smooth_tube(out_mesh, fp, frx, fry, 10, BoneMaterialKind::ReproductiveMucosa, 234u, j_pelv);
     }
@@ -1343,16 +1400,16 @@ void build_female_reproductive_submm(
     const V3 oy = norm3(V3{sgn * 0.45f,  0.78f, -0.43f}) * (0.0094f * ovary_scale_lin);  // 18.8 mm width
     {
       // Softly curved Fimbria Ovarica arching smoothly along the posterosuperior ovarian margin (ZERO straight rod!)
-      const V3 fo0 = infund + inf_v * (-r_rim * 0.80f);
-      const V3 fo2 = ovary_ctr + ox * 0.35f + oy * 0.92f;
+      const V3 fo0 = infund + inf_v * (-r_rim * 0.78f);
+      const V3 fo2 = ovary_ctr + ox * 0.35f + oy * 0.90f;
       const V3 fo1 = lerp3(fo0, fo2, 0.5f) + V3{sgn * 0.0032f * scale_lin, 0.0032f * scale_lin, -0.0022f * scale_lin};
       const std::vector<V3> fo_p = resample_catmull_rom({fo0, fo1, fo2}, 14);
       std::vector<float> fo_rx(14), fo_ry(14);
       for (int k = 0; k < 14; ++k) {
         const float t = static_cast<float>(k) / 13.0f;
-        const float tap = 1.0f - 0.45f * t;
-        fo_rx[static_cast<size_t>(k)] = 0.00085f * tap * scale_lin;
-        fo_ry[static_cast<size_t>(k)] = 0.00046f * tap * scale_lin;
+        const float tap = (1.0f - 0.55f * t) * ((t > 0.78f) ? std::sqrt(std::max(0.15f, 1.0f - std::pow((t - 0.78f) / 0.22f, 2.0f))) : 1.0f);
+        fo_rx[static_cast<size_t>(k)] = 0.00058f * tap * scale_lin;
+        fo_ry[static_cast<size_t>(k)] = 0.00032f * tap * scale_lin;
       }
       append_smooth_tube(out_mesh, fo_p, fo_rx, fo_ry, 10, BoneMaterialKind::ReproductiveMucosa, 226u, j_pelv);
     }
@@ -1364,139 +1421,142 @@ void build_female_reproductive_submm(
     append_follicular_ovary(out_mesh, ovary_ctr, ox, ey_ov, oy, cycle_day, age_u, sgn, sagittal_cutaway, j_pelv);
 
     // 2D. Silky Translucent Organic Peritoneal Broad Ligament (`180` Mesometrium + Mesosalpinx + Mesovarium)
-    //     w/ Softly Curved Scalloped Free Lateral Drape + Embedded Epoophoron Mesonephric Tubules!
+    //     anchored strictly behind the mesovarian hilum so BOTH intact f03 & cutaway f07 stay 100% unobstructed!
     {
       constexpr int kBmU = 24, kBmV = 16;
       std::vector<V3> bm_grid(static_cast<size_t>(kBmU * kBmV));
-      const float lat_reach = sagittal_cutaway ? 0.030f : 0.041f;
+      const float lat_reach = sagittal_cutaway ? 0.028f : 0.039f;
       for (int iu = 0; iu < kBmU; ++iu) {
         const float tu = static_cast<float>(iu) / static_cast<float>(kBmU - 1);
         const float f_idx = 18.0f + tu * 36.0f;
         const V3 sp_u = sample_ut_spine(f_idx);
         const float rx_u = sample_ut_rx(f_idx);
-        const V3 med_pt = sp_u + V3{sgn * (rx_u * 0.86f), 0.0f, -0.0028f * scale_lin};
-        // Organic curved lateral peritoneal margin (NO stiff square cardboard edge!)
+        const V3 med_pt = sp_u + V3{sgn * (rx_u * 0.86f), 0.0f, -0.0032f * scale_lin};
         const float curve_w = 0.84f + 0.18f * std::sin(kPi * tu) - 0.06f * (1.0f - tu);
         const V3 lat_pt{
             cervix_base.x + sgn * (lat_reach * curve_w) * scale_lin,
             sp_u.y - (0.004f * (1.0f - tu)) * scale_lin,
-            sp_u.z - (0.011f * (0.45f + 0.55f * tu)) * scale_lin,
+            sp_u.z - (0.012f * (0.45f + 0.55f * tu)) * scale_lin,
         };
         for (int iv = 0; iv < kBmV; ++iv) {
           const float tv = static_cast<float>(iv) / static_cast<float>(kBmV - 1);
-          const float drape_y = -0.0032f * std::sin(kPi * tv) * (1.0f - 0.35f * tu) * scale_lin;
-          const float drape_z = -0.0024f * std::sin(kPi * tv) * std::sin(kPi * tu) * scale_lin;
+          const float drape_y = -0.0030f * std::sin(kPi * tv) * (1.0f - 0.35f * tu) * scale_lin;
+          const float drape_z = -0.0022f * std::sin(kPi * tv) * std::sin(kPi * tu) * scale_lin;
           bm_grid[static_cast<size_t>(iu * kBmV + iv)] = lerp3(med_pt, lat_pt, tv) + V3{0.0f, drape_y, drape_z};
         }
       }
-      append_bilaminar_peritoneal_sheet(out_mesh, bm_grid, kBmU, kBmV, 0.00075f * scale_lin,
+      append_bilaminar_peritoneal_sheet(out_mesh, bm_grid, kBmU, kBmV, 0.00042f * scale_lin,
                                         BoneMaterialKind::ReproductivePeritonealFold, 232u, j_pelv);
 
-      // Mesosalpinx: translucent peritoneal veil between Fallopian tube and Ovary hilum (stops strictly before infundibulum!)
+      // Mesosalpinx: delicate 0.26 mm peritoneal veil anchored strictly behind the mesovarian hilum (`+ey_ov`
+      // is posterior to the `-ey_ov` cutaway face -> ZERO sheet crossing over the ovary cutaway in f07!)
       constexpr int kMsU = 20, kMsV = 10;
       std::vector<V3> ms_grid(static_cast<size_t>(kMsU * kMsV));
-      const V3 ov_med_h = ovary_ctr - ox * 0.65f - oy * 0.25f;
-      const V3 ov_lat_h = ovary_ctr + ox * 0.42f - oy * 0.20f;
+      const V3 hilum_back = ey_ov * (sagittal_cutaway ? 1.25f : 0.80f);
+      const V3 ov_med_h = ovary_ctr - ox * 0.65f - oy * 0.38f + hilum_back;
+      const V3 ov_lat_h = ovary_ctr + ox * 0.34f - oy * 0.32f + hilum_back;
+      const int tube_stop = sagittal_cutaway ? (kTubePts - 18) : (kTubePts - 14);
       for (int iu = 0; iu < kMsU; ++iu) {
         const float tu = static_cast<float>(iu) / static_cast<float>(kMsU - 1);
-        const float fk = tu * static_cast<float>(kTubePts - 12);
+        const float fk = tu * static_cast<float>(tube_stop);
         const int k0 = std::clamp(static_cast<int>(fk), 0, kTubePts - 2);
         const V3 top_p = lerp3(t_path[static_cast<size_t>(k0)], t_path[static_cast<size_t>(k0 + 1)], fk - static_cast<float>(k0))
-                       + V3{0.0f, -t_rad[static_cast<size_t>(k0)] * 0.65f, 0.0f};
+                       + V3{0.0f, -t_rad[static_cast<size_t>(k0)] * 0.65f, 0.0f}
+                       + (sagittal_cutaway ? (ey_ov * (0.65f * tu)) : V3{0.0f, 0.0f, 0.0f});
         const V3 bot_p = (tu < 0.38f)
-            ? lerp3(cornu + V3{0.0f, -0.0045f * scale_lin, -0.0030f * scale_lin}, ov_med_h, tu / 0.38f)
+            ? lerp3(cornu + V3{0.0f, -0.0045f * scale_lin, -0.0035f * scale_lin}, ov_med_h, tu / 0.38f)
             : lerp3(ov_med_h, ov_lat_h, (tu - 0.38f) / 0.62f);
         for (int iv = 0; iv < kMsV; ++iv) {
           const float tv = static_cast<float>(iv) / static_cast<float>(kMsV - 1);
           ms_grid[static_cast<size_t>(iu * kMsV + iv)] =
-              lerp3(top_p, bot_p, tv) + V3{0.0f, 0.0f, -0.0014f * std::sin(kPi * tv) * scale_lin};
+              lerp3(top_p, bot_p, tv) + V3{0.0f, 0.0f, -0.0012f * std::sin(kPi * tv) * scale_lin};
         }
       }
-      append_bilaminar_peritoneal_sheet(out_mesh, ms_grid, kMsU, kMsV, 0.00055f * scale_lin,
+      append_bilaminar_peritoneal_sheet(out_mesh, ms_grid, kMsU, kMsV, 0.00026f * scale_lin,
                                         BoneMaterialKind::ReproductivePeritonealFold, 236u, j_pelv);
 
       // Epoophoron (Organ of Rosenmuller): longitudinal Gartner duct + 7 transverse mesonephric tubules (0.35 mm)!
       std::vector<V3> gart_p(8);
-      std::vector<float> gart_r(8, 0.00038f * scale_lin);
+      std::vector<float> gart_r(8, 0.00034f * scale_lin);
       for (int e = 0; e < 8; ++e) {
         const int iu = 6 + e;
-        const V3 mp = ms_grid[static_cast<size_t>(iu * kMsV + 3)] + V3{0.0f, 0.0f, -0.00045f * scale_lin};
+        const V3 mp = ms_grid[static_cast<size_t>(iu * kMsV + 3)] + V3{0.0f, 0.0f, -0.00030f * scale_lin};
         gart_p[static_cast<size_t>(e)] = mp;
         if (e < 7) {
-          const V3 tp = ms_grid[static_cast<size_t>(iu * kMsV + 8)] + V3{0.0f, 0.0f, -0.00045f * scale_lin};
+          const V3 tp = ms_grid[static_cast<size_t>(iu * kMsV + 8)] + V3{0.0f, 0.0f, -0.00030f * scale_lin};
           append_round_tube(out_mesh, {mp, lerp3(mp, tp, 0.5f), tp},
-                            {0.00032f * scale_lin, 0.00030f * scale_lin, 0.00026f * scale_lin},
+                            {0.00028f * scale_lin, 0.00026f * scale_lin, 0.00022f * scale_lin},
                             6, BoneMaterialKind::ReproductivePeritonealFold, 240u, j_pelv);
         }
       }
       append_round_tube(out_mesh, gart_p, gart_r, 6, BoneMaterialKind::ReproductivePeritonealFold, 242u, j_pelv);
     }
 
-    // 2E. Proper Ovarian Ligament + Condensed Cardinal Band + Soft Anatomical Round & Uterosacral Folds!
+    // 2E. Proper Ovarian Ligament + Subtle Integrated Cardinal Band + Soft Flattened Round & Uterosacral Folds!
     const V3 ov_med = ovary_ctr - ox * 0.78f;
     {
       std::vector<V3> ovl_p(14);
-      std::vector<float> ovl_r(14, 0.00155f * scale_lin);
+      std::vector<float> ovl_r(14, 0.00135f * scale_lin);
       const V3 ovl0 = cornu + V3{-sgn * 0.003f * scale_lin, -0.004f * scale_lin, -0.004f * scale_lin};
       for (int k = 0; k < 14; ++k) {
         const float t = static_cast<float>(k) / 13.0f;
         ovl_p[static_cast<size_t>(k)] = lerp3(ovl0, ov_med, t) +
-            V3{0.0f, -0.0026f * std::sin(kPi * t) * scale_lin, -0.0026f * std::sin(kPi * t) * scale_lin};
+            V3{0.0f, -0.0024f * std::sin(kPi * t) * scale_lin, -0.0024f * std::sin(kPi * t) * scale_lin};
       }
       append_round_tube(out_mesh, ovl_p, ovl_r, 10, BoneMaterialKind::ReproductivePeritonealFold, 226u, j_pelv);
     }
-    // Unified soft Cardinal (Mackenrodt) Ligament band integrated seamlessly along base of Broad Ligament
+    // Subtle soft Cardinal (Mackenrodt) Ligament band tucked smoothly along base of Broad Ligament (ZERO blunt sausage stub!)
     {
       std::vector<V3> cp(18);
       std::vector<float> crx(18), cry(18);
-      const V3 c_orig = isth_mid + V3{sgn * 0.009f * scale_lin, -0.0052f * scale_lin, -0.0032f * scale_lin};
-      const V3 c_ins{cervix_base.x + sgn * (sagittal_cutaway ? 0.029f : 0.039f) * scale_lin,
-                     c_orig.y - 0.0030f * scale_lin, c_orig.z - 0.0052f * scale_lin};
+      const V3 c_orig = isth_mid + V3{sgn * 0.009f * scale_lin, -0.0052f * scale_lin, -0.0038f * scale_lin};
+      const V3 c_ins{cervix_base.x + sgn * (sagittal_cutaway ? 0.026f : 0.036f) * scale_lin,
+                     c_orig.y - 0.0028f * scale_lin, c_orig.z - 0.0062f * scale_lin};
       for (int k = 0; k < 18; ++k) {
         const float t = static_cast<float>(k) / 17.0f;
-        cp[static_cast<size_t>(k)] = lerp3(c_orig, c_ins, t) + V3{0.0f, -0.0016f * std::sin(kPi * t) * scale_lin, 0.0f};
-        const float tip_s = std::sqrt(std::max(0.08f, 1.0f - std::pow(t, 4.0f)));
-        crx[static_cast<size_t>(k)] = 0.0036f * tip_s * scale_lin;
-        cry[static_cast<size_t>(k)] = 0.0014f * tip_s * scale_lin;
+        cp[static_cast<size_t>(k)] = lerp3(c_orig, c_ins, t) + V3{0.0f, -0.0014f * std::sin(kPi * t) * scale_lin, 0.0f};
+        const float tip_s = std::sqrt(std::max(0.08f, 1.0f - std::pow(t, 3.0f)));
+        crx[static_cast<size_t>(k)] = 0.0022f * tip_s * scale_lin;
+        cry[static_cast<size_t>(k)] = 0.00085f * tip_s * scale_lin;
       }
       append_smooth_tube(out_mesh, cp, crx, cry, 12, BoneMaterialKind::ReproductivePeritonealFold, 218u, j_pelv);
     }
-    // Soft anatomical Round Ligament & Rectum-Flanking Uterosacral Peritoneal Folds (omitted in surgical cutaway!)
+    // Slender flattened anatomical Round Ligament & Rectum-Flanking Uterosacral Folds (ZERO stiff bull horns!)
     if (!sagittal_cutaway) {
       std::vector<V3> rdl_p(26);
       std::vector<float> rdl_rx(26), rdl_ry(26);
       const V3 rdl0 = cornu + V3{-sgn * 0.003f * scale_lin, -0.002f * scale_lin, +0.003f * scale_lin};
-      const V3 rdl_c1 = cornu + V3{sgn * 0.018f * scale_lin, +0.004f * scale_lin, +0.008f * scale_lin};
-      const V3 rdl_c2{cervix_base.x + sgn * 0.043f * scale_lin,
-                      pf.valid ? (pf.sym_top_y + 0.053f * scale_lin) : (cervix_base.y + 0.049f * scale_lin),
-                      pf.valid ? (pf.sym_post_z - 0.008f * scale_lin) : (cornu.z + 0.014f * scale_lin)};
-      const V3 rdl_end{cervix_base.x + sgn * 0.048f * scale_lin,
-                       pf.valid ? (pf.sym_top_y + 0.043f * scale_lin) : (cervix_base.y + 0.039f * scale_lin),
-                       pf.valid ? (pf.sym_post_z - 0.001f * scale_lin) : (cornu.z + 0.018f * scale_lin)};
+      const V3 rdl_c1 = cornu + V3{sgn * 0.017f * scale_lin, +0.003f * scale_lin, +0.008f * scale_lin};
+      const V3 rdl_c2{cervix_base.x + sgn * 0.041f * scale_lin,
+                      pf.valid ? (pf.sym_top_y + 0.051f * scale_lin) : (cervix_base.y + 0.047f * scale_lin),
+                      pf.valid ? (pf.sym_post_z - 0.010f * scale_lin) : (cornu.z + 0.013f * scale_lin)};
+      const V3 rdl_end{cervix_base.x + sgn * 0.045f * scale_lin,
+                       pf.valid ? (pf.sym_top_y + 0.041f * scale_lin) : (cervix_base.y + 0.037f * scale_lin),
+                       pf.valid ? (pf.sym_post_z - 0.004f * scale_lin) : (cornu.z + 0.016f * scale_lin)};
       for (int k = 0; k < 26; ++k) {
         const float t = static_cast<float>(k) / 25.0f;
         const float u = 1.0f - t;
         rdl_p[static_cast<size_t>(k)] =
             rdl0 * (u * u * u) + rdl_c1 * (3.0f * u * u * t) + rdl_c2 * (3.0f * u * t * t) + rdl_end * (t * t * t);
-        const float tap = (1.0f - 0.42f * t * t) * std::sqrt(std::max(0.08f, 1.0f - std::pow(t, 5.0f)));
-        rdl_rx[static_cast<size_t>(k)] = 0.0019f * tap * scale_lin;
-        rdl_ry[static_cast<size_t>(k)] = 0.0012f * tap * scale_lin;
+        const float tap = (1.0f - 0.35f * t * t) * std::sqrt(std::max(0.16f, 1.0f - std::pow(t, 4.0f)));
+        rdl_rx[static_cast<size_t>(k)] = 0.00135f * tap * scale_lin;
+        rdl_ry[static_cast<size_t>(k)] = 0.00078f * tap * scale_lin;
       }
       append_smooth_tube(out_mesh, rdl_p, rdl_rx, rdl_ry, 12, BoneMaterialKind::ReproductivePeritonealFold, 226u, j_pelv);
 
       std::vector<V3> usl_p(26);
       std::vector<float> usl_rx(26), usl_ry(26);
-      const V3 usl0 = cervix_post + V3{sgn * 0.0095f * scale_lin, 0.002f * scale_lin, -0.0055f * scale_lin};
-      const V3 usl_end{cervix_base.x + sgn * 0.020f * scale_lin, cervix_base.y + 0.043f * scale_lin,
-                       pf.valid ? (pf.sac_hollow_z + 0.007f * scale_lin) : (cervix_base.z - 0.036f * scale_lin)};
+      const V3 usl0 = cervix_post + V3{sgn * 0.0090f * scale_lin, 0.002f * scale_lin, -0.0055f * scale_lin};
+      const V3 usl_end{cervix_base.x + sgn * 0.018f * scale_lin, cervix_base.y + 0.038f * scale_lin,
+                       pf.valid ? (pf.sac_hollow_z + 0.011f * scale_lin) : (cervix_base.z - 0.034f * scale_lin)};
       for (int k = 0; k < 26; ++k) {
         const float t = static_cast<float>(k) / 25.0f;
         usl_p[static_cast<size_t>(k)] = lerp3(usl0, usl_end, t) +
-            V3{sgn * 0.021f * std::sin(kPi * t) * scale_lin, -0.0025f * std::sin(kPi * t) * scale_lin, 0.0f};
-        const float flare = (1.0f + 0.28f * std::exp(-t * 4.5f) - 0.40f * t * t) *
-                            std::sqrt(std::max(0.08f, 1.0f - std::pow(t, 5.0f)));
-        usl_rx[static_cast<size_t>(k)] = 0.00125f * flare * scale_lin;
-        usl_ry[static_cast<size_t>(k)] = 0.00245f * flare * scale_lin;
+            V3{sgn * 0.014f * std::sin(kPi * t) * scale_lin, -0.0020f * std::sin(kPi * t) * scale_lin, 0.0f};
+        const float flare = (1.0f + 0.22f * std::exp(-t * 4.5f) - 0.36f * t * t) *
+                            std::sqrt(std::max(0.18f, 1.0f - std::pow(t, 4.0f)));
+        usl_rx[static_cast<size_t>(k)] = 0.00085f * flare * scale_lin;
+        usl_ry[static_cast<size_t>(k)] = 0.00175f * flare * scale_lin;
       }
       append_smooth_tube(out_mesh, usl_p, usl_rx, usl_ry, 12, BoneMaterialKind::ReproductivePeritonealFold, 222u, j_pelv);
     }
@@ -1561,13 +1621,14 @@ void build_female_reproductive_submm(
         std::vector<float> ov_r(kOvN);
         for (int k = 0; k < kOvN; ++k) {
           const float t = static_cast<float>(k) / static_cast<float>(kOvN - 1);
-          const float top_t = std::sqrt(std::max(0.32f, smoothstep01((1.0f - t) / 0.14f)));
+          const float top_t = std::sqrt(std::max(0.55f, smoothstep01((1.0f - t) / 0.12f)));
           const V3 cp = lerp3(hilum, brim_top, t) + V3{sgn * 0.004f * std::sin(kPi * t) * scale_lin, 0.0f, -0.004f * std::sin(kPi * t) * scale_lin};
-          // Keep spread >= 0.6 mm so upper tangent stays smoothly vertical (ZERO pinched ribbon twist at top!)
-          const float sp_r = (0.0017f - 0.0010f * t) * scale_lin;
-          ov_p[static_cast<size_t>(k)] = cp + V3{std::cos(ph + t * kPi * 3.5f) * sp_r, 0.0008f * scale_lin,
-                                                 -0.0012f * scale_lin + std::sin(ph + t * kPi * 3.5f) * sp_r};
-          ov_r[static_cast<size_t>(k)] = 0.00062f * top_t * scale_lin;
+          // Smoothly unwind helix near top (`tw_env`) so ovarian veins end as clean vertical rounded trunks!
+          const float tw_env = 1.0f - smoothstep01((t - 0.65f) / 0.35f);
+          const float sp_r = (0.00145f - 0.00055f * t) * scale_lin;
+          ov_p[static_cast<size_t>(k)] = cp + V3{std::cos(ph + t * kPi * 2.4f * tw_env) * sp_r, 0.0008f * scale_lin,
+                                                 -0.0012f * scale_lin + std::sin(ph + t * kPi * 2.4f * tw_env) * sp_r};
+          ov_r[static_cast<size_t>(k)] = 0.00058f * top_t * scale_lin;
         }
         append_round_tube(out_mesh, ov_p, ov_r, 8, BoneMaterialKind::SystemicVein, 222u, j_pelv);
       }
@@ -1785,18 +1846,35 @@ void build_male_reproductive_submm(
         }
         append_submesh(out_mesh, op, ot, om, oa, j_pelv);
 
-        // Subtle low-relief BPH adenoma lobules tucked cleanly INSIDE the curved Surgical Capsule
-        // (front peak strictly <= -0.00028 m so they NEVER clip through the -0.00034 m open urethral channel!)
+        // Subtle organically irregular BPH adenoma lobules tucked cleanly INSIDE the curved Surgical Capsule
+        // (ultra-low-relief non-circular organic lobular swells — ZERO coin discs, ZERO urethral clipping!)
         if (age_u > 0.25f) {
-          const std::array<std::array<float, 3>, 4> nods = {{{0.72f, fc - 0.05f, 0.0023f},
-                                                             {0.62f, fc + 0.06f, 0.0025f},
-                                                             {0.58f, fc - 0.06f, 0.0021f},
-                                                             {0.75f, fc + 0.05f, 0.0021f}}};
+          const std::array<std::array<float, 4>, 5> nods = {{{0.73f, fc - 0.04f, 0.0024f, 0.3f},
+                                                             {0.62f, fc + 0.05f, 0.0027f, 1.4f},
+                                                             {0.57f, fc - 0.05f, 0.0021f, 2.5f},
+                                                             {0.76f, fc + 0.04f, 0.0020f, 3.8f},
+                                                             {0.67f, fc - 0.01f, 0.0018f, 4.9f}}};
           for (const auto& nd : nods) {
+            constexpr int kNS = 24;
             const V3 nc = sample_sag(nd[0], nd[1]) + V3{-0.00014f, 0.0f, 0.0f};
             const float r = nd[2] * h_scale;
-            append_ellipsoid(out_mesh, nc, V3{0.00014f * h_scale, 0.0f, 0.0f}, V3{0.0f, r, 0.0f}, V3{0.0f, 0.0f, r * 0.90f},
-                             10, 14, BoneMaterialKind::ReproductiveGlandularStroma, 236u, j_pelv);
+            std::vector<V3> np;
+            std::vector<uint8_t> na;
+            std::vector<uint32_t> nt;
+            np.push_back(nc + V3{-0.00009f * h_scale, 0.0f, 0.0f}); na.push_back(238u);
+            for (int s = 0; s < kNS; ++s) {
+              const float a = (2.0f * kPi * static_cast<float>(s)) / static_cast<float>(kNS);
+              const float org = 1.0f + 0.14f * std::sin(a * 3.0f + nd[3]) + 0.07f * std::cos(a * 5.0f - nd[3]);
+              np.push_back(nc + V3{-0.00002f * h_scale, r * 1.06f * org * std::sin(a), -r * 0.88f * org * std::cos(a)});
+              na.push_back(214u);
+            }
+            for (int s = 0; s < kNS; ++s) {
+              const uint32_t s0 = static_cast<uint32_t>(1 + s);
+              const uint32_t s1 = static_cast<uint32_t>(1 + ((s + 1) % kNS));
+              nt.push_back(0u); nt.push_back(s1); nt.push_back(s0);
+            }
+            const size_t nv_n = np.size();
+            append_submesh(out_mesh, np, nt, std::vector<uint8_t>(nv_n, m_tzpz), na, j_pelv);
           }
         }
       }
@@ -1894,28 +1972,29 @@ void build_male_reproductive_submm(
       }
       emit_concave_channel(ur_p, ur_r, m_muc, -0.00018f, -0.00060f, -0.00034f);
 
-      // Verumontanum rising cleanly from posterior floor of open urethral trough + dark Prostatic Utricle dimple!
-      const V3 veru_c = ur_p[11] + V3{-0.00044f, 0.0f, -0.0008f * h_scale};
+      // Elongated teardrop Verumontanum (crista urethralis) rising subtly from floor of urethral trough + slit Utricle!
+      const V3 veru_c = ur_p[11] + V3{-0.00038f, 0.0f, -0.0007f * h_scale};
       append_ellipsoid(out_mesh, veru_c,
-                       V3{0.00040f * h_scale, 0.0f, 0.0f}, V3{0.0f, 0.0028f * h_scale, 0.0f}, V3{0.0f, 0.0f, 0.0012f * h_scale},
-                       10, 12, BoneMaterialKind::ReproductiveMucosa, 232u, j_pelv);
-      append_ellipsoid(out_mesh, veru_c + V3{-0.00034f * h_scale, 0.0f, 0.00015f * h_scale},
-                       V3{0.00018f * h_scale, 0.0f, 0.0f}, V3{0.0f, 0.00080f * h_scale, 0.0f}, V3{0.0f, 0.0f, 0.00050f * h_scale},
-                       8, 10, BoneMaterialKind::ReproductiveJunctionalZone, 102u, j_pelv);
+                       V3{0.00024f * h_scale, 0.0f, 0.0f}, V3{0.0f, 0.0036f * h_scale, 0.0f}, V3{0.0f, 0.0f, 0.00090f * h_scale},
+                       10, 12, BoneMaterialKind::ReproductiveMucosa, 224u, j_pelv);
+      append_ellipsoid(out_mesh, veru_c + V3{-0.00020f * h_scale, 0.0f, 0.00012f * h_scale},
+                       V3{0.00012f * h_scale, 0.0f, 0.0f}, V3{0.0f, 0.00095f * h_scale, 0.0f}, V3{0.0f, 0.0f, 0.00034f * h_scale},
+                       8, 10, BoneMaterialKind::ReproductiveJunctionalZone, 108u, j_pelv);
 
-      // Smooth Boundary-Aligned Oblique 16 mm Ejaculatory Duct Channel emptying cleanly into Verumontanum!
+      // Smooth Boundary-Aligned Oblique Ejaculatory Duct extending continuously from superoposterior prostate base notch!
       uint8_t dummy_ao_ej = 220u;
-      const V3 post_base = eval_prostate_pt(+0.56f, kPi, dummy_ao_ej);
-      const V3 ej0{prost_ctr.x, post_base.y - 0.0014f * h_scale, post_base.z + 0.0020f * h_scale};
-      const V3 ej1 = veru_c + V3{0.00044f, -0.0002f * h_scale, -0.0002f * h_scale};
-      std::vector<V3> ej_p(14);
-      std::vector<float> ej_r(14);
-      for (int k = 0; k < 14; ++k) {
-        const float t = static_cast<float>(k) / 13.0f;
-        ej_p[static_cast<size_t>(k)] = lerp3(ej0, ej1, t) + V3{0.0f, 0.0008f * std::sin(kPi * t) * h_scale, 0.0f};
-        ej_r[static_cast<size_t>(k)] = (0.00095f - 0.00030f * t) * h_scale;
+      const V3 post_base = eval_prostate_pt(+0.62f, kPi, dummy_ao_ej);
+      const V3 ej0{prost_ctr.x, post_base.y + 0.0002f * h_scale, post_base.z + 0.0004f * h_scale};
+      const V3 ej1 = veru_c + V3{0.00038f, -0.0002f * h_scale, -0.0001f * h_scale};
+      std::vector<V3> ej_p(16);
+      std::vector<float> ej_r(16);
+      for (int k = 0; k < 16; ++k) {
+        const float t = static_cast<float>(k) / 15.0f;
+        ej_p[static_cast<size_t>(k)] = lerp3(ej0, ej1, t) + V3{0.0f, 0.0009f * std::sin(kPi * t) * h_scale, 0.0f};
+        const float entry_flare = 1.0f + 0.28f * std::exp(-t * 8.0f);
+        ej_r[static_cast<size_t>(k)] = (0.00088f - 0.00030f * t) * entry_flare * h_scale;
       }
-      emit_concave_channel(ej_p, ej_r, m_caps, -0.00016f, -0.00048f, -0.00032f);
+      emit_concave_channel(ej_p, ej_r, m_caps, -0.00016f, -0.00044f, -0.00030f);
 
       // Membranous Urethra posterior shell + Rhabdosphincter half-sleeve below prostatic apex!
       std::vector<V3> mu_p(12);
@@ -2062,17 +2141,21 @@ void build_male_reproductive_submm(
       append_round_tube(out_mesh, nvb_n, r_n, 8, BoneMaterialKind::PeripheralNerve, 232u, j_pelv);
     }
 
-    // 2E. Paired Compound Multi-Lobular Bulbourethral (Cowper's) Gland (~6.4 mm, natural glandular stroma `178`)
+    // 2E. Paired Compound Multi-Lobular Mulberry-Shaped Bulbourethral (Cowper's) Gland (~6.0 mm, 4 fused lobules!)
     {
       const V3 cowper_ctr = prost_ctr + V3{sgn * 0.0054f * h_scale, -ry_base - 0.0072f * h_scale, -0.0020f * h_scale};
-      append_ellipsoid(out_mesh, cowper_ctr,
-                       V3{0.0028f * h_scale, 0.0f, 0.0f}, V3{0.0f, 0.0027f * h_scale, 0.0f}, V3{0.0f, 0.0f, 0.0025f * h_scale},
-                       10, 12, BoneMaterialKind::ReproductiveGlandularStroma, 224u, j_pelv);
-      append_ellipsoid(out_mesh, cowper_ctr + V3{sgn * 0.0012f * h_scale, +0.0011f * h_scale, -0.0008f * h_scale},
-                       V3{0.0017f * h_scale, 0.0f, 0.0f}, V3{0.0f, 0.0016f * h_scale, 0.0f}, V3{0.0f, 0.0f, 0.0015f * h_scale},
-                       8, 10, BoneMaterialKind::ReproductiveGlandularStroma, 228u, j_pelv);
+      const std::array<std::array<float, 4>, 4> clobs = {{{ 0.0000f,  0.0000f,  0.0000f, 0.0022f},
+                                                          { 0.0010f, +0.0008f, -0.0004f, 0.0017f},
+                                                          {-0.0007f, +0.0007f, -0.0006f, 0.0016f},
+                                                          { 0.0004f, -0.0009f, -0.0004f, 0.0016f}}};
+      for (const auto& cl : clobs) {
+        const float r = cl[3] * h_scale;
+        append_ellipsoid(out_mesh, cowper_ctr + V3{sgn * cl[0] * h_scale, cl[1] * h_scale, cl[2] * h_scale},
+                         V3{r, 0.0f, 0.0f}, V3{0.0f, r * 0.96f, 0.0f}, V3{0.0f, 0.0f, r * 0.92f},
+                         9, 12, BoneMaterialKind::ReproductiveGlandularStroma, 224u, j_pelv);
+      }
       std::vector<V3> cd_p(12);
-      std::vector<float> cd_r(12, 0.00055f * h_scale);
+      std::vector<float> cd_r(12, 0.00050f * h_scale);
       const V3 cd_end = prost_ctr + V3{sgn * 0.0012f * h_scale, -ry_base - 0.0170f * h_scale, +0.0026f * h_scale};
       for (int k = 0; k < 12; ++k) {
         const float t = static_cast<float>(k) / 11.0f;
@@ -2082,16 +2165,16 @@ void build_male_reproductive_submm(
       append_round_tube(out_mesh, cd_p, cd_r, 8, BoneMaterialKind::ReproductiveMucosa, 224u, j_pelv);
     }
 
-    // 2F. Paired Anterior Puboprostatic Ligaments (fibrous bands anchoring anterior prostatic apex to pubic fascia)
+    // 2F. Paired Slender Anterior Puboprostatic Fascial Bands tucked neatly beneath Santorini venous plexus
     if (!sagittal_cutaway) {
       uint8_t dummy_ao = 220u;
-      const float th_pp = (sgn > 0.0f) ? 0.28f : (2.0f * kPi - 0.28f);
-      const V3 pp0 = eval_prostate_pt(-0.34f, th_pp, dummy_ao);
-      const V3 pp1 = pp0 + V3{sgn * 0.0018f * h_scale, +0.0015f * h_scale, +0.0072f * h_scale};
+      const float th_pp = (sgn > 0.0f) ? 0.34f : (2.0f * kPi - 0.34f);
+      const V3 pp0 = eval_prostate_pt(-0.42f, th_pp, dummy_ao);
+      const V3 pp1 = pp0 + V3{sgn * 0.0014f * h_scale, -0.0008f * h_scale, +0.0056f * h_scale};
       append_smooth_tube(out_mesh, {pp0, lerp3(pp0, pp1, 0.5f), pp1},
-                         {0.0016f * h_scale, 0.0015f * h_scale, 0.0011f * h_scale},
-                         {0.0009f * h_scale, 0.0008f * h_scale, 0.0006f * h_scale},
-                         8, BoneMaterialKind::ReproductivePeritonealFold, 224u, j_pelv);
+                         {0.0014f * h_scale, 0.0012f * h_scale, 0.0007f * h_scale},
+                         {0.00045f * h_scale, 0.00040f * h_scale, 0.00028f * h_scale},
+                         8, BoneMaterialKind::ReproductivePeritonealFold, 218u, j_pelv);
     }
   }
 

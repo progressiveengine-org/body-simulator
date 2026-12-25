@@ -5991,11 +5991,14 @@ EndocrineReproductiveBuildResult attach_endocrine_reproductive_organs_to_skeleto
     }
 
     // Helper for strict pelvic bone clearance (4 passes with 5.2 mm safety margin).
-    // Note: external/inguinal/scrotal structures (Spermatic Cord, Vas Deferens, Testes) sit ANTERIOR
-    // or INFERIOR to the Pubic Symphysis, so push those OUTWARD away from bone rather than into pelvis!
-    auto push_clear_pelvic_bones = [&](MeshAccum& acc) {
+    // Note: external/inguinal/scrotal structures (Male Spermatic Cord, Vas Deferens, Testes) sit ANTERIOR
+    // or INFERIOR to the Pubic Symphysis, so push ONLY male scrotal/inguinal vertices outward; internal
+    // female viscera always push strictly inward toward true pelvic center, and normals are cleanly
+    // recomputed whenever any vertex moves (ZERO sharp normal seams or dents!).
+    auto push_clear_pelvic_bones = [&](MeshAccum& acc, bool allow_scrotal_outward) {
       if (!opt.enforce_bone_clearance || bone_hash.samples.empty()) return;
       const size_t nv = acc.mesh.positions.size() / 3u;
+      uint32_t moved = 0u;
       for (int pass = 0; pass < 4; ++pass) {
         for (size_t i = 0; i < nv; ++i) {
           V3 p{acc.mesh.positions[i * 3u], acc.mesh.positions[i * 3u + 1u], acc.mesh.positions[i * 3u + 2u]};
@@ -6003,7 +6006,8 @@ EndocrineReproductiveBuildResult attach_endocrine_reproductive_organs_to_skeleto
           float d = 0.0f;
           if (bone_hash.nearest(p, 0.0052f, ns, d)) {
             const bool anterior_or_scrotal =
-                pf.valid && (p.z > pf.sym_post_z - 0.002f || p.y < pf.sym_bot_y - 0.010f);
+                allow_scrotal_outward && pf.valid &&
+                (p.z > pf.sym_post_z - 0.002f || p.y < pf.sym_bot_y - 0.010f);
             const V3 pref = anterior_or_scrotal ? norm3(p - ns.pos) : norm3(true_pelv_ctr - ns.pos);
             const V3 dir = (dot3(pref, ns.norm) > 0.15f) ? ns.norm : pref;
             p = p + dir * (0.0052f - d + 0.0005f);
@@ -6011,7 +6015,31 @@ EndocrineReproductiveBuildResult attach_endocrine_reproductive_organs_to_skeleto
             acc.mesh.positions[i * 3u + 1u] = p.y;
             acc.mesh.positions[i * 3u + 2u] = p.z;
             ++res.clearance_pushes;
+            ++moved;
           }
+        }
+      }
+      if (moved > 0u && acc.mesh.normals.size() == acc.mesh.positions.size()) {
+        std::fill(acc.mesh.normals.begin(), acc.mesh.normals.end(), 0.0f);
+        const size_t ni = acc.mesh.indices.size();
+        for (size_t t = 0; t + 2u < ni; t += 3u) {
+          const uint32_t i0 = acc.mesh.indices[t], i1 = acc.mesh.indices[t + 1u], i2 = acc.mesh.indices[t + 2u];
+          if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+          const V3 p0{acc.mesh.positions[i0 * 3u], acc.mesh.positions[i0 * 3u + 1u], acc.mesh.positions[i0 * 3u + 2u]};
+          const V3 p1{acc.mesh.positions[i1 * 3u], acc.mesh.positions[i1 * 3u + 1u], acc.mesh.positions[i1 * 3u + 2u]};
+          const V3 p2{acc.mesh.positions[i2 * 3u], acc.mesh.positions[i2 * 3u + 1u], acc.mesh.positions[i2 * 3u + 2u]};
+          const V3 fn = cross3(p1 - p0, p2 - p0);
+          for (uint32_t idx : {i0, i1, i2}) {
+            acc.mesh.normals[idx * 3u + 0u] += fn.x;
+            acc.mesh.normals[idx * 3u + 1u] += fn.y;
+            acc.mesh.normals[idx * 3u + 2u] += fn.z;
+          }
+        }
+        for (size_t i = 0; i < nv; ++i) {
+          const V3 n = norm3({acc.mesh.normals[i * 3u], acc.mesh.normals[i * 3u + 1u], acc.mesh.normals[i * 3u + 2u]});
+          acc.mesh.normals[i * 3u + 0u] = n.x;
+          acc.mesh.normals[i * 3u + 1u] = n.y;
+          acc.mesh.normals[i * 3u + 2u] = n.z;
         }
       }
     };
@@ -6059,7 +6087,7 @@ EndocrineReproductiveBuildResult attach_endocrine_reproductive_organs_to_skeleto
                                     : (true_pelv_ctr + V3{0.0f, -0.025f, 0.010f});
         collapse_mesh_to_homologue(acc_f, utricle);
       } else {
-        push_clear_pelvic_bones(acc_f);
+        push_clear_pelvic_bones(acc_f, false);
         res.procedural_structures_built += 6u;  // Uterus+Vagina, 4-Zone Tubes+16 Fimbriae, Bosselated Ovaries, Broad/Cardinal Ligaments, Uterine/Ovarian Vessels
         res.total_structures_built += 6u;
       }
@@ -6080,21 +6108,22 @@ EndocrineReproductiveBuildResult attach_endocrine_reproductive_organs_to_skeleto
 
       // Anchor Prostate strictly in the inferior retropubic true pelvis:
       //   - Directly inferior to live Urinary Bladder neck (`sym_bot_y + 2 mm`), apex resting on pelvic floor
-      //   - True Space of Retzius clearance (>= 10 mm posterior to Pubic Symphysis) & Denonvilliers clearance anterior to Rectum!
+      //   - True Space of Retzius clearance (>= 10 mm posterior to Pubic Symphysis, expanding posteriorly w/ Berry BPH!)
+      const float bph_s = is_male ? res.physio.reproductive_age_scale_3d : 1.0f;
+      const float bph_back = std::max(0.0f, bph_s - 1.0f) * 0.016f * h_scale;
       float pr_y = pf.valid ? (pf.sym_bot_y + 0.002f * h_scale) : (true_pelv_ctr.y - 0.032f * h_scale);
-      float pr_z = pf.valid ? (pf.sym_post_z - 0.0265f * h_scale) : (true_pelv_ctr.z + 0.016f * h_scale);
+      float pr_z = pf.valid ? (pf.sym_post_z - 0.0265f * h_scale - bph_back) : (true_pelv_ctr.z + 0.016f * h_scale);
       if (has_blad) {
         pr_y = std::min(pr_y, blad_mn.y - 0.011f * h_scale);
-        pr_z = std::clamp(blad_c.z - 0.002f * h_scale, pr_z - 0.005f, pr_z + 0.003f);
+        pr_z = std::clamp(blad_c.z - 0.002f * h_scale - bph_back * 0.5f, pr_z - 0.005f, pr_z + 0.003f);
       }
       if (has_rect) {
         pr_z = std::max(pr_z, rect_ant_z + 0.020f * h_scale);
       }
       if (pf.valid) {
-        pr_z = std::min(pr_z, pf.sym_post_z - 0.0255f * h_scale);
+        pr_z = std::min(pr_z, pf.sym_post_z - 0.0255f * h_scale - bph_back);
       }
       const V3 prost_target{pf.valid ? pf.mid_x : 0.0f, pr_y, pr_z};
-      const float bph_s = is_male ? res.physio.reproductive_age_scale_3d : 1.0f;
 
       // Cross-check BP3D MRI atlas availability (FJ3139 / FJ3137 / FJ3143) for clinical metadata calibration
       if (atlas && atlas->is_loaded()) {
@@ -6118,7 +6147,7 @@ EndocrineReproductiveBuildResult attach_endocrine_reproductive_organs_to_skeleto
                                   : (true_pelv_ctr + V3{0.0f, -0.022f, 0.014f});
         collapse_mesh_to_homologue(acc_m, skene);
       } else {
-        push_clear_pelvic_bones(acc_m);
+        push_clear_pelvic_bones(acc_m, true);
         if (is_male) {
           res.procedural_structures_built += 5u;  // Prostate, Convoluted SV, Sacculated Vas+Artery, Walsh NVBs+Santorini, Cowper's
           res.total_structures_built += 5u;
