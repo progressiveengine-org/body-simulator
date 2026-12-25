@@ -2410,15 +2410,15 @@
       baseCol = mix(vec3(0.79, 0.59, 0.50), vec3(0.89, 0.71, 0.62), nMacro * 0.55 + nMid * 0.45) * mix(0.96, 1.02, nFine);
       rough = mix(0.60, 0.50, nMid) + 0.08 * ageOss; sss = mix(0.72, 0.52, ageOss); coat = 0.08; coatRough = 0.38; f0Scalar = 0.028; sssTint = vec3(0.96, 0.34, 0.22);
     } else if (mId == 40) {
-      // Phase 6A Subcutaneous Adipose (Camper's lobular fat pearls + fibrous retinacula cutis septa)
-      vec3 wf = vec3(noise3(lp * 62.0 + vec3(1.4, 6.1, 2.3)), noise3(lp * 62.0 + vec3(8.1, 2.7, 5.4)), noise3(lp * 62.0 + vec3(3.6, 7.9, 1.8))) - 0.5;
-      float vEdge = voronoiEdge3(lp * 205.0 + wf * 0.72);
-      float septum = 1.0 - smoothstep(0.02, 0.13, vEdge);
-      float dome = smoothstep(0.04, 0.34, vEdge);
-      vec3 lobCol = mix(vec3(0.84, 0.64, 0.18), vec3(0.99, 0.86, 0.42), dome * 0.62 + nMacro * 0.26 + nMid * 0.12);
-      baseCol = mix(lobCol, vec3(0.76, 0.50, 0.24), septum * 0.34);
-      rough = mix(0.32, 0.16, dome); sss = 0.78; coat = 0.68; coatRough = 0.095; f0Scalar = 0.047;
-      sheen = 0.22; sheenTint = vec3(1.00, 0.94, 0.72); sssTint = vec3(1.00, 0.76, 0.24);
+      // Phase 6A Soft Organic Camper's Subcutaneous Adipose (golden-butter lobules + rose-amber retinacula)
+      vec3 wf = vec3(noise3(lp * 42.0 + vec3(1.4, 6.1, 2.3)), noise3(lp * 42.0 + vec3(8.1, 2.7, 5.4)), noise3(lp * 42.0 + vec3(3.6, 7.9, 1.8))) - 0.5;
+      float vEdge = voronoiEdge3(lp * 140.0 + wf * 0.88);
+      float septum = 1.0 - smoothstep(0.01, 0.22, vEdge);
+      float dome = smoothstep(0.04, 0.54, vEdge);
+      vec3 lobCol = mix(vec3(0.84, 0.60, 0.16), vec3(0.99, 0.82, 0.34), dome * 0.56 + nMacro * 0.32 + nMid * 0.12);
+      baseCol = mix(lobCol, vec3(0.84, 0.56, 0.38), septum * 0.24);
+      rough = mix(0.30, 0.16, dome); sss = 0.80; coat = 0.66; coatRough = 0.10; f0Scalar = 0.047;
+      sheen = 0.22; sheenTint = vec3(1.00, 0.92, 0.68); sssTint = vec3(1.00, 0.72, 0.20);
     } else if (mId >= 21 && mId <= 31) {
       // Orthopedic Surgical Hardware, Dental Restorations & Bone Cement
       if (mId == 31)      { baseCol = mix(vec3(0.81, 0.83, 0.84), vec3(0.90, 0.91, 0.90), nMid); rough = 0.28; sss = 0.28; coat = 0.42; }
@@ -11446,7 +11446,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=95";
+  const LOADER_VQ = "?v=96";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;
