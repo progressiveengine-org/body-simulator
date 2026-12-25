@@ -663,6 +663,12 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_gastrointestinal_organs_to_skeleton(sf, f28_mus, gi_opts);
         (void)bs::anatomy::attach_gastrointestinal_organs_to_skeleton(sm, m28_mus, gi_opts);
         (void)bs::anatomy::attach_gastrointestinal_organs_to_skeleton(sa, f82_mus, gi_opts);
+        bs::anatomy::RenalOrganOptions renal_opts{};
+        renal_opts.respiration_phase_01 = 0.18f;
+        renal_opts.bladder_fill_01 = 0.35f;
+        (void)bs::anatomy::attach_renal_organs_to_skeleton(sf, f28_mus, renal_opts);
+        (void)bs::anatomy::attach_renal_organs_to_skeleton(sm, m28_mus, renal_opts);
+        (void)bs::anatomy::attach_renal_organs_to_skeleton(sa, f82_mus, renal_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

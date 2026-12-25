@@ -382,6 +382,13 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::GiTaeniaColi: return "gi_taenia_coli";
     case BoneMaterialKind::GiMesenteryAdipose: return "gi_mesentery_adipose";
     case BoneMaterialKind::GiGastricMucosa: return "gi_gastric_mucosa";
+    case BoneMaterialKind::RenalCapsule: return "renal_capsule";
+    case BoneMaterialKind::RenalCortex: return "renal_cortex";
+    case BoneMaterialKind::RenalMedullaPyramid: return "renal_medulla_pyramid";
+    case BoneMaterialKind::RenalPelvisUreter: return "renal_pelvis_ureter";
+    case BoneMaterialKind::AdrenalGland: return "adrenal_gland";
+    case BoneMaterialKind::UrinaryBladderWall: return "urinary_bladder_wall";
+    case BoneMaterialKind::UrethraMucosa: return "urethra_mucosa";
   }
   return "cortical_bone";
 }

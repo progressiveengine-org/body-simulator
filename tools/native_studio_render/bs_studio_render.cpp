@@ -266,6 +266,7 @@ int main(int argc, char** argv) {
   float fov_deg = 36.0f, cam_y_off = 0.0f, cam_x_off = 0.0f, cam_z_off = 0.0f, sbs_gap_m = 0.045f;
   bool show_grid = true;
   bool side_by_side = false;
+  bool quartet_mode = false;
   bool xray_mode = false;
   bool ortho_mode = false;
   float xray_kvp = 75.0f;
@@ -299,6 +300,7 @@ int main(int argc, char** argv) {
   float resp_effort_01 = 0.0f;
   float prandial_01 = 0.0f;
   float peristalsis_01 = 0.0f;
+  float bladder_fill_01 = 0.35f;
   bool heart_only = false;
   bool anterior_thorax_cutaway = false;
   double fat_override = -1.0;
@@ -318,6 +320,7 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
     if (k == "--side-by-side") { side_by_side = true; continue; }
+    if (k == "--quartet") { quartet_mode = true; continue; }
     if (k == "--xray") { xray_mode = true; continue; }
     if (k == "--ortho") { ortho_mode = true; continue; }
     if (k == "--bilateral") { patho_bilateral = true; continue; }
@@ -344,6 +347,7 @@ int main(int argc, char** argv) {
     else if (k == "--resp-effort") resp_effort_01 = std::clamp(std::stof(v), 0.0f, 1.0f);
     else if (k == "--prandial") prandial_01 = std::clamp(std::stof(v), 0.0f, 1.0f);
     else if (k == "--peristalsis") peristalsis_01 = std::stof(v);
+    else if (k == "--bladder-fill") bladder_fill_01 = std::clamp(std::stof(v), 0.0f, 1.15f);
     else if (k == "--out") out_png = v;
     else if (k == "--hide") hide_part = v;
     else if (k == "--ssm") ssm_path = v;
@@ -454,8 +458,9 @@ int main(int argc, char** argv) {
   // 1. Evaluate live parametric adult skeleton(s) from 102-adult clinical CT SSM (or parametric fallback)
   bs::anatomy::OsteologySsmModel ssm;
   const bool has_ssm = ssm.load(ssm_path);
-  const auto target = side_by_side ? bs::anatomy::BoneIsolationTarget::FullSkeleton206 : parse_target(target_name);
-  if (side_by_side) target_name = "SideBySide_FemaleMale_206";
+  const auto target = (side_by_side || quartet_mode) ? bs::anatomy::BoneIsolationTarget::FullSkeleton206 : parse_target(target_name);
+  if (quartet_mode) target_name = "Quartet_FullAndViscera_FM_206";
+  else if (side_by_side) target_name = "SideBySide_FemaleMale_206";
 
   auto eval_one = [&](bool male_flag, double age_y, double h_m) {
     bs::BodyGenome g{};
@@ -563,6 +568,10 @@ int main(int argc, char** argv) {
                                 organs_mode == "digestive" ||
                                 organs_mode == "digestive_cutaway" ||
                                 organs_mode == "gi_vascular" ||
+                                organs_mode == "renal" ||
+                                organs_mode == "renal_cutaway" ||
+                                organs_mode == "renal_vascular" ||
+                                organs_mode == "retroperitoneum" ||
                                 organs_mode == "abdomen" ||
                                 organs_mode == "viscera" ||
                                 organs_mode == "all");
@@ -572,6 +581,12 @@ int main(int argc, char** argv) {
                             organs_mode == "abdomen" ||
                             organs_mode == "viscera" ||
                             organs_mode == "all");
+      const bool want_renal = (organs_mode.rfind("renal", 0) == 0 ||
+                               organs_mode == "urinary" ||
+                               organs_mode == "retroperitoneum" ||
+                               organs_mode == "abdomen" ||
+                               organs_mode == "viscera" ||
+                               organs_mode == "all");
       float co_l_min = 5.4f;
       if (want_heart) {
         bs::anatomy::CardiacOrganOptions copt{};
@@ -634,6 +649,18 @@ int main(int argc, char** argv) {
           hopt.view_mode = bs::anatomy::HepatobiliaryViewMode::VascularBiliaryOnly;
           hopt.include_gallbladder_biliary = false;
           hopt.include_pancreas = false;
+        } else if (organs_mode == "renal" || organs_mode == "renal_cutaway" || organs_mode == "renal_vascular") {
+          hopt.abdominal_great_vessels_only = true;
+          hopt.include_liver = false;
+          hopt.include_gallbladder_biliary = false;
+          hopt.include_pancreas = false;
+          hopt.include_spleen = false;
+        } else if (organs_mode == "retroperitoneum") {
+          hopt.include_liver = false;
+          hopt.include_gallbladder_biliary = false;
+          hopt.include_pancreas = true;
+          hopt.include_spleen = true;
+          hopt.include_portal_hepatic_vessels = true;
         }
         const auto hrep = bs::anatomy::attach_hepatobiliary_organs_to_skeleton(sk, g, hopt);
         std::printf("[bs_studio_render] Attached Phase 4.3 hepatobiliary/spleen organs (%s, prand=%.2f %s, SLV=%.0fmL, PV=%.0fmL/m, GBEF=%.0f%%): %zu structs, %zu tris, pushes=%zu\n",
@@ -665,6 +692,25 @@ int main(int argc, char** argv) {
                     grep.physio.gastric_current_volume_ml, grep.physio.gastric_ph,
                     grep.physio.sma_blood_flow_ml_min,
                     grep.total_structures_built, grep.total_triangles_added, grep.clearance_pushes);
+      }
+      if (want_renal) {
+        bs::anatomy::RenalOrganOptions rnopt{};
+        rnopt.cardiac_output_l_min = co_l_min;
+        rnopt.respiration_phase_01 = resp_phase_01;
+        rnopt.breath_effort_01 = resp_effort_01;
+        rnopt.bladder_fill_01 = bladder_fill_01;
+        if (organs_mode == "renal_cutaway") {
+          rnopt.view_mode = bs::anatomy::RenalViewMode::RenalCoronalCutaway;
+        } else if (organs_mode == "urinary") {
+          rnopt.view_mode = bs::anatomy::RenalViewMode::UrinaryTractOnly;
+        } else if (organs_mode == "renal_vascular") {
+          rnopt.view_mode = bs::anatomy::RenalViewMode::RenalVascularCast;
+        }
+        const auto rnrep = bs::anatomy::attach_renal_organs_to_skeleton(sk, g, rnopt);
+        std::printf("[bs_studio_render] Attached Phase 4.5 renal/urinary organs (%s, fill=%.2f, GFR=%.1f, RBF=%.0f, bladVol=%.0fmL): %zu structs, %zu tris, pushes=%zu\n",
+                    organs_mode.c_str(), bladder_fill_01, rnrep.physio.gfr_ml_min_173m2,
+                    rnrep.physio.renal_blood_flow_ml_min, rnrep.physio.bladder_volume_ml,
+                    rnrep.total_structures_built, rnrep.total_triangles_added, rnrep.clearance_pushes);
       }
       if (heart_only) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
@@ -778,7 +824,43 @@ int main(int argc, char** argv) {
     }
   };
 
-  if (side_by_side) {
+  if (quartet_mode) {
+    // 4-figure side-by-side lineup: Female Full | Male Full | Female Skeleton+Organs | Male Skeleton+Organs
+    auto skel_f = eval_one(false, age_years, 1.74);
+    auto skel_m = eval_one(true, std::max(age_years, 25.0), 1.80);
+    auto strip_muscles = [](bs::anatomy::ProceduralSkeleton s) {
+      std::erase_if(s.parts, [](const bs::anatomy::ProceduralBoneMesh& p) {
+        return p.name.rfind("Muscles_", 0) == 0;
+      });
+      return s;
+    };
+    auto skel_f_org = strip_muscles(skel_f);
+    auto skel_m_org = strip_muscles(skel_m);
+    auto bbox_x_y = [](const bs::anatomy::ProceduralSkeleton& s) {
+      float mnx = 1e9f, mxx = -1e9f, mny = 1e9f;
+      for (const auto& p : s.parts) {
+        for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
+          mnx = std::min(mnx, p.positions[i]); mxx = std::max(mxx, p.positions[i]);
+          mny = std::min(mny, p.positions[i + 1u]);
+        }
+      }
+      return std::array<float, 3>{mnx, mxx, mny};
+    };
+    std::array<bs::anatomy::ProceduralSkeleton*, 4> lineup = {&skel_f, &skel_m, &skel_f_org, &skel_m_org};
+    std::array<std::array<float, 3>, 4> bbs{};
+    std::array<float, 4> dxs{};
+    const float gap = std::max(0.08f, sbs_gap_m);
+    float cur_x = 0.0f;
+    for (size_t k = 0; k < 4u; ++k) {
+      bbs[k] = bbox_x_y(*lineup[k]);
+      dxs[k] = cur_x - bbs[k][0];
+      cur_x += (bbs[k][1] - bbs[k][0]) + gap;
+    }
+    const float cx_all = 0.5f * ((bbs[0][0] + dxs[0]) + (bbs[3][1] + dxs[3]));
+    for (size_t k = 0; k < 4u; ++k) {
+      append_skeleton_shifted(*lineup[k], dxs[k] - cx_all, -bbs[k][2]);
+    }
+  } else if (side_by_side) {
     auto skel_f = eval_one(false, age_years, 1.74);
     auto skel_m = eval_one(true, std::max(age_years, 25.0), 1.80);
     auto bbox_x_y = [](const bs::anatomy::ProceduralSkeleton& s) {

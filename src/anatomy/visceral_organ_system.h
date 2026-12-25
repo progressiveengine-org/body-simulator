@@ -20,6 +20,7 @@
 #include "physiology/respiratory_mechanics.h"
 #include "physiology/hepatobiliary_physiology.h"
 #include "physiology/gi_physiology.h"
+#include "physiology/renal_physiology.h"
 
 namespace bs::anatomy {
 
@@ -197,6 +198,7 @@ struct HepatobiliaryOrganOptions {
   bool include_portal_hepatic_vessels = true;
   bool include_pancreas = true;
   bool include_spleen = true;
+  bool abdominal_great_vessels_only = false;  // Isolates Abdominal Aorta & IVC for retroperitoneal/renal casts
   bool enforce_thoracoabdominal_clearance = true;
   bool emit_audit_warnings = false;
 };
@@ -326,6 +328,83 @@ struct GastrointestinalAnatomyReport {
 /// Audits GI regional volumes, full 5-junction luminal continuity chain, pancreaticoduodenal C-loop,
 /// pelvic midline rectal seating, and sub-diaphragmatic clearance.
 [[nodiscard]] GastrointestinalAnatomyReport audit_gastrointestinal_anatomy(
+    const ProceduralSkeleton& skel,
+    const BodyGenome& genome);
+
+// ================================================================================================
+// Phase 4 Wave 5: Renal, Urinary & Adrenal System (Bilateral Kidneys w/ Coronal Cortex/Pyramids
+//                 Cutaway, Adrenal Glands, Ureters w/ Built-In Renal Pelvis & Calyces, Distensible
+//                 Urinary Bladder, Dimorphic Adult Urethra, Renal/Suprarenal & Common Iliac Vessels)
+// ================================================================================================
+
+enum class RenalViewMode : uint8_t {
+  Intact = 0u,               // Intact retroperitoneal kidneys, adrenals, ureters, bladder, urethra & vessels
+  RenalCoronalCutaway = 1u,  // Coronal half-section of both kidneys revealing cortex, Malpighi pyramids, Bertin columns & calyces
+  UrinaryTractOnly = 2u,     // Isolates kidneys, ureters/pelvis/calyces, bladder & urethra (no vessels/adrenals)
+  RenalVascularCast = 3u,    // Isolates renal arteries/veins, intrarenal segmental trees, suprarenal & common iliac vessels
+};
+
+struct RenalOrganOptions {
+  float map_mmhg = 92.0f;               // Mean arterial pressure driving renal autoregulation & RAAS
+  float cardiac_output_l_min = 5.4f;    // Coupled CO from Wave 1 cardiac engine
+  float hydration_state_01 = 0.55f;     // [0, 1] hydration state driving ADH & urine osmolarity
+  float bladder_fill_01 = 0.35f;        // [0, 1] live 3D superior-anterior bladder detrusor distension
+  float respiration_phase_01 = 0.20f;   // Synchronized with Wave 2 diaphragmatic craniocaudal excursion
+  float breath_effort_01 = 0.0f;        // [0, 1] quiet tidal vs deep vital capacity excursion
+  float stress_sympathetic_01 = 0.15f;  // Sympathetic drive (renin, cortisol, renal arteriolar tone)
+  RenalViewMode view_mode = RenalViewMode::Intact;
+  bool include_kidneys = true;
+  bool include_adrenals = true;
+  bool include_ureters_bladder = true;  // Ureters w/ renal pelvis/calyces, Urinary Bladder & Urethra
+  bool include_renal_vessels = true;    // Renal, intrarenal segmental, suprarenal & common iliac arteries/veins
+  bool enforce_abdominopelvic_clearance = true;
+  bool emit_audit_warnings = false;
+};
+
+struct RenalOrganBuildResult {
+  size_t total_structures_built = 0u;
+  size_t atlas_structures_built = 0u;
+  size_t procedural_structures_built = 0u;
+  size_t organ_mesh_parts_added = 0u;
+  size_t total_vertices_added = 0u;
+  size_t total_triangles_added = 0u;
+  size_t clearance_pushes = 0u;
+  bool used_mri_atlas = false;
+  physiology::RenalPhysiologyState physio{};
+};
+
+struct RenalAnatomyReport {
+  bool valid = false;
+  float left_kidney_volume_cm3 = 0.0f;
+  float right_kidney_volume_cm3 = 0.0f;
+  float adrenals_volume_cm3 = 0.0f;
+  float bladder_volume_cm3 = 0.0f;
+  float right_minus_left_kidney_y_mm = 0.0f;    // Clinical normal: Right kidney LOWER than Left (-32 .. -6 mm due to liver!)
+  float kidney_to_adrenal_gap_mm = 0.0f;        // Suprarenal cap seating (< 6 mm)
+  float kidney_to_ureter_gap_mm = 0.0f;         // Ureteropelvic junction & calyceal nesting (< 5 mm)
+  float ureter_to_bladder_gap_mm = 0.0f;        // Ureterovesical trigone entry (< 8 mm)
+  float bladder_to_urethra_gap_mm = 0.0f;       // Internal urethral orifice continuity (< 5 mm)
+  float renal_vessel_to_great_vessel_gap_mm = 0.0f;  // Renal artery/vein <-> Abdominal Aorta/IVC continuity (< 8 mm)
+  float bladder_anterior_to_rectum_mm = 0.0f;   // Bladder centroid Z - Rectum centroid Z (> +15 mm, strictly anterior!)
+};
+
+/// Attaches Phase 4 Wave 5 Renal, Urinary & Adrenal System (Kidneys, Adrenals, Ureters/Calices,
+/// Urinary Bladder, Dimorphic Urethra, Renal/Suprarenal & Common Iliac Vessels) onto `skel`.
+[[nodiscard]] RenalOrganBuildResult attach_renal_organs_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const RenalOrganOptions& opt = {});
+
+/// Audits that zero renal/urinary/adrenal vertices intrude into Ribs 11-12, T11-L5, Sacrum, Coccyx,
+/// Pelvis_L/R, or Pubic Symphysis.
+[[nodiscard]] OrganThoracicClearanceReport audit_renal_abdominopelvic_clearance(
+    const ProceduralSkeleton& skel,
+    float penetration_tol_mm = 1.0f,
+    bool emit_stderr_warnings = false);
+
+/// Audits bilateral kidney volumes, right-lower-than-left hepatic asymmetry, adrenal/ureter/bladder/urethra
+/// and renal-vessel continuities, and retropubic anterior-to-rectum bladder seating.
+[[nodiscard]] RenalAnatomyReport audit_renal_anatomy(
     const ProceduralSkeleton& skel,
     const BodyGenome& genome);
 

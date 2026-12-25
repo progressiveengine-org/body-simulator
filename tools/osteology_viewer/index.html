@@ -30,9 +30,9 @@
   }
   header h1 { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; }
   .pill { font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: #16332a; color: var(--green); border: 1px solid #266048; }
-  .toolbar-top { display: flex; align-items: center; gap: 6px; font-size: 11.5px; flex-wrap: nowrap; }
+  .toolbar-top { display: flex; align-items: center; gap: 5px; font-size: 11px; flex-wrap: nowrap; }
   .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
-  .seg button { background: transparent; border: none; color: var(--muted); padding: 4px 8px; font-size: 11px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+  .seg button { background: transparent; border: none; color: var(--muted); padding: 4px 6.5px; font-size: 10.5px; cursor: pointer; font-weight: 600; white-space: nowrap; }
   .seg button.active { background: var(--accent); color: #08121f; }
   .sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
   .search-box { padding: 8px; border-bottom: 1px solid var(--border); }
@@ -74,16 +74,18 @@
     background: rgba(13, 18, 28, 0.84); border: 1px solid #224d36; border-radius: 8px; padding: 4px 8px;
   }
   .compare-labels {
-    position: absolute; left: 0; right: 0; top: 52px; pointer-events: none;
-    display: none; justify-content: space-around; padding: 0 12%;
+    position: absolute; left: 0; right: 0; top: 64px; pointer-events: none;
+    display: none; justify-content: space-around; padding: 0 12%; gap: 8px;
   }
   .compare-labels.show { display: flex; }
+  .compare-labels.quartet { padding: 0 4%; }
   .compare-tag {
     font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 99px;
-    background: rgba(13, 18, 28, 0.86); border: 1px solid var(--border);
+    background: rgba(13, 18, 28, 0.86); border: 1px solid var(--border); white-space: nowrap;
   }
   .compare-tag.fem { color: var(--pink); border-color: #6b2f47; }
   .compare-tag.mal { color: var(--accent); border-color: #265178; }
+  .compare-tag.org { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35) inset; }
   .scale-bar-wrap {
     position: absolute; right: 14px; bottom: 96px; pointer-events: none;
     background: rgba(13, 18, 28, 0.80); border: 1px solid var(--border); border-radius: 6px;
@@ -199,14 +201,15 @@
 <div class="app">
   <header>
     <h1>
-      Body Simulator &mdash; CT Osteology &amp; Kinematics
-      <span class="pill" id="hdr-source">102-Adult CT SSM + 20-Joint Rig</span>
+      Body Simulator
+      <span class="pill" id="hdr-source">102-CT + 20-Rig</span>
     </h1>
     <div class="toolbar-top">
       <div class="seg" id="sex-toggle">
-        <button data-sex="female" class="active">Female</button>
+        <button data-sex="female">Female</button>
         <button data-sex="male">Male</button>
         <button data-sex="compare">F vs M</button>
+        <button data-sex="quartet" class="active" title="Side-by-side: Full Female &amp; Male + Muscle-Free Skeleton &amp; Internal Organs Female &amp; Male">4x F/M+Org</button>
       </div>
       <div class="seg" id="mode-toggle">
         <button data-mode="0" class="active">Bone</button>
@@ -221,6 +224,7 @@
         <button id="btn-lungs" class="active">Lungs</button>
         <button id="btn-liver" class="active">Liver</button>
         <button id="btn-gi" class="active">GI Tract</button>
+        <button id="btn-renal" class="active">Renal</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -459,7 +463,7 @@
     meshIndex: null,
     meshBin: null,
     meshCache: new Map(),
-    sexMode: "female",
+    sexMode: "quartet",
     sexMorph: 0.0,
     ageYears: 23.0,
     heightM: 1.74,
@@ -584,6 +588,7 @@
     showLungs: true,
     showHepatobiliary: true,
     showGI: true,
+    showRenal: true,
     // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
     physAmbC: 22.0,
     physMets: 1.2,
@@ -1002,7 +1007,11 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 144 && mId <= 151) {
+    if (mId >= 152 && mId <= 158) {
+      if (mId <= 154) { matDensity = 0.24; xrayTint = vec3(0.86, 0.90, 0.96); }
+      else if (mId <= 156) { matDensity = 0.085; xrayTint = vec3(0.84, 0.89, 0.94); }
+      else { matDensity = 0.13; xrayTint = vec3(0.85, 0.90, 0.95); }
+    } else if (mId >= 144 && mId <= 151) {
       if (mId == 150) { matDensity = 0.024; xrayTint = vec3(0.80, 0.85, 0.90); }
       else if (mId == 147) { matDensity = mix(0.022, 0.072, cloudN); xrayTint = vec3(0.82, 0.87, 0.92); }
       else if (mId == 145) { matDensity = mix(0.026, 0.092, cloudN); xrayTint = vec3(0.83, 0.88, 0.93); }
@@ -1449,7 +1458,15 @@
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 144 && mId <= 151) {
+      if (mId >= 152 && mId <= 158) {
+        if (mId == 158) { baseCol = vec3(0.68, 0.34, 0.35); rough = 0.24; coat = 0.52; sss = 0.62; }
+        else if (mId == 157) { baseCol = vec3(0.79, 0.49, 0.43); rough = 0.22; coat = 0.56; sss = 0.66; }
+        else if (mId == 156) { baseCol = vec3(0.86, 0.66, 0.22); rough = 0.26; coat = 0.46; sss = 0.60; }
+        else if (mId == 155) { baseCol = vec3(0.86, 0.81, 0.70); rough = 0.24; coat = 0.46; sss = 0.58; }
+        else if (mId == 154) { baseCol = vec3(0.37, 0.07, 0.09); rough = 0.22; coat = 0.52; sss = 0.56; }
+        else if (mId == 153) { baseCol = vec3(0.67, 0.33, 0.26); rough = 0.28; coat = 0.44; sss = 0.60; }
+        else { baseCol = vec3(0.43, 0.13, 0.11); rough = 0.20; coat = 0.60; sss = 0.56; }
+      } else if (mId >= 144 && mId <= 151) {
         if (mId == 151) { baseCol = vec3(0.48, 0.09, 0.11); rough = 0.18; coat = 0.66; sss = 0.64; }
         else if (mId == 150) { baseCol = vec3(0.90, 0.74, 0.37); rough = 0.28; coat = 0.44; sss = 0.62; }
         else if (mId == 149) { baseCol = vec3(0.86, 0.81, 0.76); rough = 0.26; coat = 0.42; sss = 0.56; }
@@ -1713,6 +1730,48 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
+    } else if (mId >= 152 && mId <= 158) {
+      // Phase 4.5 Renal, Urinary & Adrenal System (Kidneys, Cortex, Malpighi Pyramids, Calyces/Ureters, Adrenals, Bladder & Urethra)!
+      if (mId == 158) {
+        float mott = smoothstep(0.18, 0.84, nMacro * 0.58 + nMid * 0.42);
+        baseCol = mix(vec3(0.56, 0.24, 0.26), vec3(0.80, 0.44, 0.44), mott);
+        rough = mix(0.28, 0.18, mott); sss = 0.68; coat = 0.54; coatRough = 0.12;
+        sheen = 0.15; sheenTint = vec3(0.96, 0.78, 0.78); sssTint = vec3(0.98, 0.30, 0.26);
+      } else if (mId == 157) {
+        float weave = 0.5 + 0.25 * (sin(lp.x * 280.0 + lp.y * 220.0 + nMacro * 3.0) + sin(lp.x * 240.0 - lp.y * 260.0 + nMacro * 3.0));
+        float vasc = smoothstep(0.70, 0.88, nMid);
+        float mott = smoothstep(0.16, 0.86, nMacro * 0.55 + weave * 0.45);
+        baseCol = mix(mix(vec3(0.68, 0.38, 0.34), vec3(0.90, 0.60, 0.52), mott), vec3(0.58, 0.18, 0.19), vasc * 0.24);
+        rough = mix(0.26, 0.15, mott); sss = 0.72; coat = 0.58; coatRough = 0.10;
+        sheen = 0.16; sheenTint = vec3(0.98, 0.84, 0.80); sssTint = vec3(0.99, 0.40, 0.30);
+      } else if (mId == 156) {
+        float lob = voronoiEdge3(lp * 210.0);
+        float cleft = 1.0 - smoothstep(0.02, 0.16, lob);
+        vec3 aCol = mix(vec3(0.76, 0.54, 0.14), vec3(0.96, 0.78, 0.30), nMacro * 0.62 + smoothstep(0.0, 0.35, lob) * 0.38);
+        baseCol = mix(aCol, vec3(0.58, 0.36, 0.10), cleft * 0.24);
+        rough = mix(0.32, 0.20, nMacro); sss = 0.66; coat = 0.48; coatRough = 0.13;
+        sheen = 0.14; sheenTint = vec3(0.98, 0.90, 0.66); sssTint = vec3(1.00, 0.72, 0.22);
+      } else if (mId == 155) {
+        float mott = smoothstep(0.18, 0.84, nMacro * 0.55 + nMid * 0.45);
+        baseCol = mix(vec3(0.78, 0.72, 0.61), vec3(0.94, 0.89, 0.78), mott);
+        rough = mix(0.30, 0.18, mott); sss = 0.64; coat = 0.48; coatRough = 0.13;
+        sheen = 0.16; sheenTint = vec3(0.98, 0.94, 0.88); sssTint = vec3(0.98, 0.78, 0.56);
+      } else if (mId == 154) {
+        float mott = smoothstep(0.14, 0.86, nMacro * 0.50 + nMid * 0.50);
+        baseCol = mix(vec3(0.24, 0.038, 0.055), vec3(0.50, 0.105, 0.135), mott);
+        rough = mix(0.28, 0.17, mott); sss = 0.62; coat = 0.54; coatRough = 0.11; f0Scalar = 0.048;
+        sheen = 0.16; sheenTint = vec3(0.90, 0.68, 0.72); sssTint = vec3(0.94, 0.18, 0.20);
+      } else if (mId == 153) {
+        float mott = smoothstep(0.16, 0.86, nFine * 0.54 + nMacro * 0.46);
+        baseCol = mix(vec3(0.56, 0.24, 0.19), vec3(0.78, 0.42, 0.33), mott);
+        rough = mix(0.34, 0.22, mott); sss = 0.66; coat = 0.46; coatRough = 0.14;
+        sheen = 0.14; sheenTint = vec3(0.95, 0.78, 0.72); sssTint = vec3(0.96, 0.32, 0.22);
+      } else {
+        float mott = smoothstep(0.16, 0.86, nMacro * 0.60 + nMid * 0.40);
+        baseCol = mix(vec3(0.32, 0.088, 0.078), vec3(0.54, 0.175, 0.145), mott);
+        rough = mix(0.24, 0.14, mott); sss = 0.62; coat = 0.64; coatRough = 0.10; f0Scalar = 0.048;
+        sheen = 0.16; sheenTint = vec3(0.92, 0.72, 0.70); sssTint = vec3(0.94, 0.22, 0.18);
+      }
     } else if (mId >= 144 && mId <= 151) {
       // Phase 4.4 Gastrointestinal Tract (Esophagus, Stomach, Duodenum, Small & Large Intestine, Rectum, Taeniae & Mesentery)!
       if (mId == 151) {
@@ -5025,6 +5084,10 @@
     if (n === "Organ_LargeIntestine") return { title: "Large Intestine (Cecum, Vermiform Appendix, Haustrated Colon, 3 Taeniae Coli & Rectum)", group: "Phase 4.4 Gastrointestinal Tract", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n === "Organ_GiMesentery") return { title: "Visceral Peritoneal Mesentery Fan, Mesoappendix & Transverse Mesocolon", group: "Phase 4.4 Gastrointestinal Tract", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n === "Organ_GiVessels") return { title: "GI Mesenteric Vascular Arcade (SMA, IMA, Gastric, Colic & Rectal Vessels)", group: "Phase 4.4 Gastrointestinal Tract", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_Kidneys") return { title: "Bilateral Retroperitoneal Kidneys (Renal Capsule, Cortex & Medullary Pyramids)", group: "Phase 4.5 Renal, Urinary & Adrenal", atlasKey: "FullSkeleton206", atlasId: "lumbar_l4", isTooth: false, isJaw: false };
+    if (n === "Organ_AdrenalGlands") return { title: "Suprarenal Adrenal Glands (Left Semilunar & Right Pyramidal Cortex/Medulla)", group: "Phase 4.5 Renal, Urinary & Adrenal", atlasKey: "FullSkeleton206", atlasId: "lumbar_l4", isTooth: false, isJaw: false };
+    if (n === "Organ_UretersBladder") return { title: "Urinary Collecting Tract (Renal Calyces, Pelvis, Ureters, Bladder & Dimorphic Urethra)", group: "Phase 4.5 Renal, Urinary & Adrenal", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Organ_RenalVessels") return { title: "Renal, Intrarenal Segmental, Suprarenal & Common Iliac Arteries and Veins", group: "Phase 4.5 Renal, Urinary & Adrenal", atlasKey: "FullSkeleton206", atlasId: "lumbar_l4", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -5055,8 +5118,9 @@
       const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
       const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
       const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
-      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart)) continue;
+      const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
+      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10110,13 +10174,36 @@
     const m = state.activeMesh;
     if (m) {
       const ageMorph = (state.ageYears - 28.0) / (82.0 - 28.0);
-      const rigF = computeJointMatrices(m, state.sexMode === "compare" ? 0.0 : state.sexMorph, ageMorph, state.simTime);
-      const rigM = (state.sexMode === "compare") ? computeJointMatrices(m, 1.0, ageMorph, state.simTime) : null;
+      const isQuartet = (state.sexMode === "quartet" && m.key === "FullSkeleton206");
+      const isCompare = (state.sexMode === "compare") || (state.sexMode === "quartet" && !isQuartet);
+      const isMulti = isQuartet || isCompare;
+      const cmpSig = isQuartet ? "quartet" : (isCompare ? "compare" : "single");
+      if (state._lastCmpSig !== cmpSig) {
+        state._lastCmpSig = cmpSig;
+        const cl = document.getElementById("compare-labels");
+        if (cl) {
+          cl.classList.toggle("show", isMulti);
+          cl.classList.toggle("quartet", isQuartet);
+          if (isQuartet) {
+            cl.innerHTML =
+              '<span class="compare-tag fem">Female (Full Body)</span>' +
+              '<span class="compare-tag mal">Male (Full Body)</span>' +
+              '<span class="compare-tag fem org">Female (Skeleton + Organs)</span>' +
+              '<span class="compare-tag mal org">Male (Skeleton + Organs)</span>';
+          } else if (isCompare) {
+            cl.innerHTML =
+              '<span class="compare-tag fem">Female CT Mean</span>' +
+              '<span class="compare-tag mal">Male CT Mean</span>';
+          }
+        }
+      }
+      const rigF = computeJointMatrices(m, isMulti ? 0.0 : state.sexMorph, ageMorph, state.simTime);
+      const rigM = isMulti ? computeJointMatrices(m, 1.0, ageMorph, state.simTime) : null;
       const hScale = (m.key === "FullSkeleton206")
         ? (state.heightM / (1.624 * (1 - state.sexMorph) + 1.753 * state.sexMorph))
         : 1.0;
-      const scaleS = m.normScale * (state.sexMode === "compare" ? 0.68 : 1.0) * hScale;
-      if (m.key === "FullSkeleton206" && state.sexMode !== "compare") {
+      const scaleS = m.normScale * (isQuartet ? 0.78 : (isCompare ? 0.68 : 1.0)) * hScale;
+      if (m.key === "FullSkeleton206" && !isMulti) {
         const rep = computeLoadMetrics(m, rigF, state.simTime);
         state.lastLoadReport = rep;
         if (rep) state.jointStressArr.set(rep.stressArr);
@@ -10156,7 +10243,7 @@
         const fz = -Math.cos(state.flyYaw)*Math.cos(state.flyPitch);
         lookCtr = [camPos[0]+fx, camPos[1]+fy, camPos[2]+fz];
       } else {
-        const compareBoost = state.sexMode === "compare" ? 1.50 : 1.0;
+        const compareBoost = isQuartet ? 1.38 : (isCompare ? 1.50 : 1.0);
         const effDist = (state.dist * compareBoost) / Math.min(1.0, aspect * 0.94);
         camPos = [
           Math.cos(state.pitch)*Math.sin(state.yaw)*effDist + state.panX,
@@ -10213,7 +10300,7 @@
       const usePipeline = wantFancy && rts.ready;
       const useXrayPipe = wantXrayPipe && rts.ready;
 
-      const shadowHalf = (state.sexMode === "compare") ? 1.62 : 1.16;
+      const shadowHalf = isQuartet ? 2.45 : (isCompare ? 1.62 : 1.16);
       const lightEye = [keyDir[0] * 3.4, keyDir[1] * 3.4, keyDir[2] * 3.4];
       const lightVP = mat4Mul(mat4Ortho(shadowHalf, 1.0, 0.5, 6.8), mat4LookAt(lightEye, [0, 0, 0], [0, 1, 0]));
 
@@ -10243,20 +10330,21 @@
       // Patellar tracking, 38-bone articulated DriveSim finger wrapping, cockpit props & pathology overlays!
       const fCache = getActiveFractureCache(m);
       const sCache = getActiveSurgeryCache(m);
-      const emitMeshTriangles = (tumorOvs, rigData, jointMatLoc, useRigLoc) => {
+      const emitMeshTriangles = (tumorOvs, rigData, jointMatLoc, useRigLoc, hideMusclesOverride) => {
         gl.bindVertexArray(m.vao);
         const needPatSplit = Boolean(m.rigged && rigData && rigData.patActive && jointMatLoc && m.parts && m.parts.length > 1);
         const needFingerSplit = Boolean(m.rigged && rigData && rigData.fingerMats && rigData.fingerMats.size > 0 && jointMatLoc && m.parts && m.parts.length > 1);
         const hasFracSkip = Boolean(fCache && fCache.replacedParts && fCache.replacedParts.size > 0);
         const hasSurgSkip = Boolean(sCache && sCache.replacedParts && sCache.replacedParts.size > 0);
         const hasLigHide = !state.showLigaments;
-        const hasMusHide = !state.showMuscles;
+        const hasMusHide = !state.showMuscles || Boolean(hideMusclesOverride);
         const hasNrvHide = !state.showNerves;
         const hasOrgHide = !state.showOrgans;
         const hasLungHide = !state.showLungs;
         const hasHepHide = !state.showHepatobiliary;
         const hasGiHide = !state.showGI;
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        const hasRenalHide = !state.showRenal;
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10272,7 +10360,8 @@
             const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
             const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
             const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
-            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart;
+            const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
+            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart;
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
@@ -10281,6 +10370,7 @@
                 (hasLungHide && isRespPart) ||
                 (hasHepHide && isHepPart) ||
                 (hasGiHide && isGiPart) ||
+                (hasRenalHide && isRenalPart) ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -10333,7 +10423,7 @@
         }
         // Live DriveSim 3D Cockpit Hardware (steering wheel/yoke/bars, levers, shifter & 2/3-pedal bank!)
         if (rigData && rigData.driveMeta && state.driveShowProps && cockpitGpu.vao && cockpitGpu.numIndices > 0) {
-          if (state.sexMode === "compare") updateDriveSimCockpitGpu(rigData.driveMeta);
+          if (isMulti) updateDriveSimCockpitGpu(rigData.driveMeta);
           if (useRigLoc) gl.uniform1i(useRigLoc, 0);
           gl.bindVertexArray(cockpitGpu.vao);
           gl.drawElements(gl.TRIANGLES, cockpitGpu.numIndices, gl.UNSIGNED_INT, 0);
@@ -10342,7 +10432,7 @@
         gl.bindVertexArray(null);
       };
 
-      const prepInstance = (offsetX, sxMorph, rigData) => {
+      const prepInstance = (offsetX, sxMorph, rigData, hideMuscles = false) => {
         const model = mat4ScaleTrans(scaleS, -m.center[0]*scaleS + offsetX, -m.center[1]*scaleS, -m.center[2]*scaleS);
         const tumorOvs = (m.key === "FullSkeleton206" || m.key === "CraniumMandible" || m.key === "Mandible")
           ? getPathologyOverlays(m) : [];
@@ -10363,12 +10453,19 @@
         }
         state.activeCallouts = callouts;
         state.lastRigData = rigData;
-        return { model, sxMorph, rigData, tumorOvs, lesionRest };
+        return { model, sxMorph, rigData, tumorOvs, lesionRest, hideMuscles };
       };
 
-      const instances = (state.sexMode === "compare")
-        ? [prepInstance(-0.68, 0.0, rigF), prepInstance(0.68, 1.0, rigM)]
-        : [prepInstance(0.0, state.sexMorph, rigF)];
+      const instances = isQuartet
+        ? [
+            prepInstance(-1.14, 0.0, rigF, false),
+            prepInstance(-0.38, 1.0, rigM, false),
+            prepInstance( 0.38, 0.0, rigF, true),
+            prepInstance( 1.14, 1.0, rigM, true),
+          ]
+        : (isCompare
+            ? [prepInstance(-0.68, 0.0, rigF, false), prepInstance(0.68, 1.0, rigM, false)]
+            : [prepInstance(0.0, state.sexMorph, rigF, false)]);
 
       // ---- PASS 1: High-Res Soft Shadow Map + Subsurface Thickness Depth ----
       if (usePipeline) {
@@ -10400,7 +10497,7 @@
           gl.uniform1f(sLoc.uSpineZ, inst.rigData.spineZ);
           gl.uniform1f(sLoc.uSexMorph, inst.sxMorph);
           gl.uniform3f(sLoc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
-          emitMeshTriangles(inst.tumorOvs, inst.rigData, sLoc.uJointMats, sLoc.uUseRig);
+          emitMeshTriangles(inst.tumorOvs, inst.rigData, sLoc.uJointMats, sLoc.uUseRig, inst.hideMuscles);
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.colorMask(true, true, true, true);
@@ -10535,7 +10632,7 @@
           const hcz = m.headCtrF[2]*(1-sxm) + m.headCtrM[2]*sxm;
           gl.uniform3f(actLoc.uHeadCenter, hcx, hcy, hcz);
         }
-        emitMeshTriangles(inst.tumorOvs, inst.rigData, actLoc.uJointMats, actLoc.uUseRig);
+        emitMeshTriangles(inst.tumorOvs, inst.rigData, actLoc.uJointMats, actLoc.uUseRig, inst.hideMuscles);
       }
 
       // ---- PASS 3 & 4: 2-Pass DICOM GSDF X-Ray Post-Pass OR Dual-Scale SSAO + Bloom + AgX + FXAA ----
@@ -10736,7 +10833,7 @@
     const btn = e.target.closest("button"); if (!btn) return;
     state.sexMode = btn.dataset.sex;
     document.querySelectorAll("#sex-toggle button").forEach(b => b.classList.toggle("active", b === btn));
-    document.getElementById("compare-labels").classList.toggle("show", state.sexMode === "compare");
+    state._lastCmpSig = "";
     if (state.sexMode === "female") { state.sexMorph = 0.0; document.getElementById("sex-slider").value = "0.0"; document.getElementById("sex-val").textContent = "0% F"; }
     else if (state.sexMode === "male") { state.sexMorph = 1.0; document.getElementById("sex-slider").value = "1.0"; document.getElementById("sex-val").textContent = "100% M"; }
     if (state.activeTab === "stats") renderStatsTab();
@@ -10744,7 +10841,7 @@
   });
   document.getElementById("sex-slider").addEventListener("input", e => {
     state.sexMorph = parseFloat(e.target.value);
-    if (state.sexMode === "compare") { state.sexMode = state.sexMorph >= 0.5 ? "male" : "female"; document.getElementById("compare-labels").classList.remove("show"); }
+    if (state.sexMode === "compare" || state.sexMode === "quartet") { state.sexMode = state.sexMorph >= 0.5 ? "male" : "female"; state._lastCmpSig = ""; }
     document.querySelectorAll("#sex-toggle button").forEach(b =>
       b.classList.toggle("active", (b.dataset.sex === "female" && state.sexMorph < 0.5) || (b.dataset.sex === "male" && state.sexMorph >= 0.5))
     );
@@ -10794,6 +10891,10 @@
   document.getElementById("btn-gi").addEventListener("click", e => {
     state.showGI = !state.showGI;
     e.currentTarget.classList.toggle("active", state.showGI);
+  });
+  document.getElementById("btn-renal").addEventListener("click", e => {
+    state.showRenal = !state.showRenal;
+    e.currentTarget.classList.toggle("active", state.showRenal);
   });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
@@ -10874,7 +10975,7 @@
 
   async function init() {
     try {
-      const vq = "?v=68";
+      const vq = "?v=69";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

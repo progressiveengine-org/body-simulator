@@ -425,82 +425,135 @@ void main() {
   float ageOss = clamp(uAgeMorph, 0.0, 1.0);
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
-  if (vMat > 150.5) {
-    // Phase 4.4 Internal Gastric & Duodenal Rugae Mucosa (~40 HU): deep velvet-crimson moist corrugated folds
-    float mac = fbm3(vRestPos * 68.0 + vec3(2.4, 5.1, 1.7));
-    float mic = fbm3(vRestPos * 290.0);
-    float mott = smoothstep(0.16, 0.86, mac * 0.56 + mic * 0.44);
-    baseCol = mix(vec3(0.32, 0.042, 0.058), vec3(0.64, 0.145, 0.165), mott);
-    rough = mix(0.22, 0.12, mott); sss = 0.70; coat = 0.68; coatRough = 0.09; f0Scalar = 0.048;
-    epimysSheen = 0.18; epimysCol = vec3(0.96, 0.68, 0.72);
-    sssTint = vec3(0.98, 0.18, 0.18);
-  } else if (vMat > 149.5) {
-    // Phase 4.4 Mesentery & Transverse Mesocolon Adipose (~-75 HU): golden-amber lobular visceral fat w/ peritoneal glaze
-    vec3 wM = vec3(fbm3(vRestPos * 48.0 + vec3(1.3, 4.7, 2.5)),
-                   fbm3(vRestPos * 48.0 + vec3(6.2, 2.1, 7.8)),
-                   fbm3(vRestPos * 48.0 + vec3(3.9, 8.1, 1.4))) - 0.5;
-    float vLob = voronoiEdge3(vRestPos * 145.0 + wM * 0.85);
-    float cleft = 1.0 - smoothstep(0.02, 0.18, vLob);
-    float dome = smoothstep(0.0, 0.36, vLob);
-    vec3 fatCol = mix(vec3(0.84, 0.66, 0.28), vec3(0.96, 0.82, 0.46), fbm3(vRestPos * 42.0) * 0.55 + dome * 0.45);
-    baseCol = mix(fatCol, vec3(0.70, 0.48, 0.28), cleft * 0.22);
-    rough = mix(0.36, 0.20, dome); sss = 0.72; coat = 0.48; coatRough = 0.13; f0Scalar = 0.045;
-    sssTint = vec3(1.00, 0.76, 0.28);
-  } else if (vMat > 148.5) {
-    // Phase 4.4 Taeniae Coli (Libera, Mesocolica, Omentalis, ~45 HU): pearlescent ivory-blush longitudinal smooth-muscle band
-    float fib = fbm3(vRestPos * 220.0);
-    baseCol = mix(vec3(0.79, 0.73, 0.69), vec3(0.94, 0.89, 0.84), fib);
-    rough = mix(0.32, 0.20, fib); sss = 0.62; coat = 0.44; coatRough = 0.15; f0Scalar = 0.046;
-    epimysSheen = 0.18; epimysCol = vec3(0.96, 0.92, 0.90);
-    sssTint = vec3(0.98, 0.72, 0.62);
-  } else if (vMat > 147.5) {
-    // Phase 4.4 Presacral Rectum Muscularis (~36 HU): deeper dusky rose-plum smooth visceral wall
-    float mac = fbm3(vRestPos * 44.0 + vec3(3.1, 1.9, 5.4));
-    float mic = fbm3(vRestPos * 230.0);
-    float mott = smoothstep(0.18, 0.84, mac * 0.60 + mic * 0.40);
-    baseCol = mix(vec3(0.46, 0.20, 0.21), vec3(0.68, 0.34, 0.33), mott);
-    rough = mix(0.30, 0.19, mott); sss = 0.66; coat = 0.52; coatRough = 0.12; f0Scalar = 0.046;
-    epimysSheen = 0.14; epimysCol = vec3(0.94, 0.74, 0.74);
-    sssTint = vec3(0.96, 0.26, 0.22);
-  } else if (vMat > 146.5) {
-    // Phase 4.4 Haustrated Colon, Cecum & Vermiform Appendix (~15 HU): distinctive cool dusty rose-tan serosa
-    float mac = fbm3(vRestPos * 32.0 + vec3(5.2, 2.3, 1.8));
-    float mic = fbm3(vRestPos * 195.0);
-    float mott = smoothstep(0.16, 0.85, mac * 0.60 + mic * 0.40);
-    baseCol = mix(vec3(0.58, 0.38, 0.35), vec3(0.80, 0.60, 0.54), mott);
-    rough = mix(0.32, 0.19, mott); sss = 0.68; coat = 0.52; coatRough = 0.12; f0Scalar = 0.046;
-    epimysSheen = 0.15; epimysCol = vec3(0.96, 0.84, 0.80);
-    sssTint = vec3(0.98, 0.44, 0.34);
-  } else if (vMat > 145.5) {
-    // Phase 4.4 Small Intestine (Duodenum, Jejunum & Ileum, ~25 HU): warm vascular coral-pink serosal coils w/ subtle plicae ripple
-    float mac = fbm3(vRestPos * 36.0 + vec3(1.9, 6.1, 4.3));
-    float mic = fbm3(vRestPos * 235.0);
-    float plic = 0.5 + 0.5 * sin((vRestPos.x * 260.0 + vRestPos.y * 310.0) + mac * 4.5);
-    float mott = smoothstep(0.16, 0.86, mac * 0.50 + mic * 0.32 + plic * 0.18);
-    baseCol = mix(vec3(0.64, 0.31, 0.29), vec3(0.88, 0.54, 0.49), mott);
-    rough = mix(0.28, 0.16, mott); sss = 0.72; coat = 0.56; coatRough = 0.11; f0Scalar = 0.046;
-    epimysSheen = 0.16; epimysCol = vec3(0.98, 0.82, 0.80);
-    sssTint = vec3(0.99, 0.34, 0.26);
-  } else if (vMat > 144.5) {
-    // Phase 4.4 Stomach Serosa & Muscularis (~32 HU): rich rosy-salmon visceral wall w/ subserosal vascular mottling & wet glaze
-    float mac = fbm3(vRestPos * 30.0 + vec3(4.6, 1.4, 7.2));
-    float mic = fbm3(vRestPos * 210.0);
-    float vasc = smoothstep(0.68, 0.86, fbm3(vRestPos * 95.0 + vec3(2.2, 8.3, 1.1)));
-    float mott = smoothstep(0.16, 0.86, mac * 0.58 + mic * 0.42);
-    vec3 stCol = mix(vec3(0.62, 0.26, 0.24), vec3(0.87, 0.48, 0.43), mott);
-    baseCol = mix(stCol, vec3(0.54, 0.14, 0.16), vasc * 0.28);
-    rough = mix(0.26, 0.15, mott); sss = 0.72; coat = 0.58; coatRough = 0.10; f0Scalar = 0.047;
-    epimysSheen = 0.16; epimysCol = vec3(0.98, 0.80, 0.78);
-    sssTint = vec3(0.98, 0.30, 0.22);
-  } else if (vMat > 143.5) {
-    // Phase 4.4 Esophagus Longitudinal Muscularis (~38 HU): warm terracotta-coral vertical muscular tube
-    float fib = fbm3(vec3(vRestPos.x * 260.0, vRestPos.y * 45.0, vRestPos.z * 260.0));
-    float mac = fbm3(vRestPos * 42.0);
-    baseCol = mix(vec3(0.56, 0.22, 0.21), vec3(0.80, 0.42, 0.38), fib * 0.55 + mac * 0.45);
-    rough = mix(0.34, 0.22, fib); sss = 0.68; coat = 0.44; coatRough = 0.14; f0Scalar = 0.046;
-    epimysSheen = 0.15; epimysCol = vec3(0.96, 0.76, 0.74);
-    sssTint = vec3(0.98, 0.28, 0.22);
-  } else if (vMat > 142.5) {
+  if (vMat > 143.5) {
+    // Shared multi-scale 3D tissue noise for Phase 4.4 GI & Phase 4.5 Renal/Urinary (keeps Mesa NIR compact & fast!)
+    float nVisMac = fbm3(vRestPos * 40.0 + vec3(2.9, 5.1, 1.8));
+    float nVisMid = fbm3(vRestPos * 195.0 + vec3(4.1, 1.7, 6.3));
+    float nVisFin = noise3(vRestPos * 420.0);
+    if (vMat > 151.5) {
+      // Phase 4.5 Renal, Urinary & Adrenal System (152..158)
+      if (vMat > 157.5) {
+        // Phase 4.5 Dimorphic Muscular Urethra Mucosa (~32 HU): soft moist coral-rose urethral conduit
+        float mott = smoothstep(0.18, 0.84, nVisMac * 0.58 + nVisMid * 0.42);
+        baseCol = mix(vec3(0.56, 0.24, 0.26), vec3(0.80, 0.44, 0.44), mott);
+        rough = mix(0.28, 0.18, mott); sss = 0.68; coat = 0.54; coatRough = 0.12; f0Scalar = 0.046;
+        epimysSheen = 0.15; epimysCol = vec3(0.96, 0.78, 0.78);
+        sssTint = vec3(0.98, 0.30, 0.26);
+      } else if (vMat > 156.5) {
+        // Phase 4.5 Urinary Bladder Detrusor Wall (~20 HU): smooth rosy-apricot muscular bladder dome w/ subtle detrusor weave
+        float weave = 0.5 + 0.25 * (sin(vRestPos.x * 280.0 + vRestPos.y * 220.0 + nVisMac * 3.0) +
+                                    sin(vRestPos.x * 240.0 - vRestPos.y * 260.0 + nVisMac * 3.0));
+        float vasc = smoothstep(0.70, 0.88, nVisMid);
+        float mott = smoothstep(0.16, 0.86, nVisMac * 0.55 + weave * 0.45);
+        vec3 bCol = mix(vec3(0.68, 0.38, 0.34), vec3(0.90, 0.60, 0.52), mott);
+        baseCol = mix(bCol, vec3(0.58, 0.18, 0.19), vasc * 0.24);
+        rough = mix(0.26, 0.15, mott); sss = 0.72; coat = 0.58; coatRough = 0.10; f0Scalar = 0.047;
+        epimysSheen = 0.16; epimysCol = vec3(0.98, 0.84, 0.80);
+        sssTint = vec3(0.99, 0.40, 0.30);
+      } else if (vMat > 155.5) {
+        // Phase 4.5 Suprarenal Adrenal Gland (~22 HU): unmistakable saffron/ochre-gold lipid-dense adrenal cortex
+        float lob = smoothstep(0.22, 0.82, nVisMid * 0.62 + nVisFin * 0.38);
+        float cleft = 1.0 - smoothstep(0.14, 0.36, nVisMid);
+        vec3 aCol = mix(vec3(0.76, 0.54, 0.14), vec3(0.96, 0.78, 0.30), nVisMac * 0.55 + lob * 0.45);
+        baseCol = mix(aCol, vec3(0.58, 0.36, 0.10), cleft * 0.24);
+        rough = mix(0.32, 0.20, lob); sss = 0.66; coat = 0.48; coatRough = 0.13; f0Scalar = 0.046;
+        epimysSheen = 0.14; epimysCol = vec3(0.98, 0.90, 0.66);
+        sssTint = vec3(1.00, 0.72, 0.22);
+      } else if (vMat > 154.5) {
+        // Phase 4.5 Renal Calyces, Renal Pelvis & Ureters (~30 HU): pearlescent cream-ivory smooth muscular urinary conduit
+        float mott = smoothstep(0.18, 0.84, nVisMac * 0.55 + nVisMid * 0.45);
+        baseCol = mix(vec3(0.78, 0.72, 0.61), vec3(0.94, 0.89, 0.78), mott);
+        rough = mix(0.30, 0.18, mott); sss = 0.64; coat = 0.48; coatRough = 0.13; f0Scalar = 0.046;
+        epimysSheen = 0.16; epimysCol = vec3(0.98, 0.94, 0.88);
+        sssTint = vec3(0.98, 0.78, 0.56);
+      } else if (vMat > 153.5) {
+        // Phase 4.5 Renal Medullary Pyramids of Malpighi (~42 HU): deep dusky striated crimson-plum collecting-duct pyramids!
+        float radStr = 0.5 + 0.5 * sin(atan(vRestPos.y - 0.18, max(0.004, abs(vRestPos.x) - 0.025)) * 140.0 + nVisMid * 3.0);
+        float mott = smoothstep(0.14, 0.86, radStr * 0.58 + nVisFin * 0.42);
+        baseCol = mix(vec3(0.24, 0.038, 0.055), vec3(0.50, 0.105, 0.135), mott);
+        rough = mix(0.28, 0.17, mott); sss = 0.62; coat = 0.54; coatRough = 0.11; f0Scalar = 0.048;
+        epimysSheen = 0.16; epimysCol = vec3(0.90, 0.68, 0.72);
+        sssTint = vec3(0.94, 0.18, 0.20);
+      } else if (vMat > 152.5) {
+        // Phase 4.5 Renal Cortex & Columns of Bertin (~45 HU): warm granular reddish-tan glomerular cortex
+        float mott = smoothstep(0.16, 0.86, nVisFin * 0.54 + nVisMac * 0.46);
+        baseCol = mix(vec3(0.56, 0.24, 0.19), vec3(0.78, 0.42, 0.33), mott);
+        rough = mix(0.34, 0.22, mott); sss = 0.66; coat = 0.46; coatRough = 0.14; f0Scalar = 0.046;
+        epimysSheen = 0.14; epimysCol = vec3(0.95, 0.78, 0.72);
+        sssTint = vec3(0.96, 0.32, 0.22);
+      } else {
+        // Phase 4.5 Renal Fibrous Capsule (~48 HU): glossy reddish-mahogany/russet glistening kidney capsule
+        float mott = smoothstep(0.16, 0.86, nVisMac * 0.60 + nVisMid * 0.40);
+        baseCol = mix(vec3(0.32, 0.088, 0.078), vec3(0.54, 0.175, 0.145), mott);
+        rough = mix(0.24, 0.14, mott); sss = 0.62; coat = 0.64; coatRough = 0.10; f0Scalar = 0.048;
+        epimysSheen = 0.16; epimysCol = vec3(0.92, 0.72, 0.70);
+        sssTint = vec3(0.94, 0.22, 0.18);
+      }
+    } else {
+      // Phase 4.4 Gastrointestinal Tract (144..151)
+      if (vMat > 150.5) {
+        // Phase 4.4 Internal Gastric & Duodenal Rugae Mucosa (~40 HU): deep velvet-crimson moist corrugated folds
+        float mott = smoothstep(0.16, 0.86, nVisMac * 0.56 + nVisMid * 0.44);
+        baseCol = mix(vec3(0.32, 0.042, 0.058), vec3(0.64, 0.145, 0.165), mott);
+        rough = mix(0.22, 0.12, mott); sss = 0.70; coat = 0.68; coatRough = 0.09; f0Scalar = 0.048;
+        epimysSheen = 0.18; epimysCol = vec3(0.96, 0.68, 0.72);
+        sssTint = vec3(0.98, 0.18, 0.18);
+      } else if (vMat > 149.5) {
+        // Phase 4.4 Mesentery & Transverse Mesocolon Adipose (~-75 HU): golden-amber lobular visceral fat w/ peritoneal glaze
+        float dome = smoothstep(0.20, 0.82, nVisMid * 0.62 + nVisFin * 0.38);
+        float cleft = 1.0 - smoothstep(0.14, 0.36, nVisMid);
+        vec3 fatCol = mix(vec3(0.84, 0.66, 0.28), vec3(0.96, 0.82, 0.46), nVisMac * 0.55 + dome * 0.45);
+        baseCol = mix(fatCol, vec3(0.70, 0.48, 0.28), cleft * 0.22);
+        rough = mix(0.36, 0.20, dome); sss = 0.72; coat = 0.48; coatRough = 0.13; f0Scalar = 0.045;
+        sssTint = vec3(1.00, 0.76, 0.28);
+      } else if (vMat > 148.5) {
+        // Phase 4.4 Taeniae Coli (Libera, Mesocolica, Omentalis, ~45 HU): pearlescent ivory-blush longitudinal smooth-muscle band
+        baseCol = mix(vec3(0.79, 0.73, 0.69), vec3(0.94, 0.89, 0.84), nVisMid);
+        rough = mix(0.32, 0.20, nVisMid); sss = 0.62; coat = 0.44; coatRough = 0.15; f0Scalar = 0.046;
+        epimysSheen = 0.18; epimysCol = vec3(0.96, 0.92, 0.90);
+        sssTint = vec3(0.98, 0.72, 0.62);
+      } else if (vMat > 147.5) {
+        // Phase 4.4 Presacral Rectum Muscularis (~36 HU): deeper dusky rose-plum smooth visceral wall
+        float mott = smoothstep(0.18, 0.84, nVisMac * 0.60 + nVisMid * 0.40);
+        baseCol = mix(vec3(0.46, 0.20, 0.21), vec3(0.68, 0.34, 0.33), mott);
+        rough = mix(0.30, 0.19, mott); sss = 0.66; coat = 0.52; coatRough = 0.12; f0Scalar = 0.046;
+        epimysSheen = 0.14; epimysCol = vec3(0.94, 0.74, 0.74);
+        sssTint = vec3(0.96, 0.26, 0.22);
+      } else if (vMat > 146.5) {
+        // Phase 4.4 Haustrated Colon, Cecum & Vermiform Appendix (~15 HU): distinctive cool dusty rose-tan serosa
+        float mott = smoothstep(0.16, 0.85, nVisMac * 0.60 + nVisMid * 0.40);
+        baseCol = mix(vec3(0.58, 0.38, 0.35), vec3(0.80, 0.60, 0.54), mott);
+        rough = mix(0.32, 0.19, mott); sss = 0.68; coat = 0.52; coatRough = 0.12; f0Scalar = 0.046;
+        epimysSheen = 0.15; epimysCol = vec3(0.96, 0.84, 0.80);
+        sssTint = vec3(0.98, 0.44, 0.34);
+      } else if (vMat > 145.5) {
+        // Phase 4.4 Small Intestine (Duodenum, Jejunum & Ileum, ~25 HU): warm vascular coral-pink serosal coils w/ subtle plicae ripple
+        float plic = 0.5 + 0.5 * sin((vRestPos.x * 260.0 + vRestPos.y * 310.0) + nVisMac * 4.5);
+        float mott = smoothstep(0.16, 0.86, nVisMac * 0.50 + nVisMid * 0.32 + plic * 0.18);
+        baseCol = mix(vec3(0.64, 0.31, 0.29), vec3(0.88, 0.54, 0.49), mott);
+        rough = mix(0.28, 0.16, mott); sss = 0.72; coat = 0.56; coatRough = 0.11; f0Scalar = 0.046;
+        epimysSheen = 0.16; epimysCol = vec3(0.98, 0.82, 0.80);
+        sssTint = vec3(0.99, 0.34, 0.26);
+      } else if (vMat > 144.5) {
+        // Phase 4.4 Stomach Serosa & Muscularis (~32 HU): rich rosy-salmon visceral wall w/ subserosal vascular mottling & wet glaze
+        float vasc = smoothstep(0.68, 0.86, nVisMid);
+        float mott = smoothstep(0.16, 0.86, nVisMac * 0.58 + nVisMid * 0.42);
+        vec3 stCol = mix(vec3(0.62, 0.26, 0.24), vec3(0.87, 0.48, 0.43), mott);
+        baseCol = mix(stCol, vec3(0.54, 0.14, 0.16), vasc * 0.28);
+        rough = mix(0.26, 0.15, mott); sss = 0.72; coat = 0.58; coatRough = 0.10; f0Scalar = 0.047;
+        epimysSheen = 0.16; epimysCol = vec3(0.98, 0.80, 0.78);
+        sssTint = vec3(0.98, 0.30, 0.22);
+      } else {
+        // Phase 4.4 Esophagus Longitudinal Muscularis (~38 HU): warm terracotta-coral vertical muscular tube
+        baseCol = mix(vec3(0.56, 0.22, 0.21), vec3(0.80, 0.42, 0.38), nVisMid * 0.55 + nVisMac * 0.45);
+        rough = mix(0.34, 0.22, nVisMid); sss = 0.68; coat = 0.44; coatRough = 0.14; f0Scalar = 0.046;
+        epimysSheen = 0.15; epimysCol = vec3(0.96, 0.76, 0.74);
+        sssTint = vec3(0.98, 0.28, 0.22);
+      }
+    }
+  } else if (vMat > 135.5) {
+    // Phase 4.3 Hepatobiliary, Pancreas & Spleen (136..143)
+    if (vMat > 142.5) {
     // Phase 4.3 Spleen Parenchyma & Fibrous Capsule (~52 HU): deep royal plum-burgundy glossy glistening visceral organ
     float mac = fbm3(vRestPos * 42.0 + vec3(4.1, 2.7, 6.3));
     float mic = fbm3(vRestPos * 260.0);
@@ -584,7 +637,10 @@ void main() {
     sss = 0.58; coat = 0.64; coatRough = 0.10; f0Scalar = 0.048;
     epimysSheen = 0.16; epimysCol = vec3(0.88, 0.72, 0.72);
     sssTint = vec3(0.94, 0.18, 0.12);
-  } else if (vMat > 112.5) {
+    }
+  } else if (vMat > 106.5) {
+    // Phase 4.2 Respiratory System (107..135)
+    if (vMat > 112.5) {
     // Phase 4.2 Parietal Pleura (~20 HU): gossamer glistening serous pleural membrane
     float ser = fbm3(vRestPos * 260.0);
     baseCol = mix(vec3(0.82, 0.78, 0.80), vec3(0.94, 0.91, 0.92), ser);
@@ -689,7 +745,10 @@ void main() {
     sss = 0.74; coat = 0.44 * (1.0 - septa * 0.25); coatRough = 0.14; f0Scalar = 0.044;
     epimysSheen = 0.14; epimysCol = vec3(0.96, 0.82, 0.84);
     sssTint = vec3(0.98, 0.28, 0.26);
-  } else if (vMat > 105.5) {
+    }
+  } else if (vMat > 99.5) {
+    // Phase 4.1 Cardiac & Great Vessels (100..106)
+    if (vMat > 105.5) {
     // Phase 4.1 Cardiac Conduction System (SA/AV nodes, Bundle of His & Purkinje fibers): luminous warm golden-ivory
     float fib = fbm3(vRestPos * 420.0);
     float pulse = 0.5 + 0.5 * sin(vRestPos.y * 920.0 + fib * 3.0);
@@ -740,6 +799,7 @@ void main() {
     float dF = noise3(vec3((uC + 0.0005) * 1280.0, uL * 145.0, uN * 280.0)) - fasc;
     n = normalize(n + bFib * (dF * 0.036 * uRelief));
     rough = mix(0.46, 0.33, fasc); sss = 0.68; coat = 0.24; coatRough = 0.26; sssTint = vec3(0.96, 0.16, 0.12);
+    }
   } else if (vMat > 46.5) {
     // Phase 3.4 CENSORED-Edition Technical Athletic Modesty Apparel: fine micro-ribbed charcoal jersey fabric
     float rib = 0.5 + 0.5 * sin(vRestPos.x * 2600.0 + noise3(vRestPos * 180.0) * 1.4)
@@ -1688,7 +1748,20 @@ void main() {
   float muCort = 1.18;
   float wallM  = 0.0023;
 
-  if (vMat > 143.5) {
+  if (vMat > 151.5) {
+    // Phase 4.5 Renal, Urinary & Adrenal radiographic attenuation (clinical KUB / IVP silhouettes):
+    //   152..154 Kidneys (+48 HU): bilateral retroperitoneal soft-tissue outlines flanking T12-L3
+    //   155 Ureters & Renal Pelvis (+30 HU): delicate faint retroperitoneal outline
+    //   156 Adrenal Glands (+22 HU): faint suprarenal soft-tissue cap
+    //   157..158 Urinary Bladder & Urethra (+20..+32 HU): retropubic fluid-filled dome shadow
+    if (vMat < 154.5) {
+      muBulk = 0.24; muCort = 0.22; wallM = 0.0014;
+    } else if (vMat < 156.5) {
+      muBulk = 0.085; muCort = 0.078; wallM = 0.0007;
+    } else {
+      muBulk = 0.13; muCort = 0.12; wallM = 0.0009;
+    }
+  } else if (vMat > 143.5) {
     // Phase 4.4 Gastrointestinal Tract radiographic attenuation:
     // Authentic clinical abdominal X-ray (KUB): hollow gas-containing Stomach & Haustrated Colon show
     // faint mottled gas/fluid silhouettes (+15..+32 HU) without washing out the lumbar spine or pelvis!
@@ -2134,6 +2207,20 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"gi_mesentery_adipose", {0.90f, 0.74f, 0.37f}, {1.00f, 0.76f, 0.28f}, 0.28f, 1.40f, fresnel_f0_from_ior(1.40f), 0.48f, 0.13f, 0.72f, -75.0f};
     case K::GiGastricMucosa:
       return {"gi_gastric_mucosa", {0.48f, 0.09f, 0.11f}, {0.98f, 0.18f, 0.18f}, 0.17f, 1.42f, fresnel_f0_from_ior(1.42f), 0.68f, 0.09f, 0.70f, 40.0f};
+    case K::RenalCapsule:
+      return {"renal_capsule", {0.43f, 0.13f, 0.11f}, {0.94f, 0.22f, 0.18f}, 0.19f, 1.42f, fresnel_f0_from_ior(1.42f), 0.64f, 0.10f, 0.62f, 48.0f};
+    case K::RenalCortex:
+      return {"renal_cortex", {0.67f, 0.33f, 0.26f}, {0.96f, 0.32f, 0.22f}, 0.28f, 1.41f, fresnel_f0_from_ior(1.41f), 0.46f, 0.14f, 0.66f, 45.0f};
+    case K::RenalMedullaPyramid:
+      return {"renal_medulla_pyramid", {0.37f, 0.07f, 0.09f}, {0.94f, 0.18f, 0.20f}, 0.22f, 1.42f, fresnel_f0_from_ior(1.42f), 0.54f, 0.11f, 0.62f, 42.0f};
+    case K::RenalPelvisUreter:
+      return {"renal_pelvis_ureter", {0.86f, 0.81f, 0.70f}, {0.98f, 0.78f, 0.56f}, 0.24f, 1.41f, fresnel_f0_from_ior(1.41f), 0.48f, 0.13f, 0.64f, 30.0f};
+    case K::AdrenalGland:
+      return {"adrenal_gland", {0.86f, 0.66f, 0.22f}, {1.00f, 0.72f, 0.22f}, 0.26f, 1.41f, fresnel_f0_from_ior(1.41f), 0.48f, 0.13f, 0.66f, 22.0f};
+    case K::UrinaryBladderWall:
+      return {"urinary_bladder_wall", {0.79f, 0.49f, 0.43f}, {0.99f, 0.40f, 0.30f}, 0.20f, 1.41f, fresnel_f0_from_ior(1.41f), 0.58f, 0.10f, 0.72f, 20.0f};
+    case K::UrethraMucosa:
+      return {"urethra_mucosa", {0.68f, 0.34f, 0.35f}, {0.98f, 0.30f, 0.26f}, 0.23f, 1.41f, fresnel_f0_from_ior(1.41f), 0.54f, 0.12f, 0.68f, 32.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

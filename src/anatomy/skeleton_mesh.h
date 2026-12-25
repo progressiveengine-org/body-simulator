@@ -124,6 +124,13 @@ enum class BoneMaterialKind : uint32_t {
   GiTaeniaColi = 149u,           // Phase 4.4 pearlescent ivory longitudinal taeniae coli muscle bands (~+45 HU)
   GiMesenteryAdipose = 150u,     // Phase 4.4 golden-amber lobular mesenteric adipose & visceral peritoneum (~-75 HU)
   GiGastricMucosa = 151u,        // Phase 4.4 deep velvet-crimson corrugated internal gastric rugae mucosa (~+40 HU)
+  RenalCapsule = 152u,           // Phase 4.5 glossy reddish-mahogany fibrous renal capsule (~+48 HU)
+  RenalCortex = 153u,            // Phase 4.5 warm granular reddish-tan renal cortex & Bertin columns (~+45 HU)
+  RenalMedullaPyramid = 154u,    // Phase 4.5 deep dusky striated crimson-plum medullary pyramids of Malpighi (~+42 HU)
+  RenalPelvisUreter = 155u,      // Phase 4.5 pearlescent cream-ivory muscular renal calyces, pelvis & ureter (~+30 HU)
+  AdrenalGland = 156u,           // Phase 4.5 saffron/ochre-gold lipid-rich suprarenal adrenal cortex (~+22 HU)
+  UrinaryBladderWall = 157u,     // Phase 4.5 smooth rosy-apricot muscular urinary bladder detrusor wall (~+20 HU)
+  UrethraMucosa = 158u,          // Phase 4.5 soft coral-rose dimorphic muscular urethral conduit (~+32 HU)
 };
 
 struct ProceduralBoneMesh {

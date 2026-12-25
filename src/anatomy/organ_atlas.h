@@ -106,6 +106,24 @@ enum class GastrointestinalStructureRole : uint8_t {
   GiVenousArcade = 15u,
 };
 
+enum class RenalStructureRole : uint8_t {
+  GenericRenal = 0u,
+  LeftKidney = 1u,
+  RightKidney = 2u,
+  LeftAdrenal = 3u,
+  RightAdrenal = 4u,
+  LeftUreterPelvis = 5u,
+  RightUreterPelvis = 6u,
+  UrinaryBladder = 7u,
+  Urethra = 8u,
+  RenalArteryTree = 9u,
+  RenalVeinTree = 10u,
+  SuprarenalArteries = 11u,
+  SuprarenalVeins = 12u,
+  CommonIliacArteries = 13u,
+  CommonIliacVeins = 14u,
+};
+
 struct OrganAtlasStructure {
   std::string fj_id;
   std::string fma_id;
