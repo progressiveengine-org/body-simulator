@@ -5003,6 +5003,91 @@ int main(int argc, char** argv) {
         built.push_back(std::move(s));
       }
     }
+
+    // ============================================================================================
+    // 3.8 Phase 4 Wave 8: Pirogoff Venous Angle Confluence (Internal Jugular & Subclavian Veins)
+    //     for Live Thoracic Duct & Right Lymphatic Duct Venous Drainage!
+    // ============================================================================================
+    {
+      std::printf("[organ_builder] Building Phase 4 Wave 8 Pirogoff Venous Angle Confluence...\n");
+      using LR = bs::anatomy::LymphaticStructureRole;
+      struct Wave8Spec {
+        std::string key;
+        std::string fma;
+        std::string name;
+        LR role;
+        std::vector<std::string> fj_ids;
+      };
+      const std::vector<Wave8Spec> wave8_specs = {
+          {"IJV_LR", "FMA4724", "Lymph_InternalJugularVeins", LR::InternalJugularVeins, {"FJ3485", "FJ3585"}},
+          {"SCV_LR", "FMA4725", "Lymph_SubclavianVeins",      LR::SubclavianVeins,      {"FJ3486", "FJ3587"}},
+      };
+      constexpr uint8_t jThor8 = static_cast<uint8_t>(bs::anatomy::RigJointId::Thorax);
+      constexpr uint8_t jCerv8 = static_cast<uint8_t>(bs::anatomy::RigJointId::Cervical);
+
+      for (const auto& sp : wave8_specs) {
+        TriMesh raw;
+        for (const auto& fj : sp.fj_ids) {
+          TriMesh part;
+          if (!load_bp3d_obj(obj_dir / (fj + ".obj"), part)) continue;
+          weld_duplicate_verts(part, 1e-5);
+          append_mesh(raw, part);
+        }
+        if (raw.verts.empty() || raw.tris.empty()) continue;
+        taubin_smooth(raw, 1, 0.24, -0.25);
+
+        const size_t nv = raw.verts.size();
+        std::vector<D3> pf(nv), pm(nv), pa(nv), dc(nv, D3{});
+        for (size_t i = 0; i < nv; ++i) {
+          pf[i] = tps_f23.eval(raw.verts[i]);
+          pm[i] = tps_m25.eval(raw.verts[i]);
+          pa[i] = tps_f85.eval(raw.verts[i]);
+        }
+        total_bone_pushes += enforce_thoracic_bone_clearance(pf, raw.tris, bone_f23, heart_ctr_f23, 0.0020, true);
+        total_bone_pushes += enforce_thoracic_bone_clearance(pm, raw.tris, bone_m25, heart_ctr_m25, 0.0020, true);
+        total_bone_pushes += enforce_thoracic_bone_clearance(pa, raw.tris, bone_f85, heart_ctr_f85, 0.0020, true);
+
+        TriMesh mesh_f23{pf, raw.tris};
+        const auto ao_f23 = bake_organ_ao(mesh_f23, compute_normals(mesh_f23));
+        bs::anatomy::OrganAtlasStructure s{};
+        s.fj_id = sp.key;
+        s.fma_id = sp.fma;
+        s.name = sp.name;
+        s.wave_id = static_cast<uint8_t>(bs::anatomy::OrganSystemWave::LymphaticVascular);
+        s.role_id = static_cast<uint8_t>(sp.role);
+        s.material_kind = static_cast<uint8_t>(M::SystemicVein);
+        s.side = 0;
+        s.hounsfield_units = 38.0f;
+        s.volume_cm3_f = static_cast<float>(std::fabs(compute_signed_volume_cm3(mesh_f23)));
+        s.num_verts = static_cast<uint32_t>(nv);
+        s.num_tris = static_cast<uint32_t>(raw.tris.size());
+        s.pos_female.resize(nv * 3u);
+        for (size_t i = 0; i < nv; ++i) {
+          s.pos_female[i * 3u + 0u] = static_cast<float>(pf[i].x);
+          s.pos_female[i * 3u + 1u] = static_cast<float>(pf[i].y);
+          s.pos_female[i * 3u + 2u] = static_cast<float>(pf[i].z);
+        }
+        quantize_w2(pf, pm, false, s.scale_male, s.d_male);
+        quantize_w2(pf, pa, false, s.scale_age, s.d_age);
+        quantize_w2(pf, dc, true, s.scale_cycle, s.d_cycle);
+        s.mat_id.assign(nv, static_cast<uint8_t>(M::SystemicVein));
+        s.ao = ao_f23;
+        s.joint_id.assign(nv, sp.role == LR::InternalJugularVeins ? jCerv8 : jThor8);
+        s.joint_id_b.assign(nv, jThor8);
+        s.joint_w_a.assign(nv, sp.role == LR::InternalJugularVeins ? 185u : 255u);
+        s.indices.resize(raw.tris.size() * 3u);
+        for (size_t ti = 0; ti < raw.tris.size(); ++ti) {
+          s.indices[ti * 3u + 0u] = raw.tris[ti][0];
+          s.indices[ti * 3u + 1u] = raw.tris[ti][1];
+          s.indices[ti * 3u + 2u] = raw.tris[ti][2];
+        }
+        total_tris_out += raw.tris.size();
+        std::printf("  [%3zu] %-32s %-9s | %5u v, %5u t | vol=%6.1f cm3\n",
+                    built.size() + 1u, s.name.c_str(), s.fma_id.c_str(),
+                    s.num_verts, s.num_tris, s.volume_cm3_f);
+        built.push_back(std::move(s));
+      }
+    }
   }
 
   // 4. Write binary BORG0001 atlas

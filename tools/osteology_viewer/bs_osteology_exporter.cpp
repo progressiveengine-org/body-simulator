@@ -680,6 +680,10 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_endocrine_reproductive_organs_to_skeleton(sf, f28_mus, endo_opts);
         (void)bs::anatomy::attach_endocrine_reproductive_organs_to_skeleton(sm, m28_mus, endo_opts);
         (void)bs::anatomy::attach_endocrine_reproductive_organs_to_skeleton(sa, f82_mus, endo_opts);
+        bs::anatomy::LymphaticOrganOptions lymph_opts{};
+        (void)bs::anatomy::attach_lymphatic_organs_to_skeleton(sf, f28_mus, lymph_opts);
+        (void)bs::anatomy::attach_lymphatic_organs_to_skeleton(sm, m28_mus, lymph_opts);
+        (void)bs::anatomy::attach_lymphatic_organs_to_skeleton(sa, f82_mus, lymph_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

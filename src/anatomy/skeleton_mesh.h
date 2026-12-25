@@ -148,6 +148,8 @@ enum class BoneMaterialKind : uint32_t {
   ReproductiveUterusProstate = 172u, // Phase 4.7 fibromuscular rose-terracotta myometrium / chestnut prostate stroma (~+40 HU)
   ReproductiveGonad = 173u,      // Phase 4.7 pearly almond-ivory ovary / lobulated seminal vesicle & vas deferens (~+35 HU)
   ReproductiveMucosa = 174u,     // Phase 4.7 soft coral-rose fallopian tube, fimbriae & endometrial mucosa (~+34 HU)
+  LymphaticVessel = 175u,        // Phase 4.8 luminous pearlescent celadon-jade beaded lymphatic duct & cisterna chyli (~+15 HU)
+  LymphNode = 176u,              // Phase 4.8 smooth encapsulated sage-emerald bean-shaped regional lymph node (~+32 HU)
 };
 
 struct ProceduralBoneMesh {

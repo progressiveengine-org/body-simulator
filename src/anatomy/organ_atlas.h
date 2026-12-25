@@ -161,6 +161,16 @@ enum class EndocrineReproductiveRole : uint8_t {
   MaleVasDeferens = 11u,
 };
 
+enum class LymphaticStructureRole : uint8_t {
+  GenericLymphatic = 0u,
+  InternalJugularVeins = 1u,
+  SubclavianVeins = 2u,
+  CisternaChyli = 3u,
+  ThoracicDuct = 4u,
+  RightLymphaticDuct = 5u,
+  RegionalLymphNodeChains = 6u,
+};
+
 struct OrganAtlasStructure {
   std::string fj_id;
   std::string fma_id;

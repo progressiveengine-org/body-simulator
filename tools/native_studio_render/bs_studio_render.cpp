@@ -599,6 +599,9 @@ int main(int argc, char** argv) {
                               organs_mode == "pelvic_organs" ||
                               organs_mode == "viscera" ||
                               organs_mode == "all");
+      const bool want_lymph = (organs_mode.rfind("lymph", 0) == 0 ||
+                               organs_mode == "viscera" ||
+                               organs_mode == "all");
       float co_l_min = 5.4f;
       if (want_heart) {
         bs::anatomy::CardiacOrganOptions copt{};
@@ -767,6 +770,20 @@ int main(int argc, char** argv) {
                     erep.physio.thymus_lymphoid_fraction * 100.0f,
                     erep.physio.uterus_volume_cm3, erep.physio.prostate_volume_cm3,
                     erep.total_structures_built, erep.total_triangles_added, erep.clearance_pushes);
+      }
+      if (want_lymph) {
+        bs::anatomy::LymphaticOrganOptions lopt{};
+        lopt.prandial_state_01 = prandial_01;
+        if (organs_mode == "lymph_only") {
+          lopt.view_mode = bs::anatomy::LymphaticViewMode::LymphaticOnly;
+        } else if (organs_mode == "lymph_duct") {
+          lopt.view_mode = bs::anatomy::LymphaticViewMode::ThoracicDuctFocus;
+        }
+        const auto lrep = bs::anatomy::attach_lymphatic_organs_to_skeleton(sk, g, lopt);
+        std::printf("[bs_studio_render] Attached Phase 4.8 lymphatic organs (%s, Flow=%.2fL/d, TD=%.0fmL/h, Nodes=%zu): %zu structs, %zu tris, pushes=%zu\n",
+                    organs_mode.c_str(), lrep.physio.total_lymph_flow_l_day,
+                    lrep.physio.thoracic_duct_flow_ml_hr, lrep.lymph_nodes_built,
+                    lrep.total_structures_built, lrep.total_triangles_added, lrep.clearance_pushes);
       }
       if (organs_mode == "cns_skull_cut") {
         // Surgical right cranial vault window (x < -0.004 on Head above supraorbital margin) + right vertebral lamina window!

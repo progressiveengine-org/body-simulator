@@ -227,6 +227,7 @@
         <button id="btn-renal" class="active">Renal</button>
         <button id="btn-cns" class="active">CNS</button>
         <button id="btn-endocrine" class="active">Endocrine</button>
+        <button id="btn-lymph" class="active">Lymph</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -593,6 +594,7 @@
     showRenal: true,
     showCns: true,
     showEndocrine: true,
+    showLymph: true,
     // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
     physAmbC: 22.0,
     physMets: 1.2,
@@ -1011,8 +1013,9 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 159 && mId <= 174) {
-      if (mId == 171) { matDensity = 0.065; xrayTint = vec3(0.84, 0.88, 0.94); }
+    if (mId >= 159 && mId <= 176) {
+      if (mId >= 175) { matDensity = 0.10; xrayTint = vec3(0.80, 0.94, 0.86); }
+      else if (mId == 171) { matDensity = 0.065; xrayTint = vec3(0.84, 0.88, 0.94); }
       else if (mId == 170) { matDensity = 0.34; xrayTint = vec3(0.90, 0.94, 0.99); }
       else if (mId >= 172) { matDensity = 0.18; xrayTint = vec3(0.86, 0.90, 0.96); }
       else if (mId == 167) { matDensity = 0.018; xrayTint = vec3(0.76, 0.84, 0.92); }
@@ -1471,8 +1474,14 @@
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 159 && mId <= 174) {
-        if (mId == 170) {
+      if (mId >= 159 && mId <= 176) {
+        if (mId >= 175) {
+          // Lymphatic node / duct interior: lymphoid follicles & pale celadon chyle lumen!
+          float fol = smoothstep(0.20, 0.80, voronoiEdge3(lp * 260.0 + vec3(nMacro * 1.4)));
+          baseCol = (mId == 176) ? mix(vec3(0.16, 0.42, 0.25), vec3(0.46, 0.76, 0.50), fol)
+                                 : mix(vec3(0.36, 0.68, 0.46), vec3(0.76, 0.94, 0.78), fol);
+          rough = 0.18; coat = 0.68; sss = 0.72;
+        } else if (mId == 170) {
           // Thyroid cut interior: translucent amber-rose colloid-filled follicular lobules!
           float foll = smoothstep(0.20, 0.80, voronoiEdge3(lp * 280.0 + vec3(nMacro * 1.4)));
           baseCol = mix(vec3(0.42, 0.11, 0.13), vec3(0.78, 0.36, 0.28), foll);
@@ -1824,9 +1833,20 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 174) {
-      // Phase 4.6 CNS (159..166), Cutaway Histology (167..169) & Wave 7 Endocrine/Repro (170..174)!
-      if (mId == 174) {
+    } else if (mId >= 159 && mId <= 176) {
+      // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174) & Wave 8 Lymphatic (175..176)!
+      if (mId == 176) {
+        float caps = smoothstep(0.18, 0.84, nMid * 0.60 + nFine * 0.40);
+        baseCol = mix(vec3(0.16, 0.42, 0.25), vec3(0.32, 0.62, 0.39), caps);
+        rough = mix(0.24, 0.14, caps); sss = 0.68; coat = 0.66; coatRough = 0.095; f0Scalar = 0.047;
+        sheen = 0.22; sheenTint = vec3(0.76, 0.96, 0.80); sssTint = vec3(0.42, 0.88, 0.52);
+      } else if (mId == 175) {
+        float bead = 0.5 + 0.5 * sin(lp.y * 420.0 + nMacro * 4.0);
+        float chyle = smoothstep(0.18, 0.84, bead * 0.52 + nMid * 0.48);
+        baseCol = mix(vec3(0.36, 0.68, 0.46), vec3(0.66, 0.88, 0.68), chyle);
+        rough = mix(0.20, 0.11, chyle); sss = 0.76; coat = 0.72; coatRough = 0.08; f0Scalar = 0.048;
+        sheen = 0.24; sheenTint = vec3(0.84, 0.99, 0.86); sssTint = vec3(0.56, 0.94, 0.64);
+      } else if (mId == 174) {
         float fold = smoothstep(0.18, 0.84, nMid * 0.62 + nFine * 0.38);
         baseCol = mix(vec3(0.64, 0.24, 0.26), vec3(0.84, 0.44, 0.44), fold);
         rough = mix(0.24, 0.14, fold); sss = 0.72; coat = 0.72; coatRough = 0.085; f0Scalar = 0.047;
@@ -5318,8 +5338,9 @@
       const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
       const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
       const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
-      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart)) continue;
+      const isLymphPart = (pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
+      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10545,8 +10566,9 @@
         const hasRenalHide = !state.showRenal;
         const hasCnsHide = !state.showCns;
         const hasEndoHide = !state.showEndocrine;
+        const hasLymphHide = !state.showLymph;
         const hasReproSexSplit = Boolean(m.parts && m.parts.some(p => p.name === "Organ_ReproductiveFemale" || p.name === "Organ_ReproductiveMale"));
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasLymphHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10565,8 +10587,9 @@
             const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
             const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
             const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
+            const isLymphPart = (pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
             const isWrongSexRepro = (pt.name === "Organ_ReproductiveMale" && sexMorphVal < 0.5) || (pt.name === "Organ_ReproductiveFemale" && sexMorphVal >= 0.5);
-            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart;
+            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
@@ -10578,6 +10601,7 @@
                 (hasRenalHide && isRenalPart) ||
                 (hasCnsHide && isCnsPart) ||
                 (hasEndoHide && isEndoPart) ||
+                (hasLymphHide && isLymphPart) ||
                 isWrongSexRepro ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
@@ -11112,6 +11136,10 @@
     state.showEndocrine = !state.showEndocrine;
     e.currentTarget.classList.toggle("active", state.showEndocrine);
   });
+  document.getElementById("btn-lymph").addEventListener("click", e => {
+    state.showLymph = !state.showLymph;
+    e.currentTarget.classList.toggle("active", state.showLymph);
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -11191,7 +11219,7 @@
 
   async function init() {
     try {
-      const vq = "?v=72";
+      const vq = "?v=73";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

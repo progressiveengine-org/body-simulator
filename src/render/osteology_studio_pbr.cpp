@@ -426,11 +426,27 @@ void main() {
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
   if (vMat > 158.5) {
-    // Phase 4.6 CNS (159..166), Phase 4 Cutaway Histology (167..169) & Wave 7 Endocrine/Repro (170..174) — hoisted-noise block!
+    // Phase 4.6 CNS (159..166), Cutaway Histology (167..169), Wave 7 Endocrine/Repro (170..174) & Wave 8 Lymphatic (175..176)!
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 480.0);
-    if (vMat > 173.5) {
+    if (vMat > 175.5) {
+      // 176 LymphNode (+32 HU): encapsulated smooth jade-emerald/sage kidney-bean regional lymph node
+      float caps = smoothstep(0.18, 0.84, nCnsMid * 0.60 + nCnsFin * 0.40);
+      baseCol = mix(vec3(0.16, 0.42, 0.25), vec3(0.32, 0.62, 0.39), caps);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.04 * uRelief, (nCnsFin - 0.5) * 0.03 * uRelief, 0.0));
+      rough = mix(0.24, 0.14, caps); sss = 0.68; coat = 0.66; coatRough = 0.095; f0Scalar = 0.047;
+      epimysSheen = 0.22; epimysCol = vec3(0.76, 0.96, 0.80);
+      sssTint = vec3(0.42, 0.88, 0.52);
+    } else if (vMat > 174.5) {
+      // 175 LymphaticVessel (+15 HU): luminous pearlescent celadon-jade beaded collecting ducts & Cisterna Chyli
+      float bead = 0.5 + 0.5 * sin(vRestPos.y * 420.0 + nCnsMac * 4.0);
+      float chyle = smoothstep(0.18, 0.84, bead * 0.52 + nCnsMid * 0.48);
+      baseCol = mix(vec3(0.36, 0.68, 0.46), vec3(0.66, 0.88, 0.68), chyle);
+      rough = mix(0.20, 0.11, chyle); sss = 0.76; coat = 0.72; coatRough = 0.08; f0Scalar = 0.048;
+      epimysSheen = 0.24; epimysCol = vec3(0.84, 0.99, 0.86);
+      sssTint = vec3(0.56, 0.94, 0.64);
+    } else if (vMat > 173.5) {
       // 174 ReproductiveMucosa (~34 HU): velvety coral-rose fallopian tube, fimbriae & endometrial mucosa
       float fold = smoothstep(0.18, 0.84, nCnsMid * 0.62 + nCnsFin * 0.38);
       baseCol = mix(vec3(0.64, 0.24, 0.26), vec3(0.84, 0.44, 0.44), fold);
@@ -1899,7 +1915,9 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway & Wave 7 Endocrine/Repro radiographic attenuation
-    if (vMat > 170.5 && vMat < 171.5) {
+    if (vMat > 174.5) {
+      muBulk = 0.10; muCort = 0.095; wallM = 0.0008;  // Lymphatic vessels (+15 HU) & nodes (+32 HU)
+    } else if (vMat > 170.5 && vMat < 171.5) {
       muBulk = 0.065; muCort = 0.060; wallM = 0.0006;  // Thymus (+10 -> -55 HU fatty involution)
     } else if (vMat > 169.5 && vMat < 170.5) {
       muBulk = 0.34; muCort = 0.32; wallM = 0.0014;    // Iodine-rich Thyroid (+85 HU, subtly denser!)
@@ -2419,6 +2437,10 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"reproductive_gonad", {0.84f, 0.74f, 0.68f}, {0.95f, 0.52f, 0.44f}, 0.22f, 1.41f, fresnel_f0_from_ior(1.41f), 0.58f, 0.12f, 0.66f, 35.0f};
     case K::ReproductiveMucosa:
       return {"reproductive_mucosa", {0.74f, 0.34f, 0.35f}, {0.98f, 0.32f, 0.30f}, 0.19f, 1.42f, fresnel_f0_from_ior(1.42f), 0.72f, 0.085f, 0.72f, 34.0f};
+    case K::LymphaticVessel:
+      return {"lymphatic_vessel", {0.51f, 0.78f, 0.57f}, {0.56f, 0.94f, 0.64f}, 0.16f, 1.41f, fresnel_f0_from_ior(1.41f), 0.72f, 0.08f, 0.76f, 15.0f};
+    case K::LymphNode:
+      return {"lymph_node", {0.24f, 0.52f, 0.32f}, {0.42f, 0.88f, 0.52f}, 0.19f, 1.41f, fresnel_f0_from_ior(1.41f), 0.66f, 0.095f, 0.68f, 32.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

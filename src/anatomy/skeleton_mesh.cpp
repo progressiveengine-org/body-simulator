@@ -405,6 +405,8 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::ReproductiveUterusProstate: return "reproductive_uterus_prostate";
     case BoneMaterialKind::ReproductiveGonad: return "reproductive_gonad";
     case BoneMaterialKind::ReproductiveMucosa: return "reproductive_mucosa";
+    case BoneMaterialKind::LymphaticVessel: return "lymphatic_vessel";
+    case BoneMaterialKind::LymphNode: return "lymph_node";
   }
   return "cortical_bone";
 }

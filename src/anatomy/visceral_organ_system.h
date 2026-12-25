@@ -23,6 +23,7 @@
 #include "physiology/renal_physiology.h"
 #include "physiology/cns_physiology.h"
 #include "physiology/endocrine_reproductive_physiology.h"
+#include "physiology/lymphatic_physiology.h"
 
 namespace bs::anatomy {
 
@@ -561,6 +562,77 @@ struct EndocrineReproductiveAnatomyReport {
 /// Audits Thyroid/Thymus volumes & age involution, tracheal hugging, and (in FULL edition)
 /// dimorphic pelvic reproductive volumes, positioning, and menopausal/BPH trajectories.
 [[nodiscard]] EndocrineReproductiveAnatomyReport audit_endocrine_reproductive_anatomy(
+    const ProceduralSkeleton& skel,
+    const BodyGenome& genome);
+
+// ================================================================================================
+// Phase 4 Wave 8: Complete Lymphatic System & Deep Pirogoff Venous Confluence
+//                 (Cisterna Chyli at L1-L2, Beaded/Valved 42 cm Thoracic Duct arching into Left
+//                 Venous Angle, Right Lymphatic Duct into Right Venous Angle, 74 Encapsulated
+//                 Bean-Shaped Lymph Nodes across 7 Bilateral Regional Chains [Cervical, Axillary,
+//                 Mediastinal/Hilar, Para-Aortic, Mesenteric, Iliac, Inguinal], & BP3D MRI
+//                 Internal Jugular + Subclavian Venous Angle Confluence)
+// ================================================================================================
+
+enum class LymphaticViewMode : uint8_t {
+  Intact = 0u,              // Complete lymphatic tree (Cisterna Chyli, Thoracic/Right Ducts, 7 node chains + Pirogoff veins)
+  LymphaticOnly = 1u,       // Isolates pure beaded lymphatic vessels, Cisterna Chyli & 74 regional lymph nodes (no veins)
+  ThoracicDuctFocus = 2u,   // Focuses Cisterna Chyli, Thoracic Duct, Right Lymphatic Duct, Mediastinal/Cervical chains & Pirogoff veins
+};
+
+struct LymphaticOrganOptions {
+  float map_mmhg = 92.0f;
+  float central_venous_pressure_mmhg = 4.0f;
+  float prandial_state_01 = 0.0f;       // [0..1] fasting vs postprandial milky chyle surge
+  float meal_fat_fraction_01 = 0.25f;
+  float exercise_mets = 1.2f;
+  float immune_activation_01 = 0.0f;    // [0..1] reactive regional nodal enlargement
+  LymphaticViewMode view_mode = LymphaticViewMode::Intact;
+  bool include_venous_angles = true;    // BP3D MRI Internal Jugular & Subclavian venous angles
+  bool enforce_bone_clearance = true;
+  bool emit_audit_warnings = false;
+};
+
+struct LymphaticOrganBuildResult {
+  size_t total_structures_built = 0u;
+  size_t atlas_structures_built = 0u;
+  size_t procedural_structures_built = 0u;
+  size_t lymph_nodes_built = 0u;
+  size_t organ_mesh_parts_added = 0u;
+  size_t total_vertices_added = 0u;
+  size_t total_triangles_added = 0u;
+  size_t clearance_pushes = 0u;
+  bool used_mri_atlas = false;
+  physiology::LymphaticPhysiologyState physio{};
+};
+
+struct LymphaticAnatomyReport {
+  bool valid = false;
+  float thoracic_duct_length_mm = 0.0f;            // Clinical adult normal: 360 - 460 mm
+  float cisterna_chyli_y_m = 0.0f;                 // Retroperitoneal L1-L2 level
+  float thoracic_duct_to_left_venous_gap_mm = 0.0f;// Direct drainage into Left Pirogoff Venous Angle (< 8 mm)
+  float right_duct_to_right_venous_gap_mm = 0.0f;  // Direct drainage into Right Pirogoff Venous Angle (< 8 mm)
+  float lymphatic_vessel_volume_cm3 = 0.0f;
+  float lymph_node_volume_cm3 = 0.0f;
+  size_t regional_node_chains_present = 0u;        // All 7 clinical chains
+};
+
+/// Attaches Phase 4 Wave 8 Complete Lymphatic System & Pirogoff Venous Angles onto `skel` (`morph=1, rig=1`).
+[[nodiscard]] LymphaticOrganBuildResult attach_lymphatic_organs_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const LymphaticOrganOptions& opt = {});
+
+/// Audits that zero Wave 8 lymphatic or venous-angle vertices penetrate ribs, sternum, clavicles,
+/// scapulae, spine, pelvis, sacrum, humeri, or femora.
+[[nodiscard]] OrganThoracicClearanceReport audit_lymphatic_bone_clearance(
+    const ProceduralSkeleton& skel,
+    float penetration_tol_mm = 1.5f,
+    bool emit_stderr_warnings = false);
+
+/// Audits Thoracic Duct length, Cisterna Chyli L1-L2 seating, bilateral Pirogoff Venous Angle
+/// drainage continuity, and all 7 regional lymph node chains.
+[[nodiscard]] LymphaticAnatomyReport audit_lymphatic_anatomy(
     const ProceduralSkeleton& skel,
     const BodyGenome& genome);
 
