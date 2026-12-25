@@ -1328,8 +1328,9 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
         } else if (pr == 0u && std::fabs(p_ref[i].x) > 0.115f * st_scale &&
                    p_ref[i].y > 1.08f * st_scale && p_ref[i].y < 1.31f * st_scale &&
                    std::fabs(n_ref[i].x) > 0.45f) {
-          // Lateral ribcage wall directly facing hanging arm across axillary gap: cap outward reach!
-          s_out = 0.016f * st_scale;
+          // Lateral ribcage wall: ShoulderL/R is already excluded by probe_live_surface's axillary guard,
+          // so keep a full 36 mm outward reach to track genuine latissimus/serratus/oblique SMMI hypertrophy!
+          s_out = 0.036f * st_scale;
         }
         if (grid.probe_live_surface(p_ref[i], n_ref[i], pr, cyl_r, s_in, s_out, sh)) {
           // Keep inward shrink physiologically bounded over soft-tissue pockets (umbilicus/perineal arch)
