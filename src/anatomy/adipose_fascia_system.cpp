@@ -274,6 +274,9 @@ struct LiveSubstrateGrid {
     const int n_steps = 5;
     std::array<int64_t, 64> visited_keys{};
     size_t n_vis = 0u;
+    int prev_cx = std::numeric_limits<int>::min();
+    int prev_cy = std::numeric_limits<int>::min();
+    int prev_cz = std::numeric_limits<int>::min();
 
     for (int st = 0; st < n_steps; ++st) {
       const float frac = static_cast<float>(st) / static_cast<float>(n_steps - 1);
@@ -282,6 +285,8 @@ struct LiveSubstrateGrid {
       const int cx = static_cast<int>(std::floor(pc.x / kCell));
       const int cy = static_cast<int>(std::floor(pc.y / kCell));
       const int cz = static_cast<int>(std::floor(pc.z / kCell));
+      if (cx == prev_cx && cy == prev_cy && cz == prev_cz) continue;
+      prev_cx = cx; prev_cy = cy; prev_cz = cz;
 
       for (int dx = -1; dx <= 1; ++dx) {
         for (int dy = -1; dy <= 1; ++dy) {
@@ -1298,15 +1303,15 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       for (size_t i = 0; i < nv; ++i) {
         pts_fas[i] = p_ref[i] + n_ref[i] * s_fas[i];
       }
-      // 1 light tangential Taubin polish strictly respecting the live floor
-      {
+      // 1 light volume-preserving Taubin polish (+0.32 / -0.33) strictly respecting the live floor!
+      for (float lam : {0.32f, -0.33f}) {
         std::vector<V3> nxt = pts_fas;
         for (size_t i = 0; i < nv; ++i) {
           if (is_cuff[i] || adj[i].empty()) continue;
           V3 avg{0.0f, 0.0f, 0.0f};
           for (uint32_t nb : adj[i]) avg = avg + pts_fas[nb];
           avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-          const V3 cand = lerp3(pts_fas[i], avg, 0.30f);
+          const V3 cand = pts_fas[i] + (avg - pts_fas[i]) * lam;
           const float sc = dot3(cand - p_ref[i], n_ref[i]);
           nxt[i] = (sc >= s_sub[i] + min_fas_clear) ? cand : (cand + n_ref[i] * (s_sub[i] + min_fas_clear - sc));
         }
@@ -1353,30 +1358,34 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           pts_sat[i] = pts_fas[i] + nrm_fas[i] * sat_thick[i];
         }
 
-        // BF-dependent organic relaxation: lean athletes (BF 14%) keep crisp underlying muscle topography;
-        // higher adiposity (BF 34%) softens intermuscular valleys into lush rounded subcutaneous contours!
+        // Volume-preserving Taubin organic relaxation (`+lam, -1.03*lam`) — ZERO convex torso shrinkage!
+        // Lean athletes (BF 14%) keep crisp muscle topography; higher adiposity (BF 34%) softens
+        // intermuscular valleys into plush full gynoid/android subcutaneous volume without shrinking!
         const float bf = clamp01(res.physio.effective_body_fat_fraction);
-        const int n_relax = static_cast<int>(std::clamp(std::lround(2.0f + (bf - 0.14f) * 28.0f), 2L, 8L));
+        const int n_relax = static_cast<int>(std::clamp(std::lround(2.0f + (bf - 0.14f) * 20.0f), 2L, 6L));
         for (int p = 0; p < n_relax; ++p) {
-          std::vector<V3> nxt = pts_sat;
-          for (size_t i = 0; i < nv; ++i) {
-            if (is_cuff[i] || adj[i].empty()) continue;
-            // Preserve crisp Lockwood fibrous tethers (umbilicus, gluteal cleft, infragluteal fold, inguinal V!)
-            const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
-            const float blend = (0.38f + 0.16f * clamp01((bf - 0.14f) / 0.22f)) * (1.0f - 0.72f * cr);
-            V3 avg{0.0f, 0.0f, 0.0f};
-            for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
-            avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-            V3 cand = lerp3(pts_sat[i], avg, blend);
-            // Strict unilateral floor: SAT MUST NEVER dip below live Deep Investing Fascia + 1.0 mm!
-            const float d_fas = dot3(cand - pts_fas[i], nrm_fas[i]);
-            if (d_fas < 0.0010f) cand = cand + nrm_fas[i] * (0.0010f - d_fas);
-            // Bilateral inner-leg midline guard so plump thighs never merge across x = 0!
-            if (atlas->part_region[i] == 3u && cand.x < 0.0025f) cand.x = 0.0025f;
-            if (atlas->part_region[i] == 4u && cand.x > -0.0025f) cand.x = -0.0025f;
-            nxt[i] = cand;
+          for (int step = 0; step < 2; ++step) {
+            std::vector<V3> nxt = pts_sat;
+            for (size_t i = 0; i < nv; ++i) {
+              if (is_cuff[i] || adj[i].empty()) continue;
+              // Preserve crisp Lockwood fibrous tethers (umbilicus, gluteal cleft, infragluteal fold, inguinal V!)
+              const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
+              const float base_l = (0.33f + 0.10f * clamp01((bf - 0.14f) / 0.22f)) * (1.0f - 0.72f * cr);
+              const float lam = (step == 0) ? base_l : (-base_l * 1.035f);
+              V3 avg{0.0f, 0.0f, 0.0f};
+              for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
+              avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+              V3 cand = pts_sat[i] + (avg - pts_sat[i]) * lam;
+              // Strict unilateral floor: SAT MUST NEVER dip below live Deep Investing Fascia + 1.0 mm!
+              const float d_fas = dot3(cand - pts_fas[i], nrm_fas[i]);
+              if (d_fas < 0.0010f) cand = cand + nrm_fas[i] * (0.0010f - d_fas);
+              // Bilateral inner-leg midline guard so plump thighs never merge across x = 0!
+              if (atlas->part_region[i] == 3u && cand.x < 0.0025f) cand.x = 0.0025f;
+              if (atlas->part_region[i] == 4u && cand.x > -0.0025f) cand.x = -0.0025f;
+              nxt[i] = cand;
+            }
+            pts_sat.swap(nxt);
           }
-          pts_sat.swap(nxt);
         }
 
         // Compute UNIFIED smooth normals & sculpted crevice AO over the ENTIRE seamless body manifold FIRST,
