@@ -35,6 +35,7 @@ jobs:
           gzip -dc .ci-atlases/openskeleton/bs_dental_atlas.bin.gz > vault_staging/openskeleton/bs_dental_atlas.bin
           gzip -dc .ci-atlases/bodyparts3d/bs_myology_atlas.bin.gz > vault_staging/bodyparts3d/bs_myology_atlas.bin
           gzip -dc .ci-atlases/bodyparts3d/bs_organ_atlas.bin.gz > vault_staging/bodyparts3d/bs_organ_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_envelope_atlas.bin.gz > vault_staging/bodyparts3d/bs_envelope_atlas.bin
           rm -rf .ci-atlases
 
       - name: Install build dependencies

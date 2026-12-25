@@ -7,6 +7,7 @@
 #include "anatomy/muscle_system.h"
 #include "anatomy/myology_atlas.h"
 #include "anatomy/organ_atlas.h"
+#include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/visceral_organ_system.h"
@@ -91,6 +92,7 @@ int main() {
   BS_CHECK(ssm.load(ssm_path), "OpenSkeleton SSM must load");
   MyologyAtlas::register_search_dir_from_file(ssm_path);
   OrganAtlas::register_search_dir_from_file(ssm_path);
+  EnvelopeAtlas::register_search_dir_from_file(ssm_path);
 
   auto build_with_muscles = [&](const BodyGenome& g, bool with_organs) {
     auto sk = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, g, derive_dimorphism_profile(g), true, 0.0f);

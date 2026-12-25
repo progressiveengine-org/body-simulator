@@ -45,6 +45,7 @@ add_library(bs_core STATIC
   src/anatomy/dental_atlas.cpp
   src/anatomy/myology_atlas.cpp
   src/anatomy/organ_atlas.cpp
+  src/anatomy/envelope_atlas.cpp
   src/anatomy/skeleton_complementary.cpp
   src/anatomy/skeleton_entheses.cpp
   src/anatomy/ligament_system.cpp

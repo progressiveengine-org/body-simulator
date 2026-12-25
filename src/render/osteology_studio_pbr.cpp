@@ -433,36 +433,39 @@ void main() {
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
     if (vMat > 184.5) {
-      // 185 MammaryParenchyma (+28 HU): pearly blush-ivory lobulated mammary glandular acini & Cooper septa
+      // 185 MammaryParenchyma (+28 HU): soft blush-ivory compound tubuloalveolar mammary acini & fibrous septa
       vec3 wMp = vec3(nCnsMac, fbm3(vRestPos * 58.0 + vec3(4.1, 2.3, 1.7)), nCnsMid);
       float vAc = voronoiEdge3(vRestPos * 235.0 + wMp * 0.72);
-      float septa = 1.0 - smoothstep(0.03, 0.16, vAc);
-      float acin = smoothstep(0.14, 0.84, vAc * 0.72 + nCnsMid * 0.28);
-      baseCol = mix(vec3(0.76, 0.56, 0.56), vec3(0.95, 0.84, 0.80), acin);
-      baseCol = mix(baseCol, vec3(0.92, 0.88, 0.85), septa * 0.36);
-      n = normalize(n + vec3((nCnsMid - 0.5) * 0.052 * uRelief, (acin - 0.5) * 0.048 * uRelief, (nCnsFin - 0.5) * 0.025 * uRelief));
-      rough = mix(0.30, 0.16, acin); sss = 0.78; coat = 0.64; coatRough = 0.095; f0Scalar = 0.046;
-      epimysSheen = 0.24; epimysCol = vec3(1.00, 0.94, 0.92);
-      sssTint = vec3(0.98, 0.58, 0.54);
+      float septa = 1.0 - smoothstep(0.03, 0.18, vAc);
+      float acin = smoothstep(0.12, 0.84, vAc * 0.72 + nCnsMid * 0.28);
+      baseCol = mix(vec3(0.74, 0.49, 0.51), vec3(0.94, 0.82, 0.78), acin);
+      baseCol = mix(baseCol, vec3(0.91, 0.87, 0.84), septa * 0.34);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.044 * uRelief, (acin - 0.5) * 0.042 * uRelief, (nCnsFin - 0.5) * 0.020 * uRelief));
+      rough = mix(0.40, 0.24, acin); sss = 0.80; coat = 0.30; coatRough = 0.20; f0Scalar = 0.042;
+      epimysSheen = 0.22; epimysCol = vec3(1.00, 0.94, 0.92);
+      sssTint = vec3(0.98, 0.54, 0.48);
     } else if (vMat > 183.5) {
-      // 184 VisceralAdipose (-88 HU): warm saffron-amber soft lobular perirenal, omental, epicardial & Hoffa pads
+      // 184 VisceralAdipose (-88 HU): warm golden-saffron multi-scale lobular omental, perirenal, epicardial & Hoffa fat
       vec3 wVa = vec3(nCnsMac, fbm3(vRestPos * 42.0 + vec3(2.9, 6.1, 3.4)), nCnsMid);
-      float vLob = voronoiEdge3(vRestPos * 130.0 + wVa * 0.90);
-      float sept = 1.0 - smoothstep(0.01, 0.22, vLob);
-      float lob = smoothstep(0.04, 0.56, vLob);
-      float cap = smoothstep(0.74, 0.94, nCnsMid * 0.55 + nCnsFin * 0.45) * sept;
-      baseCol = mix(vec3(0.78, 0.48, 0.10), vec3(0.98, 0.76, 0.24), lob * 0.62 + nCnsMac * 0.38);
-      baseCol = mix(baseCol, vec3(0.84, 0.58, 0.36), sept * 0.22);
-      baseCol = mix(baseCol, vec3(0.62, 0.16, 0.14), cap * 0.38);
+      float vMac = voronoiEdge3(vRestPos * 72.0 + wVa * 0.82);
+      float vLob = voronoiEdge3(vRestPos * 175.0 + wVa * 0.90);
+      float sept = clamp((1.0 - smoothstep(0.01, 0.20, vMac)) * 0.65 + (1.0 - smoothstep(0.01, 0.16, vLob)) * 0.45, 0.0, 1.0);
+      float lob = smoothstep(0.05, 0.58, vLob * 0.62 + vMac * 0.38);
+      float cap = smoothstep(0.72, 0.93, nCnsMid * 0.55 + nCnsFin * 0.45) * sept;
+      baseCol = mix(vec3(0.74, 0.47, 0.14), vec3(0.95, 0.75, 0.30), lob * 0.58 + nCnsMac * 0.42);
+      baseCol = mix(baseCol, vec3(0.84, 0.62, 0.44), sept * 0.26);
+      baseCol = mix(baseCol, vec3(0.62, 0.18, 0.15), cap * 0.40);
+      float pxV = length(fwidth(vRestPos));
+      float fadeV = 1.0 - smoothstep(0.0012, 0.0055, pxV);
       float eV = 0.0018;
       vec3 gV = vec3(
-          smoothstep(0.04, 0.56, voronoiEdge3((vRestPos + vec3(eV, 0.0, 0.0)) * 130.0 + wVa * 0.90)) - lob,
-          smoothstep(0.04, 0.56, voronoiEdge3((vRestPos + vec3(0.0, eV, 0.0)) * 130.0 + wVa * 0.90)) - lob,
-          smoothstep(0.04, 0.56, voronoiEdge3((vRestPos + vec3(0.0, 0.0, eV)) * 130.0 + wVa * 0.90)) - lob);
-      n = normalize(n - gV * (0.14 * uRelief));
-      rough = mix(0.28, 0.15, lob); sss = 0.78; coat = 0.68; coatRough = 0.095; f0Scalar = 0.047;
-      epimysSheen = 0.22; epimysCol = vec3(1.00, 0.90, 0.62);
-      sssTint = vec3(0.99, 0.68, 0.18);
+          smoothstep(0.05, 0.58, voronoiEdge3((vRestPos + vec3(eV, 0.0, 0.0)) * 175.0 + wVa * 0.90)) - smoothstep(0.05, 0.58, vLob),
+          smoothstep(0.05, 0.58, voronoiEdge3((vRestPos + vec3(0.0, eV, 0.0)) * 175.0 + wVa * 0.90)) - smoothstep(0.05, 0.58, vLob),
+          smoothstep(0.05, 0.58, voronoiEdge3((vRestPos + vec3(0.0, 0.0, eV)) * 175.0 + wVa * 0.90)) - smoothstep(0.05, 0.58, vLob));
+      n = normalize(n - gV * (0.11 * uRelief * fadeV));
+      rough = mix(0.40, 0.24, lob); sss = 0.80; coat = 0.32; coatRough = 0.20; f0Scalar = 0.042;
+      epimysSheen = 0.18; epimysCol = vec3(1.00, 0.92, 0.68);
+      sssTint = vec3(0.99, 0.64, 0.20);
     } else if (vMat > 182.5) {
       // 183 ChyleLacteal (~+12 HU): luminous opalescent milky-ivory-celadon Cisterna Chyli & mesenteric lacteals
       float bead = 0.5 + 0.5 * sin(vRestPos.y * 360.0 + nCnsMac * 3.5);
@@ -1143,25 +1146,35 @@ void main() {
     f0Scalar = 0.028;
     sssTint = vec3(0.96, 0.34, 0.22);
   } else if (vMat > 39.5) {
-    // Phase 6A Soft Organic Camper's Subcutaneous Adipose Hypodermis (~-95 HU):
-    // Rounded living golden-butter fat lobules (~5-7 mm) with delicate rose-amber retinacula cutis septa!
-    float macA = fbm3(vRestPos * 34.0 + vec3(1.7, 5.2, 2.8));
-    float midA = fbm3(vRestPos * 120.0 + vec3(3.3, 1.1, 6.4));
-    vec3 wAd = vec3(macA, fbm3(vRestPos * 34.0 + vec3(7.1, 2.3, 4.9)), midA);
-    float vAd = voronoiEdge3(vRestPos * 140.0 + wAd * 0.88);
-    float sept = 1.0 - smoothstep(0.01, 0.22, vAd);
-    float lob = smoothstep(0.04, 0.54, vAd);
-    baseCol = mix(vec3(0.84, 0.60, 0.16), vec3(0.99, 0.82, 0.34), lob * 0.56 + macA * 0.32 + midA * 0.12);
-    baseCol = mix(baseCol, vec3(0.84, 0.56, 0.38), sept * 0.24);
-    float eA = 0.0018;
+    // Phase 6A Living Subcutaneous Adipose Hypodermis (Camper's + Scarpa's Fascia, ~-95 HU):
+    // Multi-scale plump butter-cream / warm peach-gold fat lobules (~14 mm clusters + ~4.5 mm pearls)
+    // framed by rose-cream collagen retinacula cutis septa & soft velvety lipid SSS (ZERO vinyl glare!).
+    float macA = fbm3(vRestPos * 24.0 + vec3(1.7, 5.2, 2.8));
+    float midA = fbm3(vRestPos * 105.0 + vec3(3.3, 1.1, 6.4));
+    float finA = noise3(vRestPos * 340.0);
+    vec3 wAd = vec3(macA, fbm3(vRestPos * 28.0 + vec3(7.1, 2.3, 4.9)), midA) - 0.5;
+    float vMac = voronoiEdge3(vRestPos * 68.0 + wAd * 0.85);
+    float vPrl = voronoiEdge3(vRestPos * 190.0 + wAd * 0.95);
+    float septMac = 1.0 - smoothstep(0.015, 0.18, vMac);
+    float septPrl = 1.0 - smoothstep(0.015, 0.16, vPrl);
+    float sept = clamp(septMac * 0.68 + septPrl * 0.42, 0.0, 1.0);
+    float dome = smoothstep(0.04, 0.58, vPrl * 0.58 + vMac * 0.42);
+    vec3 creamGold = mix(vec3(0.75, 0.55, 0.26), vec3(0.95, 0.80, 0.46), dome * 0.54 + macA * 0.34 + midA * 0.12);
+    // Warm microvascular rose-peach undertone inside fibrous retinacula septa
+    float capA = smoothstep(0.66, 0.92, midA * 0.58 + finA * 0.42) * sept;
+    baseCol = mix(creamGold, vec3(0.84, 0.66, 0.52), sept * 0.30);
+    baseCol = mix(baseCol, vec3(0.74, 0.36, 0.32), capA * 0.24);
+    float pxA = length(fwidth(vRestPos));
+    float fadeA = 1.0 - smoothstep(0.0012, 0.0052, pxA);
+    float eA = 0.0016;
     vec3 gA = vec3(
-        smoothstep(0.04, 0.54, voronoiEdge3((vRestPos + vec3(eA, 0.0, 0.0)) * 140.0 + wAd * 0.88)) - lob,
-        smoothstep(0.04, 0.54, voronoiEdge3((vRestPos + vec3(0.0, eA, 0.0)) * 140.0 + wAd * 0.88)) - lob,
-        smoothstep(0.04, 0.54, voronoiEdge3((vRestPos + vec3(0.0, 0.0, eA)) * 140.0 + wAd * 0.88)) - lob);
-    n = normalize(n - gA * (0.12 * uRelief));
-    rough = mix(0.30, 0.16, lob); sss = 0.80; coat = 0.66; coatRough = 0.10; f0Scalar = 0.047;
-    epimysSheen = 0.22; epimysCol = vec3(1.00, 0.92, 0.68);
-    sssTint = vec3(1.00, 0.72, 0.20);
+        smoothstep(0.04, 0.58, voronoiEdge3((vRestPos + vec3(eA, 0.0, 0.0)) * 190.0 + wAd * 0.95)) - smoothstep(0.04, 0.58, vPrl),
+        smoothstep(0.04, 0.58, voronoiEdge3((vRestPos + vec3(0.0, eA, 0.0)) * 190.0 + wAd * 0.95)) - smoothstep(0.04, 0.58, vPrl),
+        smoothstep(0.04, 0.58, voronoiEdge3((vRestPos + vec3(0.0, 0.0, eA)) * 190.0 + wAd * 0.95)) - smoothstep(0.04, 0.58, vPrl));
+    n = normalize(n - gA * (0.095 * uRelief * fadeA));
+    rough = mix(0.48, 0.29, dome); sss = 0.84; coat = 0.22; coatRough = 0.26; f0Scalar = 0.040;
+    epimysSheen = 0.16; epimysCol = vec3(1.00, 0.93, 0.76);
+    sssTint = vec3(1.00, 0.62, 0.24);
   } else if (vMat > 35.5 && vMat < 39.5) {
     // Phase 3.3 SOTA Anisotropic Striated Skeletal Muscle, Dense Tendon & Deep Fascia (v65 Pass 2):
     // True baked 3D per-vertex anatomical fiber direction (vFiberDir -> fan/oblique/bipennate/concentric!)
@@ -1190,15 +1203,16 @@ void main() {
       vec2 gX = evalFiberField(vRestPos + vec3(0.017, 0.009, 0.013), tCross, bCross, 0.040, 2900.0, 0.18);
       float weave = 0.80 * gLong.x + 0.20 * gX.x;
       n = normalize(n + (bFib * gLong.y * 0.048 + bCross * gX.y * 0.016) * (uRelief * macroFade * grazFade));
-      vec3 pearl = mix(vec3(0.75, 0.71, 0.66), vec3(0.93, 0.90, 0.85), smoothstep(0.14, 0.88, weave));
-      float thinT = smoothstep(0.26, 0.86, 1.0 - macroN * 0.65) * 0.13;
-      baseCol = mix(pearl, vec3(0.56, 0.24, 0.22), thinT);
-      rough = mix(0.36, 0.22, weave);
-      anisoRoughT = mix(0.22, 0.14, weave);
-      anisoRoughB = mix(0.48, 0.34, weave);
-      sss = 0.58; coat = 0.26; coatRough = 0.22; f0Scalar = 0.048;
-      epimysSheen = 0.18; epimysCol = vec3(0.95, 0.93, 0.96);
-      sssTint = vec3(0.92, 0.68, 0.58);
+      vec3 pearl = mix(vec3(0.76, 0.73, 0.70), vec3(0.94, 0.92, 0.89), smoothstep(0.14, 0.88, weave));
+      // Semi-translucent opalescent investing fascia: warm underlying myoglobin subtly shows through thin zones!
+      float thinT = clamp(smoothstep(0.22, 0.84, 1.0 - macroN * 0.62) * 0.20 + (1.0 - bakedAo) * 0.26, 0.0, 0.38);
+      baseCol = mix(pearl, vec3(0.56, 0.24, 0.23), thinT);
+      rough = mix(0.34, 0.20, weave);
+      anisoRoughT = mix(0.20, 0.13, weave);
+      anisoRoughB = mix(0.46, 0.32, weave);
+      sss = 0.62; coat = 0.28; coatRough = 0.20; f0Scalar = 0.048;
+      epimysSheen = 0.24; epimysCol = vec3(0.95, 0.94, 0.98);
+      sssTint = vec3(0.92, 0.64, 0.56);
     } else if (vMat > 36.5 && vMat < 37.5) {
       // Dense Type-I Collagen Tendon (~72 HU): shimmering champagne-ivory braided collagen cords!
       vec2 gT0 = evalFiberField(vRestPos, tFib, bFib, 0.046, 2500.0, 0.15);
@@ -1550,15 +1564,17 @@ void main() {
 
   float isCostalCart = (vMat > 1.5 && vMat < 2.5) ? 1.0 : 0.0;
   float isMuscleMat  = (vMat > 35.5 && vMat < 39.5) ? 1.0 : 0.0;
+  float isAdiposeMat = ((vMat > 39.5 && vMat < 40.5) || (vMat > 183.5 && vMat < 184.5)) ? 1.0 : 0.0;
   float isTendonLike = (vMat > 36.5 && vMat < 38.5) ? 1.0 : clamp(vCartBlend, 0.0, 1.0);
   float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30
-                        : ((isMuscleMat > 0.5) ? mix(0.84, 0.68, isTendonLike)
-                        : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0))));
+                        : ((isAdiposeMat > 0.5) ? 0.80
+                        : ((isMuscleMat > 0.5) ? mix(0.84, 0.76, isTendonLike)
+                        : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0)))));
   vec3 boneAoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
-  // Living muscle intermuscular clefts saturate toward deep burgundy (subsurface multiple scattering, NEVER muddy brown!)
-  vec3 musAoTint  = mix(vec3(0.38, 0.06, 0.08), vec3(0.52, 0.46, 0.44), isTendonLike);
-  vec3 aoTint = mix(boneAoTint, musAoTint, isMuscleMat);
-  float aoCurve = (isMuscleMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
+  // Living muscle intermuscular clefts saturate toward deep burgundy; adipose creases toward warm honey-ochre!
+  vec3 musAoTint  = mix(vec3(0.38, 0.06, 0.08), vec3(0.48, 0.36, 0.36), isTendonLike);
+  vec3 aoTint = mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.48, 0.26, 0.11), isAdiposeMat);
+  float aoCurve = (isMuscleMat > 0.5 || isAdiposeMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
   vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), aoCurve);
   baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
 

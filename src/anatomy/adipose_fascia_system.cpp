@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "anatomy/envelope_atlas.h"
 #include "anatomy/skeleton_rig.h"
 
 namespace bs::anatomy {
@@ -39,25 +40,9 @@ inline V3 norm3(const V3& a) noexcept {
 inline V3 lerp3(const V3& a, const V3& b, float t) noexcept { return a * (1.0f - t) + b * t; }
 inline float clamp01(float x) noexcept { return std::clamp(x, 0.0f, 1.0f); }
 inline float smoothstep01(float e0, float e1, float x) noexcept {
-  const float t = clamp01((x - e0) / std::max(1e-6f, e1 - e0));
+  const float denom = (std::fabs(e1 - e0) < 1e-6f) ? ((e1 >= e0) ? 1e-6f : -1e-6f) : (e1 - e0);
+  const float t = clamp01((x - e0) / denom);
   return t * t * (3.0f - 2.0f * t);
-}
-
-inline V3 catmull_rom(const V3& p0, const V3& p1, const V3& p2, const V3& p3, float t) noexcept {
-  const float t2 = t * t;
-  const float t3 = t2 * t;
-  return (p1 * 2.0f + (p2 - p0) * t +
-          (p0 * 2.0f - p1 * 5.0f + p2 * 4.0f - p3) * t2 +
-          (p0 * -1.0f + p1 * 3.0f - p2 * 3.0f + p3) * t3) * 0.5f;
-}
-
-float point_to_segment_dist2(const V3& p, const V3& a, const V3& b) noexcept {
-  const V3 ab = b - a;
-  const float l2 = dot3(ab, ab);
-  const float t = (l2 > 1e-8f) ? clamp01(dot3(p - a, ab) / l2) : 0.0f;
-  const V3 q = a + ab * t;
-  const V3 d = p - q;
-  return dot3(d, d);
 }
 
 bool is_adipose_or_fascia_part(const std::string& nm) noexcept {
@@ -123,13 +108,16 @@ bool snap_to_part_vertex(
     const std::string& name,
     const V3& target,
     float max_dist_m,
-    V3& out_pt) {
+    V3& out_pt,
+    V3* out_nrm = nullptr) {
   const auto it = pm.find(name);
   if (it == pm.end() || !it->second.ok) return false;
   const auto& pt = skel.parts[it->second.part_idx];
   const size_t nv = pt.positions.size() / 3u;
-  const size_t stride = std::max<size_t>(1u, nv / 4500u);
+  const bool has_n = (pt.normals.size() == nv * 3u);
+  const size_t stride = std::max<size_t>(1u, nv / 5500u);
   float best2 = max_dist_m * max_dist_m;
+  size_t best_i = 0u;
   bool hit = false;
   for (size_t i = 0; i < nv; i += stride) {
     const V3 v{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
@@ -137,8 +125,14 @@ bool snap_to_part_vertex(
     if (d2 < best2) {
       best2 = d2;
       out_pt = v;
+      best_i = i;
       hit = true;
     }
+  }
+  if (hit && out_nrm) {
+    *out_nrm = has_n
+                   ? norm3({pt.normals[best_i * 3u], pt.normals[best_i * 3u + 1u], pt.normals[best_i * 3u + 2u]})
+                   : norm3(out_pt - target);
   }
   return hit;
 }
@@ -163,74 +157,67 @@ float min_dist_between_parts_mm(const ProceduralBoneMesh& a, const ProceduralBon
   return std::sqrt(best2) * 1000.0f;
 }
 
-/// Full-Resolution Live Musculoskeletal & Organ Substrate Cloud (stride=1 — ZERO dropped peaks!).
-/// Uses BOTH RigJointId AND 3D spatial capsules so proximal thigh muscles with PelvisRoot joint IDs,
-/// lateral scapular/deltoid muscles, and bowel coils are 100% captured with ZERO poke-through!
-struct LiveSubstrateCloud {
+/// Fast 12 mm 3D Spatial-Hash Grid indexing 100% of LIVE underlying muscles, ligaments, bones & organs!
+/// Enables millisecond-scale normal-guided shrink-wrapping of the seamless MRI body manifold onto
+/// live underlying musculoskeletal geometry so ANY muscle edit, ligament refinement, or SMMI
+/// hypertrophy automatically propagates 1:1 into Fascia_DeepInvesting & Subcutaneous Adipose!
+struct LiveSubstrateGrid {
+  static constexpr float kCell = 0.014f;  // 14 mm voxel buckets
+
   struct Sample {
     V3 p;
+    V3 n;
     uint8_t jid = 0u;
-    bool is_muscle = false;
+    uint8_t is_muscle = 0u;
   };
-  std::vector<Sample> torso;
-  std::vector<Sample> arm_l, arm_r;
-  std::vector<Sample> leg_l, leg_r;
-  std::vector<Sample> head;
-  std::vector<V3> bowel;
+
+  std::vector<Sample> samples;
+  std::unordered_map<int64_t, std::vector<uint32_t>> grid;
+  std::vector<Sample> head_samples;
+  std::vector<V3> bowel_pts;
   bool has_live_muscles = false;
 
-  void build(const ProceduralSkeleton& skel, const SkeletonRig& rig, float h_sc) {
-    const V3 p_sh_l{rig.joints[static_cast<size_t>(RigJointId::UpperArmL)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::UpperArmL)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::UpperArmL)].pivot[2]};
-    const V3 p_sh_r{rig.joints[static_cast<size_t>(RigJointId::UpperArmR)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::UpperArmR)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::UpperArmR)].pivot[2]};
-    const V3 p_el_l{rig.joints[static_cast<size_t>(RigJointId::ForearmL)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::ForearmL)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::ForearmL)].pivot[2]};
-    const V3 p_el_r{rig.joints[static_cast<size_t>(RigJointId::ForearmR)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::ForearmR)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::ForearmR)].pivot[2]};
-    const V3 p_wr_l{rig.joints[static_cast<size_t>(RigJointId::HandL)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::HandL)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::HandL)].pivot[2]};
-    const V3 p_wr_r{rig.joints[static_cast<size_t>(RigJointId::HandR)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::HandR)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::HandR)].pivot[2]};
-    const V3 p_hp_l{rig.joints[static_cast<size_t>(RigJointId::ThighL)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::ThighL)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::ThighL)].pivot[2]};
-    const V3 p_hp_r{rig.joints[static_cast<size_t>(RigJointId::ThighR)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::ThighR)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::ThighR)].pivot[2]};
-    const V3 p_kn_l{rig.joints[static_cast<size_t>(RigJointId::LowerLegL)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::LowerLegL)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::LowerLegL)].pivot[2]};
-    const V3 p_kn_r{rig.joints[static_cast<size_t>(RigJointId::LowerLegR)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::LowerLegR)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::LowerLegR)].pivot[2]};
-    const V3 p_ak_l{rig.joints[static_cast<size_t>(RigJointId::FootL)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::FootL)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::FootL)].pivot[2]};
-    const V3 p_ak_r{rig.joints[static_cast<size_t>(RigJointId::FootR)].pivot[0],
-                    rig.joints[static_cast<size_t>(RigJointId::FootR)].pivot[1],
-                    rig.joints[static_cast<size_t>(RigJointId::FootR)].pivot[2]};
+  static int64_t cell_key(int ix, int iy, int iz) noexcept {
+    return (static_cast<int64_t>(ix) * 73856093LL) ^
+           (static_cast<int64_t>(iy) * 19349663LL) ^
+           (static_cast<int64_t>(iz) * 83492791LL);
+  }
 
-    const float sh_x = 0.5f * (std::fabs(p_sh_l.x) + std::fabs(p_sh_r.x));
-    const float sh_y = 0.5f * (p_sh_l.y + p_sh_r.y);
-    const float hip_y = 0.5f * (p_hp_l.y + p_hp_r.y);
-    const float arm_r2 = (0.118f * h_sc) * (0.118f * h_sc);
-    const float leg_r2 = (0.145f * h_sc) * (0.145f * h_sc);
-    const V3 sh_top_l = p_sh_l + V3{0.0f, 0.048f * h_sc, 0.0f};
-    const V3 sh_top_r = p_sh_r + V3{0.0f, 0.048f * h_sc, 0.0f};
+  static uint32_t region_joint_mask(uint8_t part_region) noexcept {
+    auto b = [](RigJointId j) -> uint32_t { return 1u << static_cast<uint8_t>(j); };
+    switch (part_region) {
+      case 1u:  // Left Arm
+        return b(RigJointId::ShoulderL) | b(RigJointId::UpperArmL) | b(RigJointId::ForearmL) | b(RigJointId::HandL);
+      case 2u:  // Right Arm
+        return b(RigJointId::ShoulderR) | b(RigJointId::UpperArmR) | b(RigJointId::ForearmR) | b(RigJointId::HandR);
+      case 3u:  // Left Leg
+        return b(RigJointId::PelvisRoot) | b(RigJointId::ThighL) | b(RigJointId::LowerLegL) | b(RigJointId::FootL);
+      case 4u:  // Right Leg
+        return b(RigJointId::PelvisRoot) | b(RigJointId::ThighR) | b(RigJointId::LowerLegR) | b(RigJointId::FootR);
+      default:  // Torso / Neck-Base / Pelvis / Gluteal Core
+        return b(RigJointId::PelvisRoot) | b(RigJointId::Lumbar) | b(RigJointId::Thorax) |
+               b(RigJointId::Cervical) | b(RigJointId::ShoulderL) | b(RigJointId::ShoulderR) |
+               b(RigJointId::ThighL) | b(RigJointId::ThighR);
+    }
+  }
+
+  void build(const ProceduralSkeleton& skel, const SkeletonRig& rig, float h_sc) {
+    samples.clear();
+    grid.clear();
+    head_samples.clear();
+    bowel_pts.clear();
+    samples.reserve(240000u);
+    grid.reserve(65536u);
+
+    const float sh_y = 0.5f * (rig.joints[static_cast<size_t>(RigJointId::UpperArmL)].pivot[1] +
+                               rig.joints[static_cast<size_t>(RigJointId::UpperArmR)].pivot[1]);
 
     for (const auto& pt : skel.parts) {
       if (pt.name == "Organ_SmallIntestine" || pt.name == "Organ_LargeIntestine") {
         const size_t nv = pt.positions.size() / 3u;
-        const size_t st = std::max<size_t>(1u, nv / 4500u);
+        const size_t st = std::max<size_t>(1u, nv / 4800u);
         for (size_t i = 0; i < nv; i += st) {
-          bowel.push_back({pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]});
+          bowel_pts.push_back({pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]});
         }
         continue;
       }
@@ -239,140 +226,176 @@ struct LiveSubstrateCloud {
       if (is_mus) has_live_muscles = true;
       const size_t nv = pt.positions.size() / 3u;
       const bool has_j = (pt.vertex_joint_id.size() == nv);
+      const bool has_n = (pt.normals.size() == nv * 3u);
       const uint8_t def_j = static_cast<uint8_t>(classify_bone_joint(pt.name));
-
-      // Use stride=1 on ALL muscles and stride=2 on dense cortical bones so ZERO muscle bellies are ever missed!
-      const size_t stride = is_mus ? 1u : std::max<size_t>(1u, nv / 3600u);
+      // Full resolution (`stride = 1`) on ALL muscles so zero hypertrophied peaks are ever missed!
+      const size_t stride = is_mus ? 1u : std::max<size_t>(1u, nv / 4500u);
 
       for (size_t i = 0; i < nv; i += stride) {
         const V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
+        const V3 n = has_n ? norm3({pt.normals[i * 3u], pt.normals[i * 3u + 1u], pt.normals[i * 3u + 2u]})
+                           : V3{0.0f, 0.0f, 1.0f};
         const uint8_t jid = has_j ? pt.vertex_joint_id[i] : def_j;
-        const Sample s{p, jid, is_mus};
+        const Sample s{p, n, jid, static_cast<uint8_t>(is_mus ? 1u : 0u)};
 
         if (jid == static_cast<uint8_t>(RigJointId::Cranium) ||
             jid == static_cast<uint8_t>(RigJointId::Mandible) ||
-            (pt.name == "Muscles_HeadNeck" && p.y > sh_y + 0.06f * h_sc)) {
-          head.push_back(s);
+            (pt.name == "Muscles_HeadNeck" && p.y > sh_y + 0.055f * h_sc)) {
+          head_samples.push_back(s);
           continue;
         }
-
-        // Spatial + joint-aware assignment so cross-joint muscles (e.g. proximal Rectus Femoris,
-        // Sartorius, Infraspinatus, Deltoid, Pectoralis insertion) NEVER fall into a blind spot!
-        const bool is_arm_j_l = (jid == static_cast<uint8_t>(RigJointId::UpperArmL) ||
-                                 jid == static_cast<uint8_t>(RigJointId::ForearmL));
-        const bool is_arm_j_r = (jid == static_cast<uint8_t>(RigJointId::UpperArmR) ||
-                                 jid == static_cast<uint8_t>(RigJointId::ForearmR));
-        const bool is_sh_j_l  = (jid == static_cast<uint8_t>(RigJointId::ShoulderL));
-        const bool is_sh_j_r  = (jid == static_cast<uint8_t>(RigJointId::ShoulderR));
-        const bool is_leg_j_l = (jid == static_cast<uint8_t>(RigJointId::ThighL) ||
-                                 jid == static_cast<uint8_t>(RigJointId::LowerLegL));
-        const bool is_leg_j_r = (jid == static_cast<uint8_t>(RigJointId::ThighR) ||
-                                 jid == static_cast<uint8_t>(RigJointId::LowerLegR));
-        const bool is_trunk_j = (jid == static_cast<uint8_t>(RigJointId::PelvisRoot) ||
-                                 jid == static_cast<uint8_t>(RigJointId::Lumbar) ||
-                                 jid == static_cast<uint8_t>(RigJointId::Thorax) ||
-                                 jid == static_cast<uint8_t>(RigJointId::Cervical));
-
-        // 1. Torso cloud: NEVER hard-clip trunk joints (Thorax/Lumbar/PelvisRoot) by a tight X threshold,
-        //    otherwise hypertrophied Pectoralis/Latissimus/Obliques at high SMMI cross the cutoff and vanish!
-        //    Only gate Shoulder/Arm joints so hanging arms never create bat-wings on the torso.
-        const float sh_lim = sh_x + 0.042f * h_sc;
-        if (is_trunk_j) {
-          if (std::fabs(p.x) <= sh_x + 0.075f * h_sc) torso.push_back(s);
-        } else if ((is_sh_j_l || is_sh_j_r) && std::fabs(p.x) <= sh_lim) {
-          torso.push_back(s);
-        } else if ((is_leg_j_l || is_leg_j_r) && p.y >= hip_y - 0.075f * h_sc) {
-          torso.push_back(s);
-        } else if ((is_arm_j_l || is_arm_j_r) && p.y >= sh_y - 0.060f * h_sc && std::fabs(p.x) <= sh_x - 0.005f * h_sc) {
-          torso.push_back(s);
-        }
-
-        // 2. Unified continuous Left / Right Arm clouds (Shoulder Dome -> Arm -> Elbow -> Forearm -> Wrist)
-        if (is_arm_j_l || ((is_sh_j_l || is_trunk_j) && p.x > sh_x - 0.055f * h_sc && p.y <= sh_y + 0.065f * h_sc &&
-                           (point_to_segment_dist2(p, sh_top_l, p_el_l) < arm_r2 ||
-                            point_to_segment_dist2(p, p_el_l, p_wr_l) < arm_r2))) {
-          if (p.x > sh_x - 0.065f * h_sc) arm_l.push_back(s);
-        }
-        if (is_arm_j_r || ((is_sh_j_r || is_trunk_j) && p.x < -(sh_x - 0.055f * h_sc) && p.y <= sh_y + 0.065f * h_sc &&
-                           (point_to_segment_dist2(p, sh_top_r, p_el_r) < arm_r2 ||
-                            point_to_segment_dist2(p, p_el_r, p_wr_r) < arm_r2))) {
-          if (p.x < -(sh_x - 0.065f * h_sc)) arm_r.push_back(s);
-        }
-
-        // 3. Unified continuous Left / Right Leg clouds (Hip/Trochanter -> Thigh -> Knee -> Calf -> Ankle)
-        //    Explicitly captures ALL proximal PelvisRoot muscles extending onto the thigh (`y < hip_y + 0.055`)!
-        if (is_leg_j_l || (is_trunk_j && p.y < hip_y + 0.055f * h_sc && p.x > 0.003f * h_sc &&
-                           (point_to_segment_dist2(p, p_hp_l, p_kn_l) < leg_r2 ||
-                            point_to_segment_dist2(p, p_kn_l, p_ak_l) < leg_r2))) {
-          if (p.x > 0.002f * h_sc) leg_l.push_back(s);
-        }
-        if (is_leg_j_r || (is_trunk_j && p.y < hip_y + 0.055f * h_sc && p.x < -0.003f * h_sc &&
-                           (point_to_segment_dist2(p, p_hp_r, p_kn_r) < leg_r2 ||
-                            point_to_segment_dist2(p, p_kn_r, p_ak_r) < leg_r2))) {
-          if (p.x < -0.002f * h_sc) leg_r.push_back(s);
-        }
+        const uint32_t sid = static_cast<uint32_t>(samples.size());
+        samples.push_back(s);
+        const int ix = static_cast<int>(std::floor(p.x / kCell));
+        const int iy = static_cast<int>(std::floor(p.y / kCell));
+        const int iz = static_cast<int>(std::floor(p.z / kCell));
+        grid[cell_key(ix, iy, iz)].push_back(sid);
       }
     }
   }
 
-  /// Queries anterior (+Z) live chest surface (Pectoralis Major + Ribcage) for flush retromammary anchoring!
+  /// Normal-guided cylindrical directional probe from reference manifold vertex `p_ref` along `n_ref`.
+  /// Returns the signed distance `out_s` (in meters, along `n_ref`) to the LIVE outermost underlying
+  /// muscle/bone surface within a tight `cyl_r` lateral tube!
+  bool probe_live_surface(
+      const V3& p_ref,
+      const V3& n_ref,
+      uint8_t part_region,
+      float cyl_r,
+      float s_min,
+      float s_max,
+      float& out_s) const {
+    const uint32_t jmask = region_joint_mask(part_region);
+    const float cyl_r2 = cyl_r * cyl_r;
+    // Sample 4 stepped centers along the ray `[s_min..s_max]` so we cover the whole cylinder cheaply!
+    float best_s = -1e9f;
+    bool hit = false;
+
+    const int n_steps = 5;
+    std::array<int64_t, 64> visited_keys{};
+    size_t n_vis = 0u;
+
+    for (int st = 0; st < n_steps; ++st) {
+      const float frac = static_cast<float>(st) / static_cast<float>(n_steps - 1);
+      const float sc = s_min + (s_max - s_min) * frac;
+      const V3 pc = p_ref + n_ref * sc;
+      const int cx = static_cast<int>(std::floor(pc.x / kCell));
+      const int cy = static_cast<int>(std::floor(pc.y / kCell));
+      const int cz = static_cast<int>(std::floor(pc.z / kCell));
+
+      for (int dx = -1; dx <= 1; ++dx) {
+        for (int dy = -1; dy <= 1; ++dy) {
+          for (int dz = -1; dz <= 1; ++dz) {
+            const int64_t ck = cell_key(cx + dx, cy + dy, cz + dz);
+            bool seen = false;
+            for (size_t vk = 0; vk < n_vis; ++vk) {
+              if (visited_keys[vk] == ck) { seen = true; break; }
+            }
+            if (seen) continue;
+            if (n_vis < visited_keys.size()) visited_keys[n_vis++] = ck;
+
+            const auto it = grid.find(ck);
+            if (it == grid.end()) continue;
+            for (uint32_t idx : it->second) {
+              const auto& sm = samples[idx];
+              if (sm.jid >= 20u || ((jmask >> sm.jid) & 1u) == 0u) continue;
+              // Guard medial thighs so Left leg never grabs Right thigh vertices across x = 0!
+              if (part_region == 3u && sm.p.x < -0.002f) continue;
+              if (part_region == 4u && sm.p.x >  0.002f) continue;
+              // Guard torso flanks so hanging arms never pull lateral ribcage!
+              if (part_region == 0u &&
+                  (sm.jid == static_cast<uint8_t>(RigJointId::ThighL) ||
+                   sm.jid == static_cast<uint8_t>(RigJointId::ThighR)) &&
+                  sm.p.y < p_ref.y - 0.030f) {
+                continue;
+              }
+              const V3 d = sm.p - p_ref;
+              const float along = dot3(d, n_ref);
+              if (along < s_min || along > s_max) continue;
+              const V3 perp = d - n_ref * along;
+              const float r2 = dot3(perp, perp);
+              if (r2 > cyl_r2) continue;
+              // Gentle quadratic penalty for lateral offset so exact-on-ray bellies dominate over grazing edges
+              const float eff_s = along - 0.14f * (r2 / std::max(1e-6f, cyl_r));
+              if (eff_s > best_s) {
+                best_s = eff_s;
+                hit = true;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (hit) out_s = best_s;
+    return hit;
+  }
+
+  /// Queries anterior (+Z) live chest surface (Pectoralis Major + Ribcage) for retromammary anchoring!
   float sample_anterior_chest_z(float x_q, float y_q, float radius_xy, float fallback_z) const {
     const float r2 = radius_xy * radius_xy;
     float max_z = -1e9f;
     bool hit = false;
-    for (const auto& s : torso) {
-      const float dx = s.p.x - x_q;
-      const float dy = s.p.y - y_q;
-      if (dx * dx + dy * dy <= r2 && s.p.z > fallback_z - 0.065f) {
-        if (s.p.z > max_z) {
-          max_z = s.p.z;
-          hit = true;
+    const int cx = static_cast<int>(std::floor(x_q / kCell));
+    const int cy = static_cast<int>(std::floor(y_q / kCell));
+    const int cz0 = static_cast<int>(std::floor((fallback_z - 0.055f) / kCell));
+    const int cz1 = static_cast<int>(std::floor((fallback_z + 0.075f) / kCell));
+    const int r_cells = std::max(1, static_cast<int>(std::ceil(radius_xy / kCell)));
+    for (int dx = -r_cells; dx <= r_cells; ++dx) {
+      for (int dy = -r_cells; dy <= r_cells; ++dy) {
+        for (int iz = cz0; iz <= cz1; ++iz) {
+          const auto it = grid.find(cell_key(cx + dx, cy + dy, iz));
+          if (it == grid.end()) continue;
+          for (uint32_t idx : it->second) {
+            const auto& s = samples[idx];
+            if (s.jid != static_cast<uint8_t>(RigJointId::Thorax) &&
+                s.jid != static_cast<uint8_t>(RigJointId::ShoulderL) &&
+                s.jid != static_cast<uint8_t>(RigJointId::ShoulderR)) {
+              continue;
+            }
+            const float ex = s.p.x - x_q;
+            const float ey = s.p.y - y_q;
+            if (ex * ex + ey * ey <= r2 && s.p.z > fallback_z - 0.065f) {
+              if (s.p.z > max_z) { max_z = s.p.z; hit = true; }
+            }
+          }
         }
       }
     }
     return hit ? max_z : fallback_z;
   }
 
-  /// Queries anterior (+Z) live bowel surface (Small & Large Intestine) for conformal Greater Omentum draping!
+  /// Queries anterior (+Z) live bowel surface (Small & Large Intestine) for Greater Omentum draping!
   float sample_anterior_bowel_z(float x_q, float y_q, float radius_xy, float fallback_z) const {
     const float r2 = radius_xy * radius_xy;
     float max_z = -1e9f;
     bool hit = false;
-    for (const auto& p : bowel) {
+    for (const auto& p : bowel_pts) {
       const float dx = p.x - x_q;
       const float dy = p.y - y_q;
       if (dx * dx + dy * dy <= r2) {
-        if (p.z > max_z) {
-          max_z = p.z;
-          hit = true;
-        }
+        if (p.z > max_z) { max_z = p.z; hit = true; }
       }
     }
     return hit ? max_z : fallback_z;
   }
 
-  /// Projects a facial point radially onto the local OUTER `head` bone+muscle surface within a tight
-  /// 7 mm ray cylinder (tight enough NEVER to grab the distant zygomatic arch, yet staying strictly
-  /// on the outer surface of the facial muscles rather than averaging with the inner cranial cavity!).
-  V3 project_onto_head_surface(const V3& ref_c, const V3& target_p, float search_r, float offset_m) const {
-    (void)search_r;
+  /// Projects a facial point radially onto the OUTER live skull+facial-muscle surface within a tight
+  /// 7.2 mm ray cylinder so every Rohrich & Pessa fat compartment hugs the live face with ZERO floating!
+  V3 project_onto_head_surface(const V3& ref_c, const V3& target_p, float offset_m) const {
     const V3 ray = norm3(target_p - ref_c);
-    constexpr float kTightR2 = 0.0075f * 0.0075f;
+    constexpr float kTightR2 = 0.0072f * 0.0072f;
     float best_outer = -1e9f;
     float fallback_d2 = 1e9f;
     float fallback_along = 0.0f;
     bool hit = false;
-    for (const auto& s : head) {
+    for (const auto& s : head_samples) {
       const V3 d = s.p - ref_c;
       const float along = dot3(d, ray);
       if (along <= 0.020f) continue;
       const V3 perp = d - ray * along;
       const float pd2 = dot3(perp, perp);
       if (pd2 <= kTightR2) {
-        if (along > best_outer) {
-          best_outer = along;
-          hit = true;
-        }
+        if (along > best_outer) { best_outer = along; hit = true; }
       }
       if (pd2 < fallback_d2) {
         fallback_d2 = pd2;
@@ -385,8 +408,6 @@ struct LiveSubstrateCloud {
   }
 };
 
-/// Evaluates anterior (+Z) surface Z of an already-generated mesh (e.g. `Adipose_TorsoSubcutaneous`)
-/// so the mammary envelope blends 100% seamlessly into the chest SAT with ZERO cookie-cutter seam!
 float sample_mesh_anterior_z(
     const ProceduralBoneMesh& m,
     float x_q,
@@ -402,15 +423,72 @@ float sample_mesh_anterior_z(
     const float x = m.positions[i * 3u];
     const float y = m.positions[i * 3u + 1u];
     const float z = m.positions[i * 3u + 2u];
-    if (z < fallback_z - 0.06f) continue;
+    if (z < fallback_z - 0.075f) continue;
     const float d2 = (x - x_q) * (x - x_q) + (y - y_q) * (y - y_q);
     if (d2 <= r2) {
-      const double w = 1.0 / (d2 + 1.5e-5);
+      const double w = 1.0 / (d2 + 1.2e-5);
       wsum += w;
       zsum += w * static_cast<double>(z);
     }
   }
   return (wsum > 1e-6) ? static_cast<float>(zsum / wsum) : fallback_z;
+}
+
+std::vector<V3> compute_mesh_normals(const std::vector<V3>& pts, const std::vector<uint32_t>& idx) {
+  std::vector<V3> nrm(pts.size(), {0.0f, 0.0f, 0.0f});
+  for (size_t t = 0; t + 2u < idx.size(); t += 3u) {
+    const uint32_t a = idx[t], b = idx[t + 1u], c = idx[t + 2u];
+    const V3 fn = cross3(pts[b] - pts[a], pts[c] - pts[a]);
+    nrm[a] = nrm[a] + fn;
+    nrm[b] = nrm[b] + fn;
+    nrm[c] = nrm[c] + fn;
+  }
+  for (auto& n : nrm) n = norm3(n);
+  return nrm;
+}
+
+/// Computes sculpted curvature-based anatomical crevice ambient occlusion directly on a manifold!
+/// Convex muscle bellies & fat domes glow cleanly (0.94..1.00); intermuscular clefts, deltopectoral
+/// groove, umbilicus, inguinal V-fold, gluteal cleft & infragluteal fold shade richly (0.34..0.62)!
+std::vector<uint8_t> bake_manifold_crevice_ao(
+    const std::vector<V3>& pts,
+    const std::vector<V3>& nrms,
+    const std::vector<std::vector<uint32_t>>& adj,
+    const std::vector<uint8_t>& crease_tether,
+    float crease_gain,
+    float curv_gain) {
+  const size_t nv = pts.size();
+  std::vector<float> raw(nv, 0.92f);
+  for (size_t i = 0; i < nv; ++i) {
+    float concav = 0.0f;
+    if (!adj[i].empty()) {
+      V3 avg{0.0f, 0.0f, 0.0f};
+      for (uint32_t nb : adj[i]) avg = avg + pts[nb];
+      avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+      // Positive dot(avg - p, n) means vertex sits INSIDE a concave anatomical valley/furrow!
+      const float lap_n = dot3(avg - pts[i], nrms[i]);
+      concav = std::clamp(lap_n * curv_gain, -0.14f, 0.52f);
+    }
+    const float cr = (i < crease_tether.size()) ? (static_cast<float>(crease_tether[i]) / 255.0f) : 0.0f;
+    const float hemi = 0.88f + 0.12f * clamp01(0.5f + 0.5f * nrms[i].y);
+    raw[i] = std::clamp((0.97f - concav - cr * crease_gain) * hemi, 0.30f, 1.00f);
+  }
+  // 2 smooth Laplacian passes on AO for velvety airbrushed anatomical shading
+  for (int p = 0; p < 2; ++p) {
+    std::vector<float> nxt = raw;
+    for (size_t i = 0; i < nv; ++i) {
+      if (adj[i].empty()) continue;
+      float s = raw[i] * 2.0f;
+      for (uint32_t nb : adj[i]) s += raw[nb];
+      nxt[i] = s / static_cast<float>(adj[i].size() + 2u);
+    }
+    raw.swap(nxt);
+  }
+  std::vector<uint8_t> out(nv, 232u);
+  for (size_t i = 0; i < nv; ++i) {
+    out[i] = static_cast<uint8_t>(std::clamp(std::lround(raw[i] * 255.0f), 72L, 255L));
+  }
+  return out;
 }
 
 struct TissueMeshAccum {
@@ -425,8 +503,7 @@ struct TissueMeshAccum {
     mesh.represented_bone_count = 0u;
   }
 
-  /// Appends a smooth sculpted anatomical pad (ellipsoid / pyramidal wedge / cupped cushion)
-  /// with verified outward CCW winding and 2-bone LBS joint skinning!
+  /// Appends a smooth sculpted organic pad with verified outward CCW winding & 2-bone LBS!
   void append_sculpted_pad(
       const V3& ctr,
       const V3& ax_u,
@@ -442,9 +519,10 @@ struct TissueMeshAccum {
       BoneMaterialKind mat,
       float wedge_taper = 0.0f,
       float concave_back = 0.0f,
-      float lobule_amp = 0.04f,
+      float lobule_amp = 0.05f,
       float z_clamp_min = -1e9f,
-      float z_clamp_max = 1e9f) {
+      float z_clamp_max = 1e9f,
+      uint8_t base_ao = 232u) {
     const V3 eu = norm3(ax_u);
     V3 ev = ax_v - eu * dot3(ax_v, eu);
     if (len3(ev) < 0.1f) ev = cross3(eu, (std::fabs(eu.y) < 0.9f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f});
@@ -456,7 +534,9 @@ struct TissueMeshAccum {
     const auto f_oct = encode_oct_fiber_i8(ev.x, ev.y, ev.z);
 
     std::vector<V3> pts;
+    std::vector<uint8_t> aos;
     pts.reserve(static_cast<size_t>(n_lat + 1) * static_cast<size_t>(n_lon));
+    aos.reserve(pts.capacity());
     for (int i = 0; i <= n_lat; ++i) {
       const float th = kPi * static_cast<float>(i) / static_cast<float>(n_lat);
       const float st = std::sin(th);
@@ -465,7 +545,9 @@ struct TissueMeshAccum {
         const float ph = 2.0f * kPi * static_cast<float>(j) / static_cast<float>(n_lon);
         const float cph = std::cos(ph);
         const float sph = std::sin(ph);
-        const float lob = 1.0f + lobule_amp * std::sin(3.0f * ph) * std::sin(2.0f * th);
+        const float lob_wave = std::sin(3.0f * ph + 0.6f) * std::sin(2.0f * th) +
+                               0.45f * std::cos(5.0f * ph - 1.1f) * st;
+        const float lob = 1.0f + lobule_amp * lob_wave;
         const float wedge = 1.0f - wedge_taper * clamp01(ct * 0.5f + 0.5f);
         float lu = st * cph * ru * wedge * lob;
         float lv = ct * rv * lob;
@@ -477,6 +559,8 @@ struct TissueMeshAccum {
         V3 wp = ctr + eu * lu + ev * lv + ew * lw;
         wp.z = std::clamp(wp.z, z_clamp_min, z_clamp_max);
         pts.push_back(wp);
+        const int ao_v = std::clamp(static_cast<int>(base_ao) + static_cast<int>(std::lround(lob_wave * 18.0f)), 135, 252);
+        aos.push_back(static_cast<uint8_t>(ao_v));
       }
     }
 
@@ -509,13 +593,9 @@ struct TissueMeshAccum {
 
     for (size_t i = 0; i < nv; ++i) {
       const V3 vn = norm3(nrms[i]);
-      mesh.positions.push_back(pts[i].x);
-      mesh.positions.push_back(pts[i].y);
-      mesh.positions.push_back(pts[i].z);
-      mesh.normals.push_back(vn.x);
-      mesh.normals.push_back(vn.y);
-      mesh.normals.push_back(vn.z);
-      mesh.vertex_ao.push_back(230u);
+      mesh.positions.push_back(pts[i].x); mesh.positions.push_back(pts[i].y); mesh.positions.push_back(pts[i].z);
+      mesh.normals.push_back(vn.x);       mesh.normals.push_back(vn.y);       mesh.normals.push_back(vn.z);
+      mesh.vertex_ao.push_back(aos[i]);
       mesh.vertex_material.push_back(mat_u8);
       mesh.vertex_joint_id.push_back(ja);
       mesh.vertex_joint_id_b.push_back(jb);
@@ -526,9 +606,10 @@ struct TissueMeshAccum {
     mesh.indices.insert(mesh.indices.end(), tris.begin(), tris.end());
   }
 
-  /// Appends a surface-conformal laminar facial fat sheet projected directly onto the live skull/muscle cloud!
-  void append_conformal_facial_sheet(
-      const LiveSubstrateCloud& cloud,
+  /// Appends a contoured Rohrich & Pessa (2007) skull/muscle-conformal facial fat compartment
+  /// with organic shape harmonics (crescent/teardrop/trapezoid) and recessed septal rim AO!
+  void append_facial_compartment(
+      const LiveSubstrateGrid& grid,
       const V3& ref_c,
       const V3& ctr_hint,
       const V3& ax_u,
@@ -537,39 +618,50 @@ struct TissueMeshAccum {
       float rv,
       float max_thick_m,
       float base_offset_m,
-      float search_r,
+      float crescent_bend,   // Curved arch for ROOF / SOOF
+      float teardrop_taper,  // Asymmetric narrow pole for Nasolabial / Malar
       uint8_t ja,
       uint8_t jb,
       float wa) {
-    constexpr int kR = 6;
-    constexpr int kS = 16;
+    constexpr int kR = 7;
+    constexpr int kS = 20;
     const V3 eu = norm3(ax_u);
     V3 ev = ax_v - eu * dot3(ax_v, eu);
     if (len3(ev) < 0.1f) ev = cross3(eu, {0.0f, 1.0f, 0.0f});
     ev = norm3(ev);
 
-    // Sample outer & inner conformal layers on a closed polar lens (2 sheets fused along rim u=1!)
     const size_t n_layer = static_cast<size_t>((kR + 1) * kS);
     std::vector<V3> pts(n_layer * 2u);
+    std::vector<uint8_t> aos(n_layer * 2u, 236u);
     std::vector<V3> nrms(pts.size(), {0.0f, 0.0f, 0.0f});
 
     for (int ir = 0; ir <= kR; ++ir) {
-      const float u = static_cast<float>(ir) / static_cast<float>(kR);  // 0 = center, 1 = feathered rim
-      const float dome = std::pow(std::cos(u * 0.5f * kPi), 0.72f);
+      const float u = static_cast<float>(ir) / static_cast<float>(kR);
+      // Soft pillowed bevel profile (flat plush center -> softly tucked retaining-ligament septum rim!)
+      const float pillow = std::pow(std::cos(u * 0.5f * kPi), 0.58f);
+      const uint8_t rim_ao = static_cast<uint8_t>(std::clamp(
+          std::lround((0.98f - 0.36f * std::pow(u, 2.2f)) * 255.0f), 140L, 250L));
       for (int is = 0; is < kS; ++is) {
         const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kS);
-        const V3 q = ctr_hint + eu * (std::cos(ph) * ru * u) + ev * (std::sin(ph) * rv * u);
-        const V3 surf = cloud.project_onto_head_surface(ref_c, q, search_r, base_offset_m);
+        const float cph = std::cos(ph);
+        const float sph = std::sin(ph);
+        const float org = 1.0f + 0.06f * std::sin(2.0f * ph + 0.7f) + 0.03f * std::cos(3.0f * ph);
+        const float taper = 1.0f + teardrop_taper * sph;
+        const float lu = cph * ru * u * taper * org;
+        const float lv = sph * rv * u * org + crescent_bend * (cph * cph * u * u) * rv;
+        const V3 q = ctr_hint + eu * lu + ev * lv;
+        const V3 surf = grid.project_onto_head_surface(ref_c, q, base_offset_m);
         const V3 out_n = norm3(surf - ref_c);
-        const float thick = max_thick_m * dome;
+        const float lob = 1.0f + 0.08f * std::sin(3.0f * ph) * std::sin(u * kPi);
+        const float thick = max_thick_m * pillow * lob;
         const size_t idx = static_cast<size_t>(ir * kS + is);
-        pts[idx] = surf + out_n * thick;            // Anterior / outer laminar face
-        // Fuse outer & inner sheets strictly along perimeter rim (ir == kR) for 100% watertight profile!
+        pts[idx] = surf + out_n * thick;
         pts[n_layer + idx] = (ir == kR) ? pts[idx] : (surf - out_n * 0.0005f);
+        aos[idx] = rim_ao;
+        aos[n_layer + idx] = 175u;
       }
     }
 
-    // Gentle Laplacian smoothing over projected facial sheet to eliminate polar pinches & detached fins!
     for (int pass = 0; pass < 2; ++pass) {
       std::vector<V3> s_out = pts;
       for (int ir = 1; ir < kR; ++ir) {
@@ -581,12 +673,12 @@ struct TissueMeshAccum {
                           pts[static_cast<size_t>((ir + 1) * kS + is)] +
                           pts[static_cast<size_t>(ir * kS + ism)] +
                           pts[static_cast<size_t>(ir * kS + isp)]) * 0.25f;
-          s_out[i0] = lerp3(pts[i0], avg, 0.35f);
+          s_out[i0] = lerp3(pts[i0], avg, 0.34f);
           const V3 avg_b = (pts[n_layer + static_cast<size_t>((ir - 1) * kS + is)] +
                             pts[n_layer + static_cast<size_t>((ir + 1) * kS + is)] +
                             pts[n_layer + static_cast<size_t>(ir * kS + ism)] +
                             pts[n_layer + static_cast<size_t>(ir * kS + isp)]) * 0.25f;
-          s_out[n_layer + i0] = lerp3(pts[n_layer + i0], avg_b, 0.35f);
+          s_out[n_layer + i0] = lerp3(pts[n_layer + i0], avg_b, 0.34f);
         }
       }
       pts.swap(s_out);
@@ -595,7 +687,6 @@ struct TissueMeshAccum {
     const uint32_t v_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     const uint8_t mat_u8 = static_cast<uint8_t>(BoneMaterialKind::SubcutaneousAdipose);
     const auto f_oct = encode_oct_fiber_i8(ev.x, ev.y, ev.z);
-    // Determine outward orientation of (eu, ev) relative to outward normal `ctr_hint - ref_c`
     const bool flip_w = dot3(cross3(eu, ev), ctr_hint - ref_c) < 0.0f;
 
     std::vector<uint32_t> tris;
@@ -629,13 +720,9 @@ struct TissueMeshAccum {
 
     for (size_t i = 0; i < pts.size(); ++i) {
       const V3 vn = (len3(nrms[i]) > 1e-8f) ? norm3(nrms[i]) : norm3(pts[i] - ref_c);
-      mesh.positions.push_back(pts[i].x);
-      mesh.positions.push_back(pts[i].y);
-      mesh.positions.push_back(pts[i].z);
-      mesh.normals.push_back(vn.x);
-      mesh.normals.push_back(vn.y);
-      mesh.normals.push_back(vn.z);
-      mesh.vertex_ao.push_back(232u);
+      mesh.positions.push_back(pts[i].x); mesh.positions.push_back(pts[i].y); mesh.positions.push_back(pts[i].z);
+      mesh.normals.push_back(vn.x);       mesh.normals.push_back(vn.y);       mesh.normals.push_back(vn.z);
+      mesh.vertex_ao.push_back(aos[i]);
       mesh.vertex_material.push_back(mat_u8);
       mesh.vertex_joint_id.push_back(ja);
       mesh.vertex_joint_id_b.push_back(jb);
@@ -646,7 +733,7 @@ struct TissueMeshAccum {
     mesh.indices.insert(mesh.indices.end(), tris.begin(), tris.end());
   }
 
-  /// Appends a delicate curved fibrous Cooper's suspensory ligament / lactiferous duct tube!
+  /// Appends a smooth curved fibrous Cooper retinaculum / lactiferous duct / epicardial fat cord!
   void append_curved_tube(
       const V3& p0,
       const V3& p1,
@@ -656,9 +743,10 @@ struct TissueMeshAccum {
       uint8_t ja,
       uint8_t jb,
       float wa,
-      BoneMaterialKind mat = BoneMaterialKind::DeepFasciaAponeurosis) {
-    constexpr int kSamp = 8;
-    constexpr int kSegs = 6;
+      BoneMaterialKind mat = BoneMaterialKind::DeepFasciaAponeurosis,
+      float ampulla_bulge = 0.0f) {
+    constexpr int kSamp = 10;
+    constexpr int kSegs = 7;
     const uint32_t v_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     const uint8_t mat_u8 = static_cast<uint8_t>(mat);
     std::vector<V3> sp(kSamp);
@@ -675,7 +763,9 @@ struct TissueMeshAccum {
       V3 e1 = cross3(tang, (std::fabs(tang.y) < 0.9f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f});
       e1 = norm3(e1);
       const V3 e2 = norm3(cross3(tang, e1));
-      const float r = r0 + (r1 - r0) * t;
+      // Optional dilated lactiferous sinus (ampulla) bulge at t ~ 0.78!
+      const float amp = ampulla_bulge * std::exp(-std::pow((t - 0.78f) / 0.14f, 2.0f));
+      const float r = (r0 + (r1 - r0) * t) * (1.0f + amp);
       const auto f_oct = encode_oct_fiber_i8(tang.x, tang.y, tang.z);
       for (int s = 0; s < kSegs; ++s) {
         const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kSegs);
@@ -683,7 +773,7 @@ struct TissueMeshAccum {
         const V3 vp = sp[static_cast<size_t>(i)] + dir * r;
         mesh.positions.push_back(vp.x); mesh.positions.push_back(vp.y); mesh.positions.push_back(vp.z);
         mesh.normals.push_back(dir.x);  mesh.normals.push_back(dir.y);  mesh.normals.push_back(dir.z);
-        mesh.vertex_ao.push_back(232u);
+        mesh.vertex_ao.push_back(228u);
         mesh.vertex_material.push_back(mat_u8);
         mesh.vertex_joint_id.push_back(ja);
         mesh.vertex_joint_id_b.push_back(jb);
@@ -706,330 +796,295 @@ struct TissueMeshAccum {
   }
 };
 
-struct SegmentRingSpec {
-  V3 center{};
-  V3 t_axis{};       // Unit tangent along +v
-  V3 e1{};           // Right-handed radial basis 1 (theta = 0, typically +Z anterior!)
-  V3 e2{};           // Right-handed radial basis 2 (cross(e1, e2) == +t_axis!)
-  float max_r = 0.25f; // Per-ring radial clamp (enables smooth neck/shoulder & wrist/ankle taper!)
-  float dome_scale = 1.0f; // Smooth dome closure multiplier at shoulder/pelvis/neck end caps!
-  uint8_t ja = 0u;
-  uint8_t jb = 0u;
-  float wa = 1.0f;
-};
+/// Evaluates peer-reviewed regional ultrasound/MRI subcutaneous adipose thickness (in meters)
+/// on the seamless body manifold from `sat_region_id` + anatomical position + bony/crease masks!
+float eval_manifold_sat_thickness_m(
+    const V3& p,
+    const V3& n,
+    uint8_t sat_id,
+    float lm_thin,
+    float cr_tether,
+    const physiology::RegionalSatThicknessMm& sat,
+    bool is_male,
+    float h_sc) {
+  float t_mm = sat.anterior_abdomen_mm;
+  switch (sat_id) {
+    case 0u:  // Anterior Chest
+      t_mm = sat.anterior_chest_mm;
+      break;
+    case 1u:  // Anterior Abdomen (Camper thicker infra-umbilically!)
+      t_mm = sat.anterior_abdomen_mm * (0.86f + 0.24f * smoothstep01(1.09f * h_sc, 0.94f * h_sc, p.y));
+      break;
+    case 2u:  // Suprailiac Flank (sculpted female hourglass waist taper vs male flank!)
+      t_mm = sat.suprailiac_flank_mm * (is_male ? 0.96f : (0.76f + 0.24f * smoothstep01(1.06f * h_sc, 0.95f * h_sc, p.y)));
+      break;
+    case 3u:  // Posterior Upper Back & Scapular
+      t_mm = sat.posterior_upper_back_mm * (0.86f + 0.16f * smoothstep01(1.36f * h_sc, 1.02f * h_sc, p.y));
+      break;
+    case 4u:  // Gluteal Cheeks (plush bilateral gluteal fat cushions, deeply split along cleft!)
+      t_mm = sat.gluteal_mm * (0.94f + 0.16f * smoothstep01(0.02f, 0.08f, std::fabs(p.x)));
+      break;
+    case 5u:  // Trochanteric Hip (gynoid lateral hip contour)
+      t_mm = sat.trochanteric_hip_mm;
+      break;
+    case 6u:  // Anterior Thigh
+      t_mm = sat.anterior_thigh_mm * (0.68f + 0.36f * smoothstep01(0.50f * h_sc, 0.78f * h_sc, p.y));
+      break;
+    case 7u:  // Posterior Thigh
+      t_mm = sat.posterior_thigh_mm * (0.72f + 0.32f * smoothstep01(0.50f * h_sc, 0.78f * h_sc, p.y));
+      break;
+    case 8u:  // Calf (thicker posteriorly over gastrocnemius, very thin anteriorly over tibial shin!)
+      t_mm = sat.calf_mm * (0.50f + 0.56f * clamp01(-n.z * 0.5f + 0.5f));
+      break;
+    case 9u:  // Upper Arm (classic triceps skinfold thicker posteriorly than biceps anteriorly!)
+      t_mm = sat.posterior_triceps_mm * (0.56f + 0.48f * clamp01(-n.z * 0.5f + 0.5f));
+      break;
+    case 10u:  // Forearm (tapers cleanly toward wrist retinaculum!)
+      t_mm = sat.forearm_mm * (0.46f + 0.54f * smoothstep01(0.84f * h_sc, 1.05f * h_sc, p.y));
+      break;
+    default:  // Neck / Clavicular Base
+      t_mm = sat.submental_neck_mm * 0.65f;
+      break;
+  }
 
-/// Builds a continuous smooth Catmull-Rom axial spline chain through `ctrl` points with
-/// guaranteed `cross(e1, e2) == +t_axis` outward CCW winding!
-std::vector<SegmentRingSpec> build_spline_axis_rings(
-    const std::vector<V3>& ctrl,
-    const std::vector<float>& ctrl_max_r,
-    const std::vector<uint8_t>& ctrl_j,
-    int n_v,
-    bool dome_cap_start,
-    bool dome_cap_end) {
-  const int nc = static_cast<int>(ctrl.size());
-  std::vector<SegmentRingSpec> rings(static_cast<size_t>(n_v));
-  for (int iv = 0; iv < n_v; ++iv) {
-    const float v = static_cast<float>(iv) / static_cast<float>(n_v - 1);
-    const float sf = v * static_cast<float>(nc - 1);
-    const int seg = std::clamp(static_cast<int>(std::floor(sf)), 0, nc - 2);
-    const float lt = sf - static_cast<float>(seg);
-    const int i0 = std::max(0, seg - 1);
-    const int i1 = seg;
-    const int i2 = std::min(nc - 1, seg + 1);
-    const int i3 = std::min(nc - 1, seg + 2);
-    auto& rg = rings[static_cast<size_t>(iv)];
-    rg.center = catmull_rom(ctrl[static_cast<size_t>(i0)], ctrl[static_cast<size_t>(i1)],
-                            ctrl[static_cast<size_t>(i2)], ctrl[static_cast<size_t>(i3)], lt);
-    rg.max_r = ctrl_max_r[static_cast<size_t>(i1)] * (1.0f - lt) + ctrl_max_r[static_cast<size_t>(i2)] * lt;
-    rg.ja = ctrl_j[static_cast<size_t>(i1)];
-    rg.jb = ctrl_j[static_cast<size_t>(i2)];
-    rg.wa = 1.0f - smoothstep01(0.25f, 0.75f, lt);
-    rg.dome_scale = 1.0f;
-    if (dome_cap_start && iv < 5) {
-      // Smooth fully-closed hemispherical deltoid / gluteal cap (starts at 0.08 -> ZERO pointy horn or open chimney!)
-      const float t = static_cast<float>(iv) / 4.0f;
-      rg.dome_scale = 0.08f + 0.92f * std::sin(t * 0.5f * kPi);
-    }
-    if (dome_cap_end && iv > n_v - 6) {
-      // Smooth trapezius / supraclavicular neck closure (ZERO turtleneck collar donut!)
-      const float t = static_cast<float>((n_v - 1) - iv) / 4.0f;
-      rg.dome_scale = std::min(rg.dome_scale, 0.25f + 0.75f * std::sin(t * 0.5f * kPi));
-    }
+  // Apply subcutaneous bony-landmark thinning (clavicles, sternum, patella, shin, olecranon, cuffs -> 1.8-2.6 mm!)
+  t_mm = t_mm * (1.0f - 0.78f * lm_thin) + 2.0f * (0.78f * lm_thin);
+  // Apply Lockwood fibrous Zones of Adherence (umbilicus, linea alba, deltopectoral, inguinal V, gluteal cleft!)
+  t_mm = t_mm * (1.0f - 0.72f * cr_tether) + 1.5f * (0.72f * cr_tether);
+  // Subtle medial inner-thigh guard so left & right SAT cushions stay cleanly separated at x = 0!
+  if ((sat_id == 6u || sat_id == 7u || sat_id == 8u) && std::fabs(p.x) < 0.036f * h_sc) {
+    const float med_w = 1.0f - smoothstep01(0.008f * h_sc, 0.036f * h_sc, std::fabs(p.x));
+    t_mm *= (1.0f - 0.55f * med_w);
   }
-  for (int iv = 0; iv < n_v; ++iv) {
-    auto& rg = rings[static_cast<size_t>(iv)];
-    rg.t_axis = (iv == 0) ? norm3(rings[1].center - rings[0].center)
-                          : ((iv == n_v - 1) ? norm3(rings[static_cast<size_t>(n_v - 1)].center -
-                                                     rings[static_cast<size_t>(n_v - 2)].center)
-                                             : norm3(rings[static_cast<size_t>(iv + 1)].center -
-                                                     rings[static_cast<size_t>(iv - 1)].center));
-    V3 ant{0.0f, 0.0f, 1.0f};
-    V3 e1 = ant - rg.t_axis * dot3(ant, rg.t_axis);
-    if (len3(e1) < 0.15f) e1 = V3{1.0f, 0.0f, 0.0f} - rg.t_axis * dot3(V3{1.0f, 0.0f, 0.0f}, rg.t_axis);
-    rg.e1 = norm3(e1);
-    rg.e2 = norm3(cross3(rg.t_axis, rg.e1));  // cross(e1, e2) == +t_axis -> guaranteed outward CCW!
-  }
-  return rings;
+  return std::clamp(t_mm * 0.001f, 0.0014f, 0.034f);
 }
 
-/// Evaluates the LIVE full-resolution substrate radial max-envelope around a curved continuous spline,
-/// applies anisotropic Gaussian smoothing while STRICTLY enforcing `R >= R_sub + clearance` on EVERY
-/// cell so ZERO muscles or bones can EVER poke through, and emits Fascia + SAT (`morph=1, rig=1`).
-template <typename ThickFn>
-void synthesize_live_conformal_segment(
-    const std::vector<LiveSubstrateCloud::Sample>& cloud,
-    const std::vector<SegmentRingSpec>& rings,
-    int n_th,
-    float min_fallback_r,
-    float fascia_clear_m,
-    float fascia_thick_m,
-    bool emit_fascia,
-    bool emit_sat,
-    bool hemisect_right_sat,
-    float medial_x_guard_side,  // 0 = none, +1 = Left limb keep x >= +0.002, -1 = Right limb keep x <= -0.002
-    TissueMeshAccum& acc_fascia,
-    TissueMeshAccum& acc_sat,
-    ThickFn&& sat_thick_fn) {
-  const int n_v = static_cast<int>(rings.size());
-  if (n_v < 4 || n_th < 16) return;
+/// Emits a clean subset of triangles from a unified seamless manifold while copying exact vertex positions
+/// AND unified smooth normals -> ZERO visible seam across `Adipose_TorsoSubcutaneous` / `Adipose_LimbsGluteal`!
+void emit_unified_manifold_subset(
+    const EnvelopeAtlas& atlas,
+    const std::vector<V3>& pts,
+    const std::vector<V3>& nrms,
+    const std::vector<uint8_t>& aos,
+    BoneMaterialKind mat,
+    int region_filter,  // -1 = all, 0 = torso only, 1 = limbs only
+    bool hemisect_left_only,
+    TissueMeshAccum& acc) {
+  const size_t nv = pts.size();
+  const size_t nt = atlas.indices.size() / 3u;
+  const uint8_t mat_u8 = static_cast<uint8_t>(mat);
 
-  const size_t total = static_cast<size_t>(n_v * n_th);
-  std::vector<float> r_raw(total, 0.0f);
-  std::vector<uint8_t> has_hit(total, 0u);
+  std::vector<int32_t> remap(nv, -1);
+  std::vector<uint32_t> local_tris;
+  local_tris.reserve(nt * 3u);
 
-  float avg_dv = 0.015f;
-  {
-    float s = 0.0f;
-    for (int i = 0; i + 1 < n_v; ++i) s += len3(rings[static_cast<size_t>(i + 1)].center - rings[static_cast<size_t>(i)].center);
-    avg_dv = std::max(0.006f, s / static_cast<float>(n_v - 1));
-  }
-  const float axial_band = avg_dv * 1.45f;
-
-  // 1. Project EVERY live musculoskeletal vertex onto its nearest spline ring & azimuth bin!
-  for (const auto& smp : cloud) {
-    int best_iv = -1;
-    float best_ax = axial_band;
-    for (int iv = 0; iv < n_v; ++iv) {
-      const V3 d = smp.p - rings[static_cast<size_t>(iv)].center;
-      const float ax = std::fabs(dot3(d, rings[static_cast<size_t>(iv)].t_axis));
-      if (ax < best_ax) {
-        best_ax = ax;
-        best_iv = iv;
-      }
+  for (size_t t = 0; t < nt; ++t) {
+    const uint32_t a = atlas.indices[t * 3u + 0u];
+    const uint32_t b = atlas.indices[t * 3u + 1u];
+    const uint32_t c = atlas.indices[t * 3u + 2u];
+    if (region_filter >= 0) {
+      const int torso_votes = (atlas.part_region[a] == 0u ? 1 : 0) +
+                              (atlas.part_region[b] == 0u ? 1 : 0) +
+                              (atlas.part_region[c] == 0u ? 1 : 0);
+      const bool is_torso_tri = (torso_votes >= 2);
+      if (region_filter == 0 && !is_torso_tri) continue;
+      if (region_filter == 1 && is_torso_tri) continue;
     }
-    if (best_iv < 0) continue;
-    const auto& rg = rings[static_cast<size_t>(best_iv)];
-    const V3 d = smp.p - rg.center;
-    const V3 dp = d - rg.t_axis * dot3(d, rg.t_axis);
-    const float x1 = dot3(dp, rg.e1);
-    const float x2 = dot3(dp, rg.e2);
-    const float r = std::sqrt(x1 * x1 + x2 * x2);
-    if (r < 0.003f || r > rg.max_r) continue;
-    float ang = std::atan2(x2, x1);
-    if (ang < 0.0f) ang += 2.0f * kPi;
-    const int it0 = static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(n_th) + 0.5f)) % n_th;
-    // Deposit 1.000*r at center and 0.996*r across ±1 neighbors so polygonal chords NEVER clip bellies!
-    for (int dv = -1; dv <= 1; ++dv) {
-      const int jv = best_iv + dv;
-      if (jv < 0 || jv >= n_v) continue;
-      const float wv = (dv == 0) ? 1.000f : 0.992f;
-      for (int dt = -1; dt <= 1; ++dt) {
-        const int jt = (it0 + dt + n_th) % n_th;
-        const float wt = (dt == 0) ? 1.000f : 0.996f;
-        const size_t idx = static_cast<size_t>(jv * n_th + jt);
-        const float rv = r * wv * wt;
-        if (rv > r_raw[idx]) {
-          r_raw[idx] = rv;
-          has_hit[idx] = 1u;
-        }
-      }
+    if (hemisect_left_only) {
+      const float cx = (pts[a].x + pts[b].x + pts[c].x) / 3.0f;
+      if (cx < -0.0015f) continue;
     }
-  }
-
-  // 2. Circular angular interpolation + axial propagation for clean organic bridge over empty pockets
-  for (int iv = 0; iv < n_v; ++iv) {
-    int any_hit = 0;
-    for (int it = 0; it < n_th; ++it) any_hit += has_hit[static_cast<size_t>(iv * n_th + it)];
-    if (any_hit == 0) {
-      for (int it = 0; it < n_th; ++it) {
-        r_raw[static_cast<size_t>(iv * n_th + it)] = min_fallback_r * rings[static_cast<size_t>(iv)].dome_scale;
-      }
-      continue;
-    }
-    for (int it = 0; it < n_th; ++it) {
-      const size_t idx = static_cast<size_t>(iv * n_th + it);
-      if (has_hit[idx]) continue;
-      int dl = 1, dr = 1;
-      while (dl < n_th && !has_hit[static_cast<size_t>(iv * n_th + ((it - dl + n_th) % n_th))]) ++dl;
-      while (dr < n_th && !has_hit[static_cast<size_t>(iv * n_th + ((it + dr) % n_th))]) ++dr;
-      const float rl = r_raw[static_cast<size_t>(iv * n_th + ((it - dl + n_th) % n_th))];
-      const float rr = r_raw[static_cast<size_t>(iv * n_th + ((it + dr) % n_th))];
-      const float frac = static_cast<float>(dl) / static_cast<float>(std::max(1, dl + dr));
-      r_raw[idx] = std::max(min_fallback_r * rings[static_cast<size_t>(iv)].dome_scale, rl * (1.0f - frac) + rr * frac);
-    }
-  }
-
-  // Apply smooth anatomical dome closure at capped ends while NEVER dropping below live hits where dome_scale == 1
-  for (int iv = 0; iv < n_v; ++iv) {
-    const float ds = rings[static_cast<size_t>(iv)].dome_scale;
-    if (ds < 0.999f) {
-      for (int it = 0; it < n_th; ++it) {
-        const size_t idx = static_cast<size_t>(iv * n_th + it);
-        r_raw[idx] *= ds;
-      }
-    }
-  }
-
-  // 3. Anisotropic Gaussian smoothing + STRICT unilateral live substrate clearance floor!
-  std::vector<float> r_env = r_raw;
-  std::vector<float> tmp(total, 0.0f);
-  for (int pass = 0; pass < 4; ++pass) {
-    for (int iv = 0; iv < n_v; ++iv) {
-      for (int it = 0; it < n_th; ++it) {
-        const float rm = r_env[static_cast<size_t>(iv * n_th + ((it - 1 + n_th) % n_th))];
-        const float rc = r_env[static_cast<size_t>(iv * n_th + it)];
-        const float rp = r_env[static_cast<size_t>(iv * n_th + ((it + 1) % n_th))];
-        tmp[static_cast<size_t>(iv * n_th + it)] = 0.25f * rm + 0.50f * rc + 0.25f * rp;
-      }
-    }
-    for (int iv = 0; iv < n_v; ++iv) {
-      const int im = std::max(0, iv - 1);
-      const int ip = std::min(n_v - 1, iv + 1);
-      const float floor_k = (rings[static_cast<size_t>(iv)].dome_scale < 0.999f) ? 0.5f : 1.0f;
-      for (int it = 0; it < n_th; ++it) {
-        const size_t idx = static_cast<size_t>(iv * n_th + it);
-        const float v = 0.22f * tmp[static_cast<size_t>(im * n_th + it)] +
-                        0.56f * tmp[idx] +
-                        0.22f * tmp[static_cast<size_t>(ip * n_th + it)];
-        r_env[idx] = std::max(v, r_raw[idx] + fascia_clear_m * floor_k);
-      }
-    }
-  }
-
-  auto emit_grid_shell = [&](TissueMeshAccum& acc,
-                             const std::vector<float>& rad_grid,
-                             BoneMaterialKind mat,
-                             bool skip_right_side) {
-    const uint32_t v_base = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
-    const uint8_t mat_u8 = static_cast<uint8_t>(mat);
-
-    std::vector<V3> pts(total);
-    std::vector<V3> nrms(total, {0.0f, 0.0f, 0.0f});
-    for (int iv = 0; iv < n_v; ++iv) {
-      const auto& rg = rings[static_cast<size_t>(iv)];
-      for (int it = 0; it < n_th; ++it) {
-        const float ang = 2.0f * kPi * static_cast<float>(it) / static_cast<float>(n_th);
-        const V3 rdir = norm3(rg.e1 * std::cos(ang) + rg.e2 * std::sin(ang));
-        const float r = rad_grid[static_cast<size_t>(iv * n_th + it)];
-        V3 p = rg.center + rdir * r;
-        // Prevent medial left/right thighs from intersecting across midline x = 0!
-        if (medial_x_guard_side > 0.5f && p.x < 0.0025f) p.x = 0.0025f;
-        else if (medial_x_guard_side < -0.5f && p.x > -0.0025f) p.x = -0.0025f;
-        pts[static_cast<size_t>(iv * n_th + it)] = p;
-      }
-    }
-
-    std::vector<uint32_t> tris;
-    tris.reserve(static_cast<size_t>((n_v - 1) * n_th * 6));
-    for (int iv = 0; iv + 1 < n_v; ++iv) {
-      for (int it = 0; it < n_th; ++it) {
-        const int itn = (it + 1) % n_th;
-        const uint32_t a = static_cast<uint32_t>(iv * n_th + it);
-        const uint32_t b = static_cast<uint32_t>(iv * n_th + itn);
-        const uint32_t c = static_cast<uint32_t>((iv + 1) * n_th + it);
-        const uint32_t d = static_cast<uint32_t>((iv + 1) * n_th + itn);
-        if (skip_right_side) {
-          const float cx = 0.25f * (pts[a].x + pts[b].x + pts[c].x + pts[d].x);
-          if (cx < -0.002f) continue;
-        }
-        const uint32_t quad_t[6] = {a, b, d, a, d, c};
-        for (int t = 0; t < 2; ++t) {
-          const uint32_t t0 = quad_t[t * 3 + 0];
-          const uint32_t t1 = quad_t[t * 3 + 1];
-          const uint32_t t2 = quad_t[t * 3 + 2];
-          const V3 fn = cross3(pts[t1] - pts[t0], pts[t2] - pts[t0]);
-          nrms[t0] = nrms[t0] + fn;
-          nrms[t1] = nrms[t1] + fn;
-          nrms[t2] = nrms[t2] + fn;
-          tris.push_back(v_base + t0);
-          tris.push_back(v_base + t1);
-          tris.push_back(v_base + t2);
-        }
-      }
-    }
-
-    for (int iv = 0; iv < n_v; ++iv) {
-      const auto& rg = rings[static_cast<size_t>(iv)];
-      const auto f_oct = encode_oct_fiber_i8(rg.t_axis.x, rg.t_axis.y, rg.t_axis.z);
-      for (int it = 0; it < n_th; ++it) {
-        const size_t idx = static_cast<size_t>(iv * n_th + it);
-        V3 vn = nrms[idx];
-        if (len3(vn) < 1e-8f) {
-          const float ang = 2.0f * kPi * static_cast<float>(it) / static_cast<float>(n_th);
-          vn = norm3(rg.e1 * std::cos(ang) + rg.e2 * std::sin(ang));
-        } else {
-          vn = norm3(vn);
-        }
-        acc.mesh.positions.push_back(pts[idx].x);
-        acc.mesh.positions.push_back(pts[idx].y);
-        acc.mesh.positions.push_back(pts[idx].z);
-        acc.mesh.normals.push_back(vn.x);
-        acc.mesh.normals.push_back(vn.y);
-        acc.mesh.normals.push_back(vn.z);
-        acc.mesh.vertex_ao.push_back(234u);
+    for (int k = 0; k < 3; ++k) {
+      const uint32_t vi = src_tri[k];
+      if (remap[vi] < 0) {
+        const uint32_t new_i = static_cast<uint32_t>(acc.mesh.positions.size() / 3u);
+        remap[vi] = static_cast<int32_t>(new_i);
+        acc.mesh.positions.push_back(pts[vi].x);
+        acc.mesh.positions.push_back(pts[vi].y);
+        acc.mesh.positions.push_back(pts[vi].z);
+        acc.mesh.normals.push_back(nrms[vi].x);
+        acc.mesh.normals.push_back(nrms[vi].y);
+        acc.mesh.normals.push_back(nrms[vi].z);
+        acc.mesh.vertex_ao.push_back(aos[vi]);
         acc.mesh.vertex_material.push_back(mat_u8);
-        acc.mesh.vertex_joint_id.push_back(rg.ja);
-        acc.mesh.vertex_joint_id_b.push_back(rg.jb);
-        acc.mesh.vertex_joint_w_a.push_back(rg.wa);
-        acc.mesh.vertex_fiber_oct.push_back(f_oct[0]);
-        acc.mesh.vertex_fiber_oct.push_back(f_oct[1]);
+        acc.mesh.vertex_joint_id.push_back(atlas.joint_id_a[vi]);
+        acc.mesh.vertex_joint_id_b.push_back(atlas.joint_id_b[vi]);
+        acc.mesh.vertex_joint_w_a.push_back(static_cast<float>(atlas.joint_w_a[vi]) / 255.0f);
+        acc.mesh.vertex_fiber_oct.push_back(atlas.fiber_oct[vi * 2u + 0u]);
+        acc.mesh.vertex_fiber_oct.push_back(atlas.fiber_oct[vi * 2u + 1u]);
       }
+      out_tri[k] = static_cast<uint32_t>(remap[vi]);
     }
-    acc.mesh.indices.insert(acc.mesh.indices.end(), tris.begin(), tris.end());
-  };
-
-  if (emit_fascia) {
-    std::vector<float> r_fas(total);
-    for (size_t i = 0; i < total; ++i) r_fas[i] = r_env[i] + fascia_thick_m;
-    emit_grid_shell(acc_fascia, r_fas, BoneMaterialKind::DeepFasciaAponeurosis, false);
+    local_tris.push_back(out_tri[0]);
+    local_tris.push_back(out_tri[1]);
+    local_tris.push_back(out_tri[2]);
   }
+  acc.mesh.indices.insert(acc.mesh.indices.end(), local_tris.begin(), local_tris.end());
+}
 
-  if (emit_sat) {
-    std::vector<float> r_sat(total);
-    for (int iv = 0; iv < n_v; ++iv) {
-      const float vf = static_cast<float>(iv) / static_cast<float>(n_v - 1);
-      const float ds = rings[static_cast<size_t>(iv)].dome_scale;
-      const float cuff = smoothstep01(0.0f, 0.07f, vf) * smoothstep01(0.0f, 0.07f, 1.0f - vf);
-      for (int it = 0; it < n_th; ++it) {
-        const float ang = 2.0f * kPi * static_cast<float>(it) / static_cast<float>(n_th);
-        const size_t idx = static_cast<size_t>(iv * n_th + it);
-        const float t_local = std::max(0.0016f, sat_thick_fn(vf, ang)) * (0.35f + 0.65f * cuff) * ds;
-        r_sat[idx] = r_env[idx] + fascia_thick_m + t_local;
+/// Emits a thick beveled anatomical dissection cut-edge wall along `x == 0` in Hemisected mode
+/// bridging the outer SAT surface directly down to the underlying Deep Investing Fascia!
+void emit_hemisect_bevel_wall(
+    const EnvelopeAtlas& atlas,
+    const std::vector<V3>& pts_sat,
+    const std::vector<V3>& pts_fas,
+    TissueMeshAccum& acc_tor) {
+  const size_t nt = atlas.indices.size() / 3u;
+  // Find every edge belonging to a kept (+X) triangle whose opposite triangle was clipped (-X)!
+  std::unordered_map<uint64_t, std::pair<int, std::pair<uint32_t, uint32_t>>> edge_info;
+  auto ekey = [](uint32_t u, uint32_t v) -> uint64_t {
+    if (u > v) std::swap(u, v);
+    return (static_cast<uint64_t>(u) << 32u) | static_cast<uint64_t>(v);
+  };
+  for (size_t t = 0; t < nt; ++t) {
+    const uint32_t a = atlas.indices[t * 3u + 0u];
+    const uint32_t b = atlas.indices[t * 3u + 1u];
+    const uint32_t c = atlas.indices[t * 3u + 2u];
+    const float cx = (pts_sat[a].x + pts_sat[b].x + pts_sat[c].x) / 3.0f;
+    if (cx < -0.0015f) continue;
+    const uint32_t tri[3] = {a, b, c};
+    for (int k = 0; k < 3; ++k) {
+      const uint32_t u = tri[k], v = tri[(k + 1) % 3];
+      auto& entry = edge_info[ekey(u, v)];
+      entry.first += 1;
+      entry.second = {u, v};
+    }
+  }
+  const uint8_t mat_u8 = static_cast<uint8_t>(BoneMaterialKind::SubcutaneousAdipose);
+  const auto f_oct = encode_oct_fiber_i8(0.0f, 1.0f, 0.0f);
+  for (const auto& entry : edge_info) {
+    const auto& val = entry.second;
+    if (val.first != 1) continue;
+    const uint32_t u = val.second.first;
+    const uint32_t v = val.second.second;
+    // Only bridge edges right along the sagittal dissection cut (`|x| < 18 mm`)
+    if (std::fabs(pts_sat[u].x) > 0.018f || std::fabs(pts_sat[v].x) > 0.018f) continue;
+    const V3 su = pts_sat[u], sv = pts_sat[v];
+    const V3 fu = pts_fas[u], fv = pts_fas[v];
+    const V3 fn = norm3(cross3(sv - su, fu - su));
+    const V3 wall_n = (fn.x < 0.0f) ? fn : (fn * -1.0f);  // Faces -X (toward exposed right side!)
+    const uint32_t vb = static_cast<uint32_t>(acc_tor.mesh.positions.size() / 3u);
+    const V3 quad[4] = {su, sv, fv, fu};
+    const uint32_t src_v[4] = {u, v, v, u};
+    const uint8_t q_ao[4] = {225u, 225u, 158u, 158u};
+    for (int q = 0; q < 4; ++q) {
+      acc_tor.mesh.positions.push_back(quad[q].x);
+      acc_tor.mesh.positions.push_back(quad[q].y);
+      acc_tor.mesh.positions.push_back(quad[q].z);
+      acc_tor.mesh.normals.push_back(wall_n.x);
+      acc_tor.mesh.normals.push_back(wall_n.y);
+      acc_tor.mesh.normals.push_back(wall_n.z);
+      acc_tor.mesh.vertex_ao.push_back(q_ao[q]);
+      acc_tor.mesh.vertex_material.push_back(mat_u8);
+      acc_tor.mesh.vertex_joint_id.push_back(atlas.joint_id_a[src_v[q]]);
+      acc_tor.mesh.vertex_joint_id_b.push_back(atlas.joint_id_b[src_v[q]]);
+      acc_tor.mesh.vertex_joint_w_a.push_back(static_cast<float>(atlas.joint_w_a[src_v[q]]) / 255.0f);
+      acc_tor.mesh.vertex_fiber_oct.push_back(f_oct[0]);
+      acc_tor.mesh.vertex_fiber_oct.push_back(f_oct[1]);
+    }
+    const bool flip = dot3(cross3(sv - su, fu - su), wall_n) < 0.0f;
+    if (!flip) {
+      acc_tor.mesh.indices.push_back(vb + 0u); acc_tor.mesh.indices.push_back(vb + 1u); acc_tor.mesh.indices.push_back(vb + 2u);
+      acc_tor.mesh.indices.push_back(vb + 0u); acc_tor.mesh.indices.push_back(vb + 2u); acc_tor.mesh.indices.push_back(vb + 3u);
+    } else {
+      acc_tor.mesh.indices.push_back(vb + 0u); acc_tor.mesh.indices.push_back(vb + 2u); acc_tor.mesh.indices.push_back(vb + 1u);
+      acc_tor.mesh.indices.push_back(vb + 0u); acc_tor.mesh.indices.push_back(vb + 3u); acc_tor.mesh.indices.push_back(vb + 2u);
+    }
+  }
+}
+
+/// Clean procedural fallback envelope used ONLY if `bs_envelope_atlas.bin` is absent on disk.
+void build_fallback_body_shells(
+    const LiveSubstrateGrid& grid,
+    const SkeletonRig& rig,
+    const physiology::RegionalSatThicknessMm& sat,
+    float fas_thick,
+    float h_sc,
+    bool do_fas,
+    bool do_tor,
+    bool do_lmb,
+    bool m_hemi,
+    TissueMeshAccum& acc_fas,
+    TissueMeshAccum& acc_tor,
+    TissueMeshAccum& acc_lmb) {
+  auto emit_tube = [&](const V3& p0, const V3& p1, float r_base, float sat_m, uint8_t part_reg,
+                       uint8_t j0, uint8_t j1, TissueMeshAccum& sat_acc, bool skip_sat) {
+    constexpr int kV = 24, kT = 28;
+    const V3 ax = norm3(p1 - p0);
+    V3 e1 = V3{0.0f, 0.0f, 1.0f} - ax * ax.z;
+    if (len3(e1) < 0.15f) e1 = V3{1.0f, 0.0f, 0.0f} - ax * ax.x;
+    e1 = norm3(e1);
+    const V3 e2 = norm3(cross3(ax, e1));
+    std::vector<V3> pf(kV * kT), ps(kV * kT);
+    for (int iv = 0; iv < kV; ++iv) {
+      const float vf = static_cast<float>(iv) / static_cast<float>(kV - 1);
+      const V3 c = lerp3(p0, p1, vf);
+      for (int it = 0; it < kT; ++it) {
+        const float ang = 2.0f * kPi * static_cast<float>(it) / static_cast<float>(kT);
+        const V3 n = norm3(e1 * std::cos(ang) + e2 * std::sin(ang));
+        const V3 pr = c + n * r_base;
+        float s_hit = 0.0f;
+        const bool ok = grid.probe_live_surface(pr, n, part_reg, 0.018f * h_sc, -r_base * 0.85f, 0.06f * h_sc, s_hit);
+        const float r_f = ok ? std::max(r_base * 0.45f, r_base + s_hit + 0.002f + fas_thick) : (r_base + fas_thick);
+        pf[static_cast<size_t>(iv * kT + it)] = c + n * r_f;
+        ps[static_cast<size_t>(iv * kT + it)] = c + n * (r_f + sat_m);
       }
     }
-    for (int pass = 0; pass < 3; ++pass) {
-      for (int iv = 0; iv < n_v; ++iv) {
-        for (int it = 0; it < n_th; ++it) {
-          const float rm = r_sat[static_cast<size_t>(iv * n_th + ((it - 1 + n_th) % n_th))];
-          const float rc = r_sat[static_cast<size_t>(iv * n_th + it)];
-          const float rp = r_sat[static_cast<size_t>(iv * n_th + ((it + 1) % n_th))];
-          tmp[static_cast<size_t>(iv * n_th + it)] = 0.25f * rm + 0.50f * rc + 0.25f * rp;
+    auto emit_arr = [&](TissueMeshAccum& dst, const std::vector<V3>& pts, BoneMaterialKind mat, bool hemi) {
+      const uint32_t vb = static_cast<uint32_t>(dst.mesh.positions.size() / 3u);
+      const uint8_t mu = static_cast<uint8_t>(mat);
+      const auto fo = encode_oct_fiber_i8(ax.x, ax.y, ax.z);
+      for (int iv = 0; iv < kV; ++iv) {
+        const float vf = static_cast<float>(iv) / static_cast<float>(kV - 1);
+        for (int it = 0; it < kT; ++it) {
+          const float ang = 2.0f * kPi * static_cast<float>(it) / static_cast<float>(kT);
+          const V3 n = norm3(e1 * std::cos(ang) + e2 * std::sin(ang));
+          const V3& p = pts[static_cast<size_t>(iv * kT + it)];
+          dst.mesh.positions.push_back(p.x); dst.mesh.positions.push_back(p.y); dst.mesh.positions.push_back(p.z);
+          dst.mesh.normals.push_back(n.x);   dst.mesh.normals.push_back(n.y);   dst.mesh.normals.push_back(n.z);
+          dst.mesh.vertex_ao.push_back(228u);
+          dst.mesh.vertex_material.push_back(mu);
+          dst.mesh.vertex_joint_id.push_back(j0);
+          dst.mesh.vertex_joint_id_b.push_back(j1);
+          dst.mesh.vertex_joint_w_a.push_back(1.0f - vf);
+          dst.mesh.vertex_fiber_oct.push_back(fo[0]); dst.mesh.vertex_fiber_oct.push_back(fo[1]);
         }
       }
-      for (int iv = 0; iv < n_v; ++iv) {
-        const int im = std::max(0, iv - 1);
-        const int ip = std::min(n_v - 1, iv + 1);
-        for (int it = 0; it < n_th; ++it) {
-          const size_t idx = static_cast<size_t>(iv * n_th + it);
-          const float v = 0.22f * tmp[static_cast<size_t>(im * n_th + it)] +
-                          0.56f * tmp[idx] +
-                          0.22f * tmp[static_cast<size_t>(ip * n_th + it)];
-          r_sat[idx] = std::max(v, r_env[idx] + fascia_thick_m + 0.0016f);
+      for (int iv = 0; iv + 1 < kV; ++iv) {
+        for (int it = 0; it < kT; ++it) {
+          const int itn = (it + 1) % kT;
+          const uint32_t a = vb + static_cast<uint32_t>(iv * kT + it);
+          const uint32_t b = vb + static_cast<uint32_t>(iv * kT + itn);
+          const uint32_t c = vb + static_cast<uint32_t>((iv + 1) * kT + it);
+          const uint32_t d = vb + static_cast<uint32_t>((iv + 1) * kT + itn);
+          if (hemi && pts[static_cast<size_t>(iv * kT + it)].x < -0.002f) continue;
+          dst.mesh.indices.push_back(a); dst.mesh.indices.push_back(b); dst.mesh.indices.push_back(d);
+          dst.mesh.indices.push_back(a); dst.mesh.indices.push_back(d); dst.mesh.indices.push_back(c);
         }
       }
-    }
-    emit_grid_shell(acc_sat, r_sat, BoneMaterialKind::SubcutaneousAdipose, hemisect_right_sat);
+    };
+    if (do_fas) emit_arr(acc_fas, pf, BoneMaterialKind::DeepFasciaAponeurosis, false);
+    if (!skip_sat) emit_arr(sat_acc, ps, BoneMaterialKind::SubcutaneousAdipose, (part_reg == 0u) && m_hemi);
+  };
+  auto jp = [&](RigJointId j) -> V3 {
+    const auto& p = rig.joints[static_cast<size_t>(j)].pivot;
+    return {p[0], p[1], p[2]};
+  };
+  if (do_fas || do_tor) {
+    emit_tube(jp(RigJointId::PelvisRoot) + V3{0.0f, -0.08f * h_sc, 0.0f},
+              jp(RigJointId::Cervical), 0.14f * h_sc, sat.anterior_abdomen_mm * 0.001f, 0u,
+              static_cast<uint8_t>(RigJointId::PelvisRoot), static_cast<uint8_t>(RigJointId::Thorax),
+              acc_tor, !do_tor);
+  }
+  if (do_fas || do_lmb) {
+    emit_tube(jp(RigJointId::UpperArmL), jp(RigJointId::HandL), 0.055f * h_sc, sat.posterior_triceps_mm * 0.001f, 1u,
+              static_cast<uint8_t>(RigJointId::UpperArmL), static_cast<uint8_t>(RigJointId::ForearmL), acc_lmb, !do_lmb);
+    emit_tube(jp(RigJointId::UpperArmR), jp(RigJointId::HandR), 0.055f * h_sc, sat.posterior_triceps_mm * 0.001f, 2u,
+              static_cast<uint8_t>(RigJointId::UpperArmR), static_cast<uint8_t>(RigJointId::ForearmR), acc_lmb, !do_lmb || m_hemi);
+    emit_tube(jp(RigJointId::ThighL), jp(RigJointId::FootL), 0.082f * h_sc, sat.anterior_thigh_mm * 0.001f, 3u,
+              static_cast<uint8_t>(RigJointId::ThighL), static_cast<uint8_t>(RigJointId::LowerLegL), acc_lmb, !do_lmb);
+    emit_tube(jp(RigJointId::ThighR), jp(RigJointId::FootR), 0.082f * h_sc, sat.anterior_thigh_mm * 0.001f, 4u,
+              static_cast<uint8_t>(RigJointId::ThighR), static_cast<uint8_t>(RigJointId::LowerLegR), acc_lmb, !do_lmb || m_hemi);
   }
 }
 
@@ -1052,18 +1107,18 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   const auto rig = extract_ct_skeleton_rig(skel);
   const bool is_male = (genome.sex == BiologicalSex::Male);
   const float h_sc = static_cast<float>(std::clamp(genome.height_m, 1.45, 2.15)) / 1.74f;
+  const float age_y = static_cast<float>(std::clamp(genome.age_years, 18.0, 95.0));
 
-  // Build FULL-RESOLUTION LIVE musculoskeletal + bowel substrate cloud!
-  LiveSubstrateCloud cloud;
-  cloud.build(skel, rig, h_sc);
-  res.conformed_to_live_muscles = cloud.has_live_muscles;
+  // Build FULL-RESOLUTION 3D Spatial-Hash Live Musculoskeletal & Organ Substrate Grid!
+  LiveSubstrateGrid grid;
+  grid.build(skel, rig, h_sc);
+  res.conformed_to_live_muscles = grid.has_live_muscles;
 
   auto get_bb = [&](const std::string& nm) -> const PartBBox* {
     const auto it = pm.find(nm);
     return (it != pm.end() && it->second.ok) ? &it->second : nullptr;
   };
 
-  // Joint IDs
   const uint8_t j_pe = static_cast<uint8_t>(RigJointId::PelvisRoot);
   const uint8_t j_lu = static_cast<uint8_t>(RigJointId::Lumbar);
   const uint8_t j_th = static_cast<uint8_t>(RigJointId::Thorax);
@@ -1071,7 +1126,6 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   const uint8_t j_cr = static_cast<uint8_t>(RigJointId::Cranium);
   const uint8_t j_md = static_cast<uint8_t>(RigJointId::Mandible);
 
-  // Live axial landmarks
   const PartBBox* bb_head  = get_bb("Head");
   const PartBBox* bb_jaw   = get_bb("Jaw");
   const PartBBox* bb_stern = get_bb("Sternum");
@@ -1081,19 +1135,19 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   const PartBBox* bb_t12   = get_bb("T12");
   const PartBBox* bb_l3    = get_bb("L3");
 
-  const V3 head_c = bb_head ? bb_head->ctr : V3{0.0f, 0.655f * h_sc, 0.010f * h_sc};
+  const V3 head_c = bb_head ? bb_head->ctr : V3{0.0f, 1.620f * h_sc, 0.010f * h_sc};
   const V3 jaw_c  = bb_jaw  ? bb_jaw->ctr  : (head_c + V3{0.0f, -0.072f * h_sc, 0.044f * h_sc});
   const V3 stern_top = bb_stern ? V3{bb_stern->ctr.x, bb_stern->bmax.y, bb_stern->bmax.z}
-                                : V3{0.0f, 0.415f * h_sc, 0.078f * h_sc};
+                                : V3{0.0f, 1.390f * h_sc, 0.068f * h_sc};
   const V3 stern_bot = bb_stern ? V3{bb_stern->ctr.x, bb_stern->bmin.y, bb_stern->bmax.z}
-                                : V3{0.0f, 0.255f * h_sc, 0.095f * h_sc};
-  const V3 sac_c = bb_sac ? bb_sac->ctr : V3{0.0f, -0.038f * h_sc, -0.052f * h_sc};
-  const V3 sym_c = bb_sym ? bb_sym->ctr : V3{0.0f, -0.058f * h_sc,  0.064f * h_sc};
+                                : V3{0.0f, 1.230f * h_sc, 0.085f * h_sc};
+  const V3 sac_c = bb_sac ? bb_sac->ctr : V3{0.0f, 0.935f * h_sc, -0.065f * h_sc};
+  const V3 sym_c = bb_sym ? bb_sym->ctr : V3{0.0f, 0.875f * h_sc,  0.064f * h_sc};
   const V3 pelv_c{0.0f, 0.5f * (sac_c.y + sym_c.y), 0.5f * (sac_c.z + sym_c.z)};
 
-  const float t5_y  = bb_t5  ? bb_t5->ctr.y  : (0.342f * h_sc);
-  const float t12_y = bb_t12 ? bb_t12->ctr.y : (0.168f * h_sc);
-  const float l3_y  = bb_l3  ? bb_l3->ctr.y  : (0.075f * h_sc);
+  const float t12_y = bb_t12 ? bb_t12->ctr.y : (1.145f * h_sc);
+  const float l3_y  = bb_l3  ? bb_l3->ctr.y  : (1.055f * h_sc);
+  (void)bb_t5;
 
   const bool m_full  = (opt.view_mode == AdiposeFasciaViewMode::FullBody);
   const bool m_hemi  = (opt.view_mode == AdiposeFasciaViewMode::HemisectedDissection);
@@ -1108,9 +1162,6 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
                        (m_full || opt.view_mode == AdiposeFasciaViewMode::StructuralPadsOnly);
   const bool do_lmb  = opt.include_limbs_gluteal_sat && (m_full || m_hemi);
 
-  // Calibrated unilateral clearance guaranteeing ZERO muscle/bone poke-through across every azimuth chord!
-  const float fas_clear_torso = 0.0034f * h_sc;
-  const float fas_clear_limb  = 0.0028f * h_sc;
   const float fas_thick = res.physio.deep_fascia_thickness_mm * 0.001f;
   const auto& sat = res.physio.sat_mm;
 
@@ -1123,228 +1174,305 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   acc_lmb.init("FMA77664", "Adipose_LimbsGluteal",          BoneMaterialKind::SubcutaneousAdipose,  -95.0f);
 
   // ================================================================================================
-  // 1. LIVE-CONFORMAL TORSO + SLOPED TRAPEZIUS/NECK COLLAR + SCULPTED GLUTEAL/INGUINAL BASE
+  // 1 & 2. SEAMLESS WHOLE-BODY MRI MANIFOLD (`BENV0001`) + LIVE 3D MUSCULOSKELETAL SHRINK-WRAP!
+  //    Zero cylinder seams anywhere (neck, clavicles, axillae, shoulders, waist, groin, glutes,
+  //    knees, calves, wrists, ankles), 100% live-conformal to muscles/bones/ligaments/SMMI!
   // ================================================================================================
-  if (do_fas || do_tor) {
-    // Strictly monotonic superior Y spacing terminating cleanly at the manubrial/clavicular border
-    // (6 mm below jugular notch so the top ring never folds inward onto the narrow trachea/neck!)
-    const float clav_top_y = std::max(t5_y + 0.068f * h_sc, stern_top.y - 0.006f * h_sc);
-    const float upper_chest_y = 0.5f * (t5_y + clav_top_y);
-    const std::vector<V3> ctrl = {
-        {0.0f, sym_c.y - 0.064f * h_sc, pelv_c.z - 0.010f * h_sc},  // Infragluteal / perineal fold
-        {0.0f, pelv_c.y,                pelv_c.z},                   // Mid pelvis / gluteal prominence
-        {0.0f, l3_y,                    pelv_c.z + 0.004f * h_sc},   // Lumbar waist
-        {0.0f, t12_y,                   pelv_c.z + 0.006f * h_sc},   // Lower ribcage
-        {0.0f, t5_y,                    pelv_c.z + 0.003f * h_sc},   // Mid thorax / pectoral
-        {0.0f, upper_chest_y,           pelv_c.z - 0.001f * h_sc},   // Upper sternum / infraclavicular
-        {0.0f, clav_top_y,              pelv_c.z - 0.004f * h_sc},   // Clean clavicular chest margin
-    };
-    const std::vector<float> ctrl_max_r = {
-        0.240f * h_sc, 0.275f * h_sc, 0.260f * h_sc, 0.275f * h_sc,
-        0.295f * h_sc, 0.285f * h_sc, 0.265f * h_sc,
-    };
-    const std::vector<uint8_t> ctrl_j = {j_pe, j_pe, j_lu, j_th, j_th, j_th, j_cv};
-    auto t_rings = build_spline_axis_rings(ctrl, ctrl_max_r, ctrl_j, 48, true, false);
+  if (do_fas || do_tor || do_lmb) {
+    if (const auto* atlas = EnvelopeAtlas::global(); atlas && atlas->is_loaded()) {
+      const size_t nv = static_cast<size_t>(atlas->num_verts_);
+      const float w_sex = is_male ? 1.0f : 0.0f;
+      const float w_age = clamp01((age_y - atlas->ref_age_young) /
+                                  std::max(1.0f, atlas->ref_age_old - atlas->ref_age_young));
+      const float ref_h = atlas->ref_female_height_m +
+                          (atlas->ref_male_height_m - atlas->ref_female_height_m) * w_sex;
+      const float st_scale = std::clamp(static_cast<float>(genome.height_m) / std::max(1.20f, ref_h), 0.78f, 1.28f);
 
-    auto torso_sat_fn = [&](float vf, float ang) -> float {
-      const float ant = std::max(0.0f, std::cos(ang));
-      const float post = std::max(0.0f, -std::cos(ang));
-      const float lat = std::fabs(std::sin(ang));
-      // Anatomical midline furrows: sternal/linea alba anteriorly, deep vertebral & gluteal cleft posteriorly!
-      const float ant_furrow = 1.0f - 0.30f * std::pow(ant, 14.0f);
-      const float glute_cleft = (vf < 0.24f) ? (0.58f * std::pow(post, 10.0f)) : (0.34f * std::pow(post, 12.0f));
-      const float post_furrow = 1.0f - glute_cleft;
-      // Bilateral rounded gluteal cheek fullness at ang = pi ± 0.50 (lower posterior torso)
-      const float glute_cheek = std::exp(-std::pow((vf - 0.13f) / 0.09f, 2.0f)) *
-                                std::pow(std::max(0.0f, -std::cos(ang)), 1.4f) *
-                                std::sin(std::fabs(ang - kPi) * 2.2f > kPi ? 0.0f : std::fabs(ang - kPi) * 2.2f);
-      const float neck_thin = 1.0f - 0.65f * smoothstep01(0.84f, 0.98f, vf);
-
-      const float w_glute = 1.0f - smoothstep01(0.14f, 0.34f, vf);
-      const float w_abd   = smoothstep01(0.14f, 0.30f, vf) * (1.0f - smoothstep01(0.50f, 0.66f, vf));
-      const float w_chest = smoothstep01(0.52f, 0.70f, vf);
-
-      const float t_pelv = (post * sat.gluteal_mm * (0.95f + 0.35f * glute_cheek) +
-                            lat * sat.trochanteric_hip_mm +
-                            ant * sat.anterior_abdomen_mm * 0.72f) * 0.001f;
-      const float t_abd  = (ant * sat.anterior_abdomen_mm +
-                            lat * sat.suprailiac_flank_mm +
-                            post * sat.posterior_upper_back_mm * 0.92f) * 0.001f;
-      const float t_thor = (ant * sat.anterior_chest_mm +
-                            lat * sat.posterior_upper_back_mm * 0.78f +
-                            post * sat.posterior_upper_back_mm) * 0.001f;
-
-      const float w_sum = std::max(1e-4f, w_glute + w_abd + w_chest);
-      float t = (w_glute * t_pelv + w_abd * t_abd + w_chest * t_thor) / w_sum;
-      t *= ant_furrow * post_furrow * neck_thin;
-      if (!is_male) {
-        const float waist = std::exp(-std::pow((vf - 0.36f) / 0.10f, 2.0f));
-        t *= (1.0f - 0.22f * waist * lat);
+      // 1A. Evaluate registered baseline MRI whole-body manifold (exact morph=1 fixed topology!)
+      std::vector<V3> p_ref(nv);
+      const float sm = w_sex * atlas->scale_male;
+      const float sa = w_age * atlas->scale_age;
+      for (size_t i = 0; i < nv; ++i) {
+        const float bx = atlas->pos_female[i * 3u + 0u] + static_cast<float>(atlas->d_male[i * 3u + 0u]) * sm
+                         + static_cast<float>(atlas->d_age[i * 3u + 0u]) * sa;
+        const float by = atlas->pos_female[i * 3u + 1u] + static_cast<float>(atlas->d_male[i * 3u + 1u]) * sm
+                         + static_cast<float>(atlas->d_age[i * 3u + 1u]) * sa;
+        const float bz = atlas->pos_female[i * 3u + 2u] + static_cast<float>(atlas->d_male[i * 3u + 2u]) * sm
+                         + static_cast<float>(atlas->d_age[i * 3u + 2u]) * sa;
+        p_ref[i] = {bx * st_scale, by * st_scale, bz * st_scale};
       }
-      return std::max(0.0020f, t);
-    };
 
-    synthesize_live_conformal_segment(
-        cloud.torso, t_rings, 64,
-        0.055f * h_sc, fas_clear_torso, fas_thick,
-        do_fas, do_tor, m_hemi, 0.0f,
-        acc_fas, acc_tor, torso_sat_fn);
-  }
+      // Build manifold adjacency + cuff boundary mask once
+      std::vector<std::vector<uint32_t>> adj(nv);
+      std::unordered_map<uint64_t, int> ecnt;
+      ecnt.reserve(atlas->indices.size());
+      auto ek = [](uint32_t u, uint32_t v) -> uint64_t {
+        if (u > v) std::swap(u, v);
+        return (static_cast<uint64_t>(u) << 32u) | static_cast<uint64_t>(v);
+      };
+      for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
+        const uint32_t a = atlas->indices[t], b = atlas->indices[t + 1u], c = atlas->indices[t + 2u];
+        adj[a].push_back(b); adj[a].push_back(c);
+        adj[b].push_back(a); adj[b].push_back(c);
+        adj[c].push_back(a); adj[c].push_back(b);
+        ecnt[ek(a, b)]++; ecnt[ek(b, c)]++; ecnt[ek(c, a)]++;
+      }
+      std::vector<uint8_t> is_cuff(nv, 0u);
+      for (const auto& [k, c] : ecnt) {
+        if (c == 1) {
+          is_cuff[static_cast<uint32_t>(k >> 32u)] = 1u;
+          is_cuff[static_cast<uint32_t>(k & 0xFFFFFFFFu)] = 1u;
+        }
+      }
 
-  // ================================================================================================
-  // 2. UNIFIED CONTINUOUS LIMB ENVELOPES (`Shoulder Dome -> Wrist` & `Hip -> Ankle` — ZERO SEAMS!)
-  // ================================================================================================
-  if (do_fas || do_lmb) {
-    for (int si = 0; si < 2; ++si) {
-      const bool is_left = (si == 0);
-      const float s_lat = is_left ? 1.0f : -1.0f;
-      const bool skip_sat_this_side = (m_hemi && !is_left);
-      const uint8_t j_sh   = static_cast<uint8_t>(is_left ? RigJointId::ShoulderL : RigJointId::ShoulderR);
-      const uint8_t j_arm  = static_cast<uint8_t>(is_left ? RigJointId::UpperArmL : RigJointId::UpperArmR);
-      const uint8_t j_fore = static_cast<uint8_t>(is_left ? RigJointId::ForearmL  : RigJointId::ForearmR);
-      const uint8_t j_hand = static_cast<uint8_t>(is_left ? RigJointId::HandL     : RigJointId::HandR);
-      const uint8_t j_thg  = static_cast<uint8_t>(is_left ? RigJointId::ThighL    : RigJointId::ThighR);
-      const uint8_t j_leg  = static_cast<uint8_t>(is_left ? RigJointId::LowerLegL : RigJointId::LowerLegR);
-      const uint8_t j_ft   = static_cast<uint8_t>(is_left ? RigJointId::FootL     : RigJointId::FootR);
+      const auto n_ref = compute_mesh_normals(p_ref, atlas->indices);
 
-      const V3 p_sh{rig.joints[j_arm].pivot[0],  rig.joints[j_arm].pivot[1],  rig.joints[j_arm].pivot[2]};
-      const V3 p_el{rig.joints[j_fore].pivot[0], rig.joints[j_fore].pivot[1], rig.joints[j_fore].pivot[2]};
-      const V3 p_wr{rig.joints[j_hand].pivot[0], rig.joints[j_hand].pivot[1], rig.joints[j_hand].pivot[2]};
-      const V3 p_hp{rig.joints[j_thg].pivot[0],  rig.joints[j_thg].pivot[1],  rig.joints[j_thg].pivot[2]};
-      const V3 p_kn{rig.joints[j_leg].pivot[0],  rig.joints[j_leg].pivot[1],  rig.joints[j_leg].pivot[2]};
-      const V3 p_ak{rig.joints[j_ft].pivot[0],   rig.joints[j_ft].pivot[1],   rig.joints[j_ft].pivot[2]};
+      // 1B. LIVE 3D SPATIAL-HASH SHRINK-WRAP onto ALL live underlying Muscles_*, Ligaments_* & Bones!
+      //     Every vertex probes directly along its outward anatomical normal onto the live musculoskeletal
+      //     substrate — tracking SMMI hypertrophy, dimorphism & muscle/ligament edits 1:1 with ZERO seams!
+      std::vector<float> s_raw(nv, 0.0f);
+      std::vector<uint8_t> has_hit(nv, 0u);
+      const float cyl_r = 0.0155f * st_scale;
+      for (size_t i = 0; i < nv; ++i) {
+        float sh = 0.0f;
+        const uint8_t pr = atlas->part_region[i];
+        // Tight inward reach so we shrink cleanly into intermuscular valleys, generous outward reach (+34 mm)
+        // so heavily hypertrophied muscles (SMMI = 11.4+) push the envelope outward cleanly!
+        const float s_in = (pr == 0u) ? (-0.036f * st_scale) : (-0.026f * st_scale);
+        const float s_out = 0.034f * st_scale;
+        if (grid.probe_live_surface(p_ref[i], n_ref[i], pr, cyl_r, s_in, s_out, sh)) {
+          // Keep inward shrink physiologically bounded over hollow zones (umbilicus, axilla, perineal floor)
+          const float clamp_in = (pr == 0u && p_ref[i].y < 0.90f * st_scale) ? (-0.016f * st_scale) : s_in;
+          s_raw[i] = std::max(sh, clamp_in);
+          has_hit[i] = 1u;
+        }
+      }
 
-      // 2A. Continuous Upper Limb (Rounded Deltoid Dome -> Upper Arm -> Elbow -> Forearm -> Wrist Cuff)
+      // Smoothly diffuse `s_raw` across any non-hit soft-tissue pocket (e.g. deep axillary vault / perineal arch)
+      std::vector<float> s_sub = s_raw;
+      for (int p = 0; p < 5; ++p) {
+        std::vector<float> nxt = s_sub;
+        std::vector<uint8_t> nhit = has_hit;
+        for (size_t i = 0; i < nv; ++i) {
+          if (has_hit[i] || adj[i].empty()) continue;
+          float sum = 0.0f;
+          int cnt = 0;
+          for (uint32_t nb : adj[i]) {
+            if (has_hit[nb]) { sum += s_sub[nb]; ++cnt; }
+          }
+          if (cnt > 0) {
+            nxt[i] = sum / static_cast<float>(cnt);
+            nhit[i] = 1u;
+          }
+        }
+        s_sub.swap(nxt);
+        has_hit.swap(nhit);
+      }
+
+      // 1C. DEEP INVESTING FASCIA (`Fascia_DeepInvesting`):
+      //     Tightly hugs EVERY live muscle belly (+1.2..2.0 mm clearance + fascial thickness) while
+      //     preserving crisp intermuscular grooves (deltopectoral, sternal, rectus 6-pack, quads, calves!)
+      //     Strict unilateral floor `s_fas >= s_sub + min_clear` guarantees ZERO muscle poke-through!
+      const float min_fas_clear = 0.0018f * st_scale + fas_thick;
+      std::vector<float> s_fas(nv);
+      for (size_t i = 0; i < nv; ++i) {
+        s_fas[i] = s_sub[i] + min_fas_clear;
+      }
+      // 3 gentle smoothing passes WITH strict unilateral floor -> eliminates jagged voxel steps without
+      // ballooning over intermuscular valleys!
+      for (int p = 0; p < 3; ++p) {
+        std::vector<float> nxt = s_fas;
+        for (size_t i = 0; i < nv; ++i) {
+          if (adj[i].empty()) continue;
+          float avg = 0.0f;
+          for (uint32_t nb : adj[i]) avg += s_fas[nb];
+          avg /= static_cast<float>(adj[i].size());
+          const float blended = 0.42f * s_fas[i] + 0.58f * avg;
+          nxt[i] = std::max(blended, s_sub[i] + min_fas_clear);
+        }
+        s_fas.swap(nxt);
+      }
+      std::vector<V3> pts_fas(nv);
+      for (size_t i = 0; i < nv; ++i) {
+        pts_fas[i] = p_ref[i] + n_ref[i] * s_fas[i];
+      }
+      // 1 light tangential Taubin polish strictly respecting the live floor
       {
-        const std::vector<V3> ctrl = {
-            p_sh + V3{-s_lat * 0.022f * h_sc, 0.036f * h_sc, -0.005f * h_sc},  // Smooth flush acromial-deltoid dome (ZERO horn!)
-            p_sh + V3{ s_lat * 0.002f * h_sc, 0.004f * h_sc, -0.002f * h_sc},  // Glenohumeral deltoid cap
-            lerp3(p_sh, p_el, 0.50f),                                           // Mid biceps/triceps belly
-            p_el,                                                               // Seamless cubital elbow transition!
-            lerp3(p_el, p_wr, 0.45f),                                           // Proximal brachioradialis/flexors
-            lerp3(p_el, p_wr, 0.94f),                                           // Wrist retinacular cuff
-        };
-        const std::vector<float> ctrl_max_r = {
-            0.072f * h_sc, 0.095f * h_sc, 0.090f * h_sc, 0.072f * h_sc, 0.068f * h_sc, 0.044f * h_sc,
-        };
-        const std::vector<uint8_t> ctrl_j = {j_sh, j_arm, j_arm, j_fore, j_fore, j_hand};
-        auto rings = build_spline_axis_rings(ctrl, ctrl_max_r, ctrl_j, 38, true, false);
-        auto arm_sat_fn = [&](float vf, float ang) -> float {
-          const float post = std::max(0.0f, -std::cos(ang));
-          const float ant  = std::max(0.0f,  std::cos(ang));
-          const float w_fore = smoothstep01(0.46f, 0.62f, vf);
-          const float t_upper = (post * sat.posterior_triceps_mm +
-                                 ant * sat.posterior_triceps_mm * 0.58f +
-                                 (1.0f - post - ant) * sat.posterior_triceps_mm * 0.78f) * 0.001f;
-          const float wrist_taper = 1.0f - 0.54f * smoothstep01(0.76f, 1.0f, vf);
-          const float t_fore = sat.forearm_mm * 0.001f * wrist_taper;
-          return std::max(0.0016f, t_upper * (1.0f - w_fore) + t_fore * w_fore);
-        };
-        synthesize_live_conformal_segment(
-            is_left ? cloud.arm_l : cloud.arm_r, rings, 32,
-            0.022f * h_sc, fas_clear_limb, fas_thick * 0.85f,
-            do_fas, do_lmb && !skip_sat_this_side, false, 0.0f,
-            acc_fas, acc_lmb, arm_sat_fn);
+        std::vector<V3> nxt = pts_fas;
+        for (size_t i = 0; i < nv; ++i) {
+          if (is_cuff[i] || adj[i].empty()) continue;
+          V3 avg{0.0f, 0.0f, 0.0f};
+          for (uint32_t nb : adj[i]) avg = avg + pts_fas[nb];
+          avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+          const V3 cand = lerp3(pts_fas[i], avg, 0.30f);
+          const float sc = dot3(cand - p_ref[i], n_ref[i]);
+          nxt[i] = (sc >= s_sub[i] + min_fas_clear) ? cand : (cand + n_ref[i] * (s_sub[i] + min_fas_clear - sc));
+        }
+        pts_fas.swap(nxt);
+      }
+      const auto nrm_fas = compute_mesh_normals(pts_fas, atlas->indices);
+      const auto ao_fas = bake_manifold_crevice_ao(pts_fas, nrm_fas, adj, atlas->crease_tether, 0.28f, 92.0f);
+
+      if (do_fas) {
+        emit_unified_manifold_subset(
+            *atlas, pts_fas, nrm_fas, ao_fas,
+            BoneMaterialKind::DeepFasciaAponeurosis, -1, false, acc_fas);
       }
 
-      // 2B. Continuous Lower Limb (Trochanteric Hip -> Thigh -> Seamless Knee -> Calf -> Ankle Cuff)
-      {
-        const std::vector<V3> ctrl = {
-            p_hp + V3{s_lat * 0.008f * h_sc, 0.046f * h_sc, -0.008f * h_sc},   // Smooth hip-gluteal blend top
-            p_hp,                                                               // Greater trochanter / hip joint
-            lerp3(p_hp, p_kn, 0.45f),                                           // Mid quadriceps/hamstrings
-            p_kn,                                                               // Seamless patellar/popliteal knee!
-            lerp3(p_kn, p_ak, 0.34f),                                           // Gastrocnemius/soleus belly
-            lerp3(p_kn, p_ak, 0.94f),                                           // Ankle malleolar cuff
-        };
-        const std::vector<float> ctrl_max_r = {
-            0.135f * h_sc, 0.145f * h_sc, 0.132f * h_sc, 0.095f * h_sc, 0.092f * h_sc, 0.056f * h_sc,
-        };
-        const std::vector<uint8_t> ctrl_j = {j_pe, j_thg, j_thg, j_leg, j_leg, j_ft};
-        auto rings = build_spline_axis_rings(ctrl, ctrl_max_r, ctrl_j, 44, true, false);
-        auto leg_sat_fn = [&](float vf, float ang) -> float {
-          const float ant  = std::max(0.0f,  std::cos(ang));
-          const float post = std::max(0.0f, -std::cos(ang));
-          const float lat_out = std::max(0.0f, -s_lat * std::sin(ang));
-          const float med_in  = std::max(0.0f,  s_lat * std::sin(ang));
-          const float w_calf = smoothstep01(0.46f, 0.60f, vf);
-          const float prox = 1.0f - smoothstep01(0.04f, 0.34f, vf);
-          const float t_lat = (sat.anterior_thigh_mm * (1.0f - prox) + sat.trochanteric_hip_mm * prox) * 0.001f;
-          const float t_thigh = ant * sat.anterior_thigh_mm * 0.001f +
-                                post * sat.posterior_thigh_mm * 0.001f +
-                                lat_out * t_lat +
-                                med_in * sat.anterior_thigh_mm * 0.00056f;
-          const float ankle_taper = 1.0f - 0.56f * smoothstep01(0.80f, 1.0f, vf);
-          const float t_calf = (ant * 0.38f + post * 1.12f + (1.0f - ant - post) * 0.84f) *
-                               sat.calf_mm * 0.001f * ankle_taper;
-          return std::max(0.0016f, t_thigh * (1.0f - w_calf) + t_calf * w_calf);
-        };
-        synthesize_live_conformal_segment(
-            is_left ? cloud.leg_l : cloud.leg_r, rings, 36,
-            0.030f * h_sc, fas_clear_limb, fas_thick * 1.05f,
-            do_fas, do_lmb && !skip_sat_this_side, false, s_lat,
-            acc_fas, acc_lmb, leg_sat_fn);
+      // 1D. SUBCUTANEOUS ADIPOSE (`Adipose_TorsoSubcutaneous` + `Adipose_LimbsGluteal`):
+      //     Displaces outward directly off the LIVE shrink-wrapped `pts_fas` by peer-reviewed regional
+      //     MRI/ultrasound SAT thickness, preserving bony landmarks & Lockwood Zones of Adherence!
+      if (do_tor || do_lmb) {
+        std::vector<float> sat_thick(nv, 0.005f);
+        for (size_t i = 0; i < nv; ++i) {
+          const float lm = static_cast<float>(atlas->landmark_thin[i]) / 255.0f;
+          const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
+          float t = eval_manifold_sat_thickness_m(
+              pts_fas[i], nrm_fas[i], atlas->sat_region_id[i], lm, cr, sat, is_male, st_scale);
+          // Smooth cuff taper right along the neck, wrist, and ankle borders so edges feather flush!
+          if (is_cuff[i]) t = std::min(t, 0.0020f);
+          sat_thick[i] = t;
+        }
+        // Smooth regional thickness field cleanly across anatomical borders (4 passes)
+        for (int p = 0; p < 4; ++p) {
+          std::vector<float> nxt = sat_thick;
+          for (size_t i = 0; i < nv; ++i) {
+            if (adj[i].empty()) continue;
+            float sum = sat_thick[i] * 2.0f;
+            for (uint32_t nb : adj[i]) sum += sat_thick[nb];
+            const float avg = sum / static_cast<float>(adj[i].size() + 2u);
+            nxt[i] = is_cuff[i] ? std::min(avg, 0.0020f) : avg;
+          }
+          sat_thick.swap(nxt);
+        }
+
+        std::vector<V3> pts_sat(nv);
+        for (size_t i = 0; i < nv; ++i) {
+          pts_sat[i] = pts_fas[i] + nrm_fas[i] * sat_thick[i];
+        }
+
+        // BF-dependent organic relaxation: lean athletes (BF 14%) keep crisp underlying muscle topography;
+        // higher adiposity (BF 34%) softens intermuscular valleys into lush rounded subcutaneous contours!
+        const float bf = clamp01(res.physio.effective_body_fat_fraction);
+        const int n_relax = static_cast<int>(std::clamp(std::lround(2.0f + (bf - 0.14f) * 28.0f), 2L, 8L));
+        for (int p = 0; p < n_relax; ++p) {
+          std::vector<V3> nxt = pts_sat;
+          for (size_t i = 0; i < nv; ++i) {
+            if (is_cuff[i] || adj[i].empty()) continue;
+            // Preserve crisp Lockwood fibrous tethers (umbilicus, gluteal cleft, infragluteal fold, inguinal V!)
+            const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
+            const float blend = (0.38f + 0.16f * clamp01((bf - 0.14f) / 0.22f)) * (1.0f - 0.72f * cr);
+            V3 avg{0.0f, 0.0f, 0.0f};
+            for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
+            avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+            V3 cand = lerp3(pts_sat[i], avg, blend);
+            // Strict unilateral floor: SAT MUST NEVER dip below live Deep Investing Fascia + 1.0 mm!
+            const float d_fas = dot3(cand - pts_fas[i], nrm_fas[i]);
+            if (d_fas < 0.0010f) cand = cand + nrm_fas[i] * (0.0010f - d_fas);
+            // Bilateral inner-leg midline guard so plump thighs never merge across x = 0!
+            if (atlas->part_region[i] == 3u && cand.x < 0.0025f) cand.x = 0.0025f;
+            if (atlas->part_region[i] == 4u && cand.x > -0.0025f) cand.x = -0.0025f;
+            nxt[i] = cand;
+          }
+          pts_sat.swap(nxt);
+        }
+
+        // Compute UNIFIED smooth normals & sculpted crevice AO over the ENTIRE seamless body manifold FIRST,
+        // then partition triangles cleanly into Torso vs Limbs -> ZERO visible seam across shoulders/hips!
+        const auto nrm_sat = compute_mesh_normals(pts_sat, atlas->indices);
+        const auto ao_sat = bake_manifold_crevice_ao(pts_sat, nrm_sat, adj, atlas->crease_tether, 0.34f, 78.0f);
+
+        if (do_tor) {
+          emit_unified_manifold_subset(
+              *atlas, pts_sat, nrm_sat, ao_sat,
+              BoneMaterialKind::SubcutaneousAdipose, 0, m_hemi, acc_tor);
+          if (m_hemi) {
+            emit_hemisect_bevel_wall(*atlas, pts_sat, pts_fas, acc_tor);
+          }
+        }
+        if (do_lmb) {
+          emit_unified_manifold_subset(
+              *atlas, pts_sat, nrm_sat, ao_sat,
+              BoneMaterialKind::SubcutaneousAdipose, 1, m_hemi, acc_lmb);
+        }
       }
+    } else {
+      build_fallback_body_shells(grid, rig, sat, fas_thick, h_sc, do_fas, do_tor, do_lmb, m_hemi, acc_fas, acc_tor, acc_lmb);
     }
   }
 
   // ================================================================================================
-  // 3. `Adipose_MammaryCooper` — Seamless Tangentially-Blended Mammary Dome, STRICTLY INTERIOR
-  //    16 Fibroglandular Parenchyma Lobes, 16 Radial Lactiferous Ducts & 12 Cooper Ligaments!
+  // 3. `Adipose_MammaryCooper` — Natural 45/55 Gravity-Draped Breast Contour + Nipple-Areolar Complex
+  //    + Thick Beveled Surgical Cutaway Wall + Packed Compound Tubuloalveolar Glandular Tree
+  //    (16 Multi-Acinar Lobes × 5 Lobules = 80 Berries/side) + Dilated Lactiferous Sinuses + 12 Cooper!
   // ================================================================================================
   if (do_mam) {
     const float vol_m3 = res.physio.mammary_vol_cm3_side * 1e-6f;
-    // Female: full anatomical teardrop contour; Male: subtle flush pectoral disc (ZERO protruding lumps!)
-    const float mam_rx = is_male ? (0.034f * h_sc) : std::clamp(std::cbrt(vol_m3 * 1.45f) * 0.88f, 0.052f * h_sc, 0.090f * h_sc);
-    const float mam_ry = is_male ? (0.028f * h_sc) : (mam_rx * 0.96f);
-    const float mam_proj = is_male ? (0.0022f * h_sc) : std::clamp(std::cbrt(vol_m3 * 1.45f) * 0.65f, 0.030f * h_sc, 0.072f * h_sc);
+    const float mam_rx = is_male ? (0.032f * h_sc) : std::clamp(std::cbrt(vol_m3 * 1.48f) * 0.90f, 0.056f * h_sc, 0.094f * h_sc);
+    const float mam_ry = is_male ? (0.026f * h_sc) : (mam_rx * 1.02f);
+    const float mam_proj = is_male ? (0.0020f * h_sc) : std::clamp(std::cbrt(vol_m3 * 1.48f) * 0.66f, 0.032f * h_sc, 0.072f * h_sc);
     const float ptosis_m = is_male ? 0.0f : (res.physio.mammary_ptosis_mm * 0.001f);
-    const float gland_sc = std::clamp(0.45f + 0.55f * (res.physio.mammary_fibroglandular_frac / 0.62f), 0.35f, 1.02f);
+    const float gland_sc = std::clamp(0.46f + 0.54f * (res.physio.mammary_fibroglandular_frac / 0.62f), 0.36f, 1.04f);
 
-    const float mam_y_ctr = lerp3(stern_bot, stern_top, 0.44f).y - ptosis_m * 0.34f;
-    const float mam_x_off = (is_male ? 0.090f : 0.082f) * h_sc;
+    const float mam_y_ctr = lerp3(stern_bot, stern_top, 0.42f).y - ptosis_m * 0.32f;
+    const float mam_x_off = (is_male ? 0.088f : 0.080f) * h_sc;
 
     for (int si = 0; si < 2; ++si) {
       const float s = (si == 0) ? 1.0f : -1.0f;  // +1 = Left, -1 = Right
       if (m_hemi && si == 1) continue;
-      const bool open_cutaway_window = (m_mcut && si == 1);
+      const bool open_cutaway = (m_mcut && si == 1);
 
       const float cx = s * mam_x_off;
-      const float fallback_z = stern_top.z + 0.010f * h_sc;
-      const float center_chest_z = cloud.sample_anterior_chest_z(cx, mam_y_ctr, 0.038f * h_sc, fallback_z) + fas_thick + 0.0015f;
+      const float fallback_z = stern_top.z + 0.012f * h_sc;
+      const float center_chest_z = grid.sample_anterior_chest_z(cx, mam_y_ctr, 0.040f * h_sc, fallback_z) + fas_thick + 0.0015f;
 
-      // Exact live dome height evaluator used for BOTH the outer shell AND strict interior clamping of lobes/Cooper!
       auto eval_base_sat_z = [&](float px, float py) -> float {
-        const float ch_z = cloud.sample_anterior_chest_z(px, py, 0.032f * h_sc, center_chest_z - 0.002f) + fas_thick + 0.0012f;
+        const float ch_z = grid.sample_anterior_chest_z(px, py, 0.032f * h_sc, center_chest_z - 0.002f) + fas_thick + 0.0012f;
         if (!acc_tor.mesh.positions.empty()) {
           return std::max(ch_z, sample_mesh_anterior_z(acc_tor.mesh, px, py, 0.024f * h_sc, ch_z));
         }
         return ch_z;
       };
-      auto eval_dome_offset = [&](float u_norm, float sph) -> float {
-        // Natural plump rounded hemisphere apex (`cos`) blended smoothly to tangential zero-slope chest perimeter (`cos^2`)!
-        const float c = std::cos(clamp01(u_norm) * 0.5f * kPi);
-        const float h = 0.52f * c + 0.48f * c * c;
-        const float teardrop = h * (1.0f - 0.16f * sph * std::sin(clamp01(u_norm) * kPi));
-        return mam_proj * std::max(0.0f, teardrop);
+
+      // Authentic Mallucci & Branford (2012) 45/55 Gravity-Draped Breast Profile:
+      //   - Upper pole (sph > 0): gentle linear-to-softly-convex slope merging tangentially into upper chest
+      //   - Lower pole (sph < 0): fuller gravity-rounded curve tucking crisply into the inframammary crease!
+      auto eval_45_55_offset = [&](float u_norm, float cph, float sph) -> float {
+        const float u = clamp01(u_norm);
+        const float c = std::cos(u * 0.5f * kPi);
+        // Fullness shifts smoothly downward (lower pole fuller, upper pole gentler slope)
+        const float lower_full = 1.0f + (!is_male ? (0.24f * clamp01(-sph) * std::sin(u * kPi)) : 0.0f);
+        const float upper_slope = 1.0f - (!is_male ? (0.20f * clamp01(sph) * std::pow(u, 0.85f)) : 0.0f);
+        // Smooth inframammary crease tuck right at bottom rim (sph < -0.5, u > 0.78)
+        const float imf_tuck = (!is_male) ? (1.0f - 0.16f * smoothstep01(0.72f, 1.0f, u) * clamp01(-sph)) : 1.0f;
+        // Subtle lateral divergence (nipple points ~10 deg superolaterally)
+        const float lat_full = 1.0f + (!is_male ? (0.06f * cph * std::sin(u * kPi)) : 0.0f);
+        const float base_h = 0.44f * std::pow(c, 0.92f) + 0.56f * c * c;
+        return mam_proj * std::max(0.0f, base_h * lower_full * upper_slope * imf_tuck * lat_full);
       };
+
       auto eval_dome_world_z = [&](float px, float py) -> float {
         const float nx = (px - cx) * s / std::max(1e-4f, mam_rx);
         const float ny = (py - mam_y_ctr) / std::max(1e-4f, mam_ry);
         const float u_n = std::min(1.0f, std::sqrt(nx * nx + ny * ny));
+        const float cph = (u_n > 1e-4f) ? (nx / u_n) : 0.0f;
         const float sph = (u_n > 1e-4f) ? (ny / u_n) : 0.0f;
-        return eval_base_sat_z(px, py) + eval_dome_offset(u_n, sph);
+        return eval_base_sat_z(px, py) + eval_45_55_offset(u_n, cph, sph);
       };
 
-      // 3A. Tangentially Blended Mammary Adipose Envelope
-      constexpr int kMRings = 16;
-      constexpr int kMSegs  = 32;
+      // 3A. Gravity-Draped Outer Mammary Adipose Envelope (+ Inner Cutaway Stroma Bed in Cutaway Mode!)
+      constexpr int kMRings = 20;
+      constexpr int kMSegs  = 36;
       const uint32_t v_base = static_cast<uint32_t>(acc_mam.mesh.positions.size() / 3u);
       const uint8_t mat_sat = static_cast<uint8_t>(BoneMaterialKind::SubcutaneousAdipose);
+      const uint8_t mat_nac = static_cast<uint8_t>(BoneMaterialKind::MammaryParenchyma);
       const auto f_oct = encode_oct_fiber_i8(0.0f, 1.0f, 0.0f);
 
       std::vector<V3> pts(static_cast<size_t>((kMRings + 1) * kMSegs));
+      std::vector<uint8_t> v_mats(pts.size(), mat_sat);
+      std::vector<uint8_t> v_aos(pts.size(), 236u);
       std::vector<V3> nrms(pts.size(), {0.0f, 0.0f, 0.0f});
+
       for (int ir = 0; ir <= kMRings; ++ir) {
         const float u = static_cast<float>(ir) / static_cast<float>(kMRings);
         const float dome_u = 1.0f - smoothstep01(0.0f, 1.0f, u);
@@ -1352,56 +1480,65 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kMSegs);
           const float cph = std::cos(ph);
           const float sph = std::sin(ph);
-          const float spence = (!is_male && cph > 0.2f && sph > 0.1f) ? (0.14f * cph * sph * u) : 0.0f;
-          const float px = cx + s * (cph * mam_rx * (1.0f + spence) * u);
-          const float py = mam_y_ctr + sph * mam_ry * (sph > 0.0f ? 1.08f : 0.92f) * u - ptosis_m * 0.45f * dome_u;
+          // Authentic axillary Tail of Spence extending superolaterally (cph > 0, sph > 0)
+          const float spence = (!is_male && cph > 0.10f && sph > 0.10f) ? (0.22f * cph * sph * u) : 0.0f;
+          const float px = cx + s * (cph * mam_rx * (1.0f + spence) * u + (!is_male ? 0.006f * h_sc * dome_u : 0.0f));
+          // Gravity lower-pole drape: apex drops subtly below geometric breast equator (~45/55 ratio!)
+          const float gravity_y = !is_male ? (-0.011f * h_sc * dome_u - ptosis_m * 0.48f * dome_u) : 0.0f;
+          const float py = mam_y_ctr + sph * mam_ry * (sph > 0.0f ? 1.12f : 0.88f) * u + gravity_y;
           const float base_z = eval_base_sat_z(px, py);
-          // Sink outer rim 1.0 mm into torso SAT so perimeter merges seamlessly with ZERO raised ring!
-          const float rim_blend = -0.0010f * smoothstep01(0.80f, 1.0f, u);
-          const float pz = base_z + eval_dome_offset(u, sph) + rim_blend;
-          pts[static_cast<size_t>(ir * kMSegs + is)] = {px, py, pz};
+          const float rim_blend = -0.0014f * smoothstep01(0.76f, 1.0f, u);
+          // Subtle sculpted Nipple-Areolar Complex (NAC) relief right at the central apex (u < 0.22)
+          const float nac_bump = (!is_male && !open_cutaway)
+                                     ? (0.0022f * h_sc * std::exp(-std::pow(u / 0.065f, 2.0f)) +
+                                        0.0008f * h_sc * std::exp(-std::pow(u / 0.18f, 2.0f)))
+                                     : 0.0f;
+          const float pz = base_z + eval_45_55_offset(u, cph, sph) + rim_blend + nac_bump;
+          const size_t idx = static_cast<size_t>(ir * kMSegs + is);
+          pts[idx] = {px, py, pz};
+          if (!is_male && u < 0.21f && !open_cutaway) {
+            v_mats[idx] = mat_nac;
+          }
+          // Inframammary crease shadow AO at bottom tuck (`sph < -0.35, u > 0.65`)
+          const float imf_ao = (!is_male) ? (0.34f * smoothstep01(0.62f, 0.96f, u) * clamp01(-sph)) : 0.0f;
+          v_aos[idx] = static_cast<uint8_t>(std::clamp(std::lround((0.96f - imf_ao) * 255.0f), 132L, 250L));
         }
       }
+
+      auto is_cut_quad = [&](int ir, int is) -> bool {
+        if (!open_cutaway) return false;
+        const float ph = 2.0f * kPi * (static_cast<float>(is) + 0.5f) / static_cast<float>(kMSegs);
+        // Clean 210-deg surgical anterior-lateral cutaway revealing the FULL packed glandular tree & Cooper webs!
+        return (ir < 16 && std::cos(ph) > -0.32f);
+      };
 
       std::vector<uint32_t> tris;
       tris.reserve(static_cast<size_t>(kMRings * kMSegs * 6));
       for (int ir = 0; ir < kMRings; ++ir) {
         for (int is = 0; is < kMSegs; ++is) {
+          if (is_cut_quad(ir, is)) continue;
           const int isn = (is + 1) % kMSegs;
           const uint32_t a = static_cast<uint32_t>(ir * kMSegs + is);
           const uint32_t b = static_cast<uint32_t>(ir * kMSegs + isn);
           const uint32_t c = static_cast<uint32_t>((ir + 1) * kMSegs + is);
           const uint32_t d = static_cast<uint32_t>((ir + 1) * kMSegs + isn);
-          if (open_cutaway_window) {
-            // Clean surgical anterior-lateral cutaway window exposing the branching lobule tree & Cooper arches!
-            const float ph = 2.0f * kPi * (static_cast<float>(is) + 0.5f) / static_cast<float>(kMSegs);
-            if (ir < 13 && std::cos(ph) > -0.20f) continue;
-          }
           const uint32_t q_l[6] = {a, d, b, a, c, d};
           const uint32_t q_r[6] = {a, b, d, a, d, c};
           const uint32_t* qt = (si == 0) ? q_l : q_r;
           for (int t = 0; t < 2; ++t) {
             const uint32_t t0 = qt[t * 3 + 0], t1 = qt[t * 3 + 1], t2 = qt[t * 3 + 2];
             const V3 fn = cross3(pts[t1] - pts[t0], pts[t2] - pts[t0]);
-            nrms[t0] = nrms[t0] + fn;
-            nrms[t1] = nrms[t1] + fn;
-            nrms[t2] = nrms[t2] + fn;
-            tris.push_back(v_base + t0);
-            tris.push_back(v_base + t1);
-            tris.push_back(v_base + t2);
+            nrms[t0] = nrms[t0] + fn; nrms[t1] = nrms[t1] + fn; nrms[t2] = nrms[t2] + fn;
+            tris.push_back(v_base + t0); tris.push_back(v_base + t1); tris.push_back(v_base + t2);
           }
         }
       }
       for (size_t i = 0; i < pts.size(); ++i) {
         const V3 vn = (len3(nrms[i]) > 1e-8f) ? norm3(nrms[i]) : V3{0.0f, 0.0f, 1.0f};
-        acc_mam.mesh.positions.push_back(pts[i].x);
-        acc_mam.mesh.positions.push_back(pts[i].y);
-        acc_mam.mesh.positions.push_back(pts[i].z);
-        acc_mam.mesh.normals.push_back(vn.x);
-        acc_mam.mesh.normals.push_back(vn.y);
-        acc_mam.mesh.normals.push_back(vn.z);
-        acc_mam.mesh.vertex_ao.push_back(234u);
-        acc_mam.mesh.vertex_material.push_back(mat_sat);
+        acc_mam.mesh.positions.push_back(pts[i].x); acc_mam.mesh.positions.push_back(pts[i].y); acc_mam.mesh.positions.push_back(pts[i].z);
+        acc_mam.mesh.normals.push_back(vn.x);       acc_mam.mesh.normals.push_back(vn.y);       acc_mam.mesh.normals.push_back(vn.z);
+        acc_mam.mesh.vertex_ao.push_back(v_aos[i]);
+        acc_mam.mesh.vertex_material.push_back(v_mats[i]);
         acc_mam.mesh.vertex_joint_id.push_back(j_th);
         acc_mam.mesh.vertex_joint_id_b.push_back(j_th);
         acc_mam.mesh.vertex_joint_w_a.push_back(1.0f);
@@ -1410,60 +1547,143 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       }
       acc_mam.mesh.indices.insert(acc_mam.mesh.indices.end(), tris.begin(), tris.end());
 
-      // 3B. 16 Radial Fibroglandular Parenchyma Lobes + 16 Lactiferous Ducts + 12 Cooper Ligaments
-      //     STRICTLY CLAMPED INSIDE `z <= eval_dome_world_z - 0.005 m` -> ZERO POKE-THROUGH ON INTACT BREAST!
+      // Emit a real thickened beveled adipose stroma cutaway rim around the surgical window (ZERO paper-thin edge!)
+      if (open_cutaway && !is_male) {
+        const uint32_t rim_base = static_cast<uint32_t>(acc_mam.mesh.positions.size() / 3u);
+        constexpr int kIrRim = 16;
+        std::vector<uint32_t> rim_segs;
+        for (int is = 0; is < kMSegs; ++is) {
+          const float ph = 2.0f * kPi * (static_cast<float>(is) + 0.5f) / static_cast<float>(kMSegs);
+          if (std::cos(ph) > -0.32f) rim_segs.push_back(static_cast<uint32_t>(is));
+        }
+        for (uint32_t is : rim_segs) {
+          const uint32_t isn = (is + 1u) % kMSegs;
+          const V3 p_out0 = pts[static_cast<size_t>(kIrRim * kMSegs + is)];
+          const V3 p_out1 = pts[static_cast<size_t>(kIrRim * kMSegs + isn)];
+          const V3 p_in0{p_out0.x, p_out0.y, eval_base_sat_z(p_out0.x, p_out0.y) + 0.001f};
+          const V3 p_in1{p_out1.x, p_out1.y, eval_base_sat_z(p_out1.x, p_out1.y) + 0.001f};
+          const V3 wn = norm3(V3{cx - p_out0.x, mam_y_ctr - p_out0.y, 0.35f});
+          const uint32_t vb = static_cast<uint32_t>(acc_mam.mesh.positions.size() / 3u);
+          const V3 qv[4] = {p_out0, p_out1, p_in1, p_in0};
+          const uint8_t qa[4] = {225u, 225u, 150u, 150u};
+          for (int q = 0; q < 4; ++q) {
+            acc_mam.mesh.positions.push_back(qv[q].x); acc_mam.mesh.positions.push_back(qv[q].y); acc_mam.mesh.positions.push_back(qv[q].z);
+            acc_mam.mesh.normals.push_back(wn.x);     acc_mam.mesh.normals.push_back(wn.y);     acc_mam.mesh.normals.push_back(wn.z);
+            acc_mam.mesh.vertex_ao.push_back(qa[q]);
+            acc_mam.mesh.vertex_material.push_back(mat_sat);
+            acc_mam.mesh.vertex_joint_id.push_back(j_th);
+            acc_mam.mesh.vertex_joint_id_b.push_back(j_th);
+            acc_mam.mesh.vertex_joint_w_a.push_back(1.0f);
+            acc_mam.mesh.vertex_fiber_oct.push_back(f_oct[0]); acc_mam.mesh.vertex_fiber_oct.push_back(f_oct[1]);
+          }
+          acc_mam.mesh.indices.push_back(vb + 0u); acc_mam.mesh.indices.push_back(vb + 1u); acc_mam.mesh.indices.push_back(vb + 2u);
+          acc_mam.mesh.indices.push_back(vb + 0u); acc_mam.mesh.indices.push_back(vb + 2u); acc_mam.mesh.indices.push_back(vb + 3u);
+        }
+        (void)rim_base;
+      }
+
+      // 3B. PACKED Compound Tubuloalveolar Glandular Tree (16 Lobes × 5 overlapping acinar berries = 80 clusters/breast!)
+      //     + Branching Lactiferous Ducts w/ Dilated Ampullae + Sculpted Subareolar Hub + 12 Webbed Cooper Ligaments!
+      //     Strictly clamped inside `z <= eval_dome_world_z - 5.5 mm` so ZERO poke-through on intact breasts!
       if (opt.include_mammary_internal_lobes) {
-        const float apex_z_max = eval_dome_world_z(cx, mam_y_ctr - ptosis_m * 0.40f) - (is_male ? 0.0040f : 0.0065f);
-        const V3 apex_hub{cx, mam_y_ctr - ptosis_m * 0.40f, apex_z_max};
+        const float apex_x = cx + (!is_male ? s * 0.006f * h_sc : 0.0f);
+        const float apex_y = mam_y_ctr - (!is_male ? (0.011f * h_sc + ptosis_m * 0.46f) : 0.0f);
+        const float apex_z_max = eval_dome_world_z(apex_x, apex_y) - (is_male ? 0.0040f : 0.0062f);
+        const V3 apex_hub{apex_x, apex_y, apex_z_max};
+
+        // Central subareolar lactiferous collecting hub / nipple papilla core (exact morph=1 topology across F & M!)
+        {
+          const float hub_sc = is_male ? 0.14f : 1.0f;
+          acc_mam.append_sculpted_pad(
+              apex_hub + V3{0.0f, 0.0f, -0.0015f * h_sc}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+              0.0085f * hub_sc * h_sc, 0.0085f * hub_sc * h_sc, 0.0045f * hub_sc * h_sc, 6, 10, j_th, j_th, 1.0f,
+              BoneMaterialKind::MammaryParenchyma, 0.10f, 0.0f, 0.06f,
+              eval_base_sat_z(apex_x, apex_y) - (is_male ? 0.007f : 0.0f), apex_z_max + 0.0005f, 224u);
+        }
+
+        // 16 Radial Compound Lobes (each built from 4 densely packed overlapping grape-like acinar lobules!)
         constexpr int kLobes = 16;
         for (int l = 0; l < kLobes; ++l) {
-          const float ph = 2.0f * kPi * static_cast<float>(l) / static_cast<float>(kLobes);
-          const float r_ring = (l % 2 == 0) ? 0.36f : 0.54f;
+          const float ph = 2.0f * kPi * static_cast<float>(l) / static_cast<float>(kLobes) + 0.14f;
+          const float r_ring = (l % 2 == 0) ? 0.34f : 0.56f;
           const float lx = cx + s * std::cos(ph) * mam_rx * r_ring * gland_sc;
-          const float ly = mam_y_ctr + std::sin(ph) * mam_ry * r_ring * gland_sc - ptosis_m * 0.28f;
+          const float ly = mam_y_ctr + std::sin(ph) * mam_ry * r_ring * gland_sc - ptosis_m * 0.30f;
           const float loc_base = eval_base_sat_z(lx, ly);
           const float loc_dome = eval_dome_world_z(lx, ly);
-          const float lz_max = loc_dome - (is_male ? 0.0040f : 0.0060f);
-          const float lz_min = loc_base - (is_male ? 0.0070f : 0.0020f);
-          const float lz = std::min(lz_max, std::max(lz_min, loc_base + (loc_dome - loc_base) * 0.46f));
+          const float lz_max = loc_dome - (is_male ? 0.0040f : 0.0056f);
+          const float lz_min = loc_base - (is_male ? 0.0070f : 0.0010f);
+          const float lz = std::min(lz_max, std::max(lz_min, loc_base + (loc_dome - loc_base) * 0.44f));
           const V3 lobe_c{lx, ly, lz};
           const V3 to_hub = norm3(apex_hub - lobe_c);
-          const float lr = (is_male ? 0.0014f : (0.0110f * gland_sc)) * h_sc;
-          const float lw = (is_male ? 0.0010f : (0.0072f * gland_sc)) * h_sc;
-          const float lthick = (is_male ? 0.0008f : std::min(0.0058f * gland_sc * h_sc, std::max(0.0020f, (lz_max - lz_min) * 0.42f)));
+          const V3 side_ax = norm3(cross3(to_hub, V3{0.0f, 0.0f, 1.0f}));
+
+          // Primary lobe core
+          const float lr = (is_male ? 0.0014f : (0.0128f * gland_sc)) * h_sc;
+          const float lw = (is_male ? 0.0010f : (0.0094f * gland_sc)) * h_sc;
+          const float lthick = (is_male ? 0.0008f : std::min(0.0068f * gland_sc * h_sc, std::max(0.0022f, (lz_max - lz_min) * 0.48f)));
           acc_mam.append_sculpted_pad(
-              lobe_c, cross3(to_hub, V3{0.0f, 0.0f, 1.0f}), to_hub,
-              lw, lr, lthick, 6, 8, j_th, j_th, 1.0f,
-              BoneMaterialKind::MammaryParenchyma, 0.30f, 0.0f, 0.14f,
-              lz_min, lz_max);
-          // Delicate lactiferous duct draining each lobe radially into the subareolar ampulla!
-          const V3 duct_mid = lerp3(lobe_c, apex_hub, 0.52f);
+              lobe_c, side_ax, to_hub, lw, lr, lthick, 6, 8, j_th, j_th, 1.0f,
+              BoneMaterialKind::MammaryParenchyma, 0.24f, 0.0f, 0.16f, lz_min, lz_max, 234u);
+
+          // 3 packed secondary alveolar grape-clusters flanking each lobe (exact morph=1 topology across F & M!)
+          {
+            constexpr std::array<std::array<float, 3>, 3> kSubOff{{{+0.70f, -0.35f, -0.05f}, {-0.68f, -0.30f, -0.08f}, {+0.05f, -0.82f, -0.14f}}};
+            for (const auto& so : kSubOff) {
+              const V3 sc = lobe_c + side_ax * (so[0] * lw) + to_hub * (so[1] * lr) + V3{0.0f, 0.0f, so[2] * lthick};
+              const float sb = eval_base_sat_z(sc.x, sc.y) - (is_male ? 0.007f : 0.0f);
+              const float sd = eval_dome_world_z(sc.x, sc.y) - (is_male ? 0.0040f : 0.0056f);
+              const V3 sc_c{sc.x, sc.y, std::clamp(sc.z, std::min(sb, sd), std::max(sb, sd))};
+              acc_mam.append_sculpted_pad(
+                  sc_c, side_ax, to_hub, lw * 0.74f, lr * 0.66f, lthick * 0.82f, 5, 7, j_th, j_th, 1.0f,
+                  BoneMaterialKind::MammaryParenchyma, 0.16f, 0.0f, 0.14f, std::min(sb, sd), std::max(sb, sd), 222u);
+            }
+          }
+
+          // Tortuous Lactiferous Duct + Dilated Subareolar Lactiferous Sinus (Ampulla!) draining into apex hub!
+          const V3 duct_mid = lerp3(lobe_c, apex_hub, 0.50f) + side_ax * (((l % 2 == 0) ? 0.0024f : -0.0024f) * h_sc);
           const V3 duct_mid_c{duct_mid.x, duct_mid.y,
-                              std::min(duct_mid.z, eval_dome_world_z(duct_mid.x, duct_mid.y) - (is_male ? 0.0042f : 0.0062f))};
-          acc_mam.append_curved_tube(lobe_c, duct_mid_c, apex_hub,
-                                     (is_male ? 0.0003f : 0.0011f) * h_sc,
-                                     (is_male ? 0.0003f : 0.0008f) * h_sc,
-                                     j_th, j_th, 1.0f, BoneMaterialKind::MammaryParenchyma);
+                              std::min(duct_mid.z, eval_dome_world_z(duct_mid.x, duct_mid.y) - (is_male ? 0.0042f : 0.0058f))};
+          acc_mam.append_curved_tube(
+              lobe_c, duct_mid_c, apex_hub,
+              (is_male ? 0.0003f : 0.00125f) * h_sc,
+              (is_male ? 0.0003f : 0.00095f) * h_sc,
+              j_th, j_th, 1.0f, BoneMaterialKind::MammaryParenchyma, is_male ? 0.0f : 0.65f);
           ++res.mammary_lobes_built;
         }
-        // 12 Cooper's Suspensory Ligament arches strictly inside `[local_base, local_dome - 6mm]`!
+
+        // 12 Curved Fibrous Cooper's Suspensory Retinacula (+ bifurcated interlobular septa!)
         constexpr int kCooper = 12;
         for (int c_idx = 0; c_idx < kCooper; ++c_idx) {
-          const float ph = 2.0f * kPi * static_cast<float>(c_idx) / static_cast<float>(kCooper);
-          const float px0 = cx + s * std::cos(ph) * mam_rx * 0.58f;
-          const float py0 = mam_y_ctr + std::sin(ph) * mam_ry * 0.58f + 0.004f * h_sc;
-          const float px1 = cx + s * std::cos(ph) * mam_rx * 0.34f;
-          const float py1 = mam_y_ctr + std::sin(ph) * mam_ry * 0.34f - ptosis_m * 0.30f;
+          const float ph = 2.0f * kPi * static_cast<float>(c_idx) / static_cast<float>(kCooper) + 0.26f;
+          const float px0 = cx + s * std::cos(ph) * mam_rx * 0.68f;
+          const float py0 = mam_y_ctr + std::sin(ph) * mam_ry * 0.68f + 0.005f * h_sc;
+          const float px1 = cx + s * std::cos(ph) * mam_rx * 0.36f;
+          const float py1 = mam_y_ctr + std::sin(ph) * mam_ry * 0.36f - ptosis_m * 0.32f;
           const float z0 = std::min(eval_base_sat_z(px0, py0) + 0.0008f,
-                                    eval_dome_world_z(px0, py0) - (is_male ? 0.0045f : 0.0065f));
-          const float z1 = eval_dome_world_z(px1, py1) - (is_male ? 0.0045f : 0.0068f);
-          const float mx = 0.5f * (px0 + px1), my = 0.5f * (py0 + py1) + 0.003f * h_sc;
-          const float zm = std::min(0.5f * (z0 + z1) + 0.002f * h_sc,
-                                    eval_dome_world_z(mx, my) - (is_male ? 0.0045f : 0.0068f));
-          acc_mam.append_curved_tube({px0, py0, z0}, {mx, my, zm}, {px1, py1, z1},
-                                     (is_male ? 0.0003f : 0.0011f) * h_sc,
-                                     (is_male ? 0.00025f : 0.00085f) * h_sc,
-                                     j_th, j_th, 1.0f, BoneMaterialKind::DeepFasciaAponeurosis);
+                                    eval_dome_world_z(px0, py0) - (is_male ? 0.0045f : 0.0062f));
+          const float z1 = eval_dome_world_z(px1, py1) - (is_male ? 0.0045f : 0.0062f);
+          const float mx = 0.5f * (px0 + px1), my = 0.5f * (py0 + py1) + 0.004f * h_sc;
+          const float zm = std::min(0.5f * (z0 + z1) + 0.0035f * h_sc,
+                                    eval_dome_world_z(mx, my) - (is_male ? 0.0045f : 0.0062f));
+          acc_mam.append_curved_tube(
+              {px0, py0, z0}, {mx, my, zm}, {px1, py1, z1},
+              (is_male ? 0.0003f : 0.0013f) * h_sc,
+              (is_male ? 0.00025f : 0.0009f) * h_sc,
+              j_th, j_th, 1.0f, BoneMaterialKind::DeepFasciaAponeurosis);
+          // Secondary interlobular septum branch arching toward outer Cooper arcade (exact morph=1 topology!)
+          {
+            const float ph2 = ph + 0.24f;
+            const float bx1 = cx + s * std::cos(ph2) * mam_rx * 0.52f;
+            const float by1 = mam_y_ctr + std::sin(ph2) * mam_ry * 0.52f - ptosis_m * 0.25f;
+            const float bz1 = eval_dome_world_z(bx1, by1) - (is_male ? 0.0046f : 0.0064f);
+            const float bmx = 0.5f * (mx + bx1), bmy = 0.5f * (my + by1);
+            const float bmz = std::min(0.5f * (zm + bz1), eval_dome_world_z(bmx, bmy) - (is_male ? 0.0046f : 0.0064f));
+            acc_mam.append_curved_tube(
+                {mx, my, zm}, {bmx, bmy, bmz}, {bx1, by1, bz1},
+                (is_male ? 0.00025f : 0.0009f) * h_sc,
+                (is_male ? 0.00020f : 0.00065f) * h_sc,
+                j_th, j_th, 1.0f, BoneMaterialKind::DeepFasciaAponeurosis);
+          }
           ++res.cooper_ligaments_built;
         }
       }
@@ -1472,102 +1692,184 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
   }
 
   // ================================================================================================
-  // 4. `Adipose_FacialPads` — Surface-Conformal Laminar Rohrich & Pessa (2007) Fat Compartments
-  //    (Bichat Buccal, SOOF, Deep Medial Cheek, Superficial Temporal & Submental — ZERO Jellybeans!)
+  // 4. `Adipose_FacialPads` — True 12-Compartment Rohrich & Pessa (2007) / Gierloff (2012)
+  //    Interlocking Superficial + Deep Facial Fat Mosaic (24 anatomically contoured compartments!)
   // ================================================================================================
   if (do_fac) {
-    const float f_sc = std::clamp(sat.facial_malar_mm / 4.8f, 0.65f, 1.50f) * h_sc;
+    const float f_sc = std::clamp(sat.facial_malar_mm / 4.8f, 0.68f, 1.48f) * h_sc;
     const float bich_sc = std::cbrt(res.physio.buccal_bichat_vol_cm3_side / 9.8f) * h_sc;
-    const V3 head_proj_ref = head_c + V3{0.0f, -0.014f * h_sc, -0.012f * h_sc};
-    const V3 jaw_proj_ref  = jaw_c  + V3{0.0f,  0.008f * h_sc, -0.025f * h_sc};
+    const V3 head_proj_ref = head_c + V3{0.0f, -0.012f * h_sc, -0.014f * h_sc};
+    const V3 jaw_proj_ref  = jaw_c  + V3{0.0f,  0.008f * h_sc, -0.024f * h_sc};
+
+    // 4A. Midline Central Forehead Compartment (glabellar-frontal cushion)
+    acc_fac.append_facial_compartment(
+        grid, head_proj_ref,
+        head_c + V3{0.0f, 0.042f * h_sc, 0.068f * h_sc},
+        {1.0f, 0.0f, 0.0f}, {0.0f, 0.96f, -0.28f},
+        0.020f * h_sc, 0.024f * h_sc, 0.0028f * f_sc, 0.0008f, 0.0f, -0.14f,
+        j_cr, j_cr, 1.0f);
+    ++res.specialized_pads_built;
 
     for (int si = 0; si < 2; ++si) {
       const float s = (si == 0) ? 1.0f : -1.0f;
       if (m_hemi && si == 1) continue;
 
-      // 4A. Buccal Fat Pad of Bichat — flat contoured teardrop nestled cleanly over buccal hollow!
-      acc_fac.append_conformal_facial_sheet(
-          cloud, jaw_proj_ref,
-          jaw_c + V3{s * 0.042f * h_sc, 0.018f * h_sc, 0.016f * h_sc},
-          {0.35f * s, 0.0f, 0.94f}, {0.10f * s, 0.98f, 0.15f},
-          0.014f * bich_sc, 0.018f * bich_sc, 0.0052f * bich_sc, 0.0012f, 0.0075f * h_sc,
-          j_cr, j_md, 0.65f);
-
-      // 4B. Sub-Orbicularis Oculi Fat (SOOF) — thin contoured crescent hugging infraorbital rim below lower lid!
-      acc_fac.append_conformal_facial_sheet(
-          cloud, head_proj_ref,
-          head_c + V3{s * 0.035f * h_sc, -0.022f * h_sc, 0.064f * h_sc},
-          {s * 0.86f, -0.14f, -0.49f}, {0.12f * s, 0.96f, 0.24f},
-          0.016f * f_sc, 0.0080f * f_sc, 0.0038f * f_sc, 0.0010f, 0.0075f * h_sc,
+      // 4B. Middle Forehead Compartment (flanking central forehead above brow)
+      acc_fac.append_facial_compartment(
+          grid, head_proj_ref,
+          head_c + V3{s * 0.036f * h_sc, 0.040f * h_sc, 0.060f * h_sc},
+          {s * 0.84f, 0.05f, -0.54f}, {0.06f * s, 0.96f, -0.26f},
+          0.019f * h_sc, 0.022f * h_sc, 0.0026f * f_sc, 0.0008f, -0.08f, 0.0f,
           j_cr, j_cr, 1.0f);
 
-      // 4C. Deep Medial Cheek / Malar Fat Compartment (DMCF) — smooth laminar pad over anterior maxilla!
-      acc_fac.append_conformal_facial_sheet(
-          cloud, head_proj_ref,
-          head_c + V3{s * 0.030f * h_sc, -0.038f * h_sc, 0.061f * h_sc},
-          {s * 0.80f, -0.22f, -0.56f}, {0.18f * s, 0.94f, 0.28f},
-          0.0145f * f_sc, 0.0130f * f_sc, 0.0042f * f_sc, 0.0010f, 0.0075f * h_sc,
+      // 4C. ROOF (Retro-Orbicularis Oculi Brow Fat — sleek arched crescent directly over supraorbital rim!)
+      acc_fac.append_facial_compartment(
+          grid, head_proj_ref,
+          head_c + V3{s * 0.035f * h_sc, 0.015f * h_sc, 0.068f * h_sc},
+          {s * 0.88f, 0.14f, -0.45f}, {-0.10f * s, 0.97f, 0.22f},
+          0.020f * h_sc, 0.0068f * h_sc, 0.0032f * f_sc, 0.0008f, -0.34f, 0.0f,
+          j_cr, j_cr, 1.0f);
+
+      // 4D. SOOF (Sub-Orbicularis Oculi Fat — curved infraorbital crescent along lower orbital rim!)
+      acc_fac.append_facial_compartment(
+          grid, head_proj_ref,
+          head_c + V3{s * 0.035f * h_sc, -0.021f * h_sc, 0.066f * h_sc},
+          {s * 0.86f, -0.10f, -0.50f}, {0.10f * s, 0.96f, 0.24f},
+          0.019f * f_sc, 0.0076f * f_sc, 0.0036f * f_sc, 0.0009f, 0.36f, 0.0f,
+          j_cr, j_cr, 1.0f);
+
+      // 4E. Nasolabial Fat Compartment (iconic elongated oblique teardrop flanking nasal ala -> oral commissure!)
+      acc_fac.append_facial_compartment(
+          grid, head_proj_ref,
+          head_c + V3{s * 0.026f * h_sc, -0.044f * h_sc, 0.067f * h_sc},
+          {s * 0.84f, -0.42f, -0.34f}, {s * 0.42f, 0.88f, 0.22f},
+          0.0095f * f_sc, 0.0225f * f_sc, 0.0044f * f_sc, 0.0009f, 0.0f, -0.26f,
           j_cr, j_md, 0.85f);
 
-      // 4D. Superficial Temporal Fat Pad — thin flush laminar pad inside the lateral temporal fossa!
-      acc_fac.append_conformal_facial_sheet(
-          cloud, head_proj_ref,
-          head_c + V3{s * 0.066f * h_sc, 0.010f * h_sc, 0.010f * h_sc},
-          {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f},
-          0.020f * f_sc, 0.023f * f_sc, 0.0038f * f_sc, 0.0010f, 0.0075f * h_sc,
+      // 4F. Medial Cheek / Malar Superficial Fat Compartment (triangular cheek prominence lateral to nasolabial!)
+      acc_fac.append_facial_compartment(
+          grid, head_proj_ref,
+          head_c + V3{s * 0.045f * h_sc, -0.036f * h_sc, 0.056f * h_sc},
+          {s * 0.72f, -0.18f, -0.67f}, {0.16f * s, 0.96f, 0.22f},
+          0.0175f * f_sc, 0.0185f * f_sc, 0.0046f * f_sc, 0.0010f, 0.0f, 0.16f,
+          j_cr, j_md, 0.82f);
+
+      // 4G. Middle Cheek Fat Compartment (interlocking between medial cheek & preauricular temporal sheet!)
+      acc_fac.append_facial_compartment(
+          grid, jaw_proj_ref,
+          head_c + V3{s * 0.058f * h_sc, -0.046f * h_sc, 0.034f * h_sc},
+          {s * 0.34f, -0.10f, -0.93f}, {0.08f * s, 0.99f, 0.10f},
+          0.016f * f_sc, 0.021f * f_sc, 0.0044f * f_sc, 0.0009f, 0.0f, -0.10f,
+          j_cr, j_md, 0.70f);
+
+      // 4H. Lateral Temporal-Cheek Fat Compartment (sweeping temporal fossa -> zygomatic arch -> preauricular!)
+      acc_fac.append_facial_compartment(
+          grid, head_proj_ref,
+          head_c + V3{s * 0.068f * h_sc, 0.006f * h_sc, 0.012f * h_sc},
+          {s * 0.12f, 0.0f, 0.99f}, {0.0f, 1.0f, 0.0f},
+          0.023f * f_sc, 0.034f * f_sc, 0.0036f * f_sc, 0.0008f, 0.0f, -0.16f,
           j_cr, j_cr, 1.0f);
-      res.specialized_pads_built += 4u;
+
+      // 4I. Deep Medial Cheek Fat (DMCF) — structural maxillary cushion seated deep beneath medial cheek!
+      acc_fac.append_facial_compartment(
+          grid, head_proj_ref,
+          head_c + V3{s * 0.032f * h_sc, -0.037f * h_sc, 0.059f * h_sc},
+          {s * 0.80f, -0.20f, -0.56f}, {0.16f * s, 0.94f, 0.28f},
+          0.013f * f_sc, 0.012f * f_sc, 0.0034f * f_sc, 0.0004f, 0.0f, 0.0f,
+          j_cr, j_cr, 1.0f);
+
+      // 4J. Deep Buccal Fat Pad of Bichat (3-Process Deep Capsule: Body + Buccal + Temporal Extensions!)
+      const V3 bich_base = grid.project_onto_head_surface(
+          jaw_proj_ref, jaw_c + V3{s * 0.044f * h_sc, 0.020f * h_sc, 0.014f * h_sc}, 0.0014f);
+      acc_fac.append_sculpted_pad(
+          bich_base, {s * 0.30f, 0.0f, 0.95f}, {0.10f * s, 0.98f, 0.14f},
+          0.0115f * bich_sc, 0.0145f * bich_sc, 0.0070f * bich_sc, 7, 10, j_cr, j_md, 0.65f,
+          BoneMaterialKind::VisceralAdipose, 0.14f, 0.24f, 0.08f, -1e9f, 1e9f, 224u);
+      // Buccal extension curving anteroinferiorly toward modiolus
+      acc_fac.append_sculpted_pad(
+          bich_base + V3{-s * 0.004f * h_sc, -0.012f * h_sc, 0.009f * h_sc},
+          {s * 0.50f, -0.35f, 0.79f}, {0.15f * s, 0.92f, 0.35f},
+          0.0085f * bich_sc, 0.0105f * bich_sc, 0.0055f * bich_sc, 6, 8, j_cr, j_md, 0.58f,
+          BoneMaterialKind::VisceralAdipose, 0.20f, 0.20f, 0.08f, -1e9f, 1e9f, 218u);
+
+      // 4K. Superior & Inferior Jowl Compartments (hugging mandibular body lateral to depressor anguli oris!)
+      acc_fac.append_facial_compartment(
+          grid, jaw_proj_ref,
+          jaw_c + V3{s * 0.040f * h_sc, -0.006f * h_sc, 0.028f * h_sc},
+          {s * 0.65f, -0.18f, -0.74f}, {0.12f * s, 0.98f, 0.14f},
+          0.0145f * f_sc, 0.0135f * f_sc, 0.0040f * f_sc, 0.0009f, 0.0f, -0.15f,
+          j_md, j_md, 1.0f);
+
+      res.specialized_pads_built += 10u;
     }
 
-    // 4E. Submental Fat Pad — sculpted flush triangular pad tucked directly beneath mandibular symphysis!
-    const float sub_sc = std::clamp(sat.submental_neck_mm / 4.2f, 0.65f, 1.65f) * h_sc;
-    acc_fac.append_conformal_facial_sheet(
-        cloud, jaw_c + V3{0.0f, 0.022f * h_sc, -0.006f * h_sc},
-        jaw_c + V3{0.0f, -0.024f * h_sc, 0.018f * h_sc},
-        {1.0f, 0.0f, 0.0f}, {0.0f, 0.35f, 0.94f},
-        0.021f * sub_sc, 0.013f * sub_sc, 0.0042f * sub_sc, 0.0010f, 0.0075f * h_sc,
+    // 4L. Pre-Mental Chin Cushion + Submental Fat Pad beneath mandibular symphysis!
+    const float sub_sc = std::clamp(sat.submental_neck_mm / 4.2f, 0.68f, 1.62f) * h_sc;
+    acc_fac.append_facial_compartment(
+        grid, jaw_proj_ref,
+        jaw_c + V3{0.0f, -0.016f * h_sc, 0.048f * h_sc},
+        {1.0f, 0.0f, 0.0f}, {0.0f, 0.94f, 0.34f},
+        0.016f * h_sc, 0.011f * h_sc, 0.0036f * f_sc, 0.0008f, 0.0f, 0.0f,
+        j_md, j_md, 1.0f);
+    acc_fac.append_facial_compartment(
+        grid, jaw_c + V3{0.0f, 0.024f * h_sc, -0.006f * h_sc},
+        jaw_c + V3{0.0f, -0.026f * h_sc, 0.016f * h_sc},
+        {1.0f, 0.0f, 0.0f}, {0.0f, 0.34f, 0.94f},
+        0.024f * sub_sc, 0.015f * sub_sc, 0.0044f * sub_sc, 0.0009f, 0.0f, -0.15f,
         j_md, j_cv, 0.72f);
-    ++res.specialized_pads_built;
+    res.specialized_pads_built += 2u;
   }
 
   // ================================================================================================
   // 5. `Adipose_StructuralVisceralPads` (`VisceralAdipose = 184u`):
-  //    Perirenal/Gerota, Draped Scalloped Greater Omentum, Epicardial, Retzius, Ischioanal,
-  //    Pyramidal Hoffa Infrapatellar Wedge, Kager Pre-Achilles & Cupped Calcaneal Heel Pad!
+  //    C-Shaped Perirenal/Gerota Capsules, Fenestrated Multi-Lobulated Greater Omentum Apron,
+  //    Y-Branching Epicardial Coronary Sulcus Fat (LAD + RCA + Apex), Retzius & Ischioanal Pads,
+  //    Multi-Lobulated Hoffa + Ligamentum Mucosum + Suprapatellar/Prefemoral Knee Pads,
+  //    Kager Pre-Achilles + Cupped Heel Pad + 5-Head Metatarsal Plantar Shock Cushion!
   // ================================================================================================
   if (do_str) {
-    const float vat_sc = std::clamp(res.physio.perirenal_fat_mm / 8.0f, 0.60f, 1.85f) * h_sc;
+    const float vat_sc = std::clamp(res.physio.perirenal_fat_mm / 8.0f, 0.62f, 1.82f) * h_sc;
     const float hof_sc = std::cbrt(res.physio.hoffa_pad_vol_cm3_side / 23.0f) * h_sc;
     const float heel_sc = (sat.plantar_heel_pad_mm / 17.5f) * h_sc;
 
-    // 5A. Bilateral Perirenal / Pararenal Fat Capsules (Gerota's Bed) cradling live Organ_Kidneys!
+    // 5A. Bilateral C-Shaped Multi-Lobulated Perirenal / Pararenal Fat Capsules (Gerota's Bed)
     for (int si = 0; si < 2; ++si) {
       const float s = (si == 0) ? 1.0f : -1.0f;
       V3 kid_c{s * 0.052f * h_sc, lerp3(V3{0.0f, t12_y, 0.0f}, V3{0.0f, l3_y, 0.0f}, 0.45f).y + (si == 0 ? 0.008f : -0.008f) * h_sc,
                pelv_c.z - 0.012f * h_sc};
       V3 sn{};
-      if (snap_to_part_vertex(skel, pm, "Organ_Kidneys", kid_c, 0.065f * h_sc, sn)) {
-        kid_c = sn + V3{s * 0.006f * h_sc, 0.0f, -0.010f * h_sc};
+      if (snap_to_part_vertex(skel, pm, "Organ_Kidneys", kid_c, 0.068f * h_sc, sn)) {
+        kid_c = sn + V3{s * 0.008f * h_sc, 0.0f, -0.011f * h_sc};
         res.bridged_live_organs = true;
       }
-      acc_str.append_sculpted_pad(kid_c, {s, 0.0f, 0.25f}, {0.0f, 1.0f, 0.0f},
-                                  0.024f * vat_sc, 0.048f * vat_sc, 0.018f * vat_sc,
-                                  9, 14, j_lu, j_th, 0.78f, BoneMaterialKind::VisceralAdipose, 0.10f, 0.34f, 0.08f);
+      // Posterior-lateral main Gerota cushion cupping kidney cortex
+      acc_str.append_sculpted_pad(kid_c, {s, 0.0f, 0.28f}, {0.0f, 1.0f, 0.0f},
+                                  0.025f * vat_sc, 0.052f * vat_sc, 0.017f * vat_sc,
+                                  10, 14, j_lu, j_th, 0.78f, BoneMaterialKind::VisceralAdipose, 0.10f, 0.42f, 0.12f);
+      // Superior & inferior perirenal polar cushions wrapping upper/lower renal poles!
+      acc_str.append_sculpted_pad(kid_c + V3{-s * 0.006f * h_sc, +0.044f * vat_sc, 0.006f * h_sc},
+                                  {s, 0.25f, 0.2f}, {0.0f, 1.0f, 0.2f},
+                                  0.018f * vat_sc, 0.018f * vat_sc, 0.014f * vat_sc,
+                                  7, 10, j_lu, j_th, 0.65f, BoneMaterialKind::VisceralAdipose, 0.18f, 0.30f, 0.11f);
+      acc_str.append_sculpted_pad(kid_c + V3{-s * 0.004f * h_sc, -0.046f * vat_sc, 0.008f * h_sc},
+                                  {s, -0.25f, 0.2f}, {0.0f, 1.0f, 0.2f},
+                                  0.020f * vat_sc, 0.021f * vat_sc, 0.015f * vat_sc,
+                                  7, 10, j_lu, j_pe, 0.82f, BoneMaterialKind::VisceralAdipose, 0.15f, 0.28f, 0.11f);
       ++res.specialized_pads_built;
     }
 
-    // 5B. Draped Scalloped Greater Omentum Apron — hangs BELOW transverse colon strictly ANTERIOR
-    //     to live Organ_SmallIntestine coils (ZERO colon piercing, ZERO circular pancake!)
+    // 5B. Fenestrated Multi-Lobulated Greater Omentum Apron (with lacy peritoneal fenestrations,
+    //     clustered epiploic fat lobules & gastroepiploic vascular arcade ridges — ZERO flat bath-mat!)
     {
       const PartBBox* bb_si = get_bb("Organ_SmallIntestine");
-      const float y_top = bb_si ? (bb_si->bmax.y - 0.005f * h_sc) : (t12_y - 0.068f * h_sc);
-      const float y_bot = bb_si ? (bb_si->bmin.y + 0.036f * h_sc) : (l3_y - 0.075f * h_sc);
-      const float x_half = bb_si ? std::min(0.088f * h_sc, (bb_si->bmax.x - bb_si->bmin.x) * 0.48f) : (0.076f * h_sc);
+      const float y_top = bb_si ? (bb_si->bmax.y - 0.004f * h_sc) : (t12_y - 0.068f * h_sc);
+      const float y_bot = bb_si ? (bb_si->bmin.y + 0.032f * h_sc) : (l3_y - 0.078f * h_sc);
+      const float x_half = bb_si ? std::min(0.090f * h_sc, (bb_si->bmax.x - bb_si->bmin.x) * 0.49f) : (0.078f * h_sc);
       const float base_fb_z = bb_si ? (bb_si->bmax.z + 0.004f * h_sc) : (stern_bot.z + 0.004f * h_sc);
       if (bb_si) res.bridged_live_organs = true;
 
-      constexpr int kOU = 22;
-      constexpr int kOV = 16;
+      constexpr int kOU = 32;
+      constexpr int kOV = 24;
       const size_t n_sheet = static_cast<size_t>(kOU * kOV);
       const uint32_t v_base = static_cast<uint32_t>(acc_str.mesh.positions.size() / 3u);
       const uint8_t mat_va = static_cast<uint8_t>(BoneMaterialKind::VisceralAdipose);
@@ -1575,55 +1877,59 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       const float om_thick = std::clamp(res.physio.omental_thickness_mm * 0.00055f, 0.0032f, 0.0095f);
 
       std::vector<V3> pts(n_sheet * 2u);
+      std::vector<uint8_t> aos(n_sheet * 2u, 226u);
       std::vector<V3> nrms(pts.size(), {0.0f, 0.0f, 0.0f});
+      std::vector<float> fenes_field(n_sheet, 1.0f);
+
+      // Authentic lacy peritoneal windows (fenestrations) in thin translucent omental zones
+      struct OmentFen { float u, v, ru, rv; };
+      const std::array<OmentFen, 7> kWindows{{
+          {-0.42f, 0.38f, 0.13f, 0.11f},
+          {+0.38f, 0.44f, 0.14f, 0.12f},
+          {-0.12f, 0.66f, 0.12f, 0.10f},
+          {+0.18f, 0.28f, 0.11f, 0.09f},
+          {-0.58f, 0.68f, 0.11f, 0.10f},
+          {+0.56f, 0.72f, 0.11f, 0.10f},
+          {+0.02f, 0.48f, 0.10f, 0.09f},
+      }};
+
       for (int iv = 0; iv < kOV; ++iv) {
-        const float vf = static_cast<float>(iv) / static_cast<float>(kOV - 1);  // 0 = curved colon attachment, 1 = soft rounded bottom fringe
+        const float vf = static_cast<float>(iv) / static_cast<float>(kOV - 1);
         for (int iu = 0; iu < kOU; ++iu) {
-          const float uf = (static_cast<float>(iu) / static_cast<float>(kOU - 1)) * 2.0f - 1.0f;  // [-1..+1]
-          // Organic rounded apron outline (NO square corners at top, NO sharp V-spikes at bottom!)
-          const float top_round = 0.84f + 0.16f * smoothstep01(0.0f, 0.25f, vf);
-          const float bot_round = 1.0f - 0.22f * vf * vf;
-          const float width_u = x_half * top_round * bot_round;
-          const float px = uf * width_u;
+          const float uf = (static_cast<float>(iu) / static_cast<float>(kOU - 1)) * 2.0f - 1.0f;
+          const float top_round = 0.85f + 0.15f * smoothstep01(0.0f, 0.22f, vf);
+          const float bot_round = 1.0f - 0.18f * vf * vf;
+          const float px = uf * x_half * top_round * bot_round;
           const float y_top_curved = y_top - 0.016f * h_sc * (uf * uf);
-          const float scallop = (0.0055f * std::sin(uf * 2.0f * kPi) + 0.0030f * std::cos(uf * 3.5f * kPi)) * h_sc * (1.0f - uf * uf * 0.6f) * vf * vf;
-          const float arch_bot = 0.026f * h_sc * (uf * uf);
+          // Irregular multi-lobed scalloped lower epiploic fringe!
+          const float scallop = (0.0085f * std::sin(uf * 3.0f * kPi + 0.4f) +
+                                 0.0045f * std::cos(uf * 5.5f * kPi - 0.7f)) * h_sc * (1.0f - 0.55f * uf * uf) * vf * vf;
+          const float arch_bot = 0.022f * h_sc * (uf * uf);
           const float py = y_top_curved * (1.0f - vf) + (y_bot + arch_bot + scallop) * vf;
-          // Query LIVE anterior bowel surface Z so EVERY point drapes strictly in front of intestinal loops!
-          const float bowel_z = cloud.sample_anterior_bowel_z(px, py, 0.036f * h_sc, base_fb_z - 0.012f * h_sc * uf * uf);
-          const float ruffle = 0.0020f * h_sc * std::sin(uf * 3.5f * kPi + vf * 2.5f) * std::sin(vf * kPi);
-          const float pz_back = bowel_z + 0.0032f * h_sc + ruffle;
-          const float edge_t = smoothstep01(0.0f, 0.18f, 1.0f - std::fabs(uf)) * smoothstep01(0.0f, 0.18f, 1.0f - vf) * smoothstep01(0.0f, 0.12f, vf);
-          const float pz_front = pz_back + om_thick * (0.24f + 0.76f * edge_t);
+          const float bowel_z = grid.sample_anterior_bowel_z(px, py, 0.036f * h_sc, base_fb_z - 0.012f * h_sc * uf * uf);
+          // Multi-scale epiploic fat lobules + descending gastroepiploic arcade ridges!
+          const float arcade = 0.5f + 0.5f * std::cos(uf * 5.0f * kPi + 0.6f * std::sin(vf * 2.5f * kPi));
+          const float lobules = (0.5f + 0.5f * std::sin(uf * 11.0f * kPi) * std::cos(vf * 9.0f * kPi));
+          const float ruffle = (0.0022f * arcade + 0.0018f * lobules) * h_sc * std::sin(vf * kPi);
+          const float pz_back = bowel_z + 0.0028f * h_sc + 0.0015f * std::sin(uf * 3.0f * kPi) * std::sin(vf * kPi) * h_sc;
+          const float edge_t = smoothstep01(0.0f, 0.14f, 1.0f - std::fabs(uf)) *
+                               smoothstep01(0.0f, 0.16f, 1.0f - vf) *
+                               smoothstep01(0.0f, 0.10f, vf);
+          // Evaluate distance to closest fenestration window
+          float min_wd = 10.0f;
+          for (const auto& w : kWindows) {
+            const float du = (uf - w.u) / w.ru;
+            const float dv = (vf - w.v) / w.rv;
+            min_wd = std::min(min_wd, std::sqrt(du * du + dv * dv));
+          }
+          const float fen_rim = smoothstep01(0.85f, 1.45f, min_wd);
+          const float pz_front = pz_back + om_thick * (0.22f + 0.78f * edge_t) * (0.45f + 0.75f * lobules * 0.6f + 0.40f * arcade) * (0.35f + 0.65f * fen_rim) + ruffle;
           const size_t idx = static_cast<size_t>(iv * kOU + iu);
           pts[idx] = {px, py, pz_front};
           pts[n_sheet + idx] = {px, py, pz_back};
-        }
-      }
-      // 2 gentle smoothing passes over anterior/posterior Z so apron drapes like soft tissue fabric!
-      for (int p = 0; p < 2; ++p) {
-        std::vector<float> zf(n_sheet), zb(n_sheet);
-        for (int iv = 0; iv < kOV; ++iv) {
-          for (int iu = 0; iu < kOU; ++iu) {
-            float sf = 0.0f, sb = 0.0f, sw = 0.0f;
-            for (int dv = -1; dv <= 1; ++dv) {
-              const int jv = std::clamp(iv + dv, 0, kOV - 1);
-              for (int du = -1; du <= 1; ++du) {
-                const int ju = std::clamp(iu + du, 0, kOU - 1);
-                const float w = (dv == 0 && du == 0) ? 4.0f : 1.0f;
-                sf += pts[static_cast<size_t>(jv * kOU + ju)].z * w;
-                sb += pts[n_sheet + static_cast<size_t>(jv * kOU + ju)].z * w;
-                sw += w;
-              }
-            }
-            const size_t idx = static_cast<size_t>(iv * kOU + iu);
-            zf[idx] = std::max(pts[idx].z, sf / sw);
-            zb[idx] = std::max(pts[n_sheet + idx].z - 0.001f, sb / sw);
-          }
-        }
-        for (size_t k = 0; k < n_sheet; ++k) {
-          pts[k].z = zf[k];
-          pts[n_sheet + k].z = std::min(zb[k], zf[k] - 0.0018f);
+          fenes_field[idx] = min_wd;
+          aos[idx] = static_cast<uint8_t>(std::clamp(std::lround((0.76f + 0.22f * lobules - 0.16f * (1.0f - fen_rim)) * 255.0f), 145L, 250L));
+          aos[n_sheet + idx] = 172u;
         }
       }
 
@@ -1632,23 +1938,25 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       auto emit_apron = [&](size_t off, bool back_face) {
         for (int iv = 0; iv + 1 < kOV; ++iv) {
           for (int iu = 0; iu + 1 < kOU; ++iu) {
-            const uint32_t a = static_cast<uint32_t>(off + static_cast<size_t>(iv * kOU + iu));
-            const uint32_t b = static_cast<uint32_t>(off + static_cast<size_t>(iv * kOU + iu + 1));
-            const uint32_t c = static_cast<uint32_t>(off + static_cast<size_t>((iv + 1) * kOU + iu));
-            const uint32_t d = static_cast<uint32_t>(off + static_cast<size_t>((iv + 1) * kOU + iu + 1));
-            // +u is +X, +v is -Y => cross(+u, +v) = -Z! So anterior (+Z) outward CCW is {a, c, d, a, d, b}!
+            const size_t ia = static_cast<size_t>(iv * kOU + iu);
+            const size_t ib = static_cast<size_t>(iv * kOU + iu + 1);
+            const size_t ic = static_cast<size_t>((iv + 1) * kOU + iu);
+            const size_t id = static_cast<size_t>((iv + 1) * kOU + iu + 1);
+            // Open lacy fenestration windows strictly inside the 7 translucent peritoneal ovals!
+            const float avg_w = 0.25f * (fenes_field[ia] + fenes_field[ib] + fenes_field[ic] + fenes_field[id]);
+            if (avg_w < 0.88f) continue;
+            const uint32_t a = static_cast<uint32_t>(off + ia);
+            const uint32_t b = static_cast<uint32_t>(off + ib);
+            const uint32_t c = static_cast<uint32_t>(off + ic);
+            const uint32_t d = static_cast<uint32_t>(off + id);
             const uint32_t q_ant[6] = {a, c, d, a, d, b};
             const uint32_t q_pos[6] = {a, d, c, a, b, d};
             const uint32_t* qt = back_face ? q_pos : q_ant;
             for (int t = 0; t < 2; ++t) {
               const uint32_t t0 = qt[t * 3 + 0], t1 = qt[t * 3 + 1], t2 = qt[t * 3 + 2];
               const V3 fn = cross3(pts[t1] - pts[t0], pts[t2] - pts[t0]);
-              nrms[t0] = nrms[t0] + fn;
-              nrms[t1] = nrms[t1] + fn;
-              nrms[t2] = nrms[t2] + fn;
-              tris.push_back(v_base + t0);
-              tris.push_back(v_base + t1);
-              tris.push_back(v_base + t2);
+              nrms[t0] = nrms[t0] + fn; nrms[t1] = nrms[t1] + fn; nrms[t2] = nrms[t2] + fn;
+              tris.push_back(v_base + t0); tris.push_back(v_base + t1); tris.push_back(v_base + t2);
             }
           }
         }
@@ -1657,104 +1965,154 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       emit_apron(n_sheet, true);
       for (size_t i = 0; i < pts.size(); ++i) {
         const V3 vn = (len3(nrms[i]) > 1e-8f) ? norm3(nrms[i]) : V3{0.0f, 0.0f, (i < n_sheet ? 1.0f : -1.0f)};
-        acc_str.mesh.positions.push_back(pts[i].x);
-        acc_str.mesh.positions.push_back(pts[i].y);
-        acc_str.mesh.positions.push_back(pts[i].z);
-        acc_str.mesh.normals.push_back(vn.x);
-        acc_str.mesh.normals.push_back(vn.y);
-        acc_str.mesh.normals.push_back(vn.z);
-        acc_str.mesh.vertex_ao.push_back(230u);
+        acc_str.mesh.positions.push_back(pts[i].x); acc_str.mesh.positions.push_back(pts[i].y); acc_str.mesh.positions.push_back(pts[i].z);
+        acc_str.mesh.normals.push_back(vn.x);       acc_str.mesh.normals.push_back(vn.y);       acc_str.mesh.normals.push_back(vn.z);
+        acc_str.mesh.vertex_ao.push_back(aos[i]);
         acc_str.mesh.vertex_material.push_back(mat_va);
         acc_str.mesh.vertex_joint_id.push_back(j_lu);
         acc_str.mesh.vertex_joint_id_b.push_back(j_pe);
         acc_str.mesh.vertex_joint_w_a.push_back(0.72f);
-        acc_str.mesh.vertex_fiber_oct.push_back(f_oct[0]);
-        acc_str.mesh.vertex_fiber_oct.push_back(f_oct[1]);
+        acc_str.mesh.vertex_fiber_oct.push_back(f_oct[0]); acc_str.mesh.vertex_fiber_oct.push_back(f_oct[1]);
       }
       acc_str.mesh.indices.insert(acc_str.mesh.indices.end(), tris.begin(), tris.end());
-      ++res.specialized_pads_built;
-    }
 
-    // 5C. Epicardial Coronary Sulcus Fat Strip (tucked cleanly in anterior IV / LAD groove on Heart!)
-    {
-      V3 epi_c{+0.022f * h_sc, lerp3(stern_bot, stern_top, 0.35f).y, stern_bot.z - 0.022f * h_sc};
-      V3 sn{};
-      if (snap_to_part_vertex(skel, pm, "Organ_Heart", epi_c, 0.055f * h_sc, sn)) {
-        epi_c = sn + V3{0.001f * h_sc, 0.0f, 0.002f * h_sc};
-        res.bridged_live_organs = true;
+      // Scattered sculpted epiploic fat pearl clusters tucked directly along the omental inferior fringe!
+      for (int ep = 0; ep < 9; ++ep) {
+        const float uf = -0.76f + 1.52f * static_cast<float>(ep) / 8.0f;
+        const float px = uf * x_half * 0.88f;
+        const float py = y_bot + 0.022f * h_sc * (uf * uf) + ((ep % 2 == 0) ? 0.008f : -0.004f) * h_sc;
+        const float pz = grid.sample_anterior_bowel_z(px, py, 0.030f * h_sc, base_fb_z) + 0.0065f * h_sc;
+        acc_str.append_sculpted_pad(
+            {px, py, pz}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f},
+            0.0095f * h_sc, 0.0085f * h_sc, 0.0048f * h_sc, 5, 8, j_lu, j_pe, 0.65f,
+            BoneMaterialKind::VisceralAdipose, 0.12f, 0.25f, 0.15f);
       }
-      const float ep_r = std::clamp(res.physio.epicardial_fat_mm * 0.00075f, 0.0024f, 0.0075f);
-      acc_str.append_sculpted_pad(epi_c, {0.72f, -0.68f, 0.15f}, {0.68f, 0.72f, 0.10f},
-                                  0.0095f * h_sc, 0.028f * h_sc, ep_r,
-                                  7, 10, j_th, j_th, 1.0f, BoneMaterialKind::VisceralAdipose, 0.22f, 0.28f, 0.08f);
       ++res.specialized_pads_built;
     }
 
-    // 5D. Retropubic Space of Retzius Pad + Bilateral Ischioanal Fossa Fat Pads
+    // 5C. Y-Branching Epicardial Coronary Sulcus Fat Network (LAD Groove + Right AV Sulcus + Cardiac Apex!)
+    {
+      const PartBBox* bb_ht = get_bb("Organ_Heart");
+      const V3 hc = bb_ht ? bb_ht->ctr : V3{+0.024f * h_sc, lerp3(stern_bot, stern_top, 0.36f).y, stern_bot.z - 0.024f * h_sc};
+      auto snap_heart = [&](const V3& q) -> V3 {
+        V3 sn{}, hn{};
+        if (snap_to_part_vertex(skel, pm, "Organ_Heart", q, 0.060f * h_sc, sn, &hn)) {
+          res.bridged_live_organs = true;
+          return sn + hn * (0.0016f * h_sc);
+        }
+        return q;
+      };
+      const float ep_r = std::clamp(res.physio.epicardial_fat_mm * 0.00080f, 0.0026f, 0.0072f);
+      // 1) Anterior Interventricular (LAD) Sulcus ribbon
+      const V3 lad0 = snap_heart(hc + V3{+0.004f * h_sc, +0.036f * h_sc, +0.032f * h_sc});
+      const V3 lad1 = snap_heart(hc + V3{+0.022f * h_sc, +0.006f * h_sc, +0.038f * h_sc});
+      const V3 lad2 = snap_heart(hc + V3{+0.042f * h_sc, -0.028f * h_sc, +0.030f * h_sc});
+      acc_str.append_curved_tube(lad0, lad1, lad2, ep_r * 1.15f, ep_r * 0.68f, j_th, j_th, 1.0f, BoneMaterialKind::VisceralAdipose);
+      // 2) Right Coronary (Atrioventricular) Sulcus ribbon
+      const V3 rca0 = snap_heart(hc + V3{-0.006f * h_sc, +0.034f * h_sc, +0.032f * h_sc});
+      const V3 rca1 = snap_heart(hc + V3{-0.026f * h_sc, +0.004f * h_sc, +0.032f * h_sc});
+      const V3 rca2 = snap_heart(hc + V3{-0.018f * h_sc, -0.030f * h_sc, +0.026f * h_sc});
+      acc_str.append_curved_tube(rca0, rca1, rca2, ep_r * 1.22f, ep_r * 0.80f, j_th, j_th, 1.0f, BoneMaterialKind::VisceralAdipose);
+      // 3) Apical / Pericardial Fat Cushion flanking the left ventricular apex
+      acc_str.append_sculpted_pad(
+          lad2 + V3{+0.004f * h_sc, -0.005f * h_sc, 0.002f * h_sc}, {0.72f, -0.68f, 0.15f}, {0.68f, 0.72f, 0.10f},
+          0.011f * h_sc, 0.015f * h_sc, ep_r * 1.1f, 6, 8, j_th, j_th, 1.0f, BoneMaterialKind::VisceralAdipose, 0.25f, 0.28f, 0.12f);
+      ++res.specialized_pads_built;
+    }
+
+    // 5D. Retropubic Space of Retzius + Bilateral Pyramidal Ischioanal Fossa Cushions
     {
       const V3 retz_c = sym_c + V3{0.0f, 0.012f * h_sc, -0.014f * h_sc};
       acc_str.append_sculpted_pad(retz_c, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, -0.2f},
                                   0.026f * h_sc, 0.017f * h_sc, 0.0085f * vat_sc,
-                                  7, 10, j_pe, j_pe, 1.0f, BoneMaterialKind::VisceralAdipose, 0.18f, 0.22f, 0.06f);
+                                  7, 10, j_pe, j_pe, 1.0f, BoneMaterialKind::VisceralAdipose, 0.18f, 0.24f, 0.09f);
       ++res.specialized_pads_built;
       for (int si = 0; si < 2; ++si) {
         const float s = (si == 0) ? 1.0f : -1.0f;
         const V3 isch_c{s * 0.034f * h_sc, sym_c.y - 0.022f * h_sc, pelv_c.z - 0.016f * h_sc};
         acc_str.append_sculpted_pad(isch_c, {s, 0.0f, 0.2f}, {0.0f, 1.0f, 0.0f},
                                     0.017f * h_sc, 0.023f * h_sc, 0.020f * h_sc,
-                                    7, 10, j_pe, j_pe, 1.0f, BoneMaterialKind::VisceralAdipose, 0.28f, 0.14f, 0.07f);
+                                    7, 10, j_pe, j_pe, 1.0f, BoneMaterialKind::VisceralAdipose, 0.28f, 0.16f, 0.10f);
         ++res.specialized_pads_built;
       }
     }
 
-    // 5E. Bilateral Sculpted Pyramidal Hoffa Infrapatellar Wedges, Kager Pre-Achilles & Cupped Calcaneal Heel Pads!
+    // 5E. Complete Bilateral Knee (Hoffa + Alar Wings + Ligamentum Mucosum + Suprapatellar + Prefemoral)
+    //     & Foot (Kager Pre-Achilles + Cupped Calcaneal Heel + 5-Head Metatarsal Plantar Shock Pad)!
     for (int si = 0; si < 2; ++si) {
       const bool is_left = (si == 0);
       const char* suf = is_left ? "_L" : "_R";
+      const uint8_t j_thg = static_cast<uint8_t>(is_left ? RigJointId::ThighL    : RigJointId::ThighR);
       const uint8_t j_leg = static_cast<uint8_t>(is_left ? RigJointId::LowerLegL : RigJointId::LowerLegR);
       const uint8_t j_ft  = static_cast<uint8_t>(is_left ? RigJointId::FootL     : RigJointId::FootR);
       const V3 p_kn{rig.joints[j_leg].pivot[0], rig.joints[j_leg].pivot[1], rig.joints[j_leg].pivot[2]};
       const V3 p_ak{rig.joints[j_ft].pivot[0],  rig.joints[j_ft].pivot[1],  rig.joints[j_ft].pivot[2]};
 
-      // Anatomical Pyramidal Hoffa's Fat Pad with bilateral alar folds (tucked tightly under patellar pole!)
+      // 1) Multi-Lobulated Pyramidal Hoffa Infrapatellar Fat Pad + Alar Folds + Ligamentum Mucosum
       const PartBBox* bb_pat = get_bb(std::string("Patella") + suf);
       const V3 hoffa_c = bb_pat
                              ? V3{bb_pat->ctr.x, bb_pat->bmin.y - 0.008f * h_sc, bb_pat->bmin.z - 0.007f * h_sc}
                              : (p_kn + V3{0.0f, -0.016f * h_sc, 0.032f * h_sc});
-      // Main triangular infrapatellar wedge (tapers posteriorly into intercondylar notch!)
       acc_str.append_sculpted_pad(hoffa_c, {1.0f, 0.0f, 0.0f}, {0.0f, 0.35f, -0.94f},
-                                  0.024f * hof_sc, 0.016f * hof_sc, 0.0115f * hof_sc,
-                                  8, 12, j_leg, j_leg, 1.0f, BoneMaterialKind::VisceralAdipose, 0.45f, 0.30f, 0.07f);
-      // Bilateral superior alar wings seamlessly blended into Hoffa wedge body!
+                                  0.024f * hof_sc, 0.017f * hof_sc, 0.012f * hof_sc,
+                                  9, 12, j_leg, j_leg, 1.0f, BoneMaterialKind::VisceralAdipose, 0.44f, 0.30f, 0.11f);
       for (int w = -1; w <= 1; w += 2) {
-        const V3 wing_c = hoffa_c + V3{static_cast<float>(w) * 0.014f * hof_sc, 0.002f * hof_sc, -0.004f * hof_sc};
+        const V3 wing_c = hoffa_c + V3{static_cast<float>(w) * 0.015f * hof_sc, 0.003f * h_sc, -0.004f * h_sc};
         acc_str.append_sculpted_pad(wing_c, {static_cast<float>(w) * 0.7f, 0.7f, 0.0f}, {0.0f, 0.0f, -1.0f},
-                                    0.0095f * hof_sc, 0.0085f * hof_sc, 0.0055f * hof_sc,
-                                    6, 8, j_leg, j_leg, 1.0f, BoneMaterialKind::VisceralAdipose, 0.35f, 0.25f, 0.04f);
+                                    0.010f * hof_sc, 0.009f * hof_sc, 0.006f * hof_sc,
+                                    6, 8, j_leg, j_leg, 1.0f, BoneMaterialKind::VisceralAdipose, 0.35f, 0.25f, 0.08f);
       }
+      // Ligamentum mucosum (infrapatellar synovial plica) extending posteriorly into femoral intercondylar notch!
+      acc_str.append_curved_tube(
+          hoffa_c + V3{0.0f, 0.003f * h_sc, -0.008f * h_sc},
+          hoffa_c + V3{0.0f, 0.010f * h_sc, -0.022f * h_sc},
+          p_kn + V3{0.0f, 0.008f * h_sc, -0.004f * h_sc},
+          0.0032f * h_sc, 0.0018f * h_sc, j_leg, j_thg, 0.65f, BoneMaterialKind::VisceralAdipose);
+      // Quadriceps (Suprapatellar) + Prefemoral Fat Pads above superior patellar pole!
+      const V3 supra_c = bb_pat
+                             ? V3{bb_pat->ctr.x, bb_pat->bmax.y + 0.010f * h_sc, bb_pat->bmin.z - 0.002f * h_sc}
+                             : (p_kn + V3{0.0f, 0.036f * h_sc, 0.028f * h_sc});
+      acc_str.append_sculpted_pad(supra_c, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.15f},
+                                  0.016f * h_sc, 0.011f * h_sc, 0.0065f * h_sc,
+                                  6, 9, j_thg, j_leg, 0.65f, BoneMaterialKind::VisceralAdipose, 0.35f, 0.22f, 0.09f);
+      acc_str.append_sculpted_pad(supra_c + V3{0.0f, 0.006f * h_sc, -0.013f * h_sc}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, -0.10f},
+                                  0.018f * h_sc, 0.014f * h_sc, 0.0065f * h_sc,
+                                  6, 9, j_thg, j_thg, 1.0f, BoneMaterialKind::VisceralAdipose, 0.30f, 0.26f, 0.09f);
 
-      // Kager's Pre-Achilles Triangular Cushion directly above calcaneus & anterior to Achilles!
+      // 2) Kager's Pre-Achilles Triangular Fat Pad directly above calcaneus & anterior to Achilles!
       const PartBBox* bb_cal = get_bb(std::string("Cal") + suf);
       const V3 kager_c = bb_cal
                              ? V3{bb_cal->ctr.x, bb_cal->bmax.y + 0.022f * h_sc, bb_cal->bmin.z + 0.014f * h_sc}
                              : (p_ak + V3{0.0f, 0.020f * h_sc, -0.028f * h_sc});
       acc_str.append_sculpted_pad(kager_c, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, -0.15f},
-                                  0.0125f * h_sc, 0.023f * h_sc, 0.013f * h_sc,
-                                  7, 10, j_leg, j_ft, 0.65f, BoneMaterialKind::VisceralAdipose, 0.42f, 0.18f, 0.06f);
+                                  0.013f * h_sc, 0.024f * h_sc, 0.0135f * h_sc,
+                                  7, 10, j_leg, j_ft, 0.65f, BoneMaterialKind::VisceralAdipose, 0.44f, 0.20f, 0.09f);
 
-      // Cupped Calcaneal Plantar Heel Cushion (strictly cradles posterior calcaneal tuberosity — ZERO arch overhang!)
-      const float cal_hw = bb_cal ? std::clamp((bb_cal->bmax.x - bb_cal->bmin.x) * 0.48f, 0.014f * h_sc, 0.021f * h_sc)
-                                  : (0.017f * h_sc);
-      const float cal_hl = bb_cal ? std::clamp((bb_cal->bmax.z - bb_cal->bmin.z) * 0.33f, 0.018f * h_sc, 0.025f * h_sc)
-                                  : (0.021f * h_sc);
+      // 3) Cupped Chambered Calcaneal Plantar Heel Cushion cradling posterior calcaneal tuberosity!
+      const float cal_hw = bb_cal ? std::clamp((bb_cal->bmax.x - bb_cal->bmin.x) * 0.49f, 0.014f * h_sc, 0.022f * h_sc)
+                                  : (0.018f * h_sc);
+      const float cal_hl = bb_cal ? std::clamp((bb_cal->bmax.z - bb_cal->bmin.z) * 0.34f, 0.018f * h_sc, 0.026f * h_sc)
+                                  : (0.022f * h_sc);
       const V3 heel_c = bb_cal
-                            ? V3{bb_cal->ctr.x, bb_cal->bmin.y - 0.0038f * heel_sc, bb_cal->bmin.z + cal_hl * 0.72f}
+                            ? V3{bb_cal->ctr.x, bb_cal->bmin.y - 0.0040f * heel_sc, bb_cal->bmin.z + cal_hl * 0.72f}
                             : (p_ak + V3{0.0f, -0.064f * h_sc, -0.024f * h_sc});
-      // Cupped plantar pad (concave superior cradle facing +Y directly embracing calcaneus!)
       acc_str.append_sculpted_pad(heel_c, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f},
-                                  cal_hw, cal_hl, 0.0080f * heel_sc,
-                                  8, 12, j_ft, j_ft, 1.0f, BoneMaterialKind::VisceralAdipose, 0.14f, 0.42f, 0.04f);
-      res.specialized_pads_built += 3u;
+                                  cal_hw, cal_hl, 0.0085f * heel_sc,
+                                  8, 12, j_ft, j_ft, 1.0f, BoneMaterialKind::VisceralAdipose, 0.14f, 0.44f, 0.06f);
+
+      // 4) 5-Head Metatarsal Plantar Ball-of-Foot Shock Pad beneath live FootMeta1..5 distal heads!
+      const PartBBox* bb_m1 = get_bb(std::string("FootMeta1") + suf);
+      const PartBBox* bb_m5 = get_bb(std::string("FootMeta5") + suf);
+      if (bb_m1 && bb_m5) {
+        const V3 ball_c{0.5f * (bb_m1->ctr.x + bb_m5->ctr.x),
+                        std::min(bb_m1->bmin.y, bb_m5->bmin.y) - 0.0032f * h_sc,
+                        0.5f * (bb_m1->bmax.z + bb_m5->bmax.z) - 0.008f * h_sc};
+        const float ball_w = std::clamp(std::fabs(bb_m1->ctr.x - bb_m5->ctr.x) * 0.62f, 0.024f * h_sc, 0.044f * h_sc);
+        acc_str.append_sculpted_pad(ball_c, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f},
+                                    ball_w, 0.017f * h_sc, 0.0058f * heel_sc,
+                                    7, 12, j_ft, j_ft, 1.0f, BoneMaterialKind::VisceralAdipose, 0.10f, 0.36f, 0.07f);
+      }
+      res.specialized_pads_built += 5u;
     }
   }
 

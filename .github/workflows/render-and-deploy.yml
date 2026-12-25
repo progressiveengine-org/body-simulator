@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v99)"
+        description: "Artifact prefix tag (e.g. v100)"
         type: string
-        default: "v99"
+        default: "v100"
   push:
     branches: [main]
     paths:
@@ -53,6 +53,7 @@ jobs:
           gzip -dc .ci-atlases/openskeleton/bs_dental_atlas.bin.gz > vault_staging/openskeleton/bs_dental_atlas.bin
           gzip -dc .ci-atlases/bodyparts3d/bs_myology_atlas.bin.gz > vault_staging/bodyparts3d/bs_myology_atlas.bin
           gzip -dc .ci-atlases/bodyparts3d/bs_organ_atlas.bin.gz > vault_staging/bodyparts3d/bs_organ_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_envelope_atlas.bin.gz > vault_staging/bodyparts3d/bs_envelope_atlas.bin
           rm -rf .ci-atlases
 
       - name: Install build, Mesa EGL & Pillow dependencies
@@ -74,7 +75,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v99' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v100' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
@@ -95,6 +96,12 @@ jobs:
           ./build/bs_studio_render --target FullSkeleton206 --muscles head --adipose facial --sex female --age 23 --yaw 28 --pitch 6 --cam-y 0.63 --dist 0.54 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_a10_facial_bichat_soof_pads.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs viscera --adipose structural --organs-only --sex female --age 23 --yaw 20 --pitch 6 --cam-y 0.16 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a11_visceral_perirenal_omentum.png"
           ./build/bs_studio_render --target FullSkeleton206 --adipose structural --sex female --age 23 --yaw 32 --pitch 4 --cam-y -0.58 --dist 1.04 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a12_hoffa_kager_heel_pads.png"
+
+          # Sheet 4 — SOTA Realism Macro Inspection (Seamless Clavicle/Shoulder/Axilla, Deep Fascia Relief, Gluteal/Back Fold & Lateral Profile!)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose hemisect --sex female --age 23 --yaw 24 --pitch 6 --cam-y 0.42 --dist 0.96 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a13_shoulder_clavicle_hemisect_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose fascia --sex male --age 25 --yaw 22 --pitch 4 --cam-y 0.34 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a14_male_deep_fascia_relief_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --yaw 154 --pitch 4 --cam-y 0.04 --dist 1.25 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a15_female_back_gluteal_crease_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --yaw -62 --pitch 4 --cam-y 0.24 --dist 1.35 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a16_female_lateral_profile_macro.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
           import os, sys
@@ -137,6 +144,12 @@ jobs:
                  ("B. Head & Neck Facial Fat Pads (Buccal Pads of Bichat, SOOF, Deep Medial Cheek, Temporal & Submental)", f"{out_dir}/{tag}_a10_facial_bichat_soof_pads.png"),
                  ("C. Abdominopelvic Visceral Pads (Perirenal/Gerota, Greater Omentum, Epicardial, Retzius & Ischioanal)", f"{out_dir}/{tag}_a11_visceral_perirenal_omentum.png"),
                  ("D. Lower Limb Mechanical Fat Pads (Bilateral Hoffa Infrapatellar, Kager Pre-Achilles & Plantar Heel)", f"{out_dir}/{tag}_a12_hoffa_kager_heel_pads.png")])
+          sheet(f"{tag}_sheet4_sota_macros_shoulder_fascia_glutes_profile.png",
+                f"Body Simulator {tag} — SOTA Seamless MRI Manifold Macros (Clavicle/Axilla, Fascia Relief, Gluteal Crease & Side Profile)",
+                [("A. Female 23y Shoulder, Clavicle, Axilla & Mammary Hemisect Macro (Zero-Seam MRI Manifold!)", f"{out_dir}/{tag}_a13_shoulder_clavicle_hemisect_macro.png"),
+                 ("B. Male 25y Deep Investing Fascia Macro (Opalescent Collagen Hugging Live Muscles!)", f"{out_dir}/{tag}_a14_male_deep_fascia_relief_macro.png"),
+                 ("C. Female 23y Posterior Lumbar, Dimples of Venus, Gluteal Cleft & Infragluteal Sulcus Macro", f"{out_dir}/{tag}_a15_female_back_gluteal_crease_macro.png"),
+                 ("D. Female 23y Lateral 3/4 Profile Macro (45/55 Gravity Breast, Lumbar Curve & Leg Contour)", f"{out_dir}/{tag}_a16_female_lateral_profile_macro.png")])
           PY
 
       - name: Upload visual audit renders artifact

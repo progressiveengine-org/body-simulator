@@ -293,8 +293,8 @@
       <div class="seg" id="lig-toggle" title="Toggle Phase 3-6A Anatomy Layers (Ligaments, Muscles, Fascia, Adipose, Nerves, Organs, Lymph &amp; Vessels)">
         <button id="btn-ligaments" class="active">Ligaments</button>
         <button id="btn-muscles" class="active">Muscles</button>
-        <button id="btn-fascia" class="active">Fascia</button>
-        <button id="btn-adipose" class="active">Adipose</button>
+        <button id="btn-fascia">Fascia</button>
+        <button id="btn-adipose">Adipose</button>
         <button id="btn-nerves" class="active">Nerves</button>
         <button id="btn-organs" class="active">Heart</button>
         <button id="btn-lungs" class="active">Lungs</button>
@@ -697,8 +697,8 @@
     hiddenParts: new Set(),
     showLigaments: true,
     showMuscles: true,
-    showFascia: true,
-    showAdipose: true,
+    showFascia: false,
+    showAdipose: false,
     showNerves: true,
     showOrgans: true,
     showLungs: true,
@@ -1980,20 +1980,21 @@
       // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183), Phase 5B Ganglia (181) & Phase 6A Adipose/Mammary (184..185)!
       if (mId == 185) {
         float lob = smoothstep(0.05, 0.28, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
-        float duct = 1.0 - smoothstep(0.03, 0.14, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
-        vec3 acini = mix(vec3(0.75, 0.54, 0.55), vec3(0.92, 0.78, 0.75), lob * 0.62 + nMid * 0.38);
-        baseCol = mix(acini, vec3(0.88, 0.83, 0.80), duct * 0.44);
-        rough = mix(0.32, 0.20, lob); sss = 0.76; coat = 0.54; coatRough = 0.115; f0Scalar = 0.046;
-        sheen = 0.24; sheenTint = vec3(1.00, 0.92, 0.90); sssTint = vec3(0.98, 0.58, 0.52);
+        float duct = 1.0 - smoothstep(0.03, 0.16, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
+        vec3 acini = mix(vec3(0.74, 0.49, 0.51), vec3(0.94, 0.82, 0.78), lob * 0.62 + nMid * 0.38);
+        baseCol = mix(acini, vec3(0.91, 0.87, 0.84), duct * 0.34);
+        rough = mix(0.40, 0.24, lob); sss = 0.80; coat = 0.30; coatRough = 0.20; f0Scalar = 0.042;
+        sheen = 0.22; sheenTint = vec3(1.00, 0.94, 0.92); sssTint = vec3(0.98, 0.54, 0.48);
       } else if (mId == 184) {
-        vec3 wv = vec3(noise3(lp * 58.0 + vec3(2.1, 5.4, 1.7)), noise3(lp * 58.0 + vec3(7.3, 1.9, 6.2)), noise3(lp * 58.0 + vec3(4.2, 8.6, 3.1))) - 0.5;
-        float vEdge = voronoiEdge3(lp * 185.0 + wv * 0.75);
-        float septum = 1.0 - smoothstep(0.02, 0.14, vEdge);
-        float dome = smoothstep(0.04, 0.36, vEdge);
-        vec3 lobCol = mix(vec3(0.74, 0.48, 0.09), vec3(0.97, 0.76, 0.22), dome * 0.65 + nMacro * 0.35);
-        baseCol = mix(lobCol, vec3(0.68, 0.30, 0.18), septum * 0.40);
-        rough = mix(0.28, 0.14, dome); sss = 0.78; coat = 0.72; coatRough = 0.085; f0Scalar = 0.048;
-        sheen = 0.20; sheenTint = vec3(1.00, 0.92, 0.64); sssTint = vec3(1.00, 0.66, 0.16);
+        vec3 wv = vec3(noise3(lp * 42.0 + vec3(2.1, 5.4, 1.7)), noise3(lp * 42.0 + vec3(7.3, 1.9, 6.2)), noise3(lp * 42.0 + vec3(4.2, 8.6, 3.1))) - 0.5;
+        float vMac = voronoiEdge3(lp * 72.0 + wv * 0.82);
+        float vEdge = voronoiEdge3(lp * 175.0 + wv * 0.90);
+        float septum = clamp((1.0 - smoothstep(0.01, 0.20, vMac)) * 0.65 + (1.0 - smoothstep(0.01, 0.16, vEdge)) * 0.45, 0.0, 1.0);
+        float dome = smoothstep(0.05, 0.58, vEdge * 0.62 + vMac * 0.38);
+        vec3 lobCol = mix(vec3(0.74, 0.47, 0.14), vec3(0.95, 0.75, 0.30), dome * 0.58 + nMacro * 0.42);
+        baseCol = mix(lobCol, vec3(0.84, 0.62, 0.44), septum * 0.26);
+        rough = mix(0.40, 0.24, dome); sss = 0.80; coat = 0.32; coatRough = 0.20; f0Scalar = 0.042;
+        sheen = 0.18; sheenTint = vec3(1.00, 0.92, 0.68); sssTint = vec3(0.99, 0.64, 0.20);
       } else if (mId == 183) {
         float bead = 0.5 + 0.5 * sin(lp.y * 360.0 + nMacro * 3.5);
         float milk = smoothstep(0.16, 0.86, bead * 0.48 + nMid * 0.52);
@@ -2410,15 +2411,16 @@
       baseCol = mix(vec3(0.79, 0.59, 0.50), vec3(0.89, 0.71, 0.62), nMacro * 0.55 + nMid * 0.45) * mix(0.96, 1.02, nFine);
       rough = mix(0.60, 0.50, nMid) + 0.08 * ageOss; sss = mix(0.72, 0.52, ageOss); coat = 0.08; coatRough = 0.38; f0Scalar = 0.028; sssTint = vec3(0.96, 0.34, 0.22);
     } else if (mId == 40) {
-      // Phase 6A Soft Organic Camper's Subcutaneous Adipose (golden-butter lobules + rose-amber retinacula)
-      vec3 wf = vec3(noise3(lp * 42.0 + vec3(1.4, 6.1, 2.3)), noise3(lp * 42.0 + vec3(8.1, 2.7, 5.4)), noise3(lp * 42.0 + vec3(3.6, 7.9, 1.8))) - 0.5;
-      float vEdge = voronoiEdge3(lp * 140.0 + wf * 0.88);
-      float septum = 1.0 - smoothstep(0.01, 0.22, vEdge);
-      float dome = smoothstep(0.04, 0.54, vEdge);
-      vec3 lobCol = mix(vec3(0.84, 0.60, 0.16), vec3(0.99, 0.82, 0.34), dome * 0.56 + nMacro * 0.32 + nMid * 0.12);
-      baseCol = mix(lobCol, vec3(0.84, 0.56, 0.38), septum * 0.24);
-      rough = mix(0.30, 0.16, dome); sss = 0.80; coat = 0.66; coatRough = 0.10; f0Scalar = 0.047;
-      sheen = 0.22; sheenTint = vec3(1.00, 0.92, 0.68); sssTint = vec3(1.00, 0.72, 0.20);
+      // Phase 6A Living Multi-Scale Subcutaneous Adipose (butter-cream / peach-gold lobules + rose-cream retinacula, zero vinyl glare!)
+      vec3 wf = vec3(noise3(lp * 28.0 + vec3(1.4, 6.1, 2.3)), noise3(lp * 28.0 + vec3(8.1, 2.7, 5.4)), noise3(lp * 28.0 + vec3(3.6, 7.9, 1.8))) - 0.5;
+      float vMac = voronoiEdge3(lp * 68.0 + wf * 0.85);
+      float vPrl = voronoiEdge3(lp * 190.0 + wf * 0.95);
+      float septum = clamp((1.0 - smoothstep(0.015, 0.18, vMac)) * 0.68 + (1.0 - smoothstep(0.015, 0.16, vPrl)) * 0.42, 0.0, 1.0);
+      float dome = smoothstep(0.04, 0.58, vPrl * 0.58 + vMac * 0.42);
+      vec3 lobCol = mix(vec3(0.75, 0.55, 0.26), vec3(0.95, 0.80, 0.46), dome * 0.54 + nMacro * 0.34 + nMid * 0.12);
+      baseCol = mix(lobCol, vec3(0.84, 0.66, 0.52), septum * 0.30);
+      rough = mix(0.48, 0.29, dome); sss = 0.84; coat = 0.22; coatRough = 0.26; f0Scalar = 0.040;
+      sheen = 0.16; sheenTint = vec3(1.00, 0.93, 0.76); sssTint = vec3(1.00, 0.62, 0.24);
     } else if (mId >= 21 && mId <= 31) {
       // Orthopedic Surgical Hardware, Dental Restorations & Bone Cement
       if (mId == 31)      { baseCol = mix(vec3(0.81, 0.83, 0.84), vec3(0.90, 0.91, 0.90), nMid); rough = 0.28; sss = 0.28; coat = 0.42; }
@@ -2454,14 +2456,16 @@
     // Apply warm multi-bounce baked anatomical occlusion (deep burgundy saturation inside living muscle clefts!)
     float isCostalCart = (mId == 2) ? 1.0 : 0.0;
     float isMuscleMat  = (mId >= 36 && mId <= 39) ? 1.0 : 0.0;
+    float isAdiposeMat = (mId == 40 || mId == 184) ? 1.0 : 0.0;
     float isTendonLike = (mId == 37 || mId == 38) ? 1.0 : clamp(vCartBlend, 0.0, 1.0);
     float aoStrengthMat = (mId == 3 || mId == 43) ? 0.28
-                          : ((isMuscleMat > 0.5) ? mix(0.84, 0.68, isTendonLike)
-                          : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0))));
+                          : ((isAdiposeMat > 0.5) ? 0.80
+                          : ((isMuscleMat > 0.5) ? mix(0.84, 0.76, isTendonLike)
+                          : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0)))));
     vec3 boneAoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
-    vec3 musAoTint  = mix(vec3(0.38, 0.06, 0.08), vec3(0.52, 0.46, 0.44), isTendonLike);
-    vec3 aoTint = mix(boneAoTint, musAoTint, isMuscleMat);
-    float aoCurve = (isMuscleMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
+    vec3 musAoTint  = mix(vec3(0.38, 0.06, 0.08), vec3(0.48, 0.36, 0.36), isTendonLike);
+    vec3 aoTint = mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.48, 0.26, 0.11), isAdiposeMat);
+    float aoCurve = (isMuscleMat > 0.5 || isAdiposeMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
     vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), aoCurve);
     baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
 
@@ -11446,7 +11450,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=99";
+  const LOADER_VQ = "?v=100";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;
