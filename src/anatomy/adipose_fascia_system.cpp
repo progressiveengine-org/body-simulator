@@ -437,29 +437,6 @@ struct TissueMeshAccum {
     ev = norm3(ev);
     const V3 ew = norm3(cross3(eu, ev));
 
-    // Gentle Laplacian smoothing over projected facial sheet to eliminate polar pinches & detached fins!
-    for (int pass = 0; pass < 2; ++pass) {
-      std::vector<V3> s_out = pts;
-      for (int ir = 1; ir < kR; ++ir) {
-        for (int is = 0; is < kS; ++is) {
-          const int ism = (is - 1 + kS) % kS;
-          const int isp = (is + 1) % kS;
-          const size_t i0 = static_cast<size_t>(ir * kS + is);
-          const V3 avg = (pts[static_cast<size_t>((ir - 1) * kS + is)] +
-                          pts[static_cast<size_t>((ir + 1) * kS + is)] +
-                          pts[static_cast<size_t>(ir * kS + ism)] +
-                          pts[static_cast<size_t>(ir * kS + isp)]) * 0.25f;
-          s_out[i0] = lerp3(pts[i0], avg, 0.35f);
-          const V3 avg_b = (pts[n_layer + static_cast<size_t>((ir - 1) * kS + is)] +
-                            pts[n_layer + static_cast<size_t>((ir + 1) * kS + is)] +
-                            pts[n_layer + static_cast<size_t>(ir * kS + ism)] +
-                            pts[n_layer + static_cast<size_t>(ir * kS + isp)]) * 0.25f;
-          s_out[n_layer + i0] = lerp3(pts[n_layer + i0], avg_b, 0.35f);
-        }
-      }
-      pts.swap(s_out);
-    }
-
     const uint32_t v_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     const uint8_t mat_u8 = static_cast<uint8_t>(mat);
     const auto f_oct = encode_oct_fiber_i8(ev.x, ev.y, ev.z);
@@ -667,29 +644,6 @@ struct TissueMeshAccum {
       BoneMaterialKind mat = BoneMaterialKind::DeepFasciaAponeurosis) {
     constexpr int kSamp = 8;
     constexpr int kSegs = 6;
-    // Gentle Laplacian smoothing over projected facial sheet to eliminate polar pinches & detached fins!
-    for (int pass = 0; pass < 2; ++pass) {
-      std::vector<V3> s_out = pts;
-      for (int ir = 1; ir < kR; ++ir) {
-        for (int is = 0; is < kS; ++is) {
-          const int ism = (is - 1 + kS) % kS;
-          const int isp = (is + 1) % kS;
-          const size_t i0 = static_cast<size_t>(ir * kS + is);
-          const V3 avg = (pts[static_cast<size_t>((ir - 1) * kS + is)] +
-                          pts[static_cast<size_t>((ir + 1) * kS + is)] +
-                          pts[static_cast<size_t>(ir * kS + ism)] +
-                          pts[static_cast<size_t>(ir * kS + isp)]) * 0.25f;
-          s_out[i0] = lerp3(pts[i0], avg, 0.35f);
-          const V3 avg_b = (pts[n_layer + static_cast<size_t>((ir - 1) * kS + is)] +
-                            pts[n_layer + static_cast<size_t>((ir + 1) * kS + is)] +
-                            pts[n_layer + static_cast<size_t>(ir * kS + ism)] +
-                            pts[n_layer + static_cast<size_t>(ir * kS + isp)]) * 0.25f;
-          s_out[n_layer + i0] = lerp3(pts[n_layer + i0], avg_b, 0.35f);
-        }
-      }
-      pts.swap(s_out);
-    }
-
     const uint32_t v_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     const uint8_t mat_u8 = static_cast<uint8_t>(mat);
     std::vector<V3> sp(kSamp);
