@@ -1121,8 +1121,9 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 159 && mId <= 176) {
-      if (mId >= 175) { matDensity = 0.10; xrayTint = vec3(0.80, 0.94, 0.86); }
+    if (mId >= 159 && mId <= 180) {
+      if (mId >= 177) { matDensity = 0.16; xrayTint = vec3(0.86, 0.90, 0.96); }
+      else if (mId >= 175) { matDensity = 0.10; xrayTint = vec3(0.80, 0.94, 0.86); }
       else if (mId == 171) { matDensity = 0.065; xrayTint = vec3(0.84, 0.88, 0.94); }
       else if (mId == 170) { matDensity = 0.34; xrayTint = vec3(0.90, 0.94, 0.99); }
       else if (mId >= 172) { matDensity = 0.18; xrayTint = vec3(0.86, 0.90, 0.96); }
@@ -1583,8 +1584,15 @@
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 159 && mId <= 176) {
-        if (mId >= 175) {
+      if (mId >= 159 && mId <= 180) {
+        if (mId >= 177) {
+          float fib = smoothstep(0.18, 0.82, nMid * 0.55 + nFine * 0.45);
+          baseCol = (mId == 177) ? mix(vec3(0.24, 0.072, 0.098), vec3(0.42, 0.155, 0.185), fib)
+                  : ((mId == 178) ? mix(vec3(0.68, 0.40, 0.30), vec3(0.88, 0.64, 0.50), fib)
+                  : ((mId == 179) ? mix(vec3(0.82, 0.68, 0.52), vec3(0.97, 0.90, 0.76), fib)
+                  : mix(vec3(0.84, 0.72, 0.69), vec3(0.95, 0.87, 0.84), fib)));
+          rough = 0.24; coat = 0.58; sss = 0.72;
+        } else if (mId >= 175) {
           // Lymphatic node / duct interior: lymphoid follicles & pale celadon chyle lumen!
           float fol = smoothstep(0.20, 0.80, voronoiEdge3(lp * 260.0 + vec3(nMacro * 1.4)));
           baseCol = (mId == 176) ? mix(vec3(0.16, 0.42, 0.25), vec3(0.46, 0.76, 0.50), fol)
@@ -1942,9 +1950,31 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 176) {
-      // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174) & Wave 8 Lymphatic (175..176)!
-      if (mId == 176) {
+    } else if (mId >= 159 && mId <= 180) {
+      // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174, 177..180) & Wave 8 Lymphatic (175..176)!
+      if (mId == 180) {
+        float silk = smoothstep(0.16, 0.86, nMacro * 0.45 + nMid * 0.40 + nFine * 0.15);
+        float capB = smoothstep(0.72, 0.94, nMid * 0.60 + nFine * 0.40);
+        baseCol = mix(vec3(0.84, 0.72, 0.69), vec3(0.95, 0.87, 0.84), silk);
+        baseCol = mix(baseCol, vec3(0.74, 0.36, 0.38), capB * 0.22);
+        rough = mix(0.38, 0.24, silk); sss = 0.78; coat = 0.38; coatRough = 0.16; f0Scalar = 0.044;
+        sheen = 0.28; sheenTint = vec3(1.00, 0.94, 0.92); sssTint = vec3(0.98, 0.64, 0.58);
+      } else if (mId == 179) {
+        float glow = smoothstep(0.18, 0.86, nMacro * 0.52 + nMid * 0.48);
+        baseCol = mix(vec3(0.82, 0.68, 0.52), vec3(0.97, 0.90, 0.76), glow);
+        rough = mix(0.14, 0.07, glow); sss = 0.86; coat = 0.86; coatRough = 0.055; f0Scalar = 0.048;
+        sheen = 0.26; sheenTint = vec3(1.00, 0.98, 0.90); sssTint = vec3(1.00, 0.82, 0.46);
+      } else if (mId == 178) {
+        float acin = smoothstep(0.16, 0.84, nMid * 0.48 + nFine * 0.52);
+        baseCol = mix(vec3(0.68, 0.40, 0.30), vec3(0.88, 0.64, 0.50), acin);
+        rough = mix(0.36, 0.22, acin); sss = 0.68; coat = 0.46; coatRough = 0.13; f0Scalar = 0.046;
+        sheen = 0.18; sheenTint = vec3(0.98, 0.86, 0.78); sssTint = vec3(0.98, 0.48, 0.30);
+      } else if (mId == 177) {
+        float jz = smoothstep(0.18, 0.84, nMacro * 0.45 + nMid * 0.38 + nFine * 0.17);
+        baseCol = mix(vec3(0.24, 0.072, 0.098), vec3(0.42, 0.155, 0.185), jz);
+        rough = mix(0.32, 0.19, jz); sss = 0.62; coat = 0.54; coatRough = 0.115; f0Scalar = 0.047;
+        sheen = 0.16; sheenTint = vec3(0.88, 0.64, 0.68); sssTint = vec3(0.92, 0.20, 0.22);
+      } else if (mId == 176) {
         float caps = smoothstep(0.18, 0.84, nMid * 0.60 + nFine * 0.40);
         baseCol = mix(vec3(0.16, 0.42, 0.25), vec3(0.32, 0.62, 0.39), caps);
         rough = mix(0.24, 0.14, caps); sss = 0.68; coat = 0.66; coatRough = 0.095; f0Scalar = 0.047;
@@ -1956,26 +1986,26 @@
         rough = mix(0.20, 0.11, chyle); sss = 0.76; coat = 0.72; coatRough = 0.08; f0Scalar = 0.048;
         sheen = 0.24; sheenTint = vec3(0.84, 0.99, 0.86); sssTint = vec3(0.56, 0.94, 0.64);
       } else if (mId == 174) {
-        float fold = smoothstep(0.16, 0.84, nMacro * 0.34 + nMid * 0.44 + nFine * 0.22);
-        float capV = smoothstep(0.76, 0.94, nMid * 0.62 + nFine * 0.38);
-        baseCol = mix(vec3(0.56, 0.18, 0.21), vec3(0.84, 0.44, 0.43), fold);
-        baseCol = mix(baseCol, vec3(0.46, 0.10, 0.14), capV * 0.24);
-        rough = mix(0.28, 0.16, fold); sss = 0.78; coat = 0.68; coatRough = 0.095; f0Scalar = 0.046;
-        sheen = 0.22; sheenTint = vec3(0.98, 0.78, 0.80); sssTint = vec3(0.98, 0.30, 0.28);
+        float fold = smoothstep(0.14, 0.86, nMacro * 0.30 + nMid * 0.44 + nFine * 0.26);
+        float capV = smoothstep(0.74, 0.94, nMid * 0.60 + nFine * 0.40);
+        baseCol = mix(vec3(0.58, 0.14, 0.18), vec3(0.88, 0.40, 0.40), fold);
+        baseCol = mix(baseCol, vec3(0.44, 0.08, 0.11), capV * 0.26);
+        rough = mix(0.26, 0.14, fold); sss = 0.80; coat = 0.74; coatRough = 0.085; f0Scalar = 0.047;
+        sheen = 0.24; sheenTint = vec3(1.00, 0.78, 0.80); sssTint = vec3(0.99, 0.26, 0.26);
       } else if (mId == 173) {
-        float boss = smoothstep(0.16, 0.84, nMacro * 0.48 + nMid * 0.36 + nFine * 0.16);
-        float sulc = 1.0 - smoothstep(0.18, 0.52, nMacro * 0.60 + nMid * 0.40);
-        baseCol = mix(vec3(0.73, 0.60, 0.54), vec3(0.92, 0.85, 0.79), boss);
-        baseCol = mix(baseCol, vec3(0.60, 0.43, 0.40), sulc * 0.24);
-        rough = mix(0.34, 0.20, boss); sss = 0.70; coat = 0.50; coatRough = 0.135; f0Scalar = 0.045;
-        sheen = 0.22; sheenTint = vec3(0.99, 0.93, 0.89); sssTint = vec3(0.96, 0.52, 0.44);
+        float boss = smoothstep(0.16, 0.86, nMacro * 0.48 + nMid * 0.36 + nFine * 0.16);
+        float sulc = 1.0 - smoothstep(0.18, 0.50, nMacro * 0.62 + nMid * 0.38);
+        baseCol = mix(vec3(0.76, 0.64, 0.58), vec3(0.94, 0.88, 0.83), boss);
+        baseCol = mix(baseCol, vec3(0.62, 0.46, 0.44), sulc * 0.22);
+        rough = mix(0.32, 0.18, boss); sss = 0.72; coat = 0.56; coatRough = 0.12; f0Scalar = 0.046;
+        sheen = 0.24; sheenTint = vec3(1.00, 0.95, 0.92); sssTint = vec3(0.96, 0.54, 0.46);
       } else if (mId == 172) {
-        float mott = smoothstep(0.16, 0.86, nMacro * 0.46 + nMid * 0.38 + nFine * 0.16);
-        float microV = 1.0 - smoothstep(0.015, 0.095, voronoiEdge3(lp * 195.0));
-        baseCol = mix(vec3(0.46, 0.18, 0.20), vec3(0.71, 0.37, 0.37), mott);
-        baseCol = mix(baseCol, vec3(0.36, 0.11, 0.15), microV * 0.22);
-        rough = mix(0.33, 0.21, mott); sss = 0.68; coat = 0.52; coatRough = 0.125; f0Scalar = 0.046;
-        sheen = 0.20; sheenTint = vec3(0.95, 0.76, 0.77); sssTint = vec3(0.96, 0.28, 0.25);
+        float mott = smoothstep(0.16, 0.86, nMacro * 0.48 + nMid * 0.36 + nFine * 0.16);
+        float capB = pow(clamp(nMid * 0.60 + nFine * 0.40, 0.0, 1.0), 3.6);
+        baseCol = mix(vec3(0.49, 0.21, 0.23), vec3(0.74, 0.41, 0.41), mott);
+        baseCol = mix(baseCol, vec3(0.38, 0.12, 0.16), capB * 0.22);
+        rough = mix(0.34, 0.21, mott); sss = 0.70; coat = 0.52; coatRough = 0.125; f0Scalar = 0.046;
+        sheen = 0.22; sheenTint = vec3(0.97, 0.80, 0.81); sssTint = vec3(0.96, 0.29, 0.26);
       } else if (mId == 171) {
         float lob = smoothstep(0.22, 0.78, nMid * 0.65 + nFine * 0.35);
         vec3 youngCol = mix(vec3(0.68, 0.45, 0.41), vec3(0.84, 0.65, 0.56), lob);
@@ -11313,7 +11343,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=77";
+  const LOADER_VQ = "?v=78";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;

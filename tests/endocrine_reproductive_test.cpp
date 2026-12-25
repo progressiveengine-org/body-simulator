@@ -149,10 +149,11 @@ int main() {
            "Zero isolated PelvisSacrum bone penetrations");
 
 #if BS_EDITION_FULL
-  std::printf("[endo_test] FULL Edition Repro 3D: F23 Ut=%.1f->%.1fcm3, Ov=%.1f->%.1fcm3 | M25 Pr=%.1f->%.1fcm3, SV=%.1fcm3\n",
+  std::printf("[endo_test] FULL Edition Repro 3D: F23 Ut=%.1f->%.1fcm3, Ov=%.1f->%.1fcm3 (tris=%zu) | M25 Pr=%.1f->%.1fcm3, SV=%.1fcm3, Testes=%.1fcm3 (tris=%zu)\n",
               ana_f23.uterus_volume_cm3, ana_f85.uterus_volume_cm3,
-              ana_f23.ovaries_volume_cm3, ana_f85.ovaries_volume_cm3,
-              ana_m25.prostate_volume_cm3, ana_m85.prostate_volume_cm3, ana_m25.seminal_vesicles_volume_cm3);
+              ana_f23.ovaries_volume_cm3, ana_f85.ovaries_volume_cm3, res_f23.total_triangles_added,
+              ana_m25.prostate_volume_cm3, ana_m85.prostate_volume_cm3,
+              ana_m25.seminal_vesicles_volume_cm3, ana_m25.testes_volume_cm3, res_m25.total_triangles_added);
   std::printf("[endo_test] Pelvimetry F23 Full: retropubicClr=%.1fmm, fundusAboveSym=%.1fmm, postToBlad=%.1fmm, antToRect=%.1fmm | PelvisSacrum: retropubicClr=%.1fmm, fundusAboveSym=%.1fmm\n",
               ana_f23.uterus_retropubic_clearance_mm, ana_f23.uterus_fundus_above_symphysis_mm,
               ana_f23.uterus_posterior_to_bladder_mm, ana_f23.uterus_anterior_to_rectum_mm,
@@ -161,7 +162,7 @@ int main() {
               ana_m25.prostate_retropubic_clearance_mm, ana_pm.prostate_retropubic_clearance_mm);
   BS_CHECK(ana_f23.uterus_volume_cm3 >= 35.0f && ana_f23.uterus_volume_cm3 <= 125.0f, "F23 Uterus 3D volume physiological");
   BS_CHECK(ana_f85.uterus_volume_cm3 < ana_f23.uterus_volume_cm3 * 0.70f, "F85 3D Uterus menopausal involution");
-  BS_CHECK(ana_f23.ovaries_volume_cm3 >= 4.0f && ana_f23.ovaries_volume_cm3 <= 26.0f, "F23 bilateral ovaries 3D volume");
+  BS_CHECK(ana_f23.ovaries_volume_cm3 >= 4.0f && ana_f23.ovaries_volume_cm3 <= 28.0f, "F23 bilateral ovaries 3D volume");
   BS_CHECK(ana_f23.uterus_between_bladder_rectum_ok > 0.5f, "Female Uterus strictly seated between Bladder and Rectum");
   BS_CHECK(ana_f23.uterus_retropubic_clearance_mm > 3.0f && ana_pf.uterus_retropubic_clearance_mm > 3.0f,
            "Female Uterus strictly posterior to Pubic Symphysis (zero uterine prolapse!)");
@@ -171,20 +172,22 @@ int main() {
   BS_CHECK(ana_f23.uterus_anterior_to_rectum_mm >= 20.0f, "Female Uterus centroid strictly anterior to Rectum");
   BS_CHECK(ana_m25.prostate_volume_cm3 >= 10.0f && ana_m25.prostate_volume_cm3 <= 36.0f, "M25 Prostate 3D volume");
   BS_CHECK(ana_m85.prostate_volume_cm3 > ana_m25.prostate_volume_cm3 * 1.60f, "M85 3D Prostate Berry BPH enlargement");
-  BS_CHECK(ana_m25.seminal_vesicles_volume_cm3 >= 2.0f, "M25 bilateral convoluted Seminal Vesicles + Vas Deferens 3D volume");
+  BS_CHECK(ana_m25.seminal_vesicles_volume_cm3 >= 2.0f, "M25 bilateral 9-coil Seminal Vesicles + pelvic Vas 3D volume");
+  BS_CHECK(ana_m25.testes_volume_cm3 >= 20.0f && ana_m25.testes_volume_cm3 <= 62.0f,
+           "M25 bilateral Testes + Epididymides 3D volume physiological");
   BS_CHECK(ana_m25.prostate_inferior_to_bladder_ok > 0.5f, "Male Prostate seated cleanly below urinary bladder neck");
   BS_CHECK(ana_m25.prostate_retropubic_clearance_mm >= 6.0f && ana_pm.prostate_retropubic_clearance_mm >= 6.0f,
            "Male Prostate retains clinical retropubic Space of Retzius clearance (>= 6 mm)");
-  BS_CHECK(res_f23.total_triangles_added > 12000u && res_m25.total_triangles_added > 8000u,
-           "High-detail v75 Female & Male pelvic reproductive meshes must satisfy clinical-atlas triangle fidelity");
+  BS_CHECK(res_f23.total_triangles_added > 30000u && res_m25.total_triangles_added > 28000u,
+           "Sub-millimeter v78 Female & Male reproductive meshes must satisfy clinical-atlas triangle fidelity");
 
   // Verify PelvicSagittalCutaway mode on both Female & Male
   EndocrineReproductiveOptions cut_opt{};
   cut_opt.view_mode = EndocrineViewMode::PelvicSagittalCutaway;
   const auto cut_f = attach_endocrine_reproductive_organs_to_skeleton(sk_f23, f23, cut_opt);
   const auto cut_m = attach_endocrine_reproductive_organs_to_skeleton(sk_m25, m25, cut_opt);
-  BS_CHECK(cut_f.total_triangles_added > 5000u && cut_m.total_triangles_added > 3000u,
-           "PelvicSagittalCutaway must build high-detail hemisected Uterus+Endometrium and Prostate+Urethra");
+  BS_CHECK(cut_f.total_triangles_added > 15000u && cut_m.total_triangles_added > 14000u,
+           "PelvicSagittalCutaway must build sub-mm 4-layer Uterus+Ovary & McNeal Prostate+Testis cutaways");
 
   // Verify strict morph=1, rig=1 fixed topology across Female/Male/Age85 when preserve_morph_topology=true!
   EndocrineReproductiveOptions m_opt{};

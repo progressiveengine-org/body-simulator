@@ -539,7 +539,8 @@ struct EndocrineReproductiveAnatomyReport {
   float uterus_volume_cm3 = 0.0f;          // Female FULL edition
   float ovaries_volume_cm3 = 0.0f;         // Female FULL edition
   float prostate_volume_cm3 = 0.0f;        // Male FULL edition
-  float seminal_vesicles_volume_cm3 = 0.0f;// Male FULL edition
+  float seminal_vesicles_volume_cm3 = 0.0f;// Male FULL edition (pelvic SV + ampullae)
+  float testes_volume_cm3 = 0.0f;          // Male FULL edition (bilateral testes + epididymides)
   float thyroid_midline_err_mm = 0.0f;     // |thyroid X| (< 5 mm)
   float thyroid_to_trachea_gap_mm = 0.0f;  // Tightly hugging trachea (< 6 mm when trachea present)
   float uterus_between_bladder_rectum_ok = 0.0f; // 1.0 if strictly posterior to bladder & anterior to rectum

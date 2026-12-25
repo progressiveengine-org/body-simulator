@@ -50,6 +50,7 @@ add_library(bs_core STATIC
   src/anatomy/ligament_system.cpp
   src/anatomy/muscle_system.cpp
   src/anatomy/visceral_organ_system.cpp
+  src/anatomy/reproductive_submm.cpp
   src/physiology/neuro_sensory_engine.cpp
   src/physiology/thermo_hemodynamics.cpp
   src/physiology/cardiac_mechanics.cpp

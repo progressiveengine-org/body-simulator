@@ -427,11 +427,45 @@ void main() {
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
   if (vMat > 158.5) {
-    // Phase 4.6 CNS (159..166), Cutaway Histology (167..169), Wave 7 Endocrine/Repro (170..174) & Wave 8 Lymphatic (175..176)!
+    // Phase 4.6 CNS (159..166), Cutaway Histology (167..169), Wave 7 Endocrine/Repro (170..174, 177..180) & Wave 8 Lymphatic (175..176)!
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
-    float nCnsFin = noise3(vRestPos * 480.0);
-    if (vMat > 175.5) {
+    float nCnsFin = noise3(vRestPos * 520.0);
+    if (vMat > 179.5) {
+      // 180 ReproductivePeritonealFold (~28 HU): ultra-delicate silky translucent blush-ivory mesometrium/mesosalpinx
+      float silk = smoothstep(0.16, 0.86, nCnsMac * 0.45 + nCnsMid * 0.40 + nCnsFin * 0.15);
+      float capB = smoothstep(0.72, 0.94, nCnsMid * 0.60 + nCnsFin * 0.40);
+      baseCol = mix(vec3(0.84, 0.72, 0.69), vec3(0.95, 0.87, 0.84), silk);
+      baseCol = mix(baseCol, vec3(0.74, 0.36, 0.38), capB * 0.22);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.025 * uRelief, (nCnsFin - 0.5) * 0.020 * uRelief, 0.0));
+      rough = mix(0.38, 0.24, silk); sss = 0.78; coat = 0.38; coatRough = 0.16; f0Scalar = 0.044;
+      epimysSheen = 0.28; epimysCol = vec3(1.00, 0.94, 0.92);
+      sssTint = vec3(0.98, 0.64, 0.58);
+    } else if (vMat > 178.5) {
+      // 179 ReproductiveFollicleFluid (~12 HU): luminous opalescent amber-pearl antral/Graafian follicle & SV chamber
+      float glow = smoothstep(0.18, 0.86, nCnsMac * 0.52 + nCnsMid * 0.48);
+      baseCol = mix(vec3(0.82, 0.68, 0.52), vec3(0.97, 0.90, 0.76), glow);
+      rough = mix(0.14, 0.07, glow); sss = 0.86; coat = 0.86; coatRough = 0.055; f0Scalar = 0.048;
+      epimysSheen = 0.26; epimysCol = vec3(1.00, 0.98, 0.90);
+      sssTint = vec3(1.00, 0.82, 0.46);
+    } else if (vMat > 177.5) {
+      // 178 ReproductiveGlandularStroma (~38 HU): warm salmon-amber prostatic PZ/TZ acini & testicular seminiferous tubules
+      float acin = smoothstep(0.16, 0.84, nCnsMid * 0.48 + nCnsFin * 0.52);
+      float tub  = smoothstep(0.24, 0.78, noise3(vRestPos * 920.0));
+      baseCol = mix(vec3(0.68, 0.40, 0.30), vec3(0.88, 0.64, 0.50), acin * 0.65 + tub * 0.35);
+      n = normalize(n + vec3((nCnsFin - 0.5) * 0.065 * uRelief, (tub - 0.5) * 0.055 * uRelief, (nCnsMid - 0.5) * 0.035 * uRelief));
+      rough = mix(0.36, 0.22, acin); sss = 0.68; coat = 0.46; coatRough = 0.13; f0Scalar = 0.046;
+      epimysSheen = 0.18; epimysCol = vec3(0.98, 0.86, 0.78);
+      sssTint = vec3(0.98, 0.48, 0.30);
+    } else if (vMat > 176.5) {
+      // 177 ReproductiveJunctionalZone (~44 HU): dense dark burgundy-plum uterine archimetra & prostatic central zone/capsule
+      float jz = smoothstep(0.18, 0.84, nCnsMac * 0.45 + nCnsMid * 0.38 + nCnsFin * 0.17);
+      baseCol = mix(vec3(0.24, 0.072, 0.098), vec3(0.42, 0.155, 0.185), jz);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.045 * uRelief, (nCnsFin - 0.5) * 0.038 * uRelief, 0.0));
+      rough = mix(0.32, 0.19, jz); sss = 0.62; coat = 0.54; coatRough = 0.115; f0Scalar = 0.047;
+      epimysSheen = 0.16; epimysCol = vec3(0.88, 0.64, 0.68);
+      sssTint = vec3(0.92, 0.20, 0.22);
+    } else if (vMat > 175.5) {
       // 176 LymphNode (+32 HU): encapsulated smooth jade-emerald/sage kidney-bean regional lymph node
       float caps = smoothstep(0.18, 0.84, nCnsMid * 0.60 + nCnsFin * 0.40);
       baseCol = mix(vec3(0.16, 0.42, 0.25), vec3(0.32, 0.62, 0.39), caps);
@@ -448,35 +482,36 @@ void main() {
       epimysSheen = 0.24; epimysCol = vec3(0.84, 0.99, 0.86);
       sssTint = vec3(0.56, 0.94, 0.64);
     } else if (vMat > 173.5) {
-      // 174 ReproductiveMucosa (~34 HU): velvety coral-rose tubal/fimbrial, endometrial & urethral mucosa
-      float fold = smoothstep(0.16, 0.84, nCnsMac * 0.34 + nCnsMid * 0.44 + nCnsFin * 0.22);
-      float capV = smoothstep(0.76, 0.94, nCnsMid * 0.62 + nCnsFin * 0.38);
-      baseCol = mix(vec3(0.56, 0.18, 0.21), vec3(0.84, 0.44, 0.43), fold);
-      baseCol = mix(baseCol, vec3(0.46, 0.10, 0.14), capV * 0.24);
-      n = normalize(n + vec3((nCnsMid - 0.5) * 0.048 * uRelief, (nCnsFin - 0.5) * 0.042 * uRelief, (nCnsMac - 0.5) * 0.030 * uRelief));
-      rough = mix(0.28, 0.16, fold); sss = 0.78; coat = 0.68; coatRough = 0.095; f0Scalar = 0.046;
-      epimysSheen = 0.22; epimysCol = vec3(0.98, 0.78, 0.80);
-      sssTint = vec3(0.98, 0.30, 0.28);
+      // 174 ReproductiveMucosa (~34 HU): lush velvety crimson-coral endometrium, tubal fimbriae, arbor vitae & vaginal rugae
+      float fold = smoothstep(0.14, 0.86, nCnsMac * 0.30 + nCnsMid * 0.44 + nCnsFin * 0.26);
+      float capV = smoothstep(0.74, 0.94, nCnsMid * 0.60 + nCnsFin * 0.40);
+      baseCol = mix(vec3(0.58, 0.14, 0.18), vec3(0.88, 0.40, 0.40), fold);
+      baseCol = mix(baseCol, vec3(0.44, 0.08, 0.11), capV * 0.26);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.052 * uRelief, (nCnsFin - 0.5) * 0.046 * uRelief, (nCnsMac - 0.5) * 0.032 * uRelief));
+      rough = mix(0.26, 0.14, fold); sss = 0.80; coat = 0.74; coatRough = 0.085; f0Scalar = 0.047;
+      epimysSheen = 0.24; epimysCol = vec3(1.00, 0.78, 0.80);
+      sssTint = vec3(0.99, 0.26, 0.26);
     } else if (vMat > 172.5) {
-      // 173 ReproductiveGonad (~35 HU): pearly tunica-albuginea ovarian cortex / lobulated seminal vesicle capsule
-      float boss = smoothstep(0.16, 0.84, nCnsMac * 0.48 + nCnsMid * 0.36 + nCnsFin * 0.16);
-      float sulc = 1.0 - smoothstep(0.18, 0.52, nCnsMac * 0.60 + nCnsMid * 0.40);
-      baseCol = mix(vec3(0.73, 0.60, 0.54), vec3(0.92, 0.85, 0.79), boss);
-      baseCol = mix(baseCol, vec3(0.60, 0.43, 0.40), sulc * 0.24);
-      n = normalize(n + vec3((nCnsMid - 0.5) * 0.055 * uRelief, (nCnsFin - 0.5) * 0.042 * uRelief, (nCnsMac - 0.5) * 0.030 * uRelief));
-      rough = mix(0.34, 0.20, boss); sss = 0.70; coat = 0.50; coatRough = 0.135; f0Scalar = 0.045;
-      epimysSheen = 0.22; epimysCol = vec3(0.99, 0.93, 0.89);
-      sssTint = vec3(0.96, 0.52, 0.44);
+      // 173 ReproductiveGonad (~35 HU): glistening pearly alabaster-ivory tunica albuginea (ovary/testis) & SV/epididymis capsule
+      float boss = smoothstep(0.16, 0.86, nCnsMac * 0.48 + nCnsMid * 0.36 + nCnsFin * 0.16);
+      float sulc = 1.0 - smoothstep(0.18, 0.50, nCnsMac * 0.62 + nCnsMid * 0.38);
+      baseCol = mix(vec3(0.76, 0.64, 0.58), vec3(0.94, 0.88, 0.83), boss);
+      baseCol = mix(baseCol, vec3(0.62, 0.46, 0.44), sulc * 0.22);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.048 * uRelief, (nCnsFin - 0.5) * 0.038 * uRelief, (nCnsMac - 0.5) * 0.025 * uRelief));
+      rough = mix(0.32, 0.18, boss); sss = 0.72; coat = 0.56; coatRough = 0.12; f0Scalar = 0.046;
+      epimysSheen = 0.24; epimysCol = vec3(1.00, 0.95, 0.92);
+      sssTint = vec3(0.96, 0.54, 0.46);
     } else if (vMat > 171.5) {
-      // 172 ReproductiveUterusProstate (~40 HU): dense fibromuscular rose-terracotta myometrium / prostate stroma w/ fine capillary filigree
-      float mott = smoothstep(0.16, 0.86, nCnsMac * 0.46 + nCnsMid * 0.38 + nCnsFin * 0.16);
-      float microV = 1.0 - smoothstep(0.015, 0.095, voronoiEdge3(vRestPos * 195.0));
-      baseCol = mix(vec3(0.46, 0.18, 0.20), vec3(0.71, 0.37, 0.37), mott);
-      baseCol = mix(baseCol, vec3(0.36, 0.11, 0.15), microV * 0.22);
-      n = normalize(n + vec3((nCnsMid - 0.5) * 0.045 * uRelief, (nCnsFin - 0.5) * 0.038 * uRelief, (nCnsMac - 0.5) * 0.028 * uRelief));
-      rough = mix(0.33, 0.21, mott); sss = 0.68; coat = 0.52; coatRough = 0.125; f0Scalar = 0.046;
-      epimysSheen = 0.20; epimysCol = vec3(0.95, 0.76, 0.77);
-      sssTint = vec3(0.96, 0.28, 0.25);
+      // 172 ReproductiveUterusProstate (~40 HU): silk-smooth glistening serosal myometrium / prostatic pseudocapsule (ZERO mud-crack tiles!)
+      float mott = smoothstep(0.16, 0.86, nCnsMac * 0.48 + nCnsMid * 0.36 + nCnsFin * 0.16);
+      float fasc = smoothstep(0.22, 0.82, noise3(vRestPos * 680.0 + vec3(nCnsMac * 3.5)));
+      float capB = pow(clamp(nCnsMid * 0.60 + nCnsFin * 0.40, 0.0, 1.0), 3.6);
+      baseCol = mix(vec3(0.49, 0.21, 0.23), vec3(0.74, 0.41, 0.41), mott * 0.72 + fasc * 0.28);
+      baseCol = mix(baseCol, vec3(0.38, 0.12, 0.16), capB * 0.22);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.036 * uRelief, (fasc - 0.5) * 0.032 * uRelief, (nCnsFin - 0.5) * 0.024 * uRelief));
+      rough = mix(0.34, 0.21, mott); sss = 0.70; coat = 0.52; coatRough = 0.125; f0Scalar = 0.046;
+      epimysSheen = 0.22; epimysCol = vec3(0.97, 0.80, 0.81);
+      sssTint = vec3(0.96, 0.29, 0.26);
     } else if (vMat > 170.5) {
       // 171 EndocrineThymus (+10 -> -55 HU): pinkish-peach lymphoid thymus -> golden adipose involution w/ uAgeMorph!
       float lob = smoothstep(0.22, 0.78, nCnsMid * 0.65 + nCnsFin * 0.35);
@@ -1929,7 +1964,9 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway & Wave 7 Endocrine/Repro radiographic attenuation
-    if (vMat > 174.5) {
+    if (vMat > 176.5) {
+      muBulk = 0.16; muCort = 0.15; wallM = 0.0010;    // Sub-mm reproductive JZ / stroma / follicles / peritoneal folds (+12..+44 HU)
+    } else if (vMat > 174.5) {
       muBulk = 0.10; muCort = 0.095; wallM = 0.0008;  // Lymphatic vessels (+15 HU) & nodes (+32 HU)
     } else if (vMat > 170.5 && vMat < 171.5) {
       muBulk = 0.065; muCort = 0.060; wallM = 0.0006;  // Thymus (+10 -> -55 HU fatty involution)
@@ -2455,6 +2492,14 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"lymphatic_vessel", {0.51f, 0.78f, 0.57f}, {0.56f, 0.94f, 0.64f}, 0.16f, 1.41f, fresnel_f0_from_ior(1.41f), 0.72f, 0.08f, 0.76f, 15.0f};
     case K::LymphNode:
       return {"lymph_node", {0.24f, 0.52f, 0.32f}, {0.42f, 0.88f, 0.52f}, 0.19f, 1.41f, fresnel_f0_from_ior(1.41f), 0.66f, 0.095f, 0.68f, 32.0f};
+    case K::ReproductiveJunctionalZone:
+      return {"reproductive_junctional_zone", {0.33f, 0.11f, 0.14f}, {0.92f, 0.20f, 0.22f}, 0.25f, 1.42f, fresnel_f0_from_ior(1.42f), 0.54f, 0.115f, 0.62f, 44.0f};
+    case K::ReproductiveGlandularStroma:
+      return {"reproductive_glandular_stroma", {0.78f, 0.52f, 0.40f}, {0.98f, 0.48f, 0.30f}, 0.29f, 1.41f, fresnel_f0_from_ior(1.41f), 0.46f, 0.13f, 0.68f, 38.0f};
+    case K::ReproductiveFollicleFluid:
+      return {"reproductive_follicle_fluid", {0.90f, 0.79f, 0.64f}, {1.00f, 0.82f, 0.46f}, 0.10f, 1.36f, fresnel_f0_from_ior(1.36f), 0.86f, 0.055f, 0.86f, 12.0f};
+    case K::ReproductivePeritonealFold:
+      return {"reproductive_peritoneal_fold", {0.90f, 0.80f, 0.77f}, {0.98f, 0.64f, 0.58f}, 0.31f, 1.40f, fresnel_f0_from_ior(1.40f), 0.38f, 0.16f, 0.78f, 28.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

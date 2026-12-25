@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v77)"
+        description: "Artifact prefix tag (e.g. v78)"
         type: string
-        default: "v77"
+        default: "v78"
   push:
     branches: [main]
     paths:
@@ -69,30 +69,38 @@ jobs:
           cmake --build build --target bs_studio_render bs_osteology_exporter bs_endocrine_reproductive_test -j4
           ./build/bs_endocrine_reproductive_test
 
-      - name: Render high-resolution reproductive visual audits (Mesa EGL)
+      - name: Render high-resolution sub-mm reproductive visual audits (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v77' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v78' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
-          # Female high-detail isolated anterior-superior 3/4, posterior, sagittal cutaway & in-situ hemipelvis/inlet
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 18 --pitch 22 --fov 40 --width 1024 --height 1024 --out "$OUT/${TAG}_f01_female_macro_ant34.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 164 --pitch 18 --fov 42 --width 1024 --height 1024 --out "$OUT/${TAG}_f02_female_macro_post.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -82 --pitch 4 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_f03_female_histology_cutaway.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --sex female --age 23 --yaw 0 --pitch 46 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_f04_female_pelvis_insitu.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex female --age 23 --yaw -88 --pitch 0 --fov 35 --cam-y -0.036 --width 1024 --height 1024 --out "$OUT/${TAG}_f05_female_sagittal_hemipelvis.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_inlet_insitu --sex female --age 23 --yaw 0 --pitch 52 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_f06_female_inlet_3comp.png"
+          # Sheet 1 — Female Gross & Sub-mm Adnexa (4 panels)
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 18 --pitch 18 --fov 42 --width 1024 --height 1024 --out "$OUT/${TAG}_f01_female_ant34.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 164 --pitch 16 --fov 42 --width 1024 --height 1024 --out "$OUT/${TAG}_f02_female_post.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex female --age 23 --yaw 148 --pitch 10 --cam-x 0.44 --cam-y 0.36 --cam-z 0.02 --dist 1.15 --fov 26 --width 1024 --height 1024 --out "$OUT/${TAG}_f03_female_ovary_fimbriae_macro.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --sex female --age 23 --yaw 0 --pitch 44 --fov 30 --width 1024 --height 1024 --out "$OUT/${TAG}_f04_female_pelvis_insitu.png"
 
-          # Male high-detail isolated posterior/anterior 3/4, 85y BPH zonal cutaway & in-situ hemipelvis/pelvis
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 160 --pitch 16 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_m01_male_macro_post34.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 20 --pitch 14 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_m02_male_macro_ant34.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex male --age 85 --yaw -82 --pitch 4 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_m03_male_bph85_zonal_cutaway.png"
-          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --sex male --age 25 --yaw 0 --pitch 46 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m04_male_pelvis_insitu.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex male --age 25 --yaw -88 --pitch 0 --fov 36 --cam-y -0.044 --width 1024 --height 1024 --out "$OUT/${TAG}_m05_male_sagittal_hemipelvis.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_inlet_insitu --sex male --age 25 --yaw 0 --pitch 52 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m06_male_inlet_3comp.png"
+          # Sheet 2 — Female Sub-mm Histological Cutaways & 3-Compartment Hemipelvis (4 panels)
+          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -82 --pitch 4 --fov 40 --width 1024 --height 1024 --out "$OUT/${TAG}_f05_female_cutaway_full.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw -86 --pitch 2 --cam-x -0.24 --cam-y 0.02 --cam-z 0.10 --dist 1.15 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_f06_female_cervix_4layer_macro.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex female --age 23 --yaw 44 --pitch 4 --cam-x 0.20 --cam-y 0.38 --cam-z 0.05 --dist 0.92 --fov 26 --width 1024 --height 1024 --out "$OUT/${TAG}_f07_female_ovary_cutaway_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex female --age 23 --yaw -88 --pitch 0 --fov 35 --cam-y -0.036 --width 1024 --height 1024 --out "$OUT/${TAG}_f08_female_sagittal_hemipelvis.png"
+
+          # Sheet 3 — Male Sub-mm Prostate + 9-Coil SV + Complete Bilateral Testes/Epididymis/Pampiniform Plexus (4 panels)
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 158 --pitch 14 --cam-x 0.0 --cam-y 0.14 --cam-z -0.30 --dist 1.25 --fov 32 --width 1024 --height 1024 --out "$OUT/${TAG}_m01_male_prostate_sv_post34.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw 22 --pitch 10 --cam-x 0.0 --cam-y 0.10 --cam-z -0.26 --dist 1.30 --fov 32 --width 1024 --height 1024 --out "$OUT/${TAG}_m02_male_prostate_ant34.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --heart-only --sex male --age 25 --yaw -36 --pitch 8 --cam-x 0.0 --cam-y -0.44 --cam-z 0.30 --dist 1.25 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_m03_male_testes_epididymis_cord.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs reproductive --sex male --age 25 --yaw 22 --pitch 24 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_m04_male_pelvis_testes_insitu.png"
+
+          # Sheet 4 — Male Sub-mm McNeal 4-Zone BPH & Testicular Cutaways + Pelvimetry (4 panels)
+          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex male --age 85 --yaw -82 --pitch 4 --cam-x -0.20 --cam-y 0.14 --cam-z -0.28 --dist 1.10 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m05_male_bph85_mcneal_cutaway.png"
+          ./build/bs_studio_render --target PelvisSacrum --organs pelvic_cutaway --heart-only --sex male --age 25 --yaw -84 --pitch 4 --cam-x -0.07 --cam-y -0.54 --cam-z 0.30 --dist 0.95 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m06_male_testis_cutaway_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_sagittal_insitu --sex male --age 25 --yaw -88 --pitch 0 --fov 36 --cam-y -0.044 --width 1024 --height 1024 --out "$OUT/${TAG}_m07_male_sagittal_hemipelvis.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs pelvic_inlet_insitu --sex female --age 23 --yaw 0 --pitch 52 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m08_female_inlet_3comp.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
           import os, sys
@@ -117,24 +125,30 @@ jobs:
                   im.paste(Image.open(path).resize((1024, 1024), Image.LANCZOS), (x0, y0 + 38))
               im.save(os.path.join(out_dir, name), optimize=True)
 
-          sheet(f"{tag}_sheet1_female_sota_reproductive.png",
-                f"Body Simulator {tag} — High-Detail Female Internal Reproductive Anatomy (23y)",
-                [("A. Anterior 3/4 — Piriform Uterus, Broad Ligament, Uterine Arteries & Ovaries", f"{out_dir}/{tag}_f01_female_macro_ant34.png"),
-                 ("B. Posterior — Bosselated Ovaries w/ Follicles, 16 Fimbriae & Uterosacral Folds", f"{out_dir}/{tag}_f02_female_macro_post.png"),
-                 ("C. 3-Layer Cutaway — Myometrium, Endometrium, Arbor Vitae & Vaginal Rugae", f"{out_dir}/{tag}_f03_female_histology_cutaway.png"),
+          sheet(f"{tag}_sheet1_female_gross_and_adnexa.png",
+                f"Body Simulator {tag} — Sub-mm Female Internal Reproductive Anatomy & Adnexa Macro (23y)",
+                [("A. Anterior 3/4 — Uterus, Full Vagina, Translucent Broad Ligament & Vessels", f"{out_dir}/{tag}_f01_female_ant34.png"),
+                 ("B. Posterior — 14-Follicle Ovaries, 22 Branched Fimbriae & Uterosacral Folds", f"{out_dir}/{tag}_f02_female_post.png"),
+                 ("C. Sub-mm Macro — Follicular Ovary, Plical Ostium, 22 Branched Fimbriae & Epoophoron", f"{out_dir}/{tag}_f03_female_ovary_fimbriae_macro.png"),
                  ("D. Pelvis In-Situ — True Pelvic Cavity, Broad/Round/Cardinal/Uterosacral Ligaments", f"{out_dir}/{tag}_f04_female_pelvis_insitu.png")])
-          sheet(f"{tag}_sheet2_male_sota_reproductive.png",
-                f"Body Simulator {tag} — High-Detail Male Internal Reproductive Anatomy (25y & 85y BPH)",
-                [("A. Posterior 3/4 — Lobulated Seminal Vesicles, Sacculated Ampullae & Walsh NVBs", f"{out_dir}/{tag}_m01_male_macro_post34.png"),
-                 ("B. Anterior 3/4 — Prostate Median Sulcus, Santorini Plexus & Cowper's Glands", f"{out_dir}/{tag}_m02_male_macro_ant34.png"),
-                 ("C. 85y BPH Zonal Cutaway — PZ/CZ/TZ, Verumontanum, Sphincters & Ejaculatory Duct", f"{out_dir}/{tag}_m03_male_bph85_zonal_cutaway.png"),
-                 ("D. Pelvis In-Situ — Retropubic Space of Retzius (+10 mm), SV, Vas & Cowper's", f"{out_dir}/{tag}_m04_male_pelvis_insitu.png")])
-          sheet(f"{tag}_sheet3_pelvimetry_hemipelvis_and_inlet.png",
-                f"Body Simulator {tag} — 3-Compartment Mid-Sagittal Hemipelvis & Pelvic Inlet Audits",
-                [("A. Female 23y Mid-Sagittal Hemipelvis (Bladder -> Uterus/Vagina -> Rectum)", f"{out_dir}/{tag}_f05_female_sagittal_hemipelvis.png"),
-                 ("B. Female 23y 3-Compartment Pelvic Inlet", f"{out_dir}/{tag}_f06_female_inlet_3comp.png"),
-                 ("C. Male 25y Mid-Sagittal Hemipelvis (Bladder -> Prostate/SV/Cowper -> Rectum)", f"{out_dir}/{tag}_m05_male_sagittal_hemipelvis.png"),
-                 ("D. Male 25y 3-Compartment Pelvic Inlet", f"{out_dir}/{tag}_m06_male_inlet_3comp.png")])
+          sheet(f"{tag}_sheet2_female_submm_cutaways.png",
+                f"Body Simulator {tag} — Sub-mm Female 4-Layer Histological Cutaways & Hemipelvis (23y)",
+                [("A. Full 4-Layer Cutaway — Myometrium, JZ, Endometrium, Full Vagina & Bartholin/Skene", f"{out_dir}/{tag}_f05_female_cutaway_full.png"),
+                 ("B. Macro — Portio Vaginalis, Ant/Post Fornices, 3D Arbor Vitae & Cut Arcuate Vessels", f"{out_dir}/{tag}_f06_female_cervix_4layer_macro.png"),
+                 ("C. Macro — Hemisected Follicular Ovary (Tunica Albuginea, Cortex, Medulla & Follicles)", f"{out_dir}/{tag}_f07_female_ovary_cutaway_macro.png"),
+                 ("D. Female 23y 3-Compartment Mid-Sagittal Hemipelvis (Bladder -> Uterus/Vagina -> Rectum)", f"{out_dir}/{tag}_f08_female_sagittal_hemipelvis.png")])
+          sheet(f"{tag}_sheet3_male_prostate_sv_and_testes.png",
+                f"Body Simulator {tag} — Sub-mm Male Prostate, 9-Coil SV & Bilateral Testes/Epididymis (25y)",
+                [("A. Macro Posterior 3/4 — Prostate, 9-Coil/12-Diverticula SV, Ampullae & Walsh NVBs", f"{out_dir}/{tag}_m01_male_prostate_sv_post34.png"),
+                 ("B. Macro Anterior 3/4 — Prostate, Santorini Plexus, Puboprostatic Ligaments & Cowper's", f"{out_dir}/{tag}_m02_male_prostate_ant34.png"),
+                 ("C. Macro Gonadal Complex — Bilateral Testes (L lower), 3-Region Epididymis & Pampiniform", f"{out_dir}/{tag}_m03_male_testes_epididymis_cord.png"),
+                 ("D. Male Complete Pelvis + Inguinal Cord + Bilateral Testes In-Situ (Zero Bone Clip)", f"{out_dir}/{tag}_m04_male_pelvis_testes_insitu.png")])
+          sheet(f"{tag}_sheet4_male_cutaways_and_pelvimetry.png",
+                f"Body Simulator {tag} — Sub-mm McNeal 4-Zone BPH, Testicular Cutaway & Pelvimetry",
+                [("A. Macro 85y BPH McNeal 4-Zone Cutaway — AFMS, TZ Nodules, Surgical Capsule, CZ & PZ", f"{out_dir}/{tag}_m05_male_bph85_mcneal_cutaway.png"),
+                 ("B. Macro Hemisected Testis — Tunica, Mediastinum, Rete, 14 Septula, Lobules & Efferents", f"{out_dir}/{tag}_m06_male_testis_cutaway_macro.png"),
+                 ("C. Male 25y Mid-Sagittal Hemipelvis (Bladder -> Prostate/SV -> Rectum + Testes)", f"{out_dir}/{tag}_m07_male_sagittal_hemipelvis.png"),
+                 ("D. Female 23y 3-Compartment Pelvic Inlet (Bladder -> Uterus -> Rectum)", f"{out_dir}/{tag}_m08_female_inlet_3comp.png")])
           PY
 
       - name: Upload visual audit renders artifact

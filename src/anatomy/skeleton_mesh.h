@@ -150,6 +150,10 @@ enum class BoneMaterialKind : uint32_t {
   ReproductiveMucosa = 174u,     // Phase 4.7 soft coral-rose fallopian tube, fimbriae & endometrial mucosa (~+34 HU)
   LymphaticVessel = 175u,        // Phase 4.8 luminous pearlescent celadon-jade beaded lymphatic duct & cisterna chyli (~+15 HU)
   LymphNode = 176u,              // Phase 4.8 smooth encapsulated sage-emerald bean-shaped regional lymph node (~+32 HU)
+  ReproductiveJunctionalZone = 177u,   // Phase 4.7 sub-mm dense dark burgundy-plum uterine junctional zone / prostatic central zone & surgical capsule (~+44 HU)
+  ReproductiveGlandularStroma = 178u,  // Phase 4.7 sub-mm warm pinkish-amber prostatic PZ/TZ acinar parenchyma & testicular seminiferous lobules (~+38 HU)
+  ReproductiveFollicleFluid = 179u,    // Phase 4.7 sub-mm translucent opalescent ovarian antral/Graafian follicle fluid & seminal vesicle honeycomb chamber (~+12 HU)
+  ReproductivePeritonealFold = 180u,   // Phase 4.7 sub-mm silky translucent blush-ivory broad ligament (mesometrium/mesosalpinx/mesovarium) (~+28 HU)
 };
 
 struct ProceduralBoneMesh {
