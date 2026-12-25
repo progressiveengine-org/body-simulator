@@ -1391,16 +1391,15 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
       emit_node_chain(acc_ul, {epi_n1, epi_n2}, arm_lat,
                       0.0054f, 0.0037f, 0.0029f, td_r * 0.56f, j_arm, j_fore, 0.80f, ax_lat1);
 
-      // Hand axes (live metacarpals 1, 3, 5) — tightly tracking live Radius & Ulna borders!
+      // Hand axes (live metacarpals 1, 3, 5) — anchored to live distal wrist pivot `p_wr` (NOT whole-bone Ulna bbox!)
       const V3 h_palm = norm3(fore_ant);
       const V3 h_dist = norm3(bb_hm3 ? (bb_hm3->ctr - p_wr) : fore_down);
-      const V3 wr_rad = bb_rad ? V3{(si == 0 ? bb_rad->bmax.x : bb_rad->bmin.x) + s * 0.005f * h_sc, p_wr.y, p_wr.z + 0.005f * h_sc}
-                               : (p_wr + fore_lat * (0.014f * h_sc) + fore_ant * (0.005f * h_sc));
-      const V3 wr_uln = bb_uln ? V3{(si == 0 ? bb_uln->bmin.x : bb_uln->bmax.x) - s * 0.005f * h_sc, p_wr.y, p_wr.z + 0.004f * h_sc}
-                               : (p_wr - fore_lat * (0.014f * h_sc) + fore_ant * (0.004f * h_sc));
+      const V3 wr_rad = p_wr + fore_lat * (0.015f * h_sc) + fore_ant * (0.006f * h_sc);
+      const V3 wr_uln = p_wr - fore_lat * (0.015f * h_sc) + fore_ant * (0.005f * h_sc);
       const V3 wr_mid = lerp3(wr_rad, wr_uln, 0.5f) + h_palm * (0.005f * h_sc);
       const V3 palm_arch = bb_hm3 ? (bb_hm3->ctr + h_palm * (0.007f * h_sc)) : (wr_mid + h_dist * (0.048f * h_sc));
       const V3 dors_arch = bb_hm3 ? (bb_hm3->ctr - h_palm * (0.008f * h_sc)) : (wr_mid + h_dist * (0.048f * h_sc) - h_palm * (0.014f * h_sc));
+      (void)bb_rad; (void)bb_uln;
 
       // Suami Medial (Basilic) Superficial Bundle (tightly hugging medial Ulna/Humerus alongside Basilic Vein!)
       for (int bi = 0; bi < 2; ++bi) {
@@ -1553,15 +1552,10 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
           18, 7, BoneMaterialKind::LymphaticVessel, 0.16f, 0.016f, bh_ptr, true, res.bone_clearance_pushes);
       ++res.collecting_vessels_built;
 
-      // Ankle & Foot landmarks
-      const V3 med_mal = bb_tib
-                             ? V3{(si == 0 ? bb_tib->bmin.x : bb_tib->bmax.x) - s * 0.008f * h_sc,
-                                  p_ak.y + 0.006f * h_sc, p_ak.z + 0.016f * h_sc}
-                             : (p_ak + V3{-s * 0.028f * h_sc, 0.006f * h_sc, 0.016f * h_sc});
-      const V3 lat_mal = bb_fib
-                             ? V3{(si == 0 ? bb_fib->bmax.x : bb_fib->bmin.x) + s * 0.008f * h_sc,
-                                  p_ak.y + 0.002f * h_sc, p_ak.z - 0.016f * h_sc}
-                             : (p_ak + V3{ s * 0.028f * h_sc, 0.002f * h_sc, -0.016f * h_sc});
+      // Ankle & Foot landmarks — anchored to live distal ankle pivot `p_ak` (NOT whole-bone Fibula knee bbox!)
+      const V3 med_mal = p_ak + V3{-s * 0.024f * h_sc, 0.006f * h_sc,  0.014f * h_sc};
+      const V3 lat_mal = p_ak + V3{ s * 0.022f * h_sc, 0.002f * h_sc, -0.014f * h_sc};
+      (void)bb_fib;
       const V3 foot_m1 = bb_fm1 ? (bb_fm1->ctr + V3{0.0f, 0.010f * h_sc, 0.012f * h_sc})
                                 : (p_ak + V3{-s * 0.022f * h_sc, -0.056f * h_sc, 0.118f * h_sc});
       const V3 foot_m3 = bb_fm3 ? (bb_fm3->ctr + V3{0.0f, 0.011f * h_sc, 0.010f * h_sc})
