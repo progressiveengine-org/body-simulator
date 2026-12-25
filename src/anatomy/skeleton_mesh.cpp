@@ -407,6 +407,10 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::ReproductiveMucosa: return "reproductive_mucosa";
     case BoneMaterialKind::LymphaticVessel: return "lymphatic_vessel";
     case BoneMaterialKind::LymphNode: return "lymph_node";
+    case BoneMaterialKind::ReproductiveJunctionalZone: return "reproductive_junctional_zone";
+    case BoneMaterialKind::ReproductiveGlandularStroma: return "reproductive_glandular_stroma";
+    case BoneMaterialKind::ReproductiveFollicleFluid: return "reproductive_follicle_fluid";
+    case BoneMaterialKind::ReproductivePeritonealFold: return "reproductive_peritoneal_fold";
   }
   return "cortical_bone";
 }
