@@ -1595,6 +1595,24 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
   std::array<LymphMeshAccum*, 6> layers{&acc_hn, &acc_td, &acc_med, &acc_abd, &acc_ul, &acc_ll};
   for (auto* acc : layers) {
     if (acc->mesh.positions.empty() || acc->mesh.indices.empty()) continue;
+    if (opt.enforce_bone_clearance && bh_ptr) {
+      const size_t nv = acc->mesh.positions.size() / 3u;
+      for (int pass = 0; pass < 4; ++pass) {
+        for (size_t i = 0; i < nv; ++i) {
+          if (i < acc->mesh.vertex_material.size() &&
+              acc->mesh.vertex_material[i] == static_cast<uint8_t>(BoneMaterialKind::LymphoidMalt)) {
+            continue;
+          }
+          V3 p{acc->mesh.positions[i * 3u], acc->mesh.positions[i * 3u + 1u], acc->mesh.positions[i * 3u + 2u]};
+          if (bh_ptr->push_outside_bones(p, 0.0036f)) {
+            acc->mesh.positions[i * 3u] = p.x;
+            acc->mesh.positions[i * 3u + 1u] = p.y;
+            acc->mesh.positions[i * 3u + 2u] = p.z;
+            ++res.bone_clearance_pushes;
+          }
+        }
+      }
+    }
     res.total_vertices_added += acc->mesh.positions.size() / 3u;
     res.total_triangles_added += acc->mesh.indices.size() / 3u;
     ++res.layers_built;
