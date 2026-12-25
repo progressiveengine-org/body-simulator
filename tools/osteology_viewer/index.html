@@ -26,13 +26,14 @@
   .app { display: grid; grid-template-columns: 238px 1fr 316px; grid-template-rows: 48px 1fr; height: 100vh; }
   header {
     grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
-    padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 8px; overflow: hidden;
+    padding: 0 10px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 8px; overflow: hidden;
   }
-  header h1 { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 7px; white-space: nowrap; min-width: 0; }
-  .pill { font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 99px; background: #16332a; color: var(--green); border: 1px solid #266048; }
-  .toolbar-top { display: flex; align-items: center; gap: 5px; font-size: 11px; flex-wrap: nowrap; }
-  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
-  .seg button { background: transparent; border: none; color: var(--muted); padding: 4px 6.5px; font-size: 10.5px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+  header h1 { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0; }
+  .pill { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 99px; background: #16332a; color: var(--green); border: 1px solid #266048; }
+  .toolbar-top { display: flex; align-items: center; gap: 4px; font-size: 10.5px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .toolbar-top::-webkit-scrollbar { display: none; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; flex-shrink: 0; }
+  .seg button { background: transparent; border: none; color: var(--muted); padding: 4px 5.5px; font-size: 10px; cursor: pointer; font-weight: 600; white-space: nowrap; }
   .seg button.active { background: var(--accent); color: #08121f; }
   .sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
   .search-box { padding: 8px; border-bottom: 1px solid var(--border); }
@@ -195,6 +196,79 @@
   .ctx-sl { display: grid; grid-template-columns: 78px 1fr 38px; align-items: center; gap: 5px; padding: 3px 6px; font-size: 10.5px; }
   .ctx-sl input[type="range"] { width: 100%; accent-color: var(--accent); }
   .ctx-sl span { text-align: right; color: var(--warm); font-variant-numeric: tabular-nums; }
+  /* Detailed Multi-Stage Progressive Loading Overlay */
+  #loading-overlay {
+    position: absolute; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 42%, rgba(16, 22, 34, 0.88), rgba(7, 10, 16, 0.94));
+    backdrop-filter: blur(8px); transition: opacity 0.28s ease; padding: 18px;
+  }
+  #loading-overlay.hidden { opacity: 0; pointer-events: none; }
+  .load-card {
+    width: 100%; max-width: 452px; background: rgba(16, 22, 34, 0.96);
+    border: 1px solid #30425f; border-radius: 14px; padding: 18px 20px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65); color: var(--text);
+  }
+  .load-hdr { display: flex; align-items: center; gap: 12px; margin-bottom: 13px; }
+  .load-spin {
+    width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+    border: 2.5px solid rgba(82, 183, 255, 0.22); border-top-color: var(--accent);
+    animation: bsSpin 0.85s linear infinite;
+  }
+  .load-spin.err { border-color: rgba(255, 107, 107, 0.35); border-top-color: var(--red); animation: none; }
+  .load-spin.done { border-color: rgba(69, 212, 131, 0.45); border-top-color: var(--green); animation: none; }
+  @keyframes bsSpin { to { transform: rotate(360deg); } }
+  @keyframes bsPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
+  @keyframes bsShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+  .load-hdr-txt { min-width: 0; flex: 1; }
+  .load-title { font-size: 13.5px; font-weight: 700; color: #f0f6ff; }
+  .load-sub { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .load-pct { font-size: 16px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .load-bar-track {
+    width: 100%; height: 9px; background: #0a0f18; border: 1px solid #25344d;
+    border-radius: 99px; overflow: hidden; margin-bottom: 9px;
+  }
+  .load-bar-fill {
+    height: 100%; width: 2%; border-radius: 99px; transition: width 0.16s linear;
+    background: linear-gradient(90deg, #3399ff 0%, #52b7ff 40%, #45d483 80%, #3399ff 100%);
+    background-size: 220% 100%; animation: bsShimmer 2.2s linear infinite;
+  }
+  .load-stats {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    font-size: 11px; color: #c7d6ee; font-variant-numeric: tabular-nums; margin-bottom: 7px;
+  }
+  .load-activity {
+    display: flex; align-items: center; gap: 7px; font-size: 10.5px; color: var(--muted);
+    background: rgba(9, 13, 21, 0.72); border: 1px solid #1e2a3f; border-radius: 7px;
+    padding: 5px 9px; margin-bottom: 12px; font-variant-numeric: tabular-nums;
+  }
+  .load-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; animation: bsPulse 1.2s ease-in-out infinite; }
+  .load-dot.wait { background: var(--amber); }
+  .load-dot.err { background: var(--red); animation: none; }
+  .load-steps { display: flex; flex-direction: column; gap: 5px; font-size: 11px; }
+  .load-step {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 8px; border-radius: 7px; background: rgba(11, 15, 23, 0.65);
+    border: 1px solid transparent; color: var(--muted);
+  }
+  .load-step.active { border-color: #2b4e77; background: rgba(24, 43, 68, 0.72); color: #e8f3ff; }
+  .load-step.done { color: #9be8be; border-color: rgba(38, 96, 72, 0.55); background: rgba(16, 42, 33, 0.45); }
+  .load-step.err { color: #ffb8b8; border-color: #8a2c36; background: rgba(59, 20, 28, 0.6); }
+  .load-step-l { display: flex; align-items: center; gap: 7px; }
+  .load-step-ic { width: 15px; text-align: center; font-weight: 700; font-size: 11px; }
+  .load-step-meta { font-size: 10px; opacity: 0.9; font-variant-numeric: tabular-nums; }
+  .load-err-box {
+    display: none; margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+    background: rgba(255, 107, 107, 0.12); border: 1px solid #8a2c36; color: #ffc2c2;
+    font-size: 11px; line-height: 1.4; word-break: break-word;
+  }
+  .load-err-box.show { display: block; }
+  .load-actions { display: none; gap: 8px; margin-top: 11px; justify-content: flex-end; }
+  .load-actions.show { display: flex; }
+  .load-btn {
+    background: var(--accent); color: #08121f; border: none; border-radius: 7px;
+    padding: 6px 12px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+  }
+  .load-btn.sec { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
 </style>
 </head>
 <body>
@@ -252,6 +326,38 @@
   <main class="viewport-wrap">
     <canvas id="glcanvas"></canvas>
     <canvas id="overlay-2d"></canvas>
+    <div id="loading-overlay" role="status" aria-live="polite">
+      <div class="load-card">
+        <div class="load-hdr">
+          <div class="load-spin" id="load-spin"></div>
+          <div class="load-hdr-txt">
+            <div class="load-title" id="load-title">Loading Body Simulator 3D Atlas</div>
+            <div class="load-sub" id="load-sub">Initializing clinical CT osteology, muscles &amp; internal organs...</div>
+          </div>
+          <div class="load-pct" id="load-pct">0%</div>
+        </div>
+        <div class="load-bar-track"><div class="load-bar-fill" id="load-bar-fill"></div></div>
+        <div class="load-stats">
+          <span id="load-bytes">Preparing request...</span>
+          <span id="load-speed-eta">Elapsed 00:00</span>
+        </div>
+        <div class="load-activity">
+          <span class="load-dot" id="load-dot"></span>
+          <span id="load-activity-txt">Connecting to server...</span>
+        </div>
+        <div class="load-steps" id="load-steps">
+          <div class="load-step active" id="lstep-0"><span class="load-step-l"><span class="load-step-ic">&bull;</span>1. Clinical Atlas &amp; 52-View Index</span><span class="load-step-meta" id="lstep-0-m">Pending</span></div>
+          <div class="load-step" id="lstep-1"><span class="load-step-l"><span class="load-step-ic">&bull;</span>2. Download 3D Mesh Bundle</span><span class="load-step-meta" id="lstep-1-m">Waiting</span></div>
+          <div class="load-step" id="lstep-2"><span class="load-step-l"><span class="load-step-ic">&bull;</span>3. Stream Gzip Decompression</span><span class="load-step-meta" id="lstep-2-m">Waiting</span></div>
+          <div class="load-step" id="lstep-3"><span class="load-step-l"><span class="load-step-ic">&bull;</span>4. Decode 20-Joint Rig &amp; Upload WebGL2 GPU</span><span class="load-step-meta" id="lstep-3-m">Waiting</span></div>
+        </div>
+        <div class="load-err-box" id="load-err-box"></div>
+        <div class="load-actions" id="load-actions">
+          <button class="load-btn sec" id="load-cancel-btn" style="display:none">Back to Full Body</button>
+          <button class="load-btn" id="load-retry-btn">Retry Download</button>
+        </div>
+      </div>
+    </div>
     <div class="hud-top-bar">
       <div class="hud-top-left" id="hud-info">Loading rigged clinical CT skeleton...</div>
       <div class="status-banner" id="hud-fps">60 FPS WebGL2</div>
@@ -465,6 +571,8 @@
     atlas: null,
     meshIndex: null,
     meshBin: null,
+    meshBins: new Map(),
+    bundlePromises: new Map(),
     meshCache: new Map(),
     sexMode: "quartet",
     sexMorph: 0.0,
@@ -3139,7 +3247,10 @@
 
   function decodeGpuMesh(rec) {
     if (state.meshCache.has(rec.key)) return state.meshCache.get(rec.key);
-    const nv = rec.num_verts, ni = rec.num_indices, dv = state.meshBin;
+    const binName = rec.bin_file || (state.meshIndex && state.meshIndex.binary_file) || "osteology_full.bin";
+    const dv = state.meshBins.get(binName) || state.meshBin;
+    if (!dv) throw new Error(`Mesh bundle ${binName} is not loaded yet.`);
+    const nv = rec.num_verts, ni = rec.num_indices;
     const isV3 = (state.meshIndex.format_version || 2) >= 3;
     const isV4 = (state.meshIndex.format_version || 2) >= 4;
     let off = rec.byte_offset;
@@ -5228,8 +5339,18 @@
   }
 
   function selectMeshKey(meshKey, boneObj) {
+    if (!state.meshIndex) return;
     const rec = state.meshIndex.meshes.find(m => m.key === meshKey);
     if (!rec) return;
+    const binName = rec.bin_file || state.meshIndex.binary_file || "osteology_full.bin";
+    if (!state.meshBins.has(binName) && !state.meshBin) {
+      loadBundleAndSelect(binName, meshKey, boneObj);
+      return;
+    }
+    if (!state.meshBins.has(binName) && rec.bin_file) {
+      loadBundleAndSelect(binName, meshKey, boneObj);
+      return;
+    }
     state.currentMeshKey = meshKey;
     state.activeMesh = decodeGpuMesh(rec);
     state.hiddenParts.clear();
@@ -11180,76 +11301,394 @@
     });
   });
 
-  async function fetchBinaryWithProgress(url, isGzip) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-    const total = parseInt(res.headers.get("Content-Length") || "0", 10);
-    const hud = document.getElementById("hud-info");
-    if (!res.body || typeof res.body.getReader !== "function") {
-      const buf = await res.arrayBuffer();
-      if (!isGzip) return buf;
-      const ds = new DecompressionStream("gzip");
-      return await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
+  const LOADER_VQ = "?v=74";
+  let loaderTimerId = null;
+  let loaderStartedAt = 0;
+  let loaderLastChunkAt = 0;
+  let loaderAbortCtrl = null;
+  let loaderPendingAction = null;
+
+  function fmtDuration(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+  }
+
+  function fmtRate(bytesPerSec) {
+    if (!isFinite(bytesPerSec) || bytesPerSec <= 0) return "--";
+    if (bytesPerSec >= 1048576) return `${(bytesPerSec / 1048576).toFixed(2)} MiB/s`;
+    return `${(bytesPerSec / 1024).toFixed(0)} KiB/s`;
+  }
+
+  function setLoaderStep(idx, status, metaText) {
+    const el = document.getElementById(`lstep-${idx}`);
+    const m = document.getElementById(`lstep-${idx}-m`);
+    if (!el) return;
+    el.className = `load-step ${status || ""}`;
+    const ic = el.querySelector(".load-step-ic");
+    if (ic) {
+      ic.textContent = status === "done" ? "\u2713" : (status === "err" ? "!" : (status === "active" ? "\u25B6" : "\u2022"));
     }
-    const reader = res.body.getReader();
-    const chunks = [];
-    let loaded = 0;
+    if (m && metaText !== undefined) m.textContent = metaText;
+  }
+
+  function showLoader(title, sub, allowCancel) {
+    const ov = document.getElementById("loading-overlay");
+    if (!ov) return;
+    ov.classList.remove("hidden");
+    document.getElementById("load-title").textContent = title;
+    document.getElementById("load-sub").textContent = sub;
+    document.getElementById("load-pct").textContent = "0%";
+    document.getElementById("load-bar-fill").style.width = "2%";
+    document.getElementById("load-bytes").textContent = "Preparing request...";
+    document.getElementById("load-speed-eta").textContent = "Elapsed 00:00";
+    document.getElementById("load-spin").className = "load-spin";
+    document.getElementById("load-dot").className = "load-dot";
+    document.getElementById("load-activity-txt").textContent = "Connecting to server...";
+    const errBox = document.getElementById("load-err-box");
+    errBox.className = "load-err-box";
+    errBox.textContent = "";
+    const acts = document.getElementById("load-actions");
+    acts.className = allowCancel ? "load-actions show" : "load-actions";
+    document.getElementById("load-retry-btn").style.display = "none";
+    document.getElementById("load-cancel-btn").style.display = allowCancel ? "inline-block" : "none";
+    loaderStartedAt = performance.now();
+    loaderLastChunkAt = loaderStartedAt;
+  }
+
+  function updateLoaderProgress(pct, bytesTxt, speedTxt, activityTxt, isWait) {
+    const clamped = Math.max(0, Math.min(100, pct));
+    const elPct = document.getElementById("load-pct");
+    const elBar = document.getElementById("load-bar-fill");
+    if (elPct) elPct.textContent = `${Math.round(clamped)}%`;
+    if (elBar) elBar.style.width = `${Math.max(2, clamped).toFixed(1)}%`;
+    if (bytesTxt !== undefined) document.getElementById("load-bytes").textContent = bytesTxt;
+    if (speedTxt !== undefined) document.getElementById("load-speed-eta").textContent = speedTxt;
+    if (activityTxt !== undefined) document.getElementById("load-activity-txt").textContent = activityTxt;
+    const dot = document.getElementById("load-dot");
+    if (dot) dot.className = isWait ? "load-dot wait" : "load-dot";
+  }
+
+  function showLoaderError(errMsg, retryFn, allowCancel) {
+    if (loaderTimerId) { clearInterval(loaderTimerId); loaderTimerId = null; }
+    document.getElementById("load-spin").className = "load-spin err";
+    document.getElementById("load-dot").className = "load-dot err";
+    document.getElementById("load-activity-txt").textContent = "Loading paused due to an error.";
+    const errBox = document.getElementById("load-err-box");
+    errBox.textContent = errMsg;
+    errBox.className = "load-err-box show";
+    document.getElementById("load-actions").className = "load-actions show";
+    document.getElementById("load-retry-btn").style.display = "inline-block";
+    document.getElementById("load-cancel-btn").style.display = allowCancel ? "inline-block" : "none";
+    loaderPendingAction = retryFn;
+    const hud = document.getElementById("hud-info");
+    if (hud) hud.textContent = errMsg;
+  }
+
+  function hideLoader() {
+    if (loaderTimerId) { clearInterval(loaderTimerId); loaderTimerId = null; }
+    document.getElementById("load-spin").className = "load-spin done";
+    const ov = document.getElementById("loading-overlay");
+    if (ov) ov.classList.add("hidden");
+  }
+
+  document.getElementById("load-retry-btn").addEventListener("click", () => {
+    if (typeof loaderPendingAction === "function") loaderPendingAction();
+  });
+  document.getElementById("load-cancel-btn").addEventListener("click", () => {
+    if (loaderAbortCtrl) { loaderAbortCtrl.abort(); loaderAbortCtrl = null; }
+    hideLoader();
+  });
+
+  function nextFrame() {
+    return new Promise(resolve => requestAnimationFrame(() => resolve()));
+  }
+
+  async function streamDecompressGzip(chunks, expectedRawBytes, onProgress) {
+    const ds = new DecompressionStream("gzip");
+    let srcIdx = 0;
+    const srcStream = new ReadableStream({
+      pull(controller) {
+        if (srcIdx < chunks.length) {
+          controller.enqueue(chunks[srcIdx++]);
+        } else {
+          controller.close();
+        }
+      }
+    });
+    const outReader = srcStream.pipeThrough(ds).getReader();
+    const outChunks = [];
+    let outTotal = 0;
+    let lastUi = 0;
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await outReader.read();
       if (done) break;
-      chunks.push(value);
-      loaded += value.byteLength;
-      if (hud) {
-        const mb = (loaded / 1048576).toFixed(1);
-        const totStr = total > 0 ? ` / ${(total / 1048576).toFixed(1)} MiB (${Math.min(100, Math.round(loaded * 100 / total))}%)` : " MiB";
-        hud.innerHTML = `<strong>Loading 52 CT Osteology &amp; Ligament Views...</strong> ${mb}${totStr}`;
+      outChunks.push(value);
+      outTotal += value.byteLength;
+      const now = performance.now();
+      if (now - lastUi > 60) {
+        lastUi = now;
+        if (onProgress) onProgress(outTotal, expectedRawBytes);
       }
     }
-    const buf = await new Blob(chunks).arrayBuffer();
-    const magic = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
-    const isGzipBytes = (magic.length === 2 && magic[0] === 0x1f && magic[1] === 0x8b);
-    if (isGzip || isGzipBytes) {
-      if (!isGzipBytes) return buf;
-      if (hud) hud.innerHTML = `<strong>Decompressing 52 CT Osteology, Ligament &amp; Muscle Views...</strong>`;
-      const ds = new DecompressionStream("gzip");
-      return await new Response(new Blob([buf]).stream().pipeThrough(ds)).arrayBuffer();
+    if (onProgress) onProgress(outTotal, Math.max(outTotal, expectedRawBytes || 0));
+    const merged = new Uint8Array(outTotal);
+    let pos = 0;
+    for (const c of outChunks) {
+      merged.set(c, pos);
+      pos += c.byteLength;
     }
-    return buf;
+    return merged.buffer;
+  }
+
+  async function fetchBinaryWithProgress(url, isGzip, expectedRawBytes, label, signal) {
+    const res = await fetch(url, { signal });
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status} (${res.statusText || "Fetch failed"}) for ${url}`);
+      err.httpStatus = res.status;
+      throw err;
+    }
+    const total = parseInt(res.headers.get("Content-Length") || "0", 10);
+    const hud = document.getElementById("hud-info");
+    const dlStart = performance.now();
+    loaderLastChunkAt = dlStart;
+    let loaded = 0;
+    let smoothRate = 0;
+    let lastSampleT = dlStart;
+    let lastSampleB = 0;
+
+    if (loaderTimerId) clearInterval(loaderTimerId);
+    loaderTimerId = setInterval(() => {
+      const now = performance.now();
+      const elapsedS = (now - loaderStartedAt) / 1000;
+      const idleS = (now - loaderLastChunkAt) / 1000;
+      const speedTxt = smoothRate > 0 && total > 0 && loaded < total
+        ? `${fmtRate(smoothRate)} \u00B7 ETA ~${fmtDuration((total - loaded) / smoothRate)} \u00B7 ${fmtDuration(elapsedS)}`
+        : `${fmtRate(smoothRate)} \u00B7 Elapsed ${fmtDuration(elapsedS)}`;
+      if (idleS >= 4.0 && loaded < (total || Infinity)) {
+        updateLoaderProgress(
+          total > 0 ? (loaded / total) * 76 : 15,
+          undefined,
+          speedTxt,
+          `Waiting for network CDN burst (last packet ${Math.floor(idleS)}s ago, still connected)...`,
+          true
+        );
+      } else {
+        document.getElementById("load-speed-eta").textContent = speedTxt;
+      }
+    }, 500);
+
+    let chunks = [];
+    if (!res.body || typeof res.body.getReader !== "function") {
+      const buf = await res.arrayBuffer();
+      chunks = [new Uint8Array(buf)];
+      loaded = buf.byteLength;
+    } else {
+      const reader = res.body.getReader();
+      let lastUiT = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        loaded += value.byteLength;
+        const now = performance.now();
+        loaderLastChunkAt = now;
+        const dt = (now - lastSampleT) / 1000;
+        if (dt >= 0.4) {
+          const instRate = (loaded - lastSampleB) / dt;
+          smoothRate = smoothRate > 0 ? (smoothRate * 0.65 + instRate * 0.35) : instRate;
+          lastSampleT = now;
+          lastSampleB = loaded;
+        }
+        if (now - lastUiT >= 80 || (total > 0 && loaded >= total)) {
+          lastUiT = now;
+          const mb = (loaded / 1048576).toFixed(1);
+          const dlPct = total > 0 ? Math.min(100, (loaded * 100) / total) : 0;
+          const totStr = total > 0 ? ` / ${(total / 1048576).toFixed(1)} MiB (${Math.round(dlPct)}%)` : " MiB";
+          const avgRate = loaded / Math.max(0.1, (now - dlStart) / 1000);
+          const rateUse = smoothRate > 0 ? smoothRate : avgRate;
+          const etaStr = (total > 0 && rateUse > 1024) ? ` \u00B7 ETA ~${fmtDuration((total - loaded) / rateUse)}` : "";
+          const elapsedStr = fmtDuration((now - loaderStartedAt) / 1000);
+          setLoaderStep(1, "active", `${mb}${total > 0 ? ` / ${(total / 1048576).toFixed(1)} MiB` : " MiB"}`);
+          updateLoaderProgress(
+            total > 0 ? (dlPct * 0.76) : Math.min(72, 10 + (loaded / 1048576) * 2),
+            `Downloaded ${mb}${totStr}`,
+            `${fmtRate(rateUse)}${etaStr} \u00B7 ${elapsedStr}`,
+            `Streaming ${label}... (${chunks.length} packets received)`,
+            false
+          );
+          if (hud) hud.innerHTML = `<strong>Downloading ${label}...</strong> ${mb}${totStr} &middot; ${fmtRate(rateUse)}`;
+        }
+      }
+    }
+    if (loaderTimerId) { clearInterval(loaderTimerId); loaderTimerId = null; }
+    setLoaderStep(1, "done", `${(loaded / 1048576).toFixed(1)} MiB`);
+
+    const first = chunks.length > 0 ? chunks[0] : new Uint8Array(0);
+    const isGzipBytes = (first.byteLength >= 2 && first[0] === 0x1f && first[1] === 0x8b);
+    if ((isGzip || isGzipBytes) && isGzipBytes) {
+      setLoaderStep(2, "active", "Streaming...");
+      updateLoaderProgress(
+        78,
+        `Decompressing ${(loaded / 1048576).toFixed(1)} MiB gzip archive...`,
+        `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`,
+        "Streaming gzip decompression via Web Streams API...",
+        false
+      );
+      if (hud) hud.innerHTML = `<strong>Decompressing ${label}...</strong>`;
+      await nextFrame();
+      const rawBuf = await streamDecompressGzip(chunks, expectedRawBytes, (doneB, expB) => {
+        const frac = expB > 0 ? Math.min(1, doneB / expB) : 0.5;
+        const pct = 78 + frac * 16;
+        const dMb = (doneB / 1048576).toFixed(1);
+        const eMb = expB > 0 ? ` / ${(expB / 1048576).toFixed(1)} MiB` : " MiB";
+        setLoaderStep(2, "active", `${dMb}${eMb}`);
+        updateLoaderProgress(
+          pct,
+          `Decompressed ${dMb}${eMb}`,
+          `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`,
+          "Unpacking quantized 16-bit CT vertices & morph targets...",
+          false
+        );
+      });
+      setLoaderStep(2, "done", `${(rawBuf.byteLength / 1048576).toFixed(1)} MiB`);
+      return rawBuf;
+    }
+
+    setLoaderStep(2, "done", "Raw binary");
+    const merged = new Uint8Array(loaded);
+    let pos = 0;
+    for (const c of chunks) { merged.set(c, pos); pos += c.byteLength; }
+    return merged.buffer;
+  }
+
+  async function ensureBundleLoaded(binFile, opts) {
+    if (state.meshBins.has(binFile)) return state.meshBins.get(binFile);
+    if (state.bundlePromises.has(binFile)) return state.bundlePromises.get(binFile);
+    const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
+    const useCompressed = !isLocalTools && (typeof DecompressionStream === "function");
+    const bszName = binFile.replace(/\.bin$/i, ".bsz");
+    const primaryUrl = useCompressed ? `./data/${bszName}${LOADER_VQ}` : `./data/${binFile}${LOADER_VQ}`;
+    const rawFallbackUrl = `./data/${binFile}${LOADER_VQ}`;
+    const bundleInfo = (state.meshIndex && state.meshIndex.bundles && state.meshIndex.bundles[binFile]) || null;
+    const expectedRaw = bundleInfo ? bundleInfo.raw_bytes : 0;
+    const label = (opts && opts.label) || binFile;
+
+    const p = (async () => {
+      loaderAbortCtrl = new AbortController();
+      let buf = null;
+      try {
+        buf = await fetchBinaryWithProgress(primaryUrl, useCompressed, expectedRaw, label, loaderAbortCtrl.signal);
+      } catch (err) {
+        if (err && err.name === "AbortError") throw err;
+        // Only fall back from `.bsz` to raw `.bin` if `.bsz` returned 404 (e.g. local http.server without gzip)!
+        if (useCompressed && err && err.httpStatus === 404) {
+          buf = await fetchBinaryWithProgress(rawFallbackUrl, false, expectedRaw, label, loaderAbortCtrl.signal);
+        } else {
+          throw err;
+        }
+      } finally {
+        loaderAbortCtrl = null;
+      }
+      state.meshBins.set(binFile, buf);
+      if (binFile === "osteology_full.bin" || !state.meshBin) state.meshBin = buf;
+      return buf;
+    })();
+    state.bundlePromises.set(binFile, p);
+    try {
+      return await p;
+    } catch (err) {
+      state.bundlePromises.delete(binFile);
+      throw err;
+    }
+  }
+
+  async function loadBundleAndSelect(binFile, meshKey, boneObj) {
+    const viewName = (boneObj && boneObj.name) || meshKey;
+    showLoader(
+      `Loading Regional View: ${viewName}`,
+      "Downloading 51 isolated regional & single-bone CT views (cached once loaded)...",
+      true
+    );
+    setLoaderStep(0, "done", "Cached");
+    setLoaderStep(1, "active", "Connecting...");
+    setLoaderStep(2, "", "Waiting");
+    setLoaderStep(3, "", "Waiting");
+    try {
+      await ensureBundleLoaded(binFile, { label: "51 Regional CT Views" });
+      setLoaderStep(3, "active", "Uploading VBOs...");
+      updateLoaderProgress(96, "Uploading WebGL2 GPU buffers...", undefined, `Decoding ${viewName}...`, false);
+      await nextFrame();
+      selectMeshKey(meshKey, boneObj);
+      setLoaderStep(3, "done", "Ready");
+      updateLoaderProgress(100, "Complete!", undefined, `${viewName} ready.`, false);
+      updateLoadedBytesBadge();
+      hideLoader();
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+      setLoaderStep(1, "err", "Failed");
+      showLoaderError(`Failed to load ${binFile}: ${err && err.message ? err.message : String(err)}`,
+                      () => loadBundleAndSelect(binFile, meshKey, boneObj), true);
+    }
+  }
+
+  function updateLoadedBytesBadge() {
+    if (!state.meshIndex) return;
+    let loadedBytes = 0;
+    state.meshBins.forEach(b => { loadedBytes += b.byteLength; });
+    const hasReg = state.meshBins.has("osteology_regions.bin");
+    const extraTag = hasReg ? "All 52 Views" : "Full Body Ready \u00B7 51 Regions On-Demand";
+    document.getElementById("hud-fps").innerHTML =
+      `${extraTag} &middot; 20-Joint GPU Rig (${(loadedBytes / 1048576).toFixed(1)} MiB)`;
   }
 
   async function init() {
+    showLoader(
+      "Loading Body Simulator 3D Atlas",
+      "Progressive 2-stage loader: Full Body Quartet first (~20 MiB), 51 isolated views on demand",
+      false
+    );
+    setLoaderStep(0, "active", "Fetching JSON...");
+    setLoaderStep(1, "", "Waiting");
+    setLoaderStep(2, "", "Waiting");
+    setLoaderStep(3, "", "Waiting");
     try {
-      const vq = "?v=73";
-      // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools
-        ? `../../research/osteology_206_reference_atlas.json${vq}`
-        : `./osteology_206_reference_atlas.json${vq}`;
+        ? `../../research/osteology_206_reference_atlas.json${LOADER_VQ}`
+        : `./osteology_206_reference_atlas.json${LOADER_VQ}`;
       const [atlasRes, idxRes, entRes] = await Promise.all([
         fetch(atlasUrl),
-        fetch(`./data/osteology_meshes_index.json${vq}`),
-        fetch(`./data/entheses_atlas.json${vq}`).catch(() => null),
+        fetch(`./data/osteology_meshes_index.json${LOADER_VQ}`),
+        fetch(`./data/entheses_atlas.json${LOADER_VQ}`).catch(() => null),
       ]);
       if (!atlasRes.ok || !idxRes.ok) {
-        throw new Error("Run tools/osteology_viewer/launch_viewer.sh to build local osteology data.");
+        throw new Error(`Metadata HTTP error (atlas=${atlasRes.status}, index=${idxRes.status}). Run tools/osteology_viewer/launch_viewer.sh locally.`);
       }
       state.atlas = await atlasRes.json();
       state.meshIndex = await idxRes.json();
       if (entRes && entRes.ok) {
         try { state.enthesisAtlas = await entRes.json(); } catch (_) {}
       }
+      setLoaderStep(0, "done", `${state.meshIndex.meshes.length} views`);
+      updateLoaderProgress(4, "Atlas metadata loaded", `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`, "Starting Full Body 3D mesh download...", false);
 
-      // Use compact gzipped `.bsz` on GitHub Pages (~50% smaller download!) and raw `.bin` locally (zero 404s!).
-      const useCompressed = !isLocalTools && (typeof DecompressionStream === "function");
-      const primaryBinUrl = useCompressed ? `./data/osteology_meshes.bsz${vq}` : `./data/osteology_meshes.bin${vq}`;
-      try {
-        state.meshBin = await fetchBinaryWithProgress(primaryBinUrl, useCompressed);
-      } catch (_binErr) {
-        state.meshBin = await fetchBinaryWithProgress(`./data/osteology_meshes.bin${vq}`, false);
-      }
+      const fullRec = state.meshIndex.meshes.find(m => m.key === "FullSkeleton206");
+      const startupBin = (fullRec && fullRec.bin_file) || state.meshIndex.binary_file || "osteology_full.bin";
+      await ensureBundleLoaded(startupBin, { label: "Full Body Quartet (1.48M tris)" });
 
-      document.getElementById("hud-fps").innerHTML =
-        `${state.meshIndex.meshes.length} CT Views &middot; 20-Joint GPU Rig (${(state.meshBin.byteLength/1048576).toFixed(1)} MiB)`;
+      setLoaderStep(3, "active", "Building VBOs...");
+      updateLoaderProgress(
+        96,
+        "Decoding 20-joint GPU rig & uploading 1.48M triangles to WebGL2...",
+        `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`,
+        "Compiling geometry buffers & initial Quartet pose...",
+        false
+      );
+      await nextFrame();
+
+      updateLoadedBytesBadge();
 
       const regions = ["All", ...new Set(state.atlas.bones.map(b => b.region))];
       const rf = document.getElementById("region-filters");
@@ -11267,9 +11706,13 @@
       renderPoseTab();
       renderAtlasTab(findBone("os_pubis"));
       renderBoneList();
+      setLoaderStep(3, "done", "Ready");
+      updateLoaderProgress(100, "All 4 Quartet bodies ready!", `Loaded in ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`, "Rendering WebGL2 scene...", false);
       requestAnimationFrame(frame);
+      setTimeout(hideLoader, 160);
     } catch (err) {
-      document.getElementById("hud-info").textContent = String(err);
+      setLoaderStep(1, "err", "Error");
+      showLoaderError(String(err && err.message ? err.message : err), () => init(), false);
     }
   }
   init();

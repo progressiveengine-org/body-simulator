@@ -89,31 +89,48 @@ int main() {
   auto sk_m25 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, m25, derive_dimorphism_profile(m25), true, 0.0f);
   auto sk_m85 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, m85, derive_dimorphism_profile(m85), true, 0.0f);
 
-  // Attach Airway + Bladder + Rectum on F23/M25 to test exact live anatomical seating!
+  // Attach Airway + GI Rectum + Urinary Bladder on F23/M25 to test exact live 3-compartment pelvimetry!
   RespiratoryOrganOptions ropt{};
   ropt.lung_mode = LungViewMode::AirwayOnly;
   ropt.include_diaphragm = false;
   ropt.include_bronchial_tree = false;
   (void)attach_respiratory_organs_to_skeleton(sk_f23, f23, ropt);
+  GastrointestinalOrganOptions gopt{};
+  gopt.view_mode = GastrointestinalViewMode::LowerGiColonFocus;
+  gopt.include_gi_vessels = false;
+  (void)attach_gastrointestinal_organs_to_skeleton(sk_f23, f23, gopt);
+  (void)attach_gastrointestinal_organs_to_skeleton(sk_m25, m25, gopt);
   RenalOrganOptions rnopt{};
   rnopt.view_mode = RenalViewMode::UrinaryTractOnly;
   (void)attach_renal_organs_to_skeleton(sk_f23, f23, rnopt);
   (void)attach_renal_organs_to_skeleton(sk_m25, m25, rnopt);
+
+  // Also verify isolated PelvisSacrum (no bladder/rectum attached) uses the exact same S4-S5 pelvimetry!
+  auto sk_pf = ssm.evaluate_region(BoneIsolationTarget::PelvisSacrum, f23, derive_dimorphism_profile(f23), true, 0.0f);
+  auto sk_pm = ssm.evaluate_region(BoneIsolationTarget::PelvisSacrum, m25, derive_dimorphism_profile(m25), true, 0.0f);
 
   EndocrineReproductiveOptions eopt{};
   const auto res_f23 = attach_endocrine_reproductive_organs_to_skeleton(sk_f23, f23, eopt);
   const auto res_f85 = attach_endocrine_reproductive_organs_to_skeleton(sk_f85, f85, eopt);
   const auto res_m25 = attach_endocrine_reproductive_organs_to_skeleton(sk_m25, m25, eopt);
   const auto res_m85 = attach_endocrine_reproductive_organs_to_skeleton(sk_m85, m85, eopt);
+  EndocrineReproductiveOptions pe_opt{};
+  pe_opt.view_mode = EndocrineViewMode::ReproductiveOnly;
+  (void)attach_endocrine_reproductive_organs_to_skeleton(sk_pf, f23, pe_opt);
+  (void)attach_endocrine_reproductive_organs_to_skeleton(sk_pm, m25, pe_opt);
   (void)res_f85; (void)res_m25; (void)res_m85;
 
   const auto ana_f23 = audit_endocrine_reproductive_anatomy(sk_f23, f23);
   const auto ana_f85 = audit_endocrine_reproductive_anatomy(sk_f85, f85);
   const auto ana_m25 = audit_endocrine_reproductive_anatomy(sk_m25, m25);
   const auto ana_m85 = audit_endocrine_reproductive_anatomy(sk_m85, m85);
-  (void)ana_m85;
+  const auto ana_pf  = audit_endocrine_reproductive_anatomy(sk_pf, f23);
+  const auto ana_pm  = audit_endocrine_reproductive_anatomy(sk_pm, m25);
+  (void)ana_m85; (void)ana_pf; (void)ana_pm;
   const auto clr_f23 = audit_endocrine_reproductive_clearance(sk_f23, 1.5f, true);
   const auto clr_m25 = audit_endocrine_reproductive_clearance(sk_m25, 1.5f, true);
+  const auto clr_pf  = audit_endocrine_reproductive_clearance(sk_pf, 1.5f, true);
+  const auto clr_pm  = audit_endocrine_reproductive_clearance(sk_pm, 1.5f, true);
 
   std::printf("[endo_test] F23 3D: Thyr=%.1fcm3 (midErr=%.2fmm, trachGap=%.2fmm) Thym=%.1f->%.1fcm3 | BonePen=%zu/%zu\n",
               ana_f23.thyroid_volume_cm3, ana_f23.thyroid_midline_err_mm, ana_f23.thyroid_to_trachea_gap_mm,
@@ -128,18 +145,35 @@ int main() {
   BS_CHECK(ana_f85.thymus_volume_cm3 < ana_f23.thymus_volume_cm3 * 0.72f, "3D Thymus shrinks cleanly from 23y to 85y");
   BS_CHECK(clr_f23.penetrating_verts == 0u, "Zero F23 Wave 7 bone penetrations");
   BS_CHECK(clr_m25.penetrating_verts == 0u, "Zero M25 Wave 7 bone penetrations");
+  BS_CHECK(clr_pf.penetrating_verts == 0u && clr_pm.penetrating_verts == 0u,
+           "Zero isolated PelvisSacrum bone penetrations");
 
 #if BS_EDITION_FULL
   std::printf("[endo_test] FULL Edition Repro 3D: F23 Ut=%.1f->%.1fcm3, Ov=%.1f->%.1fcm3 | M25 Pr=%.1f->%.1fcm3, SV=%.1fcm3\n",
               ana_f23.uterus_volume_cm3, ana_f85.uterus_volume_cm3,
               ana_f23.ovaries_volume_cm3, ana_f85.ovaries_volume_cm3,
               ana_m25.prostate_volume_cm3, ana_m85.prostate_volume_cm3, ana_m25.seminal_vesicles_volume_cm3);
+  std::printf("[endo_test] Pelvimetry F23 Full: retropubicClr=%.1fmm, fundusAboveSym=%.1fmm, postToBlad=%.1fmm, antToRect=%.1fmm | PelvisSacrum: retropubicClr=%.1fmm, fundusAboveSym=%.1fmm\n",
+              ana_f23.uterus_retropubic_clearance_mm, ana_f23.uterus_fundus_above_symphysis_mm,
+              ana_f23.uterus_posterior_to_bladder_mm, ana_f23.uterus_anterior_to_rectum_mm,
+              ana_pf.uterus_retropubic_clearance_mm, ana_pf.uterus_fundus_above_symphysis_mm);
+  std::printf("[endo_test] Pelvimetry M25 Full: prostRetropubicClr=%.1fmm | PelvisSacrum: prostRetropubicClr=%.1fmm\n",
+              ana_m25.prostate_retropubic_clearance_mm, ana_pm.prostate_retropubic_clearance_mm);
   BS_CHECK(ana_f23.uterus_volume_cm3 >= 35.0f && ana_f23.uterus_volume_cm3 <= 125.0f, "F23 Uterus 3D volume physiological");
   BS_CHECK(ana_f85.uterus_volume_cm3 < ana_f23.uterus_volume_cm3 * 0.70f, "F85 3D Uterus menopausal involution");
   BS_CHECK(ana_f23.ovaries_volume_cm3 >= 4.0f && ana_f23.ovaries_volume_cm3 <= 26.0f, "F23 bilateral ovaries 3D volume");
+  BS_CHECK(ana_f23.uterus_between_bladder_rectum_ok > 0.5f, "Female Uterus strictly seated between Bladder and Rectum");
+  BS_CHECK(ana_f23.uterus_retropubic_clearance_mm > 3.0f && ana_pf.uterus_retropubic_clearance_mm > 3.0f,
+           "Female Uterus strictly posterior to Pubic Symphysis (zero uterine prolapse!)");
+  BS_CHECK(ana_f23.uterus_fundus_above_symphysis_mm >= 45.0f && ana_pf.uterus_fundus_above_symphysis_mm >= 45.0f,
+           "Female Uterus fundus elevated cleanly above superior pubic border");
+  BS_CHECK(ana_f23.uterus_posterior_to_bladder_mm >= 12.0f, "Female Uterus centroid strictly posterior to Urinary Bladder");
+  BS_CHECK(ana_f23.uterus_anterior_to_rectum_mm >= 20.0f, "Female Uterus centroid strictly anterior to Rectum");
   BS_CHECK(ana_m25.prostate_volume_cm3 >= 10.0f && ana_m25.prostate_volume_cm3 <= 36.0f, "M25 Prostate 3D volume");
   BS_CHECK(ana_m85.prostate_volume_cm3 > ana_m25.prostate_volume_cm3 * 1.60f, "M85 3D Prostate Berry BPH enlargement");
   BS_CHECK(ana_m25.prostate_inferior_to_bladder_ok > 0.5f, "Male Prostate seated cleanly below urinary bladder neck");
+  BS_CHECK(ana_m25.prostate_retropubic_clearance_mm >= 6.0f && ana_pm.prostate_retropubic_clearance_mm >= 6.0f,
+           "Male Prostate retains clinical retropubic Space of Retzius clearance (>= 6 mm)");
 
   // Verify PelvicSagittalCutaway mode on both Female & Male
   EndocrineReproductiveOptions cut_opt{};

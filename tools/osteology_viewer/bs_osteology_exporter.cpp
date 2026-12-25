@@ -110,6 +110,7 @@ struct PackedPartRange {
 struct PackedMorphRecord {
   std::string key;
   std::string source;
+  std::string bin_file;
   bool morphable = false;
   bool rigged = false;
   uint64_t byte_offset = 0;
@@ -549,8 +550,10 @@ int main(int argc, char** argv) {
   const auto dm = bs::anatomy::derive_dimorphism_profile(m28);
   const auto d82 = bs::anatomy::derive_dimorphism_profile(f82);
 
-  std::vector<uint8_t> bin;
-  bin.reserve(64u * 1024u * 1024u);
+  std::vector<uint8_t> bin_full;
+  bin_full.reserve(40u * 1024u * 1024u);
+  std::vector<uint8_t> bin_regions;
+  bin_regions.reserve(80u * 1024u * 1024u);
   std::vector<PackedMorphRecord> manifest;
   std::vector<bs::anatomy::ResolvedEnthesisSite> ent_f, ent_m, ent_a;
   std::unordered_map<std::string, std::array<float, 3>> bone_ctr_f, bone_ctr_m, bone_ctr_a;
@@ -738,29 +741,46 @@ int main(int argc, char** argv) {
     const bool enable_rig =
         use_ct_ssm && (t.target == bs::anatomy::BoneIsolationTarget::FullSkeleton206 ||
                        t.target == bs::anatomy::BoneIsolationTarget::CraniumMandible);
-    append_morph_bundle_entry(sf, sm, sa, t.key, src_tag, enable_rig, bin, manifest);
-    std::printf("[atlas_export] %-18s [%s]: %7zu tris (morph=%d, rig=%d)\n",
+    const bool is_full_body = (t.target == bs::anatomy::BoneIsolationTarget::FullSkeleton206);
+    auto& target_bin = is_full_body ? bin_full : bin_regions;
+    append_morph_bundle_entry(sf, sm, sa, t.key, src_tag, enable_rig, target_bin, manifest);
+    if (!manifest.empty()) {
+      manifest.back().bin_file = is_full_body ? "osteology_full.bin" : "osteology_regions.bin";
+    }
+    std::printf("[atlas_export] %-18s [%s]: %7zu tris (morph=%d, rig=%d, bundle=%s)\n",
                 t.key, src_tag.c_str(), sf.total_triangles(),
                 manifest.empty() ? 0 : static_cast<int>(manifest.back().morphable),
-                enable_rig ? 1 : 0);
+                enable_rig ? 1 : 0,
+                is_full_body ? "full" : "regions");
   }
 
   {
-    std::ofstream bf(out_dir / "osteology_meshes.bin", std::ios::binary | std::ios::trunc);
-    bf.write(reinterpret_cast<const char*>(bin.data()), static_cast<std::streamsize>(bin.size()));
+    std::ofstream bf(out_dir / "osteology_full.bin", std::ios::binary | std::ios::trunc);
+    bf.write(reinterpret_cast<const char*>(bin_full.data()), static_cast<std::streamsize>(bin_full.size()));
+  }
+  {
+    std::ofstream br(out_dir / "osteology_regions.bin", std::ios::binary | std::ios::trunc);
+    br.write(reinterpret_cast<const char*>(bin_regions.data()), static_cast<std::streamsize>(bin_regions.size()));
   }
 
+  const size_t total_all_bytes = bin_full.size() + bin_regions.size();
   {
     std::ofstream jf(out_dir / "osteology_meshes_index.json", std::ios::trunc);
     jf << "{\n"
        << "  \"format_version\": 4,\n"
        << "  \"source_mode\": \"" << (use_ct_ssm ? "OpenSkeleton_CT_SSM_102Adults" : "Procedural_SDF") << "\",\n"
-       << "  \"binary_file\": \"osteology_meshes.bin\",\n"
-       << "  \"total_bytes\": " << bin.size() << ",\n"
+       << "  \"binary_file\": \"osteology_full.bin\",\n"
+       << "  \"total_bytes\": " << total_all_bytes << ",\n"
+       << "  \"bundles\": {\n"
+       << "    \"osteology_full.bin\": {\"raw_bytes\": " << bin_full.size() << ", \"views\": 1},\n"
+       << "    \"osteology_regions.bin\": {\"raw_bytes\": " << bin_regions.size()
+       << ", \"views\": " << (manifest.size() > 0u ? manifest.size() - 1u : 0u) << "}\n"
+       << "  },\n"
        << "  \"meshes\": [\n";
     for (size_t i = 0; i < manifest.size(); ++i) {
       const auto& r = manifest[i];
       jf << "    {\"key\":\"" << r.key << "\",\"source\":\"" << r.source
+         << "\",\"bin_file\":\"" << r.bin_file
          << "\",\"morphable\":" << (r.morphable ? "true" : "false")
          << ",\"rigged\":" << (r.rigged ? "true" : "false")
          << ",\"byte_offset\":" << r.byte_offset
@@ -802,8 +822,12 @@ int main(int argc, char** argv) {
     jf << "  ]\n}\n";
   }
 
-  std::printf("[atlas_export] Wrote %zu views (%.2f MiB) to %s\n",
-              manifest.size(), static_cast<double>(bin.size()) / (1024.0 * 1024.0), out_dir.c_str());
+  std::printf("[atlas_export] Wrote %zu views (full=%.2f MiB, regions=%.2f MiB, total=%.2f MiB) to %s\n",
+              manifest.size(),
+              static_cast<double>(bin_full.size()) / (1024.0 * 1024.0),
+              static_cast<double>(bin_regions.size()) / (1024.0 * 1024.0),
+              static_cast<double>(total_all_bytes) / (1024.0 * 1024.0),
+              out_dir.c_str());
 
   if (!ent_f.empty() && ent_f.size() == ent_m.size() && ent_f.size() == ent_a.size()) {
     std::ofstream ef(out_dir / "entheses_atlas.json", std::ios::trunc);

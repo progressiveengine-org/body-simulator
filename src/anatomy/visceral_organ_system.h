@@ -544,6 +544,12 @@ struct EndocrineReproductiveAnatomyReport {
   float thyroid_to_trachea_gap_mm = 0.0f;  // Tightly hugging trachea (< 6 mm when trachea present)
   float uterus_between_bladder_rectum_ok = 0.0f; // 1.0 if strictly posterior to bladder & anterior to rectum
   float prostate_inferior_to_bladder_ok = 0.0f;  // 1.0 if strictly seated below bladder neck
+  // Clinical pelvimetric guards (anti-prolapse & true 3-compartment sagittal ordering!)
+  float uterus_retropubic_clearance_mm = 0.0f;   // symphysis posterior Z - uterus anterior max Z (> +2 mm)
+  float uterus_fundus_above_symphysis_mm = 0.0f; // uterus fundus max Y - symphysis superior Y (>= +40 mm)
+  float uterus_posterior_to_bladder_mm = 0.0f;   // bladder centroid Z - uterus centroid Z (>= +10 mm)
+  float uterus_anterior_to_rectum_mm = 0.0f;     // uterus centroid Z - rectum centroid Z (>= +18 mm)
+  float prostate_retropubic_clearance_mm = 0.0f; // symphysis posterior Z - prostate anterior max Z (>= +6 mm)
 };
 
 /// Attaches Phase 4 Wave 7 Endocrine & Internal Reproductive Systems onto `skel`.

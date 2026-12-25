@@ -579,12 +579,16 @@ int main(int argc, char** argv) {
       const bool want_gi = (organs_mode.rfind("gi", 0) == 0 ||
                             organs_mode == "digestive" ||
                             organs_mode == "digestive_cutaway" ||
+                            organs_mode == "pelvic_sagittal_insitu" ||
+                            organs_mode == "pelvic_inlet_insitu" ||
                             organs_mode == "abdomen" ||
                             organs_mode == "viscera" ||
                             organs_mode == "all");
       const bool want_renal = (organs_mode.rfind("renal", 0) == 0 ||
                                organs_mode == "urinary" ||
                                organs_mode == "pelvic_organs" ||
+                               organs_mode == "pelvic_sagittal_insitu" ||
+                               organs_mode == "pelvic_inlet_insitu" ||
                                organs_mode == "retroperitoneum" ||
                                organs_mode == "abdomen" ||
                                organs_mode == "viscera" ||
@@ -597,6 +601,8 @@ int main(int argc, char** argv) {
                               organs_mode == "reproductive" ||
                               organs_mode == "pelvic_cutaway" ||
                               organs_mode == "pelvic_organs" ||
+                              organs_mode == "pelvic_sagittal_insitu" ||
+                              organs_mode == "pelvic_inlet_insitu" ||
                               organs_mode == "viscera" ||
                               organs_mode == "all");
       const bool want_lymph = (organs_mode.rfind("lymph", 0) == 0 ||
@@ -696,10 +702,12 @@ int main(int argc, char** argv) {
         if (organs_mode == "gi_cutaway" || organs_mode == "digestive_cutaway") {
           gopt.view_mode = bs::anatomy::GastrointestinalViewMode::GastricDuodenalCutaway;
           if (organs_mode == "digestive_cutaway") gopt.include_gi_vessels = false;
-        } else if (organs_mode == "gi_colon") {
+        } else if (organs_mode == "gi_colon" ||
+                   organs_mode == "pelvic_sagittal_insitu" ||
+                   organs_mode == "pelvic_inlet_insitu") {
           gopt.view_mode = bs::anatomy::GastrointestinalViewMode::LowerGiColonFocus;
           gopt.include_mesentery = false;
-          gopt.include_gi_vessels = true;
+          gopt.include_gi_vessels = (organs_mode == "gi_colon");
         } else if (organs_mode == "gi_vascular") {
           gopt.view_mode = bs::anatomy::GastrointestinalViewMode::MesentericVascularOnly;
         } else if (organs_mode == "gi_mesentery") {
@@ -720,8 +728,11 @@ int main(int argc, char** argv) {
         rnopt.bladder_fill_01 = bladder_fill_01;
         if (organs_mode == "renal_cutaway") {
           rnopt.view_mode = bs::anatomy::RenalViewMode::RenalCoronalCutaway;
-        } else if (organs_mode == "urinary") {
+        } else if (organs_mode == "urinary" ||
+                   organs_mode == "pelvic_sagittal_insitu" ||
+                   organs_mode == "pelvic_inlet_insitu") {
           rnopt.view_mode = bs::anatomy::RenalViewMode::UrinaryTractOnly;
+          if (organs_mode != "urinary") rnopt.include_kidneys = false;
         } else if (organs_mode == "renal_vascular") {
           rnopt.view_mode = bs::anatomy::RenalViewMode::RenalVascularCast;
         }
@@ -759,9 +770,12 @@ int main(int argc, char** argv) {
         bs::anatomy::EndocrineReproductiveOptions eopt{};
         if (organs_mode == "endocrine_only" || organs_mode == "endocrine_neck") {
           eopt.view_mode = bs::anatomy::EndocrineViewMode::EndocrineOnly;
-        } else if (organs_mode == "reproductive" || organs_mode == "pelvic_organs") {
+        } else if (organs_mode == "reproductive" ||
+                   organs_mode == "pelvic_organs" ||
+                   organs_mode == "pelvic_inlet_insitu") {
           eopt.view_mode = bs::anatomy::EndocrineViewMode::ReproductiveOnly;
-        } else if (organs_mode == "pelvic_cutaway") {
+        } else if (organs_mode == "pelvic_cutaway" ||
+                   organs_mode == "pelvic_sagittal_insitu") {
           eopt.view_mode = bs::anatomy::EndocrineViewMode::PelvicSagittalCutaway;
         }
         const auto erep = bs::anatomy::attach_endocrine_reproductive_organs_to_skeleton(sk, g, eopt);
@@ -826,6 +840,98 @@ int main(int argc, char** argv) {
             }
             part.indices.swap(keep);
           }
+        }
+      }
+      if (organs_mode == "pelvic_sagittal_insitu" || organs_mode == "pelvic_inlet_insitu") {
+        // Isolate true pelvis + 3-compartment pelvic viscera (Bladder + Urethra + Reproductive + Rectum)
+        // for crisp clinical pelvimetry audits without abdominal bowel or leg occlusion!
+        const bool is_sag = (organs_mode == "pelvic_sagittal_insitu");
+        std::erase_if(sk.parts, [&](const bs::anatomy::ProceduralBoneMesh& part) {
+          const std::string& n = part.name;
+          const bool keep_bone = (n == "Pelvis_L" || n == "Sacrum" || n == "CoccyxCo1ToCo4" ||
+                                  n == "PubicSymphysisFibrocartilage" ||
+                                  (!is_sag && n == "Pelvis_R"));
+          const bool keep_org = (n == "Organ_UretersBladder" || n == "Organ_LargeIntestine" ||
+                                 n == "Organ_ReproductiveFemale" || n == "Organ_ReproductiveMale");
+          return !(keep_bone || keep_org);
+        });
+        for (auto& part : sk.parts) {
+          const bool filter_mat_blad = (part.name == "Organ_UretersBladder");
+          const bool filter_mat_rect = (part.name == "Organ_LargeIntestine");
+          const bool clip_x = is_sag && (part.name == "Sacrum" || part.name == "CoccyxCo1ToCo4" ||
+                                         part.name == "PubicSymphysisFibrocartilage" ||
+                                         filter_mat_blad || filter_mat_rect);
+          if (!filter_mat_blad && !filter_mat_rect && !clip_x) continue;
+          std::vector<uint32_t> keep;
+          keep.reserve(part.indices.size());
+          for (size_t i = 0; i + 2u < part.indices.size(); i += 3u) {
+            const uint32_t a = part.indices[i], b = part.indices[i + 1u], c = part.indices[i + 2u];
+            if (filter_mat_blad && a < part.vertex_material.size()) {
+              const uint8_t vm = part.vertex_material[a];
+              if (vm != static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::UrinaryBladderWall) &&
+                  vm != static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::UrethraMucosa)) {
+                continue;
+              }
+            }
+            if (filter_mat_rect && a < part.vertex_material.size()) {
+              if (part.vertex_material[a] != static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::GiRectumWall)) {
+                continue;
+              }
+            }
+            if (clip_x) {
+              const float xc = (part.positions[a * 3u] + part.positions[b * 3u] + part.positions[c * 3u]) / 3.0f;
+              if (xc < -0.0008f) continue;
+            }
+            keep.push_back(a); keep.push_back(b); keep.push_back(c);
+          }
+          // For hemisected hollow viscera (UrinaryBladder, Urethra, Rectum) & midline bones (Sacrum/Symphysis),
+          // append a dark inner-lining reversed copy so their interior cavities read clearly in mid-sagittal view!
+          if (clip_x && !keep.empty()) {
+            const size_t base_nv = part.positions.size() / 3u;
+            const size_t base_nt = keep.size();
+            part.positions.reserve(base_nv * 6u);
+            for (size_t k = 0; k < base_nv * 3u; ++k) part.positions.push_back(part.positions[k]);
+            if (part.normals.size() == base_nv * 3u) {
+              part.normals.reserve(base_nv * 6u);
+              for (size_t k = 0; k < base_nv * 3u; ++k) part.normals.push_back(-part.normals[k]);
+            }
+            if (part.vertex_material.size() == base_nv) {
+              part.vertex_material.reserve(base_nv * 2u);
+              const uint8_t inner_mat = (filter_mat_blad || filter_mat_rect)
+                  ? static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::ReproductiveMucosa)
+                  : static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::TrabecularArch);
+              for (size_t k = 0; k < base_nv; ++k) {
+                part.vertex_material.push_back((filter_mat_blad || filter_mat_rect) ? inner_mat : part.vertex_material[k]);
+              }
+            }
+            if (part.vertex_ao.size() == base_nv) {
+              part.vertex_ao.reserve(base_nv * 2u);
+              for (size_t k = 0; k < base_nv; ++k) part.vertex_ao.push_back(static_cast<uint8_t>(part.vertex_ao[k] * 0.72f));
+            }
+            if (part.vertex_joint_id.size() == base_nv) {
+              part.vertex_joint_id.reserve(base_nv * 2u);
+              for (size_t k = 0; k < base_nv; ++k) part.vertex_joint_id.push_back(part.vertex_joint_id[k]);
+            }
+            if (part.vertex_joint_id_b.size() == base_nv) {
+              part.vertex_joint_id_b.reserve(base_nv * 2u);
+              for (size_t k = 0; k < base_nv; ++k) part.vertex_joint_id_b.push_back(part.vertex_joint_id_b[k]);
+            }
+            if (part.vertex_joint_w_a.size() == base_nv) {
+              part.vertex_joint_w_a.reserve(base_nv * 2u);
+              for (size_t k = 0; k < base_nv; ++k) part.vertex_joint_w_a.push_back(part.vertex_joint_w_a[k]);
+            }
+            if (part.vertex_fiber_oct.size() == base_nv * 2u) {
+              part.vertex_fiber_oct.reserve(base_nv * 4u);
+              for (size_t k = 0; k < base_nv * 2u; ++k) part.vertex_fiber_oct.push_back(part.vertex_fiber_oct[k]);
+            }
+            keep.reserve(base_nt * 2u);
+            for (size_t i = 0; i + 2u < base_nt; i += 3u) {
+              keep.push_back(static_cast<uint32_t>(base_nv) + keep[i]);
+              keep.push_back(static_cast<uint32_t>(base_nv) + keep[i + 2u]);
+              keep.push_back(static_cast<uint32_t>(base_nv) + keep[i + 1u]);
+            }
+          }
+          part.indices.swap(keep);
         }
       }
       if (heart_only) {
