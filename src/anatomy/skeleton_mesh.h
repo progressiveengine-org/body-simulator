@@ -157,6 +157,8 @@ enum class BoneMaterialKind : uint32_t {
   AutonomicGanglion = 181u,            // Phase 5B warm amber-ochre encapsulated sympathetic chain, prevertebral & dorsal root ganglion (~+35 HU)
   LymphoidMalt = 182u,                 // Phase 5C Waldeyer pharyngeal/palatine/lingual tonsils & Peyer/appendiceal MALT follicles (~+36 HU)
   ChyleLacteal = 183u,                 // Phase 5C postprandial milky-opalescent celadon-ivory Cisterna Chyli & mesenteric lacteals (~+12 HU)
+  VisceralAdipose = 184u,              // Phase 6A warm amber-saffron perirenal, omental, epicardial, Retzius & Hoffa fat pads (~-88 HU)
+  MammaryParenchyma = 185u,            // Phase 6A pearly rose-ivory lobulated mammary fibroglandular parenchyma & lactiferous ducts (~+28 HU)
 };
 
 struct ProceduralBoneMesh {

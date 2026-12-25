@@ -432,7 +432,38 @@ void main() {
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 182.5) {
+    if (vMat > 184.5) {
+      // 185 MammaryParenchyma (+28 HU): pearly blush-ivory lobulated mammary glandular acini & Cooper septa
+      vec3 wMp = vec3(nCnsMac, fbm3(vRestPos * 58.0 + vec3(4.1, 2.3, 1.7)), nCnsMid);
+      float vAc = voronoiEdge3(vRestPos * 235.0 + wMp * 0.72);
+      float septa = 1.0 - smoothstep(0.03, 0.16, vAc);
+      float acin = smoothstep(0.14, 0.84, vAc * 0.72 + nCnsMid * 0.28);
+      baseCol = mix(vec3(0.76, 0.56, 0.56), vec3(0.95, 0.84, 0.80), acin);
+      baseCol = mix(baseCol, vec3(0.92, 0.88, 0.85), septa * 0.36);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.052 * uRelief, (acin - 0.5) * 0.048 * uRelief, (nCnsFin - 0.5) * 0.025 * uRelief));
+      rough = mix(0.30, 0.16, acin); sss = 0.78; coat = 0.64; coatRough = 0.095; f0Scalar = 0.046;
+      epimysSheen = 0.24; epimysCol = vec3(1.00, 0.94, 0.92);
+      sssTint = vec3(0.98, 0.58, 0.54);
+    } else if (vMat > 183.5) {
+      // 184 VisceralAdipose (-88 HU): warm saffron-amber lobular perirenal, omental, epicardial & Hoffa pads
+      vec3 wVa = vec3(nCnsMac, fbm3(vRestPos * 46.0 + vec3(2.9, 6.1, 3.4)), nCnsMid);
+      float vLob = voronoiEdge3(vRestPos * 145.0 + wVa * 0.82);
+      float sept = 1.0 - smoothstep(0.025, 0.14, vLob);
+      float lob = smoothstep(0.08, 0.78, vLob);
+      float cap = smoothstep(0.74, 0.94, nCnsMid * 0.55 + nCnsFin * 0.45) * sept;
+      baseCol = mix(vec3(0.72, 0.44, 0.08), vec3(0.97, 0.74, 0.22), lob * 0.74 + nCnsMac * 0.26);
+      baseCol = mix(baseCol, vec3(0.86, 0.74, 0.54), sept * 0.28);
+      baseCol = mix(baseCol, vec3(0.58, 0.14, 0.14), cap * 0.48);
+      float eV = 0.0014;
+      vec3 gV = vec3(
+          voronoiEdge3((vRestPos + vec3(eV, 0.0, 0.0)) * 145.0 + wVa * 0.82) - vLob,
+          voronoiEdge3((vRestPos + vec3(0.0, eV, 0.0)) * 145.0 + wVa * 0.82) - vLob,
+          voronoiEdge3((vRestPos + vec3(0.0, 0.0, eV)) * 145.0 + wVa * 0.82) - vLob);
+      n = normalize(n - gV * (0.28 * uRelief));
+      rough = mix(0.28, 0.14, lob); sss = 0.76; coat = 0.72; coatRough = 0.085; f0Scalar = 0.047;
+      epimysSheen = 0.22; epimysCol = vec3(1.00, 0.90, 0.62);
+      sssTint = vec3(0.99, 0.66, 0.16);
+    } else if (vMat > 182.5) {
       // 183 ChyleLacteal (~+12 HU): luminous opalescent milky-ivory-celadon Cisterna Chyli & mesenteric lacteals
       float bead = 0.5 + 0.5 * sin(vRestPos.y * 360.0 + nCnsMac * 3.5);
       float milk = smoothstep(0.16, 0.86, bead * 0.48 + nCnsMid * 0.52);
@@ -1112,13 +1143,25 @@ void main() {
     f0Scalar = 0.028;
     sssTint = vec3(0.96, 0.34, 0.22);
   } else if (vMat > 39.5) {
-    // Phase 3.4 Golden-Yellow Lobular Subcutaneous Adipose Hypodermis (~-95 HU)
-    float lobA = fbm3(vRestPos * 260.0);
-    float lobB = abs(sin(vRestPos.x * 520.0 + lobA * 4.0) * sin(vRestPos.y * 520.0 + lobA * 4.0) * sin(vRestPos.z * 520.0));
-    float lob = smoothstep(0.08, 0.72, lobB);
-    baseCol = mix(vec3(0.76, 0.54, 0.14), vec3(0.98, 0.83, 0.36), lob * 0.65 + lobA * 0.35);
-    n = normalize(n + vec3(cos(vRestPos.x * 520.0) * 0.032, cos(vRestPos.y * 520.0) * 0.032, cos(vRestPos.z * 520.0) * 0.032) * uRelief);
-    rough = mix(0.32, 0.18, lob); sss = 0.72; coat = 0.66; coatRough = 0.10; sssTint = vec3(0.99, 0.76, 0.24);
+    // Phase 6A Upgraded Camper's Subcutaneous Adipose Hypodermis (~-95 HU):
+    // True 3D Voronoi polygonal fat lobules (~4-6 mm) framed by pearlescent fibrous retinacula cutis septa!
+    float macA = fbm3(vRestPos * 42.0 + vec3(1.7, 5.2, 2.8));
+    float midA = fbm3(vRestPos * 165.0 + vec3(3.3, 1.1, 6.4));
+    vec3 wAd = vec3(macA, fbm3(vRestPos * 42.0 + vec3(7.1, 2.3, 4.9)), midA);
+    float vAd = voronoiEdge3(vRestPos * 175.0 + wAd * 0.78);
+    float sept = 1.0 - smoothstep(0.025, 0.15, vAd);
+    float lob = smoothstep(0.08, 0.78, vAd);
+    baseCol = mix(vec3(0.80, 0.60, 0.16), vec3(0.99, 0.86, 0.42), lob * 0.72 + macA * 0.28);
+    baseCol = mix(baseCol, vec3(0.92, 0.84, 0.70), sept * 0.34);
+    float eA = 0.0012;
+    vec3 gA = vec3(
+        voronoiEdge3((vRestPos + vec3(eA, 0.0, 0.0)) * 175.0 + wAd * 0.78) - vAd,
+        voronoiEdge3((vRestPos + vec3(0.0, eA, 0.0)) * 175.0 + wAd * 0.78) - vAd,
+        voronoiEdge3((vRestPos + vec3(0.0, 0.0, eA)) * 175.0 + wAd * 0.78) - vAd);
+    n = normalize(n - gA * (0.26 * uRelief));
+    rough = mix(0.28, 0.14, lob); sss = 0.78; coat = 0.70; coatRough = 0.09; f0Scalar = 0.047;
+    epimysSheen = 0.20; epimysCol = vec3(1.00, 0.94, 0.72);
+    sssTint = vec3(0.99, 0.78, 0.24);
   } else if (vMat > 35.5 && vMat < 39.5) {
     // Phase 3.3 SOTA Anisotropic Striated Skeletal Muscle, Dense Tendon & Deep Fascia (v65 Pass 2):
     // True baked 3D per-vertex anatomical fiber direction (vFiberDir -> fan/oblique/bipennate/concentric!)
@@ -1990,8 +2033,12 @@ void main() {
   float wallM  = 0.0023;
 
   if (vMat > 158.5) {
-    // Phase 4.6 CNS, Phase 4 Internal Cutaway & Wave 7 Endocrine/Repro radiographic attenuation
-    if (vMat > 182.5) {
+    // Phase 4.6 CNS, Phase 4 Internal Cutaway, Wave 7 Endocrine/Repro & Phase 5-6 Lymph/Adipose attenuation
+    if (vMat > 184.5) {
+      muBulk = 0.13; muCort = 0.12; wallM = 0.0009;     // MammaryParenchyma dense fibroglandular (+28 HU)
+    } else if (vMat > 183.5) {
+      muBulk = 0.022; muCort = 0.020; wallM = 0.0004;  // VisceralAdipose radiolucent fat (-88 HU)
+    } else if (vMat > 182.5) {
       muBulk = 0.085; muCort = 0.080; wallM = 0.0007;  // ChyleLacteal Cisterna Chyli & lacteals (+12 HU)
     } else if (vMat > 181.5) {
       muBulk = 0.15; muCort = 0.14; wallM = 0.0010;    // LymphoidMalt Waldeyer tonsils & Peyer GALT (+36 HU)
@@ -2537,6 +2584,10 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"lymphoid_malt", {0.72f, 0.35f, 0.39f}, {0.98f, 0.34f, 0.38f}, 0.22f, 1.41f, fresnel_f0_from_ior(1.41f), 0.64f, 0.095f, 0.74f, 36.0f};
     case K::ChyleLacteal:
       return {"chyle_lacteal", {0.80f, 0.90f, 0.79f}, {0.76f, 0.98f, 0.78f}, 0.13f, 1.38f, fresnel_f0_from_ior(1.38f), 0.80f, 0.065f, 0.84f, 12.0f};
+    case K::VisceralAdipose:
+      return {"visceral_adipose", {0.86f, 0.60f, 0.15f}, {0.99f, 0.66f, 0.16f}, 0.19f, 1.44f, fresnel_f0_from_ior(1.44f), 0.72f, 0.085f, 0.76f, -88.0f};
+    case K::MammaryParenchyma:
+      return {"mammary_parenchyma", {0.86f, 0.71f, 0.69f}, {0.98f, 0.58f, 0.54f}, 0.22f, 1.41f, fresnel_f0_from_ior(1.41f), 0.64f, 0.095f, 0.78f, 28.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

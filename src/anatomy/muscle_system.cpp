@@ -4680,6 +4680,7 @@ struct BoneCortexHash {
     if (n.rfind("Muscles_", 0) == 0 || n.rfind("Ligaments_", 0) == 0 ||
         n.rfind("Nerves_", 0) == 0 || n.rfind("Vascular_", 0) == 0 ||
         n.rfind("Lymph_", 0) == 0 || n.rfind("Organ_", 0) == 0 ||
+        n.rfind("Fascia_", 0) == 0 || n.rfind("Adipose_", 0) == 0 ||
         n.rfind("DriveSim_", 0) == 0 || n.rfind("Surgery_", 0) == 0) {
       return false;
     }

@@ -25,6 +25,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "anatomy/adipose_fascia_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
@@ -703,6 +704,11 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_lymphatic_system_to_skeleton(sf, f28_mus, lymph5c_opts);
         (void)bs::anatomy::attach_lymphatic_system_to_skeleton(sm, m28_mus, lymph5c_opts);
         (void)bs::anatomy::attach_lymphatic_system_to_skeleton(sa, f82_mus, lymph5c_opts);
+        // Attach Phase 6A Live Substrate-Conformal Deep Fascia, Subcutaneous Adipose, Mammary & Structural Fat Pads!
+        bs::anatomy::AdiposeFasciaOptions af_opts{};
+        (void)bs::anatomy::attach_adipose_fascia_to_skeleton(sf, f28_mus, af_opts);
+        (void)bs::anatomy::attach_adipose_fascia_to_skeleton(sm, m28_mus, af_opts);
+        (void)bs::anatomy::attach_adipose_fascia_to_skeleton(sa, f82_mus, af_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

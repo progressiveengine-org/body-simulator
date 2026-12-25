@@ -25,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "anatomy/adipose_fascia_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
@@ -308,6 +309,7 @@ int main(int argc, char** argv) {
   bool anterior_thorax_cutaway = false;
   double fat_override = -1.0;
   double smmi_override = -1.0;
+  std::string adipose_mode = "none";
   std::string pose_name;
   std::string vehicle_name = "compact";
   bool pose_collision_guard = true;
@@ -447,6 +449,8 @@ int main(int argc, char** argv) {
       smmi_override = std::clamp(std::atof(v.c_str()), 4.5, 14.0);
     } else if (k == "--fat") {
       fat_override = std::clamp(std::atof(v.c_str()), 0.06, 0.50);
+    } else if (k == "--adipose") {
+      adipose_mode = v;
     } else if (k == "--pose") pose_name = v;
     else if (k == "--vehicle") vehicle_name = v;
     else if (k == "--steer") drivesim_steer_deg = std::clamp(std::strtof(v.c_str(), nullptr), -540.0f, 540.0f);
@@ -1037,31 +1041,58 @@ int main(int argc, char** argv) {
           part.indices.swap(keep);
         }
       }
-      if (heart_only) {
-        std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
-          return part.name.rfind("Organ_", 0) != 0 && part.name.rfind("Vascular_", 0) != 0 &&
-                 part.name.rfind("Nerves_", 0) != 0 && part.name.rfind("Lymph_", 0) != 0;
-        });
-      } else if (anterior_thorax_cutaway) {
-        std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
-          return part.name == "Sternum" || part.name == "CostalCartilages";
-        });
-        // Trim anterior half (z > +0.032 m) of Ribs 2-9 to open a surgical thoracic window onto the beating heart!
-        for (auto& part : sk.parts) {
-          if (part.name.rfind("Rib", 0) == 0 && part.name != "Rib1_L" && part.name != "Rib1_R" &&
-              part.name != "Rib10_L" && part.name != "Rib10_R" && part.name != "Rib11_L" &&
-              part.name != "Rib11_R" && part.name != "Rib12_L" && part.name != "Rib12_R") {
-            std::vector<uint32_t> keep;
-            keep.reserve(part.indices.size());
-            for (size_t i = 0; i + 2u < part.indices.size(); i += 3u) {
-              const uint32_t a = part.indices[i], b = part.indices[i + 1u], c = part.indices[i + 2u];
-              const float zc = (part.positions[a * 3u + 2u] + part.positions[b * 3u + 2u] + part.positions[c * 3u + 2u]) / 3.0f;
-              if (zc < 0.032f) {
-                keep.push_back(a); keep.push_back(b); keep.push_back(c);
-              }
+    }
+    if (adipose_mode != "none") {
+      const auto pre_rig = bs::anatomy::extract_ct_skeleton_rig(sk);
+      bs::anatomy::assign_skeleton_joint_ids(sk, pre_rig);
+      bs::anatomy::AdiposeFasciaOptions afopt{};
+      if (adipose_mode == "fascia" || adipose_mode == "deep_fascia") {
+        afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::DeepFasciaOnly;
+      } else if (adipose_mode == "hemisect" || adipose_mode == "dissection") {
+        afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::HemisectedDissection;
+      } else if (adipose_mode == "mammary_cutaway" || adipose_mode == "mammary") {
+        afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::MammaryCutaway;
+      } else if (adipose_mode == "facial" || adipose_mode == "face") {
+        afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::FacialPadsFocus;
+      } else if (adipose_mode == "structural" || adipose_mode == "visceral_pads") {
+        afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::StructuralPadsOnly;
+      } else {
+        afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::FullBody;
+      }
+      const auto afrep = bs::anatomy::attach_adipose_fascia_to_skeleton(sk, g, afopt);
+      std::printf("[bs_studio_render] Attached Phase 6A adipose/fascia (%s, BF=%.1f%%, SAT=%.1fkg, VAT=%.1fkg, Breast=%.0fcm3, Layers=%zu, Pads=%zu, Lobes=%zu, Cooper=%zu, LiveMus=%d): %zu tris\n",
+                  adipose_mode.c_str(), afrep.physio.effective_body_fat_fraction * 100.0f,
+                  afrep.physio.subcutaneous_fat_kg, afrep.physio.visceral_fat_kg,
+                  afrep.physio.mammary_vol_cm3_side, afrep.layers_built,
+                  afrep.specialized_pads_built, afrep.mammary_lobes_built,
+                  afrep.cooper_ligaments_built, static_cast<int>(afrep.conformed_to_live_muscles),
+                  afrep.total_triangles_added);
+    }
+    if (heart_only) {
+      std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
+        return part.name.rfind("Organ_", 0) != 0 && part.name.rfind("Vascular_", 0) != 0 &&
+               part.name.rfind("Nerves_", 0) != 0 && part.name.rfind("Lymph_", 0) != 0 &&
+               part.name.rfind("Fascia_", 0) != 0 && part.name.rfind("Adipose_", 0) != 0;
+      });
+    } else if (anterior_thorax_cutaway) {
+      std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
+        return part.name == "Sternum" || part.name == "CostalCartilages";
+      });
+      // Trim anterior half (z > +0.032 m) of Ribs 2-9 to open a surgical thoracic window onto the beating heart!
+      for (auto& part : sk.parts) {
+        if (part.name.rfind("Rib", 0) == 0 && part.name != "Rib1_L" && part.name != "Rib1_R" &&
+            part.name != "Rib10_L" && part.name != "Rib10_R" && part.name != "Rib11_L" &&
+            part.name != "Rib11_R" && part.name != "Rib12_L" && part.name != "Rib12_R") {
+          std::vector<uint32_t> keep;
+          keep.reserve(part.indices.size());
+          for (size_t i = 0; i + 2u < part.indices.size(); i += 3u) {
+            const uint32_t a = part.indices[i], b = part.indices[i + 1u], c = part.indices[i + 2u];
+            const float zc = (part.positions[a * 3u + 2u] + part.positions[b * 3u + 2u] + part.positions[c * 3u + 2u]) / 3.0f;
+            if (zc < 0.032f) {
+              keep.push_back(a); keep.push_back(b); keep.push_back(c);
             }
-            part.indices.swap(keep);
           }
+          part.indices.swap(keep);
         }
       }
     }

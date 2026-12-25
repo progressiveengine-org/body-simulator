@@ -414,6 +414,8 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::AutonomicGanglion: return "autonomic_ganglion";
     case BoneMaterialKind::LymphoidMalt: return "lymphoid_malt";
     case BoneMaterialKind::ChyleLacteal: return "chyle_lacteal";
+    case BoneMaterialKind::VisceralAdipose: return "visceral_adipose";
+    case BoneMaterialKind::MammaryParenchyma: return "mammary_parenchyma";
   }
   return "cortical_bone";
 }

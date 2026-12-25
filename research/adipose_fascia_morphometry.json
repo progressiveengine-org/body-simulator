@@ -1,0 +1,120 @@
+{
+  "schema_version": "1.0.0",
+  "phase": "6A",
+  "title": "Adult Human Deep Fasciae, Subcutaneous Adipose (SAT), Mammary & Specialized Fat Pads Reference",
+  "age_domain_years": [18.0, 95.0],
+  "baseline_profiles": {
+    "female_23y": { "sex": "female", "age_years": 23.0, "height_m": 1.74, "body_fat_fraction": 0.23, "smmi_kg_m2": 7.6 },
+    "male_25y":   { "sex": "male",   "age_years": 25.0, "height_m": 1.78, "body_fat_fraction": 0.16, "smmi_kg_m2": 9.2 }
+  },
+  "references": [
+    {
+      "id": "shen_mri_sat_vat_2009",
+      "citation": "Shen W, Punyanitya M, Silva AM, et al. Sexual dimorphism of adipose tissue distribution across the lifespan: a cross-sectional whole-body magnetic resonance imaging study. Nutr Metab (Lond). 2009;6:17."
+    },
+    {
+      "id": "karastergiou_2012",
+      "citation": "Karastergiou K, Smith SR, Greenberg AS, Fried SK. Sex differences in human adipose tissues - the biology of pear shape. Biol Sex Differ. 2012;3(1):13."
+    },
+    {
+      "id": "gallagher_2000",
+      "citation": "Gallagher D, Heymsfield SB, Heo M, Jebb SA, Murgatroyd PR, Sakamoto Y. Healthy percentage body fat ranges: an approach for developing guidelines based on body mass index. Am J Clin Nutr. 2000;72(3):694-701."
+    },
+    {
+      "id": "rohrich_pessa_2007",
+      "citation": "Rohrich RJ, Pessa JE. The fat compartments of the face: anatomy and clinical implications for cosmetic surgery. Plast Reconstr Surg. 2007;119(7):2219-2227."
+    },
+    {
+      "id": "stecco_fascia_2011",
+      "citation": "Stecco C, Macchi V, Porzionato A, Duparc F, De Caro R. The fascia: the forgotten structure. Ital J Anat Embryol. 2011;116(3):127-138."
+    },
+    {
+      "id": "schleip_2012",
+      "citation": "Schleip R, Jager H, Klingler W. What is 'fascia'? A review of different nomenclatures. J Bodyw Mov Ther. 2012;16(4):496-502."
+    },
+    {
+      "id": "gefen_dilmoney_2007",
+      "citation": "Gefen A, Dilmoney B. Mechanics of the normal woman's breast. Technol Health Care. 2007;15(4):259-271."
+    },
+    {
+      "id": "avsar_breast_2010",
+      "citation": "Avsar DK, Aygit AC, Benlier E, Top H, Taskinalp O. Anthropometric breast measurement: a study of 385 Turkish female students. Aesthet Surg J. 2010;30(1):44-50."
+    },
+    {
+      "id": "hoffa_1904_dragoo_2012",
+      "citation": "Dragoo JL, Johnson C, McConnell J. Evaluation and treatment of disorders of the infrapatellar fat pad. Sports Med. 2012;42(1):51-67."
+    },
+    {
+      "id": "lemieux_1993",
+      "citation": "Lemieux S, Prud'homme D, Bouchard C, Tremblay A, Despres JP. Sex differences in the relation of visceral adipose tissue accumulation to total body fatness. Am J Clin Nutr. 1993;58(4):463-467."
+    }
+  ],
+  "regional_sat_thickness_mm_baseline": {
+    "female_23y_bf23": {
+      "facial_malar": 4.8,
+      "submental_neck": 4.2,
+      "anterior_chest_non_mammary": 6.5,
+      "anterior_abdomen_infraumbilical": 15.5,
+      "suprailiac_flank": 13.8,
+      "posterior_upper_back": 9.2,
+      "gluteal_maximum": 24.5,
+      "trochanteric_lateral_hip": 21.0,
+      "anterior_thigh": 14.5,
+      "posterior_thigh": 16.0,
+      "posterior_triceps": 11.8,
+      "forearm": 4.6,
+      "calf": 7.8,
+      "plantar_heel_pad": 17.5
+    },
+    "male_25y_bf16": {
+      "facial_malar": 3.8,
+      "submental_neck": 3.6,
+      "anterior_chest_non_mammary": 5.4,
+      "anterior_abdomen_infraumbilical": 11.2,
+      "suprailiac_flank": 10.6,
+      "posterior_upper_back": 7.4,
+      "gluteal_maximum": 12.8,
+      "trochanteric_lateral_hip": 9.8,
+      "anterior_thigh": 7.6,
+      "posterior_thigh": 8.4,
+      "posterior_triceps": 6.8,
+      "forearm": 3.4,
+      "calf": 4.8,
+      "plantar_heel_pad": 18.2
+    }
+  },
+  "specialized_fat_pads": {
+    "buccal_fat_pad_bichat": { "volume_cm3_per_side": [8.5, 11.2], "location": "between masseter and buccinator, zygomatic/buccal extensions" },
+    "soof_and_dmcf": { "location": "infraorbital rim and deep medial cheek anterior to maxilla" },
+    "mammary_gland_and_cooper": {
+      "female_volume_cm3_per_side": [260.0, 480.0],
+      "lobes_per_breast": [15, 20],
+      "birads_fibroglandular_fraction_23y": 0.62,
+      "birads_fibroglandular_fraction_85y": 0.20,
+      "ribs_span": "Ribs 2 to 6 anterior to Pectoralis Major fascia"
+    },
+    "perirenal_gerota_capsule": { "thickness_mm": [6.0, 14.0], "location": "posterior-lateral cradle around kidneys and adrenals" },
+    "greater_omentum": { "location": "anterior peritoneal adipose apron draping from greater gastric curvature over small/large intestine" },
+    "epicardial_sulcal_fat": { "thickness_mm": [3.5, 9.0], "location": "anterior interventricular and atrioventricular coronary sulci" },
+    "retropubic_retzius_and_ischioanal": { "location": "space of Retzius behind pubic symphysis and bilateral ischioanal fossae" },
+    "infrapatellar_hoffa_pad": { "volume_cm3_per_side": [20.0, 28.0], "location": "intracapsular extrasynovial cushion posterior to patellar tendon" },
+    "kager_pre_achilles_pad": { "location": "triangular cushion anterior to Achilles tendon above calcaneal tuberosity" },
+    "plantar_heel_cushion": { "thickness_mm": [15.5, 19.5], "shock_attenuation_pct": [22.0, 32.0] }
+  },
+  "deep_fascia_sheaths": {
+    "thickness_mm": {
+      "thoracolumbar_fascia": [1.8, 2.8],
+      "fascia_lata_itb": [1.4, 2.6],
+      "rectus_sheath": [1.2, 2.0],
+      "pectoral_clavipectoral": [0.9, 1.5],
+      "brachial_antebrachial": [0.8, 1.3],
+      "crural_fascia": [1.0, 1.6],
+      "smas_parotidomasseteric": [0.7, 1.2]
+    },
+    "young_modulus_mpa": [45.0, 140.0]
+  },
+  "substrate_conformal_contract": {
+    "principle": "Every deep fascial sheath and subcutaneous adipose shell samples the LIVE underlying bone, ligament, muscle, and organ meshes so muscle hypertrophy (SMMI), sarcopenia, or anatomical refinements propagate automatically without static hardcoded blobs.",
+    "invariants": ["morph=1", "rig=1", "zero_muscle_poke_through", "zero_bone_poke_through"]
+  }
+}

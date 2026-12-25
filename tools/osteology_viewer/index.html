@@ -290,9 +290,11 @@
         <button data-mode="1">X-Ray</button>
         <button data-mode="2">Slice</button>
       </div>
-      <div class="seg" id="lig-toggle" title="Toggle Phase 3 &amp; 4 Anatomy Layers (Ligaments, Muscles, Nerves &amp; Heart/Organs)">
+      <div class="seg" id="lig-toggle" title="Toggle Phase 3-6A Anatomy Layers (Ligaments, Muscles, Fascia, Adipose, Nerves, Organs, Lymph &amp; Vessels)">
         <button id="btn-ligaments" class="active">Ligaments</button>
         <button id="btn-muscles" class="active">Muscles</button>
+        <button id="btn-fascia" class="active">Fascia</button>
+        <button id="btn-adipose" class="active">Adipose</button>
         <button id="btn-nerves" class="active">Nerves</button>
         <button id="btn-organs" class="active">Heart</button>
         <button id="btn-lungs" class="active">Lungs</button>
@@ -695,6 +697,8 @@
     hiddenParts: new Set(),
     showLigaments: true,
     showMuscles: true,
+    showFascia: true,
+    showAdipose: true,
     showNerves: true,
     showOrgans: true,
     showLungs: true,
@@ -1123,8 +1127,10 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 159 && mId <= 183) {
-      if (mId == 183) { matDensity = 0.085; xrayTint = vec3(0.84, 0.96, 0.88); }
+    if (mId >= 159 && mId <= 185) {
+      if (mId == 185) { matDensity = 0.068; xrayTint = vec3(0.92, 0.88, 0.90); }
+      else if (mId == 184) { matDensity = 0.018; xrayTint = vec3(0.84, 0.88, 0.92); }
+      else if (mId == 183) { matDensity = 0.085; xrayTint = vec3(0.84, 0.96, 0.88); }
       else if (mId == 182) { matDensity = 0.15; xrayTint = vec3(0.92, 0.84, 0.88); }
       else if (mId == 181) { matDensity = 0.14; xrayTint = vec3(0.94, 0.86, 0.68); }
       else if (mId >= 177) { matDensity = 0.16; xrayTint = vec3(0.86, 0.90, 0.96); }
@@ -1589,16 +1595,21 @@
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 159 && mId <= 181) {
-        if (mId == 181) {
-          float gang = smoothstep(0.18, 0.84, nMid * 0.55 + nFine * 0.45);
-          baseCol = mix(vec3(0.56, 0.25, 0.06), vec3(0.86, 0.50, 0.12), gang);
-          rough = 0.20; coat = 0.66; sss = 0.62;
+      if (mId >= 159 && mId <= 185) {
+        if (mId >= 184) {
+          float vCell = smoothstep(0.05, 0.24, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
+          baseCol = (mId == 185) ? mix(vec3(0.76, 0.56, 0.56), vec3(0.92, 0.78, 0.74), vCell)
+                                 : mix(vec3(0.68, 0.44, 0.08), vec3(0.95, 0.75, 0.22), vCell);
+          rough = 0.20; coat = 0.68; sss = 0.76;
         } else if (mId >= 182) {
           float fol = smoothstep(0.20, 0.80, voronoiEdge3(lp * 250.0 + vec3(nMacro * 1.3)));
           baseCol = (mId == 183) ? mix(vec3(0.66, 0.84, 0.72), vec3(0.92, 0.96, 0.86), fol)
                                  : mix(vec3(0.58, 0.24, 0.30), vec3(0.84, 0.46, 0.48), fol);
           rough = 0.18; coat = 0.72; sss = 0.78;
+        } else if (mId == 181) {
+          float gang = smoothstep(0.18, 0.84, nMid * 0.55 + nFine * 0.45);
+          baseCol = mix(vec3(0.56, 0.25, 0.06), vec3(0.86, 0.50, 0.12), gang);
+          rough = 0.20; coat = 0.66; sss = 0.62;
         } else if (mId >= 177) {
           float fib = smoothstep(0.18, 0.82, nMid * 0.55 + nFine * 0.45);
           baseCol = (mId == 177) ? mix(vec3(0.24, 0.072, 0.098), vec3(0.42, 0.155, 0.185), fib)
@@ -1964,10 +1975,26 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 183) {
+    } else if (mId >= 159 && mId <= 185) {
       // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174, 177..180),
-      // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183) & Phase 5B Autonomic Ganglia (181)!
-      if (mId == 183) {
+      // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183), Phase 5B Ganglia (181) & Phase 6A Adipose/Mammary (184..185)!
+      if (mId == 185) {
+        float lob = smoothstep(0.05, 0.28, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
+        float duct = 1.0 - smoothstep(0.03, 0.14, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
+        vec3 acini = mix(vec3(0.75, 0.54, 0.55), vec3(0.92, 0.78, 0.75), lob * 0.62 + nMid * 0.38);
+        baseCol = mix(acini, vec3(0.88, 0.83, 0.80), duct * 0.44);
+        rough = mix(0.32, 0.20, lob); sss = 0.76; coat = 0.54; coatRough = 0.115; f0Scalar = 0.046;
+        sheen = 0.24; sheenTint = vec3(1.00, 0.92, 0.90); sssTint = vec3(0.98, 0.58, 0.52);
+      } else if (mId == 184) {
+        vec3 wv = vec3(noise3(lp * 58.0 + vec3(2.1, 5.4, 1.7)), noise3(lp * 58.0 + vec3(7.3, 1.9, 6.2)), noise3(lp * 58.0 + vec3(4.2, 8.6, 3.1))) - 0.5;
+        float vEdge = voronoiEdge3(lp * 185.0 + wv * 0.75);
+        float septum = 1.0 - smoothstep(0.02, 0.14, vEdge);
+        float dome = smoothstep(0.04, 0.36, vEdge);
+        vec3 lobCol = mix(vec3(0.74, 0.48, 0.09), vec3(0.97, 0.76, 0.22), dome * 0.65 + nMacro * 0.35);
+        baseCol = mix(lobCol, vec3(0.68, 0.30, 0.18), septum * 0.40);
+        rough = mix(0.28, 0.14, dome); sss = 0.78; coat = 0.72; coatRough = 0.085; f0Scalar = 0.048;
+        sheen = 0.20; sheenTint = vec3(1.00, 0.92, 0.64); sssTint = vec3(1.00, 0.66, 0.16);
+      } else if (mId == 183) {
         float bead = 0.5 + 0.5 * sin(lp.y * 360.0 + nMacro * 3.5);
         float milk = smoothstep(0.16, 0.86, bead * 0.48 + nMid * 0.52);
         baseCol = mix(vec3(0.66, 0.84, 0.72), vec3(0.92, 0.96, 0.86), milk);
@@ -2383,9 +2410,15 @@
       baseCol = mix(vec3(0.79, 0.59, 0.50), vec3(0.89, 0.71, 0.62), nMacro * 0.55 + nMid * 0.45) * mix(0.96, 1.02, nFine);
       rough = mix(0.60, 0.50, nMid) + 0.08 * ageOss; sss = mix(0.72, 0.52, ageOss); coat = 0.08; coatRough = 0.38; f0Scalar = 0.028; sssTint = vec3(0.96, 0.34, 0.22);
     } else if (mId == 40) {
-      float lob = smoothstep(0.08, 0.72, abs(sin(lp.x * 520.0 + nMid * 4.0) * sin(lp.y * 520.0 + nMid * 4.0) * sin(lp.z * 520.0)));
-      baseCol = mix(vec3(0.76, 0.54, 0.14), vec3(0.98, 0.83, 0.36), lob * 0.65 + nMid * 0.35);
-      rough = mix(0.32, 0.18, lob); sss = 0.72; coat = 0.66; coatRough = 0.10; sssTint = vec3(0.99, 0.76, 0.24);
+      // Phase 6A Subcutaneous Adipose (Camper's lobular fat pearls + fibrous retinacula cutis septa)
+      vec3 wf = vec3(noise3(lp * 62.0 + vec3(1.4, 6.1, 2.3)), noise3(lp * 62.0 + vec3(8.1, 2.7, 5.4)), noise3(lp * 62.0 + vec3(3.6, 7.9, 1.8))) - 0.5;
+      float vEdge = voronoiEdge3(lp * 205.0 + wf * 0.72);
+      float septum = 1.0 - smoothstep(0.02, 0.13, vEdge);
+      float dome = smoothstep(0.04, 0.34, vEdge);
+      vec3 lobCol = mix(vec3(0.84, 0.64, 0.18), vec3(0.99, 0.86, 0.42), dome * 0.62 + nMacro * 0.26 + nMid * 0.12);
+      baseCol = mix(lobCol, vec3(0.76, 0.50, 0.24), septum * 0.34);
+      rough = mix(0.32, 0.16, dome); sss = 0.78; coat = 0.68; coatRough = 0.095; f0Scalar = 0.047;
+      sheen = 0.22; sheenTint = vec3(1.00, 0.94, 0.72); sssTint = vec3(1.00, 0.76, 0.24);
     } else if (mId >= 21 && mId <= 31) {
       // Orthopedic Surgical Hardware, Dental Restorations & Bone Cement
       if (mId == 31)      { baseCol = mix(vec3(0.81, 0.83, 0.84), vec3(0.90, 0.91, 0.90), nMid); rough = 0.28; sss = 0.28; coat = 0.42; }
@@ -5512,6 +5545,12 @@
     if (n === "Lymph_AbdominopelvicMesenteric") return { title: "Abdominopelvic & Mesenteric Lymphatics: Celiac/Hepatic/Splenic Hila, 3-Tier SMA Milky Lacteal Arcade, Peyer/Appendiceal GALT, Para-Aortic/Gonadal & Iliac/Obturator", group: "Phase 5C Full-Body Lymphatic & Immune System", atlasKey: "FullSkeleton206", atlasId: "lumbar_l4", isTooth: false, isJaw: false };
     if (n === "Lymph_UpperLimbAxillary") return { title: "Upper Limb & Axillary Lymphatics: Berg Levels I-III (Pectoral/Sorgius, Central, Rotter, Apical), Deltopectoral, Epitrochlear & Basilic/Cephalic/Palmar Collectors", group: "Phase 5C Full-Body Lymphatic & Immune System", atlasKey: "FullSkeleton206", atlasId: "humerus", isTooth: false, isJaw: false };
     if (n === "Lymph_LowerLimbInguinal") return { title: "Lower Limb & Inguinal Lymphatics: Daseler 5-Zone Superficial & Deep Inguinal, Node of Cloquet, Popliteal Fossa & Great/Small Saphenous/Pedal Collectors", group: "Phase 5C Full-Body Lymphatic & Immune System", atlasKey: "FullSkeleton206", atlasId: "femur", isTooth: false, isJaw: false };
+    if (n === "Fascia_DeepInvesting") return { title: "Deep Investing Fasciae (Thoracolumbar, Rectus Sheath, Pectoral, Brachial/Antebrachial, Fascia Lata & Crural — Live Conformal)", group: "Phase 6A Deep Fascia & Adipose System", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Adipose_FacialPads") return { title: "Facial Fat Compartments (Buccal Pads of Bichat, SOOF, Deep Medial Cheek, Temporal & Submental Pads)", group: "Phase 6A Deep Fascia & Adipose System", atlasKey: "CraniumMandible", atlasId: "zygomatic", isTooth: false, isJaw: false };
+    if (n === "Adipose_TorsoSubcutaneous") return { title: "Torso Subcutaneous Adipose Tissue (Camper/Scarpa SAT — Live Conformal to Muscle Hypertrophy & Sex Dimorphism)", group: "Phase 6A Deep Fascia & Adipose System", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Adipose_MammaryCooper") return { title: "Mammary Gland (16 Fibroglandular Parenchyma Lobes, 12 Cooper Suspensory Ligaments & Dimorphic Adipose Envelope)", group: "Phase 6A Deep Fascia & Adipose System", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Adipose_StructuralVisceralPads") return { title: "Visceral & Mechanical Fat Pads (Perirenal/Gerota, Greater Omentum, Epicardial, Retzius, Ischioanal, Hoffa Knee, Kager & Plantar Heel)", group: "Phase 6A Deep Fascia & Adipose System", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Adipose_LimbsGluteal") return { title: "Gluteal, Trochanteric & Extremity Subcutaneous Adipose (Live Conformal to Arm, Forearm, Thigh & Calf Muscles)", group: "Phase 6A Deep Fascia & Adipose System", atlasKey: "FullSkeleton206", atlasId: "femur", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -5548,7 +5587,7 @@
       const isLymphPart = (pt.name.startsWith("Lymph_") || pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
       const isVascPart = pt.name.startsWith("Vascular_");
       const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showFascia && pt.name.startsWith("Fascia_")) || (!state.showAdipose && pt.name.startsWith("Adipose_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10766,6 +10805,8 @@
         const hasSurgSkip = Boolean(sCache && sCache.replacedParts && sCache.replacedParts.size > 0);
         const hasLigHide = !state.showLigaments;
         const hasMusHide = !state.showMuscles || Boolean(hideMusclesOverride);
+        const hasFasHide = !state.showFascia || Boolean(hideMusclesOverride);
+        const hasAdiHide = !state.showAdipose || Boolean(hideMusclesOverride);
         const hasNrvHide = !state.showNerves;
         const hasOrgHide = !state.showOrgans;
         const hasLungHide = !state.showLungs;
@@ -10777,7 +10818,7 @@
         const hasLymphHide = !state.showLymph;
         const hasVascHide = !state.showVessels;
         const hasReproSexSplit = Boolean(m.parts && m.parts.some(p => p.name === "Organ_ReproductiveFemale" || p.name === "Organ_ReproductiveMale"));
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasLymphHide && !hasVascHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasFasHide && !hasAdiHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasLymphHide && !hasVascHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10803,6 +10844,8 @@
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
+                (hasFasHide && pt.name.startsWith("Fascia_")) ||
+                (hasAdiHide && pt.name.startsWith("Adipose_")) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
                 (hasOrgHide && isCardPart) ||
                 (hasLungHide && isRespPart) ||
@@ -11315,6 +11358,14 @@
     state.showMuscles = !state.showMuscles;
     e.currentTarget.classList.toggle("active", state.showMuscles);
   });
+  document.getElementById("btn-fascia").addEventListener("click", e => {
+    state.showFascia = !state.showFascia;
+    e.currentTarget.classList.toggle("active", state.showFascia);
+  });
+  document.getElementById("btn-adipose").addEventListener("click", e => {
+    state.showAdipose = !state.showAdipose;
+    e.currentTarget.classList.toggle("active", state.showAdipose);
+  });
   document.getElementById("btn-nerves").addEventListener("click", e => {
     state.showNerves = !state.showNerves;
     e.currentTarget.classList.toggle("active", state.showNerves);
@@ -11395,7 +11446,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=94";
+  const LOADER_VQ = "?v=95";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;
