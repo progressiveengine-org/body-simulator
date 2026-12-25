@@ -47,6 +47,7 @@ jobs:
           CC: gcc-14
           CXX: g++-14
         run: |
+          set -o pipefail
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=${{ matrix.edition }} -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
           cmake --build build -j4 2>&1 | tee build.log
           echo "=== Compiler warnings in bs_* ==="
@@ -55,5 +56,5 @@ jobs:
             exit 1
           fi
 
-      - name: Run all 24 unit tests
+      - name: Run all 25 unit tests
         run: ctest --test-dir build --output-on-failure -j4

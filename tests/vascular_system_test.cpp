@@ -2,7 +2,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <string>
 
+#include "anatomy/organ_atlas.h"
+#include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
@@ -78,8 +82,11 @@ int main() {
               st_f23.ankle_arterial_pressure_mmhg, st_0g.ankle_arterial_pressure_mmhg);
 
   // 2. Full-Body 3D Systemic Vascular Tree + Organ-Hilum Bridging + morph=1, rig=1 Topological Invariance!
-  SkeletonSsmModel ssm;
-  const bool has_ssm = ssm.load_from_file("vault_staging/openskeleton/bs_osteology_ssm.bin");
+  std::string ssm_path = "vault_staging/openskeleton/bs_osteology_ssm.bin";
+  if (!std::filesystem::exists(ssm_path)) ssm_path = "../vault_staging/openskeleton/bs_osteology_ssm.bin";
+  OsteologySsmModel ssm;
+  const bool has_ssm = ssm.load(ssm_path);
+  if (has_ssm) OrganAtlas::register_search_dir_from_file(ssm_path);
 
   auto build_skel = [&](const BodyGenome& g) -> ProceduralSkeleton {
     if (has_ssm) {
