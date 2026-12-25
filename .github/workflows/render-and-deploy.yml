@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v79)"
+        description: "Artifact prefix tag (e.g. v80)"
         type: string
-        default: "v79"
+        default: "v80"
   push:
     branches: [main]
     paths:
@@ -74,7 +74,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v79' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v80' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
