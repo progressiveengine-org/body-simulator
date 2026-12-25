@@ -734,18 +734,21 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
               {ima_o + V3{+0.022f * h_sc, -0.044f * h_sc, 0.014f * h_sc}, 0.0017f * r_sc, j_lu, j_pe, 0.5f},
               {ima_o + V3{+0.004f * h_sc, -0.095f * h_sc, -0.004f * h_sc}, 0.0012f * r_sc, j_pe, j_pe, 1.0f}}, 12, 7);
 
-    // SVC + Bilateral Brachiocephalic Veins (joining Pirogoff Angles) + IVC + Renal/Hepatic Veins
+    // SVC + Bilateral Brachiocephalic Veins (joining Pirogoff Angles smoothly behind manubrium) + IVC + Renal/Hepatic Veins
     emit_vein({
-        {pirogoff_r, 0.0062f * r_sc, j_th, j_cv, 0.7f},
-        {svc_top, 0.0086f * r_sc, j_th, j_th, 1.0f},
+        {pirogoff_r, 0.0060f * r_sc, j_th, j_cv, 0.7f},
+        {lerp3(pirogoff_r, svc_top, 0.50f), 0.0074f * r_sc, j_th, j_th, 1.0f},
+        {svc_top, 0.0085f * r_sc, j_th, j_th, 1.0f},
         {svc_ra, 0.0092f * r_sc, j_th, j_th, 1.0f},
-    }, 12, 10, ClearanceMode::OutsideBones, true, true);
+    }, 16, 10, ClearanceMode::OutsideBones, true, true);
+    const V3 lbc1 = lerp3(pirogoff_l, svc_top, 0.30f);
+    const V3 lbc2 = lerp3(pirogoff_l, svc_top, 0.68f);
     emit_vein({
-        {pirogoff_l, 0.0062f * r_sc, j_th, j_cv, 0.7f},
-        {V3{lerp3(pirogoff_l, svc_top, 0.52f).x, lerp3(pirogoff_l, svc_top, 0.52f).y - 0.004f * h_sc,
-            std::min(lerp3(pirogoff_l, svc_top, 0.52f).z + 0.004f * h_sc, max_retrostern_z)}, 0.0066f * r_sc, j_th, j_th, 1.0f},
+        {pirogoff_l, 0.0060f * r_sc, j_th, j_cv, 0.7f},
+        {V3{lbc1.x, lbc1.y - 0.003f * h_sc, std::min(lbc1.z + 0.003f * h_sc, max_retrostern_z)}, 0.0063f * r_sc, j_th, j_th, 1.0f},
+        {V3{lbc2.x, lbc2.y - 0.004f * h_sc, std::min(lbc2.z + 0.003f * h_sc, max_retrostern_z)}, 0.0067f * r_sc, j_th, j_th, 1.0f},
         {svc_top, 0.0072f * r_sc, j_th, j_th, 1.0f},
-    }, 12, 10, ClearanceMode::OutsideBones, true, true);
+    }, 16, 10, ClearanceMode::OutsideBones, true, true);
     emit_vein({
         {ivc_l5, 0.0094f * r_sc, j_lu, j_pe, 0.5f},
         {ivc_l2, 0.0102f * r_sc, j_lu, j_lu, 1.0f},
@@ -774,7 +777,15 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
   }
 
   // Precompute subclavian origin points & Rib 1 arch hubs so Thorax (Internal Thoracic), Head/Neck (Vertebral) & Upper Limbs share exact 0.000 mm junctions!
-  const V3 bc_top = lerp3(ao_arch_r, t1, 0.55f) + V3{-0.022f * h_sc, 0.014f * h_sc, 0.018f * h_sc};
+  // Strictly clamp Brachiocephalic & Subclavian Arteries POSTERIOR to manubrium & local clavicle (and posterior to Subclavian Vein!).
+  V3 bc_top = lerp3(ao_arch_r, t1, 0.55f) + V3{-0.022f * h_sc, 0.008f * h_sc, 0.002f * h_sc};
+  bc_top.z = std::min(bc_top.z, max_retrostern_z - 0.004f * h_sc);
+  {
+    float cz = 0.0f;
+    if (part_min_z_near_x(skel, pm, "Clavicula_R", bc_top.x, 0.020f * h_sc, cz)) {
+      bc_top.z = std::min(bc_top.z, cz - 0.011f * h_sc);
+    }
+  }
   std::array<V3, 2> subc_root{ao_arch_l + V3{0.004f * h_sc, 0.010f * h_sc, 0.002f * h_sc}, bc_top};
   std::array<V3, 2> subc_r1{};
   std::array<V3, 2> scv_r1_hub{};
@@ -782,15 +793,19 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
     const float s = (si == 0) ? 1.0f : -1.0f;
     const char* suf = (si == 0) ? "_L" : "_R";
     const BoneBBox* bb_r1 = get_bb(std::string("Rib1") + suf);
-    subc_r1[static_cast<size_t>(si)] = bb_r1
+    V3 sa = bb_r1
         ? V3{s * (std::max(std::fabs(bb_r1->bmin.x), std::fabs(bb_r1->bmax.x)) * 0.72f),
              bb_r1->bmax.y + 0.012f * h_sc,
              bb_r1->ctr.z + 0.002f * h_sc}
         : (t1 + V3{s * 0.068f * h_sc, 0.010f * h_sc, 0.012f * h_sc});
-    V3 sv = subc_r1[static_cast<size_t>(si)] + V3{0.0f, -0.008f * h_sc, 0.003f * h_sc};
     float cz = 0.0f;
+    if (part_min_z_near_x(skel, pm, std::string("Clavicula") + suf, sa.x, 0.022f * h_sc, cz)) {
+      sa.z = std::min(sa.z, cz - 0.012f * h_sc);
+    }
+    subc_r1[static_cast<size_t>(si)] = sa;
+    V3 sv = sa + V3{0.0f, -0.008f * h_sc, 0.004f * h_sc};
     if (part_min_z_near_x(skel, pm, std::string("Clavicula") + suf, sv.x, 0.022f * h_sc, cz)) {
-      sv.z = std::min(sv.z, cz - 0.008f * h_sc);
+      sv.z = std::min(sv.z, cz - 0.007f * h_sc);
     }
     scv_r1_hub[static_cast<size_t>(si)] = sv;
   }
@@ -889,12 +904,12 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
   // 3. HEAD & NECK ARTERIES, JUGULAR VEINS & ENDOCRANIAL DURAL VENOUS SINUSES (Bilateral!)
   // ============================================================================================
   if (do_head || do_upper) {
-    // Right Brachiocephalic Trunk (-X): Aortic Arch -> splits into Right Common Carotid & Right Subclavian!
+    // Right Brachiocephalic Trunk (-X): Aortic Arch -> splits smoothly into Right Common Carotid & Right Subclavian (zero collar step!)
     emit_art({
-        {ao_arch_r, 0.0056f * r_sc, j_th, j_th, 1.0f},
-        {lerp3(ao_arch_r, bc_top, 0.5f) + V3{-0.004f * h_sc, 0.0f, 0.004f * h_sc}, 0.0054f * r_sc, j_th, j_cv, 0.7f},
-        {bc_top, 0.0052f * r_sc, j_th, j_cv, 0.5f},
-    }, 10, 10, ClearanceMode::OutsideBones, true, true);
+        {ao_arch_r, 0.0054f * r_sc, j_th, j_th, 1.0f},
+        {lerp3(ao_arch_r, bc_top, 0.5f) + V3{-0.004f * h_sc, 0.0f, 0.002f * h_sc}, 0.0048f * r_sc, j_th, j_cv, 0.7f},
+        {bc_top, 0.0043f * r_sc, j_th, j_cv, 0.5f},
+    }, 12, 10, ClearanceMode::OutsideBones, true, true);
   }
 
   if (do_head) {
@@ -909,8 +924,8 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
 
       // 3A. Common Carotid Artery w/ gentle physiological Carotid Sinus dilation at C3-C4 bifurcation (zero abrupt collar!)
       emit_art({
-          {cca0, 0.0036f * r_sc, j_th, j_cv, 0.6f},
-          {lerp3(cca0, cca_c6, 0.55f) + V3{s * 0.003f * h_sc, 0.0f, 0.004f * h_sc}, 0.0034f * r_sc, j_cv, j_th, 0.6f},
+          {cca0, (si == 0 ? 0.0036f : 0.0040f) * r_sc, j_th, j_cv, 0.6f},
+          {lerp3(cca0, cca_c6, 0.55f) + V3{s * 0.003f * h_sc, 0.0f, 0.004f * h_sc}, 0.0035f * r_sc, j_cv, j_th, 0.6f},
           {cca_c6, 0.0033f * r_sc, j_cv, j_cv, 1.0f},
           {lerp3(cca_c6, cca_bif, 0.72f), 0.0034f * r_sc, j_cv, j_cv, 1.0f},
           {cca_bif, 0.0037f * r_sc, j_cv, j_cv, 1.0f},
@@ -965,27 +980,30 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
           {jaw_c + V3{s * 0.008f * h_sc, 0.004f * h_sc, 0.022f * h_sc}, 0.00080f * r_sc, j_cr, j_cr, 1.0f},
       }, 9, 6);
 
-      // Helper snapping superficial scalp/temporal vessel control points cleanly onto outer cranial surface (+2.2 mm)!
-      auto hug_head_surface = [&](const V3& q, float extra_m) -> V3 {
+      // Helpers snapping superficial cranial & facial vessel control points cleanly onto outer bone surface!
+      auto hug_part_surface = [&](const std::string& part_nm, const V3& ref_c, const V3& q, float extra_m) -> V3 {
         V3 sn{};
-        if (snap_to_part_vertex(skel, pm, "Head", q, 0.045f * h_sc, sn)) {
-          const V3 out_d = norm3(sn - head_c);
+        if (snap_to_part_vertex(skel, pm, part_nm, q, 0.045f * h_sc, sn)) {
+          const V3 out_d = norm3(sn - ref_c);
           return sn + out_d * (extra_m * h_sc);
         }
         return q;
       };
+      auto hug_head_surface = [&](const V3& q, float extra_m) -> V3 {
+        return hug_part_surface("Head", head_c, q, extra_m);
+      };
 
-      // Facial Artery (tortuous ascent cleanly SUPERFICIAL to mandible/buccinator -> nasolabial fold -> angular artery, ZERO tooth clip!)
-      const V3 fac_notch = jaw_c + V3{s * 0.047f * h_sc, -0.022f * h_sc, 0.012f * h_sc};
-      const V3 fac_cheek = jaw_c + V3{s * 0.048f * h_sc, 0.008f * h_sc, 0.036f * h_sc};
-      const V3 fac_mouth = head_c + V3{s * 0.039f * h_sc, -0.060f * h_sc, 0.074f * h_sc};
-      const V3 fac_ang   = head_c + V3{s * 0.020f * h_sc, -0.016f * h_sc, 0.084f * h_sc};
+      // Facial Artery tightly hugging mandibular antegonial notch -> maxilla/buccinator -> nasomaxillary groove (Angular Artery on nasal sidewall, ZERO orbit poke or floating wire loop!)
+      const V3 fac_notch = hug_part_surface("Jaw", jaw_c, jaw_c + V3{s * 0.041f * h_sc, -0.022f * h_sc, 0.006f * h_sc}, 0.0032f);
+      const V3 fac_cheek = hug_part_surface("Jaw", jaw_c, jaw_c + V3{s * 0.040f * h_sc, 0.006f * h_sc, 0.024f * h_sc}, 0.0042f);
+      const V3 fac_mouth = hug_head_surface(head_c + V3{s * 0.032f * h_sc, -0.056f * h_sc, 0.072f * h_sc}, 0.0038f);
+      const V3 fac_ang   = hug_head_surface(head_c + V3{s * 0.015f * h_sc, -0.022f * h_sc, 0.080f * h_sc}, 0.0026f);
       emit_art({
           {lerp3(cca_bif, eca_mid, 0.48f), 0.00140f * r_sc, j_cv, j_cr, 0.5f},
           {fac_notch, 0.00125f * r_sc, j_cr, j_cr, 1.0f},
-          {fac_cheek, 0.00115f * r_sc, j_cr, j_cr, 1.0f},
-          {fac_mouth, 0.00100f * r_sc, j_cr, j_cr, 1.0f},
-          {fac_ang, 0.00072f * r_sc, j_cr, j_cr, 1.0f},
+          {fac_cheek, 0.00112f * r_sc, j_cr, j_cr, 1.0f},
+          {fac_mouth, 0.00095f * r_sc, j_cr, j_cr, 1.0f},
+          {fac_ang, 0.00068f * r_sc, j_cr, j_cr, 1.0f},
       }, 16, 6);
 
       // Maxillary Artery (courses deep behind mandibular neck into infratemporal/pterygopalatine fossa)
@@ -1081,13 +1099,13 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
           {ejv_top, 0.0017f * r_sc, j_cr, j_cv, 0.7f},
       }, 14, 6);
 
-      // 3F. Bilateral C2-Smooth S-Curved Transverse -> Sigmoid Dural Venous Sinuses (draining Torcular -> Jugular Bulb, ZERO 90-deg corner!)
+      // 3F. Bilateral C2-Smooth S-Curved Transverse -> Sigmoid Dural Venous Sinuses (draining Torcular -> Jugular Bulb, ZERO zig-zag!)
       if (do_sinus) {
-        const V3 torc = head_c + V3{0.0f, -0.010f * h_sc, -0.072f * h_sc};
-        const V3 trans_mid = head_c + V3{s * 0.032f * h_sc, -0.012f * h_sc, -0.066f * h_sc};
-        const V3 trans_lat = head_c + V3{s * 0.052f * h_sc, -0.018f * h_sc, -0.044f * h_sc};
-        const V3 sig_hi    = head_c + V3{s * 0.050f * h_sc, -0.034f * h_sc, -0.026f * h_sc};
-        const V3 sig_lo    = head_c + V3{s * 0.042f * h_sc, -0.052f * h_sc, -0.012f * h_sc};
+        const V3 torc = head_c + V3{0.0f, -0.010f * h_sc, -0.070f * h_sc};
+        const V3 trans_mid = head_c + V3{s * 0.030f * h_sc, -0.012f * h_sc, -0.064f * h_sc};
+        const V3 trans_lat = head_c + V3{s * 0.049f * h_sc, -0.018f * h_sc, -0.042f * h_sc};
+        const V3 sig_hi    = head_c + V3{s * 0.047f * h_sc, -0.034f * h_sc, -0.024f * h_sc};
+        const V3 sig_lo    = head_c + V3{s * 0.040f * h_sc, -0.052f * h_sc, -0.010f * h_sc};
         emit_vein({
             {torc, 0.0035f * r_sc, j_cr, j_cr, 1.0f},
             {trans_mid, 0.0035f * r_sc, j_cr, j_cr, 1.0f},
@@ -1095,7 +1113,7 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
             {sig_hi, 0.0038f * r_sc, j_cr, j_cr, 1.0f},
             {sig_lo, 0.0041f * r_sc, j_cr, j_cr, 1.0f},
             {ijv_bulb, 0.0045f * r_sc, j_cr, j_cr, 1.0f},
-        }, 20, 8, ClearanceMode::InsideCranialVault, false, true);
+        }, 22, 8, ClearanceMode::None, false, true);
       }
     }
 
@@ -1398,15 +1416,16 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
       // 5D. Superficial Upper Limb Veins: Dorsal Venous Arch -> C2-Smooth Cephalic (hugging fascia & deltopectoral arch -> Axillary),
       //     Basilic (medial forearm -> mid-arm Brachial), and true ~42-deg OBLIQUE Median Cubital Vein!
       if (opt.include_superficial_veins) {
-        const V3 dors_r = hm3_c + h_rad * (0.019f * h_sc) - h_palm * (0.009f * h_sc);
+        const V3 dors_r = hm3_c + h_rad * (0.018f * h_sc) - h_palm * (0.009f * h_sc);
         const V3 dors_m = hm3_c + h_dist * (0.006f * h_sc) - h_palm * (0.010f * h_sc);
-        const V3 dors_u = hm3_c - h_rad * (0.019f * h_sc) - h_palm * (0.009f * h_sc);
-        const V3 ceph_wr = p_wr + fore_rad * (0.020f * h_sc) + fore_ant * (0.004f * h_sc);
-        const V3 ceph_lo = p_el + fore_down * (0.026f * h_sc) + fore_rad * (0.023f * h_sc) + fore_ant * (0.019f * h_sc);
-        const V3 ceph_el = p_el + fore_rad * (0.024f * h_sc) + fore_ant * (0.021f * h_sc);
-        const V3 ceph_arm = lerp3(p_sh, p_el, 0.48f) - arm_med * (0.020f * h_sc) + arm_ant * (0.018f * h_sc);
-        const V3 ceph_sh  = p_sh - arm_med * (0.004f * h_sc) + arm_ant * (0.026f * h_sc) + arm_down * (0.018f * h_sc);
-        const V3 ceph_dp  = lerp3(ceph_sh, axv, 0.52f) + arm_ant * (0.014f * h_sc);
+        const V3 dors_u = hm3_c - h_rad * (0.018f * h_sc) - h_palm * (0.009f * h_sc);
+        const V3 ceph_wr = p_wr + fore_rad * (0.016f * h_sc) + fore_ant * (0.004f * h_sc);
+        const V3 ceph_lo = p_el + fore_down * (0.026f * h_sc) + fore_rad * (0.022f * h_sc) + fore_ant * (0.018f * h_sc);
+        const V3 ceph_el = p_el + fore_rad * (0.023f * h_sc) + fore_ant * (0.020f * h_sc);
+        const V3 ceph_arm = lerp3(p_sh, p_el, 0.45f) - arm_med * (0.019f * h_sc) + arm_ant * (0.017f * h_sc);
+        const V3 ceph_del = lerp3(p_sh, p_el, 0.18f) - arm_med * (0.006f * h_sc) + arm_ant * (0.025f * h_sc);
+        const V3 ceph_dp1 = lerp3(p_sh, axv, 0.45f) + arm_down * (0.018f * h_sc) + arm_ant * (0.022f * h_sc);
+        const V3 ceph_dp2 = lerp3(p_sh, axv, 0.78f) + arm_down * (0.005f * h_sc) + arm_ant * (0.012f * h_sc);
 
         emit_vein({{dors_r, 0.00125f * r_sc, j_hand, j_hand, 1.0f},
                    {ceph_wr, 0.00155f * r_sc, j_hand, j_fore, 0.5f},
@@ -1414,11 +1433,12 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
                    {ceph_lo, 0.00190f * r_sc, j_fore, j_fore, 1.0f},
                    {ceph_el, 0.00195f * r_sc, j_fore, j_arm, 0.5f},
                    {ceph_arm, 0.00205f * r_sc, j_arm, j_arm, 1.0f},
-                   {ceph_sh, 0.00215f * r_sc, j_arm, j_sh, 0.6f},
-                   {ceph_dp, 0.00225f * r_sc, j_sh, j_arm, 0.6f},
-                   {axv, 0.00235f * r_sc, j_sh, j_arm, 0.6f}}, 30, 7, ClearanceMode::OutsideBones, true, true);
+                   {ceph_del, 0.00215f * r_sc, j_arm, j_sh, 0.7f},
+                   {ceph_dp1, 0.00222f * r_sc, j_sh, j_arm, 0.6f},
+                   {ceph_dp2, 0.00230f * r_sc, j_sh, j_arm, 0.7f},
+                   {axv, 0.00235f * r_sc, j_sh, j_arm, 0.6f}}, 34, 7, ClearanceMode::OutsideBones, true, true);
 
-        const V3 bas_wr = p_wr - fore_rad * (0.019f * h_sc) - fore_ant * (0.003f * h_sc);
+        const V3 bas_wr = p_wr - fore_rad * (0.015f * h_sc) - fore_ant * (0.003f * h_sc);
         const V3 bas_el = p_el - fore_rad * (0.021f * h_sc) + fore_ant * (0.015f * h_sc);
         const V3 bas_hi = p_el - fore_down * (0.022f * h_sc) - fore_rad * (0.020f * h_sc) + fore_ant * (0.013f * h_sc);
         emit_vein({{dors_u, 0.00125f * r_sc, j_hand, j_hand, 1.0f},
@@ -1499,32 +1519,53 @@ VascularBuildResult attach_systemic_vascular_to_skeleton(
       emit_art({{pf_o, 0.0028f * r_sc, j_thg, j_thg, 1.0f},
                 {pf_m, 0.0023f * r_sc, j_thg, j_thg, 1.0f},
                 {pf_e, 0.0014f * r_sc, j_thg, j_thg, 1.0f}}, 14, 7);
-      // Lateral Circumflex Femoral descending along vastus lateralis -> anastomoses cleanly into Superior Lateral Genicular!
+      // Bone-hugging helper for condylar genicular arches (eliminates flat floating rings around knee!)
+      auto hug_knee_bone = [&](const std::string& bone_nm, const V3& q, float extra_m) -> V3 {
+        V3 sn{};
+        if (snap_to_part_vertex(skel, pm, bone_nm, q, 0.040f * h_sc, sn)) {
+          V3 out_d = sn - V3{p_kn.x, sn.y, p_kn.z};
+          out_d = (len3(out_d) > 1e-4f) ? norm3(out_d) : norm3(sn - p_kn);
+          return sn + out_d * (extra_m * h_sc);
+        }
+        return q;
+      };
+      const std::string fem_nm = std::string("Femur") + suf;
+      const std::string tib_nm = std::string("Tibia") + suf;
       const V3 pat_c = bb_pat ? bb_pat->ctr : (p_kn + V3{0.0f, 0.010f * h_sc, 0.044f * h_sc});
-      const V3 pat_sup = bb_pat ? V3{bb_pat->ctr.x, bb_pat->bmax.y + 0.010f * h_sc, bb_pat->bmax.z + 0.002f * h_sc}
-                                : (pat_c + V3{0.0f, 0.024f * h_sc, 0.004f * h_sc});
-      const V3 pat_inf = bb_pat ? V3{bb_pat->ctr.x, bb_pat->bmin.y - 0.010f * h_sc, bb_pat->bmax.z + 0.002f * h_sc}
-                                : (pat_c + V3{0.0f, -0.024f * h_sc, 0.004f * h_sc});
-      const V3 slg_lat = p_kn + V3{s * 0.036f * h_sc, 0.030f * h_sc, 0.008f * h_sc};
+      const V3 pat_sup = bb_pat ? V3{bb_pat->ctr.x, bb_pat->bmax.y + 0.005f * h_sc, bb_pat->bmax.z + 0.0025f * h_sc}
+                                : (pat_c + V3{0.0f, 0.020f * h_sc, 0.004f * h_sc});
+      const V3 pat_inf = bb_pat ? V3{bb_pat->ctr.x, bb_pat->bmin.y - 0.007f * h_sc, bb_pat->bmax.z + 0.0020f * h_sc}
+                                : (pat_c + V3{0.0f, -0.020f * h_sc, 0.004f * h_sc});
+      const V3 slg_lat = hug_knee_bone(fem_nm, p_kn + V3{s * 0.036f * h_sc, 0.022f * h_sc, 0.006f * h_sc}, 0.0024f);
+      const V3 slg_ant = hug_knee_bone(fem_nm, p_kn + V3{s * 0.022f * h_sc, 0.018f * h_sc, 0.032f * h_sc}, 0.0025f);
+      const V3 smg_med = hug_knee_bone(fem_nm, p_kn + V3{-s * 0.036f * h_sc, 0.022f * h_sc, 0.006f * h_sc}, 0.0024f);
+      const V3 smg_ant = hug_knee_bone(fem_nm, p_kn + V3{-s * 0.022f * h_sc, 0.018f * h_sc, 0.032f * h_sc}, 0.0025f);
+      const V3 ilg_lat = hug_knee_bone(tib_nm, p_kn + V3{s * 0.034f * h_sc, -0.022f * h_sc, 0.008f * h_sc}, 0.0024f);
+      const V3 img_med = hug_knee_bone(tib_nm, p_kn + V3{-s * 0.034f * h_sc, -0.022f * h_sc, 0.008f * h_sc}, 0.0024f);
+
+      // Lateral Circumflex Femoral descending along vastus lateralis -> tangential blend into anterolateral Superior Genicular!
       emit_art({{pf_o, 0.0016f * r_sc, j_thg, j_thg, 1.0f},
-                {p_hp + V3{s * 0.026f * h_sc, -0.036f * h_sc, 0.022f * h_sc}, 0.0014f * r_sc, j_thg, j_thg, 1.0f},
-                {lerp3(p_hp, p_kn, 0.56f) + V3{s * 0.022f * h_sc, 0.0f, 0.018f * h_sc}, 0.00105f * r_sc, j_thg, j_thg, 1.0f},
-                {slg_lat, 0.00080f * r_sc, j_thg, j_leg, 0.7f}}, 16, 6, ClearanceMode::OutsideBones, true, true);
+                {p_hp + V3{s * 0.025f * h_sc, -0.038f * h_sc, 0.022f * h_sc}, 0.0014f * r_sc, j_thg, j_thg, 1.0f},
+                {lerp3(p_hp, p_kn, 0.56f) + V3{s * 0.022f * h_sc, 0.0f, 0.020f * h_sc}, 0.00105f * r_sc, j_thg, j_thg, 1.0f},
+                {lerp3(p_hp, p_kn, 0.84f) + V3{s * 0.025f * h_sc, 0.0f, 0.024f * h_sc}, 0.00088f * r_sc, j_thg, j_leg, 0.8f},
+                {slg_ant, 0.00078f * r_sc, j_thg, j_leg, 0.7f}}, 18, 6, ClearanceMode::OutsideBones, true, true);
       // Medial Circumflex Femoral wrapping posteriorly around femoral neck
       emit_art({{pf_o, 0.00145f * r_sc, j_thg, j_thg, 1.0f},
                 {p_hp + V3{-s * 0.012f * h_sc, -0.022f * h_sc, -0.024f * h_sc}, 0.00110f * r_sc, j_thg, j_thg, 1.0f}}, 9, 6);
 
-      // Authentic Superior & Inferior Peripatellar Genicular Arches (arching ABOVE and BELOW patella — ZERO mid-patella band!)
-      emit_art({{pop_kn + V3{0.0f, 0.026f * h_sc, 0.0f}, 0.00105f * r_sc, j_thg, j_leg, 0.6f},
-                {slg_lat, 0.00095f * r_sc, j_thg, j_leg, 0.6f},
-                {pat_sup, 0.00085f * r_sc, j_thg, j_leg, 0.6f},
-                {p_kn + V3{-s * 0.036f * h_sc, 0.030f * h_sc, 0.008f * h_sc}, 0.00095f * r_sc, j_thg, j_leg, 0.6f},
-                {pop_kn + V3{0.0f, 0.026f * h_sc, 0.0f}, 0.00105f * r_sc, j_thg, j_leg, 0.6f}}, 18, 6, ClearanceMode::OutsideBones, true, true);
-      emit_art({{pop_kn + V3{0.0f, -0.024f * h_sc, 0.0f}, 0.00095f * r_sc, j_leg, j_thg, 0.7f},
-                {p_kn + V3{s * 0.035f * h_sc, -0.022f * h_sc, 0.008f * h_sc}, 0.00085f * r_sc, j_leg, j_thg, 0.7f},
-                {pat_inf, 0.00078f * r_sc, j_leg, j_thg, 0.7f},
-                {p_kn + V3{-s * 0.035f * h_sc, -0.022f * h_sc, 0.008f * h_sc}, 0.00085f * r_sc, j_leg, j_thg, 0.7f},
-                {pop_kn + V3{0.0f, -0.024f * h_sc, 0.0f}, 0.00095f * r_sc, j_leg, j_thg, 0.7f}}, 18, 6, ClearanceMode::OutsideBones, true, true);
+      // Organic Bone-Hugging Superior & Inferior Peripatellar Genicular Arches (oblique condylar wrap -> patellar pole!)
+      emit_art({{pop_kn + V3{0.0f, 0.032f * h_sc, 0.0f}, 0.00105f * r_sc, j_thg, j_leg, 0.6f},
+                {slg_lat, 0.00092f * r_sc, j_thg, j_leg, 0.6f},
+                {slg_ant, 0.00084f * r_sc, j_thg, j_leg, 0.6f},
+                {pat_sup, 0.00078f * r_sc, j_thg, j_leg, 0.6f},
+                {smg_ant, 0.00084f * r_sc, j_thg, j_leg, 0.6f},
+                {smg_med, 0.00092f * r_sc, j_thg, j_leg, 0.6f},
+                {pop_kn + V3{0.0f, 0.032f * h_sc, 0.0f}, 0.00105f * r_sc, j_thg, j_leg, 0.6f}}, 24, 6, ClearanceMode::OutsideBones, true, true);
+      emit_art({{pop_kn + V3{0.0f, -0.016f * h_sc, 0.0f}, 0.00092f * r_sc, j_leg, j_thg, 0.7f},
+                {ilg_lat, 0.00082f * r_sc, j_leg, j_thg, 0.7f},
+                {pat_inf, 0.00074f * r_sc, j_leg, j_thg, 0.7f},
+                {img_med, 0.00082f * r_sc, j_leg, j_thg, 0.7f},
+                {pop_kn + V3{0.0f, -0.016f * h_sc, 0.0f}, 0.00092f * r_sc, j_leg, j_thg, 0.7f}}, 20, 6, ClearanceMode::OutsideBones, true, true);
 
       // 6B. Trifurcation below Knee: Anterior Tibial (smooth oblique transit through superior interosseous gap -> Dorsalis Pedis + Arcuate),
       //     Posterior Tibial (behind medial malleolus -> Plantar Arch), & Fibular (Peroneal) Artery!
