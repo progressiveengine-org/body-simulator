@@ -431,7 +431,15 @@ void main() {
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 179.5) {
+    if (vMat > 180.5) {
+      // 181 AutonomicGanglion (~35 HU): rich warm amber-ochre / burnished honey-gold sympathetic & dorsal root ganglion capsule
+      float gang = smoothstep(0.18, 0.84, nCnsMac * 0.45 + nCnsMid * 0.40 + nCnsFin * 0.15);
+      baseCol = mix(vec3(0.68, 0.42, 0.12), vec3(0.92, 0.68, 0.24), gang);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.032 * uRelief, (nCnsFin - 0.5) * 0.028 * uRelief, 0.0));
+      rough = mix(0.28, 0.18, gang); sss = 0.62; coat = 0.64; coatRough = 0.10; f0Scalar = 0.046;
+      epimysSheen = 0.24; epimysCol = vec3(1.00, 0.88, 0.54);
+      sssTint = vec3(1.00, 0.66, 0.20);
+    } else if (vMat > 179.5) {
       // 180 ReproductivePeritonealFold (~28 HU): ultra-delicate silky translucent blush-ivory mesometrium/mesosalpinx
       float silk = smoothstep(0.16, 0.86, nCnsMac * 0.45 + nCnsMid * 0.40 + nCnsFin * 0.15);
       float capB = smoothstep(0.72, 0.94, nCnsMid * 0.60 + nCnsFin * 0.40);
@@ -2500,6 +2508,8 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"reproductive_follicle_fluid", {0.90f, 0.79f, 0.64f}, {1.00f, 0.82f, 0.46f}, 0.10f, 1.36f, fresnel_f0_from_ior(1.36f), 0.86f, 0.055f, 0.86f, 12.0f};
     case K::ReproductivePeritonealFold:
       return {"reproductive_peritoneal_fold", {0.90f, 0.80f, 0.77f}, {0.98f, 0.64f, 0.58f}, 0.31f, 1.40f, fresnel_f0_from_ior(1.40f), 0.38f, 0.16f, 0.78f, 28.0f};
+    case K::AutonomicGanglion:
+      return {"autonomic_ganglion", {0.82f, 0.56f, 0.18f}, {1.00f, 0.66f, 0.20f}, 0.22f, 1.42f, fresnel_f0_from_ior(1.42f), 0.64f, 0.10f, 0.62f, 35.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

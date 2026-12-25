@@ -27,6 +27,7 @@
 
 #include "anatomy/ligament_system.h"
 #include "anatomy/muscle_system.h"
+#include "anatomy/nervous_system.h"
 #include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
 #include "anatomy/skeleton_fracture.h"
@@ -549,21 +550,23 @@ int main(int argc, char** argv) {
                   mrep.age_sarcopenia_factor, mrep.bilateral_jaw_bite_force_n);
     }
     if (enable_nerves) {
-      const auto nrep = bs::physiology::build_peripheral_nerve_tree(sk, g);
-      sk.parts.push_back(nrep.mesh);
-      std::printf("[bs_studio_render] Attached Stage 3.5 peripheral nerve tree: %u trunks, %u verts, %u tris\n",
-                  nrep.nerve_trunks_built, nrep.total_vertices, nrep.total_triangles);
+      const auto nrep = bs::anatomy::attach_nervous_system_to_skeleton(sk, g);
+      std::printf("[bs_studio_render] Attached Phase 5B full nervous system (CN=%zu, Plexus=%zu, Auto=%zu, Ganglia=%zu): %zu tris, pushes=%zu\n",
+                  nrep.cranial_nerve_trunks, nrep.spinal_plexus_trunks, nrep.autonomic_trunks,
+                  nrep.ganglia_nodes_built, nrep.total_triangles_added, nrep.bone_clearance_pushes);
     }
     if (organs_mode != "none") {
       const bool want_heart = (organs_mode.rfind("heart", 0) == 0 ||
                                organs_mode.rfind("cardiopulmonary", 0) == 0 ||
                                organs_mode == "vascular_viscera" ||
+                               organs_mode == "nerves_viscera" ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_lungs = (organs_mode.rfind("lung", 0) == 0 ||
                                organs_mode == "airway" ||
                                organs_mode == "endocrine_neck" ||
                                organs_mode.rfind("cardiopulmonary", 0) == 0 ||
+                               organs_mode == "nerves_viscera" ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_hepato = (organs_mode.rfind("liver", 0) == 0 ||
@@ -595,12 +598,15 @@ int main(int argc, char** argv) {
                                organs_mode == "retroperitoneum" ||
                                organs_mode == "abdomen" ||
                                organs_mode == "vascular_viscera" ||
+                               organs_mode == "nerves_viscera" ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_cns = (organs_mode.rfind("cns", 0) == 0 ||
                              organs_mode == "brain" ||
                              organs_mode == "vascular_brain" ||
                              organs_mode == "vascular_viscera" ||
+                             organs_mode == "nerves_cranial" ||
+                             organs_mode == "nerves_viscera" ||
                              organs_mode == "viscera" ||
                              organs_mode == "all");
       const bool want_endo = (organs_mode.rfind("endocrine", 0) == 0 ||
@@ -616,7 +622,10 @@ int main(int argc, char** argv) {
                                organs_mode == "viscera" ||
                                organs_mode == "all");
       const bool want_vasc = (organs_mode.rfind("vascular", 0) == 0 ||
+                              organs_mode == "nerves_vascular" ||
                               organs_mode == "all");
+      const bool want_nerves = (organs_mode.rfind("nerves", 0) == 0 ||
+                                organs_mode == "all");
       float co_l_min = 5.4f;
       if (want_heart) {
         bs::anatomy::CardiacOrganOptions copt{};
@@ -650,10 +659,13 @@ int main(int argc, char** argv) {
           ropt.lung_mode = bs::anatomy::LungViewMode::AnteriorCutaway;
         } else if (organs_mode == "lungs_right_cutaway" || organs_mode == "cardiopulmonary_right_cutaway") {
           ropt.lung_mode = bs::anatomy::LungViewMode::RightCutaway;
-        } else if (organs_mode == "airway" || organs_mode == "endocrine_neck") {
+        } else if (organs_mode == "airway" || organs_mode == "endocrine_neck" || organs_mode == "nerves_viscera") {
           ropt.lung_mode = bs::anatomy::LungViewMode::AirwayOnly;
           if (organs_mode == "endocrine_neck") {
             ropt.include_diaphragm = false;
+            ropt.include_bronchial_tree = false;
+          } else if (organs_mode == "nerves_viscera") {
+            ropt.include_diaphragm = true;
             ropt.include_bronchial_tree = false;
           }
         } else if (organs_mode == "lungs_pleura") {
@@ -755,11 +767,17 @@ int main(int argc, char** argv) {
         bs::anatomy::CnsOrganOptions cnsopt{};
         cnsopt.cardiac_output_l_min = co_l_min;
         cnsopt.cardiac_phase_01 = cardiac_phase_01;
-        if (organs_mode == "brain" || organs_mode == "vascular_brain") {
+        if (organs_mode == "brain" || organs_mode == "vascular_brain" || organs_mode == "nerves_cranial") {
           cnsopt.include_spinal_cord = false;
-          if (organs_mode == "vascular_brain") {
+          if (organs_mode == "vascular_brain" || organs_mode == "nerves_cranial") {
             cnsopt.view_mode = bs::anatomy::CnsViewMode::CerebralVascularCast;
           }
+        } else if (organs_mode == "nerves_viscera") {
+          cnsopt.include_cerebrum = false;
+          cnsopt.include_deep_and_ventricles = false;
+          cnsopt.include_circle_of_willis = false;
+          cnsopt.include_cerebellum_brainstem = true;
+          cnsopt.include_spinal_cord = true;
         } else if (organs_mode == "cns_sagittal") {
           cnsopt.view_mode = bs::anatomy::CnsViewMode::MidSagittalCutaway;
           cnsopt.include_spinal_cord = false;
@@ -828,6 +846,23 @@ int main(int argc, char** argv) {
                     organs_mode.c_str(), vrep.physio.cardiac_output_l_min, vrep.physio.carotid_femoral_pwv_mps,
                     vrep.arterial_trunks_built, vrep.venous_trunks_built,
                     vrep.total_triangles_added, vrep.bone_clearance_pushes);
+      }
+      if (want_nerves) {
+        bs::anatomy::NervousBuildOptions nopt{};
+        if (organs_mode == "nerves_cranial") {
+          nopt.view_mode = bs::anatomy::NervousViewMode::CranialHeadNeck;
+        } else if (organs_mode == "nerves_plexus") {
+          nopt.view_mode = bs::anatomy::NervousViewMode::BrachialUpperLimb;
+        } else if (organs_mode == "nerves_autonomic") {
+          nopt.view_mode = bs::anatomy::NervousViewMode::AutonomicThorax;
+        } else if (organs_mode == "nerves_lumbosacral") {
+          nopt.view_mode = bs::anatomy::NervousViewMode::LumbosacralLimb;
+        }
+        const auto nrep = bs::anatomy::attach_nervous_system_to_skeleton(sk, g, nopt);
+        std::printf("[bs_studio_render] Attached Phase 5B nervous system (%s, MedNCV=%.1fm/s, HRV=%.1fms, CN=%zu, Plex=%zu, Auto=%zu, Gang=%zu): %zu tris, pushes=%zu\n",
+                    organs_mode.c_str(), nrep.physio.median_motor_ncv_mps, nrep.physio.hrv_rmssd_ms,
+                    nrep.cranial_nerve_trunks, nrep.spinal_plexus_trunks, nrep.autonomic_trunks,
+                    nrep.ganglia_nodes_built, nrep.total_triangles_added, nrep.bone_clearance_pushes);
       }
       if (organs_mode == "cns_skull_cut") {
         // Surgical right cranial vault window (x < -0.004 on Head above supraorbital margin) + right vertebral lamina window!
@@ -966,7 +1001,8 @@ int main(int argc, char** argv) {
       }
       if (heart_only) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
-          return part.name.rfind("Organ_", 0) != 0 && part.name.rfind("Vascular_", 0) != 0;
+          return part.name.rfind("Organ_", 0) != 0 && part.name.rfind("Vascular_", 0) != 0 &&
+                 part.name.rfind("Nerves_", 0) != 0;
         });
       } else if (anterior_thorax_cutaway) {
         std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {

@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "domain": "phase_5b_peripheral_cranial_autonomic_nervous_system",
+  "adult_scope_years": [18.0, 95.0],
+  "reference_baseline": {
+    "female_age_years": 23.0,
+    "female_height_m": 1.74,
+    "male_age_years": 25.0,
+    "male_height_m": 1.78
+  },
+  "primary_literature": [
+    "Standring S. Gray's Anatomy: The Anatomical Basis of Clinical Practice, 42nd ed. Elsevier, 2020 (TA2 cranial, spinal & autonomic nomenclature)",
+    "Hursh JB. Conduction velocity and diameter of nerve fibers. Am J Physiol 1939; 127:131-139 (myelinated scaling ~6 m/s per um)",
+    "Waxman SG. Determinants of conduction velocity in myelinated nerve fibers. Muscle Nerve 1980; 3:141-150 (optimal g-ratio ~0.60-0.77)",
+    "Stetson DS, Albers JW, Silverstein BA, Wolfe RA. Effects of age, sex, and anthropometric factors on nerve conduction measures. Muscle Nerve 1992; 15:1095-1104",
+    "Kimura J. Electrodiagnosis in Diseases of Nerve and Muscle: Principles and Practice, 4th ed. Oxford University Press, 2013",
+    "Sunderland S. Nerves and Nerve Injuries, 2nd ed. Churchill Livingstone, 1978 (brachial/lumbosacral fascicular cross-sectional morphometry)",
+    "Shaffer F, Ginsberg JP. An overview of heart rate variability metrics and norms. Front Public Health 2017; 5:258 (vagal RMSSD age norms)"
+  ],
+  "cranial_nerves_cn1_to_cn12": [
+    {"id": "CN_I",    "name": "Olfactory Nerve & Bulb",   "exit_foramen": "Cribriform Plate (Ethmoid)",         "brainstem_origin": "Telencephalon",          "trunk_diameter_mm": 2.4, "modality": "SVA"},
+    {"id": "CN_II",   "name": "Optic Nerve & Chiasm",     "exit_foramen": "Optic Canal (Sphenoid)",             "brainstem_origin": "Diencephalon",           "trunk_diameter_mm": 3.8, "modality": "SSA"},
+    {"id": "CN_III",  "name": "Oculomotor Nerve",         "exit_foramen": "Superior Orbital Fissure",           "brainstem_origin": "Midbrain Interpeduncular","trunk_diameter_mm": 2.1, "modality": "GSE+GVE"},
+    {"id": "CN_IV",   "name": "Trochlear Nerve",          "exit_foramen": "Superior Orbital Fissure",           "brainstem_origin": "Dorsal Midbrain",        "trunk_diameter_mm": 0.9, "modality": "GSE"},
+    {"id": "CN_V",    "name": "Trigeminal Nerve (V1/V2/V3)","exit_foramen": "SOF / Rotundum / Ovale",           "brainstem_origin": "Lateral Pons",           "trunk_diameter_mm": 4.2, "modality": "GSA+SVE"},
+    {"id": "CN_VI",   "name": "Abducens Nerve",           "exit_foramen": "Dorello Canal -> SOF",               "brainstem_origin": "Pontomedullary Medial",  "trunk_diameter_mm": 1.3, "modality": "GSE"},
+    {"id": "CN_VII",  "name": "Facial Nerve (5 Branches)","exit_foramen": "IAM -> Stylomastoid Foramen",        "brainstem_origin": "Cerebellopontine Angle", "trunk_diameter_mm": 2.2, "modality": "SVE+GVE+SVA"},
+    {"id": "CN_VIII", "name": "Vestibulocochlear Nerve",  "exit_foramen": "Internal Acoustic Meatus",           "brainstem_origin": "Cerebellopontine Angle", "trunk_diameter_mm": 2.4, "modality": "SSA"},
+    {"id": "CN_IX",   "name": "Glossopharyngeal Nerve",   "exit_foramen": "Jugular Foramen",                    "brainstem_origin": "Rostral Medulla",        "trunk_diameter_mm": 1.5, "modality": "GSA+GVA+SVE+GVE"},
+    {"id": "CN_X",    "name": "Vagus Nerve & RLN",        "exit_foramen": "Jugular Foramen -> Carotid Sheath",  "brainstem_origin": "Posterolateral Medulla", "trunk_diameter_mm": 2.8, "modality": "GVE+GVA+SVE"},
+    {"id": "CN_XI",   "name": "Spinal Accessory Nerve",   "exit_foramen": "Foramen Magnum -> Jugular Foramen",  "brainstem_origin": "C1-C5 + Caudal Medulla", "trunk_diameter_mm": 1.7, "modality": "SVE"},
+    {"id": "CN_XII",  "name": "Hypoglossal Nerve",        "exit_foramen": "Hypoglossal Canal",                  "brainstem_origin": "Preolivary Sulcus",      "trunk_diameter_mm": 1.9, "modality": "GSE"}
+  ],
+  "major_peripheral_trunks_mm": {
+    "phrenic_c3_c5":            {"roots": "C3-C5", "diameter_mm": 2.1, "normal_latency_ms": 6.8},
+    "brachial_trunks_c5_t1":    {"roots": "C5-T1", "diameter_mm": 5.4},
+    "median_nerve":             {"roots": "C5-T1", "diameter_mm": 4.2, "normal_ncv_mps_23y": 57.5, "distal_motor_latency_ms": 3.4, "f_wave_ms_174cm": 26.5},
+    "ulnar_nerve":              {"roots": "C8-T1", "diameter_mm": 3.8, "normal_ncv_mps_23y": 59.0, "distal_motor_latency_ms": 2.7},
+    "radial_nerve":             {"roots": "C5-T1", "diameter_mm": 4.4, "normal_ncv_mps_23y": 62.0},
+    "axillary_nerve":           {"roots": "C5-C6", "diameter_mm": 3.1},
+    "musculocutaneous_nerve":   {"roots": "C5-C7", "diameter_mm": 3.0},
+    "intercostal_t3_t12":       {"roots": "T3-T12","diameter_mm": 1.8, "van_triad_offset_below_artery_mm": 2.4},
+    "femoral_nerve":            {"roots": "L2-L4", "diameter_mm": 6.4, "navel_position": "lateral_to_femoral_artery"},
+    "obturator_nerve":          {"roots": "L2-L4", "diameter_mm": 3.2},
+    "sciatic_nerve":            {"roots": "L4-S3", "diameter_mm": 11.5},
+    "tibial_nerve":             {"roots": "L4-S3", "diameter_mm": 6.2, "normal_ncv_mps_23y": 48.5, "h_reflex_ms_174cm": 29.5},
+    "common_fibular_nerve":     {"roots": "L4-S2", "diameter_mm": 4.8, "normal_ncv_mps_23y": 49.5},
+    "sural_sensory_nerve":      {"roots": "S1-S2", "diameter_mm": 2.3, "normal_ncv_mps_23y": 51.0},
+    "pudendal_nerve":           {"roots": "S2-S4", "diameter_mm": 3.0}
+  },
+  "autonomic_architecture": {
+    "paravertebral_ganglia_pairs": {
+      "cervical": ["SuperiorCervical", "MiddleCervical", "StellateCervicothoracic"],
+      "thoracic_count": 12,
+      "lumbar_count": 4,
+      "sacral_count": 4,
+      "unpaired_coccygeal": "GanglionImpar"
+    },
+    "prevertebral_ganglia": ["CeliacLeft", "CeliacRight", "SuperiorMesenteric", "AorticorenalLeft", "AorticorenalRight", "InferiorMesenteric", "SuperiorHypogastric"],
+    "splanchnic_roots": {
+      "greater_splanchnic": "T5-T9",
+      "lesser_splanchnic": "T10-T11",
+      "least_splanchnic": "T12",
+      "pelvic_splanchnic_parasympathetic": "S2-S4"
+    },
+    "hrv_rmssd_ms_norms": {"age_23y": 64.0, "age_50y": 38.0, "age_85y": 21.0}
+  }
+}

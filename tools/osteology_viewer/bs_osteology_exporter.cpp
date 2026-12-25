@@ -27,6 +27,7 @@
 
 #include "anatomy/ligament_system.h"
 #include "anatomy/muscle_system.h"
+#include "anatomy/nervous_system.h"
 #include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
 #include "anatomy/skeleton_entheses.h"
@@ -641,10 +642,6 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_muscles_to_skeleton(sf, f28_mus, mus_opts);
         (void)bs::anatomy::attach_muscles_to_skeleton(sm, m28_mus, mus_opts);
         (void)bs::anatomy::attach_muscles_to_skeleton(sa, f82_mus, mus_opts);
-        // Attach Phase 3.5 live bone-anchored 3D Peripheral Nerve Tree (100% morph=1 + rigged!)
-        sf.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sf, f28_mus).mesh);
-        sm.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sm, m28_mus).mesh);
-        sa.parts.push_back(bs::physiology::build_peripheral_nerve_tree(sa, f82_mus).mesh);
         // Attach Phase 4.1 Heart & Great Vessels + Phase 4.2 5-Lobe Lungs, Airway & Diaphragm (100% morph=1 + rigged!)
         bs::anatomy::CardiacOrganOptions org_opts{};
         org_opts.cardiac_phase_01 = 0.85f;
@@ -694,6 +691,11 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_systemic_vascular_to_skeleton(sf, f28_mus, vasc_opts);
         (void)bs::anatomy::attach_systemic_vascular_to_skeleton(sm, m28_mus, vasc_opts);
         (void)bs::anatomy::attach_systemic_vascular_to_skeleton(sa, f82_mus, vasc_opts);
+        // Attach Phase 5B Full-Body Cranial (CN I-XII), Peripheral Plexus & Autonomic Nervous System (morph=1, rig=1!)
+        bs::anatomy::NervousBuildOptions nerv_opts{};
+        (void)bs::anatomy::attach_nervous_system_to_skeleton(sf, f28_mus, nerv_opts);
+        (void)bs::anatomy::attach_nervous_system_to_skeleton(sm, m28_mus, nerv_opts);
+        (void)bs::anatomy::attach_nervous_system_to_skeleton(sa, f82_mus, nerv_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

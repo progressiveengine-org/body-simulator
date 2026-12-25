@@ -154,6 +154,7 @@ enum class BoneMaterialKind : uint32_t {
   ReproductiveGlandularStroma = 178u,  // Phase 4.7 sub-mm warm pinkish-amber prostatic PZ/TZ acinar parenchyma & testicular seminiferous lobules (~+38 HU)
   ReproductiveFollicleFluid = 179u,    // Phase 4.7 sub-mm translucent opalescent ovarian antral/Graafian follicle fluid & seminal vesicle honeycomb chamber (~+12 HU)
   ReproductivePeritonealFold = 180u,   // Phase 4.7 sub-mm silky translucent blush-ivory broad ligament (mesometrium/mesosalpinx/mesovarium) (~+28 HU)
+  AutonomicGanglion = 181u,            // Phase 5B warm amber-ochre encapsulated sympathetic chain, prevertebral & dorsal root ganglion (~+35 HU)
 };
 
 struct ProceduralBoneMesh {
