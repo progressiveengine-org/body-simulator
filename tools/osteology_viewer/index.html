@@ -1239,6 +1239,7 @@
   const FS = `#version 300 es
   precision highp float;
   precision highp int;
+  precision highp sampler2D;
   in vec3 vLocalPos;
   in vec3 vRestPos;
   in vec3 vWorldPos;
@@ -2514,6 +2515,7 @@
 
   const FLOOR_FS = `#version 300 es
   precision highp float;
+  precision highp sampler2D;
   in vec3 vWorldPos;
   uniform mat4 uView;
   uniform mat4 uLightVP;
@@ -2605,6 +2607,7 @@
   // Dual-Scale Depth-Normal Screen-Space Ambient Occlusion (SSAO / Alchemy-HBAO)
   const SSAO_FS = `#version 300 es
   precision highp float;
+  precision highp sampler2D;
   in vec2 vUv;
   uniform sampler2D uDepthTex;
   uniform sampler2D uNormTex;
@@ -2677,6 +2680,7 @@
   // Separable Edge-Preserving Linear-Depth Bilateral Blur for Silk-Smooth Noise-Free SSAO
   const SSAO_BLUR_FS = `#version 300 es
   precision highp float;
+  precision highp sampler2D;
   in vec2 vUv;
   uniform sampler2D uAoTex;
   uniform vec2 uDir;
@@ -2701,6 +2705,7 @@
   // Optical Specular Bright-Pass Extraction + Separable Gaussian Bloom Blur
   const BLOOM_EXTRACT_FS = `#version 300 es
   precision highp float;
+  precision highp sampler2D;
   in vec2 vUv;
   uniform sampler2D uColorTex;
   uniform float uHdrDecode;
@@ -2714,6 +2719,7 @@
 
   const BLOOM_BLUR_FS = `#version 300 es
   precision highp float;
+  precision highp sampler2D;
   in vec2 vUv;
   uniform sampler2D uTex;
   uniform vec2 uDir;
@@ -2731,6 +2737,7 @@
   // Final Photorealistic Composite: Multi-Bounce Colored SSAO + Soft Lens Bloom + AgX Filmic Tone Map + Luma FXAA + Vignette + Dither
   const POST_FS = `#version 300 es
   precision highp float;
+  precision highp sampler2D;
   in vec2 vUv;
   uniform sampler2D uColorTex;
   uniform sampler2D uAoTex;
@@ -11306,7 +11313,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=76";
+  const LOADER_VQ = "?v=77";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;

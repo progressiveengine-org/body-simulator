@@ -6051,15 +6051,18 @@ void build_female_reproductive_mesh(
         }
 
         const float ap_offsets[kCols] = {+ra, +ra * jz_f, +ra * muc_f, 0.0f, -rp * muc_f, -rp * jz_f, -rp};
-        const float x_offsets[kCols]  = {0.0f, 0.0f, 0.00018f, cav_recess, 0.00018f, 0.0f, 0.0f};
+        const float x_offsets[kCols]  = {0.0f, 0.0f, 0.00015f, cav_recess, 0.00015f, 0.0f, 0.0f};
         const uint8_t m_wall = static_cast<uint8_t>(BoneMaterialKind::ReproductiveUterusProstate);
         const uint8_t m_muc  = static_cast<uint8_t>(BoneMaterialKind::ReproductiveMucosa);
         const bool has_muc = (muc_f > 0.025f);
-        const uint8_t mats_row[kCols] = {m_wall, m_wall, has_muc ? m_muc : m_wall, has_muc ? m_muc : m_wall,
-                                         has_muc ? m_muc : m_wall, m_wall, m_wall};
-        // Deep dark recessed cavity cleft (AO=126), bright velvety coral endometrium (AO=236), distinct dark junctional zone (AO=166)!
-        const uint8_t ao_row[kCols] = {228u, 166u, has_muc ? 236u : 206u, has_muc ? 126u : 210u,
-                                       has_muc ? 236u : 206u, 166u, 226u};
+        const uint8_t mc = has_muc ? m_muc : m_wall;
+        // Provoking vertex in each quad is column `b + 1`: set cols 2,3,4,5? No: cols 2,3,4 -> strips (1->2),(2->3),(3->4)!
+        // For clean symmetric mucosa lining BOTH sides of the dark cavity slit (col 3), assign m_muc to cols 2,3,4,5 with narrow col 4..5 edge!
+        const uint8_t mats_row[kCols] = {m_wall, m_wall, mc, mc, mc, m_wall, m_wall};
+        // Deep recessed cavity slit (AO=108), bright velvety coral endometrium (AO=242), distinct dark junctional zone (AO=148)!
+        const uint8_t ao_e = static_cast<uint8_t>(has_muc ? 242u : 206u);
+        const uint8_t ao_c = static_cast<uint8_t>(has_muc ? 108u : 210u);
+        const uint8_t ao_row[kCols] = {230u, 148u, ao_e, ao_c, ao_e, 148u, 228u};
         for (int c = 0; c < kCols; ++c) {
           cap_pts.push_back({x_c + x_offsets[c], sp.y + v_ap.y * ap_offsets[c], sp.z + v_ap.z * ap_offsets[c]});
           cap_mats.push_back(mats_row[c]);
@@ -6352,8 +6355,8 @@ void build_female_reproductive_mesh(
                              BoneMaterialKind::HepaticFalciformLigament, 214u, j_pelv, j_pelv, 1.0f);
     }
 
-    // Smoothly tapered anatomical Round Ligament curving along inner pelvic brim toward deep inguinal ring
-    {
+    // Smoothly tapered anatomical Round Ligament (omitted in surgical mid-sagittal cutaway for unobstructed profile)
+    if (!sagittal_cutaway) {
       std::vector<V3> rdl_p(26);
       std::vector<float> rdl_rx(26), rdl_ry(26);
       const V3 rdl0 = cornu + V3{-sgn * 0.003f * scale_lin, -0.002f * scale_lin, +0.003f * scale_lin};
@@ -6382,7 +6385,7 @@ void build_female_reproductive_mesh(
     }
 
     // Rectum-Flanking Peritoneal-Fold Uterosacral Ligament curving laterally around the Pouch of Douglas to S2-S3!
-    {
+    if (!sagittal_cutaway) {
       std::vector<V3> usl_p(26);
       std::vector<float> usl_rx(26), usl_ry(26);
       const V3 usl0 = cervix_post + V3{sgn * 0.0095f * scale_lin, 0.002f * scale_lin, -0.0055f * scale_lin};
@@ -6726,15 +6729,17 @@ void build_male_reproductive_mesh(
             -0.0024f * std::sin(kPi * t) * h_scale,
         };
       }
-      // Deterministic packed acinar lobules wrapped inside the seminal vesicle fibrous capsule
+      // Deterministic packed organic grape-cluster acinar lobules wrapped inside the seminal vesicle capsule
       struct SvLob { float u_c, a_c, w_u, w_a, amp; };
-      const std::array<SvLob, 12> lobs = {{
-          {0.24f, 0.4f, 0.12f, 0.85f, 0.24f}, {0.32f, 2.6f, 0.12f, 0.85f, 0.22f},
-          {0.40f, 4.9f, 0.13f, 0.88f, 0.26f}, {0.48f, 1.3f, 0.13f, 0.85f, 0.25f},
-          {0.56f, 3.6f, 0.13f, 0.90f, 0.28f}, {0.64f, 5.7f, 0.13f, 0.88f, 0.26f},
-          {0.71f, 2.0f, 0.13f, 0.85f, 0.25f}, {0.78f, 4.4f, 0.13f, 0.90f, 0.27f},
-          {0.85f, 0.8f, 0.12f, 0.92f, 0.24f}, {0.91f, 3.3f, 0.11f, 0.95f, 0.22f},
-          {0.52f, 0.0f, 0.14f, 0.78f, 0.21f}, {0.68f, 3.14f, 0.14f, 0.80f, 0.23f},
+      const std::array<SvLob, 16> lobs = {{
+          {0.20f, 0.5f, 0.13f, 0.92f, 0.28f}, {0.26f, 2.8f, 0.13f, 0.92f, 0.26f},
+          {0.33f, 5.1f, 0.14f, 0.94f, 0.30f}, {0.39f, 1.4f, 0.14f, 0.90f, 0.28f},
+          {0.46f, 3.8f, 0.14f, 0.95f, 0.32f}, {0.52f, 0.2f, 0.14f, 0.90f, 0.27f},
+          {0.58f, 5.6f, 0.14f, 0.94f, 0.30f}, {0.63f, 2.2f, 0.14f, 0.90f, 0.29f},
+          {0.69f, 4.5f, 0.14f, 0.95f, 0.31f}, {0.74f, 1.0f, 0.14f, 0.92f, 0.28f},
+          {0.80f, 3.5f, 0.14f, 0.95f, 0.30f}, {0.85f, 5.8f, 0.13f, 0.96f, 0.26f},
+          {0.90f, 2.4f, 0.13f, 1.00f, 0.25f}, {0.43f, 2.1f, 0.15f, 0.85f, 0.24f},
+          {0.61f, 3.2f, 0.15f, 0.85f, 0.25f}, {0.77f, 0.1f, 0.15f, 0.88f, 0.24f},
       }};
 
       std::vector<V3> pts;
@@ -6777,8 +6782,8 @@ void build_male_reproductive_mesh(
               lob_h += lb.amp * (q * q * (3.0f - 2.0f * q));
             }
           }
-          // Subtle serpentine capsular coil grooves wrapping around the sac
-          const float coil = 0.085f * body_s * std::sin(t * kPi * 12.0f + std::cos(ang) * 2.2f);
+          // Ultra-subtle organic capsular undulation (NO corrugated accordion stripes — rounded lobules dominate!)
+          const float coil = 0.022f * body_s * std::sin(t * kPi * 7.5f + ang * 2.0f);
           const float m_rad = 1.0f + lob_h * body_s + coil;
           const V3 p = sv_sp[static_cast<size_t>(k)] +
                        u_ap  * (std::cos(ang) * r_ap_base  * m_rad) +
@@ -6915,7 +6920,7 @@ void build_male_reproductive_mesh(
     std::vector<float> sant_r(static_cast<size_t>(n_sv));
     for (int k = 0; k < n_sv; ++k) {
       const float t = static_cast<float>(k) / static_cast<float>(n_sv - 1);
-      const float th = sagittal_cutaway ? (0.04f + 1.18f * t) : (-1.18f + 2.36f * t);
+      const float th = sagittal_cutaway ? (0.14f + 1.08f * t) : (-1.18f + 2.36f * t);
       const float phi = -0.52f + 0.48f * std::fabs(std::sin(th));
       uint8_t dummy_ao = 220u;
       const V3 sp = eval_prostate_pt(phi, (th < 0.0f) ? (2.0f * kPi + th) : th, dummy_ao);

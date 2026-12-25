@@ -86,6 +86,7 @@ void main() {
 constexpr const char* kBoneFs = R"GLSL(#version 300 es
 precision highp float;
 precision highp int;
+precision highp sampler2D;
 in vec3 vRestPos;
 in vec3 vWorldPos;
 in vec3 vNorm;
@@ -1586,6 +1587,7 @@ void main() {
 
 constexpr const char* kFloorFs = R"GLSL(#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec3 vWorldPos;
 uniform mat4 uView;
 uniform mat4 uLightVP;
@@ -1651,6 +1653,7 @@ void main() {
 
 constexpr const char* kSsaoFs = R"GLSL(#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uDepthTex;
 uniform sampler2D uNormTex;
@@ -1704,6 +1707,7 @@ void main() {
 
 constexpr const char* kSsaoBlurFs = R"GLSL(#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uAoTex;
 uniform vec2 uDir;
@@ -1725,6 +1729,7 @@ void main() {
 
 constexpr const char* kBloomExtractFs = R"GLSL(#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uColorTex;
 uniform float uHdrDecode;
@@ -1738,6 +1743,7 @@ void main() {
 
 constexpr const char* kBloomBlurFs = R"GLSL(#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uTex;
 uniform vec2 uDir;
@@ -1755,6 +1761,7 @@ void main() {
 
 constexpr const char* kPostFs = R"GLSL(#version 300 es
 precision highp float;
+precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uColorTex;
 uniform sampler2D uAoTex;

@@ -1326,8 +1326,8 @@ int main(int argc, char** argv) {
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
   const Mat4 view = mat4_look_at(cam_pos, target_pt, {0, 1, 0});
   const Mat4 proj = ortho_mode
-      ? mat4_ortho(dist * std::tan(fov_deg * 0.5f * kDeg2Rad), aspect, 0.02f, 50.0f)
-      : mat4_persp(fov_deg * kDeg2Rad, aspect, 0.02f, 50.0f);
+      ? mat4_ortho(dist * std::tan(fov_deg * 0.5f * kDeg2Rad), aspect, 0.15f, 20.0f)
+      : mat4_persp(fov_deg * kDeg2Rad, aspect, 0.25f, 20.0f);
   const Mat4 mvp = mat4_mul(proj, view);
   const Mat4 inv_proj = mat4_invert(proj);
 
