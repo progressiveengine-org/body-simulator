@@ -21,6 +21,22 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Fetch CI runtime binary atlases
+        uses: actions/checkout@v4
+        with:
+          ref: ci-atlases
+          path: .ci-atlases
+          fetch-depth: 1
+
+      - name: Unpack runtime atlases into vault_staging
+        run: |
+          mkdir -p vault_staging/openskeleton vault_staging/bodyparts3d
+          gzip -dc .ci-atlases/openskeleton/bs_osteology_ssm.bin.gz > vault_staging/openskeleton/bs_osteology_ssm.bin
+          gzip -dc .ci-atlases/openskeleton/bs_dental_atlas.bin.gz > vault_staging/openskeleton/bs_dental_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_myology_atlas.bin.gz > vault_staging/bodyparts3d/bs_myology_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_organ_atlas.bin.gz > vault_staging/bodyparts3d/bs_organ_atlas.bin
+          rm -rf .ci-atlases
+
       - name: Install build dependencies
         run: |
           sudo apt-get update -q
@@ -31,8 +47,13 @@ jobs:
           CC: gcc-14
           CXX: g++-14
         run: |
-          cmake -B build -G Ninja -DBS_EDITION=${{ matrix.edition }} -DBS_TESTS=ON
-          cmake --build build -j4
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=${{ matrix.edition }} -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
+          cmake --build build -j4 2>&1 | tee build.log
+          echo "=== Compiler warnings in bs_* ==="
+          if grep -i "warning:" build.log | grep -v "external/progressive-engine" | grep -E "src/|tests/|tools/"; then
+            echo "ERROR: Warnings detected in bs_* sources!" >&2
+            exit 1
+          fi
 
-      - name: Run unit tests
-        run: ctest --test-dir build --output-on-failure -j2
+      - name: Run all 24 unit tests
+        run: ctest --test-dir build --output-on-failure -j4

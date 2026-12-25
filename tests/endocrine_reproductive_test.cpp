@@ -171,17 +171,20 @@ int main() {
   BS_CHECK(ana_f23.uterus_anterior_to_rectum_mm >= 20.0f, "Female Uterus centroid strictly anterior to Rectum");
   BS_CHECK(ana_m25.prostate_volume_cm3 >= 10.0f && ana_m25.prostate_volume_cm3 <= 36.0f, "M25 Prostate 3D volume");
   BS_CHECK(ana_m85.prostate_volume_cm3 > ana_m25.prostate_volume_cm3 * 1.60f, "M85 3D Prostate Berry BPH enlargement");
+  BS_CHECK(ana_m25.seminal_vesicles_volume_cm3 >= 2.0f, "M25 bilateral convoluted Seminal Vesicles + Vas Deferens 3D volume");
   BS_CHECK(ana_m25.prostate_inferior_to_bladder_ok > 0.5f, "Male Prostate seated cleanly below urinary bladder neck");
   BS_CHECK(ana_m25.prostate_retropubic_clearance_mm >= 6.0f && ana_pm.prostate_retropubic_clearance_mm >= 6.0f,
            "Male Prostate retains clinical retropubic Space of Retzius clearance (>= 6 mm)");
+  BS_CHECK(res_f23.total_triangles_added > 12000u && res_m25.total_triangles_added > 8000u,
+           "High-detail v75 Female & Male pelvic reproductive meshes must satisfy clinical-atlas triangle fidelity");
 
   // Verify PelvicSagittalCutaway mode on both Female & Male
   EndocrineReproductiveOptions cut_opt{};
   cut_opt.view_mode = EndocrineViewMode::PelvicSagittalCutaway;
   const auto cut_f = attach_endocrine_reproductive_organs_to_skeleton(sk_f23, f23, cut_opt);
   const auto cut_m = attach_endocrine_reproductive_organs_to_skeleton(sk_m25, m25, cut_opt);
-  BS_CHECK(cut_f.total_triangles_added > 1000u && cut_m.total_triangles_added > 500u,
-           "PelvicSagittalCutaway must build hemisected Uterus+Endometrium and Prostate+Urethra");
+  BS_CHECK(cut_f.total_triangles_added > 5000u && cut_m.total_triangles_added > 3000u,
+           "PelvicSagittalCutaway must build high-detail hemisected Uterus+Endometrium and Prostate+Urethra");
 
   // Verify strict morph=1, rig=1 fixed topology across Female/Male/Age85 when preserve_morph_topology=true!
   EndocrineReproductiveOptions m_opt{};

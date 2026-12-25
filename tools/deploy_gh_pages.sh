@@ -43,6 +43,9 @@ REG_GZ="$(du -h "$STAGE/data/osteology_regions.bsz" | awk '{print $1}')"
 echo "[gh-pages] Staged standalone site (full=${FULL_GZ}, regions=${REG_GZ})"
 
 REMOTE_URL="$(git remote get-url origin)"
+if [[ -n "${GITHUB_TOKEN:-}" && -n "${GITHUB_REPOSITORY:-}" ]]; then
+  REMOTE_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+fi
 git -C "$STAGE" init -b gh-pages >/dev/null
 git -C "$STAGE" config user.name "$(git config user.name || echo 'Body Simulator Bot')"
 git -C "$STAGE" config user.email "$(git config user.email || echo 'noreply@progressiveengine.org')"
@@ -50,6 +53,6 @@ git -C "$STAGE" add -A
 SHORT_SHA="$(git rev-parse --short HEAD)"
 git -C "$STAGE" commit -m "Deploy Phase 2 CT osteology viewer (${SHORT_SHA})" >/dev/null
 git -C "$STAGE" remote add origin "$REMOTE_URL"
-git -C "$STAGE" push --force origin gh-pages
+git -C "$STAGE" -c http.postBuffer=524288000 -c http.version=HTTP/1.1 push --force origin gh-pages
 
 echo "[gh-pages] Pushed clean single-commit gh-pages branch from ${SHORT_SHA}."
