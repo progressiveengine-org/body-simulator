@@ -284,7 +284,12 @@ struct LymphMeshAccum {
       for (int s = 0; s < radial_segs; ++s) {
         const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(radial_segs);
         const V3 dir = norm3(nrm * std::cos(ang) + bin * std::sin(ang));
-        const V3 vp = spine[static_cast<size_t>(i)] + dir * r;
+        V3 vp = spine[static_cast<size_t>(i)] + dir * r;
+        if (enforce_clear && bh) {
+          for (int pass = 0; pass < 3; ++pass) {
+            if (!bh->push_outside_bones(vp, 0.0032f)) break;
+          }
+        }
         mesh.positions.push_back(vp.x);
         mesh.positions.push_back(vp.y);
         mesh.positions.push_back(vp.z);
@@ -407,7 +412,9 @@ struct LymphMeshAccum {
         const float lz = st * sph * thk_r * crypt;
         V3 vp = ctr + ex * lx + ey * ly + ez * lz;
         if (enforce_clear && bh) {
-          bh->push_outside_bones(vp, 0.0024f);
+          for (int pass = 0; pass < 3; ++pass) {
+            if (!bh->push_outside_bones(vp, 0.0032f)) break;
+          }
         }
         pts.push_back(vp);
       }
@@ -1011,7 +1018,7 @@ LymphaticSystemResult attach_lymphatic_system_to_skeleton(
       const float s = (si == 0) ? 1.0f : -1.0f;
       const V3 drain = (si == 0) ? va_left : rd_root;
       V3 hilum_p{s * 0.042f * h_sc, p_t5.y - 0.012f * h_sc, p_t5.z + 0.036f * h_sc};
-      const char* lung_nm = (si == 0) ? "Organ_LungL" : "Organ_LungR";
+      const char* lung_nm = (si == 0) ? "Organ_LungLeftLobes" : "Organ_LungRightLobes";
       V3 sn{};
       if (snap_to_part_vertex(skel, pm, lung_nm, hilum_p, 0.045f * h_sc, sn)) {
         hilum_p = lerp3(hilum_p, sn, 0.68f);
@@ -1674,7 +1681,7 @@ LymphaticSystemContinuityReport audit_lymphatic_system_continuity(
 
   // 3. Live Phase 4 organ hilum bridges
   if (med) {
-    if (const auto* lg = find_part("Organ_LungL")) {
+    if (const auto* lg = find_part("Organ_LungLeftLobes")) {
       rep.lung_hilum_gap_mm = min_dist_between_parts_mm(*med, *lg);
     }
   }
