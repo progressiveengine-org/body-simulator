@@ -384,17 +384,80 @@ def eval_tps_blended(tps_dict, V_raw: np.ndarray) -> np.ndarray:
     return out
 
 
+def subdivide_long_edges(V: np.ndarray, F: np.ndarray, max_edge_m: float = 0.014, max_iters: int = 5):
+    """
+    Iteratively bisects any triangle edge longer than `max_edge_m` (longest-edge 1->2/1->4 Rivara split),
+    eliminating raw BP3D 60-85mm giant flat triangles while strictly preserving 0 non-manifold edges!
+    """
+    V_cur = V.copy()
+    F_cur = F.copy()
+    for it in range(max_iters):
+        p0, p1, p2 = V_cur[F_cur[:, 0]], V_cur[F_cur[:, 1]], V_cur[F_cur[:, 2]]
+        l01 = np.linalg.norm(p1 - p0, axis=1)
+        l12 = np.linalg.norm(p2 - p1, axis=1)
+        l20 = np.linalg.norm(p0 - p2, axis=1)
+        need = (l01 > max_edge_m) | (l12 > max_edge_m) | (l20 > max_edge_m)
+        if not np.any(need):
+            break
+        # Mark every edge > max_edge_m for consistent midpoint insertion across both incident triangles
+        split_edges = {}
+        v_list = list(V_cur)
+        for ti in np.where(need)[0]:
+            a, b, c = int(F_cur[ti, 0]), int(F_cur[ti, 1]), int(F_cur[ti, 2])
+            for u, v, el in ((a, b, l01[ti]), (b, c, l12[ti]), (c, a, l20[ti])):
+                if el > max_edge_m:
+                    ek = (u, v) if u < v else (v, u)
+                    if ek not in split_edges:
+                        split_edges[ek] = len(v_list)
+                        v_list.append(0.5 * (V_cur[u] + V_cur[v]))
+        new_tris = []
+        for a, b, c in F_cur:
+            ia, ib, ic = int(a), int(b), int(c)
+            m01 = split_edges.get((ia, ib) if ia < ib else (ib, ia), -1)
+            m12 = split_edges.get((ib, ic) if ib < ic else (ic, ib), -1)
+            m20 = split_edges.get((ic, ia) if ic < ia else (ia, ic), -1)
+            cnt = (m01 >= 0) + (m12 >= 0) + (m20 >= 0)
+            if cnt == 0:
+                new_tris.append((ia, ib, ic))
+            elif cnt == 3:
+                new_tris.append((ia, m01, m20))
+                new_tris.append((m01, ib, m12))
+                new_tris.append((m20, m12, ic))
+                new_tris.append((m01, m12, m20))
+            elif cnt == 1:
+                if m01 >= 0:
+                    new_tris.append((ia, m01, ic)); new_tris.append((m01, ib, ic))
+                elif m12 >= 0:
+                    new_tris.append((ib, m12, ia)); new_tris.append((m12, ic, ia))
+                else:
+                    new_tris.append((ic, m20, ib)); new_tris.append((m20, ia, ib))
+            else:
+                # cnt == 2: rotate so unsplit edge is (v1, v2) -> splits are m01 on (v0,v1) and m20 on (v2,v0)
+                if m12 < 0:
+                    v0, v1, v2, ma, mb = ia, ib, ic, m01, m20
+                elif m20 < 0:
+                    v0, v1, v2, ma, mb = ib, ic, ia, m12, m01
+                else:
+                    v0, v1, v2, ma, mb = ic, ia, ib, m20, m12
+                new_tris.append((v0, ma, mb))
+                # Split quad (ma, v1, v2, mb) along shorter diagonal
+                if np.linalg.norm(v_list[ma] - v_list[v2]) <= np.linalg.norm(v_list[mb] - v_list[v1]):
+                    new_tris.append((ma, v1, v2)); new_tris.append((ma, v2, mb))
+                else:
+                    new_tris.append((ma, v1, mb)); new_tris.append((mb, v1, v2))
+        V_cur = np.array(v_list, dtype=np.float64)
+        F_cur = np.array(new_tris, dtype=np.int32)
+    return V_cur, F_cur
+
+
 def neutralize_donor_genitalia(V: np.ndarray, F: np.ndarray):
     """
-    Smoothly retracts the male BP3D donor's external genital bulge into a clean,
-    sex-neutral anatomical mons pubis & perineal arch (harmonically relaxed over the
-    local patch so zero hole or crease remains — dedicated FULL/CENSORED reproductive
-    organs sit cleanly beneath!).
+    Completely retracts the male BP3D donor's external genitalia (penis + full scrotal sac
+    down to z = -0.032) into a smooth sex-neutral mons pubis & perineal arch (harmonically
+    relaxed over the patch so ZERO nub, hole, or crease remains!).
     """
     x, y, z = V[:, 0], V[:, 1], V[:, 2]
-    # Exact region of external male genital protrusion in F23 warped frame
-    gen_mask = (np.abs(x) < 0.056) & (y > 0.725) & (y < 0.935) & (z > 0.012)
-    # Build adjacency
+    gen_mask = (np.abs(x) < 0.058) & (y > 0.720) & (y < 0.940) & (z > -0.032)
     nv = len(V)
     adj = [set() for _ in range(nv)]
     for a, b, c in F:
@@ -404,37 +467,35 @@ def neutralize_donor_genitalia(V: np.ndarray, F: np.ndarray):
     adj_list = [list(s) for s in adj]
 
     V_out = V.copy()
-    # First pull severely protruding genital vertices gently toward the smooth pubic/perineal plane
     for i in np.where(gen_mask)[0]:
         yi = V_out[i, 1]
         xi = V_out[i, 0]
-        # Smooth anatomical mons pubis (+Z ~ 0.088 at y=0.92 curving posteriorly under perineum to z ~ 0.020 at y=0.77)
-        t_pub = np.clip((yi - 0.775) / 0.145, 0.0, 1.0)
-        z_arch = 0.015 + 0.074 * (t_pub ** 0.72) - 0.006 * (abs(xi) / 0.055) ** 2
+        # Clean neutral pubic/perineal ceiling curving smoothly from anterior mons (y=0.92, z=0.078)
+        # under the pubic arch (y=0.835, z=0.015) back to perineal body (y=0.818, z=-0.030)
+        t_pub = np.clip((yi - 0.810) / 0.120, 0.0, 1.0)
+        z_arch = -0.015 + 0.092 * (t_pub ** 0.78) - 0.006 * (abs(xi) / 0.058) ** 2
         if V_out[i, 2] > z_arch:
             V_out[i, 2] = z_arch
-        if yi < 0.825 and abs(xi) < 0.036:
-            # Lift hanging scrotal sack up to perineal floor arch (~0.818 m)
-            V_out[i, 1] = max(yi, 0.814 + 0.012 * (abs(xi) / 0.036) ** 2)
+        # Completely lift hanging scrotal floor cleanly up to the smooth perineal arch (y >= 0.822)
+        if yi < 0.838 and abs(xi) < 0.044:
+            arch_y = 0.822 + 0.014 * (abs(xi) / 0.044) ** 2
+            V_out[i, 1] = max(yi, arch_y)
 
-    # Expand 2-ring collar & run 36 harmonic Laplacian smoothing passes strictly inside the mask
-    # so the mons pubis & inner thigh crease transition with C2 museum smoothness!
     smooth_set = set(int(i) for i in np.where(gen_mask)[0])
-    for _ in range(2):
+    for _ in range(3):
         ext = set(smooth_set)
         for u in smooth_set:
             ext.update(adj_list[u])
         smooth_set = ext
-    # Lock perimeter boundary of smooth_set so surrounding abdomen/thighs never move
     interior = [u for u in smooth_set if all(nb in smooth_set for nb in adj_list[u])]
-    for _ in range(36):
+    for _ in range(48):
         nxt = V_out.copy()
         for u in interior:
             nbs = adj_list[u]
             if not nbs:
                 continue
             avg = V_out[nbs].mean(axis=0)
-            nxt[u] = 0.35 * V_out[u] + 0.65 * avg
+            nxt[u] = 0.30 * V_out[u] + 0.70 * avg
         V_out = nxt
     return V_out
 
@@ -646,11 +707,11 @@ def simplify_qem_python(V: np.ndarray, F: np.ndarray, target_tris: int):
                 q0 = (bx, by, bz) if t0 == moving else p0_t
                 q1 = (bx, by, bz) if t1 == moving else p1_t
                 q2 = (bx, by, bz) if t2 == moving else p2_t
-                # Check edge stretch <= 16 mm
+                # Strict isotropic edge-length guard <= 14.5 mm (ZERO coarse flat slabs!)
                 e01x, e01y, e01z = q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2]
                 e02x, e02y, e02z = q2[0] - q0[0], q2[1] - q0[1], q2[2] - q0[2]
                 e12x, e12y, e12z = q2[0] - q1[0], q2[1] - q1[1], q2[2] - q1[2]
-                if max(e01x*e01x+e01y*e01y+e01z*e01z, e02x*e02x+e02y*e02y+e02z*e02z, e12x*e12x+e12y*e12y+e12z*e12z) > 0.017 * 0.017:
+                if max(e01x*e01x+e01y*e01y+e01z*e01z, e02x*e02x+e02y*e02y+e02z*e02z, e12x*e12x+e12y*e12y+e12z*e12z) > 0.0145 * 0.0145:
                     flip = True
                     break
                 o01x, o01y, o01z = p1_t[0] - p0_t[0], p1_t[1] - p0_t[1], p1_t[2] - p0_t[2]
@@ -773,13 +834,15 @@ def encode_oct_fiber_i8(v: np.ndarray) -> np.ndarray:
     return out
 
 
-def compute_anatomical_attributes(Vf: np.ndarray, F: np.ndarray, mus_pts: np.ndarray, mus_jdata: np.ndarray):
+def compute_anatomical_attributes(Vf: np.ndarray, F: np.ndarray, mus_pts: np.ndarray, mus_jdata: np.ndarray, mus_regs: np.ndarray):
     """
     Computes exact anatomical per-vertex metadata in F23 floor-grounded meters:
       - `part_region`: 0=Torso/Pelvis/NeckBase, 1=ArmL, 2=ArmR, 3=LegL, 4=LegR
+        Derived from EXACT nearest-neighbor clinical muscle region in MyologyAtlas so
+        lateral hips/trochanters & ribcage flanks are NEVER misclassified as arms!
       - `sat_region_id`: 0..11 mapping cleanly to regional MRI/ultrasound SAT depots
-      - `landmark_thin`: [0..255] subcutaneous bone thinning (clavicle, sternum, spine, iliac crest, patella, shin, olecranon)
-      - `crease_tether`: [0..255] Lockwood fibrous Zones of Adherence (umbilicus, linea alba, sternal cleft, deltopectoral, inguinal V, gluteal cleft, infragluteal fold, dimples of Venus, popliteal)
+      - `landmark_thin`: [0..255] subcutaneous bone thinning
+      - `crease_tether`: [0..255] Lockwood fibrous Zones of Adherence
       - `ja, jb, wa`: smooth 2-bone LBS joint skinning weights aligned with OpenSkeleton RigJointId (0..19)
       - `fiber_oct`: Langer's-line / deep investing fascial collagen tension direction
     """
@@ -788,12 +851,49 @@ def compute_anatomical_attributes(Vf: np.ndarray, F: np.ndarray, mus_pts: np.nda
     ax = np.abs(x)
     N = compute_vertex_normals(Vf, F)
 
-    # 1. Clean anatomical partition (`part_region`):
-    #    Torso (0) vs Arms (1/2) along the deltopectoral/axillary sulcus, vs Legs (3/4) below inguinal/infragluteal line!
-    #    Note: Both parts share exact vertex coords & unified normals across the border -> ZERO visible seam!
-    arm_line_x = 0.145 + 0.030 * smoothstep(1.18, 1.38, y)
-    is_arm_l = (x > arm_line_x) & (y > 0.78) & (y < 1.46)
-    is_arm_r = (x < -arm_line_x) & (y > 0.78) & (y < 1.46)
+    # 1. Exact nearest-muscle anatomical partition (`part_region`) with zero hip/ribcage misclassification!
+    #    Only vertices whose closest clinical muscle is an actual UpperLimb shaft muscle (J8/J10/J12 or lateral deltoid)
+    #    become Arm (1/2); lateral hips/trochanters stay cleanly in Pelvis/Leg (0/3/4)!
+    mus_ja = mus_jdata[:, 0]
+    is_arm_mus_l = (mus_regs == 2) & ((mus_ja == 8) | (mus_ja == 10) | (mus_ja == 12) | ((mus_ja == 6) & (mus_pts[:, 0] > 0.165)))
+    is_arm_mus_r = (mus_regs == 2) & ((mus_ja == 9) | (mus_ja == 11) | (mus_ja == 13) | ((mus_ja == 7) & (mus_pts[:, 0] < -0.165)))
+    # Build clean class ID per muscle point: 0=Trunk/Hip/Head, 1=ArmL, 2=ArmR
+    m_cls = np.zeros(len(mus_pts), dtype=np.uint8)
+    m_cls[is_arm_mus_l] = 1
+    m_cls[is_arm_mus_r] = 2
+
+    nn_cls = np.zeros(nv, dtype=np.uint8)
+    bs = 512
+    m_norm2 = np.sum(mus_pts * mus_pts, axis=1)[None, :]
+    for i in range(0, nv, bs):
+        q = Vf[i:i + bs]
+        d2 = np.sum(q * q, axis=1, keepdims=True) + m_norm2 - 2.0 * (q @ mus_pts.T)
+        nn = np.argmin(d2, axis=1)
+        nn_cls[i:i + bs] = m_cls[nn]
+
+    # Extra anatomical guard: an arm vertex MUST sit above wrist (y > 0.81) and lateral to the torso/axilla wall!
+    is_arm_l = (nn_cls == 1) & (x > 0.140) & (y > 0.81)
+    is_arm_r = (nn_cls == 2) & (x < -0.140) & (y > 0.81)
+
+    # 2-pass majority-vote cleanup along the deltopectoral/axillary seam so zero isolated island triangles occur
+    adj = [set() for _ in range(nv)]
+    for a, b, c in F:
+        adj[a].add(b); adj[a].add(c); adj[b].add(a); adj[b].add(c); adj[c].add(a); adj[c].add(b)
+    arm_state = np.where(is_arm_l, 1, np.where(is_arm_r, 2, 0)).astype(np.uint8)
+    for _ in range(2):
+        nxt = arm_state.copy()
+        for i in range(nv):
+            nbs = adj[i]
+            if not nbs:
+                continue
+            same = sum(1 for nb in nbs if arm_state[nb] == arm_state[i])
+            if same * 2 < len(nbs):
+                cnts = Counter(int(arm_state[nb]) for nb in nbs)
+                nxt[i] = cnts.most_common(1)[0][0]
+        arm_state = nxt
+    is_arm_l = (arm_state == 1)
+    is_arm_r = (arm_state == 2)
+
     # Inguinal V anteriorly (y ~ 0.88 laterally -> 0.80 medially) & infragluteal fold posteriorly (y ~ 0.785)
     ant_w = smoothstep(-0.02, 0.04, z)
     leg_cut_y = (0.785 * (1.0 - ant_w)) + ((0.805 + 0.065 * smoothstep(0.02, 0.14, ax)) * ant_w)
@@ -1136,7 +1236,7 @@ def main():
     print(f"[envelope_builder]    Outer shell: V={len(V0)}, T={len(F0)}, filled_holes={n_holes}, vol={signed_volume(V0, F0)*1000:.2f}L")
 
     print("[envelope_builder] 2. Fitting 6-region bone/muscle-anchored 3D TPS warps...")
-    tps_f, tps_m, tps_a, mus_pts, mus_jdata, _ = load_myology_and_tps(myo_bin, bp_obj_dir)
+    tps_f, tps_m, tps_a, mus_pts, mus_jdata, mus_regs = load_myology_and_tps(myo_bin, bp_obj_dir)
 
     print("[envelope_builder] 3. Warping whole-body manifold to F23, M25, F85...")
     Vf_full = eval_tps_blended(tps_f, V0)
@@ -1148,18 +1248,20 @@ def main():
     Vm_full = neutralize_donor_genitalia(Vm_full, F0)
     Va_full = neutralize_donor_genitalia(Va_full, F0)
 
-    # Keep bilateral medial leg surfaces cleanly separated (>= 3.5 mm from midline below perineal arch!)
+    # Keep bilateral medial leg surfaces cleanly separated (>= 4.5 mm from midline below perineal arch!)
     for V_arr in (Vf_full, Vm_full, Va_full):
         low_leg = V_arr[:, 1] < 0.775
         near_mid = low_leg & (np.abs(V_arr[:, 0]) < 0.0045)
         V_arr[near_mid, 0] = np.where(V0[near_mid, 0] >= 0.0, 0.0045, -0.0045)
-    # Keep: Neck collar (sloped smoothly: ~1.430m anterior above jugular notch, ~1.472m posterior C6/C7),
-    #       Ankles >= 0.095m, Wrists >= 0.840m on upper limbs (|x| > 0.185)
-    neck_cut = 1.448 - 0.24 * np.clip(Vf_full[:, 2], -0.10, 0.08)
+
+    print("[envelope_builder] 5. Slicing razor-smooth Mid-Neck (preserving full rounded shoulders!), Wrist & Ankle cuffs...")
+    # Pure anatomical neck-base plane strictly BELOW the donor's tilted chin/jaw (y >= 1.472) and
+    # strictly ABOVE full rounded trapezius/shoulder caps (y <= 1.448): anterior ~1.462 -> posterior ~1.476!
+    neck_cut = 1.468 - 0.10 * np.clip(Vf_full[:, 2] + 0.06, -0.08, 0.08)
     phi_neck = neck_cut - Vf_full[:, 1]
     phi_ankle = Vf_full[:, 1] - 0.095
-    # Forearm wrist cuff: apply strictly to hanging arms (|x| > 0.195 and y < 1.15)
-    is_dist_arm = (np.abs(Vf_full[:, 0]) > 0.195) & (Vf_full[:, 1] < 1.15)
+    # Forearm wrist cuff: apply strictly to hanging forearms (|x| > 0.205 and y < 1.15 so hips are NEVER touched!)
+    is_dist_arm = (np.abs(Vf_full[:, 0]) > 0.205) & (Vf_full[:, 1] < 1.15)
     phi_wrist = np.where(is_dist_arm, Vf_full[:, 1] - 0.842, 1.0)
     phi = np.minimum(phi_neck, np.minimum(phi_ankle, phi_wrist))
 
@@ -1236,8 +1338,15 @@ def main():
     Vf_hi, Vm_hi, Va_hi = V9_body[:, 0:3], V9_body[:, 3:6], V9_body[:, 6:9]
     print(f"[envelope_builder]    Cropped body manifold: V={len(Vf_hi)}, T={len(F_body)}")
 
-    print("[envelope_builder] 6. Running Garland-Heckbert QEM simplification -> ~26,000 tris...")
-    Vf_dec, F_dec = simplify_qem_python(Vf_hi, F_body, target_tris=26000)
+    print("[envelope_builder] 5B. Subdividing raw BP3D long edges (> 13.5 mm) for uniform isotropic density...")
+    # Subdivide in 9D space so M25 and F85 stay linearly exact across split midpoints!
+    V9_sub, F_sub = subdivide_long_edges(V9_body, F_body, max_edge_m=0.0135, max_iters=6)
+    Vf_hi, Vm_hi, Va_hi = V9_sub[:, 0:3], V9_sub[:, 3:6], V9_sub[:, 6:9]
+    F_body = F_sub
+    print(f"[envelope_builder]    Isotropic body manifold: V={len(Vf_hi)}, T={len(F_body)}")
+
+    print("[envelope_builder] 6. Running Garland-Heckbert QEM simplification -> ~30,000 isotropic tris...")
+    Vf_dec, F_dec = simplify_qem_python(Vf_hi, F_body, target_tris=30000)
     # Transfer M25 and F85 deltas smoothly onto decimated vertices via nearest-neighbor on dense cropped mesh!
     # (Chunked exact Euclidean NN over Vf_hi; max distance < 0.8 mm -> 100% lossless morph deltas!)
     print(f"[envelope_builder]    QEM result: V={len(Vf_dec)}, T={len(F_dec)} (transferring M25/F85 deltas...)")
@@ -1268,12 +1377,18 @@ def main():
             ec[(min(u, v), max(u, v))] += 1
     nonm = sum(1 for c in ec.values() if c > 2)
     bedg = sum(1 for c in ec.values() if c == 1)
-    print(f"[envelope_builder]    Topology verify: nonmanifold_edges={nonm}, boundary_cuff_edges={bedg}")
+    e_max = float(max(
+        np.linalg.norm(Vf_dec[F_dec[:, 1]] - Vf_dec[F_dec[:, 0]], axis=1).max(),
+        np.linalg.norm(Vf_dec[F_dec[:, 2]] - Vf_dec[F_dec[:, 1]], axis=1).max(),
+        np.linalg.norm(Vf_dec[F_dec[:, 0]] - Vf_dec[F_dec[:, 2]], axis=1).max(),
+    )) * 1000.0
+    print(f"[envelope_builder]    Topology verify: nonmanifold_edges={nonm}, boundary_cuff_edges={bedg}, max_edge={e_max:.1f}mm")
 
     print("[envelope_builder] 7. Computing anatomical regions, bony landmarks, crease tethers & 2-bone LBS...")
     part_region, sat_id, lm_u8, cr_u8, ja, jb, wa, fiber_oct = compute_anatomical_attributes(
-        Vf_dec, F_dec, mus_pts, mus_jdata
+        Vf_dec, F_dec, mus_pts, mus_jdata, mus_regs
     )
+    print("[envelope_builder]    part_region distribution:", dict(Counter(int(x) for x in part_region)))
 
     write_benv_atlas(out_bin, Vf_dec, Vm_dec, Va_dec, F_dec, part_region, sat_id, lm_u8, cr_u8, ja, jb, wa, fiber_oct)
     if qc_png:
