@@ -22,6 +22,7 @@
 #include "physiology/gi_physiology.h"
 #include "physiology/renal_physiology.h"
 #include "physiology/cns_physiology.h"
+#include "physiology/endocrine_reproductive_physiology.h"
 
 namespace bs::anatomy {
 
@@ -487,6 +488,79 @@ struct CnsAnatomyReport {
 /// Audits bilateral brain volumes, midline symmetry, brainstem-to-spinal-cord foramen magnum continuity,
 /// spinal cord conus medullaris length, and zero skull-table protrusion.
 [[nodiscard]] CnsAnatomyReport audit_cns_anatomy(
+    const ProceduralSkeleton& skel,
+    const BodyGenome& genome);
+
+// ================================================================================================
+// Phase 4 Wave 7: Endocrine & Internal Reproductive Systems (Butterfly Thyroid Gland w/ Isthmus &
+//                 Pyramidal Lobe, 4 Posterior Parathyroids, Inferior Thyroid Arteries, Age-Involuting
+//                 Bilobed Thymus; plus FULL-edition Dimorphic Internal Pelvic Reproductive Organs:
+//                 Female Anteverted Uterus/Cervix, Fallopian Tubes w/ Fimbriae & Almond Ovaries;
+//                 Male Prostate w/ Berry BPH curve, Seminal Vesicles & Pelvic Vas Deferens)
+// ================================================================================================
+
+enum class EndocrineViewMode : uint8_t {
+  Intact = 0u,                 // Full endocrine glands + (in FULL edition) internal dimorphic pelvic reproductive organs
+  EndocrineOnly = 1u,          // Isolates Thyroid, 4 Parathyroids, Inferior Thyroid Arteries & Thymus
+  ReproductiveOnly = 2u,       // Isolates internal pelvic reproductive anatomy (FULL edition; empty in CENSORED)
+  PelvicSagittalCutaway = 3u,  // Mid-sagittal hemisection of Uterus/Endometrium or Prostate/Urethra
+};
+
+struct EndocrineReproductiveOptions {
+  float menstrual_cycle_day = 14.0f;    // [1..28] pre-menopausal female HPG hormone cycle day
+  float stress_cortisol_01 = 0.15f;     // [0..1] HPA axis stress drive
+  float iodine_sufficiency_01 = 1.0f;   // [0..1] dietary iodine status (modulates thyroid volume)
+  EndocrineViewMode view_mode = EndocrineViewMode::Intact;
+  bool include_thyroid_parathyroids = true;
+  bool include_thymus = true;
+  bool include_reproductive = true;     // Honored in FULL edition; strictly disabled in CENSORED edition
+  bool preserve_morph_topology = false; // True in exporter so Female/Male/Age82 share 100% fixed morph=1, rig=1 topology
+  bool enforce_bone_clearance = true;
+  bool emit_audit_warnings = false;
+};
+
+struct EndocrineReproductiveBuildResult {
+  size_t total_structures_built = 0u;
+  size_t atlas_structures_built = 0u;
+  size_t procedural_structures_built = 0u;
+  size_t organ_mesh_parts_added = 0u;
+  size_t total_vertices_added = 0u;
+  size_t total_triangles_added = 0u;
+  size_t clearance_pushes = 0u;
+  bool used_mri_atlas = false;
+  physiology::EndocrineReproductiveState physio{};
+};
+
+struct EndocrineReproductiveAnatomyReport {
+  bool valid = false;
+  float thyroid_volume_cm3 = 0.0f;
+  float thymus_volume_cm3 = 0.0f;
+  float uterus_volume_cm3 = 0.0f;          // Female FULL edition
+  float ovaries_volume_cm3 = 0.0f;         // Female FULL edition
+  float prostate_volume_cm3 = 0.0f;        // Male FULL edition
+  float seminal_vesicles_volume_cm3 = 0.0f;// Male FULL edition
+  float thyroid_midline_err_mm = 0.0f;     // |thyroid X| (< 5 mm)
+  float thyroid_to_trachea_gap_mm = 0.0f;  // Tightly hugging trachea (< 6 mm when trachea present)
+  float uterus_between_bladder_rectum_ok = 0.0f; // 1.0 if strictly posterior to bladder & anterior to rectum
+  float prostate_inferior_to_bladder_ok = 0.0f;  // 1.0 if strictly seated below bladder neck
+};
+
+/// Attaches Phase 4 Wave 7 Endocrine & Internal Reproductive Systems onto `skel`.
+[[nodiscard]] EndocrineReproductiveBuildResult attach_endocrine_reproductive_organs_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const EndocrineReproductiveOptions& opt = {});
+
+/// Audits that zero Wave 7 endocrine/reproductive vertices penetrate cervical/thoracic spine,
+/// sternum, ribs, sacrum, coccyx, pelvis, or pubic symphysis.
+[[nodiscard]] OrganThoracicClearanceReport audit_endocrine_reproductive_clearance(
+    const ProceduralSkeleton& skel,
+    float penetration_tol_mm = 1.5f,
+    bool emit_stderr_warnings = false);
+
+/// Audits Thyroid/Thymus volumes & age involution, tracheal hugging, and (in FULL edition)
+/// dimorphic pelvic reproductive volumes, positioning, and menopausal/BPH trajectories.
+[[nodiscard]] EndocrineReproductiveAnatomyReport audit_endocrine_reproductive_anatomy(
     const ProceduralSkeleton& skel,
     const BodyGenome& genome);
 

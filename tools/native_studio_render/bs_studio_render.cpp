@@ -560,6 +560,7 @@ int main(int argc, char** argv) {
                                organs_mode == "all");
       const bool want_lungs = (organs_mode.rfind("lung", 0) == 0 ||
                                organs_mode == "airway" ||
+                               organs_mode == "endocrine_neck" ||
                                organs_mode.rfind("cardiopulmonary", 0) == 0 ||
                                organs_mode == "viscera" ||
                                organs_mode == "all");
@@ -583,6 +584,7 @@ int main(int argc, char** argv) {
                             organs_mode == "all");
       const bool want_renal = (organs_mode.rfind("renal", 0) == 0 ||
                                organs_mode == "urinary" ||
+                               organs_mode == "pelvic_organs" ||
                                organs_mode == "retroperitoneum" ||
                                organs_mode == "abdomen" ||
                                organs_mode == "viscera" ||
@@ -591,6 +593,12 @@ int main(int argc, char** argv) {
                              organs_mode == "brain" ||
                              organs_mode == "viscera" ||
                              organs_mode == "all");
+      const bool want_endo = (organs_mode.rfind("endocrine", 0) == 0 ||
+                              organs_mode == "reproductive" ||
+                              organs_mode == "pelvic_cutaway" ||
+                              organs_mode == "pelvic_organs" ||
+                              organs_mode == "viscera" ||
+                              organs_mode == "all");
       float co_l_min = 5.4f;
       if (want_heart) {
         bs::anatomy::CardiacOrganOptions copt{};
@@ -624,8 +632,12 @@ int main(int argc, char** argv) {
           ropt.lung_mode = bs::anatomy::LungViewMode::AnteriorCutaway;
         } else if (organs_mode == "lungs_right_cutaway" || organs_mode == "cardiopulmonary_right_cutaway") {
           ropt.lung_mode = bs::anatomy::LungViewMode::RightCutaway;
-        } else if (organs_mode == "airway") {
+        } else if (organs_mode == "airway" || organs_mode == "endocrine_neck") {
           ropt.lung_mode = bs::anatomy::LungViewMode::AirwayOnly;
+          if (organs_mode == "endocrine_neck") {
+            ropt.include_diaphragm = false;
+            ropt.include_bronchial_tree = false;
+          }
         } else if (organs_mode == "lungs_pleura") {
           ropt.include_parietal_pleura = true;
         }
@@ -739,6 +751,22 @@ int main(int argc, char** argv) {
                     organs_mode.c_str(), cnsrep.physio.brain_volume_cm3, cnsrep.physio.icp_mmhg,
                     cnsrep.physio.total_cbf_ml_min, cnsrep.physio.csf_total_volume_ml,
                     cnsrep.total_structures_built, cnsrep.total_triangles_added, cnsrep.clearance_pushes);
+      }
+      if (want_endo) {
+        bs::anatomy::EndocrineReproductiveOptions eopt{};
+        if (organs_mode == "endocrine_only" || organs_mode == "endocrine_neck") {
+          eopt.view_mode = bs::anatomy::EndocrineViewMode::EndocrineOnly;
+        } else if (organs_mode == "reproductive" || organs_mode == "pelvic_organs") {
+          eopt.view_mode = bs::anatomy::EndocrineViewMode::ReproductiveOnly;
+        } else if (organs_mode == "pelvic_cutaway") {
+          eopt.view_mode = bs::anatomy::EndocrineViewMode::PelvicSagittalCutaway;
+        }
+        const auto erep = bs::anatomy::attach_endocrine_reproductive_organs_to_skeleton(sk, g, eopt);
+        std::printf("[bs_studio_render] Attached Phase 4.7 endocrine/repro organs (%s, Thyr=%.1fcm3, Thym=%.1fcm3 [%.0f%% lymph], Ut=%.1f, Pr=%.1f): %zu structs, %zu tris, pushes=%zu\n",
+                    organs_mode.c_str(), erep.physio.thyroid_volume_cm3, erep.physio.thymus_volume_cm3,
+                    erep.physio.thymus_lymphoid_fraction * 100.0f,
+                    erep.physio.uterus_volume_cm3, erep.physio.prostate_volume_cm3,
+                    erep.total_structures_built, erep.total_triangles_added, erep.clearance_pushes);
       }
       if (organs_mode == "cns_skull_cut") {
         // Surgical right cranial vault window (x < -0.004 on Head above supraorbital margin) + right vertebral lamina window!

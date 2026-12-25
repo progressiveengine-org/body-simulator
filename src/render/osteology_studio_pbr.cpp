@@ -426,11 +426,54 @@ void main() {
   float bakedAo = clamp(vAo, 0.22, 1.0);
 
   if (vMat > 158.5) {
-    // Phase 4.6 CNS (159..166) & Phase 4 Internal Organ Cutaway Histology (167..169) — hoisted-noise block!
+    // Phase 4.6 CNS (159..166), Phase 4 Cutaway Histology (167..169) & Wave 7 Endocrine/Repro (170..174) — hoisted-noise block!
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 480.0);
-    if (vMat > 168.5) {
+    if (vMat > 173.5) {
+      // 174 ReproductiveMucosa (~34 HU): velvety coral-rose fallopian tube, fimbriae & endometrial mucosa
+      float fold = smoothstep(0.18, 0.84, nCnsMid * 0.62 + nCnsFin * 0.38);
+      baseCol = mix(vec3(0.64, 0.24, 0.26), vec3(0.84, 0.44, 0.44), fold);
+      rough = mix(0.24, 0.14, fold); sss = 0.72; coat = 0.72; coatRough = 0.085; f0Scalar = 0.047;
+      epimysSheen = 0.20; epimysCol = vec3(0.98, 0.76, 0.78);
+      sssTint = vec3(0.98, 0.32, 0.30);
+    } else if (vMat > 172.5) {
+      // 173 ReproductiveGonad (~35 HU): pearly almond-ivory ovarian cortex / lobulated seminal vesicle
+      float boss = smoothstep(0.20, 0.82, nCnsMac * 0.55 + nCnsMid * 0.45);
+      baseCol = mix(vec3(0.76, 0.64, 0.58), vec3(0.92, 0.84, 0.79), boss);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.04 * uRelief, (nCnsFin - 0.5) * 0.03 * uRelief, 0.0));
+      rough = mix(0.28, 0.17, boss); sss = 0.66; coat = 0.58; coatRough = 0.12; f0Scalar = 0.046;
+      epimysSheen = 0.22; epimysCol = vec3(0.98, 0.92, 0.88);
+      sssTint = vec3(0.95, 0.52, 0.44);
+    } else if (vMat > 171.5) {
+      // 172 ReproductiveUterusProstate (~40 HU): dense fibromuscular rose-terracotta myometrium / prostate stroma
+      float fib = 0.5 + 0.5 * sin(vRestPos.y * 280.0 + nCnsMac * 5.0);
+      float mott = smoothstep(0.18, 0.84, fib * 0.42 + nCnsMid * 0.58);
+      baseCol = mix(vec3(0.46, 0.19, 0.21), vec3(0.68, 0.34, 0.34), mott);
+      rough = mix(0.26, 0.16, mott); sss = 0.64; coat = 0.62; coatRough = 0.10; f0Scalar = 0.047;
+      epimysSheen = 0.18; epimysCol = vec3(0.94, 0.74, 0.75);
+      sssTint = vec3(0.96, 0.28, 0.24);
+    } else if (vMat > 170.5) {
+      // 171 EndocrineThymus (+10 -> -55 HU): pinkish-peach lymphoid thymus -> golden adipose involution w/ uAgeMorph!
+      float lob = smoothstep(0.22, 0.78, nCnsMid * 0.65 + nCnsFin * 0.35);
+      vec3 youngCol = mix(vec3(0.68, 0.45, 0.41), vec3(0.84, 0.65, 0.56), lob);
+      vec3 agedFat  = mix(vec3(0.76, 0.58, 0.24), vec3(0.91, 0.78, 0.40), lob);
+      baseCol = mix(youngCol, agedFat, clamp(ageOss * 0.92, 0.0, 0.92));
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.05 * uRelief, (nCnsFin - 0.5) * 0.04 * uRelief, 0.0));
+      rough = mix(0.30, 0.20, lob); sss = 0.68; coat = 0.50; coatRough = 0.13; f0Scalar = 0.045;
+      epimysSheen = 0.16; epimysCol = vec3(0.96, 0.86, 0.72);
+      sssTint = mix(vec3(0.96, 0.46, 0.38), vec3(0.98, 0.74, 0.26), ageOss);
+    } else if (vMat > 169.5) {
+      // 170 EndocrineThyroid (+85 HU): vascular iodine-rich reddish-plum finely lobulated thyroid parenchyma
+      float lob = smoothstep(0.18, 0.82, nCnsMid * 0.60 + nCnsFin * 0.40);
+      float cap = smoothstep(0.74, 0.92, nCnsMac * 0.55 + nCnsMid * 0.45);
+      baseCol = mix(vec3(0.42, 0.11, 0.13), vec3(0.66, 0.23, 0.24), lob);
+      baseCol = mix(baseCol, vec3(0.54, 0.10, 0.12), cap * 0.32);
+      n = normalize(n + vec3((nCnsMid - 0.5) * 0.055 * uRelief, (nCnsFin - 0.5) * 0.045 * uRelief, 0.0));
+      rough = mix(0.24, 0.14, lob); sss = 0.66; coat = 0.68; coatRough = 0.09; f0Scalar = 0.048;
+      epimysSheen = 0.20; epimysCol = vec3(0.96, 0.72, 0.74);
+      sssTint = vec3(0.98, 0.24, 0.20);
+    } else if (vMat > 168.5) {
       // 169 HeartEndocardiumWall (~46 HU): beveled thick myocardial cut rim + glistening trabeculae carneae ridges!
       float trab = 0.5 + 0.5 * sin(vRestPos.x * 480.0 + vRestPos.y * 340.0 + nCnsMac * 6.0)
                        * cos(vRestPos.y * 420.0 - vRestPos.z * 360.0 + nCnsMid * 3.5);
@@ -1855,8 +1898,14 @@ void main() {
   float wallM  = 0.0023;
 
   if (vMat > 158.5) {
-    // Phase 4.6 CNS & Phase 4 Internal Cutaway radiographic attenuation
-    if (vMat > 166.5 && vMat < 167.5) {
+    // Phase 4.6 CNS, Phase 4 Internal Cutaway & Wave 7 Endocrine/Repro radiographic attenuation
+    if (vMat > 170.5 && vMat < 171.5) {
+      muBulk = 0.065; muCort = 0.060; wallM = 0.0006;  // Thymus (+10 -> -55 HU fatty involution)
+    } else if (vMat > 169.5 && vMat < 170.5) {
+      muBulk = 0.34; muCort = 0.32; wallM = 0.0014;    // Iodine-rich Thyroid (+85 HU, subtly denser!)
+    } else if (vMat > 171.5) {
+      muBulk = 0.18; muCort = 0.16; wallM = 0.0011;    // Reproductive fibromuscular / gonads (+34..+40 HU)
+    } else if (vMat > 166.5 && vMat < 167.5) {
       muBulk = 0.018; muCort = 0.016; wallM = 0.00035; // Spongy cut Lung parenchyma (-760 HU)
     } else if (vMat > 167.5) {
       muBulk = 0.26; muCort = 0.24; wallM = 0.0014;    // Solid cut Liver (+58 HU) & Heart endocardium (+46 HU)
@@ -2360,6 +2409,16 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"liver_cut_parenchyma", {0.31f, 0.07f, 0.055f}, {0.92f, 0.18f, 0.14f}, 0.19f, 1.42f, fresnel_f0_from_ior(1.42f), 0.68f, 0.09f, 0.58f, 58.0f};
     case K::HeartEndocardiumWall:
       return {"heart_endocardium_wall", {0.46f, 0.11f, 0.11f}, {0.98f, 0.22f, 0.18f}, 0.20f, 1.42f, fresnel_f0_from_ior(1.42f), 0.66f, 0.095f, 0.68f, 46.0f};
+    case K::EndocrineThyroid:
+      return {"endocrine_thyroid", {0.54f, 0.17f, 0.18f}, {0.98f, 0.24f, 0.20f}, 0.19f, 1.42f, fresnel_f0_from_ior(1.42f), 0.68f, 0.09f, 0.66f, 85.0f};
+    case K::EndocrineThymus:
+      return {"endocrine_thymus", {0.76f, 0.56f, 0.48f}, {0.96f, 0.56f, 0.34f}, 0.25f, 1.40f, fresnel_f0_from_ior(1.40f), 0.50f, 0.13f, 0.68f, 10.0f};
+    case K::ReproductiveUterusProstate:
+      return {"reproductive_uterus_prostate", {0.57f, 0.26f, 0.27f}, {0.96f, 0.28f, 0.24f}, 0.21f, 1.42f, fresnel_f0_from_ior(1.42f), 0.62f, 0.10f, 0.64f, 40.0f};
+    case K::ReproductiveGonad:
+      return {"reproductive_gonad", {0.84f, 0.74f, 0.68f}, {0.95f, 0.52f, 0.44f}, 0.22f, 1.41f, fresnel_f0_from_ior(1.41f), 0.58f, 0.12f, 0.66f, 35.0f};
+    case K::ReproductiveMucosa:
+      return {"reproductive_mucosa", {0.74f, 0.34f, 0.35f}, {0.98f, 0.32f, 0.30f}, 0.19f, 1.42f, fresnel_f0_from_ior(1.42f), 0.72f, 0.085f, 0.72f, 34.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

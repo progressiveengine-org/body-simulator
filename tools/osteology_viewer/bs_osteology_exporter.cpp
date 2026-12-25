@@ -229,10 +229,10 @@ void decimate_triple_synchronized(
                             ? normal_bucket_6(pf.normals[i * 3u], pf.normals[i * 3u + 1u], pf.normals[i * 3u + 2u])
                             : 0;
       const uint8_t vm = has_vmat ? pf.vertex_material[i] : def_mat;
-      // Keep cortical bone (0) & smooth articular cartilage (18 or 100..200) welded in the SAME CellKey
+      // Keep cortical bone (0) & smooth articular cartilage (18 or 211..232) welded in the SAME CellKey
       // so synovial joint borders stay 100% watertight & smooth-normal continuous with ZERO sawtooth creases!
-      const bool is_cart_vm = (vm == 18u || vm >= 100u);
-      const double cw = (vm >= 100u) ? (static_cast<double>(vm - 100u) * 0.01) : (vm == 18u ? 1.0 : 0.0);
+      const bool is_cart_vm = (vm == 18u || (vm >= 211u && vm <= 232u));
+      const double cw = (vm >= 211u && vm <= 232u) ? (static_cast<double>(vm - 210u) / 22.0) : (vm == 18u ? 1.0 : 0.0);
       const uint8_t key_mat = is_cart_vm ? 0u : vm;
       const CellKey ck{
           static_cast<int32_t>(std::floor(mx * inv)),
@@ -283,8 +283,8 @@ void decimate_triple_synchronized(
       new_ao[i] = static_cast<uint8_t>(std::clamp(sao[i] * ic, 0.0, 255.0));
       if (has_vmat && new_vmat[i] == 0u) {
         const double avg_c = scart[i] * ic;
-        if (avg_c > 0.01) {
-          new_vmat[i] = static_cast<uint8_t>(std::clamp(100 + static_cast<int>(std::lround(avg_c * 100.0)), 101, 200));
+        if (avg_c > 0.02) {
+          new_vmat[i] = static_cast<uint8_t>(std::clamp(210 + static_cast<int>(std::lround(avg_c * 22.0)), 211, 232));
         }
       }
     }
@@ -675,6 +675,11 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_cns_organs_to_skeleton(sf, f28_mus, cns_opts);
         (void)bs::anatomy::attach_cns_organs_to_skeleton(sm, m28_mus, cns_opts);
         (void)bs::anatomy::attach_cns_organs_to_skeleton(sa, f82_mus, cns_opts);
+        bs::anatomy::EndocrineReproductiveOptions endo_opts{};
+        endo_opts.preserve_morph_topology = true;
+        (void)bs::anatomy::attach_endocrine_reproductive_organs_to_skeleton(sf, f28_mus, endo_opts);
+        (void)bs::anatomy::attach_endocrine_reproductive_organs_to_skeleton(sm, m28_mus, endo_opts);
+        (void)bs::anatomy::attach_endocrine_reproductive_organs_to_skeleton(sa, f82_mus, endo_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

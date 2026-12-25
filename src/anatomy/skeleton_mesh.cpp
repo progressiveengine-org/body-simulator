@@ -400,6 +400,11 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::LungCutParenchyma: return "lung_cut_parenchyma";
     case BoneMaterialKind::LiverCutParenchyma: return "liver_cut_parenchyma";
     case BoneMaterialKind::HeartEndocardiumWall: return "heart_endocardium_wall";
+    case BoneMaterialKind::EndocrineThyroid: return "endocrine_thyroid";
+    case BoneMaterialKind::EndocrineThymus: return "endocrine_thymus";
+    case BoneMaterialKind::ReproductiveUterusProstate: return "reproductive_uterus_prostate";
+    case BoneMaterialKind::ReproductiveGonad: return "reproductive_gonad";
+    case BoneMaterialKind::ReproductiveMucosa: return "reproductive_mucosa";
   }
   return "cortical_bone";
 }

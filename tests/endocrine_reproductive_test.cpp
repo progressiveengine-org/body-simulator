@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+
+#include "anatomy/organ_atlas.h"
+#include "anatomy/skeleton_ssm.h"
+#include "anatomy/visceral_organ_system.h"
+#include "core/body_params.h"
+#include "physiology/endocrine_reproductive_physiology.h"
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char* msg, int line) {
+  if (!cond) {
+    std::fprintf(stderr, "[FAIL] %s:%d: %s\n", __FILE__, line, msg);
+    ++g_failures;
+  }
+}
+
+#define BS_CHECK(cond, msg) check((cond), (msg), __LINE__)
+
+}  // namespace
+
+int main() {
+  using namespace bs;
+  using namespace bs::anatomy;
+  using namespace bs::physiology;
+
+  // 1. Clinical Adult Endocrine & Reproductive Physiology Verification (18-95y)
+  BodyGenome f23{};
+  f23.sex = BiologicalSex::Female;
+  f23.age_years = 23.0;
+  f23.height_m = 1.74;
+
+  BodyGenome f85 = f23;
+  f85.age_years = 85.0;
+
+  BodyGenome m25{};
+  m25.sex = BiologicalSex::Male;
+  m25.age_years = 25.0;
+  m25.height_m = 1.78;
+
+  BodyGenome m85 = m25;
+  m85.age_years = 85.0;
+
+  const auto pf23 = evaluate_endocrine_reproductive_physiology(f23, {14.0f, 0.15f, 1.0f, 0.25f});
+  const auto pf85 = evaluate_endocrine_reproductive_physiology(f85, {14.0f, 0.15f, 1.0f, 0.25f});
+  const auto pm25 = evaluate_endocrine_reproductive_physiology(m25, {14.0f, 0.15f, 1.0f, 0.25f});
+  const auto pm85 = evaluate_endocrine_reproductive_physiology(m85, {14.0f, 0.15f, 1.0f, 0.25f});
+
+  std::printf("[endo_test] F23: TSH=%.2f fT4=%.1f Thyr=%.1fcm3 Thym=%.1fcm3(%.0f%% lymph) E2=%.0f LH=%.1f Ut=%.1f Ov=%.1f\n",
+              pf23.tsh_miu_l, pf23.free_t4_pmol_l, pf23.thyroid_volume_cm3,
+              pf23.thymus_volume_cm3, pf23.thymus_lymphoid_fraction * 100.0f,
+              pf23.estradiol_pg_ml, pf23.lh_iu_l, pf23.uterus_volume_cm3, pf23.bilateral_ovary_volume_cm3);
+  std::printf("[endo_test] F85: PostMeno=%d FSH=%.1f E2=%.1f Thym=%.1fcm3(%.0f%% lymph) Ut=%.1f Ov=%.1f\n",
+              pf85.is_postmenopausal ? 1 : 0, pf85.fsh_iu_l, pf85.estradiol_pg_ml,
+              pf85.thymus_volume_cm3, pf85.thymus_lymphoid_fraction * 100.0f,
+              pf85.uterus_volume_cm3, pf85.bilateral_ovary_volume_cm3);
+  std::printf("[endo_test] M25->M85: T=%.0f->%.0f ng/dL, Prostate(BPH)=%.1f->%.1f cm3\n",
+              pm25.total_testosterone_ng_dl, pm85.total_testosterone_ng_dl,
+              pm25.prostate_volume_cm3, pm85.prostate_volume_cm3);
+
+  BS_CHECK(pf23.tsh_miu_l >= 0.4f && pf23.tsh_miu_l <= 4.0f, "F23 euthyroid TSH in [0.4, 4.0] mIU/L");
+  BS_CHECK(pf23.free_t4_pmol_l >= 12.0f && pf23.free_t4_pmol_l <= 22.0f, "F23 Free T4 in [12, 22] pmol/L");
+  BS_CHECK(pf23.ionized_ca_mmol_l >= 1.15f && pf23.ionized_ca_mmol_l <= 1.30f, "Ionized Ca2+ tightly regulated");
+  BS_CHECK(pm25.thyroid_volume_cm3 > pf23.thyroid_volume_cm3, "Adult male thyroid volume > female");
+  BS_CHECK(pf85.thymus_volume_cm3 < pf23.thymus_volume_cm3 * 0.65f, "Steinmann thymic involution shrinks volume by age 85");
+  BS_CHECK(pf85.thymus_lymphoid_fraction < 0.12f && pf23.thymus_lymphoid_fraction > 0.45f,
+           "Thymus undergoes progressive lymphoid-to-adipose involution");
+  BS_CHECK(!pf23.is_postmenopausal && pf85.is_postmenopausal, "Menopausal transition across 51y");
+  BS_CHECK(pf85.fsh_iu_l > 40.0f && pf85.estradiol_pg_ml < 25.0f, "Post-menopausal hypergonadotropic hypoestrogenism");
+  BS_CHECK(pf85.uterus_volume_cm3 < pf23.uterus_volume_cm3 * 0.65f, "Post-menopausal uterine involution");
+  BS_CHECK(pm85.prostate_volume_cm3 > pm25.prostate_volume_cm3 * 1.75f, "Berry BPH prostate growth 25y -> 85y");
+  BS_CHECK(pm85.total_testosterone_ng_dl < pm25.total_testosterone_ng_dl, "Male testosterone declines with adult aging");
+
+  // 2. Load OpenSkeleton SSM & OrganAtlas
+  std::string ssm_path = "vault_staging/openskeleton/bs_osteology_ssm.bin";
+  if (!std::filesystem::exists(ssm_path)) ssm_path = "../vault_staging/openskeleton/bs_osteology_ssm.bin";
+  OsteologySsmModel ssm;
+  BS_CHECK(ssm.load(ssm_path), "OpenSkeleton SSM must load");
+  OrganAtlas::register_search_dir_from_file(ssm_path);
+
+  auto sk_f23 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, f23, derive_dimorphism_profile(f23), true, 0.0f);
+  auto sk_f85 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, f85, derive_dimorphism_profile(f85), true, 0.0f);
+  auto sk_m25 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, m25, derive_dimorphism_profile(m25), true, 0.0f);
+  auto sk_m85 = ssm.evaluate_region(BoneIsolationTarget::FullSkeleton206, m85, derive_dimorphism_profile(m85), true, 0.0f);
+
+  // Attach Airway + Bladder + Rectum on F23/M25 to test exact live anatomical seating!
+  RespiratoryOrganOptions ropt{};
+  ropt.lung_mode = LungViewMode::AirwayOnly;
+  ropt.include_diaphragm = false;
+  ropt.include_bronchial_tree = false;
+  (void)attach_respiratory_organs_to_skeleton(sk_f23, f23, ropt);
+  RenalOrganOptions rnopt{};
+  rnopt.view_mode = RenalViewMode::UrinaryTractOnly;
+  (void)attach_renal_organs_to_skeleton(sk_f23, f23, rnopt);
+  (void)attach_renal_organs_to_skeleton(sk_m25, m25, rnopt);
+
+  EndocrineReproductiveOptions eopt{};
+  const auto res_f23 = attach_endocrine_reproductive_organs_to_skeleton(sk_f23, f23, eopt);
+  const auto res_f85 = attach_endocrine_reproductive_organs_to_skeleton(sk_f85, f85, eopt);
+  const auto res_m25 = attach_endocrine_reproductive_organs_to_skeleton(sk_m25, m25, eopt);
+  const auto res_m85 = attach_endocrine_reproductive_organs_to_skeleton(sk_m85, m85, eopt);
+  (void)res_f85; (void)res_m25; (void)res_m85;
+
+  const auto ana_f23 = audit_endocrine_reproductive_anatomy(sk_f23, f23);
+  const auto ana_f85 = audit_endocrine_reproductive_anatomy(sk_f85, f85);
+  const auto ana_m25 = audit_endocrine_reproductive_anatomy(sk_m25, m25);
+  const auto ana_m85 = audit_endocrine_reproductive_anatomy(sk_m85, m85);
+  (void)ana_m85;
+  const auto clr_f23 = audit_endocrine_reproductive_clearance(sk_f23, 1.5f, true);
+  const auto clr_m25 = audit_endocrine_reproductive_clearance(sk_m25, 1.5f, true);
+
+  std::printf("[endo_test] F23 3D: Thyr=%.1fcm3 (midErr=%.2fmm, trachGap=%.2fmm) Thym=%.1f->%.1fcm3 | BonePen=%zu/%zu\n",
+              ana_f23.thyroid_volume_cm3, ana_f23.thyroid_midline_err_mm, ana_f23.thyroid_to_trachea_gap_mm,
+              ana_f23.thymus_volume_cm3, ana_f85.thymus_volume_cm3,
+              clr_f23.penetrating_verts, clr_f23.total_organ_verts);
+
+  BS_CHECK(res_f23.used_mri_atlas, "Wave 7 must load BP3D MRI Thymus/Artery/Prostate/SV from OrganAtlas");
+  BS_CHECK(ana_f23.valid, "F23 endocrine anatomy must be valid");
+  BS_CHECK(ana_f23.thyroid_volume_cm3 >= 8.0f && ana_f23.thyroid_volume_cm3 <= 30.0f, "F23 Thyroid 3D volume physiological");
+  BS_CHECK(ana_f23.thyroid_midline_err_mm < 5.0f, "Thyroid centered cleanly on cervical midline");
+  BS_CHECK(ana_f23.thyroid_to_trachea_gap_mm < 6.0f, "Thyroid tightly hugs live trachea");
+  BS_CHECK(ana_f85.thymus_volume_cm3 < ana_f23.thymus_volume_cm3 * 0.72f, "3D Thymus shrinks cleanly from 23y to 85y");
+  BS_CHECK(clr_f23.penetrating_verts == 0u, "Zero F23 Wave 7 bone penetrations");
+  BS_CHECK(clr_m25.penetrating_verts == 0u, "Zero M25 Wave 7 bone penetrations");
+
+#if BS_EDITION_FULL
+  std::printf("[endo_test] FULL Edition Repro 3D: F23 Ut=%.1f->%.1fcm3, Ov=%.1f->%.1fcm3 | M25 Pr=%.1f->%.1fcm3, SV=%.1fcm3\n",
+              ana_f23.uterus_volume_cm3, ana_f85.uterus_volume_cm3,
+              ana_f23.ovaries_volume_cm3, ana_f85.ovaries_volume_cm3,
+              ana_m25.prostate_volume_cm3, ana_m85.prostate_volume_cm3, ana_m25.seminal_vesicles_volume_cm3);
+  BS_CHECK(ana_f23.uterus_volume_cm3 >= 35.0f && ana_f23.uterus_volume_cm3 <= 125.0f, "F23 Uterus 3D volume physiological");
+  BS_CHECK(ana_f85.uterus_volume_cm3 < ana_f23.uterus_volume_cm3 * 0.70f, "F85 3D Uterus menopausal involution");
+  BS_CHECK(ana_f23.ovaries_volume_cm3 >= 4.0f && ana_f23.ovaries_volume_cm3 <= 26.0f, "F23 bilateral ovaries 3D volume");
+  BS_CHECK(ana_m25.prostate_volume_cm3 >= 10.0f && ana_m25.prostate_volume_cm3 <= 36.0f, "M25 Prostate 3D volume");
+  BS_CHECK(ana_m85.prostate_volume_cm3 > ana_m25.prostate_volume_cm3 * 1.60f, "M85 3D Prostate Berry BPH enlargement");
+  BS_CHECK(ana_m25.prostate_inferior_to_bladder_ok > 0.5f, "Male Prostate seated cleanly below urinary bladder neck");
+
+  // Verify PelvicSagittalCutaway mode on both Female & Male
+  EndocrineReproductiveOptions cut_opt{};
+  cut_opt.view_mode = EndocrineViewMode::PelvicSagittalCutaway;
+  const auto cut_f = attach_endocrine_reproductive_organs_to_skeleton(sk_f23, f23, cut_opt);
+  const auto cut_m = attach_endocrine_reproductive_organs_to_skeleton(sk_m25, m25, cut_opt);
+  BS_CHECK(cut_f.total_triangles_added > 1000u && cut_m.total_triangles_added > 500u,
+           "PelvicSagittalCutaway must build hemisected Uterus+Endometrium and Prostate+Urethra");
+
+  // Verify strict morph=1, rig=1 fixed topology across Female/Male/Age85 when preserve_morph_topology=true!
+  EndocrineReproductiveOptions m_opt{};
+  m_opt.preserve_morph_topology = true;
+  const auto mf = attach_endocrine_reproductive_organs_to_skeleton(sk_f23, f23, m_opt);
+  const auto mm = attach_endocrine_reproductive_organs_to_skeleton(sk_m25, m25, m_opt);
+  const auto ma = attach_endocrine_reproductive_organs_to_skeleton(sk_f85, f85, m_opt);
+  BS_CHECK(mf.total_vertices_added == mm.total_vertices_added && mf.total_vertices_added == ma.total_vertices_added &&
+           mf.total_triangles_added == mm.total_triangles_added && mf.total_triangles_added == ma.total_triangles_added,
+           "preserve_morph_topology=true must enforce exact morph=1, rig=1 topology across F23/M25/F85");
+#else
+  BS_CHECK(res_f23.organ_mesh_parts_added == 1u && res_m25.organ_mesh_parts_added == 1u,
+           "CENSORED edition must emit strictly medical-neutral Organ_EndocrineGlands only");
+  BS_CHECK(ana_f23.uterus_volume_cm3 == 0.0f && ana_m25.prostate_volume_cm3 == 0.0f,
+           "CENSORED edition must omit reproductive meshes");
+#endif
+
+  if (g_failures == 0) {
+    std::printf("[PASS] bs_endocrine_reproductive_test (Phase 4 Wave 7 Thyroid/Parathyroids/Thymus + Edition-Aware Repro + morph=1)\n");
+  }
+  return g_failures ? 1 : 0;
+}

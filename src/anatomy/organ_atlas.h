@@ -146,6 +146,21 @@ enum class CnsStructureRole : uint8_t {
   SpinalCord = 18u,
 };
 
+enum class EndocrineReproductiveRole : uint8_t {
+  GenericEndocrine = 0u,
+  ThymusLeft = 1u,
+  ThymusRight = 2u,
+  InferiorThyroidArteries = 3u,
+  ThyroidGland = 4u,
+  ParathyroidGlands = 5u,
+  FemaleUterus = 6u,
+  FemaleFallopianTubes = 7u,
+  FemaleOvaries = 8u,
+  MaleProstate = 9u,
+  MaleSeminalVesicles = 10u,
+  MaleVasDeferens = 11u,
+};
+
 struct OrganAtlasStructure {
   std::string fj_id;
   std::string fma_id;

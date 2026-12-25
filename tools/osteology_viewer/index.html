@@ -226,6 +226,7 @@
         <button id="btn-gi" class="active">GI Tract</button>
         <button id="btn-renal" class="active">Renal</button>
         <button id="btn-cns" class="active">CNS</button>
+        <button id="btn-endocrine" class="active">Endocrine</button>
       </div>
       <div class="seg" id="cam-mode-toggle">
         <button data-cmode="orbit" class="active">Orbit</button>
@@ -591,6 +592,7 @@
     showGI: true,
     showRenal: true,
     showCns: true,
+    showEndocrine: true,
     // Phase 3.5 Physiology, Neuro-Sensory & Thermoregulation Lab state
     physAmbC: 22.0,
     physMets: 1.2,
@@ -1009,8 +1011,11 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 159 && mId <= 169) {
-      if (mId == 167) { matDensity = 0.018; xrayTint = vec3(0.76, 0.84, 0.92); }
+    if (mId >= 159 && mId <= 174) {
+      if (mId == 171) { matDensity = 0.065; xrayTint = vec3(0.84, 0.88, 0.94); }
+      else if (mId == 170) { matDensity = 0.34; xrayTint = vec3(0.90, 0.94, 0.99); }
+      else if (mId >= 172) { matDensity = 0.18; xrayTint = vec3(0.86, 0.90, 0.96); }
+      else if (mId == 167) { matDensity = 0.018; xrayTint = vec3(0.76, 0.84, 0.92); }
       else if (mId >= 168) { matDensity = 0.26; xrayTint = vec3(0.86, 0.90, 0.96); }
       else if (mId == 164) { matDensity = 0.036; xrayTint = vec3(0.76, 0.88, 0.96); }
       else { matDensity = 0.16; xrayTint = vec3(0.85, 0.90, 0.96); }
@@ -1466,8 +1471,25 @@
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
-      if (mId >= 159 && mId <= 169) {
-        if (mId == 159) {
+      if (mId >= 159 && mId <= 174) {
+        if (mId == 170) {
+          // Thyroid cut interior: translucent amber-rose colloid-filled follicular lobules!
+          float foll = smoothstep(0.20, 0.80, voronoiEdge3(lp * 280.0 + vec3(nMacro * 1.4)));
+          baseCol = mix(vec3(0.42, 0.11, 0.13), vec3(0.78, 0.36, 0.28), foll);
+          rough = 0.18; coat = 0.66; sss = 0.68;
+        } else if (mId == 171) {
+          // Thymus cut interior: pinkish-gold lobules shifting to adipose trabeculae with age!
+          float lob = smoothstep(0.22, 0.78, voronoiEdge3(lp * 210.0 + vec3(nMacro * 1.2)));
+          baseCol = mix(mix(vec3(0.66, 0.44, 0.40), vec3(0.86, 0.68, 0.56), lob),
+                        mix(vec3(0.76, 0.58, 0.22), vec3(0.92, 0.80, 0.42), lob), clamp(ageOss * 0.9, 0.0, 0.9));
+          rough = 0.24; coat = 0.50; sss = 0.66;
+        } else if (mId >= 172) {
+          // Uterus / Prostate / Gonad cut interior: smooth myometrial/stromal bundles & mucosal lining!
+          float fib = smoothstep(0.18, 0.82, nMid * 0.58 + nFine * 0.42);
+          baseCol = (mId == 173) ? mix(vec3(0.74, 0.60, 0.54), vec3(0.92, 0.84, 0.78), fib)
+                                 : mix(vec3(0.46, 0.16, 0.19), vec3(0.76, 0.36, 0.36), fib);
+          rough = 0.20; coat = 0.64; sss = 0.68;
+        } else if (mId == 159) {
           // Brain cut interior: grey-matter cortical ribbon framing pearly-ivory centrum semiovale white matter!
           float wmCore = smoothstep(0.30, 0.72, nMacro * 0.55 + nMid * 0.45);
           baseCol = mix(vec3(0.74, 0.54, 0.50), vec3(0.93, 0.89, 0.84), wmCore);
@@ -1802,9 +1824,38 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 169) {
-      // Phase 4.6 CNS (159..166) & Phase 4 Internal Organ Cutaway Histology (167..169)!
-      if (mId == 169) {
+    } else if (mId >= 159 && mId <= 174) {
+      // Phase 4.6 CNS (159..166), Cutaway Histology (167..169) & Wave 7 Endocrine/Repro (170..174)!
+      if (mId == 174) {
+        float fold = smoothstep(0.18, 0.84, nMid * 0.62 + nFine * 0.38);
+        baseCol = mix(vec3(0.64, 0.24, 0.26), vec3(0.84, 0.44, 0.44), fold);
+        rough = mix(0.24, 0.14, fold); sss = 0.72; coat = 0.72; coatRough = 0.085; f0Scalar = 0.047;
+        sheen = 0.20; sheenTint = vec3(0.98, 0.76, 0.78); sssTint = vec3(0.98, 0.32, 0.30);
+      } else if (mId == 173) {
+        float boss = smoothstep(0.20, 0.82, nMacro * 0.55 + nMid * 0.45);
+        baseCol = mix(vec3(0.76, 0.64, 0.58), vec3(0.92, 0.84, 0.79), boss);
+        rough = mix(0.28, 0.17, boss); sss = 0.66; coat = 0.58; coatRough = 0.12; f0Scalar = 0.046;
+        sheen = 0.22; sheenTint = vec3(0.98, 0.92, 0.88); sssTint = vec3(0.95, 0.52, 0.44);
+      } else if (mId == 172) {
+        float fib = 0.5 + 0.5 * sin(lp.y * 280.0 + nMacro * 5.0);
+        float mott = smoothstep(0.18, 0.84, fib * 0.42 + nMid * 0.58);
+        baseCol = mix(vec3(0.46, 0.19, 0.21), vec3(0.68, 0.34, 0.34), mott);
+        rough = mix(0.26, 0.16, mott); sss = 0.64; coat = 0.62; coatRough = 0.10; f0Scalar = 0.047;
+        sheen = 0.18; sheenTint = vec3(0.94, 0.74, 0.75); sssTint = vec3(0.96, 0.28, 0.24);
+      } else if (mId == 171) {
+        float lob = smoothstep(0.22, 0.78, nMid * 0.65 + nFine * 0.35);
+        vec3 youngCol = mix(vec3(0.68, 0.45, 0.41), vec3(0.84, 0.65, 0.56), lob);
+        vec3 agedFat  = mix(vec3(0.76, 0.58, 0.24), vec3(0.91, 0.78, 0.40), lob);
+        baseCol = mix(youngCol, agedFat, clamp(ageOss * 0.92, 0.0, 0.92));
+        rough = mix(0.30, 0.20, lob); sss = 0.68; coat = 0.50; coatRough = 0.13; f0Scalar = 0.045;
+        sheen = 0.16; sheenTint = vec3(0.96, 0.86, 0.72);
+        sssTint = mix(vec3(0.96, 0.46, 0.38), vec3(0.98, 0.74, 0.26), ageOss);
+      } else if (mId == 170) {
+        float lob = smoothstep(0.18, 0.82, nMid * 0.60 + nFine * 0.40);
+        baseCol = mix(vec3(0.42, 0.11, 0.13), vec3(0.66, 0.23, 0.24), lob);
+        rough = mix(0.24, 0.14, lob); sss = 0.66; coat = 0.68; coatRough = 0.09; f0Scalar = 0.048;
+        sheen = 0.20; sheenTint = vec3(0.96, 0.72, 0.74); sssTint = vec3(0.98, 0.24, 0.20);
+      } else if (mId == 169) {
         float trab = 0.5 + 0.5 * sin(lp.x * 480.0 + lp.y * 340.0 + nMacro * 6.0) * cos(lp.y * 420.0 - lp.z * 360.0 + nMid * 3.5);
         float mott = smoothstep(0.14, 0.86, trab * 0.58 + nMid * 0.42);
         baseCol = mix(vec3(0.30, 0.048, 0.055), vec3(0.62, 0.175, 0.170), mott);
@@ -5266,8 +5317,9 @@
       const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
       const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
       const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
-      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart)) continue;
+      const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
+      const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -10477,7 +10529,7 @@
       // Patellar tracking, 38-bone articulated DriveSim finger wrapping, cockpit props & pathology overlays!
       const fCache = getActiveFractureCache(m);
       const sCache = getActiveSurgeryCache(m);
-      const emitMeshTriangles = (tumorOvs, rigData, jointMatLoc, useRigLoc, hideMusclesOverride) => {
+      const emitMeshTriangles = (tumorOvs, rigData, jointMatLoc, useRigLoc, hideMusclesOverride, sexMorphVal = state.sexMorph) => {
         gl.bindVertexArray(m.vao);
         const needPatSplit = Boolean(m.rigged && rigData && rigData.patActive && jointMatLoc && m.parts && m.parts.length > 1);
         const needFingerSplit = Boolean(m.rigged && rigData && rigData.fingerMats && rigData.fingerMats.size > 0 && jointMatLoc && m.parts && m.parts.length > 1);
@@ -10492,7 +10544,9 @@
         const hasGiHide = !state.showGI;
         const hasRenalHide = !state.showRenal;
         const hasCnsHide = !state.showCns;
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        const hasEndoHide = !state.showEndocrine;
+        const hasReproSexSplit = Boolean(m.parts && m.parts.some(p => p.name === "Organ_ReproductiveFemale" || p.name === "Organ_ReproductiveMale"));
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -10510,7 +10564,9 @@
             const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
             const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
             const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
-            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart;
+            const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
+            const isWrongSexRepro = (pt.name === "Organ_ReproductiveMale" && sexMorphVal < 0.5) || (pt.name === "Organ_ReproductiveFemale" && sexMorphVal >= 0.5);
+            const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart;
             if (state.hiddenParts.has(pt.name) ||
                 (hasLigHide && pt.name.startsWith("Ligaments_")) ||
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
@@ -10521,6 +10577,8 @@
                 (hasGiHide && isGiPart) ||
                 (hasRenalHide && isRenalPart) ||
                 (hasCnsHide && isCnsPart) ||
+                (hasEndoHide && isEndoPart) ||
+                isWrongSexRepro ||
                 (hasFracSkip && fCache.replacedParts.has(pt.name)) ||
                 (hasSurgSkip && sCache.replacedParts.has(pt.name))) {
               flushRun();
@@ -10647,7 +10705,7 @@
           gl.uniform1f(sLoc.uSpineZ, inst.rigData.spineZ);
           gl.uniform1f(sLoc.uSexMorph, inst.sxMorph);
           gl.uniform3f(sLoc.uLesionCenter, inst.lesionRest[0], inst.lesionRest[1], inst.lesionRest[2]);
-          emitMeshTriangles(inst.tumorOvs, inst.rigData, sLoc.uJointMats, sLoc.uUseRig, inst.hideMuscles);
+          emitMeshTriangles(inst.tumorOvs, inst.rigData, sLoc.uJointMats, sLoc.uUseRig, inst.hideMuscles, inst.sxMorph);
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.colorMask(true, true, true, true);
@@ -10782,7 +10840,7 @@
           const hcz = m.headCtrF[2]*(1-sxm) + m.headCtrM[2]*sxm;
           gl.uniform3f(actLoc.uHeadCenter, hcx, hcy, hcz);
         }
-        emitMeshTriangles(inst.tumorOvs, inst.rigData, actLoc.uJointMats, actLoc.uUseRig, inst.hideMuscles);
+        emitMeshTriangles(inst.tumorOvs, inst.rigData, actLoc.uJointMats, actLoc.uUseRig, inst.hideMuscles, inst.sxMorph);
       }
 
       // ---- PASS 3 & 4: 2-Pass DICOM GSDF X-Ray Post-Pass OR Dual-Scale SSAO + Bloom + AgX + FXAA ----
@@ -11050,6 +11108,10 @@
     state.showCns = !state.showCns;
     e.currentTarget.classList.toggle("active", state.showCns);
   });
+  document.getElementById("btn-endocrine").addEventListener("click", e => {
+    state.showEndocrine = !state.showEndocrine;
+    e.currentTarget.classList.toggle("active", state.showEndocrine);
+  });
   document.getElementById("cam-mode-toggle").addEventListener("click", e => {
     const b = e.target.closest("button"); if (b) setCamMode(b.dataset.cmode);
   });
@@ -11129,7 +11191,7 @@
 
   async function init() {
     try {
-      const vq = "?v=71";
+      const vq = "?v=72";
       // Zero-404 path resolution for both local dev (`tools/osteology_viewer/index.html`) and GitHub Pages root (`/`)!
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools

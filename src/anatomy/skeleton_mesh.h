@@ -143,6 +143,11 @@ enum class BoneMaterialKind : uint32_t {
   LungCutParenchyma = 167u,      // Phase 4.x spongy honeycombed alveolar cutaway lung parenchyma & septal veins (~-760 HU)
   LiverCutParenchyma = 168u,     // Phase 4.x deep mahogany classic hexagonal lobular hepatic cut parenchyma (~+58 HU)
   HeartEndocardiumWall = 169u,   // Phase 4.x thick beveled myocardial cut rim, trabeculae carneae & pectinate muscles (~+46 HU)
+  EndocrineThyroid = 170u,       // Phase 4.7 iodine-rich vascular reddish-plum lobulated thyroid gland (~+85 HU)
+  EndocrineThymus = 171u,        // Phase 4.7 warm pinkish-peach -> golden fatty-involuted bilobed thymus (~+10..-55 HU)
+  ReproductiveUterusProstate = 172u, // Phase 4.7 fibromuscular rose-terracotta myometrium / chestnut prostate stroma (~+40 HU)
+  ReproductiveGonad = 173u,      // Phase 4.7 pearly almond-ivory ovary / lobulated seminal vesicle & vas deferens (~+35 HU)
+  ReproductiveMucosa = 174u,     // Phase 4.7 soft coral-rose fallopian tube, fimbriae & endometrial mucosa (~+34 HU)
 };
 
 struct ProceduralBoneMesh {
