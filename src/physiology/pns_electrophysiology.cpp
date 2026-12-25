@@ -51,6 +51,7 @@ PnsElectrophysiologyState evaluate_pns_electrophysiology(
   // Evaluate toxin & myelin scaling via Phase 3.5 axon solver
   AxonConductionInput ax_in{};
   ax_in.fiber = AxonFiberClass::A_Alpha;
+  ax_in.axon_diameter_um = 0.0f;  // Use canonical A-alpha class default (matching ax_ref!)
   ax_in.myelin_integrity_01 = 1.0f - 0.72f * demy;
   ax_in.local_temp_c = temp_c;
   ax_in.toxin = in.toxin;
@@ -82,7 +83,7 @@ PnsElectrophysiologyState evaluate_pns_electrophysiology(
   // Distal Motor Latency & Sensory Nerve Action Potential (SNAP) Amplitudes (uV)
   st.median_distal_latency_ms = (3.35f + 0.008f * age_over_25 + 4.8f * cts + 2.2f * demy) / std::max(0.45f, myelin_toxin_scale);
   st.median_sensory_snap_uv = std::max(1.5f, (40.0f - 0.24f * age_over_25) * (1.0f - 0.78f * cts) * (1.0f - 0.35f * poly));
-  st.sural_sensory_snap_uv  = std::max(0.5f, (19.0f - 0.16f * age_over_25) * (1.0f - 0.86f * poly) * (1.0f - 0.30f * demy));
+  st.sural_sensory_snap_uv  = std::max(0.5f, (19.0f - 0.16f * age_over_25) * (1.0f - 0.92f * poly) * (1.0f - 0.30f * demy));
 
   // Late-response round-trip reflex latencies (Kimura 4th ed.): scale directly with limb path length & 1/NCV
   const float arm_path_m = 0.74f * (height_m / 1.74f);
