@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v87)"
+        description: "Artifact prefix tag (e.g. v88)"
         type: string
-        default: "v87"
+        default: "v88"
   push:
     branches: [main]
     paths:
@@ -74,7 +74,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v87' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v88' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
@@ -87,7 +87,7 @@ jobs:
           # Sheet 2 — Organ-Hilum Bridging & Head/Neck Carotid-Vertebral + Dural Venous Sinuses
           ./build/bs_studio_render --target FullSkeleton206 --organs vascular_viscera --organs-only --sex female --age 23 --yaw 16 --pitch 6 --cam-y 0.22 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v05_viscera_hilum_ant.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs vascular_viscera --organs-only --sex female --age 23 --yaw 164 --pitch 6 --cam-y 0.22 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v06_viscera_hilum_post.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs vascular_brain --organs-only --sex female --age 23 --yaw 34 --pitch 8 --dist 2.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_v07_head_neck_carotid_sinuses.png"
+          ./build/bs_studio_render --target FullSkeleton206 --organs vascular_brain --organs-only --sex female --age 23 --yaw 34 --pitch 8 --cam-y 0.06 --dist 2.75 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_v07_head_neck_carotid_sinuses.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs vascular --sex female --age 23 --yaw 32 --pitch 8 --cam-y 0.62 --dist 0.66 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_v08_head_neck_insitu_skull.png"
 
           # Sheet 3 — Extremity Macros: Thorax/Pelvis, Upper Limb Palmar/Cubital & Lower Limb Femoral/Saphenous/Pedal
