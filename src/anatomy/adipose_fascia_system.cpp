@@ -810,58 +810,62 @@ float eval_manifold_sat_thickness_m(
     float lm_thin,
     float cr_tether,
     const physiology::RegionalSatThicknessMm& sat,
+    float effective_bf,
     bool is_male,
     float h_sc) {
   float t_mm = sat.anterior_abdomen_mm;
   switch (sat_id) {
     case 0u:  // Anterior Chest
-      t_mm = sat.anterior_chest_mm;
+      t_mm = sat.anterior_chest_mm * 1.04f;
       break;
     case 1u:  // Anterior Abdomen (Camper thicker infra-umbilically!)
-      t_mm = sat.anterior_abdomen_mm * (0.86f + 0.24f * smoothstep01(1.09f * h_sc, 0.94f * h_sc, p.y));
+      t_mm = sat.anterior_abdomen_mm * (0.94f + 0.24f * smoothstep01(1.10f * h_sc, 0.94f * h_sc, p.y));
       break;
     case 2u:  // Suprailiac Flank (sculpted female hourglass waist taper vs male flank!)
-      t_mm = sat.suprailiac_flank_mm * (is_male ? 0.96f : (0.76f + 0.24f * smoothstep01(1.06f * h_sc, 0.95f * h_sc, p.y)));
+      t_mm = sat.suprailiac_flank_mm * (is_male ? 1.02f : (0.84f + 0.26f * smoothstep01(1.06f * h_sc, 0.95f * h_sc, p.y)));
       break;
     case 3u:  // Posterior Upper Back & Scapular
-      t_mm = sat.posterior_upper_back_mm * (0.86f + 0.16f * smoothstep01(1.36f * h_sc, 1.02f * h_sc, p.y));
+      t_mm = sat.posterior_upper_back_mm * (0.94f + 0.16f * smoothstep01(1.36f * h_sc, 1.02f * h_sc, p.y));
       break;
     case 4u:  // Gluteal Cheeks (plush bilateral gluteal fat cushions, deeply split along cleft!)
-      t_mm = sat.gluteal_mm * (0.94f + 0.16f * smoothstep01(0.02f, 0.08f, std::fabs(p.x)));
+      t_mm = sat.gluteal_mm * (0.96f + 0.16f * smoothstep01(0.02f, 0.08f, std::fabs(p.x)));
       break;
     case 5u:  // Trochanteric Hip (gynoid lateral hip contour)
-      t_mm = sat.trochanteric_hip_mm;
+      t_mm = sat.trochanteric_hip_mm * 1.04f;
       break;
     case 6u:  // Anterior Thigh
-      t_mm = sat.anterior_thigh_mm * (0.68f + 0.36f * smoothstep01(0.50f * h_sc, 0.78f * h_sc, p.y));
+      t_mm = sat.anterior_thigh_mm * (0.72f + 0.34f * smoothstep01(0.50f * h_sc, 0.78f * h_sc, p.y));
       break;
     case 7u:  // Posterior Thigh
-      t_mm = sat.posterior_thigh_mm * (0.72f + 0.32f * smoothstep01(0.50f * h_sc, 0.78f * h_sc, p.y));
+      t_mm = sat.posterior_thigh_mm * (0.76f + 0.30f * smoothstep01(0.50f * h_sc, 0.78f * h_sc, p.y));
       break;
     case 8u:  // Calf (thicker posteriorly over gastrocnemius, very thin anteriorly over tibial shin!)
-      t_mm = sat.calf_mm * (0.50f + 0.56f * clamp01(-n.z * 0.5f + 0.5f));
+      t_mm = sat.calf_mm * (0.52f + 0.54f * clamp01(-n.z * 0.5f + 0.5f));
       break;
     case 9u:  // Upper Arm (classic triceps skinfold thicker posteriorly than biceps anteriorly!)
-      t_mm = sat.posterior_triceps_mm * (0.56f + 0.48f * clamp01(-n.z * 0.5f + 0.5f));
+      t_mm = sat.posterior_triceps_mm * (0.58f + 0.46f * clamp01(-n.z * 0.5f + 0.5f));
       break;
     case 10u:  // Forearm (tapers cleanly toward wrist retinaculum!)
-      t_mm = sat.forearm_mm * (0.46f + 0.54f * smoothstep01(0.84f * h_sc, 1.05f * h_sc, p.y));
+      t_mm = sat.forearm_mm * (0.48f + 0.52f * smoothstep01(0.84f * h_sc, 1.05f * h_sc, p.y));
       break;
     default:  // Neck / Clavicular Base
-      t_mm = sat.submental_neck_mm * 0.65f;
+      t_mm = sat.submental_neck_mm * 0.72f;
       break;
   }
 
-  // Apply subcutaneous bony-landmark thinning (clavicles, sternum, patella, shin, olecranon, cuffs -> 1.8-2.6 mm!)
-  t_mm = t_mm * (1.0f - 0.78f * lm_thin) + 2.0f * (0.78f * lm_thin);
-  // Apply Lockwood fibrous Zones of Adherence (umbilicus, linea alba, deltopectoral, inguinal V, gluteal cleft!)
-  t_mm = t_mm * (1.0f - 0.72f * cr_tether) + 1.5f * (0.72f * cr_tether);
+  // BF-adaptive bony-landmark & Lockwood retinacular thinning: razor-crisp on athletic lean bodies,
+  // softens naturally over ribs/flanks/back as adult adiposity increases!
+  const float bf_soft = clamp01((effective_bf - 0.16f) / 0.24f);
+  const float lm_k = (0.76f - 0.18f * bf_soft) * lm_thin;
+  const float cr_k = (0.68f - 0.14f * bf_soft) * cr_tether;
+  t_mm = t_mm * (1.0f - lm_k) + (2.0f + 1.8f * bf_soft) * lm_k;
+  t_mm = t_mm * (1.0f - cr_k) + (1.5f + 1.2f * bf_soft) * cr_k;
   // Subtle medial inner-thigh guard so left & right SAT cushions stay cleanly separated at x = 0!
   if ((sat_id == 6u || sat_id == 7u || sat_id == 8u) && std::fabs(p.x) < 0.036f * h_sc) {
     const float med_w = 1.0f - smoothstep01(0.008f * h_sc, 0.036f * h_sc, std::fabs(p.x));
-    t_mm *= (1.0f - 0.55f * med_w);
+    t_mm *= (1.0f - 0.52f * med_w);
   }
-  return std::clamp(t_mm * 0.001f, 0.0014f, 0.034f);
+  return std::clamp(t_mm * 0.001f, 0.0014f, 0.056f);
 }
 
 /// Emits a clean subset of triangles from a unified seamless manifold while copying exact vertex positions
@@ -1335,7 +1339,8 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           const float lm = static_cast<float>(atlas->landmark_thin[i]) / 255.0f;
           const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
           float t = eval_manifold_sat_thickness_m(
-              pts_fas[i], nrm_fas[i], atlas->sat_region_id[i], lm, cr, sat, is_male, st_scale);
+              pts_fas[i], nrm_fas[i], atlas->sat_region_id[i], lm, cr, sat,
+              res.physio.effective_body_fat_fraction, is_male, st_scale);
           // Smooth cuff taper right along the neck, wrist, and ankle borders so edges feather flush!
           if (is_cuff[i]) t = std::min(t, 0.0020f);
           sat_thick[i] = t;

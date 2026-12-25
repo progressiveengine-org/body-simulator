@@ -1019,8 +1019,8 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
     // Calibrated physiological SMMI radial hypertrophy/atrophy gain (0.0 at baseline SMMI;
     // visibly expands muscle bellies & overlying aponeuroses for athletic/bodybuilder SMMI!)
     const float smmi_bulge_k = (smmi_rad_scale >= 1.0f)
-                                   ? std::clamp((smmi_rad_scale - 1.0f) * 5.2f, 0.0f, 2.20f)
-                                   : std::clamp((smmi_rad_scale - 1.0f) * 2.6f, -0.65f, 0.0f);
+                                   ? std::clamp((smmi_rad_scale - 1.0f) * 6.4f, 0.0f, 2.40f)
+                                   : std::clamp((smmi_rad_scale - 1.0f) * 3.2f, -0.75f, 0.0f);
     for (const auto& s : atlas->structures()) {
       const size_t rid = std::min<size_t>(s.region_id, 4u);
       if (!has_muscle_region(opts.regions, rdefs[rid].mask)) continue;
