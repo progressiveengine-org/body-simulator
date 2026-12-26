@@ -76,7 +76,11 @@ add_library(bs_core STATIC
   src/anatomy/lacrimal_tear_system.cpp
   src/anatomy/hair_system.cpp
   src/anatomy/extremity_system.cpp
-  src/anatomy/clothing_props_system.cpp
+  src/anatomy/clothing/clothing_primitives.cpp
+  src/anatomy/clothing/garment_draping.cpp
+  src/anatomy/clothing/outfit_catalog.cpp
+  src/anatomy/clothing/character_props.cpp
+  src/anatomy/clothing/outfit_assembler.cpp
   src/anatomy/histology_micro_system.cpp
   src/physiology/neuro_sensory_engine.cpp
   src/physiology/pupil_iris_dynamics.cpp

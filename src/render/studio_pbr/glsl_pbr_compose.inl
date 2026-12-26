@@ -62,18 +62,19 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
     vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.28 + 0.72 * shadow);
     float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.34 * sss) / (1.0 + 0.34 * sss)) - ndlFill;
     vec3 softSssTint = mix(vec3(0.88, 0.56, 0.44), sssTint, 0.55);
-    // Stage 4.13 Thin-Cartilage Auricular Backlit SSS Translucency (`BFAC0001` ear UV band -> ruby-crimson rim glow!)
+    // Stage 4.37 Skin Realism 3.0 Thin-Cartilage Backlit SSS Translucency (Ear Helix + Nasal Alae + Tip -> warm crimson glow!)
     float earAdu = abs(vUv.x - 0.5);
-    float earThin = (uHasProcSkinMaps == 1 && (vUv.x + vUv.y) > 0.002)
-        ? (smoothstep(0.220, 0.232, earAdu) * smoothstep(0.405, 0.450, vUv.y) * (1.0 - smoothstep(0.640, 0.685, vUv.y)))
-        : 0.0;
-    float earTransKey = pow(clamp(dot(v, -lKey + nGeoSafe * 0.42), 0.0, 1.0), 2.2) * earThin;
-    float earTransRim = pow(clamp(dot(v, -lRim + nGeoSafe * 0.42), 0.0, 1.0), 2.0) * earThin;
+    float hasFaceUvS = (uHasProcSkinMaps == 1 && (vUv.x + vUv.y) > 0.002) ? 1.0 : 0.0;
+    float earThin = hasFaceUvS * smoothstep(0.220, 0.232, earAdu) * smoothstep(0.405, 0.450, vUv.y) * (1.0 - smoothstep(0.640, 0.685, vUv.y));
+    float alaThin = hasFaceUvS * exp(-pow((earAdu - 0.022) / 0.022, 2.0)) * exp(-pow((vUv.y - 0.470) / 0.026, 2.0)) * 0.55;
+    float thinZone = clamp(earThin + alaThin, 0.0, 1.0);
+    float earTransKey = pow(clamp(dot(v, -lKey + nGeoSafe * 0.42), 0.0, 1.0), 2.2) * thinZone;
+    float earTransRim = pow(clamp(dot(v, -lRim + nGeoSafe * 0.42), 0.0, 1.0), 2.0) * thinZone;
     vec3 earRubyCol   = mix(vec3(0.96, 0.22, 0.08), vec3(0.42, 0.10, 0.04), clamp(uSkinPigment.x * 2.2, 0.0, 1.0));
     sssContrib = ((bandRgb * mix(vec3(1.0), softSssTint, 0.44) * 0.44
                 + softSssTint * (termPeak * 0.08 + backScatter * 0.48)) * keyIrr
                 + softSssTint * max(0.0, fillWrap) * 0.16 * fillIrr
-                + earRubyCol * (earTransKey * keyIrr * 0.55 + earTransRim * rimIrr * 0.72)) * aoSss;
+                + earRubyCol * (earTransKey * keyIrr * 0.58 + earTransRim * rimIrr * 0.76)) * aoSss;
   }
 
   vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
@@ -154,16 +155,18 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
     float thO    = asin(sinThO);
     vec3 vPerp   = v - tH * sinThO;
     float vPerpL = max(1e-4, length(vPerp));
-    vec3 hairAlb = isGrayH ? vec3(0.68, 0.70, 0.74) : clamp(baseCol * 1.35 + vec3(0.012), vec3(0.015), vec3(0.88));
-    // Stage 4.35 Zinke (2008) Dual Scattering Deep Canopy Volume Optical Depth:
-    // Deep inner/nape/parting strands (low `bakedAo`) heavily attenuate direct single-scattering while preserving
-    // warm rich Beer-Lambert multi-bounce chroma inside shadow pockets instead of flat uniform wig lighting!
+    vec3 hairAlb = isGrayH ? vec3(0.74, 0.76, 0.80) : clamp(baseCol * 1.55 + vec3(0.014), vec3(0.020), vec3(0.94));
+    // Stage 4.35 + 4.37 Albedo-Aware Zinke (2008) Dual Scattering Deep Canopy Volume Optical Depth:
+    // High-albedo platinum blonde, copper-ginger & silver strands preserve rich luminous multi-bounce glow in shadow
+    // while dark brunette/black roots maintain deep velvet separation (eliminates dark-mud hair crush!).
     float hairVis = clamp(bakedAo, 0.0, 1.0);
-    float nDepth = mix(2.75, 0.12, hairVis);
-    vec3 aF      = clamp(sqrt(hairAlb) * 0.85 + vec3(0.05), vec3(0.05), vec3(0.92));
-    vec3 tGlobal = pow(aF, vec3(nDepth * 0.66));
-    float singleGate = smoothstep(0.08, 0.86, hairVis) * (0.16 + 0.84 * hairVis);
-    float dualGate   = 0.28 + 0.72 * hairVis;
+    float albLuma = dot(hairAlb, vec3(0.2126, 0.7152, 0.0722));
+    float nDepth = mix(mix(2.35, 1.25, smoothstep(0.08, 0.52, albLuma)), 0.12, hairVis);
+    vec3 aF      = clamp(sqrt(hairAlb) * 0.88 + vec3(0.06), vec3(0.06), vec3(0.95));
+    vec3 tGlobal = pow(aF, vec3(nDepth * 0.58));
+    float singleGate = smoothstep(0.08, 0.86, hairVis) * (0.20 + 0.80 * hairVis);
+    float dualFloor  = mix(0.32, 0.64, smoothstep(0.08, 0.50, albLuma));
+    float dualGate   = mix(dualFloor, 1.0, hairVis);
     float vR     = max(0.012, hairBeta * hairBeta * 0.30);
     float vTT    = max(0.010, hairBeta * hairBeta * 0.20);
     float vTRT   = max(0.032, hairBeta * hairBeta * 1.25);
@@ -187,18 +190,18 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
       float mTRT = exp(-((thH + 1.5 * alphaRad) * (thH + 1.5 * alphaRad)) / (2.0 * vTRT)) / max(0.28, sqrt(6.283185 * vTRT));
       // Azimuthal scattering + Marschner caustic glint peak near phi ~ 50 deg
       float nR   = 0.25 * cosHPhi;
-      float nTT  = exp(-3.65 * cosPhi - 3.98) * 1.45;
-      float nTRT = 0.14 + 0.26 * exp(-6.5 * (cosPhi - 0.62) * (cosPhi - 0.62));
+      float nTT  = exp(-3.65 * cosPhi - 3.98) * 1.55;
+      float nTRT = 0.14 + 0.28 * exp(-6.5 * (cosPhi - 0.62) * (cosPhi - 0.62));
       // Beer-Lambert cortex transmission
-      vec3 attTT  = pow(hairAlb, vec3(0.78 / cosThD));
+      vec3 attTT  = pow(hairAlb, vec3(0.74 / cosThD));
       vec3 attTRT = attTT * attTT;
       // Single-scattering fiber lobes (R crisp cuticle specular + TT warm backlit translucent halo + TRT tinted caustic)
       vec3 fSingle = vec3(0.95, 0.97, 1.00) * (fR * mR * nR * 0.34)
-                   + attTT  * ((1.0 - fR) * (1.0 - fR) * mTT * nTT * 0.56)
-                   + attTRT * ((1.0 - fR) * (1.0 - fR) * fR * mTRT * nTRT * 2.55);
+                   + attTT  * ((1.0 - fR) * (1.0 - fR) * mTT * nTT * 0.62)
+                   + attTRT * ((1.0 - fR) * (1.0 - fR) * fR * mTRT * nTRT * 2.70);
       // Zinke (2008) Dual Scattering multi-bounce local scatter (keeps blonde/auburn/silver luminous & rich!)
-      float wrapL = clamp(dot(n, lD) * 0.55 + 0.45, 0.08, 1.0);
-      vec3 fDual  = (hairAlb * tGlobal * wrapL * 0.50) / PI;
+      float wrapL = clamp(dot(n, lD) * 0.55 + 0.45, 0.10, 1.0);
+      vec3 fDual  = (hairAlb * tGlobal * wrapL * 0.68) / PI;
       hairSpecExtra += (fSingle * singleGate + fDual * dualGate) * lIrrs[li];
     }
   }

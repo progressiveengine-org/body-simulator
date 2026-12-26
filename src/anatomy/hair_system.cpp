@@ -411,10 +411,10 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.22f; c.base_clumps = 960u; c.segs_per_strand = 9;
       break;
     case HairStylePreset::IngaBlondeBob:
-      // Sleek chin-length side-parted Nordic ash-blonde bob framing jawline cleanly
+      // Sleek chin-length side-parted Nordic ash-blonde bob swept cleanly off eyes & framing jawline!
       c.len_top_m = 0.195f; c.len_side_m = 0.175f; c.len_back_m = 0.155f;
-      c.part_x = 0.034f; c.sweep_back = 0.16f; c.sweep_side = 0.46f;
-      c.gravity = 0.88f; c.lift_m = 0.010f; c.strand_rad_m = 0.0024f;
+      c.part_x = 0.032f; c.sweep_back = 0.52f; c.sweep_side = 0.34f;
+      c.gravity = 0.88f; c.lift_m = 0.011f; c.strand_rad_m = 0.0024f;
       c.curl_boost = 0.08f; c.flyaway_frac = 0.05f; c.base_clumps = 1280u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::ViktorRuggedTousled:
@@ -431,19 +431,18 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.gather = GatherKind::LowBun;
       break;
     case HairStylePreset::DamirSweptShoulder:
-      // Shoulder-length swept-back dark Balkan/Mediterranean locks
+      // Shoulder-length swept-back dark Balkan/Mediterranean locks (clean sweep back, zero central bald split!)
       c.len_top_m = 0.210f; c.len_side_m = 0.185f; c.len_back_m = 0.220f;
-      c.part_x = 0.008f; c.sweep_back = 0.78f; c.sweep_side = 0.18f;
-      c.gravity = 0.82f; c.lift_m = 0.013f; c.strand_rad_m = 0.0025f;
-      c.curl_boost = 0.26f; c.flyaway_frac = 0.11f; c.base_clumps = 1220u; c.segs_per_strand = 11;
+      c.part_x = 0.022f; c.sweep_back = 0.92f; c.sweep_side = 0.12f;
+      c.gravity = 0.80f; c.lift_m = 0.014f; c.strand_rad_m = 0.0026f;
+      c.curl_boost = 0.26f; c.flyaway_frac = 0.11f; c.base_clumps = 1260u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::MeiLinSurgeonPonytail:
-      // Sleek straight thick black EDAR ponytail pulled cleanly back for surgery
-      c.len_top_m = 0.145f; c.len_side_m = 0.105f; c.len_back_m = 0.130f;
-      c.part_x = 0.010f; c.sweep_back = 0.94f; c.sweep_side = 0.10f;
-      c.gravity = 0.42f; c.lift_m = 0.005f; c.strand_rad_m = 0.0023f;
-      c.curl_boost = 0.02f; c.flyaway_frac = 0.04f; c.base_clumps = 1040u; c.segs_per_strand = 9;
-      c.gather = GatherKind::HighPonytail;
+      // Sleek straight thick black EDAR shoulder-framing bob / surgeon tie-back
+      c.len_top_m = 0.185f; c.len_side_m = 0.165f; c.len_back_m = 0.175f;
+      c.part_x = 0.018f; c.sweep_back = 0.72f; c.sweep_side = 0.16f;
+      c.gravity = 0.82f; c.lift_m = 0.010f; c.strand_rad_m = 0.0025f;
+      c.curl_boost = 0.02f; c.flyaway_frac = 0.04f; c.base_clumps = 1180u; c.segs_per_strand = 10;
       break;
     case HairStylePreset::KarlHeinzRecedingFringe:
       // Weathered 67y Norwood V-VI deep temporal/frontal recession with sparse silver-gray side/back fringe
@@ -544,15 +543,15 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
   const auto gp = evaluate_human_genotype(genotype);
   HairShaderUniforms u{};
 
-  // Chiang (2016) / Marschner (2003) physically grounded Beer-Lambert keratin pigmentation:
-  // eumelanin absorbs broadband (brown -> jet black), pheomelanin absorbs green-blue (wheat-gold -> auburn-red)!
+  // Chiang (2016) / Marschner (2003) physically calibrated Beer-Lambert keratin reflectance:
+  // Preserves luminous platinum blonde (`eum ~ 0.05`), fiery copper-ginger (`phe ~ 0.75`), warm chestnut, & jet black!
   const float eum = clampf(gp.hair_eumelanin_01, 0.02f, 0.98f);
   const float phe = clampf(gp.hair_pheomelanin_01, 0.00f, 0.95f);
   const float gray = clamp01(gp.hair_graying_fraction_01);
 
-  const float r_lin = std::clamp(0.46f * std::exp(-3.40f * eum - 0.35f * phe), 0.010f, 0.56f);
-  const float g_lin = std::clamp(0.36f * std::exp(-4.35f * eum - 1.40f * phe), 0.008f, 0.46f);
-  const float b_lin = std::clamp(0.24f * std::exp(-5.60f * eum - 3.10f * phe), 0.005f, 0.34f);
+  const float r_lin = std::clamp(0.76f * std::exp(-3.05f * eum - 0.14f * phe), 0.016f, 0.82f);
+  const float g_lin = std::clamp(0.66f * std::exp(-3.85f * eum - 1.38f * phe), 0.012f, 0.74f);
+  const float b_lin = std::clamp(0.52f * std::exp(-4.85f * eum - 3.20f * phe), 0.008f, 0.62f);
 
   // Coarser EDAR shafts exhibit slightly crisper longitudinal specular; curlier TCHH shafts scatter broader
   const float curl_rough = (gp.hair_curl == HairCurlClass::Type1A) ? 0.22f
@@ -974,9 +973,23 @@ HairBuildResult attach_hair_to_skeleton(
         if (cfg.gather != GatherKind::None) {
           const V3 to_tie = tie_pt - root_p;
           const float lift = (cfg.lift_m * 0.65f + (is_flyaway ? 0.0030f : 0.0f)) * clr_scale * h_scale;
+          // For `SideBraid` (Sabine), route ALL crown & left-side strands OVER the occipital back of the head first
+          // via a posterior quadratic Bezier waypoint so ZERO hair ever cuts diagonally across the face or eyes!
+          const V3 mid_occ = head_c + V3{
+              (root_p.x > 0.0f ? 0.018f : -0.052f) * h_scale,
+              std::max(0.024f * h_scale, root_p.y - head_c.y - 0.022f * h_scale),
+              -0.126f * h_scale,
+          };
           for (int k = 1; k <= n_seg; ++k) {
             const float t = static_cast<float>(k) / static_cast<float>(n_seg);
-            V3 q = root_p + to_tie * t + root_n * (lift * std::sin(t * kPi) * (1.0f - 0.55f * t));
+            V3 q{};
+            if (cfg.gather == GatherKind::SideBraid) {
+              const float om = 1.0f - t;
+              q = root_p * (om * om) + mid_occ * (2.0f * om * t) + tie_pt * (t * t) +
+                  root_n * (lift * std::sin(t * kPi) * (1.0f - 0.50f * t));
+            } else {
+              q = root_p + to_tie * t + root_n * (lift * std::sin(t * kPi) * (1.0f - 0.55f * t));
+            }
             const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
             q = q + side_v * (std::sin(t * 2.5f * kPi + curl_ph) * 0.0020f * h_scale * std::sin(t * kPi));
             const float clr = (0.0015f + 0.0034f * std::sin(t * kPi) + (is_flyaway ? 0.0026f : 0.0f)) * clr_scale * h_scale;
@@ -988,10 +1001,12 @@ HairBuildResult attach_hair_to_skeleton(
           }
         } else {
           const float rel_part = root_p.x - cfg.part_x * h_scale;
-          // Non-zero bilateral parting sweep: EVERY strand parts decisively Left or Right (min |side_sign| >= 0.55)
-          // so ZERO parting-line strands ever fall straight down over the forehead, nose, or eyes (`sheet7C`/`sheet3D`)!
+          // Natural narrow 2-3 mm follicular parting seam: roots right beside `part_x` emerge gently upward/backward
+          // before curving Left or Right (eliminates the 25 mm wide bald V-canyon on center-parted & wet hair!).
           const float part_dir = (rel_part >= 0.0f) ? 1.0f : -1.0f;
-          const float side_sign = part_dir * (0.55f + 0.45f * std::tanh(std::fabs(rel_part) / (0.010f * h_scale)));
+          const float abs_rp = std::fabs(rel_part);
+          const float side_sign = part_dir * (0.28f + 0.72f * std::tanh(abs_rp / (0.014f * h_scale)));
+          const float near_part = 1.0f - smoothstep01(0.002f * h_scale, 0.022f * h_scale, abs_rp);
           const bool short_crop_style = (cfg.len_top_m < 0.065f);
           const float front_root = smoothstep01(head_c.z + 0.025f * h_scale, head_c.z + 0.068f * h_scale, root_p.z);
           if (short_crop_style) {
@@ -1007,11 +1022,13 @@ HairBuildResult attach_hair_to_skeleton(
             const V3 surf_n = norm3(cur - head_c);
             const float cur_top = smoothstep01(0.25f, 0.82f, surf_n.y);
             const float is_front = smoothstep01(0.18f, 0.65f, surf_n.z);
+            const float root_arch = (k <= 2) ? (near_part * (1.0f - 0.45f * static_cast<float>(k - 1))) : 0.0f;
 
             V3 flow{
-                side_sign * (0.38f + 0.42f * (1.0f - cur_top) + 0.62f * is_front) - cfg.sweep_side * cur_top * 0.85f + rand_x,
-                -0.88f * (0.35f + 0.65f * cfg.gravity) - 0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t),
-                -(0.46f + 0.85f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) - 0.96f * is_front + rand_z,
+                side_sign * (0.34f + 0.42f * (1.0f - cur_top) + 0.60f * is_front) * (1.0f - 0.55f * root_arch) -
+                    cfg.sweep_side * cur_top * 0.85f + rand_x,
+                -0.88f * (0.35f + 0.65f * cfg.gravity) - 0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) + 0.32f * root_arch,
+                -(0.48f + 0.85f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) - 0.98f * is_front - 0.45f * root_arch + rand_z,
             };
             const float along_n = dot3(flow, surf_n);
             V3 tang_dir = norm3(flow - surf_n * along_n);
@@ -1216,20 +1233,23 @@ HairBuildResult attach_hair_to_skeleton(
           }
         }
 
-        // Layer B2 (Stage 4.21 + 4.32 Hairline 3.0): 320 fine crossing parting-zone root fill strands
-        // Guarantees lush natural crown parting with ZERO wet-clump pull-apart even at 88% wetness (`sheet7C`)!
+        // Layer B2 (Stage 4.21 + 4.37 Narrow Natural Parting Seam): 540 crossing parting-zone root ribbons
+        // Guarantees a realistic 2-3 mm crown parting with ZERO bald pink stripe even on wet hair (`sheet7C`/`sheet17`)!
         if (!parting_samp.empty()) {
-          const size_t n_part = static_cast<size_t>(std::max(100.0f, 320.0f * dens_sc));
+          const size_t n_part = static_cast<size_t>(std::max(180.0f, 540.0f * dens_sc));
           for (size_t pi = 0; pi < n_part; ++pi) {
             const uint32_t pseed = 0x9A87u + static_cast<uint32_t>(pi * 2654435761u);
             const auto smp = parting_samp.sample(pseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            const float cross_x = rand_signed(pseed + 9u) * 0.00095f * h_scale;
-            const V3 rp = smp.pos + V3{cross_x, 0.0f, 0.0f} - smp.nrm * (0.00068f * h_scale);
-            build_scalp_spine(smp.ref_vi, rp, pseed, false, 0.40f + 0.20f * rand01(pseed + 3u), spine);
+            // Pull roots smoothly toward the parting centerline so dense overlapping roots close the bald gap!
+            const float pull_x = cfg.part_x * h_scale + (smp.pos.x - cfg.part_x * h_scale) * 0.42f +
+                                 rand_signed(pseed + 9u) * 0.0022f * h_scale;
+            V3 rp{pull_x, smp.pos.y, smp.pos.z};
+            rp = collider.push_outside(rp, -0.00045f * h_scale);
+            build_scalp_spine(smp.ref_vi, rp, pseed, false, 0.38f + 0.22f * rand01(pseed + 3u), spine);
             const uint8_t p_mat = pick_strand_mat(pseed, rp, false);
             emit_tapered_strand_tube(
-                scalp_mesh, spine, cfg.strand_rad_m * (0.46f + 0.16f * rand01(pseed + 5u)) * shaft_scale * h_scale,
-                1.38f, p_mat, 4u, 4u, 1.0f, 0.18f, 0.68f, rand_signed(pseed + 7u) * 0.08f);
+                scalp_mesh, spine, cfg.strand_rad_m * (0.56f + 0.18f * rand01(pseed + 5u)) * shaft_scale * h_scale,
+                1.68f, p_mat, 4u, 4u, 1.0f, 0.22f, 0.72f, rand_signed(pseed + 7u) * 0.08f);
             ++res.scalp_strands;
           }
         }
@@ -1317,18 +1337,18 @@ HairBuildResult attach_hair_to_skeleton(
               const V3 r0 = f_pos[vi] + ju * (rand_signed(tseed + 1u) * 0.0022f * h_scale) +
                             jv * (rand_signed(tseed + 2u) * 0.0026f * h_scale) - rn * (0.00020f * h_scale);
               const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
-              const V3 raw_dir = (cfg.gather != GatherKind::None)
-                                     ? norm3(V3{sx * 0.06f, -0.58f, -0.80f})
-                                     : norm3(V3{sx * 0.04f, -0.88f, -0.46f});
+              // Sweep strictly DOWNWARD in front of the tragus (NEVER backward over the upper ear helix on `sheet8A`!)
+              const V3 raw_dir = norm3(V3{sx * 0.05f, -0.95f, -0.18f});
               const V3 tang = norm3(raw_dir - rn * dot3(raw_dir, rn));
               const V3 lat = norm3(cross3(tang, rn));
-              const float tlen = (0.012f + 0.018f * rand01(tseed + 3u)) * h_scale;
-              const float sway = rand_signed(tseed + 4u) * 0.0018f * h_scale;
+              const float tlen = (0.008f + 0.012f * rand01(tseed + 3u)) * h_scale;
+              const float sway = rand_signed(tseed + 4u) * 0.0014f * h_scale;
               spine.clear();
               for (int k = 0; k <= 4; ++k) {
                 const float u = static_cast<float>(k) / 4.0f;
                 V3 q = r0 + tang * (tlen * u) + lat * (sway * std::sin(u * kPi)) +
-                       rn * (0.00055f * std::sin(u * kPi) * h_scale);
+                       rn * (0.00045f * std::sin(u * kPi) * h_scale);
+                if (q.z < ear_z_ant + 0.0035f * h_scale) q.z = ear_z_ant + 0.0035f * h_scale;
                 q = collider.push_outside(q, 0.00032f * h_scale);
                 q = deflect_around_auricles(q);
                 spine.push_back(q);
@@ -1920,8 +1940,11 @@ HairBuildResult attach_hair_to_skeleton(
                            : (gp.hair_curl == HairCurlClass::Type2B) ? 0.52f
                            : (gp.hair_curl == HairCurlClass::Type2C) ? 0.72f : 0.90f;
     const bool is_trimmed_beard = (groom >= 0.45f);
+    const float full_beard_01 = smoothstep01(0.55f, 0.92f, groom);
     const size_t n_stubble = static_cast<size_t>(std::max(640.0f, 3400.0f * (0.65f + 0.35f * groom) * dens_sc));
-    const size_t n_outer   = is_trimmed_beard ? static_cast<size_t>(std::max(900.0f, 4200.0f * (0.65f + 0.35f * groom) * dens_sc)) : 0u;
+    const size_t n_outer   = is_trimmed_beard
+                                 ? static_cast<size_t>(std::max(1000.0f, (4200.0f + 2600.0f * full_beard_01) * (0.65f + 0.35f * groom) * dens_sc))
+                                 : 0u;
     const size_t n_total   = n_stubble + n_outer;
     if (!beard_samp.empty()) {
       std::vector<V3> spine;
@@ -1940,34 +1963,41 @@ HairBuildResult attach_hair_to_skeleton(
         // Smooth organic feathering along upper cheek border & lower neck line (ZERO stamped hard mask!)
         if (rand01(seed + 19u) > smoothstep01(0.24f, 0.72f, f_mask) * 1.15f) continue;
 
-        const float b_len = (is_outer ? (0.0048f + 0.0066f * groom) : (0.0014f + 0.0020f * groom)) *
-                            (0.62f + 0.50f * f_mask) * (0.76f + 0.44f * rand01(seed + 3u)) * h_scale;
+        // Volumetric chin & mandibular fullness for heavy full beards (`groom >= 0.70`, e.g. Viktor, Hannes, Kemal!)
+        const float chin_zone = smoothstep01(mouth_y_ref - 0.004f * h_scale, mouth_y_ref - 0.052f * h_scale, r0.y);
+        const float full_len_boost = full_beard_01 * (0.0085f + 0.0175f * chin_zone);
+        const float b_len = (is_outer ? (0.0052f + 0.0076f * groom + full_len_boost)
+                                      : (0.0018f + 0.0028f * groom + 0.0022f * full_beard_01)) *
+                            (0.66f + 0.46f * f_mask) * (0.78f + 0.42f * rand01(seed + 3u)) * h_scale;
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
         const bool is_mustache = (r0.y > mouth_y_ref + 0.003f * h_scale && std::fabs(r0.x) < 0.042f * h_scale);
         const V3 raw_flow = is_mustache
                                 ? V3{sx * (0.58f + 0.22f * rand01(seed + 4u)), -0.78f, 0.08f}
-                                : V3{sx * 0.16f + rand_signed(seed + 4u) * 0.14f, -0.96f, -0.06f};
-        // Hug mandibular tangent tightly (`rn * 0.06` instead of sticking straight out like pins!)
-        const V3 grain = norm3(raw_flow - rn * (dot3(raw_flow, rn) * 0.94f) + rn * (is_outer ? 0.08f : 0.05f));
+                                : V3{sx * 0.14f + rand_signed(seed + 4u) * 0.14f, -0.97f, -0.04f + 0.14f * full_beard_01 * chin_zone};
+        // Hug mandibular tangent tightly on stubble; loft naturally outward on dense full beards!
+        const float loft_n = is_outer ? (0.09f + 0.14f * full_beard_01 * (0.4f + 0.6f * chin_zone)) : 0.06f;
+        const V3 grain = norm3(raw_flow - rn * (dot3(raw_flow, rn) * (0.94f - 0.14f * full_beard_01)) + rn * loft_n);
         const V3 curl_lat = norm3(cross3(grain, rn));
         const float c_ph = rand01(seed + 5u) * 2.0f * kPi;
-        const float c_amp = (is_outer ? (0.00050f + 0.00070f * beard_curl) : 0.00010f) * h_scale;
-        const int n_seg = is_outer ? 4 : 2;
+        const float c_amp = (is_outer ? (0.00055f + 0.00085f * beard_curl + 0.0011f * full_beard_01) : 0.00010f) * h_scale;
+        const int n_seg = is_outer ? 5 : 2;
         spine.clear();
         for (int k = 0; k <= n_seg; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(n_seg);
           V3 q = r0 + grain * (b_len * u) +
                  curl_lat * (std::sin(u * 2.4f * kPi + c_ph) * c_amp * u) +
-                 V3{0.0f, -0.0010f * u * u * h_scale, 0.0f};
+                 V3{0.0f, -(0.0012f + 0.0032f * full_beard_01) * u * u * h_scale, 0.0f};
           spine.push_back(q);
         }
 
         const uint8_t b_mat = pick_strand_mat(seed, r0, true);
-        const float r_b = (is_outer ? 0.000138f : 0.000095f) * shaft_scale * h_scale;
+        // Volumetric clumped beard ribbons for full beards so skin NEVER shows as patchy dots at portrait distance!
+        const float r_b = (is_outer ? (0.000185f + 0.00046f * full_beard_01 * (0.75f + 0.35f * chin_zone))
+                                    : (0.000120f + 0.00018f * full_beard_01)) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
-            beard_mesh, spine, r_b, 1.06f, b_mat, 4u, 4u, 1.0f,
-            0.18f, is_outer ? 0.52f : 0.38f, rand_signed(seed + 6u) * 0.08f);
+            beard_mesh, spine, r_b, 1.15f + 0.25f * full_beard_01, b_mat, 4u, 4u, 1.0f,
+            0.22f, is_outer ? 0.64f : 0.44f, rand_signed(seed + 6u) * 0.09f);
         ++res.beard_strands;
       }
     }

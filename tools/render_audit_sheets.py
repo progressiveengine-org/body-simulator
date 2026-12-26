@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v137"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v138"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -45,15 +45,15 @@ def main() -> int:
         full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--no-skin-maps", "--gaze-camera",
                      "--yaw", "10", "--pitch", "2", "--cam-y", "0.692", "--cam-z", "0.06", "--dist", "0.44",
                      "--fov", "18", "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_s01_hannah_macro_before_nomaps.png"],
-        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "2048", "--gaze-camera",
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "3072", "--gaze-camera",
                      "--dof", "0.30", "--grain", "0.005", "--yaw", "10", "--pitch", "2", "--cam-y", "0.692",
                      "--cam-z", "0.06", "--dist", "0.44", "--fov", "18", "--width", "1024", "--height", "1024",
                      "--out", f"{out}/{tag}_s02_hannah_macro_v120_2k_skin.png"],
-        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "2048", "--gaze-camera",
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "3072", "--gaze-camera",
                      "--dof", "0.32", "--grain", "0.005", "--yaw", "28", "--pitch", "0", "--cam-y", "0.678",
                      "--cam-z", "0.06", "--dist", "0.42", "--fov", "18", "--width", "1024", "--height", "1024",
                      "--out", f"{out}/{tag}_s03_hannah_3q_pores_lips_sss.png"],
-        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "2048", "--gaze-camera",
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "3072", "--gaze-camera",
                      "--dof", "0.22", "--grain", "0.004", "--yaw", "-8", "--pitch", "4", "--cam-x", "0.025",
                      "--cam-y", "0.708", "--cam-z", "0.07", "--dist", "0.28", "--fov", "16", "--width", "1024",
                      "--height", "1024", "--out", f"{out}/{tag}_s04_eye_iris_cornea_meniscus_ultra.png"],

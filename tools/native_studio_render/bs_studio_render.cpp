@@ -555,7 +555,7 @@ int main(int argc, char** argv) {
     } else if (k == "--skin") {
       skin_mode = v;
     } else if (k == "--skin-res") {
-      skin_map_res = std::clamp(std::atoi(v.c_str()), 256, 2048);
+      skin_map_res = std::clamp(std::atoi(v.c_str()), 256, 4096);
     } else if (k == "--face") {
       face_mode = v;
     } else if (k == "--hair") {

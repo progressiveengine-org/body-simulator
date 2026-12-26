@@ -373,9 +373,13 @@ R"GLSL(void main() {
       float strandMel = (fibH.x - 0.5) * 0.24 + (nCnsMid - 0.5) * 0.16;
       vec3 pigVaried = clamp(pigCol * vec3(1.0 + strandMel * 1.05, 1.0 + strandMel * 0.88, 1.0 + strandMel * 0.65),
                              vec3(0.008), vec3(0.92));
-      vec3 silverCol = mix(vec3(0.36, 0.37, 0.40), vec3(0.64, 0.65, 0.68), fibH.x * 0.58 + nCnsMid * 0.42);
-      vec3 strandCol = isGrayStrand ? silverCol : (pigVaried * (0.76 + 0.46 * fibH.x) * (0.86 + 0.28 * nCnsMac));
-      baseCol = strandCol * mix(0.30, 1.08, smoothstep(0.14, 0.88, rootTip));
+      vec3 silverCol = mix(vec3(0.42, 0.43, 0.46), vec3(0.72, 0.73, 0.76), fibH.x * 0.58 + nCnsMid * 0.42);
+      vec3 strandCol = isGrayStrand ? silverCol : (pigVaried * (0.82 + 0.42 * fibH.x) * (0.88 + 0.24 * nCnsMac));
+      // Albedo-dependent multiple-scattering root floor: blonde & ginger hair transmits light deep into canopy
+      // while Zinke Dual Scattering handles optical-depth shading once (fixes 4x AO crush on light/red hair!).
+      float hairLuma = dot(isGrayStrand ? silverCol : pigCol, vec3(0.2126, 0.7152, 0.0722));
+      float rootFloor = mix(0.46, 0.78, smoothstep(0.06, 0.42, hairLuma));
+      baseCol = strandCol * mix(rootFloor, 1.08, smoothstep(0.14, 0.88, rootTip));
       n = normalize(n + bHair * (fibH.y * 0.16 * uRelief));
       rough = clamp(hairRough + (1.0 - fibH.x) * 0.12, 0.24, 0.62);
       anisoRoughT = clamp(hairRough * 0.65, 0.14, 0.34);

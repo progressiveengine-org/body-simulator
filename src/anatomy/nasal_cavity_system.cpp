@@ -1267,32 +1267,33 @@ NasalMorphometryReport attach_nasal_cavity_to_skeleton(
       // Natural mild Left-vs-Right asymmetry in frontal sinus pneumatization (normal in >85% of adults!)
       const float f_asym = (si == 0) ? 1.08f : 0.90f;
 
-      // 3A. Frontal Sinus (`Sinus frontalis`) in supraorbital frontal squama + frontonasal drainage duct
-      const V3 fr_c{mid_x + sgn * 0.0115f * h_scale, y_nasion + 0.0235f * h_scale, eye_z + 0.0205f * h_scale};
-      emit_organic_chamber(sinu, fr_c, {0.0095f * f_asym * h_scale, 0.0120f * f_asym * h_scale, 0.0058f * h_scale},
-                           12, 10, m_air, 226u, 0.14f, static_cast<uint32_t>(811 + si * 19));
+      // 3A. Frontal Sinus (`Sinus frontalis`) recessed strictly inside the supraorbital frontal diploe!
+      const V3 fr_c{mid_x + sgn * 0.0115f * h_scale, y_nasion + 0.0215f * h_scale, eye_z + 0.0075f * h_scale};
+      emit_organic_chamber(sinu, fr_c, {0.0090f * f_asym * h_scale, 0.0108f * f_asym * h_scale, 0.0040f * h_scale},
+                           12, 10, m_air, 226u, 0.12f, static_cast<uint32_t>(811 + si * 19));
       // Frontonasal duct draining down into middle meatus
       emit_tube(sinu,
-                {fr_c + V3{-sgn * 0.002f * h_scale, -0.010f * h_scale, -0.002f * h_scale},
-                 {mid_x + sgn * 0.0085f * h_scale, y_nasion - 0.002f * h_scale, eye_z + 0.013f * h_scale},
-                 {mid_x + sgn * 0.0095f * h_scale, y_floor + 0.019f * h_scale, eye_z + 0.008f * h_scale}},
+                {fr_c + V3{-sgn * 0.002f * h_scale, -0.009f * h_scale, -0.002f * h_scale},
+                 {mid_x + sgn * 0.0085f * h_scale, y_nasion - 0.002f * h_scale, eye_z + 0.004f * h_scale},
+                 {mid_x + sgn * 0.0095f * h_scale, y_floor + 0.019f * h_scale, eye_z + 0.002f * h_scale}},
                 {0.0018f * h_scale, 0.0014f * h_scale, 0.0016f * h_scale},
                 {0.0018f * h_scale, 0.0014f * h_scale, 0.0016f * h_scale}, 7, m_olfa, 210u, false);
 
-      // 3B. Maxillary Sinus (`Sinus maxillaris` / Antrum of Highmore — largest pyramidal sinus ~13.8 mL!)
-      const V3 mx_c{mid_x + sgn * 0.0268f * h_scale, y_floor + 0.0105f * h_scale, eye_z + 0.0075f * h_scale};
-      emit_organic_chamber(sinu, mx_c, {0.0122f * h_scale, 0.0145f * h_scale, 0.0148f * h_scale},
+      // 3B. Maxillary Sinus (`Sinus maxillaris` / Antrum of Highmore) recessed strictly inside the maxillary body
+      //     behind the canine fossa & below the orbital floor (ZERO anterior cheek-bone protrusion!)
+      const V3 mx_c{mid_x + sgn * 0.0252f * h_scale, y_floor + 0.0115f * h_scale, eye_z - 0.0115f * h_scale};
+      emit_organic_chamber(sinu, mx_c, {0.0102f * h_scale, 0.0118f * h_scale, 0.0108f * h_scale},
                            14, 12, m_air, 220u, 0.07f, static_cast<uint32_t>(823 + si * 29), true);
       // High medial semilunar hiatus ostium (`Ostium maxillare`) draining into middle meatus
       emit_tube(sinu,
-                {mx_c + V3{-sgn * 0.0105f * h_scale, 0.0072f * h_scale, 0.001f * h_scale},
-                 {mid_x + sgn * 0.0108f * h_scale, y_floor + 0.0180f * h_scale, eye_z + 0.008f * h_scale}},
+                {mx_c + V3{-sgn * 0.0085f * h_scale, 0.0068f * h_scale, 0.002f * h_scale},
+                 {mid_x + sgn * 0.0105f * h_scale, y_floor + 0.0180f * h_scale, eye_z - 0.004f * h_scale}},
                 {0.0022f * h_scale, 0.0018f * h_scale}, {0.0022f * h_scale, 0.0018f * h_scale}, 8, m_olfa, 216u, false);
       // Optional clinical maxillary sinusitis exudate air-fluid level pooling at antral floor!
       if (fl_lvl > 0.08f) {
-        const float fh = 0.0035f + 0.0072f * fl_lvl;
-        const V3 fl_c{mx_c.x, mx_c.y - 0.0110f * h_scale + fh * 0.55f * h_scale, mx_c.z};
-        emit_organic_chamber(sinu, fl_c, {0.0108f * h_scale, fh * 0.65f * h_scale, 0.0128f * h_scale},
+        const float fh = 0.0032f + 0.0062f * fl_lvl;
+        const V3 fl_c{mx_c.x, mx_c.y - 0.0090f * h_scale + fh * 0.52f * h_scale, mx_c.z};
+        emit_organic_chamber(sinu, fl_c, {0.0088f * h_scale, fh * 0.60f * h_scale, 0.0092f * h_scale},
                              12, 8, m_olfa, 240u, 0.03f, static_cast<uint32_t>(853 + si * 7));
       }
 
@@ -1300,18 +1301,81 @@ NasalMorphometryReport attach_nasal_cavity_to_skeleton(
       for (int ei = 0; ei < 6; ++ei) {
         const float fe = static_cast<float>(ei) / 5.0f;
         const V3 ec{
-            mid_x + sgn * (0.0118f + 0.0022f * ((ei % 2 == 0) ? -0.5f : 0.7f)) * h_scale,
+            mid_x + sgn * (0.0114f + 0.0020f * ((ei % 2 == 0) ? -0.5f : 0.7f)) * h_scale,
             y_nasion - (0.0065f + 0.0045f * ((ei % 3 == 1) ? 1.0f : 0.0f)) * h_scale,
-            (eye_z + 0.0145f * h_scale) - fe * 0.0250f * h_scale,
+            (eye_z + 0.0045f * h_scale) - fe * 0.0240f * h_scale,
         };
         emit_organic_chamber(sinu, ec, {0.0034f * h_scale, 0.0038f * h_scale, 0.0040f * h_scale},
                              8, 6, m_air, 216u, 0.12f, static_cast<uint32_t>(877 + si * 31 + ei * 13));
       }
 
       // 3D. Sphenoidal Sinus (`Sinus sphenoidalis`) deep inside sphenoid body with off-center intersinus septum
-      const V3 sp_c{mid_x + sgn * 0.0072f * h_scale, y_nasion - 0.0070f * h_scale, eye_z - 0.0215f * h_scale};
+      const V3 sp_c{mid_x + sgn * 0.0072f * h_scale, y_nasion - 0.0070f * h_scale, eye_z - 0.0225f * h_scale};
       emit_organic_chamber(sinu, sp_c, {0.0068f * h_scale, 0.0085f * h_scale, 0.0092f * h_scale},
                            10, 8, m_air, 212u, 0.10f, static_cast<uint32_t>(907 + si * 41));
+    }
+
+    // Engine-level Cranial Cortical Containment Guard:
+    // Paranasal sinuses are hollow air chambers STRICTLY INSIDE the frontal, maxillary, ethmoid & sphenoid bones;
+    // clamp every sinus vertex behind the live anterior cranial bone outer table (`z_bone - 2.4 mm`) so NO blue
+    // sinus balloons ever protrude out of the forehead or cheekbones on intact-skull renders or WebGL2!
+    if (!opt.sagittal_cutaway_mode) {
+      constexpr int kGX = 48;
+      constexpr int kGY = 48;
+      const float x0 = mid_x - 0.068f * h_scale, x1 = mid_x + 0.068f * h_scale;
+      const float y0 = y_floor - 0.025f * h_scale, y1 = y_nasion + 0.055f * h_scale;
+      std::vector<float> z_bone(static_cast<size_t>(kGX * kGY), -1e9f);
+      bool has_cran_bone = false;
+      for (const auto& pt : skel.parts) {
+        const bool is_cran = (pt.name == "Head" || pt.name == "FrontalBone" || pt.name == "Frontal bone" ||
+                              pt.name == "NasalBones" || pt.name == "Nasal_L" || pt.name == "Nasal_R" ||
+                              pt.name.rfind("Maxilla", 0) == 0 || pt.name.rfind("Zygomatic", 0) == 0 ||
+                              pt.name.rfind("Lacrimal", 0) == 0);
+        if (!is_cran || pt.positions.empty()) continue;
+        has_cran_bone = true;
+        for (size_t i = 0; i + 2u < pt.positions.size(); i += 3u) {
+          const float bx = pt.positions[i], by = pt.positions[i + 1u], bz = pt.positions[i + 2u];
+          if (bx < x0 || bx > x1 || by < y0 || by > y1) continue;
+          const int ix = std::clamp(static_cast<int>((bx - x0) / (x1 - x0) * static_cast<float>(kGX - 1)), 0, kGX - 1);
+          const int iy = std::clamp(static_cast<int>((by - y0) / (y1 - y0) * static_cast<float>(kGY - 1)), 0, kGY - 1);
+          float& cell = z_bone[static_cast<size_t>(iy * kGX + ix)];
+          if (bz > cell) cell = bz;
+        }
+      }
+      if (has_cran_bone) {
+        // Fill narrow grid gaps conservatively from neighboring bone cortex samples
+        for (int pass = 0; pass < 3; ++pass) {
+          auto nxt = z_bone;
+          for (int iy = 0; iy < kGY; ++iy) {
+            for (int ix = 0; ix < kGX; ++ix) {
+              const size_t ci = static_cast<size_t>(iy * kGX + ix);
+              if (z_bone[ci] > -100.0f) continue;
+              float best = -1e9f;
+              for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                  const int nx = ix + dx, ny = iy + dy;
+                  if (nx >= 0 && nx < kGX && ny >= 0 && ny < kGY) {
+                    best = std::max(best, z_bone[static_cast<size_t>(ny * kGX + nx)]);
+                  }
+                }
+              }
+              if (best > -100.0f) nxt[ci] = best;
+            }
+          }
+          z_bone.swap(nxt);
+        }
+        const float clr = 0.0024f * h_scale;
+        for (size_t i = 0; i + 2u < sinu.positions.size(); i += 3u) {
+          const float sx = sinu.positions[i], sy = sinu.positions[i + 1u];
+          if (sx < x0 || sx > x1 || sy < y0 || sy > y1) continue;
+          const int ix = std::clamp(static_cast<int>((sx - x0) / (x1 - x0) * static_cast<float>(kGX - 1)), 0, kGX - 1);
+          const int iy = std::clamp(static_cast<int>((sy - y0) / (y1 - y0) * static_cast<float>(kGY - 1)), 0, kGY - 1);
+          const float zb = z_bone[static_cast<size_t>(iy * kGX + ix)];
+          if (zb > -100.0f && sinu.positions[i + 2u] > zb - clr) {
+            sinu.positions[i + 2u] = zb - clr;
+          }
+        }
+      }
     }
 
     rep.sinus_pairs_built = 4u;

@@ -248,9 +248,9 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float sd_x = (0.0445f - adu) * 0.56f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Smooth organic feathered transition (~1.4 mm) so lips blend naturally into perioral skin!
-  const float edge_jit = (vnoise2(u * 280.0f, v * 280.0f, seed + 77u) - 0.5f) * 0.0010f;
-  lf.vermilion_01 = smoothstep01(-0.0030f, 0.0040f, sd + edge_jit);
+  // Smooth organic feathered transition (~1.8 mm) so lips blend seamlessly into perioral skin (zero painted edge!)
+  const float edge_jit = (vnoise2(u * 280.0f, v * 280.0f, seed + 77u) - 0.5f) * 0.0012f;
+  lf.vermilion_01 = smoothstep01(-0.0042f, 0.0048f, sd + edge_jit);
 
   // Crisp raised pale "white roll" tracing strictly around the outer lip margin!
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0024f, 2.0f)) * smoothstep01(0.047f, 0.012f, adu);
@@ -258,10 +258,12 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   // Crisp shaded oral stomion crease parting upper and lower vermilion cushions!
   lf.stomion_ao = std::exp(-std::pow((v - v_stom) / 0.0028f, 2.0f)) * smoothstep01(0.048f, 0.036f, adu);
 
-  // Moist wet-line peaking near stomion parting line & plump lower-lip anterior highlight cushion
-  const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0140f)) / 0.0105f, 2.0f)) *
-                           std::exp(-std::pow(adu / 0.025f, 2.0f));
-  lf.wet_line_01 = clamp01(lf.vermilion_01 * (std::exp(-std::pow((v - v_stom) / 0.0078f, 2.0f)) * 0.85f + lo_cushion * 0.68f));
+  // Skin Realism 3.0 Two-Zone Klein's Line Wetness:
+  // Restrict saliva gloss STRICTLY to the inner oral parting margin (`|v - v_stom| < 4.6 mm`) + delicate inner
+  // tubercle satin sheen so the outer 75% of the vermilion stays natural matte-satin human lip (ZERO lip-gloss look!)
+  const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0105f)) / 0.0075f, 2.0f)) *
+                           std::exp(-std::pow(adu / 0.022f, 2.0f));
+  lf.wet_line_01 = clamp01(lf.vermilion_01 * (std::exp(-std::pow((v - v_stom) / 0.0046f, 2.0f)) * 0.72f + lo_cushion * 0.22f));
 
   // Deep oral commissure shadow pockets at mouth corners (`adu ~ 0.045`)
   lf.commissure_ao = std::exp(-std::pow((adu - 0.0455f) / 0.0055f, 2.0f)) *
@@ -293,7 +295,7 @@ ProceduralSkinMapParams build_procedural_skin_map_params(
     int eye_res_px) noexcept {
   const auto gp = evaluate_human_genotype(genotype);
   ProceduralSkinMapParams p{};
-  p.face_res = std::clamp(face_res_px, 256, 2048);
+  p.face_res = std::clamp(face_res_px, 256, 4096);
   p.eye_res = std::clamp(eye_res_px, 128, 1024);
 
   // Deterministic character-specific seed from preset_id string
@@ -480,11 +482,13 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float pit2_sq = pit2 * pit2 * 0.32f;
         h += (collar - pit1_sq * 0.96f - pit2_sq * 0.42f) * pore_zone;
         occ *= (1.0f - (pit1_sq * 0.76f + pit2_sq * 0.28f) * pore_zone);
-        foll_ao[idx] += (pit1_sq * 0.36f + pit2_sq * 0.14f) * pore_zone;
+        // Subtle nasal-tip & alar sebaceous filament pore contrast (authentic 35mm macro nose skin!)
+        const float seb_fil = nose_tip_m * pit1_sq * 0.22f;
+        foll_ao[idx] += ((pit1_sq * 0.36f + pit2_sq * 0.14f) * pore_zone + seb_fil);
       }
 
       // --- 5. Vermilion Lip Relief + Raised White Roll + Philtrum Columns ---
-      h += lip.fissure_h * 0.82f + lip.white_roll_01 * 0.24f;
+      h += lip.fissure_h * 1.04f + lip.white_roll_01 * 0.26f;
       // Subtle twin vertical philtral columns descending from nasal base to Cupid's bow peaks
       const float phil_v = smoothstep01(0.382f, 0.402f, v) * (1.0f - smoothstep01(0.435f, 0.455f, v));
       const float phil_ridge = (std::exp(-std::pow((adu - 0.0115f) / 0.0042f, 2.0f)) -
@@ -604,11 +608,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         }
       }
 
-      // Dermal hemoglobin perfusion: subtle natural papillary blush + alar capillaries + soft lips + delicate waterline!
+      // Skin Realism 3.0: Asymmetric alar-crease micro-telangiectasias & weathered cheek capillary flush + tarsal pink!
       const float vasc_vis = 0.30f + 0.70f * mel_shield;
-      float hb = 0.44f + (n_mac - 0.5f) * 0.19f + (n_med - 0.5f) * 0.17f + (n_fin - 0.5f) * 0.06f +
-                 (malar_m * 0.18f * pheo_boost + nose_tip_m * 0.14f + alar_crease_m * 0.16f + ear_m * 0.20f +
-                  chin_m * 0.08f + cap_tree[idx] * 0.42f) * vasc_vis + lip.vermilion_01 * 0.34f + lo_waterline * 0.18f;
+      const float alar_asym = 0.65f + 0.55f * vnoise2(u * 48.0f + 3.1f, v * 48.0f, p.seed + 1409u);
+      float hb = 0.44f + (n_mac - 0.5f) * 0.20f + (n_med - 0.5f) * 0.18f + (n_fin - 0.5f) * 0.065f +
+                 (malar_m * 0.19f * pheo_boost + nose_tip_m * 0.15f + alar_crease_m * 0.21f * alar_asym + ear_m * 0.22f +
+                  chin_m * 0.06f + cap_tree[idx] * 0.48f) * vasc_vis + lip.vermilion_01 * 0.30f + lo_waterline * 0.26f;
 
       // Stage 4.25 Geriatric 68-95y diffuse facial dermatoporosis crepe, perioral barcode vertical lip rhytids,
       // senile lentigines, guttate hypomelanosis (IGH) & rare ruby cherry angiomas!
@@ -765,13 +770,16 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto vhl = voronoi2(u * 520.0f, v * 520.0f, p.seed + 1319u);
         foll_stipple = (1.0f - smoothstep01(0.0f, 0.34f, vhl.f1)) * baby_h;
       }
-      foll_ao[idx] += (baby_h * (0.28f + 0.24f * n_fin) + foll_stipple * 0.24f + deep_scalp * 0.38f) *
-                      (1.0f - 0.60f * p.hair_graying_01);
+      foll_ao[idx] += (baby_h * (0.34f + 0.24f * n_fin) + foll_stipple * 0.28f + deep_scalp * 0.68f) *
+                      (1.0f - 0.52f * p.hair_graying_01);
+      occ *= (1.0f - 0.56f * deep_scalp);
 
-      // --- 10. Signature Healed Character Scars (Maxim Left Eyebrow Scar & Nico Right Cheek Burn) ---
-      float sebum = clamp01(p.sebum_01 * (0.42f + 0.65f * nose_tip_m + 0.55f * nose_bridge_m +
-                                          0.48f * forehead_m + 0.32f * chin_m + 0.25f * medial_cheek_m) +
-                            lip.wet_line_01 * 0.76f + lip.white_roll_01 * 0.22f + lo_waterline * 0.85f);
+      // --- 10. Signature Healed Character Scars + Bony-Prominence Epidermal Tension Micro-Sheen ---
+      const float bony_sheen = (nose_bridge_m * 0.14f + malar_m * 0.10f * (0.4f + 0.6f * p.smile_01) + chin_m * 0.08f) * non_lip;
+      float sebum = clamp01((p.sebum_01 * (0.42f + 0.65f * nose_tip_m + 0.55f * nose_bridge_m +
+                                           0.48f * forehead_m + 0.32f * chin_m + 0.25f * medial_cheek_m) +
+                             bony_sheen) * (1.0f - 0.78f * deep_scalp) +
+                            lip.wet_line_01 * 0.68f + lip.white_roll_01 * 0.18f + lo_waterline * 0.90f);
       if (p.eyebrow_scar_01 > 0.05f) {
         // Stage 4.22: Diagonal healed fibrotic laceration slicing across anatomical Left eyebrow (`u ~ 0.552, v ~ 0.658`)
         // with recessed avascular collagen cleft + subtle raised hypertrophic wound margins (matches Maxim Walter!)

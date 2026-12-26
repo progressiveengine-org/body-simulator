@@ -190,21 +190,22 @@ GenotypePhenotype evaluate_human_genotype(const HumanGenotype& gt) noexcept {
 
   if (iris_m < 0.14f) {
     out.iris_color = (s.rs12203592_irf4_t >= 1u) ? IrisColorPreset::Blue : IrisColorPreset::GreyBlue;
+    // Physically calibrated linear-space iris reflectance (avoids neon cyan-white washout at portrait distance!)
     out.iris_rgb_linear = (out.iris_color == IrisColorPreset::Blue)
-                              ? std::array<float, 3>{0.14f, 0.42f, 0.72f}
-                              : std::array<float, 3>{0.26f, 0.44f, 0.56f};
+                              ? std::array<float, 3>{0.068f, 0.175f, 0.345f}
+                              : std::array<float, 3>{0.125f, 0.175f, 0.220f};
   } else if (iris_m < 0.30f) {
     out.iris_color = IrisColorPreset::Green;
-    out.iris_rgb_linear = {0.22f, 0.46f, 0.30f};
+    out.iris_rgb_linear = {0.088f, 0.195f, 0.112f};
   } else if (iris_m < 0.48f) {
     out.iris_color = IrisColorPreset::Hazel;
-    out.iris_rgb_linear = {0.36f, 0.34f, 0.16f};
+    out.iris_rgb_linear = {0.175f, 0.145f, 0.058f};
   } else if (iris_m < 0.64f) {
     out.iris_color = IrisColorPreset::LightBrown;
-    out.iris_rgb_linear = {0.34f, 0.20f, 0.09f};
+    out.iris_rgb_linear = {0.165f, 0.088f, 0.038f};
   } else {
     out.iris_color = IrisColorPreset::DarkBrown;
-    out.iris_rgb_linear = {0.14f, 0.075f, 0.038f};
+    out.iris_rgb_linear = {0.068f, 0.036f, 0.018f};
   }
 
   // 7. Hair Eumelanin, Pheomelanin, Curl Class (EDAR/TCHH/PRSS53), Shaft Diameter & Age Graying (IRF4)
@@ -601,7 +602,7 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.polygenic_muscle_z = 0.78f;
       g.polygenic_adiposity_z = 0.34f;
       g.polygenic_frame_z = 0.45f;
-      g.beard_grooming_01 = 0.76f;
+      g.beard_grooming_01 = 0.80f;
       break;
 
     case CharacterGenotypePreset::MalikOeztuerk:
@@ -646,7 +647,8 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.sex = BiologicalSex::Female;
       g.age_years = 23.0;
       g.height_m = 1.71;
-      g.snps = {1, 2, 2, 2, 2, 1, 1, 1, 0, 2, 0, 1, 0, 1, 1, 0, 0};
+      // Fiery natural copper-ginger hair (MC1R homozygotes + KITLG), warm hazel-green eyes, heavy freckles
+      g.snps = {1, 2, 2, 2, 2, 1, 2, 1, 1, 2, 0, 1, 0, 1, 1, 0, 0};
       g.markings = {0.08f, 0.88f, 0.0f, 0.0f, 0.0f};
       g.polygenic_muscle_z = 0.12f;
       g.polygenic_adiposity_z = -0.18f;
@@ -677,8 +679,8 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.sex = BiologicalSex::Female;
       g.age_years = 41.0;
       g.height_m = 1.71;
-      // Nordic cool ash-blonde, steel-blue eyes, Fitz II fair outdoor skin
-      g.snps = {2, 2, 2, 0, 0, 1, 2, 1, 0, 2, 0, 0, 0, 1, 1, 0, 0};
+      // Nordic cool platinum/ash-blonde (KITLG=2, SLC45A2=2, IRF4=0 keeps luminous blonde), steel-blue eyes
+      g.snps = {2, 2, 2, 0, 0, 0, 2, 1, 0, 2, 0, 0, 0, 1, 1, 0, 0};
       g.markings = {0.14f, 0.08f, 0.0f, 0.0f, 0.0f};
       g.polygenic_muscle_z = 0.42f;
       g.polygenic_adiposity_z = -0.32f;
@@ -709,8 +711,8 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.sex = BiologicalSex::Female;
       g.age_years = 34.0;
       g.height_m = 1.68;
-      // Warm outdoor Fitz II, warm hazel eyes, chestnut-brown wavy hair
-      g.snps = {1, 2, 2, 0, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 0};
+      // Warm outdoor Fitz II, warm hazel eyes, golden-chestnut wavy hair
+      g.snps = {1, 2, 2, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 0, 0};
       g.markings = {0.26f, 0.22f, 0.0f, 0.0f, 0.16f};
       g.polygenic_muscle_z = 0.48f;
       g.polygenic_adiposity_z = -0.18f;
@@ -773,8 +775,8 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.sex = BiologicalSex::Female;
       g.age_years = 27.0;
       g.height_m = 1.65;
-      // Soft porcelain Edwardian Fitz II, warm hazel-brown eyes, rich chestnut wavy hair
-      g.snps = {1, 2, 2, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0};
+      // Soft porcelain Edwardian Fitz II, warm hazel-brown eyes, rich warm chestnut-auburn wavy hair
+      g.snps = {1, 2, 2, 0, 1, 0, 1, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0};
       g.markings = {0.06f, 0.10f, 0.0f, 0.0f, 0.0f};
       g.polygenic_muscle_z = -0.18f;
       g.polygenic_adiposity_z = -0.12f;
@@ -789,8 +791,8 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.sex = BiologicalSex::Male;
       g.age_years = 46.0;
       g.height_m = 1.79;
-      // Gaunt 1810 aristocratic Fitz II, cool slate-blue/gray eyes, dark-brown wavy Regency hair w/ silver temples
-      g.snps = {2, 2, 2, 0, 0, 2, 0, 1, 0, 0, 0, 1, 1, 2, 0, 0, 0};
+      // Gaunt 1810 aristocratic Fitz II, cool slate-blue/gray eyes, dark-brown wavy Regency hair w/ subtle silver temples
+      g.snps = {2, 2, 2, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 2, 0, 0, 0};
       g.markings = {0.08f, 0.04f, 0.0f, 0.0f, 0.0f};
       g.polygenic_muscle_z = -0.05f;
       g.polygenic_adiposity_z = -0.62f;

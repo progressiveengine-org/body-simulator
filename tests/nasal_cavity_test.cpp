@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -119,6 +120,18 @@ int main() {
     check(rep_full.kiesselbach_branches_count == 15u, "5 feeding + 10 anastomotic Kiesselbach branches built");
     check(rep_full.has_sinus_layer && rep_full.sinus_pairs_built == 4u && rep_full.sinus_triangles > 800u,
           "All 4 bilateral paranasal sinus pairs built");
+    // Verify Cranial Cortical Containment Guard: paranasal sinuses must stay strictly posterior to anterior skull bone!
+    float bone_max_z = -1e9f, sinus_max_z = -1e9f;
+    for (const auto& pt : sk_full.parts) {
+      if (pt.name == "Head" || pt.name == "FrontalBone" || pt.name == "Frontal bone" ||
+          pt.name.rfind("Maxilla", 0) == 0 || pt.name.rfind("Zygomatic", 0) == 0) {
+        for (size_t i = 2u; i < pt.positions.size(); i += 3u) bone_max_z = std::max(bone_max_z, pt.positions[i]);
+      } else if (pt.name == "Nasal_ParanasalSinuses") {
+        for (size_t i = 2u; i < pt.positions.size(); i += 3u) sinus_max_z = std::max(sinus_max_z, pt.positions[i]);
+      }
+    }
+    check(bone_max_z > -100.0f && sinus_max_z < bone_max_z - 0.0015f,
+          "Paranasal sinuses stay strictly recessed behind anterior cranial cortical bone");
     check(rep_full.has_vibrissae_layer && rep_full.vibrissae_strands_emitted >= 12u, "Nasal vestibule vibrissae built");
     check(rep_sag.olfactory_filaments_count == 12u && rep_sag.valid, "Sagittal cutaway clips right half cleanly");
     std::printf("[PASS] nasal_cavity_test (internal): cart=%zu muco=%zu sinu=%zu CN1=%zu Kiessel=%zu vib=%zu cyc(L=%.2f->%.2f)\n",

@@ -94,8 +94,8 @@ R"GLSL(  } else if (vMat > 46.5) {
       // Stage 4.28 Enhanced Optical Corneal Refractive Caustic: key light focuses through convex cornea onto opposite iris crescent!
       vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
       float caustIn = smoothstep(pupilR + 0.020, min(0.88, pupilR + 0.22), rNorm);
-      float causticArc = pow(smoothstep(-0.18, 0.92, dot(dirUv, -keyXY)), 1.35) * caustIn * (1.0 - smoothstep(0.72, 0.97, rNorm));
-      stroma += (stroma * 0.85 + stromaTarget * 0.58) * (causticArc * (0.92 - 0.26 * irisMel));
+      float causticArc = pow(smoothstep(-0.18, 0.92, dot(dirUv, -keyXY)), 1.45) * caustIn * (1.0 - smoothstep(0.72, 0.97, rNorm));
+      stroma += (stroma * 0.58 + stromaTarget * 0.36) * (causticArc * (0.58 - 0.18 * irisMel));
 
       // Scalloped crenated dark pigmented pupillary ruff (`ectropion uveae`) locked dynamically to live `pupilR`!
       float crenate = 0.72 + 0.28 * sin(ang * 44.0);
@@ -152,7 +152,7 @@ R"GLSL(  } else if (vMat > 46.5) {
       vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
       float causticArc = smoothstep(-0.10, 0.85, dot(normalize(irisUV + vec2(1e-4)), -keyXY))
                        * smoothstep(pupilR + 0.025, min(0.90, pupilR + 0.24), rRefr) * (1.0 - smoothstep(0.76, 0.98, rRefr));
-      stroma += stromaTarget * (causticArc * (0.62 - 0.24 * irisMel));
+      stroma += stromaTarget * (causticArc * (0.38 - 0.16 * irisMel));
       float lidShade = 1.0 - 0.38 * smoothstep(0.12, 0.85, nGeo.y);
       stroma *= lidShade;
       float ruffW = mix(0.022, 0.011, smoothstep(0.20, 0.72, pupilR));
@@ -238,28 +238,50 @@ R"GLSL(  } else if (vMat > 46.5) {
       float localMel = clamp(mel * (1.0 + melDelta * 0.52) + max(0.0, melDelta) * 0.15 * clamp(1.10 - mel * 2.4, 0.18, 1.0)
                              + min(0.0, melDelta) * 0.055 + mottleMel * 0.016 * (1.0 - lipMask), 0.006, 0.54);
       float localPheo = clamp(pheo * (1.0 + max(0.0, melDelta) * 0.95), 0.004, 0.30);
-      float hbEff = clamp(hbLvl * (0.48 + 1.24 * hbMap) + 0.24 * flushS + mottleHb * 0.14 * (1.0 - lipMask), 0.08, 1.58);
+      // Stage 4.37 Localized inflammatory erythema (`hbMap > 0.48`, e.g., SLE butterfly malar rash & Cushing plethora)
+      // stays clinically vivid even when systemic anemia reduces baseline dermal hemoglobin (`hbLvl`)!
+      float localEryth = max(0.0, hbMap - 0.48);
+      float hbEff = clamp(hbLvl * (0.48 + 1.15 * min(hbMap, 0.52)) + localEryth * 1.85 + 0.24 * flushS +
+                          mottleHb * 0.14 * (1.0 - lipMask), 0.08, 1.95);
       vec3 dermisRef = vec3(0.89, 0.75, 0.67);
       vec3 melAtten  = exp(-vec3(3.45, 5.15, 6.95) * localMel - vec3(0.55, 1.45, 2.65) * localPheo);
       vec3 hbAtten   = exp(-vec3(0.075, 0.36, 0.46) * hbEff);
       vec3 skinCol   = dermisRef * melAtten * hbAtten;
+      // Superficial capillary telangiectatic blush boost on intense inflammatory lesions (SLE butterfly rash!)
+      if (localEryth > 0.14 && lipMask < 0.15) {
+        float rashW = smoothstep(0.14, 0.44, localEryth) * (1.0 - lipMask);
+        skinCol = mix(skinCol, skinCol * vec3(1.06, 0.62, 0.60), rashW * 0.68);
+      }
+
+      // Stage 4.37 Skin Realism 3.0 — Anatomical Three-Zone Facial Subdermal Chromophore Theory:
+      //   1. Upper third (forehead/temples): warm golden-carotene tint over thin frontal periosteum
+      //   2. Periorbital tear-trough (`0.5 mm` thin eyelid skin): cool violet-blue-umber venous muscle undertone
+      //   3. Lower third (perioral/jaw/chin): subtle cool olive-ivory stratum corneum shift (breaks mannequin peach!)
+      float aduF = abs(vUv.x - 0.50);
+      float zUpper = smoothstep(0.61, 0.70, vUv.y) * (1.0 - smoothstep(0.80, 0.88, vUv.y));
+      float zLower = (1.0 - smoothstep(0.32, 0.42, vUv.y)) * (1.0 - lipMask);
+      float zTearT = exp(-pow((aduF - 0.048) / 0.026, 2.0)) * exp(-pow((vUv.y - 0.526) / 0.017, 2.0)) * (1.0 - lipMask);
+      float fairVis = clamp(1.05 - mel * 2.2, 0.22, 1.0);
+      skinCol *= mix(vec3(1.0), vec3(1.018, 1.006, 0.968), zUpper * 0.72 * fairVis);
+      skinCol *= mix(vec3(1.0), vec3(0.968, 0.988, 0.982), zLower * (0.58 + 0.28 * isMaleS) * fairVis);
+      skinCol *= mix(vec3(1.0), vec3(0.86, 0.84, 0.93), zTearT * (0.28 + 0.24 * ageEl) * fairVis);
 
       // Subtle cool-slate follicular root tint (male 5-o'clock beard & dark hairline) + pore/eyelid crease cavity darkening
       vec3 follTint = mix(vec3(0.52, 0.44, 0.42), vec3(0.34, 0.36, 0.42), isMaleS * 0.65);
       skinCol = mix(skinCol, skinCol * follTint, clamp(follAo * 0.68, 0.0, 0.76));
 
-      // Stage 4.19 Two-Zone Wet-Dry Vermilion Lip Optics (Klein's Line Saliva Film vs Matte-Satin Dry Vermilion!)
-      // Naturally adapts from soft rose-coral in Fitz I-II to warm mahogany-plum in Fitz V-VI!
-      float lipWet = lipMask * smoothstep(0.40, 0.84, mapSeb);
+      // Stage 4.37 Skin Realism 3.0 Natural Matte-Satin Dry Vermilion vs Moist Inner Klein's Line!
+      // Eliminates artificial glossy orange "lip-gloss" sheen; outer 75% stays soft dusty rose-mauve matte-satin!
+      float lipWet = lipMask * smoothstep(0.50, 0.88, mapSeb);
       float lipDry = lipMask * (1.0 - lipWet);
       if (lipMask > 0.005) {
-        vec3 fairLip = skinCol * vec3(1.18, 0.56, 0.54) + vec3(0.025, 0.004, 0.005);
-        vec3 deepLip = skinCol * vec3(0.92, 0.58, 0.54);
+        vec3 fairLip = skinCol * vec3(1.06, 0.67, 0.66) + vec3(0.011, 0.002, 0.003);
+        vec3 deepLip = skinCol * vec3(0.90, 0.62, 0.59);
         vec3 vermCol = mix(fairLip, deepLip, smoothstep(0.04, 0.32, mel));
-        // Inner wet stomion mucosa has slightly higher subepithelial capillary chroma & translucent depth
-        vermCol = mix(vermCol, vermCol * vec3(0.97, 0.82, 0.84), lipWet * 0.58);
+        // Inner wet stomion mucosa has slightly richer subepithelial capillary depth
+        vermCol = mix(vermCol, vermCol * vec3(0.96, 0.81, 0.84), lipWet * 0.55);
         vermCol = mix(vermCol, vermCol * vec3(0.60, 0.66, 1.14), cyano * 0.70);
-        skinCol = mix(skinCol, vermCol, lipMask * (0.78 - 0.14 * isMaleS));
+        skinCol = mix(skinCol, vermCol, lipMask * (0.68 - 0.20 * isMaleS));
       }
 
       // Clinical cutaneous hyperbilirubinemia (jaundice) & arterial hypoxemia (cyanosis)
@@ -271,7 +293,7 @@ R"GLSL(  } else if (vMat > 46.5) {
 
       // Exact screen-space cotangent TBN micro-normal perturbation (zero UV swimming, mipmap anti-aliased!)
       // Crisp micro-normals shine cleanly in the unblurred Jimenez SSSSS specular channel while diffuse skin scatters smoothly!
-      float normStr = (0.68 + 0.16 * ageEl + 0.16 * lipMask) * uRelief;
+      float normStr = (0.68 + 0.16 * ageEl + 0.18 * lipMask) * uRelief;
       n = perturbNormalUv(n, vWorldPos, vUv, gradUv, normStr);
 
       // Stage 4.34 Anti-Aliased DSLR Micro-Pore Specular Sparkle Layer (breaks waxy oval highlights into living pores!)
@@ -291,20 +313,21 @@ R"GLSL(  } else if (vMat > 46.5) {
       }
 
       // Thin auricular & nasal-ala translucent SSS boost via BFAC0001 UV region!
-      float aduF = abs(vUv.x - 0.50);
       float earThinUv = smoothstep(0.21, 0.25, aduF) * smoothstep(0.40, 0.46, vUv.y) * (1.0 - smoothstep(0.58, 0.64, vUv.y));
       float noseAlaUv = exp(-pow(aduF / 0.038, 2.0)) * exp(-pow((vUv.y - 0.470) / 0.035, 2.0));
 
-      // Jimenez (2015) Dual-Lobe Skin Specular + Micro-Cavity Specular Occlusion + Per-Pore Roughness Breakup!
+      // Stage 4.37 Cristae-vs-Sulci Micro-Facet Specular Contrast + Matte-Satin Dry Lips!
+      // Raised epidermal cristae domes catch crisp oily glints while microscopic sulci grooves & outer lips stay matte!
       float poreRoughBoost = (1.0 - cavOcc) * (1.0 - lipWet * 0.85);
+      float cristaSharp = smoothstep(0.72, 0.96, cavOcc) * (1.0 - lipDry * 0.90);
       skinSpecOcc    = cavOcc;
       skinDualMix    = 0.70;
-      rough          = clamp(mix(0.36, 0.19, mapSeb) + 0.14 * poreRoughBoost - 0.09 * sweatS + 0.04 * lipDry - 0.15 * lipWet, 0.075, 0.52);
-      skinDualRough2 = clamp(mix(0.68, 0.50, mapSeb) + 0.06 * ageEl + 0.08 * poreRoughBoost - 0.06 * lipDry - 0.24 * lipWet, 0.22, 0.82);
+      rough          = clamp(mix(0.36, 0.19, mapSeb) + 0.16 * poreRoughBoost - 0.03 * cristaSharp - 0.09 * sweatS + 0.12 * lipDry - 0.14 * lipWet, 0.085, 0.56);
+      skinDualRough2 = clamp(mix(0.68, 0.50, mapSeb) + 0.06 * ageEl + 0.09 * poreRoughBoost + 0.04 * lipDry - 0.22 * lipWet, 0.24, 0.84);
       sss            = clamp(mix(0.90, 0.48, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.16 * ageEl) +
-                             0.16 * earThinUv + 0.10 * noseAlaUv + 0.09 * lipMask, 0.34, 0.98);
-      coat           = clamp(0.03 + 0.15 * mapSeb + 0.20 * lipDry + 0.84 * lipWet + 0.34 * sweatS, 0.02, 0.92) * cavOcc;
-      coatRough      = clamp(mix(0.30, 0.13, mapSeb) + 0.11 * poreRoughBoost - 0.05 * lipDry - 0.16 * lipWet - 0.08 * sweatS, 0.038, 0.42);
+                             0.18 * earThinUv + 0.14 * noseAlaUv + 0.09 * lipMask, 0.34, 0.98);
+      coat           = clamp(0.025 + 0.14 * mapSeb + 0.07 * lipDry + 0.70 * lipWet + 0.34 * sweatS, 0.02, 0.82) * cavOcc;
+      coatRough      = clamp(mix(0.30, 0.13, mapSeb) + 0.12 * poreRoughBoost + 0.06 * lipDry - 0.14 * lipWet - 0.08 * sweatS, 0.045, 0.46);
       f0Scalar       = 0.028;
       skinPeachFuzz  = mix(0.24, 0.11, isMaleS * 0.42 + sweatS * 0.58) * (1.0 - lipMask * 0.92);
       skinPeachCol   = mix(vec3(1.00, 0.91, 0.85), vec3(0.76, 0.58, 0.48), clamp(mel * 2.1, 0.0, 1.0));
