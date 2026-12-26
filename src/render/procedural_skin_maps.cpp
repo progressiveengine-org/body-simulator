@@ -278,7 +278,7 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
 ProceduralSkinMapParams build_procedural_skin_map_params(
     const BodyGenome& genome,
     const HumanGenotype& genotype,
-    const physiology::SkinPhysiologyOutput& skin_phys,
+    const physiology::SkinPhysiologyState& skin_phys,
     const anatomy::FaceHeadBuildResult& face_res,
     int face_res_px,
     int eye_res_px) noexcept {

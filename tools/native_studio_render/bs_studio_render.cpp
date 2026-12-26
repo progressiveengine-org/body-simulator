@@ -1201,7 +1201,7 @@ int main(int argc, char** argv) {
                   static_cast<int>(afrep.conformed_to_live_muscles),
                   afrep.total_triangles_added);
     }
-    bs::physiology::SkinPhysiologyOutput active_skp{};
+    bs::physiology::SkinPhysiologyState active_skp{};
     if (skin_mode != "none") {
       bs::anatomy::SkinBuildOptions skopt{};
       if (skin_mode == "hemisect" || skin_mode == "dissection") {

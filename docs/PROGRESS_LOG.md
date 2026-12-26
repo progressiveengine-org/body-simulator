@@ -2,7 +2,7 @@
 
 ## v114 — Stage 4.5: 11-Layer Biophysical Procedural Skin & Optical Eye Surface Engine + v113 Seamless Fixes
 - **100% Procedural Multi-Layer Facial Skin & Optical Eye Synthesizer** (`src/render/procedural_skin_maps.{h,cpp}`, `src/anatomy/skeleton_mesh.h`, `src/anatomy/face_head_system.cpp`):
-  - Synthesizes deterministic, zero-scan mipmapped GPU maps (`1536x1536` / `2048x2048` facial chromophore + Sobel micro-relief maps locked 1:1 to `BFAC0001` rest-pose UVs + `512x512` azimuthal-equidistant optical eye map) directly from `BodyGenome`, `HumanGenotype`, `SkinPhysiologyOutput`, and live FACS:
+  - Synthesizes deterministic, zero-scan mipmapped GPU maps (`1536x1536` / `2048x2048` facial chromophore + Sobel micro-relief maps locked 1:1 to `BFAC0001` rest-pose UVs + `512x512` azimuthal-equidistant optical eye map) directly from `BodyGenome`, `HumanGenotype`, `SkinPhysiologyState`, and live FACS:
     1. Continuous anatomical facial **Langer-line tension tensor field** (concentric around orbits/mouth, horizontal forehead, oblique malar/jaw).
     2. 2-scale domain-warped Voronoi **convex `Cristae Cutis` micro-domes & sharp `Sulci Cutis` furrows** oriented along Langer lines.
     3. **Zonal sebaceous pores** (`220-350 um` concave funnels w/ perifollicular collars on T-zone/nose/medial cheeks, `0` on eyelids/lips) & **micro-cavity specular occlusion** (`face_micro_rgba.b`).

@@ -62,12 +62,12 @@ struct ProceduralSkinMapPack {
   std::vector<uint8_t> eye_iris_sclera_rgba;
 };
 
-/// Populates `ProceduralSkinMapParams` cleanly from live `BodyGenome`, `HumanGenotype`, `SkinPhysiologyOutput`,
+/// Populates `ProceduralSkinMapParams` cleanly from live `BodyGenome`, `HumanGenotype`, `SkinPhysiologyState`,
 /// and `FacialIdentityParams` / `FacialExpressionFacs`!
 [[nodiscard]] ProceduralSkinMapParams build_procedural_skin_map_params(
     const BodyGenome& genome,
     const HumanGenotype& genotype,
-    const physiology::SkinPhysiologyOutput& skin_phys,
+    const physiology::SkinPhysiologyState& skin_phys,
     const anatomy::FaceHeadBuildResult& face_res,
     int face_res_px = 1536,
     int eye_res_px = 512) noexcept;
