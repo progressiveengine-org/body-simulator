@@ -8,6 +8,7 @@
 #include "anatomy/face_atlas.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skin_system.h"
 #include "core/body_params.h"
@@ -131,6 +132,25 @@ int main() {
     expect(bs::physics::fill_named_body_pose("contrapposto_l", pe, pr), "contrapposto_l pose must parse");
     expect(bs::physics::fill_named_body_pose("portrait_relaxed", pe, pr), "portrait_relaxed pose must parse");
     expect(bs::physics::fill_named_body_pose("geriatric_standing", pe, pr), "geriatric_standing pose must parse");
+    // Architectural guard: assign_skeleton_joint_ids must NEVER overwrite pre-baked per-vertex joint IDs
+    // on Skin_HeadFace, Eyes_GullstrandGlobes, Skin_IntegumentLimbs, or Oral_CavityGingivaTongue!
+    const auto rig_chk = bs::anatomy::extract_ct_skeleton_rig(sk_oral);
+    bs::anatomy::assign_skeleton_joint_ids(sk_oral, rig_chk);
+    const auto* f_chk = find_part(sk_oral, "Skin_HeadFace");
+    const auto* e_chk = find_part(sk_oral, "Eyes_GullstrandGlobes");
+    const auto* l_chk = find_part(sk_oral, "Skin_IntegumentLimbs");
+    bool head_jid_ok = false, eye_jid_ok = false, limb_jid_ok = false;
+    if (f_chk) {
+      for (uint8_t j : f_chk->vertex_joint_id) if (j == static_cast<uint8_t>(bs::anatomy::RigJointId::Head)) { head_jid_ok = true; break; }
+    }
+    if (e_chk) {
+      for (uint8_t j : e_chk->vertex_joint_id) if (j == static_cast<uint8_t>(bs::anatomy::RigJointId::Head)) { eye_jid_ok = true; break; }
+    }
+    if (l_chk) {
+      for (uint8_t j : l_chk->vertex_joint_id) if (j == static_cast<uint8_t>(bs::anatomy::RigJointId::ForearmL)) { limb_jid_ok = true; break; }
+    }
+    expect(head_jid_ok && eye_jid_ok && limb_jid_ok,
+           "assign_skeleton_joint_ids must preserve pre-baked Head/Forearm joint IDs on Skin_* and Eyes_*");
   }
   expect(aud_h.interpupillary_dist_mm >= 56.0f && aud_h.interpupillary_dist_mm <= 68.0f,
          "Clinical adult female IPD must lie in [56..68] mm");

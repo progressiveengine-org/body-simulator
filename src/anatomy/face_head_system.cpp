@@ -233,31 +233,68 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       }
     }
 
-    // 3. Translucent Wet Lower-Lid Lacrimal Tear Meniscus Ribbon (`EyeTearMeniscus` 198, rendered in Pass 2T!)
-    constexpr int kMU = 14, kMV = 6;
-    const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
-    for (int iu = 0; iu <= kMU; ++iu) {
-      const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
-      const float x_off = s * (-0.0102f + 0.0218f * u) * st_scale;
-      const float arc = std::sin(u * kPi);
-      const float y_off = (-0.0022f - 0.0032f * arc) * st_scale;
-      const float z_off = (0.0088f + 0.0033f * arc) * st_scale;
-      const V3 mc = ec + V3{x_off, y_off, z_off};
-      const float mr = (0.00048f + 0.00022f * arc) * st_scale;
-      for (int iv = 0; iv < kMV; ++iv) {
-        const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
-        const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});
-        push_v(mc + n * mr, n, static_cast<uint8_t>(BoneMaterialKind::EyeTearMeniscus), 240u);
+    // 2B. Plica semilunaris (crescentic pink conjunctival fold bridging caruncle onto nasal sclera!)
+    {
+      constexpr int kPU = 8, kPV = 6;
+      const uint32_t pl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      for (int iu = 0; iu <= kPU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kPU);  // 0 inferior -> 1 superior
+        const float arc = std::sin(u * kPi);
+        const float py = (-0.0044f + 0.0086f * u) * st_scale;
+        const float px = -s * (0.0094f - 0.0014f * arc) * st_scale;
+        const float pz = std::sqrt(std::max(1e-6f, r_globe * r_globe - px * px - py * py)) + 0.00018f * st_scale;
+        const V3 ctr = ec + V3{px, py, pz};
+        const float rx = (0.00045f + 0.00048f * arc) * st_scale;
+        const float rz = (0.00032f + 0.00035f * arc) * st_scale;
+        for (int iv = 0; iv < kPV; ++iv) {
+          const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kPV);
+          const V3 n = norm3({std::cos(ph), 0.0f, std::sin(ph)});
+          push_v(ctr + V3{n.x * rx, 0.0f, n.z * rz}, n,
+                 static_cast<uint8_t>(BoneMaterialKind::LipMucosa), 224u);
+        }
+      }
+      for (int iu = 0; iu < kPU; ++iu) {
+        for (int iv = 0; iv < kPV; ++iv) {
+          const uint32_t a0 = pl_base + static_cast<uint32_t>(iu * kPV + iv);
+          const uint32_t a1 = pl_base + static_cast<uint32_t>(iu * kPV + (iv + 1) % kPV);
+          const uint32_t b0 = pl_base + static_cast<uint32_t>((iu + 1) * kPV + iv);
+          const uint32_t b1 = pl_base + static_cast<uint32_t>((iu + 1) * kPV + (iv + 1) % kPV);
+          push_tri(a0, b0, b1);
+          push_tri(a0, b1, a1);
+        }
       }
     }
-    for (int iu = 0; iu < kMU; ++iu) {
-      for (int iv = 0; iv < kMV; ++iv) {
-        const uint32_t a0 = men_base + static_cast<uint32_t>(iu * kMV + iv);
-        const uint32_t a1 = men_base + static_cast<uint32_t>(iu * kMV + (iv + 1) % kMV);
-        const uint32_t b0 = men_base + static_cast<uint32_t>((iu + 1) * kMV + iv);
-        const uint32_t b1 = men_base + static_cast<uint32_t>((iu + 1) * kMV + (iv + 1) % kMV);
-        push_tri(a0, b0, b1);
-        push_tri(a0, b1, a1);
+
+    // 3. Translucent Wet Lower-Lid & Upper-Lid Lacrimal Tear Meniscus Ribbons (`EyeTearMeniscus` 198, Pass 2T!)
+    constexpr int kMU = 14, kMV = 6;
+    for (int lid = 0; lid < 2; ++lid) {
+      const bool is_upper_men = (lid == 1);
+      const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      for (int iu = 0; iu <= kMU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
+        const float x_off = s * (-0.0102f + 0.0218f * u) * st_scale;
+        const float arc = std::sin(u * kPi);
+        const float y_off = is_upper_men ? ((0.0018f + 0.0034f * arc) * st_scale)
+                                         : ((-0.0022f - 0.0032f * arc) * st_scale);
+        const float z_off = (0.0088f + (is_upper_men ? 0.0035f : 0.0033f) * arc) * st_scale;
+        const V3 mc = ec + V3{x_off, y_off, z_off};
+        const float mr = (is_upper_men ? (0.00032f + 0.00014f * arc) : (0.00048f + 0.00022f * arc)) * st_scale;
+        for (int iv = 0; iv < kMV; ++iv) {
+          const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
+          const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});
+          push_v(mc + n * mr, n, static_cast<uint8_t>(BoneMaterialKind::EyeTearMeniscus),
+                 is_upper_men ? 228u : 240u);
+        }
+      }
+      for (int iu = 0; iu < kMU; ++iu) {
+        for (int iv = 0; iv < kMV; ++iv) {
+          const uint32_t a0 = men_base + static_cast<uint32_t>(iu * kMV + iv);
+          const uint32_t a1 = men_base + static_cast<uint32_t>(iu * kMV + (iv + 1) % kMV);
+          const uint32_t b0 = men_base + static_cast<uint32_t>((iu + 1) * kMV + iv);
+          const uint32_t b1 = men_base + static_cast<uint32_t>((iu + 1) * kMV + (iv + 1) % kMV);
+          push_tri(a0, b0, b1);
+          push_tri(a0, b1, a1);
+        }
       }
     }
 
@@ -945,14 +982,14 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       const float is_up = smoothstep01(mouth_ctr.y - 0.002f * h_scale, mouth_ctr.y + 0.003f * h_scale, p.y);
       const float p25 = clamp01(facs.au25_lips_part);
       p.y += (0.0026f * is_up - 0.0034f * (1.0f - is_up)) * p25 * w_lips * h_scale;
-    } else if (facs.au26_jaw_drop < 0.05f && w_lips > 0.08f && std::fabs(p.y - mouth_ctr.y) < 0.0085f * h_scale &&
-               ax < 0.029f * h_scale && p.z > mouth_ctr.z - 0.018f * h_scale) {
-      // Gently seal upper & lower inner lip margins on closed neutral mouth so teeth never peek through stomion!
+    } else if (facs.au26_jaw_drop < 0.05f && w_lips > 0.08f && std::fabs(p.y - mouth_ctr.y) < 0.0095f * h_scale &&
+               ax < 0.030f * h_scale && p.z > mouth_ctr.z - 0.018f * h_scale) {
+      // Firmly seal upper & lower inner lip margins on closed neutral mouth so zero tooth edge glints through stomion!
       const float dy_m = p.y - mouth_ctr.y;
-      const float seal_w = w_lips * (1.0f - smoothstep01(0.0008f * h_scale, 0.0085f * h_scale, std::fabs(dy_m))) *
-                           (1.0f - smoothstep01(0.014f * h_scale, 0.029f * h_scale, ax));
-      p.y -= (dy_m >= 0.0f ? 1.0f : -1.0f) * 0.0014f * seal_w * h_scale;
-      p.z += 0.0012f * seal_w * h_scale;
+      const float seal_w = w_lips * (1.0f - smoothstep01(0.0006f * h_scale, 0.0095f * h_scale, std::fabs(dy_m))) *
+                           (1.0f - smoothstep01(0.015f * h_scale, 0.030f * h_scale, ax));
+      p.y -= (dy_m >= 0.0f ? 1.0f : -1.0f) * 0.0024f * seal_w * h_scale;
+      p.z += 0.0020f * seal_w * h_scale;
     }
     if (jaw_rot_rad > 1e-4f && w_jaw > 0.01f) {
       p = rotate_around_x(p, tmj_pivot, jaw_rot_rad * w_jaw);
@@ -992,6 +1029,29 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
         p.y -= jowl * 0.0028f * j_str * w_head_zone;
         p.z += jowl * 0.0016f * j_str * w_head_zone;
       }
+      // 3d. Geriatric (64-95y) temporal fossa hollowing, submalar buccal fat-pad atrophy & senile lip thinning
+      const float ger_f = smoothstep01(64.0f, 92.0f, age_f);
+      if (ger_f > 0.02f) {
+        // Sunken lateral temporal fossa above zygomatic arch
+        const float temp_h = std::exp(-std::pow((ax - 0.064f * h_scale) / (0.014f * h_scale), 2.0f)) *
+                             std::exp(-std::pow((p.y - (eye_y + 0.022f * h_scale)) / (0.018f * h_scale), 2.0f)) *
+                             smoothstep01(head_c.z - 0.005f * h_scale, head_c.z + 0.048f * h_scale, p.z);
+        p.x -= sx * 0.0034f * temp_h * ger_f * h_scale;
+        // Submalar buccal hollowing below zygomatic arch (emphasizes malar prominence in 85-95y)
+        const float buc_h = std::exp(-std::pow((ax - 0.049f * h_scale) / (0.016f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - (mouth_ctr.y + 0.012f * h_scale)) / (0.016f * h_scale), 2.0f)) * ant_mask;
+        p.x -= sx * 0.0032f * buc_h * ger_f * h_scale;
+        p.z -= 0.0020f * buc_h * ger_f * h_scale;
+        // Senile vermilion thinning & inward retrusion
+        if (w_lips > 0.08f) {
+          p.z -= 0.0016f * w_lips * ger_f * h_scale;
+        }
+      }
+    }
+    // 3e. Clinical adult auricular elongation (+0.22 mm/yr after 35y -> lower earlobe lengthening in 60-95y!)
+    if (w_ear > 0.05f && age_fold > 0.08f && p.y < eye_y - 0.006f * h_scale) {
+      const float lobe_w = smoothstep01(eye_y - 0.006f * h_scale, eye_y - 0.036f * h_scale, p.y);
+      p.y -= 0.0065f * age_fold * lobe_w * w_ear * h_scale;
     }
 
     if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
@@ -1157,7 +1217,7 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
           p.y > chin_pt.y - 0.015f * h_scale && p.y < nose_tip.y + 0.008f * h_scale) {
         const bool in_part_gap = mouth_open && std::fabs(p.y - mouth_ctr.y) < 0.010f * h_scale && std::fabs(p.x) < 0.028f * h_scale;
         if (!in_part_gap) {
-          enforce_radial_clearance(p, p, jaw_piv, teeth_pts, 0.0060f * h_scale, false, push_delta[i]);
+          enforce_radial_clearance(p, p, jaw_piv, teeth_pts, 0.0076f * h_scale, false, push_delta[i]);
         }
       }
       // 3) Full cranial vault, zygomatic arch, orbital rim & nasal bridge clearance (eliminates Doc/Maxim cheek bone chips!)

@@ -1527,7 +1527,10 @@ size_t build_adult_perineal_genital_layer(
     const float min_pm = std::clamp(static_cast<float>(ph.labia_minora_protrusion_mm), -4.0f, 24.0f) * 0.001f * st_scale;
     const float min_as = std::clamp(static_cast<float>(ph.labia_minora_asymmetry), -1.0f, 1.0f);
     const float clit_s = std::clamp(static_cast<float>(ph.clitoral_hood_length_mm) / 18.0f, 0.45f, 1.75f);
-    const float age_inv = 1.0f - 0.24f * clamp01((age_y - 25.0f) / 60.0f);
+    // Postmenopausal/geriatric (65-95y) hormonal involution: flattened mons, elongated lax corrugated labia majora,
+    // and resorbed/thinned labia minora calibrated to clinical geriatric pelvic morphology!
+    const float ger_p = smoothstep01(64.0f, 92.0f, age_y);
+    const float age_inv = (1.0f - 0.24f * clamp01((age_y - 25.0f) / 60.0f)) * (1.0f - 0.34f * ger_p);
 
     // Live anterior-to-inferior-to-posterior sagittal curve P_arch(u) anchored cleanly along the TRUE
     // anatomical female vulvar arch: anterior labial commissure at lower base of mons (`y_nadir + 3.8 cm`),
@@ -1616,11 +1619,11 @@ size_t build_adult_perineal_genital_layer(
         // Smooth taper into anterior commissure (`u -> 0`) and posterior perineum (`u -> 1`) with ZERO step!
         const float ant_tuck = -0.0032f * (1.0f - smoothstep01(0.0f, 0.22f, u)) * st_scale;
         const float post_tuck = -0.0028f * smoothstep01(0.80f, 1.0f, u) * st_scale;
-        const float rx = (0.0080f + 0.0030f * maj_f) * (0.12f + 0.88f * env) * st_scale;
-        const float rn = (0.0032f + 0.0026f * maj_f) * (0.10f + 0.90f * env) * st_scale;
+        const float rx = (0.0080f + 0.0030f * maj_f) * (1.0f - 0.24f * ger_p) * (0.12f + 0.88f * env) * st_scale;
+        const float rn = (0.0032f + 0.0026f * maj_f) * (1.0f - 0.28f * ger_p) * (0.10f + 0.90f * env) * st_scale;
         const float x_ctr = s * (cleft_half_gap + rx * 0.90f);
         const float n_lift = (-0.0046f + 0.0016f * maj_f) * env * st_scale + ant_tuck + post_tuck;
-        const V3 c_ring = pa + V3{x_ctr, 0.0f, 0.0f} + na * n_lift;
+        const V3 c_ring = pa + V3{x_ctr, -0.0055f * ger_p * env * st_scale, 0.0f} + na * n_lift;
         for (int iv = 0; iv < kV; ++iv) {
           const float ph_a = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kV);
           const float cph = std::cos(ph_a);  // +1 = lateral (+s), -1 = medial (toward rima pudendi)
@@ -2827,6 +2830,87 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             V3 cand = p_anthro[i] + n_anthro[i] * live_shift;
             if (breast_w > 0.01f && std::fabs(b_ptos_b) > 0.02f) {
               cand.y -= 0.018f * b_ptos_b * breast_w * st_scale;
+            }
+            // Stage 4.8 (v117) Clinical Geriatric Aging (64 -> 95y) Soft-Tissue Atrophy & Gravitational Ptosis:
+            // Strictly 0.0 for all adults <= 64y (preserves all young/mid-adult ANSUR II & Baunatal baselines 100%!).
+            // Grounded in 22-photo ~90y geriatric anatomical morphometry:
+            //   - Peripheral subcutaneous fat depletion (-50%..-68%) exposing clavicles, ribs, iliac crests & shins
+            //   - Regnault Grade III mammary ptosis (upper-pole hollowing + caudal pendulous lower-pole descent)
+            //   - Posterior triceps "batwing" skin sleeve drape, transverse abdominal/suprapubic apron rolls,
+            //     gluteal flattening + caudal infragluteal descent, suprapatellar knee rolls & mons flattening!
+            const float ger_a = smoothstep01(64.0f, 92.0f, age_y);
+            if (ger_a > 0.005f) {
+              const float yn = p_anthro[i].y / std::max(0.5f, st_scale);
+              const float axn = std::fabs(p_anthro[i].x) / std::max(0.5f, st_scale);
+              const float zn = p_anthro[i].z / std::max(0.5f, st_scale);
+              float ger_rad = 0.0f;
+              float ger_dy = 0.0f;
+              float ger_dz = 0.0f;
+
+              // 1. Peripheral sarcopenic/lipoatrophic thinning (clavicles, upper chest, forearms, shins)
+              if (pr == 0u && yn > 1.25f && zn > 0.0f) {
+                const float clav_w = smoothstep01(1.26f, 1.38f, yn) * smoothstep01(0.01f, 0.06f, zn);
+                ger_rad -= 0.0085f * clav_w * ger_a;
+              }
+              if (sid == 8u || sid == 9u || sid == 10u || sid == 11u) {
+                ger_rad -= 0.0055f * ger_a;
+              }
+
+              // 2. Regnault Grade III female mammary involution & pendulous ptosis
+              if (breast_w > 0.01f) {
+                const float up_pole = smoothstep01(1.21f, 1.32f, yn);
+                const float lo_pole = 1.0f - smoothstep01(1.18f, 1.27f, yn);
+                ger_rad -= (0.017f * up_pole + 0.010f * lo_pole) * breast_w * ger_a;
+                ger_dy  -= (0.042f * (0.35f + 0.65f * lo_pole)) * breast_w * ger_a;
+              }
+
+              // 3. Posterior triceps brachial skin sleeve drape
+              if ((pr == 1u || pr == 2u) && yn > 1.03f && yn < 1.30f) {
+                const float tr_w = smoothstep01(1.03f, 1.10f, yn) * (1.0f - smoothstep01(1.22f, 1.30f, yn)) *
+                                   smoothstep01(0.10f, 0.65f, -n_anthro[i].z);
+                ger_dy -= 0.020f * tr_w * ger_a;
+                ger_dz -= 0.011f * tr_w * ger_a;
+              }
+
+              // 4. Transverse abdominal rolls & soft suprapubic apron drape + mons flattening
+              if (pr == 0u && yn > 0.80f && yn < 1.17f && zn > 0.015f) {
+                const float abd_w = smoothstep01(0.86f, 0.93f, yn) * (1.0f - smoothstep01(1.09f, 1.16f, yn)) *
+                                    smoothstep01(0.02f, 0.07f, zn) * (1.0f - smoothstep01(0.11f, 0.16f, axn));
+                const float roll = std::sin((yn - 0.90f) * 84.0f) * 0.0042f;
+                ger_rad += roll * abd_w * ger_a;
+                ger_dy  -= 0.016f * abd_w * smoothstep01(1.06f, 0.91f, yn) * ger_a;
+                if (!is_male && yn < 0.89f && axn < 0.07f) {
+                  const float mons_w = (1.0f - smoothstep01(0.84f, 0.89f, yn)) * (1.0f - smoothstep01(0.035f, 0.070f, axn));
+                  ger_rad -= 0.0085f * mons_w * ger_a;
+                }
+              }
+
+              // 5. Gluteal flattening & caudal infragluteal fold descent
+              if ((pr == 0u || pr == 3u || pr == 4u) && yn > 0.74f && yn < 1.00f && zn < -0.025f) {
+                const float gl_w = smoothstep01(0.75f, 0.83f, yn) * (1.0f - smoothstep01(0.93f, 1.00f, yn)) *
+                                   smoothstep01(-0.025f, -0.075f, zn);
+                ger_rad -= 0.013f * smoothstep01(0.82f, 0.93f, yn) * gl_w * ger_a;
+                ger_dy  -= 0.022f * gl_w * ger_a;
+              }
+
+              // 6. Suprapatellar semilunar knee rolls & medial thigh skin drape
+              if (pr == 3u || pr == 4u) {
+                if (yn > 0.46f && yn < 0.57f && zn > 0.01f) {
+                  const float kp_w = smoothstep01(0.46f, 0.495f, yn) * (1.0f - smoothstep01(0.535f, 0.57f, yn)) *
+                                     smoothstep01(0.01f, 0.05f, zn);
+                  ger_rad += std::sin((yn - 0.48f) * 145.0f) * 0.0036f * kp_w * ger_a;
+                  ger_dy  -= 0.0075f * kp_w * ger_a;
+                }
+                if (yn > 0.56f && yn < 0.79f && axn < 0.095f) {
+                  const float mt_w = smoothstep01(0.56f, 0.62f, yn) * (1.0f - smoothstep01(0.73f, 0.79f, yn)) *
+                                     (1.0f - smoothstep01(0.045f, 0.095f, axn));
+                  ger_dy -= 0.010f * mt_w * ger_a;
+                }
+              }
+
+              cand = cand + n_anthro[i] * (ger_rad * st_scale);
+              cand.y += ger_dy * st_scale;
+              cand.z += ger_dz * st_scale;
             }
             if (cuff_f < 0.999f) {
               const V3 cuff_tgt = pts_fas[i] + n_anthro[i] * floor_m;

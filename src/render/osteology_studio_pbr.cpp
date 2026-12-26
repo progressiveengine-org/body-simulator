@@ -555,17 +555,25 @@ void main() {
       vec3 fabCol = mix(vec3(0.14, 0.16, 0.19), clamp(cAct, vec3(0.012), vec3(0.92)), cHas);
 
       float weave = 0.5 + 0.25 * (sin(vRestPos.x * 1650.0) * cos(vRestPos.y * 1650.0) + sin(vRestPos.z * 1650.0));
+      float clothBump = 0.0;
+      float clothBumpScale = 0.018;
+      // Subtle organic gravity-fold micro-wrinkling across every woven garment so fabrics catch directional softbox light!
+      float cFold = sin(vRestPos.y * 58.0 + vRestPos.x * 24.0 + nCnsMac * 5.2) * 0.55
+                  + cos(vRestPos.y * 115.0 - vRestPos.z * 36.0 + nCnsMid * 3.8) * 0.45;
       if (vMat > 190.5 && vMat < 191.5) {
         // 191 ClothLayer1Knit: chunky vertical ribbed wool knit sweater/cardigan/gaiter!
         float rib = 0.5 + 0.5 * cos(vRestPos.x * 780.0 + vRestPos.z * 780.0 + nCnsMac * 2.0);
         float yarn = 0.5 + 0.5 * sin(vRestPos.y * 1450.0 + rib * 3.14);
         fabCol *= (0.76 + 0.36 * rib) * (0.90 + 0.18 * yarn);
-        n = normalize(n + vec3(sin(vRestPos.x * 780.0) * 0.055 * uRelief, 0.0, 0.0));
+        clothBump = rib * 0.72 + yarn * 0.28 + cFold * 0.22;
+        clothBumpScale = 0.036;
         rough = 0.88; epimysSheen = 0.44;
       } else if (vMat > 191.5 && vMat < 192.5) {
-        // 192 ClothLayer2Trousers: diagonal indigo denim / rugged cargo twill weave!
+        // 192 ClothLayer2Trousers: diagonal indigo denim / rugged cargo twill weave with tangent-space ridge relief!
         float twill = 0.5 + 0.5 * sin((vRestPos.x + vRestPos.y + vRestPos.z) * 1850.0);
         fabCol *= (0.84 + 0.26 * twill) * (0.90 + 0.20 * nCnsMac);
+        clothBump = twill * 0.48 + cFold * 0.38;
+        clothBumpScale = 0.022;
         rough = 0.82; epimysSheen = 0.22;
       } else if (vMat > 189.5 && vMat < 190.5) {
         // 190 ClothLayer1Shirt: crisp medical scrub / blouse OR earth-tone plaid flannel!
@@ -578,23 +586,40 @@ void main() {
           fabCol = mix(fabCol, plaidWarm, px * py * 0.55 * uClothPattern.x);
         }
         fabCol *= (0.92 + 0.14 * weave);
+        clothBump = weave * 0.35 + cFold * 0.42;
+        clothBumpScale = 0.018;
         rough = 0.76; epimysSheen = 0.18;
       } else {
-        // 188/189 Outer coat/jacket/vest/apron/fleece (quilted diamond stitch, herringbone tweed, waxed sheen!)
+        // 188/189 Outer coat/jacket/vest/apron/fleece (quilted diamond pillow relief, herringbone tweed, waxed sheen!)
+        float puff = 0.0;
         if (vMat < 189.5 && uClothPattern.y > 0.20) {
           float q1 = abs(fract((vRestPos.x + vRestPos.y + vRestPos.z) * 18.0) - 0.5);
           float q2 = abs(fract((vRestPos.x - vRestPos.y + vRestPos.z) * 18.0) - 0.5);
-          float stitch = 1.0 - smoothstep(0.02, 0.07, min(q1, q2));
+          float qMin = min(q1, q2);
+          float stitch = 1.0 - smoothstep(0.02, 0.07, qMin);
+          puff = smoothstep(0.02, 0.32, qMin) * uClothPattern.y;
           fabCol *= (1.0 - 0.34 * stitch * uClothPattern.y);
         }
         if (uClothPattern.w > 0.20 && vMat > 192.5) {
           float hb = 0.5 + 0.5 * sin((vRestPos.x * 1400.0 + abs(fract(vRestPos.y * 85.0) - 0.5) * 40.0));
           fabCol *= (0.82 + 0.34 * hb);
+          puff += hb * 0.35;
         }
         fabCol *= (0.86 + 0.22 * weave) * (0.90 + 0.20 * nCnsMac);
+        clothBump = weave * 0.32 + cFold * 0.35 + puff * 0.65;
+        clothBumpScale = (puff > 0.05) ? 0.032 : 0.022;
         float wax = (vMat < 189.5) ? clamp(uClothColor0.a, 0.0, 1.0) : 0.25;
         rough = mix(0.84, 0.56, wax * 0.65);
         epimysSheen = mix(0.34, 0.18, wax);
+      }
+      // Screen-space tangent normal perturbation for authentic woven textile thread & fold shading!
+      {
+        vec3 dPdxC = dFdx(vWorldPos), dPdyC = dFdy(vWorldPos);
+        vec3 r1C = cross(dPdyC, n), r2C = cross(n, dPdxC);
+        float detC = dot(dPdxC, r1C);
+        if (abs(detC) > 1e-8) {
+          n = normalize(n - (r1C * dFdx(clothBump) + r2C * dFdy(clothBump)) * (sign(detC) * clothBumpScale * uRelief / max(abs(detC), 1e-4)));
+        }
       }
       // Authentic workshop oil grime patina (Kemal, Artjom, Nico!)
       if (uClothPattern.z > 0.10) {
@@ -618,13 +643,17 @@ void main() {
       vec3 bHair = normalize(cross(n, tHair));
       anisoT = tHair; anisoB = bHair; anisoActive = 1.0;
 
-      // Micro-fiber sub-strand grooves perpendicular to strand tangent (`bHair`) -> silky multi-hair separation!
-      vec2 fibH = evalFiberField(vRestPos, tHair, bHair, 0.018, 5200.0, 0.12);
+      // Micro-fiber sub-strand grooves perpendicular to strand tangent (`bHair`) + natural per-strand melanin jitter!
+      vec2 fibH = evalFiberField(vRestPos, tHair, bHair, 0.016, 6200.0, 0.14);
       float rootTip = clamp(bakedAo, 0.12, 1.0);
-      vec3 silverCol = mix(vec3(0.34, 0.35, 0.37), vec3(0.56, 0.57, 0.59), fibH.x * 0.55 + nCnsMid * 0.45);
-      vec3 strandCol = isGrayStrand ? silverCol : (pigCol * (0.74 + 0.48 * fibH.x) * (0.86 + 0.28 * nCnsMac));
-      baseCol = strandCol * mix(0.28, 1.05, smoothstep(0.14, 0.88, rootTip));
-      n = normalize(n + bHair * (fibH.y * 0.14 * uRelief));
+      // Natural per-strand sun-bleach / melanin shift across neighboring strands (no uniform painted wig color!)
+      float strandMel = (fibH.x - 0.5) * 0.24 + (nCnsMid - 0.5) * 0.16;
+      vec3 pigVaried = clamp(pigCol * vec3(1.0 + strandMel * 1.05, 1.0 + strandMel * 0.88, 1.0 + strandMel * 0.65),
+                             vec3(0.008), vec3(0.92));
+      vec3 silverCol = mix(vec3(0.36, 0.37, 0.40), vec3(0.64, 0.65, 0.68), fibH.x * 0.58 + nCnsMid * 0.42);
+      vec3 strandCol = isGrayStrand ? silverCol : (pigVaried * (0.76 + 0.46 * fibH.x) * (0.86 + 0.28 * nCnsMac));
+      baseCol = strandCol * mix(0.30, 1.08, smoothstep(0.14, 0.88, rootTip));
+      n = normalize(n + bHair * (fibH.y * 0.16 * uRelief));
       rough = clamp(hairRough + (1.0 - fibH.x) * 0.12, 0.24, 0.62);
       anisoRoughT = clamp(hairRough * 0.65, 0.14, 0.34);
       anisoRoughB = clamp(hairRough * 1.95, 0.45, 0.80);
@@ -1558,11 +1587,29 @@ void main() {
       float arDist = length(vec2((axS - arX) / arR, (vRestPos.y - arY) / arR));
       float areolaMask = (1.0 - smoothstep(0.64, 1.12, arDist)) * smoothstep(0.065, 0.125, vRestPos.z) * smoothstep(0.32, 0.75, nGeo.z);
 
-      float hbEff = clamp(hbLvl * (0.88 + 0.24 * mesoS + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, vRestPos.y)) * (1.0 - 0.18 * gerEl), 0.08, 1.15);
-      vec3 dermisRef = mix(vec3(0.88, 0.74, 0.66), vec3(0.84, 0.73, 0.62), gerEl * 0.55);
-      vec3 melAtten  = exp(-vec3(3.45, 5.15, 6.95) * regionalMel - vec3(0.55, 1.45, 2.65) * pheo);
-      vec3 hbAtten   = exp(-vec3(0.09, 0.34, 0.42) * hbEff);
-      vec3 skinCol   = dermisRef * melAtten * hbAtten;
+      float hbEff = clamp(hbLvl * (0.88 + 0.24 * mesoS + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, vRestPos.y)) * (1.0 - 0.22 * gerEl), 0.08, 1.15);
+      // Bimodal 80-95y geriatric cutaneous palette (22-photo clinical CIELAB calibration):
+      // Pale hypoperfused parchment-ivory in sheltered zones vs solar-elastotic ochre on sun-exposed décolleté/forearms/shins!
+      vec3 paleIvory  = vec3(0.87, 0.80, 0.72);
+      vec3 solarOchre = vec3(0.82, 0.69, 0.51);
+      vec3 gerRef     = mix(paleIvory, solarOchre, clamp(sunZone * 0.72 + macS * 0.28, 0.0, 1.0));
+      vec3 dermisRef  = mix(vec3(0.88, 0.74, 0.66), gerRef, gerEl * 0.78);
+      vec3 melAtten   = exp(-vec3(3.45, 5.15, 6.95) * regionalMel - vec3(0.55, 1.45, 2.65) * pheo);
+      vec3 hbAtten    = exp(-vec3(0.09, 0.34, 0.42) * hbEff);
+      vec3 skinCol    = dermisRef * melAtten * hbAtten;
+      // Retiform cutis-marmorata-like spatial mottling (std L* ~ 5-9 in geriatric skin)
+      if (gerEl > 0.05) {
+        float retMot = smoothstep(0.24, 0.78, fbm3(vRestPos * 32.0 + vec3(3.7, 9.1, 4.4)));
+        skinCol *= mix(0.91, 1.07, retMot * gerEl);
+      }
+      // Anterior neck vertical platysmal cords (3-6 mm raised cords, 15-30 mm spacing) in geriatric 75-95y subjects!
+      float platCord = 0.0;
+      if (gerEl > 0.08 && vRestPos.y > 1.38 && vRestPos.y < 1.54 && vRestPos.z > 0.01 && axS < 0.055) {
+        float neckW = smoothstep(1.38, 1.42, vRestPos.y) * (1.0 - smoothstep(1.50, 1.54, vRestPos.y))
+                    * (1.0 - smoothstep(0.025, 0.055, axS));
+        platCord = (exp(-pow((axS - 0.012) / 0.0042, 2.0)) + exp(-pow((axS - 0.027) / 0.0048, 2.0))) * neckW * gerEl;
+        skinCol *= (1.0 - 0.10 * platCord);
+      }
 
       vec3 blushTint = skinCol * vec3(1.06, 0.87, 0.84);
       skinCol = mix(skinCol, blushTint, smoothstep(0.44, 0.82, macS * 0.55 + mesoS * 0.45) * (0.22 + 0.26 * flushS) * clamp(1.0 - mel * 1.8, 0.15, 1.0));
@@ -1585,9 +1632,9 @@ void main() {
 
       baseCol = skinCol * mix(0.92, 1.02, cavOcc);
 
-      // Analytical 3D convex cristae + concave pore + geriatric cross-crepe normal gradient
+      // Analytical 3D convex cristae + concave pore + geriatric cross-crepe + platysmal neck cord normal gradient
       float eSp = 0.0009;
-      float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl) + crepeNet * (0.28 * gerEl * fadeLine);
+      float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl) + crepeNet * (0.28 * gerEl * fadeLine) + platCord * 0.32;
       float hx = sqrt(clamp(voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
                - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
                + (1.0 - abs(sin((vRestPos.x + eSp) * 620.0 - vRestPos.y * 290.0 + mesoS * 6.2))) * (0.14 * gerEl * fadeLine);
@@ -2108,22 +2155,24 @@ void main() {
   float termBand = max(0.0, wrapKey - ndlKey) * (0.28 + 0.72 * shadow);
   float backScatter = pow(clamp(dot(v, -lKey + n * 0.38), 0.0, 1.0), 3.0) * thinness * sss * (1.0 - shadow * 0.55);
   vec3 sssContrib = sssTint * (termBand * 0.48 * sss + backScatter * 0.58) * keyIrr;
-  // Penner & Borshukov (2011) Pre-Integrated RGB Skin Subsurface Scattering:
-  // Deep red hemoglobin scatters smoothly across the light/shadow terminator (`wrapR`), green moderately (`wrapG`),
-  // blue tightly (`wrapB`), PLUS a saturated crimson terminator band right at `ndl ~ 0` -> ZERO clay-gray shadows!
+  // Penner & Borshukov (2011) Pre-Integrated RGB Skin Subsurface Scattering (v117 AO-modulated):
+  // Balanced RGB wrap coupled with Jimenez SSSSS & cavity `bakedAo` attenuation so deep concave eyelid sockets
+  // and nostril alae NEVER glow salmon-orange while lit cheek/ear terminators stay warm and lifelike!
   if (vMat > 40.5 && vMat < 41.5) {
     float ndlRaw = dot(nGeoSafe, lKey);  // Geometric normal drives macro dermal scatter (blurs micro-pores in red!)
     float ndlMic = dot(n, lKey);
+    float aoSss  = 0.16 + 0.84 * smoothstep(0.18, 0.92, bakedAo);
     vec3 wrapRgb = vec3(
-        max(0.0, (ndlRaw + 0.72 * sss) / (1.0 + 0.72 * sss)),
-        max(0.0, (mix(ndlRaw, ndlMic, 0.45) + 0.28 * sss) / (1.0 + 0.28 * sss)),
-        max(0.0, (ndlMic + 0.07 * sss) / (1.0 + 0.07 * sss)));
-    float termPeak = exp(-pow((ndlRaw - 0.05) / 0.36, 2.0)) * sss * (0.38 + 0.62 * shadow);
-    vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.36 + 0.64 * shadow);
-    float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.48 * sss) / (1.0 + 0.48 * sss)) - ndlFill;
-    sssContrib = (bandRgb * mix(vec3(1.0), sssTint, 0.52) * 0.76
-                + sssTint * (termPeak * 0.22 + backScatter * 0.56)) * keyIrr
-               + sssTint * max(0.0, fillWrap) * 0.26 * fillIrr;
+        max(0.0, (ndlRaw + 0.40 * sss) / (1.0 + 0.40 * sss)),
+        max(0.0, (mix(ndlRaw, ndlMic, 0.45) + 0.24 * sss) / (1.0 + 0.24 * sss)),
+        max(0.0, (ndlMic + 0.13 * sss) / (1.0 + 0.13 * sss)));
+    float termPeak = exp(-pow((ndlRaw - 0.06) / 0.34, 2.0)) * sss * (0.25 + 0.75 * shadow);
+    vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.28 + 0.72 * shadow);
+    float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.34 * sss) / (1.0 + 0.34 * sss)) - ndlFill;
+    vec3 softSssTint = mix(vec3(0.88, 0.56, 0.44), sssTint, 0.55);
+    sssContrib = ((bandRgb * mix(vec3(1.0), softSssTint, 0.44) * 0.44
+                + softSssTint * (termPeak * 0.08 + backScatter * 0.48)) * keyIrr
+                + softSssTint * max(0.0, fillWrap) * 0.16 * fillIrr) * aoSss;
   }
 
   vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
@@ -2182,26 +2231,64 @@ void main() {
     sheenCol += skinPeachCol * fuzzRim * (keyIrr * lightWrapF * (0.28 + 0.72 * shadow) * 0.38 + rimIrr * 0.58 + fillIrr * 0.24);
   }
 
-  // Stage 3 (v112) Energy-Conserving Marschner (2003) Dual-Lobe Hair Specular (R cool cuticle lobe +4 deg
-  // + TRT pigment-tinted secondary reflection -6 deg + backlit TT rim halo; disables redundant GGX glare!)
+  // Stage 4.8 (v117) Full Chiang (2016) R/TT/TRT + Zinke (2008) Dual Scattering Multi-Bounce Hair BRDF (> HairWorks!):
+  // Evaluates longitudinal cuticle-shifted Gaussians M_p(theta_h), azimuthal Fresnel/transmission/caustic N_p(phi),
+  // Beer-Lambert cortex absorption, and warm multi-bounce Dual Scattering across ALL 3 studio lights (Key, Fill, Rim)!
   vec3 hairSpecExtra = vec3(0.0);
   if (vMat > 185.5 && vMat < 187.5) {
-    specKey *= 0.12; specFill *= 0.08; specRim *= 0.08; envSpec *= 0.16; sheenCol *= 0.15;
+    // Suppress isotropic GGX + flat Lambertian diffuse so physical fiber scattering governs energy cleanly
+    specKey *= 0.06; specFill *= 0.05; specRim *= 0.05; envSpec *= 0.18; sheenCol *= 0.12;
+    directDiff *= 0.24; envDiff *= 0.72;
     bool isGrayH = (vMat > 186.5);
     vec3 tH = normalize(anisoT);
-    vec3 hKey = normalize(lKey + v);
-    vec3 hRim = normalize(lRim + v);
-    float tdH_R   = dot(normalize(tH + n * 0.070), hKey);
-    float tdH_TRT = dot(normalize(tH - n * 0.105), hKey);
-    float sinR    = sqrt(max(0.0, 1.0 - tdH_R * tdH_R));
-    float sinTRT  = sqrt(max(0.0, 1.0 - tdH_TRT * tdH_TRT));
-    float lobeR   = pow(sinR, 96.0) * 0.14;
-    float lobeTRT = pow(sinTRT, 32.0) * (isGrayH ? 0.10 : 0.22);
-    float rimSin  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));
-    float lobeTT  = pow(rimSin, 24.0) * pow(1.0 - ndv, 2.2) * 0.20;
-    vec3 trtCol   = isGrayH ? vec3(0.76, 0.78, 0.82) : min(vec3(0.95), baseCol * 1.85);
-    hairSpecExtra = (vec3(0.94, 0.96, 1.00) * lobeR + trtCol * lobeTRT) * keyIrr * shadow * (0.35 + 0.65 * bakedAo)
-                  + sssTint * lobeTT * rimIrr * (0.40 + 0.60 * bakedAo);
+    float hairBeta = clamp(mix(0.28, uHairParams.z, step(0.005, uHairColor.x + uHairColor.y + uHairColor.z)), 0.16, 0.48);
+    float alphaRad = radians(clamp(mix(3.6, uHairParams.w, step(0.005, uHairColor.x + uHairColor.y + uHairColor.z)), 2.0, 6.0));
+    float sinThO = clamp(dot(tH, v), -0.995, 0.995);
+    float thO    = asin(sinThO);
+    vec3 vPerp   = v - tH * sinThO;
+    float vPerpL = max(1e-4, length(vPerp));
+    vec3 hairAlb = isGrayH ? vec3(0.68, 0.70, 0.74) : clamp(baseCol * 1.35 + vec3(0.012), vec3(0.015), vec3(0.88));
+    // Zinke (2008) Dual Scattering optical depth proxy (`nDepth` higher inside shadowed roots -> warm rich multi-bounce!)
+    float nDepth = mix(2.1, 0.15, clamp(bakedAo, 0.0, 1.0));
+    vec3 aF      = clamp(sqrt(hairAlb) * 0.85 + vec3(0.05), vec3(0.05), vec3(0.92));
+    vec3 tGlobal = pow(aF, vec3(nDepth * 0.62));
+    float vR     = max(0.012, hairBeta * hairBeta * 0.30);
+    float vTT    = max(0.010, hairBeta * hairBeta * 0.20);
+    float vTRT   = max(0.032, hairBeta * hairBeta * 1.25);
+
+    vec3 lDirs[3]; lDirs[0] = lKey; lDirs[1] = lFill; lDirs[2] = lRim;
+    vec3 lIrrs[3]; lIrrs[0] = keyIrr * (0.28 + 0.72 * shadow); lIrrs[1] = fillIrr * 0.82; lIrrs[2] = rimIrr * 0.95;
+    for (int li = 0; li < 3; ++li) {
+      vec3 lD = lDirs[li];
+      float sinThI = clamp(dot(tH, lD), -0.995, 0.995);
+      float thI    = asin(sinThI);
+      float thH    = 0.5 * (thI + thO);
+      float thD    = 0.5 * (thO - thI);
+      float cosThD = max(0.10, cos(thD));
+      vec3 lPerp   = lD - tH * sinThI;
+      float cosPhi = clamp(dot(lPerp, vPerp) / max(1e-4, length(lPerp) * vPerpL), -1.0, 1.0);
+      float cosHPhi = sqrt(clamp(0.5 + 0.5 * cosPhi, 0.0, 1.0));
+      float fR      = 0.0465 + 0.9535 * pow(1.0 - clamp(cosThD * cosHPhi, 0.0, 1.0), 5.0);
+      // Longitudinal Marschner/Chiang Gaussians shifted by cuticle scale tilt `alpha`
+      float mR   = exp(-((thH - alphaRad) * (thH - alphaRad)) / (2.0 * vR))   / max(0.22, sqrt(6.283185 * vR));
+      float mTT  = exp(-((thH + 0.5 * alphaRad) * (thH + 0.5 * alphaRad)) / (2.0 * vTT)) / max(0.20, sqrt(6.283185 * vTT));
+      float mTRT = exp(-((thH + 1.5 * alphaRad) * (thH + 1.5 * alphaRad)) / (2.0 * vTRT)) / max(0.28, sqrt(6.283185 * vTRT));
+      // Azimuthal scattering + Marschner caustic glint peak near phi ~ 50 deg
+      float nR   = 0.25 * cosHPhi;
+      float nTT  = exp(-3.65 * cosPhi - 3.98) * 1.45;
+      float nTRT = 0.14 + 0.26 * exp(-6.5 * (cosPhi - 0.62) * (cosPhi - 0.62));
+      // Beer-Lambert cortex transmission
+      vec3 attTT  = pow(hairAlb, vec3(0.78 / cosThD));
+      vec3 attTRT = attTT * attTT;
+      // Single-scattering fiber lobes (R cool specular + TT warm backlit halo + TRT rich tinted secondary glint)
+      vec3 fSingle = vec3(0.95, 0.97, 1.00) * (fR * mR * nR * 0.28)
+                   + attTT  * ((1.0 - fR) * (1.0 - fR) * mTT * nTT * 0.42)
+                   + attTRT * ((1.0 - fR) * (1.0 - fR) * fR * mTRT * nTRT * 2.40);
+      // Zinke (2008) Dual Scattering multi-bounce local scatter (keeps blonde/auburn/silver luminous & rich!)
+      float wrapL = clamp(dot(n, lD) * 0.55 + 0.45, 0.08, 1.0);
+      vec3 fDual  = (hairAlb * tGlobal * wrapL * 0.42) / PI;
+      hairSpecExtra += (fSingle * (0.36 + 0.64 * bakedAo) + fDual * (0.45 + 0.55 * bakedAo)) * lIrrs[li];
+    }
   }
 
   vec3 diffHdr = kDiff * (directDiff + envDiff) * uExposure;
@@ -3115,24 +3202,24 @@ float evalGgxSpec(vec3 n, vec3 v, vec3 l, float rough, float f0) {
 }
 
 vec3 evalOctaboxCatchlight(vec3 reflD, vec3 keyDir, float rough) {
-  float glossyW = 1.0 - smoothstep(0.015, 0.16, rough);
-  vec3 octaDir = normalize(keyDir * 0.56 + vec3(0.22, 0.42, 0.68));
+  float glossyW = 1.0 - smoothstep(0.015, 0.14, rough);
+  vec3 octaDir = normalize(keyDir * 0.58 + vec3(0.24, 0.44, 0.66));
   vec3 oU = normalize(cross(vec3(0.0, 1.0, 0.0), octaDir));
   vec3 oV = cross(octaDir, oU);
   float oDot = dot(reflD, octaDir);
   vec3 c = vec3(0.0);
-  if (oDot > 0.72) {
+  if (oDot > 0.84) {
     float pu = abs(dot(reflD, oU)) / max(oDot, 0.1);
     float pv = abs(dot(reflD, oV)) / max(oDot, 0.1);
-    float boxDist = max(max(pu / 0.24, pv / 0.20), (pu + pv) / 0.34);
-    float softbox = (1.0 - smoothstep(0.76, 1.05, boxDist)) * glossyW;
-    c += vec3(3.45, 3.15, 2.75) * softbox;
+    float boxDist = max(max(pu / 0.125, pv / 0.105), (pu + pv) / 0.185);
+    float softbox = (1.0 - smoothstep(0.74, 1.02, boxDist)) * glossyW;
+    c += vec3(3.60, 3.30, 2.95) * softbox;
   }
-  vec3 clamDir = normalize(vec3(0.0, -0.34, 0.94));
+  vec3 clamDir = normalize(vec3(0.0, -0.38, 0.92));
   float cDot = dot(reflD, clamDir);
-  if (cDot > 0.78) {
-    float clam = smoothstep(0.86, 0.96, cDot) * glossyW;
-    c += vec3(0.88, 0.92, 1.00) * (clam * 0.78);
+  if (cDot > 0.90) {
+    float clam = smoothstep(0.92, 0.98, cDot) * glossyW;
+    c += vec3(0.75, 0.80, 0.88) * (clam * 0.18);
   }
   return c;
 }
@@ -3148,40 +3235,42 @@ void main() {
 
   if (vMat > 199.5) {
     // 200 CorneaRefractiveDome: crystal-clear outer Gullstrand convex corneal shell (IOR 1.376, F0 = 0.025)!
-    // Nearly invisible straight-on so recessed stromal iris & Fuchs crypts stay 100% sharp, with glassy catchlight parallax!
-    float fres = 0.025 + 0.975 * pow(1.0 - ndv, 4.6);
-    float spKey = evalGgxSpec(n, v, lKey, 0.014, 0.028);
-    float spRim = evalGgxSpec(n, v, lRim, 0.028, 0.028);
-    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.014);
-    vec3 reflCol = (vec3(3.0, 2.7, 2.3) * spKey + vec3(1.1, 1.25, 1.55) * spRim + catchL * 0.95 + vec3(0.35, 0.42, 0.52) * fres * 0.55) * uExposure;
-    float edgeFade = smoothstep(0.04, 0.24, clamp(vAo, 0.0, 1.0));
-    float alpha = clamp((fres * 0.28 + clamp(dot(reflCol, vec3(0.3, 0.5, 0.2)) * 0.34, 0.0, 0.72)) * edgeFade, 0.0, 0.86);
-    fragColor = vec4(clamp(reflCol * uHdrEncode / max(alpha, 0.06), 0.0, 65000.0), alpha);
+    // 97% optically transparent over recessed iris so dark brown/blue/green irises stay vivid at ALL camera distances,
+    // adding ONLY crisp localized studio octabox catchlight & whisper-thin grazing Fresnel sheen!
+    float fres = 0.024 + 0.976 * pow(1.0 - ndv, 5.2);
+    float spKey = evalGgxSpec(n, v, lKey, 0.011, 0.025);
+    float spRim = evalGgxSpec(n, v, lRim, 0.022, 0.025);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.012);
+    vec3 reflCol = (vec3(3.1, 2.8, 2.4) * spKey * 0.75 + vec3(0.9, 1.05, 1.3) * spRim * 0.45 + catchL * 0.95 + vec3(0.28, 0.34, 0.44) * fres * 0.14) * uExposure;
+    float edgeFade = smoothstep(0.06, 0.28, clamp(vAo, 0.0, 1.0));
+    float hiLum = dot(reflCol, vec3(0.3, 0.5, 0.2));
+    float alpha = clamp((fres * 0.09 + clamp(hiLum * 0.26, 0.0, 0.58)) * edgeFade, 0.0, 0.62);
+    fragColor = vec4(clamp(reflCol * uHdrEncode / max(alpha, 0.04), 0.0, 65000.0), alpha);
   } else if (vMat > 198.5) {
     // 199 EyeOcclusionShell: MetaHuman soft upper-eyelid & medial/lateral canthal contact shadow over eyeball!
     float shMask = clamp(vAo, 0.0, 1.0);
-    float alpha = clamp(shMask * 0.48, 0.0, 0.54);
-    vec3 shadowCol = vec3(0.024, 0.014, 0.012) * uExposure * uHdrEncode;
+    float alpha = clamp(shMask * 0.44, 0.0, 0.50);
+    vec3 shadowCol = vec3(0.022, 0.014, 0.012) * uExposure * uHdrEncode;
     fragColor = vec4(shadowCol, alpha);
   } else if (vMat > 197.5) {
-    // 198 EyeTearMeniscus: wet translucent lacrimal meniscus strip bridging lower lid & sclera (IOR 1.337)
-    float fres = 0.021 + 0.979 * pow(1.0 - ndv, 3.8);
-    float spKey = evalGgxSpec(n, v, lKey, 0.022, 0.025);
-    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.022);
-    vec3 wetCol = (vec3(0.42, 0.32, 0.30) * 0.15 + vec3(3.1, 2.8, 2.4) * spKey * 0.95 + catchL * 0.55 + vec3(0.55, 0.62, 0.70) * fres * 0.45) * uExposure;
-    float alpha = clamp(0.14 + fres * 0.36 + clamp(spKey * 0.55, 0.0, 0.45), 0.0, 0.78);
-    fragColor = vec4(clamp(wetCol * uHdrEncode / max(alpha, 0.14), 0.0, 65000.0), alpha);
+    // 198 EyeTearMeniscus: wet translucent lacrimal meniscus strip bridging lids & sclera (IOR 1.337)
+    float fres = 0.021 + 0.979 * pow(1.0 - ndv, 4.2);
+    float spKey = evalGgxSpec(n, v, lKey, 0.018, 0.025);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.018);
+    vec3 wetCol = (vec3(0.38, 0.28, 0.26) * 0.10 + vec3(3.1, 2.8, 2.4) * spKey * 0.85 + catchL * 0.48 + vec3(0.45, 0.52, 0.60) * fres * 0.22) * uExposure;
+    float alpha = clamp(0.08 + fres * 0.24 + clamp(spKey * 0.48, 0.0, 0.42), 0.0, 0.62);
+    fragColor = vec4(clamp(wetCol * uHdrEncode / max(alpha, 0.08), 0.0, 65000.0), alpha);
   } else {
     // 196 GearOpticalLens: curved optical eyeglass / goggle glass lens (IOR 1.52) with subtle emerald-cyan AR coating!
-    float fres = 0.042 + 0.958 * pow(1.0 - ndv, 4.2);
-    float spKey = evalGgxSpec(n, v, lKey, 0.024, 0.045);
-    float spRim = evalGgxSpec(n, v, lRim, 0.042, 0.045);
-    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.028);
-    vec3 arTint = vec3(0.32, 0.92, 0.78);
-    vec3 glassRefl = (vec3(2.9, 2.75, 2.6) * spKey * 0.65 + vec3(1.1, 1.3, 1.5) * spRim * 0.55
-                    + catchL * 0.24 + arTint * (fres * 0.44 + spKey * 0.22)) * uExposure;
-    float alpha = clamp(0.065 + fres * 0.34 + clamp(dot(glassRefl, vec3(0.25, 0.50, 0.25)) * 0.22, 0.0, 0.42), 0.06, 0.58);
-    fragColor = vec4(clamp(glassRefl * uHdrEncode / max(alpha, 0.08), 0.0, 65000.0), alpha);
+    float fres = 0.040 + 0.960 * pow(1.0 - ndv, 4.6);
+    float spKey = evalGgxSpec(n, v, lKey, 0.020, 0.042);
+    float spRim = evalGgxSpec(n, v, lRim, 0.036, 0.042);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.024);
+    vec3 arTint = vec3(0.28, 0.88, 0.72);
+    vec3 glassRefl = (vec3(2.8, 2.65, 2.5) * spKey * 0.55 + vec3(1.0, 1.2, 1.4) * spRim * 0.42
+                    + catchL * 0.20 + arTint * (fres * 0.24 + spKey * 0.16)) * uExposure;
+    float alpha = clamp(0.045 + fres * 0.26 + clamp(dot(glassRefl, vec3(0.25, 0.50, 0.25)) * 0.18, 0.0, 0.34), 0.04, 0.48);
+    fragColor = vec4(clamp(glassRefl * uHdrEncode / max(alpha, 0.06), 0.0, 65000.0), alpha);
   }
 }
 )GLSL";

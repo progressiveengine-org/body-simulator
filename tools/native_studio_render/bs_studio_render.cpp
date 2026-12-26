@@ -1323,21 +1323,44 @@ int main(int argc, char** argv) {
         std::printf("[bs_studio_render] Attached Stage 4A Fleshy Extremities (%s, nails=%zu): %zu layers, %zu tris\n",
                     extremities_mode.c_str(), erep.nail_vertices, erep.layers_built, erep.total_triangles_added);
         // When rendering opaque full exterior skin (NOT X-Ray or hemisected dissection), hide ALL 54 hand bones,
-        // ALL 52 foot bones, and distal hand/foot tendon/intrinsic-muscle triangles underneath `Skin_Hands` &
-        // `Skin_Feet` so skeletal phalanges and extensor tendons never poke through the fleshy digits!
+        // ALL 52 foot bones, distal ulna/radius wrist styloid tips, redundant subcutaneous fat/fascia shells
+        // underneath opaque `Skin_Integument*`, and distal hand/foot tendon/intrinsic-muscle triangles so zero
+        // bones, tendons, or yellow fat ever poke through living skin or posed extremities!
         if (!xray_mode && skin_mode == "full" && erep.layers_built > 0u) {
           std::erase_if(sk.parts, [&](const bs::anatomy::ProceduralBoneMesh& p) {
-            if (p.name.rfind("Skin_", 0) == 0 || p.name.rfind("Cloth_", 0) == 0 ||
+            if (p.name.rfind("Skin_", 0) == 0 || p.name.rfind("Clothing_", 0) == 0 ||
                 p.name.rfind("Gear_", 0) == 0 || p.name.rfind("Eyes_", 0) == 0 ||
                 p.name.rfind("Hair_", 0) == 0 || p.name.rfind("Oral_", 0) == 0 ||
                 p.name.rfind("Muscles_", 0) == 0 || p.name.rfind("Ligaments_", 0) == 0) {
               return false;
+            }
+            if (!heart_only && (p.name == "Adipose_TorsoSubcutaneous" || p.name == "Adipose_LimbsGluteal" ||
+                                p.name == "Adipose_PerinealGenital" || p.name.rfind("Fascia_", 0) == 0)) {
+              return true;
             }
             const auto j = bs::anatomy::classify_bone_joint(p.name);
             if (eopt.include_hands && (j == bs::anatomy::RigJointId::HandL || j == bs::anatomy::RigJointId::HandR)) return true;
             if (eopt.include_feet && (j == bs::anatomy::RigJointId::FootL || j == bs::anatomy::RigJointId::FootR)) return true;
             return false;
           });
+          // Trim distal ulnar/radial styloid head triangles inside the dorsal `Skin_Hands` wrist cuff!
+          if (eopt.include_hands) {
+            const float h_sc_w = std::clamp(static_cast<float>(g.height_m) / 1.74f, 0.78f, 1.30f);
+            const float wrist_trim_y = 0.875f * h_sc_w;
+            for (auto& p : sk.parts) {
+              if (p.name != "Ulna_L" && p.name != "Ulna_R" && p.name != "Radius_L" && p.name != "Radius_R") continue;
+              std::vector<uint32_t> keep;
+              keep.reserve(p.indices.size());
+              for (size_t ti = 0; ti + 2u < p.indices.size(); ti += 3u) {
+                const uint32_t a = p.indices[ti], b = p.indices[ti + 1u], c = p.indices[ti + 2u];
+                const float y_min_t = std::min({p.positions[a * 3u + 1u], p.positions[b * 3u + 1u], p.positions[c * 3u + 1u]});
+                if (y_min_t >= wrist_trim_y) {
+                  keep.push_back(a); keep.push_back(b); keep.push_back(c);
+                }
+              }
+              p.indices.swap(keep);
+            }
+          }
           auto is_stripped_ext_joint = [&](uint8_t jid) {
             if (eopt.include_hands &&
                 (jid == static_cast<uint8_t>(bs::anatomy::RigJointId::HandL) ||
@@ -1360,9 +1383,9 @@ int main(int argc, char** argv) {
                           is_stripped_ext_joint(p.vertex_joint_id[b]) ||
                           is_stripped_ext_joint(p.vertex_joint_id[c]);
               if (!drop && has_jb) {
-                drop = (is_stripped_ext_joint(p.vertex_joint_id_b[a]) && p.vertex_joint_w_a[a] < 190u) ||
-                       (is_stripped_ext_joint(p.vertex_joint_id_b[b]) && p.vertex_joint_w_a[b] < 190u) ||
-                       (is_stripped_ext_joint(p.vertex_joint_id_b[c]) && p.vertex_joint_w_a[c] < 190u);
+                drop = (is_stripped_ext_joint(p.vertex_joint_id_b[a]) && p.vertex_joint_w_a[a] < 0.75f) ||
+                       (is_stripped_ext_joint(p.vertex_joint_id_b[b]) && p.vertex_joint_w_a[b] < 0.75f) ||
+                       (is_stripped_ext_joint(p.vertex_joint_id_b[c]) && p.vertex_joint_w_a[c] < 0.75f);
               }
               if (!drop) {
                 keep.push_back(a); keep.push_back(b); keep.push_back(c);

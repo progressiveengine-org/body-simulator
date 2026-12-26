@@ -413,13 +413,16 @@ SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
     float ymin_s = 1e9f, ymax_s = -1e9f;
     for (const auto& p : sub.pos) { ymin_s = std::min(ymin_s, p.y); ymax_s = std::max(ymax_s, p.y); }
     const float h_est = std::max(0.8f, (ymax_s - ymin_s) / 0.88f);
-    for (int it = 0; it < 18; ++it) {
-      const float lam = ((it & 1) == 0) ? 0.46f : -0.44f;  // Volume-preserving Taubin smoothing
+    for (int it = 0; it < 16; ++it) {
+      // First 10 positive Laplacian passes over anterior chest flatten protruding nipple/areola peaks cleanly;
+      // final 6 Taubin passes smooth abdominal & sternal contour without shrinking torso volume!
+      const float lam = (it < 10) ? 0.42f : (((it & 1) == 0) ? 0.44f : -0.43f);
       auto nxt = sub.pos;
       for (size_t i = 0; i < snv; ++i) {
         if (sub.is_torso[i] == 0u || s_adj[i].empty()) continue;
         const float yh = sub.pos[i].y / h_est;
         if (yh < 0.88f || yh > 1.42f || sub.pos[i].z < 0.01f) continue;
+        if (it < 10 && (yh < 1.10f || yh > 1.38f || std::fabs(sub.pos[i].x) > 0.165f * h_est)) continue;
         V3 avg{};
         for (uint32_t nb : s_adj[i]) avg = avg + sub.pos[nb];
         avg = avg * (1.0f / static_cast<float>(s_adj[i].size()));
@@ -707,22 +710,25 @@ void append_draped_garment(
       } else if (!is_arm && gs.open_front && zh > 0.02f && yh < 1.40f && yh > gs.y_bottom_h + 0.014f) {
         const float gap_h = gs.front_gap_m * (0.65f + 0.55f * smoothstep01(1.38f, 0.90f, yh));
         if (std::fabs(axh - gap_h) < 0.028f) p.x = sx * gap_h * h_scale;
-      } else if (!is_arm && yh > 1.31f && axh < 0.095f) {
+      } else if (!is_arm && yh > 1.31f && axh < 0.155f) {
         const float neck_cut_y = (zh > 0.0f)
-                                     ? (1.445f - (gs.v_neck ? gs.v_neck_depth_m * (1.0f - clamp01(axh / 0.088f))
-                                                            : 0.018f * (1.0f - clamp01(axh / 0.075f))))
+                                     ? (1.445f - (gs.v_neck ? gs.v_neck_depth_m * (1.0f - clamp01(axh / 0.095f))
+                                                            : 0.018f * (1.0f - clamp01(axh / 0.088f))))
                                      : 1.485f;
-        if (std::fabs(yh - neck_cut_y) < 0.024f) p.y = neck_cut_y * h_scale;
+        if (std::fabs(yh - neck_cut_y) < 0.028f) p.y = neck_cut_y * h_scale;
       }
     }
     const float proj = dot3(p - base_p[li], base_n[li]);
     if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
   }
-  for (int bit = 0; bit < 8; ++bit) {
+  for (int bit = 0; bit < 14; ++bit) {
     auto nxt = cur_p;
     for (size_t li = 0; li < lnv; ++li) {
-      if (!is_open_edge[li] || b_adj[li].size() != 2u) continue;
-      V3 p = cur_p[li] * 0.46f + (cur_p[b_adj[li][0]] + cur_p[b_adj[li][1]]) * 0.27f;
+      if (!is_open_edge[li] || b_adj[li].size() < 2u) continue;
+      V3 bavg{};
+      for (uint32_t nb : b_adj[li]) bavg = bavg + cur_p[nb];
+      bavg = bavg * (1.0f / static_cast<float>(b_adj[li].size()));
+      V3 p = cur_p[li] * 0.44f + bavg * 0.56f;
       const float proj = dot3(p - base_p[li], base_n[li]);
       if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
       nxt[li] = p;
@@ -1367,11 +1373,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     out_mesh.hounsfield_units = -360.0f;
 
     GarmentSpec os{};
-    os.offset_m = 0.0205f;
+    os.offset_m = 0.0155f;
     os.chest_bridge_01 = 0.88f;
-    os.waist_flare_m = 0.022f;
-    os.hem_flare_m = 0.024f;
-    os.fold_amp_m = 0.0032f;
+    os.waist_flare_m = 0.014f;
+    os.hem_flare_m = 0.016f;
+    os.fold_amp_m = 0.0028f;
     os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
 
     bool emit_outer = true;
@@ -1399,7 +1405,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.y_bottom_h = 0.80f; os.y_top_h = 1.46f; os.sleeve_min_y_h = 0.87f;
         os.open_front = true; os.front_gap_m = 0.068f;
         os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
-        os.offset_m = 0.0195f;
+        os.offset_m = 0.0155f;
         break;
       case CharacterOutfitPreset::TimurRadioHoodieRig:
         os.y_bottom_h = 0.87f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.86f;
@@ -1409,20 +1415,20 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
         os.y_bottom_h = 0.91f; os.y_top_h = 1.45f; os.sleeve_min_y_h = 2.0f;  // Navy trauma vest!
         os.open_front = true; os.front_gap_m = 0.064f;
-        os.offset_m = 0.0198f;
+        os.offset_m = 0.0162f;
         break;
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
         os.y_bottom_h = 0.62f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.855f;  // Long knee-length doctor coat!
         os.open_front = true; os.front_gap_m = 0.068f;
-        os.offset_m = 0.0225f;
-        os.hem_flare_m = 0.034f;
+        os.offset_m = 0.0195f;
+        os.hem_flare_m = 0.026f;
         os.high_collar_extrude = true; os.collar_height_m = 0.046f;
         break;
       case CharacterOutfitPreset::JonasArcticParkaKnit:
         os.y_bottom_h = 0.74f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.86f;  // Mid-thigh arctic field parka!
         os.open_front = true; os.front_gap_m = 0.058f;
-        os.offset_m = 0.0195f;
-        os.hem_flare_m = 0.030f;
+        os.offset_m = 0.0168f;
+        os.hem_flare_m = 0.024f;
         os.high_collar_extrude = true; os.collar_height_m = 0.062f;
         os.collar_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);  // Thick cream sherpa fleece collar!
         break;
@@ -1457,9 +1463,9 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       ap.apron_bib_cut = true;
       ap.y_bottom_h = 0.68f;
       ap.y_top_h = 1.37f;
-      ap.offset_m = 0.0285f;
-      ap.chest_bridge_01 = 0.92f;
-      ap.hem_flare_m = 0.026f;
+      ap.offset_m = 0.0245f;
+      ap.chest_bridge_01 = 0.94f;
+      ap.hem_flare_m = 0.020f;
       ap.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
       append_draped_garment(out_mesh, sub, ap, h_scale);
     }

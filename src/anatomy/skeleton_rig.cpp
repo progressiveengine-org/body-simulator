@@ -267,11 +267,16 @@ void assign_skeleton_joint_ids(ProceduralSkeleton& skel, const SkeletonRig& rig)
 
   for (auto& p : skel.parts) {
     const size_t nv = p.positions.size() / 3u;
-    // Preserve exact per-vertex joint IDs already baked on Phase 3.1/3.3/3.4/3.5 soft-tissue & neural meshes!
+    // Preserve exact per-vertex joint IDs already baked on ALL soft-tissue, skin, face, eye, hair,
+    // neural, visceral & clothing meshes (critical so posed kinematics move skin/face/eyes/hair/clothing 1:1 with bones!)
     if ((starts_with(p.name, "Ligaments_") || starts_with(p.name, "Muscles_") ||
          starts_with(p.name, "Body_") || starts_with(p.name, "Nerves_") ||
          starts_with(p.name, "Vascular_") || starts_with(p.name, "Lymph_") ||
-         starts_with(p.name, "Fascia_") || starts_with(p.name, "Adipose_")) &&
+         starts_with(p.name, "Fascia_") || starts_with(p.name, "Adipose_") ||
+         starts_with(p.name, "Skin_") || starts_with(p.name, "Eyes_") ||
+         starts_with(p.name, "Hair_") || starts_with(p.name, "Oral_") ||
+         starts_with(p.name, "Clothing_") || starts_with(p.name, "Props_") ||
+         starts_with(p.name, "Gear_") || starts_with(p.name, "Organ_")) &&
         p.vertex_joint_id.size() == nv) {
       continue;
     }

@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v116)"
+        description: "Artifact prefix tag (e.g. v117)"
         type: string
-        default: "v116"
+        default: "v117"
   push:
     branches: [main]
     paths:
@@ -78,18 +78,18 @@ jobs:
           ./build/bs_extremity_clothing_test
           ./build/bs_procedural_skin_maps_test
 
-      - name: Render Stage 4.7 (v116) Translucent Eyes/Lenses, Neutral Eyelid AO, Clean Hands/Feet, Contrapposto & 90y Aging (Mesa EGL)
+      - name: Render Stage 4.8 (v117) Dual-Scattering Hair, Fixed Posed Rig, Natural Eyelids, Clear Irises, Woven Cloth & 90y Aging (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v116' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v117' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
-          # Sheet 1 — 1:1 A/B Comparison & 2048px Biophysical Skin + Translucent 2-Layer Gullstrand Eye + Direct Camera Gaze + Optical Bokeh!
+          # Sheet 1 — 1:1 A/B Comparison & 2048px Biophysical Skin + Natural AO Eyelids + Plica Semilunaris + Dual-Scattering Hair!
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --no-skin-maps --gaze-camera --yaw 10 --pitch 2 --cam-y 0.692 --cam-z 0.06 --dist 0.44 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_s01_hannah_macro_before_nomaps.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --skin-res 2048 --gaze-camera --dof 0.30 --grain 0.005 --yaw 10 --pitch 2 --cam-y 0.692 --cam-z 0.06 --dist 0.44 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_s02_hannah_macro_v116_2k_skin.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --skin-res 2048 --gaze-camera --dof 0.30 --grain 0.005 --yaw 10 --pitch 2 --cam-y 0.692 --cam-z 0.06 --dist 0.44 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_s02_hannah_macro_v117_2k_skin.png"
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --skin-res 2048 --gaze-camera --dof 0.32 --grain 0.005 --yaw 28 --pitch 0 --cam-y 0.678 --cam-z 0.06 --dist 0.42 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_s03_hannah_3q_pores_lips_sss.png"
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --skin-res 2048 --gaze-camera --dof 0.22 --grain 0.004 --yaw -8 --pitch 4 --cam-x 0.025 --cam-y 0.708 --cam-z 0.07 --dist 0.28 --fov 16 --width 1024 --height 1024 --out "$OUT/${TAG}_s04_eye_iris_cornea_meniscus_ultra.png"
 
@@ -143,25 +143,25 @@ jobs:
               im.save(os.path.join(out_dir, name), optimize=True)
 
           sheet(f"{tag}_sheet1_skin_ab_and_2k_macros.png",
-                f"Body Simulator {tag} — Pass 2T Cornea/Tear/Shadow, Neutral Eyelid AO, Direct Eye-Contact Gaze & 85mm Optical Bokeh",
-                [("A. BEFORE (--no-skin-maps): Analytical 3D Skin + Neutral AO + Pass 2T Cornea/Meniscus Baseline", f"{out_dir}/{tag}_s01_hannah_macro_before_nomaps.png"),
-                 ("B. AFTER (v116 2048px): Neutral Eyelids, Feathered Lips, 2-Layer Cornea+Meniscus, Direct Gaze & Bokeh", f"{out_dir}/{tag}_s02_hannah_macro_v116_2k_skin.png"),
+                f"Body Simulator {tag} — Chiang+Zinke Dual-Scattering Hair, Natural Eyelids, Plica Semilunaris, Sealed Lips & Bokeh",
+                [("A. BEFORE (--no-skin-maps): Analytical 3D Skin + AO-Modulated SSS + Crystal Cornea Baseline", f"{out_dir}/{tag}_s01_hannah_macro_before_nomaps.png"),
+                 ("B. AFTER (v117 2048px): Zero Orange Eyelids, Clean Hairline, Sealed Lips & Dual-Scattering Hair", f"{out_dir}/{tag}_s02_hannah_macro_v117_2k_skin.png"),
                  ("C. 3/4 Portrait: 3D Nasolabial/Tear-Trough Sculpt, Jimenez SSSSS, Sharp Pores & Optical Bokeh", f"{out_dir}/{tag}_s03_hannah_3q_pores_lips_sss.png"),
-                 ("D. Ultra-Macro Eye & Nose: Separate Refractive Cornea Dome, Wet Tear Meniscus, Eyelid Occlusion & Fuchs Crypts", f"{out_dir}/{tag}_s04_eye_iris_cornea_meniscus_ultra.png")])
+                 ("D. Ultra-Macro Eye & Nose: Plica Semilunaris, Dual Tear Menisci, 3-Row Lashes & Clear Cornea", f"{out_dir}/{tag}_s04_eye_iris_cornea_meniscus_ultra.png")])
 
           sheet(f"{tag}_sheet2_mature_beard_chin_scar_macros.png",
-                f"Body Simulator {tag} — Transparent AR Eyeglass Lenses, 0 Teeth/Bone Clip, 5200-Strand Beard & Dense Short-Crop (2K)",
-                [("A. #08 Doc (64M): Curved Emerald-AR Glass Lenses (Pass 2T), 0 Cheek Bone Clip, 3D Jowls & Hooded Lids", f"{out_dir}/{tag}_s05_doc_64m_ar_lenses_wrinkles.png"),
-                 ("B. #05 Anna (58F): 0 Teeth/Chin Poke-Through, Sealed Lips, Soft Baby-Hair Wisps & Mature SSSSS Skin", f"{out_dir}/{tag}_s06_anna_58f_clean_chin_skin.png"),
-                 ("C. #03 Kemal (23M): Fitzpatrick IV SSSSS, 5200-Strand Beard (0 Lip Clip), Dense Uniform Short-Crop & Gaze", f"{out_dir}/{tag}_s07_kemal_fitz4_5200_beard.png"),
-                 ("D. #10 Maxim (21M): Dense 2600-Strand Close-Crop (0 Bald Gaps/Wire Tufts), 0 Cheek Clip & Eyebrow Scar", f"{out_dir}/{tag}_s08_maxim_dense_crop_scar.png")])
+                f"Body Simulator {tag} — Tailored Collars, Crystal Irises, 4200-Strand Silky Crop & Dual-Scattering Hair (2K)",
+                [("A. #08 Doc (64M): Clear Zeiss-AR Lenses, Vivid Blue-Grey Irises, Tailored Collar & 3D Jowls", f"{out_dir}/{tag}_s05_doc_64m_ar_lenses_wrinkles.png"),
+                 ("B. #05 Anna (58F): Clean Neck/Collar, Sealed Lips, Coiled Silver-Streaked Bun & Mature SSSSS", f"{out_dir}/{tag}_s06_anna_58f_clean_chin_skin.png"),
+                 ("C. #03 Kemal (23M): Rich Dark-Brown Irises, 5200-Strand Beard & 4200-Strand Silky Short Wavy Hair", f"{out_dir}/{tag}_s07_kemal_fitz4_5200_beard.png"),
+                 ("D. #10 Maxim (21M): 4200-Strand Smooth Close-Crop (0 Spikes!), Tailored Collar & Eyebrow Scar", f"{out_dir}/{tag}_s08_maxim_dense_crop_scar.png")])
 
           sheet(f"{tag}_sheet3_hands_feet_contrapposto_geriatric.png",
-                f"Body Simulator {tag} — 100% Clean Fleshy Hand/Foot (+Lunula Nails), Contrapposto Full-Body & 90y Clinical Geriatric Aging",
-                [("A. Stage 4A Left Hand Macro (0 Bare Bones/Tendons! Fleshy SSSSS Digits + UV Lunula/Free-Edge Nails)", f"{out_dir}/{tag}_m01_hand_clean_nails_macro.png"),
-                 ("B. Stage 4A Left Foot Macro (0 Bare Bones/Tendons! Fleshy SSSSS Toes + UV Lunula Toenails)", f"{out_dir}/{tag}_m02_foot_clean_toenails_macro.png"),
-                 ("C. #07 Hannah Contrapposto Full-Body (0 Hip Holes, 0 Nipple Dents, Taubin-Smoothed Scrubs & Vest)", f"{out_dir}/{tag}_m03_hannah_contrapposto_fullbody.png"),
-                 ("D. 90y Clinical Geriatric Female Portrait (Kyphotic Posture, Dermatoporosis Cross-Crepe, Lentigines, 96% Silver Hair)", f"{out_dir}/{tag}_m04_geriatric_90f_clinical_portrait.png")])
+                f"Body Simulator {tag} — 100% Spotless Hand/Foot, Fixed Posed Rig Contrapposto & 90y Clinical Geriatric Aging",
+                [("A. Stage 4A Left Hand Macro (0 Wrist/Hand Bones! Fleshy SSSSS Digits + UV Lunula Nails)", f"{out_dir}/{tag}_m01_hand_clean_nails_macro.png"),
+                 ("B. Stage 4A Left Foot Macro (0 Bones/Fat! Fleshy SSSSS Toes + UV Lunula Toenails)", f"{out_dir}/{tag}_m02_foot_clean_toenails_macro.png"),
+                 ("C. #07 Hannah Contrapposto Full-Body (Fixed Posed Skin/Cloth Rig! 0 Fat Poke-Through, Woven Scrubs)", f"{out_dir}/{tag}_m03_hannah_contrapposto_fullbody.png"),
+                 ("D. 90y Clinical Geriatric Female Portrait (Fixed Posed Skull/Face! Regnault/Platysma/Bimodal Skin)", f"{out_dir}/{tag}_m04_geriatric_90f_clinical_portrait.png")])
 
           cast = [
               ("#01 Lukas Weber (22) - Speaker", f"{out_dir}/{tag}_c01_lukas.png"),
@@ -179,7 +179,7 @@ jobs:
           ]
           grid = Image.new("RGB", (2560, 2120), (12, 16, 22))
           gdr = ImageDraw.Draw(grid)
-          gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (PASS 2T LENSES/EYES + DIRECT GAZE + TAUBIN OUTFITS + BOKEH)", fill=(238, 244, 255), font=ft)
+          gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (FIXED POSED RIG + DUAL-SCATTERING HAIR + WOVEN CLOTH + CLEAR IRISES)", fill=(238, 244, 255), font=ft)
           cw, ch = 640, 680
           for idx, (lbl, path) in enumerate(cast):
               r, c = idx // 4, idx % 4
@@ -193,7 +193,7 @@ jobs:
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skin-v116-audit-renders
+          name: skin-v117-audit-renders
           path: audit_renders/
           retention-days: 14
 
