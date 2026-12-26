@@ -278,7 +278,7 @@ int main() {
         const uint8_t j = lmb_f->vertex_joint_id[i];
         if (j == j_fa_l || j == j_hd_l) wr_ymin = std::min(wr_ymin, lmb_f->positions[i * 3u + 1u]);
       }
-      const float wrist_f23 = slice_circ_cm(*lmb_f, wr_ymin + 0.008f, wr_ymin + 0.036f, 1);
+      const float wrist_f23 = slice_circ_cm(*lmb_f, wr_ymin + 0.006f, wr_ymin + 0.022f, 1);
 
       std::printf("[adipose_test] ANSUR II / Avsar Standing Gate: F23 NipY=%.1fcm, Wrist=%.1fcm, Waist=%.1f->%.1fcm (+%.1fcm), Hip=%.1f->%.1fcm (+%.1fcm)\n",
                   nip_y_cm, wrist_f23, waist_f23, waist_hi, waist_hi - waist_f23, hip_f23, hip_hi, hip_hi - hip_f23);

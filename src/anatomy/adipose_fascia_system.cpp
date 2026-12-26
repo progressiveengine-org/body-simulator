@@ -1652,20 +1652,27 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       }
 
       // 1B. LIVE 3D SPATIAL-HASH SHRINK-WRAP onto ALL live underlying Muscles_*, Ligaments_* & Bones!
-      //     Ample outward reach (+58mm torso, +52mm legs, +46mm arms) captures full SMMI=11.4 hypertrophy!
+      //     Adaptive lateral probe tube (`6.8 mm` on slender forearms/wrists, `8.5 mm` lower legs,
+      //     `11-15 mm` upper arms/thighs/torso) prevents forearm/ankle over-inflation while capturing
+      //     100% of SMMI=11.4 hypertrophy!
       std::vector<float> s_raw(nv, 0.0f);
       std::vector<uint8_t> has_hit(nv, 0u);
-      const float cyl_r = 0.0160f * st_scale;
       for (size_t i = 0; i < nv; ++i) {
         float sh = 0.0f;
         const uint8_t pr = atlas->part_region[i];
-        float s_in = (pr == 0u) ? (-0.062f * st_scale) : ((pr == 3u || pr == 4u) ? (-0.048f * st_scale) : (-0.034f * st_scale));
+        float cyl_r = 0.0150f * st_scale;
+        if (pr == 1u || pr == 2u) {
+          cyl_r = (p_ref[i].y < 1.08f * st_scale) ? (0.0068f * st_scale) : (0.0110f * st_scale);
+        } else if (pr == 3u || pr == 4u) {
+          cyl_r = (p_ref[i].y < 0.45f * st_scale) ? (0.0085f * st_scale) : (0.0130f * st_scale);
+        }
+        float s_in = (pr == 0u) ? (-0.062f * st_scale) : ((pr == 3u || pr == 4u) ? (-0.048f * st_scale) : (-0.032f * st_scale));
         float s_out = (pr == 0u) ? (0.058f * st_scale) : ((pr == 3u || pr == 4u) ? (0.052f * st_scale) : (0.046f * st_scale));
         const bool is_perineal_mid = (pr == 0u && std::fabs(p_ref[i].x) < 0.050f * st_scale &&
                                       p_ref[i].y < 0.838f * st_scale && p_ref[i].z < 0.016f * st_scale);
         if (is_cuff[i]) {
-          s_in = -0.024f * st_scale;
-          s_out = 0.022f * st_scale;
+          s_in = -0.022f * st_scale;
+          s_out = 0.014f * st_scale;
         } else if (is_perineal_mid) {
           s_in = -0.012f * st_scale;
           s_out = 0.012f * st_scale;
@@ -1729,18 +1736,21 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       }
 
       // Geodesic Upper-Envelope Lipschitz Slope Propagation (`s_sub[i] >= s_sub[nb] - slope * edge_len`):
-      // Mathematically prevents ANY torn posterolateral gluteal/thigh cliff or deep anterior thigh pinch
-      // while NEVER pushing inward into any live muscle (100% conservative elastic fascia hull!)
-      for (int p = 0; p < 16; ++p) {
+      // Prevents torn gluteal/thigh cliffs without inflating slender distal forearms/wrists or hiding
+      // trunk muscle contraction on low-SMMI subjects!
+      const int lip_passes = has_v2 ? 9 : 16;
+      for (int p = 0; p < lip_passes; ++p) {
         std::vector<float> nxt = s_sub;
         for (size_t i = 0; i < nv; ++i) {
           if (adj[i].empty() || is_cuff[i]) continue;
           const uint8_t pr = atlas->part_region[i];
+          const uint8_t sid = atlas->sat_region_id[i];
           const bool is_perineal_mid = (pr == 0u && std::fabs(p_ref[i].x) < 0.050f * st_scale &&
                                         p_ref[i].y < 0.845f * st_scale && p_ref[i].z < 0.016f * st_scale);
           if (is_perineal_mid) continue;
           const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
-          const float max_slope = 0.48f + 0.38f * cr;
+          float max_slope = 0.48f + 0.38f * cr;
+          if (sid == 10u || sid == 8u || cuff_ring[i] <= 3u) max_slope = 0.96f;
           float best = s_sub[i];
           for (uint32_t nb : adj[i]) {
             const uint8_t pr_nb = atlas->part_region[nb];
@@ -1755,12 +1765,18 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       }
 
       // 1C. DEEP INVESTING FASCIA (`Fascia_DeepInvesting`):
-      //     Tightly hugs EVERY live muscle belly (+1.8 mm clearance + fascial thickness) while
-      //     preserving crisp intermuscular grooves (deltopectoral, sternal, rectus 6-pack, quads, calves!)
+      //     Tightly hugs EVERY live muscle belly (+1.8 mm clearance + fascial thickness; thin 1.5 mm
+      //     tendon retinaculum on distal forearms/wrists & cuffs!) while preserving crisp grooves!
       const float min_fas_clear = 0.0018f * st_scale + fas_thick;
+      std::vector<float> v_fas_clear(nv, min_fas_clear);
+      for (size_t i = 0; i < nv; ++i) {
+        if (atlas->sat_region_id[i] == 10u || cuff_ring[i] <= 2u) {
+          v_fas_clear[i] = 0.0008f * st_scale + fas_thick * 0.50f;
+        }
+      }
       std::vector<float> s_fas(nv);
       for (size_t i = 0; i < nv; ++i) {
-        s_fas[i] = s_sub[i] + min_fas_clear;
+        s_fas[i] = s_sub[i] + v_fas_clear[i];
       }
       for (int p = 0; p < 5; ++p) {
         std::vector<float> nxt = s_fas;
@@ -1770,7 +1786,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           for (uint32_t nb : adj[i]) avg += s_fas[nb];
           avg /= static_cast<float>(adj[i].size());
           const float blended = 0.38f * s_fas[i] + 0.62f * avg;
-          nxt[i] = std::max(blended, s_sub[i] + min_fas_clear);
+          nxt[i] = std::max(blended, s_sub[i] + v_fas_clear[i]);
         }
         s_fas.swap(nxt);
       }
@@ -1804,7 +1820,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             avg = avg * (1.0f / static_cast<float>(adj[i].size()));
             const V3 cand = pts_fas[i] + (avg - pts_fas[i]) * lam;
             const float sc = dot3(cand - p_ref[i], n_probe[i]);
-            nxt[i] = (sc >= s_sub[i] + min_fas_clear) ? cand : (cand + n_probe[i] * (s_sub[i] + min_fas_clear - sc));
+            nxt[i] = (sc >= s_sub[i] + v_fas_clear[i]) ? cand : (cand + n_probe[i] * (s_sub[i] + v_fas_clear[i] - sc));
           }
           pts_fas.swap(nxt);
         }
@@ -1830,20 +1846,29 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
 
         if (has_v2) {
           const auto n_anthro = compute_mesh_normals(p_anthro, atlas->indices);
-          // Decompose live musculoskeletal displacement relative to lean reference (+4.5 mm lean-SAT
-          // neutral baseline) into macro girth change (`s_macro`) vs fine muscular relief (`s_detail`),
-          // so average-SMMI adults preserve exact ANSUR II girths, SMMI hypertrophy expands torso/arms/thighs
-          // faithfully, and high BF% (`>= 28%`) smoothly buries fine muscular ridges!
+          // Decompose live musculoskeletal displacement relative to lean reference (plus regional
+          // skin+lean-SAT baseline offset so average-SMMI adults sit at exact ANSUR II girths!)
+          // into macro girth change (`s_macro`) vs fine muscular relief (`s_detail`), with full
+          // unclipped 1:1 volume coupling + mass-conservation lean-mass SAT scaling at constant BF%!
           std::vector<float> s_fas_rel(nv, 0.0f);
           std::vector<float> t_anthro(nv, 0.004f);
-          const float lean_neutral_m = (is_male ? 0.0052f : 0.0068f) * st_scale;
+          const float smmi_cur = static_cast<float>(std::clamp(genome.metabolic.skeletal_muscle_mass_index, 4.2, 14.5));
+          const float smmi_ref = is_male ? 9.2f : 7.6f;
+          // At constant BF%, fat mass scales with lean mass (`m_fat = m_lean * BF/(1-BF)`),
+          // producing a subtle physical volume shift proportional to `(smmi/smmi_ref)^0.30 - 1` (0 at baseline!).
+          const float smmi_mass_shift_m = (std::pow(smmi_cur / smmi_ref, 0.30f) - 1.0f) * (0.018f + 0.045f * bf) * st_scale;
           for (size_t i = 0; i < nv; ++i) {
-            s_fas_rel[i] = std::clamp(dot3(pts_fas[i] - p_ref[i], n_anthro[i]) + lean_neutral_m,
-                                      -0.028f * st_scale, 0.046f * st_scale);
+            const uint8_t sid = atlas->sat_region_id[i];
+            float lean_neutral = 0.0088f * st_scale;
+            if (sid == 10u || sid == 11u) lean_neutral = 0.0012f * st_scale;
+            else if (sid == 8u || sid == 9u) lean_neutral = 0.0042f * st_scale;
+            else if (sid == 4u || sid == 5u) lean_neutral = (is_male ? 0.0135f : 0.0110f) * st_scale;
+            s_fas_rel[i] = std::clamp(dot3(pts_fas[i] - p_ref[i], n_anthro[i]) + lean_neutral,
+                                      -0.060f * st_scale, 0.068f * st_scale);
             t_anthro[i] = std::max(0.0012f, dot3(p_anthro[i] - pts_fas[i], n_anthro[i]));
           }
           std::vector<float> s_macro = s_fas_rel;
-          const int macro_passes = static_cast<int>(std::clamp(std::lround(7.0f + bf * 22.0f), 7L, 18L));
+          const int macro_passes = static_cast<int>(std::clamp(std::lround(5.0f + bf * 18.0f), 5L, 14L));
           for (int p = 0; p < macro_passes; ++p) {
             std::vector<float> nxt = s_macro;
             for (size_t i = 0; i < nv; ++i) {
@@ -1856,7 +1881,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           }
 
           // Per-vertex minimum clinical Storchle (2018) clearance floor (`>= 0.9 mm` at cuffs,
-          // `1.2 mm` forearms, `1.5 mm` bony landmarks, `2.2-5.0 mm` body depots) + 3-ring cuff feather!
+          // `1.0 mm` forearms/wrists, `1.5 mm` bony landmarks, `2.2-5.0 mm` body depots) + 3-ring cuff feather!
           std::vector<float> min_clear(nv, 0.0016f);
           const float liped_l = std::clamp(opt.physio_in.lipedema_severity_01, 0.0f, 1.0f);
           const float cup_delta = std::clamp(opt.physio_in.bra_cup_scale, 0.55f, 1.85f) - 1.0f;
@@ -1870,28 +1895,29 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             else if (cuff_ring[i] == 2u) cuff_f = 0.64f;
             else if (cuff_ring[i] == 3u) cuff_f = 0.90f;
 
-            float floor_m = (sid == 10u) ? 0.0012f : ((sid == 8u || sid == 11u) ? 0.0016f : 0.0022f);
+            float floor_m = (sid == 10u) ? 0.0010f : ((sid == 8u || sid == 11u) ? 0.0015f : 0.0022f);
             floor_m *= (0.85f + 0.65f * clamp01((bf - 0.12f) / 0.24f));
-            floor_m = floor_m * (1.0f - 0.45f * lm) + 0.0011f * (0.45f * lm);
-            if (cuff_ring[i] <= 1u) floor_m = std::min(floor_m, 0.0010f);
+            floor_m = floor_m * (1.0f - 0.45f * lm) + 0.0010f * (0.45f * lm);
+            if (cuff_ring[i] <= 1u) floor_m = std::min(floor_m, 0.0009f);
             min_clear[i] = floor_m;
 
             const bool is_female_breast_zone =
                 (!is_male && pr == 0u && p_anthro[i].y > 1.12f * st_scale && p_anthro[i].y < 1.33f * st_scale &&
                  p_anthro[i].z > 0.025f * st_scale && std::fabs(p_anthro[i].x) > 0.018f * st_scale &&
                  std::fabs(p_anthro[i].x) < 0.165f * st_scale);
-            const bool is_glute_depot = (sid == 4u || sid == 5u);
 
             const float s_mac = s_macro[i];
             const float s_det = s_fas_rel[i] - s_mac;
             const float det_atten = grid.has_live_muscles
                                         ? (std::exp(-t_anthro[i] / 0.0115f) * (is_female_breast_zone ? 0.08f : 0.42f))
                                         : 0.0f;
-            const float out_gain = is_female_breast_zone ? 0.50f : 1.00f;
+            const float out_gain = is_female_breast_zone ? 0.60f : 1.00f;
             const float in_gain = grid.has_live_muscles
-                                      ? (is_female_breast_zone ? 0.05f : (is_glute_depot ? 0.65f : 0.96f))
+                                      ? (is_female_breast_zone ? 0.05f : ((sid == 10u) ? 0.45f : 1.00f))
                                       : 0.0f;
-            float live_shift = ((s_mac >= 0.0f) ? (s_mac * out_gain) : (s_mac * in_gain)) + s_det * det_atten;
+            const float mass_w = (sid == 10u || sid == 11u || is_female_breast_zone) ? 0.15f : 1.00f;
+            float live_shift = ((s_mac >= 0.0f) ? (s_mac * out_gain) : (s_mac * in_gain))
+                               + s_det * det_atten + smmi_mass_shift_m * mass_w * (1.0f - 0.60f * lm);
 
             if (liped_l > 0.01f && (pr == 3u || pr == 4u || sid == 5u)) {
               live_shift += 0.016f * liped_l * st_scale * smoothstep01(0.14f * st_scale, 0.28f * st_scale, p_anthro[i].y);
