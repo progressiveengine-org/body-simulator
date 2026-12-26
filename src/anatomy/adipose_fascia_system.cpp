@@ -711,7 +711,7 @@ struct TissueMeshAccum {
     for (int ir = 0; ir <= kR; ++ir) {
       const float u = static_cast<float>(ir) / static_cast<float>(kR);
       // Softly feathered organic anatomical fat tile tapering smoothly into retaining-ligament septa!
-      const float pillow = std::pow(std::cos(u * 0.5f * kPi), 0.72f);
+      const float pillow = std::pow(std::max(0.0f, std::cos(u * 0.5f * kPi)), 0.72f);
       const uint8_t rim_ao = static_cast<uint8_t>(std::clamp(
           std::lround((0.97f - 0.30f * std::pow(u, 2.4f)) * 255.0f), 155L, 250L));
       for (int is = 0; is < kS; ++is) {
@@ -1542,7 +1542,7 @@ size_t build_adult_perineal_genital_layer(
       const float u = static_cast<float>(k) / static_cast<float>(kArchN - 1);
       // Curved sagittal trajectory sweeping visibly up onto the lower anterior mons -> inferior perineal arch -> fourchette!
       const float z_k = z_ant * (1.0f - u) + z_pos * u;
-      const float ant_rise = 0.044f * st_scale * std::pow(1.0f - smoothstep01(0.0f, 0.42f, u), 1.65f);
+      const float ant_rise = 0.044f * st_scale * std::pow(std::max(0.0f, 1.0f - smoothstep01(0.0f, 0.42f, u)), 1.65f);
       const float post_rise = 0.011f * st_scale * std::pow(smoothstep01(0.72f, 1.0f, u), 1.65f);
       const float y_live = sample_arch_y(z_k, y_nadir_live);
       const float y_k = (u < 0.30f)
@@ -1596,7 +1596,7 @@ size_t build_adult_perineal_genital_layer(
         const float u = static_cast<float>(iu) / static_cast<float>(kU - 1);
         V3 pa{}, na{}, ta{};
         eval_arch(u, pa, na, ta);
-        const float env = 0.06f + 0.94f * std::pow(std::sin(kPi * clamp01(u)), 0.48f);
+        const float env = 0.06f + 0.94f * std::pow(std::max(0.0f, std::sin(kPi * clamp01(u))), 0.48f);
         // Plump anteriorly & mid-labia (clearly visible below mons in front view!), tapering smoothly posteriorly!
         const float ant_plump = 1.22f - 0.40f * smoothstep01(0.32f, 0.94f, u);
         const float rx = (0.0102f + 0.0042f * maj_f) * env * ant_plump * st_scale;
@@ -1648,7 +1648,7 @@ size_t build_adult_perineal_genital_layer(
         const float u = 0.14f + 0.74f * uf;
         V3 pa{}, na{}, ta{};
         eval_arch(u, pa, na, ta);
-        const float w_env = std::pow(std::sin(kPi * uf), 0.75f);
+        const float w_env = std::pow(std::max(0.0f, std::sin(kPi * uf)), 0.75f);
         const float half_w = (0.0095f + 0.0020f * maj_f) * w_env * st_scale;
         // Soft concave vaginal introitus recess centered at uf ~ 0.62 + delicate urethral meatus dimple at uf ~ 0.32!
         const float intro_recess = 0.0055f * st_scale * std::exp(-std::pow((uf - 0.64f) / 0.20f, 2.0f));
@@ -1694,7 +1694,7 @@ size_t build_adult_perineal_genital_layer(
         V3 pa{}, na{}, ta{};
         eval_arch(u, pa, na, ta);
         // Natural anatomical petal height profile (broadest anterior-mid, gently scalloped, tapering smoothly at ends)
-        const float base_env = (0.06f + 0.94f * std::pow(std::sin(kPi * uf), 0.72f)) * (1.15f - 0.35f * uf);
+        const float base_env = (0.06f + 0.94f * std::pow(std::max(0.0f, std::sin(kPi * uf)), 0.72f)) * (1.15f - 0.35f * uf);
         const float scallop = 1.0f + 0.09f * std::sin(uf * 5.0f * kPi + s * 0.7f) +
                               0.045f * std::cos(uf * 9.0f * kPi - s * 1.1f);
         // Total height from vestibule base (`-3.5 mm`) out to free margin (`maj_crown + protrusion_mm`)!
@@ -2140,7 +2140,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
     const float lower_full = 1.0f + 0.28f * clamp01(-sph) * std::sin(u * kPi);
     const float upper_slope = 1.0f - 0.24f * clamp01(sph) * std::pow(u, 0.78f);
     const float lat_full = 1.0f + 0.07f * cph * std::sin(u * kPi);
-    const float base_h = (0.42f * std::pow(c, 1.15f) + 0.58f * c * c) * (0.35f + 0.65f * smooth_edge);
+    const float base_h = (0.42f * std::pow(std::max(0.0f, c), 1.15f) + 0.58f * c * c) * (0.35f + 0.65f * smooth_edge);
     return mam_proj * std::max(0.0f, base_h * lower_full * upper_slope * lat_full);
   };
 

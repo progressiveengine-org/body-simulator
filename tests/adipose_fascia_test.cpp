@@ -191,6 +191,43 @@ int main() {
            rf.total_triangles_added == rm.total_triangles_added && rf.total_triangles_added == ra.total_triangles_added,
            "Phase 6A must preserve exact morph=1, rig=1 vertex & triangle counts across Sex, Age, BF and SMMI!");
 
+  // Hard IEEE-754 Finite-Vertex & Bounding-Envelope Guard across ALL Phase 6A layers (catches NaN pow/trig edges!)
+  auto check_phase6a_finite = [&](const ProceduralSkeleton& s, const char* tag) {
+    size_t bad_pos = 0u;
+    size_t bad_nrm = 0u;
+    for (const auto& pt : s.parts) {
+      if (pt.name.rfind("Fascia_", 0) != 0 && pt.name.rfind("Adipose_", 0) != 0) continue;
+      const size_t nv = pt.positions.size() / 3u;
+      for (size_t i = 0; i < nv; ++i) {
+        const float x = pt.positions[i * 3u + 0u];
+        const float y = pt.positions[i * 3u + 1u];
+        const float z = pt.positions[i * 3u + 2u];
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+            std::fabs(x) > 1.2f || y < -0.15f || y > 2.5f || std::fabs(z) > 1.2f) {
+          ++bad_pos;
+        }
+      }
+      const size_t nn = pt.normals.size() / 3u;
+      for (size_t i = 0; i < nn; ++i) {
+        if (!std::isfinite(pt.normals[i * 3u + 0u]) ||
+            !std::isfinite(pt.normals[i * 3u + 1u]) ||
+            !std::isfinite(pt.normals[i * 3u + 2u])) {
+          ++bad_nrm;
+        }
+      }
+    }
+    if (bad_pos > 0u || bad_nrm > 0u) {
+      std::fprintf(stderr, "[adipose_test] Non-finite/out-of-bounds Phase 6A vertices in %s: bad_pos=%zu, bad_nrm=%zu\n",
+                   tag, bad_pos, bad_nrm);
+    }
+    BS_CHECK(bad_pos == 0u && bad_nrm == 0u,
+             "All Phase 6A Fascia_*/Adipose_* vertex positions and normals must be finite and within human bounds");
+  };
+  check_phase6a_finite(sk_f23, "F23");
+  check_phase6a_finite(sk_m25, "M25");
+  check_phase6a_finite(sk_f85, "F85");
+  check_phase6a_finite(sk_f23_hi, "F23_HiBF");
+
   // 5. Clinical ANSUR II (Gordon 2014) & Avsar (2010)/Westreich (1997) Standing Anthropometry Gates!
   //    Guards against supine MRI-donor distortions, overly high/conical breasts, and bloated wrists.
   {
@@ -307,6 +344,7 @@ int main() {
       BS_CHECK(r_hg.total_vertices_added == rf.total_vertices_added &&
                r_hg.total_triangles_added == rf.total_triangles_added,
                "BodyPhenotypeParams somatotype variations must preserve exact morph=1, rig=1 topology!");
+      check_phase6a_finite(sk_hg, "F23_Hourglass");
 
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
       BS_CHECK(rf.perineal_structures_built >= 6u && rm.perineal_structures_built >= 3u,
@@ -353,6 +391,8 @@ int main() {
                r_prom.total_vertices_added == rf.total_vertices_added &&
                r_prom.total_triangles_added == rf.total_triangles_added,
                "Perineal phenotype variations must preserve exact morph=1, rig=1 vertex and triangle counts!");
+      check_phase6a_finite(sk_flat, "F23_PerinealFlat");
+      check_phase6a_finite(sk_prom, "F23_PerinealProm");
 #else
       BS_CHECK(rf.perineal_structures_built == 0u && rm.perineal_structures_built == 0u &&
                find_part(sk_f23, "Adipose_PerinealGenital") == nullptr,
