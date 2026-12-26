@@ -467,6 +467,44 @@ NasalBiodiversityParams evaluate_nasal_biodiversity(
           p.tip_projection = 0.24f;
           p.alar_width = -0.22f;
           break;
+        case CharacterGenotypePreset::KatjaLindemann:
+          p.bridge_height = 0.12f;
+          p.bridge_width = -0.18f;
+          p.alar_width = -0.16f;
+          p.tip_rotation_deg = 3.5f;
+          break;
+        case CharacterGenotypePreset::HannesVogt:
+          p.bridge_width = 0.30f;
+          p.tip_width_bulbous = 0.34f;
+          p.alar_width = 0.28f;
+          p.dorsal_profile = 0.16f;
+          break;
+        case CharacterGenotypePreset::MalikOeztuerk:
+          p.nasal_length = 0.24f;
+          p.bridge_height = 0.40f;
+          p.dorsal_profile = 0.34f;  // Subtle Anatolian aquiline dorsal profile
+          p.tip_projection = 0.26f;
+          p.bridge_width = -0.12f;
+          break;
+        case CharacterGenotypePreset::OlafKramer:
+          p.bridge_width = 0.48f;
+          p.tip_width_bulbous = 0.38f;
+          p.alar_width = 0.34f;
+          p.dorsal_profile = 0.26f;
+          p.septal_deviation_mm = 2.6f;  // Classic historic boxer broken-nose dorsal deviation!
+          break;
+        case CharacterGenotypePreset::SabineSova2:
+          p.nasal_length = -0.10f;
+          p.bridge_width = -0.26f;
+          p.alar_width = -0.24f;
+          p.tip_width_bulbous = -0.22f;
+          p.tip_rotation_deg = 6.0f;
+          break;
+        case CharacterGenotypePreset::JensSova1:
+          p.bridge_height = 0.22f;
+          p.bridge_width = -0.18f;
+          p.alar_width = -0.14f;
+          break;
         case CharacterGenotypePreset::FitzpatrickTypeVI:
         case CharacterGenotypePreset::FitzpatrickTypeV:
           p.alar_width = 0.78f;

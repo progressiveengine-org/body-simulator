@@ -600,6 +600,84 @@ FacialIdentityParams make_character_facial_identity(
       id.lower_lip_fullness = 0.48f;
       id.jaw_width = 0.18f;
       break;
+
+    case CharacterGenotypePreset::KatjaLindemann:
+      id.face_width = -0.08f;
+      id.cheekbone_height = 0.28f;
+      id.cheekbone_width = 0.14f;
+      id.jaw_width = -0.16f;
+      id.chin_projection = 0.10f;
+      id.eye_size = 0.18f;
+      id.upper_lip_fullness = 0.16f;
+      id.lower_lip_fullness = 0.22f;
+      facs.au6_cheek_raiser = 0.18f;
+      facs.au12_smile_l = 0.26f;
+      facs.au12_smile_r = 0.24f;
+      break;
+
+    case CharacterGenotypePreset::HannesVogt:
+      id.face_width = 0.26f;
+      id.jaw_width = 0.44f;
+      id.jaw_angle = 0.50f;
+      id.brow_ridge = 0.48f;
+      id.eye_depth = 0.42f;
+      id.nose_width = 0.24f;
+      id.cheekbone_width = 0.22f;
+      facs.au4_brow_lowerer = 0.16f;
+      facs.au7_lid_tightener = 0.18f;
+      break;
+
+    case CharacterGenotypePreset::MalikOeztuerk:
+      id.face_length = 0.12f;
+      id.face_width = -0.14f;
+      id.jaw_width = 0.08f;
+      id.jaw_angle = 0.30f;
+      id.cheekbone_height = 0.28f;
+      id.brow_ridge = 0.24f;
+      id.nose_bridge_height = 0.36f;
+      id.nose_length = 0.18f;
+      id.upper_lip_fullness = 0.20f;
+      id.lower_lip_fullness = 0.24f;
+      break;
+
+    case CharacterGenotypePreset::OlafKramer:
+      id.face_width = 0.42f;
+      id.jaw_width = 0.64f;
+      id.jaw_angle = 0.68f;
+      id.chin_projection = 0.36f;
+      id.brow_ridge = 0.60f;
+      id.eye_depth = 0.52f;
+      id.cheekbone_width = 0.40f;
+      id.nose_width = 0.34f;
+      facs.au7_lid_tightener = 0.24f;
+      facs.au12_smile_l = 0.22f;
+      facs.au12_smile_r = 0.14f;
+      break;
+
+    case CharacterGenotypePreset::SabineSova2:
+      id.face_width = -0.06f;
+      id.jaw_width = -0.22f;
+      id.cheekbone_height = 0.32f;
+      id.cheekbone_width = 0.20f;
+      id.eye_size = 0.22f;
+      id.nose_width = -0.16f;
+      id.nose_tip_tilt = 0.24f;
+      id.upper_lip_fullness = 0.18f;
+      id.lower_lip_fullness = 0.22f;
+      facs.au6_cheek_raiser = 0.20f;
+      facs.au12_smile_l = 0.28f;
+      facs.au12_smile_r = 0.28f;
+      break;
+
+    case CharacterGenotypePreset::JensSova1:
+      id.face_length = 0.14f;
+      id.face_width = -0.16f;
+      id.jaw_width = 0.12f;
+      id.jaw_angle = 0.32f;
+      id.cheekbone_height = 0.22f;
+      id.nose_bridge_height = 0.22f;
+      id.nose_width = -0.12f;
+      break;
   }
 
   if (out_resting_facs != nullptr) {
@@ -1212,7 +1290,9 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
   }
 
   // Seamless runtime neck-collar weld onto live `Skin_IntegumentTorso` (when present):
-  // Guarantees 0.00 mm seam gap and 0.00 mm step across arbitrary Body Fat %, SMMI, sex & age!
+  // Guarantees 0.00 mm seam gap, 0.00 mm step AND C1-continuous vertex normals across arbitrary Body Fat/SMMI/sex/age!
+  struct CollarNormalMatch { V3 pos; V3 nrm; };
+  std::vector<CollarNormalMatch> collar_nrm_matches;
   const ProceduralBoneMesh* live_torso = nullptr;
   for (const auto& part : skel.parts) {
     if (part.name == "Skin_IntegumentTorso" && !part.positions.empty()) {
@@ -1221,34 +1301,42 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
   }
   if (live_torso != nullptr) {
-    // Extract upper-neck vertices of `Skin_IntegumentTorso` for fast nearest-point lookup
-    std::vector<V3> torso_neck;
+    // Extract upper-neck vertices & smooth normals of `Skin_IntegumentTorso` for fast nearest-point lookup
+    struct TorsoNeckVert { V3 p; V3 n; };
+    std::vector<TorsoNeckVert> torso_neck;
     const size_t tnv = live_torso->positions.size() / 3u;
+    const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
     const float y_cut_lo = neck_y_min - 0.055f * h_scale;
     for (size_t j = 0; j < tnv; ++j) {
       const float ty = live_torso->positions[j * 3u + 1u];
       if (ty >= y_cut_lo) {
-        torso_neck.push_back({live_torso->positions[j * 3u], ty, live_torso->positions[j * 3u + 2u]});
+        const V3 tp{live_torso->positions[j * 3u], ty, live_torso->positions[j * 3u + 2u]};
+        const V3 tn = has_tn ? norm3({live_torso->normals[j * 3u], live_torso->normals[j * 3u + 1u], live_torso->normals[j * 3u + 2u]})
+                             : norm3({tp.x, 0.0f, tp.z});
+        torso_neck.push_back({tp, tn});
       }
     }
     if (!torso_neck.empty()) {
-      struct CollarMatch { V3 pos; V3 delta; };
+      struct CollarMatch { V3 pos; V3 delta; V3 tn; };
       std::vector<CollarMatch> matches;
       matches.reserve(128u);
       for (size_t i = 0; i < nv; ++i) {
         if (!is_collar_v[i]) continue;
         float best_d2 = 1e9f;
         V3 best_tp = pts[i];
-        for (const auto& tp : torso_neck) {
-          const V3 diff = tp - pts[i];
+        V3 best_tn{0.0f, 0.0f, 1.0f};
+        for (const auto& tv : torso_neck) {
+          const V3 diff = tv.p - pts[i];
           const float d2 = dot3(diff, diff);
           if (d2 < best_d2) {
             best_d2 = d2;
-            best_tp = tp;
+            best_tp = tv.p;
+            best_tn = tv.n;
           }
         }
         if (best_d2 < 0.028f * 0.028f) {
-          matches.push_back({pts[i], best_tp - pts[i]});
+          matches.push_back({pts[i], best_tp - pts[i], best_tn});
+          collar_nrm_matches.push_back({best_tp, best_tn});
         }
       }
       if (!matches.empty()) {
@@ -1452,8 +1540,26 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
     head_mesh.normals.resize(nv * 3u);
     head_mesh.vertex_ao.resize(nv);
+    const float nrm_weld_r = 0.018f * h_scale;
+    const float nrm_weld_r2 = nrm_weld_r * nrm_weld_r;
     for (size_t i = 0; i < nv; ++i) {
-      const V3 nn = norm3(n_acc[i]);
+      V3 nn = norm3(n_acc[i]);
+      if (!collar_nrm_matches.empty() && pts[i].y < eye_y - 0.045f * h_scale) {
+        float best_d2 = nrm_weld_r2;
+        V3 best_tn = nn;
+        for (const auto& cm : collar_nrm_matches) {
+          const V3 diff = pts[i] - cm.pos;
+          const float d2 = dot3(diff, diff);
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            best_tn = cm.nrm;
+          }
+        }
+        if (best_d2 < nrm_weld_r2) {
+          const float nw = 1.0f - smoothstep01(0.0f, nrm_weld_r, std::sqrt(best_d2));
+          nn = norm3(nn * (1.0f - nw) + best_tn * nw);
+        }
+      }
       head_mesh.normals[i * 3u] = nn.x;
       head_mesh.normals[i * 3u + 1u] = nn.y;
       head_mesh.normals[i * 3u + 2u] = nn.z;

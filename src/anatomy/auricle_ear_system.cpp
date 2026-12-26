@@ -345,6 +345,37 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
           p.antihelix_prominence = 0.32f;
           p.earlobe_attachment_01 = 0.42f;
           break;
+        case CharacterGenotypePreset::KatjaLindemann:
+          p.ear_length_scale = -0.12f;
+          p.protrusion_angle_deg = 17.0f;
+          p.earlobe_attachment_01 = 0.22f;
+          break;
+        case CharacterGenotypePreset::HannesVogt:
+          p.ear_length_scale = 0.24f;
+          p.protrusion_angle_deg = 25.0f;
+          p.earlobe_attachment_01 = 0.18f;
+          p.earlobe_size = 0.40f;
+          break;
+        case CharacterGenotypePreset::MalikOeztuerk:
+          p.protrusion_angle_deg = 22.0f;
+          p.earlobe_attachment_01 = 0.34f;
+          break;
+        case CharacterGenotypePreset::OlafKramer:
+          p.ear_length_scale = 0.22f;
+          p.ear_width_scale = 0.36f;
+          p.protrusion_angle_deg = 29.0f;
+          p.cauliflower_fibrosis_01 = 0.78f;  // Classic PvP veteran / grappler auricular perichondritis fibrosis!
+          p.earlobe_attachment_01 = 0.62f;
+          break;
+        case CharacterGenotypePreset::SabineSova2:
+          p.ear_length_scale = -0.16f;
+          p.protrusion_angle_deg = 16.5f;
+          p.earlobe_attachment_01 = 0.14f;
+          break;
+        case CharacterGenotypePreset::JensSova1:
+          p.protrusion_angle_deg = 21.0f;
+          p.earlobe_attachment_01 = 0.24f;
+          break;
         default:
           break;
       }

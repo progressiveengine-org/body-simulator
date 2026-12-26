@@ -275,18 +275,18 @@ def main() -> int:
                      "--out", f"{out}/{tag}_d04_ipf_digital_clubbing_cyanosis.png"],
 
         # Sheet 15 — Stage 4.27 3D Sub-Millimeter Histological & Cellular Micro-Anatomy Specimens (6-Panel Atlas!)
-        [exe, "--histology", "nephron", "--preset", "studio", "--yaw", "16", "--pitch", "8", "--dist", "0.62",
-         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi01_renal_nephron_glomerulus.png"],
-        [exe, "--histology", "lobule", "--preset", "studio", "--yaw", "24", "--pitch", "24", "--dist", "0.62",
-         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi02_hepatic_lobule_6triads.png"],
-        [exe, "--histology", "villus", "--preset", "studio", "--yaw", "18", "--pitch", "10", "--dist", "0.58",
-         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi03_intestinal_villus_lacteal.png"],
-        [exe, "--histology", "islet", "--preset", "studio", "--yaw", "22", "--pitch", "12", "--dist", "0.62",
-         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi04_pancreatic_islet_langerhans.png"],
-        [exe, "--histology", "sarcomere", "--preset", "studio", "--yaw", "20", "--pitch", "16", "--dist", "0.60",
-         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi05_sarcomere_myosin_actin_nmj.png"],
-        [exe, "--histology", "villus", "--disease", "celiac:0.95", "--preset", "studio", "--yaw", "18", "--pitch", "10",
-         "--dist", "0.58", "--fov", "28", "--width", "800", "--height", "800",
+        [exe, "--histology", "nephron", "--preset", "studio", "--yaw", "18", "--pitch", "10", "--dist", "2.65",
+         "--fov", "32", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi01_renal_nephron_glomerulus.png"],
+        [exe, "--histology", "lobule", "--preset", "studio", "--yaw", "24", "--pitch", "26", "--dist", "2.75",
+         "--fov", "32", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi02_hepatic_lobule_6triads.png"],
+        [exe, "--histology", "villus", "--preset", "studio", "--yaw", "18", "--pitch", "12", "--dist", "2.60",
+         "--fov", "32", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi03_intestinal_villus_lacteal.png"],
+        [exe, "--histology", "islet", "--preset", "studio", "--yaw", "22", "--pitch", "14", "--dist", "2.65",
+         "--fov", "32", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi04_pancreatic_islet_langerhans.png"],
+        [exe, "--histology", "sarcomere", "--preset", "studio", "--yaw", "22", "--pitch", "18", "--dist", "2.75",
+         "--fov", "32", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi05_sarcomere_myosin_actin_nmj.png"],
+        [exe, "--histology", "villus", "--disease", "celiac:0.95", "--preset", "studio", "--yaw", "18", "--pitch", "12",
+         "--dist", "2.60", "--fov", "32", "--width", "800", "--height", "800",
          "--out", f"{out}/{tag}_mi06_celiac_marsh3_villous_atrophy.png"],
     ]
 
@@ -310,6 +310,23 @@ def main() -> int:
             "--preset", "daylight", "--outfit", "auto", "--pose", pose, "--gaze-camera", "--dof", "0.18", "--grain", "0.004",
             "--skin-res", "1024", "--character", ch, "--yaw", str(yaw), "--pitch", "3",
             "--cam-y", "0.42", "--dist", "1.78", "--fov", "28", "--width", "768", "--height", "768",
+            "--out", f"{out}/{tag}_{slug}.png",
+        ])
+
+    # Sheet 16 — Akiem Technik (S2) 6-Character 3x2 Cast Grid (Industrial Loft + Overcast Daylight!)
+    s2_specs = [
+        ("s2_01_katja",  "katja_lindemann", "portrait_relaxed", "loft",     -12),
+        ("s2_02_hannes", "hannes_vogt",     "portrait_relaxed", "loft",      10),
+        ("s2_03_malik",  "malik_oeztuerk",  "portrait_relaxed", "loft",     -12),
+        ("s2_04_olaf",   "olaf_kramer",     "portrait_relaxed", "loft",      14),
+        ("s2_05_sabine", "sabine_sova2",    "portrait_relaxed", "daylight", -10),
+        ("s2_06_jens",   "jens_sova1",      "portrait_relaxed", "daylight",  12),
+    ]
+    for slug, ch, pose, lpre, yaw in s2_specs:
+        jobs.append(full_base + [
+            "--preset", lpre, "--outfit", "auto", "--pose", pose, "--gaze-camera", "--dof", "0.18", "--grain", "0.004",
+            "--skin-res", "1024", "--character", ch, "--yaw", str(yaw), "--pitch", "3",
+            "--cam-y", "0.42", "--dist", "1.74", "--fov", "28", "--width", "800", "--height", "800",
             "--out", f"{out}/{tag}_{slug}.png",
         ])
 
@@ -477,7 +494,27 @@ def main() -> int:
         gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
         grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
     grid.save(os.path.join(out, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 16 audit sheets (sheet0..sheet15) in {out}", flush=True)
+
+    # Sheet 16 — Akiem Technik (S2) 6-Character 3x2 Cast Grid!
+    s2_labels = [
+        ("01 Katja Lindemann (26F) - Defib Trauma Surgeon",   f"{out}/{tag}_s2_01_katja.png"),
+        ("02 Hannes Vogt (44M) - Isolator Electrician",       f"{out}/{tag}_s2_02_hannes.png"),
+        ("03 Malik Oeztuerk (19M) - Optik FPV & Fiber",       f"{out}/{tag}_s2_03_malik.png"),
+        ("04 Olaf Kramer (39M) - Bugor PvP Veteran",          f"{out}/{tag}_s2_04_olaf.png"),
+        ("05 Sabine (23F) - Sova-2 Parapet Lookout",          f"{out}/{tag}_s2_05_sabine.png"),
+        ("06 Jens (24M) - Sova-1 Roof & Gate Lookout",        f"{out}/{tag}_s2_06_jens.png"),
+    ]
+    s2g = Image.new("RGB", (2400, 1740), (14, 18, 26))
+    s2d = ImageDraw.Draw(s2g)
+    s2d.text((20, 14), f"AKIEM TECHNIK (S2) CAST — BODY SIMULATOR {tag} (PCSS + SSGI + NEW HAIRSTYLES & PROPS, 2K)", fill=(238, 244, 255), font=ft)
+    for idx, (lbl, path) in enumerate(s2_labels):
+        r, c = idx // 3, idx % 3
+        x0, y0 = c * 800, 56 + r * 842
+        s2d.rectangle([x0, y0, x0 + 800, y0 + 38], fill=(22, 29, 42))
+        s2d.text((x0 + 12, y0 + 9), lbl, fill=(255, 224, 130), font=fl)
+        s2g.paste(Image.open(path).resize((800, 800), Image.LANCZOS), (x0, y0 + 38))
+    s2g.save(os.path.join(out, f"{tag}_sheet16_akiem_s2_cast_6_grid.png"), optimize=True)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 17 audit sheets (sheet0..sheet16) in {out}", flush=True)
     return 0
 
 

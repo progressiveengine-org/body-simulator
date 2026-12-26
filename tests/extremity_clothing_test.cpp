@@ -114,6 +114,20 @@ int main() {
   expect(ca_h.has_props && ca_d.has_props && ca_t.has_props && ca_l.has_props,
          "Signature 3D props (stethoscope, tortoiseshell glasses, radio rig, fingerless gloves) must be emitted");
 
+  // 2B. Verify all 6 Akiem Technik (S2) adult character outfits & signature props!
+  for (bs::CharacterGenotypePreset s2p : {
+           bs::CharacterGenotypePreset::KatjaLindemann,
+           bs::CharacterGenotypePreset::HannesVogt,
+           bs::CharacterGenotypePreset::MalikOeztuerk,
+           bs::CharacterGenotypePreset::OlafKramer,
+           bs::CharacterGenotypePreset::SabineSova2,
+           bs::CharacterGenotypePreset::JensSova1}) {
+    const auto [sk_s2, er_s2, ea_s2, cr_s2, ca_s2] = build_dressed(s2p);
+    (void)sk_s2; (void)er_s2;
+    expect(ea_s2.valid && ca_s2.valid && ca_s2.has_props && cr_s2.prop_primitives >= 5u,
+           "Every Akiem Technik (S2) adult character must pass extremity, clothing & signature props audit");
+  }
+
   // 3. Verify exact 1:1 morph=1, rig=1 topology invariance on Stage 4A Skin_Hands & Skin_Feet for WebGL2 export!
   const auto [sk_mf, er_mf, ea_mf, cr_mf, ca_mf] = build_dressed(bs::CharacterGenotypePreset::CanonicalFemale23, true);
   const auto [sk_mm, er_mm, ea_mm, cr_mm, ca_mm] = build_dressed(bs::CharacterGenotypePreset::LukasWeber, true);

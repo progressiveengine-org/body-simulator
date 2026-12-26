@@ -428,11 +428,11 @@ void emit_eyeglasses(
       }
     }
 
-    // Temple arm sweeping cleanly back over the superior auricle!
-    const V3 t0{ctr.x + sx * r_lens * 1.12f, ey + 0.003f * h_scale, z_plane - 0.001f * h_scale};
-    const V3 t1{sx * 0.075f * h_scale, ey + 0.005f * h_scale, z_plane - 0.055f * h_scale};
-    const V3 t2{sx * 0.077f * h_scale, ey + 0.002f * h_scale, z_plane - 0.098f * h_scale};
-    const V3 t3{sx * 0.075f * h_scale, ey - 0.018f * h_scale, z_plane - 0.114f * h_scale};
+    // Temple arm sweeping cleanly over the superior otobasion crease ABOVE the ear helix (ZERO ear cartilage clip!)
+    const V3 t0{ctr.x + sx * r_lens * 1.12f, ey + 0.004f * h_scale, z_plane - 0.001f * h_scale};
+    const V3 t1{sx * 0.075f * h_scale, ey + 0.012f * h_scale, z_plane - 0.054f * h_scale};
+    const V3 t2{sx * 0.074f * h_scale, ey + 0.017f * h_scale, z_plane - 0.104f * h_scale};
+    const V3 t3{sx * 0.072f * h_scale, ey - 0.010f * h_scale, z_plane - 0.126f * h_scale};
     emit_tube(dst, {t0, t1, t2, t3}, r_rim * 0.82f, r_rim * 0.95f, 6, false, frame_mat, 4u, 0.84f, true);
 
     if (include_neck_cord) {
@@ -1131,9 +1131,11 @@ void append_draped_garment(
       off += gs.sleeve_ease_m * (0.45f + 0.55f * cuff_taper) * cap_taper * h_scale;
     } else if (gs.is_lower_garment) {
       const float leg_w = 1.0f - smoothstep01(0.18f, 0.78f, yh);
-      // Generous knee/shin ease prevents medial lower-leg skin poke-through during contrapposto & stride flexion!
+      // Generous knee/shin + medial inner-thigh ease prevents skin poke-through during contrapposto hip adduction!
       const float knee_shin = smoothstep01(0.14f, 0.28f, yh) * (1.0f - smoothstep01(0.56f, 0.74f, yh));
-      off += (0.0082f + 0.0105f * leg_w + 0.0038f * knee_shin) * h_scale;
+      const float is_medial_leg = smoothstep01(0.40f, 0.56f, yh) * (1.0f - smoothstep01(0.76f, 0.86f, yh)) *
+                                  clamp01(-(p0.x >= 0.0f ? 1.0f : -1.0f) * n0.x);
+      off += (0.0102f + 0.0110f * leg_w + 0.0042f * knee_shin + 0.0072f * is_medial_leg) * h_scale;
     }
 
     V3 q = p0 + push_n * off;
@@ -1855,6 +1857,12 @@ bool parse_outfit_preset(std::string_view name, CharacterOutfitPreset& out_prese
   if (s == "maxim" || s == "maxim_walter" || s == "tracker") { out_preset = CharacterOutfitPreset::MaximHunterWaxedJacket; return true; }
   if (s == "nico" || s == "nico_becker" || s == "spark") { out_preset = CharacterOutfitPreset::NicoLinemanCopperJacket; return true; }
   if (s == "leon" || s == "leon_dietrich" || s == "gray" || s == "grey") { out_preset = CharacterOutfitPreset::LeonCharcoalAnorak; return true; }
+  if (s == "katja" || s == "katja_lindemann" || s == "defib") { out_preset = CharacterOutfitPreset::KatjaTraumaScrubs; return true; }
+  if (s == "hannes" || s == "hannes_vogt" || s == "isolator") { out_preset = CharacterOutfitPreset::HannesElectricianApron; return true; }
+  if (s == "malik" || s == "malik_oeztuerk" || s == "optik") { out_preset = CharacterOutfitPreset::MalikFpvTechVest; return true; }
+  if (s == "olaf" || s == "olaf_kramer" || s == "bugor") { out_preset = CharacterOutfitPreset::OlafBrawlerLeatherVest; return true; }
+  if (s == "sabine" || s == "sabine_sova2" || s == "sova2") { out_preset = CharacterOutfitPreset::SabineLookoutParkaBraid; return true; }
+  if (s == "jens" || s == "jens_sova1" || s == "sova1") { out_preset = CharacterOutfitPreset::JensWaxedFieldJacket; return true; }
   return false;
 }
 
@@ -1872,6 +1880,12 @@ CharacterOutfitPreset default_outfit_for_character(CharacterGenotypePreset prese
     case CharacterGenotypePreset::MaximWalter: return CharacterOutfitPreset::MaximHunterWaxedJacket;
     case CharacterGenotypePreset::NicoBecker: return CharacterOutfitPreset::NicoLinemanCopperJacket;
     case CharacterGenotypePreset::LeonDietrich: return CharacterOutfitPreset::LeonCharcoalAnorak;
+    case CharacterGenotypePreset::KatjaLindemann: return CharacterOutfitPreset::KatjaTraumaScrubs;
+    case CharacterGenotypePreset::HannesVogt: return CharacterOutfitPreset::HannesElectricianApron;
+    case CharacterGenotypePreset::MalikOeztuerk: return CharacterOutfitPreset::MalikFpvTechVest;
+    case CharacterGenotypePreset::OlafKramer: return CharacterOutfitPreset::OlafBrawlerLeatherVest;
+    case CharacterGenotypePreset::SabineSova2: return CharacterOutfitPreset::SabineLookoutParkaBraid;
+    case CharacterGenotypePreset::JensSova1: return CharacterOutfitPreset::JensWaxedFieldJacket;
     default: return CharacterOutfitPreset::HannahSurgeonScrubsVest;
   }
 }
@@ -1957,6 +1971,45 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color1 = {0.042f, 0.045f, 0.050f, 0.35f};  // Stealth charcoal inner collar
       u.cloth_color2 = {0.072f, 0.078f, 0.080f, 0.48f};  // Dark tactical cargo trousers
       u.cloth_color3 = {0.038f, 0.040f, 0.044f, 0.18f};  // Zero emblems — matte black hardware & leather gloves
+      break;
+    case CharacterOutfitPreset::KatjaTraumaScrubs:
+      u.cloth_color0 = {0.115f, 0.128f, 0.105f, 0.24f};  // Unused outer
+      u.cloth_color1 = {0.135f, 0.148f, 0.118f, 0.24f};  // Matte olive-charcoal V-neck medical scrub top
+      u.cloth_color2 = {0.120f, 0.126f, 0.116f, 0.48f};  // Grey-olive tactical cargo trousers
+      u.cloth_color3 = {0.26f, 0.56f, 0.88f, 0.34f};     // Vivid blue nitrile glove tucked at belt
+      break;
+    case CharacterOutfitPreset::HannesElectricianApron:
+      u.cloth_color0 = {0.26f, 0.14f, 0.062f, 0.62f};    // Heavy weathered saddle-brown leather apron
+      u.cloth_color1 = {0.28f, 0.078f, 0.064f, 0.46f};   // Burgundy-brown plaid workshop flannel
+      u.cloth_color2 = {0.068f, 0.074f, 0.082f, 0.50f};  // Dark work trousers
+      u.cloth_color3 = {0.82f, 0.26f, 0.055f, 0.44f};    // Safety-orange dielectric HV lineman gloves!
+      u.cloth_pattern = {0.94f, 0.0f, 0.48f, 0.0f};      // Crisp plaid flannel + weathered leather patina!
+      break;
+    case CharacterOutfitPreset::MalikFpvTechVest:
+      u.cloth_color0 = {0.30f, 0.30f, 0.25f, 0.38f};     // Light stone-khaki multi-pocket tech utility vest
+      u.cloth_color1 = {0.84f, 0.84f, 0.82f, 0.22f};     // Crisp white crewneck T-shirt
+      u.cloth_color2 = {0.125f, 0.128f, 0.112f, 0.48f};  // Olive-grey cargo trousers
+      u.cloth_color3 = {0.14f, 0.15f, 0.17f, 0.36f};     // Matte-black FPV headset strap & accents
+      break;
+    case CharacterOutfitPreset::OlafBrawlerLeatherVest:
+      u.cloth_color0 = {0.042f, 0.040f, 0.044f, 0.68f};  // Worn black leather biker vest
+      u.cloth_color1 = {0.155f, 0.068f, 0.074f, 0.34f};  // Faded burgundy crewneck T-shirt
+      u.cloth_color2 = {0.046f, 0.052f, 0.064f, 0.52f};  // Dark charcoal denim jeans
+      u.cloth_color3 = {0.78f, 0.74f, 0.64f, 0.42f};     // Natural woven cotton athletic wrist bandage!
+      u.cloth_pattern = {0.0f, 0.0f, 0.38f, 0.0f};
+      break;
+    case CharacterOutfitPreset::SabineLookoutParkaBraid:
+      u.cloth_color0 = {0.29f, 0.28f, 0.235f, 0.42f};    // Stone-olive hooded field windbreaker
+      u.cloth_color1 = {0.62f, 0.56f, 0.46f, 0.86f};     // Warm oatmeal ribbed knit crew sweater
+      u.cloth_color2 = {0.068f, 0.072f, 0.076f, 0.46f};  // Dark charcoal skinny field trousers
+      u.cloth_color3 = {0.78f, 0.56f, 0.08f, 0.72f};     // Mustard-yellow knit watch beanie tucked at pocket!
+      break;
+    case CharacterOutfitPreset::JensWaxedFieldJacket:
+      u.cloth_color0 = {0.135f, 0.105f, 0.074f, 0.70f};  // Dark-brown waxed-canvas field jacket
+      u.cloth_color1 = {0.088f, 0.092f, 0.096f, 0.44f};  // Dark charcoal henley under-layer
+      u.cloth_color2 = {0.115f, 0.122f, 0.096f, 0.48f};  // Olive-drab cargo trousers
+      u.cloth_color3 = {0.135f, 0.155f, 0.098f, 0.82f};  // Chunky olive ribbed wool knit neck snood!
+      u.cloth_pattern = {0.0f, 0.0f, 0.22f, 0.0f};
       break;
     case CharacterOutfitPreset::AutoFromCharacter:
     case CharacterOutfitPreset::None:
@@ -2106,6 +2159,53 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.sleeve_min_y_h = 1.20f;
         gs.y_bottom_h = 0.95f;
         gs.offset_m = 0.0065f;
+        break;
+      case CharacterOutfitPreset::KatjaTraumaScrubs:
+        gs.v_neck = true; gs.v_neck_depth_m = 0.068f;
+        gs.sleeve_min_y_h = 1.24f;
+        gs.y_bottom_h = 0.93f;
+        gs.offset_m = 0.0098f;
+        gs.sleeve_ease_m = 0.0110f;
+        gs.chest_bridge_01 = 0.94f;
+        gs.hang_stiffness = 0.994f;
+        gs.waist_flare_m = 0.012f;
+        break;
+      case CharacterOutfitPreset::HannesElectricianApron:
+        gs.sleeve_min_y_h = 1.04f;  // Rolled sleeves red-brown plaid flannel
+        gs.offset_m = 0.0088f;
+        gs.sleeve_ease_m = 0.0115f;
+        gs.rolled_cuff_ring = true;
+        gs.collar_style = CollarStyle::TurnedDownShirtCollar;
+        gs.collar_height_m = 0.038f;
+        gs.collar_clearance_m = 0.009f;
+        break;
+      case CharacterOutfitPreset::MalikFpvTechVest:
+      case CharacterOutfitPreset::OlafBrawlerLeatherVest:
+        gs.sleeve_min_y_h = 1.22f;
+        gs.y_bottom_h = 0.92f;
+        gs.offset_m = 0.0086f;
+        gs.sleeve_ease_m = 0.0105f;
+        gs.chest_bridge_01 = 0.86f;
+        gs.collar_style = CollarStyle::RibbedCrewNeck;
+        gs.collar_clearance_m = 0.009f;
+        break;
+      case CharacterOutfitPreset::SabineLookoutParkaBraid:
+        gs.sleeve_min_y_h = 0.88f;
+        gs.y_bottom_h = 0.91f;
+        gs.offset_m = 0.0115f;
+        gs.sleeve_ease_m = 0.0110f;
+        gs.chest_bridge_01 = 0.92f;
+        gs.collar_style = CollarStyle::RibbedCrewNeck;
+        gs.collar_clearance_m = 0.011f;
+        gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
+        break;
+      case CharacterOutfitPreset::JensWaxedFieldJacket:
+        gs.sleeve_min_y_h = 0.88f;
+        gs.y_bottom_h = 0.92f;
+        gs.offset_m = 0.0082f;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.032f;
+        gs.collar_style = CollarStyle::RibbedCrewNeck;
+        gs.collar_clearance_m = 0.009f;
         break;
       default:
         break;
@@ -2292,6 +2392,49 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.collar_style = CollarStyle::StandingStormCollar;
         os.collar_height_m = 0.068f; os.collar_clearance_m = 0.014f;  // Iconic tall structured storm collar!
         break;
+      case CharacterOutfitPreset::KatjaTraumaScrubs:
+        emit_outer = false;
+        break;
+      case CharacterOutfitPreset::HannesElectricianApron:
+        // Heavy weathered saddle-brown leather electrician bib apron worn over rolled plaid flannel!
+        os.apron_bib_cut = true;
+        os.y_bottom_h = 0.64f; os.y_top_h = 1.38f;
+        os.offset_m = 0.0170f;
+        os.chest_bridge_01 = 0.98f; os.hang_stiffness = 0.998f;
+        os.waist_flare_m = 0.018f; os.hem_flare_m = 0.024f;
+        os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
+        break;
+      case CharacterOutfitPreset::MalikFpvTechVest:
+        os.y_bottom_h = 0.91f; os.y_top_h = 1.46f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = true; os.front_gap_m = 0.056f;
+        os.offset_m = 0.0185f;
+        os.collar_style = CollarStyle::TurnedDownShirtCollar;
+        os.collar_height_m = 0.036f; os.collar_clearance_m = 0.016f;
+        break;
+      case CharacterOutfitPreset::OlafBrawlerLeatherVest:
+        os.y_bottom_h = 0.92f; os.y_top_h = 1.46f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = true; os.front_gap_m = 0.068f;
+        os.offset_m = 0.0175f;
+        os.emit_lapel_buttons = true;
+        os.button_mat = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+        os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
+        break;
+      case CharacterOutfitPreset::SabineLookoutParkaBraid:
+        os.y_bottom_h = 0.78f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.87f;
+        os.open_front = true; os.front_gap_m = 0.072f;
+        os.offset_m = 0.0210f; os.sleeve_ease_m = 0.0165f;
+        os.waist_flare_m = 0.020f; os.hem_flare_m = 0.026f;
+        os.collar_style = CollarStyle::DrapedHoodieHood;
+        os.collar_height_m = 0.056f; os.collar_clearance_m = 0.018f;
+        break;
+      case CharacterOutfitPreset::JensWaxedFieldJacket:
+        os.y_bottom_h = 0.84f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.86f;
+        os.open_front = true; os.front_gap_m = 0.058f;
+        os.offset_m = 0.0190f; os.sleeve_ease_m = 0.0160f;
+        os.emit_lapel_buttons = true;
+        os.collar_style = CollarStyle::TurnedDownShirtCollar;
+        os.collar_height_m = 0.048f; os.collar_clearance_m = 0.018f;
+        break;
       default:
         break;
     }
@@ -2300,7 +2443,23 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       append_draped_garment(out_mesh, sub, na, os, h_scale);
 
       // Character-specific tailored 3D pockets, gaiter & stitched stripes mounted flush on live outer mesh!
-      if (outfit == CharacterOutfitPreset::MaximHunterWaxedJacket) {
+      if (outfit == CharacterOutfitPreset::MalikFpvTechVest || outfit == CharacterOutfitPreset::JensWaxedFieldJacket) {
+        for (float sx : {-1.0f, 1.0f}) {
+          emit_patch_pocket(out_mesh, out_mesh, sx * 0.095f, 1.28f, 0.036f, 0.042f, h_scale,
+                            os.primary_mat, static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware));
+          emit_patch_pocket(out_mesh, out_mesh, sx * 0.105f, 1.04f, 0.042f, 0.048f, h_scale,
+                            os.primary_mat, static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware));
+        }
+        if (outfit == CharacterOutfitPreset::JensWaxedFieldJacket) {
+          // Chunky olive ribbed wool knit neck snood/scarf wrapped warmly around Jens's neck!
+          GarmentSpec snood{};
+          snood.collar_style = CollarStyle::StandingStormCollar;
+          snood.collar_height_m = 0.068f;
+          snood.collar_clearance_m = 0.013f;
+          snood.collar_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+          emit_tailored_collar(out_mesh, na, snood, h_scale);
+        }
+      } else if (outfit == CharacterOutfitPreset::MaximHunterWaxedJacket) {
         // Inner dark charcoal ribbed wool neck gaiter hugging Maxim's neck inside the corduroy jacket collar!
         GarmentSpec gaiter{};
         gaiter.collar_style = CollarStyle::StandingStormCollar;
@@ -2789,6 +2948,181 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         }
         emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 1.01f, 0.005f, false, false);
         ++res.prop_primitives;
+        break;
+      }
+
+      case CharacterOutfitPreset::KatjaTraumaScrubs: {
+        // Utility belt + tucked pale-blue nitrile surgical glove on left hip + metallic trauma shears on right hip!
+        emit_waist_belt_over_garments(props, sub, &base_mesh, &low_mesh, h_scale, 0.99f, 0.006f, false, true);
+        const float gz = live_z(0.088f, 0.940f, 0.012f);
+        for (int fi = 0; fi < 4; ++fi) {
+          const float fx = (0.068f + static_cast<float>(fi) * 0.013f) * h_scale;
+          emit_tube(props,
+                    {{fx, 0.990f * h_scale, gz + 0.004f * h_scale},
+                     {fx - 0.003f * h_scale, 0.930f * h_scale, gz + 0.008f * h_scale},
+                     {fx - 0.004f * h_scale, 0.870f * h_scale, gz + 0.003f * h_scale}},
+                    0.0082f * h_scale, 0.0065f * h_scale, 8, false,
+                    static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 1u, 0.92f, true);
+        }
+        // Stainless-steel trauma shears clipped on right waist (`x < 0`)
+        const float sz = live_z(-0.088f, 0.955f, 0.012f);
+        for (float sx : {-1.0f, 1.0f}) {
+          emit_cylinder(props, {(-0.095f + sx * 0.012f) * h_scale, 0.985f * h_scale, sz + 0.005f * h_scale},
+                        {(-0.085f - sx * 0.008f) * h_scale, 0.885f * h_scale, sz + 0.002f * h_scale},
+                        0.0034f * h_scale, 0.0024f * h_scale, 8, true,
+                        static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 1u, 0.94f);
+        }
+        res.prop_primitives += 7u;
+        break;
+      }
+
+      case CharacterOutfitPreset::HannesElectricianApron: {
+        // Leather neck apron strap + waist tie + coiled copper cable on left shoulder + orange dielectric HV gloves!
+        for (float sx : {-1.0f, 1.0f}) {
+          std::vector<V3> astrap;
+          for (int k = 0; k <= 8; ++k) {
+            const float u = static_cast<float>(k) / 8.0f;
+            const float xh = sx * (0.092f - 0.026f * u);
+            const float yh = 1.36f + 0.105f * u;
+            astrap.push_back({xh * h_scale, yh * h_scale, live_z(xh, yh, 0.008f)});
+          }
+          emit_tube(props, astrap, 0.0038f * h_scale, 0.011f * h_scale, 6, false,
+                    static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.80f, true);
+        }
+        // Coiled heavy copper power cable draped over left shoulder (`x > 0`)
+        for (int ci = 0; ci < 3; ++ci) {
+          std::vector<V3> coil;
+          const float cr = (0.056f + static_cast<float>(ci) * 0.009f) * h_scale;
+          for (int k = 0; k <= 16; ++k) {
+            const float a = 2.0f * kPi * static_cast<float>(k) / 16.0f;
+            coil.push_back({(0.145f + std::cos(a) * 0.018f) * h_scale,
+                            1.365f * h_scale + std::sin(a) * cr * 1.45f,
+                            std::cos(a) * cr * 1.15f});
+          }
+          emit_tube(props, coil, 0.0052f * h_scale, 0.0052f * h_scale, 6, true,
+                    static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.84f);
+        }
+        // Safety-orange dielectric high-voltage lineman gloves hanging from left apron ring!
+        const float hvz = live_z(0.135f, 0.86f, 0.022f);
+        for (int gi = 0; gi < 2; ++gi) {
+          const float gx = (0.125f + static_cast<float>(gi) * 0.032f) * h_scale;
+          emit_cylinder(props, {gx, 0.96f * h_scale, hvz}, {gx + 0.008f * h_scale, 0.74f * h_scale, hvz + 0.008f * h_scale},
+                        0.026f * h_scale, 0.022f * h_scale, 12, true,
+                        static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 1u, 0.88f);
+        }
+        res.prop_primitives += 7u;
+        break;
+      }
+
+      case CharacterOutfitPreset::MalikFpvTechVest: {
+        // Matte-black FPV drone headset goggles with twin vertical SMA dipole antennas perched on forehead!
+        const float ey = 0.5f * (eye_l.y + eye_r.y) + 0.058f * h_scale;
+        const float ez = 0.5f * (eye_l.z + eye_r.z) + 0.044f * h_scale;
+        emit_box(props, {0.0f, ey, ez}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.068f * h_scale, 0.028f * h_scale, 0.026f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 4u, 0.78f);
+        // Twin vertical FPV omni antennas + forehead head-strap!
+        for (float sx : {-1.0f, 1.0f}) {
+          emit_cylinder(props, {sx * 0.050f * h_scale, ey + 0.024f * h_scale, ez},
+                        {sx * 0.056f * h_scale, ey + 0.088f * h_scale, ez - 0.006f * h_scale},
+                        0.0030f * h_scale, 0.0022f * h_scale, 8, true,
+                        static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 4u, 0.86f);
+          emit_cylinder(props, {sx * 0.032f * h_scale, ey, ez + 0.024f * h_scale},
+                        {sx * 0.032f * h_scale, ey, ez + 0.030f * h_scale},
+                        0.017f * h_scale, 0.017f * h_scale, 14, true,
+                        static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 4u, 0.94f);
+        }
+        std::vector<V3> fstrap;
+        for (int k = 0; k <= 14; ++k) {
+          const float a = -0.58f * kPi + static_cast<float>(k) / 14.0f * 1.16f * kPi;
+          fstrap.push_back({std::sin(a) * 0.082f * h_scale, ey - 0.006f * h_scale * (1.0f - std::cos(a)),
+                            ez - 0.092f * h_scale - std::cos(a) * 0.095f * h_scale});
+        }
+        emit_tube(props, fstrap, 0.0038f * h_scale, 0.014f * h_scale, 6, false,
+                  static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 4u, 0.76f, true);
+        // Compact silver fiber-optic spool reel clipped to right hip (`x < 0`)
+        const V3 sp_c{-0.175f * h_scale, 0.89f * h_scale, live_z(-0.14f, 0.89f, 0.018f)};
+        emit_cylinder(props, sp_c - V3{0.016f * h_scale, 0, 0}, sp_c + V3{0.016f * h_scale, 0, 0},
+                      0.044f * h_scale, 0.044f * h_scale, 18, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 1u, 0.94f);
+        res.prop_primitives += 7u;
+        break;
+      }
+
+      case CharacterOutfitPreset::OlafBrawlerLeatherVest: {
+        // Brass pocket watch on black neck lanyard + athletic cotton wrist wrap on right wrist + belt keyring!
+        const float wz = live_z(0.0f, 1.245f, 0.014f);
+        const V3 wc{0.0f, 1.245f * h_scale, wz};
+        for (float sx : {-1.0f, 1.0f}) {
+          emit_tube(props,
+                    {{sx * 0.009f * h_scale, 1.275f * h_scale, wz},
+                     {sx * 0.056f * h_scale, 1.435f * h_scale, live_z(sx * 0.056f, 1.435f, 0.006f)}},
+                    0.0022f * h_scale, 0.0022f * h_scale, 6, false,
+                    static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.78f, true);
+        }
+        emit_cylinder(props, wc - V3{0, 0, 0.007f * h_scale}, wc + V3{0, 0, 0.009f * h_scale},
+                      0.022f * h_scale, 0.022f * h_scale, 18, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.96f);
+        // Wrapped off-white athletic cotton wrist bandage around right forearm/wrist (`x < 0`)
+        emit_cylinder(props, {-0.268f * h_scale, 0.880f * h_scale, 0.006f * h_scale},
+                      {-0.278f * h_scale, 0.815f * h_scale, 0.008f * h_scale},
+                      0.036f * h_scale, 0.032f * h_scale, 14, true,
+                      static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 11u, 0.90f);
+        emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 1.00f, 0.006f, false, false);
+        res.prop_primitives += 5u;
+        break;
+      }
+
+      case CharacterOutfitPreset::SabineLookoutParkaBraid: {
+        // Chest lookout binoculars on neck strap + folded yellow watch beanie tucked at right jacket pocket!
+        const float bin_z = live_z(0.0f, 1.240f, 0.028f);
+        const V3 bin_c{0.0f, 1.240f * h_scale, bin_z};
+        for (float sx : {-1.0f, 1.0f}) {
+          std::vector<V3> bstrap;
+          for (int k = 0; k <= 10; ++k) {
+            const float u = static_cast<float>(k) / 10.0f;
+            const float xh = sx * (0.032f + 0.044f * u);
+            const float yh = 1.280f + 0.165f * u;
+            bstrap.push_back({xh * h_scale, yh * h_scale, live_z(xh, yh, 0.008f)});
+          }
+          emit_tube(props, bstrap, 0.0028f * h_scale, 0.0060f * h_scale, 6, false,
+                    static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.78f, true);
+          emit_cylinder(props, bin_c + V3{sx * 0.028f * h_scale, 0.044f * h_scale, 0.0f},
+                        bin_c + V3{sx * 0.034f * h_scale, -0.052f * h_scale, 0.006f * h_scale},
+                        0.016f * h_scale, 0.023f * h_scale, 14, true,
+                        static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.78f);
+          emit_cylinder(props, bin_c + V3{sx * 0.034f * h_scale, -0.050f * h_scale, 0.006f * h_scale},
+                        bin_c + V3{sx * 0.034f * h_scale, -0.055f * h_scale, 0.006f * h_scale},
+                        0.020f * h_scale, 0.020f * h_scale, 14, true,
+                        static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 2u, 0.96f);
+        }
+        emit_box(props, bin_c, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.028f * h_scale, 0.014f * h_scale, 0.012f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.86f);
+        // Mustard-yellow knit beanie peeking from right jacket pocket
+        emit_cylinder(props, {-0.145f * h_scale, 0.945f * h_scale, live_z(-0.12f, 0.945f, 0.016f)},
+                      {-0.160f * h_scale, 0.870f * h_scale, live_z(-0.12f, 0.870f, 0.022f)},
+                      0.032f * h_scale, 0.026f * h_scale, 12, true,
+                      static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 1u, 0.90f);
+        res.prop_primitives += 8u;
+        break;
+      }
+
+      case CharacterOutfitPreset::JensWaxedFieldJacket: {
+        // Rectangular tortoiseshell glasses + black DSLR camera with lens carried on right hip strap!
+        emit_eyeglasses(props, eye_l, eye_r, h_scale, true, false);
+        const V3 cam{-0.225f * h_scale, 0.865f * h_scale, 0.048f * h_scale};
+        emit_box(props, cam, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.058f * h_scale, 0.040f * h_scale, 0.034f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearLeather), 11u, 0.80f);
+        emit_cylinder(props, cam + V3{0, 0, 0.032f * h_scale}, cam + V3{0, 0, 0.082f * h_scale},
+                      0.026f * h_scale, 0.024f * h_scale, 14, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 11u, 0.86f);
+        emit_cylinder(props, cam + V3{0, 0, 0.080f * h_scale}, cam + V3{0, 0, 0.086f * h_scale},
+                      0.021f * h_scale, 0.021f * h_scale, 14, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 11u, 0.96f);
+        emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 1.00f, 0.006f, false, false);
+        res.prop_primitives += 6u;
         break;
       }
 

@@ -48,6 +48,12 @@ enum class HairStylePreset : uint8_t {
   MaximCloseCropped = 11u,      // #10 Maxim Walter: short sun-bleached ash-blonde close crop
   NicoWindSwept = 12u,          // #11 Nico Becker: wild wind-swept dark-chestnut layered locks
   LeonBrushedBack = 13u,        // #12 Leon Dietrich: short neatly brushed-back ash-brown hair
+  KatjaHighMessyBun = 14u,      // S2 #01 Katja Lindemann: high messy top-knot bun + wispy framing strands
+  OlafBaldShaved = 15u,         // S2 #04 Olaf Kramer: clean-shaven bald scalp (Norwood VII / zero scalp strands)
+  SabineSideBraid = 16u,        // S2 #05 Sabine: long 3-strand copper braid draped over right shoulder
+  HannesShortReceding = 17u,    // S2 #02 Hannes Vogt: mature 44M receding salt-and-pepper close crop
+  MalikFadeCrop = 18u,          // S2 #03 Malik Oeztuerk: thick short dark top w/ clean high fade sides
+  JensPartedSwept = 19u,        // S2 #06 Jens: neat parted wavy light-brown lookout cut
 };
 
 /// GPU-ready Marschner (2003) / Chiang (2016) physical hair optics uniforms driven by HumanGenotype.

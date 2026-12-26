@@ -29,6 +29,13 @@ enum class CharacterOutfitPreset : uint8_t {
   MaximHunterWaxedJacket = 11u,    // #10 Maxim Walter: olive waxed-cotton hunting jacket + wool neck gaiter + binoculars + cartridge belt + rifle
   NicoLinemanCopperJacket = 12u,   // #11 Nico Becker: charcoal lineman jacket + copper grounding strips + yellow HV stripes + analog chest meter
   LeonCharcoalAnorak = 13u,        // #12 Leon Dietrich: matte dark-charcoal high-collar windbreaker anorak + cargo pants + fingerless leather gloves
+  // 6 Akiem Technik (S2) Base Characters (ages 19-44)
+  KatjaTraumaScrubs = 14u,         // S2 #01 Katja Lindemann: dark-olive V-neck trauma scrub + charcoal cargo + trauma shears + blue nitrile glove
+  HannesElectricianApron = 15u,    // S2 #02 Hannes Vogt: red-brown plaid flannel + heavy leather apron + copper cable coil + orange HV gloves
+  MalikFpvTechVest = 16u,          // S2 #03 Malik Oeztuerk: white tee + khaki multi-pocket tech vest + forehead FPV goggles + fiber spool
+  OlafBrawlerLeatherVest = 17u,    // S2 #04 Olaf Kramer: burgundy tee + open black leather vest + wrist wrap + neck pocket watch + keyring
+  SabineLookoutParkaBraid = 18u,   // S2 #05 Sabine: oatmeal ribbed knit + open stone-olive hooded windbreaker + chest binoculars + pocket beanie
+  JensWaxedFieldJacket = 19u,      // S2 #06 Jens: dark-brown waxed field jacket + charcoal henley + olive knit snood + tortoiseshell glasses + DSLR
 };
 
 /// GPU uniform block driving physical textile albedo, weave, plaid/quilt/patina & trim accents (188..196u).

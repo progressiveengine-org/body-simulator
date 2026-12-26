@@ -52,6 +52,7 @@ int main() {
   const char* slugs[] = {
       "auto", "waves", "lukas", "artjom", "kemal", "marek", "anna",
       "timur", "hannah", "doc", "jonas", "maxim", "nico", "leon",
+      "katja", "olaf", "sabine", "hannes", "malik", "jens",
   };
   for (const char* sl : slugs) {
     bs::anatomy::HairStylePreset st{};
@@ -100,6 +101,17 @@ int main() {
 
   expect(aud_h.valid && aud_a.valid && aud_k.valid && aud_d.valid && aud_m.valid,
          "All 5 Stage 3 Baunatal character hair audits must pass cleanly");
+  // Verify Akiem Technik (S2) hairstyles: HighMessyBun (Katja), clean-shaven BaldShaved (Olaf), SideBraid (Sabine)!
+  const auto [sk_katja, rep_kat, aud_kat] = build_char_hair(bs::CharacterGenotypePreset::KatjaLindemann);
+  const auto [sk_olaf,  rep_ola, aud_ola] = build_char_hair(bs::CharacterGenotypePreset::OlafKramer);
+  const auto [sk_sabi,  rep_sab, aud_sab] = build_char_hair(bs::CharacterGenotypePreset::SabineSova2);
+  (void)sk_katja; (void)sk_olaf; (void)sk_sabi;
+  expect(aud_kat.valid && rep_kat.scalp_strands > 2000u && rep_kat.beard_strands == 0u,
+         "Katja HighMessyBun must emit rich bun & framing strands with zero beard");
+  expect(aud_ola.valid && rep_ola.scalp_strands == 0u && rep_ola.eyebrow_strands > 100u,
+         "Olaf BaldShaved must omit scalp strands cleanly while preserving eyebrows & lashes");
+  expect(aud_sab.valid && rep_sab.scalp_strands > 2000u && rep_sab.beard_strands == 0u,
+         "Sabine SideBraid must emit 3-strand copper plait cleanly with zero beard");
   expect(rep_h.beard_strands == 0u && rep_a.beard_strands == 0u,
          "Adult female presets must have zero beard strands");
   expect(rep_k.beard_strands > 800u && rep_d.beard_strands > 600u,

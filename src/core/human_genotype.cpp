@@ -571,6 +571,102 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.polygenic_muscle_z = 0.65f;
       g.beard_grooming_01 = 0.45f;
       break;
+
+    case CharacterGenotypePreset::KatjaLindemann:
+      g.preset_id = "katja_lindemann";
+      g.display_name = "S2 #01 Katja Lindemann (26y F) — Defib Trauma Surgeon";
+      g.y_haplogroup = "None (XX)";
+      g.mt_haplogroup = "H1a";
+      g.ancestry = AncestryCluster::CentralWesternEuropean;
+      g.sex = BiologicalSex::Female;
+      g.age_years = 26.0;
+      g.height_m = 1.70;
+      g.snps = {0, 2, 2, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0};
+      g.markings = {0.22f, 0.10f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = 0.28f;
+      g.polygenic_adiposity_z = -0.22f;
+      break;
+
+    case CharacterGenotypePreset::HannesVogt:
+      g.preset_id = "hannes_vogt";
+      g.display_name = "S2 #02 Hannes Vogt (44y M) — Isolator Senior Electrician";
+      g.y_haplogroup = "R1b-U106";
+      g.mt_haplogroup = "U5a1";
+      g.ancestry = AncestryCluster::CentralWesternEuropean;
+      g.sex = BiologicalSex::Male;
+      g.age_years = 44.0;
+      g.height_m = 1.80;
+      g.snps = {2, 2, 2, 1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0};
+      g.markings = {0.34f, 0.18f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = 0.78f;
+      g.polygenic_adiposity_z = 0.34f;
+      g.polygenic_frame_z = 0.45f;
+      g.beard_grooming_01 = 0.76f;
+      break;
+
+    case CharacterGenotypePreset::MalikOeztuerk:
+      g.preset_id = "malik_oeztuerk";
+      g.display_name = "S2 #03 Malik Oeztuerk (19y M) — Optik FPV & Fiber Comms";
+      g.y_haplogroup = "J2a-M410";
+      g.mt_haplogroup = "T2b";
+      g.ancestry = AncestryCluster::SouthernMediterranean;
+      g.sex = BiologicalSex::Male;
+      g.age_years = 19.0;
+      g.height_m = 1.77;
+      g.snps = {0, 2, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 1, 1, 1, 0, 0};
+      g.markings = {0.28f, 0.02f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = 0.25f;
+      g.polygenic_adiposity_z = -0.52f;
+      g.beard_grooming_01 = 0.0f;
+      break;
+
+    case CharacterGenotypePreset::OlafKramer:
+      g.preset_id = "olaf_kramer";
+      g.display_name = "S2 #04 Olaf Kramer (39y M) — Bugor PvP Veteran";
+      g.y_haplogroup = "I1-M253";
+      g.mt_haplogroup = "H2a";
+      g.ancestry = AncestryCluster::NorthernNortheasternEuropean;
+      g.sex = BiologicalSex::Male;
+      g.age_years = 39.0;
+      g.height_m = 1.85;
+      g.snps = {1, 2, 2, 0, 0, 0, 0, 0, 0, 1, 0, 2, 1, 1, 2, 0, 0};
+      g.markings = {0.36f, 0.08f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = 1.60f;
+      g.polygenic_adiposity_z = -0.14f;
+      g.polygenic_frame_z = 0.85f;
+      g.beard_grooming_01 = 0.24f;
+      break;
+
+    case CharacterGenotypePreset::SabineSova2:
+      g.preset_id = "sabine_sova2";
+      g.display_name = "S2 #05 Sabine (23y F) — Sova-2 Parapet Lookout";
+      g.y_haplogroup = "None (XX)";
+      g.mt_haplogroup = "K1a";
+      g.ancestry = AncestryCluster::NorthernNortheasternEuropean;
+      g.sex = BiologicalSex::Female;
+      g.age_years = 23.0;
+      g.height_m = 1.71;
+      g.snps = {1, 2, 2, 2, 2, 1, 1, 1, 0, 2, 0, 1, 0, 1, 1, 0, 0};
+      g.markings = {0.08f, 0.88f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = 0.12f;
+      g.polygenic_adiposity_z = -0.18f;
+      break;
+
+    case CharacterGenotypePreset::JensSova1:
+      g.preset_id = "jens_sova1";
+      g.display_name = "S2 #06 Jens (24y M) — Sova-1 Roof & Gate Lookout";
+      g.y_haplogroup = "R1b-P312";
+      g.mt_haplogroup = "H1b";
+      g.ancestry = AncestryCluster::CentralWesternEuropean;
+      g.sex = BiologicalSex::Male;
+      g.age_years = 24.0;
+      g.height_m = 1.83;
+      g.snps = {1, 2, 2, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0};
+      g.markings = {0.18f, 0.08f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = 0.30f;
+      g.polygenic_adiposity_z = -0.44f;
+      g.beard_grooming_01 = 0.22f;
+      break;
   }
   return g;
 }
@@ -598,6 +694,12 @@ bool parse_character_genotype_preset(std::string_view slug, CharacterGenotypePre
   if (s == "fitz4" || s == "fitzpatrick4" || s == "type4")               { out_preset = CharacterGenotypePreset::FitzpatrickTypeIV; return true; }
   if (s == "fitz5" || s == "fitzpatrick5" || s == "type5")               { out_preset = CharacterGenotypePreset::FitzpatrickTypeV; return true; }
   if (s == "fitz6" || s == "fitzpatrick6" || s == "type6")               { out_preset = CharacterGenotypePreset::FitzpatrickTypeVI; return true; }
+  if (s == "katja" || s == "katja_lindemann" || s == "defib" || s == "s2_01")   { out_preset = CharacterGenotypePreset::KatjaLindemann; return true; }
+  if (s == "hannes" || s == "hannes_vogt" || s == "isolator" || s == "s2_02")   { out_preset = CharacterGenotypePreset::HannesVogt; return true; }
+  if (s == "malik" || s == "malik_oeztuerk" || s == "optik" || s == "s2_03")    { out_preset = CharacterGenotypePreset::MalikOeztuerk; return true; }
+  if (s == "olaf" || s == "olaf_kramer" || s == "bugor" || s == "s2_04")        { out_preset = CharacterGenotypePreset::OlafKramer; return true; }
+  if (s == "sabine" || s == "sabine_sova2" || s == "sova2" || s == "s2_05")     { out_preset = CharacterGenotypePreset::SabineSova2; return true; }
+  if (s == "jens" || s == "jens_sova1" || s == "sova1" || s == "s2_06")         { out_preset = CharacterGenotypePreset::JensSova1; return true; }
   return false;
 }
 

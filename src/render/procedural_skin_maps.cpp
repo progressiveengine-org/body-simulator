@@ -662,23 +662,27 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         sebum_m[idx] += ery_w * 0.28f * p.nasal_erythema_01;
       }
 
-      // Stage 4.31 Clinical Disease Facial Cutaneous Phenotypes (SLE Butterfly Rash, Cushing Plethora,
-      // Addison Bronze Hyperpigmentation, Anemia Pallor & Hairline Psoriasis Plaques!)
+      // Stage 4.31 Clinical Disease Facial Cutaneous Phenotypes (Anemia Pallor applied to baseline BEFORE localized
+      // inflammatory erythema so SLE Butterfly Rash, Cushing Plethora & Psoriasis Plaques remain clearly legible!)
+      if (p.pallor_anemia_01 > 0.03f) {
+        hb *= (1.0f - 0.66f * p.pallor_anemia_01);
+        mel -= 0.12f * p.pallor_anemia_01 * non_lip;
+      }
       if (p.sle_malar_rash_01 > 0.03f) {
         // Classic bilateral malar cheek wings + nasal bridge saddle STRICTLY sparing nasolabial folds!
-        const float malar_wing = std::exp(-std::pow((adu - 0.068f) / 0.036f, 2.0f)) *
-                                 std::exp(-std::pow((v - 0.488f) / 0.038f, 2.0f));
-        const float bridge_saddle = std::exp(-std::pow(adu / 0.026f, 2.0f)) *
-                                    std::exp(-std::pow((v - 0.512f) / 0.026f, 2.0f));
+        const float malar_wing = std::exp(-std::pow((adu - 0.068f) / 0.038f, 2.0f)) *
+                                 std::exp(-std::pow((v - 0.488f) / 0.040f, 2.0f));
+        const float bridge_saddle = std::exp(-std::pow(adu / 0.028f, 2.0f)) *
+                                    std::exp(-std::pow((v - 0.512f) / 0.028f, 2.0f));
         const float nl_line_u = 0.027f + clamp01((0.468f - v) / 0.110f) * 0.025f;
         const float nl_spare = 1.0f - 0.92f * std::exp(-std::pow((adu - nl_line_u) / 0.011f, 2.0f)) *
                                           smoothstep01(0.35f, 0.44f, v) * (1.0f - smoothstep01(0.455f, 0.490f, v));
         const float papule = 0.72f + 0.28f * fbm2(u * 48.0f + wx * 6.0f, v * 48.0f + wy * 6.0f, p.seed + 3109u, 3);
-        const float sle_m = clamp01((malar_wing * 1.12f + bridge_saddle * 0.92f) * nl_spare * papule) *
+        const float sle_m = clamp01((malar_wing * 1.15f + bridge_saddle * 0.95f) * nl_spare * papule) *
                             non_lip * (1.0f - smoothstep01(0.535f, 0.562f, v)) * p.sle_malar_rash_01;
         if (sle_m > 0.02f) {
-          hb += sle_m * 0.58f;
-          h += sle_m * 0.18f * (papule - 0.65f);
+          hb += sle_m * 0.64f;
+          h += sle_m * 0.20f * (papule - 0.65f);
           sebum_m[idx] -= sle_m * 0.14f;
         }
       }
@@ -693,10 +697,6 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float crease_boost = 1.0f + 0.55f * (1.0f - clamp01(occ));
         mel += (0.34f * crease_boost) * p.addison_bronze_01;
         if (lip.vermilion_01 > 0.15f) mel += 0.30f * lip.vermilion_01 * p.addison_bronze_01;  // Buccal/lip mucosal melanosis!
-      }
-      if (p.pallor_anemia_01 > 0.03f) {
-        hb *= (1.0f - 0.68f * p.pallor_anemia_01);
-        mel -= 0.12f * p.pallor_anemia_01 * non_lip;
       }
       if (p.psoriasis_01 > 0.03f && v > 0.655f && adu < 0.175f) {
         const float p_env = smoothstep01(0.655f, 0.705f, v) * (1.0f - smoothstep01(0.755f, 0.795f, v));
@@ -752,19 +752,19 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                            smoothstep01(0.014f, 0.025f, adu) * (1.0f - smoothstep01(0.078f, 0.090f, adu));
       foll_ao[idx] += br_bed * (0.32f - 0.18f * p.hair_graying_01);
 
-      // Stage 4.15 + 4.32 Hairline 3.0 Organic Scalp Follicular Root-Shadow Bed (`v > hl_v`):
-      // Multi-frequency organic hairline irregularity (macro temporal bays + fine follicular stipple dots)
-      // eliminates stark bald skin under crown parting AND feathered forehead transition!
-      const float hl_v = 0.816f - 0.048f * smoothstep01(0.052f, 0.145f, adu)
-                       + (n_mac - 0.5f) * 0.016f + (n_med - 0.5f) * 0.026f + (n_fin - 0.5f) * 0.010f;
-      const float baby_h = smoothstep01(hl_v - 0.036f, hl_v + 0.026f, v);
-      const float deep_scalp = smoothstep01(hl_v + 0.016f, hl_v + 0.068f, v);
+      // Stage 4.15 + 4.33 Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`):
+      // Measured directly from bs_face_atlas.bin (`adu=0 -> v=0.768`, `adu=0.10 -> v=0.715`, `adu=0.18 -> v=0.678`)
+      // so natural follicular root-shadow sits EXACTLY underneath the real anterior hairline & parting!
+      const float hl_v = 0.768f - 0.090f * smoothstep01(0.032f, 0.180f, adu)
+                       + (n_mac - 0.5f) * 0.012f + (n_med - 0.5f) * 0.018f + (n_fin - 0.5f) * 0.008f;
+      const float baby_h = smoothstep01(hl_v - 0.022f, hl_v + 0.022f, v);
+      const float deep_scalp = smoothstep01(hl_v + 0.012f, hl_v + 0.056f, v);
       float foll_stipple = 0.0f;
       if (baby_h > 0.02f) {
         const auto vhl = voronoi2(u * 520.0f, v * 520.0f, p.seed + 1319u);
         foll_stipple = (1.0f - smoothstep01(0.0f, 0.34f, vhl.f1)) * baby_h;
       }
-      foll_ao[idx] += (baby_h * (0.28f + 0.22f * n_fin) + foll_stipple * 0.22f + deep_scalp * 0.34f) *
+      foll_ao[idx] += (baby_h * (0.28f + 0.24f * n_fin) + foll_stipple * 0.24f + deep_scalp * 0.38f) *
                       (1.0f - 0.60f * p.hair_graying_01);
 
       // --- 10. Signature Healed Character Scars (Maxim Left Eyebrow Scar & Nico Right Cheek Burn) ---

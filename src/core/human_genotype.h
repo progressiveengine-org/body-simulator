@@ -155,10 +155,18 @@ enum class CharacterGenotypePreset : uint8_t {
   FitzpatrickTypeIV = 15u,
   FitzpatrickTypeV = 16u,
   FitzpatrickTypeVI = 17u,
+  // 6 Adult Akiem Technik (S2) Base Characters (ages 19-44; strictly adults!)
+  KatjaLindemann = 18u,     // 26y F — "Defib" Trauma Surgeon
+  HannesVogt = 19u,         // 44y M — "Isolator" Senior Electrician
+  MalikOeztuerk = 20u,      // 19y M — "Optik" FPV Drone & Fiber Comms
+  OlafKramer = 21u,         // 39y M — "Bugor" PvP Mountain Veteran & Boxer
+  SabineSova2 = 22u,        // 23y F — "Sova-2" Parapet Lookout
+  JensSova1 = 23u,          // 24y M — "Sova-1" Roof & Gate Lookout
 };
 
-inline constexpr size_t kCharacterGenotypePresetCount = 18u;
+inline constexpr size_t kCharacterGenotypePresetCount = 24u;
 inline constexpr size_t kBaunatalAdultCastCount = 12u;
+inline constexpr size_t kAkiemS2AdultCastCount = 6u;
 
 /// Returns the curated HumanGenotype for a preset (strictly adult ages 18-95).
 [[nodiscard]] HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noexcept;
