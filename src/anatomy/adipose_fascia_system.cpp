@@ -1836,14 +1836,14 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           // faithfully, and high BF% (`>= 28%`) smoothly buries fine muscular ridges!
           std::vector<float> s_fas_rel(nv, 0.0f);
           std::vector<float> t_anthro(nv, 0.004f);
-          const float lean_neutral_m = 0.0045f * st_scale;
+          const float lean_neutral_m = (is_male ? 0.0052f : 0.0068f) * st_scale;
           for (size_t i = 0; i < nv; ++i) {
             s_fas_rel[i] = std::clamp(dot3(pts_fas[i] - p_ref[i], n_anthro[i]) + lean_neutral_m,
-                                      -0.028f * st_scale, 0.044f * st_scale);
+                                      -0.028f * st_scale, 0.046f * st_scale);
             t_anthro[i] = std::max(0.0012f, dot3(p_anthro[i] - pts_fas[i], n_anthro[i]));
           }
           std::vector<float> s_macro = s_fas_rel;
-          const int macro_passes = static_cast<int>(std::clamp(std::lround(10.0f + bf * 36.0f), 10L, 28L));
+          const int macro_passes = static_cast<int>(std::clamp(std::lround(7.0f + bf * 22.0f), 7L, 18L));
           for (int p = 0; p < macro_passes; ++p) {
             std::vector<float> nxt = s_macro;
             for (size_t i = 0; i < nv; ++i) {
@@ -1887,9 +1887,9 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             const float det_atten = grid.has_live_muscles
                                         ? (std::exp(-t_anthro[i] / 0.0115f) * (is_female_breast_zone ? 0.08f : 0.42f))
                                         : 0.0f;
-            const float out_gain = is_female_breast_zone ? 0.45f : 0.90f;
+            const float out_gain = is_female_breast_zone ? 0.50f : 1.00f;
             const float in_gain = grid.has_live_muscles
-                                      ? (is_female_breast_zone ? 0.04f : (is_glute_depot ? 0.26f : 0.56f))
+                                      ? (is_female_breast_zone ? 0.05f : (is_glute_depot ? 0.65f : 0.96f))
                                       : 0.0f;
             float live_shift = ((s_mac >= 0.0f) ? (s_mac * out_gain) : (s_mac * in_gain)) + s_det * det_atten;
 

@@ -197,14 +197,20 @@ int main() {
       }
       return nullptr;
     };
-    auto slice_circ_cm = [](const ProceduralBoneMesh& m, float y_lo, float y_hi, bool left_only = false) -> float {
+    auto slice_circ_cm = [](const ProceduralBoneMesh& m, float y_lo, float y_hi, int arm_l_only = 0) -> float {
       const size_t nv = m.positions.size() / 3u;
       std::vector<std::pair<float, float>> xz;
       double cx = 0.0, cz = 0.0;
+      const uint8_t j_fa_l = static_cast<uint8_t>(RigJointId::ForearmL);
+      const uint8_t j_hd_l = static_cast<uint8_t>(RigJointId::HandL);
       for (size_t i = 0; i < nv; ++i) {
         const float x = m.positions[i * 3u], y = m.positions[i * 3u + 1u], z = m.positions[i * 3u + 2u];
         if (y < y_lo || y > y_hi) continue;
-        if (left_only && x < 0.05f) continue;
+        if (arm_l_only) {
+          if (i >= m.vertex_joint_id.size()) continue;
+          const uint8_t j = m.vertex_joint_id[i];
+          if (j != j_fa_l && j != j_hd_l) continue;
+        }
         xz.push_back({x, z});
         cx += x; cz += z;
       }
@@ -259,18 +265,20 @@ int main() {
           nip_y_cm = y * 100.0f;
         }
       }
-      const float waist_f23 = slice_circ_cm(*tor_f, 1.045f, 1.085f);
-      const float waist_hi = slice_circ_cm(*tor_hi, 1.045f, 1.085f);
-      const float hip_f23 = slice_circ_cm(*tor_f, 0.875f, 0.925f);
-      const float hip_hi = slice_circ_cm(*tor_hi, 0.875f, 0.925f);
-      // Distal left wrist circumference (ANSUR II F23: ~15.7 cm, Storchle forearm SAT ~1.4-2.1 mm)
+      const float waist_f23 = slice_circ_cm(*tor_f, 1.075f, 1.105f);
+      const float waist_hi = slice_circ_cm(*tor_hi, 1.075f, 1.105f);
+      const float hip_f23 = slice_circ_cm(*tor_f, 0.875f, 0.915f);
+      const float hip_hi = slice_circ_cm(*tor_hi, 0.875f, 0.915f);
+      // Distal left wrist circumference filtered strictly to ForearmL/HandL joints (ANSUR II F23: ~15.7 cm)
       float wr_ymin = 9.9f;
+      const uint8_t j_fa_l = static_cast<uint8_t>(RigJointId::ForearmL);
+      const uint8_t j_hd_l = static_cast<uint8_t>(RigJointId::HandL);
       const size_t nvl = lmb_f->positions.size() / 3u;
-      for (size_t i = 0; i < nvl; ++i) {
-        const float x = lmb_f->positions[i * 3u], y = lmb_f->positions[i * 3u + 1u];
-        if (x > 0.14f && y > 0.72f && y < 1.05f) wr_ymin = std::min(wr_ymin, y);
+      for (size_t i = 0; i < nvl && i < lmb_f->vertex_joint_id.size(); ++i) {
+        const uint8_t j = lmb_f->vertex_joint_id[i];
+        if (j == j_fa_l || j == j_hd_l) wr_ymin = std::min(wr_ymin, lmb_f->positions[i * 3u + 1u]);
       }
-      const float wrist_f23 = slice_circ_cm(*lmb_f, wr_ymin + 0.010f, wr_ymin + 0.042f, true);
+      const float wrist_f23 = slice_circ_cm(*lmb_f, wr_ymin + 0.008f, wr_ymin + 0.036f, 1);
 
       std::printf("[adipose_test] ANSUR II / Avsar Standing Gate: F23 NipY=%.1fcm, Wrist=%.1fcm, Waist=%.1f->%.1fcm (+%.1fcm), Hip=%.1f->%.1fcm (+%.1fcm)\n",
                   nip_y_cm, wrist_f23, waist_f23, waist_hi, waist_hi - waist_f23, hip_f23, hip_hi, hip_hi - hip_f23);
