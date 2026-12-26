@@ -1878,7 +1878,7 @@ RespiratoryOrganBuildResult attach_respiratory_organs_to_skeleton(
           // Terminal bronchiole duct leading toward lobule hilum
           const V3 br_root = lerp3(ac_ctr, c_mid, 0.42f) + V3{0.0f, 0.003f, -0.002f};
           append_tube_polyline(acc_bronch, {br_root, lerp3(br_root, ac_ctr, 0.55f), ac_ctr},
-                               0.0014f, 0.0008f, 6, BoneMaterialKind::BronchialCartilage, 215u, j_th, j_th, 1.0f);
+                               0.0014f, 0.0008f, 6, BoneMaterialKind::BronchialWall, 215u, j_th, j_th, 1.0f);
           // 5 grape-like translucent pink alveolar sacs (`Sacculi alveolares`) clustered around terminal duct!
           for (int bi = 0; bi < 5; ++bi) {
             const float ba = static_cast<float>(bi) * (2.0f * kPi / 5.0f) + static_cast<float>(ai) * 0.6f;
@@ -1892,7 +1892,7 @@ RespiratoryOrganBuildResult attach_respiratory_organs_to_skeleton(
           const V3 cap_pm = ac_ctr + V3{ 0.0000f,  0.0034f, 0.0032f};
           const V3 cap_p1 = ac_ctr + V3{ 0.0036f, -0.0018f, 0.0022f};
           append_tube_polyline(acc_bronch, {cap_p0, cap_pm}, 0.00055f, 0.00042f, 5,
-                               BoneMaterialKind::PulmonaryArteryWall, 224u, j_th, j_th, 1.0f);
+                               BoneMaterialKind::PulmonaryArtery, 224u, j_th, j_th, 1.0f);
           append_tube_polyline(acc_bronch, {cap_pm, cap_p1}, 0.00042f, 0.00055f, 5,
                                BoneMaterialKind::SystemicArtery, 232u, j_th, j_th, 1.0f);
         }
@@ -3400,7 +3400,7 @@ GastrointestinalOrganBuildResult attach_gastrointestinal_organs_to_skeleton(
         });
       }
       append_tube_polyline(acc_upper, fold_arc, 0.0014f * h_scale, 0.0014f * h_scale, 6,
-                           BoneMaterialKind::GiSmallIntestineWall, 212u, j_lu, j_lu, 1.0f);
+                           BoneMaterialKind::GiSmallIntestine, 212u, j_lu, j_lu, 1.0f);
     }
     ++res.procedural_structures_built;
   }
