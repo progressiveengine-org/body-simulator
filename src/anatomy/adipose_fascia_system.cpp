@@ -2536,7 +2536,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             V3 avg{0.0f, 0.0f, 0.0f};
             for (uint32_t nb : adj[i]) avg = avg + pts_fas[nb];
             avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-            const V3 cand = pts_fas[i] + (avg - pts_fas[i]) * lam;
+            V3 cand = pts_fas[i] + (avg - pts_fas[i]) * lam;
             const float sc = dot3(cand - p_ref[i], n_probe[i]);
             cand = (sc >= s_sub[i] + v_fas_clear[i]) ? cand : (cand + n_probe[i] * (s_sub[i] + v_fas_clear[i] - sc));
             // Keep Deep Investing Fascia strictly INSIDE medial leg SAT clamp (`+2.4 mm` lateral margin)
