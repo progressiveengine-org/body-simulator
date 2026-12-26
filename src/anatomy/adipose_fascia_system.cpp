@@ -1703,18 +1703,21 @@ size_t build_adult_perineal_genital_layer(
       std::vector<V3> pts(static_cast<size_t>(kU * kV));
       std::vector<V3> refs(static_cast<size_t>(kU * kV));
       std::vector<uint8_t> aos(static_cast<size_t>(kU * kV), 215u);
-      const float maj_crown_ref = (0.0024f + 0.0030f * maj_f) * st_scale;
+      const float maj_crown_ref = (0.0014f + 0.0014f * maj_f) * st_scale;
       for (int iu = 0; iu < kU; ++iu) {
         const float uf = static_cast<float>(iu) / static_cast<float>(kU - 1);
-        const float u = 0.28f + 0.58f * uf;  // Sweeps inferiorly from clitoral frenulum -> posterior fourchette!
+        const float u = 0.30f + 0.56f * uf;  // Sweeps inferiorly from clitoral frenulum -> posterior fourchette!
         V3 pa{}, na{}, ta{};
         eval_arch(u, pa, na, ta);
         const float base_env = (0.04f + 0.96f * std::pow(std::max(0.0f, std::sin(kPi * uf)), 0.72f)) * (1.12f - 0.32f * uf);
         const float scallop = 1.0f + 0.09f * std::sin(uf * 5.0f * kPi + s * 0.7f) +
                               0.045f * std::cos(uf * 9.0f * kPi - s * 1.1f);
-        // When min_pm <= 0: tucked delicately inside rima pudendi; when min_pm > 0: emerges visibly beyond majora!
-        const float eff_out = maj_crown_ref + ((min_pm > 0.0f) ? min_pm : (min_pm - 0.0022f * st_scale));
-        const float target_out = std::max(0.0012f * st_scale, eff_out * side_asym * age_inv) * base_env * scallop;
+        // When min_pm <= 0: tucked cleanly inside closed rima pudendi (ZERO dangling protrusion in anterior view);
+        // when min_pm > 0 (e.g. +12..+20 mm): emerges visibly beyond majora as sculpted scalloped petals!
+        const float eff_out = (min_pm > 0.0f)
+                                  ? (maj_crown_ref + min_pm)
+                                  : std::max(0.0005f * st_scale, maj_crown_ref * 0.45f + min_pm * 0.35f);
+        const float target_out = std::max(0.0005f * st_scale, eff_out * side_asym * age_inv) * base_env * scallop;
         const float root_d = -0.0038f * st_scale;
         const float half_h = 0.5f * (target_out - root_d);
         const float mid_n = 0.5f * (target_out + root_d);
@@ -2501,9 +2504,9 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
         if (missing == 0u) break;
       }
 
-      // 3 gentle outlier-spike suppression passes on `s_sub` (eliminates isolated 1-vertex grazing jump spikes
-      // BEFORE geodesic Lipschitz propagation while strictly preserving genuine broad muscle bellies!)
-      for (int p = 0; p < 3; ++p) {
+      // 5 gentle outlier-spike suppression passes on `s_sub` (eliminates isolated grazing jump spikes on
+      // male pectoralis/clavicle/axilla/scapula BEFORE geodesic propagation while preserving muscle bellies!)
+      for (int p = 0; p < 5; ++p) {
         std::vector<float> nxt = s_sub;
         for (size_t i = 0; i < nv; ++i) {
           if (adj[i].empty()) continue;
@@ -2511,7 +2514,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           for (uint32_t nb : adj[i]) avg += s_sub[nb];
           avg /= static_cast<float>(adj[i].size());
           const float diff = s_sub[i] - avg;
-          const float cap = 0.009f * st_scale;
+          const float cap = 0.0055f * st_scale;
           if (std::fabs(diff) > cap) {
             nxt[i] = avg + std::clamp(diff, -cap, cap);
           }
@@ -2564,14 +2567,14 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       for (size_t i = 0; i < nv; ++i) {
         s_fas[i] = s_sub[i] + v_fas_clear[i];
       }
-      for (int p = 0; p < 5; ++p) {
+      for (int p = 0; p < 8; ++p) {
         std::vector<float> nxt = s_fas;
         for (size_t i = 0; i < nv; ++i) {
           if (adj[i].empty()) continue;
           float avg = 0.0f;
           for (uint32_t nb : adj[i]) avg += s_fas[nb];
           avg /= static_cast<float>(adj[i].size());
-          const float blended = 0.38f * s_fas[i] + 0.62f * avg;
+          const float blended = 0.34f * s_fas[i] + 0.66f * avg;
           nxt[i] = std::max(blended, s_sub[i] + v_fas_clear[i]);
         }
         s_fas.swap(nxt);
@@ -2842,30 +2845,27 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             pts_sat[i] = cand;
           }
 
-          // Damped Taubin organic polish (+lam / -0.88*lam — unconditionally stable on fine areola rings!)
-          // strictly respecting `pts_fas + min_clear` along smooth outward `n_anthro`!
-          const int n_relax = static_cast<int>(std::clamp(std::lround(3.0f + (bf - 0.14f) * 14.0f), 3L, 6L));
+          // Pure-positive organic Laplacian polish (ZERO negative-Taubin star puckering around male nipples,
+          // clavicles, anterior axillae, deltoid shelves & scapulae!) strictly respecting `pts_fas + min_clear`!
+          const int n_relax = static_cast<int>(std::clamp(std::lround(5.0f + (bf - 0.14f) * 16.0f), 5L, 9L));
           for (int p = 0; p < n_relax; ++p) {
-            for (int step = 0; step < 2; ++step) {
-              std::vector<V3> nxt = pts_sat;
-              for (size_t i = 0; i < nv; ++i) {
-                if (is_cuff[i] || adj[i].empty()) continue;
-                const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
-                const float base_l = (0.28f + 0.08f * clamp01((bf - 0.14f) / 0.22f)) * (1.0f - 0.65f * cr);
-                const float lam = (step == 0) ? base_l : (-base_l * 0.88f);
-                V3 avg{0.0f, 0.0f, 0.0f};
-                for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
-                avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-                V3 cand = pts_sat[i] + (avg - pts_sat[i]) * lam;
-                const float d_fas = dot3(cand - pts_fas[i], n_anthro[i]);
-                if (d_fas < min_clear[i]) cand = cand + n_anthro[i] * (min_clear[i] - d_fas);
-                const float leg_min_x = (0.0005f + 0.0022f * (1.0f - smoothstep01(0.55f * st_scale, 0.72f * st_scale, cand.y))) * st_scale;
-                if (pr_clean[i] == 3u && cand.x <  leg_min_x) cand.x =  leg_min_x;
-                if (pr_clean[i] == 4u && cand.x > -leg_min_x) cand.x = -leg_min_x;
-                nxt[i] = cand;
-              }
-              pts_sat.swap(nxt);
+            std::vector<V3> nxt = pts_sat;
+            for (size_t i = 0; i < nv; ++i) {
+              if (is_cuff[i] || adj[i].empty()) continue;
+              const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
+              const float lam = (0.24f + 0.08f * clamp01((bf - 0.14f) / 0.22f)) * (1.0f - 0.68f * cr);
+              V3 avg{0.0f, 0.0f, 0.0f};
+              for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
+              avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+              V3 cand = pts_sat[i] + (avg - pts_sat[i]) * lam;
+              const float d_fas = dot3(cand - pts_fas[i], n_anthro[i]);
+              if (d_fas < min_clear[i]) cand = cand + n_anthro[i] * (min_clear[i] - d_fas);
+              const float leg_min_x = (0.0005f + 0.0022f * (1.0f - smoothstep01(0.55f * st_scale, 0.72f * st_scale, cand.y))) * st_scale;
+              if (pr_clean[i] == 3u && cand.x <  leg_min_x) cand.x =  leg_min_x;
+              if (pr_clean[i] == 4u && cand.x > -leg_min_x) cand.x = -leg_min_x;
+              nxt[i] = cand;
             }
+            pts_sat.swap(nxt);
           }
 
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)

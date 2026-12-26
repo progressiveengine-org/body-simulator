@@ -47,6 +47,7 @@ add_library(bs_core STATIC
   src/anatomy/myology_atlas.cpp
   src/anatomy/organ_atlas.cpp
   src/anatomy/envelope_atlas.cpp
+  src/anatomy/face_atlas.cpp
   src/anatomy/skeleton_complementary.cpp
   src/anatomy/skeleton_entheses.cpp
   src/anatomy/ligament_system.cpp
@@ -58,6 +59,7 @@ add_library(bs_core STATIC
   src/anatomy/lymphatic_system.cpp
   src/anatomy/adipose_fascia_system.cpp
   src/anatomy/skin_system.cpp
+  src/anatomy/face_head_system.cpp
   src/physiology/neuro_sensory_engine.cpp
   src/physiology/pns_electrophysiology.cpp
   src/physiology/thermo_hemodynamics.cpp
@@ -106,7 +108,7 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test cardiac_organ_test respiratory_organ_test hepatobiliary_organ_test gastrointestinal_organ_test renal_organ_test cns_organ_test endocrine_reproductive_test lymphatic_organ_test lymphatic_system_test adipose_fascia_test genotype_skin_test vascular_system_test nervous_system_test neuro_thermo_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test systemic_disease_test)
+  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test cardiac_organ_test respiratory_organ_test hepatobiliary_organ_test gastrointestinal_organ_test renal_organ_test cns_organ_test endocrine_reproductive_test lymphatic_organ_test lymphatic_system_test adipose_fascia_test genotype_skin_test face_head_test vascular_system_test nervous_system_test neuro_thermo_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test systemic_disease_test)
     add_executable(bs_${t} tests/${t}.cpp)
     target_link_libraries(bs_${t} PRIVATE bs_core)
     target_compile_options(bs_${t} PRIVATE ${BS_WARN})

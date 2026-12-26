@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v110)"
+        description: "Artifact prefix tag (e.g. v111)"
         type: string
-        default: "v110"
+        default: "v111"
   push:
     branches: [main]
     paths:
@@ -54,6 +54,7 @@ jobs:
           gzip -dc .ci-atlases/bodyparts3d/bs_myology_atlas.bin.gz > vault_staging/bodyparts3d/bs_myology_atlas.bin
           gzip -dc .ci-atlases/bodyparts3d/bs_organ_atlas.bin.gz > vault_staging/bodyparts3d/bs_organ_atlas.bin
           gzip -dc .ci-atlases/bodyparts3d/bs_envelope_atlas.bin.gz > vault_staging/bodyparts3d/bs_envelope_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_face_atlas.bin.gz > vault_staging/bodyparts3d/bs_face_atlas.bin
           rm -rf .ci-atlases
 
       - name: Install build, Mesa EGL & Pillow dependencies
@@ -61,42 +62,49 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libgl1-mesa-dri libharfbuzz-dev g++-14 python3-pil
 
-      - name: Build studio renderer, exporter & Phase 6A/6B tests (FULL)
+      - name: Build studio renderer, exporter & Phase 6A/6B/Stage 2 tests (FULL)
         env:
           CC: gcc-14
           CXX: g++-14
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
-          cmake --build build --target bs_studio_render bs_osteology_exporter bs_adipose_fascia_test bs_genotype_skin_test -j4
+          cmake --build build --target bs_studio_render bs_osteology_exporter bs_adipose_fascia_test bs_genotype_skin_test bs_face_head_test -j4
           ./build/bs_adipose_fascia_test
           ./build/bs_genotype_skin_test
+          ./build/bs_face_head_test
 
-      - name: Render Phase 6B Biological Skin SSS, HumanGenotype & Mons Pubis audits (Mesa EGL)
+      - name: Render Stage 2 (v111) Head/Face SSM+FACS, Gullstrand Eyes & v110 Fixes Audits (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v110' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v111' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
-          # Sheet 1 — Phase 6B Biological Skin Multi-Layer Dissection & Adult Baunatal Presets (22y-64y)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin hemisect --character canonical_female_23 --yaw 14 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s01_female_skin_hemisect.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character hannah_moeller --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s02_hannah_22f_fair_freckles.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character kemal_keller --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s03_kemal_23m_fitz4_olive.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character heinrich_engelhardt --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s04_doc_64m_aged_dermis.png"
+          # Sheet 1 — 85mm Studio Portraits of Adult Baunatal Characters (Set 1: 22y-64y, SSM Identity + Resting FACS + Gullstrand Eyes)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character hannah_moeller --yaw 12 --pitch 3 --cam-y 0.67 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p01_hannah_22f_portrait.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character anna_hartmann --yaw 14 --pitch 3 --cam-y 0.67 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p02_anna_58f_duchenne.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character heinrich_engelhardt --yaw -14 --pitch 2 --cam-y 0.66 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p03_doc_64m_stern.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character kemal_keller --yaw 12 --pitch 2 --cam-y 0.66 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p04_kemal_23m_smile.png"
 
-          # Sheet 2 — Fitzpatrick I-VI Beer-Lambert Chromophores, Macro Pores/Freckles & Clinical Jaundice/Cyanosis
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character fitz1 --yaw 22 --pitch 6 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s05_fitz1_fair_freckles_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character fitz4 --yaw 22 --pitch 6 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s06_fitz4_olive_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character fitz6 --yaw 22 --pitch 6 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s07_fitz6_ebony_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character canonical_female_23 --jaundice 9.5 --yaw 22 --pitch 6 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s08_clinical_jaundice_macro.png"
+          # Sheet 2 — 85mm Studio Portraits of Adult Baunatal Characters (Set 2: EDAR Epicanthus, Eyebrow Scar, Cheek Burn Smirk, Jawline)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character timur_eckhardt --yaw 12 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p05_timur_20m_epicanthus.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character maxim_walter --yaw -14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p06_maxim_21m_brow_scar.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character nico_becker --yaw 16 --pitch 2 --cam-y 0.66 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p07_nico_21m_smirk_burn.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character lukas_weber --yaw -12 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p08_lukas_22m_portrait.png"
 
-          # Sheet 3 — Lateral Profile, Posterior Zero-Seam Skin, Suprapubic Mons Pubis Elevation & 58y Adult Female
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character canonical_female_23 --yaw -62 --pitch 4 --cam-y 0.18 --dist 1.45 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s09_female_skin_lateral_profile.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character canonical_female_23 --yaw 158 --pitch 4 --cam-y 0.14 --dist 1.55 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s10_female_skin_posterior.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character canonical_female_23 --fat 0.18 --mons 1.25 --yaw -32 --pitch -4 --cam-y -0.02 --dist 0.90 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s11_suprapubic_mons_elevation.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character anna_hartmann --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s12_anna_58f_mature_skin.png"
+          # Sheet 3 — 1:1 Gullstrand Eye Optics Macro, FACS Open-Mouth Teeth, Scleral Icterus Frown & 3/4 Seamless Neck-Weld Profile
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character hannah_moeller --yaw 10 --pitch 2 --cam-y 0.695 --cam-z 0.06 --dist 0.44 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_p09_gullstrand_eye_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character canonical_female_23 --expression open_mouth --yaw 8 --pitch 2 --cam-y 0.65 --cam-z 0.06 --dist 0.72 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p10_facs_open_mouth_teeth.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character heinrich_engelhardt --expression frown --jaundice 9.5 --yaw 10 --pitch 2 --cam-y 0.67 --cam-z 0.05 --dist 0.72 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_p11_clinical_scleral_jaundice.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character hannah_moeller --yaw -54 --pitch 2 --cam-y 0.61 --cam-z 0.02 --dist 0.96 --fov 26 --width 1024 --height 1024 --out "$OUT/${TAG}_p12_profile_neck_collar_weld.png"
+
+          # Sheet 4 — Verification of All 6 v110 Visual Fixes (Freckles, Male Areola/Chest Smoothness, Tucked Neutral Perineum, Full Skinned Body)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character fitz1 --yaw 20 --pitch 5 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_p13_fitz1_freckles_smooth_chest.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character fitz6 --yaw 20 --pitch 5 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_p14_fitz6_male_areola_matte.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character canonical_female_23 --fat 0.18 --mons 1.25 --yaw -28 --pitch -3 --cam-y -0.02 --dist 0.90 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_p15_female_suprapubic_tucked_cleft.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --character hannah_moeller --yaw 14 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_p16_hannah_22f_fullbody_head_skin.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
           import os, sys
@@ -107,7 +115,7 @@ jobs:
               for fp in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"]:
                   if os.path.exists(fp): return ImageFont.truetype(fp, sz)
               return ImageFont.load_default()
-          ft, fs = lf(26), lf(18)
+          ft, fs = lf(25), lf(17)
 
           def sheet(name, title, items):
               im = Image.new("RGB", (2048, 2140), (14, 18, 26))
@@ -121,30 +129,36 @@ jobs:
                   im.paste(Image.open(path).resize((1024, 1024), Image.LANCZOS), (x0, y0 + 38))
               im.save(os.path.join(out_dir, name), optimize=True)
 
-          sheet(f"{tag}_sheet1_biological_skin_dissection_and_presets.png",
-                f"Body Simulator {tag} — Phase 6B Biological Skin SSS Dissection & Adult Baunatal Genotype Presets (22y-64y)",
-                [("A. Female 23y Biological Skin Hemisect (Left: Multi-Layer Skin SSS | Right: SAT/Fascia/Muscles)", f"{out_dir}/{tag}_s01_female_skin_hemisect.png"),
-                 ("B. #07 Hannah Moeller (22y F, Fitz II Fair + MC1R/IRF4 Freckles, Athletic Build)", f"{out_dir}/{tag}_s02_hannah_22f_fair_freckles.png"),
-                 ("C. #03 Kemal Keller (23y M, Fitz IV Olive-Tan, Broad Muscular ACTN3 CC Build)", f"{out_dir}/{tag}_s03_kemal_23m_fitz4_olive.png"),
-                 ("D. #08 Dr. H. Engelhardt (64y M, Aged Dermal Thinning & Shuster Elastosis)", f"{out_dir}/{tag}_s04_doc_64m_aged_dermis.png")])
-          sheet(f"{tag}_sheet2_fitzpatrick_and_clinical_chromophores.png",
-                f"Body Simulator {tag} — Fitzpatrick I-VI Beer-Lambert Optics, Micro-Pores/Freckles & Clinical Disease Coupling",
-                [("A. Fitzpatrick Type I Macro — Very Fair Epidermis, MC1R Ephelides & Warm Hemoglobin SSS", f"{out_dir}/{tag}_s05_fitz1_fair_freckles_macro.png"),
-                 ("B. Fitzpatrick Type IV Macro — Olive-Tan Eumelanin, Langer Micro-Lines & Sebum Sheen", f"{out_dir}/{tag}_s06_fitz4_olive_macro.png"),
-                 ("C. Fitzpatrick Type VI Macro — Deep Ebony Eumelanin, Rich Warm Scatter & Grazing Specular", f"{out_dir}/{tag}_s07_fitz6_ebony_macro.png"),
-                 ("D. Clinical Hyperbilirubinemia Macro (Bilirubin 9.5 mg/dL Cirrhosis Cutaneous Jaundice)", f"{out_dir}/{tag}_s08_clinical_jaundice_macro.png")])
-          sheet(f"{tag}_sheet3_profile_posterior_mons_and_mature_skin.png",
-                f"Body Simulator {tag} — Seamless Lateral/Posterior Skin, Elevated Suprapubic Mons Pubis & 58y Adult Female",
-                [("A. Female 23y Lateral 3/4 Profile (Biological Skin Over Breast, Lumbar Curve & Thighs)", f"{out_dir}/{tag}_s09_female_skin_lateral_profile.png"),
-                 ("B. Female 23y Posterior Full Skin (Thick Upper-Back Dermis, Spinal Furrow & Gluteal Fold)", f"{out_dir}/{tag}_s10_female_skin_posterior.png"),
-                 ("C. Female 23y Oblique Suprapubic Verification (Mons Pubis Peak Raised Above Labial Commissure)", f"{out_dir}/{tag}_s11_suprapubic_mons_elevation.png"),
-                 ("D. #05 Anna Hartmann (58y F, Mature Dermal Elastosis & Natural 58y Soft-Tissue Profile)", f"{out_dir}/{tag}_s12_anna_58f_mature_skin.png")])
+          sheet(f"{tag}_sheet1_baunatal_portraits_set1.png",
+                f"Body Simulator {tag} — Stage 2 Parametric Head/Face SSM+FACS & Gullstrand Eyes (Baunatal Cast 1/2)",
+                [("A. #07 Hannah Moeller (22y F, Ice-Blue Gullstrand Eyes, Nose Freckles, Calm Gaze)", f"{out_dir}/{tag}_p01_hannah_22f_portrait.png"),
+                 ("B. #05 Anna Hartmann (58y F, Hazel-Green Eyes, Warm Duchenne Smile & Crow's Feet)", f"{out_dir}/{tag}_p02_anna_58f_duchenne.png"),
+                 ("C. #08 Dr. H. Engelhardt (64y M, Deep-Set Grey-Blue Eyes, Furrowed Brow & 64y Lines)", f"{out_dir}/{tag}_p03_doc_64m_stern.png"),
+                 ("D. #03 Kemal Keller (23y M, Fitz IV Olive, Broad Jaw, Deep Brown Eyes & Broad Smile)", f"{out_dir}/{tag}_p04_kemal_23m_smile.png")])
+          sheet(f"{tag}_sheet2_baunatal_portraits_set2.png",
+                f"Body Simulator {tag} — Stage 2 Craniofacial Biodiversity, Epicanthus, Character Scars & FACS Smirk (Cast 2/2)",
+                [("A. #06 Timur Eckhardt (20y M, High Zygomatic Cheekbones & EDAR Epicanthus Fold)", f"{out_dir}/{tag}_p05_timur_20m_epicanthus.png"),
+                 ("B. #10 Maxim Walter (21y M, Healed Diagonal Left Eyebrow Scar, Freckles & Blue Eyes)", f"{out_dir}/{tag}_p06_maxim_21m_brow_scar.png"),
+                 ("C. #11 Nico Becker (21y M, Asymmetric AU12R Smirk & Right Malar Cheek Arc-Burn Scar)", f"{out_dir}/{tag}_p07_nico_21m_smirk_burn.png"),
+                 ("D. #01 Lukas Weber (22y M, Sculpted Mandibular Angle, Blue-Grey Eyes & Slight Smile)", f"{out_dir}/{tag}_p08_lukas_22m_portrait.png")])
+          sheet(f"{tag}_sheet3_eye_lip_facs_and_neck_weld.png",
+                f"Body Simulator {tag} — 1:1 Gullstrand Eye Optics Macro, FACS Jaw Drop + Teeth, Clinical Icterus & Seamless Neck Weld",
+                [("A. 1:1 Gullstrand Eye Macro (Snell Refraction, Corneal Caustic, Fuchs Crypts, Caruncle & Meniscus)", f"{out_dir}/{tag}_p09_gullstrand_eye_macro.png"),
+                 ("B. FACS AU25+AU26 Open-Mouth Jaw Rotation (Parted Vermilion Lips Revealing Adult Dentition)", f"{out_dir}/{tag}_p10_facs_open_mouth_teeth.png"),
+                 ("C. Clinical Cirrhosis Jaundice + AU4 Frown (Golden Scleral Icterus + Glabellar '11' Furrows)", f"{out_dir}/{tag}_p11_clinical_scleral_jaundice.png"),
+                 ("D. 3/4 Lateral Profile (0.0mm Welded Neck Collar Seam, Auricle SSS & Nasal Bridge Contour)", f"{out_dir}/{tag}_p12_profile_neck_collar_weld.png")])
+          sheet(f"{tag}_sheet4_v110_fixes_and_fullbody.png",
+                f"Body Simulator {tag} — Verification of All 6 v110 Visual Audit Fixes & Complete Seamless Full-Body Skin",
+                [("A. Fitzpatrick I Macro (Multi-Scale MC1R Freckles, Smooth Clavicles & Welded Neck Collar)", f"{out_dir}/{tag}_p13_fitz1_freckles_smooth_chest.png"),
+                 ("B. Fitzpatrick VI Male Macro (Dead-Center Height-Invariant Areola, Smooth Chest & Matte Specular)", f"{out_dir}/{tag}_p14_fitz6_male_areola_matte.png"),
+                 ("C. Female Suprapubic & Perineal Fix (Elevated Mons Pubis + Cleanly Tucked Neutral Labia Minora)", f"{out_dir}/{tag}_p15_female_suprapubic_tucked_cleft.png"),
+                 ("D. #07 Hannah Moeller Full-Body Skinned (Seamless Head+Face+Eyes+Torso+Limbs, Zero Yellow Pads)", f"{out_dir}/{tag}_p16_hannah_22f_fullbody_head_skin.png")])
           PY
 
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skin-genotype-audit-renders
+          name: face-head-v111-audit-renders
           path: audit_renders/
           retention-days: 14
 

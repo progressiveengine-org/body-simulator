@@ -254,7 +254,7 @@ struct BodyPhenotypeParams {
   double labia_majora_fullness = 1.0;      // [0.45..1.85] paired outer labial adipose mound fullness
   double labia_majora_length_mm = 93.0;    // [70.0..120.0] Lloyd 2005 / Kreklau 2018 AP labial length
   double pudendal_cleft_depth = 1.0;       // [0.40..1.85] midline rima pudendi crease depth & definition
-  double labia_minora_protrusion_mm = 2.5; // [-4.0..+24.0] <0=tucked inside majora; >0=visible protrusion
+  double labia_minora_protrusion_mm = -1.5; // [-4.0..+24.0] <0=tucked inside majora; >0=visible protrusion
   double labia_minora_asymmetry = 0.14;    // [-1.0..+1.0] natural L/R asymmetry (+ = Left slightly larger)
   double clitoral_hood_length_mm = 18.0;   // [6.0..32.0] preputium & glans complex length (Lloyd mean 19.1 mm)
   double perineal_body_length_mm = 31.0;   // [15.0..50.0] posterior fourchette to anus (Lloyd mean 31.3 mm)

@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anatomy/adipose_fascia_system.h"
+#include "anatomy/face_head_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
@@ -722,6 +723,13 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_skin_to_skeleton(sf, f28_mus, gt_f, skin_opts);
         (void)bs::anatomy::attach_skin_to_skeleton(sm, m28_mus, gt_m, skin_opts);
         (void)bs::anatomy::attach_skin_to_skeleton(sa, f82_mus, gt_a, skin_opts);
+        // Attach Stage 2 Craniofacial Skin_HeadFace + Clean-Room Gullstrand Eyeballs (100% morph=1, rig=1!)
+        bs::anatomy::FaceHeadBuildOptions face_opts{};
+        face_opts.use_preset_identity = false;
+        face_opts.suppress_legacy_face_pads_and_eyes = false;  // Keep Adipose_FacialPads inspectable when Skin is OFF
+        (void)bs::anatomy::attach_face_head_to_skeleton(sf, f28_mus, gt_f, face_opts);
+        (void)bs::anatomy::attach_face_head_to_skeleton(sm, m28_mus, gt_m, face_opts);
+        (void)bs::anatomy::attach_face_head_to_skeleton(sa, f82_mus, gt_a, face_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

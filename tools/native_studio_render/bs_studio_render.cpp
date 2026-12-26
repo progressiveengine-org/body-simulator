@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anatomy/adipose_fascia_system.h"
+#include "anatomy/face_head_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
@@ -314,11 +315,18 @@ int main(int argc, char** argv) {
   double smmi_override = -1.0;
   std::string adipose_mode = "none";
   std::string skin_mode = "none";
+  std::string face_mode = "auto";
+  std::string expression_name;
+  float gaze_yaw_deg = 0.0f;
+  float gaze_pitch_deg = 0.0f;
+  float blink_01 = 0.0f;
+  float pupil_01 = 0.28f;
   std::string character_slug;
   bool sex_explicit = false;
   bool age_explicit = false;
   bs::physiology::SkinPhysiologyInput skin_phys_in{};
   bs::physiology::SkinShaderUniforms active_skin_uniforms{};
+  bs::anatomy::FaceEyeShaderUniforms active_face_uniforms{};
   bs::BodyPhenotypeParams pheno{};
   std::string pose_name;
   std::string vehicle_name = "compact";
@@ -463,6 +471,18 @@ int main(int argc, char** argv) {
       adipose_mode = v;
     } else if (k == "--skin") {
       skin_mode = v;
+    } else if (k == "--face") {
+      face_mode = v;
+    } else if (k == "--expression" || k == "--facs") {
+      expression_name = v;
+    } else if (k == "--gaze-yaw") {
+      gaze_yaw_deg = std::clamp(std::strtof(v.c_str(), nullptr), -25.0f, 25.0f);
+    } else if (k == "--gaze-pitch") {
+      gaze_pitch_deg = std::clamp(std::strtof(v.c_str(), nullptr), -18.0f, 18.0f);
+    } else if (k == "--blink") {
+      blink_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--pupil") {
+      pupil_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.16f, 0.52f);
     } else if (k == "--character" || k == "--genotype") {
       character_slug = v;
     } else if (k == "--melanin") {
@@ -1176,6 +1196,40 @@ int main(int argc, char** argv) {
       const auto skp = bs::physiology::evaluate_skin_physiology(g, gt_inst, nullptr, skin_phys_in);
       active_skin_uniforms = skp.shader;
     }
+    const bool want_face = (face_mode == "full" || face_mode == "head" || face_mode == "eyes" ||
+                            (face_mode == "auto" && skin_mode == "full"));
+    if (want_face) {
+      bs::anatomy::FaceHeadBuildOptions fopt{};
+      fopt.include_head_skin = (face_mode != "eyes");
+      fopt.include_gullstrand_eyes = (face_mode != "head");
+      fopt.pupil_dilation_01 = pupil_01;
+      if (!expression_name.empty()) {
+        bs::anatomy::FacialExpressionFacs exf{};
+        if (bs::anatomy::parse_facial_expression_preset(expression_name, exf)) {
+          fopt.facs = exf;
+          fopt.override_facs = true;
+        }
+      }
+      if (std::fabs(gaze_yaw_deg) > 0.01f || std::fabs(gaze_pitch_deg) > 0.01f || blink_01 > 0.01f) {
+        if (!fopt.override_facs) {
+          bs::CharacterGenotypePreset cp{};
+          if (bs::parse_character_genotype_preset(gt_inst.preset_id, cp)) {
+            (void)bs::anatomy::make_character_facial_identity(cp, &fopt.facs);
+          }
+          fopt.override_facs = true;
+        }
+        fopt.facs.gaze_yaw_deg = gaze_yaw_deg;
+        fopt.facs.gaze_pitch_deg = gaze_pitch_deg;
+        fopt.facs.blink_l = std::max(fopt.facs.blink_l, blink_01);
+        fopt.facs.blink_r = std::max(fopt.facs.blink_r, blink_01);
+      }
+      const auto frep = bs::anatomy::attach_face_head_to_skeleton(sk, g, gt_inst, fopt);
+      active_face_uniforms = frep.shader;
+      std::printf("[bs_studio_render] Attached Stage 2 Head/Face & Gullstrand Eyes (%s, expr='%s', iris=[%.2f,%.2f,%.2f], pupil=%.2f): %zu layers, %zu tris\n",
+                  face_mode.c_str(), expression_name.empty() ? "resting" : expression_name.c_str(),
+                  frep.shader.iris_color[0], frep.shader.iris_color[1], frep.shader.iris_color[2],
+                  frep.shader.iris_params[0], frep.layers_built, frep.total_triangles_added);
+    }
     if (heart_only) {
       std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
         return part.name.rfind("Organ_", 0) != 0 && part.name.rfind("Vascular_", 0) != 0 &&
@@ -1569,8 +1623,8 @@ int main(int argc, char** argv) {
   const float aspect = static_cast<float>(width) / static_cast<float>(height);
   const Mat4 view = mat4_look_at(cam_pos, target_pt, {0, 1, 0});
   const Mat4 proj = ortho_mode
-      ? mat4_ortho(dist * std::tan(fov_deg * 0.5f * kDeg2Rad), aspect, 0.15f, 20.0f)
-      : mat4_persp(fov_deg * kDeg2Rad, aspect, 0.25f, 20.0f);
+      ? mat4_ortho(dist * std::tan(fov_deg * 0.5f * kDeg2Rad), aspect, 0.05f, 20.0f)
+      : mat4_persp(fov_deg * kDeg2Rad, aspect, 0.05f, 20.0f);
   const Mat4 mvp = mat4_mul(proj, view);
   const Mat4 inv_proj = mat4_invert(proj);
 
@@ -1695,6 +1749,9 @@ int main(int argc, char** argv) {
   glUniform4fv(glGetUniformLocation(p_bone, "uSkinPigment"), 1, active_skin_uniforms.pigment.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uSkinSurface"), 1, active_skin_uniforms.surface.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uSkinFlags"), 1, active_skin_uniforms.flags.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uIrisColor"), 1, active_face_uniforms.iris_color.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uIrisParams"), 1, active_face_uniforms.iris_params.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uFaceMarks"), 1, active_face_uniforms.face_marks.data());
   glBindVertexArray(mesh_vao);
   glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs.size()), GL_UNSIGNED_INT, nullptr);
 

@@ -1296,6 +1296,9 @@
   uniform vec4 uSkinPigment;
   uniform vec4 uSkinSurface;
   uniform vec4 uSkinFlags;
+  uniform vec4 uIrisColor;
+  uniform vec4 uIrisParams;
+  uniform vec4 uFaceMarks;
   layout(location=0) out vec4 fragColor;
   layout(location=1) out vec4 fragNorm;
 
@@ -2393,33 +2396,61 @@
         rough = 0.22; sss = 0.74; coat = 0.62; coatRough = 0.12; sssTint = vec3(1.00, 0.88, 0.34);
       }
     } else if (mId == 43) {
-      // Anatomical Fibrous Nordic Blue Iris + Collarette + Limbal Ring + Deep Pupil Aperture (vAo = normalized radius [0..1])
+      // Stage 2 (v111) Clean-Room Gullstrand (1911) Physical Optical Iris + Corneal Refraction & Caustics
+      float irisAct = step(0.01, uIrisColor.x + uIrisColor.y + uIrisColor.z);
+      vec3 stromaTarget = mix(vec3(0.16, 0.42, 0.68), clamp(uIrisColor.rgb, vec3(0.03), vec3(0.95)), irisAct);
+      float irisMel     = mix(0.08, clamp(uIrisColor.a, 0.02, 0.98), irisAct);
+      float pupilR      = mix(0.29, clamp(uIrisParams.x, 0.16, 0.50), irisAct);
+      float limbDark    = mix(0.80, clamp(uIrisParams.y, 0.35, 0.96), irisAct);
+      float collAmp     = mix(0.42, clamp(uIrisParams.z, 0.08, 0.80), irisAct);
+
+      vec3 vRefr = refract(-v, nGeo, 1.0 / 1.376);
       float rIris = clamp(vAo, 0.0, 1.0);
-      vec3 eyeLocal = lp - vec3(sign(lp.x) * 0.031, lp.y, lp.z);
-      float ang = atan(nGeo.y, nGeo.x);
-      float radial = 0.5 + 0.5 * sin(ang * 44.0 + nMid * 5.2 + sin(ang * 13.0) * 1.4);
-      float trabec = 0.5 + 0.5 * sin(ang * 92.0 - rIris * 14.0 + nFine * 3.8);
-      vec3 deepCrypt = vec3(0.055, 0.145, 0.310);
-      vec3 midStroma = vec3(0.145, 0.365, 0.620);
-      vec3 brightFib = vec3(0.460, 0.715, 0.905);
-      vec3 stroma = mix(deepCrypt, midStroma, smoothstep(0.15, 0.72, radial * 0.62 + nMid * 0.38));
-      stroma = mix(stroma, brightFib, smoothstep(0.52, 0.92, radial * 0.55 + trabec * 0.45) * 0.72);
-      float collarette = smoothstep(0.28, 0.40, rIris) * (1.0 - smoothstep(0.42, 0.58, rIris));
-      stroma = mix(stroma, vec3(0.62, 0.59, 0.38), collarette * (0.34 + 0.22 * trabec));
-      float limbal = smoothstep(0.78, 0.98, rIris);
-      stroma = mix(stroma, vec3(0.035, 0.085, 0.200), limbal * 0.84);
-      float pupilMask = 1.0 - smoothstep(0.27, 0.33, rIris);
-      baseCol = mix(stroma, vec3(0.008, 0.010, 0.014), pupilMask);
+      vec2 radDir = (length(nGeo.xy) > 1e-4) ? normalize(nGeo.xy) : vec2(1.0, 0.0);
+      vec2 irisUV = radDir * rIris + vRefr.xy * (0.22 * (1.0 - 0.35 * rIris));
+      float rRefr = clamp(length(irisUV), 0.0, 1.05);
+      float ang   = atan(irisUV.y, irisUV.x);
+
+      float nStroma = fbm3(vec3(cos(ang) * 5.2, sin(ang) * 5.2, rRefr * 9.5) + lp * 45.0);
+      float radialA = 0.5 + 0.5 * sin(ang * 46.0 + nStroma * 5.4 + sin(ang * 13.0) * 1.4);
+      float radialB = 0.5 + 0.5 * sin(ang * 98.0 - rRefr * 16.0 + nFine * 3.4);
+      float crypts  = smoothstep(0.24, 0.78, fbm3(vec3(irisUV * 12.0, 1.7) + lp * 60.0));
+      float fuchs   = smoothstep(0.62, 0.88, crypts * 0.65 + (1.0 - radialA) * 0.35) * smoothstep(pupilR + 0.05, 0.55, rRefr) * (1.0 - smoothstep(0.65, 0.92, rRefr));
+
+      vec3 deepCrypt = stromaTarget * vec3(0.32, 0.36, 0.44);
+      vec3 brightFib = min(vec3(0.95), stromaTarget * vec3(1.52, 1.48, 1.38) + vec3(0.06, 0.08, 0.08) * (1.0 - irisMel));
+      vec3 stroma = mix(deepCrypt, stromaTarget, smoothstep(0.14, 0.74, radialA * 0.55 + nStroma * 0.45));
+      stroma = mix(stroma, brightFib, smoothstep(0.50, 0.90, radialA * 0.52 + radialB * 0.48) * (0.68 - 0.28 * irisMel));
+      stroma *= (1.0 - 0.38 * fuchs);
+
+      float collarette = smoothstep(pupilR + 0.01, pupilR + 0.12, rRefr) * (1.0 - smoothstep(pupilR + 0.14, pupilR + 0.32, rRefr));
+      vec3 collCol = mix(vec3(0.64, 0.56, 0.30), vec3(0.42, 0.24, 0.08), irisMel);
+      stroma = mix(stroma, collCol, collarette * collAmp * (0.55 + 0.45 * radialB));
+      float limbal = smoothstep(0.76, 0.99, rRefr);
+      stroma = mix(stroma, stromaTarget * vec3(0.18, 0.22, 0.28), limbal * limbDark);
+
+      vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
+      float causticArc = smoothstep(-0.10, 0.85, dot(normalize(irisUV + vec2(1e-4)), -keyXY))
+                       * smoothstep(pupilR + 0.04, 0.52, rRefr) * (1.0 - smoothstep(0.68, 0.96, rRefr));
+      stroma += stromaTarget * (causticArc * (0.62 - 0.24 * irisMel));
+
+      stroma *= (1.0 - 0.34 * smoothstep(0.15, 0.88, nGeo.y));
+      float pupilMask = 1.0 - smoothstep(pupilR - 0.025, pupilR + 0.028, rRefr);
+      baseCol = mix(stroma, vec3(0.006, 0.008, 0.012), pupilMask);
       bakedAo = 1.0;
-      rough = 0.04; sss = mix(0.28, 0.0, pupilMask); coat = 1.0; coatRough = 0.018; f0Scalar = 0.034;
-      sssTint = vec3(0.24, 0.58, 0.90);
+      rough = 0.025; sss = mix(0.28, 0.0, pupilMask); coat = 1.0; coatRough = 0.012; f0Scalar = 0.026;
+      sssTint = stromaTarget * 1.25;
     } else if (mId == 42) {
-      // Moist Glossy Cornea & Sclera with ultra-subtle peripheral episcleral vascular warmth
-      float sclEdge = smoothstep(0.55, 0.95, 1.0 - max(0.0, nGeo.z));
-      vec3 scl = mix(vec3(0.90, 0.88, 0.86), vec3(0.96, 0.95, 0.93), nMid);
-      float capVein = smoothstep(0.76, 0.92, sin(lp.y * 1200.0 + nMid * 6.0) * 0.5 + 0.5) * sclEdge;
-      baseCol = mix(scl, vec3(0.86, 0.62, 0.60), capVein * 0.26 + sclEdge * 0.10);
-      rough = 0.055; sss = 0.56; coat = 0.98; coatRough = 0.022; f0Scalar = 0.032; sssTint = vec3(0.96, 0.62, 0.54);
+      // Stage 2 (v111) Moist Glossy Cornea & Sclera + Clinical Scleral Icterus (Jaundice)
+      float skinActS = step(0.5, uSkinFlags.w);
+      float jaundS = mix(0.000, clamp(uSkinPigment.w, 0.000, 1.00), skinActS);
+      float sclEdge = smoothstep(0.38, 0.86, 1.0 - abs(nGeo.z));
+      vec3 scl = mix(vec3(0.89, 0.87, 0.84), vec3(0.97, 0.95, 0.92), nMid);
+      scl = mix(scl, vec3(0.94, 0.84, 0.32), jaundS * 0.72);
+      float capVein = smoothstep(0.76, 0.93, sin(lp.y * 1350.0 + nMid * 6.5) * 0.5 + 0.5) * sclEdge;
+      baseCol = mix(scl, vec3(0.86, 0.56, 0.55), capVein * 0.30 + sclEdge * 0.14);
+      rough = 0.045; sss = 0.58; coat = 1.0; coatRough = 0.016; f0Scalar = 0.028;
+      sssTint = mix(vec3(0.96, 0.62, 0.54), vec3(0.94, 0.78, 0.24), jaundS * 0.65);
     } else if (mId == 46) {
       float stria = 0.5 + 0.5 * sin((lp.x * 1950.0 + lp.z * 1950.0) + nMid * 2.6);
       baseCol = mix(vec3(0.76, 0.64, 0.24), vec3(0.96, 0.88, 0.52), nMid * 0.52 + stria * 0.48);
@@ -2432,8 +2463,20 @@
       baseCol = mix(vec3(0.86, 0.68, 0.64), vec3(0.95, 0.86, 0.82), nFine);
       rough = 0.14; sss = 0.58; coat = 0.80; coatRough = 0.06; f0Scalar = 0.046; sssTint = vec3(0.98, 0.54, 0.48);
     } else if (mId == 44) {
-      baseCol = mix(vec3(0.58, 0.21, 0.23), vec3(0.74, 0.34, 0.34), nMid);
-      rough = 0.26; sss = 0.78; coat = 0.48; coatRough = 0.13; sssTint = vec3(0.98, 0.22, 0.20);
+      float skinActL = step(0.5, uSkinFlags.w);
+      float melL  = mix(0.056, clamp(uSkinPigment.x, 0.014, 0.46), skinActL);
+      float cyanL = mix(0.000, clamp(uSkinSurface.z, 0.000, 1.00), skinActL);
+      float ageL  = mix(ageOss * 0.65, clamp(uSkinSurface.w, 0.0, 1.0), skinActL);
+      float crease = 0.5 + 0.5 * sin(lp.x * 2350.0 + nMid * 3.4);
+      vec3 fairLip = mix(vec3(0.54, 0.19, 0.21), vec3(0.72, 0.33, 0.32), nMid * 0.58 + crease * 0.42);
+      vec3 deepLip = mix(vec3(0.24, 0.11, 0.10), vec3(0.38, 0.18, 0.16), nMid * 0.58 + crease * 0.42);
+      baseCol = mix(fairLip, deepLip, smoothstep(0.04, 0.34, melL));
+      baseCol = mix(baseCol, baseCol * vec3(0.68, 0.72, 1.06) + vec3(0.0, 0.006, 0.035), cyanL * 0.72);
+      n = normalize(n + vec3(cos(lp.x * 2350.0) * (0.011 + 0.008 * ageL) * uRelief, 0.0, 0.0));
+      rough = mix(0.32, 0.18, crease) + 0.06 * ageL;
+      sss = mix(0.80, 0.52, smoothstep(0.05, 0.35, melL));
+      coat = mix(0.56, 0.36, ageL); coatRough = 0.11; f0Scalar = 0.036;
+      sssTint = mix(vec3(0.98, 0.22, 0.20), vec3(0.68, 0.20, 0.14), smoothstep(0.05, 0.35, melL));
     } else if (mId == 41) {
       // Phase 6B Physically-Based Multi-Layer Biological Human Skin SSS PBR (1:1 native C++26 studio renderer!)
       float skinActive = step(0.5, uSkinFlags.w);
@@ -2467,16 +2510,18 @@
       float elbowW = exp(-pow((lp.y - 1.04) / 0.060, 2.0)) * smoothstep(0.18, 0.27, axS);
       float regionalMel = mel * (0.94 + 0.12 * nMacro + 0.08 * sunZone + 0.10 * (kneeW + elbowW));
 
-      float fN1 = noise3(lp * 265.0 + vec3(4.2, 9.1, 2.7));
-      float fN2 = noise3(lp * 540.0 + vec3(8.5, 1.3, 6.4));
-      float freckMask = smoothstep(0.76 - 0.14 * freck, 0.90 - 0.08 * freck, fN1 * 0.58 + fN2 * 0.42)
-                      * freck * (0.28 + 0.72 * sunZone) * clamp(1.10 - mel * 3.8, 0.0, 1.0);
+      float fN1 = noise3(lp * 235.0 + vec3(4.2, 9.1, 2.7));
+      float fN2 = noise3(lp * 510.0 + vec3(8.5, 1.3, 6.4));
+      float fClust = fbm3(lp * 36.0 + vec3(1.9, 6.2, 3.8));
+      float freckMask = smoothstep(0.60 - 0.14 * freck, 0.80 - 0.08 * freck, fN1 * 0.56 + fN2 * 0.44)
+                      * smoothstep(0.30, 0.72, fClust) * freck * (0.34 + 0.66 * sunZone) * clamp(1.12 - mel * 3.8, 0.0, 1.0);
 
-      float arX = mix(0.098, 0.108, isMaleS);
-      float arY = mix(1.225, 1.292, isMaleS);
-      float arR = mix(0.021, 0.012, isMaleS);
+      float hRefY = (uHasCraniumSutures >= 1 && uHeadCenter.y > 1.25) ? uHeadCenter.y : 1.64;
+      float arX = mix(0.0702, 0.0619, isMaleS) * hRefY;
+      float arY = (mix(0.7596, 0.7767, isMaleS) - (1.0 - isMaleS) * 0.012 * ageEl) * hRefY;
+      float arR = mix(0.020, 0.011, isMaleS);
       float arDist = length(vec2((axS - arX) / arR, (lp.y - arY) / arR));
-      float areolaMask = (1.0 - smoothstep(0.68, 1.15, arDist)) * smoothstep(0.065, 0.125, lp.z) * smoothstep(0.35, 0.75, nGeo.z);
+      float areolaMask = (1.0 - smoothstep(0.64, 1.12, arDist)) * smoothstep(0.065, 0.125, lp.z) * smoothstep(0.32, 0.75, nGeo.z);
 
       float hbEff = clamp(hbLvl * (0.88 + 0.24 * nMid + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, lp.y)), 0.08, 1.15);
       vec3 skinCol = vec3(0.87, 0.73, 0.65)
@@ -2490,6 +2535,58 @@
       float ageSpot = smoothstep(0.78, 0.92, fN1 * 0.65 + nMacro * 0.35) * ageEl * sunZone;
       skinCol = mix(skinCol, skinCol * vec3(0.84, 0.74, 0.60), ageSpot * 0.32);
 
+      // Stage 2 (v111) Craniofacial Regional Skin Zones anchored directly to uHeadCenter
+      float faceTZone = 0.0, faceEarThin = 0.0, faceWrinkle = 0.0, faceWrSlopeY = 0.0, faceWrSlopeX = 0.0;
+      if (uHasCraniumSutures >= 1) {
+        vec3 hf = lp - uHeadCenter;
+        float fdx = hf.x - 0.0042;
+        float afx = abs(fdx);
+        float inFace = smoothstep(-0.155, -0.110, hf.y) * smoothstep(0.010, 0.055, hf.z) * (1.0 - smoothstep(0.095, 0.125, afx));
+        if (inFace > 0.01) {
+          float malar = exp(-pow((afx - 0.042) / 0.024, 2.0)) * exp(-pow((hf.y + 0.046) / 0.022, 2.0)) * inFace;
+          float noseTipM = exp(-pow(afx / 0.016, 2.0)) * exp(-pow((hf.y + 0.052) / 0.018, 2.0)) * smoothstep(0.095, 0.115, hf.z);
+          skinCol = mix(skinCol, skinCol * vec3(1.07, 0.86, 0.83), (malar * 0.24 + noseTipM * 0.20) * clamp(1.0 - mel * 1.9, 0.18, 1.0));
+          float underEye = exp(-pow((afx - 0.032) / 0.016, 2.0)) * exp(-pow((hf.y + 0.031) / 0.008, 2.0)) * inFace;
+          skinCol = mix(skinCol, skinCol * vec3(0.86, 0.84, 0.90), underEye * (0.14 + 0.16 * ageEl));
+          float fNose = exp(-pow(afx / 0.046, 2.0)) * exp(-pow((hf.y + 0.042) / 0.020, 2.0)) * inFace;
+          float fFine = smoothstep(0.72 - 0.16 * freck, 0.89 - 0.08 * freck, noise3(lp * 680.0 + vec3(3.1, 7.4, 2.2)));
+          skinCol = mix(skinCol, skinCol * vec3(0.72, 0.49, 0.34), fFine * fNose * freck * clamp(1.12 - mel * 4.0, 0.0, 1.0) * 0.62);
+          float fForehead = exp(-pow(afx / 0.046, 2.0)) * smoothstep(-0.004, 0.020, hf.y) * (1.0 - smoothstep(0.052, 0.072, hf.y)) * inFace;
+          faceTZone = clamp(fForehead * 0.72 + noseTipM * 0.95, 0.0, 1.0);
+          if (uFaceMarks.x > 0.01) {
+            float sU = (fdx - 0.030) * 0.78 + (hf.y - 0.002) * 0.62;
+            float sV = -(fdx - 0.030) * 0.62 + (hf.y - 0.002) * 0.78;
+            float browScar = exp(-pow(sU / 0.0022, 2.0)) * exp(-pow(sV / 0.0115, 2.0)) * inFace * uFaceMarks.x;
+            skinCol = mix(skinCol, mix(skinCol * 1.18, vec3(0.76, 0.62, 0.58), 0.38), browScar * 0.82);
+            faceWrinkle = max(faceWrinkle, browScar * 0.85);
+          }
+          if (uFaceMarks.y > 0.01) {
+            float bDist = length(vec2((fdx + 0.038) / 0.018, (hf.y + 0.052) / 0.013));
+            float burnScar = (1.0 - smoothstep(0.45, 1.05, bDist + (nMid - 0.5) * 0.35)) * inFace * uFaceMarks.y;
+            skinCol = mix(skinCol, skinCol * vec3(1.06, 0.76, 0.74) + vec3(0.02, 0.0, 0.0), burnScar * 0.52);
+            faceWrinkle = max(faceWrinkle, burnScar * 0.55);
+          }
+          float wrAmp = clamp(max(ageEl, uFaceMarks.z), 0.0, 1.0) * fadeLine;
+          float smAmp = clamp(uFaceMarks.w, 0.0, 1.0);
+          if (wrAmp > 0.04 || smAmp > 0.15) {
+            float fhLine = pow(1.0 - abs(sin((hf.y - 0.012) * 540.0 + nMacro * 2.2)), 5.0) * fForehead * wrAmp;
+            float glMask = exp(-pow((afx - 0.0065) / 0.007, 2.0)) * exp(-pow((hf.y - 0.002) / 0.012, 2.0)) * inFace;
+            float glLine = pow(1.0 - abs(sin(afx * 780.0)), 4.0) * glMask * wrAmp;
+            float cfMask = exp(-pow((afx - 0.052) / 0.013, 2.0)) * exp(-pow((hf.y + 0.018) / 0.013, 2.0)) * inFace;
+            float cfAng  = atan(hf.y + 0.018, max(0.004, afx - 0.038));
+            float cfLine = pow(1.0 - abs(sin(cfAng * 9.5 + nMid * 1.4)), 4.5) * cfMask * clamp(wrAmp * 0.85 + smAmp * 0.65, 0.0, 1.0);
+            float nlDist = abs((afx - 0.016) - (-hf.y - 0.050) * 0.42);
+            float nlLine = exp(-pow(nlDist / 0.0045, 2.0)) * smoothstep(-0.088, -0.068, hf.y) * (1.0 - smoothstep(-0.054, -0.040, hf.y)) * inFace * clamp(wrAmp * 0.72 + smAmp * 0.55, 0.0, 1.0);
+            float totWr = clamp(fhLine * 0.55 + glLine * 0.65 + cfLine * 0.58 + nlLine * 0.62, 0.0, 1.0);
+            skinCol *= (1.0 - 0.14 * totWr);
+            faceWrinkle = max(faceWrinkle, totWr);
+            faceWrSlopeY = cos((hf.y - 0.012) * 540.0 + nMacro * 2.2) * fForehead * wrAmp * 0.35 + cfLine * 0.24;
+            faceWrSlopeX = cos(afx * 780.0) * sign(fdx) * glMask * wrAmp * 0.35 + nlLine * sign(fdx) * 0.32;
+          }
+        }
+        faceEarThin = smoothstep(0.070, 0.082, afx) * smoothstep(-0.080, -0.025, hf.y) * (1.0 - smoothstep(0.010, 0.035, hf.y));
+      }
+
       baseCol = skinCol * mix(1.0, 0.945, porePit * 0.55 + langerLine * 0.35);
       float eSp = 0.0008;
       float h0 = -porePit * 0.48 - langerLine * 0.26 + crepe * (0.14 * ageEl);
@@ -2497,14 +2594,15 @@
       float hy = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((lp + vec3(0.0, eSp, 0.0)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48
                  + (sin((lp.y + eSp) * 440.0 + lp.x * 160.0 + nMacro * 7.5) * 0.5 + 0.5) * (0.14 * ageEl);
       float hz = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((lp + vec3(0.0, 0.0, eSp)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48;
-      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.11 + 0.08 * ageEl);
+      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.11 + 0.08 * ageEl) + vec3(faceWrSlopeX, faceWrSlopeY, 0.0) * 0.18;
       gSkin -= n * dot(gSkin, n);
       n = normalize(n - gSkin * uRelief);
 
-      rough = clamp(mix(0.56, 0.44, nMid) + 0.08 * ageEl - 0.14 * sweatS - 0.06 * sebum, 0.24, 0.70);
-      sss   = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.20 * ageEl), 0.32, 0.92);
-      coat  = clamp(0.07 + 0.16 * sebum + 0.38 * sweatS, 0.05, 0.62);
-      coatRough = clamp(mix(0.32, 0.22, sebum) - 0.12 * sweatS, 0.08, 0.40);
+      float effSeb = clamp(sebum + 0.28 * faceTZone, 0.08, 1.0);
+      rough = clamp(mix(0.62, 0.48, nMid) + 0.07 * ageEl + 0.06 * faceWrinkle - 0.15 * sweatS - 0.07 * faceTZone - 0.04 * sebum, 0.24, 0.76);
+      sss   = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.20 * ageEl) + 0.16 * faceEarThin, 0.32, 0.96);
+      coat  = clamp(0.025 + 0.055 * sebum + 0.14 * faceTZone + 0.38 * sweatS, 0.02, 0.62);
+      coatRough = clamp(mix(0.42, 0.24, effSeb) - 0.12 * sweatS, 0.10, 0.48);
       f0Scalar = 0.028;
       sheen = mix(0.15, 0.09, sweatS);
       sheenTint = mix(vec3(0.98, 0.86, 0.80), vec3(0.74, 0.56, 0.46), clamp(mel * 2.2, 0.0, 1.0));
@@ -3238,6 +3336,9 @@
     uSkinPigment: gl.getUniformLocation(p, "uSkinPigment"),
     uSkinSurface: gl.getUniformLocation(p, "uSkinSurface"),
     uSkinFlags: gl.getUniformLocation(p, "uSkinFlags"),
+    uIrisColor: gl.getUniformLocation(p, "uIrisColor"),
+    uIrisParams: gl.getUniformLocation(p, "uIrisParams"),
+    uFaceMarks: gl.getUniformLocation(p, "uFaceMarks"),
   });
 
   async function waitForShadersReady() {
@@ -5802,7 +5903,7 @@
       const isLymphPart = (pt.name.startsWith("Lymph_") || pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
       const isVascPart = pt.name.startsWith("Vascular_");
       const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showFascia && pt.name.startsWith("Fascia_")) || (!state.showAdipose && pt.name.startsWith("Adipose_")) || (!state.showSkin && pt.name.startsWith("Skin_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showFascia && pt.name.startsWith("Fascia_")) || (!state.showAdipose && pt.name.startsWith("Adipose_")) || (!state.showSkin && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_"))) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -8586,6 +8687,14 @@
     const irisM = Math.max(0.025, Math.min(0.96, 0.82 - 0.36 * s.herc2 - 0.03 * s.irf4 - 0.025 * s.slc45a2));
     const irisLabel = irisM < 0.14 ? (s.irf4 >= 1 ? "Blue" : "Grey-Blue") : irisM < 0.30 ? "Green" : irisM < 0.48 ? "Hazel" : irisM < 0.64 ? "Light Brown" : "Dark Brown";
     const irisHex = irisM < 0.14 ? (s.irf4 >= 1 ? "#3b82d6" : "#6c8ea8") : irisM < 0.30 ? "#4c8b62" : irisM < 0.48 ? "#887c3e" : irisM < 0.64 ? "#855228" : "#3f2414";
+    const irisLin = irisM < 0.14 ? (s.irf4 >= 1 ? [0.14, 0.42, 0.72] : [0.24, 0.38, 0.48])
+                  : irisM < 0.30 ? [0.14, 0.36, 0.22]
+                  : irisM < 0.48 ? [0.34, 0.30, 0.12]
+                  : irisM < 0.64 ? [0.32, 0.15, 0.05]
+                  : [0.10, 0.045, 0.020];
+    const browScar = state.genotypePresetId === "maxim_walter" ? 0.85 : 0.0;
+    const burnScar = state.genotypePresetId === "nico_becker" ? 0.75 : 0.0;
+    const pupilR = state.genotypePupilR ?? 0.28;
     const grayMid = 54.5 - 4.5 * s.irf4;
     const grayPct = Math.round(100 / (1 + Math.exp(-(age - grayMid) / 7.2)) * (age < 26 ? 0.12 : 1.0));
     const curlLbl = s.edar >= 1 ? (s.edar === 2 ? "1A Straight/Coarse" : "1B Straight") : (s.tchh === 0 ? "1B Straight" : s.tchh === 1 ? "2A-2B Wavy" : "2C-3A Curly");
@@ -8603,6 +8712,9 @@
       pigment: [effEum, pheo, hbVis, jaund],
       surface: [freck, sebum, cyano, elastosis],
       flags: [male ? 1.0 : 0.0, 0.0, flush, 1.0],
+      irisColor: [irisLin[0], irisLin[1], irisLin[2], irisM],
+      irisParams: [pupilR, 0.78 - 0.18 * ageFrac, Math.max(0.10, Math.min(0.78, 0.18 + 0.55 * (1.0 - Math.abs(irisM - 0.35) * 2.0))), 0.88],
+      faceMarks: [browScar, burnScar, Math.max(0.0, Math.min(1.0, (age - 24) / 56)), 0.0],
     };
   }
 
@@ -11503,7 +11615,8 @@
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
                 (hasFasHide && pt.name.startsWith("Fascia_")) ||
                 (hasAdiHide && pt.name.startsWith("Adipose_")) ||
-                (hasSkinHide && pt.name.startsWith("Skin_")) ||
+                (state.showSkin && pt.name === "Adipose_FacialPads") ||
+                (hasSkinHide && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_"))) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
                 (hasOrgHide && isCardPart) ||
                 (hasLungHide && isRespPart) ||
@@ -11781,6 +11894,9 @@
           gl.uniform4f(actLoc.uSkinPigment, skG.pigment[0], skG.pigment[1], skG.pigment[2], skG.pigment[3]);
           gl.uniform4f(actLoc.uSkinSurface, skG.surface[0], skG.surface[1], skG.surface[2], skG.surface[3]);
           gl.uniform4f(actLoc.uSkinFlags,   skG.flags[0],   skG.flags[1],   skG.flags[2],   skG.flags[3]);
+          if (actLoc.uIrisColor)  gl.uniform4f(actLoc.uIrisColor,  skG.irisColor[0],  skG.irisColor[1],  skG.irisColor[2],  skG.irisColor[3]);
+          if (actLoc.uIrisParams) gl.uniform4f(actLoc.uIrisParams, skG.irisParams[0], skG.irisParams[1], skG.irisParams[2], skG.irisParams[3]);
+          if (actLoc.uFaceMarks)  gl.uniform4f(actLoc.uFaceMarks,  skG.faceMarks[0],  skG.faceMarks[1],  skG.faceMarks[2],  skG.faceMarks[3]);
         }
         emitMeshTriangles(inst.tumorOvs, inst.rigData, actLoc.uJointMats, actLoc.uUseRig, inst.hideMuscles, inst.sxMorph);
       }
@@ -12121,7 +12237,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=110";
+  const LOADER_VQ = "?v=111";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;

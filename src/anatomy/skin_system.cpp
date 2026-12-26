@@ -148,17 +148,39 @@ void build_skin_layer_from_sat_pair(
     dst.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
     if (dst.vertex_ao.size() != nv) dst.vertex_ao.assign(nv, 232u);
 
-    // 2. Displace each SAT vertex outward along the unified welded normal by regional skin thickness
+    // 2. Smooth extrusion normal field across 1-ring neighbors (2 passes) so concave creases (sternum,
+    //    axilla, clavicle) NEVER self-cross or expose underlying yellow SAT triangles!
+    std::vector<V3> ext_n(nv);
     for (size_t i = 0; i < nv; ++i) {
       const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
       const auto it = weld_nrm.find(quant_key(p0));
-      const V3 n_u = (it != weld_nrm.end())
-                         ? it->second
-                         : ((src->normals.size() == src->positions.size())
-                                ? norm3({src->normals[i * 3u], src->normals[i * 3u + 1u], src->normals[i * 3u + 2u]})
-                                : V3{0.0f, 1.0f, 0.0f});
+      ext_n[i] = (it != weld_nrm.end())
+                     ? it->second
+                     : ((src->normals.size() == src->positions.size())
+                            ? norm3({src->normals[i * 3u], src->normals[i * 3u + 1u], src->normals[i * 3u + 2u]})
+                            : V3{0.0f, 1.0f, 0.0f});
+    }
+    for (int sp = 0; sp < 2; ++sp) {
+      std::vector<V3> acc_n = ext_n;
+      for (size_t t = 0; t + 2u < dst.indices.size(); t += 3u) {
+        const uint32_t i0 = dst.indices[t], i1 = dst.indices[t + 1u], i2 = dst.indices[t + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+        acc_n[i0] = acc_n[i0] + (ext_n[i1] + ext_n[i2]) * 0.25f;
+        acc_n[i1] = acc_n[i1] + (ext_n[i0] + ext_n[i2]) * 0.25f;
+        acc_n[i2] = acc_n[i2] + (ext_n[i0] + ext_n[i1]) * 0.25f;
+      }
+      for (size_t i = 0; i < nv; ++i) ext_n[i] = norm3(acc_n[i]);
+    }
+
+    // Displace each SAT vertex outward along the smoothed unified normal by regional skin thickness
+    for (size_t i = 0; i < nv; ++i) {
+      const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
+      const V3 n_u = ext_n[i];
 
       float d_skin = eval_regional_skin_thickness_m(p0, n_u, is_torso_part, thick_mm, st_scale);
+      if (is_torso_part && p0.y > 1.15f * st_scale && p0.y < 1.48f * st_scale && p0.z > 0.04f * st_scale) {
+        d_skin = std::max(d_skin, 0.0018f * st_scale);  // Zero sternal/clavicular SAT poke-through!
+      }
       // In HemisectedLayerDissection mode, peel skin cleanly off the Right anatomical side (`x < 0`)
       // by tapering thickness to 0 right at the midline and filtering triangles strictly on x >= -0.002 m!
       if (hemisect_mode) {
