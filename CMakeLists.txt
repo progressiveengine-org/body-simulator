@@ -50,7 +50,12 @@ add_library(bs_core STATIC
   src/anatomy/envelope_atlas.cpp
   src/anatomy/face_atlas.cpp
   src/anatomy/extremity_atlas.cpp
-  src/anatomy/skeleton_complementary.cpp
+  src/anatomy/skeleton/dental_alveolar.cpp
+  src/anatomy/skeleton/costal_cartilages.cpp
+  src/anatomy/skeleton/axial_discs_accessory.cpp
+  src/anatomy/skeleton/joint_labra_menisci.cpp
+  src/anatomy/skeleton/bony_landmarks_entheses.cpp
+  src/anatomy/skeleton/articular_cartilage.cpp
   src/anatomy/skeleton_entheses.cpp
   src/anatomy/ligament_system.cpp
   src/anatomy/muscle_system.cpp

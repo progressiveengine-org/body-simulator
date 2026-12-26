@@ -782,6 +782,19 @@ FacialIdentityParams make_character_facial_identity(
       break;
   }
 
+  // Stage 4.38 Biological Facial Micro-Asymmetry (2-4% natural human L/R resting variation on all 26 NPCs):
+  // Subtle deterministic asymmetry in resting smile corners & brow carriage breaks uncanny CG mirror symmetry!
+  const uint32_t pid = static_cast<uint32_t>(preset);
+  if (pid >= static_cast<uint32_t>(CharacterGenotypePreset::LukasWeber) &&
+      pid <= static_cast<uint32_t>(CharacterGenotypePreset::FriedrichVonLichtenberg)) {
+    const float h1 = static_cast<float>((pid * 2654435761u) & 0xFFu) / 255.0f - 0.5f;
+    const float h2 = static_cast<float>(((pid * 2246822519u) >> 8u) & 0xFFu) / 255.0f - 0.5f;
+    const float smile_asym = h1 * 0.055f;
+    facs.au12_smile_l = clamp01(facs.au12_smile_l + std::max(0.0f, smile_asym));
+    facs.au12_smile_r = clamp01(facs.au12_smile_r + std::max(0.0f, -smile_asym));
+    facs.au6_cheek_raiser = clamp01(facs.au6_cheek_raiser + std::fabs(h2) * 0.045f);
+  }
+
   if (out_resting_facs != nullptr) {
     *out_resting_facs = facs;
   }

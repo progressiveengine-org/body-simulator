@@ -225,14 +225,21 @@ R"GLSL(void main() {
       baseCol = metCol * (0.86 + 0.22 * brush);
       metallic = mix(0.86, 0.78, isCopper); rough = mix(0.20, 0.38, nCnsMid * 0.6 + isCopper * 0.4); f0Scalar = 0.84; sss = 0.0; coat = 0.18; coatRough = 0.12;
     } else if (vMat > 193.5) {
-      // 194 GearLeather: distressed pebbled saddle/charcoal leather boots, belts, straps, gloves & tortoiseshell frames
-      float peb = voronoiEdge3(vRestPos * 520.0 + vec3(nCnsMac * 0.8));
-      float worn = smoothstep(0.32, 0.82, nCnsMac * 0.60 + nCnsMid * 0.40);
-      vec3 lDark = mix(vec3(0.032, 0.028, 0.026), vec3(0.115, 0.062, 0.030), clamp(uClothColor3.a, 0.0, 1.0));
-      baseCol = mix(lDark * 0.72, lDark * 1.56, worn * 0.65 + smoothstep(0.08, 0.38, peb) * 0.35);
-      n = normalize(n + vec3((peb - 0.35) * 0.082 * uRelief, (nCnsFin - 0.5) * 0.042 * uRelief, 0.0));
-      rough = mix(0.54, 0.30, worn); coat = 0.28; coatRough = 0.16; f0Scalar = 0.044; sss = 0.04;
-      epimysSheen = 0.14; epimysCol = vec3(0.65, 0.58, 0.50);
+      // 194 GearLeather: Stage 4.38 distressed pull-up saddle/charcoal leather (boots, belts, vests, coats, aprons!)
+      float peb = voronoiEdge3(vRestPos * 540.0 + vec3(nCnsMac * 0.85));
+      float lCrease = sin(vRestPos.y * 46.0 + vRestPos.x * 28.0 + nCnsMac * 6.0) * 0.55
+                    + cos(vRestPos.y * 92.0 - vRestPos.z * 38.0 + nCnsMid * 4.2) * 0.45;
+      float pullUp = smoothstep(0.28, 0.88, lCrease * 0.5 + 0.5) * smoothstep(0.35, 0.92, bakedAo);
+      float worn = smoothstep(0.30, 0.84, nCnsMac * 0.55 + nCnsMid * 0.45);
+      vec3 lDark = mix(vec3(0.030, 0.026, 0.024), vec3(0.118, 0.062, 0.028), clamp(uClothColor3.a, 0.0, 1.0));
+      vec3 lPull = mix(lDark * 1.45 + vec3(0.022, 0.018, 0.014), lDark * vec3(1.85, 1.55, 1.18) + vec3(0.030, 0.018, 0.008), clamp(uClothColor3.a, 0.0, 1.0));
+      baseCol = mix(lDark * 0.66, lDark * 1.48, worn * 0.58 + smoothstep(0.08, 0.36, peb) * 0.42);
+      baseCol = mix(baseCol, lPull, pullUp * 0.42);
+      baseCol *= (0.78 + 0.28 * clamp(lCrease * 0.5 + 0.5, 0.0, 1.0));
+      n = normalize(n + vec3((peb - 0.35) * 0.095 * uRelief + lCrease * 0.055 * uRelief, (nCnsFin - 0.5) * 0.048 * uRelief, 0.0));
+      rough = clamp(mix(0.60, 0.24, worn * 0.65 + pullUp * 0.35), 0.20, 0.68);
+      coat = 0.24 + 0.16 * pullUp; coatRough = mix(0.22, 0.11, pullUp); f0Scalar = 0.044; sss = 0.04;
+      epimysSheen = 0.16; epimysCol = vec3(0.68, 0.58, 0.48);
     } else if (vMat > 187.5) {
       // 188..193 Stage 4.17 Physical Woven Textiles (outer knit/hoodie cotton, heavy wool/waxed/quilted, plaid flannel, rib knit, denim/cargo, accents)
       vec3 cAct = (vMat > 192.5) ? uClothColor3.rgb :
@@ -254,13 +261,23 @@ R"GLSL(void main() {
       float weave = mix(0.5, rawWeave, fWeave);
       float clothBump = 0.0;
       float clothBumpScale = 0.020;
-      // Organic multi-frequency drapery & joint micro-creases across woven garments
-      float cFold = sin(vRestPos.y * 54.0 + vRestPos.x * 22.0 + nCnsMac * 5.2) * 0.55
-                  + cos(vRestPos.y * 108.0 - vRestPos.z * 34.0 + nCnsMid * 3.8) * 0.45;
+      // Stage 4.38 Clothing 4.0 Multi-Scale Photographic Drapery, Joint Tension Creases & Armhole Scye Seams:
+      // Combines macro vertical gravity folds (~6 cm), joint-localized elbow/axilla/waist tension pleats, and fine ripple!
+      float cMacro = sin(vRestPos.x * 38.0 + vRestPos.z * 26.0 + nCnsMac * 5.8) * 0.55
+                   + cos(vRestPos.y * 34.0 + vRestPos.x * 24.0 + nCnsMac * 4.4) * 0.45;
+      float jointBand = smoothstep(0.08, 0.0, abs(vRestPos.y - 1.15))   // Elbow / mid-torso crease band
+                      + smoothstep(0.09, 0.0, abs(vRestPos.y - 1.36))   // Axilla / deltoid tension rays
+                      + smoothstep(0.09, 0.0, abs(vRestPos.y - 0.99));  // Waist / belt gathering band
+      float cJoint = sin(vRestPos.y * 86.0 - abs(vRestPos.x) * 48.0 + nCnsMid * 4.6) * clamp(jointBand, 0.25, 1.25);
+      float cFine  = cos(vRestPos.y * 145.0 + vRestPos.z * 52.0 + nCnsMid * 4.0) * 0.35;
+      float cFold  = clamp(cMacro * 0.52 + cJoint * 0.36 + cFine * 0.22, -1.0, 1.0);
+      // Stitched armhole scye seam separating shoulder cap from torso (breaks smooth one-piece neoprene illusion!)
+      float scyeBand = smoothstep(0.011, 0.0025, abs(abs(vRestPos.x) - 0.162)) *
+                       smoothstep(1.24, 1.31, vRestPos.y) * (1.0 - smoothstep(1.44, 1.49, vRestPos.y));
       // Subtle tailored double-needle outseam topstitching along lateral trouser & sleeve seams!
       float outseamLine = smoothstep(0.82, 0.98, abs(nGeo.x)) * (1.0 - smoothstep(0.0022, 0.0068, abs(vRestPos.z + 0.004)));
       float stitchDash  = 0.5 + 0.5 * sin(vRestPos.y * 1150.0);
-      float topstitch   = outseamLine * mix(0.5, stitchDash, fYarn) * 0.35;
+      float topstitch   = max(outseamLine, scyeBand * 0.85) * mix(0.5, stitchDash, fYarn) * 0.38;
 
       if (vMat < 188.5) {
         // 188 ClothLayer0Cotton: outer chunky ribbed knit cardigan (uClothColor0.a > 0.55) OR soft brushed cotton hoodie!
@@ -333,9 +350,16 @@ R"GLSL(void main() {
         rough = mix(0.86, 0.50, wax * 0.68);
         epimysSheen = mix(0.58, 0.28, wax);
       }
-      // Subtle fold-trough ambient cavity darkening so cloth wrinkles read with photographic 3D depth!
-      fabCol *= (0.88 + 0.16 * clamp(cFold * 0.5 + 0.5, 0.0, 1.0));
-      // Screen-space tangent normal perturbation for authentic woven textile thread & fold shading!
+      // Stage 4.38 Photographic Fold-Trough Cavity Darkening, Armhole Seam Shadow & Worn Ridge Patina!
+      float fold01    = clamp(cFold * 0.5 + 0.5, 0.0, 1.0);
+      float foldPeak  = smoothstep(0.62, 0.96, fold01) * smoothstep(0.45, 0.92, bakedAo);
+      float foldTrough = 1.0 - smoothstep(0.06, 0.46, fold01);
+      fabCol *= (0.76 + 0.32 * fold01) * (1.0 - 0.24 * scyeBand);
+      fabCol = mix(fabCol, min(vec3(0.92), fabCol * 1.18 + vec3(0.018, 0.017, 0.015)), foldPeak * 0.32);
+      fabCol = mix(fabCol, fabCol * 0.72, foldTrough * 0.38);
+      clothBump += cFold * 0.42 - scyeBand * 0.35;
+      clothBumpScale *= 1.55;
+      // Screen-space tangent normal perturbation for authentic woven textile thread & crisp 3D fold shading!
       {
         vec3 dPdxC = dFdx(vWorldPos), dPdyC = dFdy(vWorldPos);
         vec3 r1C = cross(dPdyC, n), r2C = cross(n, dPdxC);

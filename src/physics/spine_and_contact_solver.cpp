@@ -878,20 +878,55 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "portrait_relaxed") {
-    // Natural editorial portrait head/shoulder turn with gentle ergonomic elbow bend
-    out_root_rot_deg  = { 0.5f,  2.5f, -1.5f};
-    out_euler_deg[1]  = { 0.0f, -1.5f,  1.2f};
-    out_euler_deg[2]  = { 1.0f, -4.5f,  1.5f};
-    out_euler_deg[3]  = {-1.5f,  4.0f, -1.5f};
-    out_euler_deg[4]  = { 1.5f,  6.5f, -2.5f};
-    out_euler_deg[8]  = { 3.0f, -2.0f,  5.5f};
-    out_euler_deg[9]  = {-3.0f,  2.0f, -5.5f};
-    out_euler_deg[10] = {-12.0f, 0.0f,  0.0f};
-    out_euler_deg[11] = {-14.0f, 0.0f,  0.0f};
+    // Stage 4.38 Natural 35mm editorial frontal stance: relaxed adducted shoulders (eliminates stiff A-pose wings!),
+    // subtle natural head/shoulder counter-turn, and relaxed asymmetric elbow flexion!
+    out_root_rot_deg  = { 0.5f,  4.0f, -1.8f};
+    out_euler_deg[1]  = { 0.0f, -2.0f,  1.4f};
+    out_euler_deg[2]  = { 1.0f, -5.5f,  1.8f};
+    out_euler_deg[3]  = {-1.5f,  4.5f, -1.6f};
+    out_euler_deg[4]  = { 1.5f,  7.0f, -2.4f};
+    out_euler_deg[8]  = { 3.5f, -3.0f, -3.5f};   // Naturally lowered arms hugging sides cleanly
+    out_euler_deg[9]  = {-4.5f,  4.0f,  3.0f};
+    out_euler_deg[10] = {-16.0f, 0.0f,  0.0f};
+    out_euler_deg[11] = {-24.0f, 0.0f,  0.0f};
     out_euler_deg[14] = { 0.0f,  3.0f,  2.5f};
     out_euler_deg[15] = {-5.0f, -5.0f, -3.5f};
     out_euler_deg[16] = { 2.0f,  0.0f,  0.0f};
     out_euler_deg[17] = { 9.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "portrait_3q_l") {
+    // Stage 4.38 Editorial 3/4 Portrait (Left shoulder angled forward, head counter-turned straight into lens!)
+    out_root_rot_deg  = { 0.8f,  9.5f, -2.2f};
+    out_euler_deg[1]  = {-0.5f,  2.5f,  1.8f};
+    out_euler_deg[2]  = { 1.0f,  3.5f,  2.2f};
+    out_euler_deg[3]  = {-1.5f, -6.5f, -1.8f};
+    out_euler_deg[4]  = { 1.2f, -8.5f, -2.2f};
+    out_euler_deg[8]  = {-6.0f, -4.0f, -3.0f};
+    out_euler_deg[9]  = { 5.0f,  4.0f,  3.5f};
+    out_euler_deg[10] = {-26.0f, 0.0f,  0.0f};
+    out_euler_deg[11] = {-14.0f, 0.0f,  0.0f};
+    out_euler_deg[14] = {-4.0f,  4.0f,  2.5f};
+    out_euler_deg[15] = { 2.0f, -4.0f, -3.0f};
+    out_euler_deg[16] = { 6.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 2.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "portrait_3q_r") {
+    // Stage 4.38 Editorial 3/4 Portrait (Right shoulder angled forward, head counter-turned straight into lens!)
+    out_root_rot_deg  = { 0.8f, -9.5f,  2.2f};
+    out_euler_deg[1]  = {-0.5f, -2.5f, -1.8f};
+    out_euler_deg[2]  = { 1.0f, -3.5f, -2.2f};
+    out_euler_deg[3]  = {-1.5f,  6.5f,  1.8f};
+    out_euler_deg[4]  = { 1.2f,  8.5f,  2.2f};
+    out_euler_deg[8]  = { 5.0f, -4.0f, -3.5f};
+    out_euler_deg[9]  = {-6.0f,  4.0f,  3.0f};
+    out_euler_deg[10] = {-14.0f, 0.0f,  0.0f};
+    out_euler_deg[11] = {-26.0f, 0.0f,  0.0f};
+    out_euler_deg[14] = { 2.0f,  4.0f,  3.0f};
+    out_euler_deg[15] = {-4.0f, -4.0f, -2.5f};
+    out_euler_deg[16] = { 2.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 6.0f,  0.0f,  0.0f};
     return true;
   }
   if (preset_name == "geriatric_standing" || preset_name == "senescent_standing") {

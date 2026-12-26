@@ -216,8 +216,9 @@ GenotypePhenotype evaluate_human_genotype(const HumanGenotype& gt) noexcept {
   h_eum -= 0.06f * static_cast<float>(s.rs12896399_slc24a4_t);
   h_eum -= 0.14f * mc1r_dosage;
   out.hair_eumelanin_01 = clampf(h_eum, 0.05f, 0.97f);
-  out.hair_pheomelanin_01 = clampf(0.06f + 0.22f * mc1r_dosage + 0.08f * static_cast<float>(s.rs12821256_kitlg_c),
-                                   0.02f, 0.92f);
+  // KITLG rs12821256 dilutes eumelanin (blonde/light brown) without inducing red pheomelanin;
+  // pheomelanin synthesis is strictly MC1R-driven (Guenther et al., Nature Genetics 2014).
+  out.hair_pheomelanin_01 = clampf(0.03f + 0.26f * mc1r_dosage, 0.02f, 0.92f);
 
   // IRF4 rs12203592 T-allele shifts follicular melanocyte senescence onset earlier by ~4.5 years per allele
   const float gray_mid_age = 54.5f - 4.5f * static_cast<float>(s.rs12203592_irf4_t) +

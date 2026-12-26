@@ -48,7 +48,35 @@ void main() {
   } else {
     bgEdge = vec3(0.006, 0.008, 0.012); bgCenter = vec3(0.038, 0.044, 0.056); bgTop = vec3(0.012, 0.015, 0.022);
   }
-  vec3 col = mix(mix(bgEdge, bgTop, vGrad * 0.55), bgCenter, spot * 0.92) * uExposure;
+  vec3 col = mix(mix(bgEdge, bgTop, vGrad * 0.55), bgCenter, spot * 0.92);
+  // Stage 4.38 Shallow-DOF 85mm f/2.0 Architectural & Atmospheric Bokeh Backdrop for natural daylight/cinematic presets!
+  if (uLightPreset == 4 || uLightPreset == 5 || uLightPreset == 6) {
+    // Soft out-of-focus architectural pillars / concrete bay depth + hazy upper window skylight
+    float bay = 0.5 + 0.5 * sin(vUv.x * 11.2 + 0.65) * cos(vUv.x * 4.3 - 0.4);
+    float wallTex = 0.5 + 0.5 * sin(vUv.x * 23.0 + vUv.y * 9.5) * cos(vUv.y * 17.0 - vUv.x * 6.0);
+    float skyBand = smoothstep(0.56, 0.96, vUv.y);
+    // Tasteful soft circular bokeh orbs in upper-left/right out-of-focus background
+    float b1 = exp(-pow(length((vUv - vec2(0.16, 0.78)) * vec2(1.0, 1.15)) / 0.14, 2.0));
+    float b2 = exp(-pow(length((vUv - vec2(0.84, 0.72)) * vec2(1.0, 1.15)) / 0.16, 2.0));
+    float b3 = exp(-pow(length((vUv - vec2(0.74, 0.84)) * vec2(1.0, 1.15)) / 0.11, 2.0));
+    if (uLightPreset == 4) {
+      // Overcast outdoor industrial courtyard / concrete wall bokeh (35mm Portra muted olive-slate!)
+      col *= (0.86 + 0.24 * bay) * (0.94 + 0.12 * wallTex);
+      col += vec3(0.055, 0.068, 0.082) * skyBand * (0.55 + 0.45 * bay);
+      col += vec3(0.042, 0.048, 0.054) * (b1 * 0.75 + b2 * 0.60 + b3 * 0.50);
+    } else if (uLightPreset == 5) {
+      // Golden Hour warm sun-dappled horizon bokeh + cobalt zenith
+      col *= (0.82 + 0.28 * bay);
+      col += vec3(0.18, 0.105, 0.048) * (b1 * 0.90 + b2 * 0.65 + b3 * 0.75);
+      col += vec3(0.035, 0.055, 0.095) * skyBand * 0.65;
+    } else {
+      // Baunatal Industrial Loft: soft clerestory skylight glow + warm practical tungsten bokeh orb!
+      col *= (0.78 + 0.30 * bay) * (0.93 + 0.14 * wallTex);
+      col += vec3(0.068, 0.078, 0.092) * skyBand * (0.40 + 0.60 * b1);
+      col += vec3(0.145, 0.088, 0.042) * (b2 * 0.75 + b3 * 0.40);
+    }
+  }
+  col *= uExposure;
   fragColor = vec4(col * uHdrEncode, 0.0);
   fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
   fragSpec = vec4(0.0, 0.0, 0.0, 1.0);
@@ -256,7 +284,7 @@ void main() {
           csOcc = max(csOcc, depthFade * distFade);
         }
       }
-      contactVis = clamp(1.0 - csOcc * 0.56 * smoothstep(0.02, 0.18, ndl) * nData.a * grazeFade, 0.38, 1.0);
+      contactVis = clamp(1.0 - csOcc * 0.66 * smoothstep(0.02, 0.18, ndl) * nData.a * grazeFade, 0.32, 1.0);
     }
   }
 
@@ -389,9 +417,14 @@ vec3 agxToneMap(vec3 col) {
   vec3 v2 = v * v, v4 = v2 * v2;
   v = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
   v = clamp(agxInv * v, 0.0, 1.0);
-  v = pow(v, vec3(1.06));
+  // Stage 4.38 Kodak Portra 400 35mm Film Look: rich shadow toe + cool slate deep shadows + creamy golden-neutral highlights!
+  v = pow(v, vec3(1.085));
   float luma = dot(v, vec3(0.2126, 0.7152, 0.0722));
-  return clamp(mix(vec3(luma), v, 1.12), 0.0, 1.0);
+  float shToe = (1.0 - smoothstep(0.02, 0.30, luma)) * smoothstep(0.0, 0.06, luma);
+  float hiRoll = smoothstep(0.58, 0.96, luma);
+  v *= mix(vec3(1.0), vec3(0.955, 0.985, 1.035), shToe * 0.45);
+  v *= mix(vec3(1.0), vec3(1.018, 1.004, 0.978), hiRoll * 0.40);
+  return clamp(mix(vec3(luma), v, 1.13), 0.0, 1.0);
 }
 vec3 sampleHdrLit(vec2 uv) {
   vec3 hdr = texture(uColorTex, uv).rgb * uHdrDecode;
@@ -474,7 +507,7 @@ void main() {
     if (wR > 0.01) outCol.r = mix(outCol.r, agxToneMap(sampleHdrLit(uvR)).r, wR);
     if (wB > 0.01) outCol.b = mix(outCol.b, agxToneMap(sampleHdrLit(uvB)).b, wB);
   }
-  outCol *= clamp(1.0 - r2Vig * ((uLightPreset == 3 || uLightPreset == 4) ? 0.14 : 0.26), 0.72, 1.0);
+  outCol *= clamp(1.0 - r2Vig * ((uLightPreset == 3) ? 0.14 : ((uLightPreset == 4) ? 0.22 : 0.28)), 0.70, 1.0);
   // Subtle organic full-frame CMOS sensor film grain weighted toward photographic midtones!
   if (uFilmGrain > 0.001) {
     float g = (hash12(gl_FragCoord.xy * 0.87) + hash12(gl_FragCoord.xy * 1.31 + 17.3) - 1.0) * uFilmGrain;
@@ -697,9 +730,9 @@ void main() {
   } else if (vMat > 198.5) {
     // 199 EyeOcclusionShell: MetaHuman soft upper-eyelid & medial/lateral canthal contact shadow (smooth feathered perimeter!)
     float shMask = clamp(vAo, 0.0, 1.0);
-    float shSoft = smoothstep(0.18, 0.94, shMask);
-    float alpha = clamp(shSoft * shSoft * 0.34, 0.0, 0.36);
-    vec3 shadowCol = vec3(0.022, 0.014, 0.012) * uExposure * uHdrEncode;
+    float shSoft = smoothstep(0.16, 0.92, shMask);
+    float alpha = clamp(shSoft * shSoft * 0.44, 0.0, 0.46);
+    vec3 shadowCol = vec3(0.018, 0.011, 0.010) * uExposure * uHdrEncode;
     fragColor = vec4(shadowCol, alpha);
   } else if (vMat > 197.5) {
     // 198 EyeTearMeniscus: wet translucent lacrimal meniscus strip bridging lids & sclera (IOR 1.337)

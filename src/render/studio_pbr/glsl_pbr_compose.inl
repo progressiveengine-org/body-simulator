@@ -6,7 +6,7 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
   vec3 aoTint = mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.42, 0.17, 0.045), isAdiposeMat);
   float aoCurve = (isMuscleMat > 0.5 || isAdiposeMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
   vec3 bakedAoCol = (isSkinMat > 0.5)
-                        ? mix(vec3(0.58, 0.47, 0.43), vec3(1.0), aoCurve)
+                        ? mix(vec3(0.48, 0.37, 0.33), vec3(1.0), aoCurve)
                         : mix(baseCol * aoTint, vec3(1.0), aoCurve);
   baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
 
@@ -21,7 +21,8 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
   } else if (uLightPreset == 3) {
     keyIrr = vec3(2.45, 2.35, 2.20); fillIrr = vec3(0.74, 0.82, 0.94); rimIrr = vec3(1.05, 1.10, 1.18);
   } else if (uLightPreset == 4) {
-    keyIrr = vec3(2.74, 2.72, 2.78); fillIrr = vec3(0.84, 0.92, 1.08); rimIrr = vec3(1.12, 1.18, 1.28);
+    // Stage 4.38 35mm Kodak Portra Overcast Window Daylight: 6:1 directional modeling (warm key + cool sky shadow fill!)
+    keyIrr = vec3(3.12, 3.02, 2.92); fillIrr = vec3(0.50, 0.60, 0.76); rimIrr = vec3(1.16, 1.24, 1.38);
   } else if (uLightPreset == 5) {
     keyIrr = vec3(3.45, 2.40, 1.46); fillIrr = vec3(0.56, 0.72, 1.04); rimIrr = vec3(1.75, 1.24, 0.70);
   } else if (uLightPreset == 6) {

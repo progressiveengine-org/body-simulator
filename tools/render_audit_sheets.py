@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v138"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v139"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -290,20 +290,20 @@ def main() -> int:
          "--out", f"{out}/{tag}_mi06_celiac_marsh3_villous_atrophy.png"],
     ]
 
-    # Sheet 0 — Full 12-Character Baunatal Union Cast Grid (Stage 4.28 Natural North-Window Daylight IBL!)
+    # Sheet 0 — Full 12-Character Baunatal Union Cast Grid (Stage 4.38 Diverse Editorial 35mm Portrait Stances!)
     cast_specs = [
-        ("c01_lukas",  "lukas_weber",         "portrait_relaxed", -12),
-        ("c02_artjom", "artjom_reichert",     "portrait_relaxed",  12),
-        ("c03_kemal",  "kemal_keller",        "portrait_relaxed",  10),
-        ("c04_marek",  "marek_schaefer",      "portrait_relaxed", -12),
-        ("c05_anna",   "anna_hartmann",       "portrait_relaxed",  12),
-        ("c06_timur",  "timur_eckhardt",      "portrait_relaxed",  12),
-        ("c07_hannah", "hannah_moeller",      "contrapposto_l",    10),
-        ("c08_doc",    "heinrich_engelhardt", "portrait_relaxed", -10),
-        ("c09_jonas",  "jonas_schilling",     "portrait_relaxed",  12),
-        ("c10_maxim",  "maxim_walter",        "portrait_relaxed", -14),
-        ("c11_nico",   "nico_becker",         "portrait_relaxed",  14),
-        ("c12_leon",   "leon_dietrich",       "portrait_relaxed", -12),
+        ("c01_lukas",  "lukas_weber",         "portrait_3q_l",    -10),
+        ("c02_artjom", "artjom_reichert",     "portrait_3q_r",     10),
+        ("c03_kemal",  "kemal_keller",        "portrait_relaxed",   8),
+        ("c04_marek",  "marek_schaefer",      "portrait_3q_l",    -10),
+        ("c05_anna",   "anna_hartmann",       "portrait_relaxed",  10),
+        ("c06_timur",  "timur_eckhardt",      "portrait_3q_r",     10),
+        ("c07_hannah", "hannah_moeller",      "contrapposto_l",     8),
+        ("c08_doc",    "heinrich_engelhardt", "portrait_3q_l",     -8),
+        ("c09_jonas",  "jonas_schilling",     "portrait_3q_r",     10),
+        ("c10_maxim",  "maxim_walter",        "portrait_3q_l",    -12),
+        ("c11_nico",   "nico_becker",         "portrait_3q_r",     12),
+        ("c12_leon",   "leon_dietrich",       "portrait_relaxed", -10),
     ]
     for slug, ch, pose, yaw in cast_specs:
         jobs.append(full_base + [
@@ -313,14 +313,14 @@ def main() -> int:
             "--out", f"{out}/{tag}_{slug}.png",
         ])
 
-    # Sheet 16 — Akiem Technik (S2) 6-Character 3x2 Cast Grid (Industrial Loft + Overcast Daylight!)
+    # Sheet 16 — Akiem Technik (S2) 6-Character 3x2 + 2x3 Cast Grid (Industrial Loft + Overcast Daylight!)
     s2_specs = [
-        ("s2_01_katja",  "katja_lindemann", "portrait_relaxed", "loft",     -12),
-        ("s2_02_hannes", "hannes_vogt",     "portrait_relaxed", "loft",      10),
-        ("s2_03_malik",  "malik_oeztuerk",  "portrait_relaxed", "loft",     -12),
-        ("s2_04_olaf",   "olaf_kramer",     "portrait_relaxed", "loft",      14),
-        ("s2_05_sabine", "sabine_sova2",    "portrait_relaxed", "daylight", -10),
-        ("s2_06_jens",   "jens_sova1",      "portrait_relaxed", "daylight",  12),
+        ("s2_01_katja",  "katja_lindemann", "portrait_3q_l",    "loft",     -10),
+        ("s2_02_hannes", "hannes_vogt",     "portrait_relaxed", "loft",       8),
+        ("s2_03_malik",  "malik_oeztuerk",  "portrait_3q_r",    "loft",     -10),
+        ("s2_04_olaf",   "olaf_kramer",     "portrait_3q_r",    "loft",      12),
+        ("s2_05_sabine", "sabine_sova2",    "portrait_3q_l",    "daylight",  -8),
+        ("s2_06_jens",   "jens_sova1",      "portrait_relaxed", "daylight",  10),
     ]
     for slug, ch, pose, lpre, yaw in s2_specs:
         jobs.append(full_base + [
@@ -330,16 +330,16 @@ def main() -> int:
             "--out", f"{out}/{tag}_{slug}.png",
         ])
 
-    # Sheet 17 — Outer Zone, Kassel & Epochs (1910 / 1810) 8-Character 4x2 Cast Grid (completes 26/26 NPC universe!)
+    # Sheet 17 — Outer Zone, Kassel & Epochs (1910 / 1810) 8-Character 4x2 + 2x4 Cast Grid!
     oz_specs = [
-        ("z_01_inga",      "inga_richter",          "portrait_relaxed", "daylight",  -10),
-        ("z_02_viktor",    "viktor_kowalski",       "portrait_relaxed", "daylight",   10),
-        ("z_03_marta",     "marta_vogel",           "portrait_relaxed", "daylight",  -12),
-        ("z_04_damir",     "damir_kovac",           "portrait_relaxed", "loft",       12),
-        ("z_05_meilin",    "meilin_chen",           "portrait_relaxed", "loft",      -10),
-        ("z_06_karlheinz", "karlheinz_brenner",     "portrait_relaxed", "loft",       12),
-        ("z_07_klara",     "klara_bergmann",        "portrait_relaxed", "golden",    -12),
-        ("z_08_friedrich", "friedrich_lichtenberg", "portrait_relaxed", "golden",     12),
+        ("z_01_inga",      "inga_richter",          "portrait_3q_l",    "daylight",  -8),
+        ("z_02_viktor",    "viktor_kowalski",       "portrait_relaxed", "daylight",   8),
+        ("z_03_marta",     "marta_vogel",           "portrait_3q_r",    "daylight", -10),
+        ("z_04_damir",     "damir_kovac",           "portrait_3q_l",    "loft",      10),
+        ("z_05_meilin",    "meilin_chen",           "portrait_relaxed", "loft",      -8),
+        ("z_06_karlheinz", "karlheinz_brenner",     "portrait_3q_r",    "loft",      10),
+        ("z_07_klara",     "klara_bergmann",        "portrait_3q_l",    "golden",   -10),
+        ("z_08_friedrich", "friedrich_lichtenberg", "portrait_3q_r",    "golden",    10),
     ]
     for slug, ch, pose, lpre, yaw in oz_specs:
         jobs.append(full_base + [
@@ -468,7 +468,24 @@ def main() -> int:
            ("C. Cushing's Syndrome + Psoriasis Vulgaris: 3D Moon Facies, Facial Plethora, Buffalo Hump & Hairline Plaques", f"{out}/{tag}_d03_cushing_moonface_hump_psoriasis.png"),
            ("D. Chronic Hypoxia (IPF/COPD): 3D Hippocratic Digital Clubbing, Watch-Glass Nails & Cyanotic Nailbeds", f"{out}/{tag}_d04_ipf_digital_clubbing_cyanosis.png")])
 
-    # Sheet 15 — 6-Panel 3x2 Sub-Millimeter 3D Histological & Cellular Micro-Anatomy Atlas!
+    def save_grid(filename: str, title: str, items: list, cols: int, cell_w: int, cell_h: int,
+                  lbl_font, pad: int = 4) -> None:
+        rows = (len(items) + cols - 1) // cols
+        hdr_h = 56
+        lbl_h = 36
+        row_h = cell_h + lbl_h + pad * 2
+        img = Image.new("RGB", (cols * cell_w, hdr_h + rows * row_h), (14, 18, 26))
+        dr = ImageDraw.Draw(img)
+        dr.text((20, 14), title, fill=(238, 244, 255), font=ft)
+        for idx, (lbl, path) in enumerate(items):
+            r, c = idx // cols, idx % cols
+            x0, y0 = c * cell_w, hdr_h + r * row_h
+            dr.rectangle([x0 + pad, y0, x0 + cell_w - pad, y0 + lbl_h], fill=(22, 29, 42))
+            dr.text((x0 + pad + 10, y0 + 8), lbl, fill=(255, 224, 130), font=lbl_font)
+            img.paste(Image.open(path).resize((cell_w - pad * 2, cell_h), Image.LANCZOS), (x0 + pad, y0 + lbl_h))
+        img.save(os.path.join(out, filename), optimize=True)
+
+    # Sheet 15 — 6-Panel Sub-Millimeter 3D Histological & Cellular Micro-Anatomy Atlas (3x2 landscape + 2x3 portrait)!
     hist_items = [
         ("1. Kidney Nephron (1800 um): Bowman's Cup, Glomerulus, PCT/Henle/DCT & Vasa Recta", f"{out}/{tag}_mi01_renal_nephron_glomerulus.png"),
         ("2. Hepatic Lobule (1200 um): Central Vein, 6 Portal Triads, Hepatocyte Plates & Bile", f"{out}/{tag}_mi02_hepatic_lobule_6triads.png"),
@@ -477,16 +494,12 @@ def main() -> int:
         ("5. Sarcomere & NMJ (2.2 um): Myosin Cross-Bridges, Actin, Z-Discs, T-Tubules & Axon", f"{out}/{tag}_mi05_sarcomere_myosin_actin_nmj.png"),
         ("6. Clinical Pathology: Celiac Marsh 3 Total Villous Atrophy & Crypt Hyperplasia", f"{out}/{tag}_mi06_celiac_marsh3_villous_atrophy.png"),
     ]
-    hgrid = Image.new("RGB", (2400, 1740), (14, 18, 26))
-    hdr = ImageDraw.Draw(hgrid)
-    hdr.text((20, 14), f"Body Simulator {tag} — Stage 4.27 3D Sub-Millimeter Organ Histology & Cellular Micro-Anatomy Specimens", fill=(235, 242, 255), font=ft)
-    for idx, (lbl, path) in enumerate(hist_items):
-        r, c = idx // 3, idx % 3
-        x0, y0 = c * 800, 56 + r * 842
-        hdr.rectangle([x0, y0, x0 + 800, y0 + 38], fill=(22, 29, 42))
-        hdr.text((x0 + 12, y0 + 9), lbl, fill=(255, 224, 130), font=fs)
-        hgrid.paste(Image.open(path).resize((800, 800), Image.LANCZOS), (x0, y0 + 38))
-    hgrid.save(os.path.join(out, f"{tag}_sheet15_histology_micro_specimens.png"), optimize=True)
+    save_grid(f"{tag}_sheet15_histology_micro_specimens.png",
+              f"Body Simulator {tag} — Stage 4.27 3D Sub-Millimeter Organ Histology & Cellular Micro-Anatomy Specimens",
+              hist_items, cols=3, cell_w=800, cell_h=800, lbl_font=fs, pad=0)
+    save_grid(f"{tag}_sheet15_histology_micro_portrait_2x3.png",
+              f"Body Simulator {tag} — 3D Organ Histology Atlas (2:3 Vertical)",
+              hist_items, cols=2, cell_w=800, cell_h=800, lbl_font=fs, pad=4)
 
     cast_labels = [
         ("#01 Lukas Weber (22) - Speaker", f"{out}/{tag}_c01_lukas.png"),
@@ -502,19 +515,20 @@ def main() -> int:
         ("#11 Nico Becker (21) - Spark", f"{out}/{tag}_c11_nico.png"),
         ("#12 Leon Dietrich (23) - Gray", f"{out}/{tag}_c12_leon.png"),
     ]
-    grid = Image.new("RGB", (2560, 2120), (12, 16, 22))
-    gdr = ImageDraw.Draw(grid)
-    gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (STAGE 4.28 OVERCAST DAYLIGHT IBL + EYE 2.0 + CLOTHING 3.0 + WATERTIGHT SKIN)", fill=(238, 244, 255), font=ft)
-    cw, ch = 640, 680
-    for idx, (lbl, path) in enumerate(cast_labels):
-        r, c = idx // 4, idx % 4
-        x0, y0 = c * cw, 64 + r * ch
-        gdr.rectangle([x0 + 4, y0, x0 + cw - 4, y0 + 36], fill=(22, 29, 42))
-        gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
-        grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
-    grid.save(os.path.join(out, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
+    save_grid(f"{tag}_sheet0_baunatal_cast_12_grid.png",
+              f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (OVERCAST DAYLIGHT IBL + EYE 2.0 + CLOTHING 3.5)",
+              cast_labels, cols=4, cell_w=640, cell_h=638, lbl_font=fl, pad=4)
+    save_grid(f"{tag}_sheet0_baunatal_cast_12_portrait_3x4.png",
+              f"BAUNATAL UNION CAST 12 — BODY SIMULATOR {tag} (3x4 VERTICAL)",
+              cast_labels, cols=3, cell_w=640, cell_h=638, lbl_font=fl, pad=4)
+    save_grid(f"{tag}_sheet0a_baunatal_1_6_portrait_2x3.png",
+              f"BAUNATAL UNION #01-#06 — BODY SIMULATOR {tag} (2:3 VERTICAL)",
+              cast_labels[:6], cols=2, cell_w=800, cell_h=800, lbl_font=fl, pad=4)
+    save_grid(f"{tag}_sheet0b_baunatal_7_12_portrait_2x3.png",
+              f"BAUNATAL UNION #07-#12 — BODY SIMULATOR {tag} (2:3 VERTICAL)",
+              cast_labels[6:], cols=2, cell_w=800, cell_h=800, lbl_font=fl, pad=4)
 
-    # Sheet 16 — Akiem Technik (S2) 6-Character 3x2 Cast Grid!
+    # Sheet 16 — Akiem Technik (S2) 6-Character Cast Grid (3x2 landscape + 2x3 vertical)!
     s2_labels = [
         ("01 Katja Lindemann (26F) - Defib Trauma Surgeon",   f"{out}/{tag}_s2_01_katja.png"),
         ("02 Hannes Vogt (44M) - Isolator Electrician",       f"{out}/{tag}_s2_02_hannes.png"),
@@ -523,18 +537,14 @@ def main() -> int:
         ("05 Sabine (23F) - Sova-2 Parapet Lookout",          f"{out}/{tag}_s2_05_sabine.png"),
         ("06 Jens (24M) - Sova-1 Roof & Gate Lookout",        f"{out}/{tag}_s2_06_jens.png"),
     ]
-    s2g = Image.new("RGB", (2400, 1740), (14, 18, 26))
-    s2d = ImageDraw.Draw(s2g)
-    s2d.text((20, 14), f"AKIEM TECHNIK (S2) CAST — BODY SIMULATOR {tag} (PCSS + SSGI + NEW HAIRSTYLES & PROPS, 2K)", fill=(238, 244, 255), font=ft)
-    for idx, (lbl, path) in enumerate(s2_labels):
-        r, c = idx // 3, idx % 3
-        x0, y0 = c * 800, 56 + r * 842
-        s2d.rectangle([x0, y0, x0 + 800, y0 + 38], fill=(22, 29, 42))
-        s2d.text((x0 + 12, y0 + 9), lbl, fill=(255, 224, 130), font=fl)
-        s2g.paste(Image.open(path).resize((800, 800), Image.LANCZOS), (x0, y0 + 38))
-    s2g.save(os.path.join(out, f"{tag}_sheet16_akiem_s2_cast_6_grid.png"), optimize=True)
+    save_grid(f"{tag}_sheet16_akiem_s2_cast_6_grid.png",
+              f"AKIEM TECHNIK (S2) CAST — BODY SIMULATOR {tag} (PCSS + SSGI + HAIRSTYLES & PROPS, 2K)",
+              s2_labels, cols=3, cell_w=800, cell_h=800, lbl_font=fl, pad=0)
+    save_grid(f"{tag}_sheet16_akiem_s2_cast_6_portrait_2x3.png",
+              f"AKIEM TECHNIK (S2) CAST — BODY SIMULATOR {tag} (2:3 VERTICAL)",
+              s2_labels, cols=2, cell_w=800, cell_h=800, lbl_font=fl, pad=4)
 
-    # Sheet 17 — Outer Zone, Kassel & Epochs (1910 / 1810) 8-Character 4x2 Cast Grid!
+    # Sheet 17 — Outer Zone, Kassel & Epochs (1910 / 1810) 8-Character Cast Grid (4x2 landscape + 2x4 vertical)!
     oz_labels = [
         ("01 Inga Richter (41F) - Schild Police",        f"{out}/{tag}_z_01_inga.png"),
         ("02 Viktor Kowalski (50M) - Tossol Cryobank",   f"{out}/{tag}_z_02_viktor.png"),
@@ -545,17 +555,13 @@ def main() -> int:
         ("07 Klara Bergmann (27F) - Watchmaker [1910]",  f"{out}/{tag}_z_07_klara.png"),
         ("08 Friedrich v. Lichtenberg (46M) [1810]",     f"{out}/{tag}_z_08_friedrich.png"),
     ]
-    ozg = Image.new("RGB", (2560, 1420), (14, 18, 26))
-    ozd = ImageDraw.Draw(ozg)
-    ozd.text((20, 14), f"OUTER ZONE, KASSEL & EPOCHS (1910 / 1810) — BODY SIMULATOR {tag} (FULL 26/26 CAST + CLOTHING 3.5 + DEEP HAIR AO, 2K)", fill=(238, 244, 255), font=ft)
-    for idx, (lbl, path) in enumerate(oz_labels):
-        r, c = idx // 4, idx % 4
-        x0, y0 = c * 640, 56 + r * 680
-        ozd.rectangle([x0 + 4, y0, x0 + 636, y0 + 36], fill=(22, 29, 42))
-        ozd.text((x0 + 12, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
-        ozg.paste(Image.open(path).resize((632, 632), Image.LANCZOS), (x0 + 4, y0 + 36))
-    ozg.save(os.path.join(out, f"{tag}_sheet17_outer_zone_cast_8_grid.png"), optimize=True)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 18 audit sheets (sheet0..sheet17) in {out}", flush=True)
+    save_grid(f"{tag}_sheet17_outer_zone_cast_8_grid.png",
+              f"OUTER ZONE, KASSEL & EPOCHS (1910 / 1810) — BODY SIMULATOR {tag} (FULL 26/26 CAST, 2K)",
+              oz_labels, cols=4, cell_w=640, cell_h=632, lbl_font=fl, pad=4)
+    save_grid(f"{tag}_sheet17_outer_zone_cast_8_portrait_2x4.png",
+              f"OUTER ZONE, KASSEL & EPOCHS (1910 / 1810) — BODY SIMULATOR {tag} (2x4 VERTICAL)",
+              oz_labels, cols=2, cell_w=800, cell_h=800, lbl_font=fl, pad=4)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 18 landscape + 6 vertical portrait audit sheets in {out}", flush=True)
     return 0
 
 

@@ -175,15 +175,19 @@ R"GLSL(  } else if (vMat > 46.5) {
     float jaundS = mix(0.000, clamp(uSkinPigment.w, 0.000, 1.00), skinActS);
     if (uHasProcSkinMaps == 1 && (vUv.x + vUv.y) > 0.002) {
       vec4 sclTex = texture(uEyeTex, clamp(vUv, vec2(0.002), vec2(0.998)));
-      // Stage 4.28 Upper-lid warm penumbra + directional eyelash comb micro-shadow + medial/lateral canthal corner AO!
+      // Stage 4.38 Eye Photorealism 3.0: warm moist conjunctival canthus falloff + lower-lid tear meniscus shadow!
       float lidArcS = (vUv.y - 0.5) - 0.040 * (1.0 - clamp(abs(vUv.x - 0.5) * 3.4, 0.0, 1.0));
       float lashPhaseS = (vUv.x - 0.5 - uKeyDir.x * 0.035) * 145.0;
       float lashCombS = 0.5 + 0.5 * sin(lashPhaseS + sin(lashPhaseS * 0.37) * 0.8);
       float lashBandS = smoothstep(0.05, 0.16, lidArcS) * (1.0 - smoothstep(0.26, 0.40, lidArcS));
-      float canthusAo = 1.0 - 0.28 * smoothstep(0.32, 0.50, length(vUv - vec2(0.5)));
-      float sclSh = sclTex.a * (1.0 - 0.20 * smoothstep(0.14, 0.82, nGeo.y)) * (1.0 - lashBandS * lashCombS * 0.18) * canthusAo;
-      baseCol = sclTex.rgb * mix(vec3(0.86, 0.76, 0.75), vec3(1.0), clamp(sclSh, 0.20, 1.0));
-      rough = 0.040; sss = 0.64; coat = 1.00; coatRough = 0.013; f0Scalar = 0.028;
+      float cornerD = length(vUv - vec2(0.5));
+      float canthusMask = smoothstep(0.28, 0.48, cornerD);
+      float loLidShadow = 1.0 - 0.22 * smoothstep(-0.08, -0.34, vUv.y - 0.5);
+      float canthusAo = 1.0 - 0.42 * canthusMask;
+      float sclSh = sclTex.a * (1.0 - 0.22 * smoothstep(0.14, 0.82, nGeo.y)) * (1.0 - lashBandS * lashCombS * 0.20) * canthusAo * loLidShadow;
+      vec3 moistConj = mix(sclTex.rgb, sclTex.rgb * vec3(1.00, 0.78, 0.76), canthusMask * 0.55);
+      baseCol = moistConj * mix(vec3(0.76, 0.64, 0.63), vec3(1.0), clamp(sclSh, 0.16, 1.0));
+      rough = 0.034; sss = 0.68; coat = 1.00; coatRough = 0.009; f0Scalar = 0.028;
       sssTint = mix(vec3(0.96, 0.62, 0.54), vec3(0.94, 0.78, 0.24), jaundS * 0.65);
     } else {
       float m = fbm3(vRestPos * 420.0);
@@ -248,9 +252,9 @@ R"GLSL(  } else if (vMat > 46.5) {
       vec3 hbAtten   = exp(-vec3(0.075, 0.36, 0.46) * hbEff);
       vec3 skinCol   = dermisRef * melAtten * hbAtten;
       // Superficial capillary telangiectatic blush boost on intense inflammatory lesions (SLE butterfly rash!)
-      if (localEryth > 0.14 && lipMask < 0.15) {
-        float rashW = smoothstep(0.14, 0.44, localEryth) * (1.0 - lipMask);
-        skinCol = mix(skinCol, skinCol * vec3(1.06, 0.62, 0.60), rashW * 0.68);
+      if (localEryth > 0.10 && lipMask < 0.15) {
+        float rashW = smoothstep(0.10, 0.38, localEryth) * (1.0 - lipMask);
+        skinCol = mix(skinCol, skinCol * vec3(1.08, 0.50, 0.50), rashW * 0.82);
       }
 
       // Stage 4.37 Skin Realism 3.0 — Anatomical Three-Zone Facial Subdermal Chromophore Theory:
@@ -266,9 +270,15 @@ R"GLSL(  } else if (vMat > 46.5) {
       skinCol *= mix(vec3(1.0), vec3(0.968, 0.988, 0.982), zLower * (0.58 + 0.28 * isMaleS) * fairVis);
       skinCol *= mix(vec3(1.0), vec3(0.86, 0.84, 0.93), zTearT * (0.28 + 0.24 * ageEl) * fairVis);
 
-      // Subtle cool-slate follicular root tint (male 5-o'clock beard & dark hairline) + pore/eyelid crease cavity darkening
+      // Subtle follicular root tint: cool-slate on beard/brow bed, hair-color-matched root depth on scalp hairline/parting!
+      float scalpZone = smoothstep(0.70, 0.79, vUv.y);
+      float hairActS  = step(0.005, uHairColor.x + uHairColor.y + uHairColor.z);
+      vec3 hairRootCol = mix(vec3(0.18, 0.14, 0.11), clamp(uHairColor.rgb, vec3(0.015), vec3(0.85)), hairActS);
+      hairRootCol = mix(hairRootCol, vec3(0.52, 0.51, 0.50), clamp(uHairParams.y, 0.0, 1.0) * hairActS * 0.78);
       vec3 follTint = mix(vec3(0.52, 0.44, 0.42), vec3(0.34, 0.36, 0.42), isMaleS * 0.65);
-      skinCol = mix(skinCol, skinCol * follTint, clamp(follAo * 0.68, 0.0, 0.76));
+      vec3 scalpRootTarget = mix(skinCol * 0.68, hairRootCol * 0.78, 0.64);
+      vec3 follTarget = mix(skinCol * follTint, scalpRootTarget, scalpZone);
+      skinCol = mix(skinCol, follTarget, clamp(follAo * mix(0.68, 0.86, scalpZone), 0.0, 0.88));
 
       // Stage 4.37 Skin Realism 3.0 Natural Matte-Satin Dry Vermilion vs Moist Inner Klein's Line!
       // Eliminates artificial glossy orange "lip-gloss" sheen; outer 75% stays soft dusty rose-mauve matte-satin!
@@ -396,16 +406,23 @@ R"GLSL(  } else if (vMat > 46.5) {
       float arDist = length(vec2((axS - arX) / arR, (vRestPos.y - arY) / arR));
       float areolaMask = (1.0 - smoothstep(0.64, 1.12, arDist)) * smoothstep(0.060, 0.120, vRestPos.z) * smoothstep(0.25, 0.72, nGeo.z);
 
-      float hbEff = clamp(hbLvl * (0.88 + 0.24 * mesoS + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, vRestPos.y)) * (1.0 - 0.22 * gerEl), 0.08, 1.15);
+      // Stage 4.38 Seamless Neck-to-Face Chromophore & 2-8 mm Dermal Mottling Continuity (kills chin-to-neck seam!)
+      float mottleHbB  = fbm3(vRestPos * 64.0 + vec3(2.3, 4.1, 1.7)) - 0.5;
+      float mottleMelB = fbm3(vRestPos * 42.0 + vec3(7.1, 1.9, 5.4)) - 0.5;
+      float neckZone   = smoothstep(1.36, 1.46, vRestPos.y);
+      float fairVisB   = clamp(1.05 - mel * 2.2, 0.22, 1.0);
+      float hbEff = clamp(hbLvl * (0.88 + 0.24 * mesoS + 0.28 * flushS + 0.14 * smoothstep(1.18, 1.48, vRestPos.y)) * (1.0 - 0.22 * gerEl) + mottleHbB * 0.14, 0.08, 1.18);
       // Bimodal 80-95y geriatric cutaneous palette (22-photo clinical CIELAB calibration):
       // Pale hypoperfused parchment-ivory in sheltered zones vs solar-elastotic ochre on sun-exposed décolleté/forearms/shins!
       vec3 paleIvory  = vec3(0.87, 0.80, 0.72);
       vec3 solarOchre = vec3(0.82, 0.69, 0.51);
       vec3 gerRef     = mix(paleIvory, solarOchre, clamp(sunZone * 0.72 + macS * 0.28, 0.0, 1.0));
-      vec3 dermisRef  = mix(vec3(0.88, 0.74, 0.66), gerRef, gerEl * 0.78);
-      vec3 melAtten   = exp(-vec3(3.45, 5.15, 6.95) * regionalMel - vec3(0.55, 1.45, 2.65) * pheo);
-      vec3 hbAtten    = exp(-vec3(0.09, 0.34, 0.42) * hbEff);
+      vec3 dermisRef  = mix(vec3(0.89, 0.75, 0.67), gerRef, gerEl * 0.78);
+      vec3 melAtten   = exp(-vec3(3.45, 5.15, 6.95) * max(0.006, regionalMel + mottleMelB * 0.015) - vec3(0.55, 1.45, 2.65) * pheo);
+      vec3 hbAtten    = exp(-vec3(0.075, 0.36, 0.46) * hbEff);
       vec3 skinCol    = dermisRef * melAtten * hbAtten;
+      // Match Path A lower-face subtle olive-ivory undertone across upper neck so jaw-to-neck transition is invisible!
+      skinCol *= mix(vec3(1.0), vec3(0.968, 0.988, 0.982), neckZone * (0.55 + 0.25 * isMaleS) * fairVisB);
       // Retiform cutis-marmorata-like spatial mottling (std L* ~ 5-9 in geriatric skin)
       if (gerEl > 0.05) {
         float retMot = smoothstep(0.24, 0.78, fbm3(vRestPos * 32.0 + vec3(3.7, 9.1, 4.4)));

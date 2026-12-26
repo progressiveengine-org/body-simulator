@@ -549,9 +549,11 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
   const float phe = clampf(gp.hair_pheomelanin_01, 0.00f, 0.95f);
   const float gray = clamp01(gp.hair_graying_fraction_01);
 
-  const float r_lin = std::clamp(0.76f * std::exp(-3.05f * eum - 0.14f * phe), 0.016f, 0.82f);
-  const float g_lin = std::clamp(0.66f * std::exp(-3.85f * eum - 1.38f * phe), 0.012f, 0.74f);
-  const float b_lin = std::clamp(0.52f * std::exp(-4.85f * eum - 3.20f * phe), 0.008f, 0.62f);
+  // Broadband-neutral eumelanin absorption prevents non-MC1R brunettes & Nordic blondes from shifting reddish,
+  // while steep pheomelanin G/B extinction preserves fiery copper-ginger exclusively on MC1R redheads.
+  const float r_lin = std::clamp(0.78f * std::exp(-3.45f * eum - 0.10f * phe), 0.016f, 0.84f);
+  const float g_lin = std::clamp(0.73f * std::exp(-3.82f * eum - 1.55f * phe), 0.013f, 0.79f);
+  const float b_lin = std::clamp(0.65f * std::exp(-4.28f * eum - 3.45f * phe), 0.010f, 0.72f);
 
   // Coarser EDAR shafts exhibit slightly crisper longitudinal specular; curlier TCHH shafts scatter broader
   const float curl_rough = (gp.hair_curl == HairCurlClass::Type1A) ? 0.22f
@@ -1275,37 +1277,38 @@ HairBuildResult attach_hair_to_skeleton(
           }
         }
 
-        // Layer C (Stage 4.32 Hairline 3.0): 620 ultra-fine 5-point curved wispy frontal/temporal baby hairs
-        // dissolving the forehead-to-scalp perimeter seamlessly with organic lateral S-curve feathering!
+        // Layer C (Stage 4.38 Hairline 3.5): 780 ultra-fine 5-point wispy curved frontal/temporal baby hairs
+        // with natural lateral S-sweep breaking up the straight hairline border seamlessly!
         if (!hairline_samp.empty()) {
-          const size_t n_baby = static_cast<size_t>(std::max(140.0f, 620.0f * dens_sc));
+          const size_t n_baby = static_cast<size_t>(std::max(180.0f, 780.0f * dens_sc));
           for (size_t bi = 0; bi < n_baby; ++bi) {
             const uint32_t bseed = 0xBABEu + static_cast<uint32_t>(bi * 3266489917u);
             const auto smp = hairline_samp.sample(bseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            const V3 r0 = smp.pos - smp.nrm * (0.00024f * h_scale);
+            const float wave_jit = std::sin(smp.pos.x * 115.0f) * 0.0022f * h_scale;
+            const V3 r0 = smp.pos + V3{0.0f, wave_jit, 0.0f} - smp.nrm * (0.00028f * h_scale);
             const float sx = std::tanh((r0.x - cfg.part_x * h_scale) / (0.014f * h_scale));
             const V3 flow_raw = (cfg.gather != GatherKind::None)
-                                    ? norm3(tie_pt - r0)
-                                    : V3{sx * 0.42f - cfg.sweep_side * 0.35f + rand_signed(bseed + 3u) * 0.22f,
-                                         0.20f - 0.16f * cfg.gravity + rand_signed(bseed + 8u) * 0.14f,
-                                         -0.88f - 0.25f * cfg.sweep_back};
+                                    ? norm3(norm3(tie_pt - r0) * 0.72f + V3{sx * 0.52f, -0.18f, -0.35f} * 0.28f)
+                                    : V3{sx * 0.48f - cfg.sweep_side * 0.35f + rand_signed(bseed + 3u) * 0.24f,
+                                         0.16f - 0.18f * cfg.gravity + rand_signed(bseed + 8u) * 0.14f,
+                                         -0.84f - 0.25f * cfg.sweep_back};
             const V3 tang = norm3(flow_raw - smp.nrm * dot3(flow_raw, smp.nrm));
             const V3 lat_b = norm3(cross3(tang, smp.nrm));
-            const float blen = (0.0040f + 0.0095f * rand01(bseed + 4u)) * h_scale;
-            const float scurve = rand_signed(bseed + 6u) * 0.0018f * h_scale;
+            const float blen = (0.0045f + 0.0115f * rand01(bseed + 4u)) * h_scale;
+            const float scurve = rand_signed(bseed + 6u) * 0.0024f * h_scale;
             spine.clear();
             for (int k = 0; k <= 4; ++k) {
               const float u = static_cast<float>(k) / 4.0f;
               V3 q = r0 + tang * (blen * u) + lat_b * (scurve * std::sin(u * 1.45f * kPi)) +
-                     smp.nrm * (0.00042f * std::sin(u * kPi) * h_scale);
-              q = collider.push_outside(q, 0.00026f * h_scale);
+                     smp.nrm * (0.00040f * std::sin(u * kPi) * h_scale);
+              q = collider.push_outside(q, 0.00024f * h_scale);
               spine.push_back(q);
             }
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
-            const float b_rad = (0.000085f + 0.000045f * rand01(bseed + 10u)) * shaft_scale * h_scale;
+            const float b_rad = (0.000078f + 0.000042f * rand01(bseed + 10u)) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, spine, b_rad, 1.05f, b_mat, 4u, 4u, 1.0f,
-                0.22f, 0.62f, rand_signed(bseed + 5u) * 0.08f);
+                0.24f, 0.64f, rand_signed(bseed + 5u) * 0.08f);
             ++res.scalp_strands;
           }
         }
@@ -1697,7 +1700,7 @@ HairBuildResult attach_hair_to_skeleton(
         if (ax < 0.010f * h_scale || ax > 0.052f * h_scale) continue;
         const float t_b = clamp01((ax - 0.011f * h_scale) / (0.037f * h_scale));
         const float arch_y = eye_y_ref + (0.0165f + 0.0045f * std::sin(t_b * kPi * 0.82f) - 0.0022f * t_b * t_b) * h_scale;
-        const float half_h = (is_male ? 0.0052f : 0.0040f) * (1.0f - 0.52f * t_b * t_b) * h_scale;
+        const float half_h = (is_male ? 0.0058f : 0.0046f) * (1.0f - 0.50f * t_b * t_b) * h_scale;
         if (std::fabs(ctr.y - arch_y) <= half_h + 0.0028f * h_scale) {
           brow_samp.add_tri(a, b, c, f_pos, 0.5f + w_avg);
         }
@@ -1705,7 +1708,7 @@ HairBuildResult attach_hair_to_skeleton(
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 2600.0f : 2250.0f)) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 3200.0f : 2850.0f)) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -1727,7 +1730,7 @@ HairBuildResult attach_hair_to_skeleton(
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
         const float ax_01 = clamp01((std::fabs(r0.x) - 0.011f * h_scale) / (0.038f * h_scale));
         const float arch_y = eye_y_ref + (0.0165f + 0.0045f * std::sin(ax_01 * kPi * 0.82f) - 0.0022f * ax_01 * ax_01) * h_scale;
-        const float half_h = (is_male ? 0.0045f : 0.0033f) * (1.0f - 0.56f * ax_01 * ax_01) * h_scale;
+        const float half_h = (is_male ? 0.0054f : 0.0042f) * (1.0f - 0.52f * ax_01 * ax_01) * h_scale;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth organic rejection feathering along brow arch perimeter, medial glabella head,
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
@@ -1765,8 +1768,8 @@ HairBuildResult attach_hair_to_skeleton(
         const V3 raw_dir{x_ang, y_ang + rand_signed(seed + 3u) * 0.10f, -0.22f * ax_01};
         const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * 0.035f);
 
-        const float b_len = (is_male ? 0.0082f : 0.0066f) * (0.76f + 0.44f * rand01(seed + 4u)) *
-                            (1.0f - 0.32f * ax_01) * (1.0f - 0.24f * ger_thin) * h_scale;
+        const float b_len = (is_male ? 0.0088f : 0.0074f) * (0.76f + 0.44f * rand01(seed + 4u)) *
+                            (1.0f - 0.30f * ax_01) * (1.0f - 0.24f * ger_thin) * h_scale;
         spine.clear();
         for (int k = 0; k <= 3; ++k) {
           const float u = static_cast<float>(k) / 3.0f;
@@ -1774,7 +1777,7 @@ HairBuildResult attach_hair_to_skeleton(
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        const float r_brow = (is_male ? 0.000112f : 0.000094f) * shaft_scale * h_scale;
+        const float r_brow = (is_male ? 0.000126f : 0.000106f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.05f, b_mat, 4u, 4u, 1.0f,
             0.18f, 0.44f, rand_signed(seed + 5u) * 0.07f);

@@ -235,55 +235,55 @@ void emit_tailored_collar(
   }
 
   if (gs.collar_style == CollarStyle::TurnedDownShirtCollar) {
-    // Genuine two-piece folded collar (inner neckband stand + curved top fold + outer pointed Revers flap!)
-    // Used for Lukas wool coat, Artjom jacket, Marek flannel, Anna blouse, Doc shirt & overcoat, Maxim & Nico jackets!
+    // Stage 4.38 Tailored Two-Piece Folded Collar: flush neckband stand + crisp pressed fold + clavicle-hugging leaf
+    // with authentic dark under-collar cavity AO (`ao_inner = 0.42`, eliminating floating clay-flap collars!).
     constexpr int kU = 38;
     constexpr int kV = 10;
-    const float y_col_base = na.y_base + 0.012f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.78f * h_scale;
-    const float flap_drop = gs.collar_height_m * 1.05f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.94f * h_scale;
-    const float a_min = (gs.open_front ? 0.15f : 0.07f) * kPi;
-    const float a_max = (2.0f - (gs.open_front ? 0.15f : 0.07f)) * kPi;
+    const float y_col_base = na.y_base - 0.002f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.66f * h_scale;
+    const float flap_drop = gs.collar_height_m * 1.18f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.48f * h_scale;
+    const float a_min = (gs.open_front ? 0.14f : 0.06f) * kPi;
+    const float a_max = (2.0f - (gs.open_front ? 0.14f : 0.06f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
     std::vector<V3> nrms(pts.size());
     for (int r = 0; r <= kV; ++r) {
-      const float fv = static_cast<float>(r) / static_cast<float>(kV);  // 0..0.42 inner stand, 0.42..0.60 fold, 0.60..1.0 outer flap!
+      const float fv = static_cast<float>(r) / static_cast<float>(kV);
       for (int c = 0; c <= kU; ++c) {
         const float fu = static_cast<float>(c) / static_cast<float>(kU);
         const float ang = a_min + fu * (a_max - a_min);
         const float sa = std::sin(ang), ca = std::cos(ang);
-        // Pointed anterior collar tips extend cleanly forward & flare visibly over clavicles/coat neckline!
+        // Pointed anterior collar tips hug clavicles cleanly instead of jutting outward like stiff wings!
         const float front_tip = smoothstep01(0.32f, 0.94f, ca);
-        const float tip_len = 1.0f + 0.38f * front_tip;
-        const float y_dip = -0.015f * h_scale * std::max(0.0f, ca);
+        const float tip_len = 1.0f + 0.28f * front_tip;
+        const float y_dip = -0.016f * h_scale * std::max(0.0f, ca);
 
         float rad_add = 0.0f;
         float dy = 0.0f;
         float ny = 0.0f;
         if (fv <= 0.42f) {
           const float t = fv / 0.42f;
-          rad_add = 0.0025f * h_scale * t;
+          rad_add = 0.0018f * h_scale * t;
           dy = t * stand_h;
           ny = 0.05f;
-        } else if (fv <= 0.60f) {
-          const float t = (fv - 0.42f) / 0.18f;
+        } else if (fv <= 0.58f) {
+          const float t = (fv - 0.42f) / 0.16f;
           const float arc = t * kPi;
-          rad_add = (0.0025f + 0.0115f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
-          dy = stand_h + 0.0055f * h_scale * std::sin(arc);
+          rad_add = (0.0018f + 0.0058f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
+          dy = stand_h + 0.0032f * h_scale * std::sin(arc);
           ny = std::sin(arc) * 0.85f;
         } else {
-          const float t = (fv - 0.60f) / 0.40f;
-          rad_add = 0.014f * h_scale + t * (flap_flare + 0.006f * h_scale * front_tip) * tip_len;
+          const float t = (fv - 0.58f) / 0.42f;
+          rad_add = 0.0076f * h_scale + t * (flap_flare + 0.0035f * h_scale * front_tip) * tip_len;
           dy = stand_h - t * flap_drop * tip_len;
-          ny = 0.48f - 0.20f * t;
+          ny = 0.34f - 0.16f * t;
         }
         const size_t k = static_cast<size_t>(r * (kU + 1) + c);
         pts[k] = {na.cx + sa * (rx0 + rad_add), y_col_base + y_dip + dy, na.cz + ca * (rz0 + rad_add)};
         nrms[k] = norm3({sa, ny, ca});
       }
     }
-    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0046f * h_scale, cmat, 3u, 0.86f, 0.92f, false);
+    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0028f * h_scale, cmat, 3u, 0.90f, 0.42f, false);
     return;
   }
 
@@ -988,11 +988,11 @@ void append_draped_garment(
           const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
           const float lx = sx * (gap_h + 0.008f) * h_scale;
           const float z_live = sample_garment_front_z(dst, lx, yh * h_scale, h_scale, 0.130f * h_scale);
-          lapel.push_back({lx, yh * h_scale, z_live + 0.0030f * h_scale});
-          // Wider notched upper lapel near chest/collar (`u > 0.65`) tapering to crisp straight placket below!
-          const float notch_w = 1.0f + 0.55f * smoothstep01(0.62f, 0.96f, u);
-          lrx.push_back(0.0044f * h_scale);
-          lry.push_back(0.0145f * notch_w * h_scale);
+          lapel.push_back({lx, yh * h_scale, z_live + 0.0018f * h_scale});
+          // Crisp flat-pressed tailored notched lapel near chest/collar (`u > 0.65`) tapering to neat straight placket!
+          const float notch_w = 1.0f + 0.62f * smoothstep01(0.62f, 0.96f, u);
+          lrx.push_back(0.0026f * h_scale);
+          lry.push_back(0.0155f * notch_w * h_scale);
         }
         emit_tube_var(dst, lapel, lrx, lry, 8, false, gs.primary_mat, 2u, 0.86f, true);
       }
@@ -1035,7 +1035,8 @@ void append_draped_garment(
   emit_tailored_collar(dst, na, gs, h_scale);
 }
 
-/// Emits a contoured 3D patch pocket + stitched top flap + optional button flush onto the live garment!
+/// Stage 4.38 Clothing 4.0 Contoured Surface-Hugging 3D Patch Pocket + Recessed Dark Pocket-Slit Shadow +
+/// Sculpted Beveled Top Flap & Optional Snap Button (curves 100% flush with live torso curvature — ZERO floating tiles!).
 void emit_patch_pocket(
     ProceduralBoneMesh& dst,
     const ProceduralBoneMesh& ref_garment,
@@ -1048,21 +1049,69 @@ void emit_patch_pocket(
     uint8_t btn_mat) {
   const float cx = x_h * h_scale;
   const float cy = y_h * h_scale;
-  const float zf = sample_garment_front_z(ref_garment, cx, cy, h_scale, 0.135f * h_scale);
-  // Subtle lateral curvature tangent matching chest slope
-  const float yaw = -x_h * 1.45f;
-  const V3 ux{std::cos(yaw), 0.0f, std::sin(yaw)};
-  const V3 uy{0.0f, 1.0f, 0.0f};
-  const V3 uz{-std::sin(yaw), 0.0f, std::cos(yaw)};
-  emit_box(dst, {cx, cy, zf + 0.0045f * h_scale}, ux, uy, uz,
-           {hw_h * h_scale, hh_h * h_scale, 0.0048f * h_scale}, mat, 2u, 0.84f);
-  // Folded top pocket flap
-  emit_box(dst, {cx, cy + hh_h * 0.72f * h_scale, zf + 0.0072f * h_scale}, ux, uy, uz,
-           {(hw_h + 0.002f) * h_scale, hh_h * 0.30f * h_scale, 0.0032f * h_scale}, mat, 2u, 0.88f);
+  const float hw = hw_h * h_scale;
+  const float hh = hh_h * h_scale;
+  const float z_ctr = sample_garment_front_z(ref_garment, cx, cy, h_scale, 0.135f * h_scale);
+  constexpr int kU = 6;
+  constexpr int kV = 6;
+  std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
+  std::vector<V3> nrms(pts.size());
+  for (int r = 0; r <= kV; ++r) {
+    const float fv = static_cast<float>(r) / static_cast<float>(kV);
+    const float py = cy + (-1.0f + 2.0f * fv) * hh;
+    for (int c = 0; c <= kU; ++c) {
+      const float fu = static_cast<float>(c) / static_cast<float>(kU);
+      const float px = cx + (-1.0f + 2.0f * fu) * hw;
+      const float zs = sample_garment_front_z(ref_garment, px, py, h_scale, z_ctr);
+      // Softly pillowed center tapering cleanly to stitched pocket perimeter (zero rigid protruding brick corners!)
+      const float edge_b = std::sin(fu * kPi) * std::sin(fv * kPi);
+      const float loft = (0.0014f + 0.0026f * std::sqrt(std::max(0.0f, edge_b))) * h_scale;
+      const size_t k = static_cast<size_t>(r * (kU + 1) + c);
+      pts[k] = {px, py, zs + loft};
+      nrms[k] = norm3({(px - cx) * 2.2f, (py - cy) * 1.4f, 1.0f});
+    }
+  }
+  emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0024f * h_scale, mat, 2u, 0.86f, 0.44f, false);
+
+  // Dark recessed pocket opening crease right beneath the top flap
+  std::vector<V3> slit;
+  for (int c = 0; c <= kU; ++c) {
+    const float fu = static_cast<float>(c) / static_cast<float>(kU);
+    const float px = cx + (-0.94f + 1.88f * fu) * hw;
+    const float py = cy + hh * 0.62f;
+    const float zs = sample_garment_front_z(ref_garment, px, py, h_scale, z_ctr);
+    slit.push_back({px, py, zs + 0.0032f * h_scale});
+  }
+  emit_tube(dst, slit, 0.0016f * h_scale, 0.0020f * h_scale, 6, false, mat, 2u, 0.36f, true);
+
+  // Contoured beveled top pocket flap hugging live chest curvature with dark underside shadow (`ao_inner = 0.38`)!
+  constexpr int kFV = 3;
+  std::vector<V3> fpts(static_cast<size_t>((kU + 1) * (kFV + 1)));
+  std::vector<V3> fnrms(fpts.size());
+  for (int r = 0; r <= kFV; ++r) {
+    const float fv = static_cast<float>(r) / static_cast<float>(kFV);
+    for (int c = 0; c <= kU; ++c) {
+      const float fu = static_cast<float>(c) / static_cast<float>(kU);
+      const float u_mid = 1.0f - std::fabs(fu - 0.5f) * 2.0f;  // Classic mitered chevron flap peak at bottom center!
+      const float px = cx + (-1.04f + 2.08f * fu) * hw;
+      const float y_bot = cy + hh * (0.50f - 0.14f * u_mid);
+      const float y_top = cy + hh * 1.02f;
+      const float py = y_bot + (y_top - y_bot) * fv;
+      const float zs = sample_garment_front_z(ref_garment, px, py, h_scale, z_ctr);
+      const float loft = (0.0046f + 0.0014f * (1.0f - fv)) * h_scale;
+      const size_t k = static_cast<size_t>(r * (kU + 1) + c);
+      fpts[k] = {px, py, zs + loft};
+      fnrms[k] = norm3({(px - cx) * 1.8f, 0.15f, 1.0f});
+    }
+  }
+  emit_thick_cloth_sheet(dst, fpts, fnrms, kU, kFV, 0.0022f * h_scale, mat, 2u, 0.90f, 0.38f, false);
+
   if (btn_mat != 0u) {
-    const V3 bp{cx, cy + hh_h * 0.62f * h_scale, zf + 0.0095f * h_scale};
-    emit_cylinder(dst, bp, bp + uz * (0.0035f * h_scale), 0.0046f * h_scale, 0.0044f * h_scale,
-                  10, true, btn_mat, 2u, 0.92f);
+    const float by = cy + hh * 0.60f;
+    const float bz = sample_garment_front_z(ref_garment, cx, by, h_scale, z_ctr);
+    const V3 bp{cx, by, bz + 0.0068f * h_scale};
+    emit_cylinder(dst, bp, bp + V3{0.0f, 0.0f, 0.0028f * h_scale}, 0.0044f * h_scale, 0.0042f * h_scale,
+                  10, true, btn_mat, 2u, 0.90f);
   }
 }
 
