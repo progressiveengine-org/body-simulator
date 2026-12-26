@@ -217,7 +217,8 @@ void grow_capillary_tree(
 struct LipField {
   float vermilion_01 = 0.0f;  // 1 inside vermilion cushion, 0 outside (smooth 1.2 mm border!)
   float white_roll_01 = 0.0f; // 1 along crisp raised 0.8 mm outer pale vermilion border ridge
-  float wet_line_01 = 0.0f;   // 1 along moist inner stomion line
+  float wet_line_01 = 0.0f;   // 1 along moist inner stomion line & lower-lip wet tubercle
+  float stomion_ao = 0.0f;    // Crisp shaded oral parting line between upper & lower lip!
   float fissure_h = 0.0f;     // Radial vertical lip micro-creases [-1..+1]
   float commissure_ao = 0.0f; // Corner mouth-pocket AO
 };
@@ -230,8 +231,8 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
 
   // Exact BFAC0001 vermilion envelope: mouth_ctr=(0.5000, 0.3659), corners at adu=0.0465
   const float x_n = clamp01(adu / 0.0465f);
-  // Subtle organic smile-arch stomion line (curves gently up toward corners)
-  const float v_stom = 0.3655f + 0.0022f * x_n * x_n;
+  // Subtle organic smile-arch stomion line (curves gently up toward corners, tiny central tubercle dip)
+  const float v_stom = 0.3655f + 0.0022f * x_n * x_n - 0.0011f * std::exp(-std::pow(adu / 0.008f, 2.0f));
   // Classic Cupid's bow M-curve on upper lip crest: slight central dip at du=0, twin philtral peaks at adu=0.0115!
   const float bow_peaks = 0.0052f * std::exp(-std::pow((adu - 0.0115f) / 0.0085f, 2.0f)) -
                           0.0036f * std::exp(-std::pow(adu / 0.0070f, 2.0f));
@@ -251,8 +252,13 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   // Crisp raised pale "white roll" tracing strictly around the outer lip margin!
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0026f, 2.0f)) * smoothstep01(0.047f, 0.012f, adu);
 
-  // Moist wet-line peaking near stomion parting line
-  lf.wet_line_01 = lf.vermilion_01 * std::exp(-std::pow((v - v_stom) / 0.0075f, 2.0f));
+  // Crisp shaded oral stomion crease parting upper and lower vermilion cushions!
+  lf.stomion_ao = std::exp(-std::pow((v - v_stom) / 0.0026f, 2.0f)) * smoothstep01(0.048f, 0.036f, adu);
+
+  // Moist wet-line peaking near stomion parting line & plump lower-lip anterior highlight cushion
+  const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0115f)) / 0.0095f, 2.0f)) *
+                           std::exp(-std::pow(adu / 0.024f, 2.0f));
+  lf.wet_line_01 = clamp01(lf.vermilion_01 * (std::exp(-std::pow((v - v_stom) / 0.0075f, 2.0f)) * 0.85f + lo_cushion * 0.65f));
 
   // Deep oral commissure shadow pockets at mouth corners (`adu ~ 0.045`)
   lf.commissure_ao = std::exp(-std::pow((adu - 0.0455f) / 0.0055f, 2.0f)) *
@@ -268,7 +274,7 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
     const float g1 = 1.0f - std::pow(std::fabs(std::sin(ph1)), 0.48f);
     const float g2 = 1.0f - std::pow(std::fabs(std::sin(ph2)), 0.55f);
     const float pillow = std::sin(clamp01((sd + 0.001f) / 0.022f) * kPi * 0.5f);
-    lf.fissure_h = -(g1 * 0.68f + g2 * 0.32f) * lf.vermilion_01 * (0.45f + 0.55f * pillow);
+    lf.fissure_h = -(g1 * 0.68f + g2 * 0.32f) * lf.vermilion_01 * (0.45f + 0.55f * pillow) - lf.stomion_ao * 0.85f;
   }
   return lf;
 }
@@ -482,12 +488,19 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       occ *= (1.0f - lid_crease * 0.48f);
       foll_ao[idx] += lid_crease * 0.32f;
 
-      // Delicate upper & lower palpebral lash-root follicular shadow band right along eye opening
+      // Delicate upper palpebral lash-root tightline + warm rosy wet lower-eyelid conjunctival waterline!
       const float up_rim_v = 0.586f + 0.0055f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
       const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0038f, 2.0f)) *
                                  smoothstep01(0.026f, 0.036f, adu) * (1.0f - smoothstep01(0.084f, 0.095f, adu));
       const float lash_dots = 0.65f + 0.35f * (0.5f + 0.5f * std::sin(u * 1950.0f));
-      foll_ao[idx] += up_lash_band * lash_dots * 0.62f;
+      foll_ao[idx] += up_lash_band * lash_dots * 0.68f;
+
+      const float lo_rim_v = 0.548f - 0.0038f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
+      const float lo_waterline = std::exp(-std::pow((v - lo_rim_v) / 0.0032f, 2.0f)) *
+                                 smoothstep01(0.028f, 0.038f, adu) * (1.0f - smoothstep01(0.082f, 0.094f, adu));
+      const float lo_lash_soft = std::exp(-std::pow((v - (lo_rim_v - 0.0042f)) / 0.0030f, 2.0f)) *
+                                 smoothstep01(0.030f, 0.042f, adu) * (1.0f - smoothstep01(0.082f, 0.094f, adu));
+      foll_ao[idx] += lo_lash_soft * lash_dots * 0.30f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Organic Warped Creases!) ---
       const float wr_w = clamp01(age_01 * 0.92f + p.elastosis_01 * 0.35f);
@@ -532,9 +545,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float n_med = fbm2(u * 34.0f, v * 34.0f, p.seed + 607u, 3);
       const float n_fin = vnoise2(u * 120.0f, v * 120.0f, p.seed + 709u);
 
-      // Base epidermal melanin variation (sun-exposed forehead/nose/upper cheeks subtly warmer/darker)
-      float mel = 0.50f + (n_mac - 0.5f) * 0.14f + (n_med - 0.5f) * 0.08f +
-                  (forehead_m * 0.045f + nose_bridge_m * 0.055f + malar_m * 0.030f) -
+      // Base epidermal melanin variation (rich organic multi-frequency mottle + sun-exposed T-zone warmth!)
+      float mel = 0.50f + (n_mac - 0.5f) * 0.17f + (n_med - 0.5f) * 0.11f + (n_fin - 0.5f) * 0.045f +
+                  (forehead_m * 0.048f + nose_bridge_m * 0.058f + malar_m * 0.034f) -
                   lip.white_roll_01 * (0.045f + 0.055f * mel_shield);
 
       // Organic multi-scale irregular MC1R/IRF4 ephelides freckles (concentrated on nose bridge & upper malar!)
@@ -573,11 +586,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         }
       }
 
-      // Dermal hemoglobin perfusion: mottled papillary blush + alar capillary trees + warm lips + tear trough!
+      // Dermal hemoglobin perfusion: mottled papillary blush + alar capillaries + warm lips + rosy lower waterline!
       const float vasc_vis = 0.30f + 0.70f * mel_shield;
-      float hb = 0.44f + (n_mac - 0.5f) * 0.16f + (n_med - 0.5f) * 0.14f +
-                 (malar_m * 0.20f * pheo_boost + nose_tip_m * 0.16f + alar_crease_m * 0.18f + ear_m * 0.22f +
-                  chin_m * 0.08f + cap_tree[idx] * 0.44f) * vasc_vis + lip.vermilion_01 * 0.36f;
+      float hb = 0.44f + (n_mac - 0.5f) * 0.19f + (n_med - 0.5f) * 0.17f + (n_fin - 0.5f) * 0.06f +
+                 (malar_m * 0.22f * pheo_boost + nose_tip_m * 0.18f + alar_crease_m * 0.20f + ear_m * 0.24f +
+                  chin_m * 0.09f + cap_tree[idx] * 0.46f) * vasc_vis + lip.vermilion_01 * 0.38f + lo_waterline * 0.44f;
 
       // Infraorbital thin-dermis venous tear trough (`v ~ 0.538`, below lower lid)
       const float tear_tr = std::exp(-std::pow((adu - 0.054f) / 0.026f, 2.0f)) *
@@ -614,7 +627,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // --- 10. Signature Healed Character Scars (Maxim Left Eyebrow Scar & Nico Right Cheek Burn) ---
       float sebum = clamp01(p.sebum_01 * (0.42f + 0.65f * nose_tip_m + 0.55f * nose_bridge_m +
                                           0.48f * forehead_m + 0.32f * chin_m + 0.25f * medial_cheek_m) +
-                            lip.wet_line_01 * 0.72f + lip.white_roll_01 * 0.22f);
+                            lip.wet_line_01 * 0.76f + lip.white_roll_01 * 0.22f + lo_waterline * 0.85f);
       if (p.eyebrow_scar_01 > 0.05f) {
         // Diagonal scar slicing across anatomical Left eyebrow (`u ~ 0.552, v ~ 0.658`)
         const float su = (u - 0.552f) * 0.78f + (v - 0.658f) * 0.62f;
@@ -646,9 +659,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       height_f[idx] = h;
       mel_mod[idx] = clamp01(mel);
       hb_mod[idx] = clamp01(hb);
-      foll_ao[idx] = clamp01(foll_ao[idx] + lip.commissure_ao * 0.48f);
+      foll_ao[idx] = clamp01(foll_ao[idx] + lip.commissure_ao * 0.54f + lip.stomion_ao * 0.58f);
       lip_m[idx] = lip.vermilion_01;
-      spec_occ[idx] = clamp01(occ);
+      spec_occ[idx] = clamp01(occ * (1.0f - lip.stomion_ao * 0.78f));
       sebum_m[idx] = clamp01(sebum);
     }
   }

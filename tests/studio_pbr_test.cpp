@@ -60,12 +60,14 @@ int main() {
   BS_REQUIRE(mid[0] > blk[0] && hi[0] > mid[0]);
   BS_REQUIRE(hi[0] <= 1.0f && hi[0] > 0.78f);
 
-  // 4. Validate shared GLES 3.2 shader bundle completeness (including 2-pass Beer-Lambert X-Ray shaders!)
+  // 4. Validate shared GLES 3.2 shader bundle completeness (including Jimenez SSSSS & 2-pass Beer-Lambert X-Ray!)
   const auto sh = studio_gles3_shaders();
-  BS_REQUIRE(sh.shadow_vs && sh.shadow_fs && sh.bone_vs && sh.bone_fs && sh.post_fs);
+  BS_REQUIRE(sh.shadow_vs && sh.shadow_fs && sh.bone_vs && sh.bone_fs && sh.post_fs && sh.sssss_fs);
   BS_REQUIRE(sh.xray_acc_vs && sh.xray_acc_fs && sh.xray_post_fs);
   BS_REQUIRE(std::strstr(sh.bone_fs, "cranialSutureGroove") != nullptr);
   BS_REQUIRE(std::strstr(sh.bone_fs, "Articular Cartilage") != nullptr);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "octaDir") != nullptr);
+  BS_REQUIRE(std::strstr(sh.sssss_fs, "uRecombine") != nullptr);
   BS_REQUIRE(std::strstr(sh.xray_post_fs, "exp(-tau)") != nullptr);
 
   // 5. Validate 32 adult tooth roots, flat costal cartilage arch & synovial ArticularCartilage on CT SSM

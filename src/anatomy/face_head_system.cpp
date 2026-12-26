@@ -669,6 +669,22 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
   }
 
+  // Deterministic subtle organic craniofacial micro-asymmetry (+/- 0.6-1.1 mm) per character preset
+  // so faces look genuinely alive rather than mirror-symmetric CGI dolls (preserves exact morph=1 topology!).
+  uint32_t asym_h = 2166136261u;
+  for (char c : genotype.preset_id) {
+    asym_h ^= static_cast<uint8_t>(c);
+    asym_h *= 16777619u;
+  }
+  auto asym_s = [&](uint32_t shift) -> float {
+    const uint32_t v = ((asym_h ^ (shift * 2654435761u)) >> 8u) & 0xFFu;
+    return (static_cast<float>(v) / 127.5f) - 1.0f;
+  };
+  const float asym_brow_y  = asym_s(1u) * 0.00085f * h_scale;
+  const float asym_mouth_y = asym_s(2u) * 0.00075f * h_scale;
+  const float asym_nose_x  = asym_s(3u) * 0.00065f * h_scale;
+  const float asym_jaw_x   = asym_s(4u) * 0.00080f * h_scale;
+
   // Apply 20 orthogonal FacialIdentityParams + 14 FACS Action Units smoothly above the slanted neck collar!
   const float eye_y = 0.5f * (eye_l.y + eye_r.y);
   const float eye_x = 0.5f * (std::fabs(eye_l.x) + std::fabs(eye_r.x));
@@ -780,6 +796,20 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     // Bilateral auricular projection
     if (w_ear > 0.02f) {
       p.x += sx * 0.0055f * clampf(id.ear_projection, -1.0f, 1.0f) * w_ear * h_scale;
+    }
+
+    // Subtle organic unilateral micro-asymmetry (eliminates synthetic mirror-twin uncanny valley!)
+    if (w_brow > 0.02f) {
+      p.y += sx * asym_brow_y * w_brow;
+    }
+    if (w_corner > 0.02f || w_lips > 0.02f) {
+      p.y += sx * asym_mouth_y * clamp01(w_corner * 0.85f + w_lips * 0.25f);
+    }
+    if (nose_br > 0.02f || nose_al > 0.02f) {
+      p.x += asym_nose_x * clamp01(nose_br * 0.65f + nose_al * 0.85f);
+    }
+    if (w_jaw > 0.05f) {
+      p.x += asym_jaw_x * w_jaw * smoothstep01(0.015f * h_scale, 0.055f * h_scale, ax);
     }
 
     // --- PART 2: 14 PHYSICAL FACS ACTION UNITS ---
@@ -900,8 +930,9 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
   }
 
-  // Guarantee De Greef (2006) >= 5.0 mm soft-tissue clearance over live `Jaw`, `Teeth` (closed mouth), and
-  // nasal/periorbital `Head` bone so mandible, lower incisors & nasal bone NEVER poke through mature or morphed skin!
+  // Guarantee De Greef (2006) soft-tissue clearance over live `Jaw`, `Teeth`, and nasal/periorbital `Head` bone
+  // using single-nearest-point outward resolution + AU26-coupled mandibular rotation so mandible/incisors/nasal
+  // bone NEVER poke through mature or morphed skin AND AU26 jaw drop preserves 100% vertical chin descent!
   {
     std::vector<V3> jaw_pts, teeth_pts, nasal_pts;
     for (const auto& part : skel.parts) {
@@ -910,11 +941,16 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       if (part.name == "Jaw") {
         jaw_pts.reserve(pnv);
         for (size_t j = 0; j < pnv; ++j) {
-          jaw_pts.push_back({part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]});
+          V3 q{part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]};
+          if (jaw_rot_rad > 1e-4f) q = rotate_around_x(q, tmj_pivot, jaw_rot_rad);
+          jaw_pts.push_back(q);
         }
       } else if (part.name == "Teeth" || part.name.rfind("Tooth", 0) == 0) {
         for (size_t j = 0; j < pnv; ++j) {
-          teeth_pts.push_back({part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]});
+          V3 q{part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]};
+          // Rotate mandibular lower dentition synchronously with AU26 jaw drop!
+          if (jaw_rot_rad > 1e-4f && q.y < mouth_ctr.y) q = rotate_around_x(q, tmj_pivot, jaw_rot_rad);
+          teeth_pts.push_back(q);
         }
       } else if (part.name == "Head") {
         for (size_t j = 0; j < pnv; ++j) {
@@ -929,47 +965,64 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     for (size_t i = 0; i < nv; ++i) {
       if (is_collar_v[i]) continue;
       V3& p = pts[i];
-      // 1) Chin & mandibular body clearance (both inferior -Y and anterior +Z!)
+      // 1) Single-nearest-point chin & mandibular body clearance (strictly anterior/lateral, never drags neutral chin down!)
       if (!jaw_pts.empty() && p.y < mouth_ctr.y + 0.004f * h_scale && p.z > head_c.z - 0.010f * h_scale) {
-        const float clr_j = 0.0060f * h_scale;
-        const float clr_j2 = clr_j * clr_j;
+        const float clr_j = 0.0046f * h_scale;
+        float best_d2 = clr_j * clr_j;
+        V3 best_q{};
+        bool hit = false;
         for (size_t j = 0; j < jaw_pts.size(); j += 2u) {
           const V3 diff = p - jaw_pts[j];
           const float d2 = dot3(diff, diff);
-          if (d2 < clr_j2) {
-            const V3 out_d = norm3({p.x - head_c.x, std::min(-0.25f, p.y - mouth_ctr.y), std::max(0.15f, p.z - head_c.z)});
-            p = p + out_d * (clr_j - std::sqrt(d2));
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            best_q = jaw_pts[j];
+            hit = true;
           }
         }
+        if (hit) {
+          const V3 d_vec = p - best_q;
+          const V3 out_d = norm3({d_vec.x * 0.85f, std::min(0.0f, d_vec.y) * 0.20f, std::max(0.003f * h_scale, d_vec.z)});
+          p = p + out_d * (clr_j - std::sqrt(best_d2));
+        }
       }
-      // 2) Lower-lip / labiomental teeth clearance (keeps lower incisors strictly behind closed/smiling lower lip!)
+      // 2) Single-nearest-point lower-lip / labiomental teeth clearance (keeps incisors cleanly behind closed lips!)
       if (!teeth_pts.empty() && std::fabs(p.x) < 0.042f * h_scale && p.z > head_c.z + 0.030f * h_scale &&
-          p.y > chin_pt.y - 0.008f * h_scale && p.y < mouth_ctr.y + 0.014f * h_scale) {
-        // Leave the central parting gap free when mouth is intentionally open
-        const bool in_part_gap = mouth_open && std::fabs(p.y - mouth_ctr.y) < 0.006f * h_scale && std::fabs(p.x) < 0.025f * h_scale;
+          p.y > chin_pt.y - 0.012f * h_scale && p.y < mouth_ctr.y + 0.014f * h_scale) {
+        const bool in_part_gap = mouth_open && std::fabs(p.y - mouth_ctr.y) < 0.009f * h_scale && std::fabs(p.x) < 0.026f * h_scale;
         if (!in_part_gap) {
-          const float clr_t = 0.0052f * h_scale;
-          const float clr_t2 = clr_t * clr_t;
+          const float clr_t = 0.0048f * h_scale;
+          float best_d2 = clr_t * clr_t;
+          bool hit = false;
           for (size_t j = 0; j < teeth_pts.size(); j += 2u) {
             const V3 diff = p - teeth_pts[j];
             const float d2 = dot3(diff, diff);
-            if (d2 < clr_t2) {
-              p.z += (clr_t - std::sqrt(d2)) * 1.05f;
+            if (d2 < best_d2) {
+              best_d2 = d2;
+              hit = true;
             }
+          }
+          if (hit) {
+            p.z += (clr_t - std::sqrt(best_d2)) * 1.04f;
           }
         }
       }
-      // 3) Nasal bridge / medial canthus cranial clearance (prevents nasal bone poke-through on flat-bridge presets!)
+      // 3) Single-nearest-point nasal bridge / medial canthus cranial clearance
       if (!nasal_pts.empty() && std::fabs(p.x) < 0.042f * h_scale && p.z > head_c.z + 0.040f * h_scale &&
           p.y > nose_tip.y - 0.005f * h_scale && p.y < eye_y + 0.024f * h_scale) {
-        const float clr_n = 0.0034f * h_scale;
-        const float clr_n2 = clr_n * clr_n;
+        const float clr_n = 0.0032f * h_scale;
+        float best_d2 = clr_n * clr_n;
+        bool hit = false;
         for (size_t j = 0; j < nasal_pts.size(); j += 2u) {
           const V3 diff = p - nasal_pts[j];
           const float d2 = dot3(diff, diff);
-          if (d2 < clr_n2) {
-            p.z += (clr_n - std::sqrt(d2));
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            hit = true;
           }
+        }
+        if (hit) {
+          p.z += (clr_n - std::sqrt(best_d2));
         }
       }
     }
@@ -1020,15 +1073,22 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       head_mesh.normals[i * 3u] = nn.x;
       head_mesh.normals[i * 3u + 1u] = nn.y;
       head_mesh.normals[i * 3u + 2u] = nn.z;
-      // Subtle anatomical cavity shading inside nostrils, ear concha, eyelid crease & oral fissure
+      // Anatomical contact-cavity shading inside nostrils, orbital sulcus, ear concha, stomion & labiomental crease
       const float w_lid = (static_cast<float>(atlas->facs_weights[i * 8u + 1u]) +
                            static_cast<float>(atlas->facs_weights[i * 8u + 2u])) / 510.0f;
       const float w_ear = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
       const float under_nose = std::exp(-std::pow(pts[i].x / (0.018f * h_scale), 2.0f)) *
                                std::exp(-std::pow((pts[i].y - (nose_tip.y - 0.008f * h_scale)) / (0.009f * h_scale), 2.0f)) *
                                clamp01(-nn.y);
-      const float ao = clampf(0.95f - 0.14f * w_lid - 0.12f * w_ear * clamp01(-nn.z) - 0.24f * under_nose, 0.56f, 0.98f);
-      head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 115L, 252L));
+      const float stomion_c = std::exp(-std::pow(pts[i].x / (0.028f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((pts[i].y - mouth_ctr.y) / (0.0038f * h_scale), 2.0f)) *
+                              smoothstep01(mouth_ctr.z - 0.012f * h_scale, mouth_ctr.z + 0.010f * h_scale, pts[i].z);
+      const float under_lip = std::exp(-std::pow(pts[i].x / (0.022f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((pts[i].y - (mouth_ctr.y - 0.014f * h_scale)) / (0.0065f * h_scale), 2.0f)) *
+                              clamp01(-nn.y);
+      const float ao = clampf(0.96f - 0.22f * w_lid - 0.16f * w_ear * clamp01(-nn.z) -
+                              0.28f * under_nose - 0.20f * stomion_c - 0.14f * under_lip, 0.48f, 0.98f);
+      head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 105L, 252L));
     }
 
     res.total_vertices_added += nv;

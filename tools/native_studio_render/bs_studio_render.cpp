@@ -1599,6 +1599,8 @@ int main(int argc, char** argv) {
   const GLuint p_bext   = compile_prog(sh.quad_vs, sh.bloom_extract_fs, "bloom_ext");
   const GLuint p_bblur  = compile_prog(sh.quad_vs, sh.bloom_blur_fs, "bloom_blur");
   const GLuint p_post   = compile_prog(sh.quad_vs, sh.post_fs, "post");
+  const GLuint p_sssss  = (!xray_mode && sh.sssss_fs != nullptr)
+                              ? compile_prog(sh.quad_vs, sh.sssss_fs, "sssss") : 0u;
   const GLuint p_xacc   = xray_mode ? compile_prog(sh.xray_acc_vs, sh.xray_acc_fs, "xray_acc") : 0u;
   const GLuint p_xpost  = xray_mode ? compile_prog(sh.quad_vs, sh.xray_post_fs, "xray_post") : 0u;
 
@@ -1681,27 +1683,45 @@ int main(int argc, char** argv) {
   const GLint hdr_int = GL_RGBA16F;
   const GLenum hdr_typ = GL_HALF_FLOAT;
   GLuint sc_fbo = 0;
-  GLuint sc_col = make_tex(width, height, hdr_int, GL_RGBA, hdr_typ, GL_LINEAR);
-  GLuint sc_nrm = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_NEAREST);
-  GLuint sc_dep = make_tex(width, height, sh_32f_ok ? GL_DEPTH_COMPONENT32F : GL_DEPTH_COMPONENT24,
-                           GL_DEPTH_COMPONENT, sh_32f_ok ? GL_FLOAT : GL_UNSIGNED_INT, GL_NEAREST);
+  GLuint sc_col  = make_tex(width, height, hdr_int, GL_RGBA, hdr_typ, GL_LINEAR);
+  GLuint sc_nrm  = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_NEAREST);
+  GLuint sc_spec = make_tex(width, height, hdr_int, GL_RGBA, hdr_typ, GL_LINEAR);
+  GLuint sc_dep  = make_tex(width, height, sh_32f_ok ? GL_DEPTH_COMPONENT32F : GL_DEPTH_COMPONENT24,
+                            GL_DEPTH_COMPONENT, sh_32f_ok ? GL_FLOAT : GL_UNSIGNED_INT, GL_NEAREST);
   glGenFramebuffers(1, &sc_fbo);
   glBindFramebuffer(GL_FRAMEBUFFER, sc_fbo);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sc_col, 0);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, sc_nrm, 0);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, sc_spec, 0);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sc_dep, 0);
-  const GLenum mrt_bufs[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
-  glDrawBuffers(2, mrt_bufs);
+  const GLenum mrt_bufs[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2};
+  glDrawBuffers(3, mrt_bufs);
   const bool hdr_ok = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
   const float hdr_enc = hdr_ok ? 1.0f : 0.25f;
   const float hdr_dec = hdr_ok ? 1.0f : 4.0f;
   if (!hdr_ok) {
     glDeleteTextures(1, &sc_col);
-    sc_col = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+    glDeleteTextures(1, &sc_spec);
+    sc_col  = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+    sc_spec = make_tex(width, height, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sc_col, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, sc_spec, 0);
+  }
+  const bool use_sssss = (!xray_mode && p_sssss != 0u &&
+                          glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  GLuint sss_fbo_a = 0, sss_fbo_b = 0;
+  GLuint sss_tex_a = 0, sss_tex_b = 0;
+  if (use_sssss) {
+    sss_tex_a = make_tex(width, height, hdr_ok ? hdr_int : GL_RGBA8, GL_RGBA, hdr_ok ? hdr_typ : GL_UNSIGNED_BYTE, GL_LINEAR);
+    sss_tex_b = make_tex(width, height, hdr_ok ? hdr_int : GL_RGBA8, GL_RGBA, hdr_ok ? hdr_typ : GL_UNSIGNED_BYTE, GL_LINEAR);
+    glGenFramebuffers(1, &sss_fbo_a); glBindFramebuffer(GL_FRAMEBUFFER, sss_fbo_a);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sss_tex_a, 0);
+    glGenFramebuffers(1, &sss_fbo_b); glBindFramebuffer(GL_FRAMEBUFFER, sss_fbo_b);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sss_tex_b, 0);
   }
   const char* gl_ren = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-  std::printf("[bs_studio_render] GL='%s' depth32f=%d hdr16f=%d\n", gl_ren ? gl_ren : "?", sh_32f_ok ? 1 : 0, hdr_ok ? 1 : 0);
+  std::printf("[bs_studio_render] GL='%s' depth32f=%d hdr16f=%d sssss=%d\n",
+              gl_ren ? gl_ren : "?", sh_32f_ok ? 1 : 0, hdr_ok ? 1 : 0, use_sssss ? 1 : 0);
 
   const int ao_w = std::max(1, width / 2), ao_h = std::max(1, height / 2);
   GLuint ao_fbo_a = 0, ao_fbo_b = 0;
@@ -1806,11 +1826,11 @@ int main(int argc, char** argv) {
   glDisable(GL_POLYGON_OFFSET_FILL);
   glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 
-  // PASS 2: Studio Backdrop + Shadow-Receiving Floor + MRT PBR Bone/Enamel/Cartilage
+  // PASS 2: Studio Backdrop + Shadow-Receiving Floor + MRT PBR (Diffuse+SSSMask, ViewNormal, SharpSpecular)
   glBindFramebuffer(GL_FRAMEBUFFER, sc_fbo);
-  glDrawBuffers(2, mrt_bufs);
+  glDrawBuffers(3, mrt_bufs);
   glViewport(0, 0, width, height);
-  glClearColor(0, 0, 0, 1);
+  glClearColor(0, 0, 0, 0);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
   glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glDisable(GL_BLEND); glDisable(GL_CULL_FACE);
@@ -1822,7 +1842,7 @@ int main(int argc, char** argv) {
   glDrawArrays(GL_TRIANGLES, 0, 3);
   glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
 
-  glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glEnable(GL_BLEND); glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ZERO);
   glUseProgram(p_floor);
   glUniformMatrix4fv(glGetUniformLocation(p_floor, "uMvp"), 1, GL_FALSE, mvp.data());
   glUniform1f(glGetUniformLocation(p_floor, "uFloorY"), floor_y);
@@ -1867,6 +1887,7 @@ int main(int argc, char** argv) {
   glUniform1f(glGetUniformLocation(p_bone, "uExposure"), 1.08f);
   glUniform1f(glGetUniformLocation(p_bone, "uHdrEncode"), hdr_enc);
   glUniform1i(glGetUniformLocation(p_bone, "uDirectOut"), 0);
+  glUniform1i(glGetUniformLocation(p_bone, "uSplitSss"), use_sssss ? 1 : 0);
   glUniform3fv(glGetUniformLocation(p_bone, "uCamPos"), 1, cam_pos.data());
   glUniform1f(glGetUniformLocation(p_bone, "uRelief"), 1.0f);
   glUniform1f(glGetUniformLocation(p_bone, "uAgeMorph"), age_morph);
@@ -1891,9 +1912,39 @@ int main(int argc, char** argv) {
   glBindVertexArray(mesh_vao);
   glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs.size()), GL_UNSIGNED_INT, nullptr);
 
-  // PASS 3: Half-Res Dual-Scale SSAO + Separable Bilateral Blur
+  // PASS 2B: Jimenez (2015) 2-Pass Separable Screen-Space Subsurface Scattering (Diffuse Skin Only + Specular Recombine)
   glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); glDisable(GL_CULL_FACE); glDisable(GL_BLEND);
   glBindVertexArray(quad_vao);
+  GLuint final_hdr_tex = sc_col;
+  if (use_sssss) {
+    const float ortho_comp = ortho_mode ? std::max(0.25f, dist) : 1.0f;
+    const float uv_per_m_x = 0.5f * proj[0] * scale_s * ortho_comp;
+    const float uv_per_m_y = 0.5f * proj[5] * scale_s * ortho_comp;
+    glViewport(0, 0, width, height);
+    glUseProgram(p_sssss);
+    glUniformMatrix4fv(glGetUniformLocation(p_sssss, "uInvProj"), 1, GL_FALSE, inv_proj.data());
+    glUniform1f(glGetUniformLocation(p_sssss, "uModelScale"), scale_s);
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, sc_spec); glUniform1i(glGetUniformLocation(p_sssss, "uSpecTex"), 1);
+    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, sc_dep);  glUniform1i(glGetUniformLocation(p_sssss, "uDepthTex"), 2);
+    glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, sc_nrm);  glUniform1i(glGetUniformLocation(p_sssss, "uNormTex"), 3);
+
+    // Horizontal diffusion pass: sc_col -> sss_tex_a
+    glBindFramebuffer(GL_FRAMEBUFFER, sss_fbo_a);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sc_col); glUniform1i(glGetUniformLocation(p_sssss, "uDiffTex"), 0);
+    glUniform2f(glGetUniformLocation(p_sssss, "uDir"), uv_per_m_x, 0.0f);
+    glUniform1i(glGetUniformLocation(p_sssss, "uRecombine"), 0);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // Vertical diffusion + unblurred specular recombine: sss_tex_a + sc_spec -> sss_tex_b
+    glBindFramebuffer(GL_FRAMEBUFFER, sss_fbo_b);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sss_tex_a); glUniform1i(glGetUniformLocation(p_sssss, "uDiffTex"), 0);
+    glUniform2f(glGetUniformLocation(p_sssss, "uDir"), 0.0f, uv_per_m_y);
+    glUniform1i(glGetUniformLocation(p_sssss, "uRecombine"), 1);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    final_hdr_tex = sss_tex_b;
+  }
+
+  // PASS 3: Half-Res Dual-Scale SSAO + Separable Bilateral Blur
   const float r_micro = std::clamp(dist * 0.022f, 0.014f, 0.085f);
   glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_a);
   glViewport(0, 0, ao_w, ao_h);
@@ -1921,7 +1972,7 @@ int main(int argc, char** argv) {
   glBindFramebuffer(GL_FRAMEBUFFER, bm_fbo_a);
   glViewport(0, 0, bm_w, bm_h);
   glUseProgram(p_bext);
-  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sc_col); glUniform1i(glGetUniformLocation(p_bext, "uColorTex"), 0);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, final_hdr_tex); glUniform1i(glGetUniformLocation(p_bext, "uColorTex"), 0);
   glUniform1f(glGetUniformLocation(p_bext, "uHdrDecode"), hdr_dec);
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
@@ -1939,7 +1990,7 @@ int main(int argc, char** argv) {
   glBindFramebuffer(GL_FRAMEBUFFER, out_fbo);
   glViewport(0, 0, width, height);
   glUseProgram(p_post);
-  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sc_col);   glUniform1i(glGetUniformLocation(p_post, "uColorTex"), 0);
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, final_hdr_tex); glUniform1i(glGetUniformLocation(p_post, "uColorTex"), 0);
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, ao_tex_a); glUniform1i(glGetUniformLocation(p_post, "uAoTex"), 1);
   glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, bm_tex_a); glUniform1i(glGetUniformLocation(p_post, "uBloomTex"), 2);
   glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, sc_dep);   glUniform1i(glGetUniformLocation(p_post, "uDepthTex"), 3);

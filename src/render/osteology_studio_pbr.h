@@ -99,6 +99,7 @@ struct StudioShaderSources {
   const char* xray_acc_vs = nullptr;
   const char* xray_acc_fs = nullptr;
   const char* xray_post_fs = nullptr;
+  const char* sssss_fs = nullptr;
 };
 
 [[nodiscard]] StudioShaderSources studio_gles3_shaders() noexcept;

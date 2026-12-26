@@ -113,6 +113,7 @@ uniform int uLightPreset;
 uniform float uExposure;
 uniform float uHdrEncode;
 uniform int uDirectOut;
+uniform int uSplitSss;
 uniform vec3 uCamPos;
 uniform float uRelief;
 uniform float uAgeMorph;
@@ -136,6 +137,7 @@ uniform vec4 uClothColor3;  // Stage 4 accent vest/apron/fleece/stripe/gloves + 
 uniform vec4 uClothPattern; // (plaid_01, quilted_01, oil_grime_01, tweed_stripe_01)
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragNorm;
+layout(location=2) out vec4 fragSpec;
 
 const float PI = 3.14159265359;
 
@@ -305,7 +307,31 @@ vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
   float tLobe = pow(max(0.0, dot(d, topDir)), sharp * 0.35) * mix(0.85, 0.45, rough);
   float keyRect = smoothstep(0.86 - rough * 0.35, 0.96 - rough * 0.18, dot(d, keyDir)) * (1.0 - rough * 0.85) * 1.65;
   float topRect = smoothstep(0.84 - rough * 0.35, 0.95 - rough * 0.18, dot(d, topDir)) * (1.0 - rough * 0.85) * 0.85;
-  return env + keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect);
+  // Stage 4.6 (v115) Studio Portrait Octabox Eye Catchlight + Lower Clamshell Reflector:
+  // Projects a crisp studio softbox rectangle in the upper-key corneal quadrant & a subtle lower bounce crescent
+  // strictly on ultra-glossy optical surfaces (corneas rough < 0.18), bringing portraits immediately to life!
+  vec3 catchAdd = vec3(0.0);
+  if (rough < 0.18) {
+    float glossyW = 1.0 - smoothstep(0.03, 0.18, rough);
+    vec3 octaDir = normalize(keyDir * 0.56 + vec3(0.22, 0.42, 0.68));
+    vec3 oU = normalize(cross(vec3(0.0, 1.0, 0.0), octaDir));
+    vec3 oV = cross(octaDir, oU);
+    float oDot = dot(d, octaDir);
+    if (oDot > 0.72) {
+      float pu = abs(dot(d, oU)) / max(oDot, 0.1);
+      float pv = abs(dot(d, oV)) / max(oDot, 0.1);
+      float boxDist = max(max(pu / 0.24, pv / 0.20), (pu + pv) / 0.34);
+      float softbox = (1.0 - smoothstep(0.78, 1.06, boxDist)) * glossyW;
+      catchAdd += keyCol * (softbox * 3.10);
+    }
+    vec3 clamDir = normalize(vec3(0.0, -0.34, 0.94));
+    float cDot = dot(d, clamDir);
+    if (cDot > 0.78) {
+      float clam = smoothstep(0.86, 0.96, cDot) * glossyW;
+      catchAdd += vec3(0.85, 0.88, 0.96) * (clam * 0.75);
+    }
+  }
+  return env + keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect) + catchAdd;
 }
 
 vec3 evalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
@@ -1434,7 +1460,8 @@ void main() {
       baseCol = skinCol * mix(0.88, 1.02, cavOcc);
 
       // Exact screen-space cotangent TBN micro-normal perturbation (zero UV swimming, mipmap anti-aliased!)
-      float normStr = (0.34 + 0.10 * ageEl + 0.12 * lipMask) * uRelief;
+      // Crisp micro-normals shine cleanly in the unblurred Jimenez SSSSS specular channel while diffuse skin scatters smoothly!
+      float normStr = (0.42 + 0.12 * ageEl + 0.14 * lipMask) * uRelief;
       n = perturbNormalUv(n, vWorldPos, vUv, gradUv, normStr);
 
       // Thin auricular & nasal-ala translucent SSS boost via BFAC0001 UV region!
@@ -2024,7 +2051,7 @@ void main() {
   } else if (uLightPreset == 3) {
     keyIrr = vec3(2.45, 2.35, 2.20); fillIrr = vec3(0.74, 0.82, 0.94); rimIrr = vec3(1.05, 1.10, 1.18);
   } else {
-    keyIrr = vec3(2.85, 2.52, 2.10); fillIrr = vec3(0.46, 0.58, 0.78); rimIrr = vec3(0.98, 1.16, 1.46);
+    keyIrr = vec3(3.04, 2.66, 2.20); fillIrr = vec3(0.42, 0.54, 0.74); rimIrr = vec3(1.12, 1.30, 1.62);
   }
 
   float rawNdv = dot(n, v);
@@ -2140,9 +2167,23 @@ void main() {
                   + sssTint * lobeTT * rimIrr * (0.40 + 0.60 * bakedAo);
   }
 
-  vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec + sheenCol + hairSpecExtra) * uExposure;
-  if (uDirectOut == 1) fragColor = vec4(agxToneMap(hdrCol), 1.0);
-  else fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 1.0);
+  vec3 diffHdr = kDiff * (directDiff + envDiff) * uExposure;
+  vec3 specHdr = (specKey + specFill + specRim + coatSpec + envSpec + sheenCol + hairSpecExtra) * uExposure;
+  vec3 hdrCol = diffHdr + specHdr;
+  // Encode Jimenez (2015) SSSSS diffusion strength in fragColor.a strictly for HumanSkin & LipMucosa
+  // so eyes, hair, lashes, fabrics & hardware stay 100% razor-sharp!
+  float sssMask = (vMat > 40.5 && vMat < 41.5) ? clamp(sss, 0.22, 1.0)
+                : ((vMat > 43.5 && vMat < 44.5) ? 0.85 : 0.0);
+  if (uDirectOut == 1) {
+    fragColor = vec4(agxToneMap(hdrCol), 1.0);
+    fragSpec  = vec4(0.0, 0.0, 0.0, 1.0);
+  } else if (uSplitSss == 1) {
+    fragColor = vec4(clamp(diffHdr * uHdrEncode, 0.0, 65000.0), sssMask);
+    fragSpec  = vec4(clamp(specHdr * uHdrEncode, 0.0, 65000.0), 1.0);
+  } else {
+    fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 0.0);
+    fragSpec  = vec4(0.0, 0.0, 0.0, 1.0);
+  }
   vec3 nView = normalize(mat3(uView) * nGeoSafe);
   if (nView.z < 0.14) nView = normalize(vec3(nView.xy, 0.14));
   fragNorm = vec4(nView * 0.5 + 0.5, 1.0);
@@ -2166,6 +2207,7 @@ uniform float uExposure;
 uniform float uHdrEncode;
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragNorm;
+layout(location=2) out vec4 fragSpec;
 void main() {
   vec2 ctr = vUv - vec2(0.50, 0.56);
   float r = length(ctr * vec2(1.15, 0.92));
@@ -2182,8 +2224,9 @@ void main() {
     bgEdge = vec3(0.006, 0.008, 0.012); bgCenter = vec3(0.038, 0.044, 0.056); bgTop = vec3(0.012, 0.015, 0.022);
   }
   vec3 col = mix(mix(bgEdge, bgTop, vGrad * 0.55), bgCenter, spot * 0.92) * uExposure;
-  fragColor = vec4(col * uHdrEncode, 1.0);
+  fragColor = vec4(col * uHdrEncode, 0.0);
   fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
+  fragSpec = vec4(0.0, 0.0, 0.0, 1.0);
 }
 )GLSL";
 
@@ -2215,6 +2258,7 @@ uniform float uExposure;
 uniform float uHdrEncode;
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragNorm;
+layout(location=2) out vec4 fragSpec;
 float ign(vec2 xy) { return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715)))); }
 float evalFloorShadow(vec3 wPos) {
   if (uUseShadow == 0) return 1.0;
@@ -2261,6 +2305,7 @@ void main() {
   }
   fragColor = vec4(col * uExposure * uHdrEncode, fade);
   fragNorm = vec4(normalize(mat3(uView) * n) * 0.5 + 0.5, 0.55 * fade);
+  fragSpec = vec4(0.0, 0.0, 0.0, fade);
 }
 )GLSL";
 
@@ -2861,6 +2906,81 @@ void main() {
 }
 )GLSL";
 
+// Stage 4.6 (v115) Jimenez (2015) 2-Pass Separable Screen-Space Subsurface Scattering (SSSSS):
+// Blurs ONLY diffuse human skin & lip radiance with an energy-conserving 11-tap RGB sum-of-Gaussians
+// scaled in real physical millimeters (R~3.4mm, G~1.1mm, B~0.35mm) with depth/mask edge-stopping and
+// center-fallback, then recombines with razor-sharp unblurred specular pores, tear line & eye catchlights!
+constexpr const char* kSssssFs = R"GLSL(#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uDiffTex;
+uniform sampler2D uSpecTex;
+uniform sampler2D uDepthTex;
+uniform sampler2D uNormTex;
+uniform mat4 uInvProj;
+uniform vec2 uDir;
+uniform float uModelScale;
+uniform int uRecombine;
+out vec4 fragColor;
+
+float viewDepthFromNdc(vec2 uv, float d) {
+  vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  return max(0.04, -vp.z / max(abs(vp.w), 1e-5));
+}
+
+void main() {
+  vec4 c0 = texture(uDiffTex, vUv);
+  vec3 spec0 = (uRecombine == 1) ? texture(uSpecTex, vUv).rgb : vec3(0.0);
+  float mask0 = c0.a;
+  float d0 = texture(uDepthTex, vUv).r;
+  vec4 nData = texture(uNormTex, vUv);
+  if (d0 >= 0.99992 || nData.a < 0.75 || mask0 < 0.05) {
+    fragColor = vec4(c0.rgb + spec0, (uRecombine == 1) ? 1.0 : mask0);
+    return;
+  }
+
+  float z0 = viewDepthFromNdc(vUv, d0);
+  vec3 n0 = normalize(nData.xyz * 2.0 - 1.0);
+  float graze = 0.52 + 0.48 * clamp(n0.z, 0.0, 1.0);
+  float worldRadM = 0.0034 * (0.45 + 0.55 * mask0) * graze;
+  vec2 stepUv = uDir * (worldRadM / z0);
+  float stepLen = length(stepUv);
+  if (stepLen > 0.026) stepUv *= (0.026 / stepLen);
+  if (stepLen < 0.00025) {
+    fragColor = vec4(c0.rgb + spec0, (uRecombine == 1) ? 1.0 : mask0);
+    return;
+  }
+
+  const float OFF[5] = float[5](0.16, 0.36, 0.64, 1.02, 1.52);
+  const vec3 W[5] = vec3[5](
+    vec3(0.118, 0.128, 0.098),
+    vec3(0.098, 0.072, 0.032),
+    vec3(0.074, 0.036, 0.008),
+    vec3(0.048, 0.014, 0.002),
+    vec3(0.026, 0.004, 0.000)
+  );
+  const vec3 W0 = vec3(0.272, 0.492, 0.720);
+
+  float invDepthTol = 1.0 / max(0.0045 * uModelScale, 1e-4);
+  vec3 acc = c0.rgb * W0;
+  for (int i = 0; i < 5; ++i) {
+    vec2 dUv = stepUv * OFF[i];
+    for (int s = -1; s <= 1; s += 2) {
+      vec2 suv = clamp(vUv + dUv * float(s), vec2(0.001), vec2(0.999));
+      vec4 cs = texture(uDiffTex, suv);
+      float ds = texture(uDepthTex, suv).r;
+      float zs = viewDepthFromNdc(suv, ds);
+      float zDiff = abs(zs - z0) * invDepthTol;
+      float edgeOk = exp(-zDiff * zDiff) * smoothstep(0.05, 0.35, cs.a);
+      vec3 tapCol = mix(c0.rgb, cs.rgb, edgeOk);
+      acc += tapCol * W[i];
+    }
+  }
+  fragColor = vec4(acc + spec0, (uRecombine == 1) ? 1.0 : mask0);
+}
+)GLSL";
+
 }  // namespace
 
 float fresnel_f0_from_ior(float ior) noexcept {
@@ -3180,7 +3300,7 @@ StudioShaderSources studio_gles3_shaders() noexcept {
   return {
       kShadowVs, kShadowFs, kBoneVs, kBoneFs, kQuadVs, kBgFs,
       kFloorVs, kFloorFs, kSsaoFs, kSsaoBlurFs, kBloomExtractFs, kBloomBlurFs, kPostFs,
-      kXrayAccVs, kXrayAccFs, kXrayPostFs,
+      kXrayAccVs, kXrayAccFs, kXrayPostFs, kSssssFs,
   };
 }
 

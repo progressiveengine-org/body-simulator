@@ -287,7 +287,7 @@
   <header>
     <h1>
       Body Simulator
-      <span class="pill" id="hdr-version" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v114.1</span>
+      <span class="pill" id="hdr-version" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v115</span>
       <span class="pill" id="hdr-source">102-CT + 20-Rig</span>
     </h1>
     <div class="toolbar-top">
@@ -349,7 +349,7 @@
           <div class="load-hdr-txt">
             <div class="load-title-row">
               <div class="load-title" id="load-title">Loading Body Simulator 3D Atlas</div>
-              <span class="load-ver-pill" id="load-ver-pill">v114.1</span>
+              <span class="load-ver-pill" id="load-ver-pill">v115</span>
             </div>
             <div class="load-sub" id="load-sub">Initializing clinical CT osteology, muscles &amp; internal organs...</div>
           </div>
@@ -376,7 +376,7 @@
           <button class="load-btn" id="load-retry-btn">Retry Download</button>
         </div>
         <div class="load-foot">
-          <span id="load-ver-foot">Body Simulator v114.1</span>
+          <span id="load-ver-foot">Body Simulator v115</span>
           <span id="load-build-foot">WebGL2 Studio</span>
         </div>
       </div>
@@ -1483,7 +1483,28 @@
     float tLobe = pow(max(0.0, dot(d, topDir)), sharp * 0.35) * mix(0.85, 0.45, rough);
     float keyRect = smoothstep(0.86 - rough * 0.35, 0.96 - rough * 0.18, dot(d, keyDir)) * (1.0 - rough * 0.85) * 1.65;
     float topRect = smoothstep(0.84 - rough * 0.35, 0.95 - rough * 0.18, dot(d, topDir)) * (1.0 - rough * 0.85) * 0.85;
-    return env + keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect);
+    vec3 catchAdd = vec3(0.0);
+    if (rough < 0.18) {
+      float glossyW = 1.0 - smoothstep(0.03, 0.18, rough);
+      vec3 octaDir = normalize(keyDir * 0.56 + vec3(0.22, 0.42, 0.68));
+      vec3 oU = normalize(cross(vec3(0.0, 1.0, 0.0), octaDir));
+      vec3 oV = cross(octaDir, oU);
+      float oDot = dot(d, octaDir);
+      if (oDot > 0.72) {
+        float pu = abs(dot(d, oU)) / max(oDot, 0.1);
+        float pv = abs(dot(d, oV)) / max(oDot, 0.1);
+        float boxDist = max(max(pu / 0.24, pv / 0.20), (pu + pv) / 0.34);
+        float softbox = (1.0 - smoothstep(0.78, 1.06, boxDist)) * glossyW;
+        catchAdd += keyCol * (softbox * 3.10);
+      }
+      vec3 clamDir = normalize(vec3(0.0, -0.34, 0.94));
+      float cDot = dot(d, clamDir);
+      if (cDot > 0.78) {
+        float clam = smoothstep(0.86, 0.96, cDot) * glossyW;
+        catchAdd += vec3(0.85, 0.88, 0.96) * (clam * 0.75);
+      }
+    }
+    return env + keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect) + catchAdd;
   }
 
   vec3 evalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
@@ -12391,7 +12412,7 @@
     });
   });
 
-  const APP_VERSION = "v114.1";
+  const APP_VERSION = "v115";
   const APP_BUILD_SHA = "__BS_BUILD_SHA__";
   const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
   const LOADER_VQ = `?v=${APP_VERSION}`;

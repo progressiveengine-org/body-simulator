@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v114)"
+        description: "Artifact prefix tag (e.g. v115)"
         type: string
-        default: "v114"
+        default: "v115"
   push:
     branches: [main]
     paths:
@@ -77,12 +77,12 @@ jobs:
           ./build/bs_extremity_clothing_test
           ./build/bs_procedural_skin_maps_test
 
-      - name: Render Stage 4.5 (v114) 11-Layer Biophysical Procedural Skin Macros, Optical Eyes & Seamless Cast (Mesa EGL)
+      - name: Render Stage 4.6 (v115) Jimenez SSSSS, Octabox Eye Catchlights, Clump Hair, Tailored Clothing & 2K Skin (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v114' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v115' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
@@ -142,25 +142,25 @@ jobs:
               im.save(os.path.join(out_dir, name), optimize=True)
 
           sheet(f"{tag}_sheet1_skin_ab_and_2k_macros.png",
-                f"Body Simulator {tag} — 11-Layer Biophysical Procedural Skin Engine (1:1 A/B Comparison, 2048px Pores, Cristae, Lips & Optical Eye)",
-                [("A. BEFORE (--no-skin-maps): Analytical 3D Skin + Legacy Shader Baseline", f"{out_dir}/{tag}_s01_hannah_macro_before_nomaps.png"),
-                 ("B. AFTER (v114 2048px): Langer Cristae/Sulci, Zonal Pores, MC1R Freckles, Lip White-Roll & Woven Iris", f"{out_dir}/{tag}_s02_hannah_macro_v114_2k_skin.png"),
-                 ("C. 3/4 Macro: Penner RGB SSS Terminator, Jimenez Dual-Lobe Specular, Pore Cavity SO & Vellus Fuzz", f"{out_dir}/{tag}_s03_hannah_3q_pores_lips_sss.png"),
-                 ("D. Ultra-Macro Eye & Nose: Layered Stromal Iris, Fuchs Crypts, Upper-Lid Shadow, Alar Capillaries & Pores", f"{out_dir}/{tag}_s04_eye_iris_pores_freckles_ultra.png")])
+                f"Body Simulator {tag} — Jimenez 2-Pass SSSSS, Studio Octabox Eye Catchlights, Clump Hair & 2048px Biophysical Skin",
+                [("A. BEFORE (--no-skin-maps): Analytical 3D Skin + Jimenez SSSSS & Clump Hair Baseline", f"{out_dir}/{tag}_s01_hannah_macro_before_nomaps.png"),
+                 ("B. AFTER (v115 2048px): SSSSS + Octabox Catchlights + 3-Zone Brows + Baby-Hairs + Stomion/Waterline", f"{out_dir}/{tag}_s02_hannah_macro_v114_2k_skin.png"),
+                 ("C. 3/4 Portrait: Jimenez RGB SSSSS Terminator, Sharp Unblurred Pore Specular, Rosy Waterline & Fuzz", f"{out_dir}/{tag}_s03_hannah_3q_pores_lips_sss.png"),
+                 ("D. Ultra-Macro Eye & Nose: Octabox+Clamshell Catchlights, Stromal Iris, Fuchs Crypts, Pores & Freckles", f"{out_dir}/{tag}_s04_eye_iris_pores_freckles_ultra.png")])
 
           sheet(f"{tag}_sheet2_mature_beard_chin_scar_macros.png",
-                f"Body Simulator {tag} — Mature Elastosis/Wrinkles, Clear Eyeglasses, Dense Beard, Clean Chin/Teeth & Healed Scars (2048px)",
-                [("A. #08 Doc (64M): Frontalis/Crow's-Feet/Nasolabial Wrinkles, Arcus Senilis, Clear Glasses & Dense Silver Beard", f"{out_dir}/{tag}_s05_doc_64m_wrinkles_clear_glasses.png"),
-                 ("B. #05 Anna (58F): Mature Skin + Capillaries, 0 Chin/Teeth Poke-Through & Soft Silver Hairline", f"{out_dir}/{tag}_s06_anna_58f_clean_chin_skin.png"),
-                 ("C. #03 Kemal (23M): Fitzpatrick IV Beer-Lambert Skin, 3650-Strand Dense Beard + 5-O'Clock Follicles", f"{out_dir}/{tag}_s07_kemal_fitz4_dense_beard_skin.png"),
-                 ("D. #10 Maxim (21M): Healed Diagonal Fibrotic Eyebrow Scar, Follicle Gap, Zonal Pores & Brows", f"{out_dir}/{tag}_s08_maxim_eyebrow_scar_skin.png")])
+                f"Body Simulator {tag} — Mature SSSSS/Wrinkles, Clear Eyeglasses, Dual-Layer Curled Beard, Clean Chin & Scars (2048px)",
+                [("A. #08 Doc (64M): SSSSS Wrinkles, Arcus Senilis, Clear Glasses, Clump Silver Hair & Curled Beard", f"{out_dir}/{tag}_s05_doc_64m_wrinkles_clear_glasses.png"),
+                 ("B. #05 Anna (58F): SSSSS Mature Skin + Capillaries, 0 Chin/Teeth Poke-Through & Baby-Hair Hairline", f"{out_dir}/{tag}_s06_anna_58f_clean_chin_skin.png"),
+                 ("C. #03 Kemal (23M): Fitzpatrick IV SSSSS, 4400-Strand Dual-Layer Curled Beard (0 Lip Clip) & Clump Hair", f"{out_dir}/{tag}_s07_kemal_fitz4_dense_beard_skin.png"),
+                 ("D. #10 Maxim (21M): Healed Eyebrow Scar, 3-Zone Feathered Brows, Zonal Pores & Clump Close-Crop", f"{out_dir}/{tag}_s08_maxim_eyebrow_scar_skin.png")])
 
           sheet(f"{tag}_sheet3_hands_feet_seamless_clothing_fixes.png",
-                f"Body Simulator {tag} — Stage 4/v113 Audit Fixes: Clean Hands/Feet (+20 Nails), Seamless Welded Clothing & Nico Burn Scar",
-                [("A. Stage 4A Left Hand Macro (Clean Fleshy Skin + 5 Glossy Keratin Fingernails, 0 Bone/Tendon Poke-Through)", f"{out_dir}/{tag}_m01_hand_clean_nails_macro.png"),
-                 ("B. Stage 4A Left Foot Macro (Clean Fleshy Skin + 5 Keratin Toenails, 0 Bone/Tendon Poke-Through)", f"{out_dir}/{tag}_m02_foot_clean_toenails_macro.png"),
-                 ("C. #07 Hannah Full-Body Seamless Welded Clothing (0 Shoulder Gaps, 0 Hip Holes, Smooth Drape)", f"{out_dir}/{tag}_m03_hannah_seamless_fullbody.png"),
-                 ("D. #11 Nico Becker 2K Macro (Healed Right Cheek Electrical Arc-Burn Plaque & Welded Lineman Jacket)", f"{out_dir}/{tag}_m04_nico_burn_scar_seamless.png")])
+                f"Body Simulator {tag} — Clean Hands/Feet (+20 Nails), Tailored Gravity-Draped Straight-Edge Clothing & Nico Scar",
+                [("A. Stage 4A Left Hand Macro (SSSSS Fleshy Skin + 5 Glossy Keratin Fingernails, 0 Bone Poke-Through)", f"{out_dir}/{tag}_m01_hand_clean_nails_macro.png"),
+                 ("B. Stage 4A Left Foot Macro (SSSSS Fleshy Skin + 5 Keratin Toenails, 0 Bone Poke-Through)", f"{out_dir}/{tag}_m02_foot_clean_toenails_macro.png"),
+                 ("C. #07 Hannah Full-Body Tailored Straight-Edge Gravity-Draped Scrub/Vest (0 Gaps, 3D Lapels)", f"{out_dir}/{tag}_m03_hannah_seamless_fullbody.png"),
+                 ("D. #11 Nico Becker 2K Macro (Healed Cheek Burn, Clump Wind-Swept Hair & Placket-Trim Lineman Jacket)", f"{out_dir}/{tag}_m04_nico_burn_scar_seamless.png")])
 
           cast = [
               ("#01 Lukas Weber (22) - Speaker", f"{out_dir}/{tag}_c01_lukas.png"),
@@ -178,7 +178,7 @@ jobs:
           ]
           grid = Image.new("RGB", (2560, 2120), (12, 16, 22))
           gdr = ImageDraw.Draw(grid)
-          gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (11-LAYER PROCEDURAL SKIN + SEAMLESS OUTFITS)", fill=(238, 244, 255), font=ft)
+          gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (JIMENEZ SSSSS + CLUMP HAIR + TAILORED OUTFITS + 2K SKIN)", fill=(238, 244, 255), font=ft)
           cw, ch = 640, 680
           for idx, (lbl, path) in enumerate(cast):
               r, c = idx // 4, idx % 4
@@ -192,7 +192,7 @@ jobs:
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skin-v114-audit-renders
+          name: skin-v115-audit-renders
           path: audit_renders/
           retention-days: 14
 
