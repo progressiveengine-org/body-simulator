@@ -428,6 +428,9 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::GearMetalHardware: return "gear_metal_hardware";
     case BoneMaterialKind::GearOpticalLens: return "gear_optical_lens";
     case BoneMaterialKind::NailKeratinPlate: return "nail_keratin_plate";
+    case BoneMaterialKind::EyeTearMeniscus: return "eye_tear_meniscus";
+    case BoneMaterialKind::EyeOcclusionShell: return "eye_occlusion_shell";
+    case BoneMaterialKind::CorneaRefractiveDome: return "cornea_refractive_dome";
   }
   return "cortical_bone";
 }

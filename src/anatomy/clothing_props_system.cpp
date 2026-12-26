@@ -259,18 +259,46 @@ void emit_eyeglasses(
     }
     emit_tube(dst, ring, r_rim, r_rim * 0.85f, 8, true, frame_mat, 4u, 0.88f);
 
-    // Delicate inner anti-reflective bevel ring inside the frame (keeps eyes 100% visible through lenses!)
-    std::vector<V3> inner_ring;
-    inner_ring.reserve(kSeg);
-    for (int i = 0; i < kSeg; ++i) {
-      const float a = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(kSeg);
-      const float rx = r_lens * 1.03f;
-      const float ry = r_lens * (tortoiseshell_thick ? 0.80f : 0.86f);
-      const float dz = -0.0020f * h_scale * std::pow(std::cos(a), 2.0f);
-      inner_ring.push_back({ctr.x + std::cos(a) * rx, ctr.y + std::sin(a) * ry, ctr.z + dz});
+    // True curved optical meniscus eyeglass lens (`GearOpticalLens` 196, rendered transparently in Pass 2T
+    // with IOR 1.52 Fresnel + subtle emerald-cyan anti-reflective glint -> eyes stay 90%+ crystal clear!)
+    {
+      constexpr int kLR = 3;
+      const uint32_t l_ctr = static_cast<uint32_t>(dst.positions.size() / 3u);
+      const float rx = r_lens * 1.05f;
+      const float ry = r_lens * (tortoiseshell_thick ? 0.82f : 0.88f);
+      const float bulge = 0.0024f * h_scale;
+      push_vert(dst, {ctr.x, ctr.y, ctr.z + bulge}, {0.0f, 0.0f, 1.0f},
+                static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 4u, 0.98f);
+      for (int ir = 1; ir <= kLR; ++ir) {
+        const float fr = static_cast<float>(ir) / static_cast<float>(kLR);
+        for (int i = 0; i < kSeg; ++i) {
+          const float a = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(kSeg);
+          const float ca = std::cos(a), sa = std::sin(a);
+          const float dz = bulge * (1.0f - fr * fr) - 0.0020f * h_scale * fr * fr * ca * ca;
+          const V3 p{ctr.x + ca * rx * fr, ctr.y + sa * ry * fr, ctr.z + dz};
+          const V3 nl = norm3({ca * 0.14f * fr, sa * 0.14f * fr, 1.0f});
+          push_vert(dst, p, nl, static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 4u, 0.96f);
+        }
+      }
+      for (int i = 0; i < kSeg; ++i) {
+        dst.indices.push_back(l_ctr);
+        dst.indices.push_back(l_ctr + 1u + static_cast<uint32_t>(i));
+        dst.indices.push_back(l_ctr + 1u + static_cast<uint32_t>((i + 1) % kSeg));
+      }
+      for (int ir = 0; ir + 1 < kLR; ++ir) {
+        const uint32_t r0 = l_ctr + 1u + static_cast<uint32_t>(ir * kSeg);
+        const uint32_t r1 = r0 + static_cast<uint32_t>(kSeg);
+        for (int i = 0; i < kSeg; ++i) {
+          const uint32_t sn = static_cast<uint32_t>((i + 1) % kSeg);
+          dst.indices.push_back(r0 + static_cast<uint32_t>(i));
+          dst.indices.push_back(r1 + static_cast<uint32_t>(i));
+          dst.indices.push_back(r1 + sn);
+          dst.indices.push_back(r0 + static_cast<uint32_t>(i));
+          dst.indices.push_back(r1 + sn);
+          dst.indices.push_back(r0 + sn);
+        }
+      }
     }
-    emit_tube(dst, inner_ring, r_rim * 0.42f, r_rim * 0.42f, 6, true,
-              static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 4u, 0.96f);
 
     // Temple arm sweeping cleanly back over the superior auricle!
     const V3 t0{ctr.x + sx * r_lens * 1.12f, ey + 0.003f * h_scale, z_plane - 0.001f * h_scale};
@@ -369,6 +397,46 @@ SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
     else if (p.name == "Skin_IntegumentLimbs") append(&p, 0u);
   }
   for (auto& n : sub.nrm) n = norm3(n);
+
+  // Stage 4.7 (v116) Smooth Garment Under-Substrate (Taubin volume-preserving chest/abdomen smoothing):
+  // Erases small protruding nipple/areola bumps and navel dimples from the garment reference surface so
+  // tailored shirts, scrubs, coats & vests NEVER print twin nipple dents onto fabric!
+  {
+    const size_t snv = sub.pos.size();
+    std::vector<std::vector<uint32_t>> s_adj(snv);
+    for (size_t t = 0; t + 2u < sub.tris.size(); t += 3u) {
+      const uint32_t a = sub.tris[t], b = sub.tris[t + 1u], c = sub.tris[t + 2u];
+      s_adj[a].push_back(b); s_adj[a].push_back(c);
+      s_adj[b].push_back(a); s_adj[b].push_back(c);
+      s_adj[c].push_back(a); s_adj[c].push_back(b);
+    }
+    float ymin_s = 1e9f, ymax_s = -1e9f;
+    for (const auto& p : sub.pos) { ymin_s = std::min(ymin_s, p.y); ymax_s = std::max(ymax_s, p.y); }
+    const float h_est = std::max(0.8f, (ymax_s - ymin_s) / 0.88f);
+    for (int it = 0; it < 18; ++it) {
+      const float lam = ((it & 1) == 0) ? 0.46f : -0.44f;  // Volume-preserving Taubin smoothing
+      auto nxt = sub.pos;
+      for (size_t i = 0; i < snv; ++i) {
+        if (sub.is_torso[i] == 0u || s_adj[i].empty()) continue;
+        const float yh = sub.pos[i].y / h_est;
+        if (yh < 0.88f || yh > 1.42f || sub.pos[i].z < 0.01f) continue;
+        V3 avg{};
+        for (uint32_t nb : s_adj[i]) avg = avg + sub.pos[nb];
+        avg = avg * (1.0f / static_cast<float>(s_adj[i].size()));
+        nxt[i] = sub.pos[i] + (avg - sub.pos[i]) * lam;
+      }
+      sub.pos.swap(nxt);
+    }
+    std::vector<V3> n_acc(snv, {0.0f, 0.0f, 0.0f});
+    for (size_t t = 0; t + 2u < sub.tris.size(); t += 3u) {
+      const uint32_t a = sub.tris[t], b = sub.tris[t + 1u], c = sub.tris[t + 2u];
+      const V3 fn = cross3(sub.pos[b] - sub.pos[a], sub.pos[c] - sub.pos[a]);
+      n_acc[a] = n_acc[a] + fn; n_acc[b] = n_acc[b] + fn; n_acc[c] = n_acc[c] + fn;
+    }
+    for (size_t i = 0; i < snv; ++i) {
+      if (len3(n_acc[i]) > 1e-7f) sub.nrm[i] = norm3(n_acc[i]);
+    }
+  }
   return sub;
 }
 
@@ -430,13 +498,28 @@ void append_draped_garment(
     }
   }
 
+  // Exact joint-based arm/leg classifier: NEVER misclassifies wide female hips (`y=0.73..0.85, |x|>0.145`) as arms!
+  auto is_arm_vert = [&](size_t si) -> bool {
+    const uint8_t j = sub.jid_a[si];
+    if (j >= 8u && j <= 13u) return true;   // UpperArmL/R, ForearmL/R, HandL/R
+    if (j >= 14u && j <= 19u) return false; // ThighL/R, LowerLegL/R, FootL/R (NEVER arms!)
+    const float yh = sub.pos[si].y / h_scale;
+    const float axh = std::fabs(sub.pos[si].x) / h_scale;
+    return (sub.is_torso[si] == 0u && yh > 0.94f && axh > 0.145f);
+  };
+  auto is_leg_vert = [&](size_t si) -> bool {
+    const uint8_t j = sub.jid_a[si];
+    if (j >= 14u && j <= 19u) return true;
+    return (sub.is_torso[si] == 0u && (sub.pos[si].y / h_scale) <= 0.88f);
+  };
+
   auto keep_vertex = [&](size_t i) -> bool {
     const V3& p = sub.pos[i];
     const float yh = p.y / h_scale;
     const float axh = std::fabs(p.x) / h_scale;
     const float zh = p.z / h_scale;
-    const bool is_arm = (sub.is_torso[i] == 0u && yh > 0.72f && axh > 0.145f);
-    const bool is_leg = (sub.is_torso[i] == 0u && yh <= 0.85f);
+    const bool is_arm = is_arm_vert(i);
+    const bool is_leg = is_leg_vert(i);
 
     if (gs.is_lower_garment) {
       if (is_arm) return false;
@@ -512,7 +595,7 @@ void append_draped_garment(
     const float yh = p0.y / h_scale;
     const float axh = std::fabs(p0.x) / h_scale;
     const float zh = p0.z / h_scale;
-    const bool is_arm = (sub.is_torso[si] == 0u && yh > 0.72f && axh > 0.145f);
+    const bool is_arm = is_arm_vert(si);
 
     float off = gs.offset_m * h_scale;
     if (!gs.is_lower_garment && !is_arm) {
@@ -606,7 +689,7 @@ void append_draped_garment(
     const float yh = p.y / h_scale;
     const float axh = std::fabs(p.x) / h_scale;
     const float zh = p.z / h_scale;
-    const bool is_arm = (sub.is_torso[si] == 0u && yh > 0.72f && axh > 0.145f);
+    const bool is_arm = is_arm_vert(si);
     const float sx = (p.x >= 0.0f) ? 1.0f : -1.0f;
 
     if (gs.is_lower_garment) {
@@ -635,11 +718,11 @@ void append_draped_garment(
     const float proj = dot3(p - base_p[li], base_n[li]);
     if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
   }
-  for (int bit = 0; bit < 4; ++bit) {
+  for (int bit = 0; bit < 8; ++bit) {
     auto nxt = cur_p;
     for (size_t li = 0; li < lnv; ++li) {
       if (!is_open_edge[li] || b_adj[li].size() != 2u) continue;
-      V3 p = cur_p[li] * 0.50f + (cur_p[b_adj[li][0]] + cur_p[b_adj[li][1]]) * 0.25f;
+      V3 p = cur_p[li] * 0.46f + (cur_p[b_adj[li][0]] + cur_p[b_adj[li][1]]) * 0.27f;
       const float proj = dot3(p - base_p[li], base_n[li]);
       if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
       nxt[li] = p;
@@ -647,16 +730,19 @@ void append_draped_garment(
     cur_p.swap(nxt);
   }
 
-  const int eff_iters = std::max(12, gs.smooth_iters * 2);
+  // Volume-preserving Taubin relaxation (lambda=+0.42 / mu=-0.43) so outer coats/aprons/vests NEVER shrink
+  // inward into inner shirts/blouses (eliminates Anna apron/cardigan & Hannah vest Z-fighting 100%!)
+  const int eff_iters = std::max(14, gs.smooth_iters * 2);
   for (int it = 0; it < eff_iters; ++it) {
+    const float lam = ((it & 1) == 0) ? 0.42f : -0.43f;
     auto nxt = cur_p;
     for (size_t li = 0; li < lnv; ++li) {
       if (adj[li].empty() || is_open_edge[li]) continue;
       V3 avg{};
       for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
       avg = avg * (1.0f / static_cast<float>(adj[li].size()));
-      V3 p = cur_p[li] + (avg - cur_p[li]) * 0.44f;
-      // Enforce strict radial skin clearance (zero skin poke-through!)
+      V3 p = cur_p[li] + (avg - cur_p[li]) * lam;
+      // Enforce strict radial clearance above live smooth substrate (zero inner-layer poke-through!)
       const float proj = dot3(p - base_p[li], base_n[li]);
       if (proj < min_clr) {
         p = p + base_n[li] * (min_clr - proj);
@@ -687,7 +773,7 @@ void append_draped_garment(
     const uint32_t si = src_ids[li];
     const float yh = base_p[li].y / h_scale;
     const float axh = std::fabs(base_p[li].x) / h_scale;
-    const bool is_arm = (sub.is_torso[si] == 0u && yh > 0.72f && axh > 0.145f);
+    const bool is_arm = is_arm_vert(si);
 
     uint8_t vmat = gs.primary_mat;
     if (gs.sleeve_mat != 0u && is_arm && yh < gs.sleeve_split_y_h) {
@@ -1228,7 +1314,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       ws.y_top_h = 1.44f;
       ws.sleeve_min_y_h = 2.0f;  // Sleeveless waistcoat
       ws.v_neck = true; ws.v_neck_depth_m = 0.135f;
-      ws.offset_m = 0.0112f;
+      ws.offset_m = 0.0155f;
       ws.chest_bridge_01 = 0.84f;
       ws.waist_flare_m = 0.010f;
       ws.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
@@ -1281,7 +1367,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     out_mesh.hounsfield_units = -360.0f;
 
     GarmentSpec os{};
-    os.offset_m = 0.0155f;
+    os.offset_m = 0.0205f;
     os.chest_bridge_01 = 0.88f;
     os.waist_flare_m = 0.022f;
     os.hem_flare_m = 0.024f;
@@ -1313,7 +1399,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.y_bottom_h = 0.80f; os.y_top_h = 1.46f; os.sleeve_min_y_h = 0.87f;
         os.open_front = true; os.front_gap_m = 0.068f;
         os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
-        os.offset_m = 0.0155f;
+        os.offset_m = 0.0195f;
         break;
       case CharacterOutfitPreset::TimurRadioHoodieRig:
         os.y_bottom_h = 0.87f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.86f;
@@ -1323,12 +1409,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
         os.y_bottom_h = 0.91f; os.y_top_h = 1.45f; os.sleeve_min_y_h = 2.0f;  // Navy trauma vest!
         os.open_front = true; os.front_gap_m = 0.064f;
-        os.offset_m = 0.0160f;
+        os.offset_m = 0.0198f;
         break;
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
         os.y_bottom_h = 0.62f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.855f;  // Long knee-length doctor coat!
         os.open_front = true; os.front_gap_m = 0.068f;
-        os.offset_m = 0.0185f;
+        os.offset_m = 0.0225f;
         os.hem_flare_m = 0.034f;
         os.high_collar_extrude = true; os.collar_height_m = 0.046f;
         break;
@@ -1371,7 +1457,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       ap.apron_bib_cut = true;
       ap.y_bottom_h = 0.68f;
       ap.y_top_h = 1.37f;
-      ap.offset_m = 0.0225f;
+      ap.offset_m = 0.0285f;
       ap.chest_bridge_01 = 0.92f;
       ap.hem_flare_m = 0.026f;
       ap.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);

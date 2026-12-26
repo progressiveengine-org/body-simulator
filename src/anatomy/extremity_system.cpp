@@ -242,6 +242,23 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     mesh.vertex_joint_id_b.resize(lnv);
     mesh.vertex_joint_w_a.resize(lnv);
     mesh.vertex_ao.resize(lnv);
+    mesh.vertex_uv.assign(lnv * 2u, 0.0f);
+
+    // Precompute per-digit nail bounding boxes so every one of the 20 alpha-keratin nail plates gets exact
+    // anatomical `[u=width, v=proximal_cuticle..distal_free_edge]` UV coordinates (for lunula, nail bed & free edge!)
+    struct NailBox { float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f; };
+    std::array<std::array<NailBox, 6>, 4> nboxes{};
+    for (size_t li = 0; li < lnv; ++li) {
+      const uint32_t oi = orig_ids[li];
+      if (atlas->vertex_mat[oi] != static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate)) continue;
+      const uint8_t pid = std::min<uint8_t>(atlas->part_id[oi], 3u);
+      const uint8_t dig = std::min<uint8_t>(atlas->digit_id[oi], 5u);
+      auto& nb = nboxes[pid][dig];
+      const float u_c = hands ? pts[oi].z : pts[oi].x;
+      const float v_c = hands ? -pts[oi].y : pts[oi].z;  // Proximal cuticle -> distal fingertip/toetip
+      nb.u0 = std::min(nb.u0, u_c); nb.u1 = std::max(nb.u1, u_c);
+      nb.v0 = std::min(nb.v0, v_c); nb.v1 = std::max(nb.v1, v_c);
+    }
 
     for (size_t li = 0; li < lnv; ++li) {
       const uint32_t oi = orig_ids[li];
@@ -249,14 +266,21 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       mesh.positions[li * 3u + 1u] = pts[oi].y;
       mesh.positions[li * 3u + 2u] = pts[oi].z;
       mesh.vertex_material[li] = atlas->vertex_mat[oi];
-      if (atlas->vertex_mat[oi] == static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate)) {
+      const bool is_nail = (atlas->vertex_mat[oi] == static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate));
+      if (is_nail) {
         ++res.nail_vertices;
+        const uint8_t pid = std::min<uint8_t>(atlas->part_id[oi], 3u);
+        const uint8_t dig = std::min<uint8_t>(atlas->digit_id[oi], 5u);
+        const auto& nb = nboxes[pid][dig];
+        const float u_c = hands ? pts[oi].z : pts[oi].x;
+        const float v_c = hands ? -pts[oi].y : pts[oi].z;
+        mesh.vertex_uv[li * 2u + 0u] = clamp01((u_c - nb.u0) / std::max(1e-4f, nb.u1 - nb.u0));
+        mesh.vertex_uv[li * 2u + 1u] = clamp01((v_c - nb.v0) / std::max(1e-4f, nb.v1 - nb.v0));
       }
       mesh.vertex_joint_id[li] = atlas->joint_id_a[oi];
       mesh.vertex_joint_id_b[li] = atlas->joint_id_b[oi];
       mesh.vertex_joint_w_a[li] = static_cast<float>(atlas->joint_w_a[oi]) / 255.0f;
       // Subtle ambient shading in proximal finger/toe webspaces; crisp bright keratin on nails
-      const bool is_nail = (atlas->vertex_mat[oi] == static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate));
       const float ao = is_nail ? 0.96f : ((atlas->digit_id[oi] > 0u && atlas->phal_id[oi] == 1u) ? 0.84f : 0.93f);
       mesh.vertex_ao[li] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 140L, 252L));
     }

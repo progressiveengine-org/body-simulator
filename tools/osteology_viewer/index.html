@@ -287,7 +287,7 @@
   <header>
     <h1>
       Body Simulator
-      <span class="pill" id="hdr-version" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v115</span>
+      <span class="pill" id="hdr-version" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v116</span>
       <span class="pill" id="hdr-source">102-CT + 20-Rig</span>
     </h1>
     <div class="toolbar-top">
@@ -349,7 +349,7 @@
           <div class="load-hdr-txt">
             <div class="load-title-row">
               <div class="load-title" id="load-title">Loading Body Simulator 3D Atlas</div>
-              <span class="load-ver-pill" id="load-ver-pill">v115</span>
+              <span class="load-ver-pill" id="load-ver-pill">v116</span>
             </div>
             <div class="load-sub" id="load-sub">Initializing clinical CT osteology, muscles &amp; internal organs...</div>
           </div>
@@ -376,7 +376,7 @@
           <button class="load-btn" id="load-retry-btn">Retry Download</button>
         </div>
         <div class="load-foot">
-          <span id="load-ver-foot">Body Simulator v115</span>
+          <span id="load-ver-foot">Body Simulator v116</span>
           <span id="load-build-foot">WebGL2 Studio</span>
         </div>
       </div>
@@ -888,7 +888,11 @@
       p = (jm * vec4(p, 1.0)).xyz;
     }
     vLocalPos = p;
-    gl_Position = uLightVP * (uModel * vec4(p, 1.0));
+    if (aMat >= 197.5 && aMat <= 200.5) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    } else {
+      gl_Position = uLightVP * (uModel * vec4(p, 1.0));
+    }
   }`;
 
   const SHADOW_FS = `#version 300 es
@@ -1152,8 +1156,9 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 159 && mId <= 197) {
-      if (mId == 197) { matDensity = 0.095; xrayTint = vec3(0.92, 0.90, 0.90); }
+    if (mId >= 159 && mId <= 200) {
+      if (mId >= 198) { matDensity = 0.015; xrayTint = vec3(0.84, 0.90, 0.96); }
+      else if (mId == 197) { matDensity = 0.095; xrayTint = vec3(0.92, 0.90, 0.90); }
       else if (mId >= 195) { matDensity = 2.60; xrayTint = vec3(0.96, 0.98, 1.00); }
       else if (mId >= 188) { matDensity = 0.014; xrayTint = vec3(0.84, 0.88, 0.92); }
       else if (mId >= 186) { matDensity = 0.014; xrayTint = vec3(0.84, 0.88, 0.92); }
@@ -1352,8 +1357,7 @@
     return noise3(p) * 0.64 + noise3(p * 2.17 + vec3(4.1, 1.7, 8.3)) * 0.36;
   }
   float fbm3(vec3 p) {
-    return noise3(p) * 0.54 + noise3(p * 2.13 + vec3(4.1, 1.7, 8.3)) * 0.30
-         + noise3(p * 4.41 + vec3(9.2, 5.4, 2.1)) * 0.16;
+    return fbm2(p);
   }
   float ign(vec2 xy) {
     return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
@@ -1447,6 +1451,35 @@
       thicknessSum += max(0.0, proj.z - dBlocker);
     }
     return vec2(lit / 12.0, clamp((thicknessSum / 12.0) * 24.0, 0.0, 1.0));
+  }
+
+  vec3 evalStudioIblDiff(vec3 dir, vec3 keyDir, int preset) {
+    vec3 d = normalize(dir);
+    vec3 fillDir = normalize(vec3(-keyDir.z * 0.88 - keyDir.x * 0.35, 0.24, keyDir.x * 0.88 - keyDir.z * 0.35));
+    vec3 rimDir  = normalize(vec3(-keyDir.x * 0.78, 0.56, -keyDir.z * 0.78));
+    vec3 topDir  = normalize(vec3(0.05, 0.98, 0.14));
+    vec3 domeBot, domeMid, domeTop, keyCol, fillCol, rimCol, topCol;
+    if (preset == 1) {
+      domeBot = vec3(0.045, 0.036, 0.028); domeMid = vec3(0.095, 0.080, 0.066); domeTop = vec3(0.18, 0.15, 0.12);
+      keyCol  = vec3(1.55, 1.24, 0.88);    fillCol = vec3(0.32, 0.36, 0.44);
+      rimCol  = vec3(0.92, 0.78, 0.58);    topCol  = vec3(0.42, 0.36, 0.28);
+    } else if (preset == 2) {
+      domeBot = vec3(0.055, 0.072, 0.092); domeMid = vec3(0.13, 0.16, 0.20); domeTop = vec3(0.28, 0.33, 0.38);
+      keyCol  = vec3(1.38, 1.46, 1.56);    fillCol = vec3(0.46, 0.56, 0.68);
+      rimCol  = vec3(0.76, 0.92, 1.10);    topCol  = vec3(0.95, 1.02, 1.08);
+    } else if (preset == 3) {
+      domeBot = vec3(0.28, 0.28, 0.29); domeMid = vec3(0.46, 0.48, 0.51); domeTop = vec3(0.68, 0.71, 0.75);
+      keyCol  = vec3(1.32, 1.26, 1.18); fillCol = vec3(0.58, 0.64, 0.74);
+      rimCol  = vec3(0.86, 0.90, 0.96); topCol  = vec3(0.75, 0.77, 0.80);
+    } else {
+      domeBot = vec3(0.052, 0.050, 0.054); domeMid = vec3(0.115, 0.122, 0.138); domeTop = vec3(0.21, 0.225, 0.255);
+      keyCol  = vec3(1.42, 1.28, 1.10);    fillCol = vec3(0.38, 0.46, 0.58);
+      rimCol  = vec3(0.74, 0.86, 1.04);    topCol  = vec3(0.52, 0.54, 0.58);
+    }
+    float upT = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 env = mix(mix(domeBot, domeMid, smoothstep(0.0, 0.52, upT)), domeTop, smoothstep(0.48, 1.0, upT));
+    return env + keyCol * (max(0.0, dot(d, keyDir)) * 0.48) + fillCol * (max(0.0, dot(d, fillDir)) * 0.48)
+               + rimCol * (max(0.0, dot(d, rimDir)) * 0.42) + topCol * (max(0.0, dot(d, topDir)) * 0.46);
   }
 
   vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
@@ -1656,17 +1689,26 @@
 
     if (isBack) {
       // Phase 4 v71 Authentic Per-Organ Internal Cross-Sectional Histology when dragging the live 3D Slice plane!
+      // Hoist ONE shared Voronoi evaluation for all slice-cut organs (eliminates 10 redundant 27-tap loops -> 3x faster compile!)
       float pore = smoothstep(0.28, 0.72, nMid * 0.58 + nFine * 0.42);
       baseCol = mix(vec3(0.14, 0.032, 0.024), vec3(0.54, 0.31, 0.18), pore);
       rough = mix(0.68, 0.36, pore); coat = 0.32; coatRough = 0.18; sss = 0.38;
+      float backV = 0.25;
+      bool needBackV = (mId == 36 || mId == 107 || mId == 136 || mId == 141 || mId == 167 || mId == 168 ||
+                        mId == 170 || mId == 171 || mId == 175 || mId == 176 || (mId >= 182 && mId <= 185));
+      if (needBackV) {
+        float bSc = (mId == 36) ? 185.0 : ((mId == 136 || mId == 168) ? 300.0 : ((mId == 141 || mId == 171 || mId >= 184) ? 215.0 : 260.0));
+        float bWr = (mId >= 170) ? 1.2 : 0.0;
+        backV = voronoiEdge3(lp * bSc + vec3(nMacro * bWr));
+      }
       if (mId >= 159 && mId <= 185) {
         if (mId >= 184) {
-          float vCell = smoothstep(0.05, 0.24, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
+          float vCell = smoothstep(0.05, 0.24, backV);
           baseCol = (mId == 185) ? mix(vec3(0.76, 0.56, 0.56), vec3(0.92, 0.78, 0.74), vCell)
                                  : mix(vec3(0.68, 0.44, 0.08), vec3(0.95, 0.75, 0.22), vCell);
           rough = 0.20; coat = 0.68; sss = 0.76;
         } else if (mId >= 182) {
-          float fol = smoothstep(0.20, 0.80, voronoiEdge3(lp * 250.0 + vec3(nMacro * 1.3)));
+          float fol = smoothstep(0.20, 0.80, backV);
           baseCol = (mId == 183) ? mix(vec3(0.66, 0.84, 0.72), vec3(0.92, 0.96, 0.86), fol)
                                  : mix(vec3(0.58, 0.24, 0.30), vec3(0.84, 0.46, 0.48), fol);
           rough = 0.18; coat = 0.72; sss = 0.78;
@@ -1682,44 +1724,38 @@
                   : mix(vec3(0.84, 0.72, 0.69), vec3(0.95, 0.87, 0.84), fib)));
           rough = 0.24; coat = 0.58; sss = 0.72;
         } else if (mId >= 175) {
-          // Lymphatic node / duct interior: lymphoid follicles & pale celadon chyle lumen!
-          float fol = smoothstep(0.20, 0.80, voronoiEdge3(lp * 260.0 + vec3(nMacro * 1.4)));
+          float fol = smoothstep(0.20, 0.80, backV);
           baseCol = (mId == 176) ? mix(vec3(0.16, 0.42, 0.25), vec3(0.46, 0.76, 0.50), fol)
                                  : mix(vec3(0.36, 0.68, 0.46), vec3(0.76, 0.94, 0.78), fol);
           rough = 0.18; coat = 0.68; sss = 0.72;
         } else if (mId == 170) {
-          // Thyroid cut interior: translucent amber-rose colloid-filled follicular lobules!
-          float foll = smoothstep(0.20, 0.80, voronoiEdge3(lp * 280.0 + vec3(nMacro * 1.4)));
+          float foll = smoothstep(0.20, 0.80, backV);
           baseCol = mix(vec3(0.42, 0.11, 0.13), vec3(0.78, 0.36, 0.28), foll);
           rough = 0.18; coat = 0.66; sss = 0.68;
         } else if (mId == 171) {
-          // Thymus cut interior: pinkish-gold lobules shifting to adipose trabeculae with age!
-          float lob = smoothstep(0.22, 0.78, voronoiEdge3(lp * 210.0 + vec3(nMacro * 1.2)));
+          float lob = smoothstep(0.22, 0.78, backV);
           baseCol = mix(mix(vec3(0.66, 0.44, 0.40), vec3(0.86, 0.68, 0.56), lob),
                         mix(vec3(0.76, 0.58, 0.22), vec3(0.92, 0.80, 0.42), lob), clamp(ageOss * 0.9, 0.0, 0.9));
           rough = 0.24; coat = 0.50; sss = 0.66;
         } else if (mId >= 172) {
-          // Uterus / Prostate / Gonad cut interior: smooth myometrial/stromal bundles & mucosal lining!
           float fib = smoothstep(0.18, 0.82, nMid * 0.58 + nFine * 0.42);
           baseCol = (mId == 173) ? mix(vec3(0.74, 0.60, 0.54), vec3(0.92, 0.84, 0.78), fib)
                                  : mix(vec3(0.46, 0.16, 0.19), vec3(0.76, 0.36, 0.36), fib);
           rough = 0.20; coat = 0.64; sss = 0.68;
         } else if (mId == 159) {
-          // Brain cut interior: grey-matter cortical ribbon framing pearly-ivory centrum semiovale white matter!
           float wmCore = smoothstep(0.30, 0.72, nMacro * 0.55 + nMid * 0.45);
           baseCol = mix(vec3(0.74, 0.54, 0.50), vec3(0.93, 0.89, 0.84), wmCore);
           rough = 0.21; coat = 0.58; sss = 0.64;
         } else if (mId == 162) {
-          // Cerebellum cut interior: radiating branching Arbor Vitae white matter inside rosy folial cortex!
           float arb = smoothstep(0.38, 0.72, 0.5 + 0.5 * sin(lp.y * 420.0 + lp.z * 320.0 + nMacro * 5.0));
           baseCol = mix(vec3(0.66, 0.41, 0.39), vec3(0.94, 0.90, 0.85), arb * 0.78);
           rough = 0.22; coat = 0.56; sss = 0.62;
         } else if (mId == 167) {
-          float alv = 1.0 - smoothstep(0.03, 0.22, voronoiEdge3(lp * 260.0));
+          float alv = 1.0 - smoothstep(0.03, 0.22, backV);
           baseCol = mix(vec3(0.82, 0.52, 0.54), vec3(0.24, 0.075, 0.095), alv * 0.68);
           rough = mix(0.32, 0.66, alv); coat = 0.26; sss = 0.58;
         } else if (mId == 168) {
-          float lob = smoothstep(0.04, 0.24, voronoiEdge3(lp * 300.0));
+          float lob = smoothstep(0.04, 0.24, backV);
           baseCol = mix(vec3(0.50, 0.24, 0.19), vec3(0.24, 0.048, 0.040), lob);
           rough = 0.18; coat = 0.66; sss = 0.56;
         } else if (mId == 169) {
@@ -1734,7 +1770,6 @@
         else { baseCol = vec3(0.82, 0.80, 0.77); rough = 0.26; coat = 0.46; sss = 0.46; }
       } else if (mId >= 152 && mId <= 158) {
         if (mId == 152) {
-          // Kidney live Slice interior: granular reddish-tan cortex + radially-striated Malpighi medullary pyramids!
           float pyr = smoothstep(0.32, 0.74, 0.5 + 0.5 * sin(lp.y * 190.0 + abs(lp.x) * 140.0 + nMacro * 3.8));
           float stria = 0.5 + 0.5 * sin(lp.y * 920.0 + nMid * 4.0);
           baseCol = mix(vec3(0.68, 0.34, 0.27), mix(vec3(0.24, 0.038, 0.055), vec3(0.48, 0.10, 0.13), stria), pyr * 0.72);
@@ -1747,7 +1782,6 @@
         else { baseCol = vec3(0.67, 0.33, 0.26); rough = 0.28; coat = 0.44; sss = 0.60; }
       } else if (mId >= 144 && mId <= 151) {
         if (mId == 145 || mId == 151) {
-          // Stomach interior: deep crimson corrugated gastric mucosal rugae folds!
           float rugae = 0.5 + 0.5 * sin(lp.x * 360.0 + lp.y * 280.0 + nMacro * 5.2);
           baseCol = mix(vec3(0.28, 0.036, 0.052), vec3(0.66, 0.15, 0.17), rugae);
           rough = mix(0.24, 0.11, rugae); coat = 0.70; sss = 0.66;
@@ -1759,17 +1793,14 @@
         else { baseCol = vec3(0.68, 0.32, 0.30); rough = 0.28; coat = 0.42; sss = 0.62; }
       } else if (mId >= 136 && mId <= 143) {
         if (mId == 136) {
-          // Liver live Slice interior: hexagonal classic hepatic lobules ("nutmeg parenchyma") + portal triad dots!
-          float lob = smoothstep(0.04, 0.24, voronoiEdge3(lp * 300.0));
+          float lob = smoothstep(0.04, 0.24, backV);
           baseCol = mix(vec3(0.52, 0.25, 0.20), mix(vec3(0.18, 0.032, 0.026), vec3(0.38, 0.088, 0.068), nMid), lob);
           rough = 0.18; coat = 0.68; sss = 0.56;
         } else if (mId == 141) {
-          // Pancreas live Slice interior: golden-cream exocrine acinar lobules w/ pale fibrous septa!
-          float acin = smoothstep(0.04, 0.20, voronoiEdge3(lp * 220.0));
+          float acin = smoothstep(0.04, 0.20, backV);
           baseCol = mix(vec3(0.95, 0.88, 0.74), vec3(0.82, 0.61, 0.38), acin);
           rough = 0.32; coat = 0.36; sss = 0.58;
         } else if (mId == 143) {
-          // Spleen live Slice interior: royal crimson red pulp speckled w/ ivory white-pulp Malpighian nodules!
           float wp = smoothstep(0.76, 0.90, nFine * 0.6 + nMid * 0.4);
           baseCol = mix(vec3(0.28, 0.045, 0.095), vec3(0.84, 0.78, 0.74), wp * 0.65);
           rough = 0.21; coat = 0.60; sss = 0.56;
@@ -1779,8 +1810,7 @@
         else { baseCol = vec3(0.86, 0.82, 0.74); rough = 0.28; coat = 0.40; sss = 0.54; }
       } else if (mId >= 107 && mId <= 113) {
         if (mId == 107) {
-          // Lung live Slice interior: spongy porous alveolar honeycombing + subtle anthracosis & septal vessels!
-          float alv = 1.0 - smoothstep(0.03, 0.22, voronoiEdge3(lp * 260.0));
+          float alv = 1.0 - smoothstep(0.03, 0.22, backV);
           float anth = smoothstep(0.68, 0.88, nMacro * 0.6 + nMid * 0.4) * (0.18 + 0.52 * ageOss);
           baseCol = mix(vec3(0.84, 0.54, 0.56), vec3(0.24, 0.072, 0.092), alv * 0.68);
           baseCol = mix(baseCol, vec3(0.16, 0.16, 0.20), anth * 0.40);
@@ -1790,7 +1820,6 @@
         else { baseCol = vec3(0.76, 0.64, 0.62); rough = 0.34; coat = 0.30; sss = 0.44; }
       } else if (mId >= 100) {
         if (mId == 100) {
-          // Heart live Slice interior: criss-crossing endocardial trabeculae carneae & muscular wall!
           float trab = 0.5 + 0.5 * sin(lp.x * 460.0 + lp.y * 340.0 + nMacro * 5.8) * cos(lp.y * 400.0 - lp.z * 340.0);
           baseCol = mix(vec3(0.28, 0.044, 0.052), vec3(0.60, 0.165, 0.160), trab);
           rough = mix(0.28, 0.14, trab); coat = 0.64; sss = 0.60;
@@ -1801,8 +1830,7 @@
         else if (mId == 101) { baseCol = vec3(0.50, 0.14, 0.13); rough = 0.28; coat = 0.28; sss = 0.38; }
         else { baseCol = vec3(0.82, 0.74, 0.30); rough = 0.28; coat = 0.26; sss = 0.36; }
       } else if (mId == 36) {
-        // Skeletal Muscle live Slice interior: polygonal myofibril fascicle mosaic framed by silvery perimysium!
-        float perim = 1.0 - smoothstep(0.03, 0.16, voronoiEdge3(lp * 185.0));
+        float perim = 1.0 - smoothstep(0.03, 0.16, backV);
         baseCol = mix(mix(vec3(0.42, 0.088, 0.085), vec3(0.58, 0.16, 0.15), nMid), vec3(0.88, 0.83, 0.80), perim * 0.72);
         rough = mix(0.34, 0.24, perim); coat = 0.36; sss = 0.56;
       } else if (mId >= 40) { baseCol = (mId == 47) ? vec3(0.14, 0.16, 0.21) : vec3(0.76, 0.54, 0.38); rough = 0.56; coat = 0.14; sss = 0.42; }
@@ -2039,11 +2067,19 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 197) {
+    } else if (mId >= 159 && mId <= 200) {
       // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174, 177..180),
       // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183), Phase 5B Ganglia (181),
-      // Phase 6A Adipose/Mammary (184..185), Stage 3 Hair (186..187) & Stage 4 Clothing/Nails (188..197)!
-      if (mId == 197) {
+      // Phase 6A Adipose/Mammary (184..185), Stage 3 Hair (186..187), Stage 4 Clothing/Nails (188..197) & Stage 4.7 Eye Shells (198..200)!
+      if (mId >= 199) {
+        // Translucent outer CorneaRefractiveDome (200) & EyeOcclusionShell (199) are skipped in the opaque WebGL2 pass
+        // so the recessed Gullstrand iris & scleral clearcoat remain unobstructed!
+        discard;
+      } else if (mId == 198) {
+        baseCol = vec3(0.88, 0.76, 0.74);
+        rough = 0.03; sss = 0.52; coat = 1.0; coatRough = 0.014; f0Scalar = 0.024;
+        sssTint = vec3(0.95, 0.72, 0.68);
+      } else if (mId == 197) {
         float ridge = 0.5 + 0.5 * sin(lp.y * 2800.0 + nFine * 2.2);
         baseCol = mix(vec3(0.68, 0.48, 0.44), vec3(0.84, 0.72, 0.68), ridge * 0.42 + nMid * 0.35);
         rough = 0.24; sss = 0.46; coat = 0.58; coatRough = 0.08; f0Scalar = 0.044;
@@ -2084,8 +2120,9 @@
         sheenTint = mix(min(vec3(0.85), baseCol * 1.85), vec3(0.76, 0.78, 0.82), liveGrayMix);
         sssTint = mix(min(vec3(0.95), baseCol * 2.10 + vec3(0.012, 0.005, 0.002)), vec3(0.70, 0.72, 0.76), liveGrayMix);
       } else if (mId == 185) {
-        float lob = smoothstep(0.05, 0.28, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
-        float duct = 1.0 - smoothstep(0.03, 0.16, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
+        float vMam = voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9));
+        float lob = smoothstep(0.05, 0.28, vMam);
+        float duct = 1.0 - smoothstep(0.03, 0.16, vMam);
         vec3 acini = mix(vec3(0.74, 0.49, 0.51), vec3(0.94, 0.82, 0.78), lob * 0.62 + nMid * 0.38);
         baseCol = mix(acini, vec3(0.91, 0.87, 0.84), duct * 0.34);
         rough = mix(0.40, 0.24, lob); sss = 0.80; coat = 0.30; coatRough = 0.20; f0Scalar = 0.042;
@@ -2106,13 +2143,12 @@
         baseCol *= mix(1.0, 0.68, septum);
         float pxV = length(fwidth(lp));
         float fadeMV = 1.0 - smoothstep(0.0028, 0.0110, pxV);
-        float eV = 0.0032;
-        vec3 gV = vec3(
-          sqrt(clamp(voronoiEdge3((lp + vec3(eV, 0.0, 0.0)) * 62.0 + wv * 0.85) * 1.35, 0.0, 1.0)) - hMac,
-          sqrt(clamp(voronoiEdge3((lp + vec3(0.0, eV, 0.0)) * 62.0 + wv * 0.85) * 1.35, 0.0, 1.0)) - hMac,
-          sqrt(clamp(voronoiEdge3((lp + vec3(0.0, 0.0, eV)) * 62.0 + wv * 0.85) * 1.35, 0.0, 1.0)) - hMac);
-        gV -= n * dot(gV, n);
-        n = normalize(n - gV * (0.20 * fadeMV * uRelief));
+        vec3 dPdxV = dFdx(vWorldPos), dPdyV = dFdy(vWorldPos);
+        vec3 r1V = cross(dPdyV, n), r2V = cross(n, dPdxV);
+        float detV = dot(dPdxV, r1V);
+        if (abs(detV) > 1e-8) {
+          n = normalize(n - (r1V * dFdx(hMac) + r2V * dFdy(hMac)) * (sign(detV) * 0.045 * fadeMV * uRelief / max(abs(detV), 1e-4)));
+        }
         rough = mix(0.66, 0.34, dome * (1.0 - septum));
         sss = mix(0.48, 0.92, dome * (1.0 - septum));
         coat = 0.36 * pow(dome, 2.8) * (1.0 - septum);
@@ -2697,16 +2733,15 @@
       }
 
       baseCol = skinCol * mix(0.91, 1.02, cavOcc);
-      float eSp = 0.0009;
+      // Hardware dFdx/dFdy tangent micro-bump (replaces 6 extra 27-tap Voronoi calls -> instant WebGL2 shader compile!)
       float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl);
-      float hx = sqrt(clamp(voronoiEdge3((lp + vec3(eSp, 0.0, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
-               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((lp + vec3(eSp, 0.0, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore;
-      float hy = sqrt(clamp(voronoiEdge3((lp + vec3(0.0, eSp, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
-               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((lp + vec3(0.0, eSp, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
-               + (sin((lp.y + eSp) * 440.0 + lp.x * 160.0 + nMacro * 7.5) * 0.5 + 0.5) * (0.14 * ageEl);
-      float hz = sqrt(clamp(voronoiEdge3((lp + vec3(0.0, 0.0, eSp)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
-               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((lp + vec3(0.0, 0.0, eSp)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore;
-      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.14 + 0.09 * ageEl) + vec3(faceWrSlopeX, faceWrSlopeY, 0.0) * 0.18;
+      vec3 dPdxS = dFdx(vWorldPos), dPdyS = dFdy(vWorldPos);
+      vec3 r1S = cross(dPdyS, n), r2S = cross(n, dPdxS);
+      float detS = dot(dPdxS, r1S);
+      vec3 gSkin = vec3(faceWrSlopeX, faceWrSlopeY, 0.0) * 0.18;
+      if (abs(detS) > 1e-8) {
+        gSkin += (r1S * dFdx(h0) + r2S * dFdy(h0)) * (sign(detS) * (0.022 + 0.014 * ageEl) / max(abs(detS), 1e-4));
+      }
       gSkin -= n * dot(gSkin, n);
       n = normalize(n - gSkin * uRelief);
 
@@ -2742,19 +2777,13 @@
       baseCol = mix(lobCol, vec3(0.82, 0.66, 0.54), septum * 0.36);
       baseCol = mix(baseCol, vec3(0.60, 0.16, 0.14), capA * 0.34);
       baseCol *= mix(1.0, 0.88, septum);
-      float eAm = 0.0026;
-      vec3 gAm = vec3(
-        sqrt(clamp(voronoiEdge3((lp + vec3(eAm, 0.0, 0.0)) * 78.0 + wf * 0.88) * 1.35, 0.0, 1.0)) - hMac,
-        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, eAm, 0.0)) * 78.0 + wf * 0.88) * 1.35, 0.0, 1.0)) - hMac,
-        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, 0.0, eAm)) * 78.0 + wf * 0.88) * 1.35, 0.0, 1.0)) - hMac);
-      float eAp = 0.0013;
-      vec3 gAp = vec3(
-        sqrt(clamp(voronoiEdge3((lp + vec3(eAp, 0.0, 0.0)) * 185.0 + wf * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
-        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, eAp, 0.0)) * 185.0 + wf * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
-        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, 0.0, eAp)) * 185.0 + wf * 0.94) * 1.35, 0.0, 1.0)) - hPrl);
-      vec3 gTotA = gAm * (0.14 * fadeMac) + gAp * (0.14 * fadePrl);
-      gTotA -= n * dot(gTotA, n);
-      n = normalize(n - gTotA * uRelief);
+      float hTotA = hMac * (0.55 * fadeMac) + hPrl * (0.45 * fadePrl);
+      vec3 dPdxA = dFdx(vWorldPos), dPdyA = dFdy(vWorldPos);
+      vec3 r1A = cross(dPdyA, n), r2A = cross(n, dPdxA);
+      float detA = dot(dPdxA, r1A);
+      if (abs(detA) > 1e-8) {
+        n = normalize(n - (r1A * dFdx(hTotA) + r2A * dFdy(hTotA)) * (sign(detA) * 0.042 * uRelief / max(abs(detA), 1e-4)));
+      }
       rough = mix(0.72, 0.39, dome * (1.0 - septum));
       sss = mix(0.50, 0.94, dome * (1.0 - septum));
       coat = 0.28 * pow(dome, 3.0) * (1.0 - septum);
@@ -2799,15 +2828,16 @@
     float isSkinMat    = (mId == 41) ? 1.0 : 0.0;
     float isTendonLike = (mId == 37 || mId == 38) ? 1.0 : clamp(vCartBlend, 0.0, 1.0);
     float aoStrengthMat = (mId == 3 || mId == 43) ? 0.28
-                          : ((isSkinMat > 0.5) ? 0.58
+                          : ((isSkinMat > 0.5) ? 0.44
                           : ((isAdiposeMat > 0.5) ? 0.80
                           : ((isMuscleMat > 0.5) ? mix(0.84, 0.76, isTendonLike)
                           : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0))))));
     vec3 boneAoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
     vec3 musAoTint  = mix(vec3(0.38, 0.06, 0.08), vec3(0.48, 0.36, 0.36), isTendonLike);
-    vec3 aoTint = mix(mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.42, 0.17, 0.045), isAdiposeMat), vec3(0.58, 0.25, 0.18), isSkinMat);
+    vec3 aoTint = mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.42, 0.17, 0.045), isAdiposeMat);
     float aoCurve = (isMuscleMat > 0.5 || isAdiposeMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
-    vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), aoCurve);
+    vec3 bakedAoCol = (isSkinMat > 0.5) ? mix(vec3(0.58, 0.47, 0.43), vec3(1.0), aoCurve)
+                                        : mix(baseCol * aoTint, vec3(1.0), aoCurve);
     baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
 
     if (uShowHeatmap == 1 && vStress > 0.05) {
@@ -2863,7 +2893,7 @@
       vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.36 + 0.64 * shadow);
       float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.48 * sss) / (1.0 + 0.48 * sss)) - ndlFill;
       sssContrib = (bandRgb * mix(vec3(1.0), sssTint, 0.56) * 0.84
-                  + sssTint * (termPeak * 0.34 + backScatter * 0.58)) * keyIrr
+                  + sssTint * (termPeak * 0.22 + backScatter * 0.52)) * keyIrr
                  + sssTint * max(0.0, fillWrap) * 0.32 * fillIrr;
     }
 
@@ -2892,9 +2922,9 @@
 
     vec3 nRefl = (anisoActive > 0.5) ? normalize(n - anisoB * (dot(anisoB, v) * 0.24)) : n;
     vec3 reflDir = reflect(-v, nRefl);
-    vec3 iblDiff = evalStudioIBL(n, 0.96, lKey, uLightPreset);
+    vec3 iblDiff = evalStudioIblDiff(n, lKey, uLightPreset);
     vec3 iblSpec = evalStudioIBL(reflDir, rough, lKey, uLightPreset);
-    vec3 iblCoat = evalStudioIBL(reflect(-v, n), coatRough, lKey, uLightPreset);
+    vec3 iblCoat = (coat > 0.01) ? evalStudioIBL(reflect(-v, n), coatRough, lKey, uLightPreset) : vec3(0.0);
 
     vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
     float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
@@ -3413,7 +3443,20 @@
     return { p, vs, fs, label };
   }
 
+  let _contextLost = false;
+  canvas.addEventListener("webglcontextlost", (ev) => {
+    ev.preventDefault();
+    _contextLost = true;
+    _shaderHandles = null;
+    _shadersReady = false;
+  }, false);
+
   function finishProg(h) {
+    if (_contextLost || gl.isContextLost()) {
+      _shaderHandles = null;
+      _shadersReady = false;
+      throw new Error(`[${h.label || "shader"}] WebGL2 context lost during GPU shader compile`);
+    }
     if (!gl.getProgramParameter(h.p, gl.LINK_STATUS)) {
       let detail = gl.getProgramInfoLog(h.p) || "Unknown link error";
       if (!gl.getShaderParameter(h.vs, gl.COMPILE_STATUS)) {
@@ -3421,6 +3464,8 @@
       } else if (!gl.getShaderParameter(h.fs, gl.COMPILE_STATUS)) {
         detail = `[FS] ${gl.getShaderInfoLog(h.fs) || "compile failed"}`;
       }
+      _shaderHandles = null;
+      _shadersReady = false;
       const err = new Error(`[${h.label || "shader"}] ${detail}`);
       const hud = document.getElementById("hud-info");
       if (hud) hud.textContent = err.message;
@@ -11788,7 +11833,7 @@
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
                 (hasFasHide && pt.name.startsWith("Fascia_")) ||
                 (hasAdiHide && pt.name.startsWith("Adipose_")) ||
-                (state.showSkin && (pt.name === "Adipose_FacialPads" || pt.name === "Muscles_HeadNeck" || pt.name === "Hand_L" || pt.name === "Hand_R" || pt.name === "Foot_L" || pt.name === "Foot_R" || pt.name === "Muscles_ForearmHand" || pt.name === "Muscles_LowerLegFoot")) ||
+                (state.showSkin && (pt.name === "Adipose_FacialPads" || pt.name === "Muscles_HeadNeck" || pt.name.startsWith("Hand") || pt.name.startsWith("Foot") || pt.name.startsWith("Tal_") || pt.name.startsWith("Cal_") || pt.name.startsWith("Nav_") || pt.name.startsWith("Cub_") || pt.name.includes("Cun_") || pt.name === "Muscles_ForearmHand" || pt.name === "Muscles_LowerLegFoot")) ||
                 (hasSkinHide && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_"))) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
                 (hasOrgHide && isCardPart) ||
@@ -12412,7 +12457,7 @@
     });
   });
 
-  const APP_VERSION = "v115";
+  const APP_VERSION = "v116";
   const APP_BUILD_SHA = "__BS_BUILD_SHA__";
   const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
   const LOADER_VQ = `?v=${APP_VERSION}`;

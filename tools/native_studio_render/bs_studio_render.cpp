@@ -328,6 +328,10 @@ int main(int argc, char** argv) {
   std::string expression_name;
   float gaze_yaw_deg = 0.0f;
   float gaze_pitch_deg = 0.0f;
+  bool gaze_camera = false;
+  bool include_oral = true;
+  float dof_strength = 0.0f;
+  float film_grain = 0.0f;
   float blink_01 = 0.0f;
   float pupil_01 = 0.28f;
   std::string character_slug;
@@ -377,6 +381,8 @@ int main(int argc, char** argv) {
     if (k == "--no-collision-guard") { pose_collision_guard = false; continue; }
     if (k == "--no-cockpit-props") { drivesim_props = false; continue; }
     if (k == "--no-skin-maps") { disable_skin_maps = true; continue; }
+    if (k == "--gaze-camera") { gaze_camera = true; continue; }
+    if (k == "--no-oral") { include_oral = false; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -507,6 +513,10 @@ int main(int argc, char** argv) {
       gaze_yaw_deg = std::clamp(std::strtof(v.c_str(), nullptr), -25.0f, 25.0f);
     } else if (k == "--gaze-pitch") {
       gaze_pitch_deg = std::clamp(std::strtof(v.c_str(), nullptr), -18.0f, 18.0f);
+    } else if (k == "--dof") {
+      dof_strength = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.5f);
+    } else if (k == "--grain") {
+      film_grain = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 0.05f);
     } else if (k == "--blink") {
       blink_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--pupil") {
@@ -1232,6 +1242,7 @@ int main(int argc, char** argv) {
       bs::anatomy::FaceHeadBuildOptions fopt{};
       fopt.include_head_skin = (face_mode != "eyes");
       fopt.include_gullstrand_eyes = (face_mode != "head");
+      fopt.include_oral_cavity = (include_oral && fopt.include_head_skin);
       fopt.pupil_dilation_01 = pupil_01;
       if (!expression_name.empty()) {
         bs::anatomy::FacialExpressionFacs exf{};
@@ -1240,7 +1251,22 @@ int main(int argc, char** argv) {
           fopt.override_facs = true;
         }
       }
-      if (std::fabs(gaze_yaw_deg) > 0.01f || std::fabs(gaze_pitch_deg) > 0.01f || blink_01 > 0.01f) {
+      float eff_gaze_yaw = gaze_yaw_deg;
+      float eff_gaze_pitch = gaze_pitch_deg;
+      if (gaze_camera) {
+        float pose_head_yaw = 0.0f, pose_head_pitch = 0.0f;
+        if (!pose_name.empty()) {
+          std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> pe_tmp{};
+          std::array<float, 3> pr_tmp{};
+          if (bs::physics::fill_named_body_pose(pose_name, pe_tmp, pr_tmp)) {
+            pose_head_yaw = pr_tmp[1] + pe_tmp[1][1] + pe_tmp[2][1] + pe_tmp[3][1] + pe_tmp[4][1];
+            pose_head_pitch = -(pr_tmp[0] + pe_tmp[1][0] + pe_tmp[2][0] + pe_tmp[3][0] + pe_tmp[4][0]);
+          }
+        }
+        eff_gaze_yaw = std::clamp(yaw_deg - pose_head_yaw, -22.0f, 22.0f);
+        eff_gaze_pitch = std::clamp(pitch_deg - pose_head_pitch, -14.0f, 14.0f);
+      }
+      if (gaze_camera || std::fabs(eff_gaze_yaw) > 0.01f || std::fabs(eff_gaze_pitch) > 0.01f || blink_01 > 0.01f) {
         if (!fopt.override_facs) {
           bs::CharacterGenotypePreset cp{};
           if (bs::parse_character_genotype_preset(gt_inst.preset_id, cp)) {
@@ -1248,8 +1274,8 @@ int main(int argc, char** argv) {
           }
           fopt.override_facs = true;
         }
-        fopt.facs.gaze_yaw_deg = gaze_yaw_deg;
-        fopt.facs.gaze_pitch_deg = gaze_pitch_deg;
+        fopt.facs.gaze_yaw_deg = eff_gaze_yaw;
+        fopt.facs.gaze_pitch_deg = eff_gaze_pitch;
         fopt.facs.blink_l = std::max(fopt.facs.blink_l, blink_01);
         fopt.facs.blink_r = std::max(fopt.facs.blink_r, blink_01);
       }
@@ -1296,14 +1322,54 @@ int main(int argc, char** argv) {
         const auto erep = bs::anatomy::attach_extremities_to_skeleton(sk, g, eopt);
         std::printf("[bs_studio_render] Attached Stage 4A Fleshy Extremities (%s, nails=%zu): %zu layers, %zu tris\n",
                     extremities_mode.c_str(), erep.nail_vertices, erep.layers_built, erep.total_triangles_added);
-        // When rendering opaque full exterior skin (NOT X-Ray or hemisected dissection), hide underlying deep hand/foot
-        // phalangeal bones & extensor tendons underneath `Skin_Hands` & `Skin_Feet` so they never poke through flexed digits!
+        // When rendering opaque full exterior skin (NOT X-Ray or hemisected dissection), hide ALL 54 hand bones,
+        // ALL 52 foot bones, and distal hand/foot tendon/intrinsic-muscle triangles underneath `Skin_Hands` &
+        // `Skin_Feet` so skeletal phalanges and extensor tendons never poke through the fleshy digits!
         if (!xray_mode && skin_mode == "full" && erep.layers_built > 0u) {
           std::erase_if(sk.parts, [&](const bs::anatomy::ProceduralBoneMesh& p) {
-            if (eopt.include_hands && (p.name == "Hand_L" || p.name == "Hand_R" || p.name == "Muscles_ForearmHand")) return true;
-            if (eopt.include_feet && (p.name == "Foot_L" || p.name == "Foot_R" || p.name == "Muscles_LowerLegFoot")) return true;
+            if (p.name.rfind("Skin_", 0) == 0 || p.name.rfind("Cloth_", 0) == 0 ||
+                p.name.rfind("Gear_", 0) == 0 || p.name.rfind("Eyes_", 0) == 0 ||
+                p.name.rfind("Hair_", 0) == 0 || p.name.rfind("Oral_", 0) == 0 ||
+                p.name.rfind("Muscles_", 0) == 0 || p.name.rfind("Ligaments_", 0) == 0) {
+              return false;
+            }
+            const auto j = bs::anatomy::classify_bone_joint(p.name);
+            if (eopt.include_hands && (j == bs::anatomy::RigJointId::HandL || j == bs::anatomy::RigJointId::HandR)) return true;
+            if (eopt.include_feet && (j == bs::anatomy::RigJointId::FootL || j == bs::anatomy::RigJointId::FootR)) return true;
             return false;
           });
+          auto is_stripped_ext_joint = [&](uint8_t jid) {
+            if (eopt.include_hands &&
+                (jid == static_cast<uint8_t>(bs::anatomy::RigJointId::HandL) ||
+                 jid == static_cast<uint8_t>(bs::anatomy::RigJointId::HandR))) return true;
+            if (eopt.include_feet &&
+                (jid == static_cast<uint8_t>(bs::anatomy::RigJointId::FootL) ||
+                 jid == static_cast<uint8_t>(bs::anatomy::RigJointId::FootR))) return true;
+            return false;
+          };
+          for (auto& p : sk.parts) {
+            if (p.name.rfind("Muscles_", 0) != 0 && p.name.rfind("Ligaments_", 0) != 0) continue;
+            if (p.vertex_joint_id.size() != p.positions.size() / 3u) continue;
+            const bool has_jb = (p.vertex_joint_id_b.size() == p.vertex_joint_id.size() &&
+                                 p.vertex_joint_w_a.size() == p.vertex_joint_id.size());
+            std::vector<uint32_t> keep;
+            keep.reserve(p.indices.size());
+            for (size_t ti = 0; ti + 2u < p.indices.size(); ti += 3u) {
+              const uint32_t a = p.indices[ti], b = p.indices[ti + 1u], c = p.indices[ti + 2u];
+              bool drop = is_stripped_ext_joint(p.vertex_joint_id[a]) ||
+                          is_stripped_ext_joint(p.vertex_joint_id[b]) ||
+                          is_stripped_ext_joint(p.vertex_joint_id[c]);
+              if (!drop && has_jb) {
+                drop = (is_stripped_ext_joint(p.vertex_joint_id_b[a]) && p.vertex_joint_w_a[a] < 190u) ||
+                       (is_stripped_ext_joint(p.vertex_joint_id_b[b]) && p.vertex_joint_w_a[b] < 190u) ||
+                       (is_stripped_ext_joint(p.vertex_joint_id_b[c]) && p.vertex_joint_w_a[c] < 190u);
+              }
+              if (!drop) {
+                keep.push_back(a); keep.push_back(b); keep.push_back(c);
+              }
+            }
+            p.indices.swap(keep);
+          }
         }
       }
 
@@ -1495,9 +1561,10 @@ int main(int argc, char** argv) {
     append_skeleton_shifted(s_one, 0.0f, 0.0f);
   }
 
-  // Flatten vertex & index arrays
+  // Flatten vertex & index arrays, partitioning translucent optical shells (196/198/199/200) into Pass 2T!
   std::vector<float> vpos, vnrm, vmat, vao, vfib, vuv;
   std::vector<uint32_t> idxs;
+  std::vector<uint32_t> idxs_trans_occ, idxs_trans_tear, idxs_trans_cornea, idxs_trans_lens;
   std::array<float, 3> bmin{1e9f, 1e9f, 1e9f}, bmax{-1e9f, -1e9f, -1e9f};
   const std::array<float, 3> head_ctr  = !head_centers.empty() ? head_centers[0] : std::array<float, 3>{0, 0, 0};
   const std::array<float, 3> head_ctr2 = (head_centers.size() >= 2u) ? head_centers[1] : head_ctr;
@@ -1526,9 +1593,31 @@ int main(int argc, char** argv) {
       vuv.push_back(has_uv ? p.vertex_uv[i * 2u + 0u] : 0.0f);
       vuv.push_back(has_uv ? p.vertex_uv[i * 2u + 1u] : 0.0f);
     }
-    for (uint32_t idx : p.indices) idxs.push_back(vbase + idx);
+    for (size_t ti = 0; ti + 2u < p.indices.size(); ti += 3u) {
+      const uint32_t ia = p.indices[ti], ib = p.indices[ti + 1u], ic = p.indices[ti + 2u];
+      const uint8_t tm = has_vm ? p.vertex_material[ia] : def_m;
+      if (!xray_mode && (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeOcclusionShell) ||
+                         tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus) ||
+                         tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome) ||
+                         tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::GearOpticalLens))) {
+        auto& dst = (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeOcclusionShell)) ? idxs_trans_occ
+                  : (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus)) ? idxs_trans_tear
+                  : (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome)) ? idxs_trans_cornea
+                  : idxs_trans_lens;
+        dst.push_back(vbase + ia); dst.push_back(vbase + ib); dst.push_back(vbase + ic);
+      } else {
+        idxs.push_back(vbase + ia); idxs.push_back(vbase + ib); idxs.push_back(vbase + ic);
+      }
+    }
   }
-  if (idxs.empty()) {
+  std::vector<uint32_t> idxs_trans;
+  idxs_trans.reserve(idxs_trans_occ.size() + idxs_trans_tear.size() + idxs_trans_cornea.size() + idxs_trans_lens.size());
+  // Strict inner-to-outer optical sorting: 1) Eyelid occlusion shadow, 2) Tear meniscus, 3) Outer cornea, 4) Eyeglass lens
+  idxs_trans.insert(idxs_trans.end(), idxs_trans_occ.begin(), idxs_trans_occ.end());
+  idxs_trans.insert(idxs_trans.end(), idxs_trans_tear.begin(), idxs_trans_tear.end());
+  idxs_trans.insert(idxs_trans.end(), idxs_trans_cornea.begin(), idxs_trans_cornea.end());
+  idxs_trans.insert(idxs_trans.end(), idxs_trans_lens.begin(), idxs_trans_lens.end());
+  if (idxs.empty() && idxs_trans.empty()) {
     std::fprintf(stderr, "[bs_studio_render] No geometry to render for %s\n", target_name.c_str());
     return 1;
   }
@@ -1601,6 +1690,8 @@ int main(int argc, char** argv) {
   const GLuint p_post   = compile_prog(sh.quad_vs, sh.post_fs, "post");
   const GLuint p_sssss  = (!xray_mode && sh.sssss_fs != nullptr)
                               ? compile_prog(sh.quad_vs, sh.sssss_fs, "sssss") : 0u;
+  const GLuint p_trans  = (!xray_mode && sh.trans_fs != nullptr)
+                              ? compile_prog(sh.bone_vs, sh.trans_fs, "trans") : 0u;
   const GLuint p_xacc   = xray_mode ? compile_prog(sh.xray_acc_vs, sh.xray_acc_fs, "xray_acc") : 0u;
   const GLuint p_xpost  = xray_mode ? compile_prog(sh.quad_vs, sh.xray_post_fs, "xray_post") : 0u;
 
@@ -1620,11 +1711,17 @@ int main(int argc, char** argv) {
     glVertexAttribPointer(loc, comps, GL_FLOAT, GL_FALSE, 0, nullptr);
   };
   up_buf(0, vpos, 3); up_buf(1, vnrm, 3); up_buf(2, vmat, 1); up_buf(3, vao, 1); up_buf(4, vfib, 2); up_buf(5, vuv, 2);
-  GLuint ibo = 0;
+  GLuint ibo = 0, ibo_trans = 0;
   glGenBuffers(1, &ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(idxs.size() * sizeof(uint32_t)), idxs.data(), GL_STATIC_DRAW);
   glBindVertexArray(0);
+  if (!idxs_trans.empty()) {
+    glGenBuffers(1, &ibo_trans);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_trans);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(idxs_trans.size() * sizeof(uint32_t)), idxs_trans.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  }
 
   glBindVertexArray(floor_vao);
   const float fverts[12] = {-5.5f,-5.5f, 5.5f,-5.5f, -5.5f,5.5f, 5.5f,-5.5f, 5.5f,5.5f, -5.5f,5.5f};
@@ -1944,6 +2041,42 @@ int main(int argc, char** argv) {
     final_hdr_tex = sss_tex_b;
   }
 
+  // PASS 2T: True Physical Translucent / Transmission / Fresnel Over-Pass (Eyeglass Lenses, Cornea Dome, Tear Meniscus, Eyelid Shadow)
+  if (!idxs_trans.empty() && p_trans != 0u) {
+    GLuint trans_fbo = 0u;
+    glGenFramebuffers(1, &trans_fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, trans_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, final_hdr_tex, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sc_dep, 0);
+    const GLenum trans_buf = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &trans_buf);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+      glViewport(0, 0, width, height);
+      glEnable(GL_DEPTH_TEST);
+      glDepthMask(GL_FALSE);
+      glDisable(GL_CULL_FACE);
+      glEnable(GL_BLEND);
+      glBlendEquation(GL_FUNC_ADD);
+      glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+      glUseProgram(p_trans);
+      glUniformMatrix4fv(glGetUniformLocation(p_trans, "uMvp"), 1, GL_FALSE, mvp.data());
+      glUniformMatrix4fv(glGetUniformLocation(p_trans, "uModel"), 1, GL_FALSE, model.data());
+      glUniform3fv(glGetUniformLocation(p_trans, "uCamPos"), 1, cam_pos.data());
+      glUniform3fv(glGetUniformLocation(p_trans, "uKeyDir"), 1, key_dir.data());
+      glUniform1i(glGetUniformLocation(p_trans, "uLightPreset"), preset_idx);
+      glUniform1f(glGetUniformLocation(p_trans, "uExposure"), 1.08f);
+      glUniform1f(glGetUniformLocation(p_trans, "uHdrEncode"), hdr_enc);
+      glBindVertexArray(mesh_vao);
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_trans);
+      glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs_trans.size()), GL_UNSIGNED_INT, nullptr);
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+      glDisable(GL_BLEND);
+      glDisable(GL_DEPTH_TEST);
+    }
+    glDeleteFramebuffers(1, &trans_fbo);
+    glBindVertexArray(quad_vao);
+  }
+
   // PASS 3: Half-Res Dual-Scale SSAO + Separable Bilateral Blur
   const float r_micro = std::clamp(dist * 0.022f, 0.014f, 0.085f);
   glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_a);
@@ -1986,7 +2119,16 @@ int main(int argc, char** argv) {
   glUniform2f(glGetUniformLocation(p_bblur, "uDir"), 0.0f, 1.0f / static_cast<float>(bm_h));
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
-  // PASS 4B: Final Composite (Multi-Bounce AO + Bloom + Single-Gamma AgX + FXAA) -> Output FBO -> PNG
+  // PASS 4B: Final Composite (Multi-Bounce AO + Bloom + Optional Optical DoF Bokeh + AgX + FXAA + Film Grain) -> Output FBO -> PNG
+  float focus_depth = dist;
+  if (dof_strength > 0.005f && num_heads > 0 && dist < 1.25f) {
+    // Anchor thin-lens optical focus plane strictly onto the anterior eye plane so irises & lashes stay razor-sharp!
+    const float fx = (head_ctr[0] - ctr[0]) * scale_s;
+    const float fy = (head_ctr[1] + 0.008f - ctr[1]) * scale_s;
+    const float fz = (head_ctr[2] + 0.092f - ctr[2]) * scale_s;
+    const float vz = view[2] * fx + view[6] * fy + view[10] * fz + view[14];
+    if (vz < -0.05f) focus_depth = -vz;
+  }
   glBindFramebuffer(GL_FRAMEBUFFER, out_fbo);
   glViewport(0, 0, width, height);
   glUseProgram(p_post);
@@ -1999,6 +2141,10 @@ int main(int argc, char** argv) {
   glUniform1i(glGetUniformLocation(p_post, "uUseSsao"), 1);
   glUniform1f(glGetUniformLocation(p_post, "uBloomStrength"), 0.22f);
   glUniform1i(glGetUniformLocation(p_post, "uLightPreset"), preset_idx);
+  glUniformMatrix4fv(glGetUniformLocation(p_post, "uInvProj"), 1, GL_FALSE, inv_proj.data());
+  glUniform1f(glGetUniformLocation(p_post, "uDofStrength"), dof_strength);
+  glUniform1f(glGetUniformLocation(p_post, "uFocusDepth"), focus_depth);
+  glUniform1f(glGetUniformLocation(p_post, "uFilmGrain"), film_grain);
   glDrawArrays(GL_TRIANGLES, 0, 3);
   }  // end studio PBR vs Beer-Lambert X-Ray
 

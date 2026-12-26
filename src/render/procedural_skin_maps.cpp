@@ -229,25 +229,25 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float adu = std::fabs(du);
   if (adu > 0.068f || v < 0.300f || v > 0.425f) return lf;
 
-  // Exact BFAC0001 vermilion envelope: mouth_ctr=(0.5000, 0.3659), corners at adu=0.0465
-  const float x_n = clamp01(adu / 0.0465f);
+  // Exact BFAC0001 vermilion envelope: mouth_ctr=(0.5000, 0.3659), corners at adu=0.0435
+  const float x_n = clamp01(adu / 0.0435f);
   // Subtle organic smile-arch stomion line (curves gently up toward corners, tiny central tubercle dip)
-  const float v_stom = 0.3655f + 0.0022f * x_n * x_n - 0.0011f * std::exp(-std::pow(adu / 0.008f, 2.0f));
-  // Classic Cupid's bow M-curve on upper lip crest: slight central dip at du=0, twin philtral peaks at adu=0.0115!
-  const float bow_peaks = 0.0052f * std::exp(-std::pow((adu - 0.0115f) / 0.0085f, 2.0f)) -
-                          0.0036f * std::exp(-std::pow(adu / 0.0070f, 2.0f));
-  const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.72f);
-  const float v_up_top = v_stom + (0.0225f * env_x + bow_peaks * (1.0f - 0.65f * x_n));
-  const float v_lo_bot = v_stom - (0.0285f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.65f));
+  const float v_stom = 0.3655f + 0.0020f * x_n * x_n - 0.0009f * std::exp(-std::pow(adu / 0.008f, 2.0f));
+  // Classic Cupid's bow M-curve on upper lip crest: tightened to exact 3D vermilion border (ZERO painted over-lip band!)
+  const float bow_peaks = 0.0036f * std::exp(-std::pow((adu - 0.0105f) / 0.0078f, 2.0f)) -
+                          0.0026f * std::exp(-std::pow(adu / 0.0065f, 2.0f));
+  const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.78f);
+  const float v_up_top = v_stom + (0.0152f * env_x + bow_peaks * (1.0f - 0.70f * x_n));
+  const float v_lo_bot = v_stom - (0.0192f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.72f));
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
-  const float sd_x = (0.0465f - adu) * 0.55f;
+  const float sd_x = (0.0435f - adu) * 0.52f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Subtle organic edge micro-irregularity (~0.2 mm)
-  const float edge_jit = (vnoise2(u * 280.0f, v * 280.0f, seed + 77u) - 0.5f) * 0.0012f;
-  lf.vermilion_01 = smoothstep01(-0.0022f, 0.0028f, sd + edge_jit);
+  // Smooth organic feathered transition (~1.5 mm) so lips blend naturally into perioral skin!
+  const float edge_jit = (vnoise2(u * 280.0f, v * 280.0f, seed + 77u) - 0.5f) * 0.0010f;
+  lf.vermilion_01 = smoothstep01(-0.0038f, 0.0044f, sd + edge_jit);
 
   // Crisp raised pale "white roll" tracing strictly around the outer lip margin!
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0026f, 2.0f)) * smoothstep01(0.047f, 0.012f, adu);
@@ -586,11 +586,23 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         }
       }
 
-      // Dermal hemoglobin perfusion: mottled papillary blush + alar capillaries + warm lips + rosy lower waterline!
+      // Dermal hemoglobin perfusion: subtle natural papillary blush + alar capillaries + soft lips + delicate waterline!
       const float vasc_vis = 0.30f + 0.70f * mel_shield;
       float hb = 0.44f + (n_mac - 0.5f) * 0.19f + (n_med - 0.5f) * 0.17f + (n_fin - 0.5f) * 0.06f +
-                 (malar_m * 0.22f * pheo_boost + nose_tip_m * 0.18f + alar_crease_m * 0.20f + ear_m * 0.24f +
-                  chin_m * 0.09f + cap_tree[idx] * 0.46f) * vasc_vis + lip.vermilion_01 * 0.38f + lo_waterline * 0.44f;
+                 (malar_m * 0.18f * pheo_boost + nose_tip_m * 0.14f + alar_crease_m * 0.16f + ear_m * 0.20f +
+                  chin_m * 0.08f + cap_tree[idx] * 0.42f) * vasc_vis + lip.vermilion_01 * 0.34f + lo_waterline * 0.18f;
+
+      // Geriatric 75-95y diffuse facial dermatoporosis crepe + senile lentigines & hypomelanosis!
+      const float ger_f = smoothstep01(72.0f, 92.0f, p.age_years);
+      if (ger_f > 0.02f) {
+        const float cr_g = (1.0f - std::fabs(std::sin((u + v * 0.65f + wr_warp) * 520.0f))) *
+                           (1.0f - std::fabs(std::sin((v - u * 0.55f + wr_warp) * 480.0f))) * non_lip;
+        h -= cr_g * 0.42f * ger_f;
+        occ *= (1.0f - cr_g * 0.36f * ger_f);
+        const auto vgl = voronoi2(u * 38.0f + wx * 14.0f, v * 38.0f + wy * 14.0f, p.seed + 1597u);
+        const float s_lent = (vgl.cell_id > 0.78f) ? (1.0f - smoothstep01(0.06f, 0.30f, vgl.f1)) : 0.0f;
+        mel += s_lent * ger_f * 0.34f * non_lip;
+      }
 
       // Infraorbital thin-dermis venous tear trough (`v ~ 0.538`, below lower lid)
       const float tear_tr = std::exp(-std::pow((adu - 0.054f) / 0.026f, 2.0f)) *
@@ -605,10 +617,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                             (1.0f - smoothstep01(0.155f, 0.215f, adu)) * non_lip;
         const float b_zone = clamp01(std::max(must_m, jaw_m));
         if (b_zone > 0.02f) {
-          const auto vb = voronoi2(u * 420.0f, v * 420.0f, p.seed + 1201u);
-          const float dot_b = 1.0f - smoothstep01(0.0f, 0.26f, vb.f1);
-          const float dark_b = (1.0f - 0.72f * p.hair_graying_01) * p.beard_shadow_01;
-          foll_ao[idx] += (0.14f + 0.32f * dot_b) * b_zone * dark_b;
+          const auto vb = voronoi2(u * 460.0f, v * 460.0f, p.seed + 1201u);
+          const float dot_b = 1.0f - smoothstep01(0.0f, 0.30f, vb.f1);
+          const float dark_b = (1.0f - 0.68f * p.hair_graying_01) * p.beard_shadow_01;
+          // Richer continuous subdermal hair-root bed beneath full beards (Doc & Kemal) so skin doesn't glow bare pink!
+          foll_ao[idx] += (0.24f + 0.36f * dot_b) * b_zone * dark_b;
         }
       }
       // Subtle feathered eyebrow follicular bed shadow right beneath the 3D eyebrow strands

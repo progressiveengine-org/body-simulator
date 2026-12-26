@@ -92,6 +92,7 @@ struct FaceEyeShaderUniforms {
 struct FaceHeadBuildOptions {
   bool include_head_skin = true;
   bool include_gullstrand_eyes = true;
+  bool include_oral_cavity = false;  // Optional internal pink gingiva + sculpted tongue for open-mouth/smile FACS
   bool suppress_legacy_face_pads_and_eyes = true;  // Hides yellow Adipose_FacialPads & old Stage 3.3 eyeballs
   bool use_preset_identity = true;  // Auto-loads curated FacialIdentityParams for CharacterGenotypePreset
   FacialIdentityParams identity_override{};

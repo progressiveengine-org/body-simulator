@@ -171,6 +171,9 @@ enum class BoneMaterialKind : uint32_t {
   GearMetalHardware = 195u,            // Stage 4 brushed steel/aluminum/brass/copper hardware (stethoscope, rims, clasps, tools)
   GearOpticalLens = 196u,              // Stage 4 dielectric anti-reflective eyeglass/goggle/binocular optical lenses
   NailKeratinPlate = 197u,             // Stage 4 biological alpha-keratin fingernail & toenail plates (~+120 HU)
+  EyeTearMeniscus = 198u,              // Stage 4.7 translucent lacrimal tear meniscus ribbon along lower eyelid margin (IOR 1.337)
+  EyeOcclusionShell = 199u,            // Stage 4.7 translucent MetaHuman-style eyelid contact shadow shell over sclera/iris
+  CorneaRefractiveDome = 200u,         // Stage 4.7 separate outer convex transparent refractive cornea dome (IOR 1.376)
 };
 
 struct ProceduralBoneMesh {

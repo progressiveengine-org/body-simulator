@@ -838,6 +838,83 @@ bool fill_named_body_pose(
     out_euler_deg[19] = {-18.0f, 0.0f, 0.0f};
     return true;
   }
+  if (preset_name == "contrapposto_l" || preset_name == "contrapposto") {
+    // Classic natural human contrapposto: weight shifted onto Left leg, gentle 3.5 deg pelvic tilt,
+    // counter-tilted shoulders, softly bent right knee & relaxed elbows (eliminates stiff mannequin posture!)
+    out_root_rot_deg  = { 1.5f,  4.0f, -3.5f};
+    out_euler_deg[1]  = {-1.0f, -2.0f,  2.5f};
+    out_euler_deg[2]  = { 1.5f, -3.5f,  3.0f};
+    out_euler_deg[3]  = {-1.0f,  3.0f, -1.5f};
+    out_euler_deg[4]  = { 1.0f,  5.0f, -2.0f};
+    out_euler_deg[8]  = { 4.0f, -3.0f,  6.5f};
+    out_euler_deg[9]  = {-5.0f,  4.0f, -7.5f};
+    out_euler_deg[10] = {-14.0f, 0.0f,  0.0f};
+    out_euler_deg[11] = {-18.0f, 0.0f,  0.0f};
+    out_euler_deg[14] = { 1.0f,  2.0f,  3.5f};   // Left weight-bearing leg
+    out_euler_deg[15] = {-10.0f,-8.0f, -5.5f};   // Right relaxed leg slightly forward & externally rotated
+    out_euler_deg[16] = { 2.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = {15.0f,  0.0f,  0.0f};
+    out_euler_deg[18] = {-1.0f,  0.0f,  0.0f};
+    out_euler_deg[19] = {-5.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "contrapposto_r") {
+    // Mirrored natural contrapposto: weight shifted onto Right leg
+    out_root_rot_deg  = { 1.5f, -4.0f,  3.5f};
+    out_euler_deg[1]  = {-1.0f,  2.0f, -2.5f};
+    out_euler_deg[2]  = { 1.5f,  3.5f, -3.0f};
+    out_euler_deg[3]  = {-1.0f, -3.0f,  1.5f};
+    out_euler_deg[4]  = { 1.0f, -5.0f,  2.0f};
+    out_euler_deg[8]  = {-5.0f, -4.0f,  7.5f};
+    out_euler_deg[9]  = { 4.0f,  3.0f, -6.5f};
+    out_euler_deg[10] = {-18.0f, 0.0f,  0.0f};
+    out_euler_deg[11] = {-14.0f, 0.0f,  0.0f};
+    out_euler_deg[14] = {-10.0f, 8.0f,  5.5f};
+    out_euler_deg[15] = { 1.0f, -2.0f, -3.5f};
+    out_euler_deg[16] = {15.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 2.0f,  0.0f,  0.0f};
+    out_euler_deg[18] = {-5.0f,  0.0f,  0.0f};
+    out_euler_deg[19] = {-1.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "portrait_relaxed") {
+    // Natural editorial portrait head/shoulder turn with gentle ergonomic elbow bend
+    out_root_rot_deg  = { 0.5f,  2.5f, -1.5f};
+    out_euler_deg[1]  = { 0.0f, -1.5f,  1.2f};
+    out_euler_deg[2]  = { 1.0f, -4.5f,  1.5f};
+    out_euler_deg[3]  = {-1.5f,  4.0f, -1.5f};
+    out_euler_deg[4]  = { 1.5f,  6.5f, -2.5f};
+    out_euler_deg[8]  = { 3.0f, -2.0f,  5.5f};
+    out_euler_deg[9]  = {-3.0f,  2.0f, -5.5f};
+    out_euler_deg[10] = {-12.0f, 0.0f,  0.0f};
+    out_euler_deg[11] = {-14.0f, 0.0f,  0.0f};
+    out_euler_deg[14] = { 0.0f,  3.0f,  2.5f};
+    out_euler_deg[15] = {-5.0f, -5.0f, -3.5f};
+    out_euler_deg[16] = { 2.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 9.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "geriatric_standing" || preset_name == "senescent_standing") {
+    // Clinical 85-95y adult standing posture (calibrated to geriatric reference analysis):
+    // Thoracic hyperkyphosis (+24 deg), forward head inclination with compensatory cervical extension,
+    // mild posterior pelvic tilt (+5 deg), and gentle senile knee flexion tendency (7 deg)!
+    out_root_rot_deg  = {-5.0f, 0.0f,  0.0f};
+    out_euler_deg[1]  = { 4.0f, 0.0f,  0.0f};
+    out_euler_deg[2]  = {22.0f, 0.0f,  0.0f};
+    out_euler_deg[3]  = { 8.0f, 0.0f,  0.0f};
+    out_euler_deg[4]  = {-14.0f, 0.0f, 0.0f};
+    out_euler_deg[8]  = {-8.0f,  -4.0f,  5.5f};
+    out_euler_deg[9]  = {-8.0f,   4.0f, -5.5f};
+    out_euler_deg[10] = {-16.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-16.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = {-4.0f,   5.0f,  3.5f};
+    out_euler_deg[15] = {-4.0f,  -5.0f, -3.5f};
+    out_euler_deg[16] = { 8.0f,   0.0f,  0.0f};
+    out_euler_deg[17] = { 8.0f,   0.0f,  0.0f};
+    out_euler_deg[18] = {-4.0f,   0.0f,  0.0f};
+    out_euler_deg[19] = {-4.0f,   0.0f,  0.0f};
+    return true;
+  }
   return false;
 }
 

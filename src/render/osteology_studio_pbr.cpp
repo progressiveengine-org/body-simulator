@@ -504,11 +504,28 @@ void main() {
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
     if (vMat > 196.5) {
-      // 197 NailKeratinPlate (+120 HU): translucent rose-ivory alpha-keratin nail plate w/ glossy cuticle coat
-      float ridge = 0.5 + 0.5 * sin(vRestPos.y * 2800.0 + nCnsFin * 2.2);
-      baseCol = mix(vec3(0.68, 0.48, 0.44), vec3(0.84, 0.72, 0.68), ridge * 0.42 + nCnsMid * 0.35);
-      rough = 0.24; sss = 0.46; coat = 0.58; coatRough = 0.08; f0Scalar = 0.044;
-      sssTint = vec3(0.95, 0.52, 0.44);
+      // 197 NailKeratinPlate (+120 HU): translucent biological alpha-keratin nail plate with pale basal lunula,
+      // rosy vascular nail bed, ivory distal free edge, glossy cuticle coat & geriatric onychorrhexis ridges!
+      float nailT = clamp(vUv.y, 0.0, 1.0);
+      float nailX = abs(vUv.x - 0.5) * 2.0;
+      float hasNailUv = step(0.002, vUv.x + vUv.y);
+      float gerN = smoothstep(0.45, 1.0, ageOss);
+      float ridgeFreq = mix(2800.0, 1850.0, gerN);
+      float ridge = 0.5 + 0.5 * sin((vRestPos.y + vRestPos.x) * ridgeFreq + nCnsFin * 2.2);
+      float lunulaArc = (1.0 - smoothstep(0.14, 0.29, nailT + 0.10 * nailX * nailX)) * (1.0 - 0.65 * gerN) * hasNailUv;
+      float freeEdge = smoothstep(0.76, 0.90, nailT) * hasNailUv;
+      float cuticleShadow = (1.0 - smoothstep(0.0, 0.09, nailT)) * hasNailUv;
+      vec3 nailBedYoung = mix(vec3(0.68, 0.44, 0.41), vec3(0.80, 0.58, 0.54), ridge * 0.35 + nCnsMid * 0.35);
+      vec3 nailBedOld   = mix(vec3(0.64, 0.53, 0.37), vec3(0.76, 0.65, 0.46), ridge * 0.52 + nCnsMid * 0.30);
+      vec3 nailCol = mix(nailBedYoung, nailBedOld, gerN * 0.72);
+      nailCol = mix(nailCol, vec3(0.88, 0.83, 0.78), lunulaArc * 0.62);
+      nailCol = mix(nailCol, mix(vec3(0.90, 0.86, 0.78), vec3(0.82, 0.72, 0.48), gerN), freeEdge * 0.74);
+      nailCol *= (1.0 - cuticleShadow * 0.22);
+      baseCol = nailCol;
+      n = normalize(n + vec3(cos((vRestPos.y + vRestPos.x) * ridgeFreq) * (0.012 + 0.036 * gerN) * uRelief, 0.0, 0.0));
+      rough = mix(0.18, 0.38, gerN * 0.75 + freeEdge * 0.25);
+      sss = mix(0.48, 0.28, gerN); coat = mix(0.68, 0.30, gerN); coatRough = mix(0.065, 0.16, gerN); f0Scalar = 0.046;
+      sssTint = mix(vec3(0.95, 0.48, 0.42), vec3(0.86, 0.68, 0.40), gerN);
     } else if (vMat > 195.5) {
       // 196 GearOpticalLens: crystal anti-reflective dielectric glass/polycarbonate eyeglass & goggle lenses
       baseCol = vec3(0.06, 0.11, 0.14);
@@ -1506,19 +1523,26 @@ void main() {
       float porePit = (1.0 - smoothstep(0.015, 0.13, cellPor)) * fadePore;
       float cristaDome = sqrt(clamp(cellPri * 1.45, 0.0, 1.0)) * fadeLine;
       float crepe = sin(vRestPos.y * 440.0 + vRestPos.x * 160.0 + macS * 7.5) * 0.5 + 0.5;
-      float cavOcc = clamp(1.0 - sulcus * (0.36 + 0.18 * ageEl) - porePit * 0.42, 0.24, 1.0);
+      // Geriatric 75-95y dermatoporosis: cross-hatched parchment crepe-paper micro-network (lambda ~ 1.8-4.0 mm)
+      float gerEl = smoothstep(0.50, 1.0, ageEl);
+      float crepeCross = sin(vRestPos.x * 620.0 - vRestPos.y * 290.0 + mesoS * 6.2) * 0.5 + 0.5;
+      float crepeNet = (1.0 - abs(crepe * 2.0 - 1.0)) * 0.55 + (1.0 - abs(crepeCross * 2.0 - 1.0)) * 0.45;
+      float cavOcc = clamp(1.0 - sulcus * (0.36 + 0.22 * ageEl) - porePit * 0.42 - crepeNet * (0.28 * gerEl) * fadeLine, 0.22, 1.0);
 
-      // Regional anatomical pigmentation, dorsal hand/forearm veins, knees/elbows & height-invariant areola!
+      // Regional anatomical pigmentation, dorsal hand/forearm/leg subdermal veins, bony parchment sheen & areola!
       float axS = abs(vRestPos.x);
       float sunZone = clamp(smoothstep(0.95, 1.38, vRestPos.y) * smoothstep(-0.04, 0.14, vRestPos.z + 0.06)
                           + smoothstep(0.17, 0.28, axS) * smoothstep(0.84, 1.25, vRestPos.y), 0.0, 1.0);
       float kneeW  = exp(-pow((vRestPos.y - 0.48) / 0.065, 2.0)) * smoothstep(0.02, 0.08, vRestPos.z);
       float elbowW = exp(-pow((vRestPos.y - 1.04) / 0.060, 2.0)) * smoothstep(0.18, 0.27, axS);
-      // Subtle cool-teal subdermal venous network across inner forearms, dorsal hands & upper chest (fair/medium skin)
+      float bonyTension = clamp(kneeW + elbowW + exp(-pow((vRestPos.y - 1.41) / 0.032, 2.0)) * smoothstep(0.03, 0.10, vRestPos.z)
+                              + smoothstep(0.12, 0.46, vRestPos.y) * (1.0 - smoothstep(0.46, 0.52, vRestPos.y)) * smoothstep(0.03, 0.09, vRestPos.z) * 0.75, 0.0, 1.0);
+      // Subdermal venous network across forearms, dorsal hands, upper chest, thighs & calves (sharper under thinned geriatric dermis!)
       float veinWave = 1.0 - smoothstep(0.0, 0.16, abs(sin(vRestPos.y * 85.0 + vRestPos.x * 140.0 + macS * 7.5)));
       float veinZone = clamp(smoothstep(0.20, 0.34, axS) * smoothstep(0.68, 1.05, vRestPos.y) * (1.0 - smoothstep(1.12, 1.28, vRestPos.y))
-                           + smoothstep(1.14, 1.32, vRestPos.y) * smoothstep(0.04, 0.14, vRestPos.z) * 0.35, 0.0, 1.0);
-      float subVein = veinWave * smoothstep(0.36, 0.78, mesoS) * veinZone * clamp(1.10 - mel * 3.4, 0.0, 1.0);
+                           + smoothstep(1.14, 1.32, vRestPos.y) * smoothstep(0.04, 0.14, vRestPos.z) * 0.35
+                           + gerEl * 0.65, 0.0, 1.0);
+      float subVein = veinWave * smoothstep(0.36, 0.78, mesoS) * veinZone * clamp(1.12 - mel * 3.2, 0.0, 1.0);
 
       float regionalMel = mel * (0.94 + 0.12 * macS + 0.08 * sunZone + 0.10 * (kneeW + elbowW));
       float fNoise1 = noise3(vRestPos * 235.0 + vec3(4.2, 9.1, 2.7));
@@ -1529,57 +1553,67 @@ void main() {
 
       float hRefY = (uHasCraniumSutures >= 1 && uHeadCenter.y > 1.25) ? uHeadCenter.y : 1.64;
       float arX = mix(0.0702, 0.0619, isMaleS) * hRefY;
-      float arY = (mix(0.7596, 0.7767, isMaleS) - (1.0 - isMaleS) * 0.012 * ageEl) * hRefY;
+      float arY = (mix(0.7596, 0.7767, isMaleS) - (1.0 - isMaleS) * (0.014 * ageEl + 0.028 * gerEl)) * hRefY;
       float arR = mix(0.020, 0.011, isMaleS);
       float arDist = length(vec2((axS - arX) / arR, (vRestPos.y - arY) / arR));
       float areolaMask = (1.0 - smoothstep(0.64, 1.12, arDist)) * smoothstep(0.065, 0.125, vRestPos.z) * smoothstep(0.32, 0.75, nGeo.z);
 
-      float hbEff = clamp(hbLvl * (0.88 + 0.24 * mesoS + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, vRestPos.y)), 0.08, 1.15);
-      vec3 dermisRef = vec3(0.88, 0.74, 0.66);
+      float hbEff = clamp(hbLvl * (0.88 + 0.24 * mesoS + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, vRestPos.y)) * (1.0 - 0.18 * gerEl), 0.08, 1.15);
+      vec3 dermisRef = mix(vec3(0.88, 0.74, 0.66), vec3(0.84, 0.73, 0.62), gerEl * 0.55);
       vec3 melAtten  = exp(-vec3(3.45, 5.15, 6.95) * regionalMel - vec3(0.55, 1.45, 2.65) * pheo);
       vec3 hbAtten   = exp(-vec3(0.09, 0.34, 0.42) * hbEff);
       vec3 skinCol   = dermisRef * melAtten * hbAtten;
 
       vec3 blushTint = skinCol * vec3(1.06, 0.87, 0.84);
       skinCol = mix(skinCol, blushTint, smoothstep(0.44, 0.82, macS * 0.55 + mesoS * 0.45) * (0.22 + 0.26 * flushS) * clamp(1.0 - mel * 1.8, 0.15, 1.0));
-      skinCol = mix(skinCol, skinCol * vec3(0.86, 0.94, 0.98), subVein * 0.22);
+      skinCol = mix(skinCol, mix(skinCol * vec3(0.84, 0.94, 0.98), vec3(0.14, 0.24, 0.28), gerEl * 0.38), subVein * (0.22 + 0.30 * gerEl));
       vec3 freckCol  = skinCol * vec3(0.76, 0.54, 0.38);
       skinCol = mix(skinCol, freckCol, freckMask * 0.68);
       vec3 areolaCol = skinCol * mix(vec3(0.76, 0.55, 0.52), vec3(0.58, 0.46, 0.40), clamp(mel * 2.5, 0.0, 1.0));
       skinCol = mix(skinCol, areolaCol, areolaMask * 0.58);
       skinCol = mix(skinCol, skinCol * vec3(1.06, 0.94, 0.44) + vec3(0.03, 0.02, 0.0), jaund * 0.78);
       skinCol = mix(skinCol, skinCol * vec3(0.72, 0.78, 1.04) + vec3(0.0, 0.008, 0.032), cyano * 0.65);
-      float ageSpot = smoothstep(0.78, 0.92, fNoise1 * 0.65 + macS * 0.35) * ageEl * sunZone;
-      skinCol = mix(skinCol, skinCol * vec3(0.84, 0.74, 0.60), ageSpot * 0.32);
+      // Geriatric multi-pigment dyschromia: solar lentigines + guttate hypomelanosis (IGH) + rare ruby cherry angiomas!
+      float ageSpot = smoothstep(0.76 - 0.08 * gerEl, 0.90, fNoise1 * 0.65 + macS * 0.35) * ageEl * (0.35 * gerEl + sunZone);
+      skinCol = mix(skinCol, skinCol * vec3(0.72, 0.56, 0.40), ageSpot * (0.34 + 0.30 * gerEl));
+      if (gerEl > 0.05) {
+        float ighSpot = smoothstep(0.84, 0.94, noise3(vRestPos * 195.0 + vec3(11.4, 3.7, 8.2))) * gerEl;
+        skinCol = mix(skinCol, min(vec3(0.92), skinCol * 1.18 + vec3(0.06)), ighSpot * 0.48);
+        float angioma = smoothstep(0.945, 0.985, noise3(vRestPos * 290.0 + vec3(2.9, 14.1, 6.3))) * gerEl * smoothstep(0.75, 1.42, vRestPos.y);
+        skinCol = mix(skinCol, vec3(0.36, 0.025, 0.035), angioma * 0.75);
+      }
 
       baseCol = skinCol * mix(0.92, 1.02, cavOcc);
 
-      // Analytical 3D convex cristae + concave pore normal gradient
+      // Analytical 3D convex cristae + concave pore + geriatric cross-crepe normal gradient
       float eSp = 0.0009;
-      float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl);
+      float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl) + crepeNet * (0.28 * gerEl * fadeLine);
       float hx = sqrt(clamp(voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
-               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore;
+               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
+               + (1.0 - abs(sin((vRestPos.x + eSp) * 620.0 - vRestPos.y * 290.0 + mesoS * 6.2))) * (0.14 * gerEl * fadeLine);
       float hy = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, eSp, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
                - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(0.0, eSp, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
-               + (sin((vRestPos.y + eSp) * 440.0 + vRestPos.x * 160.0 + macS * 7.5) * 0.5 + 0.5) * (0.14 * ageEl);
+               + (sin((vRestPos.y + eSp) * 440.0 + vRestPos.x * 160.0 + macS * 7.5) * 0.5 + 0.5) * (0.14 * ageEl + 0.18 * gerEl * fadeLine);
       float hz = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, eSp)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
                - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(0.0, 0.0, eSp)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore;
-      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.14 + 0.09 * ageEl);
+      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.14 + 0.09 * ageEl + 0.12 * gerEl);
       gSkin -= n * dot(gSkin, n);
       n = normalize(n - gSkin * uRelief);
 
       skinSpecOcc    = cavOcc;
       skinDualMix    = 0.62;
-      rough          = clamp(mix(0.42, 0.28, sebum) - 0.12 * sweatS, 0.16, 0.48);
-      skinDualRough2 = clamp(mix(0.70, 0.54, mesoS) + 0.07 * ageEl - 0.12 * sweatS, 0.42, 0.80);
-      sss            = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl), 0.32, 0.94);
-      coat           = clamp(0.025 + 0.055 * sebum + 0.36 * sweatS, 0.02, 0.58) * cavOcc;
-      coatRough      = clamp(mix(0.38, 0.22, sebum) - 0.10 * sweatS, 0.10, 0.44);
+      float dryBaseR = mix(mix(0.42, 0.28, sebum), mix(0.68, 0.44, bonyTension), gerEl);
+      rough          = clamp(dryBaseR - 0.12 * sweatS, 0.16, 0.78);
+      skinDualRough2 = clamp(mix(0.70, 0.54, mesoS) + 0.07 * ageEl + 0.08 * gerEl - 0.12 * sweatS, 0.42, 0.86);
+      sss            = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl - 0.26 * gerEl), 0.24, 0.94);
+      coat           = clamp(0.025 + 0.055 * sebum * (1.0 - 0.65 * gerEl) + 0.08 * bonyTension * gerEl + 0.36 * sweatS, 0.015, 0.58) * cavOcc;
+      coatRough      = clamp(mix(0.38, 0.22, sebum) + 0.08 * gerEl - 0.10 * sweatS, 0.10, 0.48);
       f0Scalar       = 0.028;
-      skinPeachFuzz  = mix(0.18, 0.08, sweatS);
+      skinPeachFuzz  = mix(0.18, 0.08, sweatS) + 0.08 * gerEl;
       skinPeachCol   = mix(vec3(0.98, 0.88, 0.82), vec3(0.74, 0.56, 0.46), clamp(mel * 2.2, 0.0, 1.0));
       epimysSheen    = 0.0;
       sssTint        = mix(vec3(0.99, 0.28, 0.15), vec3(0.72, 0.24, 0.11), clamp(mel * 2.2, 0.0, 1.0));
+      sssTint        = mix(sssTint, vec3(0.88, 0.72, 0.56), gerEl * 0.42);
       sssTint        = mix(sssTint, vec3(0.88, 0.64, 0.18), jaund * 0.45);
       sssTint        = mix(sssTint, vec3(0.45, 0.36, 0.62), cyano * 0.45);
     }
@@ -2028,16 +2062,19 @@ void main() {
   float isSkinMat    = (vMat > 40.5 && vMat < 41.5) ? 1.0 : 0.0;
   float isTendonLike = (vMat > 36.5 && vMat < 38.5) ? 1.0 : clamp(vCartBlend, 0.0, 1.0);
   float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30
-                        : ((isSkinMat > 0.5) ? 0.58
+                        : ((isSkinMat > 0.5) ? 0.44
                         : ((isAdiposeMat > 0.5) ? 0.80
                         : ((isMuscleMat > 0.5) ? mix(0.84, 0.76, isTendonLike)
                         : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0))))));
   vec3 boneAoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
-  // Living muscle intermuscular clefts saturate toward deep burgundy; adipose toward honey-ochre; skin toward warm rose-brown!
+  // Living muscle intermuscular clefts saturate toward deep burgundy; adipose toward honey-ochre;
+  // skin uses direct gentle neutral-warm cavity attenuation (NEVER baseCol^2 * orange!) so eyelids & alae stay lifelike!
   vec3 musAoTint  = mix(vec3(0.38, 0.06, 0.08), vec3(0.48, 0.36, 0.36), isTendonLike);
-  vec3 aoTint = mix(mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.42, 0.17, 0.045), isAdiposeMat), vec3(0.58, 0.25, 0.18), isSkinMat);
+  vec3 aoTint = mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.42, 0.17, 0.045), isAdiposeMat);
   float aoCurve = (isMuscleMat > 0.5 || isAdiposeMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
-  vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), aoCurve);
+  vec3 bakedAoCol = (isSkinMat > 0.5)
+                        ? mix(vec3(0.58, 0.47, 0.43), vec3(1.0), aoCurve)
+                        : mix(baseCol * aoTint, vec3(1.0), aoCurve);
   baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
 
   vec3 lKey  = normalize(uKeyDir);
@@ -2084,9 +2121,9 @@ void main() {
     float termPeak = exp(-pow((ndlRaw - 0.05) / 0.36, 2.0)) * sss * (0.38 + 0.62 * shadow);
     vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.36 + 0.64 * shadow);
     float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.48 * sss) / (1.0 + 0.48 * sss)) - ndlFill;
-    sssContrib = (bandRgb * mix(vec3(1.0), sssTint, 0.56) * 0.84
-                + sssTint * (termPeak * 0.34 + backScatter * 0.58)) * keyIrr
-               + sssTint * max(0.0, fillWrap) * 0.32 * fillIrr;
+    sssContrib = (bandRgb * mix(vec3(1.0), sssTint, 0.52) * 0.76
+                + sssTint * (termPeak * 0.22 + backScatter * 0.56)) * keyIrr
+               + sssTint * max(0.0, fillWrap) * 0.26 * fillIrr;
   }
 
   vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
@@ -2430,7 +2467,22 @@ uniform float uHdrDecode;
 uniform int uUseSsao;
 uniform float uBloomStrength;
 uniform int uLightPreset;
+uniform mat4 uInvProj;
+uniform float uDofStrength;
+uniform float uFocusDepth;
+uniform float uFilmGrain;
 out vec4 fragColor;
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float linDepthFromNdc(vec2 uv) {
+  float d = texture(uDepthTex, uv).r;
+  if (d >= 0.99992) return 18.0;
+  vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  return max(0.04, -vp.z / max(abs(vp.w), 1e-5));
+}
 vec3 multiBounceAO(float vis, vec3 albedo) {
   vec3 a =  2.0404 * albedo - 0.3324;
   vec3 b = -4.7951 * albedo + 0.6417;
@@ -2457,7 +2509,7 @@ vec3 agxToneMap(vec3 col) {
   float luma = dot(v, vec3(0.2126, 0.7152, 0.0722));
   return clamp(mix(vec3(luma), v, 1.12), 0.0, 1.0);
 }
-vec3 sampleComposite(vec2 uv) {
+vec3 sampleHdrLit(vec2 uv) {
   vec3 hdr = texture(uColorTex, uv).rgb * uHdrDecode;
   if (uUseSsao == 1 && texture(uDepthTex, uv).r < 0.9999) {
     float ao = texture(uAoTex, uv).r;
@@ -2465,6 +2517,33 @@ vec3 sampleComposite(vec2 uv) {
     hdr *= multiBounceAO(ao, approxAlb);
   }
   if (uBloomStrength > 0.001) hdr += texture(uBloomTex, uv).rgb * uHdrDecode * uBloomStrength;
+  return hdr;
+}
+vec3 sampleComposite(vec2 uv) {
+  vec3 hdr = sampleHdrLit(uv);
+  // Stage 4.7 (v116) Optional Depth-Aware 12-Tap Vogel-Disk Thin-Lens Optical Bokeh (85mm f/2.0 portrait optics!)
+  if (uDofStrength > 0.005) {
+    float zC = linDepthFromNdc(uv);
+    float coc = clamp(abs(zC - uFocusDepth) / max(0.08, uFocusDepth) * uDofStrength * 14.0, 0.0, 7.5);
+    if (coc > 0.35) {
+      float rot = hash12(uv / max(uInvRes, vec2(1e-5))) * 6.2831853;
+      vec3 acc = hdr;
+      float wSum = 1.0;
+      for (int i = 0; i < 12; ++i) {
+        float fi = float(i);
+        float r = sqrt((fi + 0.5) / 12.0) * coc;
+        float th = fi * 2.39996323 + rot;
+        vec2 suv = clamp(uv + vec2(cos(th), sin(th)) * r * uInvRes, vec2(0.001), vec2(0.999));
+        float zS = linDepthFromNdc(suv);
+        // Prevent sharp foreground face from leaking onto blurry background (and vice versa!)
+        float cocS = clamp(abs(zS - uFocusDepth) / max(0.08, uFocusDepth) * uDofStrength * 14.0, 0.0, 7.5);
+        float w = (zS >= zC - 0.025) ? 1.0 : smoothstep(0.25, 1.5, cocS);
+        acc += sampleHdrLit(suv) * w;
+        wSum += w;
+      }
+      hdr = acc / max(wSum, 1e-4);
+    }
+  }
   return agxToneMap(hdr);
 }
 void main() {
@@ -2488,7 +2567,20 @@ void main() {
     outCol = (lB < lMin || lB > lMax) ? rA : rB;
   }
   vec2 vig = vUv - 0.5;
-  outCol *= clamp(1.0 - dot(vig, vig) * ((uLightPreset == 3) ? 0.12 : 0.28), 0.72, 1.0);
+  float r2Vig = dot(vig, vig);
+  // Subtle real-lens corner lateral chromatic aberration (~0.45 px strictly at frame edges when optical camera active)
+  if (uFilmGrain > 0.001 && r2Vig > 0.04) {
+    vec2 caOff = vig * (r2Vig * 1.45) * uInvRes;
+    outCol.r = mix(outCol.r, agxToneMap(sampleHdrLit(clamp(vUv + caOff, vec2(0.001), vec2(0.999)))).r, 0.42);
+    outCol.b = mix(outCol.b, agxToneMap(sampleHdrLit(clamp(vUv - caOff, vec2(0.001), vec2(0.999)))).b, 0.42);
+  }
+  outCol *= clamp(1.0 - r2Vig * ((uLightPreset == 3) ? 0.12 : 0.28), 0.72, 1.0);
+  // Subtle organic full-frame CMOS sensor film grain weighted toward photographic midtones!
+  if (uFilmGrain > 0.001) {
+    float g = (hash12(gl_FragCoord.xy * 0.87) + hash12(gl_FragCoord.xy * 1.31 + 17.3) - 1.0) * uFilmGrain;
+    float midW = 4.0 * dot(outCol, LUMA) * (1.0 - dot(outCol, LUMA));
+    outCol += vec3(g * (0.45 + 0.55 * midW));
+  }
   fragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
 }
 )GLSL";
@@ -2587,7 +2679,9 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway, Wave 7 Endocrine/Repro & Phase 5-6 Lymph/Adipose attenuation
-    if (vMat > 196.5) {
+    if (vMat > 197.5) {
+      muBulk = 0.015; muCort = 0.012; wallM = 0.0002;   // EyeTearMeniscus / EyeOcclusionShell / CorneaRefractiveDome (~+15..35 HU)
+    } else if (vMat > 196.5) {
       muBulk = 0.095; muCort = 0.090; wallM = 0.0006;   // NailKeratinPlate (+120 HU)
     } else if (vMat > 194.5) {
       muBulk = 2.60; muCort = 2.40; wallM = 0.0018;     // GearMetalHardware / OpticalLens radiopaque hardware!
@@ -2981,6 +3075,117 @@ void main() {
 }
 )GLSL";
 
+// Stage 4.7 (v116) Pass 2T: True Physical Translucent / Transmission / Fresnel Over-Pass!
+// Renders transparent curved eyeglass lenses (196, emerald-cyan AR Fresnel), wet lacrimal tear menisci (198),
+// MetaHuman-style soft eyelid contact-shadow occlusion shells (199), and separate outer convex Gullstrand
+// corneal refractive domes (200) with GL_BLEND & glDepthMask(GL_FALSE) AFTER Jimenez SSSSS!
+constexpr const char* kTransFs = R"GLSL(#version 300 es
+precision highp float;
+in vec3 vRestPos;
+in vec3 vWorldPos;
+in vec3 vNorm;
+in vec3 vFiberDir;
+in vec2 vUv;
+flat in float vMat;
+in float vCartBlend;
+in float vAo;
+uniform vec3 uCamPos;
+uniform vec3 uKeyDir;
+uniform int uLightPreset;
+uniform float uExposure;
+uniform float uHdrEncode;
+out vec4 fragColor;
+
+const float PI = 3.14159265359;
+
+float evalGgxSpec(vec3 n, vec3 v, vec3 l, float rough, float f0) {
+  vec3 h = normalize(l + v);
+  float ndl = max(0.0, dot(n, l));
+  float ndv = max(0.001, dot(n, v));
+  float ndh = max(0.0, dot(n, h));
+  float vdh = max(0.0, dot(v, h));
+  float a = max(0.008, rough * rough);
+  float a2 = a * a;
+  float d = (ndh * ndh) * (a2 - 1.0) + 1.0;
+  float D = a2 / (PI * d * d + 1e-6);
+  float k = (rough + 1.0) * (rough + 1.0) * 0.125;
+  float G = (ndv / (ndv * (1.0 - k) + k)) * (ndl / (ndl * (1.0 - k) + k));
+  float F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+  return (D * G * F) / (4.0 * ndv * ndl + 1e-4) * ndl;
+}
+
+vec3 evalOctaboxCatchlight(vec3 reflD, vec3 keyDir, float rough) {
+  float glossyW = 1.0 - smoothstep(0.015, 0.16, rough);
+  vec3 octaDir = normalize(keyDir * 0.56 + vec3(0.22, 0.42, 0.68));
+  vec3 oU = normalize(cross(vec3(0.0, 1.0, 0.0), octaDir));
+  vec3 oV = cross(octaDir, oU);
+  float oDot = dot(reflD, octaDir);
+  vec3 c = vec3(0.0);
+  if (oDot > 0.72) {
+    float pu = abs(dot(reflD, oU)) / max(oDot, 0.1);
+    float pv = abs(dot(reflD, oV)) / max(oDot, 0.1);
+    float boxDist = max(max(pu / 0.24, pv / 0.20), (pu + pv) / 0.34);
+    float softbox = (1.0 - smoothstep(0.76, 1.05, boxDist)) * glossyW;
+    c += vec3(3.45, 3.15, 2.75) * softbox;
+  }
+  vec3 clamDir = normalize(vec3(0.0, -0.34, 0.94));
+  float cDot = dot(reflD, clamDir);
+  if (cDot > 0.78) {
+    float clam = smoothstep(0.86, 0.96, cDot) * glossyW;
+    c += vec3(0.88, 0.92, 1.00) * (clam * 0.78);
+  }
+  return c;
+}
+
+void main() {
+  vec3 n = normalize(vNorm);
+  vec3 v = normalize(uCamPos - vWorldPos);
+  if (!gl_FrontFacing) n = -n;
+  float ndv = clamp(dot(n, v), 0.001, 1.0);
+  vec3 lKey = normalize(uKeyDir);
+  vec3 lRim = normalize(vec3(-lKey.x * 0.78, 0.56, -lKey.z * 0.78));
+  vec3 reflD = reflect(-v, n);
+
+  if (vMat > 199.5) {
+    // 200 CorneaRefractiveDome: crystal-clear outer Gullstrand convex corneal shell (IOR 1.376, F0 = 0.025)!
+    // Nearly invisible straight-on so recessed stromal iris & Fuchs crypts stay 100% sharp, with glassy catchlight parallax!
+    float fres = 0.025 + 0.975 * pow(1.0 - ndv, 4.6);
+    float spKey = evalGgxSpec(n, v, lKey, 0.014, 0.028);
+    float spRim = evalGgxSpec(n, v, lRim, 0.028, 0.028);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.014);
+    vec3 reflCol = (vec3(3.0, 2.7, 2.3) * spKey + vec3(1.1, 1.25, 1.55) * spRim + catchL * 0.95 + vec3(0.35, 0.42, 0.52) * fres * 0.55) * uExposure;
+    float edgeFade = smoothstep(0.04, 0.24, clamp(vAo, 0.0, 1.0));
+    float alpha = clamp((fres * 0.28 + clamp(dot(reflCol, vec3(0.3, 0.5, 0.2)) * 0.34, 0.0, 0.72)) * edgeFade, 0.0, 0.86);
+    fragColor = vec4(clamp(reflCol * uHdrEncode / max(alpha, 0.06), 0.0, 65000.0), alpha);
+  } else if (vMat > 198.5) {
+    // 199 EyeOcclusionShell: MetaHuman soft upper-eyelid & medial/lateral canthal contact shadow over eyeball!
+    float shMask = clamp(vAo, 0.0, 1.0);
+    float alpha = clamp(shMask * 0.48, 0.0, 0.54);
+    vec3 shadowCol = vec3(0.024, 0.014, 0.012) * uExposure * uHdrEncode;
+    fragColor = vec4(shadowCol, alpha);
+  } else if (vMat > 197.5) {
+    // 198 EyeTearMeniscus: wet translucent lacrimal meniscus strip bridging lower lid & sclera (IOR 1.337)
+    float fres = 0.021 + 0.979 * pow(1.0 - ndv, 3.8);
+    float spKey = evalGgxSpec(n, v, lKey, 0.022, 0.025);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.022);
+    vec3 wetCol = (vec3(0.42, 0.32, 0.30) * 0.15 + vec3(3.1, 2.8, 2.4) * spKey * 0.95 + catchL * 0.55 + vec3(0.55, 0.62, 0.70) * fres * 0.45) * uExposure;
+    float alpha = clamp(0.14 + fres * 0.36 + clamp(spKey * 0.55, 0.0, 0.45), 0.0, 0.78);
+    fragColor = vec4(clamp(wetCol * uHdrEncode / max(alpha, 0.14), 0.0, 65000.0), alpha);
+  } else {
+    // 196 GearOpticalLens: curved optical eyeglass / goggle glass lens (IOR 1.52) with subtle emerald-cyan AR coating!
+    float fres = 0.042 + 0.958 * pow(1.0 - ndv, 4.2);
+    float spKey = evalGgxSpec(n, v, lKey, 0.024, 0.045);
+    float spRim = evalGgxSpec(n, v, lRim, 0.042, 0.045);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.028);
+    vec3 arTint = vec3(0.32, 0.92, 0.78);
+    vec3 glassRefl = (vec3(2.9, 2.75, 2.6) * spKey * 0.65 + vec3(1.1, 1.3, 1.5) * spRim * 0.55
+                    + catchL * 0.24 + arTint * (fres * 0.44 + spKey * 0.22)) * uExposure;
+    float alpha = clamp(0.065 + fres * 0.34 + clamp(dot(glassRefl, vec3(0.25, 0.50, 0.25)) * 0.22, 0.0, 0.42), 0.06, 0.58);
+    fragColor = vec4(clamp(glassRefl * uHdrEncode / max(alpha, 0.08), 0.0, 65000.0), alpha);
+  }
+}
+)GLSL";
+
 }  // namespace
 
 float fresnel_f0_from_ior(float ior) noexcept {
@@ -3246,6 +3451,12 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"gear_optical_lens", {0.06f, 0.11f, 0.14f}, {0.45f, 0.92f, 0.85f}, 0.05f, 1.52f, fresnel_f0_from_ior(1.52f), 0.96f, 0.025f, 0.0f, 450.0f};
     case K::NailKeratinPlate:
       return {"nail_keratin_plate", {0.76f, 0.60f, 0.56f}, {0.95f, 0.52f, 0.44f}, 0.24f, 1.54f, fresnel_f0_from_ior(1.54f), 0.58f, 0.08f, 0.46f, 120.0f};
+    case K::EyeTearMeniscus:
+      return {"eye_tear_meniscus", {0.92f, 0.94f, 0.96f}, {0.95f, 0.82f, 0.78f}, 0.025f, 1.337f, fresnel_f0_from_ior(1.337f), 0.98f, 0.015f, 0.30f, 15.0f};
+    case K::EyeOcclusionShell:
+      return {"eye_occlusion_shell", {0.06f, 0.03f, 0.03f}, {0.10f, 0.04f, 0.04f}, 0.90f, 1.34f, fresnel_f0_from_ior(1.34f), 0.0f, 0.50f, 0.0f, 10.0f};
+    case K::CorneaRefractiveDome:
+      return {"cornea_refractive_dome", {0.96f, 0.98f, 1.00f}, {0.92f, 0.96f, 1.00f}, 0.014f, 1.376f, fresnel_f0_from_ior(1.376f), 1.00f, 0.010f, 0.15f, 35.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }
@@ -3300,7 +3511,7 @@ StudioShaderSources studio_gles3_shaders() noexcept {
   return {
       kShadowVs, kShadowFs, kBoneVs, kBoneFs, kQuadVs, kBgFs,
       kFloorVs, kFloorFs, kSsaoFs, kSsaoBlurFs, kBloomExtractFs, kBloomBlurFs, kPostFs,
-      kXrayAccVs, kXrayAccFs, kXrayPostFs, kSssssFs,
+      kXrayAccVs, kXrayAccFs, kXrayPostFs, kSssssFs, kTransFs,
   };
 }
 

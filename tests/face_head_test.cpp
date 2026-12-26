@@ -12,6 +12,7 @@
 #include "anatomy/skin_system.h"
 #include "core/body_params.h"
 #include "core/human_genotype.h"
+#include "physics/spine_and_contact_solver.h"
 
 namespace {
 
@@ -92,21 +93,45 @@ int main() {
   const auto sk_hannah = build_face_body(bs::CharacterGenotypePreset::HannahMoeller);
   const auto sk_kemal  = build_face_body(bs::CharacterGenotypePreset::KemalKeller);
   const auto sk_doc    = build_face_body(bs::CharacterGenotypePreset::HeinrichEngelhardt);
+  const auto sk_anna   = build_face_body(bs::CharacterGenotypePreset::AnnaHartmann);
   const auto sk_open   = build_face_body(bs::CharacterGenotypePreset::HannahMoeller, "open_mouth");
 
   const auto aud_h = bs::anatomy::audit_face_head_anatomy(sk_hannah);
   const auto aud_k = bs::anatomy::audit_face_head_anatomy(sk_kemal);
   const auto aud_d = bs::anatomy::audit_face_head_anatomy(sk_doc);
+  const auto aud_a = bs::anatomy::audit_face_head_anatomy(sk_anna);
   std::printf("[face_audit Hannah 22F] valid=%d faceV=%zu eyeV=%zu nonFin=%zu IPD=%.1fmm neckGap=%.2fmm\n",
               static_cast<int>(aud_h.valid), aud_h.face_vertices, aud_h.eye_vertices,
               aud_h.non_finite_verts, aud_h.interpupillary_dist_mm, aud_h.neck_seam_max_gap_mm);
-  std::printf("[face_audit Kemal  23M] valid=%d IPD=%.1fmm neckGap=%.2fmm | [Doc 64M] valid=%d IPD=%.1fmm\n",
-              static_cast<int>(aud_k.valid), aud_k.interpupillary_dist_mm, aud_k.neck_seam_max_gap_mm,
-              static_cast<int>(aud_d.valid), aud_d.interpupillary_dist_mm);
+  std::printf("[face_audit Kemal 23M] valid=%d IPD=%.1fmm | [Doc 64M] valid=%d | [Anna 58F] valid=%d IPD=%.1fmm\n",
+              static_cast<int>(aud_k.valid), aud_k.interpupillary_dist_mm,
+              static_cast<int>(aud_d.valid), static_cast<int>(aud_a.valid), aud_a.interpupillary_dist_mm);
 
-  expect(aud_h.valid && aud_k.valid && aud_d.valid, "Hannah, Kemal, and Dr. Engelhardt face/eye audits must pass");
-  expect(aud_h.non_finite_verts == 0u && aud_k.non_finite_verts == 0u && aud_d.non_finite_verts == 0u,
+  expect(aud_h.valid && aud_k.valid && aud_d.valid && aud_a.valid, "Hannah, Kemal, Dr. Engelhardt & Anna face/eye audits must pass");
+  expect(aud_h.non_finite_verts == 0u && aud_k.non_finite_verts == 0u && aud_d.non_finite_verts == 0u && aud_a.non_finite_verts == 0u,
          "Zero NaN/Inf vertices permitted in Skin_HeadFace or Eyes_GullstrandGlobes");
+
+  // 2B. Verify optional Stage 4.7 oral cavity (gingiva + tongue) & new portrait/geriatric named poses!
+  {
+    const bs::HumanGenotype gt = bs::make_character_genotype_preset(bs::CharacterGenotypePreset::HannahMoeller);
+    bs::BodyGenome bg{};
+    bs::apply_genotype_to_body_genome(bg, gt);
+    const auto dim = bs::anatomy::derive_dimorphism_profile(bg);
+    auto sk_oral = has_ssm ? ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, bg, dim, true, 0.0f)
+                           : bs::anatomy::build_isolated_bone(bg, bs::anatomy::BoneIsolationTarget::FullSkeleton206, 2.2f);
+    bs::anatomy::SkinBuildOptions skopt{};
+    (void)bs::anatomy::attach_skin_to_skeleton(sk_oral, bg, gt, skopt);
+    bs::anatomy::FaceHeadBuildOptions fhopt{};
+    fhopt.include_oral_cavity = true;
+    const auto rep_oral = bs::anatomy::attach_face_head_to_skeleton(sk_oral, bg, gt, fhopt);
+    expect(rep_oral.layers_built == 3u && find_part(sk_oral, "Oral_CavityGingivaTongue") != nullptr,
+           "include_oral_cavity=true must emit Oral_CavityGingivaTongue");
+    std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> pe{};
+    std::array<float, 3> pr{};
+    expect(bs::physics::fill_named_body_pose("contrapposto_l", pe, pr), "contrapposto_l pose must parse");
+    expect(bs::physics::fill_named_body_pose("portrait_relaxed", pe, pr), "portrait_relaxed pose must parse");
+    expect(bs::physics::fill_named_body_pose("geriatric_standing", pe, pr), "geriatric_standing pose must parse");
+  }
   expect(aud_h.interpupillary_dist_mm >= 56.0f && aud_h.interpupillary_dist_mm <= 68.0f,
          "Clinical adult female IPD must lie in [56..68] mm");
   expect(aud_k.interpupillary_dist_mm >= 56.0f && aud_k.interpupillary_dist_mm <= 72.0f,

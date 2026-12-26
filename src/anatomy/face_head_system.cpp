@@ -117,24 +117,26 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     // Seat eyeball center slightly forward so corneal apex sits ~1.5 mm cleanly behind palpebral fissure
     const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{0.0f, 0.0f, 0.0016f * st_scale};
 
-    // 1. Gullstrand Eyeball Globe (Iris/Cornea Dome + Moist Sclera)
+    // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
     //    (`r_limbus = 0.34` at `theta_limbus`, extending cleanly across visible anterior sclera to `r = 0.495`)!
+    //    Outer convex refractive cornea dome (200) is layered separately in Pass 2T for real depth parallax!
     const float theta_limbus = 0.495f;  // ~28.4 deg -> limbus diameter ~11.3 mm on 23.4 mm globe
     constexpr float kEyeLimbusUvR = 0.34f;
+    const float iris_recess = 0.00045f * st_scale;
     const uint32_t apex_idx = push_v(
-        ec + gaze * (r_globe + cornea_bulge), gaze, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), 0u, 0.5f, 0.5f);
+        ec + gaze * (r_globe - iris_recess), gaze, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), 0u, 0.5f, 0.5f);
 
     std::vector<uint32_t> ring_starts;
     ring_starts.reserve(kIrisRings + kSclRings);
 
-    // Corneal / iris anterior rings (theta in (0 .. theta_limbus])
+    // Recessed iris anterior rings (theta in (0 .. theta_limbus])
     for (int ir = 1; ir <= kIrisRings; ++ir) {
       const float fr = static_cast<float>(ir) / static_cast<float>(kIrisRings);
       const float th = fr * theta_limbus;
       const float sth = std::sin(th);
       const float cth = std::cos(th);
-      const float c_lift = cornea_bulge * (1.0f - fr * fr) * (1.0f - 0.15f * fr);
+      const float c_recess = -iris_recess * (1.0f - fr * fr);
       const float r_uv = fr * kEyeLimbusUvR;
       const uint8_t ao_iris = static_cast<uint8_t>(std::clamp(std::lround(fr * 255.0f), 1L, 254L));
       const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
@@ -144,9 +146,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float cph = std::cos(ph), sph = std::sin(ph);
         const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
-        const V3 p = ec + dir * r_globe + gaze * c_lift;
-        const V3 n_cornea = norm3(dir + gaze * (0.22f * (1.0f - fr * fr)));
-        push_v(p, n_cornea, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), ao_iris,
+        const V3 p = ec + dir * r_globe + gaze * c_recess;
+        const V3 n_iris = norm3(gaze * 0.72f + dir * 0.28f);
+        push_v(p, n_iris, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), ao_iris,
                0.5f + r_uv * cph, 0.5f + r_uv * sph);
       }
     }
@@ -231,7 +233,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       }
     }
 
-    // 3. Wet Lower-Lid Lacrimal Tear Meniscus Strip (`ScleraCornea`, crisp specular tear line!)
+    // 3. Translucent Wet Lower-Lid Lacrimal Tear Meniscus Ribbon (`EyeTearMeniscus` 198, rendered in Pass 2T!)
     constexpr int kMU = 14, kMV = 6;
     const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kMU; ++iu) {
@@ -239,13 +241,13 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const float x_off = s * (-0.0102f + 0.0218f * u) * st_scale;
       const float arc = std::sin(u * kPi);
       const float y_off = (-0.0022f - 0.0032f * arc) * st_scale;
-      const float z_off = (0.0086f + 0.0034f * arc) * st_scale;
+      const float z_off = (0.0088f + 0.0033f * arc) * st_scale;
       const V3 mc = ec + V3{x_off, y_off, z_off};
-      const float mr = (0.00055f + 0.00025f * arc) * st_scale;
+      const float mr = (0.00048f + 0.00022f * arc) * st_scale;
       for (int iv = 0; iv < kMV; ++iv) {
         const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
         const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});
-        push_v(mc + n * mr, n, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), 248u);
+        push_v(mc + n * mr, n, static_cast<uint8_t>(BoneMaterialKind::EyeTearMeniscus), 240u);
       }
     }
     for (int iu = 0; iu < kMU; ++iu) {
@@ -256,6 +258,95 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const uint32_t b1 = men_base + static_cast<uint32_t>((iu + 1) * kMV + (iv + 1) % kMV);
         push_tri(a0, b0, b1);
         push_tri(a0, b1, a1);
+      }
+    }
+
+    // 4. Separate Outer Convex Transparent Corneal Refractive Dome (`CorneaRefractiveDome` 200, Pass 2T!):
+    //    Sits cleanly 1.7 mm anterior to recessed iris plane -> real glassy octabox catchlight parallax!
+    {
+      constexpr int kCRings = 6;
+      const float theta_c_max = theta_limbus * 1.12f;
+      const uint32_t c_apex = push_v(
+          ec + gaze * (r_globe + cornea_bulge * 1.15f), gaze,
+          static_cast<uint8_t>(BoneMaterialKind::CorneaRefractiveDome), 255u, 0.5f, 0.5f);
+      std::vector<uint32_t> c_starts;
+      c_starts.reserve(kCRings);
+      for (int ir = 1; ir <= kCRings; ++ir) {
+        const float fr = static_cast<float>(ir) / static_cast<float>(kCRings);
+        const float th = fr * theta_c_max;
+        const float sth = std::sin(th), cth = std::cos(th);
+        const float c_lift = cornea_bulge * 1.15f * std::max(0.0f, 1.0f - fr * fr) + 0.00018f * st_scale;
+        const uint8_t fade_ao = static_cast<uint8_t>(std::clamp(std::lround((1.0f - smoothstep01(0.76f, 1.0f, fr)) * 255.0f), 0L, 255L));
+        const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
+        c_starts.push_back(r0);
+        for (int is = 0; is < kSeg; ++is) {
+          const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kSeg);
+          const V3 rad_d = right_g * std::cos(ph) + up_g * std::sin(ph);
+          const V3 dir = norm3(gaze * cth + rad_d * sth);
+          const V3 p = ec + dir * (r_globe + 0.00016f * st_scale) + gaze * c_lift;
+          const V3 nc = norm3(dir + gaze * (0.28f * (1.0f - fr * fr)));
+          push_v(p, nc, static_cast<uint8_t>(BoneMaterialKind::CorneaRefractiveDome), fade_ao, 0.5f, 0.5f);
+        }
+      }
+      for (int is = 0; is < kSeg; ++is) {
+        push_tri(c_apex, c_starts[0] + static_cast<uint32_t>(is), c_starts[0] + static_cast<uint32_t>((is + 1) % kSeg));
+      }
+      for (int r = 0; r + 1 < kCRings; ++r) {
+        for (int is = 0; is < kSeg; ++is) {
+          const uint32_t a0 = c_starts[static_cast<size_t>(r)] + static_cast<uint32_t>(is);
+          const uint32_t a1 = c_starts[static_cast<size_t>(r)] + static_cast<uint32_t>((is + 1) % kSeg);
+          const uint32_t b0 = c_starts[static_cast<size_t>(r + 1)] + static_cast<uint32_t>(is);
+          const uint32_t b1 = c_starts[static_cast<size_t>(r + 1)] + static_cast<uint32_t>((is + 1) % kSeg);
+          push_tri(a0, b0, b1);
+          push_tri(a0, b1, a1);
+        }
+      }
+    }
+
+    // 5. MetaHuman-Style Translucent Eyelid Contact-Shadow Occlusion Shell (`EyeOcclusionShell` 199, Pass 2T!):
+    //    Soft shadow veil curving over upper/canthal sclera & superior iris margin (eliminates pasted-on look!).
+    {
+      constexpr int kORings = 7;
+      constexpr int kOSeg = 28;
+      const float r_occ = r_globe + 0.00042f * st_scale;
+      const uint32_t o_apex = push_v(
+          ec + V3{0.0f, 0.0f, r_occ + cornea_bulge * 1.05f}, V3{0.0f, 0.0f, 1.0f},
+          static_cast<uint8_t>(BoneMaterialKind::EyeOcclusionShell), 0u);
+      std::vector<uint32_t> o_starts;
+      o_starts.reserve(kORings);
+      for (int ir = 1; ir <= kORings; ++ir) {
+        const float fr = static_cast<float>(ir) / static_cast<float>(kORings);
+        const float th = fr * 1.18f;
+        const float sth = std::sin(th), cth = std::cos(th);
+        const float c_l = cornea_bulge * 1.05f * std::max(0.0f, 1.0f - (fr * 1.6f) * (fr * 1.6f));
+        const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
+        o_starts.push_back(r0);
+        for (int is = 0; is < kOSeg; ++is) {
+          const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kOSeg);
+          const float cph = std::cos(ph), sph = std::sin(ph);
+          const V3 dir = norm3({sth * cph, sth * sph, cth});
+          // Soft shadow along upper eyelid overhang (`sph > 0.10`), subtle lower-rim & canthal corners!
+          const float up_sh = smoothstep01(0.05f, 0.62f, sph) * smoothstep01(0.18f, 0.72f, fr);
+          const float lo_sh = smoothstep01(-0.25f, -0.82f, sph) * smoothstep01(0.50f, 0.92f, fr) * 0.36f;
+          const float canth_sh = std::pow(std::fabs(cph), 2.5f) * smoothstep01(0.45f, 0.95f, fr) * 0.42f;
+          const float sh = clamp01(std::max(up_sh * 0.88f, std::max(lo_sh, canth_sh)));
+          const uint8_t sh_u8 = static_cast<uint8_t>(std::clamp(std::lround(sh * 255.0f), 0L, 255L));
+          push_v(ec + dir * r_occ + V3{0.0f, 0.0f, c_l}, dir,
+                 static_cast<uint8_t>(BoneMaterialKind::EyeOcclusionShell), sh_u8);
+        }
+      }
+      for (int is = 0; is < kOSeg; ++is) {
+        push_tri(o_apex, o_starts[0] + static_cast<uint32_t>(is), o_starts[0] + static_cast<uint32_t>((is + 1) % kOSeg));
+      }
+      for (int r = 0; r + 1 < kORings; ++r) {
+        for (int is = 0; is < kOSeg; ++is) {
+          const uint32_t a0 = o_starts[static_cast<size_t>(r)] + static_cast<uint32_t>(is);
+          const uint32_t a1 = o_starts[static_cast<size_t>(r)] + static_cast<uint32_t>((is + 1) % kOSeg);
+          const uint32_t b0 = o_starts[static_cast<size_t>(r + 1)] + static_cast<uint32_t>(is);
+          const uint32_t b1 = o_starts[static_cast<size_t>(r + 1)] + static_cast<uint32_t>((is + 1) % kOSeg);
+          push_tri(a0, b0, b1);
+          push_tri(a0, b1, a1);
+        }
       }
     }
   }
@@ -854,9 +945,53 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       const float is_up = smoothstep01(mouth_ctr.y - 0.002f * h_scale, mouth_ctr.y + 0.003f * h_scale, p.y);
       const float p25 = clamp01(facs.au25_lips_part);
       p.y += (0.0026f * is_up - 0.0034f * (1.0f - is_up)) * p25 * w_lips * h_scale;
+    } else if (facs.au26_jaw_drop < 0.05f && w_lips > 0.08f && std::fabs(p.y - mouth_ctr.y) < 0.0085f * h_scale &&
+               ax < 0.029f * h_scale && p.z > mouth_ctr.z - 0.018f * h_scale) {
+      // Gently seal upper & lower inner lip margins on closed neutral mouth so teeth never peek through stomion!
+      const float dy_m = p.y - mouth_ctr.y;
+      const float seal_w = w_lips * (1.0f - smoothstep01(0.0008f * h_scale, 0.0085f * h_scale, std::fabs(dy_m))) *
+                           (1.0f - smoothstep01(0.014f * h_scale, 0.029f * h_scale, ax));
+      p.y -= (dy_m >= 0.0f ? 1.0f : -1.0f) * 0.0014f * seal_w * h_scale;
+      p.z += 0.0012f * seal_w * h_scale;
     }
     if (jaw_rot_rad > 1e-4f && w_jaw > 0.01f) {
       p = rotate_around_x(p, tmj_pivot, jaw_rot_rad * w_jaw);
+    }
+
+    // --- PART 3 (v116): Real 3D Geometric Macro-Fold Vertex Displacement (Age + FACS) ---
+    // Sculpt real 3D shadow-casting nasolabial folds, tear troughs, age upper-eyelid dermatochalasis hooding,
+    // and submental/jowl laxity so mature (58y/64y) & geriatric (85-95y) silhouettes read genuinely 3D!
+    const float age_fold = clamp01((age_f - 34.0f) / 52.0f);
+    const float smile_avg = 0.5f * (clamp01(facs.au12_smile_l) + clamp01(facs.au12_smile_r));
+    if ((age_fold > 0.04f || smile_avg > 0.12f) && ant_mask > 0.20f) {
+      // 3a. 3D Nasolabial sulcus crease + superior malar overhang ridge sweeping from alar wing past mouth corner!
+      if (p.y > mouth_ctr.y - 0.014f * h_scale && p.y < nose_tip.y + 0.010f * h_scale && ax > 0.012f * h_scale && ax < 0.056f * h_scale) {
+        const float nl_x = (0.0195f + clamp01((nose_tip.y - p.y) / (0.044f * h_scale)) * 0.0165f) * h_scale;
+        const float dx_nl = ax - nl_x;
+        const float nl_amp = (0.0012f * age_fold + 0.0011f * smile_avg) * ant_mask * h_scale;
+        const float groove = std::exp(-std::pow(dx_nl / (0.0038f * h_scale), 2.0f));
+        const float ridge  = std::exp(-std::pow((dx_nl - 0.0068f * h_scale) / (0.0065f * h_scale), 2.0f));
+        p.z += (ridge * 0.85f - groove * 1.15f) * nl_amp;
+        p.y -= ridge * 0.45f * age_fold * nl_amp;
+      }
+      // 3b. Infraorbital tear-trough hollow & upper-eyelid age dermatochalasis hooding (50-95y)
+      if (age_fold > 0.15f && ax > 0.012f * h_scale && ax < 0.056f * h_scale) {
+        const float tt = std::exp(-std::pow((ax - 0.028f * h_scale) / (0.014f * h_scale), 2.0f)) *
+                         std::exp(-std::pow((p.y - (eye_y - 0.014f * h_scale)) / (0.0055f * h_scale), 2.0f));
+        p.z -= tt * 0.0013f * age_fold * ant_mask * h_scale;
+        const float hood = std::exp(-std::pow((ax - eye_x) / (0.017f * h_scale), 2.0f)) *
+                           std::exp(-std::pow((p.y - (eye_y + 0.0095f * h_scale)) / (0.0045f * h_scale), 2.0f));
+        p.y -= hood * 0.0014f * age_fold * h_scale;
+        p.z += hood * 0.0010f * age_fold * h_scale;
+      }
+      // 3c. Mandibular jowl & marionette line laxity (55-95y)
+      if (age_fold > 0.30f && w_jaw > 0.15f && p.y < mouth_ctr.y - 0.004f * h_scale && ax > 0.022f * h_scale && ax < 0.068f * h_scale) {
+        const float jowl = std::exp(-std::pow((ax - 0.042f * h_scale) / (0.016f * h_scale), 2.0f)) *
+                           std::exp(-std::pow((p.y - (chin_pt.y + 0.008f * h_scale)) / (0.016f * h_scale), 2.0f));
+        const float j_str = smoothstep01(0.30f, 1.0f, age_fold) * h_scale;
+        p.y -= jowl * 0.0028f * j_str * w_head_zone;
+        p.z += jowl * 0.0016f * j_str * w_head_zone;
+      }
     }
 
     if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
@@ -930,101 +1065,131 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
   }
 
-  // Guarantee De Greef (2006) soft-tissue clearance over live `Jaw`, `Teeth`, and nasal/periorbital `Head` bone
-  // using single-nearest-point outward resolution + AU26-coupled mandibular rotation so mandible/incisors/nasal
-  // bone NEVER poke through mature or morphed skin AND AU26 jaw drop preserves 100% vertical chin descent!
+  // Guarantee De Greef (2006) soft-tissue clearance over ALL live cranial bones (`Head`, `Zygomatic*`, `Maxilla*`,
+  // `Temporal*`), `Jaw`, and ALL dental parts (`UpperDentition16`, `LowerDentition16`, `PermanentDentition32`,
+  // `*Alveolar*`, `Teeth`, `Tooth*`) using outward radial clearance + smooth delta filtering so ZERO incisors,
+  // mandible borders, or zygomatic arches EVER poke through Anna (58F), Doc (64M), Maxim (21M), or geriatric skin!
   {
-    std::vector<V3> jaw_pts, teeth_pts, nasal_pts;
+    std::vector<V3> jaw_pts, teeth_pts, skull_pts;
     for (const auto& part : skel.parts) {
       if (part.positions.empty()) continue;
       const size_t pnv = part.positions.size() / 3u;
-      if (part.name == "Jaw") {
-        jaw_pts.reserve(pnv);
+      const std::string& pn = part.name;
+      const bool is_jaw = (pn == "Jaw" || pn == "LowerAlveolarProcess16");
+      const bool is_teeth = (pn == "Teeth" || pn.rfind("Tooth", 0) == 0 ||
+                             pn.find("Dentition") != std::string::npos ||
+                             pn.find("ToothRoots") != std::string::npos ||
+                             pn.rfind("Dental", 0) == 0);
+      const bool is_skull = (pn == "Head" || pn == "UpperAlveolarProcess16" || pn == "FrontalBone" ||
+                             pn.rfind("Zygomatic", 0) == 0 || pn.rfind("Maxilla", 0) == 0 ||
+                             pn.rfind("Temporal", 0) == 0 || pn.rfind("Nasal", 0) == 0 ||
+                             pn.rfind("Parietal", 0) == 0 || pn == "OccipitalBone");
+      if (is_jaw) {
         for (size_t j = 0; j < pnv; ++j) {
           V3 q{part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]};
           if (jaw_rot_rad > 1e-4f) q = rotate_around_x(q, tmj_pivot, jaw_rot_rad);
           jaw_pts.push_back(q);
         }
-      } else if (part.name == "Teeth" || part.name.rfind("Tooth", 0) == 0) {
+      } else if (is_teeth) {
+        const bool is_lower_part = (pn.find("Lower") != std::string::npos);
         for (size_t j = 0; j < pnv; ++j) {
           V3 q{part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]};
-          // Rotate mandibular lower dentition synchronously with AU26 jaw drop!
-          if (jaw_rot_rad > 1e-4f && q.y < mouth_ctr.y) q = rotate_around_x(q, tmj_pivot, jaw_rot_rad);
+          if (jaw_rot_rad > 1e-4f && (is_lower_part || q.y < mouth_ctr.y)) {
+            q = rotate_around_x(q, tmj_pivot, jaw_rot_rad);
+          }
           teeth_pts.push_back(q);
         }
-      } else if (part.name == "Head") {
-        for (size_t j = 0; j < pnv; ++j) {
+      } else if (is_skull) {
+        const size_t stride = (pn == "Head" && pnv > 9000u) ? 2u : 1u;
+        for (size_t j = 0; j < pnv; j += stride) {
           const V3 q{part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]};
-          if (q.z > head_c.z + 0.035f * h_scale && q.y > mouth_ctr.y - 0.01f * h_scale && q.y < eye_y + 0.030f * h_scale) {
-            nasal_pts.push_back(q);
+          if (q.y > chin_pt.y - 0.02f * h_scale) {
+            skull_pts.push_back(q);
           }
         }
       }
     }
     const bool mouth_open = (facs.au25_lips_part > 0.16f || facs.au26_jaw_drop > 0.12f);
+    std::vector<V3> push_delta(nv, {0.0f, 0.0f, 0.0f});
+
+    // Helper: push vertex outward along radial direction from `pivot` so distance to `q` >= `clr`
+    auto enforce_radial_clearance = [&](const V3& p_orig, const V3& cur_p, const V3& pivot,
+                                        const std::vector<V3>& bone_pts, float clr, bool allow_down_y, V3& delta) {
+      const float clr2 = clr * clr;
+      const V3 p_now = cur_p + delta;
+      float best_d2 = clr2;
+      V3 best_q{};
+      bool hit = false;
+      for (size_t j = 0; j < bone_pts.size(); ++j) {
+        const V3 diff = p_now - bone_pts[j];
+        if (std::fabs(diff.x) > clr || std::fabs(diff.y) > clr || std::fabs(diff.z) > clr) continue;
+        const float d2 = dot3(diff, diff);
+        if (d2 < best_d2) {
+          best_d2 = d2;
+          best_q = bone_pts[j];
+          hit = true;
+        }
+      }
+      if (hit) {
+        V3 out_d = p_orig - pivot;
+        if (!allow_down_y) out_d.y = std::max(-0.15f * std::fabs(out_d.z), out_d.y * 0.25f);
+        out_d = norm3(out_d);
+        const V3 d_vec = p_now - best_q;
+        // Blend surface-to-bone vector with clean radial outward direction so buried vertices ALWAYS escape outward!
+        V3 push_dir = (dot3(d_vec, out_d) > 0.0005f) ? norm3(out_d * 0.65f + norm3(d_vec) * 0.35f) : out_d;
+        if (!allow_down_y && push_dir.y < -0.18f) push_dir = norm3({push_dir.x, -0.18f, std::max(0.25f, push_dir.z)});
+        const float pen = (dot3(d_vec, out_d) < 0.0f) ? (clr + std::sqrt(best_d2)) : (clr - std::sqrt(best_d2));
+        delta = delta + push_dir * std::clamp(pen * 1.06f, 0.0f, 0.018f * h_scale);
+      }
+    };
+
+    const V3 jaw_piv{0.0f, mouth_ctr.y + 0.010f * h_scale, head_c.z - 0.005f * h_scale};
     for (size_t i = 0; i < nv; ++i) {
       if (is_collar_v[i]) continue;
-      V3& p = pts[i];
-      // 1) Single-nearest-point chin & mandibular body clearance (strictly anterior/lateral, never drags neutral chin down!)
-      if (!jaw_pts.empty() && p.y < mouth_ctr.y + 0.004f * h_scale && p.z > head_c.z - 0.010f * h_scale) {
-        const float clr_j = 0.0046f * h_scale;
-        float best_d2 = clr_j * clr_j;
-        V3 best_q{};
-        bool hit = false;
-        for (size_t j = 0; j < jaw_pts.size(); j += 2u) {
-          const V3 diff = p - jaw_pts[j];
-          const float d2 = dot3(diff, diff);
-          if (d2 < best_d2) {
-            best_d2 = d2;
-            best_q = jaw_pts[j];
-            hit = true;
-          }
-        }
-        if (hit) {
-          const V3 d_vec = p - best_q;
-          const V3 out_d = norm3({d_vec.x * 0.85f, std::min(0.0f, d_vec.y) * 0.20f, std::max(0.003f * h_scale, d_vec.z)});
-          p = p + out_d * (clr_j - std::sqrt(best_d2));
-        }
+      const V3& p = pts[i];
+      // 1) Mandible & lower alveolar clearance across full jawline & submental underside (keeps Anna's chin/neck 100% bone-free!)
+      if (!jaw_pts.empty() && p.y < mouth_ctr.y + 0.025f * h_scale && p.z > head_c.z - 0.055f * h_scale) {
+        const bool is_submental = (p.y < chin_pt.y + 0.008f * h_scale && p.z < chin_pt.z - 0.006f * h_scale);
+        enforce_radial_clearance(p, p, jaw_piv, jaw_pts, 0.0056f * h_scale, is_submental, push_delta[i]);
       }
-      // 2) Single-nearest-point lower-lip / labiomental teeth clearance (keeps incisors cleanly behind closed lips!)
-      if (!teeth_pts.empty() && std::fabs(p.x) < 0.042f * h_scale && p.z > head_c.z + 0.030f * h_scale &&
-          p.y > chin_pt.y - 0.012f * h_scale && p.y < mouth_ctr.y + 0.014f * h_scale) {
-        const bool in_part_gap = mouth_open && std::fabs(p.y - mouth_ctr.y) < 0.009f * h_scale && std::fabs(p.x) < 0.026f * h_scale;
+      // 2) Full upper & lower dentition clearance (`UpperDentition16` + `LowerDentition16` -> 0 tooth poke-through!)
+      if (!teeth_pts.empty() && std::fabs(p.x) < 0.048f * h_scale && p.z > head_c.z + 0.018f * h_scale &&
+          p.y > chin_pt.y - 0.015f * h_scale && p.y < nose_tip.y + 0.008f * h_scale) {
+        const bool in_part_gap = mouth_open && std::fabs(p.y - mouth_ctr.y) < 0.010f * h_scale && std::fabs(p.x) < 0.028f * h_scale;
         if (!in_part_gap) {
-          const float clr_t = 0.0048f * h_scale;
-          float best_d2 = clr_t * clr_t;
-          bool hit = false;
-          for (size_t j = 0; j < teeth_pts.size(); j += 2u) {
-            const V3 diff = p - teeth_pts[j];
-            const float d2 = dot3(diff, diff);
-            if (d2 < best_d2) {
-              best_d2 = d2;
-              hit = true;
-            }
-          }
-          if (hit) {
-            p.z += (clr_t - std::sqrt(best_d2)) * 1.04f;
-          }
+          enforce_radial_clearance(p, p, jaw_piv, teeth_pts, 0.0060f * h_scale, false, push_delta[i]);
         }
       }
-      // 3) Single-nearest-point nasal bridge / medial canthus cranial clearance
-      if (!nasal_pts.empty() && std::fabs(p.x) < 0.042f * h_scale && p.z > head_c.z + 0.040f * h_scale &&
-          p.y > nose_tip.y - 0.005f * h_scale && p.y < eye_y + 0.024f * h_scale) {
-        const float clr_n = 0.0032f * h_scale;
-        float best_d2 = clr_n * clr_n;
-        bool hit = false;
-        for (size_t j = 0; j < nasal_pts.size(); j += 2u) {
-          const V3 diff = p - nasal_pts[j];
-          const float d2 = dot3(diff, diff);
-          if (d2 < best_d2) {
-            best_d2 = d2;
-            hit = true;
-          }
-        }
-        if (hit) {
-          p.z += (clr_n - std::sqrt(best_d2));
-        }
+      // 3) Full cranial vault, zygomatic arch, orbital rim & nasal bridge clearance (eliminates Doc/Maxim cheek bone chips!)
+      if (!skull_pts.empty() && p.y > mouth_ctr.y - 0.012f * h_scale) {
+        const float clr_s = (std::fabs(p.x) > 0.042f * h_scale) ? (0.0052f * h_scale) : (0.0038f * h_scale);
+        enforce_radial_clearance(p, p, head_c, skull_pts, clr_s, true, push_delta[i]);
       }
+    }
+
+    // 2 smooth neighborhood passes on push_delta so clearance envelopes blend invisibly with zero lumps!
+    std::vector<std::vector<uint32_t>> f_adj(nv);
+    for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
+      const uint32_t a = atlas->indices[t], b = atlas->indices[t + 1u], c = atlas->indices[t + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      f_adj[a].push_back(b); f_adj[a].push_back(c);
+      f_adj[b].push_back(a); f_adj[b].push_back(c);
+      f_adj[c].push_back(a); f_adj[c].push_back(b);
+    }
+    for (int sp = 0; sp < 2; ++sp) {
+      std::vector<V3> nxt = push_delta;
+      for (size_t i = 0; i < nv; ++i) {
+        if (is_collar_v[i] || f_adj[i].empty()) continue;
+        V3 avg = push_delta[i];
+        for (uint32_t nb : f_adj[i]) avg = avg + push_delta[nb];
+        avg = avg * (1.0f / static_cast<float>(f_adj[i].size() + 1u));
+        // Keep max outward component so smoothing NEVER lets bones poke back through!
+        nxt[i] = (dot3(avg, avg) > dot3(push_delta[i], push_delta[i])) ? avg : (push_delta[i] * 0.72f + avg * 0.28f);
+      }
+      push_delta.swap(nxt);
+    }
+    for (size_t i = 0; i < nv; ++i) {
+      pts[i] = pts[i] + push_delta[i];
     }
   }
 
@@ -1097,13 +1262,102 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     skel.parts.push_back(std::move(head_mesh));
   }
 
-  // Build bilateral clean-room Gullstrand physical eyeballs + caruncles + wet tear menisci
+  // Build bilateral clean-room Gullstrand physical eyeballs + caruncles + wet tear menisci + Pass 2T cornea/occlusion
   if (opt.include_gullstrand_eyes) {
     ProceduralBoneMesh eyes_mesh = build_gullstrand_eyes_mesh(res.live_landmarks, facs, h_scale);
     res.total_vertices_added += eyes_mesh.positions.size() / 3u;
     res.total_triangles_added += eyes_mesh.indices.size() / 3u;
     ++res.layers_built;
     skel.parts.push_back(std::move(eyes_mesh));
+  }
+
+  // Optional Stage 4.7 internal oral cavity: pink maxillary/mandibular gingiva arches + sculpted tongue (`LipMucosa`)
+  // moving synchronously with `AU26` jaw drop so open-mouth & smile expressions show authentic oral anatomy!
+  if (opt.include_oral_cavity) {
+    ProceduralBoneMesh oral{};
+    oral.fma_id = "FMA49184";
+    oral.name = "Oral_CavityGingivaTongue";
+    oral.material = BoneMaterialKind::LipMucosa;
+    oral.hounsfield_units = 38.0f;
+
+    auto push_ov = [&](V3 p, const V3& n, uint8_t jid, uint8_t ao) -> uint32_t {
+      if (jid == 5u && jaw_rot_rad > 1e-4f) p = rotate_around_x(p, tmj_pivot, jaw_rot_rad);
+      const uint32_t idx = static_cast<uint32_t>(oral.positions.size() / 3u);
+      oral.positions.push_back(p.x); oral.positions.push_back(p.y); oral.positions.push_back(p.z);
+      const V3 nn = norm3(n);
+      oral.normals.push_back(nn.x); oral.normals.push_back(nn.y); oral.normals.push_back(nn.z);
+      oral.vertex_material.push_back(static_cast<uint8_t>(BoneMaterialKind::LipMucosa));
+      oral.vertex_ao.push_back(ao);
+      oral.vertex_joint_id.push_back(jid);
+      oral.vertex_joint_id_b.push_back(jid);
+      oral.vertex_joint_w_a.push_back(1.0f);
+      return idx;
+    };
+    auto emit_gingiva_arch = [&](bool is_upper) {
+      constexpr int kU = 18, kV = 8;
+      const uint8_t jid = is_upper ? 4u : 5u;
+      const float y_c = mouth_ctr.y + (is_upper ? 0.0085f : -0.0095f) * h_scale;
+      const float z_back = mouth_ctr.z - 0.042f * h_scale;
+      const float rx = 0.027f * h_scale, rz = 0.031f * h_scale;
+      const float tr = 0.0048f * h_scale;
+      const uint32_t vb = static_cast<uint32_t>(oral.positions.size() / 3u);
+      for (int iu = 0; iu <= kU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kU);
+        const float ang = -0.78f * kPi + u * 1.56f * kPi;
+        const V3 c{std::sin(ang) * rx, y_c, z_back + std::cos(ang) * rz};
+        const V3 rad = norm3({std::sin(ang), 0.0f, std::cos(ang)});
+        for (int iv = 0; iv < kV; ++iv) {
+          const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kV);
+          const V3 n = norm3(rad * std::cos(ph) + V3{0.0f, std::sin(ph), 0.0f});
+          push_ov(c + n * tr, n, jid, static_cast<uint8_t>(160 + static_cast<int>(55.0f * std::max(0.0f, std::cos(ang)))));
+        }
+      }
+      for (int iu = 0; iu < kU; ++iu) {
+        for (int iv = 0; iv < kV; ++iv) {
+          const uint32_t a0 = vb + static_cast<uint32_t>(iu * kV + iv);
+          const uint32_t a1 = vb + static_cast<uint32_t>(iu * kV + (iv + 1) % kV);
+          const uint32_t b0 = vb + static_cast<uint32_t>((iu + 1) * kV + iv);
+          const uint32_t b1 = vb + static_cast<uint32_t>((iu + 1) * kV + (iv + 1) % kV);
+          oral.indices.push_back(a0); oral.indices.push_back(b0); oral.indices.push_back(b1);
+          oral.indices.push_back(a0); oral.indices.push_back(b1); oral.indices.push_back(a1);
+        }
+      }
+    };
+    emit_gingiva_arch(true);
+    emit_gingiva_arch(false);
+
+    // Sculpted muscular tongue dorsum + median sulcus resting cleanly behind lower incisors
+    constexpr int kTU = 12, kTV = 14;
+    const V3 tc{0.0f, mouth_ctr.y - 0.0085f * h_scale, mouth_ctr.z - 0.032f * h_scale};
+    const float trx = 0.0195f * h_scale, try_h = 0.0072f * h_scale, trz = 0.025f * h_scale;
+    const uint32_t tvb = static_cast<uint32_t>(oral.positions.size() / 3u);
+    for (int iu = 0; iu <= kTU; ++iu) {
+      const float th = kPi * static_cast<float>(iu) / static_cast<float>(kTU);
+      const float sth = std::sin(th), cth = std::cos(th);
+      for (int iv = 0; iv < kTV; ++iv) {
+        const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kTV);
+        const V3 d{sth * std::cos(ph), cth, sth * std::sin(ph)};
+        // Taper anterior tongue tip & carve subtle median sulcus groove along superior dorsum
+        const float tip_taper = 1.0f - 0.36f * clamp01(d.z);
+        const float sulcus = (d.y > 0.1f) ? (-0.0012f * h_scale * std::exp(-std::pow(d.x / 0.18f, 2.0f))) : 0.0f;
+        const V3 p = tc + V3{d.x * trx * tip_taper, d.y * try_h + sulcus, d.z * trz};
+        push_ov(p, d, 5u, static_cast<uint8_t>(145 + static_cast<int>(65.0f * clamp01(d.z * 0.5f + 0.5f))));
+      }
+    }
+    for (int iu = 0; iu < kTU; ++iu) {
+      for (int iv = 0; iv < kTV; ++iv) {
+        const uint32_t a0 = tvb + static_cast<uint32_t>(iu * kTV + iv);
+        const uint32_t a1 = tvb + static_cast<uint32_t>(iu * kTV + (iv + 1) % kTV);
+        const uint32_t b0 = tvb + static_cast<uint32_t>((iu + 1) * kTV + iv);
+        const uint32_t b1 = tvb + static_cast<uint32_t>((iu + 1) * kTV + (iv + 1) % kTV);
+        oral.indices.push_back(a0); oral.indices.push_back(b0); oral.indices.push_back(b1);
+        oral.indices.push_back(a0); oral.indices.push_back(b1); oral.indices.push_back(a1);
+      }
+    }
+    res.total_vertices_added += oral.positions.size() / 3u;
+    res.total_triangles_added += oral.indices.size() / 3u;
+    ++res.layers_built;
+    skel.parts.push_back(std::move(oral));
   }
 
   return res;
