@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v108f)"
+        description: "Artifact prefix tag (e.g. v110)"
         type: string
-        default: "v108f"
+        default: "v110"
   push:
     branches: [main]
     paths:
@@ -61,53 +61,42 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libgl1-mesa-dri libharfbuzz-dev g++-14 python3-pil
 
-      - name: Build studio renderer, exporter & adipose/fascia system test (FULL)
+      - name: Build studio renderer, exporter & Phase 6A/6B tests (FULL)
         env:
           CC: gcc-14
           CXX: g++-14
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
-          cmake --build build --target bs_studio_render bs_osteology_exporter bs_adipose_fascia_test -j4
+          cmake --build build --target bs_studio_render bs_osteology_exporter bs_adipose_fascia_test bs_genotype_skin_test -j4
           ./build/bs_adipose_fascia_test
+          ./build/bs_genotype_skin_test
 
-      - name: Render Phase 6A live substrate-conformal deep fascia, SAT, mammary & fat pads audits (Mesa EGL)
+      - name: Render Phase 6B Biological Skin SSS, HumanGenotype & Mons Pubis audits (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v108f' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v110' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
-          # Sheet 1 — Full-Body Conformal SAT, Deep Fascia & Hemisected Anatomical Dissection (F23 & M25)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose hemisect --sex female --age 23 --yaw 12 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_a01_female_hemisect_ant.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --yaw 164 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_a02_female_full_sat_post.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose hemisect --sex male --age 25 --yaw 12 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_a03_male_hemisect_ant.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose fascia --sex female --age 23 --yaw 18 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_a04_female_deep_fascia_only.png"
+          # Sheet 1 — Phase 6B Biological Skin Multi-Layer Dissection & Adult Baunatal Presets (22y-64y)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin hemisect --character canonical_female_23 --yaw 14 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s01_female_skin_hemisect.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character hannah_moeller --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s02_hannah_22f_fair_freckles.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character kemal_keller --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s03_kemal_23m_fitz4_olive.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character heinrich_engelhardt --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s04_doc_64m_aged_dermis.png"
 
-          # Sheet 2 — Live Substrate Conformality Proof (Low-SMMI vs Bodybuilder High-SMMI at Constant BF + Lean vs High-BF!)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --smmi 5.8 --fat 0.18 --sex male --age 25 --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_a05_male_low_smmi_conformal.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --smmi 11.4 --fat 0.18 --sex male --age 25 --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_a06_male_high_smmi_conformal.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --fat 0.14 --sex female --age 23 --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_a07_female_lean_bf14.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --fat 0.34 --sex female --age 23 --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_a08_female_high_bf34.png"
+          # Sheet 2 — Fitzpatrick I-VI Beer-Lambert Chromophores, Macro Pores/Freckles & Clinical Jaundice/Cyanosis
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character fitz1 --yaw 22 --pitch 6 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s05_fitz1_fair_freckles_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character fitz4 --yaw 22 --pitch 6 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s06_fitz4_olive_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character fitz6 --yaw 22 --pitch 6 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s07_fitz6_ebony_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character canonical_female_23 --jaundice 9.5 --yaw 22 --pitch 6 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s08_clinical_jaundice_macro.png"
 
-          # Sheet 3 — Mammary Cutaway (16 Lobes + Ducts + Cooper), Facial Bichat/SOOF & Visceral/Structural Fat Pads
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose mammary_cutaway --sex female --age 23 --yaw -18 --pitch 6 --cam-y 0.36 --dist 0.66 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a09_mammary_cutaway_cooper.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles head --adipose facial --sex female --age 23 --yaw 28 --pitch 6 --cam-y 0.63 --dist 0.54 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_a10_facial_bichat_soof_pads.png"
-          ./build/bs_studio_render --target FullSkeleton206 --organs viscera --adipose structural --organs-only --sex female --age 23 --yaw 20 --pitch 6 --cam-y 0.16 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a11_visceral_perirenal_omentum.png"
-          ./build/bs_studio_render --target FullSkeleton206 --adipose structural --sex female --age 23 --yaw 32 --pitch 4 --cam-y -0.58 --dist 1.04 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a12_hoffa_kager_heel_pads.png"
-
-          # Sheet 4 — SOTA Realism Macro Inspection (Seamless Clavicle/Shoulder/Axilla, Deep Fascia Relief, Gluteal/Back Fold & Lateral Profile!)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose hemisect --sex female --age 23 --yaw 24 --pitch 6 --cam-y 0.42 --dist 0.96 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a13_shoulder_clavicle_hemisect_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose fascia --sex male --age 25 --yaw 22 --pitch 4 --cam-y 0.34 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a14_male_deep_fascia_relief_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --yaw 154 --pitch 4 --cam-y 0.04 --dist 1.25 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a15_female_back_gluteal_crease_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --yaw -62 --pitch 4 --cam-y 0.24 --dist 1.35 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a16_female_lateral_profile_macro.png"
-
-          # Sheet 5 — Adult Lean Diagnostics, Somatotype Biodiversity & High-Detail External Perineal Anatomy (FULL edition!)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --fat 0.15 --mons 1.00 --labia-majora 1.00 --cleft-depth 1.00 --labia-minora 2.5 --yaw 16 --pitch -10 --cam-y -0.05 --dist 0.70 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a17_female_lean_perineal_baseline.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --fat 0.16 --waist-taper 0.55 --glute-scale 1.18 --mons 1.65 --labia-majora 1.70 --cleft-depth 1.65 --labia-minora -2.0 --yaw 16 --pitch -10 --cam-y -0.05 --dist 0.70 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a18_female_prominent_mound_deep_cleft.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --pose standing_abducted --sex female --age 23 --fat 0.18 --mons 0.95 --labia-majora 1.05 --cleft-depth 1.35 --labia-minora 17.0 --labia-asym 0.45 --yaw 8 --pitch -30 --cam-y -0.055 --dist 0.50 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a19_female_protruding_asymmetric_minora.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex male --age 25 --fat 0.12 --yaw 22 --pitch -8 --cam-y -0.04 --dist 0.76 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a20_male_lean_external_genital_macro.png"
+          # Sheet 3 — Lateral Profile, Posterior Zero-Seam Skin, Suprapubic Mons Pubis Elevation & 58y Adult Female
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character canonical_female_23 --yaw -62 --pitch 4 --cam-y 0.18 --dist 1.45 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s09_female_skin_lateral_profile.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character canonical_female_23 --yaw 158 --pitch 4 --cam-y 0.14 --dist 1.55 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s10_female_skin_posterior.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character canonical_female_23 --fat 0.18 --mons 1.25 --yaw -32 --pitch -4 --cam-y -0.02 --dist 0.90 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_s11_suprapubic_mons_elevation.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --character anna_hartmann --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_s12_anna_58f_mature_skin.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
           import os, sys
@@ -132,42 +121,30 @@ jobs:
                   im.paste(Image.open(path).resize((1024, 1024), Image.LANCZOS), (x0, y0 + 38))
               im.save(os.path.join(out_dir, name), optimize=True)
 
-          sheet(f"{tag}_sheet1_conformal_sat_and_fascia_dissection.png",
-                f"Body Simulator {tag} — Phase 6A Live Substrate-Conformal Deep Fascia & Subcutaneous Adipose (SAT)",
-                [("A. Female 23y Hemisected Dissection Ant (Left: SAT + Mammary | Right: Deep Fascia + Muscles)", f"{out_dir}/{tag}_a01_female_hemisect_ant.png"),
-                 ("B. Female 23y Full Subcutaneous Adipose Posterior (Gynoid Gluteal/Trochanteric & Spinal Furrow)", f"{out_dir}/{tag}_a02_female_full_sat_post.png"),
-                 ("C. Male 25y Hemisected Dissection Ant (Android SAT + Pectoral Contour | morph=1, rig=1)", f"{out_dir}/{tag}_a03_male_hemisect_ant.png"),
-                 ("D. Female 23y Deep Investing Fascia Only (Thoracolumbar, Rectus, Pectoral, Brachial & Fascia Lata)", f"{out_dir}/{tag}_a04_female_deep_fascia_only.png")])
-          sheet(f"{tag}_sheet2_live_smmi_and_bf_conformality_proof.png",
-                f"Body Simulator {tag} — Live Muscle-Conformality Proof (SMMI 5.8 vs 11.4 @ Constant BF=18% & BF 14% vs 34%)",
-                [("A. Male 25y Low-SMMI (SMMI=5.8, BF=18%) — SAT Tightly Follows Slender Underlying Muscles", f"{out_dir}/{tag}_a05_male_low_smmi_conformal.png"),
-                 ("B. Male 25y High-SMMI (SMMI=11.4, BF=18%) — SAT Automatically Expands Over Hypertrophied Muscles!", f"{out_dir}/{tag}_a06_male_high_smmi_conformal.png"),
-                 ("C. Female 23y Athletic Lean (BF=14%) — Crisp Muscle Relief & Subtle Camper SAT", f"{out_dir}/{tag}_a07_female_lean_bf14.png"),
-                 ("D. Female 23y Higher Adiposity (BF=34%) — Gynoid Hip/Thigh/Gluteal/Mammary Expansion", f"{out_dir}/{tag}_a08_female_high_bf34.png")])
-          sheet(f"{tag}_sheet3_mammary_facial_and_visceral_structural_pads.png",
-                f"Body Simulator {tag} — Mammary Cutaway (16 Lobes + Cooper), Facial Bichat/SOOF & Visceral/Structural Pads",
-                [("A. Female 23y Mammary Cutaway Macro (16 Fibroglandular Lobes + 12 Cooper Ligaments on Pectoralis)", f"{out_dir}/{tag}_a09_mammary_cutaway_cooper.png"),
-                 ("B. Head & Neck Facial Fat Pads (Buccal Pads of Bichat, SOOF, Deep Medial Cheek, Temporal & Submental)", f"{out_dir}/{tag}_a10_facial_bichat_soof_pads.png"),
-                 ("C. Abdominopelvic Visceral Pads (Perirenal/Gerota, Greater Omentum, Epicardial, Retzius & Ischioanal)", f"{out_dir}/{tag}_a11_visceral_perirenal_omentum.png"),
-                 ("D. Lower Limb Mechanical Fat Pads (Bilateral Hoffa Infrapatellar, Kager Pre-Achilles & Plantar Heel)", f"{out_dir}/{tag}_a12_hoffa_kager_heel_pads.png")])
-          sheet(f"{tag}_sheet4_sota_macros_shoulder_fascia_glutes_profile.png",
-                f"Body Simulator {tag} — SOTA Seamless MRI Manifold Macros (Clavicle/Axilla, Fascia Relief, Gluteal Crease & Side Profile)",
-                [("A. Female 23y Shoulder, Clavicle, Axilla & Mammary Hemisect Macro (Zero-Seam MRI Manifold!)", f"{out_dir}/{tag}_a13_shoulder_clavicle_hemisect_macro.png"),
-                 ("B. Male 25y Deep Investing Fascia Macro (Opalescent Collagen Hugging Live Muscles!)", f"{out_dir}/{tag}_a14_male_deep_fascia_relief_macro.png"),
-                 ("C. Female 23y Posterior Lumbar, Dimples of Venus, Gluteal Cleft & Infragluteal Sulcus Macro", f"{out_dir}/{tag}_a15_female_back_gluteal_crease_macro.png"),
-                 ("D. Female 23y Lateral 3/4 Profile Macro (45/55 Gravity Breast, Lumbar Curve & Leg Contour)", f"{out_dir}/{tag}_a16_female_lateral_profile_macro.png")])
-          sheet(f"{tag}_sheet5_biodiversity_and_perineal_anatomy.png",
-                f"Body Simulator {tag} — Adult Lean Diagnostics, Somatotype Biodiversity & High-Detail External Perineal Anatomy (FULL)",
-                [("A. Lean Female 23y (BF=15%) Standard Perineal Baseline (Mons, Labia Majora, Rima Pudendi)", f"{out_dir}/{tag}_a17_female_lean_perineal_baseline.png"),
-                 ("B. Prominent Mons & Full Labia Majora + Deep Cleft Phenotype (BF=16%, Hourglass Taper)", f"{out_dir}/{tag}_a18_female_prominent_mound_deep_cleft.png"),
-                 ("C. Protruding Asymmetric Labia Minora (+17mm, Asym +0.45, Clitoral Hood & Vestibule Sub-Ant)", f"{out_dir}/{tag}_a19_female_protruding_asymmetric_minora.png"),
-                 ("D. Lean Male 25y (BF=12%) Veale 2015 Flaccid External Genital & Bi-Lobed Scrotal Continuity", f"{out_dir}/{tag}_a20_male_lean_external_genital_macro.png")])
+          sheet(f"{tag}_sheet1_biological_skin_dissection_and_presets.png",
+                f"Body Simulator {tag} — Phase 6B Biological Skin SSS Dissection & Adult Baunatal Genotype Presets (22y-64y)",
+                [("A. Female 23y Biological Skin Hemisect (Left: Multi-Layer Skin SSS | Right: SAT/Fascia/Muscles)", f"{out_dir}/{tag}_s01_female_skin_hemisect.png"),
+                 ("B. #07 Hannah Moeller (22y F, Fitz II Fair + MC1R/IRF4 Freckles, Athletic Build)", f"{out_dir}/{tag}_s02_hannah_22f_fair_freckles.png"),
+                 ("C. #03 Kemal Keller (23y M, Fitz IV Olive-Tan, Broad Muscular ACTN3 CC Build)", f"{out_dir}/{tag}_s03_kemal_23m_fitz4_olive.png"),
+                 ("D. #08 Dr. H. Engelhardt (64y M, Aged Dermal Thinning & Shuster Elastosis)", f"{out_dir}/{tag}_s04_doc_64m_aged_dermis.png")])
+          sheet(f"{tag}_sheet2_fitzpatrick_and_clinical_chromophores.png",
+                f"Body Simulator {tag} — Fitzpatrick I-VI Beer-Lambert Optics, Micro-Pores/Freckles & Clinical Disease Coupling",
+                [("A. Fitzpatrick Type I Macro — Very Fair Epidermis, MC1R Ephelides & Warm Hemoglobin SSS", f"{out_dir}/{tag}_s05_fitz1_fair_freckles_macro.png"),
+                 ("B. Fitzpatrick Type IV Macro — Olive-Tan Eumelanin, Langer Micro-Lines & Sebum Sheen", f"{out_dir}/{tag}_s06_fitz4_olive_macro.png"),
+                 ("C. Fitzpatrick Type VI Macro — Deep Ebony Eumelanin, Rich Warm Scatter & Grazing Specular", f"{out_dir}/{tag}_s07_fitz6_ebony_macro.png"),
+                 ("D. Clinical Hyperbilirubinemia Macro (Bilirubin 9.5 mg/dL Cirrhosis Cutaneous Jaundice)", f"{out_dir}/{tag}_s08_clinical_jaundice_macro.png")])
+          sheet(f"{tag}_sheet3_profile_posterior_mons_and_mature_skin.png",
+                f"Body Simulator {tag} — Seamless Lateral/Posterior Skin, Elevated Suprapubic Mons Pubis & 58y Adult Female",
+                [("A. Female 23y Lateral 3/4 Profile (Biological Skin Over Breast, Lumbar Curve & Thighs)", f"{out_dir}/{tag}_s09_female_skin_lateral_profile.png"),
+                 ("B. Female 23y Posterior Full Skin (Thick Upper-Back Dermis, Spinal Furrow & Gluteal Fold)", f"{out_dir}/{tag}_s10_female_skin_posterior.png"),
+                 ("C. Female 23y Oblique Suprapubic Verification (Mons Pubis Peak Raised Above Labial Commissure)", f"{out_dir}/{tag}_s11_suprapubic_mons_elevation.png"),
+                 ("D. #05 Anna Hartmann (58y F, Mature Dermal Elastosis & Natural 58y Soft-Tissue Profile)", f"{out_dir}/{tag}_s12_anna_58f_mature_skin.png")])
           PY
 
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: adipose-audit-renders
+          name: skin-genotype-audit-renders
           path: audit_renders/
           retention-days: 14
 

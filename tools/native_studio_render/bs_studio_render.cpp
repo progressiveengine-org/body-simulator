@@ -30,6 +30,7 @@
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
 #include "anatomy/nervous_system.h"
+#include "anatomy/skin_system.h"
 #include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
 #include "anatomy/skeleton_fracture.h"
@@ -38,9 +39,11 @@
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skeleton_surgery.h"
 #include "core/body_params.h"
+#include "core/human_genotype.h"
 #include "physics/drivesim_cockpit_ik.h"
 #include "physics/spine_and_contact_solver.h"
 #include "physiology/neuro_sensory_engine.h"
+#include "physiology/skin_physiology.h"
 #include "platform/pngwrite.h"
 #include "render/osteology_studio_pbr.h"
 
@@ -310,6 +313,12 @@ int main(int argc, char** argv) {
   double fat_override = -1.0;
   double smmi_override = -1.0;
   std::string adipose_mode = "none";
+  std::string skin_mode = "none";
+  std::string character_slug;
+  bool sex_explicit = false;
+  bool age_explicit = false;
+  bs::physiology::SkinPhysiologyInput skin_phys_in{};
+  bs::physiology::SkinShaderUniforms active_skin_uniforms{};
   bs::BodyPhenotypeParams pheno{};
   std::string pose_name;
   std::string vehicle_name = "compact";
@@ -398,8 +407,8 @@ int main(int argc, char** argv) {
     else if (k == "--fdi") patho_fdi = static_cast<uint8_t>(std::clamp(std::atoi(v.c_str()), 11, 48));
     else if (k == "--width") width = std::clamp(std::atoi(v.c_str()), 128, 7680);
     else if (k == "--height") height = std::clamp(std::atoi(v.c_str()), 128, 4320);
-    else if (k == "--age") age_years = std::clamp(std::atof(v.c_str()), 18.0, 95.0);
-    else if (k == "--sex") is_male = (v == "male" || v == "m" || v == "1");
+    else if (k == "--age") { age_years = std::clamp(std::atof(v.c_str()), 18.0, 95.0); age_explicit = true; }
+    else if (k == "--sex") { is_male = (v == "male" || v == "m" || v == "1"); sex_explicit = true; }
     else if (k == "--preset") {
       if (v == "warm" || v == "museum") preset_idx = 1;
       else if (v == "or" || v == "surgical") preset_idx = 2;
@@ -452,6 +461,20 @@ int main(int argc, char** argv) {
       fat_override = std::clamp(std::atof(v.c_str()), 0.06, 0.50);
     } else if (k == "--adipose") {
       adipose_mode = v;
+    } else if (k == "--skin") {
+      skin_mode = v;
+    } else if (k == "--character" || k == "--genotype") {
+      character_slug = v;
+    } else if (k == "--melanin") {
+      skin_phys_in.melanin_override = std::clamp(std::strtof(v.c_str(), nullptr), 0.014f, 0.46f);
+    } else if (k == "--freckles") {
+      skin_phys_in.freckle_override = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--jaundice") {
+      skin_phys_in.bilirubin_override_mg_dl = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 20.0f);
+    } else if (k == "--cyanosis") {
+      skin_phys_in.spo2_override_pct = std::clamp(std::strtof(v.c_str(), nullptr), 65.0f, 100.0f);
+    } else if (k == "--hb") {
+      skin_phys_in.hemoglobin_override_g_dl = std::clamp(std::strtof(v.c_str(), nullptr), 4.0f, 20.0f);
     } else if (k == "--gynoid") {
       pheno.gynoid_android_bias = std::clamp(std::atof(v.c_str()), -1.0, 1.0);
     } else if (k == "--waist-taper") {
@@ -506,20 +529,41 @@ int main(int argc, char** argv) {
   if (quartet_mode) target_name = "Quartet_FullAndViscera_FM_206";
   else if (side_by_side) target_name = "SideBySide_FemaleMale_206";
 
+  // Resolve optional curated HumanGenotype preset (12 adult Baunatal characters + Fitzpatrick I-VI)
+  bs::HumanGenotype active_gt = bs::make_character_genotype_preset(bs::CharacterGenotypePreset::CanonicalFemale23);
+  bool has_character_preset = false;
+  if (!character_slug.empty()) {
+    bs::CharacterGenotypePreset cp{};
+    if (bs::parse_character_genotype_preset(character_slug, cp)) {
+      active_gt = bs::make_character_genotype_preset(cp);
+      has_character_preset = true;
+      if (!sex_explicit) is_male = (active_gt.sex == bs::BiologicalSex::Male);
+      if (!age_explicit) age_years = active_gt.age_years;
+    }
+  }
+
   auto eval_one = [&](bool male_flag, double age_y, double h_m) {
     bs::BodyGenome g{};
-    g.sex = male_flag ? bs::BiologicalSex::Male : bs::BiologicalSex::Female;
-    g.age_years = age_y;
-    g.height_m = h_m;
+    bs::HumanGenotype gt_inst = active_gt;
+    if (has_character_preset) {
+      if (sex_explicit) gt_inst.sex = male_flag ? bs::BiologicalSex::Male : bs::BiologicalSex::Female;
+      if (age_explicit) gt_inst.age_years = age_y;
+      bs::apply_genotype_to_body_genome(g, gt_inst);
+    } else {
+      gt_inst.sex = male_flag ? bs::BiologicalSex::Male : bs::BiologicalSex::Female;
+      gt_inst.age_years = age_y;
+      gt_inst.height_m = h_m;
+      g.sex = gt_inst.sex;
+      g.age_years = age_y;
+      g.height_m = h_m;
+      g.metabolic.skeletal_muscle_mass_index = male_flag ? 9.0 : 7.8;
+      g.metabolic.body_fat_fraction = male_flag ? 0.16 : 0.21;
+    }
     if (smmi_override > 0.0) {
       g.metabolic.skeletal_muscle_mass_index = smmi_override;
-    } else {
-      g.metabolic.skeletal_muscle_mass_index = male_flag ? 9.0 : 7.8;
     }
     if (fat_override > 0.0) {
       g.metabolic.body_fat_fraction = fat_override;
-    } else {
-      g.metabolic.body_fat_fraction = male_flag ? 0.16 : 0.21;
     }
     g.phenotype = pheno;
     if (patho_kind != bs::SkeletalPathologyKind::Healthy) {
@@ -1109,6 +1153,29 @@ int main(int argc, char** argv) {
                   static_cast<int>(afrep.conformed_to_live_muscles),
                   afrep.total_triangles_added);
     }
+    if (skin_mode != "none") {
+      bs::anatomy::SkinBuildOptions skopt{};
+      if (skin_mode == "hemisect" || skin_mode == "dissection") {
+        skopt.view_mode = bs::anatomy::SkinViewMode::HemisectedLayerDissection;
+      } else if (skin_mode == "torso") {
+        skopt.view_mode = bs::anatomy::SkinViewMode::TorsoFocus;
+      } else {
+        skopt.view_mode = bs::anatomy::SkinViewMode::FullBody;
+      }
+      skopt.physio_in = skin_phys_in;
+      const auto skrep = bs::anatomy::attach_skin_to_skeleton(sk, g, gt_inst, skopt);
+      active_skin_uniforms = skrep.physio.shader;
+      std::printf("[bs_studio_render] Attached Phase 6B biological skin (%s, preset='%.*s', Fitz=%u, ITA=%.1f deg, mel=%.3f, freck=%.2f, jaund=%.2f, cyano=%.2f, BSA=%.2fm2): %zu tris\n",
+                  skin_mode.c_str(), static_cast<int>(gt_inst.preset_id.size()), gt_inst.preset_id.data(),
+                  static_cast<unsigned>(skrep.physio.genotype_pheno.fitzpatrick_type),
+                  skrep.physio.genotype_pheno.ita_deg,
+                  skrep.physio.shader.pigment[0], skrep.physio.shader.surface[0],
+                  skrep.physio.shader.pigment[3], skrep.physio.shader.surface[2],
+                  skrep.physio.body_surface_area_m2, skrep.total_triangles_added);
+    } else {
+      const auto skp = bs::physiology::evaluate_skin_physiology(g, gt_inst, nullptr, skin_phys_in);
+      active_skin_uniforms = skp.shader;
+    }
     if (heart_only) {
       std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
         return part.name.rfind("Organ_", 0) != 0 && part.name.rfind("Vascular_", 0) != 0 &&
@@ -1625,6 +1692,9 @@ int main(int argc, char** argv) {
   glUniform1i(glGetUniformLocation(p_bone, "uHasCraniumSutures"), num_heads);
   glUniform3fv(glGetUniformLocation(p_bone, "uHeadCenter"), 1, head_ctr.data());
   glUniform3fv(glGetUniformLocation(p_bone, "uHeadCenter2"), 1, head_ctr2.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uSkinPigment"), 1, active_skin_uniforms.pigment.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uSkinSurface"), 1, active_skin_uniforms.surface.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uSkinFlags"), 1, active_skin_uniforms.flags.data());
   glBindVertexArray(mesh_vao);
   glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs.size()), GL_UNSIGNED_INT, nullptr);
 

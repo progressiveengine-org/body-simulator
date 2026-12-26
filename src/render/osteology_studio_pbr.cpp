@@ -113,6 +113,9 @@ uniform float uPathoSev;
 uniform int uHasCraniumSutures;
 uniform vec3 uHeadCenter;
 uniform vec3 uHeadCenter2;
+uniform vec4 uSkinPigment;  // (eumelanin_01, pheomelanin_01, hemoglobin_01, bilirubin_jaundice_01)
+uniform vec4 uSkinSurface;  // (freckle_density_01, sebum_oil_01, cyanosis_01, age_elastosis_01)
+uniform vec4 uSkinFlags;    // (sex_01 [0=F,1=M], sweat_wetness_01, erythema_flush_01, override_active)
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragNorm;
 
@@ -1144,27 +1147,114 @@ void main() {
     baseCol = mix(sclCol, vec3(0.90, 0.78, 0.76), episcl * 0.22);
     rough = 0.06; sss = 0.56; coat = 0.98; coatRough = 0.024; f0Scalar = 0.032; sssTint = vec3(0.96, 0.62, 0.54);
   } else if (vMat > 40.5) {
-    // Phase 3.4 Multi-Layer Biological Human Skin SSS PBR (Velvety Natural Epidermis + Dermal SSS + Micro-Pores!)
-    float macro = fbm3(vRestPos * 18.0);
-    float meso  = fbm3(vRestPos * 155.0);
-    float pore  = noise3(vRestPos * 820.0);
-    float ageWarm = clamp(uAgeMorph, 0.0, 1.0);
-    // Natural fair Northern-European skin palette with velvety diffuse scatter and warm hemoglobin undertones
-    vec3 skinBase = mix(vec3(0.79, 0.59, 0.50), vec3(0.89, 0.71, 0.62), macro * 0.55 + meso * 0.45);
-    vec3 skinWarm = vec3(0.84, 0.54, 0.47);
-    skinBase = mix(skinBase, skinWarm, smoothstep(0.52, 0.86, macro) * 0.24);
-    skinBase = mix(skinBase, skinBase * vec3(0.95, 0.92, 0.87), ageWarm * 0.35);
-    baseCol = skinBase * mix(0.96, 1.018, pore);
-    vec3 pGrad = vec3(noise3(vRestPos * 820.0 + vec3(0.008,0,0)) - pore,
-                      noise3(vRestPos * 820.0 + vec3(0,0.008,0)) - pore,
-                      noise3(vRestPos * 820.0 + vec3(0,0,0.008)) - pore);
-    n = normalize(n + pGrad * (0.042 + 0.035 * ageWarm) * uRelief);
-    rough = mix(0.60, 0.50, meso) + 0.08 * ageWarm;
-    sss = mix(0.72, 0.52, ageWarm);
-    coat = mix(0.09, 0.05, ageWarm);
-    coatRough = mix(0.36, 0.46, ageWarm);
-    f0Scalar = 0.028;
-    sssTint = vec3(0.96, 0.34, 0.22);
+    // Phase 6B Physically-Based Multi-Layer Biological Human Skin SSS PBR:
+    //   - Beer-Lambert spectral epidermal/dermal chromophores (Donner & Jensen 2005; Jacques 2013):
+    //     eumelanin (Fitzpatrick I-VI), pheomelanin (MC1R), oxy/deoxy-hemoglobin, bilirubin jaundice
+    //   - MC1R/IRF4 ephelides (freckles), regional vascular mottling & subtle areolar melanocyte shift
+    //   - Anti-aliased Langer rhombic micro-lines, pilosebaceous micro-pores & age-dependent elastosis
+    //   - Dual-lobe specular (matte keratin + sebum/sweat lipid film) + vellus peach-fuzz sheen!
+    float skinActive = step(0.5, uSkinFlags.w);
+    float mel     = mix(0.056, clamp(uSkinPigment.x, 0.014, 0.46), skinActive);
+    float pheo    = mix(0.042, clamp(uSkinPigment.y, 0.010, 0.22), skinActive);
+    float hbLvl   = mix(0.420, clamp(uSkinPigment.z, 0.100, 1.00), skinActive);
+    float jaund   = mix(0.000, clamp(uSkinPigment.w, 0.000, 1.00), skinActive);
+    float freck   = mix(0.100, clamp(uSkinSurface.x, 0.000, 1.00), skinActive);
+    float sebum   = mix(0.480, clamp(uSkinSurface.y, 0.080, 1.00), skinActive);
+    float cyano   = mix(0.000, clamp(uSkinSurface.z, 0.000, 1.00), skinActive);
+    float ageEl   = mix(clamp(uAgeMorph, 0.0, 1.0) * 0.72, clamp(uSkinSurface.w, 0.0, 1.0), skinActive);
+    float isMaleS = mix(0.0, clamp(uSkinFlags.x, 0.0, 1.0), skinActive);
+    float sweatS  = mix(0.0, clamp(uSkinFlags.y, 0.0, 1.0), skinActive);
+    float flushS  = mix(0.0, clamp(uSkinFlags.z, 0.0, 1.0), skinActive);
+
+    float pxS     = length(fwidth(vRestPos));
+    float fadePore = 1.0 - smoothstep(0.00035, 0.0020, pxS);
+    float fadeLine = 1.0 - smoothstep(0.00070, 0.0036, pxS);
+
+    float macS  = fbm3(vRestPos * 14.0 + vec3(2.1, 4.7, 1.3));
+    float mesoS = fbm3(vRestPos * 58.0 + vec3(6.3, 1.9, 5.1));
+    float fineS = fbm3(vRestPos * 195.0 + vec3(1.7, 8.2, 3.4));
+    // Anti-aliased Langer criss-cross micro-lines (~1.0 mm) + pilosebaceous micro-pores (~0.45 mm)
+    vec3 wSk = vec3(macS, mesoS, fineS) - 0.5;
+    float pCell = voronoiEdge3(vRestPos * 1150.0 + wSk * 0.45);
+    float porePit = (1.0 - smoothstep(0.015, 0.14, pCell)) * fadePore;
+    float lA = sin((vRestPos.x * 920.0 + vRestPos.y * 680.0 + vRestPos.z * 540.0) + mesoS * 4.5);
+    float lB = sin((vRestPos.x * -780.0 + vRestPos.y * 860.0 - vRestPos.z * 490.0) + fineS * 3.8);
+    float langerLine = (1.0 - smoothstep(0.0, 0.24, abs(lA * lB))) * fadeLine;
+    // Age-dependent fine dermal crepe micro-folds
+    float crepe = sin(vRestPos.y * 440.0 + vRestPos.x * 160.0 + macS * 7.5) * 0.5 + 0.5;
+
+    // Regional anatomical pigmentation & vascular modulation in standing meters (`vRestPos`)
+    float axS = abs(vRestPos.x);
+    float sunZone = smoothstep(0.95, 1.38, vRestPos.y) * smoothstep(-0.04, 0.14, vRestPos.z + 0.06)
+                  + smoothstep(0.17, 0.28, axS) * smoothstep(0.84, 1.25, vRestPos.y);
+    sunZone = clamp(sunZone, 0.0, 1.0);
+    // Subtle natural melanin thickening over knees, elbows & gluteal/inguinal creases
+    float kneeW = exp(-pow((vRestPos.y - 0.48) / 0.065, 2.0)) * smoothstep(0.02, 0.08, vRestPos.z);
+    float elbowW = exp(-pow((vRestPos.y - 1.04) / 0.060, 2.0)) * smoothstep(0.18, 0.27, axS);
+    float regionalMel = mel * (0.94 + 0.12 * macS + 0.08 * sunZone + 0.10 * (kneeW + elbowW));
+
+    // MC1R / IRF4 Ephelides (Freckles): warm amber-cinnamon speckled micro-clusters on fair/medium sun-exposed skin
+    float fNoise1 = noise3(vRestPos * 265.0 + vec3(4.2, 9.1, 2.7));
+    float fNoise2 = noise3(vRestPos * 540.0 + vec3(8.5, 1.3, 6.4));
+    float freckMask = smoothstep(0.76 - 0.14 * freck, 0.90 - 0.08 * freck, fNoise1 * 0.58 + fNoise2 * 0.42)
+                    * freck * (0.28 + 0.72 * sunZone) * clamp(1.10 - mel * 3.8, 0.0, 1.0);
+
+    // Subtle anatomical areolar melanocyte shift on anterior chest apex (calibrated to sex & melanin!)
+    float arX = mix(0.098, 0.108, isMaleS);
+    float arY = mix(1.225, 1.292, isMaleS);
+    float arR = mix(0.021, 0.012, isMaleS);
+    float arDist = length(vec2((axS - arX) / arR, (vRestPos.y - arY) / arR));
+    float areolaMask = (1.0 - smoothstep(0.68, 1.15, arDist)) * smoothstep(0.065, 0.125, vRestPos.z) * smoothstep(0.35, 0.75, nGeo.z);
+
+    // Beer-Lambert Spectral Epidermal + Dermal Chromophore Reflectance (calibrated across Fitzpatrick I-VI!)
+    float hbEff = clamp(hbLvl * (0.88 + 0.24 * mesoS + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, vRestPos.y)), 0.08, 1.15);
+    vec3 dermisRef = vec3(0.87, 0.73, 0.65);
+    vec3 melAtten  = exp(-vec3(3.45, 5.15, 6.95) * regionalMel - vec3(0.55, 1.45, 2.65) * pheo);
+    vec3 hbAtten   = exp(-vec3(0.09, 0.34, 0.42) * hbEff);
+    vec3 skinCol   = dermisRef * melAtten * hbAtten;
+
+    // Warm rose capillary micro-mottling & subtle solar lentigines in older adult skin
+    vec3 blushTint = skinCol * vec3(1.06, 0.87, 0.84);
+    skinCol = mix(skinCol, blushTint, smoothstep(0.44, 0.82, macS * 0.55 + mesoS * 0.45) * (0.22 + 0.26 * flushS) * clamp(1.0 - mel * 1.8, 0.15, 1.0));
+    vec3 freckCol  = skinCol * vec3(0.76, 0.54, 0.38);
+    skinCol = mix(skinCol, freckCol, freckMask * 0.68);
+    vec3 areolaCol = skinCol * mix(vec3(0.76, 0.55, 0.52), vec3(0.58, 0.46, 0.40), clamp(mel * 2.5, 0.0, 1.0));
+    skinCol = mix(skinCol, areolaCol, areolaMask * 0.58);
+
+    // Clinical Cutaneous Chromophores coupled to SystemicDiseaseEngine:
+    //   - Hyperbilirubinemia -> golden-ochre icterus (jaundice)
+    //   - Arterial hypoxemia -> cool slate-blue deoxyhemoglobin cyanosis
+    skinCol = mix(skinCol, skinCol * vec3(1.06, 0.94, 0.44) + vec3(0.03, 0.02, 0.0), jaund * 0.78);
+    skinCol = mix(skinCol, skinCol * vec3(0.72, 0.78, 1.04) + vec3(0.0, 0.008, 0.032), cyano * 0.65);
+    // Subtle age solar mottling & reduced skin luminosity
+    float ageSpot = smoothstep(0.78, 0.92, fNoise1 * 0.65 + macS * 0.35) * ageEl * sunZone;
+    skinCol = mix(skinCol, skinCol * vec3(0.84, 0.74, 0.60), ageSpot * 0.32);
+
+    baseCol = skinCol * mix(1.0, 0.945, porePit * 0.55 + langerLine * 0.35);
+
+    // Micro-relief normal perturbation (Langer lines + pores + age elastosis crepe)
+    float eSp = 0.0008;
+    float h0 = -porePit * 0.48 - langerLine * 0.26 + crepe * (0.14 * ageEl);
+    float hx = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48;
+    float hy = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((vRestPos + vec3(0.0, eSp, 0.0)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48
+               + (sin((vRestPos.y + eSp) * 440.0 + vRestPos.x * 160.0 + macS * 7.5) * 0.5 + 0.5) * (0.14 * ageEl);
+    float hz = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((vRestPos + vec3(0.0, 0.0, eSp)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48;
+    vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.11 + 0.08 * ageEl);
+    gSkin -= n * dot(gSkin, n);
+    n = normalize(n - gSkin * uRelief);
+
+    // Dual-lobe specular: velvety keratin micro-facets + thin sebum/sweat lipid film + vellus peach-fuzz sheen
+    rough     = clamp(mix(0.56, 0.44, mesoS) + 0.08 * ageEl - 0.14 * sweatS - 0.06 * sebum, 0.24, 0.70);
+    sss       = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.20 * ageEl), 0.32, 0.92);
+    coat      = clamp(0.07 + 0.16 * sebum + 0.38 * sweatS, 0.05, 0.62);
+    coatRough = clamp(mix(0.32, 0.22, sebum) - 0.12 * sweatS, 0.08, 0.40);
+    f0Scalar  = 0.028;
+    epimysSheen = mix(0.15, 0.09, sweatS);
+    epimysCol = mix(vec3(0.98, 0.86, 0.80), vec3(0.74, 0.56, 0.46), clamp(mel * 2.2, 0.0, 1.0));
+    // Wavelength-biased dermal scatter tint (scarlet-crimson in fair skin -> warm mahogany-amber in deep skin)
+    sssTint   = mix(vec3(0.98, 0.30, 0.17), vec3(0.72, 0.26, 0.12), clamp(mel * 2.2, 0.0, 1.0));
+    sssTint   = mix(sssTint, vec3(0.88, 0.64, 0.18), jaund * 0.45);
+    sssTint   = mix(sssTint, vec3(0.45, 0.36, 0.62), cyano * 0.45);
   } else if (vMat > 39.5) {
     // Phase 6A Living Subcutaneous Adipose Hypodermis (Camper's + Scarpa's Fascia, ~-95 HU):
     // Grounded in Bashkatov (2005) & Salomatina (2006) human adipose optics (beta-carotene
@@ -1607,15 +1697,17 @@ void main() {
   float isCostalCart = (vMat > 1.5 && vMat < 2.5) ? 1.0 : 0.0;
   float isMuscleMat  = (vMat > 35.5 && vMat < 39.5) ? 1.0 : 0.0;
   float isAdiposeMat = ((vMat > 39.5 && vMat < 40.5) || (vMat > 183.5 && vMat < 184.5)) ? 1.0 : 0.0;
+  float isSkinMat    = (vMat > 40.5 && vMat < 41.5) ? 1.0 : 0.0;
   float isTendonLike = (vMat > 36.5 && vMat < 38.5) ? 1.0 : clamp(vCartBlend, 0.0, 1.0);
   float aoStrengthMat = (vMat > 2.5 && vMat < 3.5) ? 0.30
+                        : ((isSkinMat > 0.5) ? 0.58
                         : ((isAdiposeMat > 0.5) ? 0.80
                         : ((isMuscleMat > 0.5) ? mix(0.84, 0.76, isTendonLike)
-                        : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0)))));
+                        : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0))))));
   vec3 boneAoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
-  // Living muscle intermuscular clefts saturate toward deep burgundy; adipose creases toward warm honey-ochre!
+  // Living muscle intermuscular clefts saturate toward deep burgundy; adipose toward honey-ochre; skin toward warm rose-brown!
   vec3 musAoTint  = mix(vec3(0.38, 0.06, 0.08), vec3(0.48, 0.36, 0.36), isTendonLike);
-  vec3 aoTint = mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.42, 0.17, 0.045), isAdiposeMat);
+  vec3 aoTint = mix(mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.42, 0.17, 0.045), isAdiposeMat), vec3(0.58, 0.25, 0.18), isSkinMat);
   float aoCurve = (isMuscleMat > 0.5 || isAdiposeMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
   vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), aoCurve);
   baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
@@ -1651,6 +1743,17 @@ void main() {
   float termBand = max(0.0, wrapKey - ndlKey) * (0.28 + 0.72 * shadow);
   float backScatter = pow(clamp(dot(v, -lKey + n * 0.38), 0.0, 1.0), 3.0) * thinness * sss * (1.0 - shadow * 0.55);
   vec3 sssContrib = sssTint * (termBand * 0.48 * sss + backScatter * 0.58) * keyIrr;
+  // Wavelength-dependent RGB pre-integrated skin diffusion profile (Donner & Jensen 2005 / Jimenez 2015):
+  // Red scatters far across the light terminator, Green moderately, Blue tightly!
+  if (vMat > 40.5 && vMat < 41.5) {
+    float ndlRaw = dot(n, lKey);
+    vec3 wrapRgb = vec3(
+        max(0.0, (ndlRaw + 0.62 * sss) / (1.0 + 0.62 * sss)),
+        max(0.0, (ndlRaw + 0.26 * sss) / (1.0 + 0.26 * sss)),
+        max(0.0, (ndlRaw + 0.08 * sss) / (1.0 + 0.08 * sss)));
+    vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.34 + 0.66 * shadow);
+    sssContrib = (bandRgb * mix(vec3(1.0), sssTint, 0.58) * 0.78 + sssTint * backScatter * 0.46) * keyIrr;
+  }
 
   vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
   vec3 specKey, specFill, specRim;

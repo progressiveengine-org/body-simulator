@@ -2893,19 +2893,24 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
               if (pr_clean[i] != 0u) continue;
               const V3& p = pts_sat[i];
               const float ax = std::fabs(p.x);
-              if (p.y > y_crotch + 0.175f * st_scale || p.y < y_crotch - 0.030f * st_scale || ax > 0.125f * st_scale) {
+              if (p.y > y_crotch + 0.220f * st_scale || p.y < y_crotch - 0.030f * st_scale || ax > 0.130f * st_scale) {
                 continue;
               }
               in_peri_zone[i] = 1u;
               if (!is_male) {
-                const float y_rel = (p.y - y_crotch) / st_scale;  // 0.00 at perineal nadir .. 0.14 at lower abdomen
-                // 1) Broad silky Gaussian Mons Pubis dome (feathers smoothly across lower belly -> ZERO side shelves!)
-                const float sig_x = (0.052f + 0.30f * clamp01(y_rel / 0.12f)) * st_scale;
-                const float mons_y = std::exp(-std::pow((y_rel - 0.068f) / 0.050f, 2.0f));
+                const float y_rel = (p.y - y_crotch) / st_scale;  // 0.00 at perineal nadir .. 0.22 at lower hypogastrium
+                // 1) Anatomically elevated suprapubic Mons Pubis (Mound of Venus) dome:
+                //    Peak sits cleanly over the anterior-superior pubic symphysis (`y_rel = 0.098 m`, ~6 cm
+                //    ABOVE the anterior labial commissure at `y_rel = 0.038 m`!), feathering smoothly upward
+                //    into the hypogastrium and curving gently down toward the vulvar commissure!
+                const float sig_x = (0.048f + 0.26f * clamp01(y_rel / 0.15f)) * st_scale;
+                const float dy_m = y_rel - 0.098f;
+                const float sig_y = (dy_m >= 0.0f) ? 0.056f : 0.040f;
+                const float mons_y = std::exp(-std::pow(dy_m / sig_y, 2.0f));
                 const float mons_x = std::exp(-std::pow(ax / sig_x, 2.0f));
-                const float mons_z = smoothstep01(0.015f * st_scale, 0.055f * st_scale, p.z);
+                const float mons_z = smoothstep01(0.018f * st_scale, 0.060f * st_scale, p.z);
                 const float mons_w = mons_y * mons_x * mons_z;
-                const float mons_disp = (0.0032f * mons_f + 0.0092f * (mons_f - 0.90f)) * mons_w * st_scale;
+                const float mons_disp = (0.0046f * mons_f + 0.0098f * (mons_f - 0.88f)) * mons_w * st_scale;
 
                 // 2) Seamless Continuous Outer Labia Majora Fullness in `pts_sat` (NO glued-on walnut step!)
                 const float maj_z = smoothstep01(-0.042f * ap_sc * st_scale, -0.015f * ap_sc * st_scale, p.z) *

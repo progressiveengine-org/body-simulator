@@ -290,11 +290,12 @@
         <button data-mode="1">X-Ray</button>
         <button data-mode="2">Slice</button>
       </div>
-      <div class="seg" id="lig-toggle" title="Toggle Phase 3-6A Anatomy Layers (Ligaments, Muscles, Fascia, Adipose, Nerves, Organs, Lymph &amp; Vessels)">
+      <div class="seg" id="lig-toggle" title="Toggle Phase 3-6B Anatomy Layers (Ligaments, Muscles, Fascia, Adipose, Skin, Nerves, Organs, Lymph &amp; Vessels)">
         <button id="btn-ligaments" class="active">Ligaments</button>
         <button id="btn-muscles" class="active">Muscles</button>
         <button id="btn-fascia">Fascia</button>
         <button id="btn-adipose">Adipose</button>
+        <button id="btn-skin">Skin</button>
         <button id="btn-nerves" class="active">Nerves</button>
         <button id="btn-organs" class="active">Heart</button>
         <button id="btn-lungs" class="active">Lungs</button>
@@ -427,6 +428,7 @@
       <button data-tab="loads">Loads</button>
       <button data-tab="patho">Pathology</button>
       <button data-tab="conditions">Conditions</button>
+      <button data-tab="genotype">Genotype</button>
       <button data-tab="fracture">Fractures</button>
       <button data-tab="surgery">Surgery</button>
       <button data-tab="enthesis">Entheses</button>
@@ -438,6 +440,7 @@
     <div class="tab-body" id="tab-loads" style="display:none"></div>
     <div class="tab-body" id="tab-patho" style="display:none"></div>
     <div class="tab-body" id="tab-conditions" style="display:none"></div>
+    <div class="tab-body" id="tab-genotype" style="display:none"></div>
     <div class="tab-body" id="tab-fracture" style="display:none"></div>
     <div class="tab-body" id="tab-surgery" style="display:none"></div>
     <div class="tab-body" id="tab-enthesis" style="display:none"></div>
@@ -701,6 +704,7 @@
     showMuscles: true,
     showFascia: false,
     showAdipose: false,
+    showSkin: false,
     showNerves: true,
     showOrgans: true,
     showLungs: true,
@@ -1289,6 +1293,9 @@
   uniform vec3 uLesionCenter;
   uniform int uHasCraniumSutures;
   uniform vec3 uHeadCenter;
+  uniform vec4 uSkinPigment;
+  uniform vec4 uSkinSurface;
+  uniform vec4 uSkinFlags;
   layout(location=0) out vec4 fragColor;
   layout(location=1) out vec4 fragNorm;
 
@@ -2428,8 +2435,82 @@
       baseCol = mix(vec3(0.58, 0.21, 0.23), vec3(0.74, 0.34, 0.34), nMid);
       rough = 0.26; sss = 0.78; coat = 0.48; coatRough = 0.13; sssTint = vec3(0.98, 0.22, 0.20);
     } else if (mId == 41) {
-      baseCol = mix(vec3(0.79, 0.59, 0.50), vec3(0.89, 0.71, 0.62), nMacro * 0.55 + nMid * 0.45) * mix(0.96, 1.02, nFine);
-      rough = mix(0.60, 0.50, nMid) + 0.08 * ageOss; sss = mix(0.72, 0.52, ageOss); coat = 0.08; coatRough = 0.38; f0Scalar = 0.028; sssTint = vec3(0.96, 0.34, 0.22);
+      // Phase 6B Physically-Based Multi-Layer Biological Human Skin SSS PBR (1:1 native C++26 studio renderer!)
+      float skinActive = step(0.5, uSkinFlags.w);
+      float mel   = mix(0.056, clamp(uSkinPigment.x, 0.014, 0.46), skinActive);
+      float pheo  = mix(0.042, clamp(uSkinPigment.y, 0.010, 0.22), skinActive);
+      float hbLvl = mix(0.420, clamp(uSkinPigment.z, 0.100, 1.00), skinActive);
+      float jaund = mix(0.000, clamp(uSkinPigment.w, 0.000, 1.00), skinActive);
+      float freck = mix(0.100, clamp(uSkinSurface.x, 0.000, 1.00), skinActive);
+      float sebum = mix(0.480, clamp(uSkinSurface.y, 0.080, 1.00), skinActive);
+      float cyano = mix(0.000, clamp(uSkinSurface.z, 0.000, 1.00), skinActive);
+      float ageEl = mix(ageOss * 0.72, clamp(uSkinSurface.w, 0.0, 1.0), skinActive);
+      float isMaleS = mix(0.0, clamp(uSkinFlags.x, 0.0, 1.0), skinActive);
+      float sweatS  = mix(0.0, clamp(uSkinFlags.y, 0.0, 1.0), skinActive);
+      float flushS  = mix(0.0, clamp(uSkinFlags.z, 0.0, 1.0), skinActive);
+
+      float pxS = length(fwidth(lp));
+      float fadePore = 1.0 - smoothstep(0.00035, 0.0020, pxS);
+      float fadeLine = 1.0 - smoothstep(0.00070, 0.0036, pxS);
+      vec3 wSk = vec3(nMacro, nMid, nFine) - 0.5;
+      float pCell = voronoiEdge3(lp * 1150.0 + wSk * 0.45);
+      float porePit = (1.0 - smoothstep(0.015, 0.14, pCell)) * fadePore;
+      float lA = sin((lp.x * 920.0 + lp.y * 680.0 + lp.z * 540.0) + nMid * 4.5);
+      float lB = sin((lp.x * -780.0 + lp.y * 860.0 - lp.z * 490.0) + nFine * 3.8);
+      float langerLine = (1.0 - smoothstep(0.0, 0.24, abs(lA * lB))) * fadeLine;
+      float crepe = sin(lp.y * 440.0 + lp.x * 160.0 + nMacro * 7.5) * 0.5 + 0.5;
+
+      float axS = abs(lp.x);
+      float sunZone = clamp(smoothstep(0.95, 1.38, lp.y) * smoothstep(-0.04, 0.14, lp.z + 0.06)
+                          + smoothstep(0.17, 0.28, axS) * smoothstep(0.84, 1.25, lp.y), 0.0, 1.0);
+      float kneeW  = exp(-pow((lp.y - 0.48) / 0.065, 2.0)) * smoothstep(0.02, 0.08, lp.z);
+      float elbowW = exp(-pow((lp.y - 1.04) / 0.060, 2.0)) * smoothstep(0.18, 0.27, axS);
+      float regionalMel = mel * (0.94 + 0.12 * nMacro + 0.08 * sunZone + 0.10 * (kneeW + elbowW));
+
+      float fN1 = noise3(lp * 265.0 + vec3(4.2, 9.1, 2.7));
+      float fN2 = noise3(lp * 540.0 + vec3(8.5, 1.3, 6.4));
+      float freckMask = smoothstep(0.76 - 0.14 * freck, 0.90 - 0.08 * freck, fN1 * 0.58 + fN2 * 0.42)
+                      * freck * (0.28 + 0.72 * sunZone) * clamp(1.10 - mel * 3.8, 0.0, 1.0);
+
+      float arX = mix(0.098, 0.108, isMaleS);
+      float arY = mix(1.225, 1.292, isMaleS);
+      float arR = mix(0.021, 0.012, isMaleS);
+      float arDist = length(vec2((axS - arX) / arR, (lp.y - arY) / arR));
+      float areolaMask = (1.0 - smoothstep(0.68, 1.15, arDist)) * smoothstep(0.065, 0.125, lp.z) * smoothstep(0.35, 0.75, nGeo.z);
+
+      float hbEff = clamp(hbLvl * (0.88 + 0.24 * nMid + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, lp.y)), 0.08, 1.15);
+      vec3 skinCol = vec3(0.87, 0.73, 0.65)
+                   * exp(-vec3(3.45, 5.15, 6.95) * regionalMel - vec3(0.55, 1.45, 2.65) * pheo)
+                   * exp(-vec3(0.09, 0.34, 0.42) * hbEff);
+      skinCol = mix(skinCol, skinCol * vec3(1.06, 0.87, 0.84), smoothstep(0.44, 0.82, nMacro * 0.55 + nMid * 0.45) * (0.22 + 0.26 * flushS) * clamp(1.0 - mel * 1.8, 0.15, 1.0));
+      skinCol = mix(skinCol, skinCol * vec3(0.76, 0.54, 0.38), freckMask * 0.68);
+      skinCol = mix(skinCol, skinCol * mix(vec3(0.76, 0.55, 0.52), vec3(0.58, 0.46, 0.40), clamp(mel * 2.5, 0.0, 1.0)), areolaMask * 0.58);
+      skinCol = mix(skinCol, skinCol * vec3(1.06, 0.94, 0.44) + vec3(0.03, 0.02, 0.0), jaund * 0.78);
+      skinCol = mix(skinCol, skinCol * vec3(0.72, 0.78, 1.04) + vec3(0.0, 0.008, 0.032), cyano * 0.65);
+      float ageSpot = smoothstep(0.78, 0.92, fN1 * 0.65 + nMacro * 0.35) * ageEl * sunZone;
+      skinCol = mix(skinCol, skinCol * vec3(0.84, 0.74, 0.60), ageSpot * 0.32);
+
+      baseCol = skinCol * mix(1.0, 0.945, porePit * 0.55 + langerLine * 0.35);
+      float eSp = 0.0008;
+      float h0 = -porePit * 0.48 - langerLine * 0.26 + crepe * (0.14 * ageEl);
+      float hx = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((lp + vec3(eSp, 0.0, 0.0)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48;
+      float hy = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((lp + vec3(0.0, eSp, 0.0)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48
+                 + (sin((lp.y + eSp) * 440.0 + lp.x * 160.0 + nMacro * 7.5) * 0.5 + 0.5) * (0.14 * ageEl);
+      float hz = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((lp + vec3(0.0, 0.0, eSp)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48;
+      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.11 + 0.08 * ageEl);
+      gSkin -= n * dot(gSkin, n);
+      n = normalize(n - gSkin * uRelief);
+
+      rough = clamp(mix(0.56, 0.44, nMid) + 0.08 * ageEl - 0.14 * sweatS - 0.06 * sebum, 0.24, 0.70);
+      sss   = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.20 * ageEl), 0.32, 0.92);
+      coat  = clamp(0.07 + 0.16 * sebum + 0.38 * sweatS, 0.05, 0.62);
+      coatRough = clamp(mix(0.32, 0.22, sebum) - 0.12 * sweatS, 0.08, 0.40);
+      f0Scalar = 0.028;
+      sheen = mix(0.15, 0.09, sweatS);
+      sheenTint = mix(vec3(0.98, 0.86, 0.80), vec3(0.74, 0.56, 0.46), clamp(mel * 2.2, 0.0, 1.0));
+      sssTint = mix(vec3(0.98, 0.30, 0.17), vec3(0.72, 0.26, 0.12), clamp(mel * 2.2, 0.0, 1.0));
+      sssTint = mix(sssTint, vec3(0.88, 0.64, 0.18), jaund * 0.45);
+      sssTint = mix(sssTint, vec3(0.45, 0.36, 0.62), cyano * 0.45);
     } else if (mId == 40) {
       // Phase 6A Living Subcutaneous Adipose (Bashkatov 2005 / Salomatina 2006 carotenoid optics + Storchle 2018 ~14% septa)
       vec3 wf = vec3(noise3(lp * 24.0 + vec3(1.4, 6.1, 2.3)), noise3(lp * 24.0 + vec3(8.1, 2.7, 5.4)), noise3(lp * 24.0 + vec3(3.6, 7.9, 1.8))) - 0.5;
@@ -2501,14 +2582,16 @@
     float isCostalCart = (mId == 2) ? 1.0 : 0.0;
     float isMuscleMat  = (mId >= 36 && mId <= 39) ? 1.0 : 0.0;
     float isAdiposeMat = (mId == 40 || mId == 184) ? 1.0 : 0.0;
+    float isSkinMat    = (mId == 41) ? 1.0 : 0.0;
     float isTendonLike = (mId == 37 || mId == 38) ? 1.0 : clamp(vCartBlend, 0.0, 1.0);
     float aoStrengthMat = (mId == 3 || mId == 43) ? 0.28
+                          : ((isSkinMat > 0.5) ? 0.58
                           : ((isAdiposeMat > 0.5) ? 0.80
                           : ((isMuscleMat > 0.5) ? mix(0.84, 0.76, isTendonLike)
-                          : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0)))));
+                          : ((isCostalCart > 0.5) ? 0.52 : mix(0.62, 0.32, clamp(vCartBlend, 0.0, 1.0))))));
     vec3 boneAoTint = mix(vec3(0.58, 0.40, 0.24), vec3(0.54, 0.52, 0.50), isCostalCart * (1.0 - vCartBlend));
     vec3 musAoTint  = mix(vec3(0.38, 0.06, 0.08), vec3(0.48, 0.36, 0.36), isTendonLike);
-    vec3 aoTint = mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.42, 0.17, 0.045), isAdiposeMat);
+    vec3 aoTint = mix(mix(mix(boneAoTint, musAoTint, isMuscleMat), vec3(0.42, 0.17, 0.045), isAdiposeMat), vec3(0.58, 0.25, 0.18), isSkinMat);
     float aoCurve = (isMuscleMat > 0.5 || isAdiposeMat > 0.5) ? pow(smoothstep(0.20, 0.98, bakedAo), 1.25) : smoothstep(0.18, 0.96, bakedAo);
     vec3 bakedAoCol = mix(baseCol * aoTint, vec3(1.0), aoCurve);
     baseCol *= mix(vec3(1.0), bakedAoCol, aoStrengthMat);
@@ -2555,6 +2638,15 @@
     float termBand = max(0.0, wrapKey - ndlKey) * (0.30 + 0.70 * shadow);
     float backScatter = pow(clamp(dot(v, -lKey + n * 0.38), 0.0, 1.0), 3.0) * thinness * sss * (1.0 - shadow * 0.55);
     vec3 sssContrib = sssTint * (termBand * 0.52 * sss + backScatter * 0.62) * keyIrr;
+    if (mId == 41) {
+      float ndlRaw = dot(n, lKey);
+      vec3 wrapRgb = vec3(
+          max(0.0, (ndlRaw + 0.62 * sss) / (1.0 + 0.62 * sss)),
+          max(0.0, (ndlRaw + 0.26 * sss) / (1.0 + 0.26 * sss)),
+          max(0.0, (ndlRaw + 0.08 * sss) / (1.0 + 0.08 * sss)));
+      vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.34 + 0.66 * shadow);
+      sssContrib = (bandRgb * mix(vec3(1.0), sssTint, 0.58) * 0.78 + sssTint * backScatter * 0.46) * keyIrr;
+    }
 
     vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
     vec3 specKey, specFill, specRim;
@@ -3143,6 +3235,9 @@
     uHideToothPt: gl.getUniformLocation(p, "uHideToothPt"),
     uHasCraniumSutures: gl.getUniformLocation(p, "uHasCraniumSutures"),
     uHeadCenter: gl.getUniformLocation(p, "uHeadCenter"),
+    uSkinPigment: gl.getUniformLocation(p, "uSkinPigment"),
+    uSkinSurface: gl.getUniformLocation(p, "uSkinSurface"),
+    uSkinFlags: gl.getUniformLocation(p, "uSkinFlags"),
   });
 
   async function waitForShadersReady() {
@@ -5707,7 +5802,7 @@
       const isLymphPart = (pt.name.startsWith("Lymph_") || pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
       const isVascPart = pt.name.startsWith("Vascular_");
       const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showFascia && pt.name.startsWith("Fascia_")) || (!state.showAdipose && pt.name.startsWith("Adipose_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showFascia && pt.name.startsWith("Fascia_")) || (!state.showAdipose && pt.name.startsWith("Adipose_")) || (!state.showSkin && pt.name.startsWith("Skin_")) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -8395,6 +8490,229 @@
     }));
   }
 
+  // Phase 6B HumanGenotype (HIrisPlex-S SNPs + Haplogroups + 12 Adult Baunatal Characters + Fitzpatrick I-VI)
+  const GENOTYPE_SNP_META = [
+    { key: "herc2",   rs: "rs12913832", gene: "HERC2/OCA2", role: "Blue vs Brown iris", labels: ["AA (Brown)", "AG (Green/Hazel)", "GG (Blue)"] },
+    { key: "slc24a5", rs: "rs1426654",  gene: "SLC24A5",    role: "Primary melanin reduction", labels: ["GG (Ancestral)", "GA (Interm.)", "AA (Light)"] },
+    { key: "slc45a2", rs: "rs16891982", gene: "SLC45A2",    role: "Secondary skin/hair tone", labels: ["CC (Darker)", "CG (Med.)", "GG (Fair)"] },
+    { key: "mc1r",    rs: "rs1805007",  gene: "MC1R",       role: "Pheomelanin & freckles", labels: ["CC (None)", "CT (Freckles)", "TT (Red/Fair)"] },
+    { key: "irf4",    rs: "rs12203592", gene: "IRF4",       role: "Freckles & earlier graying", labels: ["CC (Later)", "CT (Mod.)", "TT (Early gray)"] },
+    { key: "kitlg",   rs: "rs12821256", gene: "KITLG",      role: "Blonde hair enhancer", labels: ["TT (Darker)", "TC (Lighter)", "CC (Blonde)"] },
+    { key: "edar",    rs: "rs3827760",  gene: "EDAR V370A", role: "Straight thick hair shaft", labels: ["AA (Std.)", "AG (Mixed)", "GG (Straight/Thick)"] },
+    { key: "tchh",    rs: "rs11803731", gene: "TCHH",       role: "Hair wave / curl", labels: ["AA (Straight)", "AT (Wavy)", "TT (Curly)"] },
+    { key: "actn3",   rs: "rs1815739",  gene: "ACTN3",      role: "Fast-twitch power fibers", labels: ["TT (Endurance)", "CT (Balanced)", "CC (Power)"] },
+  ];
+
+  const GENOTYPE_PRESETS = [
+    { id: "canonical_female_23", cat: "base", name: "Baseline Female (23y)", sex: 0, age: 23, yHap: "None (XX)", mtHap: "U5a1", anc: "N. European", ancAdj: 0.0, tan: 0.10, freckExpr: 0.14,
+      snps: { herc2: 2, slc24a5: 2, slc45a2: 2, mc1r: 0, irf4: 1, kitlg: 1, edar: 0, tchh: 0, actn3: 1 } },
+    { id: "lukas_weber", cat: "cast", name: "#01 Lukas Weber (22y M)", sex: 1, age: 22, yHap: "R1b-U106", mtHap: "H1a", anc: "C. European", ancAdj: 0.0, tan: 0.18, freckExpr: 0.18,
+      snps: { herc2: 2, slc24a5: 2, slc45a2: 2, mc1r: 0, irf4: 1, kitlg: 2, edar: 0, tchh: 1, actn3: 1 } },
+    { id: "artjom_reichert", cat: "cast", name: "#02 Artjom Reichert (22y M)", sex: 1, age: 22, yHap: "R1a-Z280", mtHap: "T2b", anc: "E. European", ancAdj: 0.0, tan: 0.22, freckExpr: 0.08,
+      snps: { herc2: 2, slc24a5: 2, slc45a2: 2, mc1r: 0, irf4: 0, kitlg: 1, edar: 0, tchh: 0, actn3: 2 } },
+    { id: "kemal_keller", cat: "cast", name: "#03 Kemal Keller (23y M)", sex: 1, age: 23, yHap: "J2a-M410", mtHap: "K1a", anc: "Mediterranean", ancAdj: 0.006, tan: 0.36, freckExpr: 0.02,
+      snps: { herc2: 0, slc24a5: 2, slc45a2: 1, mc1r: 0, irf4: 0, kitlg: 0, edar: 0, tchh: 2, actn3: 2 } },
+    { id: "marek_schaefer", cat: "cast", name: "#04 Marek Schaefer (21y M)", sex: 1, age: 21, yHap: "R1b-P312", mtHap: "J1c", anc: "C. European", ancAdj: 0.0, tan: 0.20, freckExpr: 0.14,
+      snps: { herc2: 1, slc24a5: 2, slc45a2: 2, mc1r: 0, irf4: 0, kitlg: 1, edar: 0, tchh: 2, actn3: 1 } },
+    { id: "anna_hartmann", cat: "cast", name: "#05 Anna Hartmann (58y F)", sex: 0, age: 58, yHap: "None (XX)", mtHap: "H3", anc: "C. European", ancAdj: 0.0, tan: 0.24, freckExpr: 0.18,
+      snps: { herc2: 1, slc24a5: 2, slc45a2: 2, mc1r: 0, irf4: 1, kitlg: 1, edar: 0, tchh: 1, actn3: 1 } },
+    { id: "timur_eckhardt", cat: "cast", name: "#06 Timur Eckhardt (20y M)", sex: 1, age: 20, yHap: "Q1a-M242", mtHap: "D4b", anc: "Eurasian Admix", ancAdj: -0.02, tan: 0.22, freckExpr: 0.04,
+      snps: { herc2: 1, slc24a5: 1, slc45a2: 1, mc1r: 0, irf4: 0, kitlg: 0, edar: 1, tchh: 0, actn3: 1 } },
+    { id: "hannah_moeller", cat: "cast", name: "#07 Hannah Moeller (22y F)", sex: 0, age: 22, yHap: "None (XX)", mtHap: "U5b2", anc: "N. European", ancAdj: 0.0, tan: 0.18, freckExpr: 0.82,
+      snps: { herc2: 2, slc24a5: 2, slc45a2: 2, mc1r: 1, irf4: 1, kitlg: 2, edar: 0, tchh: 0, actn3: 1 } },
+    { id: "heinrich_engelhardt", cat: "cast", name: "#08 Dr. Engelhardt (64y M)", sex: 1, age: 64, yHap: "I1-M253", mtHap: "H1c", anc: "C. European", ancAdj: 0.0, tan: 0.14, freckExpr: 0.12,
+      snps: { herc2: 2, slc24a5: 2, slc45a2: 2, mc1r: 0, irf4: 2, kitlg: 1, edar: 0, tchh: 0, actn3: 1 } },
+    { id: "jonas_schilling", cat: "cast", name: "#09 Jonas Schilling (23y M)", sex: 1, age: 23, yHap: "R1b-U106", mtHap: "V", anc: "N. European", ancAdj: 0.0, tan: 0.12, freckExpr: 0.16,
+      snps: { herc2: 2, slc24a5: 2, slc45a2: 2, mc1r: 0, irf4: 1, kitlg: 2, edar: 0, tchh: 1, actn3: 0 } },
+    { id: "maxim_walter", cat: "cast", name: "#10 Maxim Walter (21y M)", sex: 1, age: 21, yHap: "I1-Z58", mtHap: "U5a2", anc: "N. European", ancAdj: 0.0, tan: 0.36, freckExpr: 0.56,
+      snps: { herc2: 2, slc24a5: 2, slc45a2: 2, mc1r: 1, irf4: 1, kitlg: 2, edar: 0, tchh: 0, actn3: 2 } },
+    { id: "nico_becker", cat: "cast", name: "#11 Nico Becker (21y M)", sex: 1, age: 21, yHap: "R1b-L21", mtHap: "K2a", anc: "C. European", ancAdj: 0.0, tan: 0.26, freckExpr: 0.12,
+      snps: { herc2: 2, slc24a5: 2, slc45a2: 2, mc1r: 0, irf4: 1, kitlg: 0, edar: 0, tchh: 1, actn3: 1 } },
+    { id: "leon_dietrich", cat: "cast", name: "#12 Leon Dietrich (23y M)", sex: 1, age: 23, yHap: "I2a-L621", mtHap: "H5", anc: "C. European", ancAdj: 0.0, tan: 0.16, freckExpr: 0.06,
+      snps: { herc2: 1, slc24a5: 2, slc45a2: 2, mc1r: 0, irf4: 0, kitlg: 0, edar: 0, tchh: 0, actn3: 1 } },
+    { id: "fitz1", cat: "fitz", name: "Fitz I (Very Fair)", sex: 0, age: 24, yHap: "None (XX)", mtHap: "H1b", anc: "N. European", ancAdj: -0.01, tan: 0.05, freckExpr: 0.95,
+      snps: { herc2: 2, slc24a5: 2, slc45a2: 2, mc1r: 2, irf4: 2, kitlg: 2, edar: 0, tchh: 1, actn3: 1 } },
+    { id: "fitz3", cat: "fitz", name: "Fitz III (Light Olive)", sex: 0, age: 24, yHap: "None (XX)", mtHap: "J1b", anc: "Mediterranean", ancAdj: 0.006, tan: 0.26, freckExpr: 0.05,
+      snps: { herc2: 1, slc24a5: 2, slc45a2: 1, mc1r: 0, irf4: 1, kitlg: 0, edar: 0, tchh: 1, actn3: 1 } },
+    { id: "fitz4", cat: "fitz", name: "Fitz IV (Olive-Tan)", sex: 1, age: 24, yHap: "J2a-M410", mtHap: "M1", anc: "MENA", ancAdj: 0.006, tan: 0.32, freckExpr: 0.0,
+      snps: { herc2: 0, slc24a5: 2, slc45a2: 0, mc1r: 0, irf4: 0, kitlg: 0, edar: 0, tchh: 1, actn3: 1 } },
+    { id: "fitz5", cat: "fitz", name: "Fitz V (Rich Brown)", sex: 0, age: 24, yHap: "None (XX)", mtHap: "M2", anc: "South Asian", ancAdj: 0.012, tan: 0.38, freckExpr: 0.0,
+      snps: { herc2: 0, slc24a5: 1, slc45a2: 0, mc1r: 0, irf4: 0, kitlg: 0, edar: 0, tchh: 1, actn3: 1 } },
+    { id: "fitz6", cat: "fitz", name: "Fitz VI (Deep Ebony)", sex: 1, age: 24, yHap: "E1b1a-M2", mtHap: "L2a1", anc: "Sub-Saharan", ancAdj: 0.025, tan: 0.30, freckExpr: 0.0,
+      snps: { herc2: 0, slc24a5: 0, slc45a2: 0, mc1r: 0, irf4: 0, kitlg: 0, edar: 0, tchh: 2, actn3: 2 } },
+  ];
+
+  state.genotypePresetId = "canonical_female_23";
+  state.genotypeSnps = { ...GENOTYPE_PRESETS[0].snps };
+  state.genotypeTan = GENOTYPE_PRESETS[0].tan;
+  state.genotypeFreckExpr = GENOTYPE_PRESETS[0].freckExpr;
+  state.genotypeAncAdj = 0.0;
+  state.genotypeAncLabel = "N. European";
+  state.genotypeYHap = "None (XX)";
+  state.genotypeMtHap = "U5a1";
+
+  function evalViewerGenotypeSkin(sexOverride = null) {
+    const s = state.genotypeSnps;
+    const age = Math.max(18, Math.min(95, state.ageYears || 23));
+    const male = (sexOverride !== null) ? (sexOverride >= 0.5) : (state.sexMorph >= 0.5);
+    const dis = evalViewerDiseasePanel();
+
+    let eum = 0.400 - 0.100 * s.slc24a5 - 0.048 * s.slc45a2 - 0.013 * s.herc2 - 0.009 * s.irf4 - 0.015 * s.mc1r + (state.genotypeAncAdj || 0);
+    const constEum = Math.max(0.018, Math.min(0.435, eum));
+    const pheo = Math.max(0.015, Math.min(0.18, 0.028 + 0.042 * s.mc1r + 0.012 * s.irf4));
+    const tanCap = Math.max(0.01, Math.min(0.135, 0.025 + 0.115 * Math.min(1, constEum / 0.18) - 0.018 * s.mc1r));
+    const effEum = Math.max(0.014, Math.min(0.455, constEum + state.genotypeTan * tanCap));
+
+    const melNorm = Math.max(0, Math.min(1, (constEum - 0.015) / 0.415));
+    const ita = Math.max(-54, Math.min(67, 66.0 - 116.0 * Math.pow(melNorm, 0.86) - 4.0 * state.genotypeTan));
+    const fitz = ita > 55 ? 1 : ita > 41 ? 2 : ita > 28 ? 3 : ita > 10 ? 4 : ita > -30 ? 5 : 6;
+    const freckGen = Math.min(1, 0.08 + 0.28 * s.mc1r + 0.18 * s.irf4);
+    const fairGate = Math.max(0, Math.min(1, 1.15 - constEum * 4.2));
+    const freck = Math.max(0, Math.min(1, freckGen * fairGate * (0.28 + 0.72 * state.genotypeFreckExpr) * (0.55 + 0.45 * state.genotypeTan)));
+
+    const ageFrac = Math.max(0, Math.min(1, (age - 22.0) / 68.0));
+    const sebum = Math.max(0.10, Math.min(0.88, (male ? 0.58 : 0.44) * (1.0 - 0.55 * ageFrac)));
+    const elastosis = Math.max(0, Math.min(1, 0.009 * Math.max(0, age - 25) + 0.08 * state.genotypeTan));
+
+    // Live clinical coupling from 30-condition SystemicDiseaseEngine!
+    const hbRef = male ? 14.8 : 13.2;
+    const hbRatio = Math.max(0.25, Math.min(1.35, dis.hb / hbRef));
+    const jaund = Math.max(0, Math.min(1, (dis.bili - 1.8) / 8.5));
+    const spo2 = Math.max(65, Math.min(99, 100 / (1 + Math.pow(27 / Math.max(20, dis.pao2), 2.7))));
+    const cyano = Math.max(0, Math.min(1, (91.5 - spo2) / 16.5));
+    const flush = Math.max(0, Math.min(1, (dis.crp - 15) / 160));
+    const hbVis = Math.max(0.10, Math.min(1.0, (male ? 0.44 : 0.39) * hbRatio * (1.0 + 0.55 * flush)));
+
+    const irisM = Math.max(0.025, Math.min(0.96, 0.82 - 0.36 * s.herc2 - 0.03 * s.irf4 - 0.025 * s.slc45a2));
+    const irisLabel = irisM < 0.14 ? (s.irf4 >= 1 ? "Blue" : "Grey-Blue") : irisM < 0.30 ? "Green" : irisM < 0.48 ? "Hazel" : irisM < 0.64 ? "Light Brown" : "Dark Brown";
+    const irisHex = irisM < 0.14 ? (s.irf4 >= 1 ? "#3b82d6" : "#6c8ea8") : irisM < 0.30 ? "#4c8b62" : irisM < 0.48 ? "#887c3e" : irisM < 0.64 ? "#855228" : "#3f2414";
+    const grayMid = 54.5 - 4.5 * s.irf4;
+    const grayPct = Math.round(100 / (1 + Math.exp(-(age - grayMid) / 7.2)) * (age < 26 ? 0.12 : 1.0));
+    const curlLbl = s.edar >= 1 ? (s.edar === 2 ? "1A Straight/Coarse" : "1B Straight") : (s.tchh === 0 ? "1B Straight" : s.tchh === 1 ? "2A-2B Wavy" : "2C-3A Curly");
+    const shaftUm = Math.round(68 + 15.5 * s.edar - 3 * s.kitlg);
+
+    const rLin = 0.87 * Math.exp(-3.45 * effEum - 0.55 * pheo - 0.10 * hbVis);
+    const gLin = 0.73 * Math.exp(-5.15 * effEum - 1.45 * pheo - 0.34 * hbVis);
+    const bLin = 0.66 * Math.exp(-6.95 * effEum - 2.65 * pheo - 0.42 * hbVis);
+    const toHex = c => Math.max(0, Math.min(255, Math.round(Math.pow(Math.max(0, Math.min(1, c)), 1 / 2.2) * 255))).toString(16).padStart(2, "0");
+    const skinHex = `#${toHex(rLin)}${toHex(gLin)}${toHex(bLin)}`;
+
+    return {
+      age, male, fitz, ita, constEum, effEum, pheo, freck, sebum, elastosis, hbVis, jaund, cyano, flush,
+      irisLabel, irisHex, grayPct, curlLbl, shaftUm, skinHex,
+      pigment: [effEum, pheo, hbVis, jaund],
+      surface: [freck, sebum, cyano, elastosis],
+      flags: [male ? 1.0 : 0.0, 0.0, flush, 1.0],
+    };
+  }
+
+  function applyGenotypePreset(id) {
+    const p = GENOTYPE_PRESETS.find(x => x.id === id);
+    if (!p) return;
+    state.genotypePresetId = p.id;
+    state.genotypeSnps = { ...p.snps };
+    state.genotypeTan = p.tan;
+    state.genotypeFreckExpr = p.freckExpr;
+    state.genotypeAncAdj = p.ancAdj;
+    state.genotypeAncLabel = p.anc;
+    state.genotypeYHap = p.yHap;
+    state.genotypeMtHap = p.mtHap;
+
+    state.ageYears = p.age;
+    document.getElementById("age-slider").value = String(p.age);
+    document.getElementById("age-val").textContent = `${p.age} y`;
+
+    state.sexMode = p.sex ? "male" : "female";
+    state.sexMorph = p.sex ? 1.0 : 0.0;
+    document.getElementById("sex-slider").value = state.sexMorph.toFixed(1);
+    document.getElementById("sex-val").textContent = p.sex ? "100% M" : "0% F";
+    document.querySelectorAll("#sex-toggle button").forEach(b => b.classList.toggle("active", b.dataset.sex === state.sexMode));
+    state._lastCmpSig = "";
+    renderGenotypeTab();
+    if (state.activeTab === "conditions") renderConditionsTab();
+  }
+
+  function renderGenotypeTab() {
+    const el = document.getElementById("tab-genotype");
+    if (!el) return;
+    const g = evalViewerGenotypeSkin();
+    const castBtns = GENOTYPE_PRESETS.filter(p => p.cat === "cast").map(p =>
+      `<button class="mini-btn${state.genotypePresetId === p.id ? " active" : ""}" data-gp="${p.id}" style="text-align:left;padding:4px 6px;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</button>`
+    ).join("");
+    const fitzBtns = GENOTYPE_PRESETS.filter(p => p.cat !== "cast").map(p =>
+      `<button class="mini-btn${state.genotypePresetId === p.id ? " active" : ""}" data-gp="${p.id}" style="padding:3px 6px;font-size:10px">${p.name}</button>`
+    ).join("");
+    const snpRows = GENOTYPE_SNP_META.map(m => {
+      const val = state.genotypeSnps[m.key] ?? 0;
+      const btns = [0, 1, 2].map(d =>
+        `<button class="mini-btn${val === d ? " active" : ""}" data-snp="${m.key}" data-dos="${d}" style="flex:1;padding:2px 4px;font-size:10px">${m.labels[d]}</button>`
+      ).join("");
+      return `<div style="border:1px solid #263144;border-radius:6px;padding:5px 7px;margin-bottom:5px">
+        <div style="display:flex;justify-content:space-between;font-size:10.5px;margin-bottom:3px">
+          <strong style="color:#e6eefb">${m.gene} <span style="color:#7e8ea8;font-family:monospace">${m.rs}</span></strong>
+          <span style="color:#8bb4ff">${m.role}</span>
+        </div>
+        <div style="display:flex;gap:4px">${btns}</div>
+      </div>`;
+    }).join("");
+
+    el.innerHTML = `
+      <div class="sec-h" style="display:flex;justify-content:space-between;align-items:center">
+        <span>GENOTYPE &amp; BIOLOGICAL SKIN (PHASE 6B)</span>
+        <span style="font-size:10px;color:#8bb4ff">HIrisPlex-S</span>
+      </div>
+      <button id="gt-toggle-skin" class="mini-btn${state.showSkin ? " active" : ""}" style="width:100%;padding:6px 8px;margin-bottom:8px;font-weight:600">
+        ${state.showSkin ? "Hide Biological Skin Layer (Active)" : "Show Biological Skin Layer (Off by Default)"}
+      </button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px;font-size:11px">
+        <div style="background:#121926;border:1px solid #232f42;border-radius:6px;padding:5px 7px">
+          <div style="color:#7e8ea8;font-size:10px">SKIN OPTICS &amp; PHOTOTYPE</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:2px">
+            <span style="display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #445;background:${g.skinHex}"></span>
+            <strong style="color:#eaf1ff">Fitzpatrick ${["","I","II","III","IV","V","VI"][g.fitz]} &middot; ITA ${g.ita.toFixed(0)}&deg;</strong>
+          </div>
+          <div style="color:#8bb4ff;font-size:10px">Mel ${(g.effEum*100).toFixed(1)}% &middot; Freck ${Math.round(g.freck*100)}% &middot; Seb ${Math.round(g.sebum*100)}%</div>
+        </div>
+        <div style="background:#121926;border:1px solid #232f42;border-radius:6px;padding:5px 7px">
+          <div style="color:#7e8ea8;font-size:10px">IRIS / HAIR / HAPLOGROUPS</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:2px">
+            <span style="display:inline-block;width:12px;height:12px;border-radius:50%;border:1px solid #445;background:${g.irisHex}"></span>
+            <strong style="color:#eaf1ff">${g.irisLabel} &middot; Gray ${g.grayPct}%</strong>
+          </div>
+          <div style="color:#8bb4ff;font-size:10px">${g.curlLbl} (${g.shaftUm} um) &middot; Y:${state.genotypeYHap} / mt:${state.genotypeMtHap}</div>
+        </div>
+      </div>
+      <div style="font-size:10.5px;color:#8bb4ff;margin-bottom:4px;font-weight:600">12 Adult Baunatal Key Characters (20-64y):</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:8px">${castBtns}</div>
+      <div style="font-size:10.5px;color:#8bb4ff;margin-bottom:4px;font-weight:600">Fitzpatrick I-VI &amp; Baseline Benchmarks:</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">${fitzBtns}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;font-size:11px">
+        <label style="display:flex;flex-direction:column;gap:2px;color:#b8c7e0">UV Tan (${Math.round(state.genotypeTan*100)}%)
+          <input id="gt-tan" type="range" min="0" max="1" step="0.02" value="${state.genotypeTan.toFixed(2)}" />
+        </label>
+        <label style="display:flex;flex-direction:column;gap:2px;color:#b8c7e0">Freckles (${Math.round(state.genotypeFreckExpr*100)}%)
+          <input id="gt-freck" type="range" min="0" max="1" step="0.02" value="${state.genotypeFreckExpr.toFixed(2)}" />
+        </label>
+      </div>
+      <div style="font-size:10.5px;color:#8bb4ff;margin-bottom:4px;font-weight:600">Live Diploid SNP Loci (0 / 1 / 2 Effect Alleles):</div>
+      <div style="overflow-y:auto;max-height:290px;padding-right:2px">${snpRows}</div>
+    `;
+    el.querySelector("#gt-toggle-skin").addEventListener("click", () => {
+      state.showSkin = !state.showSkin;
+      const topBtn = document.getElementById("btn-skin");
+      if (topBtn) topBtn.classList.toggle("active", state.showSkin);
+      renderGenotypeTab();
+    });
+    el.querySelectorAll("[data-gp]").forEach(b => b.addEventListener("click", () => applyGenotypePreset(b.dataset.gp)));
+    el.querySelector("#gt-tan").addEventListener("input", e => { state.genotypeTan = parseFloat(e.target.value); renderGenotypeTab(); });
+    el.querySelector("#gt-freck").addEventListener("input", e => { state.genotypeFreckExpr = parseFloat(e.target.value); renderGenotypeTab(); });
+    el.querySelectorAll("[data-snp]").forEach(b => b.addEventListener("click", () => {
+      state.genotypeSnps[b.dataset.snp] = parseInt(b.dataset.dos, 10);
+      state.genotypePresetId = "custom";
+      renderGenotypeTab();
+    }));
+  }
+
   function switchTab(t) {
     state.activeTab = t;
     document.querySelectorAll("#right-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
@@ -8402,6 +8720,7 @@
     document.getElementById("tab-loads").style.display = t === "loads" ? "flex" : "none";
     document.getElementById("tab-patho").style.display = t === "patho" ? "flex" : "none";
     document.getElementById("tab-conditions").style.display = t === "conditions" ? "flex" : "none";
+    document.getElementById("tab-genotype").style.display = t === "genotype" ? "flex" : "none";
     document.getElementById("tab-fracture").style.display = t === "fracture" ? "flex" : "none";
     document.getElementById("tab-surgery").style.display = t === "surgery" ? "flex" : "none";
     document.getElementById("tab-enthesis").style.display = t === "enthesis" ? "flex" : "none";
@@ -8419,6 +8738,7 @@
     }
     if (t === "patho") renderPathologyTab();
     if (t === "conditions") renderConditionsTab();
+    if (t === "genotype") renderGenotypeTab();
     if (t === "fracture") renderFractureTab();
     if (t === "surgery") renderSurgeryTab();
     if (t === "enthesis") { state.showEnthesisPins = true; renderEnthesisTab(); }
@@ -11143,6 +11463,7 @@
         const hasMusHide = !state.showMuscles || Boolean(hideMusclesOverride);
         const hasFasHide = !state.showFascia || Boolean(hideMusclesOverride);
         const hasAdiHide = !state.showAdipose || Boolean(hideMusclesOverride);
+        const hasSkinHide = !state.showSkin || Boolean(hideMusclesOverride);
         const hasNrvHide = !state.showNerves;
         const hasOrgHide = !state.showOrgans;
         const hasLungHide = !state.showLungs;
@@ -11154,7 +11475,7 @@
         const hasLymphHide = !state.showLymph;
         const hasVascHide = !state.showVessels;
         const hasReproSexSplit = Boolean(m.parts && m.parts.some(p => p.name === "Organ_ReproductiveFemale" || p.name === "Organ_ReproductiveMale"));
-        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasFasHide && !hasAdiHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasLymphHide && !hasVascHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
+        if (!needPatSplit && !needFingerSplit && !hasFracSkip && !hasSurgSkip && !hasLigHide && !hasMusHide && !hasFasHide && !hasAdiHide && !hasSkinHide && !hasNrvHide && !hasOrgHide && !hasLungHide && !hasHepHide && !hasGiHide && !hasRenalHide && !hasCnsHide && !hasEndoHide && !hasLymphHide && !hasVascHide && !hasReproSexSplit && (state.hiddenParts.size === 0 || !m.parts || m.parts.length <= 1)) {
           gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
         } else {
           let runStart = -1, runCount = 0;
@@ -11182,6 +11503,7 @@
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
                 (hasFasHide && pt.name.startsWith("Fascia_")) ||
                 (hasAdiHide && pt.name.startsWith("Adipose_")) ||
+                (hasSkinHide && pt.name.startsWith("Skin_")) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
                 (hasOrgHide && isCardPart) ||
                 (hasLungHide && isRespPart) ||
@@ -11454,6 +11776,12 @@
           const hcz = m.headCtrF[2]*(1-sxm) + m.headCtrM[2]*sxm;
           gl.uniform3f(actLoc.uHeadCenter, hcx, hcy, hcz);
         }
+        if (actLoc.uSkinPigment) {
+          const skG = evalViewerGenotypeSkin(inst.sxMorph);
+          gl.uniform4f(actLoc.uSkinPigment, skG.pigment[0], skG.pigment[1], skG.pigment[2], skG.pigment[3]);
+          gl.uniform4f(actLoc.uSkinSurface, skG.surface[0], skG.surface[1], skG.surface[2], skG.surface[3]);
+          gl.uniform4f(actLoc.uSkinFlags,   skG.flags[0],   skG.flags[1],   skG.flags[2],   skG.flags[3]);
+        }
         emitMeshTriangles(inst.tumorOvs, inst.rigData, actLoc.uJointMats, actLoc.uUseRig, inst.hideMuscles, inst.sxMorph);
       }
 
@@ -11660,6 +11988,7 @@
     else if (state.sexMode === "male") { state.sexMorph = 1.0; document.getElementById("sex-slider").value = "1.0"; document.getElementById("sex-val").textContent = "100% M"; }
     if (state.activeTab === "stats") renderStatsTab();
     if (state.activeTab === "conditions") renderConditionsTab();
+    if (state.activeTab === "genotype") renderGenotypeTab();
     updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
   });
   document.getElementById("sex-slider").addEventListener("input", e => {
@@ -11672,12 +12001,14 @@
     document.getElementById("sex-val").textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
     if (state.activeTab === "stats") renderStatsTab();
     if (state.activeTab === "conditions") renderConditionsTab();
+    if (state.activeTab === "genotype") renderGenotypeTab();
   });
   document.getElementById("age-slider").addEventListener("input", e => {
     state.ageYears = parseFloat(e.target.value);
     document.getElementById("age-val").textContent = `${Math.round(state.ageYears)} y`;
     if (state.activeTab === "stats") renderStatsTab();
     if (state.activeTab === "conditions") renderConditionsTab();
+    if (state.activeTab === "genotype") renderGenotypeTab();
   });
   document.getElementById("mode-toggle").addEventListener("click", e => {
     const btn = e.target.closest("button"); if (!btn) return;
@@ -11704,6 +12035,11 @@
   document.getElementById("btn-adipose").addEventListener("click", e => {
     state.showAdipose = !state.showAdipose;
     e.currentTarget.classList.toggle("active", state.showAdipose);
+  });
+  document.getElementById("btn-skin").addEventListener("click", e => {
+    state.showSkin = !state.showSkin;
+    e.currentTarget.classList.toggle("active", state.showSkin);
+    if (state.activeTab === "genotype") renderGenotypeTab();
   });
   document.getElementById("btn-nerves").addEventListener("click", e => {
     state.showNerves = !state.showNerves;
@@ -11785,7 +12121,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=109";
+  const LOADER_VQ = "?v=110";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;

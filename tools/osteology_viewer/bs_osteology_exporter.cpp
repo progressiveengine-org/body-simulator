@@ -30,12 +30,14 @@
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
 #include "anatomy/nervous_system.h"
+#include "anatomy/skin_system.h"
 #include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
 #include "anatomy/skeleton_entheses.h"
 #include "anatomy/skeleton_mesh.h"
 #include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
+#include "core/human_genotype.h"
 #include "physiology/neuro_sensory_engine.h"
 
 namespace fs_std = std::filesystem;
@@ -709,6 +711,17 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_adipose_fascia_to_skeleton(sf, f28_mus, af_opts);
         (void)bs::anatomy::attach_adipose_fascia_to_skeleton(sm, m28_mus, af_opts);
         (void)bs::anatomy::attach_adipose_fascia_to_skeleton(sa, f82_mus, af_opts);
+        // Attach Phase 6B Live Substrate-Conformal Biological Skin Integument (Skin_IntegumentTorso/Limbs, morph=1, rig=1!)
+        bs::HumanGenotype gt_f = bs::make_character_genotype_preset(bs::CharacterGenotypePreset::CanonicalFemale23);
+        bs::HumanGenotype gt_m = gt_f;
+        gt_m.sex = bs::BiologicalSex::Male;
+        bs::HumanGenotype gt_a = gt_f;
+        gt_a.age_years = 82.0;
+        bs::anatomy::SkinBuildOptions skin_opts{};
+        skin_opts.ensure_underlying_sat = false;
+        (void)bs::anatomy::attach_skin_to_skeleton(sf, f28_mus, gt_f, skin_opts);
+        (void)bs::anatomy::attach_skin_to_skeleton(sm, m28_mus, gt_m, skin_opts);
+        (void)bs::anatomy::attach_skin_to_skeleton(sa, f82_mus, gt_a, skin_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};

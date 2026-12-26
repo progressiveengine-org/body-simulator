@@ -57,5 +57,5 @@ jobs:
             exit 1
           fi
 
-      - name: Run all 29 unit tests
+      - name: Run all 30 unit tests
         run: ctest --test-dir build --output-on-failure -j4

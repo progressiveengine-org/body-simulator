@@ -47,9 +47,12 @@ Every major organ system receives its own dedicated geometry, internal microstru
 - [ ] Implement anatomical variants and tag-based cross-section / cutaway viewer.
 - [ ] Implement cranial, dental, gingival, vertebral, and dermatological parameter systems.
 
-## Milestone 5 — FOSS Hair, Subsurface Scattering, and Microgravity SOTA Graphics
-- [ ] Finalize `pe_hair` (Cosserat strand dynamics, guide/child LOD, Marschner/Chiang shading, deep-opacity/OIT).
-- [ ] Implement multi-layer biological skin SSS and `pe_rhi_webgpu` compute backend.
+## Milestone 5 — HumanGenotype, Photorealistic Characters (12 Adult Baunatal Presets), FOSS Hair & SOTA Rendering
+- [x] **Stage 1 (`v110`) — `HumanGenotype` + Phase 6B Biological Skin & Multi-Layer SSS**: 17 diploid HIrisPlex-S/morphology SNPs + haplogroups + 12 adult Baunatal presets (ages 20-64) + Fitzpatrick I-VI benchmarks, 18-site Lee & Hwang skin physiology coupled to `SystemicDiseaseEngine` (jaundice/pallor/cyanosis/flushing), seamless `morph=1, rig=1` biological skin integument (`Skin_IntegumentTorso/Limbs`), elevated suprapubic `mons pubis` peak, Beer-Lambert RGB pre-integrated skin SSS shader, and live WebGL2 `Genotype` tab.
+- [ ] **Stage 2 (`v111`) — Parametric Photorealistic Head, Face (SSM + FACS) & Eyes**: high-res seamless craniofacial soft-tissue manifold anchored to the 22-bone cranium & De Greef CT thickness tables, age 20-64 facial identity & expression FACS Action Units, freckles/scars, and physically refracting corneal/iris eyes with wet tear meniscus & eyelids.
+- [ ] **Stage 3 (`v112`) — FOSS Strand Hair, Eyebrows, Eyelashes, Stubble & Beards (`pe_hair`)**: Cosserat guide/child strands, Marschner/Chiang shading, IRF4-coupled age graying, and 12 adult cast hairstyles.
+- [ ] **Stage 4 (`v113`) — Fleshy Articulated Hands/Feet, Layered Garment Cloth (`XPBD`) & Props**: natural soft-tissue hand contact, fingernails, woven garment materials & accessories.
+- [ ] **Stage 5 (`v114`) — Studio/Cinematic IBL + Area Lights + Offline Path-Tracer & 1:1 Cast Verification**: HDRI/area-light lighting, GTAO/traced contact shadows, ACES filmic camera, `pe_rhi_webgpu`, and side-by-side 1:1 visual audits against all 12 adult character references.
 - [ ] Verify hair/soft-tissue jiggle fidelity and 0-G behavior in browser WASM and native desktop.
 - [ ] Implement physiological states (fever/cold, menstrual cycle, pregnancy/labor) and garment simulation (t-shirts, pants, skirts, underwear).
 
