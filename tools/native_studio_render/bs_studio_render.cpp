@@ -49,6 +49,7 @@
 #include "physics/drivesim_cockpit_ik.h"
 #include "physics/spine_and_contact_solver.h"
 #include "physiology/neuro_sensory_engine.h"
+#include "physiology/pupil_iris_dynamics.h"
 #include "physiology/skin_physiology.h"
 #include "platform/pngwrite.h"
 #include "render/osteology_studio_pbr.h"
@@ -344,7 +345,9 @@ int main(int argc, char** argv) {
   float dof_strength = 0.0f;
   float film_grain = 0.0f;
   float blink_01 = 0.0f;
-  float pupil_01 = 0.28f;
+  float pupil_01 = -1.0f;
+  bs::physiology::PupilDynamicsInput pupil_in{};
+  bool pupil_explicit = false;
   std::string character_slug;
   bool sex_explicit = false;
   bool age_explicit = false;
@@ -556,7 +559,34 @@ int main(int argc, char** argv) {
     } else if (k == "--blink") {
       blink_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--pupil") {
-      pupil_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.16f, 0.52f);
+      pupil_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.118f, 0.755f);
+      pupil_in.override_rel_radius_l = pupil_01;
+      pupil_in.override_rel_radius_r = pupil_01;
+      pupil_explicit = true;
+    } else if (k == "--pupil-mm") {
+      const float dmm = std::clamp(std::strtof(v.c_str(), nullptr), 1.35f, 8.60f);
+      pupil_in.override_diameter_l_mm = dmm;
+      pupil_in.override_diameter_r_mm = dmm;
+      pupil_explicit = true;
+    } else if (k == "--pupil-l-mm") {
+      pupil_in.override_diameter_l_mm = std::clamp(std::strtof(v.c_str(), nullptr), 1.35f, 8.60f);
+      pupil_explicit = true;
+    } else if (k == "--pupil-r-mm") {
+      pupil_in.override_diameter_r_mm = std::clamp(std::strtof(v.c_str(), nullptr), 1.35f, 8.60f);
+      pupil_explicit = true;
+    } else if (k == "--pupil-preset") {
+      (void)bs::physiology::parse_pupil_clinical_preset(v, pupil_in.preset);
+      pupil_explicit = true;
+    } else if (k == "--luminance") {
+      pupil_in.ambient_luminance_cd_m2 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0001f, 100000.0f);
+      pupil_in.override_luminance = true;
+      pupil_explicit = true;
+    } else if (k == "--focus-dist") {
+      pupil_in.focus_distance_m = std::clamp(std::strtof(v.c_str(), nullptr), 0.15f, 20.0f);
+      pupil_explicit = true;
+    } else if (k == "--coaxial-flash") {
+      pupil_in.coaxial_flash_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+      pupil_explicit = true;
     } else if (k == "--character" || k == "--genotype") {
       character_slug = v;
     } else if (k == "--melanin") {
@@ -1279,7 +1309,28 @@ int main(int argc, char** argv) {
       fopt.include_head_skin = (face_mode != "eyes");
       fopt.include_gullstrand_eyes = (face_mode != "head");
       fopt.include_oral_cavity = (include_oral && fopt.include_head_skin);
-      fopt.pupil_dilation_01 = pupil_01;
+      // Stage 4.11 SOTA Physiological Pupillometry & Wyatt (2000) Elastic Iris Biomechanics!
+      bs::physiology::PupilDynamicsInput p_in = pupil_in;
+      if (!pupil_explicit && !tear_preset.empty()) {
+        if (tear_preset == "emotional" || tear_preset == "crying") p_in.sympathetic_arousal_01 = std::max(p_in.sympathetic_arousal_01, 0.35f);
+        else if (tear_preset == "sobbing" || tear_preset == "weeping") p_in.sympathetic_arousal_01 = std::max(p_in.sympathetic_arousal_01, 0.55f);
+      }
+      const auto p_dyn = bs::physiology::evaluate_pupil_iris_dynamics(g, p_in);
+      fopt.pupil_dilation_01 = p_dyn.left.relative_radius_01;
+      fopt.pupil_dilation_r_01 = p_dyn.right.relative_radius_01;
+      fopt.pupil_furrow_relief_01 = p_dyn.shader_pupil_state[2];
+      fopt.pupil_fundus_reflex_01 = p_dyn.shader_pupil_state[3];
+      if (p_dyn.left.lid_ptosis_01 > 0.01f || p_dyn.right.lid_ptosis_01 > 0.01f) {
+        if (!fopt.override_facs) {
+          bs::CharacterGenotypePreset cp{};
+          if (bs::parse_character_genotype_preset(gt_inst.preset_id, cp)) {
+            (void)bs::anatomy::make_character_facial_identity(cp, &fopt.facs);
+          }
+          fopt.override_facs = true;
+        }
+        fopt.facs.blink_l = std::max(fopt.facs.blink_l, p_dyn.left.lid_ptosis_01);
+        fopt.facs.blink_r = std::max(fopt.facs.blink_r, p_dyn.right.lid_ptosis_01);
+      }
       if (!expression_name.empty()) {
         bs::anatomy::FacialExpressionFacs exf{};
         if (bs::anatomy::parse_facial_expression_preset(expression_name, exf)) {
@@ -2189,6 +2240,7 @@ int main(int argc, char** argv) {
   glUniform4fv(glGetUniformLocation(p_bone, "uSkinFlags"), 1, active_skin_uniforms.flags.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uIrisColor"), 1, active_face_uniforms.iris_color.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uIrisParams"), 1, active_face_uniforms.iris_params.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uPupilState"), 1, active_face_uniforms.pupil_state.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uFaceMarks"), 1, active_face_uniforms.face_marks.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uHairColor"), 1, active_hair_uniforms.hair_color.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uHairParams"), 1, active_hair_uniforms.hair_params.data());

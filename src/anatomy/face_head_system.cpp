@@ -663,11 +663,19 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
   const float age_wrinkle = clamp01((age_f - 24.0f) / 56.0f);
   const float smile_avg = 0.5f * (clamp01(facs.au12_smile_l) + clamp01(facs.au12_smile_r));
   res.shader.iris_color = {gp.iris_rgb_linear[0], gp.iris_rgb_linear[1], gp.iris_rgb_linear[2], gp.iris_melanin_01};
+  const float pup_l = clampf(opt.pupil_dilation_01, 0.118f, 0.755f);
+  const float pup_r = (opt.pupil_dilation_r_01 >= 0.0f) ? clampf(opt.pupil_dilation_r_01, 0.118f, 0.755f) : pup_l;
   res.shader.iris_params = {
-      clampf(opt.pupil_dilation_01, 0.16f, 0.52f),
+      0.5f * (pup_l + pup_r),
       0.78f - 0.18f * age_wrinkle,
       clampf(0.18f + 0.55f * (1.0f - std::fabs(gp.iris_melanin_01 - 0.35f) * 2.0f), 0.10f, 0.78f),
       0.88f,
+  };
+  res.shader.pupil_state = {
+      pup_l,
+      pup_r,
+      clamp01(opt.pupil_furrow_relief_01),
+      clamp01(opt.pupil_fundus_reflex_01),
   };
   res.shader.face_marks = {
       clamp01(genotype.markings.eyebrow_scar_01),

@@ -127,6 +127,7 @@ uniform vec4 uSkinSurface;  // (freckle_density_01, sebum_oil_01, cyanosis_01, a
 uniform vec4 uSkinFlags;    // (sex_01 [0=F,1=M], sweat_wetness_01, erythema_flush_01, override_active)
 uniform vec4 uIrisColor;    // (stroma_r, stroma_g, stroma_b, iris_melanin_01)
 uniform vec4 uIrisParams;   // (pupil_radius_01, limbus_darkness, collarette_amber, tear_wetness_01)
+uniform vec4 uPupilState;   // Stage 4.11: (pupil_r_left, pupil_r_right, furrow_relief_01, fundus_reflex_01)
 uniform vec4 uFaceMarks;    // (eyebrow_scar_01, cheek_burn_scar_01, wrinkle_age_01, facial_smile_01)
 uniform vec4 uHairColor;    // (pigment_r_lin, pigment_g_lin, pigment_b_lin, melanin_eum_01)
 uniform vec4 uHairParams;   // (pheomelanin_01, graying_01, longitudinal_roughness, cuticle_tilt_deg)
@@ -1473,35 +1474,85 @@ void main() {
     coat = mix(0.56, 0.36, ageL); coatRough = 0.11; f0Scalar = 0.036;
     sssTint = mix(vec3(0.98, 0.22, 0.20), vec3(0.68, 0.20, 0.14), smoothstep(0.05, 0.35, melL));
   } else if (vMat > 42.5) {
-    // Stage 4.5 (v114) Clean-Room Gullstrand (1911) Physical Optical Iris + Corneal Refraction & Caustics:
-    //   - Uses 512x512 mipmapped procedural optical iris texture (layered wavy collagen trabeculae,
-    //     scalloped amber collarette, 22 elliptical Fuchs crypts, Wolfflin nodules, pupillary ruff,
-    //     feathered limbus & physical upper-eyelid cast shadow) with Snell corneal parallax refraction!
-    float irisAct = step(0.01, uIrisColor.x + uIrisColor.y + uIrisColor.z);
+    // Stage 4.11 (v119) SOTA Gullstrand (1911) + Wyatt (2000) Incompressible Elastic Iris & Bilateral Pupil Optics:
+    //   - Independent Left vs Right pupil aperture (`vRestPos.x >= 0` -> L, `< 0` -> R) spanning 1.35..8.60 mm!
+    //   - Constant-area radial iris stroma deformation: `uArea = (r^2 - r_p^2)/(1 - r_p^2)` -> `rRest = sqrt(0.0784 + 0.9216*uArea)`
+    //     so collarette, 22 Fuchs crypts & collagen trabeculae accordion-compress toward the limbus in mydriasis and
+    //     stretch smoothly in pinpoint miosis without losing stromal features!
+    //   - Dynamic Schwalbe concentric contraction furrows scaling with radial compression ratio, scalloped crenated
+    //     pigmented pupillary ruff (`ectropion uveae`), Gullstrand corneal caustics & coaxial choroidal fundus reflex!
+    float irisAct   = step(0.01, uIrisColor.x + uIrisColor.y + uIrisColor.z);
     vec3 stromaTarget = mix(vec3(0.16, 0.42, 0.68), clamp(uIrisColor.rgb, vec3(0.03), vec3(0.95)), irisAct);
-    float irisMel     = mix(0.08, clamp(uIrisColor.a, 0.02, 0.98), irisAct);
-    float pupilR      = mix(0.29, clamp(uIrisParams.x, 0.16, 0.50), irisAct);
-    float limbDark    = mix(0.80, clamp(uIrisParams.y, 0.35, 0.96), irisAct);
-    float collAmp     = mix(0.42, clamp(uIrisParams.z, 0.08, 0.80), irisAct);
+    float irisMel   = mix(0.08, clamp(uIrisColor.a, 0.02, 0.98), irisAct);
+    float pStateAct = step(0.05, uPupilState.x);
+    float eyePupR   = (vRestPos.x >= 0.0) ? uPupilState.x : uPupilState.y;
+    float pupilR    = clamp(mix(mix(0.28, clamp(uIrisParams.x, 0.118, 0.755), irisAct), eyePupR, pStateAct), 0.118, 0.755);
+    float limbDark  = mix(0.80, clamp(uIrisParams.y, 0.35, 0.96), irisAct);
+    float collAmp   = mix(0.42, clamp(uIrisParams.z, 0.08, 0.80), irisAct);
+    float furrowAmp = mix(0.55, clamp(uPupilState.z, 0.0, 1.0), pStateAct);
+    float fundusAmt = clamp(uPupilState.w, 0.0, 1.0) * pStateAct;
+
+    float compRatio = 0.72 / max(1.0 - pupilR, 0.18);
+    float comp01    = clamp((compRatio - 0.90) / 1.45, 0.0, 1.0);
+    float stretch01 = clamp((1.05 - compRatio) / 0.28, 0.0, 1.0);
+    float ruffVis   = clamp(1.12 - 0.85 * smoothstep(0.22, 0.72, pupilR), 0.25, 1.0);
 
     vec3 vRefr = refract(-v, nGeo, 1.0 / 1.376);
     if (uHasProcSkinMaps == 1 && (vUv.x + vUv.y) > 0.002) {
-      vec2 relUv = vUv - vec2(0.5);
-      float rNorm = clamp(length(relUv) / 0.34, 0.0, 1.15);
+      vec2 relUv  = vUv - vec2(0.5);
+      float rBase = clamp(length(relUv) / 0.34, 0.0, 1.15);
       // Physical Snell anterior-chamber refraction parallax shifts iris plane inward behind convex cornea!
-      vec2 eyeUv = vUv + vRefr.xy * (0.044 * clamp(1.0 - rNorm * 0.55, 0.0, 1.0));
-      vec4 eyeTex = texture(uEyeTex, clamp(eyeUv, vec2(0.002), vec2(0.998)));
+      vec2 eyeUv  = vUv + vRefr.xy * (0.044 * clamp(1.0 - rBase * 0.55, 0.0, 1.0));
+      vec2 rRel   = eyeUv - vec2(0.5);
+      float rNorm = clamp(length(rRel) / 0.34, 0.0, 1.15);
+      vec2 dirUv  = (length(rRel) > 1e-4) ? normalize(rRel) : vec2(1.0, 0.0);
+      float ang   = atan(dirUv.y, dirUv.x);
+
+      // Wyatt (2000) incompressible constant-area radial iris warp: live [pupilR..1] <-> canonical [0.28..1]
+      float uArea = clamp((rNorm * rNorm - pupilR * pupilR) / max(1.0 - pupilR * pupilR, 0.08), 0.0, 1.0);
+      float rRest = sqrt(0.0784 + 0.9216 * uArea);
+      float rSamp = mix(rRest, rNorm, smoothstep(0.95, 1.02, rNorm));
+      vec2 warpUv = vec2(0.5) + dirUv * (rSamp * 0.34);
+      vec4 eyeTex = texture(uEyeTex, clamp(warpUv, vec2(0.002), vec2(0.998)));
       vec3 stroma = eyeTex.rgb;
-      // Optical corneal refractive caustic: key light focuses onto the opposite iris crescent!
+
+      // Dynamic Schwalbe concentric contraction furrows (deep accordion rings in mydriasis, flat in miosis!)
+      float furAng = sin(ang * 3.0 + 0.7) * 0.35 + sin(ang * 7.0 - 1.1) * 0.18;
+      float furWave = pow(0.5 + 0.5 * sin(uArea * 26.0 + furAng), 4.0);
+      float furZone = smoothstep(0.18, 0.42, uArea) * (1.0 - smoothstep(0.76, 0.95, uArea));
+      float furDepth = furWave * furZone * (0.08 + 0.54 * comp01 * furrowAmp);
+      stroma *= (1.0 - furDepth);
+      // Radial collagen bundle straightening micro-sheen during tight sphincter miosis!
+      float radStr = 0.5 + 0.5 * sin(ang * 64.0 + sin(uArea * 6.0) * 0.9);
+      stroma *= mix(1.0, 0.91 + 0.18 * radStr, stretch01 * (1.0 - smoothstep(0.60, 0.95, uArea)));
+
+      // Optical corneal refractive caustic: key light focuses onto the opposite iris crescent (even on narrow dilated rim!)
       vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
-      vec2 dirUv = (length(relUv) > 1e-4) ? normalize(relUv) : vec2(1.0, 0.0);
-      float causticArc = smoothstep(-0.12, 0.86, dot(dirUv, -keyXY))
-                       * smoothstep(pupilR + 0.04, 0.50, rNorm) * (1.0 - smoothstep(0.68, 0.96, rNorm));
-      stroma += (stroma * 0.72 + stromaTarget * 0.42) * (causticArc * (0.72 - 0.24 * irisMel));
+      float caustIn = smoothstep(pupilR + 0.025, min(0.90, pupilR + 0.24), rNorm);
+      float causticArc = smoothstep(-0.12, 0.86, dot(dirUv, -keyXY)) * caustIn * (1.0 - smoothstep(0.76, 0.98, rNorm));
+      stroma += (stroma * 0.72 + stromaTarget * 0.44) * (causticArc * (0.72 - 0.24 * irisMel));
+
+      // Scalloped crenated dark pigmented pupillary ruff (`ectropion uveae`) locked dynamically to live `pupilR`!
+      float crenate = 0.72 + 0.28 * sin(ang * 44.0);
+      float ruffW = mix(0.022, 0.011, smoothstep(0.20, 0.72, pupilR));
+      float ruff = exp(-pow((rNorm - (pupilR + ruffW * 0.78)) / max(ruffW * 0.58, 0.006), 2.0)) * crenate * ruffVis;
+      stroma = mix(stroma, vec3(0.032, 0.018, 0.012), clamp(ruff * 0.72, 0.0, 0.80));
+
       // Physical upper-eyelid cast shadow across superior iris pole
       float lidShade = eyeTex.a * (1.0 - 0.18 * smoothstep(0.18, 0.85, nGeo.y));
-      baseCol = stroma * lidShade;
-      float pupilMask = 1.0 - smoothstep(pupilR - 0.025, pupilR + 0.028, rNorm);
+      stroma *= lidShade;
+
+      // Velvety posterior-chamber pupil aperture + subtle coaxial choroidal fundus ("red-eye") retroreflection!
+      float pupilMask = 1.0 - smoothstep(pupilR - 0.015, pupilR + 0.015, rNorm);
+      float coaxAlign = pow(max(0.0, dot(v, normalize(uKeyDir))), 14.0);
+      float fundusW   = clamp((fundusAmt + coaxAlign * 0.35 * smoothstep(0.42, 0.72, pupilR)), 0.0, 1.0);
+      float radGlow   = exp(-pow(rNorm / max(pupilR * 0.78, 0.08), 2.0));
+      vec3 fundusCol  = mix(vec3(0.32, 0.032, 0.016), vec3(0.12, 0.014, 0.008), irisMel) * fundusW * radGlow;
+      // Whisper-subtle senile nuclear lens scatter on 75y+ adults inside deep pupil core
+      float senileLens = smoothstep(0.84, 1.00, uFaceMarks.z) * 0.018 * radGlow;
+      vec3 pupilCol = vec3(0.004, 0.005, 0.008) + fundusCol + vec3(0.18, 0.17, 0.13) * senileLens;
+
+      baseCol = mix(stroma, pupilCol, pupilMask);
       bakedAo = 1.0;
       rough = 0.020; sss = mix(0.32, 0.0, pupilMask); coat = 1.00; coatRough = 0.010; f0Scalar = 0.028;
       sssTint = stromaTarget * 1.25;
@@ -1511,26 +1562,39 @@ void main() {
       vec2 irisUV = radDir * rIris + vRefr.xy * (0.22 * (1.0 - 0.35 * rIris));
       float rRefr = clamp(length(irisUV), 0.0, 1.05);
       float ang   = atan(irisUV.y, irisUV.x);
-      vec2 csA = vec2(cos(ang), sin(ang));
-      float w1 = fbm3(vec3(csA * 4.2, rRefr * 4.5));
-      float w2 = fbm3(vec3(csA * 9.5 + w1 * 1.4, rRefr * 7.2));
+      vec2 csA    = vec2(cos(ang), sin(ang));
+
+      // Wyatt (2000) constant-area elastic stroma mapping in pure procedural fallback too!
+      float uArea = clamp((rRefr * rRefr - pupilR * pupilR) / max(1.0 - pupilR * pupilR, 0.08), 0.0, 1.0);
+      float rRest = sqrt(0.0784 + 0.9216 * uArea);
+      float w1 = fbm3(vec3(csA * 4.2, rRest * 4.5));
+      float w2 = fbm3(vec3(csA * 9.5 + w1 * 1.4, rRest * 7.2));
       float fibW = clamp(w1 * 0.45 + w2 * 0.55, 0.0, 1.0);
       vec3 deepCrypt = stromaTarget * vec3(0.32, 0.36, 0.44);
       vec3 brightFib = min(vec3(0.95), stromaTarget * vec3(1.52, 1.48, 1.38) + vec3(0.06, 0.08, 0.08) * (1.0 - irisMel));
       vec3 stroma = mix(deepCrypt, brightFib, smoothstep(0.18, 0.84, fibW));
-      float collarette = exp(-pow((rRefr - (0.42 + (w1 - 0.5) * 0.12)) / 0.09, 2.0));
+      float collarette = exp(-pow((rRest - (0.43 + (w1 - 0.5) * 0.12)) / 0.085, 2.0));
       vec3 collCol = mix(vec3(0.64, 0.56, 0.30), vec3(0.42, 0.24, 0.08), irisMel);
       stroma = mix(stroma, collCol, collarette * collAmp * 0.58);
+      float furWave = pow(0.5 + 0.5 * sin(uArea * 26.0 + w1 * 1.8), 4.0) * smoothstep(0.18, 0.42, uArea) * (1.0 - smoothstep(0.78, 0.95, uArea));
+      stroma *= (1.0 - furWave * (0.08 + 0.52 * comp01 * furrowAmp));
       float limbal = smoothstep(0.76, 0.99, rRefr);
       stroma = mix(stroma, stromaTarget * vec3(0.18, 0.22, 0.28), limbal * limbDark);
       vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
       float causticArc = smoothstep(-0.10, 0.85, dot(normalize(irisUV + vec2(1e-4)), -keyXY))
-                       * smoothstep(pupilR + 0.04, 0.52, rRefr) * (1.0 - smoothstep(0.68, 0.96, rRefr));
+                       * smoothstep(pupilR + 0.025, min(0.90, pupilR + 0.24), rRefr) * (1.0 - smoothstep(0.76, 0.98, rRefr));
       stroma += stromaTarget * (causticArc * (0.62 - 0.24 * irisMel));
       float lidShade = 1.0 - 0.38 * smoothstep(0.12, 0.85, nGeo.y);
       stroma *= lidShade;
-      float pupilMask = 1.0 - smoothstep(pupilR - 0.025, pupilR + 0.028, rRefr);
-      baseCol = mix(stroma, vec3(0.006, 0.008, 0.012), pupilMask);
+      float ruffW = mix(0.022, 0.011, smoothstep(0.20, 0.72, pupilR));
+      float ruff = exp(-pow((rRefr - (pupilR + ruffW * 0.78)) / max(ruffW * 0.58, 0.006), 2.0)) * ruffVis;
+      stroma = mix(stroma, vec3(0.032, 0.018, 0.012), clamp(ruff * 0.68, 0.0, 0.78));
+      float pupilMask = 1.0 - smoothstep(pupilR - 0.016, pupilR + 0.016, rRefr);
+      float coaxAlign = pow(max(0.0, dot(v, normalize(uKeyDir))), 14.0);
+      float fundusW   = clamp((fundusAmt + coaxAlign * 0.35 * smoothstep(0.42, 0.72, pupilR)), 0.0, 1.0);
+      float radGlow   = exp(-pow(rRefr / max(pupilR * 0.78, 0.08), 2.0));
+      vec3 pupilCol = vec3(0.004, 0.005, 0.008) + mix(vec3(0.32, 0.032, 0.016), vec3(0.12, 0.014, 0.008), irisMel) * fundusW * radGlow;
+      baseCol = mix(stroma, pupilCol, pupilMask);
       bakedAo = 1.0;
       rough = 0.025; sss = mix(0.28, 0.0, pupilMask); coat = 1.00; coatRough = 0.012; f0Scalar = 0.026;
       sssTint = stromaTarget * 1.25;

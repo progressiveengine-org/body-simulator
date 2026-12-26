@@ -86,6 +86,7 @@ int main() {
   const auto tear_drop = tissue_optical_profile(BoneMaterialKind::TearDropletRefractive);
   BS_REQUIRE(std::fabs(tear_drop.ior - 1.337f) < 1e-3f && tear_drop.clearcoat > 0.95f);
   BS_REQUIRE(std::strstr(sh.trans_fs, "TearDropletRefractive") != nullptr);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "uPupilState") != nullptr);
 
   // 5. Validate 32 adult tooth roots, flat costal cartilage arch & synovial ArticularCartilage on CT SSM
   bs::BodyGenome g_young{};

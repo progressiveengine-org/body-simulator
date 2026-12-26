@@ -319,7 +319,7 @@ ProceduralSkinMapParams build_procedural_skin_map_params(
   p.iris_rgb[0] = face_res.shader.iris_color[0];
   p.iris_rgb[1] = face_res.shader.iris_color[1];
   p.iris_rgb[2] = face_res.shader.iris_color[2];
-  p.pupil_radius_01 = clampf(face_res.shader.iris_params[0], 0.16f, 0.52f);
+  p.pupil_radius_01 = clampf(face_res.shader.iris_params[0], 0.118f, 0.755f);
   return p;
 }
 
@@ -766,14 +766,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float f_lay2 = fbm2(ca * 26.0f + w2 * 1.15f + rn * 1.8f, sa * 26.0f + w2 * 1.15f - rn * 1.8f, p.seed + 2053u, 2);
       const float fibers = clamp01(f_lay1 * 0.58f + f_lay2 * 0.42f);
 
-      // Irregular scalloped collarette ring at rn ~ 0.44 + concentric contraction furrows
+      // Irregular scalloped collarette ring at canonical rn ~ 0.44 (Wyatt 2000 shader warps it dynamically!)
       const float col_r = 0.44f + (w1 - 0.5f) * 0.14f;
-      const float collarette = std::exp(-std::pow((rn - col_r) / 0.085f, 2.0f));
-      const float furrows = std::pow(0.5f + 0.5f * std::sin(rn * 28.0f + w1 * 2.4f), 6.0f) * smoothstep01(0.45f, 0.85f, rn);
+      const float collarette = std::exp(-std::pow((rn - col_r) / 0.080f, 2.0f));
+      // Subtle baseline stromal micro-ripples (deep Schwalbe contraction furrows are driven dynamically in shader!)
+      const float furrows = std::pow(0.5f + 0.5f * std::sin(rn * 28.0f + w1 * 2.4f), 6.0f) * smoothstep01(0.48f, 0.86f, rn);
 
-      // Elliptical dark Fuchs crypts revealing deep posterior pigmented epithelium
+      // Elliptical dark Fuchs crypts across canonical stroma [0.26..0.95] so elastic shader warp preserves all 22 crypts!
       float crypt_k = 0.0f;
-      if (rn > pup_r && rn < 0.96f) {
+      if (rn > 0.24f && rn < 0.96f) {
         for (const auto& cr : crypts) {
           float da = std::fabs(ang - cr.ang);
           if (da > kPi) da = 2.0f * kPi - da;
@@ -804,7 +805,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       cg_c = lerpf(cg_c, std::min(0.92f, ig * 1.45f + 0.22f), w_nod_w * 0.42f);
       cb_c = lerpf(cb_c, std::min(0.92f, ib * 1.35f + 0.18f), w_nod_w * 0.42f);
 
-      const float dark_struct = clamp01(crypt_k * 0.65f + furrows * 0.25f);
+      const float dark_struct = clamp01(crypt_k * 0.68f + furrows * 0.14f);
       cr_c *= (1.0f - dark_struct);
       cg_c *= (1.0f - dark_struct);
       cb_c *= (1.0f - dark_struct);
@@ -821,15 +822,14 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         cb_c = lerpf(cb_c, 0.64f, arcus);
       }
 
-      // Dark anatomical pupillary ruff (pigmented neuroectodermal collar right at pupil edge) + velvety black pupil!
-      const float ruff = std::exp(-std::pow((rn - (pup_r + 0.022f)) / 0.018f, 2.0f));
-      cr_c *= (1.0f - ruff * 0.48f);
-      cg_c *= (1.0f - ruff * 0.52f);
-      cb_c *= (1.0f - ruff * 0.56f);
-      const float pup_m = 1.0f - smoothstep01(pup_r - 0.022f, pup_r + 0.018f, rn);
-      cr_c *= (1.0f - pup_m * 0.985f);
-      cg_c *= (1.0f - pup_m * 0.985f);
-      cb_c *= (1.0f - pup_m * 0.985f);
+      // Stage 4.11 (v119): Keep ONLY the tiny central optical axis (rn < 0.095) velvety black in the baked canonical atlas
+      // so the live GPU shader can perform Wyatt (2000) incompressible elastic stroma deformation across ANY pupil size
+      // [1.35..8.60 mm] (r_p in [0.118..0.755]) independently for Left & Right eyes with zero texture re-baking!
+      (void)pup_r;
+      const float core_m = 1.0f - smoothstep01(0.065f, 0.098f, rn);
+      cr_c *= (1.0f - core_m * 0.988f);
+      cg_c *= (1.0f - core_m * 0.988f);
+      cb_c *= (1.0f - core_m * 0.988f);
 
       // 2) Warm realistic off-white sclera + delicate episcleral capillaries + clinical jaundice icterus!
       const float scl_n = fbm2(eu * 12.0f, ev * 12.0f, p.seed + 2111u, 3);

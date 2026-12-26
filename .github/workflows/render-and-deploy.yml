@@ -69,23 +69,24 @@ jobs:
           CXX: g++-14
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
-          cmake --build build --target bs_studio_render bs_osteology_exporter bs_studio_pbr_test bs_adipose_fascia_test bs_genotype_skin_test bs_face_head_test bs_oral_tongue_test bs_lacrimal_tear_test bs_hair_system_test bs_extremity_clothing_test bs_procedural_skin_maps_test -j4
+          cmake --build build --target bs_studio_render bs_osteology_exporter bs_studio_pbr_test bs_adipose_fascia_test bs_genotype_skin_test bs_face_head_test bs_oral_tongue_test bs_lacrimal_tear_test bs_pupil_iris_test bs_hair_system_test bs_extremity_clothing_test bs_procedural_skin_maps_test -j4
           ./build/bs_studio_pbr_test
           ./build/bs_adipose_fascia_test
           ./build/bs_genotype_skin_test
           ./build/bs_face_head_test
           ./build/bs_oral_tongue_test
           ./build/bs_lacrimal_tear_test
+          ./build/bs_pupil_iris_test
           ./build/bs_hair_system_test
           ./build/bs_extremity_clothing_test
           ./build/bs_procedural_skin_maps_test
 
-      - name: Render Stage 4.9 (v118) SOTA Tongue & Oral Cavity, Dual-Scattering Hair, Fixed Posed Rig & 90y Aging (Mesa EGL)
+      - name: Render Stage 4.9-4.11 (v119) SOTA Tongue, Tears, Pupil/Iris Biomechanics & 2K Audits (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v118' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v119' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
@@ -118,6 +119,12 @@ jobs:
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --tears sobbing --tear-time 4.2 --skin-res 2048 --gaze-camera --dof 0.22 --grain 0.004 --yaw 28 --pitch 1 --cam-y 0.676 --cam-z 0.06 --dist 0.36 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_l02_hannah_sobbing_3q_droplets.png"
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character anna_hartmann --tears epiphora_l --tear-time 3.8 --skin-res 2048 --gaze-camera --dof 0.24 --grain 0.004 --yaw 14 --pitch 2 --cam-y 0.672 --cam-z 0.05 --dist 0.46 --fov 20 --width 1024 --height 1024 --out "$OUT/${TAG}_l03_anna_unilateral_epiphora.png"
           ./build/bs_studio_render --target CraniumMandible --face eyes --lacrimal-anatomy --tears welling --sex female --age 23 --yaw 22 --pitch 6 --dist 0.28 --fov 26 --width 1024 --height 1024 --out "$OUT/${TAG}_l04_lacrimal_gland_canaliculi_nld.png"
+
+          # Sheet 6 — Stage 4.11 SOTA Pupillometry, Wyatt (2000) Elastic Iris Biomechanics, Anisocoria & Senile Miosis (2K)!
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --pupil-preset pinpoint --skin-res 2048 --gaze-camera --dof 0.20 --grain 0.003 --yaw 10 --pitch 1 --cam-y 0.691 --cam-z 0.08 --dist 0.23 --fov 16 --width 1024 --height 1024 --out "$OUT/${TAG}_p01_pinpoint_miosis_stretched_iris.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --pupil-preset atropine --coaxial-flash 0.72 --skin-res 2048 --gaze-camera --dof 0.20 --grain 0.003 --yaw 10 --pitch 1 --cam-y 0.691 --cam-z 0.08 --dist 0.23 --fov 16 --width 1024 --height 1024 --out "$OUT/${TAG}_p02_mydriasis_furrows_fundus_reflex.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --pupil-preset cn3_r --skin-res 2048 --gaze-camera --dof 0.22 --grain 0.003 --yaw 0 --pitch 1 --cam-y 0.690 --cam-z 0.08 --dist 0.30 --fov 17 --width 1024 --height 1024 --out "$OUT/${TAG}_p03_clinical_anisocoria_cn3_ptosis.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character anna_hartmann --age 90 --pupil-preset scotopic --skin-res 2048 --gaze-camera --dof 0.22 --grain 0.004 --yaw 10 --pitch 1 --cam-y 0.678 --cam-z 0.07 --dist 0.28 --fov 17 --width 1024 --height 1024 --out "$OUT/${TAG}_p04_geriatric_90f_senile_miosis_arcus.png"
 
           # Sheet 0 — Updated 4x3 Full 12-Character Baunatal Union Cast Grid (Pass 2T Lenses + 0 Hip Holes/Nipple Dents + Camera Gaze!)
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --pose portrait_relaxed --gaze-camera --dof 0.18 --grain 0.004 --skin-res 1024 --character lukas_weber --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c01_lukas.png"
@@ -191,6 +198,13 @@ jobs:
                  ("C. Clinical Unilateral Epiphora (Anna 58F): Left Nasolacrimal Duct Obstruction Overflow (Zero Emotional Flush)", f"{out_dir}/{tag}_l03_anna_unilateral_epiphora.png"),
                  ("D. 3D Lacrimal Apparatus Anatomy: Orbital/Palpebral Gland, 12 Ductules, Canaliculi, Lacrimal Sac & NLD", f"{out_dir}/{tag}_l04_lacrimal_gland_canaliculi_nld.png")])
 
+          sheet(f"{tag}_sheet6_sota_pupil_iris_dynamics.png",
+                f"Body Simulator {tag} — Stage 4.11 SOTA Pupillometry, Wyatt (2000) Elastic Iris Stroma, Anisocoria & Senile Miosis (2K)",
+                [("A. Pinpoint Miosis (1.6 mm Opioid): Stretched Radial Collagen, Wide Pupillary Zone & Crenated Ruff", f"{out_dir}/{tag}_p01_pinpoint_miosis_stretched_iris.png"),
+                 ("B. Extreme Mydriasis (8.3 mm Atropine): Accordion-Compressed Collarette, Schwalbe Furrows & Fundus Reflex", f"{out_dir}/{tag}_p02_mydriasis_furrows_fundus_reflex.png"),
+                 ("C. Clinical Anisocoria (CN III Palsy Right): Left 3.1 mm vs Right 7.7 mm Blown Pupil + Partial Ptosis", f"{out_dir}/{tag}_p03_clinical_anisocoria_cn3_ptosis.png"),
+                 ("D. Geriatric 90F Dark-Adapted Senile Miosis: Watson-Yellott 4.5 mm Max Aperture + Corneal Arcus Senilis", f"{out_dir}/{tag}_p04_geriatric_90f_senile_miosis_arcus.png")])
+
           cast = [
               ("#01 Lukas Weber (22) - Speaker", f"{out_dir}/{tag}_c01_lukas.png"),
               ("#02 Artjom Reichert (22) - Spindle", f"{out_dir}/{tag}_c02_artjom.png"),
@@ -221,7 +235,7 @@ jobs:
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skin-v118-audit-renders
+          name: skin-v119-audit-renders
           path: audit_renders/
           retention-days: 14
 

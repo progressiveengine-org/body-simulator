@@ -1326,6 +1326,7 @@
   uniform vec4 uSkinFlags;
   uniform vec4 uIrisColor;
   uniform vec4 uIrisParams;
+  uniform vec4 uPupilState;
   uniform vec4 uFaceMarks;
   uniform vec4 uHairColor;
   uniform vec4 uHairParams;
@@ -2546,13 +2547,24 @@
         rough = 0.22; sss = 0.74; coat = 0.62; coatRough = 0.12; sssTint = vec3(1.00, 0.88, 0.34);
       }
     } else if (mId == 43) {
-      // Stage 4.5 (v114) Clean-Room Gullstrand (1911) Physical Optical Iris (layered woven collagen, ZERO gear spikes!)
-      float irisAct = step(0.01, uIrisColor.x + uIrisColor.y + uIrisColor.z);
+      // Stage 4.11 (v119) SOTA Gullstrand (1911) + Wyatt (2000) Incompressible Elastic Iris & Bilateral Pupil Optics:
+      // Independent Left/Right aperture (vRestPos.x >= 0 -> L, < 0 -> R), constant-area stroma accordion warp,
+      // dynamic Schwalbe contraction furrows, crenated pupillary ruff & coaxial choroidal fundus reflex!
+      float irisAct   = step(0.01, uIrisColor.x + uIrisColor.y + uIrisColor.z);
       vec3 stromaTarget = mix(vec3(0.16, 0.42, 0.68), clamp(uIrisColor.rgb, vec3(0.03), vec3(0.95)), irisAct);
-      float irisMel     = mix(0.08, clamp(uIrisColor.a, 0.02, 0.98), irisAct);
-      float pupilR      = mix(0.29, clamp(uIrisParams.x, 0.16, 0.50), irisAct);
-      float limbDark    = mix(0.80, clamp(uIrisParams.y, 0.35, 0.96), irisAct);
-      float collAmp     = mix(0.42, clamp(uIrisParams.z, 0.08, 0.80), irisAct);
+      float irisMel   = mix(0.08, clamp(uIrisColor.a, 0.02, 0.98), irisAct);
+      float pStateAct = step(0.05, uPupilState.x);
+      float eyePupR   = (vRestPos.x >= 0.0) ? uPupilState.x : uPupilState.y;
+      float pupilR    = clamp(mix(mix(0.28, clamp(uIrisParams.x, 0.118, 0.755), irisAct), eyePupR, pStateAct), 0.118, 0.755);
+      float limbDark  = mix(0.80, clamp(uIrisParams.y, 0.35, 0.96), irisAct);
+      float collAmp   = mix(0.42, clamp(uIrisParams.z, 0.08, 0.80), irisAct);
+      float furrowAmp = mix(0.55, clamp(uPupilState.z, 0.0, 1.0), pStateAct);
+      float fundusAmt = clamp(uPupilState.w, 0.0, 1.0) * pStateAct;
+
+      float compRatio = 0.72 / max(1.0 - pupilR, 0.18);
+      float comp01    = clamp((compRatio - 0.90) / 1.45, 0.0, 1.0);
+      float stretch01 = clamp((1.05 - compRatio) / 0.28, 0.0, 1.0);
+      float ruffVis   = clamp(1.12 - 0.85 * smoothstep(0.22, 0.72, pupilR), 0.25, 1.0);
 
       vec3 vRefr = refract(-v, nGeo, 1.0 / 1.376);
       float rIris = clamp(vAo, 0.0, 1.0);
@@ -2562,33 +2574,53 @@
       float ang   = atan(irisUV.y, irisUV.x);
       vec2 csA    = vec2(cos(ang), sin(ang));
 
-      float w1 = fbm3(vec3(csA * 3.8 + rRefr * 2.1, rRefr * 4.5));
-      float w2 = fbm3(vec3(csA * 8.6 + w1 * 1.4, rRefr * 7.5));
+      // Wyatt (2000) incompressible constant-area radial stroma homeomorphism: [pupilR..1] <-> [0.28..1]
+      float uArea = clamp((rRefr * rRefr - pupilR * pupilR) / max(1.0 - pupilR * pupilR, 0.08), 0.0, 1.0);
+      float rRest = sqrt(0.0784 + 0.9216 * uArea);
+      vec2 restUV = csA * rRest;
+
+      float w1 = fbm3(vec3(csA * 3.8 + rRest * 2.1, rRest * 4.5));
+      float w2 = fbm3(vec3(csA * 8.6 + w1 * 1.4, rRest * 7.5));
       float fLay = clamp(w1 * 0.46 + w2 * 0.54, 0.0, 1.0);
-      float crypts = smoothstep(0.62, 0.88, fbm3(vec3(irisUV * 12.0, 1.7) + lp * 50.0)) * smoothstep(pupilR + 0.05, 0.52, rRefr) * (1.0 - smoothstep(0.68, 0.94, rRefr));
+      float crypts = smoothstep(0.62, 0.88, fbm3(vec3(restUV * 12.0, 1.7) + lp * 50.0)) * smoothstep(0.32, 0.54, rRest) * (1.0 - smoothstep(0.70, 0.94, rRest));
 
       vec3 deepCrypt = stromaTarget * vec3(0.32, 0.36, 0.44);
       vec3 brightFib = min(vec3(0.95), stromaTarget * vec3(1.52, 1.48, 1.38) + vec3(0.06, 0.08, 0.08) * (1.0 - irisMel));
       vec3 stroma = mix(deepCrypt, brightFib, smoothstep(0.16, 0.86, fLay));
       stroma *= (1.0 - 0.44 * crypts);
 
-      float colR = 0.43 + (w1 - 0.5) * 0.13;
-      float collarette = exp(-pow((rRefr - colR) / 0.09, 2.0));
+      // Collarette anchored at canonical rRest ~ 0.44 -> shifts smoothly outward in mydriasis!
+      float colR = 0.44 + (w1 - 0.5) * 0.13;
+      float collarette = exp(-pow((rRest - colR) / 0.085, 2.0));
       vec3 collCol = mix(vec3(0.64, 0.56, 0.30), vec3(0.42, 0.24, 0.08), irisMel);
       stroma = mix(stroma, collCol, collarette * collAmp * 0.58);
+
+      // Dynamic Schwalbe concentric contraction furrows (deep accordion folds in mydriasis, flat in miosis!)
+      float furWave = pow(0.5 + 0.5 * sin(uArea * 26.0 + w1 * 1.8), 4.0) * smoothstep(0.18, 0.42, uArea) * (1.0 - smoothstep(0.76, 0.95, uArea));
+      stroma *= (1.0 - furWave * (0.08 + 0.52 * comp01 * furrowAmp));
+      float radStr = 0.5 + 0.5 * sin(ang * 60.0 + sin(uArea * 6.0) * 0.9);
+      stroma *= mix(1.0, 0.92 + 0.16 * radStr, stretch01 * (1.0 - smoothstep(0.60, 0.95, uArea)));
+
       float limbal = smoothstep(0.76, 0.99, rRefr);
       stroma = mix(stroma, stromaTarget * vec3(0.18, 0.22, 0.28), limbal * limbDark);
 
       vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
       float causticArc = smoothstep(-0.10, 0.85, dot(normalize(irisUV + vec2(1e-4)), -keyXY))
-                       * smoothstep(pupilR + 0.04, 0.52, rRefr) * (1.0 - smoothstep(0.68, 0.96, rRefr));
+                       * smoothstep(pupilR + 0.025, min(0.90, pupilR + 0.24), rRefr) * (1.0 - smoothstep(0.76, 0.98, rRefr));
       stroma += stromaTarget * (causticArc * (0.66 - 0.24 * irisMel));
 
       stroma *= (1.0 - 0.44 * smoothstep(0.10, 0.85, nGeo.y));
-      float ruff = exp(-pow((rRefr - (pupilR + 0.022)) / 0.020, 2.0));
-      stroma *= (1.0 - ruff * 0.45);
-      float pupilMask = 1.0 - smoothstep(pupilR - 0.025, pupilR + 0.028, rRefr);
-      baseCol = mix(stroma, vec3(0.006, 0.008, 0.012), pupilMask);
+      float crenate = 0.72 + 0.28 * sin(ang * 44.0);
+      float ruffW = mix(0.022, 0.011, smoothstep(0.20, 0.72, pupilR));
+      float ruff = exp(-pow((rRefr - (pupilR + ruffW * 0.78)) / max(ruffW * 0.58, 0.006), 2.0)) * crenate * ruffVis;
+      stroma = mix(stroma, vec3(0.032, 0.018, 0.012), clamp(ruff * 0.72, 0.0, 0.80));
+
+      float pupilMask = 1.0 - smoothstep(pupilR - 0.016, pupilR + 0.016, rRefr);
+      float coaxAlign = pow(max(0.0, dot(v, normalize(uKeyDir))), 14.0);
+      float fundusW   = clamp((fundusAmt + coaxAlign * 0.35 * smoothstep(0.42, 0.72, pupilR)), 0.0, 1.0);
+      float radGlow   = exp(-pow(rRefr / max(pupilR * 0.78, 0.08), 2.0));
+      vec3 pupilCol   = vec3(0.004, 0.005, 0.008) + mix(vec3(0.32, 0.032, 0.016), vec3(0.12, 0.014, 0.008), irisMel) * fundusW * radGlow;
+      baseCol = mix(stroma, pupilCol, pupilMask);
       bakedAo = 1.0;
       rough = 0.022; sss = mix(0.30, 0.0, pupilMask); coat = 1.0; coatRough = 0.010; f0Scalar = 0.028;
       sssTint = stromaTarget * 1.25;
@@ -3554,6 +3586,7 @@
     uSkinFlags: gl.getUniformLocation(p, "uSkinFlags"),
     uIrisColor: gl.getUniformLocation(p, "uIrisColor"),
     uIrisParams: gl.getUniformLocation(p, "uIrisParams"),
+    uPupilState: gl.getUniformLocation(p, "uPupilState"),
     uFaceMarks: gl.getUniformLocation(p, "uFaceMarks"),
     uHairColor: gl.getUniformLocation(p, "uHairColor"),
     uHairParams: gl.getUniformLocation(p, "uHairParams"),
@@ -8873,6 +8906,65 @@
   ];
 
   state.genotypePresetId = "canonical_female_23";
+  state.pupilPreset = "studio";
+  state.pupilLumLog = Math.log10(120);
+  state.pupilHippus = true;
+  state.pupilLiveLmm = 3.3;
+  state.pupilLiveRmm = 3.3;
+  state._pupilLastMs = performance.now();
+
+  function evalWatsonYellottMm(lum, ageY) {
+    const F = Math.max(1e-5, lum) * 3000.0;
+    const x = Math.pow(F / 846.0, 0.41);
+    const dSd = 7.75 - 5.75 * (x / (x + 2.0));
+    const slope = Math.min(0.0, 0.021323 - 0.0095623 * dSd);
+    return Math.max(1.85, Math.min(8.20, dSd + (ageY - 28.58) * slope));
+  }
+
+  function evalViewerPupilState(ageY, stepLive = false) {
+    const pr = state.pupilPreset || "studio";
+    const limbusMm = 11.40;
+    let lum = Math.pow(10, state.pupilLumLog ?? 2.08);
+    let symp = 0.0;
+    if (pr === "studio") lum = 120;
+    else if (pr === "sunlight") lum = 6000;
+    else if (pr === "dim") lum = 4.5;
+    else if (pr === "scotopic") lum = 0.004;
+    else if (pr === "adrenaline") { lum = 65; symp = 0.92; }
+    else if (pr === "horner_l") lum = 4.0;
+    else if (pr === "cn3_r") lum = 140;
+
+    const dBase = evalWatsonYellottMm(lum, ageY);
+    const ageCap = Math.max(4.6, Math.min(8.25, 8.25 - 0.042 * Math.max(0, ageY - 22)));
+    let tgtL = dBase + symp * Math.max(0, ageCap - dBase) * 0.74;
+    let tgtR = tgtL;
+    if (pr === "near") { tgtL = tgtR = Math.max(1.8, dBase - 0.75 * (1 - 0.72 * Math.max(0, Math.min(1, (ageY - 42) / 26)))); }
+    else if (pr === "pinpoint") { tgtL = tgtR = Math.max(1.38, 1.58 - 0.004 * Math.max(0, ageY - 25)); }
+    else if (pr === "atropine") { tgtL = tgtR = Math.max(6.2, 8.35 - 0.026 * Math.max(0, ageY - 22)); }
+    else if (pr === "horner_l") { tgtL = Math.max(1.75, Math.min(2.45, dBase * 0.48)); tgtR = Math.max(4.1, Math.min(ageCap, dBase)); }
+    else if (pr === "cn3_r") { tgtL = Math.max(2.2, Math.min(3.6, dBase)); tgtR = Math.max(6.0, Math.min(8.2, 7.65 - 0.02 * Math.max(0, ageY - 22))); }
+
+    const nowMs = performance.now();
+    const tSec = nowMs * 0.001;
+    const hipp = (state.pupilHippus && pr !== "pinpoint" && pr !== "atropine")
+      ? (0.085 * Math.sin(6.28318 * 0.45 * tSec) + 0.042 * Math.sin(6.28318 * 0.27 * tSec + 1.3)) : 0.0;
+    if (stepLive) {
+      const dt = Math.max(0.001, Math.min(0.15, (nowMs - (state._pupilLastMs || nowMs)) * 0.001));
+      state._pupilLastMs = nowMs;
+      const adv = (cur, tgt) => cur + (tgt - cur) * (1.0 - Math.exp(-dt / (tgt < cur ? 0.14 : 0.65)));
+      state.pupilLiveLmm = adv(state.pupilLiveLmm ?? tgtL, tgtL + hipp);
+      state.pupilLiveRmm = adv(state.pupilLiveRmm ?? tgtR, tgtR + hipp);
+    }
+    const dL = stepLive ? state.pupilLiveLmm : (tgtL + hipp);
+    const dR = stepLive ? state.pupilLiveRmm : (tgtR + hipp);
+    const rL = Math.max(0.118, Math.min(0.755, dL / limbusMm));
+    const rR = Math.max(0.118, Math.min(0.755, dR / limbusMm));
+    const maxR = Math.max(rL, rR);
+    const compR = 0.72 / Math.max(0.18, 1.0 - maxR);
+    const furrow = Math.max(0.30, Math.min(1.0, 0.30 + 0.70 * Math.max(0, Math.min(1, (compR - 0.90) / 1.45))));
+    const fundus = Math.max(0, Math.min(1, (maxR - 0.46) / 0.26)) * 0.32;
+    return { dL, dR, rL, rR, lum, shader: [rL, rR, furrow, fundus] };
+  }
   state.genotypeSnps = { ...GENOTYPE_PRESETS[0].snps };
   state.genotypeTan = GENOTYPE_PRESETS[0].tan;
   state.genotypeFreckExpr = GENOTYPE_PRESETS[0].freckExpr;
@@ -8923,7 +9015,8 @@
                   : [0.10, 0.045, 0.020];
     const browScar = state.genotypePresetId === "maxim_walter" ? 0.85 : 0.0;
     const burnScar = state.genotypePresetId === "nico_becker" ? 0.75 : 0.0;
-    const pupilR = state.genotypePupilR ?? 0.28;
+    const pState = evalViewerPupilState(age, false);
+    const pupilR = 0.5 * (pState.rL + pState.rR);
     const grayMid = 54.5 - 4.5 * s.irf4;
     const grayFrac = Math.max(0, Math.min(1, (1 / (1 + Math.exp(-(age - grayMid) / 7.2))) * (age < 26 ? 0.12 : 1.0)));
     const grayPct = Math.round(grayFrac * 100);
@@ -8951,6 +9044,8 @@
       flags: [male ? 1.0 : 0.0, 0.0, flush, 1.0],
       irisColor: [irisLin[0], irisLin[1], irisLin[2], irisM],
       irisParams: [pupilR, 0.78 - 0.18 * ageFrac, Math.max(0.10, Math.min(0.78, 0.18 + 0.55 * (1.0 - Math.abs(irisM - 0.35) * 2.0))), 0.88],
+      pupilState: pState.shader,
+      pupilReadout: pState,
       faceMarks: [browScar, burnScar, Math.max(0.0, Math.min(1.0, (age - 24) / 56)), 0.0],
       hairColor: [hrLin, hgLin, hbLin, hEum],
       hairParams: [hPhe, grayFrac, hairRough, 3.6],
@@ -9045,6 +9140,31 @@
           <input id="gt-freck" type="range" min="0" max="1" step="0.02" value="${state.genotypeFreckExpr.toFixed(2)}" />
         </label>
       </div>
+      <div style="border:1px solid #23324a;background:#101724;border-radius:6px;padding:6px 8px;margin-bottom:8px;font-size:11px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <strong style="color:#8bb4ff;font-size:10.5px">PUPIL &amp; IRIS BIOMECHANICS (STAGE 4.11)</strong>
+          <span style="color:#d6e4ff;font-family:monospace;font-size:10px">L:${g.pupilReadout.dL.toFixed(1)}mm R:${g.pupilReadout.dR.toFixed(1)}mm</span>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center;margin-bottom:5px">
+          <select id="gt-pupil-preset" style="flex:1;background:#182234;color:#e6eefb;border:1px solid #2d3c56;border-radius:4px;padding:3px 5px;font-size:10.5px">
+            <option value="studio"${state.pupilPreset==="studio"?" selected":""}>Studio Photopic (120 cd/m2)</option>
+            <option value="sunlight"${state.pupilPreset==="sunlight"?" selected":""}>Bright Sunlight (6000 cd/m2)</option>
+            <option value="dim"${state.pupilPreset==="dim"?" selected":""}>Dim Evening (4.5 cd/m2)</option>
+            <option value="scotopic"${state.pupilPreset==="scotopic"?" selected":""}>Dark Scotopic (0.004 cd/m2)</option>
+            <option value="adrenaline"${state.pupilPreset==="adrenaline"?" selected":""}>Adrenaline Sympathetic Surge</option>
+            <option value="near"${state.pupilPreset==="near"?" selected":""}>Near Accommodation (0.28 m)</option>
+            <option value="pinpoint"${state.pupilPreset==="pinpoint"?" selected":""}>Opioid Pinpoint Miosis (1.6 mm)</option>
+            <option value="atropine"${state.pupilPreset==="atropine"?" selected":""}>Atropine Mydriasis (8.3 mm)</option>
+            <option value="horner_l"${state.pupilPreset==="horner_l"?" selected":""}>Horner Anisocoria (L Miotic)</option>
+            <option value="cn3_r"${state.pupilPreset==="cn3_r"?" selected":""}>CN III Palsy (R Blown Pupil)</option>
+            <option value="custom"${state.pupilPreset==="custom"?" selected":""}>Custom Luminance Slider</option>
+          </select>
+          <button id="gt-pupil-hippus" class="mini-btn${state.pupilHippus?" active":""}" style="padding:3px 6px;font-size:10px">Hippus</button>
+        </div>
+        <label style="display:flex;flex-direction:column;gap:2px;color:#b8c7e0;font-size:10.5px">Ambient Luminance (${g.pupilReadout.lum < 1 ? g.pupilReadout.lum.toFixed(3) : Math.round(g.pupilReadout.lum)} cd/m&sup2;)
+          <input id="gt-pupil-lum" type="range" min="-2.4" max="3.8" step="0.05" value="${(state.pupilLumLog ?? 2.08).toFixed(2)}" />
+        </label>
+      </div>
       <div style="font-size:10.5px;color:#8bb4ff;margin-bottom:4px;font-weight:600">Live Diploid SNP Loci (0 / 1 / 2 Effect Alleles):</div>
       <div style="overflow-y:auto;max-height:290px;padding-right:2px">${snpRows}</div>
     `;
@@ -9057,6 +9177,18 @@
     el.querySelectorAll("[data-gp]").forEach(b => b.addEventListener("click", () => applyGenotypePreset(b.dataset.gp)));
     el.querySelector("#gt-tan").addEventListener("input", e => { state.genotypeTan = parseFloat(e.target.value); renderGenotypeTab(); });
     el.querySelector("#gt-freck").addEventListener("input", e => { state.genotypeFreckExpr = parseFloat(e.target.value); renderGenotypeTab(); });
+    el.querySelector("#gt-pupil-preset").addEventListener("change", e => {
+      state.pupilPreset = e.target.value;
+      const lumMap = { studio: 2.08, sunlight: 3.78, dim: 0.65, scotopic: -2.40, adrenaline: 1.81, near: 2.15, pinpoint: 2.08, atropine: 2.08, horner_l: 0.60, cn3_r: 2.15 };
+      if (lumMap[state.pupilPreset] !== undefined) state.pupilLumLog = lumMap[state.pupilPreset];
+      renderGenotypeTab();
+    });
+    el.querySelector("#gt-pupil-hippus").addEventListener("click", () => { state.pupilHippus = !state.pupilHippus; renderGenotypeTab(); });
+    el.querySelector("#gt-pupil-lum").addEventListener("input", e => {
+      state.pupilLumLog = parseFloat(e.target.value);
+      state.pupilPreset = "custom";
+      renderGenotypeTab();
+    });
     el.querySelectorAll("[data-snp]").forEach(b => b.addEventListener("click", () => {
       state.genotypeSnps[b.dataset.snp] = parseInt(b.dataset.dos, 10);
       state.genotypePresetId = "custom";
@@ -12135,6 +12267,10 @@
           gl.uniform4f(actLoc.uSkinFlags,   skG.flags[0],   skG.flags[1],   skG.flags[2],   skG.flags[3]);
           if (actLoc.uIrisColor)  gl.uniform4f(actLoc.uIrisColor,  skG.irisColor[0],  skG.irisColor[1],  skG.irisColor[2],  skG.irisColor[3]);
           if (actLoc.uIrisParams) gl.uniform4f(actLoc.uIrisParams, skG.irisParams[0], skG.irisParams[1], skG.irisParams[2], skG.irisParams[3]);
+          if (actLoc.uPupilState) {
+            const pLive = evalViewerPupilState(skG.age, true);
+            gl.uniform4f(actLoc.uPupilState, pLive.shader[0], pLive.shader[1], pLive.shader[2], pLive.shader[3]);
+          }
           if (actLoc.uFaceMarks)  gl.uniform4f(actLoc.uFaceMarks,  skG.faceMarks[0],  skG.faceMarks[1],  skG.faceMarks[2],  skG.faceMarks[3]);
           if (actLoc.uHairColor)  gl.uniform4f(actLoc.uHairColor,  skG.hairColor[0],  skG.hairColor[1],  skG.hairColor[2],  skG.hairColor[3]);
           if (actLoc.uHairParams) gl.uniform4f(actLoc.uHairParams, skG.hairParams[0], skG.hairParams[1], skG.hairParams[2], skG.hairParams[3]);

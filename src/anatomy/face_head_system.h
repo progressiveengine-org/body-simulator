@@ -85,6 +85,8 @@ struct FaceEyeShaderUniforms {
   std::array<float, 4> iris_color{0.16f, 0.42f, 0.68f, 0.06f};
   // uIrisParams: (pupil_radius_01, limbus_darkness, collarette_amber, tear_wetness_01)
   std::array<float, 4> iris_params{0.28f, 0.78f, 0.25f, 0.85f};
+  // uPupilState: Stage 4.11 (pupil_r_left [0.118..0.755], pupil_r_right, furrow_relief_01, fundus_reflex_01)
+  std::array<float, 4> pupil_state{0.28f, 0.28f, 0.35f, 0.0f};
   // uFaceMarks:  (eyebrow_scar_01, cheek_burn_scar_01, wrinkle_age_01, facial_smile_01)
   std::array<float, 4> face_marks{0.0f, 0.0f, 0.05f, 0.0f};
 };
@@ -98,7 +100,10 @@ struct FaceHeadBuildOptions {
   FacialIdentityParams identity_override{};
   FacialExpressionFacs facs{};
   bool override_facs = false;       // When false, uses character's natural resting expression
-  float pupil_dilation_01 = 0.28f;  // [0.16..0.52] relative pupil aperture (photopic -> scotopic)
+  float pupil_dilation_01 = 0.28f;    // [0.118..0.755] Left (or bilateral) relative pupil radius (1.35..8.60 mm)
+  float pupil_dilation_r_01 = -1.0f;  // <0 mirrors Left; >=0 sets independent Right pupil (clinical anisocoria!)
+  float pupil_furrow_relief_01 = 0.45f;
+  float pupil_fundus_reflex_01 = 0.0f;
 };
 
 struct FaceHeadBuildResult {

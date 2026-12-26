@@ -93,7 +93,8 @@ int main() {
               rep_f.papillae_foliatae_ridges, rep_f.palatine_rugae_pairs, rep_f.muscles_built,
               rep_f.genioglossus_anchor_err_mm, rep_f.hyoglossus_anchor_err_mm);
 
-  expect(aud_f.valid && aud_m.valid && aud_o.valid, "All 3 adult SOTA oral/tongue audits must pass");
+  expect(aud_f.valid && aud_m.valid && aud_o.valid && rep_m.layers_built == 4u && rep_o.layers_built == 4u,
+         "All 3 adult SOTA oral/tongue audits must pass");
   expect(rep_f.layers_built == 4u && aud_f.has_papillae_relief && aud_f.has_frenulum &&
          aud_f.has_uvula && aud_f.has_intrinsic_muscles && aud_f.has_extrinsic_muscles,
          "Must emit all 4 SOTA oral layers (TongueBody, IntrinsicMuscles, ExtrinsicMuscles, PalateGingivaUvula)");

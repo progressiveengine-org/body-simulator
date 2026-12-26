@@ -176,7 +176,7 @@ void emit_muscle_fascicle_tube(
       }
     }
     const float t = static_cast<float>(i) / static_cast<float>(n - 1u);
-    const float belly = std::sin(t * kPi);
+    const float belly = std::max(0.0f, std::sin(t * kPi));
     const float sc = end_taper + (1.0f - end_taper) * std::pow(belly, 0.55f);
     const uint8_t vmat = (tendinous_ends && (t < 0.14f || t > 0.86f))
                              ? static_cast<uint8_t>(BoneMaterialKind::DenseTendon)
@@ -262,7 +262,7 @@ struct HydrostatTongueField {
       const float d_arch = clampf(art.dorsum_arch_01, -1.0f, 1.0f);
       const float lat_dev = clampf(art.lateral_deviation_01, -1.0f, 1.0f);
       const float w_mob = 1.0f - smoothstep01(0.55f, 0.92f, s);
-      const float w_tip = std::pow(clamp01(1.0f - s / 0.56f), 1.65f);
+      const float w_tip = std::pow(clamp01(1.0f - s / 0.62f), 1.40f);
       const float w_mid = std::exp(-std::pow((s - 0.44f) / 0.24f, 2.0f));
 
       if (std::fabs(prot) > 1e-4f) {
@@ -270,7 +270,7 @@ struct HydrostatTongueField {
         if (prot > 0.0f) y -= prot * 0.0072f * w_tip * sc;
       }
       if (std::fabs(tip_el) > 1e-4f) {
-        y += tip_el * 0.0185f * w_tip * sc;
+        y += tip_el * 0.0245f * w_tip * sc;
         z -= std::fabs(tip_el) * 0.0052f * w_tip * sc;
       }
       if (std::fabs(d_arch) > 1e-4f) {
