@@ -145,13 +145,14 @@ float cranialSutureGroove(vec3 rp, vec3 hCtr, float ageOss) {
 vec2 evalShadowAndThickness(vec3 wPos, vec3 nGeo, vec3 lDir) {
   if (uUseShadow == 0) return vec2(1.0, 0.5);
   float ndl = max(0.0, dot(nGeo, lDir));
-  float normalOff = (0.0042 + 0.0076 * (1.0 - ndl)) * uShadowHalf;
+  float shH = max(uShadowHalf, 0.22);
+  float normalOff = (0.0028 + 0.0056 * (1.0 - ndl)) * shH;
   vec4 ls = uLightVP * vec4(wPos + nGeo * normalOff, 1.0);
   vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
   if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) {
     return vec2(1.0, 0.5);
   }
-  float zBias = 0.0022 + 0.0046 * (1.0 - ndl);
+  float zBias = (0.0012 + 0.0028 * (1.0 - ndl)) * max(shH, 0.30);
   float angle = ign(gl_FragCoord.xy) * 6.2831853;
   mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
   float radius = uShadowTexel * 3.35;
@@ -205,8 +206,17 @@ vec3 evalStudioIblDiff(vec3 dir, vec3 keyDir, int preset) {
   }
   float upT = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 env = mix(mix(domeBot, domeMid, smoothstep(0.0, 0.52, upT)), domeTop, smoothstep(0.48, 1.0, upT));
+  float negStr = (preset == 1) ? 0.34 : ((preset == 5) ? 0.26 : ((preset == 0 || preset == 6) ? 0.24 : ((preset == 4) ? 0.12 : 0.0)));
+  vec2 kh = keyDir.xz;
+  float khL = length(kh), dhL = length(d.xz);
+  if (negStr > 0.01 && khL > 1e-4 && dhL > 1e-4) {
+    env *= 1.0 - negStr * smoothstep(-0.15, 0.78, dot(d.xz / dhL, -kh / khL)) * (1.0 - abs(d.y) * 0.55);
+  }
+  vec3 bounceDir = normalize(vec3(keyDir.x * 0.32, -0.76, keyDir.z * 0.56 + 0.28));
+  vec3 bounceCol = (preset == 2) ? vec3(0.14, 0.18, 0.22) : ((preset == 5) ? vec3(0.32, 0.20, 0.12) : vec3(0.24, 0.19, 0.15));
   return env + keyCol * (max(0.0, dot(d, keyDir)) * 0.48) + fillCol * (max(0.0, dot(d, fillDir)) * 0.48)
-             + rimCol * (max(0.0, dot(d, rimDir)) * 0.42) + topCol * (max(0.0, dot(d, topDir)) * 0.46);
+             + rimCol * (max(0.0, dot(d, rimDir)) * 0.42) + topCol * (max(0.0, dot(d, topDir)) * 0.46)
+             + bounceCol * (max(0.0, dot(d, bounceDir)) * 0.52);
 }
 
 vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
@@ -1711,27 +1721,29 @@ void main() {
   }
 
   vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
+  float fillVis = 0.30 + 0.70 * bakedAo;
+  float rimVis  = (0.22 + 0.78 * bakedAo * bakedAo) * (0.38 + 0.62 * pow(1.0 - ndv, 1.30));
   vec3 specKey, specFill, specRim;
   if (anisoActive > 0.5) {
     vec3 tAp = anisoT - n * dot(anisoT, n);
     vec3 tA = (dot(tAp, tAp) > 1e-5) ? normalize(tAp) : normalize(anisoT);
     vec3 bA = normalize(cross(n, tA));
     specKey  = evalAnisoGGX(n, v, lKey,  tA, bA, anisoRoughT, anisoRoughB, f0) * keyIrr * shadow;
-    specFill = evalAnisoGGX(n, v, lFill, tA, bA, anisoRoughT, anisoRoughB, f0) * fillIrr * 0.78;
-    specRim  = evalAnisoGGX(n, v, lRim,  tA, bA, anisoRoughT, anisoRoughB, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+    specFill = evalAnisoGGX(n, v, lFill, tA, bA, anisoRoughT, anisoRoughB, f0) * fillIrr * (0.78 * fillVis);
+    specRim  = evalAnisoGGX(n, v, lRim,  tA, bA, anisoRoughT, anisoRoughB, f0) * rimIrr  * rimVis;
   } else if (skinDualMix > 0.01) {
     specKey  = mix(evalGGX(n, v, lKey, rough, f0),  evalGGX(n, v, lKey, skinDualRough2, f0),  skinDualMix) * keyIrr  * shadow * skinSpecOcc;
-    specFill = mix(evalGGX(n, v, lFill, rough, f0), evalGGX(n, v, lFill, skinDualRough2, f0), skinDualMix) * fillIrr * 0.75   * skinSpecOcc;
-    specRim  = mix(evalGGX(n, v, lRim, rough, f0),  evalGGX(n, v, lRim, skinDualRough2, f0),  skinDualMix) * rimIrr  * (0.45 + 0.55 * bakedAo) * skinSpecOcc;
+    specFill = mix(evalGGX(n, v, lFill, rough, f0), evalGGX(n, v, lFill, skinDualRough2, f0), skinDualMix) * fillIrr * (0.75 * fillVis) * skinSpecOcc;
+    specRim  = mix(evalGGX(n, v, lRim, rough, f0),  evalGGX(n, v, lRim, skinDualRough2, f0),  skinDualMix) * rimIrr  * rimVis * skinSpecOcc;
   } else {
     specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
-    specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
-    specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+    specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * (0.75 * fillVis);
+    specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * rimVis;
   }
 
   vec3 coatSpec = (evalGGX(n, v, lKey, coatRough, vec3(0.04)) * keyIrr * shadow
-                 + evalGGX(n, v, lFill, coatRough, vec3(0.04)) * fillIrr * 0.65
-                 + evalGGX(n, v, lRim, coatRough, vec3(0.04)) * rimIrr * 0.60) * coat;
+                 + evalGGX(n, v, lFill, coatRough, vec3(0.04)) * fillIrr * (0.65 * fillVis)
+                 + evalGGX(n, v, lRim, coatRough, vec3(0.04)) * rimIrr * (0.65 * rimVis)) * coat;
 
   vec3 nRefl = (anisoActive > 0.5) ? normalize(n - anisoB * (dot(anisoB, v) * 0.24)) : n;
   vec3 reflDir = reflect(-v, nRefl);
@@ -1741,6 +1753,8 @@ void main() {
 
   vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
   float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
+  float specOccIbl = clamp(pow(ndv + bakedAo, exp2(-16.0 * rough - 1.0)) - 1.0 + bakedAo, 0.0, 1.0);
+  float coatOccIbl = clamp(pow(ndv + bakedAo, exp2(-16.0 * coatRough - 1.0)) - 1.0 + bakedAo, 0.0, 1.0);
   vec3 sheenRim = sheenTint * pow(1.0 - ndv, 3.1) * sheen * (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
   if (skinPeachFuzz > 0.005) {
     float fuzzRim = pow(1.0 - ndv, 3.6) * skinPeachFuzz * (0.40 + 0.60 * bakedAo);
@@ -1749,9 +1763,9 @@ void main() {
   }
 
   vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
-  vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
+  vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * (0.92 * fillVis) + rimIrr * ndlRim * (0.46 * rimVis) + sssContrib);
   vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
-  vec3 envSpec    = (iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42) * skinSpecOcc + sheenRim;
+  vec3 envSpec    = (iblSpec * fresIbl * specOccIbl + iblCoat * fresCoat * (0.42 * coatOccIbl)) * skinSpecOcc + sheenRim;
 
   vec3 hairSpecExtra = vec3(0.0);
   if (mId >= 186 && mId <= 187) {

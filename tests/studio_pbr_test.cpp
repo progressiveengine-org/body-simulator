@@ -90,6 +90,10 @@ int main() {
   BS_REQUIRE(std::strstr(sh.bone_fs, "uPupilState") != nullptr);
   BS_REQUIRE(std::strstr(sh.bone_fs, "lashCombI") != nullptr);
   BS_REQUIRE(std::strstr(sh.bone_fs, "fTwill") != nullptr);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "penTexels") != nullptr);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "negFill") != nullptr);
+  BS_REQUIRE(std::strstr(sh.ssao_fs, "fragGi") != nullptr);
+  BS_REQUIRE(std::strstr(sh.post_fs, "uUseSsgi") != nullptr);
   BS_REQUIRE(std::strstr(sh.trans_fs, "mulV") != nullptr);
   // Stage 4.28 Natural Environmental IBL key directions (GoldenHour lower elevation than SurgicalOR!)
   const auto k_day = studio_key_light_dir(StudioLightPreset::OvercastDaylight, 0.0f);

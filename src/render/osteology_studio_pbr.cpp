@@ -252,16 +252,42 @@ float boneHeight(vec3 lp) {
 vec2 evalShadowAndThickness(vec3 wPos, vec3 nGeo, vec3 lDir) {
   if (uUseShadow == 0) return vec2(1.0, 0.5);
   float ndl = max(0.0, dot(nGeo, lDir));
-  float normalOff = (0.0022 + 0.0044 * (1.0 - ndl)) * uShadowHalf;
+  float shH = max(uShadowHalf, 0.16);
+  float normalOff = (0.0018 + 0.0038 * (1.0 - ndl)) * shH;
   vec4 ls = uLightVP * vec4(wPos + nGeo * normalOff, 1.0);
   vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
   if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) {
     return vec2(1.0, 0.5);
   }
-  float zBias = 0.0012 + 0.0028 * (1.0 - ndl);
+  // Stage 4.32 (v133) True Physical PCSS (Percentage-Closer Soft Shadows):
+  // Scales bias cleanly with camera-fitted uShadowHalf (0.085 mm/texel portraits -> 0.57 mm/texel full-body!),
+  // runs an 8-tap Vogel blocker search with early-out, then filters with distance-proportional area-light penumbra!
+  float zBias = (0.00042 + 0.00110 * (1.0 - ndl)) * max(shH, 0.24);
   float angle = ign(gl_FragCoord.xy) * 6.2831853;
   mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
-  float radius = uShadowTexel * 2.85;
+  float lightSoft = (uLightPreset == 4 || uLightPreset == 3) ? 1.42
+                  : ((uLightPreset == 1 || uLightPreset == 5) ? 0.78
+                  : ((uLightPreset == 2) ? 1.25 : 1.00));
+  float searchTexels = clamp(8.5 * lightSoft / clamp(shH, 0.24, 1.16), 4.0, 22.0);
+  float searchRad = uShadowTexel * searchTexels;
+  float blockerSum = 0.0, blockerCnt = 0.0;
+  for (int i = 0; i < 8; ++i) {
+    float fi = float(i);
+    float r = sqrt((fi + 0.5) / 8.0);
+    float th = fi * 2.39996323;
+    vec2 off = rot * (vec2(cos(th), sin(th)) * (r * searchRad));
+    float dS = texture(uShadowMap, proj.xy + off).r;
+    if (dS < proj.z - zBias) {
+      blockerSum += dS;
+      blockerCnt += 1.0;
+    }
+  }
+  if (blockerCnt < 0.5) return vec2(1.0, 0.0);
+  float avgBlocker = blockerSum / blockerCnt;
+  float receiverDist = max(0.0, proj.z - avgBlocker) * 6.3;
+  float penWorld = receiverDist * (0.145 * lightSoft);
+  float penTexels = clamp(penWorld / max(2.0 * shH * uShadowTexel, 1e-6), 1.15, 16.5);
+  float radius = uShadowTexel * penTexels;
   float lit = 0.0, thicknessSum = 0.0;
   for (int i = 0; i < 16; ++i) {
     float fi = float(i);
@@ -277,65 +303,86 @@ vec2 evalShadowAndThickness(vec3 wPos, vec3 nGeo, vec3 lDir) {
 
 vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
   vec3 d = normalize(dir);
-  vec3 fillDir = normalize(vec3(-keyDir.z * 0.88 - keyDir.x * 0.35, 0.24, keyDir.x * 0.88 - keyDir.z * 0.35));
-  vec3 rimDir  = normalize(vec3(-keyDir.x * 0.78, 0.56, -keyDir.z * 0.78));
-  vec3 topDir  = normalize(vec3(0.05, 0.98, 0.14));
+  vec3 fillDir   = normalize(vec3(-keyDir.z * 0.88 - keyDir.x * 0.35, 0.24, keyDir.x * 0.88 - keyDir.z * 0.35));
+  vec3 rimDir    = normalize(vec3(-keyDir.x * 0.78, 0.56, -keyDir.z * 0.78));
+  vec3 topDir    = normalize(vec3(0.05, 0.98, 0.14));
+  vec3 bounceDir = normalize(vec3(keyDir.x * 0.32, -0.76, keyDir.z * 0.56 + 0.28));
 
-  vec3 domeBot, domeMid, domeTop, keyCol, fillCol, rimCol, topCol;
+  vec3 domeBot, domeMid, domeTop, keyCol, fillCol, rimCol, topCol, bounceCol;
+  float negStr = 0.26;
   if (preset == 1) {
-    domeBot = vec3(0.045, 0.036, 0.028); domeMid = vec3(0.095, 0.080, 0.066); domeTop = vec3(0.18, 0.15, 0.12);
+    domeBot = vec3(0.052, 0.040, 0.030); domeMid = vec3(0.095, 0.080, 0.066); domeTop = vec3(0.18, 0.15, 0.12);
     keyCol  = vec3(1.55, 1.24, 0.88);    fillCol = vec3(0.32, 0.36, 0.44);
     rimCol  = vec3(0.92, 0.78, 0.58);    topCol  = vec3(0.42, 0.36, 0.28);
+    bounceCol = vec3(0.24, 0.16, 0.11);  negStr = 0.36;
   } else if (preset == 2) {
     domeBot = vec3(0.055, 0.072, 0.092); domeMid = vec3(0.13, 0.16, 0.20); domeTop = vec3(0.28, 0.33, 0.38);
     keyCol  = vec3(1.38, 1.46, 1.56);    fillCol = vec3(0.46, 0.56, 0.68);
     rimCol  = vec3(0.76, 0.92, 1.10);    topCol  = vec3(0.95, 1.02, 1.08);
+    bounceCol = vec3(0.14, 0.18, 0.22);  negStr = 0.0;
   } else if (preset == 3) {
     domeBot = vec3(0.28, 0.28, 0.29); domeMid = vec3(0.46, 0.48, 0.51); domeTop = vec3(0.68, 0.71, 0.75);
     keyCol  = vec3(1.32, 1.26, 1.18); fillCol = vec3(0.58, 0.64, 0.74);
     rimCol  = vec3(0.86, 0.90, 0.96); topCol  = vec3(0.75, 0.77, 0.80);
+    bounceCol = vec3(0.32, 0.30, 0.28); negStr = 0.0;
   } else if (preset == 4) {
     // OvercastDaylight: soft north-window photographic daylight + warm wood/earth ground bounce
-    domeBot = vec3(0.115, 0.100, 0.088); domeMid = vec3(0.24, 0.26, 0.29); domeTop = vec3(0.48, 0.54, 0.64);
+    domeBot = vec3(0.125, 0.106, 0.092); domeMid = vec3(0.24, 0.26, 0.29); domeTop = vec3(0.48, 0.54, 0.64);
     keyCol  = vec3(1.42, 1.42, 1.46);    fillCol = vec3(0.68, 0.76, 0.90);
     rimCol  = vec3(0.84, 0.90, 0.98);    topCol  = vec3(0.78, 0.84, 0.92);
+    bounceCol = vec3(0.30, 0.24, 0.19);  negStr = 0.12;
   } else if (preset == 5) {
     // GoldenHour: low warm amber sunset key + cool twilight sky dome + warm atmospheric rim
-    domeBot = vec3(0.082, 0.064, 0.052); domeMid = vec3(0.21, 0.17, 0.15); domeTop = vec3(0.22, 0.30, 0.48);
+    domeBot = vec3(0.092, 0.070, 0.054); domeMid = vec3(0.21, 0.17, 0.15); domeTop = vec3(0.22, 0.30, 0.48);
     keyCol  = vec3(1.88, 1.26, 0.74);    fillCol = vec3(0.44, 0.58, 0.86);
     rimCol  = vec3(1.52, 1.02, 0.56);    topCol  = vec3(0.46, 0.56, 0.78);
+    bounceCol = vec3(0.34, 0.22, 0.13);  negStr = 0.28;
   } else if (preset == 6) {
     // IndustrialLoft: concrete/timber Baunatal workshop high clerestory skylight + warm tungsten practical fill
-    domeBot = vec3(0.085, 0.076, 0.068); domeMid = vec3(0.16, 0.165, 0.172); domeTop = vec3(0.32, 0.36, 0.42);
+    domeBot = vec3(0.092, 0.080, 0.070); domeMid = vec3(0.16, 0.165, 0.172); domeTop = vec3(0.32, 0.36, 0.42);
     keyCol  = vec3(1.46, 1.38, 1.28);    fillCol = vec3(0.62, 0.50, 0.38);
     rimCol  = vec3(0.78, 0.88, 1.04);    topCol  = vec3(0.66, 0.70, 0.76);
+    bounceCol = vec3(0.26, 0.20, 0.15);  negStr = 0.24;
   } else {
-    domeBot = vec3(0.052, 0.050, 0.054); domeMid = vec3(0.115, 0.122, 0.138); domeTop = vec3(0.21, 0.225, 0.255);
+    domeBot = vec3(0.062, 0.055, 0.052); domeMid = vec3(0.115, 0.122, 0.138); domeTop = vec3(0.21, 0.225, 0.255);
     keyCol  = vec3(1.42, 1.28, 1.10);    fillCol = vec3(0.38, 0.46, 0.58);
     rimCol  = vec3(0.74, 0.86, 1.04);    topCol  = vec3(0.52, 0.54, 0.58);
+    bounceCol = vec3(0.22, 0.17, 0.14);  negStr = 0.26;
   }
 
   float upT = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 env = mix(domeBot, domeMid, smoothstep(0.0, 0.52, upT));
   env = mix(env, domeTop, smoothstep(0.48, 1.0, upT));
+  // Photographic studio negative-fill V-flat on shadow azimuth opposite key light -> sculptural cheekbone & jaw modeling!
+  vec2 kh = keyDir.xz;
+  float khL = length(kh);
+  if (negStr > 0.01 && khL > 1e-4) {
+    vec2 dh = d.xz;
+    float dhL = length(dh);
+    float oppKey = (dhL > 1e-4) ? dot(dh / dhL, -kh / khL) : 0.0;
+    float negFill = 1.0 - negStr * smoothstep(-0.15, 0.78, oppKey) * (1.0 - abs(d.y) * 0.55);
+    env *= negFill;
+  }
 
   float sharp = mix(28.0, 1.8, sqrt(clamp(rough, 0.02, 1.0)));
   float kLobe = pow(max(0.0, dot(d, keyDir)), sharp) * mix(1.55, 0.45, rough);
   float fLobe = pow(max(0.0, dot(d, fillDir)), sharp * 0.45) * mix(0.95, 0.48, rough);
   float rLobe = pow(max(0.0, dot(d, rimDir)), sharp * 0.65) * mix(1.25, 0.42, rough);
   float tLobe = pow(max(0.0, dot(d, topDir)), sharp * 0.35) * mix(0.85, 0.45, rough);
+  float bLobe = pow(max(0.0, dot(d, bounceDir)), mix(4.0, 1.4, rough)) * mix(0.55, 0.85, rough);
   float keyRect = smoothstep(0.86 - rough * 0.35, 0.96 - rough * 0.18, dot(d, keyDir)) * (1.0 - rough * 0.85) * 1.65;
   float topRect = smoothstep(0.84 - rough * 0.35, 0.95 - rough * 0.18, dot(d, topDir)) * (1.0 - rough * 0.85) * 0.85;
-  // Stage 4.28 Environment-Aware Corneal Catchlight (Octabox / Multi-Pane Window / Golden Sun / Clerestory Skylight):
-  // Projects crisp photographic reflections strictly on ultra-glossy optical surfaces (corneas rough < 0.18)!
+  // Stage 4.28 + 4.32 Environment-Aware Catchlight (Octabox / Multi-Pane Window / Golden Sun / Clerestory Skylight):
+  // Projects crisp reflections on optical corneas AND softer wet reflections on moist lips, tear meniscus & nasal sebum!
   vec3 catchAdd = vec3(0.0);
-  if (rough < 0.18) {
-    float glossyW = 1.0 - smoothstep(0.03, 0.18, rough);
+  if (rough < 0.34) {
+    float glossyW = 1.0 - smoothstep(0.03, 0.34, rough);
+    float wetSoft = 1.0 + rough * 1.35;
     vec3 octaDir = normalize(keyDir * 0.56 + vec3(0.22, 0.42, 0.68));
     vec3 oU = normalize(cross(vec3(0.0, 1.0, 0.0), octaDir));
     vec3 oV = cross(octaDir, oU);
     float oDot = dot(d, octaDir);
-    if (oDot > 0.72) {
+    if (oDot > 0.68) {
       float pu = dot(d, oU) / max(oDot, 0.1);
       float pv = dot(d, oV) / max(oDot, 0.1);
       float apu = abs(pu), apv = abs(pv);
@@ -343,19 +390,19 @@ vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
         // Photographic tall multi-pane window / workshop clerestory with subtle dark cross-mullion bar!
         float wW = (preset == 4) ? 0.28 : 0.19;
         float wH = (preset == 4) ? 0.30 : 0.34;
-        float winRect = (1.0 - smoothstep(wW * 0.82, wW * 1.08, apu)) * (1.0 - smoothstep(wH * 0.84, wH * 1.08, apv));
-        float mullionV = smoothstep(0.012, 0.028, abs(pu));
-        float mullionH = smoothstep(0.014, 0.032, abs(pv - 0.03));
+        float winRect = (1.0 - smoothstep(wW * 0.80, wW * 1.08 * wetSoft, apu)) * (1.0 - smoothstep(wH * 0.82, wH * 1.08 * wetSoft, apv));
+        float mullionV = smoothstep(0.012, 0.028 * wetSoft, abs(pu));
+        float mullionH = smoothstep(0.014, 0.032 * wetSoft, abs(pv - 0.03));
         float pane = winRect * (0.28 + 0.72 * mullionV * mullionH) * glossyW;
         catchAdd += keyCol * (pane * 3.15);
       } else if (preset == 5) {
         // Warm low golden-hour sun disc + elongated horizon atmospheric bloom
-        float sunDisc = exp(-((pu * pu) / 0.012 + (pv * pv) / 0.010)) * glossyW;
-        float skyArc  = (1.0 - smoothstep(0.24, 0.38, length(vec2(pu * 0.7, pv * 1.3)))) * glossyW;
+        float sunDisc = exp(-((pu * pu) / (0.012 * wetSoft) + (pv * pv) / (0.010 * wetSoft))) * glossyW;
+        float skyArc  = (1.0 - smoothstep(0.24, 0.38 * wetSoft, length(vec2(pu * 0.7, pv * 1.3)))) * glossyW;
         catchAdd += keyCol * (sunDisc * 3.60) + fillCol * (skyArc * 0.95);
       } else {
         float boxDist = max(max(apu / 0.24, apv / 0.20), (apu + apv) / 0.34);
-        float softbox = (1.0 - smoothstep(0.78, 1.06, boxDist)) * glossyW;
+        float softbox = (1.0 - smoothstep(0.76, 1.06 * wetSoft, boxDist)) * glossyW;
         catchAdd += keyCol * (softbox * 3.10);
       }
     }
@@ -363,11 +410,11 @@ vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
     float cDot = dot(d, clamDir);
     if (cDot > 0.78) {
       float clam = smoothstep(0.86, 0.96, cDot) * glossyW;
-      vec3 bounceCol = (preset == 5) ? vec3(1.05, 0.84, 0.64) : ((preset == 4) ? vec3(0.92, 0.95, 1.02) : vec3(0.85, 0.88, 0.96));
-      catchAdd += bounceCol * (clam * 0.78);
+      vec3 bounceTint = (preset == 5) ? vec3(1.05, 0.84, 0.64) : ((preset == 4) ? vec3(0.92, 0.95, 1.02) : vec3(0.85, 0.88, 0.96));
+      catchAdd += bounceTint * (clam * 0.78);
     }
   }
-  return env + keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect) + catchAdd;
+  return env + keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect) + bounceCol * bLobe + catchAdd;
 }
 
 vec3 evalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
@@ -385,7 +432,10 @@ vec3 evalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
   float gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
   float Vis = 0.5 / max(gv + gl, 1e-5);
   vec3 F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
-  return D * Vis * F * ndl;
+  // Turquin (2019) / Kulla-Conty Multi-Scatter GGX Energy Compensation (restores authentic grazing luster on metals/fabrics!)
+  float ess = clamp(1.0 - rough * rough * (0.28 + 0.36 * (1.0 - ndv)), 0.34, 1.0);
+  vec3 msComp = 1.0 + f0 * ((1.0 / ess) - 1.0);
+  return D * Vis * F * msComp * ndl;
 }
 
 // Physically based Disney/Heitz Anisotropic GGX BRDF for striated myofibril bundles & collagen tendons:
@@ -408,7 +458,10 @@ vec3 evalAnisoGGX(vec3 n, vec3 v, vec3 l, vec3 t, vec3 b, float roughT, float ro
   float lamL = ndv * length(vec3(at * tdl, ab * bdl, ndl));
   float Vis = 0.5 / max(lamV + lamL, 1e-5);
   vec3 F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
-  return D * Vis * F * ndl;
+  float roughAvg = 0.5 * (roughT + roughB);
+  float ess = clamp(1.0 - roughAvg * roughAvg * (0.28 + 0.36 * (1.0 - ndv)), 0.34, 1.0);
+  vec3 msComp = 1.0 + f0 * ((1.0 / ess) - 1.0);
+  return D * Vis * F * msComp * ndl;
 }
 
 // Variance-Preserving 3D Local-Frame Anisotropic Gabor Fascicle Field (Lagae 2009 + Heitz & Neyret 2018):
@@ -2574,6 +2627,10 @@ void main() {
   }
 
   vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
+  // Stage 4.32 (v133) Physical Cavity-Gated Fill, Grazing-Gated Rim & Lagarde (2014) Specular Micro-Occlusion:
+  // Eliminates flat fill/rim wash and milky IBL reflection bleed inside nostrils, eyelids, lips, ears & hair roots!
+  float fillVis = 0.30 + 0.70 * bakedAo;
+  float rimVis  = (0.22 + 0.78 * bakedAo * bakedAo) * (0.38 + 0.62 * pow(1.0 - ndv, 1.30));
   vec3 specKey, specFill, specRim;
   if (anisoActive > 0.5) {
     // Re-orthogonalize fiber tangent after normal-map perturbation for exact energy-conserving Anisotropic GGX!
@@ -2581,8 +2638,8 @@ void main() {
     vec3 tA = (dot(tAp, tAp) > 1e-5) ? normalize(tAp) : normalize(anisoT);
     vec3 bA = normalize(cross(n, tA));
     specKey  = evalAnisoGGX(n, v, lKey,  tA, bA, anisoRoughT, anisoRoughB, f0) * keyIrr * shadow;
-    specFill = evalAnisoGGX(n, v, lFill, tA, bA, anisoRoughT, anisoRoughB, f0) * fillIrr * 0.78;
-    specRim  = evalAnisoGGX(n, v, lRim,  tA, bA, anisoRoughT, anisoRoughB, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+    specFill = evalAnisoGGX(n, v, lFill, tA, bA, anisoRoughT, anisoRoughB, f0) * fillIrr * (0.78 * fillVis);
+    specRim  = evalAnisoGGX(n, v, lRim,  tA, bA, anisoRoughT, anisoRoughB, f0) * rimIrr  * rimVis;
   } else if (skinDualMix > 0.01) {
     // Jimenez (2015) Energy-Conserving Dual-Lobe Skin Specular (sharp oily sebum + broad velvety keratin)
     // modulated by physical micro-cavity specular occlusion (`skinSpecOcc`) so pores & sulci NEVER shine!
@@ -2593,16 +2650,16 @@ void main() {
     vec3 rL1 = evalGGX(n, v, lRim, rough, f0);
     vec3 rL2 = evalGGX(n, v, lRim, skinDualRough2, f0);
     specKey  = mix(kL1, kL2, skinDualMix) * keyIrr * shadow * skinSpecOcc;
-    specFill = mix(fL1, fL2, skinDualMix) * fillIrr * 0.75 * skinSpecOcc;
-    specRim  = mix(rL1, rL2, skinDualMix) * rimIrr * (0.45 + 0.55 * bakedAo) * skinSpecOcc;
+    specFill = mix(fL1, fL2, skinDualMix) * fillIrr * (0.75 * fillVis) * skinSpecOcc;
+    specRim  = mix(rL1, rL2, skinDualMix) * rimIrr * rimVis * skinSpecOcc;
   } else {
     specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
-    specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
-    specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+    specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * (0.75 * fillVis);
+    specRim  = evalGGX(n, v, lRim,  rough, f0) * rimIrr  * rimVis;
   }
   vec3 coatSpec = (evalGGX(n, v, lKey, coatRough, vec3(0.04)) * keyIrr * shadow
-                 + evalGGX(n, v, lFill, coatRough, vec3(0.04)) * fillIrr * 0.65
-                 + evalGGX(n, v, lRim, coatRough, vec3(0.04)) * rimIrr * 0.60) * coat;
+                 + evalGGX(n, v, lFill, coatRough, vec3(0.04)) * fillIrr * (0.65 * fillVis)
+                 + evalGGX(n, v, lRim, coatRough, vec3(0.04)) * rimIrr * (0.65 * rimVis)) * coat;
 
   vec3 nRefl = (anisoActive > 0.5) ? normalize(n - anisoB * (dot(anisoB, v) * 0.24)) : n;
   vec3 reflDir = reflect(-v, nRefl);
@@ -2611,6 +2668,8 @@ void main() {
   vec3 iblCoat = evalStudioIBL(reflect(-v, n), coatRough, lKey, uLightPreset);
   vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
   float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
+  float specOccIbl = clamp(pow(ndv + bakedAo, exp2(-16.0 * rough - 1.0)) - 1.0 + bakedAo, 0.0, 1.0);
+  float coatOccIbl = clamp(pow(ndv + bakedAo, exp2(-16.0 * coatRough - 1.0)) - 1.0 + bakedAo, 0.0, 1.0);
 
   vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
   // Translucent pearlescent epimysial velvet sheen on grazing angles (replaces harsh plastic clearcoat!)
@@ -2619,9 +2678,9 @@ void main() {
   vec3 sheenTint = (epimysSheen > 0.01) ? epimysCol : mix(vec3(0.94, 0.82, 0.78), sssTint, 0.35);
   vec3 sheenCol = sheenTint * pow(1.0 - ndv, 3.1) * sheenAmt *
                   (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
-  vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
+  vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * (0.92 * fillVis) + rimIrr * ndlRim * (0.46 * rimVis) + sssContrib);
   vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
-  vec3 envSpec    = (iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42) * skinSpecOcc;
+  vec3 envSpec    = (iblSpec * fresIbl * specOccIbl + iblCoat * fresCoat * (0.42 * coatOccIbl)) * skinSpecOcc;
   // Vellus Peach-Fuzz micro-hair retro-reflective grazing halo along cheeks, jawline & nasal ridge!
   if (skinPeachFuzz > 0.005) {
     float fuzzRim = pow(1.0 - ndv, 3.6) * skinPeachFuzz * (0.40 + 0.60 * bakedAo);
@@ -2779,6 +2838,7 @@ uniform mat4 uLightVP;
 uniform sampler2D uShadowMap;
 uniform int uUseShadow;
 uniform float uShadowTexel;
+uniform float uShadowHalf;
 uniform vec3 uCamPos;
 uniform vec3 uKeyDir;
 uniform int uLightPreset;
@@ -2791,16 +2851,29 @@ layout(location=2) out vec4 fragSpec;
 float ign(vec2 xy) { return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715)))); }
 float evalFloorShadow(vec3 wPos) {
   if (uUseShadow == 0) return 1.0;
-  vec4 ls = uLightVP * vec4(wPos + vec3(0.0, 0.0025, 0.0), 1.0);
+  float shH = (uShadowHalf > 0.05) ? uShadowHalf : 1.16;
+  vec4 ls = uLightVP * vec4(wPos + vec3(0.0, 0.0022 * shH, 0.0), 1.0);
   vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
   if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) return 1.0;
   float angle = ign(gl_FragCoord.xy) * 6.2831853;
   mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
-  float rad = uShadowTexel * 4.5, lit = 0.0;
+  float lightSoft = (uLightPreset == 4 || uLightPreset == 3) ? 1.42 : ((uLightPreset == 1 || uLightPreset == 5) ? 0.78 : 1.00);
+  float searchRad = uShadowTexel * clamp(10.0 * lightSoft / clamp(shH, 0.24, 1.16), 4.0, 24.0);
+  float bSum = 0.0, bCnt = 0.0;
+  for (int i = 0; i < 8; ++i) {
+    float fi = float(i);
+    vec2 off = rot * (vec2(cos(fi * 2.39996323), sin(fi * 2.39996323)) * (sqrt((fi + 0.5) / 8.0) * searchRad));
+    float dS = texture(uShadowMap, proj.xy + off).r;
+    if (dS < proj.z - 0.00055) { bSum += dS; bCnt += 1.0; }
+  }
+  if (bCnt < 0.5) return 1.0;
+  float receiverDist = max(0.0, proj.z - (bSum / bCnt)) * 6.3;
+  float penTex = clamp((receiverDist * 0.16 * lightSoft) / max(2.0 * shH * uShadowTexel, 1e-6), 1.25, 18.0);
+  float rad = uShadowTexel * penTex, lit = 0.0;
   for (int i = 0; i < 16; ++i) {
     float fi = float(i);
     vec2 off = rot * (vec2(cos(fi * 2.39996323), sin(fi * 2.39996323)) * (sqrt((fi + 0.5) / 16.0) * rad));
-    lit += (proj.z - 0.0008 <= texture(uShadowMap, proj.xy + off).r) ? 1.0 : 0.0;
+    lit += (proj.z - 0.00055 <= texture(uShadowMap, proj.xy + off).r) ? 1.0 : 0.0;
   }
   return lit / 16.0;
 }
@@ -2850,13 +2923,17 @@ precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uDepthTex;
 uniform sampler2D uNormTex;
+uniform sampler2D uColorTex;
 uniform mat4 uProj;
 uniform mat4 uInvProj;
 uniform float uRadiusMicro;
 uniform float uRadiusMacro;
 uniform float uStrength;
 uniform vec3 uKeyDirView;
-out vec4 fragColor;
+uniform int uUseSsgi;
+uniform float uHdrDecode;
+layout(location=0) out vec4 fragColor;
+layout(location=1) out vec4 fragGi;
 float ign(vec2 xy) { return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715)))); }
 vec3 viewPosFromDepth(vec2 uv, float d) {
   vec4 vp = uInvProj * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
@@ -2864,15 +2941,17 @@ vec3 viewPosFromDepth(vec2 uv, float d) {
 }
 void main() {
   float d0 = texture(uDepthTex, vUv).r;
-  if (d0 >= 0.99992) { fragColor = vec4(1.0); return; }
+  if (d0 >= 0.99992) { fragColor = vec4(1.0); fragGi = vec4(0.0); return; }
   vec4 nData = texture(uNormTex, vUv);
-  if (nData.a < 0.05) { fragColor = vec4(1.0); return; }
+  if (nData.a < 0.05) { fragColor = vec4(1.0); fragGi = vec4(0.0); return; }
   vec3 p0 = viewPosFromDepth(vUv, d0);
   vec3 n0 = normalize(nData.xyz * 2.0 - 1.0);
   vec3 up = abs(n0.z) < 0.92 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
   vec3 t1 = normalize(cross(up, n0)), t2 = cross(n0, t1);
   float jitter = ign(gl_FragCoord.xy);
   float rotA = jitter * 6.2831853, occ = 0.0;
+  vec3 giSum = vec3(0.0);
+  float dec = max(uHdrDecode, 1e-4);
   for (int i = 0; i < 16; ++i) {
     float fi = float(i);
     bool isMacro = (i >= 8);
@@ -2892,7 +2971,18 @@ void main() {
     float rangeW = 1.0 - smoothstep(rad * 0.55, rad * 1.45, dist);
     float grazing = 1.0 - clamp(n0.z, 0.0, 1.0);
     float bias = (isMacro ? 0.09 : 0.06) + 0.16 * grazing;
-    occ += smoothstep(bias, 0.44, dot(n0, diff / max(dist, 1e-4))) * rangeW * (isMacro ? 0.85 : 1.15);
+    vec3 diffN = diff / max(dist, 1e-4);
+    float cosN = dot(n0, diffN);
+    occ += smoothstep(bias, 0.44, cosN) * rangeW * (isMacro ? 0.85 : 1.15);
+    // Stage 4.32 (v133) Half-Res Hemisphere-Integrated Multi-Bounce SSGI (real-scene warm skin & garment color bleed!)
+    if (uUseSsgi == 1 && rangeW > 0.01 && cosN > 0.04) {
+      vec3 nsRaw = texture(uNormTex, suv).xyz * 2.0 - 1.0;
+      float nsL = length(nsRaw);
+      vec3 ns = (nsL > 1e-4) ? (nsRaw / nsL) : -diffN;
+      float faceBack = smoothstep(-0.12, 0.48, dot(ns, -diffN));
+      vec3 sRad = min(texture(uColorTex, suv).rgb * dec, vec3(2.4));
+      giSum += sRad * (cosN * rangeW * (0.30 + 0.70 * faceBack) * (isMacro ? 1.18 : 0.82));
+    }
   }
   float grazeFade = smoothstep(0.12, 0.34, clamp(n0.z, 0.0, 1.0));
   float linDepth = clamp(-p0.z * 0.125, 0.0, 1.0);
@@ -2908,9 +2998,9 @@ void main() {
       float rayScale = clamp(-p0.z * 0.28, 0.38, 1.35);
       float maxLen = 0.036 * rayScale;
       float csOcc = 0.0;
-      vec3 rOrig = p0 + n0 * (0.0014 * rayScale);
-      for (int s = 0; s < 10; ++s) {
-        float frac = (float(s) + 0.35 + 0.60 * jitter) / 10.0;
+      vec3 rOrig = p0 + n0 * (0.0010 * rayScale);
+      for (int s = 0; s < 12; ++s) {
+        float frac = (float(s) + 0.35 + 0.60 * jitter) / 12.0;
         float tLen = maxLen * (frac * frac * 0.55 + frac * 0.45);
         vec3 rp = rOrig + kDir * tLen;
         vec4 rc = uProj * vec4(rp, 1.0);
@@ -2921,7 +3011,7 @@ void main() {
         vec3 sp = viewPosFromDepth(ruv, sd);
         // Right-handed OpenGL view space (-Z forward): closer occluder has larger sp.z -> dz > 0!
         float dz = sp.z - rp.z;
-        float tMin = max(0.0011 * rayScale, tLen * 0.075);
+        float tMin = max(0.00075 * rayScale, tLen * 0.065);
         float tMax = max(0.015 * rayScale, tLen * 0.62);
         if (dz > tMin && dz < tMax) {
           float depthFade = 1.0 - smoothstep(tMax * 0.52, tMax, dz);
@@ -2934,6 +3024,7 @@ void main() {
   }
 
   fragColor = vec4(clamp(1.0 - (occ / 16.0) * 1.90 * uStrength * nData.a * grazeFade, 0.16, 1.0), linDepth, contactVis, 1.0);
+  fragGi = vec4(clamp((giSum / 16.0) * nData.a * grazeFade, vec3(0.0), vec3(4.0)) / dec, 1.0);
 }
 )GLSL";
 
@@ -2942,12 +3033,17 @@ precision highp float;
 precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uAoTex;
+uniform sampler2D uGiTex;
+uniform int uUseSsgi;
 uniform vec2 uDir;
-out vec4 fragColor;
+layout(location=0) out vec4 fragColor;
+layout(location=1) out vec4 fragGi;
 void main() {
   vec3 c = texture(uAoTex, vUv).rgb;
   float sum = c.r * 0.227027, wSum = 0.227027;
   float sumC = c.b * 0.42, wSumC = 0.42;
+  vec3 gC = (uUseSsgi == 1) ? texture(uGiTex, vUv).rgb : vec3(0.0);
+  vec3 giSum = gC * 0.227027;
   const float W[4] = float[4](0.1945946, 0.1216216, 0.054054, 0.016216);
   const float WC[2] = float[2](0.21, 0.08);
   for (int i = 1; i <= 4; ++i) {
@@ -2956,6 +3052,9 @@ void main() {
     float e1 = exp(-abs(s1.g - c.g) * 140.0) * W[i - 1];
     float e2 = exp(-abs(s2.g - c.g) * 140.0) * W[i - 1];
     sum += s1.r * e1 + s2.r * e2; wSum += e1 + e2;
+    if (uUseSsgi == 1) {
+      giSum += texture(uGiTex, vUv + off).rgb * e1 + texture(uGiTex, vUv - off).rgb * e2;
+    }
     if (i <= 2) {
       float ec1 = exp(-abs(s1.g - c.g) * 260.0) * WC[i - 1];
       float ec2 = exp(-abs(s2.g - c.g) * 260.0) * WC[i - 1];
@@ -2963,6 +3062,7 @@ void main() {
     }
   }
   fragColor = vec4(sum / max(wSum, 1e-4), c.g, sumC / max(wSumC, 1e-4), 1.0);
+  fragGi = vec4(giSum / max(wSum, 1e-4), 1.0);
 }
 )GLSL";
 
@@ -3006,9 +3106,12 @@ uniform sampler2D uColorTex;
 uniform sampler2D uAoTex;
 uniform sampler2D uBloomTex;
 uniform sampler2D uDepthTex;
+uniform sampler2D uGiTex;
 uniform vec2 uInvRes;
 uniform float uHdrDecode;
 uniform int uUseSsao;
+uniform int uUseSsgi;
+uniform float uSsgiStrength;
 uniform float uBloomStrength;
 uniform int uLightPreset;
 uniform mat4 uInvProj;
@@ -3063,6 +3166,13 @@ vec3 sampleHdrLit(vec2 uv) {
     // Multi-bounce ambient occlusion + Stage 4.20 warm subsurface-tinted directional contact shadow!
     vec3 csTint = mix(clamp(vec3(0.38, 0.24, 0.19) + approxAlb * 0.34, vec3(0.28), vec3(0.78)), vec3(1.0), cs);
     hdr *= multiBounceAO(ao, approxAlb) * csTint;
+    // Stage 4.32 (v133) Multi-Bounce Screen-Space Global Illumination (warm skin/collar/chin bounce into shadow cavities!)
+    if (uUseSsgi == 1 && uSsgiStrength > 0.001) {
+      vec3 giIrr = texture(uGiTex, uv).rgb * uHdrDecode;
+      vec3 bounceAlb = clamp(hdr / max(0.18, max(hdr.r, max(hdr.g, hdr.b))) * 0.72, vec3(0.16), vec3(0.86));
+      float giCav = smoothstep(0.14, 0.42, ao);
+      hdr += bounceAlb * giIrr * (uSsgiStrength * giCav);
+    }
   }
   if (uBloomStrength > 0.001) hdr += texture(uBloomTex, uv).rgb * uHdrDecode * uBloomStrength;
   return hdr;

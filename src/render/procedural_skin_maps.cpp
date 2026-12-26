@@ -752,12 +752,20 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                            smoothstep01(0.014f, 0.025f, adu) * (1.0f - smoothstep01(0.078f, 0.090f, adu));
       foll_ao[idx] += br_bed * (0.32f - 0.18f * p.hair_graying_01);
 
-      // Stage 4.15 Natural scalp follicular root-shadow bed (`v > hl_v`): eliminates stark pink bald skin
-      // beneath crown hair parting while keeping a soft feathered baby-hair transition on upper forehead!
-      const float hl_v = 0.818f - 0.048f * smoothstep01(0.052f, 0.145f, adu) + (n_med - 0.5f) * 0.024f;
-      const float baby_h = smoothstep01(hl_v - 0.030f, hl_v + 0.028f, v);
-      const float deep_scalp = smoothstep01(hl_v + 0.018f, hl_v + 0.070f, v);
-      foll_ao[idx] += (baby_h * (0.34f + 0.24f * n_fin) + deep_scalp * 0.30f) * (1.0f - 0.60f * p.hair_graying_01);
+      // Stage 4.15 + 4.32 Hairline 3.0 Organic Scalp Follicular Root-Shadow Bed (`v > hl_v`):
+      // Multi-frequency organic hairline irregularity (macro temporal bays + fine follicular stipple dots)
+      // eliminates stark bald skin under crown parting AND feathered forehead transition!
+      const float hl_v = 0.816f - 0.048f * smoothstep01(0.052f, 0.145f, adu)
+                       + (n_mac - 0.5f) * 0.016f + (n_med - 0.5f) * 0.026f + (n_fin - 0.5f) * 0.010f;
+      const float baby_h = smoothstep01(hl_v - 0.036f, hl_v + 0.026f, v);
+      const float deep_scalp = smoothstep01(hl_v + 0.016f, hl_v + 0.068f, v);
+      float foll_stipple = 0.0f;
+      if (baby_h > 0.02f) {
+        const auto vhl = voronoi2(u * 520.0f, v * 520.0f, p.seed + 1319u);
+        foll_stipple = (1.0f - smoothstep01(0.0f, 0.34f, vhl.f1)) * baby_h;
+      }
+      foll_ao[idx] += (baby_h * (0.28f + 0.22f * n_fin) + foll_stipple * 0.22f + deep_scalp * 0.34f) *
+                      (1.0f - 0.60f * p.hair_graying_01);
 
       // --- 10. Signature Healed Character Scars (Maxim Left Eyebrow Scar & Nico Right Cheek Burn) ---
       float sebum = clamp01(p.sebum_01 * (0.42f + 0.65f * nose_tip_m + 0.55f * nose_bridge_m +

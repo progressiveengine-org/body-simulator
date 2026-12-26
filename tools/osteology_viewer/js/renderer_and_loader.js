@@ -393,9 +393,19 @@ function frame(nowMs) {
     const usePipeline = wantFancy && rts.ready;
     const useXrayPipe = wantXrayPipe && rts.ready;
 
-    const shadowHalf = isQuartet ? 2.45 : (isCompare ? 1.62 : 1.16);
-    const lightEye = [keyDir[0] * 3.4, keyDir[1] * 3.4, keyDir[2] * 3.4];
-    const lightVP = mat4Mul(mat4Ortho(shadowHalf, 1.0, 0.5, 6.8), mat4LookAt(lightEye, [0, 0, 0], [0, 1, 0]));
+    // Stage 4.32 (v133) Camera-Fitted Dynamic Shadow Frustum:
+    // Tightens shadow map resolution up to 4.8x when zooming in on faces, eyes, hands, or viscera!
+    const baseShHalf = isQuartet ? 2.45 : (isCompare ? 1.62 : 1.16);
+    let shadowHalf = baseShHalf;
+    let shCtr = [0, 0, 0];
+    if (!isQuartet && !isCompare && state.camMode === "orbit") {
+      const visH = state.dist * Math.tan(state.fovDeg * 0.5 * DEG2RAD) * Math.max(1.0, aspect);
+      shadowHalf = Math.min(1.16, Math.max(0.24, visH * 1.55 + 0.10));
+      const fBlend = Math.min(1.0, Math.max(0.0, (1.12 - shadowHalf) / 0.30));
+      shCtr = [lookCtr[0] * fBlend, lookCtr[1] * fBlend, lookCtr[2] * fBlend];
+    }
+    const lightEye = [shCtr[0] + keyDir[0] * 3.4, shCtr[1] + keyDir[1] * 3.4, shCtr[2] + keyDir[2] * 3.4];
+    const lightVP = mat4Mul(mat4Ortho(shadowHalf, 1.0, 0.5, 6.8), mat4LookAt(lightEye, shCtr, [0, 1, 0]));
 
     // Update live DriveSim 3D Cockpit Hardware VAO & telemetry readout when a DriveSim preset is active!
     if (rigF && rigF.driveMeta) {

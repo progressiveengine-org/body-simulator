@@ -1036,11 +1036,20 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       p.y -= (0.0018f * au7 * w_lid_up) * h_scale;
     }
 
-    // Independent Left/Right Blink (upper eyelid arc draping cleanly over corneal dome!)
+    // Independent Left/Right Blink + Stage 4.32 Natural Resting Upper-Eyelid Corneal Drape (MRD1 ~ 4.0 mm):
+    // Gently drapes upper lid onto superior ~13% of iris limbus at neutral gaze (eliminating doll-like wide stare!)
+    // while automatically releasing during Graves' ophthalmopathy lid-retraction stare or active blink.
     const float blink_s = (sx >= 0.0f) ? clamp01(facs.blink_l) : clamp01(facs.blink_r);
-    if (blink_s > 0.01f && w_lid_up > 0.01f) {
-      p.y -= 0.0092f * blink_s * w_lid_up * h_scale;
-      p.z += 0.0016f * std::sin(blink_s * kPi) * w_lid_up * h_scale;
+    if (w_lid_up > 0.01f) {
+      const float rest_drape = (1.0f - clamp01(graves_s * 1.4f)) * (1.0f - clamp01(blink_s * 1.2f));
+      if (rest_drape > 0.01f) {
+        p.y -= 0.00105f * rest_drape * w_lid_up * h_scale;
+        p.z += 0.00045f * rest_drape * w_lid_up * h_scale;
+      }
+      if (blink_s > 0.01f) {
+        p.y -= 0.0092f * blink_s * w_lid_up * h_scale;
+        p.z += 0.0016f * std::sin(blink_s * kPi) * w_lid_up * h_scale;
+      }
     }
     // Stage 4.31 Graves' Ophthalmopathy Dalrymple Upper-Eyelid Retraction & Lid-Lag Stare!
     if (graves_s > 0.02f && (w_lid_up > 0.01f || w_lid_lo > 0.01f)) {

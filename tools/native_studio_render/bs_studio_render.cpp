@@ -2389,10 +2389,28 @@ int main(int argc, char** argv) {
   GLuint ao_fbo_a = 0, ao_fbo_b = 0;
   GLuint ao_tex_a = make_tex(ao_w, ao_h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
   GLuint ao_tex_b = make_tex(ao_w, ao_h, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR);
+  GLuint gi_tex_a = make_tex(ao_w, ao_h, hdr_ok ? hdr_int : GL_RGBA8, GL_RGBA, hdr_ok ? hdr_typ : GL_UNSIGNED_BYTE, GL_LINEAR);
+  GLuint gi_tex_b = make_tex(ao_w, ao_h, hdr_ok ? hdr_int : GL_RGBA8, GL_RGBA, hdr_ok ? hdr_typ : GL_UNSIGNED_BYTE, GL_LINEAR);
+  const GLenum ao_mrt[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
   glGenFramebuffers(1, &ao_fbo_a); glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_a);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ao_tex_a, 0);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, gi_tex_a, 0);
+  glDrawBuffers(2, ao_mrt);
+  bool gi_ok = (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
   glGenFramebuffers(1, &ao_fbo_b); glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_b);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ao_tex_b, 0);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, gi_tex_b, 0);
+  glDrawBuffers(2, ao_mrt);
+  gi_ok = gi_ok && (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  if (!gi_ok) {
+    const GLenum ao_one = GL_COLOR_ATTACHMENT0;
+    glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_a);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+    glDrawBuffers(1, &ao_one);
+    glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_b);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+    glDrawBuffers(1, &ao_one);
+  }
 
   const int bm_w = std::max(1, width / 4), bm_h = std::max(1, height / 4);
   GLuint bm_fbo_a = 0, bm_fbo_b = 0;
@@ -2431,9 +2449,20 @@ int main(int argc, char** argv) {
   const Mat4 inv_proj = mat4_invert(proj);
 
   const auto key_dir = bs::render::studio_key_light_dir(static_cast<bs::render::StudioLightPreset>(preset_idx), light_yaw_deg);
-  const float sh_half = 1.16f;
-  const Mat4 light_vp = mat4_mul(mat4_ortho(sh_half, 1.0f, 0.5f, 6.8f),
-                                 mat4_look_at({key_dir[0] * 3.4f, key_dir[1] * 3.4f, key_dir[2] * 3.4f}, {0, 0, 0}, {0, 1, 0}));
+  // Stage 4.32 (v133) Camera-Fitted Portrait & Macro Shadow Frustum (up to 6.5x sharper shadow texels on portraits!)
+  const float vis_half_h = dist * std::tan(fov_deg * 0.5f * kDeg2Rad);
+  const float vis_half_max = vis_half_h * std::max(1.0f, aspect);
+  const float sh_half = std::clamp(vis_half_max * 1.48f + 0.08f, 0.17f, 1.16f);
+  const float focus_blend = std::clamp((1.12f - sh_half) / 0.30f, 0.0f, 1.0f);
+  const std::array<float, 3> sh_ctr{
+      target_pt[0] * focus_blend,
+      target_pt[1] * focus_blend,
+      target_pt[2] * focus_blend,
+  };
+  const Mat4 light_vp = mat4_mul(
+      mat4_ortho(sh_half, 1.0f, 0.5f, 6.8f),
+      mat4_look_at({sh_ctr[0] + key_dir[0] * 3.4f, sh_ctr[1] + key_dir[1] * 3.4f, sh_ctr[2] + key_dir[2] * 3.4f},
+                   sh_ctr, {0, 1, 0}));
   const float age_morph = static_cast<float>((age_years - 28.0) / (82.0 - 28.0));
   const float floor_y = (bmin[1] - ctr[1]) * scale_s - 0.002f;
 
@@ -2478,7 +2507,7 @@ int main(int argc, char** argv) {
   glViewport(0, 0, sh_size, sh_size);
   glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
   glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); glDisable(GL_BLEND); glDisable(GL_CULL_FACE);
-  glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(1.6f, 2.2f);
+  glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(1.35f, 1.8f);
   glClear(GL_DEPTH_BUFFER_BIT);
   glUseProgram(p_shadow);
   glUniformMatrix4fv(glGetUniformLocation(p_shadow, "uLightVP"), 1, GL_FALSE, light_vp.data());
@@ -2514,6 +2543,7 @@ int main(int argc, char** argv) {
   glUniform1i(glGetUniformLocation(p_floor, "uShadowMap"), 0);
   glUniform1i(glGetUniformLocation(p_floor, "uUseShadow"), 1);
   glUniform1f(glGetUniformLocation(p_floor, "uShadowTexel"), 1.0f / static_cast<float>(sh_size));
+  glUniform1f(glGetUniformLocation(p_floor, "uShadowHalf"), sh_half);
   glUniform3fv(glGetUniformLocation(p_floor, "uCamPos"), 1, cam_pos.data());
   glUniform3fv(glGetUniformLocation(p_floor, "uKeyDir"), 1, key_dir.data());
   glUniform1i(glGetUniformLocation(p_floor, "uLightPreset"), preset_idx);
@@ -2646,18 +2676,22 @@ int main(int argc, char** argv) {
     glBindVertexArray(quad_vao);
   }
 
-  // PASS 3: Half-Res Dual-Scale SSAO + Separable Bilateral Blur
-  const float r_micro = std::clamp(dist * 0.022f, 0.014f, 0.085f);
+  // PASS 3: Half-Res Dual-Scale SSAO + Directional Contact Shadows + Multi-Bounce SSGI + Separable Bilateral Blur
+  const float r_micro = std::clamp(dist * 0.022f, 0.0065f, 0.085f);
   glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_a);
+  if (gi_ok) glDrawBuffers(2, ao_mrt);
   glViewport(0, 0, ao_w, ao_h);
   glUseProgram(p_ssao);
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sc_dep); glUniform1i(glGetUniformLocation(p_ssao, "uDepthTex"), 0);
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, sc_nrm); glUniform1i(glGetUniformLocation(p_ssao, "uNormTex"), 1);
+  glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, final_hdr_tex); glUniform1i(glGetUniformLocation(p_ssao, "uColorTex"), 2);
   glUniformMatrix4fv(glGetUniformLocation(p_ssao, "uProj"), 1, GL_FALSE, proj.data());
   glUniformMatrix4fv(glGetUniformLocation(p_ssao, "uInvProj"), 1, GL_FALSE, inv_proj.data());
   glUniform1f(glGetUniformLocation(p_ssao, "uRadiusMicro"), r_micro);
   glUniform1f(glGetUniformLocation(p_ssao, "uRadiusMacro"), r_micro * 3.1f);
   glUniform1f(glGetUniformLocation(p_ssao, "uStrength"), 1.05f);
+  glUniform1i(glGetUniformLocation(p_ssao, "uUseSsgi"), gi_ok ? 1 : 0);
+  glUniform1f(glGetUniformLocation(p_ssao, "uHdrDecode"), hdr_dec);
   // Stage 4.20: Transform world key light direction into right-handed view space for screen-space contact shadows!
   const float kdv_x = view[0] * key_dir[0] + view[4] * key_dir[1] + view[8]  * key_dir[2];
   const float kdv_y = view[1] * key_dir[0] + view[5] * key_dir[1] + view[9]  * key_dir[2];
@@ -2666,12 +2700,17 @@ int main(int argc, char** argv) {
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
   glUseProgram(p_aob);
+  glUniform1i(glGetUniformLocation(p_aob, "uUseSsgi"), gi_ok ? 1 : 0);
   glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_b);
+  if (gi_ok) glDrawBuffers(2, ao_mrt);
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, ao_tex_a); glUniform1i(glGetUniformLocation(p_aob, "uAoTex"), 0);
+  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, gi_tex_a); glUniform1i(glGetUniformLocation(p_aob, "uGiTex"), 1);
   glUniform2f(glGetUniformLocation(p_aob, "uDir"), 1.0f / static_cast<float>(ao_w), 0.0f);
   glDrawArrays(GL_TRIANGLES, 0, 3);
   glBindFramebuffer(GL_FRAMEBUFFER, ao_fbo_a);
+  if (gi_ok) glDrawBuffers(2, ao_mrt);
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, ao_tex_b); glUniform1i(glGetUniformLocation(p_aob, "uAoTex"), 0);
+  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, gi_tex_b); glUniform1i(glGetUniformLocation(p_aob, "uGiTex"), 1);
   glUniform2f(glGetUniformLocation(p_aob, "uDir"), 0.0f, 1.0f / static_cast<float>(ao_h));
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
@@ -2710,9 +2749,12 @@ int main(int argc, char** argv) {
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, ao_tex_a); glUniform1i(glGetUniformLocation(p_post, "uAoTex"), 1);
   glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, bm_tex_a); glUniform1i(glGetUniformLocation(p_post, "uBloomTex"), 2);
   glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, sc_dep);   glUniform1i(glGetUniformLocation(p_post, "uDepthTex"), 3);
+  glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, gi_tex_a); glUniform1i(glGetUniformLocation(p_post, "uGiTex"), 4);
   glUniform2f(glGetUniformLocation(p_post, "uInvRes"), 1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height));
   glUniform1f(glGetUniformLocation(p_post, "uHdrDecode"), hdr_dec);
   glUniform1i(glGetUniformLocation(p_post, "uUseSsao"), 1);
+  glUniform1i(glGetUniformLocation(p_post, "uUseSsgi"), gi_ok ? 1 : 0);
+  glUniform1f(glGetUniformLocation(p_post, "uSsgiStrength"), 0.48f);
   glUniform1f(glGetUniformLocation(p_post, "uBloomStrength"), 0.22f);
   glUniform1i(glGetUniformLocation(p_post, "uLightPreset"), preset_idx);
   glUniformMatrix4fv(glGetUniformLocation(p_post, "uInvProj"), 1, GL_FALSE, inv_proj.data());

@@ -999,6 +999,8 @@ HairBuildResult attach_hair_to_skeleton(
         }
 
         // Layer B: ~460 Coherent Barycentric Guide Locks each spawning 9 ultra-fine child strands with secondary tip breakup!
+        // Stage 4.32 Hairline 3.0: organic frontal root setback, deeper dermal embed & tapered frontal lock radius
+        // eliminate ALL comb-tooth alignment along the anterior forehead hairline!
         const size_t n_guides = static_cast<size_t>(std::max(200.0f, 460.0f * dens_sc));
         constexpr int kChildrenPerGuide = 9;
         std::vector<V3> guide_spine, child_spine;
@@ -1007,7 +1009,12 @@ HairBuildResult attach_hair_to_skeleton(
           const auto smp = !scalp_samp.empty()
                                ? scalp_samp.sample(gseed, f_pos, f_nrm, atlas->follicles.data(), 0u)
                                : SurfaceSample{f_pos[scalp_verts[(gi + n_under) % scalp_verts.size()]], f_nrm[scalp_verts[(gi + n_under) % scalp_verts.size()]], 1.0f, scalp_verts[(gi + n_under) % scalp_verts.size()]};
-          const V3 g_root = smp.pos - smp.nrm * (0.0009f * h_scale);
+          const float front_edge = (1.0f - smoothstep01(0.46f, 0.82f, smp.weight_01)) *
+                                   smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.056f * h_scale, smp.pos.z);
+          const V3 back_dir = norm3(V3{0.0f, 0.22f, -0.97f} - smp.nrm * dot3(V3{0.0f, 0.22f, -0.97f}, smp.nrm));
+          const float setback_m = front_edge * (0.0018f + 0.0042f * rand01(gseed + 29u)) * h_scale;
+          const float sink_m = (0.0009f + 0.00055f * front_edge) * h_scale;
+          V3 g_root = smp.pos + back_dir * setback_m - smp.nrm * sink_m;
           build_scalp_spine(smp.ref_vi, g_root, gseed, false, 1.0f, guide_spine);
           if (guide_spine.size() < 3u) continue;
           if (cfg.gather == GatherKind::None) {
@@ -1015,7 +1022,8 @@ HairBuildResult attach_hair_to_skeleton(
           }
 
           const size_t gn = guide_spine.size();
-          const float clump_rad = (0.0038f + 0.0022f * rand01(gseed + 19u)) * (1.0f - 0.38f * hair_wet) * h_scale;
+          const float clump_rad = (0.0038f + 0.0022f * rand01(gseed + 19u)) * (1.0f - 0.38f * hair_wet) *
+                                  (1.0f - 0.36f * front_edge) * h_scale;
           const float lock_twist = rand_signed(gseed + 23u) * (0.65f + 1.45f * eff_curl);
           for (int ci = 0; ci < kChildrenPerGuide; ++ci) {
             const uint32_t cseed = gseed ^ static_cast<uint32_t>((ci + 1) * 374761393u);
@@ -1057,7 +1065,7 @@ HairBuildResult attach_hair_to_skeleton(
             }
             const uint8_t c_mat = pick_strand_mat(cseed, child_spine[0], false);
             const float r_child = cfg.strand_rad_m * (is_fly ? 0.22f : (0.34f + 0.12f * rand01(cseed + 9u))) *
-                                  shaft_scale * h_scale;
+                                  (1.0f - 0.26f * front_edge) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, child_spine, r_child, is_fly ? 1.0f : 1.32f, c_mat, 4u, 4u, 1.0f,
                 0.22f, is_fly ? 0.94f : 0.86f, child_lum);
@@ -1065,48 +1073,55 @@ HairBuildResult attach_hair_to_skeleton(
           }
         }
 
-        // Layer B2 (Stage 4.21 Hair 2.0): Dedicated fine parting-zone root fill strands (zero wet-clump pull-apart!)
-        // Guarantees dense organic parting coverage even at 88% wetness (`sheet7C`) with zero bald diamond!
+        // Layer B2 (Stage 4.21 + 4.32 Hairline 3.0): 320 fine crossing parting-zone root fill strands
+        // Guarantees lush natural crown parting with ZERO wet-clump pull-apart even at 88% wetness (`sheet7C`)!
         if (!parting_samp.empty()) {
-          const size_t n_part = static_cast<size_t>(std::max(80.0f, 220.0f * dens_sc));
+          const size_t n_part = static_cast<size_t>(std::max(100.0f, 320.0f * dens_sc));
           for (size_t pi = 0; pi < n_part; ++pi) {
             const uint32_t pseed = 0x9A87u + static_cast<uint32_t>(pi * 2654435761u);
             const auto smp = parting_samp.sample(pseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            const V3 rp = smp.pos - smp.nrm * (0.00055f * h_scale);
-            build_scalp_spine(smp.ref_vi, rp, pseed, false, 0.42f + 0.18f * rand01(pseed + 3u), spine);
+            const float cross_x = rand_signed(pseed + 9u) * 0.00095f * h_scale;
+            const V3 rp = smp.pos + V3{cross_x, 0.0f, 0.0f} - smp.nrm * (0.00068f * h_scale);
+            build_scalp_spine(smp.ref_vi, rp, pseed, false, 0.40f + 0.20f * rand01(pseed + 3u), spine);
             const uint8_t p_mat = pick_strand_mat(pseed, rp, false);
             emit_tapered_strand_tube(
-                scalp_mesh, spine, cfg.strand_rad_m * (0.48f + 0.16f * rand01(pseed + 5u)) * shaft_scale * h_scale,
+                scalp_mesh, spine, cfg.strand_rad_m * (0.46f + 0.16f * rand01(pseed + 5u)) * shaft_scale * h_scale,
                 1.38f, p_mat, 4u, 4u, 1.0f, 0.18f, 0.68f, rand_signed(pseed + 7u) * 0.08f);
             ++res.scalp_strands;
           }
         }
 
-        // Layer C: 340 ultra-fine barycentric hairline baby hairs sweeping softly back/laterally (ZERO comb teeth!)
+        // Layer C (Stage 4.32 Hairline 3.0): 620 ultra-fine 5-point curved wispy frontal/temporal baby hairs
+        // dissolving the forehead-to-scalp perimeter seamlessly with organic lateral S-curve feathering!
         if (!hairline_samp.empty()) {
-          const size_t n_baby = static_cast<size_t>(std::max(96.0f, 340.0f * dens_sc));
+          const size_t n_baby = static_cast<size_t>(std::max(140.0f, 620.0f * dens_sc));
           for (size_t bi = 0; bi < n_baby; ++bi) {
             const uint32_t bseed = 0xBABEu + static_cast<uint32_t>(bi * 3266489917u);
             const auto smp = hairline_samp.sample(bseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            const V3 r0 = smp.pos - smp.nrm * (0.00018f * h_scale);
+            const V3 r0 = smp.pos - smp.nrm * (0.00024f * h_scale);
             const float sx = std::tanh((r0.x - cfg.part_x * h_scale) / (0.014f * h_scale));
             const V3 flow_raw = (cfg.gather != GatherKind::None)
                                     ? norm3(tie_pt - r0)
-                                    : V3{sx * 0.34f - cfg.sweep_side * 0.35f + rand_signed(bseed + 3u) * 0.16f,
-                                         0.26f - 0.14f * cfg.gravity, -0.90f - 0.25f * cfg.sweep_back};
+                                    : V3{sx * 0.42f - cfg.sweep_side * 0.35f + rand_signed(bseed + 3u) * 0.22f,
+                                         0.20f - 0.16f * cfg.gravity + rand_signed(bseed + 8u) * 0.14f,
+                                         -0.88f - 0.25f * cfg.sweep_back};
             const V3 tang = norm3(flow_raw - smp.nrm * dot3(flow_raw, smp.nrm));
-            const float blen = (0.0045f + 0.0065f * rand01(bseed + 4u)) * h_scale;
+            const V3 lat_b = norm3(cross3(tang, smp.nrm));
+            const float blen = (0.0040f + 0.0095f * rand01(bseed + 4u)) * h_scale;
+            const float scurve = rand_signed(bseed + 6u) * 0.0018f * h_scale;
             spine.clear();
-            for (int k = 0; k <= 3; ++k) {
-              const float u = static_cast<float>(k) / 3.0f;
-              V3 q = r0 + tang * (blen * u) + smp.nrm * (0.00038f * std::sin(u * kPi) * h_scale);
-              q = collider.push_outside(q, 0.00030f * h_scale);
+            for (int k = 0; k <= 4; ++k) {
+              const float u = static_cast<float>(k) / 4.0f;
+              V3 q = r0 + tang * (blen * u) + lat_b * (scurve * std::sin(u * 1.45f * kPi)) +
+                     smp.nrm * (0.00042f * std::sin(u * kPi) * h_scale);
+              q = collider.push_outside(q, 0.00026f * h_scale);
               spine.push_back(q);
             }
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
+            const float b_rad = (0.000085f + 0.000045f * rand01(bseed + 10u)) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
-                scalp_mesh, spine, 0.000105f * shaft_scale * h_scale, 1.05f, b_mat, 4u, 4u, 1.0f,
-                0.24f, 0.58f, rand_signed(bseed + 5u) * 0.07f);
+                scalp_mesh, spine, b_rad, 1.05f, b_mat, 4u, 4u, 1.0f,
+                0.22f, 0.62f, rand_signed(bseed + 5u) * 0.08f);
             ++res.scalp_strands;
           }
         }
