@@ -1552,13 +1552,13 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
         n_ref = compute_mesh_normals(p_ref, atlas->indices);
       }
 
-      // Build smooth, guaranteed-outward radial probe normals `n_probe` so every shrink-wrap ray on
-      // lateral hips/flanks/glutes points strictly OUTWARD from the trunk centerline (ZERO eversion!).
+      // Build smooth, guaranteed-outward radial probe normals `n_probe` on torso/hips/thighs ONLY
+      // (preserve crisp exact `n_ref` on narrow cylindrical arms/forearms so medial flexors never poke through!).
       std::vector<V3> n_probe = n_ref;
       for (int p = 0; p < 3; ++p) {
         std::vector<V3> nxt = n_probe;
         for (size_t i = 0; i < nv; ++i) {
-          if (adj[i].empty()) continue;
+          if (adj[i].empty() || atlas->part_region[i] == 1u || atlas->part_region[i] == 2u) continue;
           V3 s = n_probe[i] * 2.0f;
           for (uint32_t nb : adj[i]) s = s + n_probe[nb];
           nxt[i] = norm3(s);
