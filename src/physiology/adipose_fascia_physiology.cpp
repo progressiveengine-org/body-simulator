@@ -34,7 +34,9 @@ AdiposeFasciaState evaluate_adipose_fascia_physiology(
   const float visc_bias = std::clamp(in.visceral_bias_01, 0.0f, 1.0f);
   const float liped = std::clamp(in.lipedema_severity_01, 0.0f, 1.0f);
   const float hyd = std::clamp(in.fascial_hydration_01 * static_cast<float>(genome.metabolic.hydration_fraction), 0.35f, 1.20f);
-  const float cup_sc = std::clamp(in.bra_cup_scale, 0.55f, 1.85f);
+  const float cup_sc = std::clamp(in.bra_cup_scale * static_cast<float>(genome.phenotype.breast_volume_scale), 0.45f, 2.00f);
+  const float gyn_and_bias = std::clamp(static_cast<float>(genome.phenotype.gynoid_android_bias), -1.0f, 1.0f);
+  const float ptosis_bias = std::clamp(static_cast<float>(genome.phenotype.breast_ptosis_bias), -0.50f, 1.50f);
 
   // 1. Lean mass & DEXA/MRI fat mass decomposition (Shen et al. 2009; Lemieux 1993)
   const float lean_bmi = (is_male ? 18.8f : 16.0f) * (0.62f + 0.38f * (smmi / (is_male ? 9.2f : 7.6f))) * frame;
@@ -62,8 +64,8 @@ AdiposeFasciaState evaluate_adipose_fascia_physiology(
   // 2. Regional SAT thickness scaling (mm) anchored to MRI/ultrasound baselines
   const float ref_bf = is_male ? 0.16f : 0.23f;
   const float sat_scale = std::pow(std::clamp(bf / ref_bf, 0.22f, 2.80f), 0.88f) * std::pow(h_ratio, 0.35f);
-  const float gynoid_shift = is_male ? (1.0f - 0.12f * age_u) : (1.0f - 0.16f * postmeno_u);
-  const float android_shift = 1.0f + (is_male ? 0.28f : 0.24f) * age_u + 0.25f * visc_bias;
+  const float gynoid_shift = (is_male ? (1.0f - 0.12f * age_u) : (1.0f - 0.16f * postmeno_u)) * (1.0f - 0.22f * gyn_and_bias);
+  const float android_shift = (1.0f + (is_male ? 0.28f : 0.24f) * age_u + 0.25f * visc_bias) * (1.0f + 0.22f * gyn_and_bias);
   const float liped_limb = 1.0f + 0.85f * liped;
 
   auto& s = st.sat_mm;
@@ -96,7 +98,7 @@ AdiposeFasciaState evaluate_adipose_fascia_physiology(
     st.mammary_vol_cm3_side = std::clamp(335.0f * cup_sc * (0.68f + 0.32f * sat_scale) * (1.0f - 0.10f * postmeno_u), 140.0f, 920.0f);
     // BIRADS dense young parenchyma (~62% at 23y) -> fatty replacement (~20% at 85y)
     st.mammary_fibroglandular_frac = std::clamp(0.62f - 0.42f * std::pow(age_u, 0.85f), 0.16f, 0.72f);
-    st.mammary_ptosis_mm = std::clamp(4.5f + 26.0f * (1.0f - st.cooper_ligament_elasticity_01) * std::pow(cup_sc, 0.55f), 2.0f, 44.0f);
+    st.mammary_ptosis_mm = std::clamp(4.5f + 26.0f * (1.0f - st.cooper_ligament_elasticity_01) * std::pow(cup_sc, 0.55f) + 14.0f * ptosis_bias, 1.0f, 54.0f);
   }
   const float vat_scale = std::pow(std::clamp(st.visceral_fat_kg / 1.8f, 0.30f, 3.80f), 0.55f);
   st.perirenal_fat_mm = std::clamp(7.8f * vat_scale, 3.2f, 24.0f);

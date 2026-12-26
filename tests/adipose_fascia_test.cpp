@@ -163,15 +163,18 @@ int main() {
   const auto am = audit_adipose_fascia_anatomy(sk_m25);
   const auto ahi = audit_adipose_fascia_anatomy(sk_f23_hi);
 
-  std::printf("[adipose_test] F23 Full 6-Layer: Layers=%zu, Pads=%zu, Lobes=%zu, Cooper=%zu, Verts=%zu, Tris=%zu\n",
-              rf.layers_built, rf.specialized_pads_built, rf.mammary_lobes_built, rf.cooper_ligaments_built,
+  const size_t kExpectedLayers = is_censored_edition() ? 6u : 7u;
+  std::printf("[adipose_test] F23 Full %zu-Layer: Layers=%zu, Pads=%zu, Lobes=%zu, Cooper=%zu, Peri=%zu, Verts=%zu, Tris=%zu\n",
+              kExpectedLayers, rf.layers_built, rf.specialized_pads_built, rf.mammary_lobes_built,
+              rf.cooper_ligaments_built, rf.perineal_structures_built,
               rf.total_vertices_added, rf.total_triangles_added);
-  std::printf("[adipose_test] Dimorphism & Bridges: MamProj F23=%.1fmm vs M25=%.1fmm | TorsoR BF23=%.1f -> BF36=%.1fmm | Hoffa=%.2fmm, Perirenal=%.2fmm, Heel=%.2fmm\n",
+  std::printf("[adipose_test] Dimorphism & Bridges: MamProj F23=%.1fmm vs M25=%.1fmm | PeriProj F23=%.1fmm M25=%.1fmm | TorsoR BF23=%.1f -> BF36=%.1fmm | Hoffa=%.2fmm, Perirenal=%.2fmm, Heel=%.2fmm\n",
               af.mammary_anterior_projection_mm, am.mammary_anterior_projection_mm,
+              af.perineal_anterior_projection_mm, am.perineal_anterior_projection_mm,
               af.torso_mean_outer_radius_mm, ahi.torso_mean_outer_radius_mm,
               af.hoffa_knee_gap_mm, af.perirenal_kidney_gap_mm, af.heel_calcaneus_gap_mm);
 
-  BS_CHECK(rf.layers_built == 6u, "Phase 6A must synthesize all 6 individually pickable Fascia_*/Adipose_* layers");
+  BS_CHECK(rf.layers_built == kExpectedLayers, "Phase 6A must synthesize all expected Fascia_*/Adipose_* layers for active edition");
   BS_CHECK(rf.mammary_lobes_built == 32u && rf.cooper_ligaments_built == 24u,
            "Bilateral mammary anatomy must synthesize 32 fibroglandular lobes and 24 Cooper suspensory ligaments");
   BS_CHECK(af.valid && af.mammary_anterior_projection_mm > am.mammary_anterior_projection_mm * 1.4f,
@@ -289,11 +292,76 @@ int main() {
                "F23 distal wrist SAT circumference must stay slender per ANSUR II (<= 19.5 cm, Storchle 2018)");
       BS_CHECK(waist_hi >= waist_f23 + 7.5f && hip_hi >= hip_f23 + 8.0f,
                "Adiposity increase (BF 23% -> 36%) must produce realistic ANSUR II waist and hip girth expansion");
+
+      // 6. Adult Somatotype & External Perineal Biodiversity Gates (`v108`) + Exact `morph=1, rig=1`!
+      BodyGenome f23_hg = f23;
+      f23_hg.phenotype.waist_taper_bias = 0.85;
+      f23_hg.phenotype.gluteal_projection_scale = 1.30;
+      auto sk_hg = build_with_muscles(f23_hg, false);
+      const auto r_hg = attach_adipose_fascia_to_skeleton(sk_hg, f23_hg, {});
+      const auto* tor_hg = find_part(sk_hg, "Adipose_TorsoSubcutaneous");
+      const float waist_hg = tor_hg ? slice_circ_cm(*tor_hg, 1.075f, 1.105f) : waist_f23;
+      std::printf("[adipose_test] Biodiversity Somatotype Gate: Waist neutral=%.1fcm -> hourglass(+0.85)=%.1fcm\n",
+                  waist_f23, waist_hg);
+      BS_CHECK(waist_hg < waist_f23 - 2.0f, "Positive waist_taper_bias must measurably narrow adult waist circumference");
+      BS_CHECK(r_hg.total_vertices_added == rf.total_vertices_added &&
+               r_hg.total_triangles_added == rf.total_triangles_added,
+               "BodyPhenotypeParams somatotype variations must preserve exact morph=1, rig=1 topology!");
+
+#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
+      BS_CHECK(rf.perineal_structures_built >= 6u && rm.perineal_structures_built >= 3u,
+               "FULL edition must synthesize complete high-detail female and male perineal/genital structures");
+      BodyGenome f23_flat = f23;
+      f23_flat.phenotype.mons_pubis_fullness = 0.60;
+      f23_flat.phenotype.labia_majora_fullness = 0.60;
+      f23_flat.phenotype.labia_minora_protrusion_mm = -2.5;
+      auto sk_flat = build_with_muscles(f23_flat, false);
+      const auto r_flat = attach_adipose_fascia_to_skeleton(sk_flat, f23_flat, {});
+
+      BodyGenome f23_prom = f23;
+      f23_prom.phenotype.mons_pubis_fullness = 1.70;
+      f23_prom.phenotype.labia_majora_fullness = 1.70;
+      f23_prom.phenotype.pudendal_cleft_depth = 1.65;
+      f23_prom.phenotype.labia_minora_protrusion_mm = 18.0;
+      f23_prom.phenotype.labia_minora_asymmetry = 0.45;
+      auto sk_prom = build_with_muscles(f23_prom, false);
+      const auto r_prom = attach_adipose_fascia_to_skeleton(sk_prom, f23_prom, {});
+
+      auto perineal_ymin = [&](const ProceduralSkeleton& s) -> float {
+        const auto* pp = find_part(s, "Adipose_PerinealGenital");
+        if (!pp) return 0.0f;
+        float mn = 1e9f;
+        const size_t nvp = pp->positions.size() / 3u;
+        for (size_t i = 0; i < nvp; ++i) {
+          const float y = pp->positions[i * 3u + 1u];
+          if (y > 0.60f && y < 0.85f) mn = std::min(mn, y);
+        }
+        return mn;
+      };
+      const float ymin_flat = perineal_ymin(sk_flat);
+      const float ymin_prom = perineal_ymin(sk_prom);
+      const auto a_flat = audit_adipose_fascia_anatomy(sk_flat);
+      const auto a_prom = audit_adipose_fascia_anatomy(sk_prom);
+      std::printf("[adipose_test] FULL Perineal Biodiversity Gate: PeriProj flat=%.1fmm -> prom=%.1fmm, Ymin flat=%.3fm -> prom=%.3fm (delta=%.1fmm)\n",
+                  a_flat.perineal_anterior_projection_mm, a_prom.perineal_anterior_projection_mm,
+                  ymin_flat, ymin_prom, (ymin_flat - ymin_prom) * 1000.0f);
+      BS_CHECK(ymin_prom < ymin_flat - 0.008f,
+               "Increasing labia_majora_fullness and labia_minora_protrusion_mm must measurably extend perineal geometry");
+      BS_CHECK(r_flat.total_vertices_added == rf.total_vertices_added &&
+               r_prom.total_vertices_added == rf.total_vertices_added &&
+               r_prom.total_triangles_added == rf.total_triangles_added,
+               "Perineal phenotype variations must preserve exact morph=1, rig=1 vertex and triangle counts!");
+#else
+      BS_CHECK(rf.perineal_structures_built == 0u && rm.perineal_structures_built == 0u &&
+               find_part(sk_f23, "Adipose_PerinealGenital") == nullptr,
+               "CENSORED edition must strictly exclude Adipose_PerinealGenital");
+#endif
     }
   }
 
   if (g_failures == 0) {
-    std::printf("[PASS] bs_adipose_fascia_test (Phase 6A Standing ANSUR II / Storchle / Avsar Deep Fascia & SAT, 6 Layers, morph=1, rig=1)\n");
+    std::printf("[PASS] bs_adipose_fascia_test (Phase 6A Standing ANSUR II / Storchle / Avsar / Biodiversity, %zu Layers, morph=1, rig=1)\n",
+                kExpectedLayers);
   }
   return g_failures ? 1 : 0;
 }

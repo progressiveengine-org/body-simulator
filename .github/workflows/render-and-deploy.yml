@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v106)"
+        description: "Artifact prefix tag (e.g. v108)"
         type: string
-        default: "v106"
+        default: "v108"
   push:
     branches: [main]
     paths:
@@ -75,7 +75,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v107b' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v108' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
@@ -102,6 +102,12 @@ jobs:
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose fascia --sex male --age 25 --yaw 22 --pitch 4 --cam-y 0.34 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a14_male_deep_fascia_relief_macro.png"
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --yaw 154 --pitch 4 --cam-y 0.04 --dist 1.25 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a15_female_back_gluteal_crease_macro.png"
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --yaw -62 --pitch 4 --cam-y 0.24 --dist 1.35 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a16_female_lateral_profile_macro.png"
+
+          # Sheet 5 — Adult Lean Diagnostics, Somatotype Biodiversity & High-Detail External Perineal Anatomy (FULL edition!)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --fat 0.15 --mons 1.00 --labia-majora 1.00 --cleft-depth 1.00 --labia-minora 2.5 --yaw 16 --pitch -10 --cam-y -0.05 --dist 0.70 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a17_female_lean_perineal_baseline.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --fat 0.16 --waist-taper 0.55 --glute-scale 1.18 --mons 1.65 --labia-majora 1.70 --cleft-depth 1.65 --labia-minora -2.0 --yaw 16 --pitch -10 --cam-y -0.05 --dist 0.70 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a18_female_prominent_mound_deep_cleft.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --fat 0.18 --mons 0.90 --labia-majora 0.95 --cleft-depth 1.25 --labia-minora 17.0 --labia-asym 0.45 --yaw 12 --pitch -28 --cam-y -0.06 --dist 0.56 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a19_female_protruding_asymmetric_minora.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex male --age 25 --fat 0.12 --yaw 22 --pitch -8 --cam-y -0.04 --dist 0.76 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a20_male_lean_external_genital_macro.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
           import os, sys
@@ -150,6 +156,12 @@ jobs:
                  ("B. Male 25y Deep Investing Fascia Macro (Opalescent Collagen Hugging Live Muscles!)", f"{out_dir}/{tag}_a14_male_deep_fascia_relief_macro.png"),
                  ("C. Female 23y Posterior Lumbar, Dimples of Venus, Gluteal Cleft & Infragluteal Sulcus Macro", f"{out_dir}/{tag}_a15_female_back_gluteal_crease_macro.png"),
                  ("D. Female 23y Lateral 3/4 Profile Macro (45/55 Gravity Breast, Lumbar Curve & Leg Contour)", f"{out_dir}/{tag}_a16_female_lateral_profile_macro.png")])
+          sheet(f"{tag}_sheet5_biodiversity_and_perineal_anatomy.png",
+                f"Body Simulator {tag} — Adult Lean Diagnostics, Somatotype Biodiversity & High-Detail External Perineal Anatomy (FULL)",
+                [("A. Lean Female 23y (BF=15%) Standard Perineal Baseline (Mons, Labia Majora, Rima Pudendi)", f"{out_dir}/{tag}_a17_female_lean_perineal_baseline.png"),
+                 ("B. Prominent Mons & Full Labia Majora + Deep Cleft Phenotype (BF=16%, Hourglass Taper)", f"{out_dir}/{tag}_a18_female_prominent_mound_deep_cleft.png"),
+                 ("C. Protruding Asymmetric Labia Minora (+17mm, Asym +0.45, Clitoral Hood & Vestibule Sub-Ant)", f"{out_dir}/{tag}_a19_female_protruding_asymmetric_minora.png"),
+                 ("D. Lean Male 25y (BF=12%) Veale 2015 Flaccid External Genital & Bi-Lobed Scrotal Continuity", f"{out_dir}/{tag}_a20_male_lean_external_genital_macro.png")])
           PY
 
       - name: Upload visual audit renders artifact

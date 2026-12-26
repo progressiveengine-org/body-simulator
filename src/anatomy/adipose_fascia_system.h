@@ -12,7 +12,7 @@
  *   automatically propagates into the overlying fascia & adipose envelopes with zero static blobs
  *   and zero muscle/bone poke-through, while preserving exact `morph=1, rig=1` topology!
  *
- * Synthesizes 6 individually pickable anatomical layers:
+ * Synthesizes 6 individually pickable anatomical layers (7 in FULL edition with external perineal/genital anatomy):
  *   1. `Fascia_DeepInvesting`         (Thoracolumbar, Rectus Sheath, Pectoral, Brachial/Antebrachial,
  *                                      Fascia Lata & Crural Investing Deep Fasciae)
  *   2. `Adipose_FacialPads`           (Buccal Fat Pads of Bichat, SOOF, Deep Medial Cheek, Temporal & Submental)
@@ -22,6 +22,8 @@
  *   5. `Adipose_StructuralVisceralPads`(Perirenal/Gerota, Greater Omentum, Epicardial, Retropubic Retzius,
  *                                      Ischioanal, Infrapatellar Hoffa, Kager Pre-Achilles & Plantar Heel Pads)
  *   6. `Adipose_LimbsGluteal`         (Live-conformal Gluteal/Trochanteric, Thigh, Calf, Upper Arm & Forearm SAT)
+ *   7. `Adipose_PerinealGenital`      (FULL edition ONLY: clinical adult mons pubis, labia majora/minora,
+ *                                      vestibule, clitoral complex, fourchette & Veale 2015 male external genitalia)
  */
 #pragma once
 
@@ -35,12 +37,13 @@
 namespace bs::anatomy {
 
 enum class AdiposeFasciaViewMode : uint8_t {
-  FullBody = 0u,            // All 6 fascia + SAT + mammary + facial + visceral/structural pad layers
+  FullBody = 0u,            // All fascia + SAT + mammary + facial + visceral/structural (+ perineal in FULL)
   DeepFasciaOnly = 1u,      // Only translucent silvery-ivory deep investing fascial sheaths
   HemisectedDissection = 2u,// Left (+X) full SAT & Mammary; Right (-X) peeled back to Deep Fascia + exposed muscles!
   MammaryCutaway = 3u,      // Anterior window on Right mammary adipose revealing 16 Parenchyma lobes & Cooper ligaments
   FacialPadsFocus = 4u,     // Isolates Rohrich & Pessa facial fat compartments (Bichat, SOOF, DMCF, Temporal, Submental)
   StructuralPadsOnly = 5u,  // Isolates Perirenal, Omentum, Epicardial, Retzius, Ischioanal, Hoffa, Kager & Heel pads
+  PerinealFocus = 6u,       // Torso + Limbs SAT + FULL-edition high-resolution external perineal/genital anatomy
 };
 
 struct AdiposeFasciaOptions {
@@ -52,6 +55,7 @@ struct AdiposeFasciaOptions {
   bool include_structural_visceral_pads = true;
   bool include_limbs_gluteal_sat = true;
   bool include_mammary_internal_lobes = true;
+  bool include_perineal_genital = true;  // Active ONLY in BS_EDITION_FULL; ignored in CENSORED
   physiology::AdiposeFasciaInput physio_in{};
 };
 
@@ -61,6 +65,7 @@ struct AdiposeFasciaResult {
   size_t specialized_pads_built = 0u;
   size_t mammary_lobes_built = 0u;
   size_t cooper_ligaments_built = 0u;
+  size_t perineal_structures_built = 0u;
   size_t total_vertices_added = 0u;
   size_t total_triangles_added = 0u;
   bool conformed_to_live_muscles = false;
@@ -75,6 +80,7 @@ struct AdiposeFasciaAuditReport {
   float upper_arm_mean_outer_radius_mm = 0.0f;
   float thigh_mean_outer_radius_mm = 0.0f;
   float mammary_anterior_projection_mm = 0.0f;
+  float perineal_anterior_projection_mm = 0.0f;
   float hoffa_knee_gap_mm = 999.0f;
   float perirenal_kidney_gap_mm = 999.0f;
   float heel_calcaneus_gap_mm = 999.0f;

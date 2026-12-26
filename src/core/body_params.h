@@ -229,6 +229,42 @@ struct PhysiologicalState {
   double mucosal_inflammation_index = 0.0;   // [0, 1] acute mucosal swelling (e.g., rhinitis or duct edema)
 };
 
+/// Parametric adult soft-tissue, somatotype & external perineal biodiversity profile (ages 18-95).
+/// Defaults represent the neutral reference adult baseline so existing presets remain unchanged,
+/// while individual somatotypes, breast morphologies, and FULL-edition external perineal/genital
+/// adipose-mucosal variations can be configured along peer-reviewed clinical distributions
+/// (ANSUR II [Gordon 2014], Avsar 2010, Mallucci 2012, Lloyd 2005, Kreklau 2018 [n=657],
+/// Veale 2015 [n=15,521], and PMC12941697 [2026 labia minora meta-analysis]).
+struct BodyPhenotypeParams {
+  // Whole-body adipose distribution & somatotype biodiversity
+  double gynoid_android_bias = 0.0;        // [-1.0..+1.0] -1=pear/gynoid hip-dominant, +1=android/upper-trunk
+  double waist_taper_bias = 0.0;           // [-1.0..+1.0] +1=narrower hourglass waist, -1=fuller straight waist
+  double gluteal_projection_scale = 1.0;   // [0.65..1.55] standing gluteal prominence & posterior projection
+  double thigh_fullness_scale = 1.0;       // [0.75..1.35] femoral/trochanteric adipose fullness
+
+  // Adult female mammary biodiversity (Avsar 2010; Mallucci 2012; Regnault ptosis grades)
+  double breast_volume_scale = 1.0;        // [0.45..2.00] relative mammary volume multiplier
+  double breast_ptosis_bias = 0.0;         // [-0.50..+1.50] gravity droop shift (Regnault grade modulation)
+  double breast_upper_pole_bias = 0.0;     // [-1.0..+1.0] -1=teardrop 35/65, 0=45/55, +1=fuller upper pole 55/45
+
+  // Adult external perineal & genital adipose-mucosal biodiversity (FULL edition ONLY;
+  // strictly ignored and unbuilt in BS_EDITION_CENSORED!).
+  // Female reference: Lloyd 2005 (n=50), Kreklau 2018 (n=657), PMC12941697 (2026 meta-analysis).
+  double mons_pubis_fullness = 1.0;        // [0.45..1.85] suprapubic Camper fat pad prominence (~14-42 mm)
+  double labia_majora_fullness = 1.0;      // [0.45..1.85] paired outer labial adipose mound fullness
+  double labia_majora_length_mm = 93.0;    // [70.0..120.0] Lloyd 2005 / Kreklau 2018 AP labial length
+  double pudendal_cleft_depth = 1.0;       // [0.40..1.85] midline rima pudendi crease depth & definition
+  double labia_minora_protrusion_mm = 2.5; // [-4.0..+24.0] <0=tucked inside majora; >0=visible protrusion
+  double labia_minora_asymmetry = 0.14;    // [-1.0..+1.0] natural L/R asymmetry (+ = Left slightly larger)
+  double clitoral_hood_length_mm = 18.0;   // [6.0..32.0] preputium & glans complex length (Lloyd mean 19.1 mm)
+  double perineal_body_length_mm = 31.0;   // [15.0..50.0] posterior fourchette to anus (Lloyd mean 31.3 mm)
+
+  // Male reference: Veale et al. 2015 (BJU Int, n=15,521) — FULL edition ONLY.
+  double male_flaccid_length_scale = 1.0;  // [0.65..1.45] relative to Veale 2015 mean 9.16 cm
+  double male_flaccid_girth_scale = 1.0;   // [0.75..1.35] relative to Veale 2015 mean 9.31 cm
+  double scrotal_fullness_scale = 1.0;     // [0.65..1.45] scrotal sac fullness & suspension
+};
+
 /// Complete parametric specification of one adult human instance (ages 18-95).
 /// Default baseline: healthy 23y adult Female, 1.74 m, blue eyes, Northern/Northeastern European
 /// (prior to age-related pubic symphysis stiffening/ossification), standing pose, EverydaySneakers
@@ -271,6 +307,7 @@ struct BodyGenome {
   std::array<SkeletalPathologySpec, kMaxPathologyLayers> pathology_layers{};
   uint8_t pathology_layer_count = 0u;
   TemporalMicroAnatomySpec temporal_micro{};
+  BodyPhenotypeParams phenotype{};
 };
 
 /// Appends an additional condition to `BodyGenome::pathology_layers` (returns false if stack is full).

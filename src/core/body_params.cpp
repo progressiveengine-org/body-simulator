@@ -198,6 +198,27 @@ std::string_view validate_body_genome(const BodyGenome& g) noexcept {
       g.temporal_micro.tegmen_tympani_thickness_mm < 0.15 || g.temporal_micro.tegmen_tympani_thickness_mm > 2.8) {
     return "Rejected: temporal_micro.tegmen_tympani_thickness_mm must lie within [0.15, 2.8] mm.";
   }
+  const auto& ph = g.phenotype;
+  if (!std::isfinite(ph.gynoid_android_bias) || ph.gynoid_android_bias < -1.0 || ph.gynoid_android_bias > 1.0 ||
+      !std::isfinite(ph.waist_taper_bias) || ph.waist_taper_bias < -1.0 || ph.waist_taper_bias > 1.0 ||
+      !std::isfinite(ph.gluteal_projection_scale) || ph.gluteal_projection_scale < 0.65 || ph.gluteal_projection_scale > 1.55 ||
+      !std::isfinite(ph.thigh_fullness_scale) || ph.thigh_fullness_scale < 0.75 || ph.thigh_fullness_scale > 1.35 ||
+      !std::isfinite(ph.breast_volume_scale) || ph.breast_volume_scale < 0.45 || ph.breast_volume_scale > 2.00 ||
+      !std::isfinite(ph.breast_ptosis_bias) || ph.breast_ptosis_bias < -0.50 || ph.breast_ptosis_bias > 1.50 ||
+      !std::isfinite(ph.breast_upper_pole_bias) || ph.breast_upper_pole_bias < -1.0 || ph.breast_upper_pole_bias > 1.0 ||
+      !std::isfinite(ph.mons_pubis_fullness) || ph.mons_pubis_fullness < 0.45 || ph.mons_pubis_fullness > 1.85 ||
+      !std::isfinite(ph.labia_majora_fullness) || ph.labia_majora_fullness < 0.45 || ph.labia_majora_fullness > 1.85 ||
+      !std::isfinite(ph.labia_majora_length_mm) || ph.labia_majora_length_mm < 70.0 || ph.labia_majora_length_mm > 120.0 ||
+      !std::isfinite(ph.pudendal_cleft_depth) || ph.pudendal_cleft_depth < 0.40 || ph.pudendal_cleft_depth > 1.85 ||
+      !std::isfinite(ph.labia_minora_protrusion_mm) || ph.labia_minora_protrusion_mm < -4.0 || ph.labia_minora_protrusion_mm > 24.0 ||
+      !std::isfinite(ph.labia_minora_asymmetry) || ph.labia_minora_asymmetry < -1.0 || ph.labia_minora_asymmetry > 1.0 ||
+      !std::isfinite(ph.clitoral_hood_length_mm) || ph.clitoral_hood_length_mm < 6.0 || ph.clitoral_hood_length_mm > 32.0 ||
+      !std::isfinite(ph.perineal_body_length_mm) || ph.perineal_body_length_mm < 15.0 || ph.perineal_body_length_mm > 50.0 ||
+      !std::isfinite(ph.male_flaccid_length_scale) || ph.male_flaccid_length_scale < 0.65 || ph.male_flaccid_length_scale > 1.45 ||
+      !std::isfinite(ph.male_flaccid_girth_scale) || ph.male_flaccid_girth_scale < 0.75 || ph.male_flaccid_girth_scale > 1.35 ||
+      !std::isfinite(ph.scrotal_fullness_scale) || ph.scrotal_fullness_scale < 0.65 || ph.scrotal_fullness_scale > 1.45) {
+    return "Rejected: phenotype biodiversity parameter out of clinical adult reference bounds.";
+  }
   return {};
 }
 

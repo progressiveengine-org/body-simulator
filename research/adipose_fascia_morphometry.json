@@ -87,6 +87,22 @@
     {
       "id": "makehuman_cc0_standing",
       "citation": "MakeHuman Community adult standing base mesh & adult macrodetail morph targets (CC0 1.0 Universal Public Domain, strictly adult 18-95y subset) registered onto OpenSkeleton and calibrated to ANSUR II."
+    },
+    {
+      "id": "pmc12941697_2026",
+      "citation": "Systematic Review and Meta-Analysis of Labia Minora Anatomy in Premenopausal Women (2026). PMC12941697. Pooled mean labia minora length 53.23 mm (95% CI 43.50-62.96, SD 8.43 mm) and width 18.28 mm (95% CI 14.93-21.64, range 6-50 mm)."
+    },
+    {
+      "id": "lloyd_2005",
+      "citation": "Lloyd J, Crouch NS, Minto CL, Liao LM, Creighton SM. Female genital appearance: 'normality' unfolds. BJOG. 2005;112(5):643-646 (n=50 adult women)."
+    },
+    {
+      "id": "kreklau_2018",
+      "citation": "Kreklau A, Vaz I, Oehme F, Strub F, Brechbuhl R, Christmann C, Gunthert A. Measurements of a 'normal vulva' in women aged 15 to 84: a cross-sectional prospective single-centre study. BJOG. 2018;125(13):1656-1661 (n=657; adult 18-84y morphometry & age involution r=-0.364)."
+    },
+    {
+      "id": "veale_2015",
+      "citation": "Veale D, Miles S, Bramley S, Muir G, Hodsoll J. Am I normal? A systematic review and construction of nomograms for flaccid and erect penis length and circumference in up to 15,521 men. BJU Int. 2015;115(6):978-986."
     }
   ],
   "regional_sat_thickness_mm_baseline": {
@@ -152,6 +168,23 @@
       "smas_parotidomasseteric": [0.7, 1.2]
     },
     "young_modulus_mpa": [45.0, 140.0]
+  },
+  "adult_perineal_biodiversity_full_edition": {
+    "edition_gate": "BS_EDITION_FULL == 1 ONLY (strictly excluded in BS_EDITION_CENSORED)",
+    "age_domain_years": [18.0, 95.0],
+    "female_vulvar_morphometry_mm": {
+      "labia_majora_length": { "mean": 93.0, "range": [70.0, 120.0], "source": "lloyd_2005, kreklau_2018" },
+      "labia_minora_length": { "mean": 53.23, "range": [20.0, 100.0], "source": "pmc12941697_2026, lloyd_2005" },
+      "labia_minora_width": { "mean": 18.28, "range": [6.0, 50.0], "source": "pmc12941697_2026" },
+      "clitoral_hood_length": { "mean": 19.1, "range": [5.0, 35.0], "source": "lloyd_2005" },
+      "clitoral_glans_width": { "mean": 5.5, "range": [3.0, 10.0], "source": "lloyd_2005" },
+      "perineal_body_length": { "mean": 31.3, "range": [15.0, 55.0], "source": "lloyd_2005, kreklau_2018" }
+    },
+    "male_external_morphometry_cm": {
+      "flaccid_length": { "mean": 9.16, "sd": 1.57, "source": "veale_2015" },
+      "flaccid_circumference": { "mean": 9.31, "sd": 0.90, "source": "veale_2015" },
+      "scrotal_asymmetry_mm": { "left_lower_than_right": 6.5 }
+    }
   },
   "substrate_conformal_contract": {
     "principle": "Every deep fascial sheath and subcutaneous adipose shell samples the LIVE underlying bone, ligament, muscle, and organ meshes so muscle hypertrophy (SMMI), sarcopenia, or anatomical refinements propagate automatically without static hardcoded blobs.",

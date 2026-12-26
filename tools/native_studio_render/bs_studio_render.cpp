@@ -310,6 +310,7 @@ int main(int argc, char** argv) {
   double fat_override = -1.0;
   double smmi_override = -1.0;
   std::string adipose_mode = "none";
+  bs::BodyPhenotypeParams pheno{};
   std::string pose_name;
   std::string vehicle_name = "compact";
   bool pose_collision_guard = true;
@@ -451,6 +452,42 @@ int main(int argc, char** argv) {
       fat_override = std::clamp(std::atof(v.c_str()), 0.06, 0.50);
     } else if (k == "--adipose") {
       adipose_mode = v;
+    } else if (k == "--gynoid") {
+      pheno.gynoid_android_bias = std::clamp(std::atof(v.c_str()), -1.0, 1.0);
+    } else if (k == "--waist-taper") {
+      pheno.waist_taper_bias = std::clamp(std::atof(v.c_str()), -1.0, 1.0);
+    } else if (k == "--glute-scale") {
+      pheno.gluteal_projection_scale = std::clamp(std::atof(v.c_str()), 0.65, 1.55);
+    } else if (k == "--thigh-scale") {
+      pheno.thigh_fullness_scale = std::clamp(std::atof(v.c_str()), 0.75, 1.35);
+    } else if (k == "--breast-scale") {
+      pheno.breast_volume_scale = std::clamp(std::atof(v.c_str()), 0.45, 2.00);
+    } else if (k == "--breast-ptosis") {
+      pheno.breast_ptosis_bias = std::clamp(std::atof(v.c_str()), -0.50, 1.50);
+    } else if (k == "--breast-upper-pole") {
+      pheno.breast_upper_pole_bias = std::clamp(std::atof(v.c_str()), -1.0, 1.0);
+    } else if (k == "--mons") {
+      pheno.mons_pubis_fullness = std::clamp(std::atof(v.c_str()), 0.45, 1.85);
+    } else if (k == "--labia-majora") {
+      pheno.labia_majora_fullness = std::clamp(std::atof(v.c_str()), 0.45, 1.85);
+    } else if (k == "--labia-length") {
+      pheno.labia_majora_length_mm = std::clamp(std::atof(v.c_str()), 70.0, 120.0);
+    } else if (k == "--cleft-depth") {
+      pheno.pudendal_cleft_depth = std::clamp(std::atof(v.c_str()), 0.40, 1.85);
+    } else if (k == "--labia-minora") {
+      pheno.labia_minora_protrusion_mm = std::clamp(std::atof(v.c_str()), -4.0, 24.0);
+    } else if (k == "--labia-asym") {
+      pheno.labia_minora_asymmetry = std::clamp(std::atof(v.c_str()), -1.0, 1.0);
+    } else if (k == "--clitoral-hood") {
+      pheno.clitoral_hood_length_mm = std::clamp(std::atof(v.c_str()), 6.0, 32.0);
+    } else if (k == "--perineal-body") {
+      pheno.perineal_body_length_mm = std::clamp(std::atof(v.c_str()), 15.0, 50.0);
+    } else if (k == "--male-length") {
+      pheno.male_flaccid_length_scale = std::clamp(std::atof(v.c_str()), 0.65, 1.45);
+    } else if (k == "--male-girth") {
+      pheno.male_flaccid_girth_scale = std::clamp(std::atof(v.c_str()), 0.75, 1.35);
+    } else if (k == "--scrotal-scale") {
+      pheno.scrotal_fullness_scale = std::clamp(std::atof(v.c_str()), 0.65, 1.45);
     } else if (k == "--pose") pose_name = v;
     else if (k == "--vehicle") vehicle_name = v;
     else if (k == "--steer") drivesim_steer_deg = std::clamp(std::strtof(v.c_str(), nullptr), -540.0f, 540.0f);
@@ -484,6 +521,7 @@ int main(int argc, char** argv) {
     } else {
       g.metabolic.body_fat_fraction = male_flag ? 0.16 : 0.21;
     }
+    g.phenotype = pheno;
     if (patho_kind != bs::SkeletalPathologyKind::Healthy) {
       g.skeletal_pathology.kind = patho_kind;
       g.skeletal_pathology.severity_01 = patho_sev;
@@ -1056,16 +1094,19 @@ int main(int argc, char** argv) {
         afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::FacialPadsFocus;
       } else if (adipose_mode == "structural" || adipose_mode == "visceral_pads") {
         afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::StructuralPadsOnly;
+      } else if (adipose_mode == "perineal" || adipose_mode == "perineum") {
+        afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::PerinealFocus;
       } else {
         afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::FullBody;
       }
       const auto afrep = bs::anatomy::attach_adipose_fascia_to_skeleton(sk, g, afopt);
-      std::printf("[bs_studio_render] Attached Phase 6A adipose/fascia (%s, BF=%.1f%%, SAT=%.1fkg, VAT=%.1fkg, Breast=%.0fcm3, Layers=%zu, Pads=%zu, Lobes=%zu, Cooper=%zu, LiveMus=%d): %zu tris\n",
+      std::printf("[bs_studio_render] Attached Phase 6A adipose/fascia (%s, BF=%.1f%%, SAT=%.1fkg, VAT=%.1fkg, Breast=%.0fcm3, Layers=%zu, Pads=%zu, Lobes=%zu, Cooper=%zu, Peri=%zu, LiveMus=%d): %zu tris\n",
                   adipose_mode.c_str(), afrep.physio.effective_body_fat_fraction * 100.0f,
                   afrep.physio.subcutaneous_fat_kg, afrep.physio.visceral_fat_kg,
                   afrep.physio.mammary_vol_cm3_side, afrep.layers_built,
                   afrep.specialized_pads_built, afrep.mammary_lobes_built,
-                  afrep.cooper_ligaments_built, static_cast<int>(afrep.conformed_to_live_muscles),
+                  afrep.cooper_ligaments_built, afrep.perineal_structures_built,
+                  static_cast<int>(afrep.conformed_to_live_muscles),
                   afrep.total_triangles_added);
     }
     if (heart_only) {
