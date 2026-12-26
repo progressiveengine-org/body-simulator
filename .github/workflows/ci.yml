@@ -61,3 +61,6 @@ jobs:
 
       - name: Run all 34 unit tests
         run: ctest --test-dir build --output-on-failure -j4
+
+      - name: Validate WebGL2 viewer JS & GLSL ES 3.00 shaders
+        run: python3 tools/check_viewer_glsl.py

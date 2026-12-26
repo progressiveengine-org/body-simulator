@@ -220,8 +220,19 @@
   @keyframes bsPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(0.8); } }
   @keyframes bsShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
   .load-hdr-txt { min-width: 0; flex: 1; }
+  .load-title-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
   .load-title { font-size: 13.5px; font-weight: 700; color: #f0f6ff; }
+  .load-ver-pill {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.03em; color: #bfe4ff;
+    background: rgba(82, 183, 255, 0.16); border: 1px solid rgba(82, 183, 255, 0.45);
+    border-radius: 99px; padding: 1px 7px; font-variant-numeric: tabular-nums;
+  }
   .load-sub { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .load-foot {
+    margin-top: 10px; padding-top: 7px; border-top: 1px solid rgba(48, 66, 95, 0.55);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 10px; color: #7e93b3; font-variant-numeric: tabular-nums;
+  }
   .load-pct { font-size: 16px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; flex-shrink: 0; }
   .load-bar-track {
     width: 100%; height: 9px; background: #0a0f18; border: 1px solid #25344d;
@@ -276,6 +287,7 @@
   <header>
     <h1>
       Body Simulator
+      <span class="pill" id="hdr-version" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v114.1</span>
       <span class="pill" id="hdr-source">102-CT + 20-Rig</span>
     </h1>
     <div class="toolbar-top">
@@ -335,7 +347,10 @@
         <div class="load-hdr">
           <div class="load-spin" id="load-spin"></div>
           <div class="load-hdr-txt">
-            <div class="load-title" id="load-title">Loading Body Simulator 3D Atlas</div>
+            <div class="load-title-row">
+              <div class="load-title" id="load-title">Loading Body Simulator 3D Atlas</div>
+              <span class="load-ver-pill" id="load-ver-pill">v114.1</span>
+            </div>
             <div class="load-sub" id="load-sub">Initializing clinical CT osteology, muscles &amp; internal organs...</div>
           </div>
           <div class="load-pct" id="load-pct">0%</div>
@@ -359,6 +374,10 @@
         <div class="load-actions" id="load-actions">
           <button class="load-btn sec" id="load-cancel-btn" style="display:none">Back to Full Body</button>
           <button class="load-btn" id="load-retry-btn">Retry Download</button>
+        </div>
+        <div class="load-foot">
+          <span id="load-ver-foot">Body Simulator v114.1</span>
+          <span id="load-build-foot">WebGL2 Studio</span>
         </div>
       </div>
     </div>
@@ -1331,6 +1350,10 @@
   }
   float fbm2(vec3 p) {
     return noise3(p) * 0.64 + noise3(p * 2.17 + vec3(4.1, 1.7, 8.3)) * 0.36;
+  }
+  float fbm3(vec3 p) {
+    return noise3(p) * 0.54 + noise3(p * 2.13 + vec3(4.1, 1.7, 8.3)) * 0.30
+         + noise3(p * 4.41 + vec3(9.2, 5.4, 2.1)) * 0.16;
   }
   float ign(vec2 xy) {
     return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715))));
@@ -12368,7 +12391,20 @@
     });
   });
 
-  const LOADER_VQ = "?v=114";
+  const APP_VERSION = "v114.1";
+  const APP_BUILD_SHA = "__BS_BUILD_SHA__";
+  const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
+  const LOADER_VQ = `?v=${APP_VERSION}`;
+  {
+    const hv = document.getElementById("hdr-version");
+    const lv = document.getElementById("load-ver-pill");
+    const lf = document.getElementById("load-ver-foot");
+    const bf = document.getElementById("load-build-foot");
+    if (hv) hv.textContent = APP_VERSION;
+    if (lv) lv.textContent = APP_BUILD_TAG;
+    if (lf) lf.textContent = `Body Simulator ${APP_BUILD_TAG}`;
+    if (bf) bf.textContent = "WebGL2 Studio · AGPL-3.0";
+  }
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;
@@ -12882,8 +12918,13 @@
       requestAnimationFrame(frame);
       setTimeout(hideLoader, 160);
     } catch (err) {
-      setLoaderStep(1, "err", "Error");
-      showLoaderError(String(err && err.message ? err.message : err), () => init(), false);
+      let failedStep = 1;
+      for (let si = 3; si >= 0; --si) {
+        const el = document.getElementById(`lstep-${si}`);
+        if (el && el.classList.contains("active")) { failedStep = si; break; }
+      }
+      setLoaderStep(failedStep, "err", "Error");
+      showLoaderError(`[${APP_BUILD_TAG}] ${String(err && err.message ? err.message : err)}`, () => init(), false);
     }
   }
   init();

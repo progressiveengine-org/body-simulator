@@ -25,7 +25,8 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
 mkdir -p "$STAGE/data"
-cp "$HTML_FILE" "$STAGE/index.html"
+SHORT_SHA="$(git rev-parse --short HEAD)"
+sed "s/__BS_BUILD_SHA__/${SHORT_SHA}/g" "$HTML_FILE" > "$STAGE/index.html"
 cp "$ATLAS_FILE" "$STAGE/osteology_206_reference_atlas.json"
 cp "$IDX_FILE" "$STAGE/data/osteology_meshes_index.json"
 if [[ -f "$ENT_FILE" ]]; then
