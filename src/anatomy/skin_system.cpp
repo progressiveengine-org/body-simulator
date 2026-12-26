@@ -43,59 +43,55 @@ inline int64_t quant_key(const V3& p) noexcept {
   return ((ix & 0x1FFFFFLL) << 42) | ((iy & 0x1FFFFFLL) << 21) | (iz & 0x1FFFFFLL);
 }
 
-/// Evaluates Lee & Hwang (2002) regional epidermis + dermis thickness (meters) at standing body coord `p`.
+/// Evaluates Lee & Hwang (2002) continuous 3D regional epidermis + dermis thickness (meters) at standing body coord `p`.
+/// Smoothly blends across torso/thigh & torso/shoulder transitions with ZERO partition step so
+/// `Skin_IntegumentTorso` and `Skin_IntegumentLimbs` share bit-exact watertight seam vertices!
 inline float eval_regional_skin_thickness_m(
     const V3& p,
     const V3& n,
-    bool is_torso_part,
     const physiology::RegionalSkinThicknessMm& t,
     float st_scale) noexcept {
   const float y = p.y / std::max(0.5f, st_scale);
   const float ax = std::fabs(p.x) / std::max(0.5f, st_scale);
-  const float z = p.z / std::max(0.5f, st_scale);
 
-  float mm = t.abdomen_mm;
-  if (is_torso_part) {
-    const float post_w = smoothstep01(0.15f, 0.55f, -n.z);
-    const float up_back_w = smoothstep01(1.12f, 1.38f, y) * post_w;
-    const float lo_back_w = smoothstep01(0.92f, 1.15f, y) * (1.0f - smoothstep01(1.22f, 1.38f, y)) * post_w;
-    const float glute_w = (1.0f - smoothstep01(0.92f, 1.02f, y)) * post_w;
-    const float chest_w = smoothstep01(1.15f, 1.36f, y) * smoothstep01(0.05f, 0.45f, n.z);
-    const float neck_w = smoothstep01(1.42f, 1.52f, y);
-    const float peri_w = (1.0f - smoothstep01(0.80f, 0.87f, y)) * (1.0f - smoothstep01(0.03f, 0.08f, ax));
+  // Smooth anatomical region masks (continuous in 3D space across SAT_Torso / SAT_Limbs cut!)
+  const float post_w = smoothstep01(0.12f, 0.52f, -n.z);
+  const float up_back_w = smoothstep01(1.12f, 1.38f, y) * post_w;
+  const float lo_back_w = smoothstep01(0.92f, 1.15f, y) * (1.0f - smoothstep01(1.22f, 1.38f, y)) * post_w;
+  const float glute_w = (1.0f - smoothstep01(0.92f, 1.02f, y)) * post_w;
+  const float chest_w = smoothstep01(1.15f, 1.36f, y) * smoothstep01(0.05f, 0.45f, n.z);
+  const float neck_w = smoothstep01(1.42f, 1.52f, y);
+  const float peri_w = (1.0f - smoothstep01(0.80f, 0.87f, y)) * (1.0f - smoothstep01(0.03f, 0.08f, ax));
 
-    mm = t.abdomen_mm;
-    mm = mm + (t.anterior_chest_mm - mm) * chest_w;
-    mm = mm + (t.upper_back_mm - mm) * up_back_w;
-    mm = mm + (t.lower_back_mm - mm) * lo_back_w;
-    mm = mm + (t.gluteal_mm - mm) * glute_w;
-    mm = mm + (t.neck_mm - mm) * neck_w;
-    // Delicate thinner perineal/inguinal integument (`~1.15 mm`) preserving crisp rima pudendi contour!
-    mm = mm + (1.15f - mm) * peri_w;
-    // Smooth cuff taper at neck top (`y > 1.50 m`) so the skin edge hugs cleanly with zero blunt ledge!
-    const float neck_cuff = smoothstep01(1.50f, 1.58f, y);
-    mm = mm * (1.0f - 0.58f * neck_cuff);
-  } else {
-    if (y > 0.78f && ax > 0.14f) {
-      // Upper limb (deltoid / upper arm -> forearm -> wrist cuff)
-      const float fore_w = 1.0f - smoothstep01(0.96f, 1.12f, y);
-      mm = t.upper_arm_mm + (t.forearm_mm - t.upper_arm_mm) * fore_w;
-      const float wrist_cuff = 1.0f - smoothstep01(0.79f, 0.88f, y);
-      mm = mm * (1.0f - 0.52f * wrist_cuff);
-    } else {
-      // Lower limb (thigh -> knee -> calf -> ankle cuff)
-      const float post_w = smoothstep01(0.10f, 0.50f, -n.z);
-      const float thigh_mm = t.anterior_thigh_mm + (t.posterior_thigh_mm - t.anterior_thigh_mm) * post_w;
-      const float calf_w = 1.0f - smoothstep01(0.42f, 0.56f, y);
-      mm = thigh_mm + (t.calf_shin_mm - thigh_mm) * calf_w;
-      const float ankle_cuff = 1.0f - smoothstep01(0.08f, 0.17f, y);
-      mm = mm * (1.0f - 0.52f * ankle_cuff);
-      // Keep medial upper thigh & groin transition slim to guarantee zero medial leg self-intersection!
-      const float med_w = (1.0f - smoothstep01(0.010f, 0.045f, ax)) * smoothstep01(0.55f, 0.80f, y);
-      mm *= (1.0f - 0.45f * med_w);
-    }
-    (void)z;
-  }
+  float mm_torso = t.abdomen_mm;
+  mm_torso = mm_torso + (t.anterior_chest_mm - mm_torso) * chest_w;
+  mm_torso = mm_torso + (t.upper_back_mm - mm_torso) * up_back_w;
+  mm_torso = mm_torso + (t.lower_back_mm - mm_torso) * lo_back_w;
+  mm_torso = mm_torso + (t.gluteal_mm - mm_torso) * glute_w;
+  mm_torso = mm_torso + (t.neck_mm - mm_torso) * neck_w;
+  mm_torso = mm_torso + (1.15f - mm_torso) * peri_w;
+  const float neck_cuff = smoothstep01(1.50f, 1.58f, y);
+  mm_torso *= (1.0f - 0.58f * neck_cuff);
+
+  // Upper limb continuous thickness (blends smoothly outward across deltoid/axilla ax = 0.14..0.20)
+  const float arm_w = smoothstep01(0.145f, 0.205f, ax) * smoothstep01(0.76f, 0.90f, y);
+  const float fore_w = 1.0f - smoothstep01(0.96f, 1.12f, y);
+  float mm_arm = t.upper_arm_mm + (t.forearm_mm - t.upper_arm_mm) * fore_w;
+  const float wrist_cuff = 1.0f - smoothstep01(0.79f, 0.88f, y);
+  mm_arm *= (1.0f - 0.52f * wrist_cuff);
+
+  // Lower limb continuous thickness (blends smoothly downward across hip/inguinal fold y = 0.78..0.90)
+  const float leg_w = (1.0f - smoothstep01(0.76f, 0.90f, y)) * (1.0f - arm_w);
+  const float thigh_mm = t.anterior_thigh_mm + (t.posterior_thigh_mm - t.anterior_thigh_mm) * post_w;
+  const float calf_w = 1.0f - smoothstep01(0.42f, 0.56f, y);
+  float mm_leg = thigh_mm + (t.calf_shin_mm - thigh_mm) * calf_w;
+  const float ankle_cuff = 1.0f - smoothstep01(0.08f, 0.17f, y);
+  mm_leg *= (1.0f - 0.52f * ankle_cuff);
+  const float med_w = (1.0f - smoothstep01(0.010f, 0.045f, ax)) * smoothstep01(0.55f, 0.80f, y);
+  mm_leg *= (1.0f - 0.45f * med_w);
+
+  float mm = mm_torso + (mm_arm - mm_torso) * arm_w;
+  mm = mm + (mm_leg - mm) * leg_w;
 
   // Clamp strictly inside clinical living adult dermal-epidermal barrier bounds [0.65 mm, 4.4 mm]
   return std::clamp(mm, 0.65f, 4.40f) * 0.001f * std::clamp(st_scale, 0.80f, 1.25f);
@@ -111,13 +107,16 @@ void build_skin_layer_from_sat_pair(
     bool include_limbs,
     ProceduralBoneMesh& out_tor,
     ProceduralBoneMesh& out_lmb) {
-  // 1. Collect unified welded normals across BOTH torso and limb SAT shells so skin displacement
-  //    at shoulder/axilla/hip boundaries has ZERO seam gap and 100% C1 continuous normals!
+  // 1. Collect unified welded normals AND cross-part seam bitmask across BOTH torso and limb SAT shells
+  //    so skin displacement at shoulder/axilla/hip boundaries has 0.000 mm seam gap and 100% C1 continuous normals!
   std::unordered_map<int64_t, V3> weld_nrm;
-  weld_nrm.reserve((sat_tor ? sat_tor->positions.size() / 3u : 0u) +
-                   (sat_lmb ? sat_lmb->positions.size() / 3u : 0u));
+  std::unordered_map<int64_t, uint8_t> weld_part_mask;
+  const size_t est_v = (sat_tor ? sat_tor->positions.size() / 3u : 0u) +
+                       (sat_lmb ? sat_lmb->positions.size() / 3u : 0u);
+  weld_nrm.reserve(est_v);
+  weld_part_mask.reserve(est_v);
 
-  auto accum_normals = [&](const ProceduralBoneMesh* src) {
+  auto accum_normals = [&](const ProceduralBoneMesh* src, uint8_t part_bit) {
     if (!src) return;
     const size_t nv = src->positions.size() / 3u;
     const bool has_n = (src->normals.size() == src->positions.size());
@@ -125,12 +124,14 @@ void build_skin_layer_from_sat_pair(
       const V3 p{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
       const V3 n = has_n ? V3{src->normals[i * 3u], src->normals[i * 3u + 1u], src->normals[i * 3u + 2u]}
                          : V3{0.0f, 1.0f, 0.0f};
-      auto& acc = weld_nrm[quant_key(p)];
+      const int64_t k = quant_key(p);
+      auto& acc = weld_nrm[k];
       acc = acc + n;
+      weld_part_mask[k] |= part_bit;
     }
   };
-  accum_normals(sat_tor);
-  accum_normals(sat_lmb);
+  accum_normals(sat_tor, 1u);
+  accum_normals(sat_lmb, 2u);
   for (auto& kv : weld_nrm) {
     kv.second = norm3(kv.second);
   }
@@ -148,12 +149,16 @@ void build_skin_layer_from_sat_pair(
     dst.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
     if (dst.vertex_ao.size() != nv) dst.vertex_ao.assign(nv, 232u);
 
-    // 2. Smooth extrusion normal field across 1-ring neighbors (2 passes) so concave creases (sternum,
-    //    axilla, clavicle) NEVER self-cross or expose underlying yellow SAT triangles!
+    // 2. Smooth extrusion normal field across 1-ring neighbors (2 passes) while PINNING shared torso/limb
+    //    seam vertices strictly to `weld_nrm` so BOTH halves displace identically with 0.000 mm crack!
     std::vector<V3> ext_n(nv);
+    std::vector<uint8_t> is_shared_seam(nv, 0u);
     for (size_t i = 0; i < nv; ++i) {
       const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
-      const auto it = weld_nrm.find(quant_key(p0));
+      const int64_t k = quant_key(p0);
+      const auto it = weld_nrm.find(k);
+      const auto mit = weld_part_mask.find(k);
+      if (mit != weld_part_mask.end() && mit->second == 3u) is_shared_seam[i] = 1u;
       ext_n[i] = (it != weld_nrm.end())
                      ? it->second
                      : ((src->normals.size() == src->positions.size())
@@ -169,16 +174,18 @@ void build_skin_layer_from_sat_pair(
         acc_n[i1] = acc_n[i1] + (ext_n[i0] + ext_n[i2]) * 0.25f;
         acc_n[i2] = acc_n[i2] + (ext_n[i0] + ext_n[i1]) * 0.25f;
       }
-      for (size_t i = 0; i < nv; ++i) ext_n[i] = norm3(acc_n[i]);
+      for (size_t i = 0; i < nv; ++i) {
+        if (!is_shared_seam[i]) ext_n[i] = norm3(acc_n[i]);
+      }
     }
 
-    // Displace each SAT vertex outward along the smoothed unified normal by regional skin thickness
+    // Displace each SAT vertex outward along the smoothed unified normal by continuous regional skin thickness
     for (size_t i = 0; i < nv; ++i) {
       const V3 p0{src->positions[i * 3u], src->positions[i * 3u + 1u], src->positions[i * 3u + 2u]};
       const V3 n_u = ext_n[i];
 
-      float d_skin = eval_regional_skin_thickness_m(p0, n_u, is_torso_part, thick_mm, st_scale);
-      if (is_torso_part && p0.y > 1.15f * st_scale && p0.y < 1.48f * st_scale && p0.z > 0.04f * st_scale) {
+      float d_skin = eval_regional_skin_thickness_m(p0, n_u, thick_mm, st_scale);
+      if (p0.y > 1.15f * st_scale && p0.y < 1.48f * st_scale && p0.z > 0.04f * st_scale && std::fabs(p0.x) < 0.16f * st_scale) {
         d_skin = std::max(d_skin, 0.0018f * st_scale);  // Zero sternal/clavicular SAT poke-through!
       }
       // In HemisectedLayerDissection mode, peel skin cleanly off the Right anatomical side (`x < 0`)
@@ -191,11 +198,12 @@ void build_skin_layer_from_sat_pair(
       V3 p_out = p0 + n_u * d_skin;
 
       // Guarantee medial thigh separation on legs so skin thickness never crosses x = 0!
-      if (!is_torso_part && p0.y < 0.82f * st_scale) {
+      if (p0.y < 0.82f * st_scale && std::fabs(p0.x) < 0.025f * st_scale) {
         const float min_med = 0.00025f * st_scale;
         if (p0.x > 0.0f && p_out.x < min_med) p_out.x = min_med;
         if (p0.x < 0.0f && p_out.x > -min_med) p_out.x = -min_med;
       }
+      (void)is_torso_part;
 
       if (!std::isfinite(p_out.x) || !std::isfinite(p_out.y) || !std::isfinite(p_out.z)) {
         p_out = p0;

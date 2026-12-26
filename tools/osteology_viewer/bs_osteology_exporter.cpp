@@ -391,6 +391,23 @@ void append_morph_bundle_entry(
 
   const bool morphable = (sm.total_vertices() == nv_f && sa.total_vertices() == nv_f &&
                           sm.total_triangles() * 3u == ni_f);
+  if (!morphable && key == "FullSkeleton206") {
+    std::fprintf(stderr,
+                 "[atlas_export] WARNING %s morph=0: F28=%u (parts=%zu), M28=%zu (parts=%zu), F82=%zu (parts=%zu)\n",
+                 key.c_str(), nv_f, sf.parts.size(), sm.total_vertices(), sm.parts.size(),
+                 sa.total_vertices(), sa.parts.size());
+    const size_t mp = std::min({sf.parts.size(), sm.parts.size(), sa.parts.size()});
+    for (size_t pi = 0; pi < mp; ++pi) {
+      const size_t vf = sf.parts[pi].positions.size() / 3u;
+      const size_t vm = sm.parts[pi].positions.size() / 3u;
+      const size_t va = sa.parts[pi].positions.size() / 3u;
+      if (vf != vm || vf != va || sf.parts[pi].name != sm.parts[pi].name || sf.parts[pi].name != sa.parts[pi].name) {
+        std::fprintf(stderr, "  mismatch part[%zu]: F28(%s)=%zu, M28(%s)=%zu, F82(%s)=%zu\n",
+                     pi, sf.parts[pi].name.c_str(), vf, sm.parts[pi].name.c_str(), vm,
+                     sa.parts[pi].name.c_str(), va);
+      }
+    }
+  }
   while ((bin.size() & 3u) != 0u) bin.push_back(0u);
 
   const auto [mn_f, mx_f] = compute_bbox(sf);

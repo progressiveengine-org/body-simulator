@@ -27,10 +27,13 @@
 namespace bs::render {
 
 enum class StudioLightPreset : uint8_t {
-  PhotoStudio = 0u,   // Neutral-warm macro softbox cyclorama (default)
-  MuseumWarm = 1u,    // Warm chiaroscuro museum velvet
-  SurgicalOR = 2u,    // Crisp 6200K overhead surgical scialytic ring
-  LabBright = 3u,     // High-key white medical publication cyclorama
+  PhotoStudio = 0u,       // Neutral-warm macro softbox cyclorama (default)
+  MuseumWarm = 1u,        // Warm chiaroscuro museum velvet
+  SurgicalOR = 2u,        // Crisp 6200K overhead surgical scialytic ring
+  LabBright = 3u,         // High-key white medical publication cyclorama
+  OvercastDaylight = 4u,  // Stage 4.28 Natural 6000K north-window overcast daylight + earthen bounce
+  GoldenHour = 5u,        // Stage 4.28 Low 3800K warm golden-hour sun + cool azure zenith fill
+  IndustrialLoft = 6u,    // Stage 4.28 Baunatal Union workshop clerestory skylight + tungsten practical fill
 };
 
 enum class StudioQualityTier : uint8_t {

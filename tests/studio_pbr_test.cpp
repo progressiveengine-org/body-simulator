@@ -88,6 +88,15 @@ int main() {
   BS_REQUIRE(std::strstr(sh.trans_fs, "TearDropletRefractive") != nullptr);
   BS_REQUIRE(std::strstr(sh.trans_fs, "HairVellusPeachFuzz") != nullptr);
   BS_REQUIRE(std::strstr(sh.bone_fs, "uPupilState") != nullptr);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "lashCombI") != nullptr);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "fTwill") != nullptr);
+  BS_REQUIRE(std::strstr(sh.trans_fs, "mulV") != nullptr);
+  // Stage 4.28 Natural Environmental IBL key directions (GoldenHour lower elevation than SurgicalOR!)
+  const auto k_day = studio_key_light_dir(StudioLightPreset::OvercastDaylight, 0.0f);
+  const auto k_gld = studio_key_light_dir(StudioLightPreset::GoldenHour, 0.0f);
+  const auto k_lft = studio_key_light_dir(StudioLightPreset::IndustrialLoft, 0.0f);
+  const auto k_or  = studio_key_light_dir(StudioLightPreset::SurgicalOR, 0.0f);
+  BS_REQUIRE(k_gld[1] < k_day[1] && k_day[1] < k_lft[1] && k_lft[1] < k_or[1]);
   const auto vellus = tissue_optical_profile(BoneMaterialKind::HairVellusPeachFuzz);
   BS_REQUIRE(std::fabs(vellus.ior - 1.54f) < 1e-3f && vellus.sss_strength > 0.70f);
   const auto ear_cart = tissue_optical_profile(BoneMaterialKind::AuricularElasticCartilage);

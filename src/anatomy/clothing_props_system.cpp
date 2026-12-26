@@ -536,11 +536,29 @@ SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
   SkinSubstrate sub{};
   std::unordered_map<int64_t, uint32_t> welded_idx;
   welded_idx.reserve(16000u);
-  auto quant_weld = [](const V3& p) -> int64_t {
+  // Estimate standing height so medial Left-Leg (`x >= 0`) and Right-Leg (`x < 0`) vertices below the perineum
+  // (`y < 0.85 * h_est`) NEVER weld across the sagittal midline (`x = 0`), preventing cross-leg stretched curtains
+  // and medial shin poke-through during contrapposto, walking & running poses!
+  float h_ymin = 1e9f, h_ymax = -1e9f;
+  for (const auto& p : skel.parts) {
+    if (p.name != "Skin_IntegumentTorso" && p.name != "Skin_IntegumentLimbs") continue;
+    for (size_t i = 1u; i < p.positions.size(); i += 3u) {
+      h_ymin = std::min(h_ymin, p.positions[i]);
+      h_ymax = std::max(h_ymax, p.positions[i]);
+    }
+  }
+  const float h_est_w = (h_ymax > h_ymin + 0.5f) ? ((h_ymax - h_ymin) / 0.88f) : 1.72f;
+  auto quant_weld = [&](const V3& p, uint8_t jid) -> int64_t {
     const int64_t ix = static_cast<int64_t>(std::llround(p.x * 600.0f)) + 100000;
     const int64_t iy = static_cast<int64_t>(std::llround(p.y * 600.0f)) + 100000;
     const int64_t iz = static_cast<int64_t>(std::llround(p.z * 600.0f)) + 100000;
-    return ((ix & 0x1FFFFFLL) << 42) | ((iy & 0x1FFFFFLL) << 21) | (iz & 0x1FFFFFLL);
+    int64_t side_salt = 0;
+    if (p.y < 0.855f * h_est_w) {
+      if (jid == 14u || jid == 16u || jid == 18u) side_salt = 1;
+      else if (jid == 15u || jid == 17u || jid == 19u) side_salt = 2;
+      else side_salt = (p.x >= 0.0f) ? 1 : 2;
+    }
+    return ((side_salt & 0x3LL) << 60) | ((ix & 0xFFFFFLL) << 40) | ((iy & 0xFFFFFLL) << 20) | (iz & 0xFFFFFLL);
   };
   auto append = [&](const ProceduralBoneMesh* m, uint8_t tor_flag) {
     if (!m || m->positions.empty() || m->indices.empty()) return;
@@ -551,7 +569,8 @@ SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
       const V3 n = (m->normals.size() == m->positions.size())
                        ? norm3({m->normals[i * 3u], m->normals[i * 3u + 1u], m->normals[i * 3u + 2u]})
                        : V3{0.0f, 1.0f, 0.0f};
-      const int64_t key = quant_weld(p);
+      const uint8_t jid_i = (i < m->vertex_joint_id.size()) ? m->vertex_joint_id[i] : 2u;
+      const int64_t key = quant_weld(p, jid_i);
       auto it = welded_idx.find(key);
       if (it != welded_idx.end()) {
         const uint32_t dst_i = it->second;
@@ -1046,9 +1065,20 @@ void append_draped_garment(
   std::vector<int32_t> remap(snv, -1);
   std::vector<uint32_t> src_ids;
   std::vector<uint32_t> local_tris;
+  auto is_left_leg_j = [](uint8_t j) -> bool { return j == 14u || j == 16u || j == 18u; };
+  auto is_right_leg_j = [](uint8_t j) -> bool { return j == 15u || j == 17u || j == 19u; };
   for (size_t t = 0; t + 2u < sub.tris.size(); t += 3u) {
     const uint32_t a = sub.tris[t], b = sub.tris[t + 1u], c = sub.tris[t + 2u];
     if (!v_keep[a] || !v_keep[b] || !v_keep[c]) continue;
+    // Stage 4.28 Guarantee ZERO cross-leg bridging triangles below the crotch (`y < 0.80 * h_scale`)!
+    if (gs.is_lower_garment) {
+      const float y_avg = (sub.pos[a].y + sub.pos[b].y + sub.pos[c].y) / (3.0f * h_scale);
+      if (y_avg < 0.805f) {
+        const bool any_l = is_left_leg_j(sub.jid_a[a]) || is_left_leg_j(sub.jid_a[b]) || is_left_leg_j(sub.jid_a[c]);
+        const bool any_r = is_right_leg_j(sub.jid_a[a]) || is_right_leg_j(sub.jid_a[b]) || is_right_leg_j(sub.jid_a[c]);
+        if (any_l && any_r) continue;
+      }
+    }
     auto add_v = [&](uint32_t si) -> uint32_t {
       if (remap[si] >= 0) return static_cast<uint32_t>(remap[si]);
       const uint32_t ni = static_cast<uint32_t>(src_ids.size());
@@ -1101,7 +1131,9 @@ void append_draped_garment(
       off += gs.sleeve_ease_m * (0.45f + 0.55f * cuff_taper) * cap_taper * h_scale;
     } else if (gs.is_lower_garment) {
       const float leg_w = 1.0f - smoothstep01(0.18f, 0.78f, yh);
-      off += (0.007f + 0.009f * leg_w) * h_scale;
+      // Generous knee/shin ease prevents medial lower-leg skin poke-through during contrapposto & stride flexion!
+      const float knee_shin = smoothstep01(0.14f, 0.28f, yh) * (1.0f - smoothstep01(0.56f, 0.74f, yh));
+      off += (0.0082f + 0.0105f * leg_w + 0.0038f * knee_shin) * h_scale;
     }
 
     V3 q = p0 + push_n * off;
@@ -1346,12 +1378,17 @@ void append_draped_garment(
       const V3 pb_in = pb - nb_v * rim_in;
       const V3 edge_n = norm3(cross3(pb - pa, na_v));
       const uint8_t rmat = dst.vertex_material[dst_vb + a];
-      const uint8_t jid = sub.jid_a[src_ids[a]];
+      const uint32_t sa = src_ids[a], sb = src_ids[b];
       const uint32_t rv = static_cast<uint32_t>(dst.positions.size() / 3u);
-      push_vert(dst, pa, edge_n, rmat, jid, 0.78f);
-      push_vert(dst, pb, edge_n, rmat, jid, 0.78f);
-      push_vert(dst, pb_in, edge_n, rmat, jid, 0.62f);
-      push_vert(dst, pa_in, edge_n, rmat, jid, 0.62f);
+      auto push_hem_v = [&](const V3& pp, uint32_t s_src, float ao_v) {
+        push_vert(dst, pp, edge_n, rmat, sub.jid_a[s_src], ao_v);
+        dst.vertex_joint_id_b.back() = sub.jid_b[s_src];
+        dst.vertex_joint_w_a.back() = sub.jw_a[s_src];
+      };
+      push_hem_v(pa, sa, 0.78f);
+      push_hem_v(pb, sb, 0.78f);
+      push_hem_v(pb_in, sb, 0.62f);
+      push_hem_v(pa_in, sa, 0.62f);
       dst.indices.push_back(rv); dst.indices.push_back(rv + 1u); dst.indices.push_back(rv + 2u);
       dst.indices.push_back(rv); dst.indices.push_back(rv + 2u); dst.indices.push_back(rv + 3u);
     }
@@ -1439,7 +1476,7 @@ void append_draped_garment(
         }
       }
     } else {
-      // Crisp vertical front storm-flap / waterproof zipper placket + brushed metal pull!
+      // Crisp vertical front storm-flap / waterproof zipper placket + metallic zipper teeth track + brushed pull!
       std::vector<V3> placket;
       placket.reserve(static_cast<size_t>(kLP + 1));
       for (int k = 0; k <= kLP; ++k) {
@@ -1449,8 +1486,13 @@ void append_draped_garment(
         placket.push_back({0.0f, yh * h_scale, z_live + 0.0032f * h_scale});
       }
       emit_tube(dst, placket, 0.0038f * h_scale, 0.0125f * h_scale, 8, false, gs.primary_mat, 2u, 0.84f, true);
+      // Fine metallic zipper-tooth track running flush along the center placket crease
+      std::vector<V3> zip_track = placket;
+      for (auto& zp_i : zip_track) zp_i.z += 0.0036f * h_scale;
+      emit_tube(dst, zip_track, 0.0014f * h_scale, 0.0020f * h_scale, 6, false,
+                static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.86f, true);
       const V3 zp = placket.back();
-      emit_box(dst, zp + V3{0.0f, -0.012f * h_scale, 0.0042f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+      emit_box(dst, zp + V3{0.0f, -0.012f * h_scale, 0.0052f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
                {0.0046f * h_scale, 0.0110f * h_scale, 0.0025f * h_scale},
                static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.94f);
     }
@@ -1548,7 +1590,9 @@ void emit_sleeve_hv_stripes(
   }
 }
 
-/// Builds rugged sculpted 3D adult leather work/field boots around live `Skin_Feet`!
+/// Stage 4.28 Anatomically Contoured 3D Adult Lace-Up Work / Field Boots around live `Skin_Feet`:
+/// Rounded-almond contoured lugged outsole (ZERO flat plank rectangles!), full forefoot-to-ankle leather shell
+/// enclosing 100% of `Skin_Feet`, padded ankle collar, anterior tongue & 5 pairs of criss-cross laces + eyelets!
 void emit_sculpted_boots(
     ProceduralBoneMesh& dst,
     const ProceduralSkeleton& skel,
@@ -1558,6 +1602,8 @@ void emit_sculpted_boots(
   for (const auto& p : skel.parts) {
     if (p.name == "Skin_Feet" && !p.positions.empty()) { feet = &p; break; }
   }
+  const uint8_t sole_mat = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
+  const uint8_t eye_mat = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
   for (int side = 0; side < 2; ++side) {
     const float sx = (side == 0) ? 1.0f : -1.0f;
     const uint8_t j_foot = (side == 0) ? 18u : 19u;
@@ -1577,33 +1623,77 @@ void emit_sculpted_boots(
       fmax = {sx > 0 ? 0.145f * h_scale : -0.055f * h_scale, 0.105f * h_scale, 0.175f * h_scale};
     }
     const float cx = 0.5f * (fmin.x + fmax.x);
-    const float rx = std::max(0.048f * h_scale, 0.5f * (fmax.x - fmin.x) + 0.008f * h_scale);
-    const float z0 = fmin.z - 0.010f * h_scale;
-    const float z1 = fmax.z + 0.014f * h_scale;
-    const float y_sole = 0.022f * h_scale;
-    const float y_cuff = 0.148f * h_scale;
+    const float rx = std::max(0.049f * h_scale, 0.5f * (fmax.x - fmin.x) + 0.0085f * h_scale);
+    const float z0 = fmin.z - 0.011f * h_scale;
+    const float z1 = fmax.z + 0.016f * h_scale;
+    const float y_ground = std::max(0.0f, fmin.y - 0.004f * h_scale);
+    const float y_sole = y_ground + 0.022f * h_scale;
+    const float y_toe_top = std::max(y_sole + 0.036f * h_scale, fmin.y + 0.058f * h_scale);
+    const float y_cuff = std::max(0.156f * h_scale, fmax.y + 0.036f * h_scale);
 
-    emit_box(dst, {cx, y_sole * 0.5f, 0.5f * (z0 + z1)}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-             {rx * 1.05f, y_sole * 0.5f, 0.5f * (z1 - z0)},
-             static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), j_foot, 0.72f);
+    // Helper: contoured anatomical foot planform (`s in [0..kS)` around perimeter) — rounded toe, curved arch waist, snug heel!
+    constexpr int kS = 28;
+    auto eval_boot_ring = [&](float y, float z_front, float z_back, float rx_scale, float toe_round,
+                              float ao_v, uint8_t mat_v) {
+      const float zc = 0.5f * (z_front + z_back);
+      const float rz = std::max(0.042f * h_scale, 0.5f * (z_front - z_back));
+      for (int s = 0; s < kS; ++s) {
+        const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kS);
+        const float ca = std::cos(ang), sa = std::sin(ang);
+        // Subtle arch-waist narrowing near midfoot (`sa ~ -0.1`) & rounded almond toebox at front (`sa > 0.4`)!
+        const float waist = 1.0f - 0.12f * std::exp(-std::pow((sa + 0.08f) / 0.34f, 2.0f));
+        const float toe_taper = 1.0f - toe_round * smoothstep01(0.42f, 1.0f, sa);
+        const float heel_taper = 1.0f - 0.16f * smoothstep01(0.45f, 1.0f, -sa);
+        const float rxl = rx * rx_scale * waist * toe_taper * heel_taper;
+        const float px = cx + ca * rxl;
+        const float pz = zc + sa * rz;
+        const V3 nrm = norm3({ca / std::max(rxl, 1e-4f), 0.10f, sa / std::max(rz, 1e-4f)});
+        push_vert(dst, {px, y, pz}, nrm, mat_v, j_foot, ao_v);
+      }
+    };
 
-    constexpr int kR = 8, kS = 24;
+    // 1. Contoured Dark Rubber Lugged Outsole (3 vertical rings + bottom sole cap + welt rim)
+    {
+      const uint32_t sb = static_cast<uint32_t>(dst.positions.size() / 3u);
+      eval_boot_ring(y_ground, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.04f, 0.24f, 0.42f, sole_mat);
+      eval_boot_ring(y_ground + 0.011f * h_scale, z1 + 0.003f * h_scale, z0 - 0.002f * h_scale, 1.06f, 0.24f, 0.46f, sole_mat);
+      eval_boot_ring(y_sole, z1, z0, 1.03f, 0.24f, 0.52f, sole_mat);
+      for (int r = 0; r < 2; ++r) {
+        for (int s = 0; s < kS; ++s) {
+          const uint32_t sn = static_cast<uint32_t>((s + 1) % kS);
+          const uint32_t a0 = sb + static_cast<uint32_t>(r * kS + s);
+          const uint32_t a1 = sb + static_cast<uint32_t>(r * kS) + sn;
+          const uint32_t b0 = a0 + static_cast<uint32_t>(kS);
+          const uint32_t b1 = a1 + static_cast<uint32_t>(kS);
+          dst.indices.push_back(a0); dst.indices.push_back(b0); dst.indices.push_back(b1);
+          dst.indices.push_back(a0); dst.indices.push_back(b1); dst.indices.push_back(a1);
+        }
+      }
+      // Flat bottom tread cap
+      const uint32_t ctr_b = static_cast<uint32_t>(dst.positions.size() / 3u);
+      push_vert(dst, {cx, y_ground, 0.5f * (z0 + z1)}, {0, -1, 0}, sole_mat, j_foot, 0.36f);
+      for (int s = 0; s < kS; ++s) {
+        const uint32_t sn = static_cast<uint32_t>((s + 1) % kS);
+        dst.indices.push_back(ctr_b); dst.indices.push_back(sb + sn); dst.indices.push_back(sb + static_cast<uint32_t>(s));
+      }
+    }
+
+    // 2. Full Continuous Contoured Leather Boot Upper (v = 0..1: rounded toebox -> instep vamp -> ankle shaft!)
+    //    Keeps full forefoot length `z1` well past `y_toe_top` so ZERO dorsal toe skin can ever poke out!
+    constexpr int kR = 12;
     const uint32_t vb = static_cast<uint32_t>(dst.positions.size() / 3u);
     for (int r = 0; r <= kR; ++r) {
       const float v = static_cast<float>(r) / static_cast<float>(kR);
       const float y = y_sole + (y_cuff - y_sole) * v;
-      const float z_f = z1 - (z1 - (z0 + 0.105f * h_scale)) * smoothstep01(0.18f, 0.56f, v);
-      const float z_b = z0 + 0.008f * h_scale * v;
-      const float zc = 0.5f * (z_f + z_b);
-      const float rz = std::max(0.042f * h_scale, 0.5f * (z_f - z_b));
-      const float rxl = rx * (1.02f - 0.14f * smoothstep01(0.35f, 0.90f, v));
-      for (int s = 0; s < kS; ++s) {
-        const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kS);
-        const float px = cx + std::cos(ang) * rxl;
-        const float pz = zc + std::sin(ang) * rz;
-        const V3 nrm = norm3({std::cos(ang) / rxl, 0.15f * v, std::sin(ang) / rz});
-        push_vert(dst, {px, y, pz}, nrm, upper_mat, j_foot, 0.80f + 0.10f * v);
-      }
+      // Full forefoot toebox up to `v = 0.28`, sweeping smoothly over the instep `v = 0.28..0.64` into ankle shaft!
+      const float vamp_t = smoothstep01(0.24f, 0.64f, v);
+      const float z_ankle_f = z0 + 0.118f * h_scale;
+      const float z_f = z1 - (z1 - z_ankle_f) * vamp_t;
+      const float z_b = z0 + 0.010f * h_scale * smoothstep01(0.15f, 0.85f, v);
+      const float rxs = 1.01f - 0.15f * smoothstep01(0.38f, 0.92f, v);
+      const float toe_r = 0.24f * (1.0f - vamp_t) + 0.08f * vamp_t;
+      const float ao_v = 0.74f + 0.16f * v;
+      eval_boot_ring(y, z_f, z_b, rxs, toe_r, ao_v, upper_mat);
     }
     for (int r = 0; r < kR; ++r) {
       for (int s = 0; s < kS; ++s) {
@@ -1616,9 +1706,39 @@ void emit_sculpted_boots(
         dst.indices.push_back(a0); dst.indices.push_back(b1); dst.indices.push_back(a1);
       }
     }
-    const V3 toe_c{cx, y_sole + 0.022f * h_scale, z1 - 0.032f * h_scale};
-    emit_cylinder(dst, toe_c - V3{0, 0, 0.030f * h_scale}, toe_c + V3{0, -0.005f * h_scale, 0.026f * h_scale},
-                  rx * 0.96f, rx * 0.68f, 16, true, upper_mat, j_foot, 0.86f);
+
+    // 3. Sculpted Dome Toe-Cap Bridge + Padded Leather Ankle Collar + 5 Criss-Cross Boot Laces & Brass Eyelets!
+    const float y_mid_vamp = 0.5f * (y_sole + y_toe_top);
+    const V3 toe_p0{cx, y_mid_vamp + 0.008f * h_scale, z0 + 0.135f * h_scale};
+    const V3 toe_p1{cx, y_sole + 0.020f * h_scale, z1 - 0.012f * h_scale};
+    emit_cylinder(dst, toe_p0, toe_p1, rx * 0.90f, rx * 0.64f, 18, true, upper_mat, j_foot, 0.86f);
+    // Padded collar ring around boot top (`y_cuff`)
+    {
+      const float z_cf = z0 + 0.118f * h_scale;
+      const float z_cb = z0 + 0.010f * h_scale;
+      const float zcc = 0.5f * (z_cf + z_cb);
+      const float rzc = std::max(0.044f * h_scale, 0.5f * (z_cf - z_cb));
+      std::vector<V3> collar;
+      for (int s = 0; s < 20; ++s) {
+        const float a = 2.0f * kPi * static_cast<float>(s) / 20.0f;
+        collar.push_back({cx + std::cos(a) * (rx * 0.87f), y_cuff, zcc + std::sin(a) * (rzc + 0.002f * h_scale)});
+      }
+      emit_tube(dst, collar, 0.0065f * h_scale, 0.0090f * h_scale, 8, true, sole_mat, j_foot, 0.78f);
+    }
+    // 5 pairs of criss-cross boot laces & metallic eyelets ascending the instep/tongue
+    for (int li = 0; li < 5; ++li) {
+      const float t = static_cast<float>(li) / 4.0f;
+      const float ly = (y_toe_top + 0.004f * h_scale) + t * (y_cuff - y_toe_top - 0.018f * h_scale);
+      const float lz = (z0 + 0.168f * h_scale) - t * 0.046f * h_scale;
+      const float lw = rx * (0.44f - 0.06f * t);
+      emit_cylinder(dst, {cx - lw, ly, lz}, {cx + lw, ly + 0.006f * h_scale, lz - 0.003f * h_scale},
+                    0.0022f * h_scale, 0.0022f * h_scale, 6, true, sole_mat, j_foot, 0.65f);
+      for (float es : {-1.0f, 1.0f}) {
+        const V3 ep{cx + es * lw, ly, lz};
+        emit_cylinder(dst, ep - V3{0, 0, 0.002f * h_scale}, ep + V3{0, 0, 0.003f * h_scale},
+                      0.0028f * h_scale, 0.0028f * h_scale, 8, true, eye_mat, j_foot, 0.94f);
+      }
+    }
   }
 }
 
@@ -2468,14 +2588,13 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       }
 
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
-        // Iconic Dual-Head Medical Stethoscope draped naturally over clavicles/vest + waist utility belt +
-        // sculpted folded pale-blue nitrile gloves tucked cleanly at right hip!
+        // Iconic Dual-Head Medical Stethoscope draped naturally in parallel over clavicles/vest (ZERO chest X-cross!)
         std::vector<V3> steth;
         for (int i = 0; i <= 24; ++i) {
           const float u = static_cast<float>(i) / 24.0f;
-          const float a = -0.16f * kPi + u * 2.32f * kPi;
-          const float drop = (u < 0.22f || u > 0.78f)
-                                 ? (0.145f * h_scale * (1.0f - std::min(u, 1.0f - u) / 0.22f))
+          const float a = 0.24f * kPi + u * 1.52f * kPi;
+          const float drop = (u < 0.24f || u > 0.76f)
+                                 ? (0.135f * h_scale * (1.0f - std::min(u, 1.0f - u) / 0.24f))
                                  : 0.0f;
           const float x = na.cx + std::sin(a) * (na.rx + 0.026f * h_scale);
           const float y = na.y_base + 0.012f * h_scale - drop;

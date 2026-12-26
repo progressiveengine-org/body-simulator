@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v127"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v128"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -237,9 +237,27 @@ def main() -> int:
         [exe, "--target", "FullSkeleton206", "--organs", "renal_cutaway", "--organs-only", "--sex", "female",
          "--age", "24", "--yaw", "12", "--pitch", "4", "--dist", "1.95", "--fov", "28",
          "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_o04_renal_pyramids_calyces_cutaway.png"],
+
+        # Sheet 13 — Stage 4.28 Natural Environmental IBL Lighting, Eye Photorealism 2.0 & Clothing 3.0
+        full_base + ["--preset", "daylight", "--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "2048",
+                     "--gaze-camera", "--dof", "0.28", "--grain", "0.004", "--yaw", "14", "--pitch", "2",
+                     "--cam-y", "0.68", "--cam-z", "0.05", "--dist", "0.52", "--fov", "20", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_k01_hannah_daylight_window_eye2.png"],
+        full_base + ["--preset", "golden", "--outfit", "auto", "--character", "lukas_weber", "--skin-res", "2048",
+                     "--gaze-camera", "--dof", "0.28", "--grain", "0.004", "--yaw", "-16", "--pitch", "2",
+                     "--cam-y", "0.67", "--cam-z", "0.05", "--dist", "0.66", "--fov", "22", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_k02_lukas_golden_hour_wool_fuzz.png"],
+        full_base + ["--preset", "loft", "--outfit", "auto", "--character", "heinrich_engelhardt", "--skin-res", "2048",
+                     "--gaze-camera", "--dof", "0.28", "--grain", "0.004", "--yaw", "-14", "--pitch", "2",
+                     "--cam-y", "0.67", "--cam-z", "0.05", "--dist", "0.66", "--fov", "22", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_k03_doc_industrial_loft_ar_eyes.png"],
+        full_base + ["--preset", "daylight", "--outfit", "auto", "--pose", "contrapposto_l", "--skin-res", "1024",
+                     "--character", "hannah_moeller", "--gaze-camera", "--yaw", "14", "--pitch", "4", "--dist", "2.65",
+                     "--fov", "38", "--width", "1024", "--height", "1024",
+                     "--out", f"{out}/{tag}_k04_hannah_cloth3_boots_daylight.png"],
     ]
 
-    # Sheet 0 — Full 12-Character Baunatal Union Cast Grid
+    # Sheet 0 — Full 12-Character Baunatal Union Cast Grid (Stage 4.28 Natural North-Window Daylight IBL!)
     cast_specs = [
         ("c01_lukas",  "lukas_weber",         "portrait_relaxed", -12),
         ("c02_artjom", "artjom_reichert",     "portrait_relaxed",  12),
@@ -256,7 +274,7 @@ def main() -> int:
     ]
     for slug, ch, pose, yaw in cast_specs:
         jobs.append(full_base + [
-            "--outfit", "auto", "--pose", pose, "--gaze-camera", "--dof", "0.18", "--grain", "0.004",
+            "--preset", "daylight", "--outfit", "auto", "--pose", pose, "--gaze-camera", "--dof", "0.18", "--grain", "0.004",
             "--skin-res", "1024", "--character", ch, "--yaw", str(yaw), "--pitch", "3",
             "--cam-y", "0.42", "--dist", "1.78", "--fov", "28", "--width", "768", "--height", "768",
             "--out", f"{out}/{tag}_{slug}.png",
@@ -367,6 +385,13 @@ def main() -> int:
            ("C. Heart Coronal Cutaway + Conduction: 4 Chambers, Valves, Trabeculae Carneae, SA/AV Nodes & Purkinje Fibers", f"{out}/{tag}_o03_heart_valves_trabeculae_conduction.png"),
            ("D. Renal Coronal Cutaway: Cortex, Medullary Pyramids, Columns of Bertin, Calyces & Arcuate Vasculature", f"{out}/{tag}_o04_renal_pyramids_calyces_cutaway.png")])
 
+    sheet(f"{tag}_sheet13_cinema_lighting_and_cloth3.png",
+          f"Body Simulator {tag} — Stage 4.28 Natural Environmental IBL, Eye Photorealism 2.0 (Lash AO + Caustic) & Clothing 3.0 (2K)",
+          [("A. #07 Hannah in Overcast Window Daylight: Multi-Pane Catchlight, Lash Comb AO & Deep Corneal Caustic", f"{out}/{tag}_k01_hannah_daylight_window_eye2.png"),
+           ("B. #01 Lukas in Golden Hour (3800K): Low Sun + Azure Sky Fill, Topstitching & Tactile Wool Rim Fuzz", f"{out}/{tag}_k02_lukas_golden_hour_wool_fuzz.png"),
+           ("C. #08 Doc in Baunatal Industrial Loft: Clerestory Skylight + Tungsten Practical Fill & Clear AR Lenses", f"{out}/{tag}_k03_doc_industrial_loft_ar_eyes.png"),
+           ("D. #07 Hannah Contrapposto Clothing 3.0: Zero Moire Twill, Zero Leg Curtain, Parallel Steth & Lace-Up Boots", f"{out}/{tag}_k04_hannah_cloth3_boots_daylight.png")])
+
     cast_labels = [
         ("#01 Lukas Weber (22) - Speaker", f"{out}/{tag}_c01_lukas.png"),
         ("#02 Artjom Reichert (22) - Spindle", f"{out}/{tag}_c02_artjom.png"),
@@ -383,7 +408,7 @@ def main() -> int:
     ]
     grid = Image.new("RGB", (2560, 2120), (12, 16, 22))
     gdr = ImageDraw.Draw(grid)
-    gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (STAGE 4.18-4.21 CONTACT SHADOWS + HAIR 2.0 + CLOTHING 2.0 + WET LIPS)", fill=(238, 244, 255), font=ft)
+    gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (STAGE 4.28 OVERCAST DAYLIGHT IBL + EYE 2.0 + CLOTHING 3.0 + WATERTIGHT SKIN)", fill=(238, 244, 255), font=ft)
     cw, ch = 640, 680
     for idx, (lbl, path) in enumerate(cast_labels):
         r, c = idx // 4, idx % 4
@@ -392,7 +417,7 @@ def main() -> int:
         gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
         grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
     grid.save(os.path.join(out, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 11 audit sheets (sheet0..sheet10) in {out}", flush=True)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 14 audit sheets (sheet0..sheet13) in {out}", flush=True)
     return 0
 
 

@@ -678,7 +678,7 @@ HairBuildResult attach_hair_to_skeleton(
                                    ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                    : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
       const bool is_short_cut = (cfg.len_top_m < 0.065f);
-      const float min_fw = (ger_thin > 0.35f) ? 0.68f : 0.56f;
+      const float min_fw = (!opt.preserve_morph_topology && ger_thin > 0.35f) ? 0.68f : 0.56f;
       const size_t nt = face->indices.size() / 3u;
       for (size_t t = 0; t < nt; ++t) {
         const uint32_t a = face->indices[t * 3u], b = face->indices[t * 3u + 1u], c = face->indices[t * 3u + 2u];

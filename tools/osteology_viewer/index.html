@@ -1472,6 +1472,18 @@
       domeBot = vec3(0.28, 0.28, 0.29); domeMid = vec3(0.46, 0.48, 0.51); domeTop = vec3(0.68, 0.71, 0.75);
       keyCol  = vec3(1.32, 1.26, 1.18); fillCol = vec3(0.58, 0.64, 0.74);
       rimCol  = vec3(0.86, 0.90, 0.96); topCol  = vec3(0.75, 0.77, 0.80);
+    } else if (preset == 4) {
+      domeBot = vec3(0.115, 0.100, 0.088); domeMid = vec3(0.24, 0.26, 0.29); domeTop = vec3(0.48, 0.54, 0.64);
+      keyCol  = vec3(1.42, 1.42, 1.46);    fillCol = vec3(0.68, 0.76, 0.90);
+      rimCol  = vec3(0.84, 0.90, 0.98);    topCol  = vec3(0.78, 0.84, 0.92);
+    } else if (preset == 5) {
+      domeBot = vec3(0.082, 0.064, 0.052); domeMid = vec3(0.21, 0.17, 0.15); domeTop = vec3(0.22, 0.30, 0.48);
+      keyCol  = vec3(1.88, 1.26, 0.74);    fillCol = vec3(0.44, 0.58, 0.86);
+      rimCol  = vec3(1.52, 1.02, 0.56);    topCol  = vec3(0.46, 0.56, 0.78);
+    } else if (preset == 6) {
+      domeBot = vec3(0.085, 0.076, 0.068); domeMid = vec3(0.16, 0.165, 0.172); domeTop = vec3(0.32, 0.36, 0.42);
+      keyCol  = vec3(1.46, 1.38, 1.28);    fillCol = vec3(0.62, 0.50, 0.38);
+      rimCol  = vec3(0.78, 0.88, 1.04);    topCol  = vec3(0.66, 0.70, 0.76);
     } else {
       domeBot = vec3(0.052, 0.050, 0.054); domeMid = vec3(0.115, 0.122, 0.138); domeTop = vec3(0.21, 0.225, 0.255);
       keyCol  = vec3(1.42, 1.28, 1.10);    fillCol = vec3(0.38, 0.46, 0.58);
@@ -1502,6 +1514,18 @@
       domeBot = vec3(0.28, 0.28, 0.29); domeMid = vec3(0.46, 0.48, 0.51); domeTop = vec3(0.68, 0.71, 0.75);
       keyCol  = vec3(1.32, 1.26, 1.18); fillCol = vec3(0.58, 0.64, 0.74);
       rimCol  = vec3(0.86, 0.90, 0.96); topCol  = vec3(0.75, 0.77, 0.80);
+    } else if (preset == 4) {
+      domeBot = vec3(0.115, 0.100, 0.088); domeMid = vec3(0.24, 0.26, 0.29); domeTop = vec3(0.48, 0.54, 0.64);
+      keyCol  = vec3(1.42, 1.42, 1.46);    fillCol = vec3(0.68, 0.76, 0.90);
+      rimCol  = vec3(0.84, 0.90, 0.98);    topCol  = vec3(0.78, 0.84, 0.92);
+    } else if (preset == 5) {
+      domeBot = vec3(0.082, 0.064, 0.052); domeMid = vec3(0.21, 0.17, 0.15); domeTop = vec3(0.22, 0.30, 0.48);
+      keyCol  = vec3(1.88, 1.26, 0.74);    fillCol = vec3(0.44, 0.58, 0.86);
+      rimCol  = vec3(1.52, 1.02, 0.56);    topCol  = vec3(0.46, 0.56, 0.78);
+    } else if (preset == 6) {
+      domeBot = vec3(0.085, 0.076, 0.068); domeMid = vec3(0.16, 0.165, 0.172); domeTop = vec3(0.32, 0.36, 0.42);
+      keyCol  = vec3(1.46, 1.38, 1.28);    fillCol = vec3(0.62, 0.50, 0.38);
+      rimCol  = vec3(0.78, 0.88, 1.04);    topCol  = vec3(0.66, 0.70, 0.76);
     } else {
       domeBot = vec3(0.052, 0.050, 0.054); domeMid = vec3(0.115, 0.122, 0.138); domeTop = vec3(0.21, 0.225, 0.255);
       keyCol  = vec3(1.42, 1.28, 1.10);    fillCol = vec3(0.38, 0.46, 0.58);
@@ -2935,6 +2959,9 @@
     if (uLightPreset == 1)      { keyIrr = vec3(3.10, 2.38, 1.56); fillIrr = vec3(0.36, 0.44, 0.58); rimIrr = vec3(1.35, 1.04, 0.68); }
     else if (uLightPreset == 2) { keyIrr = vec3(2.65, 2.82, 3.04); fillIrr = vec3(0.58, 0.70, 0.86); rimIrr = vec3(0.95, 1.15, 1.42); }
     else if (uLightPreset == 3) { keyIrr = vec3(2.45, 2.35, 2.20); fillIrr = vec3(0.74, 0.82, 0.94); rimIrr = vec3(1.05, 1.10, 1.18); }
+    else if (uLightPreset == 4) { keyIrr = vec3(2.74, 2.72, 2.78); fillIrr = vec3(0.84, 0.92, 1.08); rimIrr = vec3(1.12, 1.18, 1.28); }
+    else if (uLightPreset == 5) { keyIrr = vec3(3.45, 2.40, 1.46); fillIrr = vec3(0.56, 0.72, 1.04); rimIrr = vec3(1.75, 1.24, 0.70); }
+    else if (uLightPreset == 6) { keyIrr = vec3(2.88, 2.76, 2.60); fillIrr = vec3(0.72, 0.58, 0.44); rimIrr = vec3(0.96, 1.10, 1.32); }
     else                        { keyIrr = vec3(2.85, 2.52, 2.10); fillIrr = vec3(0.46, 0.58, 0.78); rimIrr = vec3(0.98, 1.16, 1.46); }
 
     float rawNdv = dot(n, v);
@@ -3078,6 +3105,12 @@
       bgEdge = vec3(0.007, 0.012, 0.020); bgCenter = vec3(0.042, 0.062, 0.088); bgTop = vec3(0.014, 0.022, 0.034);
     } else if (uLightPreset == 3) {
       bgEdge = vec3(0.54, 0.56, 0.60); bgCenter = vec3(1.18, 1.20, 1.24); bgTop = vec3(0.84, 0.87, 0.91);
+    } else if (uLightPreset == 4) {
+      bgEdge = vec3(0.055, 0.068, 0.078); bgCenter = vec3(0.185, 0.210, 0.232); bgTop = vec3(0.125, 0.148, 0.172);
+    } else if (uLightPreset == 5) {
+      bgEdge = vec3(0.024, 0.026, 0.038); bgCenter = vec3(0.148, 0.106, 0.076); bgTop = vec3(0.045, 0.062, 0.098);
+    } else if (uLightPreset == 6) {
+      bgEdge = vec3(0.026, 0.028, 0.030); bgCenter = vec3(0.105, 0.108, 0.104); bgTop = vec3(0.060, 0.068, 0.078);
     } else {
       bgEdge = vec3(0.006, 0.008, 0.012); bgCenter = vec3(0.038, 0.044, 0.056); bgTop = vec3(0.012, 0.015, 0.022);
     }
@@ -3161,6 +3194,12 @@
       flBase = vec3(0.028, 0.042, 0.060); gridCol = vec3(0.08, 0.12, 0.18); majorCol = vec3(0.18, 0.30, 0.44); keyCol = vec3(1.25, 1.35, 1.48);
     } else if (uLightPreset == 3) {
       flBase = vec3(0.96, 0.98, 1.01); gridCol = vec3(0.62, 0.66, 0.72); majorCol = vec3(0.38, 0.46, 0.56); keyCol = vec3(1.15, 1.12, 1.08);
+    } else if (uLightPreset == 4) {
+      flBase = vec3(0.115, 0.118, 0.114); gridCol = vec3(0.22, 0.24, 0.26); majorCol = vec3(0.34, 0.40, 0.48); keyCol = vec3(1.26, 1.26, 1.30);
+    } else if (uLightPreset == 5) {
+      flBase = vec3(0.064, 0.052, 0.044); gridCol = vec3(0.16, 0.12, 0.09); majorCol = vec3(0.38, 0.25, 0.14); keyCol = vec3(1.65, 1.16, 0.70);
+    } else if (uLightPreset == 6) {
+      flBase = vec3(0.068, 0.066, 0.062); gridCol = vec3(0.15, 0.15, 0.14); majorCol = vec3(0.30, 0.28, 0.24); keyCol = vec3(1.36, 1.28, 1.18);
     } else {
       flBase = vec3(0.024, 0.028, 0.038); gridCol = vec3(0.068, 0.086, 0.12); majorCol = vec3(0.15, 0.24, 0.36); keyCol = vec3(1.32, 1.22, 1.08);
     }
@@ -3407,7 +3446,7 @@
 
     // Subtle photographic lens vignette (softer on Lab Bright preset)
     vec2 vig = vUv - 0.5;
-    float vigAmt = (uLightPreset == 3) ? 0.12 : 0.28;
+    float vigAmt = (uLightPreset == 3 || uLightPreset == 4) ? 0.14 : 0.26;
     outCol *= clamp(1.0 - dot(vig, vig) * vigAmt, 0.72, 1.0);
 
     // Triangular blue-noise dither eliminates 8-bit studio backdrop banding!
@@ -6284,10 +6323,10 @@
         <button class="mini-btn ${state.renderMode===2?"active":""}" data-cmode="2" style="flex:1">Slice</button>
       </div>
       <div style="display:flex;gap:3px;padding:2px 4px;margin-top:3px">
-        <button class="mini-btn ${state.lightPreset===0?"active":""}" data-clit="0" style="flex:1;font-size:10px">Studio</button>
-        <button class="mini-btn ${state.lightPreset===1?"active":""}" data-clit="1" style="flex:1;font-size:10px">Warm</button>
-        <button class="mini-btn ${state.lightPreset===2?"active":""}" data-clit="2" style="flex:1;font-size:10px">OR</button>
-        <button class="mini-btn ${state.lightPreset===3?"active":""}" data-clit="3" style="flex:1;font-size:10px">Bright</button>
+        <button class="mini-btn ${state.lightPreset===0?"active":""}" data-clit="0" style="flex:1;font-size:9.5px">Studio</button>
+        <button class="mini-btn ${state.lightPreset===4?"active":""}" data-clit="4" style="flex:1;font-size:9.5px">Daylight</button>
+        <button class="mini-btn ${state.lightPreset===5?"active":""}" data-clit="5" style="flex:1;font-size:9.5px">Golden</button>
+        <button class="mini-btn ${state.lightPreset===6?"active":""}" data-clit="6" style="flex:1;font-size:9.5px">Loft</button>
       </div>
       ${isDentalOrSkull ? `<button class="ctx-btn" id="ctx-toggle-caries" style="margin-top:3px"><span>${state.activePathos.has(9) ? "Clear Dental Caries" : "Add Dental Caries (ICDAS)"}</span><span>&#9879;</span></button>
       <button class="ctx-btn" id="ctx-toggle-plaque" style="margin-top:2px"><span>${state.activePathos.has(14) ? "Clear Plaque &amp; Tartar" : "Add Plaque &amp; Dental Calculus"}</span><span>&#9879;</span></button>` : ""}
@@ -6659,6 +6698,9 @@
           <button class="pose-btn ${state.lightPreset===1?"active":""}" data-lpre-lit="1">Museum Warm<small>Chiaroscuro</small></button>
           <button class="pose-btn ${state.lightPreset===2?"active":""}" data-lpre-lit="2">Surgical OR<small>6200K Crisp</small></button>
           <button class="pose-btn ${state.lightPreset===3?"active":""}" data-lpre-lit="3">Lab Bright<small>White Cyclorama</small></button>
+          <button class="pose-btn ${state.lightPreset===4?"active":""}" data-lpre-lit="4">Overcast Window<small>6000K Daylight IBL</small></button>
+          <button class="pose-btn ${state.lightPreset===5?"active":""}" data-lpre-lit="5">Golden Hour<small>3800K Sun + Sky</small></button>
+          <button class="pose-btn ${state.lightPreset===6?"active":""}" data-lpre-lit="6">Industrial Loft<small>Clerestory + Warm</small></button>
         </div>
         <div class="ctrl-row" style="margin-bottom:6px">
           <label>Quality:</label>
@@ -12289,7 +12331,9 @@
 
       // Studio Key Softbox Direction (rotatable via state.lightYawDeg)
       const lyR = state.lightYawDeg * DEG2RAD;
-      const baseKx = 0.52, baseKy = (state.lightPreset === 2 ? 0.88 : 0.72), baseKz = 0.54;
+      const baseKx = (state.lightPreset === 4) ? 0.62 : (state.lightPreset === 5 ? 0.72 : 0.52);
+      const baseKy = (state.lightPreset === 2) ? 0.88 : (state.lightPreset === 5 ? 0.40 : (state.lightPreset === 4 ? 0.62 : (state.lightPreset === 6 ? 0.78 : 0.72)));
+      const baseKz = (state.lightPreset === 5) ? 0.56 : 0.54;
       const rkx = baseKx * Math.cos(lyR) + baseKz * Math.sin(lyR);
       const rkz = -baseKx * Math.sin(lyR) + baseKz * Math.cos(lyR);
       const kl = Math.hypot(rkx, baseKy, rkz) || 1;
@@ -13011,7 +13055,7 @@
     });
   });
 
-  const APP_VERSION = "v127";
+  const APP_VERSION = "v128";
   const APP_BUILD_SHA = "__BS_BUILD_SHA__";
   const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
   const LOADER_VQ = `?v=${APP_VERSION}`;

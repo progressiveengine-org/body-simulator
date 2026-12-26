@@ -293,6 +293,21 @@ vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
     domeBot = vec3(0.28, 0.28, 0.29); domeMid = vec3(0.46, 0.48, 0.51); domeTop = vec3(0.68, 0.71, 0.75);
     keyCol  = vec3(1.32, 1.26, 1.18); fillCol = vec3(0.58, 0.64, 0.74);
     rimCol  = vec3(0.86, 0.90, 0.96); topCol  = vec3(0.75, 0.77, 0.80);
+  } else if (preset == 4) {
+    // OvercastDaylight: soft north-window photographic daylight + warm wood/earth ground bounce
+    domeBot = vec3(0.115, 0.100, 0.088); domeMid = vec3(0.24, 0.26, 0.29); domeTop = vec3(0.48, 0.54, 0.64);
+    keyCol  = vec3(1.42, 1.42, 1.46);    fillCol = vec3(0.68, 0.76, 0.90);
+    rimCol  = vec3(0.84, 0.90, 0.98);    topCol  = vec3(0.78, 0.84, 0.92);
+  } else if (preset == 5) {
+    // GoldenHour: low warm amber sunset key + cool twilight sky dome + warm atmospheric rim
+    domeBot = vec3(0.082, 0.064, 0.052); domeMid = vec3(0.21, 0.17, 0.15); domeTop = vec3(0.22, 0.30, 0.48);
+    keyCol  = vec3(1.88, 1.26, 0.74);    fillCol = vec3(0.44, 0.58, 0.86);
+    rimCol  = vec3(1.52, 1.02, 0.56);    topCol  = vec3(0.46, 0.56, 0.78);
+  } else if (preset == 6) {
+    // IndustrialLoft: concrete/timber Baunatal workshop high clerestory skylight + warm tungsten practical fill
+    domeBot = vec3(0.085, 0.076, 0.068); domeMid = vec3(0.16, 0.165, 0.172); domeTop = vec3(0.32, 0.36, 0.42);
+    keyCol  = vec3(1.46, 1.38, 1.28);    fillCol = vec3(0.62, 0.50, 0.38);
+    rimCol  = vec3(0.78, 0.88, 1.04);    topCol  = vec3(0.66, 0.70, 0.76);
   } else {
     domeBot = vec3(0.052, 0.050, 0.054); domeMid = vec3(0.115, 0.122, 0.138); domeTop = vec3(0.21, 0.225, 0.255);
     keyCol  = vec3(1.42, 1.28, 1.10);    fillCol = vec3(0.38, 0.46, 0.58);
@@ -310,9 +325,8 @@ vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
   float tLobe = pow(max(0.0, dot(d, topDir)), sharp * 0.35) * mix(0.85, 0.45, rough);
   float keyRect = smoothstep(0.86 - rough * 0.35, 0.96 - rough * 0.18, dot(d, keyDir)) * (1.0 - rough * 0.85) * 1.65;
   float topRect = smoothstep(0.84 - rough * 0.35, 0.95 - rough * 0.18, dot(d, topDir)) * (1.0 - rough * 0.85) * 0.85;
-  // Stage 4.6 (v115) Studio Portrait Octabox Eye Catchlight + Lower Clamshell Reflector:
-  // Projects a crisp studio softbox rectangle in the upper-key corneal quadrant & a subtle lower bounce crescent
-  // strictly on ultra-glossy optical surfaces (corneas rough < 0.18), bringing portraits immediately to life!
+  // Stage 4.28 Environment-Aware Corneal Catchlight (Octabox / Multi-Pane Window / Golden Sun / Clerestory Skylight):
+  // Projects crisp photographic reflections strictly on ultra-glossy optical surfaces (corneas rough < 0.18)!
   vec3 catchAdd = vec3(0.0);
   if (rough < 0.18) {
     float glossyW = 1.0 - smoothstep(0.03, 0.18, rough);
@@ -321,17 +335,35 @@ vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
     vec3 oV = cross(octaDir, oU);
     float oDot = dot(d, octaDir);
     if (oDot > 0.72) {
-      float pu = abs(dot(d, oU)) / max(oDot, 0.1);
-      float pv = abs(dot(d, oV)) / max(oDot, 0.1);
-      float boxDist = max(max(pu / 0.24, pv / 0.20), (pu + pv) / 0.34);
-      float softbox = (1.0 - smoothstep(0.78, 1.06, boxDist)) * glossyW;
-      catchAdd += keyCol * (softbox * 3.10);
+      float pu = dot(d, oU) / max(oDot, 0.1);
+      float pv = dot(d, oV) / max(oDot, 0.1);
+      float apu = abs(pu), apv = abs(pv);
+      if (preset == 4 || preset == 6) {
+        // Photographic tall multi-pane window / workshop clerestory with subtle dark cross-mullion bar!
+        float wW = (preset == 4) ? 0.28 : 0.19;
+        float wH = (preset == 4) ? 0.30 : 0.34;
+        float winRect = (1.0 - smoothstep(wW * 0.82, wW * 1.08, apu)) * (1.0 - smoothstep(wH * 0.84, wH * 1.08, apv));
+        float mullionV = smoothstep(0.012, 0.028, abs(pu));
+        float mullionH = smoothstep(0.014, 0.032, abs(pv - 0.03));
+        float pane = winRect * (0.28 + 0.72 * mullionV * mullionH) * glossyW;
+        catchAdd += keyCol * (pane * 3.15);
+      } else if (preset == 5) {
+        // Warm low golden-hour sun disc + elongated horizon atmospheric bloom
+        float sunDisc = exp(-((pu * pu) / 0.012 + (pv * pv) / 0.010)) * glossyW;
+        float skyArc  = (1.0 - smoothstep(0.24, 0.38, length(vec2(pu * 0.7, pv * 1.3)))) * glossyW;
+        catchAdd += keyCol * (sunDisc * 3.60) + fillCol * (skyArc * 0.95);
+      } else {
+        float boxDist = max(max(apu / 0.24, apv / 0.20), (apu + apv) / 0.34);
+        float softbox = (1.0 - smoothstep(0.78, 1.06, boxDist)) * glossyW;
+        catchAdd += keyCol * (softbox * 3.10);
+      }
     }
     vec3 clamDir = normalize(vec3(0.0, -0.34, 0.94));
     float cDot = dot(d, clamDir);
     if (cDot > 0.78) {
       float clam = smoothstep(0.86, 0.96, cDot) * glossyW;
-      catchAdd += vec3(0.85, 0.88, 0.96) * (clam * 0.75);
+      vec3 bounceCol = (preset == 5) ? vec3(1.05, 0.84, 0.64) : ((preset == 4) ? vec3(0.92, 0.95, 1.02) : vec3(0.85, 0.88, 0.96));
+      catchAdd += bounceCol * (clam * 0.78);
     }
   }
   return env + keyCol * (kLobe + keyRect) + fillCol * fLobe + rimCol * rLobe + topCol * (tLobe + topRect) + catchAdd;
@@ -713,38 +745,54 @@ void main() {
       float cHas = step(0.004, cAct.r + cAct.g + cAct.b);
       vec3 fabCol = mix(vec3(0.14, 0.16, 0.19), clamp(cAct, vec3(0.012), vec3(0.92)), cHas);
 
-      float weave = 0.5 + 0.25 * (sin(vRestPos.x * 1650.0) * cos(vRestPos.y * 1650.0) + sin(vRestPos.z * 1650.0));
+      // Stage 4.28 Analytical fwidth Gaussian MIP Band-Limiting for Procedural Textiles:
+      // Keeps macro fabric weaves razor-sharp while eliminating 100% of full-body Nyquist wood-grain Moire!
+      float pxCloth = max(length(dFdx(vRestPos)), length(dFdy(vRestPos)));
+      float fWeave  = exp(-0.5 * pow(1650.0 * pxCloth * 0.52, 2.0));
+      float fRib    = exp(-0.5 * pow(740.0  * pxCloth * 0.52, 2.0));
+      float fYarn   = exp(-0.5 * pow(1420.0 * pxCloth * 0.52, 2.0));
+      float fTwill  = exp(-0.5 * pow(1850.0 * pxCloth * 0.52, 2.0));
+      float fHb     = exp(-0.5 * pow(1400.0 * pxCloth * 0.52, 2.0));
+
+      float rawWeave = 0.5 + 0.25 * (sin(vRestPos.x * 1650.0) * cos(vRestPos.y * 1650.0) + sin(vRestPos.z * 1650.0));
+      float weave = mix(0.5, rawWeave, fWeave);
       float clothBump = 0.0;
       float clothBumpScale = 0.020;
       // Organic multi-frequency drapery & joint micro-creases across woven garments
       float cFold = sin(vRestPos.y * 54.0 + vRestPos.x * 22.0 + nCnsMac * 5.2) * 0.55
                   + cos(vRestPos.y * 108.0 - vRestPos.z * 34.0 + nCnsMid * 3.8) * 0.45;
+      // Subtle tailored double-needle outseam topstitching along lateral trouser & sleeve seams!
+      float outseamLine = smoothstep(0.82, 0.98, abs(nGeo.x)) * (1.0 - smoothstep(0.0022, 0.0068, abs(vRestPos.z + 0.004)));
+      float stitchDash  = 0.5 + 0.5 * sin(vRestPos.y * 1150.0);
+      float topstitch   = outseamLine * mix(0.5, stitchDash, fYarn) * 0.35;
+
       if (vMat < 188.5) {
         // 188 ClothLayer0Cotton: outer chunky ribbed knit cardigan (uClothColor0.a > 0.55) OR soft brushed cotton hoodie!
         float isKnit = smoothstep(0.50, 0.62, uClothColor0.a);
-        float rib = 0.5 + 0.5 * cos(vRestPos.x * 680.0 + vRestPos.z * 680.0 + nCnsMac * 2.2);
-        float cable = 0.5 + 0.5 * sin(vRestPos.y * 1280.0 + rib * 3.14);
+        float rib = mix(0.5, 0.5 + 0.5 * cos(vRestPos.x * 680.0 + vRestPos.z * 680.0 + nCnsMac * 2.2), fRib);
+        float cable = mix(0.5, 0.5 + 0.5 * sin(vRestPos.y * 1280.0 + rib * 3.14), fYarn);
         vec3 knitCol = fabCol * (0.72 + 0.42 * rib) * (0.88 + 0.22 * cable);
         vec3 cotCol = fabCol * (0.88 + 0.20 * weave) * (0.92 + 0.16 * nCnsMac);
         fabCol = mix(cotCol, knitCol, isKnit);
         clothBump = mix(weave * 0.34 + cFold * 0.46, rib * 0.76 + cable * 0.24 + cFold * 0.24, isKnit);
         clothBumpScale = mix(0.022, 0.042, isKnit);
-        rough = mix(0.84, 0.90, isKnit); epimysSheen = mix(0.32, 0.48, isKnit);
+        rough = mix(0.84, 0.90, isKnit); epimysSheen = mix(0.42, 0.64, isKnit);
       } else if (vMat > 190.5 && vMat < 191.5) {
         // 191 ClothLayer1Knit: chunky vertical ribbed wool knit sweater/gaiter (`uClothColor1.rgb`)!
-        float rib = 0.5 + 0.5 * cos(vRestPos.x * 740.0 + vRestPos.z * 740.0 + nCnsMac * 2.0);
-        float yarn = 0.5 + 0.5 * sin(vRestPos.y * 1420.0 + rib * 3.14);
+        float rib = mix(0.5, 0.5 + 0.5 * cos(vRestPos.x * 740.0 + vRestPos.z * 740.0 + nCnsMac * 2.0), fRib);
+        float yarn = mix(0.5, 0.5 + 0.5 * sin(vRestPos.y * 1420.0 + rib * 3.14), fYarn);
         fabCol *= (0.74 + 0.40 * rib) * (0.88 + 0.22 * yarn);
         clothBump = rib * 0.74 + yarn * 0.26 + cFold * 0.22;
         clothBumpScale = 0.040;
-        rough = 0.89; epimysSheen = 0.46;
+        rough = 0.89; epimysSheen = 0.62;
       } else if (vMat > 191.5 && vMat < 192.5) {
-        // 192 ClothLayer2Trousers: diagonal indigo denim / rugged cargo twill / thermal knit weave!
-        float twill = 0.5 + 0.5 * sin((vRestPos.x + vRestPos.y + vRestPos.z) * 1850.0);
-        fabCol *= (0.84 + 0.26 * twill) * (0.90 + 0.20 * nCnsMac);
-        clothBump = twill * 0.48 + cFold * 0.40;
-        clothBumpScale = 0.024;
-        rough = 0.82; epimysSheen = 0.24;
+        // 192 ClothLayer2Trousers: band-limited indigo denim / rugged cargo twill / thermal knit weave + outseam topstitch!
+        float twill = mix(0.5, 0.5 + 0.5 * sin((vRestPos.x + vRestPos.y + vRestPos.z) * 1850.0), fTwill);
+        fabCol *= (0.86 + 0.24 * twill) * (0.91 + 0.18 * nCnsMac);
+        fabCol = mix(fabCol, min(vec3(0.85), fabCol * 1.48 + vec3(0.06, 0.05, 0.03)), topstitch);
+        clothBump = twill * 0.44 + cFold * 0.42 + outseamLine * 0.18;
+        clothBumpScale = 0.022;
+        rough = 0.83; epimysSheen = 0.34;
       } else if (vMat > 189.5 && vMat < 190.5) {
         // 190 ClothLayer1Shirt: crisp medical scrub / blouse OR multi-band workwear plaid flannel!
         if (uClothPattern.x > 0.20) {
@@ -764,7 +812,7 @@ void main() {
         fabCol *= (0.91 + 0.16 * weave);
         clothBump = weave * 0.38 + cFold * 0.44;
         clothBumpScale = 0.020;
-        rough = 0.78; epimysSheen = 0.20;
+        rough = 0.79; epimysSheen = 0.30;
       } else {
         // 189/193 Outer coat/jacket/vest/apron/fleece (quilted diamond pillow relief, herringbone tweed, waxed sheen!)
         float puff = 0.0;
@@ -777,16 +825,17 @@ void main() {
           fabCol *= (1.0 - 0.42 * stitch * uClothPattern.y) * (0.92 + 0.16 * puff);
         }
         if (uClothPattern.w > 0.20 && uClothPattern.w < 0.84 && vMat > 192.5) {
-          float hb = 0.5 + 0.5 * sin((vRestPos.x * 1400.0 + abs(fract(vRestPos.y * 85.0) - 0.5) * 40.0));
+          float hb = mix(0.5, 0.5 + 0.5 * sin((vRestPos.x * 1400.0 + abs(fract(vRestPos.y * 85.0) - 0.5) * 40.0)), fHb);
           fabCol *= (0.78 + 0.40 * hb);
           puff += hb * 0.38;
         }
         fabCol *= (0.86 + 0.22 * weave) * (0.90 + 0.20 * nCnsMac);
-        clothBump = weave * 0.34 + cFold * 0.40 + puff * 0.72;
-        clothBumpScale = (puff > 0.05) ? 0.038 : 0.024;
+        fabCol = mix(fabCol, min(vec3(0.88), fabCol * 1.38 + vec3(0.04)), topstitch * 0.65);
+        clothBump = weave * 0.34 + cFold * 0.40 + puff * 0.72 + outseamLine * 0.16;
+        clothBumpScale = (puff > 0.05) ? 0.036 : 0.022;
         float wax = (vMat < 189.5) ? clamp(uClothColor0.a, 0.0, 1.0) : 0.25;
         rough = mix(0.86, 0.52, wax * 0.68);
-        epimysSheen = mix(0.38, 0.20, wax);
+        epimysSheen = mix(0.54, 0.26, wax);
       }
       // Screen-space tangent normal perturbation for authentic woven textile thread & fold shading!
       {
@@ -1562,7 +1611,7 @@ void main() {
       vec2 relUv  = vUv - vec2(0.5);
       float rBase = clamp(length(relUv) / 0.34, 0.0, 1.15);
       // Physical Snell anterior-chamber refraction parallax shifts iris plane inward behind convex cornea!
-      vec2 eyeUv  = vUv + vRefr.xy * (0.044 * clamp(1.0 - rBase * 0.55, 0.0, 1.0));
+      vec2 eyeUv  = vUv + vRefr.xy * (0.056 * clamp(1.0 - rBase * 0.50, 0.0, 1.0));
       vec2 rRel   = eyeUv - vec2(0.5);
       float rNorm = clamp(length(rRel) / 0.34, 0.0, 1.15);
       vec2 dirUv  = (length(rRel) > 1e-4) ? normalize(rRel) : vec2(1.0, 0.0);
@@ -1586,11 +1635,11 @@ void main() {
       float radStr = 0.5 + 0.5 * sin(ang * 64.0 + sin(uArea * 6.0) * 0.9);
       stroma *= mix(1.0, 0.91 + 0.18 * radStr, stretch01 * (1.0 - smoothstep(0.60, 0.95, uArea)));
 
-      // Optical corneal refractive caustic: key light focuses onto the opposite iris crescent (even on narrow dilated rim!)
+      // Stage 4.28 Enhanced Optical Corneal Refractive Caustic: key light focuses through convex cornea onto opposite iris crescent!
       vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
-      float caustIn = smoothstep(pupilR + 0.025, min(0.90, pupilR + 0.24), rNorm);
-      float causticArc = smoothstep(-0.12, 0.86, dot(dirUv, -keyXY)) * caustIn * (1.0 - smoothstep(0.76, 0.98, rNorm));
-      stroma += (stroma * 0.72 + stromaTarget * 0.44) * (causticArc * (0.72 - 0.24 * irisMel));
+      float caustIn = smoothstep(pupilR + 0.020, min(0.88, pupilR + 0.22), rNorm);
+      float causticArc = pow(smoothstep(-0.18, 0.92, dot(dirUv, -keyXY)), 1.35) * caustIn * (1.0 - smoothstep(0.72, 0.97, rNorm));
+      stroma += (stroma * 0.85 + stromaTarget * 0.58) * (causticArc * (0.92 - 0.26 * irisMel));
 
       // Scalloped crenated dark pigmented pupillary ruff (`ectropion uveae`) locked dynamically to live `pupilR`!
       float crenate = 0.72 + 0.28 * sin(ang * 44.0);
@@ -1598,9 +1647,13 @@ void main() {
       float ruff = exp(-pow((rNorm - (pupilR + ruffW * 0.78)) / max(ruffW * 0.58, 0.006), 2.0)) * crenate * ruffVis;
       stroma = mix(stroma, vec3(0.032, 0.018, 0.012), clamp(ruff * 0.72, 0.0, 0.80));
 
-      // Physical upper-eyelid cast shadow across superior iris pole
-      float lidShade = eyeTex.a * (1.0 - 0.18 * smoothstep(0.18, 0.85, nGeo.y));
-      stroma *= lidShade;
+      // Stage 4.28 Physical Upper-Eyelid Overhang AO + Directional Eyelash Comb Micro-Shadowing (warm dermal penumbra!)
+      float lidArcI = (vUv.y - 0.5) - 0.045 * (1.0 - clamp(abs(vUv.x - 0.5) * 3.8, 0.0, 1.0));
+      float lashPhaseI = (vUv.x - 0.5 - uKeyDir.x * 0.035) * 145.0;
+      float lashCombI = 0.5 + 0.5 * sin(lashPhaseI + sin(lashPhaseI * 0.37) * 0.8);
+      float lashBandI = smoothstep(0.04, 0.14, lidArcI) * (1.0 - smoothstep(0.22, 0.36, lidArcI));
+      float lidShade = eyeTex.a * (1.0 - 0.24 * smoothstep(0.14, 0.80, nGeo.y)) * (1.0 - lashBandI * lashCombI * 0.16);
+      stroma *= mix(vec3(0.84, 0.74, 0.72), vec3(1.0), clamp(lidShade, 0.18, 1.0));
 
       // Velvety posterior-chamber pupil aperture + subtle coaxial choroidal fundus ("red-eye") retroreflection!
       float pupilMask = 1.0 - smoothstep(pupilR - 0.015, pupilR + 0.015, rNorm);
@@ -1666,8 +1719,15 @@ void main() {
     float jaundS = mix(0.000, clamp(uSkinPigment.w, 0.000, 1.00), skinActS);
     if (uHasProcSkinMaps == 1 && (vUv.x + vUv.y) > 0.002) {
       vec4 sclTex = texture(uEyeTex, clamp(vUv, vec2(0.002), vec2(0.998)));
-      baseCol = sclTex.rgb * (sclTex.a * (1.0 - 0.14 * smoothstep(0.18, 0.85, nGeo.y)));
-      rough = 0.042; sss = 0.62; coat = 1.00; coatRough = 0.014; f0Scalar = 0.028;
+      // Stage 4.28 Upper-lid warm penumbra + directional eyelash comb micro-shadow + medial/lateral canthal corner AO!
+      float lidArcS = (vUv.y - 0.5) - 0.040 * (1.0 - clamp(abs(vUv.x - 0.5) * 3.4, 0.0, 1.0));
+      float lashPhaseS = (vUv.x - 0.5 - uKeyDir.x * 0.035) * 145.0;
+      float lashCombS = 0.5 + 0.5 * sin(lashPhaseS + sin(lashPhaseS * 0.37) * 0.8);
+      float lashBandS = smoothstep(0.05, 0.16, lidArcS) * (1.0 - smoothstep(0.26, 0.40, lidArcS));
+      float canthusAo = 1.0 - 0.28 * smoothstep(0.32, 0.50, length(vUv - vec2(0.5)));
+      float sclSh = sclTex.a * (1.0 - 0.20 * smoothstep(0.14, 0.82, nGeo.y)) * (1.0 - lashBandS * lashCombS * 0.18) * canthusAo;
+      baseCol = sclTex.rgb * mix(vec3(0.86, 0.76, 0.75), vec3(1.0), clamp(sclSh, 0.20, 1.0));
+      rough = 0.040; sss = 0.64; coat = 1.00; coatRough = 0.013; f0Scalar = 0.028;
       sssTint = mix(vec3(0.96, 0.62, 0.54), vec3(0.94, 0.78, 0.24), jaundS * 0.65);
     } else {
       float m = fbm3(vRestPos * 420.0);
@@ -2407,6 +2467,12 @@ void main() {
     keyIrr = vec3(2.65, 2.82, 3.04); fillIrr = vec3(0.58, 0.70, 0.86); rimIrr = vec3(0.95, 1.15, 1.42);
   } else if (uLightPreset == 3) {
     keyIrr = vec3(2.45, 2.35, 2.20); fillIrr = vec3(0.74, 0.82, 0.94); rimIrr = vec3(1.05, 1.10, 1.18);
+  } else if (uLightPreset == 4) {
+    keyIrr = vec3(2.74, 2.72, 2.78); fillIrr = vec3(0.84, 0.92, 1.08); rimIrr = vec3(1.12, 1.18, 1.28);
+  } else if (uLightPreset == 5) {
+    keyIrr = vec3(3.45, 2.40, 1.46); fillIrr = vec3(0.56, 0.72, 1.04); rimIrr = vec3(1.75, 1.24, 0.70);
+  } else if (uLightPreset == 6) {
+    keyIrr = vec3(2.88, 2.76, 2.60); fillIrr = vec3(0.72, 0.58, 0.44); rimIrr = vec3(0.96, 1.10, 1.32);
   } else {
     keyIrr = vec3(3.04, 2.66, 2.20); fillIrr = vec3(0.42, 0.54, 0.74); rimIrr = vec3(1.12, 1.30, 1.62);
   }
@@ -2627,6 +2693,12 @@ void main() {
     bgEdge = vec3(0.007, 0.012, 0.020); bgCenter = vec3(0.042, 0.062, 0.088); bgTop = vec3(0.014, 0.022, 0.034);
   } else if (uLightPreset == 3) {
     bgEdge = vec3(0.54, 0.56, 0.60); bgCenter = vec3(1.18, 1.20, 1.24); bgTop = vec3(0.84, 0.87, 0.91);
+  } else if (uLightPreset == 4) {
+    bgEdge = vec3(0.055, 0.068, 0.078); bgCenter = vec3(0.185, 0.210, 0.232); bgTop = vec3(0.125, 0.148, 0.172);
+  } else if (uLightPreset == 5) {
+    bgEdge = vec3(0.024, 0.026, 0.038); bgCenter = vec3(0.148, 0.106, 0.076); bgTop = vec3(0.045, 0.062, 0.098);
+  } else if (uLightPreset == 6) {
+    bgEdge = vec3(0.026, 0.028, 0.030); bgCenter = vec3(0.105, 0.108, 0.104); bgTop = vec3(0.060, 0.068, 0.078);
   } else {
     bgEdge = vec3(0.006, 0.008, 0.012); bgCenter = vec3(0.038, 0.044, 0.056); bgTop = vec3(0.012, 0.015, 0.022);
   }
@@ -2695,6 +2767,12 @@ void main() {
     flBase = vec3(0.028, 0.042, 0.060); gridCol = vec3(0.08, 0.12, 0.18); majorCol = vec3(0.18, 0.30, 0.44); keyCol = vec3(1.25, 1.35, 1.48);
   } else if (uLightPreset == 3) {
     flBase = vec3(0.96, 0.98, 1.01); gridCol = vec3(0.62, 0.66, 0.72); majorCol = vec3(0.38, 0.46, 0.56); keyCol = vec3(1.15, 1.12, 1.08);
+  } else if (uLightPreset == 4) {
+    flBase = vec3(0.115, 0.118, 0.114); gridCol = vec3(0.22, 0.24, 0.26); majorCol = vec3(0.34, 0.40, 0.48); keyCol = vec3(1.26, 1.26, 1.30);
+  } else if (uLightPreset == 5) {
+    flBase = vec3(0.064, 0.052, 0.044); gridCol = vec3(0.16, 0.12, 0.09); majorCol = vec3(0.38, 0.25, 0.14); keyCol = vec3(1.65, 1.16, 0.70);
+  } else if (uLightPreset == 6) {
+    flBase = vec3(0.068, 0.066, 0.062); gridCol = vec3(0.15, 0.15, 0.14); majorCol = vec3(0.30, 0.28, 0.24); keyCol = vec3(1.36, 1.28, 1.18);
   } else {
     flBase = vec3(0.024, 0.028, 0.038); gridCol = vec3(0.068, 0.086, 0.12); majorCol = vec3(0.15, 0.24, 0.36); keyCol = vec3(1.32, 1.22, 1.08);
   }
@@ -2994,7 +3072,7 @@ void main() {
     outCol.r = mix(outCol.r, agxToneMap(sampleHdrLit(clamp(vUv + caOff, vec2(0.001), vec2(0.999)))).r, 0.42);
     outCol.b = mix(outCol.b, agxToneMap(sampleHdrLit(clamp(vUv - caOff, vec2(0.001), vec2(0.999)))).b, 0.42);
   }
-  outCol *= clamp(1.0 - r2Vig * ((uLightPreset == 3) ? 0.12 : 0.28), 0.72, 1.0);
+  outCol *= clamp(1.0 - r2Vig * ((uLightPreset == 3 || uLightPreset == 4) ? 0.14 : 0.26), 0.72, 1.0);
   // Subtle organic full-frame CMOS sensor film grain weighted toward photographic midtones!
   if (uFilmGrain > 0.001) {
     float g = (hash12(gl_FragCoord.xy * 0.87) + hash12(gl_FragCoord.xy * 1.31 + 17.3) - 1.0) * uFilmGrain;
@@ -3548,25 +3626,42 @@ float evalGgxSpec(vec3 n, vec3 v, vec3 l, float rough, float f0) {
   return (D * G * F) / (4.0 * ndv * ndl + 1e-4) * ndl;
 }
 
-vec3 evalOctaboxCatchlight(vec3 reflD, vec3 keyDir, float rough) {
+vec3 evalOctaboxCatchlight(vec3 reflD, vec3 keyDir, float rough, int preset) {
   float glossyW = 1.0 - smoothstep(0.015, 0.14, rough);
   vec3 octaDir = normalize(keyDir * 0.58 + vec3(0.24, 0.44, 0.66));
   vec3 oU = normalize(cross(vec3(0.0, 1.0, 0.0), octaDir));
   vec3 oV = cross(octaDir, oU);
   float oDot = dot(reflD, octaDir);
   vec3 c = vec3(0.0);
-  if (oDot > 0.84) {
-    float pu = abs(dot(reflD, oU)) / max(oDot, 0.1);
-    float pv = abs(dot(reflD, oV)) / max(oDot, 0.1);
-    float boxDist = max(max(pu / 0.125, pv / 0.105), (pu + pv) / 0.185);
-    float softbox = (1.0 - smoothstep(0.74, 1.02, boxDist)) * glossyW;
-    c += vec3(3.60, 3.30, 2.95) * softbox;
+  if (oDot > 0.78) {
+    float pu = dot(reflD, oU) / max(oDot, 0.1);
+    float pv = dot(reflD, oV) / max(oDot, 0.1);
+    float apu = abs(pu), apv = abs(pv);
+    if (preset == 4 || preset == 6) {
+      // Photographic north-window / workshop clerestory multi-pane corneal reflection!
+      float wW = (preset == 4) ? 0.155 : 0.115;
+      float wH = (preset == 4) ? 0.175 : 0.195;
+      float winR = (1.0 - smoothstep(wW * 0.80, wW * 1.05, apu)) * (1.0 - smoothstep(wH * 0.82, wH * 1.05, apv));
+      float mulV = smoothstep(0.008, 0.018, abs(pu));
+      float mulH = smoothstep(0.009, 0.020, abs(pv - 0.018));
+      vec3 winCol = (preset == 4) ? vec3(3.45, 3.55, 3.72) : vec3(3.55, 3.38, 3.12);
+      c += winCol * (winR * (0.24 + 0.76 * mulV * mulH) * glossyW);
+    } else if (preset == 5) {
+      // Warm low sunset sun disc + cool upper-sky reflection
+      float sunD = exp(-((pu * pu) / 0.0045 + (pv * pv) / 0.0040)) * glossyW;
+      c += vec3(4.20, 2.95, 1.80) * sunD + vec3(0.55, 0.72, 1.05) * (smoothstep(0.84, 0.96, oDot) * glossyW * 0.35);
+    } else if (oDot > 0.84) {
+      float boxDist = max(max(apu / 0.125, apv / 0.105), (apu + apv) / 0.185);
+      float softbox = (1.0 - smoothstep(0.74, 1.02, boxDist)) * glossyW;
+      c += vec3(3.60, 3.30, 2.95) * softbox;
+    }
   }
   vec3 clamDir = normalize(vec3(0.0, -0.38, 0.92));
   float cDot = dot(reflD, clamDir);
   if (cDot > 0.90) {
     float clam = smoothstep(0.92, 0.98, cDot) * glossyW;
-    c += vec3(0.75, 0.80, 0.88) * (clam * 0.18);
+    vec3 bCol = (preset == 5) ? vec3(0.95, 0.78, 0.58) : vec3(0.78, 0.84, 0.92);
+    c += bCol * (clam * 0.22);
   }
   return c;
 }
@@ -3605,7 +3700,7 @@ void main() {
     float fres   = 0.021 + 0.979 * pow(1.0 - ndv, 3.8);
     float spKey  = evalGgxSpec(n, v, lKey, mix(0.016, 0.009, isDrop), 0.024);
     float spRim  = evalGgxSpec(n, v, lRim, 0.024, 0.024);
-    vec3 catchL  = evalOctaboxCatchlight(reflD, lKey, 0.011);
+    vec3 catchL  = evalOctaboxCatchlight(reflD, lKey, 0.011, uLightPreset);
     // Subtle lower-belly refractive contact-shadow / internal caustic darkening on bulging teardrops so clear drops POP on skin!
     float bellyW    = smoothstep(0.18, 0.78, clamp(vUv.x, 0.0, 1.0));
     float shadowRim = pow(1.0 - ndv, 2.0) * isDrop * smoothstep(0.22, 0.75, thick) * (0.28 + 0.72 * bellyW);
@@ -3627,7 +3722,7 @@ void main() {
     float fres = 0.024 + 0.976 * pow(1.0 - ndv, 5.2);
     float spKey = evalGgxSpec(n, v, lKey, 0.011, 0.025);
     float spRim = evalGgxSpec(n, v, lRim, 0.022, 0.025);
-    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.012);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.012, uLightPreset);
     vec3 reflCol = (vec3(3.1, 2.8, 2.4) * spKey * 0.75 + vec3(0.9, 1.05, 1.3) * spRim * 0.45 + catchL * 0.95 + vec3(0.28, 0.34, 0.44) * fres * 0.14) * uExposure;
     float edgeFade = smoothstep(0.06, 0.28, clamp(vAo, 0.0, 1.0));
     float hiLum = dot(reflCol, vec3(0.3, 0.5, 0.2));
@@ -3644,7 +3739,7 @@ void main() {
     // 198 EyeTearMeniscus: wet translucent lacrimal meniscus strip bridging lids & sclera (IOR 1.337)
     float fres = 0.021 + 0.979 * pow(1.0 - ndv, 4.2);
     float spKey = evalGgxSpec(n, v, lKey, 0.018, 0.025);
-    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.018);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.018, uLightPreset);
     vec3 wetCol = (vec3(0.38, 0.28, 0.26) * 0.10 + vec3(3.1, 2.8, 2.4) * spKey * 0.85 + catchL * 0.48 + vec3(0.45, 0.52, 0.60) * fres * 0.22) * uExposure;
     float alpha = clamp(0.08 + fres * 0.24 + clamp(spKey * 0.48, 0.0, 0.42), 0.0, 0.62);
     fragColor = vec4(clamp(wetCol * uHdrEncode / max(alpha, 0.08), 0.0, 65000.0), alpha);
@@ -3653,7 +3748,7 @@ void main() {
     float fres = 0.040 + 0.960 * pow(1.0 - ndv, 4.6);
     float spKey = evalGgxSpec(n, v, lKey, 0.020, 0.042);
     float spRim = evalGgxSpec(n, v, lRim, 0.036, 0.042);
-    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.024);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.024, uLightPreset);
     vec3 arTint = vec3(0.28, 0.88, 0.72);
     vec3 glassRefl = (vec3(2.8, 2.65, 2.5) * spKey * 0.55 + vec3(1.0, 1.2, 1.4) * spRim * 0.42
                     + catchL * 0.20 + arTint * (fres * 0.24 + spKey * 0.16)) * uExposure;
@@ -3995,9 +4090,13 @@ std::array<float, 3> agx_tonemap_srgb(std::array<float, 3> linear_hdr) noexcept 
 
 std::array<float, 3> studio_key_light_dir(StudioLightPreset preset, float light_yaw_deg) noexcept {
   const float rad = light_yaw_deg * (kPi / 180.0f);
-  const float bx = 0.52f;
-  const float by = (preset == StudioLightPreset::SurgicalOR) ? 0.88f : 0.72f;
-  const float bz = 0.54f;
+  const float bx = (preset == StudioLightPreset::OvercastDaylight) ? 0.62f
+                   : ((preset == StudioLightPreset::GoldenHour) ? 0.72f : 0.52f);
+  const float by = (preset == StudioLightPreset::SurgicalOR) ? 0.88f
+                   : ((preset == StudioLightPreset::GoldenHour) ? 0.40f
+                   : ((preset == StudioLightPreset::OvercastDaylight) ? 0.62f
+                   : ((preset == StudioLightPreset::IndustrialLoft) ? 0.78f : 0.72f)));
+  const float bz = (preset == StudioLightPreset::GoldenHour) ? 0.56f : 0.54f;
   const float rx = bx * std::cos(rad) + bz * std::sin(rad);
   const float rz = -bx * std::sin(rad) + bz * std::cos(rad);
   const float l = std::sqrt(rx * rx + by * by + rz * rz);

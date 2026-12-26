@@ -493,6 +493,9 @@ int main(int argc, char** argv) {
       if (v == "warm" || v == "museum") preset_idx = 1;
       else if (v == "or" || v == "surgical") preset_idx = 2;
       else if (v == "bright" || v == "lab") preset_idx = 3;
+      else if (v == "daylight" || v == "overcast" || v == "window") preset_idx = 4;
+      else if (v == "golden" || v == "sunset") preset_idx = 5;
+      else if (v == "loft" || v == "warehouse" || v == "industrial") preset_idx = 6;
       else preset_idx = 0;
     } else if (k == "--yaw" || k == "--az") yaw_deg = std::strtof(v.c_str(), nullptr);
     else if (k == "--pitch" || k == "--el") pitch_deg = std::strtof(v.c_str(), nullptr);
