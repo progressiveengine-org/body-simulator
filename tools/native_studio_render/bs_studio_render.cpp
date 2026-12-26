@@ -30,6 +30,7 @@
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
+#include "anatomy/oral_tongue_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
@@ -330,6 +331,11 @@ int main(int argc, char** argv) {
   float gaze_pitch_deg = 0.0f;
   bool gaze_camera = false;
   bool include_oral = true;
+  std::string tongue_preset;
+  bool tongue_cutaway = false;
+  bool oral_only = false;
+  bs::anatomy::TongueClinicalState tongue_clin{};
+  bs::anatomy::OralTongueShaderUniforms active_oral_uniforms{};
   float dof_strength = 0.0f;
   float film_grain = 0.0f;
   float blink_01 = 0.0f;
@@ -383,6 +389,8 @@ int main(int argc, char** argv) {
     if (k == "--no-skin-maps") { disable_skin_maps = true; continue; }
     if (k == "--gaze-camera") { gaze_camera = true; continue; }
     if (k == "--no-oral") { include_oral = false; continue; }
+    if (k == "--tongue-cutaway") { tongue_cutaway = true; continue; }
+    if (k == "--oral-only") { oral_only = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -509,6 +517,22 @@ int main(int argc, char** argv) {
       outfit_mode = v;
     } else if (k == "--expression" || k == "--facs") {
       expression_name = v;
+    } else if (k == "--tongue") {
+      tongue_preset = v;
+    } else if (k == "--tongue-coating") {
+      tongue_clin.coating_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--tongue-geographic") {
+      tongue_clin.geographic_tongue_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--tongue-atrophic") {
+      tongue_clin.atrophic_glossitis_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--tongue-fissured") {
+      tongue_clin.fissured_tongue_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--tongue-cyanosis") {
+      tongue_clin.cyanosis_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--tongue-hydration") {
+      tongue_clin.hydration_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--tongue-macroglossia") {
+      tongue_clin.macroglossia_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--gaze-yaw") {
       gaze_yaw_deg = std::clamp(std::strtof(v.c_str(), nullptr), -25.0f, 25.0f);
     } else if (k == "--gaze-pitch") {
@@ -1279,8 +1303,61 @@ int main(int argc, char** argv) {
         fopt.facs.blink_l = std::max(fopt.facs.blink_l, blink_01);
         fopt.facs.blink_r = std::max(fopt.facs.blink_r, blink_01);
       }
+      bs::anatomy::TongueArticulationParams t_art{};
+      const bool has_tongue_preset = (!tongue_preset.empty() && tongue_preset != "off" &&
+                                      bs::anatomy::parse_tongue_articulation_preset(tongue_preset, t_art));
+      if (has_tongue_preset && t_art.jaw_open_01 > 0.05f) {
+        if (!fopt.override_facs) {
+          bs::CharacterGenotypePreset cp{};
+          if (bs::parse_character_genotype_preset(gt_inst.preset_id, cp)) {
+            (void)bs::anatomy::make_character_facial_identity(cp, &fopt.facs);
+          }
+          fopt.override_facs = true;
+        }
+        fopt.facs.au26_jaw_drop = std::max(fopt.facs.au26_jaw_drop, t_art.jaw_open_01);
+        fopt.facs.au25_lips_part = std::max(fopt.facs.au25_lips_part, t_art.jaw_open_01 * 0.94f);
+      }
       const auto frep = bs::anatomy::attach_face_head_to_skeleton(sk, g, gt_inst, fopt);
       active_face_uniforms = frep.shader;
+      // Attach Stage 4.9 SOTA Anatomical Tongue, Muscular Hydrostat & Oral Cavity (replaces basic oral layer!)
+      if (include_oral && (has_tongue_preset || fopt.include_oral_cavity)) {
+        bs::anatomy::OralTongueBuildOptions oopt{};
+        oopt.sagittal_cutaway_mode = tongue_cutaway;
+        oopt.articulation = t_art;
+        oopt.clinical = tongue_clin;
+        oopt.include_intrinsic_muscles = (has_tongue_preset || tongue_cutaway || oral_only);
+        oopt.include_extrinsic_muscles = (has_tongue_preset || tongue_cutaway || oral_only);
+        oopt.has_live_mouth_ref = frep.used_face_atlas;
+        oopt.mouth_ctr_ref = frep.live_landmarks.mouth_ctr;
+        const float au26 = fopt.override_facs ? fopt.facs.au26_jaw_drop : 0.0f;
+        oopt.jaw_rot_rad_ref = std::clamp(au26, 0.0f, 1.0f) * (15.5f * kDeg2Rad);
+        const auto orep = bs::anatomy::attach_oral_tongue_to_skeleton(sk, g, oopt);
+        active_oral_uniforms = orep.shader;
+        // Synchronously open live mandible (`Jaw`) & `LowerDentition16` around TMJ pivot when jaw_open_01 > 0!
+        if (oopt.jaw_rot_rad_ref > 1e-4f) {
+          const float pv_y = orep.landmarks.tmj_pivot[1], pv_z = orep.landmarks.tmj_pivot[2];
+          const float cj = std::cos(oopt.jaw_rot_rad_ref), sj = std::sin(oopt.jaw_rot_rad_ref);
+          for (auto& pt : sk.parts) {
+            if (pt.name != "Jaw" && pt.name != "LowerDentition16") continue;
+            for (size_t i = 0; i + 2u < pt.positions.size(); i += 3u) {
+              const float dy = pt.positions[i + 1u] - pv_y;
+              const float dz = pt.positions[i + 2u] - pv_z;
+              pt.positions[i + 1u] = pv_y + dy * cj - dz * sj;
+              pt.positions[i + 2u] = pv_z + dy * sj + dz * cj;
+            }
+            for (size_t i = 0; i + 2u < pt.normals.size(); i += 3u) {
+              const float ny = pt.normals[i + 1u], nz = pt.normals[i + 2u];
+              pt.normals[i + 1u] = ny * cj - nz * sj;
+              pt.normals[i + 2u] = ny * sj + nz * cj;
+            }
+          }
+        }
+        std::printf("[bs_studio_render] Attached Stage 4.9 SOTA Tongue & Oral Cavity (preset='%s', vol=%.1fcm3, vall=%zu, fungi=%zu, mus=%zu): %zu layers, %zu tris\n",
+                    tongue_preset.empty() ? "rest" : tongue_preset.c_str(),
+                    orep.tongue_volume_cm3, orep.papillae_vallatae_count,
+                    orep.papillae_fungiformes_count, orep.muscles_built,
+                    orep.layers_built, orep.total_triangles_added);
+      }
       if (!disable_skin_maps) {
         active_skin_map_params = bs::render::build_procedural_skin_map_params(
             g, gt_inst, active_skp, frep, skin_map_res, 512);
@@ -1408,8 +1485,61 @@ int main(int argc, char** argv) {
                     outfit_mode.c_str(), static_cast<unsigned>(crep.resolved_outfit),
                     crep.prop_primitives, crep.layers_built, crep.total_triangles_added);
       }
+    } else if (!tongue_preset.empty() && tongue_preset != "off") {
+      // Standalone isolated SOTA Tongue & Oral Cavity on skeletal/cranial targets (no skin/face needed!)
+      bs::anatomy::OralTongueBuildOptions oopt{};
+      (void)bs::anatomy::parse_tongue_articulation_preset(tongue_preset, oopt.articulation);
+      oopt.sagittal_cutaway_mode = tongue_cutaway;
+      oopt.clinical = tongue_clin;
+      const auto orep = bs::anatomy::attach_oral_tongue_to_skeleton(sk, g, oopt);
+      active_oral_uniforms = orep.shader;
+      const float jaw_r = std::clamp(oopt.articulation.jaw_open_01, 0.0f, 1.0f) * (15.5f * kDeg2Rad);
+      if (jaw_r > 1e-4f) {
+        const float pv_y = orep.landmarks.tmj_pivot[1], pv_z = orep.landmarks.tmj_pivot[2];
+        const float cj = std::cos(jaw_r), sj = std::sin(jaw_r);
+        for (auto& pt : sk.parts) {
+          if (pt.name != "Jaw" && pt.name != "LowerDentition16") continue;
+          for (size_t i = 0; i + 2u < pt.positions.size(); i += 3u) {
+            const float dy = pt.positions[i + 1u] - pv_y;
+            const float dz = pt.positions[i + 2u] - pv_z;
+            pt.positions[i + 1u] = pv_y + dy * cj - dz * sj;
+            pt.positions[i + 2u] = pv_z + dy * sj + dz * cj;
+          }
+          for (size_t i = 0; i + 2u < pt.normals.size(); i += 3u) {
+            const float ny = pt.normals[i + 1u], nz = pt.normals[i + 2u];
+            pt.normals[i + 1u] = ny * cj - nz * sj;
+            pt.normals[i + 2u] = ny * sj + nz * cj;
+          }
+        }
+      }
+      std::printf("[bs_studio_render] Attached Standalone Stage 4.9 SOTA Tongue (preset='%s', vol=%.1fcm3, mus=%zu): %zu layers, %zu tris\n",
+                  tongue_preset.c_str(), orep.tongue_volume_cm3, orep.muscles_built,
+                  orep.layers_built, orep.total_triangles_added);
     }
-    if (heart_only) {
+    if (oral_only) {
+      std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
+        return part.name.rfind("Oral_", 0) != 0 && part.name != "Jaw" && part.name != "Hyoid" &&
+               part.name != "UpperDentition16" && part.name != "LowerDentition16";
+      });
+      if (tongue_cutaway) {
+        // Hemisect right half (`x < -0.001 m`) of Jaw, teeth & palate so sagittal lateral view exposes 100% of
+        // M. genioglossus (on symphysis), M. hyoglossus (on Hyoid), all 4 intrinsic muscles, septum & palate rugae!
+        for (auto& pt : sk.parts) {
+          if (pt.name != "Jaw" && pt.name != "UpperDentition16" && pt.name != "LowerDentition16" &&
+              pt.name != "Oral_PalateGingivaUvula") continue;
+          std::vector<uint32_t> keep;
+          keep.reserve(pt.indices.size() / 2u);
+          for (size_t ti = 0; ti + 2u < pt.indices.size(); ti += 3u) {
+            const uint32_t a = pt.indices[ti], b = pt.indices[ti + 1u], c = pt.indices[ti + 2u];
+            const float xc = (pt.positions[a * 3u] + pt.positions[b * 3u] + pt.positions[c * 3u]) / 3.0f;
+            if (xc >= -0.001f) {
+              keep.push_back(a); keep.push_back(b); keep.push_back(c);
+            }
+          }
+          pt.indices.swap(keep);
+        }
+      }
+    } else if (heart_only) {
       std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
         return part.name.rfind("Organ_", 0) != 0 && part.name.rfind("Vascular_", 0) != 0 &&
                part.name.rfind("Nerves_", 0) != 0 && part.name.rfind("Lymph_", 0) != 0 &&
@@ -2029,6 +2159,8 @@ int main(int argc, char** argv) {
   glUniform4fv(glGetUniformLocation(p_bone, "uClothColor2"), 1, active_cloth_uniforms.cloth_color2.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uClothColor3"), 1, active_cloth_uniforms.cloth_color3.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uClothPattern"), 1, active_cloth_uniforms.cloth_pattern.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uOralParams"), 1, active_oral_uniforms.oral_params.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uOralParams2"), 1, active_oral_uniforms.oral_params2.data());
   glBindVertexArray(mesh_vao);
   glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs.size()), GL_UNSIGNED_INT, nullptr);
 

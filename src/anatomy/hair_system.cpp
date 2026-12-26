@@ -559,11 +559,15 @@ HairBuildResult attach_hair_to_skeleton(
         const float wb = static_cast<float>(atlas->follicles[b * 4u]) / 255.0f;
         const float wc = static_cast<float>(atlas->follicles[c * 4u]) / 255.0f;
         if (wa < min_fw || wb < min_fw || wc < min_fw) continue;
-        const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
-        // Omit cap triangles along frontal forehead hairline so ZERO blocky wig-cap ledge shows on forehead macros!
-        if (ctr.z > head_c.z + 0.036f * h_scale && ctr.y < head_c.y + 0.088f * h_scale) continue;
+        // Omit cap triangles along frontal forehead hairline (using canonical atlas coords so morph=1 stays 1:1!)
+        const float rest_cz = (atlas->pos_female[a * 3u + 2u] + atlas->pos_female[b * 3u + 2u] + atlas->pos_female[c * 3u + 2u]) / 3.0f;
+        const float rest_cy = (atlas->pos_female[a * 3u + 1u] + atlas->pos_female[b * 3u + 1u] + atlas->pos_female[c * 3u + 1u]) / 3.0f;
+        const float rest_head_y = atlas->lm_female.eye_l[1] + 0.025f;
+        const float rest_head_z = atlas->lm_female.eye_l[2] - 0.070f;
+        if (rest_cz > rest_head_z + 0.036f && rest_cy < rest_head_y + 0.088f) continue;
         // Respect mature temporal recession (e.g. Doc 64M)
-        if (cfg.recession_m > 0.001f) {
+        if (!opt.preserve_morph_topology && cfg.recession_m > 0.001f) {
+          const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
           const float temp_w = smoothstep01(0.022f * h_scale, 0.056f * h_scale, std::fabs(ctr.x)) *
                                smoothstep01(head_c.z + 0.032f * h_scale, head_c.z + 0.068f * h_scale, ctr.z);
           if (ctr.y < head_c.y + (0.048f + cfg.recession_m * temp_w) * h_scale && ctr.z > head_c.z + 0.025f * h_scale) {

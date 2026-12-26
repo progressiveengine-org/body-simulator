@@ -431,6 +431,10 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::EyeTearMeniscus: return "eye_tear_meniscus";
     case BoneMaterialKind::EyeOcclusionShell: return "eye_occlusion_shell";
     case BoneMaterialKind::CorneaRefractiveDome: return "cornea_refractive_dome";
+    case BoneMaterialKind::TongueDorsumMucosa: return "tongue_dorsum_mucosa";
+    case BoneMaterialKind::TongueVentralMucosa: return "tongue_ventral_mucosa";
+    case BoneMaterialKind::OralPalateGingiva: return "oral_palate_gingiva";
+    case BoneMaterialKind::SalivaryGlandParenchyma: return "salivary_gland_parenchyma";
   }
   return "cortical_bone";
 }

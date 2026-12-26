@@ -76,6 +76,13 @@ int main() {
   const auto tear_p = tissue_optical_profile(BoneMaterialKind::EyeTearMeniscus);
   const auto occ_p = tissue_optical_profile(BoneMaterialKind::EyeOcclusionShell);
   BS_REQUIRE(cornea_p.ior > 1.37f && tear_p.ior > 1.33f && occ_p.name != nullptr);
+  const auto t_dors = tissue_optical_profile(BoneMaterialKind::TongueDorsumMucosa);
+  const auto t_vent = tissue_optical_profile(BoneMaterialKind::TongueVentralMucosa);
+  const auto o_pal  = tissue_optical_profile(BoneMaterialKind::OralPalateGingiva);
+  const auto o_sal  = tissue_optical_profile(BoneMaterialKind::SalivaryGlandParenchyma);
+  BS_REQUIRE(t_dors.sss_strength > 0.80f && t_vent.clearcoat > 0.85f && o_pal.hounsfield_units > 30.0f && o_sal.hounsfield_units > 25.0f);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "uOralParams") != nullptr);
+  BS_REQUIRE(std::strstr(sh.bone_fs, "TongueDorsumMucosa") != nullptr);
 
   // 5. Validate 32 adult tooth roots, flat costal cartilage arch & synovial ArticularCartilage on CT SSM
   bs::BodyGenome g_young{};

@@ -174,6 +174,10 @@ enum class BoneMaterialKind : uint32_t {
   EyeTearMeniscus = 198u,              // Stage 4.7 translucent lacrimal tear meniscus ribbon along lower eyelid margin (IOR 1.337)
   EyeOcclusionShell = 199u,            // Stage 4.7 translucent MetaHuman-style eyelid contact shadow shell over sclera/iris
   CorneaRefractiveDome = 200u,         // Stage 4.7 separate outer convex transparent refractive cornea dome (IOR 1.376)
+  TongueDorsumMucosa = 201u,           // Stage 4.9 specialized papillary lingual dorsum mucosa (filiform/fungiform/vallate, +45 HU)
+  TongueVentralMucosa = 202u,          // Stage 4.9 thin translucent ventral tongue, frenulum & sublingual veins mucosa (+42 HU)
+  OralPalateGingiva = 203u,            // Stage 4.9 stippled keratinized gingiva, hard palate rugae, soft palate & uvula (+44 HU)
+  SalivaryGlandParenchyma = 204u,      // Stage 4.9 lobulated sublingual & submandibular salivary gland parenchyma (+34 HU)
 };
 
 struct ProceduralBoneMesh {

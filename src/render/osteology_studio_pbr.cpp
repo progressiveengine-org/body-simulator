@@ -135,6 +135,8 @@ uniform vec4 uClothColor1;  // Stage 4 mid shirt/scrub/knit linear RGB + rib sca
 uniform vec4 uClothColor2;  // Stage 4 trousers/denim/cargo linear RGB + twill depth
 uniform vec4 uClothColor3;  // Stage 4 accent vest/apron/fleece/stripe/gloves + leather warmth
 uniform vec4 uClothPattern; // (plaid_01, quilted_01, oil_grime_01, tweed_stripe_01)
+uniform vec4 uOralParams;   // Stage 4.9 tongue/oral: (coating_01, geographic_01, atrophic_01, hydration_01)
+uniform vec4 uOralParams2;  // Stage 4.9 tongue/oral: (fissured_01, cyanosis_01, macroglossia_01, active_01)
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragNorm;
 layout(location=2) out vec4 fragSpec;
@@ -503,7 +505,116 @@ void main() {
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 196.5) {
+    if (vMat > 203.5) {
+      // 204 SalivaryGlandParenchyma (+34 HU): pale warm amber-rose lobulated sublingual/submandibular salivary acini!
+      float lob = voronoiEdge3(vRestPos * 310.0 + vec3(nCnsMac * 0.55));
+      float septa = 1.0 - smoothstep(0.04, 0.20, lob);
+      float acin = smoothstep(0.14, 0.84, lob * 0.72 + nCnsMid * 0.28);
+      baseCol = mix(vec3(0.68, 0.43, 0.36), vec3(0.84, 0.64, 0.54), acin);
+      baseCol = mix(baseCol, vec3(0.88, 0.79, 0.72), septa * 0.36);
+      n = normalize(n + vec3((acin - 0.5) * 0.042 * uRelief, (nCnsFin - 0.5) * 0.025 * uRelief, 0.0));
+      rough = mix(0.32, 0.18, acin); sss = 0.78; coat = 0.62; coatRough = 0.12; f0Scalar = 0.036;
+      sssTint = vec3(0.96, 0.46, 0.32);
+    } else if (vMat > 202.5) {
+      // 203 OralPalateGingiva (+44 HU): stippled coral-pink keratinized gingiva & palatal rugae -> velvety vascular soft palate/uvula!
+      float oralAct = step(0.5, uOralParams2.w);
+      float oralHyd = mix(0.86, clamp(uOralParams.w, 0.0, 1.0), oralAct);
+      float oralCyan = clamp(uOralParams2.y, 0.0, 1.0) * oralAct;
+      float postSoft = smoothstep(0.58, 0.84, vUv.y);
+      // Orange-peel stippling on firm keratinized attached gingiva & anterior hard palate
+      float stipple = noise3(vRestPos * 1450.0 + vec3(nCnsMid * 1.4));
+      float capil = smoothstep(0.62, 0.86, abs(sin(vRestPos.x * 480.0 + nCnsMac * 6.5) * cos(vRestPos.z * 420.0 + nCnsMid * 4.0)));
+      vec3 gingCol = mix(vec3(0.58, 0.22, 0.24), vec3(0.76, 0.38, 0.38), stipple * 0.45 + nCnsMac * 0.35 + 0.15);
+      vec3 softCol = mix(vec3(0.46, 0.11, 0.14), vec3(0.62, 0.19, 0.22), nCnsMid * 0.55 + 0.25);
+      baseCol = mix(gingCol, softCol, postSoft);
+      baseCol = mix(baseCol, vec3(0.48, 0.09, 0.12), capil * (0.14 + 0.22 * postSoft));
+      baseCol = mix(baseCol, baseCol * vec3(0.68, 0.72, 1.08), oralCyan * 0.52);
+      n = normalize(n + vec3((stipple - 0.5) * (1.0 - 0.72 * postSoft) * 0.048 * uRelief, (nCnsFin - 0.5) * 0.022 * uRelief, 0.0));
+      rough = mix(mix(0.36, 0.22, oralHyd), mix(0.24, 0.14, oralHyd), postSoft);
+      sss = 0.82; coat = mix(0.42, 0.88, oralHyd); coatRough = mix(0.16, 0.042, oralHyd); f0Scalar = 0.032;
+      sssTint = vec3(0.98, 0.24, 0.22);
+    } else if (vMat > 201.5) {
+      // 202 TongueVentralMucosa (+42 HU): thin translucent non-keratinized ventral mucosa, frenulum & blue-violet deep lingual veins!
+      float oralAct = step(0.5, uOralParams2.w);
+      float oralHyd = mix(0.86, clamp(uOralParams.w, 0.0, 1.0), oralAct);
+      float oralCyan = clamp(uOralParams2.y, 0.0, 1.0) * oralAct;
+      float latU = abs(vUv.x - 0.5) * 2.0;  // 0 midline frenulum -> 1 lateral border
+      // Bilateral tortuous deep lingual veins (`v. profunda linguae`) shining through thin ventral epithelium!
+      float veinCenter = 0.34 + 0.055 * sin(vUv.y * 26.0 + nCnsMac * 4.5);
+      float veinDist = abs(latU - veinCenter);
+      float veinMask = (1.0 - smoothstep(0.022, 0.088, veinDist)) * smoothstep(0.08, 0.20, vUv.y) * (1.0 - smoothstep(0.54, 0.66, vUv.y));
+      float veinBranch = (1.0 - smoothstep(0.014, 0.055, abs(latU - (veinCenter + 0.14 * sin(vUv.y * 44.0 + 1.2))))) *
+                         smoothstep(0.14, 0.28, vUv.y) * (1.0 - smoothstep(0.50, 0.62, vUv.y)) * 0.55;
+      float vTot = clamp(veinMask + veinBranch, 0.0, 1.0);
+      vec3 ventPink = mix(vec3(0.52, 0.14, 0.18), vec3(0.70, 0.28, 0.31), nCnsMac * 0.52 + nCnsMid * 0.48);
+      vec3 veinCol  = mix(vec3(0.14, 0.11, 0.26), vec3(0.10, 0.12, 0.34), oralCyan);
+      baseCol = mix(ventPink, veinCol, vTot * (0.58 + 0.28 * oralCyan));
+      baseCol = mix(baseCol, baseCol * vec3(0.64, 0.68, 1.14), oralCyan * 0.55);
+      n = normalize(n + vec3((vTot - 0.2) * 0.035 * uRelief, (nCnsFin - 0.5) * 0.018 * uRelief, 0.0));
+      rough = mix(0.24, 0.12, oralHyd); sss = 0.88; coat = mix(0.58, 0.96, oralHyd); coatRough = mix(0.12, 0.028, oralHyd); f0Scalar = 0.028;
+      sssTint = vec3(0.96, 0.22, 0.26);
+    } else if (vMat > 200.5) {
+      // 201 TongueDorsumMucosa (+45 HU): Stage 4.9 SOTA specialized papillary dorsal tongue mucosa!
+      // Renders micro-velvet filiform papilla carpet, scattered ruby fungiform papillae, physiologic/dehydrated keratin coating,
+      // geographic tongue serpentine rings, atrophic beefy-red glossitis & pooled salivary clearcoat glisten!
+      float oralAct  = step(0.5, uOralParams2.w);
+      float oralCoat = mix(0.14, clamp(uOralParams.x, 0.0, 1.0), oralAct);
+      float oralGeo  = clamp(uOralParams.y, 0.0, 1.0) * oralAct;
+      float oralAtro = clamp(uOralParams.z, 0.0, 1.0) * oralAct;
+      float oralHyd  = mix(0.86, clamp(uOralParams.w, 0.0, 1.0), oralAct);
+      float oralCyan = clamp(uOralParams2.y, 0.0, 1.0) * oralAct;
+      float latU = abs(vUv.x - 0.5) * 2.0;  // 0 midline -> 1 lateral border
+      float dorsZone = smoothstep(0.04, 0.18, vUv.y) * (1.0 - smoothstep(0.60, 0.72, vUv.y)) * (1.0 - smoothstep(0.66, 0.92, latU));
+
+      // Micro-scale filiform papilla velvet (`~0.35 mm` keratinized bristle cells!)
+      float filiCell = voronoiEdge3(vRestPos * 1280.0 + vec3(nCnsMid * 0.55));
+      float filiFine = noise3(vRestPos * 2450.0);
+      float filiTuft = smoothstep(0.08, 0.62, filiCell) * (0.65 + 0.35 * filiFine) * (1.0 - 0.86 * oralAtro);
+
+      // Scattered ruby-coral fungiform papilla dots concentrated near anterior apex & lateral margins
+      float fungiCell = voronoiEdge3(vRestPos * 460.0 + vec3(1.7, 3.1, 2.3));
+      float fungiZone = (1.0 - smoothstep(0.32, 0.62, vUv.y)) * (0.45 + 0.55 * smoothstep(0.35, 0.85, latU));
+      float fungiDot  = (1.0 - smoothstep(0.06, 0.22, fungiCell)) * fungiZone * (1.0 - 0.80 * oralAtro);
+
+      // Geographic tongue (`benign migratory glossitis`): smooth erythematous islands bordered by crisp pale serpentine rims!
+      float geoField = fbm3(vRestPos * 68.0 + vec3(2.4, 1.1, 4.7));
+      float geoPatch = smoothstep(0.54, 0.60, geoField) * dorsZone * oralGeo;
+      float geoRim   = smoothstep(0.49, 0.54, geoField) * (1.0 - smoothstep(0.55, 0.61, geoField)) * dorsZone * oralGeo;
+
+      // Base healthy rosy-coral muscular dorsum modulated by capillary richness & keratin coating
+      vec3 basePink  = mix(vec3(0.48, 0.13, 0.16), vec3(0.66, 0.25, 0.27), nCnsMac * 0.55 + nCnsMid * 0.45);
+      vec3 tipRed    = vec3(0.56, 0.12, 0.16);
+      vec3 coatCol   = mix(vec3(0.76, 0.65, 0.62), vec3(0.84, 0.78, 0.64), smoothstep(0.35, 0.88, oralCoat));
+      vec3 beefyRed  = vec3(0.46, 0.065, 0.095);
+
+      vec3 tCol = mix(tipRed, basePink, smoothstep(0.02, 0.16, vUv.y));
+      // Physiologic / dehydrated keratin coating on central-posterior filiform tips
+      float coatMask = clamp(dorsZone * (0.12 + 0.88 * oralCoat) * (0.38 + 0.62 * filiTuft) * (1.0 - geoPatch) * (1.0 - 0.90 * oralAtro), 0.0, 0.92);
+      tCol = mix(tCol, coatCol, coatMask);
+      // Vascular fungiform papilla spots
+      tCol = mix(tCol, vec3(0.54, 0.095, 0.125), fungiDot * 0.62);
+      // Geographic tongue erythematous depapillated centers + hyperkeratotic ivory rims
+      tCol = mix(tCol, beefyRed, geoPatch * 0.78);
+      tCol = mix(tCol, vec3(0.86, 0.82, 0.78), geoRim * 0.85);
+      // Iron/B12 atrophic glossitis smooth beefy-red sheen
+      tCol = mix(tCol, beefyRed * 1.12, oralAtro * 0.68);
+      // Central hypoxemic cyanosis cast along borders & ventral transition
+      tCol = mix(tCol, tCol * vec3(0.66, 0.68, 1.12), oralCyan * (0.38 + 0.42 * latU));
+
+      baseCol = tCol;
+      float bumpAmp = (0.092 * (1.0 - 0.82 * max(oralAtro, geoPatch)) + 0.045 * geoRim) * uRelief;
+      n = normalize(n + vec3((filiTuft - 0.45) * bumpAmp, (filiFine - 0.5) * bumpAmp * 0.75, (fungiDot - 0.2) * 0.04 * uRelief));
+      rough = mix(mix(0.56, 0.36, oralHyd), 0.18, max(oralAtro, geoPatch));
+      sss = 0.88;
+      // Wet pooled salivary clearcoat glistening on papilla tips & inside the median lingual sulcus!
+      float salivaPool = clamp(oralHyd * (0.72 + 0.28 * (1.0 - smoothstep(0.0, 0.22, latU))), 0.18, 0.98);
+      coat = mix(0.28, 0.94, salivaPool);
+      coatRough = mix(0.20, 0.036, salivaPool);
+      f0Scalar = 0.028;
+      epimysSheen = (1.0 - 0.75 * oralAtro) * (0.14 + 0.18 * coatMask);
+      epimysCol = mix(vec3(0.92, 0.76, 0.74), vec3(0.95, 0.90, 0.86), coatMask);
+      sssTint = vec3(0.98, 0.18, 0.18);
+    } else if (vMat > 196.5) {
       // 197 NailKeratinPlate (+120 HU): translucent biological alpha-keratin nail plate with pale basal lunula,
       // rosy vascular nail bed, ivory distal free edge, glossy cuticle coat & geriatric onychorrhexis ridges!
       float nailT = clamp(vUv.y, 0.0, 1.0);
@@ -2294,10 +2405,11 @@ void main() {
   vec3 diffHdr = kDiff * (directDiff + envDiff) * uExposure;
   vec3 specHdr = (specKey + specFill + specRim + coatSpec + envSpec + sheenCol + hairSpecExtra) * uExposure;
   vec3 hdrCol = diffHdr + specHdr;
-  // Encode Jimenez (2015) SSSSS diffusion strength in fragColor.a strictly for HumanSkin & LipMucosa
+  // Encode Jimenez (2015) SSSSS diffusion strength in fragColor.a strictly for HumanSkin, LipMucosa & Oral/Tongue Mucosa
   // so eyes, hair, lashes, fabrics & hardware stay 100% razor-sharp!
   float sssMask = (vMat > 40.5 && vMat < 41.5) ? clamp(sss, 0.22, 1.0)
-                : ((vMat > 43.5 && vMat < 44.5) ? 0.85 : 0.0);
+                : ((vMat > 43.5 && vMat < 44.5) ? 0.85
+                : ((vMat > 200.5 && vMat < 204.5) ? 0.88 : 0.0));
   if (uDirectOut == 1) {
     fragColor = vec4(agxToneMap(hdrCol), 1.0);
     fragSpec  = vec4(0.0, 0.0, 0.0, 1.0);
@@ -2766,7 +2878,9 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway, Wave 7 Endocrine/Repro & Phase 5-6 Lymph/Adipose attenuation
-    if (vMat > 197.5) {
+    if (vMat > 200.5) {
+      muBulk = 0.054; muCort = 0.048; wallM = 0.0006;   // Stage 4.9 Tongue & Oral Mucosa / Salivary Gland (+34..45 HU)
+    } else if (vMat > 197.5) {
       muBulk = 0.015; muCort = 0.012; wallM = 0.0002;   // EyeTearMeniscus / EyeOcclusionShell / CorneaRefractiveDome (~+15..35 HU)
     } else if (vMat > 196.5) {
       muBulk = 0.095; muCort = 0.090; wallM = 0.0006;   // NailKeratinPlate (+120 HU)
@@ -3546,6 +3660,14 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"eye_occlusion_shell", {0.06f, 0.03f, 0.03f}, {0.10f, 0.04f, 0.04f}, 0.90f, 1.34f, fresnel_f0_from_ior(1.34f), 0.0f, 0.50f, 0.0f, 10.0f};
     case K::CorneaRefractiveDome:
       return {"cornea_refractive_dome", {0.96f, 0.98f, 1.00f}, {0.92f, 0.96f, 1.00f}, 0.014f, 1.376f, fresnel_f0_from_ior(1.376f), 1.00f, 0.010f, 0.15f, 35.0f};
+    case K::TongueDorsumMucosa:
+      return {"tongue_dorsum_mucosa", {0.62f, 0.24f, 0.26f}, {0.98f, 0.18f, 0.18f}, 0.42f, 1.35f, fresnel_f0_from_ior(1.35f), 0.88f, 0.045f, 0.88f, 45.0f};
+    case K::TongueVentralMucosa:
+      return {"tongue_ventral_mucosa", {0.58f, 0.19f, 0.23f}, {0.96f, 0.22f, 0.26f}, 0.16f, 1.34f, fresnel_f0_from_ior(1.34f), 0.94f, 0.032f, 0.88f, 42.0f};
+    case K::OralPalateGingiva:
+      return {"oral_palate_gingiva", {0.66f, 0.28f, 0.29f}, {0.98f, 0.24f, 0.22f}, 0.26f, 1.35f, fresnel_f0_from_ior(1.35f), 0.84f, 0.055f, 0.82f, 44.0f};
+    case K::SalivaryGlandParenchyma:
+      return {"salivary_gland_parenchyma", {0.76f, 0.54f, 0.46f}, {0.96f, 0.46f, 0.32f}, 0.24f, 1.38f, fresnel_f0_from_ior(1.38f), 0.62f, 0.12f, 0.78f, 34.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }
