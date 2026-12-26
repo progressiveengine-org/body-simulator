@@ -65,6 +65,7 @@ struct HairBuildOptions {
   bool include_eyelashes = true;
   bool include_beard = true;
   bool include_vellus_peach_fuzz = true;  // Stage 4.12 translucent 20-35 um facial downy peach-fuzz (Pass 2T rim halo!)
+  bool include_body_pubic_hair = true;    // Stage 4.25 adult pubic & axillary hair with postmenopausal geriatric involution!
   bool preserve_morph_topology = false;   // When true, uses fixed strand counts for 1:1 morph=1 export
   float density_scale = 1.0f;             // [0.35..1.50] strand count multiplier
   float beard_override_01 = -1.0f;        // >= 0 overrides genotype.beard_grooming_01

@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v125"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v126"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -209,6 +209,34 @@ def main() -> int:
          "--larynx-pathology", "osa_tonsils", "--sex", "male", "--age", "46", "--yaw", "-84", "--pitch", "4",
          "--dist", "2.35", "--fov", "26", "--width", "1024", "--height", "1024",
          "--out", f"{out}/{tag}_x04_sagittal_pharynx_torus_tonsils_trachea.png"],
+
+        # Sheet 11 — Stage 4.25 Geriatric SOTA 2.0 (90y Female Full-Body Anterior, Kyphosis Profile, Dorsal & Extremity Macro)
+        full_base + ["--outfit", "none", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+                     "--skin-res", "1024", "--gaze-camera", "--yaw", "14", "--pitch", "2", "--dist", "2.58", "--fov", "38",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_g01_90f_anterior_sarcopenia_ptosis.png"],
+        full_base + ["--outfit", "none", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+                     "--skin-res", "1024", "--yaw", "86", "--pitch", "2", "--dist", "2.58", "--fov", "38",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_g02_90f_sagittal_kyphosis_profile.png"],
+        full_base + ["--outfit", "none", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+                     "--skin-res", "1024", "--yaw", "164", "--pitch", "4", "--dist", "2.55", "--fov", "38",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_g03_90f_dorsal_scapulae_gluteal.png"],
+        full_base + ["--outfit", "none", "--sex", "female", "--age", "90", "--skin-res", "1024",
+                     "--yaw", "28", "--pitch", "12", "--cam-x", "0.24", "--cam-y", "-0.15", "--dist", "0.56", "--fov", "28",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_g04_90f_hand_tendons_purpura_nails.png"],
+
+        # Sheet 12 — Stage 4.23 Internal Organ Micro-Anatomy Cutaways (Alveolar Acini, Kerckring Folds, Heart & Renal)
+        [exe, "--target", "FullSkeleton206", "--organs", "lungs_cutaway", "--organs-only", "--sex", "female",
+         "--age", "24", "--yaw", "16", "--pitch", "4", "--dist", "1.95", "--fov", "28",
+         "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_o01_lungs_alveolar_acini_capillaries.png"],
+        [exe, "--target", "FullSkeleton206", "--organs", "gi_cutaway", "--organs-only", "--sex", "female",
+         "--age", "24", "--yaw", "14", "--pitch", "4", "--dist", "1.98", "--fov", "28",
+         "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_o02_duodenum_kerckring_rugae_cutaway.png"],
+        [exe, "--target", "FullSkeleton206", "--organs", "heart_conduction", "--organs-only", "--sex", "male",
+         "--age", "28", "--yaw", "18", "--pitch", "6", "--dist", "1.90", "--fov", "26",
+         "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_o03_heart_valves_trabeculae_conduction.png"],
+        [exe, "--target", "FullSkeleton206", "--organs", "renal_cutaway", "--organs-only", "--sex", "female",
+         "--age", "24", "--yaw", "12", "--pitch", "4", "--dist", "1.95", "--fov", "28",
+         "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_o04_renal_pyramids_calyces_cutaway.png"],
     ]
 
     # Sheet 0 — Full 12-Character Baunatal Union Cast Grid
@@ -324,6 +352,20 @@ def main() -> int:
            ("B. Modal Phonation + Bilateral Singer's Nodules: Adducted Midline Vocal Cords, Ant-Mid 1/3 Nodules & False Folds", f"{out}/{tag}_x02_laryngoscopy_phonation_singers_nodules.png"),
            ("C. Male 90 deg Adam's Apple & Swallowing Protective Seal: Retroflexed 76 deg Epiglottis, Cricoid, CT/PCA & Trachea", f"{out}/{tag}_x03_male_larynx_adams_apple_swallow_seal.png"),
            ("D. Sagittal Pharyngolaryngeal Cutaway: Torus Tubarius/Eustachian, Adenoid, Brodsky OSA Tonsils & Vocal Folds", f"{out}/{tag}_x04_sagittal_pharynx_torus_tonsils_trachea.png")])
+
+    sheet(f"{tag}_sheet11_geriatric_90f_sota2.png",
+          f"Body Simulator {tag} — Stage 4.25 Geriatric SOTA 2.0 (90y Female: Kyphosis, Bony Relief, Ptosis, Veins, Purpura & Nails, 2K)",
+          [("A. 90F Anterior: Clavicles/Fossae, Ribs 3-8, Regnault III Ptosis, Abdominal/Knee Rolls & Sparse Silver Pubic Hair", f"{out}/{tag}_g01_90f_anterior_sarcopenia_ptosis.png"),
+           ("B. 90F Sagittal Profile: +26 deg Thoracic Hyperkyphosis, T6-T10 Wedging, Forward Head, Triceps Drape & Genu Flexum", f"{out}/{tag}_g02_90f_sagittal_kyphosis_profile.png"),
+           ("C. 90F Dorsal: C7-L5 Spinous Ridge, Scapular Borders, Subscapular Wings, Cuenca III Gluteal Descent & Achilles", f"{out}/{tag}_g03_90f_dorsal_scapulae_gluteal.png"),
+           ("D. 90F Hand Macro: Intermetacarpal Gutters, 4 Extensor Tendons, Branching Veins, Purpura, Pseudoscars & Nails", f"{out}/{tag}_g04_90f_hand_tendons_purpura_nails.png")])
+
+    sheet(f"{tag}_sheet12_internal_organ_micro_anatomy.png",
+          f"Body Simulator {tag} — Stage 4.23 Internal Organ Micro-Anatomy Cutaways (Alveolar Acini, Kerckring Folds, Heart & Renal, 2K)",
+          [("A. Lung Anterior Cutaway: Terminal Bronchioles, Grape-Like Alveolar Acini (Sacculi) & Pulmonary Capillary Loops", f"{out}/{tag}_o01_lungs_alveolar_acini_capillaries.png"),
+           ("B. Gastric & Duodenal Cutaway: 7 Crescentic Kerckring Plicae Circulares Folds, Gastric Rugae & Pyloric Sphincter", f"{out}/{tag}_o02_duodenum_kerckring_rugae_cutaway.png"),
+           ("C. Heart Coronal Cutaway + Conduction: 4 Chambers, Valves, Trabeculae Carneae, SA/AV Nodes & Purkinje Fibers", f"{out}/{tag}_o03_heart_valves_trabeculae_conduction.png"),
+           ("D. Renal Coronal Cutaway: Cortex, Medullary Pyramids, Columns of Bertin, Calyces & Arcuate Vasculature", f"{out}/{tag}_o04_renal_pyramids_calyces_cutaway.png")])
 
     cast_labels = [
         ("#01 Lukas Weber (22) - Speaker", f"{out}/{tag}_c01_lukas.png"),

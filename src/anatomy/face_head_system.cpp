@@ -1113,24 +1113,57 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
         p.y -= jowl * 0.0028f * j_str * w_head_zone;
         p.z += jowl * 0.0016f * j_str * w_head_zone;
       }
-      // 3d. Geriatric (64-95y) temporal fossa hollowing, submalar buccal fat-pad atrophy & senile lip thinning
+      // 3d. Stage 4.25 Geriatric (64-95y) temporal fossa hollowing, submalar buccal fat-pad atrophy,
+      //     senile lip thinning, deep marionette sulcus, lateral brow blepharochalasis & 3D platysmal neck bands!
       const float ger_f = smoothstep01(64.0f, 92.0f, age_f);
       if (ger_f > 0.02f) {
         // Sunken lateral temporal fossa above zygomatic arch
         const float temp_h = std::exp(-std::pow((ax - 0.064f * h_scale) / (0.014f * h_scale), 2.0f)) *
                              std::exp(-std::pow((p.y - (eye_y + 0.022f * h_scale)) / (0.018f * h_scale), 2.0f)) *
                              smoothstep01(head_c.z - 0.005f * h_scale, head_c.z + 0.048f * h_scale, p.z);
-        p.x -= sx * 0.0034f * temp_h * ger_f * h_scale;
+        p.x -= sx * 0.0038f * temp_h * ger_f * h_scale;
         // Submalar buccal hollowing below zygomatic arch (emphasizes malar prominence in 85-95y)
         const float buc_h = std::exp(-std::pow((ax - 0.049f * h_scale) / (0.016f * h_scale), 2.0f)) *
                             std::exp(-std::pow((p.y - (mouth_ctr.y + 0.012f * h_scale)) / (0.016f * h_scale), 2.0f)) * ant_mask;
-        p.x -= sx * 0.0032f * buc_h * ger_f * h_scale;
-        p.z -= 0.0020f * buc_h * ger_f * h_scale;
+        p.x -= sx * 0.0036f * buc_h * ger_f * h_scale;
+        p.z -= 0.0024f * buc_h * ger_f * h_scale;
+        // Deepened marionette line (labiomandibular sulcus) descending from mouth corners to mandibular margin
+        if (p.y < mouth_ctr.y + 0.002f * h_scale && p.y > chin_pt.y - 0.012f * h_scale && ax > 0.018f * h_scale && ax < 0.046f * h_scale) {
+          const float mar_x = (0.027f + clamp01((mouth_ctr.y - p.y) / (0.042f * h_scale)) * 0.006f) * h_scale;
+          const float mar_g = std::exp(-std::pow((ax - mar_x) / (0.0036f * h_scale), 2.0f)) * ant_mask;
+          p.z -= 0.0022f * mar_g * ger_f * h_scale;
+        }
+        // Lateral brow/upper-lid blepharochalasis droop & supraorbital hollowing
+        if (p.y > eye_y + 0.005f * h_scale && p.y < eye_y + 0.024f * h_scale && ax > 0.024f * h_scale && ax < 0.056f * h_scale) {
+          const float lat_droop = std::exp(-std::pow((ax - 0.042f * h_scale) / (0.013f * h_scale), 2.0f)) *
+                                  std::exp(-std::pow((p.y - (eye_y + 0.013f * h_scale)) / (0.0065f * h_scale), 2.0f)) * ant_mask;
+          p.y -= 0.0024f * lat_droop * ger_f * h_scale;
+        }
         // Senile vermilion thinning & inward retrusion
         if (w_lips > 0.08f) {
-          p.z -= 0.0016f * w_lips * ger_f * h_scale;
+          p.z -= 0.0018f * w_lips * ger_f * h_scale;
         }
       }
+    }
+    // 3d2. Stage 4.25 True 3D Anterior Neck Platysmal Bands & Submental "Turkey-Neck" Wattle (65-95y):
+    // Sculpted directly in 3D on the anterior submental & cervical envelope (2 medial + 2 lateral vertical cords
+    // 2.6-3.4 mm proud with shadowed inter-cord vertical grooves + -5.2 mm soft submental drape!).
+    const float ger_nk = smoothstep01(64.0f, 92.0f, age_f);
+    if (ger_nk > 0.02f && p.y < chin_pt.y + 0.004f * h_scale && p.y > neck_y_min + 0.006f * h_scale &&
+        p.z > head_c.z + 0.004f * h_scale && ax < 0.056f * h_scale) {
+      const float nk_v = smoothstep01(neck_y_min + 0.006f * h_scale, neck_y_min + 0.026f * h_scale, p.y) *
+                         (1.0f - smoothstep01(chin_pt.y - 0.016f * h_scale, chin_pt.y + 0.004f * h_scale, p.y));
+      const float nk_z = smoothstep01(head_c.z + 0.004f * h_scale, head_c.z + 0.032f * h_scale, p.z);
+      const float cord1 = std::exp(-std::pow((ax - 0.0115f * h_scale) / (0.0038f * h_scale), 2.0f));
+      const float cord2 = std::exp(-std::pow((ax - 0.0265f * h_scale) / (0.0044f * h_scale), 2.0f));
+      const float trench = std::exp(-std::pow(ax / (0.0055f * h_scale), 2.0f)) +
+                           0.75f * std::exp(-std::pow((ax - 0.0190f * h_scale) / (0.0035f * h_scale), 2.0f));
+      const float band_z = (0.0032f * cord1 + 0.0024f * cord2 - 0.0018f * trench) * nk_v * nk_z * ger_nk * h_scale;
+      // Soft submental wattle droop under chin midline (`ax < 22 mm`, upper cervical band)
+      const float sub_w = (1.0f - smoothstep01(0.008f * h_scale, 0.028f * h_scale, ax)) *
+                          smoothstep01(chin_pt.y - 0.048f * h_scale, chin_pt.y - 0.010f * h_scale, p.y) * nk_v * nk_z;
+      p.z += band_z + 0.0038f * sub_w * ger_nk * h_scale;
+      p.y -= 0.0052f * sub_w * ger_nk * h_scale;
     }
     // 3e. Clinical adult auricular elongation (+0.22 mm/yr after 35y -> lower earlobe lengthening in 60-95y!)
     if (w_ear > 0.05f && age_fold > 0.08f && p.y < eye_y - 0.006f * h_scale) {

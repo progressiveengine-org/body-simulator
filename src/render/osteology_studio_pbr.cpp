@@ -651,27 +651,36 @@ void main() {
       sssTint = vec3(0.98, 0.18, 0.18);
     } else if (vMat > 196.5) {
       // 197 NailKeratinPlate (+120 HU): translucent biological alpha-keratin nail plate with pale basal lunula,
-      // rosy vascular nail bed, ivory distal free edge, glossy cuticle coat & geriatric onychorrhexis ridges!
+      // rosy vascular nail bed, ivory distal free edge, glossy cuticle coat + Stage 4.25 geriatric divergence:
+      // brittle ridged fingernails (onychorrhexis) vs thickened opaque yellow-amber toenails (senile onychauxis)!
       float nailT = clamp(vUv.y, 0.0, 1.0);
       float nailX = abs(vUv.x - 0.5) * 2.0;
       float hasNailUv = step(0.002, vUv.x + vUv.y);
       float gerN = smoothstep(0.45, 1.0, ageOss);
-      float ridgeFreq = mix(2800.0, 1850.0, gerN);
+      float isToe = 1.0 - smoothstep(0.28, 0.42, vRestPos.y);
+      float gerToe = gerN * isToe;
+      float ridgeFreq = mix(2800.0, mix(1850.0, 1150.0, isToe), gerN);
       float ridge = 0.5 + 0.5 * sin((vRestPos.y + vRestPos.x) * ridgeFreq + nCnsFin * 2.2);
-      float lunulaArc = (1.0 - smoothstep(0.14, 0.29, nailT + 0.10 * nailX * nailX)) * (1.0 - 0.65 * gerN) * hasNailUv;
+      float transRidge = 0.5 + 0.5 * sin(nailT * 38.0 + nCnsMid * 2.8);
+      float lunulaArc = (1.0 - smoothstep(0.14, 0.29, nailT + 0.10 * nailX * nailX)) * (1.0 - 0.68 * gerN - 0.30 * gerToe) * hasNailUv;
       float freeEdge = smoothstep(0.76, 0.90, nailT) * hasNailUv;
       float cuticleShadow = (1.0 - smoothstep(0.0, 0.09, nailT)) * hasNailUv;
       vec3 nailBedYoung = mix(vec3(0.68, 0.44, 0.41), vec3(0.80, 0.58, 0.54), ridge * 0.35 + nCnsMid * 0.35);
-      vec3 nailBedOld   = mix(vec3(0.64, 0.53, 0.37), vec3(0.76, 0.65, 0.46), ridge * 0.52 + nCnsMid * 0.30);
-      vec3 nailCol = mix(nailBedYoung, nailBedOld, gerN * 0.72);
-      nailCol = mix(nailCol, vec3(0.88, 0.83, 0.78), lunulaArc * 0.62);
-      nailCol = mix(nailCol, mix(vec3(0.90, 0.86, 0.78), vec3(0.82, 0.72, 0.48), gerN), freeEdge * 0.74);
+      vec3 nailBedOldF  = mix(vec3(0.64, 0.53, 0.37), vec3(0.76, 0.65, 0.46), ridge * 0.52 + nCnsMid * 0.30);
+      vec3 nailBedOldT  = mix(vec3(0.56, 0.43, 0.20), vec3(0.74, 0.59, 0.31), ridge * 0.40 + transRidge * 0.35 + nCnsMid * 0.25);
+      vec3 nailCol = mix(nailBedYoung, mix(nailBedOldF, nailBedOldT, isToe), gerN * (0.72 + 0.22 * isToe));
+      nailCol = mix(nailCol, vec3(0.88, 0.83, 0.78), clamp(lunulaArc, 0.0, 1.0) * 0.62);
+      nailCol = mix(nailCol, mix(vec3(0.90, 0.86, 0.78), mix(vec3(0.82, 0.72, 0.48), vec3(0.68, 0.52, 0.24), isToe), gerN), freeEdge * 0.76);
       nailCol *= (1.0 - cuticleShadow * 0.22);
       baseCol = nailCol;
-      n = normalize(n + vec3(cos((vRestPos.y + vRestPos.x) * ridgeFreq) * (0.012 + 0.036 * gerN) * uRelief, 0.0, 0.0));
-      rough = mix(0.18, 0.38, gerN * 0.75 + freeEdge * 0.25);
-      sss = mix(0.48, 0.28, gerN); coat = mix(0.68, 0.30, gerN); coatRough = mix(0.065, 0.16, gerN); f0Scalar = 0.046;
-      sssTint = mix(vec3(0.95, 0.48, 0.42), vec3(0.86, 0.68, 0.40), gerN);
+      n = normalize(n + vec3(cos((vRestPos.y + vRestPos.x) * ridgeFreq) * (0.012 + 0.038 * gerN) * uRelief,
+                             cos(nailT * 38.0) * 0.024 * gerToe * uRelief, 0.0));
+      rough = mix(0.18, mix(0.40, 0.54, isToe), gerN * 0.78 + freeEdge * 0.22);
+      sss = mix(0.48, mix(0.28, 0.14, isToe), gerN);
+      coat = mix(0.68, mix(0.28, 0.14, isToe), gerN);
+      coatRough = mix(0.065, mix(0.17, 0.28, isToe), gerN);
+      f0Scalar = 0.046;
+      sssTint = mix(vec3(0.95, 0.48, 0.42), mix(vec3(0.86, 0.68, 0.40), vec3(0.76, 0.56, 0.22), isToe), gerN);
     } else if (vMat > 195.5) {
       // 196 GearOpticalLens: crystal anti-reflective dielectric glass/polycarbonate eyeglass & goggle lenses
       baseCol = vec3(0.06, 0.11, 0.14);
@@ -1801,12 +1810,17 @@ void main() {
       float elbowW = exp(-pow((vRestPos.y - 1.04) / 0.060, 2.0)) * smoothstep(0.18, 0.27, axS);
       float bonyTension = clamp(kneeW + elbowW + exp(-pow((vRestPos.y - 1.41) / 0.032, 2.0)) * smoothstep(0.03, 0.10, vRestPos.z)
                               + smoothstep(0.12, 0.46, vRestPos.y) * (1.0 - smoothstep(0.46, 0.52, vRestPos.y)) * smoothstep(0.03, 0.09, vRestPos.z) * 0.75, 0.0, 1.0);
-      // Subdermal venous network across forearms, dorsal hands, upper chest, thighs & calves (sharper under thinned geriatric dermis!)
-      float veinWave = 1.0 - smoothstep(0.0, 0.16, abs(sin(vRestPos.y * 85.0 + vRestPos.x * 140.0 + macS * 7.5)));
-      float veinZone = clamp(smoothstep(0.20, 0.34, axS) * smoothstep(0.68, 1.05, vRestPos.y) * (1.0 - smoothstep(1.12, 1.28, vRestPos.y))
-                           + smoothstep(1.14, 1.32, vRestPos.y) * smoothstep(0.04, 0.14, vRestPos.z) * 0.35
-                           + gerEl * 0.65, 0.0, 1.0);
-      float subVein = veinWave * smoothstep(0.36, 0.78, mesoS) * veinZone * clamp(1.12 - mel * 3.2, 0.0, 1.0);
+      // Stage 4.25 Anatomically Localized Tortuous Branching Subdermal Veins (forearms, dorsal hands, upper chest,
+      // thighs, popliteal fossae, calves & dorsal feet — sharpened under thinned dermatoporotic dermis!)
+      float vField1 = abs(fbm3(vRestPos * 34.0 + wSk * 2.4 + vec3(1.4, 3.8, 2.2)) - 0.50);
+      float vField2 = abs(fbm3(vRestPos * 76.0 - wSk * 1.8 + vec3(7.1, 1.9, 5.6)) - 0.50);
+      float veinTrunk = 1.0 - smoothstep(0.008, 0.036 + 0.014 * gerEl, vField1);
+      float veinTwig  = (1.0 - smoothstep(0.006, 0.024, vField2)) * (0.45 + 0.55 * gerEl);
+      float armHandZ  = smoothstep(0.19, 0.30, axS) * smoothstep(0.62, 1.02, vRestPos.y) * (1.0 - smoothstep(1.10, 1.24, vRestPos.y));
+      float legFootZ  = (1.0 - smoothstep(0.76, 0.90, vRestPos.y)) * (0.55 + 0.45 * smoothstep(0.40, 0.58, vRestPos.y));
+      float chestZ    = smoothstep(1.14, 1.32, vRestPos.y) * smoothstep(0.04, 0.14, vRestPos.z) * 0.40;
+      float veinZone  = clamp(armHandZ + chestZ + legFootZ * (0.22 + 0.78 * gerEl), 0.0, 1.0);
+      float subVein   = clamp(veinTrunk * 0.85 + veinTwig * 0.45, 0.0, 1.0) * smoothstep(0.32, 0.78, mesoS) * veinZone * clamp(1.12 - mel * 3.2, 0.0, 1.0);
 
       float regionalMel = mel * (0.94 + 0.12 * macS + 0.08 * sunZone + 0.10 * (kneeW + elbowW));
       float fNoise1 = noise3(vRestPos * 235.0 + vec3(4.2, 9.1, 2.7));
@@ -1816,11 +1830,11 @@ void main() {
                       * smoothstep(0.30, 0.72, fClust) * freck * (0.34 + 0.66 * sunZone) * clamp(1.12 - mel * 3.8, 0.0, 1.0);
 
       float hRefY = (uHasCraniumSutures >= 1 && uHeadCenter.y > 1.25) ? uHeadCenter.y : 1.64;
-      float arX = mix(0.0702, 0.0619, isMaleS) * hRefY;
-      float arY = (mix(0.7596, 0.7767, isMaleS) - (1.0 - isMaleS) * (0.014 * ageEl + 0.028 * gerEl)) * hRefY;
-      float arR = mix(0.020, 0.011, isMaleS);
+      float arX = mix(0.0702 + 0.0055 * gerEl, 0.0619, isMaleS) * hRefY;
+      float arY = (mix(0.7596, 0.7767, isMaleS) - (1.0 - isMaleS) * (0.014 * ageEl + 0.036 * gerEl)) * hRefY;
+      float arR = mix(0.020 + 0.004 * gerEl, 0.011, isMaleS);
       float arDist = length(vec2((axS - arX) / arR, (vRestPos.y - arY) / arR));
-      float areolaMask = (1.0 - smoothstep(0.64, 1.12, arDist)) * smoothstep(0.065, 0.125, vRestPos.z) * smoothstep(0.32, 0.75, nGeo.z);
+      float areolaMask = (1.0 - smoothstep(0.64, 1.12, arDist)) * smoothstep(0.060, 0.120, vRestPos.z) * smoothstep(0.25, 0.72, nGeo.z);
 
       float hbEff = clamp(hbLvl * (0.88 + 0.24 * mesoS + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, vRestPos.y)) * (1.0 - 0.22 * gerEl), 0.08, 1.15);
       // Bimodal 80-95y geriatric cutaneous palette (22-photo clinical CIELAB calibration):
@@ -1851,16 +1865,30 @@ void main() {
       skinCol = mix(skinCol, mix(skinCol * vec3(0.84, 0.94, 0.98), vec3(0.14, 0.24, 0.28), gerEl * 0.38), subVein * (0.22 + 0.30 * gerEl));
       vec3 freckCol  = skinCol * vec3(0.76, 0.54, 0.38);
       skinCol = mix(skinCol, freckCol, freckMask * 0.68);
-      vec3 areolaCol = skinCol * mix(vec3(0.76, 0.55, 0.52), vec3(0.58, 0.46, 0.40), clamp(mel * 2.5, 0.0, 1.0));
-      skinCol = mix(skinCol, areolaCol, areolaMask * 0.58);
+      vec3 areolaCol = skinCol * mix(mix(vec3(0.76, 0.55, 0.52), vec3(0.86, 0.76, 0.70), gerEl * 0.65),
+                                     vec3(0.58, 0.46, 0.40), clamp(mel * 2.5, 0.0, 1.0));
+      skinCol = mix(skinCol, areolaCol, areolaMask * (0.58 - 0.16 * gerEl));
       skinCol = mix(skinCol, skinCol * vec3(1.06, 0.94, 0.44) + vec3(0.03, 0.02, 0.0), jaund * 0.78);
       skinCol = mix(skinCol, skinCol * vec3(0.72, 0.78, 1.04) + vec3(0.0, 0.008, 0.032), cyano * 0.65);
-      // Geriatric multi-pigment dyschromia: solar lentigines + guttate hypomelanosis (IGH) + rare ruby cherry angiomas!
+      // Stage 4.25 Geriatric Dermatoporosis Dyschromia: solar lentigines + guttate hypomelanosis (IGH) +
+      // Kaya-Saurat stellate pseudoscars + Bateman senile purpura (forearms/hands/shins) + ruby cherry angiomas!
       float ageSpot = smoothstep(0.76 - 0.08 * gerEl, 0.90, fNoise1 * 0.65 + macS * 0.35) * ageEl * (0.35 * gerEl + sunZone);
       skinCol = mix(skinCol, skinCol * vec3(0.72, 0.56, 0.40), ageSpot * (0.34 + 0.30 * gerEl));
       if (gerEl > 0.05) {
         float ighSpot = smoothstep(0.84, 0.94, noise3(vRestPos * 195.0 + vec3(11.4, 3.7, 8.2))) * gerEl;
         skinCol = mix(skinCol, min(vec3(0.92), skinCol * 1.18 + vec3(0.06)), ighSpot * 0.48);
+        // Stellate porcelain-white pseudoscars on sun-damaged geriatric forearms & dorsal hands
+        float fragZone = clamp(armHandZ + smoothstep(0.10, 0.44, vRestPos.y) * (1.0 - smoothstep(0.44, 0.52, vRestPos.y)) * smoothstep(0.02, 0.08, vRestPos.z), 0.0, 1.0);
+        float starA = 1.0 - smoothstep(0.0, 0.045, abs(sin((vRestPos.y + vRestPos.x * 1.1) * 185.0 + mesoS * 4.5)));
+        float starB = 1.0 - smoothstep(0.0, 0.045, abs(sin((vRestPos.y - vRestPos.x * 1.2) * 195.0 - mesoS * 4.0)));
+        float stellate = (starA * starB) * smoothstep(0.78, 0.92, noise3(vRestPos * 68.0 + vec3(4.2, 12.1, 3.3))) * fragZone * gerEl;
+        skinCol = mix(skinCol, vec3(0.93, 0.90, 0.87), stellate * 0.62);
+        // Bateman senile purpura (violaceous-hemosiderin ecchymoses strictly on fragile forearms/hands/shins)
+        float purpN = fbm3(vRestPos * 38.0 + vec3(8.3, 2.7, 11.9));
+        float purpCore = smoothstep(0.79, 0.88, purpN) * fragZone * gerEl;
+        float purpHalo = smoothstep(0.72, 0.81, purpN) * (1.0 - purpCore) * fragZone * gerEl;
+        skinCol = mix(skinCol, mix(skinCol * vec3(0.76, 0.66, 0.42), vec3(0.28, 0.12, 0.18), 0.65), purpCore * 0.52);
+        skinCol = mix(skinCol, skinCol * vec3(0.88, 0.78, 0.54), purpHalo * 0.28);
         float angioma = smoothstep(0.945, 0.985, noise3(vRestPos * 290.0 + vec3(2.9, 14.1, 6.3))) * gerEl * smoothstep(0.75, 1.42, vRestPos.y);
         skinCol = mix(skinCol, vec3(0.36, 0.025, 0.035), angioma * 0.75);
       }
@@ -1884,11 +1912,12 @@ void main() {
 
       skinSpecOcc    = cavOcc;
       skinDualMix    = 0.62;
-      float dryBaseR = mix(mix(0.42, 0.28, sebum), mix(0.68, 0.44, bonyTension), gerEl);
+      // Calibrated directly to Analyst A + B2 pixel forensics (5.8x sheen split: dry matte 0.68 vs tight bony-tension 0.35!)
+      float dryBaseR = mix(mix(0.42, 0.28, sebum), mix(0.68, 0.35, bonyTension), gerEl);
       rough          = clamp(dryBaseR - 0.12 * sweatS, 0.16, 0.78);
       skinDualRough2 = clamp(mix(0.70, 0.54, mesoS) + 0.07 * ageEl + 0.08 * gerEl - 0.12 * sweatS, 0.42, 0.86);
-      sss            = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl - 0.26 * gerEl), 0.24, 0.94);
-      coat           = clamp(0.025 + 0.055 * sebum * (1.0 - 0.65 * gerEl) + 0.08 * bonyTension * gerEl + 0.36 * sweatS, 0.015, 0.58) * cavOcc;
+      sss            = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl - 0.28 * gerEl), 0.22, 0.94);
+      coat           = clamp(0.025 + 0.055 * sebum * (1.0 - 0.68 * gerEl) + 0.14 * bonyTension * gerEl + 0.36 * sweatS, 0.015, 0.58) * cavOcc;
       coatRough      = clamp(mix(0.38, 0.22, sebum) + 0.08 * gerEl - 0.10 * sweatS, 0.10, 0.48);
       f0Scalar       = 0.028;
       skinPeachFuzz  = mix(0.18, 0.08, sweatS) + 0.08 * gerEl;

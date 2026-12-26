@@ -895,24 +895,25 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "geriatric_standing" || preset_name == "senescent_standing") {
-    // Clinical 85-95y adult standing posture (calibrated to geriatric reference analysis):
-    // Thoracic hyperkyphosis (+24 deg), forward head inclination with compensatory cervical extension,
-    // mild posterior pelvic tilt (+5 deg), and gentle senile knee flexion tendency (7 deg)!
-    out_root_rot_deg  = {-5.0f, 0.0f,  0.0f};
-    out_euler_deg[1]  = { 4.0f, 0.0f,  0.0f};
-    out_euler_deg[2]  = {22.0f, 0.0f,  0.0f};
-    out_euler_deg[3]  = { 8.0f, 0.0f,  0.0f};
-    out_euler_deg[4]  = {-14.0f, 0.0f, 0.0f};
-    out_euler_deg[8]  = {-8.0f,  -4.0f,  5.5f};
-    out_euler_deg[9]  = {-8.0f,   4.0f, -5.5f};
-    out_euler_deg[10] = {-16.0f,  0.0f,  0.0f};
-    out_euler_deg[11] = {-16.0f,  0.0f,  0.0f};
-    out_euler_deg[14] = {-4.0f,   5.0f,  3.5f};
-    out_euler_deg[15] = {-4.0f,  -5.0f, -3.5f};
-    out_euler_deg[16] = { 8.0f,   0.0f,  0.0f};
-    out_euler_deg[17] = { 8.0f,   0.0f,  0.0f};
-    out_euler_deg[18] = {-4.0f,   0.0f,  0.0f};
-    out_euler_deg[19] = {-4.0f,   0.0f,  0.0f};
+    // Stage 4.25 Clinical 85-95y adult standing posture (calibrated to geriatric reference analysis):
+    // Senile thoracic hyperkyphosis (Cobb ~58-64 deg), anterior head carriage (+4 cm) with compensatory
+    // upper-cervical extension, flattened lumbar lordosis, posterior pelvic tilt (+6 deg),
+    // mild shoulder protraction/elbow flexion, and senile genu flexum (8.5 deg knee flexion contracture)!
+    out_root_rot_deg  = {-6.0f, 0.0f,  0.0f};
+    out_euler_deg[1]  = { 5.5f, 0.0f,  0.0f};
+    out_euler_deg[2]  = {26.0f, 0.0f,  0.0f};
+    out_euler_deg[3]  = {10.5f, 0.0f,  0.0f};
+    out_euler_deg[4]  = {-18.0f, 0.0f, 0.0f};
+    out_euler_deg[8]  = {-10.0f, -5.0f,  6.0f};
+    out_euler_deg[9]  = {-10.0f,  5.0f, -6.0f};
+    out_euler_deg[10] = {-18.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-18.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = {-4.5f,   5.5f,  3.5f};
+    out_euler_deg[15] = {-4.5f,  -5.5f, -3.5f};
+    out_euler_deg[16] = { 8.5f,   0.0f,  0.0f};
+    out_euler_deg[17] = { 8.5f,   0.0f,  0.0f};
+    out_euler_deg[18] = {-4.5f,   0.0f,  0.0f};
+    out_euler_deg[19] = {-4.5f,   0.0f,  0.0f};
     return true;
   }
   return false;

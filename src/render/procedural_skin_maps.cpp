@@ -607,16 +607,38 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                  (malar_m * 0.18f * pheo_boost + nose_tip_m * 0.14f + alar_crease_m * 0.16f + ear_m * 0.20f +
                   chin_m * 0.08f + cap_tree[idx] * 0.42f) * vasc_vis + lip.vermilion_01 * 0.34f + lo_waterline * 0.18f;
 
-      // Geriatric 75-95y diffuse facial dermatoporosis crepe + senile lentigines & hypomelanosis!
-      const float ger_f = smoothstep01(72.0f, 92.0f, p.age_years);
+      // Stage 4.25 Geriatric 68-95y diffuse facial dermatoporosis crepe, perioral barcode vertical lip rhytids,
+      // senile lentigines, guttate hypomelanosis (IGH) & rare ruby cherry angiomas!
+      const float ger_f = smoothstep01(68.0f, 92.0f, p.age_years);
       if (ger_f > 0.02f) {
         const float cr_g = (1.0f - std::fabs(std::sin((u + v * 0.65f + wr_warp) * 520.0f))) *
                            (1.0f - std::fabs(std::sin((v - u * 0.55f + wr_warp) * 480.0f))) * non_lip;
-        h -= cr_g * 0.42f * ger_f;
-        occ *= (1.0f - cr_g * 0.36f * ger_f);
+        h -= cr_g * 0.44f * ger_f;
+        occ *= (1.0f - cr_g * 0.38f * ger_f);
+        // Fine radial/vertical perioral "barcode" rhytids above upper vermilion & below lower vermilion
+        const float bar_band = (std::exp(-std::pow((v - 0.398f) / 0.014f, 2.0f)) +
+                                0.68f * std::exp(-std::pow((v - 0.326f) / 0.013f, 2.0f))) *
+                               (1.0f - smoothstep01(0.036f, 0.056f, adu)) * non_lip;
+        if (bar_band > 0.02f) {
+          const float bar_wave = std::pow(clamp01(0.5f - 0.5f * std::cos(u * 440.0f + wr_warp * 12.0f)), 2.2f);
+          h -= bar_wave * bar_band * 0.62f * ger_f;
+          occ *= (1.0f - bar_wave * bar_band * 0.44f * ger_f);
+          foll_ao[idx] += bar_wave * bar_band * 0.16f * ger_f;
+        }
+        // Marionette line crease shadow descending from mouth corners (`adu ~ 0.044, v in [0.27..0.35]`)
+        const float mar_uv = std::exp(-std::pow((adu - (0.044f + (0.35f - v) * 0.12f)) / 0.0055f, 2.0f)) *
+                             smoothstep01(0.26f, 0.29f, v) * (1.0f - smoothstep01(0.34f, 0.37f, v)) * non_lip;
+        if (mar_uv > 0.02f) {
+          h -= mar_uv * 0.52f * ger_f;
+          foll_ao[idx] += mar_uv * 0.24f * ger_f;
+        }
+        // Senile solar lentigines + guttate hypomelanosis (IGH) pale porcelain macules
         const auto vgl = voronoi2(u * 38.0f + wx * 14.0f, v * 38.0f + wy * 14.0f, p.seed + 1597u);
         const float s_lent = (vgl.cell_id > 0.78f) ? (1.0f - smoothstep01(0.06f, 0.30f, vgl.f1)) : 0.0f;
-        mel += s_lent * ger_f * 0.34f * non_lip;
+        mel += s_lent * ger_f * 0.36f * non_lip;
+        const auto vigh = voronoi2(u * 62.0f + wy * 11.0f, v * 62.0f - wx * 11.0f, p.seed + 2411u);
+        const float s_igh = (vigh.cell_id > 0.87f) ? (1.0f - smoothstep01(0.04f, 0.24f, vigh.f1)) : 0.0f;
+        mel -= s_igh * ger_f * 0.26f * non_lip;
       }
 
       // Infraorbital thin-dermis venous tear trough (`v ~ 0.538`, below lower lid)

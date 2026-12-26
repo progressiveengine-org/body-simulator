@@ -1631,6 +1631,7 @@ int main(int argc, char** argv) {
         hopt.include_eyelashes = true;
         hopt.include_beard = (hair_mode != "brows");
         hopt.include_vellus_peach_fuzz = include_vellus && fopt.include_head_skin;
+        hopt.include_body_pubic_hair = (outfit_mode == "none" || outfit_mode == "off");
         hopt.beard_override_01 = beard_override_01;
         hopt.physics = hair_phys;
         // Automatically rotate world gravity into head-local rest frame when a tilted body pose is active!

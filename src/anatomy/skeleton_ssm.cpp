@@ -2434,6 +2434,9 @@ void apply_hierarchical_adult_aging(ProceduralSkeleton& skel, const BodyGenome& 
   RigidXform cur{};
   bool any_spine = false;
 
+  const float ger_s = static_cast<float>(std::clamp((genome.age_years - 64.0) / 28.0, 0.0, 1.0));
+  const float ger_sm = ger_s * ger_s * (3.0f - 2.0f * ger_s);
+
   for (int idx = 0; idx < 24; ++idx) {
     const auto it = pmap.find(kSpineChain[idx]);
     if (it == pmap.end() || it->second->positions.empty()) {
@@ -2441,19 +2444,34 @@ void apply_hierarchical_adult_aging(ProceduralSkeleton& skel, const BodyGenome& 
       continue;
     }
     any_spine = true;
-    const auto vb = compute_part_bounds(*it->second);
-    // Disc settling per vertebral motion segment (total across 24 levels ~= -24 mm at age 85)
+    auto& vmesh = *it->second;
+    const auto vb = compute_part_bounds(vmesh);
+    // Stage 4.25 Osteoporotic Mid-Thoracic Anterior Vertebral Body Wedging (T6..T10, ages 65 -> 95y):
+    // Compresses the anterior vertebral cortex (`z > vb.cz`) vertically by up to -14% while preserving
+    // posterior pedicle/lamina height -> authentic clinical dowager's hump wedging with 0.00 mm joint drift!
+    if (ger_sm > 0.01f && idx >= 7 && idx <= 11) {
+      const float bell = 1.0f - 0.35f * std::fabs(static_cast<float>(idx - 9)) / 2.0f;
+      const float z_span = std::max(0.012f, vb.b[5] - vb.b[2]);
+      const float wedge_k = 0.14f * bell * ger_sm;
+      for (size_t vi = 0; vi + 2u < vmesh.positions.size(); vi += 3u) {
+        const float z_ant = std::clamp((vmesh.positions[vi + 2u] - vb.cz) / (0.5f * z_span), 0.0f, 1.0f);
+        const float dy_c = vmesh.positions[vi + 1u] - vb.cy;
+        vmesh.positions[vi + 1u] = vb.cy + dy_c * (1.0f - wedge_k * z_ant * z_ant);
+      }
+    }
+    // Disc settling per vertebral motion segment (total ~= -24 mm at 85y, -33 mm by 92y geriatric settling)
     float disc_dy = -0.00095f * age_01;
     float dpitch_deg = 0.0f;
     if (idx < 5) {
-      disc_dy = -0.00125f * age_01;                 // Lumbar discs compress slightly more (~6.25 mm total)
-      dpitch_deg = 0.0f;
+      disc_dy = -0.00125f * age_01 - 0.00045f * ger_sm;  // Lumbar discs compress more + slight lumbar flattening
+      dpitch_deg = +0.18f * ger_sm;
     } else if (idx < 17) {
-      disc_dy = -0.00098f * age_01;                 // Thoracic discs (~11.8 mm total)
-      dpitch_deg = +0.72f * age_01;                 // Cumulative +8.6 deg thoracic kyphosis!
+      const float mid_t = (idx >= 7 && idx <= 11) ? 1.0f : 0.35f;
+      disc_dy = -0.00098f * age_01 - 0.00038f * ger_sm;  // Thoracic discs
+      dpitch_deg = +0.72f * age_01 + 0.16f * mid_t * ger_sm;  // Structural kyphosis (+10 deg by 92y; full +26 deg in geriatric_standing!)
     } else {
-      disc_dy = -0.00084f * age_01;                 // Cervical discs (~5.9 mm total)
-      dpitch_deg = -0.92f * age_01;                 // Cumulative -6.4 deg compensatory cervical extension (horizontal gaze!)
+      disc_dy = -0.00084f * age_01 - 0.00022f * ger_sm;  // Cervical discs
+      dpitch_deg = -0.92f * age_01 - 0.24f * ger_sm;     // Compensatory cervical extension preserving horizontal gaze!
     }
 
     // Pivot sits in world space at the already-transformed inferior centroid of this vertebra

@@ -83,6 +83,141 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     pts[i] = (pf + dm * sex_t + da * age_t) * h_scale;
   }
 
+  // Stage 4.25 Geriatric Sarcopenic Hands, Feet & Senile Onychauxis (ages 65 -> 95y, strictly morph=1!):
+  // Strictly 0.0 for all adults <= 64y (preserves young/mid-adult Baunatal extremities 100%).
+  // Models dorsal interosseous gutter hollowing + prominent extensor digitorum tendons + thenar atrophy +
+  // MCP/PIP bony knuckle relief on hands; dorsal extensor tendons + mild hallux valgus (~7.5 deg) +
+  // lesser-toe claw tendency + thickened dorsal toenail keratin plates (onychauxis) on feet!
+  const float ger_e = smoothstep01(64.0f, 92.0f, age_f);
+  if (ger_e > 0.01f) {
+    // Estimate per-part vertex normals for clean local inward/outward relief
+    std::vector<V3> n_est(nv, {0.0f, 0.0f, 0.0f});
+    for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
+      const uint32_t a = atlas->indices[t], b = atlas->indices[t + 1u], c = atlas->indices[t + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      const V3 fn = cross3(pts[b] - pts[a], pts[c] - pts[a]);
+      n_est[a] = n_est[a] + fn; n_est[b] = n_est[b] + fn; n_est[c] = n_est[c] + fn;
+    }
+    for (size_t i = 0; i < nv; ++i) n_est[i] = norm3(n_est[i]);
+
+    // Compute per-part palm/foot bounding ranges for exact normalized tendon & gutter placement
+    std::array<V3, 4> pmin{}, pmax{};
+    pmin.fill({1e9f, 1e9f, 1e9f});
+    pmax.fill({-1e9f, -1e9f, -1e9f});
+    for (size_t i = 0; i < nv; ++i) {
+      const uint8_t pid = std::min<uint8_t>(atlas->part_id[i], 3u);
+      if (atlas->digit_id[i] == 0u) {
+        pmin[pid].x = std::min(pmin[pid].x, pts[i].x); pmax[pid].x = std::max(pmax[pid].x, pts[i].x);
+        pmin[pid].y = std::min(pmin[pid].y, pts[i].y); pmax[pid].y = std::max(pmax[pid].y, pts[i].y);
+        pmin[pid].z = std::min(pmin[pid].z, pts[i].z); pmax[pid].z = std::max(pmax[pid].z, pts[i].z);
+      }
+    }
+
+    for (size_t i = 0; i < nv; ++i) {
+      const uint8_t pid = std::min<uint8_t>(atlas->part_id[i], 3u);
+      const uint8_t dig = atlas->digit_id[i];
+      const uint8_t ph  = atlas->phal_id[i];
+      const bool is_hand = (pid <= 1u);
+      const bool is_left = (pid == 0u || pid == 2u);
+      const float sx = is_left ? 1.0f : -1.0f;
+      const bool is_nail = (atlas->vertex_mat[i] == static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate));
+
+      if (is_hand) {
+        // 1A. Dorsal hand: intermetacarpal gutter atrophy + 4 crisp Extensor Digitorum tendon cords!
+        if (dig == 0u) {
+          const float span_y = std::max(0.03f, pmax[pid].y - pmin[pid].y);
+          const float span_z = std::max(0.03f, pmax[pid].z - pmin[pid].z);
+          const float uy = clamp01((pmax[pid].y - pts[i].y) / span_y);  // 0=wrist -> 1=knuckles
+          const float uz = clamp01((pts[i].z - pmin[pid].z) / span_z);  // 0=ulnar(pinky) -> 1=radial(thumb)
+          const float dors_w = smoothstep01(0.25f, 0.78f, n_est[i].x * sx);
+          const float palm_w = smoothstep01(0.25f, 0.78f, -n_est[i].x * sx);
+          const float mid_y  = smoothstep01(0.14f, 0.34f, uy) * (1.0f - smoothstep01(0.76f, 0.94f, uy));
+          if (dors_w > 0.02f && mid_y > 0.02f) {
+            // 4 dorsal extensor tendon crests at uz ~= 0.22, 0.42, 0.62, 0.80 with deep intermetacarpal valleys between!
+            const float wave = std::cos((uz - 0.22f) * (2.0f * kPi / 0.195f));
+            const float tend_crest = std::pow(clamp01(wave * 0.5f + 0.5f), 2.4f);
+            const float gutter = 1.0f - tend_crest;
+            const float disp = (0.00115f * tend_crest - 0.00195f * gutter) * dors_w * mid_y * ger_e * h_scale;
+            pts[i] = pts[i] + n_est[i] * disp;
+          }
+          // Palmar thenar & hypothenar fat-pad atrophy
+          if (palm_w > 0.05f && mid_y > 0.05f) {
+            pts[i] = pts[i] - n_est[i] * (0.0013f * palm_w * mid_y * ger_e * h_scale);
+          }
+        } else if (!is_nail) {
+          // 1B. Thin sarcopenic finger shafts with subtle bony MCP/PIP knuckle prominence
+          const float knuck = (ph == 1u || ph == 2u) ? 0.00045f : -0.00055f;
+          pts[i] = pts[i] + n_est[i] * (knuck * ger_e * h_scale);
+        }
+      } else {
+        // 2A. Dorsal foot: prominent Extensor Hallucis & Digitorum tendons + intermetatarsal hollowing!
+        if (dig == 0u) {
+          const float span_x = std::max(0.03f, pmax[pid].x - pmin[pid].x);
+          const float span_z = std::max(0.05f, pmax[pid].z - pmin[pid].z);
+          const float ux = clamp01(((is_left ? (pts[i].x - pmin[pid].x) : (pmax[pid].x - pts[i].x))) / span_x);
+          const float uz = clamp01((pts[i].z - pmin[pid].z) / span_z);
+          const float dors_w = smoothstep01(0.32f, 0.82f, n_est[i].y);
+          const float mid_z  = smoothstep01(0.28f, 0.46f, uz) * (1.0f - smoothstep01(0.78f, 0.94f, uz));
+          if (dors_w > 0.02f && mid_z > 0.02f) {
+            const float tend = std::pow(0.5f + 0.5f * std::cos((ux - 0.16f) * (2.0f * kPi / 0.19f)), 2.5f);
+            const float disp = (0.00125f * tend - 0.00175f * (1.0f - tend)) * dors_w * mid_z * ger_e * h_scale;
+            pts[i] = pts[i] + n_est[i] * disp;
+          }
+          // Subtle medial 1st-MTP bunion prominence accompanying mild senile hallux valgus
+          const float bun_w = smoothstep01(0.68f, 0.86f, uz) * (1.0f - smoothstep01(0.18f, 0.36f, ux)) *
+                              smoothstep01(0.20f, 0.70f, -n_est[i].x * sx);
+          if (bun_w > 0.02f) {
+            pts[i] = pts[i] + n_est[i] * (0.0020f * bun_w * ger_e * h_scale);
+          }
+        } else if (is_nail) {
+          // 2B. Senile toenail onychauxis: thickened dorsal yellow-amber keratin plate (most pronounced on hallux!)
+          const float thick = (dig == 1u ? 0.00105f : 0.00052f) * ger_e * h_scale;
+          pts[i] = pts[i] + n_est[i] * thick;
+        }
+      }
+    }
+
+    // 2C. Mild senile hallux valgus (~7.5 deg lateral hallux drift) & lesser-toe claw flexion (digits 2..5)
+    for (uint8_t pid = 2u; pid <= 3u; ++pid) {
+      const float sx = (pid == 2u) ? 1.0f : -1.0f;  // +1 Left Foot, -1 Right Foot
+      // Hallux valgus pivot at proximal phalanx base (`digit_id == 1, phal_id == 1`)
+      V3 hv_sum{}; size_t hv_cnt = 0u;
+      for (size_t i = 0; i < nv; ++i) {
+        if (atlas->part_id[i] == pid && atlas->digit_id[i] == 1u && atlas->phal_id[i] == 1u) {
+          hv_sum = hv_sum + pts[i]; ++hv_cnt;
+        }
+      }
+      if (hv_cnt > 0u) {
+        const V3 hv_piv = hv_sum * (1.0f / static_cast<float>(hv_cnt));
+        const float hv_rad = (7.5f * kDeg2Rad) * ger_e * (-sx);  // Yaw laterally toward 2nd toe!
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] != pid || atlas->digit_id[i] != 1u || atlas->phal_id[i] == 0u) continue;
+          const float dz = std::max(0.0f, pts[i].z - hv_piv.z);
+          const float w = smoothstep01(0.002f * h_scale, 0.032f * h_scale, dz);
+          pts[i] = rotate_around_axis(pts[i], hv_piv, {0.0f, 1.0f, 0.0f}, hv_rad * w);
+        }
+      }
+      // Mild lesser-toe hammer/claw flexion on digits 2..5 (arches PIP slightly upward, tips gently plantarward)
+      for (uint8_t d = 2u; d <= 5u; ++d) {
+        V3 t_sum{}; size_t t_cnt = 0u;
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] == 1u) {
+            t_sum = t_sum + pts[i]; ++t_cnt;
+          }
+        }
+        if (t_cnt == 0u) continue;
+        const V3 tp = t_sum * (1.0f / static_cast<float>(t_cnt));
+        const float claw_rad = (10.0f * kDeg2Rad) * ger_e;
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] <= 1u) continue;
+          const float dz = std::max(0.0f, pts[i].z - tp.z);
+          const float w = smoothstep01(0.003f * h_scale, 0.022f * h_scale, dz);
+          pts[i] = rotate_around_axis(pts[i], tp, {1.0f, 0.0f, 0.0f}, claw_rad * w);
+        }
+      }
+    }
+  }
+
   // Optional gentle anatomical resting finger curl (natural ergonomic standing posture vs rigid board hand!)
   const float curl = opt.preserve_morph_topology ? 0.14f : clamp01(opt.relaxed_finger_curl_01);
   if (curl > 0.01f) {

@@ -131,6 +131,37 @@ int main() {
            "Skin_Feet must preserve exact 1:1 morph=1 vertex/index topology");
   }
 
+  // 4. Verify Stage 4.25 Geriatric SOTA 2.0 (90F) hands/feet morph=1 invariance & active senescent sculpt!
+  {
+    auto gt90 = bs::make_character_genotype_preset(bs::CharacterGenotypePreset::CanonicalFemale23);
+    gt90.age_years = 90.0;
+    bs::BodyGenome bg90{};
+    bs::apply_genotype_to_body_genome(bg90, gt90);
+    bg90.age_years = 90.0;
+    const auto dim90 = bs::anatomy::derive_dimorphism_profile(bg90);
+    auto sk90 = has_ssm ? ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, bg90, dim90, true, 0.0f)
+                        : bs::anatomy::build_isolated_bone(bg90, bs::anatomy::BoneIsolationTarget::FullSkeleton206, 2.2f);
+    bs::anatomy::SkinBuildOptions skopt90{};
+    skopt90.ensure_underlying_sat = true;
+    (void)bs::anatomy::attach_skin_to_skeleton(sk90, bg90, gt90, skopt90);
+    bs::anatomy::ExtremityBuildOptions eopt90{};
+    eopt90.preserve_morph_topology = true;
+    (void)bs::anatomy::attach_extremities_to_skeleton(sk90, bg90, eopt90);
+    const auto ea90 = bs::anatomy::audit_extremity_anatomy(sk90);
+    const auto* sh90 = find_part(sk90, "Skin_Hands");
+    const auto* sf90 = find_part(sk90, "Skin_Feet");
+    expect(ea90.valid && sh90 != nullptr && sf90 != nullptr, "90F geriatric extremities must pass audit cleanly");
+    if (sh_f && sh90 && sf_f && sf90) {
+      expect(sh_f->positions.size() == sh90->positions.size() && sf_f->positions.size() == sf90->positions.size(),
+             "90F geriatric Skin_Hands & Skin_Feet must preserve exact morph=1 vertex topology");
+      float max_foot_diff = 0.0f;
+      for (size_t k = 0; k < sf_f->positions.size(); ++k) {
+        max_foot_diff = std::max(max_foot_diff, std::fabs(sf90->positions[k] - sf_f->positions[k]));
+      }
+      expect(max_foot_diff > 0.0015f, "90F geriatric feet must exhibit measurable hallux valgus/tendon/onychauxis morph");
+    }
+  }
+
   if (g_failures == 0) {
     std::printf("[PASS] All Stage 4 (v113) Fleshy Hands/Feet + 20 Nails & Baunatal Clothing/Props checks passed!\n");
     return 0;
