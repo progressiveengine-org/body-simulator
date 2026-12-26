@@ -1,0 +1,1869 @@
+{
+  "schema_version": "1.0.0",
+  "age_scope": "adult_only_18_to_95",
+  "canonical_bone_total": 206,
+  "permanent_teeth_total": 32,
+  "open_reference_atlas_attribution": {
+    "name": "BodyParts3D / Anatomography (Database Center for Life Science, DBCLS)",
+    "license": "CC-BY-SA-2.1-JP / Wikimedia Commons",
+    "portal_url": "https://lifesciencedb.jp/bp3d/"
+  },
+  "bones": [
+    {
+      "bone_id": "os_pubis",
+      "name": "Pubic bone (Os pubis - pelvic component)",
+      "latin_name": "Os pubis",
+      "fma_id": "FMA:16595",
+      "division": "Appendicular (Pelvic component)",
+      "region": "Pelvis",
+      "canonical_count": 0,
+      "isolation_mesh_key": "PubicBoneRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Pubis_(bone)",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Pubis%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Pubic body",
+        "Symphyseal articular surface",
+        "Pubic crest",
+        "Pubic tubercle",
+        "Superior pubic ramus",
+        "Pectineal line (pecten pubis)",
+        "Iliopubic eminence",
+        "Inferior pubic ramus",
+        "Obturator groove & anteromedial obturator margin"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC12967697",
+          "doi": "10.1111/1556-4029.70240",
+          "title": "Lifestyle variables and skeletal age estimation at the pubic symphysis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12967697/"
+        },
+        {
+          "pmcid": "",
+          "doi": "10.1002/ajpa.22213",
+          "title": "Evaluation of the Suchey-Brooks pubic symphysis age estimation method (2013)",
+          "url": "https://doi.org/10.1002/ajpa.22213"
+        },
+        {
+          "pmcid": "PMC11938640",
+          "doi": "10.1186/s13018-025-05718-y",
+          "title": "Impact of periacetabular osteotomy on bony birth canal morphometry (2025)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11938640/"
+        }
+      ],
+      "notes": "Anterior-inferior ossification component of the fused adult hip bone (os coxae). Isolated at 1.3 mm SDF resolution for direct 1-to-1 validation."
+    },
+    {
+      "bone_id": "os_ilium",
+      "name": "Ilium (Os ilium - pelvic component)",
+      "latin_name": "Os ilium",
+      "fma_id": "FMA:16589",
+      "division": "Appendicular (Pelvic component)",
+      "region": "Pelvis",
+      "canonical_count": 0,
+      "isolation_mesh_key": "IliumRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Ilium_(bone)",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Ilium%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Iliac crest",
+        "Iliac fossa (concave wing)",
+        "ASIS",
+        "AIIS",
+        "PSIS",
+        "PIIS",
+        "Arcuate line",
+        "Auricular sacroiliac surface",
+        "Greater sciatic notch"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC11938640",
+          "doi": "10.1186/s13018-025-05718-y",
+          "title": "Impact of periacetabular osteotomy on bony birth canal morphometry (2025)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11938640/"
+        },
+        {
+          "pmcid": "PMC2918416",
+          "doi": "10.1001/jama.300.11.1311",
+          "title": "Prevalence of symptomatic pelvic floor disorders in adult women (2008)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC2918416/"
+        },
+        {
+          "pmcid": "PMC13641948",
+          "doi": "10.1098/rsif.2026.0555",
+          "title": "Sex-specific bilateral stance hip-pelvis biomechanical modes (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641948/"
+        }
+      ],
+      "notes": "Superior fan-shaped wing of the fused adult hip bone (os coxae)."
+    },
+    {
+      "bone_id": "os_ischii",
+      "name": "Ischium (Os ischii - pelvic component)",
+      "latin_name": "Os ischii",
+      "fma_id": "FMA:16592",
+      "division": "Appendicular (Pelvic component)",
+      "region": "Pelvis",
+      "canonical_count": 0,
+      "isolation_mesh_key": "IschiumRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Ischium",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Ischium%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Ischial body",
+        "Ischial tuberosity",
+        "Ischial spine",
+        "Lesser sciatic notch",
+        "Ischial ramus",
+        "Posterior acetabular contribution"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC11938640",
+          "doi": "10.1186/s13018-025-05718-y",
+          "title": "Impact of periacetabular osteotomy on bony birth canal morphometry (2025)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11938640/"
+        },
+        {
+          "pmcid": "PMC2918416",
+          "doi": "10.1001/jama.300.11.1311",
+          "title": "Prevalence of symptomatic pelvic floor disorders in adult women (2008)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC2918416/"
+        },
+        {
+          "pmcid": "PMC13641948",
+          "doi": "10.1098/rsif.2026.0555",
+          "title": "Sex-specific bilateral stance hip-pelvis biomechanical modes (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641948/"
+        }
+      ],
+      "notes": "Posteroinferior weight-bearing component of the fused adult hip bone (os coxae)."
+    },
+    {
+      "bone_id": "os_coxae",
+      "name": "Hip bone (Os coxae, left & right)",
+      "latin_name": "Os coxae",
+      "fma_id": "FMA:16585",
+      "division": "Appendicular",
+      "region": "Pelvis",
+      "canonical_count": 2,
+      "isolation_mesh_key": "PelvisSacrum",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Hip_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Hip%20bone%20pelvis%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Fused ilium + ischium + pubis",
+        "Acetabulum",
+        "Twin open obturator foramina",
+        "Dimorphic subpubic arch (90 deg F / 70 deg M)",
+        "True pelvic inlet & outlet"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC11938640",
+          "doi": "10.1186/s13018-025-05718-y",
+          "title": "Impact of periacetabular osteotomy on bony birth canal morphometry (2025)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11938640/"
+        },
+        {
+          "pmcid": "PMC2918416",
+          "doi": "10.1001/jama.300.11.1311",
+          "title": "Prevalence of symptomatic pelvic floor disorders in adult women (2008)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC2918416/"
+        },
+        {
+          "pmcid": "PMC13641948",
+          "doi": "10.1098/rsif.2026.0555",
+          "title": "Sex-specific bilateral stance hip-pelvis biomechanical modes (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641948/"
+        }
+      ],
+      "notes": "Counts as 2 canonical adult bones (left and right os coxae); inspect ilium, ischium, and pubis individually via entries above."
+    },
+    {
+      "bone_id": "sacrum",
+      "name": "Sacrum",
+      "latin_name": "Os sacrum",
+      "fma_id": "FMA:16202",
+      "division": "Axial",
+      "region": "Pelvis",
+      "canonical_count": 1,
+      "isolation_mesh_key": "SacrumCoccyx",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Sacrum",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Sacrum%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Sacral promontory",
+        "Sacral alae",
+        "Four pairs pelvic/dorsal sacral foramina",
+        "Median sacral crest",
+        "Sacroiliac auricular surfaces"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC5678249",
+          "doi": "10.4103/0366-6999.217080",
+          "title": "Sacroiliac morphology and percutaneous screw corridor geometry (2017)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5678249/"
+        },
+        {
+          "pmcid": "PMC12969546",
+          "doi": "10.1111/papr.70138",
+          "title": "Lumbosacral transitional vertebra transverse process morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12969546/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "coccyx",
+      "name": "Coccyx (Tailbone)",
+      "latin_name": "Os coccygis",
+      "fma_id": "FMA:20225",
+      "division": "Axial",
+      "region": "Pelvis",
+      "canonical_count": 1,
+      "isolation_mesh_key": "Coccyx",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Coccyx",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Coccyx%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Coccygeal cornua",
+        "Fused rudimentary coccygeal segments Co1-Co4"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC5678249",
+          "doi": "10.4103/0366-6999.217080",
+          "title": "Sacroiliac morphology and percutaneous screw corridor geometry (2017)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5678249/"
+        },
+        {
+          "pmcid": "PMC12969546",
+          "doi": "10.1111/papr.70138",
+          "title": "Lumbosacral transitional vertebra transverse process morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12969546/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "frontal",
+      "name": "Frontal bone",
+      "latin_name": "Os frontale",
+      "fma_id": "FMA:52734",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 1,
+      "isolation_mesh_key": "FrontalBone",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Frontal_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Frontal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Frontal squama",
+        "Glabella",
+        "Supraorbital margin & brow arch",
+        "Coronal suture"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "parietal",
+      "name": "Parietal bones (left & right)",
+      "latin_name": "Os parietale",
+      "fma_id": "FMA:9613",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 2,
+      "isolation_mesh_key": "ParietalRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Parietal_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Parietal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Parietal eminence",
+        "Sagittal suture",
+        "Coronal & lambdoid sutures"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "occipital",
+      "name": "Occipital bone",
+      "latin_name": "Os occipitale",
+      "fma_id": "FMA:52735",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 1,
+      "isolation_mesh_key": "OccipitalBone",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Occipital_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Occipital%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Open foramen magnum",
+        "Occipital condyles",
+        "External occipital protuberance",
+        "Lambdoid suture"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "temporal",
+      "name": "Temporal bones (left & right)",
+      "latin_name": "Os temporale",
+      "fma_id": "FMA:52737",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 2,
+      "isolation_mesh_key": "TemporalRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Temporal_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Temporal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Squamous part",
+        "Zygomatic process",
+        "External acoustic meatus",
+        "Mastoid process",
+        "Mandibular TMJ fossa"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "sphenoid",
+      "name": "Sphenoid bone",
+      "latin_name": "Os sphenoidale",
+      "fma_id": "FMA:52736",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 1,
+      "isolation_mesh_key": "SphenoidBone",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Sphenoid_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Sphenoid%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Greater & lesser wings",
+        "Optic canal",
+        "Sella turcica",
+        "Pterygoid processes"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "ethmoid",
+      "name": "Ethmoid bone",
+      "latin_name": "Os ethmoidale",
+      "fma_id": "FMA:52740",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 1,
+      "isolation_mesh_key": "EthmoidBone",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Ethmoid_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Ethmoid%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Crista galli",
+        "Cribriform plate",
+        "Perpendicular plate (upper nasal septum)"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "maxilla",
+      "name": "Maxillae (left & right)",
+      "latin_name": "Maxilla",
+      "fma_id": "FMA:9711",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 2,
+      "isolation_mesh_key": "MaxillaRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Maxilla",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Maxilla%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Alveolar process (16 upper tooth sockets)",
+        "Piriform nasal margin",
+        "Anterior nasal spine",
+        "Infraorbital rim"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "mandible",
+      "name": "Mandible (Lower jaw)",
+      "latin_name": "Mandibula",
+      "fma_id": "FMA:52748",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 1,
+      "isolation_mesh_key": "Mandible",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Mandible",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Mandible%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Mental protuberance (chin)",
+        "Mandibular body & alveolar arch",
+        "Gonial angle",
+        "Ramus",
+        "Coronoid process",
+        "Mandibular notch",
+        "TMJ condyle"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC11021802",
+          "doi": "10.1002/ece3.11236",
+          "title": "3D diffeomorphic shape variation of the human mandible (2024)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11021802/"
+        },
+        {
+          "pmcid": "",
+          "doi": "10.5603/fm.2013.0048",
+          "title": "The mandible and its foramen: anatomy and clinical morphometry (2013)",
+          "url": "https://doi.org/10.5603/fm.2013.0048"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "zygomatic",
+      "name": "Zygomatic bones (Cheekbones, L & R)",
+      "latin_name": "Os zygomaticum",
+      "fma_id": "FMA:52747",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 2,
+      "isolation_mesh_key": "ZygomaticRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Zygomatic_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Zygomatic%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Malar eminence",
+        "Lateral orbital rim",
+        "Open zygomatic arch temporal passage"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "nasal",
+      "name": "Nasal bones (left & right)",
+      "latin_name": "Os nasale",
+      "fma_id": "FMA:52745",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 2,
+      "isolation_mesh_key": "NasalBones",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Nasal_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Nasal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Nasal bridge",
+        "Nasion",
+        "Superior piriform margin"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "lacrimal",
+      "name": "Lacrimal bones (left & right)",
+      "latin_name": "Os lacrimale",
+      "fma_id": "FMA:52741",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 2,
+      "isolation_mesh_key": "LacrimalRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Lacrimal_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Lacrimal%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Medial orbital wall",
+        "Lacrimal fossa"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "palatine",
+      "name": "Palatine bones (left & right)",
+      "latin_name": "Os palatinum",
+      "fma_id": "FMA:52744",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 2,
+      "isolation_mesh_key": "PalatineRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Palatine_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Palatine%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Posterior hard palate",
+        "Horizontal & perpendicular plates"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "inferior_nasal_concha",
+      "name": "Inferior nasal conchae (L & R)",
+      "latin_name": "Concha nasalis inferior",
+      "fma_id": "FMA:54736",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 2,
+      "isolation_mesh_key": "InferiorNasalConchaRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Inferior_nasal_concha",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Inferior%20nasal%20concha%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Lateral nasal cavity wall"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "vomer",
+      "name": "Vomer (Nasal septum)",
+      "latin_name": "Vomer",
+      "fma_id": "FMA:9710",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 1,
+      "isolation_mesh_key": "VomerBone",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Vomer",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Vomer%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Inferior-posterior bony nasal septum inside piriform aperture"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "auditory_ossicles",
+      "name": "Auditory ossicles (Malleus, Incus, Stapes x2)",
+      "latin_name": "Ossicula auditus",
+      "fma_id": "FMA:52750",
+      "division": "Axial",
+      "region": "Cranium",
+      "canonical_count": 6,
+      "isolation_mesh_key": "AuditoryOssiclesRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Ossicles",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Auditory%20ossicles%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Malleus (2)",
+        "Incus (2)",
+        "Stapes (2) inside petrous temporal middle ear"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13099454",
+          "doi": "10.1016/j.jtumed.2026.03.014",
+          "title": "Ethmoid crista galli and anterior cranial fossa CT morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13099454/"
+        },
+        {
+          "pmcid": "PMC9554718",
+          "doi": "10.1098/rsbl.2022.0211",
+          "title": "Sexual dimorphism of adult bizygomatic arch width (2022)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9554718/"
+        },
+        {
+          "pmcid": "PMC13641206",
+          "doi": "10.1167/tvst.15.9.22",
+          "title": "Adult orbital cavity area morphometry in healthy controls (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13641206/"
+        }
+      ],
+      "notes": "Real 125 um OpenEar micro-CT Malleus, Incus, and Stapes seated inside the petrous temporal cavity."
+    },
+    {
+      "bone_id": "hyoid",
+      "name": "Hyoid bone",
+      "latin_name": "Os hyoideum",
+      "fma_id": "FMA:52749",
+      "division": "Axial",
+      "region": "Neck",
+      "canonical_count": 1,
+      "isolation_mesh_key": "Hyoid",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Hyoid_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Hyoid%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Anterior U-shaped body",
+        "Greater horns (cornua majora)",
+        "Suspended at C3-C4"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13791775",
+          "doi": "10.1186/s12903-026-09426-9",
+          "title": "Craniofacial morphology and hyoid bone position across head posture (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13791775/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "permanent_teeth_32",
+      "name": "Permanent adult teeth (32 individual crowns)",
+      "latin_name": "Dentes permanentes",
+      "fma_id": "FMA:12516",
+      "division": "Dental (Non-bone)",
+      "region": "Cranium",
+      "canonical_count": 0,
+      "isolation_mesh_key": "CraniumMandible",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Human_tooth",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Human%20teeth%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "8 incisors",
+        "4 canines",
+        "8 premolars",
+        "12 molars",
+        "Physiological overjet",
+        "2800 HU DentalEnamel"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13519411",
+          "doi": "10.6026/973206300222905",
+          "title": "Alveolar bone and dental root structural mechanics (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13519411/"
+        },
+        {
+          "pmcid": "PMC9840984",
+          "doi": "10.1186/s40510-022-00453-0",
+          "title": "3D orthodontic dental arch and tooth movement mechanics (2023)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9840984/"
+        }
+      ],
+      "notes": "Not counted in the 206 skeletal bones; modeled as 32 distinct glossy enamel crowns."
+    },
+    {
+      "bone_id": "atlas_c1",
+      "name": "Atlas (C1 cervical vertebra)",
+      "latin_name": "Atlas (Vertebra cervicalis I)",
+      "fma_id": "FMA:13072",
+      "division": "Axial",
+      "region": "Spine",
+      "canonical_count": 1,
+      "isolation_mesh_key": "AtlasC1",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Atlas_(anatomy)",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Atlas%20C1%20vertebra%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Ring-shaped arch (no vertebral body)",
+        "Lateral masses",
+        "Open central neural canal",
+        "Transverse foramina"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13030672",
+          "doi": "10.3390/tomography12030040",
+          "title": "CT morphometry of adult lumbar pedicle widths L1-L5 (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13030672/"
+        },
+        {
+          "pmcid": "PMC13162009",
+          "doi": "10.13107/jocr.2026.v16.i05.7298",
+          "title": "Vertebral pedicle isthmus transverse diameter analysis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13162009/"
+        },
+        {
+          "pmcid": "PMC13782151",
+          "doi": "10.1007/s00256-026-05381-2",
+          "title": "Cervical spine dual-echo Dixon bone marrow fat fraction (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13782151/"
+        },
+        {
+          "pmcid": "PMC13394184",
+          "doi": "10.1113/ep091745",
+          "title": "Spinal unloading stature elongation under buoyancy/microgravity (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13394184/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "axis_c2",
+      "name": "Axis (C2 cervical vertebra)",
+      "latin_name": "Axis (Vertebra cervicalis II)",
+      "fma_id": "FMA:13073",
+      "division": "Axial",
+      "region": "Spine",
+      "canonical_count": 1,
+      "isolation_mesh_key": "AxisC2",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Axis_(anatomy)",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Axis%20C2%20vertebra%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Odontoid process (dens)",
+        "Superior articular facets",
+        "Transverse foramina",
+        "Bifid spinous process"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13030672",
+          "doi": "10.3390/tomography12030040",
+          "title": "CT morphometry of adult lumbar pedicle widths L1-L5 (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13030672/"
+        },
+        {
+          "pmcid": "PMC13162009",
+          "doi": "10.13107/jocr.2026.v16.i05.7298",
+          "title": "Vertebral pedicle isthmus transverse diameter analysis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13162009/"
+        },
+        {
+          "pmcid": "PMC13782151",
+          "doi": "10.1007/s00256-026-05381-2",
+          "title": "Cervical spine dual-echo Dixon bone marrow fat fraction (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13782151/"
+        },
+        {
+          "pmcid": "PMC13394184",
+          "doi": "10.1113/ep091745",
+          "title": "Spinal unloading stature elongation under buoyancy/microgravity (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13394184/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "cervical_c3_c7",
+      "name": "Cervical vertebrae C3-C7",
+      "latin_name": "Vertebrae cervicales III-VII",
+      "fma_id": "FMA:13074",
+      "division": "Axial",
+      "region": "Spine",
+      "canonical_count": 5,
+      "isolation_mesh_key": "CervicalSpineC1C7",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Cervical_vertebrae",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Cervical%20vertebrae%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Cervical lordosis",
+        "Transverse foramina (C3-C6)",
+        "C7 vertebra prominens",
+        "Open spinal canal"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13030672",
+          "doi": "10.3390/tomography12030040",
+          "title": "CT morphometry of adult lumbar pedicle widths L1-L5 (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13030672/"
+        },
+        {
+          "pmcid": "PMC13162009",
+          "doi": "10.13107/jocr.2026.v16.i05.7298",
+          "title": "Vertebral pedicle isthmus transverse diameter analysis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13162009/"
+        },
+        {
+          "pmcid": "PMC13782151",
+          "doi": "10.1007/s00256-026-05381-2",
+          "title": "Cervical spine dual-echo Dixon bone marrow fat fraction (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13782151/"
+        },
+        {
+          "pmcid": "PMC13394184",
+          "doi": "10.1113/ep091745",
+          "title": "Spinal unloading stature elongation under buoyancy/microgravity (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13394184/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "thoracic_t1_t12",
+      "name": "Thoracic vertebrae T1-T12",
+      "latin_name": "Vertebrae thoracicae I-XII",
+      "fma_id": "FMA:9139",
+      "division": "Axial",
+      "region": "Spine",
+      "canonical_count": 12,
+      "isolation_mesh_key": "ThoracicSpineT1T12",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Thoracic_vertebrae",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Thoracic%20vertebrae%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Thoracic kyphosis",
+        "Costovertebral articulations",
+        "Steep downward-overlapping spinous processes",
+        "Zygapophyseal facets"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13030672",
+          "doi": "10.3390/tomography12030040",
+          "title": "CT morphometry of adult lumbar pedicle widths L1-L5 (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13030672/"
+        },
+        {
+          "pmcid": "PMC13162009",
+          "doi": "10.13107/jocr.2026.v16.i05.7298",
+          "title": "Vertebral pedicle isthmus transverse diameter analysis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13162009/"
+        },
+        {
+          "pmcid": "PMC13782151",
+          "doi": "10.1007/s00256-026-05381-2",
+          "title": "Cervical spine dual-echo Dixon bone marrow fat fraction (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13782151/"
+        },
+        {
+          "pmcid": "PMC13394184",
+          "doi": "10.1113/ep091745",
+          "title": "Spinal unloading stature elongation under buoyancy/microgravity (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13394184/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "lumbar_l1_l5",
+      "name": "Lumbar vertebrae L1-L5 (L4 isolated hero)",
+      "latin_name": "Vertebrae lumbales I-V",
+      "fma_id": "FMA:13076",
+      "division": "Axial",
+      "region": "Spine",
+      "canonical_count": 5,
+      "isolation_mesh_key": "LumbarVertebraL4",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Lumbar_vertebrae",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Lumbar%20vertebra%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Waisted flat-endplate bodies",
+        "CT-calibrated pedicles",
+        "Laminae & broad spinous processes",
+        "Open lordotic lumbar canal"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13030672",
+          "doi": "10.3390/tomography12030040",
+          "title": "CT morphometry of adult lumbar pedicle widths L1-L5 (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13030672/"
+        },
+        {
+          "pmcid": "PMC13162009",
+          "doi": "10.13107/jocr.2026.v16.i05.7298",
+          "title": "Vertebral pedicle isthmus transverse diameter analysis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13162009/"
+        },
+        {
+          "pmcid": "PMC13782151",
+          "doi": "10.1007/s00256-026-05381-2",
+          "title": "Cervical spine dual-echo Dixon bone marrow fat fraction (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13782151/"
+        },
+        {
+          "pmcid": "PMC13394184",
+          "doi": "10.1113/ep091745",
+          "title": "Spinal unloading stature elongation under buoyancy/microgravity (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13394184/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "vertebra_l4_internal",
+      "name": "Lumbar Vertebra L4 (Internal Trabeculae & Disc Cutaway)",
+      "latin_name": "Vertebra lumbalis IV (Sectio)",
+      "fma_id": "FMA:13076",
+      "division": "Axial",
+      "region": "Spine",
+      "canonical_count": 0,
+      "isolation_mesh_key": "VertebraL4Internal",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Lumbar_vertebrae",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Lumbar%20vertebra%20cross-section%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Hemisected cortical shell exposing internal spongiosa architecture (morph=1)",
+        "Wolff's law vertical compressive pillars & horizontal tensile cross-struts (age/osteoporosis remodeling)",
+        "Y-shaped Canalis basivertebralis venous plexus & red hematopoietic marrow core",
+        "Cutaway concentric Annulus fibrosus lamellae + hydrated Nucleus pulposus core + cauda equina"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13030672",
+          "doi": "10.3390/tomography12030040",
+          "title": "CT morphometry of adult lumbar pedicle widths L1-L5 (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13030672/"
+        },
+        {
+          "pmcid": "PMC13162009",
+          "doi": "10.13107/jocr.2026.v16.i05.7298",
+          "title": "Vertebral pedicle isthmus transverse diameter analysis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13162009/"
+        },
+        {
+          "pmcid": "PMC13782151",
+          "doi": "10.1007/s00256-026-05381-2",
+          "title": "Cervical spine dual-echo Dixon bone marrow fat fraction (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13782151/"
+        },
+        {
+          "pmcid": "PMC13394184",
+          "doi": "10.1113/ep091745",
+          "title": "Spinal unloading stature elongation under buoyancy/microgravity (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13394184/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "sternum",
+      "name": "Sternum (Breastbone)",
+      "latin_name": "Sternum",
+      "fma_id": "FMA:7485",
+      "division": "Axial",
+      "region": "Thorax",
+      "canonical_count": 1,
+      "isolation_mesh_key": "Sternum",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Sternum",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Sternum%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Manubrium with jugular & clavicular notches",
+        "Sternal angle (Angle of Louis)",
+        "Segmented body",
+        "Xiphoid process"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13493582",
+          "doi": "10.3389/fbioe.2026.1872352",
+          "title": "Statistical shape model of the human sternum with cortical thickness (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13493582/"
+        },
+        {
+          "pmcid": "PMC12711741",
+          "doi": "10.3389/fbioe.2025.1704069",
+          "title": "Experimental and numerical thoracic ribcage biomechanics (2025)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12711741/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "ribs_true_1_7",
+      "name": "True ribs (Pairs 1-7, 14 bones)",
+      "latin_name": "Costae verae I-VII",
+      "fma_id": "FMA:7574",
+      "division": "Axial",
+      "region": "Thorax",
+      "canonical_count": 14,
+      "isolation_mesh_key": "ThoracicCage",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Rib_cage",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Human%20rib%20cage%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Flat ribbon-section bony arches",
+        "Costovertebral heads",
+        "Direct hyaline costal cartilage links to sternum"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13493582",
+          "doi": "10.3389/fbioe.2026.1872352",
+          "title": "Statistical shape model of the human sternum with cortical thickness (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13493582/"
+        },
+        {
+          "pmcid": "PMC12711741",
+          "doi": "10.3389/fbioe.2025.1704069",
+          "title": "Experimental and numerical thoracic ribcage biomechanics (2025)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12711741/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "ribs_false_8_10",
+      "name": "False ribs (Pairs 8-10, 6 bones)",
+      "latin_name": "Costae spuriae VIII-X",
+      "fma_id": "FMA:8411",
+      "division": "Axial",
+      "region": "Thorax",
+      "canonical_count": 6,
+      "isolation_mesh_key": "ThoracicCage",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Rib_cage",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Human%20rib%20cage%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Anterior costal arch / costal margin cartilage joining 7th costal cartilage"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13493582",
+          "doi": "10.3389/fbioe.2026.1872352",
+          "title": "Statistical shape model of the human sternum with cortical thickness (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13493582/"
+        },
+        {
+          "pmcid": "PMC12711741",
+          "doi": "10.3389/fbioe.2025.1704069",
+          "title": "Experimental and numerical thoracic ribcage biomechanics (2025)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12711741/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "ribs_floating_11_12",
+      "name": "Floating ribs (Pairs 11-12, 4 bones)",
+      "latin_name": "Costae fluctuantes XI-XII",
+      "fma_id": "FMA:8444",
+      "division": "Axial",
+      "region": "Thorax",
+      "canonical_count": 4,
+      "isolation_mesh_key": "ThoracicCage",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Rib_cage",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Floating%20rib%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Short free-ending posterolateral bony arcs"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13493582",
+          "doi": "10.3389/fbioe.2026.1872352",
+          "title": "Statistical shape model of the human sternum with cortical thickness (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13493582/"
+        },
+        {
+          "pmcid": "PMC12711741",
+          "doi": "10.3389/fbioe.2025.1704069",
+          "title": "Experimental and numerical thoracic ribcage biomechanics (2025)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12711741/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "scapula",
+      "name": "Scapulae (Shoulder blades, L & R)",
+      "latin_name": "Scapula",
+      "fma_id": "FMA:13394",
+      "division": "Appendicular",
+      "region": "Shoulder",
+      "canonical_count": 2,
+      "isolation_mesh_key": "ScapulaRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Scapula",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Scapula%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Watertight concave subscapular blade",
+        "Scapular spine",
+        "Overhanging acromion",
+        "Coracoid process",
+        "Glenoid fossa cavity",
+        "Inferior angle"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13881394",
+          "doi": "10.5115/acb.25.321",
+          "title": "Systematic review of suprascapular morphology and notch variants (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13881394/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "clavicle",
+      "name": "Clavicles (Collarbones, L & R)",
+      "latin_name": "Clavicula",
+      "fma_id": "FMA:13321",
+      "division": "Appendicular",
+      "region": "Shoulder",
+      "canonical_count": 2,
+      "isolation_mesh_key": "ClavicleRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Clavicle",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Clavicle%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Double anatomical S-curve",
+        "Sternal end",
+        "Flattened acromial end"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13881394",
+          "doi": "10.5115/acb.25.321",
+          "title": "Systematic review of suprascapular morphology and notch variants (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13881394/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "humerus",
+      "name": "Humeri (Upper arm bones, L & R)",
+      "latin_name": "Humerus",
+      "fma_id": "FMA:13303",
+      "division": "Appendicular",
+      "region": "Upper Limb",
+      "canonical_count": 2,
+      "isolation_mesh_key": "HumerusRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Humerus",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Humerus%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Humeral head",
+        "Greater & lesser tubercles",
+        "Deltoid tuberosity",
+        "Medial & lateral epicondyles",
+        "Trochlea & capitulum",
+        "Olecranon fossa"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13760022",
+          "doi": "10.7759/cureus.117885",
+          "title": "First carpometacarpal joint and trapezium biomechanics (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13760022/"
+        },
+        {
+          "pmcid": "PMC13864108",
+          "doi": "",
+          "title": "Arthrodesis mechanics of the first carpometacarpal joint (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13864108/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "radius",
+      "name": "Radii (Lateral forearm bones, L & R)",
+      "latin_name": "Radius",
+      "fma_id": "FMA:23463",
+      "division": "Appendicular",
+      "region": "Upper Limb",
+      "canonical_count": 2,
+      "isolation_mesh_key": "RadiusRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Radius_(bone)",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Radius%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Disc-shaped radial head",
+        "Radial tuberosity",
+        "Bowed shaft",
+        "Broad distal wrist flare & radial styloid"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13760022",
+          "doi": "10.7759/cureus.117885",
+          "title": "First carpometacarpal joint and trapezium biomechanics (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13760022/"
+        },
+        {
+          "pmcid": "PMC13864108",
+          "doi": "",
+          "title": "Arthrodesis mechanics of the first carpometacarpal joint (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13864108/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "ulna",
+      "name": "Ulnae (Medial forearm bones, L & R)",
+      "latin_name": "Ulna",
+      "fma_id": "FMA:23466",
+      "division": "Appendicular",
+      "region": "Upper Limb",
+      "canonical_count": 2,
+      "isolation_mesh_key": "UlnaRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Ulna",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Ulna%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Hooked olecranon process",
+        "Trochlear notch",
+        "Coronoid process",
+        "Distal ulnar head & styloid"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13760022",
+          "doi": "10.7759/cureus.117885",
+          "title": "First carpometacarpal joint and trapezium biomechanics (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13760022/"
+        },
+        {
+          "pmcid": "PMC13864108",
+          "doi": "",
+          "title": "Arthrodesis mechanics of the first carpometacarpal joint (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13864108/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "carpals",
+      "name": "Carpal bones (8 per wrist x2 = 16 bones)",
+      "latin_name": "Ossa carpi",
+      "fma_id": "FMA:23889",
+      "division": "Appendicular",
+      "region": "Hand",
+      "canonical_count": 16,
+      "isolation_mesh_key": "HandRight27",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Carpal_bones",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Carpal%20bones%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Proximal: Scaphoid, Lunate, Triquetrum, Pisiform",
+        "Distal: Trapezium, Trapezoid, Capitate, Hamate",
+        "Concave palmar carpal tunnel"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13760022",
+          "doi": "10.7759/cureus.117885",
+          "title": "First carpometacarpal joint and trapezium biomechanics (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13760022/"
+        },
+        {
+          "pmcid": "PMC13864108",
+          "doi": "",
+          "title": "Arthrodesis mechanics of the first carpometacarpal joint (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13864108/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "triquetrum",
+      "name": "Triquetral / Pyramidal Bone (Isolated Carpal Hero)",
+      "latin_name": "Os triquetrum (Os pyramidale)",
+      "fma_id": "FMA:23721",
+      "division": "Appendicular",
+      "region": "Hand",
+      "canonical_count": 0,
+      "isolation_mesh_key": "TriquetrumRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Triquetral_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Triquetral%20bone%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Pyramidal 3-sided proximal-row carpal bone (ulnar apex, radial lunate base)",
+        "Oval palmar articular facet for the Pisiform bone",
+        "Helicoidal distolateral articular facet for the Hamate & rough dorsal Crista triquetri"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13760022",
+          "doi": "10.7759/cureus.117885",
+          "title": "First carpometacarpal joint and trapezium biomechanics (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13760022/"
+        },
+        {
+          "pmcid": "PMC13864108",
+          "doi": "",
+          "title": "Arthrodesis mechanics of the first carpometacarpal joint (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13864108/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "metacarpals",
+      "name": "Metacarpal bones (5 per hand x2 = 10 bones)",
+      "latin_name": "Ossa metacarpi I-V",
+      "fma_id": "FMA:23914",
+      "division": "Appendicular",
+      "region": "Hand",
+      "canonical_count": 10,
+      "isolation_mesh_key": "HandRight27",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Metacarpal_bones",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Metacarpal%20bones%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Opposed 1st thumb metacarpal",
+        "2nd-5th waisted shafts with rounded knuckle heads"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13760022",
+          "doi": "10.7759/cureus.117885",
+          "title": "First carpometacarpal joint and trapezium biomechanics (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13760022/"
+        },
+        {
+          "pmcid": "PMC13864108",
+          "doi": "",
+          "title": "Arthrodesis mechanics of the first carpometacarpal joint (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13864108/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "manual_phalanges",
+      "name": "Manual phalanges (14 per hand x2 = 28 bones)",
+      "latin_name": "Phalanges manus",
+      "fma_id": "FMA:23915",
+      "division": "Appendicular",
+      "region": "Hand",
+      "canonical_count": 28,
+      "isolation_mesh_key": "HandRight27",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Phalanx_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Phalanges%20of%20the%20hand%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Thumb: proximal + distal (2)",
+        "Digits 2-5: proximal + middle + distal (12)",
+        "Crisp MCP/PIP/DIP joint spaces"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13760022",
+          "doi": "10.7759/cureus.117885",
+          "title": "First carpometacarpal joint and trapezium biomechanics (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13760022/"
+        },
+        {
+          "pmcid": "PMC13864108",
+          "doi": "",
+          "title": "Arthrodesis mechanics of the first carpometacarpal joint (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13864108/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "femur",
+      "name": "Femora (Thigh bones, L & R)",
+      "latin_name": "Femur",
+      "fma_id": "FMA:9611",
+      "division": "Appendicular",
+      "region": "Lower Limb",
+      "canonical_count": 2,
+      "isolation_mesh_key": "FemurRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Femur",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Femur%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Femoral head seated in acetabulum",
+        "126-128 deg femoral neck",
+        "Greater & lesser trochanters",
+        "Anteriorly bowed shaft",
+        "Medial/lateral condyles, epicondyles, popliteal groove & butterfly trochlea"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13811576",
+          "doi": "10.1002/jeo2.71001",
+          "title": "Sex-based differences in proximal femoral landmark distances (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13811576/"
+        },
+        {
+          "pmcid": "PMC13034673",
+          "doi": "10.1093/jbmr/zjaf173",
+          "title": "Cortical bone microstructure of the adult human femur (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13034673/"
+        },
+        {
+          "pmcid": "PMC13860019",
+          "doi": "10.3390/ma19234959",
+          "title": "Structural response of human femur bone under trauma loading (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13860019/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "knee_joint",
+      "name": "Knee Joint Complex (Articulated + Menisci)",
+      "latin_name": "Articulatio genus",
+      "fma_id": "FMA:35175",
+      "division": "Appendicular",
+      "region": "Lower Limb",
+      "canonical_count": 0,
+      "isolation_mesh_key": "KneeJointRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Knee",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Human%20knee%20joint%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Calibrated +4.0 mm healthy adult tibiofemoral joint space (thins with age & OA)",
+        "C-shaped Medial Meniscus (FMA:44622) & O/C-shaped Lateral Meniscus (FMA:44623) wedge fibrocartilage (PMID:38725543)",
+        "Butterfly-arched femoral trochlear cartilage & bare cortical intercondylar fossa",
+        "Wiberg Type II patellar facets, tibial intercondylar spines (PMID:43085067), Gerdy's tubercle & fibular styloid apex (PTFJ)"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13830475",
+          "doi": "10.1007/s00276-026-04085-5",
+          "title": "Morphological evaluation of tibial medullary cavity via SSM (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13830475/"
+        },
+        {
+          "pmcid": "PMC13322087",
+          "doi": "10.1002/mco2.70834",
+          "title": "Global epidemiology of adult knee joint osteoarthritis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13322087/"
+        },
+        {
+          "pmcid": "PMID:38725543",
+          "doi": "",
+          "title": "3D morphometric dimensions of adult medial and lateral knee menisci",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/38725543/"
+        },
+        {
+          "pmcid": "PMID:36687326",
+          "doi": "",
+          "title": "Adult meniscal cross-sectional wedge thickness and horn attachment anatomy",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/36687326/"
+        },
+        {
+          "pmcid": "PMID:43101480",
+          "doi": "",
+          "title": "Meta-analysis of adult patellar morphometry and Wiberg facet classification",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/43101480/"
+        },
+        {
+          "pmcid": "PMID:42654456",
+          "doi": "",
+          "title": "Tibiofemoral standing joint space width norms and aging trajectories",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/42654456/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "patella",
+      "name": "Patellae (Kneecaps, L & R)",
+      "latin_name": "Patella",
+      "fma_id": "FMA:24485",
+      "division": "Appendicular",
+      "region": "Lower Limb",
+      "canonical_count": 2,
+      "isolation_mesh_key": "PatellaRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Patella",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Patella%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Broad adult sesamoid shield (PMID:43101480)",
+        "Vertical anterior quadriceps striae",
+        "Wiberg Type II medial/lateral posterior articular facets & median ridge"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13830475",
+          "doi": "10.1007/s00276-026-04085-5",
+          "title": "Morphological evaluation of tibial medullary cavity via SSM (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13830475/"
+        },
+        {
+          "pmcid": "PMC13322087",
+          "doi": "10.1002/mco2.70834",
+          "title": "Global epidemiology of adult knee joint osteoarthritis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13322087/"
+        },
+        {
+          "pmcid": "PMID:43101480",
+          "doi": "",
+          "title": "Meta-analysis of adult patellar morphometry and Wiberg facet classification",
+          "url": "https://pubmed.ncbi.nlm.nih.gov/43101480/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "tibia",
+      "name": "Tibiae (Shinbones, L & R)",
+      "latin_name": "Tibia",
+      "fma_id": "FMA:24476",
+      "division": "Appendicular",
+      "region": "Lower Limb",
+      "canonical_count": 2,
+      "isolation_mesh_key": "TibiaRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Tibia",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Tibia%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Broad flattened tibial plateau",
+        "Tibial tuberosity",
+        "Sharp anterior shin crest",
+        "Distal tibial plafond & medial malleolus"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13830475",
+          "doi": "10.1007/s00276-026-04085-5",
+          "title": "Morphological evaluation of tibial medullary cavity via SSM (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13830475/"
+        },
+        {
+          "pmcid": "PMC13322087",
+          "doi": "10.1002/mco2.70834",
+          "title": "Global epidemiology of adult knee joint osteoarthritis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13322087/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "fibula",
+      "name": "Fibulae (Lateral lower leg bones, L & R)",
+      "latin_name": "Fibula",
+      "fma_id": "FMA:24479",
+      "division": "Appendicular",
+      "region": "Lower Limb",
+      "canonical_count": 2,
+      "isolation_mesh_key": "FibulaRight",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Fibula",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Fibula%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Fibular head & continuous neck",
+        "Slender lateral shaft",
+        "Distal lateral malleolus framing ankle mortise"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC13830475",
+          "doi": "10.1007/s00276-026-04085-5",
+          "title": "Morphological evaluation of tibial medullary cavity via SSM (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13830475/"
+        },
+        {
+          "pmcid": "PMC13322087",
+          "doi": "10.1002/mco2.70834",
+          "title": "Global epidemiology of adult knee joint osteoarthritis (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13322087/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "tarsals",
+      "name": "Tarsal bones (7 per foot x2 = 14 bones)",
+      "latin_name": "Ossa tarsi",
+      "fma_id": "FMA:24486",
+      "division": "Appendicular",
+      "region": "Foot",
+      "canonical_count": 14,
+      "isolation_mesh_key": "FootRight26",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Tarsus_(skeleton)",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Tarsal%20bones%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Talus in ankle mortise",
+        "Calcaneus heel & sustentaculum tali",
+        "Navicular",
+        "Cuboid",
+        "Medial/Intermediate/Lateral Cuneiforms",
+        "Relaxin-modulated medial arch"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC12879524",
+          "doi": "10.1002/ajpa.70212",
+          "title": "Adult first pedal ray angle, parity, and relaxin arch morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12879524/"
+        },
+        {
+          "pmcid": "PMC13706679",
+          "doi": "10.1590/1516-3180.2026.3687.22072026",
+          "title": "Morphometric characteristics and variations of the human talus (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13706679/"
+        },
+        {
+          "pmcid": "PMC4847902",
+          "doi": "10.1371/journal.pone.0154435",
+          "title": "Finite element analysis of calcaneus and talus impact mechanics (2016)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4847902/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "metatarsals",
+      "name": "Metatarsal bones (5 per foot x2 = 10 bones)",
+      "latin_name": "Ossa metatarsi I-V",
+      "fma_id": "FMA:24502",
+      "division": "Appendicular",
+      "region": "Foot",
+      "canonical_count": 10,
+      "isolation_mesh_key": "FootRight26",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Metatarsal_bones",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Metatarsal%20bones%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "1st ray splayed by curated Wave 2 first_ray_angle_deg (8.64-10.44 deg)",
+        "5th metatarsal styloid tuberosity"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC12879524",
+          "doi": "10.1002/ajpa.70212",
+          "title": "Adult first pedal ray angle, parity, and relaxin arch morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12879524/"
+        },
+        {
+          "pmcid": "PMC13706679",
+          "doi": "10.1590/1516-3180.2026.3687.22072026",
+          "title": "Morphometric characteristics and variations of the human talus (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13706679/"
+        },
+        {
+          "pmcid": "PMC4847902",
+          "doi": "10.1371/journal.pone.0154435",
+          "title": "Finite element analysis of calcaneus and talus impact mechanics (2016)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4847902/"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "bone_id": "pedal_phalanges",
+      "name": "Pedal phalanges (14 per foot x2 = 28 bones)",
+      "latin_name": "Phalanges pedis",
+      "fma_id": "FMA:24503",
+      "division": "Appendicular",
+      "region": "Foot",
+      "canonical_count": 28,
+      "isolation_mesh_key": "FootRight26",
+      "wikipedia_url": "https://en.wikipedia.org/wiki/Phalanx_bone",
+      "bodyparts3d_reference_url": "https://commons.wikimedia.org/w/index.php?search=Phalanges%20of%20the%20foot%20BodyParts3D&title=Special:MediaSearch&type=image",
+      "landmarks": [
+        "Hallux: 2 stout phalanges",
+        "Toes 2-5: 3 articulated phalanges each with crisp MTP/IP spaces"
+      ],
+      "curated_papers": [
+        {
+          "pmcid": "PMC12879524",
+          "doi": "10.1002/ajpa.70212",
+          "title": "Adult first pedal ray angle, parity, and relaxin arch morphometry (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12879524/"
+        },
+        {
+          "pmcid": "PMC13706679",
+          "doi": "10.1590/1516-3180.2026.3687.22072026",
+          "title": "Morphometric characteristics and variations of the human talus (2026)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13706679/"
+        },
+        {
+          "pmcid": "PMC4847902",
+          "doi": "10.1371/journal.pone.0154435",
+          "title": "Finite element analysis of calcaneus and talus impact mechanics (2016)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4847902/"
+        }
+      ],
+      "notes": ""
+    }
+  ]
+}
