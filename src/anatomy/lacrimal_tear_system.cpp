@@ -227,15 +227,16 @@ void emit_smooth_tube(
     const uint32_t rb = v0 + static_cast<uint32_t>((i + 1u) * static_cast<size_t>(sides));
     for (int s = 0; s < sides; ++s) {
       const uint32_t sn = static_cast<uint32_t>((s + 1) % sides);
-      push_tri(dst, ra + static_cast<uint32_t>(s), rb + static_cast<uint32_t>(s), rb + sn);
-      push_tri(dst, ra + static_cast<uint32_t>(s), rb + sn, ra + sn);
+      // Outward winding: (e1, e2, tangs) is right-handed -> (ra->rb) x (ra->ra_sn) = -nrm, so reverse!
+      push_tri(dst, ra + static_cast<uint32_t>(s), rb + sn, rb + static_cast<uint32_t>(s));
+      push_tri(dst, ra + static_cast<uint32_t>(s), ra + sn, rb + sn);
     }
   }
   const uint32_t re = v0 + static_cast<uint32_t>((n - 1u) * static_cast<size_t>(sides));
   for (int s = 0; s < sides; ++s) {
     const uint32_t sn = static_cast<uint32_t>((s + 1) % sides);
-    push_tri(dst, c0, v0 + sn, v0 + static_cast<uint32_t>(s));
-    push_tri(dst, c1, re + static_cast<uint32_t>(s), re + sn);
+    push_tri(dst, c0, v0 + static_cast<uint32_t>(s), v0 + sn);
+    push_tri(dst, c1, re + sn, re + static_cast<uint32_t>(s));
   }
   recompute_normals_range(dst, v0, i0);
 }
@@ -291,15 +292,16 @@ void emit_sessile_teardrop(
     }
   }
   for (int is = 0; is < kSeg; ++is) {
-    push_tri(dst, apex_idx, r_starts[0] + static_cast<uint32_t>(is), r_starts[0] + static_cast<uint32_t>((is + 1) % kSeg));
+    // Outward dome winding: (d_lat x d_dn) == -n -> wind clockwise in (is) for outward +n normals!
+    push_tri(dst, apex_idx, r_starts[0] + static_cast<uint32_t>((is + 1) % kSeg), r_starts[0] + static_cast<uint32_t>(is));
   }
   for (int ir = 0; ir + 1 < kRings; ++ir) {
     const uint32_t ra = r_starts[static_cast<size_t>(ir)];
     const uint32_t rb = r_starts[static_cast<size_t>(ir + 1)];
     for (int is = 0; is < kSeg; ++is) {
       const uint32_t sn = static_cast<uint32_t>((is + 1) % kSeg);
-      push_tri(dst, ra + static_cast<uint32_t>(is), rb + static_cast<uint32_t>(is), rb + sn);
-      push_tri(dst, ra + static_cast<uint32_t>(is), rb + sn, ra + sn);
+      push_tri(dst, ra + static_cast<uint32_t>(is), rb + sn, rb + static_cast<uint32_t>(is));
+      push_tri(dst, ra + static_cast<uint32_t>(is), ra + sn, rb + sn);
     }
   }
   recompute_normals_range(dst, v0, i0);

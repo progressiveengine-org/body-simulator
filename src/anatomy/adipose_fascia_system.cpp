@@ -2828,8 +2828,59 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             }
 
             V3 cand = p_anthro[i] + n_anthro[i] * live_shift;
-            if (breast_w > 0.01f && std::fabs(b_ptos_b) > 0.02f) {
-              cand.y -= 0.018f * b_ptos_b * breast_w * st_scale;
+            if (breast_w > 0.01f) {
+              if (std::fabs(b_ptos_b) > 0.02f) {
+                cand.y -= 0.018f * b_ptos_b * breast_w * st_scale;
+              }
+              // Stage 4.18 Mid-Adult Cooper's Ligament Gravitational Relaxation (26 -> 64y, strictly 0 at 23y!):
+              // Smoothly couples physiological `mammary_ptosis_mm` into upper-pole Mallucci 45:55 slope
+              // and gentle caudal/lateral settle before geriatric Grade III ptosis engages at >64y.
+              const float mid_sag_m = std::max(0.0f, (res.physio.mammary_ptosis_mm - 5.5f) * 0.001f) *
+                                      (1.0f - smoothstep01(64.0f, 80.0f, age_y));
+              if (mid_sag_m > 0.0005f) {
+                const float yn_b = p_anthro[i].y / std::max(0.5f, st_scale);
+                const float up_p = smoothstep01(1.22f, 1.33f, yn_b);
+                const float lo_p = 1.0f - smoothstep01(1.17f, 1.26f, yn_b);
+                const float sgn_x = (p_anthro[i].x >= 0.0f) ? 1.0f : -1.0f;
+                cand = cand + n_anthro[i] * (-0.28f * mid_sag_m * up_p * breast_w);
+                cand.y -= mid_sag_m * (0.36f + 0.56f * lo_p) * breast_w;
+                cand.x += sgn_x * mid_sag_m * 0.10f * lo_p * breast_w;
+              }
+            }
+            // Stage 4.18 Sculptural Surface Fat-Compartment & Retinacula Micro-Landmarks (strictly morph=1, C2):
+            // (a) Posterior Superior Iliac Spine "Dimples of Venus", (b) Suprasternal Notch & Deltopectoral Groove,
+            // (c) Athletic Linea Alba & Linea Semilunaris relief on lean adults (`bf < 0.22`).
+            if (pr == 0u) {
+              const float yn_l = p_anthro[i].y / std::max(0.5f, st_scale);
+              const float axn_l = std::fabs(p_anthro[i].x) / std::max(0.5f, st_scale);
+              const float zn_l = p_anthro[i].z / std::max(0.5f, st_scale);
+              const float lean_vis = 1.0f - smoothstep01(0.14f, 0.25f, bf);
+              float lm_disp = 0.0f;
+              // (a) Bilateral lumbar Dimples of Venus (`PSIS` retinacula tethers, `yn ~ 0.965, axn ~ 0.044`)
+              if (yn_l > 0.92f && yn_l < 1.01f && zn_l < -0.045f && axn_l > 0.015f && axn_l < 0.085f) {
+                const float dx_v = (axn_l - 0.044f) / 0.016f;
+                const float dy_v = (yn_l - 0.965f) / 0.018f;
+                const float d_ven = std::exp(-(dx_v * dx_v + dy_v * dy_v));
+                lm_disp -= (is_male ? 0.0014f : 0.0024f) * d_ven * (1.0f - 0.55f * smoothstep01(0.26f, 0.42f, bf));
+              }
+              // (b) Suprasternal (jugular) notch & Mohrenheim deltopectoral groove on anterior upper thorax
+              if (yn_l > 1.33f && yn_l < 1.46f && zn_l > 0.025f) {
+                const float jug_w = std::exp(-std::pow((yn_l - 1.430f) / 0.018f, 2.0f)) *
+                                    std::exp(-std::pow(axn_l / 0.024f, 2.0f));
+                const float dp_w = std::exp(-std::pow((yn_l - 1.372f) / 0.028f, 2.0f)) *
+                                   std::exp(-std::pow((axn_l - 0.118f) / 0.022f, 2.0f));
+                lm_disp -= (0.0022f * jug_w + 0.0018f * dp_w) * (0.45f + 0.55f * lean_vis);
+              }
+              // (c) Subtle Linea Alba & Linea Semilunaris athletic contour on lean abdomen (`bf < 0.24`)
+              if (lean_vis > 0.02f && yn_l > 0.98f && yn_l < 1.22f && zn_l > 0.045f && axn_l < 0.115f) {
+                const float y_env = smoothstep01(0.98f, 1.04f, yn_l) * (1.0f - smoothstep01(1.16f, 1.22f, yn_l));
+                const float alba = std::exp(-std::pow(axn_l / 0.014f, 2.0f));
+                const float semi = std::exp(-std::pow((axn_l - 0.062f) / 0.016f, 2.0f));
+                lm_disp -= (0.0016f * alba + 0.0013f * semi) * y_env * lean_vis;
+              }
+              if (std::fabs(lm_disp) > 1e-6f) {
+                cand = cand + n_anthro[i] * (lm_disp * st_scale);
+              }
             }
             // Stage 4.8 (v117) Clinical Geriatric Aging (64 -> 95y) Soft-Tissue Atrophy & Gravitational Ptosis:
             // Strictly 0.0 for all adults <= 64y (preserves all young/mid-adult ANSUR II & Baunatal baselines 100%!).
@@ -2994,7 +3045,8 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
                 const float mons_x = std::exp(-std::pow(ax / sig_x, 2.0f));
                 const float mons_z = smoothstep01(0.018f * st_scale, 0.060f * st_scale, p.z);
                 const float mons_w = mons_y * mons_x * mons_z;
-                const float mons_disp = (0.0046f * mons_f + 0.0098f * (mons_f - 0.88f)) * mons_w * st_scale;
+                const float ger_mons_inv = 1.0f - 0.55f * smoothstep01(64.0f, 92.0f, age_y);
+                const float mons_disp = (0.0046f * mons_f + 0.0098f * (mons_f - 0.88f)) * mons_w * ger_mons_inv * st_scale;
 
                 // 2) Seamless Continuous Outer Labia Majora Fullness in `pts_sat` (NO glued-on walnut step!)
                 const float maj_z = smoothstep01(-0.042f * ap_sc * st_scale, -0.015f * ap_sc * st_scale, p.z) *

@@ -287,7 +287,7 @@
   <header>
     <h1>
       Body Simulator
-      <span class="pill" id="hdr-version" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v124</span>
+      <span class="pill" id="hdr-version" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v125</span>
       <span class="pill" id="hdr-source">102-CT + 20-Rig</span>
     </h1>
     <div class="toolbar-top">
@@ -349,7 +349,7 @@
           <div class="load-hdr-txt">
             <div class="load-title-row">
               <div class="load-title" id="load-title">Loading Body Simulator 3D Atlas</div>
-              <span class="load-ver-pill" id="load-ver-pill">v124</span>
+              <span class="load-ver-pill" id="load-ver-pill">v125</span>
             </div>
             <div class="load-sub" id="load-sub">Initializing clinical CT osteology, muscles &amp; internal organs...</div>
           </div>
@@ -376,7 +376,7 @@
           <button class="load-btn" id="load-retry-btn">Retry Download</button>
         </div>
         <div class="load-foot">
-          <span id="load-ver-foot">Body Simulator v124</span>
+          <span id="load-ver-foot">Body Simulator v125</span>
           <span id="load-build-foot">WebGL2 Studio</span>
         </div>
       </div>
@@ -8927,12 +8927,174 @@
   ];
 
   state.genotypePresetId = "canonical_female_23";
+  state.sotaSubTab = "pupil";
   state.pupilPreset = "studio";
   state.pupilLumLog = Math.log10(120);
   state.pupilHippus = true;
   state.pupilLiveLmm = 3.3;
   state.pupilLiveRmm = 3.3;
   state._pupilLastMs = performance.now();
+
+  // Stage 4.10/4.13/4.14/4.16 SOTA Head, Sensory & Airway Physiology Interactive Controls
+  state.tearPreset = "basal";
+  state.tearCry = 0.0;
+  state.earPreset = "auto";
+  state.nosePreset = "auto";
+  state.nasalCycleDeg = 45;
+  state.nasalAutoCycle = false;
+  state.nasalRhinitis = 0.0;
+  state.larynxState = "phonation";
+  state.larynxPatho = "healthy";
+  state._nasalCycleTimer = null;
+
+  function evalViewerLacrimalState(ageY) {
+    const pr = state.tearPreset || "basal";
+    const ageDrop = Math.max(0, Math.min(1, (ageY - 45) / 48));
+    let schirmer = 16.5 - 5.2 * ageDrop;
+    let tbut = 12.2 - 3.4 * ageDrop;
+    let osm = 296 + 10 * ageDrop;
+    let tmh = 265 - 55 * ageDrop;
+    let cry = state.tearCry || 0;
+    let streamL = false, streamR = false, label = "Basal TFOS Film";
+    if (pr === "wind_reflex") { schirmer = 28; tbut = 13.5; osm = 294; tmh = 460; label = "CN V Reflex Lacrimation"; }
+    else if (pr === "emotional_crying") { cry = Math.max(cry, 0.82); schirmer = 35; tbut = 14.0; osm = 292; tmh = 680; streamL = streamR = true; label = "Bilateral Emotional Overflow"; }
+    else if (pr === "epiphora_l") { schirmer = 22; tbut = 11.5; osm = 298; tmh = 620; streamL = true; label = "Unilateral Left NLDO Epiphora"; }
+    else if (pr === "mgd_dry") { schirmer = 12.0; tbut = 3.8; osm = 324; tmh = 165; label = "Evaporative Dry Eye (MGD)"; }
+    else if (pr === "sjogren") { schirmer = 2.8; tbut = 2.6; osm = 338; tmh = 112; label = "Aqueous-Deficient (Sjogren)"; }
+    if (cry > 0.05 && pr !== "mgd_dry" && pr !== "sjogren") {
+      tmh = Math.min(720, tmh + cry * 420);
+      schirmer = Math.min(35, schirmer + cry * 18);
+      if (cry > 0.45) { streamL = streamR = true; label = "Active Cheek Tear Streams"; }
+    }
+    return { schirmer, tbut, osm, tmh, cry, streamL, streamR, label };
+  }
+
+  function evalViewerEarState(ageY, sexM) {
+    const pr = state.earPreset || "auto";
+    const edar = state.genotypeSnps?.edar ?? 0;
+    const pid = state.genotypePresetId || "";
+    const ageGer = Math.max(0, Math.min(1, (ageY - 52) / 38));
+    let attach = edar >= 1 ? 0.84 : (pid === "timur_eckhardt" ? 0.88 : 0.16);
+    let wetCerumen = edar >= 1 ? 0.08 : 0.92;
+    let flareDeg = 17.5 + 3.0 * sexM;
+    let darwin = (pid === "heinrich_engelhardt" ? 0.65 : 0.14);
+    let franks = 0.08 + 0.52 * ageGer;
+    let tragi = (sexM > 0.5 ? 0.12 + 0.72 * ageGer : 0.05 * ageGer);
+    if (pr === "free_lobe") { attach = 0.10; wetCerumen = 0.94; flareDeg = 16.5; darwin = 0.15; }
+    else if (pr === "attached_edar") { attach = 0.90; wetCerumen = 0.06; flareDeg = 18.0; darwin = 0.12; }
+    else if (pr === "prominent_darwin") { attach = 0.18; flareDeg = 34.0; darwin = 0.92; }
+    else if (pr === "elder_franks") { attach = 0.24; flareDeg = 20.5; darwin = 0.58; franks = 0.90; tragi = 0.85; }
+    const pinnaMm = (59.5 + 4.8 * sexM + 0.22 * Math.max(0, ageY - 30));
+    return { attach, wetCerumen, flareDeg, darwin, franks, tragi, pinnaMm };
+  }
+
+  function evalViewerNasalState(ageY, sexM) {
+    const pr = state.nosePreset || "auto";
+    const pid = state.genotypePresetId || "";
+    const phRad = ((state.nasalCycleDeg ?? 45) * Math.PI) / 180.0;
+    const rh = Math.max(0, Math.min(1, state.nasalRhinitis || 0));
+    const cyc = Math.sin(phRad);
+    const engL = Math.max(0.08, Math.min(0.96, 0.44 + 0.34 * cyc + 0.36 * rh));
+    const engR = Math.max(0.08, Math.min(0.96, 0.44 - 0.34 * cyc + 0.36 * rh));
+    const patL = Math.max(0.10, 1.0 - 0.78 * engL);
+    const patR = Math.max(0.10, 1.0 - 0.78 * engR);
+    const flowL = (patL / (patL + patR)) * 100.0;
+    const flowR = 100.0 - flowL;
+    const mcaL = 0.22 + 0.52 * patL;
+    const mcaR = 0.22 + 0.52 * patR;
+    const resPaS = 0.14 / Math.max(0.12, 0.5 * (patL + patR));
+    let ni = 64.0 + 4.0 * sexM;
+    let humpMm = 0.6;
+    if (pr === "aquiline" || (pr === "auto" && (pid === "kemal_keller" || pid === "heinrich_engelhardt"))) { ni = 61.5; humpMm = 5.8; }
+    else if (pr === "concave" || (pr === "auto" && pid === "hannah_moeller")) { ni = 60.8; humpMm = -1.1; }
+    else if (pr === "platyrrhine" || (pr === "auto" && pid === "fitz6")) { ni = 86.5; humpMm = -1.6; }
+    else if (pr === "leptorrhine") { ni = 58.2; humpMm = 1.4; }
+    const tipPtosisDeg = (pr === "geriatric_ptosis") ? 14.5 : Math.max(0, (ageY - 48) * 0.28);
+    const niClass = ni < 70 ? "Leptorrhine" : (ni < 85 ? "Mesorrhine" : "Platyrrhine");
+    return { engL, engR, flowL, flowR, mcaL, mcaR, resPaS, ni, niClass, humpMm, tipPtosisDeg, rh };
+  }
+
+  function evalViewerLarynxState(ageY, sexM) {
+    const st = state.larynxState || "phonation";
+    const pa = state.larynxPatho || "healthy";
+    const isM = sexM >= 0.5;
+    const ger = Math.max(0, Math.min(1, (ageY - 62) / 30));
+    const thyroidDeg = 120.0 - 30.0 * sexM;
+    const baseLen = 13.4 + 5.8 * sexM;
+    const ctStretch = (st === "falsetto") ? 1.19 : (st === "phonation" ? 1.04 : 1.0);
+    const foldLenMm = baseLen * ctStretch;
+    let abdL = 0.48, abdR = 0.48, epiTilt = 8.0;
+    if (st === "inspiration") { abdL = abdR = 0.96; epiTilt = 4.0; }
+    else if (st === "phonation") { abdL = abdR = 0.04; epiTilt = 14.0; }
+    else if (st === "falsetto") { abdL = abdR = 0.03; epiTilt = 12.0; }
+    else if (st === "whisper") { abdL = abdR = 0.24; epiTilt = 16.0; }
+    else if (st === "swallow") { abdL = abdR = 0.0; epiTilt = 76.0; }
+    if (pa === "rln_paralysis") abdL = Math.min(abdL, 0.14);
+    const areaBase = (st === "swallow") ? 0.0 : (st === "whisper" ? 32.0 : (0.5 * (abdL + abdR) * (112.0 + 48.0 * sexM)));
+    const reinke = (pa === "reinke_edema") ? 0.85 : 0.0;
+    const nodules = (pa === "nodules") ? 0.88 : 0.0;
+    const gerd = (pa === "gerd_laryngitis") ? 0.85 : 0.0;
+    const osa = (pa === "osa_tonsils") ? 0.85 : 0.0;
+    const brodsky = osa > 0.5 ? 4 : 1;
+    let f0 = isM ? 116.0 : 214.0;
+    if (st === "falsetto") f0 *= 1.88;
+    else if (st === "whisper" || st === "breathing" || st === "inspiration" || st === "swallow") f0 = 0.0;
+    if (f0 > 0) {
+      f0 *= (1.0 - 0.24 * reinke) * (1.0 + (isM ? 0.10 : -0.08) * ger);
+    }
+    return { st, pa, thyroidDeg, foldLenMm, f0, areaMm2: areaBase, epiTilt, abdL, abdR, reinke, nodules, gerd, brodsky, ger };
+  }
+
+  function renderNasalCycleSvg(ns) {
+    const rL = 12 + ns.engL * 24;
+    const rR = 12 + ns.engR * 24;
+    const colL = ns.rh > 0.35 ? "#d95b6a" : "#c96f7b";
+    const colR = ns.rh > 0.35 ? "#d95b6a" : "#c96f7b";
+    const airL = Math.max(1.5, (1.0 - ns.engL) * 7.0);
+    const airR = Math.max(1.5, (1.0 - ns.engR) * 7.0);
+    return `<svg viewBox="0 0 220 82" style="width:100%;height:76px;background:#0b111c;border:1px solid #1f2c42;border-radius:5px;display:block">
+      <ellipse cx="110" cy="42" rx="92" ry="34" fill="#131c2e" stroke="#304364" stroke-width="1.2"/>
+      <rect x="107" y="10" width="6" height="64" rx="2" fill="#89a8d8" opacity="0.85"/>
+      <ellipse cx="${190 - rL * 0.65}" cy="52" rx="${rL}" ry="14" fill="${colL}" opacity="0.88"/>
+      <ellipse cx="${188 - rL * 0.45}" cy="29" rx="${rL * 0.72}" ry="9" fill="${colL}" opacity="0.72"/>
+      <ellipse cx="${30 + rR * 0.65}" cy="52" rx="${rR}" ry="14" fill="${colR}" opacity="0.88"/>
+      <ellipse cx="${32 + rR * 0.45}" cy="29" rx="${rR * 0.72}" ry="9" fill="${colR}" opacity="0.72"/>
+      <circle cx="${126}" cy="46" r="${airL}" fill="#4fc3ff" opacity="0.80"/>
+      <circle cx="${94}" cy="46" r="${airR}" fill="#4fc3ff" opacity="0.80"/>
+      <text x="16" y="15" fill="#8bb4ff" font-size="8.5" font-family="monospace">R ${Math.round(ns.flowR)}%</text>
+      <text x="166" y="15" fill="#8bb4ff" font-size="8.5" font-family="monospace">L ${Math.round(ns.flowL)}%</text>
+      <text x="90" y="79" fill="#7e8ea8" font-size="7.5" font-family="monospace">SEPTUM</text>
+    </svg>`;
+  }
+
+  function renderLarynxSvg(lx) {
+    const xL = 110 + 3 + lx.abdL * 32;
+    const xR = 110 - 3 - lx.abdR * 32;
+    const vfCol = lx.reinke > 0.5 ? "#e89aaa" : "#f4f2eb";
+    const vfW = lx.reinke > 0.5 ? 7.5 : 4.2;
+    const epiY = 12 + (lx.epiTilt / 76.0) * 34;
+    const bowPx = lx.ger * 5.0;
+    const postCol = lx.gerd > 0.5 ? "#e03846" : "#a85662";
+    const nodSvg = lx.nodules > 0.5
+      ? `<circle cx="${(110 + xL) * 0.36 + 110 * 0.64 - 2}" cy="38" r="3.4" fill="#fffaf0" stroke="#c88a8a" stroke-width="0.8"/>
+         <circle cx="${(110 + xR) * 0.36 + 110 * 0.64 + 2}" cy="38" r="3.4" fill="#fffaf0" stroke="#c88a8a" stroke-width="0.8"/>` : "";
+    return `<svg viewBox="0 0 220 92" style="width:100%;height:84px;background:#0b111c;border:1px solid #1f2c42;border-radius:5px;display:block">
+      <ellipse cx="110" cy="48" rx="68" ry="38" fill="#5b2833" stroke="#8f4554" stroke-width="1.5"/>
+      <polygon points="110,20 ${xL},74 ${xR},74" fill="#070a10"/>
+      <path d="M 108 20 Q ${110 + (xL - 110) * 0.5 + bowPx} 46 ${xL} 72" stroke="${vfCol}" stroke-width="${vfW}" fill="none" stroke-linecap="round"/>
+      <path d="M 112 20 Q ${110 + (xR - 110) * 0.5 - bowPx} 46 ${xR} 72" stroke="${vfCol}" stroke-width="${vfW}" fill="none" stroke-linecap="round"/>
+      <path d="M 102 22 Q ${xL + 16} 46 ${xL + 12} 72" stroke="#b65967" stroke-width="5" fill="none" opacity="0.72"/>
+      <path d="M 118 22 Q ${xR - 16} 46 ${xR - 12} 72" stroke="#b65967" stroke-width="5" fill="none" opacity="0.72"/>
+      <circle cx="${xL}" cy="73" r="5" fill="#d6a0a8"/>
+      <circle cx="${xR}" cy="73" r="5" fill="#d6a0a8"/>
+      <ellipse cx="110" cy="76" rx="14" ry="4.5" fill="${postCol}" opacity="0.85"/>
+      ${nodSvg}
+      <path d="M 68 ${epiY} Q 110 ${epiY - 12 + (lx.epiTilt / 76.0) * 26} 152 ${epiY}" stroke="#e2b494" stroke-width="6" fill="none" stroke-linecap="round" opacity="0.92"/>
+      <text x="10" y="14" fill="#8bb4ff" font-size="8" font-family="monospace">ANT (EPIGLOTTIS)</text>
+      <text x="10" y="87" fill="#7e8ea8" font-size="7.5" font-family="monospace">POST (ARYTENOIDS)</text>
+      <text x="150" y="87" fill="#d6e4ff" font-size="8" font-family="monospace">${lx.f0 > 0 ? Math.round(lx.f0) + " Hz" : "VOICELESS"}</text>
+    </svg>`;
+  }
 
   function evalWatsonYellottMm(lum, ageY) {
     const F = Math.max(1e-5, lum) * 3000.0;
@@ -9123,7 +9285,146 @@
       </div>`;
     }).join("");
 
-    el.innerHTML = `
+      const sTab = state.sotaSubTab || "pupil";
+      const sotaTabsHtml = [
+        ["pupil", "Pupil"],
+        ["tears", "Tears"],
+        ["ear", "Ear"],
+        ["nose", "Nose"],
+        ["larynx", "Larynx"],
+      ].map(([k, lbl]) =>
+        `<button class="mini-btn${sTab === k ? " active" : ""}" data-sota-sub="${k}" style="flex:1;padding:3px 4px;font-size:10px">${lbl}</button>`
+      ).join("");
+
+      let sotaBodyHtml = "";
+      if (sTab === "pupil") {
+        sotaBodyHtml = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <strong style="color:#8bb4ff;font-size:10px">PUPIL &amp; IRIS BIOMECHANICS (STAGE 4.11)</strong>
+            <span style="color:#d6e4ff;font-family:monospace;font-size:10px">L:${g.pupilReadout.dL.toFixed(1)}mm R:${g.pupilReadout.dR.toFixed(1)}mm</span>
+          </div>
+          <div style="display:flex;gap:5px;align-items:center;margin-bottom:5px">
+            <select id="gt-pupil-preset" style="flex:1;background:#182234;color:#e6eefb;border:1px solid #2d3c56;border-radius:4px;padding:3px 5px;font-size:10.5px">
+              <option value="studio"${state.pupilPreset==="studio"?" selected":""}>Studio Photopic (120 cd/m2)</option>
+              <option value="sunlight"${state.pupilPreset==="sunlight"?" selected":""}>Bright Sunlight (6000 cd/m2)</option>
+              <option value="dim"${state.pupilPreset==="dim"?" selected":""}>Dim Evening (4.5 cd/m2)</option>
+              <option value="scotopic"${state.pupilPreset==="scotopic"?" selected":""}>Dark Scotopic (0.004 cd/m2)</option>
+              <option value="adrenaline"${state.pupilPreset==="adrenaline"?" selected":""}>Adrenaline Sympathetic Surge</option>
+              <option value="near"${state.pupilPreset==="near"?" selected":""}>Near Accommodation (0.28 m)</option>
+              <option value="pinpoint"${state.pupilPreset==="pinpoint"?" selected":""}>Opioid Pinpoint Miosis (1.6 mm)</option>
+              <option value="atropine"${state.pupilPreset==="atropine"?" selected":""}>Atropine Mydriasis (8.3 mm)</option>
+              <option value="horner_l"${state.pupilPreset==="horner_l"?" selected":""}>Horner Anisocoria (L Miotic)</option>
+              <option value="cn3_r"${state.pupilPreset==="cn3_r"?" selected":""}>CN III Palsy (R Blown Pupil)</option>
+              <option value="custom"${state.pupilPreset==="custom"?" selected":""}>Custom Luminance Slider</option>
+            </select>
+            <button id="gt-pupil-hippus" class="mini-btn${state.pupilHippus?" active":""}" style="padding:3px 6px;font-size:10px">Hippus</button>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:2px;color:#b8c7e0;font-size:10.5px">Ambient Luminance (${g.pupilReadout.lum < 1 ? g.pupilReadout.lum.toFixed(3) : Math.round(g.pupilReadout.lum)} cd/m&sup2;)
+            <input id="gt-pupil-lum" type="range" min="-2.4" max="3.8" step="0.05" value="${(state.pupilLumLog ?? 2.08).toFixed(2)}" />
+          </label>`;
+      } else if (sTab === "tears") {
+        const ts = evalViewerLacrimalState(state.ageYears);
+        sotaBodyHtml = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <strong style="color:#8bb4ff;font-size:10px">LACRIMAL &amp; TFOS DEWS II (STAGE 4.10)</strong>
+            <span style="color:#8de4ff;font-family:monospace;font-size:10px">TMH ${Math.round(ts.tmh)} um</span>
+          </div>
+          <select id="gt-tear-preset" style="width:100%;background:#182234;color:#e6eefb;border:1px solid #2d3c56;border-radius:4px;padding:3px 5px;font-size:10.5px;margin-bottom:5px">
+            <option value="basal"${state.tearPreset==="basal"?" selected":""}>Basal Healthy Tear Film</option>
+            <option value="wind_reflex"${state.tearPreset==="wind_reflex"?" selected":""}>Wind / Cold CN V Reflex</option>
+            <option value="emotional_crying"${state.tearPreset==="emotional_crying"?" selected":""}>Emotional Crying (Cheek Streams)</option>
+            <option value="epiphora_l"${state.tearPreset==="epiphora_l"?" selected":""}>Unilateral Epiphora (Left NLDO)</option>
+            <option value="mgd_dry"${state.tearPreset==="mgd_dry"?" selected":""}>Evaporative Dry Eye (MGD)</option>
+            <option value="sjogren"${state.tearPreset==="sjogren"?" selected":""}>Aqueous-Deficient (Sjogren)</option>
+          </select>
+          <label style="display:flex;flex-direction:column;gap:2px;color:#b8c7e0;font-size:10px;margin-bottom:5px">Emotional Tear Drive (${Math.round((state.tearCry||0)*100)}%)
+            <input id="gt-tear-cry" type="range" min="0" max="1" step="0.05" value="${(state.tearCry||0).toFixed(2)}" />
+          </label>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;font-family:monospace;font-size:9.5px;color:#d6e4ff">
+            <div style="background:#141e30;padding:3px 5px;border-radius:4px">Schirmer: ${ts.schirmer.toFixed(1)}mm</div>
+            <div style="background:#141e30;padding:3px 5px;border-radius:4px">TBUT: ${ts.tbut.toFixed(1)}s</div>
+            <div style="background:#141e30;padding:3px 5px;border-radius:4px">${Math.round(ts.osm)} mOsm</div>
+          </div>
+          <div style="margin-top:4px;font-size:10px;color:#93c5fd">${ts.label} &middot; Overflow: L=${ts.streamL?"Yes":"No"} / R=${ts.streamR?"Yes":"No"}</div>`;
+      } else if (sTab === "ear") {
+        const es = evalViewerEarState(state.ageYears, state.sexMorph);
+        sotaBodyHtml = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <strong style="color:#8bb4ff;font-size:10px">EXTERNAL EAR GWAS (STAGE 4.13)</strong>
+            <span style="color:#d6e4ff;font-family:monospace;font-size:10px">${es.pinnaMm.toFixed(1)}mm &middot; ${es.flareDeg.toFixed(0)}&deg;</span>
+          </div>
+          <select id="gt-ear-preset" style="width:100%;background:#182234;color:#e6eefb;border:1px solid #2d3c56;border-radius:4px;padding:3px 5px;font-size:10.5px;margin-bottom:5px">
+            <option value="auto"${state.earPreset==="auto"?" selected":""}>Auto From Character Genotype</option>
+            <option value="free_lobe"${state.earPreset==="free_lobe"?" selected":""}>Free Pendulous Lobe (European)</option>
+            <option value="attached_edar"${state.earPreset==="attached_edar"?" selected":""}>Attached Lobe + Dry Cerumen (EDAR/ABCC11)</option>
+            <option value="prominent_darwin"${state.earPreset==="prominent_darwin"?" selected":""}>Prominent Flare + Darwin's Tubercle</option>
+            <option value="elder_franks"${state.earPreset==="elder_franks"?" selected":""}>Elder Silver Tragi + Frank's Sign</option>
+          </select>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-family:monospace;font-size:9.5px;color:#d6e4ff">
+            <div style="background:#141e30;padding:3px 5px;border-radius:4px">Lobe Attach: ${Math.round(es.attach*100)}%</div>
+            <div style="background:#141e30;padding:3px 5px;border-radius:4px">Darwin Tub: ${Math.round(es.darwin*100)}%</div>
+            <div style="background:#141e30;padding:3px 5px;border-radius:4px">Frank's CAD: ${Math.round(es.franks*100)}%</div>
+            <div style="background:#141e30;padding:3px 5px;border-radius:4px">Tragi Hair: ${Math.round(es.tragi*100)}%</div>
+          </div>
+          <div style="margin-top:4px;font-size:10px;color:#93c5fd">ABCC11 Cerumen: ${es.wetCerumen > 0.5 ? "Wet Honey-Brown (G/A)" : "Dry Flaky Grey (A/A)"}</div>`;
+      } else if (sTab === "nose") {
+        const ns = evalViewerNasalState(state.ageYears, state.sexMorph);
+        sotaBodyHtml = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <strong style="color:#8bb4ff;font-size:10px">NOSE &amp; ECCLES NASAL CYCLE (STAGE 4.14)</strong>
+            <span style="color:#d6e4ff;font-family:monospace;font-size:10px">NI ${ns.ni.toFixed(0)}% (${ns.niClass})</span>
+          </div>
+          <div style="display:flex;gap:4px;margin-bottom:5px">
+            <select id="gt-nose-preset" style="flex:1;background:#182234;color:#e6eefb;border:1px solid #2d3c56;border-radius:4px;padding:3px 5px;font-size:10px">
+              <option value="auto"${state.nosePreset==="auto"?" selected":""}>Auto GWAS Nose</option>
+              <option value="aquiline"${state.nosePreset==="aquiline"?" selected":""}>Aquiline Dorsal Hump</option>
+              <option value="concave"${state.nosePreset==="concave"?" selected":""}>Concave Delicate Bridge</option>
+              <option value="platyrrhine"${state.nosePreset==="platyrrhine"?" selected":""}>Platyrrhine Broad Alae</option>
+              <option value="leptorrhine"${state.nosePreset==="leptorrhine"?" selected":""}>Leptorrhine Narrow</option>
+              <option value="geriatric_ptosis"${state.nosePreset==="geriatric_ptosis"?" selected":""}>Geriatric Tip Ptosis</option>
+            </select>
+            <button id="gt-nose-auto" class="mini-btn${state.nasalAutoCycle?" active":""}" style="padding:3px 6px;font-size:10px">Auto 4h</button>
+          </div>
+          <div id="gt-nose-svg">${renderNasalCycleSvg(ns)}</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:5px;font-size:10px">
+            <label style="display:flex;flex-direction:column;gap:1px;color:#b8c7e0">Cycle Phase (${Math.round(state.nasalCycleDeg)}&deg;)
+              <input id="gt-nose-phase" type="range" min="0" max="360" step="5" value="${Math.round(state.nasalCycleDeg)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:1px;color:#b8c7e0">Rhinitis (${Math.round(ns.rh*100)}%)
+              <input id="gt-nose-rhin" type="range" min="0" max="1" step="0.05" value="${ns.rh.toFixed(2)}" />
+            </label>
+          </div>
+          <div id="gt-nose-tel" style="margin-top:4px;font-family:monospace;font-size:9.5px;color:#93c5fd">MCA L:${ns.mcaL.toFixed(2)} R:${ns.mcaR.toFixed(2)}cm2 &middot; R:${ns.resPaS.toFixed(2)} Pa&middot;s/cm3 &middot; Ptosis:${ns.tipPtosisDeg.toFixed(0)}&deg;</div>`;
+      } else {
+        const lx = evalViewerLarynxState(state.ageYears, state.sexMorph);
+        sotaBodyHtml = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <strong style="color:#8bb4ff;font-size:10px">PHARYNX, LARYNX &amp; GLOTTIS (STAGE 4.16)</strong>
+            <span style="color:#d6e4ff;font-family:monospace;font-size:10px">${lx.thyroidDeg.toFixed(0)}&deg; Arch &middot; ${lx.foldLenMm.toFixed(1)}mm</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:5px">
+            <select id="gt-larynx-state" style="background:#182234;color:#e6eefb;border:1px solid #2d3c56;border-radius:4px;padding:3px 4px;font-size:10px">
+              <option value="breathing"${state.larynxState==="breathing"?" selected":""}>Quiet Breathing</option>
+              <option value="inspiration"${state.larynxState==="inspiration"?" selected":""}>Deep Inspiration</option>
+              <option value="phonation"${state.larynxState==="phonation"?" selected":""}>Modal Phonation</option>
+              <option value="falsetto"${state.larynxState==="falsetto"?" selected":""}>Falsetto High Pitch</option>
+              <option value="whisper"${state.larynxState==="whisper"?" selected":""}>Whisper (Post. Chink)</option>
+              <option value="swallow"${state.larynxState==="swallow"?" selected":""}>Swallowing Airway Seal</option>
+            </select>
+            <select id="gt-larynx-patho" style="background:#182234;color:#e6eefb;border:1px solid #2d3c56;border-radius:4px;padding:3px 4px;font-size:10px">
+              <option value="healthy"${state.larynxPatho==="healthy"?" selected":""}>Healthy Larynx</option>
+              <option value="nodules"${state.larynxPatho==="nodules"?" selected":""}>Singer's Vocal Nodules</option>
+              <option value="reinke_edema"${state.larynxPatho==="reinke_edema"?" selected":""}>Reinke's Edema (COPD)</option>
+              <option value="gerd_laryngitis"${state.larynxPatho==="gerd_laryngitis"?" selected":""}>GERD Laryngitis</option>
+              <option value="rln_paralysis"${state.larynxPatho==="rln_paralysis"?" selected":""}>Left RLN Paralysis</option>
+              <option value="osa_tonsils"${state.larynxPatho==="osa_tonsils"?" selected":""}>OSA Tonsils (Brodsky 4)</option>
+            </select>
+          </div>
+          ${renderLarynxSvg(lx)}
+          <div style="margin-top:4px;font-family:monospace;font-size:9.5px;color:#93c5fd">Area:${lx.areaMm2.toFixed(0)}mm2 &middot; Epiglottis:${lx.epiTilt.toFixed(0)}&deg; &middot; Brodsky G${lx.brodsky} &middot; F0:${lx.f0 > 0 ? Math.round(lx.f0) + "Hz" : "--"}</div>`;
+      }
+
+      el.innerHTML = `
       <div class="sec-h" style="display:flex;justify-content:space-between;align-items:center">
         <span>GENOTYPE &amp; BIOLOGICAL SKIN (PHASE 6B)</span>
         <span style="font-size:10px;color:#8bb4ff">HIrisPlex-S</span>
@@ -9162,32 +9463,11 @@
         </label>
       </div>
       <div style="border:1px solid #23324a;background:#101724;border-radius:6px;padding:6px 8px;margin-bottom:8px;font-size:11px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-          <strong style="color:#8bb4ff;font-size:10.5px">PUPIL &amp; IRIS BIOMECHANICS (STAGE 4.11)</strong>
-          <span style="color:#d6e4ff;font-family:monospace;font-size:10px">L:${g.pupilReadout.dL.toFixed(1)}mm R:${g.pupilReadout.dR.toFixed(1)}mm</span>
-        </div>
-        <div style="display:flex;gap:5px;align-items:center;margin-bottom:5px">
-          <select id="gt-pupil-preset" style="flex:1;background:#182234;color:#e6eefb;border:1px solid #2d3c56;border-radius:4px;padding:3px 5px;font-size:10.5px">
-            <option value="studio"${state.pupilPreset==="studio"?" selected":""}>Studio Photopic (120 cd/m2)</option>
-            <option value="sunlight"${state.pupilPreset==="sunlight"?" selected":""}>Bright Sunlight (6000 cd/m2)</option>
-            <option value="dim"${state.pupilPreset==="dim"?" selected":""}>Dim Evening (4.5 cd/m2)</option>
-            <option value="scotopic"${state.pupilPreset==="scotopic"?" selected":""}>Dark Scotopic (0.004 cd/m2)</option>
-            <option value="adrenaline"${state.pupilPreset==="adrenaline"?" selected":""}>Adrenaline Sympathetic Surge</option>
-            <option value="near"${state.pupilPreset==="near"?" selected":""}>Near Accommodation (0.28 m)</option>
-            <option value="pinpoint"${state.pupilPreset==="pinpoint"?" selected":""}>Opioid Pinpoint Miosis (1.6 mm)</option>
-            <option value="atropine"${state.pupilPreset==="atropine"?" selected":""}>Atropine Mydriasis (8.3 mm)</option>
-            <option value="horner_l"${state.pupilPreset==="horner_l"?" selected":""}>Horner Anisocoria (L Miotic)</option>
-            <option value="cn3_r"${state.pupilPreset==="cn3_r"?" selected":""}>CN III Palsy (R Blown Pupil)</option>
-            <option value="custom"${state.pupilPreset==="custom"?" selected":""}>Custom Luminance Slider</option>
-          </select>
-          <button id="gt-pupil-hippus" class="mini-btn${state.pupilHippus?" active":""}" style="padding:3px 6px;font-size:10px">Hippus</button>
-        </div>
-        <label style="display:flex;flex-direction:column;gap:2px;color:#b8c7e0;font-size:10.5px">Ambient Luminance (${g.pupilReadout.lum < 1 ? g.pupilReadout.lum.toFixed(3) : Math.round(g.pupilReadout.lum)} cd/m&sup2;)
-          <input id="gt-pupil-lum" type="range" min="-2.4" max="3.8" step="0.05" value="${(state.pupilLumLog ?? 2.08).toFixed(2)}" />
-        </label>
+        <div style="display:flex;gap:3px;margin-bottom:6px">${sotaTabsHtml}</div>
+        ${sotaBodyHtml}
       </div>
       <div style="font-size:10.5px;color:#8bb4ff;margin-bottom:4px;font-weight:600">Live Diploid SNP Loci (0 / 1 / 2 Effect Alleles):</div>
-      <div style="overflow-y:auto;max-height:290px;padding-right:2px">${snpRows}</div>
+      <div style="overflow-y:auto;max-height:260px;padding-right:2px">${snpRows}</div>
     `;
     el.querySelector("#gt-toggle-skin").addEventListener("click", () => {
       state.showSkin = !state.showSkin;
@@ -9198,18 +9478,60 @@
     el.querySelectorAll("[data-gp]").forEach(b => b.addEventListener("click", () => applyGenotypePreset(b.dataset.gp)));
     el.querySelector("#gt-tan").addEventListener("input", e => { state.genotypeTan = parseFloat(e.target.value); renderGenotypeTab(); });
     el.querySelector("#gt-freck").addEventListener("input", e => { state.genotypeFreckExpr = parseFloat(e.target.value); renderGenotypeTab(); });
-    el.querySelector("#gt-pupil-preset").addEventListener("change", e => {
+    el.querySelectorAll("[data-sota-sub]").forEach(b => b.addEventListener("click", () => {
+      state.sotaSubTab = b.dataset.sotaSub;
+      renderGenotypeTab();
+    }));
+    const pSel = el.querySelector("#gt-pupil-preset");
+    if (pSel) pSel.addEventListener("change", e => {
       state.pupilPreset = e.target.value;
       const lumMap = { studio: 2.08, sunlight: 3.78, dim: 0.65, scotopic: -2.40, adrenaline: 1.81, near: 2.15, pinpoint: 2.08, atropine: 2.08, horner_l: 0.60, cn3_r: 2.15 };
       if (lumMap[state.pupilPreset] !== undefined) state.pupilLumLog = lumMap[state.pupilPreset];
       renderGenotypeTab();
     });
-    el.querySelector("#gt-pupil-hippus").addEventListener("click", () => { state.pupilHippus = !state.pupilHippus; renderGenotypeTab(); });
-    el.querySelector("#gt-pupil-lum").addEventListener("input", e => {
+    const pHip = el.querySelector("#gt-pupil-hippus");
+    if (pHip) pHip.addEventListener("click", () => { state.pupilHippus = !state.pupilHippus; renderGenotypeTab(); });
+    const pLum = el.querySelector("#gt-pupil-lum");
+    if (pLum) pLum.addEventListener("input", e => {
       state.pupilLumLog = parseFloat(e.target.value);
       state.pupilPreset = "custom";
       renderGenotypeTab();
     });
+    const tSel = el.querySelector("#gt-tear-preset");
+    if (tSel) tSel.addEventListener("change", e => { state.tearPreset = e.target.value; renderGenotypeTab(); });
+    const tCry = el.querySelector("#gt-tear-cry");
+    if (tCry) tCry.addEventListener("input", e => { state.tearCry = parseFloat(e.target.value); renderGenotypeTab(); });
+    const eSel = el.querySelector("#gt-ear-preset");
+    if (eSel) eSel.addEventListener("change", e => { state.earPreset = e.target.value; renderGenotypeTab(); });
+    const nSel = el.querySelector("#gt-nose-preset");
+    if (nSel) nSel.addEventListener("change", e => { state.nosePreset = e.target.value; renderGenotypeTab(); });
+    const nPh = el.querySelector("#gt-nose-phase");
+    if (nPh) nPh.addEventListener("input", e => { state.nasalCycleDeg = parseFloat(e.target.value); state.nasalAutoCycle = false; renderGenotypeTab(); });
+    const nRh = el.querySelector("#gt-nose-rhin");
+    if (nRh) nRh.addEventListener("input", e => { state.nasalRhinitis = parseFloat(e.target.value); renderGenotypeTab(); });
+    const nAu = el.querySelector("#gt-nose-auto");
+    if (nAu) nAu.addEventListener("click", () => {
+      state.nasalAutoCycle = !state.nasalAutoCycle;
+      if (state._nasalCycleTimer) { clearInterval(state._nasalCycleTimer); state._nasalCycleTimer = null; }
+      if (state.nasalAutoCycle) {
+        state._nasalCycleTimer = setInterval(() => {
+          if (!state.nasalAutoCycle || state.activeTab !== "genotype" || state.sotaSubTab !== "nose") return;
+          state.nasalCycleDeg = (state.nasalCycleDeg + 6) % 360;
+          const ns = evalViewerNasalState(state.ageYears, state.sexMorph);
+          const svgBox = document.getElementById("gt-nose-svg");
+          const telBox = document.getElementById("gt-nose-tel");
+          const sl = document.getElementById("gt-nose-phase");
+          if (svgBox) svgBox.innerHTML = renderNasalCycleSvg(ns);
+          if (telBox) telBox.textContent = `MCA L:${ns.mcaL.toFixed(2)} R:${ns.mcaR.toFixed(2)}cm2 · R:${ns.resPaS.toFixed(2)} Pa·s/cm3 · Ptosis:${ns.tipPtosisDeg.toFixed(0)}°`;
+          if (sl) sl.value = String(Math.round(state.nasalCycleDeg));
+        }, 120);
+      }
+      renderGenotypeTab();
+    });
+    const lSt = el.querySelector("#gt-larynx-state");
+    if (lSt) lSt.addEventListener("change", e => { state.larynxState = e.target.value; renderGenotypeTab(); });
+    const lPa = el.querySelector("#gt-larynx-patho");
+    if (lPa) lPa.addEventListener("change", e => { state.larynxPatho = e.target.value; renderGenotypeTab(); });
     el.querySelectorAll("[data-snp]").forEach(b => b.addEventListener("click", () => {
       state.genotypeSnps[b.dataset.snp] = parseInt(b.dataset.dos, 10);
       state.genotypePresetId = "custom";
@@ -12635,7 +12957,7 @@
     });
   });
 
-  const APP_VERSION = "v124";
+  const APP_VERSION = "v125";
   const APP_BUILD_SHA = "__BS_BUILD_SHA__";
   const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
   const LOADER_VQ = `?v=${APP_VERSION}`;

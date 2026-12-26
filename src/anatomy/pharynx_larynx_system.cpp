@@ -538,11 +538,13 @@ PharynxLarynxReport attach_pharynx_larynx_to_skeleton(
                      {0.0016f * h_scale, 0.0022f * h_scale, 0.0018f * h_scale}, 8, 6, m_ecart, 238u);
     }
 
-    // 1D. Leaf-Shaped Elastic Epiglottis (`Epiglottis`) — dynamically retroflexes 14 deg -> 76 deg during swallowing!
+    // 1D. Leaf-Shaped Elastic Epiglottis (`Epiglottis`) — dynamically retroflexes 14 deg -> 76 deg during swallowing,
+    //     or elevates anteriorly (-26 deg, Macintosh blade lift) in endoscopic laryngoscopy mode to expose 100% of glottis!
     {
       constexpr int kU = 10;
       constexpr int kV = 12;
-      const float tilt_r = st.epiglottis_tilt_deg * kDeg2Rad;
+      const float eff_tilt_deg = opt.posterior_laryngoscopy_cutaway ? -26.0f : st.epiglottis_tilt_deg;
+      const float tilt_r = eff_tilt_deg * kDeg2Rad;
       const V3 petiole{x_mid, y_glottis + 0.0065f * h_scale, z_larynx + 0.0115f * sex_l * h_scale};
       const int u_start = opt.sagittal_cutaway_mode ? (kU / 2) : 0;
       const int u_span = kU - u_start;

@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v124"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v125"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -121,7 +121,7 @@ def main() -> int:
                      "--pitch", "2", "--cam-y", "0.672", "--cam-z", "0.05", "--dist", "0.46", "--fov", "20",
                      "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_l03_anna_unilateral_epiphora.png"],
         [exe, "--target", "CraniumMandible", "--face", "eyes", "--lacrimal-anatomy", "--tears", "welling",
-         "--sex", "female", "--age", "23", "--yaw", "22", "--pitch", "6", "--dist", "2.45", "--fov", "26",
+         "--sex", "female", "--age", "23", "--yaw", "20", "--pitch", "6", "--dist", "1.95", "--fov", "24",
          "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_l04_lacrimal_gland_canaliculi_nld.png"],
 
         # Sheet 6 — Stage 4.11 SOTA Pupillometry, Wyatt (2000) Elastic Iris Stroma, Anisocoria & Senile Miosis
@@ -196,11 +196,11 @@ def main() -> int:
 
         # Sheet 10 — Stage 4.16 SOTA Pharynx, Larynx, Dynamic Vocal Folds (`Plicae vocales`) & Clinical Laryngoscopy
         [exe, "--target", "CraniumMandible", "--larynx-laryngoscopy", "--larynx-state", "inspiration",
-         "--sex", "female", "--age", "24", "--yaw", "0", "--pitch", "74", "--dist", "2.15", "--fov", "26",
+         "--sex", "female", "--age", "24", "--yaw", "180", "--pitch", "74", "--dist", "1.92", "--fov", "25",
          "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_x01_laryngoscopy_deep_inspiration_glottis.png"],
         [exe, "--target", "CraniumMandible", "--larynx-laryngoscopy", "--larynx-state", "phonation",
-         "--larynx-pathology", "nodules", "--sex", "female", "--age", "24", "--yaw", "0", "--pitch", "74",
-         "--dist", "2.15", "--fov", "26", "--width", "1024", "--height", "1024",
+         "--larynx-pathology", "nodules", "--sex", "female", "--age", "24", "--yaw", "180", "--pitch", "74",
+         "--dist", "1.92", "--fov", "25", "--width", "1024", "--height", "1024",
          "--out", f"{out}/{tag}_x02_laryngoscopy_phonation_singers_nodules.png"],
         [exe, "--target", "CraniumMandible", "--larynx-only", "--larynx-state", "swallow", "--sex", "male",
          "--age", "28", "--yaw", "38", "--pitch", "12", "--dist", "2.35", "--fov", "26", "--width", "1024",
@@ -341,7 +341,7 @@ def main() -> int:
     ]
     grid = Image.new("RGB", (2560, 2120), (12, 16, 22))
     gdr = ImageDraw.Draw(grid)
-    gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (STAGE 4.17 CLOTHING 2.0 + BARYCENTRIC HAIR + TAILORED COLLARS + FLUSH PROPS)", fill=(238, 244, 255), font=ft)
+    gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (STAGE 4.18-4.21 CONTACT SHADOWS + HAIR 2.0 + CLOTHING 2.0 + WET LIPS)", fill=(238, 244, 255), font=ft)
     cw, ch = 640, 680
     for idx, (lbl, path) in enumerate(cast_labels):
         r, c = idx // 4, idx % 4

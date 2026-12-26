@@ -733,50 +733,51 @@ void emit_tailored_collar(
     // Used for Lukas wool coat, Artjom jacket, Marek flannel, Anna blouse, Doc shirt & overcoat, Maxim & Nico jackets!
     constexpr int kU = 38;
     constexpr int kV = 10;
-    const float stand_h = gs.collar_height_m * 0.72f * h_scale;
-    const float flap_drop = gs.collar_height_m * 0.92f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.76f * h_scale;
-    const float a_min = (gs.open_front ? 0.16f : 0.08f) * kPi;
-    const float a_max = (2.0f - (gs.open_front ? 0.16f : 0.08f)) * kPi;
+    const float y_col_base = na.y_base + 0.012f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.78f * h_scale;
+    const float flap_drop = gs.collar_height_m * 1.05f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.94f * h_scale;
+    const float a_min = (gs.open_front ? 0.15f : 0.07f) * kPi;
+    const float a_max = (2.0f - (gs.open_front ? 0.15f : 0.07f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
     std::vector<V3> nrms(pts.size());
     for (int r = 0; r <= kV; ++r) {
-      const float fv = static_cast<float>(r) / static_cast<float>(kV);  // 0..0.42 inner stand, 0.42..0.58 fold, 0.58..1.0 outer flap!
+      const float fv = static_cast<float>(r) / static_cast<float>(kV);  // 0..0.42 inner stand, 0.42..0.60 fold, 0.60..1.0 outer flap!
       for (int c = 0; c <= kU; ++c) {
         const float fu = static_cast<float>(c) / static_cast<float>(kU);
         const float ang = a_min + fu * (a_max - a_min);
         const float sa = std::sin(ang), ca = std::cos(ang);
-        // Pointed anterior collar tips extend subtly longer & flare neatly forward over clavicles!
-        const float front_tip = smoothstep01(0.35f, 0.95f, ca);
-        const float tip_len = 1.0f + 0.34f * front_tip;
-        const float y_dip = -0.018f * h_scale * std::max(0.0f, ca);
+        // Pointed anterior collar tips extend cleanly forward & flare visibly over clavicles/coat neckline!
+        const float front_tip = smoothstep01(0.32f, 0.94f, ca);
+        const float tip_len = 1.0f + 0.38f * front_tip;
+        const float y_dip = -0.015f * h_scale * std::max(0.0f, ca);
 
         float rad_add = 0.0f;
         float dy = 0.0f;
         float ny = 0.0f;
         if (fv <= 0.42f) {
           const float t = fv / 0.42f;
-          rad_add = 0.002f * h_scale * t;
+          rad_add = 0.0025f * h_scale * t;
           dy = t * stand_h;
           ny = 0.05f;
         } else if (fv <= 0.60f) {
           const float t = (fv - 0.42f) / 0.18f;
           const float arc = t * kPi;
-          rad_add = (0.002f + 0.009f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
-          dy = stand_h + 0.0045f * h_scale * std::sin(arc);
+          rad_add = (0.0025f + 0.0115f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
+          dy = stand_h + 0.0055f * h_scale * std::sin(arc);
           ny = std::sin(arc) * 0.85f;
         } else {
           const float t = (fv - 0.60f) / 0.40f;
-          rad_add = 0.011f * h_scale + t * flap_flare * tip_len;
+          rad_add = 0.014f * h_scale + t * (flap_flare + 0.006f * h_scale * front_tip) * tip_len;
           dy = stand_h - t * flap_drop * tip_len;
           ny = 0.48f - 0.20f * t;
         }
         const size_t k = static_cast<size_t>(r * (kU + 1) + c);
-        pts[k] = {na.cx + sa * (rx0 + rad_add), y0 + y_dip + dy, na.cz + ca * (rz0 + rad_add)};
+        pts[k] = {na.cx + sa * (rx0 + rad_add), y_col_base + y_dip + dy, na.cz + ca * (rz0 + rad_add)};
         nrms[k] = norm3({sa, ny, ca});
       }
     }
-    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0042f * h_scale, cmat, 3u, 0.86f, 0.90f, false);
+    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0046f * h_scale, cmat, 3u, 0.86f, 0.92f, false);
     return;
   }
 
@@ -1090,9 +1091,10 @@ void append_draped_garment(
       const float hem_w = 1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.18f, yh);
       off += (gs.waist_flare_m * waist_w + gs.hem_flare_m * hem_w) * h_scale;
     } else if (is_arm) {
-      // Relaxed sleeve fullness peaking around elbow/upper forearm & tapering neatly toward wrist cuff!
+      // Tailored shoulder cap tapering smoothly into relaxed elbow/forearm sleeve ease & crisp wrist cuff!
       const float cuff_taper = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.10f, yh);
-      off += gs.sleeve_ease_m * (0.45f + 0.55f * cuff_taper) * h_scale;
+      const float cap_taper = 1.0f - 0.56f * smoothstep01(1.30f, 1.43f, yh);
+      off += gs.sleeve_ease_m * (0.45f + 0.55f * cuff_taper) * cap_taper * h_scale;
     } else if (gs.is_lower_garment) {
       const float leg_w = 1.0f - smoothstep01(0.18f, 0.78f, yh);
       off += (0.007f + 0.009f * leg_w) * h_scale;
@@ -1493,36 +1495,51 @@ void emit_sleeve_hv_stripes(
     float h_scale,
     uint8_t stripe_mat) {
   const std::array<float, 2> y_bands{{1.205f, 0.995f}};
+  const size_t nv = outer_mesh.positions.size() / 3u;
+  const bool has_jid = (outer_mesh.vertex_joint_id.size() == nv);
   for (int side = 0; side < 2; ++side) {
-    const uint8_t j_arm = (side == 0) ? 10u : 11u;
+    const uint8_t j_up = (side == 0) ? 8u : 9u;
+    const uint8_t j_lo = (side == 0) ? 10u : 11u;
     for (float yb_h : y_bands) {
       const float yb = yb_h * h_scale;
+      const uint8_t j_band = (yb_h > 1.10f) ? j_up : j_lo;
       V3 ctr{};
       std::vector<V3> pts;
-      const size_t nv = outer_mesh.positions.size() / 3u;
       for (size_t i = 0; i < nv; ++i) {
+        if (has_jid) {
+          const uint8_t jid = outer_mesh.vertex_joint_id[i];
+          if (jid != j_up && jid != j_lo) continue;
+        }
         const float px = outer_mesh.positions[i * 3u];
         const float py = outer_mesh.positions[i * 3u + 1u];
         const float pz = outer_mesh.positions[i * 3u + 2u];
-        if ((side == 0 && px < 0.145f * h_scale) || (side == 1 && px > -0.145f * h_scale)) continue;
-        if (std::fabs(py - yb) < 0.022f * h_scale) {
+        if ((side == 0 && px < 0.165f * h_scale) || (side == 1 && px > -0.165f * h_scale)) continue;
+        if (std::fabs(py - yb) < 0.020f * h_scale) {
           ctr = ctr + V3{px, py, pz};
           pts.push_back({px, py, pz});
         }
       }
       if (pts.size() < 8u) continue;
       ctr = ctr * (1.0f / static_cast<float>(pts.size()));
-      float r_max = 0.042f * h_scale;
-      for (const auto& p : pts) r_max = std::max(r_max, std::hypot(p.x - ctr.x, p.z - ctr.z));
+      float r_x = 0.036f * h_scale;
+      float r_z = 0.036f * h_scale;
+      for (const auto& p : pts) {
+        r_x = std::max(r_x, std::fabs(p.x - ctr.x));
+        r_z = std::max(r_z, std::fabs(p.z - ctr.z));
+      }
+      // Strictly clamp band radii to anatomical sleeve diameter so zero floating hula-hoops ever appear!
+      const float r_lim = (yb_h > 1.10f ? 0.058f : 0.050f) * h_scale;
+      r_x = std::clamp(r_x, 0.036f * h_scale, r_lim);
+      r_z = std::clamp(r_z, 0.036f * h_scale, r_lim);
       std::vector<V3> ring;
       constexpr int kS = 24;
       for (int s = 0; s < kS; ++s) {
         const float a = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kS);
-        ring.push_back({ctr.x + std::cos(a) * (r_max + 0.0020f * h_scale),
+        ring.push_back({ctr.x + std::cos(a) * (r_x + 0.0018f * h_scale),
                         yb,
-                        ctr.z + std::sin(a) * (r_max + 0.0020f * h_scale)});
+                        ctr.z + std::sin(a) * (r_z + 0.0018f * h_scale)});
       }
-      emit_tube(dst, ring, 0.0032f * h_scale, 0.0155f * h_scale, 8, true, stripe_mat, j_arm, 0.90f);
+      emit_tube(dst, ring, 0.0026f * h_scale, 0.0145f * h_scale, 8, true, stripe_mat, j_band, 0.90f);
     }
   }
 }

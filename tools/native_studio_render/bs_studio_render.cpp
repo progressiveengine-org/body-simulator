@@ -1501,12 +1501,42 @@ int main(int argc, char** argv) {
         oopt.sagittal_cutaway_mode = tongue_cutaway;
         oopt.articulation = t_art;
         oopt.clinical = tongue_clin;
-        oopt.include_intrinsic_muscles = (has_tongue_preset || tongue_cutaway || oral_only);
-        oopt.include_extrinsic_muscles = (has_tongue_preset || tongue_cutaway || oral_only);
+        oopt.include_intrinsic_muscles = (tongue_cutaway || oral_only);
+        oopt.include_extrinsic_muscles = (tongue_cutaway || oral_only);
         oopt.has_live_mouth_ref = frep.used_face_atlas;
         oopt.mouth_ctr_ref = frep.live_landmarks.mouth_ctr;
         const float au26 = fopt.override_facs ? fopt.facs.au26_jaw_drop : 0.0f;
         oopt.jaw_rot_rad_ref = std::clamp(au26, 0.0f, 1.0f) * (15.5f * kDeg2Rad);
+        // Align CT dentition arches cleanly behind live BFAC0001 lips BEFORE jaw opening so living open-mouth views
+        // (e.g. Hannah tongue protrusion) show perfectly seated pearly teeth with zero CT mandible projection!
+        if (frep.used_face_atlas && has_tongue_preset) {
+          float t_min_y = 1e9f, t_max_y = -1e9f, t_max_z = -1e9f, t_cx = 0.0f;
+          size_t t_cnt = 0u;
+          for (const auto& pt : sk.parts) {
+            if (pt.name != "UpperDentition16" && pt.name != "LowerDentition16") continue;
+            for (size_t i = 0; i + 2u < pt.positions.size(); i += 3u) {
+              t_cx += pt.positions[i];
+              t_min_y = std::min(t_min_y, pt.positions[i + 1u]);
+              t_max_y = std::max(t_max_y, pt.positions[i + 1u]);
+              t_max_z = std::max(t_max_z, pt.positions[i + 2u]);
+              ++t_cnt;
+            }
+          }
+          if (t_cnt > 20u) {
+            const float h_sc = std::clamp(static_cast<float>(g.height_m) / 1.74f, 0.78f, 1.30f);
+            const float dx_t = frep.live_landmarks.mouth_ctr[0] - (t_cx / static_cast<float>(t_cnt));
+            const float dy_t = frep.live_landmarks.mouth_ctr[1] - 0.5f * (t_min_y + t_max_y);
+            const float dz_t = (frep.live_landmarks.mouth_ctr[2] - 0.011f * h_sc) - t_max_z;
+            for (auto& pt : sk.parts) {
+              if (pt.name != "UpperDentition16" && pt.name != "LowerDentition16") continue;
+              for (size_t i = 0; i + 2u < pt.positions.size(); i += 3u) {
+                pt.positions[i] += dx_t;
+                pt.positions[i + 1u] += dy_t;
+                pt.positions[i + 2u] += dz_t;
+              }
+            }
+          }
+        }
         const auto orep = bs::anatomy::attach_oral_tongue_to_skeleton(sk, g, oopt);
         active_oral_uniforms = orep.shader;
         // Synchronously open live mandible (`Jaw`) & `LowerDentition16` around TMJ pivot when jaw_open_01 > 0!
@@ -1566,6 +1596,30 @@ int main(int argc, char** argv) {
                     lrep.physio.secretion_ul_per_min, lrep.physio.meniscus_height_mm,
                     lrep.trails_emitted, lrep.droplets_emitted, lrep.max_skin_gap_mm,
                     lrep.layers_built, lrep.total_triangles_added);
+        // On isolated skeletal lacrimal anatomy renders (no head skin), open a clean surgical window on the right
+        // anterior maxilla so BOTH intact left orbital gland/canaliculi AND full right 18 mm NLD are 100% visible!
+        if (lacrimal_anatomy && !fopt.include_head_skin) {
+          const float h_sc = std::clamp(static_cast<float>(g.height_m) / 1.74f, 0.78f, 1.30f);
+          const float ey = 0.5f * (frep.live_landmarks.eye_l[1] + frep.live_landmarks.eye_r[1]);
+          const float ez = 0.5f * (frep.live_landmarks.eye_l[2] + frep.live_landmarks.eye_r[2]);
+          for (auto& pt : sk.parts) {
+            if (pt.name != "Head") continue;
+            std::vector<uint32_t> keep;
+            keep.reserve(pt.indices.size());
+            for (size_t ti = 0; ti + 2u < pt.indices.size(); ti += 3u) {
+              const uint32_t a = pt.indices[ti], b = pt.indices[ti + 1u], c = pt.indices[ti + 2u];
+              const float xc = (pt.positions[a * 3u] + pt.positions[b * 3u] + pt.positions[c * 3u]) / 3.0f;
+              const float yc = (pt.positions[a * 3u + 1u] + pt.positions[b * 3u + 1u] + pt.positions[c * 3u + 1u]) / 3.0f;
+              const float zc = (pt.positions[a * 3u + 2u] + pt.positions[b * 3u + 2u] + pt.positions[c * 3u + 2u]) / 3.0f;
+              const bool in_nld_window = (xc < -0.005f * h_sc && xc > -0.044f * h_sc &&
+                                          yc < ey - 0.003f * h_sc && yc > ey - 0.044f * h_sc &&
+                                          zc > ez - 0.012f * h_sc);
+              if (in_nld_window) continue;
+              keep.push_back(a); keep.push_back(b); keep.push_back(c);
+            }
+            pt.indices.swap(keep);
+          }
+        }
       }
 
       const bool want_hair = (hair_mode == "full" || hair_mode == "scalp" || hair_mode == "brows" ||
@@ -1619,7 +1673,7 @@ int main(int argc, char** argv) {
                     extremities_mode.c_str(), erep.nail_vertices, erep.layers_built, erep.total_triangles_added);
         // Defer opaque full-skin internal-layer occlusion until AFTER `extract_ct_skeleton_rig` & posed kinematics!
         mouth_open_live_strip = has_tongue_preset ||
-                                (fopt.override_facs && (fopt.facs.au26_jaw_drop > 0.06f || fopt.facs.au25_lips_part > 0.12f));
+                                (fopt.override_facs && (fopt.facs.au26_jaw_drop > 0.22f || fopt.facs.au25_lips_part > 0.45f));
         if (!xray_mode && skin_mode == "full" && erep.layers_built > 0u &&
             !heart_only && !oral_only && !nasal_anatomy && !lacrimal_anatomy && !ear_anatomy) {
           opaque_living_skin_strip = true;
@@ -1838,7 +1892,7 @@ int main(int argc, char** argv) {
             p.name.rfind("Larynx_", 0) == 0) {
           return false;
         }
-        if (mouth_open_live_strip && (p.name == "Jaw" || p.name == "UpperDentition16" ||
+        if (mouth_open_live_strip && (p.name == "UpperDentition16" ||
                                       p.name == "LowerDentition16" || p.name == "PermanentDentition32")) {
           return false;
         }
@@ -2482,6 +2536,11 @@ int main(int argc, char** argv) {
   glUniform1f(glGetUniformLocation(p_ssao, "uRadiusMicro"), r_micro);
   glUniform1f(glGetUniformLocation(p_ssao, "uRadiusMacro"), r_micro * 3.1f);
   glUniform1f(glGetUniformLocation(p_ssao, "uStrength"), 1.05f);
+  // Stage 4.20: Transform world key light direction into right-handed view space for screen-space contact shadows!
+  const float kdv_x = view[0] * key_dir[0] + view[4] * key_dir[1] + view[8]  * key_dir[2];
+  const float kdv_y = view[1] * key_dir[0] + view[5] * key_dir[1] + view[9]  * key_dir[2];
+  const float kdv_z = view[2] * key_dir[0] + view[6] * key_dir[1] + view[10] * key_dir[2];
+  glUniform3f(glGetUniformLocation(p_ssao, "uKeyDirView"), kdv_x, kdv_y, kdv_z);
   glDrawArrays(GL_TRIANGLES, 0, 3);
 
   glUseProgram(p_aob);

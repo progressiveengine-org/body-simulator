@@ -251,16 +251,16 @@ float boneHeight(vec3 lp) {
 vec2 evalShadowAndThickness(vec3 wPos, vec3 nGeo, vec3 lDir) {
   if (uUseShadow == 0) return vec2(1.0, 0.5);
   float ndl = max(0.0, dot(nGeo, lDir));
-  float normalOff = (0.0042 + 0.0076 * (1.0 - ndl)) * uShadowHalf;
+  float normalOff = (0.0022 + 0.0044 * (1.0 - ndl)) * uShadowHalf;
   vec4 ls = uLightVP * vec4(wPos + nGeo * normalOff, 1.0);
   vec3 proj = ls.xyz / ls.w * 0.5 + 0.5;
   if (proj.x < 0.002 || proj.x > 0.998 || proj.y < 0.002 || proj.y > 0.998 || proj.z > 0.999) {
     return vec2(1.0, 0.5);
   }
-  float zBias = 0.0022 + 0.0046 * (1.0 - ndl);
+  float zBias = 0.0012 + 0.0028 * (1.0 - ndl);
   float angle = ign(gl_FragCoord.xy) * 6.2831853;
   mat2 rot = mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
-  float radius = uShadowTexel * 3.35;
+  float radius = uShadowTexel * 2.85;
   float lit = 0.0, thicknessSum = 0.0;
   for (int i = 0; i < 16; ++i) {
     float fi = float(i);
@@ -1719,11 +1719,16 @@ void main() {
       vec3 follTint = mix(vec3(0.52, 0.44, 0.42), vec3(0.34, 0.36, 0.42), isMaleS * 0.65);
       skinCol = mix(skinCol, skinCol * follTint, clamp(follAo * 0.68, 0.0, 0.76));
 
-      // Smooth 1536px vermilion lip color (naturally adapts from soft rose-coral in Fitz I-II to warm mahogany-plum in Fitz V-VI!)
+      // Stage 4.19 Two-Zone Wet-Dry Vermilion Lip Optics (Klein's Line Saliva Film vs Matte-Satin Dry Vermilion!)
+      // Naturally adapts from soft rose-coral in Fitz I-II to warm mahogany-plum in Fitz V-VI!
+      float lipWet = lipMask * smoothstep(0.40, 0.84, mapSeb);
+      float lipDry = lipMask * (1.0 - lipWet);
       if (lipMask > 0.005) {
         vec3 fairLip = skinCol * vec3(1.18, 0.56, 0.54) + vec3(0.025, 0.004, 0.005);
         vec3 deepLip = skinCol * vec3(0.92, 0.58, 0.54);
         vec3 vermCol = mix(fairLip, deepLip, smoothstep(0.04, 0.32, mel));
+        // Inner wet stomion mucosa has slightly higher subepithelial capillary chroma & translucent depth
+        vermCol = mix(vermCol, vermCol * vec3(0.97, 0.82, 0.84), lipWet * 0.58);
         vermCol = mix(vermCol, vermCol * vec3(0.60, 0.66, 1.14), cyano * 0.70);
         skinCol = mix(skinCol, vermCol, lipMask * (0.78 - 0.14 * isMaleS));
       }
@@ -1745,15 +1750,15 @@ void main() {
       float earThinUv = smoothstep(0.21, 0.25, aduF) * smoothstep(0.40, 0.46, vUv.y) * (1.0 - smoothstep(0.58, 0.64, vUv.y));
       float noseAlaUv = exp(-pow(aduF / 0.038, 2.0)) * exp(-pow((vUv.y - 0.470) / 0.035, 2.0));
 
-      // Jimenez (2015) Dual-Lobe Skin Specular + Micro-Cavity Specular Occlusion + Vellus Peach-Fuzz!
+      // Jimenez (2015) Dual-Lobe Skin Specular + Micro-Cavity Specular Occlusion + Klein's Line Wet-Dry Lip Clearcoat!
       skinSpecOcc    = cavOcc;
       skinDualMix    = 0.68;
-      rough          = clamp(mix(0.38, 0.21, mapSeb) - 0.09 * sweatS - 0.07 * lipMask, 0.12, 0.44);
-      skinDualRough2 = clamp(mix(0.68, 0.50, mapSeb) + 0.06 * ageEl - 0.10 * lipMask, 0.36, 0.78);
+      rough          = clamp(mix(0.38, 0.21, mapSeb) - 0.09 * sweatS + 0.04 * lipDry - 0.15 * lipWet, 0.075, 0.46);
+      skinDualRough2 = clamp(mix(0.68, 0.50, mapSeb) + 0.06 * ageEl - 0.06 * lipDry - 0.24 * lipWet, 0.22, 0.78);
       sss            = clamp(mix(0.90, 0.48, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.16 * ageEl) +
-                             0.16 * earThinUv + 0.10 * noseAlaUv + 0.08 * lipMask, 0.34, 0.98);
-      coat           = clamp(0.03 + 0.14 * mapSeb + 0.32 * lipMask + 0.34 * sweatS, 0.02, 0.66) * cavOcc;
-      coatRough      = clamp(mix(0.32, 0.15, mapSeb) - 0.07 * lipMask - 0.08 * sweatS, 0.07, 0.38);
+                             0.16 * earThinUv + 0.10 * noseAlaUv + 0.09 * lipMask, 0.34, 0.98);
+      coat           = clamp(0.03 + 0.14 * mapSeb + 0.20 * lipDry + 0.84 * lipWet + 0.34 * sweatS, 0.02, 0.92) * cavOcc;
+      coatRough      = clamp(mix(0.32, 0.15, mapSeb) - 0.05 * lipDry - 0.16 * lipWet - 0.08 * sweatS, 0.038, 0.38);
       f0Scalar       = 0.028;
       skinPeachFuzz  = mix(0.24, 0.11, isMaleS * 0.42 + sweatS * 0.58) * (1.0 - lipMask * 0.92);
       skinPeachCol   = mix(vec3(1.00, 0.91, 0.85), vec3(0.76, 0.58, 0.48), clamp(mel * 2.1, 0.0, 1.0));
@@ -2200,26 +2205,35 @@ void main() {
     rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask);
     coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
   } else if (vMat > 2.5 && vMat < 3.5) {
-    // Vita Classical Adult Dental Enamel (Hydroxyapatite IOR 1.62):
-    // 3-zone optical gradient (warm cervical dentin -> clean ivory body -> translucent opalescent incisal halo),
-    // horizontal perikymata micro-relief, and physiological age-coupled dentin sclerosis (A1 -> A3.5)!
+    // Stage 4.19 Vita Classical Adult Dental Enamel 2.0 (Hydroxyapatite IOR 1.62 + Saliva Pellicle):
+    // 3-zone optical gradient (warm cervical dentin -> natural arch shade [incisor A1 -> canine A3] ->
+    // translucent opalescent blue-amber incisal halo), horizontal perikymata & hydrated saliva clearcoat!
     float pkAmp = mix(1.0, 0.25, ageOss);
     float perikymata = sin(vRestPos.y * 1850.0 + noise3(vRestPos * 280.0) * 2.6) * 0.5 + 0.5;
     float microEn = fbm3(vRestPos * 340.0);
     float cervicalWarmth = smoothstep(0.86, 0.34, bakedAo);
-    float incisalZone = smoothstep(0.84, 0.98, bakedAo) * (1.0 - 0.55 * ageOss);
+    float incisalZone = smoothstep(0.82, 0.98, bakedAo) * (1.0 - 0.50 * ageOss);
+    // Prosthodontic arch shade progression: canines (`|x| ~ 18-26 mm`) carry slightly higher dentin chroma than central incisors!
+    float toothAx = abs(vRestPos.x);
+    float canineChroma = exp(-pow((toothAx - 0.021) / 0.0075, 2.0));
+    float latIncSoft = exp(-pow((toothAx - 0.012) / 0.0045, 2.0));
     vec3 enamelBody = mix(vec3(0.96, 0.935, 0.875), vec3(0.87, 0.79, 0.63), smoothstep(0.10, 1.0, ageOss) * 0.78);
+    enamelBody *= mix(vec3(1.0), vec3(0.98, 0.955, 0.91), latIncSoft * 0.35);
+    enamelBody = mix(enamelBody, enamelBody * vec3(0.97, 0.91, 0.79), canineChroma * 0.42);
     vec3 enamelCerv = mix(vec3(0.81, 0.70, 0.50), vec3(0.68, 0.54, 0.34), ageOss);
-    baseCol = mix(enamelBody, enamelCerv, cervicalWarmth * (0.46 + 0.16 * ageOss)) * (0.97 + 0.03 * microEn);
-    float fresOp = pow(1.0 - max(0.0, dot(n, v)), 2.8);
-    baseCol = mix(baseCol, vec3(0.86, 0.91, 0.97), clamp(incisalZone * 0.12 + fresOp * 0.08 * (1.0 - 0.5 * ageOss), 0.0, 0.18));
+    baseCol = mix(enamelBody, enamelCerv, cervicalWarmth * (0.48 + 0.16 * ageOss)) * (0.97 + 0.03 * microEn);
+    // Opalescent incisal halo: cool blue backscatter at grazing angles + subtle warm amber dentin mamelon scatter!
+    float ndvT = max(0.0, dot(n, v));
+    float fresOp = pow(1.0 - ndvT, 2.6);
+    vec3 opHalo = mix(vec3(0.80, 0.89, 0.98), vec3(0.98, 0.88, 0.72), smoothstep(0.35, 0.85, ndvT) * 0.45);
+    baseCol = mix(baseCol, opHalo, clamp(incisalZone * 0.18 + fresOp * 0.10 * (1.0 - 0.45 * ageOss), 0.0, 0.26));
     float pkSlope = cos(vRestPos.y * 1850.0 + noise3(vRestPos * 280.0) * 2.6) * (0.0055 * pkAmp * uRelief);
     n = normalize(n + vec3(0.0, pkSlope, 0.0));
     f0Scalar = 0.056;
-    rough = mix(0.12, 0.09, ageOss) + 0.035 * perikymata * pkAmp + cervicalWarmth * 0.05;
-    coat = mix(0.66, 0.54, ageOss);
-    coatRough = mix(0.055, 0.085, ageOss);
-    sss = mix(0.68, 0.52, ageOss);
+    rough = mix(0.10, 0.08, ageOss) + 0.032 * perikymata * pkAmp + cervicalWarmth * 0.045;
+    coat = mix(0.82, 0.68, ageOss);
+    coatRough = mix(0.040, 0.068, ageOss);
+    sss = mix(0.72, 0.54, ageOss);
     sssTint = mix(vec3(1.00, 0.87, 0.64), vec3(0.95, 0.76, 0.44), ageOss);
   } else if (vMat > 1.5 && vMat < 2.5) {
     // Realistic fibrous satin opalescent hyaline Costal Cartilage + organic CCJ periosteal collar blend
@@ -2519,13 +2533,13 @@ void main() {
       // Beer-Lambert cortex transmission
       vec3 attTT  = pow(hairAlb, vec3(0.78 / cosThD));
       vec3 attTRT = attTT * attTT;
-      // Single-scattering fiber lobes (R cool specular + TT warm backlit halo + TRT rich tinted secondary glint)
-      vec3 fSingle = vec3(0.95, 0.97, 1.00) * (fR * mR * nR * 0.28)
-                   + attTT  * ((1.0 - fR) * (1.0 - fR) * mTT * nTT * 0.42)
-                   + attTRT * ((1.0 - fR) * (1.0 - fR) * fR * mTRT * nTRT * 2.40);
+      // Single-scattering fiber lobes (R crisp cuticle specular + TT warm backlit translucent halo + TRT tinted caustic)
+      vec3 fSingle = vec3(0.95, 0.97, 1.00) * (fR * mR * nR * 0.34)
+                   + attTT  * ((1.0 - fR) * (1.0 - fR) * mTT * nTT * 0.56)
+                   + attTRT * ((1.0 - fR) * (1.0 - fR) * fR * mTRT * nTRT * 2.55);
       // Zinke (2008) Dual Scattering multi-bounce local scatter (keeps blonde/auburn/silver luminous & rich!)
       float wrapL = clamp(dot(n, lD) * 0.55 + 0.45, 0.08, 1.0);
-      vec3 fDual  = (hairAlb * tGlobal * wrapL * 0.42) / PI;
+      vec3 fDual  = (hairAlb * tGlobal * wrapL * 0.46) / PI;
       hairSpecExtra += (fSingle * (0.36 + 0.64 * bakedAo) + fDual * (0.45 + 0.55 * bakedAo)) * lIrrs[li];
     }
   }
@@ -2684,6 +2698,7 @@ uniform mat4 uInvProj;
 uniform float uRadiusMicro;
 uniform float uRadiusMacro;
 uniform float uStrength;
+uniform vec3 uKeyDirView;
 out vec4 fragColor;
 float ign(vec2 xy) { return fract(52.9829189 * fract(dot(xy, vec2(0.06711056, 0.00583715)))); }
 vec3 viewPosFromDepth(vec2 uv, float d) {
@@ -2699,7 +2714,8 @@ void main() {
   vec3 n0 = normalize(nData.xyz * 2.0 - 1.0);
   vec3 up = abs(n0.z) < 0.92 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
   vec3 t1 = normalize(cross(up, n0)), t2 = cross(n0, t1);
-  float rotA = ign(gl_FragCoord.xy) * 6.2831853, occ = 0.0;
+  float jitter = ign(gl_FragCoord.xy);
+  float rotA = jitter * 6.2831853, occ = 0.0;
   for (int i = 0; i < 16; ++i) {
     float fi = float(i);
     bool isMacro = (i >= 8);
@@ -2723,7 +2739,44 @@ void main() {
   }
   float grazeFade = smoothstep(0.12, 0.34, clamp(n0.z, 0.0, 1.0));
   float linDepth = clamp(-p0.z * 0.125, 0.0, 1.0);
-  fragColor = vec4(clamp(1.0 - (occ / 16.0) * 1.90 * uStrength * nData.a * grazeFade, 0.16, 1.0), linDepth, 0.0, 1.0);
+
+  // Stage 4.20 (v125) Screen-Space Directional Contact Shadows (2..36 mm micro-raymarch along key light):
+  // Casts crisp photographic contact shadows under eyelashes, hair bangs, eyeglass rims, collars, lapels & nose wings!
+  float contactVis = 1.0;
+  float kLen2 = dot(uKeyDirView, uKeyDirView);
+  if (kLen2 > 0.25) {
+    vec3 kDir = uKeyDirView * inversesqrt(kLen2);
+    float ndl = dot(n0, kDir);
+    if (ndl > 0.02) {
+      float rayScale = clamp(-p0.z * 0.28, 0.38, 1.35);
+      float maxLen = 0.036 * rayScale;
+      float csOcc = 0.0;
+      vec3 rOrig = p0 + n0 * (0.0014 * rayScale);
+      for (int s = 0; s < 10; ++s) {
+        float frac = (float(s) + 0.35 + 0.60 * jitter) / 10.0;
+        float tLen = maxLen * (frac * frac * 0.55 + frac * 0.45);
+        vec3 rp = rOrig + kDir * tLen;
+        vec4 rc = uProj * vec4(rp, 1.0);
+        vec2 ruv = (rc.xy / rc.w) * 0.5 + 0.5;
+        if (ruv.x <= 0.003 || ruv.x >= 0.997 || ruv.y <= 0.003 || ruv.y >= 0.997) break;
+        float sd = texture(uDepthTex, ruv).r;
+        if (sd >= 0.99992) continue;
+        vec3 sp = viewPosFromDepth(ruv, sd);
+        // Right-handed OpenGL view space (-Z forward): closer occluder has larger sp.z -> dz > 0!
+        float dz = sp.z - rp.z;
+        float tMin = max(0.0011 * rayScale, tLen * 0.075);
+        float tMax = max(0.015 * rayScale, tLen * 0.62);
+        if (dz > tMin && dz < tMax) {
+          float depthFade = 1.0 - smoothstep(tMax * 0.52, tMax, dz);
+          float distFade  = 1.0 - smoothstep(0.62, 1.0, frac);
+          csOcc = max(csOcc, depthFade * distFade);
+        }
+      }
+      contactVis = clamp(1.0 - csOcc * 0.56 * smoothstep(0.02, 0.18, ndl) * nData.a * grazeFade, 0.38, 1.0);
+    }
+  }
+
+  fragColor = vec4(clamp(1.0 - (occ / 16.0) * 1.90 * uStrength * nData.a * grazeFade, 0.16, 1.0), linDepth, contactVis, 1.0);
 }
 )GLSL";
 
@@ -2735,17 +2788,24 @@ uniform sampler2D uAoTex;
 uniform vec2 uDir;
 out vec4 fragColor;
 void main() {
-  vec2 c = texture(uAoTex, vUv).rg;
+  vec3 c = texture(uAoTex, vUv).rgb;
   float sum = c.r * 0.227027, wSum = 0.227027;
+  float sumC = c.b * 0.42, wSumC = 0.42;
   const float W[4] = float[4](0.1945946, 0.1216216, 0.054054, 0.016216);
+  const float WC[2] = float[2](0.21, 0.08);
   for (int i = 1; i <= 4; ++i) {
     vec2 off = uDir * float(i);
-    vec2 s1 = texture(uAoTex, vUv + off).rg, s2 = texture(uAoTex, vUv - off).rg;
+    vec3 s1 = texture(uAoTex, vUv + off).rgb, s2 = texture(uAoTex, vUv - off).rgb;
     float e1 = exp(-abs(s1.g - c.g) * 140.0) * W[i - 1];
     float e2 = exp(-abs(s2.g - c.g) * 140.0) * W[i - 1];
     sum += s1.r * e1 + s2.r * e2; wSum += e1 + e2;
+    if (i <= 2) {
+      float ec1 = exp(-abs(s1.g - c.g) * 260.0) * WC[i - 1];
+      float ec2 = exp(-abs(s2.g - c.g) * 260.0) * WC[i - 1];
+      sumC += s1.b * ec1 + s2.b * ec2; wSumC += ec1 + ec2;
+    }
   }
-  fragColor = vec4(sum / max(wSum, 1e-4), c.g, 0.0, 1.0);
+  fragColor = vec4(sum / max(wSum, 1e-4), c.g, sumC / max(wSumC, 1e-4), 1.0);
 }
 )GLSL";
 
@@ -2839,9 +2899,13 @@ vec3 agxToneMap(vec3 col) {
 vec3 sampleHdrLit(vec2 uv) {
   vec3 hdr = texture(uColorTex, uv).rgb * uHdrDecode;
   if (uUseSsao == 1 && texture(uDepthTex, uv).r < 0.9999) {
-    float ao = texture(uAoTex, uv).r;
+    vec3 aoData = texture(uAoTex, uv).rgb;
+    float ao = aoData.r;
+    float cs = clamp(aoData.b, 0.36, 1.0);
     vec3 approxAlb = clamp(hdr / max(0.35, max(hdr.r, max(hdr.g, hdr.b))) * 0.78, vec3(0.18), vec3(0.92));
-    hdr *= multiBounceAO(ao, approxAlb);
+    // Multi-bounce ambient occlusion + Stage 4.20 warm subsurface-tinted directional contact shadow!
+    vec3 csTint = mix(clamp(vec3(0.38, 0.24, 0.19) + approxAlb * 0.34, vec3(0.28), vec3(0.78)), vec3(1.0), cs);
+    hdr *= multiBounceAO(ao, approxAlb) * csTint;
   }
   if (uBloomStrength > 0.001) hdr += texture(uBloomTex, uv).rgb * uHdrDecode * uBloomStrength;
   return hdr;
@@ -3541,9 +3605,10 @@ void main() {
     float alpha = clamp((fres * 0.09 + clamp(hiLum * 0.26, 0.0, 0.58)) * edgeFade, 0.0, 0.62);
     fragColor = vec4(clamp(reflCol * uHdrEncode / max(alpha, 0.04), 0.0, 65000.0), alpha);
   } else if (vMat > 198.5) {
-    // 199 EyeOcclusionShell: MetaHuman soft upper-eyelid & medial/lateral canthal contact shadow over eyeball!
+    // 199 EyeOcclusionShell: MetaHuman soft upper-eyelid & medial/lateral canthal contact shadow (smooth feathered perimeter!)
     float shMask = clamp(vAo, 0.0, 1.0);
-    float alpha = clamp(shMask * 0.44, 0.0, 0.50);
+    float shSoft = smoothstep(0.18, 0.94, shMask);
+    float alpha = clamp(shSoft * shSoft * 0.34, 0.0, 0.36);
     vec3 shadowCol = vec3(0.022, 0.014, 0.012) * uExposure * uHdrEncode;
     fragColor = vec4(shadowCol, alpha);
   } else if (vMat > 197.5) {
