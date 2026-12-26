@@ -229,9 +229,9 @@ R"GLSL(void main() {
       float peb = voronoiEdge3(vRestPos * 520.0 + vec3(nCnsMac * 0.8));
       float worn = smoothstep(0.32, 0.82, nCnsMac * 0.60 + nCnsMid * 0.40);
       vec3 lDark = mix(vec3(0.032, 0.028, 0.026), vec3(0.115, 0.062, 0.030), clamp(uClothColor3.a, 0.0, 1.0));
-      baseCol = mix(lDark * 0.78, lDark * 1.48, worn * 0.65 + smoothstep(0.08, 0.38, peb) * 0.35);
-      n = normalize(n + vec3((peb - 0.35) * 0.045 * uRelief, (nCnsFin - 0.5) * 0.025 * uRelief, 0.0));
-      rough = mix(0.56, 0.34, worn); coat = 0.24; coatRough = 0.18; f0Scalar = 0.042; sss = 0.04;
+      baseCol = mix(lDark * 0.72, lDark * 1.56, worn * 0.65 + smoothstep(0.08, 0.38, peb) * 0.35);
+      n = normalize(n + vec3((peb - 0.35) * 0.082 * uRelief, (nCnsFin - 0.5) * 0.042 * uRelief, 0.0));
+      rough = mix(0.54, 0.30, worn); coat = 0.28; coatRough = 0.16; f0Scalar = 0.044; sss = 0.04;
       epimysSheen = 0.14; epimysCol = vec3(0.65, 0.58, 0.50);
     } else if (vMat > 187.5) {
       // 188..193 Stage 4.17 Physical Woven Textiles (outer knit/hoodie cotton, heavy wool/waxed/quilted, plaid flannel, rib knit, denim/cargo, accents)
@@ -267,28 +267,28 @@ R"GLSL(void main() {
         float isKnit = smoothstep(0.50, 0.62, uClothColor0.a);
         float rib = mix(0.5, 0.5 + 0.5 * cos(vRestPos.x * 680.0 + vRestPos.z * 680.0 + nCnsMac * 2.2), fRib);
         float cable = mix(0.5, 0.5 + 0.5 * sin(vRestPos.y * 1280.0 + rib * 3.14), fYarn);
-        vec3 knitCol = fabCol * (0.72 + 0.42 * rib) * (0.88 + 0.22 * cable);
-        vec3 cotCol = fabCol * (0.88 + 0.20 * weave) * (0.92 + 0.16 * nCnsMac);
+        vec3 knitCol = fabCol * (0.70 + 0.44 * rib) * (0.86 + 0.24 * cable);
+        vec3 cotCol = fabCol * (0.86 + 0.22 * weave) * (0.90 + 0.18 * nCnsMac);
         fabCol = mix(cotCol, knitCol, isKnit);
-        clothBump = mix(weave * 0.34 + cFold * 0.46, rib * 0.76 + cable * 0.24 + cFold * 0.24, isKnit);
-        clothBumpScale = mix(0.022, 0.042, isKnit);
-        rough = mix(0.84, 0.90, isKnit); epimysSheen = mix(0.42, 0.64, isKnit);
+        clothBump = mix(weave * 0.42 + cFold * 0.58, rib * 0.80 + cable * 0.28 + cFold * 0.30, isKnit);
+        clothBumpScale = mix(0.042, 0.064, isKnit);
+        rough = mix(0.84, 0.90, isKnit); epimysSheen = mix(0.46, 0.68, isKnit);
       } else if (vMat > 190.5 && vMat < 191.5) {
         // 191 ClothLayer1Knit: chunky vertical ribbed wool knit sweater/gaiter (`uClothColor1.rgb`)!
         float rib = mix(0.5, 0.5 + 0.5 * cos(vRestPos.x * 740.0 + vRestPos.z * 740.0 + nCnsMac * 2.0), fRib);
         float yarn = mix(0.5, 0.5 + 0.5 * sin(vRestPos.y * 1420.0 + rib * 3.14), fYarn);
-        fabCol *= (0.74 + 0.40 * rib) * (0.88 + 0.22 * yarn);
-        clothBump = rib * 0.74 + yarn * 0.26 + cFold * 0.22;
-        clothBumpScale = 0.040;
-        rough = 0.89; epimysSheen = 0.62;
+        fabCol *= (0.72 + 0.42 * rib) * (0.86 + 0.24 * yarn);
+        clothBump = rib * 0.78 + yarn * 0.28 + cFold * 0.28;
+        clothBumpScale = 0.060;
+        rough = 0.89; epimysSheen = 0.66;
       } else if (vMat > 191.5 && vMat < 192.5) {
         // 192 ClothLayer2Trousers: band-limited indigo denim / rugged cargo twill / thermal knit weave + outseam topstitch!
         float twill = mix(0.5, 0.5 + 0.5 * sin((vRestPos.x + vRestPos.y + vRestPos.z) * 1850.0), fTwill);
-        fabCol *= (0.86 + 0.24 * twill) * (0.91 + 0.18 * nCnsMac);
+        fabCol *= (0.84 + 0.26 * twill) * (0.89 + 0.20 * nCnsMac);
         fabCol = mix(fabCol, min(vec3(0.85), fabCol * 1.48 + vec3(0.06, 0.05, 0.03)), topstitch);
-        clothBump = twill * 0.44 + cFold * 0.42 + outseamLine * 0.18;
-        clothBumpScale = 0.022;
-        rough = 0.83; epimysSheen = 0.34;
+        clothBump = twill * 0.52 + cFold * 0.52 + outseamLine * 0.24;
+        clothBumpScale = 0.042;
+        rough = 0.83; epimysSheen = 0.36;
       } else if (vMat > 189.5 && vMat < 190.5) {
         // 190 ClothLayer1Shirt: crisp medical scrub / blouse OR multi-band workwear plaid flannel!
         if (uClothPattern.x > 0.20) {
@@ -305,10 +305,10 @@ R"GLSL(void main() {
           fabCol = mix(fabCol, rustAccent, bx * by * 0.65 * uClothPattern.x);
           fabCol = mix(fabCol, creamLine, clamp((thinX + thinY) * 0.55 * uClothPattern.x, 0.0, 0.65));
         }
-        fabCol *= (0.91 + 0.16 * weave);
-        clothBump = weave * 0.38 + cFold * 0.44;
-        clothBumpScale = 0.020;
-        rough = 0.79; epimysSheen = 0.30;
+        fabCol *= (0.89 + 0.18 * weave);
+        clothBump = weave * 0.46 + cFold * 0.54;
+        clothBumpScale = 0.038;
+        rough = 0.79; epimysSheen = 0.32;
       } else {
         // 189/193 Outer coat/jacket/vest/apron/fleece (quilted diamond pillow relief, herringbone tweed, waxed sheen!)
         float puff = 0.0;
@@ -318,21 +318,23 @@ R"GLSL(void main() {
           float qMin = min(q1, q2);
           float stitch = 1.0 - smoothstep(0.018, 0.068, qMin);
           puff = smoothstep(0.018, 0.34, qMin) * uClothPattern.y;
-          fabCol *= (1.0 - 0.42 * stitch * uClothPattern.y) * (0.92 + 0.16 * puff);
+          fabCol *= (1.0 - 0.46 * stitch * uClothPattern.y) * (0.90 + 0.18 * puff);
         }
         if (uClothPattern.w > 0.20 && uClothPattern.w < 0.84 && vMat > 192.5) {
           float hb = mix(0.5, 0.5 + 0.5 * sin((vRestPos.x * 1400.0 + abs(fract(vRestPos.y * 85.0) - 0.5) * 40.0)), fHb);
-          fabCol *= (0.78 + 0.40 * hb);
-          puff += hb * 0.38;
+          fabCol *= (0.76 + 0.42 * hb);
+          puff += hb * 0.42;
         }
-        fabCol *= (0.86 + 0.22 * weave) * (0.90 + 0.20 * nCnsMac);
-        fabCol = mix(fabCol, min(vec3(0.88), fabCol * 1.38 + vec3(0.04)), topstitch * 0.65);
-        clothBump = weave * 0.34 + cFold * 0.40 + puff * 0.72 + outseamLine * 0.16;
-        clothBumpScale = (puff > 0.05) ? 0.036 : 0.022;
+        fabCol *= (0.84 + 0.24 * weave) * (0.88 + 0.22 * nCnsMac);
+        fabCol = mix(fabCol, min(vec3(0.88), fabCol * 1.38 + vec3(0.04)), topstitch * 0.72);
+        clothBump = weave * 0.42 + cFold * 0.52 + puff * 0.80 + outseamLine * 0.22;
+        clothBumpScale = (puff > 0.05) ? 0.058 : 0.042;
         float wax = (vMat < 189.5) ? clamp(uClothColor0.a, 0.0, 1.0) : 0.25;
-        rough = mix(0.86, 0.52, wax * 0.68);
-        epimysSheen = mix(0.54, 0.26, wax);
+        rough = mix(0.86, 0.50, wax * 0.68);
+        epimysSheen = mix(0.58, 0.28, wax);
       }
+      // Subtle fold-trough ambient cavity darkening so cloth wrinkles read with photographic 3D depth!
+      fabCol *= (0.88 + 0.16 * clamp(cFold * 0.5 + 0.5, 0.0, 1.0));
       // Screen-space tangent normal perturbation for authentic woven textile thread & fold shading!
       {
         vec3 dPdxC = dFdx(vWorldPos), dPdyC = dFdy(vWorldPos);

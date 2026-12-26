@@ -155,10 +155,15 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
     vec3 vPerp   = v - tH * sinThO;
     float vPerpL = max(1e-4, length(vPerp));
     vec3 hairAlb = isGrayH ? vec3(0.68, 0.70, 0.74) : clamp(baseCol * 1.35 + vec3(0.012), vec3(0.015), vec3(0.88));
-    // Zinke (2008) Dual Scattering optical depth proxy (`nDepth` higher inside shadowed roots -> warm rich multi-bounce!)
-    float nDepth = mix(2.1, 0.15, clamp(bakedAo, 0.0, 1.0));
+    // Stage 4.35 Zinke (2008) Dual Scattering Deep Canopy Volume Optical Depth:
+    // Deep inner/nape/parting strands (low `bakedAo`) heavily attenuate direct single-scattering while preserving
+    // warm rich Beer-Lambert multi-bounce chroma inside shadow pockets instead of flat uniform wig lighting!
+    float hairVis = clamp(bakedAo, 0.0, 1.0);
+    float nDepth = mix(2.75, 0.12, hairVis);
     vec3 aF      = clamp(sqrt(hairAlb) * 0.85 + vec3(0.05), vec3(0.05), vec3(0.92));
-    vec3 tGlobal = pow(aF, vec3(nDepth * 0.62));
+    vec3 tGlobal = pow(aF, vec3(nDepth * 0.66));
+    float singleGate = smoothstep(0.08, 0.86, hairVis) * (0.16 + 0.84 * hairVis);
+    float dualGate   = 0.28 + 0.72 * hairVis;
     float vR     = max(0.012, hairBeta * hairBeta * 0.30);
     float vTT    = max(0.010, hairBeta * hairBeta * 0.20);
     float vTRT   = max(0.032, hairBeta * hairBeta * 1.25);
@@ -193,8 +198,8 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
                    + attTRT * ((1.0 - fR) * (1.0 - fR) * fR * mTRT * nTRT * 2.55);
       // Zinke (2008) Dual Scattering multi-bounce local scatter (keeps blonde/auburn/silver luminous & rich!)
       float wrapL = clamp(dot(n, lD) * 0.55 + 0.45, 0.08, 1.0);
-      vec3 fDual  = (hairAlb * tGlobal * wrapL * 0.46) / PI;
-      hairSpecExtra += (fSingle * (0.36 + 0.64 * bakedAo) + fDual * (0.45 + 0.55 * bakedAo)) * lIrrs[li];
+      vec3 fDual  = (hairAlb * tGlobal * wrapL * 0.50) / PI;
+      hairSpecExtra += (fSingle * singleGate + fDual * dualGate) * lIrrs[li];
     }
   }
 

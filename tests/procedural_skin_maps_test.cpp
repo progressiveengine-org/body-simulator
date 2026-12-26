@@ -144,8 +144,8 @@ int main() {
 
   // 12. Oral stomion shadow sits strictly INSIDE the mouth (`u=0.50, v=0.349`), NEVER leaking as a horizontal
   //     slit across the lateral cheeks outside the oral commissures (`u=0.560, v=0.352`)!
-  const double stom_in = static_cast<double>(sample_ch(hannah.face_chromo_rgba, 256, 0.500f, 0.349f, 2)) / 255.0;
-  const double stom_out = static_cast<double>(sample_ch(hannah.face_chromo_rgba, 256, 0.560f, 0.352f, 2)) / 255.0;
+  const double stom_in = static_cast<double>(sample_ch(hannah.face_chromo_rgba, 512, 0.500f, 0.349f, 2)) / 255.0;
+  const double stom_out = static_cast<double>(sample_ch(hannah.face_chromo_rgba, 512, 0.560f, 0.352f, 2)) / 255.0;
   check(stom_in > 0.30 && stom_out < 0.22,
         "Oral stomion parting crease stays inside lips with zero cheek horizontal slit bleed");
 

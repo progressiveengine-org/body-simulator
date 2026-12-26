@@ -1125,11 +1125,13 @@ void append_draped_garment(
       const float hem_w = 1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.18f, yh);
       off += (gs.waist_flare_m * waist_w + gs.hem_flare_m * hem_w) * h_scale;
     } else if (is_arm) {
-      // Tailored shoulder cap tapering smoothly into relaxed elbow/forearm sleeve ease & crisp wrist cuff!
+      // Stage 4.35 Tailored Deltoid-Seam Shoulder Cap: trims bulky upper-arm/shoulder cap inflation (-42%)
+      // while preserving natural relaxed elbow/forearm sleeve ease & crisp wrist cuff!
       const float cuff_taper = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.10f, yh);
-      const float cap_taper = 1.0f - 0.64f * smoothstep01(1.28f, 1.43f, yh);
-      off *= (1.0f - 0.30f * smoothstep01(1.28f, 1.43f, yh));
-      off += gs.sleeve_ease_m * (0.45f + 0.55f * cuff_taper) * cap_taper * h_scale;
+      const float cap_w = smoothstep01(1.24f, 1.43f, yh);
+      const float cap_taper = 1.0f - 0.72f * cap_w;
+      off *= (1.0f - 0.42f * cap_w);
+      off += gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale;
     } else if (gs.is_lower_garment) {
       const float leg_w = 1.0f - smoothstep01(0.18f, 0.78f, yh);
       // Generous knee/shin + medial inner-thigh ease prevents skin poke-through during contrapposto hip adduction!
@@ -1169,42 +1171,8 @@ void append_draped_garment(
       q.z += (zh >= 0.0f ? 0.015f : -0.015f) * g_w * h_scale;
     }
 
-    // Stage 4.17 Physically Motivated 3D Geometric Folds (elbow accordion, axilla rays, waist flutes, knee creases!)
-    float fold_disp = 0.0f;
-    if (gs.fold_amp_m > 1e-5f) {
-      const float ang = std::atan2(p0.x, p0.z + 0.001f);
-      // Soft gravitational vertical drapery flutes around lower torso & coat skirts
-      const float lower_w = (!is_arm && !gs.is_lower_garment)
-                                ? (1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.30f, yh))
-                                : 0.35f;
-      const float drape = (0.58f * std::sin(ang * 7.0f + yh * 8.0f) + 0.42f * std::cos(ang * 13.0f - yh * 13.0f)) *
-                          gs.fold_amp_m * (0.55f + 0.85f * lower_w);
-      fold_disp += std::max(0.0f, drape);
-
-      // Horizontal inner-elbow gather creases on long/rolled sleeves!
-      if (is_arm && yh > 1.03f && yh < 1.22f) {
-        const float elb_w = std::exp(-std::pow((yh - 1.12f) / 0.055f, 2.0f));
-        const float rip = 0.5f + 0.5f * std::sin(yh * 165.0f + axh * 22.0f);
-        fold_disp += rip * 0.0034f * elb_w;
-        crease_ao[li] += (1.0f - rip) * 0.14f * elb_w;
-      }
-      // Radiating shoulder/axilla tension folds
-      if (!is_arm && !gs.is_lower_garment && yh > 1.24f && yh < 1.40f && axh > 0.10f && axh < 0.21f) {
-        const float ax_w = std::exp(-std::pow((yh - 1.32f) / 0.055f, 2.0f)) * smoothstep01(0.10f, 0.16f, axh);
-        const float ray = 0.5f + 0.5f * std::sin((yh * 95.0f - axh * 110.0f) * 1.1f);
-        fold_disp += ray * 0.0024f * ax_w;
-        crease_ao[li] += (1.0f - ray) * 0.12f * ax_w;
-      }
-      // Horizontal knee & ankle stacking creases on trousers/jeans
-      if (gs.is_lower_garment) {
-        const float knee_w = std::exp(-std::pow((yh - 0.50f) / 0.055f, 2.0f));
-        const float ank_w = std::exp(-std::pow((yh - 0.19f) / 0.050f, 2.0f));
-        const float krip = 0.5f + 0.5f * std::sin(yh * 155.0f + ang * 2.0f);
-        fold_disp += krip * (0.0032f * knee_w + 0.0040f * ank_w);
-        crease_ao[li] += (1.0f - krip) * 0.14f * (knee_w + ank_w);
-      }
-    }
-    q = q + push_n * (fold_disp * h_scale);
+    // Base draped shell stored before Taubin relaxation; Stage 4.35 crisp tension folds are sculpted AFTER
+    // Taubin smoothing so elbow, axilla, waist-cinch & knee creases stay razor-sharp instead of smoothed flat!
     cur_p[li] = q;
   }
 
@@ -1295,6 +1263,7 @@ void append_draped_garment(
     cur_p.swap(nxt);
   }
 
+
   // Volume-preserving Taubin cloth relaxation (preserving 2D gravity curtain + fold geometry!)
   const int eff_iters = std::max(14, gs.smooth_iters * 2);
   for (int it = 0; it < eff_iters; ++it) {
@@ -1315,6 +1284,78 @@ void append_draped_garment(
       nxt[li] = p;
     }
     cur_p.swap(nxt);
+  }
+
+  // Stage 4.35 Post-Taubin Tailored Tension Folds & Gravity Drapery (preserves crisp Marvelous-style folds
+  // instead of blurring them away during Taubin relaxation!):
+  //   - Gravitational lower-torso vertical drapery flutes + waist/belt cinch radial pleats
+  //   - Deep inner-elbow accordion creases + axillary tension rays + knee/ankle trouser stacking
+  //   - Gentle 2-pass normal smoothing with strict skin clearance guard!
+  if (gs.fold_amp_m > 1e-5f) {
+    for (size_t li = 0; li < lnv; ++li) {
+      if (is_open_edge[li]) continue;
+      const uint32_t si = src_ids[li];
+      const V3& p0 = base_p[li];
+      const V3& n0 = base_n[li];
+      const float yh = p0.y / h_scale;
+      const float axh = std::fabs(p0.x) / h_scale;
+      const bool is_arm = is_arm_vert(si);
+      const float ang = std::atan2(p0.x, p0.z + 0.001f);
+
+      float fold_disp = 0.0f;
+      const float lower_w = (!is_arm && !gs.is_lower_garment)
+                                ? (1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.32f, yh))
+                                : 0.32f;
+      const float drape_s = 0.58f * std::sin(ang * 7.0f + yh * 8.5f) + 0.42f * std::cos(ang * 13.0f - yh * 13.5f);
+      fold_disp += std::max(0.0f, drape_s) * gs.fold_amp_m * (0.60f + 0.95f * lower_w);
+      crease_ao[li] += clamp01(-drape_s) * (0.14f + 0.12f * lower_w);
+
+      // Waist/belt cinch vertical tension pleats radiating above & below the belt line (`yh ~ 0.96..1.14`)
+      if (!is_arm && !gs.is_lower_garment && yh > 0.94f && yh < 1.18f) {
+        const float belt_w = std::exp(-std::pow((yh - 1.03f) / 0.068f, 2.0f));
+        const float pleat = 0.5f + 0.5f * std::sin(ang * 19.0f + std::sin(yh * 28.0f) * 0.8f);
+        fold_disp += pleat * 0.0032f * belt_w;
+        crease_ao[li] += (1.0f - pleat) * 0.22f * belt_w;
+      }
+      // Sharp inner-elbow gather creases on long/rolled sleeves
+      if (is_arm && yh > 1.02f && yh < 1.23f) {
+        const float elb_w = std::exp(-std::pow((yh - 1.12f) / 0.058f, 2.0f));
+        const float rip = 0.5f + 0.5f * std::sin(yh * 165.0f + axh * 24.0f);
+        fold_disp += rip * 0.0046f * elb_w;
+        crease_ao[li] += (1.0f - rip) * 0.24f * elb_w;
+      }
+      // Radiating shoulder/axillary tension folds
+      if (!is_arm && !gs.is_lower_garment && yh > 1.22f && yh < 1.41f && axh > 0.095f && axh < 0.215f) {
+        const float ax_w = std::exp(-std::pow((yh - 1.32f) / 0.058f, 2.0f)) * smoothstep01(0.095f, 0.155f, axh);
+        const float ray = 0.5f + 0.5f * std::sin((yh * 98.0f - axh * 115.0f) * 1.12f);
+        fold_disp += ray * 0.0036f * ax_w;
+        crease_ao[li] += (1.0f - ray) * 0.22f * ax_w;
+      }
+      // Horizontal knee & ankle stacking creases on trousers/jeans
+      if (gs.is_lower_garment) {
+        const float knee_w = std::exp(-std::pow((yh - 0.50f) / 0.058f, 2.0f));
+        const float ank_w = std::exp(-std::pow((yh - 0.19f) / 0.054f, 2.0f));
+        const float krip = 0.5f + 0.5f * std::sin(yh * 155.0f + ang * 2.2f);
+        fold_disp += krip * (0.0042f * knee_w + 0.0048f * ank_w);
+        crease_ao[li] += (1.0f - krip) * 0.22f * (knee_w + ank_w);
+      }
+      cur_p[li] = cur_p[li] + n0 * (fold_disp * h_scale);
+    }
+    // 2 light passes smooth fold micro-jaggies while retaining crisp macro fold valleys!
+    for (int fit = 0; fit < 2; ++fit) {
+      auto nxt = cur_p;
+      for (size_t li = 0; li < lnv; ++li) {
+        if (adj[li].empty() || is_open_edge[li]) continue;
+        V3 avg{};
+        for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
+        avg = avg * (1.0f / static_cast<float>(adj[li].size()));
+        V3 p = cur_p[li] * 0.72f + avg * 0.28f;
+        const float proj = dot3(p - base_p[li], base_n[li]);
+        if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
+        nxt[li] = p;
+      }
+      cur_p.swap(nxt);
+    }
   }
 
   // Compute outward cloth normals
@@ -1347,9 +1388,10 @@ void append_draped_garment(
     dst.normals.push_back(nn.y);
     dst.normals.push_back(nn.z);
     dst.vertex_material.push_back(vmat);
-    const float under_arm = (yh > 1.18f && yh < 1.34f && axh > 0.12f && axh < 0.21f) ? 0.14f : 0.0f;
-    const float ao = clampf(0.92f - under_arm - crease_ao[li], 0.64f, 0.96f);
-    dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 110L, 250L)));
+    const float under_arm = (yh > 1.18f && yh < 1.35f && axh > 0.115f && axh < 0.215f) ? 0.22f : 0.0f;
+    const float collar_ao = (!gs.is_lower_garment && !is_arm && yh > 1.36f && axh < 0.12f) ? 0.12f : 0.0f;
+    const float ao = clampf(0.94f - under_arm - collar_ao - crease_ao[li], 0.42f, 0.97f);
+    dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 96L, 250L)));
     dst.vertex_joint_id.push_back(sub.jid_a[si]);
     dst.vertex_joint_id_b.push_back(sub.jid_b[si]);
     dst.vertex_joint_w_a.push_back(sub.jw_a[si]);

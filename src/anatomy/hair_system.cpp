@@ -512,6 +512,7 @@ HairBuildResult attach_hair_to_skeleton(
       face = &p;
       break;
     }
+
   }
   const FaceAtlas* atlas = FaceAtlas::global();
   if (!face || !atlas || !atlas->is_loaded()) return res;
@@ -1215,6 +1216,59 @@ HairBuildResult attach_hair_to_skeleton(
             ++res.scalp_strands;
           }
         }
+
+        // Layer C2 (Stage 4.35 Pre-Auricular Sideburn & Temple Taper Wisps):
+        // 180 fine downward-sweeping pre-auricular strands dissolve the vertical temple-to-ear gap on pulled-back
+        // ponytails, buns & short cuts while staying strictly clear of the pinna/tragus!
+        {
+          std::vector<uint32_t> temp_verts;
+          temp_verts.reserve(256u);
+          for (size_t i = 0; i < nv; ++i) {
+            if (is_in_auricle_exclusion(static_cast<uint32_t>(i))) continue;
+            const V3& p = f_pos[i];
+            if (std::fabs(p.x) > 0.054f * h_scale &&
+                p.y >= ear_min_y + 0.014f * h_scale && p.y <= ear_max_y + 0.026f * h_scale &&
+                p.z >= ear_z_ant + 0.004f * h_scale && p.z <= ear_z_ant + 0.030f * h_scale &&
+                atlas->follicles[i * 4u] >= 48u) {
+              temp_verts.push_back(static_cast<uint32_t>(i));
+            }
+          }
+          if (!temp_verts.empty()) {
+            const size_t n_temp = static_cast<size_t>(std::max(60.0f, 180.0f * dens_sc));
+            for (size_t ti = 0; ti < n_temp; ++ti) {
+              const uint32_t tseed = 0x51DEu + static_cast<uint32_t>(ti * 2654435761u);
+              const uint32_t vi = temp_verts[(ti * 374761393u) % temp_verts.size()];
+              const V3 rn = f_nrm[vi];
+              const V3 ju = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
+              const V3 jv = norm3(cross3(rn, ju));
+              const V3 r0 = f_pos[vi] + ju * (rand_signed(tseed + 1u) * 0.0022f * h_scale) +
+                            jv * (rand_signed(tseed + 2u) * 0.0026f * h_scale) - rn * (0.00020f * h_scale);
+              const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
+              const V3 raw_dir = (cfg.gather != GatherKind::None)
+                                     ? norm3(V3{sx * 0.06f, -0.58f, -0.80f})
+                                     : norm3(V3{sx * 0.04f, -0.88f, -0.46f});
+              const V3 tang = norm3(raw_dir - rn * dot3(raw_dir, rn));
+              const V3 lat = norm3(cross3(tang, rn));
+              const float tlen = (0.012f + 0.018f * rand01(tseed + 3u)) * h_scale;
+              const float sway = rand_signed(tseed + 4u) * 0.0018f * h_scale;
+              spine.clear();
+              for (int k = 0; k <= 4; ++k) {
+                const float u = static_cast<float>(k) / 4.0f;
+                V3 q = r0 + tang * (tlen * u) + lat * (sway * std::sin(u * kPi)) +
+                       rn * (0.00055f * std::sin(u * kPi) * h_scale);
+                q = collider.push_outside(q, 0.00032f * h_scale);
+                q = clear_ear_shell(q);
+                spine.push_back(q);
+              }
+              const uint8_t t_mat = pick_strand_mat(tseed, r0, false);
+              const float t_rad = (0.000090f + 0.000048f * rand01(tseed + 5u)) * shaft_scale * h_scale;
+              emit_tapered_strand_tube(
+                  scalp_mesh, spine, t_rad, 1.15f, t_mat, 4u, 4u, 1.0f,
+                  0.20f, 0.64f, rand_signed(tseed + 6u) * 0.08f);
+              ++res.scalp_strands;
+            }
+          }
+        }
       }
     }
 
@@ -1452,6 +1506,51 @@ HairBuildResult attach_hair_to_skeleton(
         }
       }
       break;
+    }
+
+    // Stage 4.35 Physical 3D Hair Canopy Volume Self-Shadowing Pass (O(N), 100% topology-invariant):
+    // Measures outermost canopy shell radius per spherical solid-angle bin around `collider.center` so deep inner
+    // locks, skull-hugging roots, parting seams & posterior nape crevices carry rich deep optical-depth occlusion
+    // while sunlit outer canopy crowns remain bright and luminous!
+    {
+      constexpr int kCPhi = HeadSurfaceCollider::kPhi;
+      constexpr int kCTh = HeadSurfaceCollider::kTheta;
+      std::array<float, kCPhi * kCTh> r_canopy{};
+      r_canopy.fill(0.0f);
+      const size_t snv = scalp_mesh.positions.size() / 3u;
+      for (size_t i = 0; i < snv; ++i) {
+        const V3 p{scalp_mesh.positions[i * 3u], scalp_mesh.positions[i * 3u + 1u], scalp_mesh.positions[i * 3u + 2u]};
+        const V3 d = p - collider.center;
+        const float r = len3(d);
+        if (r < 1e-4f) continue;
+        const float ph = std::atan2(d.x, d.z);
+        const float th = std::acos(clampf(d.y / r, -1.0f, 1.0f));
+        const int ip = std::clamp(static_cast<int>((ph + kPi) / (2.0f * kPi) * static_cast<float>(kCPhi)), 0, kCPhi - 1);
+        const int it = std::clamp(static_cast<int>(th / kPi * static_cast<float>(kCTh)), 0, kCTh - 1);
+        float& cell = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
+        if (r > cell) cell = r;
+      }
+      for (size_t i = 0; i < snv && i < scalp_mesh.vertex_ao.size(); ++i) {
+        const V3 p{scalp_mesh.positions[i * 3u], scalp_mesh.positions[i * 3u + 1u], scalp_mesh.positions[i * 3u + 2u]};
+        const V3 d = p - collider.center;
+        const float r = len3(d);
+        if (r < 1e-4f) continue;
+        const V3 dir = d * (1.0f / r);
+        const float ph = std::atan2(dir.x, dir.z);
+        const float th = std::acos(clampf(dir.y, -1.0f, 1.0f));
+        const int ip = std::clamp(static_cast<int>((ph + kPi) / (2.0f * kPi) * static_cast<float>(kCPhi)), 0, kCPhi - 1);
+        const int it = std::clamp(static_cast<int>(th / kPi * static_cast<float>(kCTh)), 0, kCTh - 1);
+        const float r_out = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
+        const float r_surf = collider.query_radius(dir);
+        const float depth_in = std::max(0.0f, r_out - r);
+        const float h_skull = std::max(0.0f, r - r_surf);
+        const float canopy_vis = std::exp(-depth_in / std::max(0.004f, 0.0115f * h_scale));
+        const float skull_vis = 0.60f + 0.40f * smoothstep01(0.0005f * h_scale, 0.0085f * h_scale, h_skull);
+        const float nape_vis = 1.0f - 0.30f * smoothstep01(0.15f, -0.58f, dir.y);
+        const float ao_old = static_cast<float>(scalp_mesh.vertex_ao[i]) / 255.0f;
+        const float ao_new = clampf(ao_old * (0.36f + 0.64f * canopy_vis) * skull_vis * nape_vis, 0.14f, 0.98f);
+        scalp_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_new * 255.0f), 36L, 250L));
+      }
     }
 
     res.total_vertices_added += scalp_mesh.positions.size() / 3u;
@@ -1843,6 +1942,7 @@ HairBuildResult attach_hair_to_skeleton(
       has_skull_core = true;
       break;
     }
+
 
     std::vector<uint32_t> vellus_verts;
     vellus_verts.reserve(3200u);
