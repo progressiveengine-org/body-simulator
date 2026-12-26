@@ -315,6 +315,8 @@ ProceduralSkinMapParams build_procedural_skin_map_params(
   p.epicanthus_01 = (gp.hair_curl == HairCurlClass::Type1A) ? 0.72f : 0.0f;
   p.smile_01 = clamp01(face_res.shader.face_marks[3]);
   p.frown_01 = clamp01(face_res.shader.face_marks[2] - p.elastosis_01);
+  p.franks_sign_01 = clamp01(face_res.resolved_auricle.franks_sign_crease_01);
+  p.cerumen_wet_01 = clamp01(face_res.resolved_auricle.cerumen_wet_01);
   p.iris_melanin_01 = clamp01(face_res.shader.iris_color[3]);
   p.iris_rgb[0] = face_res.shader.iris_color[0];
   p.iris_rgb[1] = face_res.shader.iris_color[1];
@@ -608,6 +610,24 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float tear_tr = std::exp(-std::pow((adu - 0.054f) / 0.026f, 2.0f)) *
                             std::exp(-std::pow((v - 0.534f) / 0.015f, 2.0f));
       foll_ao[idx] += tear_tr * (0.14f + 0.18f * age_01) * (0.45f + 0.55f * mel_shield);
+
+      // Stage 4.13 External Ear UV Micro-Anatomy (`adu in [0.224..0.250], v in [0.408..0.674]`):
+      // Dark recessed external auditory meatus shadow, ABCC11 cerumen tint & Frank's sign diagonal earlobe crease!
+      if (ear_m > 0.04f) {
+        const float meatus_uv = std::exp(-std::pow((adu - 0.231f) / 0.0045f, 2.0f)) *
+                                std::exp(-std::pow((v - 0.512f) / 0.022f, 2.0f));
+        foll_ao[idx] += meatus_uv * 0.48f;
+        sebum_m[idx] += meatus_uv * (0.12f + 0.36f * p.cerumen_wet_01);
+        if (p.franks_sign_01 > 0.04f) {
+          const float ev_t = clamp01((adu - 0.228f) / 0.016f);
+          const float line_v = 0.470f - 0.042f * ev_t;
+          const float fk_w = std::exp(-std::pow((v - line_v) / 0.0055f, 2.0f)) *
+                             smoothstep01(0.226f, 0.230f, adu) * (1.0f - smoothstep01(0.242f, 0.248f, adu));
+          h -= fk_w * 0.65f * p.franks_sign_01;
+          occ *= (1.0f - fk_w * 0.45f * p.franks_sign_01);
+          foll_ao[idx] += fk_w * 0.28f * p.franks_sign_01;
+        }
+      }
 
       // --- 9. Male Subdermal 5-O'Clock Beard Follicle Shadow + Feathered Brow Bed + Baby-Hair Hairline ---
       if (p.beard_shadow_01 > 0.02f) {

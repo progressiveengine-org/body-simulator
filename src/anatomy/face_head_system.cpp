@@ -1324,10 +1324,28 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 105L, 252L));
     }
 
+    // Stage 4.13 SOTA External Ear (Auricle / Pinna) 16-Axis Genetic & Clinical Biodiversity Sculpt (morph=1, rig=1!)
+    res.resolved_auricle = opt.auricle.override_params
+                               ? opt.auricle.params_override
+                               : evaluate_auricle_biodiversity(genome, genotype, opt.auricle.preset, opt.auricle.disease_stack);
+    res.auricle_report = sculpt_auricle_biodiversity_on_face(head_mesh, *atlas, genome, res.resolved_auricle);
+
     res.total_vertices_added += nv;
     res.total_triangles_added += head_mesh.indices.size() / 3u;
     ++res.layers_built;
     skel.parts.push_back(std::move(head_mesh));
+
+    // Attach optional Stage 4.13 `Auricle_ElasticCartilage` & senior/androgenic `Auricle_TragiAndCanal`!
+    const auto ear_det = attach_auricle_details_to_skeleton(skel, genome, genotype, res.resolved_auricle, opt.auricle);
+    res.auricle_report.tragi_strands_emitted = ear_det.tragi_strands_emitted;
+    res.auricle_report.cartilage_triangles_added = ear_det.cartilage_triangles_added;
+    res.auricle_report.has_cartilage_layer = ear_det.has_cartilage_layer;
+    res.auricle_report.has_tragi_or_meatus = ear_det.has_tragi_or_meatus;
+  } else if (opt.auricle.include_elastic_cartilage) {
+    res.resolved_auricle = opt.auricle.override_params
+                               ? opt.auricle.params_override
+                               : evaluate_auricle_biodiversity(genome, genotype, opt.auricle.preset, opt.auricle.disease_stack);
+    res.auricle_report = attach_auricle_details_to_skeleton(skel, genome, genotype, res.resolved_auricle, opt.auricle);
   }
 
   // Build bilateral clean-room Gullstrand physical eyeballs + caruncles + wet tear menisci + Pass 2T cornea/occlusion

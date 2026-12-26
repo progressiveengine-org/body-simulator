@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v120"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v121"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -159,6 +159,24 @@ def main() -> int:
                      "--dof", "0.18", "--grain", "0.003", "--yaw", "52", "--pitch", "0", "--cam-y", "0.676",
                      "--cam-z", "0.04", "--dist", "0.36", "--fov", "17", "--width", "1024", "--height", "1024",
                      "--out", f"{out}/{tag}_h04_vellus_peach_fuzz_rim_macro.png"],
+
+        # Sheet 8 — Stage 4.13 SOTA External Ear (Auricle) Micro-Anatomy, GWAS Biodiversity, Frank's Sign & Backlit Cartilage SSS
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--ear-preset", "free_lobule", "--skin-res", "2048",
+                     "--dof", "0.18", "--grain", "0.003", "--yaw", "82", "--pitch", "2", "--cam-x", "0.078",
+                     "--cam-y", "0.680", "--cam-z", "-0.015", "--dist", "0.24", "--fov", "19", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_e01_hannah_free_pendulous_lobe_sss.png"],
+        full_base + ["--outfit", "auto", "--character", "timur_eckhardt", "--ear-preset", "attached_lobule", "--skin-res", "2048",
+                     "--dof", "0.18", "--grain", "0.003", "--yaw", "82", "--pitch", "2", "--cam-x", "0.082",
+                     "--cam-y", "0.680", "--cam-z", "-0.015", "--dist", "0.25", "--fov", "19", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_e02_timur_edar_attached_lobule.png"],
+        full_base + ["--outfit", "auto", "--character", "maxim_walter", "--ear-preset", "darwin_tubercle", "--ear-flare", "42",
+                     "--skin-res", "2048", "--dof", "0.18", "--grain", "0.003", "--yaw", "78", "--pitch", "2",
+                     "--cam-x", "0.084", "--cam-y", "0.682", "--cam-z", "-0.015", "--dist", "0.25", "--fov", "19",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_e03_maxim_darwin_tubercle_42deg_flare.png"],
+        full_base + ["--outfit", "auto", "--character", "heinrich_engelhardt", "--ear-preset", "franks_senior", "--skin-res", "2048",
+                     "--dof", "0.18", "--grain", "0.003", "--yaw", "82", "--pitch", "2", "--cam-x", "0.082",
+                     "--cam-y", "0.678", "--cam-z", "-0.015", "--dist", "0.25", "--fov", "19", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_e04_doc_64m_franks_crease_silver_tragi.png"],
     ]
 
     # Sheet 0 — Full 12-Character Baunatal Union Cast Grid
@@ -253,6 +271,13 @@ def main() -> int:
            ("B. #11 Nico Wind-Swept Locks (-7.5 m/s): Multi-Strand XPBD Curl Memory & Cranial Non-Penetration", f"{out}/{tag}_h02_nico_windswept_xpbd_locks.png"),
            ("C. Wet Shoulder Waves (88% Wetness): Capillary Lock Clumping, Glossy Darkening & Clavicle/Shoulder Capsule Drape", f"{out}/{tag}_h03_wet_clumped_shoulder_drape.png"),
            ("D. 3/4 Backlit Facial Peach-Fuzz Macro: Pass 2T Chiang TT Translucent Downy Vellus Rim Halo on Cheek & Ear", f"{out}/{tag}_h04_vellus_peach_fuzz_rim_macro.png")])
+
+    sheet(f"{tag}_sheet8_sota_auricle_ear_biodiversity.png",
+          f"Body Simulator {tag} — Stage 4.13 SOTA External Ear Anatomy, GWAS Biodiversity, Frank's Sign, Tragi & Backlit Cartilage SSS (2K)",
+          [("A. #07 Hannah (22F) Free Pendulous Lobule: Tucked 16.5 deg Pinna, Rolled Helix & Ruby Thin-Cartilage SSS", f"{out}/{tag}_e01_hannah_free_pendulous_lobe_sss.png"),
+           ("B. #06 Timur (20M) EDAR Attached Lobule: Cheek-Fused Earlobe, Softer Helix Roll & ABCC11 Dry Cerumen", f"{out}/{tag}_e02_timur_edar_attached_lobule.png"),
+           ("C. #10 Maxim (21M) Darwin's Tubercle + 42 deg Flare: Posterosuperior Cartilage Knob & Prominent Auricle", f"{out}/{tag}_e03_maxim_darwin_tubercle_42deg_flare.png"),
+           ("D. #08 Doc (64M) Mature Senior Ear: 45 deg Frank's Sign Diagonal Crease, Age Elongation & Silver Tragi Hairs", f"{out}/{tag}_e04_doc_64m_franks_crease_silver_tragi.png")])
 
     cast_labels = [
         ("#01 Lukas Weber (22) - Speaker", f"{out}/{tag}_c01_lukas.png"),

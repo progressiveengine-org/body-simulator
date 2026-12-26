@@ -506,7 +506,13 @@ void main() {
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 205.5) {
+    if (vMat > 206.5) {
+      // 207 AuricularElasticCartilage (+58 HU): warm pale-amber elastic fibrocartilage (`Cartilago auriculae`)!
+      float fibE = fbm3(vRestPos * 185.0 + vec3(nCnsMac * 0.45));
+      baseCol = mix(vec3(0.84, 0.74, 0.54), vec3(0.95, 0.87, 0.70), fibE * 0.65 + nCnsFin * 0.35);
+      rough = 0.28; sss = 0.84; coat = 0.42; coatRough = 0.16; f0Scalar = 0.036;
+      sssTint = vec3(0.96, 0.68, 0.36);
+    } else if (vMat > 205.5) {
       // 206 HairVellusPeachFuzz: pale translucent 20-35 um facial downy peach-fuzz (normally Pass 2T!)
       baseCol = vec3(0.84, 0.74, 0.62);
       rough = 0.36; sss = 0.78; coat = 0.35; coatRough = 0.22; f0Scalar = 0.036;
@@ -2353,9 +2359,18 @@ void main() {
     vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.28 + 0.72 * shadow);
     float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.34 * sss) / (1.0 + 0.34 * sss)) - ndlFill;
     vec3 softSssTint = mix(vec3(0.88, 0.56, 0.44), sssTint, 0.55);
+    // Stage 4.13 Thin-Cartilage Auricular Backlit SSS Translucency (`BFAC0001` ear UV band -> ruby-crimson rim glow!)
+    float earAdu = abs(vUv.x - 0.5);
+    float earThin = (uHasProcSkinMaps == 1 && (vUv.x + vUv.y) > 0.002)
+        ? (smoothstep(0.220, 0.232, earAdu) * smoothstep(0.405, 0.450, vUv.y) * (1.0 - smoothstep(0.640, 0.685, vUv.y)))
+        : 0.0;
+    float earTransKey = pow(clamp(dot(v, -lKey + nGeoSafe * 0.42), 0.0, 1.0), 2.2) * earThin;
+    float earTransRim = pow(clamp(dot(v, -lRim + nGeoSafe * 0.42), 0.0, 1.0), 2.0) * earThin;
+    vec3 earRubyCol   = mix(vec3(0.96, 0.22, 0.08), vec3(0.42, 0.10, 0.04), clamp(uSkinPigment.x * 2.2, 0.0, 1.0));
     sssContrib = ((bandRgb * mix(vec3(1.0), softSssTint, 0.44) * 0.44
                 + softSssTint * (termPeak * 0.08 + backScatter * 0.48)) * keyIrr
-                + softSssTint * max(0.0, fillWrap) * 0.16 * fillIrr) * aoSss;
+                + softSssTint * max(0.0, fillWrap) * 0.16 * fillIrr
+                + earRubyCol * (earTransKey * keyIrr * 0.55 + earTransRim * rimIrr * 0.72)) * aoSss;
   }
 
   vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
@@ -2950,7 +2965,9 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway, Wave 7 Endocrine/Repro & Phase 5-6 Lymph/Adipose attenuation
-    if (vMat > 205.5) {
+    if (vMat > 206.5) {
+      muBulk = 0.062; muCort = 0.056; wallM = 0.0005;   // 207 AuricularElasticCartilage (+58 HU elastic pinna cartilage)
+    } else if (vMat > 205.5) {
       muBulk = 0.018; muCort = 0.014; wallM = 0.0001;   // 206 HairVellusPeachFuzz (~+25 HU downy keratin)
     } else if (vMat > 204.5) {
       muBulk = 0.014; muCort = 0.012; wallM = 0.0002;   // 205 TearDropletRefractive saline tear film (~+10 HU)
@@ -3787,6 +3804,8 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"tear_droplet_refractive", {0.94f, 0.96f, 0.99f}, {0.92f, 0.96f, 1.00f}, 0.012f, 1.337f, fresnel_f0_from_ior(1.337f), 1.00f, 0.010f, 0.22f, 10.0f};
     case K::HairVellusPeachFuzz:
       return {"hair_vellus_peach_fuzz", {0.86f, 0.76f, 0.64f}, {0.98f, 0.88f, 0.72f}, 0.34f, 1.54f, fresnel_f0_from_ior(1.54f), 0.38f, 0.20f, 0.82f, 25.0f};
+    case K::AuricularElasticCartilage:
+      return {"auricular_elastic_cartilage", {0.89f, 0.80f, 0.62f}, {0.96f, 0.68f, 0.36f}, 0.28f, 1.40f, fresnel_f0_from_ior(1.40f), 0.42f, 0.16f, 0.84f, 58.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

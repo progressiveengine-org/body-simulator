@@ -344,6 +344,12 @@ int main(int argc, char** argv) {
   float tear_intensity_01 = -1.0f;
   float tear_time_s = 3.4f;
   bool lacrimal_anatomy = false;
+  std::string ear_preset;
+  float ear_flare_deg = -1.0f;
+  float ear_lobe_attach = -1.0f;
+  float ear_darwin_01 = -1.0f;
+  float ear_franks_01 = -1.0f;
+  bool ear_anatomy = false;
   float dof_strength = 0.0f;
   float film_grain = 0.0f;
   float blink_01 = 0.0f;
@@ -403,6 +409,7 @@ int main(int argc, char** argv) {
     if (k == "--tongue-cutaway") { tongue_cutaway = true; continue; }
     if (k == "--oral-only") { oral_only = true; continue; }
     if (k == "--lacrimal-anatomy") { lacrimal_anatomy = true; continue; }
+    if (k == "--ear-anatomy") { ear_anatomy = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -560,6 +567,16 @@ int main(int argc, char** argv) {
       tear_intensity_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--tear-time") {
       tear_time_s = std::clamp(std::strtof(v.c_str(), nullptr), 0.2f, 12.0f);
+    } else if (k == "--ear-preset") {
+      ear_preset = v;
+    } else if (k == "--ear-flare") {
+      ear_flare_deg = std::clamp(std::strtof(v.c_str(), nullptr), 12.0f, 46.0f);
+    } else if (k == "--ear-lobe-attach") {
+      ear_lobe_attach = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--ear-darwin") {
+      ear_darwin_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--ear-franks") {
+      ear_franks_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--gaze-yaw") {
       gaze_yaw_deg = std::clamp(std::strtof(v.c_str(), nullptr), -25.0f, 25.0f);
     } else if (k == "--gaze-pitch") {
@@ -1332,6 +1349,22 @@ int main(int argc, char** argv) {
       fopt.pupil_dilation_r_01 = p_dyn.right.relative_radius_01;
       fopt.pupil_furrow_relief_01 = p_dyn.shader_pupil_state[2];
       fopt.pupil_fundus_reflex_01 = p_dyn.shader_pupil_state[3];
+      // Stage 4.13 SOTA External Ear (Auricle / Pinna) Genetic & Clinical Biodiversity!
+      if (!ear_preset.empty()) {
+        (void)bs::anatomy::parse_auricle_biodiversity_preset(ear_preset, fopt.auricle.preset);
+      }
+      fopt.auricle.include_elastic_cartilage = ear_anatomy;
+      if (ear_flare_deg >= 0.0f || ear_lobe_attach >= 0.0f || ear_darwin_01 >= 0.0f || ear_franks_01 >= 0.0f) {
+        fopt.auricle.params_override = bs::anatomy::evaluate_auricle_biodiversity(g, gt_inst, fopt.auricle.preset);
+        if (ear_flare_deg >= 0.0f) fopt.auricle.params_override.protrusion_angle_deg = ear_flare_deg;
+        if (ear_lobe_attach >= 0.0f) fopt.auricle.params_override.earlobe_attachment_01 = ear_lobe_attach;
+        if (ear_darwin_01 >= 0.0f) {
+          fopt.auricle.params_override.darwin_tubercle_l_01 = ear_darwin_01;
+          fopt.auricle.params_override.darwin_tubercle_r_01 = ear_darwin_01;
+        }
+        if (ear_franks_01 >= 0.0f) fopt.auricle.params_override.franks_sign_crease_01 = ear_franks_01;
+        fopt.auricle.override_params = true;
+      }
       if (p_dyn.left.lid_ptosis_01 > 0.01f || p_dyn.right.lid_ptosis_01 > 0.01f) {
         if (!fopt.override_facs) {
           bs::CharacterGenotypePreset cp{};
@@ -1525,7 +1558,7 @@ int main(int argc, char** argv) {
             if (p.name.rfind("Skin_", 0) == 0 || p.name.rfind("Clothing_", 0) == 0 ||
                 p.name.rfind("Gear_", 0) == 0 || p.name.rfind("Eyes_", 0) == 0 ||
                 p.name.rfind("Hair_", 0) == 0 || p.name.rfind("Oral_", 0) == 0 ||
-                p.name.rfind("Lacrimal_", 0) == 0 ||
+                p.name.rfind("Lacrimal_", 0) == 0 || p.name.rfind("Auricle_", 0) == 0 ||
                 p.name.rfind("Muscles_", 0) == 0 || p.name.rfind("Ligaments_", 0) == 0) {
               return false;
             }

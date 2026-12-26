@@ -90,6 +90,8 @@ int main() {
   BS_REQUIRE(std::strstr(sh.bone_fs, "uPupilState") != nullptr);
   const auto vellus = tissue_optical_profile(BoneMaterialKind::HairVellusPeachFuzz);
   BS_REQUIRE(std::fabs(vellus.ior - 1.54f) < 1e-3f && vellus.sss_strength > 0.70f);
+  const auto ear_cart = tissue_optical_profile(BoneMaterialKind::AuricularElasticCartilage);
+  BS_REQUIRE(ear_cart.hounsfield_units > 50.0f && ear_cart.sss_strength > 0.78f);
 
   // 5. Validate 32 adult tooth roots, flat costal cartilage arch & synovial ArticularCartilage on CT SSM
   bs::BodyGenome g_young{};

@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "anatomy/auricle_ear_system.h"
 #include "anatomy/face_atlas.h"
 #include "anatomy/skeleton_mesh.h"
 #include "core/body_params.h"
@@ -104,11 +105,14 @@ struct FaceHeadBuildOptions {
   float pupil_dilation_r_01 = -1.0f;  // <0 mirrors Left; >=0 sets independent Right pupil (clinical anisocoria!)
   float pupil_furrow_relief_01 = 0.45f;
   float pupil_fundus_reflex_01 = 0.0f;
+  AuricleBuildOptions auricle{};      // Stage 4.13 SOTA external ear anatomy & GWAS genetic biodiversity!
 };
 
 struct FaceHeadBuildResult {
   FaceEyeShaderUniforms shader{};
   FaceAtlasLandmarks live_landmarks{};
+  AuricleBiodiversityParams resolved_auricle{};
+  AuricleMorphometryReport auricle_report{};
   size_t layers_built = 0u;
   size_t total_vertices_added = 0u;
   size_t total_triangles_added = 0u;

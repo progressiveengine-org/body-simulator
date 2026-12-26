@@ -31,6 +31,8 @@ struct ProceduralSkinMapParams {
   float smile_01 = 0.0f;        // FACS AU6/AU12 dynamic crow's-feet & nasolabial crease boost
   float frown_01 = 0.0f;        // FACS AU4 dynamic glabellar "11" furrow boost
   float jaundice_01 = 0.0f;     // Clinical hyperbilirubinemia scleral + cutaneous icterus
+  float franks_sign_01 = 0.0f;  // Stage 4.13 Frank's sign 45-deg diagonal earlobe crease (age + CAD)
+  float cerumen_wet_01 = 0.88f; // Stage 4.13 ABCC11 rs17822931 wet amber vs dry flaky cerumen
   float iris_melanin_01 = 0.12f;
   float iris_rgb[3] = {0.14f, 0.42f, 0.72f};
   float pupil_radius_01 = 0.28f;
