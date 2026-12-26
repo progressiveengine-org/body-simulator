@@ -986,10 +986,12 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
 
     // AU25 (Lips part) & AU26 (Mandibular rotational jaw drop!)
-    if (facs.au25_lips_part > 0.01f && w_lips > 0.01f) {
+    if ((facs.au25_lips_part > 0.01f || facs.au26_jaw_drop > 0.05f) && w_lips > 0.01f) {
       const float is_up = smoothstep01(mouth_ctr.y - 0.002f * h_scale, mouth_ctr.y + 0.003f * h_scale, p.y);
       const float p25 = clamp01(facs.au25_lips_part);
-      p.y += (0.0026f * is_up - 0.0034f * (1.0f - is_up)) * p25 * w_lips * h_scale;
+      const float p26 = clamp01(facs.au26_jaw_drop);
+      p.y += (0.0036f * p25 * is_up - (0.0042f * p25 + 0.0145f * p26 * (1.0f - w_jaw * 0.55f)) * (1.0f - is_up)) * w_lips * h_scale;
+      p.z -= 0.0035f * p26 * (1.0f - is_up) * w_lips * h_scale;
     } else if (facs.au26_jaw_drop < 0.05f && w_lips > 0.08f && std::fabs(p.y - mouth_ctr.y) < 0.0095f * h_scale &&
                ax < 0.030f * h_scale && p.z > mouth_ctr.z - 0.018f * h_scale) {
       // Firmly seal upper & lower inner lip margins on closed neutral mouth so zero tooth edge glints through stomion!
@@ -1180,34 +1182,37 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     const bool mouth_open = (facs.au25_lips_part > 0.16f || facs.au26_jaw_drop > 0.12f);
     std::vector<V3> push_delta(nv, {0.0f, 0.0f, 0.0f});
 
-    // Helper: push vertex outward along radial direction from `pivot` so distance to `q` >= `clr`
+    // Helper: true signed radial-cone clearance from `pivot` so even bone vertices protruding >6 mm past skin
+    // (male chin/mandible, kyphotic 90y frontal/orbital bone, or incisors) are ALWAYS detected and cleared!
     auto enforce_radial_clearance = [&](const V3& p_orig, const V3& cur_p, const V3& pivot,
                                         const std::vector<V3>& bone_pts, float clr, bool allow_down_y, V3& delta) {
-      const float clr2 = clr * clr;
       const V3 p_now = cur_p + delta;
-      float best_d2 = clr2;
-      V3 best_q{};
-      bool hit = false;
+      V3 out_d = p_orig - pivot;
+      const float r_p = len3(out_d);
+      if (r_p < 1e-4f) return;
+      out_d = out_d * (1.0f / r_p);
+      float req_push = 0.0f;
+      const float search_lim = clr + 0.024f * h_scale;
       for (size_t j = 0; j < bone_pts.size(); ++j) {
         const V3 diff = p_now - bone_pts[j];
-        if (std::fabs(diff.x) > clr || std::fabs(diff.y) > clr || std::fabs(diff.z) > clr) continue;
-        const float d2 = dot3(diff, diff);
-        if (d2 < best_d2) {
-          best_d2 = d2;
-          best_q = bone_pts[j];
-          hit = true;
+        if (std::fabs(diff.x) > search_lim || std::fabs(diff.y) > search_lim || std::fabs(diff.z) > search_lim) continue;
+        const V3 qv = bone_pts[j] - pivot;
+        const float r_q = len3(qv);
+        if (r_q < 1e-4f) continue;
+        const float cos_a = dot3(qv, out_d) / r_q;
+        if (cos_a > 0.945f) {
+          // Lateral distance from the radial ray (`out_d`) inside the cone must be within `clr * 1.45`
+          const float lat2 = std::max(0.0f, r_q * r_q - (r_q * cos_a) * (r_q * cos_a));
+          if (lat2 < (clr * 1.55f) * (clr * 1.55f)) {
+            const float need = (r_q * cos_a + clr) - dot3(p_now - pivot, out_d);
+            if (need > req_push) req_push = need;
+          }
         }
       }
-      if (hit) {
-        V3 out_d = p_orig - pivot;
-        if (!allow_down_y) out_d.y = std::max(-0.15f * std::fabs(out_d.z), out_d.y * 0.25f);
-        out_d = norm3(out_d);
-        const V3 d_vec = p_now - best_q;
-        // Blend surface-to-bone vector with clean radial outward direction so buried vertices ALWAYS escape outward!
-        V3 push_dir = (dot3(d_vec, out_d) > 0.0005f) ? norm3(out_d * 0.65f + norm3(d_vec) * 0.35f) : out_d;
+      if (req_push > 1e-5f) {
+        V3 push_dir = out_d;
         if (!allow_down_y && push_dir.y < -0.18f) push_dir = norm3({push_dir.x, -0.18f, std::max(0.25f, push_dir.z)});
-        const float pen = (dot3(d_vec, out_d) < 0.0f) ? (clr + std::sqrt(best_d2)) : (clr - std::sqrt(best_d2));
-        delta = delta + push_dir * std::clamp(pen * 1.06f, 0.0f, 0.018f * h_scale);
+        delta = delta + push_dir * std::clamp(req_push * 1.06f, 0.0f, 0.028f * h_scale);
       }
     };
 
@@ -1330,6 +1335,13 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
                                : evaluate_auricle_biodiversity(genome, genotype, opt.auricle.preset, opt.auricle.disease_stack);
     res.auricle_report = sculpt_auricle_biodiversity_on_face(head_mesh, *atlas, genome, res.resolved_auricle);
 
+    // Stage 4.14 SOTA 14-Axis GWAS External Nasal Biodiversity Sculpt (morph=1, rig=1, updates live `nose_tip`!)
+    res.resolved_nasal = opt.nasal.override_params
+                             ? opt.nasal.params_override
+                             : evaluate_nasal_biodiversity(genome, genotype, opt.nasal.preset, opt.nasal.disease_stack,
+                                                           opt.nasal.crying_tear_intensity_01);
+    res.nasal_report = sculpt_nasal_biodiversity_on_face(head_mesh, *atlas, genome, res.resolved_nasal, res.live_landmarks);
+
     res.total_vertices_added += nv;
     res.total_triangles_added += head_mesh.indices.size() / 3u;
     ++res.layers_built;
@@ -1341,11 +1353,34 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     res.auricle_report.cartilage_triangles_added = ear_det.cartilage_triangles_added;
     res.auricle_report.has_cartilage_layer = ear_det.has_cartilage_layer;
     res.auricle_report.has_tragi_or_meatus = ear_det.has_tragi_or_meatus;
-  } else if (opt.auricle.include_elastic_cartilage) {
-    res.resolved_auricle = opt.auricle.override_params
-                               ? opt.auricle.params_override
-                               : evaluate_auricle_biodiversity(genome, genotype, opt.auricle.preset, opt.auricle.disease_stack);
-    res.auricle_report = attach_auricle_details_to_skeleton(skel, genome, genotype, res.resolved_auricle, opt.auricle);
+
+    // Attach Stage 4.14 `Nasal_VestibuleVibrissae` & optional deep hyaline cartilages / turbinates / sinuses!
+    const auto nose_det = attach_nasal_cavity_to_skeleton(skel, genome, genotype, res.live_landmarks, res.resolved_nasal, opt.nasal);
+    res.nasal_report.vibrissae_strands_emitted = nose_det.vibrissae_strands_emitted;
+    res.nasal_report.cartilage_triangles = nose_det.cartilage_triangles;
+    res.nasal_report.mucosa_turbinate_triangles = nose_det.mucosa_turbinate_triangles;
+    res.nasal_report.sinus_triangles = nose_det.sinus_triangles;
+    res.nasal_report.olfactory_filaments_count = nose_det.olfactory_filaments_count;
+    res.nasal_report.kiesselbach_branches_count = nose_det.kiesselbach_branches_count;
+    res.nasal_report.sinus_pairs_built = nose_det.sinus_pairs_built;
+    res.nasal_report.has_cartilage_layer = nose_det.has_cartilage_layer;
+    res.nasal_report.has_mucosa_layer = nose_det.has_mucosa_layer;
+    res.nasal_report.has_sinus_layer = nose_det.has_sinus_layer;
+    res.nasal_report.has_vibrissae_layer = nose_det.has_vibrissae_layer;
+  } else {
+    if (opt.auricle.include_elastic_cartilage) {
+      res.resolved_auricle = opt.auricle.override_params
+                                 ? opt.auricle.params_override
+                                 : evaluate_auricle_biodiversity(genome, genotype, opt.auricle.preset, opt.auricle.disease_stack);
+      res.auricle_report = attach_auricle_details_to_skeleton(skel, genome, genotype, res.resolved_auricle, opt.auricle);
+    }
+    if (opt.nasal.include_hyaline_cartilages || opt.nasal.include_mucosa_turbinates || opt.nasal.include_paranasal_sinuses) {
+      res.resolved_nasal = opt.nasal.override_params
+                               ? opt.nasal.params_override
+                               : evaluate_nasal_biodiversity(genome, genotype, opt.nasal.preset, opt.nasal.disease_stack,
+                                                             opt.nasal.crying_tear_intensity_01);
+      res.nasal_report = attach_nasal_cavity_to_skeleton(skel, genome, genotype, res.live_landmarks, res.resolved_nasal, opt.nasal);
+    }
   }
 
   // Build bilateral clean-room Gullstrand physical eyeballs + caruncles + wet tear menisci + Pass 2T cornea/occlusion

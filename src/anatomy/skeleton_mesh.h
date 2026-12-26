@@ -181,6 +181,9 @@ enum class BoneMaterialKind : uint32_t {
   TearDropletRefractive = 205u,        // Stage 4.10 dynamic refractive tear lake, sessile droplets & wet cheek trails (IOR 1.337)
   HairVellusPeachFuzz = 206u,          // Stage 4.12 translucent 20-35 um facial peach-fuzz vellus hair (Pass 2T Chiang TT rim halo)
   AuricularElasticCartilage = 207u,    // Stage 4.13 yellow fibro-elastic pinna cartilage (`Cartilago auriculae`, +58 HU)
+  NasalHyalineCartilage = 208u,        // Stage 4.14 opalescent blue-ivory nasal septal/lateral/alar hyaline cartilage (+65 HU)
+  NasalRespiratoryMucosa = 209u,       // Stage 4.14 vascular glossy erectile turbinate & septal respiratory mucosa (+38 HU)
+  NasalOlfactoryEpithelium = 210u,     // Stage 4.14 golden-ochre `Regio olfactoria` epithelium & sinus mucoperiosteum/exudate (+30 HU)
 };
 
 struct ProceduralBoneMesh {

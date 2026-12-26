@@ -506,7 +506,27 @@ void main() {
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 206.5) {
+    if (vMat > 209.5) {
+      // 210 NasalOlfactoryEpithelium (+30 HU): warm golden-ochre `Regio olfactoria` mucosa & sinus exudate!
+      float olfN = fbm3(vRestPos * 260.0 + vec3(nCnsMac * 0.45));
+      baseCol = mix(vec3(0.74, 0.54, 0.20), vec3(0.90, 0.72, 0.34), olfN * 0.65 + nCnsFin * 0.35);
+      rough = 0.19; sss = 0.76; coat = 0.80; coatRough = 0.055; f0Scalar = 0.036;
+      sssTint = vec3(0.98, 0.72, 0.28);
+    } else if (vMat > 208.5) {
+      // 209 NasalRespiratoryMucosa (+38 HU): glossy wet vascular erectile turbinate & septal respiratory mucosa!
+      float capV = smoothstep(0.60, 0.88, fbm3(vRestPos * 195.0 + vec3(nCnsMac * 0.90)));
+      float mucG = fbm3(vRestPos * 340.0);
+      baseCol = mix(vec3(0.56, 0.14, 0.17), vec3(0.76, 0.28, 0.30), mucG * 0.62 + nCnsFin * 0.38);
+      baseCol = mix(baseCol, vec3(0.38, 0.07, 0.11), capV * 0.42);
+      rough = 0.14; sss = 0.88; coat = 0.94; coatRough = 0.034; f0Scalar = 0.038;
+      sssTint = vec3(0.98, 0.18, 0.18);
+    } else if (vMat > 207.5) {
+      // 208 NasalHyalineCartilage (+65 HU): opalescent translucent blue-ivory nasal septal/lateral/alar hyaline cartilage!
+      float hyN = fbm3(vRestPos * 190.0 + vec3(nCnsMac * 0.40));
+      baseCol = mix(vec3(0.72, 0.82, 0.88), vec3(0.88, 0.93, 0.96), hyN * 0.68 + nCnsFin * 0.32);
+      rough = 0.24; sss = 0.86; coat = 0.52; coatRough = 0.12; f0Scalar = 0.038;
+      sssTint = vec3(0.74, 0.88, 0.98);
+    } else if (vMat > 206.5) {
       // 207 AuricularElasticCartilage (+58 HU): warm pale-amber elastic fibrocartilage (`Cartilago auriculae`)!
       float fibE = fbm3(vRestPos * 185.0 + vec3(nCnsMac * 0.45));
       baseCol = mix(vec3(0.84, 0.74, 0.54), vec3(0.95, 0.87, 0.70), fibE * 0.65 + nCnsFin * 0.35);
@@ -2965,7 +2985,13 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway, Wave 7 Endocrine/Repro & Phase 5-6 Lymph/Adipose attenuation
-    if (vMat > 206.5) {
+    if (vMat > 209.5) {
+      muBulk = 0.044; muCort = 0.040; wallM = 0.0005;   // 210 NasalOlfactoryEpithelium / sinus exudate (+30 HU)
+    } else if (vMat > 208.5) {
+      muBulk = 0.052; muCort = 0.046; wallM = 0.0006;   // 209 NasalRespiratoryMucosa erectile turbinate (+38 HU)
+    } else if (vMat > 207.5) {
+      muBulk = 0.068; muCort = 0.062; wallM = 0.0006;   // 208 NasalHyalineCartilage septal/alar (+65 HU)
+    } else if (vMat > 206.5) {
       muBulk = 0.062; muCort = 0.056; wallM = 0.0005;   // 207 AuricularElasticCartilage (+58 HU elastic pinna cartilage)
     } else if (vMat > 205.5) {
       muBulk = 0.018; muCort = 0.014; wallM = 0.0001;   // 206 HairVellusPeachFuzz (~+25 HU downy keratin)
@@ -3442,19 +3468,20 @@ void main() {
 
   if (vMat > 205.5) {
     // 206 HairVellusPeachFuzz (Stage 4.12): translucent 20-35 um facial downy peach-fuzz (Pass 2T Chiang TT rim halo)!
-    // Invisible front-on (zero prickly stubble!), luminous warm golden-ivory backlit halo on cheek/jaw/nose/ear rims!
+    // `n` carries the parent face skin outward normal so grazing gate is STRICTLY ZERO front-on (0 white confetti!)
+    // and blooms ONLY into a delicate gossamer backlit golden halo right on 3/4 cheek/jaw/ear silhouette rims!
     vec3 tV = normalize(vFiberDir);
-    float tipW  = smoothstep(0.25, 0.95, clamp(vAo, 0.0, 1.0));
-    float sinTo = clamp(dot(tV, v), -0.99, 0.99);
+    float tipW  = smoothstep(0.28, 0.96, clamp(vAo, 0.0, 1.0));
     float sinTk = clamp(dot(tV, lKey), -0.99, 0.99);
     float sinTr = clamp(dot(tV, lRim), -0.99, 0.99);
-    float graze = pow(1.0 - ndv, 1.85);
-    float ttKey = pow(clamp(dot(v, -lKey) * 0.5 + 0.5, 0.0, 1.0), 2.4) * sqrt(max(0.05, 1.0 - sinTk * sinTk));
-    float ttRim = pow(clamp(dot(v, -lRim) * 0.5 + 0.5, 0.0, 1.0), 1.8) * sqrt(max(0.05, 1.0 - sinTr * sinTr));
-    float kSpec = pow(sqrt(max(0.02, 1.0 - sinTo * sinTo)), 1.6);
-    vec3 fuzzRgb = vec3(1.15, 0.98, 0.80) * (0.42 + 0.58 * tipW)
-                 * (vec3(2.2, 1.95, 1.65) * (ttKey * 0.65 + kSpec * 0.18) + vec3(1.4, 1.5, 1.7) * ttRim * 0.95) * uExposure;
-    float alpha = clamp((0.02 + graze * 0.34 + (ttKey * 0.18 + ttRim * 0.24) * kSpec) * (0.35 + 0.65 * tipW), 0.0, 0.46);
+    float rimGate = smoothstep(0.56, 0.16, ndv);
+    float graze = rimGate * rimGate;
+    if (graze < 0.01) discard;
+    float ttKey = pow(clamp(dot(v, -lKey) * 0.5 + 0.5, 0.0, 1.0), 2.2) * sqrt(max(0.05, 1.0 - sinTk * sinTk));
+    float ttRim = pow(clamp(dot(v, -lRim) * 0.5 + 0.5, 0.0, 1.0), 1.6) * sqrt(max(0.05, 1.0 - sinTr * sinTr));
+    vec3 fuzzRgb = vec3(1.06, 0.92, 0.78) * (0.45 + 0.55 * tipW)
+                 * (vec3(1.55, 1.38, 1.18) * ttKey * 0.55 + vec3(1.25, 1.30, 1.42) * ttRim * 0.85) * uExposure;
+    float alpha = clamp(graze * (0.14 + ttKey * 0.10 + ttRim * 0.16) * (0.35 + 0.65 * tipW), 0.0, 0.26);
     fragColor = vec4(clamp(fuzzRgb * uHdrEncode / max(alpha, 0.04), 0.0, 65000.0), alpha);
   } else if (vMat > 204.5) {
     // 205 TearDropletRefractive (Stage 4.10): physical refractive saline tear lake, sessile cheek droplets & wet capillary trails (IOR 1.337)!
@@ -3806,6 +3833,12 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"hair_vellus_peach_fuzz", {0.86f, 0.76f, 0.64f}, {0.98f, 0.88f, 0.72f}, 0.34f, 1.54f, fresnel_f0_from_ior(1.54f), 0.38f, 0.20f, 0.82f, 25.0f};
     case K::AuricularElasticCartilage:
       return {"auricular_elastic_cartilage", {0.89f, 0.80f, 0.62f}, {0.96f, 0.68f, 0.36f}, 0.28f, 1.40f, fresnel_f0_from_ior(1.40f), 0.42f, 0.16f, 0.84f, 58.0f};
+    case K::NasalHyalineCartilage:
+      return {"nasal_hyaline_cartilage", {0.80f, 0.88f, 0.92f}, {0.74f, 0.88f, 0.98f}, 0.24f, 1.41f, fresnel_f0_from_ior(1.41f), 0.52f, 0.12f, 0.86f, 65.0f};
+    case K::NasalRespiratoryMucosa:
+      return {"nasal_respiratory_mucosa", {0.66f, 0.20f, 0.23f}, {0.98f, 0.18f, 0.18f}, 0.14f, 1.35f, fresnel_f0_from_ior(1.35f), 0.94f, 0.034f, 0.88f, 38.0f};
+    case K::NasalOlfactoryEpithelium:
+      return {"nasal_olfactory_epithelium", {0.82f, 0.63f, 0.27f}, {0.98f, 0.72f, 0.28f}, 0.19f, 1.36f, fresnel_f0_from_ior(1.36f), 0.80f, 0.055f, 0.76f, 30.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

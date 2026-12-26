@@ -317,6 +317,9 @@ ProceduralSkinMapParams build_procedural_skin_map_params(
   p.frown_01 = clamp01(face_res.shader.face_marks[2] - p.elastosis_01);
   p.franks_sign_01 = clamp01(face_res.resolved_auricle.franks_sign_crease_01);
   p.cerumen_wet_01 = clamp01(face_res.resolved_auricle.cerumen_wet_01);
+  p.nasal_bifid_01 = clamp01(face_res.resolved_nasal.tip_bifidity_01);
+  p.nasal_erythema_01 = clamp01(std::max(face_res.resolved_nasal.rhinitis_congestion_01 * 0.75f,
+                                         face_res.resolved_nasal.rhinorrhea_01 * 0.85f));
   p.iris_melanin_01 = clamp01(face_res.shader.iris_color[3]);
   p.iris_rgb[0] = face_res.shader.iris_color[0];
   p.iris_rgb[1] = face_res.shader.iris_color[1];
@@ -610,6 +613,20 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float tear_tr = std::exp(-std::pow((adu - 0.054f) / 0.026f, 2.0f)) *
                             std::exp(-std::pow((v - 0.534f) / 0.015f, 2.0f));
       foll_ao[idx] += tear_tr * (0.14f + 0.18f * age_01) * (0.45f + 0.55f * mel_shield);
+
+      // Stage 4.14 External Nasal Micro-Detail: bifid tip interdomal cleft shadow & rhinitis/crying alar rim erythema!
+      if (p.nasal_bifid_01 > 0.04f && nose_tip_m > 0.05f) {
+        const float bif_uv = std::exp(-std::pow(adu / 0.0042f, 2.0f)) *
+                             std::exp(-std::pow((v - 0.470f) / 0.015f, 2.0f));
+        h -= bif_uv * 0.42f * p.nasal_bifid_01;
+        occ *= (1.0f - bif_uv * 0.34f * p.nasal_bifid_01);
+        foll_ao[idx] += bif_uv * 0.16f * p.nasal_bifid_01;
+      }
+      if (p.nasal_erythema_01 > 0.04f && (alar_crease_m > 0.04f || nose_tip_m > 0.04f)) {
+        const float ery_w = clamp01(alar_crease_m * 1.15f + nose_tip_m * 0.55f);
+        hb += ery_w * 0.24f * p.nasal_erythema_01 * vasc_vis;
+        sebum_m[idx] += ery_w * 0.28f * p.nasal_erythema_01;
+      }
 
       // Stage 4.13 External Ear UV Micro-Anatomy (`adu in [0.224..0.250], v in [0.408..0.674]`):
       // Dark recessed external auditory meatus shadow, ABCC11 cerumen tint & Frank's sign diagonal earlobe crease!

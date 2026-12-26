@@ -31,6 +31,7 @@
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
 #include "anatomy/lacrimal_tear_system.h"
+#include "anatomy/nasal_cavity_system.h"
 #include "anatomy/oral_tongue_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
@@ -350,6 +351,15 @@ int main(int argc, char** argv) {
   float ear_darwin_01 = -1.0f;
   float ear_franks_01 = -1.0f;
   bool ear_anatomy = false;
+  std::string nasal_preset;
+  float nasal_hump = -99.0f;
+  float nasal_width = -99.0f;
+  float nasal_tip_rot = -99.0f;
+  float nasal_deviation_mm = -99.0f;
+  float nasal_cycle_01 = -1.0f;
+  float nasal_rhinitis_01 = -1.0f;
+  bool nasal_anatomy = false;
+  bool nasal_sagittal = false;
   float dof_strength = 0.0f;
   float film_grain = 0.0f;
   float blink_01 = 0.0f;
@@ -410,6 +420,8 @@ int main(int argc, char** argv) {
     if (k == "--oral-only") { oral_only = true; continue; }
     if (k == "--lacrimal-anatomy") { lacrimal_anatomy = true; continue; }
     if (k == "--ear-anatomy") { ear_anatomy = true; continue; }
+    if (k == "--nasal-anatomy") { nasal_anatomy = true; continue; }
+    if (k == "--nasal-sagittal") { nasal_sagittal = true; nasal_anatomy = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -577,6 +589,20 @@ int main(int argc, char** argv) {
       ear_darwin_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--ear-franks") {
       ear_franks_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--nasal-preset") {
+      nasal_preset = v;
+    } else if (k == "--nasal-hump") {
+      nasal_hump = std::clamp(std::strtof(v.c_str(), nullptr), -1.0f, 1.0f);
+    } else if (k == "--nasal-width") {
+      nasal_width = std::clamp(std::strtof(v.c_str(), nullptr), -1.0f, 1.0f);
+    } else if (k == "--nasal-tip-rot") {
+      nasal_tip_rot = std::clamp(std::strtof(v.c_str(), nullptr), -18.0f, 18.0f);
+    } else if (k == "--nasal-deviation") {
+      nasal_deviation_mm = std::clamp(std::strtof(v.c_str(), nullptr), -4.5f, 4.5f);
+    } else if (k == "--nasal-cycle") {
+      nasal_cycle_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--nasal-rhinitis") {
+      nasal_rhinitis_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--gaze-yaw") {
       gaze_yaw_deg = std::clamp(std::strtof(v.c_str(), nullptr), -25.0f, 25.0f);
     } else if (k == "--gaze-pitch") {
@@ -1331,6 +1357,8 @@ int main(int argc, char** argv) {
       active_skp = bs::physiology::evaluate_skin_physiology(g, gt_inst, nullptr, skin_phys_in);
       active_skin_uniforms = active_skp.shader;
     }
+    bool opaque_living_skin_strip = false;
+    bool mouth_open_live_strip = false;
     const bool want_face = (face_mode == "full" || face_mode == "head" || face_mode == "eyes" ||
                             (face_mode == "auto" && skin_mode == "full"));
     if (want_face) {
@@ -1364,6 +1392,29 @@ int main(int argc, char** argv) {
         }
         if (ear_franks_01 >= 0.0f) fopt.auricle.params_override.franks_sign_crease_01 = ear_franks_01;
         fopt.auricle.override_params = true;
+      }
+      // Stage 4.14 SOTA Nasal Cavity, Cartilages, Turbinates, Sinuses, Vibrissae & 14-Axis GWAS Biodiversity!
+      if (!nasal_preset.empty()) {
+        (void)bs::anatomy::parse_nasal_biodiversity_preset(nasal_preset, fopt.nasal.preset);
+      }
+      fopt.nasal.include_hyaline_cartilages = nasal_anatomy;
+      fopt.nasal.include_mucosa_turbinates = nasal_anatomy;
+      fopt.nasal.include_paranasal_sinuses = nasal_anatomy;
+      fopt.nasal.sagittal_cutaway_mode = nasal_sagittal;
+      if (!tear_preset.empty() && (tear_preset == "emotional" || tear_preset == "sobbing" || tear_preset == "crying")) {
+        fopt.nasal.crying_tear_intensity_01 = (tear_intensity_01 >= 0.0f) ? tear_intensity_01 : 0.78f;
+      }
+      if (nasal_hump > -50.0f || nasal_width > -50.0f || nasal_tip_rot > -50.0f ||
+          nasal_deviation_mm > -50.0f || nasal_cycle_01 >= 0.0f || nasal_rhinitis_01 >= 0.0f) {
+        fopt.nasal.params_override = bs::anatomy::evaluate_nasal_biodiversity(
+            g, gt_inst, fopt.nasal.preset, nullptr, fopt.nasal.crying_tear_intensity_01);
+        if (nasal_hump > -50.0f) fopt.nasal.params_override.dorsal_profile = nasal_hump;
+        if (nasal_width > -50.0f) fopt.nasal.params_override.alar_width = nasal_width;
+        if (nasal_tip_rot > -50.0f) fopt.nasal.params_override.tip_rotation_deg = nasal_tip_rot;
+        if (nasal_deviation_mm > -50.0f) fopt.nasal.params_override.septal_deviation_mm = nasal_deviation_mm;
+        if (nasal_cycle_01 >= 0.0f) fopt.nasal.params_override.nasal_cycle_phase_01 = nasal_cycle_01;
+        if (nasal_rhinitis_01 >= 0.0f) fopt.nasal.params_override.rhinitis_congestion_01 = nasal_rhinitis_01;
+        fopt.nasal.override_params = true;
       }
       if (p_dyn.left.lid_ptosis_01 > 0.01f || p_dyn.right.lid_ptosis_01 > 0.01f) {
         if (!fopt.override_facs) {
@@ -1549,78 +1600,12 @@ int main(int argc, char** argv) {
         const auto erep = bs::anatomy::attach_extremities_to_skeleton(sk, g, eopt);
         std::printf("[bs_studio_render] Attached Stage 4A Fleshy Extremities (%s, nails=%zu): %zu layers, %zu tris\n",
                     extremities_mode.c_str(), erep.nail_vertices, erep.layers_built, erep.total_triangles_added);
-        // When rendering opaque full exterior skin (NOT X-Ray or hemisected dissection), hide ALL 54 hand bones,
-        // ALL 52 foot bones, distal ulna/radius wrist styloid tips, redundant subcutaneous fat/fascia shells
-        // underneath opaque `Skin_Integument*`, and distal hand/foot tendon/intrinsic-muscle triangles so zero
-        // bones, tendons, or yellow fat ever poke through living skin or posed extremities!
-        if (!xray_mode && skin_mode == "full" && erep.layers_built > 0u) {
-          std::erase_if(sk.parts, [&](const bs::anatomy::ProceduralBoneMesh& p) {
-            if (p.name.rfind("Skin_", 0) == 0 || p.name.rfind("Clothing_", 0) == 0 ||
-                p.name.rfind("Gear_", 0) == 0 || p.name.rfind("Eyes_", 0) == 0 ||
-                p.name.rfind("Hair_", 0) == 0 || p.name.rfind("Oral_", 0) == 0 ||
-                p.name.rfind("Lacrimal_", 0) == 0 || p.name.rfind("Auricle_", 0) == 0 ||
-                p.name.rfind("Muscles_", 0) == 0 || p.name.rfind("Ligaments_", 0) == 0) {
-              return false;
-            }
-            if (!heart_only && (p.name == "Adipose_TorsoSubcutaneous" || p.name == "Adipose_LimbsGluteal" ||
-                                p.name == "Adipose_PerinealGenital" || p.name.rfind("Fascia_", 0) == 0)) {
-              return true;
-            }
-            const auto j = bs::anatomy::classify_bone_joint(p.name);
-            if (eopt.include_hands && (j == bs::anatomy::RigJointId::HandL || j == bs::anatomy::RigJointId::HandR)) return true;
-            if (eopt.include_feet && (j == bs::anatomy::RigJointId::FootL || j == bs::anatomy::RigJointId::FootR)) return true;
-            return false;
-          });
-          // Trim distal ulnar/radial styloid head triangles inside the dorsal `Skin_Hands` wrist cuff!
-          if (eopt.include_hands) {
-            const float h_sc_w = std::clamp(static_cast<float>(g.height_m) / 1.74f, 0.78f, 1.30f);
-            const float wrist_trim_y = 0.875f * h_sc_w;
-            for (auto& p : sk.parts) {
-              if (p.name != "Ulna_L" && p.name != "Ulna_R" && p.name != "Radius_L" && p.name != "Radius_R") continue;
-              std::vector<uint32_t> keep;
-              keep.reserve(p.indices.size());
-              for (size_t ti = 0; ti + 2u < p.indices.size(); ti += 3u) {
-                const uint32_t a = p.indices[ti], b = p.indices[ti + 1u], c = p.indices[ti + 2u];
-                const float y_min_t = std::min({p.positions[a * 3u + 1u], p.positions[b * 3u + 1u], p.positions[c * 3u + 1u]});
-                if (y_min_t >= wrist_trim_y) {
-                  keep.push_back(a); keep.push_back(b); keep.push_back(c);
-                }
-              }
-              p.indices.swap(keep);
-            }
-          }
-          auto is_stripped_ext_joint = [&](uint8_t jid) {
-            if (eopt.include_hands &&
-                (jid == static_cast<uint8_t>(bs::anatomy::RigJointId::HandL) ||
-                 jid == static_cast<uint8_t>(bs::anatomy::RigJointId::HandR))) return true;
-            if (eopt.include_feet &&
-                (jid == static_cast<uint8_t>(bs::anatomy::RigJointId::FootL) ||
-                 jid == static_cast<uint8_t>(bs::anatomy::RigJointId::FootR))) return true;
-            return false;
-          };
-          for (auto& p : sk.parts) {
-            if (p.name.rfind("Muscles_", 0) != 0 && p.name.rfind("Ligaments_", 0) != 0) continue;
-            if (p.vertex_joint_id.size() != p.positions.size() / 3u) continue;
-            const bool has_jb = (p.vertex_joint_id_b.size() == p.vertex_joint_id.size() &&
-                                 p.vertex_joint_w_a.size() == p.vertex_joint_id.size());
-            std::vector<uint32_t> keep;
-            keep.reserve(p.indices.size());
-            for (size_t ti = 0; ti + 2u < p.indices.size(); ti += 3u) {
-              const uint32_t a = p.indices[ti], b = p.indices[ti + 1u], c = p.indices[ti + 2u];
-              bool drop = is_stripped_ext_joint(p.vertex_joint_id[a]) ||
-                          is_stripped_ext_joint(p.vertex_joint_id[b]) ||
-                          is_stripped_ext_joint(p.vertex_joint_id[c]);
-              if (!drop && has_jb) {
-                drop = (is_stripped_ext_joint(p.vertex_joint_id_b[a]) && p.vertex_joint_w_a[a] < 0.75f) ||
-                       (is_stripped_ext_joint(p.vertex_joint_id_b[b]) && p.vertex_joint_w_a[b] < 0.75f) ||
-                       (is_stripped_ext_joint(p.vertex_joint_id_b[c]) && p.vertex_joint_w_a[c] < 0.75f);
-              }
-              if (!drop) {
-                keep.push_back(a); keep.push_back(b); keep.push_back(c);
-              }
-            }
-            p.indices.swap(keep);
-          }
+        // Defer opaque full-skin internal-layer occlusion until AFTER `extract_ct_skeleton_rig` & posed kinematics!
+        mouth_open_live_strip = has_tongue_preset ||
+                                (fopt.override_facs && (fopt.facs.au26_jaw_drop > 0.06f || fopt.facs.au25_lips_part > 0.12f));
+        if (!xray_mode && skin_mode == "full" && erep.layers_built > 0u &&
+            !heart_only && !oral_only && !nasal_anatomy && !lacrimal_anatomy && !ear_anatomy) {
+          opaque_living_skin_strip = true;
         }
       }
 
@@ -1636,6 +1621,47 @@ int main(int argc, char** argv) {
                     outfit_mode.c_str(), static_cast<unsigned>(crep.resolved_outfit),
                     crep.prop_primitives, crep.layers_built, crep.total_triangles_added);
       }
+    } else if (nasal_anatomy) {
+      // Standalone Stage 4.14 SOTA Internal Nasal Cavity, Hyaline Cartilages, Erectile Turbinates,
+      // Kiesselbach's Plexus, `Regio olfactoria` + CN I & All 4 Paranasal Sinuses on skeletal cranium!
+      bs::anatomy::NasalBuildOptions nopt{};
+      if (!nasal_preset.empty()) (void)bs::anatomy::parse_nasal_biodiversity_preset(nasal_preset, nopt.preset);
+      nopt.include_hyaline_cartilages = true;
+      nopt.include_mucosa_turbinates = true;
+      nopt.include_paranasal_sinuses = true;
+      nopt.include_vibrissae = false;
+      nopt.sagittal_cutaway_mode = nasal_sagittal;
+      auto np = bs::anatomy::evaluate_nasal_biodiversity(g, gt_inst, nopt.preset);
+      if (nasal_hump > -50.0f) np.dorsal_profile = nasal_hump;
+      if (nasal_width > -50.0f) np.alar_width = nasal_width;
+      if (nasal_tip_rot > -50.0f) np.tip_rotation_deg = nasal_tip_rot;
+      if (nasal_deviation_mm > -50.0f) np.septal_deviation_mm = nasal_deviation_mm;
+      if (nasal_cycle_01 >= 0.0f) np.nasal_cycle_phase_01 = nasal_cycle_01;
+      if (nasal_rhinitis_01 >= 0.0f) np.rhinitis_congestion_01 = nasal_rhinitis_01;
+      bs::anatomy::FaceAtlasLandmarks empty_lm{};
+      empty_lm.nose_tip = {0.0f, 0.0f, 0.0f};
+      const auto nrep = bs::anatomy::attach_nasal_cavity_to_skeleton(sk, g, gt_inst, empty_lm, np, nopt);
+      if (nasal_sagittal) {
+        // Hemisect right half (`x < -0.001 m`) of cranium & dentition so sagittal view exposes 100% of
+        // nasal septum, Kiesselbach's plexus, erectile turbinates, Regio olfactoria CN I & all 4 sinuses!
+        for (auto& pt : sk.parts) {
+          if (pt.name.rfind("Nasal_", 0) == 0) continue;
+          std::vector<uint32_t> keep;
+          keep.reserve(pt.indices.size() / 2u);
+          for (size_t ti = 0; ti + 2u < pt.indices.size(); ti += 3u) {
+            const uint32_t a = pt.indices[ti], b = pt.indices[ti + 1u], c = pt.indices[ti + 2u];
+            const float xc = (pt.positions[a * 3u] + pt.positions[b * 3u] + pt.positions[c * 3u]) / 3.0f;
+            if (xc >= -0.001f) {
+              keep.push_back(a); keep.push_back(b); keep.push_back(c);
+            }
+          }
+          pt.indices.swap(keep);
+        }
+      }
+      std::printf("[bs_studio_render] Attached Standalone Stage 4.14 SOTA Nasal Anatomy (preset='%s', cart=%zu, muco=%zu, sinu=%zu, CN1=%zu, Kiessel=%zu)\n",
+                  nasal_preset.empty() ? "auto" : nasal_preset.c_str(),
+                  nrep.cartilage_triangles, nrep.mucosa_turbinate_triangles, nrep.sinus_triangles,
+                  nrep.olfactory_filaments_count, nrep.kiesselbach_branches_count);
     } else if (!tongue_preset.empty() && tongue_preset != "off") {
       // Standalone isolated SOTA Tongue & Oral Cavity on skeletal/cranial targets (no skin/face needed!)
       bs::anatomy::OralTongueBuildOptions oopt{};
@@ -1763,6 +1789,24 @@ int main(int argc, char** argv) {
         }
       }
     }
+    if (opaque_living_skin_strip) {
+      // Strip completely enclosed internal skeleton, muscles, ligaments, adipose pads & fascia behind opaque living skin
+      // AFTER posed kinematics finished (preserves exact CT joint pivots while guaranteeing ZERO poke-through at 18-95y!).
+      std::erase_if(sk.parts, [&](const bs::anatomy::ProceduralBoneMesh& p) {
+        if (p.name.rfind("Skin_", 0) == 0 || p.name.rfind("Clothing_", 0) == 0 ||
+            p.name.rfind("Gear_", 0) == 0 || p.name.rfind("Eyes_", 0) == 0 ||
+            p.name.rfind("Hair_", 0) == 0 || p.name.rfind("Oral_", 0) == 0 ||
+            p.name.rfind("Lacrimal_", 0) == 0 || p.name.rfind("Auricle_", 0) == 0 ||
+            p.name.rfind("Nasal_", 0) == 0) {
+          return false;
+        }
+        if (mouth_open_live_strip && (p.name == "Jaw" || p.name == "UpperDentition16" ||
+                                      p.name == "LowerDentition16" || p.name == "PermanentDentition32")) {
+          return false;
+        }
+        return true;
+      });
+    }
     return sk;
   };
 
@@ -1789,7 +1833,7 @@ int main(int argc, char** argv) {
       for (size_t i = 0; i + 2 < p.positions.size(); i += 3u) {
         p.positions[i] += dx;
         p.positions[i + 1u] += dy;
-        if (p.name == "Head") {
+        if (p.name == "Head" || p.name == "Skin_HeadFace") {
           hmn[0] = std::min(hmn[0], p.positions[i]);     hmx[0] = std::max(hmx[0], p.positions[i]);
           hmn[1] = std::min(hmn[1], p.positions[i + 1]); hmx[1] = std::max(hmx[1], p.positions[i + 1]);
           hmn[2] = std::min(hmn[2], p.positions[i + 2]); hmx[2] = std::max(hmx[2], p.positions[i + 2]);

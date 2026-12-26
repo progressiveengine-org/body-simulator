@@ -31,6 +31,7 @@
 
 #include "anatomy/auricle_ear_system.h"
 #include "anatomy/face_atlas.h"
+#include "anatomy/nasal_cavity_system.h"
 #include "anatomy/skeleton_mesh.h"
 #include "core/body_params.h"
 #include "core/human_genotype.h"
@@ -106,6 +107,7 @@ struct FaceHeadBuildOptions {
   float pupil_furrow_relief_01 = 0.45f;
   float pupil_fundus_reflex_01 = 0.0f;
   AuricleBuildOptions auricle{};      // Stage 4.13 SOTA external ear anatomy & GWAS genetic biodiversity!
+  NasalBuildOptions nasal{};          // Stage 4.14 SOTA internal nasal cavity, sinuses, vibrissae & 14-axis biodiversity!
 };
 
 struct FaceHeadBuildResult {
@@ -113,6 +115,8 @@ struct FaceHeadBuildResult {
   FaceAtlasLandmarks live_landmarks{};
   AuricleBiodiversityParams resolved_auricle{};
   AuricleMorphometryReport auricle_report{};
+  NasalBiodiversityParams resolved_nasal{};
+  NasalMorphometryReport nasal_report{};
   size_t layers_built = 0u;
   size_t total_vertices_added = 0u;
   size_t total_triangles_added = 0u;

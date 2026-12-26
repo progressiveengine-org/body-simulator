@@ -651,9 +651,11 @@ OralCavityLandmarks extract_oral_cavity_landmarks(
     }
   };
 
-  // Start from live facial mouth reference if provided, else derive from live cranium/jaw
+  // Start from live facial mouth reference if provided, else derive from live cranium/jaw.
+  // Never trust an unset zero-vector `tmj_pivot_ref` — always anchor TMJ on live `Jaw` condyle when unset!
+  const bool has_valid_tmj_ref = opt.has_live_mouth_ref && (len3(to_v3(opt.tmj_pivot_ref)) > 0.05f);
   V3 m_ctr = opt.has_live_mouth_ref ? to_v3(opt.mouth_ctr_ref) : V3{0.0f, 0.618f * h_scale, 0.095f * h_scale};
-  V3 tmj = opt.has_live_mouth_ref ? to_v3(opt.tmj_pivot_ref) : V3{0.0f, 0.668f * h_scale, 0.008f * h_scale};
+  V3 tmj = has_valid_tmj_ref ? to_v3(opt.tmj_pivot_ref) : V3{0.0f, 0.668f * h_scale, 0.008f * h_scale};
 
   if (up_teeth && lo_teeth) {
     V3 umn, umx, lmn, lmx;
@@ -686,7 +688,7 @@ OralCavityLandmarks extract_oral_cavity_landmarks(
     V3 jmn, jmx;
     bbox_of(*jaw, jmn, jmx);
     lm.found_live_jaw = true;
-    if (!opt.has_live_mouth_ref) {
+    if (!has_valid_tmj_ref) {
       tmj = {0.5f * (jmn.x + jmx.x), jmx.y - 0.006f * h_scale, jmn.z + 0.010f * h_scale};
     }
     // Locate exact posterior symphyseal mental spines (spinae mentales — M. genioglossus origin!)

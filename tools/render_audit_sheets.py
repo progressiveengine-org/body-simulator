@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v121"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v122"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -97,14 +97,14 @@ def main() -> int:
                      "--cam-y", "0.635", "--cam-z", "0.075", "--dist", "0.36", "--fov", "19", "--width", "1024",
                      "--height", "1024", "--out", f"{out}/{tag}_t01_hannah_open_mouth_protrude.png"],
         [exe, "--target", "CraniumMandible", "--oral-only", "--tongue", "tip_up", "--sex", "female", "--age", "23",
-         "--yaw", "18", "--pitch", "8", "--dist", "0.22", "--fov", "26", "--width", "1024", "--height", "1024",
+         "--yaw", "20", "--pitch", "6", "--dist", "2.35", "--fov", "26", "--width", "1024", "--height", "1024",
          "--out", f"{out}/{tag}_t02_ventral_frenulum_lingual_veins.png"],
         [exe, "--target", "CraniumMandible", "--oral-only", "--tongue", "rest", "--tongue-cutaway", "--sex", "male",
-         "--age", "25", "--yaw", "-82", "--pitch", "6", "--dist", "0.26", "--fov", "26", "--width", "1024",
+         "--age", "25", "--yaw", "-82", "--pitch", "6", "--dist", "2.45", "--fov", "26", "--width", "1024",
          "--height", "1024", "--out", f"{out}/{tag}_t03_sagittal_hydrostat_10muscles.png"],
         [exe, "--target", "CraniumMandible", "--oral-only", "--tongue", "protrude", "--tongue-geographic", "0.92",
          "--tongue-fissured", "0.55", "--tongue-coating", "0.44", "--sex", "female", "--age", "28", "--yaw", "16",
-         "--pitch", "34", "--dist", "0.24", "--fov", "26", "--width", "1024", "--height", "1024",
+         "--pitch", "36", "--dist", "2.35", "--fov", "26", "--width", "1024", "--height", "1024",
          "--out", f"{out}/{tag}_t04_dorsum_papillae_geographic_patho.png"],
 
         # Sheet 5 — Stage 4.10 SOTA Lacrimal Apparatus, Tear Physiology & Pass 2T Physical Refractive Tears
@@ -121,7 +121,7 @@ def main() -> int:
                      "--pitch", "2", "--cam-y", "0.672", "--cam-z", "0.05", "--dist", "0.46", "--fov", "20",
                      "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_l03_anna_unilateral_epiphora.png"],
         [exe, "--target", "CraniumMandible", "--face", "eyes", "--lacrimal-anatomy", "--tears", "welling",
-         "--sex", "female", "--age", "23", "--yaw", "22", "--pitch", "6", "--dist", "0.28", "--fov", "26",
+         "--sex", "female", "--age", "23", "--yaw", "22", "--pitch", "6", "--dist", "2.45", "--fov", "26",
          "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_l04_lacrimal_gland_canaliculi_nld.png"],
 
         # Sheet 6 — Stage 4.11 SOTA Pupillometry, Wyatt (2000) Elastic Iris Stroma, Anisocoria & Senile Miosis
@@ -177,6 +177,22 @@ def main() -> int:
                      "--dof", "0.18", "--grain", "0.003", "--yaw", "82", "--pitch", "2", "--cam-x", "0.082",
                      "--cam-y", "0.678", "--cam-z", "-0.015", "--dist", "0.25", "--fov", "19", "--width", "1024",
                      "--height", "1024", "--out", f"{out}/{tag}_e04_doc_64m_franks_crease_silver_tragi.png"],
+
+        # Sheet 9 — Stage 4.14 SOTA Nasal Cavity, Hyaline Cartilages, Erectile Turbinates, 4 Sinuses & 14-Axis GWAS Biodiversity
+        full_base + ["--outfit", "auto", "--character", "kemal_keller", "--nasal-preset", "aquiline_hump", "--skin-res", "2048",
+                     "--gaze-camera", "--dof", "0.18", "--grain", "0.003", "--yaw", "58", "--pitch", "0",
+                     "--cam-y", "0.668", "--cam-z", "0.070", "--dist", "0.34", "--fov", "18", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_n01_aquiline_hump_profile_macro.png"],
+        full_base + ["--outfit", "none", "--character", "fitz6", "--nasal-preset", "platyrrhine_broad", "--skin-res", "2048",
+                     "--gaze-camera", "--dof", "0.18", "--grain", "0.003", "--yaw", "26", "--pitch", "-8",
+                     "--cam-y", "0.665", "--cam-z", "0.075", "--dist", "0.34", "--fov", "18", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_n02_platyrrhine_broad_alae_nostrils.png"],
+        [exe, "--target", "CraniumMandible", "--nasal-anatomy", "--nasal-preset", "canonical", "--sex", "female",
+         "--age", "23", "--yaw", "32", "--pitch", "8", "--dist", "2.35", "--fov", "26", "--width", "1024",
+         "--height", "1024", "--out", f"{out}/{tag}_n03_hyaline_cartilages_and_4sinuses.png"],
+        [exe, "--target", "CraniumMandible", "--nasal-sagittal", "--nasal-preset", "deviated_rhinitis", "--sex", "male",
+         "--age", "32", "--yaw", "-82", "--pitch", "4", "--dist", "2.25", "--fov", "25", "--width", "1024",
+         "--height", "1024", "--out", f"{out}/{tag}_n04_sagittal_turbinates_kiesselbach_cn1.png"],
     ]
 
     # Sheet 0 — Full 12-Character Baunatal Union Cast Grid
@@ -279,6 +295,13 @@ def main() -> int:
            ("C. #10 Maxim (21M) Darwin's Tubercle + 42 deg Flare: Posterosuperior Cartilage Knob & Prominent Auricle", f"{out}/{tag}_e03_maxim_darwin_tubercle_42deg_flare.png"),
            ("D. #08 Doc (64M) Mature Senior Ear: 45 deg Frank's Sign Diagonal Crease, Age Elongation & Silver Tragi Hairs", f"{out}/{tag}_e04_doc_64m_franks_crease_silver_tragi.png")])
 
+    sheet(f"{tag}_sheet9_sota_nasal_cavity_biodiversity.png",
+          f"Body Simulator {tag} — Stage 4.14 SOTA Nasal Cavity, Hyaline Cartilages, Erectile Turbinates, 4 Sinuses & GWAS Biodiversity (2K)",
+          [("A. #03 Kemal Aquiline Dorsal Hump Profile: Rhinion Convexity, High Bridge & Thin Alar Rim SSS", f"{out}/{tag}_n01_aquiline_hump_profile_macro.png"),
+           ("B. Fitz VI Platyrrhine Broad Alae & Nostrils: GLI3/PAX1 Alar Flare, Wide Nostrils & Vestibule Depth", f"{out}/{tag}_n02_platyrrhine_broad_alae_nostrils.png"),
+           ("C. 3D Nasal Hyaline Cartilages & 4 Paranasal Sinuses: Septal/Lateral/Alar Crura + Frontal/Maxillary/Ethmoid/Sphenoid", f"{out}/{tag}_n03_hyaline_cartilages_and_4sinuses.png"),
+           ("D. Sagittal Rhinitis Cutaway: Deviated Septum, Kiesselbach's Plexus, Erectile Conchae, Regio Olfactoria CN I & Fluid", f"{out}/{tag}_n04_sagittal_turbinates_kiesselbach_cn1.png")])
+
     cast_labels = [
         ("#01 Lukas Weber (22) - Speaker", f"{out}/{tag}_c01_lukas.png"),
         ("#02 Artjom Reichert (22) - Spindle", f"{out}/{tag}_c02_artjom.png"),
@@ -304,7 +327,7 @@ def main() -> int:
         gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
         grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
     grid.save(os.path.join(out, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 8 audit sheets (sheet0..sheet7) in {out}", flush=True)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 10 audit sheets (sheet0..sheet9) in {out}", flush=True)
     return 0
 
 

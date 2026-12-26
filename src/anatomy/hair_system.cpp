@@ -596,12 +596,8 @@ HairBuildResult attach_hair_to_skeleton(
         const float wb = static_cast<float>(atlas->follicles[b * 4u]) / 255.0f;
         const float wc = static_cast<float>(atlas->follicles[c * 4u]) / 255.0f;
         if (wa < min_fw || wb < min_fw || wc < min_fw) continue;
-        // Omit cap triangles along frontal forehead hairline (using canonical atlas coords so morph=1 stays 1:1!)
-        const float rest_cz = (atlas->pos_female[a * 3u + 2u] + atlas->pos_female[b * 3u + 2u] + atlas->pos_female[c * 3u + 2u]) / 3.0f;
-        const float rest_cy = (atlas->pos_female[a * 3u + 1u] + atlas->pos_female[b * 3u + 1u] + atlas->pos_female[c * 3u + 1u]) / 3.0f;
-        const float rest_head_y = atlas->lm_female.eye_l[1] + 0.025f;
-        const float rest_head_z = atlas->lm_female.eye_l[2] - 0.070f;
-        if (rest_cz > rest_head_z + 0.036f && rest_cy < rest_head_y + 0.088f) continue;
+        // Keep continuous follicular base coverage over crown/parting (ZERO bald highway on top of head!),
+        // while smoothly sinking the frontal/temporal perimeter beneath skin via `lift` (ZERO flat temple edge!).
         // Respect mature temporal recession (e.g. Doc 64M)
         if (!opt.preserve_morph_topology && cfg.recession_m > 0.001f) {
           const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
@@ -614,11 +610,14 @@ HairBuildResult attach_hair_to_skeleton(
         auto get_v = [&](uint32_t vi) -> uint32_t {
           if (remap[vi] >= 0) return static_cast<uint32_t>(remap[vi]);
           const float fw = static_cast<float>(atlas->follicles[vi * 4u]) / 255.0f;
-          const float edge_t = smoothstep01(min_fw, min_fw + 0.24f, fw);
-          // Recess perimeter -1.6 mm cleanly inside skin; flush +0.3 mm on interior crown so ZERO stair-step cap shows!
-          const float crown_w = smoothstep01(0.20f, 0.80f, f_nrm[vi].y);
-          const float loft = is_short_cut ? (0.0005f + 0.0012f * crown_w) : 0.0004f;
-          const float lift = (-0.0016f + (0.0016f + loft) * edge_t) * h_scale;
+          const float edge_t = smoothstep01(min_fw, min_fw + 0.30f, fw);
+          // Smoothly recess frontal hairline & temporal perimeter -2.2 mm inside skin so ZERO flat polygon edge
+          // ever shows on Hannah's temple, while gently hugging the interior crown (+0.28 mm) under dense strands!
+          const float front_recess = smoothstep01(head_c.z + 0.022f * h_scale, head_c.z + 0.068f * h_scale, f_pos[vi].z) *
+                                     (1.0f - smoothstep01(head_c.y + 0.068f * h_scale, head_c.y + 0.102f * h_scale, f_pos[vi].y));
+          const float crown_w = smoothstep01(0.22f, 0.80f, f_nrm[vi].y);
+          const float loft = (is_short_cut ? (0.00035f + 0.00085f * crown_w) : 0.00030f) * (1.0f - 0.85f * front_recess);
+          const float lift = (-0.0022f + (0.0022f + loft) * edge_t * (1.0f - 0.65f * front_recess)) * h_scale;
           const V3 vp = f_pos[vi] + f_nrm[vi] * lift;
           const V3 flow = norm3(V3{0.0f, -0.35f, -0.92f} - f_nrm[vi] * dot3(V3{0.0f, -0.35f, -0.92f}, f_nrm[vi]));
           const uint32_t ni = static_cast<uint32_t>(scalp_mesh.positions.size() / 3u);
@@ -702,12 +701,13 @@ HairBuildResult attach_hair_to_skeleton(
           }
         } else {
           const float rel_part = root_p.x - cfg.part_x * h_scale;
-          const float side_sign = (std::fabs(cfg.part_x) > 0.002f) ? ((rel_part >= 0.0f) ? 1.0f : -1.0f)
-                                                                   : ((root_p.x >= 0.0f) ? 1.0f : -1.0f);
+          // Smooth hyperbolic parting transition instead of a hard +-1 jump so crown strands arch naturally
+          // across the midline without carving a 4 cm bald highway down the top of the head!
+          const float side_sign = std::tanh(rel_part / (0.015f * h_scale));
           const float step_len = len_m / static_cast<float>(n_seg);
           V3 cur = root_p;
-          const float rand_x = rand_signed(seed + 13u) * 0.12f;
-          const float rand_z = rand_signed(seed + 17u) * 0.12f;
+          const float rand_x = rand_signed(seed + 13u) * 0.14f;
+          const float rand_z = rand_signed(seed + 17u) * 0.14f;
           for (int k = 1; k <= n_seg; ++k) {
             const float t = static_cast<float>(k) / static_cast<float>(n_seg);
             const V3 surf_n = norm3(cur - head_c);
@@ -715,9 +715,9 @@ HairBuildResult attach_hair_to_skeleton(
             const float is_front = smoothstep01(0.18f, 0.65f, surf_n.z);
 
             V3 flow{
-                side_sign * (0.42f + 0.35f * (1.0f - cur_top) + 0.65f * is_front) - cfg.sweep_side * cur_top * 0.85f + rand_x,
+                side_sign * (0.28f + 0.34f * (1.0f - cur_top) + 0.38f * is_front) - cfg.sweep_side * cur_top * 0.85f + rand_x,
                 -0.88f * (0.35f + 0.65f * cfg.gravity) - 0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t),
-                -(0.35f + 0.85f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) - 0.82f * is_front + rand_z,
+                -(0.42f + 0.85f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) - 0.88f * is_front + rand_z,
             };
             const float along_n = dot3(flow, surf_n);
             V3 tang_dir = norm3(flow - surf_n * along_n);
@@ -1394,24 +1394,26 @@ HairBuildResult attach_hair_to_skeleton(
         continue;
       }
       if (is_male && groom > 0.30f && atlas->follicles[i * 4u + 3u] > 105u) continue;
-      // Keep cheeks, jawline, preauricular temples, lateral nose bridge & ear helix rim (exclude back of neck)
-      if (p.y > eye_l_r.y + 0.032f * h_scale || p.y < mouth_r.y - 0.068f * h_scale) continue;
+      // Restrict facial vellus to lateral cheeks, mandibular border, preauricular temples & ear helix rim
+      // (exclude central forehead, glabella & nasal bridge so zero stray scratches clutter front-on portraits!)
+      if (p.y > eye_l_r.y + 0.018f * h_scale || p.y < mouth_r.y - 0.062f * h_scale) continue;
       if (p.z < head_c.z - 0.025f * h_scale) continue;
+      if (std::fabs(p.x) < 0.026f * h_scale && p.y > nose_r.y - 0.008f * h_scale) continue;
       // Strict orbital/eyelid exclusion (zero vellus poking near cornea or lids!)
-      if (len3(p - eye_l_r) < 0.024f * h_scale || len3(p - eye_r_r) < 0.024f * h_scale) continue;
+      if (len3(p - eye_l_r) < 0.026f * h_scale || len3(p - eye_r_r) < 0.026f * h_scale) continue;
       // Strict vermilion lip & nostril exclusion
-      const float mlx = p.x / (0.033f * h_scale);
-      const float mly = (p.y - mouth_r.y) / (0.0125f * h_scale);
+      const float mlx = p.x / (0.036f * h_scale);
+      const float mly = (p.y - mouth_r.y) / (0.015f * h_scale);
       if (p.z > mouth_r.z - 0.022f * h_scale && (mlx * mlx + mly * mly) < 1.0f) continue;
-      if (std::fabs(p.x) < 0.015f * h_scale && p.y < nose_r.y - 0.002f * h_scale && p.y > mouth_r.y + 0.010f * h_scale &&
-          p.z > nose_r.z - 0.020f * h_scale) {
+      if (std::fabs(p.x) < 0.018f * h_scale && p.y < nose_r.y + 0.002f * h_scale && p.y > mouth_r.y + 0.008f * h_scale &&
+          p.z > nose_r.z - 0.022f * h_scale) {
         continue;
       }
       vellus_verts.push_back(static_cast<uint32_t>(i));
     }
 
     if (!vellus_verts.empty()) {
-      const size_t n_vel = static_cast<size_t>(std::max(450.0f, 1450.0f * dens_sc));
+      const size_t n_vel = static_cast<size_t>(std::max(420.0f, 1280.0f * dens_sc));
       std::vector<V3> vspine;
       const uint8_t m_vel = static_cast<uint8_t>(BoneMaterialKind::HairVellusPeachFuzz);
       for (size_t vi_i = 0; vi_i < n_vel; ++vi_i) {
@@ -1421,7 +1423,7 @@ HairBuildResult attach_hair_to_skeleton(
         const V3 jit_u = norm3(cross3(rn, (std::fabs(rn.y) < 0.88f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f}));
         const V3 jit_v = norm3(cross3(rn, jit_u));
         const V3 r0 = f_pos[vi] + jit_u * (rand_signed(seed + 1u) * 0.0020f * h_scale) +
-                      jit_v * (rand_signed(seed + 2u) * 0.0020f * h_scale) + rn * (0.00012f * h_scale);
+                      jit_v * (rand_signed(seed + 2u) * 0.0020f * h_scale) + rn * (0.00008f * h_scale);
 
         // Downy facial grain sweeps softly infero-posteriorly along cheeks/jaw & gently outward along ear rim!
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
@@ -1429,18 +1431,25 @@ HairBuildResult attach_hair_to_skeleton(
         const V3 flow_raw = is_ear
                                 ? V3{sx * 0.45f, -0.55f, -0.40f}
                                 : V3{sx * (0.28f + 0.16f * rand_signed(seed + 3u)), -0.82f, -0.35f};
-        const V3 tang = norm3(flow_raw - rn * (dot3(flow_raw, rn) * 0.68f) + rn * (is_ear ? 0.42f : 0.32f));
-        const float vlen = (0.0018f + 0.0020f * rand01(seed + 4u)) * (is_ear ? 1.15f : 1.0f) * h_scale;
+        const V3 tang = norm3(flow_raw - rn * (dot3(flow_raw, rn) * 0.72f) + rn * (is_ear ? 0.36f : 0.24f));
+        const float vlen = (0.0011f + 0.0012f * rand01(seed + 4u)) * (is_ear ? 1.15f : 1.0f) * h_scale;
 
         vspine.clear();
         vspine.push_back(r0);
-        vspine.push_back(r0 + tang * (vlen * 0.52f) + rn * (0.00028f * h_scale));
-        vspine.push_back(r0 + tang * vlen + V3{0.0f, -0.00032f * h_scale, 0.0f});
+        vspine.push_back(r0 + tang * (vlen * 0.52f) + rn * (0.00018f * h_scale));
+        vspine.push_back(r0 + tang * vlen + V3{0.0f, -0.00020f * h_scale, 0.0f});
 
-        // Subtle ribbon width (0.075 mm) softened by Pass 2T translucent grazing-rim shader -> zero harsh stubble!
+        // Ultra-fine 42 um shaft AND overwrite vertex normals with parent skin outward normal `rn` so Pass 2T
+        // `pow(1 - |N.V|, 3.6)` is strictly ZERO front-on and blooms ONLY on backlit 3/4 grazing silhouette rims!
+        const size_t nv_before = vellus.normals.size();
         emit_tapered_strand_tube(
-            vellus, vspine, 0.000075f * h_scale, 1.15f, m_vel, 4u, 4u, 1.0f,
-            0.35f, 0.96f, rand_signed(seed + 5u) * 0.06f);
+            vellus, vspine, 0.000042f * h_scale, 1.05f, m_vel, 4u, 4u, 1.0f,
+            0.30f, 0.96f, rand_signed(seed + 5u) * 0.06f);
+        for (size_t ni = nv_before; ni + 2u < vellus.normals.size(); ni += 3u) {
+          vellus.normals[ni] = rn.x;
+          vellus.normals[ni + 1u] = rn.y;
+          vellus.normals[ni + 2u] = rn.z;
+        }
         ++res.vellus_strands;
       }
 

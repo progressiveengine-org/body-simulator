@@ -287,7 +287,7 @@
   <header>
     <h1>
       Body Simulator
-      <span class="pill" id="hdr-version" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v118</span>
+      <span class="pill" id="hdr-version" style="background:rgba(82,183,255,0.16);border-color:rgba(82,183,255,0.45);color:#bfe4ff">v122</span>
       <span class="pill" id="hdr-source">102-CT + 20-Rig</span>
     </h1>
     <div class="toolbar-top">
@@ -349,7 +349,7 @@
           <div class="load-hdr-txt">
             <div class="load-title-row">
               <div class="load-title" id="load-title">Loading Body Simulator 3D Atlas</div>
-              <span class="load-ver-pill" id="load-ver-pill">v118</span>
+              <span class="load-ver-pill" id="load-ver-pill">v122</span>
             </div>
             <div class="load-sub" id="load-sub">Initializing clinical CT osteology, muscles &amp; internal organs...</div>
           </div>
@@ -376,7 +376,7 @@
           <button class="load-btn" id="load-retry-btn">Retry Download</button>
         </div>
         <div class="load-foot">
-          <span id="load-ver-foot">Body Simulator v118</span>
+          <span id="load-ver-foot">Body Simulator v122</span>
           <span id="load-build-foot">WebGL2 Studio</span>
         </div>
       </div>
@@ -2068,13 +2068,25 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 207) {
+    } else if (mId >= 159 && mId <= 210) {
       // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174, 177..180),
       // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183), Phase 5B Ganglia (181),
       // Phase 6A Adipose/Mammary (184..185), Stage 3 Hair (186..187), Stage 4 Clothing/Nails (188..197),
       // Stage 4.7 Eye Shells (198..200), Stage 4.9 Tongue (201..204), Stage 4.10 Tears (205),
-      // Stage 4.12 Vellus (206) & Stage 4.13 Auricular Elastic Cartilage (207)!
-      if (mId >= 207) {
+      // Stage 4.12 Vellus (206), Stage 4.13 Auricular Cartilage (207) & Stage 4.14 Nasal Anatomy (208..210)!
+      if (mId >= 210) {
+        baseCol = mix(vec3(0.74, 0.54, 0.20), vec3(0.90, 0.72, 0.34), nMid * 0.65 + nFine * 0.35);
+        rough = 0.19; sss = 0.76; coat = 0.80; coatRough = 0.055; f0Scalar = 0.036;
+        sssTint = vec3(0.98, 0.72, 0.28);
+      } else if (mId >= 209) {
+        baseCol = mix(vec3(0.56, 0.14, 0.17), vec3(0.76, 0.28, 0.30), nMid * 0.62 + nFine * 0.38);
+        rough = 0.14; sss = 0.88; coat = 0.94; coatRough = 0.034; f0Scalar = 0.038;
+        sssTint = vec3(0.98, 0.18, 0.18);
+      } else if (mId >= 208) {
+        baseCol = mix(vec3(0.72, 0.82, 0.88), vec3(0.88, 0.93, 0.96), nMid * 0.68 + nFine * 0.32);
+        rough = 0.24; sss = 0.86; coat = 0.52; coatRough = 0.12; f0Scalar = 0.038;
+        sssTint = vec3(0.74, 0.88, 0.98);
+      } else if (mId >= 207) {
         baseCol = mix(vec3(0.84, 0.74, 0.54), vec3(0.95, 0.87, 0.70), nMid * 0.65 + nFine * 0.35);
         rough = 0.28; sss = 0.84; coat = 0.42; coatRough = 0.16; f0Scalar = 0.036;
         sssTint = vec3(0.96, 0.68, 0.36);
@@ -12623,7 +12635,7 @@
     });
   });
 
-  const APP_VERSION = "v118";
+  const APP_VERSION = "v122";
   const APP_BUILD_SHA = "__BS_BUILD_SHA__";
   const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
   const LOADER_VQ = `?v=${APP_VERSION}`;

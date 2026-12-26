@@ -238,7 +238,7 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
   const float age_mat = smoothstep01(48.0f, 88.0f, age_f);
 
   // 1. Mechanistic GWAS coupling from HumanGenotype (`EDAR V370A` Adhikari 2015 + `ABCC11` Yoshiura 2006)
-  const float edar = static_cast<float>(std::clamp<uint8_t>(genotype.snps.edar_rs3827760, 0u, 2u)) * 0.5f;  // 0..1
+  const float edar = static_cast<float>(std::clamp<uint8_t>(genotype.snps.rs3827760_edar_g, 0u, 2u)) * 0.5f;  // 0..1
   p.earlobe_attachment_01 = clamp01(0.24f + 0.58f * edar);
   p.helix_roll_01 = clamp01(0.68f - 0.30f * edar);
   p.cerumen_wet_01 = clamp01(0.94f - 0.86f * edar);  // Tight geographic linkage of ABCC11 dry allele w/ EDAR V370A
