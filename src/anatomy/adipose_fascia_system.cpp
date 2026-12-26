@@ -1528,7 +1528,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             }
           }
         }
-        for (int grow = 0; grow < 2; ++grow) {
+        for (int grow = 0; grow < 3; ++grow) {
           std::vector<uint8_t> nxt_f = is_fold;
           for (size_t i = 0; i < nv; ++i) {
             if (is_fold[i]) continue;
@@ -1538,14 +1538,14 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           }
           is_fold.swap(nxt_f);
         }
-        for (int p = 0; p < 18; ++p) {
+        for (int p = 0; p < 36; ++p) {
           std::vector<V3> nxt = p_ref;
           for (size_t i = 0; i < nv; ++i) {
             if (!is_fold[i] || is_cuff[i] || adj[i].empty()) continue;
             V3 avg{0.0f, 0.0f, 0.0f};
             for (uint32_t nb : adj[i]) avg = avg + p_ref[nb];
             avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-            nxt[i] = lerp3(p_ref[i], avg, 0.65f);
+            nxt[i] = lerp3(p_ref[i], avg, 0.70f);
           }
           p_ref.swap(nxt);
         }
@@ -1571,8 +1571,8 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             p_ref[i].y > 0.68f * st_scale && p_ref[i].y < 1.15f * st_scale &&
             std::fabs(p_ref[i].x) > 0.055f * st_scale) {
           const V3 rad = norm3({p_ref[i].x, 0.0f, p_ref[i].z + 0.030f * st_scale});
-          if (dot3(n_probe[i], rad) < 0.42f) {
-            n_probe[i] = norm3(lerp3(n_probe[i], rad, 0.78f));
+          if (dot3(n_probe[i], rad) < 0.55f) {
+            n_probe[i] = norm3(lerp3(n_probe[i], rad, 0.82f));
           }
         }
       }
@@ -1588,17 +1588,19 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
         const uint8_t pr = atlas->part_region[i];
         float s_in = (pr == 0u) ? (-0.068f * st_scale) : ((pr == 3u || pr == 4u) ? (-0.052f * st_scale) : (-0.036f * st_scale));
         float s_out = 0.044f * st_scale;
-        const bool is_perineal_mid = (pr == 0u && std::fabs(p_ref[i].x) < 0.052f * st_scale && p_ref[i].y < 0.865f * st_scale);
+        const bool is_perineal_mid = (pr == 0u && std::fabs(p_ref[i].x) < 0.050f * st_scale &&
+                                      p_ref[i].y < 0.838f * st_scale && p_ref[i].z < 0.016f * st_scale);
         if (is_perineal_mid) {
-          // Smooth neutral perineal arch: cleanly covers anterior pelvic floor without downward ballooning!
+          // Smooth inferior/posterior perineal arch: never balloons downward while anterior mons covers 100%!
           s_in = -0.012f * st_scale;
           s_out = 0.012f * st_scale;
         } else if (pr == 1u || pr == 2u) {
           const float side_s = (pr == 1u) ? 1.0f : -1.0f;
-          if (n_probe[i].x * side_s < -0.20f && p_ref[i].y < 1.33f * st_scale) {
+          if (n_probe[i].x * side_s < -0.20f && p_ref[i].y > 1.14f * st_scale && p_ref[i].y < 1.33f * st_scale) {
+            // Strictly upper-arm axillary cleft only (never cap proximal forearm flexors below y = 1.14!)
             s_out = 0.010f * st_scale;
           } else {
-            s_out = 0.032f * st_scale;
+            s_out = 0.040f * st_scale;
           }
         } else if (pr == 0u && std::fabs(p_ref[i].x) > 0.115f * st_scale &&
                    p_ref[i].y > 1.14f * st_scale && p_ref[i].y < 1.34f * st_scale &&
