@@ -50,6 +50,22 @@ struct HumanSnpPanel {
   uint8_t rs1815739_actn3_c = 1u;     // ACTN3 R577X: 2(CC/RR)=power/hypertrophy, 0(TT/XX)=endurance
   uint8_t rs9939609_fto_a = 0u;       // FTO: adiposity polygenic predisposition
   uint8_t rs1229984_adh1b_t = 0u;     // ADH1B: alcohol dehydrogenase / vascular flushing propensity
+
+  // Stage 4.30 Clinical GWAS Disease-Susceptibility Loci (peer-reviewed ClinVar / UK Biobank / GWAS Catalog)
+  uint8_t rs429358_apoe_e4 = 0u;      // APOE e4 (C): late-onset Alzheimer's (OR ~3.2 het / ~12 hom) & LDL/CAD
+  uint8_t rs7903146_tcf7l2_t = 0u;    // TCF7L2 (T): strongest common Type 2 Diabetes locus (OR ~1.40/allele)
+  uint8_t rs1333049_9p21_c = 0u;      // 9p21.3 CDKN2B-AS1 (C): CAD, AMI & Thoracic Aortic Aneurysm (OR ~1.30/allele)
+  uint8_t rs6511720_ldlr_g = 1u;      // LDLR (G risk vs T protective): LDL-cholesterol & atherosclerosis
+  uint8_t rs28929474_serpina1_z = 0u; // SERPINA1 Pi*Z (E342K): Alpha-1 Antitrypsin panacinar COPD & cirrhosis
+  uint8_t rs738409_pnpla3_g = 0u;     // PNPLA3 I148M (G): MASLD hepatic steatosis & cirrhosis (OR ~2.1/allele)
+  uint8_t rs1800012_col1a1_t = 0u;    // COL1A1 Sp1 (T): lower bone mineral density & osteoporotic fracture risk
+  uint8_t rs6025_f5_leiden_a = 0u;    // Factor V Leiden R506Q (A): APC resistance -> DVT / Pulmonary Embolism
+  uint8_t rs2476601_ptpn22_t = 0u;    // PTPN22 R620W (T): shared autoimmunity (T1DM, RA, SLE, Graves')
+  uint8_t rs2187668_hla_dq2_t = 0u;   // HLA-DQ2.5 (T): Celiac Disease villous atrophy & autoimmune predisposition
+  uint8_t rs34637584_lrrk2_a = 0u;    // LRRK2 G2019S (A): high-penetrance Parkinson's disease susceptibility
+  uint8_t rs16890979_slc2a9_c = 1u;   // SLC2A9 Val253Ile (C risk): renal urate retention & Gout hyperuricemia
+  uint8_t rs10484554_hla_c06_t = 0u;  // HLA-C*06:02 (T): Psoriasis vulgaris plaque susceptibility (OR ~3.5/allele)
+  uint8_t rs35705950_muc5b_t = 0u;    // MUC5B promoter (T): Idiopathic Pulmonary Fibrosis (OR ~5.0 het / ~15 hom)
 };
 
 /// Individual acquired cutaneous markings & environmental solar history (adult 18-95y).
@@ -109,10 +125,12 @@ struct GenotypePhenotype {
   std::array<float, 3> skin_albedo_linear{0.76f, 0.56f, 0.47f};
   std::array<float, 3> sss_radius_mm{3.55f, 1.32f, 0.66f};
 
-  // Recommended musculoskeletal/adiposity baselines coupled to ACTN3/FTO/polygenic scores
+  // Recommended musculoskeletal/adiposity baselines coupled to ACTN3/FTO/COL1A1/PAX3/polygenic scores
   double derived_smmi = 7.8;
   double derived_body_fat_fraction = 0.21;
   double derived_frame_scale = 1.0;
+  float derived_nasal_bridge_z = 0.0f;       // PAX3 rs4864809 nasion height z-shift [-1..+1]
+  float derived_bone_density_z = 0.0f;       // COL1A1 Sp1 + frame skeletal BMD z-shift [-2..+1.5]
 };
 
 /// Curated adult character & Fitzpatrick diversity presets (strictly ages 20-64; NO minors!).

@@ -8683,6 +8683,234 @@
         </div>
       </div>
       <div class="card">
+        <h3>Live Clinical Physiology Monitor (Stage 4.29)</h3>
+        ${(() => {
+          const dp = evalViewerDiseasePanel();
+          const pMon = state.physMonTab || "ecg";
+          const monTabs = [
+            ["ecg", "12-Lead ECG"],
+            ["spiro", "Spirometry"],
+            ["audio", "Audiogram"],
+            ["plr", "Pupil Reflex"],
+            ["horm", "Hormones"],
+          ].map(([k, lbl]) => `<button class="mini-btn${pMon===k?" active":""}" data-pmon="${k}" style="flex:1;padding:3px 2px;font-size:9.5px">${lbl}</button>`).join("");
+
+          const S = id => Math.max(0, Math.min(1, state.conditionsSev[id] || 0));
+          const sAmi = S("ami"), sAf = S("afib"), sHtn = S("htn"), sAs = S("as"), sHcm = S("hcm");
+          const sCkd = S("ckd"), sCopd = S("copd"), sAst = S("asthma"), sIpf = S("ipf");
+          const sPrb = S("presby"), sPco = isMale ? 0 : S("pcos"), sCsh = S("cush"), sAdd = S("addis");
+
+          let svgHtml = "";
+          let monCaption = "";
+
+          if (pMon === "ecg") {
+            const effHr = Math.max(38, Math.min(185, dp.hr + Math.max(0, state.physMets - 1) * 11));
+            const rrSec = 60 / effHr;
+            const stElev = sAmi * 0.95;
+            const lvh = Math.min(1, sHtn * 0.65 + sAs * 0.85 + sHcm * 0.95);
+            const hyperK = Math.max(0, (sCkd - 0.45) / 0.55);
+            const gCurve = (x, mu, sig) => Math.exp(-0.5 * Math.pow((x - mu) / sig, 2));
+            const makeLeadPath = (yBase, ampScale, leadType) => {
+              const pts = [];
+              const W = 290, T = 2.6;
+              for (let i = 0; i <= 145; ++i) {
+                const t = (i / 145) * T;
+                // Irregularly irregular R-R modulation in Atrial Fibrillation
+                const beatIdx = Math.floor(t / rrSec);
+                const jit = sAf > 0.15 ? (((beatIdx * 37) % 11) - 5) * 0.032 * sAf : 0;
+                const ph = ((t / Math.max(0.32, rrSec + jit)) % 1.0);
+                let v = 0;
+                if (sAf > 0.15) {
+                  v += (Math.sin(t * 42) * 0.045 + Math.sin(t * 67 + 1.3) * 0.035) * sAf;
+                } else {
+                  v += 0.14 * gCurve(ph, 0.14, 0.026);
+                }
+                const qAmp = leadType === "V2" ? 0.05 : -0.10;
+                const rAmp = leadType === "V2" ? (0.45 - 0.18 * lvh) : (1.0 + 0.52 * lvh);
+                const sAmp = leadType === "V2" ? (-0.95 - 0.55 * lvh) : (-0.22 - 0.12 * lvh);
+                v += qAmp * gCurve(ph, 0.23, 0.010);
+                v += rAmp * gCurve(ph, 0.26, 0.012);
+                v += sAmp * gCurve(ph, 0.295, 0.013);
+                // ST segment (AMI elevation in II/V2, LVH strain depression in V5)
+                const stShift = (leadType === "V2" ? stElev * 0.48 : (leadType === "II" ? stElev * 0.28 : -lvh * 0.18 + stElev * 0.14));
+                v += stShift * gCurve(ph, 0.37, 0.052);
+                // T-wave (peaked hyperkalemia in CKD, hyperacute in AMI, inverted strain in V5 LVH)
+                const tAmp = (leadType === "V5" && lvh > 0.55 ? -0.24 * lvh : 0.30) + hyperK * 0.38 + stElev * 0.22;
+                const tWid = Math.max(0.022, 0.048 - hyperK * 0.018);
+                v += tAmp * gCurve(ph, 0.48, tWid);
+                const x = (i / 145) * W;
+                const y = yBase - v * ampScale;
+                pts.push(`${i===0?"M":"L"}${x.toFixed(1)},${y.toFixed(1)}`);
+              }
+              return pts.join(" ");
+            };
+            const qtcMs = Math.round(410 + 28 * sHcm + 18 * sAmi + 14 * sCkd);
+            const rhythmLbl = sAf > 0.15 ? "ATRIAL FIBRILLATION" : (sAmi > 0.2 ? "STEMI (ST-ELEVATION)" : (lvh > 0.5 ? "SINUS + LVH STRAIN" : (effHr > 100 ? "SINUS TACHYCARDIA" : (effHr < 58 ? "SINUS BRADYCARDIA" : "NORMAL SINUS"))));
+            svgHtml = `<svg viewBox="0 0 290 118" style="width:100%;height:118px;background:#0a111a;border:1px solid #1f3348;border-radius:6px">
+              <defs><pattern id="ecgG" width="14.5" height="14.5" patternUnits="userSpaceOnUse"><path d="M14.5 0H0V14.5" fill="none" stroke="#16293d" stroke-width="0.6"/></pattern></defs>
+              <rect width="290" height="118" fill="url(#ecgG)"/>
+              <text x="5" y="13" fill="#4ade80" font-size="8" font-family="monospace">II</text>
+              <path d="${makeLeadPath(24, 15, "II")}" fill="none" stroke="#4ade80" stroke-width="1.35"/>
+              <text x="5" y="51" fill="#38bdf8" font-size="8" font-family="monospace">V2</text>
+              <path d="${makeLeadPath(62, 13, "V2")}" fill="none" stroke="#38bdf8" stroke-width="1.35"/>
+              <text x="5" y="89" fill="#fbbf24" font-size="8" font-family="monospace">V5</text>
+              <path d="${makeLeadPath(100, 14, "V5")}" fill="none" stroke="#fbbf24" stroke-width="1.35"/>
+            </svg>`;
+            monCaption = `<b style="color:${(sAmi>0.2||sAf>0.15)?"#f87171":"#4ade80"}">${rhythmLbl}</b> &middot; HR ${Math.round(effHr)} bpm &middot; QTc ${qtcMs}ms &middot; EF ${dp.ef.toFixed(0)}%`;
+          } else if (pMon === "spiro") {
+            const fvcR = Math.max(0.28, (dp.fev1Pred / Math.max(0.25, dp.fev1Fvc)) * 0.83 / 100);
+            const pefR = Math.max(0.22, dp.fev1Pred / 100);
+            const scoop = Math.min(0.85, sCopd * 0.85 + sAst * 0.50);
+            const mkLoop = (fvcS, pefS, sc) => {
+              const x0 = 28 + (1 - fvcS) * 105, x1 = 262 - (1 - fvcS) * 20;
+              const yZero = 74;
+              const pts = [];
+              // Expiratory curve (top)
+              for (let i = 0; i <= 40; ++i) {
+                const u = i / 40;
+                const x = x0 + u * (x1 - x0);
+                const rise = u < 0.14 ? Math.sin((u / 0.14) * Math.PI * 0.5) : Math.pow(Math.max(0, 1 - (u - 0.14) / 0.86), 1.0 + sc * 2.4);
+                const y = yZero - rise * 56 * pefS;
+                pts.push(`${i===0?"M":"L"}${x.toFixed(1)},${y.toFixed(1)}`);
+              }
+              // Inspiratory curve (bottom semicircle)
+              for (let i = 40; i >= 0; --i) {
+                const u = i / 40;
+                const x = x0 + u * (x1 - x0);
+                const y = yZero + Math.sin(u * Math.PI) * 32 * Math.min(1, pefS * 0.75 + 0.25);
+                pts.push(`L${x.toFixed(1)},${y.toFixed(1)}`);
+              }
+              return pts.join(" ") + " Z";
+            };
+            const patLbl = sIpf > 0.25 ? "RESTRICTIVE (IPF)" : (dp.gold > 0 ? `OBSTRUCTIVE GOLD ${dp.gold}` : (sAst > 0.2 ? "ASTHMA REVERSIBLE" : "NORMAL SPIROMETRY"));
+            svgHtml = `<svg viewBox="0 0 290 118" style="width:100%;height:118px;background:#0a111a;border:1px solid #1f3348;border-radius:6px">
+              <line x1="24" y1="74" x2="274" y2="74" stroke="#2d445c" stroke-width="1"/>
+              <line x1="28" y1="10" x2="28" y2="112" stroke="#2d445c" stroke-width="1"/>
+              <path d="${mkLoop(1.0, 1.0, 0.0)}" fill="none" stroke="#475569" stroke-width="1" stroke-dasharray="3,3"/>
+              <path d="${mkLoop(Math.min(1.05, fvcR), Math.min(1.05, pefR), scoop)}" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="1.8"/>
+              <text x="34" y="18" fill="#94a3b8" font-size="8" font-family="monospace">Flow L/s (Exp + / Insp -)</text>
+              <text x="210" y="70" fill="#94a3b8" font-size="8" font-family="monospace">Volume (L)</text>
+            </svg>`;
+            monCaption = `<b style="color:${(dp.gold>0||sIpf>0.25)?"#fb923c":"#38bdf8"}">${patLbl}</b> &middot; FEV1 ${dp.fev1Pred.toFixed(0)}% &middot; FEV1/FVC ${(dp.fev1Fvc*100).toFixed(0)}%`;
+          } else if (pMon === "audio") {
+            const freqs = [250, 500, 1000, 2000, 4000, 8000];
+            const ageDrop = Math.max(0, state.ageYears - 38) * 0.42;
+            const dbVals = freqs.map((f, idx) => {
+              const hf = Math.pow(idx / 5, 2.1);
+              return Math.min(95, 6 + hf * (ageDrop + sPrb * 58) + (idx >= 3 ? sPrb * 12 : 0));
+            });
+            const mkPts = off => dbVals.map((db, idx) => {
+              const x = 36 + idx * 46;
+              const y = 14 + (Math.min(100, db + off) / 100) * 88;
+              return `${idx===0?"M":"L"}${x.toFixed(1)},${y.toFixed(1)}`;
+            }).join(" ");
+            svgHtml = `<svg viewBox="0 0 290 118" style="width:100%;height:118px;background:#0a111a;border:1px solid #1f3348;border-radius:6px">
+              <rect x="28" y="14" width="248" height="22" fill="rgba(74,222,128,0.08)"/>
+              <line x1="28" y1="36" x2="276" y2="36" stroke="#22c55e" stroke-width="0.7" stroke-dasharray="2,2"/>
+              <line x1="28" y1="68" x2="276" y2="68" stroke="#f59e0b" stroke-width="0.6" stroke-dasharray="2,2"/>
+              <path d="${mkPts(0)}" fill="none" stroke="#f87171" stroke-width="1.6"/>
+              <path d="${mkPts(2.5)}" fill="none" stroke="#60a5fa" stroke-width="1.4" stroke-dasharray="4,2"/>
+              ${freqs.map((f, i) => `<text x="${30 + i*46}" y="112" fill="#94a3b8" font-size="7.5" font-family="monospace">${f>=1000?(f/1000)+"k":f}</text>`).join("")}
+              <text x="4" y="22" fill="#94a3b8" font-size="7.5" font-family="monospace">0dB</text>
+              <text x="4" y="68" fill="#94a3b8" font-size="7.5" font-family="monospace">60</text>
+              <text x="4" y="102" fill="#94a3b8" font-size="7.5" font-family="monospace">100</text>
+            </svg>`;
+            monCaption = `4-8kHz Threshold: <b style="color:${dp.hfHear>35?"#f87171":"#4ade80"}">${dp.hfHear.toFixed(0)} dB HL</b> &middot; <span style="color:#f87171">R(O)</span> / <span style="color:#60a5fa">L(X)</span>`;
+          } else if (pMon === "plr") {
+            const pr = evalViewerGenotypeSkin().pupilReadout;
+            const mkPlr = (dBase, fixed) => {
+              const pts = [];
+              for (let i = 0; i <= 80; ++i) {
+                const t = (i / 80) * 4.0; // 0..4s, flash at t=0.5s
+                let d = dBase;
+                if (!fixed && t > 0.72) {
+                  const dt = t - 0.72;
+                  const constr = Math.max(0, dBase - 2.1) * 0.62 * (1 - Math.exp(-dt / 0.16)) * Math.exp(-dt / 1.45);
+                  d = Math.max(1.5, dBase - constr);
+                }
+                const x = 28 + (i / 80) * 250;
+                const y = 104 - ((d - 1.0) / 8.0) * 88;
+                pts.push(`${i===0?"M":"L"}${x.toFixed(1)},${y.toFixed(1)}`);
+              }
+              return pts.join(" ");
+            };
+            const fixL = (state.pupilPreset === "atropine" || state.pupilPreset === "pinpoint");
+            const fixR = fixL || (state.pupilPreset === "cn3_r");
+            svgHtml = `<svg viewBox="0 0 290 118" style="width:100%;height:118px;background:#0a111a;border:1px solid #1f3348;border-radius:6px">
+              <rect x="59" y="10" width="13" height="96" fill="rgba(250,204,21,0.18)"/>
+              <text x="54" y="19" fill="#facc15" font-size="7.5" font-family="monospace">Flash</text>
+              <path d="${mkPlr(pr.dL, fixL)}" fill="none" stroke="#60a5fa" stroke-width="1.7"/>
+              <path d="${mkPlr(pr.dR, fixR)}" fill="none" stroke="#f472b6" stroke-width="1.5" stroke-dasharray="4,2"/>
+              <text x="4" y="20" fill="#94a3b8" font-size="7.5" font-family="monospace">9mm</text>
+              <text x="4" y="64" fill="#94a3b8" font-size="7.5" font-family="monospace">5mm</text>
+              <text x="4" y="104" fill="#94a3b8" font-size="7.5" font-family="monospace">1mm</text>
+              <text x="195" y="114" fill="#94a3b8" font-size="7.5" font-family="monospace">0 &rarr; 4.0 sec</text>
+            </svg>`;
+            monCaption = `PLR (<span style="color:#60a5fa">L ${pr.dL.toFixed(1)}mm</span> / <span style="color:#f472b6">R ${pr.dR.toFixed(1)}mm</span>) &middot; Preset: <b>${state.pupilPreset}</b>`;
+          } else {
+            // Hormones: Female 28-day menstrual cycle (E2, Prog, LH) OR Male 24h Circadian (Cortisol, Testo, Melatonin)
+            const meno = isMale ? 0 : Math.max(0, Math.min(1, (state.ageYears - 48) / 8));
+            const gC = (x, m, s) => Math.exp(-0.5 * Math.pow((x - m) / s, 2));
+            if (!isMale && meno < 0.75) {
+              const mkF = fn => Array.from({length: 57}, (_, i) => {
+                const day = 1 + (i / 56) * 27;
+                const x = 24 + (i / 56) * 254;
+                const y = 104 - Math.max(0, Math.min(1, fn(day))) * 88;
+                return `${i===0?"M":"L"}${x.toFixed(1)},${y.toFixed(1)}`;
+              }).join(" ");
+              const pE2 = mkF(d => (1 - meno * 0.75) * (0.15 + 0.72 * gC(d, 13.0, 2.3) * (1 - 0.55 * sPco) + 0.36 * gC(d, 21.5, 3.6) * (1 - 0.65 * sPco) + 0.20 * sPco));
+              const pPrg = mkF(d => (1 - meno * 0.85) * (1 - 0.82 * sPco) * (0.04 + 0.82 * gC(d, 21.5, 3.3)));
+              const pLh = mkF(d => (0.14 + 0.32 * sPco) + 0.84 * gC(d, 14.0, 1.05) * (1 - 0.75 * sPco));
+              svgHtml = `<svg viewBox="0 0 290 118" style="width:100%;height:118px;background:#0a111a;border:1px solid #1f3348;border-radius:6px">
+                <line x1="146" y1="10" x2="146" y2="104" stroke="#334155" stroke-dasharray="2,2"/>
+                <path d="${pE2}" fill="none" stroke="#f472b6" stroke-width="1.6"/>
+                <path d="${pPrg}" fill="none" stroke="#38bdf8" stroke-width="1.6"/>
+                <path d="${pLh}" fill="none" stroke="#facc15" stroke-width="1.5"/>
+                <text x="26" y="114" fill="#94a3b8" font-size="7.5" font-family="monospace">Day 1</text>
+                <text x="132" y="114" fill="#facc15" font-size="7.5" font-family="monospace">Ov D14</text>
+                <text x="246" y="114" fill="#94a3b8" font-size="7.5" font-family="monospace">Day 28</text>
+              </svg>`;
+              monCaption = `<span style="color:#f472b6">E2</span> &middot; <span style="color:#38bdf8">Progesterone</span> &middot; <span style="color:#facc15">LH</span> ${sPco>0.2?"(PCOS Anovulatory LH:FSH>2.5!)":"(28-Day Cycle)"}`;
+            } else {
+              const mkH = fn => Array.from({length: 49}, (_, i) => {
+                const h = (i / 48) * 24;
+                const x = 24 + (i / 48) * 254;
+                const y = 104 - Math.max(0, Math.min(1, fn(h))) * 88;
+                return `${i===0?"M":"L"}${x.toFixed(1)},${y.toFixed(1)}`;
+              }).join(" ");
+              const pCort = mkH(h => Math.min(1, (0.16 + 0.62 * gC(h, 8.0, 2.8) + 0.16 * gC(h, 14.0, 4.0)) * (1 - 0.78 * sAdd) + 0.55 * sCsh));
+              const pTest = mkH(h => (isMale ? 0.55 : 0.12) * (0.78 + 0.26 * gC(h, 7.5, 4.5)));
+              const pMel  = mkH(h => 0.05 + 0.75 * (gC(h, 2.5, 2.6) + gC(h, 26.5, 2.6)));
+              svgHtml = `<svg viewBox="0 0 290 118" style="width:100%;height:118px;background:#0a111a;border:1px solid #1f3348;border-radius:6px">
+                <path d="${pCort}" fill="none" stroke="#fb923c" stroke-width="1.6"/>
+                <path d="${pTest}" fill="none" stroke="#4ade80" stroke-width="1.5"/>
+                <path d="${pMel}" fill="none" stroke="#a78bfa" stroke-width="1.5"/>
+                <text x="26" y="114" fill="#94a3b8" font-size="7.5" font-family="monospace">00:00</text>
+                <text x="106" y="114" fill="#fb923c" font-size="7.5" font-family="monospace">08:00 CAR</text>
+                <text x="248" y="114" fill="#94a3b8" font-size="7.5" font-family="monospace">24:00</text>
+              </svg>`;
+              monCaption = `<span style="color:#fb923c">Cortisol ${dp.cortisol.toFixed(0)}</span> &middot; <span style="color:#4ade80">Testo</span> &middot; <span style="color:#a78bfa">Melatonin</span> ${sCsh>0.2?"(Cushing's High)":(sAdd>0.2?"(Addison's Low)":"(24h Axis)")}`;
+            }
+          }
+
+          return `
+            <div style="display:flex;gap:3px;margin-bottom:6px">${monTabs}</div>
+            ${svgHtml}
+            <div style="margin-top:4px;font-size:10px;color:#b8c7e0">${monCaption}</div>
+            <div style="margin-top:8px;padding-top:6px;border-top:1px solid #1e2a3d">
+              <div style="font-size:10px;color:#8bb4ff;font-weight:600;margin-bottom:4px">Interactive 3D Organ Cutaway Presets:</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
+                <button class="mini-btn" data-cut="heart" style="padding:4px;font-size:10px">Heart 4-Chamber</button>
+                <button class="mini-btn" data-cut="lungs" style="padding:4px;font-size:10px">Lung Alveoli &amp; Bronchi</button>
+                <button class="mini-btn" data-cut="abdomen" style="padding:4px;font-size:10px">Liver, GI &amp; Kidneys</button>
+                <button class="mini-btn" data-cut="brain" style="padding:4px;font-size:10px">Sagittal Brain &amp; CSF</button>
+                <button class="mini-btn" data-cut="reset" style="grid-column:1 / -1;padding:4px;font-size:10px">Reset Cutaway (Intact View)</button>
+              </div>
+            </div>
+          `;
+        })()}
+      </div>
+      <div class="card">
         <h3>Phase 3.5 Physiology &amp; Neuro-Sensory Lab</h3>
         ${(() => {
           const fat = state.physBodyFat;
@@ -8833,6 +9061,52 @@
     el.querySelector("#ph-tox").addEventListener("change", e => { state.physToxin = e.target.value; renderStatsTab(); });
     el.querySelector("#ph-strk").addEventListener("input", e => { state.physStrokeCms = parseFloat(e.target.value); renderStatsTab(); });
     el.querySelector("#ph-ct").addEventListener("input", e => { state.physContactC = parseFloat(e.target.value); renderStatsTab(); });
+    el.querySelectorAll("[data-pmon]").forEach(b => b.addEventListener("click", () => {
+      state.physMonTab = b.dataset.pmon;
+      renderStatsTab();
+    }));
+    el.querySelectorAll("[data-cut]").forEach(b => b.addEventListener("click", () => {
+      const mode = b.dataset.cut;
+      const setSlice = (axis, norm) => {
+        state.sliceAxis = axis;
+        state.sliceNorm = norm;
+        const sa = document.getElementById("slice-axis");
+        const ss = document.getElementById("slice-slider");
+        const sv = document.getElementById("slice-val");
+        if (sa) sa.value = String(axis);
+        if (ss) ss.value = norm.toFixed(2);
+        if (sv) sv.textContent = norm >= 1.02 ? "Off" : `${Math.round((norm * 0.5 + 0.5) * 100)}%`;
+      };
+      if (mode === "reset") {
+        setSlice(1, 1.05);
+        state.showMuscles = true;
+        const bm = document.getElementById("btn-muscles"); if (bm) bm.classList.add("active");
+        resetCamera();
+        return;
+      }
+      if (state.currentMeshKey !== "FullSkeleton206") selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+      state.showMuscles = false; state.showSkin = false; state.showAdipose = false; state.showFascia = false;
+      state.showOrgans = true; state.showLungs = true; state.showHepatobiliary = true; state.showGI = true; state.showRenal = true; state.showCns = true;
+      const bm = document.getElementById("btn-muscles"); if (bm) bm.classList.remove("active");
+      const bs = document.getElementById("btn-skin"); if (bs) bs.classList.remove("active");
+      if (mode === "heart") {
+        setSlice(2, 0.08);
+        state.targetYaw = 0.22; state.targetPitch = 0.06; state.targetDist = 0.62;
+        state.targetPanX = 0.02; state.targetPanY = 0.34; state.targetPanZ = 0.02;
+      } else if (mode === "lungs") {
+        setSlice(0, 0.04);
+        state.targetYaw = 0.82; state.targetPitch = 0.10; state.targetDist = 0.72;
+        state.targetPanX = 0.0; state.targetPanY = 0.36; state.targetPanZ = 0.0;
+      } else if (mode === "abdomen") {
+        setSlice(1, 0.24);
+        state.targetYaw = 0.32; state.targetPitch = 0.52; state.targetDist = 0.74;
+        state.targetPanX = 0.0; state.targetPanY = 0.14; state.targetPanZ = 0.0;
+      } else if (mode === "brain") {
+        setSlice(0, 0.00);
+        state.targetYaw = 1.48; state.targetPitch = 0.08; state.targetDist = 0.48;
+        state.targetPanX = 0.0; state.targetPanY = 0.68; state.targetPanZ = 0.0;
+      }
+    }));
   }
 
   // =========================================================================
@@ -8898,6 +9172,55 @@
   state.conditionsCat = "All";
   state.conditionsSev = {};
   state.conditionsSeed = 101;
+  state.gwasSnps = {
+    apoe4: 0, tcf7l2: 0, p921: 0, ldlr: 1, serpina1: 0, pnpla3: 0,
+    col1a1: 0, f5leiden: 0, ptpn22: 0, hladq2: 0, lrrk2: 0, slc2a9: 1, hlac06: 0, muc5b: 0,
+  };
+  const GWAS_SNP_CATALOG = [
+    { key: "apoe4",    gene: "APOE e4",    rs: "rs429358",   role: "Alzheimer's / CAD",   labels: ["e3/e3", "e3/e4", "e4/e4"] },
+    { key: "tcf7l2",   gene: "TCF7L2",     rs: "rs7903146",  role: "Type 2 Diabetes",     labels: ["CC", "CT", "TT"] },
+    { key: "p921",     gene: "9p21.3",     rs: "rs1333049",  role: "CAD / AMI / TAA",     labels: ["GG", "GC", "CC"] },
+    { key: "ldlr",     gene: "LDLR",       rs: "rs6511720",  role: "LDL / CAD",           labels: ["TT", "GT", "GG"] },
+    { key: "serpina1", gene: "SERPINA1",   rs: "rs28929474", role: "Alpha-1 COPD/Liver",  labels: ["MM", "MZ", "ZZ"] },
+    { key: "pnpla3",   gene: "PNPLA3",     rs: "rs738409",   role: "MASLD / Cirrhosis",   labels: ["CC", "CG", "GG"] },
+    { key: "col1a1",   gene: "COL1A1",     rs: "rs1800012",  role: "Osteoporosis BMD",    labels: ["GG", "GT", "TT"] },
+    { key: "f5leiden", gene: "F5 Leiden",  rs: "rs6025",     role: "DVT / PE Clots",      labels: ["GG", "GA", "AA"] },
+    { key: "ptpn22",   gene: "PTPN22",     rs: "rs2476601",  role: "T1DM/RA/SLE/Graves",  labels: ["GG", "GA", "AA"] },
+    { key: "hladq2",   gene: "HLA-DQ2.5",  rs: "rs2187668",  role: "Celiac / Autoimmune", labels: ["CC", "CT", "TT"] },
+    { key: "lrrk2",    gene: "LRRK2",      rs: "rs34637584", role: "Parkinson's G2019S",  labels: ["GG", "GA", "AA"] },
+    { key: "slc2a9",   gene: "SLC2A9",     rs: "rs16890979", role: "Gout / Urate",        labels: ["TT", "CT", "CC"] },
+    { key: "hlac06",   gene: "HLA-C*06",   rs: "rs10484554", role: "Psoriasis Plaques",   labels: ["CC", "CT", "TT"] },
+    { key: "muc5b",    gene: "MUC5B",      rs: "rs35705950", role: "Pulm. Fibrosis IPF",  labels: ["GG", "GT", "TT"] },
+  ];
+  function evalViewerGwasPrs() {
+    const s = state.gwasSnps;
+    const oddsProb = (p, rr) => { const o = (p / (1 - p)) * rr; return o / (1 + o); };
+    const mk = (id, name, logOr, sd, baseP, condIds) => {
+      const or = Math.exp(Math.max(-2.0, Math.min(3.6, logOr)));
+      const z = Math.max(-3.0, Math.min(4.2, logOr / sd));
+      const pct = Math.max(1, Math.min(99.9, normCdf(z) * 100));
+      const life = oddsProb(baseP, or) * 100;
+      return { id, name, or, z, pct, life, condIds };
+    };
+    const axes = [
+      mk("cad",   "CAD & AMI",            0.27*s.p921 + 0.17*(s.ldlr-1) + 0.30*s.apoe4, 0.42, 0.16, ["cad", "ami"]),
+      mk("t2d",   "Type 2 Diabetes",      0.34*s.tcf7l2, 0.46, 0.14, ["t2dm"]),
+      mk("alz",   "Alzheimer's Dementia", s.apoe4>=2?Math.log(12):s.apoe4>=1?Math.log(3.2):0, 0.72, 0.09, ["alzh"]),
+      mk("park",  "Parkinson's Disease",  s.lrrk2>=2?Math.log(14):s.lrrk2>=1?Math.log(6.5):0, 0.65, 0.018, ["park"]),
+      mk("vte",   "PE / DVT Thrombosis",  s.f5leiden>=2?Math.log(32):s.f5leiden>=1?Math.log(5.5):0, 0.75, 0.045, ["pe"]),
+      mk("liv",   "MASLD & Cirrhosis",    0.74*s.pnpla3 + 0.68*s.serpina1, 0.58, 0.12, ["masld", "cirr"]),
+      mk("copd",  "Alpha-1 COPD",         s.serpina1>=2?Math.log(16):s.serpina1>=1?Math.log(2.2):0, 0.65, 0.08, ["copd"]),
+      mk("ipf",   "Pulmonary Fibrosis",   s.muc5b>=2?Math.log(15):s.muc5b>=1?Math.log(5.0):0, 0.72, 0.008, ["ipf"]),
+      mk("ost",   "Osteoporosis",         0.44*s.col1a1, 0.48, state.sexMorph>=0.5?0.10:0.24, ["osteo"]),
+      mk("auto",  "Autoimmune (T1D/SLE)", 0.62*s.ptpn22 + 0.46*s.hladq2, 0.52, 0.045, ["t1dm", "sle", "hyper", "ra"]),
+      mk("cel",   "Celiac (Marsh 1-3)",   s.hladq2>=2?Math.log(18):s.hladq2>=1?Math.log(6.0):-0.45, 0.78, 0.012, ["celiac"]),
+      mk("pso",   "Psoriasis Vulgaris",   s.hlac06>=2?Math.log(9.0):s.hlac06>=1?Math.log(3.5):0, 0.65, 0.028, ["psor"]),
+      mk("gout",  "Gout / Hyperuricemia", 0.56*(s.slc2a9-1), 0.50, state.sexMorph>=0.5?0.065:0.022, ["gout"]),
+    ];
+    const condOr = {};
+    for (const a of axes) for (const cid of a.condIds) condOr[cid] = Math.max(condOr[cid] || 1, a.or);
+    return { axes, condOr };
+  }
 
   function evalViewerDiseasePanel() {
     const age = Math.max(18, Math.min(95, state.ageYears || 23));
@@ -9009,10 +9332,13 @@
     const male = (state.sexMorph >= 0.5);
     state.conditionsSev = {};
     let picked = 0;
+    const gwasPrs = evalViewerGwasPrs();
     for (const c of SYSTEMIC_CONDITIONS_CATALOG) {
       if (picked >= 12) break;
       let p = c.pMax / (1 + Math.exp(-(age - c.a50) / c.aw));
       p *= male ? c.mM : c.fM;
+      const gOr = gwasPrs.condOr[c.id] || 1.0;
+      if (gOr !== 1.0) { const od = (Math.min(0.99, Math.max(1e-5, p)) / (1 - Math.min(0.99, p))) * gOr; p = od / (1 + od); }
       if (c.id === "t2dm" && state.conditionsSev.htn) p *= 1.8;
       if (c.id === "ckd" && (state.conditionsSev.t2dm || state.conditionsSev.htn)) p *= 2.2;
       if (c.id === "ckdmbd" && !state.conditionsSev.ckd) p *= 0.05;
@@ -9516,8 +9842,9 @@
         ["ear", "Ear"],
         ["nose", "Nose"],
         ["larynx", "Larynx"],
+        ["gwas", "GWAS PRS"],
       ].map(([k, lbl]) =>
-        `<button class="mini-btn${sTab === k ? " active" : ""}" data-sota-sub="${k}" style="flex:1;padding:3px 4px;font-size:10px">${lbl}</button>`
+        `<button class="mini-btn${sTab === k ? " active" : ""}" data-sota-sub="${k}" style="flex:1;padding:3px 2px;font-size:9.5px">${lbl}</button>`
       ).join("");
 
       let sotaBodyHtml = "";
@@ -9619,6 +9946,47 @@
             </label>
           </div>
           <div id="gt-nose-tel" style="margin-top:4px;font-family:monospace;font-size:9.5px;color:#93c5fd">MCA L:${ns.mcaL.toFixed(2)} R:${ns.mcaR.toFixed(2)}cm2 &middot; R:${ns.resPaS.toFixed(2)} Pa&middot;s/cm3 &middot; Ptosis:${ns.tipPtosisDeg.toFixed(0)}&deg;</div>`;
+      } else if (sTab === "gwas") {
+        const prs = evalViewerGwasPrs();
+        const bars = prs.axes.map(a => {
+          const col = a.or >= 4.0 ? "#f87171" : (a.or >= 1.8 ? "#fbbf24" : "#38bdf8");
+          const w = Math.max(6, Math.min(100, a.pct));
+          return `<div style="margin-bottom:3px">
+            <div style="display:flex;justify-content:space-between;font-size:9.5px;color:#d6e4ff">
+              <span>${a.name}</span>
+              <span style="font-family:monospace;color:${col}">OR ${a.or.toFixed(1)}x &middot; P${Math.round(a.pct)} &middot; ${a.life.toFixed(1)}%</span>
+            </div>
+            <div style="height:4px;background:#1a2538;border-radius:2px;overflow:hidden"><div style="width:${w.toFixed(0)}%;height:100%;background:${col}"></div></div>
+          </div>`;
+        }).join("");
+        const gRows = GWAS_SNP_CATALOG.map(m => {
+          const val = state.gwasSnps[m.key] ?? 0;
+          const b3 = [0, 1, 2].map(d => `<button class="mini-btn${val===d?" active":""}" data-gsnp="${m.key}" data-gdos="${d}" style="flex:1;padding:1.5px 3px;font-size:9.5px">${m.labels[d]}</button>`).join("");
+          return `<div style="display:grid;grid-template-columns:1fr 98px;align-items:center;gap:4px;margin-bottom:3px;font-size:9.5px">
+            <span style="color:#d6e4ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${m.gene}</b> <span style="color:#7e8ea8">${m.role}</span></span>
+            <div style="display:flex;gap:2px">${b3}</div>
+          </div>`;
+        }).join("");
+        sotaBodyHtml = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <strong style="color:#8bb4ff;font-size:10px">GWAS POLYGENIC RISK SCORES (STAGE 4.30)</strong>
+            <span style="color:#93c5fd;font-family:monospace;font-size:9.5px">14 Clinical SNPs</span>
+          </div>
+          <div style="display:flex;gap:4px;margin-bottom:5px">
+            <select id="gt-gwas-preset" style="flex:1;background:#182234;color:#e6eefb;border:1px solid #2d3c56;border-radius:4px;padding:3px 4px;font-size:10px">
+              <option value="">-- Select GWAS Risk Archetype --</option>
+              <option value="low_risk">Low-Risk Baseline (All Neutral)</option>
+              <option value="apoe4_hom">APOE e4/e4 + 9p21 (Alzheimer's/CAD)</option>
+              <option value="metabolic">TCF7L2 + PNPLA3 (T2DM / MASLD)</option>
+              <option value="autoimmune">PTPN22 + HLA-DQ2 + HLA-C*06 (SLE/Psor/Celiac)</option>
+              <option value="pulmonary">MUC5B + SERPINA1 Pi*ZZ (IPF / COPD)</option>
+              <option value="thrombotic">Factor V Leiden Hom (DVT / PE 32x)</option>
+              <option value="parkinsons">LRRK2 G2019S (Parkinson's 14x)</option>
+            </select>
+            <button id="gt-gwas-apply" class="mini-btn active" style="padding:3px 6px;font-size:9.5px">Apply to Body</button>
+          </div>
+          <div style="max-height:112px;overflow-y:auto;padding-right:2px;margin-bottom:6px">${bars}</div>
+          <div style="max-height:125px;overflow-y:auto;padding-right:2px;border-top:1px solid #1e2d42;padding-top:4px">${gRows}</div>`;
       } else {
         const lx = evalViewerLarynxState(state.ageYears, state.sexMorph);
         sotaBodyHtml = `
@@ -9756,6 +10124,37 @@
     if (lSt) lSt.addEventListener("change", e => { state.larynxState = e.target.value; renderGenotypeTab(); });
     const lPa = el.querySelector("#gt-larynx-patho");
     if (lPa) lPa.addEventListener("change", e => { state.larynxPatho = e.target.value; renderGenotypeTab(); });
+    el.querySelectorAll("[data-gsnp]").forEach(b => b.addEventListener("click", () => {
+      state.gwasSnps[b.dataset.gsnp] = parseInt(b.dataset.gdos, 10);
+      renderGenotypeTab();
+    }));
+    const gwSel = el.querySelector("#gt-gwas-preset");
+    if (gwSel) gwSel.addEventListener("change", e => {
+      const k = e.target.value;
+      if (!k) return;
+      state.gwasSnps = { apoe4:0, tcf7l2:0, p921:0, ldlr:1, serpina1:0, pnpla3:0, col1a1:0, f5leiden:0, ptpn22:0, hladq2:0, lrrk2:0, slc2a9:1, hlac06:0, muc5b:0 };
+      if (k === "low_risk") { state.gwasSnps.ldlr = 0; state.gwasSnps.slc2a9 = 0; }
+      else if (k === "apoe4_hom") { state.gwasSnps.apoe4 = 2; state.gwasSnps.p921 = 2; state.gwasSnps.ldlr = 2; }
+      else if (k === "metabolic") { state.gwasSnps.tcf7l2 = 2; state.gwasSnps.pnpla3 = 2; state.gwasSnps.p921 = 2; }
+      else if (k === "autoimmune") { state.gwasSnps.ptpn22 = 2; state.gwasSnps.hladq2 = 2; state.gwasSnps.hlac06 = 2; }
+      else if (k === "pulmonary") { state.gwasSnps.muc5b = 2; state.gwasSnps.serpina1 = 2; }
+      else if (k === "thrombotic") { state.gwasSnps.f5leiden = 2; }
+      else if (k === "parkinsons") { state.gwasSnps.lrrk2 = 2; }
+      renderGenotypeTab();
+    });
+    const gwApp = el.querySelector("#gt-gwas-apply");
+    if (gwApp) gwApp.addEventListener("click", () => {
+      const prs = evalViewerGwasPrs();
+      state.conditionsSev = {};
+      for (const ax of prs.axes) {
+        if (ax.or >= 2.2) {
+          const sev = Math.min(0.95, Math.round((0.45 + 0.14 * Math.log(ax.or)) * 20) / 20);
+          for (const cid of ax.condIds) state.conditionsSev[cid] = sev;
+        }
+      }
+      if (state.activeTab === "conditions") renderConditionsTab();
+      renderGenotypeTab();
+    });
     el.querySelectorAll("[data-snp]").forEach(b => b.addEventListener("click", () => {
       state.genotypeSnps[b.dataset.snp] = parseInt(b.dataset.dos, 10);
       state.genotypePresetId = "custom";
@@ -13186,7 +13585,7 @@
     });
   });
 
-  const APP_VERSION = "v130";
+  const APP_VERSION = "v131";
   const APP_BUILD_SHA = "__BS_BUILD_SHA__";
   const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
   const LOADER_VQ = `?v=${APP_VERSION}`;

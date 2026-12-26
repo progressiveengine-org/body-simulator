@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v130"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v131"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"

@@ -45,11 +45,14 @@ std::string_view validate_human_genotype(const HumanGenotype& gt) noexcept {
   }
   const auto& s = gt.snps;
   const uint8_t alleles[] = {
-      s.rs12913832_herc2_g,  s.rs1426654_slc24a5_a, s.rs16891982_slc45a2_g, s.rs1805007_mc1r_t,
-      s.rs1805008_mc1r_t,    s.rs12203592_irf4_t,   s.rs12821256_kitlg_c,   s.rs1042602_tyr_a,
-      s.rs1800407_oca2_t,    s.rs12896399_slc24a4_t, s.rs3827760_edar_g,    s.rs11803731_tchh_t,
-      s.rs17646946_prss53_a, s.rs4864809_pax3_a,    s.rs1815739_actn3_c,    s.rs9939609_fto_a,
-      s.rs1229984_adh1b_t,
+      s.rs12913832_herc2_g,    s.rs1426654_slc24a5_a,   s.rs16891982_slc45a2_g, s.rs1805007_mc1r_t,
+      s.rs1805008_mc1r_t,      s.rs12203592_irf4_t,     s.rs12821256_kitlg_c,   s.rs1042602_tyr_a,
+      s.rs1800407_oca2_t,      s.rs12896399_slc24a4_t,  s.rs3827760_edar_g,     s.rs11803731_tchh_t,
+      s.rs17646946_prss53_a,   s.rs4864809_pax3_a,      s.rs1815739_actn3_c,    s.rs9939609_fto_a,
+      s.rs1229984_adh1b_t,     s.rs429358_apoe_e4,      s.rs7903146_tcf7l2_t,   s.rs1333049_9p21_c,
+      s.rs6511720_ldlr_g,      s.rs28929474_serpina1_z, s.rs738409_pnpla3_g,    s.rs1800012_col1a1_t,
+      s.rs6025_f5_leiden_a,    s.rs2476601_ptpn22_t,    s.rs2187668_hla_dq2_t,  s.rs34637584_lrrk2_a,
+      s.rs16890979_slc2a9_c,   s.rs10484554_hla_c06_t,  s.rs35705950_muc5b_t,
   };
   for (uint8_t a : alleles) {
     if (a > 2u) {
@@ -266,6 +269,12 @@ GenotypePhenotype evaluate_human_genotype(const HumanGenotype& gt) noexcept {
       std::clamp(base_bf + fto_delta + 0.042 * static_cast<double>(gt.polygenic_adiposity_z) + age_bf, 0.08, 0.46);
 
   out.derived_frame_scale = std::clamp(1.0 + 0.055 * static_cast<double>(gt.polygenic_frame_z), 0.86, 1.18);
+  out.derived_nasal_bridge_z = clampf((static_cast<float>(s.rs4864809_pax3_a) - 1.0f) * 0.45f -
+                                          0.18f * static_cast<float>(s.rs3827760_edar_g),
+                                      -1.0f, 1.0f);
+  out.derived_bone_density_z = clampf(0.28f * gt.polygenic_frame_z + 0.14f * gt.polygenic_muscle_z -
+                                          0.48f * static_cast<float>(s.rs1800012_col1a1_t),
+                                      -2.2f, 1.6f);
   (void)kPiF;
   return out;
 }

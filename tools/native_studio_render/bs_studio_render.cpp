@@ -51,6 +51,7 @@
 #include "core/human_genotype.h"
 #include "physics/drivesim_cockpit_ik.h"
 #include "physics/spine_and_contact_solver.h"
+#include "physiology/gwas_prs_engine.h"
 #include "physiology/neuro_sensory_engine.h"
 #include "physiology/pupil_iris_dynamics.h"
 #include "physiology/skin_physiology.h"
@@ -384,6 +385,7 @@ int main(int argc, char** argv) {
   bs::physiology::SystemicDiseaseStack active_disease_stack{};
   std::string histology_slug;
   float histology_contraction_01 = 0.25f;
+  std::string gwas_profile_slug;
   bs::anatomy::FaceEyeShaderUniforms active_face_uniforms{};
   bs::anatomy::HairShaderUniforms active_hair_uniforms{};
   bs::anatomy::ClothShaderUniforms active_cloth_uniforms{};
@@ -741,6 +743,7 @@ int main(int argc, char** argv) {
     else if (k == "--vehicle") vehicle_name = v;
     else if (k == "--histology") histology_slug = v;
     else if (k == "--sarcomere-contraction") histology_contraction_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    else if (k == "--gwas-profile") gwas_profile_slug = v;
     else if (k == "--steer") drivesim_steer_deg = std::clamp(std::strtof(v.c_str(), nullptr), -540.0f, 540.0f);
     else if (k == "--shift") drivesim_shift_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     else if (k == "--brake") drivesim_brake_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
@@ -767,6 +770,14 @@ int main(int argc, char** argv) {
       has_character_preset = true;
       if (!sex_explicit) is_male = (active_gt.sex == bs::BiologicalSex::Male);
       if (!age_explicit) age_years = active_gt.age_years;
+    }
+  }
+  if (!gwas_profile_slug.empty()) {
+    if (bs::physiology::apply_gwas_risk_preset(gwas_profile_slug, active_gt)) {
+      const auto prs = bs::physiology::evaluate_gwas_prs(active_gt);
+      std::printf("[bs_studio_render] Stage 4.30 GWAS PRS profile '%s': cardioZ=%+.2f autoZ=%+.2f neuroZ=%+.2f pulmZ=%+.2f\n",
+                  gwas_profile_slug.c_str(), prs.composite_cardiometabolic_z, prs.composite_autoimmune_z,
+                  prs.composite_neurodegen_z, prs.composite_pulmonary_z);
     }
   }
 

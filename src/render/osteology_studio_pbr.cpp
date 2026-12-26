@@ -3159,11 +3159,16 @@ void main() {
   }
   vec2 vig = vUv - 0.5;
   float r2Vig = dot(vig, vig);
-  // Subtle real-lens corner lateral chromatic aberration (~0.45 px strictly at frame edges when optical camera active)
-  if (uFilmGrain > 0.001 && r2Vig > 0.04) {
-    vec2 caOff = vig * (r2Vig * 1.45) * uInvRes;
-    outCol.r = mix(outCol.r, agxToneMap(sampleHdrLit(clamp(vUv + caOff, vec2(0.001), vec2(0.999)))).r, 0.42);
-    outCol.b = mix(outCol.b, agxToneMap(sampleHdrLit(clamp(vUv - caOff, vec2(0.001), vec2(0.999)))).b, 0.42);
+  // Subtle depth-guarded real-lens corner lateral chromatic aberration (ZERO green fringe on cheek/shoulder silhouettes!)
+  if (uFilmGrain > 0.001 && r2Vig > 0.06) {
+    float zBase = linDepthFromNdc(vUv);
+    vec2 caOff = vig * (r2Vig * 0.55) * uInvRes;
+    vec2 uvR = clamp(vUv + caOff, vec2(0.001), vec2(0.999));
+    vec2 uvB = clamp(vUv - caOff, vec2(0.001), vec2(0.999));
+    float wR = (abs(linDepthFromNdc(uvR) - zBase) < 0.035) ? 0.22 : 0.0;
+    float wB = (abs(linDepthFromNdc(uvB) - zBase) < 0.035) ? 0.22 : 0.0;
+    if (wR > 0.01) outCol.r = mix(outCol.r, agxToneMap(sampleHdrLit(uvR)).r, wR);
+    if (wB > 0.01) outCol.b = mix(outCol.b, agxToneMap(sampleHdrLit(uvB)).b, wB);
   }
   outCol *= clamp(1.0 - r2Vig * ((uLightPreset == 3 || uLightPreset == 4) ? 0.14 : 0.26), 0.72, 1.0);
   // Subtle organic full-frame CMOS sensor film grain weighted toward photographic midtones!
@@ -3783,8 +3788,9 @@ void main() {
     float ttRim = pow(clamp(dot(v, -lRim) * 0.5 + 0.5, 0.0, 1.0), 1.6) * sqrt(max(0.05, 1.0 - sinTr * sinTr));
     vec3 fuzzRgb = vec3(1.06, 0.92, 0.78) * (0.45 + 0.55 * tipW)
                  * (vec3(1.55, 1.38, 1.18) * ttKey * 0.55 + vec3(1.25, 1.30, 1.42) * ttRim * 0.85) * uExposure;
-    float alpha = clamp(graze * (0.14 + ttKey * 0.10 + ttRim * 0.16) * (0.35 + 0.65 * tipW), 0.0, 0.26);
-    fragColor = vec4(clamp(fuzzRgb * uHdrEncode / max(alpha, 0.04), 0.0, 65000.0), alpha);
+    float alpha = clamp(graze * (0.12 + ttKey * 0.09 + ttRim * 0.14) * (0.35 + 0.65 * tipW), 0.0, 0.22);
+    // Keep non-divided radiance under GL_SRC_ALPHA so sub-pixel grazing vellus ribbons glow softly with ZERO 1px white confetti!
+    fragColor = vec4(clamp(fuzzRgb * uHdrEncode * 0.72, 0.0, 65000.0), alpha);
   } else if (vMat > 204.5) {
     // 205 TearDropletRefractive (Stage 4.10): physical refractive saline tear lake, sessile cheek droplets & wet capillary trails (IOR 1.337)!
     // `vAo` = optical droplet thickness (1.0 apex -> 0.12 feathered rim); `vUv.y` = 1.0 sessile drop vs 0.25 thin capillary wake!

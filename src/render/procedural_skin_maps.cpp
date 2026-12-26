@@ -229,36 +229,38 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float adu = std::fabs(du);
   if (adu > 0.068f || v < 0.300f || v > 0.425f) return lf;
 
-  // Exact BFAC0001 vermilion envelope: mouth_ctr=(0.5000, 0.3659), corners at adu=0.0435
-  const float x_n = clamp01(adu / 0.0435f);
+  // Exact BFAC0001 vermilion envelope measured directly from 3D LipMucosa vertex UVs:
+  //   actual recessed stomion slit at v=0.3500, upper vermilion border at v=0.3815,
+  //   lower vermilion bottom border at v=0.3205, oral commissures at adu=0.0445!
+  const float x_n = clamp01(adu / 0.0445f);
   // Subtle organic smile-arch stomion line (curves gently up toward corners, tiny central tubercle dip)
-  const float v_stom = 0.3655f + 0.0020f * x_n * x_n - 0.0009f * std::exp(-std::pow(adu / 0.008f, 2.0f));
-  // Classic Cupid's bow M-curve on upper lip crest: tightened to exact 3D vermilion border (ZERO painted over-lip band!)
-  const float bow_peaks = 0.0036f * std::exp(-std::pow((adu - 0.0105f) / 0.0078f, 2.0f)) -
-                          0.0026f * std::exp(-std::pow(adu / 0.0065f, 2.0f));
-  const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.78f);
-  const float v_up_top = v_stom + (0.0152f * env_x + bow_peaks * (1.0f - 0.70f * x_n));
-  const float v_lo_bot = v_stom - (0.0192f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.72f));
+  const float v_stom = 0.3500f + 0.0022f * x_n * x_n - 0.0008f * std::exp(-std::pow(adu / 0.008f, 2.0f));
+  // Classic Cupid's bow M-curve on upper lip crest: locked strictly to exact 3D vermilion border (ZERO painted over-lip band!)
+  const float bow_peaks = 0.0038f * std::exp(-std::pow((adu - 0.0108f) / 0.0076f, 2.0f)) -
+                          0.0028f * std::exp(-std::pow(adu / 0.0064f, 2.0f));
+  const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.76f);
+  const float v_up_top = v_stom + (0.0280f * env_x + bow_peaks * (1.0f - 0.72f * x_n));
+  const float v_lo_bot = v_stom - (0.0282f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.70f));
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
-  const float sd_x = (0.0435f - adu) * 0.52f;
+  const float sd_x = (0.0445f - adu) * 0.56f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Smooth organic feathered transition (~1.5 mm) so lips blend naturally into perioral skin!
+  // Smooth organic feathered transition (~1.4 mm) so lips blend naturally into perioral skin!
   const float edge_jit = (vnoise2(u * 280.0f, v * 280.0f, seed + 77u) - 0.5f) * 0.0010f;
-  lf.vermilion_01 = smoothstep01(-0.0038f, 0.0044f, sd + edge_jit);
+  lf.vermilion_01 = smoothstep01(-0.0030f, 0.0040f, sd + edge_jit);
 
   // Crisp raised pale "white roll" tracing strictly around the outer lip margin!
-  lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0026f, 2.0f)) * smoothstep01(0.047f, 0.012f, adu);
+  lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0024f, 2.0f)) * smoothstep01(0.047f, 0.012f, adu);
 
   // Crisp shaded oral stomion crease parting upper and lower vermilion cushions!
-  lf.stomion_ao = std::exp(-std::pow((v - v_stom) / 0.0026f, 2.0f)) * smoothstep01(0.048f, 0.036f, adu);
+  lf.stomion_ao = std::exp(-std::pow((v - v_stom) / 0.0028f, 2.0f)) * smoothstep01(0.048f, 0.036f, adu);
 
   // Moist wet-line peaking near stomion parting line & plump lower-lip anterior highlight cushion
-  const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0115f)) / 0.0095f, 2.0f)) *
-                           std::exp(-std::pow(adu / 0.024f, 2.0f));
-  lf.wet_line_01 = clamp01(lf.vermilion_01 * (std::exp(-std::pow((v - v_stom) / 0.0075f, 2.0f)) * 0.85f + lo_cushion * 0.65f));
+  const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0140f)) / 0.0105f, 2.0f)) *
+                           std::exp(-std::pow(adu / 0.025f, 2.0f));
+  lf.wet_line_01 = clamp01(lf.vermilion_01 * (std::exp(-std::pow((v - v_stom) / 0.0078f, 2.0f)) * 0.85f + lo_cushion * 0.68f));
 
   // Deep oral commissure shadow pockets at mouth corners (`adu ~ 0.045`)
   lf.commissure_ao = std::exp(-std::pow((adu - 0.0455f) / 0.0055f, 2.0f)) *
@@ -690,7 +692,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       if (p.addison_bronze_01 > 0.03f) {
         const float crease_boost = 1.0f + 0.55f * (1.0f - clamp01(occ));
         mel += (0.34f * crease_boost) * p.addison_bronze_01;
-        if (lip_m > 0.15f) mel += 0.30f * lip_m * p.addison_bronze_01;  // Buccal/lip mucosal melanosis!
+        if (lip.vermilion_01 > 0.15f) mel += 0.30f * lip.vermilion_01 * p.addison_bronze_01;  // Buccal/lip mucosal melanosis!
       }
       if (p.pallor_anemia_01 > 0.03f) {
         hb *= (1.0f - 0.68f * p.pallor_anemia_01);
