@@ -159,6 +159,8 @@ enum class BoneMaterialKind : uint32_t {
   ChyleLacteal = 183u,                 // Phase 5C postprandial milky-opalescent celadon-ivory Cisterna Chyli & mesenteric lacteals (~+12 HU)
   VisceralAdipose = 184u,              // Phase 6A warm amber-saffron perirenal, omental, epicardial, Retzius & Hoffa fat pads (~-88 HU)
   MammaryParenchyma = 185u,            // Phase 6A pearly rose-ivory lobulated mammary fibroglandular parenchyma & lactiferous ducts (~+28 HU)
+  HairStrand = 186u,                   // Stage 3 pigmented alpha-keratin hair/brow/lash/beard strand (Marschner R/TT/TRT, ~+65 HU)
+  HairStrandGray = 187u,               // Stage 3 unpigmented senescent silver-white keratin hair strand (IRF4 graying, ~+65 HU)
 };
 
 struct ProceduralBoneMesh {

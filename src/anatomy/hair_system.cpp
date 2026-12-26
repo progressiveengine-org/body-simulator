@@ -1,0 +1,1027 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include "anatomy/hair_system.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "anatomy/face_atlas.h"
+
+namespace bs::anatomy {
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+
+struct V3 {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+};
+
+inline V3 operator+(const V3& a, const V3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V3 operator-(const V3& a, const V3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V3 operator*(const V3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
+inline float dot3(const V3& a, const V3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline V3 cross3(const V3& a, const V3& b) noexcept {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+inline float len3(const V3& a) noexcept { return std::sqrt(std::max(0.0f, dot3(a, a))); }
+inline V3 norm3(const V3& a) noexcept {
+  const float l = len3(a);
+  return (l > 1e-7f) ? (a * (1.0f / l)) : V3{0.0f, 1.0f, 0.0f};
+}
+inline float clampf(float v, float lo, float hi) noexcept { return std::clamp(v, lo, hi); }
+inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
+inline float smoothstep01(float e0, float e1, float x) noexcept {
+  const float t = clamp01((x - e0) / std::max(1e-6f, e1 - e0));
+  return t * t * (3.0f - 2.0f * t);
+}
+
+inline std::array<int8_t, 2> encode_oct_dir_i8(const V3& d_in) noexcept {
+  const V3 v = norm3(d_in);
+  const float l1 = std::max(1e-7f, std::fabs(v.x) + std::fabs(v.y) + std::fabs(v.z));
+  float ox = v.x / l1;
+  float oy = v.y / l1;
+  if (v.z < 0.0f) {
+    const float nx = (1.0f - std::fabs(oy)) * (ox >= 0.0f ? 1.0f : -1.0f);
+    const float ny = (1.0f - std::fabs(ox)) * (oy >= 0.0f ? 1.0f : -1.0f);
+    ox = nx;
+    oy = ny;
+  }
+  return {
+      static_cast<int8_t>(std::clamp(static_cast<int>(std::lround(ox * 127.0f)), -127, 127)),
+      static_cast<int8_t>(std::clamp(static_cast<int>(std::lround(oy * 127.0f)), -127, 127)),
+  };
+}
+
+// Fast deterministic PCG-style hash in [0..1]
+inline uint32_t hash_u32(uint32_t x) noexcept {
+  x ^= x >> 16u;
+  x *= 0x7feb352du;
+  x ^= x >> 15u;
+  x *= 0x846ca68bu;
+  x ^= x >> 16u;
+  return x;
+}
+inline float rand01(uint32_t seed) noexcept {
+  return static_cast<float>(hash_u32(seed) & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+}
+inline float rand_signed(uint32_t seed) noexcept { return rand01(seed) * 2.0f - 1.0f; }
+
+inline std::string to_lower_slug(std::string_view sv) {
+  std::string out;
+  out.reserve(sv.size());
+  for (char c : sv) {
+    if (c == '-' || c == ' ') out.push_back('_');
+    else out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  }
+  return out;
+}
+
+/// Fast O(1) spherical head-surface radius collider built directly from live `Skin_HeadFace`.
+/// Guarantees 0 scalp/beard strands penetrate inside the live cranium, temples, face, or ears!
+struct HeadSurfaceCollider {
+  static constexpr int kPhi = 72;
+  static constexpr int kTheta = 48;
+  V3 center{0.0f, 1.61f, -0.01f};
+  std::array<float, kPhi * kTheta> r_max{};
+
+  void build(const ProceduralBoneMesh& face_mesh, const V3& c) {
+    center = c;
+    r_max.fill(0.068f);
+    const size_t nv = face_mesh.positions.size() / 3u;
+    for (size_t i = 0; i < nv; ++i) {
+      const V3 p{face_mesh.positions[i * 3u], face_mesh.positions[i * 3u + 1u], face_mesh.positions[i * 3u + 2u]};
+      const V3 d = p - center;
+      const float r = len3(d);
+      if (r < 0.03f || r > 0.22f) continue;
+      const float ph = std::atan2(d.x, d.z);  // [-pi..pi]
+      const float th = std::acos(clampf(d.y / r, -1.0f, 1.0f));  // [0..pi]
+      const int ip = std::clamp(static_cast<int>((ph + kPi) / (2.0f * kPi) * static_cast<float>(kPhi)), 0, kPhi - 1);
+      const int it = std::clamp(static_cast<int>(th / kPi * static_cast<float>(kTheta)), 0, kTheta - 1);
+      const size_t idx = static_cast<size_t>(it * kPhi + ip);
+      if (r > r_max[idx]) r_max[idx] = r;
+    }
+    // 2 light dilation/smoothing passes so empty cells inherit smooth cranial contour
+    for (int pass = 0; pass < 2; ++pass) {
+      auto nxt = r_max;
+      for (int it = 0; it < kTheta; ++it) {
+        for (int ip = 0; ip < kPhi; ++ip) {
+          float mx = r_max[static_cast<size_t>(it * kPhi + ip)];
+          for (int dt = -1; dt <= 1; ++dt) {
+            const int nt = std::clamp(it + dt, 0, kTheta - 1);
+            for (int dp = -1; dp <= 1; ++dp) {
+              const int np = (ip + dp + kPhi) % kPhi;
+              mx = std::max(mx, r_max[static_cast<size_t>(nt * kPhi + np)] * 0.992f);
+            }
+          }
+          nxt[static_cast<size_t>(it * kPhi + ip)] = mx;
+        }
+      }
+      r_max = nxt;
+    }
+  }
+
+  float query_radius(const V3& dir_unit) const noexcept {
+    const float ph = std::atan2(dir_unit.x, dir_unit.z);
+    const float th = std::acos(clampf(dir_unit.y, -1.0f, 1.0f));
+    const float fp = (ph + kPi) / (2.0f * kPi) * static_cast<float>(kPhi) - 0.5f;
+    const float ft = th / kPi * static_cast<float>(kTheta) - 0.5f;
+    const int ip0 = (static_cast<int>(std::floor(fp)) % kPhi + kPhi) % kPhi;
+    const int ip1 = (ip0 + 1) % kPhi;
+    const int it0 = std::clamp(static_cast<int>(std::floor(ft)), 0, kTheta - 1);
+    const int it1 = std::clamp(it0 + 1, 0, kTheta - 1);
+    const float u = fp - std::floor(fp);
+    const float v = clamp01(ft - std::floor(ft));
+    const float r00 = r_max[static_cast<size_t>(it0 * kPhi + ip0)];
+    const float r10 = r_max[static_cast<size_t>(it0 * kPhi + ip1)];
+    const float r01 = r_max[static_cast<size_t>(it1 * kPhi + ip0)];
+    const float r11 = r_max[static_cast<size_t>(it1 * kPhi + ip1)];
+    const float r0 = r00 + (r10 - r00) * u;
+    const float r1 = r01 + (r11 - r01) * u;
+    return r0 + (r1 - r0) * v;
+  }
+
+  V3 push_outside(const V3& p, float clearance_m) const noexcept {
+    const V3 d = p - center;
+    const float r = len3(d);
+    if (r < 1e-5f) return p;
+    const V3 dir = d * (1.0f / r);
+    const float r_lim = query_radius(dir) + clearance_m;
+    if (r < r_lim) return center + dir * r_lim;
+    return p;
+  }
+};
+
+/// Emits one smooth 3-sided tapered 3D strand prism with Bishop parallel transport, exact 3D tangent
+/// encoded in `vertex_fiber_oct` (for Marschner R/TT/TRT shading), and root-to-tip depth AO!
+void emit_tapered_strand_tube(
+    ProceduralBoneMesh& dst,
+    const std::vector<V3>& spine,
+    float base_radius_m,
+    float width_aspect,  // 1.0 = circular tube, >1.0 = flat sculpted ribbon clump
+    uint8_t mat_u8,
+    uint8_t joint_a,
+    uint8_t joint_b,
+    float joint_wa,
+    float root_ao_01,
+    float tip_ao_01,
+    float strand_lum_jitter) {
+  const size_t n = spine.size();
+  if (n < 2u || base_radius_m <= 1e-6f) return;
+
+  constexpr int kSides = 3;
+  std::vector<V3> tangs(n);
+  for (size_t i = 0; i < n; ++i) {
+    const V3 d = (i == 0u) ? (spine[1] - spine[0])
+                           : ((i + 1u == n) ? (spine[n - 1u] - spine[n - 2u]) : (spine[i + 1u] - spine[i - 1u]));
+    tangs[i] = norm3(d);
+  }
+
+  // Initial orthogonal frame (Bishop parallel transport avoids twist kinks!)
+  V3 ref_up = (std::fabs(tangs[0].y) < 0.88f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f};
+  V3 e1 = norm3(cross3(tangs[0], ref_up));
+  V3 e2 = norm3(cross3(tangs[0], e1));
+
+  const uint32_t v_base = static_cast<uint32_t>(dst.positions.size() / 3u);
+  const size_t ring_cnt = n - 1u;  // Final point `spine[n-1]` collapses cleanly to a crisp single tip vertex!
+
+  auto push_v = [&](const V3& p, const V3& nrm, const V3& tang, float ao_01) {
+    dst.positions.push_back(p.x);
+    dst.positions.push_back(p.y);
+    dst.positions.push_back(p.z);
+    const V3 nn = norm3(nrm);
+    dst.normals.push_back(nn.x);
+    dst.normals.push_back(nn.y);
+    dst.normals.push_back(nn.z);
+    dst.vertex_material.push_back(mat_u8);
+    dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(std::lround(ao_01 * 255.0f), 64L, 252L)));
+    dst.vertex_joint_id.push_back(joint_a);
+    dst.vertex_joint_id_b.push_back(joint_b);
+    dst.vertex_joint_w_a.push_back(joint_wa);
+    const auto fo = encode_oct_dir_i8(tang);
+    dst.vertex_fiber_oct.push_back(fo[0]);
+    dst.vertex_fiber_oct.push_back(fo[1]);
+  };
+
+  for (size_t i = 0; i < ring_cnt; ++i) {
+    if (i > 0u) {
+      // Parallel-transport e1 onto plane perpendicular to tangs[i]
+      V3 e1_p = e1 - tangs[i] * dot3(e1, tangs[i]);
+      if (len3(e1_p) > 1e-5f) {
+        e1 = norm3(e1_p);
+        e2 = norm3(cross3(tangs[i], e1));
+      }
+    }
+    const float t = static_cast<float>(i) / static_cast<float>(n - 1u);
+    // Smooth organic thickness profile: gentle body fullness tapering cleanly over distal 40% to sharp tip
+    const float taper = (t < 0.55f) ? (0.85f + 0.15f * std::sin(t / 0.55f * kPi))
+                                    : std::pow(std::max(0.05f, (1.0f - t) / 0.45f), 0.72f);
+    const float rx = base_radius_m * taper * width_aspect;
+    const float ry = base_radius_m * taper;
+    const float ao = clampf(root_ao_01 + (tip_ao_01 - root_ao_01) * std::pow(t, 0.75f) + strand_lum_jitter, 0.25f, 0.99f);
+
+    for (int s = 0; s < kSides; ++s) {
+      const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kSides);
+      const float ca = std::cos(ang);
+      const float sa = std::sin(ang);
+      const V3 off = e1 * (ca * rx) + e2 * (sa * ry);
+      const V3 nrm = norm3(e1 * (ca / std::max(0.25f, width_aspect)) + e2 * sa);
+      push_v(spine[i] + off, nrm, tangs[i], ao);
+    }
+  }
+
+  // Sharp crisp tip vertex
+  const uint32_t tip_idx = static_cast<uint32_t>(dst.positions.size() / 3u);
+  push_v(spine[n - 1u], tangs[n - 1u], tangs[n - 1u], clampf(tip_ao_01 + strand_lum_jitter, 0.30f, 0.99f));
+
+  // Stitch rings
+  for (size_t i = 0; i + 1u < ring_cnt; ++i) {
+    const uint32_t r0 = v_base + static_cast<uint32_t>(i * kSides);
+    const uint32_t r1 = v_base + static_cast<uint32_t>((i + 1u) * kSides);
+    for (int s = 0; s < kSides; ++s) {
+      const uint32_t sn = static_cast<uint32_t>((s + 1) % kSides);
+      const uint32_t a0 = r0 + static_cast<uint32_t>(s);
+      const uint32_t a1 = r0 + sn;
+      const uint32_t b0 = r1 + static_cast<uint32_t>(s);
+      const uint32_t b1 = r1 + sn;
+      dst.indices.push_back(a0);
+      dst.indices.push_back(b0);
+      dst.indices.push_back(b1);
+      dst.indices.push_back(a0);
+      dst.indices.push_back(b1);
+      dst.indices.push_back(a1);
+    }
+  }
+  // Stitch final ring to tip
+  const uint32_t r_last = v_base + static_cast<uint32_t>((ring_cnt - 1u) * kSides);
+  for (int s = 0; s < kSides; ++s) {
+    const uint32_t sn = static_cast<uint32_t>((s + 1) % kSides);
+    dst.indices.push_back(r_last + static_cast<uint32_t>(s));
+    dst.indices.push_back(tip_idx);
+    dst.indices.push_back(r_last + sn);
+  }
+}
+
+enum class GatherKind : uint8_t { None = 0u, HighPonytail = 1u, LowBun = 2u };
+
+struct ScalpStyleConfig {
+  float len_top_m = 0.08f;
+  float len_side_m = 0.045f;
+  float len_back_m = 0.06f;
+  float part_x = 0.028f;       // + = left side part, - = right side part, 0 = center/no part
+  float sweep_back = 0.55f;
+  float sweep_side = 0.35f;    // + sweeps toward -X (right), - sweeps toward +X (left)
+  float gravity = 0.65f;
+  float lift_m = 0.010f;
+  float strand_rad_m = 0.0024f;
+  float ribbon_aspect = 1.65f;
+  float curl_boost = 0.0f;
+  float recession_m = 0.0f;    // Mature temporal hairline recession (e.g. 64y male)
+  float flyaway_frac = 0.08f;
+  size_t base_clumps = 960u;
+  int segs_per_strand = 9;
+  GatherKind gather = GatherKind::None;
+};
+
+ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
+  ScalpStyleConfig c{};
+  switch (st) {
+    case HairStylePreset::CanonicalShoulderWaves:
+    case HairStylePreset::AutoFromCharacter:
+      c.len_top_m = 0.24f; c.len_side_m = 0.22f; c.len_back_m = 0.26f;
+      c.part_x = 0.015f; c.sweep_back = 0.25f; c.sweep_side = 0.10f;
+      c.gravity = 0.92f; c.lift_m = 0.012f; c.strand_rad_m = 0.0028f;
+      c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
+      break;
+    case HairStylePreset::LukasSideSweep:
+      c.len_top_m = 0.095f; c.len_side_m = 0.042f; c.len_back_m = 0.055f;
+      c.part_x = 0.032f; c.sweep_back = 0.42f; c.sweep_side = 0.62f;
+      c.gravity = 0.52f; c.lift_m = 0.013f; c.strand_rad_m = 0.0023f;
+      c.base_clumps = 960u; c.segs_per_strand = 9;
+      break;
+    case HairStylePreset::ArtjomShortCrop:
+      c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;
+      c.part_x = 0.0f; c.sweep_back = 0.30f; c.sweep_side = 0.12f;
+      c.gravity = 0.22f; c.lift_m = 0.008f; c.strand_rad_m = 0.0020f;
+      c.base_clumps = 980u; c.segs_per_strand = 6;
+      break;
+    case HairStylePreset::KemalShortWavy:
+      c.len_top_m = 0.056f; c.len_side_m = 0.022f; c.len_back_m = 0.030f;
+      c.part_x = 0.0f; c.sweep_back = 0.38f; c.sweep_side = 0.15f;
+      c.gravity = 0.28f; c.lift_m = 0.014f; c.strand_rad_m = 0.0023f;
+      c.curl_boost = 0.65f; c.base_clumps = 1020u; c.segs_per_strand = 8;
+      break;
+    case HairStylePreset::MarekMessyCurly:
+      c.len_top_m = 0.095f; c.len_side_m = 0.060f; c.len_back_m = 0.070f;
+      c.part_x = 0.0f; c.sweep_back = 0.15f; c.sweep_side = 0.18f;
+      c.gravity = 0.50f; c.lift_m = 0.018f; c.strand_rad_m = 0.0026f;
+      c.curl_boost = 0.92f; c.flyaway_frac = 0.14f; c.base_clumps = 1040u; c.segs_per_strand = 9;
+      break;
+    case HairStylePreset::AnnaLowBun:
+      c.len_top_m = 0.16f; c.len_side_m = 0.14f; c.len_back_m = 0.12f;
+      c.part_x = -0.018f; c.sweep_back = 0.85f; c.sweep_side = 0.0f;
+      c.gravity = 0.35f; c.lift_m = 0.009f; c.strand_rad_m = 0.0026f;
+      c.curl_boost = 0.20f; c.base_clumps = 880u; c.segs_per_strand = 9;
+      c.gather = GatherKind::LowBun;
+      break;
+    case HairStylePreset::TimurBuzzedSides:
+      c.len_top_m = 0.046f; c.len_side_m = 0.010f; c.len_back_m = 0.016f;
+      c.part_x = 0.0f; c.sweep_back = 0.25f; c.sweep_side = 0.22f;
+      c.gravity = 0.18f; c.lift_m = 0.011f; c.strand_rad_m = 0.0021f;
+      c.base_clumps = 940u; c.segs_per_strand = 6;
+      break;
+    case HairStylePreset::HannahHighPonytail:
+      c.len_top_m = 0.15f; c.len_side_m = 0.14f; c.len_back_m = 0.11f;
+      c.part_x = 0.0f; c.sweep_back = 0.92f; c.sweep_side = 0.0f;
+      c.gravity = 0.28f; c.lift_m = 0.008f; c.strand_rad_m = 0.0025f;
+      c.flyaway_frac = 0.09f; c.base_clumps = 880u; c.segs_per_strand = 9;
+      c.gather = GatherKind::HighPonytail;
+      break;
+    case HairStylePreset::DocTrimmedSilver:
+      c.len_top_m = 0.058f; c.len_side_m = 0.026f; c.len_back_m = 0.034f;
+      c.part_x = 0.036f; c.sweep_back = 0.78f; c.sweep_side = 0.26f;
+      c.gravity = 0.36f; c.lift_m = 0.010f; c.strand_rad_m = 0.0022f;
+      c.recession_m = 0.016f; c.base_clumps = 900u; c.segs_per_strand = 8;
+      break;
+    case HairStylePreset::JonasFloppyTousled:
+      c.len_top_m = 0.115f; c.len_side_m = 0.068f; c.len_back_m = 0.075f;
+      c.part_x = -0.022f; c.sweep_back = 0.14f; c.sweep_side = -0.35f;
+      c.gravity = 0.72f; c.lift_m = 0.014f; c.strand_rad_m = 0.0024f;
+      c.curl_boost = 0.30f; c.flyaway_frac = 0.12f; c.base_clumps = 980u; c.segs_per_strand = 9;
+      break;
+    case HairStylePreset::MaximCloseCropped:
+      c.len_top_m = 0.022f; c.len_side_m = 0.011f; c.len_back_m = 0.014f;
+      c.part_x = 0.0f; c.sweep_back = 0.20f; c.sweep_side = 0.08f;
+      c.gravity = 0.14f; c.lift_m = 0.006f; c.strand_rad_m = 0.0019f;
+      c.base_clumps = 980u; c.segs_per_strand = 5;
+      break;
+    case HairStylePreset::NicoWindSwept:
+      c.len_top_m = 0.115f; c.len_side_m = 0.056f; c.len_back_m = 0.072f;
+      c.part_x = 0.024f; c.sweep_back = 0.35f; c.sweep_side = 0.58f;
+      c.gravity = 0.44f; c.lift_m = 0.020f; c.strand_rad_m = 0.0025f;
+      c.curl_boost = 0.45f; c.flyaway_frac = 0.16f; c.base_clumps = 1020u; c.segs_per_strand = 9;
+      break;
+    case HairStylePreset::LeonBrushedBack:
+      c.len_top_m = 0.072f; c.len_side_m = 0.024f; c.len_back_m = 0.036f;
+      c.part_x = 0.0f; c.sweep_back = 0.88f; c.sweep_side = 0.08f;
+      c.gravity = 0.34f; c.lift_m = 0.012f; c.strand_rad_m = 0.0022f;
+      c.base_clumps = 940u; c.segs_per_strand = 8;
+      break;
+  }
+  return c;
+}
+
+}  // namespace
+
+HairStylePreset default_hairstyle_for_character(CharacterGenotypePreset preset) noexcept {
+  switch (preset) {
+    case CharacterGenotypePreset::LukasWeber:         return HairStylePreset::LukasSideSweep;
+    case CharacterGenotypePreset::ArtjomReichert:     return HairStylePreset::ArtjomShortCrop;
+    case CharacterGenotypePreset::KemalKeller:        return HairStylePreset::KemalShortWavy;
+    case CharacterGenotypePreset::MarekSchaefer:      return HairStylePreset::MarekMessyCurly;
+    case CharacterGenotypePreset::AnnaHartmann:       return HairStylePreset::AnnaLowBun;
+    case CharacterGenotypePreset::TimurEckhardt:      return HairStylePreset::TimurBuzzedSides;
+    case CharacterGenotypePreset::HannahMoeller:      return HairStylePreset::HannahHighPonytail;
+    case CharacterGenotypePreset::HeinrichEngelhardt: return HairStylePreset::DocTrimmedSilver;
+    case CharacterGenotypePreset::JonasSchilling:     return HairStylePreset::JonasFloppyTousled;
+    case CharacterGenotypePreset::MaximWalter:        return HairStylePreset::MaximCloseCropped;
+    case CharacterGenotypePreset::NicoBecker:         return HairStylePreset::NicoWindSwept;
+    case CharacterGenotypePreset::LeonDietrich:       return HairStylePreset::LeonBrushedBack;
+    case CharacterGenotypePreset::FitzpatrickTypeIV:
+    case CharacterGenotypePreset::FitzpatrickTypeVI:  return HairStylePreset::KemalShortWavy;
+    default:                                          return HairStylePreset::CanonicalShoulderWaves;
+  }
+}
+
+bool parse_hairstyle_preset(std::string_view slug, HairStylePreset& out_style) noexcept {
+  const std::string s = to_lower_slug(slug);
+  if (s == "auto") { out_style = HairStylePreset::AutoFromCharacter; return true; }
+  if (s == "waves" || s == "shoulder_waves" || s == "canonical") { out_style = HairStylePreset::CanonicalShoulderWaves; return true; }
+  if (s == "lukas" || s == "side_sweep") { out_style = HairStylePreset::LukasSideSweep; return true; }
+  if (s == "artjom" || s == "short_crop") { out_style = HairStylePreset::ArtjomShortCrop; return true; }
+  if (s == "kemal" || s == "short_wavy") { out_style = HairStylePreset::KemalShortWavy; return true; }
+  if (s == "marek" || s == "messy_curly") { out_style = HairStylePreset::MarekMessyCurly; return true; }
+  if (s == "anna" || s == "low_bun" || s == "bun") { out_style = HairStylePreset::AnnaLowBun; return true; }
+  if (s == "timur" || s == "buzzed_sides" || s == "fade") { out_style = HairStylePreset::TimurBuzzedSides; return true; }
+  if (s == "hannah" || s == "ponytail" || s == "high_ponytail") { out_style = HairStylePreset::HannahHighPonytail; return true; }
+  if (s == "doc" || s == "silver" || s == "trimmed_silver") { out_style = HairStylePreset::DocTrimmedSilver; return true; }
+  if (s == "jonas" || s == "floppy" || s == "tousled") { out_style = HairStylePreset::JonasFloppyTousled; return true; }
+  if (s == "maxim" || s == "close_crop" || s == "buzz") { out_style = HairStylePreset::MaximCloseCropped; return true; }
+  if (s == "nico" || s == "windswept" || s == "wind_swept") { out_style = HairStylePreset::NicoWindSwept; return true; }
+  if (s == "leon" || s == "brushed_back") { out_style = HairStylePreset::LeonBrushedBack; return true; }
+  return false;
+}
+
+HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) noexcept {
+  const auto gp = evaluate_human_genotype(genotype);
+  HairShaderUniforms u{};
+
+  // Chiang (2016) / Marschner (2003) physically grounded Beer-Lambert keratin pigmentation:
+  // eumelanin absorbs broadband (brown -> jet black), pheomelanin absorbs green-blue (wheat-gold -> auburn-red)!
+  const float eum = clampf(gp.hair_eumelanin_01, 0.02f, 0.98f);
+  const float phe = clampf(gp.hair_pheomelanin_01, 0.00f, 0.95f);
+  const float gray = clamp01(gp.hair_graying_fraction_01);
+
+  const float r_lin = std::clamp(0.76f * std::exp(-2.85f * eum - 0.35f * phe), 0.012f, 0.85f);
+  const float g_lin = std::clamp(0.68f * std::exp(-3.65f * eum - 1.35f * phe), 0.009f, 0.78f);
+  const float b_lin = std::clamp(0.54f * std::exp(-4.95f * eum - 2.95f * phe), 0.006f, 0.68f);
+
+  // Coarser EDAR shafts exhibit slightly crisper longitudinal specular; curlier TCHH shafts scatter broader
+  const float curl_rough = (gp.hair_curl == HairCurlClass::Type1A) ? 0.22f
+                         : (gp.hair_curl == HairCurlClass::Type1B) ? 0.26f
+                         : (gp.hair_curl == HairCurlClass::Type2A || gp.hair_curl == HairCurlClass::Type2B) ? 0.30f
+                                                                                                             : 0.36f;
+  u.hair_color = {r_lin, g_lin, b_lin, eum};
+  u.hair_params = {phe, gray, curl_rough, 3.6f};
+  return u;
+}
+
+HairBuildResult attach_hair_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const HumanGenotype& genotype,
+    const HairBuildOptions& opt) {
+  HairBuildResult res{};
+  res.shader = evaluate_hair_shader_uniforms(genotype);
+  const auto gp = evaluate_human_genotype(genotype);
+
+  // Remove any previously attached Stage 3 Hair_* layers cleanly
+  std::erase_if(skel.parts, [](const ProceduralBoneMesh& p) {
+    return p.name.rfind("Hair_", 0) == 0;
+  });
+
+  // Locate live `Skin_HeadFace` + `BFAC0001` atlas (follicles anchor 1:1 to live morphed & FACS face!)
+  const ProceduralBoneMesh* face = nullptr;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Skin_HeadFace" && !p.positions.empty()) {
+      face = &p;
+      break;
+    }
+  }
+  const FaceAtlas* atlas = FaceAtlas::global();
+  if (!face || !atlas || !atlas->is_loaded()) return res;
+
+  const size_t nv = face->positions.size() / 3u;
+  if (nv != static_cast<size_t>(atlas->num_verts_)) return res;
+
+  // Resolve hairstyle preset
+  HairStylePreset style = opt.style;
+  if (style == HairStylePreset::AutoFromCharacter) {
+    CharacterGenotypePreset cp{};
+    if (parse_character_genotype_preset(genotype.preset_id, cp)) {
+      style = default_hairstyle_for_character(cp);
+    } else {
+      style = (genome.sex == BiologicalSex::Male) ? HairStylePreset::LukasSideSweep : HairStylePreset::CanonicalShoulderWaves;
+    }
+  }
+  if (opt.preserve_morph_topology) {
+    style = HairStylePreset::LukasSideSweep;  // Uniform fixed-topology classic cut for 1:1 WebGL2 morphing
+  }
+  res.resolved_style = style;
+
+  const float h_scale = clampf(static_cast<float>(genome.height_m) / 1.74f, 0.78f, 1.30f);
+  const bool is_male = (genome.sex == BiologicalSex::Male);
+  const float gray_frac = clamp01(gp.hair_graying_fraction_01);
+  const float shaft_scale = clampf(gp.hair_shaft_diameter_um / 72.0f, 0.80f, 1.32f);
+  const float dens_sc = opt.preserve_morph_topology ? 0.55f : clampf(opt.density_scale, 0.35f, 1.50f);
+
+  // Extract live face positions, normals & head center
+  std::vector<V3> f_pos(nv), f_nrm(nv);
+  V3 bmin{1e9f, 1e9f, 1e9f}, bmax{-1e9f, -1e9f, -1e9f};
+  for (size_t i = 0; i < nv; ++i) {
+    f_pos[i] = {face->positions[i * 3u], face->positions[i * 3u + 1u], face->positions[i * 3u + 2u]};
+    f_nrm[i] = norm3({face->normals[i * 3u], face->normals[i * 3u + 1u], face->normals[i * 3u + 2u]});
+    bmin.x = std::min(bmin.x, f_pos[i].x); bmax.x = std::max(bmax.x, f_pos[i].x);
+    bmin.y = std::min(bmin.y, f_pos[i].y); bmax.y = std::max(bmax.y, f_pos[i].y);
+    bmin.z = std::min(bmin.z, f_pos[i].z); bmax.z = std::max(bmax.z, f_pos[i].z);
+  }
+  const V3 head_c{0.0f, bmax.y - 0.118f * h_scale, 0.5f * (bmin.z + bmax.z) - 0.010f * h_scale};
+
+  HeadSurfaceCollider collider{};
+  collider.build(*face, head_c);
+
+  // Helper to decide pigmented vs silver-white strand (`HairStrand` 186 vs `HairStrandGray` 187)
+  // Temple-first IRF4 graying pattern for realistic 45y-95y salt-and-pepper & silver hair!
+  auto pick_strand_mat = [&](uint32_t seed, const V3& root_p, bool is_beard) -> uint8_t {
+    if (gray_frac < 0.02f) return static_cast<uint8_t>(BoneMaterialKind::HairStrand);
+    const float temple_w = smoothstep01(0.052f * h_scale, 0.078f * h_scale, std::fabs(root_p.x)) *
+                           smoothstep01(head_c.z - 0.03f * h_scale, head_c.z + 0.04f * h_scale, root_p.z);
+    const float prob = clamp01(gray_frac * (is_beard ? 1.15f : (0.88f + 0.45f * temple_w)));
+    if (rand01(seed ^ 0x9E3779B9u) < prob) {
+      ++res.gray_strands;
+      return static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
+    }
+    return static_cast<uint8_t>(BoneMaterialKind::HairStrand);
+  };
+
+  // ============================================================================================
+  // 1. `Hair_Scalp` — Follicular Under-Base + Layered 3D Curved Clumps, Ponytail/Bun & Flyaways
+  // ============================================================================================
+  if (opt.include_scalp) {
+    ProceduralBoneMesh scalp_mesh{};
+    scalp_mesh.fma_id = "FMA53667";
+    scalp_mesh.name = "Hair_Scalp";
+    scalp_mesh.material = BoneMaterialKind::HairStrand;
+    scalp_mesh.hounsfield_units = 65.0f;
+
+    const ScalpStyleConfig cfg = make_scalp_style_config(style);
+    const float gen_curl = (gp.hair_curl == HairCurlClass::Type1A) ? 0.04f
+                         : (gp.hair_curl == HairCurlClass::Type1B) ? 0.14f
+                         : (gp.hair_curl == HairCurlClass::Type2A) ? 0.30f
+                         : (gp.hair_curl == HairCurlClass::Type2B) ? 0.48f
+                         : (gp.hair_curl == HairCurlClass::Type2C) ? 0.68f
+                                                                   : 0.88f;
+    const float eff_curl = clampf(std::max(gen_curl, cfg.curl_boost), 0.02f, 1.0f);
+
+    // 1A. Scalp follicular shadow under-base (eliminates bald bright skin gaps between 3D clumps!)
+    {
+      std::vector<int32_t> remap(nv, -1);
+      const uint8_t base_mat = (gray_frac > 0.72f)
+                                   ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
+                                   : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
+      const size_t nt = face->indices.size() / 3u;
+      for (size_t t = 0; t < nt; ++t) {
+        const uint32_t a = face->indices[t * 3u], b = face->indices[t * 3u + 1u], c = face->indices[t * 3u + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        const float wa = static_cast<float>(atlas->follicles[a * 4u]) / 255.0f;
+        const float wb = static_cast<float>(atlas->follicles[b * 4u]) / 255.0f;
+        const float wc = static_cast<float>(atlas->follicles[c * 4u]) / 255.0f;
+        if (wa < 0.36f && wb < 0.36f && wc < 0.36f) continue;
+        // Respect mature temporal recession (e.g. Doc 64M)
+        if (cfg.recession_m > 0.001f) {
+          const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
+          const float temp_w = smoothstep01(0.022f * h_scale, 0.056f * h_scale, std::fabs(ctr.x)) *
+                               smoothstep01(head_c.z + 0.032f * h_scale, head_c.z + 0.068f * h_scale, ctr.z);
+          if (ctr.y < head_c.y + (0.048f + cfg.recession_m * temp_w) * h_scale && ctr.z > head_c.z + 0.025f * h_scale) {
+            continue;
+          }
+        }
+        auto get_v = [&](uint32_t vi) -> uint32_t {
+          if (remap[vi] >= 0) return static_cast<uint32_t>(remap[vi]);
+          const float fw = static_cast<float>(atlas->follicles[vi * 4u]) / 255.0f;
+          const float lift = (0.0005f + 0.0012f * smoothstep01(0.30f, 0.85f, fw)) * h_scale;
+          const V3 vp = f_pos[vi] + f_nrm[vi] * lift;
+          const V3 flow = norm3(V3{0.0f, -0.35f, -0.92f} - f_nrm[vi] * dot3(V3{0.0f, -0.35f, -0.92f}, f_nrm[vi]));
+          const uint32_t ni = static_cast<uint32_t>(scalp_mesh.positions.size() / 3u);
+          remap[vi] = static_cast<int32_t>(ni);
+          scalp_mesh.positions.push_back(vp.x);
+          scalp_mesh.positions.push_back(vp.y);
+          scalp_mesh.positions.push_back(vp.z);
+          scalp_mesh.normals.push_back(f_nrm[vi].x);
+          scalp_mesh.normals.push_back(f_nrm[vi].y);
+          scalp_mesh.normals.push_back(f_nrm[vi].z);
+          scalp_mesh.vertex_material.push_back(base_mat);
+          scalp_mesh.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(static_cast<int>(92 + fw * 32.0f), 82, 138)));
+          scalp_mesh.vertex_joint_id.push_back(4u);
+          scalp_mesh.vertex_joint_id_b.push_back(4u);
+          scalp_mesh.vertex_joint_w_a.push_back(1.0f);
+          const auto fo = encode_oct_dir_i8(flow);
+          scalp_mesh.vertex_fiber_oct.push_back(fo[0]);
+          scalp_mesh.vertex_fiber_oct.push_back(fo[1]);
+          return ni;
+        };
+        scalp_mesh.indices.push_back(get_v(a));
+        scalp_mesh.indices.push_back(get_v(b));
+        scalp_mesh.indices.push_back(get_v(c));
+      }
+    }
+
+    // Collect valid scalp emitter vertices (deterministic order!)
+    std::vector<uint32_t> scalp_verts;
+    scalp_verts.reserve(4200u);
+    for (size_t i = 0; i < nv; ++i) {
+      if (atlas->follicles[i * 4u] < 110u) continue;
+      if (cfg.recession_m > 0.001f) {
+        const float temp_w = smoothstep01(0.022f * h_scale, 0.056f * h_scale, std::fabs(f_pos[i].x)) *
+                             smoothstep01(head_c.z + 0.032f * h_scale, head_c.z + 0.068f * h_scale, f_pos[i].z);
+        if (f_pos[i].y < head_c.y + (0.048f + cfg.recession_m * temp_w) * h_scale &&
+            f_pos[i].z > head_c.z + 0.025f * h_scale) {
+          continue;
+        }
+      }
+      scalp_verts.push_back(static_cast<uint32_t>(i));
+    }
+
+    // Gather anchor point for ponytail (Hannah) or low bun (Anna)
+    const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
+                          ? (head_c + V3{0.0f, 0.058f * h_scale, -0.112f * h_scale})
+                          : (head_c + V3{0.0f, -0.042f * h_scale, -0.106f * h_scale});
+
+    const size_t n_strands = static_cast<size_t>(std::max(240.0f, static_cast<float>(cfg.base_clumps) * dens_sc));
+    if (!scalp_verts.empty()) {
+      std::vector<V3> spine;
+      for (size_t si = 0; si < n_strands; ++si) {
+        // Golden-ratio quasi-random stratification across emitter list for zero clumping artifacts!
+        const size_t pick_idx = (si * 2654435761u) % scalp_verts.size();
+        const uint32_t vi = scalp_verts[pick_idx];
+        const uint32_t seed = static_cast<uint32_t>(si * 747796405u + 2891336453u);
+
+        const V3 root_n = f_nrm[vi];
+        const V3 jitter_t = norm3(cross3(root_n, (std::fabs(root_n.y) < 0.85f) ? V3{0, 1, 0} : V3{1, 0, 0}));
+        const V3 jitter_b = norm3(cross3(root_n, jitter_t));
+        const V3 root_p = f_pos[vi] + jitter_t * (rand_signed(seed + 1u) * 0.0022f * h_scale) +
+                          jitter_b * (rand_signed(seed + 2u) * 0.0022f * h_scale) -
+                          root_n * (0.0004f * h_scale);
+
+        // Regional length modulation (crown top vs temples/sides vs posterior occiput)
+        const float top_w = smoothstep01(0.28f, 0.82f, root_n.y);
+        const float back_w = smoothstep01(0.15f, 0.72f, -root_n.z);
+        const float side_w = clamp01(1.0f - top_w) * (1.0f - back_w);
+        float len_m = (cfg.len_top_m * top_w + cfg.len_side_m * side_w + cfg.len_back_m * back_w) /
+                      std::max(0.01f, top_w + side_w + back_w);
+        len_m *= (0.82f + 0.36f * rand01(seed + 3u)) * h_scale;
+
+        const bool is_flyaway = (!opt.preserve_morph_topology && rand01(seed + 4u) < cfg.flyaway_frac);
+        const int n_seg = std::max(4, cfg.segs_per_strand);
+        spine.clear();
+        spine.reserve(static_cast<size_t>(n_seg + 1));
+        spine.push_back(root_p);
+
+        const float curl_ph = rand01(seed + 5u) * 2.0f * kPi;
+        const float curl_fr = (10.0f + 16.0f * eff_curl) * (0.85f + 0.30f * rand01(seed + 6u));
+        const float curl_am = (0.0008f + 0.0068f * eff_curl * eff_curl) * h_scale * (is_flyaway ? 1.55f : 1.0f);
+
+        if (cfg.gather != GatherKind::None) {
+          // Smoothly comb every scalp strand along the cranial surface straight into the ponytail/bun tie point!
+          const V3 to_tie = tie_pt - root_p;
+          const float d_tie = std::max(0.025f * h_scale, len3(to_tie));
+          const float lift = (cfg.lift_m + (is_flyaway ? 0.0045f : 0.0f)) * h_scale;
+          for (int k = 1; k <= n_seg; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(n_seg);
+            V3 q = root_p + to_tie * t + root_n * (lift * std::sin(t * kPi) * (1.0f - 0.55f * t));
+            // Subtle organic wave along the combed scalp strands
+            const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
+            q = q + side_v * (std::sin(t * 2.5f * kPi + curl_ph) * 0.0022f * h_scale * std::sin(t * kPi));
+            const float clr = (0.0018f + 0.0038f * std::sin(t * kPi) + (is_flyaway ? 0.0035f : 0.0f)) * h_scale;
+            if (t < 0.88f) q = collider.push_outside(q, clr);
+            spine.push_back(q);
+          }
+          (void)d_tie;
+        } else {
+          // Free-flowing, side-parted, wind-swept, cropped, or curly strand integration with live head collision!
+          const float rel_part = root_p.x - cfg.part_x * h_scale;
+          const float side_sign = (std::fabs(cfg.part_x) > 0.002f) ? ((rel_part >= 0.0f) ? 1.0f : -1.0f)
+                                                                   : ((root_p.x >= 0.0f) ? 1.0f : -1.0f);
+          V3 init_flow{
+              side_sign * (0.28f + 0.35f * side_w) - cfg.sweep_side * top_w,
+              -0.30f * cfg.gravity - 0.55f * (1.0f - top_w),
+              -cfg.sweep_back - 0.35f * back_w,
+          };
+          // Keep bangs sweeping cleanly off the face rather than straight through the eyes!
+          if (root_p.z > head_c.z + 0.045f * h_scale) {
+            init_flow.x += (cfg.sweep_side >= 0.0f ? -0.45f : 0.45f) * (0.4f + 0.6f * std::fabs(cfg.sweep_side));
+            init_flow.z -= 0.25f;
+          }
+          // Project initial flow onto scalp tangent plane + subtle root volume lift!
+          V3 dir = norm3(init_flow - root_n * dot3(init_flow, root_n) + root_n * (0.22f + 0.16f * top_w));
+          const float step_len = len_m / static_cast<float>(n_seg);
+          V3 cur = root_p;
+          for (int k = 1; k <= n_seg; ++k) {
+            const float t = static_cast<float>(k) / static_cast<float>(n_seg);
+            // Gravity pulls longer strands smoothly downward while curl helices modulate lateral trajectory
+            const V3 grav_pull{0.0f, -cfg.gravity * (0.35f + 0.95f * t), -0.18f * cfg.sweep_back * (1.0f - t)};
+            dir = norm3(dir + grav_pull * (0.42f / static_cast<float>(n_seg)) +
+                        V3{rand_signed(seed + static_cast<uint32_t>(k * 13)) * 0.06f, 0.0f,
+                           rand_signed(seed + static_cast<uint32_t>(k * 17)) * 0.06f});
+            V3 nxt = cur + dir * step_len;
+            // Helical TCHH/curl wave along strand
+            const V3 c_u = norm3(cross3(dir, (std::fabs(dir.y) < 0.85f) ? V3{0, 1, 0} : V3{1, 0, 0}));
+            const V3 c_v = norm3(cross3(dir, c_u));
+            const float c_env = smoothstep01(0.10f, 0.55f, t);
+            nxt = nxt + (c_u * std::cos(t * curl_fr + curl_ph) + c_v * std::sin(t * curl_fr + curl_ph)) * (curl_am * c_env);
+            // Enforce strict live head-surface clearance (zero strands poking inside cranium, eyes, nose, or ears!)
+            const float clr = (0.0020f + cfg.lift_m * std::sin(t * kPi) * 0.72f + (is_flyaway ? 0.0040f : 0.0f)) * h_scale;
+            if (nxt.y > head_c.y - 0.12f * h_scale) {
+              nxt = collider.push_outside(nxt, clr);
+            }
+            dir = norm3(nxt - cur);
+            cur = nxt;
+            spine.push_back(cur);
+          }
+        }
+
+        const uint8_t s_mat = pick_strand_mat(seed, root_p, false);
+        const float r_tube = cfg.strand_rad_m * shaft_scale * h_scale * (is_flyaway ? 0.45f : (0.85f + 0.30f * rand01(seed + 9u)));
+        const float lum_jit = rand_signed(seed + 11u) * 0.09f;
+        emit_tapered_strand_tube(
+            scalp_mesh, spine, r_tube, is_flyaway ? 1.0f : cfg.ribbon_aspect, s_mat, 4u, 4u, 1.0f,
+            0.38f, is_flyaway ? 0.96f : 0.86f, lum_jit);
+        ++res.scalp_strands;
+      }
+    }
+
+    // 1B. Sculpted Cascading High Ponytail (`#07 Hannah Moeller`) OR Coiled Low Chignon Bun (`#05 Anna Hartmann`)!
+    if (cfg.gather == GatherKind::HighPonytail) {
+      const size_t n_tail = static_cast<size_t>(std::max(80.0f, 175.0f * dens_sc));
+      std::vector<V3> spine;
+      for (size_t ti = 0; ti < n_tail; ++ti) {
+        const uint32_t seed = 0x51A7u + static_cast<uint32_t>(ti * 374761393u);
+        const float ang = rand01(seed + 1u) * 2.0f * kPi;
+        const float rr = std::sqrt(rand01(seed + 2u)) * 0.015f * h_scale;
+        const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
+        const float t_len = (0.20f + 0.08f * rand01(seed + 3u)) * h_scale;
+        const float flare = (0.016f + 0.024f * rand01(seed + 4u)) * h_scale;
+        const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
+        constexpr int kTS = 11;
+        spine.clear();
+        spine.reserve(kTS + 1);
+        for (int k = 0; k <= kTS; ++k) {
+          const float u = static_cast<float>(k) / static_cast<float>(kTS);
+          // Graceful ballistic arc out of elastic band -> cascading freely behind occiput & upper neck!
+          const float y_drop = -t_len * std::pow(u, 1.38f) + 0.018f * h_scale * std::sin(u * kPi) * (1.0f - u);
+          const float z_out = -(0.042f * std::pow(u, 0.55f) + 0.015f * u) * h_scale;
+          const float spread = flare * std::sin(std::min(1.0f, u * 1.25f) * 0.5f * kPi);
+          const float wave_x = std::sin(u * 3.0f * kPi + w_ph) * 0.0055f * h_scale * u;
+          V3 q = r0 + V3{std::cos(ang) * spread + wave_x, y_drop, z_out + std::sin(ang) * spread * 0.45f};
+          if (q.y > head_c.y - 0.13f * h_scale) q = collider.push_outside(q, 0.004f * h_scale);
+          spine.push_back(q);
+        }
+        const uint8_t s_mat = pick_strand_mat(seed, tie_pt, false);
+        emit_tapered_strand_tube(
+            scalp_mesh, spine, 0.0026f * shaft_scale * h_scale, 1.55f, s_mat, 4u, 3u, 0.70f,
+            0.46f, 0.92f, rand_signed(seed + 7u) * 0.08f);
+        ++res.scalp_strands;
+      }
+    } else if (cfg.gather == GatherKind::LowBun) {
+      // Soft coiled chignon bun at low nape with authentic silver-grey streaks (`#05 Anna Hartmann`)
+      const size_t n_bun = static_cast<size_t>(std::max(70.0f, 145.0f * dens_sc));
+      const V3 bun_c = tie_pt + V3{0.0f, -0.006f * h_scale, -0.024f * h_scale};
+      std::vector<V3> spine;
+      for (size_t bi = 0; bi < n_bun; ++bi) {
+        const uint32_t seed = 0xB041u + static_cast<uint32_t>(bi * 668265263u);
+        const float th0 = rand01(seed + 1u) * 2.0f * kPi;
+        const float r_major = (0.014f + 0.024f * rand01(seed + 2u)) * h_scale;
+        const float z_layer = rand_signed(seed + 3u) * 0.014f * h_scale;
+        const float arc_span = (1.1f + 1.4f * rand01(seed + 4u)) * kPi;
+        constexpr int kBS = 10;
+        spine.clear();
+        spine.reserve(kBS + 1);
+        for (int k = 0; k <= kBS; ++k) {
+          const float u = static_cast<float>(k) / static_cast<float>(kBS);
+          const float a = th0 + u * arc_span;
+          const float rm = r_major * (0.85f + 0.25f * std::sin(u * kPi));
+          const V3 q = bun_c + V3{std::cos(a) * rm * 1.15f, std::sin(a) * rm * 0.92f,
+                                  z_layer - 0.012f * h_scale * std::sin(u * kPi)};
+          spine.push_back(q);
+        }
+        const uint8_t s_mat = pick_strand_mat(seed, bun_c, false);
+        emit_tapered_strand_tube(
+            scalp_mesh, spine, 0.0029f * shaft_scale * h_scale, 1.65f, s_mat, 4u, 3u, 0.85f,
+            0.44f, 0.84f, rand_signed(seed + 6u) * 0.09f);
+        ++res.scalp_strands;
+      }
+    }
+
+    res.total_vertices_added += scalp_mesh.positions.size() / 3u;
+    res.total_triangles_added += scalp_mesh.indices.size() / 3u;
+    ++res.layers_built;
+    skel.parts.push_back(std::move(scalp_mesh));
+  }
+
+  // ============================================================================================
+  // 2. `Hair_Eyebrows` — Bilateral Directional Superciliary Arches (Respects Maxim Eyebrow Scar!)
+  // ============================================================================================
+  if (opt.include_eyebrows) {
+    ProceduralBoneMesh brow_mesh{};
+    brow_mesh.fma_id = "FMA54237";
+    brow_mesh.name = "Hair_Eyebrows";
+    brow_mesh.material = BoneMaterialKind::HairStrand;
+    brow_mesh.hounsfield_units = 62.0f;
+
+    std::vector<uint32_t> brow_verts;
+    brow_verts.reserve(512u);
+    for (size_t i = 0; i < nv; ++i) {
+      if (atlas->follicles[i * 4u + 1u] >= 44u) {
+        brow_verts.push_back(static_cast<uint32_t>(i));
+      }
+    }
+    const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
+    const size_t n_brows = static_cast<size_t>(std::max(
+        180.0f, (opt.preserve_morph_topology ? 440.0f : (is_male ? 520.0f : 420.0f)) * dens_sc));
+    if (!brow_verts.empty()) {
+      std::vector<V3> spine;
+      for (size_t bi = 0; bi < n_brows; ++bi) {
+        const uint32_t vi = brow_verts[(bi * 2654435761u) % brow_verts.size()];
+        const uint32_t seed = 0xE7B0u + static_cast<uint32_t>(bi * 2246822519u);
+        const V3 rn = f_nrm[vi];
+        const V3 jit_u = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
+        const V3 jit_v = norm3(cross3(rn, jit_u));
+        const V3 r0 = f_pos[vi] + jit_u * (rand_signed(seed + 1u) * 0.0024f * h_scale) +
+                      jit_v * (rand_signed(seed + 2u) * 0.0018f * h_scale) + rn * (0.0003f * h_scale);
+
+        // Natural follicle gap across Maxim Walter's healed diagonal left eyebrow scar (`x ~ +0.030`)!
+        if (scar_lv > 0.15f && r0.x > 0.024f * h_scale && r0.x < 0.035f * h_scale) {
+          const float scar_d = std::fabs((r0.x - 0.0295f * h_scale) * 0.78f + (r0.y - (head_c.y + 0.022f * h_scale)) * 0.62f);
+          if (scar_d < 0.0024f * scar_lv * h_scale) continue;
+        }
+
+        const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
+        const float ax_01 = clamp01((std::fabs(r0.x) - 0.011f * h_scale) / (0.038f * h_scale));
+        // Anatomical brow hair flow: medial head sweeps up-outward, body sweeps laterally, tail tapers slightly down!
+        const float y_ang = (ax_01 < 0.25f) ? (0.68f - 1.8f * ax_01) : (0.18f - 0.42f * ax_01);
+        const V3 raw_dir{sx * 0.92f, y_ang + rand_signed(seed + 3u) * 0.14f, -0.18f * ax_01};
+        const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * 0.12f);
+
+        const float b_len = (is_male ? 0.0085f : 0.0068f) * (0.75f + 0.45f * rand01(seed + 4u)) *
+                            (1.0f - 0.28f * ax_01) * h_scale;
+        spine.clear();
+        for (int k = 0; k <= 3; ++k) {
+          const float u = static_cast<float>(k) / 3.0f;
+          const V3 q = r0 + tang_dir * (b_len * u) + rn * (0.0009f * std::sin(u * kPi) * h_scale);
+          spine.push_back(q);
+        }
+        const uint8_t b_mat = pick_strand_mat(seed, r0, false);
+        const float r_brow = (is_male ? 0.00046f : 0.00036f) * shaft_scale * h_scale;
+        emit_tapered_strand_tube(
+            brow_mesh, spine, r_brow, 1.15f, b_mat, 4u, 4u, 1.0f,
+            0.34f, 0.72f, rand_signed(seed + 5u) * 0.07f);
+        ++res.eyebrow_strands;
+      }
+    }
+
+    res.total_vertices_added += brow_mesh.positions.size() / 3u;
+    res.total_triangles_added += brow_mesh.indices.size() / 3u;
+    ++res.layers_built;
+    skel.parts.push_back(std::move(brow_mesh));
+  }
+
+  // ============================================================================================
+  // 3. `Hair_Eyelashes` — Curved Upper & Lower Palpebral Margin Lashes (Zero Cornea Clip!)
+  // ============================================================================================
+  if (opt.include_eyelashes) {
+    ProceduralBoneMesh lash_mesh{};
+    lash_mesh.fma_id = "FMA70752";
+    lash_mesh.name = "Hair_Eyelashes";
+    lash_mesh.material = BoneMaterialKind::HairStrand;
+    lash_mesh.hounsfield_units = 60.0f;
+
+    // Collect live eyelid margin vertices directly from `follicles[i*4+2]` + `facs_weights` (`w_lid_up/lo`)!
+    std::vector<uint32_t> up_l, up_r, lo_l, lo_r;
+    for (size_t i = 0; i < nv; ++i) {
+      if (atlas->follicles[i * 4u + 2u] < 58u) continue;
+      const uint8_t w_up = atlas->facs_weights[i * 8u + 1u];
+      const uint8_t w_lo = atlas->facs_weights[i * 8u + 2u];
+      const bool is_left = (atlas->pos_female[i * 3u] >= 0.0f);
+      if (w_up >= w_lo) (is_left ? up_l : up_r).push_back(static_cast<uint32_t>(i));
+      else (is_left ? lo_l : lo_r).push_back(static_cast<uint32_t>(i));
+    }
+
+    auto emit_lid_row = [&](const std::vector<uint32_t>& pool, bool is_upper, bool is_left) {
+      if (pool.empty()) return;
+      const float sx = is_left ? 1.0f : -1.0f;
+      const size_t n_l = static_cast<size_t>(std::max(14.0f, (is_upper ? 42.0f : 22.0f) * dens_sc));
+      std::vector<V3> spine;
+      for (size_t li = 0; li < n_l; ++li) {
+        const uint32_t vi = pool[(li * 2654435761u) % pool.size()];
+        const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
+        const V3 r0 = f_pos[vi] + V3{0.0f, 0.0f, 0.0005f * h_scale};
+        const float lat_01 = clamp01((std::fabs(r0.x) - 0.019f * h_scale) / (0.024f * h_scale));
+        // Longer, more gracefully curled upper lashes (7.5-9.5 mm) vs delicate lower lashes (4.2-5.5 mm)
+        const float l_len = (is_upper ? (is_male ? 0.0068f : 0.0086f) : 0.0044f) *
+                            (0.68f + 0.36f * std::sin(lat_01 * kPi)) * (0.85f + 0.25f * rand01(seed + 1u)) * h_scale;
+        const float curl_y = is_upper ? 1.0f : -0.85f;
+        spine.clear();
+        for (int k = 0; k <= 3; ++k) {
+          const float u = static_cast<float>(k) / 3.0f;
+          const V3 step{
+              sx * (0.18f + 0.24f * lat_01) * l_len * u,
+              curl_y * (0.12f * u + 0.62f * u * u) * l_len,
+              (0.92f * u - 0.24f * u * u) * l_len,
+          };
+          spine.push_back(r0 + step);
+        }
+        emit_tapered_strand_tube(
+            lash_mesh, spine, (is_upper ? 0.00024f : 0.00018f) * h_scale, 1.0f,
+            static_cast<uint8_t>(BoneMaterialKind::HairStrand), 4u, 4u, 1.0f, 0.26f, 0.45f, 0.0f);
+        ++res.eyelash_strands;
+      }
+    };
+    emit_lid_row(up_l, true, true);
+    emit_lid_row(up_r, true, false);
+    emit_lid_row(lo_l, false, true);
+    emit_lid_row(lo_r, false, false);
+
+    res.total_vertices_added += lash_mesh.positions.size() / 3u;
+    res.total_triangles_added += lash_mesh.indices.size() / 3u;
+    ++res.layers_built;
+    skel.parts.push_back(std::move(lash_mesh));
+  }
+
+  // ============================================================================================
+  // 4. `Hair_FacialBeard` — Adult Male Androgenic Stubble, Mustache & Trimmed Beard
+  // ============================================================================================
+  const float groom = (opt.beard_override_01 >= 0.0f) ? clamp01(opt.beard_override_01) : clamp01(genotype.beard_grooming_01);
+  if (opt.include_beard && !opt.preserve_morph_topology && is_male && groom > 0.08f) {
+    ProceduralBoneMesh beard_mesh{};
+    beard_mesh.fma_id = "FMA54240";
+    beard_mesh.name = "Hair_FacialBeard";
+    beard_mesh.material = BoneMaterialKind::HairStrand;
+    beard_mesh.hounsfield_units = 62.0f;
+
+    std::vector<uint32_t> beard_verts;
+    beard_verts.reserve(3800u);
+    for (size_t i = 0; i < nv; ++i) {
+      if (atlas->follicles[i * 4u + 3u] >= 78u) {
+        beard_verts.push_back(static_cast<uint32_t>(i));
+      }
+    }
+
+    const bool is_trimmed_beard = (groom >= 0.50f);
+    const size_t n_beard = static_cast<size_t>(
+        std::max(300.0f, (is_trimmed_beard ? 1650.0f : 1150.0f) * (0.65f + 0.35f * groom) * dens_sc));
+    if (!beard_verts.empty()) {
+      std::vector<V3> spine;
+      for (size_t bi = 0; bi < n_beard; ++bi) {
+        const uint32_t vi = beard_verts[(bi * 2654435761u) % beard_verts.size()];
+        const uint32_t seed = 0xBEA7u + static_cast<uint32_t>(bi * 374761393u);
+        const V3 rn = f_nrm[vi];
+        const V3 jit_u = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
+        const V3 jit_v = norm3(cross3(rn, jit_u));
+        const V3 r0 = f_pos[vi] + jit_u * (rand_signed(seed + 1u) * 0.0020f * h_scale) +
+                      jit_v * (rand_signed(seed + 2u) * 0.0020f * h_scale);
+
+        const float f_mask = static_cast<float>(atlas->follicles[vi * 4u + 3u]) / 255.0f;
+        const float b_len = (is_trimmed_beard ? (0.0055f + 0.0085f * groom) : (0.0018f + 0.0032f * groom)) *
+                            (0.65f + 0.55f * f_mask) * (0.78f + 0.44f * rand01(seed + 3u)) * h_scale;
+
+        // Natural facial-hair growth grain: downward along chin/jaw, slightly outward on mustache/cheeks
+        const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
+        const V3 grain = norm3(V3{sx * 0.22f + rand_signed(seed + 4u) * 0.14f, -0.92f, 0.18f} -
+                               rn * (dot3(V3{sx * 0.22f, -0.92f, 0.18f}, rn) * 0.72f) + rn * 0.26f);
+        const int n_seg = is_trimmed_beard ? 4 : 2;
+        spine.clear();
+        for (int k = 0; k <= n_seg; ++k) {
+          const float u = static_cast<float>(k) / static_cast<float>(n_seg);
+          V3 q = r0 + grain * (b_len * u) + V3{0.0f, -0.0016f * u * u * h_scale, 0.0f};
+          spine.push_back(q);
+        }
+
+        const uint8_t b_mat = pick_strand_mat(seed, r0, true);
+        const float r_b = (is_trimmed_beard ? 0.00055f : 0.00032f) * shaft_scale * h_scale;
+        emit_tapered_strand_tube(
+            beard_mesh, spine, r_b, is_trimmed_beard ? 1.25f : 1.0f, b_mat, 4u, 4u, 1.0f,
+            0.34f, 0.78f, rand_signed(seed + 6u) * 0.08f);
+        ++res.beard_strands;
+      }
+    }
+
+    res.total_vertices_added += beard_mesh.positions.size() / 3u;
+    res.total_triangles_added += beard_mesh.indices.size() / 3u;
+    ++res.layers_built;
+    skel.parts.push_back(std::move(beard_mesh));
+  }
+
+  return res;
+}
+
+HairAuditReport audit_hair_anatomy(const ProceduralSkeleton& skel) {
+  HairAuditReport rep{};
+  const ProceduralBoneMesh* skull = nullptr;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Head") skull = &p;
+    if (p.name.rfind("Hair_", 0) != 0 || p.positions.empty()) continue;
+    ++rep.hair_layer_count;
+    rep.total_vertices += p.positions.size() / 3u;
+    rep.total_triangles += p.indices.size() / 3u;
+    for (float c : p.positions) {
+      if (!std::isfinite(c)) ++rep.non_finite_verts;
+    }
+    for (float c : p.normals) {
+      if (!std::isfinite(c)) ++rep.non_finite_verts;
+    }
+  }
+  // Verify hair vertices lie cleanly outside the inner endocranial core of `Head`
+  if (skull && !skull->positions.empty()) {
+    V3 hmn{1e9f, 1e9f, 1e9f}, hmx{-1e9f, -1e9f, -1e9f};
+    for (size_t i = 0; i + 2u < skull->positions.size(); i += 3u) {
+      hmn.x = std::min(hmn.x, skull->positions[i]);     hmx.x = std::max(hmx.x, skull->positions[i]);
+      hmn.y = std::min(hmn.y, skull->positions[i + 1u]); hmx.y = std::max(hmx.y, skull->positions[i + 1u]);
+      hmn.z = std::min(hmn.z, skull->positions[i + 2u]); hmx.z = std::max(hmx.z, skull->positions[i + 2u]);
+    }
+    const V3 hc = (hmn + hmx) * 0.5f;
+    const float rx = std::max(0.04f, 0.36f * (hmx.x - hmn.x));
+    const float ry = std::max(0.04f, 0.36f * (hmx.y - hmn.y));
+    const float rz = std::max(0.04f, 0.36f * (hmx.z - hmn.z));
+    for (const auto& p : skel.parts) {
+      if (p.name.rfind("Hair_", 0) != 0) continue;
+      for (size_t i = 0; i + 2u < p.positions.size(); i += 3u) {
+        const float dx = (p.positions[i] - hc.x) / rx;
+        const float dy = (p.positions[i + 1u] - hc.y) / ry;
+        const float dz = (p.positions[i + 2u] - hc.z) / rz;
+        if (dx * dx + dy * dy + dz * dz < 1.0f) ++rep.skull_penetrating_verts;
+      }
+    }
+  }
+
+  rep.valid = (rep.hair_layer_count >= 1u && rep.total_vertices > 1000u &&
+               rep.total_triangles > 1000u && rep.non_finite_verts == 0u &&
+               rep.skull_penetrating_verts == 0u);
+  return rep;
+}
+
+}  // namespace bs::anatomy

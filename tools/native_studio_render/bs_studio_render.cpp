@@ -27,6 +27,7 @@
 
 #include "anatomy/adipose_fascia_system.h"
 #include "anatomy/face_head_system.h"
+#include "anatomy/hair_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
@@ -316,6 +317,9 @@ int main(int argc, char** argv) {
   std::string adipose_mode = "none";
   std::string skin_mode = "none";
   std::string face_mode = "auto";
+  std::string hair_mode = "auto";
+  std::string hairstyle_slug;
+  float beard_override_01 = -1.0f;
   std::string expression_name;
   float gaze_yaw_deg = 0.0f;
   float gaze_pitch_deg = 0.0f;
@@ -327,6 +331,7 @@ int main(int argc, char** argv) {
   bs::physiology::SkinPhysiologyInput skin_phys_in{};
   bs::physiology::SkinShaderUniforms active_skin_uniforms{};
   bs::anatomy::FaceEyeShaderUniforms active_face_uniforms{};
+  bs::anatomy::HairShaderUniforms active_hair_uniforms{};
   bs::BodyPhenotypeParams pheno{};
   std::string pose_name;
   std::string vehicle_name = "compact";
@@ -473,6 +478,12 @@ int main(int argc, char** argv) {
       skin_mode = v;
     } else if (k == "--face") {
       face_mode = v;
+    } else if (k == "--hair") {
+      hair_mode = v;
+    } else if (k == "--hairstyle") {
+      hairstyle_slug = v;
+    } else if (k == "--beard") {
+      beard_override_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--expression" || k == "--facs") {
       expression_name = v;
     } else if (k == "--gaze-yaw") {
@@ -1229,6 +1240,27 @@ int main(int argc, char** argv) {
                   face_mode.c_str(), expression_name.empty() ? "resting" : expression_name.c_str(),
                   frep.shader.iris_color[0], frep.shader.iris_color[1], frep.shader.iris_color[2],
                   frep.shader.iris_params[0], frep.layers_built, frep.total_triangles_added);
+
+      const bool want_hair = (hair_mode == "full" || hair_mode == "scalp" || hair_mode == "brows" ||
+                              (hair_mode == "auto" && fopt.include_head_skin));
+      if (want_hair) {
+        bs::anatomy::HairBuildOptions hopt{};
+        hopt.include_scalp = (hair_mode != "brows");
+        hopt.include_eyebrows = true;
+        hopt.include_eyelashes = true;
+        hopt.include_beard = (hair_mode != "brows");
+        hopt.beard_override_01 = beard_override_01;
+        if (!hairstyle_slug.empty()) {
+          bs::anatomy::HairStylePreset hsp{};
+          if (bs::anatomy::parse_hairstyle_preset(hairstyle_slug, hsp)) hopt.style = hsp;
+        }
+        const auto hrep = bs::anatomy::attach_hair_to_skeleton(sk, g, gt_inst, hopt);
+        active_hair_uniforms = hrep.shader;
+        std::printf("[bs_studio_render] Attached Stage 3 Physical Hair (%s, style=%u, scalp=%zu, brow=%zu, lash=%zu, beard=%zu, gray=%zu): %zu tris\n",
+                    hair_mode.c_str(), static_cast<unsigned>(hrep.resolved_style),
+                    hrep.scalp_strands, hrep.eyebrow_strands, hrep.eyelash_strands,
+                    hrep.beard_strands, hrep.gray_strands, hrep.total_triangles_added);
+      }
     }
     if (heart_only) {
       std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
@@ -1752,6 +1784,8 @@ int main(int argc, char** argv) {
   glUniform4fv(glGetUniformLocation(p_bone, "uIrisColor"), 1, active_face_uniforms.iris_color.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uIrisParams"), 1, active_face_uniforms.iris_params.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uFaceMarks"), 1, active_face_uniforms.face_marks.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uHairColor"), 1, active_hair_uniforms.hair_color.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uHairParams"), 1, active_hair_uniforms.hair_params.data());
   glBindVertexArray(mesh_vao);
   glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs.size()), GL_UNSIGNED_INT, nullptr);
 

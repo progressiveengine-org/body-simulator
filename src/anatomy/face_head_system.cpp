@@ -623,14 +623,60 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     pts[i] = p;
   }
 
-  // Apply 20 orthogonal FacialIdentityParams + 14 FACS Action Units smoothly above the neck collar!
+  // Identify exact 96-vertex open neck collar boundary loop BEFORE identity/FACS so the slanted collar stays
+  // locked 100% flush to Skin_IntegumentTorso while the anterior chin (only ~14 mm above neck_y_min!) gets 100% AU26!
+  std::vector<uint8_t> is_collar_v(nv, 0u);
+  std::vector<V3> collar_rest_pts;
+  collar_rest_pts.reserve(128u);
+  {
+    const size_t n_tri = atlas->indices.size() / 3u;
+    std::vector<uint64_t> edges;
+    edges.reserve(n_tri * 3u);
+    auto push_e = [&](uint32_t u, uint32_t v) {
+      const uint32_t a = std::min(u, v), b = std::max(u, v);
+      edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+    };
+    for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
+      push_e(atlas->indices[t], atlas->indices[t + 1u]);
+      push_e(atlas->indices[t + 1u], atlas->indices[t + 2u]);
+      push_e(atlas->indices[t + 2u], atlas->indices[t]);
+    }
+    std::sort(edges.begin(), edges.end());
+    for (size_t e = 0; e < edges.size();) {
+      size_t e2 = e + 1u;
+      while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
+      if (e2 - e == 1u) {
+        const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
+        const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
+        if (a < nv && !is_collar_v[a]) { is_collar_v[a] = 1u; collar_rest_pts.push_back(pts[a]); }
+        if (b < nv && !is_collar_v[b]) { is_collar_v[b] = 1u; collar_rest_pts.push_back(pts[b]); }
+      }
+      e = e2;
+    }
+  }
+
+  // Apply 20 orthogonal FacialIdentityParams + 14 FACS Action Units smoothly above the slanted neck collar!
   const float eye_y = 0.5f * (eye_l.y + eye_r.y);
   const float eye_x = 0.5f * (std::fabs(eye_l.x) + std::fabs(eye_r.x));
   const float jaw_rot_rad = clamp01(facs.au26_jaw_drop) * (15.5f * kDeg2Rad);
+  const float collar_fade_max = 0.036f * h_scale;
+  const float collar_fade_max2 = collar_fade_max * collar_fade_max;
 
   for (size_t i = 0; i < nv; ++i) {
     V3 p = pts[i];
-    const float w_head_zone = smoothstep01(neck_y_min + 0.025f * h_scale, neck_y_min + 0.080f * h_scale, p.y);
+    if (is_collar_v[i]) continue;
+    float w_head_zone = 1.0f;
+    if (p.y < eye_y - 0.020f * h_scale && !collar_rest_pts.empty()) {
+      float best_c2 = collar_fade_max2;
+      for (const auto& cp : collar_rest_pts) {
+        const V3 diff = p - cp;
+        const float d2 = dot3(diff, diff);
+        if (d2 < best_c2) best_c2 = d2;
+      }
+      if (best_c2 < collar_fade_max2) {
+        w_head_zone = smoothstep01(0.008f * h_scale, collar_fade_max, std::sqrt(best_c2));
+      }
+    }
     if (w_head_zone < 1e-4f) {
       pts[i] = p;
       continue;
@@ -785,40 +831,6 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
   }
   if (live_torso != nullptr) {
-    // Identify neck collar boundary vertices purely from topology + rest Y/Z (100% morph-invariant!)
-    std::vector<uint8_t> is_collar_v(nv, 0u);
-    {
-      // Use simple sorted half-edge count to detect open boundary edges cleanly with zero allocations overhead
-      const size_t n_tri = atlas->indices.size() / 3u;
-      std::vector<uint64_t> edges;
-      edges.reserve(n_tri * 3u);
-      auto push_e = [&](uint32_t u, uint32_t v) {
-        const uint32_t a = std::min(u, v), b = std::max(u, v);
-        edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
-      };
-      for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
-        push_e(atlas->indices[t], atlas->indices[t + 1u]);
-        push_e(atlas->indices[t + 1u], atlas->indices[t + 2u]);
-        push_e(atlas->indices[t + 2u], atlas->indices[t]);
-      }
-      std::sort(edges.begin(), edges.end());
-      for (size_t e = 0; e < edges.size();) {
-        size_t e2 = e + 1u;
-        while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
-        if (e2 - e == 1u) {
-          const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
-          const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
-          if (a < nv && pts[a].y < eye_y - 0.045f * h_scale && pts[a].z < mouth_ctr.z - 0.008f * h_scale) {
-            is_collar_v[a] = 1u;
-          }
-          if (b < nv && pts[b].y < eye_y - 0.045f * h_scale && pts[b].z < mouth_ctr.z - 0.008f * h_scale) {
-            is_collar_v[b] = 1u;
-          }
-        }
-        e = e2;
-      }
-    }
-
     // Extract upper-neck vertices of `Skin_IntegumentTorso` for fast nearest-point lookup
     std::vector<V3> torso_neck;
     const size_t tnv = live_torso->positions.size() / 3u;
@@ -850,7 +862,7 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
         }
       }
       if (!matches.empty()) {
-        const float feather_m = 0.042f * h_scale;
+        const float feather_m = 0.032f * h_scale;
         const float feather_m2 = feather_m * feather_m;
         for (size_t i = 0; i < nv; ++i) {
           if (pts[i].y > eye_y - 0.025f * h_scale) continue;

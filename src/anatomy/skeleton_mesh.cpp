@@ -416,6 +416,8 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::ChyleLacteal: return "chyle_lacteal";
     case BoneMaterialKind::VisceralAdipose: return "visceral_adipose";
     case BoneMaterialKind::MammaryParenchyma: return "mammary_parenchyma";
+    case BoneMaterialKind::HairStrand: return "hair_strand";
+    case BoneMaterialKind::HairStrandGray: return "hair_strand_gray";
   }
   return "cortical_bone";
 }

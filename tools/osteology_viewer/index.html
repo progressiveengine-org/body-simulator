@@ -1133,8 +1133,9 @@
     int mId = int(floor(vMat + 0.5));
     float matDensity = 1.0;
     vec3 xrayTint = vec3(0.88, 0.93, 0.98);
-    if (mId >= 159 && mId <= 185) {
-      if (mId == 185) { matDensity = 0.068; xrayTint = vec3(0.92, 0.88, 0.90); }
+    if (mId >= 159 && mId <= 187) {
+      if (mId >= 186) { matDensity = 0.014; xrayTint = vec3(0.84, 0.88, 0.92); }
+      else if (mId == 185) { matDensity = 0.068; xrayTint = vec3(0.92, 0.88, 0.90); }
       else if (mId == 184) { matDensity = 0.018; xrayTint = vec3(0.84, 0.88, 0.92); }
       else if (mId == 183) { matDensity = 0.085; xrayTint = vec3(0.84, 0.96, 0.88); }
       else if (mId == 182) { matDensity = 0.15; xrayTint = vec3(0.92, 0.84, 0.88); }
@@ -1299,6 +1300,8 @@
   uniform vec4 uIrisColor;
   uniform vec4 uIrisParams;
   uniform vec4 uFaceMarks;
+  uniform vec4 uHairColor;
+  uniform vec4 uHairParams;
   layout(location=0) out vec4 fragColor;
   layout(location=1) out vec4 fragNorm;
 
@@ -1987,10 +1990,38 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 185) {
+    } else if (mId >= 159 && mId <= 187) {
       // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174, 177..180),
-      // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183), Phase 5B Ganglia (181) & Phase 6A Adipose/Mammary (184..185)!
-      if (mId == 185) {
+      // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183), Phase 5B Ganglia (181),
+      // Phase 6A Adipose/Mammary (184..185) & Stage 3 Physical Alpha-Keratin Hair (186..187)!
+      if (mId >= 186) {
+        bool isGrayStrand = (mId >= 187);
+        float hairAct = step(0.005, uHairColor.x + uHairColor.y + uHairColor.z);
+        vec3 pigCol = mix(vec3(0.28, 0.20, 0.10), clamp(uHairColor.rgb, vec3(0.010), vec3(0.90)), hairAct);
+        float hairRough = mix(0.28, clamp(uHairParams.z, 0.16, 0.50), hairAct);
+        vec3 fRawH = (dot(vFiberDir, vFiberDir) > 0.01) ? normalize(vFiberDir) : vec3(0.0, -1.0, 0.0);
+        vec3 tProjH = fRawH - n * dot(fRawH, n);
+        vec3 tHair = (dot(tProjH, tProjH) > 1e-4) ? normalize(tProjH) : normalize(cross(n, vec3(1.0, 0.0, 0.0)));
+        vec3 bHair = normalize(cross(n, tHair));
+        anisoT = tHair; anisoB = bHair; anisoActive = 1.0;
+
+        vec2 fibH = evalFiberField(lp, tHair, bHair, 0.018, 5200.0, 0.12);
+        float rootTip = clamp(bakedAo, 0.24, 1.0);
+        vec3 silverCol = mix(vec3(0.56, 0.57, 0.59), vec3(0.84, 0.85, 0.87), fibH.x * 0.55 + nMid * 0.45);
+        float liveGrayMix = isGrayStrand ? 1.0 : clamp(uHairParams.y * smoothstep(0.22, 0.82, nMacro * 0.65 + nMid * 0.35) * 1.15, 0.0, 0.92);
+        vec3 pigmentedCol = pigCol * (0.76 + 0.46 * fibH.x) * (0.88 + 0.24 * nMacro);
+        vec3 strandCol = mix(pigmentedCol, silverCol, liveGrayMix);
+        baseCol = strandCol * mix(0.62, 1.12, smoothstep(0.32, 0.92, rootTip));
+        n = normalize(n + bHair * (fibH.y * 0.16 * uRelief));
+        rough = clamp(hairRough + (1.0 - fibH.x) * 0.12, 0.18, 0.58);
+        anisoRoughT = clamp(hairRough * 0.58, 0.10, 0.30);
+        anisoRoughB = clamp(hairRough * 1.95, 0.42, 0.78);
+        sss = mix(0.48, 0.55, liveGrayMix);
+        coat = 0.0; coatRough = 0.24; f0Scalar = 0.046;
+        sheen = mix(0.24, 0.32, liveGrayMix);
+        sheenTint = mix(min(vec3(1.0), sqrt(max(pigCol, vec3(0.01))) * 1.15), vec3(0.95, 0.96, 0.99), liveGrayMix);
+        sssTint = mix(min(vec3(1.0), pow(max(pigCol, vec3(0.01)), vec3(0.68)) * 1.35), vec3(0.90, 0.92, 0.96), liveGrayMix);
+      } else if (mId == 185) {
         float lob = smoothstep(0.05, 0.28, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
         float duct = 1.0 - smoothstep(0.03, 0.16, voronoiEdge3(lp * 215.0 + vec3(nMacro * 0.9)));
         vec3 acini = mix(vec3(0.74, 0.49, 0.51), vec3(0.94, 0.82, 0.78), lob * 0.62 + nMid * 0.38);
@@ -2780,7 +2811,26 @@
     vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
     vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42 + sheenRim;
 
-    vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec) * uExposure;
+    vec3 hairSpecExtra = vec3(0.0);
+    if (mId >= 186) {
+      bool isGrayH = (mId >= 187);
+      vec3 tH = normalize(anisoT);
+      vec3 hKey = normalize(lKey + v);
+      vec3 hRim = normalize(lRim + v);
+      float tdH_R   = dot(normalize(tH + n * 0.070), hKey);
+      float tdH_TRT = dot(normalize(tH - n * 0.105), hKey);
+      float sinR    = sqrt(max(0.0, 1.0 - tdH_R * tdH_R));
+      float sinTRT  = sqrt(max(0.0, 1.0 - tdH_TRT * tdH_TRT));
+      float lobeR   = pow(sinR, 64.0) * 0.34;
+      float lobeTRT = pow(sinTRT, 24.0) * (isGrayH ? 0.18 : 0.42);
+      float rimSin  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));
+      float lobeTT  = pow(rimSin, 18.0) * pow(1.0 - ndv, 1.8) * 0.45;
+      vec3 trtCol   = isGrayH ? vec3(0.94, 0.95, 0.98) : min(vec3(1.0), sqrt(max(baseCol, vec3(0.015))) * 1.25);
+      hairSpecExtra = (vec3(0.96, 0.97, 1.00) * lobeR + trtCol * lobeTRT) * keyIrr * shadow * (0.45 + 0.55 * bakedAo)
+                    + sssTint * lobeTT * rimIrr * (0.50 + 0.50 * bakedAo);
+    }
+
+    vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec + hairSpecExtra) * uExposure;
     if (uDirectOut == 1) fragColor = vec4(agxToneMap(hdrCol), 1.0);
     else fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 1.0);
 
@@ -3339,6 +3389,8 @@
     uIrisColor: gl.getUniformLocation(p, "uIrisColor"),
     uIrisParams: gl.getUniformLocation(p, "uIrisParams"),
     uFaceMarks: gl.getUniformLocation(p, "uFaceMarks"),
+    uHairColor: gl.getUniformLocation(p, "uHairColor"),
+    uHairParams: gl.getUniformLocation(p, "uHairParams"),
   });
 
   async function waitForShadersReady() {
@@ -5867,6 +5919,15 @@
     if (n === "Adipose_StructuralVisceralPads") return { title: "Visceral & Mechanical Fat Pads (Perirenal/Gerota, Greater Omentum, Epicardial, Retzius, Ischioanal, Hoffa Knee, Kager & Plantar Heel)", group: "Phase 6A Deep Fascia & Adipose System", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n === "Adipose_LimbsGluteal") return { title: "Gluteal, Trochanteric & Extremity Subcutaneous Adipose (Live Conformal to Arm, Forearm, Thigh & Calf Muscles)", group: "Phase 6A Deep Fascia & Adipose System", atlasKey: "FullSkeleton206", atlasId: "femur", isTooth: false, isJaw: false };
     if (n === "Adipose_PerinealGenital") return { title: "External Perineal & Genital Adipose-Mucosal Complex (Mons Pubis, Labia Majora/Minora, Vestibule, Clitoral Complex / Male External Genitalia)", group: "Phase 6A Deep Fascia & Adipose System", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Skin_IntegumentTorso") return { title: "Torso Biological Skin Integument (Epidermis + Dermis, Fitzpatrick I-VI SSS)", group: "Phase 6B Biological Skin & Integument", atlasKey: "FullSkeleton206", atlasId: "sternum", isTooth: false, isJaw: false };
+    if (n === "Skin_IntegumentLimbs") return { title: "Extremities & Gluteal Biological Skin Integument", group: "Phase 6B Biological Skin & Integument", atlasKey: "FullSkeleton206", atlasId: "femur", isTooth: false, isJaw: false };
+    if (n === "Skin_IntegumentPerineal") return { title: "Perineal & Suprapubic Biological Skin Integument", group: "Phase 6B Biological Skin & Integument", atlasKey: "FullSkeleton206", atlasId: "hip_bone", isTooth: false, isJaw: false };
+    if (n === "Skin_HeadFace") return { title: "Craniofacial Skin, Auricles, Eyelids & Vermilion Lips (BFAC0001 SSM + FACS)", group: "Stage 2 Craniofacial & FACS System", atlasKey: "CraniumMandible", atlasId: "frontal_bone", isTooth: false, isJaw: false };
+    if (n === "Eyes_GullstrandGlobes") return { title: "Physical Gullstrand (1911) Eyeballs (Cornea IOR 1.376, Iris, Sclera, Caruncle & Meniscus)", group: "Stage 2 Craniofacial & Optical Eyes", atlasKey: "CraniumMandible", atlasId: "sphenoid_bone", isTooth: false, isJaw: false };
+    if (n === "Hair_Scalp") return { title: "Scalp Terminal Hair Clumps (Marschner R/TT/TRT Dual-Lobe Cuticle Keratin)", group: "Stage 3 Follicular Hair System", atlasKey: "CraniumMandible", atlasId: "frontal_bone", isTooth: false, isJaw: false };
+    if (n === "Hair_Eyebrows") return { title: "Superciliary Eyebrow Strands (Follicle-Anchored Keratin)", group: "Stage 3 Follicular Hair System", atlasKey: "CraniumMandible", atlasId: "frontal_bone", isTooth: false, isJaw: false };
+    if (n === "Hair_Eyelashes") return { title: "Upper & Lower Palpebral Eyelashes", group: "Stage 3 Follicular Hair System", atlasKey: "CraniumMandible", atlasId: "frontal_bone", isTooth: false, isJaw: false };
+    if (n === "Hair_FacialBeard") return { title: "Androgenic Facial Beard & Stubble Strands", group: "Stage 3 Follicular Hair System", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -5903,7 +5964,7 @@
       const isLymphPart = (pt.name.startsWith("Lymph_") || pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
       const isVascPart = pt.name.startsWith("Vascular_");
       const isCardPart = pt.name.startsWith("Organ_") && !isRespPart && !isHepPart && !isGiPart && !isRenalPart && !isCnsPart && !isEndoPart && !isLymphPart;
-      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showFascia && pt.name.startsWith("Fascia_")) || (!state.showAdipose && pt.name.startsWith("Adipose_")) || (!state.showSkin && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_"))) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
+      if (state.hiddenParts.has(pt.name) || (!state.showLigaments && pt.name.startsWith("Ligaments_")) || (!state.showMuscles && pt.name.startsWith("Muscles_")) || (!state.showFascia && pt.name.startsWith("Fascia_")) || (!state.showAdipose && pt.name.startsWith("Adipose_")) || (!state.showSkin && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_"))) || (!state.showNerves && pt.name.startsWith("Nerves_")) || (!state.showOrgans && isCardPart) || (!state.showLungs && isRespPart) || (!state.showHepatobiliary && isHepPart) || (!state.showGI && isGiPart) || (!state.showRenal && isRenalPart) || (!state.showCns && isCnsPart) || (!state.showEndocrine && isEndoPart) || (!state.showLymph && isLymphPart) || (!state.showVessels && isVascPart)) continue;
       const vEnd = pt.vStart + pt.vCount;
       // Keep fine stride=1 on small parts (teeth, ossicles, vertebrae, canals) so every individual tooth picks crisply!
       const stride = pt.vCount > 4500 ? 2 : 1;
@@ -8696,9 +8757,17 @@
     const burnScar = state.genotypePresetId === "nico_becker" ? 0.75 : 0.0;
     const pupilR = state.genotypePupilR ?? 0.28;
     const grayMid = 54.5 - 4.5 * s.irf4;
-    const grayPct = Math.round(100 / (1 + Math.exp(-(age - grayMid) / 7.2)) * (age < 26 ? 0.12 : 1.0));
+    const grayFrac = Math.max(0, Math.min(1, (1 / (1 + Math.exp(-(age - grayMid) / 7.2))) * (age < 26 ? 0.12 : 1.0)));
+    const grayPct = Math.round(grayFrac * 100);
     const curlLbl = s.edar >= 1 ? (s.edar === 2 ? "1A Straight/Coarse" : "1B Straight") : (s.tchh === 0 ? "1B Straight" : s.tchh === 1 ? "2A-2B Wavy" : "2C-3A Curly");
     const shaftUm = Math.round(68 + 15.5 * s.edar - 3 * s.kitlg);
+
+    const hEum = Math.max(0.05, Math.min(0.97, 0.88 - 0.21 * s.kitlg - 0.12 * s.slc45a2 - 0.09 * s.herc2 - 0.14 * s.mc1r));
+    const hPhe = Math.max(0.02, Math.min(0.92, 0.06 + 0.22 * s.mc1r + 0.08 * s.kitlg));
+    const hrLin = Math.max(0.012, Math.min(0.85, 0.76 * Math.exp(-2.85 * hEum - 0.35 * hPhe)));
+    const hgLin = Math.max(0.009, Math.min(0.78, 0.68 * Math.exp(-3.65 * hEum - 1.35 * hPhe)));
+    const hbLin = Math.max(0.006, Math.min(0.68, 0.54 * Math.exp(-4.95 * hEum - 2.95 * hPhe)));
+    const hairRough = s.edar >= 2 ? 0.22 : (s.edar >= 1 || s.tchh === 0) ? 0.26 : (s.tchh === 1 ? 0.30 : 0.36);
 
     const rLin = 0.87 * Math.exp(-3.45 * effEum - 0.55 * pheo - 0.10 * hbVis);
     const gLin = 0.73 * Math.exp(-5.15 * effEum - 1.45 * pheo - 0.34 * hbVis);
@@ -8715,6 +8784,8 @@
       irisColor: [irisLin[0], irisLin[1], irisLin[2], irisM],
       irisParams: [pupilR, 0.78 - 0.18 * ageFrac, Math.max(0.10, Math.min(0.78, 0.18 + 0.55 * (1.0 - Math.abs(irisM - 0.35) * 2.0))), 0.88],
       faceMarks: [browScar, burnScar, Math.max(0.0, Math.min(1.0, (age - 24) / 56)), 0.0],
+      hairColor: [hrLin, hgLin, hbLin, hEum],
+      hairParams: [hPhe, grayFrac, hairRough, 3.6],
     };
   }
 
@@ -11616,7 +11687,7 @@
                 (hasFasHide && pt.name.startsWith("Fascia_")) ||
                 (hasAdiHide && pt.name.startsWith("Adipose_")) ||
                 (state.showSkin && pt.name === "Adipose_FacialPads") ||
-                (hasSkinHide && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_"))) ||
+                (hasSkinHide && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_"))) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
                 (hasOrgHide && isCardPart) ||
                 (hasLungHide && isRespPart) ||
@@ -11897,6 +11968,8 @@
           if (actLoc.uIrisColor)  gl.uniform4f(actLoc.uIrisColor,  skG.irisColor[0],  skG.irisColor[1],  skG.irisColor[2],  skG.irisColor[3]);
           if (actLoc.uIrisParams) gl.uniform4f(actLoc.uIrisParams, skG.irisParams[0], skG.irisParams[1], skG.irisParams[2], skG.irisParams[3]);
           if (actLoc.uFaceMarks)  gl.uniform4f(actLoc.uFaceMarks,  skG.faceMarks[0],  skG.faceMarks[1],  skG.faceMarks[2],  skG.faceMarks[3]);
+          if (actLoc.uHairColor)  gl.uniform4f(actLoc.uHairColor,  skG.hairColor[0],  skG.hairColor[1],  skG.hairColor[2],  skG.hairColor[3]);
+          if (actLoc.uHairParams) gl.uniform4f(actLoc.uHairParams, skG.hairParams[0], skG.hairParams[1], skG.hairParams[2], skG.hairParams[3]);
         }
         emitMeshTriangles(inst.tumorOvs, inst.rigData, actLoc.uJointMats, actLoc.uUseRig, inst.hideMuscles, inst.sxMorph);
       }
@@ -12237,7 +12310,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=111";
+  const LOADER_VQ = "?v=112";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;

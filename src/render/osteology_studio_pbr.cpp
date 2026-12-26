@@ -119,6 +119,8 @@ uniform vec4 uSkinFlags;    // (sex_01 [0=F,1=M], sweat_wetness_01, erythema_flu
 uniform vec4 uIrisColor;    // (stroma_r, stroma_g, stroma_b, iris_melanin_01)
 uniform vec4 uIrisParams;   // (pupil_radius_01, limbus_darkness, collarette_amber, tear_wetness_01)
 uniform vec4 uFaceMarks;    // (eyebrow_scar_01, cheek_burn_scar_01, wrinkle_age_01, facial_smile_01)
+uniform vec4 uHairColor;    // (pigment_r_lin, pigment_g_lin, pigment_b_lin, melanin_eum_01)
+uniform vec4 uHairParams;   // (pheomelanin_01, graying_01, longitudinal_roughness, cuticle_tilt_deg)
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragNorm;
 
@@ -438,7 +440,35 @@ void main() {
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 184.5) {
+    if (vMat > 185.5) {
+      // Stage 3 (v112) Marschner (2003) / Chiang (2016) Physical Alpha-Keratin Hair Strands (186=Pigmented, 187=Silver-Gray):
+      // Uses exact 3D strand tangent in `vFiberDir`, longitudinal micro-striations, and dual-lobe cuticle anisotropy!
+      bool isGrayStrand = (vMat > 186.5);
+      float hairAct = step(0.005, uHairColor.x + uHairColor.y + uHairColor.z);
+      vec3 pigCol = mix(vec3(0.28, 0.20, 0.10), clamp(uHairColor.rgb, vec3(0.010), vec3(0.90)), hairAct);
+      float hairRough = mix(0.28, clamp(uHairParams.z, 0.16, 0.50), hairAct);
+      vec3 fRawH = (dot(vFiberDir, vFiberDir) > 0.01) ? normalize(vFiberDir) : vec3(0.0, -1.0, 0.0);
+      vec3 tProjH = fRawH - n * dot(fRawH, n);
+      vec3 tHair = (dot(tProjH, tProjH) > 1e-4) ? normalize(tProjH) : normalize(cross(n, vec3(1.0, 0.0, 0.0)));
+      vec3 bHair = normalize(cross(n, tHair));
+      anisoT = tHair; anisoB = bHair; anisoActive = 1.0;
+
+      // Micro-fiber sub-strand grooves perpendicular to strand tangent (`bHair`) -> silky multi-hair separation!
+      vec2 fibH = evalFiberField(vRestPos, tHair, bHair, 0.018, 5200.0, 0.12);
+      float rootTip = clamp(bakedAo, 0.24, 1.0);
+      vec3 silverCol = mix(vec3(0.56, 0.57, 0.59), vec3(0.84, 0.85, 0.87), fibH.x * 0.55 + nCnsMid * 0.45);
+      vec3 strandCol = isGrayStrand ? silverCol : (pigCol * (0.76 + 0.46 * fibH.x) * (0.88 + 0.24 * nCnsMac));
+      baseCol = strandCol * mix(0.62, 1.12, smoothstep(0.32, 0.92, rootTip));
+      n = normalize(n + bHair * (fibH.y * 0.16 * uRelief));
+      rough = clamp(hairRough + (1.0 - fibH.x) * 0.12, 0.18, 0.58);
+      anisoRoughT = clamp(hairRough * 0.58, 0.10, 0.30);
+      anisoRoughB = clamp(hairRough * 1.95, 0.42, 0.78);
+      sss = isGrayStrand ? 0.55 : 0.48;
+      coat = 0.0; coatRough = 0.24; f0Scalar = 0.046;
+      epimysSheen = isGrayStrand ? 0.32 : 0.24;
+      epimysCol = isGrayStrand ? vec3(0.95, 0.96, 0.99) : min(vec3(1.0), sqrt(max(pigCol, vec3(0.01))) * 1.15);
+      sssTint = isGrayStrand ? vec3(0.90, 0.92, 0.96) : min(vec3(1.0), pow(max(pigCol, vec3(0.01)), vec3(0.68)) * 1.35);
+    } else if (vMat > 184.5) {
       // 185 MammaryParenchyma (+28 HU): soft blush-ivory compound tubuloalveolar mammary acini & fibrous septa
       vec3 wMp = vec3(nCnsMac, fbm3(vRestPos * 58.0 + vec3(4.1, 2.3, 1.7)), nCnsMid);
       float vAc = voronoiEdge3(vRestPos * 235.0 + wMp * 0.72);
@@ -1924,7 +1954,28 @@ void main() {
   vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
   vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42;
 
-  vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec + sheenCol) * uExposure;
+  // Stage 3 (v112) Marschner (2003) Dual-Lobe Hair Specular (R cool cuticle lobe shifted +4 deg toward root
+  // + TRT saturated secondary reflection shifted -6 deg toward tip + backlit TT rim transmission!)
+  vec3 hairSpecExtra = vec3(0.0);
+  if (vMat > 185.5) {
+    bool isGrayH = (vMat > 186.5);
+    vec3 tH = normalize(anisoT);
+    vec3 hKey = normalize(lKey + v);
+    vec3 hRim = normalize(lRim + v);
+    float tdH_R   = dot(normalize(tH + n * 0.070), hKey);
+    float tdH_TRT = dot(normalize(tH - n * 0.105), hKey);
+    float sinR    = sqrt(max(0.0, 1.0 - tdH_R * tdH_R));
+    float sinTRT  = sqrt(max(0.0, 1.0 - tdH_TRT * tdH_TRT));
+    float lobeR   = pow(sinR, 64.0) * 0.34;
+    float lobeTRT = pow(sinTRT, 24.0) * (isGrayH ? 0.18 : 0.42);
+    float rimSin  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));
+    float lobeTT  = pow(rimSin, 18.0) * pow(1.0 - ndv, 1.8) * 0.45;
+    vec3 trtCol   = isGrayH ? vec3(0.94, 0.95, 0.98) : min(vec3(1.0), sqrt(max(baseCol, vec3(0.015))) * 1.25);
+    hairSpecExtra = (vec3(0.96, 0.97, 1.00) * lobeR + trtCol * lobeTRT) * keyIrr * shadow * (0.45 + 0.55 * bakedAo)
+                  + sssTint * lobeTT * rimIrr * (0.50 + 0.50 * bakedAo);
+  }
+
+  vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec + sheenCol + hairSpecExtra) * uExposure;
   if (uDirectOut == 1) fragColor = vec4(agxToneMap(hdrCol), 1.0);
   else fragColor = vec4(clamp(hdrCol * uHdrEncode, 0.0, 65000.0), 1.0);
   vec3 nView = normalize(mat3(uView) * nGeoSafe);
@@ -2326,7 +2377,9 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway, Wave 7 Endocrine/Repro & Phase 5-6 Lymph/Adipose attenuation
-    if (vMat > 184.5) {
+    if (vMat > 185.5) {
+      muBulk = 0.055; muCort = 0.050; wallM = 0.0004;   // HairStrand soft alpha-keratin (+65 HU, radiolucent!)
+    } else if (vMat > 184.5) {
       muBulk = 0.13; muCort = 0.12; wallM = 0.0009;     // MammaryParenchyma dense fibroglandular (+28 HU)
     } else if (vMat > 183.5) {
       muBulk = 0.022; muCort = 0.020; wallM = 0.0004;  // VisceralAdipose radiolucent fat (-88 HU)
@@ -2880,6 +2933,10 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"visceral_adipose", {0.86f, 0.60f, 0.15f}, {0.99f, 0.66f, 0.16f}, 0.19f, 1.44f, fresnel_f0_from_ior(1.44f), 0.72f, 0.085f, 0.76f, -88.0f};
     case K::MammaryParenchyma:
       return {"mammary_parenchyma", {0.86f, 0.71f, 0.69f}, {0.98f, 0.58f, 0.54f}, 0.22f, 1.41f, fresnel_f0_from_ior(1.41f), 0.64f, 0.095f, 0.78f, 28.0f};
+    case K::HairStrand:
+      return {"hair_strand", {0.28f, 0.20f, 0.10f}, {0.62f, 0.42f, 0.22f}, 0.28f, 1.55f, fresnel_f0_from_ior(1.55f), 0.0f, 0.24f, 0.48f, 65.0f};
+    case K::HairStrandGray:
+      return {"hair_strand_gray", {0.72f, 0.73f, 0.75f}, {0.90f, 0.92f, 0.96f}, 0.26f, 1.55f, fresnel_f0_from_ior(1.55f), 0.0f, 0.22f, 0.55f, 65.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }
