@@ -74,13 +74,15 @@ AdiposeFasciaState evaluate_adipose_fascia_physiology(
   s.anterior_abdomen_mm     = std::clamp((is_male ? 11.2f : 15.5f) * sat_scale * android_shift, 2.8f, 52.0f);
   s.suprailiac_flank_mm     = std::clamp((is_male ? 10.6f : 13.8f) * sat_scale * android_shift, 2.6f, 46.0f);
   s.posterior_upper_back_mm = std::clamp((is_male ? 7.4f : 9.2f) * sat_scale, 2.4f, 30.0f);
-  s.gluteal_mm              = std::clamp((is_male ? 12.8f : 24.5f) * sat_scale * gynoid_shift * (1.0f + 0.45f * liped), 4.0f, 64.0f);
+  // Regional SAT baselines aligned to Storchle (2018, PMC6214952), Gibney (2010), & Shen (2009):
+  // notably thin distal forearms (1.4 mm M / 2.1 mm F) and thick gluteal depots (13.5 mm M / 26.0 mm F).
+  s.gluteal_mm              = std::clamp((is_male ? 13.5f : 26.0f) * sat_scale * gynoid_shift * (1.0f + 0.45f * liped), 4.0f, 64.0f);
   s.trochanteric_hip_mm     = std::clamp((is_male ? 9.8f : 21.0f) * sat_scale * gynoid_shift * liped_limb, 3.2f, 58.0f);
   s.anterior_thigh_mm       = std::clamp((is_male ? 7.6f : 14.5f) * sat_scale * gynoid_shift * liped_limb, 2.5f, 44.0f);
   s.posterior_thigh_mm      = std::clamp((is_male ? 8.4f : 16.0f) * sat_scale * gynoid_shift * liped_limb, 2.8f, 48.0f);
-  s.posterior_triceps_mm    = std::clamp((is_male ? 6.8f : 11.8f) * sat_scale * (1.0f + 0.35f * liped), 2.2f, 34.0f);
-  s.forearm_mm              = std::clamp((is_male ? 3.4f : 4.6f) * (0.65f + 0.35f * sat_scale) * (1.0f + 0.25f * liped), 1.5f, 14.0f);
-  s.calf_mm                 = std::clamp((is_male ? 4.8f : 7.8f) * sat_scale * (1.0f + 0.72f * liped), 2.0f, 28.0f);
+  s.posterior_triceps_mm    = std::clamp((is_male ? 6.4f : 11.5f) * sat_scale * (1.0f + 0.35f * liped), 2.0f, 34.0f);
+  s.forearm_mm              = std::clamp((is_male ? 1.4f : 2.1f) * (0.65f + 0.35f * sat_scale) * (1.0f + 0.25f * liped), 0.9f, 9.5f);
+  s.calf_mm                 = std::clamp((is_male ? 4.5f : 7.4f) * sat_scale * (1.0f + 0.72f * liped), 1.8f, 28.0f);
   s.plantar_heel_pad_mm     = std::clamp((is_male ? 18.2f : 17.5f) * (1.0f - 0.14f * age_u) * std::pow(h_ratio, 0.4f), 12.5f, 22.0f);
 
   // 3. Specialized structural fat pads & mammary morphometry (Cooper 1840; Gefen 2007; Avsar 2010)

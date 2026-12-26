@@ -38,15 +38,28 @@ bool EnvelopeAtlas::load(const std::string& path) {
   num_verts_ = 0u;
   num_tris_ = 0u;
   attribution_.clear();
+  scale_lean_f = 0.0f;
+  scale_heavy_f = 0.0f;
+  scale_lean_m = 0.0f;
+  scale_heavy_m = 0.0f;
+  d_lean_f.clear();
+  d_heavy_f.clear();
+  d_lean_m.clear();
+  d_heavy_m.clear();
 
   std::ifstream in(path, std::ios::binary);
   if (!in.is_open()) return false;
 
   char magic[8]{};
-  if (!read_bytes(in, magic, 8u) || std::memcmp(magic, "BENV0001", 8u) != 0) return false;
+  if (!read_bytes(in, magic, 8u)) return false;
+  const bool is_v1 = (std::memcmp(magic, "BENV0001", 8u) == 0);
+  const bool is_v2 = (std::memcmp(magic, "BENV0002", 8u) == 0);
+  if (!is_v1 && !is_v2) return false;
 
   uint32_t version = 0u;
-  if (!read_pod(in, version) || version != 1u) return false;
+  if (!read_pod(in, version)) return false;
+  if (is_v1 && version != 1u) return false;
+  if (is_v2 && version != 2u) return false;
   if (!read_pod(in, ref_female_height_m)) return false;
   if (!read_pod(in, ref_male_height_m)) return false;
   if (!read_pod(in, ref_age_young)) return false;
@@ -58,12 +71,24 @@ bool EnvelopeAtlas::load(const std::string& path) {
   if (!read_pod(in, nv) || !read_pod(in, nt)) return false;
   if (nv < 100u || nv > 200000u || nt < 100u || nt > 400000u) return false;
   if (!read_pod(in, scale_male) || !read_pod(in, scale_age)) return false;
+  if (is_v2) {
+    if (!read_pod(in, scale_lean_f) || !read_pod(in, scale_heavy_f) ||
+        !read_pod(in, scale_lean_m) || !read_pod(in, scale_heavy_m)) {
+      return false;
+    }
+  }
 
   const size_t nvs = static_cast<size_t>(nv);
   const size_t nts = static_cast<size_t>(nt);
   pos_female.resize(nvs * 3u);
   d_male.resize(nvs * 3u);
   d_age.resize(nvs * 3u);
+  if (is_v2) {
+    d_lean_f.resize(nvs * 3u);
+    d_heavy_f.resize(nvs * 3u);
+    d_lean_m.resize(nvs * 3u);
+    d_heavy_m.resize(nvs * 3u);
+  }
   joint_id_a.resize(nvs);
   joint_id_b.resize(nvs);
   joint_w_a.resize(nvs);
@@ -77,6 +102,12 @@ bool EnvelopeAtlas::load(const std::string& path) {
   if (!read_bytes(in, pos_female.data(), pos_female.size() * sizeof(float))) return false;
   if (!read_bytes(in, d_male.data(), d_male.size() * sizeof(int16_t))) return false;
   if (!read_bytes(in, d_age.data(), d_age.size() * sizeof(int16_t))) return false;
+  if (is_v2) {
+    if (!read_bytes(in, d_lean_f.data(), d_lean_f.size() * sizeof(int16_t))) return false;
+    if (!read_bytes(in, d_heavy_f.data(), d_heavy_f.size() * sizeof(int16_t))) return false;
+    if (!read_bytes(in, d_lean_m.data(), d_lean_m.size() * sizeof(int16_t))) return false;
+    if (!read_bytes(in, d_heavy_m.data(), d_heavy_m.size() * sizeof(int16_t))) return false;
+  }
   if (!read_bytes(in, joint_id_a.data(), joint_id_a.size())) return false;
   if (!read_bytes(in, joint_id_b.data(), joint_id_b.size())) return false;
   if (!read_bytes(in, joint_w_a.data(), joint_w_a.size())) return false;

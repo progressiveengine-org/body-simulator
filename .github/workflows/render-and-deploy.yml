@@ -75,7 +75,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v106' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v107' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
@@ -92,7 +92,7 @@ jobs:
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --fat 0.34 --sex female --age 23 --yaw 16 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_a08_female_high_bf34.png"
 
           # Sheet 3 — Mammary Cutaway (16 Lobes + Ducts + Cooper), Facial Bichat/SOOF & Visceral/Structural Fat Pads
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose mammary_cutaway --sex female --age 23 --yaw -18 --pitch 6 --cam-y 0.34 --dist 0.68 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a09_mammary_cutaway_cooper.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose mammary_cutaway --sex female --age 23 --yaw -18 --pitch 6 --cam-y 0.36 --dist 0.66 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a09_mammary_cutaway_cooper.png"
           ./build/bs_studio_render --target FullSkeleton206 --muscles head --adipose facial --sex female --age 23 --yaw 28 --pitch 6 --cam-y 0.63 --dist 0.54 --fov 34 --width 1024 --height 1024 --out "$OUT/${TAG}_a10_facial_bichat_soof_pads.png"
           ./build/bs_studio_render --target FullSkeleton206 --organs viscera --adipose structural --organs-only --sex female --age 23 --yaw 20 --pitch 6 --cam-y 0.16 --dist 1.15 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a11_visceral_perirenal_omentum.png"
           ./build/bs_studio_render --target FullSkeleton206 --adipose structural --sex female --age 23 --yaw 32 --pitch 4 --cam-y -0.58 --dist 1.04 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a12_hoffa_kager_heel_pads.png"

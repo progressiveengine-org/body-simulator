@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "2.0.0",
   "phase": "6A",
   "title": "Adult Human Deep Fasciae, Subcutaneous Adipose (SAT), Mammary & Specialized Fat Pads Reference",
   "age_domain_years": [18.0, 95.0],
@@ -47,6 +47,46 @@
     {
       "id": "lemieux_1993",
       "citation": "Lemieux S, Prud'homme D, Bouchard C, Tremblay A, Despres JP. Sex differences in the relation of visceral adipose tissue accumulation to total body fatness. Am J Clin Nutr. 1993;58(4):463-467."
+    },
+    {
+      "id": "ansur2_gordon_2014",
+      "citation": "Gordon CC, Blackwell CL, Bradtmiller B, Parham JL, Barrientos P, Paquette SP, Corner BD, Carson JM, Venezia JC, Rockwell BM, Mucher M, Kristensen S. 2012 Anthropometric Survey of U.S. Army Personnel (ANSUR II): Methods and Summary Statistics. Technical Report NATICK/TR-15/007. Public Domain (n=6,068: 1,986 female, 4,082 male)."
+    },
+    {
+      "id": "storchle_us_sat_2018",
+      "citation": "Storchle P, Muller W, Sengeis M, Lackner S, Holasek S, Furhapter-Rieger A. Measurement of mean subcutaneous fat thickness: eight standardised ultrasound sites compared to 216 randomly selected sites. Sci Rep. 2018;8(1):16268. PMC6214952."
+    },
+    {
+      "id": "muller_us_sat_2016",
+      "citation": "Muller W, Lohman TG, Stewart AD, et al. Subcutaneous fat patterning in athletes: selection of appropriate sites and standardisation of a novel ultrasound measurement technique: ad hoc working group on body composition, health and performance, under the auspices of the IOC Medical Commission. Br J Sports Med. 2016;50(1):45-54. PMC4717413."
+    },
+    {
+      "id": "us_mri_sat_2022",
+      "citation": "Storchle P, et al. Ultrasound vs MRI subcutaneous adipose tissue agreement across biceps, abdomen, front and lateral thigh (n=54, BF 10.9-41.5%). 2022. PMC9500055."
+    },
+    {
+      "id": "gibney_sat_2010",
+      "citation": "Gibney MA, Arce CH, Byron KJ, Hirsch LJ. Skin and subcutaneous adipose layer thickness in adults with diabetes at sites used for insulin injections: implications for needle length recommendations. Curr Med Res Opin. 2010;26(6):1519-1530."
+    },
+    {
+      "id": "westreich_1997",
+      "citation": "Westreich M. Anthropomorphic breast measurement: protocol and results in 50 women with aesthetically perfect breasts and clinical application. Plast Reconstr Surg. 1997;100(2):468-479."
+    },
+    {
+      "id": "mallucci_branford_2012",
+      "citation": "Mallucci P, Branford OA. Concepts in aesthetic breast dimensions: analysis of the ideal breast. J Plast Reconstr Aesthet Surg. 2012;65(1):8-16."
+    },
+    {
+      "id": "bashkatov_2005",
+      "citation": "Bashkatov AN, Genina EA, Kochubey VI, Tuchin VV. Optical properties of human skin, subcutaneous and mucous tissues in the wavelength range from 400 to 2000 nm. J Phys D: Appl Phys. 2005;38(15):2543-2555."
+    },
+    {
+      "id": "salomatina_2006",
+      "citation": "Salomatina E, Jiang B, Novak J, Yaroslavsky AN. Optical properties of normal and cancerous human skin in the visible and near-infrared spectral range. J Biomed Opt. 2006;11(6):064026."
+    },
+    {
+      "id": "makehuman_cc0_standing",
+      "citation": "MakeHuman Community adult standing base mesh & adult macrodetail morph targets (CC0 1.0 Universal Public Domain, strictly adult 18-95y subset) registered onto OpenSkeleton and calibrated to ANSUR II."
     }
   ],
   "regional_sat_thickness_mm_baseline": {
@@ -57,29 +97,29 @@
       "anterior_abdomen_infraumbilical": 15.5,
       "suprailiac_flank": 13.8,
       "posterior_upper_back": 9.2,
-      "gluteal_maximum": 24.5,
+      "gluteal_maximum": 26.0,
       "trochanteric_lateral_hip": 21.0,
       "anterior_thigh": 14.5,
       "posterior_thigh": 16.0,
-      "posterior_triceps": 11.8,
-      "forearm": 4.6,
-      "calf": 7.8,
+      "posterior_triceps": 11.5,
+      "forearm": 2.1,
+      "calf": 7.4,
       "plantar_heel_pad": 17.5
     },
     "male_25y_bf16": {
       "facial_malar": 3.8,
-      "submental_neck": 3.6,
-      "anterior_chest_non_mammary": 5.4,
+      "submental_neck": 3.2,
+      "anterior_chest_non_mammary": 5.2,
       "anterior_abdomen_infraumbilical": 11.2,
       "suprailiac_flank": 10.6,
-      "posterior_upper_back": 7.4,
-      "gluteal_maximum": 12.8,
+      "posterior_upper_back": 7.2,
+      "gluteal_maximum": 13.5,
       "trochanteric_lateral_hip": 9.8,
       "anterior_thigh": 7.6,
       "posterior_thigh": 8.4,
-      "posterior_triceps": 6.8,
-      "forearm": 3.4,
-      "calf": 4.8,
+      "posterior_triceps": 6.4,
+      "forearm": 1.4,
+      "calf": 4.5,
       "plantar_heel_pad": 18.2
     }
   },

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <utility>
+#include <vector>
 
 #include "anatomy/adipose_fascia_system.h"
 #include "anatomy/muscle_system.h"
@@ -184,8 +188,104 @@ int main() {
            rf.total_triangles_added == rm.total_triangles_added && rf.total_triangles_added == ra.total_triangles_added,
            "Phase 6A must preserve exact morph=1, rig=1 vertex & triangle counts across Sex, Age, BF and SMMI!");
 
+  // 5. Clinical ANSUR II (Gordon 2014) & Avsar (2010)/Westreich (1997) Standing Anthropometry Gates!
+  //    Guards against supine MRI-donor distortions, overly high/conical breasts, and bloated wrists.
+  {
+    auto find_part = [](const ProceduralSkeleton& s, const char* nm) -> const ProceduralBoneMesh* {
+      for (const auto& pt : s.parts) {
+        if (pt.name == nm && !pt.positions.empty()) return &pt;
+      }
+      return nullptr;
+    };
+    auto slice_circ_cm = [](const ProceduralBoneMesh& m, float y_lo, float y_hi, bool left_only = false) -> float {
+      const size_t nv = m.positions.size() / 3u;
+      std::vector<std::pair<float, float>> xz;
+      double cx = 0.0, cz = 0.0;
+      for (size_t i = 0; i < nv; ++i) {
+        const float x = m.positions[i * 3u], y = m.positions[i * 3u + 1u], z = m.positions[i * 3u + 2u];
+        if (y < y_lo || y > y_hi) continue;
+        if (left_only && x < 0.05f) continue;
+        xz.push_back({x, z});
+        cx += x; cz += z;
+      }
+      if (xz.size() < 12u) return 0.0f;
+      cx /= static_cast<double>(xz.size());
+      cz /= static_cast<double>(xz.size());
+      constexpr int kBins = 24;
+      std::array<float, kBins> bx{}, bz{};
+      std::array<float, kBins> br2{};
+      br2.fill(-1.0f);
+      for (const auto& [x, z] : xz) {
+        const float dx = x - static_cast<float>(cx);
+        const float dz = z - static_cast<float>(cz);
+        const float ang = std::atan2(dz, dx);
+        int b = static_cast<int>(std::floor((ang + 3.14159265f) / (2.0f * 3.14159265f) * static_cast<float>(kBins)));
+        b = std::clamp(b, 0, kBins - 1);
+        const float r2 = dx * dx + dz * dz;
+        if (r2 > br2[static_cast<size_t>(b)]) {
+          br2[static_cast<size_t>(b)] = r2;
+          bx[static_cast<size_t>(b)] = x;
+          bz[static_cast<size_t>(b)] = z;
+        }
+      }
+      std::vector<std::pair<float, float>> ring;
+      for (int b = 0; b < kBins; ++b) {
+        if (br2[static_cast<size_t>(b)] > 0.0f) ring.push_back({bx[static_cast<size_t>(b)], bz[static_cast<size_t>(b)]});
+      }
+      if (ring.size() < 8u) return 0.0f;
+      double perim = 0.0;
+      for (size_t i = 0; i < ring.size(); ++i) {
+        const auto& p0 = ring[i];
+        const auto& p1 = ring[(i + 1u) % ring.size()];
+        perim += std::hypot(static_cast<double>(p1.first - p0.first), static_cast<double>(p1.second - p0.second));
+      }
+      return static_cast<float>(perim * 100.0);
+    };
+
+    const auto* tor_f = find_part(sk_f23, "Adipose_TorsoSubcutaneous");
+    const auto* lmb_f = find_part(sk_f23, "Adipose_LimbsGluteal");
+    const auto* tor_hi = find_part(sk_f23_hi, "Adipose_TorsoSubcutaneous");
+    BS_CHECK(tor_f != nullptr && lmb_f != nullptr && tor_hi != nullptr,
+             "Torso and limb SAT parts must exist for clinical ANSUR II validation");
+
+    if (tor_f && lmb_f && tor_hi) {
+      // Detect female standing breast apex height (Avsar 2010 / Westreich 1997 @ 1.74m: ~122-125 cm!)
+      float best_z = -1e9f, nip_y_cm = 0.0f;
+      const size_t nv = tor_f->positions.size() / 3u;
+      for (size_t i = 0; i < nv; ++i) {
+        const float x = tor_f->positions[i * 3u], y = tor_f->positions[i * 3u + 1u], z = tor_f->positions[i * 3u + 2u];
+        if (x > 0.042f && x < 0.155f && y > 1.14f && y < 1.35f && z > best_z) {
+          best_z = z;
+          nip_y_cm = y * 100.0f;
+        }
+      }
+      const float waist_f23 = slice_circ_cm(*tor_f, 1.045f, 1.085f);
+      const float waist_hi = slice_circ_cm(*tor_hi, 1.045f, 1.085f);
+      const float hip_f23 = slice_circ_cm(*tor_f, 0.875f, 0.925f);
+      const float hip_hi = slice_circ_cm(*tor_hi, 0.875f, 0.925f);
+      // Distal left wrist circumference (ANSUR II F23: ~15.7 cm, Storchle forearm SAT ~1.4-2.1 mm)
+      float wr_ymin = 9.9f;
+      const size_t nvl = lmb_f->positions.size() / 3u;
+      for (size_t i = 0; i < nvl; ++i) {
+        const float x = lmb_f->positions[i * 3u], y = lmb_f->positions[i * 3u + 1u];
+        if (x > 0.14f && y > 0.72f && y < 1.05f) wr_ymin = std::min(wr_ymin, y);
+      }
+      const float wrist_f23 = slice_circ_cm(*lmb_f, wr_ymin + 0.010f, wr_ymin + 0.042f, true);
+
+      std::printf("[adipose_test] ANSUR II / Avsar Standing Gate: F23 NipY=%.1fcm, Wrist=%.1fcm, Waist=%.1f->%.1fcm (+%.1fcm), Hip=%.1f->%.1fcm (+%.1fcm)\n",
+                  nip_y_cm, wrist_f23, waist_f23, waist_hi, waist_hi - waist_f23, hip_f23, hip_hi, hip_hi - hip_f23);
+
+      BS_CHECK(nip_y_cm >= 118.0f && nip_y_cm <= 127.5f,
+               "Standing F23 (1.74m) breast apex must sit at physiological 4th-5th ICS (118-127.5 cm, Avsar 2010)");
+      BS_CHECK(wrist_f23 >= 13.0f && wrist_f23 <= 19.5f,
+               "F23 distal wrist SAT circumference must stay slender per ANSUR II (<= 19.5 cm, Storchle 2018)");
+      BS_CHECK(waist_hi >= waist_f23 + 7.5f && hip_hi >= hip_f23 + 8.0f,
+               "Adiposity increase (BF 23% -> 36%) must produce realistic ANSUR II waist and hip girth expansion");
+    }
+  }
+
   if (g_failures == 0) {
-    std::printf("[PASS] bs_adipose_fascia_test (Phase 6A Live Substrate-Conformal Deep Fascia & Adipose System, 6 Layers, morph=1, rig=1)\n");
+    std::printf("[PASS] bs_adipose_fascia_test (Phase 6A Standing ANSUR II / Storchle / Avsar Deep Fascia & SAT, 6 Layers, morph=1, rig=1)\n");
   }
   return g_failures ? 1 : 0;
 }
