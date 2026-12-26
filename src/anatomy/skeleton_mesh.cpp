@@ -436,6 +436,7 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::OralPalateGingiva: return "oral_palate_gingiva";
     case BoneMaterialKind::SalivaryGlandParenchyma: return "salivary_gland_parenchyma";
     case BoneMaterialKind::TearDropletRefractive: return "tear_droplet_refractive";
+    case BoneMaterialKind::HairVellusPeachFuzz: return "hair_vellus_peach_fuzz";
   }
   return "cortical_bone";
 }

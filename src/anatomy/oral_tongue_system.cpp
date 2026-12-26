@@ -270,7 +270,7 @@ struct HydrostatTongueField {
         if (prot > 0.0f) y -= prot * 0.0072f * w_tip * sc;
       }
       if (std::fabs(tip_el) > 1e-4f) {
-        y += tip_el * 0.0245f * w_tip * sc;
+        y += tip_el * 0.0295f * w_tip * sc;
         z -= std::fabs(tip_el) * 0.0052f * w_tip * sc;
       }
       if (std::fabs(d_arch) > 1e-4f) {

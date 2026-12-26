@@ -509,6 +509,43 @@ HairBuildResult attach_hair_to_skeleton(
   HeadSurfaceCollider collider{};
   collider.build(*face, head_c);
 
+  // Stage 4.12: Build live multi-body anatomical collision rig (72x48 head shell + neck + shoulders + upper thorax)
+  // and couple wet-hair optical darkening & sleeker longitudinal specular roughness into Chiang hair shader!
+  const float hair_wet = clamp01(opt.physics.wetness_01);
+  if (hair_wet > 0.01f) {
+    const float dark_w = 1.0f - 0.34f * hair_wet;
+    res.shader.hair_color[0] *= dark_w;
+    res.shader.hair_color[1] *= dark_w;
+    res.shader.hair_color[2] *= dark_w;
+    res.shader.hair_params[2] = std::max(0.14f, res.shader.hair_params[2] * (1.0f - 0.36f * hair_wet));
+  }
+  physics::HairCollisionRig phys_rig = physics::build_hair_collision_rig_from_skeleton(
+      skel, genome, {head_c.x, head_c.y, head_c.z});
+  phys_rig.head.n_phi = HeadSurfaceCollider::kPhi;
+  phys_rig.head.n_theta = HeadSurfaceCollider::kTheta;
+  phys_rig.head.r_grid = collider.r_max.data();
+
+  const float wind_mag = std::sqrt(opt.physics.wind_mps[0] * opt.physics.wind_mps[0] +
+                                   opt.physics.wind_mps[1] * opt.physics.wind_mps[1] +
+                                   opt.physics.wind_mps[2] * opt.physics.wind_mps[2]);
+  const bool run_xpbd_physics = !opt.preserve_morph_topology && opt.physics.enable_physics &&
+                                (wind_mag > 0.05f || hair_wet > 0.05f ||
+                                 std::fabs(opt.physics.gravity_mps2[0]) > 0.25f ||
+                                 std::fabs(opt.physics.gravity_mps2[2]) > 0.25f);
+  auto apply_xpbd_to_spine = [&](std::vector<V3>& sp, uint32_t seed, float stiff_m) {
+    if (!run_xpbd_physics || sp.size() < 3u) return;
+    std::vector<std::array<float, 3>> arr(sp.size());
+    for (size_t i = 0; i < sp.size(); ++i) arr[i] = {sp[i].x, sp[i].y, sp[i].z};
+    const auto pr = physics::solve_single_hair_strand_xpbd(arr, phys_rig, opt.physics, seed, stiff_m);
+    res.physics_report.strands_solved += pr.strands_solved;
+    res.physics_report.total_nodes += pr.total_nodes;
+    res.physics_report.collision_pushes += pr.collision_pushes;
+    res.physics_report.non_finite_nodes += pr.non_finite_nodes;
+    res.physics_report.max_length_strain_pct = std::max(res.physics_report.max_length_strain_pct, pr.max_length_strain_pct);
+    res.physics_report.max_tip_displacement_mm = std::max(res.physics_report.max_tip_displacement_mm, pr.max_tip_displacement_mm);
+    for (size_t i = 0; i < sp.size(); ++i) sp[i] = {arr[i][0], arr[i][1], arr[i][2]};
+  };
+
   // Helper to decide pigmented vs silver-white strand (`HairStrand` 186 vs `HairStrandGray` 187)
   // Temple-first IRF4 graying pattern for realistic 45y-95y salt-and-pepper & silver hair!
   auto pick_strand_mat = [&](uint32_t seed, const V3& root_p, bool is_beard) -> uint8_t {
@@ -824,9 +861,12 @@ HairBuildResult attach_hair_to_skeleton(
                             gb * (rand_signed(gseed + 2u) * 0.0030f * h_scale) - rn * (0.0010f * h_scale);
           build_scalp_spine(vi, g_root, gseed, false, 1.0f, guide_spine);
           if (guide_spine.size() < 3u) continue;
+          if (cfg.gather == GatherKind::None) {
+            apply_xpbd_to_spine(guide_spine, gseed, 0.85f + 0.35f * eff_curl);
+          }
 
           const size_t gn = guide_spine.size();
-          const float clump_rad = (0.0038f + 0.0022f * rand01(gseed + 19u)) * h_scale;
+          const float clump_rad = (0.0038f + 0.0022f * rand01(gseed + 19u)) * (1.0f - 0.38f * hair_wet) * h_scale;
           const float lock_twist = rand_signed(gseed + 23u) * (0.65f + 1.45f * eff_curl);
           for (int ci = 0; ci < kChildrenPerGuide; ++ci) {
             const uint32_t cseed = gseed ^ static_cast<uint32_t>((ci + 1) * 374761393u);
@@ -944,6 +984,8 @@ HairBuildResult attach_hair_to_skeleton(
           if (q.y > head_c.y - 0.13f * h_scale) q = collider.push_outside(q, 0.004f * h_scale);
           spine.push_back(q);
         }
+        // Cascading ponytail physically sways in wind, tilts along real world gravity & drapes over neck/shoulders!
+        apply_xpbd_to_spine(spine, seed, 0.42f);
         const uint8_t s_mat = pick_strand_mat(seed, tie_pt, false);
         const bool tail_fly = (ti % 9u == 0u);
         emit_tapered_strand_tube(
@@ -1295,6 +1337,90 @@ HairBuildResult attach_hair_to_skeleton(
     res.total_triangles_added += beard_mesh.indices.size() / 3u;
     ++res.layers_built;
     skel.parts.push_back(std::move(beard_mesh));
+  }
+
+  // ============================================================================================
+  // 5. `Hair_FacialVellus` — Stage 4.12 Translucent 20-35 um Facial Peach-Fuzz Downy Rim Halo!
+  //    Anchored strictly to cheeks, mandibular border, lateral nose bridge, preauricular temples
+  //    & auricular helix rim; rendered in Pass 2T with Chiang grazing-rim TT forward scattering!
+  // ============================================================================================
+  if (opt.include_vellus_peach_fuzz && !opt.preserve_morph_topology) {
+    ProceduralBoneMesh vellus{};
+    vellus.fma_id = "FMA70752";
+    vellus.name = "Hair_FacialVellus";
+    vellus.material = BoneMaterialKind::HairVellusPeachFuzz;
+    vellus.hounsfield_units = 25.0f;
+
+    const auto& ref_lm = is_male ? atlas->lm_male : atlas->lm_female;
+    const V3 eye_l_r{ref_lm.eye_l[0] * h_scale, ref_lm.eye_l[1] * h_scale, ref_lm.eye_l[2] * h_scale};
+    const V3 eye_r_r{ref_lm.eye_r[0] * h_scale, ref_lm.eye_r[1] * h_scale, ref_lm.eye_r[2] * h_scale};
+    const V3 mouth_r{ref_lm.mouth_ctr[0] * h_scale, ref_lm.mouth_ctr[1] * h_scale, ref_lm.mouth_ctr[2] * h_scale};
+    const V3 nose_r{ref_lm.nose_tip[0] * h_scale, ref_lm.nose_tip[1] * h_scale, ref_lm.nose_tip[2] * h_scale};
+
+    std::vector<uint32_t> vellus_verts;
+    vellus_verts.reserve(3200u);
+    for (size_t i = 0; i < nv; ++i) {
+      const V3& p = f_pos[i];
+      // Exclude scalp, brows, lashes & heavy male beard zone
+      if (atlas->follicles[i * 4u] > 115u || atlas->follicles[i * 4u + 1u] > 85u || atlas->follicles[i * 4u + 2u] > 60u) {
+        continue;
+      }
+      if (is_male && groom > 0.30f && atlas->follicles[i * 4u + 3u] > 105u) continue;
+      // Keep cheeks, jawline, preauricular temples, lateral nose bridge & ear helix rim (exclude back of neck)
+      if (p.y > eye_l_r.y + 0.032f * h_scale || p.y < mouth_r.y - 0.068f * h_scale) continue;
+      if (p.z < head_c.z - 0.025f * h_scale) continue;
+      // Strict orbital/eyelid exclusion (zero vellus poking near cornea or lids!)
+      if (len3(p - eye_l_r) < 0.024f * h_scale || len3(p - eye_r_r) < 0.024f * h_scale) continue;
+      // Strict vermilion lip & nostril exclusion
+      const float mlx = p.x / (0.033f * h_scale);
+      const float mly = (p.y - mouth_r.y) / (0.0125f * h_scale);
+      if (p.z > mouth_r.z - 0.022f * h_scale && (mlx * mlx + mly * mly) < 1.0f) continue;
+      if (std::fabs(p.x) < 0.015f * h_scale && p.y < nose_r.y - 0.002f * h_scale && p.y > mouth_r.y + 0.010f * h_scale &&
+          p.z > nose_r.z - 0.020f * h_scale) {
+        continue;
+      }
+      vellus_verts.push_back(static_cast<uint32_t>(i));
+    }
+
+    if (!vellus_verts.empty()) {
+      const size_t n_vel = static_cast<size_t>(std::max(450.0f, 1450.0f * dens_sc));
+      std::vector<V3> vspine;
+      const uint8_t m_vel = static_cast<uint8_t>(BoneMaterialKind::HairVellusPeachFuzz);
+      for (size_t vi_i = 0; vi_i < n_vel; ++vi_i) {
+        const uint32_t vi = vellus_verts[(vi_i * 2654435761u) % vellus_verts.size()];
+        const uint32_t seed = 0x7E11u + static_cast<uint32_t>(vi_i * 2246822519u);
+        const V3 rn = f_nrm[vi];
+        const V3 jit_u = norm3(cross3(rn, (std::fabs(rn.y) < 0.88f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f}));
+        const V3 jit_v = norm3(cross3(rn, jit_u));
+        const V3 r0 = f_pos[vi] + jit_u * (rand_signed(seed + 1u) * 0.0020f * h_scale) +
+                      jit_v * (rand_signed(seed + 2u) * 0.0020f * h_scale) + rn * (0.00012f * h_scale);
+
+        // Downy facial grain sweeps softly infero-posteriorly along cheeks/jaw & gently outward along ear rim!
+        const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
+        const bool is_ear = (std::fabs(r0.x) > 0.068f * h_scale && r0.z < head_c.z + 0.030f * h_scale);
+        const V3 flow_raw = is_ear
+                                ? V3{sx * 0.45f, -0.55f, -0.40f}
+                                : V3{sx * (0.28f + 0.16f * rand_signed(seed + 3u)), -0.82f, -0.35f};
+        const V3 tang = norm3(flow_raw - rn * (dot3(flow_raw, rn) * 0.68f) + rn * (is_ear ? 0.42f : 0.32f));
+        const float vlen = (0.0018f + 0.0020f * rand01(seed + 4u)) * (is_ear ? 1.15f : 1.0f) * h_scale;
+
+        vspine.clear();
+        vspine.push_back(r0);
+        vspine.push_back(r0 + tang * (vlen * 0.52f) + rn * (0.00028f * h_scale));
+        vspine.push_back(r0 + tang * vlen + V3{0.0f, -0.00032f * h_scale, 0.0f});
+
+        // Subtle ribbon width (0.075 mm) softened by Pass 2T translucent grazing-rim shader -> zero harsh stubble!
+        emit_tapered_strand_tube(
+            vellus, vspine, 0.000075f * h_scale, 1.15f, m_vel, 4u, 4u, 1.0f,
+            0.35f, 0.96f, rand_signed(seed + 5u) * 0.06f);
+        ++res.vellus_strands;
+      }
+
+      res.total_vertices_added += vellus.positions.size() / 3u;
+      res.total_triangles_added += vellus.indices.size() / 3u;
+      ++res.layers_built;
+      skel.parts.push_back(std::move(vellus));
+    }
   }
 
   return res;

@@ -2068,12 +2068,16 @@
       float ossMask = smoothstep(0.30, 0.78, syn * 1.18 + (nMacro - 0.5) * 0.42);
       baseCol = mix(mix(vec3(0.68, 0.67, 0.64), vec3(0.83, 0.81, 0.77), weave * 0.62 + nMacro * 0.38), vec3(0.72, 0.63, 0.48), ossMask);
       rough = mix(0.34, 0.46, ossMask); sss = mix(0.52, 0.34, ossMask); coat = mix(0.36, 0.18, ossMask); coatRough = 0.16; sssTint = vec3(0.86, 0.76, 0.64);
-    } else if (mId >= 159 && mId <= 205) {
+    } else if (mId >= 159 && mId <= 206) {
       // Phase 4.6 CNS (159..166), Cutaway (167..169), Wave 7 Endocrine/Repro (170..174, 177..180),
       // Wave 8 / Phase 5C Lymphatic & MALT/Chyle (175..176, 182..183), Phase 5B Ganglia (181),
       // Phase 6A Adipose/Mammary (184..185), Stage 3 Hair (186..187), Stage 4 Clothing/Nails (188..197),
-      // Stage 4.7 Eye Shells (198..200), Stage 4.9 SOTA Tongue (201..204) & Stage 4.10 Tears (205)!
-      if (mId >= 205) {
+      // Stage 4.7 Eye Shells (198..200), Stage 4.9 Tongue (201..204), Stage 4.10 Tears (205), Stage 4.12 Vellus (206)!
+      if (mId >= 206) {
+        baseCol = vec3(0.86, 0.76, 0.64);
+        rough = 0.34; sss = 0.82; coat = 0.38; coatRough = 0.20; f0Scalar = 0.036;
+        sssTint = vec3(0.98, 0.88, 0.72);
+      } else if (mId >= 205) {
         baseCol = vec3(0.90, 0.94, 0.98);
         rough = 0.018; sss = 0.32; coat = 1.0; coatRough = 0.012; f0Scalar = 0.021;
         sssTint = vec3(0.92, 0.96, 1.00);

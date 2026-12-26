@@ -326,6 +326,8 @@ int main(int argc, char** argv) {
   std::string hair_mode = "auto";
   std::string hairstyle_slug;
   float beard_override_01 = -1.0f;
+  bs::physics::HairPhysicsParams hair_phys{};
+  bool include_vellus = true;
   std::string extremities_mode = "auto";
   std::string outfit_mode = "none";
   std::string expression_name;
@@ -395,6 +397,7 @@ int main(int argc, char** argv) {
     if (k == "--no-collision-guard") { pose_collision_guard = false; continue; }
     if (k == "--no-cockpit-props") { drivesim_props = false; continue; }
     if (k == "--no-skin-maps") { disable_skin_maps = true; continue; }
+    if (k == "--no-vellus") { include_vellus = false; continue; }
     if (k == "--gaze-camera") { gaze_camera = true; continue; }
     if (k == "--no-oral") { include_oral = false; continue; }
     if (k == "--tongue-cutaway") { tongue_cutaway = true; continue; }
@@ -520,6 +523,15 @@ int main(int argc, char** argv) {
       hairstyle_slug = v;
     } else if (k == "--beard") {
       beard_override_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--hair-wind") {
+      float wx = 0.0f, wy = 0.0f, wz = 0.0f;
+      if (std::sscanf(v.c_str(), "%f,%f,%f", &wx, &wy, &wz) >= 1) {
+        hair_phys.wind_mps = {std::clamp(wx, -25.0f, 25.0f), std::clamp(wy, -15.0f, 15.0f), std::clamp(wz, -25.0f, 25.0f)};
+      }
+    } else if (k == "--hair-wetness") {
+      hair_phys.wetness_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--hair-turbulence") {
+      hair_phys.turbulence_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--extremities" || k == "--hands-feet") {
       extremities_mode = v;
     } else if (k == "--outfit" || k == "--clothing") {
@@ -1463,17 +1475,36 @@ int main(int argc, char** argv) {
         hopt.include_eyebrows = true;
         hopt.include_eyelashes = true;
         hopt.include_beard = (hair_mode != "brows");
+        hopt.include_vellus_peach_fuzz = include_vellus && fopt.include_head_skin;
         hopt.beard_override_01 = beard_override_01;
+        hopt.physics = hair_phys;
+        // Automatically rotate world gravity into head-local rest frame when a tilted body pose is active!
+        if (!pose_name.empty()) {
+          std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> pe_h{};
+          std::array<float, 3> pr_h{};
+          if (bs::physics::fill_named_body_pose(pose_name, pe_h, pr_h)) {
+            const float head_pitch = (pr_h[0] + pe_h[1][0] + pe_h[2][0] + pe_h[3][0] + pe_h[4][0]) * kDeg2Rad;
+            const float head_roll  = (pr_h[2] + pe_h[1][2] + pe_h[2][2] + pe_h[3][2] + pe_h[4][2]) * kDeg2Rad;
+            // Inverse rotate world (0, -9.81, 0) into head rest space so hair drapes naturally with gravity!
+            hopt.physics.gravity_mps2 = {
+                -9.81f * std::sin(head_roll),
+                -9.81f * std::cos(head_roll) * std::cos(head_pitch),
+                 9.81f * std::sin(head_pitch),
+            };
+          }
+        }
         if (!hairstyle_slug.empty()) {
           bs::anatomy::HairStylePreset hsp{};
           if (bs::anatomy::parse_hairstyle_preset(hairstyle_slug, hsp)) hopt.style = hsp;
         }
         const auto hrep = bs::anatomy::attach_hair_to_skeleton(sk, g, gt_inst, hopt);
         active_hair_uniforms = hrep.shader;
-        std::printf("[bs_studio_render] Attached Stage 3 Physical Hair (%s, style=%u, scalp=%zu, brow=%zu, lash=%zu, beard=%zu, gray=%zu): %zu tris\n",
+        std::printf("[bs_studio_render] Attached Stage 3/4.12 Physical Hair (%s, style=%u, scalp=%zu, brow=%zu, lash=%zu, beard=%zu, vellus=%zu, xpbd=%zu, strain=%.2f%%): %zu tris\n",
                     hair_mode.c_str(), static_cast<unsigned>(hrep.resolved_style),
                     hrep.scalp_strands, hrep.eyebrow_strands, hrep.eyelash_strands,
-                    hrep.beard_strands, hrep.gray_strands, hrep.total_triangles_added);
+                    hrep.beard_strands, hrep.vellus_strands,
+                    hrep.physics_report.strands_solved, hrep.physics_report.max_length_strain_pct,
+                    hrep.total_triangles_added);
       }
 
       const bool want_ext = (extremities_mode == "full" || extremities_mode == "hands" || extremities_mode == "feet" ||
@@ -1839,11 +1870,13 @@ int main(int argc, char** argv) {
       if (!xray_mode && (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeOcclusionShell) ||
                          tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus) ||
                          tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::TearDropletRefractive) ||
+                         tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::HairVellusPeachFuzz) ||
                          tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome) ||
                          tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::GearOpticalLens))) {
         auto& dst = (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeOcclusionShell)) ? idxs_trans_occ
                   : (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus) ||
-                     tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::TearDropletRefractive)) ? idxs_trans_tear
+                     tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::TearDropletRefractive) ||
+                     tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::HairVellusPeachFuzz)) ? idxs_trans_tear
                   : (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome)) ? idxs_trans_cornea
                   : idxs_trans_lens;
         dst.push_back(vbase + ia); dst.push_back(vbase + ib); dst.push_back(vbase + ic);

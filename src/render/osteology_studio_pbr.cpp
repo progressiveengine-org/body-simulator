@@ -506,7 +506,11 @@ void main() {
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 204.5) {
+    if (vMat > 205.5) {
+      // 206 HairVellusPeachFuzz: pale translucent 20-35 um facial downy peach-fuzz (normally Pass 2T!)
+      baseCol = vec3(0.84, 0.74, 0.62);
+      rough = 0.36; sss = 0.78; coat = 0.35; coatRough = 0.22; f0Scalar = 0.036;
+    } else if (vMat > 204.5) {
       // 205 TearDropletRefractive: crystal-clear saline tear film & droplets (fallback opaque; normally Pass 2T!)
       baseCol = vec3(0.92, 0.95, 0.98);
       rough = 0.015; sss = 0.25; coat = 1.0; coatRough = 0.010; f0Scalar = 0.021;
@@ -2946,7 +2950,9 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway, Wave 7 Endocrine/Repro & Phase 5-6 Lymph/Adipose attenuation
-    if (vMat > 204.5) {
+    if (vMat > 205.5) {
+      muBulk = 0.018; muCort = 0.014; wallM = 0.0001;   // 206 HairVellusPeachFuzz (~+25 HU downy keratin)
+    } else if (vMat > 204.5) {
       muBulk = 0.014; muCort = 0.012; wallM = 0.0002;   // 205 TearDropletRefractive saline tear film (~+10 HU)
     } else if (vMat > 200.5) {
       muBulk = 0.054; muCort = 0.048; wallM = 0.0006;   // Stage 4.9 Tongue & Oral Mucosa / Salivary Gland (+34..45 HU)
@@ -3417,7 +3423,23 @@ void main() {
   vec3 lRim = normalize(vec3(-lKey.x * 0.78, 0.56, -lKey.z * 0.78));
   vec3 reflD = reflect(-v, n);
 
-  if (vMat > 204.5) {
+  if (vMat > 205.5) {
+    // 206 HairVellusPeachFuzz (Stage 4.12): translucent 20-35 um facial downy peach-fuzz (Pass 2T Chiang TT rim halo)!
+    // Invisible front-on (zero prickly stubble!), luminous warm golden-ivory backlit halo on cheek/jaw/nose/ear rims!
+    vec3 tV = normalize(vFiberDir);
+    float tipW  = smoothstep(0.25, 0.95, clamp(vAo, 0.0, 1.0));
+    float sinTo = clamp(dot(tV, v), -0.99, 0.99);
+    float sinTk = clamp(dot(tV, lKey), -0.99, 0.99);
+    float sinTr = clamp(dot(tV, lRim), -0.99, 0.99);
+    float graze = pow(1.0 - ndv, 1.85);
+    float ttKey = pow(clamp(dot(v, -lKey) * 0.5 + 0.5, 0.0, 1.0), 2.4) * sqrt(max(0.05, 1.0 - sinTk * sinTk));
+    float ttRim = pow(clamp(dot(v, -lRim) * 0.5 + 0.5, 0.0, 1.0), 1.8) * sqrt(max(0.05, 1.0 - sinTr * sinTr));
+    float kSpec = pow(sqrt(max(0.02, 1.0 - sinTo * sinTo)), 1.6);
+    vec3 fuzzRgb = vec3(1.15, 0.98, 0.80) * (0.42 + 0.58 * tipW)
+                 * (vec3(2.2, 1.95, 1.65) * (ttKey * 0.65 + kSpec * 0.18) + vec3(1.4, 1.5, 1.7) * ttRim * 0.95) * uExposure;
+    float alpha = clamp((0.02 + graze * 0.34 + (ttKey * 0.18 + ttRim * 0.24) * kSpec) * (0.35 + 0.65 * tipW), 0.0, 0.46);
+    fragColor = vec4(clamp(fuzzRgb * uHdrEncode / max(alpha, 0.04), 0.0, 65000.0), alpha);
+  } else if (vMat > 204.5) {
     // 205 TearDropletRefractive (Stage 4.10): physical refractive saline tear lake, sessile cheek droplets & wet capillary trails (IOR 1.337)!
     // `vAo` = optical droplet thickness (1.0 apex -> 0.12 feathered rim); `vUv.y` = 1.0 sessile drop vs 0.25 thin capillary wake!
     float thick  = clamp(vAo, 0.0, 1.0);
@@ -3763,6 +3785,8 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"salivary_gland_parenchyma", {0.76f, 0.54f, 0.46f}, {0.96f, 0.46f, 0.32f}, 0.24f, 1.38f, fresnel_f0_from_ior(1.38f), 0.62f, 0.12f, 0.78f, 34.0f};
     case K::TearDropletRefractive:
       return {"tear_droplet_refractive", {0.94f, 0.96f, 0.99f}, {0.92f, 0.96f, 1.00f}, 0.012f, 1.337f, fresnel_f0_from_ior(1.337f), 1.00f, 0.010f, 0.22f, 10.0f};
+    case K::HairVellusPeachFuzz:
+      return {"hair_vellus_peach_fuzz", {0.86f, 0.76f, 0.64f}, {0.98f, 0.88f, 0.72f}, 0.34f, 1.54f, fresnel_f0_from_ior(1.54f), 0.38f, 0.20f, 0.82f, 25.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

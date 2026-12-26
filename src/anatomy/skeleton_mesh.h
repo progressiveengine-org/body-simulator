@@ -179,6 +179,7 @@ enum class BoneMaterialKind : uint32_t {
   OralPalateGingiva = 203u,            // Stage 4.9 stippled keratinized gingiva, hard palate rugae, soft palate & uvula (+44 HU)
   SalivaryGlandParenchyma = 204u,      // Stage 4.9 lobulated sublingual & submandibular salivary gland parenchyma (+34 HU)
   TearDropletRefractive = 205u,        // Stage 4.10 dynamic refractive tear lake, sessile droplets & wet cheek trails (IOR 1.337)
+  HairVellusPeachFuzz = 206u,          // Stage 4.12 translucent 20-35 um facial peach-fuzz vellus hair (Pass 2T Chiang TT rim halo)
 };
 
 struct ProceduralBoneMesh {

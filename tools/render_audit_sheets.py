@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+"""
+Renders all 2K visual audit panels & composited sheets (Sheet 0..7) for Body Simulator CI.
+Runs 2 concurrent Mesa EGL `bs_studio_render` jobs for fast wall-clock execution with safe RAM usage.
+"""
+import concurrent.futures
+import os
+import subprocess
+import sys
+from PIL import Image, ImageDraw, ImageFont
+
+
+def load_font(sz: int):
+    for fp in [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ]:
+        if os.path.exists(fp):
+            return ImageFont.truetype(fp, sz)
+    return ImageFont.load_default()
+
+
+def run_render(cmd):
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if res.returncode != 0:
+        sys.stderr.write(f"[FAIL] {' '.join(cmd)}\n{res.stdout}\n")
+        raise RuntimeError(f"bs_studio_render exited {res.returncode} for {cmd[-1]}")
+    return cmd[-1]
+
+
+def main() -> int:
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v120"
+    out = os.path.join("audit_renders", tag)
+    os.makedirs(out, exist_ok=True)
+    exe = "./build/bs_studio_render"
+
+    full_base = [
+        exe, "--target", "FullSkeleton206", "--muscles", "all", "--adipose", "full",
+        "--skin", "full", "--face", "full", "--hair", "full", "--extremities", "full",
+    ]
+
+    jobs = [
+        # Sheet 1 — 2048px Biophysical Skin A/B, Natural AO Eyelids, Plica Semilunaris, Peach-Fuzz & Dual-Scattering Hair
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--no-skin-maps", "--gaze-camera",
+                     "--yaw", "10", "--pitch", "2", "--cam-y", "0.692", "--cam-z", "0.06", "--dist", "0.44",
+                     "--fov", "18", "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_s01_hannah_macro_before_nomaps.png"],
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "2048", "--gaze-camera",
+                     "--dof", "0.30", "--grain", "0.005", "--yaw", "10", "--pitch", "2", "--cam-y", "0.692",
+                     "--cam-z", "0.06", "--dist", "0.44", "--fov", "18", "--width", "1024", "--height", "1024",
+                     "--out", f"{out}/{tag}_s02_hannah_macro_v120_2k_skin.png"],
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "2048", "--gaze-camera",
+                     "--dof", "0.32", "--grain", "0.005", "--yaw", "28", "--pitch", "0", "--cam-y", "0.678",
+                     "--cam-z", "0.06", "--dist", "0.42", "--fov", "18", "--width", "1024", "--height", "1024",
+                     "--out", f"{out}/{tag}_s03_hannah_3q_pores_lips_sss.png"],
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "2048", "--gaze-camera",
+                     "--dof", "0.22", "--grain", "0.004", "--yaw", "-8", "--pitch", "4", "--cam-x", "0.025",
+                     "--cam-y", "0.708", "--cam-z", "0.07", "--dist", "0.28", "--fov", "16", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_s04_eye_iris_cornea_meniscus_ultra.png"],
+
+        # Sheet 2 — Mature / Beard / Scar / Dense Crop 2K Macros
+        full_base + ["--outfit", "auto", "--character", "heinrich_engelhardt", "--skin-res", "2048", "--gaze-camera",
+                     "--dof", "0.32", "--grain", "0.005", "--yaw", "-14", "--pitch", "2", "--cam-y", "0.67",
+                     "--cam-z", "0.05", "--dist", "0.68", "--fov", "22", "--width", "1024", "--height", "1024",
+                     "--out", f"{out}/{tag}_s05_doc_64m_ar_lenses_wrinkles.png"],
+        full_base + ["--outfit", "auto", "--character", "anna_hartmann", "--skin-res", "2048", "--gaze-camera",
+                     "--dof", "0.32", "--grain", "0.005", "--yaw", "14", "--pitch", "2", "--cam-y", "0.67",
+                     "--cam-z", "0.05", "--dist", "0.68", "--fov", "22", "--width", "1024", "--height", "1024",
+                     "--out", f"{out}/{tag}_s06_anna_58f_clean_chin_skin.png"],
+        full_base + ["--outfit", "auto", "--character", "kemal_keller", "--skin-res", "2048", "--gaze-camera",
+                     "--dof", "0.32", "--grain", "0.005", "--yaw", "16", "--pitch", "2", "--cam-y", "0.67",
+                     "--cam-z", "0.05", "--dist", "0.68", "--fov", "22", "--width", "1024", "--height", "1024",
+                     "--out", f"{out}/{tag}_s07_kemal_fitz4_5200_beard.png"],
+        full_base + ["--outfit", "auto", "--character", "maxim_walter", "--skin-res", "2048", "--gaze-camera",
+                     "--dof", "0.32", "--grain", "0.005", "--yaw", "-18", "--pitch", "2", "--cam-y", "0.67",
+                     "--cam-z", "0.05", "--dist", "0.64", "--fov", "22", "--width", "1024", "--height", "1024",
+                     "--out", f"{out}/{tag}_s08_maxim_dense_crop_scar.png"],
+
+        # Sheet 3 — Spotless Hand/Foot, Fixed Posed Rig Contrapposto & 90y Clinical Geriatric Aging
+        full_base + ["--outfit", "none", "--skin-res", "1024", "--character", "hannah_moeller", "--yaw", "32",
+                     "--pitch", "10", "--cam-x", "0.25", "--cam-y", "-0.14", "--dist", "0.56", "--fov", "28",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m01_hand_clean_nails_macro.png"],
+        full_base + ["--outfit", "none", "--skin-res", "1024", "--character", "hannah_moeller", "--yaw", "24",
+                     "--pitch", "18", "--cam-x", "0.08", "--cam-y", "-0.82", "--dist", "0.62", "--fov", "28",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m02_foot_clean_toenails_macro.png"],
+        full_base + ["--outfit", "auto", "--pose", "contrapposto_l", "--skin-res", "1024", "--character", "hannah_moeller",
+                     "--gaze-camera", "--yaw", "14", "--pitch", "4", "--dist", "2.65", "--fov", "38",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m03_hannah_contrapposto_fullbody.png"],
+        full_base + ["--outfit", "anna_hartmann", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.30", "--grain", "0.005", "--yaw", "14",
+                     "--pitch", "2", "--cam-y", "0.66", "--cam-z", "0.05", "--dist", "0.68", "--fov", "22",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m04_geriatric_90f_clinical_portrait.png"],
+
+        # Sheet 4 — Stage 4.9 SOTA Anatomical Tongue, Muscular Hydrostat (10 Muscles), Ventral Veins & Pathology
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--tongue", "protrude", "--skin-res", "2048",
+                     "--gaze-camera", "--dof", "0.24", "--grain", "0.004", "--yaw", "12", "--pitch", "6",
+                     "--cam-y", "0.635", "--cam-z", "0.075", "--dist", "0.36", "--fov", "19", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_t01_hannah_open_mouth_protrude.png"],
+        [exe, "--target", "CraniumMandible", "--oral-only", "--tongue", "tip_up", "--sex", "female", "--age", "23",
+         "--yaw", "18", "--pitch", "8", "--dist", "0.22", "--fov", "26", "--width", "1024", "--height", "1024",
+         "--out", f"{out}/{tag}_t02_ventral_frenulum_lingual_veins.png"],
+        [exe, "--target", "CraniumMandible", "--oral-only", "--tongue", "rest", "--tongue-cutaway", "--sex", "male",
+         "--age", "25", "--yaw", "-82", "--pitch", "6", "--dist", "0.26", "--fov", "26", "--width", "1024",
+         "--height", "1024", "--out", f"{out}/{tag}_t03_sagittal_hydrostat_10muscles.png"],
+        [exe, "--target", "CraniumMandible", "--oral-only", "--tongue", "protrude", "--tongue-geographic", "0.92",
+         "--tongue-fissured", "0.55", "--tongue-coating", "0.44", "--sex", "female", "--age", "28", "--yaw", "16",
+         "--pitch", "34", "--dist", "0.24", "--fov", "26", "--width", "1024", "--height", "1024",
+         "--out", f"{out}/{tag}_t04_dorsum_papillae_geographic_patho.png"],
+
+        # Sheet 5 — Stage 4.10 SOTA Lacrimal Apparatus, Tear Physiology & Pass 2T Physical Refractive Tears
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--tears", "emotional", "--tear-time", "3.5",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.24", "--grain", "0.004", "--yaw", "12",
+                     "--pitch", "2", "--cam-y", "0.678", "--cam-z", "0.06", "--dist", "0.42", "--fov", "18",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_l01_hannah_emotional_tears_2k.png"],
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--tears", "sobbing", "--tear-time", "4.2",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.22", "--grain", "0.004", "--yaw", "28",
+                     "--pitch", "1", "--cam-y", "0.676", "--cam-z", "0.06", "--dist", "0.36", "--fov", "18",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_l02_hannah_sobbing_3q_droplets.png"],
+        full_base + ["--outfit", "auto", "--character", "anna_hartmann", "--tears", "epiphora_l", "--tear-time", "3.8",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.24", "--grain", "0.004", "--yaw", "14",
+                     "--pitch", "2", "--cam-y", "0.672", "--cam-z", "0.05", "--dist", "0.46", "--fov", "20",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_l03_anna_unilateral_epiphora.png"],
+        [exe, "--target", "CraniumMandible", "--face", "eyes", "--lacrimal-anatomy", "--tears", "welling",
+         "--sex", "female", "--age", "23", "--yaw", "22", "--pitch", "6", "--dist", "0.28", "--fov", "26",
+         "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_l04_lacrimal_gland_canaliculi_nld.png"],
+
+        # Sheet 6 — Stage 4.11 SOTA Pupillometry, Wyatt (2000) Elastic Iris Stroma, Anisocoria & Senile Miosis
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--pupil-preset", "pinpoint", "--skin-res", "2048",
+                     "--gaze-camera", "--dof", "0.20", "--grain", "0.003", "--yaw", "10", "--pitch", "1",
+                     "--cam-y", "0.691", "--cam-z", "0.08", "--dist", "0.23", "--fov", "16", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_p01_pinpoint_miosis_stretched_iris.png"],
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--pupil-preset", "atropine", "--coaxial-flash", "0.72",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.20", "--grain", "0.003", "--yaw", "10",
+                     "--pitch", "1", "--cam-y", "0.691", "--cam-z", "0.08", "--dist", "0.23", "--fov", "16",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_p02_mydriasis_furrows_fundus_reflex.png"],
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--pupil-preset", "cn3_r", "--skin-res", "2048",
+                     "--gaze-camera", "--dof", "0.22", "--grain", "0.003", "--yaw", "0", "--pitch", "1",
+                     "--cam-y", "0.690", "--cam-z", "0.08", "--dist", "0.30", "--fov", "17", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_p03_clinical_anisocoria_cn3_ptosis.png"],
+        full_base + ["--outfit", "auto", "--character", "anna_hartmann", "--age", "90", "--pupil-preset", "scotopic",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.22", "--grain", "0.004", "--yaw", "10",
+                     "--pitch", "1", "--cam-y", "0.678", "--cam-z", "0.07", "--dist", "0.28", "--fov", "17",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_p04_geriatric_90f_senile_miosis_arcus.png"],
+
+        # Sheet 7 — Stage 4.12 Beyond-HairWorks XPBD/Cosserat Wind/Wet Hair Physics & Facial Vellus Peach-Fuzz
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--hair-wind", "8.5,0.4,-1.5", "--hair-turbulence", "0.35",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.22", "--grain", "0.004", "--yaw", "38",
+                     "--pitch", "2", "--cam-y", "0.67", "--cam-z", "0.02", "--dist", "0.72", "--fov", "22",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_h01_hannah_ponytail_wind_xpbd.png"],
+        full_base + ["--outfit", "auto", "--character", "nico_becker", "--hair-wind", "-7.5,0.2,1.2", "--hair-turbulence", "0.42",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.24", "--grain", "0.004", "--yaw", "-18",
+                     "--pitch", "2", "--cam-y", "0.675", "--cam-z", "0.05", "--dist", "0.58", "--fov", "21",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_h02_nico_windswept_xpbd_locks.png"],
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--hairstyle", "shoulder_waves", "--hair-wetness", "0.88",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.24", "--grain", "0.004", "--yaw", "16",
+                     "--pitch", "2", "--cam-y", "0.66", "--cam-z", "0.05", "--dist", "0.68", "--fov", "22",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_h03_wet_clumped_shoulder_drape.png"],
+        full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "2048", "--gaze-camera",
+                     "--dof", "0.18", "--grain", "0.003", "--yaw", "52", "--pitch", "0", "--cam-y", "0.676",
+                     "--cam-z", "0.04", "--dist", "0.36", "--fov", "17", "--width", "1024", "--height", "1024",
+                     "--out", f"{out}/{tag}_h04_vellus_peach_fuzz_rim_macro.png"],
+    ]
+
+    # Sheet 0 — Full 12-Character Baunatal Union Cast Grid
+    cast_specs = [
+        ("c01_lukas",  "lukas_weber",         "portrait_relaxed", -12),
+        ("c02_artjom", "artjom_reichert",     "portrait_relaxed",  12),
+        ("c03_kemal",  "kemal_keller",        "portrait_relaxed",  10),
+        ("c04_marek",  "marek_schaefer",      "portrait_relaxed", -12),
+        ("c05_anna",   "anna_hartmann",       "portrait_relaxed",  12),
+        ("c06_timur",  "timur_eckhardt",      "portrait_relaxed",  12),
+        ("c07_hannah", "hannah_moeller",      "contrapposto_l",    10),
+        ("c08_doc",    "heinrich_engelhardt", "portrait_relaxed", -10),
+        ("c09_jonas",  "jonas_schilling",     "portrait_relaxed",  12),
+        ("c10_maxim",  "maxim_walter",        "portrait_relaxed", -14),
+        ("c11_nico",   "nico_becker",         "portrait_relaxed",  14),
+        ("c12_leon",   "leon_dietrich",       "portrait_relaxed", -12),
+    ]
+    for slug, ch, pose, yaw in cast_specs:
+        jobs.append(full_base + [
+            "--outfit", "auto", "--pose", pose, "--gaze-camera", "--dof", "0.18", "--grain", "0.004",
+            "--skin-res", "1024", "--character", ch, "--yaw", str(yaw), "--pitch", "3",
+            "--cam-y", "0.42", "--dist", "1.78", "--fov", "28", "--width", "768", "--height", "768",
+            "--out", f"{out}/{tag}_{slug}.png",
+        ])
+
+    print(f"[render_audit_sheets] Dispatching {len(jobs)} renders across 2 workers for {tag}...", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        futs = [pool.submit(run_render, c) for c in jobs]
+        for idx, f in enumerate(concurrent.futures.as_completed(futs), 1):
+            done_path = f.result()
+            print(f"  [{idx:02d}/{len(jobs)}] rendered {os.path.basename(done_path)}", flush=True)
+
+    ft, fs, fl = load_font(25), load_font(17), load_font(20)
+
+    def sheet(name: str, title: str, items):
+        im = Image.new("RGB", (2048, 2140), (14, 18, 26))
+        dr = ImageDraw.Draw(im)
+        dr.text((20, 14), title, fill=(235, 242, 255), font=ft)
+        for idx, (lbl, path) in enumerate(items):
+            r, c = idx // 2, idx % 2
+            x0, y0 = c * 1024, 56 + r * 1062
+            dr.rectangle([x0, y0, x0 + 1024, y0 + 38], fill=(22, 29, 42))
+            dr.text((x0 + 14, y0 + 9), lbl, fill=(255, 224, 130), font=fs)
+            im.paste(Image.open(path).resize((1024, 1024), Image.LANCZOS), (x0, y0 + 38))
+        im.save(os.path.join(out, name), optimize=True)
+
+    sheet(f"{tag}_sheet1_skin_ab_and_2k_macros.png",
+          f"Body Simulator {tag} — Chiang+Zinke Dual-Scattering Hair, Natural Eyelids, Plica Semilunaris, Peach-Fuzz & Bokeh",
+          [("A. BEFORE (--no-skin-maps): Analytical 3D Skin + AO-Modulated SSS + Crystal Cornea Baseline", f"{out}/{tag}_s01_hannah_macro_before_nomaps.png"),
+           ("B. AFTER (v120 2048px): Zero Orange Eyelids, Clean Hairline, Sealed Lips & Dual-Scattering Hair", f"{out}/{tag}_s02_hannah_macro_v120_2k_skin.png"),
+           ("C. 3/4 Portrait: 3D Nasolabial/Tear-Trough Sculpt, Jimenez SSSSS, Sharp Pores & Optical Bokeh", f"{out}/{tag}_s03_hannah_3q_pores_lips_sss.png"),
+           ("D. Ultra-Macro Eye & Nose: Plica Semilunaris, Dual Tear Menisci, 3-Row Lashes & Clear Cornea", f"{out}/{tag}_s04_eye_iris_cornea_meniscus_ultra.png")])
+
+    sheet(f"{tag}_sheet2_mature_beard_chin_scar_macros.png",
+          f"Body Simulator {tag} — Tailored Collars, Crystal Irises, 4200-Strand Silky Crop & Dual-Scattering Hair (2K)",
+          [("A. #08 Doc (64M): Clear Zeiss-AR Lenses, Vivid Blue-Grey Irises, Tailored Collar & 3D Jowls", f"{out}/{tag}_s05_doc_64m_ar_lenses_wrinkles.png"),
+           ("B. #05 Anna (58F): Clean Neck/Collar, Sealed Lips, Coiled Silver-Streaked Bun & Mature SSSSS", f"{out}/{tag}_s06_anna_58f_clean_chin_skin.png"),
+           ("C. #03 Kemal (23M): Rich Dark-Brown Irises, 5200-Strand Beard & 4200-Strand Silky Short Wavy Hair", f"{out}/{tag}_s07_kemal_fitz4_5200_beard.png"),
+           ("D. #10 Maxim (21M): 4200-Strand Smooth Close-Crop (0 Spikes!), Tailored Collar & Eyebrow Scar", f"{out}/{tag}_s08_maxim_dense_crop_scar.png")])
+
+    sheet(f"{tag}_sheet3_hands_feet_contrapposto_geriatric.png",
+          f"Body Simulator {tag} — 100% Spotless Hand/Foot, Fixed Posed Rig Contrapposto & 90y Clinical Geriatric Aging",
+          [("A. Stage 4A Left Hand Macro (0 Wrist/Hand Bones! Fleshy SSSSS Digits + UV Lunula Nails)", f"{out}/{tag}_m01_hand_clean_nails_macro.png"),
+           ("B. Stage 4A Left Foot Macro (0 Bones/Fat! Fleshy SSSSS Toes + UV Lunula Toenails)", f"{out}/{tag}_m02_foot_clean_toenails_macro.png"),
+           ("C. #07 Hannah Contrapposto Full-Body (Fixed Posed Skin/Cloth Rig! 0 Fat Poke-Through, Woven Scrubs)", f"{out}/{tag}_m03_hannah_contrapposto_fullbody.png"),
+           ("D. 90y Clinical Geriatric Female Portrait (Fixed Posed Skull/Face! Regnault/Platysma/Bimodal Skin)", f"{out}/{tag}_m04_geriatric_90f_clinical_portrait.png")])
+
+    sheet(f"{tag}_sheet4_sota_tongue_oral_cavity.png",
+          f"Body Simulator {tag} — Stage 4.9 SOTA Tongue, 10-Muscle Hydrostat, Papillae, Ventral Veins, Palate/Uvula & Pathology (2K)",
+          [("A. Living Open-Mouth Protrusion (Hannah 22F): Filiform Velvet, Fungiform Dots, Scalloped Gingiva & Uvula", f"{out}/{tag}_t01_hannah_open_mouth_protrude.png"),
+           ("B. Ventral Tongue Tip-Up Macro: Frenulum Linguae, Plicae Fimbriatae, Blue Deep Lingual Veins & Sublingual Glands", f"{out}/{tag}_t02_ventral_frenulum_lingual_veins.png"),
+           ("C. Sagittal Muscular-Hydrostat Cutaway: 4 Intrinsic + 4 Extrinsic + 2 Floor Muscles, Fibrous Septum & Palatine Rugae", f"{out}/{tag}_t03_sagittal_hydrostat_10muscles.png"),
+           ("D. Dorsal Papillae & Clinical Pathology: 9 Vallate Moats, Foliate Ridges, Geographic Tongue & Lingua Plicata", f"{out}/{tag}_t04_dorsum_papillae_geographic_patho.png")])
+
+    sheet(f"{tag}_sheet5_sota_lacrimal_tears.png",
+          f"Body Simulator {tag} — Stage 4.10 SOTA Lacrimal Apparatus, Tear-Lake Welling, Geodesic Cheek Streams & Droplets (2K)",
+          [("A. Emotional Crying (Hannah 22F 2K): Brimming Lacrimal Lake, Asymmetric Cheek Streams & Sessile Droplets", f"{out}/{tag}_l01_hannah_emotional_tears_2k.png"),
+           ("B. Heavy Sobbing 3/4 Macro: Multi-Stream Refractive Water Drops, Wet Capillary Wakes & Nostril Sheen", f"{out}/{tag}_l02_hannah_sobbing_3q_droplets.png"),
+           ("C. Clinical Unilateral Epiphora (Anna 58F): Left Nasolacrimal Duct Obstruction Overflow (Zero Emotional Flush)", f"{out}/{tag}_l03_anna_unilateral_epiphora.png"),
+           ("D. 3D Lacrimal Apparatus Anatomy: Orbital/Palpebral Gland, 12 Ductules, Canaliculi, Lacrimal Sac & NLD", f"{out}/{tag}_l04_lacrimal_gland_canaliculi_nld.png")])
+
+    sheet(f"{tag}_sheet6_sota_pupil_iris_dynamics.png",
+          f"Body Simulator {tag} — Stage 4.11 SOTA Pupillometry, Wyatt (2000) Elastic Iris Stroma, Anisocoria & Senile Miosis (2K)",
+          [("A. Pinpoint Miosis (1.6 mm Opioid): Stretched Radial Collagen, Wide Pupillary Zone & Crenated Ruff", f"{out}/{tag}_p01_pinpoint_miosis_stretched_iris.png"),
+           ("B. Extreme Mydriasis (8.3 mm Atropine): Accordion-Compressed Collarette, Schwalbe Furrows & Fundus Reflex", f"{out}/{tag}_p02_mydriasis_furrows_fundus_reflex.png"),
+           ("C. Clinical Anisocoria (CN III Palsy Right): Left 3.1 mm vs Right 7.7 mm Blown Pupil + Partial Ptosis", f"{out}/{tag}_p03_clinical_anisocoria_cn3_ptosis.png"),
+           ("D. Geriatric 90F Dark-Adapted Senile Miosis: Watson-Yellott 4.5 mm Max Aperture + Corneal Arcus Senilis", f"{out}/{tag}_p04_geriatric_90f_senile_miosis_arcus.png")])
+
+    sheet(f"{tag}_sheet7_sota_hair_xpbd_vellus.png",
+          f"Body Simulator {tag} — Stage 4.12 Beyond-HairWorks Cosserat/XPBD Hair Physics, Shoulder Drape, Wet Clumping & Peach-Fuzz (2K)",
+          [("A. Hannah Ponytail in 8.5 m/s Turbulent Wind: Inextensible FTL/XPBD Cascade & Dynamic Flutter", f"{out}/{tag}_h01_hannah_ponytail_wind_xpbd.png"),
+           ("B. #11 Nico Wind-Swept Locks (-7.5 m/s): Multi-Strand XPBD Curl Memory & Cranial Non-Penetration", f"{out}/{tag}_h02_nico_windswept_xpbd_locks.png"),
+           ("C. Wet Shoulder Waves (88% Wetness): Capillary Lock Clumping, Glossy Darkening & Clavicle/Shoulder Capsule Drape", f"{out}/{tag}_h03_wet_clumped_shoulder_drape.png"),
+           ("D. 3/4 Backlit Facial Peach-Fuzz Macro: Pass 2T Chiang TT Translucent Downy Vellus Rim Halo on Cheek & Ear", f"{out}/{tag}_h04_vellus_peach_fuzz_rim_macro.png")])
+
+    cast_labels = [
+        ("#01 Lukas Weber (22) - Speaker", f"{out}/{tag}_c01_lukas.png"),
+        ("#02 Artjom Reichert (22) - Spindle", f"{out}/{tag}_c02_artjom.png"),
+        ("#03 Kemal Keller (23) - Wrench", f"{out}/{tag}_c03_kemal.png"),
+        ("#04 Marek Schaefer (21) - Ledger", f"{out}/{tag}_c04_marek.png"),
+        ("#05 Anna Hartmann (58) - Aunt Anna", f"{out}/{tag}_c05_anna.png"),
+        ("#06 Timur Eckhardt (20) - Relay", f"{out}/{tag}_c06_timur.png"),
+        ("#07 Hannah Moeller (22) - Stitch", f"{out}/{tag}_c07_hannah.png"),
+        ("#08 Dr. H. Engelhardt (64) - Doc", f"{out}/{tag}_c08_doc.png"),
+        ("#09 Jonas Schilling (23) - Frost", f"{out}/{tag}_c09_jonas.png"),
+        ("#10 Maxim Walter (21) - Tracker", f"{out}/{tag}_c10_maxim.png"),
+        ("#11 Nico Becker (21) - Spark", f"{out}/{tag}_c11_nico.png"),
+        ("#12 Leon Dietrich (23) - Gray", f"{out}/{tag}_c12_leon.png"),
+    ]
+    grid = Image.new("RGB", (2560, 2120), (12, 16, 22))
+    gdr = ImageDraw.Draw(grid)
+    gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (FIXED POSED RIG + XPBD HAIR + PEACH-FUZZ + WOVEN CLOTH + CLEAR IRISES)", fill=(238, 244, 255), font=ft)
+    cw, ch = 640, 680
+    for idx, (lbl, path) in enumerate(cast_labels):
+        r, c = idx // 4, idx % 4
+        x0, y0 = c * cw, 64 + r * ch
+        gdr.rectangle([x0 + 4, y0, x0 + cw - 4, y0 + 36], fill=(22, 29, 42))
+        gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
+        grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
+    grid.save(os.path.join(out, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 8 audit sheets (sheet0..sheet7) in {out}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

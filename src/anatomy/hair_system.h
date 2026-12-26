@@ -28,6 +28,7 @@
 #include "anatomy/skeleton_mesh.h"
 #include "core/body_params.h"
 #include "core/human_genotype.h"
+#include "physics/hair_xpbd_solver.h"
 
 namespace bs::anatomy {
 
@@ -63,9 +64,11 @@ struct HairBuildOptions {
   bool include_eyebrows = true;
   bool include_eyelashes = true;
   bool include_beard = true;
-  bool preserve_morph_topology = false;  // When true, uses fixed strand counts for 1:1 morph=1 export
-  float density_scale = 1.0f;            // [0.35..1.50] strand count multiplier
-  float beard_override_01 = -1.0f;       // >= 0 overrides genotype.beard_grooming_01
+  bool include_vellus_peach_fuzz = true;  // Stage 4.12 translucent 20-35 um facial downy peach-fuzz (Pass 2T rim halo!)
+  bool preserve_morph_topology = false;   // When true, uses fixed strand counts for 1:1 morph=1 export
+  float density_scale = 1.0f;             // [0.35..1.50] strand count multiplier
+  float beard_override_01 = -1.0f;        // >= 0 overrides genotype.beard_grooming_01
+  physics::HairPhysicsParams physics{};   // Stage 4.12 Cosserat/XPBD gravity, wind, turbulence, wetness & shoulder collisions!
 };
 
 struct HairBuildResult {
@@ -76,7 +79,9 @@ struct HairBuildResult {
   size_t eyebrow_strands = 0u;
   size_t eyelash_strands = 0u;
   size_t beard_strands = 0u;
+  size_t vellus_strands = 0u;
   size_t gray_strands = 0u;
+  physics::HairPhysicsReport physics_report{};
   size_t total_vertices_added = 0u;
   size_t total_triangles_added = 0u;
 };
