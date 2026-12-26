@@ -1324,6 +1324,8 @@
   uniform vec4 uSkinPigment;
   uniform vec4 uSkinSurface;
   uniform vec4 uSkinFlags;
+  uniform vec4 uDiseaseSkin;
+  uniform vec4 uDiseaseFace;
   uniform vec4 uIrisColor;
   uniform vec4 uIrisParams;
   uniform vec4 uPupilState;
@@ -2762,6 +2764,32 @@
       skinCol = mix(skinCol, skinCol * mix(vec3(0.76, 0.55, 0.52), vec3(0.58, 0.46, 0.40), clamp(mel * 2.5, 0.0, 1.0)), areolaMask * 0.58);
       skinCol = mix(skinCol, skinCol * vec3(1.06, 0.94, 0.44) + vec3(0.03, 0.02, 0.0), jaund * 0.78);
       skinCol = mix(skinCol, skinCol * vec3(0.72, 0.78, 1.04) + vec3(0.0, 0.008, 0.032), cyano * 0.65);
+      // Stage 4.31 Live 55-Disease Cutaneous Phenotypes in WebGL2 (Psoriasis, Cushing striae, Addison bronze, Venous stasis)
+      float dPso = clamp(uDiseaseSkin.x, 0.0, 1.0);
+      float dStr = clamp(uDiseaseSkin.y, 0.0, 1.0);
+      float dAdd = clamp(uDiseaseSkin.z, 0.0, 1.0);
+      float dEdm = clamp(uDiseaseSkin.w, 0.0, 1.0);
+      if (dPso > 0.02) {
+        float extZ = clamp(exp(-pow((lp.y - 1.04) / 0.065, 2.0)) * smoothstep(0.17, 0.27, axS) * 1.3
+                         + exp(-pow((lp.y - 0.48) / 0.068, 2.0)) * smoothstep(0.02, 0.08, lp.z) * 1.3
+                         + smoothstep(0.12, 0.46, lp.y) * (1.0 - smoothstep(0.46, 0.54, lp.y)) * 0.6, 0.0, 1.0);
+        float pM = smoothstep(0.54, 0.66, nMid * 0.6 + nMacro * 0.4) * extZ * dPso;
+        float pSc = smoothstep(0.45, 0.76, fN1);
+        skinCol = mix(skinCol, mix(vec3(0.52, 0.14, 0.14), vec3(0.86, 0.85, 0.84), pSc * 0.76), clamp(pM * 0.90, 0.0, 0.90));
+      }
+      if (dStr > 0.02) {
+        float strZ = smoothstep(0.84, 0.91, lp.y) * (1.0 - smoothstep(1.08, 1.15, lp.y))
+                   * (1.0 - smoothstep(0.11, 0.18, axS)) * smoothstep(0.01, 0.06, lp.z);
+        float strW = pow(max(0.0, sin(lp.x * 215.0 + nMacro * 4.5 + lp.y * 18.0)), 6.0) * strZ * dStr;
+        skinCol = mix(skinCol, vec3(0.38, 0.11, 0.22), clamp(strW * 0.72, 0.0, 0.72));
+      }
+      if (dAdd > 0.02) {
+        skinCol *= exp(-vec3(0.45, 0.78, 1.18) * (dAdd * 0.42));
+      }
+      if (dEdm > 0.02) {
+        float gZ = smoothstep(0.06, 0.12, lp.y) * (1.0 - smoothstep(0.30, 0.42, lp.y));
+        skinCol = mix(skinCol, skinCol * vec3(0.76, 0.56, 0.46), clamp(gZ * dEdm * 0.58, 0.0, 0.58));
+      }
       float ageSpot = smoothstep(0.78, 0.92, fN1 * 0.65 + nMacro * 0.35) * ageEl * sunZone;
       skinCol = mix(skinCol, skinCol * vec3(0.84, 0.74, 0.60), ageSpot * 0.32);
 
@@ -2776,6 +2804,14 @@
           float malar = exp(-pow((afx - 0.042) / 0.024, 2.0)) * exp(-pow((hf.y + 0.046) / 0.022, 2.0)) * inFace;
           float noseTipM = exp(-pow(afx / 0.016, 2.0)) * exp(-pow((hf.y + 0.052) / 0.018, 2.0)) * smoothstep(0.095, 0.115, hf.z);
           skinCol = mix(skinCol, skinCol * vec3(1.07, 0.86, 0.83), (malar * 0.24 + noseTipM * 0.20) * clamp(1.0 - mel * 1.9, 0.18, 1.0));
+          // Stage 4.31 Live SLE Butterfly Malar Rash (sparing nasolabial fold) & Cushing Facial Plethora!
+          if (uDiseaseFace.x > 0.02) {
+            float sleW = clamp(malar * 1.35 + exp(-pow(afx / 0.018, 2.0)) * exp(-pow((hf.y + 0.038) / 0.014, 2.0)) * inFace, 0.0, 1.0);
+            skinCol = mix(skinCol, skinCol * vec3(1.08, 0.46, 0.48), clamp(sleW * uDiseaseFace.x * 0.78, 0.0, 0.82));
+          }
+          if (uDiseaseFace.y > 0.02) {
+            skinCol = mix(skinCol, skinCol * vec3(1.10, 0.68, 0.66), clamp(malar * uDiseaseFace.y * 0.52, 0.0, 0.58));
+          }
           float underEye = exp(-pow((afx - 0.032) / 0.016, 2.0)) * exp(-pow((hf.y + 0.031) / 0.008, 2.0)) * inFace;
           skinCol = mix(skinCol, skinCol * vec3(0.86, 0.84, 0.90), underEye * (0.14 + 0.16 * ageEl));
           float lashLine = exp(-pow((afx - 0.031) / 0.014, 2.0)) * exp(-pow((hf.y + 0.0155) / 0.0022, 2.0)) * smoothstep(0.055, 0.072, hf.z);
@@ -3644,6 +3680,8 @@
     uSkinPigment: gl.getUniformLocation(p, "uSkinPigment"),
     uSkinSurface: gl.getUniformLocation(p, "uSkinSurface"),
     uSkinFlags: gl.getUniformLocation(p, "uSkinFlags"),
+    uDiseaseSkin: gl.getUniformLocation(p, "uDiseaseSkin"),
+    uDiseaseFace: gl.getUniformLocation(p, "uDiseaseFace"),
     uIrisColor: gl.getUniformLocation(p, "uIrisColor"),
     uIrisParams: gl.getUniformLocation(p, "uIrisParams"),
     uPupilState: gl.getUniformLocation(p, "uPupilState"),
@@ -8867,11 +8905,13 @@
     const cha2 = (sHf >= 0.2 ? 1 : 0) + (sHtn >= 0.2 || sbp >= 140 ? 1 : 0) + (age >= 75 ? 2 : age >= 65 ? 1 : 0) + (hba1c >= 6.5 ? 1 : 0) + (sStr > 0 ? 2 : 0) + (sCad >= 0.2 || sPad >= 0.2 || sAmi >= 0.2 ? 1 : 0) + (!male ? 1 : 0);
     const activeCount = SYSTEMIC_CONDITIONS_CATALOG.filter(c => S(c.id) > 0.005).length;
 
+    const edema01 = Math.min(1, Math.max(sHfr * 0.92, sHfp * 0.78, sCkd * 0.80, sCir * 0.72, sPe * 0.70));
     return {
       activeCount, age, male, fasting, hba1c, sbp, dbp, hr, ef, nyha, hfPheno, bpStg, cha2,
       fev1Pred, fev1Fvc, gold, scr, egfr, ckdStage, bili, alb, inr, plt, cpPts, cpCls, meld,
       hb, mcv, pao2, crp, lactate, ddimer, tScore, nihss, hy, mmse, das28, ahi, sofa,
       hsTnI, iop, tearOsm, hfHear, uric, cortisol, ipss, edss, pasi, lundMackay, vocalJit,
+      sSle, sPso, sCsh, sAdd, edema01,
     };
   }
 
@@ -9328,6 +9368,8 @@
       faceMarks: [browScar, burnScar, Math.max(0.0, Math.min(1.0, (age - 24) / 56)), 0.0],
       hairColor: [hrLin, hgLin, hbLin, hEum],
       hairParams: [hPhe, grayFrac, hairRough, 3.6],
+      diseaseSkin: [dis.sPso || 0, dis.sCsh || 0, dis.sAdd || 0, dis.edema01 || 0],
+      diseaseFace: [dis.sSle || 0, dis.sCsh || 0, dis.sAdd || 0, 0.0],
     };
   }
 
@@ -12706,6 +12748,8 @@
           gl.uniform4f(actLoc.uSkinPigment, skG.pigment[0], skG.pigment[1], skG.pigment[2], skG.pigment[3]);
           gl.uniform4f(actLoc.uSkinSurface, skG.surface[0], skG.surface[1], skG.surface[2], skG.surface[3]);
           gl.uniform4f(actLoc.uSkinFlags,   skG.flags[0],   skG.flags[1],   skG.flags[2],   skG.flags[3]);
+          if (actLoc.uDiseaseSkin) gl.uniform4f(actLoc.uDiseaseSkin, skG.diseaseSkin[0], skG.diseaseSkin[1], skG.diseaseSkin[2], skG.diseaseSkin[3]);
+          if (actLoc.uDiseaseFace) gl.uniform4f(actLoc.uDiseaseFace, skG.diseaseFace[0], skG.diseaseFace[1], skG.diseaseFace[2], skG.diseaseFace[3]);
           if (actLoc.uIrisColor)  gl.uniform4f(actLoc.uIrisColor,  skG.irisColor[0],  skG.irisColor[1],  skG.irisColor[2],  skG.irisColor[3]);
           if (actLoc.uIrisParams) gl.uniform4f(actLoc.uIrisParams, skG.irisParams[0], skG.irisParams[1], skG.irisParams[2], skG.irisParams[3]);
           if (actLoc.uPupilState) {
@@ -13055,7 +13099,7 @@
     });
   });
 
-  const APP_VERSION = "v128";
+  const APP_VERSION = "v129";
   const APP_BUILD_SHA = "__BS_BUILD_SHA__";
   const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
   const LOADER_VQ = `?v=${APP_VERSION}`;

@@ -197,8 +197,9 @@ void build_skin_layer_from_sat_pair(
 
       V3 p_out = p0 + n_u * d_skin;
 
-      // Guarantee medial thigh separation on legs so skin thickness never crosses x = 0!
-      if (p0.y < 0.82f * st_scale && std::fabs(p0.x) < 0.025f * st_scale) {
+      // Guarantee medial thigh separation on non-seam leg vertices so skin thickness never crosses x = 0,
+      // while keeping shared torso/limb seam vertices bit-exact watertight & torso perineal skin unclamped!
+      if (!is_torso_part && !is_shared_seam[i] && p0.y < 0.82f * st_scale && std::fabs(p0.x) < 0.025f * st_scale) {
         const float min_med = 0.00025f * st_scale;
         if (p0.x > 0.0f && p_out.x < min_med) p_out.x = min_med;
         if (p0.x < 0.0f && p_out.x > -min_med) p_out.x = -min_med;

@@ -245,6 +245,28 @@ int main() {
     BS_CHECK(ms.edss_score >= 6.0f, "MS drives Kurtzke EDSS progression");
     const ClinicalPanel pso = one(m25, SystemicDiseaseKind::PsoriasisVulgaris, 0.75f);
     BS_CHECK(pso.pasi_score > 25.0f, "Psoriasis elevates PASI index");
+    // Stage 4.31 Mechanistic Living-Body Clinical Visual Phenotype checks!
+    BS_CHECK(sle.visual.sle_malar_rash_01 > 0.70f, "SLE drives butterfly malar rash visual");
+    BS_CHECK(pso.visual.psoriasis_plaque_01 > 0.65f, "Psoriasis drives plaque visual");
+    const ClinicalPanel grv = one(f23, SystemicDiseaseKind::Hyperthyroidism, 0.85f);
+    BS_CHECK(grv.visual.graves_exophthalmos_01 > 0.75f, "Hyperthyroidism drives Graves exophthalmos");
+    const ClinicalPanel csh = one(f23, SystemicDiseaseKind::CushingsSyndrome, 0.85f);
+    BS_CHECK(csh.visual.cushing_habitus_01 > 0.75f, "Cushing drives moon-face/striae/buffalo hump");
+    const ClinicalPanel add = one(f23, SystemicDiseaseKind::AddisonsDisease, 0.85f);
+    BS_CHECK(add.visual.addison_hyperpigment_01 > 0.75f, "Addison drives bronze hyperpigmentation");
+    const ClinicalPanel ipf = one(m25, SystemicDiseaseKind::PulmonaryFibrosisIpf, 0.85f);
+    BS_CHECK(ipf.visual.digital_clubbing_01 > 0.75f && ipf.visual.cyanosis_01 > 0.45f,
+             "IPF drives digital clubbing & hypoxic cyanosis");
+    const ClinicalPanel cir_v = one(m25, SystemicDiseaseKind::LiverCirrhosis, 0.90f);
+    BS_CHECK(cir_v.visual.jaundice_icterus_01 > 0.60f && cir_v.visual.lower_limb_edema_01 > 0.55f,
+             "Cirrhosis drives jaundice icterus & lower-limb edema");
+    SystemicDiseaseKind pk_parsed{};
+    BS_CHECK(parse_systemic_disease_kind("sle", pk_parsed) && pk_parsed == SystemicDiseaseKind::SystemicLupusErythematosus,
+             "parse_systemic_disease_kind('sle')");
+    BS_CHECK(parse_systemic_disease_kind("graves", pk_parsed) && pk_parsed == SystemicDiseaseKind::Hyperthyroidism,
+             "parse_systemic_disease_kind('graves')");
+    BS_CHECK(parse_systemic_disease_kind("cushing", pk_parsed) && pk_parsed == SystemicDiseaseKind::CushingsSyndrome,
+             "parse_systemic_disease_kind('cushing')");
   }
 
   // 6. Cross-organ coupling & stack limits (16 simultaneous conditions)

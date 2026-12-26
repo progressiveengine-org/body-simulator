@@ -107,6 +107,10 @@ struct FaceHeadBuildOptions {
   float pupil_dilation_r_01 = -1.0f;  // <0 mirrors Left; >=0 sets independent Right pupil (clinical anisocoria!)
   float pupil_furrow_relief_01 = 0.45f;
   float pupil_fundus_reflex_01 = 0.0f;
+  // Stage 4.31 Living-body clinical craniofacial phenotypes (0 = healthy baseline, strictly morph=1!)
+  float graves_exophthalmos_01 = 0.0f;  // Bilateral ocular proptosis (+3.8 mm) + Dalrymple upper-lid retraction
+  float cushing_moon_face_01 = 0.0f;    // Rounded buccal/malar cheek & submental moon-facies fullness
+  float parkinson_hypomimia_01 = 0.0f;  // Masked expressionless facies (dampened smile/brow + wide stare)
   AuricleBuildOptions auricle{};      // Stage 4.13 SOTA external ear anatomy & GWAS genetic biodiversity!
   NasalBuildOptions nasal{};          // Stage 4.14 SOTA internal nasal cavity, sinuses, vibrissae & 14-axis biodiversity!
 };

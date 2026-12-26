@@ -660,6 +660,55 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         sebum_m[idx] += ery_w * 0.28f * p.nasal_erythema_01;
       }
 
+      // Stage 4.31 Clinical Disease Facial Cutaneous Phenotypes (SLE Butterfly Rash, Cushing Plethora,
+      // Addison Bronze Hyperpigmentation, Anemia Pallor & Hairline Psoriasis Plaques!)
+      if (p.sle_malar_rash_01 > 0.03f) {
+        // Classic bilateral malar cheek wings + nasal bridge saddle STRICTLY sparing nasolabial folds!
+        const float malar_wing = std::exp(-std::pow((adu - 0.068f) / 0.036f, 2.0f)) *
+                                 std::exp(-std::pow((v - 0.488f) / 0.038f, 2.0f));
+        const float bridge_saddle = std::exp(-std::pow(adu / 0.026f, 2.0f)) *
+                                    std::exp(-std::pow((v - 0.512f) / 0.026f, 2.0f));
+        const float nl_line_u = 0.027f + clamp01((0.468f - v) / 0.110f) * 0.025f;
+        const float nl_spare = 1.0f - 0.92f * std::exp(-std::pow((adu - nl_line_u) / 0.011f, 2.0f)) *
+                                          smoothstep01(0.35f, 0.44f, v) * (1.0f - smoothstep01(0.455f, 0.490f, v));
+        const float papule = 0.72f + 0.28f * fbm2(u * 48.0f + wx * 6.0f, v * 48.0f + wy * 6.0f, p.seed + 3109u, 3);
+        const float sle_m = clamp01((malar_wing * 1.12f + bridge_saddle * 0.92f) * nl_spare * papule) *
+                            non_lip * (1.0f - smoothstep01(0.535f, 0.562f, v)) * p.sle_malar_rash_01;
+        if (sle_m > 0.02f) {
+          hb += sle_m * 0.58f;
+          h += sle_m * 0.18f * (papule - 0.65f);
+          sebum_m[idx] -= sle_m * 0.14f;
+        }
+      }
+      if (p.cushing_plethora_01 > 0.03f) {
+        const float ple_w = (std::exp(-std::pow((adu - 0.066f) / 0.052f, 2.0f)) *
+                             std::exp(-std::pow((v - 0.455f) / 0.072f, 2.0f)) +
+                             0.45f * std::exp(-std::pow(adu / 0.085f, 2.0f)) *
+                                 std::exp(-std::pow((v - 0.645f) / 0.048f, 2.0f))) * non_lip;
+        hb += clamp01(ple_w) * 0.40f * p.cushing_plethora_01;
+      }
+      if (p.addison_bronze_01 > 0.03f) {
+        const float crease_boost = 1.0f + 0.55f * (1.0f - clamp01(occ));
+        mel += (0.34f * crease_boost) * p.addison_bronze_01;
+        if (lip_m > 0.15f) mel += 0.30f * lip_m * p.addison_bronze_01;  // Buccal/lip mucosal melanosis!
+      }
+      if (p.pallor_anemia_01 > 0.03f) {
+        hb *= (1.0f - 0.68f * p.pallor_anemia_01);
+        mel -= 0.12f * p.pallor_anemia_01 * non_lip;
+      }
+      if (p.psoriasis_01 > 0.03f && v > 0.655f && adu < 0.175f) {
+        const float p_env = smoothstep01(0.655f, 0.705f, v) * (1.0f - smoothstep01(0.755f, 0.795f, v));
+        const float p_blob = smoothstep01(0.56f, 0.68f, fbm2(u * 24.0f, v * 24.0f, p.seed + 3221u, 3));
+        const float p_scale = smoothstep01(0.45f, 0.78f, fbm2(u * 96.0f, v * 96.0f, p.seed + 3253u, 2));
+        const float pso_m = p_env * p_blob * p.psoriasis_01;
+        if (pso_m > 0.02f) {
+          hb += pso_m * (0.48f * (1.0f - 0.65f * p_scale));
+          mel -= pso_m * p_scale * 0.58f;  // Silvery-white micaceous scale over erythematous plaque base!
+          h += pso_m * (0.35f + 0.45f * p_scale);
+          sebum_m[idx] -= pso_m * 0.45f;
+        }
+      }
+
       // Stage 4.13 External Ear UV Micro-Anatomy (`adu in [0.224..0.250], v in [0.408..0.674]`):
       // Dark recessed external auditory meatus shadow, ABCC11 cerumen tint & Frank's sign diagonal earlobe crease!
       if (ear_m > 0.04f) {

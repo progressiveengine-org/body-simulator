@@ -56,6 +56,9 @@ struct AdiposeFasciaOptions {
   bool include_limbs_gluteal_sat = true;
   bool include_mammary_internal_lobes = true;
   bool include_perineal_genital = true;  // Active ONLY in BS_EDITION_FULL; ignored in CENSORED
+  // Stage 4.31 Clinical disease 3D soft-tissue remodeling (0 = healthy baseline, strictly morph=1!)
+  float cushing_habitus_01 = 0.0f;       // C7-T2 dorsocervical buffalo hump + truncal central adiposity
+  float lower_limb_edema_01 = 0.0f;      // Bilateral ankle & distal pretibial pitting edema swelling
   physiology::AdiposeFasciaInput physio_in{};
 };
 

@@ -757,7 +757,24 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
   V3 chin_pt = interp_lm(atlas->lm_female.chin_pt, atlas->lm_male.chin_pt, atlas->lm_aged.chin_pt);
 
   // Apply subtle orbital eye-depth & facial-width shifts directly to live landmarks so eyeballs stay locked in sockets!
-  const float eye_dz = -0.0032f * clampf(id.eye_depth, -1.0f, 1.0f) * h_scale;
+  // Stage 4.31 Graves' ophthalmopathy shifts bilateral eyeballs anteriorly (+3.8 mm exophthalmos proptosis)!
+  const float graves_s = clamp01(opt.graves_exophthalmos_01);
+  const float cush_m_s = clamp01(opt.cushing_moon_face_01);
+  const float park_h_s = clamp01(opt.parkinson_hypomimia_01);
+  if (park_h_s > 0.02f) {
+    const float damp = 1.0f - 0.85f * park_h_s;
+    facs.au1_inner_brow_raise *= damp;
+    facs.au2_outer_brow_raise *= damp;
+    facs.au4_brow_lowerer *= damp;
+    facs.au6_cheek_raiser *= damp;
+    facs.au12_smile_l *= damp;
+    facs.au12_smile_r *= damp;
+    facs.au14_dimpler *= damp;
+    facs.au15_frown *= damp;
+    facs.blink_l *= (1.0f - 0.70f * park_h_s);
+    facs.blink_r *= (1.0f - 0.70f * park_h_s);
+  }
+  const float eye_dz = (-0.0032f * clampf(id.eye_depth, -1.0f, 1.0f) + 0.0038f * graves_s) * h_scale;
   const float eye_dx = 0.0020f * clampf(id.face_width, -1.0f, 1.0f) * h_scale;
   eye_l.x += eye_dx;
   eye_r.x -= eye_dx;
@@ -1024,6 +1041,23 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     if (blink_s > 0.01f && w_lid_up > 0.01f) {
       p.y -= 0.0092f * blink_s * w_lid_up * h_scale;
       p.z += 0.0016f * std::sin(blink_s * kPi) * w_lid_up * h_scale;
+    }
+    // Stage 4.31 Graves' Ophthalmopathy Dalrymple Upper-Eyelid Retraction & Lid-Lag Stare!
+    if (graves_s > 0.02f && (w_lid_up > 0.01f || w_lid_lo > 0.01f)) {
+      p.y += 0.0028f * graves_s * w_lid_up * h_scale;
+      p.z += 0.0014f * graves_s * w_lid_up * h_scale;
+      p.y -= 0.0007f * graves_s * w_lid_lo * h_scale;
+      p.z += 0.0010f * graves_s * w_lid_lo * h_scale;
+    }
+    // Stage 4.31 Cushing's Syndrome Moon Facies (bilateral buccal/malar fullness + submental pad rounding!)
+    if (cush_m_s > 0.02f && ant_mask > 0.10f) {
+      const float moon_ch = std::exp(-std::pow((ax - 0.048f * h_scale) / (0.026f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - (mouth_ctr.y + 0.012f * h_scale)) / (0.032f * h_scale), 2.0f));
+      const float moon_sub = (1.0f - smoothstep01(0.018f * h_scale, 0.068f * h_scale, ax)) *
+                             std::exp(-std::pow((p.y - (chin_pt.y - 0.014f * h_scale)) / (0.024f * h_scale), 2.0f));
+      p.x += sx * 0.0072f * moon_ch * cush_m_s * w_head_zone * h_scale;
+      p.z += (0.0046f * moon_ch + 0.0048f * moon_sub) * cush_m_s * ant_mask * w_head_zone * h_scale;
+      p.y -= 0.0052f * moon_sub * cush_m_s * w_head_zone * h_scale;
     }
 
     // AU12 L/R (Zygomaticus major smile / asymmetric smirk), AU14 (Dimpler), AU15 (Frown)

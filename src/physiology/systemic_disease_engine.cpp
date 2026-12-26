@@ -957,7 +957,103 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     p.summary = sum.empty() ? std::string("No chronic conditions") : sum;
   }
 
+  // ---- 11. Stage 4.31 Mechanistic Living-Body Clinical Visual Phenotypes --------------------
+  {
+    auto& vis = p.visual;
+    vis.sle_malar_rash_01 = clamp01f(std::max(p.sle_malar_erythema_01, s_sle * 0.95f));
+    vis.psoriasis_plaque_01 = clamp01f(std::max(p.pasi_score / 40.0f, s_pso * 0.95f));
+    // Bilirubin > 1.8 mg/dL drives scleral icterus first, rising to vivid cutaneous jaundice above 4.5 mg/dL
+    vis.jaundice_icterus_01 = clamp01f((p.bilirubin_mg_dl - 1.6f) / 6.4f);
+    // Central/acral cyanosis from arterial hypoxemia (PaO2 < 78 mmHg) or severe nocturnal desaturation
+    const float cy_pao2 = clamp01f((78.0f - p.pao2_mmhg) / 28.0f);
+    const float cy_spo2 = clamp01f((91.0f - p.nadir_spo2_pct) / 16.0f);
+    vis.cyanosis_01 = clamp01f(std::max({cy_pao2, cy_spo2 * 0.72f, s_ipf * 0.55f, s_copd * 0.45f, s_pah * 0.62f, s_pe * 0.50f}));
+    // Cutaneous & mucosal pallor when hemoglobin falls below adult clinical threshold
+    const float hb_norm = male ? 13.8f : 12.6f;
+    vis.pallor_anemia_01 = clamp01f((hb_norm - p.hemoglobin_g_dl) / 5.5f);
+    // Graves' ophthalmopathy (proptosis + Dalrymple upper-lid retraction) driven by hyperthyroidism
+    vis.graves_exophthalmos_01 = clamp01f(s_hthy * 0.95f);
+    // Cushing's syndrome moon facies, plethora, dorsocervical buffalo hump & violaceous striae
+    vis.cushing_habitus_01 = clamp01f(std::max(s_cush * 0.95f, clamp01f((p.morning_cortisol_ug_dl - 24.0f) / 22.0f)));
+    // Addison's disease ACTH/MSH diffuse bronze hyperpigmentation
+    vis.addison_hyperpigment_01 = clamp01f(s_add * 0.95f);
+    // Parkinson's disease hypomimia (masked facies) & stooped camptocormia
+    vis.parkinson_facies_01 = clamp01f(std::max(s_pk * 0.95f, static_cast<float>(p.hoehn_yahr_stage) / 4.5f));
+    // Hippocratic digital clubbing (chronic pulmonary fibrosis, bronchiectasis, COPD, PAH, IBD, cirrhosis)
+    vis.digital_clubbing_01 = clamp01f(std::max({
+        s_ipf * 0.95f, s_bronch * 0.90f, s_pah * 0.75f, s_copd * 0.65f, s_ibd * 0.55f, s_cir * 0.55f}));
+    // Bilateral lower-limb pitting edema & venous stasis (HF, CKD, cirrhosis, DVT/PE)
+    vis.lower_limb_edema_01 = clamp01f(std::max({
+        s_hfr * 0.92f, s_hfp * 0.78f, s_ckd * 0.80f, s_cir * 0.72f, s_pe * 0.70f, p.ascites_grade * 0.30f}));
+  }
+
   return p;
+}
+
+bool parse_systemic_disease_kind(std::string_view token, SystemicDiseaseKind& out) noexcept {
+  std::string s;
+  s.reserve(token.size());
+  for (char c : token) {
+    if (c >= 'A' && c <= 'Z') s.push_back(static_cast<char>(c - 'A' + 'a'));
+    else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') s.push_back(c);
+  }
+  using K = SystemicDiseaseKind;
+  if (s == "t2d" || s == "diabetes" || s == "type2diabetes") { out = K::Type2Diabetes; return true; }
+  if (s == "htn" || s == "hypertension") { out = K::ArterialHypertension; return true; }
+  if (s == "hf" || s == "hfref" || s == "heart_failure") { out = K::HeartFailureReducedEF; return true; }
+  if (s == "hfpef") { out = K::HeartFailurePreservedEF; return true; }
+  if (s == "ckd" || s == "kidney") { out = K::ChronicKidneyDisease; return true; }
+  if (s == "copd" || s == "emphysema") { out = K::Copd; return true; }
+  if (s == "asthma") { out = K::Asthma; return true; }
+  if (s == "ipf" || s == "fibrosis" || s == "pulmonary_fibrosis") { out = K::PulmonaryFibrosisIpf; return true; }
+  if (s == "cirrhosis" || s == "jaundice" || s == "liver_cirrhosis") { out = K::LiverCirrhosis; return true; }
+  if (s == "masld" || s == "nafld") { out = K::Masld; return true; }
+  if (s == "hypothyroidism" || s == "hypothyroid") { out = K::Hypothyroidism; return true; }
+  if (s == "graves" || s == "hyperthyroidism" || s == "hyperthyroid") { out = K::Hyperthyroidism; return true; }
+  if (s == "anemia" || s == "ida" || s == "iron_anemia") { out = K::IronDeficiencyAnemia; return true; }
+  if (s == "afib" || s == "atrial_fibrillation") { out = K::AtrialFibrillation; return true; }
+  if (s == "cad" || s == "coronary") { out = K::CoronaryArteryDisease; return true; }
+  if (s == "pad") { out = K::PeripheralArteryDisease; return true; }
+  if (s == "aortic_stenosis" || s == "as") { out = K::AorticStenosis; return true; }
+  if (s == "gerd") { out = K::Gerd; return true; }
+  if (s == "stroke" || s == "tia") { out = K::IschemicStrokeTia; return true; }
+  if (s == "pe" || s == "dvt") { out = K::PulmonaryEmbolismDvt; return true; }
+  if (s == "ibd" || s == "crohns") { out = K::InflammatoryBowelDisease; return true; }
+  if (s == "pancreatitis") { out = K::ChronicPancreatitis; return true; }
+  if (s == "sepsis") { out = K::SystemicSepsis; return true; }
+  if (s == "b12" || s == "b12_anemia") { out = K::VitaminB12FolateAnemia; return true; }
+  if (s == "ckd_mbd") { out = K::ChronicKidneyDiseaseMbd; return true; }
+  if (s == "osteoporosis") { out = K::OsteoporosisSystemic; return true; }
+  if (s == "parkinson" || s == "parkinsons") { out = K::ParkinsonsDisease; return true; }
+  if (s == "alzheimer" || s == "alzheimers" || s == "dementia") { out = K::AlzheimersDementia; return true; }
+  if (s == "ra" || s == "rheumatoid") { out = K::RheumatoidArthritis; return true; }
+  if (s == "osa" || s == "sleep_apnea") { out = K::ObstructiveSleepApnea; return true; }
+  if (s == "hcm") { out = K::HypertrophicCardiomyopathy; return true; }
+  if (s == "mr" || s == "mitral_regurgitation") { out = K::MitralRegurgitation; return true; }
+  if (s == "pah") { out = K::PulmonaryArterialHypertension; return true; }
+  if (s == "taa" || s == "aneurysm") { out = K::ThoracicAorticAneurysm; return true; }
+  if (s == "ami" || s == "mi" || s == "infarction") { out = K::AcuteMyocardialInfarction; return true; }
+  if (s == "pneumonia" || s == "cap") { out = K::CommunityAcquiredPneumonia; return true; }
+  if (s == "bronchiectasis") { out = K::Bronchiectasis; return true; }
+  if (s == "sinusitis" || s == "rhinosinusitis") { out = K::ChronicRhinosinusitis; return true; }
+  if (s == "laryngitis" || s == "nodules") { out = K::VocalFoldNodulesLaryngitis; return true; }
+  if (s == "glaucoma" || s == "poag") { out = K::PrimaryOpenAngleGlaucoma; return true; }
+  if (s == "dryeye" || s == "sjogren") { out = K::DryEyeSyndromeSjogren; return true; }
+  if (s == "presbycusis") { out = K::SensorineuralPresbycusis; return true; }
+  if (s == "cholecystitis" || s == "gallstones") { out = K::CholelithiasisCholecystitis; return true; }
+  if (s == "celiac") { out = K::CeliacDisease; return true; }
+  if (s == "nephrolithiasis" || s == "kidney_stone") { out = K::Nephrolithiasis; return true; }
+  if (s == "bph") { out = K::BenignProstaticHyperplasia; return true; }
+  if (s == "t1d" || s == "type1diabetes") { out = K::Type1Diabetes; return true; }
+  if (s == "cushing" || s == "cushings") { out = K::CushingsSyndrome; return true; }
+  if (s == "addison" || s == "addisons") { out = K::AddisonsDisease; return true; }
+  if (s == "pcos") { out = K::PolycysticOvarySyndrome; return true; }
+  if (s == "sle" || s == "lupus") { out = K::SystemicLupusErythematosus; return true; }
+  if (s == "gout") { out = K::GoutHyperuricemia; return true; }
+  if (s == "ms" || s == "multiple_sclerosis") { out = K::MultipleSclerosis; return true; }
+  if (s == "migraine") { out = K::MigraineWithAura; return true; }
+  if (s == "psoriasis") { out = K::PsoriasisVulgaris; return true; }
+  return false;
 }
 
 }  // namespace bs::physiology

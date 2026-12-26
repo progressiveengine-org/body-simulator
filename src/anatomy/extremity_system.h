@@ -14,6 +14,7 @@ struct ExtremityBuildOptions {
   bool include_feet = true;
   bool weld_to_limb_cuffs = true;       // Seamless 0.00 mm runtime weld onto live `Skin_IntegumentLimbs` wrists & ankles
   float relaxed_finger_curl_01 = 0.24f; // Subtle anatomical resting finger flexion (0=flat, 1=relaxed curl)
+  float digital_clubbing_01 = 0.0f;     // Stage 4.31 Hippocratic drumstick fingertips + watch-glass nails (Lovibond >180)
   bool preserve_morph_topology = false; // Exact 1:1 morph=1 topology lock for WebGL2 export
 };
 

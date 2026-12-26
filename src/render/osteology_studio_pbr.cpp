@@ -125,6 +125,7 @@ uniform vec3 uHeadCenter2;
 uniform vec4 uSkinPigment;  // (eumelanin_01, pheomelanin_01, hemoglobin_01, bilirubin_jaundice_01)
 uniform vec4 uSkinSurface;  // (freckle_density_01, sebum_oil_01, cyanosis_01, age_elastosis_01)
 uniform vec4 uSkinFlags;    // (sex_01 [0=F,1=M], sweat_wetness_01, erythema_flush_01, override_active)
+uniform vec4 uDiseaseSkin;  // Stage 4.31 (psoriasis_plaque_01, cushing_striae_01, addison_bronze_01, lower_limb_edema_stasis_01)
 uniform vec4 uIrisColor;    // (stroma_r, stroma_g, stroma_b, iris_melanin_01)
 uniform vec4 uIrisParams;   // (pupil_radius_01, limbus_darkness, collarette_amber, tear_wetness_01)
 uniform vec4 uPupilState;   // Stage 4.11: (pupil_r_left, pupil_r_right, furrow_relief_01, fundus_reflex_01)
@@ -701,6 +702,12 @@ void main() {
       vec3 nailBedOldF  = mix(vec3(0.64, 0.53, 0.37), vec3(0.76, 0.65, 0.46), ridge * 0.52 + nCnsMid * 0.30);
       vec3 nailBedOldT  = mix(vec3(0.56, 0.43, 0.20), vec3(0.74, 0.59, 0.31), ridge * 0.40 + transRidge * 0.35 + nCnsMid * 0.25);
       vec3 nailCol = mix(nailBedYoung, mix(nailBedOldF, nailBedOldT, isToe), gerN * (0.72 + 0.22 * isToe));
+      // Stage 4.31 Acral nail-bed clinical perfusion: cyanosis (blue-violet nailbed) & anemia pallor (blanched bed)!
+      float nailAct = step(0.5, uSkinFlags.w);
+      float nailCy  = mix(0.0, clamp(uSkinSurface.z, 0.0, 1.0), nailAct);
+      float nailPal = mix(0.0, clamp((0.36 - uSkinPigment.z) / 0.24, 0.0, 1.0), nailAct);
+      nailCol = mix(nailCol, mix(nailCol * vec3(0.58, 0.62, 1.08), vec3(0.24, 0.25, 0.44), 0.45), nailCy * 0.78);
+      nailCol = mix(nailCol, vec3(0.76, 0.68, 0.64), nailPal * 0.52);
       nailCol = mix(nailCol, vec3(0.88, 0.83, 0.78), clamp(lunulaArc, 0.0, 1.0) * 0.62);
       nailCol = mix(nailCol, mix(vec3(0.90, 0.86, 0.78), mix(vec3(0.82, 0.72, 0.48), vec3(0.68, 0.52, 0.24), isToe), gerN), freeEdge * 0.76);
       nailCol *= (1.0 - cuticleShadow * 0.22);
@@ -1806,6 +1813,49 @@ void main() {
       skinCol = mix(skinCol, skinCol * vec3(1.06, 0.94, 0.44) + vec3(0.03, 0.02, 0.0), jaund * 0.78);
       skinCol = mix(skinCol, skinCol * vec3(0.72, 0.78, 1.04) + vec3(0.0, 0.008, 0.032), cyano * 0.65);
 
+      // Stage 4.31 Living-Body 55-Disease Cutaneous Phenotypes (Psoriasis plaques, Cushing striae, Addison bronze, Stasis/Edema!)
+      float disPso  = clamp(uDiseaseSkin.x, 0.0, 1.0);
+      float disStr  = clamp(uDiseaseSkin.y, 0.0, 1.0);
+      float disAdd  = clamp(uDiseaseSkin.z, 0.0, 1.0);
+      float disEdm  = clamp(uDiseaseSkin.w, 0.0, 1.0);
+      float psoMaskOut = 0.0;
+      float edmShineOut = 0.0;
+      if (disPso > 0.02) {
+        // Well-demarcated raised salmon-red plaques topped with silvery-white micaceous scale on extensor elbows/knees/shins/forearms
+        float extZone = clamp(elbowW * 1.35 + kneeW * 1.35
+                            + smoothstep(0.18, 0.26, axS) * smoothstep(0.82, 1.18, vRestPos.y) * 0.58
+                            + smoothstep(0.12, 0.46, vRestPos.y) * (1.0 - smoothstep(0.46, 0.54, vRestPos.y)) * 0.65, 0.0, 1.0);
+        float pBlob   = smoothstep(0.56 - 0.10 * disPso, 0.64 - 0.08 * disPso, fbm3(vRestPos * 26.0 + vec3(4.1, 7.2, 2.8)));
+        float pScale  = smoothstep(0.42, 0.76, fbm3(vRestPos * 125.0 + vec3(9.3, 1.7, 5.4)));
+        float pM      = pBlob * extZone * disPso;
+        vec3 pBase    = mix(vec3(0.52, 0.14, 0.14), vec3(0.86, 0.85, 0.84), pScale * 0.78);
+        skinCol       = mix(skinCol, pBase, clamp(pM * 0.92, 0.0, 0.92));
+        psoMaskOut    = pM;
+      }
+      if (disStr > 0.02) {
+        // Cushing violaceous vertical/oblique abdominal & flank striae rubrae (`y in [0.84..1.14], z > 0.01, ax < 0.18`)
+        float strZone = smoothstep(0.84, 0.91, vRestPos.y) * (1.0 - smoothstep(1.08, 1.15, vRestPos.y))
+                      * (1.0 - smoothstep(0.11, 0.18, axS)) * smoothstep(0.01, 0.06, vRestPos.z);
+        float strWave = pow(max(0.0, sin(vRestPos.x * 215.0 + macS * 4.5 + vRestPos.y * 18.0)), 6.0);
+        float strEnv  = smoothstep(0.32, 0.72, fbm3(vRestPos * 18.0 + vec3(2.2, 8.8, 1.4)));
+        float strM    = strWave * strEnv * strZone * disStr;
+        skinCol       = mix(skinCol, mix(skinCol * vec3(0.70, 0.34, 0.46), vec3(0.38, 0.11, 0.22), 0.58), clamp(strM * 0.78, 0.0, 0.78));
+      }
+      if (disAdd > 0.02) {
+        // Addison diffuse bronze hyperpigmentation accentuated on joints, knuckles & neck creases
+        float addAcc = 1.0 + 0.55 * clamp(kneeW + elbowW + smoothstep(1.38, 1.50, vRestPos.y) * 0.65, 0.0, 1.0);
+        skinCol *= exp(-vec3(0.45, 0.78, 1.18) * (disAdd * 0.42 * addAcc));
+      }
+      if (disEdm > 0.02) {
+        // Lower-limb venous stasis hemosiderin-ochre discoloration + dilated ankle/shin varicosities + tense shiny edema!
+        float gaiterZ = smoothstep(0.06, 0.12, vRestPos.y) * (1.0 - smoothstep(0.30, 0.42, vRestPos.y));
+        float stasis  = gaiterZ * (0.45 + 0.55 * macS) * disEdm;
+        float varic   = (1.0 - smoothstep(0.008, 0.042, vField1)) * gaiterZ * disEdm;
+        skinCol = mix(skinCol, skinCol * vec3(0.76, 0.56, 0.46), clamp(stasis * 0.65, 0.0, 0.65));
+        skinCol = mix(skinCol, vec3(0.16, 0.14, 0.28), clamp(varic * 0.58, 0.0, 0.58));
+        edmShineOut = gaiterZ * disEdm;
+      }
+
       // Subtle micro-cavity diffuse darkening inside deep pores & sulci (never dirty, physically crisp!)
       baseCol = skinCol * mix(0.88, 1.02, cavOcc);
 
@@ -1930,6 +1980,49 @@ void main() {
       skinCol = mix(skinCol, areolaCol, areolaMask * (0.58 - 0.16 * gerEl));
       skinCol = mix(skinCol, skinCol * vec3(1.06, 0.94, 0.44) + vec3(0.03, 0.02, 0.0), jaund * 0.78);
       skinCol = mix(skinCol, skinCol * vec3(0.72, 0.78, 1.04) + vec3(0.0, 0.008, 0.032), cyano * 0.65);
+
+      // Stage 4.31 Living-Body 55-Disease Cutaneous Phenotypes (Psoriasis plaques, Cushing striae, Addison bronze, Stasis/Edema!)
+      float disPso  = clamp(uDiseaseSkin.x, 0.0, 1.0);
+      float disStr  = clamp(uDiseaseSkin.y, 0.0, 1.0);
+      float disAdd  = clamp(uDiseaseSkin.z, 0.0, 1.0);
+      float disEdm  = clamp(uDiseaseSkin.w, 0.0, 1.0);
+      float psoMaskOut = 0.0;
+      float edmShineOut = 0.0;
+      if (disPso > 0.02) {
+        // Well-demarcated raised salmon-red plaques topped with silvery-white micaceous scale on extensor elbows/knees/shins/forearms
+        float extZone = clamp(elbowW * 1.35 + kneeW * 1.35
+                            + smoothstep(0.18, 0.26, axS) * smoothstep(0.82, 1.18, vRestPos.y) * 0.58
+                            + smoothstep(0.12, 0.46, vRestPos.y) * (1.0 - smoothstep(0.46, 0.54, vRestPos.y)) * 0.65, 0.0, 1.0);
+        float pBlob   = smoothstep(0.56 - 0.10 * disPso, 0.64 - 0.08 * disPso, fbm3(vRestPos * 26.0 + vec3(4.1, 7.2, 2.8)));
+        float pScale  = smoothstep(0.42, 0.76, fbm3(vRestPos * 125.0 + vec3(9.3, 1.7, 5.4)));
+        float pM      = pBlob * extZone * disPso;
+        vec3 pBase    = mix(vec3(0.52, 0.14, 0.14), vec3(0.86, 0.85, 0.84), pScale * 0.78);
+        skinCol       = mix(skinCol, pBase, clamp(pM * 0.92, 0.0, 0.92));
+        psoMaskOut    = pM;
+      }
+      if (disStr > 0.02) {
+        // Cushing violaceous vertical/oblique abdominal & flank striae rubrae (`y in [0.84..1.14], z > 0.01, ax < 0.18`)
+        float strZone = smoothstep(0.84, 0.91, vRestPos.y) * (1.0 - smoothstep(1.08, 1.15, vRestPos.y))
+                      * (1.0 - smoothstep(0.11, 0.18, axS)) * smoothstep(0.01, 0.06, vRestPos.z);
+        float strWave = pow(max(0.0, sin(vRestPos.x * 215.0 + macS * 4.5 + vRestPos.y * 18.0)), 6.0);
+        float strEnv  = smoothstep(0.32, 0.72, fbm3(vRestPos * 18.0 + vec3(2.2, 8.8, 1.4)));
+        float strM    = strWave * strEnv * strZone * disStr;
+        skinCol       = mix(skinCol, mix(skinCol * vec3(0.70, 0.34, 0.46), vec3(0.38, 0.11, 0.22), 0.58), clamp(strM * 0.78, 0.0, 0.78));
+      }
+      if (disAdd > 0.02) {
+        // Addison diffuse bronze hyperpigmentation accentuated on joints, knuckles & neck creases
+        float addAcc = 1.0 + 0.55 * clamp(kneeW + elbowW + smoothstep(1.38, 1.50, vRestPos.y) * 0.65, 0.0, 1.0);
+        skinCol *= exp(-vec3(0.45, 0.78, 1.18) * (disAdd * 0.42 * addAcc));
+      }
+      if (disEdm > 0.02) {
+        // Lower-limb venous stasis hemosiderin-ochre discoloration + dilated ankle/shin varicosities + tense shiny edema!
+        float gaiterZ = smoothstep(0.06, 0.12, vRestPos.y) * (1.0 - smoothstep(0.30, 0.42, vRestPos.y));
+        float stasis  = gaiterZ * (0.45 + 0.55 * macS) * disEdm;
+        float varic   = (1.0 - smoothstep(0.008, 0.042, vField1)) * gaiterZ * disEdm;
+        skinCol = mix(skinCol, skinCol * vec3(0.76, 0.56, 0.46), clamp(stasis * 0.65, 0.0, 0.65));
+        skinCol = mix(skinCol, vec3(0.16, 0.14, 0.28), clamp(varic * 0.58, 0.0, 0.58));
+        edmShineOut = gaiterZ * disEdm;
+      }
       // Stage 4.25 Geriatric Dermatoporosis Dyschromia: solar lentigines + guttate hypomelanosis (IGH) +
       // Kaya-Saurat stellate pseudoscars + Bateman senile purpura (forearms/hands/shins) + ruby cherry angiomas!
       float ageSpot = smoothstep(0.76 - 0.08 * gerEl, 0.90, fNoise1 * 0.65 + macS * 0.35) * ageEl * (0.35 * gerEl + sunZone);
@@ -1974,7 +2067,7 @@ void main() {
       skinDualMix    = 0.62;
       // Calibrated directly to Analyst A + B2 pixel forensics (5.8x sheen split: dry matte 0.68 vs tight bony-tension 0.35!)
       float dryBaseR = mix(mix(0.42, 0.28, sebum), mix(0.68, 0.35, bonyTension), gerEl);
-      rough          = clamp(dryBaseR - 0.12 * sweatS, 0.16, 0.78);
+      rough          = clamp(dryBaseR - 0.12 * sweatS + 0.26 * psoMaskOut - 0.14 * edmShineOut, 0.16, 0.94);
       skinDualRough2 = clamp(mix(0.70, 0.54, mesoS) + 0.07 * ageEl + 0.08 * gerEl - 0.12 * sweatS, 0.42, 0.86);
       sss            = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl - 0.28 * gerEl), 0.22, 0.94);
       coat           = clamp(0.025 + 0.055 * sebum * (1.0 - 0.68 * gerEl) + 0.14 * bonyTension * gerEl + 0.36 * sweatS, 0.015, 0.58) * cavOcc;

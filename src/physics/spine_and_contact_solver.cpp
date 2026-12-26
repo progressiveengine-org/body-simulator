@@ -903,7 +903,7 @@ bool fill_named_body_pose(
     out_euler_deg[1]  = { 5.5f, 0.0f,  0.0f};
     out_euler_deg[2]  = {26.0f, 0.0f,  0.0f};
     out_euler_deg[3]  = {10.5f, 0.0f,  0.0f};
-    out_euler_deg[4]  = {-18.0f, 0.0f, 0.0f};
+    out_euler_deg[4]  = {-34.0f, 0.0f, 0.0f};
     out_euler_deg[8]  = {-10.0f, -5.0f,  6.0f};
     out_euler_deg[9]  = {-10.0f,  5.0f, -6.0f};
     out_euler_deg[10] = {-18.0f,  0.0f,  0.0f};
@@ -914,6 +914,25 @@ bool fill_named_body_pose(
     out_euler_deg[17] = { 8.5f,   0.0f,  0.0f};
     out_euler_deg[18] = {-4.5f,   0.0f,  0.0f};
     out_euler_deg[19] = {-4.5f,   0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "parkinson_stooped" || preset_name == "parkinson") {
+    // Stage 4.31 Hoehn-Yahr Stage 3-4 Parkinson's stooped posture (camptocormia + flexed elbows/knees + adducted arms)
+    out_root_rot_deg  = {-4.0f, 0.0f,  0.0f};
+    out_euler_deg[1]  = { 8.5f, 0.0f,  0.0f};
+    out_euler_deg[2]  = {22.0f, 0.0f,  0.0f};
+    out_euler_deg[3]  = { 9.5f, 0.0f,  0.0f};
+    out_euler_deg[4]  = {-26.0f, 0.0f, 0.0f};
+    out_euler_deg[8]  = {-14.0f, -8.0f,  4.0f};
+    out_euler_deg[9]  = {-14.0f,  8.0f, -4.0f};
+    out_euler_deg[10] = {-34.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-32.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = {-7.5f,   2.0f,  1.5f};
+    out_euler_deg[15] = {-7.5f,  -2.0f, -1.5f};
+    out_euler_deg[16] = {12.5f,   0.0f,  0.0f};
+    out_euler_deg[17] = {12.5f,   0.0f,  0.0f};
+    out_euler_deg[18] = {-5.0f,   0.0f,  0.0f};
+    out_euler_deg[19] = {-5.0f,   0.0f,  0.0f};
     return true;
   }
   return false;

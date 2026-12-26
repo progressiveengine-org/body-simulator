@@ -3048,6 +3048,35 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
               cand.y += ger_dy * st_scale;
               cand.z += ger_dz * st_scale;
             }
+            // Stage 4.31 Clinical Disease 3D Soft-Tissue Remodeling (Cushing buffalo hump/central trunk & pitting edema!)
+            const float cush_s = clamp01(opt.cushing_habitus_01);
+            if (cush_s > 0.02f) {
+              const float yn = cand.y / std::max(0.5f, st_scale);
+              const float axn = std::fabs(cand.x) / std::max(0.5f, st_scale);
+              // Dorsocervical fat pad ("buffalo hump") centered over C7-T2 (`yn ~ 1.40, posterior`)
+              if (pr == 0u && yn > 1.32f && yn < 1.49f && n_anthro[i].z < -0.25f) {
+                const float hump = std::exp(-std::pow((yn - 1.405f) / 0.042f, 2.0f)) *
+                                   std::exp(-std::pow(axn / 0.068f, 2.0f)) *
+                                   smoothstep01(0.25f, 0.80f, -n_anthro[i].z);
+                cand = cand + n_anthro[i] * (0.0185f * hump * cush_s * st_scale);
+              }
+              // Central truncal/abdominal adiposity with thin-limb contrast
+              if (pr == 0u && yn > 0.86f && yn < 1.18f) {
+                const float trunc_w = std::exp(-std::pow((yn - 1.01f) / 0.095f, 2.0f)) *
+                                      (1.0f - smoothstep01(0.12f, 0.19f, axn)) *
+                                      smoothstep01(-0.15f, 0.65f, n_anthro[i].z);
+                cand = cand + n_anthro[i] * (0.0155f * trunc_w * cush_s * st_scale);
+              }
+            }
+            const float edem_s = clamp01(opt.lower_limb_edema_01);
+            if (edem_s > 0.02f && (pr == 3u || pr == 4u)) {
+              const float yn = cand.y / std::max(0.5f, st_scale);
+              if (yn > 0.06f && yn < 0.42f) {
+                // Symmetrical bilateral ankle & pretibial pitting edema smoothing away malleolar contours
+                const float ed_w = smoothstep01(0.06f, 0.11f, yn) * (1.0f - smoothstep01(0.26f, 0.42f, yn));
+                cand = cand + n_anthro[i] * (0.0095f * ed_w * edem_s * st_scale);
+              }
+            }
             if (cuff_f < 0.999f) {
               const V3 cuff_tgt = pts_fas[i] + n_anthro[i] * floor_m;
               cand = lerp3(cuff_tgt, cand, cuff_f);

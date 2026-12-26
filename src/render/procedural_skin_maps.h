@@ -35,6 +35,12 @@ struct ProceduralSkinMapParams {
   float cerumen_wet_01 = 0.88f; // Stage 4.13 ABCC11 rs17822931 wet amber vs dry flaky cerumen
   float nasal_bifid_01 = 0.0f;  // Stage 4.14 subtle vertical interdomal nasal-tip cleft shadow
   float nasal_erythema_01 = 0.0f; // Stage 4.14 rhinitis / crying alar rim hyperemia & nostril sheen
+  // Stage 4.31 Living-body 55-disease facial cutaneous phenotypes (all 0 = healthy baseline!)
+  float sle_malar_rash_01 = 0.0f;  // Butterfly malar erythema across cheeks + nasal bridge (sparing nasolabial folds!)
+  float cushing_plethora_01 = 0.0f;// Diffuse rosy-crimson facial hypercortisolic plethora
+  float addison_bronze_01 = 0.0f;  // ACTH/MSH diffuse bronze melanin + lip mucosal melanosis
+  float pallor_anemia_01 = 0.0f;   // Reduced dermal hemoglobin & pale lips
+  float psoriasis_01 = 0.0f;       // Frontal/temporal hairline erythematous scaly plaques
   float iris_melanin_01 = 0.12f;
   float iris_rgb[3] = {0.14f, 0.42f, 0.72f};
   float pupil_radius_01 = 0.28f;

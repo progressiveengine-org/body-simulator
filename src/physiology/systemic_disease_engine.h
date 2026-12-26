@@ -31,6 +31,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "core/body_params.h"
 
@@ -117,6 +118,26 @@ struct SystemicDiseaseStack {
 
 [[nodiscard]] const char* systemic_disease_name(SystemicDiseaseKind kind) noexcept;
 [[nodiscard]] const char* systemic_disease_icd11(SystemicDiseaseKind kind) noexcept;
+
+/// Parses a CLI/UI disease token (e.g. "sle", "psoriasis", "graves", "cushing", "addison", "cirrhosis",
+/// "copd", "ipf", "parkinson", "anemia", "hf", "ckd") into `SystemicDiseaseKind`.
+[[nodiscard]] bool parse_systemic_disease_kind(std::string_view token, SystemicDiseaseKind& out) noexcept;
+
+/// Stage 4.31 Mechanistically Derived External Clinical Visual Phenotypes (all [0..1], 0 = healthy baseline).
+/// Directly couples the 55-disease systemic engine to living skin, face, eyes, nails, fat pads & posture!
+struct ClinicalVisualPhenotype {
+  float sle_malar_rash_01 = 0.0f;       // Butterfly malar erythema spanning cheeks + nasal bridge (sparing nasolabial folds)
+  float psoriasis_plaque_01 = 0.0f;     // Well-demarcated erythematous silvery-scale plaques on elbows/knees/shins/hairline
+  float jaundice_icterus_01 = 0.0f;     // Hyperbilirubinemia (>2.0 mg/dL) scleral + cutaneous yellow icterus
+  float cyanosis_01 = 0.0f;             // Central & acral bluish-violet lips/nailbeds/tips from hypoxemia (PaO2/SpO2)
+  float pallor_anemia_01 = 0.0f;        // Cutaneous/mucosal pallor from reduced hemoglobin (<11.5 g/dL)
+  float graves_exophthalmos_01 = 0.0f;  // Bilateral 3D ocular proptosis + Dalrymple upper-eyelid retraction
+  float cushing_habitus_01 = 0.0f;      // Moon facies, facial plethora, C7-T2 dorsocervical buffalo hump & violaceous striae
+  float addison_hyperpigment_01 = 0.0f; // Diffuse bronze hyperpigmentation accentuated on creases, knuckles & lips
+  float parkinson_facies_01 = 0.0f;     // Hypomimia (masked expressionless facies) + stooped camptocormia driver
+  float digital_clubbing_01 = 0.0f;     // Hippocratic drumstick distal fingertips + convex watch-glass nails (Lovibond >180)
+  float lower_limb_edema_01 = 0.0f;     // Bilateral ankle/pretibial pitting edema + venous stasis hyperpigmentation
+};
 
 /// Approximate adult prevalence in [0, 1] (smooth age/sex curve; order-of-magnitude epidemiology).
 [[nodiscard]] float systemic_disease_adult_prevalence(SystemicDiseaseKind kind, float age_years,
@@ -263,6 +284,9 @@ struct ClinicalPanel {
   float hippocampal_volume_scale = 1.0f;
   float aortic_root_scale = 1.0f;
   float bph_prostate_scale = 1.0f;
+
+  // Stage 4.31 Living-body external clinical visual phenotype drivers
+  ClinicalVisualPhenotype visual{};
 };
 
 /// Evaluates the healthy baseline for `genome` and applies the whole condition stack with

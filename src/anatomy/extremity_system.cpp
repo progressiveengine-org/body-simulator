@@ -218,6 +218,58 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     }
   }
 
+  // Stage 4.31 Hippocratic Digital Clubbing (Schamroth window loss + Lovibond > 180 deg watch-glass nails!):
+  // Strictly topology-invariant (`morph=1`), driven by chronic hypoxia (IPF/COPD/Bronchiectasis/PAH/IBD/Cirrhosis).
+  const float club_s = opt.preserve_morph_topology ? 0.0f : clamp01(opt.digital_clubbing_01);
+  if (club_s > 0.02f) {
+    std::vector<V3> n_club(nv, {0.0f, 0.0f, 0.0f});
+    for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
+      const uint32_t i0 = atlas->indices[t], i1 = atlas->indices[t + 1u], i2 = atlas->indices[t + 2u];
+      if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+      const V3 fn = cross3(pts[i1] - pts[i0], pts[i2] - pts[i0]);
+      n_club[i0] = n_club[i0] + fn; n_club[i1] = n_club[i1] + fn; n_club[i2] = n_club[i2] + fn;
+    }
+    for (size_t i = 0; i < nv; ++i) n_club[i] = norm3(n_club[i]);
+
+    // Compute per-finger distal phalanx center (`pid in {0,1}`, `digit in 1..5`, `phal == 3`)
+    for (uint8_t pid = 0u; pid <= 1u; ++pid) {
+      for (uint8_t d = 1u; d <= 5u; ++d) {
+        V3 c_tip{}; size_t cnt_t = 0u;
+        float y_min_t = 1e9f, y_max_t = -1e9f;
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] == 3u) {
+            c_tip = c_tip + pts[i];
+            y_min_t = std::min(y_min_t, pts[i].y);
+            y_max_t = std::max(y_max_t, pts[i].y);
+            ++cnt_t;
+          }
+        }
+        if (cnt_t < 6u) continue;
+        c_tip = c_tip * (1.0f / static_cast<float>(cnt_t));
+        const float y_span = std::max(0.008f * h_scale, y_max_t - y_min_t);
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] != pid || atlas->digit_id[i] != d) continue;
+          const uint8_t ph = atlas->phal_id[i];
+          if (ph < 2u) continue;
+          const bool is_nail = (atlas->vertex_mat[i] == static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate));
+          // Distal progress [0=DIP joint -> 1=fingertip]
+          const float dist_t = (ph == 3u) ? clamp01((y_max_t - pts[i].y) / y_span) : 0.0f;
+          const float bulb_w = (ph == 3u) ? (0.35f + 0.65f * std::sin(clamp01(dist_t) * kPi)) : 0.10f;
+          const V3 rad_d = norm3(pts[i] - c_tip);
+          if (is_nail) {
+            // Watch-glass convex nail doming (obliterates Lovibond eponychial angle > 180 deg!)
+            const float dome = 0.60f + 0.40f * std::sin(clamp01(dist_t) * kPi);
+            pts[i] = pts[i] + n_club[i] * (0.00185f * dome * club_s * h_scale)
+                            + rad_d * (0.00125f * bulb_w * club_s * h_scale);
+          } else if (ph == 3u) {
+            // Drumstick bulbous soft-tissue enlargement of distal phalangeal fingertip pad!
+            pts[i] = pts[i] + rad_d * (0.00235f * bulb_w * club_s * h_scale);
+          }
+        }
+      }
+    }
+  }
+
   // Optional gentle anatomical resting finger curl (natural ergonomic standing posture vs rigid board hand!)
   const float curl = opt.preserve_morph_topology ? 0.14f : clamp01(opt.relaxed_finger_curl_01);
   if (curl > 0.01f) {

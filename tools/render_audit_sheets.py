@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v128"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v129"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -255,6 +255,24 @@ def main() -> int:
                      "--character", "hannah_moeller", "--gaze-camera", "--yaw", "14", "--pitch", "4", "--dist", "2.65",
                      "--fov", "38", "--width", "1024", "--height", "1024",
                      "--out", f"{out}/{tag}_k04_hannah_cloth3_boots_daylight.png"],
+
+        # Sheet 14 — Stage 4.31 Living-Body Clinical Disease Visual Phenotypes (SLE, Graves+Jaundice, Cushing+Psoriasis, IPF Clubbing+Cyanosis)
+        full_base + ["--preset", "daylight", "--outfit", "auto", "--character", "hannah_moeller", "--disease", "sle:0.95,anemia:0.70",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.24", "--grain", "0.004", "--yaw", "12", "--pitch", "2",
+                     "--cam-y", "0.68", "--cam-z", "0.05", "--dist", "0.52", "--fov", "20", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_d01_sle_butterfly_rash_anemia.png"],
+        full_base + ["--preset", "daylight", "--outfit", "auto", "--character", "anna_hartmann", "--disease", "graves:0.95,cirrhosis:0.95",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.24", "--grain", "0.004", "--yaw", "-14", "--pitch", "2",
+                     "--cam-y", "0.68", "--cam-z", "0.05", "--dist", "0.50", "--fov", "20", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_d02_graves_exophthalmos_jaundice.png"],
+        full_base + ["--preset", "daylight", "--outfit", "auto", "--character", "lukas_weber", "--disease", "cushing:0.95,psoriasis:0.90",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.24", "--grain", "0.004", "--yaw", "24", "--pitch", "2",
+                     "--cam-y", "0.66", "--cam-z", "0.05", "--dist", "0.66", "--fov", "22", "--width", "1024",
+                     "--height", "1024", "--out", f"{out}/{tag}_d03_cushing_moonface_hump_psoriasis.png"],
+        full_base + ["--preset", "daylight", "--outfit", "none", "--character", "lukas_weber", "--disease", "ipf:0.95,copd:0.85",
+                     "--skin-res", "1024", "--yaw", "32", "--pitch", "10", "--cam-x", "0.25", "--cam-y", "-0.14",
+                     "--dist", "0.56", "--fov", "28", "--width", "1024", "--height", "1024",
+                     "--out", f"{out}/{tag}_d04_ipf_digital_clubbing_cyanosis.png"],
     ]
 
     # Sheet 0 — Full 12-Character Baunatal Union Cast Grid (Stage 4.28 Natural North-Window Daylight IBL!)
@@ -392,6 +410,13 @@ def main() -> int:
            ("C. #08 Doc in Baunatal Industrial Loft: Clerestory Skylight + Tungsten Practical Fill & Clear AR Lenses", f"{out}/{tag}_k03_doc_industrial_loft_ar_eyes.png"),
            ("D. #07 Hannah Contrapposto Clothing 3.0: Zero Moire Twill, Zero Leg Curtain, Parallel Steth & Lace-Up Boots", f"{out}/{tag}_k04_hannah_cloth3_boots_daylight.png")])
 
+    sheet(f"{tag}_sheet14_clinical_disease_phenotypes.png",
+          f"Body Simulator {tag} — Stage 4.31 Living-Body Clinical Disease Visual Phenotypes (55 ICD-11 -> Skin, Face, Eyes & Nails, 2K)",
+          [("A. SLE Butterfly Malar Rash + Anemia Pallor: Nasolabial-Sparing Malar Erythema & Blanched Lips", f"{out}/{tag}_d01_sle_butterfly_rash_anemia.png"),
+           ("B. Graves' Ophthalmopathy + Cirrhosis Jaundice: +3.8 mm 3D Proptosis, Dalrymple Lid Retraction & Icterus", f"{out}/{tag}_d02_graves_exophthalmos_jaundice.png"),
+           ("C. Cushing's Syndrome + Psoriasis Vulgaris: 3D Moon Facies, Facial Plethora, Buffalo Hump & Hairline Plaques", f"{out}/{tag}_d03_cushing_moonface_hump_psoriasis.png"),
+           ("D. Chronic Hypoxia (IPF/COPD): 3D Hippocratic Digital Clubbing, Watch-Glass Nails & Cyanotic Nailbeds", f"{out}/{tag}_d04_ipf_digital_clubbing_cyanosis.png")])
+
     cast_labels = [
         ("#01 Lukas Weber (22) - Speaker", f"{out}/{tag}_c01_lukas.png"),
         ("#02 Artjom Reichert (22) - Spindle", f"{out}/{tag}_c02_artjom.png"),
@@ -417,7 +442,7 @@ def main() -> int:
         gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
         grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
     grid.save(os.path.join(out, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 14 audit sheets (sheet0..sheet13) in {out}", flush=True)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 15 audit sheets (sheet0..sheet14) in {out}", flush=True)
     return 0
 
 

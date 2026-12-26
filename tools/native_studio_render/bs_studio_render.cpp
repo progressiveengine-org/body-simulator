@@ -53,6 +53,7 @@
 #include "physiology/neuro_sensory_engine.h"
 #include "physiology/pupil_iris_dynamics.h"
 #include "physiology/skin_physiology.h"
+#include "physiology/systemic_disease_engine.h"
 #include "platform/pngwrite.h"
 #include "render/osteology_studio_pbr.h"
 #include "render/procedural_skin_maps.h"
@@ -378,6 +379,8 @@ int main(int argc, char** argv) {
   bool age_explicit = false;
   bs::physiology::SkinPhysiologyInput skin_phys_in{};
   bs::physiology::SkinShaderUniforms active_skin_uniforms{};
+  std::array<float, 4> active_disease_skin_uniforms{0.0f, 0.0f, 0.0f, 0.0f};
+  bs::physiology::SystemicDiseaseStack active_disease_stack{};
   bs::anatomy::FaceEyeShaderUniforms active_face_uniforms{};
   bs::anatomy::HairShaderUniforms active_hair_uniforms{};
   bs::anatomy::ClothShaderUniforms active_cloth_uniforms{};
@@ -711,6 +714,27 @@ int main(int argc, char** argv) {
     } else if (k == "--scrotal-scale") {
       pheno.scrotal_fullness_scale = std::clamp(std::atof(v.c_str()), 0.65, 1.45);
     } else if (k == "--pose") pose_name = v;
+    else if (k == "--disease") {
+      // Stage 4.31 Comma-separated systemic disease specs: e.g. "sle:0.9,anemia:0.8" or "graves:0.95,cirrhosis:0.9"
+      size_t pos = 0u;
+      while (pos <= v.size()) {
+        size_t comma = v.find(',', pos);
+        const std::string tok = (comma == std::string::npos) ? v.substr(pos) : v.substr(pos, comma - pos);
+        if (!tok.empty()) {
+          const size_t colon = tok.find(':');
+          const std::string dname = (colon == std::string::npos) ? tok : tok.substr(0u, colon);
+          const float dsev = (colon == std::string::npos)
+                                 ? 0.85f
+                                 : std::clamp(std::strtof(tok.substr(colon + 1u).c_str(), nullptr), 0.0f, 1.0f);
+          bs::physiology::SystemicDiseaseKind dk{};
+          if (bs::physiology::parse_systemic_disease_kind(dname, dk)) {
+            (void)bs::physiology::add_systemic_disease(active_disease_stack, dk, dsev, 6.0f);
+          }
+        }
+        if (comma == std::string::npos) break;
+        pos = comma + 1u;
+      }
+    }
     else if (k == "--vehicle") vehicle_name = v;
     else if (k == "--steer") drivesim_steer_deg = std::clamp(std::strtof(v.c_str(), nullptr), -540.0f, 540.0f);
     else if (k == "--shift") drivesim_shift_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
@@ -1323,10 +1347,30 @@ int main(int argc, char** argv) {
         }
       }
     }
+    // Stage 4.31 Evaluate live 55-disease systemic clinical panel & living-body visual phenotypes (if any diseases set)!
+    bs::physiology::ClinicalPanel active_clin_panel{};
+    const bool has_clinical_disease = (active_disease_stack.count > 0u);
+    if (has_clinical_disease) {
+      active_clin_panel = bs::physiology::evaluate_disease_panel(g, active_disease_stack);
+      const auto& vis = active_clin_panel.visual;
+      active_disease_skin_uniforms = {
+          vis.psoriasis_plaque_01, vis.cushing_habitus_01,
+          vis.addison_hyperpigment_01, vis.lower_limb_edema_01};
+      if (pose_name.empty() && vis.parkinson_facies_01 > 0.35f) pose_name = "parkinson_stooped";
+      std::printf("[bs_studio_render] Stage 4.31 Clinical Disease Visuals (%s): SLE=%.2f Pso=%.2f Jaund=%.2f Cyano=%.2f Pallor=%.2f Graves=%.2f Cush=%.2f Add=%.2f Park=%.2f Club=%.2f Edema=%.2f\n",
+                  active_clin_panel.summary.c_str(), vis.sle_malar_rash_01, vis.psoriasis_plaque_01,
+                  vis.jaundice_icterus_01, vis.cyanosis_01, vis.pallor_anemia_01,
+                  vis.graves_exophthalmos_01, vis.cushing_habitus_01, vis.addison_hyperpigment_01,
+                  vis.parkinson_facies_01, vis.digital_clubbing_01, vis.lower_limb_edema_01);
+    }
     if (adipose_mode != "none") {
       const auto pre_rig = bs::anatomy::extract_ct_skeleton_rig(sk);
       bs::anatomy::assign_skeleton_joint_ids(sk, pre_rig);
       bs::anatomy::AdiposeFasciaOptions afopt{};
+      if (has_clinical_disease) {
+        afopt.cushing_habitus_01 = active_clin_panel.visual.cushing_habitus_01;
+        afopt.lower_limb_edema_01 = active_clin_panel.visual.lower_limb_edema_01;
+      }
       if (adipose_mode == "fascia" || adipose_mode == "deep_fascia") {
         afopt.view_mode = bs::anatomy::AdiposeFasciaViewMode::DeepFasciaOnly;
       } else if (adipose_mode == "hemisect" || adipose_mode == "dissection") {
@@ -1363,9 +1407,28 @@ int main(int argc, char** argv) {
         skopt.view_mode = bs::anatomy::SkinViewMode::FullBody;
       }
       skopt.physio_in = skin_phys_in;
+      if (has_clinical_disease) {
+        if (skopt.physio_in.bilirubin_override_mg_dl < 0.0f && active_clin_panel.bilirubin_mg_dl > 1.5f) {
+          skopt.physio_in.bilirubin_override_mg_dl = active_clin_panel.bilirubin_mg_dl;
+        }
+        if (skopt.physio_in.hemoglobin_override_g_dl < 0.0f && active_clin_panel.visual.pallor_anemia_01 > 0.05f) {
+          skopt.physio_in.hemoglobin_override_g_dl = active_clin_panel.hemoglobin_g_dl;
+        }
+        if (skopt.physio_in.spo2_override_pct < 0.0f && active_clin_panel.visual.cyanosis_01 > 0.05f) {
+          skopt.physio_in.spo2_override_pct = std::clamp(96.0f - active_clin_panel.visual.cyanosis_01 * 24.0f, 68.0f, 96.0f);
+        }
+      }
       const auto skrep = bs::anatomy::attach_skin_to_skeleton(sk, g, gt_inst, skopt);
       active_skp = skrep.physio;
       active_skin_uniforms = skrep.physio.shader;
+      if (has_clinical_disease) {
+        const auto& vis = active_clin_panel.visual;
+        active_skin_uniforms.pigment[3] = std::max(active_skin_uniforms.pigment[3], vis.jaundice_icterus_01);
+        active_skin_uniforms.surface[2] = std::max(active_skin_uniforms.surface[2], vis.cyanosis_01);
+        if (vis.pallor_anemia_01 > 0.05f) {
+          active_skin_uniforms.pigment[2] = std::max(0.10f, active_skin_uniforms.pigment[2] * (1.0f - 0.62f * vis.pallor_anemia_01));
+        }
+      }
       std::printf("[bs_studio_render] Attached Phase 6B biological skin (%s, preset='%.*s', Fitz=%u, ITA=%.1f deg, mel=%.3f, freck=%.2f, jaund=%.2f, cyano=%.2f, BSA=%.2fm2): %zu tris\n",
                   skin_mode.c_str(), static_cast<int>(gt_inst.preset_id.size()), gt_inst.preset_id.data(),
                   static_cast<unsigned>(skrep.physio.genotype_pheno.fitzpatrick_type),
@@ -1386,6 +1449,11 @@ int main(int argc, char** argv) {
       fopt.include_head_skin = (face_mode != "eyes");
       fopt.include_gullstrand_eyes = (face_mode != "head");
       fopt.include_oral_cavity = (include_oral && fopt.include_head_skin);
+      if (has_clinical_disease) {
+        fopt.graves_exophthalmos_01 = active_clin_panel.visual.graves_exophthalmos_01;
+        fopt.cushing_moon_face_01 = active_clin_panel.visual.cushing_habitus_01;
+        fopt.parkinson_hypomimia_01 = active_clin_panel.visual.parkinson_facies_01;
+      }
       // On opaque living full-skin portraits (Head & Jaw stripped), disable raw CT bone inflation so delicate
       // BFAC0001 cheekbones, chins, temples & sealed lips stay 100% distortion-free!
       fopt.enforce_bone_clearance = !(skin_mode == "full" && fopt.include_head_skin && !lacrimal_anatomy && !nasal_anatomy && !ear_anatomy);
@@ -1583,6 +1651,15 @@ int main(int argc, char** argv) {
         active_skin_map_params = bs::render::build_procedural_skin_map_params(
             g, gt_inst, active_skp, frep, skin_map_res, 512);
         if (beard_override_01 >= 0.0f) active_skin_map_params.beard_shadow_01 = beard_override_01;
+        if (has_clinical_disease) {
+          const auto& vis = active_clin_panel.visual;
+          active_skin_map_params.jaundice_01 = std::max(active_skin_map_params.jaundice_01, vis.jaundice_icterus_01);
+          active_skin_map_params.sle_malar_rash_01 = vis.sle_malar_rash_01;
+          active_skin_map_params.cushing_plethora_01 = vis.cushing_habitus_01;
+          active_skin_map_params.addison_bronze_01 = vis.addison_hyperpigment_01;
+          active_skin_map_params.pallor_anemia_01 = vis.pallor_anemia_01;
+          active_skin_map_params.psoriasis_01 = vis.psoriasis_plaque_01;
+        }
         has_skin_map_params = true;
       }
       std::printf("[bs_studio_render] Attached Stage 2 Head/Face & Gullstrand Eyes (%s, expr='%s', iris=[%.2f,%.2f,%.2f], pupil=%.2f): %zu layers, %zu tris\n",
@@ -1684,6 +1761,7 @@ int main(int argc, char** argv) {
         bs::anatomy::ExtremityBuildOptions eopt{};
         eopt.include_hands = (extremities_mode != "feet");
         eopt.include_feet = (extremities_mode != "hands");
+        if (has_clinical_disease) eopt.digital_clubbing_01 = active_clin_panel.visual.digital_clubbing_01;
         const auto erep = bs::anatomy::attach_extremities_to_skeleton(sk, g, eopt);
         std::printf("[bs_studio_render] Attached Stage 4A Fleshy Extremities (%s, nails=%zu): %zu layers, %zu tris\n",
                     extremities_mode.c_str(), erep.nail_vertices, erep.layers_built, erep.total_triangles_added);
@@ -2456,6 +2534,7 @@ int main(int argc, char** argv) {
   glUniform4fv(glGetUniformLocation(p_bone, "uSkinPigment"), 1, active_skin_uniforms.pigment.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uSkinSurface"), 1, active_skin_uniforms.surface.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uSkinFlags"), 1, active_skin_uniforms.flags.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uDiseaseSkin"), 1, active_disease_skin_uniforms.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uIrisColor"), 1, active_face_uniforms.iris_color.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uIrisParams"), 1, active_face_uniforms.iris_params.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uPupilState"), 1, active_face_uniforms.pupil_state.data());
