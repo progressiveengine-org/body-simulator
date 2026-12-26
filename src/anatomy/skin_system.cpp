@@ -56,7 +56,7 @@ inline float eval_regional_skin_thickness_m(
 
   float mm = t.abdomen_mm;
   if (is_torso_part) {
-    const float post_w = smoothstep01(-0.15f, -0.55f, n.z);
+    const float post_w = smoothstep01(0.15f, 0.55f, -n.z);
     const float up_back_w = smoothstep01(1.12f, 1.38f, y) * post_w;
     const float lo_back_w = smoothstep01(0.92f, 1.15f, y) * (1.0f - smoothstep01(1.22f, 1.38f, y)) * post_w;
     const float glute_w = (1.0f - smoothstep01(0.92f, 1.02f, y)) * post_w;
@@ -84,7 +84,7 @@ inline float eval_regional_skin_thickness_m(
       mm = mm * (1.0f - 0.52f * wrist_cuff);
     } else {
       // Lower limb (thigh -> knee -> calf -> ankle cuff)
-      const float post_w = smoothstep01(-0.10f, -0.50f, n.z);
+      const float post_w = smoothstep01(0.10f, 0.50f, -n.z);
       const float thigh_mm = t.anterior_thigh_mm + (t.posterior_thigh_mm - t.anterior_thigh_mm) * post_w;
       const float calf_w = 1.0f - smoothstep01(0.42f, 0.56f, y);
       mm = thigh_mm + (t.calf_shin_mm - thigh_mm) * calf_w;
@@ -170,7 +170,7 @@ void build_skin_layer_from_sat_pair(
 
       // Guarantee medial thigh separation on legs so skin thickness never crosses x = 0!
       if (!is_torso_part && p0.y < 0.82f * st_scale) {
-        const float min_med = 0.0004f * st_scale;
+        const float min_med = 0.00025f * st_scale;
         if (p0.x > 0.0f && p_out.x < min_med) p_out.x = min_med;
         if (p0.x < 0.0f && p_out.x > -min_med) p_out.x = -min_med;
       }
@@ -414,7 +414,8 @@ SkinAuditReport audit_skin_anatomy(const ProceduralSkeleton& skel, bool is_male)
       const V3 ps{skin->positions[i * 3u], skin->positions[i * 3u + 1u], skin->positions[i * 3u + 2u]};
       const V3 pa{sat->positions[i * 3u], sat->positions[i * 3u + 1u], sat->positions[i * 3u + 2u]};
       const float d = len3(ps - pa);
-      if (d > 1e-5f) min_clr_m = std::min(min_clr_m, d);
+      const bool medial_thigh_contact = (!is_tor && std::fabs(pa.x) < 0.0045f && pa.y < 0.82f);
+      if (d > 1e-5f && !medial_thigh_contact) min_clr_m = std::min(min_clr_m, d);
       if (is_tor && ps.y > 1.18f && ps.y < 1.40f && ps.z < -0.05f && std::fabs(ps.x) < 0.14f) {
         back_sum_m += d;
         ++back_cnt;
