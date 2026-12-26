@@ -1383,6 +1383,9 @@ int main(int argc, char** argv) {
       fopt.include_head_skin = (face_mode != "eyes");
       fopt.include_gullstrand_eyes = (face_mode != "head");
       fopt.include_oral_cavity = (include_oral && fopt.include_head_skin);
+      // On opaque living full-skin portraits (Head & Jaw stripped), disable raw CT bone inflation so delicate
+      // BFAC0001 cheekbones, chins, temples & sealed lips stay 100% distortion-free!
+      fopt.enforce_bone_clearance = !(skin_mode == "full" && fopt.include_head_skin && !lacrimal_anatomy && !nasal_anatomy && !ear_anatomy);
       // Stage 4.11 SOTA Physiological Pupillometry & Wyatt (2000) Elastic Iris Biomechanics!
       bs::physiology::PupilDynamicsInput p_in = pupil_in;
       if (!pupil_explicit && !tear_preset.empty()) {
@@ -1507,6 +1510,15 @@ int main(int argc, char** argv) {
         oopt.mouth_ctr_ref = frep.live_landmarks.mouth_ctr;
         const float au26 = fopt.override_facs ? fopt.facs.au26_jaw_drop : 0.0f;
         oopt.jaw_rot_rad_ref = std::clamp(au26, 0.0f, 1.0f) * (15.5f * kDeg2Rad);
+        if (frep.used_face_atlas && has_tongue_preset) {
+          const float h_sc_tmj = std::clamp(static_cast<float>(g.height_m) / 1.74f, 0.78f, 1.30f);
+          // Anchor TMJ pivot strictly relative to live BFAC0001 mouth_ctr (NOT shifted raw CT Jaw!)
+          oopt.tmj_pivot_ref = {
+              frep.live_landmarks.mouth_ctr[0],
+              frep.live_landmarks.mouth_ctr[1] + 0.044f * h_sc_tmj,
+              frep.live_landmarks.mouth_ctr[2] - 0.088f * h_sc_tmj,
+          };
+        }
         // Align CT dentition arches cleanly behind live BFAC0001 lips BEFORE jaw opening so living open-mouth views
         // (e.g. Hannah tongue protrusion) show perfectly seated pearly teeth with zero CT mandible projection!
         if (frep.used_face_atlas && has_tongue_preset) {

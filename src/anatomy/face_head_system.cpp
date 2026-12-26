@@ -1036,26 +1036,15 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       p.z -= (0.0042f * sm_s + 0.0024f * clamp01(facs.au14_dimpler)) * w_pull * h_scale;
     }
 
-    // AU25 (Lips part) & AU26 (Mandibular rotational jaw drop!)
+    // AU25 (Lips part) & AU26 (Mandibular rotational jaw drop!) — clean smooth anatomical oval opening,
+    // while preserving BFAC0001's natural sealed closed-lip geometry (ZERO inverted-triangle lip crack!)
     if ((facs.au25_lips_part > 0.01f || facs.au26_jaw_drop > 0.05f) && w_lips > 0.01f) {
       const float is_up = smoothstep01(mouth_ctr.y - 0.002f * h_scale, mouth_ctr.y + 0.003f * h_scale, p.y);
       const float p25 = clamp01(facs.au25_lips_part);
       const float p26 = clamp01(facs.au26_jaw_drop);
-      p.y += (0.0036f * p25 * is_up - (0.0042f * p25 + 0.0145f * p26 * (1.0f - w_jaw * 0.55f)) * (1.0f - is_up)) * w_lips * h_scale;
-      p.z -= 0.0035f * p26 * (1.0f - is_up) * w_lips * h_scale;
-    } else if (facs.au26_jaw_drop < 0.05f && w_lips > 0.08f && std::fabs(p.y - mouth_ctr.y) < 0.0095f * h_scale &&
-               ax < 0.030f * h_scale && p.z > mouth_ctr.z - 0.018f * h_scale) {
-      // Gently seal upper & lower inner lip margins WITHOUT crossing `mouth_ctr.y` (prevents inverted-triangle lip crack!)
-      const float dy_m = p.y - mouth_ctr.y;
-      const float seal_w = w_lips * (1.0f - smoothstep01(0.0006f * h_scale, 0.0095f * h_scale, std::fabs(dy_m))) *
-                           (1.0f - smoothstep01(0.015f * h_scale, 0.030f * h_scale, ax));
-      const float pull = 0.00085f * seal_w * h_scale;
-      if (dy_m >= 0.0f) {
-        p.y = std::max(mouth_ctr.y + 0.00025f * h_scale, p.y - pull);
-      } else {
-        p.y = std::min(mouth_ctr.y - 0.00025f * h_scale, p.y + pull);
-      }
-      p.z += 0.00085f * seal_w * h_scale;
+      p.y += (0.0062f * p25 * is_up - (0.0058f * p25 + 0.0185f * p26 * (1.0f - w_jaw * 0.45f)) * (1.0f - is_up)) * w_lips * h_scale;
+      p.z -= (0.0042f * p26 * (1.0f - is_up) + 0.0014f * p25 * is_up) * w_lips * h_scale;
+      p.x -= sx * 0.0028f * p26 * smoothstep01(0.010f * h_scale, 0.026f * h_scale, ax) * w_lips * h_scale;
     }
     if (jaw_rot_rad > 1e-4f && w_jaw > 0.01f) {
       p = rotate_around_x(p, tmj_pivot, jaw_rot_rad * w_jaw);
@@ -1096,14 +1085,16 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
         p.z -= 0.0018f * dm_w * h_scale;
       }
       // 3b. Infraorbital tear-trough hollow & upper-eyelid age dermatochalasis hooding (50-95y)
+      // Gentle anatomical amplitude so geriatric lower-lid skin stays smooth without dark under-eye chasms!
       if (age_fold > 0.15f && ax > 0.012f * h_scale && ax < 0.056f * h_scale) {
-        const float tt = std::exp(-std::pow((ax - 0.028f * h_scale) / (0.014f * h_scale), 2.0f)) *
-                         std::exp(-std::pow((p.y - (eye_y - 0.014f * h_scale)) / (0.0055f * h_scale), 2.0f));
-        p.z -= tt * 0.0013f * age_fold * ant_mask * h_scale;
+        const float tt = std::exp(-std::pow((ax - 0.028f * h_scale) / (0.015f * h_scale), 2.0f)) *
+                         std::exp(-std::pow((p.y - (eye_y - 0.0175f * h_scale)) / (0.0065f * h_scale), 2.0f)) *
+                         (1.0f - clamp01(w_lid_lo * 1.4f));
+        p.z -= tt * 0.00075f * age_fold * ant_mask * h_scale;
         const float hood = std::exp(-std::pow((ax - eye_x) / (0.017f * h_scale), 2.0f)) *
-                           std::exp(-std::pow((p.y - (eye_y + 0.0095f * h_scale)) / (0.0045f * h_scale), 2.0f));
-        p.y -= hood * 0.0014f * age_fold * h_scale;
-        p.z += hood * 0.0010f * age_fold * h_scale;
+                           std::exp(-std::pow((p.y - (eye_y + 0.0105f * h_scale)) / (0.0045f * h_scale), 2.0f));
+        p.y -= hood * 0.0012f * age_fold * h_scale;
+        p.z += hood * 0.0008f * age_fold * h_scale;
       }
       // 3c. Mandibular jowl & marionette line laxity (55-95y)
       if (age_fold > 0.30f && w_jaw > 0.15f && p.y < mouth_ctr.y - 0.004f * h_scale && ax > 0.022f * h_scale && ax < 0.068f * h_scale) {
@@ -1242,11 +1233,10 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
   }
 
-  // Guarantee De Greef (2006) soft-tissue clearance over ALL live cranial bones (`Head`, `Zygomatic*`, `Maxilla*`,
-  // `Temporal*`), `Jaw`, and ALL dental parts (`UpperDentition16`, `LowerDentition16`, `PermanentDentition32`,
-  // `*Alveolar*`, `Teeth`, `Tooth*`) using outward radial clearance + smooth delta filtering so ZERO incisors,
-  // mandible borders, or zygomatic arches EVER poke through Anna (58F), Doc (64M), Maxim (21M), or geriatric skin!
-  {
+  // Optional De Greef (2006) soft-tissue clearance over raw CT `Head` & `Jaw` strictly when rendering
+  // skin + skeleton together (`opt.enforce_bone_clearance == true`). Disabled on opaque living portraits
+  // where `Head`/`Jaw` are hidden -> preserves BFAC0001's delicate female chin, smooth temples, and sealed lips!
+  if (opt.enforce_bone_clearance) {
     std::vector<V3> jaw_pts, teeth_pts, skull_pts;
     for (const auto& part : skel.parts) {
       if (part.positions.empty()) continue;
@@ -1319,30 +1309,35 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       if (req_push > 1e-5f) {
         V3 push_dir = out_d;
         if (!allow_down_y && push_dir.y < -0.18f) push_dir = norm3({push_dir.x, -0.18f, std::max(0.25f, push_dir.z)});
-        delta = delta + push_dir * std::clamp(req_push * 1.06f, 0.0f, 0.028f * h_scale);
+        delta = delta + push_dir * std::clamp(req_push * 1.04f, 0.0f, 0.0055f * h_scale);
       }
     };
 
     const V3 jaw_piv{0.0f, mouth_ctr.y + 0.010f * h_scale, head_c.z - 0.005f * h_scale};
     for (size_t i = 0; i < nv; ++i) {
       if (is_collar_v[i]) continue;
+      // Never distort delicate eyelids, orbital rim creases, or vermilion lip seal!
+      const uint16_t sensitive_w = static_cast<uint16_t>(atlas->facs_weights[i * 8u + 1u]) +
+                                   static_cast<uint16_t>(atlas->facs_weights[i * 8u + 2u]) +
+                                   static_cast<uint16_t>(atlas->facs_weights[i * 8u + 6u]);
+      if (sensitive_w > 24u) continue;
       const V3& p = pts[i];
-      // 1) Mandible & lower alveolar clearance across full jawline & submental underside (keeps Anna's chin/neck 100% bone-free!)
+      // 1) Mandible & lower alveolar clearance across full jawline & submental underside
       if (!jaw_pts.empty() && p.y < mouth_ctr.y + 0.025f * h_scale && p.z > head_c.z - 0.055f * h_scale) {
         const bool is_submental = (p.y < chin_pt.y + 0.008f * h_scale && p.z < chin_pt.z - 0.006f * h_scale);
-        enforce_radial_clearance(p, p, jaw_piv, jaw_pts, 0.0056f * h_scale, is_submental, push_delta[i]);
+        enforce_radial_clearance(p, p, jaw_piv, jaw_pts, 0.0032f * h_scale, is_submental, push_delta[i]);
       }
-      // 2) Full upper & lower dentition clearance (`UpperDentition16` + `LowerDentition16` -> 0 tooth poke-through!)
+      // 2) Full upper & lower dentition clearance
       if (!teeth_pts.empty() && std::fabs(p.x) < 0.048f * h_scale && p.z > head_c.z + 0.018f * h_scale &&
           p.y > chin_pt.y - 0.015f * h_scale && p.y < nose_tip.y + 0.008f * h_scale) {
         const bool in_part_gap = mouth_open && std::fabs(p.y - mouth_ctr.y) < 0.010f * h_scale && std::fabs(p.x) < 0.028f * h_scale;
         if (!in_part_gap) {
-          enforce_radial_clearance(p, p, jaw_piv, teeth_pts, 0.0076f * h_scale, false, push_delta[i]);
+          enforce_radial_clearance(p, p, jaw_piv, teeth_pts, 0.0036f * h_scale, false, push_delta[i]);
         }
       }
-      // 3) Full cranial vault, zygomatic arch, orbital rim & nasal bridge clearance (eliminates Doc/Maxim cheek bone chips!)
+      // 3) Cranial vault clearance (exclude sharp lateral orbital rim crease!)
       if (!skull_pts.empty() && p.y > mouth_ctr.y - 0.012f * h_scale) {
-        const float clr_s = (std::fabs(p.x) > 0.042f * h_scale) ? (0.0052f * h_scale) : (0.0038f * h_scale);
+        const float clr_s = 0.0028f * h_scale;
         enforce_radial_clearance(p, p, head_c, skull_pts, clr_s, true, push_delta[i]);
       }
     }
@@ -1387,36 +1382,8 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       head_mesh.positions[i * 3u + 1u] = pts[i].y;
       head_mesh.positions[i * 3u + 2u] = pts[i].z;
     }
-    if (facs.au26_jaw_drop > 0.25f || facs.au25_lips_part > 0.45f) {
-      // Carve open stretched stomion-bridging triangles on genuinely open-mouth expressions (`AU26 > 0.25`)
-      // so the live teeth & protruding tongue emerge cleanly with ZERO stretched pink skin curtain!
-      head_mesh.indices.reserve(atlas->indices.size());
-      for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
-        const uint32_t a = atlas->indices[t];
-        const uint32_t b = atlas->indices[t + 1u];
-        const uint32_t c = atlas->indices[t + 2u];
-        if (a >= nv || b >= nv || c >= nv) continue;
-        const float xc = (pts[a].x + pts[b].x + pts[c].x) / 3.0f;
-        const float zc = (pts[a].z + pts[b].z + pts[c].z) / 3.0f;
-        const float y_min = std::min({pts[a].y, pts[b].y, pts[c].y});
-        const float y_max = std::max({pts[a].y, pts[b].y, pts[c].y});
-        const float wl_avg = (static_cast<float>(atlas->facs_weights[a * 8u + 6u]) +
-                              static_cast<float>(atlas->facs_weights[b * 8u + 6u]) +
-                              static_cast<float>(atlas->facs_weights[c * 8u + 6u])) / (3.0f * 255.0f);
-        const bool stretched_stomion = (std::fabs(xc) < 0.030f * h_scale) &&
-                                       (zc > mouth_ctr.z - 0.026f * h_scale) &&
-                                       (wl_avg > 0.14f) &&
-                                       ((y_max - y_min) > 0.0052f * h_scale) &&
-                                       (y_min < mouth_ctr.y + 0.001f * h_scale) &&
-                                       (y_max > mouth_ctr.y - 0.006f * h_scale);
-        if (stretched_stomion) continue;
-        head_mesh.indices.push_back(a);
-        head_mesh.indices.push_back(b);
-        head_mesh.indices.push_back(c);
-      }
-    } else {
-      head_mesh.indices = atlas->indices;
-    }
+    // Preserve 100% continuous smooth lip topology (ZERO sawtooth triangle deletion & strict morph=1!)
+    head_mesh.indices = atlas->indices;
     // Keep pure continuous `HumanSkin` (41u) across exterior face so vermilion Cupid's bow lips render via
     // smooth 1536px procedural UV chromophore/micro-relief maps (ZERO blocky discrete triangle staircase!)
     head_mesh.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));

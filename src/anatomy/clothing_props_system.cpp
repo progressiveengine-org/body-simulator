@@ -370,8 +370,8 @@ void emit_eyeglasses(
   const uint8_t frame_mat = tortoiseshell_thick
                                 ? static_cast<uint8_t>(BoneMaterialKind::GearLeather)
                                 : static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
-  const float z_plane = 0.5f * (eye_l.z + eye_r.z) + 0.0235f * h_scale;
-  const float ey = 0.5f * (eye_l.y + eye_r.y) - 0.001f * h_scale;
+  const float z_plane = 0.5f * (eye_l.z + eye_r.z) + 0.0294f * h_scale;
+  const float ey = 0.5f * (eye_l.y + eye_r.y) - 0.0008f * h_scale;
   const float ex = 0.5f * (std::fabs(eye_l.x) + std::fabs(eye_r.x));
 
   for (float sx : {1.0f, -1.0f}) {
@@ -1087,13 +1087,17 @@ void append_draped_garment(
 
     float off = gs.offset_m * h_scale;
     if (!gs.is_lower_garment && !is_arm) {
+      // Tailored shoulder slope: trims bulky superior trapezius/shoulder cap inflation by -38% for sleek proportions!
+      const float sh_cap = smoothstep01(1.28f, 1.44f, yh) * smoothstep01(0.18f, 0.82f, n0.y);
+      off *= (1.0f - 0.38f * sh_cap);
       const float waist_w = std::exp(-std::pow((yh - 1.03f) / 0.11f, 2.0f));
       const float hem_w = 1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.18f, yh);
       off += (gs.waist_flare_m * waist_w + gs.hem_flare_m * hem_w) * h_scale;
     } else if (is_arm) {
       // Tailored shoulder cap tapering smoothly into relaxed elbow/forearm sleeve ease & crisp wrist cuff!
       const float cuff_taper = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.10f, yh);
-      const float cap_taper = 1.0f - 0.56f * smoothstep01(1.30f, 1.43f, yh);
+      const float cap_taper = 1.0f - 0.64f * smoothstep01(1.28f, 1.43f, yh);
+      off *= (1.0f - 0.30f * smoothstep01(1.28f, 1.43f, yh));
       off += gs.sleeve_ease_m * (0.45f + 0.55f * cuff_taper) * cap_taper * h_scale;
     } else if (gs.is_lower_garment) {
       const float leg_w = 1.0f - smoothstep01(0.18f, 0.78f, yh);
@@ -2514,8 +2518,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       }
 
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat: {
-        // Tortoiseshell eyeglasses w/ AR lenses & neck cord + 5 waistcoat brass buttons flush on tweed + wristwatch!
-        emit_eyeglasses(props, eye_l, eye_r, h_scale, true, true);
+        // Tortoiseshell eyeglasses w/ AR lenses (clean temples, no hanging cords) + 5 waistcoat brass buttons + wristwatch!
+        emit_eyeglasses(props, eye_l, eye_r, h_scale, true, false);
         for (int bi = 0; bi < 5; ++bi) {
           const float by = (1.24f - static_cast<float>(bi) * 0.048f) * h_scale;
           const float bz = sample_garment_front_z(base_mesh, 0.0f, by, h_scale, 0.138f * h_scale);

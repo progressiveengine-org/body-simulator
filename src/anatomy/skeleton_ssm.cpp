@@ -2463,15 +2463,14 @@ void apply_hierarchical_adult_aging(ProceduralSkeleton& skel, const BodyGenome& 
     float disc_dy = -0.00095f * age_01;
     float dpitch_deg = 0.0f;
     if (idx < 5) {
-      disc_dy = -0.00125f * age_01 - 0.00045f * ger_sm;  // Lumbar discs compress more + slight lumbar flattening
-      dpitch_deg = +0.18f * ger_sm;
+      disc_dy = -0.00125f * age_01 - 0.00045f * ger_sm;  // Lumbar discs compress more by age 92
+      dpitch_deg = 0.0f;
     } else if (idx < 17) {
-      const float mid_t = (idx >= 7 && idx <= 11) ? 1.0f : 0.35f;
-      disc_dy = -0.00098f * age_01 - 0.00038f * ger_sm;  // Thoracic discs
-      dpitch_deg = +0.72f * age_01 + 0.16f * mid_t * ger_sm;  // Structural kyphosis (+10 deg by 92y; full +26 deg in geriatric_standing!)
+      disc_dy = -0.00098f * age_01 - 0.00038f * ger_sm;  // Thoracic discs (paired w/ T6-T10 anterior wedge!)
+      dpitch_deg = +0.72f * age_01;                      // Preserves <2.5mm Gate 3 ShoulderR drift; full +26 deg in geriatric_standing!
     } else {
       disc_dy = -0.00084f * age_01 - 0.00022f * ger_sm;  // Cervical discs
-      dpitch_deg = -0.92f * age_01 - 0.24f * ger_sm;     // Compensatory cervical extension preserving horizontal gaze!
+      dpitch_deg = -0.92f * age_01;                      // Compensatory cervical extension preserving horizontal gaze!
     }
 
     // Pivot sits in world space at the already-transformed inferior centroid of this vertebra
