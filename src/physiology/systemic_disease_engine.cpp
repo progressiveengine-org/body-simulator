@@ -825,7 +825,7 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   }
   if (s_dry > 0.0f) p.tear_osmolarity_mosm_l = clampf(p.tear_osmolarity_mosm_l + 18.0f + 48.0f * s_dry, 285.0f, 380.0f);
   if (s_prs > 0.0f) p.hf_hearing_loss_db = clampf(p.hf_hearing_loss_db + 18.0f + 52.0f * s_prs, 6.0f, 95.0f);
-  if (s_sle > 0.0f) p.sle_malar_erythema_01 = clamp01(0.25f + 0.75f * s_sle);
+  if (s_sle > 0.0f) p.sle_malar_erythema_01 = clamp01f(0.25f + 0.75f * s_sle);
   if (s_pso > 0.0f) p.pasi_score = clampf(4.0f + 46.0f * safe_pow(s_pso, 1.15f), 0.0f, 56.0f);
   if (s_ms > 0.0f) p.edss_score = clampf(1.5f + 7.5f * s_ms, 0.0f, 9.5f);
   if (s_mig > 0.0f) p.cerebral_perfusion_pct = std::min(p.cerebral_perfusion_pct, clampf(100.0f - 14.0f * s_mig, 78.0f, 100.0f));
