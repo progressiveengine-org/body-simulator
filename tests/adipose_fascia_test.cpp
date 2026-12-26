@@ -345,6 +345,8 @@ int main() {
       std::printf("[adipose_test] FULL Perineal Biodiversity Gate: PeriProj flat=%.1fmm -> prom=%.1fmm, Ymin flat=%.3fm -> prom=%.3fm (delta=%.1fmm)\n",
                   a_flat.perineal_anterior_projection_mm, a_prom.perineal_anterior_projection_mm,
                   ymin_flat, ymin_prom, (ymin_flat - ymin_prom) * 1000.0f);
+      BS_CHECK(ymin_flat >= 0.77f && ymin_prom >= 0.75f,
+               "Female external perineal anatomy must anchor strictly at the anatomical pubic arch (never drifting down between thighs)");
       BS_CHECK(ymin_prom < ymin_flat - 0.008f,
                "Increasing labia_majora_fullness and labia_minora_protrusion_mm must measurably extend perineal geometry");
       BS_CHECK(r_flat.total_vertices_added == rf.total_vertices_added &&

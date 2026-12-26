@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v108)"
+        description: "Artifact prefix tag (e.g. v108b)"
         type: string
-        default: "v108"
+        default: "v108b"
   push:
     branches: [main]
     paths:
@@ -75,7 +75,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v108' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v108b' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
@@ -106,7 +106,7 @@ jobs:
           # Sheet 5 — Adult Lean Diagnostics, Somatotype Biodiversity & High-Detail External Perineal Anatomy (FULL edition!)
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --fat 0.15 --mons 1.00 --labia-majora 1.00 --cleft-depth 1.00 --labia-minora 2.5 --yaw 16 --pitch -10 --cam-y -0.05 --dist 0.70 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a17_female_lean_perineal_baseline.png"
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --fat 0.16 --waist-taper 0.55 --glute-scale 1.18 --mons 1.65 --labia-majora 1.70 --cleft-depth 1.65 --labia-minora -2.0 --yaw 16 --pitch -10 --cam-y -0.05 --dist 0.70 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a18_female_prominent_mound_deep_cleft.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --fat 0.18 --mons 0.90 --labia-majora 0.95 --cleft-depth 1.25 --labia-minora 17.0 --labia-asym 0.45 --yaw 12 --pitch -28 --cam-y -0.06 --dist 0.56 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a19_female_protruding_asymmetric_minora.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex female --age 23 --fat 0.18 --mons 0.90 --labia-majora 0.95 --cleft-depth 1.25 --labia-minora 17.0 --labia-asym 0.45 --yaw 10 --pitch -38 --cam-y -0.055 --dist 0.48 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a19_female_protruding_asymmetric_minora.png"
           ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --sex male --age 25 --fat 0.12 --yaw 22 --pitch -8 --cam-y -0.04 --dist 0.76 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_a20_male_lean_external_genital_macro.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
