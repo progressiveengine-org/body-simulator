@@ -148,8 +148,8 @@ inline void emit_tube(
     const uint32_t rb = v0 + static_cast<uint32_t>((i + 1u) * static_cast<size_t>(sides));
     for (int s = 0; s < sides; ++s) {
       const uint32_t sn = static_cast<uint32_t>((s + 1) % sides);
-      push_tri(dst, ra + static_cast<uint32_t>(s), rb + static_cast<uint32_t>(s), rb + sn);
-      push_tri(dst, ra + static_cast<uint32_t>(s), rb + sn, ra + sn);
+      push_tri(dst, ra + static_cast<uint32_t>(s), ra + sn, rb + sn);
+      push_tri(dst, ra + static_cast<uint32_t>(s), rb + sn, rb + static_cast<uint32_t>(s));
     }
   }
   if (tip_point) {
@@ -157,7 +157,7 @@ inline void emit_tube(
     const uint32_t rl = v0 + static_cast<uint32_t>((ring_cnt - 1u) * static_cast<size_t>(sides));
     for (int s = 0; s < sides; ++s) {
       const uint32_t sn = static_cast<uint32_t>((s + 1) % sides);
-      push_tri(dst, rl + static_cast<uint32_t>(s), tip, rl + sn);
+      push_tri(dst, rl + static_cast<uint32_t>(s), rl + sn, tip);
     }
   } else {
     const uint32_t c0 = push_nasal_v(dst, spine[0], tangs[0] * -1.0f, mat_u8, ao_base, tangs[0], 0.0f, 0.5f);
@@ -211,8 +211,8 @@ inline void emit_organic_chamber(
     const uint32_t rb = v0 + static_cast<uint32_t>((iv + 1) * nu);
     for (int iu = 0; iu < nu; ++iu) {
       const uint32_t inx = static_cast<uint32_t>((iu + 1) % nu);
-      push_tri(dst, ra + static_cast<uint32_t>(iu), rb + static_cast<uint32_t>(iu), rb + inx);
-      push_tri(dst, ra + static_cast<uint32_t>(iu), rb + inx, ra + inx);
+      push_tri(dst, ra + static_cast<uint32_t>(iu), ra + inx, rb + inx);
+      push_tri(dst, ra + static_cast<uint32_t>(iu), rb + inx, rb + static_cast<uint32_t>(iu));
     }
   }
 }

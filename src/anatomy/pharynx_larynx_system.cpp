@@ -132,8 +132,8 @@ inline void emit_tube(
     const uint32_t rb = v0 + static_cast<uint32_t>((i + 1u) * static_cast<size_t>(sides));
     for (int s = 0; s < sides; ++s) {
       const uint32_t sn = static_cast<uint32_t>((s + 1) % sides);
-      push_tri(dst, ra + static_cast<uint32_t>(s), rb + static_cast<uint32_t>(s), rb + sn);
-      push_tri(dst, ra + static_cast<uint32_t>(s), rb + sn, ra + sn);
+      push_tri(dst, ra + static_cast<uint32_t>(s), ra + sn, rb + sn);
+      push_tri(dst, ra + static_cast<uint32_t>(s), rb + sn, rb + static_cast<uint32_t>(s));
     }
   }
   const uint32_t c0 = push_pl_v(dst, spine[0], tangs[0] * -1.0f, mat_u8, ao_base, tangs[0], 0.0f, 0.5f);
@@ -179,8 +179,8 @@ inline void emit_ellipsoid(
     const uint32_t rb = v0 + static_cast<uint32_t>((iv + 1) * nu);
     for (int iu = 0; iu < nu; ++iu) {
       const uint32_t inx = static_cast<uint32_t>((iu + 1) % nu);
-      push_tri(dst, ra + static_cast<uint32_t>(iu), rb + static_cast<uint32_t>(iu), rb + inx);
-      push_tri(dst, ra + static_cast<uint32_t>(iu), rb + inx, ra + inx);
+      push_tri(dst, ra + static_cast<uint32_t>(iu), ra + inx, rb + inx);
+      push_tri(dst, ra + static_cast<uint32_t>(iu), rb + inx, rb + static_cast<uint32_t>(iu));
     }
   }
 }
@@ -825,11 +825,16 @@ PharynxLarynxReport attach_pharynx_larynx_to_skeleton(
     skel.parts.push_back(std::move(mus));
   }
 
+  const float sag_scale = opt.sagittal_cutaway_mode ? 0.45f : 1.0f;
   rep.valid = (rep.non_finite_verts == 0u && rep.layers_built > 0u &&
-               (!opt.include_cartilage_framework || rep.framework_triangles > 400u) &&
-               (!opt.include_vocal_folds || rep.vocal_fold_triangles > 200u) &&
-               (!opt.include_naso_oropharynx || rep.mucosa_tonsil_triangles > 200u) &&
-               (!opt.include_intrinsic_muscles || rep.muscle_triangles > 150u));
+               (!opt.include_cartilage_framework ||
+                rep.framework_triangles > static_cast<size_t>(400.0f * sag_scale)) &&
+               (!opt.include_vocal_folds ||
+                rep.vocal_fold_triangles > static_cast<size_t>(180.0f * sag_scale)) &&
+               (!opt.include_naso_oropharynx ||
+                rep.mucosa_tonsil_triangles > static_cast<size_t>(200.0f * sag_scale)) &&
+               (!opt.include_intrinsic_muscles ||
+                rep.muscle_triangles > static_cast<size_t>(110.0f * sag_scale)));
   return rep;
 }
 

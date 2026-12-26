@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v123"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v124"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -341,7 +341,7 @@ def main() -> int:
     ]
     grid = Image.new("RGB", (2560, 2120), (12, 16, 22))
     gdr = ImageDraw.Draw(grid)
-    gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (FIXED POSED RIG + XPBD HAIR + PEACH-FUZZ + WOVEN CLOTH + CLEAR IRISES)", fill=(238, 244, 255), font=ft)
+    gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (STAGE 4.17 CLOTHING 2.0 + BARYCENTRIC HAIR + TAILORED COLLARS + FLUSH PROPS)", fill=(238, 244, 255), font=ft)
     cw, ch = 640, 680
     for idx, (lbl, path) in enumerate(cast_labels):
         r, c = idx // 4, idx % 4
