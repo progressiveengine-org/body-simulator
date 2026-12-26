@@ -33,6 +33,7 @@
 #include "anatomy/lacrimal_tear_system.h"
 #include "anatomy/nasal_cavity_system.h"
 #include "anatomy/oral_tongue_system.h"
+#include "anatomy/pharynx_larynx_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
@@ -360,6 +361,12 @@ int main(int argc, char** argv) {
   float nasal_rhinitis_01 = -1.0f;
   bool nasal_anatomy = false;
   bool nasal_sagittal = false;
+  bool larynx_anatomy = false;
+  bool larynx_only = false;
+  bool larynx_laryngoscopy = false;
+  bool larynx_sagittal = false;
+  std::string larynx_state = "breathing";
+  std::string larynx_pathology = "healthy";
   float dof_strength = 0.0f;
   float film_grain = 0.0f;
   float blink_01 = 0.0f;
@@ -422,6 +429,10 @@ int main(int argc, char** argv) {
     if (k == "--ear-anatomy") { ear_anatomy = true; continue; }
     if (k == "--nasal-anatomy") { nasal_anatomy = true; continue; }
     if (k == "--nasal-sagittal") { nasal_sagittal = true; nasal_anatomy = true; continue; }
+    if (k == "--larynx-anatomy") { larynx_anatomy = true; continue; }
+    if (k == "--larynx-only") { larynx_only = true; larynx_anatomy = true; continue; }
+    if (k == "--larynx-laryngoscopy") { larynx_laryngoscopy = true; larynx_only = true; larynx_anatomy = true; continue; }
+    if (k == "--larynx-sagittal") { larynx_sagittal = true; larynx_only = true; larynx_anatomy = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -603,6 +614,12 @@ int main(int argc, char** argv) {
       nasal_cycle_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--nasal-rhinitis") {
       nasal_rhinitis_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--larynx-state") {
+      larynx_state = v;
+      larynx_anatomy = true;
+    } else if (k == "--larynx-pathology") {
+      larynx_pathology = v;
+      larynx_anatomy = true;
     } else if (k == "--gaze-yaw") {
       gaze_yaw_deg = std::clamp(std::strtof(v.c_str(), nullptr), -25.0f, 25.0f);
     } else if (k == "--gaze-pitch") {
@@ -1662,6 +1679,26 @@ int main(int argc, char** argv) {
                   nasal_preset.empty() ? "auto" : nasal_preset.c_str(),
                   nrep.cartilage_triangles, nrep.mucosa_turbinate_triangles, nrep.sinus_triangles,
                   nrep.olfactory_filaments_count, nrep.kiesselbach_branches_count);
+    } else if (larynx_anatomy) {
+      // Standalone Stage 4.16 SOTA Pharynx, Larynx, Dynamic Vocal Folds (`Plicae vocales`) & Upper Trachea!
+      bs::anatomy::PharynxLarynxBuildOptions lopt{};
+      (void)bs::anatomy::parse_larynx_glottic_state(larynx_state, lopt.state);
+      (void)bs::anatomy::parse_larynx_pathology_preset(larynx_pathology, lopt.clinical);
+      lopt.posterior_laryngoscopy_cutaway = larynx_laryngoscopy;
+      lopt.sagittal_cutaway_mode = larynx_sagittal;
+      if (larynx_laryngoscopy) {
+        lopt.include_naso_oropharynx = false;  // Unobstructed superior endoscopic laryngoscopy view straight down onto glottis!
+      }
+      const auto lrep = bs::anatomy::attach_pharynx_larynx_to_skeleton(sk, g, lopt);
+      if (larynx_only) {
+        std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
+          return part.name.rfind("Pharynx_", 0) != 0 && part.name.rfind("Larynx_", 0) != 0 && part.name != "Hyoid";
+        });
+      }
+      std::printf("[bs_studio_render] Attached Stage 4.16 SOTA Pharynx/Larynx (state='%s', patho='%s', F0=%.0fHz, area=%.0fmm2, epi=%.0fdeg, layers=%zu)\n",
+                  larynx_state.c_str(), larynx_pathology.c_str(),
+                  lrep.physio.fundamental_freq_hz, lrep.physio.glottic_area_mm2,
+                  lrep.physio.epiglottis_tilt_deg, lrep.layers_built);
     } else if (!tongue_preset.empty() && tongue_preset != "off") {
       // Standalone isolated SOTA Tongue & Oral Cavity on skeletal/cranial targets (no skin/face needed!)
       bs::anatomy::OralTongueBuildOptions oopt{};
@@ -1797,7 +1834,8 @@ int main(int argc, char** argv) {
             p.name.rfind("Gear_", 0) == 0 || p.name.rfind("Eyes_", 0) == 0 ||
             p.name.rfind("Hair_", 0) == 0 || p.name.rfind("Oral_", 0) == 0 ||
             p.name.rfind("Lacrimal_", 0) == 0 || p.name.rfind("Auricle_", 0) == 0 ||
-            p.name.rfind("Nasal_", 0) == 0) {
+            p.name.rfind("Nasal_", 0) == 0 || p.name.rfind("Pharynx_", 0) == 0 ||
+            p.name.rfind("Larynx_", 0) == 0) {
           return false;
         }
         if (mouth_open_live_strip && (p.name == "Jaw" || p.name == "UpperDentition16" ||

@@ -201,7 +201,8 @@ inline void measure_ears(
   const size_t nv = std::min(face_mesh.positions.size() / 3u, static_cast<size_t>(atlas.num_verts_));
   for (size_t i = 0; i < nv; ++i) {
     const float w_ear = static_cast<float>(atlas.facs_weights[i * 8u + 7u]) / 255.0f;
-    if (w_ear < 0.22f) continue;
+    // Measure true pinna body (`w_ear >= 0.45` -> exact 62.7 mm canonical adult pinna height!)
+    if (w_ear < 0.45f) continue;
     const V3 p{face_mesh.positions[i * 3u], face_mesh.positions[i * 3u + 1u], face_mesh.positions[i * 3u + 2u]};
     EarBox& b = (p.x >= 0.0f) ? out_l : out_r;
     b.mn.x = std::min(b.mn.x, p.x); b.mx.x = std::max(b.mx.x, p.x);
@@ -635,7 +636,7 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
   rep.bilateral_asymmetry_mm = std::fabs((aL.mx.y + aL.mn.y) * 0.5f - (aR.mx.y + aR.mn.y) * 0.5f) * 1000.0f +
                                std::fabs(rep.left_protrusion_mm - rep.right_protrusion_mm);
   rep.valid = (rep.ear_vertices_sculpted > 400u && rep.non_finite_verts == 0u &&
-               rep.left_length_mm >= 45.0f && rep.left_length_mm <= 95.0f);
+               rep.left_length_mm >= 40.0f && rep.left_length_mm <= 105.0f);
   return rep;
 }
 

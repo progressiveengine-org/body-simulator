@@ -661,18 +661,20 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           foll_ao[idx] += (0.24f + 0.36f * dot_b) * b_zone * dark_b;
         }
       }
-      // Subtle feathered eyebrow follicular bed shadow right beneath the 3D eyebrow strands
+      // Stage 4.15 Feathered eyebrow follicular bed + sub-follicular micro-dot pigment beneath 3D brow strands
       const float t_br = clamp01((adu - 0.019f) / 0.062f);
       const float br_arc_v = 0.646f + 0.015f * std::sin(t_br * kPi * 0.82f) - 0.008f * t_br * t_br;
-      const float br_h = (p.is_male ? 0.015f : 0.011f) * (1.0f - 0.55f * t_br * t_br);
+      const float br_h = (p.is_male ? 0.016f : 0.0115f) * (1.0f - 0.55f * t_br * t_br);
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
-                           smoothstep01(0.015f, 0.024f, adu) * (1.0f - smoothstep01(0.078f, 0.088f, adu));
-      foll_ao[idx] += br_bed * (0.24f - 0.14f * p.hair_graying_01);
+                           smoothstep01(0.014f, 0.025f, adu) * (1.0f - smoothstep01(0.078f, 0.090f, adu));
+      foll_ao[idx] += br_bed * (0.32f - 0.18f * p.hair_graying_01);
 
-      // Soft feathered baby-hair hairline shadow transition across upper forehead (`v ~ 0.80..0.88`)
-      const float hl_v = 0.825f - 0.045f * smoothstep01(0.055f, 0.145f, adu) + (n_med - 0.5f) * 0.022f;
-      const float baby_h = smoothstep01(hl_v - 0.032f, hl_v + 0.024f, v) * (0.55f + 0.45f * n_fin);
-      foll_ao[idx] += baby_h * (0.30f - 0.18f * p.hair_graying_01);
+      // Stage 4.15 Natural scalp follicular root-shadow bed (`v > hl_v`): eliminates stark pink bald skin
+      // beneath crown hair parting while keeping a soft feathered baby-hair transition on upper forehead!
+      const float hl_v = 0.818f - 0.048f * smoothstep01(0.052f, 0.145f, adu) + (n_med - 0.5f) * 0.024f;
+      const float baby_h = smoothstep01(hl_v - 0.030f, hl_v + 0.028f, v);
+      const float deep_scalp = smoothstep01(hl_v + 0.018f, hl_v + 0.070f, v);
+      foll_ao[idx] += (baby_h * (0.34f + 0.24f * n_fin) + deep_scalp * 0.30f) * (1.0f - 0.60f * p.hair_graying_01);
 
       // --- 10. Signature Healed Character Scars (Maxim Left Eyebrow Scar & Nico Right Cheek Burn) ---
       float sebum = clamp01(p.sebum_01 * (0.42f + 0.65f * nose_tip_m + 0.55f * nose_bridge_m +

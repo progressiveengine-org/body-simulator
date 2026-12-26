@@ -276,7 +276,8 @@ void assign_skeleton_joint_ids(ProceduralSkeleton& skel, const SkeletonRig& rig)
          starts_with(p.name, "Skin_") || starts_with(p.name, "Eyes_") ||
          starts_with(p.name, "Hair_") || starts_with(p.name, "Oral_") ||
          starts_with(p.name, "Lacrimal_") || starts_with(p.name, "Auricle_") ||
-         starts_with(p.name, "Nasal_") ||
+         starts_with(p.name, "Nasal_") || starts_with(p.name, "Pharynx_") ||
+         starts_with(p.name, "Larynx_") ||
          starts_with(p.name, "Clothing_") || starts_with(p.name, "Props_") ||
          starts_with(p.name, "Gear_") || starts_with(p.name, "Organ_")) &&
         p.vertex_joint_id.size() == nv) {

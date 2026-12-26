@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v122"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v123"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -193,6 +193,22 @@ def main() -> int:
         [exe, "--target", "CraniumMandible", "--nasal-sagittal", "--nasal-preset", "deviated_rhinitis", "--sex", "male",
          "--age", "32", "--yaw", "-82", "--pitch", "4", "--dist", "2.25", "--fov", "25", "--width", "1024",
          "--height", "1024", "--out", f"{out}/{tag}_n04_sagittal_turbinates_kiesselbach_cn1.png"],
+
+        # Sheet 10 — Stage 4.16 SOTA Pharynx, Larynx, Dynamic Vocal Folds (`Plicae vocales`) & Clinical Laryngoscopy
+        [exe, "--target", "CraniumMandible", "--larynx-laryngoscopy", "--larynx-state", "inspiration",
+         "--sex", "female", "--age", "24", "--yaw", "0", "--pitch", "74", "--dist", "2.15", "--fov", "26",
+         "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_x01_laryngoscopy_deep_inspiration_glottis.png"],
+        [exe, "--target", "CraniumMandible", "--larynx-laryngoscopy", "--larynx-state", "phonation",
+         "--larynx-pathology", "nodules", "--sex", "female", "--age", "24", "--yaw", "0", "--pitch", "74",
+         "--dist", "2.15", "--fov", "26", "--width", "1024", "--height", "1024",
+         "--out", f"{out}/{tag}_x02_laryngoscopy_phonation_singers_nodules.png"],
+        [exe, "--target", "CraniumMandible", "--larynx-only", "--larynx-state", "swallow", "--sex", "male",
+         "--age", "28", "--yaw", "38", "--pitch", "12", "--dist", "2.35", "--fov", "26", "--width", "1024",
+         "--height", "1024", "--out", f"{out}/{tag}_x03_male_larynx_adams_apple_swallow_seal.png"],
+        [exe, "--target", "CraniumMandible", "--larynx-sagittal", "--larynx-state", "breathing",
+         "--larynx-pathology", "osa_tonsils", "--sex", "male", "--age", "46", "--yaw", "-84", "--pitch", "4",
+         "--dist", "2.35", "--fov", "26", "--width", "1024", "--height", "1024",
+         "--out", f"{out}/{tag}_x04_sagittal_pharynx_torus_tonsils_trachea.png"],
     ]
 
     # Sheet 0 — Full 12-Character Baunatal Union Cast Grid
@@ -302,6 +318,13 @@ def main() -> int:
            ("C. 3D Nasal Hyaline Cartilages & 4 Paranasal Sinuses: Septal/Lateral/Alar Crura + Frontal/Maxillary/Ethmoid/Sphenoid", f"{out}/{tag}_n03_hyaline_cartilages_and_4sinuses.png"),
            ("D. Sagittal Rhinitis Cutaway: Deviated Septum, Kiesselbach's Plexus, Erectile Conchae, Regio Olfactoria CN I & Fluid", f"{out}/{tag}_n04_sagittal_turbinates_kiesselbach_cn1.png")])
 
+    sheet(f"{tag}_sheet10_sota_pharynx_larynx_glottis.png",
+          f"Body Simulator {tag} — Stage 4.16 SOTA Pharynx, Larynx, Dynamic Vocal Folds (`Plicae vocales`), Tonsils & Laryngoscopy (2K)",
+          [("A. Endoscopic Laryngoscopy (Deep Inspiration): Abducted Diamond Glottis, Pearlescent Vocal Ligaments & Arytenoids", f"{out}/{tag}_x01_laryngoscopy_deep_inspiration_glottis.png"),
+           ("B. Modal Phonation + Bilateral Singer's Nodules: Adducted Midline Vocal Cords, Ant-Mid 1/3 Nodules & False Folds", f"{out}/{tag}_x02_laryngoscopy_phonation_singers_nodules.png"),
+           ("C. Male 90 deg Adam's Apple & Swallowing Protective Seal: Retroflexed 76 deg Epiglottis, Cricoid, CT/PCA & Trachea", f"{out}/{tag}_x03_male_larynx_adams_apple_swallow_seal.png"),
+           ("D. Sagittal Pharyngolaryngeal Cutaway: Torus Tubarius/Eustachian, Adenoid, Brodsky OSA Tonsils & Vocal Folds", f"{out}/{tag}_x04_sagittal_pharynx_torus_tonsils_trachea.png")])
+
     cast_labels = [
         ("#01 Lukas Weber (22) - Speaker", f"{out}/{tag}_c01_lukas.png"),
         ("#02 Artjom Reichert (22) - Spindle", f"{out}/{tag}_c02_artjom.png"),
@@ -327,7 +350,7 @@ def main() -> int:
         gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
         grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
     grid.save(os.path.join(out, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 10 audit sheets (sheet0..sheet9) in {out}", flush=True)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 11 audit sheets (sheet0..sheet10) in {out}", flush=True)
     return 0
 
 
