@@ -438,6 +438,9 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::TearDropletRefractive: return "tear_droplet_refractive";
     case BoneMaterialKind::HairVellusPeachFuzz: return "hair_vellus_peach_fuzz";
     case BoneMaterialKind::AuricularElasticCartilage: return "auricular_elastic_cartilage";
+    case BoneMaterialKind::NasalHyalineCartilage: return "nasal_hyaline_cartilage";
+    case BoneMaterialKind::NasalRespiratoryMucosa: return "nasal_respiratory_mucosa";
+    case BoneMaterialKind::NasalOlfactoryEpithelium: return "nasal_olfactory_epithelium";
   }
   return "cortical_bone";
 }

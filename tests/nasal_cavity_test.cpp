@@ -92,57 +92,74 @@ int main() {
   check(ph_l.airway_resistance_l_pa_s_l > ph_l.airway_resistance_r_pa_s_l, "Engorged side raises rhinomanometry resistance");
   check(ph_l.maxillary_sinus_vol_ml > 8.0f && ph_l.maxillary_sinus_vol_ml < 22.0f, "Physiological adult maxillary sinus volume");
 
-  // 4. Full 3D external GWAS sculpting & internal dissection meshes (cartilages, turbinates, Kiesselbach, CN I, 4 sinuses, vibrissae!)
-  const FaceAtlas* atlas = FaceAtlas::global();
-  check(atlas != nullptr && atlas->is_loaded(), "FaceAtlas loaded for live nasal sculpt");
-
-  auto run_face_preset = [&](NasalBiodiversityPreset preset, bool with_internal, bool sagittal = false) {
+  // 4. Standalone internal 3D nasal dissection meshes (works both with & without binary FaceAtlas!)
+  {
     const HumanGenotype gt = make_character_genotype_preset(CharacterGenotypePreset::KemalKeller);
     BodyGenome g{};
     apply_genotype_to_body_genome(g, gt);
-    auto skel = build_procedural_skeleton_region(g, BoneIsolationTarget::CraniumMandible);
-    FaceHeadBuildOptions fopt{};
-    fopt.include_head_skin = true;
-    fopt.include_gullstrand_eyes = true;
-    fopt.nasal.preset = preset;
-    fopt.nasal.include_vibrissae = true;
-    fopt.nasal.include_hyaline_cartilages = with_internal;
-    fopt.nasal.include_mucosa_turbinates = with_internal;
-    fopt.nasal.include_paranasal_sinuses = with_internal;
-    fopt.nasal.sagittal_cutaway_mode = sagittal;
-    const auto fres = attach_face_head_to_skeleton(skel, g, gt, fopt);
-    check(fres.used_face_atlas, "used_face_atlas");
-    check(fres.nasal_report.valid && fres.nasal_report.non_finite_verts == 0u, "nasal morphometry valid & finite");
-    return fres.nasal_report;
-  };
+    auto sk_full = build_isolated_bone(g, BoneIsolationTarget::CraniumMandible, 2.0f);
+    auto sk_sag  = build_isolated_bone(g, BoneIsolationTarget::CraniumMandible, 2.0f);
+    const auto np_dev = evaluate_nasal_biodiversity(g, gt, NasalBiodiversityPreset::DeviatedSeptumRhinitis);
+    FaceAtlasLandmarks empty_lm{};
+    empty_lm.nose_tip = {0.0f, 0.0f, 0.0f};
+    NasalBuildOptions nopt{};
+    nopt.include_hyaline_cartilages = true;
+    nopt.include_mucosa_turbinates = true;
+    nopt.include_paranasal_sinuses = true;
+    nopt.include_vibrissae = true;
+    nopt.sagittal_cutaway_mode = false;
+    const auto rep_full = attach_nasal_cavity_to_skeleton(sk_full, g, gt, empty_lm, np_dev, nopt);
+    nopt.sagittal_cutaway_mode = true;
+    const auto rep_sag = attach_nasal_cavity_to_skeleton(sk_sag, g, gt, empty_lm, np_dev, nopt);
 
-  const auto rep_aqui = run_face_preset(NasalBiodiversityPreset::AquilineDorsalHump, false);
-  const auto rep_conc = run_face_preset(NasalBiodiversityPreset::ConcaveUpturned, false);
-  const auto rep_plat = run_face_preset(NasalBiodiversityPreset::PlatyrrhineBroad, false);
-  const auto rep_full = run_face_preset(NasalBiodiversityPreset::DeviatedSeptumRhinitis, true, false);
-  const auto rep_sag  = run_face_preset(NasalBiodiversityPreset::DeviatedSeptumRhinitis, true, true);
+    check(rep_full.valid && rep_full.non_finite_verts == 0u, "Standalone internal nasal anatomy valid & finite");
+    check(rep_full.has_cartilage_layer && rep_full.cartilage_triangles > 400u, "Hyaline cartilage framework built");
+    check(rep_full.has_mucosa_layer && rep_full.mucosa_turbinate_triangles > 800u, "Erectile turbinates/mucosa built");
+    check(rep_full.olfactory_filaments_count == 24u, "12 pairs (24) CN I Fila olfactoria built bilaterally");
+    check(rep_full.kiesselbach_branches_count == 15u, "5 feeding + 10 anastomotic Kiesselbach branches built");
+    check(rep_full.has_sinus_layer && rep_full.sinus_pairs_built == 4u && rep_full.sinus_triangles > 800u,
+          "All 4 bilateral paranasal sinus pairs built");
+    check(rep_full.has_vibrissae_layer && rep_full.vibrissae_strands_emitted >= 12u, "Nasal vestibule vibrissae built");
+    check(rep_sag.olfactory_filaments_count == 12u && rep_sag.valid, "Sagittal cutaway clips right half cleanly");
+    std::printf("[PASS] nasal_cavity_test (internal): cart=%zu muco=%zu sinu=%zu CN1=%zu Kiessel=%zu vib=%zu cyc(L=%.2f->%.2f)\n",
+                rep_full.cartilage_triangles, rep_full.mucosa_turbinate_triangles, rep_full.sinus_triangles,
+                rep_full.olfactory_filaments_count, rep_full.kiesselbach_branches_count, rep_full.vibrissae_strands_emitted,
+                ph_l.turbinate_swelling_l_01, ph_r.turbinate_swelling_l_01);
+  }
 
-  check(rep_aqui.dorsal_hump_mm > rep_conc.dorsal_hump_mm + 2.5f,
-        "Aquiline preset produces measurable dorsal hump prominence over concave ski-slope profile");
-  check(rep_plat.alar_width_mm > rep_aqui.alar_width_mm + 4.0f,
-        "Platyrrhine preset widens alar breadth significantly over leptorrhine aquiline nose");
-  check(rep_plat.nasal_index_pct > rep_aqui.nasal_index_pct + 10.0f,
-        "Platyrrhine nasal index exceeds leptorrhine nasal index");
-  check(rep_full.has_cartilage_layer && rep_full.cartilage_triangles > 400u, "Hyaline cartilage framework built");
-  check(rep_full.has_mucosa_layer && rep_full.mucosa_turbinate_triangles > 800u, "Erectile turbinates/mucosa built");
-  check(rep_full.olfactory_filaments_count == 24u, "12 pairs (24) CN I Fila olfactoria built bilaterally");
-  check(rep_full.kiesselbach_branches_count == 15u, "5 feeding + 10 anastomotic Kiesselbach branches built");
-  check(rep_full.has_sinus_layer && rep_full.sinus_pairs_built == 4u && rep_full.sinus_triangles > 800u,
-        "All 4 bilateral paranasal sinus pairs built");
-  check(rep_full.has_vibrissae_layer && rep_full.vibrissae_strands_emitted >= 12u, "Nasal vestibule vibrissae built");
-  check(rep_sag.olfactory_filaments_count == 12u && rep_sag.valid, "Sagittal cutaway clips right half cleanly");
+  // 5. External 14-axis GWAS sculpting & live morphometry when `bs_face_atlas.bin` is available
+  const FaceAtlas* atlas = FaceAtlas::global();
+  if (atlas != nullptr && atlas->is_loaded()) {
+    auto run_face_preset = [&](NasalBiodiversityPreset preset) {
+      const HumanGenotype gt = make_character_genotype_preset(CharacterGenotypePreset::KemalKeller);
+      BodyGenome g{};
+      apply_genotype_to_body_genome(g, gt);
+      auto skel = build_isolated_bone(g, BoneIsolationTarget::CraniumMandible, 2.0f);
+      FaceHeadBuildOptions fopt{};
+      fopt.include_head_skin = true;
+      fopt.include_gullstrand_eyes = true;
+      fopt.nasal.preset = preset;
+      fopt.nasal.include_vibrissae = true;
+      const auto fres = attach_face_head_to_skeleton(skel, g, gt, fopt);
+      check(fres.used_face_atlas, "used_face_atlas");
+      check(fres.nasal_report.valid && fres.nasal_report.non_finite_verts == 0u, "nasal morphometry valid & finite");
+      return fres.nasal_report;
+    };
 
-  std::printf("[PASS] nasal_cavity_test: aqui(hump=%+.2fmm,w=%.1fmm,NI=%.1f%%) conc(hump=%+.2fmm) plat(w=%.1fmm,NI=%.1f%%) "
-              "| int(cart=%zu,muco=%zu,sinu=%zu,CN1=%zu,Kiessel=%zu,vib=%zu) | cyc(L=%.2f->%.2f)\n",
-              rep_aqui.dorsal_hump_mm, rep_aqui.alar_width_mm, rep_aqui.nasal_index_pct,
-              rep_conc.dorsal_hump_mm, rep_plat.alar_width_mm, rep_plat.nasal_index_pct,
-              rep_full.cartilage_triangles, rep_full.mucosa_turbinate_triangles, rep_full.sinus_triangles,
-              rep_full.olfactory_filaments_count, rep_full.kiesselbach_branches_count, rep_full.vibrissae_strands_emitted,
-              ph_l.turbinate_swelling_l_01, ph_r.turbinate_swelling_l_01);
+    const auto rep_aqui = run_face_preset(NasalBiodiversityPreset::AquilineDorsalHump);
+    const auto rep_conc = run_face_preset(NasalBiodiversityPreset::ConcaveUpturned);
+    const auto rep_plat = run_face_preset(NasalBiodiversityPreset::PlatyrrhineBroad);
+
+    check(rep_aqui.dorsal_hump_mm > rep_conc.dorsal_hump_mm + 2.5f,
+          "Aquiline preset produces measurable dorsal hump prominence over concave ski-slope profile");
+    check(rep_plat.alar_width_mm > rep_aqui.alar_width_mm + 4.0f,
+          "Platyrrhine preset widens alar breadth significantly over leptorrhine aquiline nose");
+    check(rep_plat.nasal_index_pct > rep_aqui.nasal_index_pct + 10.0f,
+          "Platyrrhine nasal index exceeds leptorrhine nasal index");
+
+    std::printf("[PASS] nasal_cavity_test (external atlas): aqui(hump=%+.2fmm,w=%.1fmm,NI=%.1f%%) conc(hump=%+.2fmm) plat(w=%.1fmm,NI=%.1f%%)\n",
+                rep_aqui.dorsal_hump_mm, rep_aqui.alar_width_mm, rep_aqui.nasal_index_pct,
+                rep_conc.dorsal_hump_mm, rep_plat.alar_width_mm, rep_plat.nasal_index_pct);
+  }
   return 0;
 }
