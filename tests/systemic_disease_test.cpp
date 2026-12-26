@@ -252,8 +252,8 @@ int main() {
     BS_CHECK(grv.visual.graves_exophthalmos_01 > 0.75f, "Hyperthyroidism drives Graves exophthalmos");
     const ClinicalPanel csh = one(f23, SystemicDiseaseKind::CushingsSyndrome, 0.85f);
     BS_CHECK(csh.visual.cushing_habitus_01 > 0.75f, "Cushing drives moon-face/striae/buffalo hump");
-    const ClinicalPanel add = one(f23, SystemicDiseaseKind::AddisonsDisease, 0.85f);
-    BS_CHECK(add.visual.addison_hyperpigment_01 > 0.75f, "Addison drives bronze hyperpigmentation");
+    const ClinicalPanel add_vis = one(f23, SystemicDiseaseKind::AddisonsDisease, 0.85f);
+    BS_CHECK(add_vis.visual.addison_hyperpigment_01 > 0.75f, "Addison drives bronze hyperpigmentation");
     const ClinicalPanel ipf = one(m25, SystemicDiseaseKind::PulmonaryFibrosisIpf, 0.85f);
     BS_CHECK(ipf.visual.digital_clubbing_01 > 0.75f && ipf.visual.cyanosis_01 > 0.45f,
              "IPF drives digital clubbing & hypoxic cyanosis");

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Static integrity check for all WebGL2 GLSL ES 3.00 shaders & JS inside tools/osteology_viewer/index.html."""
+"""Static integrity check for all modular WebGL2 GLSL ES 3.00 shaders & JS under tools/osteology_viewer/."""
 import pathlib
 import re
 import subprocess
 import sys
 import tempfile
 
-HTML_PATH = pathlib.Path(__file__).resolve().parent.parent / "tools" / "osteology_viewer" / "index.html"
+VIEWER_DIR = pathlib.Path(__file__).resolve().parent.parent / "tools" / "osteology_viewer"
+HTML_PATH = VIEWER_DIR / "index.html"
 
 GLSL_BUILTINS = {
     "void", "float", "int", "uint", "bool", "vec2", "vec3", "vec4",
@@ -22,12 +23,35 @@ GLSL_BUILTINS = {
 
 
 def main() -> int:
-    src = HTML_PATH.read_text(encoding="utf-8")
+    html_src = HTML_PATH.read_text(encoding="utf-8")
+
+    # Collect ordered external <script src="..."> modules + any inline <script> blocks
+    script_srcs = []
+    for src_attr in re.findall(r'<script\s+[^>]*src="([^"]+)"', html_src):
+        rel = src_attr.split("?", 1)[0]
+        p = VIEWER_DIR / rel
+        if not p.is_file():
+            print(f"ERROR: Missing script referenced in {HTML_PATH}: {rel}", file=sys.stderr)
+            return 1
+        script_srcs.append((rel, p.read_text(encoding="utf-8")))
+
+    for idx, inline in enumerate(re.findall(r"<script(?:\s[^>]*)?>([\s\S]*?)</script>", html_src)):
+        if inline.strip():
+            script_srcs.append((f"inline#{idx}", inline))
+
+    # Also verify referenced stylesheets exist
+    for href_attr in re.findall(r'<link\s+[^>]*rel="stylesheet"[^>]*href="([^"]+)"', html_src):
+        rel = href_attr.split("?", 1)[0]
+        if not (VIEWER_DIR / rel).is_file():
+            print(f"ERROR: Missing stylesheet referenced in {HTML_PATH}: {rel}", file=sys.stderr)
+            return 1
+
+    combined_js = "\n".join(text for _, text in script_srcs)
 
     # 1. Validate every embedded WebGL2 GLSL ES 3.00 shader has zero undefined function calls
-    shaders = re.findall(r"const\s+(\w+)\s*=\s*`(#version 300 es[\s\S]*?)`;", src)
-    if len(shaders) < 10:
-        print(f"ERROR: Expected >= 10 WebGL2 shaders in {HTML_PATH}, found {len(shaders)}", file=sys.stderr)
+    shaders = re.findall(r"const\s+(\w+)\s*=\s*`(#version 300 es[\s\S]*?)`;", combined_js)
+    if len(shaders) < 15:
+        print(f"ERROR: Expected >= 15 WebGL2 shaders across {VIEWER_DIR}, found {len(shaders)}", file=sys.stderr)
         return 1
 
     errors = 0
@@ -41,22 +65,43 @@ def main() -> int:
             print(f"ERROR: Undefined GLSL function(s) in {name}: {undef}", file=sys.stderr)
             errors += 1
 
-    # 2. Validate embedded JavaScript syntax with Node if available
-    scripts = re.findall(r"<script[^>]*>([\s\S]*?)</script>", src)
-    with tempfile.NamedTemporaryFile("w", suffix=".mjs", delete=True) as tf:
-        tf.write("\n".join(scripts))
+    # 2. GPU Driver Watchdog Guard: verify heavy hot-path helpers stay zero-loop on WebGL2!
+    for fn_name in ("voronoiEdge3", "evalFiberField", "myelomaLyticMask"):
+        for m in re.finditer(rf"\b(?:float|vec2)\s+{fn_name}\s*\([^)]*\)\s*\{{([\s\S]*?)\n\s*\}}", combined_js):
+            if "for (" in m.group(1) or "for(" in m.group(1):
+                print(f"ERROR: Heavy nested loop detected inside WebGL2 {fn_name}() — risks GPU watchdog timeout!", file=sys.stderr)
+                errors += 1
+
+    # 3. Validate EVERY JS module individually AND concatenated in exact load order with Node
+    for rel, text in script_srcs:
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=True) as tf:
+            tf.write(text)
+            tf.flush()
+            try:
+                subprocess.run(["node", "--check", tf.name], check=True)
+            except FileNotFoundError:
+                break
+            except subprocess.CalledProcessError as exc:
+                print(f"ERROR: JavaScript syntax error in {rel}: {exc}", file=sys.stderr)
+                errors += 1
+
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=True) as tf:
+        tf.write(combined_js)
         tf.flush()
         try:
             subprocess.run(["node", "--check", tf.name], check=True)
         except FileNotFoundError:
             pass
         except subprocess.CalledProcessError as exc:
-            print(f"ERROR: JavaScript syntax error in {HTML_PATH}: {exc}", file=sys.stderr)
+            print(f"ERROR: Cross-module JavaScript syntax/redeclaration error: {exc}", file=sys.stderr)
             errors += 1
 
     if errors:
         return 1
-    print(f"PASS: check_viewer_glsl ({len(shaders)} WebGL2 GLSL ES 3.00 shaders & JS syntax verified)")
+    print(
+        f"PASS: check_viewer_glsl ({len(shaders)} WebGL2 GLSL ES 3.00 shaders & "
+        f"{len(script_srcs)} modular JS files verified; zero GPU-bomb loops)"
+    )
     return 0
 
 

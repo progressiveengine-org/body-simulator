@@ -27,6 +27,12 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/data"
 SHORT_SHA="$(git rev-parse --short HEAD)"
 sed "s/__BS_BUILD_SHA__/${SHORT_SHA}/g" "$HTML_FILE" > "$STAGE/index.html"
+cp -r "tools/osteology_viewer/css" "$STAGE/css"
+cp -r "tools/osteology_viewer/shaders" "$STAGE/shaders"
+cp -r "tools/osteology_viewer/js" "$STAGE/js"
+if [[ -f "$STAGE/js/renderer_and_loader.js" ]]; then
+  sed -i "s/__BS_BUILD_SHA__/${SHORT_SHA}/g" "$STAGE/js/renderer_and_loader.js"
+fi
 cp "$ATLAS_FILE" "$STAGE/osteology_206_reference_atlas.json"
 cp "$IDX_FILE" "$STAGE/data/osteology_meshes_index.json"
 if [[ -f "$ENT_FILE" ]]; then
