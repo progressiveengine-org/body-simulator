@@ -972,16 +972,16 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     const float hb_norm = male ? 13.8f : 12.6f;
     vis.pallor_anemia_01 = clamp01f((hb_norm - p.hemoglobin_g_dl) / 5.5f);
     // Graves' ophthalmopathy (proptosis + Dalrymple upper-lid retraction) driven by hyperthyroidism
-    vis.graves_exophthalmos_01 = clamp01f(s_hthy * 0.95f);
+    vis.graves_exophthalmos_01 = clamp01f(s_hyr * 0.95f);
     // Cushing's syndrome moon facies, plethora, dorsocervical buffalo hump & violaceous striae
-    vis.cushing_habitus_01 = clamp01f(std::max(s_cush * 0.95f, clamp01f((p.morning_cortisol_ug_dl - 24.0f) / 22.0f)));
+    vis.cushing_habitus_01 = clamp01f(std::max(s_csh * 0.95f, clamp01f((p.morning_cortisol_ug_dl - 24.0f) / 22.0f)));
     // Addison's disease ACTH/MSH diffuse bronze hyperpigmentation
     vis.addison_hyperpigment_01 = clamp01f(s_add * 0.95f);
     // Parkinson's disease hypomimia (masked facies) & stooped camptocormia
     vis.parkinson_facies_01 = clamp01f(std::max(s_pk * 0.95f, static_cast<float>(p.hoehn_yahr_stage) / 4.5f));
     // Hippocratic digital clubbing (chronic pulmonary fibrosis, bronchiectasis, COPD, PAH, IBD, cirrhosis)
     vis.digital_clubbing_01 = clamp01f(std::max({
-        s_ipf * 0.95f, s_bronch * 0.90f, s_pah * 0.75f, s_copd * 0.65f, s_ibd * 0.55f, s_cir * 0.55f}));
+        s_ipf * 0.95f, s_brx * 0.90f, s_pah * 0.75f, s_copd * 0.65f, s_ibd * 0.55f, s_cir * 0.55f}));
     // Bilateral lower-limb pitting edema & venous stasis (HF, CKD, cirrhosis, DVT/PE)
     vis.lower_limb_edema_01 = clamp01f(std::max({
         s_hfr * 0.92f, s_hfp * 0.78f, s_ckd * 0.80f, s_cir * 0.72f, s_pe * 0.70f, p.ascites_grade * 0.30f}));

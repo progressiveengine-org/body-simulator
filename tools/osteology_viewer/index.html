@@ -6242,6 +6242,7 @@
     if (n === "Muscles_HipThigh") return { title: "Glutes, Quadriceps, Sartorius, IT Band, Adductors & Hamstrings", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "PelvisSacrum", atlasId: "hip_bone", isTooth: false, isJaw: false };
     if (n === "Muscles_LowerLeg") return { title: "Gastrocnemius, Soleus (Achilles Tendon), Tibialis & Plantar Fascia", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "LowerLegRight", atlasId: "tibia", isTooth: false, isJaw: false };
     if (n.startsWith("OpenEar_") || n.startsWith("Temporal_")) return { title: n.replaceAll("_", " "), group: "Petrous Temporal Micro-Anatomy", atlasKey: "TemporalPetrousMicroRight", atlasId: "temporal_petrous_micro", isTooth: false, isJaw: false };
+    if (n.startsWith("Histology_")) return { title: n.replace("Histology_", "").replace(/([a-z])([A-Z])/g, "$1 $2"), group: "Stage 4.27 Sub-mm 3D Histology", atlasKey: null, atlasId: null, isTooth: false, isJaw: false };
     return { title: n.replaceAll("_", " "), group: "Anatomical Structure", atlasKey: null, atlasId: null, isTooth: false, isJaw: false };
   }
 
@@ -6884,6 +6885,20 @@
         </p>
       </div>
       <div class="card">
+        <h3><span>3D Cellular &amp; Histological Micro-Units (<span style="text-transform:none">3 &mu;m &ndash; 1.8 mm</span>)</span></h3>
+        <div class="pose-grid">
+          <button class="mini-btn active" id="btn-histo-nephron" style="padding:5px">Renal Nephron (1.8 mm)</button>
+          <button class="mini-btn active" id="btn-histo-lobule" style="padding:5px">Hepatic Lobule (1.2 mm)</button>
+          <button class="mini-btn active" id="btn-histo-villus" style="padding:5px">Intestinal Villus (900 &mu;m)</button>
+          <button class="mini-btn active" id="btn-histo-islet" style="padding:5px">Islet of Langerhans (450 &mu;m)</button>
+          <button class="mini-btn active" id="btn-histo-sarcomere" style="padding:5px">Sarcomere &amp; NMJ (3.2 &mu;m)</button>
+        </div>
+        <p class="note" style="margin-top:5px">
+          Cutaway functional tissue units: Bowman's capsule &amp; glomerular tuft, 6 portal triads &amp; sinusoids,
+          brush-border enterocytes &amp; milky lacteal, &beta;/&alpha;/&delta; islet cells, and sliding-filament actin/myosin + ACh vesicles.
+        </p>
+      </div>
+      <div class="card">
         <h3>Landmarks &amp; Apertures</h3>
         <div class="tags">${bone.landmarks.map(l => `<span class="tag">${l}</span>`).join("")}</div>
       </div>
@@ -6966,6 +6981,77 @@
       renderAtlasTab(b);
       renderBoneList();
     });
+    const HISTO_META = {
+      "btn-histo-nephron": {
+        key: "HistologyRenalNephron", yaw: 0.28, pitch: 0.14, dist: 1.95,
+        meta: {
+          name: "Renal Nephron & Glomerular Corpuscle (1.8 mm)", latin_name: "Nephronum & Corpusculum renale",
+          fma_id: "FMA17640", canonical_count: 0,
+          notes: "Cutaway Bowman's capsule exposing fenestrated glomerular capillary tuft, afferent/efferent arterioles, juxtaglomerular apparatus, PCT, Loop of Henle, DCT, collecting duct & vasa recta hairpin plexus.",
+          landmarks: ["Bowman's Capsule", "Glomerular Capillary Tuft", "Afferent/Efferent Arterioles", "PCT & DCT", "Loop of Henle", "Vasa Recta", "Collecting Duct"],
+          wikipedia_url: "https://en.wikipedia.org/wiki/Nephron",
+          bodyparts3d_reference_url: "https://lifesciencedb.jp/bp3d/",
+          curated_papers: [{ title: "Kriz & Kaissling: Structural Organization of the Mammalian Kidney", url: "https://doi.org/10.1016/B978-0-12-381462-3.00020-3", doi: "10.1016/B978-0-12-381462-3.00020-3" }]
+        }
+      },
+      "btn-histo-lobule": {
+        key: "HistologyHepaticLobule", yaw: 0.44, pitch: 0.36, dist: 1.90,
+        meta: {
+          name: "Hexagonal Hepatic Lobule (1.2 mm Kiernan Prism)", latin_name: "Lobulus hepatis",
+          fma_id: "FMA14517", canonical_count: 0,
+          notes: "Classic 6-sided hepatic lobule with 120-deg anterior wedge cutaway exposing the central hepatic venule, 6 corner portal triads (hepatic artery, portal vein, interlobular bile duct), radiating hepatocyte plates, sinusoids & bile canaliculi.",
+          landmarks: ["Central Hepatic Venule", "6 Portal Triads", "Radiating Hepatocyte Plates", "Fenestrated Sinusoids", "Bile Canaliculi", "Glisson Fibrous Septa"],
+          wikipedia_url: "https://en.wikipedia.org/wiki/Lobules_of_liver",
+          bodyparts3d_reference_url: "https://lifesciencedb.jp/bp3d/",
+          curated_papers: [{ title: "Kiernan (1833) & Rappaport Acinus: Hepatic Microarchitecture", url: "https://en.wikipedia.org/wiki/Lobules_of_liver", doi: "" }]
+        }
+      },
+      "btn-histo-villus": {
+        key: "HistologyIntestinalVillus", yaw: 0.34, pitch: 0.16, dist: 1.92,
+        meta: {
+          name: "Duodenal Intestinal Villus & Crypts of Lieberkuhn (900 um)", latin_name: "Villus intestinalis & Glandula intestinalis",
+          fma_id: "FMA15072", canonical_count: 0,
+          notes: "Cutaway absorptive villus flanked by two Crypts of Lieberkuhn and muscularis mucosae, revealing columnar enterocytes, brush-border microvilli, goblet cells, subepithelial capillary arcade and central milky lacteal (Celiac Marsh 0-3 model).",
+          landmarks: ["Columnar Enterocytes", "Brush-Border Microvilli", "Goblet Cells", "Central Milky Lacteal", "Capillary Arcade", "Crypts of Lieberkuhn"],
+          wikipedia_url: "https://en.wikipedia.org/wiki/Intestinal_villus",
+          bodyparts3d_reference_url: "https://lifesciencedb.jp/bp3d/",
+          curated_papers: [{ title: "Marsh (1992): Gluten, MHC and Small Intestinal Mucosa Grading", url: "https://pubmed.ncbi.nlm.nih.gov/1737608/", doi: "" }]
+        }
+      },
+      "btn-histo-islet": {
+        key: "HistologyPancreaticIslet", yaw: 0.36, pitch: 0.22, dist: 1.92,
+        meta: {
+          name: "Pancreatic Islet of Langerhans & Exocrine Acini (450 um)", latin_name: "Insula pancreatica",
+          fma_id: "FMA16016", canonical_count: 0,
+          notes: "Endocrine pancreatic micro-organ showing central insulin-producing beta cells, peripheral glucagon alpha mantle, somatostatin delta cells, fenestrated islet capillaries, and surrounding exocrine acinar rosettes & ducts (T1DM beta depletion model).",
+          landmarks: ["Beta Cells (Insulin Core)", "Alpha Cells (Glucagon Mantle)", "Delta Cells (Somatostatin)", "Islet Capillary Plexus", "Exocrine Acinar Rosettes", "Intercalated Ducts"],
+          wikipedia_url: "https://en.wikipedia.org/wiki/Pancreatic_islets",
+          bodyparts3d_reference_url: "https://lifesciencedb.jp/bp3d/",
+          curated_papers: [{ title: "Brissova et al.: Assessment of Human Pancreatic Islet Architecture", url: "https://pubmed.ncbi.nlm.nih.gov/15972213/", doi: "" }]
+        }
+      },
+      "btn-histo-sarcomere": {
+        key: "HistologySarcomereNmj", yaw: 0.26, pitch: 0.22, dist: 2.00,
+        meta: {
+          name: "Skeletal Muscle Sarcomere & Neuromuscular Junction (3.2 um)", latin_name: "Sarcomerum & Junctio neuromuscularis",
+          fma_id: "FMA67450", canonical_count: 0,
+          notes: "Myofibrillar contractile unit from Z-disc to Z-disc: central M-line, hexagonal thick myosin lattice with cross-bridge heads, interdigitating thin actin filaments, sarcoplasmic reticulum + T-tubule triads, and motor end-plate with ACh synaptic vesicles.",
+          landmarks: ["Z-Discs & M-Line", "Thick Myosin Cross-Bridges", "Thin Actin Filaments", "Sarcoplasmic Reticulum & T-Tubules", "Motor Axon Terminal", "ACh Synaptic Vesicles"],
+          wikipedia_url: "https://en.wikipedia.org/wiki/Sarcomere",
+          bodyparts3d_reference_url: "https://lifesciencedb.jp/bp3d/",
+          curated_papers: [{ title: "Huxley & Niedergerke (1954): Sliding-Filament Mechanism", url: "https://doi.org/10.1038/173971a0", doi: "10.1038/173971a0" }]
+        }
+      }
+    };
+    for (const [btnId, cfg] of Object.entries(HISTO_META)) {
+      const btn = el.querySelector("#" + btnId);
+      if (btn) btn.addEventListener("click", () => {
+        selectMeshKey(cfg.key, cfg.meta);
+        state.targetYaw = cfg.yaw; state.targetPitch = cfg.pitch; state.targetDist = cfg.dist;
+        state.targetPanX = 0; state.targetPanY = 0; state.targetPanZ = 0;
+        renderAtlasTab(cfg.meta);
+      });
+    }
   }
 
   function renderBoneList() {
@@ -12350,10 +12436,11 @@
       const bminA = Math.min(m.bminF[state.sliceAxis], m.bminM[state.sliceAxis]);
       const bmaxA = Math.max(m.bmaxF[state.sliceAxis], m.bmaxM[state.sliceAxis]);
       const sliceVal = (state.sliceNorm >= 1.02) ? 1e6 : (bminA + (state.sliceNorm * 0.5 + 0.5) * (bmaxA - bminA));
-      const effPathoKind = (m.key === "FemurRightOsteosarcoma" || m.key === "MolarCariesSpecimen") ? 0 : state.pathoKind;
+      const isSpecialSpecimen = (m.key === "FemurRightOsteosarcoma" || m.key === "MolarCariesSpecimen" || m.key.startsWith("Histology"));
+      const effPathoKind = isSpecialSpecimen ? 0 : state.pathoKind;
       const effPathoSev = effPathoKind === 0 ? 0.0 : state.pathoSeverity;
       getPathologyImpact(); // refreshes state.pathoMaskArr for multi-layer shader uniforms
-      const effPathoMask = (m.key === "FemurRightOsteosarcoma" || m.key === "MolarCariesSpecimen")
+      const effPathoMask = isSpecialSpecimen
         ? new Float32Array(32) : state.pathoMaskArr;
       let hideTooth = [0, 0, 0, 0];
       if ((state.activePathos.has(30) || state.activePathos.has(27)) &&
@@ -13099,7 +13186,7 @@
     });
   });
 
-  const APP_VERSION = "v129";
+  const APP_VERSION = "v130";
   const APP_BUILD_SHA = "__BS_BUILD_SHA__";
   const APP_BUILD_TAG = (APP_BUILD_SHA && !APP_BUILD_SHA.startsWith("__BS_")) ? `${APP_VERSION} (${APP_BUILD_SHA})` : `${APP_VERSION} (local)`;
   const LOADER_VQ = `?v=${APP_VERSION}`;

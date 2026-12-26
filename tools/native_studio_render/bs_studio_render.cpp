@@ -30,6 +30,7 @@
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
+#include "anatomy/histology_micro_system.h"
 #include "anatomy/lacrimal_tear_system.h"
 #include "anatomy/nasal_cavity_system.h"
 #include "anatomy/oral_tongue_system.h"
@@ -381,6 +382,8 @@ int main(int argc, char** argv) {
   bs::physiology::SkinShaderUniforms active_skin_uniforms{};
   std::array<float, 4> active_disease_skin_uniforms{0.0f, 0.0f, 0.0f, 0.0f};
   bs::physiology::SystemicDiseaseStack active_disease_stack{};
+  std::string histology_slug;
+  float histology_contraction_01 = 0.25f;
   bs::anatomy::FaceEyeShaderUniforms active_face_uniforms{};
   bs::anatomy::HairShaderUniforms active_hair_uniforms{};
   bs::anatomy::ClothShaderUniforms active_cloth_uniforms{};
@@ -736,6 +739,8 @@ int main(int argc, char** argv) {
       }
     }
     else if (k == "--vehicle") vehicle_name = v;
+    else if (k == "--histology") histology_slug = v;
+    else if (k == "--sarcomere-contraction") histology_contraction_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     else if (k == "--steer") drivesim_steer_deg = std::clamp(std::strtof(v.c_str(), nullptr), -540.0f, 540.0f);
     else if (k == "--shift") drivesim_shift_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     else if (k == "--brake") drivesim_brake_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
@@ -810,6 +815,17 @@ int main(int argc, char** argv) {
       lay.include_fixed_bridge = ep.bridge;
       lay.include_root_canal_endo = ep.endo;
       (void)bs::add_pathology_layer(g, lay);
+    }
+    if (!histology_slug.empty()) {
+      bs::anatomy::HistologyBuildOptions hopt{};
+      (void)bs::anatomy::parse_histology_specimen_kind(histology_slug, hopt.kind);
+      hopt.contraction_01 = histology_contraction_01;
+      if (active_disease_stack.count > 0u) hopt.disease_stack = &active_disease_stack;
+      const auto hres = bs::anatomy::build_histology_specimen(g, hopt);
+      std::printf("[bs_studio_render] Stage 4.27 3D Histology Specimen (%s, span=%.1f um, layers=%zu, tris=%zu)\n",
+                  bs::anatomy::histology_specimen_name(hres.kind), hres.biological_span_um,
+                  hres.layers_built, hres.total_triangles);
+      return hres.specimen;
     }
     const auto d = bs::anatomy::derive_dimorphism_profile(g);
     auto sk = has_ssm ? ssm.evaluate_region(target, g, d, true, 0.0f)

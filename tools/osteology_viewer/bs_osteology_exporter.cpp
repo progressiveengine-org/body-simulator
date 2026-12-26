@@ -29,6 +29,7 @@
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
+#include "anatomy/histology_micro_system.h"
 #include "anatomy/lacrimal_tear_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
@@ -852,6 +853,34 @@ int main(int argc, char** argv) {
                 manifest.empty() ? 0 : static_cast<int>(manifest.back().morphable),
                 enable_rig ? 1 : 0,
                 is_full_body ? "full" : "regions");
+  }
+
+  // Export Stage 4.27 Sub-Millimeter 3D Histological & Cellular Micro-Anatomy Specimens (3.2 um - 1.8 mm)!
+  struct HistologyExportEntry {
+    const char* key;
+    bs::anatomy::HistologySpecimenKind kind;
+  };
+  constexpr HistologyExportEntry kHistologyTargets[] = {
+      {"HistologyRenalNephron",     bs::anatomy::HistologySpecimenKind::RenalNephron},
+      {"HistologyHepaticLobule",    bs::anatomy::HistologySpecimenKind::HepaticLobule},
+      {"HistologyIntestinalVillus", bs::anatomy::HistologySpecimenKind::IntestinalVillus},
+      {"HistologyPancreaticIslet",  bs::anatomy::HistologySpecimenKind::PancreaticIslet},
+      {"HistologySarcomereNmj",     bs::anatomy::HistologySpecimenKind::SarcomereNmj},
+  };
+  for (const auto& ht : kHistologyTargets) {
+    bs::anatomy::HistologyBuildOptions hopt{};
+    hopt.kind = ht.kind;
+    hopt.anterior_cutaway = true;
+    hopt.contraction_01 = 0.25f;
+    auto hres = bs::anatomy::build_histology_specimen(f28, hopt);
+    bs::anatomy::ProceduralSkeleton empty_m{}, empty_a{};
+    append_morph_bundle_entry(
+        hres.specimen, empty_m, empty_a, ht.key, "Histology_SubMm_Micro3D", false, bin_regions, manifest);
+    if (!manifest.empty()) {
+      manifest.back().bin_file = "osteology_regions.bin";
+    }
+    std::printf("[atlas_export] %-24s [Histology_SubMm_Micro3D]: %6zu tris (span=%.1f um, layers=%zu)\n",
+                ht.key, hres.total_triangles, hres.biological_span_um, hres.layers_built);
   }
 
   {

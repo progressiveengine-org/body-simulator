@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v129"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v130"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -273,6 +273,21 @@ def main() -> int:
                      "--skin-res", "1024", "--yaw", "32", "--pitch", "10", "--cam-x", "0.25", "--cam-y", "-0.14",
                      "--dist", "0.56", "--fov", "28", "--width", "1024", "--height", "1024",
                      "--out", f"{out}/{tag}_d04_ipf_digital_clubbing_cyanosis.png"],
+
+        # Sheet 15 — Stage 4.27 3D Sub-Millimeter Histological & Cellular Micro-Anatomy Specimens (6-Panel Atlas!)
+        [exe, "--histology", "nephron", "--preset", "studio", "--yaw", "16", "--pitch", "8", "--dist", "0.62",
+         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi01_renal_nephron_glomerulus.png"],
+        [exe, "--histology", "lobule", "--preset", "studio", "--yaw", "24", "--pitch", "24", "--dist", "0.62",
+         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi02_hepatic_lobule_6triads.png"],
+        [exe, "--histology", "villus", "--preset", "studio", "--yaw", "18", "--pitch", "10", "--dist", "0.58",
+         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi03_intestinal_villus_lacteal.png"],
+        [exe, "--histology", "islet", "--preset", "studio", "--yaw", "22", "--pitch", "12", "--dist", "0.62",
+         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi04_pancreatic_islet_langerhans.png"],
+        [exe, "--histology", "sarcomere", "--preset", "studio", "--yaw", "20", "--pitch", "16", "--dist", "0.60",
+         "--fov", "28", "--width", "800", "--height", "800", "--out", f"{out}/{tag}_mi05_sarcomere_myosin_actin_nmj.png"],
+        [exe, "--histology", "villus", "--disease", "celiac:0.95", "--preset", "studio", "--yaw", "18", "--pitch", "10",
+         "--dist", "0.58", "--fov", "28", "--width", "800", "--height", "800",
+         "--out", f"{out}/{tag}_mi06_celiac_marsh3_villous_atrophy.png"],
     ]
 
     # Sheet 0 — Full 12-Character Baunatal Union Cast Grid (Stage 4.28 Natural North-Window Daylight IBL!)
@@ -417,6 +432,26 @@ def main() -> int:
            ("C. Cushing's Syndrome + Psoriasis Vulgaris: 3D Moon Facies, Facial Plethora, Buffalo Hump & Hairline Plaques", f"{out}/{tag}_d03_cushing_moonface_hump_psoriasis.png"),
            ("D. Chronic Hypoxia (IPF/COPD): 3D Hippocratic Digital Clubbing, Watch-Glass Nails & Cyanotic Nailbeds", f"{out}/{tag}_d04_ipf_digital_clubbing_cyanosis.png")])
 
+    # Sheet 15 — 6-Panel 3x2 Sub-Millimeter 3D Histological & Cellular Micro-Anatomy Atlas!
+    hist_items = [
+        ("1. Kidney Nephron (1800 um): Bowman's Cup, Glomerulus, PCT/Henle/DCT & Vasa Recta", f"{out}/{tag}_mi01_renal_nephron_glomerulus.png"),
+        ("2. Hepatic Lobule (1200 um): Central Vein, 6 Portal Triads, Hepatocyte Plates & Bile", f"{out}/{tag}_mi02_hepatic_lobule_6triads.png"),
+        ("3. Intestinal Villus (900 um): Enterocytes, Goblet Cells, Central Lacteal & Crypts", f"{out}/{tag}_mi03_intestinal_villus_lacteal.png"),
+        ("4. Pancreatic Islet (450 um): Beta/Alpha/Delta Cells, Capillaries & Exocrine Acini", f"{out}/{tag}_mi04_pancreatic_islet_langerhans.png"),
+        ("5. Sarcomere & NMJ (2.2 um): Myosin Cross-Bridges, Actin, Z-Discs, T-Tubules & Axon", f"{out}/{tag}_mi05_sarcomere_myosin_actin_nmj.png"),
+        ("6. Clinical Pathology: Celiac Marsh 3 Total Villous Atrophy & Crypt Hyperplasia", f"{out}/{tag}_mi06_celiac_marsh3_villous_atrophy.png"),
+    ]
+    hgrid = Image.new("RGB", (2400, 1740), (14, 18, 26))
+    hdr = ImageDraw.Draw(hgrid)
+    hdr.text((20, 14), f"Body Simulator {tag} — Stage 4.27 3D Sub-Millimeter Organ Histology & Cellular Micro-Anatomy Specimens", fill=(235, 242, 255), font=ft)
+    for idx, (lbl, path) in enumerate(hist_items):
+        r, c = idx // 3, idx % 3
+        x0, y0 = c * 800, 56 + r * 842
+        hdr.rectangle([x0, y0, x0 + 800, y0 + 38], fill=(22, 29, 42))
+        hdr.text((x0 + 12, y0 + 9), lbl, fill=(255, 224, 130), font=fs)
+        hgrid.paste(Image.open(path).resize((800, 800), Image.LANCZOS), (x0, y0 + 38))
+    hgrid.save(os.path.join(out, f"{tag}_sheet15_histology_micro_specimens.png"), optimize=True)
+
     cast_labels = [
         ("#01 Lukas Weber (22) - Speaker", f"{out}/{tag}_c01_lukas.png"),
         ("#02 Artjom Reichert (22) - Spindle", f"{out}/{tag}_c02_artjom.png"),
@@ -442,7 +477,7 @@ def main() -> int:
         gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
         grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
     grid.save(os.path.join(out, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 15 audit sheets (sheet0..sheet14) in {out}", flush=True)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 16 audit sheets (sheet0..sheet15) in {out}", flush=True)
     return 0
 
 
