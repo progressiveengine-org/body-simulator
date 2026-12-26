@@ -852,49 +852,82 @@ def compute_anatomical_attributes(Vf: np.ndarray, F: np.ndarray, mus_pts: np.nda
     ax = np.abs(x)
     N = compute_vertex_normals(Vf, F)
 
-    # 1. Exact nearest-muscle anatomical partition (`part_region`) with zero hip/ribcage misclassification!
-    #    Only vertices whose closest clinical muscle is an actual UpperLimb shaft muscle (J8/J10/J12 or lateral deltoid)
-    #    become Arm (1/2); lateral hips/trochanters stay cleanly in Pelvis/Leg (0/3/4)!
+    # 1. Exact topological + nearest-muscle anatomical partition (`part_region`)!
+    #    Below y = 1.20 m, the hanging left/right arms are 100% topologically disjoint cylinders from
+    #    the torso/hips -> ZERO forearm vertices can ever be misclassified as torso, and ZERO lateral
+    #    hip/trochanter vertices can ever be misclassified as arm!
+    adj = [set() for _ in range(nv)]
+    for a, b, c in F:
+        a_i, b_i, c_i = int(a), int(b), int(c)
+        adj[a_i].add(b_i); adj[a_i].add(c_i)
+        adj[b_i].add(a_i); adj[b_i].add(c_i)
+        adj[c_i].add(a_i); adj[c_i].add(b_i)
+
+    sub_y120 = set(int(i) for i in range(nv) if y[i] < 1.20)
+    vis_sub = set()
+    arm_state = np.zeros(nv, dtype=np.uint8)
+    topo_locked = np.zeros(nv, dtype=bool)
+    for u in sub_y120:
+        if u in vis_sub:
+            continue
+        comp = []
+        st = [u]
+        vis_sub.add(u)
+        while st:
+            cur = st.pop()
+            comp.append(cur)
+            for nb in adj[cur]:
+                if nb in sub_y120 and nb not in vis_sub:
+                    vis_sub.add(nb)
+                    st.append(nb)
+        if len(comp) < 50:
+            continue
+        mx = float(np.mean(x[comp]))
+        if mx > 0.14:
+            arm_state[comp] = 1
+            topo_locked[comp] = True
+        elif mx < -0.14:
+            arm_state[comp] = 2
+            topo_locked[comp] = True
+        else:
+            arm_state[comp] = 0
+            topo_locked[comp] = True
+
+    # Above y >= 1.20 (shoulder/axilla junction), classify via nearest clinical UpperLimb muscle + normal guards
     mus_ja = mus_jdata[:, 0]
     is_arm_mus_l = (mus_regs == 2) & ((mus_ja == 8) | (mus_ja == 10) | (mus_ja == 12) | ((mus_ja == 6) & (mus_pts[:, 0] > 0.165)))
     is_arm_mus_r = (mus_regs == 2) & ((mus_ja == 9) | (mus_ja == 11) | (mus_ja == 13) | ((mus_ja == 7) & (mus_pts[:, 0] < -0.165)))
-    # Build clean class ID per muscle point: 0=Trunk/Hip/Head, 1=ArmL, 2=ArmR
     m_cls = np.zeros(len(mus_pts), dtype=np.uint8)
     m_cls[is_arm_mus_l] = 1
     m_cls[is_arm_mus_r] = 2
 
+    upper_idx = np.where(~topo_locked)[0]
     nn_cls = np.zeros(nv, dtype=np.uint8)
     bs = 512
     m_norm2 = np.sum(mus_pts * mus_pts, axis=1)[None, :]
-    for i in range(0, nv, bs):
-        q = Vf[i:i + bs]
+    for i in range(0, len(upper_idx), bs):
+        sub_i = upper_idx[i:i + bs]
+        q = Vf[sub_i]
         d2 = np.sum(q * q, axis=1, keepdims=True) + m_norm2 - 2.0 * (q @ mus_pts.T)
         nn = np.argmin(d2, axis=1)
-        nn_cls[i:i + bs] = m_cls[nn]
+        nn_cls[sub_i] = m_cls[nn]
 
-    # Extra anatomical & surface-normal consistency guards:
-    # 1) Below y = 1.06, hip/trochanter sits inside |x| < 0.215 and NEVER belongs to the hanging forearm!
-    # 2) Inside the axillary cleft (y in [1.06..1.35]):
-    #    - Outward-facing lateral chest wall (nx * sign(x) > +0.30, |x| < 0.168) is ALWAYS Torso (0)!
-    #    - Inward-facing medial inner arm   (nx * sign(x) < -0.30, |x| > 0.132) is ALWAYS Arm (1/2)!
-    is_arm_l = (nn_cls == 1) & (x > 0.140) & (y > 0.81) & ~((y < 1.06) & (x < 0.215))
-    is_arm_r = (nn_cls == 2) & (x < -0.140) & (y > 0.81) & ~((y < 1.06) & (x > -0.215))
+    up_arm_l = (~topo_locked) & (nn_cls == 1) & (x > 0.140)
+    up_arm_r = (~topo_locked) & (nn_cls == 2) & (x < -0.140)
+    in_ax = (~topo_locked) & (y <= 1.35)
+    up_arm_l[in_ax & (x > 0.0) & (x < 0.168) & (N[:, 0] > 0.30)] = False
+    up_arm_r[in_ax & (x < 0.0) & (x > -0.168) & (N[:, 0] < -0.30)] = False
+    up_arm_l[in_ax & (x > 0.132) & (N[:, 0] < -0.30)] = True
+    up_arm_r[in_ax & (x < -0.132) & (N[:, 0] > 0.30)] = True
+    arm_state[up_arm_l] = 1
+    arm_state[up_arm_r] = 2
 
-    in_ax = (y >= 1.06) & (y <= 1.35)
-    is_arm_l[in_ax & (x > 0.0) & (x < 0.168) & (N[:, 0] > 0.30)] = False
-    is_arm_r[in_ax & (x < 0.0) & (x > -0.168) & (N[:, 0] < -0.30)] = False
-    is_arm_l[in_ax & (x > 0.132) & (N[:, 0] < -0.30)] = True
-    is_arm_r[in_ax & (x < -0.132) & (N[:, 0] > 0.30)] = True
-
-    # 2-pass majority-vote cleanup + KEEP ONLY THE SINGLE LARGEST CONNECTED COMPONENT per arm!
-    # Guarantees ZERO disconnected Arm islands on the lateral hip/flank!
-    adj = [set() for _ in range(nv)]
-    for a, b, c in F:
-        adj[a].add(b); adj[a].add(c); adj[b].add(a); adj[b].add(c); adj[c].add(a); adj[c].add(b)
-    arm_state = np.where(is_arm_l, 1, np.where(is_arm_r, 2, 0)).astype(np.uint8)
+    # 2-pass majority-vote cleanup strictly on the shoulder/axilla junction (y >= 1.19), then single-component check!
     for _ in range(2):
         nxt = arm_state.copy()
         for i in range(nv):
+            if topo_locked[i]:
+                continue
             nbs = adj[i]
             if not nbs:
                 continue
@@ -927,6 +960,15 @@ def compute_anatomical_attributes(Vf: np.ndarray, F: np.ndarray, mus_pts: np.nda
                 arm_state[minor] = 0
     is_arm_l = (arm_state == 1)
     is_arm_r = (arm_state == 2)
+
+    # Hard assertion: ZERO arm/torso boundary edges below y = 1.18!
+    min_arm_torso_y = 9.9
+    for a, b, c in F:
+        for u, v in ((int(a), int(b)), (int(b), int(c)), (int(c), int(a))):
+            if (arm_state[u] == 0) != (arm_state[v] == 0):
+                min_arm_torso_y = min(min_arm_torso_y, float(y[u]), float(y[v]))
+    print(f"[envelope_builder]    Arm/Torso boundary min_y={min_arm_torso_y:.3f}m (expected >= 1.19m)")
+    assert min_arm_torso_y >= 1.18, f"Arm/torso seam leaked onto forearm at y={min_arm_torso_y:.3f}!"
 
     # Inguinal V anteriorly (y ~ 0.88 laterally -> 0.80 medially) & infragluteal fold posteriorly (y ~ 0.785)
     ant_w = smoothstep(-0.02, 0.04, z)
@@ -1399,10 +1441,115 @@ def main():
         Vm_dec[i:i + bs] = q + dm_hi[nn]
         Va_dec[i:i + bs] = q + da_hi[nn]
 
-    # Gentle volume-preserving Taubin polish (2 passes) for silk-smooth surface normals
+    # Equalize open boundary cuff rings (eliminates sub-millimeter wrist/ankle cuff slivers that cause
+    # radial normal spikes!) AND iron out the donor supine MRI-table posterolateral hip/gluteal crease
+    # across all 3 archetypes so standing-posture lateral hips & buttocks are natively smooth & convex!
+    def polish_cuffs_and_supine_hip_crease(V_list_in, F_mesh):
+        nv_m = len(V_list_in[0])
+        adj_m = [set() for _ in range(nv_m)]
+        ec_m = Counter()
+        for a, b, c in F_mesh:
+            a_i, b_i, c_i = int(a), int(b), int(c)
+            adj_m[a_i].add(b_i); adj_m[a_i].add(c_i)
+            adj_m[b_i].add(a_i); adj_m[b_i].add(c_i)
+            adj_m[c_i].add(a_i); adj_m[c_i].add(b_i)
+            for u, v in ((a_i, b_i), (b_i, c_i), (c_i, a_i)):
+                ec_m[(u, v) if u < v else (v, u)] += 1
+        b_adj = defaultdict(list)
+        b_set = set()
+        for (u, v), cnt in ec_m.items():
+            if cnt == 1:
+                b_adj[u].append(v); b_adj[v].append(u)
+                b_set.add(u); b_set.add(v)
+        # 1) Equalize edge lengths along every boundary cuff ring (6 passes, preserving cuff y plane)
+        #    plus 2 gentle passes on 1-ring interior neighbors of boundary vertices!
+        b_ring1 = set()
+        for u in b_set:
+            for nb in adj_m[u]:
+                if nb not in b_set:
+                    b_ring1.add(nb)
+        out_list = [V.copy() for V in V_list_in]
+        for V in out_list:
+            for _ in range(8):
+                nxt = V.copy()
+                for u in b_set:
+                    nbs = b_adj[u]
+                    if len(nbs) == 2:
+                        mid = 0.5 * (V[nbs[0]] + V[nbs[1]])
+                        # Equalize tangentially along cuff loop while preserving exact cuff y height!
+                        nxt[u, 0] = 0.50 * V[u, 0] + 0.50 * mid[0]
+                        nxt[u, 2] = 0.50 * V[u, 2] + 0.50 * mid[2]
+                V[:] = nxt
+            for _ in range(3):
+                nxt = V.copy()
+                for u in b_ring1:
+                    nbs = list(adj_m[u])
+                    if nbs:
+                        nxt[u] = 0.65 * V[u] + 0.35 * V[nbs].mean(axis=0)
+                V[:] = nxt
+
+        # 2) Detect & iron out donor supine MRI-table lateral hip/gluteal indentation crease on Trunk/Leg
+        #    (|x| < 0.205, y in [0.68..0.95], |x| > 0.085, z < 0.01) so dot(N, rad) >= 0.45 everywhere!
+        Vf_ref = out_list[0]
+        # Topologically exclude hanging arms below y=1.20 so forearm medial surfaces are NEVER touched!
+        sub_l = set(int(i) for i in range(nv_m) if Vf_ref[i, 1] < 1.20)
+        vis_l = set()
+        is_arm_v = np.zeros(nv_m, dtype=bool)
+        for u in sub_l:
+            if u in vis_l:
+                continue
+            comp = []; st = [u]; vis_l.add(u)
+            while st:
+                cur = st.pop(); comp.append(cur)
+                for nb in adj_m[cur]:
+                    if nb in sub_l and nb not in vis_l:
+                        vis_l.add(nb); st.append(nb)
+            if len(comp) >= 50 and abs(float(np.mean(Vf_ref[comp, 0]))) > 0.14:
+                is_arm_v[comp] = True
+
+        Nf0 = compute_vertex_normals(Vf_ref, F_mesh)
+        rad0 = np.column_stack([Vf_ref[:, 0], np.zeros(nv_m), Vf_ref[:, 2] + 0.030])
+        rad0 /= np.maximum(1e-9, np.linalg.norm(rad0, axis=1, keepdims=True))
+        dots0 = np.einsum("ij,ij->i", Nf0, rad0)
+        sx0 = np.where(Vf_ref[:, 0] >= 0.0, 1.0, -1.0)
+        hip_fold = (
+            (~is_arm_v)
+            & (Vf_ref[:, 1] > 0.68) & (Vf_ref[:, 1] < 0.96)
+            & (np.abs(Vf_ref[:, 0]) > 0.080) & (Vf_ref[:, 2] < 0.015)
+            & ((dots0 < 0.42) | (Nf0[:, 0] * sx0 < -0.02))
+        )
+        # Grow 4-ring smooth transition halo around the supine hip table crease
+        for _ in range(4):
+            nxt_f = hip_fold.copy()
+            for i in np.where(hip_fold)[0]:
+                for nb in adj_m[int(i)]:
+                    if not is_arm_v[nb] and abs(Vf_ref[nb, 0]) > 0.055:
+                        nxt_f[nb] = True
+            hip_fold = nxt_f
+        fold_idx = [int(i) for i in np.where(hip_fold)[0] if int(i) not in b_set]
+        for V in out_list:
+            for _ in range(48):
+                nxt = V.copy()
+                for i in fold_idx:
+                    nbs = list(adj_m[i])
+                    if nbs:
+                        nxt[i] = 0.30 * V[i] + 0.70 * V[nbs].mean(axis=0)
+                V[:] = nxt
+        # Check remaining min dot on lateral hip
+        Nf1 = compute_vertex_normals(out_list[0], F_mesh)
+        m_chk = (~is_arm_v) & (out_list[0][:, 1] > 0.70) & (out_list[0][:, 1] < 0.92) & (np.abs(out_list[0][:, 0]) > 0.14)
+        rad1 = np.column_stack([out_list[0][:, 0], np.zeros(nv_m), out_list[0][:, 2] + 0.030])
+        rad1 /= np.maximum(1e-9, np.linalg.norm(rad1, axis=1, keepdims=True))
+        d1 = np.einsum("ij,ij->i", Nf1, rad1)
+        min_b_len = min(float(np.linalg.norm(out_list[0][u] - out_list[0][v])) * 1000.0 for (u, v), cnt in ec_m.items() if cnt == 1)
+        print(f"[envelope_builder]    Cuff/Hip polish: fold_verts={len(fold_idx)}, min_hip_rad_dot={d1[m_chk].min():+.2f}, min_cuff_edge={min_b_len:.2f}mm")
+        return out_list
+
+    # Gentle volume-preserving Taubin polish (2 passes) + boundary cuff equalization & supine hip crease removal
     Vf_dec = taubin_smooth(Vf_dec, F_dec, passes=2, lock_boundary=True)
     Vm_dec = taubin_smooth(Vm_dec, F_dec, passes=2, lock_boundary=True)
     Va_dec = taubin_smooth(Va_dec, F_dec, passes=2, lock_boundary=True)
+    Vf_dec, Vm_dec, Va_dec = polish_cuffs_and_supine_hip_crease([Vf_dec, Vm_dec, Va_dec], F_dec)
 
     # Verify topology health
     ec = Counter()
