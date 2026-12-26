@@ -50,6 +50,7 @@
 #include "physiology/skin_physiology.h"
 #include "platform/pngwrite.h"
 #include "render/osteology_studio_pbr.h"
+#include "render/procedural_skin_maps.h"
 
 namespace {
 
@@ -337,6 +338,10 @@ int main(int argc, char** argv) {
   bs::anatomy::FaceEyeShaderUniforms active_face_uniforms{};
   bs::anatomy::HairShaderUniforms active_hair_uniforms{};
   bs::anatomy::ClothShaderUniforms active_cloth_uniforms{};
+  bs::render::ProceduralSkinMapParams active_skin_map_params{};
+  bool has_skin_map_params = false;
+  bool disable_skin_maps = false;
+  int skin_map_res = 1536;
   bs::BodyPhenotypeParams pheno{};
   std::string pose_name;
   std::string vehicle_name = "compact";
@@ -371,6 +376,7 @@ int main(int argc, char** argv) {
     if (k == "--anterior-thorax-cutaway") { anterior_thorax_cutaway = true; continue; }
     if (k == "--no-collision-guard") { pose_collision_guard = false; continue; }
     if (k == "--no-cockpit-props") { drivesim_props = false; continue; }
+    if (k == "--no-skin-maps") { disable_skin_maps = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -481,6 +487,8 @@ int main(int argc, char** argv) {
       adipose_mode = v;
     } else if (k == "--skin") {
       skin_mode = v;
+    } else if (k == "--skin-res") {
+      skin_map_res = std::clamp(std::atoi(v.c_str()), 256, 2048);
     } else if (k == "--face") {
       face_mode = v;
     } else if (k == "--hair") {
@@ -1193,6 +1201,7 @@ int main(int argc, char** argv) {
                   static_cast<int>(afrep.conformed_to_live_muscles),
                   afrep.total_triangles_added);
     }
+    bs::physiology::SkinPhysiologyOutput active_skp{};
     if (skin_mode != "none") {
       bs::anatomy::SkinBuildOptions skopt{};
       if (skin_mode == "hemisect" || skin_mode == "dissection") {
@@ -1204,6 +1213,7 @@ int main(int argc, char** argv) {
       }
       skopt.physio_in = skin_phys_in;
       const auto skrep = bs::anatomy::attach_skin_to_skeleton(sk, g, gt_inst, skopt);
+      active_skp = skrep.physio;
       active_skin_uniforms = skrep.physio.shader;
       std::printf("[bs_studio_render] Attached Phase 6B biological skin (%s, preset='%.*s', Fitz=%u, ITA=%.1f deg, mel=%.3f, freck=%.2f, jaund=%.2f, cyano=%.2f, BSA=%.2fm2): %zu tris\n",
                   skin_mode.c_str(), static_cast<int>(gt_inst.preset_id.size()), gt_inst.preset_id.data(),
@@ -1213,8 +1223,8 @@ int main(int argc, char** argv) {
                   skrep.physio.shader.pigment[3], skrep.physio.shader.surface[2],
                   skrep.physio.body_surface_area_m2, skrep.total_triangles_added);
     } else {
-      const auto skp = bs::physiology::evaluate_skin_physiology(g, gt_inst, nullptr, skin_phys_in);
-      active_skin_uniforms = skp.shader;
+      active_skp = bs::physiology::evaluate_skin_physiology(g, gt_inst, nullptr, skin_phys_in);
+      active_skin_uniforms = active_skp.shader;
     }
     const bool want_face = (face_mode == "full" || face_mode == "head" || face_mode == "eyes" ||
                             (face_mode == "auto" && skin_mode == "full"));
@@ -1245,6 +1255,12 @@ int main(int argc, char** argv) {
       }
       const auto frep = bs::anatomy::attach_face_head_to_skeleton(sk, g, gt_inst, fopt);
       active_face_uniforms = frep.shader;
+      if (!disable_skin_maps) {
+        active_skin_map_params = bs::render::build_procedural_skin_map_params(
+            g, gt_inst, active_skp, frep, skin_map_res, 512);
+        if (beard_override_01 >= 0.0f) active_skin_map_params.beard_shadow_01 = beard_override_01;
+        has_skin_map_params = true;
+      }
       std::printf("[bs_studio_render] Attached Stage 2 Head/Face & Gullstrand Eyes (%s, expr='%s', iris=[%.2f,%.2f,%.2f], pupil=%.2f): %zu layers, %zu tris\n",
                   face_mode.c_str(), expression_name.empty() ? "resting" : expression_name.c_str(),
                   frep.shader.iris_color[0], frep.shader.iris_color[1], frep.shader.iris_color[2],
@@ -1280,6 +1296,15 @@ int main(int argc, char** argv) {
         const auto erep = bs::anatomy::attach_extremities_to_skeleton(sk, g, eopt);
         std::printf("[bs_studio_render] Attached Stage 4A Fleshy Extremities (%s, nails=%zu): %zu layers, %zu tris\n",
                     extremities_mode.c_str(), erep.nail_vertices, erep.layers_built, erep.total_triangles_added);
+        // When rendering opaque full exterior skin (NOT X-Ray or hemisected dissection), hide underlying deep hand/foot
+        // phalangeal bones & extensor tendons underneath `Skin_Hands` & `Skin_Feet` so they never poke through flexed digits!
+        if (!xray_mode && skin_mode == "full" && erep.layers_built > 0u) {
+          std::erase_if(sk.parts, [&](const bs::anatomy::ProceduralBoneMesh& p) {
+            if (eopt.include_hands && (p.name == "Hand_L" || p.name == "Hand_R" || p.name == "Muscles_ForearmHand")) return true;
+            if (eopt.include_feet && (p.name == "Foot_L" || p.name == "Foot_R" || p.name == "Muscles_LowerLegFoot")) return true;
+            return false;
+          });
+        }
       }
 
       if (outfit_mode != "none" && outfit_mode != "off") {
@@ -1471,7 +1496,7 @@ int main(int argc, char** argv) {
   }
 
   // Flatten vertex & index arrays
-  std::vector<float> vpos, vnrm, vmat, vao, vfib;
+  std::vector<float> vpos, vnrm, vmat, vao, vfib, vuv;
   std::vector<uint32_t> idxs;
   std::array<float, 3> bmin{1e9f, 1e9f, 1e9f}, bmax{-1e9f, -1e9f, -1e9f};
   const std::array<float, 3> head_ctr  = !head_centers.empty() ? head_centers[0] : std::array<float, 3>{0, 0, 0};
@@ -1485,6 +1510,7 @@ int main(int argc, char** argv) {
     const bool has_ao = (p.vertex_ao.size() == nv);
     const bool has_vm = (p.vertex_material.size() == nv);
     const bool has_fib = (p.vertex_fiber_oct.size() == nv * 2u);
+    const bool has_uv = (p.vertex_uv.size() == nv * 2u);
     const uint8_t def_m = static_cast<uint8_t>(p.material);
     for (uint32_t i = 0; i < nv; ++i) {
       const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
@@ -1497,6 +1523,8 @@ int main(int argc, char** argv) {
       vao.push_back(has_ao ? static_cast<float>(p.vertex_ao[i]) / 255.0f : 0.88f);
       vfib.push_back(has_fib ? (static_cast<float>(p.vertex_fiber_oct[i * 2u + 0u]) / 127.0f) : 0.0f);
       vfib.push_back(has_fib ? (static_cast<float>(p.vertex_fiber_oct[i * 2u + 1u]) / 127.0f) : 1.0f);
+      vuv.push_back(has_uv ? p.vertex_uv[i * 2u + 0u] : 0.0f);
+      vuv.push_back(has_uv ? p.vertex_uv[i * 2u + 1u] : 0.0f);
     }
     for (uint32_t idx : p.indices) idxs.push_back(vbase + idx);
   }
@@ -1589,7 +1617,7 @@ int main(int argc, char** argv) {
     glEnableVertexAttribArray(loc);
     glVertexAttribPointer(loc, comps, GL_FLOAT, GL_FALSE, 0, nullptr);
   };
-  up_buf(0, vpos, 3); up_buf(1, vnrm, 3); up_buf(2, vmat, 1); up_buf(3, vao, 1); up_buf(4, vfib, 2);
+  up_buf(0, vpos, 3); up_buf(1, vnrm, 3); up_buf(2, vmat, 1); up_buf(3, vao, 1); up_buf(4, vfib, 2); up_buf(5, vuv, 2);
   GLuint ibo = 0;
   glGenBuffers(1, &ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
@@ -1605,6 +1633,33 @@ int main(int argc, char** argv) {
   glEnableVertexAttribArray(0);
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
   glBindVertexArray(0);
+
+  // Synthesize & upload Stage 4.5 (v114) 11-layer mipmapped procedural facial skin & optical eye GPU textures!
+  GLuint tex_face_chromo = 0u, tex_face_micro = 0u, tex_eye = 0u;
+  int has_gpu_skin_maps = 0;
+  if (has_skin_map_params && !xray_mode) {
+    const auto pack = bs::render::synthesize_procedural_skin_maps(active_skin_map_params);
+    auto upload_mip_rgba = [](int res, const std::vector<uint8_t>& data) -> GLuint {
+      GLuint t = 0u;
+      glGenTextures(1, &t);
+      glBindTexture(GL_TEXTURE_2D, t);
+      glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, res, res, 0, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
+      glGenerateMipmap(GL_TEXTURE_2D);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glBindTexture(GL_TEXTURE_2D, 0);
+      return t;
+    };
+    tex_face_chromo = upload_mip_rgba(pack.face_res, pack.face_chromo_rgba);
+    tex_face_micro  = upload_mip_rgba(pack.face_res, pack.face_micro_rgba);
+    tex_eye         = upload_mip_rgba(pack.eye_res, pack.eye_iris_sclera_rgba);
+    has_gpu_skin_maps = 1;
+    std::printf("[bs_studio_render] Synthesized 11-layer procedural skin (%dx%d) & optical eye (%dx%d) mipmapped maps\n",
+                pack.face_res, pack.face_res, pack.eye_res, pack.eye_res);
+  }
 
   // Build 4-pass render targets (Shadow 4096px for 2K/4K/8K, MRT HDR Scene, Half-Res SSAO, Quarter-Res Bloom, Output)
   // Prefer GL_DEPTH_COMPONENT32F (GL_FLOAT) over GL_DEPTH_COMPONENT24 to guarantee zero depth-unpack contour banding on Mesa llvmpipe!
@@ -1795,6 +1850,15 @@ int main(int argc, char** argv) {
   glUniformMatrix4fv(glGetUniformLocation(p_bone, "uLightVP"), 1, GL_FALSE, light_vp.data());
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, sh_depth);
   glUniform1i(glGetUniformLocation(p_bone, "uShadowMap"), 0);
+  if (has_gpu_skin_maps == 1) {
+    glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tex_face_chromo);
+    glUniform1i(glGetUniformLocation(p_bone, "uFaceChromoTex"), 1);
+    glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tex_face_micro);
+    glUniform1i(glGetUniformLocation(p_bone, "uFaceMicroTex"), 2);
+    glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, tex_eye);
+    glUniform1i(glGetUniformLocation(p_bone, "uEyeTex"), 3);
+  }
+  glUniform1i(glGetUniformLocation(p_bone, "uHasProcSkinMaps"), has_gpu_skin_maps);
   glUniform1i(glGetUniformLocation(p_bone, "uUseShadow"), 1);
   glUniform1f(glGetUniformLocation(p_bone, "uShadowTexel"), 1.0f / static_cast<float>(sh_size));
   glUniform1f(glGetUniformLocation(p_bone, "uShadowHalf"), sh_half);

@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "anatomy/face_head_system.h"
+#include "core/body_params.h"
+#include "core/human_genotype.h"
+#include "physiology/skin_physiology.h"
+
+namespace bs::render {
+
+/// Input parameters driving 100% deterministic, zero-scan biophysical facial skin & optical eye map synthesis.
+struct ProceduralSkinMapParams {
+  int face_res = 1536;          // Square UV resolution for `Skin_HeadFace` (1536x1536 -> ~0.18 mm/texel across face!)
+  int eye_res = 512;            // Square polar/planar UV resolution for `Eyes_GullstrandGlobes` iris + sclera
+  uint32_t seed = 0x51A42030u;  // Deterministic per-character seed for asymmetric freckles, moles, capillaries & crypts
+  bool is_male = false;
+  float age_years = 23.0f;
+  float melanin_01 = 0.08f;     // Epidermal eumelanin fraction (0.015..0.46)
+  float pheomelanin_01 = 0.04f; // Epidermal pheomelanin fraction
+  float freckle_01 = 0.25f;     // MC1R / IRF4 ephelides density
+  float sebum_01 = 0.45f;       // T-zone sebum oiliness
+  float elastosis_01 = 0.05f;   // Age / solar elastosis micro-rhomboid & wrinkle depth
+  float beard_shadow_01 = 0.0f; // Male androgenic subdermal 5-o'clock follicular shadow density
+  float hair_graying_01 = 0.0f; // IRF4 graying fraction for hairline/brow shadow tone
+  float eyebrow_scar_01 = 0.0f; // Maxim Walter diagonal left eyebrow healed fibrotic scar
+  float cheek_burn_01 = 0.0f;   // Nico Becker right malar healed arc-burn plaque
+  float epicanthus_01 = 0.0f;   // EDAR medial upper-eyelid fold crease adjustment
+  float smile_01 = 0.0f;        // FACS AU6/AU12 dynamic crow's-feet & nasolabial crease boost
+  float frown_01 = 0.0f;        // FACS AU4 dynamic glabellar "11" furrow boost
+  float jaundice_01 = 0.0f;     // Clinical hyperbilirubinemia scleral + cutaneous icterus
+  float iris_melanin_01 = 0.12f;
+  float iris_rgb[3] = {0.14f, 0.42f, 0.72f};
+  float pupil_radius_01 = 0.28f;
+};
+
+/// Synthesized multi-channel GPU textures (RGBA8 interleaved, tightly packed, ready for `glTexImage2D` + mipmaps).
+struct ProceduralSkinMapPack {
+  int face_res = 0;
+  int eye_res = 0;
+
+  // `face_chromo_rgba`:
+  //   R = Local epidermal melanin modulation (0.5 = neutral; >0.5 darker freckles/moles/lentigines/crease; <0.5 pale scar/white-roll)
+  //   G = Local dermal hemoglobin / capillary perfusion (malar blush, nasal-tip warmth, alar telangiectasia, lip vascularity)
+  //   B = Local follicular shadow & micro-cavity occlusion (5-o'clock beard dots, brow bed, baby-hair hairline, pore/wrinkle AO)
+  //   A = Smooth anti-aliased vermilion lip mask [0..1] (Cupid's bow M-arch + wet/dry border; zero polygon staircases!)
+  std::vector<uint8_t> face_chromo_rgba;
+
+  // `face_micro_rgba`:
+  //   R = Tangent-space micro-relief dH/du (128 = flat; cristae cutis islands, sulci cutis, zonal pores, lip fissures, wrinkles, scars)
+  //   G = Tangent-space micro-relief dH/dv (128 = flat)
+  //   B = Micro-cavity specular occlusion (0 inside deep pores/sulci/wrinkles, 255 on convex cristae domes & lip white-roll!)
+  //   A = Per-zone sebum / moisture / roughness lift (oily T-zone, moist inner lip wet-line, glossy scar, matte cheek)
+  std::vector<uint8_t> face_micro_rgba;
+
+  // `eye_iris_sclera_rgba`:
+  //   RGB = Linear-encoded clean-room optical iris (layered wavy collagen trabeculae, scalloped amber collarette,
+  //         elliptical Fuchs crypts, contraction furrows, feathered limbus) & episcleral capillary sclera
+  //   A   = Specular/corneal radial zone & subtle upper-eyelid shadow attenuation
+  std::vector<uint8_t> eye_iris_sclera_rgba;
+};
+
+/// Populates `ProceduralSkinMapParams` cleanly from live `BodyGenome`, `HumanGenotype`, `SkinPhysiologyOutput`,
+/// and `FacialIdentityParams` / `FacialExpressionFacs`!
+[[nodiscard]] ProceduralSkinMapParams build_procedural_skin_map_params(
+    const BodyGenome& genome,
+    const HumanGenotype& genotype,
+    const physiology::SkinPhysiologyOutput& skin_phys,
+    const anatomy::FaceHeadBuildResult& face_res,
+    int face_res_px = 1536,
+    int eye_res_px = 512) noexcept;
+
+/// Synthesizes all 11 biophysical skin & optical eye layers into tightly packed mipmap-ready RGBA8 buffers.
+[[nodiscard]] ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapParams& p);
+
+}  // namespace bs::render

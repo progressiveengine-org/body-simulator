@@ -1,5 +1,29 @@
 # Body Simulator — Autonomous SOTA Progress Log
 
+## v114 — Stage 4.5: 11-Layer Biophysical Procedural Skin & Optical Eye Surface Engine + v113 Seamless Fixes
+- **100% Procedural Multi-Layer Facial Skin & Optical Eye Synthesizer** (`src/render/procedural_skin_maps.{h,cpp}`, `src/anatomy/skeleton_mesh.h`, `src/anatomy/face_head_system.cpp`):
+  - Synthesizes deterministic, zero-scan mipmapped GPU maps (`1536x1536` / `2048x2048` facial chromophore + Sobel micro-relief maps locked 1:1 to `BFAC0001` rest-pose UVs + `512x512` azimuthal-equidistant optical eye map) directly from `BodyGenome`, `HumanGenotype`, `SkinPhysiologyOutput`, and live FACS:
+    1. Continuous anatomical facial **Langer-line tension tensor field** (concentric around orbits/mouth, horizontal forehead, oblique malar/jaw).
+    2. 2-scale domain-warped Voronoi **convex `Cristae Cutis` micro-domes & sharp `Sulci Cutis` furrows** oriented along Langer lines.
+    3. **Zonal sebaceous pores** (`220-350 um` concave funnels w/ perifollicular collars on T-zone/nose/medial cheeks, `0` on eyelids/lips) & **micro-cavity specular occlusion** (`face_micro_rgba.b`).
+    4. Melanin/pheomelanin-shielded **recursive Murray's-Law branching micro-capillary trees** along alar creases & mature cheeks + infraorbital venous tear trough.
+    5. Irregular multi-scale **`MC1R`/`IRF4` ephelides freckles**, mature solar lentigines, and 4 unique deterministic natural nevi (moles) per character.
+    6. Anti-aliased **Cupid's-bow vermilion lip cushion**, raised pale **white-roll margin ridge**, **radial vertical lip micro-fissures**, inner wet-line, oral commissure pockets, and philtral columns.
+    7. Periorbital micro-anatomy (**supratarsal upper-eyelid fold crease** w/ `EDAR` epicanthus adaptation + lash-root micro-follicle stippling).
+    8. Male **subdermal 5-o'clock beard follicular shadow**, feathered eyebrow bed, and soft **baby-hair hairline transition**.
+    9. Organic warped **age + FACS expression wrinkles** (frontalis forehead, glabellar "11", crow's feet, nasolabial folds, mature perioral lines).
+    10. Signature healed fibrotic clinical scars (Maxim diagonal left eyebrow scar, Nico right cheek electrical arc-burn plaque).
+    11. **Clean-Room 512x512 Optical Iris & Sclera**: 2-layer wavy stromal collagen trabeculae (zero gear-tooth spikes), scalloped amber collarette, 22 elliptical dark Fuchs crypts, light-eye Wolfflin nodules, pupillary ruff, mature corneal arcus haze, feathered limbus, recursive branching episcleral capillaries, clinical scleral icterus, and physical upper-eyelid shadow gradient.
+- **Penner-Borshukov RGB Skin SSS + Jimenez Dual-Lobe Specular + Vellus Peach-Fuzz** (`src/render/osteology_studio_pbr.cpp`, `tools/native_studio_render/bs_studio_render.cpp`, `tools/osteology_viewer/index.html` `?v=114`):
+  - Added screen-space cotangent TBN micro-normal decoding (`perturbNormalUv`) from mipmapped Sobel gradients, **Penner & Borshukov (2011) pre-integrated RGB skin diffusion** with warm crimson terminator glow, **Jimenez (2015) dual-lobe skin specular** (sharp oily sebum + broad velvety keratin) multiplied by physical micro-cavity specular occlusion, **vellus peach-fuzz grazing rim**, and Snell anterior-chamber parallax + corneal refractive caustics on textured optical eyes.
+  - Upgraded analytical 3D body/limb/hand/foot skin with convex `Cristae Cutis` domes, sharp `Sulci Cutis`, micro-cavity specular occlusion, and dorsal hand/forearm subdermal venous marbling.
+- **5 Surgical Visual Fixes from 1:1 `v113` Audit**:
+  - Welded coincident shoulder/hip boundary vertices between `Skin_IntegumentTorso` and `Skin_IntegumentLimbs` in `clothing_props_system.cpp` (`merge_skin_substrate`), fixed open boundary pinning during Laplacian smoothing, and strengthened bust/chest bridging -> eliminates all shoulder gaps, hip holes, and nipple/navel imprints across all 12 Baunatal outfits.
+  - Replaced opaque eyeglass lens discs (`emit_eyeglasses`) with open thin anti-reflective inner bevel rings so eyes stay 100% legible through Doc's & Jonas's glasses.
+  - Enforced 3D soft-tissue clearance over live `Jaw`, `Teeth` (closed mouth), and nasal `Head` bone in `face_head_system.cpp` -> eliminates mature chin/incisor poke-through on `#05 Anna` and nasal bridge poke-through on `#06 Timur`.
+  - Softened scalp hairline root taper/recess & boosted eyebrow/beard strand density (`3650` beard strands) in `hair_system.cpp`, and suppressed subcutaneous deep hand/foot bones/tendons under opaque exterior `Skin_Hands`/`Skin_Feet` (`bs_studio_render.cpp` & WebGL2 viewer when `showSkin == true`, preserving all 206 bones in X-Ray & tests).
+- **Verification**: Added 34th CTest suite `tests/procedural_skin_maps_test.cpp` (across `FULL` + `CENSORED`), `--skin-res` / `--no-skin-maps` CLI flags, and 4-sheet `v114` 2K A/B skin macro + Baunatal cast audit suite.
+
 ## v113 — Stage 4: Seamless Fleshy Hands & Feet (+20 Keratin Nails) & Layered Baunatal Character Outfits + Signature Props
 - **High-Resolution Adult Extremities Atlas (`BEXT0001`, Stage 4A)** (`tools/extremities/build_extremity_atlas.py`, `src/anatomy/extremity_atlas.{h,cpp}`, `src/anatomy/extremity_system.{h,cpp}`, `origin/ci-atlases:bodyparts3d/bs_extremity_atlas.bin.gz`):
   - Extracted exact MakeHuman CC0 1.0 bilateral 5-finger adult hands & 5-toe feet (`V=5,436, T=10,768, non_manifold=0`, 96 wrist/ankle cuff verts, `794` biological keratin nail vertices across all 20 fingernails & toenails) registered onto exact `BENV0002` DQS wrist/ankle cuffs across F23/M25/F85.

@@ -1605,6 +1605,8 @@
     float anisoActive = 0.0, anisoRoughT = 0.32, anisoRoughB = 0.60;
     vec3 anisoT = vec3(0.0, 1.0, 0.0), anisoB = vec3(1.0, 0.0, 0.0);
     vec3 sheenTint = vec3(0.92, 0.80, 0.82);
+    float skinSpecOcc = 1.0, skinDualRough2 = 0.64, skinDualMix = 0.0, skinPeachFuzz = 0.0;
+    vec3 skinPeachCol = vec3(0.98, 0.88, 0.82);
     float ageOss = clamp(uAgeMorph, 0.0, 1.0);
     float bakedAo = clamp(vAo, 0.22, 1.0);
 
@@ -2443,7 +2445,7 @@
         rough = 0.22; sss = 0.74; coat = 0.62; coatRough = 0.12; sssTint = vec3(1.00, 0.88, 0.34);
       }
     } else if (mId == 43) {
-      // Stage 2 (v111) Clean-Room Gullstrand (1911) Physical Optical Iris + Corneal Refraction & Caustics
+      // Stage 4.5 (v114) Clean-Room Gullstrand (1911) Physical Optical Iris (layered woven collagen, ZERO gear spikes!)
       float irisAct = step(0.01, uIrisColor.x + uIrisColor.y + uIrisColor.z);
       vec3 stromaTarget = mix(vec3(0.16, 0.42, 0.68), clamp(uIrisColor.rgb, vec3(0.03), vec3(0.95)), irisAct);
       float irisMel     = mix(0.08, clamp(uIrisColor.a, 0.02, 0.98), irisAct);
@@ -2457,35 +2459,37 @@
       vec2 irisUV = radDir * rIris + vRefr.xy * (0.22 * (1.0 - 0.35 * rIris));
       float rRefr = clamp(length(irisUV), 0.0, 1.05);
       float ang   = atan(irisUV.y, irisUV.x);
+      vec2 csA    = vec2(cos(ang), sin(ang));
 
-      float nStroma = fbm3(vec3(cos(ang) * 5.2, sin(ang) * 5.2, rRefr * 9.5) + lp * 45.0);
-      float radialA = 0.5 + 0.5 * sin(ang * 46.0 + nStroma * 5.4 + sin(ang * 13.0) * 1.4);
-      float radialB = 0.5 + 0.5 * sin(ang * 98.0 - rRefr * 16.0 + nFine * 3.4);
-      float crypts  = smoothstep(0.24, 0.78, fbm3(vec3(irisUV * 12.0, 1.7) + lp * 60.0));
-      float fuchs   = smoothstep(0.62, 0.88, crypts * 0.65 + (1.0 - radialA) * 0.35) * smoothstep(pupilR + 0.05, 0.55, rRefr) * (1.0 - smoothstep(0.65, 0.92, rRefr));
+      float w1 = fbm3(vec3(csA * 3.8 + rRefr * 2.1, rRefr * 4.5));
+      float w2 = fbm3(vec3(csA * 8.6 + w1 * 1.4, rRefr * 7.5));
+      float fLay = clamp(w1 * 0.46 + w2 * 0.54, 0.0, 1.0);
+      float crypts = smoothstep(0.62, 0.88, fbm3(vec3(irisUV * 12.0, 1.7) + lp * 50.0)) * smoothstep(pupilR + 0.05, 0.52, rRefr) * (1.0 - smoothstep(0.68, 0.94, rRefr));
 
       vec3 deepCrypt = stromaTarget * vec3(0.32, 0.36, 0.44);
       vec3 brightFib = min(vec3(0.95), stromaTarget * vec3(1.52, 1.48, 1.38) + vec3(0.06, 0.08, 0.08) * (1.0 - irisMel));
-      vec3 stroma = mix(deepCrypt, stromaTarget, smoothstep(0.14, 0.74, radialA * 0.55 + nStroma * 0.45));
-      stroma = mix(stroma, brightFib, smoothstep(0.50, 0.90, radialA * 0.52 + radialB * 0.48) * (0.68 - 0.28 * irisMel));
-      stroma *= (1.0 - 0.38 * fuchs);
+      vec3 stroma = mix(deepCrypt, brightFib, smoothstep(0.16, 0.86, fLay));
+      stroma *= (1.0 - 0.44 * crypts);
 
-      float collarette = smoothstep(pupilR + 0.01, pupilR + 0.12, rRefr) * (1.0 - smoothstep(pupilR + 0.14, pupilR + 0.32, rRefr));
+      float colR = 0.43 + (w1 - 0.5) * 0.13;
+      float collarette = exp(-pow((rRefr - colR) / 0.09, 2.0));
       vec3 collCol = mix(vec3(0.64, 0.56, 0.30), vec3(0.42, 0.24, 0.08), irisMel);
-      stroma = mix(stroma, collCol, collarette * collAmp * (0.55 + 0.45 * radialB));
+      stroma = mix(stroma, collCol, collarette * collAmp * 0.58);
       float limbal = smoothstep(0.76, 0.99, rRefr);
       stroma = mix(stroma, stromaTarget * vec3(0.18, 0.22, 0.28), limbal * limbDark);
 
       vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
       float causticArc = smoothstep(-0.10, 0.85, dot(normalize(irisUV + vec2(1e-4)), -keyXY))
                        * smoothstep(pupilR + 0.04, 0.52, rRefr) * (1.0 - smoothstep(0.68, 0.96, rRefr));
-      stroma += stromaTarget * (causticArc * (0.62 - 0.24 * irisMel));
+      stroma += stromaTarget * (causticArc * (0.66 - 0.24 * irisMel));
 
-      stroma *= (1.0 - 0.34 * smoothstep(0.15, 0.88, nGeo.y));
+      stroma *= (1.0 - 0.44 * smoothstep(0.10, 0.85, nGeo.y));
+      float ruff = exp(-pow((rRefr - (pupilR + 0.022)) / 0.020, 2.0));
+      stroma *= (1.0 - ruff * 0.45);
       float pupilMask = 1.0 - smoothstep(pupilR - 0.025, pupilR + 0.028, rRefr);
       baseCol = mix(stroma, vec3(0.006, 0.008, 0.012), pupilMask);
       bakedAo = 1.0;
-      rough = 0.025; sss = mix(0.28, 0.0, pupilMask); coat = 1.0; coatRough = 0.012; f0Scalar = 0.026;
+      rough = 0.022; sss = mix(0.30, 0.0, pupilMask); coat = 1.0; coatRough = 0.010; f0Scalar = 0.028;
       sssTint = stromaTarget * 1.25;
     } else if (mId == 42) {
       // Stage 2 (v111) Moist Glossy Cornea & Sclera + Clinical Scleral Icterus (Jaundice)
@@ -2540,15 +2544,16 @@
       float flushS  = mix(0.0, clamp(uSkinFlags.z, 0.0, 1.0), skinActive);
 
       float pxS = length(fwidth(lp));
-      float fadePore = 1.0 - smoothstep(0.00035, 0.0020, pxS);
-      float fadeLine = 1.0 - smoothstep(0.00070, 0.0036, pxS);
+      float fadePore = 1.0 - smoothstep(0.00035, 0.0022, pxS);
+      float fadeLine = 1.0 - smoothstep(0.00075, 0.0040, pxS);
       vec3 wSk = vec3(nMacro, nMid, nFine) - 0.5;
-      float pCell = voronoiEdge3(lp * 1150.0 + wSk * 0.45);
-      float porePit = (1.0 - smoothstep(0.015, 0.14, pCell)) * fadePore;
-      float lA = sin((lp.x * 920.0 + lp.y * 680.0 + lp.z * 540.0) + nMid * 4.5);
-      float lB = sin((lp.x * -780.0 + lp.y * 860.0 - lp.z * 490.0) + nFine * 3.8);
-      float langerLine = (1.0 - smoothstep(0.0, 0.24, abs(lA * lB))) * fadeLine;
+      float cellPri = voronoiEdge3(lp * 420.0 + wSk * 0.55);
+      float pCell   = voronoiEdge3(lp * 1120.0 + wSk * 0.42);
+      float sulcus  = (1.0 - smoothstep(0.015, 0.16, cellPri)) * fadeLine;
+      float porePit = (1.0 - smoothstep(0.015, 0.13, pCell)) * fadePore;
+      float cristaDome = sqrt(clamp(cellPri * 1.45, 0.0, 1.0)) * fadeLine;
       float crepe = sin(lp.y * 440.0 + lp.x * 160.0 + nMacro * 7.5) * 0.5 + 0.5;
+      float cavOcc = clamp(1.0 - sulcus * (0.36 + 0.18 * ageEl) - porePit * 0.42, 0.24, 1.0);
 
       float axS = abs(lp.x);
       float sunZone = clamp(smoothstep(0.95, 1.38, lp.y) * smoothstep(-0.04, 0.14, lp.z + 0.06)
@@ -2647,26 +2652,33 @@
         faceEarThin = smoothstep(0.070, 0.082, afx) * smoothstep(-0.080, -0.025, hf.y) * (1.0 - smoothstep(0.010, 0.035, hf.y));
       }
 
-      baseCol = skinCol * mix(1.0, 0.945, porePit * 0.55 + langerLine * 0.35);
-      float eSp = 0.0008;
-      float h0 = -porePit * 0.48 - langerLine * 0.26 + crepe * (0.14 * ageEl);
-      float hx = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((lp + vec3(eSp, 0.0, 0.0)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48;
-      float hy = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((lp + vec3(0.0, eSp, 0.0)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48
-                 + (sin((lp.y + eSp) * 440.0 + lp.x * 160.0 + nMacro * 7.5) * 0.5 + 0.5) * (0.14 * ageEl);
-      float hz = -((1.0 - smoothstep(0.015, 0.14, voronoiEdge3((lp + vec3(0.0, 0.0, eSp)) * 1150.0 + wSk * 0.45))) * fadePore) * 0.48;
-      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.11 + 0.08 * ageEl) + vec3(faceWrSlopeX, faceWrSlopeY, 0.0) * 0.18;
+      baseCol = skinCol * mix(0.91, 1.02, cavOcc);
+      float eSp = 0.0009;
+      float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl);
+      float hx = sqrt(clamp(voronoiEdge3((lp + vec3(eSp, 0.0, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
+               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((lp + vec3(eSp, 0.0, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore;
+      float hy = sqrt(clamp(voronoiEdge3((lp + vec3(0.0, eSp, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
+               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((lp + vec3(0.0, eSp, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
+               + (sin((lp.y + eSp) * 440.0 + lp.x * 160.0 + nMacro * 7.5) * 0.5 + 0.5) * (0.14 * ageEl);
+      float hz = sqrt(clamp(voronoiEdge3((lp + vec3(0.0, 0.0, eSp)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
+               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((lp + vec3(0.0, 0.0, eSp)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore;
+      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.14 + 0.09 * ageEl) + vec3(faceWrSlopeX, faceWrSlopeY, 0.0) * 0.18;
       gSkin -= n * dot(gSkin, n);
       n = normalize(n - gSkin * uRelief);
 
       float effSeb = clamp(sebum + 0.28 * faceTZone, 0.08, 1.0);
-      rough = clamp(mix(0.62, 0.48, nMid) + 0.07 * ageEl + 0.06 * faceWrinkle - 0.15 * sweatS - 0.07 * faceTZone - 0.04 * sebum, 0.24, 0.76);
-      sss   = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.20 * ageEl) + 0.16 * faceEarThin, 0.32, 0.96);
-      coat  = clamp(0.025 + 0.055 * sebum + 0.14 * faceTZone + 0.38 * sweatS, 0.02, 0.62);
-      coatRough = clamp(mix(0.42, 0.24, effSeb) - 0.12 * sweatS, 0.10, 0.48);
+      skinSpecOcc = cavOcc;
+      skinDualMix = 0.64;
+      rough = clamp(mix(0.40, 0.24, effSeb) - 0.10 * sweatS, 0.14, 0.46);
+      skinDualRough2 = clamp(mix(0.68, 0.52, nMid) + 0.07 * ageEl + 0.05 * faceWrinkle - 0.12 * sweatS, 0.40, 0.78);
+      sss   = clamp(mix(0.88, 0.48, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl) + 0.16 * faceEarThin, 0.34, 0.96);
+      coat  = clamp(0.025 + 0.060 * sebum + 0.15 * faceTZone + 0.36 * sweatS, 0.02, 0.62) * cavOcc;
+      coatRough = clamp(mix(0.36, 0.18, effSeb) - 0.10 * sweatS, 0.09, 0.42);
       f0Scalar = 0.028;
-      sheen = mix(0.15, 0.09, sweatS);
-      sheenTint = mix(vec3(0.98, 0.86, 0.80), vec3(0.74, 0.56, 0.46), clamp(mel * 2.2, 0.0, 1.0));
-      sssTint = mix(vec3(0.98, 0.30, 0.17), vec3(0.72, 0.26, 0.12), clamp(mel * 2.2, 0.0, 1.0));
+      sheen = 0.0;
+      skinPeachFuzz = mix(0.20, 0.09, sweatS);
+      skinPeachCol  = mix(vec3(0.99, 0.89, 0.83), vec3(0.75, 0.57, 0.47), clamp(mel * 2.2, 0.0, 1.0));
+      sssTint = mix(vec3(0.99, 0.27, 0.14), vec3(0.73, 0.25, 0.11), clamp(mel * 2.2, 0.0, 1.0));
       sssTint = mix(sssTint, vec3(0.88, 0.64, 0.18), jaund * 0.45);
       sssTint = mix(sssTint, vec3(0.45, 0.36, 0.62), cyano * 0.45);
     } else if (mId == 40) {
@@ -2797,13 +2809,18 @@
     float backScatter = pow(clamp(dot(v, -lKey + n * 0.38), 0.0, 1.0), 3.0) * thinness * sss * (1.0 - shadow * 0.55);
     vec3 sssContrib = sssTint * (termBand * 0.52 * sss + backScatter * 0.62) * keyIrr;
     if (mId == 41) {
-      float ndlRaw = dot(n, lKey);
+      float ndlRaw = dot(nGeoSafe, lKey);
+      float ndlMic = dot(n, lKey);
       vec3 wrapRgb = vec3(
-          max(0.0, (ndlRaw + 0.62 * sss) / (1.0 + 0.62 * sss)),
-          max(0.0, (ndlRaw + 0.26 * sss) / (1.0 + 0.26 * sss)),
-          max(0.0, (ndlRaw + 0.08 * sss) / (1.0 + 0.08 * sss)));
-      vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.34 + 0.66 * shadow);
-      sssContrib = (bandRgb * mix(vec3(1.0), sssTint, 0.58) * 0.78 + sssTint * backScatter * 0.46) * keyIrr;
+          max(0.0, (ndlRaw + 0.72 * sss) / (1.0 + 0.72 * sss)),
+          max(0.0, (mix(ndlRaw, ndlMic, 0.45) + 0.28 * sss) / (1.0 + 0.28 * sss)),
+          max(0.0, (ndlMic + 0.07 * sss) / (1.0 + 0.07 * sss)));
+      float termPeak = exp(-pow((ndlRaw - 0.05) / 0.36, 2.0)) * sss * (0.38 + 0.62 * shadow);
+      vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.36 + 0.64 * shadow);
+      float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.48 * sss) / (1.0 + 0.48 * sss)) - ndlFill;
+      sssContrib = (bandRgb * mix(vec3(1.0), sssTint, 0.56) * 0.84
+                  + sssTint * (termPeak * 0.34 + backScatter * 0.58)) * keyIrr
+                 + sssTint * max(0.0, fillWrap) * 0.32 * fillIrr;
     }
 
     vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
@@ -2815,6 +2832,10 @@
       specKey  = evalAnisoGGX(n, v, lKey,  tA, bA, anisoRoughT, anisoRoughB, f0) * keyIrr * shadow;
       specFill = evalAnisoGGX(n, v, lFill, tA, bA, anisoRoughT, anisoRoughB, f0) * fillIrr * 0.78;
       specRim  = evalAnisoGGX(n, v, lRim,  tA, bA, anisoRoughT, anisoRoughB, f0) * rimIrr  * (0.45 + 0.55 * bakedAo);
+    } else if (skinDualMix > 0.01) {
+      specKey  = mix(evalGGX(n, v, lKey, rough, f0),  evalGGX(n, v, lKey, skinDualRough2, f0),  skinDualMix) * keyIrr  * shadow * skinSpecOcc;
+      specFill = mix(evalGGX(n, v, lFill, rough, f0), evalGGX(n, v, lFill, skinDualRough2, f0), skinDualMix) * fillIrr * 0.75   * skinSpecOcc;
+      specRim  = mix(evalGGX(n, v, lRim, rough, f0),  evalGGX(n, v, lRim, skinDualRough2, f0),  skinDualMix) * rimIrr  * (0.45 + 0.55 * bakedAo) * skinSpecOcc;
     } else {
       specKey  = evalGGX(n, v, lKey,  rough, f0) * keyIrr * shadow;
       specFill = evalGGX(n, v, lFill, rough, f0) * fillIrr * 0.75;
@@ -2834,11 +2855,16 @@
     vec3 fresIbl = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndv, 5.0);
     float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
     vec3 sheenRim = sheenTint * pow(1.0 - ndv, 3.1) * sheen * (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
+    if (skinPeachFuzz > 0.005) {
+      float fuzzRim = pow(1.0 - ndv, 3.6) * skinPeachFuzz * (0.40 + 0.60 * bakedAo);
+      float lightWrapF = clamp(dot(nGeoSafe, lKey) * 0.55 + 0.45, 0.15, 1.0);
+      sheenRim += skinPeachCol * fuzzRim * (keyIrr * lightWrapF * (0.28 + 0.72 * shadow) * 0.38 + rimIrr * 0.58 + fillIrr * 0.24);
+    }
 
     vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
     vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * 0.92 + rimIrr * ndlRim * 0.42 + sssContrib);
     vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
-    vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42 + sheenRim;
+    vec3 envSpec    = (iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42) * skinSpecOcc + sheenRim;
 
     vec3 hairSpecExtra = vec3(0.0);
     if (mId >= 186 && mId <= 187) {
@@ -11718,7 +11744,7 @@
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
                 (hasFasHide && pt.name.startsWith("Fascia_")) ||
                 (hasAdiHide && pt.name.startsWith("Adipose_")) ||
-                (state.showSkin && (pt.name === "Adipose_FacialPads" || pt.name === "Muscles_HeadNeck")) ||
+                (state.showSkin && (pt.name === "Adipose_FacialPads" || pt.name === "Muscles_HeadNeck" || pt.name === "Hand_L" || pt.name === "Hand_R" || pt.name === "Foot_L" || pt.name === "Foot_R" || pt.name === "Muscles_ForearmHand" || pt.name === "Muscles_LowerLegFoot")) ||
                 (hasSkinHide && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_"))) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
                 (hasOrgHide && isCardPart) ||
@@ -12342,7 +12368,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=113";
+  const LOADER_VQ = "?v=114";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;

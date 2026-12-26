@@ -187,6 +187,7 @@ struct ProceduralBoneMesh {
   std::vector<float> vertex_joint_w_a;     // Optional primary joint blend weight [0..1] (empty = rigid 1-bone)
   std::vector<uint8_t> vertex_material;    // Optional per-vertex BoneMaterialKind override (empty = use `material`)
   std::vector<int8_t> vertex_fiber_oct;    // Optional 2*nv octahedral 3D anatomical fiber tangent (muscles/tendons)
+  std::vector<float> vertex_uv;            // Optional 2*nv normalized [0..1] atlas UV coordinates (facial skin, optical eyes)
   std::vector<uint32_t> indices;         // 3 * num_triangles
 };
 

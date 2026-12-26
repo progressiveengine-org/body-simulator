@@ -218,8 +218,9 @@ void emit_tapered_strand_tube(
       }
     }
     const float t = static_cast<float>(i) / static_cast<float>(n - 1u);
-    // Smooth organic thickness profile: gentle body fullness tapering cleanly over distal 40% to sharp tip
-    const float taper = (t < 0.55f) ? (0.85f + 0.15f * std::sin(t / 0.55f * kPi))
+    // Smooth organic thickness profile: softly recessed root emergence -> full mid-shaft -> sharp tapered tip!
+    const float root_t = smoothstep01(0.0f, 0.16f, t);
+    const float taper = (t < 0.55f) ? ((0.64f + 0.36f * root_t) * (0.90f + 0.10f * std::sin(t / 0.55f * kPi)))
                                     : std::pow(std::max(0.05f, (1.0f - t) / 0.45f), 0.72f);
     const float rx = base_radius_m * taper * width_aspect;
     const float ry = base_radius_m * taper;
@@ -624,9 +625,9 @@ HairBuildResult attach_hair_to_skeleton(
         const V3 root_n = f_nrm[vi];
         const V3 jitter_t = norm3(cross3(root_n, (std::fabs(root_n.y) < 0.85f) ? V3{0, 1, 0} : V3{1, 0, 0}));
         const V3 jitter_b = norm3(cross3(root_n, jitter_t));
-        const V3 root_p = f_pos[vi] + jitter_t * (rand_signed(seed + 1u) * 0.0024f * h_scale) +
-                          jitter_b * (rand_signed(seed + 2u) * 0.0024f * h_scale) -
-                          root_n * (0.0004f * h_scale);
+        const V3 root_p = f_pos[vi] + jitter_t * (rand_signed(seed + 1u) * 0.0042f * h_scale) +
+                          jitter_b * (rand_signed(seed + 2u) * 0.0042f * h_scale) -
+                          root_n * (0.0012f * h_scale);
 
         // Regional length modulation (crown top vs temples/sides vs posterior occiput)
         const float top_w = smoothstep01(0.28f, 0.82f, root_n.y);
@@ -826,7 +827,7 @@ HairBuildResult attach_hair_to_skeleton(
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
     const size_t n_brows = static_cast<size_t>(std::max(
-        220.0f, (opt.preserve_morph_topology ? 460.0f : (is_male ? 620.0f : 500.0f)) * dens_sc));
+        260.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 880.0f : 740.0f)) * dens_sc));
     if (!brow_verts.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -992,7 +993,7 @@ HairBuildResult attach_hair_to_skeleton(
 
     const bool is_trimmed_beard = (groom >= 0.50f);
     const size_t n_beard = static_cast<size_t>(
-        std::max(380.0f, (is_trimmed_beard ? 2250.0f : 1450.0f) * (0.65f + 0.35f * groom) * dens_sc));
+        std::max(420.0f, (is_trimmed_beard ? 3650.0f : 2100.0f) * (0.65f + 0.35f * groom) * dens_sc));
     if (!beard_verts.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_beard; ++bi) {

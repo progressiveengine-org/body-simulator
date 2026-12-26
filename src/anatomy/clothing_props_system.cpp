@@ -50,13 +50,6 @@ inline std::string to_lower_slug(std::string_view sv) {
   return out;
 }
 
-inline int64_t quant_key_mm(const V3& p) noexcept {
-  const int64_t ix = static_cast<int64_t>(std::llround(p.x * 2000.0f)) + 100000;
-  const int64_t iy = static_cast<int64_t>(std::llround(p.y * 2000.0f)) + 100000;
-  const int64_t iz = static_cast<int64_t>(std::llround(p.z * 2000.0f)) + 100000;
-  return ((ix & 0x1FFFFFLL) << 42) | ((iy & 0x1FFFFFLL) << 21) | (iz & 0x1FFFFFLL);
-}
-
 // ============================================================================================
 // Clean 3D Geometric Primitive Builders for Structured Collars, Lapels, Boots & Character Props
 // ============================================================================================
@@ -266,11 +259,18 @@ void emit_eyeglasses(
     }
     emit_tube(dst, ring, r_rim, r_rim * 0.85f, 8, true, frame_mat, 4u, 0.88f);
 
-    // Thin curved optical glass lens disc (`GearOpticalLens = 196u`)
-    const V3 l_front = ctr + V3{0.0f, 0.0f, 0.0005f * h_scale};
-    const V3 l_back = ctr - V3{0.0f, 0.0f, 0.0005f * h_scale};
-    emit_cylinder(dst, l_back, l_front, r_lens * 0.96f, r_lens * 0.96f, 20, true,
-                  static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 4u, 0.96f);
+    // Delicate inner anti-reflective bevel ring inside the frame (keeps eyes 100% visible through lenses!)
+    std::vector<V3> inner_ring;
+    inner_ring.reserve(kSeg);
+    for (int i = 0; i < kSeg; ++i) {
+      const float a = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(kSeg);
+      const float rx = r_lens * 1.03f;
+      const float ry = r_lens * (tortoiseshell_thick ? 0.80f : 0.86f);
+      const float dz = -0.0020f * h_scale * std::pow(std::cos(a), 2.0f);
+      inner_ring.push_back({ctr.x + std::cos(a) * rx, ctr.y + std::sin(a) * ry, ctr.z + dz});
+    }
+    emit_tube(dst, inner_ring, r_rim * 0.42f, r_rim * 0.42f, 6, true,
+              static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 4u, 0.96f);
 
     // Temple arm sweeping cleanly back over the superior auricle!
     const V3 t0{ctr.x + sx * r_lens * 1.12f, ey + 0.003f * h_scale, z_plane - 0.001f * h_scale};
@@ -317,42 +317,58 @@ struct SkinSubstrate {
 
 SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel) {
   SkinSubstrate sub{};
+  // Weld coincident shoulder & hip boundary vertices between `Skin_IntegumentTorso` and `Skin_IntegumentLimbs`
+  // into ONE topologically continuous manifold graph so Laplacian cloth smoothing NEVER tears open shoulder/hip gaps!
+  std::unordered_map<int64_t, uint32_t> welded_idx;
+  welded_idx.reserve(16000u);
+  auto quant_weld = [](const V3& p) -> int64_t {
+    const int64_t ix = static_cast<int64_t>(std::llround(p.x * 600.0f)) + 100000;  // ~1.6 mm weld grid
+    const int64_t iy = static_cast<int64_t>(std::llround(p.y * 600.0f)) + 100000;
+    const int64_t iz = static_cast<int64_t>(std::llround(p.z * 600.0f)) + 100000;
+    return ((ix & 0x1FFFFFLL) << 42) | ((iy & 0x1FFFFFLL) << 21) | (iz & 0x1FFFFFLL);
+  };
   auto append = [&](const ProceduralBoneMesh* m, uint8_t tor_flag) {
     if (!m || m->positions.empty() || m->indices.empty()) return;
-    const uint32_t base = static_cast<uint32_t>(sub.pos.size());
     const size_t nv = m->positions.size() / 3u;
+    std::vector<uint32_t> local_map(nv, 0u);
     for (size_t i = 0; i < nv; ++i) {
-      sub.pos.push_back({m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]});
-      if (m->normals.size() == m->positions.size()) {
-        sub.nrm.push_back(norm3({m->normals[i * 3u], m->normals[i * 3u + 1u], m->normals[i * 3u + 2u]}));
+      const V3 p{m->positions[i * 3u], m->positions[i * 3u + 1u], m->positions[i * 3u + 2u]};
+      const V3 n = (m->normals.size() == m->positions.size())
+                       ? norm3({m->normals[i * 3u], m->normals[i * 3u + 1u], m->normals[i * 3u + 2u]})
+                       : V3{0.0f, 1.0f, 0.0f};
+      const int64_t key = quant_weld(p);
+      auto it = welded_idx.find(key);
+      if (it != welded_idx.end()) {
+        const uint32_t dst_i = it->second;
+        sub.nrm[dst_i] = sub.nrm[dst_i] + n;
+        local_map[i] = dst_i;
       } else {
-        sub.nrm.push_back({0.0f, 1.0f, 0.0f});
+        const uint32_t dst_i = static_cast<uint32_t>(sub.pos.size());
+        welded_idx.emplace(key, dst_i);
+        sub.pos.push_back(p);
+        sub.nrm.push_back(n);
+        sub.jid_a.push_back(i < m->vertex_joint_id.size() ? m->vertex_joint_id[i] : 2u);
+        sub.jid_b.push_back(i < m->vertex_joint_id_b.size() ? m->vertex_joint_id_b[i] : 2u);
+        sub.jw_a.push_back(i < m->vertex_joint_w_a.size() ? m->vertex_joint_w_a[i] : 1.0f);
+        sub.is_torso.push_back(tor_flag);
+        local_map[i] = dst_i;
       }
-      sub.jid_a.push_back(i < m->vertex_joint_id.size() ? m->vertex_joint_id[i] : 2u);
-      sub.jid_b.push_back(i < m->vertex_joint_id_b.size() ? m->vertex_joint_id_b[i] : 2u);
-      sub.jw_a.push_back(i < m->vertex_joint_w_a.size() ? m->vertex_joint_w_a[i] : 1.0f);
-      sub.is_torso.push_back(tor_flag);
     }
-    for (uint32_t idx : m->indices) {
-      sub.tris.push_back(base + idx);
+    for (size_t t = 0; t + 2u < m->indices.size(); t += 3u) {
+      const uint32_t a = local_map[m->indices[t]];
+      const uint32_t b = local_map[m->indices[t + 1u]];
+      const uint32_t c = local_map[m->indices[t + 2u]];
+      if (a == b || b == c || c == a) continue;
+      sub.tris.push_back(a);
+      sub.tris.push_back(b);
+      sub.tris.push_back(c);
     }
   };
   for (const auto& p : skel.parts) {
     if (p.name == "Skin_IntegumentTorso") append(&p, 1u);
     else if (p.name == "Skin_IntegumentLimbs") append(&p, 0u);
   }
-  // Unify boundary normals across torso/limb shoulder & hip seams so garments never crack at armpit or hip!
-  std::unordered_map<int64_t, V3> weld_n;
-  weld_n.reserve(sub.pos.size());
-  for (size_t i = 0; i < sub.pos.size(); ++i) {
-    auto& acc = weld_n[quant_key_mm(sub.pos[i])];
-    acc = acc + sub.nrm[i];
-  }
-  for (auto& kv : weld_n) kv.second = norm3(kv.second);
-  for (size_t i = 0; i < sub.pos.size(); ++i) {
-    const auto it = weld_n.find(quant_key_mm(sub.pos[i]));
-    if (it != weld_n.end()) sub.nrm[i] = it->second;
-  }
+  for (auto& n : sub.nrm) n = norm3(n);
   return sub;
 }
 
@@ -504,14 +520,15 @@ void append_draped_garment(
 
     V3 q = p0 + n0 * off;
 
-    // Bridge sternal/cleavage concavity on anterior chest so cloth hangs across bust naturally!
+    // Bridge sternal/cleavage concavity & smooth out nipple/navel relief on anterior chest/abdomen!
     if (!gs.is_lower_garment && !is_arm && gs.chest_bridge_01 > 0.05f &&
-        yh > 1.06f && yh < 1.38f && axh < 0.125f && zh > 0.03f) {
+        yh > 0.96f && yh < 1.40f && axh < 0.145f && zh > 0.02f) {
       const int bi = std::clamp(static_cast<int>((yh - 0.85f) / 0.63f * static_cast<float>(kBins)), 0, kBins - 1);
       const float z_peak = chest_z_max[static_cast<size_t>(bi)] + off;
       if (z_peak > q.z) {
-        const float mid_w = 1.0f - smoothstep01(0.03f, 0.125f, axh);
-        q.z += (z_peak - q.z) * gs.chest_bridge_01 * mid_w;
+        const float mid_w = 1.0f - smoothstep01(0.02f, 0.145f, axh);
+        const float br_eff = std::max(gs.chest_bridge_01, 0.84f);
+        q.z += (z_peak - q.z) * br_eff * mid_w;
       }
     }
 
@@ -534,23 +551,44 @@ void append_draped_garment(
     cur_p[li] = q;
   }
 
-  // Build adjacency for fast tangential XPBD-style cloth smoothing + strict non-penetration push!
+  // Build adjacency & detect open boundary edges (hems/collars/lapels) so cloth smoothing
+  // erases nipple/navel/rib imprints cleanly WITHOUT shrinking or tearing open any garment edges!
   std::vector<std::vector<uint32_t>> adj(lnv);
+  std::vector<uint64_t> b_edges;
+  b_edges.reserve(local_tris.size());
   for (size_t t = 0; t + 2u < local_tris.size(); t += 3u) {
     const uint32_t a = local_tris[t], b = local_tris[t + 1u], c = local_tris[t + 2u];
     adj[a].push_back(b); adj[a].push_back(c);
     adj[b].push_back(a); adj[b].push_back(c);
     adj[c].push_back(a); adj[c].push_back(b);
+    auto pe = [&](uint32_t u, uint32_t v) {
+      const uint32_t mn = std::min(u, v), mx = std::max(u, v);
+      b_edges.push_back((static_cast<uint64_t>(mn) << 32u) | static_cast<uint64_t>(mx));
+    };
+    pe(a, b); pe(b, c); pe(c, a);
   }
-  const float min_clr = std::max(0.0035f, gs.offset_m * 0.72f) * h_scale;
-  for (int it = 0; it < gs.smooth_iters; ++it) {
+  std::sort(b_edges.begin(), b_edges.end());
+  std::vector<uint8_t> is_open_edge(lnv, 0u);
+  for (size_t e = 0; e < b_edges.size();) {
+    size_t e2 = e + 1u;
+    while (e2 < b_edges.size() && b_edges[e2] == b_edges[e]) ++e2;
+    if (e2 - e == 1u) {
+      is_open_edge[static_cast<uint32_t>(b_edges[e] >> 32u)] = 1u;
+      is_open_edge[static_cast<uint32_t>(b_edges[e] & 0xFFFFFFFFu)] = 1u;
+    }
+    e = e2;
+  }
+
+  const float min_clr = std::max(0.0042f, gs.offset_m * 0.78f) * h_scale;
+  const int eff_iters = std::max(12, gs.smooth_iters * 2);
+  for (int it = 0; it < eff_iters; ++it) {
     auto nxt = cur_p;
     for (size_t li = 0; li < lnv; ++li) {
-      if (adj[li].empty()) continue;
+      if (adj[li].empty() || is_open_edge[li]) continue;
       V3 avg{};
       for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
       avg = avg * (1.0f / static_cast<float>(adj[li].size()));
-      V3 p = cur_p[li] + (avg - cur_p[li]) * 0.36f;
+      V3 p = cur_p[li] + (avg - cur_p[li]) * 0.44f;
       // Enforce strict radial skin clearance (zero skin poke-through!)
       const float proj = dot3(p - base_p[li], base_n[li]);
       if (proj < min_clr) {

@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v113)"
+        description: "Artifact prefix tag (e.g. v114)"
         type: string
-        default: "v113"
+        default: "v114"
   push:
     branches: [main]
     paths:
@@ -63,55 +63,60 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libgl1-mesa-dri libharfbuzz-dev g++-14 python3-pil
 
-      - name: Build studio renderer, exporter & Phase 6A/6B/Stage 2-4 tests (FULL)
+      - name: Build studio renderer, exporter & Phase 6A/6B/Stage 2-4.5 tests (FULL)
         env:
           CC: gcc-14
           CXX: g++-14
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
-          cmake --build build --target bs_studio_render bs_osteology_exporter bs_adipose_fascia_test bs_genotype_skin_test bs_face_head_test bs_hair_system_test bs_extremity_clothing_test -j4
+          cmake --build build --target bs_studio_render bs_osteology_exporter bs_adipose_fascia_test bs_genotype_skin_test bs_face_head_test bs_hair_system_test bs_extremity_clothing_test bs_procedural_skin_maps_test -j4
           ./build/bs_adipose_fascia_test
           ./build/bs_genotype_skin_test
           ./build/bs_face_head_test
           ./build/bs_hair_system_test
           ./build/bs_extremity_clothing_test
+          ./build/bs_procedural_skin_maps_test
 
-      - name: Render Stage 4 (v113) Full 12-Character Dressed Baunatal Cast Sheet, Hands/Nails & Props Audits (Mesa EGL)
+      - name: Render Stage 4.5 (v114) 11-Layer Biophysical Procedural Skin Macros, Optical Eyes & Seamless Cast (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v113' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v114' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
-          # 12 Adult Baunatal Union Characters (Full Skin + Face/FACS + Gullstrand Eyes + Hair/Beards + Fleshy Hands/Feet + Multi-Layer Outfits + Signature Props!)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character lukas_weber --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c01_lukas.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character artjom_reichert --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c02_artjom.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character kemal_keller --yaw 10 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c03_kemal.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character marek_schaefer --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c04_marek.png"
+          # Sheet 1 — 1:1 A/B Comparison & 2048px Biophysical Procedural Skin + Non-Gear Optical Eye Macros!
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --no-skin-maps --yaw 10 --pitch 2 --cam-y 0.692 --cam-z 0.06 --dist 0.44 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_s01_hannah_macro_before_nomaps.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --skin-res 2048 --yaw 10 --pitch 2 --cam-y 0.692 --cam-z 0.06 --dist 0.44 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_s02_hannah_macro_v114_2k_skin.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --skin-res 2048 --yaw 28 --pitch 0 --cam-y 0.678 --cam-z 0.06 --dist 0.42 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_s03_hannah_3q_pores_lips_sss.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --skin-res 2048 --yaw -8 --pitch 4 --cam-x 0.025 --cam-y 0.708 --cam-z 0.07 --dist 0.28 --fov 16 --width 1024 --height 1024 --out "$OUT/${TAG}_s04_eye_iris_pores_freckles_ultra.png"
 
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character anna_hartmann --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c05_anna.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character timur_eckhardt --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c06_timur.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --yaw 10 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c07_hannah.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character heinrich_engelhardt --yaw -10 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c08_doc.png"
+          # Sheet 2 — Mature Wrinkles/Capillaries, Dense Beard + 5-O'Clock Shadow, Clean Chin/Teeth & Clinical Scars (2048px Skin!)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character heinrich_engelhardt --skin-res 2048 --yaw -14 --pitch 2 --cam-y 0.67 --cam-z 0.05 --dist 0.68 --fov 22 --width 1024 --height 1024 --out "$OUT/${TAG}_s05_doc_64m_wrinkles_clear_glasses.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character anna_hartmann --skin-res 2048 --yaw 14 --pitch 2 --cam-y 0.67 --cam-z 0.05 --dist 0.68 --fov 22 --width 1024 --height 1024 --out "$OUT/${TAG}_s06_anna_58f_clean_chin_skin.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character kemal_keller --skin-res 2048 --yaw 16 --pitch 2 --cam-y 0.67 --cam-z 0.05 --dist 0.68 --fov 22 --width 1024 --height 1024 --out "$OUT/${TAG}_s07_kemal_fitz4_dense_beard_skin.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character maxim_walter --skin-res 2048 --yaw -18 --pitch 2 --cam-y 0.67 --cam-z 0.05 --dist 0.64 --fov 22 --width 1024 --height 1024 --out "$OUT/${TAG}_s08_maxim_eyebrow_scar_skin.png"
 
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character jonas_schilling --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c09_jonas.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character maxim_walter --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c10_maxim.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character nico_becker --yaw 14 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c11_nico.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character leon_dietrich --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c12_leon.png"
+          # Sheet 3 — Verification of v113 Fixes: Clean Fleshy Hand/Foot (+20 Nails, 0 Bone Poke-Through), Seamless Full-Body Clothing & Nico Burn Scar!
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit none --skin-res 1024 --character hannah_moeller --yaw 32 --pitch 10 --cam-x 0.25 --cam-y -0.14 --dist 0.56 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m01_hand_clean_nails_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit none --skin-res 1024 --character hannah_moeller --yaw 24 --pitch 18 --cam-x 0.08 --cam-y -0.82 --dist 0.62 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m02_foot_clean_toenails_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character hannah_moeller --yaw 14 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_m03_hannah_seamless_fullbody.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 2048 --character nico_becker --yaw 20 --pitch 2 --cam-y 0.67 --cam-z 0.05 --dist 0.66 --fov 22 --width 1024 --height 1024 --out "$OUT/${TAG}_m04_nico_burn_scar_seamless.png"
 
-          # Stage 4 Detail Macros: Seamless Fleshy Hand + 5 Keratin Nails, Bare Foot + 5 Toenails, Doc Glasses + Tweed Portrait, Full-Body Dressed Hannah
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit none --character hannah_moeller --yaw 32 --pitch 10 --cam-x 0.25 --cam-y -0.14 --dist 0.56 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m01_hand_nails_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit none --character hannah_moeller --yaw 24 --pitch 18 --cam-x 0.08 --cam-y -0.82 --dist 0.62 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m02_foot_toenails_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character heinrich_engelhardt --yaw -14 --pitch 2 --cam-y 0.64 --cam-z 0.05 --dist 0.92 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_m03_doc_glasses_portrait.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --yaw 14 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_m04_hannah_fullbody_dressed.png"
-
-          # Sheet 5 — Verification of All 8 v112 Visual Fixes (2-Row Curved Dark Eyelashes, Arched Brows, Smooth Cupid's-Bow Lips, Jet-Black Geodesic Hair & Zero Muscle/Mandible Poke-Through!)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --yaw 10 --pitch 2 --cam-y 0.695 --cam-z 0.06 --dist 0.44 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_m05_lash_brow_lip_fix_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character kemal_keller --yaw 18 --pitch 2 --cam-y 0.66 --cam-z 0.05 --dist 0.80 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_m06_kemal_jetblack_hair_beard.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character anna_hartmann --yaw 14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.84 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_m07_anna_clean_lips_chin_bun.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character lukas_weber --yaw -14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_m08_lukas_combed_blonde_portrait.png"
+          # Sheet 0 — Updated 4x3 Full 12-Character Baunatal Union Cast Grid (11-Layer Procedural Skin + Seamless Welded Outfits + Clear Glasses!)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character lukas_weber --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c01_lukas.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character artjom_reichert --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c02_artjom.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character kemal_keller --yaw 10 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c03_kemal.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character marek_schaefer --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c04_marek.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character anna_hartmann --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c05_anna.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character timur_eckhardt --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c06_timur.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character hannah_moeller --yaw 10 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c07_hannah.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character heinrich_engelhardt --yaw -10 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c08_doc.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character jonas_schilling --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c09_jonas.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character maxim_walter --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c10_maxim.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character nico_becker --yaw 14 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c11_nico.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --skin-res 1024 --character leon_dietrich --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 768 --height 768 --out "$OUT/${TAG}_c12_leon.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
           import os, sys
@@ -122,7 +127,7 @@ jobs:
               for fp in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"]:
                   if os.path.exists(fp): return ImageFont.truetype(fp, sz)
               return ImageFont.load_default()
-          ft, fs, fl = lf(26), lf(17), lf(20)
+          ft, fs, fl = lf(25), lf(17), lf(20)
 
           def sheet(name, title, items):
               im = Image.new("RGB", (2048, 2140), (14, 18, 26))
@@ -136,7 +141,27 @@ jobs:
                   im.paste(Image.open(path).resize((1024, 1024), Image.LANCZOS), (x0, y0 + 38))
               im.save(os.path.join(out_dir, name), optimize=True)
 
-          # Signature 4x3 Full Baunatal Cast Sheet matching `baunatal_cast_sheet_12.jpg` 1:1!
+          sheet(f"{tag}_sheet1_skin_ab_and_2k_macros.png",
+                f"Body Simulator {tag} — 11-Layer Biophysical Procedural Skin Engine (1:1 A/B Comparison, 2048px Pores, Cristae, Lips & Optical Eye)",
+                [("A. BEFORE (--no-skin-maps): Analytical 3D Skin + Legacy Shader Baseline", f"{out_dir}/{tag}_s01_hannah_macro_before_nomaps.png"),
+                 ("B. AFTER (v114 2048px): Langer Cristae/Sulci, Zonal Pores, MC1R Freckles, Lip White-Roll & Woven Iris", f"{out_dir}/{tag}_s02_hannah_macro_v114_2k_skin.png"),
+                 ("C. 3/4 Macro: Penner RGB SSS Terminator, Jimenez Dual-Lobe Specular, Pore Cavity SO & Vellus Fuzz", f"{out_dir}/{tag}_s03_hannah_3q_pores_lips_sss.png"),
+                 ("D. Ultra-Macro Eye & Nose: Layered Stromal Iris, Fuchs Crypts, Upper-Lid Shadow, Alar Capillaries & Pores", f"{out_dir}/{tag}_s04_eye_iris_pores_freckles_ultra.png")])
+
+          sheet(f"{tag}_sheet2_mature_beard_chin_scar_macros.png",
+                f"Body Simulator {tag} — Mature Elastosis/Wrinkles, Clear Eyeglasses, Dense Beard, Clean Chin/Teeth & Healed Scars (2048px)",
+                [("A. #08 Doc (64M): Frontalis/Crow's-Feet/Nasolabial Wrinkles, Arcus Senilis, Clear Glasses & Dense Silver Beard", f"{out_dir}/{tag}_s05_doc_64m_wrinkles_clear_glasses.png"),
+                 ("B. #05 Anna (58F): Mature Skin + Capillaries, 0 Chin/Teeth Poke-Through & Soft Silver Hairline", f"{out_dir}/{tag}_s06_anna_58f_clean_chin_skin.png"),
+                 ("C. #03 Kemal (23M): Fitzpatrick IV Beer-Lambert Skin, 3650-Strand Dense Beard + 5-O'Clock Follicles", f"{out_dir}/{tag}_s07_kemal_fitz4_dense_beard_skin.png"),
+                 ("D. #10 Maxim (21M): Healed Diagonal Fibrotic Eyebrow Scar, Follicle Gap, Zonal Pores & Brows", f"{out_dir}/{tag}_s08_maxim_eyebrow_scar_skin.png")])
+
+          sheet(f"{tag}_sheet3_hands_feet_seamless_clothing_fixes.png",
+                f"Body Simulator {tag} — Stage 4/v113 Audit Fixes: Clean Hands/Feet (+20 Nails), Seamless Welded Clothing & Nico Burn Scar",
+                [("A. Stage 4A Left Hand Macro (Clean Fleshy Skin + 5 Glossy Keratin Fingernails, 0 Bone/Tendon Poke-Through)", f"{out_dir}/{tag}_m01_hand_clean_nails_macro.png"),
+                 ("B. Stage 4A Left Foot Macro (Clean Fleshy Skin + 5 Keratin Toenails, 0 Bone/Tendon Poke-Through)", f"{out_dir}/{tag}_m02_foot_clean_toenails_macro.png"),
+                 ("C. #07 Hannah Full-Body Seamless Welded Clothing (0 Shoulder Gaps, 0 Hip Holes, Smooth Drape)", f"{out_dir}/{tag}_m03_hannah_seamless_fullbody.png"),
+                 ("D. #11 Nico Becker 2K Macro (Healed Right Cheek Electrical Arc-Burn Plaque & Welded Lineman Jacket)", f"{out_dir}/{tag}_m04_nico_burn_scar_seamless.png")])
+
           cast = [
               ("#01 Lukas Weber (22) - Speaker", f"{out_dir}/{tag}_c01_lukas.png"),
               ("#02 Artjom Reichert (22) - Spindle", f"{out_dir}/{tag}_c02_artjom.png"),
@@ -153,7 +178,7 @@ jobs:
           ]
           grid = Image.new("RGB", (2560, 2120), (12, 16, 22))
           gdr = ImageDraw.Draw(grid)
-          gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (FULL 3D ANATOMY + STAGE 4 OUTFITS & PROPS)", fill=(238, 244, 255), font=ft)
+          gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (11-LAYER PROCEDURAL SKIN + SEAMLESS OUTFITS)", fill=(238, 244, 255), font=ft)
           cw, ch = 640, 680
           for idx, (lbl, path) in enumerate(cast):
               r, c = idx // 4, idx % 4
@@ -162,34 +187,12 @@ jobs:
               gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
               grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
           grid.save(os.path.join(out_dir, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
-
-          sheet(f"{tag}_sheet1_baunatal_dressed_01_04.png",
-                f"Body Simulator {tag} — Stage 4 Dressed Baunatal Cast (01-04: Coats, Goggles, Coveralls, Quilted Vest)",
-                [(cast[i][0], cast[i][1]) for i in range(0, 4)])
-          sheet(f"{tag}_sheet2_baunatal_dressed_05_08.png",
-                f"Body Simulator {tag} — Stage 4 Dressed Baunatal Cast (05-08: Apron, Radio Rig, Stethoscope, Doc Coat/Glasses)",
-                [(cast[i][0], cast[i][1]) for i in range(4, 8)])
-          sheet(f"{tag}_sheet3_baunatal_dressed_09_12.png",
-                f"Body Simulator {tag} — Stage 4 Dressed Baunatal Cast (09-12: Parka/Glasses, Binoculars/Rifle, Lineman/Copper, Anorak)",
-                [(cast[i][0], cast[i][1]) for i in range(8, 12)])
-          sheet(f"{tag}_sheet4_hands_feet_nails_and_macros.png",
-                f"Body Simulator {tag} — Stage 4A Seamless Fleshy Hands/Feet + 20 Keratin Nails, Doc Glasses Macro & Dressed Full-Body",
-                [("A. Stage 4A Left Hand Macro (Welded Wrist Cuff, 5 Sculpted Fingers & Glossy Keratin Fingernails)", f"{out_dir}/{tag}_m01_hand_nails_macro.png"),
-                 ("B. Stage 4A Left Foot Macro (Welded Ankle Cuff, Plantar Arch & 5 Keratin Toenails)", f"{out_dir}/{tag}_m02_foot_toenails_macro.png"),
-                 ("C. #08 Dr. Engelhardt Close-Up (Tortoiseshell Glasses w/ AR Optical Lenses, Silver Hair & Tweed)", f"{out_dir}/{tag}_m03_doc_glasses_portrait.png"),
-                 ("D. #07 Hannah Moeller Full-Body Dressed (Scrubs, Trauma Vest, Stethoscope, Gloves & Sculpted Boots)", f"{out_dir}/{tag}_m04_hannah_fullbody_dressed.png")])
-          sheet(f"{tag}_sheet5_v112_hair_lash_lip_fixes.png",
-                f"Body Simulator {tag} — Verification of All v112 Visual Fixes (280 Curved Dark Lashes, Smooth Lips, Geodesic Hair & Zero Poke-Through)",
-                [("A. 1:1 Eye/Eyelash/Eyebrow/Lip Macro (2-Row 280 Lashes, Narrow Arched Brows, Smooth Cupid's Bow, 0 Muscle)", f"{out_dir}/{tag}_m05_lash_brow_lip_fix_macro.png"),
-                 ("B. #03 Kemal Keller Portrait (Energy-Conserving Jet-Black Geodesic Hair & Dense Black Beard)", f"{out_dir}/{tag}_m06_kemal_jetblack_hair_beard.png"),
-                 ("C. #05 Anna Hartmann Portrait (Clean Smooth Lips, Zero Jaw/Muscle Poke-Through, Silver Bun & Apron)", f"{out_dir}/{tag}_m07_anna_clean_lips_chin_bun.png"),
-                 ("D. #01 Lukas Weber Portrait (Combed Warm Wheat-Blonde Side-Sweep Hair, Navy Coat & Grey Knit)", f"{out_dir}/{tag}_m08_lukas_combed_blonde_portrait.png")])
           PY
 
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: clothing-v113-audit-renders
+          name: skin-v114-audit-renders
           path: audit_renders/
           retention-days: 14
 

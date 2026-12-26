@@ -86,7 +86,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
   constexpr int kIrisRings = 8;
   constexpr int kSclRings = 14;
 
-  auto push_v = [&](const V3& p, const V3& n, uint8_t mat, uint8_t ao) -> uint32_t {
+  auto push_v = [&](const V3& p, const V3& n, uint8_t mat, uint8_t ao, float uv_u = 0.0f, float uv_v = 0.0f) -> uint32_t {
     const uint32_t idx = static_cast<uint32_t>(mesh.positions.size() / 3u);
     mesh.positions.push_back(p.x);
     mesh.positions.push_back(p.y);
@@ -97,6 +97,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     mesh.normals.push_back(nn.z);
     mesh.vertex_material.push_back(mat);
     mesh.vertex_ao.push_back(ao);
+    mesh.vertex_uv.push_back(uv_u);
+    mesh.vertex_uv.push_back(uv_v);
     mesh.vertex_joint_id.push_back(4u);    // RigJointId::Head
     mesh.vertex_joint_id_b.push_back(4u);
     mesh.vertex_joint_w_a.push_back(1.0f);
@@ -116,10 +118,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{0.0f, 0.0f, 0.0016f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Iris/Cornea Dome + Moist Sclera)
-    //    Store normalized radial iris coordinate `fr` in `vertex_ao` for IrisBlue (43u) shader!
+    //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
+    //    (`r_limbus = 0.34` at `theta_limbus`, extending cleanly across visible anterior sclera to `r = 0.495`)!
     const float theta_limbus = 0.495f;  // ~28.4 deg -> limbus diameter ~11.3 mm on 23.4 mm globe
+    constexpr float kEyeLimbusUvR = 0.34f;
     const uint32_t apex_idx = push_v(
-        ec + gaze * (r_globe + cornea_bulge), gaze, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), 0u);
+        ec + gaze * (r_globe + cornea_bulge), gaze, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), 0u, 0.5f, 0.5f);
 
     std::vector<uint32_t> ring_starts;
     ring_starts.reserve(kIrisRings + kSclRings);
@@ -131,16 +135,19 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const float sth = std::sin(th);
       const float cth = std::cos(th);
       const float c_lift = cornea_bulge * (1.0f - fr * fr) * (1.0f - 0.15f * fr);
+      const float r_uv = fr * kEyeLimbusUvR;
       const uint8_t ao_iris = static_cast<uint8_t>(std::clamp(std::lround(fr * 255.0f), 1L, 254L));
       const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
       ring_starts.push_back(r0);
       for (int is = 0; is < kSeg; ++is) {
         const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kSeg);
-        const V3 rad_d = right_g * std::cos(ph) + up_g * std::sin(ph);
+        const float cph = std::cos(ph), sph = std::sin(ph);
+        const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
         const V3 p = ec + dir * r_globe + gaze * c_lift;
         const V3 n_cornea = norm3(dir + gaze * (0.22f * (1.0f - fr * fr)));
-        push_v(p, n_cornea, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), ao_iris);
+        push_v(p, n_cornea, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), ao_iris,
+               0.5f + r_uv * cph, 0.5f + r_uv * sph);
       }
     }
 
@@ -150,22 +157,25 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const float th = theta_limbus + fs * (kPi - theta_limbus);
       const float sth = std::sin(th);
       const float cth = std::cos(th);
+      const float scl_t = clamp01((th - theta_limbus) / (1.32f - theta_limbus));
+      const float r_uv = kEyeLimbusUvR + 0.155f * scl_t;
       // Subtle upper eyelid contact shadow baked smoothly onto superior sclera
       const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
       ring_starts.push_back(r0);
       for (int is = 0; is < kSeg; ++is) {
         const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kSeg);
-        const float sph = std::sin(ph);
-        const V3 rad_d = right_g * std::cos(ph) + up_g * sph;
+        const float cph = std::cos(ph), sph = std::sin(ph);
+        const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
         const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);
         const uint8_t ao_sc = static_cast<uint8_t>(std::clamp(std::lround(lid_ao * 244.0f), 148L, 250L));
-        push_v(ec + dir * r_globe, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc);
+        push_v(ec + dir * r_globe, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc,
+               0.5f + r_uv * cph, 0.5f + r_uv * sph);
       }
     }
 
     const uint32_t post_idx = push_v(
-        ec - gaze * r_globe, gaze * -1.0f, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), 180u);
+        ec - gaze * r_globe, gaze * -1.0f, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), 180u, 0.5f, 0.995f);
 
     // Connect corneal apex fan
     const uint32_t first_ring = ring_starts[0];
@@ -890,30 +900,79 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
   }
 
-  // Guarantee De Greef (2006) >= 4.5 mm submental/mandibular chin soft-tissue clearance over live `Jaw` bone
-  // so white mandible border NEVER pokes through the lower chin during expressions or mature soft-tissue morphs!
-  for (const auto& part : skel.parts) {
-    if (part.name != "Jaw" || part.positions.empty()) continue;
-    float jaw_ymin = 1e9f, jaw_zmax = -1e9f;
-    const size_t jnv = part.positions.size() / 3u;
-    for (size_t j = 0; j < jnv; ++j) {
-      jaw_ymin = std::min(jaw_ymin, part.positions[j * 3u + 1u]);
-      jaw_zmax = std::max(jaw_zmax, part.positions[j * 3u + 2u]);
-    }
-    const float min_chin_y = jaw_ymin - 0.0055f * h_scale;
-    for (size_t i = 0; i < nv; ++i) {
-      if (is_collar_v[i]) continue;
-      if (pts[i].y < mouth_ctr.y - 0.015f * h_scale && pts[i].z > head_c.z + 0.010f * h_scale &&
-          std::fabs(pts[i].x) < 0.058f * h_scale) {
-        const float w_ch = smoothstep01(head_c.z + 0.010f * h_scale, jaw_zmax - 0.015f * h_scale, pts[i].z) *
-                           (1.0f - smoothstep01(0.025f * h_scale, 0.058f * h_scale, std::fabs(pts[i].x)));
-        if (pts[i].y > min_chin_y && pts[i].y < min_chin_y + 0.016f * h_scale) {
-          pts[i].y -= (0.0075f * h_scale) * w_ch;
-          pts[i].z += (0.0030f * h_scale) * w_ch;
+  // Guarantee De Greef (2006) >= 5.0 mm soft-tissue clearance over live `Jaw`, `Teeth` (closed mouth), and
+  // nasal/periorbital `Head` bone so mandible, lower incisors & nasal bone NEVER poke through mature or morphed skin!
+  {
+    std::vector<V3> jaw_pts, teeth_pts, nasal_pts;
+    for (const auto& part : skel.parts) {
+      if (part.positions.empty()) continue;
+      const size_t pnv = part.positions.size() / 3u;
+      if (part.name == "Jaw") {
+        jaw_pts.reserve(pnv);
+        for (size_t j = 0; j < pnv; ++j) {
+          jaw_pts.push_back({part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]});
+        }
+      } else if (part.name == "Teeth" || part.name.rfind("Tooth", 0) == 0) {
+        for (size_t j = 0; j < pnv; ++j) {
+          teeth_pts.push_back({part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]});
+        }
+      } else if (part.name == "Head") {
+        for (size_t j = 0; j < pnv; ++j) {
+          const V3 q{part.positions[j * 3u], part.positions[j * 3u + 1u], part.positions[j * 3u + 2u]};
+          if (q.z > head_c.z + 0.035f * h_scale && q.y > mouth_ctr.y - 0.01f * h_scale && q.y < eye_y + 0.030f * h_scale) {
+            nasal_pts.push_back(q);
+          }
         }
       }
     }
-    break;
+    const bool mouth_open = (facs.au25_lips_part > 0.16f || facs.au26_jaw_drop > 0.12f);
+    for (size_t i = 0; i < nv; ++i) {
+      if (is_collar_v[i]) continue;
+      V3& p = pts[i];
+      // 1) Chin & mandibular body clearance (both inferior -Y and anterior +Z!)
+      if (!jaw_pts.empty() && p.y < mouth_ctr.y + 0.004f * h_scale && p.z > head_c.z - 0.010f * h_scale) {
+        const float clr_j = 0.0060f * h_scale;
+        const float clr_j2 = clr_j * clr_j;
+        for (size_t j = 0; j < jaw_pts.size(); j += 2u) {
+          const V3 diff = p - jaw_pts[j];
+          const float d2 = dot3(diff, diff);
+          if (d2 < clr_j2) {
+            const V3 out_d = norm3({p.x - head_c.x, std::min(-0.25f, p.y - mouth_ctr.y), std::max(0.15f, p.z - head_c.z)});
+            p = p + out_d * (clr_j - std::sqrt(d2));
+          }
+        }
+      }
+      // 2) Lower-lip / labiomental teeth clearance (keeps lower incisors strictly behind closed/smiling lower lip!)
+      if (!teeth_pts.empty() && std::fabs(p.x) < 0.042f * h_scale && p.z > head_c.z + 0.030f * h_scale &&
+          p.y > chin_pt.y - 0.008f * h_scale && p.y < mouth_ctr.y + 0.014f * h_scale) {
+        // Leave the central parting gap free when mouth is intentionally open
+        const bool in_part_gap = mouth_open && std::fabs(p.y - mouth_ctr.y) < 0.006f * h_scale && std::fabs(p.x) < 0.025f * h_scale;
+        if (!in_part_gap) {
+          const float clr_t = 0.0052f * h_scale;
+          const float clr_t2 = clr_t * clr_t;
+          for (size_t j = 0; j < teeth_pts.size(); j += 2u) {
+            const V3 diff = p - teeth_pts[j];
+            const float d2 = dot3(diff, diff);
+            if (d2 < clr_t2) {
+              p.z += (clr_t - std::sqrt(d2)) * 1.05f;
+            }
+          }
+        }
+      }
+      // 3) Nasal bridge / medial canthus cranial clearance (prevents nasal bone poke-through on flat-bridge presets!)
+      if (!nasal_pts.empty() && std::fabs(p.x) < 0.042f * h_scale && p.z > head_c.z + 0.040f * h_scale &&
+          p.y > nose_tip.y - 0.005f * h_scale && p.y < eye_y + 0.024f * h_scale) {
+        const float clr_n = 0.0034f * h_scale;
+        const float clr_n2 = clr_n * clr_n;
+        for (size_t j = 0; j < nasal_pts.size(); j += 2u) {
+          const V3 diff = p - nasal_pts[j];
+          const float d2 = dot3(diff, diff);
+          if (d2 < clr_n2) {
+            p.z += (clr_n - std::sqrt(d2));
+          }
+        }
+      }
+    }
   }
 
   // Build `Skin_HeadFace` mesh with recomputed smooth normals & subtle cavity AO
@@ -932,8 +991,9 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
     head_mesh.indices = atlas->indices;
     // Keep pure continuous `HumanSkin` (41u) across exterior face so vermilion Cupid's bow lips render via
-    // smooth anti-aliased per-pixel SDF (ZERO blocky discrete triangle staircase above the upper lip!)
+    // smooth 1536px procedural UV chromophore/micro-relief maps (ZERO blocky discrete triangle staircase!)
     head_mesh.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
+    head_mesh.vertex_uv = atlas->uv;
     head_mesh.vertex_joint_id = atlas->joint_id_a;
     head_mesh.vertex_joint_id_b = atlas->joint_id_b;
     head_mesh.vertex_joint_w_a.resize(nv);
