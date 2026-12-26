@@ -1357,10 +1357,38 @@ HairBuildResult attach_hair_to_skeleton(
     const V3 mouth_r{ref_lm.mouth_ctr[0] * h_scale, ref_lm.mouth_ctr[1] * h_scale, ref_lm.mouth_ctr[2] * h_scale};
     const V3 nose_r{ref_lm.nose_tip[0] * h_scale, ref_lm.nose_tip[1] * h_scale, ref_lm.nose_tip[2] * h_scale};
 
+    // Precompute inner endocranial core of `Head` so ZERO vellus hairs ever spawn on mouth-bag, nostril-interior, or ear-canal vertices!
+    bool has_skull_core = false;
+    V3 sk_hc{};
+    float sk_rx = 0.05f, sk_ry = 0.05f, sk_rz = 0.05f;
+    for (const auto& sp : skel.parts) {
+      if (sp.name != "Head" || sp.positions.empty()) continue;
+      V3 hmn{1e9f, 1e9f, 1e9f}, hmx{-1e9f, -1e9f, -1e9f};
+      for (size_t i = 0; i + 2u < sp.positions.size(); i += 3u) {
+        hmn.x = std::min(hmn.x, sp.positions[i]);      hmx.x = std::max(hmx.x, sp.positions[i]);
+        hmn.y = std::min(hmn.y, sp.positions[i + 1u]); hmx.y = std::max(hmx.y, sp.positions[i + 1u]);
+        hmn.z = std::min(hmn.z, sp.positions[i + 2u]); hmx.z = std::max(hmx.z, sp.positions[i + 2u]);
+      }
+      sk_hc = (hmn + hmx) * 0.5f;
+      sk_rx = std::max(0.045f, 0.40f * (hmx.x - hmn.x));
+      sk_ry = std::max(0.045f, 0.40f * (hmx.y - hmn.y));
+      sk_rz = std::max(0.045f, 0.40f * (hmx.z - hmn.z));
+      has_skull_core = true;
+      break;
+    }
+
     std::vector<uint32_t> vellus_verts;
     vellus_verts.reserve(3200u);
     for (size_t i = 0; i < nv; ++i) {
       const V3& p = f_pos[i];
+      // Strictly exterior outward-facing skin ONLY (excludes inner mouth bag, nostril lumen & ear canal!)
+      if (dot3(f_nrm[i], norm3(p - head_c)) < 0.28f) continue;
+      if (has_skull_core) {
+        const float ex = (p.x - sk_hc.x) / sk_rx;
+        const float ey = (p.y - sk_hc.y) / sk_ry;
+        const float ez = (p.z - sk_hc.z) / sk_rz;
+        if (ex * ex + ey * ey + ez * ez < 1.05f) continue;
+      }
       // Exclude scalp, brows, lashes & heavy male beard zone
       if (atlas->follicles[i * 4u] > 115u || atlas->follicles[i * 4u + 1u] > 85u || atlas->follicles[i * 4u + 2u] > 60u) {
         continue;
