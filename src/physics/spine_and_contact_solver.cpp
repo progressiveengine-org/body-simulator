@@ -775,6 +775,16 @@ bool fill_named_body_pose(
     out_euler_deg[17] = {10.0f,  0.0f,  0.0f};
     return true;
   }
+  if (preset_name == "standing_abducted" || preset_name == "perineal_exam") {
+    // Upright standing posture with gentle 19 deg bilateral hip abduction for unobstructed clinical perineal inspection!
+    out_euler_deg[8]  = { 0.0f,  0.0f,  12.0f};
+    out_euler_deg[9]  = { 0.0f,  0.0f, -12.0f};
+    out_euler_deg[14] = {-4.0f,  8.0f,  19.0f};
+    out_euler_deg[15] = {-4.0f, -8.0f, -19.0f};
+    out_euler_deg[16] = { 4.0f,  0.0f,   0.0f};
+    out_euler_deg[17] = { 4.0f,  0.0f,   0.0f};
+    return true;
+  }
   if (preset_name == "lithotomy" || preset_name == "pelvic_floor") {
     // Clinical supine/reclined lithotomy posture for unobstructed Pelvic Floor (Levator ani / Perineum) inspection!
     out_root_rot_deg  = {-76.0f, 0.0f, 0.0f};
