@@ -11499,6 +11499,13 @@
   let loaderLastChunkAt = 0;
   let loaderAbortCtrl = null;
   let loaderPendingAction = null;
+  // Pending network waits (id -> {label, attempt, attempts, since, limitMs}); shown live by the loader ticker
+  // so a slow/hung CDN request can never look like a frozen page (elapsed clock + attempt counter always tick).
+  const loaderWaits = new Map();
+  let loaderWaitSeq = 0;
+  const FETCH_HEADER_TIMEOUT_MS = 20000;
+  const FETCH_MAX_ATTEMPTS = 3;
+  const DOWNLOAD_STALL_ABORT_S = 30;
 
   function fmtDuration(sec) {
     const s = Math.max(0, Math.floor(sec));
@@ -11547,14 +11554,88 @@
     document.getElementById("load-cancel-btn").style.display = allowCancel ? "inline-block" : "none";
     loaderStartedAt = performance.now();
     loaderLastChunkAt = loaderStartedAt;
+    loaderWaits.clear();
+    startLoaderTicker();
+  }
+
+  // Live 2 Hz ticker that runs from the very first moment (before any byte arrives): elapsed clock plus a
+  // precise description of the oldest pending request, its attempt number and the time left before retry.
+  function startLoaderTicker() {
+    if (loaderTimerId) clearInterval(loaderTimerId);
+    loaderTimerId = setInterval(() => {
+      const now = performance.now();
+      const elapsedEl = document.getElementById("load-speed-eta");
+      if (elapsedEl) elapsedEl.textContent = `Elapsed ${fmtDuration((now - loaderStartedAt) / 1000)}`;
+      if (loaderWaits.size === 0) return;
+      let oldest = null;
+      loaderWaits.forEach(w => { if (!oldest || w.since < oldest.since) oldest = w; });
+      const waitedS = (now - oldest.since) / 1000;
+      const bytesEl = document.getElementById("load-bytes");
+      if (bytesEl) {
+        bytesEl.textContent = `Waiting for server: ${oldest.label} \u00B7 attempt ${oldest.attempt}/${oldest.attempts} \u00B7 ${waitedS.toFixed(0)}s / ${(oldest.limitMs / 1000).toFixed(0)}s`;
+      }
+      updateLoaderProgress(Math.min(3, 1 + waitedS * 0.1), undefined, undefined,
+        waitedS > 6 ? "Server is slow to answer (GitHub Pages CDN may be redeploying). Auto-retrying..." : "Connecting to server...",
+        waitedS > 6);
+    }, 500);
+  }
+
+  // fetch() with a response-header timeout, bounded automatic retries with backoff and a cache-busting
+  // query on retries. 404 fails fast (callers use it to fall back .bsz -> .bin). Links the caller's cancel
+  // signal to the per-attempt controller and exposes it as `res.__bsCtrl` for stall aborts while streaming.
+  async function fetchWithRetry(url, label, opts) {
+    const attempts = (opts && opts.attempts) || FETCH_MAX_ATTEMPTS;
+    const limitMs = (opts && opts.timeoutMs) || FETCH_HEADER_TIMEOUT_MS;
+    const outer = opts && opts.signal;
+    let lastErr = null;
+    for (let a = 1; a <= attempts; a++) {
+      const ctrl = new AbortController();
+      if (outer) {
+        if (outer.aborted) { const e = new Error("Aborted"); e.name = "AbortError"; throw e; }
+        outer.addEventListener("abort", () => ctrl.abort(), { once: true });
+      }
+      const waitId = ++loaderWaitSeq;
+      loaderWaits.set(waitId, { label, attempt: a, attempts, since: performance.now(), limitMs });
+      let timedOut = false;
+      const tm = setTimeout(() => { timedOut = true; ctrl.abort(); }, limitMs);
+      try {
+        const target = a > 1 ? `${url}${url.includes("?") ? "&" : "?"}r=${Date.now()}` : url;
+        const res = await fetch(target, { signal: ctrl.signal });
+        clearTimeout(tm);
+        loaderWaits.delete(waitId);
+        if (res.ok) { res.__bsCtrl = ctrl; return res; }
+        const err = new Error(`HTTP ${res.status} (${res.statusText || "Fetch failed"}) for ${url}`);
+        err.httpStatus = res.status;
+        if (res.status === 404 || res.status === 403) throw err;
+        lastErr = err;
+      } catch (e) {
+        clearTimeout(tm);
+        loaderWaits.delete(waitId);
+        if (e && e.httpStatus === 404) throw e;
+        if (outer && outer.aborted) throw e;
+        if (e && e.httpStatus === 403) throw e;
+        lastErr = timedOut
+          ? new Error(`No response from server within ${(limitMs / 1000).toFixed(0)} s for ${label}`)
+          : (e instanceof Error ? e : new Error(String(e)));
+      }
+      if (a < attempts) {
+        const backoffMs = 1200 * a;
+        updateLoaderProgress(undefined, undefined, undefined,
+          `${label}: attempt ${a}/${attempts} failed (${lastErr && lastErr.message ? lastErr.message : "network error"}). Retrying in ${(backoffMs / 1000).toFixed(1)}s...`, true);
+        await new Promise(r => setTimeout(r, backoffMs));
+      }
+    }
+    throw new Error(`${lastErr && lastErr.message ? lastErr.message : "Network error"} (gave up after ${attempts} attempts)`);
   }
 
   function updateLoaderProgress(pct, bytesTxt, speedTxt, activityTxt, isWait) {
-    const clamped = Math.max(0, Math.min(100, pct));
+    const clamped = Math.max(0, Math.min(100, (typeof pct === "number" && isFinite(pct)) ? pct : 0));
     const elPct = document.getElementById("load-pct");
     const elBar = document.getElementById("load-bar-fill");
-    if (elPct) elPct.textContent = `${Math.round(clamped)}%`;
-    if (elBar) elBar.style.width = `${Math.max(2, clamped).toFixed(1)}%`;
+    if (typeof pct === "number" && isFinite(pct)) {
+      if (elPct) elPct.textContent = `${Math.round(clamped)}%`;
+      if (elBar) elBar.style.width = `${Math.max(2, clamped).toFixed(1)}%`;
+    }
     if (bytesTxt !== undefined) document.getElementById("load-bytes").textContent = bytesTxt;
     if (speedTxt !== undefined) document.getElementById("load-speed-eta").textContent = speedTxt;
     if (activityTxt !== undefined) document.getElementById("load-activity-txt").textContent = activityTxt;
@@ -11635,12 +11716,8 @@
   }
 
   async function fetchBinaryWithProgress(url, isGzip, expectedRawBytes, label, signal) {
-    const res = await fetch(url, { signal });
-    if (!res.ok) {
-      const err = new Error(`HTTP ${res.status} (${res.statusText || "Fetch failed"}) for ${url}`);
-      err.httpStatus = res.status;
-      throw err;
-    }
+    const res = await fetchWithRetry(url, label, { signal });
+    let stalled = false;
     const total = parseInt(res.headers.get("Content-Length") || "0", 10);
     const hud = document.getElementById("hud-info");
     const dlStart = performance.now();
@@ -11655,6 +11732,10 @@
       const now = performance.now();
       const elapsedS = (now - loaderStartedAt) / 1000;
       const idleS = (now - loaderLastChunkAt) / 1000;
+      if (idleS >= DOWNLOAD_STALL_ABORT_S && loaded < (total || Infinity) && res.__bsCtrl && !stalled) {
+        stalled = true;
+        res.__bsCtrl.abort();
+      }
       const speedTxt = smoothRate > 0 && total > 0 && loaded < total
         ? `${fmtRate(smoothRate)} \u00B7 ETA ~${fmtDuration((total - loaded) / smoothRate)} \u00B7 ${fmtDuration(elapsedS)}`
         : `${fmtRate(smoothRate)} \u00B7 Elapsed ${fmtDuration(elapsedS)}`;
@@ -11680,7 +11761,14 @@
       const reader = res.body.getReader();
       let lastUiT = 0;
       while (true) {
-        const { done, value } = await reader.read();
+        let rd;
+        try {
+          rd = await reader.read();
+        } catch (e) {
+          if (stalled) throw new Error(`Download stalled: no data for ${DOWNLOAD_STALL_ABORT_S} s at ${(loaded / 1048576).toFixed(1)} MiB (network or CDN issue). Press Retry.`);
+          throw e;
+        }
+        const { done, value } = rd;
         if (done) break;
         chunks.push(value);
         loaded += value.byteLength;
@@ -11850,11 +11938,14 @@
       const atlasUrl = isLocalTools
         ? `../../research/osteology_206_reference_atlas.json${LOADER_VQ}`
         : `./osteology_206_reference_atlas.json${LOADER_VQ}`;
+      setLoaderStep(0, "active", "Requesting 3 files...");
       const [atlasRes, idxRes, entRes] = await Promise.all([
-        fetch(atlasUrl),
-        fetch(`./data/osteology_meshes_index.json${LOADER_VQ}`),
-        fetch(`./data/entheses_atlas.json${LOADER_VQ}`).catch(() => null),
+        fetchWithRetry(atlasUrl, "clinical atlas JSON"),
+        fetchWithRetry(`./data/osteology_meshes_index.json${LOADER_VQ}`, "52-view mesh index"),
+        fetchWithRetry(`./data/entheses_atlas.json${LOADER_VQ}`, "entheses atlas", { attempts: 1, timeoutMs: 12000 }).catch(() => null),
       ]);
+      setLoaderStep(0, "active", "Parsing JSON...");
+      updateLoaderProgress(3, "Metadata received, parsing...", undefined, "Parsing clinical atlas \u0026 mesh index...", false);
       if (!atlasRes.ok || !idxRes.ok) {
         throw new Error(`Metadata HTTP error (atlas=${atlasRes.status}, index=${idxRes.status}). Run tools/osteology_viewer/launch_viewer.sh locally.`);
       }
