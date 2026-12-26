@@ -142,8 +142,15 @@ int main() {
   const double scl_b_icter = static_cast<double>(sample_ch(jaund.eye_iris_sclera_rgba, 256, 0.88f, 0.50f, 2)) / 255.0;
   check(scl_b_icter < scl_b_norm - 0.25, "Clinical hyperbilirubinemia causes strong yellow scleral icterus");
 
+  // 12. Oral stomion shadow sits strictly INSIDE the mouth (`u=0.50, v=0.349`), NEVER leaking as a horizontal
+  //     slit across the lateral cheeks outside the oral commissures (`u=0.560, v=0.352`)!
+  const double stom_in = static_cast<double>(sample_ch(hannah.face_chromo_rgba, 256, 0.500f, 0.349f, 2)) / 255.0;
+  const double stom_out = static_cast<double>(sample_ch(hannah.face_chromo_rgba, 256, 0.560f, 0.352f, 2)) / 255.0;
+  check(stom_in > 0.30 && stom_out < 0.22,
+        "Oral stomion parting crease stays inside lips with zero cheek horizontal slit bleed");
+
   if (g_fails == 0) {
-    std::printf("PASS: procedural_skin_maps_test (all 11 biophysical skin & optical eye checks passed)\n");
+    std::printf("PASS: procedural_skin_maps_test (all 12 biophysical skin & optical eye checks passed)\n");
     return 0;
   }
   std::fprintf(stderr, "procedural_skin_maps_test: %d failures\n", g_fails);

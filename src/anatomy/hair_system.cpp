@@ -731,6 +731,13 @@ HairBuildResult attach_hair_to_skeleton(
     // while keeping preauricular sideburns (`z > ear_z_ant + 4 mm`) intact!
     auto is_in_auricle_exclusion = [&](uint32_t vi) -> bool {
       if (atlas->facs_weights[vi * 8u + 7u] > 16u) return true;
+      if (opt.preserve_morph_topology) {
+        // Morph-invariant canonical BFAC0001 rest-pose ear box (guarantees exact 1:1 WebGL2 morph topology!)
+        const float rx = std::fabs(atlas->pos_female[vi * 3u]);
+        const float ry = atlas->pos_female[vi * 3u + 1u];
+        const float rz = atlas->pos_female[vi * 3u + 2u];
+        return (rx > 0.070f && ry >= 1.570f && ry <= 1.656f && rz >= -0.042f && rz <= 0.002f);
+      }
       const V3& p = f_pos[vi];
       return (std::fabs(p.x) > ear_x_root - 0.0055f * h_scale &&
               p.y >= ear_min_y - 0.005f * h_scale && p.y <= ear_max_y + 0.006f * h_scale &&
@@ -1639,44 +1646,54 @@ HairBuildResult attach_hair_to_skeleton(
     auto emit_lid_row = [&](const std::vector<uint32_t>& pool, bool is_upper, bool is_left) {
       if (pool.size() < 2u) return;
       const float sx = is_left ? 1.0f : -1.0f;
-      // 3 staggered anatomical upper lash rows (120/eye) & 1 delicate lower lash row (52/eye) w/ organic micro-tip convergence
+      // Stage 4.34 Organic Feathered Clumped Eyelashes 2.0:
+      // 3 staggered upper lash rows (112/eye) grouped into soft 4-lash wispy feather clusters curving gracefully
+      // FORWARD & laterally (ZERO stiff vertical comb!), plus delicate fine lower lashes (36/eye, ZERO black ticks!)
       const size_t n_l = static_cast<size_t>(std::max(
-          24.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f) : (is_upper ? 120.0f : 52.0f)) * dens_sc));
+          20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f) : (is_upper ? 112.0f : 36.0f)) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
-        const float u_pos = (static_cast<float>(li) + 0.5f) / static_cast<float>(n_l);
+        const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
+        const float u_jit = opt.preserve_morph_topology ? 0.0f : (rand_signed(seed + 11u) * 0.40f / static_cast<float>(n_l));
+        const float u_pos = clamp01((static_cast<float>(li) + 0.5f) / static_cast<float>(n_l) + u_jit);
         const float f_idx = u_pos * static_cast<float>(pool.size() - 1u);
         const size_t i0 = std::min(pool.size() - 1u, static_cast<size_t>(f_idx));
         const size_t i1 = std::min(pool.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
         const V3 r_base = f_pos[pool[i0]] * (1.0f - frac) + f_pos[pool[i1]] * frac;
-        const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
-        const float row_y = is_upper ? (static_cast<float>(li % 3u) * 0.00024f) * h_scale : 0.0f;
-        const V3 r0 = r_base + V3{0.0f, row_y, 0.0004f * h_scale};
-        // Outer lateral third lashes naturally peak longer & sweep gently outward (`lat_01 ~ 0.65..0.85`)
+        const float row_y = is_upper ? (static_cast<float>(li % 3u) * 0.00020f) * h_scale : 0.0f;
+        const V3 r0 = r_base + V3{0.0f, row_y, 0.00035f * h_scale};
+        // Outer lateral third lashes naturally peak longer & sweep gracefully outward (`lat_01 ~ 0.65..0.85`)
         const float lat_01 = u_pos;
-        const float len_env = 0.56f + 0.48f * std::sin(std::pow(lat_01, 0.78f) * kPi * 0.92f);
-        const float l_len = (is_upper ? (is_male ? 0.0066f : 0.0084f) : 0.0042f) *
-                            len_env * (0.84f + 0.28f * rand01(seed + 1u)) * (1.0f - 0.26f * ger_thin) * h_scale;
-        const float curl_y = is_upper ? 1.0f : -0.74f;
-        // Organic 3-lash micro-tip convergence & softer forward-sweeping natural lash curl (ZERO stiff mascara comb!)
-        const float clump_pull = ((li % 3u == 0u) ? 0.068f : ((li % 3u == 2u) ? -0.068f : 0.0f)) * sx;
-        const float splay = sx * (-0.08f + 0.48f * lat_01 + rand_signed(seed + 2u) * 0.09f) + clump_pull;
+        const float len_env = 0.52f + 0.52f * std::sin(std::pow(lat_01, 0.78f) * kPi * 0.92f);
+        // Alternating primary long lashes + shorter wispy filler lashes dissolve picket-fence uniformity!
+        const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
+        const float wisp_mul = is_wispy_fill ? 0.76f : 1.04f;
+        const float l_len = (is_upper ? (is_male ? 0.0062f : 0.0078f) : 0.0030f) *
+                            len_env * wisp_mul * (0.82f + 0.30f * rand01(seed + 1u)) * (1.0f - 0.26f * ger_thin) * h_scale;
+        const float curl_y = is_upper ? 1.0f : -0.62f;
+        // Organic 4-lash micro-feather convergence toward cluster apex + natural forward-sweeping J-curve!
+        const int cl_slot = static_cast<int>(li % 4u);
+        const float clump_pull = ((cl_slot == 0) ? 0.125f : (cl_slot == 1) ? 0.045f : (cl_slot == 2) ? -0.045f : -0.125f) * sx;
+        const float splay = sx * (-0.12f + 0.56f * lat_01 + rand_signed(seed + 2u) * 0.11f) + clump_pull;
         spine.clear();
         for (int k = 0; k <= 4; ++k) {
           const float u = static_cast<float>(k) / 4.0f;
           const V3 step{
               splay * l_len * u,
-              curl_y * (-0.12f * u + 0.64f * u * u) * l_len,
-              (0.98f * u - 0.28f * u * u) * l_len,
+              is_upper ? (curl_y * (-0.16f * u + 0.48f * u * u) * l_len)
+                       : (curl_y * (0.24f * u + 0.28f * u * u) * l_len),
+              (1.04f * u - 0.18f * u * u) * l_len,
           };
           spine.push_back(r0 + step);
         }
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
+        const float r_lash = (is_upper ? (is_wispy_fill ? 0.000056f : 0.000072f) : 0.000038f) *
+                             (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
-            lash_mesh, spine, (is_upper ? 0.000076f : 0.000054f) * (1.0f - 0.22f * ger_thin) * h_scale, 1.0f,
+            lash_mesh, spine, r_lash, 1.0f,
             lash_mat, 4u, 4u, 1.0f, 0.14f, 0.34f, 0.0f);
         ++res.eyelash_strands;
       }
@@ -1775,7 +1792,7 @@ HairBuildResult attach_hair_to_skeleton(
         }
 
         const uint8_t b_mat = pick_strand_mat(seed, r0, true);
-        const float r_b = (is_outer ? 0.000145f : 0.000118f) * shaft_scale * h_scale;
+        const float r_b = (is_outer ? 0.000138f : 0.000095f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             beard_mesh, spine, r_b, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.18f, is_outer ? 0.52f : 0.38f, rand_signed(seed + 6u) * 0.08f);

@@ -16,7 +16,8 @@ inline float clampf(float v, float lo, float hi) noexcept { return std::clamp(v,
 inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
 inline float lerpf(float a, float b, float t) noexcept { return a + (b - a) * t; }
 inline float smoothstep01(float e0, float e1, float x) noexcept {
-  const float t = clamp01((x - e0) / std::max(1e-6f, e1 - e0));
+  const float d = e1 - e0;
+  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : clamp01((x - e0) / d);
   return t * t * (3.0f - 2.0f * t);
 }
 
@@ -740,8 +741,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           const auto vb = voronoi2(u * 460.0f, v * 460.0f, p.seed + 1201u);
           const float dot_b = 1.0f - smoothstep01(0.0f, 0.30f, vb.f1);
           const float dark_b = (1.0f - 0.68f * p.hair_graying_01) * p.beard_shadow_01;
-          // Richer continuous subdermal hair-root bed beneath full beards (Doc & Kemal) so skin doesn't glow bare pink!
-          foll_ao[idx] += (0.24f + 0.36f * dot_b) * b_zone * dark_b;
+          // Richer continuous subdermal hair-root bed beneath stubble & full beards so skin has cool follicular depth!
+          foll_ao[idx] += (0.32f + 0.44f * dot_b) * b_zone * dark_b;
         }
       }
       // Stage 4.15 Feathered eyebrow follicular bed + sub-follicular micro-dot pigment beneath 3D brow strands

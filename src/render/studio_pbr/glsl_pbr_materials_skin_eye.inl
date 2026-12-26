@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Studio PBR fragment shader part 4/6: surface material branches 41..47+ (modesty apparel, Gullstrand/Wyatt iris & pupil, sclera, 11-layer biophysical HumanSkin PBR).
+R"GLSL(  } else if (vMat > 46.5) {
+    // Phase 3.4 CENSORED-Edition Technical Athletic Modesty Apparel: fine micro-ribbed charcoal jersey fabric
+    float rib = 0.5 + 0.5 * sin(vRestPos.x * 2600.0 + noise3(vRestPos * 180.0) * 1.4)
+                    * sin(vRestPos.y * 2600.0);
+    float weave = fbm3(vRestPos * 520.0);
+    baseCol = mix(vec3(0.11, 0.13, 0.17), vec3(0.19, 0.22, 0.28), weave * 0.65 + rib * 0.35);
+    rough = mix(0.84, 0.68, rib); sss = 0.04; coat = 0.04; coatRough = 0.50; f0Scalar = 0.025;
+  } else if (vMat > 45.5) {
+    // Phase 3.5 Myelinated Peripheral Nerve Trunk / Plexus (~32 HU): glistening champagne-gold Schwann fascicles
+    float stria = 0.5 + 0.5 * sin((vRestPos.x * 1950.0 + vRestPos.z * 1950.0) + fbm3(vRestPos * 240.0) * 2.6);
+    float fib = fbm3(vec3(vRestPos.x * 480.0, vRestPos.y * 120.0, vRestPos.z * 480.0));
+    baseCol = mix(vec3(0.76, 0.64, 0.24), vec3(0.96, 0.88, 0.52), fib * 0.52 + stria * 0.48);
+    rough = mix(0.32, 0.18, stria); sss = 0.54; coat = 0.62; coatRough = 0.11; sssTint = vec3(0.98, 0.86, 0.38);
+  } else if (vMat > 44.5) {
+    // Phase 3.4 Translucent Hard Alpha-Keratin Fingernail / Toenail Plate (~120 HU)
+    float ridg = 0.5 + 0.5 * sin(vRestPos.x * 2200.0 + vRestPos.z * 1200.0);
+    float m = fbm3(vRestPos * 420.0);
+    baseCol = mix(vec3(0.86, 0.68, 0.64), vec3(0.95, 0.86, 0.82), m * 0.55 + ridg * 0.45);
+    rough = 0.14; sss = 0.58; coat = 0.80; coatRough = 0.06; f0Scalar = 0.046; sssTint = vec3(0.98, 0.54, 0.48);
+  } else if (vMat > 43.5) {
+    // Stage 2 (v111) Genotype-Calibrated Vermilion Lip Mucosa (~40 HU):
+    // Melanin-adaptive lip tone (coral-rose in Fitz I-II -> warm plum-mahogany in Fitz V-VI),
+    // cyanosis hypoxemia tint, subtle vertical labial micro-lines & moist satin specular!
+    float skinActL = step(0.5, uSkinFlags.w);
+    float melL  = mix(0.056, clamp(uSkinPigment.x, 0.014, 0.46), skinActL);
+    float cyanL = mix(0.000, clamp(uSkinSurface.z, 0.000, 1.00), skinActL);
+    float ageL  = mix(ageOss * 0.65, clamp(uSkinSurface.w, 0.0, 1.0), skinActL);
+    float crease = 0.5 + 0.5 * sin(vRestPos.x * 2350.0 + fbm3(vRestPos * 380.0) * 3.4);
+    float m = fbm3(vRestPos * 290.0);
+    vec3 fairLip = mix(vec3(0.54, 0.19, 0.21), vec3(0.72, 0.33, 0.32), m * 0.58 + crease * 0.42);
+    vec3 deepLip = mix(vec3(0.24, 0.11, 0.10), vec3(0.38, 0.18, 0.16), m * 0.58 + crease * 0.42);
+    baseCol = mix(fairLip, deepLip, smoothstep(0.04, 0.34, melL));
+    baseCol = mix(baseCol, baseCol * vec3(0.68, 0.72, 1.06) + vec3(0.0, 0.006, 0.035), cyanL * 0.72);
+    n = normalize(n + vec3(cos(vRestPos.x * 2350.0) * (0.011 + 0.008 * ageL) * uRelief, 0.0, 0.0));
+    rough = mix(0.32, 0.18, crease) + 0.06 * ageL;
+    sss = mix(0.80, 0.52, smoothstep(0.05, 0.35, melL));
+    coat = mix(0.56, 0.36, ageL); coatRough = 0.11; f0Scalar = 0.036;
+    sssTint = mix(vec3(0.98, 0.22, 0.20), vec3(0.68, 0.20, 0.14), smoothstep(0.05, 0.35, melL));
+  } else if (vMat > 42.5) {
+    // Stage 4.11 (v119) SOTA Gullstrand (1911) + Wyatt (2000) Incompressible Elastic Iris & Bilateral Pupil Optics:
+    //   - Independent Left vs Right pupil aperture (`vRestPos.x >= 0` -> L, `< 0` -> R) spanning 1.35..8.60 mm!
+    //   - Constant-area radial iris stroma deformation: `uArea = (r^2 - r_p^2)/(1 - r_p^2)` -> `rRest = sqrt(0.0784 + 0.9216*uArea)`
+    //     so collarette, 22 Fuchs crypts & collagen trabeculae accordion-compress toward the limbus in mydriasis and
+    //     stretch smoothly in pinpoint miosis without losing stromal features!
+    //   - Dynamic Schwalbe concentric contraction furrows scaling with radial compression ratio, scalloped crenated
+    //     pigmented pupillary ruff (`ectropion uveae`), Gullstrand corneal caustics & coaxial choroidal fundus reflex!
+    float irisAct   = step(0.01, uIrisColor.x + uIrisColor.y + uIrisColor.z);
+    vec3 stromaTarget = mix(vec3(0.16, 0.42, 0.68), clamp(uIrisColor.rgb, vec3(0.03), vec3(0.95)), irisAct);
+    float irisMel   = mix(0.08, clamp(uIrisColor.a, 0.02, 0.98), irisAct);
+    float pStateAct = step(0.05, uPupilState.x);
+    float eyePupR   = (vRestPos.x >= 0.0) ? uPupilState.x : uPupilState.y;
+    float pupilR    = clamp(mix(mix(0.28, clamp(uIrisParams.x, 0.118, 0.755), irisAct), eyePupR, pStateAct), 0.118, 0.755);
+    float limbDark  = mix(0.80, clamp(uIrisParams.y, 0.35, 0.96), irisAct);
+    float collAmp   = mix(0.42, clamp(uIrisParams.z, 0.08, 0.80), irisAct);
+    float furrowAmp = mix(0.55, clamp(uPupilState.z, 0.0, 1.0), pStateAct);
+    float fundusAmt = clamp(uPupilState.w, 0.0, 1.0) * pStateAct;
+
+    float compRatio = 0.72 / max(1.0 - pupilR, 0.18);
+    float comp01    = clamp((compRatio - 0.90) / 1.45, 0.0, 1.0);
+    float stretch01 = clamp((1.05 - compRatio) / 0.28, 0.0, 1.0);
+    float ruffVis   = clamp(1.12 - 0.85 * smoothstep(0.22, 0.72, pupilR), 0.25, 1.0);
+
+    vec3 vRefr = refract(-v, nGeo, 1.0 / 1.376);
+    if (uHasProcSkinMaps == 1 && (vUv.x + vUv.y) > 0.002) {
+      vec2 relUv  = vUv - vec2(0.5);
+      float rBase = clamp(length(relUv) / 0.34, 0.0, 1.15);
+      // Physical Snell anterior-chamber refraction parallax shifts iris plane inward behind convex cornea!
+      vec2 eyeUv  = vUv + vRefr.xy * (0.056 * clamp(1.0 - rBase * 0.50, 0.0, 1.0));
+      vec2 rRel   = eyeUv - vec2(0.5);
+      float rNorm = clamp(length(rRel) / 0.34, 0.0, 1.15);
+      vec2 dirUv  = (length(rRel) > 1e-4) ? normalize(rRel) : vec2(1.0, 0.0);
+      float ang   = atan(dirUv.y, dirUv.x);
+
+      // Wyatt (2000) incompressible constant-area radial iris warp: live [pupilR..1] <-> canonical [0.28..1]
+      float uArea = clamp((rNorm * rNorm - pupilR * pupilR) / max(1.0 - pupilR * pupilR, 0.08), 0.0, 1.0);
+      float rRest = sqrt(0.0784 + 0.9216 * uArea);
+      float rSamp = mix(rRest, rNorm, smoothstep(0.95, 1.02, rNorm));
+      vec2 warpUv = vec2(0.5) + dirUv * (rSamp * 0.34);
+      vec4 eyeTex = texture(uEyeTex, clamp(warpUv, vec2(0.002), vec2(0.998)));
+      vec3 stroma = eyeTex.rgb;
+
+      // Dynamic Schwalbe concentric contraction furrows (deep accordion rings in mydriasis, flat in miosis!)
+      float furAng = sin(ang * 3.0 + 0.7) * 0.35 + sin(ang * 7.0 - 1.1) * 0.18;
+      float furWave = pow(0.5 + 0.5 * sin(uArea * 26.0 + furAng), 4.0);
+      float furZone = smoothstep(0.18, 0.42, uArea) * (1.0 - smoothstep(0.76, 0.95, uArea));
+      float furDepth = furWave * furZone * (0.08 + 0.54 * comp01 * furrowAmp);
+      stroma *= (1.0 - furDepth);
+      // Radial collagen bundle straightening micro-sheen during tight sphincter miosis!
+      float radStr = 0.5 + 0.5 * sin(ang * 64.0 + sin(uArea * 6.0) * 0.9);
+      stroma *= mix(1.0, 0.91 + 0.18 * radStr, stretch01 * (1.0 - smoothstep(0.60, 0.95, uArea)));
+
+      // Stage 4.28 Enhanced Optical Corneal Refractive Caustic: key light focuses through convex cornea onto opposite iris crescent!
+      vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
+      float caustIn = smoothstep(pupilR + 0.020, min(0.88, pupilR + 0.22), rNorm);
+      float causticArc = pow(smoothstep(-0.18, 0.92, dot(dirUv, -keyXY)), 1.35) * caustIn * (1.0 - smoothstep(0.72, 0.97, rNorm));
+      stroma += (stroma * 0.85 + stromaTarget * 0.58) * (causticArc * (0.92 - 0.26 * irisMel));
+
+      // Scalloped crenated dark pigmented pupillary ruff (`ectropion uveae`) locked dynamically to live `pupilR`!
+      float crenate = 0.72 + 0.28 * sin(ang * 44.0);
+      float ruffW = mix(0.022, 0.011, smoothstep(0.20, 0.72, pupilR));
+      float ruff = exp(-pow((rNorm - (pupilR + ruffW * 0.78)) / max(ruffW * 0.58, 0.006), 2.0)) * crenate * ruffVis;
+      stroma = mix(stroma, vec3(0.032, 0.018, 0.012), clamp(ruff * 0.72, 0.0, 0.80));
+
+      // Stage 4.28 Physical Upper-Eyelid Overhang AO + Directional Eyelash Comb Micro-Shadowing (warm dermal penumbra!)
+      float lidArcI = (vUv.y - 0.5) - 0.045 * (1.0 - clamp(abs(vUv.x - 0.5) * 3.8, 0.0, 1.0));
+      float lashPhaseI = (vUv.x - 0.5 - uKeyDir.x * 0.035) * 145.0;
+      float lashCombI = 0.5 + 0.5 * sin(lashPhaseI + sin(lashPhaseI * 0.37) * 0.8);
+      float lashBandI = smoothstep(0.04, 0.14, lidArcI) * (1.0 - smoothstep(0.22, 0.36, lidArcI));
+      float lidShade = eyeTex.a * (1.0 - 0.24 * smoothstep(0.14, 0.80, nGeo.y)) * (1.0 - lashBandI * lashCombI * 0.16);
+      stroma *= mix(vec3(0.84, 0.74, 0.72), vec3(1.0), clamp(lidShade, 0.18, 1.0));
+
+      // Velvety posterior-chamber pupil aperture + subtle coaxial choroidal fundus ("red-eye") retroreflection!
+      float pupilMask = 1.0 - smoothstep(pupilR - 0.015, pupilR + 0.015, rNorm);
+      float coaxAlign = pow(max(0.0, dot(v, normalize(uKeyDir))), 14.0);
+      float fundusW   = clamp((fundusAmt + coaxAlign * 0.35 * smoothstep(0.42, 0.72, pupilR)), 0.0, 1.0);
+      float radGlow   = exp(-pow(rNorm / max(pupilR * 0.78, 0.08), 2.0));
+      vec3 fundusCol  = mix(vec3(0.32, 0.032, 0.016), vec3(0.12, 0.014, 0.008), irisMel) * fundusW * radGlow;
+      // Whisper-subtle senile nuclear lens scatter on 75y+ adults inside deep pupil core
+      float senileLens = smoothstep(0.84, 1.00, uFaceMarks.z) * 0.018 * radGlow;
+      vec3 pupilCol = vec3(0.004, 0.005, 0.008) + fundusCol + vec3(0.18, 0.17, 0.13) * senileLens;
+
+      baseCol = mix(stroma, pupilCol, pupilMask);
+      bakedAo = 1.0;
+      rough = 0.020; sss = mix(0.32, 0.0, pupilMask); coat = 1.00; coatRough = 0.010; f0Scalar = 0.028;
+      sssTint = stromaTarget * 1.25;
+    } else {
+      float rIris = clamp(vAo, 0.0, 1.0);
+      vec2 radDir = (length(nGeo.xy) > 1e-4) ? normalize(nGeo.xy) : vec2(1.0, 0.0);
+      vec2 irisUV = radDir * rIris + vRefr.xy * (0.22 * (1.0 - 0.35 * rIris));
+      float rRefr = clamp(length(irisUV), 0.0, 1.05);
+      float ang   = atan(irisUV.y, irisUV.x);
+      vec2 csA    = vec2(cos(ang), sin(ang));
+
+      // Wyatt (2000) constant-area elastic stroma mapping in pure procedural fallback too!
+      float uArea = clamp((rRefr * rRefr - pupilR * pupilR) / max(1.0 - pupilR * pupilR, 0.08), 0.0, 1.0);
+      float rRest = sqrt(0.0784 + 0.9216 * uArea);
+      float w1 = fbm3(vec3(csA * 4.2, rRest * 4.5));
+      float w2 = fbm3(vec3(csA * 9.5 + w1 * 1.4, rRest * 7.2));
+      float fibW = clamp(w1 * 0.45 + w2 * 0.55, 0.0, 1.0);
+      vec3 deepCrypt = stromaTarget * vec3(0.32, 0.36, 0.44);
+      vec3 brightFib = min(vec3(0.95), stromaTarget * vec3(1.52, 1.48, 1.38) + vec3(0.06, 0.08, 0.08) * (1.0 - irisMel));
+      vec3 stroma = mix(deepCrypt, brightFib, smoothstep(0.18, 0.84, fibW));
+      float collarette = exp(-pow((rRest - (0.43 + (w1 - 0.5) * 0.12)) / 0.085, 2.0));
+      vec3 collCol = mix(vec3(0.64, 0.56, 0.30), vec3(0.42, 0.24, 0.08), irisMel);
+      stroma = mix(stroma, collCol, collarette * collAmp * 0.58);
+      float furWave = pow(0.5 + 0.5 * sin(uArea * 26.0 + w1 * 1.8), 4.0) * smoothstep(0.18, 0.42, uArea) * (1.0 - smoothstep(0.78, 0.95, uArea));
+      stroma *= (1.0 - furWave * (0.08 + 0.52 * comp01 * furrowAmp));
+      float limbal = smoothstep(0.76, 0.99, rRefr);
+      stroma = mix(stroma, stromaTarget * vec3(0.18, 0.22, 0.28), limbal * limbDark);
+      vec2 keyXY = normalize(uKeyDir.xy + vec2(1e-4, 0.0));
+      float causticArc = smoothstep(-0.10, 0.85, dot(normalize(irisUV + vec2(1e-4)), -keyXY))
+                       * smoothstep(pupilR + 0.025, min(0.90, pupilR + 0.24), rRefr) * (1.0 - smoothstep(0.76, 0.98, rRefr));
+      stroma += stromaTarget * (causticArc * (0.62 - 0.24 * irisMel));
+      float lidShade = 1.0 - 0.38 * smoothstep(0.12, 0.85, nGeo.y);
+      stroma *= lidShade;
+      float ruffW = mix(0.022, 0.011, smoothstep(0.20, 0.72, pupilR));
+      float ruff = exp(-pow((rRefr - (pupilR + ruffW * 0.78)) / max(ruffW * 0.58, 0.006), 2.0)) * ruffVis;
+      stroma = mix(stroma, vec3(0.032, 0.018, 0.012), clamp(ruff * 0.68, 0.0, 0.78));
+      float pupilMask = 1.0 - smoothstep(pupilR - 0.016, pupilR + 0.016, rRefr);
+      float coaxAlign = pow(max(0.0, dot(v, normalize(uKeyDir))), 14.0);
+      float fundusW   = clamp((fundusAmt + coaxAlign * 0.35 * smoothstep(0.42, 0.72, pupilR)), 0.0, 1.0);
+      float radGlow   = exp(-pow(rRefr / max(pupilR * 0.78, 0.08), 2.0));
+      vec3 pupilCol = vec3(0.004, 0.005, 0.008) + mix(vec3(0.32, 0.032, 0.016), vec3(0.12, 0.014, 0.008), irisMel) * fundusW * radGlow;
+      baseCol = mix(stroma, pupilCol, pupilMask);
+      bakedAo = 1.0;
+      rough = 0.025; sss = mix(0.28, 0.0, pupilMask); coat = 1.00; coatRough = 0.012; f0Scalar = 0.026;
+      sssTint = stromaTarget * 1.25;
+    }
+  } else if (vMat > 41.5) {
+    // Stage 4.5 (v114) Moist Glossy Sclera & Corneal Tear Film (~35 HU):
+    // Samples 512x512 branched episcleral capillary sclera + physical upper-lid shadow when UV mapped!
+    float skinActS = step(0.5, uSkinFlags.w);
+    float jaundS = mix(0.000, clamp(uSkinPigment.w, 0.000, 1.00), skinActS);
+    if (uHasProcSkinMaps == 1 && (vUv.x + vUv.y) > 0.002) {
+      vec4 sclTex = texture(uEyeTex, clamp(vUv, vec2(0.002), vec2(0.998)));
+      // Stage 4.28 Upper-lid warm penumbra + directional eyelash comb micro-shadow + medial/lateral canthal corner AO!
+      float lidArcS = (vUv.y - 0.5) - 0.040 * (1.0 - clamp(abs(vUv.x - 0.5) * 3.4, 0.0, 1.0));
+      float lashPhaseS = (vUv.x - 0.5 - uKeyDir.x * 0.035) * 145.0;
+      float lashCombS = 0.5 + 0.5 * sin(lashPhaseS + sin(lashPhaseS * 0.37) * 0.8);
+      float lashBandS = smoothstep(0.05, 0.16, lidArcS) * (1.0 - smoothstep(0.26, 0.40, lidArcS));
+      float canthusAo = 1.0 - 0.28 * smoothstep(0.32, 0.50, length(vUv - vec2(0.5)));
+      float sclSh = sclTex.a * (1.0 - 0.20 * smoothstep(0.14, 0.82, nGeo.y)) * (1.0 - lashBandS * lashCombS * 0.18) * canthusAo;
+      baseCol = sclTex.rgb * mix(vec3(0.86, 0.76, 0.75), vec3(1.0), clamp(sclSh, 0.20, 1.0));
+      rough = 0.040; sss = 0.64; coat = 1.00; coatRough = 0.013; f0Scalar = 0.028;
+      sssTint = mix(vec3(0.96, 0.62, 0.54), vec3(0.94, 0.78, 0.24), jaundS * 0.65);
+    } else {
+      float m = fbm3(vRestPos * 420.0);
+      float episcl = smoothstep(0.38, 0.86, 1.0 - abs(nGeo.z));
+      float capNet = smoothstep(0.76, 0.93, sin(vRestPos.y * 1350.0 + m * 6.5) * 0.5 + 0.5) * episcl;
+      vec3 sclCol = mix(vec3(0.89, 0.87, 0.84), vec3(0.97, 0.95, 0.92), m);
+      sclCol = mix(sclCol, vec3(0.94, 0.84, 0.32), jaundS * 0.72);
+      baseCol = mix(sclCol, vec3(0.86, 0.56, 0.55), capNet * 0.30 + episcl * 0.14);
+      rough = 0.045; sss = 0.58; coat = 1.00; coatRough = 0.016; f0Scalar = 0.028;
+      sssTint = mix(vec3(0.96, 0.62, 0.54), vec3(0.94, 0.78, 0.24), jaundS * 0.65);
+    }
+  } else if (vMat > 40.5) {
+    // Stage 4.5 (v114) SIGGRAPH-Grade 11-Layer Biophysical Procedural Human Skin PBR:
+    //   Path A (`useFaceMap` on `Skin_HeadFace`): 1536x1536 mipmapped procedural chromophore + micro-relief maps
+    //     locked 1:1 to BFAC0001 rest-pose UVs: Langer-line Cristae Cutis & Sulci Cutis, zonal sebaceous pores,
+    //     recursive Murray's-Law alar/cheek capillaries, irregular MC1R/IRF4 freckles, natural nevi, 1536px
+    //     Cupid's-bow lip + raised white-roll + radial fissures + wet-line, male 5-o'clock beard follicles,
+    //     supratarsal eyelid crease, baby-hair hairline, age/FACS wrinkles, clinical scars, and micro-cavity SO!
+    //   Path B (Body/Limbs/Hands/Feet): upgraded analytical convex Cristae Cutis domes, sharp Sulci Cutis furrows,
+    //     micro-cavity specular occlusion, dorsal hand/forearm subdermal venous marbling, and height-invariant areola!
+    //   Both paths share Penner-Borshukov Pre-Integrated RGB Skin SSS + Jimenez Dual-Lobe Specular + Vellus Peach-Fuzz!
+    float skinActive = step(0.5, uSkinFlags.w);
+    float mel     = mix(0.056, clamp(uSkinPigment.x, 0.014, 0.46), skinActive);
+    float pheo    = mix(0.042, clamp(uSkinPigment.y, 0.010, 0.22), skinActive);
+    float hbLvl   = mix(0.420, clamp(uSkinPigment.z, 0.100, 1.00), skinActive);
+    float jaund   = mix(0.000, clamp(uSkinPigment.w, 0.000, 1.00), skinActive);
+    float freck   = mix(0.100, clamp(uSkinSurface.x, 0.000, 1.00), skinActive);
+    float sebum   = mix(0.480, clamp(uSkinSurface.y, 0.080, 1.00), skinActive);
+    float cyano   = mix(0.000, clamp(uSkinSurface.z, 0.000, 1.00), skinActive);
+    float ageEl   = mix(clamp(uAgeMorph, 0.0, 1.0) * 0.72, clamp(uSkinSurface.w, 0.0, 1.0), skinActive);
+    float isMaleS = mix(0.0, clamp(uSkinFlags.x, 0.0, 1.0), skinActive);
+    float sweatS  = mix(0.0, clamp(uSkinFlags.y, 0.0, 1.0), skinActive);
+    float flushS  = mix(0.0, clamp(uSkinFlags.z, 0.0, 1.0), skinActive);
+
+    bool useFaceMap = (uHasProcSkinMaps == 1 && (vUv.x + vUv.y) > 0.002);
+    if (useFaceMap) {
+      vec4 chM = texture(uFaceChromoTex, vUv);
+      vec4 miM = texture(uFaceMicroTex, vUv);
+      float melDelta = (chM.r - 0.5) * 2.0;    // [-1..+1]: <0 pale scar/white-roll, >0 freckles/nevi/sun-tan
+      float hbMap    = chM.g;                  // [0..1]: papillary blush, nasal tip, alar capillaries, lip vascularity
+      float follAo   = chM.b;                  // [0..1]: 5-o'clock beard follicles, brow bed, hairline, tear trough, pores
+      float lipMask  = chM.a;                  // [0..1]: smooth anti-aliased 1536px Cupid's-bow vermilion lip mask
+      vec2  gradUv   = (miM.rg - 0.5) * 2.0;   // Sobel tangent-space micro-relief slope
+      float cavOcc   = clamp(miM.b, 0.14, 1.0);// Micro-cavity specular occlusion inside pores, sulci & wrinkles!
+      float mapSeb   = miM.a;                  // Zonal T-zone oiliness + wet inner lip line + fibrotic scar sheen
+
+      // Stage 4.34 Sub-cm biological dermal mottling (2-8 mm hemoglobin/melanin variation kills airbrushed wax!)
+      float mottleHb  = fbm3(vRestPos * 64.0 + vec3(2.3, 4.1, 1.7)) - 0.5;
+      float mottleMel = fbm3(vRestPos * 42.0 + vec3(7.1, 1.9, 5.4)) - 0.5;
+
+      // Physically based Beer-Lambert spectral reflectance driven by localized 1536px chromophore maps!
+      float localMel = clamp(mel * (1.0 + melDelta * 0.52) + max(0.0, melDelta) * 0.15 * clamp(1.10 - mel * 2.4, 0.18, 1.0)
+                             + min(0.0, melDelta) * 0.055 + mottleMel * 0.016 * (1.0 - lipMask), 0.006, 0.54);
+      float localPheo = clamp(pheo * (1.0 + max(0.0, melDelta) * 0.95), 0.004, 0.30);
+      float hbEff = clamp(hbLvl * (0.48 + 1.24 * hbMap) + 0.24 * flushS + mottleHb * 0.14 * (1.0 - lipMask), 0.08, 1.58);
+      vec3 dermisRef = vec3(0.89, 0.75, 0.67);
+      vec3 melAtten  = exp(-vec3(3.45, 5.15, 6.95) * localMel - vec3(0.55, 1.45, 2.65) * localPheo);
+      vec3 hbAtten   = exp(-vec3(0.075, 0.36, 0.46) * hbEff);
+      vec3 skinCol   = dermisRef * melAtten * hbAtten;
+
+      // Subtle cool-slate follicular root tint (male 5-o'clock beard & dark hairline) + pore/eyelid crease cavity darkening
+      vec3 follTint = mix(vec3(0.52, 0.44, 0.42), vec3(0.34, 0.36, 0.42), isMaleS * 0.65);
+      skinCol = mix(skinCol, skinCol * follTint, clamp(follAo * 0.68, 0.0, 0.76));
+
+      // Stage 4.19 Two-Zone Wet-Dry Vermilion Lip Optics (Klein's Line Saliva Film vs Matte-Satin Dry Vermilion!)
+      // Naturally adapts from soft rose-coral in Fitz I-II to warm mahogany-plum in Fitz V-VI!
+      float lipWet = lipMask * smoothstep(0.40, 0.84, mapSeb);
+      float lipDry = lipMask * (1.0 - lipWet);
+      if (lipMask > 0.005) {
+        vec3 fairLip = skinCol * vec3(1.18, 0.56, 0.54) + vec3(0.025, 0.004, 0.005);
+        vec3 deepLip = skinCol * vec3(0.92, 0.58, 0.54);
+        vec3 vermCol = mix(fairLip, deepLip, smoothstep(0.04, 0.32, mel));
+        // Inner wet stomion mucosa has slightly higher subepithelial capillary chroma & translucent depth
+        vermCol = mix(vermCol, vermCol * vec3(0.97, 0.82, 0.84), lipWet * 0.58);
+        vermCol = mix(vermCol, vermCol * vec3(0.60, 0.66, 1.14), cyano * 0.70);
+        skinCol = mix(skinCol, vermCol, lipMask * (0.78 - 0.14 * isMaleS));
+      }
+
+      // Clinical cutaneous hyperbilirubinemia (jaundice) & arterial hypoxemia (cyanosis)
+      skinCol = mix(skinCol, skinCol * vec3(1.06, 0.94, 0.44) + vec3(0.03, 0.02, 0.0), jaund * 0.78);
+      skinCol = mix(skinCol, skinCol * vec3(0.72, 0.78, 1.04) + vec3(0.0, 0.008, 0.032), cyano * 0.65);
+
+      // Subtle micro-cavity diffuse darkening inside deep pores & sulci (never dirty, physically crisp!)
+      baseCol = skinCol * mix(0.84, 1.03, cavOcc);
+
+      // Exact screen-space cotangent TBN micro-normal perturbation (zero UV swimming, mipmap anti-aliased!)
+      // Crisp micro-normals shine cleanly in the unblurred Jimenez SSSSS specular channel while diffuse skin scatters smoothly!
+      float normStr = (0.68 + 0.16 * ageEl + 0.16 * lipMask) * uRelief;
+      n = perturbNormalUv(n, vWorldPos, vUv, gradUv, normStr);
+
+      // Stage 4.34 Anti-Aliased DSLR Micro-Pore Specular Sparkle Layer (breaks waxy oval highlights into living pores!)
+      float pxF = length(fwidth(vRestPos));
+      float fadePoreF = (1.0 - smoothstep(0.00028, 0.0018, pxF)) * (1.0 - lipMask * 0.90);
+      if (fadePoreF > 0.02) {
+        float ePf = 0.00065;
+        vec3 pSc = vRestPos * 920.0;
+        float pf0 = sqrt(clamp(voronoiEdge3(pSc) * 1.45, 0.0, 1.0));
+        float pfx = sqrt(clamp(voronoiEdge3((vRestPos + vec3(ePf, 0.0, 0.0)) * 920.0) * 1.45, 0.0, 1.0));
+        float pfy = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, ePf, 0.0)) * 920.0) * 1.45, 0.0, 1.0));
+        float pfz = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, ePf)) * 920.0) * 1.45, 0.0, 1.0));
+        vec3 gPf = vec3(pfx - pf0, pfy - pf0, pfz - pf0) * (0.19 * fadePoreF * uRelief);
+        gPf -= n * dot(gPf, n);
+        n = normalize(n - gPf);
+        cavOcc = clamp(cavOcc * (0.86 + 0.18 * pf0), 0.14, 1.0);
+      }
+
+      // Thin auricular & nasal-ala translucent SSS boost via BFAC0001 UV region!
+      float aduF = abs(vUv.x - 0.50);
+      float earThinUv = smoothstep(0.21, 0.25, aduF) * smoothstep(0.40, 0.46, vUv.y) * (1.0 - smoothstep(0.58, 0.64, vUv.y));
+      float noseAlaUv = exp(-pow(aduF / 0.038, 2.0)) * exp(-pow((vUv.y - 0.470) / 0.035, 2.0));
+
+      // Jimenez (2015) Dual-Lobe Skin Specular + Micro-Cavity Specular Occlusion + Per-Pore Roughness Breakup!
+      float poreRoughBoost = (1.0 - cavOcc) * (1.0 - lipWet * 0.85);
+      skinSpecOcc    = cavOcc;
+      skinDualMix    = 0.70;
+      rough          = clamp(mix(0.36, 0.19, mapSeb) + 0.14 * poreRoughBoost - 0.09 * sweatS + 0.04 * lipDry - 0.15 * lipWet, 0.075, 0.52);
+      skinDualRough2 = clamp(mix(0.68, 0.50, mapSeb) + 0.06 * ageEl + 0.08 * poreRoughBoost - 0.06 * lipDry - 0.24 * lipWet, 0.22, 0.82);
+      sss            = clamp(mix(0.90, 0.48, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.16 * ageEl) +
+                             0.16 * earThinUv + 0.10 * noseAlaUv + 0.09 * lipMask, 0.34, 0.98);
+      coat           = clamp(0.03 + 0.15 * mapSeb + 0.20 * lipDry + 0.84 * lipWet + 0.34 * sweatS, 0.02, 0.92) * cavOcc;
+      coatRough      = clamp(mix(0.30, 0.13, mapSeb) + 0.11 * poreRoughBoost - 0.05 * lipDry - 0.16 * lipWet - 0.08 * sweatS, 0.038, 0.42);
+      f0Scalar       = 0.028;
+      skinPeachFuzz  = mix(0.24, 0.11, isMaleS * 0.42 + sweatS * 0.58) * (1.0 - lipMask * 0.92);
+      skinPeachCol   = mix(vec3(1.00, 0.91, 0.85), vec3(0.76, 0.58, 0.48), clamp(mel * 2.1, 0.0, 1.0));
+      epimysSheen    = 0.0;
+      sssTint        = mix(vec3(0.99, 0.26, 0.14), vec3(0.74, 0.24, 0.10), clamp(mel * 2.2, 0.0, 1.0));
+      sssTint        = mix(sssTint, vec3(0.99, 0.18, 0.16), lipMask * 0.55);
+      sssTint        = mix(sssTint, vec3(0.88, 0.64, 0.18), jaund * 0.45);
+      sssTint        = mix(sssTint, vec3(0.45, 0.36, 0.62), cyano * 0.45);
+    } else {
+      // Path B: Upgraded Analytical 3D Body / Limb / Hand / Foot Skin PBR
+      // Convex Voronoi `Cristae Cutis` micro-domes + sharp `Sulci Cutis` grooves + Micro-Cavity Specular Occlusion
+      // + dorsal hand/forearm subdermal venous marbling + height-invariant areola + Jimenez Dual-Lobe Specular!
+      float pxS      = length(fwidth(vRestPos));
+      float fadePore = 1.0 - smoothstep(0.00035, 0.0022, pxS);
+      float fadeLine = 1.0 - smoothstep(0.00075, 0.0040, pxS);
+
+      float macS  = fbm3(vRestPos * 14.0 + vec3(2.1, 4.7, 1.3));
+      float mesoS = fbm3(vRestPos * 58.0 + vec3(6.3, 1.9, 5.1));
+      float fineS = fbm3(vRestPos * 195.0 + vec3(1.7, 8.2, 3.4));
+      vec3 wSk = vec3(macS, mesoS, fineS) - 0.5;
+
+      // Primary epidermal rhomboid cristae cutis domes & sharp sulci cutis (~1.2 mm) + fine secondary pores (~0.45 mm)
+      float cellPri = voronoiEdge3(vRestPos * 420.0 + wSk * 0.55);
+      float cellPor = voronoiEdge3(vRestPos * 1120.0 + wSk * 0.42);
+      float sulcus  = (1.0 - smoothstep(0.015, 0.16, cellPri)) * fadeLine;
+      float porePit = (1.0 - smoothstep(0.015, 0.13, cellPor)) * fadePore;
+      float cristaDome = sqrt(clamp(cellPri * 1.45, 0.0, 1.0)) * fadeLine;
+      float crepe = sin(vRestPos.y * 440.0 + vRestPos.x * 160.0 + macS * 7.5) * 0.5 + 0.5;
+      // Geriatric 75-95y dermatoporosis: cross-hatched parchment crepe-paper micro-network (lambda ~ 1.8-4.0 mm)
+      float gerEl = smoothstep(0.50, 1.0, ageEl);
+      float crepeCross = sin(vRestPos.x * 620.0 - vRestPos.y * 290.0 + mesoS * 6.2) * 0.5 + 0.5;
+      float crepeNet = (1.0 - abs(crepe * 2.0 - 1.0)) * 0.55 + (1.0 - abs(crepeCross * 2.0 - 1.0)) * 0.45;
+      float cavOcc = clamp(1.0 - sulcus * (0.36 + 0.22 * ageEl) - porePit * 0.42 - crepeNet * (0.28 * gerEl) * fadeLine, 0.22, 1.0);
+
+      // Regional anatomical pigmentation, dorsal hand/forearm/leg subdermal veins, bony parchment sheen & areola!
+      float axS = abs(vRestPos.x);
+      float sunZone = clamp(smoothstep(0.95, 1.38, vRestPos.y) * smoothstep(-0.04, 0.14, vRestPos.z + 0.06)
+                          + smoothstep(0.17, 0.28, axS) * smoothstep(0.84, 1.25, vRestPos.y), 0.0, 1.0);
+      float kneeW  = exp(-pow((vRestPos.y - 0.48) / 0.065, 2.0)) * smoothstep(0.02, 0.08, vRestPos.z);
+      float elbowW = exp(-pow((vRestPos.y - 1.04) / 0.060, 2.0)) * smoothstep(0.18, 0.27, axS);
+      float bonyTension = clamp(kneeW + elbowW + exp(-pow((vRestPos.y - 1.41) / 0.032, 2.0)) * smoothstep(0.03, 0.10, vRestPos.z)
+                              + smoothstep(0.12, 0.46, vRestPos.y) * (1.0 - smoothstep(0.46, 0.52, vRestPos.y)) * smoothstep(0.03, 0.09, vRestPos.z) * 0.75, 0.0, 1.0);
+      // Stage 4.25 Anatomically Localized Tortuous Branching Subdermal Veins (forearms, dorsal hands, upper chest,
+      // thighs, popliteal fossae, calves & dorsal feet — sharpened under thinned dermatoporotic dermis!)
+      float vField1 = abs(fbm3(vRestPos * 34.0 + wSk * 2.4 + vec3(1.4, 3.8, 2.2)) - 0.50);
+      float vField2 = abs(fbm3(vRestPos * 76.0 - wSk * 1.8 + vec3(7.1, 1.9, 5.6)) - 0.50);
+      float veinTrunk = 1.0 - smoothstep(0.008, 0.036 + 0.014 * gerEl, vField1);
+      float veinTwig  = (1.0 - smoothstep(0.006, 0.024, vField2)) * (0.45 + 0.55 * gerEl);
+      float armHandZ  = smoothstep(0.19, 0.30, axS) * smoothstep(0.62, 1.02, vRestPos.y) * (1.0 - smoothstep(1.10, 1.24, vRestPos.y));
+      float legFootZ  = (1.0 - smoothstep(0.76, 0.90, vRestPos.y)) * (0.55 + 0.45 * smoothstep(0.40, 0.58, vRestPos.y));
+      float chestZ    = smoothstep(1.14, 1.32, vRestPos.y) * smoothstep(0.04, 0.14, vRestPos.z) * 0.40;
+      float veinZone  = clamp(armHandZ + chestZ + legFootZ * (0.22 + 0.78 * gerEl), 0.0, 1.0);
+      float subVein   = clamp(veinTrunk * 0.85 + veinTwig * 0.45, 0.0, 1.0) * smoothstep(0.32, 0.78, mesoS) * veinZone * clamp(1.12 - mel * 3.2, 0.0, 1.0);
+
+      float regionalMel = mel * (0.94 + 0.12 * macS + 0.08 * sunZone + 0.10 * (kneeW + elbowW));
+      float fNoise1 = noise3(vRestPos * 235.0 + vec3(4.2, 9.1, 2.7));
+      float fNoise2 = noise3(vRestPos * 510.0 + vec3(8.5, 1.3, 6.4));
+      float fClust  = fbm3(vRestPos * 36.0 + vec3(1.9, 6.2, 3.8));
+      float freckMask = smoothstep(0.60 - 0.14 * freck, 0.80 - 0.08 * freck, fNoise1 * 0.56 + fNoise2 * 0.44)
+                      * smoothstep(0.30, 0.72, fClust) * freck * (0.34 + 0.66 * sunZone) * clamp(1.12 - mel * 3.8, 0.0, 1.0);
+
+      float hRefY = (uHasCraniumSutures >= 1 && uHeadCenter.y > 1.25) ? uHeadCenter.y : 1.64;
+      float arX = mix(0.0702 + 0.0055 * gerEl, 0.0619, isMaleS) * hRefY;
+      float arY = (mix(0.7596, 0.7767, isMaleS) - (1.0 - isMaleS) * (0.014 * ageEl + 0.036 * gerEl)) * hRefY;
+      float arR = mix(0.020 + 0.004 * gerEl, 0.011, isMaleS);
+      float arDist = length(vec2((axS - arX) / arR, (vRestPos.y - arY) / arR));
+      float areolaMask = (1.0 - smoothstep(0.64, 1.12, arDist)) * smoothstep(0.060, 0.120, vRestPos.z) * smoothstep(0.25, 0.72, nGeo.z);
+
+      float hbEff = clamp(hbLvl * (0.88 + 0.24 * mesoS + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, vRestPos.y)) * (1.0 - 0.22 * gerEl), 0.08, 1.15);
+      // Bimodal 80-95y geriatric cutaneous palette (22-photo clinical CIELAB calibration):
+      // Pale hypoperfused parchment-ivory in sheltered zones vs solar-elastotic ochre on sun-exposed décolleté/forearms/shins!
+      vec3 paleIvory  = vec3(0.87, 0.80, 0.72);
+      vec3 solarOchre = vec3(0.82, 0.69, 0.51);
+      vec3 gerRef     = mix(paleIvory, solarOchre, clamp(sunZone * 0.72 + macS * 0.28, 0.0, 1.0));
+      vec3 dermisRef  = mix(vec3(0.88, 0.74, 0.66), gerRef, gerEl * 0.78);
+      vec3 melAtten   = exp(-vec3(3.45, 5.15, 6.95) * regionalMel - vec3(0.55, 1.45, 2.65) * pheo);
+      vec3 hbAtten    = exp(-vec3(0.09, 0.34, 0.42) * hbEff);
+      vec3 skinCol    = dermisRef * melAtten * hbAtten;
+      // Retiform cutis-marmorata-like spatial mottling (std L* ~ 5-9 in geriatric skin)
+      if (gerEl > 0.05) {
+        float retMot = smoothstep(0.24, 0.78, fbm3(vRestPos * 32.0 + vec3(3.7, 9.1, 4.4)));
+        skinCol *= mix(0.91, 1.07, retMot * gerEl);
+      }
+      // Anterior neck vertical platysmal cords (3-6 mm raised cords, 15-30 mm spacing) in geriatric 75-95y subjects!
+      float platCord = 0.0;
+      if (gerEl > 0.08 && vRestPos.y > 1.38 && vRestPos.y < 1.54 && vRestPos.z > 0.01 && axS < 0.055) {
+        float neckW = smoothstep(1.38, 1.42, vRestPos.y) * (1.0 - smoothstep(1.50, 1.54, vRestPos.y))
+                    * (1.0 - smoothstep(0.025, 0.055, axS));
+        platCord = (exp(-pow((axS - 0.012) / 0.0042, 2.0)) + exp(-pow((axS - 0.027) / 0.0048, 2.0))) * neckW * gerEl;
+        skinCol *= (1.0 - 0.10 * platCord);
+      }
+
+      vec3 blushTint = skinCol * vec3(1.06, 0.87, 0.84);
+      skinCol = mix(skinCol, blushTint, smoothstep(0.44, 0.82, macS * 0.55 + mesoS * 0.45) * (0.22 + 0.26 * flushS) * clamp(1.0 - mel * 1.8, 0.15, 1.0));
+      skinCol = mix(skinCol, mix(skinCol * vec3(0.84, 0.94, 0.98), vec3(0.14, 0.24, 0.28), gerEl * 0.38), subVein * (0.22 + 0.30 * gerEl));
+      vec3 freckCol  = skinCol * vec3(0.76, 0.54, 0.38);
+      skinCol = mix(skinCol, freckCol, freckMask * 0.68);
+      vec3 areolaCol = skinCol * mix(mix(vec3(0.76, 0.55, 0.52), vec3(0.86, 0.76, 0.70), gerEl * 0.65),
+                                     vec3(0.58, 0.46, 0.40), clamp(mel * 2.5, 0.0, 1.0));
+      skinCol = mix(skinCol, areolaCol, areolaMask * (0.58 - 0.16 * gerEl));
+      skinCol = mix(skinCol, skinCol * vec3(1.06, 0.94, 0.44) + vec3(0.03, 0.02, 0.0), jaund * 0.78);
+      skinCol = mix(skinCol, skinCol * vec3(0.72, 0.78, 1.04) + vec3(0.0, 0.008, 0.032), cyano * 0.65);
+
+      // Stage 4.31 Living-Body 55-Disease Cutaneous Phenotypes (Psoriasis plaques, Cushing striae, Addison bronze, Stasis/Edema!)
+      float disPso  = clamp(uDiseaseSkin.x, 0.0, 1.0);
+      float disStr  = clamp(uDiseaseSkin.y, 0.0, 1.0);
+      float disAdd  = clamp(uDiseaseSkin.z, 0.0, 1.0);
+      float disEdm  = clamp(uDiseaseSkin.w, 0.0, 1.0);
+      float psoMaskOut = 0.0;
+      float edmShineOut = 0.0;
+      if (disPso > 0.02) {
+        // Well-demarcated raised salmon-red plaques topped with silvery-white micaceous scale on extensor elbows/knees/shins/forearms
+        float extZone = clamp(elbowW * 1.35 + kneeW * 1.35
+                            + smoothstep(0.18, 0.26, axS) * smoothstep(0.82, 1.18, vRestPos.y) * 0.58
+                            + smoothstep(0.12, 0.46, vRestPos.y) * (1.0 - smoothstep(0.46, 0.54, vRestPos.y)) * 0.65, 0.0, 1.0);
+        float pBlob   = smoothstep(0.56 - 0.10 * disPso, 0.64 - 0.08 * disPso, fbm3(vRestPos * 26.0 + vec3(4.1, 7.2, 2.8)));
+        float pScale  = smoothstep(0.42, 0.76, fbm3(vRestPos * 125.0 + vec3(9.3, 1.7, 5.4)));
+        float pM      = pBlob * extZone * disPso;
+        vec3 pBase    = mix(vec3(0.52, 0.14, 0.14), vec3(0.86, 0.85, 0.84), pScale * 0.78);
+        skinCol       = mix(skinCol, pBase, clamp(pM * 0.92, 0.0, 0.92));
+        psoMaskOut    = pM;
+      }
+      if (disStr > 0.02) {
+        // Cushing violaceous vertical/oblique abdominal & flank striae rubrae (`y in [0.84..1.14], z > 0.01, ax < 0.18`)
+        float strZone = smoothstep(0.84, 0.91, vRestPos.y) * (1.0 - smoothstep(1.08, 1.15, vRestPos.y))
+                      * (1.0 - smoothstep(0.11, 0.18, axS)) * smoothstep(0.01, 0.06, vRestPos.z);
+        float strWave = pow(max(0.0, sin(vRestPos.x * 215.0 + macS * 4.5 + vRestPos.y * 18.0)), 6.0);
+        float strEnv  = smoothstep(0.32, 0.72, fbm3(vRestPos * 18.0 + vec3(2.2, 8.8, 1.4)));
+        float strM    = strWave * strEnv * strZone * disStr;
+        skinCol       = mix(skinCol, mix(skinCol * vec3(0.70, 0.34, 0.46), vec3(0.38, 0.11, 0.22), 0.58), clamp(strM * 0.78, 0.0, 0.78));
+      }
+      if (disAdd > 0.02) {
+        // Addison diffuse bronze hyperpigmentation accentuated on joints, knuckles & neck creases
+        float addAcc = 1.0 + 0.55 * clamp(kneeW + elbowW + smoothstep(1.38, 1.50, vRestPos.y) * 0.65, 0.0, 1.0);
+        skinCol *= exp(-vec3(0.45, 0.78, 1.18) * (disAdd * 0.42 * addAcc));
+      }
+      if (disEdm > 0.02) {
+        // Lower-limb venous stasis hemosiderin-ochre discoloration + dilated ankle/shin varicosities + tense shiny edema!
+        float gaiterZ = smoothstep(0.06, 0.12, vRestPos.y) * (1.0 - smoothstep(0.30, 0.42, vRestPos.y));
+        float stasis  = gaiterZ * (0.45 + 0.55 * macS) * disEdm;
+        float varic   = (1.0 - smoothstep(0.008, 0.042, vField1)) * gaiterZ * disEdm;
+        skinCol = mix(skinCol, skinCol * vec3(0.76, 0.56, 0.46), clamp(stasis * 0.65, 0.0, 0.65));
+        skinCol = mix(skinCol, vec3(0.16, 0.14, 0.28), clamp(varic * 0.58, 0.0, 0.58));
+        edmShineOut = gaiterZ * disEdm;
+      }
+      // Stage 4.25 Geriatric Dermatoporosis Dyschromia: solar lentigines + guttate hypomelanosis (IGH) +
+      // Kaya-Saurat stellate pseudoscars + Bateman senile purpura (forearms/hands/shins) + ruby cherry angiomas!
+      float ageSpot = smoothstep(0.76 - 0.08 * gerEl, 0.90, fNoise1 * 0.65 + macS * 0.35) * ageEl * (0.35 * gerEl + sunZone);
+      skinCol = mix(skinCol, skinCol * vec3(0.72, 0.56, 0.40), ageSpot * (0.34 + 0.30 * gerEl));
+      if (gerEl > 0.05) {
+        float ighSpot = smoothstep(0.84, 0.94, noise3(vRestPos * 195.0 + vec3(11.4, 3.7, 8.2))) * gerEl;
+        skinCol = mix(skinCol, min(vec3(0.92), skinCol * 1.18 + vec3(0.06)), ighSpot * 0.48);
+        // Stellate porcelain-white pseudoscars on sun-damaged geriatric forearms & dorsal hands
+        float fragZone = clamp(armHandZ + smoothstep(0.10, 0.44, vRestPos.y) * (1.0 - smoothstep(0.44, 0.52, vRestPos.y)) * smoothstep(0.02, 0.08, vRestPos.z), 0.0, 1.0);
+        float starA = 1.0 - smoothstep(0.0, 0.045, abs(sin((vRestPos.y + vRestPos.x * 1.1) * 185.0 + mesoS * 4.5)));
+        float starB = 1.0 - smoothstep(0.0, 0.045, abs(sin((vRestPos.y - vRestPos.x * 1.2) * 195.0 - mesoS * 4.0)));
+        float stellate = (starA * starB) * smoothstep(0.78, 0.92, noise3(vRestPos * 68.0 + vec3(4.2, 12.1, 3.3))) * fragZone * gerEl;
+        skinCol = mix(skinCol, vec3(0.93, 0.90, 0.87), stellate * 0.62);
+        // Bateman senile purpura (violaceous-hemosiderin ecchymoses strictly on fragile forearms/hands/shins)
+        float purpN = fbm3(vRestPos * 38.0 + vec3(8.3, 2.7, 11.9));
+        float purpCore = smoothstep(0.79, 0.88, purpN) * fragZone * gerEl;
+        float purpHalo = smoothstep(0.72, 0.81, purpN) * (1.0 - purpCore) * fragZone * gerEl;
+        skinCol = mix(skinCol, mix(skinCol * vec3(0.76, 0.66, 0.42), vec3(0.28, 0.12, 0.18), 0.65), purpCore * 0.52);
+        skinCol = mix(skinCol, skinCol * vec3(0.88, 0.78, 0.54), purpHalo * 0.28);
+        float angioma = smoothstep(0.945, 0.985, noise3(vRestPos * 290.0 + vec3(2.9, 14.1, 6.3))) * gerEl * smoothstep(0.75, 1.42, vRestPos.y);
+        skinCol = mix(skinCol, vec3(0.36, 0.025, 0.035), angioma * 0.75);
+      }
+
+      baseCol = skinCol * mix(0.92, 1.02, cavOcc);
+
+      // Analytical 3D convex cristae + concave pore + geriatric cross-crepe + platysmal neck cord normal gradient
+      float eSp = 0.0009;
+      float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl) + crepeNet * (0.28 * gerEl * fadeLine) + platCord * 0.32;
+      float hx = sqrt(clamp(voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
+               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
+               + (1.0 - abs(sin((vRestPos.x + eSp) * 620.0 - vRestPos.y * 290.0 + mesoS * 6.2))) * (0.14 * gerEl * fadeLine);
+      float hy = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, eSp, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
+               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(0.0, eSp, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
+               + (sin((vRestPos.y + eSp) * 440.0 + vRestPos.x * 160.0 + macS * 7.5) * 0.5 + 0.5) * (0.14 * ageEl + 0.18 * gerEl * fadeLine);
+      float hz = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, eSp)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
+               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(0.0, 0.0, eSp)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore;
+      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.14 + 0.09 * ageEl + 0.12 * gerEl);
+      gSkin -= n * dot(gSkin, n);
+      n = normalize(n - gSkin * uRelief);
+
+      skinSpecOcc    = cavOcc;
+      skinDualMix    = 0.62;
+      // Calibrated directly to Analyst A + B2 pixel forensics (5.8x sheen split: dry matte 0.68 vs tight bony-tension 0.35!)
+      float dryBaseR = mix(mix(0.42, 0.28, sebum), mix(0.68, 0.35, bonyTension), gerEl);
+      rough          = clamp(dryBaseR - 0.12 * sweatS + 0.26 * psoMaskOut - 0.14 * edmShineOut, 0.16, 0.94);
+      skinDualRough2 = clamp(mix(0.70, 0.54, mesoS) + 0.07 * ageEl + 0.08 * gerEl - 0.12 * sweatS, 0.42, 0.86);
+      sss            = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl - 0.28 * gerEl), 0.22, 0.94);
+      coat           = clamp(0.025 + 0.055 * sebum * (1.0 - 0.68 * gerEl) + 0.14 * bonyTension * gerEl + 0.36 * sweatS, 0.015, 0.58) * cavOcc;
+      coatRough      = clamp(mix(0.38, 0.22, sebum) + 0.08 * gerEl - 0.10 * sweatS, 0.10, 0.48);
+      f0Scalar       = 0.028;
+      skinPeachFuzz  = mix(0.18, 0.08, sweatS) + 0.08 * gerEl;
+      skinPeachCol   = mix(vec3(0.98, 0.88, 0.82), vec3(0.74, 0.56, 0.46), clamp(mel * 2.2, 0.0, 1.0));
+      epimysSheen    = 0.0;
+      sssTint        = mix(vec3(0.99, 0.28, 0.15), vec3(0.72, 0.24, 0.11), clamp(mel * 2.2, 0.0, 1.0));
+      sssTint        = mix(sssTint, vec3(0.88, 0.72, 0.56), gerEl * 0.42);
+      sssTint        = mix(sssTint, vec3(0.88, 0.64, 0.18), jaund * 0.45);
+      sssTint        = mix(sssTint, vec3(0.45, 0.36, 0.62), cyano * 0.45);
+    }
+)GLSL"

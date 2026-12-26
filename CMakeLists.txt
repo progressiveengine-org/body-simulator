@@ -54,7 +54,14 @@ add_library(bs_core STATIC
   src/anatomy/skeleton_entheses.cpp
   src/anatomy/ligament_system.cpp
   src/anatomy/muscle_system.cpp
-  src/anatomy/visceral_organ_system.cpp
+  src/anatomy/viscera/cardiac_organs.cpp
+  src/anatomy/viscera/respiratory_organs.cpp
+  src/anatomy/viscera/hepatobiliary_organs.cpp
+  src/anatomy/viscera/gastrointestinal_organs.cpp
+  src/anatomy/viscera/renal_organs.cpp
+  src/anatomy/viscera/cns_organs.cpp
+  src/anatomy/viscera/endocrine_reproductive_organs.cpp
+  src/anatomy/viscera/lymphatic_organs.cpp
   src/anatomy/reproductive_submm.cpp
   src/anatomy/vascular_system.cpp
   src/anatomy/nervous_system.cpp
@@ -99,6 +106,10 @@ add_library(bs_core STATIC
   src/anatomy/skeleton_rig.cpp
   src/anatomy/skeleton_ssm.cpp
   src/render/osteology_studio_pbr.cpp
+  src/render/studio_pbr/shaders_main_pbr.cpp
+  src/render/studio_pbr/shaders_post_sssss.cpp
+  src/render/studio_pbr/shaders_xray.cpp
+  src/render/studio_pbr/tissue_optical_profiles.cpp
   src/render/procedural_skin_maps.cpp
 )
 target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
