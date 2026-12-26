@@ -505,7 +505,11 @@ void main() {
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 203.5) {
+    if (vMat > 204.5) {
+      // 205 TearDropletRefractive: crystal-clear saline tear film & droplets (fallback opaque; normally Pass 2T!)
+      baseCol = vec3(0.92, 0.95, 0.98);
+      rough = 0.015; sss = 0.25; coat = 1.0; coatRough = 0.010; f0Scalar = 0.021;
+    } else if (vMat > 203.5) {
       // 204 SalivaryGlandParenchyma (+34 HU): pale warm amber-rose lobulated sublingual/submandibular salivary acini!
       float lob = voronoiEdge3(vRestPos * 310.0 + vec3(nCnsMac * 0.55));
       float septa = 1.0 - smoothstep(0.04, 0.20, lob);
@@ -2878,7 +2882,9 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway, Wave 7 Endocrine/Repro & Phase 5-6 Lymph/Adipose attenuation
-    if (vMat > 200.5) {
+    if (vMat > 204.5) {
+      muBulk = 0.014; muCort = 0.012; wallM = 0.0002;   // 205 TearDropletRefractive saline tear film (~+10 HU)
+    } else if (vMat > 200.5) {
       muBulk = 0.054; muCort = 0.048; wallM = 0.0006;   // Stage 4.9 Tongue & Oral Mucosa / Salivary Gland (+34..45 HU)
     } else if (vMat > 197.5) {
       muBulk = 0.015; muCort = 0.012; wallM = 0.0002;   // EyeTearMeniscus / EyeOcclusionShell / CorneaRefractiveDome (~+15..35 HU)
@@ -3347,7 +3353,30 @@ void main() {
   vec3 lRim = normalize(vec3(-lKey.x * 0.78, 0.56, -lKey.z * 0.78));
   vec3 reflD = reflect(-v, n);
 
-  if (vMat > 199.5) {
+  if (vMat > 204.5) {
+    // 205 TearDropletRefractive (Stage 4.10): physical refractive saline tear lake, sessile cheek droplets & wet capillary trails (IOR 1.337)!
+    // `vAo` = optical droplet thickness (1.0 apex -> 0.12 feathered rim); `vUv.y` = 1.0 sessile drop vs 0.25 thin capillary wake!
+    float thick  = clamp(vAo, 0.0, 1.0);
+    float isDrop = smoothstep(0.45, 0.85, vUv.y);
+    float fres   = 0.021 + 0.979 * pow(1.0 - ndv, 3.8);
+    float spKey  = evalGgxSpec(n, v, lKey, mix(0.016, 0.009, isDrop), 0.024);
+    float spRim  = evalGgxSpec(n, v, lRim, 0.024, 0.024);
+    vec3 catchL  = evalOctaboxCatchlight(reflD, lKey, 0.011);
+    // Subtle lower-belly refractive contact-shadow / internal caustic darkening on bulging teardrops so clear drops POP on skin!
+    float bellyW    = smoothstep(0.18, 0.78, clamp(vUv.x, 0.0, 1.0));
+    float shadowRim = pow(1.0 - ndv, 2.0) * isDrop * smoothstep(0.22, 0.75, thick) * (0.28 + 0.72 * bellyW);
+    vec3 hiCol = (vec3(3.6, 3.3, 2.9) * spKey * 1.10 + vec3(1.2, 1.35, 1.65) * spRim * 0.65
+                + catchL * (0.72 + 0.48 * isDrop) + vec3(0.48, 0.56, 0.66) * fres * (0.24 + 0.28 * isDrop)) * uExposure;
+    vec3 darkCol = vec3(0.035, 0.018, 0.014) * uExposure;
+    float edgeFade = smoothstep(0.08, 0.36, thick);
+    float hiLum = dot(hiCol, vec3(0.3, 0.5, 0.2));
+    float alphaHi = clamp((fres * (0.14 + 0.22 * isDrop) + clamp(hiLum * 0.38, 0.0, 0.78)) * edgeFade, 0.0, 0.86);
+    float alphaSh = clamp(shadowRim * 0.42 * edgeFade, 0.0, 0.38);
+    float alpha   = clamp(max(alphaHi, alphaSh), 0.0, 0.88);
+    // Blend glossy highlight over subtle darkened contact-shadow belly for authentic photographic water-on-skin optics!
+    vec3 outPre = hiCol * edgeFade + darkCol * alphaSh;
+    fragColor = vec4(clamp(outPre * uHdrEncode / max(alpha, 0.05), 0.0, 65000.0), alpha);
+  } else if (vMat > 199.5) {
     // 200 CorneaRefractiveDome: crystal-clear outer Gullstrand convex corneal shell (IOR 1.376, F0 = 0.025)!
     // 97% optically transparent over recessed iris so dark brown/blue/green irises stay vivid at ALL camera distances,
     // adding ONLY crisp localized studio octabox catchlight & whisper-thin grazing Fresnel sheen!
@@ -3668,6 +3697,8 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"oral_palate_gingiva", {0.66f, 0.28f, 0.29f}, {0.98f, 0.24f, 0.22f}, 0.26f, 1.35f, fresnel_f0_from_ior(1.35f), 0.84f, 0.055f, 0.82f, 44.0f};
     case K::SalivaryGlandParenchyma:
       return {"salivary_gland_parenchyma", {0.76f, 0.54f, 0.46f}, {0.96f, 0.46f, 0.32f}, 0.24f, 1.38f, fresnel_f0_from_ior(1.38f), 0.62f, 0.12f, 0.78f, 34.0f};
+    case K::TearDropletRefractive:
+      return {"tear_droplet_refractive", {0.94f, 0.96f, 0.99f}, {0.92f, 0.96f, 1.00f}, 0.012f, 1.337f, fresnel_f0_from_ior(1.337f), 1.00f, 0.010f, 0.22f, 10.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

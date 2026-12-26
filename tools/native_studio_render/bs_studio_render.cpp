@@ -30,6 +30,7 @@
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
+#include "anatomy/lacrimal_tear_system.h"
 #include "anatomy/oral_tongue_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
@@ -336,6 +337,10 @@ int main(int argc, char** argv) {
   bool oral_only = false;
   bs::anatomy::TongueClinicalState tongue_clin{};
   bs::anatomy::OralTongueShaderUniforms active_oral_uniforms{};
+  std::string tear_preset;
+  float tear_intensity_01 = -1.0f;
+  float tear_time_s = 3.4f;
+  bool lacrimal_anatomy = false;
   float dof_strength = 0.0f;
   float film_grain = 0.0f;
   float blink_01 = 0.0f;
@@ -391,6 +396,7 @@ int main(int argc, char** argv) {
     if (k == "--no-oral") { include_oral = false; continue; }
     if (k == "--tongue-cutaway") { tongue_cutaway = true; continue; }
     if (k == "--oral-only") { oral_only = true; continue; }
+    if (k == "--lacrimal-anatomy") { lacrimal_anatomy = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -533,6 +539,12 @@ int main(int argc, char** argv) {
       tongue_clin.hydration_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     } else if (k == "--tongue-macroglossia") {
       tongue_clin.macroglossia_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--tears" || k == "--crying") {
+      tear_preset = v;
+    } else if (k == "--tear-intensity") {
+      tear_intensity_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--tear-time") {
+      tear_time_s = std::clamp(std::strtof(v.c_str(), nullptr), 0.2f, 12.0f);
     } else if (k == "--gaze-yaw") {
       gaze_yaw_deg = std::clamp(std::strtof(v.c_str(), nullptr), -25.0f, 25.0f);
     } else if (k == "--gaze-pitch") {
@@ -1369,6 +1381,29 @@ int main(int argc, char** argv) {
                   frep.shader.iris_color[0], frep.shader.iris_color[1], frep.shader.iris_color[2],
                   frep.shader.iris_params[0], frep.layers_built, frep.total_triangles_added);
 
+      // Attach Stage 4.10 SOTA Lacrimal Apparatus & Physical Refractive Tears (welling lake, geodesic cheek trails & droplets!)
+      if (!tear_preset.empty() || lacrimal_anatomy) {
+        bs::anatomy::LacrimalBuildOptions lopt{};
+        if (!tear_preset.empty()) (void)bs::anatomy::parse_tear_trigger_preset(tear_preset, lopt.trigger);
+        lopt.intensity_01 = tear_intensity_01;
+        lopt.tear_time_s = tear_time_s;
+        lopt.include_anatomy_glands = lacrimal_anatomy;
+        lopt.include_dynamic_tears = (!tear_preset.empty());
+        lopt.has_live_face_landmarks = frep.used_face_atlas;
+        lopt.live_face_landmarks = frep.live_landmarks;
+        const auto lrep = bs::anatomy::attach_lacrimal_tears_to_skeleton(sk, g, lopt);
+        // Couple crying vascular flush & tear-lake wetness seamlessly into face/skin PBR uniforms!
+        active_skin_uniforms.flags[2] = std::max(active_skin_uniforms.flags[2], lrep.physio.periorbital_flush_01 * 0.52f);
+        active_face_uniforms.iris_params[3] = std::clamp(
+            0.30f + 0.70f * std::max(lrep.physio.welling_01, (lopt.trigger == bs::anatomy::TearTriggerKind::DryEyeSicca) ? 0.05f : 0.75f),
+            0.05f, 1.0f);
+        std::printf("[bs_studio_render] Attached Stage 4.10 SOTA Lacrimal/Tears (trigger='%s', flow=%.1fuL/m, men=%.2fmm, trails=%zu, drops=%zu, gap=%.2fmm): %zu layers, %zu tris\n",
+                    tear_preset.empty() ? "anatomy" : tear_preset.c_str(),
+                    lrep.physio.secretion_ul_per_min, lrep.physio.meniscus_height_mm,
+                    lrep.trails_emitted, lrep.droplets_emitted, lrep.max_skin_gap_mm,
+                    lrep.layers_built, lrep.total_triangles_added);
+      }
+
       const bool want_hair = (hair_mode == "full" || hair_mode == "scalp" || hair_mode == "brows" ||
                               (hair_mode == "auto" && fopt.include_head_skin));
       if (want_hair) {
@@ -1408,6 +1443,7 @@ int main(int argc, char** argv) {
             if (p.name.rfind("Skin_", 0) == 0 || p.name.rfind("Clothing_", 0) == 0 ||
                 p.name.rfind("Gear_", 0) == 0 || p.name.rfind("Eyes_", 0) == 0 ||
                 p.name.rfind("Hair_", 0) == 0 || p.name.rfind("Oral_", 0) == 0 ||
+                p.name.rfind("Lacrimal_", 0) == 0 ||
                 p.name.rfind("Muscles_", 0) == 0 || p.name.rfind("Ligaments_", 0) == 0) {
               return false;
             }
@@ -1751,10 +1787,12 @@ int main(int argc, char** argv) {
       const uint8_t tm = has_vm ? p.vertex_material[ia] : def_m;
       if (!xray_mode && (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeOcclusionShell) ||
                          tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus) ||
+                         tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::TearDropletRefractive) ||
                          tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome) ||
                          tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::GearOpticalLens))) {
         auto& dst = (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeOcclusionShell)) ? idxs_trans_occ
-                  : (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus)) ? idxs_trans_tear
+                  : (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus) ||
+                     tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::TearDropletRefractive)) ? idxs_trans_tear
                   : (tm == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome)) ? idxs_trans_cornea
                   : idxs_trans_lens;
         dst.push_back(vbase + ia); dst.push_back(vbase + ib); dst.push_back(vbase + ic);

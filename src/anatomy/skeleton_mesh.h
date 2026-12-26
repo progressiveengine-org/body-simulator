@@ -178,6 +178,7 @@ enum class BoneMaterialKind : uint32_t {
   TongueVentralMucosa = 202u,          // Stage 4.9 thin translucent ventral tongue, frenulum & sublingual veins mucosa (+42 HU)
   OralPalateGingiva = 203u,            // Stage 4.9 stippled keratinized gingiva, hard palate rugae, soft palate & uvula (+44 HU)
   SalivaryGlandParenchyma = 204u,      // Stage 4.9 lobulated sublingual & submandibular salivary gland parenchyma (+34 HU)
+  TearDropletRefractive = 205u,        // Stage 4.10 dynamic refractive tear lake, sessile droplets & wet cheek trails (IOR 1.337)
 };
 
 struct ProceduralBoneMesh {

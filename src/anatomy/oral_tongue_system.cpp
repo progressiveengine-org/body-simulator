@@ -179,7 +179,7 @@ void emit_muscle_fascicle_tube(
     const float belly = std::sin(t * kPi);
     const float sc = end_taper + (1.0f - end_taper) * std::pow(belly, 0.55f);
     const uint8_t vmat = (tendinous_ends && (t < 0.14f || t > 0.86f))
-                             ? static_cast<uint8_t>(BoneMaterialKind::TendonAponeurosis)
+                             ? static_cast<uint8_t>(BoneMaterialKind::DenseTendon)
                              : mat_u8;
     const uint8_t ao = static_cast<uint8_t>(std::clamp(static_cast<int>(158 + 70.0f * belly), 120, 238));
     for (int s = 0; s < sides; ++s) {
@@ -193,11 +193,11 @@ void emit_muscle_fascicle_tube(
   // End caps for watertight solid muscle fibers
   const uint32_t cap0 = push_oral_vert(
       dst, spine[0], tangs[0] * -1.0f,
-      tendinous_ends ? static_cast<uint8_t>(BoneMaterialKind::TendonAponeurosis) : mat_u8,
+      tendinous_ends ? static_cast<uint8_t>(BoneMaterialKind::DenseTendon) : mat_u8,
       152u, jid_a, jid_b, w_a, tangs[0], 0.5f, 0.0f);
   const uint32_t cap1 = push_oral_vert(
       dst, spine[n - 1u], tangs[n - 1u],
-      tendinous_ends ? static_cast<uint8_t>(BoneMaterialKind::TendonAponeurosis) : mat_u8,
+      tendinous_ends ? static_cast<uint8_t>(BoneMaterialKind::DenseTendon) : mat_u8,
       152u, jid_a, jid_b, w_a, tangs[n - 1u], 0.5f, 1.0f);
 
   for (size_t i = 0; i + 1u < n; ++i) {
@@ -818,8 +818,8 @@ OralTongueBuildResult attach_oral_tongue_to_skeleton(
   const uint8_t m_vent = static_cast<uint8_t>(BoneMaterialKind::TongueVentralMucosa);
   const uint8_t m_pal  = static_cast<uint8_t>(BoneMaterialKind::OralPalateGingiva);
   const uint8_t m_sal  = static_cast<uint8_t>(BoneMaterialKind::SalivaryGlandParenchyma);
-  const uint8_t m_mus  = static_cast<uint8_t>(BoneMaterialKind::SkeletalMuscle);
-  const uint8_t m_tend = static_cast<uint8_t>(BoneMaterialKind::TendonAponeurosis);
+  const uint8_t m_mus  = static_cast<uint8_t>(BoneMaterialKind::SkeletalMuscleBelly);
+  const uint8_t m_tend = static_cast<uint8_t>(BoneMaterialKind::DenseTendon);
 
   // ============================================================================================
   // 1. `Oral_TongueBody` — 48x64 Sculpted Tongue, 3D Papillae, Frenulum & Plicae Fimbriatae
@@ -1087,7 +1087,7 @@ OralTongueBuildResult attach_oral_tongue_to_skeleton(
     ProceduralBoneMesh intr{};
     intr.fma_id = "FMA46690";
     intr.name = "Oral_TongueIntrinsicMuscles";
-    intr.material = BoneMaterialKind::SkeletalMuscle;
+    intr.material = BoneMaterialKind::SkeletalMuscleBelly;
     intr.hounsfield_units = 52.0f;
 
     // 2A. M. longitudinalis superior (5 parallel dorsal submucosal ribbons curling apex upward)
@@ -1196,7 +1196,7 @@ OralTongueBuildResult attach_oral_tongue_to_skeleton(
     ProceduralBoneMesh extr{};
     extr.fma_id = "FMA46689";
     extr.name = "Oral_TongueExtrinsicMuscles";
-    extr.material = BoneMaterialKind::SkeletalMuscle;
+    extr.material = BoneMaterialKind::SkeletalMuscleBelly;
     extr.hounsfield_units = 54.0f;
 
     V3 gt_live = to_v3(lm.genial_tubercle);
