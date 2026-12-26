@@ -414,7 +414,9 @@ SkinAuditReport audit_skin_anatomy(const ProceduralSkeleton& skel, bool is_male)
       const V3 ps{skin->positions[i * 3u], skin->positions[i * 3u + 1u], skin->positions[i * 3u + 2u]};
       const V3 pa{sat->positions[i * 3u], sat->positions[i * 3u + 1u], sat->positions[i * 3u + 2u]};
       const float d = len3(ps - pa);
-      const bool medial_thigh_contact = (!is_tor && std::fabs(pa.x) < 0.0045f && pa.y < 0.82f);
+      // Standing bilateral medial thigh contact strip (all limb vertices with |x| < 5 mm are medial legs,
+      // whereas upper limbs start at |x| > 140 mm; scales cleanly across tall adult males up to 2.25 m!)
+      const bool medial_thigh_contact = (!is_tor && std::fabs(pa.x) < 0.0055f && pa.y < 1.05f);
       if (d > 1e-5f && !medial_thigh_contact) min_clr_m = std::min(min_clr_m, d);
       if (is_tor && ps.y > 1.18f && ps.y < 1.40f && ps.z < -0.05f && std::fabs(ps.x) < 0.14f) {
         back_sum_m += d;

@@ -234,6 +234,9 @@ int main() {
                 aud_f.skin_layer_count, aud_f.total_vertices, aud_f.total_triangles, aud_f.non_finite_verts,
                 aud_f.min_sat_clearance_mm, aud_f.mean_back_thickness_mm, aud_f.mean_forearm_thickness_mm,
                 aud_f.female_mons_peak_above_commissure_mm);
+    std::printf("[skin_audit M25] valid=%d minClr=%.2fmm back=%.2fmm forearm=%.2fmm | [F85] valid=%d minClr=%.2fmm\n",
+                static_cast<int>(aud_m.valid), aud_m.min_sat_clearance_mm, aud_m.mean_back_thickness_mm,
+                aud_m.mean_forearm_thickness_mm, static_cast<int>(aud_a.valid), aud_a.min_sat_clearance_mm);
 
     expect(aud_f.valid && aud_m.valid && aud_a.valid, "All three adult skin audits (F23, M25, F85) must pass");
     expect(aud_f.non_finite_verts == 0u && aud_m.non_finite_verts == 0u && aud_a.non_finite_verts == 0u,
