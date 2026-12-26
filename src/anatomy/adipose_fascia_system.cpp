@@ -452,23 +452,30 @@ float sample_pts_anterior_z(
     float x_q,
     float y_q,
     float radius_xy,
-    float fallback_z) {
+    float fallback_z,
+    bool conservative_min = false) {
   if (pts.empty()) return fallback_z;
   const float r2 = radius_xy * radius_xy;
   double wsum = 0.0;
   double zsum = 0.0;
+  float min_z = 1e9f;
+  int hits = 0;
   for (const auto& p : pts) {
     if (p.z < fallback_z - 0.075f) continue;
     const float dx = p.x - x_q;
     const float dy = p.y - y_q;
     const float d2 = dx * dx + dy * dy;
     if (d2 <= r2) {
+      if (p.z < min_z) min_z = p.z;
+      ++hits;
       const double w = 1.0 / (static_cast<double>(d2) + 1.2e-5);
       wsum += w;
       zsum += w * static_cast<double>(p.z);
     }
   }
-  return (wsum > 1e-6) ? static_cast<float>(zsum / wsum) : fallback_z;
+  if (hits == 0) return fallback_z;
+  const float avg_z = static_cast<float>(zsum / wsum);
+  return conservative_min ? std::min(avg_z, min_z + 0.0015f) : avg_z;
 }
 
 float sample_mesh_anterior_z(
@@ -1770,7 +1777,9 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       const float min_fas_clear = 0.0018f * st_scale + fas_thick;
       std::vector<float> v_fas_clear(nv, min_fas_clear);
       for (size_t i = 0; i < nv; ++i) {
-        if (atlas->sat_region_id[i] == 10u || cuff_ring[i] <= 2u) {
+        const uint8_t sid = atlas->sat_region_id[i];
+        const bool is_lat_deltoid = (p_ref[i].y > 1.24f * st_scale && std::fabs(p_ref[i].x) > 0.165f * st_scale);
+        if (sid == 10u || cuff_ring[i] <= 2u || is_lat_deltoid) {
           v_fas_clear[i] = 0.0008f * st_scale + fas_thick * 0.50f;
         }
       }
@@ -1794,10 +1803,10 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
       for (size_t i = 0; i < nv; ++i) {
         pts_fas[i] = p_ref[i] + n_probe[i] * s_fas[i];
       }
-      // 2 cycles of volume-preserving Taubin polish (+0.34 / -0.35) strictly respecting live muscle floor!
-      // Also gently smooths open cuff loops tangentially in XZ while preserving cuff Y plane!
+      // 2 cycles of damped Taubin polish (+0.30 / -0.26 — unconditionally stable on fine areola stars!)
+      // strictly respecting live muscle floor + gentle tangential XZ smoothing on open cuff loops!
       for (int cyc = 0; cyc < 2; ++cyc) {
-        for (float lam : {0.34f, -0.35f}) {
+        for (float lam : {0.30f, -0.26f}) {
           std::vector<V3> nxt = pts_fas;
           for (size_t i = 0; i < nv; ++i) {
             if (adj[i].empty()) continue;
@@ -1881,8 +1890,10 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
           }
 
           // Per-vertex minimum clinical Storchle (2018) clearance floor (`>= 0.9 mm` at cuffs,
-          // `1.0 mm` forearms/wrists, `1.5 mm` bony landmarks, `2.2-5.0 mm` body depots) + 3-ring cuff feather!
-          std::vector<float> min_clear(nv, 0.0016f);
+          // `1.0 mm` forearms/wrists, `1.5 mm` bony landmarks, `2.6-4.5 mm` body depots) + 3-ring cuff feather!
+          // Uses guaranteed-outward smooth `n_anthro` (NEVER locally-flipped `nrm_fas`) for non-penetration
+          // clamping so fine nipple/areola stars and lumbar creases NEVER invert inward!
+          std::vector<float> min_clear(nv, 0.0020f);
           const float liped_l = std::clamp(opt.physio_in.lipedema_severity_01, 0.0f, 1.0f);
           const float cup_delta = std::clamp(opt.physio_in.bra_cup_scale, 0.55f, 1.85f) - 1.0f;
           for (size_t i = 0; i < nv; ++i) {
@@ -1895,55 +1906,66 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
             else if (cuff_ring[i] == 2u) cuff_f = 0.64f;
             else if (cuff_ring[i] == 3u) cuff_f = 0.90f;
 
-            float floor_m = (sid == 10u) ? 0.0010f : ((sid == 8u || sid == 11u) ? 0.0015f : 0.0022f);
+            const bool is_lat_deltoid = (p_anthro[i].y > 1.24f * st_scale && std::fabs(p_anthro[i].x) > 0.165f * st_scale);
+            float floor_m = (sid == 10u) ? 0.0010f
+                            : (is_lat_deltoid ? 0.0018f
+                            : ((sid == 8u || sid == 11u) ? 0.0015f
+                            : ((sid == 3u) ? 0.0032f : 0.0024f)));
             floor_m *= (0.85f + 0.65f * clamp01((bf - 0.12f) / 0.24f));
             floor_m = floor_m * (1.0f - 0.45f * lm) + 0.0010f * (0.45f * lm);
             if (cuff_ring[i] <= 1u) floor_m = std::min(floor_m, 0.0009f);
             min_clear[i] = floor_m;
 
-            const bool is_female_breast_zone =
-                (!is_male && pr == 0u && p_anthro[i].y > 1.12f * st_scale && p_anthro[i].y < 1.33f * st_scale &&
-                 p_anthro[i].z > 0.025f * st_scale && std::fabs(p_anthro[i].x) > 0.018f * st_scale &&
-                 std::fabs(p_anthro[i].x) < 0.165f * st_scale);
+            // Smooth C2 female breast weight mask (ZERO rectangular step shelves under the breast!)
+            const float bw_y = smoothstep01(1.04f * st_scale, 1.16f * st_scale, p_anthro[i].y) *
+                               (1.0f - smoothstep01(1.30f * st_scale, 1.40f * st_scale, p_anthro[i].y));
+            const float bw_x = smoothstep01(0.005f * st_scale, 0.042f * st_scale, std::fabs(p_anthro[i].x)) *
+                               (1.0f - smoothstep01(0.145f * st_scale, 0.205f * st_scale, std::fabs(p_anthro[i].x)));
+            const float bw_z = smoothstep01(0.002f * st_scale, 0.055f * st_scale, p_anthro[i].z);
+            const float breast_w = (!is_male && pr == 0u) ? (bw_y * bw_x * bw_z) : 0.0f;
+
+            // Smooth lateral deltoid taper so natural shoulder contour stays slender (no double-counting
+            // when live deltoid muscle already protrudes slightly wider than lean reference!)
+            const float delt_w = smoothstep01(1.22f * st_scale, 1.32f * st_scale, p_anthro[i].y) *
+                                 smoothstep01(0.155f * st_scale, 0.205f * st_scale, std::fabs(p_anthro[i].x));
 
             const float s_mac = s_macro[i];
             const float s_det = s_fas_rel[i] - s_mac;
             const float det_atten = grid.has_live_muscles
-                                        ? (std::exp(-t_anthro[i] / 0.0115f) * (is_female_breast_zone ? 0.08f : 0.42f))
+                                        ? (std::exp(-t_anthro[i] / 0.0115f) * (0.36f * (1.0f - 0.92f * breast_w)))
                                         : 0.0f;
-            const float out_gain = is_female_breast_zone ? 0.60f : 1.00f;
-            const float in_gain = grid.has_live_muscles
-                                      ? (is_female_breast_zone ? 0.05f : ((sid == 10u) ? 0.45f : 1.00f))
-                                      : 0.0f;
-            const float mass_w = (sid == 10u || sid == 11u || is_female_breast_zone) ? 0.15f : 1.00f;
+            const float out_gain = (1.00f - 0.45f * breast_w) * (1.00f - 0.42f * delt_w);
+            const float base_in = (sid == 10u) ? 0.45f : 1.00f;
+            const float in_gain = grid.has_live_muscles ? (base_in * (1.0f - 0.94f * breast_w)) : 0.0f;
+            const float mass_w = (sid == 10u || sid == 11u) ? 0.15f : (1.00f - 0.85f * breast_w);
             float live_shift = ((s_mac >= 0.0f) ? (s_mac * out_gain) : (s_mac * in_gain))
                                + s_det * det_atten + smmi_mass_shift_m * mass_w * (1.0f - 0.60f * lm);
 
             if (liped_l > 0.01f && (pr == 3u || pr == 4u || sid == 5u)) {
               live_shift += 0.016f * liped_l * st_scale * smoothstep01(0.14f * st_scale, 0.28f * st_scale, p_anthro[i].y);
             }
-            if (is_female_breast_zone && std::fabs(cup_delta) > 0.02f) {
-              const float b_env = smoothstep01(0.03f * st_scale, 0.08f * st_scale, p_anthro[i].z);
-              live_shift += cup_delta * 0.022f * st_scale * b_env;
+            if (breast_w > 0.01f && std::fabs(cup_delta) > 0.02f) {
+              live_shift += cup_delta * 0.022f * st_scale * breast_w;
             }
 
             V3 cand = p_anthro[i] + n_anthro[i] * live_shift;
             if (cuff_f < 0.999f) {
-              const V3 cuff_tgt = pts_fas[i] + nrm_fas[i] * floor_m;
+              const V3 cuff_tgt = pts_fas[i] + n_anthro[i] * floor_m;
               cand = lerp3(cuff_tgt, cand, cuff_f);
             }
-            // Hard Storchle non-penetration floor: SAT NEVER dips closer than `floor_m` to live `pts_fas`!
-            const float d_fas = dot3(cand - pts_fas[i], nrm_fas[i]);
+            // Hard Storchle non-penetration floor along guaranteed-outward `n_anthro` (ZERO inward flips!)
+            const float d_fas = dot3(cand - pts_fas[i], n_anthro[i]);
             if (d_fas < floor_m) {
-              cand = cand + nrm_fas[i] * (floor_m - d_fas);
+              cand = cand + n_anthro[i] * (floor_m - d_fas);
             }
             if (pr == 3u && cand.x < 0.0028f) cand.x = 0.0028f;
             if (pr == 4u && cand.x > -0.0028f) cand.x = -0.0028f;
             pts_sat[i] = cand;
           }
 
-          // Gentle volume-preserving Taubin polish preserving exact standing contour + hard fascia floor!
-          const int n_relax = static_cast<int>(std::clamp(std::lround(2.0f + (bf - 0.14f) * 14.0f), 2L, 5L));
+          // Damped Taubin organic polish (+lam / -0.88*lam — unconditionally stable on fine areola rings!)
+          // strictly respecting `pts_fas + min_clear` along smooth outward `n_anthro`!
+          const int n_relax = static_cast<int>(std::clamp(std::lround(3.0f + (bf - 0.14f) * 14.0f), 3L, 6L));
           for (int p = 0; p < n_relax; ++p) {
             for (int step = 0; step < 2; ++step) {
               std::vector<V3> nxt = pts_sat;
@@ -1951,13 +1973,13 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
                 if (is_cuff[i] || adj[i].empty()) continue;
                 const float cr = static_cast<float>(atlas->crease_tether[i]) / 255.0f;
                 const float base_l = (0.28f + 0.08f * clamp01((bf - 0.14f) / 0.22f)) * (1.0f - 0.65f * cr);
-                const float lam = (step == 0) ? base_l : (-base_l * 1.030f);
+                const float lam = (step == 0) ? base_l : (-base_l * 0.88f);
                 V3 avg{0.0f, 0.0f, 0.0f};
                 for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
                 avg = avg * (1.0f / static_cast<float>(adj[i].size()));
                 V3 cand = pts_sat[i] + (avg - pts_sat[i]) * lam;
-                const float d_fas = dot3(cand - pts_fas[i], nrm_fas[i]);
-                if (d_fas < min_clear[i]) cand = cand + nrm_fas[i] * (min_clear[i] - d_fas);
+                const float d_fas = dot3(cand - pts_fas[i], n_anthro[i]);
+                if (d_fas < min_clear[i]) cand = cand + n_anthro[i] * (min_clear[i] - d_fas);
                 if (atlas->part_region[i] == 3u && cand.x < 0.0028f) cand.x = 0.0028f;
                 if (atlas->part_region[i] == 4u && cand.x > -0.0028f) cand.x = -0.0028f;
                 nxt[i] = cand;
@@ -2176,8 +2198,8 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
         const float sph = (u_n > 1e-4f) ? (ny / u_n) : 0.0f;
         const float analytic_z = eval_base_sat_z(px, py) + sat.anterior_chest_mm * 0.00085f + eval_45_55_offset(u_n, cph, sph);
         if (!pts_sat_intact.empty()) {
-          // Exact live standing outer breast Z -> mathematically guarantees ZERO poke-through!
-          const float live_sat_z = sample_pts_anterior_z(pts_sat_intact, px, py, 0.022f * h_sc, analytic_z);
+          // Tight conservative live standing outer breast Z -> mathematically guarantees ZERO lateral lobe poke-through!
+          const float live_sat_z = sample_pts_anterior_z(pts_sat_intact, px, py, 0.014f * h_sc, analytic_z, !is_cut_side);
           return used_standing_benv2 ? live_sat_z : std::min(analytic_z, live_sat_z);
         }
         return analytic_z;
@@ -2191,8 +2213,8 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
                                       : (mam_y_ctr - (!is_male ? (0.011f * h_sc + ptosis_m * 0.34f) : 0.0f));
         const float apex_x = cx + ((!is_male && !used_standing_benv2) ? s * 0.004f * h_sc : 0.0f);
         const float apex_y = y_gland_ctr - ((!is_male && !used_standing_benv2) ? (0.004f * h_sc) : 0.0f);
-        // Safe clearance inside intact breast (`-9.5 mm` female, `-11.5 mm` male); lush `-4.6 mm` in open cutaway!
-        const float cover_margin = is_male ? 0.0115f : (is_cut_side ? 0.0046f : 0.0098f);
+        // Safe clearance inside intact breast (`-12.5 mm` female, `-12.5 mm` male); lush `-4.6 mm` in open cutaway!
+        const float cover_margin = is_male ? 0.0125f : (is_cut_side ? 0.0046f : 0.0125f);
         const float apex_z_max = eval_dome_world_z(apex_x, apex_y) - cover_margin;
         const V3 apex_hub{apex_x, apex_y, apex_z_max};
 
@@ -2212,7 +2234,7 @@ AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
         constexpr int kLobes = 16;
         for (int l = 0; l < kLobes; ++l) {
           const float ph = 2.0f * kPi * static_cast<float>(l) / static_cast<float>(kLobes) + 0.14f;
-          const float r_ring = (l % 2 == 0) ? 0.27f : 0.45f;
+          const float r_ring = (l % 2 == 0) ? 0.24f : 0.38f;
           const float lx = cx + s * std::cos(ph) * mam_rx * r_ring * gland_sc;
           const float ly = y_gland_ctr + std::sin(ph) * mam_ry * r_ring * gland_sc * (std::sin(ph) > 0.0f ? 0.86f : 0.96f);
           const float loc_base = eval_base_sat_z(lx, ly);

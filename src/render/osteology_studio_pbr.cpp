@@ -1177,46 +1177,46 @@ void main() {
     float midA = fbm3(vRestPos * 92.0 + vec3(3.3, 1.1, 6.4));
     float finA = noise3(vRestPos * 320.0);
     vec3 wAd = vec3(macA, fbm3(vRestPos * 24.0 + vec3(7.1, 2.3, 4.9)), midA) - 0.5;
-    float vMac = voronoiEdge3(vRestPos * 56.0 + wAd * 0.88);
-    float vPrl = voronoiEdge3(vRestPos * 155.0 + wAd * 0.94);
-    float septMac = 1.0 - smoothstep(0.015, 0.20, vMac);
-    float septPrl = 1.0 - smoothstep(0.015, 0.16, vPrl);
-    float sept = clamp(septMac * 0.72 + septPrl * 0.42, 0.0, 1.0);
+    float vMac = voronoiEdge3(vRestPos * 78.0 + wAd * 0.88);
+    float vPrl = voronoiEdge3(vRestPos * 185.0 + wAd * 0.94);
+    float pxA = length(fwidth(vRestPos));
+    float fadeMac = 1.0 - smoothstep(0.0024, 0.0095, pxA);
+    float fadePrl = 1.0 - smoothstep(0.0009, 0.0042, pxA);
+    float septMac = (1.0 - smoothstep(0.015, 0.17, vMac)) * (0.34 + 0.66 * fadePrl);
+    float septPrl = (1.0 - smoothstep(0.015, 0.15, vPrl)) * fadePrl;
+    float sept = clamp(septMac * 0.68 + septPrl * 0.44, 0.0, 1.0);
     float hMac = sqrt(clamp(vMac * 1.35, 0.0, 1.0));
     float hPrl = sqrt(clamp(vPrl * 1.35, 0.0, 1.0));
-    float dome = clamp(hPrl * 0.54 + hMac * 0.46, 0.0, 1.0) * (1.0 - sept * 0.45);
-    // Deep saturated linear carotenoid amber-honey (stays rich golden under ACES, never pale plastic!)
-    vec3 shadowOchre = vec3(0.43, 0.22, 0.036);
-    vec3 carotenoidGold = vec3(0.79, 0.49, 0.095);
-    vec3 lobCol = mix(shadowOchre, carotenoidGold, dome * 0.66 + macA * 0.24 + midA * 0.10);
+    float dome = clamp(hPrl * 0.52 + hMac * 0.48, 0.0, 1.0) * (1.0 - sept * 0.32);
+    // Warm natural linear carotenoid butter-amber (rich living fat under ACES, zero dark giraffe grid!)
+    vec3 shadowOchre = vec3(0.54, 0.30, 0.055);
+    vec3 carotenoidGold = vec3(0.84, 0.54, 0.115);
+    vec3 lobCol = mix(shadowOchre, carotenoidGold, dome * 0.58 + macA * 0.28 + midA * 0.14);
     // Matte pale-rose-ivory collagen retinacula septa + delicate septal micro-capillaries
-    float capA = smoothstep(0.64, 0.90, midA * 0.56 + finA * 0.44) * sept;
-    baseCol = mix(lobCol, vec3(0.76, 0.58, 0.48), sept * 0.34);
-    baseCol = mix(baseCol, vec3(0.58, 0.14, 0.13), capA * 0.38);
-    baseCol *= mix(1.0, 0.69, sept);
-    float pxA = length(fwidth(vRestPos));
-    float fadeMac = 1.0 - smoothstep(0.0030, 0.0115, pxA);
-    float fadePrl = 1.0 - smoothstep(0.0010, 0.0046, pxA);
-    float eAm = 0.0034;
+    float capA = smoothstep(0.66, 0.91, midA * 0.56 + finA * 0.44) * sept;
+    baseCol = mix(lobCol, vec3(0.82, 0.66, 0.54), sept * 0.36);
+    baseCol = mix(baseCol, vec3(0.60, 0.16, 0.14), capA * 0.34);
+    baseCol *= mix(1.0, 0.88, sept);
+    float eAm = 0.0026;
     vec3 gAm = vec3(
-        sqrt(clamp(voronoiEdge3((vRestPos + vec3(eAm, 0.0, 0.0)) * 56.0 + wAd * 0.88) * 1.35, 0.0, 1.0)) - hMac,
-        sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, eAm, 0.0)) * 56.0 + wAd * 0.88) * 1.35, 0.0, 1.0)) - hMac,
-        sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, eAm)) * 56.0 + wAd * 0.88) * 1.35, 0.0, 1.0)) - hMac);
-    float eAp = 0.0015;
+        sqrt(clamp(voronoiEdge3((vRestPos + vec3(eAm, 0.0, 0.0)) * 78.0 + wAd * 0.88) * 1.35, 0.0, 1.0)) - hMac,
+        sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, eAm, 0.0)) * 78.0 + wAd * 0.88) * 1.35, 0.0, 1.0)) - hMac,
+        sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, eAm)) * 78.0 + wAd * 0.88) * 1.35, 0.0, 1.0)) - hMac);
+    float eAp = 0.0013;
     vec3 gAp = vec3(
-        sqrt(clamp(voronoiEdge3((vRestPos + vec3(eAp, 0.0, 0.0)) * 155.0 + wAd * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
-        sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, eAp, 0.0)) * 155.0 + wAd * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
-        sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, eAp)) * 155.0 + wAd * 0.94) * 1.35, 0.0, 1.0)) - hPrl);
-    vec3 gTotA = gAm * (0.21 * fadeMac) + gAp * (0.14 * fadePrl);
+        sqrt(clamp(voronoiEdge3((vRestPos + vec3(eAp, 0.0, 0.0)) * 185.0 + wAd * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
+        sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, eAp, 0.0)) * 185.0 + wAd * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
+        sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, eAp)) * 185.0 + wAd * 0.94) * 1.35, 0.0, 1.0)) - hPrl);
+    vec3 gTotA = gAm * (0.14 * fadeMac) + gAp * (0.14 * fadePrl);
     gTotA -= n * dot(gTotA, n);
     n = normalize(n - gTotA * uRelief);
     // Matte fibrous septa (rough=0.72, coat=0) vs velvety translucent lipid domes with localized crest glints!
-    rough = mix(0.72, 0.37, dome * (1.0 - sept));
-    sss = mix(0.46, 0.94, dome * (1.0 - sept));
-    coat = 0.32 * pow(dome, 3.0) * (1.0 - sept);
-    coatRough = 0.12; f0Scalar = 0.033;
-    epimysSheen = 0.10; epimysCol = vec3(1.00, 0.90, 0.68);
-    sssTint = vec3(1.00, 0.48, 0.07);
+    rough = mix(0.72, 0.39, dome * (1.0 - sept));
+    sss = mix(0.50, 0.94, dome * (1.0 - sept));
+    coat = 0.28 * pow(dome, 3.0) * (1.0 - sept);
+    coatRough = 0.13; f0Scalar = 0.033;
+    epimysSheen = 0.11; epimysCol = vec3(1.00, 0.90, 0.68);
+    sssTint = vec3(1.00, 0.50, 0.08);
   } else if (vMat > 35.5 && vMat < 39.5) {
     // Phase 3.3 SOTA Anisotropic Striated Skeletal Muscle, Dense Tendon & Deep Fascia (v65 Pass 2):
     // True baked 3D per-vertex anatomical fiber direction (vFiberDir -> fan/oblique/bipennate/concentric!)

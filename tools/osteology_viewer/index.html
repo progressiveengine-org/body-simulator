@@ -2431,38 +2431,38 @@
     } else if (mId == 40) {
       // Phase 6A Living Subcutaneous Adipose (Bashkatov 2005 / Salomatina 2006 carotenoid optics + Storchle 2018 ~14% septa)
       vec3 wf = vec3(noise3(lp * 24.0 + vec3(1.4, 6.1, 2.3)), noise3(lp * 24.0 + vec3(8.1, 2.7, 5.4)), noise3(lp * 24.0 + vec3(3.6, 7.9, 1.8))) - 0.5;
-      float vMac = voronoiEdge3(lp * 56.0 + wf * 0.88);
-      float vPrl = voronoiEdge3(lp * 155.0 + wf * 0.94);
-      float septum = clamp((1.0 - smoothstep(0.015, 0.20, vMac)) * 0.72 + (1.0 - smoothstep(0.015, 0.16, vPrl)) * 0.42, 0.0, 1.0);
+      float vMac = voronoiEdge3(lp * 78.0 + wf * 0.88);
+      float vPrl = voronoiEdge3(lp * 185.0 + wf * 0.94);
+      float pxA = length(fwidth(lp));
+      float fadeMac = 1.0 - smoothstep(0.0024, 0.0095, pxA);
+      float fadePrl = 1.0 - smoothstep(0.0009, 0.0042, pxA);
+      float septum = clamp((1.0 - smoothstep(0.015, 0.17, vMac)) * (0.34 + 0.66 * fadePrl) * 0.68 + (1.0 - smoothstep(0.015, 0.15, vPrl)) * fadePrl * 0.44, 0.0, 1.0);
       float hMac = sqrt(clamp(vMac * 1.35, 0.0, 1.0));
       float hPrl = sqrt(clamp(vPrl * 1.35, 0.0, 1.0));
-      float dome = clamp(hPrl * 0.54 + hMac * 0.46, 0.0, 1.0) * (1.0 - septum * 0.45);
-      float capA = smoothstep(0.64, 0.90, nMid * 0.56 + nFine * 0.44) * septum;
-      vec3 lobCol = mix(vec3(0.43, 0.22, 0.036), vec3(0.79, 0.49, 0.095), dome * 0.66 + nMacro * 0.24 + nMid * 0.10);
-      baseCol = mix(lobCol, vec3(0.76, 0.58, 0.48), septum * 0.34);
-      baseCol = mix(baseCol, vec3(0.58, 0.14, 0.13), capA * 0.38);
-      baseCol *= mix(1.0, 0.69, septum);
-      float pxA = length(fwidth(lp));
-      float fadeMac = 1.0 - smoothstep(0.0030, 0.0115, pxA);
-      float fadePrl = 1.0 - smoothstep(0.0010, 0.0046, pxA);
-      float eAm = 0.0034;
+      float dome = clamp(hPrl * 0.52 + hMac * 0.48, 0.0, 1.0) * (1.0 - septum * 0.32);
+      float capA = smoothstep(0.66, 0.91, nMid * 0.56 + nFine * 0.44) * septum;
+      vec3 lobCol = mix(vec3(0.54, 0.30, 0.055), vec3(0.84, 0.54, 0.115), dome * 0.58 + nMacro * 0.28 + nMid * 0.14);
+      baseCol = mix(lobCol, vec3(0.82, 0.66, 0.54), septum * 0.36);
+      baseCol = mix(baseCol, vec3(0.60, 0.16, 0.14), capA * 0.34);
+      baseCol *= mix(1.0, 0.88, septum);
+      float eAm = 0.0026;
       vec3 gAm = vec3(
-        sqrt(clamp(voronoiEdge3((lp + vec3(eAm, 0.0, 0.0)) * 56.0 + wf * 0.88) * 1.35, 0.0, 1.0)) - hMac,
-        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, eAm, 0.0)) * 56.0 + wf * 0.88) * 1.35, 0.0, 1.0)) - hMac,
-        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, 0.0, eAm)) * 56.0 + wf * 0.88) * 1.35, 0.0, 1.0)) - hMac);
-      float eAp = 0.0015;
+        sqrt(clamp(voronoiEdge3((lp + vec3(eAm, 0.0, 0.0)) * 78.0 + wf * 0.88) * 1.35, 0.0, 1.0)) - hMac,
+        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, eAm, 0.0)) * 78.0 + wf * 0.88) * 1.35, 0.0, 1.0)) - hMac,
+        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, 0.0, eAm)) * 78.0 + wf * 0.88) * 1.35, 0.0, 1.0)) - hMac);
+      float eAp = 0.0013;
       vec3 gAp = vec3(
-        sqrt(clamp(voronoiEdge3((lp + vec3(eAp, 0.0, 0.0)) * 155.0 + wf * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
-        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, eAp, 0.0)) * 155.0 + wf * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
-        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, 0.0, eAp)) * 155.0 + wf * 0.94) * 1.35, 0.0, 1.0)) - hPrl);
-      vec3 gTotA = gAm * (0.21 * fadeMac) + gAp * (0.14 * fadePrl);
+        sqrt(clamp(voronoiEdge3((lp + vec3(eAp, 0.0, 0.0)) * 185.0 + wf * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
+        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, eAp, 0.0)) * 185.0 + wf * 0.94) * 1.35, 0.0, 1.0)) - hPrl,
+        sqrt(clamp(voronoiEdge3((lp + vec3(0.0, 0.0, eAp)) * 185.0 + wf * 0.94) * 1.35, 0.0, 1.0)) - hPrl);
+      vec3 gTotA = gAm * (0.14 * fadeMac) + gAp * (0.14 * fadePrl);
       gTotA -= n * dot(gTotA, n);
       n = normalize(n - gTotA * uRelief);
-      rough = mix(0.72, 0.37, dome * (1.0 - septum));
-      sss = mix(0.46, 0.94, dome * (1.0 - septum));
-      coat = 0.32 * pow(dome, 3.0) * (1.0 - septum);
-      coatRough = 0.12; f0Scalar = 0.033;
-      sheen = 0.10; sheenTint = vec3(1.00, 0.90, 0.68); sssTint = vec3(1.00, 0.48, 0.07);
+      rough = mix(0.72, 0.39, dome * (1.0 - septum));
+      sss = mix(0.50, 0.94, dome * (1.0 - septum));
+      coat = 0.28 * pow(dome, 3.0) * (1.0 - septum);
+      coatRough = 0.13; f0Scalar = 0.033;
+      sheen = 0.11; sheenTint = vec3(1.00, 0.90, 0.68); sssTint = vec3(1.00, 0.50, 0.08);
     } else if (mId >= 21 && mId <= 31) {
       // Orthopedic Surgical Hardware, Dental Restorations & Bone Cement
       if (mId == 31)      { baseCol = mix(vec3(0.81, 0.83, 0.84), vec3(0.90, 0.91, 0.90), nMid); rough = 0.28; sss = 0.28; coat = 0.42; }
@@ -11492,7 +11492,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=107";
+  const LOADER_VQ = "?v=107b";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;
