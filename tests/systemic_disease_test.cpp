@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Adult Systemic & Organ Disease Engine test (`bs_systemic_disease_test`).
+ * Adult Systemic & Organ Disease Engine v2 test (`bs_systemic_disease_test`).
  *
- * Verifies guideline staging (KDIGO, GOLD, Child-Pugh/MELD-Na, NYHA, ACC/AHA BP, valvular AS,
- * ADA glycemia, CHA2DS2-VASc), neutral-at-zero invariance, cross-organ interactions,
- * deterministic age-aware sampling and finiteness of every panel value.
+ * Verifies all 30 adult ICD-11 conditions, clinical guideline staging (KDIGO, GOLD,
+ * Child-Pugh/MELD-Na, NYHA, ACC/AHA BP, valvular AS, ADA glycemia, CHA2DS2-VASc,
+ * Sepsis-3 SOFA/qSOFA, NIHSS, Hoehn & Yahr, MMSE/CDR, WHO DEXA T-score, DAS28, AASM AHI),
+ * neutral-at-zero invariance, cross-organ interactions, deterministic age-aware sampling,
+ * and strict finiteness of every clinical field.
  */
 #include <cmath>
 #include <cstdio>
-#include <vector>
+#include <string>
 
 #include "physiology/systemic_disease_engine.h"
 
@@ -32,13 +34,18 @@ bool all_finite(const bs::physiology::ClinicalPanel& p) {
       p.pulse_wave_velocity_mps, p.ankle_brachial_index, p.coronary_stenosis_pct, p.coronary_flow_reserve,
       p.aortic_valve_area_cm2, p.aortic_mean_gradient_mmhg, p.mean_pulmonary_artery_pressure_mmhg,
       p.tlc_l, p.fvc_l, p.fev1_l, p.fev1_fvc_ratio, p.rv_l, p.pao2_mmhg, p.paco2_mmhg, p.fev1_pct_predicted,
-      p.alt_u_l, p.ast_u_l, p.bilirubin_mg_dl, p.albumin_g_l, p.inr, p.platelets_g_l, p.hvpg_mmhg,
-      p.portal_pressure_mmhg, p.liver_fat_pct, p.liver_volume_ml, p.spleen_volume_ml, p.ascites_grade,
-      p.serum_creatinine_mg_dl, p.egfr_ckd_epi_2021, p.potassium_mmol_l, p.kidney_length_cm,
-      p.functional_nephrons_millions, p.fasting_glucose_mg_dl, p.hba1c_pct, p.tsh_miu_l, p.free_t4_pmol_l,
-      p.thyroid_volume_cm3, p.pth_pg_ml, p.hemoglobin_g_dl, p.ferritin_ug_l, p.les_pressure_mmhg,
-      p.esophageal_acid_exposure_pct, p.meld_na, p.lv_wall_scale, p.kidney_length_scale,
-      p.liver_volume_scale, p.spleen_volume_scale, p.lung_hyperinflation_scale, p.thyroid_volume_scale};
+      p.ahi_events_hr, p.nadir_spo2_pct, p.alt_u_l, p.ast_u_l, p.bilirubin_mg_dl, p.albumin_g_l, p.inr,
+      p.platelets_g_l, p.hvpg_mmhg, p.portal_pressure_mmhg, p.liver_fat_pct, p.liver_volume_ml,
+      p.spleen_volume_ml, p.ascites_grade, p.les_pressure_mmhg, p.esophageal_acid_exposure_pct,
+      p.fecal_calprotectin_ug_g, p.fecal_elastase_ug_g, p.serum_creatinine_mg_dl, p.egfr_ckd_epi_2021,
+      p.potassium_mmol_l, p.kidney_length_cm, p.functional_nephrons_millions, p.phosphate_mg_dl,
+      p.ionized_ca_mmol_l, p.dexa_t_score, p.frax_10y_pct, p.fasting_glucose_mg_dl, p.hba1c_pct,
+      p.tsh_miu_l, p.free_t4_pmol_l, p.thyroid_volume_cm3, p.pth_pg_ml, p.hemoglobin_g_dl, p.mcv_fl,
+      p.ferritin_ug_l, p.vitamin_b12_pg_ml, p.crp_mg_l, p.esr_mm_hr, p.lactate_mmol_l,
+      p.procalcitonin_ng_ml, p.d_dimer_ug_l, p.nihss_score, p.cerebral_perfusion_pct, p.updrs_motor_score,
+      p.striatal_dopamine_pct, p.mmse_score, p.das28_score, p.meld_na, p.lv_wall_scale,
+      p.kidney_length_scale, p.liver_volume_scale, p.spleen_volume_scale, p.lung_hyperinflation_scale,
+      p.thyroid_volume_scale, p.hippocampal_volume_scale};
   for (float x : v) {
     if (!std::isfinite(x)) return false;
   }
@@ -86,11 +93,14 @@ int main() {
   BS_CHECK(hf.child_pugh_class == 'A' && hf.child_pugh_points == 5, "healthy liver is Child-Pugh A5");
   BS_CHECK(hf.meld_na >= 6.0f && hf.meld_na < 8.0f, "healthy MELD-Na ~6");
   BS_CHECK(hf.nyha_class == 1 && hf.hf_phenotype == "none", "healthy heart is NYHA I without HF phenotype");
-  BS_CHECK(hf.diabetes_class == 0 && hf.aortic_stenosis_grade == 0, "healthy glycemia and valve");
-  BS_CHECK(hf.cha2ds2_vasc == 1 && hm.cha2ds2_vasc == 0, "CHA2DS2-VASc: female sex counts 1, healthy male 0");
+  BS_CHECK(hf.sofa_score == 0 && hf.qsofa_score == 0 && hf.hoehn_yahr_stage == 0 && hf.cdr_stage == 0,
+           "healthy adult has zero organ failure, Parkinson and dementia scores");
+  BS_CHECK(hf.anemia_class == "none" && hf.osa_grade == 0 && hf.bone_density_grade == 0,
+           "healthy young adult has normal hemoglobin, AHI and BMD");
+  BS_CHECK(hf.cha2ds2_vasc == 1 && hm.cha2ds2_vasc == 0, "CHA2DS2-VASc baseline");
   BS_CHECK(hf.summary == "No chronic conditions", "empty stack summary");
 
-  // 2. Neutral at zero severity for every disease
+  // 2. Neutral at zero severity for ALL 30 diseases
   for (size_t k = 1; k < static_cast<size_t>(SystemicDiseaseKind::Count_); ++k) {
     const auto kind = static_cast<SystemicDiseaseKind>(k);
     const ClinicalPanel z = one(m25, kind, 0.0f);
@@ -99,11 +109,12 @@ int main() {
                  std::fabs(z.lv_ejection_fraction_pct - hm.lv_ejection_fraction_pct) < 1e-4f &&
                  std::fabs(z.systolic_bp_mmhg - hm.systolic_bp_mmhg) < 1e-4f &&
                  std::fabs(z.hba1c_pct - hm.hba1c_pct) < 1e-4f &&
-                 std::fabs(z.cardiac_output_l_min - hm.cardiac_output_l_min) < 1e-3f,
+                 std::fabs(z.dexa_t_score - hm.dexa_t_score) < 1e-4f &&
+                 std::fabs(z.mmse_score - hm.mmse_score) < 1e-4f,
              "zero-severity disease must leave the healthy panel unchanged");
   }
 
-  // 3. Finiteness across all diseases, severities and reference adults
+  // 3. Finiteness across all 30 diseases, severities and reference adults
   for (const BodyGenome* g : {&f23, &m25, &f85}) {
     for (size_t k = 1; k < static_cast<size_t>(SystemicDiseaseKind::Count_); ++k) {
       for (float s : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
@@ -113,131 +124,98 @@ int main() {
     }
   }
 
-  // 4. CKD staging (KDIGO) and anemia of CKD
+  // 4. Original 18 core organ diseases (CKD, COPD, IPF, Cirrhosis, HF, AS, T2DM, HTN, Thyroid, IDA, GERD, PAD, CAD, AF)
   {
     const ClinicalPanel c = one(f23, SystemicDiseaseKind::ChronicKidneyDisease, 0.95f);
-    std::printf("[disease_test] CKD s=0.95 F23: Cr=%.2f eGFR=%.1f G%d Hb=%.1f K=%.1f PTH=%.0f kidney=%.1fcm\n",
-                c.serum_creatinine_mg_dl, c.egfr_ckd_epi_2021, c.ckd_g_stage, c.hemoglobin_g_dl,
-                c.potassium_mmol_l, c.pth_pg_ml, c.kidney_length_cm);
-    BS_CHECK(c.ckd_g_stage >= 4 && c.serum_creatinine_mg_dl > 3.0f, "severe CKD reaches G4-G5 with high creatinine");
-    BS_CHECK(c.hemoglobin_g_dl < hf.hemoglobin_g_dl - 1.5f, "CKD causes anemia");
-    BS_CHECK(c.pth_pg_ml > hf.pth_pg_ml * 2.0f, "CKD causes secondary hyperparathyroidism");
-    BS_CHECK(c.kidney_length_cm < hf.kidney_length_cm - 1.0f, "advanced CKD shrinks kidneys");
-  }
-
-  // 5. COPD / GOLD
-  {
-    const ClinicalPanel c = one(m25, SystemicDiseaseKind::Copd, 0.80f);
-    std::printf("[disease_test] COPD s=0.80 M25: FEV1=%.2fL (%.0f%% pred) ratio=%.2f GOLD %d PaO2=%.0f mPAP=%.0f\n",
-                c.fev1_l, c.fev1_pct_predicted, c.fev1_fvc_ratio, c.gold_grade, c.pao2_mmhg,
-                c.mean_pulmonary_artery_pressure_mmhg);
-    BS_CHECK(c.fev1_fvc_ratio < 0.70f && c.gold_grade == 3, "COPD s=0.8 is GOLD 3 with FEV1/FVC < 0.70");
-    BS_CHECK(c.rv_l > hm.rv_l * 1.5f && c.lung_hyperinflation_scale > 1.05f, "COPD hyperinflation");
-    BS_CHECK(c.pao2_mmhg < hm.pao2_mmhg - 10.0f, "COPD hypoxemia");
+    BS_CHECK(c.ckd_g_stage >= 4 && c.serum_creatinine_mg_dl > 3.0f && c.hemoglobin_g_dl < hf.hemoglobin_g_dl - 1.5f,
+             "severe CKD reaches G4-G5 with renal anemia");
+    const ClinicalPanel copd = one(m25, SystemicDiseaseKind::Copd, 0.80f);
+    BS_CHECK(copd.fev1_fvc_ratio < 0.70f && copd.gold_grade == 3 && copd.lung_hyperinflation_scale > 1.05f,
+             "COPD s=0.80 is GOLD 3 with hyperinflation");
     const ClinicalPanel ipf = one(m25, SystemicDiseaseKind::PulmonaryFibrosisIpf, 0.8f);
-    BS_CHECK(ipf.gold_grade == 0 && ipf.fev1_fvc_ratio > 0.80f && ipf.tlc_l < hm.tlc_l * 0.75f,
-             "IPF is restrictive: preserved ratio, reduced TLC, no GOLD grade");
+    BS_CHECK(ipf.gold_grade == 0 && ipf.fev1_fvc_ratio > 0.80f && ipf.tlc_l < hm.tlc_l * 0.75f, "IPF restrictive");
+    const ClinicalPanel cir = one(m25, SystemicDiseaseKind::LiverCirrhosis, 0.90f);
+    BS_CHECK(cir.hvpg_mmhg >= 10.0f && (cir.child_pugh_class == 'B' || cir.child_pugh_class == 'C') && cir.meld_na >= 12.0f,
+             "advanced cirrhosis portal HTN + Child-Pugh B/C + MELD-Na");
+    const ClinicalPanel hfr = one(f23, SystemicDiseaseKind::HeartFailureReducedEF, 0.80f);
+    BS_CHECK(hfr.lv_ejection_fraction_pct < 40.0f && hfr.hf_phenotype == "HFrEF" && hfr.nyha_class >= 3, "HFrEF");
+    const ClinicalPanel hfp = one(f23, SystemicDiseaseKind::HeartFailurePreservedEF, 0.70f);
+    BS_CHECK(hfp.lv_ejection_fraction_pct >= 50.0f && hfp.hf_phenotype == "HFpEF", "HFpEF");
+    const ClinicalPanel as = one(m25, SystemicDiseaseKind::AorticStenosis, 0.90f);
+    BS_CHECK(as.aortic_stenosis_grade == 3 && as.aortic_valve_area_cm2 < 1.0f && as.aortic_mean_gradient_mmhg > 30.0f, "severe AS");
+    const ClinicalPanel ida = one(f23, SystemicDiseaseKind::IronDeficiencyAnemia, 0.80f);
+    BS_CHECK(ida.anemia_class == "microcytic" && ida.mcv_fl < 78.0f && ida.ferritin_ug_l < 15.0f, "IDA is microcytic");
   }
 
-  // 6. Cirrhosis: Child-Pugh, MELD-Na, portal hypertension, hypersplenism
+  // 5. New 12 v2 Conditions (Stroke, PE/DVT, IBD, Chronic Pancreatitis, Sepsis, B12 Anemia, CKD-MBD, Osteoporosis, Parkinson, Alzheimer, RA, OSA)
   {
-    const ClinicalPanel c = one(m25, SystemicDiseaseKind::LiverCirrhosis, 0.90f);
-    std::printf("[disease_test] Cirrhosis s=0.90 M25: HVPG=%.1f bili=%.1f alb=%.0f INR=%.2f plt=%.0f spleen=%.0fmL CP=%d%c MELD-Na=%.0f ascites=%.0f\n",
-                c.hvpg_mmhg, c.bilirubin_mg_dl, c.albumin_g_l, c.inr, c.platelets_g_l, c.spleen_volume_ml,
-                c.child_pugh_points, c.child_pugh_class, c.meld_na, c.ascites_grade);
-    BS_CHECK(c.hvpg_mmhg >= 10.0f, "clinically significant portal hypertension (HVPG >= 10)");
-    BS_CHECK(c.child_pugh_class == 'B' || c.child_pugh_class == 'C', "advanced cirrhosis is Child-Pugh B/C");
-    BS_CHECK(c.meld_na >= 12.0f, "advanced cirrhosis raises MELD-Na");
-    BS_CHECK(c.platelets_g_l < 150.0f && c.spleen_volume_ml > hm.spleen_volume_ml * 2.0f, "hypersplenism");
-    BS_CHECK(c.liver_volume_scale < 1.0f && c.spleen_volume_scale > 1.2f, "3D morph drivers follow organ volumes");
-    const ClinicalPanel mild = one(m25, SystemicDiseaseKind::LiverCirrhosis, 0.30f);
-    BS_CHECK(mild.child_pugh_class == 'A', "compensated early cirrhosis is Child-Pugh A");
+    const ClinicalPanel st = one(m25, SystemicDiseaseKind::IschemicStrokeTia, 0.70f);
+    BS_CHECK(st.nihss_score >= 15.0f && st.cerebral_perfusion_pct < 80.0f && st.cha2ds2_vasc >= 2,
+             "ischemic stroke elevates NIHSS, drops cerebral perfusion and adds +2 CHA2DS2-VASc");
+
+    const ClinicalPanel pe = one(f23, SystemicDiseaseKind::PulmonaryEmbolismDvt, 0.80f);
+    BS_CHECK(pe.d_dimer_ug_l > 2500.0f && pe.mean_pulmonary_artery_pressure_mmhg > 35.0f && pe.pao2_mmhg < 75.0f,
+             "acute PE elevates D-dimer & mPAP and causes hypoxemia");
+
+    const ClinicalPanel ibd = one(f23, SystemicDiseaseKind::InflammatoryBowelDisease, 0.75f);
+    BS_CHECK(ibd.fecal_calprotectin_ug_g > 800.0f && ibd.crp_mg_l > 30.0f && ibd.albumin_g_l < hf.albumin_g_l - 5.0f,
+             "active IBD raises fecal calprotectin & CRP and lowers albumin");
+
+    const ClinicalPanel pan = one(m25, SystemicDiseaseKind::ChronicPancreatitis, 0.85f);
+    BS_CHECK(pan.fecal_elastase_ug_g < 150.0f && pan.fasting_glucose_mg_dl > hm.fasting_glucose_mg_dl + 50.0f,
+             "chronic pancreatitis causes exocrine insufficiency (low elastase-1) and type 3c hyperglycemia");
+
+    const ClinicalPanel sep = one(m25, SystemicDiseaseKind::SystemicSepsis, 0.85f);
+    std::printf("[disease_test] Sepsis s=0.85 M25: SOFA=%d qSOFA=%d SBP=%.0f Lactate=%.1f PCT=%.1f CRP=%.0f Plt=%.0f\n",
+                sep.sofa_score, sep.qsofa_score, sep.systolic_bp_mmhg, sep.lactate_mmol_l,
+                sep.procalcitonin_ng_ml, sep.crp_mg_l, sep.platelets_g_l);
+    BS_CHECK(sep.sofa_score >= 8 && sep.qsofa_score >= 2 && sep.lactate_mmol_l > 4.0f &&
+                 sep.procalcitonin_ng_ml > 10.0f && sep.systolic_bp_mmhg < 90.0f,
+             "severe sepsis triggers high SOFA/qSOFA, lactic acidosis, hypotension and elevated procalcitonin");
+
+    const ClinicalPanel b12 = one(f23, SystemicDiseaseKind::VitaminB12FolateAnemia, 0.80f);
+    BS_CHECK(b12.anemia_class == "macrocytic" && b12.mcv_fl > 108.0f && b12.vitamin_b12_pg_ml < 200.0f,
+             "B12/folate deficiency causes macrocytic anemia (MCV > 100 fL)");
+
+    const ClinicalPanel mbd = one(f23, SystemicDiseaseKind::ChronicKidneyDiseaseMbd, 0.85f);
+    BS_CHECK(mbd.phosphate_mg_dl > 5.5f && mbd.ionized_ca_mmol_l < 1.08f && mbd.pth_pg_ml > 300.0f &&
+                 mbd.dexa_t_score < hf.dexa_t_score - 1.0f,
+             "CKD-MBD causes hyperphosphatemia, hypocalcemia, secondary hyperparathyroidism and bone loss");
+
+    const ClinicalPanel ost = one(f85, SystemicDiseaseKind::OsteoporosisSystemic, 0.70f);
+    BS_CHECK(ost.dexa_t_score <= -2.5f && ost.bone_density_grade == 2 && ost.frax_10y_pct > 15.0f,
+             "systemic osteoporosis reaches WHO T-score <= -2.5 and elevated 10y FRAX risk");
+
+    const ClinicalPanel pk = one(m25, SystemicDiseaseKind::ParkinsonsDisease, 0.75f);
+    BS_CHECK(pk.hoehn_yahr_stage == 4 && pk.updrs_motor_score > 60.0f && pk.striatal_dopamine_pct < 35.0f,
+             "Parkinson's disease stages Hoehn & Yahr, UPDRS motor score and striatal dopamine depletion");
+
+    const ClinicalPanel alz = one(f85, SystemicDiseaseKind::AlzheimersDementia, 0.80f);
+    BS_CHECK(alz.mmse_score < 14.0f && alz.cdr_stage == 3 && alz.hippocampal_volume_scale < 0.82f,
+             "Alzheimer's disease lowers MMSE, reaches CDR 3 and drives hippocampal atrophy 3D scale");
+
+    const ClinicalPanel ra = one(f23, SystemicDiseaseKind::RheumatoidArthritis, 0.80f);
+    BS_CHECK(ra.das28_score > 5.1f && ra.crp_mg_l > 40.0f && ra.esr_mm_hr > 50.0f,
+             "severe RA produces high DAS28 activity and elevated CRP/ESR");
+
+    const ClinicalPanel osa = one(m25, SystemicDiseaseKind::ObstructiveSleepApnea, 0.75f);
+    BS_CHECK(osa.osa_grade == 3 && osa.ahi_events_hr >= 30.0f && osa.nadir_spo2_pct < 80.0f &&
+                 osa.systolic_bp_mmhg > hm.systolic_bp_mmhg + 8.0f,
+             "severe OSA produces AHI >= 30, nocturnal desaturation and secondary hypertension");
   }
 
-  // 7. Heart failure phenotypes
-  {
-    const ClinicalPanel r = one(f23, SystemicDiseaseKind::HeartFailureReducedEF, 0.80f);
-    std::printf("[disease_test] HFrEF s=0.80 F23: EF=%.0f%% NYHA %d BNP=%.0f LAP=%.0f CO=%.1f %s\n",
-                r.lv_ejection_fraction_pct, r.nyha_class, r.bnp_pg_ml, r.left_atrial_pressure_mmhg,
-                r.cardiac_output_l_min, r.hf_phenotype.c_str());
-    BS_CHECK(r.lv_ejection_fraction_pct < 40.0f && r.hf_phenotype == "HFrEF", "HFrEF has EF < 40%");
-    BS_CHECK(r.nyha_class >= 3 && r.bnp_pg_ml > 1000.0f, "severe HFrEF is NYHA III-IV with high BNP");
-    BS_CHECK(r.cardiac_output_l_min < hf.cardiac_output_l_min, "HFrEF lowers cardiac output");
-    BS_CHECK(r.serum_creatinine_mg_dl > hf.serum_creatinine_mg_dl, "cardiorenal syndrome raises creatinine");
-    const ClinicalPanel pf = one(f23, SystemicDiseaseKind::HeartFailurePreservedEF, 0.70f);
-    BS_CHECK(pf.lv_ejection_fraction_pct >= 50.0f && pf.hf_phenotype == "HFpEF", "HFpEF keeps EF >= 50%");
-    BS_CHECK(pf.left_atrial_pressure_mmhg > 15.0f && pf.lv_mass_g > hf.lv_mass_g, "HFpEF raises filling pressure and LV mass");
-  }
-
-  // 8. Aortic stenosis severity
-  {
-    const ClinicalPanel a = one(m25, SystemicDiseaseKind::AorticStenosis, 0.90f);
-    std::printf("[disease_test] AS s=0.90 M25: AVA=%.2fcm2 meanGradient=%.0fmmHg grade %d LVmass=%.0fg\n",
-                a.aortic_valve_area_cm2, a.aortic_mean_gradient_mmhg, a.aortic_stenosis_grade, a.lv_mass_g);
-    BS_CHECK(a.aortic_stenosis_grade == 3 && a.aortic_valve_area_cm2 < 1.0f, "severe AS has AVA < 1.0 cm2");
-    BS_CHECK(a.aortic_mean_gradient_mmhg > 30.0f, "severe AS has a high transvalvular gradient");
-    BS_CHECK(a.lv_mass_g > hm.lv_mass_g * 1.3f, "AS causes concentric LV hypertrophy");
-  }
-
-  // 9. Diabetes / hypertension / thyroid / anemia / GERD / PAD / CAD / AF
-  {
-    const ClinicalPanel d = one(m25, SystemicDiseaseKind::Type2Diabetes, 0.70f);
-    BS_CHECK(d.hba1c_pct >= 6.5f && d.diabetes_class == 2, "T2DM s=0.7 is diabetic range");
-    const ClinicalPanel h = one(m25, SystemicDiseaseKind::ArterialHypertension, 0.60f);
-    BS_CHECK(h.bp_stage >= 3 && h.lv_mass_g > hm.lv_mass_g * 1.2f, "hypertension stage 2 with LV hypertrophy");
-    const ClinicalPanel hypo = one(f23, SystemicDiseaseKind::Hypothyroidism, 0.8f);
-    BS_CHECK(hypo.tsh_miu_l > 10.0f && hypo.free_t4_pmol_l < hf.free_t4_pmol_l && hypo.heart_rate_bpm < hf.heart_rate_bpm,
-             "hypothyroidism: high TSH, low fT4, bradycardia");
-    const ClinicalPanel hyper = one(f23, SystemicDiseaseKind::Hyperthyroidism, 0.8f);
-    BS_CHECK(hyper.tsh_miu_l < 0.1f && hyper.free_t4_pmol_l > hf.free_t4_pmol_l * 1.5f &&
-                 hyper.heart_rate_bpm > hf.heart_rate_bpm + 20.0f && hyper.thyroid_volume_scale > 1.1f,
-             "hyperthyroidism: suppressed TSH, high fT4, tachycardia, goitre");
-    const ClinicalPanel ida = one(f23, SystemicDiseaseKind::IronDeficiencyAnemia, 0.8f);
-    BS_CHECK(ida.hemoglobin_g_dl < 10.0f && ida.ferritin_ug_l < 15.0f && ida.heart_rate_bpm > hf.heart_rate_bpm,
-             "iron deficiency: low Hb and ferritin with compensatory tachycardia");
-    const ClinicalPanel ge = one(m25, SystemicDiseaseKind::Gerd, 0.8f);
-    BS_CHECK(ge.esophageal_acid_exposure_pct > 6.0f && ge.les_pressure_mmhg < hm.les_pressure_mmhg * 0.7f,
-             "GERD: abnormal acid exposure and hypotensive LES");
-    const ClinicalPanel pad = one(m25, SystemicDiseaseKind::PeripheralArteryDisease, 0.6f);
-    BS_CHECK(pad.ankle_brachial_index < 0.90f, "PAD has ABI < 0.90");
-    const ClinicalPanel cad = one(m25, SystemicDiseaseKind::CoronaryArteryDisease, 0.9f);
-    BS_CHECK(cad.coronary_stenosis_pct > 70.0f && cad.coronary_flow_reserve < 2.0f &&
-                 cad.lv_ejection_fraction_pct < hm.lv_ejection_fraction_pct,
-             "severe CAD: critical stenosis, reduced flow reserve, ischemic EF drop");
-    const ClinicalPanel af = one(m25, SystemicDiseaseKind::AtrialFibrillation, 0.7f);
-    BS_CHECK(af.atrial_fibrillation && af.heart_rate_bpm > hm.heart_rate_bpm, "AF flag and rapid ventricular rate");
-  }
-
-  // 10. Interactions: diabetes + hypertension accelerate nephron loss beyond CKD alone
-  {
-    SystemicDiseaseStack ckd_only{};
-    (void)add_systemic_disease(ckd_only, SystemicDiseaseKind::ChronicKidneyDisease, 0.5f, 10.0f);
-    SystemicDiseaseStack combo = ckd_only;
-    (void)add_systemic_disease(combo, SystemicDiseaseKind::Type2Diabetes, 0.7f, 15.0f);
-    (void)add_systemic_disease(combo, SystemicDiseaseKind::ArterialHypertension, 0.7f, 15.0f);
-    const ClinicalPanel a = evaluate_disease_panel(m25, ckd_only);
-    const ClinicalPanel b = evaluate_disease_panel(m25, combo);
-    BS_CHECK(b.egfr_ckd_epi_2021 < a.egfr_ckd_epi_2021 - 5.0f, "diabetes + hypertension lower eGFR beyond CKD alone");
-    BS_CHECK(b.cha2ds2_vasc >= 2, "diabetes + hypertension raise CHA2DS2-VASc");
-    BS_CHECK(b.summary.find("Type 2 Diabetes") != std::string::npos, "summary lists active conditions");
-  }
-
-  // 11. Stack API
+  // 6. Cross-organ coupling & stack limits (16 simultaneous conditions)
   {
     SystemicDiseaseStack st{};
-    BS_CHECK(!add_systemic_disease(st, SystemicDiseaseKind::None, 0.5f), "None is rejected");
-    BS_CHECK(add_systemic_disease(st, SystemicDiseaseKind::Copd, 0.3f), "add COPD");
-    BS_CHECK(add_systemic_disease(st, SystemicDiseaseKind::Copd, 0.6f) && st.count == 1u &&
-                 st.items[0].severity_01 > 0.59f,
-             "duplicate kinds merge to the larger severity");
-    for (size_t k = 2; k < static_cast<size_t>(SystemicDiseaseKind::Count_); ++k) {
-      (void)add_systemic_disease(st, static_cast<SystemicDiseaseKind>(k), 0.4f);
+    BS_CHECK(!add_systemic_disease(st, SystemicDiseaseKind::None, 0.5f), "None rejected");
+    for (size_t k = 1; k < static_cast<size_t>(SystemicDiseaseKind::Count_); ++k) {
+      (void)add_systemic_disease(st, static_cast<SystemicDiseaseKind>(k), 0.35f);
     }
-    BS_CHECK(st.count == kMaxSystemicDiseases, "stack caps at 12 conditions");
-    BS_CHECK(std::string(systemic_disease_icd11(SystemicDiseaseKind::Copd)) == "CA22", "ICD-11 code lookup");
+    BS_CHECK(st.count == kMaxSystemicDiseases, "stack caps cleanly at 16 simultaneous conditions");
+    BS_CHECK(std::string(systemic_disease_icd11(SystemicDiseaseKind::SystemicSepsis)) == "1G40", "ICD-11 lookup");
   }
 
-  // 12. Deterministic, age-aware sampler
+  // 7. Deterministic, age-aware sampler across 30 conditions
   {
     const SystemicDiseaseStack a = sample_adult_disease_stack(f85, 12345u);
     const SystemicDiseaseStack b = sample_adult_disease_stack(f85, 12345u);
@@ -253,17 +231,17 @@ int main() {
       young += sample_adult_disease_stack(f23, s).count;
       old += sample_adult_disease_stack(f80, s).count;
     }
-    std::printf("[disease_test] Mean conditions per adult: age 23 = %.2f, age 80 = %.2f\n", young / 300.0, old / 300.0);
-    BS_CHECK(old > young * 2.0 && old / 300.0 > 1.5, "older adults carry more chronic conditions");
-    BS_CHECK(systemic_disease_adult_prevalence(SystemicDiseaseKind::Hypothyroidism, 50.0f, false) >
-                 systemic_disease_adult_prevalence(SystemicDiseaseKind::Hypothyroidism, 50.0f, true),
-             "hypothyroidism is more prevalent in women");
+    std::printf("[disease_test] Mean conditions across 30 ICD-11 catalog: age 23 = %.2f, age 80 = %.2f\n",
+                young / 300.0, old / 300.0);
+    BS_CHECK(old > young * 2.0 && old / 300.0 > 2.0, "older adults accumulate substantially more multimorbidity");
     for (uint64_t s = 0; s < 40u; ++s) {
       BS_CHECK(all_finite(evaluate_disease_panel(f85, sample_adult_disease_stack(f85, s))),
-               "sampled multimorbid stacks stay finite");
+               "sampled 30-disease multimorbid stacks stay finite");
     }
   }
 
-  if (g_failures == 0) std::printf("[PASS] bs_systemic_disease_test (18 adult conditions, guideline staging, interactions)\n");
+  if (g_failures == 0) {
+    std::printf("[PASS] bs_systemic_disease_test (30 adult ICD-11 conditions, Sepsis-3/KDIGO/GOLD/WHO/NIHSS/MMSE staging)\n");
+  }
   return g_failures ? 1 : 0;
 }

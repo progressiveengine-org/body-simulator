@@ -426,6 +426,7 @@
       <button data-tab="pose" class="active">Poses</button>
       <button data-tab="loads">Loads</button>
       <button data-tab="patho">Pathology</button>
+      <button data-tab="conditions">Conditions</button>
       <button data-tab="fracture">Fractures</button>
       <button data-tab="surgery">Surgery</button>
       <button data-tab="enthesis">Entheses</button>
@@ -436,6 +437,7 @@
     <div class="tab-body" id="tab-pose"></div>
     <div class="tab-body" id="tab-loads" style="display:none"></div>
     <div class="tab-body" id="tab-patho" style="display:none"></div>
+    <div class="tab-body" id="tab-conditions" style="display:none"></div>
     <div class="tab-body" id="tab-fracture" style="display:none"></div>
     <div class="tab-body" id="tab-surgery" style="display:none"></div>
     <div class="tab-body" id="tab-enthesis" style="display:none"></div>
@@ -3045,41 +3047,64 @@
     fragColor = vec4(clamp(col * colli + vec3(mottle), 0.0, 1.0), 1.0);
   }`;
 
-  function buildProg(vsSrc, fsSrc, label) {
-    const comp = (t, s, stage) => {
-      const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(sh) || "Unknown shader error";
-        const err = new Error(`[${label || "shader"} ${stage}] ${log}`);
-        document.getElementById("hud-info").textContent = err.message;
-        throw err;
-      }
-      return sh;
-    };
+  // Non-blocking parallel WebGL2 shader pipeline (KHR_parallel_shader_compile):
+  // Launching compileShader + linkProgram WITHOUT querying COMPILE_STATUS/LINK_STATUS lets Chrome/ANGLE
+  // compile the 91 KB PBR fragment shader on background CPU threads IN PARALLEL with the 27 MB BSZ download,
+  // eliminating the 22-second frozen "0% / Elapsed 00:00 / Pending" startup stall!
+  const parallelCompileExt = gl.getExtension("KHR_parallel_shader_compile");
+  let prog = null, xrayProg = null, shadowProg = null, bgProg = null, floorProg = null;
+  let ssaoProg = null, ssaoBlurProg = null, bloomExtProg = null, bloomBlurProg = null, postProg = null, xrayPostProg = null;
+  let loc = null, xLoc = null, sLoc = null, bgLoc = null, flLoc = null;
+  let aoLoc = null, aoBLoc = null, bmExtLoc = null, bmBLoc = null, pLoc = null, xpLoc = null;
+  let _shaderHandles = null;
+  let _shadersReady = false;
+
+  function startProg(vsSrc, fsSrc, label) {
+    const vs = gl.createShader(gl.VERTEX_SHADER);
+    gl.shaderSource(vs, vsSrc);
+    gl.compileShader(vs);
+    const fs = gl.createShader(gl.FRAGMENT_SHADER);
+    gl.shaderSource(fs, fsSrc);
+    gl.compileShader(fs);
     const p = gl.createProgram();
-    gl.attachShader(p, comp(gl.VERTEX_SHADER, vsSrc, "VS"));
-    gl.attachShader(p, comp(gl.FRAGMENT_SHADER, fsSrc, "FS"));
+    gl.attachShader(p, vs);
+    gl.attachShader(p, fs);
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(p) || "Unknown link error";
-      const err = new Error(`[${label || "shader"} LINK] ${log}`);
-      document.getElementById("hud-info").textContent = err.message;
-      throw err;
-    }
-    return p;
+    return { p, vs, fs, label };
   }
 
-  const prog = buildProg(VS, FS, "PBR");
-  const xrayProg = buildProg(VS, XRAY_FS, "XRAY");
-  const shadowProg = buildProg(SHADOW_VS, SHADOW_FS, "SHADOW");
-  const bgProg = buildProg(QUAD_VS, BG_FS, "BG");
-  const floorProg = buildProg(FLOOR_VS, FLOOR_FS, "FLOOR");
-  const ssaoProg = buildProg(QUAD_VS, SSAO_FS, "SSAO");
-  const ssaoBlurProg = buildProg(QUAD_VS, SSAO_BLUR_FS, "SSAO_BLUR");
-  const bloomExtProg = buildProg(QUAD_VS, BLOOM_EXTRACT_FS, "BLOOM_EXT");
-  const bloomBlurProg = buildProg(QUAD_VS, BLOOM_BLUR_FS, "BLOOM_BLUR");
-  const postProg = buildProg(QUAD_VS, POST_FS, "POST");
-  const xrayPostProg = buildProg(QUAD_VS, XRAY_POST_FS, "XRAY_POST");
+  function finishProg(h) {
+    if (!gl.getProgramParameter(h.p, gl.LINK_STATUS)) {
+      let detail = gl.getProgramInfoLog(h.p) || "Unknown link error";
+      if (!gl.getShaderParameter(h.vs, gl.COMPILE_STATUS)) {
+        detail = `[VS] ${gl.getShaderInfoLog(h.vs) || "compile failed"}`;
+      } else if (!gl.getShaderParameter(h.fs, gl.COMPILE_STATUS)) {
+        detail = `[FS] ${gl.getShaderInfoLog(h.fs) || "compile failed"}`;
+      }
+      const err = new Error(`[${h.label || "shader"}] ${detail}`);
+      const hud = document.getElementById("hud-info");
+      if (hud) hud.textContent = err.message;
+      throw err;
+    }
+    return h.p;
+  }
+
+  function kickoffShadersAsync() {
+    if (_shaderHandles) return;
+    _shaderHandles = {
+      prog: startProg(VS, FS, "PBR"),
+      xrayProg: startProg(VS, XRAY_FS, "XRAY"),
+      shadowProg: startProg(SHADOW_VS, SHADOW_FS, "SHADOW"),
+      bgProg: startProg(QUAD_VS, BG_FS, "BG"),
+      floorProg: startProg(FLOOR_VS, FLOOR_FS, "FLOOR"),
+      ssaoProg: startProg(QUAD_VS, SSAO_FS, "SSAO"),
+      ssaoBlurProg: startProg(QUAD_VS, SSAO_BLUR_FS, "SSAO_BLUR"),
+      bloomExtProg: startProg(QUAD_VS, BLOOM_EXTRACT_FS, "BLOOM_EXT"),
+      bloomBlurProg: startProg(QUAD_VS, BLOOM_BLUR_FS, "BLOOM_BLUR"),
+      postProg: startProg(QUAD_VS, POST_FS, "POST"),
+      xrayPostProg: startProg(QUAD_VS, XRAY_POST_FS, "XRAY_POST"),
+    };
+  }
 
   const getMainLocs = (p) => ({
     uMvp: gl.getUniformLocation(p, "uMvp"),
@@ -3119,89 +3144,137 @@
     uHasCraniumSutures: gl.getUniformLocation(p, "uHasCraniumSutures"),
     uHeadCenter: gl.getUniformLocation(p, "uHeadCenter"),
   });
-  const loc = getMainLocs(prog);
-  const xLoc = getMainLocs(xrayProg);
-  const sLoc = {
-    uLightVP: gl.getUniformLocation(shadowProg, "uLightVP"),
-    uModel: gl.getUniformLocation(shadowProg, "uModel"),
-    uJointMats: gl.getUniformLocation(shadowProg, "uJointMats"),
-    uSpineMats: gl.getUniformLocation(shadowProg, "uSpineMats"),
-    uSpineBounds: gl.getUniformLocation(shadowProg, "uSpineBounds"),
-    uSpineZ: gl.getUniformLocation(shadowProg, "uSpineZ"),
-    uUseRig: gl.getUniformLocation(shadowProg, "uUseRig"),
-    uUseSpineSpline: gl.getUniformLocation(shadowProg, "uUseSpineSpline"),
-    uSexMorph: gl.getUniformLocation(shadowProg, "uSexMorph"),
-    uAgeMorph: gl.getUniformLocation(shadowProg, "uAgeMorph"),
-    uPathoKind: gl.getUniformLocation(shadowProg, "uPathoKind"),
-    uPathoSev: gl.getUniformLocation(shadowProg, "uPathoSev"),
-    uPathoMask: gl.getUniformLocation(shadowProg, "uPathoMask"),
-    uLesionCenter: gl.getUniformLocation(shadowProg, "uLesionCenter"),
-    uHideToothPt: gl.getUniformLocation(shadowProg, "uHideToothPt"),
-    uSliceAxis: gl.getUniformLocation(shadowProg, "uSliceAxis"),
-    uSliceVal: gl.getUniformLocation(shadowProg, "uSliceVal"),
-    uSliceFlip: gl.getUniformLocation(shadowProg, "uSliceFlip"),
-  };
-  const bgLoc = {
-    uLightPreset: gl.getUniformLocation(bgProg, "uLightPreset"),
-    uExposure: gl.getUniformLocation(bgProg, "uExposure"),
-    uHdrEncode: gl.getUniformLocation(bgProg, "uHdrEncode"),
-    uDirectOut: gl.getUniformLocation(bgProg, "uDirectOut"),
-  };
-  const flLoc = {
-    uMvp: gl.getUniformLocation(floorProg, "uMvp"),
-    uFloorY: gl.getUniformLocation(floorProg, "uFloorY"),
-    uView: gl.getUniformLocation(floorProg, "uView"),
-    uLightVP: gl.getUniformLocation(floorProg, "uLightVP"),
-    uShadowMap: gl.getUniformLocation(floorProg, "uShadowMap"),
-    uUseShadow: gl.getUniformLocation(floorProg, "uUseShadow"),
-    uShadowTexel: gl.getUniformLocation(floorProg, "uShadowTexel"),
-    uCamPos: gl.getUniformLocation(floorProg, "uCamPos"),
-    uKeyDir: gl.getUniformLocation(floorProg, "uKeyDir"),
-    uLightPreset: gl.getUniformLocation(floorProg, "uLightPreset"),
-    uShowGrid: gl.getUniformLocation(floorProg, "uShowGrid"),
-    uExposure: gl.getUniformLocation(floorProg, "uExposure"),
-    uHdrEncode: gl.getUniformLocation(floorProg, "uHdrEncode"),
-    uDirectOut: gl.getUniformLocation(floorProg, "uDirectOut"),
-  };
-  const aoLoc = {
-    uDepthTex: gl.getUniformLocation(ssaoProg, "uDepthTex"),
-    uNormTex: gl.getUniformLocation(ssaoProg, "uNormTex"),
-    uProj: gl.getUniformLocation(ssaoProg, "uProj"),
-    uInvProj: gl.getUniformLocation(ssaoProg, "uInvProj"),
-    uTexelSize: gl.getUniformLocation(ssaoProg, "uTexelSize"),
-    uRadiusMicro: gl.getUniformLocation(ssaoProg, "uRadiusMicro"),
-    uRadiusMacro: gl.getUniformLocation(ssaoProg, "uRadiusMacro"),
-    uStrength: gl.getUniformLocation(ssaoProg, "uStrength"),
-  };
-  const aoBLoc = {
-    uAoTex: gl.getUniformLocation(ssaoBlurProg, "uAoTex"),
-    uDir: gl.getUniformLocation(ssaoBlurProg, "uDir"),
-  };
-  const bmExtLoc = {
-    uColorTex: gl.getUniformLocation(bloomExtProg, "uColorTex"),
-    uHdrDecode: gl.getUniformLocation(bloomExtProg, "uHdrDecode"),
-  };
-  const bmBLoc = {
-    uTex: gl.getUniformLocation(bloomBlurProg, "uTex"),
-    uDir: gl.getUniformLocation(bloomBlurProg, "uDir"),
-  };
-  const pLoc = {
-    uColorTex: gl.getUniformLocation(postProg, "uColorTex"),
-    uAoTex: gl.getUniformLocation(postProg, "uAoTex"),
-    uBloomTex: gl.getUniformLocation(postProg, "uBloomTex"),
-    uDepthTex: gl.getUniformLocation(postProg, "uDepthTex"),
-    uInvRes: gl.getUniformLocation(postProg, "uInvRes"),
-    uHdrDecode: gl.getUniformLocation(postProg, "uHdrDecode"),
-    uUseSsao: gl.getUniformLocation(postProg, "uUseSsao"),
-    uBloomStrength: gl.getUniformLocation(postProg, "uBloomStrength"),
-    uLightPreset: gl.getUniformLocation(postProg, "uLightPreset"),
-  };
-  const xpLoc = {
-    uAccTex: gl.getUniformLocation(xrayPostProg, "uAccTex"),
-    uInvRes: gl.getUniformLocation(xrayPostProg, "uInvRes"),
-    uHdrDecode: gl.getUniformLocation(xrayPostProg, "uHdrDecode"),
-    uExposure: gl.getUniformLocation(xrayPostProg, "uExposure"),
-  };
+
+  async function waitForShadersReady() {
+    if (_shadersReady) return;
+    kickoffShadersAsync();
+    const list = Object.values(_shaderHandles);
+    if (parallelCompileExt) {
+      const kComp = parallelCompileExt.COMPLETION_STATUS_KHR;
+      while (true) {
+        let ready = 0;
+        for (const h of list) {
+          if (gl.getProgramParameter(h.p, kComp)) ++ready;
+        }
+        if (ready >= list.length) break;
+        setLoaderStep(3, "active", `Shaders ${ready}/${list.length}`);
+        updateLoaderProgress(
+          94 + (ready / list.length) * 3,
+          `Compiling WebGL2 PBR shaders (${ready}/${list.length} ready)...`,
+          `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`,
+          "Parallel GPU shader compiler active (no freeze)...",
+          false
+        );
+        await nextFrame();
+      }
+    } else {
+      setLoaderStep(3, "active", "Linking shaders...");
+      updateLoaderProgress(
+        95,
+        "Linking WebGL2 PBR shaders...",
+        `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`,
+        "Finalizing GPU shader pipeline...",
+        false
+      );
+      await nextFrame();
+    }
+    prog = finishProg(_shaderHandles.prog);
+    xrayProg = finishProg(_shaderHandles.xrayProg);
+    shadowProg = finishProg(_shaderHandles.shadowProg);
+    bgProg = finishProg(_shaderHandles.bgProg);
+    floorProg = finishProg(_shaderHandles.floorProg);
+    ssaoProg = finishProg(_shaderHandles.ssaoProg);
+    ssaoBlurProg = finishProg(_shaderHandles.ssaoBlurProg);
+    bloomExtProg = finishProg(_shaderHandles.bloomExtProg);
+    bloomBlurProg = finishProg(_shaderHandles.bloomBlurProg);
+    postProg = finishProg(_shaderHandles.postProg);
+    xrayPostProg = finishProg(_shaderHandles.xrayPostProg);
+
+    loc = getMainLocs(prog);
+    xLoc = getMainLocs(xrayProg);
+    sLoc = {
+      uLightVP: gl.getUniformLocation(shadowProg, "uLightVP"),
+      uModel: gl.getUniformLocation(shadowProg, "uModel"),
+      uJointMats: gl.getUniformLocation(shadowProg, "uJointMats"),
+      uSpineMats: gl.getUniformLocation(shadowProg, "uSpineMats"),
+      uSpineBounds: gl.getUniformLocation(shadowProg, "uSpineBounds"),
+      uSpineZ: gl.getUniformLocation(shadowProg, "uSpineZ"),
+      uUseRig: gl.getUniformLocation(shadowProg, "uUseRig"),
+      uUseSpineSpline: gl.getUniformLocation(shadowProg, "uUseSpineSpline"),
+      uSexMorph: gl.getUniformLocation(shadowProg, "uSexMorph"),
+      uAgeMorph: gl.getUniformLocation(shadowProg, "uAgeMorph"),
+      uPathoKind: gl.getUniformLocation(shadowProg, "uPathoKind"),
+      uPathoSev: gl.getUniformLocation(shadowProg, "uPathoSev"),
+      uPathoMask: gl.getUniformLocation(shadowProg, "uPathoMask"),
+      uLesionCenter: gl.getUniformLocation(shadowProg, "uLesionCenter"),
+      uHideToothPt: gl.getUniformLocation(shadowProg, "uHideToothPt"),
+      uSliceAxis: gl.getUniformLocation(shadowProg, "uSliceAxis"),
+      uSliceVal: gl.getUniformLocation(shadowProg, "uSliceVal"),
+      uSliceFlip: gl.getUniformLocation(shadowProg, "uSliceFlip"),
+    };
+    bgLoc = {
+      uLightPreset: gl.getUniformLocation(bgProg, "uLightPreset"),
+      uExposure: gl.getUniformLocation(bgProg, "uExposure"),
+      uHdrEncode: gl.getUniformLocation(bgProg, "uHdrEncode"),
+      uDirectOut: gl.getUniformLocation(bgProg, "uDirectOut"),
+    };
+    flLoc = {
+      uMvp: gl.getUniformLocation(floorProg, "uMvp"),
+      uFloorY: gl.getUniformLocation(floorProg, "uFloorY"),
+      uView: gl.getUniformLocation(floorProg, "uView"),
+      uLightVP: gl.getUniformLocation(floorProg, "uLightVP"),
+      uShadowMap: gl.getUniformLocation(floorProg, "uShadowMap"),
+      uUseShadow: gl.getUniformLocation(floorProg, "uUseShadow"),
+      uShadowTexel: gl.getUniformLocation(floorProg, "uShadowTexel"),
+      uCamPos: gl.getUniformLocation(floorProg, "uCamPos"),
+      uKeyDir: gl.getUniformLocation(floorProg, "uKeyDir"),
+      uLightPreset: gl.getUniformLocation(floorProg, "uLightPreset"),
+      uShowGrid: gl.getUniformLocation(floorProg, "uShowGrid"),
+      uExposure: gl.getUniformLocation(floorProg, "uExposure"),
+      uHdrEncode: gl.getUniformLocation(floorProg, "uHdrEncode"),
+      uDirectOut: gl.getUniformLocation(floorProg, "uDirectOut"),
+    };
+    aoLoc = {
+      uDepthTex: gl.getUniformLocation(ssaoProg, "uDepthTex"),
+      uNormTex: gl.getUniformLocation(ssaoProg, "uNormTex"),
+      uProj: gl.getUniformLocation(ssaoProg, "uProj"),
+      uInvProj: gl.getUniformLocation(ssaoProg, "uInvProj"),
+      uTexelSize: gl.getUniformLocation(ssaoProg, "uTexelSize"),
+      uRadiusMicro: gl.getUniformLocation(ssaoProg, "uRadiusMicro"),
+      uRadiusMacro: gl.getUniformLocation(ssaoProg, "uRadiusMacro"),
+      uStrength: gl.getUniformLocation(ssaoProg, "uStrength"),
+    };
+    aoBLoc = {
+      uAoTex: gl.getUniformLocation(ssaoBlurProg, "uAoTex"),
+      uDir: gl.getUniformLocation(ssaoBlurProg, "uDir"),
+    };
+    bmExtLoc = {
+      uColorTex: gl.getUniformLocation(bloomExtProg, "uColorTex"),
+      uHdrDecode: gl.getUniformLocation(bloomExtProg, "uHdrDecode"),
+    };
+    bmBLoc = {
+      uTex: gl.getUniformLocation(bloomBlurProg, "uTex"),
+      uDir: gl.getUniformLocation(bloomBlurProg, "uDir"),
+    };
+    pLoc = {
+      uColorTex: gl.getUniformLocation(postProg, "uColorTex"),
+      uAoTex: gl.getUniformLocation(postProg, "uAoTex"),
+      uBloomTex: gl.getUniformLocation(postProg, "uBloomTex"),
+      uDepthTex: gl.getUniformLocation(postProg, "uDepthTex"),
+      uInvRes: gl.getUniformLocation(postProg, "uInvRes"),
+      uHdrDecode: gl.getUniformLocation(postProg, "uHdrDecode"),
+      uUseSsao: gl.getUniformLocation(postProg, "uUseSsao"),
+      uBloomStrength: gl.getUniformLocation(postProg, "uBloomStrength"),
+      uLightPreset: gl.getUniformLocation(postProg, "uLightPreset"),
+    };
+    xpLoc = {
+      uAccTex: gl.getUniformLocation(xrayPostProg, "uAccTex"),
+      uInvRes: gl.getUniformLocation(xrayPostProg, "uInvRes"),
+      uHdrDecode: gl.getUniformLocation(xrayPostProg, "uHdrDecode"),
+      uExposure: gl.getUniformLocation(xrayPostProg, "uExposure"),
+    };
+    _shadersReady = true;
+  }
 
   // Empty VAO for full-screen triangle passes + Studio Floor Quad VAO
   const quadVao = gl.createVertexArray();
@@ -8108,12 +8181,227 @@
     el.querySelector("#ph-ct").addEventListener("input", e => { state.physContactC = parseFloat(e.target.value); renderStatsTab(); });
   }
 
+  // =========================================================================
+  // SYSTEMIC CONDITIONS ENGINE PANEL (30 Adult ICD-11 Conditions, synced to C++26)
+  // =========================================================================
+  const SYSTEMIC_CONDITIONS_CATALOG = [
+    { id: "t2dm",   cat: "Endo/Blood",  icd: "5A11",   name: "Type 2 Diabetes Mellitus",     pMax: 0.28, a50: 60, aw: 13, mM: 1.15, fM: 0.90 },
+    { id: "htn",    cat: "Cardio",      icd: "BA00",   name: "Arterial Hypertension",        pMax: 0.72, a50: 55, aw: 14, mM: 1.10, fM: 0.95 },
+    { id: "hfref",  cat: "Cardio",      icd: "BD11",   name: "Heart Failure (HFrEF)",        pMax: 0.07, a50: 76, aw: 9,  mM: 1.40, fM: 0.70 },
+    { id: "hfpef",  cat: "Cardio",      icd: "BD11",   name: "Heart Failure (HFpEF)",        pMax: 0.08, a50: 78, aw: 9,  mM: 0.80, fM: 1.20 },
+    { id: "afib",   cat: "Cardio",      icd: "BC81",   name: "Atrial Fibrillation",          pMax: 0.17, a50: 78, aw: 8,  mM: 1.30, fM: 0.80 },
+    { id: "cad",    cat: "Cardio",      icd: "BA80",   name: "Coronary Artery Disease",      pMax: 0.20, a50: 68, aw: 10, mM: 1.50, fM: 0.65 },
+    { id: "pad",    cat: "Cardio",      icd: "BD40",   name: "Peripheral Artery Disease",    pMax: 0.15, a50: 74, aw: 9,  mM: 1.10, fM: 0.90 },
+    { id: "as",     cat: "Cardio",      icd: "BB40",   name: "Aortic Stenosis",              pMax: 0.08, a50: 80, aw: 6,  mM: 1.10, fM: 0.90 },
+    { id: "copd",   cat: "Pulm",        icd: "CA22",   name: "COPD (Airflow Obstruction)",   pMax: 0.22, a50: 70, aw: 10, mM: 1.15, fM: 0.90 },
+    { id: "asthma", cat: "Pulm",        icd: "CA23",   name: "Asthma",                       pMax: 0.10, a50: -20, aw: 40, mM: 0.80, fM: 1.20 },
+    { id: "ipf",    cat: "Pulm",        icd: "CB03.4", name: "Idiopathic Pulmonary Fibrosis",pMax: 0.012,a50: 75, aw: 8,  mM: 1.50, fM: 0.60 },
+    { id: "pe",     cat: "Pulm",        icd: "BB00",   name: "Pulmonary Embolism / DVT",     pMax: 0.025,a50: 70, aw: 11, mM: 1.05, fM: 0.95 },
+    { id: "osa",    cat: "Pulm",        icd: "7A41",   name: "Obstructive Sleep Apnea",      pMax: 0.22, a50: 54, aw: 12, mM: 1.50, fM: 0.65 },
+    { id: "cirr",   cat: "Liver/GI",    icd: "DB93",   name: "Liver Cirrhosis",              pMax: 0.020,a50: 62, aw: 9,  mM: 1.40, fM: 0.70 },
+    { id: "masld",  cat: "Liver/GI",    icd: "DB92",   name: "MASLD (Steatotic Liver)",      pMax: 0.32, a50: 55, aw: 16, mM: 1.15, fM: 0.90 },
+    { id: "gerd",   cat: "Liver/GI",    icd: "DA22",   name: "GERD (Reflux Disease)",        pMax: 0.20, a50: 50, aw: 25, mM: 1.00, fM: 1.00 },
+    { id: "ibd",    cat: "Liver/GI",    icd: "DD70",   name: "Inflammatory Bowel Disease",   pMax: 0.012,a50: 26, aw: 16, mM: 0.95, fM: 1.05 },
+    { id: "panc",   cat: "Liver/GI",    icd: "DC32",   name: "Chronic Pancreatitis",         pMax: 0.008,a50: 54, aw: 10, mM: 1.50, fM: 0.65 },
+    { id: "ckd",    cat: "Renal/Bone",  icd: "GB61",   name: "Chronic Kidney Disease",       pMax: 0.38, a50: 74, aw: 10, mM: 0.90, fM: 1.10 },
+    { id: "ckdmbd", cat: "Renal/Bone",  icd: "GB61.Z", name: "CKD-Mineral & Bone Disorder",  pMax: 0.10, a50: 76, aw: 9,  mM: 0.95, fM: 1.05 },
+    { id: "osteo",  cat: "Renal/Bone",  icd: "FB83.1", name: "Systemic Osteoporosis",        pMax: 0.24, a50: 72, aw: 8.5,mM: 0.35, fM: 1.65 },
+    { id: "hypo",   cat: "Endo/Blood",  icd: "5A00",   name: "Hypothyroidism",               pMax: 0.08, a50: 60, aw: 18, mM: 0.40, fM: 1.60 },
+    { id: "hyper",  cat: "Endo/Blood",  icd: "5A02",   name: "Hyperthyroidism",              pMax: 0.025,a50: 55, aw: 25, mM: 0.40, fM: 1.60 },
+    { id: "ida",    cat: "Endo/Blood",  icd: "3A00",   name: "Iron Deficiency Anemia",       pMax: 0.06, a50: 30, aw: 20, mM: 0.30, fM: 1.60 },
+    { id: "b12",    cat: "Endo/Blood",  icd: "3A01",   name: "Vitamin B12 / Folate Anemia",  pMax: 0.055,a50: 72, aw: 11, mM: 0.95, fM: 1.05 },
+    { id: "sepsis", cat: "Endo/Blood",  icd: "1G40",   name: "Systemic Sepsis (Sepsis-3)",   pMax: 0.014,a50: 76, aw: 9,  mM: 1.10, fM: 0.95 },
+    { id: "stroke", cat: "Neuro/Rheum", icd: "8B11",   name: "Ischemic Stroke / TIA",        pMax: 0.09, a50: 75, aw: 8.5,mM: 1.15, fM: 0.90 },
+    { id: "park",   cat: "Neuro/Rheum", icd: "8A00",   name: "Parkinson's Disease",          pMax: 0.032,a50: 78, aw: 7,  mM: 1.40, fM: 0.75 },
+    { id: "alzh",   cat: "Neuro/Rheum", icd: "8A20",   name: "Alzheimer's & Dementia",       pMax: 0.26, a50: 84, aw: 6,  mM: 0.85, fM: 1.15 },
+    { id: "ra",     cat: "Neuro/Rheum", icd: "FA20",   name: "Rheumatoid Arthritis",         pMax: 0.018,a50: 56, aw: 14, mM: 0.50, fM: 1.50 },
+  ];
+  state.conditionsCat = "All";
+  state.conditionsSev = {};
+  state.conditionsSeed = 101;
+
+  function evalViewerDiseasePanel() {
+    const age = Math.max(18, Math.min(95, state.ageYears || 23));
+    const male = (state.sexMorph >= 0.5);
+    const S = id => Math.max(0, Math.min(1, state.conditionsSev[id] || 0));
+    const sT2 = S("t2dm"), sHtn = S("htn"), sHfr = S("hfref"), sHfp = S("hfpef");
+    const sCkd = S("ckd"), sCopd = S("copd"), sAst = S("asthma"), sIpf = S("ipf");
+    const sCir = S("cirr"), sMas = S("masld"), sHyp = S("hypo"), sHyr = S("hyper");
+    const sIda = S("ida"), sAf = S("afib"), sCad = S("cad"), sPad = S("pad");
+    const sAs = S("as"), sGerd = S("gerd"), sStr = S("stroke"), sPe = S("pe");
+    const sIbd = S("ibd"), sPan = S("panc"), sSep = S("sepsis"), sB12 = S("b12");
+    const sMbd = S("ckdmbd"), sOst = S("osteo"), sPk = S("park"), sAlz = S("alzh");
+    const sRa = S("ra"), sOsa = S("osa");
+
+    let fasting = 88 + (sT2 > 0 ? (25 + 175 * sT2) : 0) + (sPan > 0 ? (12 + 78 * sPan) : 0) + 8 * sMas + 4 * sHyr + 38 * sSep;
+    const hba1c = (1.30 * fasting - 9.0 + 46.7) / 28.7;
+    let sbp = (male ? 118 : 112) + 0.30 * Math.max(0, age - 25) + (sHtn > 0 ? (16 + 60 * sHtn) : 0) + 14 * sHyr + 16 * sOsa - 44 * Math.pow(sSep, 1.1) - 18 * sHfr;
+    let dbp = (male ? 74 : 70) + 0.10 * Math.max(0, age - 25) + (sHtn > 0 ? (9 + 30 * sHtn) : 0) - 6 * sHyr + 8 * sHyp + 10 * sOsa - 28 * Math.pow(sSep, 1.1) - 6 * sHfr;
+    let hr = (male ? 65 : 68) + 40 * sHyr - 15 * sHyp + 22 * sIda + 16 * sB12 + 18 * sAf + 32 * sPe + 48 * sSep + 22 * sHfr;
+    sbp = Math.max(60, Math.min(260, sbp)); dbp = Math.max(30, Math.min(150, dbp)); hr = Math.max(35, Math.min(190, hr));
+
+    let ef = 64.5 * (1 - 0.66 * sHfr) - 8 * sHfp - 4 * sAf - (sCad > 0.6 ? 14 * (sCad - 0.6) / 0.4 : 0) - (sSep > 0.6 ? 12 * (sSep - 0.6) / 0.4 : 0);
+    ef = Math.max(8, Math.min(80, ef));
+    const fev1Pred = 100 * (1 - 0.76 * sCopd) * (1 - 0.50 * sAst) * (1 - 0.60 * sIpf);
+    const fvcPred = 100 * (1 - 0.28 * sCopd) * (1 - 0.12 * sAst) * (1 - 0.68 * sIpf);
+    const fev1Fvc = Math.max(0.2, Math.min(1.0, 0.83 * (fev1Pred / Math.max(10, fvcPred))));
+    const gold = (fev1Fvc < 0.70) ? (fev1Pred >= 80 ? 1 : fev1Pred >= 50 ? 2 : fev1Pred >= 30 ? 3 : 4) : 0;
+
+    let surv = (1 - 0.93 * sCkd) * (1 - 0.20 * sT2) * (1 - 0.14 * sHtn) * (1 - 0.10 * sT2 * sHtn) * (1 - 0.25 * sHfr - 0.10 * sHfp) * (1 - 0.58 * sSep);
+    if (sCir > 0.7) surv *= (1 - 0.55 * (sCir - 0.7) / 0.3);
+    surv = Math.max(0.03, Math.min(1.0, surv));
+    const scr0 = male ? 0.90 : 0.72;
+    const scr = Math.min(15, scr0 / surv);
+    const kap = male ? 0.9 : 0.7, alp = male ? -0.302 : -0.241, r = scr / kap;
+    const egfr = Math.max(1, 142 * Math.pow(Math.min(r, 1), alp) * Math.pow(Math.max(r, 1), -1.2) * Math.pow(0.9938, age) * (male ? 1 : 1.012));
+    const ckdStage = egfr >= 90 ? 1 : egfr >= 60 ? 2 : egfr >= 30 ? 3 : egfr >= 15 ? 4 : 5;
+
+    const bili = 0.7 + (sCir > 0 ? 0.2 + 6.5 * Math.pow(sCir, 2.2) : 0) + 2.6 * Math.pow(sSep, 1.3);
+    const alb = Math.max(10, 42 - 17 * Math.pow(sCir, 1.5) - 8 * sSep - 10 * sIbd - 5 * sPan);
+    const inr = 1.0 + 1.1 * Math.pow(sCir, 1.8) + 0.9 * Math.pow(sSep, 1.3);
+    const plt = Math.max(15, (male ? 230 : 260) * (1 - 0.62 * sCir) * (1 - 0.60 * sSep) * (1 - 0.28 * sB12) * (1 + 0.35 * sIbd));
+    const cpPts = (bili < 2 ? 1 : bili <= 3 ? 2 : 3) + (alb > 35 ? 1 : alb >= 28 ? 2 : 3) + (inr < 1.7 ? 1 : inr <= 2.3 ? 2 : 3) + (sCir < 0.55 ? 1 : sCir < 0.70 ? 2 : 3) + (sCir < 0.60 ? 1 : sCir < 0.85 ? 2 : 3);
+    const cpCls = cpPts <= 6 ? "A" : cpPts <= 9 ? "B" : "C";
+    const meld = Math.max(6, 3.78 * Math.log(Math.max(1, bili)) + 11.2 * Math.log(Math.max(1, inr)) + 9.57 * Math.log(Math.max(1, Math.min(4, scr))) + 6.43);
+
+    const loss = 1 - surv;
+    const hb = Math.max(4.5, Math.min(20, (male ? 15.0 : 13.5) - 6.0 * sIda - 5.6 * sB12 - 2.6 * sIbd - 2.0 * sRa - 4.5 * Math.max(0, loss - 0.6) / 0.4 + 1.5 * sOsa));
+    const mcv = Math.max(58, Math.min(132, 89 - 25 * sIda + 34 * sB12 - 4 * sIbd));
+    const pao2 = Math.max(30, 95 - 34 * Math.pow(sCopd, 1.4) - 38 * sIpf - 34 * Math.pow(sPe, 1.15) - 28 * Math.pow(sSep, 1.2) - 12 * sAst);
+    const crp = 1.2 + 240 * Math.pow(sSep, 1.15) + 75 * sRa + 68 * sIbd + 22 * sPe;
+    const lactate = 1.0 + 7.5 * Math.pow(sSep, 1.3);
+    const ddimer = 220 + (sPe > 0 ? 650 + 4200 * Math.pow(sPe, 1.2) : 0) + 1800 * sSep;
+    const tScore = Math.max(-5.2, -0.05 - 0.014 * Math.max(0, age - 35) - (!male && age > 50 ? 0.022 * (age - 50) : 0) - (sOst > 0 ? 1.5 + 2.6 * sOst : 0) - 1.35 * sMbd - 0.65 * sRa - 0.55 * sHyr);
+    const nihss = sStr > 0 ? Math.min(42, 2 + 34 * Math.pow(sStr, 1.15)) : 0;
+    const hy = sPk <= 0 ? 0 : (sPk < 0.22 ? 1 : sPk < 0.44 ? 2 : sPk < 0.66 ? 3 : sPk < 0.86 ? 4 : 5);
+    const mmse = sAlz > 0 ? Math.max(0, 28 - 24 * Math.pow(sAlz, 1.05)) : 30;
+    const das28 = sRa > 0 ? 2.4 + 5.4 * sRa : 1.6;
+    const ahi = sOsa > 0 ? 1.5 + 66.5 * Math.pow(sOsa, 1.15) : 1.5;
+
+    const pf = pao2 / 0.21;
+    const map = dbp + (sbp - dbp) / 3;
+    const sofa = (pf < 100 ? 4 : pf < 200 ? 3 : pf < 300 ? 2 : pf < 400 ? 1 : 0) +
+      (plt < 20 ? 4 : plt < 50 ? 3 : plt < 100 ? 2 : plt < 150 ? 1 : 0) +
+      (bili >= 12 ? 4 : bili >= 6 ? 3 : bili >= 2 ? 2 : bili >= 1.2 ? 1 : 0) +
+      (map < 55 || sSep > 0.8 ? 4 : map < 65 || sSep > 0.6 ? 3 : map < 70 ? 1 : 0) +
+      (sSep > 0.75 || sStr > 0.75 ? 3 : sSep > 0.45 || sStr > 0.45 ? 2 : sSep > 0.2 || sStr > 0.2 ? 1 : 0) +
+      (scr >= 5 ? 4 : scr >= 3.5 ? 3 : scr >= 2 ? 2 : scr >= 1.2 ? 1 : 0);
+
+    const sHf = Math.max(sHfr, sHfp);
+    const nyha = sHf < 0.2 ? 1 : sHf < 0.45 ? 2 : sHf < 0.75 ? 3 : 4;
+    const hfPheno = sHf > 0 ? (ef <= 40 ? "HFrEF" : ef < 50 ? "HFmrEF" : "HFpEF") : "None";
+    const bpStg = (sbp >= 180 || dbp >= 120) ? "Crisis" : (sbp >= 140 || dbp >= 90) ? "Stage 2" : (sbp >= 130 || dbp >= 80) ? "Stage 1" : sbp >= 120 ? "Elevated" : "Normal";
+    const cha2 = (sHf >= 0.2 ? 1 : 0) + (sHtn >= 0.2 || sbp >= 140 ? 1 : 0) + (age >= 75 ? 2 : age >= 65 ? 1 : 0) + (hba1c >= 6.5 ? 1 : 0) + (sStr > 0 ? 2 : 0) + (sCad >= 0.2 || sPad >= 0.2 ? 1 : 0) + (!male ? 1 : 0);
+    const activeCount = SYSTEMIC_CONDITIONS_CATALOG.filter(c => S(c.id) > 0.005).length;
+
+    return {
+      activeCount, age, male, fasting, hba1c, sbp, dbp, hr, ef, nyha, hfPheno, bpStg, cha2,
+      fev1Pred, fev1Fvc, gold, scr, egfr, ckdStage, bili, alb, inr, plt, cpPts, cpCls, meld,
+      hb, mcv, pao2, crp, lactate, ddimer, tScore, nihss, hy, mmse, das28, ahi, sofa,
+    };
+  }
+
+  function sampleViewerConditions() {
+    state.conditionsSeed = (state.conditionsSeed * 1664525 + 1013904223) >>> 0;
+    let s = state.conditionsSeed || 1;
+    const rand = () => { s = (s ^ (s << 13)) >>> 0; s = (s ^ (s >>> 17)) >>> 0; s = (s ^ (s << 5)) >>> 0; return (s >>> 0) / 4294967296; };
+    const age = Math.max(18, Math.min(95, state.ageYears || 23));
+    const male = (state.sexMorph >= 0.5);
+    state.conditionsSev = {};
+    let picked = 0;
+    for (const c of SYSTEMIC_CONDITIONS_CATALOG) {
+      if (picked >= 12) break;
+      let p = c.pMax / (1 + Math.exp(-(age - c.a50) / c.aw));
+      p *= male ? c.mM : c.fM;
+      if (c.id === "t2dm" && state.conditionsSev.htn) p *= 1.8;
+      if (c.id === "ckd" && (state.conditionsSev.t2dm || state.conditionsSev.htn)) p *= 2.2;
+      if (c.id === "ckdmbd" && !state.conditionsSev.ckd) p *= 0.05;
+      if (rand() < Math.min(0.92, p)) {
+        state.conditionsSev[c.id] = Math.round((0.15 + 0.85 * Math.pow(rand(), 1.4)) * 20) / 20;
+        ++picked;
+      }
+    }
+    renderConditionsTab();
+  }
+
+  function renderConditionsTab() {
+    const el = document.getElementById("tab-conditions");
+    if (!el) return;
+    const p = evalViewerDiseasePanel();
+    const cats = ["All", "Cardio", "Pulm", "Liver/GI", "Renal/Bone", "Endo/Blood", "Neuro/Rheum"];
+    const catBtns = cats.map(c => `<button class="mini-btn${state.conditionsCat === c ? " active" : ""}" data-ccat="${c}" style="padding:3px 7px;font-size:10.5px">${c}</button>`).join("");
+    const visible = SYSTEMIC_CONDITIONS_CATALOG.filter(c => state.conditionsCat === "All" || c.cat === state.conditionsCat);
+    const rows = visible.map(c => {
+      const v = state.conditionsSev[c.id] || 0;
+      const pct = Math.round(v * 100);
+      const hi = v > 0 ? "border-color:#4d8bff;background:rgba(77,139,255,0.10);" : "";
+      return `<div style="border:1px solid #263144;border-radius:7px;padding:6px 8px;margin-bottom:5px;${hi}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
+          <span style="font-size:11.5px;font-weight:600;color:#e6eefb">${c.name}</span>
+          <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:#1a2436;color:#8bb4ff;font-family:monospace">ICD-11 ${c.icd}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input type="range" min="0" max="1" step="0.05" value="${v.toFixed(2)}" data-cid="${c.id}" style="flex:1;accent-color:#5b9bff" />
+          <strong style="min-width:34px;text-align:right;font-size:11px;color:${v > 0 ? "#ffd166" : "#7e8ea8"}">${pct}%</strong>
+        </div>
+      </div>`;
+    }).join("");
+
+    el.innerHTML = `
+      <div class="sec-h" style="display:flex;justify-content:space-between;align-items:center">
+        <span>SYSTEMIC CONDITIONS (30 ICD-11)</span>
+        <span style="font-size:10.5px;color:#8bb4ff">${p.activeCount} active &middot; ${Math.round(p.age)}y ${p.male ? "M" : "F"}</span>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <button id="cond-sample" class="mini-btn" style="flex:1;padding:5px 8px;font-weight:600">Sample Realistic Adult</button>
+        <button id="cond-clear" class="mini-btn" style="padding:5px 10px">Clear All</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:8px;font-size:11px">
+        <div style="background:#121926;border:1px solid #232f42;border-radius:6px;padding:5px 7px">
+          <div style="color:#7e8ea8;font-size:10px">BP / HR / EF</div>
+          <div style="color:#eaf1ff;font-weight:600">${Math.round(p.sbp)}/${Math.round(p.dbp)} &middot; ${Math.round(p.hr)} bpm &middot; EF ${Math.round(p.ef)}%</div>
+          <div style="color:#8bb4ff;font-size:10px">${p.bpStg} &middot; NYHA ${p.nyha} (${p.hfPheno}) &middot; CHA2 ${p.cha2}</div>
+        </div>
+        <div style="background:#121926;border:1px solid #232f42;border-radius:6px;padding:5px 7px">
+          <div style="color:#7e8ea8;font-size:10px">KIDNEY / LUNG</div>
+          <div style="color:#eaf1ff;font-weight:600">eGFR ${p.egfr.toFixed(0)} (G${p.ckdStage}) &middot; Cr ${p.scr.toFixed(2)}</div>
+          <div style="color:#8bb4ff;font-size:10px">FEV1 ${p.fev1Pred.toFixed(0)}% &middot; GOLD ${p.gold} &middot; AHI ${p.ahi.toFixed(0)}</div>
+        </div>
+        <div style="background:#121926;border:1px solid #232f42;border-radius:6px;padding:5px 7px">
+          <div style="color:#7e8ea8;font-size:10px">LIVER / SEPSIS / GLYCEMIA</div>
+          <div style="color:#eaf1ff;font-weight:600">CP ${p.cpCls}${p.cpPts} &middot; MELD ${p.meld.toFixed(0)} &middot; SOFA ${p.sofa}</div>
+          <div style="color:#8bb4ff;font-size:10px">HbA1c ${p.hba1c.toFixed(1)}% &middot; Lac ${p.lactate.toFixed(1)} &middot; CRP ${p.crp.toFixed(0)}</div>
+        </div>
+        <div style="background:#121926;border:1px solid #232f42;border-radius:6px;padding:5px 7px">
+          <div style="color:#7e8ea8;font-size:10px">BLOOD / BONE / NEURO</div>
+          <div style="color:#eaf1ff;font-weight:600">Hb ${p.hb.toFixed(1)} (MCV ${p.mcv.toFixed(0)}) &middot; T ${p.tScore.toFixed(1)}</div>
+          <div style="color:#8bb4ff;font-size:10px">NIHSS ${p.nihss.toFixed(0)} &middot; H&amp;Y ${p.hy} &middot; MMSE ${p.mmse.toFixed(0)} &middot; DAS ${p.das28.toFixed(1)}</div>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">${catBtns}</div>
+      <div style="overflow-y:auto;max-height:430px;padding-right:2px">${rows}</div>
+    `;
+    el.querySelector("#cond-sample").addEventListener("click", sampleViewerConditions);
+    el.querySelector("#cond-clear").addEventListener("click", () => { state.conditionsSev = {}; renderConditionsTab(); });
+    el.querySelectorAll("[data-ccat]").forEach(b => b.addEventListener("click", () => {
+      state.conditionsCat = b.dataset.ccat; renderConditionsTab();
+    }));
+    el.querySelectorAll("input[data-cid]").forEach(inp => inp.addEventListener("input", e => {
+      const id = e.target.dataset.cid;
+      const v = parseFloat(e.target.value);
+      if (v <= 0) delete state.conditionsSev[id];
+      else state.conditionsSev[id] = v;
+      renderConditionsTab();
+    }));
+  }
+
   function switchTab(t) {
     state.activeTab = t;
     document.querySelectorAll("#right-tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === t));
     document.getElementById("tab-pose").style.display = t === "pose" ? "flex" : "none";
     document.getElementById("tab-loads").style.display = t === "loads" ? "flex" : "none";
     document.getElementById("tab-patho").style.display = t === "patho" ? "flex" : "none";
+    document.getElementById("tab-conditions").style.display = t === "conditions" ? "flex" : "none";
     document.getElementById("tab-fracture").style.display = t === "fracture" ? "flex" : "none";
     document.getElementById("tab-surgery").style.display = t === "surgery" ? "flex" : "none";
     document.getElementById("tab-enthesis").style.display = t === "enthesis" ? "flex" : "none";
@@ -8130,6 +8418,7 @@
       renderLoadsTab();
     }
     if (t === "patho") renderPathologyTab();
+    if (t === "conditions") renderConditionsTab();
     if (t === "fracture") renderFractureTab();
     if (t === "surgery") renderSurgeryTab();
     if (t === "enthesis") { state.showEnthesisPins = true; renderEnthesisTab(); }
@@ -11370,6 +11659,7 @@
     if (state.sexMode === "female") { state.sexMorph = 0.0; document.getElementById("sex-slider").value = "0.0"; document.getElementById("sex-val").textContent = "0% F"; }
     else if (state.sexMode === "male") { state.sexMorph = 1.0; document.getElementById("sex-slider").value = "1.0"; document.getElementById("sex-val").textContent = "100% M"; }
     if (state.activeTab === "stats") renderStatsTab();
+    if (state.activeTab === "conditions") renderConditionsTab();
     updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
   });
   document.getElementById("sex-slider").addEventListener("input", e => {
@@ -11381,11 +11671,13 @@
     const pct = Math.round(state.sexMorph * 100);
     document.getElementById("sex-val").textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
     if (state.activeTab === "stats") renderStatsTab();
+    if (state.activeTab === "conditions") renderConditionsTab();
   });
   document.getElementById("age-slider").addEventListener("input", e => {
     state.ageYears = parseFloat(e.target.value);
     document.getElementById("age-val").textContent = `${Math.round(state.ageYears)} y`;
     if (state.activeTab === "stats") renderStatsTab();
+    if (state.activeTab === "conditions") renderConditionsTab();
   });
   document.getElementById("mode-toggle").addEventListener("click", e => {
     const btn = e.target.closest("button"); if (!btn) return;
@@ -11493,7 +11785,7 @@
     });
   });
 
-  const LOADER_VQ = "?v=108f";
+  const LOADER_VQ = "?v=109";
   let loaderTimerId = null;
   let loaderStartedAt = 0;
   let loaderLastChunkAt = 0;
@@ -11923,27 +12215,39 @@
       `${extraTag} &middot; 20-Joint GPU Rig (${(loadedBytes / 1048576).toFixed(1)} MiB)`;
   }
 
+  window.addEventListener("error", ev => {
+    const ov = document.getElementById("loading-overlay");
+    if (ov && !ov.classList.contains("hidden")) {
+      showLoaderError(`Startup error: ${ev.message || "Unexpected runtime error"}`, () => location.reload(), false);
+    }
+  });
+
   async function init() {
     showLoader(
       "Loading Body Simulator 3D Atlas",
-      "Progressive 2-stage loader: Full Body Quartet first (~20 MiB), 51 isolated views on demand",
+      "Progressive 2-stage loader: Full Body Quartet first (~27 MiB) with parallel GPU shader compile",
       false
     );
     setLoaderStep(0, "active", "Fetching JSON...");
     setLoaderStep(1, "", "Waiting");
     setLoaderStep(2, "", "Waiting");
-    setLoaderStep(3, "", "Waiting");
+    setLoaderStep(3, "", "Parallel compile");
     try {
       const isLocalTools = window.location.pathname.includes("/tools/osteology_viewer/");
       const atlasUrl = isLocalTools
         ? `../../research/osteology_206_reference_atlas.json${LOADER_VQ}`
         : `./osteology_206_reference_atlas.json${LOADER_VQ}`;
       setLoaderStep(0, "active", "Requesting 3 files...");
-      const [atlasRes, idxRes, entRes] = await Promise.all([
+      // Start metadata fetches FIRST at t=0ms, then kick off background parallel WebGL2 shader compilation
+      // so the 91 KB PBR shader compiles concurrently with the 27 MB BSZ download instead of freezing startup!
+      const metaPromise = Promise.all([
         fetchWithRetry(atlasUrl, "clinical atlas JSON"),
         fetchWithRetry(`./data/osteology_meshes_index.json${LOADER_VQ}`, "52-view mesh index"),
         fetchWithRetry(`./data/entheses_atlas.json${LOADER_VQ}`, "entheses atlas", { attempts: 1, timeoutMs: 12000 }).catch(() => null),
       ]);
+      await nextFrame();
+      kickoffShadersAsync();
+      const [atlasRes, idxRes, entRes] = await metaPromise;
       setLoaderStep(0, "active", "Parsing JSON...");
       updateLoaderProgress(3, "Metadata received, parsing...", undefined, "Parsing clinical atlas \u0026 mesh index...", false);
       if (!atlasRes.ok || !idxRes.ok) {
@@ -11961,10 +12265,11 @@
       const startupBin = (fullRec && fullRec.bin_file) || state.meshIndex.binary_file || "osteology_full.bin";
       await ensureBundleLoaded(startupBin, { label: "Full Body Quartet (1.48M tris)" });
 
-      setLoaderStep(3, "active", "Building VBOs...");
+      setLoaderStep(3, "active", "Finalizing shaders & VBOs...");
+      await waitForShadersReady();
       updateLoaderProgress(
-        96,
-        "Decoding 20-joint GPU rig & uploading 1.48M triangles to WebGL2...",
+        97,
+        "Decoding 20-joint GPU rig & uploading 1.81M triangles to WebGL2...",
         `Elapsed ${fmtDuration((performance.now() - loaderStartedAt) / 1000)}`,
         "Compiling geometry buffers & initial Quartet pose...",
         false
