@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "anatomy/skeleton_complementary.h"
+#include "anatomy/thorax_reference_blueprint.h"
 
 namespace bs::anatomy::skel_comp_detail {
 
