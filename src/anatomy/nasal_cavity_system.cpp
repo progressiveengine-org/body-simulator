@@ -968,9 +968,9 @@ NasalMorphometryReport attach_nasal_cavity_to_skeleton(
   V3 ntip = to_v3(live_landmarks.nose_tip);
   const ProceduralBoneMesh* head_mesh = nullptr;
   for (const auto& p : skel.parts) {
-    if (p.name == "Head" && !p.positions.empty()) {
+    if ((p.name == "Head" || p.name == "cranium_mandible" || p.name == "FrontalBone") && !p.positions.empty()) {
       head_mesh = &p;
-      break;
+      if (p.name == "Head" || p.name == "cranium_mandible") break;
     }
   }
   const bool has_valid_lm = (len3(ntip) > 0.10f && len3(eye_l - eye_r) > 0.03f);
@@ -1327,7 +1327,8 @@ NasalMorphometryReport attach_nasal_cavity_to_skeleton(
       std::vector<float> z_bone(static_cast<size_t>(kGX * kGY), -1e9f);
       bool has_cran_bone = false;
       for (const auto& pt : skel.parts) {
-        const bool is_cran = (pt.name == "Head" || pt.name == "FrontalBone" || pt.name == "Frontal bone" ||
+        const bool is_cran = (pt.name == "Head" || pt.name == "cranium_mandible" ||
+                              pt.name == "FrontalBone" || pt.name == "Frontal bone" ||
                               pt.name == "NasalBones" || pt.name == "Nasal_L" || pt.name == "Nasal_R" ||
                               pt.name.rfind("Maxilla", 0) == 0 || pt.name.rfind("Zygomatic", 0) == 0 ||
                               pt.name.rfind("Lacrimal", 0) == 0);

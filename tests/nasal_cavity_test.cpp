@@ -123,8 +123,8 @@ int main() {
     // Verify Cranial Cortical Containment Guard: paranasal sinuses must stay strictly posterior to anterior skull bone!
     float bone_max_z = -1e9f, sinus_max_z = -1e9f;
     for (const auto& pt : sk_full.parts) {
-      if (pt.name == "Head" || pt.name == "FrontalBone" || pt.name == "Frontal bone" ||
-          pt.name.rfind("Maxilla", 0) == 0 || pt.name.rfind("Zygomatic", 0) == 0) {
+      if (pt.name == "Head" || pt.name == "cranium_mandible" || pt.name == "FrontalBone" ||
+          pt.name == "Frontal bone" || pt.name.rfind("Maxilla", 0) == 0 || pt.name.rfind("Zygomatic", 0) == 0) {
         for (size_t i = 2u; i < pt.positions.size(); i += 3u) bone_max_z = std::max(bone_max_z, pt.positions[i]);
       } else if (pt.name == "Nasal_ParanasalSinuses") {
         for (size_t i = 2u; i < pt.positions.size(); i += 3u) sinus_max_z = std::max(sinus_max_z, pt.positions[i]);
