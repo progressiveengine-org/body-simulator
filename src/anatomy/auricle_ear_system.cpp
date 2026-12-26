@@ -376,6 +376,43 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
           p.protrusion_angle_deg = 21.0f;
           p.earlobe_attachment_01 = 0.24f;
           break;
+        case CharacterGenotypePreset::IngaRichter:
+          p.protrusion_angle_deg = 17.0f;
+          p.earlobe_attachment_01 = 0.20f;
+          break;
+        case CharacterGenotypePreset::ViktorKowalski:
+          p.protrusion_angle_deg = 24.0f;
+          p.ear_length_scale = 0.18f;
+          p.earlobe_attachment_01 = 0.32f;
+          break;
+        case CharacterGenotypePreset::MartaVogel:
+          p.protrusion_angle_deg = 19.0f;
+          p.earlobe_attachment_01 = 0.22f;
+          break;
+        case CharacterGenotypePreset::DamirKovac:
+          p.protrusion_angle_deg = 20.0f;
+          p.earlobe_attachment_01 = 0.30f;
+          break;
+        case CharacterGenotypePreset::MeiLinChen:
+          p.protrusion_angle_deg = 18.0f;
+          p.ear_length_scale = -0.10f;
+          p.earlobe_attachment_01 = 0.62f;
+          break;
+        case CharacterGenotypePreset::KarlHeinzBrenner:
+          p.protrusion_angle_deg = 25.0f;
+          p.ear_length_scale = 0.28f;
+          p.earlobe_attachment_01 = 0.12f;
+          break;
+        case CharacterGenotypePreset::KlaraBergmann:
+          p.protrusion_angle_deg = 16.0f;
+          p.ear_length_scale = -0.14f;
+          p.earlobe_attachment_01 = 0.18f;
+          break;
+        case CharacterGenotypePreset::FriedrichVonLichtenberg:
+          p.protrusion_angle_deg = 20.0f;
+          p.ear_length_scale = 0.12f;
+          p.earlobe_attachment_01 = 0.26f;
+          break;
         default:
           break;
       }

@@ -667,6 +667,136 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.polygenic_adiposity_z = -0.44f;
       g.beard_grooming_01 = 0.22f;
       break;
+    // 8 Adult Outer Zone, Kassel & Epoch (1910 / 1810) Characters (ages 27-67; completes 26/26 NPC universe!)
+    case CharacterGenotypePreset::IngaRichter:
+      g.preset_id = "inga_richter";
+      g.display_name = "Z #01 Inga Richter (41y F) — Schild Police Commander";
+      g.y_haplogroup = "None (XX)";
+      g.mt_haplogroup = "H1a";
+      g.ancestry = AncestryCluster::NorthernNortheasternEuropean;
+      g.sex = BiologicalSex::Female;
+      g.age_years = 41.0;
+      g.height_m = 1.71;
+      // Nordic cool ash-blonde, steel-blue eyes, Fitz II fair outdoor skin
+      g.snps = {2, 2, 2, 0, 0, 1, 2, 1, 0, 2, 0, 0, 0, 1, 1, 0, 0};
+      g.markings = {0.14f, 0.08f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = 0.42f;
+      g.polygenic_adiposity_z = -0.32f;
+      break;
+    case CharacterGenotypePreset::ViktorKowalski:
+      g.preset_id = "viktor_kowalski";
+      g.display_name = "Z #02 Viktor Kowalski (50y M) — Tossol Cryobank Caretaker";
+      g.y_haplogroup = "R1a-Z280";
+      g.mt_haplogroup = "U4a";
+      g.ancestry = AncestryCluster::EasternEuropean;
+      g.sex = BiologicalSex::Male;
+      g.age_years = 50.0;
+      g.height_m = 1.81;
+      // Weathered ruddy Slavic build, hazel-green eyes, graying brown hair + thick full salt-and-pepper beard
+      g.snps = {1, 2, 2, 0, 1, 2, 0, 1, 1, 1, 0, 1, 0, 1, 2, 1, 1};
+      g.markings = {0.28f, 0.14f, 0.0f, 0.0f, 0.34f};
+      g.polygenic_muscle_z = 0.78f;
+      g.polygenic_adiposity_z = 0.42f;
+      g.polygenic_frame_z = 0.65f;
+      g.beard_grooming_01 = 0.96f;
+      break;
+    case CharacterGenotypePreset::MartaVogel:
+      g.preset_id = "marta_vogel";
+      g.display_name = "Z #03 Marta Vogel (34y F) — Vydelka Firnsbachtal Hunter";
+      g.y_haplogroup = "None (XX)";
+      g.mt_haplogroup = "J1c";
+      g.ancestry = AncestryCluster::CentralWesternEuropean;
+      g.sex = BiologicalSex::Female;
+      g.age_years = 34.0;
+      g.height_m = 1.68;
+      // Warm outdoor Fitz II, warm hazel eyes, chestnut-brown wavy hair
+      g.snps = {1, 2, 2, 0, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 0};
+      g.markings = {0.26f, 0.22f, 0.0f, 0.0f, 0.16f};
+      g.polygenic_muscle_z = 0.48f;
+      g.polygenic_adiposity_z = -0.18f;
+      break;
+    case CharacterGenotypePreset::DamirKovac:
+      g.preset_id = "damir_kovac";
+      g.display_name = "Z #04 Damir Kovac (35y M) — Rezak Urban Outcasts Leader";
+      g.y_haplogroup = "I2a-Din";
+      g.mt_haplogroup = "H5a";
+      g.ancestry = AncestryCluster::SouthernMediterranean;
+      g.sex = BiologicalSex::Male;
+      g.age_years = 35.0;
+      g.height_m = 1.83;
+      // Intense Balkan/Mediterranean Fitz III-IV, dark brown eyes, dark wavy hair + trimmed goatee/stubble
+      g.snps = {0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 0, 0};
+      g.markings = {0.34f, 0.04f, 0.0f, 0.0f, 0.28f};
+      g.polygenic_muscle_z = 0.64f;
+      g.polygenic_adiposity_z = -0.58f;
+      g.polygenic_frame_z = 0.22f;
+      g.beard_grooming_01 = 0.58f;
+      break;
+    case CharacterGenotypePreset::MeiLinChen:
+      g.preset_id = "meilin_chen";
+      g.display_name = "Z #05 Dr. Mei-Lin Chen (36y F) — Skalpel Underground Surgeon";
+      g.y_haplogroup = "None (XX)";
+      g.mt_haplogroup = "D4a";
+      g.ancestry = AncestryCluster::EastAsian;
+      g.sex = BiologicalSex::Female;
+      g.age_years = 36.0;
+      g.height_m = 1.63;
+      // East Asian EDAR V370A homozygous straight thick black hair, dark brown eyes, Fitz III warm ivory-olive
+      g.snps = {0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1};
+      g.markings = {0.10f, 0.02f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = -0.10f;
+      g.polygenic_adiposity_z = -0.42f;
+      g.polygenic_frame_z = -0.35f;
+      break;
+    case CharacterGenotypePreset::KarlHeinzBrenner:
+      g.preset_id = "karlheinz_brenner";
+      g.display_name = "Z #06 Karl-Heinz Brenner (67y M) — Weinbergbunker Hermit";
+      g.y_haplogroup = "R1b-U106";
+      g.mt_haplogroup = "K1a";
+      g.ancestry = AncestryCluster::CentralWesternEuropean;
+      g.sex = BiologicalSex::Male;
+      g.age_years = 67.0;
+      g.height_m = 1.76;
+      // Weathered 67y hermit, receding silver-gray hair (IRF4=2), pale gray-blue eyes, sparse gray stubble
+      g.snps = {2, 2, 2, 0, 0, 2, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0};
+      g.markings = {0.30f, 0.16f, 0.0f, 0.0f, 0.40f};
+      g.polygenic_muscle_z = 0.12f;
+      g.polygenic_adiposity_z = -0.25f;
+      g.beard_grooming_01 = 0.36f;
+      break;
+    case CharacterGenotypePreset::KlaraBergmann:
+      g.preset_id = "klara_bergmann";
+      g.display_name = "Z #07 Klara Bergmann (27y F) — Watchmaker's Daughter [1910]";
+      g.y_haplogroup = "None (XX)";
+      g.mt_haplogroup = "H3";
+      g.ancestry = AncestryCluster::CentralWesternEuropean;
+      g.sex = BiologicalSex::Female;
+      g.age_years = 27.0;
+      g.height_m = 1.65;
+      // Soft porcelain Edwardian Fitz II, warm hazel-brown eyes, rich chestnut wavy hair
+      g.snps = {1, 2, 2, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0};
+      g.markings = {0.06f, 0.10f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = -0.18f;
+      g.polygenic_adiposity_z = -0.12f;
+      g.polygenic_frame_z = -0.22f;
+      break;
+    case CharacterGenotypePreset::FriedrichVonLichtenberg:
+      g.preset_id = "friedrich_lichtenberg";
+      g.display_name = "Z #08 Friedrich von Lichtenberg (46y M) — Natural Philosopher [1810]";
+      g.y_haplogroup = "R1b-U106";
+      g.mt_haplogroup = "T2b";
+      g.ancestry = AncestryCluster::CentralWesternEuropean;
+      g.sex = BiologicalSex::Male;
+      g.age_years = 46.0;
+      g.height_m = 1.79;
+      // Gaunt 1810 aristocratic Fitz II, cool slate-blue/gray eyes, dark-brown wavy Regency hair w/ silver temples
+      g.snps = {2, 2, 2, 0, 0, 2, 0, 1, 0, 0, 0, 1, 1, 2, 0, 0, 0};
+      g.markings = {0.08f, 0.04f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = -0.05f;
+      g.polygenic_adiposity_z = -0.62f;
+      g.polygenic_frame_z = -0.10f;
+      g.beard_grooming_01 = 0.0f;
+      break;
   }
   return g;
 }
@@ -700,6 +830,14 @@ bool parse_character_genotype_preset(std::string_view slug, CharacterGenotypePre
   if (s == "olaf" || s == "olaf_kramer" || s == "bugor" || s == "s2_04")        { out_preset = CharacterGenotypePreset::OlafKramer; return true; }
   if (s == "sabine" || s == "sabine_sova2" || s == "sova2" || s == "s2_05")     { out_preset = CharacterGenotypePreset::SabineSova2; return true; }
   if (s == "jens" || s == "jens_sova1" || s == "sova1" || s == "s2_06")         { out_preset = CharacterGenotypePreset::JensSova1; return true; }
+  if (s == "inga" || s == "inga_richter" || s == "schild" || s == "z_01")       { out_preset = CharacterGenotypePreset::IngaRichter; return true; }
+  if (s == "viktor" || s == "viktor_kowalski" || s == "tossol" || s == "z_02")  { out_preset = CharacterGenotypePreset::ViktorKowalski; return true; }
+  if (s == "marta" || s == "marta_vogel" || s == "vydelka" || s == "z_03")      { out_preset = CharacterGenotypePreset::MartaVogel; return true; }
+  if (s == "damir" || s == "damir_kovac" || s == "rezak" || s == "z_04")        { out_preset = CharacterGenotypePreset::DamirKovac; return true; }
+  if (s == "meilin" || s == "meilin_chen" || s == "skalpel" || s == "z_05")     { out_preset = CharacterGenotypePreset::MeiLinChen; return true; }
+  if (s == "karlheinz" || s == "karlheinz_brenner" || s == "brenner" || s == "z_06") { out_preset = CharacterGenotypePreset::KarlHeinzBrenner; return true; }
+  if (s == "klara" || s == "klara_bergmann" || s == "1910" || s == "z_07")      { out_preset = CharacterGenotypePreset::KlaraBergmann; return true; }
+  if (s == "friedrich" || s == "friedrich_lichtenberg" || s == "1810" || s == "z_08") { out_preset = CharacterGenotypePreset::FriedrichVonLichtenberg; return true; }
   return false;
 }
 

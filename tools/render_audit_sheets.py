@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v136"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v137"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -330,6 +330,25 @@ def main() -> int:
             "--out", f"{out}/{tag}_{slug}.png",
         ])
 
+    # Sheet 17 — Outer Zone, Kassel & Epochs (1910 / 1810) 8-Character 4x2 Cast Grid (completes 26/26 NPC universe!)
+    oz_specs = [
+        ("z_01_inga",      "inga_richter",          "portrait_relaxed", "daylight",  -10),
+        ("z_02_viktor",    "viktor_kowalski",       "portrait_relaxed", "daylight",   10),
+        ("z_03_marta",     "marta_vogel",           "portrait_relaxed", "daylight",  -12),
+        ("z_04_damir",     "damir_kovac",           "portrait_relaxed", "loft",       12),
+        ("z_05_meilin",    "meilin_chen",           "portrait_relaxed", "loft",      -10),
+        ("z_06_karlheinz", "karlheinz_brenner",     "portrait_relaxed", "loft",       12),
+        ("z_07_klara",     "klara_bergmann",        "portrait_relaxed", "golden",    -12),
+        ("z_08_friedrich", "friedrich_lichtenberg", "portrait_relaxed", "golden",     12),
+    ]
+    for slug, ch, pose, lpre, yaw in oz_specs:
+        jobs.append(full_base + [
+            "--preset", lpre, "--outfit", "auto", "--pose", pose, "--gaze-camera", "--dof", "0.18", "--grain", "0.004",
+            "--skin-res", "1024", "--character", ch, "--yaw", str(yaw), "--pitch", "3",
+            "--cam-y", "0.42", "--dist", "1.74", "--fov", "28", "--width", "640", "--height", "640",
+            "--out", f"{out}/{tag}_{slug}.png",
+        ])
+
     print(f"[render_audit_sheets] Dispatching {len(jobs)} renders across 2 workers for {tag}...", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         futs = [pool.submit(run_render, c) for c in jobs]
@@ -514,7 +533,29 @@ def main() -> int:
         s2d.text((x0 + 12, y0 + 9), lbl, fill=(255, 224, 130), font=fl)
         s2g.paste(Image.open(path).resize((800, 800), Image.LANCZOS), (x0, y0 + 38))
     s2g.save(os.path.join(out, f"{tag}_sheet16_akiem_s2_cast_6_grid.png"), optimize=True)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 17 audit sheets (sheet0..sheet16) in {out}", flush=True)
+
+    # Sheet 17 — Outer Zone, Kassel & Epochs (1910 / 1810) 8-Character 4x2 Cast Grid!
+    oz_labels = [
+        ("01 Inga Richter (41F) - Schild Police",        f"{out}/{tag}_z_01_inga.png"),
+        ("02 Viktor Kowalski (50M) - Tossol Cryobank",   f"{out}/{tag}_z_02_viktor.png"),
+        ("03 Marta Vogel (34F) - Vydelka Hunter",        f"{out}/{tag}_z_03_marta.png"),
+        ("04 Damir Kovac (35M) - Rezak Outcasts",        f"{out}/{tag}_z_04_damir.png"),
+        ("05 Dr. Mei-Lin Chen (36F) - Skalpel Surgeon",  f"{out}/{tag}_z_05_meilin.png"),
+        ("06 Karl-Heinz Brenner (67M) - Bunker Hermit",  f"{out}/{tag}_z_06_karlheinz.png"),
+        ("07 Klara Bergmann (27F) - Watchmaker [1910]",  f"{out}/{tag}_z_07_klara.png"),
+        ("08 Friedrich v. Lichtenberg (46M) [1810]",     f"{out}/{tag}_z_08_friedrich.png"),
+    ]
+    ozg = Image.new("RGB", (2560, 1420), (14, 18, 26))
+    ozd = ImageDraw.Draw(ozg)
+    ozd.text((20, 14), f"OUTER ZONE, KASSEL & EPOCHS (1910 / 1810) — BODY SIMULATOR {tag} (FULL 26/26 CAST + CLOTHING 3.5 + DEEP HAIR AO, 2K)", fill=(238, 244, 255), font=ft)
+    for idx, (lbl, path) in enumerate(oz_labels):
+        r, c = idx // 4, idx % 4
+        x0, y0 = c * 640, 56 + r * 680
+        ozd.rectangle([x0 + 4, y0, x0 + 636, y0 + 36], fill=(22, 29, 42))
+        ozd.text((x0 + 12, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
+        ozg.paste(Image.open(path).resize((632, 632), Image.LANCZOS), (x0 + 4, y0 + 36))
+    ozg.save(os.path.join(out, f"{tag}_sheet17_outer_zone_cast_8_grid.png"), optimize=True)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 18 audit sheets (sheet0..sheet17) in {out}", flush=True)
     return 0
 
 

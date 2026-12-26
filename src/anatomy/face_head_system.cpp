@@ -679,6 +679,107 @@ FacialIdentityParams make_character_facial_identity(
       id.nose_bridge_height = 0.22f;
       id.nose_width = -0.12f;
       break;
+    case CharacterGenotypePreset::IngaRichter:
+      id.face_length = 0.14f;
+      id.face_width = -0.12f;
+      id.jaw_width = 0.20f;
+      id.jaw_angle = 0.34f;
+      id.cheekbone_width = 0.38f;
+      id.cheekbone_height = 0.34f;
+      id.brow_ridge = 0.14f;
+      id.nose_bridge_height = 0.22f;
+      id.nose_width = -0.18f;
+      id.upper_lip_fullness = -0.18f;
+      id.lower_lip_fullness = -0.14f;
+      facs.au4_brow_lowerer = 0.16f;
+      break;
+    case CharacterGenotypePreset::ViktorKowalski:
+      id.face_width = 0.44f;
+      id.jaw_width = 0.48f;
+      id.cheekbone_width = 0.42f;
+      id.brow_ridge = 0.46f;
+      id.nose_width = 0.38f;
+      id.nose_bridge_height = 0.16f;
+      id.chin_projection = 0.32f;
+      facs.au6_cheek_raiser = 0.18f;
+      facs.au12_smile_l = 0.12f;
+      facs.au12_smile_r = 0.12f;
+      break;
+    case CharacterGenotypePreset::MartaVogel:
+      id.face_width = 0.08f;
+      id.cheekbone_width = 0.28f;
+      id.cheekbone_height = 0.26f;
+      id.nose_tip_tilt = 0.14f;
+      id.upper_lip_fullness = 0.14f;
+      id.lower_lip_fullness = 0.16f;
+      facs.au6_cheek_raiser = 0.22f;
+      facs.au12_smile_l = 0.20f;
+      facs.au12_smile_r = 0.20f;
+      break;
+    case CharacterGenotypePreset::DamirKovac:
+      id.face_length = 0.22f;
+      id.face_width = -0.06f;
+      id.jaw_width = 0.32f;
+      id.jaw_angle = 0.44f;
+      id.cheekbone_width = 0.46f;
+      id.brow_ridge = 0.48f;
+      id.nose_bridge_height = 0.42f;
+      id.nose_length = 0.18f;
+      id.chin_projection = 0.34f;
+      facs.au4_brow_lowerer = 0.22f;
+      break;
+    case CharacterGenotypePreset::MeiLinChen:
+      id.face_width = 0.10f;
+      id.face_length = -0.10f;
+      id.jaw_width = -0.18f;
+      id.cheekbone_width = 0.42f;
+      id.cheekbone_height = 0.46f;
+      id.epicanthus_fold = 0.86f;
+      id.eye_tilt = 0.26f;
+      id.nose_bridge_height = -0.34f;
+      id.nose_width = 0.14f;
+      id.upper_lip_fullness = 0.18f;
+      id.lower_lip_fullness = 0.20f;
+      break;
+    case CharacterGenotypePreset::KarlHeinzBrenner:
+      id.face_length = 0.18f;
+      id.face_width = -0.14f;
+      id.jaw_width = 0.18f;
+      id.cheekbone_width = 0.36f;
+      id.brow_ridge = 0.44f;
+      id.eye_depth = 0.36f;
+      id.nose_length = 0.22f;
+      id.nose_bridge_height = 0.26f;
+      id.upper_lip_fullness = -0.28f;
+      id.lower_lip_fullness = -0.22f;
+      facs.au4_brow_lowerer = 0.20f;
+      break;
+    case CharacterGenotypePreset::KlaraBergmann:
+      id.face_length = -0.06f;
+      id.face_width = -0.14f;
+      id.jaw_width = -0.26f;
+      id.cheekbone_height = 0.26f;
+      id.eye_size = 0.24f;
+      id.nose_width = -0.22f;
+      id.nose_tip_tilt = 0.16f;
+      id.upper_lip_fullness = 0.26f;
+      id.lower_lip_fullness = 0.28f;
+      break;
+    case CharacterGenotypePreset::FriedrichVonLichtenberg:
+      id.face_length = 0.30f;
+      id.face_width = -0.24f;
+      id.jaw_width = 0.16f;
+      id.jaw_angle = 0.38f;
+      id.cheekbone_width = 0.50f;
+      id.cheekbone_height = 0.36f;
+      id.brow_ridge = 0.42f;
+      id.eye_depth = 0.34f;
+      id.nose_bridge_height = 0.52f;
+      id.nose_length = 0.24f;
+      id.nose_width = -0.20f;
+      id.chin_projection = 0.36f;
+      facs.au4_brow_lowerer = 0.18f;
+      break;
   }
 
   if (out_resting_facs != nullptr) {

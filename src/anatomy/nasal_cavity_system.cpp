@@ -505,6 +505,51 @@ NasalBiodiversityParams evaluate_nasal_biodiversity(
           p.bridge_width = -0.18f;
           p.alar_width = -0.14f;
           break;
+        case CharacterGenotypePreset::IngaRichter:
+          p.bridge_height = 0.24f;
+          p.bridge_width = -0.24f;
+          p.alar_width = -0.20f;
+          break;
+        case CharacterGenotypePreset::ViktorKowalski:
+          p.bridge_height = 0.14f;
+          p.bridge_width = 0.34f;
+          p.alar_width = 0.38f;
+          p.tip_width_bulbous = 0.36f;
+          break;
+        case CharacterGenotypePreset::MartaVogel:
+          p.bridge_height = 0.08f;
+          p.tip_rotation_deg = 6.0f;
+          p.alar_width = -0.06f;
+          break;
+        case CharacterGenotypePreset::DamirKovac:
+          p.bridge_height = 0.44f;
+          p.dorsal_profile = 0.34f;
+          p.tip_projection = 0.22f;
+          break;
+        case CharacterGenotypePreset::MeiLinChen:
+          p.bridge_height = -0.38f;
+          p.bridge_width = 0.16f;
+          p.alar_width = 0.18f;
+          p.tip_projection = -0.18f;
+          break;
+        case CharacterGenotypePreset::KarlHeinzBrenner:
+          p.bridge_height = 0.26f;
+          p.dorsal_profile = 0.18f;
+          p.tip_rotation_deg = -6.0f;
+          break;
+        case CharacterGenotypePreset::KlaraBergmann:
+          p.bridge_height = 0.10f;
+          p.bridge_width = -0.26f;
+          p.alar_width = -0.24f;
+          p.tip_rotation_deg = 7.0f;
+          break;
+        case CharacterGenotypePreset::FriedrichVonLichtenberg:
+          p.bridge_height = 0.54f;
+          p.dorsal_profile = 0.42f;
+          p.bridge_width = -0.28f;
+          p.alar_width = -0.22f;
+          p.tip_projection = 0.30f;
+          break;
         case CharacterGenotypePreset::FitzpatrickTypeVI:
         case CharacterGenotypePreset::FitzpatrickTypeV:
           p.alar_width = 0.78f;

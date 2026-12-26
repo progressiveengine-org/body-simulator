@@ -410,6 +410,63 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.gravity = 0.48f; c.lift_m = 0.013f; c.strand_rad_m = 0.0023f;
       c.curl_boost = 0.22f; c.base_clumps = 960u; c.segs_per_strand = 9;
       break;
+    case HairStylePreset::IngaBlondeBob:
+      // Sleek chin-length side-parted Nordic ash-blonde bob framing jawline cleanly
+      c.len_top_m = 0.195f; c.len_side_m = 0.175f; c.len_back_m = 0.155f;
+      c.part_x = 0.034f; c.sweep_back = 0.16f; c.sweep_side = 0.46f;
+      c.gravity = 0.88f; c.lift_m = 0.010f; c.strand_rad_m = 0.0024f;
+      c.curl_boost = 0.08f; c.flyaway_frac = 0.05f; c.base_clumps = 1280u; c.segs_per_strand = 11;
+      break;
+    case HairStylePreset::ViktorRuggedTousled:
+      c.len_top_m = 0.072f; c.len_side_m = 0.034f; c.len_back_m = 0.044f;
+      c.part_x = 0.012f; c.sweep_back = 0.42f; c.sweep_side = 0.22f;
+      c.gravity = 0.36f; c.lift_m = 0.015f; c.strand_rad_m = 0.0023f;
+      c.curl_boost = 0.28f; c.recession_m = 0.014f; c.flyaway_frac = 0.14f; c.base_clumps = 920u; c.segs_per_strand = 8;
+      break;
+    case HairStylePreset::MartaHeadscarfBun:
+      c.len_top_m = 0.125f; c.len_side_m = 0.095f; c.len_back_m = 0.115f;
+      c.part_x = 0.0f; c.sweep_back = 0.92f; c.sweep_side = 0.04f;
+      c.gravity = 0.45f; c.lift_m = 0.006f; c.strand_rad_m = 0.0022f;
+      c.base_clumps = 900u; c.segs_per_strand = 9;
+      c.gather = GatherKind::LowBun;
+      break;
+    case HairStylePreset::DamirSweptShoulder:
+      // Shoulder-length swept-back dark Balkan/Mediterranean locks
+      c.len_top_m = 0.210f; c.len_side_m = 0.185f; c.len_back_m = 0.220f;
+      c.part_x = 0.008f; c.sweep_back = 0.78f; c.sweep_side = 0.18f;
+      c.gravity = 0.82f; c.lift_m = 0.013f; c.strand_rad_m = 0.0025f;
+      c.curl_boost = 0.26f; c.flyaway_frac = 0.11f; c.base_clumps = 1220u; c.segs_per_strand = 11;
+      break;
+    case HairStylePreset::MeiLinSurgeonPonytail:
+      // Sleek straight thick black EDAR ponytail pulled cleanly back for surgery
+      c.len_top_m = 0.145f; c.len_side_m = 0.105f; c.len_back_m = 0.130f;
+      c.part_x = 0.010f; c.sweep_back = 0.94f; c.sweep_side = 0.10f;
+      c.gravity = 0.42f; c.lift_m = 0.005f; c.strand_rad_m = 0.0023f;
+      c.curl_boost = 0.02f; c.flyaway_frac = 0.04f; c.base_clumps = 1040u; c.segs_per_strand = 9;
+      c.gather = GatherKind::HighPonytail;
+      break;
+    case HairStylePreset::KarlHeinzRecedingFringe:
+      // Weathered 67y Norwood V-VI deep temporal/frontal recession with sparse silver-gray side/back fringe
+      c.len_top_m = 0.036f; c.len_side_m = 0.026f; c.len_back_m = 0.034f;
+      c.part_x = 0.0f; c.sweep_back = 0.65f; c.sweep_side = 0.18f;
+      c.gravity = 0.55f; c.lift_m = 0.005f; c.strand_rad_m = 0.0019f;
+      c.recession_m = 0.038f; c.flyaway_frac = 0.14f; c.base_clumps = 680u; c.segs_per_strand = 7;
+      break;
+    case HairStylePreset::KlaraEdwardianUpdo:
+      // Classic 1910 Edwardian Gibson-girl soft voluminous crown updo bun
+      c.len_top_m = 0.140f; c.len_side_m = 0.112f; c.len_back_m = 0.125f;
+      c.part_x = 0.0f; c.sweep_back = 0.88f; c.sweep_side = 0.10f;
+      c.gravity = 0.32f; c.lift_m = 0.016f; c.strand_rad_m = 0.0023f;
+      c.curl_boost = 0.30f; c.flyaway_frac = 0.10f; c.base_clumps = 1120u; c.segs_per_strand = 10;
+      c.gather = GatherKind::HighMessyBun;
+      break;
+    case HairStylePreset::FriedrichRegencyWaves:
+      // 1810 Regency collar-length sculpted dark-brown waves swept back off the temples
+      c.len_top_m = 0.145f; c.len_side_m = 0.135f; c.len_back_m = 0.165f;
+      c.part_x = 0.018f; c.sweep_back = 0.72f; c.sweep_side = 0.24f;
+      c.gravity = 0.68f; c.lift_m = 0.017f; c.strand_rad_m = 0.0025f;
+      c.curl_boost = 0.42f; c.recession_m = 0.012f; c.flyaway_frac = 0.12f; c.base_clumps = 1180u; c.segs_per_strand = 10;
+      break;
   }
   return c;
 }
@@ -436,6 +493,14 @@ HairStylePreset default_hairstyle_for_character(CharacterGenotypePreset preset) 
     case CharacterGenotypePreset::OlafKramer:         return HairStylePreset::OlafBaldShaved;
     case CharacterGenotypePreset::SabineSova2:        return HairStylePreset::SabineSideBraid;
     case CharacterGenotypePreset::JensSova1:          return HairStylePreset::JensPartedSwept;
+    case CharacterGenotypePreset::IngaRichter:        return HairStylePreset::IngaBlondeBob;
+    case CharacterGenotypePreset::ViktorKowalski:     return HairStylePreset::ViktorRuggedTousled;
+    case CharacterGenotypePreset::MartaVogel:         return HairStylePreset::MartaHeadscarfBun;
+    case CharacterGenotypePreset::DamirKovac:         return HairStylePreset::DamirSweptShoulder;
+    case CharacterGenotypePreset::MeiLinChen:         return HairStylePreset::MeiLinSurgeonPonytail;
+    case CharacterGenotypePreset::KarlHeinzBrenner:   return HairStylePreset::KarlHeinzRecedingFringe;
+    case CharacterGenotypePreset::KlaraBergmann:      return HairStylePreset::KlaraEdwardianUpdo;
+    case CharacterGenotypePreset::FriedrichVonLichtenberg: return HairStylePreset::FriedrichRegencyWaves;
     case CharacterGenotypePreset::FitzpatrickTypeIV:
     case CharacterGenotypePreset::FitzpatrickTypeVI:  return HairStylePreset::KemalShortWavy;
     default:                                          return HairStylePreset::CanonicalShoulderWaves;
@@ -464,6 +529,14 @@ bool parse_hairstyle_preset(std::string_view slug, HairStylePreset& out_style) n
   if (s == "hannes" || s == "short_receding") { out_style = HairStylePreset::HannesShortReceding; return true; }
   if (s == "malik" || s == "fade_crop") { out_style = HairStylePreset::MalikFadeCrop; return true; }
   if (s == "jens" || s == "parted_swept") { out_style = HairStylePreset::JensPartedSwept; return true; }
+  if (s == "inga" || s == "blonde_bob" || s == "bob") { out_style = HairStylePreset::IngaBlondeBob; return true; }
+  if (s == "viktor" || s == "rugged_tousled") { out_style = HairStylePreset::ViktorRuggedTousled; return true; }
+  if (s == "marta" || s == "headscarf_bun") { out_style = HairStylePreset::MartaHeadscarfBun; return true; }
+  if (s == "damir" || s == "swept_shoulder") { out_style = HairStylePreset::DamirSweptShoulder; return true; }
+  if (s == "meilin" || s == "surgeon_ponytail") { out_style = HairStylePreset::MeiLinSurgeonPonytail; return true; }
+  if (s == "karlheinz" || s == "receding_fringe") { out_style = HairStylePreset::KarlHeinzRecedingFringe; return true; }
+  if (s == "klara" || s == "edwardian_updo") { out_style = HairStylePreset::KlaraEdwardianUpdo; return true; }
+  if (s == "friedrich" || s == "regency_waves") { out_style = HairStylePreset::FriedrichRegencyWaves; return true; }
   return false;
 }
 
@@ -1257,7 +1330,7 @@ HairBuildResult attach_hair_to_skeleton(
                 V3 q = r0 + tang * (tlen * u) + lat * (sway * std::sin(u * kPi)) +
                        rn * (0.00055f * std::sin(u * kPi) * h_scale);
                 q = collider.push_outside(q, 0.00032f * h_scale);
-                q = clear_ear_shell(q);
+                q = deflect_around_auricles(q);
                 spine.push_back(q);
               }
               const uint8_t t_mat = pick_strand_mat(tseed, r0, false);

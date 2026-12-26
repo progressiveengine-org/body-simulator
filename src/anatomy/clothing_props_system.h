@@ -36,6 +36,15 @@ enum class CharacterOutfitPreset : uint8_t {
   OlafBrawlerLeatherVest = 17u,    // S2 #04 Olaf Kramer: burgundy tee + open black leather vest + wrist wrap + neck pocket watch + keyring
   SabineLookoutParkaBraid = 18u,   // S2 #05 Sabine: oatmeal ribbed knit + open stone-olive hooded windbreaker + chest binoculars + pocket beanie
   JensWaxedFieldJacket = 19u,      // S2 #06 Jens: dark-brown waxed field jacket + charcoal henley + olive knit snood + tortoiseshell glasses + DSLR
+  // 8 Outer Zone, Kassel & Epoch (1910 / 1810) Outfits (completes full 26/26 cast!)
+  IngaPoliceTactical = 20u,        // Z #01 Inga Richter: dark-navy police uniform + tactical MOLLE vest + yellow armband
+  ViktorArcticParka = 21u,         // Z #02 Viktor Kowalski: cream fur-collar winter parka + hanging fur mittens + tool belt w/ wrench
+  MartaHunterFleece = 22u,         // Z #03 Marta Vogel: olive plaid flannel + cream shearling vest + cloth headscarf + hip pouch & knife
+  DamirOutcastLeather = 23u,       // Z #04 Damir Kovac: distressed maroon leather jacket + right steel shoulder pauldron + chest harness
+  MeiLinUndergroundScrubs = 24u,   // Z #05 Dr. Mei-Lin Chen: seafoam surgical scrubs + stone-gray jacket + glasses + headlamp + red armband
+  KarlHeinzHazardCoat = 25u,       // Z #06 Karl-Heinz Brenner: heavy charcoal hazard jacket w/ dual yellow reflective stripes + gray knit
+  KlaraWatchmaker1910 = 26u,       // Z #07 Klara Bergmann [1910]: burgundy Edwardian jacket + brass loupe + leather waist apron + wool skirt
+  FriedrichRegencyCoat1810 = 27u,  // Z #08 Friedrich von Lichtenberg [1810]: deep navy Regency frock coat + cream cravat + brass vial bandolier
 };
 
 /// GPU uniform block driving physical textile albedo, weave, plaid/quilt/patina & trim accents (188..196u).

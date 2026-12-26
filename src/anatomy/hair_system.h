@@ -54,6 +54,15 @@ enum class HairStylePreset : uint8_t {
   HannesShortReceding = 17u,    // S2 #02 Hannes Vogt: mature 44M receding salt-and-pepper close crop
   MalikFadeCrop = 18u,          // S2 #03 Malik Oeztuerk: thick short dark top w/ clean high fade sides
   JensPartedSwept = 19u,        // S2 #06 Jens: neat parted wavy light-brown lookout cut
+  // 8 Outer Zone, Kassel & Epoch (1910 / 1810) Hairstyles
+  IngaBlondeBob = 20u,          // Z #01 Inga Richter: sleek chin-length side-parted ash-blonde bob
+  ViktorRuggedTousled = 21u,    // Z #02 Viktor Kowalski: rugged short tousled graying brown hair
+  MartaHeadscarfBun = 22u,      // Z #03 Marta Vogel: pulled-back outdoor low bun tucked under cloth headscarf
+  DamirSweptShoulder = 23u,     // Z #04 Damir Kovac: shoulder-length swept-back dark Balkan hair
+  MeiLinSurgeonPonytail = 24u,  // Z #05 Dr. Mei-Lin Chen: sleek straight black surgical ponytail
+  KarlHeinzRecedingFringe = 25u,// Z #06 Karl-Heinz Brenner: mature 67M deeply receding silver-gray fringe
+  KlaraEdwardianUpdo = 26u,     // Z #07 Klara Bergmann [1910]: Edwardian Gibson-girl crown updo bun
+  FriedrichRegencyWaves = 27u,  // Z #08 Friedrich von Lichtenberg [1810]: collar-length wavy Regency hair
 };
 
 /// GPU-ready Marschner (2003) / Chiang (2016) physical hair optics uniforms driven by HumanGenotype.

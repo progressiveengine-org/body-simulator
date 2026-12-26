@@ -1906,6 +1906,14 @@ bool parse_outfit_preset(std::string_view name, CharacterOutfitPreset& out_prese
   if (s == "olaf" || s == "olaf_kramer" || s == "bugor") { out_preset = CharacterOutfitPreset::OlafBrawlerLeatherVest; return true; }
   if (s == "sabine" || s == "sabine_sova2" || s == "sova2") { out_preset = CharacterOutfitPreset::SabineLookoutParkaBraid; return true; }
   if (s == "jens" || s == "jens_sova1" || s == "sova1") { out_preset = CharacterOutfitPreset::JensWaxedFieldJacket; return true; }
+  if (s == "inga" || s == "inga_richter" || s == "schild") { out_preset = CharacterOutfitPreset::IngaPoliceTactical; return true; }
+  if (s == "viktor" || s == "viktor_kowalski" || s == "tossol") { out_preset = CharacterOutfitPreset::ViktorArcticParka; return true; }
+  if (s == "marta" || s == "marta_vogel" || s == "vydelka") { out_preset = CharacterOutfitPreset::MartaHunterFleece; return true; }
+  if (s == "damir" || s == "damir_kovac" || s == "rezak") { out_preset = CharacterOutfitPreset::DamirOutcastLeather; return true; }
+  if (s == "meilin" || s == "meilin_chen" || s == "skalpel") { out_preset = CharacterOutfitPreset::MeiLinUndergroundScrubs; return true; }
+  if (s == "karlheinz" || s == "karlheinz_brenner" || s == "brenner") { out_preset = CharacterOutfitPreset::KarlHeinzHazardCoat; return true; }
+  if (s == "klara" || s == "klara_bergmann" || s == "1910") { out_preset = CharacterOutfitPreset::KlaraWatchmaker1910; return true; }
+  if (s == "friedrich" || s == "friedrich_lichtenberg" || s == "1810") { out_preset = CharacterOutfitPreset::FriedrichRegencyCoat1810; return true; }
   return false;
 }
 
@@ -1929,6 +1937,14 @@ CharacterOutfitPreset default_outfit_for_character(CharacterGenotypePreset prese
     case CharacterGenotypePreset::OlafKramer: return CharacterOutfitPreset::OlafBrawlerLeatherVest;
     case CharacterGenotypePreset::SabineSova2: return CharacterOutfitPreset::SabineLookoutParkaBraid;
     case CharacterGenotypePreset::JensSova1: return CharacterOutfitPreset::JensWaxedFieldJacket;
+    case CharacterGenotypePreset::IngaRichter: return CharacterOutfitPreset::IngaPoliceTactical;
+    case CharacterGenotypePreset::ViktorKowalski: return CharacterOutfitPreset::ViktorArcticParka;
+    case CharacterGenotypePreset::MartaVogel: return CharacterOutfitPreset::MartaHunterFleece;
+    case CharacterGenotypePreset::DamirKovac: return CharacterOutfitPreset::DamirOutcastLeather;
+    case CharacterGenotypePreset::MeiLinChen: return CharacterOutfitPreset::MeiLinUndergroundScrubs;
+    case CharacterGenotypePreset::KarlHeinzBrenner: return CharacterOutfitPreset::KarlHeinzHazardCoat;
+    case CharacterGenotypePreset::KlaraBergmann: return CharacterOutfitPreset::KlaraWatchmaker1910;
+    case CharacterGenotypePreset::FriedrichVonLichtenberg: return CharacterOutfitPreset::FriedrichRegencyCoat1810;
     default: return CharacterOutfitPreset::HannahSurgeonScrubsVest;
   }
 }
@@ -2053,6 +2069,58 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color2 = {0.115f, 0.122f, 0.096f, 0.48f};  // Olive-drab cargo trousers
       u.cloth_color3 = {0.135f, 0.155f, 0.098f, 0.82f};  // Chunky olive ribbed wool knit neck snood!
       u.cloth_pattern = {0.0f, 0.0f, 0.22f, 0.0f};
+      break;
+    case CharacterOutfitPreset::IngaPoliceTactical:
+      u.cloth_color0 = {0.028f, 0.034f, 0.046f, 0.42f};  // Matte-black tactical MOLLE police vest
+      u.cloth_color1 = {0.032f, 0.056f, 0.118f, 0.34f};  // Dark navy German Polizei duty shirt
+      u.cloth_color2 = {0.024f, 0.036f, 0.068f, 0.46f};  // Dark navy police duty trousers
+      u.cloth_color3 = {0.86f, 0.72f, 0.10f, 0.36f};     // Bright yellow police command armband!
+      break;
+    case CharacterOutfitPreset::ViktorArcticParka:
+      u.cloth_color0 = {0.58f, 0.51f, 0.39f, 0.38f};     // Sand-cream heavy arctic expedition parka
+      u.cloth_color1 = {0.34f, 0.31f, 0.27f, 0.78f};     // Thick charcoal-brown winter knit under-layer
+      u.cloth_color2 = {0.14f, 0.12f, 0.10f, 0.50f};     // Heavy weathered garage work trousers
+      u.cloth_color3 = {0.46f, 0.36f, 0.24f, 0.82f};     // Warm shearling fur hood trim & chest mittens!
+      u.cloth_pattern = {0.0f, 0.0f, 0.32f, 0.0f};
+      break;
+    case CharacterOutfitPreset::MartaHunterFleece:
+      u.cloth_color0 = {0.64f, 0.58f, 0.46f, 0.72f};     // Cream fleece/shearling hunter vest
+      u.cloth_color1 = {0.20f, 0.24f, 0.19f, 0.48f};     // Olive-slate plaid woodsman flannel shirt
+      u.cloth_color2 = {0.12f, 0.125f, 0.115f, 0.46f};   // Dark charcoal-olive trekking pants
+      u.cloth_color3 = {0.42f, 0.35f, 0.26f, 0.65f};     // Woven tan headscarf & leather pouch
+      u.cloth_pattern = {0.82f, 0.0f, 0.14f, 0.0f};      // Plaid flannel active!
+      break;
+    case CharacterOutfitPreset::DamirOutcastLeather:
+      u.cloth_color0 = {0.165f, 0.054f, 0.044f, 0.78f};  // Distressed maroon-brown waxed biker leather jacket
+      u.cloth_color1 = {0.095f, 0.098f, 0.102f, 0.46f};  // Dark charcoal crew under-shirt
+      u.cloth_color2 = {0.072f, 0.075f, 0.068f, 0.52f};  // Oil-stained dark charcoal denim jeans
+      u.cloth_color3 = {0.10f, 0.065f, 0.045f, 0.72f};   // Crossed saddle-leather chest harness!
+      u.cloth_pattern = {0.0f, 0.0f, 0.46f, 0.0f};
+      break;
+    case CharacterOutfitPreset::MeiLinUndergroundScrubs:
+      u.cloth_color0 = {0.28f, 0.30f, 0.29f, 0.42f};     // Stone-gray open utility field jacket
+      u.cloth_color1 = {0.26f, 0.52f, 0.48f, 0.24f};     // Seafoam-teal clinical surgical V-neck scrub
+      u.cloth_color2 = {0.24f, 0.48f, 0.44f, 0.26f};     // Matching seafoam surgical scrub trousers
+      u.cloth_color3 = {0.68f, 0.08f, 0.09f, 0.30f};     // Bright crimson underground medic armband!
+      break;
+    case CharacterOutfitPreset::KarlHeinzHazardCoat:
+      u.cloth_color0 = {0.062f, 0.068f, 0.078f, 0.44f};  // Heavy dark-charcoal bunker/firefighter coat
+      u.cloth_color1 = {0.22f, 0.23f, 0.24f, 0.84f};     // Chunky heather-gray fisherman wool sweater
+      u.cloth_color2 = {0.085f, 0.082f, 0.076f, 0.50f};  // Worn charcoal work trousers
+      u.cloth_color3 = {0.82f, 0.74f, 0.12f, 0.34f};     // High-visibility yellow reflective hazard stripes!
+      u.cloth_pattern = {0.0f, 0.0f, 0.42f, 0.0f};
+      break;
+    case CharacterOutfitPreset::KlaraWatchmaker1910:
+      u.cloth_color0 = {0.21f, 0.045f, 0.062f, 0.32f};   // Deep burgundy 1910 Edwardian tailored wool jacket
+      u.cloth_color1 = {0.72f, 0.66f, 0.56f, 0.36f};     // Cream high-neck Edwardian cotton blouse
+      u.cloth_color2 = {0.14f, 0.13f, 0.11f, 0.42f};     // Heavy dark heather-brown 1910 wool skirt
+      u.cloth_color3 = {0.28f, 0.14f, 0.07f, 0.88f};     // Rich saddle-brown leather watchmaker waist apron!
+      break;
+    case CharacterOutfitPreset::FriedrichRegencyCoat1810:
+      u.cloth_color0 = {0.026f, 0.048f, 0.096f, 0.36f};  // Deep Prussian-navy 1810 double-breasted Regency frock coat
+      u.cloth_color1 = {0.78f, 0.73f, 0.62f, 0.42f};     // Cream silk Regency cravat & waistcoat
+      u.cloth_color2 = {0.042f, 0.048f, 0.062f, 0.42f};  // Dark charcoal-navy 1810 wool trousers
+      u.cloth_color3 = {0.76f, 0.71f, 0.60f, 0.88f};     // Cream Regency cravat + brass measurement vials!
       break;
     case CharacterOutfitPreset::AutoFromCharacter:
     case CharacterOutfitPreset::None:
@@ -2249,6 +2317,55 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.v_neck = true; gs.v_neck_depth_m = 0.032f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
         gs.collar_clearance_m = 0.009f;
+        break;
+      case CharacterOutfitPreset::IngaPoliceTactical:
+        gs.sleeve_min_y_h = 0.86f;
+        gs.y_bottom_h = 0.90f;
+        gs.offset_m = 0.0084f;
+        gs.collar_style = CollarStyle::TurnedDownShirtCollar;
+        gs.collar_height_m = 0.042f;
+        gs.collar_clearance_m = 0.009f;
+        break;
+      case CharacterOutfitPreset::ViktorArcticParka:
+      case CharacterOutfitPreset::KarlHeinzHazardCoat:
+        gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
+        gs.sleeve_min_y_h = 0.87f;
+        gs.y_bottom_h = 0.91f;
+        gs.offset_m = 0.0108f;
+        gs.collar_style = CollarStyle::RibbedCrewNeck;
+        gs.collar_clearance_m = 0.011f;
+        break;
+      case CharacterOutfitPreset::MartaHunterFleece:
+        gs.sleeve_min_y_h = 0.88f;
+        gs.y_bottom_h = 0.91f;
+        gs.offset_m = 0.0088f;
+        gs.collar_style = CollarStyle::TurnedDownShirtCollar;
+        gs.collar_height_m = 0.038f;
+        gs.collar_clearance_m = 0.009f;
+        break;
+      case CharacterOutfitPreset::DamirOutcastLeather:
+        gs.sleeve_min_y_h = 1.20f;
+        gs.y_bottom_h = 0.93f;
+        gs.offset_m = 0.0078f;
+        gs.collar_style = CollarStyle::RibbedCrewNeck;
+        gs.collar_clearance_m = 0.008f;
+        break;
+      case CharacterOutfitPreset::MeiLinUndergroundScrubs:
+        gs.v_neck = true; gs.v_neck_depth_m = 0.070f;
+        gs.sleeve_min_y_h = 1.24f;
+        gs.y_bottom_h = 0.90f;
+        gs.offset_m = 0.0105f;
+        gs.sleeve_ease_m = 0.0115f;
+        gs.chest_bridge_01 = 0.94f;
+        break;
+      case CharacterOutfitPreset::KlaraWatchmaker1910:
+      case CharacterOutfitPreset::FriedrichRegencyCoat1810:
+        gs.sleeve_min_y_h = 0.87f;
+        gs.y_bottom_h = 0.92f;
+        gs.offset_m = 0.0076f;
+        gs.collar_style = CollarStyle::StandingStormCollar;
+        gs.collar_height_m = 0.044f;
+        gs.collar_clearance_m = 0.008f;
         break;
       default:
         break;
@@ -2478,6 +2595,77 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
         os.collar_height_m = 0.048f; os.collar_clearance_m = 0.018f;
         break;
+      case CharacterOutfitPreset::IngaPoliceTactical:
+        // Fitted matte-black sleeveless tactical MOLLE vest over navy Polizei uniform shirt
+        os.y_bottom_h = 0.96f; os.y_top_h = 1.44f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = false;
+        os.offset_m = 0.0195f;
+        os.chest_bridge_01 = 0.96f;
+        break;
+      case CharacterOutfitPreset::ViktorArcticParka:
+        // Heavy sand-cream winter parka with warm shearling hood collar
+        os.y_bottom_h = 0.74f; os.y_top_h = 1.49f; os.sleeve_min_y_h = 0.855f;
+        os.open_front = true; os.front_gap_m = 0.022f;
+        os.offset_m = 0.0255f; os.sleeve_ease_m = 0.0195f;
+        os.waist_flare_m = 0.022f; os.hem_flare_m = 0.028f;
+        os.collar_style = CollarStyle::DrapedHoodieHood;
+        os.collar_height_m = 0.068f; os.collar_clearance_m = 0.020f;
+        os.collar_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+        break;
+      case CharacterOutfitPreset::MartaHunterFleece:
+        // Cream shearling/fleece sleeveless hunter vest worn open over olive plaid flannel
+        os.y_bottom_h = 0.90f; os.y_top_h = 1.46f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = true; os.front_gap_m = 0.054f;
+        os.offset_m = 0.0195f;
+        os.collar_style = CollarStyle::StandingStormCollar;
+        os.collar_height_m = 0.040f; os.collar_clearance_m = 0.016f;
+        break;
+      case CharacterOutfitPreset::DamirOutcastLeather:
+        // Distressed maroon-brown biker leather jacket worn open with notched collar
+        os.y_bottom_h = 0.87f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.855f;
+        os.open_front = true; os.front_gap_m = 0.062f;
+        os.offset_m = 0.0180f; os.sleeve_ease_m = 0.0145f;
+        os.emit_lapel_buttons = true;
+        os.button_mat = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+        os.collar_style = CollarStyle::TurnedDownShirtCollar;
+        os.collar_height_m = 0.050f; os.collar_clearance_m = 0.016f;
+        break;
+      case CharacterOutfitPreset::MeiLinUndergroundScrubs:
+        // Open stone-gray utility field jacket draped over seafoam surgical scrubs
+        os.y_bottom_h = 0.80f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.86f;
+        os.open_front = true; os.front_gap_m = 0.074f;
+        os.offset_m = 0.0200f; os.sleeve_ease_m = 0.0155f;
+        os.collar_style = CollarStyle::TurnedDownShirtCollar;
+        os.collar_height_m = 0.048f; os.collar_clearance_m = 0.018f;
+        break;
+      case CharacterOutfitPreset::KarlHeinzHazardCoat:
+        // Heavy dark-charcoal bunker/firefighter coat over chunky gray knit sweater
+        os.y_bottom_h = 0.78f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.855f;
+        os.open_front = true; os.front_gap_m = 0.056f;
+        os.offset_m = 0.0220f; os.sleeve_ease_m = 0.0175f;
+        os.collar_style = CollarStyle::TurnedDownShirtCollar;
+        os.collar_height_m = 0.052f; os.collar_clearance_m = 0.018f;
+        break;
+      case CharacterOutfitPreset::KlaraWatchmaker1910:
+        // Tailored 1910 burgundy Edwardian wool bodice jacket (buttons down center)
+        os.y_bottom_h = 0.85f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 0.87f;
+        os.open_front = true; os.front_gap_m = 0.020f;
+        os.offset_m = 0.0160f; os.sleeve_ease_m = 0.0135f;
+        os.emit_lapel_buttons = true;
+        os.collar_style = CollarStyle::TurnedDownShirtCollar;
+        os.collar_height_m = 0.042f; os.collar_clearance_m = 0.014f;
+        break;
+      case CharacterOutfitPreset::FriedrichRegencyCoat1810:
+        // Long tailored 1810 Prussian-navy Regency double-breasted frock coat
+        os.y_bottom_h = 0.56f; os.y_top_h = 1.49f; os.sleeve_min_y_h = 0.855f;
+        os.open_front = true; os.front_gap_m = 0.052f;
+        os.offset_m = 0.0195f; os.sleeve_ease_m = 0.0145f;
+        os.waist_flare_m = 0.016f; os.hem_flare_m = 0.036f;
+        os.emit_lapel_buttons = true;
+        os.button_mat = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
+        os.collar_style = CollarStyle::TurnedDownShirtCollar;
+        os.collar_height_m = 0.062f; os.collar_clearance_m = 0.018f;
+        break;
       default:
         break;
     }
@@ -2540,6 +2728,27 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       } else if (outfit == CharacterOutfitPreset::TimurRadioHoodieRig) {
         // Front hoodie kangaroo hand-warmer pocket
         emit_patch_pocket(out_mesh, out_mesh, 0.0f, 0.99f, 0.095f, 0.054f, h_scale, os.primary_mat, 0u);
+      } else if (outfit == CharacterOutfitPreset::KarlHeinzHazardCoat) {
+        // Dual high-visibility yellow reflective hazard stripes around sleeves & coat chest!
+        emit_sleeve_hv_stripes(out_mesh, out_mesh, h_scale, static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent));
+      } else if (outfit == CharacterOutfitPreset::KlaraWatchmaker1910) {
+        // Saddle-brown leather multi-pocket watchmaker's waist apron layered over burgundy Edwardian jacket & skirt!
+        GarmentSpec wap{};
+        wap.apron_bib_cut = true;
+        wap.y_bottom_h = 0.68f;
+        wap.y_top_h = 1.04f;
+        wap.offset_m = 0.0245f;
+        wap.chest_bridge_01 = 0.92f;
+        wap.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+        append_draped_garment(out_mesh, sub, na, wap, h_scale);
+      } else if (outfit == CharacterOutfitPreset::FriedrichRegencyCoat1810) {
+        // Cream silk Regency cravat/neckcloth folded high at throat inside the Prussian-navy frock coat!
+        GarmentSpec cravat{};
+        cravat.collar_style = CollarStyle::StandingStormCollar;
+        cravat.collar_height_m = 0.064f;
+        cravat.collar_clearance_m = 0.011f;
+        cravat.collar_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+        emit_tailored_collar(out_mesh, na, cravat, h_scale);
       }
     }
 
@@ -3166,6 +3375,170 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
                       static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 11u, 0.96f);
         emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 1.00f, 0.006f, false, false);
         res.prop_primitives += 6u;
+        break;
+      }
+
+      case CharacterOutfitPreset::IngaPoliceTactical: {
+        // 3 tactical MOLLE chest pouches + bright yellow police command armband on left sleeve + duty belt!
+        for (int pi = -1; pi <= 1; ++pi) {
+          const float px = static_cast<float>(pi) * 0.058f;
+          const float pz = live_z(px, 1.11f, 0.012f);
+          emit_box(props, {px * h_scale, 1.11f * h_scale, pz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                   {0.024f * h_scale, 0.044f * h_scale, 0.016f * h_scale},
+                   static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.78f);
+        }
+        // POLIZEI chest patch plate on upper-right vest chest
+        const float chz = live_z(-0.072f, 1.295f, 0.008f);
+        emit_box(props, {-0.072f * h_scale, 1.295f * h_scale, chz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.044f * h_scale, 0.016f * h_scale, 0.004f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.92f);
+        // Yellow Polizei command armband wrapped cleanly around left upper arm (`x > 0`)
+        emit_cylinder(props, {0.215f * h_scale, 1.275f * h_scale, -0.004f * h_scale},
+                      {0.220f * h_scale, 1.215f * h_scale, -0.004f * h_scale},
+                      0.056f * h_scale, 0.054f * h_scale, 16, true,
+                      static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 8u, 0.92f);
+        emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 0.99f, 0.007f, false, true);
+        res.prop_primitives += 6u;
+        break;
+      }
+
+      case CharacterOutfitPreset::ViktorArcticParka: {
+        // Pair of hanging shearling fur mittens on chest cord + heavy leather tool belt w/ wrench & screwdriver!
+        for (float sx : {-1.0f, 1.0f}) {
+          const float mz = live_z(sx * 0.088f, 1.155f, 0.024f);
+          emit_cylinder(props, {sx * 0.082f * h_scale, 1.245f * h_scale, mz},
+                        {sx * 0.095f * h_scale, 1.085f * h_scale, mz + 0.010f * h_scale},
+                        0.036f * h_scale, 0.042f * h_scale, 12, true,
+                        static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 2u, 0.86f);
+        }
+        emit_waist_belt_over_garments(props, sub, &out_mesh, nullptr, h_scale, 0.97f, 0.008f, false, true);
+        // Steel garage wrench hanging from left tool belt loop!
+        const float wrz = live_z(0.115f, 0.90f, 0.022f);
+        emit_cylinder(props, {0.115f * h_scale, 0.975f * h_scale, wrz},
+                      {0.125f * h_scale, 0.785f * h_scale, wrz + 0.005f * h_scale},
+                      0.0085f * h_scale, 0.0070f * h_scale, 10, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 1u, 0.94f);
+        res.prop_primitives += 4u;
+        break;
+      }
+
+      case CharacterOutfitPreset::MartaHunterFleece: {
+        // Woven cloth headscarf wrapped cleanly across upper forehead & crown + leather belt w/ hip pouch & sheath!
+        std::vector<V3> scarf;
+        const float sy = 0.5f * (eye_l.y + eye_r.y) + 0.068f * h_scale;
+        const float sz = 0.5f * (eye_l.z + eye_r.z) - 0.050f * h_scale;
+        for (int k = 0; k < 28; ++k) {
+          const float a = 2.0f * kPi * static_cast<float>(k) / 28.0f;
+          scarf.push_back({std::sin(a) * 0.086f * h_scale, sy - 0.018f * h_scale * (1.0f - std::cos(a)),
+                           sz + std::cos(a) * 0.104f * h_scale});
+        }
+        emit_tube(props, scarf, 0.0075f * h_scale, 0.024f * h_scale, 8, true,
+                  static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 4u, 0.86f);
+        emit_waist_belt_over_garments(props, sub, &out_mesh, &low_mesh, h_scale, 0.99f, 0.007f, false, true);
+        const float knz = live_z(-0.085f, 0.94f, 0.020f);
+        emit_box(props, {-0.085f * h_scale, 0.94f * h_scale, knz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.016f * h_scale, 0.056f * h_scale, 0.012f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearLeather), 1u, 0.84f);
+        res.prop_primitives += 4u;
+        break;
+      }
+
+      case CharacterOutfitPreset::DamirOutcastLeather: {
+        // Sculpted hammered steel shoulder pauldron on right shoulder (`x < 0`) + crossed chest leather harness!
+        emit_cylinder(props, {-0.178f * h_scale, 1.430f * h_scale, 0.0f},
+                      {-0.232f * h_scale, 1.320f * h_scale, 0.0f},
+                      0.072f * h_scale, 0.068f * h_scale, 16, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 7u, 0.90f);
+        for (float sx : {-1.0f, 1.0f}) {
+          std::vector<V3> hstrap;
+          for (int k = 0; k <= 10; ++k) {
+            const float u = static_cast<float>(k) / 10.0f;
+            const float xh = sx * (0.145f - 0.290f * u);
+            const float yh = 1.425f - 0.425f * u;
+            hstrap.push_back({xh * h_scale, yh * h_scale, live_z(xh, yh, 0.008f)});
+          }
+          emit_tube(props, hstrap, 0.0042f * h_scale, 0.016f * h_scale, 6, false,
+                    static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.80f, true);
+        }
+        emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 0.99f, 0.007f, false, true);
+        res.prop_primitives += 5u;
+        break;
+      }
+
+      case CharacterOutfitPreset::MeiLinUndergroundScrubs: {
+        // Eyeglasses + forehead surgical loupe/headlamp + bright crimson medical armband on left sleeve!
+        emit_eyeglasses(props, eye_l, eye_r, h_scale, false, false);
+        const float gy = 0.5f * (eye_l.y + eye_r.y) + 0.056f * h_scale;
+        const float gz = 0.5f * (eye_l.z + eye_r.z) + 0.042f * h_scale;
+        emit_box(props, {0.0f, gy, gz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.054f * h_scale, 0.016f * h_scale, 0.016f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 4u, 0.90f);
+        // Crimson underground surgeon armband on left upper sleeve (`x > 0`)
+        emit_cylinder(props, {0.205f * h_scale, 1.270f * h_scale, -0.004f * h_scale},
+                      {0.210f * h_scale, 1.210f * h_scale, -0.004f * h_scale},
+                      0.054f * h_scale, 0.052f * h_scale, 16, true,
+                      static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 8u, 0.92f);
+        res.prop_primitives += 5u;
+        break;
+      }
+
+      case CharacterOutfitPreset::KarlHeinzHazardCoat: {
+        // Horizontal reflective chest hazard band across coat + heavy bunker keyring at waist!
+        for (float sx : {-1.0f, 1.0f}) {
+          const float hz = live_z(sx * 0.112f, 1.22f, 0.006f);
+          emit_box(props, {sx * 0.112f * h_scale, 1.22f * h_scale, hz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                   {0.052f * h_scale, 0.018f * h_scale, 0.004f * h_scale},
+                   static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 2u, 0.94f);
+        }
+        emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 0.99f, 0.007f, false, true);
+        res.prop_primitives += 3u;
+        break;
+      }
+
+      case CharacterOutfitPreset::KlaraWatchmaker1910: {
+        // Brass watchmaker's monocle loupe hanging on thin chest chain + waist leather tool-apron tie!
+        const float lz = live_z(-0.024f, 1.225f, 0.010f);
+        const V3 lc{-0.024f * h_scale, 1.225f * h_scale, lz};
+        emit_cylinder(props, lc - V3{0, 0, 0.008f * h_scale}, lc + V3{0, 0, 0.008f * h_scale},
+                      0.018f * h_scale, 0.018f * h_scale, 16, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.96f);
+        emit_cylinder(props, lc + V3{0, 0, 0.007f * h_scale}, lc + V3{0, 0, 0.010f * h_scale},
+                      0.014f * h_scale, 0.014f * h_scale, 14, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 2u, 0.96f);
+        for (float sx : {-1.0f, 1.0f}) {
+          emit_tube(props,
+                    {{lc.x, lc.y + 0.018f * h_scale, lz},
+                     {sx * 0.048f * h_scale, 1.425f * h_scale, live_z(sx * 0.048f, 1.425f, 0.005f)}},
+                    0.0018f * h_scale, 0.0018f * h_scale, 6, false,
+                    static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.92f, true);
+        }
+        emit_waist_belt_over_garments(props, sub, &out_mesh, nullptr, h_scale, 1.03f, 0.006f, false, false);
+        res.prop_primitives += 5u;
+        break;
+      }
+
+      case CharacterOutfitPreset::FriedrichRegencyCoat1810: {
+        // Diagonal 1810 leather chest bandolier carrying 7 brass scientific measurement vials!
+        std::vector<V3> band;
+        for (int k = 0; k <= 12; ++k) {
+          const float u = static_cast<float>(k) / 12.0f;
+          const float xh = -0.145f + 0.295f * u;
+          const float yh = 1.415f - 0.415f * u;
+          band.push_back({xh * h_scale, yh * h_scale, live_z(xh, yh, 0.009f)});
+        }
+        emit_tube(props, band, 0.0052f * h_scale, 0.022f * h_scale, 6, false,
+                  static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.80f, true);
+        for (int vi = 0; vi < 7; ++vi) {
+          const float u = 0.16f + 0.68f * static_cast<float>(vi) / 6.0f;
+          const float xh = -0.145f + 0.295f * u;
+          const float yh = 1.415f - 0.415f * u;
+          const float vz = live_z(xh, yh, 0.020f);
+          emit_cylinder(props, {(xh - 0.008f) * h_scale, (yh + 0.020f) * h_scale, vz},
+                        {(xh + 0.008f) * h_scale, (yh - 0.020f) * h_scale, vz},
+                        0.0082f * h_scale, 0.0082f * h_scale, 12, true,
+                        static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.96f);
+        }
+        res.prop_primitives += 8u;
         break;
       }
 

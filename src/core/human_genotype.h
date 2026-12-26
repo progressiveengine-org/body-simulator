@@ -162,11 +162,21 @@ enum class CharacterGenotypePreset : uint8_t {
   OlafKramer = 21u,         // 39y M — "Bugor" PvP Mountain Veteran & Boxer
   SabineSova2 = 22u,        // 23y F — "Sova-2" Parapet Lookout
   JensSova1 = 23u,          // 24y M — "Sova-1" Roof & Gate Lookout
+  // 8 Adult Outer Zone, Kassel & Epoch (1910 / 1810) Characters (ages 27-67; completes full 26/26 cast!)
+  IngaRichter = 24u,              // 41y F — "Schild" Police Commander & Checkpoint #4
+  ViktorKowalski = 25u,           // 50y M — "Tossol" Garage Triftweg 150 & Cryobank S1
+  MartaVogel = 26u,               // 34y F — "Vydelka" Hunter & Tanner, Firnsbachtal S3
+  DamirKovac = 27u,               // 35y M — "Rezak" Leader of Urban Outcasts (Kulturbahnhof)
+  MeiLinChen = 28u,               // 36y F — "Skalpel" Underground Surgeon (Klinikum Kassel)
+  KarlHeinzBrenner = 29u,         // 67y M — Hermit of Weinbergbunker (Habichtswald)
+  KlaraBergmann = 30u,            // 27y F — Watchmaker's Daughter & 1910 Anomaly Guide
+  FriedrichVonLichtenberg = 31u,  // 46y M — Natural Philosopher & Engineer [1810]
 };
 
-inline constexpr size_t kCharacterGenotypePresetCount = 24u;
+inline constexpr size_t kCharacterGenotypePresetCount = 32u;
 inline constexpr size_t kBaunatalAdultCastCount = 12u;
 inline constexpr size_t kAkiemS2AdultCastCount = 6u;
+inline constexpr size_t kOuterZoneAdultCastCount = 8u;
 
 /// Returns the curated HumanGenotype for a preset (strictly adult ages 18-95).
 [[nodiscard]] HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noexcept;

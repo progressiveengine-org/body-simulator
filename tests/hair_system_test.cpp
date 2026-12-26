@@ -112,6 +112,17 @@ int main() {
          "Olaf BaldShaved must omit scalp strands cleanly while preserving eyebrows & lashes");
   expect(aud_sab.valid && rep_sab.scalp_strands > 2000u && rep_sab.beard_strands == 0u,
          "Sabine SideBraid must emit 3-strand copper plait cleanly with zero beard");
+  // Verify Outer Zone & Epochs (1910 / 1810) representative hairstyles (bob, receding silver fringe, Regency waves)!
+  const auto [sk_inga,  rep_ing, aud_ing] = build_char_hair(bs::CharacterGenotypePreset::IngaRichter);
+  const auto [sk_khb,   rep_khb, aud_khb] = build_char_hair(bs::CharacterGenotypePreset::KarlHeinzBrenner);
+  const auto [sk_fried, rep_fri, aud_fri] = build_char_hair(bs::CharacterGenotypePreset::FriedrichVonLichtenberg);
+  (void)sk_inga; (void)sk_khb; (void)sk_fried;
+  expect(aud_ing.valid && rep_ing.scalp_strands > 1000u && rep_ing.beard_strands == 0u,
+         "Inga BlondeBob must pass audit cleanly with zero beard");
+  expect(aud_khb.valid && rep_khb.gray_strands > 100u && rep_khb.beard_strands > 300u,
+         "Karl-Heinz Brenner (67M) must synthesize silver-gray receding fringe and beard stubble");
+  expect(aud_fri.valid && rep_fri.scalp_strands > 1000u && rep_fri.beard_strands == 0u,
+         "Friedrich von Lichtenberg (46M, 1810) must synthesize clean-shaven Regency waves");
   expect(rep_h.beard_strands == 0u && rep_a.beard_strands == 0u,
          "Adult female presets must have zero beard strands");
   expect(rep_k.beard_strands > 800u && rep_d.beard_strands > 600u,

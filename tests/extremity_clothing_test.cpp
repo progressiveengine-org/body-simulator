@@ -127,6 +127,21 @@ int main() {
     expect(ea_s2.valid && ca_s2.valid && ca_s2.has_props && cr_s2.prop_primitives >= 5u,
            "Every Akiem Technik (S2) adult character must pass extremity, clothing & signature props audit");
   }
+  // 2C. Verify all 8 Outer Zone, Kassel & Epoch (1910 / 1810) adult character outfits & signature props!
+  for (bs::CharacterGenotypePreset ozp : {
+           bs::CharacterGenotypePreset::IngaRichter,
+           bs::CharacterGenotypePreset::ViktorKowalski,
+           bs::CharacterGenotypePreset::MartaVogel,
+           bs::CharacterGenotypePreset::DamirKovac,
+           bs::CharacterGenotypePreset::MeiLinChen,
+           bs::CharacterGenotypePreset::KarlHeinzBrenner,
+           bs::CharacterGenotypePreset::KlaraBergmann,
+           bs::CharacterGenotypePreset::FriedrichVonLichtenberg}) {
+    const auto [sk_oz, er_oz, ea_oz, cr_oz, ca_oz] = build_dressed(ozp);
+    (void)sk_oz; (void)er_oz;
+    expect(ea_oz.valid && ca_oz.valid && ca_oz.has_props && cr_oz.prop_primitives >= 3u,
+           "Every Outer Zone & Epoch (1910/1810) adult character must pass extremity, clothing & signature props audit");
+  }
 
   // 3. Verify exact 1:1 morph=1, rig=1 topology invariance on Stage 4A Skin_Hands & Skin_Feet for WebGL2 export!
   const auto [sk_mf, er_mf, ea_mf, cr_mf, ca_mf] = build_dressed(bs::CharacterGenotypePreset::CanonicalFemale23, true);
