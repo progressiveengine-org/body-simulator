@@ -145,7 +145,7 @@ void build_skin_layer_from_sat_pair(
     dst.hounsfield_units = 42.0f;
 
     const size_t nv = dst.positions.size() / 3u;
-    dst.vertex_materials.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
+    dst.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
     if (dst.vertex_ao.size() != nv) dst.vertex_ao.assign(nv, 232u);
 
     // 2. Displace each SAT vertex outward along the unified welded normal by regional skin thickness
@@ -344,15 +344,15 @@ SkinBuildResult attach_skin_to_skeleton(
       skin_per.material = BoneMaterialKind::HumanSkin;
       skin_per.hounsfield_units = 42.0f;
       const size_t nv = skin_per.positions.size() / 3u;
-      if (skin_per.vertex_materials.size() != nv) {
-        skin_per.vertex_materials.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
+      if (skin_per.vertex_material.size() != nv) {
+        skin_per.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
       }
       const bool has_n = (skin_per.normals.size() == skin_per.positions.size());
       for (size_t i = 0; i < nv; ++i) {
-        const uint8_t vm = skin_per.vertex_materials[i];
+        const uint8_t vm = skin_per.vertex_material[i];
         const bool is_muc = (vm == static_cast<uint8_t>(BoneMaterialKind::LipMucosa));
         if (!is_muc) {
-          skin_per.vertex_materials[i] = static_cast<uint8_t>(BoneMaterialKind::HumanSkin);
+          skin_per.vertex_material[i] = static_cast<uint8_t>(BoneMaterialKind::HumanSkin);
         }
         const float d = (is_muc ? 0.00025f : 0.00075f) * st_scale;
         if (has_n) {
