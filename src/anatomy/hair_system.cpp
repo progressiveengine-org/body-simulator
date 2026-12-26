@@ -816,8 +816,8 @@ HairBuildResult attach_hair_to_skeleton(
               if (k > 0u && len_frac < 0.99f) {
                 q = guide_spine[k - 1u] + (q - guide_spine[k - 1u]) * len_frac;
               }
-              if (k > 0u && q.y > head_c.y - 0.115f * h_scale) {
-                q = collider.push_outside(q, 0.0014f * h_scale);
+              if (q.y > head_c.y - 0.130f * h_scale) {
+                q = collider.push_outside(q, (k == 0u ? 0.0002f : 0.0014f) * h_scale);
               }
               child_spine.push_back(q);
             }
@@ -934,6 +934,35 @@ HairBuildResult attach_hair_to_skeleton(
             0.44f, 0.84f, rand_signed(seed + 6u) * 0.09f);
         ++res.scalp_strands;
       }
+    }
+
+    // Architectural guarantee: ensure ZERO scalp hair/cap vertices ever dip inside the endocranial core of `Head`
+    // (covers every hairline taper, ponytail child root, and age/sex skull variation with a 2% safety buffer!).
+    for (const auto& sp : skel.parts) {
+      if (sp.name != "Head" || sp.positions.empty()) continue;
+      V3 hmn{1e9f, 1e9f, 1e9f}, hmx{-1e9f, -1e9f, -1e9f};
+      for (size_t i = 0; i + 2u < sp.positions.size(); i += 3u) {
+        hmn.x = std::min(hmn.x, sp.positions[i]);      hmx.x = std::max(hmx.x, sp.positions[i]);
+        hmn.y = std::min(hmn.y, sp.positions[i + 1u]); hmx.y = std::max(hmx.y, sp.positions[i + 1u]);
+        hmn.z = std::min(hmn.z, sp.positions[i + 2u]); hmx.z = std::max(hmx.z, sp.positions[i + 2u]);
+      }
+      const V3 hc = (hmn + hmx) * 0.5f;
+      const float rx = std::max(0.042f, 0.39f * (hmx.x - hmn.x));
+      const float ry = std::max(0.042f, 0.39f * (hmx.y - hmn.y));
+      const float rz = std::max(0.042f, 0.39f * (hmx.z - hmn.z));
+      for (size_t i = 0; i + 2u < scalp_mesh.positions.size(); i += 3u) {
+        const float dx = (scalp_mesh.positions[i] - hc.x) / rx;
+        const float dy = (scalp_mesh.positions[i + 1u] - hc.y) / ry;
+        const float dz = (scalp_mesh.positions[i + 2u] - hc.z) / rz;
+        const float d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < 1.0f) {
+          const float inv = 1.02f / std::max(std::sqrt(d2), 1e-4f);
+          scalp_mesh.positions[i]      = hc.x + dx * inv * rx;
+          scalp_mesh.positions[i + 1u] = hc.y + dy * inv * ry;
+          scalp_mesh.positions[i + 2u] = hc.z + dz * inv * rz;
+        }
+      }
+      break;
     }
 
     res.total_vertices_added += scalp_mesh.positions.size() / 3u;
