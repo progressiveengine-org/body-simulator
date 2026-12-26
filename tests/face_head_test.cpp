@@ -141,10 +141,10 @@ int main() {
     const auto* l_chk = find_part(sk_oral, "Skin_IntegumentLimbs");
     bool head_jid_ok = false, eye_jid_ok = false, limb_jid_ok = false;
     if (f_chk) {
-      for (uint8_t j : f_chk->vertex_joint_id) if (j == static_cast<uint8_t>(bs::anatomy::RigJointId::Head)) { head_jid_ok = true; break; }
+      for (uint8_t j : f_chk->vertex_joint_id) if (j == static_cast<uint8_t>(bs::anatomy::RigJointId::Cranium)) { head_jid_ok = true; break; }
     }
     if (e_chk) {
-      for (uint8_t j : e_chk->vertex_joint_id) if (j == static_cast<uint8_t>(bs::anatomy::RigJointId::Head)) { eye_jid_ok = true; break; }
+      for (uint8_t j : e_chk->vertex_joint_id) if (j == static_cast<uint8_t>(bs::anatomy::RigJointId::Cranium)) { eye_jid_ok = true; break; }
     }
     if (l_chk) {
       for (uint8_t j : l_chk->vertex_joint_id) if (j == static_cast<uint8_t>(bs::anatomy::RigJointId::ForearmL)) { limb_jid_ok = true; break; }
