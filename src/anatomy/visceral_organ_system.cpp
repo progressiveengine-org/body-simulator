@@ -1853,6 +1853,51 @@ RespiratoryOrganBuildResult attach_respiratory_organs_to_skeleton(
                             static_cast<uint8_t>(BoneMaterialKind::LungCutParenchyma),
                             static_cast<uint8_t>(RigJointId::Thorax),
                             static_cast<uint8_t>(RigJointId::Thorax), 1.0f);
+
+      // Stage 4.23 Internal Lung Micro-Anatomy: Terminal Bronchioles, Grape-Like Alveolar Acini (`Sacculi alveolares`)
+      // & Oxygenated/Deoxygenated Pulmonary Micro-Capillary Mesh across the exposed coronal parenchyma cutaway!
+      const uint8_t j_th = static_cast<uint8_t>(RigJointId::Thorax);
+      V3 c_mn{1e9f, 1e9f, 1e9f}, c_mx{-1e9f, -1e9f, -1e9f};
+      for (const V3& cp : lobe_cut_pts) {
+        c_mn.x = std::min(c_mn.x, cp.x); c_mx.x = std::max(c_mx.x, cp.x);
+        c_mn.y = std::min(c_mn.y, cp.y); c_mx.y = std::max(c_mx.y, cp.y);
+      }
+      const float span_x = c_mx.x - c_mn.x;
+      const float span_y = c_mx.y - c_mn.y;
+      if (span_x > 0.030f && span_y > 0.040f) {
+        const V3 c_mid{0.5f * (c_mn.x + c_mx.x), 0.5f * (c_mn.y + c_mx.y), lobe_z_cut - 0.0085f};
+        // Place 6 lobular acinar clusters (each = terminal bronchiole stalk + 5 clustered alveolar sacs + capillary arc)
+        for (int ai = 0; ai < 6; ++ai) {
+          const float ang = static_cast<float>(ai) * (2.0f * kPi / 6.0f) + (is_lobe_r ? 0.35f : -0.35f);
+          const float rad_f = 0.24f + 0.14f * static_cast<float>(ai % 2);
+          const V3 ac_ctr{
+              c_mid.x + std::cos(ang) * span_x * rad_f,
+              c_mid.y + std::sin(ang) * span_y * rad_f,
+              lobe_z_cut - 0.0068f,
+          };
+          // Terminal bronchiole duct leading toward lobule hilum
+          const V3 br_root = lerp3(ac_ctr, c_mid, 0.42f) + V3{0.0f, 0.003f, -0.002f};
+          append_tube_polyline(acc_bronch, {br_root, lerp3(br_root, ac_ctr, 0.55f), ac_ctr},
+                               0.0014f, 0.0008f, 6, BoneMaterialKind::BronchialCartilage, 215u, j_th, j_th, 1.0f);
+          // 5 grape-like translucent pink alveolar sacs (`Sacculi alveolares`) clustered around terminal duct!
+          for (int bi = 0; bi < 5; ++bi) {
+            const float ba = static_cast<float>(bi) * (2.0f * kPi / 5.0f) + static_cast<float>(ai) * 0.6f;
+            const V3 sac_p = ac_ctr + V3{std::cos(ba) * 0.0024f, std::sin(ba) * 0.0024f, 0.0014f + 0.0005f * std::cos(ba * 2.0f)};
+            const float sr = 0.0017f + 0.0003f * static_cast<float>(bi % 2);
+            append_ellipsoid_node(*dst, sac_p, {sr, 0.0f, 0.0f}, {0.0f, sr * 0.94f, 0.0f}, {0.0f, 0.0f, sr * 0.88f},
+                                  BoneMaterialKind::LungParenchyma, j_th, j_th, 1.0f);
+          }
+          // Paired pulmonary arteriole (deoxygenated blue-violet) -> alveolar capillary -> venule (oxygenated red) loop!
+          const V3 cap_p0 = ac_ctr + V3{-0.0036f, -0.0018f, 0.0022f};
+          const V3 cap_pm = ac_ctr + V3{ 0.0000f,  0.0034f, 0.0032f};
+          const V3 cap_p1 = ac_ctr + V3{ 0.0036f, -0.0018f, 0.0022f};
+          append_tube_polyline(acc_bronch, {cap_p0, cap_pm}, 0.00055f, 0.00042f, 5,
+                               BoneMaterialKind::PulmonaryArteryWall, 224u, j_th, j_th, 1.0f);
+          append_tube_polyline(acc_bronch, {cap_pm, cap_p1}, 0.00042f, 0.00055f, 5,
+                               BoneMaterialKind::SystemicArtery, 232u, j_th, j_th, 1.0f);
+        }
+        ++res.procedural_structures_built;
+      }
     }
 
     // Populate radial 3D anatomical fiber tangents (`vertex_fiber_oct`) on Diaphragm so v65 Anisotropic Gabor
@@ -3330,7 +3375,8 @@ GastrointestinalOrganBuildResult attach_gastrointestinal_organs_to_skeleton(
     ++res.atlas_structures_built;
   }
 
-  // Procedural Major Duodenal Papilla (Ampulla of Vater mound) visible inside opened D2 Duodenum cutaway!
+  // Procedural Major Duodenal Papilla (Ampulla of Vater mound) + Stage 4.23 Kerckring `Plicae circulares`
+  // mucosal folds visible inside opened D2 Duodenum cutaway!
   if (opt.view_mode == GastrointestinalViewMode::GastricDuodenalCutaway && opt.include_upper_gi && have_duod) {
     const V3 pap_pos = duod_ctr_live + V3{-0.014f * h_scale, 0.002f * h_scale, -0.002f * h_scale};
     const uint8_t j_lu = static_cast<uint8_t>(RigJointId::Lumbar);
@@ -3339,6 +3385,23 @@ GastrointestinalOrganBuildResult attach_gastrointestinal_organs_to_skeleton(
                           V3{0.0f, 0.0055f * h_scale, 0.0f},
                           V3{0.0f, 0.0f, 0.0042f * h_scale},
                           BoneMaterialKind::BiliaryDuct, j_lu, j_lu, 1.0f);
+    // 7 crescentic Kerckring circular folds (`Plicae circulares`) lining the posterior duodenal lumen!
+    for (int fi = -3; fi <= 3; ++fi) {
+      const float fy = static_cast<float>(fi) * 0.0068f * h_scale;
+      std::vector<V3> fold_arc;
+      fold_arc.reserve(9u);
+      for (int k = 0; k <= 8; ++k) {
+        const float u = static_cast<float>(k) / 8.0f;
+        const float a = -0.45f * kPi + u * 0.90f * kPi;
+        fold_arc.push_back(duod_ctr_live + V3{
+            (-0.014f + std::sin(a) * 0.0115f) * h_scale,
+            fy + std::cos(a) * 0.0014f * h_scale,
+            (-0.003f - std::cos(a) * 0.0085f) * h_scale,
+        });
+      }
+      append_tube_polyline(acc_upper, fold_arc, 0.0014f * h_scale, 0.0014f * h_scale, 6,
+                           BoneMaterialKind::GiSmallIntestineWall, 212u, j_lu, j_lu, 1.0f);
+    }
     ++res.procedural_structures_built;
   }
 

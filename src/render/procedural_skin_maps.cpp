@@ -455,23 +455,29 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       float h = (crista_dome * 0.24f - sulcus_pri * (0.34f + 0.20f * p.elastosis_01) - sulcus_sec * 0.18f) * micro_zone_amp;
       float occ = 1.0f - (sulcus_pri * 0.38f + sulcus_sec * 0.18f) * micro_zone_amp;
 
-      // --- 4. Zonal Sebaceous Pores (Large open funnels on T-zone/nose/medial cheeks, ZERO on eyelids/lips!) ---
+      // --- 4. Stage 4.22 Langer-Line Directional Sebaceous & Eccrine Micro-Pores (ZERO on eyelids/lips!) ---
       const float pore_zone = clamp01(nose_tip_m * 1.05f + nose_bridge_m * 0.85f + medial_cheek_m * 0.88f +
-                                      chin_m * 0.62f + forehead_m * 0.42f + malar_m * 0.32f) *
+                                      chin_m * 0.62f + forehead_m * 0.42f + malar_m * 0.34f) *
                               non_lip * (1.0f - 0.92f * periorb_m);
       if (pore_zone > 0.03f) {
-        // Macro sebaceous funnels (T-zone & medial cheeks)
-        const float p_sc = lerpf(295.0f, 235.0f, nose_tip_m * 0.6f + medial_cheek_m * 0.4f);
-        const auto vp1 = voronoi2((u + wx * 0.5f) * p_sc, (v + wy * 0.5f) * p_sc, p.seed + 307u);
-        const float p_rad = (0.135f + 0.075f * (nose_tip_m + medial_cheek_m * 0.6f) + 0.04f * (p.is_male ? 1.0f : 0.0f)) *
+        // Anisotropically elongated sebaceous funnels aligned with local Langer tension lines (ovality increases with age!)
+        const float p_sc = lerpf(295.0f, 232.0f, nose_tip_m * 0.6f + medial_cheek_m * 0.4f);
+        const float langer_stretch = 1.0f + (0.12f + 0.26f * age_01) * (medial_cheek_m + malar_m * 0.7f);
+        const auto vp1 = voronoi2((lu + wx * 0.45f) * (p_sc / langer_stretch),
+                                  (lv + wy * 0.45f) * (p_sc * langer_stretch), p.seed + 307u);
+        const float p_rad = (0.138f + 0.078f * (nose_tip_m + medial_cheek_m * 0.6f) + 0.042f * (p.is_male ? 1.0f : 0.0f)) *
                             (0.65f + 0.70f * vp1.cell_id);
         const float pit1 = (1.0f - smoothstep01(0.0f, p_rad, vp1.f1));
         const float pit1_sq = pit1 * pit1;
-        // Subtle raised perifollicular donut lip right around pore mouth
-        const float collar = std::exp(-std::pow((vp1.f1 - p_rad * 1.15f) / (p_rad * 0.42f), 2.0f)) * 0.16f;
-        h += (collar - pit1_sq * 0.92f) * pore_zone;
-        occ *= (1.0f - pit1_sq * 0.74f * pore_zone);
-        foll_ao[idx] += pit1_sq * 0.34f * pore_zone;
+        // Subtle raised perifollicular keratin donut rim right around each sebaceous pore funnel
+        const float collar = std::exp(-std::pow((vp1.f1 - p_rad * 1.15f) / (p_rad * 0.42f), 2.0f)) * 0.18f;
+        // Secondary ultra-fine eccrine sweat / vellus ostia between macro sebaceous pores (2K macro crispness!)
+        const auto vp2 = voronoi2((lu - wy * 0.35f) * 520.0f, (lv + wx * 0.35f) * 520.0f, p.seed + 331u);
+        const float pit2 = (1.0f - smoothstep01(0.0f, 0.18f * (0.7f + 0.6f * vp2.cell_id), vp2.f1));
+        const float pit2_sq = pit2 * pit2 * 0.32f;
+        h += (collar - pit1_sq * 0.96f - pit2_sq * 0.42f) * pore_zone;
+        occ *= (1.0f - (pit1_sq * 0.76f + pit2_sq * 0.28f) * pore_zone);
+        foll_ao[idx] += (pit1_sq * 0.36f + pit2_sq * 0.14f) * pore_zone;
       }
 
       // --- 5. Vermilion Lip Relief + Raised White Roll + Philtrum Columns ---
@@ -563,15 +569,19 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float f_warp_v = v + (n_fin - 0.5f) * 0.008f;
         const auto vf1 = voronoi2(f_warp_u * 82.0f, f_warp_v * 82.0f, p.seed + 811u);
         const auto vf2 = voronoi2(f_warp_u * 155.0f, f_warp_v * 155.0f, p.seed + 919u);
-        const float f_clust = smoothstep01(0.32f, 0.76f, n_mac * 0.65f + n_med * 0.35f);
+        const auto vf3 = voronoi2(f_warp_u * 245.0f, f_warp_v * 245.0f, p.seed + 977u);
+        const float f_clust = smoothstep01(0.28f, 0.74f, n_mac * 0.62f + n_med * 0.38f);
         const float blob1 = (vf1.cell_id > (0.64f - 0.28f * p.freckle_01))
                                 ? (1.0f - smoothstep01(0.06f, 0.30f + 0.14f * vf1.cell_id, vf1.f1))
                                 : 0.0f;
         const float blob2 = (vf2.cell_id > (0.58f - 0.26f * p.freckle_01))
                                 ? (1.0f - smoothstep01(0.05f, 0.28f + 0.12f * vf2.cell_id, vf2.f1))
                                 : 0.0f;
-        const float fr_val = clamp01(blob1 * 0.75f + blob2 * 0.55f) * f_clust * freck_zone * p.freckle_01 * mel_shield * pheo_boost;
-        mel += fr_val * 0.34f;
+        const float blob3 = (vf3.cell_id > (0.56f - 0.24f * p.freckle_01))
+                                ? (1.0f - smoothstep01(0.04f, 0.26f + 0.10f * vf3.cell_id, vf3.f1))
+                                : 0.0f;
+        const float fr_val = clamp01(blob1 * 0.72f + blob2 * 0.54f + blob3 * 0.36f) * f_clust * freck_zone * p.freckle_01 * mel_shield * pheo_boost;
+        mel += fr_val * 0.38f;
       }
 
       // Mature solar lentigines (subtle age spots on 50y+ cheekbones & temples)
@@ -681,30 +691,36 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                           0.48f * forehead_m + 0.32f * chin_m + 0.25f * medial_cheek_m) +
                             lip.wet_line_01 * 0.76f + lip.white_roll_01 * 0.22f + lo_waterline * 0.85f);
       if (p.eyebrow_scar_01 > 0.05f) {
-        // Diagonal scar slicing across anatomical Left eyebrow (`u ~ 0.552, v ~ 0.658`)
+        // Stage 4.22: Diagonal healed fibrotic laceration slicing across anatomical Left eyebrow (`u ~ 0.552, v ~ 0.658`)
+        // with recessed avascular collagen cleft + subtle raised hypertrophic wound margins (matches Maxim Walter!)
         const float su = (u - 0.552f) * 0.78f + (v - 0.658f) * 0.62f;
         const float sv = -(u - 0.552f) * 0.62f + (v - 0.658f) * 0.78f;
-        const float sc_m = std::exp(-std::pow(su / 0.0038f, 2.0f)) * std::exp(-std::pow(sv / 0.028f, 2.0f)) * p.eyebrow_scar_01;
-        if (sc_m > 0.01f) {
-          h = lerpf(h, -0.58f, sc_m);
-          mel = lerpf(mel, 0.30f, sc_m * 0.85f);  // Pale avascular fibrous scar core
-          hb = lerpf(hb, 0.42f, sc_m * 0.60f);
-          foll_ao[idx] *= (1.0f - sc_m * 0.92f);  // Suppress eyebrow pigment right through scar gap!
-          sebum = std::max(sebum, sc_m * 0.68f);  // Smooth fibrotic collagen sheen
+        const float len_env = std::exp(-std::pow(sv / 0.030f, 2.0f));
+        const float sc_m = std::exp(-std::pow(su / 0.0036f, 2.0f)) * len_env * p.eyebrow_scar_01;
+        const float sc_rim = std::exp(-std::pow((std::fabs(su) - 0.0052f) / 0.0022f, 2.0f)) * len_env * p.eyebrow_scar_01;
+        if (sc_m > 0.01f || sc_rim > 0.01f) {
+          h = lerpf(h, -0.72f, sc_m) + sc_rim * 0.24f;
+          mel = lerpf(mel, 0.24f, sc_m * 0.90f);  // Pale avascular hypopigmented fibrous scar core
+          hb = lerpf(hb, 0.38f, sc_m * 0.65f) + sc_rim * 0.10f;
+          foll_ao[idx] *= (1.0f - sc_m * 0.96f);  // Suppress eyebrow pigment cleanly across scar gap!
+          sebum = std::max(sebum, sc_m * 0.74f);  // Smooth fibrotic collagen sheen
         }
       }
       if (p.cheek_burn_01 > 0.05f) {
-        // Healed irregular electrical arc-burn plaque on Right cheekbone (`u ~ 0.426, v ~ 0.492`)
+        // Stage 4.22: Healed irregular electrical arc-burn plaque on Right cheekbone (`u ~ 0.426, v ~ 0.492`)
+        // with pale atrophic collagen center, subtle vascular halo & radiating fine contracture lines (matches Nico Becker!)
         const float bu = (u - 0.426f) / 0.028f;
         const float bv = (v - 0.492f) / 0.022f;
+        const float b_ang = std::atan2(bv, bu);
         const float bd = std::hypot(bu, bv) + (n_med - 0.5f) * 0.42f;
-        const float b_core = (1.0f - smoothstep01(0.35f, 0.95f, bd)) * p.cheek_burn_01;
-        const float b_rim = std::exp(-std::pow((bd - 0.85f) / 0.26f, 2.0f)) * p.cheek_burn_01;
+        const float b_core = (1.0f - smoothstep01(0.32f, 0.92f, bd)) * p.cheek_burn_01;
+        const float b_rim = std::exp(-std::pow((bd - 0.88f) / 0.24f, 2.0f)) * p.cheek_burn_01;
+        const float b_rays = std::pow(0.5f + 0.5f * std::sin(b_ang * 9.0f + n_med * 3.5f), 4.0f) * b_rim * 0.45f;
         if (b_core > 0.01f || b_rim > 0.01f) {
-          h = lerpf(h, -0.22f + (n_fin - 0.5f) * 0.14f, b_core * 0.78f);
-          mel = lerpf(mel, 0.36f, b_core * 0.65f);
-          hb = clamp01(hb + b_rim * 0.28f + b_core * 0.10f);
-          sebum = std::max(sebum, b_core * 0.58f);
+          h = lerpf(h, -0.32f + (n_fin - 0.5f) * 0.14f, b_core * 0.82f) - b_rays * 0.28f;
+          mel = lerpf(mel, 0.30f, b_core * 0.72f);
+          hb = clamp01(hb + b_rim * 0.32f + b_core * 0.08f);
+          sebum = std::max(sebum, (b_core * 0.66f + b_rays * 0.30f));
         }
       }
 

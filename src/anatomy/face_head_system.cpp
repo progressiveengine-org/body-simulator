@@ -409,165 +409,181 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      id.face_width = 0.05f;
-      id.jaw_width = 0.25f;
-      id.jaw_angle = 0.30f;
-      id.chin_projection = 0.18f;
-      id.cheekbone_height = 0.20f;
-      id.nose_bridge_height = 0.18f;
-      facs.au12_smile_l = 0.16f;
-      facs.au12_smile_r = 0.18f;
+      id.face_width = 0.06f;
+      id.face_length = 0.08f;
+      id.jaw_width = 0.28f;
+      id.jaw_angle = 0.34f;
+      id.chin_projection = 0.22f;
+      id.cheekbone_height = 0.22f;
+      id.cheekbone_width = 0.14f;
+      id.brow_ridge = 0.22f;
+      id.nose_bridge_height = 0.20f;
+      id.nose_length = 0.08f;
+      facs.au12_smile_l = 0.18f;
+      facs.au12_smile_r = 0.20f;
+      facs.au6_cheek_raiser = 0.12f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
-      id.face_width = 0.22f;
-      id.jaw_width = 0.45f;
-      id.jaw_angle = 0.50f;
-      id.chin_projection = 0.28f;
-      id.brow_ridge = 0.32f;
-      id.nose_width = 0.15f;
+      id.face_width = 0.24f;
+      id.jaw_width = 0.56f;
+      id.jaw_angle = 0.58f;
+      id.chin_projection = 0.34f;
+      id.cheekbone_width = 0.20f;
+      id.brow_ridge = 0.38f;
+      id.eye_depth = 0.26f;
+      id.nose_width = 0.18f;
+      facs.au4_brow_lowerer = 0.10f;
       break;
 
     case CharacterGenotypePreset::KemalKeller:
-      id.face_width = 0.30f;
-      id.jaw_width = 0.48f;
-      id.jaw_angle = 0.35f;
-      id.cheekbone_width = 0.28f;
-      id.brow_ridge = 0.26f;
-      id.nose_bridge_height = 0.32f;
-      id.nose_width = 0.32f;
-      id.nose_length = 0.14f;
+      id.face_width = 0.32f;
+      id.jaw_width = 0.50f;
+      id.jaw_angle = 0.38f;
+      id.cheekbone_width = 0.30f;
+      id.brow_ridge = 0.28f;
+      id.nose_bridge_height = 0.36f;
+      id.nose_width = 0.34f;
+      id.nose_length = 0.16f;
       id.upper_lip_fullness = 0.18f;
       id.lower_lip_fullness = 0.22f;
       // Warm broad Duchenne smile matching char_03_kemal_keller.jpg (sealed resting lips — zero CT mandible poke-through!)
-      facs.au6_cheek_raiser = 0.48f;
-      facs.au12_smile_l = 0.62f;
-      facs.au12_smile_r = 0.62f;
+      facs.au6_cheek_raiser = 0.52f;
+      facs.au12_smile_l = 0.68f;
+      facs.au12_smile_r = 0.68f;
       facs.au25_lips_part = 0.10f;
       facs.au26_jaw_drop = 0.03f;
       break;
 
     case CharacterGenotypePreset::MarekSchaefer:
-      id.face_width = -0.14f;
-      id.jaw_width = -0.12f;
-      id.cheekbone_height = 0.18f;
-      id.nose_tip_tilt = 0.16f;
-      id.eye_size = 0.15f;
-      facs.au12_smile_l = 0.24f;
-      facs.au12_smile_r = 0.28f;
-      facs.au6_cheek_raiser = 0.18f;
-      facs.au14_dimpler = 0.28f;
+      id.face_width = -0.18f;
+      id.face_length = 0.06f;
+      id.jaw_width = -0.16f;
+      id.cheekbone_height = 0.22f;
+      id.nose_tip_tilt = 0.18f;
+      id.eye_size = 0.18f;
+      facs.au12_smile_l = 0.26f;
+      facs.au12_smile_r = 0.30f;
+      facs.au6_cheek_raiser = 0.22f;
+      facs.au14_dimpler = 0.42f;
       break;
 
     case CharacterGenotypePreset::AnnaHartmann:
-      id.face_width = 0.10f;
-      id.cheekbone_height = 0.22f;
-      id.cheekbone_width = 0.22f;
-      id.jaw_width = 0.04f;
-      id.nose_bridge_height = 0.12f;
-      id.upper_lip_fullness = -0.12f;
-      id.lower_lip_fullness = -0.06f;
+      id.face_width = 0.14f;
+      id.cheekbone_height = 0.24f;
+      id.cheekbone_width = 0.26f;
+      id.jaw_width = 0.06f;
+      id.nose_bridge_height = 0.14f;
+      id.upper_lip_fullness = -0.10f;
+      id.lower_lip_fullness = -0.05f;
       // Warm gentle maternal Duchenne smile matching char_05_anna_hartmann.jpg
-      facs.au6_cheek_raiser = 0.44f;
-      facs.au12_smile_l = 0.46f;
-      facs.au12_smile_r = 0.48f;
+      facs.au6_cheek_raiser = 0.48f;
+      facs.au12_smile_l = 0.50f;
+      facs.au12_smile_r = 0.52f;
       break;
 
     case CharacterGenotypePreset::TimurEckhardt:
-      id.face_width = 0.14f;
-      id.cheekbone_height = 0.48f;
-      id.cheekbone_width = 0.42f;
-      id.jaw_width = 0.06f;
-      id.eye_tilt = 0.34f;
-      id.epicanthus_fold = 0.58f;
-      id.nose_bridge_height = -0.16f;
-      id.nose_width = 0.18f;
+      id.face_width = 0.16f;
+      id.cheekbone_height = 0.56f;
+      id.cheekbone_width = 0.46f;
+      id.jaw_width = 0.04f;
+      id.eye_tilt = 0.38f;
+      id.epicanthus_fold = 0.62f;
+      id.nose_bridge_height = -0.18f;
+      id.nose_width = 0.20f;
       id.upper_lip_fullness = 0.14f;
-      facs.au6_cheek_raiser = 0.26f;
-      facs.au12_smile_l = 0.34f;
-      facs.au12_smile_r = 0.36f;
+      facs.au6_cheek_raiser = 0.28f;
+      facs.au12_smile_l = 0.28f;
+      facs.au12_smile_r = 0.42f;
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      id.face_width = -0.14f;
-      id.face_length = 0.04f;
-      id.jaw_width = -0.22f;
-      id.jaw_angle = 0.12f;
-      id.cheekbone_height = 0.28f;
-      id.eye_size = 0.22f;
-      id.eye_tilt = 0.08f;
-      id.nose_bridge_height = 0.10f;
-      id.nose_width = -0.18f;
-      id.nose_tip_tilt = 0.12f;
+      id.face_width = -0.16f;
+      id.face_length = 0.05f;
+      id.jaw_width = -0.24f;
+      id.jaw_angle = 0.10f;
+      id.cheekbone_height = 0.32f;
+      id.cheekbone_width = 0.10f;
+      id.eye_size = 0.24f;
+      id.eye_tilt = 0.10f;
+      id.nose_bridge_height = 0.12f;
+      id.nose_width = -0.20f;
+      id.nose_tip_tilt = 0.14f;
       id.upper_lip_fullness = 0.16f;
       id.lower_lip_fullness = 0.20f;
       // Calm composed surgeon gaze matching char_07_hannah_moeller.jpg
-      facs.au12_smile_l = 0.06f;
-      facs.au12_smile_r = 0.06f;
+      facs.au12_smile_l = 0.04f;
+      facs.au12_smile_r = 0.04f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
-      id.face_length = 0.26f;
+      id.face_length = 0.28f;
       id.face_width = -0.06f;
-      id.jaw_width = 0.22f;
-      id.jaw_angle = 0.36f;
-      id.chin_projection = 0.26f;
-      id.brow_ridge = 0.44f;
-      id.eye_depth = 0.58f;
-      id.eye_size = -0.14f;
-      id.nose_bridge_height = 0.38f;
-      id.nose_length = 0.28f;
+      id.jaw_width = 0.24f;
+      id.jaw_angle = 0.38f;
+      id.chin_projection = 0.28f;
+      id.brow_ridge = 0.48f;
+      id.eye_depth = 0.64f;
+      id.eye_size = -0.16f;
+      id.nose_bridge_height = 0.40f;
+      id.nose_length = 0.30f;
       id.upper_lip_fullness = -0.24f;
       id.lower_lip_fullness = -0.18f;
-      id.ear_projection = 0.16f;
+      id.ear_projection = 0.18f;
       // Serious experienced pathologist resting brow matching char_08_heinrich_engelhardt.jpg
-      facs.au4_brow_lowerer = 0.28f;
-      facs.au7_lid_tightener = 0.16f;
+      facs.au4_brow_lowerer = 0.30f;
+      facs.au7_lid_tightener = 0.18f;
       break;
 
     case CharacterGenotypePreset::JonasSchilling:
-      id.face_length = 0.16f;
-      id.face_width = -0.20f;
-      id.jaw_width = -0.18f;
-      id.cheekbone_height = 0.16f;
-      id.nose_length = 0.12f;
-      facs.au12_smile_l = 0.22f;
-      facs.au12_smile_r = 0.22f;
+      id.face_length = 0.22f;
+      id.face_width = -0.24f;
+      id.jaw_width = -0.20f;
+      id.cheekbone_height = 0.18f;
+      id.nose_length = 0.14f;
+      facs.au6_cheek_raiser = 0.24f;
+      facs.au12_smile_l = 0.32f;
+      facs.au12_smile_r = 0.32f;
       break;
 
     case CharacterGenotypePreset::MaximWalter:
-      id.face_width = -0.04f;
-      id.jaw_width = 0.24f;
-      id.jaw_angle = 0.44f;
-      id.cheekbone_height = 0.32f;
-      id.brow_ridge = 0.36f;
-      id.eye_depth = 0.34f;
-      id.nose_bridge_height = 0.22f;
-      facs.au4_brow_lowerer = 0.16f;
-      facs.au7_lid_tightener = 0.14f;
+      id.face_width = -0.06f;
+      id.jaw_width = 0.26f;
+      id.jaw_angle = 0.52f;
+      id.cheekbone_height = 0.38f;
+      id.brow_ridge = 0.40f;
+      id.eye_depth = 0.40f;
+      id.nose_bridge_height = 0.24f;
+      facs.au4_brow_lowerer = 0.22f;
+      facs.au7_lid_tightener = 0.18f;
       break;
 
     case CharacterGenotypePreset::NicoBecker:
-      id.face_length = 0.12f;
-      id.face_width = -0.18f;
-      id.jaw_width = -0.06f;
-      id.jaw_angle = 0.32f;
-      id.cheekbone_height = 0.30f;
-      id.eye_depth = 0.28f;
-      id.nose_bridge_height = 0.24f;
+      id.face_length = 0.14f;
+      id.face_width = -0.22f;
+      id.jaw_width = -0.14f;
+      id.jaw_angle = 0.34f;
+      id.cheekbone_height = 0.38f;
+      id.cheekbone_width = 0.18f;
+      id.eye_depth = 0.32f;
+      id.nose_bridge_height = 0.26f;
       // Characteristic asymmetric smirk matching char_11_nico_becker.jpg
-      facs.au12_smile_l = 0.10f;
-      facs.au12_smile_r = 0.34f;
-      facs.au14_dimpler = 0.22f;
+      facs.au12_smile_l = 0.08f;
+      facs.au12_smile_r = 0.38f;
+      facs.au14_dimpler = 0.26f;
       break;
 
     case CharacterGenotypePreset::LeonDietrich:
-      id.face_width = 0.04f;
-      id.jaw_width = 0.28f;
-      id.jaw_angle = 0.34f;
-      id.brow_ridge = 0.24f;
-      id.eye_depth = 0.22f;
-      id.nose_bridge_height = 0.16f;
+      id.face_width = 0.02f;
+      id.face_length = 0.06f;
+      id.jaw_width = 0.24f;
+      id.jaw_angle = 0.38f;
+      id.cheekbone_height = 0.32f;
+      id.brow_ridge = 0.26f;
+      id.eye_depth = 0.28f;
+      id.nose_bridge_height = 0.18f;
+      facs.au4_brow_lowerer = 0.12f;
+      facs.au7_lid_tightener = 0.22f;
       break;
 
     case CharacterGenotypePreset::FitzpatrickTypeI:

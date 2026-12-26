@@ -68,6 +68,32 @@ constexpr std::array<KindInfo, kKindCount> kKindTable{{
     {"Alzheimer's Disease & Dementia", "8A20", 0.26f, 84.0f, 6.0f, 0.85f, 1.15f},
     {"Rheumatoid Arthritis", "FA20", 0.018f, 56.0f, 14.0f, 0.50f, 1.50f},
     {"Obstructive Sleep Apnea", "7A41", 0.22f, 54.0f, 12.0f, 1.50f, 0.65f},
+    // Stage 4.23 (v126) 25 Additional Multi-System Adult ICD-11 Diseases (Total = 55)
+    {"Hypertrophic Cardiomyopathy", "BC43.0", 0.004f, 40.0f, 18.0f, 1.25f, 0.80f},
+    {"Mitral Regurgitation", "BB61", 0.095f, 75.0f, 9.0f, 1.00f, 1.00f},
+    {"Pulmonary Arterial Hypertension", "BB01", 0.005f, 58.0f, 14.0f, 0.55f, 1.45f},
+    {"Thoracic Aortic Aneurysm", "BD50.0", 0.016f, 72.0f, 9.5f, 1.50f, 0.60f},
+    {"Acute Myocardial Infarction", "BA41", 0.032f, 70.0f, 10.0f, 1.55f, 0.60f},
+    {"Community-Acquired Pneumonia", "CA40", 0.030f, 72.0f, 12.0f, 1.15f, 0.90f},
+    {"Bronchiectasis", "CA27", 0.012f, 68.0f, 11.0f, 0.80f, 1.20f},
+    {"Chronic Rhinosinusitis", "CA0A", 0.11f, 45.0f, 18.0f, 1.05f, 0.95f},
+    {"Vocal Fold Nodules / Chronic Laryngitis", "CA05", 0.035f, 42.0f, 18.0f, 0.70f, 1.30f},
+    {"Primary Open-Angle Glaucoma", "9C61.0", 0.090f, 74.0f, 9.0f, 1.05f, 0.95f},
+    {"Dry Eye Syndrome / Sjogren Keratoconjunctivitis", "9A78.6", 0.18f, 62.0f, 14.0f, 0.55f, 1.45f},
+    {"Sensorineural Presbycusis", "AB51", 0.58f, 70.0f, 9.5f, 1.25f, 0.85f},
+    {"Cholelithiasis / Acute Cholecystitis", "DC11", 0.16f, 58.0f, 14.0f, 0.60f, 1.40f},
+    {"Celiac Disease", "DA95", 0.012f, 32.0f, 22.0f, 0.70f, 1.30f},
+    {"Nephrolithiasis", "GB70", 0.11f, 52.0f, 15.0f, 1.40f, 0.70f},
+    {"Benign Prostatic Hyperplasia", "GA90", 0.62f, 64.0f, 10.5f, 1.00f, 0.00f},
+    {"Type 1 Diabetes Mellitus", "5A10", 0.008f, 18.0f, 30.0f, 1.05f, 0.95f},
+    {"Cushing's Syndrome", "5A70", 0.003f, 45.0f, 16.0f, 0.40f, 1.60f},
+    {"Addison's Disease (Primary Adrenal Insufficiency)", "5A74", 0.002f, 44.0f, 18.0f, 0.80f, 1.20f},
+    {"Polycystic Ovary Syndrome", "5A80.1", 0.10f, 22.0f, 14.0f, 0.00f, 1.00f},
+    {"Systemic Lupus Erythematosus", "4A40", 0.006f, 34.0f, 18.0f, 0.18f, 1.80f},
+    {"Gout & Hyperuricemia", "FA25", 0.095f, 64.0f, 11.0f, 1.65f, 0.45f},
+    {"Multiple Sclerosis", "8A40", 0.005f, 36.0f, 14.0f, 0.45f, 1.55f},
+    {"Migraine with Aura", "8A80.1", 0.14f, 28.0f, 16.0f, 0.50f, 1.50f},
+    {"Psoriasis Vulgaris", "EA90", 0.032f, 42.0f, 20.0f, 1.05f, 0.95f},
 }};
 
 inline size_t kind_index(K k) noexcept { return static_cast<size_t>(k); }
@@ -139,6 +165,15 @@ float systemic_disease_adult_prevalence(SystemicDiseaseKind kind, float age_year
     }
     return clampf(p, 0.0f, 0.95f);
   }
+  if (kind == K::BenignProstaticHyperplasia && !is_male) return 0.0f;
+  if (kind == K::PolycysticOvarySyndrome) {
+    if (is_male) return 0.0f;
+    return (age <= 48.0f) ? 0.085f : 0.018f;
+  }
+  if (kind == K::MigraineWithAura) {
+    const float age_peak = std::exp(-std::pow((age - 36.0f) / 24.0f, 2.0f));
+    return clampf(0.11f * age_peak * (is_male ? 0.50f : 1.50f), 0.0f, 0.95f);
+  }
   p *= is_male ? ki.male_mult : ki.female_mult;
   return clampf(p, 0.0f, 0.95f);
 }
@@ -204,6 +239,32 @@ SystemicDiseaseStack sample_adult_disease_stack(const BodyGenome& genome, uint64
   draw(K::ParkinsonsDisease, 1.0f);
   draw(K::AlzheimersDementia, h(K::IschemicStrokeTia) ? 1.6f : 1.0f);
   draw(K::SystemicSepsis, (h(K::ChronicKidneyDisease) || h(K::LiverCirrhosis)) ? 1.6f : 0.4f);
+  // Stage 4.23 comorbid sampling across the 25 expanded ICD-11 conditions
+  draw(K::HypertrophicCardiomyopathy, 1.0f);
+  draw(K::MitralRegurgitation, h(K::HeartFailureReducedEF) ? 2.2f : 1.0f);
+  draw(K::PulmonaryArterialHypertension, h(K::Copd) ? 2.0f : 1.0f);
+  draw(K::ThoracicAorticAneurysm, h(K::ArterialHypertension) ? 2.1f : 1.0f);
+  draw(K::AcuteMyocardialInfarction, h(K::CoronaryArteryDisease) ? 3.0f : 0.35f);
+  draw(K::CommunityAcquiredPneumonia, (h(K::Copd) || h(K::HeartFailureReducedEF)) ? 1.8f : 0.8f);
+  draw(K::Bronchiectasis, 1.0f);
+  draw(K::ChronicRhinosinusitis, h(K::Asthma) ? 2.0f : 1.0f);
+  draw(K::VocalFoldNodulesLaryngitis, h(K::Gerd) ? 1.6f : 1.0f);
+  draw(K::PrimaryOpenAngleGlaucoma, h(K::Type2Diabetes) ? 1.5f : 1.0f);
+  draw(K::DryEyeSyndromeSjogren, h(K::RheumatoidArthritis) ? 2.5f : 1.0f);
+  draw(K::SensorineuralPresbycusis, 1.0f);
+  draw(K::CholelithiasisCholecystitis, h(K::Masld) ? 1.8f : 1.0f);
+  draw(K::CeliacDisease, 1.0f);
+  draw(K::Nephrolithiasis, h(K::Type2Diabetes) ? 1.5f : 1.0f);
+  if (male) draw(K::BenignProstaticHyperplasia, 1.0f);
+  draw(K::Type1Diabetes, 0.5f);
+  draw(K::CushingsSyndrome, 1.0f);
+  draw(K::AddisonsDisease, 1.0f);
+  if (!male) draw(K::PolycysticOvarySyndrome, 1.0f);
+  draw(K::SystemicLupusErythematosus, 1.0f);
+  draw(K::GoutHyperuricemia, (h(K::ChronicKidneyDisease) ? 2.2f : 1.0f) * (h(K::ArterialHypertension) ? 1.4f : 1.0f));
+  draw(K::MultipleSclerosis, 1.0f);
+  draw(K::MigraineWithAura, 1.0f);
+  draw(K::PsoriasisVulgaris, 1.0f);
   return st;
 }
 
@@ -295,6 +356,25 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   p.striatal_dopamine_pct = 100.0f;
   p.mmse_score = 30.0f;
   p.das28_score = 1.6f;
+  p.hs_troponin_i_ng_l = male ? 4.8f : 3.2f;
+  p.lvot_gradient_mmhg = 3.0f;
+  p.ascending_aorta_diam_mm = (male ? 31.8f : 29.2f) + 0.08f * std::max(0.0f, age - 25.0f);
+  p.iop_mmhg = 14.5f + 0.03f * std::max(0.0f, age - 40.0f);
+  p.optic_cup_disc_ratio = 0.30f;
+  p.tear_osmolarity_mosm_l = 294.0f + 0.14f * std::max(0.0f, age - 30.0f);
+  p.hf_hearing_loss_db = clampf(8.0f + 0.18f * std::max(0.0f, age - 30.0f), 6.0f, 24.0f);
+  p.sinus_lund_mackay_score = 0.0f;
+  p.vocal_jitter_pct = 0.35f;
+  p.serum_uric_acid_mg_dl = male ? 5.6f : 4.5f;
+  p.morning_cortisol_ug_dl = 13.5f;
+  p.serum_sodium_mmol_l = 140.0f;
+  p.serum_ketones_mmol_l = 0.15f;
+  p.prostate_volume_ml = male ? clampf(21.0f + 0.14f * std::max(0.0f, age - 25.0f), 18.0f, 32.0f) : 0.0f;
+  p.ipss_score = 0.0f;
+  p.edss_score = 0.0f;
+  p.pasi_score = 0.0f;
+  p.sle_malar_erythema_01 = 0.0f;
+  p.marsh_villous_grade = 0;
 
   // Baselines retained for ratio-based, exactly-neutral-at-zero modifiers.
   const float hr0 = std::max(30.0f, p.heart_rate_bpm);
@@ -344,14 +424,32 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   const float s_mbd = S(K::ChronicKidneyDiseaseMbd), s_ost = S(K::OsteoporosisSystemic);
   const float s_pk = S(K::ParkinsonsDisease), s_alz = S(K::AlzheimersDementia);
   const float s_ra = S(K::RheumatoidArthritis), s_osa = S(K::ObstructiveSleepApnea);
+  const float s_hcm = S(K::HypertrophicCardiomyopathy), s_mr = S(K::MitralRegurgitation);
+  const float s_pah = S(K::PulmonaryArterialHypertension), s_taa = S(K::ThoracicAorticAneurysm);
+  const float s_ami = S(K::AcuteMyocardialInfarction), s_cap = S(K::CommunityAcquiredPneumonia);
+  const float s_brx = S(K::Bronchiectasis), s_crs = S(K::ChronicRhinosinusitis);
+  const float s_vox = S(K::VocalFoldNodulesLaryngitis), s_glc = S(K::PrimaryOpenAngleGlaucoma);
+  const float s_dry = S(K::DryEyeSyndromeSjogren), s_prs = S(K::SensorineuralPresbycusis);
+  const float s_chl = S(K::CholelithiasisCholecystitis), s_cel = S(K::CeliacDisease);
+  const float s_stn = S(K::Nephrolithiasis), s_bph = male ? S(K::BenignProstaticHyperplasia) : 0.0f;
+  const float s_t1  = S(K::Type1Diabetes), s_csh = S(K::CushingsSyndrome);
+  const float s_add = S(K::AddisonsDisease), s_pco = (!male) ? S(K::PolycysticOvarySyndrome) : 0.0f;
+  const float s_sle = S(K::SystemicLupusErythematosus), s_gou = S(K::GoutHyperuricemia);
+  const float s_ms  = S(K::MultipleSclerosis), s_mig = S(K::MigraineWithAura);
+  const float s_pso = S(K::PsoriasisVulgaris);
 
-  // ---- 1. Glucose metabolism (T2DM + pancreatogenic Type 3c + MASLD + sepsis stress) --------
+  // ---- 1. Glucose metabolism (T2DM + T1DM + Cushing + PCOS + pancreatogenic Type 3c + sepsis) -
   float fasting = glucose0;
   if (s_t2 > 0.0f) fasting += 25.0f + 175.0f * s_t2;
+  if (s_t1 > 0.0f) fasting += 45.0f + 295.0f * s_t1;
   if (s_pan > 0.0f) fasting += 12.0f + 78.0f * s_pan;
+  if (s_csh > 0.0f) fasting += 18.0f + 62.0f * s_csh;
+  if (s_pco > 0.0f) fasting += 10.0f + 26.0f * s_pco;
+  if (s_add > 0.0f) fasting = std::max(46.0f, fasting - 22.0f * s_add);
   fasting += 8.0f * s_mas + 4.0f * s_hyr + 38.0f * s_sep;
   p.fasting_glucose_mg_dl = fasting;
   p.hba1c_pct = (1.30f * fasting - 9.0f + 46.7f) / 28.7f;
+  if (s_t1 > 0.0f) p.serum_ketones_mmol_l = 0.15f + 7.2f * safe_pow(s_t1, 1.45f);
 
   // ---- 2. Blood pressure, vessels, OSA, PE, sepsis & thyroid hemodynamics -------------------
   float sbp = p.systolic_bp_mmhg, dbp = p.diastolic_bp_mmhg, hr = p.heart_rate_bpm;
@@ -359,8 +457,8 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     sbp += 16.0f + 60.0f * s_htn;
     dbp += 9.0f + 30.0f * s_htn;
   }
-  sbp += 14.0f * s_hyr + 16.0f * s_osa;
-  dbp += -6.0f * s_hyr + 8.0f * s_hyp + 10.0f * s_osa;
+  sbp += 14.0f * s_hyr + 16.0f * s_osa + 28.0f * s_csh - 34.0f * s_add - 24.0f * s_ami;
+  dbp += -6.0f * s_hyr + 8.0f * s_hyp + 10.0f * s_osa + 14.0f * s_csh - 20.0f * s_add - 12.0f * s_ami;
   if (s_sep > 0.0f) {
     sbp -= 44.0f * safe_pow(s_sep, 1.1f);
     dbp -= 28.0f * safe_pow(s_sep, 1.1f);
@@ -370,7 +468,8 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     sbp -= 30.0f * mass_pe;
     dbp -= 16.0f * mass_pe;
   }
-  hr += 40.0f * s_hyr - 15.0f * s_hyp + 22.0f * s_ida + 16.0f * s_b12 + 18.0f * s_af + 32.0f * s_pe + 48.0f * s_sep;
+  hr += 40.0f * s_hyr - 15.0f * s_hyp + 22.0f * s_ida + 16.0f * s_b12 + 18.0f * s_af + 32.0f * s_pe +
+        48.0f * s_sep + 28.0f * s_ami + 22.0f * s_cap + 18.0f * s_pah + 14.0f * s_add;
   float pwv = p.pulse_wave_velocity_mps;
   pwv += (1.2f + 4.5f * s_htn) * (s_htn > 0.0f ? 1.0f : 0.0f) + 1.0f * s_t2 + 1.5f * s_ckd +
          0.8f * s_cad + 0.9f * s_osa + 0.6f * s_mbd;
@@ -415,6 +514,32 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   }
   if (s_pe > 0.0f) bnp += 45.0f + 420.0f * s_pe * s_pe;
   if (s_sep > 0.6f) ef -= 12.0f * (s_sep - 0.6f) / 0.4f;  // septic cardiomyopathy
+  if (s_hcm > 0.0f) {
+    lvm *= 1.0f + (0.28f + 0.78f * s_hcm);
+    edv *= 1.0f - 0.18f * s_hcm;
+    ef += 8.0f * s_hcm;
+    lap += 12.0f * s_hcm;
+    bnp += 120.0f + 780.0f * s_hcm * s_hcm;
+    p.lvot_gradient_mmhg = 3.0f + 92.0f * safe_pow(s_hcm, 1.2f);
+  }
+  if (s_mr > 0.0f) {
+    edv *= 1.0f + 0.42f * s_mr;
+    lap += 18.0f * s_mr;
+    bnp += 90.0f + 620.0f * s_mr * s_mr;
+    if (s_mr > 0.65f) ef -= 12.0f * (s_mr - 0.65f) / 0.35f;
+  }
+  if (s_ami > 0.0f) {
+    ef -= 26.0f * s_ami;
+    lap += 14.0f * s_ami;
+    bnp += 180.0f + 1400.0f * s_ami;
+    p.hs_troponin_i_ng_l += 220.0f + 24000.0f * safe_pow(s_ami, 1.6f);
+    p.coronary_stenosis_pct = std::max(p.coronary_stenosis_pct, 75.0f + 25.0f * s_ami);
+  }
+  if (s_taa > 0.0f) {
+    const float a0 = p.ascending_aorta_diam_mm;
+    p.ascending_aorta_diam_mm = a0 + 8.0f + 30.0f * s_taa;
+    p.aortic_root_scale = clampf(p.ascending_aorta_diam_mm / std::max(24.0f, a0), 1.0f, 2.2f);
+  }
 
   ef = clampf(ef, 8.0f, 80.0f);
   edv = clampf(edv, 60.0f, 400.0f);
@@ -502,6 +627,23 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   if (s_hfr > 0.0f || s_hfp > 0.0f) {
     pao2 -= 6.0f * std::max(s_hfr, s_hfp);
   }
+  if (s_pah > 0.0f) {
+    mpap += 14.0f + 48.0f * s_pah;
+    pao2 -= 20.0f * s_pah;
+    bnp += 140.0f + 920.0f * s_pah * s_pah;
+    p.bnp_pg_ml = bnp;
+  }
+  if (s_cap > 0.0f) {
+    pao2 -= 32.0f * safe_pow(s_cap, 1.15f);
+    fvc *= 1.0f - 0.24f * s_cap;
+  }
+  if (s_brx > 0.0f) {
+    fev1 *= 1.0f - 0.56f * s_brx;
+    fvc *= 1.0f - 0.22f * s_brx;
+    pao2 -= 18.0f * s_brx;
+  }
+  if (s_crs > 0.0f) p.sinus_lund_mackay_score = clampf(2.0f + 22.0f * s_crs, 0.0f, 24.0f);
+  if (s_vox > 0.0f) p.vocal_jitter_pct = clampf(0.35f + 4.4f * safe_pow(s_vox, 1.1f), 0.2f, 6.0f);
   mpap += 0.45f * (lap - 8.0f);
   p.fev1_l = std::max(0.2f, fev1);
   p.fvc_l = std::max(0.3f, fvc);
@@ -571,6 +713,15 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
     p.les_pressure_mmhg = gi.les_pressure_mmhg * (1.0f - 0.65f * s_gerd);
     p.esophageal_acid_exposure_pct = 1.5f + 22.0f * s_gerd;
   }
+  if (s_chl > 0.0f) {
+    bili += 0.5f + 4.2f * s_chl;
+    alt += 25.0f + 130.0f * s_chl;
+    ast += 20.0f + 95.0f * s_chl;
+  }
+  if (s_cel > 0.0f) {
+    p.marsh_villous_grade = (s_cel < 0.34f) ? 1 : (s_cel < 0.67f) ? 2 : 3;
+    alb -= 7.0f * s_cel;
+  }
   p.alt_u_l = alt;
   p.ast_u_l = ast;
   p.bilirubin_mg_dl = bili;
@@ -593,6 +744,9 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   surv *= 1.0f - 0.10f * s_t2 * s_htn;
   surv *= 1.0f - 0.25f * s_hfr - 0.10f * s_hfp;
   surv *= 1.0f - 0.58f * s_sep;  // septic AKI
+  surv *= 1.0f - 0.42f * s_sle;  // lupus nephritis
+  surv *= 1.0f - 0.28f * s_stn;  // obstructive uropathy from nephrolithiasis
+  surv *= 1.0f - 0.14f * s_bph;  // chronic post-renal BPH retention
   if (s_cir > 0.7f) surv *= 1.0f - 0.55f * (s_cir - 0.7f) / 0.3f;
   surv = clampf(surv, 0.03f, 1.0f);
   const float loss = 1.0f - surv;
@@ -600,8 +754,14 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   p.functional_nephrons_millions = rn.functional_nephrons_millions * surv;
   p.kidney_length_cm = kidney0 * (1.0f - 0.30f * loss * (1.0f - 0.85f * s_sep));  // acute septic AKI does not shrink kidneys
   p.kidney_length_scale = p.kidney_length_cm / kidney0;
-  p.potassium_mmol_l = 4.2f + 1.9f * std::max(0.0f, loss - 0.6f) / 0.4f;
+  p.potassium_mmol_l = clampf(4.2f + 1.9f * std::max(0.0f, loss - 0.6f) / 0.4f + 1.6f * s_add - 0.75f * s_csh, 2.5f, 7.8f);
   p.egfr_ckd_epi_2021 = ckd_epi_2021_egfr(p.serum_creatinine_mg_dl, age, !male);
+  if (s_bph > 0.0f) {
+    const float pv0 = std::max(18.0f, p.prostate_volume_ml);
+    p.prostate_volume_ml = pv0 + 18.0f + 92.0f * s_bph;
+    p.ipss_score = clampf(6.0f + 29.0f * s_bph, 0.0f, 35.0f);
+    p.bph_prostate_scale = clampf(std::cbrt(p.prostate_volume_ml / pv0), 1.0f, 1.95f);
+  }
 
   // CKD-MBD mineral dysregulation + systemic osteoporosis DEXA T-score / FRAX coupling
   const float mbd_drive = std::max(s_mbd, std::max(0.0f, loss - 0.55f) / 0.45f);
@@ -612,7 +772,8 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   {
     float t_sc = p.dexa_t_score;
     if (s_ost > 0.0f) t_sc -= 1.5f + 2.6f * s_ost;
-    t_sc -= 1.35f * s_mbd + 0.65f * s_ra + 0.55f * s_hyr + 0.45f * s_ibd + 0.35f * s_copd;
+    t_sc -= 1.35f * s_mbd + 0.65f * s_ra + 0.55f * s_hyr + 0.45f * s_ibd + 0.35f * s_copd +
+            1.15f * s_csh + 0.60f * s_cel + 0.45f * s_sle;
     p.dexa_t_score = clampf(t_sc, -5.2f, 1.0f);
     const float t_def = std::max(0.0f, -p.dexa_t_score - 1.0f);
     p.frax_10y_pct = clampf(p.frax_10y_pct * (1.0f + 1.45f * t_def + 0.55f * s_ra + 0.35f * s_mbd), 1.5f, 65.0f);
@@ -633,21 +794,41 @@ ClinicalPanel evaluate_disease_panel(const BodyGenome& genome, const SystemicDis
   p.thyroid_volume_scale = std::cbrt(p.thyroid_volume_cm3 / thy0);
 
   {
-    float hbv = hb0 - 6.0f * s_ida - 5.6f * s_b12 - 2.6f * s_ibd - 2.0f * s_ra -
+    float hbv = hb0 - 6.0f * s_ida - 5.6f * s_b12 - 2.6f * s_ibd - 2.0f * s_ra - 2.4f * s_cel - 2.8f * s_sle -
                 4.5f * std::max(0.0f, loss - 0.6f) / 0.4f + 1.5f * s_osa;
     p.hemoglobin_g_dl = clampf(hbv, 4.5f, 20.0f);
-    p.mcv_fl = clampf(89.0f - 25.0f * s_ida + 34.0f * s_b12 - 4.0f * s_ibd, 58.0f, 132.0f);
-    p.ferritin_ug_l = clampf(p.ferritin_ug_l * (1.0f - 0.95f * s_ida) * (1.0f - 0.45f * s_ibd) +
-                                 180.0f * s_sep + 90.0f * s_ra,
+    p.mcv_fl = clampf(89.0f - 25.0f * s_ida + 34.0f * s_b12 - 4.0f * s_ibd - 10.0f * s_cel, 58.0f, 132.0f);
+    p.ferritin_ug_l = clampf(p.ferritin_ug_l * (1.0f - 0.95f * s_ida) * (1.0f - 0.45f * s_ibd) * (1.0f - 0.65f * s_cel) +
+                                 180.0f * s_sep + 90.0f * s_ra + 110.0f * s_sle,
                              3.0f, 1200.0f);
-    p.vitamin_b12_pg_ml = clampf(480.0f * (1.0f - 0.82f * s_b12) * (1.0f - 0.25f * s_ibd), 60.0f, 900.0f);
+    p.vitamin_b12_pg_ml = clampf(480.0f * (1.0f - 0.82f * s_b12) * (1.0f - 0.25f * s_ibd) * (1.0f - 0.35f * s_cel), 60.0f, 900.0f);
+    if (s_sle > 0.0f) p.platelets_g_l = clampf(p.platelets_g_l * (1.0f - 0.45f * s_sle), 15.0f, 750.0f);
   }
 
-  // Systemic inflammation & sepsis biomarkers
-  p.crp_mg_l = 1.2f + 240.0f * safe_pow(s_sep, 1.15f) + 75.0f * s_ra + 68.0f * s_ibd + 22.0f * s_pe;
-  p.esr_mm_hr = clampf(p.esr_mm_hr + 82.0f * s_ra + 48.0f * s_ibd + 55.0f * s_sep, 2.0f, 130.0f);
-  p.lactate_mmol_l = 1.0f + 7.5f * safe_pow(s_sep, 1.3f) + 1.8f * std::max(0.0f, s_pe - 0.65f) / 0.35f;
-  p.procalcitonin_ng_ml = 0.05f + 44.0f * safe_pow(s_sep, 1.6f);
+  // Systemic inflammation, adrenal/electrolyte, urate, sensory & dermatologic biomarkers
+  p.crp_mg_l = 1.2f + 240.0f * safe_pow(s_sep, 1.15f) + 75.0f * s_ra + 68.0f * s_ibd + 22.0f * s_pe +
+               135.0f * s_cap + 65.0f * s_chl + 85.0f * s_gou + 42.0f * s_sle + 26.0f * s_pso + 24.0f * s_brx;
+  p.esr_mm_hr = clampf(p.esr_mm_hr + 82.0f * s_ra + 48.0f * s_ibd + 55.0f * s_sep + 68.0f * s_sle + 40.0f * s_cap + 35.0f * s_gou, 2.0f, 130.0f);
+  p.lactate_mmol_l = 1.0f + 7.5f * safe_pow(s_sep, 1.3f) + 1.8f * std::max(0.0f, s_pe - 0.65f) / 0.35f + 2.4f * s_ami;
+  p.procalcitonin_ng_ml = 0.05f + 44.0f * safe_pow(s_sep, 1.6f) + 8.5f * safe_pow(s_cap, 1.4f);
+  if (s_csh > 0.0f) p.morning_cortisol_ug_dl = 13.5f + 12.0f + 24.0f * s_csh;
+  if (s_add > 0.0f) {
+    p.morning_cortisol_ug_dl = clampf(p.morning_cortisol_ug_dl * (1.0f - 0.88f * s_add), 1.0f, 55.0f);
+    p.serum_sodium_mmol_l = clampf(p.serum_sodium_mmol_l - 15.0f * s_add, 118.0f, 152.0f);
+  }
+  if (s_cir > 0.6f) p.serum_sodium_mmol_l = clampf(p.serum_sodium_mmol_l - 10.0f * (s_cir - 0.6f) / 0.4f, 118.0f, 152.0f);
+  if (s_gou > 0.0f) p.serum_uric_acid_mg_dl += 2.2f + 5.2f * s_gou;
+  p.serum_uric_acid_mg_dl += 1.6f * std::max(0.0f, loss - 0.5f) / 0.5f;
+  if (s_glc > 0.0f) {
+    p.iop_mmhg = clampf(p.iop_mmhg + 6.5f + 22.0f * s_glc, 10.0f, 50.0f);
+    p.optic_cup_disc_ratio = clampf(0.30f + 0.64f * safe_pow(s_glc, 0.9f), 0.25f, 0.96f);
+  }
+  if (s_dry > 0.0f) p.tear_osmolarity_mosm_l = clampf(p.tear_osmolarity_mosm_l + 18.0f + 48.0f * s_dry, 285.0f, 380.0f);
+  if (s_prs > 0.0f) p.hf_hearing_loss_db = clampf(p.hf_hearing_loss_db + 18.0f + 52.0f * s_prs, 6.0f, 95.0f);
+  if (s_sle > 0.0f) p.sle_malar_erythema_01 = clamp01(0.25f + 0.75f * s_sle);
+  if (s_pso > 0.0f) p.pasi_score = clampf(4.0f + 46.0f * safe_pow(s_pso, 1.15f), 0.0f, 56.0f);
+  if (s_ms > 0.0f) p.edss_score = clampf(1.5f + 7.5f * s_ms, 0.0f, 9.5f);
+  if (s_mig > 0.0f) p.cerebral_perfusion_pct = std::min(p.cerebral_perfusion_pct, clampf(100.0f - 14.0f * s_mig, 78.0f, 100.0f));
 
   // ---- 9. Neurology & Rheumatology ----------------------------------------------------------
   if (s_str > 0.0f) {

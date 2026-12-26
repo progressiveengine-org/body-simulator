@@ -29,10 +29,12 @@
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
+#include "anatomy/lacrimal_tear_system.h"
 #include "anatomy/ligament_system.h"
 #include "anatomy/lymphatic_system.h"
 #include "anatomy/muscle_system.h"
 #include "anatomy/nervous_system.h"
+#include "anatomy/pharynx_larynx_system.h"
 #include "anatomy/skin_system.h"
 #include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
@@ -725,13 +727,36 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_skin_to_skeleton(sf, f28_mus, gt_f, skin_opts);
         (void)bs::anatomy::attach_skin_to_skeleton(sm, m28_mus, gt_m, skin_opts);
         (void)bs::anatomy::attach_skin_to_skeleton(sa, f82_mus, gt_a, skin_opts);
-        // Attach Stage 2 Craniofacial Skin_HeadFace + Clean-Room Gullstrand Eyeballs (100% morph=1, rig=1!)
+        // Attach Stage 2 Craniofacial Skin_HeadFace + Gullstrand Eyeballs + Stage 4.13 Auricle Elastic Cartilage
+        // + Stage 4.14 Nasal Hyaline Cartilages, Erectile Turbinates & 4 Paranasal Sinuses (100% morph=1, rig=1!)
         bs::anatomy::FaceHeadBuildOptions face_opts{};
         face_opts.use_preset_identity = false;
         face_opts.suppress_legacy_face_pads_and_eyes = false;  // Keep Adipose_FacialPads inspectable when Skin is OFF
-        (void)bs::anatomy::attach_face_head_to_skeleton(sf, f28_mus, gt_f, face_opts);
-        (void)bs::anatomy::attach_face_head_to_skeleton(sm, m28_mus, gt_m, face_opts);
-        (void)bs::anatomy::attach_face_head_to_skeleton(sa, f82_mus, gt_a, face_opts);
+        face_opts.auricle.include_elastic_cartilage = true;
+        face_opts.auricle.include_tragi_and_meatus = false;    // Strict 1:1 morph=1 fixed vertex count across F28/M28/F82!
+        face_opts.nasal.include_hyaline_cartilages = true;
+        face_opts.nasal.include_mucosa_turbinates = true;
+        face_opts.nasal.include_paranasal_sinuses = true;
+        face_opts.nasal.include_vibrissae = false;             // Strict 1:1 morph=1 fixed vertex count across F28/M28/F82!
+        const auto frep_f = bs::anatomy::attach_face_head_to_skeleton(sf, f28_mus, gt_f, face_opts);
+        const auto frep_m = bs::anatomy::attach_face_head_to_skeleton(sm, m28_mus, gt_m, face_opts);
+        const auto frep_a = bs::anatomy::attach_face_head_to_skeleton(sa, f82_mus, gt_a, face_opts);
+        // Attach Stage 4.10 Bilateral Lacrimal Glands, 12 Ductules, Canaliculi, Sac & NLD (100% morph=1, rig=1!)
+        bs::anatomy::LacrimalBuildOptions lac_f{}, lac_m{}, lac_a{};
+        lac_f.include_anatomy_glands = lac_m.include_anatomy_glands = lac_a.include_anatomy_glands = true;
+        lac_f.include_dynamic_tears = lac_m.include_dynamic_tears = lac_a.include_dynamic_tears = false;
+        lac_f.has_live_face_landmarks = frep_f.used_face_atlas; lac_f.live_face_landmarks = frep_f.live_landmarks;
+        lac_m.has_live_face_landmarks = frep_m.used_face_atlas; lac_m.live_face_landmarks = frep_m.live_landmarks;
+        lac_a.has_live_face_landmarks = frep_a.used_face_atlas; lac_a.live_face_landmarks = frep_a.live_landmarks;
+        (void)bs::anatomy::attach_lacrimal_tears_to_skeleton(sf, f28_mus, lac_f);
+        (void)bs::anatomy::attach_lacrimal_tears_to_skeleton(sm, m28_mus, lac_m);
+        (void)bs::anatomy::attach_lacrimal_tears_to_skeleton(sa, f82_mus, lac_a);
+        // Attach Stage 4.16 Pharynx, Dimorphic Larynx (90 deg Male Adam's Apple <-> 120 deg Female), Vocal Folds & Tonsils!
+        bs::anatomy::PharynxLarynxBuildOptions pl_opts{};
+        pl_opts.include_naso_oropharynx = true;
+        (void)bs::anatomy::attach_pharynx_larynx_to_skeleton(sf, f28_mus, pl_opts);
+        (void)bs::anatomy::attach_pharynx_larynx_to_skeleton(sm, m28_mus, pl_opts);
+        (void)bs::anatomy::attach_pharynx_larynx_to_skeleton(sa, f82_mus, pl_opts);
         // Attach Stage 3 Physical Scalp Hair, Eyebrows & Eyelashes (100% morph=1, rig=1!)
         bs::anatomy::HairBuildOptions hair_opts{};
         hair_opts.preserve_morph_topology = true;

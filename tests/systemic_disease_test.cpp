@@ -43,9 +43,13 @@ bool all_finite(const bs::physiology::ClinicalPanel& p) {
       p.tsh_miu_l, p.free_t4_pmol_l, p.thyroid_volume_cm3, p.pth_pg_ml, p.hemoglobin_g_dl, p.mcv_fl,
       p.ferritin_ug_l, p.vitamin_b12_pg_ml, p.crp_mg_l, p.esr_mm_hr, p.lactate_mmol_l,
       p.procalcitonin_ng_ml, p.d_dimer_ug_l, p.nihss_score, p.cerebral_perfusion_pct, p.updrs_motor_score,
-      p.striatal_dopamine_pct, p.mmse_score, p.das28_score, p.meld_na, p.lv_wall_scale,
+      p.striatal_dopamine_pct, p.mmse_score, p.das28_score, p.hs_troponin_i_ng_l, p.lvot_gradient_mmhg,
+      p.ascending_aorta_diam_mm, p.iop_mmhg, p.optic_cup_disc_ratio, p.tear_osmolarity_mosm_l,
+      p.hf_hearing_loss_db, p.sinus_lund_mackay_score, p.vocal_jitter_pct, p.serum_uric_acid_mg_dl,
+      p.morning_cortisol_ug_dl, p.serum_sodium_mmol_l, p.serum_ketones_mmol_l, p.prostate_volume_ml,
+      p.ipss_score, p.edss_score, p.pasi_score, p.sle_malar_erythema_01, p.meld_na, p.lv_wall_scale,
       p.kidney_length_scale, p.liver_volume_scale, p.spleen_volume_scale, p.lung_hyperinflation_scale,
-      p.thyroid_volume_scale, p.hippocampal_volume_scale};
+      p.thyroid_volume_scale, p.hippocampal_volume_scale, p.aortic_root_scale, p.bph_prostate_scale};
   for (float x : v) {
     if (!std::isfinite(x)) return false;
   }
@@ -204,6 +208,45 @@ int main() {
              "severe OSA produces AHI >= 30, nocturnal desaturation and secondary hypertension");
   }
 
+  // 5b. Stage 4.23 v3 Expansion (25 new ICD-11 conditions -> 55 total!)
+  {
+    BS_CHECK(static_cast<size_t>(SystemicDiseaseKind::Count_) == 56u, "catalog must hold 55 adult ICD-11 diseases");
+    const ClinicalPanel hcm = one(m25, SystemicDiseaseKind::HypertrophicCardiomyopathy, 0.80f);
+    BS_CHECK(hcm.lvot_gradient_mmhg > 50.0f && hcm.lv_wall_scale > 1.18f, "HCM drives septal LVH & LVOT gradient");
+    const ClinicalPanel ami = one(m25, SystemicDiseaseKind::AcuteMyocardialInfarction, 0.75f);
+    BS_CHECK(ami.hs_troponin_i_ng_l > 5000.0f && ami.lv_ejection_fraction_pct < hm.lv_ejection_fraction_pct - 12.0f,
+             "AMI causes hs-TnI surge & EF drop");
+    const ClinicalPanel taa = one(m25, SystemicDiseaseKind::ThoracicAorticAneurysm, 0.80f);
+    BS_CHECK(taa.ascending_aorta_diam_mm > 55.0f && taa.aortic_root_scale > 1.5f, "TAA dilates ascending aorta");
+    const ClinicalPanel glc = one(f85, SystemicDiseaseKind::PrimaryOpenAngleGlaucoma, 0.80f);
+    BS_CHECK(glc.iop_mmhg > 32.0f && glc.optic_cup_disc_ratio > 0.72f, "POAG glaucoma raises IOP & cup-to-disc ratio");
+    const ClinicalPanel dry = one(f23, SystemicDiseaseKind::DryEyeSyndromeSjogren, 0.80f);
+    BS_CHECK(dry.tear_osmolarity_mosm_l > 330.0f, "Sjogren dry eye raises tear osmolarity > 330 mOsm/L");
+    const ClinicalPanel crs = one(m25, SystemicDiseaseKind::ChronicRhinosinusitis, 0.75f);
+    BS_CHECK(crs.sinus_lund_mackay_score >= 16.0f, "CRS elevates Lund-Mackay sinus score");
+    const ClinicalPanel vox = one(f23, SystemicDiseaseKind::VocalFoldNodulesLaryngitis, 0.75f);
+    BS_CHECK(vox.vocal_jitter_pct > 2.5f, "vocal fold nodules elevate acoustic glottic jitter");
+    const ClinicalPanel t1d = one(m25, SystemicDiseaseKind::Type1Diabetes, 0.85f);
+    BS_CHECK(t1d.serum_ketones_mmol_l > 3.5f && t1d.diabetes_class == 2, "T1DM produces DKA ketosis");
+    const ClinicalPanel add = one(f23, SystemicDiseaseKind::AddisonsDisease, 0.85f);
+    BS_CHECK(add.morning_cortisol_ug_dl < 4.5f && add.serum_sodium_mmol_l < 130.0f && add.potassium_mmol_l > 5.2f,
+             "Addison's disease causes hypocortisolism, hyponatremia & hyperkalemia");
+    const ClinicalPanel bph_m = one(m25, SystemicDiseaseKind::BenignProstaticHyperplasia, 0.80f);
+    BS_CHECK(bph_m.prostate_volume_ml > 90.0f && bph_m.ipss_score > 24.0f && bph_m.bph_prostate_scale > 1.35f &&
+                 systemic_disease_adult_prevalence(SystemicDiseaseKind::BenignProstaticHyperplasia, 75.0f, false) == 0.0f,
+             "BPH is adult-male-specific hypertrophy + LUTS IPSS");
+    const ClinicalPanel sle = one(f23, SystemicDiseaseKind::SystemicLupusErythematosus, 0.80f);
+    BS_CHECK(sle.sle_malar_erythema_01 > 0.75f && sle.esr_mm_hr > 55.0f, "SLE drives malar rash & high ESR");
+    const ClinicalPanel cel = one(f23, SystemicDiseaseKind::CeliacDisease, 0.80f);
+    BS_CHECK(cel.marsh_villous_grade == 3 && cel.ferritin_ug_l < hf.ferritin_ug_l * 0.6f, "Celiac Marsh 3 villous atrophy");
+    const ClinicalPanel gou = one(m25, SystemicDiseaseKind::GoutHyperuricemia, 0.80f);
+    BS_CHECK(gou.serum_uric_acid_mg_dl > 10.0f && gou.crp_mg_l > 50.0f, "Gout drives hyperuricemia & crystal flare");
+    const ClinicalPanel ms = one(f23, SystemicDiseaseKind::MultipleSclerosis, 0.70f);
+    BS_CHECK(ms.edss_score >= 6.0f, "MS drives Kurtzke EDSS progression");
+    const ClinicalPanel pso = one(m25, SystemicDiseaseKind::PsoriasisVulgaris, 0.75f);
+    BS_CHECK(pso.pasi_score > 25.0f, "Psoriasis elevates PASI index");
+  }
+
   // 6. Cross-organ coupling & stack limits (16 simultaneous conditions)
   {
     SystemicDiseaseStack st{};
@@ -241,7 +284,7 @@ int main() {
   }
 
   if (g_failures == 0) {
-    std::printf("[PASS] bs_systemic_disease_test (30 adult ICD-11 conditions, Sepsis-3/KDIGO/GOLD/WHO/NIHSS/MMSE staging)\n");
+    std::printf("[PASS] bs_systemic_disease_test (55 adult ICD-11 conditions, Sepsis-3/KDIGO/GOLD/WHO/NIHSS/MMSE/EDSS/PASI/IPSS staging)\n");
   }
   return g_failures ? 1 : 0;
 }

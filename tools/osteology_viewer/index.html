@@ -6150,6 +6150,15 @@
     if (n === "Hair_Eyebrows") return { title: "Superciliary Eyebrow Strands (Follicle-Anchored Keratin)", group: "Stage 3 Follicular Hair System", atlasKey: "CraniumMandible", atlasId: "frontal_bone", isTooth: false, isJaw: false };
     if (n === "Hair_Eyelashes") return { title: "Upper & Lower Palpebral Eyelashes", group: "Stage 3 Follicular Hair System", atlasKey: "CraniumMandible", atlasId: "frontal_bone", isTooth: false, isJaw: false };
     if (n === "Hair_FacialBeard") return { title: "Androgenic Facial Beard & Stubble Strands", group: "Stage 3 Follicular Hair System", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
+    if (n === "Auricle_ElasticCartilage") return { title: "Bilateral External Ear Elastic Cartilage Framework (Helix, Antihelix, Concha & Tragus)", group: "Stage 4.13 Cranial Sensory Anatomy", atlasKey: "CraniumMandible", atlasId: "temporal_bone", isTooth: false, isJaw: false };
+    if (n === "Lacrimal_GlandsAndDrainage") return { title: "Bilateral Lacrimal Glands (Orbital/Palpebral), 12 Ductules, Canaliculi, Sac & Nasolacrimal Duct", group: "Stage 4.10 Lacrimal & Ocular Adnexa", atlasKey: "CraniumMandible", atlasId: "lacrimal_bone", isTooth: false, isJaw: false };
+    if (n === "Nasal_HyalineCartilages") return { title: "Nasal Septal, Upper Lateral, Major & Minor Alar Hyaline Cartilages", group: "Stage 4.14 Nasal Cavity & Upper Airway", atlasKey: "CraniumMandible", atlasId: "nasal_bones", isTooth: false, isJaw: false };
+    if (n === "Nasal_MucosaAndTurbinates") return { title: "Erectile Nasal Turbinates (Conchae), Kiesselbach Plexus & CN I Olfactory Epithelium", group: "Stage 4.14 Nasal Cavity & Upper Airway", atlasKey: "CraniumMandible", atlasId: "inferior_nasal_concha", isTooth: false, isJaw: false };
+    if (n === "Nasal_ParanasalSinuses") return { title: "4 Paired Paranasal Sinuses (Frontal, Maxillary, Ethmoidal Labyrinth & Sphenoidal)", group: "Stage 4.14 Nasal Cavity & Upper Airway", atlasKey: "CraniumMandible", atlasId: "maxilla", isTooth: false, isJaw: false };
+    if (n === "Pharynx_LarynxFramework") return { title: "Dimorphic Laryngeal Cartilages (90° Male Adam's Apple / 120° Female Thyroid, Cricoid, Arytenoids & Epiglottis)", group: "Stage 4.16 Pharynx, Larynx & Glottis", atlasKey: "Hyoid", atlasId: "hyoid", isTooth: false, isJaw: false };
+    if (n === "Larynx_VocalFoldsGlottis") return { title: "True Vocal Folds (Plicae vocales), Vestibular False Folds & Rima Glottidis", group: "Stage 4.16 Pharynx, Larynx & Glottis", atlasKey: "Hyoid", atlasId: "hyoid", isTooth: false, isJaw: false };
+    if (n === "Pharynx_MucosaTonsils") return { title: "Nasopharynx, Oropharynx, Laryngopharynx, Torus Tubarius & Waldeyer Tonsillar Ring", group: "Stage 4.16 Pharynx, Larynx & Glottis", atlasKey: "Hyoid", atlasId: "hyoid", isTooth: false, isJaw: false };
+    if (n === "Larynx_IntrinsicMuscles") return { title: "Intrinsic Laryngeal Phonation Muscles (Cricothyroid, PCA, LCA, TA & Interarytenoid)", group: "Stage 4.16 Pharynx, Larynx & Glottis", atlasKey: "Hyoid", atlasId: "hyoid", isTooth: false, isJaw: false };
     if (n === "Muscles_HeadNeck") return { title: "Temporalis, Masseter (~800 N Bite), SCM & Neck Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "CraniumMandible", atlasId: "mandible", isTooth: false, isJaw: false };
     if (n === "Muscles_TrunkCore") return { title: "Pectoralis, Rectus Abdominis, Obliques, Trapezius & Lats", group: "Phase 3.3 Skeletal Muscle & Fascia", atlasKey: "ThoracicCage", atlasId: "sternum", isTooth: false, isJaw: false };
     if (n === "Muscles_UpperLimb") return { title: "Deltoid, Rotator Cuff, Biceps, Triceps & Forearm Muscles", group: "Phase 3.3 Skeletal Muscle & Tendon", atlasKey: "ForearmRight", atlasId: "humerus", isTooth: false, isJaw: false };
@@ -6177,11 +6186,11 @@
     let bestZ = 1e9, bestLocal = null, bestWorld = null, bestPart = null;
     for (let pi = 0; pi < m.parts.length; ++pi) {
       const pt = m.parts[pi];
-      const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
+      const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura" || pt.name.startsWith("Nasal_") || pt.name.startsWith("Pharynx_") || pt.name.startsWith("Larynx_"));
       const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
       const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
       const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
-      const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
+      const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord" || pt.name.startsWith("Lacrimal_") || pt.name.startsWith("Auricle_"));
       const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
       const isLymphPart = (pt.name.startsWith("Lymph_") || pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
       const isVascPart = pt.name.startsWith("Vascular_");
@@ -12314,11 +12323,11 @@
           const workPacked = (needPatSplit || needFingerSplit) ? new Float32Array(rigData.packed) : null;
           for (let pi = 0; pi < m.parts.length; ++pi) {
             const pt = m.parts[pi];
-            const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura");
+            const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura" || pt.name.startsWith("Nasal_") || pt.name.startsWith("Pharynx_") || pt.name.startsWith("Larynx_"));
             const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
             const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
             const isRenalPart = (pt.name === "Organ_Kidneys" || pt.name === "Organ_AdrenalGlands" || pt.name === "Organ_UretersBladder" || pt.name === "Organ_RenalVessels");
-            const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord");
+            const isCnsPart = (pt.name === "Organ_Cerebrum" || pt.name === "Organ_DeepBrainVentricles" || pt.name === "Organ_CerebellumBrainstem" || pt.name === "Organ_CerebralVessels" || pt.name === "Organ_MeningesDura" || pt.name === "Organ_SpinalCord" || pt.name.startsWith("Lacrimal_") || pt.name.startsWith("Auricle_"));
             const isEndoPart = (pt.name === "Organ_EndocrineGlands" || pt.name === "Organ_ReproductiveFemale" || pt.name === "Organ_ReproductiveMale");
             const isLymphPart = (pt.name.startsWith("Lymph_") || pt.name === "Organ_LymphaticSystem" || pt.name === "Organ_LymphVenousConfluence");
             const isVascPart = pt.name.startsWith("Vascular_");
@@ -12329,7 +12338,7 @@
                 (hasMusHide && pt.name.startsWith("Muscles_")) ||
                 (hasFasHide && pt.name.startsWith("Fascia_")) ||
                 (hasAdiHide && pt.name.startsWith("Adipose_")) ||
-                (state.showSkin && (pt.name === "Adipose_FacialPads" || pt.name === "Muscles_HeadNeck" || pt.name.startsWith("Hand") || pt.name.startsWith("Foot") || pt.name.startsWith("Tal_") || pt.name.startsWith("Cal_") || pt.name.startsWith("Nav_") || pt.name.startsWith("Cub_") || pt.name.includes("Cun_") || pt.name === "Muscles_ForearmHand" || pt.name === "Muscles_LowerLegFoot")) ||
+                (state.showSkin && (pt.name === "Adipose_FacialPads" || pt.name === "Muscles_HeadNeck" || pt.name.startsWith("Nasal_") || pt.name.startsWith("Lacrimal_") || pt.name.startsWith("Auricle_") || pt.name.startsWith("Pharynx_") || pt.name.startsWith("Larynx_") || pt.name.startsWith("Hand") || pt.name.startsWith("Foot") || pt.name.startsWith("Tal_") || pt.name.startsWith("Cal_") || pt.name.startsWith("Nav_") || pt.name.startsWith("Cub_") || pt.name.includes("Cun_") || pt.name === "Muscles_ForearmHand" || pt.name === "Muscles_LowerLegFoot")) ||
                 (hasSkinHide && (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_"))) ||
                 (hasNrvHide && pt.name.startsWith("Nerves_")) ||
                 (hasOrgHide && isCardPart) ||

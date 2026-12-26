@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Adult Systemic & Organ Disease Engine v2 (`bs_physiology`).
+ * Adult Systemic & Organ Disease Engine v3 (`bs_physiology`).
  *
- * A composable stack of up to 16 simultaneous adult conditions (30 ICD-11 coded diseases)
- * that mechanistically perturbs the healthy baseline produced by the existing organ
- * evaluators (cardiac, respiratory, hepatobiliary, renal, endocrine, systemic hemodynamics,
- * GI) and reports a unified clinical panel with guideline-based staging:
+ * A composable stack of up to 16 simultaneous adult conditions (55 ICD-11 coded diseases)
+ * spanning Cardiovascular, Respiratory/ENT, Ophthalmic/Sensory, Hepatobiliary/GI,
+ * Renal/Urologic, Endocrine/Metabolic/Reproductive, Hematologic, Autoimmune,
+ * Dermatologic, and Neurologic systems. Mechanistically perturbs the healthy baseline
+ * produced by the organ evaluators and reports a unified clinical panel with guideline staging:
  *
  *   - CKD-EPI 2021 eGFR + KDIGO G-stage & CKD-MBD  (Inker et al., NEJM 2021; KDIGO 2024)
  *   - GOLD airflow-limitation grade 1-4            (GOLD report; FEV1 % predicted)
@@ -65,9 +66,35 @@ enum class SystemicDiseaseKind : uint8_t {
   OsteoporosisSystemic = 26,    // ICD-11 FB83.1
   ParkinsonsDisease = 27,       // ICD-11 8A00
   AlzheimersDementia = 28,      // ICD-11 8A20
-  RheumatoidArthritis = 29,     // ICD-11 FA20
-  ObstructiveSleepApnea = 30,   // ICD-11 7A41
-  Count_ = 31
+  RheumatoidArthritis = 29,           // ICD-11 FA20
+  ObstructiveSleepApnea = 30,         // ICD-11 7A41
+  // Stage 4.23 (v126) Expansion — 25 Additional Multi-System Adult ICD-11 Diseases (Total = 55!)
+  HypertrophicCardiomyopathy = 31,    // ICD-11 BC43.0 (asymmetric septal LVH + dynamic LVOT gradient)
+  MitralRegurgitation = 32,           // ICD-11 BB61   (LA volume overload + pulmonary venous congestion)
+  PulmonaryArterialHypertension = 33, // ICD-11 BB01   (pre-capillary mPAP >= 25 mmHg + RV strain)
+  ThoracicAorticAneurysm = 34,        // ICD-11 BD50.0 (ascending aortic root dilation + Laplace stress)
+  AcuteMyocardialInfarction = 35,     // ICD-11 BA41   (acute plaque rupture + hs-TnI surge + EF drop)
+  CommunityAcquiredPneumonia = 36,    // ICD-11 CA40   (lobar consolidation V/Q shunt + PCT/CRP surge)
+  Bronchiectasis = 37,                // ICD-11 CA27   (irreversible bronchial dilation + airflow obstruction)
+  ChronicRhinosinusitis = 38,         // ICD-11 CA0A   (turbinate edema + Lund-Mackay sinus opacification)
+  VocalFoldNodulesLaryngitis = 39,    // ICD-11 CA05   (glottic hourglass gap + acoustic jitter/hoarseness)
+  PrimaryOpenAngleGlaucoma = 40,      // ICD-11 9C61.0 (elevated IOP + optic disc cupping)
+  DryEyeSyndromeSjogren = 41,         // ICD-11 9A78.6 (hyperosmolar tear film + shortened TBUT/Schirmer)
+  SensorineuralPresbycusis = 42,      // ICD-11 AB51   (high-frequency 4-8 kHz cochlear hair-cell loss)
+  CholelithiasisCholecystitis = 43,   // ICD-11 DC11   (biliary obstruction + Murphy inflammation)
+  CeliacDisease = 44,                 // ICD-11 DA95   (duodenal villous atrophy Marsh 1-3 + malabsorption)
+  Nephrolithiasis = 45,               // ICD-11 GB70   (ureteral stone obstruction + acute hydronephrosis)
+  BenignProstaticHyperplasia = 46,    // ICD-11 GA90   (adult male transitional-zone prostate hypertrophy + IPSS)
+  Type1Diabetes = 47,                 // ICD-11 5A10   (autoimmune beta-cell loss + ketosis/DKA risk)
+  CushingsSyndrome = 48,              // ICD-11 5A70   (hypercortisolism + HTN + hyperglycemia + osteopenia)
+  AddisonsDisease = 49,               // ICD-11 5A74   (primary adrenal insufficiency + hyponatremia/hyperK+)
+  PolycysticOvarySyndrome = 50,       // ICD-11 5A80.1 (adult female hyperandrogenism + insulin resistance)
+  SystemicLupusErythematosus = 51,    // ICD-11 4A40   (malar butterfly erythema + lupus nephritis/cytopenia)
+  GoutHyperuricemia = 52,             // ICD-11 FA25   (monosodium urate crystal arthropathy + uric acid surge)
+  MultipleSclerosis = 53,             // ICD-11 8A40   (CNS demyelination + Kurtzke EDSS + optic neuritis)
+  MigraineWithAura = 54,              // ICD-11 8A80.1 (cortical spreading depression + trigeminal photophobia)
+  PsoriasisVulgaris = 55,             // ICD-11 EA90   (keratinocyte hyperproliferation + PASI + psoriatic CRP)
+  Count_ = 56
 };
 
 inline constexpr size_t kMaxSystemicDiseases = 16u;
@@ -178,13 +205,32 @@ struct ClinicalPanel {
   float procalcitonin_ng_ml = 0.05f;  // Normal <0.1; severe bacterial sepsis >2.0 ng/mL
   float d_dimer_ug_l = 220.0f;        // Normal <500 ug/L FEU; acute PE/DVT >1000-4000+ ug/L
 
-  // Neurology & rheumatology
+  // Neurology, rheumatology, sensory, airway, urologic & autoimmune (Stage 4.23 v3 biomarkers)
   float nihss_score = 0.0f;           // 0..42 (ischemic stroke neurological deficit)
   float cerebral_perfusion_pct = 100.0f;
   float updrs_motor_score = 0.0f;     // MDS-UPDRS Part III (0..132)
   float striatal_dopamine_pct = 100.0f;
   float mmse_score = 30.0f;           // Mini-Mental State Examination (30 normal .. 0 severe dementia)
   float das28_score = 1.6f;           // Rheumatoid arthritis activity (<2.6 remission .. >5.1 high)
+  float hs_troponin_i_ng_l = 4.0f;    // High-sensitivity cardiac troponin I (<14 normal; AMI >500-25000 ng/L)
+  float lvot_gradient_mmhg = 3.0f;    // LV outflow tract peak gradient (<10 normal; obstructive HCM >=30 mmHg)
+  float ascending_aorta_diam_mm = 31.0f; // Normal 28-35 mm; TAA >=40 mm (surgical threshold >=55 mm)
+  float iop_mmhg = 14.5f;             // Intraocular pressure (10-21 normal; POAG glaucoma >21-44 mmHg)
+  float optic_cup_disc_ratio = 0.30f; // Normal 0.25-0.40; glaucomatous optic neuropathy 0.55-0.94
+  float tear_osmolarity_mosm_l = 295.0f; // TFOS DEWS II (<308 normal; dry eye / Sjogren >316 mOsm/L)
+  float hf_hearing_loss_db = 10.0f;   // 4-8 kHz audiometric threshold (dB HL; >25 mild .. >70 severe presbycusis)
+  float sinus_lund_mackay_score = 0.0f; // 0..24 paranasal sinus CT opacification score
+  float vocal_jitter_pct = 0.35f;     // Acoustic glottic jitter % (<1.04% normal; nodules/laryngitis >1.5-5%)
+  float serum_uric_acid_mg_dl = 5.2f; // Normal 3.5-7.0 mg/dL; gout hyperuricemia 7.5-12.8 mg/dL
+  float morning_cortisol_ug_dl = 13.5f; // Normal 6-20 ug/dL; Cushing >25, Addison <5 ug/dL
+  float serum_sodium_mmol_l = 140.0f; // Normal 135-145 mmol/L; hyponatremia <135 (Addison/cirrhosis)
+  float serum_ketones_mmol_l = 0.15f; // Beta-hydroxybutyrate (<0.6 normal; DKA >=3.0 mmol/L)
+  float prostate_volume_ml = 0.0f;    // Male adult normal 22-30 mL (0 female); BPH 45-135 mL
+  float ipss_score = 0.0f;            // International Prostate Symptom Score (0..35)
+  float edss_score = 0.0f;            // Multiple Sclerosis Kurtzke EDSS (0..9.5)
+  float pasi_score = 0.0f;            // Psoriasis Area & Severity Index (0..52)
+  float sle_malar_erythema_01 = 0.0f; // Butterfly malar rash skin-shader driver [0..1]
+  int marsh_villous_grade = 0;        // 0 normal, 1-3 Celiac duodenal villous atrophy grade
 
   // Derived staging (filled by `evaluate_disease_panel`)
   int ckd_g_stage = 1;                // 1..5 (KDIGO G1-G5)
@@ -215,6 +261,8 @@ struct ClinicalPanel {
   float lung_hyperinflation_scale = 1.0f;
   float thyroid_volume_scale = 1.0f;
   float hippocampal_volume_scale = 1.0f;
+  float aortic_root_scale = 1.0f;
+  float bph_prostate_scale = 1.0f;
 };
 
 /// Evaluates the healthy baseline for `genome` and applies the whole condition stack with

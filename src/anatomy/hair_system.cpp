@@ -1108,7 +1108,7 @@ HairBuildResult attach_hair_to_skeleton(
         }
         emit_tapered_strand_tube(
             scalp_mesh, band_sp, 0.0042f * h_scale, 1.35f,
-            static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Outer), 4u, 4u, 1.0f, 0.18f, 0.22f, 0.0f);
+            static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), 4u, 4u, 1.0f, 0.18f, 0.22f, 0.0f);
       }
       const size_t n_tail = static_cast<size_t>(std::max(100.0f, 260.0f * dens_sc));
       std::vector<V3> spine;
