@@ -121,6 +121,11 @@ uniform vec4 uIrisParams;   // (pupil_radius_01, limbus_darkness, collarette_amb
 uniform vec4 uFaceMarks;    // (eyebrow_scar_01, cheek_burn_scar_01, wrinkle_age_01, facial_smile_01)
 uniform vec4 uHairColor;    // (pigment_r_lin, pigment_g_lin, pigment_b_lin, melanin_eum_01)
 uniform vec4 uHairParams;   // (pheomelanin_01, graying_01, longitudinal_roughness, cuticle_tilt_deg)
+uniform vec4 uClothColor0;  // Stage 4 outer coat/jacket/hoodie linear RGB + sheen/wax hint
+uniform vec4 uClothColor1;  // Stage 4 mid shirt/scrub/knit linear RGB + rib scale
+uniform vec4 uClothColor2;  // Stage 4 trousers/denim/cargo linear RGB + twill depth
+uniform vec4 uClothColor3;  // Stage 4 accent vest/apron/fleece/stripe/gloves + leather warmth
+uniform vec4 uClothPattern; // (plaid_01, quilted_01, oil_grime_01, tweed_stripe_01)
 layout(location=0) out vec4 fragColor;
 layout(location=1) out vec4 fragNorm;
 
@@ -440,7 +445,92 @@ void main() {
     float nCnsMac = fbm3(vRestPos * 52.0 + vec3(3.1, 1.9, 6.7));
     float nCnsMid = fbm3(vRestPos * 215.0 + vec3(5.3, 2.7, 1.4));
     float nCnsFin = noise3(vRestPos * 520.0);
-    if (vMat > 185.5) {
+    if (vMat > 196.5) {
+      // 197 NailKeratinPlate (+120 HU): translucent rose-ivory alpha-keratin nail plate w/ glossy cuticle coat
+      float ridge = 0.5 + 0.5 * sin(vRestPos.y * 2800.0 + nCnsFin * 2.2);
+      baseCol = mix(vec3(0.68, 0.48, 0.44), vec3(0.84, 0.72, 0.68), ridge * 0.42 + nCnsMid * 0.35);
+      rough = 0.24; sss = 0.46; coat = 0.58; coatRough = 0.08; f0Scalar = 0.044;
+      sssTint = vec3(0.95, 0.52, 0.44);
+    } else if (vMat > 195.5) {
+      // 196 GearOpticalLens: crystal anti-reflective dielectric glass/polycarbonate eyeglass & goggle lenses
+      baseCol = vec3(0.06, 0.11, 0.14);
+      rough = 0.045; sss = 0.0; coat = 0.96; coatRough = 0.025; f0Scalar = 0.058;
+      epimysSheen = 0.36; epimysCol = vec3(0.45, 0.92, 0.85);
+    } else if (vMat > 194.5) {
+      // 195 GearMetalHardware: anisotropic brushed steel / brass / copper hardware & stethoscope
+      float brush = 0.5 + 0.5 * sin(vRestPos.y * 1800.0 + nCnsMid * 4.0);
+      vec3 metCol = mix(vec3(0.64, 0.67, 0.71), vec3(0.76, 0.56, 0.36), clamp(uClothPattern.w * 0.55, 0.0, 0.65));
+      baseCol = metCol * (0.86 + 0.22 * brush);
+      metallic = 0.86; rough = mix(0.20, 0.34, nCnsMid); f0Scalar = 0.84; sss = 0.0; coat = 0.18; coatRough = 0.12;
+    } else if (vMat > 193.5) {
+      // 194 GearLeather: distressed pebbled saddle/charcoal leather boots, belts, straps, gloves & tortoiseshell frames
+      float peb = voronoiEdge3(vRestPos * 520.0 + vec3(nCnsMac * 0.8));
+      float worn = smoothstep(0.32, 0.82, nCnsMac * 0.60 + nCnsMid * 0.40);
+      vec3 lDark = mix(vec3(0.032, 0.028, 0.026), vec3(0.095, 0.052, 0.028), clamp(uClothColor3.a, 0.0, 1.0));
+      baseCol = mix(lDark * 0.78, lDark * 1.45, worn * 0.65 + smoothstep(0.08, 0.38, peb) * 0.35);
+      n = normalize(n + vec3((peb - 0.35) * 0.045 * uRelief, (nCnsFin - 0.5) * 0.025 * uRelief, 0.0));
+      rough = mix(0.56, 0.34, worn); coat = 0.24; coatRough = 0.18; f0Scalar = 0.042; sss = 0.04;
+      epimysSheen = 0.14; epimysCol = vec3(0.65, 0.58, 0.50);
+    } else if (vMat > 187.5) {
+      // 188..193 Stage 4 Physical Woven Textiles (cotton/scrub, heavy wool/waxed/quilted, plaid flannel, rib knit, denim/cargo, accents)
+      vec3 cAct = (vMat > 192.5) ? uClothColor3.rgb :
+                  (vMat > 191.5) ? uClothColor2.rgb :
+                  (vMat > 189.5) ? uClothColor1.rgb : uClothColor0.rgb;
+      float cHas = step(0.004, cAct.r + cAct.g + cAct.b);
+      vec3 fabCol = mix(vec3(0.14, 0.16, 0.19), clamp(cAct, vec3(0.012), vec3(0.92)), cHas);
+
+      float weave = 0.5 + 0.25 * (sin(vRestPos.x * 1650.0) * cos(vRestPos.y * 1650.0) + sin(vRestPos.z * 1650.0));
+      if (vMat > 190.5 && vMat < 191.5) {
+        // 191 ClothLayer1Knit: chunky vertical ribbed wool knit sweater/cardigan/gaiter!
+        float rib = 0.5 + 0.5 * cos(vRestPos.x * 780.0 + vRestPos.z * 780.0 + nCnsMac * 2.0);
+        float yarn = 0.5 + 0.5 * sin(vRestPos.y * 1450.0 + rib * 3.14);
+        fabCol *= (0.76 + 0.36 * rib) * (0.90 + 0.18 * yarn);
+        n = normalize(n + vec3(sin(vRestPos.x * 780.0) * 0.055 * uRelief, 0.0, 0.0));
+        rough = 0.88; epimysSheen = 0.44;
+      } else if (vMat > 191.5 && vMat < 192.5) {
+        // 192 ClothLayer2Trousers: diagonal indigo denim / rugged cargo twill weave!
+        float twill = 0.5 + 0.5 * sin((vRestPos.x + vRestPos.y + vRestPos.z) * 1850.0);
+        fabCol *= (0.84 + 0.26 * twill) * (0.90 + 0.20 * nCnsMac);
+        rough = 0.82; epimysSheen = 0.22;
+      } else if (vMat > 189.5 && vMat < 190.5) {
+        // 190 ClothLayer1Shirt: crisp medical scrub / blouse OR earth-tone plaid flannel!
+        if (uClothPattern.x > 0.20) {
+          float px = smoothstep(0.55, 0.85, abs(sin(vRestPos.x * 115.0 + vRestPos.z * 115.0)));
+          float py = smoothstep(0.55, 0.85, abs(sin(vRestPos.y * 115.0)));
+          vec3 plaidDark = fabCol * vec3(0.45, 0.42, 0.48);
+          vec3 plaidWarm = fabCol * vec3(1.38, 1.15, 0.82);
+          fabCol = mix(fabCol, plaidDark, clamp((px + py) * 0.45 * uClothPattern.x, 0.0, 0.72));
+          fabCol = mix(fabCol, plaidWarm, px * py * 0.55 * uClothPattern.x);
+        }
+        fabCol *= (0.92 + 0.14 * weave);
+        rough = 0.76; epimysSheen = 0.18;
+      } else {
+        // 188/189 Outer coat/jacket/vest/apron/fleece (quilted diamond stitch, herringbone tweed, waxed sheen!)
+        if (vMat < 189.5 && uClothPattern.y > 0.20) {
+          float q1 = abs(fract((vRestPos.x + vRestPos.y + vRestPos.z) * 18.0) - 0.5);
+          float q2 = abs(fract((vRestPos.x - vRestPos.y + vRestPos.z) * 18.0) - 0.5);
+          float stitch = 1.0 - smoothstep(0.02, 0.07, min(q1, q2));
+          fabCol *= (1.0 - 0.34 * stitch * uClothPattern.y);
+        }
+        if (uClothPattern.w > 0.20 && vMat > 192.5) {
+          float hb = 0.5 + 0.5 * sin((vRestPos.x * 1400.0 + abs(fract(vRestPos.y * 85.0) - 0.5) * 40.0));
+          fabCol *= (0.82 + 0.34 * hb);
+        }
+        fabCol *= (0.86 + 0.22 * weave) * (0.90 + 0.20 * nCnsMac);
+        float wax = (vMat < 189.5) ? clamp(uClothColor0.a, 0.0, 1.0) : 0.25;
+        rough = mix(0.84, 0.56, wax * 0.65);
+        epimysSheen = mix(0.34, 0.18, wax);
+      }
+      // Authentic workshop oil grime patina (Kemal, Artjom, Nico!)
+      if (uClothPattern.z > 0.10) {
+        float grime = smoothstep(0.45, 0.88, nCnsMac * 0.70 + nCnsMid * 0.30) * uClothPattern.z;
+        fabCol = mix(fabCol, fabCol * 0.42 + vec3(0.015, 0.014, 0.012), grime * 0.62);
+        rough = mix(rough, 0.48, grime * 0.45);
+      }
+      baseCol = fabCol;
+      coat = 0.0; f0Scalar = 0.036; sss = 0.04;
+      epimysCol = min(vec3(1.0), fabCol * 1.45 + vec3(0.14));
+    } else if (vMat > 185.5) {
       // Stage 3 (v112) Marschner (2003) / Chiang (2016) Physical Alpha-Keratin Hair Strands (186=Pigmented, 187=Silver-Gray):
       // Uses exact 3D strand tangent in `vFiberDir`, longitudinal micro-striations, and dual-lobe cuticle anisotropy!
       bool isGrayStrand = (vMat > 186.5);
@@ -455,19 +545,19 @@ void main() {
 
       // Micro-fiber sub-strand grooves perpendicular to strand tangent (`bHair`) -> silky multi-hair separation!
       vec2 fibH = evalFiberField(vRestPos, tHair, bHair, 0.018, 5200.0, 0.12);
-      float rootTip = clamp(bakedAo, 0.24, 1.0);
-      vec3 silverCol = mix(vec3(0.56, 0.57, 0.59), vec3(0.84, 0.85, 0.87), fibH.x * 0.55 + nCnsMid * 0.45);
-      vec3 strandCol = isGrayStrand ? silverCol : (pigCol * (0.76 + 0.46 * fibH.x) * (0.88 + 0.24 * nCnsMac));
-      baseCol = strandCol * mix(0.62, 1.12, smoothstep(0.32, 0.92, rootTip));
-      n = normalize(n + bHair * (fibH.y * 0.16 * uRelief));
-      rough = clamp(hairRough + (1.0 - fibH.x) * 0.12, 0.18, 0.58);
-      anisoRoughT = clamp(hairRough * 0.58, 0.10, 0.30);
-      anisoRoughB = clamp(hairRough * 1.95, 0.42, 0.78);
-      sss = isGrayStrand ? 0.55 : 0.48;
-      coat = 0.0; coatRough = 0.24; f0Scalar = 0.046;
-      epimysSheen = isGrayStrand ? 0.32 : 0.24;
-      epimysCol = isGrayStrand ? vec3(0.95, 0.96, 0.99) : min(vec3(1.0), sqrt(max(pigCol, vec3(0.01))) * 1.15);
-      sssTint = isGrayStrand ? vec3(0.90, 0.92, 0.96) : min(vec3(1.0), pow(max(pigCol, vec3(0.01)), vec3(0.68)) * 1.35);
+      float rootTip = clamp(bakedAo, 0.12, 1.0);
+      vec3 silverCol = mix(vec3(0.34, 0.35, 0.37), vec3(0.56, 0.57, 0.59), fibH.x * 0.55 + nCnsMid * 0.45);
+      vec3 strandCol = isGrayStrand ? silverCol : (pigCol * (0.74 + 0.48 * fibH.x) * (0.86 + 0.28 * nCnsMac));
+      baseCol = strandCol * mix(0.28, 1.05, smoothstep(0.14, 0.88, rootTip));
+      n = normalize(n + bHair * (fibH.y * 0.14 * uRelief));
+      rough = clamp(hairRough + (1.0 - fibH.x) * 0.12, 0.24, 0.62);
+      anisoRoughT = clamp(hairRough * 0.65, 0.14, 0.34);
+      anisoRoughB = clamp(hairRough * 1.95, 0.45, 0.80);
+      sss = isGrayStrand ? 0.28 : 0.22;
+      coat = 0.0; coatRough = 0.28; f0Scalar = 0.040;
+      epimysSheen = isGrayStrand ? 0.10 : 0.06;
+      epimysCol = isGrayStrand ? vec3(0.76, 0.78, 0.82) : min(vec3(0.85), baseCol * 1.85);
+      sssTint = isGrayStrand ? vec3(0.70, 0.72, 0.76) : min(vec3(0.95), baseCol * 2.10 + vec3(0.012, 0.005, 0.002));
     } else if (vMat > 184.5) {
       // 185 MammaryParenchyma (+28 HU): soft blush-ivory compound tubuloalveolar mammary acini & fibrous septa
       vec3 wMp = vec3(nCnsMac, fbm3(vRestPos * 58.0 + vec3(4.1, 2.3, 1.7)), nCnsMid);
@@ -1337,9 +1427,23 @@ void main() {
         float malar = exp(-pow((afx - 0.042) / 0.024, 2.0)) * exp(-pow((hf.y + 0.046) / 0.022, 2.0)) * inFace;
         float noseTipM = exp(-pow(afx / 0.016, 2.0)) * exp(-pow((hf.y + 0.052) / 0.018, 2.0)) * smoothstep(0.095, 0.115, hf.z);
         skinCol = mix(skinCol, skinCol * vec3(1.07, 0.86, 0.83), (malar * 0.24 + noseTipM * 0.20) * clamp(1.0 - mel * 1.9, 0.18, 1.0));
-        // Subtle natural periorbital trough & brow follicle shadow
+        // Subtle natural periorbital trough, upper-lid dark lash tightline & smooth per-pixel Cupid's-bow vermilion lips!
         float underEye = exp(-pow((afx - 0.032) / 0.016, 2.0)) * exp(-pow((hf.y + 0.031) / 0.008, 2.0)) * inFace;
         skinCol = mix(skinCol, skinCol * vec3(0.86, 0.84, 0.90), underEye * (0.14 + 0.16 * ageEl));
+        float lashLine = exp(-pow((afx - 0.031) / 0.014, 2.0)) * exp(-pow((hf.y + 0.0155) / 0.0022, 2.0)) * smoothstep(0.055, 0.072, hf.z);
+        skinCol = mix(skinCol, skinCol * vec3(0.32, 0.26, 0.24), lashLine * 0.58);
+        // Smooth anti-aliased Cupid's-bow vermilion lip cushion (ZERO discrete triangle staircase!)
+        float lipX = afx / 0.0245;
+        float bowDip = -0.0014 * exp(-pow(afx / 0.0055, 2.0)) + 0.0011 * exp(-pow((afx - 0.0068) / 0.0045, 2.0));
+        float upLip = (1.0 - smoothstep(0.55, 1.08, length(vec2(lipX, (hf.y + 0.0765 - bowDip) / 0.0058)))) * smoothstep(-0.0835, -0.0790, hf.y);
+        float loLip = (1.0 - smoothstep(0.55, 1.08, length(vec2(lipX * 1.05, (hf.y + 0.0848) / 0.0066)))) * (1.0 - smoothstep(-0.0805, -0.0770, hf.y));
+        float lipMask = clamp(max(upLip, loLip), 0.0, 1.0) * smoothstep(0.068, 0.082, hf.z) * inFace;
+        if (lipMask > 0.01) {
+          vec3 vermTarget = mix(skinCol * vec3(1.12, 0.66, 0.64), skinCol * vec3(0.88, 0.58, 0.54), clamp(mel * 2.2, 0.0, 1.0));
+          vermTarget = mix(vermTarget, vermTarget * vec3(0.62, 0.68, 1.12), cyano * 0.65);
+          skinCol = mix(skinCol, vermTarget, lipMask * (0.72 - 0.14 * isMaleS));
+          faceTZone = max(faceTZone, lipMask * 0.55);
+        }
         // Extra crisp nose-bridge & malar cheek ephelides (Hannah Moeller & Fitzpatrick I-II)
         float fNose = exp(-pow(afx / 0.046, 2.0)) * exp(-pow((hf.y + 0.042) / 0.020, 2.0)) * inFace;
         float fFine = smoothstep(0.72 - 0.16 * freck, 0.89 - 0.08 * freck, noise3(vRestPos * 680.0 + vec3(3.1, 7.4, 2.2)));
@@ -1954,10 +2058,11 @@ void main() {
   vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
   vec3 envSpec    = iblSpec * fresIbl * (0.48 + 0.52 * bakedAo) + iblCoat * fresCoat * 0.42;
 
-  // Stage 3 (v112) Marschner (2003) Dual-Lobe Hair Specular (R cool cuticle lobe shifted +4 deg toward root
-  // + TRT saturated secondary reflection shifted -6 deg toward tip + backlit TT rim transmission!)
+  // Stage 3 (v112) Energy-Conserving Marschner (2003) Dual-Lobe Hair Specular (R cool cuticle lobe +4 deg
+  // + TRT pigment-tinted secondary reflection -6 deg + backlit TT rim halo; disables redundant GGX glare!)
   vec3 hairSpecExtra = vec3(0.0);
-  if (vMat > 185.5) {
+  if (vMat > 185.5 && vMat < 187.5) {
+    specKey *= 0.12; specFill *= 0.08; specRim *= 0.08; envSpec *= 0.16; sheenCol *= 0.15;
     bool isGrayH = (vMat > 186.5);
     vec3 tH = normalize(anisoT);
     vec3 hKey = normalize(lKey + v);
@@ -1966,13 +2071,13 @@ void main() {
     float tdH_TRT = dot(normalize(tH - n * 0.105), hKey);
     float sinR    = sqrt(max(0.0, 1.0 - tdH_R * tdH_R));
     float sinTRT  = sqrt(max(0.0, 1.0 - tdH_TRT * tdH_TRT));
-    float lobeR   = pow(sinR, 64.0) * 0.34;
-    float lobeTRT = pow(sinTRT, 24.0) * (isGrayH ? 0.18 : 0.42);
+    float lobeR   = pow(sinR, 96.0) * 0.14;
+    float lobeTRT = pow(sinTRT, 32.0) * (isGrayH ? 0.10 : 0.22);
     float rimSin  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));
-    float lobeTT  = pow(rimSin, 18.0) * pow(1.0 - ndv, 1.8) * 0.45;
-    vec3 trtCol   = isGrayH ? vec3(0.94, 0.95, 0.98) : min(vec3(1.0), sqrt(max(baseCol, vec3(0.015))) * 1.25);
-    hairSpecExtra = (vec3(0.96, 0.97, 1.00) * lobeR + trtCol * lobeTRT) * keyIrr * shadow * (0.45 + 0.55 * bakedAo)
-                  + sssTint * lobeTT * rimIrr * (0.50 + 0.50 * bakedAo);
+    float lobeTT  = pow(rimSin, 24.0) * pow(1.0 - ndv, 2.2) * 0.20;
+    vec3 trtCol   = isGrayH ? vec3(0.76, 0.78, 0.82) : min(vec3(0.95), baseCol * 1.85);
+    hairSpecExtra = (vec3(0.94, 0.96, 1.00) * lobeR + trtCol * lobeTRT) * keyIrr * shadow * (0.35 + 0.65 * bakedAo)
+                  + sssTint * lobeTT * rimIrr * (0.40 + 0.60 * bakedAo);
   }
 
   vec3 hdrCol = (kDiff * (directDiff + envDiff) + specKey + specFill + specRim + coatSpec + envSpec + sheenCol + hairSpecExtra) * uExposure;
@@ -2377,7 +2482,13 @@ void main() {
 
   if (vMat > 158.5) {
     // Phase 4.6 CNS, Phase 4 Internal Cutaway, Wave 7 Endocrine/Repro & Phase 5-6 Lymph/Adipose attenuation
-    if (vMat > 185.5) {
+    if (vMat > 196.5) {
+      muBulk = 0.095; muCort = 0.090; wallM = 0.0006;   // NailKeratinPlate (+120 HU)
+    } else if (vMat > 194.5) {
+      muBulk = 2.60; muCort = 2.40; wallM = 0.0018;     // GearMetalHardware / OpticalLens radiopaque hardware!
+    } else if (vMat > 187.5) {
+      muBulk = 0.014; muCort = 0.012; wallM = 0.0005;   // Clothing / Leather radiolucent (-400 HU)
+    } else if (vMat > 185.5) {
       muBulk = 0.055; muCort = 0.050; wallM = 0.0004;   // HairStrand soft alpha-keratin (+65 HU, radiolucent!)
     } else if (vMat > 184.5) {
       muBulk = 0.13; muCort = 0.12; wallM = 0.0009;     // MammaryParenchyma dense fibroglandular (+28 HU)
@@ -2937,6 +3048,24 @@ TissueOpticalProfile tissue_optical_profile(anatomy::BoneMaterialKind kind) noex
       return {"hair_strand", {0.28f, 0.20f, 0.10f}, {0.62f, 0.42f, 0.22f}, 0.28f, 1.55f, fresnel_f0_from_ior(1.55f), 0.0f, 0.24f, 0.48f, 65.0f};
     case K::HairStrandGray:
       return {"hair_strand_gray", {0.72f, 0.73f, 0.75f}, {0.90f, 0.92f, 0.96f}, 0.26f, 1.55f, fresnel_f0_from_ior(1.55f), 0.0f, 0.22f, 0.55f, 65.0f};
+    case K::ClothLayer0Cotton:
+    case K::ClothLayer0Heavy:
+      return {"cloth_outer", {0.10f, 0.12f, 0.16f}, {0.18f, 0.20f, 0.24f}, 0.80f, 1.50f, fresnel_f0_from_ior(1.50f), 0.0f, 0.40f, 0.04f, -380.0f};
+    case K::ClothLayer1Shirt:
+    case K::ClothLayer1Knit:
+      return {"cloth_mid", {0.42f, 0.44f, 0.46f}, {0.50f, 0.52f, 0.54f}, 0.82f, 1.50f, fresnel_f0_from_ior(1.50f), 0.0f, 0.42f, 0.04f, -420.0f};
+    case K::ClothLayer2Trousers:
+      return {"cloth_lower", {0.07f, 0.09f, 0.13f}, {0.12f, 0.14f, 0.18f}, 0.82f, 1.50f, fresnel_f0_from_ior(1.50f), 0.0f, 0.42f, 0.04f, -380.0f};
+    case K::ClothLayer3Accent:
+      return {"cloth_accent", {0.22f, 0.26f, 0.30f}, {0.32f, 0.36f, 0.40f}, 0.78f, 1.50f, fresnel_f0_from_ior(1.50f), 0.0f, 0.38f, 0.04f, -360.0f};
+    case K::GearLeather:
+      return {"gear_leather", {0.07f, 0.045f, 0.03f}, {0.14f, 0.09f, 0.06f}, 0.46f, 1.52f, fresnel_f0_from_ior(1.52f), 0.24f, 0.18f, 0.04f, -180.0f};
+    case K::GearMetalHardware:
+      return {"gear_metal", {0.68f, 0.70f, 0.74f}, {0.68f, 0.70f, 0.74f}, 0.26f, 2.40f, 0.84f, 0.18f, 0.12f, 0.0f, 2800.0f};
+    case K::GearOpticalLens:
+      return {"gear_optical_lens", {0.06f, 0.11f, 0.14f}, {0.45f, 0.92f, 0.85f}, 0.05f, 1.52f, fresnel_f0_from_ior(1.52f), 0.96f, 0.025f, 0.0f, 450.0f};
+    case K::NailKeratinPlate:
+      return {"nail_keratin_plate", {0.76f, 0.60f, 0.56f}, {0.95f, 0.52f, 0.44f}, 0.24f, 1.54f, fresnel_f0_from_ior(1.54f), 0.58f, 0.08f, 0.46f, 120.0f};
   }
   return tissue_optical_profile(K::CorticalBone);
 }

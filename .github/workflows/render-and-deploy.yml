@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v112)"
+        description: "Artifact prefix tag (e.g. v113)"
         type: string
-        default: "v112"
+        default: "v113"
   push:
     branches: [main]
     paths:
@@ -55,6 +55,7 @@ jobs:
           gzip -dc .ci-atlases/bodyparts3d/bs_organ_atlas.bin.gz > vault_staging/bodyparts3d/bs_organ_atlas.bin
           gzip -dc .ci-atlases/bodyparts3d/bs_envelope_atlas.bin.gz > vault_staging/bodyparts3d/bs_envelope_atlas.bin
           gzip -dc .ci-atlases/bodyparts3d/bs_face_atlas.bin.gz > vault_staging/bodyparts3d/bs_face_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_extremity_atlas.bin.gz > vault_staging/bodyparts3d/bs_extremity_atlas.bin
           rm -rf .ci-atlases
 
       - name: Install build, Mesa EGL & Pillow dependencies
@@ -62,56 +63,55 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libgl1-mesa-dri libharfbuzz-dev g++-14 python3-pil
 
-      - name: Build studio renderer, exporter & Phase 6A/6B/Stage 2/Stage 3 tests (FULL)
+      - name: Build studio renderer, exporter & Phase 6A/6B/Stage 2-4 tests (FULL)
         env:
           CC: gcc-14
           CXX: g++-14
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
-          cmake --build build --target bs_studio_render bs_osteology_exporter bs_adipose_fascia_test bs_genotype_skin_test bs_face_head_test bs_hair_system_test -j4
+          cmake --build build --target bs_studio_render bs_osteology_exporter bs_adipose_fascia_test bs_genotype_skin_test bs_face_head_test bs_hair_system_test bs_extremity_clothing_test -j4
           ./build/bs_adipose_fascia_test
           ./build/bs_genotype_skin_test
           ./build/bs_face_head_test
           ./build/bs_hair_system_test
+          ./build/bs_extremity_clothing_test
 
-      - name: Render Stage 3 (v112) All 12 Adult Baunatal Cast Hair/Beard/Brow/Lash & Marschner Audits (Mesa EGL)
+      - name: Render Stage 4 (v113) Full 12-Character Dressed Baunatal Cast Sheet, Hands/Nails & Props Audits (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
         run: |
-          TAG="${{ github.event.inputs.audit_tag || 'v112' }}"
+          TAG="${{ github.event.inputs.audit_tag || 'v113' }}"
           OUT="audit_renders/${TAG}"
           mkdir -p "$OUT"
 
-          # Sheet 1 — Baunatal Cast Portraits 1-4 (Full Hair + Eyebrows + Eyelashes + Beards + Marschner Shading)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character lukas_weber --yaw -14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h01_lukas_22m.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character artjom_volkov --yaw 14 --pitch 2 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h02_artjom_23m.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character kemal_keller --yaw 12 --pitch 2 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h03_kemal_23m_beard.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character marek_nowak --yaw -12 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h04_marek_21m_curly.png"
+          # 12 Adult Baunatal Union Characters (Full Skin + Face/FACS + Gullstrand Eyes + Hair/Beards + Fleshy Hands/Feet + Multi-Layer Outfits + Signature Props!)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character lukas_weber --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c01_lukas.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character artjom_reichert --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c02_artjom.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character kemal_keller --yaw 10 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c03_kemal.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character marek_schaefer --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c04_marek.png"
 
-          # Sheet 2 — Baunatal Cast Portraits 5-8 (Silver Chignon Bun, Buzzed EDAR, High Ponytail, Silver Receding + Beard)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character anna_hartmann --yaw 16 --pitch 3 --cam-y 0.67 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h05_anna_58f_bun.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character timur_eckhardt --yaw 14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h06_timur_20m_edar.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character hannah_moeller --yaw 15 --pitch 3 --cam-y 0.67 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h07_hannah_22f_ponytail.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character heinrich_engelhardt --yaw -14 --pitch 2 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h08_doc_64m_silver.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character anna_hartmann --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c05_anna.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character timur_eckhardt --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c06_timur.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --yaw 10 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c07_hannah.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character heinrich_engelhardt --yaw -10 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c08_doc.png"
 
-          # Sheet 3 — Baunatal Cast Portraits 9-12 (Floppy Blonde, Buzz + Eyebrow Scar Gap, Wind-Swept Smirk, Brushed-Back Blonde)
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character jonas_kaufmann --yaw 14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h09_jonas_20m_tousled.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character maxim_walter --yaw -14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h10_maxim_21m_scar_gap.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character nico_becker --yaw 16 --pitch 2 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h11_nico_21m_windswept.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character leon_dietrich --yaw -14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.90 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h12_leon_22m_brushed.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character jonas_schilling --yaw 12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c09_jonas.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character maxim_walter --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c10_maxim.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character nico_becker --yaw 14 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c11_nico.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character leon_dietrich --yaw -12 --pitch 3 --cam-y 0.42 --dist 1.78 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_c12_leon.png"
 
-          # Sheet 4 — 3/4 Ponytail & Chignon Silhouette Macros, Eyebrow/Eyelash/Iris 1:1 Macro & Trimmed Beard Macro
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character hannah_moeller --yaw -112 --pitch 4 --cam-y 0.67 --cam-z 0.02 --dist 0.96 --fov 26 --width 1024 --height 1024 --out "$OUT/${TAG}_h13_hannah_ponytail_profile.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character anna_hartmann --yaw -118 --pitch 3 --cam-y 0.66 --cam-z 0.02 --dist 0.96 --fov 26 --width 1024 --height 1024 --out "$OUT/${TAG}_h14_anna_silver_bun_profile.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character hannah_moeller --yaw 10 --pitch 2 --cam-y 0.695 --cam-z 0.06 --dist 0.44 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_h15_eye_brow_lash_macro.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character kemal_keller --yaw 24 --pitch 1 --cam-y 0.63 --cam-z 0.06 --dist 0.56 --fov 22 --width 1024 --height 1024 --out "$OUT/${TAG}_h16_kemal_beard_stubble_macro.png"
+          # Stage 4 Detail Macros: Seamless Fleshy Hand + 5 Keratin Nails, Bare Foot + 5 Toenails, Doc Glasses + Tweed Portrait, Full-Body Dressed Hannah
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit none --character hannah_moeller --yaw 32 --pitch 10 --cam-x 0.25 --cam-y -0.14 --dist 0.56 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m01_hand_nails_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit none --character hannah_moeller --yaw 24 --pitch 18 --cam-x 0.08 --cam-y -0.82 --dist 0.62 --fov 28 --width 1024 --height 1024 --out "$OUT/${TAG}_m02_foot_toenails_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character heinrich_engelhardt --yaw -14 --pitch 2 --cam-y 0.64 --cam-z 0.05 --dist 0.92 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_m03_doc_glasses_portrait.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --yaw 14 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_m04_hannah_fullbody_dressed.png"
 
-          # Sheet 5 — Stage 2 FACS AU26 Open-Mouth Teeth, Clinical Scleral Jaundice & All v110 Fixes Verification + Full Body
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character canonical_female_23 --expression open_mouth --yaw 8 --pitch 2 --cam-y 0.65 --cam-z 0.06 --dist 0.72 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h17_facs_open_mouth_teeth.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character heinrich_engelhardt --expression frown --jaundice 9.5 --yaw 10 --pitch 2 --cam-y 0.67 --cam-z 0.05 --dist 0.74 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_h18_clinical_scleral_jaundice.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character fitz6 --yaw 20 --pitch 5 --cam-y 0.36 --dist 0.92 --fov 36 --width 1024 --height 1024 --out "$OUT/${TAG}_h19_fitz6_male_areola_matte.png"
-          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --character hannah_moeller --yaw 14 --pitch 4 --dist 2.65 --fov 38 --width 1024 --height 1024 --out "$OUT/${TAG}_h20_hannah_22f_fullbody_hair_skin.png"
+          # Sheet 5 — Verification of All 8 v112 Visual Fixes (2-Row Curved Dark Eyelashes, Arched Brows, Smooth Cupid's-Bow Lips, Jet-Black Geodesic Hair & Zero Muscle/Mandible Poke-Through!)
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character hannah_moeller --yaw 10 --pitch 2 --cam-y 0.695 --cam-z 0.06 --dist 0.44 --fov 18 --width 1024 --height 1024 --out "$OUT/${TAG}_m05_lash_brow_lip_fix_macro.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character kemal_keller --yaw 18 --pitch 2 --cam-y 0.66 --cam-z 0.05 --dist 0.80 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_m06_kemal_jetblack_hair_beard.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character anna_hartmann --yaw 14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.84 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_m07_anna_clean_lips_chin_bun.png"
+          ./build/bs_studio_render --target FullSkeleton206 --muscles all --adipose full --skin full --face full --hair full --extremities full --outfit auto --character lukas_weber --yaw -14 --pitch 3 --cam-y 0.66 --cam-z 0.05 --dist 0.86 --fov 24 --width 1024 --height 1024 --out "$OUT/${TAG}_m08_lukas_combed_blonde_portrait.png"
 
           python3 - "$OUT" "$TAG" << 'PY'
           import os, sys
@@ -122,7 +122,7 @@ jobs:
               for fp in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"]:
                   if os.path.exists(fp): return ImageFont.truetype(fp, sz)
               return ImageFont.load_default()
-          ft, fs = lf(25), lf(17)
+          ft, fs, fl = lf(26), lf(17), lf(20)
 
           def sheet(name, title, items):
               im = Image.new("RGB", (2048, 2140), (14, 18, 26))
@@ -136,42 +136,60 @@ jobs:
                   im.paste(Image.open(path).resize((1024, 1024), Image.LANCZOS), (x0, y0 + 38))
               im.save(os.path.join(out_dir, name), optimize=True)
 
-          sheet(f"{tag}_sheet1_baunatal_cast_01_04.png",
-                f"Body Simulator {tag} — Stage 3 Physical Hair, Brows, Lashes, Beards & Marschner Shading (Baunatal 01-04)",
-                [("A. #01 Lukas Weber (22y M, Dirty-Blonde Side Sweep, Light Stubble, Blue-Grey Eyes)", f"{out_dir}/{tag}_h01_lukas_22m.png"),
-                 ("B. #02 Artjom Volkov (23y M, Dark Brown Short Crop, 2-Day Stubble, Grey-Green Eyes)", f"{out_dir}/{tag}_h02_artjom_23m.png"),
-                 ("C. #03 Kemal Keller (23y M, Fitz IV Olive, Thick Short Wavy Black Hair & Trimmed Beard)", f"{out_dir}/{tag}_h03_kemal_23m_beard.png"),
-                 ("D. #04 Marek Nowak (21y M, Light Chestnut Messy Curly TCHH Hair & Clean Jaw)", f"{out_dir}/{tag}_h04_marek_21m_curly.png")])
-          sheet(f"{tag}_sheet2_baunatal_cast_05_08.png",
-                f"Body Simulator {tag} — Stage 3 Physical Hair & IRF4 Aging Graying (Baunatal 05-08)",
-                [("A. #05 Anna Hartmann (58y F, Salt-and-Pepper Silver-Streaked Low Chignon & Duchenne Smile)", f"{out_dir}/{tag}_h05_anna_58f_bun.png"),
-                 ("B. #06 Timur Eckhardt (20y M, Coarse EDAR Jet-Black Buzzed Sides & Epicanthus)", f"{out_dir}/{tag}_h06_timur_20m_edar.png"),
-                 ("C. #07 Hannah Moeller (22y F, Auburn-Brown High Ponytail, Ice-Blue Eyes & Freckles)", f"{out_dir}/{tag}_h07_hannah_22f_ponytail.png"),
-                 ("D. #08 Dr. H. Engelhardt (64y M, Receding Silver-White Combed Hair & Trimmed Silver Beard)", f"{out_dir}/{tag}_h08_doc_64m_silver.png")])
-          sheet(f"{tag}_sheet3_baunatal_cast_09_12.png",
-                f"Body Simulator {tag} — Stage 3 Physical Hair, Eyebrow Scar Parting & Wind-Swept Styles (Baunatal 09-12)",
-                [("A. #09 Jonas Kaufmann (20y M, Floppy Tousled Blonde Hair, Fair Skin & Warm Gaze)", f"{out_dir}/{tag}_h09_jonas_20m_tousled.png"),
-                 ("B. #10 Maxim Walter (21y M, Close-Cropped Auburn Hair & Diagonal Left Eyebrow Scar Gap)", f"{out_dir}/{tag}_h10_maxim_21m_scar_gap.png"),
-                 ("C. #11 Nico Becker (21y M, Wind-Swept Chestnut Hair, Asymmetric Smirk & Cheek Burn)", f"{out_dir}/{tag}_h11_nico_21m_windswept.png"),
-                 ("D. #12 Leon Dietrich (22y M, Neat Brushed-Back Blonde Hair, Blue Eyes & Clean Jaw)", f"{out_dir}/{tag}_h12_leon_22m_brushed.png")])
-          sheet(f"{tag}_sheet4_hair_profiles_and_macros.png",
-                f"Body Simulator {tag} — 3/4 Ponytail & Chignon Profiles, 1:1 Brow/Lash/Iris Macro & Trimmed Beard Macro",
-                [("A. #07 Hannah High Ponytail 3/4 Profile (Sweep, Elastic Crown & Trailing Tail Clumps)", f"{out_dir}/{tag}_h13_hannah_ponytail_profile.png"),
-                 ("B. #05 Anna Silver-Streaked Low Chignon 3/4 Profile (IRF4 Silver Strands & Nape Coil)", f"{out_dir}/{tag}_h14_anna_silver_bun_profile.png"),
-                 ("C. 1:1 Eye + Eyebrow + Upper/Lower Eyelash Macro (Marschner Anisotropy & Gullstrand Cornea)", f"{out_dir}/{tag}_h15_eye_brow_lash_macro.png"),
-                 ("D. 1:1 Trimmed Beard & Mustache Macro (#03 Kemal Keller, Follicle-Anchored Keratin Strands)", f"{out_dir}/{tag}_h16_kemal_beard_stubble_macro.png")])
-          sheet(f"{tag}_sheet5_facs_jaundice_v110_fixes_fullbody.png",
-                f"Body Simulator {tag} — FACS AU26 Open-Mouth Teeth, Clinical Scleral Jaundice, v110 Fixes & Full-Body Hannah",
-                [("A. FACS AU25+AU26 Open-Mouth Jaw Rotation (Chin Descent + Parted Lips + Adult Dentition)", f"{out_dir}/{tag}_h17_facs_open_mouth_teeth.png"),
-                 ("B. Clinical Cirrhosis Jaundice + AU4 Frown (Golden Scleral Icterus + Silver Hair + Glabellar Lines)", f"{out_dir}/{tag}_h18_clinical_scleral_jaundice.png"),
-                 ("C. Fitzpatrick VI Male Verification (Height-Invariant Centered Areola, Smooth Chest & Matte Specular)", f"{out_dir}/{tag}_h19_fitz6_male_areola_matte.png"),
-                 ("D. #07 Hannah Moeller Full-Body (Seamless Head+Face+Eyes+Hair+Torso+Limbs+Tucked Neutral Perineum)", f"{out_dir}/{tag}_h20_hannah_22f_fullbody_hair_skin.png")])
+          # Signature 4x3 Full Baunatal Cast Sheet matching `baunatal_cast_sheet_12.jpg` 1:1!
+          cast = [
+              ("#01 Lukas Weber (22) - Speaker", f"{out_dir}/{tag}_c01_lukas.png"),
+              ("#02 Artjom Reichert (22) - Spindle", f"{out_dir}/{tag}_c02_artjom.png"),
+              ("#03 Kemal Keller (23) - Wrench", f"{out_dir}/{tag}_c03_kemal.png"),
+              ("#04 Marek Schaefer (21) - Ledger", f"{out_dir}/{tag}_c04_marek.png"),
+              ("#05 Anna Hartmann (58) - Aunt Anna", f"{out_dir}/{tag}_c05_anna.png"),
+              ("#06 Timur Eckhardt (20) - Relay", f"{out_dir}/{tag}_c06_timur.png"),
+              ("#07 Hannah Moeller (22) - Stitch", f"{out_dir}/{tag}_c07_hannah.png"),
+              ("#08 Dr. H. Engelhardt (64) - Doc", f"{out_dir}/{tag}_c08_doc.png"),
+              ("#09 Jonas Schilling (23) - Frost", f"{out_dir}/{tag}_c09_jonas.png"),
+              ("#10 Maxim Walter (21) - Tracker", f"{out_dir}/{tag}_c10_maxim.png"),
+              ("#11 Nico Becker (21) - Spark", f"{out_dir}/{tag}_c11_nico.png"),
+              ("#12 Leon Dietrich (23) - Gray", f"{out_dir}/{tag}_c12_leon.png"),
+          ]
+          grid = Image.new("RGB", (2560, 2120), (12, 16, 22))
+          gdr = ImageDraw.Draw(grid)
+          gdr.text((24, 16), f"BAUNATAL UNION KEY CHARACTERS — BODY SIMULATOR {tag} (FULL 3D ANATOMY + STAGE 4 OUTFITS & PROPS)", fill=(238, 244, 255), font=ft)
+          cw, ch = 640, 680
+          for idx, (lbl, path) in enumerate(cast):
+              r, c = idx // 4, idx % 4
+              x0, y0 = c * cw, 64 + r * ch
+              gdr.rectangle([x0 + 4, y0, x0 + cw - 4, y0 + 36], fill=(22, 29, 42))
+              gdr.text((x0 + 14, y0 + 8), lbl, fill=(255, 224, 130), font=fl)
+              grid.paste(Image.open(path).resize((cw - 8, ch - 42), Image.LANCZOS), (x0 + 4, y0 + 36))
+          grid.save(os.path.join(out_dir, f"{tag}_sheet0_baunatal_cast_12_grid.png"), optimize=True)
+
+          sheet(f"{tag}_sheet1_baunatal_dressed_01_04.png",
+                f"Body Simulator {tag} — Stage 4 Dressed Baunatal Cast (01-04: Coats, Goggles, Coveralls, Quilted Vest)",
+                [(cast[i][0], cast[i][1]) for i in range(0, 4)])
+          sheet(f"{tag}_sheet2_baunatal_dressed_05_08.png",
+                f"Body Simulator {tag} — Stage 4 Dressed Baunatal Cast (05-08: Apron, Radio Rig, Stethoscope, Doc Coat/Glasses)",
+                [(cast[i][0], cast[i][1]) for i in range(4, 8)])
+          sheet(f"{tag}_sheet3_baunatal_dressed_09_12.png",
+                f"Body Simulator {tag} — Stage 4 Dressed Baunatal Cast (09-12: Parka/Glasses, Binoculars/Rifle, Lineman/Copper, Anorak)",
+                [(cast[i][0], cast[i][1]) for i in range(8, 12)])
+          sheet(f"{tag}_sheet4_hands_feet_nails_and_macros.png",
+                f"Body Simulator {tag} — Stage 4A Seamless Fleshy Hands/Feet + 20 Keratin Nails, Doc Glasses Macro & Dressed Full-Body",
+                [("A. Stage 4A Left Hand Macro (Welded Wrist Cuff, 5 Sculpted Fingers & Glossy Keratin Fingernails)", f"{out_dir}/{tag}_m01_hand_nails_macro.png"),
+                 ("B. Stage 4A Left Foot Macro (Welded Ankle Cuff, Plantar Arch & 5 Keratin Toenails)", f"{out_dir}/{tag}_m02_foot_toenails_macro.png"),
+                 ("C. #08 Dr. Engelhardt Close-Up (Tortoiseshell Glasses w/ AR Optical Lenses, Silver Hair & Tweed)", f"{out_dir}/{tag}_m03_doc_glasses_portrait.png"),
+                 ("D. #07 Hannah Moeller Full-Body Dressed (Scrubs, Trauma Vest, Stethoscope, Gloves & Sculpted Boots)", f"{out_dir}/{tag}_m04_hannah_fullbody_dressed.png")])
+          sheet(f"{tag}_sheet5_v112_hair_lash_lip_fixes.png",
+                f"Body Simulator {tag} — Verification of All v112 Visual Fixes (280 Curved Dark Lashes, Smooth Lips, Geodesic Hair & Zero Poke-Through)",
+                [("A. 1:1 Eye/Eyelash/Eyebrow/Lip Macro (2-Row 280 Lashes, Narrow Arched Brows, Smooth Cupid's Bow, 0 Muscle)", f"{out_dir}/{tag}_m05_lash_brow_lip_fix_macro.png"),
+                 ("B. #03 Kemal Keller Portrait (Energy-Conserving Jet-Black Geodesic Hair & Dense Black Beard)", f"{out_dir}/{tag}_m06_kemal_jetblack_hair_beard.png"),
+                 ("C. #05 Anna Hartmann Portrait (Clean Smooth Lips, Zero Jaw/Muscle Poke-Through, Silver Bun & Apron)", f"{out_dir}/{tag}_m07_anna_clean_lips_chin_bun.png"),
+                 ("D. #01 Lukas Weber Portrait (Combed Warm Wheat-Blonde Side-Sweep Hair, Navy Coat & Grey Knit)", f"{out_dir}/{tag}_m08_lukas_combed_blonde_portrait.png")])
           PY
 
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: hair-v112-audit-renders
+          name: clothing-v113-audit-renders
           path: audit_renders/
           retention-days: 14
 

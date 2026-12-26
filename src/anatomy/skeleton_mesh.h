@@ -161,6 +161,16 @@ enum class BoneMaterialKind : uint32_t {
   MammaryParenchyma = 185u,            // Phase 6A pearly rose-ivory lobulated mammary fibroglandular parenchyma & lactiferous ducts (~+28 HU)
   HairStrand = 186u,                   // Stage 3 pigmented alpha-keratin hair/brow/lash/beard strand (Marschner R/TT/TRT, ~+65 HU)
   HairStrandGray = 187u,               // Stage 3 unpigmented senescent silver-white keratin hair strand (IRF4 graying, ~+65 HU)
+  ClothLayer0Cotton = 188u,            // Stage 4 outer cotton/poplin/twill jacket/coat layer (tinted by uClothColor0)
+  ClothLayer0Heavy = 189u,             // Stage 4 outer heavy wool/waxed-canvas/quilted/hoodie/rubberized layer (uClothColor0)
+  ClothLayer1Shirt = 190u,             // Stage 4 mid-layer scrub/flannel/plaid/henley/T-shirt/blouse (uClothColor1)
+  ClothLayer1Knit = 191u,              // Stage 4 chunky ribbed/cable wool knit sweater/cardigan/gaiter (uClothColor1)
+  ClothLayer2Trousers = 192u,          // Stage 4 diagonal twill denim jeans/cargo trousers/coveralls (uClothColor2)
+  ClothLayer3Accent = 193u,            // Stage 4 accent vest/apron/fleece/shawl/safety-stripes/nitrile gloves (uClothColor3)
+  GearLeather = 194u,                  // Stage 4 distressed saddle/charcoal leather boots, belts, straps & fingerless gloves
+  GearMetalHardware = 195u,            // Stage 4 brushed steel/aluminum/brass/copper hardware (stethoscope, rims, clasps, tools)
+  GearOpticalLens = 196u,              // Stage 4 dielectric anti-reflective eyeglass/goggle/binocular optical lenses
+  NailKeratinPlate = 197u,             // Stage 4 biological alpha-keratin fingernail & toenail plates (~+120 HU)
 };
 
 struct ProceduralBoneMesh {

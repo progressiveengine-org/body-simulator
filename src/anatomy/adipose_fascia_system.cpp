@@ -1617,9 +1617,9 @@ size_t build_adult_perineal_genital_layer(
         const float ant_tuck = -0.0032f * (1.0f - smoothstep01(0.0f, 0.22f, u)) * st_scale;
         const float post_tuck = -0.0028f * smoothstep01(0.80f, 1.0f, u) * st_scale;
         const float rx = (0.0080f + 0.0030f * maj_f) * (0.12f + 0.88f * env) * st_scale;
-        const float rn = (0.0038f + 0.0032f * maj_f) * (0.10f + 0.90f * env) * st_scale;
+        const float rn = (0.0032f + 0.0026f * maj_f) * (0.10f + 0.90f * env) * st_scale;
         const float x_ctr = s * (cleft_half_gap + rx * 0.90f);
-        const float n_lift = (-0.0020f + 0.0018f * maj_f) * env * st_scale + ant_tuck + post_tuck;
+        const float n_lift = (-0.0046f + 0.0016f * maj_f) * env * st_scale + ant_tuck + post_tuck;
         const V3 c_ring = pa + V3{x_ctr, 0.0f, 0.0f} + na * n_lift;
         for (int iv = 0; iv < kV; ++iv) {
           const float ph_a = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kV);

@@ -418,6 +418,16 @@ const char* material_name(BoneMaterialKind k) noexcept {
     case BoneMaterialKind::MammaryParenchyma: return "mammary_parenchyma";
     case BoneMaterialKind::HairStrand: return "hair_strand";
     case BoneMaterialKind::HairStrandGray: return "hair_strand_gray";
+    case BoneMaterialKind::ClothLayer0Cotton: return "cloth_layer0_cotton";
+    case BoneMaterialKind::ClothLayer0Heavy: return "cloth_layer0_heavy";
+    case BoneMaterialKind::ClothLayer1Shirt: return "cloth_layer1_shirt";
+    case BoneMaterialKind::ClothLayer1Knit: return "cloth_layer1_knit";
+    case BoneMaterialKind::ClothLayer2Trousers: return "cloth_layer2_trousers";
+    case BoneMaterialKind::ClothLayer3Accent: return "cloth_layer3_accent";
+    case BoneMaterialKind::GearLeather: return "gear_leather";
+    case BoneMaterialKind::GearMetalHardware: return "gear_metal_hardware";
+    case BoneMaterialKind::GearOpticalLens: return "gear_optical_lens";
+    case BoneMaterialKind::NailKeratinPlate: return "nail_keratin_plate";
   }
   return "cortical_bone";
 }

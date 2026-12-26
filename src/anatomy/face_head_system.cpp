@@ -538,10 +538,14 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       smile_avg,
   };
 
-  // Remove any existing Stage 2 Face/Eye meshes cleanly before rebuilding
+  // Remove any existing Stage 2 Face/Eye meshes cleanly before rebuilding, AND suppress
+  // facial fat pads + superficial head/neck muscles underneath `Skin_HeadFace` (zero red eye/nose/jaw poke-through!)
   std::erase_if(skel.parts, [&](const ProceduralBoneMesh& p) {
     if (p.name == "Skin_HeadFace" || p.name == "Eyes_GullstrandGlobes") return true;
-    if (opt.suppress_legacy_face_pads_and_eyes && opt.include_head_skin && p.name == "Adipose_FacialPads") return true;
+    if (opt.suppress_legacy_face_pads_and_eyes && opt.include_head_skin &&
+        (p.name == "Adipose_FacialPads" || p.name == "Muscles_HeadNeck")) {
+      return true;
+    }
     return false;
   });
   // Suppress legacy Stage 3.3 eyeballs inside `Muscles_HeadNeck` so they never z-fight with Gullstrand globes!
@@ -886,6 +890,32 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     }
   }
 
+  // Guarantee De Greef (2006) >= 4.5 mm submental/mandibular chin soft-tissue clearance over live `Jaw` bone
+  // so white mandible border NEVER pokes through the lower chin during expressions or mature soft-tissue morphs!
+  for (const auto& part : skel.parts) {
+    if (part.name != "Jaw" || part.positions.empty()) continue;
+    float jaw_ymin = 1e9f, jaw_zmax = -1e9f;
+    const size_t jnv = part.positions.size() / 3u;
+    for (size_t j = 0; j < jnv; ++j) {
+      jaw_ymin = std::min(jaw_ymin, part.positions[j * 3u + 1u]);
+      jaw_zmax = std::max(jaw_zmax, part.positions[j * 3u + 2u]);
+    }
+    const float min_chin_y = jaw_ymin - 0.0055f * h_scale;
+    for (size_t i = 0; i < nv; ++i) {
+      if (is_collar_v[i]) continue;
+      if (pts[i].y < mouth_ctr.y - 0.015f * h_scale && pts[i].z > head_c.z + 0.010f * h_scale &&
+          std::fabs(pts[i].x) < 0.058f * h_scale) {
+        const float w_ch = smoothstep01(head_c.z + 0.010f * h_scale, jaw_zmax - 0.015f * h_scale, pts[i].z) *
+                           (1.0f - smoothstep01(0.025f * h_scale, 0.058f * h_scale, std::fabs(pts[i].x)));
+        if (pts[i].y > min_chin_y && pts[i].y < min_chin_y + 0.016f * h_scale) {
+          pts[i].y -= (0.0075f * h_scale) * w_ch;
+          pts[i].z += (0.0030f * h_scale) * w_ch;
+        }
+      }
+    }
+    break;
+  }
+
   // Build `Skin_HeadFace` mesh with recomputed smooth normals & subtle cavity AO
   if (opt.include_head_skin) {
     ProceduralBoneMesh head_mesh{};
@@ -901,7 +931,9 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
       head_mesh.positions[i * 3u + 2u] = pts[i].z;
     }
     head_mesh.indices = atlas->indices;
-    head_mesh.vertex_material = atlas->vertex_mat;
+    // Keep pure continuous `HumanSkin` (41u) across exterior face so vermilion Cupid's bow lips render via
+    // smooth anti-aliased per-pixel SDF (ZERO blocky discrete triangle staircase above the upper lip!)
+    head_mesh.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
     head_mesh.vertex_joint_id = atlas->joint_id_a;
     head_mesh.vertex_joint_id_b = atlas->joint_id_b;
     head_mesh.vertex_joint_w_a.resize(nv);

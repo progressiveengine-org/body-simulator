@@ -5,6 +5,7 @@
 #include "anatomy/organ_atlas.h"
 #include "anatomy/envelope_atlas.h"
 #include "anatomy/face_atlas.h"
+#include "anatomy/extremity_atlas.h"
 #include "anatomy/skeleton_complementary.h"
 #include "anatomy/skeleton_entheses.h"
 #include "anatomy/skeleton_cranium22.h"
@@ -346,6 +347,7 @@ bool OsteologySsmModel::load(const std::string& bin_path, std::string* error_out
   OrganAtlas::register_search_dir_from_file(bin_path);
   EnvelopeAtlas::register_search_dir_from_file(bin_path);
   FaceAtlas::register_search_dir_from_file(bin_path);
+  ExtremityAtlas::register_search_dir_from_file(bin_path);
   std::ifstream f(bin_path, std::ios::binary | std::ios::ate);
   if (!f) {
     if (error_out) *error_out = "Cannot open SSM binary: " + bin_path;

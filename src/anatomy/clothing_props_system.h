@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+#include "anatomy/face_head_system.h"
+#include "anatomy/skeleton_mesh.h"
+#include "core/body_params.h"
+#include "core/human_genotype.h"
+
+namespace bs::anatomy {
+
+/// Stage 4B (v113) Curated Layered Outfits & Signature Props for All 12 Adult Baunatal Characters (ages 20-64).
+enum class CharacterOutfitPreset : uint8_t {
+  AutoFromCharacter = 0u,
+  None = 1u,
+  LukasCouncilCoat = 2u,           // #01 Lukas Weber: dark-navy wool jacket + Union badge + grey knit + dark jeans + belt radio
+  ArtjomMechanicVest = 3u,         // #02 Artjom Reichert: slate mechanic jacket + rolled henley + forehead safety goggles + caliper/Zollstock
+  KemalGarageCoveralls = 4u,       // #03 Kemal Keller: faded olive T-shirt + waist-tied dark-graphite coveralls + wrench & shop rag
+  MarekWarehouseQuilted = 5u,      // #04 Marek Schaefer: forest-green quilted utility vest + plaid flannel + ear pencil + belt keyring
+  AnnaTafelCardiganApron = 6u,     // #05 Anna Hartmann: mustard-terracotta knit cardigan + cream blouse + wool shawl + slate Tafel apron
+  TimurRadioHoodieRig = 7u,        // #06 Timur Eckhardt: worn black hoodie + olive chest rig w/ SMA antennas + neck boom-mic headphones
+  HannahSurgeonScrubsVest = 8u,    // #07 Hannah Moeller: white V-neck scrub + olive thermal sleeves + navy trauma vest + stethoscope + nitrile gloves
+  DocPhysicianCoatWaistcoat = 9u,  // #08 Dr. Engelhardt: dark-navy doctor coat + tweed waistcoat + pale-blue shirt + tortoiseshell glasses + watch
+  JonasArcticParkaKnit = 10u,      // #09 Jonas Schilling: sand-grey fleece-collar arctic parka + oatmeal ribbed knit + wire glasses + satchel
+  MaximHunterWaxedJacket = 11u,    // #10 Maxim Walter: olive waxed-cotton hunting jacket + wool neck gaiter + binoculars + cartridge belt + rifle
+  NicoLinemanCopperJacket = 12u,   // #11 Nico Becker: charcoal lineman jacket + copper grounding strips + yellow HV stripes + analog chest meter
+  LeonCharcoalAnorak = 13u,        // #12 Leon Dietrich: matte dark-charcoal high-collar windbreaker anorak + cargo pants + fingerless leather gloves
+};
+
+/// GPU uniform block driving physical textile albedo, weave, plaid/quilt/patina & trim accents (188..196u).
+struct ClothShaderUniforms {
+  std::array<float, 4> cloth_color0{0.08f, 0.11f, 0.18f, 0.25f};  // Outer coat/jacket/hoodie linear RGB + sheen/wax
+  std::array<float, 4> cloth_color1{0.42f, 0.44f, 0.46f, 0.50f};  // Mid shirt/scrub/knit linear RGB + rib scale
+  std::array<float, 4> cloth_color2{0.07f, 0.09f, 0.13f, 0.35f};  // Trousers/denim/cargo linear RGB + twill depth
+  std::array<float, 4> cloth_color3{0.12f, 0.16f, 0.22f, 0.30f};  // Accent vest/apron/fleece/stripe/gloves + leather warmth
+  std::array<float, 4> cloth_pattern{0.0f, 0.0f, 0.0f, 0.0f};     // (plaid_01, quilted_01, oil_grime_01, tweed_stripe_01)
+};
+
+struct ClothingBuildOptions {
+  CharacterOutfitPreset outfit = CharacterOutfitPreset::AutoFromCharacter;
+  bool include_base_layer = true;
+  bool include_outer_layer = true;
+  bool include_lower_layer = true;
+  bool include_footwear = true;
+  bool include_props = true;
+  bool has_live_face_landmarks = false;
+  FaceAtlasLandmarks live_face_landmarks{};
+};
+
+struct ClothingBuildResult {
+  CharacterOutfitPreset resolved_outfit = CharacterOutfitPreset::None;
+  ClothShaderUniforms shader{};
+  size_t layers_built = 0u;
+  size_t total_vertices_added = 0u;
+  size_t total_triangles_added = 0u;
+  size_t prop_primitives = 0u;
+};
+
+struct ClothingAuditReport {
+  bool valid = false;
+  size_t clothing_layer_count = 0u;
+  size_t total_vertices = 0u;
+  size_t total_triangles = 0u;
+  size_t non_finite_verts = 0u;
+  bool has_props = false;
+};
+
+/// Parses a CLI outfit slug (`auto`, `none`, `lukas`, `artjom`, `kemal`, `marek`, `anna`, `timur`,
+/// `hannah`, `doc`, `jonas`, `maxim`, `nico`, `leon`).
+[[nodiscard]] bool parse_outfit_preset(std::string_view name, CharacterOutfitPreset& out_preset) noexcept;
+
+/// Returns the curated default outfit preset matching `08-key-characters.md` for each adult character.
+[[nodiscard]] CharacterOutfitPreset default_outfit_for_character(CharacterGenotypePreset preset) noexcept;
+
+/// Evaluates physically calibrated cloth & accent uniform colors for an outfit preset.
+[[nodiscard]] ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset) noexcept;
+
+/// Synthesizes multi-layer draped clothing (`Clothing_BaseLayer`, `Clothing_OuterLayer`, `Clothing_LowerLayer`),
+/// sculpted boots (`Clothing_Footwear`), and character signature 3D props (`Clothing_Props`) directly over
+/// live morphed adult skin & facial landmarks with zero skin poke-through!
+[[nodiscard]] ClothingBuildResult attach_clothing_and_props_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const HumanGenotype& genotype,
+    const ClothingBuildOptions& opt = {});
+
+/// Audits attached Stage 4B clothing & props layers for finiteness and valid geometry counts.
+[[nodiscard]] ClothingAuditReport audit_clothing_and_props(const ProceduralSkeleton& skel);
+
+}  // namespace bs::anatomy

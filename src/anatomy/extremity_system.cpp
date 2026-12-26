@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include "anatomy/extremity_system.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+#include "anatomy/extremity_atlas.h"
+
+namespace bs::anatomy {
+namespace {
+
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kDeg2Rad = kPi / 180.0f;
+
+struct V3 {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+};
+
+inline V3 operator+(const V3& a, const V3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V3 operator-(const V3& a, const V3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V3 operator*(const V3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
+inline float dot3(const V3& a, const V3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline V3 cross3(const V3& a, const V3& b) noexcept {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+inline float len3(const V3& a) noexcept { return std::sqrt(std::max(0.0f, dot3(a, a))); }
+inline V3 norm3(const V3& a) noexcept {
+  const float l = len3(a);
+  return (l > 1e-7f) ? (a * (1.0f / l)) : V3{0.0f, 1.0f, 0.0f};
+}
+inline float clampf(float v, float lo, float hi) noexcept { return std::clamp(v, lo, hi); }
+inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
+inline float smoothstep01(float e0, float e1, float x) noexcept {
+  const float t = clamp01((x - e0) / std::max(1e-6f, e1 - e0));
+  return t * t * (3.0f - 2.0f * t);
+}
+
+inline V3 rotate_around_axis(const V3& p, const V3& pivot, const V3& axis_u, float rad) noexcept {
+  const V3 d = p - pivot;
+  const float c = std::cos(rad);
+  const float s = std::sin(rad);
+  return pivot + d * c + cross3(axis_u, d) * s + axis_u * (dot3(axis_u, d) * (1.0f - c));
+}
+
+}  // namespace
+
+ExtremityBuildResult attach_extremities_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const ExtremityBuildOptions& opt) {
+  ExtremityBuildResult res{};
+
+  std::erase_if(skel.parts, [](const ProceduralBoneMesh& p) {
+    return p.name == "Skin_Hands" || p.name == "Skin_Feet";
+  });
+
+  const ExtremityAtlas* atlas = ExtremityAtlas::global();
+  if (!atlas || !atlas->is_loaded()) return res;
+  res.used_extremity_atlas = true;
+
+  const bool is_male = (genome.sex == BiologicalSex::Male);
+  const float sex_t = is_male ? 1.0f : 0.0f;
+  const float age_f = clampf(static_cast<float>(genome.age_years), 18.0f, 95.0f);
+  const float age_t = clamp01((age_f - atlas->ref_age_young) / std::max(1.0f, atlas->ref_age_old - atlas->ref_age_young));
+  const float ref_h = is_male ? atlas->ref_male_height_m : atlas->ref_female_height_m;
+  const float h_scale = clampf(static_cast<float>(genome.height_m) / std::max(0.5f, ref_h), 0.78f, 1.30f);
+
+  const size_t nv = static_cast<size_t>(atlas->num_verts_);
+  std::vector<V3> pts(nv);
+  for (size_t i = 0; i < nv; ++i) {
+    const V3 pf{atlas->pos_female[i * 3u], atlas->pos_female[i * 3u + 1u], atlas->pos_female[i * 3u + 2u]};
+    const V3 dm{static_cast<float>(atlas->d_male[i * 3u]) * atlas->scale_male,
+                static_cast<float>(atlas->d_male[i * 3u + 1u]) * atlas->scale_male,
+                static_cast<float>(atlas->d_male[i * 3u + 2u]) * atlas->scale_male};
+    const V3 da{static_cast<float>(atlas->d_age[i * 3u]) * atlas->scale_age,
+                static_cast<float>(atlas->d_age[i * 3u + 1u]) * atlas->scale_age,
+                static_cast<float>(atlas->d_age[i * 3u + 2u]) * atlas->scale_age};
+    pts[i] = (pf + dm * sex_t + da * age_t) * h_scale;
+  }
+
+  // Optional gentle anatomical resting finger curl (natural ergonomic standing posture vs rigid board hand!)
+  const float curl = opt.preserve_morph_topology ? 0.14f : clamp01(opt.relaxed_finger_curl_01);
+  if (curl > 0.01f) {
+    // Compute MCP/PIP flexion pivots per hand & digit directly from live vertex bands
+    for (uint8_t pid = 0u; pid <= 1u; ++pid) {
+      const float sx = (pid == 0u) ? 1.0f : -1.0f;  // +1 Left, -1 Right
+      const V3 curl_axis = norm3({0.0f, 0.0f, sx});  // Flex fingers gently inward toward palm midline (-sx)
+      for (uint8_t d = 2u; d <= 5u; ++d) {
+        V3 p1_sum{};
+        size_t p1_cnt = 0u;
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] == pid && atlas->digit_id[i] == d && atlas->phal_id[i] == 1u) {
+            p1_sum = p1_sum + pts[i];
+            ++p1_cnt;
+          }
+        }
+        if (p1_cnt == 0u) continue;
+        const V3 mcp_piv = p1_sum * (1.0f / static_cast<float>(p1_cnt));
+        // Cascade curl slightly deeper from index (d=2) to little finger (d=5) — authentic anatomical cascade!
+        const float digit_gain = 0.72f + 0.14f * static_cast<float>(d - 2u);
+        const float ang_rad = curl * digit_gain * (20.0f * kDeg2Rad);
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] != pid || atlas->digit_id[i] != d) continue;
+          const uint8_t ph = atlas->phal_id[i];
+          if (ph == 0u) continue;
+          const float dy = std::max(0.0f, mcp_piv.y - pts[i].y);
+          const float w = smoothstep01(0.002f * h_scale, 0.055f * h_scale, dy) * (0.45f + 0.22f * static_cast<float>(ph));
+          pts[i] = rotate_around_axis(pts[i], mcp_piv, curl_axis, ang_rad * clamp01(w));
+        }
+      }
+    }
+  }
+
+  // Detect the 4 open wrist/ankle cuff boundary loops directly from atlas topology
+  std::vector<uint8_t> is_cuff_v(nv, 0u);
+  {
+    std::vector<uint64_t> edges;
+    edges.reserve(atlas->indices.size());
+    auto push_e = [&](uint32_t u, uint32_t v) {
+      const uint32_t a = std::min(u, v), b = std::max(u, v);
+      edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+    };
+    for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
+      push_e(atlas->indices[t], atlas->indices[t + 1u]);
+      push_e(atlas->indices[t + 1u], atlas->indices[t + 2u]);
+      push_e(atlas->indices[t + 2u], atlas->indices[t]);
+    }
+    std::sort(edges.begin(), edges.end());
+    for (size_t e = 0; e < edges.size();) {
+      size_t e2 = e + 1u;
+      while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
+      if (e2 - e == 1u) {
+        const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
+        const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
+        if (a < nv) is_cuff_v[a] = 1u;
+        if (b < nv) is_cuff_v[b] = 1u;
+      }
+      e = e2;
+    }
+  }
+
+  // Seamless 0.00 mm runtime cuff weld onto live `Skin_IntegumentLimbs` across arbitrary BF%, SMMI, sex & age!
+  const ProceduralBoneMesh* live_limbs = nullptr;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Skin_IntegumentLimbs" && !p.positions.empty()) {
+      live_limbs = &p;
+      break;
+    }
+  }
+  if (opt.weld_to_limb_cuffs && live_limbs != nullptr) {
+    const size_t lnv = live_limbs->positions.size() / 3u;
+    for (uint8_t pid = 0u; pid < 4u; ++pid) {
+      const bool is_left = (pid == 0u || pid == 2u);
+      const bool is_hand = (pid <= 1u);
+      V3 c_min{1e9f, 1e9f, 1e9f}, c_max{-1e9f, -1e9f, -1e9f};
+      std::vector<uint32_t> cuff_ids;
+      for (size_t i = 0; i < nv; ++i) {
+        if (atlas->part_id[i] == pid && is_cuff_v[i]) {
+          cuff_ids.push_back(static_cast<uint32_t>(i));
+          c_min.x = std::min(c_min.x, pts[i].x); c_max.x = std::max(c_max.x, pts[i].x);
+          c_min.y = std::min(c_min.y, pts[i].y); c_max.y = std::max(c_max.y, pts[i].y);
+          c_min.z = std::min(c_min.z, pts[i].z); c_max.z = std::max(c_max.z, pts[i].z);
+        }
+      }
+      if (cuff_ids.empty()) continue;
+
+      // Filter candidate limb vertices strictly near this specific wrist or ankle cuff
+      const float pad = 0.045f * h_scale;
+      std::vector<V3> limb_cands;
+      for (size_t j = 0; j < lnv; ++j) {
+        const V3 lp{live_limbs->positions[j * 3u], live_limbs->positions[j * 3u + 1u], live_limbs->positions[j * 3u + 2u]};
+        if (is_left ? (lp.x < -0.02f) : (lp.x > 0.02f)) continue;
+        if (is_hand ? (lp.y < 0.65f * h_scale) : (lp.y > 0.30f * h_scale)) continue;
+        if (lp.x < c_min.x - pad || lp.x > c_max.x + pad || lp.y < c_min.y - pad || lp.y > c_max.y + pad) continue;
+        limb_cands.push_back(lp);
+      }
+      if (limb_cands.empty()) continue;
+
+      struct Match { V3 pos; V3 delta; };
+      std::vector<Match> matches;
+      matches.reserve(cuff_ids.size());
+      for (uint32_t ci : cuff_ids) {
+        float best_d2 = 1e9f;
+        V3 best_lp = pts[ci];
+        for (const auto& lp : limb_cands) {
+          const V3 diff = lp - pts[ci];
+          const float d2 = dot3(diff, diff);
+          if (d2 < best_d2) { best_d2 = d2; best_lp = lp; }
+        }
+        if (best_d2 < 0.024f * 0.024f) {
+          matches.push_back({pts[ci], best_lp - pts[ci]});
+        }
+      }
+      if (matches.empty()) continue;
+
+      const float feather = 0.028f * h_scale;
+      const float feather2 = feather * feather;
+      for (size_t i = 0; i < nv; ++i) {
+        if (atlas->part_id[i] != pid) continue;
+        float best_d2 = feather2;
+        V3 best_del{};
+        for (const auto& m : matches) {
+          const V3 diff = pts[i] - m.pos;
+          const float d2 = dot3(diff, diff);
+          if (d2 < best_d2) { best_d2 = d2; best_del = m.delta; }
+        }
+        if (best_d2 < feather2) {
+          const float w = 1.0f - smoothstep01(0.0f, feather, std::sqrt(best_d2));
+          pts[i] = pts[i] + best_del * w;
+        }
+      }
+    }
+  }
+
+  // Helper to emit either `Skin_Hands` (pid 0,1) or `Skin_Feet` (pid 2,3) with crisp outward normals & interdigital AO
+  auto emit_group = [&](bool hands, const char* fma, const char* name) {
+    ProceduralBoneMesh mesh{};
+    mesh.fma_id = fma;
+    mesh.name = name;
+    mesh.material = BoneMaterialKind::HumanSkin;
+    mesh.hounsfield_units = 42.0f;
+
+    std::vector<int32_t> remap(nv, -1);
+    std::vector<uint32_t> orig_ids;
+    for (size_t i = 0; i < nv; ++i) {
+      const bool keep = hands ? (atlas->part_id[i] <= 1u) : (atlas->part_id[i] >= 2u);
+      if (!keep) continue;
+      remap[i] = static_cast<int32_t>(orig_ids.size());
+      orig_ids.push_back(static_cast<uint32_t>(i));
+    }
+    const size_t lnv = orig_ids.size();
+    if (lnv == 0u) return;
+
+    mesh.positions.resize(lnv * 3u);
+    mesh.vertex_material.resize(lnv);
+    mesh.vertex_joint_id.resize(lnv);
+    mesh.vertex_joint_id_b.resize(lnv);
+    mesh.vertex_joint_w_a.resize(lnv);
+    mesh.vertex_ao.resize(lnv);
+
+    for (size_t li = 0; li < lnv; ++li) {
+      const uint32_t oi = orig_ids[li];
+      mesh.positions[li * 3u] = pts[oi].x;
+      mesh.positions[li * 3u + 1u] = pts[oi].y;
+      mesh.positions[li * 3u + 2u] = pts[oi].z;
+      mesh.vertex_material[li] = atlas->vertex_mat[oi];
+      if (atlas->vertex_mat[oi] == static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate)) {
+        ++res.nail_vertices;
+      }
+      mesh.vertex_joint_id[li] = atlas->joint_id_a[oi];
+      mesh.vertex_joint_id_b[li] = atlas->joint_id_b[oi];
+      mesh.vertex_joint_w_a[li] = static_cast<float>(atlas->joint_w_a[oi]) / 255.0f;
+      // Subtle ambient shading in proximal finger/toe webspaces; crisp bright keratin on nails
+      const bool is_nail = (atlas->vertex_mat[oi] == static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate));
+      const float ao = is_nail ? 0.96f : ((atlas->digit_id[oi] > 0u && atlas->phal_id[oi] == 1u) ? 0.84f : 0.93f);
+      mesh.vertex_ao[li] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 140L, 252L));
+    }
+
+    mesh.indices.reserve(atlas->indices.size() / 2u);
+    std::vector<V3> n_acc(lnv, {0.0f, 0.0f, 0.0f});
+    for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
+      const int32_t a = remap[atlas->indices[t]];
+      const int32_t b = remap[atlas->indices[t + 1u]];
+      const int32_t c = remap[atlas->indices[t + 2u]];
+      if (a < 0 || b < 0 || c < 0) continue;
+      mesh.indices.push_back(static_cast<uint32_t>(a));
+      mesh.indices.push_back(static_cast<uint32_t>(b));
+      mesh.indices.push_back(static_cast<uint32_t>(c));
+      const V3 pa = pts[orig_ids[static_cast<size_t>(a)]];
+      const V3 pb = pts[orig_ids[static_cast<size_t>(b)]];
+      const V3 pc = pts[orig_ids[static_cast<size_t>(c)]];
+      const V3 fn = cross3(pb - pa, pc - pa);
+      n_acc[static_cast<size_t>(a)] = n_acc[static_cast<size_t>(a)] + fn;
+      n_acc[static_cast<size_t>(b)] = n_acc[static_cast<size_t>(b)] + fn;
+      n_acc[static_cast<size_t>(c)] = n_acc[static_cast<size_t>(c)] + fn;
+    }
+
+    mesh.normals.resize(lnv * 3u);
+    for (size_t li = 0; li < lnv; ++li) {
+      const V3 nn = norm3(n_acc[li]);
+      mesh.normals[li * 3u] = nn.x;
+      mesh.normals[li * 3u + 1u] = nn.y;
+      mesh.normals[li * 3u + 2u] = nn.z;
+    }
+
+    res.total_vertices_added += lnv;
+    res.total_triangles_added += mesh.indices.size() / 3u;
+    ++res.layers_built;
+    skel.parts.push_back(std::move(mesh));
+  };
+
+  if (opt.include_hands) emit_group(true, "FMA9712", "Skin_Hands");
+  if (opt.include_feet) emit_group(false, "FMA9664", "Skin_Feet");
+  return res;
+}
+
+ExtremityAuditReport audit_extremity_anatomy(const ProceduralSkeleton& skel) {
+  ExtremityAuditReport rep{};
+  const ProceduralBoneMesh* hands = nullptr;
+  const ProceduralBoneMesh* feet = nullptr;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Skin_Hands") hands = &p;
+    else if (p.name == "Skin_Feet") feet = &p;
+  }
+  auto check_part = [&](const ProceduralBoneMesh* pm, size_t& out_v) {
+    if (!pm || pm->positions.empty()) return;
+    out_v = pm->positions.size() / 3u;
+    for (float c : pm->positions) {
+      if (!std::isfinite(c)) ++rep.non_finite_verts;
+    }
+    for (float c : pm->normals) {
+      if (!std::isfinite(c)) ++rep.non_finite_verts;
+    }
+    for (uint8_t m : pm->vertex_material) {
+      if (m == static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate)) ++rep.nail_vertices;
+    }
+  };
+  check_part(hands, rep.hand_vertices);
+  check_part(feet, rep.foot_vertices);
+  rep.valid = (rep.hand_vertices >= 2000u && rep.foot_vertices >= 1500u &&
+               rep.nail_vertices >= 400u && rep.non_finite_verts == 0u);
+  return rep;
+}
+
+}  // namespace bs::anatomy

@@ -26,6 +26,8 @@
 #include <vector>
 
 #include "anatomy/adipose_fascia_system.h"
+#include "anatomy/clothing_props_system.h"
+#include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
 #include "anatomy/ligament_system.h"
@@ -320,6 +322,8 @@ int main(int argc, char** argv) {
   std::string hair_mode = "auto";
   std::string hairstyle_slug;
   float beard_override_01 = -1.0f;
+  std::string extremities_mode = "auto";
+  std::string outfit_mode = "none";
   std::string expression_name;
   float gaze_yaw_deg = 0.0f;
   float gaze_pitch_deg = 0.0f;
@@ -332,6 +336,7 @@ int main(int argc, char** argv) {
   bs::physiology::SkinShaderUniforms active_skin_uniforms{};
   bs::anatomy::FaceEyeShaderUniforms active_face_uniforms{};
   bs::anatomy::HairShaderUniforms active_hair_uniforms{};
+  bs::anatomy::ClothShaderUniforms active_cloth_uniforms{};
   bs::BodyPhenotypeParams pheno{};
   std::string pose_name;
   std::string vehicle_name = "compact";
@@ -484,6 +489,10 @@ int main(int argc, char** argv) {
       hairstyle_slug = v;
     } else if (k == "--beard") {
       beard_override_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
+    } else if (k == "--extremities" || k == "--hands-feet") {
+      extremities_mode = v;
+    } else if (k == "--outfit" || k == "--clothing") {
+      outfit_mode = v;
     } else if (k == "--expression" || k == "--facs") {
       expression_name = v;
     } else if (k == "--gaze-yaw") {
@@ -1261,6 +1270,30 @@ int main(int argc, char** argv) {
                     hrep.scalp_strands, hrep.eyebrow_strands, hrep.eyelash_strands,
                     hrep.beard_strands, hrep.gray_strands, hrep.total_triangles_added);
       }
+
+      const bool want_ext = (extremities_mode == "full" || extremities_mode == "hands" || extremities_mode == "feet" ||
+                             (extremities_mode == "auto" && skin_mode != "none" && skin_mode != "off"));
+      if (want_ext) {
+        bs::anatomy::ExtremityBuildOptions eopt{};
+        eopt.include_hands = (extremities_mode != "feet");
+        eopt.include_feet = (extremities_mode != "hands");
+        const auto erep = bs::anatomy::attach_extremities_to_skeleton(sk, g, eopt);
+        std::printf("[bs_studio_render] Attached Stage 4A Fleshy Extremities (%s, nails=%zu): %zu layers, %zu tris\n",
+                    extremities_mode.c_str(), erep.nail_vertices, erep.layers_built, erep.total_triangles_added);
+      }
+
+      if (outfit_mode != "none" && outfit_mode != "off") {
+        bs::anatomy::ClothingBuildOptions copt{};
+        bs::anatomy::CharacterOutfitPreset op{};
+        if (bs::anatomy::parse_outfit_preset(outfit_mode, op)) copt.outfit = op;
+        copt.has_live_face_landmarks = frep.used_face_atlas;
+        copt.live_face_landmarks = frep.live_landmarks;
+        const auto crep = bs::anatomy::attach_clothing_and_props_to_skeleton(sk, g, gt_inst, copt);
+        active_cloth_uniforms = crep.shader;
+        std::printf("[bs_studio_render] Attached Stage 4B Clothing & Props (%s, preset=%u, props=%zu): %zu layers, %zu tris\n",
+                    outfit_mode.c_str(), static_cast<unsigned>(crep.resolved_outfit),
+                    crep.prop_primitives, crep.layers_built, crep.total_triangles_added);
+      }
     }
     if (heart_only) {
       std::erase_if(sk.parts, [](const bs::anatomy::ProceduralBoneMesh& part) {
@@ -1786,6 +1819,11 @@ int main(int argc, char** argv) {
   glUniform4fv(glGetUniformLocation(p_bone, "uFaceMarks"), 1, active_face_uniforms.face_marks.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uHairColor"), 1, active_hair_uniforms.hair_color.data());
   glUniform4fv(glGetUniformLocation(p_bone, "uHairParams"), 1, active_hair_uniforms.hair_params.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uClothColor0"), 1, active_cloth_uniforms.cloth_color0.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uClothColor1"), 1, active_cloth_uniforms.cloth_color1.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uClothColor2"), 1, active_cloth_uniforms.cloth_color2.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uClothColor3"), 1, active_cloth_uniforms.cloth_color3.data());
+  glUniform4fv(glGetUniformLocation(p_bone, "uClothPattern"), 1, active_cloth_uniforms.cloth_pattern.data());
   glBindVertexArray(mesh_vao);
   glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(idxs.size()), GL_UNSIGNED_INT, nullptr);
 

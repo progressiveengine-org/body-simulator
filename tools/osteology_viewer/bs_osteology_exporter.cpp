@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anatomy/adipose_fascia_system.h"
+#include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
 #include "anatomy/ligament_system.h"
@@ -738,6 +739,12 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_hair_to_skeleton(sf, f28_mus, gt_f, hair_opts);
         (void)bs::anatomy::attach_hair_to_skeleton(sm, m28_mus, gt_m, hair_opts);
         (void)bs::anatomy::attach_hair_to_skeleton(sa, f82_mus, gt_a, hair_opts);
+        // Attach Stage 4A Seamless Fleshy Hands & Feet + 20 Keratin Nails (100% morph=1, rig=1!)
+        bs::anatomy::ExtremityBuildOptions ext_opts{};
+        ext_opts.preserve_morph_topology = true;
+        (void)bs::anatomy::attach_extremities_to_skeleton(sf, f28_mus, ext_opts);
+        (void)bs::anatomy::attach_extremities_to_skeleton(sm, m28_mus, ext_opts);
+        (void)bs::anatomy::attach_extremities_to_skeleton(sa, f82_mus, ext_opts);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};
