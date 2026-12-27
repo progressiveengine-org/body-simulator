@@ -385,9 +385,9 @@ void emit_detailed_clipboard(
   const uint8_t m_paper = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
   const uint8_t m_clip  = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
 
-  // True realistic European field/clinical clipboard dimensions (Ref 1/2/3 — trim, never oversized!)
-  const float bw = 0.082f * h_scale;  // 16.4 cm full width
-  const float bh = 0.114f * h_scale;  // 22.8 cm full height
+  // True realistic European field/clinical clipboard dimensions (Ref 1/2/3 — compact on hip, full A4 back on Ref 3!)
+  const float bw = (show_metal_back_face ? 0.095f : 0.082f) * h_scale;
+  const float bh = (show_metal_back_face ? 0.126f : 0.114f) * h_scale;
   const float bt = 0.0024f * h_scale;
 
   auto pad_uv_zeros = [&]() {
@@ -544,12 +544,37 @@ void apply_hero_natural_hand_cascade_and_grip(
         const float ca = std::cos(ang), sa = std::sin(ang);
         const float s_new = mcp_s + ds * ca - p_cur * sa * 0.25f;
         const float p_new = p_cur + ds * sa * 0.82f;
-        // Gentle post-pose finger adduction squeeze pulls fingers together naturally (eliminates splayed fork gaps!)
-        const float l_new = l_cur * (1.0f - 0.22f * u_f);
+        // Natural post-pose finger adduction pulls fingers gracefully together (eliminates splayed fork gaps!)
+        const float l_new = l_cur * (1.0f - 0.36f * u_f);
         const V3 wp = wrist + ax_dist * s_new + ax_palm * p_new + ax_lat * l_new;
         part.positions[i * 3u + 0u] = wp.x;
         part.positions[i * 3u + 1u] = wp.y;
         part.positions[i * 3u + 2u] = wp.z;
+      }
+    }
+
+    // Recompute smooth area-weighted vertex normals on curled `Skin_Hands` so curved phalanges & knuckles
+    // have exact shading normals matching their bent geometry (zero shadow-terminator artifacts in Path Tracer!)
+    if (part.normals.size() == nv * 3u && part.indices.size() >= 3u) {
+      std::vector<V3> n_acc(nv, {0.0f, 0.0f, 0.0f});
+      for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
+        const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+        if (a >= nv || b >= nv || c >= nv) continue;
+        const V3 pa{part.positions[a * 3u], part.positions[a * 3u + 1u], part.positions[a * 3u + 2u]};
+        const V3 pb{part.positions[b * 3u], part.positions[b * 3u + 1u], part.positions[b * 3u + 2u]};
+        const V3 pc{part.positions[c * 3u], part.positions[c * 3u + 1u], part.positions[c * 3u + 2u]};
+        const V3 fn = cross3(pb - pa, pc - pa);
+        n_acc[a] = n_acc[a] + fn;
+        n_acc[b] = n_acc[b] + fn;
+        n_acc[c] = n_acc[c] + fn;
+      }
+      for (size_t i = 0u; i < nv; ++i) {
+        if (len3(n_acc[i]) > 1e-10f) {
+          const V3 nn = norm3(n_acc[i]);
+          part.normals[i * 3u + 0u] = nn.x;
+          part.normals[i * 3u + 1u] = nn.y;
+          part.normals[i * 3u + 2u] = nn.z;
+        }
       }
     }
   }
@@ -682,6 +707,20 @@ void emit_hannah_stethoscope(
   // Full-size Littmann U-shaped brushed stainless binaural spring & curved ear-tubes (`~7.4 cm` wide span, Ref 2 & 3!)
   const V3 bin = steth.back();
   const float z_bin_base = live_z_multi(live_chest_ref, &out_mesh, &base_mesh, bin.x / h_scale, (bin.y - 0.045f * h_scale) / h_scale, h_scale, 0.011f);
+  // Moulded matte-black acoustic Y-junction collar + arched brushed-steel binaural tension leaf spring!
+  emit_cylinder(props, {bin.x, bin.y + 0.008f * h_scale, std::max(bin.z, z_bin_base) + 0.001f * h_scale},
+                {bin.x, bin.y - 0.014f * h_scale, std::max(bin.z, z_bin_base) + 0.003f * h_scale},
+                0.0068f * h_scale, 0.0076f * h_scale, 10, true, m_tube, 2u, 0.66f);
+  {
+    std::vector<V3> spring_arc{
+        {bin.x - 0.025f * h_scale, bin.y - 0.026f * h_scale, std::max(bin.z, z_bin_base) + 0.004f * h_scale},
+        {bin.x - 0.012f * h_scale, bin.y - 0.012f * h_scale, std::max(bin.z, z_bin_base) + 0.005f * h_scale},
+        {bin.x,                    bin.y - 0.008f * h_scale, std::max(bin.z, z_bin_base) + 0.005f * h_scale},
+        {bin.x + 0.012f * h_scale, bin.y - 0.012f * h_scale, std::max(bin.z, z_bin_base) + 0.005f * h_scale},
+        {bin.x + 0.025f * h_scale, bin.y - 0.026f * h_scale, std::max(bin.z, z_bin_base) + 0.004f * h_scale},
+    };
+    emit_tube(props, spring_arc, 0.0018f * h_scale, 0.0032f * h_scale, 6, false, m_stl, 2u, 0.94f, true);
+  }
   for (float bs : {-1.0f, 1.0f}) {
     std::vector<V3> arm;
     arm.push_back(bin);
@@ -827,18 +866,18 @@ void attach_hero_handheld_clipboard_after_pose(
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 12u, false, -1);
   } else if (is_hannah_chest) {
-    // Reference Photo 3 (Hannah #2): Compact brushed-aluminum back face angled cleanly diagonally-down-right
-    // (`-32 deg`, matching Ref 3 exact silhouette!) tucked BEHIND her clasped resting hands across lower chest/waist!
-    apply_hero_natural_hand_cascade_and_grip(skel, 30.0f, 34.0f, h_scale);
+    // Reference Photo 3 (Hannah #2): Brushed-aluminum back face angled naturally diagonally-down-right
+    // (`-24 deg`, matching Ref 3 exact silhouette!) tucked BEHIND her clasped resting hands across lower chest/waist!
+    apply_hero_natural_hand_cascade_and_grip(skel, 32.0f, 36.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
-    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.046f * h_scale;
+    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.044f * h_scale;
     const V3 ctr{
-        mid.x - 0.052f * h_scale,
-        mid.y + 0.048f * h_scale,
+        mid.x - 0.048f * h_scale,
+        mid.y + 0.056f * h_scale,
         std::max(z_behind_hands, torso_z_max + 0.008f * h_scale),
     };
-    const V3 ax_r = norm3({0.84f, -0.52f, 0.16f});
-    const V3 ax_u = norm3({0.49f,  0.82f, -0.28f});
+    const V3 ax_r = norm3({0.89f, -0.43f, 0.14f});
+    const V3 ax_u = norm3({0.41f,  0.86f, -0.28f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 2u, true);
   }

@@ -348,9 +348,9 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
 
   // 4. Rear 2-Story Shaded Cool-Grey Precast Concrete Wing (`z = -11.5 m`, cooler darker shadow matching Ref 1 BgRight!)
   const float rw_z = -11.5f;
-  add_box(out, -1.5f, plaza_y, rw_z - 2.5f, 9.5f, plaza_y + 3.05f, rw_z, kConcreteFacade, 0.18f);
+  add_box(out, -1.5f, plaza_y, rw_z - 2.5f, 9.5f, plaza_y + 3.05f, rw_z, kConcreteFacade, 0.10f);
   for (float ly : {1.88f, 3.00f}) {
-    add_box(out, -1.5f, plaza_y + ly - 0.08f, rw_z - 0.1f, 9.5f, plaza_y + ly + 0.12f, rw_z + 0.14f, kConcreteFacade, 0.24f);
+    add_box(out, -1.5f, plaza_y + ly - 0.08f, rw_z - 0.1f, 9.5f, plaza_y + ly + 0.12f, rw_z + 0.14f, kConcreteFacade, 0.15f);
   }
   // Ground-floor dark glass entrance w/ subtle aluminum door mullions & push bars + 2nd-story ribbon windows!
   add_box(out, -0.5f, plaza_y, rw_z - 0.35f, 8.5f, plaza_y + 1.82f, rw_z + 0.02f, kDarkWindowFrame, 0.10f, 0.70f);

@@ -562,12 +562,13 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     if (lobe_env > 0.005f) {
       const float att = clamp01(params.earlobe_attachment_01);
       const float lsz = clampf(params.earlobe_size, -1.0f, 1.25f);
-      // Free pendulous lobule hangs lower (-Y) & rounds outward with crisp sub-lobular notch at anterior junction!
+      // Free pendulous lobule hangs lower (-Y) & rounds gently (clamped smooth vertical roll prevents pointy bottom tips!)
       const float free_w = 1.0f - att;
-      p.y -= (0.0055f * free_w + 0.0042f * lsz) * lobe_env * h_scale;
-      p.z -= (0.0022f * free_w - 0.0038f * att) * lobe_env * (1.0f - 0.5f * u_z) * h_scale;
+      const float lobe_round = smoothstep01(0.08f, 0.30f, u_z) * (1.0f - smoothstep01(0.76f, 0.96f, u_z));
+      p.y -= (0.0028f * free_w + 0.0026f * lsz) * lobe_env * (0.35f + 0.65f * lobe_round) * h_scale;
+      p.z -= (0.0016f * free_w - 0.0030f * att) * lobe_env * (1.0f - 0.5f * u_z) * h_scale;
       // Attached earlobe sweeps smoothly medially into lateral jawline skin (zero free hanging pocket!)
-      p.x -= sx * (0.0038f * att * (1.0f - 0.45f * u_z) - 0.0016f * free_w * (0.5f + 0.5f * lsz)) * lobe_env * h_scale;
+      p.x -= sx * (0.0032f * att * (1.0f - 0.45f * u_z) - 0.0012f * free_w * (0.5f + 0.5f * lsz)) * lobe_env * h_scale;
       // Frank's Sign (diagonal 45-deg earlobe crease running from intertragic notch posterioinferiorly!)
       if (params.franks_sign_crease_01 > 0.04f) {
         const float line_v = 0.26f - 0.22f * clamp01((u_z - 0.18f) / 0.56f);

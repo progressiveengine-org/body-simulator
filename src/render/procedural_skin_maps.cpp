@@ -556,8 +556,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                    smoothstep01(0.028f, 0.044f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
       const float pretarsal_sulc = std::exp(-std::pow((v - (lo_rim_v - 0.0155f)) / 0.0036f, 2.0f)) *
                                    smoothstep01(0.030f, 0.046f, adu) * (1.0f - smoothstep01(0.078f, 0.092f, adu));
-      h += (pretarsal_roll * 0.24f - pretarsal_sulc * 0.14f) * (1.0f - 0.55f * age_01);
-      occ *= (1.0f - pretarsal_sulc * 0.08f * (1.0f - 0.55f * age_01));
+      h += (pretarsal_roll * 0.10f - pretarsal_sulc * 0.04f) * (1.0f - 0.55f * age_01);
+      occ *= (1.0f - pretarsal_sulc * 0.03f * (1.0f - 0.55f * age_01));
       px_foll_ao += lo_lash_soft * lash_dots * 0.42f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Mip-Safe 1.5-4 mm Organic Valleys!) ---

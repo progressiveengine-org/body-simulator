@@ -57,9 +57,9 @@ void HairBuildState::build_eyebrows_layer() {
         if (w_avg < (is_lat_tail ? 0.04f : 0.24f)) continue;
         const float t_b = clamp01((ax - 0.010f * hs) / (0.046f * hs));
         const float arch_c = is_male ? (0.0024f * std::sin(t_b * kPi * 0.85f) - 0.0018f * t_b * t_b)
-                                     : (0.0040f * std::sin(std::pow(t_b, 0.85f) * kPi * 0.88f) - 0.0024f * t_b * t_b);
-        const float arch_y = eye_y_ref + ((is_male ? 0.0114f : 0.0130f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0052f : 0.0038f) * (1.0f - 0.64f * t_b * t_b) * hs;
+                                     : (0.0046f * std::sin(std::pow(t_b, 0.85f) * kPi * 0.88f) - 0.0024f * t_b * t_b);
+        const float arch_y = eye_y_ref + ((is_male ? 0.0114f : 0.0128f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0052f : 0.0044f) * (1.0f - 0.60f * t_b * t_b) * hs;
         if (std::fabs(ctr.y - arch_y) <= half_h + 0.0048f * hs) {
           brow_samp.add_tri(a, b, c, f_pos, 0.55f + w_avg);
         }
@@ -99,9 +99,9 @@ void HairBuildState::build_eyebrows_layer() {
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
         const float ax_01 = clamp01((std::fabs(r0.x) - 0.010f * hs) / (0.046f * hs));
         const float arch_c = is_male ? (0.0024f * std::sin(ax_01 * kPi * 0.85f) - 0.0018f * ax_01 * ax_01)
-                                     : (0.0040f * std::sin(std::pow(ax_01, 0.85f) * kPi * 0.88f) - 0.0024f * ax_01 * ax_01);
-        const float arch_y = eye_y_ref + ((is_male ? 0.0114f : 0.0130f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0050f : 0.0036f) * (1.0f - 0.64f * ax_01 * ax_01) * hs;
+                                     : (0.0046f * std::sin(std::pow(ax_01, 0.85f) * kPi * 0.88f) - 0.0024f * ax_01 * ax_01);
+        const float arch_y = eye_y_ref + ((is_male ? 0.0114f : 0.0128f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0050f : 0.0042f) * (1.0f - 0.60f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth organic rejection feathering along brow arch perimeter, medial glabella head,
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
@@ -150,7 +150,7 @@ void HairBuildState::build_eyebrows_layer() {
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
         // Portrait-distance lush organic eyebrow radius in AO band [0.18..0.29] -> cool ash-taupe-brown on blondes!
-        const float r_brow = (is_male ? 0.000235f : 0.000195f) * shaft_scale * h_scale;
+        const float r_brow = (is_male ? 0.000235f : 0.000222f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.08f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
@@ -198,10 +198,11 @@ void HairBuildState::build_eyelashes_layer() {
           const uint8_t w_up = atlas->facs_weights[i * 8u + 1u];
           const uint8_t w_lo = atlas->facs_weights[i * 8u + 2u];
           if (is_upper ? (w_up < w_lo) : (w_lo <= w_up)) continue;
-          // Closest to the LIVE scaled palpebral fissure (`ey_ref`) AND most anterior (`+z`) -> exact lid margin!
-          const float dy_fiss = is_upper ? std::fabs(f_pos[i].y - (ey_ref + 0.0040f * hs))
-                                         : std::fabs(f_pos[i].y - (ey_ref - 0.0040f * hs));
-          const float sc = dy_fiss - (f_pos[i].z - ez_ref) * 0.25f;
+          // Exact palpebral lid rim: pick the vertex closest to the LIVE palpebral opening rim (`+0.0024` upper,
+          // `-0.0034` lower) so lashes emerge 100% flush from the eyelid margin with ZERO floating-above-lid gap!
+          const float dy_fiss = is_upper ? std::fabs(f_pos[i].y - (ey_ref + 0.0024f * hs))
+                                         : std::fabs(f_pos[i].y - (ey_ref - 0.0034f * hs));
+          const float sc = dy_fiss - (f_pos[i].z - ez_ref) * 0.16f;
           if (sc < best_score) {
             best_score = sc;
             best_vi = static_cast<int32_t>(i);
@@ -233,8 +234,8 @@ void HairBuildState::build_eyelashes_layer() {
         const size_t i1 = std::min(pool.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
         const V3 r_base = f_pos[pool[i0]] * (1.0f - frac) + f_pos[pool[i1]] * frac;
-        const float row_y = is_upper ? (static_cast<float>(li % 3u) * 0.00018f) * h_scale : 0.0f;
-        const V3 r0 = r_base + V3{0.0f, row_y, 0.00032f * h_scale};
+        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00010f) * h_scale : 0.0f;
+        const V3 r0 = r_base + V3{0.0f, row_y, 0.00022f * h_scale};
         // Outer lateral third lashes naturally peak longer & sweep gracefully outward (`lat_01 ~ 0.65..0.85`)
         const float lat_01 = u_pos;
         const float len_env = 0.50f + 0.56f * std::sin(std::pow(lat_01, 0.78f) * kPi * 0.92f);

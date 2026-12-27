@@ -195,17 +195,17 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       foll_target = lerp3(foll_target, lerp3(skin_col * 0.58f, hair_root * 0.68f, 0.78f), scalp_z);
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.70f + 0.18f * scalp_z), 0.0f, 0.88f));
 
-      // Natural living muted rosy-berry vermilion lips (healthy pink-rose warmth on Hannah & Lukas, zero orange stripe!)
+      // Natural living muted dusty-rose vermilion lips (healthy realistic bare lips on Hannah & Lukas, zero orange lipstick!)
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.46f, 0.86f, map_seb) * (1.0f - 0.62f * ger_el);
-        const V3 fair_lip = lerp3(V3{0.76f, 0.44f, 0.49f}, V3{0.78f, 0.50f, 0.52f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.014f, 0.004f, 0.010f},
+        const V3 fair_lip = lerp3(V3{0.75f, 0.50f, 0.53f}, V3{0.80f, 0.56f, 0.56f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.008f, 0.003f, 0.008f},
                         skin_col * V3{0.72f, 0.48f, 0.50f}, smoothstep01(0.04f, 0.32f, mel));
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.92f, 0.82f, 0.86f}, lip_wet * 0.34f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.72f - 0.14f * is_male - 0.18f * ger_el));
-        sp.clearcoat_weight = 0.16f * lip_mask + 0.24f * lip_wet;
-        sp.clearcoat_rough = 0.13f;
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.56f - 0.12f * is_male - 0.16f * ger_el));
+        sp.clearcoat_weight = 0.14f * lip_mask + 0.22f * lip_wet;
+        sp.clearcoat_rough = 0.15f;
       }
 
       // Micro-relief pore/wrinkle/cristae normal perturbation in true cylindrical facial UV tangent frame (`+u = +X`, `+v = +Y`)
@@ -444,19 +444,21 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   // 7. Biological Keratin Nails, Vermilion Lip Mucosa, Tongue & Teeth
   if (m == M::NailKeratinPlate || m == M::KeratinNail) {
     sp.cls = BsdfClass::WetMucosa;
-    const float tip_w = smoothstep01(0.76f, 0.95f, hit.v_uv);
-    const float lun_w = (1.0f - smoothstep01(0.08f, 0.24f, hit.v_uv)) *
+    const float tip_w = smoothstep01(0.82f, 0.96f, hit.v_uv);
+    const float lun_w = (1.0f - smoothstep01(0.08f, 0.22f, hit.v_uv)) *
                         (1.0f - smoothstep01(0.25f, 0.50f, std::fabs(hit.u_uv - 0.5f)));
-    // Healthy warm living pink-peach nail bed + translucent pale-ivory lunula & free-edge keratin (ZERO grey nails!)
-    sp.albedo = lerp3({0.80f, 0.62f, 0.55f}, {0.90f, 0.85f, 0.78f}, std::max(tip_w * 0.65f, lun_w * 0.45f));
-    sp.roughness = 0.24f;
-    sp.clearcoat_weight = 0.32f;
-    sp.clearcoat_rough = 0.09f;
+    // Subtle natural translucent unpolished fingernail bed matching surrounding finger dermis (ZERO bright white acrylic claws!)
+    sp.albedo = lerp3({0.72f, 0.47f, 0.39f}, {0.79f, 0.65f, 0.57f}, std::max(tip_w * 0.34f, lun_w * 0.28f)) *
+                (0.86f + 0.14f * hit.ao);
+    sp.roughness = 0.32f;
+    sp.clearcoat_weight = 0.16f;
+    sp.clearcoat_rough = 0.14f;
     return sp;
   }
   if (m == M::LipMucosa || m == M::TongueDorsumMucosa || m == M::TongueVentralMucosa || m == M::OralPalateGingiva) {
     sp.cls = BsdfClass::SkinSss;
-    sp.albedo = (m == M::TongueDorsumMucosa) ? V3{0.58f, 0.24f, 0.26f} : V3{0.66f, 0.28f, 0.30f};
+    sp.albedo = (m == M::TongueDorsumMucosa) ? V3{0.58f, 0.24f, 0.26f}
+              : ((m == M::LipMucosa) ? V3{0.72f, 0.40f, 0.40f} : V3{0.66f, 0.28f, 0.30f});
     sp.sss_mfp_m = {0.0040f, 0.0014f, 0.0008f};
     sp.roughness = 0.20f;
     sp.clearcoat_weight = 0.78f;

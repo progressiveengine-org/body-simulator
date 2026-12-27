@@ -189,8 +189,11 @@ bool eval_pt_textile_or_gear_material(
       const float whisk = smoothstep01(0.55f, 0.96f, std::sin(hit.pos.y * 145.0f + std::fabs(hit.pos.x) * 32.0f)) * whisk_env;
       wv_u = diag * 1.35f;
       wv_v = std::sin((hit.pos.x - hit.pos.y) * 260.0f) * 0.45f + whisk * 0.55f;
+      // Subtle faded cotton warp-seam wear patina along elevated indigo denim creases & front fly edges!
+      const float seam_wear = smoothstep01(0.84f, 0.96f, hit.ao) * 0.12f;
       base_c = lerp3(base_c, base_c * 1.34f + V3{0.038f, 0.045f, 0.062f},
-                     clamp01(0.5f + 0.5f * diag) * 0.16f + thigh_fade * 0.20f + whisk * 0.22f + std::max(0.0f, slub) * 0.10f);
+                     clamp01(0.5f + 0.5f * diag) * 0.16f + thigh_fade * 0.20f + whisk * 0.22f +
+                         std::max(0.0f, slub) * 0.10f + seam_wear);
       }
     } else if (m == M::ClothLayer1Knit) {
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
@@ -252,9 +255,10 @@ bool eval_pt_textile_or_gear_material(
       const float rip_x = smoothstep01(0.93f, 0.99f, std::fabs(std::sin(hit.pos.x * 460.0f + hit.pos.z * 320.0f)));
       const float rip_y = smoothstep01(0.93f, 0.99f, std::fabs(std::sin(hit.pos.y * 460.0f)));
       const float rip = std::max(rip_x, rip_y) * 0.45f;
+      const float edge_patina = smoothstep01(0.86f, 0.96f, hit.ao) * 0.08f;
       wv_u = nap * 1.85f + drape_x + rip * 0.25f;
       wv_v = fine * 1.60f + drape_y;
-      base_c = base_c * (0.86f + 0.26f * nap + 0.10f * (drape_base - 0.5f) + 0.04f * rip) +
+      base_c = base_c * (0.86f + 0.26f * nap + 0.10f * (drape_base - 0.5f) + 0.04f * rip + edge_patina) +
                V3{0.012f, 0.014f, 0.020f} * wool_speck;
       custom_rough = 0.90f;
       custom_sheen = 0.50f;

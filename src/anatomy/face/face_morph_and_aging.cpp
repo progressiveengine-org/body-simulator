@@ -26,30 +26,30 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      // Photo-calibrated Reference Photo 1 proportions: balanced Nordic-European 1:1:1 thirds, sculpted angular jaw,
-      // deep-set open almond eyes under natural brow ridge, straight refined nose with covered nostrils, warm closed mouth!
-      id.face_width = -0.04f;
-      id.face_length = -0.10f;
-      id.jaw_width = 0.06f;
-      id.jaw_angle = 0.42f;
+      // Photo-calibrated Reference Photo 1 proportions: balanced square-jawed Nordic-European 1:1:1 thirds,
+      // open confident blue-grey almond eyes (zero sad squint!), straight refined nose, wider relaxed warm closed mouth!
+      id.face_width = 0.10f;
+      id.face_length = -0.24f;
+      id.jaw_width = 0.26f;
+      id.jaw_angle = 0.48f;
       id.chin_projection = 0.28f;
-      id.cheekbone_height = 0.38f;
-      id.cheekbone_width = 0.22f;
-      id.brow_ridge = 0.44f;
-      id.eye_depth = 0.26f;
-      id.eye_size = 0.44f;
-      id.eye_tilt = 0.12f;
+      id.cheekbone_height = 0.42f;
+      id.cheekbone_width = 0.30f;
+      id.brow_ridge = 0.36f;
+      id.eye_depth = 0.22f;
+      id.eye_size = 0.52f;
+      id.eye_tilt = 0.22f;
       id.nose_bridge_height = 0.34f;
-      id.nose_width = -0.22f;
-      id.nose_length = 0.10f;
-      id.nose_tip_tilt = -0.22f;
-      id.mouth_width = 0.52f;
-      id.upper_lip_fullness = 0.24f;
-      id.lower_lip_fullness = 0.30f;
+      id.nose_width = -0.18f;
+      id.nose_length = -0.08f;
+      id.nose_tip_tilt = -0.24f;
+      id.mouth_width = 0.62f;
+      id.upper_lip_fullness = 0.12f;
+      id.lower_lip_fullness = 0.18f;
       id.ear_projection = -0.44f;
-      facs.au12_smile_l = 0.36f;
-      facs.au12_smile_r = 0.38f;
-      facs.au6_cheek_raiser = 0.08f;
+      facs.au12_smile_l = 0.28f;
+      facs.au12_smile_r = 0.30f;
+      facs.au6_cheek_raiser = 0.04f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -127,31 +127,31 @@ FacialIdentityParams make_character_facial_identity(
 
     case CharacterGenotypePreset::HannahMoeller:
       // Photo-calibrated Reference Photos 2 & 3 proportions: graceful classic oval face, delicate tapered chin,
-      // sculpted malar cheeks, large clear almond eyes, straight petite nose with gentle downward tip, soft full closed lips!
-      id.face_width = -0.16f;
-      id.face_length = -0.08f;
-      id.jaw_width = -0.56f;
-      id.jaw_angle = -0.28f;
+      // sculpted malar cheeks, large clear almond eyes, straight petite hooded nose, natural sleek closed dusty-rose lips!
+      id.face_width = -0.14f;
+      id.face_length = -0.10f;
+      id.jaw_width = -0.52f;
+      id.jaw_angle = -0.26f;
       id.chin_projection = 0.18f;
       id.cheekbone_height = 0.44f;
-      id.cheekbone_width = 0.18f;
+      id.cheekbone_width = 0.20f;
       id.eye_depth = 0.18f;
       id.eye_size = 0.48f;
-      id.eye_tilt = 0.16f;
+      id.eye_tilt = 0.18f;
       id.nose_bridge_height = 0.24f;
-      id.nose_width = -0.38f;
-      id.nose_length = 0.06f;
-      id.nose_tip_tilt = -0.14f;
-      id.mouth_width = 0.46f;
-      id.upper_lip_fullness = 0.30f;
-      id.lower_lip_fullness = 0.36f;
+      id.nose_width = -0.34f;
+      id.nose_length = 0.02f;
+      id.nose_tip_tilt = -0.34f;
+      id.mouth_width = 0.56f;
+      id.upper_lip_fullness = 0.14f;
+      id.lower_lip_fullness = 0.20f;
       id.ear_projection = -0.62f;
       // Calm alert poised nurse gaze with relaxed closed lips matching Ref Photos 2 & 3
       facs.au1_inner_brow_raise = 0.01f;
       facs.au2_outer_brow_raise = 0.01f;
-      facs.au6_cheek_raiser = 0.05f;
-      facs.au12_smile_l = 0.16f;
-      facs.au12_smile_r = 0.18f;
+      facs.au6_cheek_raiser = 0.04f;
+      facs.au12_smile_l = 0.10f;
+      facs.au12_smile_r = 0.12f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
@@ -633,7 +633,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float sulc_w = std::exp(-std::pow((p.y - crease_y) / (0.0026f * h_scale), 2.0f)) * lid_x_env * (1.0f - 0.65f * clamp01(id.epicanthus_fold));
       const float roof_w = std::exp(-std::pow((p.y - (crease_y + 0.0052f * h_scale)) / (0.0038f * h_scale), 2.0f)) * lid_x_env * (0.55f + 0.45f * lat_eye);
       const float pre_lo_w = std::exp(-std::pow((p.y - (eye_y - 0.0074f * h_scale)) / (0.0028f * h_scale), 2.0f)) * lid_x_env * (1.0f - clamp01((age_f - 36.0f) / 38.0f));
-      p.z += (-0.00125f * sulc_w + 0.00105f * roof_w + 0.00072f * pre_lo_w) * ant_mask * h_scale;
+      p.z += (-0.00125f * sulc_w + 0.00105f * roof_w + 0.00036f * pre_lo_w) * ant_mask * h_scale;
     }
 
     // Nasal bridge, alar width, length & tip tilt

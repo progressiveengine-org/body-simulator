@@ -687,7 +687,8 @@ bool render_pathtraced_frame(
         const float blur_l = 0.25f * (luma_buf[ci - 1u] + luma_buf[ci + 1u] +
                                       luma_buf[ci - static_cast<size_t>(W)] + luma_buf[ci + static_cast<size_t>(W)]);
         const float detail = std::clamp((c_l - blur_l) / std::max(0.05f, c_l), -0.35f, 0.35f);
-        const float gain = 1.0f + detail * 0.14f;
+        const float sharp_k = (opt.spp >= 56) ? 0.18f : 0.14f;
+        const float gain = 1.0f + detail * sharp_k;
         aov[ci].radiance = aov[ci].radiance * gain;
       }
     }

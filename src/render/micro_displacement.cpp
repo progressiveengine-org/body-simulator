@@ -293,11 +293,12 @@ MicroDisplacementReport apply_head_micro_displacement(
         e = e2;
       }
 
-      // 2. Collect upper-neck triangles of live posed `Skin_IntegumentTorso`
-      struct TTri { V3d a, b, c, na, nb, nc; };
+      // 2. Collect upper-neck triangles of live posed `Skin_IntegumentTorso` (including vertex AO for seamless weld!)
+      struct TTri { V3d a, b, c, na, nb, nc; float aoa, aob, aoc; };
       std::vector<TTri> t_tris;
       const size_t tnv = live_torso->positions.size() / 3u;
       const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
+      const bool has_tao = (live_torso->vertex_ao.size() == tnv);
       auto rtp = [&](uint32_t j) -> V3d {
         return {live_torso->positions[j * 3u], live_torso->positions[j * 3u + 1u], live_torso->positions[j * 3u + 2u]};
       };
@@ -305,15 +306,18 @@ MicroDisplacementReport apply_head_micro_displacement(
         return has_tn ? norm3({live_torso->normals[j * 3u], live_torso->normals[j * 3u + 1u], live_torso->normals[j * 3u + 2u]})
                       : V3d{0.0f, 0.0f, 1.0f};
       };
+      auto rtao = [&](uint32_t j) -> float {
+        return has_tao ? (static_cast<float>(live_torso->vertex_ao[j]) / 255.0f) : 0.90f;
+      };
       for (size_t t = 0u; t + 2u < live_torso->indices.size(); t += 3u) {
         const uint32_t ia = live_torso->indices[t], ib = live_torso->indices[t + 1u], ic = live_torso->indices[t + 2u];
         if (ia >= tnv || ib >= tnv || ic >= tnv) continue;
         const V3d a = rtp(ia), b = rtp(ib), c = rtp(ic);
         if (std::max({a.y, b.y, c.y}) < neck_y_lo - 0.085f) continue;
-        t_tris.push_back({a, b, c, rtn(ia), rtn(ib), rtn(ic)});
+        t_tris.push_back({a, b, c, rtn(ia), rtn(ib), rtn(ic), rtao(ia), rtao(ib), rtao(ic)});
       }
 
-      auto closest_tri = [&](V3d pt, const TTri& tr, V3d& out_q, V3d& out_n) -> float {
+      auto closest_tri = [&](V3d pt, const TTri& tr, V3d& out_q, V3d& out_n, float& out_ao) -> float {
         const V3d ab = sub3(tr.b, tr.a), ac = sub3(tr.c, tr.a), ap = sub3(pt, tr.a);
         const float d1 = dot3(ab, ap), d2 = dot3(ac, ap);
         float u = 0.0f, v = 0.0f;
@@ -354,11 +358,12 @@ MicroDisplacementReport apply_head_micro_displacement(
         const float w = 1.0f - u - v;
         out_q = add3(add3(mul3(tr.a, w), mul3(tr.b, u)), mul3(tr.c, v));
         out_n = norm3(add3(add3(mul3(tr.na, w), mul3(tr.nb, u)), mul3(tr.nc, v)));
+        out_ao = tr.aoa * w + tr.aob * u + tr.aoc * v;
         const V3d df = sub3(out_q, pt);
         return dot3(df, df);
       };
 
-      struct NMatch { V3d orig; V3d delta; V3d tn; };
+      struct NMatch { V3d orig; V3d delta; V3d tn; float tao; };
       std::vector<NMatch> matches;
       matches.reserve(256u);
       if (!t_tris.empty()) {
@@ -367,21 +372,24 @@ MicroDisplacementReport apply_head_micro_displacement(
           const V3d pt{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
           float best_d2 = 1e9f;
           V3d best_q = pt, best_n{0.0f, 0.0f, 1.0f};
+          float best_ao = 0.90f;
           for (const auto& tr : t_tris) {
             V3d q{}, qn{};
-            const float d2 = closest_tri(pt, tr, q, qn);
-            if (d2 < best_d2) { best_d2 = d2; best_q = q; best_n = qn; }
+            float qao = 0.90f;
+            const float d2 = closest_tri(pt, tr, q, qn, qao);
+            if (d2 < best_d2) { best_d2 = d2; best_q = q; best_n = qn; best_ao = qao; }
           }
           if (best_d2 < 0.040f * 0.040f) {
-            // Flush +0.35 mm outward surface match (100% eliminates last 2 micro-pixels of neck-seam crack!)
-            const V3d flush_q = add3(best_q, mul3(best_n, 0.00035f));
-            matches.push_back({pt, sub3(flush_q, pt), best_n});
+            // Exact tangent-flush match on live torso surface; sub-surface bevel tuck is applied per vertex below
+            // so the very open rim dives -0.35 mm cleanly UNDER torso skin (zero overhanging shadow-ray cliff!)
+            matches.push_back({pt, sub3(best_q, pt), best_n, best_ao});
           }
         }
       }
       if (!matches.empty()) {
         constexpr float kFeatherPos = 0.032f;
-        constexpr float kFeatherNrm = 0.024f;
+        constexpr float kFeatherNrm = 0.026f;
+        const bool has_pao = (p.vertex_ao.size() == nv);
         for (size_t i = 0u; i < nv; ++i) {
           if (p.vertex_uv[i * 2u + 1u] > 0.28f) continue;
           const V3d pt{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
@@ -395,9 +403,12 @@ MicroDisplacementReport apply_head_micro_displacement(
           if (best_m != nullptr) {
             const float d = std::sqrt(best_d2);
             const float wp = 1.0f - smooth01(0.0f, kFeatherPos, d);
-            p.positions[i * 3u]      += best_m->delta.x * wp;
-            p.positions[i * 3u + 1u] += best_m->delta.y * wp;
-            p.positions[i * 3u + 2u] += best_m->delta.z * wp;
+            // Smooth zero-cliff sub-surface tuck: -0.35 mm inside torso at open rim (`d=0`), crossing 0.00 mm
+            // tangent-flush around `d~4.5 mm`, and +0.16 mm cleanly outside above (`d>=10 mm`)!
+            const float tuck_n = (-0.00035f + 0.00051f * smooth01(0.0f, 0.010f, d)) * wp;
+            p.positions[i * 3u]      += best_m->delta.x * wp + best_m->tn.x * tuck_n;
+            p.positions[i * 3u + 1u] += best_m->delta.y * wp + best_m->tn.y * tuck_n;
+            p.positions[i * 3u + 2u] += best_m->delta.z * wp + best_m->tn.z * tuck_n;
             if (d < kFeatherNrm) {
               const float wn = 1.0f - smooth01(0.0f, kFeatherNrm, d);
               const V3d nn = norm3(add3(mul3({p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]}, 1.0f - wn),
@@ -405,6 +416,11 @@ MicroDisplacementReport apply_head_micro_displacement(
               p.normals[i * 3u] = nn.x;
               p.normals[i * 3u + 1u] = nn.y;
               p.normals[i * 3u + 2u] = nn.z;
+              if (has_pao) {
+                const float ao0 = static_cast<float>(p.vertex_ao[i]) / 255.0f;
+                const float ao1 = ao0 * (1.0f - wn) + best_m->tao * wn;
+                p.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 80L, 255L));
+              }
             }
           }
         }

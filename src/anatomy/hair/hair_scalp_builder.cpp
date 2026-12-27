@@ -192,7 +192,9 @@ void HairBuildState::build_scalp_layer() {
         if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.045f && root_p.y < ear_min_y + 0.042f * h_scale) {
           len_m *= 0.18f;  // Clean tapered European barber nape (ZERO hanging dark squiggles behind/below ears!)
         } else if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.070f && root_p.y < ear_min_y + 0.018f * h_scale && root_n.z < -0.20f) {
-          len_m *= 0.42f;  // Neat tapered medium-long posterior nape hairline (Lukas Ref 1!)
+          // Keep center nape neatly tapered while preserving Lukas Ref 1 soft layered wisps behind his earlobes!
+          const float post_aur = smoothstep01(0.036f * h_scale, 0.056f * h_scale, std::fabs(root_p.x));
+          len_m *= (0.42f + 0.38f * post_aur);
         }
         len_m *= (0.84f + 0.32f * rand01(seed + 3u)) * h_scale;
 
@@ -228,10 +230,14 @@ void HairBuildState::build_scalp_layer() {
               q = root_p + to_tie * t + root_n * (lift * std::sin(t * kPi) * (1.0f - 0.55f * t));
             }
             const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
-            // Organic lateral lock weave across forehead/crown breaks uniform parallel "comb-rail" stripes on Hannah's ponytail!
-            const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0026f +
-                                 rand_signed(seed + 19u) * 0.0042f) * h_scale * std::sin(t * kPi);
-            q = q + side_v * weave;
+            // Natural off-center soft diagonal sweep toward temples + organic overlapping lock weave on Hannah's
+            // ponytail crown (completely breaks rigid vertical parallel brush/comb-rail stripes!)
+            const float diag_part = ((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
+                                    smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
+                                    0.0105f * h_scale * std::sin(t * kPi * 0.92f);
+            const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0038f +
+                                 rand_signed(seed + 19u) * 0.0056f) * h_scale * std::sin(t * kPi);
+            q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;
             const float clr = (0.0015f + 0.0034f * std::sin(t * kPi) + (is_flyaway ? 0.0026f : 0.0f)) * clr_scale * h_scale;
             if (t < 0.88f) {
               q = deflect_around_auricles(q);
@@ -288,7 +294,12 @@ void HairBuildState::build_scalp_layer() {
             const float along_n = dot3(flow, surf_n);
             V3 tang_dir = norm3(flow - surf_n * along_n);
             if (cur.y < head_c.y - 0.015f * h_scale && t > 0.32f) {
-              tang_dir = norm3(tang_dir * 0.45f + V3{side_sign * 0.08f, -0.96f, -0.14f} * 0.55f);
+              // Medium-long post-auricular locks flare gently outward at tips right behind earlobes (Lukas Ref 1!)
+              const float nape_flick = (cfg.len_back_m >= 0.045f && cfg.len_back_m < 0.075f &&
+                                        std::fabs(root_p.x) > 0.038f * h_scale && cur.y < ear_min_y + 0.020f * h_scale)
+                                           ? (0.28f * t)
+                                           : 0.0f;
+              tang_dir = norm3(tang_dir * 0.45f + V3{side_sign * (0.08f + nape_flick), -0.96f, -0.14f} * 0.55f);
             }
             V3 nxt = cur + tang_dir * step_len;
 

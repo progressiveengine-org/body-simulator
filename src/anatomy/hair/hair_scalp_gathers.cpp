@@ -262,6 +262,40 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             1.05f, h_mat, 4u, 4u, 1.0f, 0.44f, 0.96f, rand_signed(hseed + 7u) * 0.10f);
         ++res.scalp_strands;
       }
+
+      // Delicate backlit sub-auricular & lateral nape baby-hair wisps escaping softly behind ears onto neck (Ref 2 & 3!)
+      const int n_nape_side = static_cast<int>(std::max(10.0f, 19.0f * dens_sc));
+      for (int side = 0; side < 2; ++side) {
+        const float s = (side == 0) ? 1.0f : -1.0f;
+        for (int ni = 0; ni < n_nape_side; ++ni) {
+          const uint32_t nseed = 0x9A9Eu + static_cast<uint32_t>((side * 64 + ni) * 374761393u);
+          const float fn = static_cast<float>(ni) / static_cast<float>(std::max(1, n_nape_side - 1));
+          const V3 root_n{
+              s * (ear_x_root - (0.014f + 0.016f * fn) * h_scale + rand_signed(nseed + 1u) * 0.003f * h_scale),
+              ear_min_y - (0.002f + 0.022f * fn) * h_scale,
+              ear_z_post - (0.008f + 0.018f * fn) * h_scale,
+          };
+          const float nlen = (0.024f + 0.032f * rand01(nseed + 2u)) * h_scale;
+          const float nph = rand01(nseed + 3u) * 2.0f * kPi;
+          wisp_sp.clear();
+          constexpr int kNS = 7;
+          for (int k = 0; k <= kNS; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(kNS);
+            V3 q = root_n + V3{
+                s * (0.0045f * u + 0.0042f * u * u + 0.0018f * std::sin(u * 2.2f * kPi + nph)) * h_scale,
+                -nlen * u,
+                (0.0055f * std::sin(u * kPi * 0.85f) - 0.0060f * u * u) * h_scale,
+            };
+            if (q.y > head_c.y - 0.14f * h_scale) q = collider.push_outside(q, 0.0014f * h_scale);
+            wisp_sp.push_back(q);
+          }
+          const uint8_t n_mat = pick_strand_mat(nseed, root_n, false);
+          emit_tapered_strand_tube(
+              scalp_mesh, wisp_sp, (0.00014f + 0.00006f * rand01(nseed + 4u)) * shaft_scale * h_scale,
+              1.08f, n_mat, 4u, 3u, 0.85f, 0.44f, 0.92f, rand_signed(nseed + 5u) * 0.10f);
+          ++res.scalp_strands;
+        }
+      }
     }
   }
 }
