@@ -25,6 +25,17 @@ vec3 agxQuick(vec3 c) {
   c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
   return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
 }
+float bgHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float bgNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(bgHash(i), bgHash(i + vec2(1.0, 0.0)), u.x),
+             mix(bgHash(i + vec2(0.0, 1.0)), bgHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
 void main() {
   vec2 ctr = vUv - vec2(0.50, 0.56);
   float r = length(ctr * vec2(1.15, 0.92));
@@ -47,7 +58,19 @@ void main() {
     bgEdge = vec3(0.006, 0.008, 0.012); bgCenter = vec3(0.038, 0.044, 0.056); bgTop = vec3(0.012, 0.015, 0.022);
   }
   vec3 col = mix(bgEdge, bgTop, vGrad * 0.55);
-  col = mix(col, bgCenter, spot * 0.92) * uExposure;
+  col = mix(col, bgCenter, spot * 0.92);
+  if (uLightPreset >= 4) {
+    float nBg = bgNoise(vUv * vec2(3.2, 2.2) + vec2(1.7, 4.3)) * 0.65
+              + bgNoise(vUv * vec2(6.5, 4.8) + vec2(5.1, 2.9)) * 0.35;
+    float softFalloff = mix(0.88, 1.12, nBg) * (0.92 + 0.10 * smoothstep(0.10, 0.90, vUv.x));
+    float bokeh1 = exp(-pow(length((vUv - vec2(0.16, 0.72)) * vec2(1.0, 1.35)) / 0.13, 2.0));
+    float bokeh2 = exp(-pow(length((vUv - vec2(0.84, 0.64)) * vec2(1.0, 1.25)) / 0.16, 2.0));
+    float bokeh3 = exp(-pow(length((vUv - vec2(0.74, 0.80)) * vec2(1.0, 1.30)) / 0.10, 2.0));
+    vec3 bkTint = (uLightPreset == 5) ? vec3(0.15, 0.088, 0.040)
+                : ((uLightPreset == 4) ? vec3(0.075, 0.095, 0.118) : vec3(0.068, 0.064, 0.056));
+    col = col * softFalloff + bkTint * (bokeh1 * 0.24 + bokeh2 * 0.28 + bokeh3 * 0.16);
+  }
+  col *= uExposure;
   if (uDirectOut == 1) fragColor = vec4(agxQuick(col), 1.0);
   else fragColor = vec4(col * uHdrEncode, 1.0);
   fragNorm = vec4(0.5, 0.5, 1.0, 0.0);
@@ -161,7 +184,7 @@ void main() {
   fragNorm = vec4(nView * 0.5 + 0.5, 0.55 * fade);
 }`;
 
-// Dual-Scale Depth-Normal Screen-Space Ambient Occlusion (SSAO / Alchemy-HBAO)
+// True SIGGRAPH 2016 Jimenez Ground-Truth Ambient Occlusion (GTAO) — analytical horizon cosine integration!
 const SSAO_FS = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -192,45 +215,65 @@ void main() {
 
   vec3 p0 = viewPosFromDepth(vUv, d0);
   vec3 n0 = normalize(nData.xyz * 2.0 - 1.0);
+  vec3 viewV = normalize(-p0);
+  float distZ = max(-p0.z, 0.05);
 
-  // Orthonormal tangent frame around view-space normal
-  vec3 up = abs(n0.z) < 0.92 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-  vec3 t1 = normalize(cross(up, n0));
-  vec3 t2 = cross(n0, t1);
+  const float PI = 3.14159265359;
+  const float HALF_PI = 1.57079632679;
+  float worldRad = clamp(max(uRadiusMacro, uRadiusMicro * 2.5), 0.012, 0.28);
+  vec4 rClip = uProj * vec4(worldRad, 0.0, -distZ, 1.0);
+  float uvRad = clamp(abs(rClip.x / max(rClip.w, 1e-4)) * 0.5, uTexelSize.x * 3.0, 0.11);
 
-  float rotA = ign(gl_FragCoord.xy) * 6.2831853;
-  float occ = 0.0;
-  const int N_TAPS = 16;
-  for (int i = 0; i < N_TAPS; ++i) {
-    float fi = float(i);
-    // Alternate micro (interdental / sutures / joints) and macro (orbits / ribcage / floor contact) scales!
-    bool isMacro = (i >= 8);
-    float rad = isMacro ? uRadiusMacro : uRadiusMicro;
-    float u = (fi + 0.5) / float(N_TAPS);
-    float th = fi * 2.39996323 + rotA;
-    float rH = sqrt(u) * (isMacro ? 1.0 : 0.85);
-    float zH = 0.14 + 0.84 * fract(fi * 0.61803399 + rotA * 0.15915);
-    vec3 dir = normalize(t1 * (cos(th) * rH) + t2 * (sin(th) * rH) + n0 * zH);
-    vec3 sampleP = p0 + dir * (rad * (0.28 + 0.72 * fract(fi * 0.381966 + rotA * 0.11)));
+  float noisePhi = ign(gl_FragCoord.xy);
+  float noiseStep = fract(noisePhi * 1.61803399 + 0.37);
+  float visSum = 0.0;
+  const int N_SLICES = 3;
+  const int N_STEPS = 3;
 
-    vec4 spClip = uProj * vec4(sampleP, 1.0);
-    vec2 spUv = (spClip.xy / spClip.w) * 0.5 + 0.5;
-    if (spUv.x <= 0.002 || spUv.x >= 0.998 || spUv.y <= 0.002 || spUv.y >= 0.998) continue;
+  for (int sl = 0; sl < N_SLICES; ++sl) {
+    float phi = (float(sl) + noisePhi) * (PI / float(N_SLICES));
+    vec2 dirUv = vec2(cos(phi), sin(phi));
+    vec3 sliceDir = vec3(dirUv, 0.0);
+    vec3 orthoDir = sliceDir - viewV * dot(sliceDir, viewV);
+    vec3 axis = normalize(cross(sliceDir, viewV));
+    vec3 projN = n0 - axis * dot(n0, axis);
+    float projNLen = length(projN);
+    if (projNLen < 1e-4) { visSum += 1.0; continue; }
+    float cosGamma = clamp(dot(projN, viewV) / projNLen, -1.0, 1.0);
+    float sgnGamma = (dot(projN, orthoDir) >= 0.0) ? 1.0 : -1.0;
+    float gamma = sgnGamma * acos(cosGamma);
 
-    float sd = texture(uDepthTex, spUv).r;
-    if (sd >= 0.99992) continue;
-    vec3 pOcc = viewPosFromDepth(spUv, sd);
-    vec3 diff = pOcc - p0;
-    float dist = length(diff);
-    float rangeW = 1.0 - smoothstep(rad * 0.55, rad * 1.45, dist);
-    float nd = dot(n0, diff / max(dist, 1e-4));
-    float grazing = 1.0 - clamp(n0.z, 0.0, 1.0);
-    float bias = (isMacro ? 0.09 : 0.06) + 0.16 * grazing;
-    occ += smoothstep(bias, 0.44, nd) * rangeW * (isMacro ? 0.85 : 1.15);
+    float maxCos0 = -1.0;
+    float maxCos1 = -1.0;
+    for (int side = 0; side < 2; ++side) {
+      float sSign = (side == 0) ? 1.0 : -1.0;
+      float cMax = -1.0;
+      for (int st = 0; st < N_STEPS; ++st) {
+        float frac = (float(st) + 0.25 + 0.65 * noiseStep) / float(N_STEPS);
+        vec2 sUv = vUv + dirUv * (sSign * uvRad * frac * frac);
+        if (sUv.x <= 0.002 || sUv.x >= 0.998 || sUv.y <= 0.002 || sUv.y >= 0.998) continue;
+        float sd = texture(uDepthTex, sUv).r;
+        if (sd >= 0.99992) continue;
+        vec3 pS = viewPosFromDepth(sUv, sd);
+        vec3 delta = pS - p0;
+        float dist = length(delta);
+        if (dist < 1e-4) continue;
+        float hCos = dot(delta / dist, viewV);
+        float falloff = 1.0 - smoothstep(worldRad * 0.45, worldRad * 1.45, dist);
+        cMax = max(cMax, mix(-1.0, hCos, falloff));
+      }
+      if (side == 0) maxCos0 = cMax;
+      else maxCos1 = cMax;
+    }
+    float h1 = gamma + max(-acos(clamp(maxCos1, -1.0, 1.0)) - gamma, -HALF_PI);
+    float h2 = gamma + min( acos(clamp(maxCos0, -1.0, 1.0)) - gamma,  HALF_PI);
+    float a1 = -cos(2.0 * h1 - gamma) + cosGamma + 2.0 * h1 * sin(gamma);
+    float a2 = -cos(2.0 * h2 - gamma) + cosGamma + 2.0 * h2 * sin(gamma);
+    visSum += clamp(projNLen * 0.25 * (a1 + a2), 0.0, 1.0);
   }
-  float grazeFade = smoothstep(0.12, 0.34, clamp(n0.z, 0.0, 1.0));
-  float ao = clamp(1.0 - (occ / float(N_TAPS)) * 1.90 * uStrength * nData.a * grazeFade, 0.16, 1.0);
-  float linDepth = clamp(-p0.z * 0.125, 0.0, 1.0);
+  float gtao = clamp(visSum / float(N_SLICES), 0.0, 1.0);
+  float ao = clamp(mix(1.0, gtao, clamp(uStrength * nData.a * 1.05, 0.0, 1.0)), 0.14, 1.0);
+  float linDepth = clamp(distZ * 0.125, 0.0, 1.0);
   fragColor = vec4(ao, linDepth, 0.0, 1.0);
 }`;
 

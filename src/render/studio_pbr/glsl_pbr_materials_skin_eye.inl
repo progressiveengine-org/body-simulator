@@ -207,7 +207,12 @@ R"GLSL(  } else if (vMat > 46.5) {
         moistConj = mix(moistConj, moistConj * vec3(1.01, 0.96, 0.82), sclAge * (0.20 + 0.36 * pingW));
       }
       baseCol = moistConj * mix(vec3(0.42, 0.34, 0.35), vec3(1.0), clamp(sclSh, 0.12, 1.0));
-      rough = 0.034; sss = 0.68; coat = 1.00; coatRough = 0.009; f0Scalar = 0.028;
+      // Physical concave lower-eyelid tear meniscus prism (catches razor-sharp living specular catchlight line!)
+      float menisY = exp(-pow((vUv.y - 0.385) / 0.022, 2.0)) * (1.0 - smoothstep(0.18, 0.42, abs(vUv.x - 0.5)));
+      if (menisY > 0.02) {
+        n = normalize(n + vec3(0.0, 0.34 * menisY, 0.08 * menisY));
+      }
+      rough = mix(0.034, 0.012, menisY); sss = 0.68; coat = 1.00; coatRough = mix(0.009, 0.005, menisY); f0Scalar = 0.028;
       sssTint = mix(vec3(0.96, 0.62, 0.54), vec3(0.94, 0.78, 0.24), jaundS * 0.65);
     } else {
       float m = fbm3(vRestPos * 420.0);
@@ -365,20 +370,32 @@ R"GLSL(  } else if (vMat > 46.5) {
       float normStr = (0.68 + 0.18 * ageEl + 0.56 * gerElF + 0.18 * lipMask) * uRelief;
       n = perturbNormalUv(n, vWorldPos, vUv, gradUv, normStr);
 
-      // Stage 4.34 Anti-Aliased DSLR Micro-Pore Specular Sparkle Layer (breaks waxy oval highlights into living pores!)
+      // Stage 4.34 + 4.40 Zonal Anisotropic Langer-Line Micro-Pore Specular Relief (finer cheeks, larger T-zone pores,
+      // and rhomboidal cross-hatched solar-elastosis micro-ridges on 70-95y faces!)
       float pxF = length(fwidth(vRestPos));
       float fadePoreF = (1.0 - smoothstep(0.00028, 0.0018, pxF)) * (1.0 - lipMask * 0.90);
       if (fadePoreF > 0.02) {
-        float ePf = 0.00065;
-        vec3 pSc = vRestPos * 920.0;
-        float pf0 = sqrt(clamp(voronoiEdge3(pSc) * 1.45, 0.0, 1.0));
-        float pfx = sqrt(clamp(voronoiEdge3((vRestPos + vec3(ePf, 0.0, 0.0)) * 920.0) * 1.45, 0.0, 1.0));
-        float pfy = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, ePf, 0.0)) * 920.0) * 1.45, 0.0, 1.0));
-        float pfz = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, ePf)) * 920.0) * 1.45, 0.0, 1.0));
-        vec3 gPf = vec3(pfx - pf0, pfy - pf0, pfz - pf0) * (0.28 * fadePoreF * uRelief);
+        float ePf = 0.00062;
+        float tZoneP = exp(-pow(aduF / 0.044, 2.0)) * smoothstep(0.42, 0.52, vUv.y) * (1.0 - smoothstep(0.68, 0.78, vUv.y));
+        vec3 pFreq = mix(vec3(1080.0, 1220.0, 1080.0), vec3(790.0, 680.0, 790.0), tZoneP);
+        pFreq = mix(pFreq, vec3(740.0, 920.0, 740.0), gerElF * 0.55);
+        float pf0 = sqrt(clamp(voronoiEdge3(vRestPos * pFreq) * 1.45, 0.0, 1.0));
+        float pfx = sqrt(clamp(voronoiEdge3((vRestPos + vec3(ePf, 0.0, 0.0)) * pFreq) * 1.45, 0.0, 1.0));
+        float pfy = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, ePf, 0.0)) * pFreq) * 1.45, 0.0, 1.0));
+        float pfz = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, ePf)) * pFreq) * 1.45, 0.0, 1.0));
+        float pAmp = (0.25 + 0.14 * tZoneP + 0.16 * gerElF) * fadePoreF * uRelief;
+        vec3 gPf = vec3(pfx - pf0, pfy - pf0, pfz - pf0) * pAmp;
         gPf -= n * dot(gPf, n);
         n = normalize(n - gPf);
-        cavOcc = clamp(cavOcc * (0.84 + 0.20 * pf0), 0.14, 1.0);
+        cavOcc = clamp(cavOcc * (0.83 + 0.21 * pf0), 0.14, 1.0);
+      }
+
+      // Moist tarsal eyelid-margin tear-film strip & pink medial-canthus lacrimal caruncle transition!
+      float tarsalWet = exp(-pow((aduF - 0.058) / 0.028, 2.0)) * exp(-pow((vUv.y - 0.556) / 0.0075, 2.0)) * (1.0 - lipMask);
+      float caruncleM = exp(-pow((aduF - 0.026) / 0.0085, 2.0)) * exp(-pow((vUv.y - 0.562) / 0.0080, 2.0)) * (1.0 - lipMask);
+      float lidWetAmt = clamp(tarsalWet * 0.72 + caruncleM * 0.90, 0.0, 1.0);
+      if (caruncleM > 0.03) {
+        baseCol = mix(baseCol, baseCol * vec3(1.10, 0.62, 0.64) + vec3(0.022, 0.004, 0.006), caruncleM * 0.58);
       }
 
       // Thin auricular & nasal-ala translucent SSS boost via BFAC0001 UV region!
@@ -391,11 +408,13 @@ R"GLSL(  } else if (vMat > 46.5) {
       float cristaSharp = smoothstep(0.72, 0.96, cavOcc) * (1.0 - lipDry * 0.90);
       float gerBonyFace = clamp(zUpper * 0.85 + noseAlaUv * 0.65, 0.0, 1.0);
       float gerMatteAdd = gerElF * mix(0.15, 0.03, gerBonyFace) * (1.0 - lipWet);
-      skinSpecOcc    = cavOcc;
+      skinSpecOcc    = mix(cavOcc, 1.0, lidWetAmt * 0.85);
       skinDualMix    = mix(0.72, 0.58, gerElF);
       // Velvety-satin physiological skin roughness (0.30-0.46 cheeks/forehead -> kills silicone/porcelain forehead shine!)
-      rough          = clamp(mix(0.46, 0.29, mapSeb) + 0.16 * poreRoughBoost + gerMatteAdd - 0.03 * cristaSharp - 0.10 * sweatS + 0.10 * lipDry - 0.16 * lipWet, 0.12, 0.74);
-      skinDualRough2 = clamp(mix(0.74, 0.56, mapSeb) + 0.06 * ageEl + 0.10 * gerElF + 0.09 * poreRoughBoost + 0.04 * lipDry - 0.24 * lipWet, 0.28, 0.90);
+      rough          = clamp(mix(0.46, 0.29, mapSeb) + 0.16 * poreRoughBoost + gerMatteAdd - 0.03 * cristaSharp - 0.10 * sweatS + 0.10 * lipDry - 0.16 * lipWet - 0.24 * lidWetAmt, 0.06, 0.74);
+      skinDualRough2 = clamp(mix(0.74, 0.56, mapSeb) + 0.06 * ageEl + 0.10 * gerElF + 0.09 * poreRoughBoost + 0.04 * lipDry - 0.24 * lipWet - 0.28 * lidWetAmt, 0.18, 0.90);
+      coat           = max(coat, lidWetAmt * 0.78);
+      coatRough      = mix(coatRough, 0.032, lidWetAmt);
       sss            = clamp(mix(0.90, 0.48, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl - 0.12 * gerElF) +
                              0.18 * earThinUv + 0.14 * noseAlaUv + 0.09 * lipMask, 0.28, 0.98);
       coat           = clamp(0.014 + 0.068 * mapSeb * (1.0 - 0.58 * gerElF) + 0.06 * lipDry + 0.66 * lipWet + 0.34 * sweatS, 0.010, 0.78) * cavOcc;

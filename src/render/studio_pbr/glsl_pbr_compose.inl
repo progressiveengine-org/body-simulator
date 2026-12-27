@@ -126,23 +126,41 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
   float coatOccIbl = clamp(pow(ndv + bakedAo, exp2(-16.0 * coatRough - 1.0)) - 1.0 + bakedAo, 0.0, 1.0);
 
   vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
-  // Translucent pearlescent epimysial velvet sheen on grazing angles (replaces harsh plastic clearcoat!)
+  // Translucent pearlescent epimysial velvet sheen on soft tissue + Estevez-Kulla (2017) Charlie Microfiber Sheen on woven textiles!
   float isSoftTissue = step(35.5, vMat) * (1.0 - step(41.5, vMat));
+  float isWovenCloth = step(187.5, vMat) * (1.0 - step(194.5, vMat));
   float sheenAmt = max(epimysSheen, 0.12 * isSoftTissue);
   vec3 sheenTint = (epimysSheen > 0.01) ? epimysCol : mix(vec3(0.94, 0.82, 0.78), sssTint, 0.35);
-  vec3 sheenCol = sheenTint * pow(1.0 - ndv, 3.1) * sheenAmt *
-                  (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
+  vec3 sheenCol;
+  if (isWovenCloth > 0.5 && sheenAmt > 0.01) {
+    float clothSheenR = clamp(mix(0.54, 0.76, rough), 0.42, 0.86);
+    float chKey  = evalCharlieSheen(n, v, lKey,  clothSheenR);
+    float chFill = evalCharlieSheen(n, v, lFill, clothSheenR);
+    float chRim  = evalCharlieSheen(n, v, lRim,  clothSheenR);
+    float fuzzAo = 0.34 + 0.66 * bakedAo;
+    sheenCol = sheenTint * sheenAmt * fuzzAo *
+               (keyIrr * (chKey * (0.26 + 0.74 * shadow) * 0.44)
+              + fillIrr * (chFill * 0.34 * fillVis)
+              + rimIrr  * (chRim  * 0.68 * rimVis));
+  } else {
+    sheenCol = sheenTint * pow(1.0 - ndv, 3.1) * sheenAmt *
+               (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
+  }
   vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * (0.78 * fillVis) + rimIrr * ndlRim * (0.44 * rimVis) + sssContrib);
   // Sculptural photographic key-hemisphere IBL occlusion & richer shadow depth (kills flat ambient clay look!)
   float iblShDiff = 0.72 + 0.28 * shadow;
   float iblShSpec = 0.58 + 0.42 * shadow;
   vec3 envDiff    = baseCol * iblDiff * (0.19 * bakedAo + 0.038) * iblShDiff;
   vec3 envSpec    = (iblSpec * fresIbl * specOccIbl + iblCoat * fresCoat * (0.42 * coatOccIbl)) * skinSpecOcc * iblShSpec;
-  // Vellus Peach-Fuzz micro-hair retro-reflective grazing halo along cheeks, jawline & nasal ridge!
+  // Vellus Peach-Fuzz micro-hair Charlie retro-reflective grazing halo along cheeks, jawline & nasal ridge!
   if (skinPeachFuzz > 0.005) {
-    float fuzzRim = pow(1.0 - ndv, 3.6) * skinPeachFuzz * (0.40 + 0.60 * bakedAo);
+    float chFuzzKey = evalCharlieSheen(nGeoSafe, v, lKey, 0.62);
+    float chFuzzRim = evalCharlieSheen(nGeoSafe, v, lRim, 0.56);
+    float fuzzRim = pow(1.0 - ndv, 3.4) * skinPeachFuzz * (0.40 + 0.60 * bakedAo);
     float lightWrapF = clamp(dot(nGeoSafe, lKey) * 0.55 + 0.45, 0.15, 1.0);
-    sheenCol += skinPeachCol * fuzzRim * (keyIrr * lightWrapF * (0.28 + 0.72 * shadow) * 0.38 + rimIrr * 0.58 + fillIrr * 0.24);
+    sheenCol += skinPeachCol * (
+        fuzzRim * (keyIrr * lightWrapF * (0.24 + 0.76 * shadow) * 0.26 + rimIrr * 0.42 + fillIrr * 0.20)
+      + (skinPeachFuzz * (0.45 + 0.55 * bakedAo)) * (keyIrr * chFuzzKey * (0.28 + 0.72 * shadow) * 0.14 + rimIrr * chFuzzRim * 0.24));
   }
 
   // Stage 4.8 (v117) Full Chiang (2016) R/TT/TRT + Zinke (2008) Dual Scattering Multi-Bounce Hair BRDF (> HairWorks!):

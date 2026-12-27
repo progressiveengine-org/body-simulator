@@ -44,6 +44,7 @@ void build_mammary_glandular_tree(AttachContext& ctx, const EnvelopeContext& env
   TissueMeshAccum& acc_mam = *ctx.acc_mam;
   const float mam_rx = ctx.mam_rx;
   const float mam_ry = ctx.mam_ry;
+  const float mam_proj = ctx.mam_proj;
   const float ptosis_m = ctx.ptosis_m;
   const float gland_sc = ctx.gland_sc;
   float& mam_x_off = ctx.mam_x_off;
@@ -53,9 +54,6 @@ void build_mammary_glandular_tree(AttachContext& ctx, const EnvelopeContext& env
   auto eval_45_55_offset = [&](float u_norm, float cph, float sph) -> float {
       return gravity_draped_breast_offset(u_norm, cph, sph, is_male, mam_proj);
     };
-#if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
-const float mam_proj = ctx.mam_proj;
-#endif
   if (do_mam) {
     for (int si = 0; si < 2; ++si) {
       const float s = (si == 0) ? 1.0f : -1.0f;  // +1 = Left, -1 = Right
@@ -649,7 +647,7 @@ void assemble_adipose_layer_meshes(AttachContext& ctx, const EnvelopeContext& en
   const std::vector<V3>& pts_sat_intact = env.pts_sat_intact;
   const bool do_per = ctx.do_per;
   TissueMeshAccum& acc_per = *ctx.acc_per;
-  std::vector<uint8_t>& pr_clean_saved = env.pr_clean_saved;
+  const std::vector<uint8_t>& pr_clean_saved = env.pr_clean_saved;
   // ================================================================================================
   // 6. `Adipose_PerinealGenital` (`FMA20462`, 7th Layer — FULL EDITION ONLY, morph=1, rig=1!):
   //    High-detail clinical adult external perineal & genital adipose-mucosal structures dynamically
@@ -670,7 +668,6 @@ void assemble_adipose_layer_meshes(AttachContext& ctx, const EnvelopeContext& en
     ++res.layers_built;
     skel.parts.push_back(std::move(acc->mesh));
   }
-  return res;
 }
 
 }  // namespace adipose_detail

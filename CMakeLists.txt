@@ -83,9 +83,13 @@ add_library(bs_core STATIC
   src/anatomy/reproductive/female_uterocervix_vagina.cpp
   src/anatomy/reproductive/male_reproductive.cpp
   src/anatomy/reproductive/reproductive_primitives.cpp
-  src/anatomy/vascular_system.cpp
+  src/anatomy/vascular/vascular_axial_head.cpp
+  src/anatomy/vascular/vascular_geometry.cpp
+  src/anatomy/vascular/vascular_limbs_and_audit.cpp
   src/anatomy/nervous_system.cpp
-  src/anatomy/lymphatic_system.cpp
+  src/anatomy/lymphatic/lymphatic_axial.cpp
+  src/anatomy/lymphatic/lymphatic_geometry.cpp
+  src/anatomy/lymphatic/lymphatic_limbs_and_audit.cpp
   src/anatomy/adipose/adipose_body_envelope.cpp
   src/anatomy/adipose/adipose_fascia_attach.cpp
   src/anatomy/adipose/adipose_full_edition_layers.cpp
@@ -154,7 +158,9 @@ add_library(bs_core STATIC
   src/anatomy/pathology/pathology_dental_enamel.cpp
   src/anatomy/pathology/pathology_dental_restorative.cpp
   src/anatomy/skeleton_temporal_micro.cpp
-  src/anatomy/skeleton_micro_bones.cpp
+  src/anatomy/micro_bones/micro_bones_femur_spine.cpp
+  src/anatomy/micro_bones/micro_bones_lumbar_sacral.cpp
+  src/anatomy/micro_bones/micro_bones_molar.cpp
   src/anatomy/trabecular_mc.cpp
   src/anatomy/skeleton_rig.cpp
   src/anatomy/skeleton_ssm/ssm_common.cpp
@@ -244,7 +250,13 @@ if(PkgConfig_FOUND AND ZLIB_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern
   pkg_check_modules(BS_EGL QUIET egl glesv2)
   if(BS_EGL_FOUND)
     add_executable(bs_studio_render
-      tools/native_studio_render/bs_studio_render.cpp
+      tools/native_studio_render/studio_render/studio_render_cli.cpp
+      tools/native_studio_render/studio_render/studio_render_scene.cpp
+      tools/native_studio_render/studio_render/studio_render_integument.cpp
+      tools/native_studio_render/studio_render/studio_render_pose.cpp
+      tools/native_studio_render/studio_render/studio_render_gl_pipeline.cpp
+      tools/native_studio_render/studio_render/studio_render_passes.cpp
+      tools/native_studio_render/studio_render/studio_render_main.cpp
       external/progressive-engine/src/platform/pngwrite.cpp
     )
     target_include_directories(bs_studio_render PRIVATE

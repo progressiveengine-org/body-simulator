@@ -395,6 +395,23 @@ vec3 evalAnisoGGX(vec3 n, vec3 v, vec3 l, vec3 t, vec3 b, float roughT, float ro
   return D * Vis * F * msComp * ndl;
 }
 
+// Estevez & Kulla (2017) Sony Imageworks Charlie Microfiber Sheen BRDF with Neubelt-Pettineo visibility:
+// gives woven cotton, knit wool, flannel, denim, and facial vellus peach-fuzz authentic grazing fiber halos!
+float evalCharlieSheen(vec3 n, vec3 v, vec3 l, float rough) {
+  float ndl = max(dot(n, l), 0.0);
+  float ndv = max(dot(n, v), 1e-4);
+  if (ndl <= 0.0) return 0.0;
+  vec3 h = normalize(l + v);
+  float ndh = clamp(dot(n, h), 0.0, 1.0);
+  float a = clamp(rough * rough, 0.08, 1.0);
+  float invR = 1.0 / a;
+  float cos2h = ndh * ndh;
+  float sin2h = max(1.0 - cos2h, 0.0078125);
+  float D = (2.0 + invR) * pow(sin2h, invR * 0.5) / (2.0 * PI);
+  float Vis = 1.0 / max(4.0 * (ndl + ndv - ndl * ndv), 0.08);
+  return clamp(D * Vis * ndl, 0.0, 2.2);
+}
+
 // Variance-Preserving 3D Local-Frame Anisotropic Gabor Fascicle Field (Lagae 2009 + Heitz & Neyret 2018):
 // Evaluates continuous parallel longitudinal muscle/collagen bundles strictly perpendicular to bFib
 // with ZERO |p|*grad(bFib) swirl on curved fan/oblique/concentric muscles, plus exact analytical slope!
