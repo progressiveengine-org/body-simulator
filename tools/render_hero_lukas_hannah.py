@@ -63,7 +63,7 @@ def main() -> int:
     # or `--composite-only` so GitHub Actions renders all 5 portraits in parallel (with 2K 1536x2048 face macros!).
     pos_args = []
     only_shot = ""
-    macro_res = "2k"
+    macro_res = "1k"
     composite_only = False
     argv = sys.argv[1:]
     i = 0
@@ -81,7 +81,7 @@ def main() -> int:
             pos_args.append(argv[i])
             i += 1
 
-    tag = pos_args[0] if len(pos_args) > 0 else "v179"
+    tag = pos_args[0] if len(pos_args) > 0 else "v180"
     spp = pos_args[1] if len(pos_args) > 1 else "48"
     skin_res = pos_args[2] if len(pos_args) > 2 else "4096"
     out = os.path.join("hero_renders", tag)
@@ -115,7 +115,7 @@ def main() -> int:
     jobs = [
         ("lukas_courtyard", "01 Lukas Courtyard Plaza (Ref 1, 3:4)",
          base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
-                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.22", "--light-yaw", "0",
+                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.28", "--light-yaw", "0",
                  "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-x", "0.012", "--cam-y", "0.322", "--dist", "2.08",
                  "--fov", "32", "--pt-aperture", "6.8", "--width", "768", "--height", "1024", "--out", p_lukas]),
         ("hannah_hip", "02 Hannah Clinic Hip Clipboard (Ref 2, 3:4)",
@@ -130,7 +130,7 @@ def main() -> int:
                  "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han2]),
         ("lukas_macro", f"04 Lukas Face/Hair/Skin 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
-                       "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.14", "--light-yaw", "0",
+                       "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.18", "--light-yaw", "0",
                        "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.706", "--cam-z", "0.05",
                        "--dist", "0.68", "--fov", "22", "--pt-aperture", "3.4", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
         ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",

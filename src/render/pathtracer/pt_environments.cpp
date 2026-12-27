@@ -429,11 +429,11 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   // Physically realistic dark corridor behind camera (`ao = 0.36`) & attenuated right wall (`ao = 0.72`) prevent
   // white-box bounce fill from washing out Hannah's 3:1 left-window facial shadow modeling (Ref Photos 2 & 3!)
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.96f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.98f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.72f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.84f);
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.36f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.28f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
   // 3. LEFT WALL (`x = xL = -0.88 m`): Twin Tall Multi-Pane White-Framed Hospital Daylight Windows cleanly inside left 25% of 3:4 frame!
@@ -700,10 +700,10 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWallPlaster: {
-      // Energy-conserving German warm-cream clinic plaster (`0.68..0.74`, NEVER > 1.0!) so closed-room bounces
-      // preserve sculptural 3:1 left-window shadow roll-off across Hannah's right cheek, nose & eye socket!
+      // Bright energy-conserving German warm-cream clinic plaster (`0.80..0.85`, strictly < 1.0!) lifts BgRight
+      // straight back into 1:1 Ref 2/3 tonal balance while dark behind-camera wall (`ao 0.28`) preserves 3:1 face shadow!
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({0.68f, 0.64f, 0.56f}, {0.74f, 0.70f, 0.60f}, n1) * hit.ao;
+      V3 wall = lerp3({0.80f, 0.76f, 0.67f}, {0.85f, 0.81f, 0.72f}, n1) * hit.ao;
       wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.94f, 0.91f, 0.85f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));

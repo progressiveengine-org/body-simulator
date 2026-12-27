@@ -481,9 +481,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                      ? ((vnoise2((lu + wx * 0.25f) * 980.0f, (lv + wy * 0.25f) * 980.0f, p.seed + 263u) - 0.5f) * 0.65f +
                                         (vnoise2((lu * 0.71f - lv * 0.71f) * 1480.0f, (lu * 0.71f + lv * 0.71f) * 1480.0f, p.seed + 277u) - 0.5f) * 0.35f)
                                      : 0.0f;
-      float h = (crista_dome * 0.20f - sulcus_pri * (0.28f + 0.22f * p.elastosis_01) - sulcus_sec * 0.14f +
-                 micro_pebble * 0.09f * hi_res_w) * micro_zone_amp;
-      float occ = 1.0f - (sulcus_pri * 0.38f + sulcus_sec * 0.18f) * micro_zone_amp;
+      // Silky supple 22-year-old epidermis (`sulcus_pri 0.14` -> ZERO cracked papery forehead!) scaling cleanly
+      // into deeper solar elastosis (`+0.34 * elastosis`) on mature/geriatric skin!
+      float h = (crista_dome * 0.14f - sulcus_pri * (0.14f + 0.34f * p.elastosis_01) -
+                 sulcus_sec * (0.07f + 0.14f * p.elastosis_01) +
+                 micro_pebble * 0.07f * hi_res_w) * micro_zone_amp;
+      float occ = 1.0f - (sulcus_pri * (0.20f + 0.26f * p.elastosis_01) + sulcus_sec * 0.10f) * micro_zone_amp;
 
       // --- 4. Stage 4.22 Langer-Line Directional Sebaceous & Eccrine Micro-Pores (ZERO on eyelids/lips!) ---
       const float pore_zone = clamp01(nose_tip_m * 1.05f + nose_bridge_m * 0.85f + medial_cheek_m * 0.88f +
@@ -507,9 +510,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float pit2_sq = pit2 * pit2 * 0.32f;
         h += (collar - pit1_sq * 0.56f - pit2_sq * 0.26f) * pore_zone;
         occ *= (1.0f - (pit1_sq * 0.26f + pit2_sq * 0.12f) * pore_zone);
-        // Clean living 25y nasal pores (subtle fine micro-dimples; eliminates blackhead pepper-speckle on nose tip!)
-        const float seb_fil = nose_tip_m * pit1_sq * 0.03f;
-        px_foll_ao += ((pit1_sq * 0.08f + pit2_sq * 0.04f) * pore_zone + seb_fil);
+        // Clean living 25y nasal pores (pure geometric normal/cavity micro-relief; eliminates grey pepper dots on nose!)
+        const float seb_fil = nose_tip_m * pit1_sq * 0.008f;
+        px_foll_ao += ((pit1_sq * 0.028f + pit2_sq * 0.014f) * pore_zone + seb_fil);
       }
 
       // --- 5. Vermilion Lip Relief + Raised White Roll + Philtrum Columns + Mentolabial Sulcus ---
@@ -534,9 +537,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
       const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0055f, 2.0f)) *
                                smoothstep01(0.022f, 0.036f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
-      h -= lid_crease * 0.34f;
-      occ *= (1.0f - lid_crease * 0.24f);
-      px_foll_ao += lid_crease * 0.14f;
+      h -= lid_crease * 0.42f;
+      occ *= (1.0f - lid_crease * 0.28f);
+      px_foll_ao += lid_crease * 0.18f;
 
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
       // palpebral fissure (`adu <= 0.074` — eliminates dark winged-eyeliner brown smudges outside lateral eye corners!)
@@ -667,7 +670,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float med_canthus = std::exp(-std::pow((adu - 0.031f) / 0.0065f, 2.0f)) *
                                 std::exp(-std::pow((v - 0.560f) / 0.0060f, 2.0f));
       float hb = 0.45f + (n_mac - 0.5f) * 0.15f + (n_med - 0.5f) * 0.13f + (n_fin - 0.5f) * 0.050f +
-                 (malar_m * (0.18f + asym_cheek * side_sgn) * pheo_boost + nose_tip_m * 0.026f +
+                 (malar_m * (0.18f + asym_cheek * side_sgn) * pheo_boost + periorb_m * 0.075f + nose_tip_m * 0.026f +
                   alar_crease_m * 0.055f * alar_asym + ear_m * 0.13f +
                   chin_m * 0.055f + cap_val * 0.10f) * vasc_vis + lip.vermilion_01 * 0.27f +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
@@ -891,8 +894,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // For females, arch gently UP at the mid-temples (`adu 0.032..0.11`) matching our organic rounded 3D hairline,
       // and soften follicular root darkness on fair light-blonde phenotypes (eliminates dark wig-tape edge at forehead!).
       const float fem_arch_v = (!p.is_male)
-                                   ? (0.008f + 0.013f * smoothstep01(0.022f, 0.068f, adu) *
-                                      (1.0f - smoothstep01(0.092f, 0.140f, adu)))
+                                   ? (0.014f + 0.015f * smoothstep01(0.022f, 0.068f, adu) *
+                                      (1.0f - smoothstep01(0.092f, 0.145f, adu)))
                                    : 0.0f;
       const float hl_v = 0.768f - 0.090f * smoothstep01(0.032f, 0.180f, adu) + fem_arch_v
                        + (n_mac - 0.5f) * 0.012f + (n_med - 0.5f) * 0.018f + (n_fin - 0.5f) * 0.008f;
@@ -903,7 +906,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto vhl = voronoi2(u * 520.0f, v * 520.0f, p.seed + 1319u);
         foll_stipple = (1.0f - smoothstep01(0.0f, 0.34f, vhl.f1)) * baby_h;
       }
-      const float blonde_root_soft = (!p.is_male && p.melanin_01 < 0.085f) ? 0.32f : 1.0f;
+      const float blonde_root_soft = (!p.is_male && p.melanin_01 < 0.085f) ? 0.52f : 1.0f;
       px_foll_ao += (baby_h * (0.28f + 0.20f * n_fin) + foll_stipple * 0.22f + deep_scalp * 0.52f) *
                     (1.0f - 0.52f * p.hair_graying_01) * blonde_root_soft;
       occ *= (1.0f - (0.40f * deep_scalp + 0.14f * baby_h) * blonde_root_soft);
@@ -921,7 +924,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                             0.18f * malar_m) +
                               bony_sheen + px_sebum_add) * crista_oil_mod * ger_sebum_mul) *
                                 (1.0f - 0.78f * deep_scalp) +
-                            lip.wet_line_01 * (0.58f * (1.0f - 0.58f * ger_f)) + lip.white_roll_01 * 0.14f + lo_waterline * 0.84f);
+                            lip.wet_line_01 * (0.58f * (1.0f - 0.58f * ger_f)) + lip.white_roll_01 * 0.14f + lo_waterline * 0.36f);
       if (p.eyebrow_scar_01 > 0.05f) {
         const float su = (u - 0.552f) * 0.78f + (v - 0.658f) * 0.62f;
         const float sv = -(u - 0.552f) * 0.62f + (v - 0.658f) * 0.78f;

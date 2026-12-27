@@ -102,10 +102,10 @@ void HairBuildState::build_eyebrows_layer() {
         // Straight, low-set confident horizontal masculine brow (Ref 1 Lukas, zero worried inner-brow rise!)
         // vs soft graceful softly-arched Nordic female brow (Ref 2 & 3 Hannah!)
         const float arch_c = is_male
-                                 ? (0.0005f * std::sin(ax_01 * kPi * 0.85f) - 0.0005f * ax_01 * ax_01)
-                                 : (0.0038f * std::sin(std::pow(ax_01, 1.18f) * kPi * 0.92f) - 0.0018f * ax_01 * ax_01 - 0.0005f * (1.0f - ax_01) * (1.0f - ax_01));
-        const float arch_y = eye_y_ref + ((is_male ? 0.0114f : 0.0138f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0050f : 0.0041f) * (1.0f - 0.56f * ax_01 * ax_01) * hs;
+                                 ? (0.0006f * std::sin(ax_01 * kPi * 0.85f) - 0.0005f * ax_01 * ax_01)
+                                 : (0.0048f * std::sin(std::pow(ax_01, 1.24f) * kPi * 0.92f) - 0.0024f * ax_01 * ax_01 - 0.0008f * (1.0f - ax_01) * (1.0f - ax_01));
+        const float arch_y = eye_y_ref + ((is_male ? 0.0114f : 0.0134f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0050f : 0.0044f) * (1.0f - 0.56f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth organic rejection feathering along brow arch perimeter, lush feathered medial head,
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
@@ -223,43 +223,48 @@ void HairBuildState::build_eyelashes_layer() {
     auto emit_lid_row = [&](const std::vector<uint32_t>& pool, bool is_upper, bool is_left) {
       if (pool.size() < 2u) return;
       const float sx = is_left ? 1.0f : -1.0f;
-      // Stage 4.34 + 4.40 Organic Feathered Clumped Eyelashes 3.0:
-      // 3 staggered upper lash rows (148/eye) grouped into soft 4-lash wispy C-curl feather clusters curving
-      // forward & laterally (ZERO stiff vertical comb!), plus delicate fine lower lashes (56/eye)!
+      // Smooth 3-point curve along the sorted eyelid margin vertices so lashes flow in a silky continuous arc
+      // (eliminates discrete vertex-to-vertex Y jumps that caused knotted upper lash clusters on Lukas!)
+      std::vector<V3> sm_pts(pool.size());
+      for (size_t k = 0; k < pool.size(); ++k) sm_pts[k] = f_pos[pool[k]];
+      for (int sp = 0; sp < 2; ++sp) {
+        std::vector<V3> tmp = sm_pts;
+        for (size_t k = 1u; k + 1u < sm_pts.size(); ++k) {
+          tmp[k] = sm_pts[k - 1u] * 0.25f + sm_pts[k] * 0.50f + sm_pts[k + 1u] * 0.25f;
+        }
+        sm_pts.swap(tmp);
+      }
       const size_t n_l = static_cast<size_t>(std::max(
           20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f)
-                                              : (is_upper ? (is_male ? 185.0f : 215.0f) : 42.0f)) * dens_sc));
+                                              : (is_upper ? (is_male ? 175.0f : 220.0f) : 42.0f)) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
         const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
-        const float u_jit = opt.preserve_morph_topology ? 0.0f : (rand_signed(seed + 11u) * 0.42f / static_cast<float>(n_l));
+        const float u_jit = opt.preserve_morph_topology ? 0.0f : (rand_signed(seed + 11u) * 0.35f / static_cast<float>(n_l));
         const float u_pos = clamp01((static_cast<float>(li) + 0.5f) / static_cast<float>(n_l) + u_jit);
-        const float f_idx = u_pos * static_cast<float>(pool.size() - 1u);
-        const size_t i0 = std::min(pool.size() - 1u, static_cast<size_t>(f_idx));
-        const size_t i1 = std::min(pool.size() - 1u, i0 + 1u);
+        const float f_idx = u_pos * static_cast<float>(sm_pts.size() - 1u);
+        const size_t i0 = std::min(sm_pts.size() - 1u, static_cast<size_t>(f_idx));
+        const size_t i1 = std::min(sm_pts.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
-        const V3 r_base = f_pos[pool[i0]] * (1.0f - frac) + f_pos[pool[i1]] * frac;
-        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00009f) * h_scale : (0.00035f * h_scale);
-        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00018f : -0.00010f) * h_scale};
-        // Outer lateral third lashes naturally peak longer & sweep gracefully outward (`lat_01 ~ 0.65..0.85`)
+        const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
+        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00008f) * h_scale : (0.00035f * h_scale);
+        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00020f : -0.00010f) * h_scale};
         const float lat_01 = u_pos;
         const float len_env = 0.46f + 0.54f * std::sin(std::pow(lat_01, 0.78f) * kPi * 0.92f);
-        // Alternating primary long lashes + shorter wispy filler lashes dissolve picket-fence uniformity!
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.74f : 1.04f;
-        const float l_len = (is_upper ? (is_male ? 0.0060f : 0.0078f) : 0.0021f) *
-                            len_env * wisp_mul * (0.80f + 0.34f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = is_upper ? 0.68f : -0.45f;
-        // Smooth organic 4-lash micro-feather convergence toward cluster apex (reduced splay jitter -> zero knotted lash tufts!)
+        const float l_len = (is_upper ? (is_male ? 0.0044f : 0.0076f) : 0.0020f) *
+                            len_env * wisp_mul * (0.82f + 0.30f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
+        const float curl_y = is_upper ? (is_male ? 0.54f : 0.68f) : -0.45f;
         const int cl_slot = static_cast<int>(li % 4u);
-        const float clump_pull = ((cl_slot == 0) ? 0.075f : (cl_slot == 1) ? 0.028f : (cl_slot == 2) ? -0.028f : -0.075f) * sx;
-        const float splay = sx * (-0.08f + 0.42f * lat_01 + rand_signed(seed + 2u) * 0.06f) + clump_pull;
+        const float clump_pull = ((cl_slot == 0) ? 0.055f : (cl_slot == 1) ? 0.020f : (cl_slot == 2) ? -0.020f : -0.055f) * sx;
+        const float splay = sx * (-0.06f + 0.38f * lat_01 + rand_signed(seed + 2u) * 0.04f) + clump_pull;
         spine.clear();
         for (int k = 0; k <= 4; ++k) {
           const float u = static_cast<float>(k) / 4.0f;
           const V3 step{
               splay * l_len * u,
-              is_upper ? (curl_y * (-0.14f * u + 0.62f * u * u) * l_len)
+              is_upper ? (curl_y * ((is_male ? 0.10f : -0.04f) * u + 0.54f * u * u) * l_len)
                        : (curl_y * (0.20f * u + 0.24f * u * u) * l_len),
               (1.04f * u - 0.22f * u * u) * l_len,
           };
@@ -268,7 +273,9 @@ void HairBuildState::build_eyelashes_layer() {
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        const float r_lash = (is_upper ? (is_wispy_fill ? 0.000105f : 0.000142f) : 0.000046f) *
+        const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000072f : 0.000095f)
+                                                  : (is_wispy_fill ? 0.000105f : 0.000138f))
+                                       : 0.000044f) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,

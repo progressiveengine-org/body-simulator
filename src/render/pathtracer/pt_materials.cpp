@@ -189,7 +189,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 hair_root = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.015f, 0.85f);
       const float blonde_01 = smoothstep01(0.09f, 0.24f, luminance3(hair_root));
       const V3 lash_dark_tint{0.16f, 0.13f, 0.12f};
-      const V3 lip_seam_tint{0.58f, 0.38f, 0.39f};
+      const V3 lip_seam_tint{0.64f, 0.44f, 0.45f};
       const V3 beard_tint = lerp3(V3{0.38f, 0.40f, 0.46f}, V3{0.78f, 0.73f, 0.68f}, blonde_01);
       const V3 brow_target = lerp3(skin_col * 0.48f,
                                    lerp3(hair_root * 0.56f, V3{0.15f, 0.115f, 0.088f}, 0.42f),
@@ -232,8 +232,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 tu_raw = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
       const V3 t_uv = (len3(tu_raw) > 1e-3f) ? norm3(tu_raw) : ob.t;
       const V3 b_uv = (len3(tu_raw) > 1e-3f) ? norm3(cross3(hit.n_shade, t_uv)) : ob.b;
-      // Crisp 2K-visible youthful epidermal pore & micro-relief grain (`0.36f` living pores -> `0.74f` geriatric elastosis!)
-      const float bump_amp = (0.36f + 0.38f * ger_el) * (0.35f + 0.65f * neck_fade);
+      // Silky 22y living skin micro-relief (`0.22f` supple pores -> `0.72f` geriatric elastosis; zero papery cracks!)
+      const float bump_amp = (0.22f + 0.50f * ger_el) * (0.35f + 0.65f * neck_fade);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       const float oil_zone = clamp01(map_seb * sebum * (1.0f - 0.58f * ger_el));
       // Photographic macro skin roughness: crisp specular contrast between glossy T-zone/cheekbones & velvety cheeks!
@@ -439,27 +439,27 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // (`< 0.12`) and Lukas's sunlit golden-brown (`eum=0.193`, base_h luma ~0.320). Lift Hannah into luminous warm
       // honey-ash blonde (Ref 2 & 3!) while keeping Lukas's crown rich natural golden-brown without straw washout (Ref 1)!
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      const float hair_gain = 0.88f + 0.80f * ash_blonde;
-      // Lift root_depth floor on sleek blonde crowns (`0.56..0.98`) so tight pulled-back ponytails stay luminous
-      // warm honey-wheat blonde instead of crushing into dark olive-brown against the skull!
-      const float root_depth = (0.36f + 0.20f * ash_blonde) +
-                               (0.54f - 0.12f * ash_blonde) * std::pow(scalp_ao, 0.78f);
-      const float tip_lift = smoothstep01(0.44f, 0.94f, scalp_ao) * (0.16f + 0.10f * ash_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.12f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
+      // Natural unbleached European dark-blonde roots -> warm honey-wheat mid-lengths (Ref Photos 2 & 3!)
+      // Eliminates bleached pale-straw washout (`HairCrown dL +15 -> ~0`) and restores rich strand-to-strand depth!
+      const float hair_gain = 0.86f + 0.44f * ash_blonde;
+      const float root_depth = (0.33f + 0.09f * ash_blonde) +
+                               (0.58f - 0.04f * ash_blonde) * std::pow(scalp_ao, 0.86f);
+      const float tip_lift = smoothstep01(0.44f, 0.94f, scalp_ao) * (0.16f + 0.12f * ash_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.14f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;
-      // Warm sunlit golden honey-wheat hue on Hannah (`g_mul 0.98, b_mul 0.83` -> eliminates olive/khaki cast!)
       const float hb_g_mul = 1.0f - 0.02f * ash_blonde;
-      const float hb_b_mul = 1.0f - 0.17f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.16f * ash_blonde;
       V3 jittered{
-          base_h.x * blonde_boost * root_depth * (1.0f + 0.72f * mel_var + tip_lift + sun_gold * 1.10f),
-          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.66f * mel_var + tip_lift * 0.94f + sun_gold * 0.92f),
-          base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.56f * mel_var + tip_lift * 0.74f - sun_gold * 0.18f),
+          base_h.x * blonde_boost * root_depth * (1.0f + 0.84f * mel_var + tip_lift + sun_gold * 1.12f),
+          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.78f * mel_var + tip_lift * 0.94f + sun_gold * 0.94f),
+          base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.68f * mel_var + tip_lift * 0.74f - sun_gold * 0.16f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
-        const V3 male_brow{0.205f, 0.150f, 0.100f};
-        const V3 female_brow{0.255f, 0.205f, 0.148f};
+        const V3 male_brow{0.185f, 0.132f, 0.086f};
+        // Warm natural medium taupe-brown female brows (matches Ref 2 & 3 darker brow contrast vs blonde hair!)
+        const V3 female_brow{0.145f, 0.104f, 0.072f};
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.58f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.84f + 0.10f * hair_male));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.26f * mel_var), is_brow);

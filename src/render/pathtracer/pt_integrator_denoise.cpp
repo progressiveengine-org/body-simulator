@@ -138,8 +138,9 @@ void trace_single_path(
     if (!hit.hit) {
       const V3 env = eval_hdri_env(ray.dir, opt);
       // Avoid double-counting directional key highlight after a diffuse NEE bounce;
-      // corneal specular reflection preserves true bright exterior sky HDR glint contrast (~5.6x -> crisp catchlights!)
-      const float env_scale = prev_was_eye_spec ? 5.6f : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
+      // corneal specular reflection preserves true bright outdoor upper-sky HDR catchlights (~26x on Lukas Ref 1!)
+      const float eye_sky = 5.6f + 22.0f * smoothstep01(0.06f, 0.28f, ray.dir.y);
+      const float env_scale = prev_was_eye_spec ? eye_sky : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
       rad = rad + throughput * env * env_scale;
       break;
     }
