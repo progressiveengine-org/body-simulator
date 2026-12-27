@@ -137,13 +137,14 @@ int main() {
       bs::BiologicalSex sex;
       double age_y;
       double height_m;
-      double bmi;
+      double body_fat;
+      double smmi;
     };
     const ArchetypeCase cases[] = {
-        {"Female28_Canonical", bs::BiologicalSex::Female, 28.0, 1.66, 21.5},
-        {"Male28_Canonical",   bs::BiologicalSex::Male,   28.0, 1.78, 23.5},
-        {"Aged90_Geriatric",   bs::BiologicalSex::Female, 90.0, 1.60, 20.5},
-        {"ThinFemale24_BMI17", bs::BiologicalSex::Female, 24.0, 1.70, 17.2},
+        {"Female28_Canonical", bs::BiologicalSex::Female, 28.0, 1.66, 0.23, 7.6},
+        {"Male28_Canonical",   bs::BiologicalSex::Male,   28.0, 1.78, 0.16, 9.4},
+        {"Aged90_Geriatric",   bs::BiologicalSex::Female, 90.0, 1.60, 0.25, 5.9},
+        {"ThinFemale24_BMI17", bs::BiologicalSex::Female, 24.0, 1.70, 0.11, 6.2},
     };
 
     for (const auto& tc : cases) {
@@ -153,7 +154,8 @@ int main() {
       gt.height_m = tc.height_m;
       bs::BodyGenome bg{};
       bs::apply_genotype_to_body_genome(bg, gt);
-      bg.mass_kg = tc.bmi * tc.height_m * tc.height_m;
+      bg.metabolic.body_fat_fraction = tc.body_fat;
+      bg.metabolic.skeletal_muscle_mass_index = tc.smmi;
       const auto dim = bs::anatomy::derive_dimorphism_profile(bg);
 
       auto sk = has_ssm ? ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, bg, dim, true, 0.0f)
