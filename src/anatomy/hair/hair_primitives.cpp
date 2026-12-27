@@ -127,13 +127,13 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      // Reference Photo 1: silky European side-swept dirty-blonde parted on viewer's LEFT sweeping UP & BACK-RIGHT
-      // off an open forehead, fine overlapping strands (ZERO thick wicker, ZERO bangs, ZERO nape mullet!)
-      c.len_top_m = 0.078f; c.len_side_m = 0.022f; c.len_back_m = 0.024f;
-      c.part_x = -0.036f; c.sweep_back = 0.88f; c.sweep_side = -1.15f;
-      c.gravity = 0.14f; c.lift_m = 0.016f; c.strand_rad_m = 0.00096f;
-      c.curl_boost = 0.18f; c.flyaway_frac = 0.05f;
-      c.base_clumps = 1650u; c.segs_per_strand = 10; c.ribbon_aspect = 1.48f;
+      // Reference Photo 1: silky European medium-long side-swept dirty-blonde parted on viewer's LEFT sweeping
+      // smoothly UP & BACK-RIGHT in soft layered waves (ZERO ramen curls, ZERO bangs, ZERO nape mullet!)
+      c.len_top_m = 0.122f; c.len_side_m = 0.036f; c.len_back_m = 0.034f;
+      c.part_x = -0.038f; c.sweep_back = 0.86f; c.sweep_side = -1.28f;
+      c.gravity = 0.14f; c.lift_m = 0.018f; c.strand_rad_m = 0.00094f;
+      c.curl_boost = 0.04f; c.flyaway_frac = 0.05f;
+      c.base_clumps = 1750u; c.segs_per_strand = 11; c.ribbon_aspect = 1.54f;
       break;
     case HairStylePreset::ArtjomShortCrop:
       c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;

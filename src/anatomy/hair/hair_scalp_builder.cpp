@@ -189,8 +189,8 @@ void HairBuildState::build_scalp_layer() {
         const float side_w = clamp01(1.0f - top_w) * (1.0f - back_w);
         float len_m = (cfg.len_top_m * top_w + cfg.len_side_m * side_w + cfg.len_back_m * back_w) /
                       std::max(0.01f, top_w + side_w + back_w);
-        if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.035f && root_p.y < ear_min_y + 0.014f * h_scale) {
-          len_m *= 0.42f;  // Clean tapered European barber nape (ZERO hanging dark mullet tails behind ears!)
+        if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.045f && root_p.y < ear_min_y + 0.026f * h_scale) {
+          len_m *= 0.28f;  // Clean tapered European barber nape (ZERO hanging curly dark wisps behind/below ears!)
         }
         len_m *= (0.84f + 0.32f * rand01(seed + 3u)) * h_scale;
 
@@ -200,8 +200,10 @@ void HairBuildState::build_scalp_layer() {
         out_spine.push_back(root_p);
 
         const float curl_ph = rand01(seed + 5u) * 2.0f * kPi;
-        const float curl_fr = (7.0f + 11.0f * eff_curl) * (0.85f + 0.30f * rand01(seed + 6u));
-        const float curl_am = (0.0006f + 0.0038f * eff_curl * eff_curl) * h_scale * (is_flyaway ? 1.35f : 1.0f);
+        // Silky gentle natural S-wave for straight/wavy European hair (eff_curl <= 0.35 -> 0.4 wave cycles, ZERO ramen crimps!),
+        // while preserving authentic tight helical spirals for curly/coily genotypes (eff_curl > 0.55)!
+        const float curl_fr = (2.4f + 12.0f * eff_curl * eff_curl) * (0.85f + 0.30f * rand01(seed + 6u));
+        const float curl_am = (0.00045f + 0.0036f * eff_curl * eff_curl) * h_scale * (is_flyaway ? 1.35f : 1.0f);
 
         if (cfg.gather != GatherKind::None) {
           const V3 to_tie = tie_pt - root_p;
@@ -396,7 +398,7 @@ void HairBuildState::build_scalp_layer() {
           emit_tapered_strand_tube(
               scalp_mesh, spine, cfg.strand_rad_m * (cfg.gather != GatherKind::None ? 1.18f : 0.96f) * shaft_scale * h_scale,
               cfg.ribbon_aspect * (cfg.gather != GatherKind::None ? 1.52f : 1.24f),
-              s_mat, 4u, 4u, 1.0f, 0.22f, 0.56f, rand_signed(seed + 11u) * 0.07f);
+              s_mat, 4u, 4u, 1.0f, 0.38f, 0.68f, rand_signed(seed + 11u) * 0.07f);
           ++res.scalp_strands;
         }
 
@@ -471,7 +473,7 @@ void HairBuildState::build_scalp_layer() {
                                   (1.0f - 0.26f * front_edge) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, child_spine, r_child, is_fly ? 1.0f : 1.32f, c_mat, 4u, 4u, 1.0f,
-                0.22f, is_fly ? 0.94f : 0.86f, child_lum);
+                0.40f, is_fly ? 0.96f : 0.90f, child_lum);
             ++res.scalp_strands;
           }
         }
@@ -492,7 +494,7 @@ void HairBuildState::build_scalp_layer() {
             const uint8_t p_mat = pick_strand_mat(pseed, rp, false);
             emit_tapered_strand_tube(
                 scalp_mesh, spine, cfg.strand_rad_m * (0.56f + 0.18f * rand01(pseed + 5u)) * shaft_scale * h_scale,
-                1.68f, p_mat, 4u, 4u, 1.0f, 0.22f, 0.72f, rand_signed(pseed + 7u) * 0.08f);
+                1.68f, p_mat, 4u, 4u, 1.0f, 0.38f, 0.80f, rand_signed(pseed + 7u) * 0.08f);
             ++res.scalp_strands;
           }
         }
@@ -513,7 +515,7 @@ void HairBuildState::build_scalp_layer() {
             const float f_rad = cfg.strand_rad_m * (0.28f + 0.16f * rand01(fseed + 5u)) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, spine, f_rad, 1.65f, f_mat, 4u, 4u, 1.0f,
-                0.20f, 0.68f, rand_signed(fseed + 7u) * 0.09f);
+                0.38f, 0.76f, rand_signed(fseed + 7u) * 0.09f);
             ++res.scalp_strands;
           }
         }
@@ -529,10 +531,10 @@ void HairBuildState::build_scalp_layer() {
             const V3 r0 = smp.pos + V3{0.0f, wave_jit, 0.0f} - smp.nrm * (0.00028f * h_scale);
             const float sx = std::tanh((r0.x - cfg.part_x * h_scale) / (0.014f * h_scale));
             const V3 flow_raw = (cfg.gather != GatherKind::None)
-                                    ? norm3(norm3(tie_pt - r0) * 0.72f + V3{sx * 0.52f, -0.18f, -0.35f} * 0.28f)
+                                    ? norm3(norm3(tie_pt - r0) * 0.78f + V3{sx * 0.42f, 0.26f, -0.45f} * 0.22f)
                                     : V3{sx * 0.48f - cfg.sweep_side * 0.35f + rand_signed(bseed + 3u) * 0.24f,
-                                         0.16f - 0.18f * cfg.gravity + rand_signed(bseed + 8u) * 0.14f,
-                                         -0.84f - 0.25f * cfg.sweep_back};
+                                         0.24f - 0.14f * cfg.gravity + rand_signed(bseed + 8u) * 0.12f,
+                                         -0.86f - 0.25f * cfg.sweep_back};
             const V3 tang = norm3(flow_raw - smp.nrm * dot3(flow_raw, smp.nrm));
             const V3 lat_b = norm3(cross3(tang, smp.nrm));
             const float blen = (0.0070f + 0.0155f * rand01(bseed + 4u)) * h_scale;
@@ -546,11 +548,11 @@ void HairBuildState::build_scalp_layer() {
               spine.push_back(q);
             }
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
-            // Delicate fine rooted baby hairs with deep root-to-mid AO (0.16..0.44 -> ZERO silvery-white frosted forehead stripe!)
+            // Delicate fine rooted baby hairs swept back seamlessly (root_ao >= 0.36 -> ZERO dark forehead teeth!)
             const float b_rad = (0.00010f + 0.00006f * rand01(bseed + 10u)) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, spine, b_rad, 1.05f, b_mat, 4u, 4u, 1.0f,
-                0.16f, 0.42f, rand_signed(bseed + 5u) * 0.06f);
+                0.36f, 0.64f, rand_signed(bseed + 5u) * 0.06f);
             ++res.scalp_strands;
           }
         }

@@ -546,9 +546,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                    smoothstep01(0.028f, 0.044f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
       const float pretarsal_sulc = std::exp(-std::pow((v - (lo_rim_v - 0.0155f)) / 0.0036f, 2.0f)) *
                                    smoothstep01(0.030f, 0.046f, adu) * (1.0f - smoothstep01(0.078f, 0.092f, adu));
-      h += (pretarsal_roll * 0.34f - pretarsal_sulc * 0.42f) * (1.0f - 0.55f * age_01);
-      occ *= (1.0f - pretarsal_sulc * 0.28f * (1.0f - 0.55f * age_01));
-      px_foll_ao += lo_lash_soft * lash_dots * 0.52f;
+      h += (pretarsal_roll * 0.24f - pretarsal_sulc * 0.14f) * (1.0f - 0.55f * age_01);
+      occ *= (1.0f - pretarsal_sulc * 0.08f * (1.0f - 0.55f * age_01));
+      px_foll_ao += lo_lash_soft * lash_dots * 0.42f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Mip-Safe 1.5-4 mm Organic Valleys!) ---
       const float wr_w = clamp01(age_01 * 0.92f + p.elastosis_01 * 0.35f);
@@ -611,26 +611,27 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                   lip.white_roll_01 * (0.045f + 0.055f * mel_shield);
 
       // Organic multi-scale irregular MC1R/IRF4 ephelides freckles (concentrated on nose bridge & upper malar!)
-      const float freck_zone = clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.95f + medial_cheek_m * 0.95f +
-                                       malar_m * 0.72f + forehead_m * 0.22f) * non_lip * (1.0f - 0.85f * periorb_m);
+      const float freck_zone = clamp01(nose_bridge_m * 1.25f + nose_tip_m * 0.92f + medial_cheek_m * 1.12f +
+                                       malar_m * 0.84f + forehead_m * 0.24f) * non_lip * (1.0f - 0.85f * periorb_m);
       if (p.freckle_01 > 0.02f && freck_zone > 0.02f && mel_shield > 0.05f) {
-        const float f_warp_u = u + (n_med - 0.5f) * 0.008f;
-        const float f_warp_v = v + (n_fin - 0.5f) * 0.008f;
-        const auto vf1 = voronoi2(f_warp_u * 82.0f, f_warp_v * 82.0f, p.seed + 811u);
-        const auto vf2 = voronoi2(f_warp_u * 155.0f, f_warp_v * 155.0f, p.seed + 919u);
-        const auto vf3 = voronoi2(f_warp_u * 245.0f, f_warp_v * 245.0f, p.seed + 977u);
-        const float f_clust = smoothstep01(0.28f, 0.74f, n_mac * 0.62f + n_med * 0.38f);
-        const float blob1 = (vf1.cell_id > (0.64f - 0.28f * p.freckle_01))
-                                ? (1.0f - smoothstep01(0.06f, 0.30f + 0.14f * vf1.cell_id, vf1.f1))
+        const float f_warp_u = u + (n_med - 0.5f) * 0.011f + (n_fin - 0.5f) * 0.004f;
+        const float f_warp_v = v + (n_fin - 0.5f) * 0.011f - (n_med - 0.5f) * 0.004f;
+        const auto vf1 = voronoi2(f_warp_u * 86.0f, f_warp_v * 86.0f, p.seed + 811u);
+        const auto vf2 = voronoi2(f_warp_u * 165.0f, f_warp_v * 165.0f, p.seed + 919u);
+        const auto vf3 = voronoi2(f_warp_u * 275.0f, f_warp_v * 275.0f, p.seed + 977u);
+        const float f_clust = smoothstep01(0.24f, 0.72f, n_mac * 0.58f + n_med * 0.42f);
+        // Organic irregular opacity & soft feathered borders (ZERO sharp synthetic polka-dots!)
+        const float blob1 = (vf1.cell_id > (0.62f - 0.28f * p.freckle_01))
+                                ? (1.0f - smoothstep01(0.03f, 0.34f + 0.14f * vf1.cell_id, vf1.f1)) * (0.55f + 0.45f * vf1.cell_id)
                                 : 0.0f;
-        const float blob2 = (vf2.cell_id > (0.58f - 0.26f * p.freckle_01))
-                                ? (1.0f - smoothstep01(0.05f, 0.28f + 0.12f * vf2.cell_id, vf2.f1))
+        const float blob2 = (vf2.cell_id > (0.56f - 0.26f * p.freckle_01))
+                                ? (1.0f - smoothstep01(0.02f, 0.32f + 0.12f * vf2.cell_id, vf2.f1)) * (0.50f + 0.50f * vf2.cell_id)
                                 : 0.0f;
-        const float blob3 = (vf3.cell_id > (0.56f - 0.24f * p.freckle_01))
-                                ? (1.0f - smoothstep01(0.04f, 0.26f + 0.10f * vf3.cell_id, vf3.f1))
+        const float blob3 = (vf3.cell_id > (0.54f - 0.24f * p.freckle_01))
+                                ? (1.0f - smoothstep01(0.02f, 0.30f + 0.10f * vf3.cell_id, vf3.f1)) * (0.45f + 0.55f * vf3.cell_id)
                                 : 0.0f;
-        const float fr_val = clamp01(blob1 * 0.74f + blob2 * 0.56f + blob3 * 0.38f) * f_clust * freck_zone * p.freckle_01 * mel_shield * pheo_boost;
-        mel += fr_val * 0.58f;
+        const float fr_val = clamp01(blob1 * 0.72f + blob2 * 0.58f + blob3 * 0.42f) * f_clust * freck_zone * p.freckle_01 * mel_shield * pheo_boost;
+        mel += fr_val * 0.56f;
       }
 
       // Mature solar lentigines (subtle age spots on 50y+ cheekbones & temples)
@@ -751,13 +752,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                             std::exp(-std::pow((v - 0.534f) / 0.015f, 2.0f));
       px_foll_ao += tear_tr * (0.14f + 0.18f * age_01) * (0.45f + 0.55f * mel_shield);
 
-      // Stage 4.14 + Cavity Realism: Deep velvety nostril aperture occlusion + bifid tip cleft & alar erythema!
-      const float nostril_cav = std::exp(-std::pow((adu - 0.0175f) / 0.0085f, 2.0f)) *
-                                std::exp(-std::pow((v - 0.445f) / 0.0095f, 2.0f));
+      // Stage 4.14 + Cavity Realism: Deep velvety dark nostril aperture occlusion (ZERO glowing pink holes!)
+      const float nostril_cav = std::exp(-std::pow((adu - 0.0175f) / 0.0088f, 2.0f)) *
+                                std::exp(-std::pow((v - 0.445f) / 0.0098f, 2.0f));
       if (nostril_cav > 0.02f) {
-        h -= nostril_cav * 0.95f;
-        occ *= (1.0f - nostril_cav * 0.86f);
-        px_foll_ao += nostril_cav * 0.84f;
+        h -= nostril_cav * 0.98f;
+        occ *= (1.0f - nostril_cav * 0.92f);
+        mel += nostril_cav * 0.44f;
+        hb -= nostril_cav * 0.32f;
+        px_foll_ao += nostril_cav * 0.94f;
       }
       if (p.nasal_bifid_01 > 0.04f && nose_tip_m > 0.05f) {
         const float bif_uv = std::exp(-std::pow(adu / 0.0042f, 2.0f)) *
@@ -881,9 +884,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto vhl = voronoi2(u * 520.0f, v * 520.0f, p.seed + 1319u);
         foll_stipple = (1.0f - smoothstep01(0.0f, 0.34f, vhl.f1)) * baby_h;
       }
-      px_foll_ao += (baby_h * (0.38f + 0.24f * n_fin) + foll_stipple * 0.28f + deep_scalp * 0.70f) *
+      px_foll_ao += (baby_h * (0.30f + 0.22f * n_fin) + foll_stipple * 0.24f + deep_scalp * 0.56f) *
                     (1.0f - 0.52f * p.hair_graying_01);
-      occ *= (1.0f - 0.56f * deep_scalp - 0.22f * baby_h);
+      occ *= (1.0f - 0.44f * deep_scalp - 0.18f * baby_h);
 
       // --- 10. Signature Healed Character Scars + Biophysical Cristae-Dome Sebum Lipid Micro-Film ---
       // Real living facial sebum pools microscopically on convex `crista_dome` plateaus & T-zone bony peaks

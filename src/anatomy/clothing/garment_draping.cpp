@@ -475,24 +475,25 @@ void append_draped_garment(
       push_n = norm3({n0.x, n0.y * (1.0f - 0.92f * inf_w), std::max(n0.z, 0.45f * inf_w)});
     }
 
+    const bool is_outer_coat = (gs.open_front || gs.offset_m >= 0.014f);
     float off = gs.offset_m * h_scale;
     if (!gs.is_lower_garment && !is_arm) {
       // Layer-aware tailored shoulder slope: inner shirts trim gently (-30%), while outer coats/jackets/vests
-      // (`offset_m >= 0.014`) preserve full shoulder loft (-12%) so inner garments NEVER burst through coat shoulders!
+      // preserve full shoulder loft (-12%) so inner garments NEVER burst through coat shoulders!
       const float sh_cap = smoothstep01(1.28f, 1.44f, yh) * smoothstep01(0.18f, 0.82f, n0.y);
-      const float trim_k = (gs.offset_m >= 0.014f) ? 0.12f : 0.30f;
+      const float trim_k = is_outer_coat ? 0.12f : 0.30f;
       off *= (1.0f - trim_k * sh_cap);
       const float waist_w = std::exp(-std::pow((yh - 1.03f) / 0.11f, 2.0f));
       const float hem_w = 1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.18f, yh);
       off += (gs.waist_flare_m * waist_w + gs.hem_flare_m * hem_w) * h_scale;
     } else if (is_arm) {
       // Layer-aware tailored deltoid shoulder cap: inner shirts stay snug (-40%), while outer coats/jackets
-      // (`offset_m >= 0.014`) preserve smooth continuous shoulder-cap loft (-18%) so torso->arm seams never step
+      // preserve smooth continuous shoulder-cap loft (-18%) so torso->arm seams never step
       // and inner shirt sleeves never poke through coat shoulders!
       const float cuff_taper = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.10f, yh);
       const float cap_w = smoothstep01(1.24f, 1.43f, yh);
-      const float cap_taper = 1.0f - ((gs.offset_m >= 0.014f) ? 0.48f : 0.72f) * cap_w;
-      const float arm_trim_k = (gs.offset_m >= 0.014f) ? 0.18f : 0.40f;
+      const float cap_taper = 1.0f - (is_outer_coat ? 0.48f : 0.72f) * cap_w;
+      const float arm_trim_k = is_outer_coat ? 0.18f : 0.40f;
       off *= (1.0f - arm_trim_k * cap_w);
       off += gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale;
     } else if (gs.is_lower_garment) {
@@ -531,12 +532,12 @@ void append_draped_garment(
       }
     }
 
-    // Bridge crotch/perineal groove on trousers so jeans & cargo pants drape cleanly across the fly/inseam!
-    if (gs.is_lower_garment && yh > 0.74f && yh < 0.94f && axh < 0.095f) {
-      const float g_w = (1.0f - smoothstep01(0.02f, 0.095f, axh)) *
-                        smoothstep01(0.74f, 0.82f, yh) * (1.0f - smoothstep01(0.86f, 0.94f, yh));
-      q.y -= 0.012f * g_w * h_scale;
-      q.z += (zh >= 0.0f ? 0.015f : -0.015f) * g_w * h_scale;
+    // Bridge crotch/perineal groove on woven trousers/jeans so fabric drapes smoothly across fly/inseam (ZERO V-cleft!)
+    if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && yh > 0.72f && yh < 0.94f && axh < 0.095f) {
+      const float g_w = (1.0f - smoothstep01(0.015f, 0.095f, axh)) *
+                        smoothstep01(0.72f, 0.81f, yh) * (1.0f - smoothstep01(0.87f, 0.94f, yh));
+      q.y -= 0.022f * g_w * h_scale;
+      q.z += (zh >= 0.0f ? 0.028f : -0.024f) * g_w * h_scale;
     }
 
     // Base draped shell stored before Taubin relaxation; Stage 4.35 crisp tension folds are sculpted AFTER
@@ -599,13 +600,13 @@ void append_draped_garment(
       else if (std::fabs(yh - bib_top) < 0.022f) p.y = bib_top * h_scale;
       else if (yh > 1.03f && std::fabs(axh - 0.132f) < 0.024f) p.x = sx * 0.132f * h_scale;
     } else {
-      if (is_arm && std::fabs(yh - gs.sleeve_min_y_h) < 0.024f) {
+      if (is_arm && std::fabs(yh - gs.sleeve_min_y_h) < 0.028f) {
         p.y = gs.sleeve_min_y_h * h_scale;
-      } else if (!is_arm && std::fabs(yh - gs.y_bottom_h) < 0.024f) {
+      } else if (!is_arm && std::fabs(yh - gs.y_bottom_h) < 0.042f) {
         p.y = gs.y_bottom_h * h_scale;
-      } else if (!is_arm && gs.open_front && zh > 0.02f && yh < 1.40f && yh > gs.y_bottom_h + 0.014f) {
+      } else if (!is_arm && gs.open_front && zh > 0.015f && yh < 1.42f && yh > gs.y_bottom_h + 0.012f) {
         const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
-        if (std::fabs(axh - gap_h) < 0.028f) p.x = sx * gap_h * h_scale;
+        if (std::fabs(axh - gap_h) < 0.048f) p.x = sx * gap_h * h_scale;
       } else if (!is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
                  !gs.apron_bib_cut && yh > 1.15f && axh > 0.110f) {
         // Razor-smooth vertical sleeveless vest armhole scye edge (eliminates jagged sawtooth vest shoulders!)
@@ -946,9 +947,9 @@ void append_draped_garment(
   }
 
   // Stage 4.17 Outward-Wound Tailored Folded Lapels (open outerwear) & Front Storm-Zip Placket (closed outerwear)!
-  if (!gs.is_lower_garment && !gs.apron_bib_cut && !gs.arm_only_sleeves && gs.offset_m >= 0.014f) {
+  if (!gs.is_lower_garment && !gs.apron_bib_cut && !gs.arm_only_sleeves && (gs.open_front || gs.offset_m >= 0.012f)) {
     constexpr int kLP = 16;
-    const float y_lo = std::max(gs.y_bottom_h + 0.015f, 0.72f);
+    const float y_lo = std::max(gs.y_bottom_h + 0.012f, 0.72f);
     const float y_hi = 1.430f;
     if (gs.open_front) {
       for (float sx : {-1.0f, 1.0f}) {
@@ -959,15 +960,15 @@ void append_draped_garment(
           const float u = static_cast<float>(k) / static_cast<float>(kLP);
           const float yh = y_lo + (y_hi - y_lo) * u;
           const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
-          const float lx = sx * (gap_h + 0.008f) * h_scale;
+          const float lx = sx * (gap_h + 0.010f) * h_scale;
           const float z_live = sample_garment_front_z(dst, lx, yh * h_scale, h_scale, 0.130f * h_scale);
-          lapel.push_back({lx, yh * h_scale, z_live + 0.0018f * h_scale});
+          lapel.push_back({lx, yh * h_scale, z_live + 0.0022f * h_scale});
           // Crisp flat-pressed tailored notched lapel near chest/collar (`u > 0.65`) OR clean straight work-coat placket!
           const float notch_w = gs.straight_placket ? 1.0f : (1.0f + 0.62f * smoothstep01(0.62f, 0.96f, u));
-          lrx.push_back((gs.straight_placket ? 0.0032f : 0.0026f) * h_scale);
-          lry.push_back((gs.straight_placket ? 0.0115f : 0.0155f) * notch_w * h_scale);
+          lrx.push_back((gs.straight_placket ? 0.0046f : 0.0032f) * h_scale);
+          lry.push_back((gs.straight_placket ? 0.0185f : 0.0165f) * notch_w * h_scale);
         }
-        emit_tube_var(dst, lapel, lrx, lry, 8, false, gs.primary_mat, 2u, 0.86f, true);
+        emit_tube_var(dst, lapel, lrx, lry, 8, false, gs.primary_mat, 2u, 0.88f, true);
       }
       // Optional tailored coat/jacket buttons along the right anterior placket!
       if (gs.emit_lapel_buttons) {
@@ -1027,10 +1028,10 @@ void append_draped_garment(
         const float x = (sx * half_w + x_cross * (1.0f - smoothstep01(0.0f, 0.22f, u))) * h_scale;
         const float y = yh * h_scale;
         const float z_fb = na.cz + na.rz + (0.022f - 0.016f * u) * h_scale;
-        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + (0.0018f + z_cross * (1.0f - u)) * h_scale;
+        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + (0.0036f + z_cross * (1.0f - u)) * h_scale;
         trim.push_back({x, y, z});
       }
-      emit_tube(dst, trim, 0.0022f * h_scale, 0.0092f * h_scale, 6, false, gs.primary_mat, 2u, 0.92f, true);
+      emit_tube(dst, trim, 0.0030f * h_scale, 0.0115f * h_scale, 6, false, gs.primary_mat, 2u, 0.94f, true);
     }
   }
 

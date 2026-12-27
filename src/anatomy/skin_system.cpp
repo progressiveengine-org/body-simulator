@@ -103,6 +103,8 @@ void build_skin_layer_from_sat_pair(
     const ProceduralBoneMesh* sat_lmb,
     const physiology::RegionalSkinThicknessMm& thick_mm,
     float st_scale,
+    bool is_male,
+    float lean_01,
     bool hemisect_mode,
     bool include_torso,
     bool include_limbs,
@@ -188,6 +190,39 @@ void build_skin_layer_from_sat_pair(
       float d_skin = eval_regional_skin_thickness_m(p0, n_u, thick_mm, st_scale);
       if (p0.y > 1.15f * st_scale && p0.y < 1.48f * st_scale && p0.z > 0.04f * st_scale && std::fabs(p0.x) < 0.16f * st_scale) {
         d_skin = std::max(d_skin, 0.0018f * st_scale);  // Zero sternal/clavicular SAT poke-through!
+      }
+      // Phase L&H-8 Anatomical Anterior Neck & Clavicle Surface Relief (strictly outward >= SAT clearance, ZERO poke-through!):
+      // Sculpts V-shaped sternocleidomastoid (SCM) cords, slender clavicle crests & subtle male laryngeal prominence!
+      float neck_hollow_ao = 0.0f;
+      if (is_torso_part && !is_shared_seam[i] && n_u.z > 0.15f &&
+          p0.y > 1.37f * st_scale && p0.y < 1.56f * st_scale && std::fabs(p0.x) < 0.145f * st_scale) {
+        const float yn = p0.y / std::max(0.5f, st_scale);
+        const float axn = std::fabs(p0.x) / std::max(0.5f, st_scale);
+        const float front_w = smoothstep01(0.15f, 0.58f, n_u.z);
+        const float rel_amp = (0.45f + 0.55f * lean_01) * front_w;
+        // Twin V-shaped sternocleidomastoid (SCM) cords descending from mastoid (`ax=0.056, y=1.55`) to sternum (`ax=0.015, y=1.418`)
+        const float t_scm = std::clamp((yn - 1.418f) / 0.132f, 0.0f, 1.0f);
+        const float x_scm = 0.015f + 0.041f * t_scm;
+        const float scm_w = std::exp(-std::pow((axn - x_scm) / 0.0115f, 2.0f)) *
+                            smoothstep01(1.408f, 1.430f, yn) * (1.0f - smoothstep01(1.525f, 1.555f, yn));
+        // Slender horizontal-S clavicular bony ridges (`y ~ 1.422 + 0.014 * smoothstep(0.03..0.13)`)
+        const float y_clav = 1.420f + 0.015f * smoothstep01(0.025f, 0.125f, axn);
+        const float clav_w = std::exp(-std::pow((yn - y_clav) / 0.011f, 2.0f)) *
+                             smoothstep01(0.022f, 0.042f, axn) * (1.0f - smoothstep01(0.115f, 0.142f, axn));
+        // Subtle male thyroid cartilage ("Adam's apple") at anterior midline (`y ~ 1.498, ax < 0.015`)
+        const float adam_w = is_male
+                                 ? (std::exp(-std::pow(axn / 0.012f, 2.0f)) * std::exp(-std::pow((yn - 1.498f) / 0.013f, 2.0f)))
+                                 : 0.0f;
+        d_skin += (0.0020f * scm_w + 0.0022f * clav_w + 0.0018f * adam_w) * rel_amp * st_scale;
+        // Soft suprasternal jugular notch & supraclavicular fossa contact shading!
+        const float jug_w = std::exp(-std::pow(axn / 0.016f, 2.0f)) * std::exp(-std::pow((yn - 1.418f) / 0.015f, 2.0f));
+        const float sup_w = std::exp(-std::pow((yn - (y_clav + 0.019f)) / 0.013f, 2.0f)) *
+                            smoothstep01(0.038f, 0.062f, axn) * (1.0f - smoothstep01(0.105f, 0.132f, axn));
+        neck_hollow_ao = (0.16f * jug_w + 0.12f * sup_w) * rel_amp;
+      }
+      if (neck_hollow_ao > 0.005f) {
+        const float ao0 = static_cast<float>(dst.vertex_ao[i]) / 255.0f;
+        dst.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround((ao0 - neck_hollow_ao) * 255.0f), 92L, 255L));
       }
       // In HemisectedLayerDissection mode, peel skin cleanly off the Right anatomical side (`x < 0`)
       // by tapering thickness to 0 right at the midline and filtering triangles strictly on x >= -0.002 m!
@@ -346,6 +381,8 @@ SkinBuildResult attach_skin_to_skeleton(
   }
 
   const float st_scale = static_cast<float>(std::clamp(genome.height_m / 1.74, 0.78, 1.30));
+  const bool is_male = (genome.sex == BiologicalSex::Male);
+  const float lean_01 = std::clamp((32.0f - static_cast<float>(genome.body_fat_pct)) / 18.0f, 0.0f, 1.0f);
   const bool hemi = (opt.view_mode == SkinViewMode::HemisectedLayerDissection);
   const bool do_tor = opt.include_torso_skin;
   const bool do_lmb = opt.include_limbs_skin && (opt.view_mode != SkinViewMode::TorsoFocus);
@@ -353,7 +390,7 @@ SkinBuildResult attach_skin_to_skeleton(
   ProceduralBoneMesh skin_tor{};
   ProceduralBoneMesh skin_lmb{};
   build_skin_layer_from_sat_pair(
-      sat_tor, sat_lmb, res.physio.thickness_mm, st_scale, hemi, do_tor, do_lmb, skin_tor, skin_lmb);
+      sat_tor, sat_lmb, res.physio.thickness_mm, st_scale, is_male, lean_01, hemi, do_tor, do_lmb, skin_tor, skin_lmb);
 
   auto push_part = [&](ProceduralBoneMesh& m) {
     if (m.positions.empty() || m.indices.empty()) return;

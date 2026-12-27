@@ -306,12 +306,12 @@ void synthesize_optical_eye_atlas(
         const float fb = lerpf(cb_c, sb, is_sclera);
 
         // Curved overhanging upper-eyelid AO + soft eyelash comb shadow teeth + canthal corner occlusion
-        const float lid_arc_dy = dy - 0.042f * (1.0f - clamp01(std::fabs(dx) * 3.2f));
-        const float upper_lid = smoothstep01(0.02f, 0.30f, lid_arc_dy);
+        const float lid_arc_dy = dy - 0.046f * (1.0f - clamp01(std::fabs(dx) * 3.2f));
+        const float upper_lid = smoothstep01(0.085f, 0.31f, lid_arc_dy);
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
-        const float lash_zone = smoothstep01(0.02f, 0.14f, lid_arc_dy) * (1.0f - smoothstep01(0.22f, 0.34f, lid_arc_dy));
+        const float lash_zone = smoothstep01(0.06f, 0.16f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
         const float canth_ao = smoothstep01(1.12f, 1.48f, rn) * (0.38f + 0.62f * smoothstep01(0.18f, 0.44f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.64f * upper_lid - 0.13f * lash_zone * lash_comb - 0.25f * canth_ao, 0.15f, 1.0f);
+        const float lid_sh = clampf(1.0f - 0.46f * upper_lid - 0.12f * lash_zone * lash_comb - 0.24f * canth_ao, 0.22f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);

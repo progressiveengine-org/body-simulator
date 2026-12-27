@@ -21,12 +21,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
   mesh.material = BoneMaterialKind::ScleraCornea;
   mesh.hounsfield_units = 35.0f;
 
-  const float yaw = clampf(facs.gaze_yaw_deg, -25.0f, 25.0f) * kDeg2Rad;
+  const float yaw_base = clampf(facs.gaze_yaw_deg, -25.0f, 25.0f) * kDeg2Rad;
   const float pitch = clampf(facs.gaze_pitch_deg, -18.0f, 18.0f) * kDeg2Rad;
-  const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
   const V3 up_ref{0.0f, 1.0f, 0.0f};
-  const V3 right_g = norm3(cross3(up_ref, gaze));  // +X anatomical Left when looking +Z
-  const V3 up_g = norm3(cross3(gaze, right_g));
 
   const float r_globe = 0.01245f * st_scale;
   const float cornea_bulge = 0.00145f * st_scale;  // Gullstrand convex corneal dome protrusion
@@ -64,6 +61,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     // Derive lateral sign strictly from actual live eye X coordinate (`+s` = lateral/outer, `-s` = medial/nasal!)
     // Guarantees lacrimal caruncle & plica semilunaris ALWAYS sit in the anatomical medial canthus (ZERO outer-corner red beads!).
     const float s = (eye_ctrs[static_cast<size_t>(si)].x >= 0.0f) ? 1.0f : -1.0f;
+    // Per-eye physiological binocular fixation convergence (-1.35 deg nasal vergence per eye) so both
+    // visual axes converge naturally on the portrait lens/fixation point (zero macro wall-eyed exotropia!).
+    const float yaw = yaw_base - s * (1.35f * kDeg2Rad);
+    const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
+    const V3 right_g = norm3(cross3(up_ref, gaze));
+    const V3 up_g = norm3(cross3(gaze, right_g));
     // Seat eyeball slightly forward & 0.45 mm lateral so outer scleral hemisphere seals the lateral canthus
     // completely (ZERO red orbital muscle peeking around outer eye corners!).
     const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00045f * st_scale, 0.0f, 0.0014f * st_scale};

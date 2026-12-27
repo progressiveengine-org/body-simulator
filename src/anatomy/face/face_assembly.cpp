@@ -189,6 +189,32 @@ bool FaceHeadState::prepare() {
     pts[i] = p;
   }
 
+  // Phase L&H-8 Anatomical Head-to-Shoulder Craniofacial Proportion Alignment (1.095x above neck collar!):
+  // BFAC0001 cranium sits ~10% compact relative to BodyParts3D torso shoulders; scaling smoothly above the open
+  // neck collar keeps the neck weld 100% locked AND keeps IPD well inside normative adult bounds (56..68 mm)!
+  {
+    constexpr float kHeadPropScale = 1.095f;
+    const V3 head_anchor{0.0f, neck_y_min, head_c.z};
+    auto scale_head_pt = [&](V3 p) -> V3 {
+      const float w_sc = smoothstep01(0.014f * h_scale, 0.068f * h_scale, p.y - neck_y_min);
+      const float s = 1.0f + (kHeadPropScale - 1.0f) * w_sc;
+      return head_anchor + (p - head_anchor) * s;
+    };
+    for (size_t i = 0; i < nv; ++i) pts[i] = scale_head_pt(pts[i]);
+    eye_l = scale_head_pt(eye_l);
+    eye_r = scale_head_pt(eye_r);
+    nose_tip = scale_head_pt(nose_tip);
+    mouth_ctr = scale_head_pt(mouth_ctr);
+    chin_pt = scale_head_pt(chin_pt);
+    head_c = V3{0.0f, 0.5f * (eye_l.y + eye_r.y) - 0.012f * h_scale, 0.5f * (eye_l.z + eye_r.z) - 0.068f * h_scale};
+    tmj_pivot = V3{0.0f, 0.5f * (eye_l.y + eye_r.y) - 0.026f * h_scale, 0.5f * (eye_l.z + eye_r.z) - 0.056f * h_scale};
+    res.live_landmarks.eye_l = to_arr(eye_l);
+    res.live_landmarks.eye_r = to_arr(eye_r);
+    res.live_landmarks.nose_tip = to_arr(nose_tip);
+    res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
+    res.live_landmarks.chin_pt = to_arr(chin_pt);
+  }
+
   // Identify exact 96-vertex open neck collar boundary loop BEFORE identity/FACS so the slanted collar stays
   // locked 100% flush to Skin_IntegumentTorso while the anterior chin (only ~14 mm above neck_y_min!) gets 100% AU26!
   is_collar_v.assign(nv, 0u);

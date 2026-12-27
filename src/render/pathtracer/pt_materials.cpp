@@ -434,16 +434,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 foll_target = lerp3(skin_col * foll_tint, lerp3(skin_col * 0.58f, hair_root * 0.68f, 0.78f), scalp_z);
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.72f + 0.18f * scalp_z), 0.0f, 0.90f));
 
-      // Natural living dusty-rose mauve vermilion lips (ZERO pale beige slit, ZERO neon orange lipstick!)
+      // Natural living muted dusty-rose-mauve vermilion lips (ZERO coral-orange lipstick, ZERO beige slit!)
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.50f, 0.88f, map_seb) * (1.0f - 0.62f * ger_el);
-        V3 verm = lerp3(skin_col * V3{0.89f, 0.54f, 0.56f} + V3{0.010f, 0.002f, 0.006f},
-                        skin_col * V3{0.82f, 0.52f, 0.52f}, smoothstep01(0.04f, 0.32f, mel));
-        verm = lerp3(verm, skin_col * V3{0.96f, 0.82f, 0.82f}, ger_el * 0.72f);
-        verm = lerp3(verm, verm * V3{0.92f, 0.78f, 0.82f}, lip_wet * 0.45f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.66f - 0.16f * is_male - 0.20f * ger_el));
-        sp.clearcoat_weight = 0.18f * lip_mask + 0.28f * lip_wet;
-        sp.clearcoat_rough = 0.11f;
+        V3 verm = lerp3(skin_col * V3{0.80f, 0.57f, 0.60f} + V3{0.008f, 0.003f, 0.007f},
+                        skin_col * V3{0.76f, 0.54f, 0.55f}, smoothstep01(0.04f, 0.32f, mel));
+        verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
+        verm = lerp3(verm, verm * V3{0.92f, 0.80f, 0.84f}, lip_wet * 0.40f);
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.56f - 0.14f * is_male - 0.18f * ger_el));
+        sp.clearcoat_weight = 0.16f * lip_mask + 0.24f * lip_wet;
+        sp.clearcoat_rough = 0.12f;
       }
 
       // Micro-relief pore/wrinkle/cristae normal perturbation in true cylindrical facial UV tangent frame (`+u = +X`, `+v = +Y`)
@@ -451,7 +451,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 tu_raw = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
       const V3 t_uv = (len3(tu_raw) > 1e-3f) ? norm3(tu_raw) : ob.t;
       const V3 b_uv = (len3(tu_raw) > 1e-3f) ? norm3(cross3(hit.n_shade, t_uv)) : ob.b;
-      const float bump_amp = 0.22f + 0.14f * ger_el;
+      const float bump_amp = 0.34f + 0.16f * ger_el;
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       const float oil_zone = clamp01(map_seb * sebum * (1.0f - 0.58f * ger_el));
       // Crisp photographic macro skin roughness contrast: convex cristae plateaus (`cav_occ -> 1`) catch lively
@@ -514,15 +514,17 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float adu_s = std::fabs(hit.u_uv - 0.50f);
       const float ear_s = smoothstep01(0.205f, 0.242f, adu_s) * smoothstep01(0.38f, 0.45f, hit.v_uv) *
                           (1.0f - smoothstep01(0.60f, 0.66f, hit.v_uv));
-      const float alar_s = std::exp(-std::pow((adu_s - 0.028f) / 0.012f, 2.0f)) *
-                           std::exp(-std::pow((hit.v_uv - 0.456f) / 0.018f, 2.0f));
-      const float bridge_s = std::exp(-std::pow(adu_s / 0.024f, 2.0f)) *
-                             smoothstep01(0.465f, 0.510f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
+      const float bridge_s = std::exp(-std::pow(adu_s / 0.028f, 2.0f)) *
+                             smoothstep01(0.440f, 0.495f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
+      const float nostril_s = std::exp(-std::pow((adu_s - 0.0175f) / 0.011f, 2.0f)) *
+                              std::exp(-std::pow((hit.v_uv - 0.446f) / 0.012f, 2.0f));
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
-      region_sss = std::clamp(1.0f + 0.16f * ear_s + 0.10f * alar_s - 0.42f * bridge_s - 0.24f * bone_s, 0.54f, 1.24f);
+      region_sss = std::clamp(1.0f + 0.16f * ear_s - 0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.24f, 1.18f);
     }
-    const float mel_scale = std::clamp(1.12f - mel * 1.55f, 0.45f, 1.15f) * region_sss;
-    sp.sss_mfp_m = {0.0034f * mel_scale, 0.00125f * mel_scale, 0.00062f * mel_scale};
+    const float mel_scale = std::clamp(1.10f - mel * 1.55f, 0.45f, 1.12f) * region_sss;
+    // Physically grounded dermal transport MFP (1.85 mm red / 0.95 mm green / 0.56 mm blue) prevents thin 3D
+    // nasal bridges & nostril rims from glowing bright orange-salmon while keeping living translucent cheek warmth!
+    sp.sss_mfp_m = {0.00185f * mel_scale, 0.00095f * mel_scale, 0.00056f * mel_scale};
     sp.roughness = rough;
     sp.ior = 1.40f;
     // Phase RT3/L&H-6: Regional dermal vellus peach-fuzz microfiber grazing sheen (lush downy glow on backlit
@@ -544,9 +546,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       m == M::TearDropletRefractive || m == M::GearOpticalLens) {
     sp.cls = BsdfClass::DielectricEye;
     sp.albedo = {0.992f, 0.995f, 0.998f};
-    sp.ior = (m == M::CorneaRefractiveDome) ? 1.376f : ((m == M::GearOpticalLens) ? 1.50f : 1.337f);
+    // Precorneal tear-film lipid layer (`IOR 1.46`) yields crisp realistic window/sky corneal catchlights!
+    sp.ior = (m == M::CorneaRefractiveDome) ? 1.46f : ((m == M::GearOpticalLens) ? 1.50f : 1.38f);
     // Crisp corneal tear film catches sharp twin window reflections; concave lower tear meniscus catches subtle wider glint!
-    sp.roughness = (m == M::EyeTearMeniscus) ? 0.028f : ((m == M::GearOpticalLens) ? 0.008f : 0.009f);
+    sp.roughness = (m == M::EyeTearMeniscus) ? 0.024f : ((m == M::GearOpticalLens) ? 0.008f : 0.009f);
     sp.transmission = 1.0f;
     return sp;
   }
@@ -631,9 +634,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     } else {
       const V3 base_h = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.018f, 0.92f);
       // Canopy optical depth & authentic European multi-tone blonde/brunette fiber variegation:
-      // deep roots/brows/eyelashes stay rich dark ash-taupe (hit.ao < 0.24) while outer strands shift warm honey-gold!
-      const float lash_dark = 0.42f + 0.58f * smoothstep01(0.08f, 0.24f, hit.ao);
-      const float root_depth = (0.22f + 0.82f * clamp01(hit.ao)) * lash_dark;
+      // ONLY eyelashes/brow roots (hit.ao < 0.17) darken into rich dark ash-taupe; scalp strands (ao >= 0.36)
+      // retain full luminous sunlit honey-blonde brightness (matching Refs 1, 2 & 3!)
+      const float lash_dark = 0.44f + 0.56f * smoothstep01(0.06f, 0.165f, hit.ao);
+      const float root_depth = (0.46f + 0.58f * clamp01(hit.ao)) * lash_dark;
       const float tip_lift = smoothstep01(0.64f, 0.96f, hit.ao) * 0.26f;
       const float sun_gold = std::max(0.0f, mel_var) * 0.18f * smoothstep01(0.45f, 0.90f, hit.ao);
       const V3 jittered = {

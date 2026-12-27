@@ -305,7 +305,33 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     for (uint8_t pid = 0u; pid <= 1u; ++pid) {
       const float sx = (pid == 0u) ? 1.0f : -1.0f;  // +1 Left, -1 Right
       const V3 curl_axis = norm3({0.0f, 0.0f, sx});  // Flex fingers gently inward toward palm midline (-sx)
-      const V3 clino_axis = norm3({sx, 0.0f, 0.0f});  // Mild lateral ulnar/radial osteoarthritic DIP drift
+      const V3 adduct_axis = norm3({sx, 0.0f, 0.0f});  // Adduct splayed T-pose fingers naturally together!
+      const float adduct_scale = opt.preserve_morph_topology ? 0.55f : 1.0f;
+      // Gentle anatomical thumb opposition & adduction tuck (digit 1 rests cleanly beside index finger!)
+      {
+        V3 t1_sum{};
+        size_t t1_cnt = 0u;
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] == pid && atlas->digit_id[i] == 1u && atlas->phal_id[i] == 1u) {
+            t1_sum = t1_sum + pts[i];
+            ++t1_cnt;
+          }
+        }
+        if (t1_cnt > 0u) {
+          const V3 t_piv = t1_sum * (1.0f / static_cast<float>(t1_cnt));
+          const float th_add = -8.5f * kDeg2Rad * adduct_scale * sx;
+          const float th_opp = 10.0f * kDeg2Rad * std::max(curl, 0.35f);
+          for (size_t i = 0; i < nv; ++i) {
+            if (atlas->part_id[i] != pid || atlas->digit_id[i] != 1u || atlas->phal_id[i] == 0u) continue;
+            const float dy = std::max(0.0f, t_piv.y - pts[i].y);
+            const float w = smoothstep01(0.002f * h_scale, 0.036f * h_scale, dy);
+            pts[i] = rotate_around_axis(pts[i], t_piv, adduct_axis, th_add * w);
+            pts[i] = rotate_around_axis(pts[i], t_piv, curl_axis, th_opp * w);
+          }
+        }
+      }
+      // Natural resting finger adduction angles closing BodyParts3D splayed T-pose interdigital gaps
+      constexpr float kAdductDeg[4] = {-5.5f, 0.0f, 5.2f, 9.8f};  // digits 2 (index) .. 5 (pinky)
       for (uint8_t d = 2u; d <= 5u; ++d) {
         V3 p1_sum{};
         size_t p1_cnt = 0u;
@@ -320,6 +346,7 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         // Cascade curl slightly deeper from index (d=2) to little finger (d=5) — authentic anatomical cascade!
         const float digit_gain = 0.72f + 0.14f * static_cast<float>(d - 2u);
         const float ang_rad = curl * digit_gain * (21.0f * kDeg2Rad);
+        const float add_rad = (kAdductDeg[d - 2u] * kDeg2Rad) * adduct_scale * sx;
         const float clino_sign = ((d + pid) % 2u == 0u) ? 1.0f : -0.75f;
         const float clino_rad = opt.preserve_morph_topology ? 0.0f : (3.4f * kDeg2Rad * ger_e * clino_sign);
         for (size_t i = 0; i < nv; ++i) {
@@ -328,10 +355,12 @@ ExtremityBuildResult attach_extremities_to_skeleton(
           if (ph == 0u) continue;
           const float dy = std::max(0.0f, mcp_piv.y - pts[i].y);
           const float w = smoothstep01(0.002f * h_scale, 0.055f * h_scale, dy) * (0.45f + 0.22f * static_cast<float>(ph));
+          const float w_add = smoothstep01(0.002f * h_scale, 0.028f * h_scale, dy);
+          pts[i] = rotate_around_axis(pts[i], mcp_piv, adduct_axis, add_rad * w_add);
           pts[i] = rotate_around_axis(pts[i], mcp_piv, curl_axis, ang_rad * clamp01(w));
           if (ph >= 2u && std::fabs(clino_rad) > 1e-4f) {
             const float cw = (ph == 3u) ? 1.0f : 0.35f;
-            pts[i] = rotate_around_axis(pts[i], mcp_piv, clino_axis, clino_rad * cw);
+            pts[i] = rotate_around_axis(pts[i], mcp_piv, adduct_axis, clino_rad * cw);
           }
         }
       }

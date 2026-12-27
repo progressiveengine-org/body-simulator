@@ -248,9 +248,9 @@ void emit_hannah_chest_trauma_tools(
   // Left slot (`cx - 0.017`): folded sterile beige/white gauze pack protruding neatly out top + narrow vertical sleeve ribs!
   emit_box(props, {cx - 0.017f * h_scale, cy + 0.042f * h_scale, z_v + 0.0045f * h_scale},
            ax_x, ax_y, ax_z, {0.0135f * h_scale, 0.017f * h_scale, 0.0062f * h_scale}, m_wht, 2u, 0.88f);
-  // Subtle left-edge tactical strap tab + 2 stitched vertical divider pleats separating gauze, shears & pen slots!
+  // Crimson-red medical triage marker cap beside white gauze + 2 stitched vertical divider pleats separating gauze, shears & pen!
   emit_box(props, {cx - 0.032f * h_scale, cy + 0.046f * h_scale, z_v + 0.0050f * h_scale},
-           ax_x, ax_y, ax_z, {0.0042f * h_scale, 0.012f * h_scale, 0.0038f * h_scale}, m_blk, 2u, 0.80f);
+           ax_x, ax_y, ax_z, {0.0044f * h_scale, 0.013f * h_scale, 0.0040f * h_scale}, m_blk, 2u, 0.775f);
   for (float dx_rib : {-0.003f, 0.024f}) {
     emit_box(props, {cx + dx_rib * h_scale, cy - 0.002f * h_scale, z_v + 0.0102f * h_scale},
              ax_x, ax_y, ax_z, {0.0022f * h_scale, 0.044f * h_scale, 0.0022f * h_scale}, m_blk, 2u, 0.64f);
@@ -341,20 +341,20 @@ void emit_hannah_vest_zippers(
       emit_box(props, bot + V3{0.003f * h_scale, -0.012f * h_scale, 0.0045f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
                {0.0034f * h_scale, 0.0135f * h_scale, 0.0020f * h_scale}, m_blk, 2u, 0.66f);
     }
-    // Subtle dark-gunmetal diagonal cargo pocket zipper + 3D bellows hip pocket body on lower vest hips (Ref 2 & 3!)
+    // Subtle dark-gunmetal diagonal cargo pocket zipper + sleek trim 3D hip pocket body on lower vest hips (Ref 2 & 3!)
     const uint8_t m_vest = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
-    const float hpx = sx * 0.114f;
-    const float hpy = 1.002f;
-    const float hpz = live_z_multi(vest_mesh, nullptr, nullptr, hpx, hpy, h_scale, 0.0075f);
+    const float hpx = sx * 0.096f;
+    const float hpy = 1.005f;
+    const float hpz = live_z_multi(vest_mesh, nullptr, nullptr, hpx, hpy, h_scale, 0.0055f);
     emit_box(props, {hpx * h_scale, hpy * h_scale, hpz},
-             {0.90f, 0.0f, -sx * 0.43f}, {0.0f, 1.0f, 0.0f}, {sx * 0.43f, 0.0f, 0.90f},
-             {0.036f * h_scale, 0.044f * h_scale, 0.0092f * h_scale}, m_vest, 1u, 0.78f);
-    const float pz0 = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.078f, 1.046f, h_scale, 0.012f);
-    const float pz1 = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.144f, 1.058f, h_scale, 0.012f);
+             {0.92f, 0.0f, -sx * 0.39f}, {0.0f, 1.0f, 0.0f}, {sx * 0.39f, 0.0f, 0.92f},
+             {0.026f * h_scale, 0.040f * h_scale, 0.0062f * h_scale}, m_vest, 1u, 0.78f);
+    const float pz0 = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.072f, 1.045f, h_scale, 0.009f);
+    const float pz1 = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.124f, 1.055f, h_scale, 0.009f);
     emit_tube(props,
-              {{sx * 0.078f * h_scale, 1.046f * h_scale, pz0},
-               {sx * 0.144f * h_scale, 1.058f * h_scale, pz1}},
-              0.0012f * h_scale, 0.0014f * h_scale, 6, false, m_stl, 1u, 0.58f, true);
+              {{sx * 0.072f * h_scale, 1.045f * h_scale, pz0},
+               {sx * 0.124f * h_scale, 1.055f * h_scale, pz1}},
+              0.0011f * h_scale, 0.0013f * h_scale, 6, false, m_stl, 1u, 0.58f, true);
   }
 }
 
@@ -372,7 +372,8 @@ void emit_detailed_clipboard(
     float h_scale,
     bool is_wood_street_map,
     uint8_t joint_id,
-    bool show_metal_back_face = false) {
+    bool show_metal_back_face = false,
+    int clip_edge = 0) {  // 0 = top (+ax_up), -1 = left (-ax_right, Hannah Ref 2), +1 = right (+ax_right, Lukas Ref 1!)
   const uint8_t m_board = is_wood_street_map
                               ? static_cast<uint8_t>(BoneMaterialKind::GearLeather)
                               : static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
@@ -435,11 +436,19 @@ void emit_detailed_clipboard(
   dst.indices.push_back(vb + 0u); dst.indices.push_back(vb + 1u); dst.indices.push_back(vb + 2u);
   dst.indices.push_back(vb + 0u); dst.indices.push_back(vb + 2u); dst.indices.push_back(vb + 3u);
 
-  // 3. Stamped Polished Steel Spring Clip Assembly at Top Center!
-  const V3 clip_c = ctr + ax_up * (bh * 0.82f) + ax_fwd * (bt + 0.0046f * h_scale);
-  emit_box(dst, clip_c, ax_right, ax_up, ax_fwd, {0.044f * h_scale, 0.015f * h_scale, 0.0036f * h_scale}, m_clip, joint_id, 0.96f);
-  emit_box(dst, clip_c + ax_up * (0.014f * h_scale) + ax_fwd * (0.0035f * h_scale),
-           ax_right, ax_up, ax_fwd, {0.022f * h_scale, 0.011f * h_scale, 0.0024f * h_scale}, m_clip, joint_id, 0.95f);
+  // 3. Stamped Polished Steel Spring Clip Assembly (Top / Left Vertical Edge on Hannah Ref 2 / Right Slanted Edge on Lukas Ref 1!)
+  if (clip_edge != 0) {
+    const float es = (clip_edge > 0) ? 1.0f : -1.0f;
+    const V3 clip_c = ctr + ax_right * (es * bw * 0.84f) + ax_fwd * (bt + 0.0046f * h_scale);
+    emit_box(dst, clip_c, ax_right, ax_up, ax_fwd, {0.014f * h_scale, 0.044f * h_scale, 0.0036f * h_scale}, m_clip, joint_id, 0.96f);
+    emit_box(dst, clip_c + ax_right * (es * 0.012f * h_scale) + ax_fwd * (0.0035f * h_scale),
+             ax_right, ax_up, ax_fwd, {0.010f * h_scale, 0.022f * h_scale, 0.0024f * h_scale}, m_clip, joint_id, 0.95f);
+  } else {
+    const V3 clip_c = ctr + ax_up * (bh * 0.82f) + ax_fwd * (bt + 0.0046f * h_scale);
+    emit_box(dst, clip_c, ax_right, ax_up, ax_fwd, {0.044f * h_scale, 0.015f * h_scale, 0.0036f * h_scale}, m_clip, joint_id, 0.96f);
+    emit_box(dst, clip_c + ax_up * (0.014f * h_scale) + ax_fwd * (0.0035f * h_scale),
+             ax_right, ax_up, ax_fwd, {0.022f * h_scale, 0.011f * h_scale, 0.0024f * h_scale}, m_clip, joint_id, 0.95f);
+  }
   pad_uv_zeros();
 }
 
@@ -519,7 +528,9 @@ void apply_hero_natural_hand_cascade_and_grip(
         const float ca = std::cos(ang), sa = std::sin(ang);
         const float s_new = mcp_s + ds * ca - p_cur * sa * 0.25f;
         const float p_new = p_cur + ds * sa * 0.82f;
-        const V3 wp = wrist + ax_dist * s_new + ax_palm * p_new + ax_lat * l_cur;
+        // Gentle post-pose finger adduction squeeze pulls fingers together naturally (eliminates splayed fork gaps!)
+        const float l_new = l_cur * (1.0f - 0.22f * u_f);
+        const V3 wp = wrist + ax_dist * s_new + ax_palm * p_new + ax_lat * l_new;
         part.positions[i * 3u + 0u] = wp.x;
         part.positions[i * 3u + 1u] = wp.y;
         part.positions[i * 3u + 2u] = wp.z;
@@ -567,8 +578,8 @@ void emit_lukas_hero_props(
       if (ccnt >= 4u) {
         const V3 cc = csum * (1.0f / static_cast<float>(ccnt));
         for (int bi = 0; bi < 2; ++bi) {
-          const V3 bp{cc.x + sx * 0.044f * h_scale, cc.y + (0.008f + 0.018f * static_cast<float>(bi)) * h_scale,
-                      cc.z - 0.006f * h_scale};
+          const V3 bp{cc.x + sx * 0.032f * h_scale, cc.y + (0.008f + 0.018f * static_cast<float>(bi)) * h_scale,
+                      cc.z - 0.004f * h_scale};
           emit_cylinder(props, bp, bp + V3{sx * 0.0045f * h_scale, 0.0f, 0.0f},
                         0.0048f * h_scale, 0.0045f * h_scale, 10, true, m_btn, j_fa, 0.68f);
         }
@@ -752,18 +763,18 @@ void attach_hero_handheld_clipboard_after_pose(
   clip_mesh.hounsfield_units = 850.0f;
 
   if (is_lukas_clip) {
-    // Reference Photo 1: Lukas's compact birch wooden German street-map clipboard tucked cleanly behind his right
-    // wrist/fingers (right hand cradles strictly along the LOWER-LEFT rim — ZERO fingers poking through map face!)
+    // Reference Photo 1: Lukas's compact birch wooden German street-map clipboard tilted cleanly UP-RIGHT toward
+    // his sternum (+32 deg clockwise) with stamped steel clip along its right-facing slanted edge & right hand on bottom-left!
     apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 34.0f, h_scale);
     const V3 ctr{
-        hand_r.x + 0.032f * h_scale,
-        hand_r.y + 0.052f * h_scale,
-        std::max(hand_r.z - 0.022f * h_scale, torso_z_max + 0.015f * h_scale),
+        hand_r.x + 0.036f * h_scale,
+        hand_r.y + 0.068f * h_scale,
+        std::max(hand_r.z - 0.030f * h_scale, torso_z_max + 0.014f * h_scale),
     };
-    const V3 ax_r = norm3({0.78f,  0.58f, 0.22f});
-    const V3 ax_u = norm3({-0.59f, 0.80f, -0.09f});
+    const V3 ax_r = norm3({0.84f, -0.53f,  0.12f});
+    const V3 ax_u = norm3({0.52f,  0.84f, -0.14f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
-    emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, true, 13u, false);
+    emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, true, 13u, false, +1);
   } else if (is_hannah_hip) {
     // Reference Photo 2 (Hannah #1): Mirror `Clothing_HeroStethoscope` across live neck/chest centerline so the
     // round stainless chestpiece hangs on viewer's LEFT (`-X`) & twin steel binaurals hang on viewer's RIGHT (`+X`)!
@@ -792,17 +803,17 @@ void attach_hero_handheld_clipboard_after_pose(
     const V3 ax_r = norm3({0.88f,  0.16f, -0.44f});
     const V3 ax_u = norm3({-0.17f, 0.98f,  0.04f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
-    emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 12u, false);
+    emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 12u, false, -1);
   } else if (is_hannah_chest) {
     // Reference Photo 3 (Hannah #2): Compact brushed-aluminum back face tucked cleanly BEHIND her resting hands
     // across her lower abdomen/waist (ZERO severed fingertips poking through slab; V-neck, stethoscope & shears clear!)
     apply_hero_natural_hand_cascade_and_grip(skel, 30.0f, 32.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
-    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.022f * h_scale;
+    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.032f * h_scale;
     const V3 ctr{
-        mid.x - 0.044f * h_scale,
-        mid.y + 0.042f * h_scale,
-        std::max(z_behind_hands, torso_z_max + 0.015f * h_scale),
+        mid.x - 0.042f * h_scale,
+        mid.y + 0.064f * h_scale,
+        std::max(z_behind_hands, torso_z_max + 0.014f * h_scale),
     };
     const V3 ax_r = norm3({0.91f, -0.35f, 0.22f});
     const V3 ax_u = norm3({0.33f,  0.85f, -0.41f});

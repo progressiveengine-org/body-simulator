@@ -228,6 +228,42 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         ++res.scalp_strands;
       }
     }
+
+    // Phase L&H-8 Ultra-Fine Sunlit Backlit Hairline & Crown Halo Baby-Hairs (`0.14..0.22 mm` translucent filaments!):
+    // Recreates Hannah's authentic airy backlit golden halo around temples & crown under the clinic window (Refs 2 & 3!)
+    if (cfg.gather == GatherKind::HighPonytail) {
+      const int n_halo = static_cast<int>(std::max(48.0f, 132.0f * dens_sc));
+      for (int hi = 0; hi < n_halo; ++hi) {
+        const uint32_t hseed = 0x4A10u + static_cast<uint32_t>(hi * 2654435761u);
+        // Arch smoothly from left temple (-78 deg) -> crown hairline (0 deg) -> right temple (+78 deg)
+        const float az = (-0.43f + 0.86f * (static_cast<float>(hi) / static_cast<float>(std::max(1, n_halo - 1)))) * kPi +
+                         rand_signed(hseed + 1u) * 0.05f;
+        const float elev = 0.24f + 0.62f * std::cos(az) + rand_signed(hseed + 2u) * 0.14f;
+        const V3 radial_dir = norm3({std::sin(az), elev, 0.52f * std::cos(az) - 0.18f});
+        const V3 root_h = collider.push_outside(head_c + radial_dir * (0.094f * h_scale), 0.0010f * h_scale);
+        const float hlen = (0.022f + 0.036f * rand01(hseed + 3u)) * h_scale;
+        const float loft_h = (0.0045f + 0.0110f * rand01(hseed + 4u)) * h_scale;
+        const float wave_p = rand01(hseed + 5u) * 2.0f * kPi;
+        wisp_sp.clear();
+        constexpr int kHS = 7;
+        for (int k = 0; k <= kHS; ++k) {
+          const float u = static_cast<float>(k) / static_cast<float>(kHS);
+          const V3 back_sweep = norm3({std::sin(az) * 0.38f, 0.30f * std::cos(az), -0.88f});
+          V3 q = root_h + back_sweep * (hlen * u) +
+                 radial_dir * (loft_h * std::sin(u * kPi * 0.88f)) +
+                 V3{std::sin(u * 2.5f * kPi + wave_p) * 0.0022f * h_scale * u,
+                    std::cos(u * 2.2f * kPi - wave_p) * 0.0018f * h_scale * u,
+                    0.0f};
+          q = collider.push_outside(q, (0.0012f + 0.0045f * u) * h_scale);
+          wisp_sp.push_back(q);
+        }
+        const uint8_t h_mat = pick_strand_mat(hseed, root_h, false);
+        emit_tapered_strand_tube(
+            scalp_mesh, wisp_sp, (0.00014f + 0.00008f * rand01(hseed + 6u)) * shaft_scale * h_scale,
+            1.05f, h_mat, 4u, 4u, 1.0f, 0.42f, 0.96f, rand_signed(hseed + 7u) * 0.14f);
+        ++res.scalp_strands;
+      }
+    }
   }
 }
 

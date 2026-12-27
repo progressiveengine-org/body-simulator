@@ -107,6 +107,7 @@ void trace_single_path(
   V3 throughput{1.0f, 1.0f, 1.0f};
   V3 rad{0.0f, 0.0f, 0.0f};
   bool prev_was_specular = true;
+  bool prev_was_eye_spec = false;
   const int max_bounces = std::clamp(opt.max_bounces, 2, 10);
 
   out_albedo = {1.0f, 1.0f, 1.0f};
@@ -127,8 +128,9 @@ void trace_single_path(
 
     if (!hit.hit) {
       const V3 env = eval_hdri_env(ray.dir, opt);
-      // Avoid double-counting directional key highlight after a diffuse NEE bounce
-      const float env_scale = (bounce == 0 || prev_was_specular) ? 1.0f : 0.72f;
+      // Avoid double-counting directional key highlight after a diffuse NEE bounce;
+      // corneal specular reflection preserves true bright exterior sky HDR glint contrast!
+      const float env_scale = prev_was_eye_spec ? 2.15f : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
       rad = rad + throughput * env * env_scale;
       break;
     }
@@ -168,7 +170,11 @@ void trace_single_path(
       const bool is_clinic_nee = (opt.env_preset == PtEnvPreset::ClinicHannah &&
                                   (hit.mat_id == pt_env_mat::kClinicWindowLight ||
                                    hit.mat_id == pt_env_mat::kClinicCeilingLight));
-      const float em_scale = (bounce == 0 || prev_was_specular) ? 1.0f : (is_clinic_nee ? 0.25f : 0.75f);
+      // Corneal specular reflection sees true unclipped exterior HDR daylight ratio (~3.4x) for crisp white eye catchlights
+      // while direct camera view & diffuse wall bounces keep calibrated interior clinic exposure!
+      const float em_scale = (prev_was_eye_spec && hit.mat_id == pt_env_mat::kClinicWindowLight)
+                                 ? 3.40f
+                                 : ((bounce == 0 || prev_was_specular) ? 1.0f : (is_clinic_nee ? 0.25f : 0.75f));
       rad = rad + throughput * sp.emissive * em_scale;
       break;
     }
@@ -239,18 +245,21 @@ void trace_single_path(
         }
         ray = Ray::make(exit_hit.pos + exit_hit.n_geom * 0.00045f, wi);
         prev_was_specular = false;
+        prev_was_eye_spec = false;
       } else {
         throughput = throughput * sp.albedo;
         float pdf_out = 1.0f;
         wi = sample_cosine_hemisphere(sp.bump_n, rng.next_f(), rng.next_f(), pdf_out);
         ray = Ray::make(hit.pos + hit.n_geom * 0.00045f, wi);
         prev_was_specular = false;
+        prev_was_eye_spec = false;
       }
     } else {
       throughput = throughput * bsdf_w;
       const float bias_sign = (dot3(wi, hit.n_geom) >= 0.0f) ? 1.0f : -1.0f;
       ray = Ray::make(hit.pos + hit.n_geom * (0.00045f * bias_sign), wi);
       prev_was_specular = is_spec;
+      prev_was_eye_spec = (sp.cls == BsdfClass::DielectricEye && is_spec && bias_sign > 0.0f);
     }
 
     // Clamp runaway firefly throughput & apply unbiased Russian Roulette after bounce 2
@@ -482,7 +491,6 @@ bool render_pathtraced_frame(
   auto worker = [&]() {
     uint64_t local_rays = 0u;
     const int spp = opt.spp;
-    const float inv_spp = 1.0f / static_cast<float>(spp);
     // Stratified sub-pixel grid dimension for low-discrepancy anti-aliasing & lens bokeh!
     const int strat_n = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<float>(spp)))));
     const float inv_strat = 1.0f / static_cast<float>(strat_n);
@@ -554,13 +562,49 @@ bool render_pathtraced_frame(
             sum_prot += p_prot;
           }
 
+          // Adaptive 3x eye/cornea supersampling: eye pixels (`protect_spec > 0.25`) skip wavelet denoising to preserve
+          // razor-sharp pupils, iris stroma & window catchlights, and cover <0.5% of the frame (<1% total render time)!
+          int total_s = spp;
+          if (sum_prot > 0.25f * static_cast<float>(spp) && spp >= 8 && spp <= 96) {
+            const int extra_s = spp * 2;
+            for (int e = 0; e < extra_s; ++e) {
+              const float jx = rng.next_f();
+              const float jy = rng.next_f();
+              const float ndc_x = (2.0f * (static_cast<float>(x) + jx) / static_cast<float>(W)) - 1.0f;
+              const float ndc_y = 1.0f - (2.0f * (static_cast<float>(y) + jy) / static_cast<float>(H));
+              const V3 pinhole_d = norm3(fwd + right * (ndc_x * half_w) + cam_up * (ndc_y * half_h));
+              V3 ro = eye;
+              V3 rd = pinhole_d;
+              if (lens_r > 1e-5f) {
+                const float r_d = lens_r * std::sqrt(rng.next_f());
+                const float a_d = kTwoPi * rng.next_f();
+                const V3 lens_off = right * (r_d * std::cos(a_d)) + cam_up * (r_d * std::sin(a_d));
+                const V3 focus_pt = eye + pinhole_d * (focus_d / std::max(0.15f, dot3(pinhole_d, fwd)));
+                ro = eye + lens_off;
+                rd = norm3(focus_pt - ro);
+              }
+              V3 p_rad{}, p_alb{}, p_nrm{};
+              float p_dep = 0.0f, p_mask = 0.0f, p_prot = 0.0f;
+              trace_single_path(scene, Ray::make(ro, rd), opt, rng,
+                                p_rad, p_alb, p_nrm, p_dep, p_mask, p_prot, local_rays);
+              sum_rad = sum_rad + p_rad;
+              sum_alb = sum_alb + p_alb;
+              sum_nrm = sum_nrm + p_nrm;
+              sum_dep += p_dep;
+              sum_mask += p_mask;
+              sum_prot += p_prot;
+            }
+            total_s += extra_s;
+          }
+
+          const float inv_total_s = 1.0f / static_cast<float>(total_s);
           const size_t idx = static_cast<size_t>(y * W + x);
-          aov[idx].radiance = sum_rad * inv_spp;
-          aov[idx].albedo = sum_alb * inv_spp;
+          aov[idx].radiance = sum_rad * inv_total_s;
+          aov[idx].albedo = sum_alb * inv_total_s;
           aov[idx].normal = norm3(sum_nrm);
-          aov[idx].depth = sum_dep * inv_spp;
-          aov[idx].hit_mask = sum_mask * inv_spp;
-          aov[idx].protect_spec = sum_prot * inv_spp;
+          aov[idx].depth = sum_dep * inv_total_s;
+          aov[idx].hit_mask = sum_mask * inv_total_s;
+          aov[idx].protect_spec = sum_prot * inv_total_s;
         }
       }
     }

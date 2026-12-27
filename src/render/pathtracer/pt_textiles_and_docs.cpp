@@ -164,19 +164,22 @@ bool eval_pt_textile_or_gear_material(
         custom_rough = 0.90f;
         custom_sheen = 0.42f;
       } else {
-        // 45-deg diagonal faded indigo denim twill + subtle thigh vertical slub fade + hip whiskering (Lukas!)
-        const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
-        const float slub = tx_vnoise3({hit.pos.x * 48.0f, hit.pos.y * 9.0f, hit.pos.z * 48.0f}) - 0.5f;
-        const float thigh_fade = smoothstep01(-0.08f, -0.35f, hit.pos.y) * (1.0f - smoothstep01(-0.55f, -0.78f, hit.pos.y)) *
-                                 clamp01(hit.n_shade.z);
-        wv_u = diag * 1.35f;
-        wv_v = std::sin((hit.pos.x - hit.pos.y) * 260.0f) * 0.45f;
-        base_c = lerp3(base_c, base_c * 1.32f + V3{0.035f, 0.042f, 0.058f},
-                       clamp01(0.5f + 0.5f * diag) * 0.16f + thigh_fade * 0.18f + std::max(0.0f, slub) * 0.10f);
+      // 45-deg diagonal faded indigo denim twill + subtle thigh vertical slub fade + authentic hip whiskering (Lukas!)
+      const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
+      const float slub = tx_vnoise3({hit.pos.x * 48.0f, hit.pos.y * 9.0f, hit.pos.z * 48.0f}) - 0.5f;
+      const float thigh_fade = smoothstep01(-0.08f, -0.35f, hit.pos.y) * (1.0f - smoothstep01(-0.55f, -0.78f, hit.pos.y)) *
+                               clamp01(hit.n_shade.z);
+      const float whisk_env = std::exp(-std::pow((hit.pos.y + 0.02f) / 0.11f, 2.0f)) *
+                              smoothstep01(0.03f, 0.16f, std::fabs(hit.pos.x)) * clamp01(hit.n_shade.z);
+      const float whisk = smoothstep01(0.55f, 0.96f, std::sin(hit.pos.y * 145.0f + std::fabs(hit.pos.x) * 32.0f)) * whisk_env;
+      wv_u = diag * 1.35f;
+      wv_v = std::sin((hit.pos.x - hit.pos.y) * 260.0f) * 0.45f + whisk * 0.55f;
+      base_c = lerp3(base_c, base_c * 1.34f + V3{0.038f, 0.045f, 0.062f},
+                     clamp01(0.5f + 0.5f * diag) * 0.16f + thigh_fade * 0.20f + whisk * 0.22f + std::max(0.0f, slub) * 0.10f);
       }
     } else if (m == M::ClothLayer1Knit) {
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
-      const bool is_heather_marl = (std::fabs(base_c.x - base_c.z) < 0.06f && base_luma > 0.16f && base_luma < 0.58f);
+      const bool is_heather_marl = (std::fabs(base_c.x - base_c.z) < 0.06f && base_luma > 0.08f && base_luma < 0.58f);
       if (is_olive_thermal) {
         const float hrib = std::sin(hit.pos.y * 1950.0f + tx_vnoise3(hit.pos * 38.0f) * 2.2f);
         const float wale = std::sin(hit.pos.x * 1150.0f + hit.pos.z * 850.0f) * 0.22f;
@@ -273,6 +276,12 @@ bool eval_pt_textile_or_gear_material(
       sp.roughness = std::clamp(0.46f + 0.08f * grain, 0.30f, 0.66f);
       sp.spec_weight = 0.44f;
       sp.ior = 1.49f;
+    } else if (hit.ao < 0.795f) {
+      // Muted medical crimson triage marker / tourniquet tab peeking beside white gauze (Hannah Ref 2/3!)
+      sp.albedo = {0.42f, 0.075f, 0.068f};
+      sp.roughness = 0.44f;
+      sp.spec_weight = 0.36f;
+      sp.ior = 1.47f;
     } else {
       const float grain = tx_vnoise3(hit.pos * 140.0f) - 0.5f;
       sp.albedo = clamp_v3(V3{0.14f, 0.075f, 0.042f} * (0.85f + 0.25f * grain) * (0.75f + 0.25f * hit.ao), 0.01f, 0.45f);

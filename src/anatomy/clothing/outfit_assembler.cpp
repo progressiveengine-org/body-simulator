@@ -147,9 +147,9 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         //     (matching chest_bridge = 0.94 & -5.2 mm offset -> ZERO white/olive z-fighting inside the V-neck!)
         GarmentSpec therm_neck{};
         therm_neck.y_top_h = 1.474f;
-        therm_neck.y_bottom_h = 1.230f;
+        therm_neck.y_bottom_h = 1.315f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0044f;
+        therm_neck.offset_m = 0.0040f;
         therm_neck.chest_bridge_01 = 0.94f;
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
@@ -178,7 +178,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.y_top_h = 1.482f;
         gs.sleeve_min_y_h = 1.225f;
         gs.y_bottom_h = 0.878f;
-        gs.offset_m = 0.0098f;
+        gs.offset_m = 0.0118f;
         gs.sleeve_ease_m = 0.0175f;  // Relaxed loose clinical short-sleeve bell overhang above olive thermal sleeves!
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
@@ -558,16 +558,16 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     bool emit_outer = true;
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat:
-        // Trim tailored European boiled-wool work coat (lean student shoulders, sleek flat collar, dark horn buttons!)
+        // Trim tailored European boiled-wool work coat (lean student shoulders, crisp turned-down collar, dark horn buttons!)
         os.y_bottom_h = 0.840f; os.y_top_h = 1.490f; os.sleeve_min_y_h = 0.855f;
-        os.open_front = true; os.front_gap_m = 0.046f;
-        os.offset_m = 0.0118f; os.sleeve_ease_m = 0.0078f;
-        os.waist_flare_m = 0.004f; os.hem_flare_m = 0.006f;
+        os.open_front = true; os.front_gap_m = 0.056f;
+        os.offset_m = 0.0140f; os.sleeve_ease_m = 0.0062f;
+        os.waist_flare_m = 0.003f; os.hem_flare_m = 0.005f;
         os.emit_lapel_buttons = true;
         os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!
         os.straight_placket = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.042f; os.collar_clearance_m = 0.009f;
+        os.collar_height_m = 0.052f; os.collar_clearance_m = 0.009f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         os.y_bottom_h = 0.89f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 1.06f;

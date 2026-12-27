@@ -497,12 +497,15 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_box(out, tx0 + 0.38f, floor_y + 0.95f, tz0 + 0.12f, tx1 - 0.06f, floor_y + 1.05f, tz1 - 0.14f, kClinicMedBottle, 0.25f);
   add_box(out, tx0 + 0.08f, floor_y + 0.59f, tz0 + 0.08f, tx1 - 0.10f, floor_y + 0.80f, tz1 - 0.10f, kClinicWhiteCabinet, 0.82f);
 
-  // 6. Right-Side Green Clinic Chalkboard, Wooden Supply Rack w/ Stacked Linen/Bins & Exam Couch (`x = +0.98..+1.84`)!
+  // 6. Right-Side Green Clinic Chalkboard, Padded Navy Exam Couch Mattress, Wooden Supply Rack w/ Stacked Bins (`x = +0.98..+1.84`)!
   add_box(out, 1.04f, floor_y + 1.24f, zB + 0.02f, 1.84f, floor_y + 2.02f, zB + 0.07f, kClinicChalkboard);
   add_box(out, 1.02f, floor_y + 1.21f, zB + 0.02f, 1.86f, floor_y + 1.25f, zB + 0.09f, kClinicWoodTrim);
-  add_box(out, 0.96f, floor_y + 0.68f, -2.55f, 1.82f, floor_y + 0.78f, -1.20f, kClinicWoodTrim, 0.55f);
+  // Navy-blue vinyl padded medical examination table peeking on far right edge (iconic Ref Photo 2 right-edge detail!)
+  add_box(out, 0.96f, floor_y + 0.68f, -2.55f, 1.84f, floor_y + 0.74f, -1.05f, kClinicStainless, 0.55f);
+  add_box(out, 0.94f, floor_y + 0.74f, -2.58f, 1.86f, floor_y + 0.83f, -1.02f, kDarkWindowFrame, 0.20f);
+  add_box(out, 0.98f, floor_y + 0.83f, -2.52f, 1.82f, floor_y + 0.855f, -1.10f, kClinicWhiteCabinet, 0.92f);  // White paper couch roll!
   add_box(out, 1.00f, floor_y, -2.50f, 1.05f, floor_y + 0.68f, -2.45f, kClinicStainless);
-  add_box(out, 1.00f, floor_y, -1.25f, 1.05f, floor_y + 0.68f, -1.20f, kClinicStainless);
+  add_box(out, 1.00f, floor_y, -1.10f, 1.05f, floor_y + 0.68f, -1.05f, kClinicStainless);
   // Warm birch-wood clinic wall shelf unit along right wall (`x = +1.42..+1.86`, visible on right edge of Ref Photo 3!)
   for (float sy : {1.12f, 1.48f, 1.84f}) {
     add_box(out, 1.44f, floor_y + sy, -2.65f, 1.86f, floor_y + sy + 0.032f, -1.45f, kClinicWoodTrim, 0.58f);
@@ -623,7 +626,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kClinicWallPlaster: {
       // Authentic warm muted German institutional clinic cream-beige + drop-ceiling acoustic tile grid!
-      V3 wall = lerp3({0.48f, 0.45f, 0.37f}, {0.56f, 0.52f, 0.44f}, n1) * hit.ao;
+      V3 wall = lerp3({0.58f, 0.54f, 0.45f}, {0.66f, 0.62f, 0.53f}, n1) * hit.ao;
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
         const float cz = std::fabs(std::sin(hit.pos.z * 5.2f));
@@ -637,7 +640,12 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kClinicFloorLinoleum: {
       const float speck = env_vnoise3(hit.pos * 48.0f);
-      sp.albedo = lerp3({0.38f, 0.37f, 0.35f}, {0.52f, 0.50f, 0.47f}, speck * 0.6f + n1 * 0.4f) * hit.ao;
+      // Soft diagonal daylight sunbeam bars cast from tall left clinic windows across speckled clinic linoleum (Ref 2!)
+      const float beam_u = hit.pos.z + hit.pos.x * 0.42f;
+      const float win_patch = smoothstep01(-0.15f, 0.35f, std::sin(beam_u * 2.55f)) *
+                              smoothstep01(-0.20f, 0.95f, hit.pos.x) * (1.0f - smoothstep01(0.4f, 1.8f, hit.pos.z));
+      const V3 base_fl = lerp3({0.38f, 0.37f, 0.35f}, {0.52f, 0.50f, 0.47f}, speck * 0.6f + n1 * 0.4f);
+      sp.albedo = base_fl * (1.0f + 0.34f * win_patch) * hit.ao;
       sp.roughness = 0.34f;
       sp.spec_weight = 0.36f;
       break;
