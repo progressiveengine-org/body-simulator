@@ -20,6 +20,7 @@
  */
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -36,7 +37,8 @@ struct SkinThinShellOptions {
   int substeps = 22;                    // XPBD gravitational relaxation substeps
   float dt_s = 0.013f;                  // Integration timestep per substep
   float gravity_m_s2 = 9.81f;
-  float max_drape_displacement_mm = 56.0f;  // Hard physical stability cap (allows full 90y ptosis & apron overhang)
+  std::array<float, 3> gravity_dir = {0.0f, -1.0f, 0.0f};  // Pose-aware world gravity vector (standing/bent/supine!)
+  float max_drape_displacement_mm = 92.0f;  // Hard physical stability cap (allows authentic 90y Grade IV ptosis & drape)
   float asymmetry_strength_01 = 1.0f;   // 1.0 = natural non-mirror L/R geriatric aging asymmetry
   uint32_t asymmetry_seed = 0x90F1A3u;
 };
@@ -68,5 +70,12 @@ void subdivide_skin_mesh_4x(ProceduralBoneMesh& mesh);
     ProceduralSkeleton& skel,
     const BodyGenome& genome,
     const SkinThinShellOptions& opt = {});
+
+/// Applies Phase G7B photo-calibrated 90y craniofacial resorption & anterior cervical cord relief
+/// directly onto `Skin_HeadFace` (strictly 0.00 mm for adults `<= 66y`, 100% `morph=1, rig=1`).
+void apply_geriatric_head_face_sculpt(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    float asymmetry_strength_01 = 1.0f);
 
 }  // namespace bs::anatomy

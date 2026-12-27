@@ -116,7 +116,7 @@ R"GLSL(  } else if (vMat > 39.5) {
       n = normalize(n + bFib * (slopeCross * uRelief * grazFade));
 
       // Delicate silvery-rose perimysial collagen filaments nestled tightly in macro fascicle valleys!
-      float valleyMask = pow(smoothstep(0.30, 0.03, fibMacro.x), 1.65);
+      float valleyMask = pow((1.0 - smoothstep(0.03, 0.30, fibMacro.x)), 1.65);
       float perimys = valleyMask * smoothstep(0.38, 0.80, macroN) * macroFade;
       float fascCavity = mix(0.76, 1.04, smoothstep(0.08, 0.78, h0));
 
@@ -312,7 +312,7 @@ R"GLSL(  } else if (vMat > 39.5) {
     float pkAmp = mix(1.0, 0.25, ageOss);
     float perikymata = sin(vRestPos.y * 1850.0 + noise3(vRestPos * 280.0) * 2.6) * 0.5 + 0.5;
     float microEn = fbm3(vRestPos * 340.0);
-    float cervicalWarmth = smoothstep(0.86, 0.34, bakedAo);
+    float cervicalWarmth = (1.0 - smoothstep(0.34, 0.86, bakedAo));
     float incisalZone = smoothstep(0.82, 0.98, bakedAo) * (1.0 - 0.50 * ageOss);
     // Prosthodontic arch shade progression: canines (`|x| ~ 18-26 mm`) carry slightly higher dentin chroma than central incisors!
     float toothAx = abs(vRestPos.x);
@@ -413,7 +413,7 @@ R"GLSL(  } else if (vMat > 39.5) {
     }
 
     float poreCav = clamp((-h0 + 0.06) * 0.28 * uRelief, 0.0, 0.42);
-    float crevMask = smoothstep(0.84, 0.32, bakedAo);
+    float crevMask = (1.0 - smoothstep(0.32, 0.84, bakedAo));
     baseCol = mix(baseCol, vec3(0.28, 0.19, 0.11), crevMask * 0.56);
     baseCol *= (1.0 - poreCav * 0.22);
     rough = clamp(0.50 + (1.0 - toneT) * 0.16 + poreCav * 0.18 + crevMask * 0.18, 0.42, 0.86);

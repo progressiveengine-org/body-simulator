@@ -38,7 +38,9 @@ add_library(bs_core STATIC
   src/core/demographics_facts.cpp
   src/physics/ergonomic_load_solver.cpp
   src/physics/spine_and_contact_solver.cpp
-  src/physics/drivesim_cockpit_ik.cpp
+  src/physics/drivesim/drivesim_cockpit.cpp
+  src/physics/drivesim/drivesim_pose.cpp
+  src/physics/drivesim/drivesim_wrapping.cpp
   src/physics/hair_xpbd_solver.cpp
   src/anatomy/skeleton_spec.cpp
   src/anatomy/skeleton_axial.cpp
@@ -56,9 +58,19 @@ add_library(bs_core STATIC
   src/anatomy/skeleton/joint_labra_menisci.cpp
   src/anatomy/skeleton/bony_landmarks_entheses.cpp
   src/anatomy/skeleton/articular_cartilage.cpp
-  src/anatomy/skeleton_entheses.cpp
+  src/anatomy/entheses/entheses_atlas_axial.cpp
+  src/anatomy/entheses/entheses_atlas_limb.cpp
+  src/anatomy/entheses/entheses_surface.cpp
   src/anatomy/ligament_system.cpp
-  src/anatomy/muscle_system.cpp
+  src/anatomy/muscles/muscle_atlas_facial_mimetic.cpp
+  src/anatomy/muscles/muscle_atlas_head_eye_nose.cpp
+  src/anatomy/muscles/muscle_atlas_pelvis_lower.cpp
+  src/anatomy/muscles/muscle_atlas_trunk_hand.cpp
+  src/anatomy/muscles/muscle_audits.cpp
+  src/anatomy/muscles/muscle_biomechanics.cpp
+  src/anatomy/muscles/muscle_geometry.cpp
+  src/anatomy/muscles/muscle_procedural_lower.cpp
+  src/anatomy/muscles/muscle_procedural_upper.cpp
   src/anatomy/viscera/cardiac_organs.cpp
   src/anatomy/viscera/respiratory_organs.cpp
   src/anatomy/viscera/hepatobiliary_organs.cpp
@@ -67,21 +79,43 @@ add_library(bs_core STATIC
   src/anatomy/viscera/cns_organs.cpp
   src/anatomy/viscera/endocrine_reproductive_organs.cpp
   src/anatomy/viscera/lymphatic_organs.cpp
-  src/anatomy/reproductive_submm.cpp
+  src/anatomy/reproductive/female_adnexa.cpp
+  src/anatomy/reproductive/female_uterocervix_vagina.cpp
+  src/anatomy/reproductive/male_reproductive.cpp
+  src/anatomy/reproductive/reproductive_primitives.cpp
   src/anatomy/vascular_system.cpp
   src/anatomy/nervous_system.cpp
   src/anatomy/lymphatic_system.cpp
-  src/anatomy/adipose_fascia_system.cpp
+  src/anatomy/adipose/adipose_body_envelope.cpp
+  src/anatomy/adipose/adipose_fascia_attach.cpp
+  src/anatomy/adipose/adipose_full_edition_layers.cpp
+  src/anatomy/adipose/adipose_geometry.cpp
+  src/anatomy/adipose/adipose_mammary_and_assembly.cpp
+  src/anatomy/adipose/adipose_manifold_emit.cpp
+  src/anatomy/adipose/adipose_substrate_grid.cpp
+  src/anatomy/adipose/adipose_tissue_mesh.cpp
+  src/anatomy/adipose/adipose_torso_sat.cpp
   src/anatomy/skin_system.cpp
   src/anatomy/skin_thin_shell_xpbd.cpp
   src/anatomy/containment_audit.cpp
-  src/anatomy/face_head_system.cpp
+  src/anatomy/face/face_assembly.cpp
+  src/anatomy/face/face_audit.cpp
+  src/anatomy/face/face_eyes_and_gaze.cpp
+  src/anatomy/face/face_morph_and_aging.cpp
+  src/anatomy/face/face_tissue_and_seams.cpp
   src/anatomy/auricle_ear_system.cpp
   src/anatomy/nasal_cavity_system.cpp
   src/anatomy/pharynx_larynx_system.cpp
-  src/anatomy/oral_tongue_system.cpp
+  src/anatomy/oral_tongue/oral_tongue_clinical.cpp
+  src/anatomy/oral_tongue/oral_tongue_geometry.cpp
+  src/anatomy/oral_tongue/oral_tongue_mesh.cpp
   src/anatomy/lacrimal_tear_system.cpp
-  src/anatomy/hair_system.cpp
+  src/anatomy/hair/hair_assembly.cpp
+  src/anatomy/hair/hair_facial_and_body.cpp
+  src/anatomy/hair/hair_presets_and_audit.cpp
+  src/anatomy/hair/hair_primitives.cpp
+  src/anatomy/hair/hair_scalp_builder.cpp
+  src/anatomy/hair/hair_scalp_gathers.cpp
   src/anatomy/extremity_system.cpp
   src/anatomy/clothing/clothing_primitives.cpp
   src/anatomy/clothing/garment_draping.cpp
@@ -106,8 +140,13 @@ add_library(bs_core STATIC
   src/physiology/skin_physiology.cpp
   src/physiology/systemic_disease_engine.cpp
   src/physiology/gwas_prs_engine.cpp
-  src/anatomy/skeleton_fracture.cpp
-  src/anatomy/skeleton_surgery.cpp
+  src/anatomy/fracture/fracture_patterns.cpp
+  src/anatomy/fracture/fracture_shatter.cpp
+  src/anatomy/fracture/fracture_solid.cpp
+  src/anatomy/surgery/surgery_appendicular.cpp
+  src/anatomy/surgery/surgery_arthroplasty_dispatch.cpp
+  src/anatomy/surgery/surgery_geometry_hardware.cpp
+  src/anatomy/surgery/surgery_trauma_axial.cpp
   src/anatomy/skeleton_cranium22.cpp
   src/anatomy/skeleton_ossicles.cpp
   src/anatomy/skeleton_pathology.cpp
@@ -115,7 +154,11 @@ add_library(bs_core STATIC
   src/anatomy/skeleton_micro_bones.cpp
   src/anatomy/trabecular_mc.cpp
   src/anatomy/skeleton_rig.cpp
-  src/anatomy/skeleton_ssm.cpp
+  src/anatomy/skeleton_ssm/ssm_common.cpp
+  src/anatomy/skeleton_ssm/ssm_joint_calibration.cpp
+  src/anatomy/skeleton_ssm/ssm_model_loader_morph.cpp
+  src/anatomy/skeleton_ssm/ssm_posture_alignment.cpp
+  src/anatomy/skeleton_ssm/ssm_regional_eval.cpp
   src/render/osteology_studio_pbr.cpp
   src/render/studio_pbr/shaders_main_pbr.cpp
   src/render/studio_pbr/shaders_post_sssss.cpp
@@ -160,11 +203,34 @@ add_executable(bs_thorax_fit_eval tools/osteology_viewer/bs_thorax_fit_eval.cpp)
 target_link_libraries(bs_thorax_fit_eval PRIVATE bs_core)
 target_compile_options(bs_thorax_fit_eval PRIVATE ${BS_WARN})
 
-add_executable(bs_myology_builder tools/myology/bs_myology_builder.cpp)
+add_executable(bs_myology_builder
+  tools/myology/myology_builder/myology_builder_ao.cpp
+  tools/myology/myology_builder/myology_builder_catalog.cpp
+  tools/myology/myology_builder/myology_builder_classify.cpp
+  tools/myology/myology_builder/myology_builder_common.cpp
+  tools/myology/myology_builder/myology_builder_main.cpp
+  tools/myology/myology_builder/myology_builder_mesh.cpp
+  tools/myology/myology_builder/myology_builder_skeleton.cpp
+  tools/myology/myology_builder/myology_builder_structure.cpp
+  tools/myology/myology_builder/myology_builder_tps.cpp
+  tools/myology/myology_builder/myology_builder_writer.cpp
+)
 target_link_libraries(bs_myology_builder PRIVATE bs_core)
 target_compile_options(bs_myology_builder PRIVATE ${BS_WARN})
 
-add_executable(bs_organ_builder tools/viscera/bs_organ_builder.cpp)
+add_executable(bs_organ_builder
+  tools/viscera/organ_builder/organ_builder_cns.cpp
+  tools/viscera/organ_builder/organ_builder_common.cpp
+  tools/viscera/organ_builder/organ_builder_geometry.cpp
+  tools/viscera/organ_builder/organ_builder_gi.cpp
+  tools/viscera/organ_builder/organ_builder_hepato.cpp
+  tools/viscera/organ_builder/organ_builder_lungs.cpp
+  tools/viscera/organ_builder/organ_builder_main.cpp
+  tools/viscera/organ_builder/organ_builder_pelvic_repro.cpp
+  tools/viscera/organ_builder/organ_builder_renal.cpp
+  tools/viscera/organ_builder/organ_builder_respiratory.cpp
+  tools/viscera/organ_builder/organ_builder_thorax.cpp
+)
 target_link_libraries(bs_organ_builder PRIVATE bs_core)
 target_compile_options(bs_organ_builder PRIVATE ${BS_WARN})
 

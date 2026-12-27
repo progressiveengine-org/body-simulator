@@ -107,49 +107,49 @@ float cranialSutureGroove(vec3 rp, vec3 hCtr, float ageOss) {
   float zCor = 0.010 - 0.15 * q.y + 0.22 * q.x * q.x;
   float wCor = sutureZigzag(q.y + abs(q.x) * 0.38, q, 1.1) * (0.75 + 0.55 * smoothstep(0.010, 0.055, q.y));
   float dCor = abs((q.z - zCor) + wCor);
-  float mCor = smoothstep(0.00072, 0.00016, dCor) * smoothstep(0.006, 0.020, q.y) * synVault;
+  float mCor = (1.0 - smoothstep(0.00016, 0.00072, dCor)) * smoothstep(0.006, 0.020, q.y) * synVault;
 
   // 2. Sutura sagittalis (midline bregma -> lambda — richest fractal interdigitation!)
   float wSag = sutureZigzag(q.z, q, 3.7) * 1.45;
   float dSag = abs(q.x + wSag);
-  float mSag = smoothstep(0.00076, 0.00016, dSag) * smoothstep(0.026, 0.046, q.y)
-             * smoothstep(0.011, -0.003, q.z) * smoothstep(-0.070, -0.054, q.z) * synVault;
+  float mSag = (1.0 - smoothstep(0.00016, 0.00076, dSag)) * smoothstep(0.026, 0.046, q.y)
+             * (1.0 - smoothstep(-0.003, 0.011, q.z)) * smoothstep(-0.070, -0.054, q.z) * synVault;
 
   // 3. Sutura lambdoidea (inverted-V lambda -> asterion — deepest wormian-style serration!)
   float lamTargetZ = -0.066 + abs(q.x) * 0.34 - (q.y - 0.020) * 0.42;
   float wLam = sutureZigzag(abs(q.x) * 0.92 - q.y * 0.52, q, 6.4) * 1.55;
   float dLam = abs((q.z - lamTargetZ) + wLam);
-  float mLam = smoothstep(0.00078, 0.00016, dLam) * smoothstep(-0.026, -0.008, q.y)
-             * smoothstep(0.060, 0.044, q.y) * smoothstep(-0.022, -0.042, q.z) * synLam;
+  float mLam = (1.0 - smoothstep(0.00016, 0.00078, dLam)) * smoothstep(-0.026, -0.008, q.y)
+             * (1.0 - smoothstep(0.044, 0.060, q.y)) * (1.0 - smoothstep(-0.042, -0.022, q.z)) * synLam;
 
   // 4. Sutura squamosa (smoothly beveled temporal squama arch — terminates cleanly at posterior Pterion!)
   float sqTargetY = 0.012 - (q.z + 0.012) * (q.z + 0.012) * 14.0;
   float wSq = sutureZigzag(q.z, q, 9.2) * 0.38;
   float dSq = abs((q.y - sqTargetY) + wSq);
-  float mSq = smoothstep(0.00060, 0.00014, dSq) * smoothstep(0.054, 0.063, abs(q.x))
-            * smoothstep(-0.052, -0.036, q.z) * smoothstep(0.006, -0.004, q.z) * synLat;
+  float mSq = (1.0 - smoothstep(0.00014, 0.00060, dSq)) * smoothstep(0.054, 0.063, abs(q.x))
+            * smoothstep(-0.052, -0.036, q.z) * (1.0 - smoothstep(-0.004, 0.006, q.z)) * synLat;
 
   // 5. Textbook H-Shaped Pterion (Sphenoparietal bar linking posterior Sphenosquamosal & anterior Coronal/Sphenofrontal!)
   float pterMask = smoothstep(0.052, 0.061, abs(q.x));
   float wPt = sutureZigzag(q.z + q.y * 0.5, q, 12.5) * 0.30;
   float dSpP = abs((q.y - 0.007) + wPt);
-  float mSpP = smoothstep(0.00056, 0.00013, dSpP) * pterMask
-             * smoothstep(0.000, 0.005, q.z) * smoothstep(0.025, 0.018, q.z);
+  float mSpP = (1.0 - smoothstep(0.00013, 0.00056, dSpP)) * pterMask
+             * smoothstep(0.000, 0.005, q.z) * (1.0 - smoothstep(0.018, 0.025, q.z));
   float dSpS = abs((q.z - (0.001 - 0.14 * q.y)) + wPt);
-  float mSpS = smoothstep(0.00056, 0.00013, dSpS) * pterMask
-             * smoothstep(-0.026, -0.016, q.y) * smoothstep(0.009, 0.003, q.y);
+  float mSpS = (1.0 - smoothstep(0.00013, 0.00056, dSpS)) * pterMask
+             * smoothstep(-0.026, -0.016, q.y) * (1.0 - smoothstep(0.003, 0.009, q.y));
   float dSpF = abs((q.y - (0.007 - 0.42 * (q.z - 0.020))) + wPt);
-  float mSpF = smoothstep(0.00056, 0.00013, dSpF) * pterMask
-             * smoothstep(0.017, 0.022, q.z) * smoothstep(0.044, 0.034, q.z);
+  float mSpF = (1.0 - smoothstep(0.00013, 0.00056, dSpF)) * pterMask
+             * smoothstep(0.017, 0.022, q.z) * (1.0 - smoothstep(0.034, 0.044, q.z));
   float mPter = max(mSpP, max(mSpS, mSpF)) * synLat;
 
   // 6. Sutura frontonasalis (Nasion bridge) & Sutura frontozygomatica (lateral orbital pillar)
   float dFn = abs((q.y - (-0.011)) + sutureZigzag(q.x, q, 15.1) * 0.25);
-  float mFn = smoothstep(0.00058, 0.00013, dFn) * smoothstep(0.010, 0.004, abs(q.x))
+  float mFn = (1.0 - smoothstep(0.00013, 0.00058, dFn)) * (1.0 - smoothstep(0.004, 0.010, abs(q.x)))
             * smoothstep(0.072, 0.082, q.z) * synLat;
   float dFz = abs((q.y - (-0.004)) + sutureZigzag(q.x, q, 17.8) * 0.28);
-  float mFz = smoothstep(0.00058, 0.00013, dFz) * smoothstep(0.042, 0.049, abs(q.x))
-            * smoothstep(0.062, 0.055, abs(q.x)) * smoothstep(0.046, 0.058, q.z) * synLat;
+  float mFz = (1.0 - smoothstep(0.00013, 0.00058, dFz)) * smoothstep(0.042, 0.049, abs(q.x))
+            * (1.0 - smoothstep(0.055, 0.062, abs(q.x))) * smoothstep(0.046, 0.058, q.z) * synLat;
 
   return max(max(mCor, mSag), max(max(mLam, mSq), max(mPter, max(mFn, mFz))));
 }

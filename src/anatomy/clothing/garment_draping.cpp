@@ -497,6 +497,25 @@ void append_draped_garment(
       }
     }
   }
+  // Step 3: 2-pass lateral/vertical blur over anterior chest curtain so woven tops drape softly across the bust
+  // instead of vacuum-molding twin pointy breast cones (fixes Katja/Hannah scrub & knit draping!).
+  for (int bpass = 0; bpass < 2; ++bpass) {
+    auto sm_ant = curtain_ant;
+    for (int iy = 1; iy + 1 < kYB; ++iy) {
+      for (int ix = 1; ix + 1 < kXB; ++ix) {
+        const size_t idx = static_cast<size_t>(iy * kXB + ix);
+        if (curtain_ant[idx] < 0.01f * h_scale) continue;
+        float sum = curtain_ant[idx] * 2.0f;
+        float wsum = 2.0f;
+        const size_t nbs[4] = {idx - 1u, idx + 1u, idx - kXB, idx + kXB};
+        for (size_t nb : nbs) {
+          if (curtain_ant[nb] > 0.01f * h_scale) { sum += curtain_ant[nb]; wsum += 1.0f; }
+        }
+        sm_ant[idx] = std::max(curtain_ant[idx], sum / wsum);
+      }
+    }
+    curtain_ant = sm_ant;
+  }
 
   auto keep_vertex = [&](size_t i) -> bool {
     const V3& p = sub.pos[i];
@@ -534,13 +553,18 @@ void append_draped_garment(
     if (is_leg && gs.y_bottom_h > 0.82f) return false;
     if (yh < gs.y_bottom_h || yh > gs.y_top_h) return false;
 
-    const float neck_cut_y = (zh > 0.0f)
-                                 ? (1.445f - (gs.v_neck ? gs.v_neck_depth_m * (1.0f - clamp01(axh / 0.088f))
-                                                        : 0.018f * (1.0f - clamp01(axh / 0.075f))))
-                                 : 1.485f;
-    if (yh > neck_cut_y && axh < 0.088f) return false;
+    // Smooth continuous elliptical anatomical neckline cutout around live neck anchor `na`
+    // (eliminates discontinuous vertical step at `axh = 0.088` that caused sawtooth shoulder cutouts!).
+    const float neck_rx = std::max(0.064f, na.rx / h_scale + 0.014f);
+    const float neck_rz = std::max(0.064f, na.rz / h_scale + 0.016f);
+    const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
+    const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
+    const float v_drop = gs.v_neck ? gs.v_neck_depth_m : 0.022f;
+    const float neck_rim_y = 1.448f - front_w * v_drop * (1.0f - smoothstep01(0.55f, 1.48f, r_nk))
+                           + 0.044f * smoothstep01(1.05f, 1.78f, r_nk);
+    if (yh > neck_rim_y && r_nk < 1.80f) return false;
 
-    if (gs.open_front && zh > 0.02f) {
+    if (gs.open_front && zh > 0.018f) {
       const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
       if (axh < gap_h) return false;
     }
@@ -605,19 +629,23 @@ void append_draped_garment(
 
     float off = gs.offset_m * h_scale;
     if (!gs.is_lower_garment && !is_arm) {
-      // Tailored shoulder slope: trims bulky superior trapezius/shoulder cap inflation by -38% for sleek proportions!
+      // Layer-aware tailored shoulder slope: inner shirts trim gently (-30%), while outer coats/jackets/vests
+      // (`offset_m >= 0.014`) preserve full shoulder loft (-12%) so inner garments NEVER burst through coat shoulders!
       const float sh_cap = smoothstep01(1.28f, 1.44f, yh) * smoothstep01(0.18f, 0.82f, n0.y);
-      off *= (1.0f - 0.38f * sh_cap);
+      const float trim_k = (gs.offset_m >= 0.014f) ? 0.12f : 0.30f;
+      off *= (1.0f - trim_k * sh_cap);
       const float waist_w = std::exp(-std::pow((yh - 1.03f) / 0.11f, 2.0f));
       const float hem_w = 1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.18f, yh);
       off += (gs.waist_flare_m * waist_w + gs.hem_flare_m * hem_w) * h_scale;
     } else if (is_arm) {
-      // Stage 4.35 Tailored Deltoid-Seam Shoulder Cap: trims bulky upper-arm/shoulder cap inflation (-42%)
-      // while preserving natural relaxed elbow/forearm sleeve ease & crisp wrist cuff!
+      // Layer-aware tailored deltoid shoulder cap: inner shirts stay snug (-40%), while outer coats/jackets
+      // (`offset_m >= 0.014`) preserve smooth continuous shoulder-cap loft (-18%) so torso->arm seams never step
+      // and inner shirt sleeves never poke through coat shoulders!
       const float cuff_taper = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.10f, yh);
       const float cap_w = smoothstep01(1.24f, 1.43f, yh);
-      const float cap_taper = 1.0f - 0.72f * cap_w;
-      off *= (1.0f - 0.42f * cap_w);
+      const float cap_taper = 1.0f - ((gs.offset_m >= 0.014f) ? 0.48f : 0.72f) * cap_w;
+      const float arm_trim_k = (gs.offset_m >= 0.014f) ? 0.18f : 0.40f;
+      off *= (1.0f - arm_trim_k * cap_w);
       off += gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale;
     } else if (gs.is_lower_garment) {
       const float leg_w = 1.0f - smoothstep01(0.18f, 0.78f, yh);
@@ -725,25 +753,28 @@ void append_draped_garment(
       } else if (!is_arm && gs.open_front && zh > 0.02f && yh < 1.40f && yh > gs.y_bottom_h + 0.014f) {
         const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
         if (std::fabs(axh - gap_h) < 0.028f) p.x = sx * gap_h * h_scale;
-      } else if (!is_arm && yh > 1.31f && axh < 0.155f) {
-        const float neck_cut_y = (zh > 0.0f)
-                                     ? (1.445f - (gs.v_neck ? gs.v_neck_depth_m * (1.0f - clamp01(axh / 0.095f))
-                                                            : 0.018f * (1.0f - clamp01(axh / 0.088f))))
-                                     : 1.485f;
-        if (std::fabs(yh - neck_cut_y) < 0.028f) p.y = neck_cut_y * h_scale;
+      } else if (!is_arm && yh > 1.29f && axh < 0.165f) {
+        const float neck_rx = std::max(0.064f, na.rx / h_scale + 0.014f);
+        const float neck_rz = std::max(0.064f, na.rz / h_scale + 0.016f);
+        const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
+        const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
+        const float v_drop = gs.v_neck ? gs.v_neck_depth_m : 0.022f;
+        const float neck_rim_y = 1.448f - front_w * v_drop * (1.0f - smoothstep01(0.55f, 1.48f, r_nk))
+                               + 0.044f * smoothstep01(1.05f, 1.78f, r_nk);
+        if (std::fabs(yh - neck_rim_y) < 0.034f) p.y = neck_rim_y * h_scale;
       }
     }
     const float proj = dot3(p - base_p[li], base_n[li]);
     if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
   }
-  for (int bit = 0; bit < 14; ++bit) {
+  for (int bit = 0; bit < 22; ++bit) {
     auto nxt = cur_p;
     for (size_t li = 0; li < lnv; ++li) {
       if (!is_open_edge[li] || b_adj[li].size() < 2u) continue;
       V3 bavg{};
       for (uint32_t nb : b_adj[li]) bavg = bavg + cur_p[nb];
       bavg = bavg * (1.0f / static_cast<float>(b_adj[li].size()));
-      V3 p = cur_p[li] * 0.44f + bavg * 0.56f;
+      V3 p = cur_p[li] * 0.38f + bavg * 0.62f;
       const float proj = dot3(p - base_p[li], base_n[li]);
       if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
       nxt[li] = p;
@@ -781,7 +812,6 @@ void append_draped_garment(
   //   - Gentle 2-pass normal smoothing with strict skin clearance guard!
   if (gs.fold_amp_m > 1e-5f) {
     for (size_t li = 0; li < lnv; ++li) {
-      if (is_open_edge[li]) continue;
       const uint32_t si = src_ids[li];
       const V3& p0 = base_p[li];
       const V3& n0 = base_n[li];
@@ -790,40 +820,54 @@ void append_draped_garment(
       const bool is_arm = is_arm_vert(si);
       const float ang = std::atan2(p0.x, p0.z + 0.001f);
 
+      if (is_open_edge[li]) {
+        // Gentle organic gravity hem flute on lower coat/shirt hems (breaks rigid sheet-metal straight hems!)
+        if (!is_arm && !gs.is_lower_garment && std::fabs(yh - gs.y_bottom_h) < 0.024f) {
+          const float hem_wave = 0.58f * std::sin(ang * 5.0f + 0.7f) + 0.42f * std::cos(ang * 9.0f - 0.5f);
+          const float hdisp = std::max(0.0f, hem_wave) * gs.fold_amp_m * 0.75f * h_scale;
+          cur_p[li] = cur_p[li] + V3{n0.x, 0.0f, n0.z} * hdisp;
+          crease_ao[li] += clamp01(-hem_wave) * 0.12f;
+        }
+        continue;
+      }
+
       float fold_disp = 0.0f;
       const float lower_w = (!is_arm && !gs.is_lower_garment)
                                 ? (1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.32f, yh))
                                 : 0.32f;
-      const float drape_s = 0.58f * std::sin(ang * 7.0f + yh * 8.5f) + 0.42f * std::cos(ang * 13.0f - yh * 13.5f);
-      fold_disp += std::max(0.0f, drape_s) * gs.fold_amp_m * (0.60f + 0.95f * lower_w);
-      crease_ao[li] += clamp01(-drape_s) * (0.14f + 0.12f * lower_w);
+      const float drape_s = 0.58f * std::sin(ang * 5.0f + yh * 7.2f + 0.4f) +
+                            0.42f * std::cos(ang * 11.0f - yh * 11.5f);
+      fold_disp += std::max(0.0f, drape_s) * gs.fold_amp_m * (0.62f + 0.98f * lower_w);
+      crease_ao[li] += clamp01(-drape_s) * (0.15f + 0.14f * lower_w);
 
       // Waist/belt cinch vertical tension pleats radiating above & below the belt line (`yh ~ 0.96..1.14`)
       if (!is_arm && !gs.is_lower_garment && yh > 0.94f && yh < 1.18f) {
         const float belt_w = std::exp(-std::pow((yh - 1.03f) / 0.068f, 2.0f));
-        const float pleat = 0.5f + 0.5f * std::sin(ang * 19.0f + std::sin(yh * 28.0f) * 0.8f);
+        const float pleat = 0.5f + 0.5f * std::sin(ang * 17.0f + std::sin(yh * 24.0f + ang * 3.0f) * 0.9f);
         fold_disp += pleat * 0.0032f * belt_w;
         crease_ao[li] += (1.0f - pleat) * 0.22f * belt_w;
       }
-      // Sharp inner-elbow gather creases on long/rolled sleeves
+      // Organic dual-frequency inner-elbow gather creases on long/rolled sleeves (avoids uniform ribbed hose!)
       if (is_arm && yh > 1.02f && yh < 1.23f) {
         const float elb_w = std::exp(-std::pow((yh - 1.12f) / 0.058f, 2.0f));
-        const float rip = 0.5f + 0.5f * std::sin(yh * 165.0f + axh * 24.0f);
-        fold_disp += rip * 0.0046f * elb_w;
+        const float phase = std::sin(ang * 3.0f + axh * 18.0f) * 1.4f;
+        const float rip = 0.5f + 0.32f * std::sin(yh * 135.0f + phase) + 0.18f * std::cos(yh * 225.0f - phase * 1.3f);
+        fold_disp += rip * 0.0044f * elb_w;
         crease_ao[li] += (1.0f - rip) * 0.24f * elb_w;
       }
       // Radiating shoulder/axillary tension folds
       if (!is_arm && !gs.is_lower_garment && yh > 1.22f && yh < 1.41f && axh > 0.095f && axh < 0.215f) {
         const float ax_w = std::exp(-std::pow((yh - 1.32f) / 0.058f, 2.0f)) * smoothstep01(0.095f, 0.155f, axh);
-        const float ray = 0.5f + 0.5f * std::sin((yh * 98.0f - axh * 115.0f) * 1.12f);
-        fold_disp += ray * 0.0036f * ax_w;
+        const float ray = 0.5f + 0.5f * std::sin((yh * 92.0f - axh * 110.0f) * 1.12f + std::sin(ang * 4.0f) * 0.6f);
+        fold_disp += ray * 0.0034f * ax_w;
         crease_ao[li] += (1.0f - ray) * 0.22f * ax_w;
       }
-      // Horizontal knee & ankle stacking creases on trousers/jeans
+      // Organic knee & ankle stacking creases on trousers/jeans
       if (gs.is_lower_garment) {
         const float knee_w = std::exp(-std::pow((yh - 0.50f) / 0.058f, 2.0f));
         const float ank_w = std::exp(-std::pow((yh - 0.19f) / 0.054f, 2.0f));
-        const float krip = 0.5f + 0.5f * std::sin(yh * 155.0f + ang * 2.2f);
+        const float ph = std::sin(ang * 2.0f + yh * 11.0f) * 1.2f;
+        const float krip = 0.5f + 0.34f * std::sin(yh * 128.0f + ph) + 0.16f * std::cos(yh * 210.0f - ph);
         fold_disp += krip * (0.0042f * knee_w + 0.0048f * ank_w);
         crease_ao[li] += (1.0f - krip) * 0.22f * (knee_w + ank_w);
       }
@@ -906,6 +950,13 @@ void append_draped_garment(
       const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
       const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
       const V3 pa = cur_p[a], pb = cur_p[b];
+      // Skip thick flange extrusion along collar-enclosed upper necklines (eliminates stepped grey teeth behind collars!)
+      const float edge_ym = 0.5f * (pa.y + pb.y) / h_scale;
+      const float edge_ax = 0.5f * (std::fabs(pa.x) + std::fabs(pb.x)) / h_scale;
+      if (!gs.is_lower_garment && gs.collar_style != CollarStyle::None && edge_ym > 1.39f && edge_ax < 0.145f) {
+        e = e2;
+        continue;
+      }
       const V3 na_v = norm3(n_acc[a]), nb_v = norm3(n_acc[b]);
       const V3 pa_in = pa - na_v * rim_in;
       const V3 pb_in = pb - nb_v * rim_in;

@@ -369,7 +369,7 @@ R"GLSL(  } else if (vMat > 143.5) {
                  noise3(vec3(uC * 1280.0, uL * 145.0, uN * 280.0)) * 0.42;
     float epicard = fbm3(vRestPos * 140.0);
     baseCol = mix(vec3(0.36, 0.078, 0.074), vec3(0.60, 0.160, 0.142), fasc);
-    float sulcus = smoothstep(0.76, 0.42, bakedAo);
+    float sulcus = (1.0 - smoothstep(0.42, 0.76, bakedAo));
     baseCol = mix(baseCol, vec3(0.76, 0.60, 0.36), sulcus * 0.18 * epicard);
     float dF = noise3(vec3((uC + 0.0005) * 1280.0, uL * 145.0, uN * 280.0)) - fasc;
     n = normalize(n + bFib * (dF * 0.036 * uRelief));

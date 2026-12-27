@@ -35,7 +35,8 @@ inline V3 norm3(const V3& a) noexcept {
 }
 inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
 inline float smoothstep01(float e0, float e1, float x) noexcept {
-  const float t = clamp01((x - e0) / std::max(1e-6f, e1 - e0));
+  const float d = e1 - e0;
+  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : clamp01((x - e0) / d);
   return t * t * (3.0f - 2.0f * t);
 }
 
@@ -136,29 +137,30 @@ CutaneousCompartment eval_cutaneous_compartment(
   float grav = 0.35f;
   float bend_soft = 0.45f;
 
-  // 2A. Female Mammary Envelope (Cooper's ligament laxity above IMF pin -> genuine Regnault III overhang drape!)
-  if (!is_male && yn > imf_y + 0.008f && yn < 1.35f && zn > 0.025f && axn > 0.025f && axn < 0.175f) {
-    const float w_m = smoothstep01(imf_y + 0.008f, imf_y + 0.042f, yn) *
-                      (1.0f - smoothstep01(1.27f, 1.35f, yn)) *
-                      smoothstep01(0.025f, 0.055f, axn) * (1.0f - smoothstep01(0.140f, 0.175f, axn)) *
-                      smoothstep01(0.025f, 0.075f, zn);
+  // 2A. Female Mammary Envelope (Cooper's ligament laxity -> Regnault Grade IV pendulous stalk & bulb overhang!)
+  if (!is_male && yn > imf_y + 0.005f && yn < 1.36f && zn > 0.020f && axn > 0.022f && axn < 0.178f) {
+    const float w_m = smoothstep01(imf_y + 0.005f, imf_y + 0.036f, yn) *
+                      (1.0f - smoothstep01(1.29f, 1.36f, yn)) *
+                      smoothstep01(0.022f, 0.050f, axn) * (1.0f - smoothstep01(0.145f, 0.178f, axn)) *
+                      smoothstep01(0.020f, 0.068f, zn);
     if (w_m > 0.01f) {
-      pin = std::min(pin, 0.06f + 0.16f * (1.0f - w_m));
-      excess = std::max(excess, 0.235f * w_m * left_bias);
-      grav = std::max(grav, 1.55f * w_m * left_bias);
-      bend_soft = std::max(bend_soft, 0.96f * w_m);
+      pin = std::min(pin, 0.03f + 0.14f * (1.0f - w_m));
+      excess = std::max(excess, 0.340f * w_m * left_bias);
+      grav = std::max(grav, 2.15f * w_m * left_bias);
+      bend_soft = std::max(bend_soft, 0.98f * w_m);
     }
   }
 
-  // 2B. Posterior Triceps Brachial Drape ("Batwing" hanging sleeve)
-  if (axn > 0.175f && yn > 1.00f && yn < 1.32f && n.z < -0.05f) {
-    const float w_tr = smoothstep01(1.00f, 1.08f, yn) * (1.0f - smoothstep01(1.23f, 1.32f, yn)) *
-                       smoothstep01(0.05f, 0.58f, -n.z) * smoothstep01(0.175f, 0.215f, axn);
+  // 2B. Medial & Posterior Upper-Arm Sarcopenic Longitudinal Sheet Drape ("Batwing" & vertical sleeve pleats!)
+  if (axn > 0.170f && yn > 0.96f && yn < 1.33f && (n.z < 0.15f || std::fabs(n.x) > 0.30f)) {
+    const float w_tr = smoothstep01(0.96f, 1.05f, yn) * (1.0f - smoothstep01(1.24f, 1.33f, yn)) *
+                       smoothstep01(-0.15f, 0.55f, -n.z * 0.75f + std::fabs(n.x) * 0.45f) *
+                       smoothstep01(0.170f, 0.210f, axn);
     if (w_tr > 0.01f) {
-      pin = std::min(pin, 0.07f + 0.19f * (1.0f - w_tr));
-      excess = std::max(excess, 0.210f * w_tr * (1.0f + 0.12f * asym));
-      grav = std::max(grav, 1.42f * w_tr);
-      bend_soft = std::max(bend_soft, 0.92f * w_tr);
+      pin = std::min(pin, 0.05f + 0.18f * (1.0f - w_tr));
+      excess = std::max(excess, 0.255f * w_tr * (1.0f + 0.14f * asym));
+      grav = std::max(grav, 1.65f * w_tr);
+      bend_soft = std::max(bend_soft, 0.95f * w_tr);
     }
   }
 
@@ -291,6 +293,141 @@ void recompute_normals(ProceduralBoneMesh& m) {
   }
 }
 
+/// Phase G7B Photo-Calibrated 90y Body/Limb 3D Geriatric Morphology Pass (strictly 0.00 mm for age <= 66y!).
+/// Calibrated directly to clinical ~90y reference views:
+///   - Torso/Limbs: flat bony upper chest, Regnault Grade IV pendulous breast stalk w/ 3D vertical tension pleats
+///     & asymmetric lower bulb drop, stacked horizontal midline abdominal pleats + compressed umbilical slit,
+///     longitudinal medial/posterior arm crepe folds, asymmetric knobby osteoarthritic knees + overhanging
+///     suprapatellar skin pockets, and vertically flattened gluteal shelf.
+void apply_geriatric_photo_calibrated_sculpt(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    float st_scale,
+    bool is_male,
+    float asym_str) {
+  const float ger_90 = smoothstep01(68.0f, 92.0f, static_cast<float>(genome.age_years));
+  if (ger_90 < 0.01f) return;
+
+  // Torso & Limb Photo-Calibrated 90y Drapery Geometry (Regnault IV breast stalk + pleats, flat chest,
+  // stacked midline abdominal accordion, longitudinal arm crepe folds, asymmetric knobby knees & flat glutes!)
+  const float inv_s = 1.0f / std::max(0.55f, st_scale);
+  for (auto& pt : skel.parts) {
+    const bool is_tor = (pt.name == "Skin_IntegumentTorso");
+    const bool is_lmb = (pt.name == "Skin_IntegumentLimbs");
+    if ((!is_tor && !is_lmb) || pt.positions.empty()) continue;
+    const size_t nv = pt.positions.size() / 3u;
+    const bool has_n = (pt.normals.size() == nv * 3u);
+    for (size_t i = 0u; i < nv; ++i) {
+      V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
+      const V3 n = has_n ? norm3({pt.normals[i * 3u], pt.normals[i * 3u + 1u], pt.normals[i * 3u + 2u]})
+                         : V3{0.0f, 0.0f, 1.0f};
+      const float xn = p.x * inv_s;
+      const float yn = p.y * inv_s;
+      const float zn = p.z * inv_s;
+      const float axn = std::fabs(xn);
+      const float sx = (xn >= 0.0f) ? 1.0f : -1.0f;
+      // Preserve cuff rings (neck/wrists/ankles) 100% locked!
+      const float cuff_guard = (1.0f - smoothstep01(1.44f, 1.49f, yn)) *
+                               smoothstep01(0.10f, 0.16f, yn) *
+                               (1.0f - smoothstep01(0.22f, 0.27f, axn) * (1.0f - smoothstep01(0.78f, 0.86f, yn)) * smoothstep01(0.60f, 0.72f, yn));
+      if (cuff_guard < 0.02f) continue;
+
+      V3 dp{0.0f, 0.0f, 0.0f};
+      // Continuous 3D spatial fields (identical across Torso & Limbs -> 0.000 mm seam gap at axilla/hips!)
+      // (a) Flat/concave bony upper chest & deep supraclavicular caves (`yn in [1.28..1.44]`)
+      if (zn > 0.015f && yn > 1.26f && yn < 1.45f && axn < 0.175f) {
+        const float up_ch = smoothstep01(1.26f, 1.32f, yn) * (1.0f - smoothstep01(1.40f, 1.45f, yn)) *
+                            smoothstep01(0.015f, 0.055f, zn) * (1.0f - smoothstep01(0.135f, 0.175f, axn));
+        dp.z -= 0.0105f * up_ch * ger_90 * st_scale;
+      }
+      // (b) Female Regnault Grade IV pendulous breast stalk w/ 3D vertical tension pleats + asymmetric dependent bulb!
+      if (!is_male && zn > 0.025f && yn > 1.04f && yn < 1.34f && axn > 0.024f && axn < 0.175f) {
+        const float b_env = smoothstep01(1.04f, 1.11f, yn) * (1.0f - smoothstep01(1.27f, 1.34f, yn)) *
+                            smoothstep01(0.024f, 0.052f, axn) * (1.0f - smoothstep01(0.142f, 0.175f, axn)) *
+                            smoothstep01(0.025f, 0.070f, zn);
+        if (b_env > 0.01f) {
+          const float left_ex = (sx > 0.0f) ? (1.0f + 0.18f * asym_str) : (1.0f - 0.10f * asym_str);
+          const float stalk_w = smoothstep01(1.18f, 1.29f, yn);
+          const float bulb_w = 1.0f - smoothstep01(1.13f, 1.23f, yn);
+          // Empty upper stalk narrows laterally & folds into vertical radiating tension pleats
+          const float v_pleat = std::sin((axn - 0.090f) * 265.0f + yn * 22.0f) * 0.0024f * stalk_w;
+          dp.z += (-0.014f * stalk_w + 0.006f * bulb_w + v_pleat) * b_env * ger_90 * st_scale;
+          dp.y -= (0.044f * (0.35f + 0.65f * bulb_w)) * b_env * left_ex * ger_90 * st_scale;
+          dp.x += sx * (-0.006f * stalk_w + 0.009f * bulb_w * left_ex) * b_env * ger_90 * st_scale;
+        }
+      }
+      // (c) Stacked horizontal midline abdominal accordion pleats & flattened/slit umbilical zone (`yn in [0.85..1.14]`)
+      if (zn > 0.020f && yn > 0.85f && yn < 1.15f && axn < 0.145f) {
+        const float ab_env = smoothstep01(0.85f, 0.91f, yn) * (1.0f - smoothstep01(1.09f, 1.15f, yn)) *
+                             (1.0f - smoothstep01(0.095f, 0.145f, axn)) * smoothstep01(0.020f, 0.065f, zn);
+        const float h_pleat = std::sin((yn - 0.90f) * 195.0f + 0.4f * std::sin(xn * 22.0f)) * 0.0026f;
+        // Mild natural lower-abdominal asymmetry (breaks geometric cylinder!)
+        const float lo_asym = std::exp(-std::pow((yn - 0.91f) / 0.045f, 2.0f)) * std::sin(xn * 26.0f + 0.8f) * 0.0038f * asym_str;
+        dp.z += (h_pleat + lo_asym) * ab_env * ger_90 * st_scale;
+      }
+      // (d) Longitudinal vertical crepe sheet-folds draping along medial/posterior upper arms & forearms!
+      if (axn > 0.175f && yn > 0.84f && yn < 1.32f) {
+        const float arm_env = smoothstep01(0.84f, 0.92f, yn) * (1.0f - smoothstep01(1.24f, 1.32f, yn)) *
+                              smoothstep01(0.175f, 0.215f, axn);
+        const float v_sheet = std::sin(xn * 290.0f + zn * 240.0f) * 0.0022f;
+        dp = dp + n * (v_sheet * arm_env * ger_90 * st_scale);
+      }
+      // (e) Asymmetric knobby osteoarthritic bony knees + thick overhanging suprapatellar skin pockets!
+      if (yn > 0.43f && yn < 0.59f && axn > 0.025f && axn < 0.185f) {
+        const float knee_asym = (sx > 0.0f) ? (1.0f + 0.16f * asym_str) : (1.0f - 0.10f * asym_str);
+        const float pat_knob = std::exp(-std::pow((yn - 0.478f) / 0.028f, 2.0f)) * smoothstep01(0.015f, 0.060f, zn);
+        const float med_ost = std::exp(-std::pow((yn - 0.482f) / 0.026f, 2.0f)) * smoothstep01(0.20f, 0.78f, -n.x * sx);
+        const float sup_pouch = std::exp(-std::pow((yn - 0.525f) / 0.024f, 2.0f)) * smoothstep01(0.015f, 0.055f, zn);
+        dp.z += (0.0036f * pat_knob + 0.0044f * sup_pouch) * knee_asym * ger_90 * st_scale;
+        dp.y -= 0.0110f * sup_pouch * knee_asym * ger_90 * st_scale;
+        dp.x -= sx * 0.0034f * med_ost * knee_asym * ger_90 * st_scale;
+      }
+      // (f) Vertically flattened gluteal profile w/ oblique inferior crescent crease (`yn in [0.74..0.94], zn < -0.025`)
+      if (zn < -0.025f && yn > 0.74f && yn < 0.96f && axn < 0.18f) {
+        const float gl_env = smoothstep01(0.75f, 0.83f, yn) * (1.0f - smoothstep01(0.90f, 0.96f, yn)) *
+                             smoothstep01(-0.025f, -0.070f, zn);
+        dp.z += 0.0115f * gl_env * ger_90 * st_scale;  // Pulls posterior gluteal dome forward (flattens!)
+        const float ob_cr = std::sin((yn - 0.77f + 0.18f * axn) * 185.0f) * 0.0024f * (1.0f - smoothstep01(0.81f, 0.87f, yn));
+        dp.z += ob_cr * gl_env * ger_90 * st_scale;
+      }
+      // (g) Phase G8 Dorsal thoracolumbar scoliotic S-curve spinous bead ridge + subtle right-thoracic rib hump!
+      if (zn < -0.025f && yn > 0.96f && yn < 1.42f && axn < 0.155f) {
+        const float bk_env = smoothstep01(0.96f, 1.03f, yn) * (1.0f - smoothstep01(1.36f, 1.42f, yn)) *
+                             smoothstep01(-0.025f, -0.065f, zn);
+        const float sc_x = 0.0095f * std::sin((yn - 1.04f) * (2.0f * kPi / 0.36f)) * asym_str;
+        const float sp_bead = std::exp(-std::pow((xn - sc_x) / 0.011f, 2.0f)) *
+                              (0.60f + 0.40f * std::pow(0.5f + 0.5f * std::sin(yn * 265.0f), 2.0f));
+        const float parasp_h = std::exp(-std::pow((std::fabs(xn - sc_x) - 0.024f) / 0.012f, 2.0f));
+        const float rib_hump = std::exp(-std::pow((xn + 0.065f) / 0.042f, 2.0f)) *
+                               std::exp(-std::pow((yn - 1.24f) / 0.075f, 2.0f)) * asym_str;
+        dp.z += (-0.0036f * sp_bead + 0.0022f * parasp_h - 0.0032f * rib_hump) * bk_env * ger_90 * st_scale;
+      }
+      // (h) Phase G8 Sharp posterior elbow olecranon point + taut Achilles tendon cord w/ bilateral Kager's hollows!
+      if (zn < -0.015f && yn > 0.99f && yn < 1.09f && axn > 0.18f) {
+        const float ol_w = std::exp(-std::pow((yn - 1.035f) / 0.022f, 2.0f)) * smoothstep01(0.18f, 0.24f, axn) *
+                           smoothstep01(-0.015f, -0.048f, zn);
+        dp.z -= 0.0038f * ol_w * ger_90 * st_scale;
+      }
+      if (zn < -0.012f && yn > 0.11f && yn < 0.27f && axn > 0.025f && axn < 0.165f) {
+        const float ach_y = smoothstep01(0.11f, 0.145f, yn) * (1.0f - smoothstep01(0.22f, 0.27f, yn)) *
+                            smoothstep01(-0.012f, -0.040f, zn);
+        const float leg_cx = 0.088f;
+        const float ach_c = std::exp(-std::pow((axn - leg_cx) / 0.0085f, 2.0f));
+        const float kager = std::exp(-std::pow((std::fabs(axn - leg_cx) - 0.017f) / 0.0085f, 2.0f));
+        dp.z += (-0.0026f * ach_c + 0.0024f * kager) * ach_y * ger_90 * st_scale;
+      }
+
+      p = p + dp * cuff_guard;
+      if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) {
+        pt.positions[i * 3u] = p.x;
+        pt.positions[i * 3u + 1u] = p.y;
+        pt.positions[i * 3u + 2u] = p.z;
+      }
+    }
+    recompute_normals(pt);
+  }
+}
+
 }  // namespace
 
 void subdivide_skin_mesh_4x(ProceduralBoneMesh& mesh) {
@@ -402,6 +539,12 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
     rep.subdivided = true;
   }
 
+  const float st_scale = static_cast<float>(std::clamp(genome.height_m / 1.74, 0.78, 1.30));
+  const bool is_male = (genome.sex == BiologicalSex::Male);
+  // Apply Phase G7B photo-calibrated 90y craniofacial + torso/limb morphological sculpt BEFORE XPBD draping
+  // (runs directly on the 4x subdivided dense mesh when `subdivide_4x` is active, 0.00 mm for adults <= 66y!).
+  apply_geriatric_photo_calibrated_sculpt(skel, genome, st_scale, is_male, opt.asymmetry_strength_01);
+
   // Identify shared torso/limb seam vertices so BOTH shells remain bit-exact pinned along the seam!
   std::unordered_map<int64_t, uint8_t> seam_mask;
   if (skin_tor && skin_lmb) {
@@ -415,9 +558,8 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
     mark_part(*skin_lmb, 2u);
   }
 
-  const float st_scale = static_cast<float>(std::clamp(genome.height_m / 1.74, 0.78, 1.30));
-  const bool is_male = (genome.sex == BiologicalSex::Male);
   const float max_disp_m = std::max(0.005f, opt.max_drape_displacement_mm * 0.001f) * st_scale;
+  const V3 grav_u = norm3({opt.gravity_dir[0], opt.gravity_dir[1], opt.gravity_dir[2]});
   const int substeps = std::clamp(opt.substeps, 4, 48);
   const float dt = std::clamp(opt.dt_s, 0.004f, 0.025f);
   const float dt2 = dt * dt;
@@ -519,10 +661,10 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
         if (inv_m[i] <= 0.0f) continue;
         const float gw = comp[i].grav_weight;
         if (gw > 1e-4f) {
-          v[i].y -= opt.gravity_m_s2 * gw * 0.56f * dt;
+          v[i] = v[i] + grav_u * (opt.gravity_m_s2 * gw * 0.68f * dt);
           // Outward gravitational crease nucleation in redundant zones above retaining ligaments
-          const float buck = comp[i].excess_area * (0.52f + 0.38f * eval_asym_wave(p_rest[i] * (1.0f / st_scale), opt.asymmetry_seed + 37u));
-          v[i] = v[i] + n_rest[i] * (buck * 1.38f * dt);
+          const float buck = comp[i].excess_area * (0.58f + 0.42f * eval_asym_wave(p_rest[i] * (1.0f / st_scale), opt.asymmetry_seed + 37u));
+          v[i] = v[i] + n_rest[i] * (buck * 1.55f * dt);
         }
         v[i] = v[i] * 0.78f;  // Quasi-static visceral/dermal damping for clean equilibrium folds
         p[i] = p[i] + v[i] * dt;
@@ -734,6 +876,79 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
   }
   rep.executed = (rep.parts_simulated > 0u);
   return rep;
+}
+
+void apply_geriatric_head_face_sculpt(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    float asymmetry_strength_01) {
+  const float ger_90 = smoothstep01(68.0f, 92.0f, static_cast<float>(genome.age_years));
+  if (ger_90 < 0.01f) return;
+  const float st_scale = static_cast<float>(std::clamp(genome.height_m / 1.74, 0.78, 1.30));
+
+  for (auto& pt : skel.parts) {
+    if (pt.name != "Skin_HeadFace" || pt.positions.empty()) continue;
+    const size_t nv = pt.positions.size() / 3u;
+    V3 bmin{1e9f, 1e9f, 1e9f}, bmax{-1e9f, -1e9f, -1e9f};
+    for (size_t i = 0u; i < nv; ++i) {
+      bmin.x = std::min(bmin.x, pt.positions[i * 3u]); bmax.x = std::max(bmax.x, pt.positions[i * 3u]);
+      bmin.y = std::min(bmin.y, pt.positions[i * 3u + 1u]); bmax.y = std::max(bmax.y, pt.positions[i * 3u + 1u]);
+      bmin.z = std::min(bmin.z, pt.positions[i * 3u + 2u]); bmax.z = std::max(bmax.z, pt.positions[i * 3u + 2u]);
+    }
+    const float head_h = std::max(0.16f, bmax.y - bmin.y);
+    const float head_cz = 0.5f * (bmin.z + bmax.z);
+    const float eye_y = bmax.y - 0.435f * head_h;
+    const float mouth_y = bmax.y - 0.675f * head_h;
+    const float chin_y = bmax.y - 0.785f * head_h;
+
+    for (size_t i = 0u; i < nv; ++i) {
+      V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
+      const float sx = (p.x >= 0.0f) ? 1.0f : -1.0f;
+      const float ax = std::fabs(p.x);
+      const float ant = smoothstep01(head_cz + 0.008f * st_scale, head_cz + 0.055f * st_scale, p.z);
+      const float lr_as = (sx >= 0.0f) ? (1.0f + 0.08f * asymmetry_strength_01) : (1.0f - 0.08f * asymmetry_strength_01);
+
+      // (a) Protruding bony supraorbital torus over deeply hollowed enophthalmic eye sockets
+      const float brow_r = std::exp(-std::pow((ax - 0.032f * st_scale) / (0.022f * st_scale), 2.0f)) *
+                           std::exp(-std::pow((p.y - (eye_y + 0.018f * st_scale)) / (0.0075f * st_scale), 2.0f)) * ant;
+      const float orb_cav = std::exp(-std::pow((ax - 0.030f * st_scale) / (0.017f * st_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - (eye_y + 0.002f * st_scale)) / (0.011f * st_scale), 2.0f)) * ant;
+      p.z += (0.0021f * brow_r - 0.0032f * orb_cav) * ger_90 * st_scale;
+
+      // (b) Edentulous alveolar lip collapse (-3.2 mm Z) + forward-upturned squared bony chin (+4.4 mm Z, +2.2 mm Y)!
+      const float lip_col = std::exp(-std::pow(ax / (0.034f * st_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - mouth_y) / (0.014f * st_scale), 2.0f)) * ant;
+      const float chin_pr = std::exp(-std::pow(ax / (0.030f * st_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - chin_y) / (0.015f * st_scale), 2.0f)) * ant;
+      p.z += (-0.0032f * lip_col + 0.0044f * chin_pr) * ger_90 * st_scale;
+      p.y += (0.0022f * chin_pr) * ger_90 * st_scale;
+
+      // (c) Prominent cartilaginous ear flare (`ax > 74 mm`)
+      const float ear_w = smoothstep01(0.072f * st_scale, 0.086f * st_scale, ax) *
+                          smoothstep01(chin_y + 0.010f * st_scale, eye_y - 0.015f * st_scale, p.y) *
+                          (1.0f - smoothstep01(eye_y + 0.010f * st_scale, eye_y + 0.035f * st_scale, p.y));
+      p.x += sx * 0.0026f * ear_w * ger_90 * st_scale;
+
+      // (d) Four taut anterior cervical bowstring cords (twin medial platysma + bilateral SCM) & deep suprasternal cave
+      //     (strictly locked above bottom neck collar `bmin.y + 16 mm` to keep neck-to-torso weld bit-exact!)
+      if (p.y < chin_y - 0.006f * st_scale && p.y > bmin.y + 0.016f * st_scale && p.z > head_cz) {
+        const float nk_v = smoothstep01(bmin.y + 0.016f * st_scale, bmin.y + 0.034f * st_scale, p.y) *
+                           (1.0f - smoothstep01(chin_y - 0.020f * st_scale, chin_y - 0.006f * st_scale, p.y));
+        const float plat_c = std::exp(-std::pow((ax - 0.011f * st_scale) / (0.0036f * st_scale), 2.0f));
+        const float scm_c = std::exp(-std::pow((ax - 0.030f * st_scale) / (0.0055f * st_scale), 2.0f));
+        const float mid_pit = std::exp(-std::pow(ax / (0.0070f * st_scale), 2.0f)) +
+                              0.85f * std::exp(-std::pow((ax - 0.020f * st_scale) / (0.0045f * st_scale), 2.0f));
+        p.z += (0.0032f * plat_c * lr_as + 0.0036f * scm_c - 0.0034f * mid_pit) * nk_v * ant * ger_90 * st_scale;
+      }
+
+      if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) {
+        pt.positions[i * 3u] = p.x;
+        pt.positions[i * 3u + 1u] = p.y;
+        pt.positions[i * 3u + 2u] = p.z;
+      }
+    }
+    recompute_normals(pt);
+  }
 }
 
 }  // namespace bs::anatomy

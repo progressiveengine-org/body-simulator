@@ -74,31 +74,42 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::LukasCouncilCoat:
       case CharacterOutfitPreset::JonasArcticParkaKnit:
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
-        gs.sleeve_min_y_h = 0.855f;
-        gs.offset_m = 0.0092f;
-        gs.sleeve_ease_m = 0.0085f;
+        gs.sleeve_min_y_h = 0.865f;
+        gs.y_top_h = 1.448f;
+        gs.y_bottom_h = 0.975f;
+        gs.offset_m = 0.0082f;
+        gs.sleeve_ease_m = 0.0080f;
+        gs.waist_flare_m = 0.004f;
+        gs.hem_flare_m = 0.004f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
-        gs.collar_clearance_m = 0.010f;
+        gs.collar_clearance_m = 0.008f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         gs.sleeve_min_y_h = 1.04f;
+        gs.y_top_h = 1.452f;
+        gs.y_bottom_h = 0.980f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         gs.v_neck = true; gs.v_neck_depth_m = 0.036f;
         gs.rolled_cuff_ring = true;
         break;
       case CharacterOutfitPreset::KemalGarageCoveralls:
         gs.sleeve_min_y_h = 1.22f;
-        gs.y_bottom_h = 0.93f;
-        gs.offset_m = 0.0090f;
+        gs.y_bottom_h = 0.94f;
+        gs.offset_m = 0.0138f;
         gs.sleeve_ease_m = 0.010f;
-        gs.chest_bridge_01 = 0.82f;
+        gs.chest_bridge_01 = 0.84f;
         gs.hang_stiffness = 0.988f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
         gs.collar_clearance_m = 0.010f;
         break;
       case CharacterOutfitPreset::MarekWarehouseQuilted:
         gs.sleeve_min_y_h = 1.02f;  // Distinct rolled olive-tan plaid flannel sleeves
-        gs.offset_m = 0.0088f;
+        gs.y_bottom_h = 0.980f;
+        gs.offset_m = 0.0085f;
         gs.sleeve_ease_m = 0.0115f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         gs.rolled_cuff_ring = true;
         gs.collar_style = CollarStyle::TurnedDownShirtCollar;
         gs.collar_height_m = 0.038f;
@@ -106,12 +117,17 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
       case CharacterOutfitPreset::AnnaTafelCardiganApron:
         gs.sleeve_min_y_h = 0.92f;
+        gs.y_top_h = 1.450f;
+        gs.y_bottom_h = 0.960f;
+        gs.offset_m = 0.0074f;
+        gs.waist_flare_m = 0.004f;
+        gs.hem_flare_m = 0.004f;
         gs.v_neck = true; gs.v_neck_depth_m = 0.038f;
         gs.chest_bridge_01 = 0.92f;
         gs.hang_stiffness = 0.992f;
         gs.collar_style = CollarStyle::TurnedDownShirtCollar;
         gs.collar_height_m = 0.032f;
-        gs.collar_clearance_m = 0.009f;
+        gs.collar_clearance_m = 0.008f;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
         // First emit fitted dark-olive thermal long under-sleeves (`offset 0.0078m`, wrists `0.855`)
@@ -123,11 +139,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm, h_scale);
 
-        // Then crisp white short-sleeve V-neck surgical scrub (`offset 0.0125m`, flat gravity drape!)
+        // Then crisp white short-sleeve V-neck surgical scrub (`offset 0.0145m`, flat gravity drape OVER trousers!)
         gs.v_neck = true; gs.v_neck_depth_m = 0.072f;
         gs.sleeve_min_y_h = 1.24f;
         gs.y_bottom_h = 0.89f;
-        gs.offset_m = 0.0125f;
+        gs.offset_m = 0.0145f;
         gs.sleeve_ease_m = 0.0120f;
         gs.chest_bridge_01 = 0.96f;
         gs.hang_stiffness = 0.995f;
@@ -136,34 +152,45 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       }
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
         gs.sleeve_min_y_h = 0.865f;
-        gs.offset_m = 0.0068f;
-        gs.v_neck = true; gs.v_neck_depth_m = 0.025f;
-        gs.collar_style = CollarStyle::TurnedDownShirtCollar;
-        gs.collar_height_m = 0.038f;
-        gs.collar_clearance_m = 0.008f;
+        gs.y_top_h = 1.445f;
+        gs.y_bottom_h = 0.985f;
+        gs.offset_m = 0.0064f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.030f;
+        // Tucked inner standing shirt collar stays strictly nested inside the outer physician coat lapel (0 shoulder poke-through!)
+        gs.collar_style = CollarStyle::StandingStormCollar;
+        gs.collar_height_m = 0.026f;
+        gs.collar_clearance_m = 0.0045f;
         break;
       case CharacterOutfitPreset::TimurRadioHoodieRig:
       case CharacterOutfitPreset::MaximHunterWaxedJacket:
       case CharacterOutfitPreset::NicoLinemanCopperJacket:
       case CharacterOutfitPreset::LeonCharcoalAnorak:
-        gs.sleeve_min_y_h = 1.20f;
-        gs.y_bottom_h = 0.95f;
-        gs.offset_m = 0.0065f;
+        gs.sleeve_min_y_h = 1.22f;
+        gs.y_top_h = 1.445f;
+        gs.y_bottom_h = 0.985f;
+        gs.offset_m = 0.0062f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         break;
       case CharacterOutfitPreset::KatjaTraumaScrubs:
         gs.v_neck = true; gs.v_neck_depth_m = 0.068f;
         gs.sleeve_min_y_h = 1.24f;
         gs.y_bottom_h = 0.93f;
-        gs.offset_m = 0.0098f;
+        gs.offset_m = 0.0142f;
         gs.sleeve_ease_m = 0.0110f;
         gs.chest_bridge_01 = 0.94f;
         gs.hang_stiffness = 0.994f;
-        gs.waist_flare_m = 0.012f;
+        gs.waist_flare_m = 0.014f;
         break;
       case CharacterOutfitPreset::HannesElectricianApron:
         gs.sleeve_min_y_h = 1.04f;  // Rolled sleeves red-brown plaid flannel
-        gs.offset_m = 0.0088f;
+        gs.y_bottom_h = 0.980f;
+        gs.offset_m = 0.0084f;
         gs.sleeve_ease_m = 0.0115f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         gs.rolled_cuff_ring = true;
         gs.collar_style = CollarStyle::TurnedDownShirtCollar;
         gs.collar_height_m = 0.038f;
@@ -172,35 +199,46 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::MalikFpvTechVest:
       case CharacterOutfitPreset::OlafBrawlerLeatherVest:
         gs.sleeve_min_y_h = 1.22f;
-        gs.y_bottom_h = 0.92f;
-        gs.offset_m = 0.0086f;
+        gs.y_bottom_h = 0.980f;
+        gs.offset_m = 0.0082f;
         gs.sleeve_ease_m = 0.0105f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         gs.chest_bridge_01 = 0.86f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
         gs.collar_clearance_m = 0.009f;
         break;
       case CharacterOutfitPreset::SabineLookoutParkaBraid:
-        gs.sleeve_min_y_h = 0.88f;
-        gs.y_bottom_h = 0.91f;
-        gs.offset_m = 0.0115f;
-        gs.sleeve_ease_m = 0.0110f;
+        gs.sleeve_min_y_h = 0.885f;
+        gs.y_top_h = 1.448f;
+        gs.y_bottom_h = 0.960f;
+        gs.offset_m = 0.0096f;
+        gs.sleeve_ease_m = 0.0090f;
+        gs.waist_flare_m = 0.004f;
+        gs.hem_flare_m = 0.004f;
         gs.chest_bridge_01 = 0.92f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
-        gs.collar_clearance_m = 0.011f;
+        gs.collar_clearance_m = 0.009f;
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
         break;
       case CharacterOutfitPreset::JensWaxedFieldJacket:
-        gs.sleeve_min_y_h = 0.88f;
-        gs.y_bottom_h = 0.92f;
-        gs.offset_m = 0.0082f;
+        gs.sleeve_min_y_h = 0.885f;
+        gs.y_top_h = 1.448f;
+        gs.y_bottom_h = 0.980f;
+        gs.offset_m = 0.0076f;
+        gs.sleeve_ease_m = 0.0080f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         gs.v_neck = true; gs.v_neck_depth_m = 0.032f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
-        gs.collar_clearance_m = 0.009f;
+        gs.collar_clearance_m = 0.007f;
         break;
       case CharacterOutfitPreset::IngaPoliceTactical:
         gs.sleeve_min_y_h = 0.86f;
-        gs.y_bottom_h = 0.90f;
-        gs.offset_m = 0.0084f;
+        gs.y_bottom_h = 0.980f;
+        gs.offset_m = 0.0082f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         gs.collar_style = CollarStyle::TurnedDownShirtCollar;
         gs.collar_height_m = 0.042f;
         gs.collar_clearance_m = 0.009f;
@@ -208,43 +246,57 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::ViktorArcticParka:
       case CharacterOutfitPreset::KarlHeinzHazardCoat:
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
-        gs.sleeve_min_y_h = 0.87f;
-        gs.y_bottom_h = 0.91f;
-        gs.offset_m = 0.0108f;
+        gs.sleeve_min_y_h = 0.880f;
+        gs.y_top_h = 1.448f;
+        gs.y_bottom_h = 0.975f;
+        gs.offset_m = 0.0092f;
+        gs.sleeve_ease_m = 0.0085f;
+        gs.waist_flare_m = 0.004f;
+        gs.hem_flare_m = 0.004f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
-        gs.collar_clearance_m = 0.011f;
+        gs.collar_clearance_m = 0.009f;
         break;
       case CharacterOutfitPreset::MartaHunterFleece:
         gs.sleeve_min_y_h = 0.88f;
-        gs.y_bottom_h = 0.91f;
-        gs.offset_m = 0.0088f;
+        gs.y_bottom_h = 0.980f;
+        gs.offset_m = 0.0084f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         gs.collar_style = CollarStyle::TurnedDownShirtCollar;
         gs.collar_height_m = 0.038f;
         gs.collar_clearance_m = 0.009f;
         break;
       case CharacterOutfitPreset::DamirOutcastLeather:
-        gs.sleeve_min_y_h = 1.20f;
-        gs.y_bottom_h = 0.93f;
-        gs.offset_m = 0.0078f;
+        gs.sleeve_min_y_h = 1.22f;
+        gs.y_top_h = 1.448f;
+        gs.y_bottom_h = 0.980f;
+        gs.offset_m = 0.0074f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
-        gs.collar_clearance_m = 0.008f;
+        gs.collar_clearance_m = 0.007f;
         break;
       case CharacterOutfitPreset::MeiLinUndergroundScrubs:
         gs.v_neck = true; gs.v_neck_depth_m = 0.070f;
         gs.sleeve_min_y_h = 1.24f;
+        gs.y_top_h = 1.450f;
         gs.y_bottom_h = 0.90f;
-        gs.offset_m = 0.0105f;
-        gs.sleeve_ease_m = 0.0115f;
+        gs.offset_m = 0.0138f;
+        gs.sleeve_ease_m = 0.0095f;
         gs.chest_bridge_01 = 0.94f;
         break;
       case CharacterOutfitPreset::KlaraWatchmaker1910:
       case CharacterOutfitPreset::FriedrichRegencyCoat1810:
-        gs.sleeve_min_y_h = 0.87f;
-        gs.y_bottom_h = 0.92f;
-        gs.offset_m = 0.0076f;
+        gs.sleeve_min_y_h = 0.880f;
+        gs.y_top_h = 1.445f;
+        gs.y_bottom_h = 0.985f;
+        gs.offset_m = 0.0068f;
+        gs.sleeve_ease_m = 0.0075f;
+        gs.waist_flare_m = 0.003f;
+        gs.hem_flare_m = 0.003f;
         gs.collar_style = CollarStyle::StandingStormCollar;
-        gs.collar_height_m = 0.044f;
-        gs.collar_clearance_m = 0.008f;
+        gs.collar_height_m = 0.036f;
+        gs.collar_clearance_m = 0.0055f;
         break;
       default:
         break;
@@ -367,13 +419,13 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::AnnaTafelCardiganApron:
         // Warm mustard-terracotta chunky knit cardigan (`ClothLayer0Cotton = 188u` reads `uClothColor0`!)
         // draped OPEN outside her cream blouse AND slate-grey Tafel apron!
-        os.y_bottom_h = 0.78f; os.y_top_h = 1.46f; os.sleeve_min_y_h = 0.87f;
+        os.y_bottom_h = 0.78f; os.y_top_h = 1.478f; os.sleeve_min_y_h = 0.87f;
         os.open_front = true; os.front_gap_m = 0.092f;
         os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Cotton);
-        os.offset_m = 0.0235f; os.sleeve_ease_m = 0.0145f;
+        os.offset_m = 0.0235f; os.sleeve_ease_m = 0.0155f;
         os.waist_flare_m = 0.022f; os.hem_flare_m = 0.028f;
         os.collar_style = CollarStyle::DrapedShawlCollar;
-        os.collar_clearance_m = 0.017f;
+        os.collar_clearance_m = 0.018f;
         break;
       case CharacterOutfitPreset::TimurRadioHoodieRig:
         os.y_bottom_h = 0.87f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.86f;
@@ -385,16 +437,16 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        os.y_bottom_h = 0.91f; os.y_top_h = 1.45f; os.sleeve_min_y_h = 2.0f;
+        os.y_bottom_h = 0.91f; os.y_top_h = 1.455f; os.sleeve_min_y_h = 2.0f;
         os.open_front = true; os.front_gap_m = 0.068f;
-        os.offset_m = 0.0205f;
+        os.offset_m = 0.0235f;
         os.chest_bridge_01 = 0.98f; os.hang_stiffness = 0.998f;
         os.waist_flare_m = 0.020f; os.hem_flare_m = 0.022f;
         break;
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
-        os.y_bottom_h = 0.60f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.855f;
+        os.y_bottom_h = 0.60f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 0.855f;
         os.open_front = true; os.front_gap_m = 0.068f;
-        os.offset_m = 0.0230f; os.sleeve_ease_m = 0.0160f;
+        os.offset_m = 0.0260f; os.sleeve_ease_m = 0.0170f;
         os.waist_flare_m = 0.022f; os.hem_flare_m = 0.032f;
         os.emit_lapel_buttons = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
@@ -511,34 +563,34 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
       case CharacterOutfitPreset::MeiLinUndergroundScrubs:
         // Open stone-gray utility field jacket draped over seafoam surgical scrubs
-        os.y_bottom_h = 0.80f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.86f;
+        os.y_bottom_h = 0.80f; os.y_top_h = 1.482f; os.sleeve_min_y_h = 0.86f;
         os.open_front = true; os.front_gap_m = 0.074f;
-        os.offset_m = 0.0200f; os.sleeve_ease_m = 0.0155f;
+        os.offset_m = 0.0235f; os.sleeve_ease_m = 0.0165f;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
         os.collar_height_m = 0.048f; os.collar_clearance_m = 0.018f;
         break;
       case CharacterOutfitPreset::KarlHeinzHazardCoat:
         // Heavy dark-charcoal bunker/firefighter coat over chunky gray knit sweater
-        os.y_bottom_h = 0.78f; os.y_top_h = 1.48f; os.sleeve_min_y_h = 0.855f;
+        os.y_bottom_h = 0.78f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 0.855f;
         os.open_front = true; os.front_gap_m = 0.056f;
-        os.offset_m = 0.0220f; os.sleeve_ease_m = 0.0175f;
+        os.offset_m = 0.0225f; os.sleeve_ease_m = 0.0175f;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
         os.collar_height_m = 0.052f; os.collar_clearance_m = 0.018f;
         break;
       case CharacterOutfitPreset::KlaraWatchmaker1910:
         // Tailored 1910 burgundy Edwardian wool bodice jacket (buttons down center)
-        os.y_bottom_h = 0.85f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 0.87f;
+        os.y_bottom_h = 0.85f; os.y_top_h = 1.480f; os.sleeve_min_y_h = 0.87f;
         os.open_front = true; os.front_gap_m = 0.020f;
-        os.offset_m = 0.0160f; os.sleeve_ease_m = 0.0135f;
+        os.offset_m = 0.0175f; os.sleeve_ease_m = 0.0145f;
         os.emit_lapel_buttons = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.042f; os.collar_clearance_m = 0.014f;
+        os.collar_height_m = 0.044f; os.collar_clearance_m = 0.015f;
         break;
       case CharacterOutfitPreset::FriedrichRegencyCoat1810:
         // Long tailored 1810 Prussian-navy Regency double-breasted frock coat
-        os.y_bottom_h = 0.56f; os.y_top_h = 1.49f; os.sleeve_min_y_h = 0.855f;
+        os.y_bottom_h = 0.56f; os.y_top_h = 1.490f; os.sleeve_min_y_h = 0.855f;
         os.open_front = true; os.front_gap_m = 0.052f;
-        os.offset_m = 0.0195f; os.sleeve_ease_m = 0.0145f;
+        os.offset_m = 0.0205f; os.sleeve_ease_m = 0.0150f;
         os.waist_flare_m = 0.016f; os.hem_flare_m = 0.036f;
         os.emit_lapel_buttons = true;
         os.button_mat = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);

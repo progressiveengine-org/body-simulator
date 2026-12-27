@@ -13,6 +13,18 @@ const POSE_PRESETS = {
     name: "Standing", sub: "Anatomical neutral", rootRot: [0, 0, 0], rootY: 0,
     j: {}, anim: "idle",
   },
+  geriatric_standing: {
+    name: "90y Kyphosis", sub: "Photo-calibrated 90y stance", rootRot: [-10.5, 0, 0], rootY: 0,
+    j: {
+      1: [9.5, 0.5, 1.2], 2: [34.5, 1.5, -2.5], 3: [14.5, -1.0, 1.2], 4: [-40.0, 0.5, 0.8],
+      6: [10.0, 0, -5.0], 7: [10.5, 0, 5.5],
+      8: [18.0, -5.0, -3.5], 9: [21.0, 5.5, 4.0],
+      10: [-16.0, 0, 0], 11: [-20.0, 0, 0],
+      14: [-9.0, 5.5, 3.8], 15: [-9.5, -6.0, -4.2],
+      16: [14.5, 0, 0], 17: [15.5, 0, 0],
+      18: [-6.0, 0, 0], 19: [-6.5, 0, 0],
+    }, anim: "idle",
+  },
   walking: {
     name: "Walking Gait", sub: "Live 60 FPS stride", rootRot: [0, 0, 0], rootY: 0,
     j: {}, anim: "walk",

@@ -24,6 +24,86 @@ void emit_character_signature_props(
     return sample_garment_front_z(live_chest_ref, x_h * h_scale, y_h * h_scale, h_scale, 0.140f * h_scale) +
            pad_m * h_scale;
   };
+  auto live_z_wide = [&](float x_h, float y_h, float pad_m = 0.008f) -> float {
+    const float fb = 0.140f * h_scale;
+    float z = fb;
+    for (const ProceduralBoneMesh* ref : {&live_chest_ref, &out_mesh, &base_mesh}) {
+      if (!ref || ref->positions.empty()) continue;
+      for (float dx : {-0.016f, 0.0f, 0.016f}) {
+        z = std::max(z, sample_garment_front_z(*ref, (x_h + dx) * h_scale, y_h * h_scale, h_scale, fb));
+      }
+    }
+    return z + pad_m * h_scale;
+  };
+  auto emit_fitted_armband = [&](float side_sign, float y_hi_h, float y_lo_h, float pad_m,
+                                 uint8_t mat, uint8_t joint_id, float ao) {
+    auto gather_ring = [&](float y_target_h, V3& out_ctr, float& out_rx, float& out_rz) -> bool {
+      const float y_w = y_target_h * h_scale;
+      V3 sum{};
+      std::vector<V3> pts;
+      auto scan_mesh = [&](const ProceduralBoneMesh& m) {
+        const size_t nv = m.positions.size() / 3u;
+        for (size_t i = 0; i < nv; ++i) {
+          const float px = m.positions[i * 3u];
+          const float py = m.positions[i * 3u + 1u];
+          const float pz = m.positions[i * 3u + 2u];
+          if (side_sign * px < 0.140f * h_scale) continue;
+          if (std::fabs(py - y_w) <= 0.022f * h_scale) {
+            sum = sum + V3{px, py, pz};
+            pts.push_back({px, py, pz});
+          }
+        }
+      };
+      if (!out_mesh.positions.empty()) scan_mesh(out_mesh);
+      if (pts.size() < 8u && !base_mesh.positions.empty()) scan_mesh(base_mesh);
+      if (pts.size() < 8u) {
+        for (const V3& pp : sub.pos) {
+          if (side_sign * pp.x < 0.140f * h_scale) continue;
+          if (std::fabs(pp.y - y_w) <= 0.022f * h_scale) {
+            sum = sum + pp;
+            pts.push_back(pp);
+          }
+        }
+      }
+      if (pts.size() < 6u) return false;
+      out_ctr = sum * (1.0f / static_cast<float>(pts.size()));
+      float rx = 0.036f * h_scale;
+      float rz = 0.036f * h_scale;
+      for (const V3& p : pts) {
+        rx = std::max(rx, std::fabs(p.x - out_ctr.x));
+        rz = std::max(rz, std::fabs(p.z - out_ctr.z));
+      }
+      out_rx = std::clamp(rx, 0.036f * h_scale, 0.066f * h_scale) + pad_m * h_scale;
+      out_rz = std::clamp(rz, 0.036f * h_scale, 0.066f * h_scale) + pad_m * h_scale;
+      return true;
+    };
+    V3 c_hi{side_sign * 0.210f * h_scale, y_hi_h * h_scale, -0.004f * h_scale};
+    V3 c_lo{side_sign * 0.214f * h_scale, y_lo_h * h_scale, -0.004f * h_scale};
+    float rx_hi = 0.052f * h_scale, rz_hi = 0.052f * h_scale;
+    float rx_lo = 0.050f * h_scale, rz_lo = 0.050f * h_scale;
+    const bool ok_hi = gather_ring(y_hi_h, c_hi, rx_hi, rz_hi);
+    const bool ok_lo = gather_ring(y_lo_h, c_lo, rx_lo, rz_lo);
+    if (ok_hi && !ok_lo) { c_lo = c_hi - V3{0.0f, (y_hi_h - y_lo_h) * h_scale, 0.0f}; rx_lo = rx_hi * 0.96f; rz_lo = rz_hi * 0.96f; }
+    else if (!ok_hi && ok_lo) { c_hi = c_lo + V3{0.0f, (y_hi_h - y_lo_h) * h_scale, 0.0f}; rx_hi = rx_lo * 1.04f; rz_hi = rz_lo * 1.04f; }
+    constexpr int kU = 24;
+    constexpr int kV = 2;
+    std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
+    std::vector<V3> nrms(pts.size());
+    for (int r = 0; r <= kV; ++r) {
+      const float t = static_cast<float>(r) / static_cast<float>(kV);
+      const V3 ctr = c_lo * (1.0f - t) + c_hi * t;
+      const float rx = rx_lo * (1.0f - t) + rx_hi * t;
+      const float rz = rz_lo * (1.0f - t) + rz_hi * t;
+      for (int c = 0; c <= kU; ++c) {
+        const float a = 2.0f * kPi * static_cast<float>(c % kU) / static_cast<float>(kU);
+        const V3 dir{std::cos(a), 0.0f, std::sin(a)};
+        const size_t k = static_cast<size_t>(r * (kU + 1) + c);
+        pts[k] = {ctr.x + dir.x * rx, ctr.y, ctr.z + dir.z * rz};
+        nrms[k] = norm3({dir.x / std::max(rx, 1e-4f), 0.0f, dir.z / std::max(rz, 1e-4f)});
+      }
+    }
+    emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0028f * h_scale, mat, joint_id, ao, ao * 0.78f, true);
+  };
 
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat: {
@@ -549,10 +629,33 @@ void emit_character_signature_props(
         emit_cylinder(props, wc - V3{0, 0, 0.007f * h_scale}, wc + V3{0, 0, 0.009f * h_scale},
                       0.022f * h_scale, 0.022f * h_scale, 18, true,
                       static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.96f);
-        // Wrapped off-white athletic cotton wrist bandage around right forearm/wrist (`x < 0`)
-        emit_cylinder(props, {-0.268f * h_scale, 0.880f * h_scale, 0.006f * h_scale},
-                      {-0.278f * h_scale, 0.815f * h_scale, 0.008f * h_scale},
-                      0.036f * h_scale, 0.032f * h_scale, 14, true,
+        // Wrapped off-white athletic cotton wrist bandage fitted strictly onto live right forearm/wrist geometry!
+        V3 wr_top{}, wr_bot{};
+        size_t wr_tc = 0u, wr_bc = 0u;
+        for (size_t i = 0; i < sub.pos.size(); ++i) {
+          const V3& pp = sub.pos[i];
+          if (pp.x > -0.15f * h_scale) continue;
+          const float yh = pp.y / h_scale;
+          if (yh >= 0.865f && yh <= 0.905f) { wr_top = wr_top + pp; ++wr_tc; }
+          else if (yh >= 0.810f && yh <= 0.845f) { wr_bot = wr_bot + pp; ++wr_bc; }
+        }
+        const V3 wp0 = (wr_tc >= 4u) ? (wr_top * (1.0f / static_cast<float>(wr_tc)))
+                                     : V3{-0.250f * h_scale, 0.882f * h_scale, -0.025f * h_scale};
+        const V3 wp1 = (wr_bc >= 4u) ? (wr_bot * (1.0f / static_cast<float>(wr_bc)))
+                                     : V3{-0.258f * h_scale, 0.825f * h_scale, -0.020f * h_scale};
+        float r_wr = 0.031f * h_scale;
+        if (wr_tc >= 4u) {
+          float rmax = 0.0f;
+          for (size_t i = 0; i < sub.pos.size(); ++i) {
+            const V3& pp = sub.pos[i];
+            if (pp.x > -0.15f * h_scale) continue;
+            if (std::fabs(pp.y - wp0.y) < 0.022f * h_scale) {
+              rmax = std::max(rmax, std::hypot(pp.x - wp0.x, pp.z - wp0.z));
+            }
+          }
+          if (rmax > 0.018f * h_scale && rmax < 0.055f * h_scale) r_wr = rmax + 0.0028f * h_scale;
+        }
+        emit_cylinder(props, wp0, wp1, r_wr, r_wr * 0.92f, 16, true,
                       static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 11u, 0.90f);
         emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 1.00f, 0.006f, false, false);
         res.prop_primitives += 5u;
@@ -595,20 +698,32 @@ void emit_character_signature_props(
       }
 
       case CharacterOutfitPreset::JensWaxedFieldJacket: {
-        // Rectangular tortoiseshell glasses + black DSLR camera with lens carried on right hip strap!
+        // Rectangular tortoiseshell glasses + black DSLR camera resting cleanly on chest leather neck strap (ZERO floating hip block!)
         emit_eyeglasses(props, eye_l, eye_r, h_scale, true, false);
-        const V3 cam{-0.225f * h_scale, 0.865f * h_scale, 0.048f * h_scale};
+        const float cam_z = live_z(0.0f, 1.175f, 0.034f);
+        const V3 cam{0.0f, 1.175f * h_scale, cam_z};
+        for (float sx : {-1.0f, 1.0f}) {
+          std::vector<V3> cstrap;
+          for (int k = 0; k <= 10; ++k) {
+            const float u = static_cast<float>(k) / 10.0f;
+            const float xh = sx * (0.048f + 0.028f * u);
+            const float yh = 1.205f + 0.235f * u;
+            cstrap.push_back({xh * h_scale, yh * h_scale, live_z(xh, yh, 0.008f)});
+          }
+          emit_tube(props, cstrap, 0.0028f * h_scale, 0.0065f * h_scale, 6, false,
+                    static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.78f, true);
+        }
         emit_box(props, cam, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                 {0.058f * h_scale, 0.040f * h_scale, 0.034f * h_scale},
-                 static_cast<uint8_t>(BoneMaterialKind::GearLeather), 11u, 0.80f);
-        emit_cylinder(props, cam + V3{0, 0, 0.032f * h_scale}, cam + V3{0, 0, 0.082f * h_scale},
-                      0.026f * h_scale, 0.024f * h_scale, 14, true,
-                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 11u, 0.86f);
-        emit_cylinder(props, cam + V3{0, 0, 0.080f * h_scale}, cam + V3{0, 0, 0.086f * h_scale},
-                      0.021f * h_scale, 0.021f * h_scale, 14, true,
-                      static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 11u, 0.96f);
+                 {0.056f * h_scale, 0.036f * h_scale, 0.028f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.80f);
+        emit_cylinder(props, cam + V3{0, 0, 0.026f * h_scale}, cam + V3{0, 0, 0.068f * h_scale},
+                      0.024f * h_scale, 0.022f * h_scale, 16, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.86f);
+        emit_cylinder(props, cam + V3{0, 0, 0.066f * h_scale}, cam + V3{0, 0, 0.072f * h_scale},
+                      0.019f * h_scale, 0.019f * h_scale, 16, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 2u, 0.96f);
         emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 1.00f, 0.006f, false, false);
-        res.prop_primitives += 6u;
+        res.prop_primitives += 8u;
         break;
       }
 
@@ -626,11 +741,9 @@ void emit_character_signature_props(
         emit_box(props, {-0.072f * h_scale, 1.295f * h_scale, chz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
                  {0.044f * h_scale, 0.016f * h_scale, 0.004f * h_scale},
                  static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.92f);
-        // Yellow Polizei command armband wrapped cleanly around left upper arm (`x > 0`)
-        emit_cylinder(props, {0.215f * h_scale, 1.275f * h_scale, -0.004f * h_scale},
-                      {0.220f * h_scale, 1.215f * h_scale, -0.004f * h_scale},
-                      0.056f * h_scale, 0.054f * h_scale, 16, true,
-                      static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 8u, 0.92f);
+        // Yellow Polizei command armband wrapped snugly onto live left upper sleeve (`x > 0`)
+        emit_fitted_armband(1.0f, 1.275f, 1.215f, 0.0028f,
+                            static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 8u, 0.92f);
         emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 0.99f, 0.007f, false, true);
         res.prop_primitives += 6u;
         break;
@@ -678,24 +791,84 @@ void emit_character_signature_props(
       }
 
       case CharacterOutfitPreset::DamirOutcastLeather: {
-        // Sculpted hammered steel shoulder pauldron on right shoulder (`x < 0`) + crossed chest leather harness!
-        emit_cylinder(props, {-0.178f * h_scale, 1.430f * h_scale, 0.0f},
-                      {-0.232f * h_scale, 1.320f * h_scale, 0.0f},
-                      0.072f * h_scale, 0.068f * h_scale, 16, true,
-                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 7u, 0.90f);
+        // Contoured 3-lame hammered steel shoulder pauldron fitted flush onto live right deltoid (`x < 0`)
+        // + dense surface-hugging crossed leather chest harness!
+        V3 sh_ctr{-0.185f * h_scale, 1.395f * h_scale, -0.006f * h_scale};
+        float sh_rx = 0.058f * h_scale;
+        float sh_rz = 0.056f * h_scale;
+        {
+          V3 sum{};
+          std::vector<V3> pts;
+          const ProceduralBoneMesh& ref_arm = !out_mesh.positions.empty() ? out_mesh : base_mesh;
+          const size_t nv = ref_arm.positions.size() / 3u;
+          for (size_t i = 0; i < nv; ++i) {
+            const float px = ref_arm.positions[i * 3u];
+            const float py = ref_arm.positions[i * 3u + 1u];
+            const float pz = ref_arm.positions[i * 3u + 2u];
+            if (px < -0.145f * h_scale && py >= 1.330f * h_scale && py <= 1.445f * h_scale) {
+              sum = sum + V3{px, py, pz};
+              pts.push_back({px, py, pz});
+            }
+          }
+          if (pts.size() >= 8u) {
+            sh_ctr = sum * (1.0f / static_cast<float>(pts.size()));
+            float mx = 0.042f * h_scale, mz = 0.042f * h_scale;
+            for (const V3& p : pts) {
+              mx = std::max(mx, std::fabs(p.x - sh_ctr.x));
+              mz = std::max(mz, std::fabs(p.z - sh_ctr.z));
+            }
+            sh_rx = std::clamp(mx, 0.044f * h_scale, 0.068f * h_scale);
+            sh_rz = std::clamp(mz, 0.044f * h_scale, 0.066f * h_scale);
+          }
+        }
+        // Emit 3 overlapping contoured deltoid lames descending smoothly over the lateral acromion/deltoid arc
+        for (int li = 0; li < 3; ++li) {
+          const float y_hi = (1.448f - static_cast<float>(li) * 0.034f) * h_scale;
+          const float y_lo = (1.402f - static_cast<float>(li) * 0.034f) * h_scale;
+          const float pad  = (0.0085f + static_cast<float>(li) * 0.0022f) * h_scale;
+          const float phi_span = (1.12f - static_cast<float>(li) * 0.06f);
+          constexpr int kU = 12;
+          constexpr int kV = 3;
+          std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
+          std::vector<V3> nrms(pts.size());
+          for (int r = 0; r <= kV; ++r) {
+            const float tv = static_cast<float>(r) / static_cast<float>(kV);
+            const float y  = y_lo * (1.0f - tv) + y_hi * tv;
+            // Dome inward smoothly toward the acromioclavicular crown on the top lame
+            const float dome_in = (li == 0) ? (0.34f * tv * tv) : (0.06f * tv);
+            const float r_x_l = (sh_rx + pad) * (1.0f - dome_in);
+            const float r_z_l = (sh_rz + pad) * (1.0f - 0.14f * dome_in);
+            const float x_shift = (li == 0) ? (0.018f * h_scale * tv * tv) : 0.0f;
+            for (int c = 0; c <= kU; ++c) {
+              const float tu = -1.0f + 2.0f * static_cast<float>(c) / static_cast<float>(kU);
+              const float phi = tu * phi_span;  // 0 = pure lateral (-X), + = anterior (+Z), - = posterior (-Z)
+              const float nx_l = -std::cos(phi);
+              const float nz_l = std::sin(phi);
+              const float ny_l = (li == 0) ? (0.48f * tv) : (0.14f * tv);
+              const size_t k = static_cast<size_t>(r * (kU + 1) + c);
+              pts[k] = {sh_ctr.x + x_shift + nx_l * r_x_l,
+                        y + 0.006f * h_scale * std::cos(phi * 1.2f) * (1.0f - tv),
+                        sh_ctr.z + nz_l * r_z_l};
+              nrms[k] = norm3({nx_l, ny_l, nz_l});
+            }
+          }
+          emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0042f * h_scale,
+                                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 9u,
+                                 0.90f - 0.04f * static_cast<float>(li), 0.62f, false);
+        }
         for (float sx : {-1.0f, 1.0f}) {
           std::vector<V3> hstrap;
-          for (int k = 0; k <= 10; ++k) {
-            const float u = static_cast<float>(k) / 10.0f;
-            const float xh = sx * (0.145f - 0.290f * u);
+          for (int k = 0; k <= 18; ++k) {
+            const float u = static_cast<float>(k) / 18.0f;
+            const float xh = sx * (0.140f - 0.280f * u);
             const float yh = 1.425f - 0.425f * u;
-            hstrap.push_back({xh * h_scale, yh * h_scale, live_z(xh, yh, 0.008f)});
+            hstrap.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0115f)});
           }
-          emit_tube(props, hstrap, 0.0042f * h_scale, 0.016f * h_scale, 6, false,
+          emit_tube(props, hstrap, 0.0040f * h_scale, 0.015f * h_scale, 6, false,
                     static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.80f, true);
         }
         emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 0.99f, 0.007f, false, true);
-        res.prop_primitives += 5u;
+        res.prop_primitives += 7u;
         break;
       }
 
@@ -718,23 +891,40 @@ void emit_character_signature_props(
                         0.016f * h_scale, 0.016f * h_scale, 14, true,
                         static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 4u, 0.94f);
         }
-        // Crimson underground surgeon armband on left upper sleeve (`x > 0`)
-        emit_cylinder(props, {0.205f * h_scale, 1.270f * h_scale, -0.004f * h_scale},
-                      {0.210f * h_scale, 1.210f * h_scale, -0.004f * h_scale},
-                      0.054f * h_scale, 0.052f * h_scale, 16, true,
-                      static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 8u, 0.92f);
+        // Crimson underground surgeon armband wrapped snugly onto live left upper sleeve (`x > 0`)
+        emit_fitted_armband(1.0f, 1.270f, 1.210f, 0.0028f,
+                            static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 8u, 0.92f);
         res.prop_primitives += 6u;
         break;
       }
 
       case CharacterOutfitPreset::KarlHeinzHazardCoat: {
-        // Dual horizontal reflective firefighter hazard bands across upper chest & lower hem + belt!
+        // Dual curved surface-hugging reflective firefighter hazard bands across upper chest & lower hem
+        // + matching high-visibility sleeve cuffs + waist belt (ZERO flat floating boxes!)
         for (float by_h : {1.23f, 0.94f}) {
           for (float sx : {-1.0f, 1.0f}) {
-            const float hz = live_z(sx * 0.112f, by_h, 0.006f);
-            emit_box(props, {sx * 0.112f * h_scale, by_h * h_scale, hz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                     {0.058f * h_scale, 0.016f * h_scale, 0.004f * h_scale},
-                     static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 2u, 0.94f);
+            constexpr int kU = 12;
+            constexpr int kV = 1;
+            const float hh = 0.015f;
+            std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
+            std::vector<V3> nrms(pts.size());
+            for (int r = 0; r <= kV; ++r) {
+              const float yh = by_h + (r == 0 ? -hh : hh);
+              for (int c = 0; c <= kU; ++c) {
+                const float tu = static_cast<float>(c) / static_cast<float>(kU);
+                // Keep CCW outer normal (+Z) on both left & right panels by sweeping left-to-right (`x` ascending)
+                const float x0 = (sx > 0.0f) ? 0.044f : -0.166f;
+                const float x1 = (sx > 0.0f) ? 0.166f : -0.044f;
+                const float xh = x0 + (x1 - x0) * tu;
+                const float pz = live_z_wide(xh, yh, 0.0052f);
+                const size_t k = static_cast<size_t>(r * (kU + 1) + c);
+                pts[k] = {xh * h_scale, yh * h_scale, pz};
+                nrms[k] = norm3({xh * 1.4f, 0.0f, 1.0f});
+              }
+            }
+            emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0028f * h_scale,
+                                   static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 2u,
+                                   0.94f, 0.72f, false);
           }
         }
         emit_waist_belt_over_garments(props, sub, &low_mesh, nullptr, h_scale, 0.99f, 0.007f, false, true);
@@ -765,21 +955,37 @@ void emit_character_signature_props(
       }
 
       case CharacterOutfitPreset::FriedrichRegencyCoat1810: {
-        // Diagonal 1810 leather chest bandolier carrying 7 brass scientific measurement vials!
-        std::vector<V3> band;
-        for (int k = 0; k <= 12; ++k) {
-          const float u = static_cast<float>(k) / 12.0f;
-          const float xh = -0.145f + 0.295f * u;
-          const float yh = 1.415f - 0.415f * u;
-          band.push_back({xh * h_scale, yh * h_scale, live_z(xh, yh, 0.009f)});
+        // Contoured 20-segment surface-hugging 1810 leather chest bandolier (ZERO coat clipping!)
+        // carrying 7 brass scientific measurement vials cleanly proud of the Regency coat!
+        constexpr int kU = 20;
+        constexpr int kV = 2;
+        const float dx_dir = 0.290f;
+        const float dy_dir = -0.410f;
+        const float d_len = std::hypot(dx_dir, dy_dir);
+        // Perpendicular ribbon-width vector in XY so outer surface `T_u x T_v` faces +Z
+        const float px_w = (-dy_dir / d_len) * 0.019f;
+        const float py_w = (dx_dir / d_len) * 0.019f;
+        std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
+        std::vector<V3> nrms(pts.size());
+        for (int r = 0; r <= kV; ++r) {
+          const float tv = -1.0f + 2.0f * static_cast<float>(r) / static_cast<float>(kV);
+          for (int c = 0; c <= kU; ++c) {
+            const float u = static_cast<float>(c) / static_cast<float>(kU);
+            const float xh = -0.142f + dx_dir * u + px_w * tv;
+            const float yh = 1.415f + dy_dir * u + py_w * tv;
+            const float pz = live_z_wide(xh, yh, 0.0125f);
+            const size_t k = static_cast<size_t>(r * (kU + 1) + c);
+            pts[k] = {xh * h_scale, yh * h_scale, pz};
+            nrms[k] = norm3({xh * 1.1f, 0.05f, 1.0f});
+          }
         }
-        emit_tube(props, band, 0.0052f * h_scale, 0.022f * h_scale, 6, false,
-                  static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.80f, true);
+        emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0044f * h_scale,
+                               static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.82f, 0.58f, false);
         for (int vi = 0; vi < 7; ++vi) {
           const float u = 0.16f + 0.68f * static_cast<float>(vi) / 6.0f;
-          const float xh = -0.145f + 0.295f * u;
-          const float yh = 1.415f - 0.415f * u;
-          const float vz = live_z(xh, yh, 0.020f);
+          const float xh = -0.142f + dx_dir * u;
+          const float yh = 1.415f + dy_dir * u;
+          const float vz = live_z_wide(xh, yh, 0.0235f);
           emit_cylinder(props, {(xh - 0.008f) * h_scale, (yh + 0.020f) * h_scale, vz},
                         {(xh + 0.008f) * h_scale, (yh - 0.020f) * h_scale, vz},
                         0.0082f * h_scale, 0.0082f * h_scale, 12, true,

@@ -238,7 +238,7 @@ void main() {
     float bias = (isMacro ? 0.09 : 0.06) + 0.16 * grazing;
     vec3 diffN = diff / max(dist, 1e-4);
     float cosN = dot(n0, diffN);
-    occ += smoothstep(bias, 0.44, cosN) * rangeW * (isMacro ? 0.85 : 1.15);
+    occ += smoothstep(bias, 0.44, cosN) * rangeW * (isMacro ? 0.82 : 1.24);
     // Stage 4.32 (v133) Half-Res Hemisphere-Integrated Multi-Bounce SSGI (real-scene warm skin & garment color bleed!)
     if (uUseSsgi == 1 && rangeW > 0.01 && cosN > 0.04) {
       vec3 nsRaw = texture(uNormTex, suv).xyz * 2.0 - 1.0;
@@ -252,21 +252,21 @@ void main() {
   float grazeFade = smoothstep(0.12, 0.34, clamp(n0.z, 0.0, 1.0));
   float linDepth = clamp(-p0.z * 0.125, 0.0, 1.0);
 
-  // Stage 4.20 (v125) Screen-Space Directional Contact Shadows (2..36 mm micro-raymarch along key light):
-  // Casts crisp photographic contact shadows under eyelashes, hair bangs, eyeglass rims, collars, lapels & nose wings!
+  // Stage 4.20 + Phase G8 Dual-Scale Screen-Space Directional Contact Shadows (0.38..44 mm 16-tap raymarch):
+  // Cubic-clustered sampling resolves both 1-3 mm facial creases/eyelids/nostril rims AND 15-44 mm jaw/collar overhangs!
   float contactVis = 1.0;
   float kLen2 = dot(uKeyDirView, uKeyDirView);
   if (kLen2 > 0.25) {
     vec3 kDir = uKeyDirView * inversesqrt(kLen2);
     float ndl = dot(n0, kDir);
     if (ndl > 0.02) {
-      float rayScale = clamp(-p0.z * 0.28, 0.38, 1.35);
-      float maxLen = 0.036 * rayScale;
+      float rayScale = clamp(-p0.z * 0.28, 0.36, 1.35);
+      float maxLen = 0.044 * rayScale;
       float csOcc = 0.0;
-      vec3 rOrig = p0 + n0 * (0.0010 * rayScale);
-      for (int s = 0; s < 12; ++s) {
-        float frac = (float(s) + 0.35 + 0.60 * jitter) / 12.0;
-        float tLen = maxLen * (frac * frac * 0.55 + frac * 0.45);
+      vec3 rOrig = p0 + n0 * (0.00075 * rayScale);
+      for (int s = 0; s < 16; ++s) {
+        float frac = (float(s) + 0.30 + 0.65 * jitter) / 16.0;
+        float tLen = maxLen * (frac * frac * frac * 0.44 + frac * frac * 0.34 + frac * 0.22);
         vec3 rp = rOrig + kDir * tLen;
         vec4 rc = uProj * vec4(rp, 1.0);
         vec2 ruv = (rc.xy / rc.w) * 0.5 + 0.5;
@@ -276,19 +276,19 @@ void main() {
         vec3 sp = viewPosFromDepth(ruv, sd);
         // Right-handed OpenGL view space (-Z forward): closer occluder has larger sp.z -> dz > 0!
         float dz = sp.z - rp.z;
-        float tMin = max(0.00075 * rayScale, tLen * 0.065);
-        float tMax = max(0.015 * rayScale, tLen * 0.62);
+        float tMin = max(0.00038 * rayScale, tLen * 0.048);
+        float tMax = max(0.014 * rayScale, tLen * 0.58);
         if (dz > tMin && dz < tMax) {
-          float depthFade = 1.0 - smoothstep(tMax * 0.52, tMax, dz);
-          float distFade  = 1.0 - smoothstep(0.62, 1.0, frac);
+          float depthFade = 1.0 - smoothstep(tMax * 0.50, tMax, dz);
+          float distFade  = 1.0 - smoothstep(0.60, 1.0, frac);
           csOcc = max(csOcc, depthFade * distFade);
         }
       }
-      contactVis = clamp(1.0 - csOcc * 0.66 * smoothstep(0.02, 0.18, ndl) * nData.a * grazeFade, 0.32, 1.0);
+      contactVis = clamp(1.0 - csOcc * 0.78 * smoothstep(0.02, 0.16, ndl) * nData.a * grazeFade, 0.20, 1.0);
     }
   }
 
-  fragColor = vec4(clamp(1.0 - (occ / 16.0) * 1.90 * uStrength * nData.a * grazeFade, 0.16, 1.0), linDepth, contactVis, 1.0);
+  fragColor = vec4(clamp(1.0 - (occ / 16.0) * 2.08 * uStrength * nData.a * grazeFade, 0.14, 1.0), linDepth, contactVis, 1.0);
   fragGi = vec4(clamp((giSum / 16.0) * nData.a * grazeFade, vec3(0.0), vec3(4.0)) / dec, 1.0);
 }
 )GLSL";
@@ -321,8 +321,8 @@ void main() {
       giSum += texture(uGiTex, vUv + off).rgb * e1 + texture(uGiTex, vUv - off).rgb * e2;
     }
     if (i <= 2) {
-      float ec1 = exp(-abs(s1.g - c.g) * 260.0) * WC[i - 1];
-      float ec2 = exp(-abs(s2.g - c.g) * 260.0) * WC[i - 1];
+      float ec1 = exp(-abs(s1.g - c.g) * 390.0) * WC[i - 1];
+      float ec2 = exp(-abs(s2.g - c.g) * 390.0) * WC[i - 1];
       sumC += s1.b * ec1 + s2.b * ec2; wSumC += ec1 + ec2;
     }
   }
@@ -431,10 +431,10 @@ vec3 sampleHdrLit(vec2 uv) {
   if (uUseSsao == 1 && texture(uDepthTex, uv).r < 0.9999) {
     vec3 aoData = texture(uAoTex, uv).rgb;
     float ao = aoData.r;
-    float cs = clamp(aoData.b, 0.36, 1.0);
+    float cs = clamp(aoData.b, 0.24, 1.0);
     vec3 approxAlb = clamp(hdr / max(0.35, max(hdr.r, max(hdr.g, hdr.b))) * 0.78, vec3(0.18), vec3(0.92));
-    // Multi-bounce ambient occlusion + Stage 4.20 warm subsurface-tinted directional contact shadow!
-    vec3 csTint = mix(clamp(vec3(0.38, 0.24, 0.19) + approxAlb * 0.34, vec3(0.28), vec3(0.78)), vec3(1.0), cs);
+    // Multi-bounce ambient occlusion + warm subsurface-tinted dual-scale directional contact shadow!
+    vec3 csTint = mix(clamp(vec3(0.30, 0.19, 0.15) + approxAlb * 0.32, vec3(0.22), vec3(0.76)), vec3(1.0), cs);
     hdr *= multiBounceAO(ao, approxAlb) * csTint;
     // Stage 4.32 (v133) Multi-Bounce Screen-Space Global Illumination (warm skin/collar/chin bounce into shadow cavities!)
     if (uUseSsgi == 1 && uSsgiStrength > 0.001) {
@@ -490,10 +490,10 @@ void main() {
   float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
   float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
   vec3 outCol = cM;
-  if (lMax - lMin > max(0.035, lMax * 0.11)) {
+  if (lMax - lMin > max(0.062, lMax * 0.16)) {
     vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
     float dRed = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
-    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + dRed), vec2(-4.0), vec2(4.0)) * uInvRes;
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + dRed), vec2(-2.2), vec2(2.2)) * uInvRes;
     vec3 rA = 0.5 * (sampleComposite(vUv + dir * (1.0/3.0 - 0.5)) + sampleComposite(vUv + dir * (2.0/3.0 - 0.5)));
     vec3 rB = rA * 0.5 + 0.25 * (sampleComposite(vUv + dir * -0.5) + sampleComposite(vUv + dir * 0.5));
     float lB = dot(rB, LUMA);
@@ -513,11 +513,16 @@ void main() {
     if (wB > 0.01) outCol.b = mix(outCol.b, agxToneMap(sampleHdrLit(uvB)).b, wB);
   }
   outCol *= clamp(1.0 - r2Vig * ((uLightPreset == 3) ? 0.14 : ((uLightPreset == 4) ? 0.22 : 0.28)), 0.70, 1.0);
-  // Subtle organic full-frame CMOS sensor film grain weighted toward photographic midtones!
+  // Subtle organic full-frame CMOS dye-cloud film grain (76% luminance + 24% RGB chroma) weighted toward photographic midtones!
   if (uFilmGrain > 0.001) {
-    float g = (hash12(gl_FragCoord.xy * 0.87) + hash12(gl_FragCoord.xy * 1.31 + 17.3) - 1.0) * uFilmGrain;
+    float gL = (hash12(gl_FragCoord.xy * 0.87) + hash12(gl_FragCoord.xy * 1.31 + 17.3) - 1.0);
+    vec3 gC = vec3(
+      hash12(gl_FragCoord.xy * 1.13 + 31.7) - 0.5,
+      hash12(gl_FragCoord.xy * 1.09 + 53.1) - 0.5,
+      hash12(gl_FragCoord.xy * 1.17 + 79.3) - 0.5
+    );
     float midW = 4.0 * dot(outCol, LUMA) * (1.0 - dot(outCol, LUMA));
-    outCol += vec3(g * (0.45 + 0.55 * midW));
+    outCol += (vec3(gL) * 0.76 + gC * 0.34) * (uFilmGrain * (0.42 + 0.58 * midW));
   }
   fragColor = vec4(clamp(outCol, 0.0, 1.0), 1.0);
 }
@@ -556,26 +561,27 @@ void main() {
   float z0 = viewDepthFromNdc(vUv, d0);
   vec3 n0 = normalize(nData.xyz * 2.0 - 1.0);
   float graze = 0.52 + 0.48 * clamp(n0.z, 0.0, 1.0);
-  float worldRadM = 0.0034 * (0.45 + 0.55 * mask0) * graze;
+  // True biological Jensen (2001) / Jimenez (2015) ~6.6 mm dermal red-scatter radius (sharp blue/green pores, lush red flesh!)
+  float worldRadM = 0.0066 * (0.45 + 0.55 * mask0) * graze;
   vec2 stepUv = uDir * (worldRadM / z0);
   float stepLen = length(stepUv);
-  if (stepLen > 0.026) stepUv *= (0.026 / stepLen);
+  if (stepLen > 0.038) stepUv *= (0.038 / stepLen);
   if (stepLen < 0.00025) {
     fragColor = vec4(c0.rgb + spec0, (uRecombine == 1) ? 1.0 : mask0);
     return;
   }
 
-  const float OFF[5] = float[5](0.16, 0.36, 0.64, 1.02, 1.52);
+  const float OFF[5] = float[5](0.14, 0.34, 0.62, 1.00, 1.48);
   const vec3 W[5] = vec3[5](
-    vec3(0.118, 0.128, 0.098),
-    vec3(0.098, 0.072, 0.032),
-    vec3(0.074, 0.036, 0.008),
-    vec3(0.048, 0.014, 0.002),
-    vec3(0.026, 0.004, 0.000)
+    vec3(0.112, 0.118, 0.088),
+    vec3(0.104, 0.068, 0.026),
+    vec3(0.084, 0.034, 0.006),
+    vec3(0.056, 0.012, 0.001),
+    vec3(0.032, 0.003, 0.000)
   );
-  const vec3 W0 = vec3(0.272, 0.492, 0.720);
+  const vec3 W0 = vec3(0.224, 0.530, 0.758);
 
-  float invDepthTol = 1.0 / max(0.0045 * uModelScale, 1e-4);
+  float invDepthTol = 1.0 / max(0.0042 * uModelScale, 1e-4);
   vec3 acc = c0.rgb * W0;
   for (int i = 0; i < 5; ++i) {
     vec2 dUv = stepUv * OFF[i];
@@ -637,7 +643,7 @@ vec3 evalOctaboxCatchlight(vec3 reflD, vec3 keyDir, float rough, int preset) {
   float oDot = dot(reflD, octaDir);
   // Stage 4.39 Living Corneal 360-deg HDRI Horizon + Upper-Eyelash Occlusion Mask:
   // Real human eyes reflect the bright upper sky/room horizon contrasted against dark ground & overhanging upper lashes!
-  float lashOccl = 1.0 - 0.78 * smoothstep(0.56, 0.84, reflD.y);
+  float lashOccl = 1.0 - 0.82 * smoothstep(0.54, 0.82, reflD.y);
   float azR = atan(reflD.z, reflD.x);
   float skyHemi = smoothstep(-0.04, 0.24, reflD.y) * (1.0 - smoothstep(0.58, 0.86, reflD.y));
   float skyline = 0.62 + 0.38 * sin(azR * 5.0 + 0.9) * cos(azR * 3.0 - 0.4);
@@ -671,9 +677,9 @@ vec3 evalOctaboxCatchlight(vec3 reflD, vec3 keyDir, float rough, int preset) {
   vec3 clamDir = normalize(vec3(0.0, -0.38, 0.92));
   float cDot = dot(reflD, clamDir);
   if (cDot > 0.88) {
-    float clam = smoothstep(0.90, 0.98, cDot) * glossyW;
-    vec3 bCol = (preset == 5) ? vec3(0.95, 0.78, 0.58) : vec3(0.78, 0.84, 0.92);
-    c += bCol * (clam * 0.26);
+    float clam = smoothstep(0.915, 0.985, cDot) * glossyW;
+    vec3 bCol = (preset == 5) ? vec3(0.98, 0.80, 0.60) : vec3(0.84, 0.90, 0.98);
+    c += bCol * (clam * 0.38);
   }
   return c * lashOccl;
 }
@@ -695,7 +701,7 @@ void main() {
     float tipW  = smoothstep(0.28, 0.96, clamp(vAo, 0.0, 1.0));
     float sinTk = clamp(dot(tV, lKey), -0.99, 0.99);
     float sinTr = clamp(dot(tV, lRim), -0.99, 0.99);
-    float rimGate = smoothstep(0.56, 0.16, ndv);
+    float rimGate = 1.0 - smoothstep(0.16, 0.56, ndv);
     float graze = rimGate * rimGate;
     if (graze < 0.01) discard;
     float ttKey = pow(clamp(dot(v, -lKey) * 0.5 + 0.5, 0.0, 1.0), 2.2) * sqrt(max(0.05, 1.0 - sinTk * sinTk));
@@ -730,43 +736,42 @@ void main() {
     fragColor = vec4(clamp(outPre * uHdrEncode / max(alpha, 0.05), 0.0, 65000.0), alpha);
   } else if (vMat > 199.5) {
     // 200 CorneaRefractiveDome: crystal-clear outer Gullstrand convex corneal shell (IOR 1.376, F0 = 0.025)!
-    // 97% optically transparent over recessed iris so dark brown/blue/green irises stay vivid at ALL camera distances,
-    // adding ONLY crisp localized studio octabox catchlight & whisper-thin grazing Fresnel sheen!
-    float fres = 0.024 + 0.976 * pow(1.0 - ndv, 5.2);
-    float spKey = evalGgxSpec(n, v, lKey, 0.011, 0.025);
-    float spRim = evalGgxSpec(n, v, lRim, 0.022, 0.025);
-    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.012, uLightPreset);
-    vec3 reflCol = (vec3(3.1, 2.8, 2.4) * spKey * 0.75 + vec3(0.9, 1.05, 1.3) * spRim * 0.45 + catchL * 0.95 + vec3(0.28, 0.34, 0.44) * fres * 0.14) * uExposure;
+    // Physical Fresnel transmission (`alpha <= 0.22`) keeps 96%+ of the recessed braided iris crystal-clear
+    // while gleaming crisp studio octabox/window catchlights purely additively on top!
+    float fres = 0.025 + 0.975 * pow(1.0 - ndv, 5.2);
+    float spKey = evalGgxSpec(n, v, lKey, 0.009, 0.025);
+    float spRim = evalGgxSpec(n, v, lRim, 0.020, 0.025);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.010, uLightPreset);
+    vec3 reflCol = (vec3(3.2, 2.9, 2.5) * spKey * 0.80 + vec3(0.9, 1.05, 1.3) * spRim * 0.45 + catchL * 0.92 + vec3(0.28, 0.34, 0.44) * fres * 0.14) * uExposure;
     float edgeFade = smoothstep(0.06, 0.28, clamp(vAo, 0.0, 1.0));
-    float hiLum = dot(reflCol, vec3(0.3, 0.5, 0.2));
-    float alpha = clamp((fres * 0.09 + clamp(hiLum * 0.26, 0.0, 0.58)) * edgeFade, 0.0, 0.62);
-    fragColor = vec4(clamp(reflCol * uHdrEncode / max(alpha, 0.04), 0.0, 65000.0), alpha);
+    float alpha = clamp((0.018 + fres * 0.26) * edgeFade, 0.012, 0.24);
+    fragColor = vec4(clamp((reflCol * edgeFade) * uHdrEncode / max(alpha, 0.012), 0.0, 65000.0), alpha);
   } else if (vMat > 198.5) {
     // 199 EyeOcclusionShell: MetaHuman soft upper-eyelid & medial/lateral canthal contact shadow (smooth feathered perimeter!)
     float shMask = clamp(vAo, 0.0, 1.0);
-    float shSoft = smoothstep(0.16, 0.92, shMask);
-    float alpha = clamp(shSoft * shSoft * 0.44, 0.0, 0.46);
-    vec3 shadowCol = vec3(0.018, 0.011, 0.010) * uExposure * uHdrEncode;
+    float shSoft = smoothstep(0.14, 0.92, shMask);
+    float alpha = clamp(shSoft * shSoft * 0.54, 0.0, 0.56);
+    vec3 shadowCol = vec3(0.022, 0.012, 0.010) * uExposure * uHdrEncode;
     fragColor = vec4(shadowCol, alpha);
   } else if (vMat > 197.5) {
     // 198 EyeTearMeniscus: wet translucent lacrimal meniscus strip bridging lids & sclera (IOR 1.337)
     float fres = 0.021 + 0.979 * pow(1.0 - ndv, 4.2);
-    float spKey = evalGgxSpec(n, v, lKey, 0.018, 0.025);
-    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.018, uLightPreset);
-    vec3 wetCol = (vec3(0.38, 0.28, 0.26) * 0.10 + vec3(3.1, 2.8, 2.4) * spKey * 0.85 + catchL * 0.48 + vec3(0.45, 0.52, 0.60) * fres * 0.22) * uExposure;
-    float alpha = clamp(0.08 + fres * 0.24 + clamp(spKey * 0.48, 0.0, 0.42), 0.0, 0.62);
-    fragColor = vec4(clamp(wetCol * uHdrEncode / max(alpha, 0.08), 0.0, 65000.0), alpha);
+    float spKey = evalGgxSpec(n, v, lKey, 0.016, 0.025);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.016, uLightPreset);
+    vec3 wetCol = (vec3(0.38, 0.28, 0.26) * 0.08 + vec3(3.2, 2.9, 2.5) * spKey * 0.92 + catchL * 0.52 + vec3(0.45, 0.52, 0.60) * fres * 0.22) * uExposure;
+    float alpha = clamp(0.05 + fres * 0.22, 0.04, 0.30);
+    fragColor = vec4(clamp(wetCol * uHdrEncode / max(alpha, 0.04), 0.0, 65000.0), alpha);
   } else {
-    // 196 GearOpticalLens: curved optical eyeglass / goggle glass lens (IOR 1.52) with subtle emerald-cyan AR coating!
+    // 196 GearOpticalLens: curved optical eyeglass / goggle glass lens (IOR 1.52) with 98% AR transmission & subtle emerald-cyan AR reflection!
     float fres = 0.040 + 0.960 * pow(1.0 - ndv, 4.6);
-    float spKey = evalGgxSpec(n, v, lKey, 0.020, 0.042);
-    float spRim = evalGgxSpec(n, v, lRim, 0.036, 0.042);
-    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.024, uLightPreset);
-    vec3 arTint = vec3(0.28, 0.88, 0.72);
-    vec3 glassRefl = (vec3(2.8, 2.65, 2.5) * spKey * 0.55 + vec3(1.0, 1.2, 1.4) * spRim * 0.42
-                    + catchL * 0.20 + arTint * (fres * 0.24 + spKey * 0.16)) * uExposure;
-    float alpha = clamp(0.045 + fres * 0.26 + clamp(dot(glassRefl, vec3(0.25, 0.50, 0.25)) * 0.18, 0.0, 0.34), 0.04, 0.48);
-    fragColor = vec4(clamp(glassRefl * uHdrEncode / max(alpha, 0.06), 0.0, 65000.0), alpha);
+    float spKey = evalGgxSpec(n, v, lKey, 0.018, 0.042);
+    float spRim = evalGgxSpec(n, v, lRim, 0.034, 0.042);
+    vec3 catchL = evalOctaboxCatchlight(reflD, lKey, 0.022, uLightPreset);
+    vec3 arTint = vec3(0.24, 0.88, 0.72);
+    vec3 glassRefl = (vec3(2.8, 2.65, 2.5) * spKey * 0.52 + vec3(1.0, 1.2, 1.4) * spRim * 0.38
+                    + catchL * 0.18 + arTint * (fres * 0.26 + spKey * 0.18)) * uExposure;
+    float alpha = clamp(0.024 + fres * 0.22, 0.024, 0.26);
+    fragColor = vec4(clamp(glassRefl * uHdrEncode / max(alpha, 0.024), 0.0, 65000.0), alpha);
   }
 }
 )GLSL";

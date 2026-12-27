@@ -114,30 +114,30 @@ float cranialSutureGroove(vec3 rp, vec3 hCtr, float ageOss) {
 
   float zCor = 0.010 - 0.15 * q.y + 0.22 * q.x * q.x;
   float wCor = sutureZigzag(q.y + abs(q.x) * 0.38, q, 1.1) * (0.75 + 0.55 * smoothstep(0.010, 0.055, q.y));
-  float mCor = smoothstep(0.00072, 0.00016, abs((q.z - zCor) + wCor)) * smoothstep(0.006, 0.020, q.y) * synVault;
+  float mCor = (1.0 - smoothstep(0.00016, 0.00072, abs((q.z - zCor) + wCor))) * smoothstep(0.006, 0.020, q.y) * synVault;
 
   float wSag = sutureZigzag(q.z, q, 3.7) * 1.45;
-  float mSag = smoothstep(0.00076, 0.00016, abs(q.x + wSag)) * smoothstep(0.026, 0.046, q.y)
-             * smoothstep(0.011, -0.003, q.z) * smoothstep(-0.070, -0.054, q.z) * synVault;
+  float mSag = (1.0 - smoothstep(0.00016, 0.00076, abs(q.x + wSag))) * smoothstep(0.026, 0.046, q.y)
+             * (1.0 - smoothstep(-0.003, 0.011, q.z)) * smoothstep(-0.070, -0.054, q.z) * synVault;
 
   float lamTargetZ = -0.066 + abs(q.x) * 0.34 - (q.y - 0.020) * 0.42;
   float wLam = sutureZigzag(abs(q.x) * 0.92 - q.y * 0.52, q, 6.4) * 1.55;
-  float mLam = smoothstep(0.00078, 0.00016, abs((q.z - lamTargetZ) + wLam)) * smoothstep(-0.026, -0.008, q.y)
-             * smoothstep(0.060, 0.044, q.y) * smoothstep(-0.022, -0.042, q.z) * synLam;
+  float mLam = (1.0 - smoothstep(0.00016, 0.00078, abs((q.z - lamTargetZ) + wLam))) * smoothstep(-0.026, -0.008, q.y)
+             * (1.0 - smoothstep(0.044, 0.060, q.y)) * (1.0 - smoothstep(-0.042, -0.022, q.z)) * synLam;
 
   float sqTargetY = 0.012 - (q.z + 0.012) * (q.z + 0.012) * 14.0;
-  float mSq = smoothstep(0.00060, 0.00014, abs((q.y - sqTargetY) + sutureZigzag(q.z, q, 9.2) * 0.38))
-            * smoothstep(0.054, 0.063, abs(q.x)) * smoothstep(-0.052, -0.036, q.z) * smoothstep(0.006, -0.004, q.z) * synLat;
+  float mSq = (1.0 - smoothstep(0.00014, 0.00060, abs((q.y - sqTargetY) + sutureZigzag(q.z, q, 9.2) * 0.38)))
+            * smoothstep(0.054, 0.063, abs(q.x)) * smoothstep(-0.052, -0.036, q.z) * (1.0 - smoothstep(-0.004, 0.006, q.z)) * synLat;
 
   float pterMask = smoothstep(0.052, 0.061, abs(q.x));
   float wPt = sutureZigzag(q.z + q.y * 0.5, q, 12.5) * 0.30;
-  float mSpP = smoothstep(0.00056, 0.00013, abs((q.y - 0.007) + wPt)) * pterMask * smoothstep(0.000, 0.005, q.z) * smoothstep(0.025, 0.018, q.z);
-  float mSpS = smoothstep(0.00056, 0.00013, abs((q.z - (0.001 - 0.14 * q.y)) + wPt)) * pterMask * smoothstep(-0.026, -0.016, q.y) * smoothstep(0.009, 0.003, q.y);
-  float mSpF = smoothstep(0.00056, 0.00013, abs((q.y - (0.007 - 0.42 * (q.z - 0.020))) + wPt)) * pterMask * smoothstep(0.017, 0.022, q.z) * smoothstep(0.044, 0.034, q.z);
+  float mSpP = (1.0 - smoothstep(0.00013, 0.00056, abs((q.y - 0.007) + wPt))) * pterMask * smoothstep(0.000, 0.005, q.z) * (1.0 - smoothstep(0.018, 0.025, q.z));
+  float mSpS = (1.0 - smoothstep(0.00013, 0.00056, abs((q.z - (0.001 - 0.14 * q.y)) + wPt))) * pterMask * smoothstep(-0.026, -0.016, q.y) * (1.0 - smoothstep(0.003, 0.009, q.y));
+  float mSpF = (1.0 - smoothstep(0.00013, 0.00056, abs((q.y - (0.007 - 0.42 * (q.z - 0.020))) + wPt))) * pterMask * smoothstep(0.017, 0.022, q.z) * (1.0 - smoothstep(0.034, 0.044, q.z));
   float mPter = max(mSpP, max(mSpS, mSpF)) * synLat;
 
-  float mFn = smoothstep(0.00058, 0.00013, abs((q.y + 0.011) + sutureZigzag(q.x, q, 15.1) * 0.25)) * smoothstep(0.010, 0.004, abs(q.x)) * smoothstep(0.072, 0.082, q.z) * synLat;
-  float mFz = smoothstep(0.00058, 0.00013, abs((q.y + 0.004) + sutureZigzag(q.x, q, 17.8) * 0.28)) * smoothstep(0.042, 0.049, abs(q.x)) * smoothstep(0.062, 0.055, abs(q.x)) * smoothstep(0.046, 0.058, q.z) * synLat;
+  float mFn = (1.0 - smoothstep(0.00013, 0.00058, abs((q.y + 0.011) + sutureZigzag(q.x, q, 15.1) * 0.25))) * (1.0 - smoothstep(0.004, 0.010, abs(q.x))) * smoothstep(0.072, 0.082, q.z) * synLat;
+  float mFz = (1.0 - smoothstep(0.00013, 0.00058, abs((q.y + 0.004) + sutureZigzag(q.x, q, 17.8) * 0.28))) * smoothstep(0.042, 0.049, abs(q.x)) * (1.0 - smoothstep(0.055, 0.062, abs(q.x))) * smoothstep(0.046, 0.058, q.z) * synLat;
 
   return max(max(mCor, mSag), max(max(mLam, mSq), max(mPter, max(mFn, mFz))));
 }
@@ -558,7 +558,7 @@ void main() {
     float toneT = clamp(nMacro * 0.62 + nMid * 0.38, 0.0, 1.0);
     baseCol = mix(vec3(0.62, 0.51, 0.37), vec3(0.82, 0.74, 0.60), smoothstep(0.20, 0.84, toneT));
     baseCol = mix(baseCol, vec3(0.70, 0.53, 0.41), smoothstep(0.54, 0.86, nFine) * 0.14);
-    float crevMask = smoothstep(0.84, 0.32, bakedAo);
+    float crevMask = (1.0 - smoothstep(0.32, 0.84, bakedAo));
     float poreCav = pow(nFine, 5.0) * 0.35 * uRelief;
     baseCol = mix(baseCol, vec3(0.28, 0.19, 0.11), crevMask * 0.56) * (1.0 - poreCav * 0.22);
     rough = clamp(0.50 + (1.0 - toneT) * 0.16 + poreCav * 0.18 + crevMask * 0.18, 0.42, 0.86);
@@ -641,7 +641,7 @@ void main() {
       float h0 = clamp(mix(0.50, ridgeMacro * 0.64 + fibFine.x * 0.36, clamp(orgMod, 0.68, 1.12)), 0.0, 1.0);
       float slopeCross = (fibMacro.y * 0.22 * macroFade + fibFine.y * 0.10 * fineFade) * clamp(orgMod, 0.72, 1.08);
       n = normalize(n + bFib * (slopeCross * uRelief * grazFade));
-      float valleyMask = pow(smoothstep(0.30, 0.03, fibMacro.x), 1.65);
+      float valleyMask = pow((1.0 - smoothstep(0.03, 0.30, fibMacro.x)), 1.65);
       float perimys = valleyMask * smoothstep(0.38, 0.80, nMacro) * macroFade;
       float fascCavity = mix(0.76, 1.04, smoothstep(0.08, 0.78, h0));
       bool isHyper = (mId == 39);
@@ -714,7 +714,7 @@ void main() {
     // Vita Classical Adult Dental Enamel (IOR 1.62) + Plaque/Calculus/Wear/Stain/Caries
     float pkAmp = mix(1.0, 0.25, ageOss);
     float perikymata = sin(lp.y * 1850.0 + nMid * 2.6) * 0.5 + 0.5;
-    float cervicalWarmth = smoothstep(0.86, 0.34, bakedAo);
+    float cervicalWarmth = (1.0 - smoothstep(0.34, 0.86, bakedAo));
     float incisalZone = smoothstep(0.84, 0.98, bakedAo) * (1.0 - 0.55 * ageOss);
     vec3 enamelBody = mix(vec3(0.96, 0.935, 0.875), vec3(0.87, 0.79, 0.63), smoothstep(0.10, 1.0, ageOss) * 0.78);
     vec3 enamelCerv = mix(vec3(0.81, 0.70, 0.50), vec3(0.68, 0.54, 0.34), ageOss);
@@ -835,10 +835,20 @@ void main() {
       rough = 0.03; sss = 0.52; coat = 1.0; coatRough = 0.014; f0Scalar = 0.024;
       sssTint = vec3(0.95, 0.72, 0.68);
     } else if (mId == 197) {
-      float ridge = 0.5 + 0.5 * sin(lp.y * 2800.0 + nFine * 2.2);
-      baseCol = mix(vec3(0.68, 0.48, 0.44), vec3(0.84, 0.72, 0.68), ridge * 0.42 + nMid * 0.35);
-      rough = 0.24; sss = 0.46; coat = 0.58; coatRough = 0.08; f0Scalar = 0.044;
-      sssTint = vec3(0.95, 0.52, 0.44);
+      // Phase G8 geriatric nail divergence: dull matte ridged pale-taupe fingernails & thick darkened toenails at 70-95y!
+      float gerN = smoothstep(0.45, 1.0, ageOss);
+      float isToe = 1.0 - smoothstep(0.28, 0.42, lp.y);
+      float ridgeFreq = mix(2800.0, mix(1850.0, 1150.0, isToe), gerN);
+      float ridge = 0.5 + 0.5 * sin((lp.y + lp.x) * ridgeFreq + nFine * 2.2);
+      vec3 nailY = mix(vec3(0.68, 0.48, 0.44), vec3(0.84, 0.72, 0.68), ridge * 0.42 + nMid * 0.35);
+      vec3 nailOldF = mix(vec3(0.61, 0.56, 0.49), vec3(0.74, 0.69, 0.61), ridge * 0.58 + nMid * 0.26);
+      vec3 nailOldT = mix(vec3(0.48, 0.39, 0.25), vec3(0.65, 0.55, 0.37), ridge * 0.45 + nMid * 0.30);
+      baseCol = mix(nailY, mix(nailOldF, nailOldT, isToe), gerN * (0.86 + 0.12 * isToe));
+      rough = mix(0.24, mix(0.56, 0.64, isToe), gerN * 0.85);
+      sss = mix(0.46, mix(0.20, 0.10, isToe), gerN);
+      coat = mix(0.58, mix(0.15, 0.10, isToe), gerN);
+      coatRough = mix(0.08, mix(0.26, 0.34, isToe), gerN); f0Scalar = 0.044;
+      sssTint = mix(vec3(0.95, 0.52, 0.44), mix(vec3(0.78, 0.68, 0.54), vec3(0.68, 0.54, 0.30), isToe), gerN);
     } else if (mId >= 188) {
       float weave = 0.5 + 0.25 * (sin(lp.x * 1650.0) * cos(lp.y * 1650.0) + sin(lp.z * 1650.0));
       baseCol = ((mId == 196) ? vec3(0.06, 0.11, 0.14) : (mId == 195) ? vec3(0.68, 0.70, 0.74) : (mId == 194) ? vec3(0.07, 0.045, 0.03) : vec3(0.14, 0.16, 0.20)) * (0.90 + 0.16 * weave);
@@ -1256,7 +1266,7 @@ void main() {
   } else if (mId >= 100 && mId <= 106) {
     // Phase 4.1 Heart Myocardium, Systemic/Pulmonary Great Vessels, Cardiac Valves, Pericardium & Conduction
     if (mId == 100) {
-      float sulcus = smoothstep(0.76, 0.42, bakedAo);
+      float sulcus = (1.0 - smoothstep(0.42, 0.76, bakedAo));
       baseCol = mix(vec3(0.36, 0.078, 0.074), vec3(0.60, 0.160, 0.142), nMid * 0.60 + nFine * 0.40);
       baseCol = mix(baseCol, vec3(0.76, 0.60, 0.36), sulcus * 0.18 * nMacro);
       rough = mix(0.46, 0.33, nMid); sss = 0.68; coat = 0.24; coatRough = 0.26; sssTint = vec3(0.96, 0.16, 0.12);
@@ -1442,9 +1452,16 @@ void main() {
     float areolaMask = (1.0 - smoothstep(0.64, 1.12, arDist)) * smoothstep(0.065, 0.125, lp.z) * smoothstep(0.32, 0.75, nGeo.z);
 
     float hbEff = clamp(hbLvl * (0.88 + 0.24 * nMid + 0.28 * flushS + 0.16 * smoothstep(1.18, 1.48, lp.y)), 0.08, 1.15);
-    vec3 skinCol = vec3(0.87, 0.73, 0.65)
+    // Phase G7-G8 Geriatric Two-Zone Photoaging Contrast (exposed weathered olive-ochre face/forearms/shins vs pale sheltered torso/thighs!)
+    float gerEl = smoothstep(0.50, 1.0, ageEl);
+    float uvExpW = clamp(smoothstep(0.18, 0.27, axS) * smoothstep(0.58, 1.12, lp.y) * (1.0 - smoothstep(1.14, 1.24, lp.y)) * 0.92
+                       + smoothstep(1.38, 1.56, lp.y) * 0.88
+                       + smoothstep(0.04, 0.12, lp.y) * (1.0 - smoothstep(0.32, 0.44, lp.y)) * 0.65, 0.0, 1.0);
+    vec3 gerRef = mix(vec3(0.89, 0.84, 0.79), vec3(0.72, 0.60, 0.43), clamp(uvExpW * 0.84 + nMacro * 0.16, 0.0, 1.0));
+    vec3 dermisRef = mix(vec3(0.87, 0.73, 0.65), gerRef, gerEl * 0.84);
+    vec3 skinCol = dermisRef
                  * exp(-vec3(3.45, 5.15, 6.95) * regionalMel - vec3(0.55, 1.45, 2.65) * pheo)
-                 * exp(-vec3(0.09, 0.34, 0.42) * hbEff);
+                 * exp(-vec3(0.09, 0.34, 0.42) * (hbEff * (1.0 - 0.22 * gerEl)));
     skinCol = mix(skinCol, skinCol * vec3(1.06, 0.87, 0.84), smoothstep(0.44, 0.82, nMacro * 0.55 + nMid * 0.45) * (0.22 + 0.26 * flushS) * clamp(1.0 - mel * 1.8, 0.15, 1.0));
     skinCol = mix(skinCol, skinCol * vec3(0.76, 0.54, 0.38), freckMask * 0.68);
     skinCol = mix(skinCol, skinCol * mix(vec3(0.76, 0.55, 0.52), vec3(0.58, 0.46, 0.40), clamp(mel * 2.5, 0.0, 1.0)), areolaMask * 0.58);
@@ -1476,8 +1493,19 @@ void main() {
       float gZ = smoothstep(0.06, 0.12, lp.y) * (1.0 - smoothstep(0.30, 0.42, lp.y));
       skinCol = mix(skinCol, skinCol * vec3(0.76, 0.56, 0.46), clamp(gZ * dEdm * 0.58, 0.0, 0.58));
     }
-    float ageSpot = smoothstep(0.78, 0.92, fN1 * 0.65 + nMacro * 0.35) * ageEl * sunZone;
-    skinCol = mix(skinCol, skinCol * vec3(0.84, 0.74, 0.60), ageSpot * 0.32);
+    float ageSpot = smoothstep(0.78 - 0.06 * gerEl, 0.92, fN1 * 0.65 + nMacro * 0.35) * ageEl * (0.35 * gerEl + sunZone);
+    skinCol = mix(skinCol, skinCol * vec3(0.74, 0.58, 0.41), ageSpot * (0.32 + 0.24 * gerEl));
+    float g8FoldW = 0.0;
+    if (gerEl > 0.05) {
+      float armF = (1.0 - abs(sin(lp.x * 380.0 + lp.z * 260.0 + nMacro * 5.0))) * smoothstep(0.17, 0.23, axS) * smoothstep(0.68, 1.32, lp.y);
+      float abdF = (1.0 - abs(sin(lp.y * 235.0 + nMacro * 4.2))) * smoothstep(0.84, 0.92, lp.y) * (1.0 - smoothstep(1.14, 1.24, lp.y)) * smoothstep(0.02, 0.08, lp.z);
+      float patF = (1.0 - abs(sin((lp.y + 0.06 * axS * axS) * 1950.0 + nMacro * 3.2))) * smoothstep(0.492, 0.512, lp.y) * (1.0 - smoothstep(0.556, 0.585, lp.y)) * smoothstep(0.015, 0.062, lp.z);
+      float ankF = (1.0 - abs(sin(lp.y * 1280.0 + nMid * 3.4))) * smoothstep(0.055, 0.078, lp.y) * (1.0 - smoothstep(0.135, 0.165, lp.y)) * smoothstep(0.005, 0.045, lp.z);
+      g8FoldW = clamp(armF + abdF + patF + ankF, 0.0, 1.0) * gerEl;
+      skinCol *= (1.0 - g8FoldW * 0.18);
+      float footSt = (1.0 - smoothstep(0.095, 0.155, lp.y)) * smoothstep(0.012, 0.032, lp.y) * gerEl;
+      skinCol = mix(skinCol, skinCol * vec3(0.76, 0.70, 0.74), footSt * 0.52);
+    }
 
     // Stage 2 (v111) Craniofacial Regional Skin Zones anchored directly to uHeadCenter
     float faceTZone = 0.0, faceEarThin = 0.0, faceWrinkle = 0.0, faceWrSlopeY = 0.0, faceWrSlopeX = 0.0;
@@ -1554,7 +1582,7 @@ void main() {
 
     baseCol = skinCol * mix(0.91, 1.02, cavOcc);
     // Hardware dFdx/dFdy tangent micro-bump (replaces 6 extra 27-tap Voronoi calls -> instant WebGL2 shader compile!)
-    float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl);
+    float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl) + g8FoldW * 0.34;
     vec3 dPdxS = dFdx(vWorldPos), dPdyS = dFdy(vWorldPos);
     vec3 r1S = cross(dPdyS, n), r2S = cross(n, dPdxS);
     float detS = dot(dPdxS, r1S);
@@ -1567,12 +1595,12 @@ void main() {
 
     float effSeb = clamp(sebum + 0.28 * faceTZone, 0.08, 1.0);
     skinSpecOcc = cavOcc;
-    skinDualMix = 0.64;
-    rough = clamp(mix(0.40, 0.24, effSeb) - 0.10 * sweatS, 0.14, 0.46);
-    skinDualRough2 = clamp(mix(0.68, 0.52, nMid) + 0.07 * ageEl + 0.05 * faceWrinkle - 0.12 * sweatS, 0.40, 0.78);
-    sss   = clamp(mix(0.88, 0.48, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl) + 0.16 * faceEarThin, 0.34, 0.96);
-    coat  = clamp(0.025 + 0.060 * sebum + 0.15 * faceTZone + 0.36 * sweatS, 0.02, 0.62) * cavOcc;
-    coatRough = clamp(mix(0.36, 0.18, effSeb) - 0.10 * sweatS, 0.09, 0.42);
+    skinDualMix = 0.70;
+    rough = clamp(mix(mix(0.46, 0.29, effSeb), mix(0.72, 0.34, clamp(kneeW + elbowW, 0.0, 1.0)), gerEl * 0.80) - 0.10 * sweatS, 0.16, 0.86);
+    skinDualRough2 = clamp(mix(0.72, 0.56, nMid) + 0.07 * ageEl + 0.09 * gerEl + 0.05 * faceWrinkle - 0.12 * sweatS, 0.42, 0.88);
+    sss   = clamp(mix(0.88, 0.48, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl - 0.24 * gerEl) + 0.16 * faceEarThin, 0.24, 0.96);
+    coat  = clamp(0.014 + 0.045 * sebum * (1.0 - 0.60 * gerEl) + 0.095 * faceTZone * (1.0 - 0.58 * gerEl) + 0.34 * sweatS, 0.010, 0.56) * cavOcc;
+    coatRough = clamp(mix(0.38, 0.21, effSeb) - 0.09 * sweatS, 0.10, 0.48);
     f0Scalar = 0.028;
     sheen = 0.0;
     skinPeachFuzz = mix(0.20, 0.09, sweatS);
@@ -1681,7 +1709,7 @@ void main() {
   if (uLightPreset == 1)      { keyIrr = vec3(3.10, 2.38, 1.56); fillIrr = vec3(0.36, 0.44, 0.58); rimIrr = vec3(1.35, 1.04, 0.68); }
   else if (uLightPreset == 2) { keyIrr = vec3(2.65, 2.82, 3.04); fillIrr = vec3(0.58, 0.70, 0.86); rimIrr = vec3(0.95, 1.15, 1.42); }
   else if (uLightPreset == 3) { keyIrr = vec3(2.45, 2.35, 2.20); fillIrr = vec3(0.74, 0.82, 0.94); rimIrr = vec3(1.05, 1.10, 1.18); }
-  else if (uLightPreset == 4) { keyIrr = vec3(2.74, 2.72, 2.78); fillIrr = vec3(0.84, 0.92, 1.08); rimIrr = vec3(1.12, 1.18, 1.28); }
+  else if (uLightPreset == 4) { keyIrr = vec3(3.12, 3.02, 2.92); fillIrr = vec3(0.50, 0.60, 0.76); rimIrr = vec3(1.16, 1.24, 1.38); }
   else if (uLightPreset == 5) { keyIrr = vec3(3.45, 2.40, 1.46); fillIrr = vec3(0.56, 0.72, 1.04); rimIrr = vec3(1.75, 1.24, 0.70); }
   else if (uLightPreset == 6) { keyIrr = vec3(2.88, 2.76, 2.60); fillIrr = vec3(0.72, 0.58, 0.44); rimIrr = vec3(0.96, 1.10, 1.32); }
   else                        { keyIrr = vec3(2.85, 2.52, 2.10); fillIrr = vec3(0.46, 0.58, 0.78); rimIrr = vec3(0.98, 1.16, 1.46); }
@@ -1713,11 +1741,12 @@ void main() {
         max(0.0, (mix(ndlRaw, ndlMic, 0.45) + 0.28 * sss) / (1.0 + 0.28 * sss)),
         max(0.0, (ndlMic + 0.07 * sss) / (1.0 + 0.07 * sss)));
     float termPeak = exp(-pow((ndlRaw - 0.05) / 0.36, 2.0)) * sss * (0.38 + 0.62 * shadow);
+    float penumBlood = 4.0 * shadow * (1.0 - shadow) * smoothstep(-0.10, 0.55, ndlRaw) * sss;
     vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.36 + 0.64 * shadow);
     float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.48 * sss) / (1.0 + 0.48 * sss)) - ndlFill;
     sssContrib = (bandRgb * mix(vec3(1.0), sssTint, 0.56) * 0.84
-                + sssTint * (termPeak * 0.22 + backScatter * 0.52)) * keyIrr
-               + sssTint * max(0.0, fillWrap) * 0.32 * fillIrr;
+                + sssTint * (termPeak * 0.22 + penumBlood * 0.14 + backScatter * 0.52)) * keyIrr
+               + sssTint * max(0.0, fillWrap) * 0.28 * fillIrr;
   }
 
   vec3 f0 = mix(vec3(f0Scalar), baseCol, metallic);
@@ -1763,9 +1792,11 @@ void main() {
   }
 
   vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);
-  vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * (0.92 * fillVis) + rimIrr * ndlRim * (0.46 * rimVis) + sssContrib);
-  vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
-  vec3 envSpec    = (iblSpec * fresIbl * specOccIbl + iblCoat * fresCoat * (0.42 * coatOccIbl)) * skinSpecOcc + sheenRim;
+  float iblShDiff = 0.72 + 0.28 * shadow;
+  float iblShSpec = 0.58 + 0.42 * shadow;
+  vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * (0.78 * fillVis) + rimIrr * ndlRim * (0.44 * rimVis) + sssContrib);
+  vec3 envDiff    = baseCol * iblDiff * (0.19 * bakedAo + 0.038) * iblShDiff;
+  vec3 envSpec    = (iblSpec * fresIbl * specOccIbl + iblCoat * fresCoat * (0.42 * coatOccIbl)) * skinSpecOcc * iblShSpec + sheenRim;
 
   vec3 hairSpecExtra = vec3(0.0);
   if (mId >= 186 && mId <= 187) {
@@ -1778,11 +1809,11 @@ void main() {
     float tdH_TRT = dot(normalize(tH - n * 0.105), hKey);
     float sinR    = sqrt(max(0.0, 1.0 - tdH_R * tdH_R));
     float sinTRT  = sqrt(max(0.0, 1.0 - tdH_TRT * tdH_TRT));
-    float lobeR   = pow(sinR, 96.0) * 0.14;
-    float lobeTRT = pow(sinTRT, 32.0) * (isGrayH ? 0.10 : 0.22);
+    float lobeR   = min(0.14, pow(sinR, 64.0) * 0.12);
+    float lobeTRT = pow(sinTRT, 28.0) * (isGrayH ? 0.11 : 0.22);
     float rimSin  = sqrt(max(0.0, 1.0 - dot(tH, hRim) * dot(tH, hRim)));
     float lobeTT  = pow(rimSin, 24.0) * pow(1.0 - ndv, 2.2) * 0.20;
-    vec3 trtCol   = isGrayH ? vec3(0.76, 0.78, 0.82) : min(vec3(0.95), baseCol * 1.85);
+    vec3 trtCol   = isGrayH ? vec3(0.80, 0.78, 0.74) : min(vec3(0.95), baseCol * 1.85);
     hairSpecExtra = (vec3(0.94, 0.96, 1.00) * lobeR + trtCol * lobeTRT) * keyIrr * shadow * (0.35 + 0.65 * bakedAo)
                   + sssTint * lobeTT * rimIrr * (0.40 + 0.60 * bakedAo);
   }

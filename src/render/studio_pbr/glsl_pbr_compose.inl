@@ -60,6 +60,8 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
         max(0.0, (mix(ndlRaw, ndlMic, 0.45) + 0.24 * sss) / (1.0 + 0.24 * sss)),
         max(0.0, (ndlMic + 0.13 * sss) / (1.0 + 0.13 * sss)));
     float termPeak = exp(-pow((ndlRaw - 0.06) / 0.34, 2.0)) * sss * (0.25 + 0.75 * shadow);
+    // Warm subdermal hemoglobin transmittance along cast-shadow penumbra borders (eliminates dead gray shadow edges!)
+    float penumBlood = 4.0 * shadow * (1.0 - shadow) * smoothstep(-0.10, 0.55, ndlRaw) * sss;
     vec3 bandRgb = max(vec3(0.0), wrapRgb - vec3(ndlKey)) * (0.28 + 0.72 * shadow);
     float fillWrap = max(0.0, (dot(nGeoSafe, lFill) + 0.34 * sss) / (1.0 + 0.34 * sss)) - ndlFill;
     vec3 softSssTint = mix(vec3(0.88, 0.56, 0.44), sssTint, 0.55);
@@ -73,7 +75,7 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
     float earTransRim = pow(clamp(dot(v, -lRim + nGeoSafe * 0.42), 0.0, 1.0), 2.0) * thinZone;
     vec3 earRubyCol   = mix(vec3(0.96, 0.22, 0.08), vec3(0.42, 0.10, 0.04), clamp(uSkinPigment.x * 2.2, 0.0, 1.0));
     sssContrib = ((bandRgb * mix(vec3(1.0), softSssTint, 0.44) * 0.44
-                + softSssTint * (termPeak * 0.08 + backScatter * 0.48)) * keyIrr
+                + softSssTint * (termPeak * 0.08 + penumBlood * 0.14 + backScatter * 0.48)) * keyIrr
                 + softSssTint * max(0.0, fillWrap) * 0.16 * fillIrr
                 + earRubyCol * (earTransKey * keyIrr * 0.58 + earTransRim * rimIrr * 0.76)) * aoSss;
   }
@@ -130,9 +132,12 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
   vec3 sheenTint = (epimysSheen > 0.01) ? epimysCol : mix(vec3(0.94, 0.82, 0.78), sssTint, 0.35);
   vec3 sheenCol = sheenTint * pow(1.0 - ndv, 3.1) * sheenAmt *
                   (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
-  vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * (0.92 * fillVis) + rimIrr * ndlRim * (0.46 * rimVis) + sssContrib);
-  vec3 envDiff    = baseCol * iblDiff * (0.24 * bakedAo + 0.06);
-  vec3 envSpec    = (iblSpec * fresIbl * specOccIbl + iblCoat * fresCoat * (0.42 * coatOccIbl)) * skinSpecOcc;
+  vec3 directDiff = (baseCol / PI) * (keyIrr * ndlKey * shadow + fillIrr * ndlFill * (0.78 * fillVis) + rimIrr * ndlRim * (0.44 * rimVis) + sssContrib);
+  // Sculptural photographic key-hemisphere IBL occlusion & richer shadow depth (kills flat ambient clay look!)
+  float iblShDiff = 0.72 + 0.28 * shadow;
+  float iblShSpec = 0.58 + 0.42 * shadow;
+  vec3 envDiff    = baseCol * iblDiff * (0.19 * bakedAo + 0.038) * iblShDiff;
+  vec3 envSpec    = (iblSpec * fresIbl * specOccIbl + iblCoat * fresCoat * (0.42 * coatOccIbl)) * skinSpecOcc * iblShSpec;
   // Vellus Peach-Fuzz micro-hair retro-reflective grazing halo along cheeks, jawline & nasal ridge!
   if (skinPeachFuzz > 0.005) {
     float fuzzRim = pow(1.0 - ndv, 3.6) * skinPeachFuzz * (0.40 + 0.60 * bakedAo);
@@ -156,7 +161,7 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
     float thO    = asin(sinThO);
     vec3 vPerp   = v - tH * sinThO;
     float vPerpL = max(1e-4, length(vPerp));
-    vec3 hairAlb = isGrayH ? vec3(0.74, 0.76, 0.80) : clamp(baseCol * 1.55 + vec3(0.014), vec3(0.020), vec3(0.94));
+    vec3 hairAlb = isGrayH ? vec3(0.77, 0.75, 0.72) : clamp(baseCol * 1.55 + vec3(0.014), vec3(0.020), vec3(0.94));
     // Stage 4.35 + 4.37 Albedo-Aware Zinke (2008) Dual Scattering Deep Canopy Volume Optical Depth:
     // High-albedo platinum blonde, copper-ginger & silver strands preserve rich luminous multi-bounce glow in shadow
     // while dark brunette/black roots maintain deep velvet separation (eliminates dark-mud hair crush!).
@@ -169,12 +174,15 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
     float singleGate = smoothstep(0.10, 0.86, hairVis) * (0.16 + 0.84 * hairVis);
     float dualFloor  = mix(0.24, 0.56, smoothstep(0.08, 0.50, albLuma));
     float dualGate   = mix(dualFloor, 1.0, hairVis);
-    float vR     = max(0.012, hairBeta * hairBeta * 0.30);
-    float vTT    = max(0.010, hairBeta * hairBeta * 0.20);
-    float vTRT   = max(0.032, hairBeta * hairBeta * 1.25);
+    // Toksvig-inspired pixel-footprint roughness floor eliminates blinding white specular fireflies on dark thin hair strands!
+    float hairPxAa = clamp(length(fwidth(vWorldPos)) * 18.0, 0.0, 0.14);
+    float effBeta  = clamp(hairBeta + hairPxAa, 0.22, 0.56);
+    float vR     = max(0.026, effBeta * effBeta * 0.36);
+    float vTT    = max(0.016, effBeta * effBeta * 0.24);
+    float vTRT   = max(0.038, effBeta * effBeta * 1.25);
 
     vec3 lDirs[3]; lDirs[0] = lKey; lDirs[1] = lFill; lDirs[2] = lRim;
-    vec3 lIrrs[3]; lIrrs[0] = keyIrr * (0.28 + 0.72 * shadow); lIrrs[1] = fillIrr * 0.82; lIrrs[2] = rimIrr * 0.95;
+    vec3 lIrrs[3]; lIrrs[0] = keyIrr * (0.28 + 0.72 * shadow); lIrrs[1] = fillIrr * 0.76; lIrrs[2] = rimIrr * 0.92;
     for (int li = 0; li < 3; ++li) {
       vec3 lD = lDirs[li];
       float sinThI = clamp(dot(tH, lD), -0.995, 0.995);
@@ -186,10 +194,10 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
       float cosPhi = clamp(dot(lPerp, vPerp) / max(1e-4, length(lPerp) * vPerpL), -1.0, 1.0);
       float cosHPhi = sqrt(clamp(0.5 + 0.5 * cosPhi, 0.0, 1.0));
       float fR      = 0.0465 + 0.9535 * pow(1.0 - clamp(cosThD * cosHPhi, 0.0, 1.0), 5.0);
-      // Longitudinal Marschner/Chiang Gaussians shifted by cuticle scale tilt `alpha`
-      float mR   = exp(-((thH - alphaRad) * (thH - alphaRad)) / (2.0 * vR))   / max(0.22, sqrt(6.283185 * vR));
-      float mTT  = exp(-((thH + 0.5 * alphaRad) * (thH + 0.5 * alphaRad)) / (2.0 * vTT)) / max(0.20, sqrt(6.283185 * vTT));
-      float mTRT = exp(-((thH + 1.5 * alphaRad) * (thH + 1.5 * alphaRad)) / (2.0 * vTRT)) / max(0.28, sqrt(6.283185 * vTRT));
+      // Anti-aliased Marschner/Chiang longitudinal Gaussians (clamped peak prevents 1px dark-hair sparkles!)
+      float mR   = min(2.35, exp(-((thH - alphaRad) * (thH - alphaRad)) / (2.0 * vR)) / max(0.32, sqrt(6.283185 * vR)));
+      float mTT  = min(2.80, exp(-((thH + 0.5 * alphaRad) * (thH + 0.5 * alphaRad)) / (2.0 * vTT)) / max(0.26, sqrt(6.283185 * vTT)));
+      float mTRT = min(2.20, exp(-((thH + 1.5 * alphaRad) * (thH + 1.5 * alphaRad)) / (2.0 * vTRT)) / max(0.32, sqrt(6.283185 * vTRT)));
       // Azimuthal scattering + Marschner caustic glint peak near phi ~ 50 deg
       float nR   = 0.25 * cosHPhi;
       float nTT  = exp(-3.65 * cosPhi - 3.98) * 1.55;
@@ -197,9 +205,9 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
       // Beer-Lambert cortex transmission
       vec3 attTT  = pow(hairAlb, vec3(0.74 / cosThD));
       vec3 attTRT = attTT * attTT;
-      // Single-scattering fiber lobes (R crisp cuticle specular + TT warm backlit translucent halo + TRT tinted caustic)
-      vec3 fSingle = vec3(0.95, 0.97, 1.00) * (fR * mR * nR * 0.36)
-                   + attTT  * ((1.0 - fR) * (1.0 - fR) * mTT * nTT * 0.78)
+      // Single-scattering fiber lobes (R refined cuticle specular + luminous TT silk halo + TRT tinted caustic)
+      vec3 fSingle = vec3(0.96, 0.97, 0.99) * (fR * mR * nR * 0.28)
+                   + attTT  * ((1.0 - fR) * (1.0 - fR) * mTT * nTT * 0.92)
                    + attTRT * ((1.0 - fR) * (1.0 - fR) * fR * mTRT * nTRT * 2.85);
       // Zinke (2008) Dual Scattering multi-bounce local scatter (keeps blonde/auburn/silver luminous & rich!)
       float wrapL = clamp(dot(n, lD) * 0.55 + 0.45, 0.10, 1.0);

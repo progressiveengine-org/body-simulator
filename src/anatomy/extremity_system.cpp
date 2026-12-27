@@ -146,49 +146,57 @@ ExtremityBuildResult attach_extremities_to_skeleton(
             const float vein_3d = std::max({std::exp(-std::pow(v_path1 / 0.042f, 2.0f)),
                                             std::exp(-std::pow(v_path2 / 0.038f, 2.0f)),
                                             0.85f * std::exp(-std::pow(v_arch / 0.046f, 2.0f)) * smoothstep01(0.20f, 0.34f, uz) * (1.0f - smoothstep01(0.70f, 0.82f, uz))});
-            const float disp = (0.00148f * tend_crest - 0.00295f * gutter + 0.00105f * vein_3d) * dors_w * mid_y * ger_e * h_scale;
+            const float disp = (0.00185f * tend_crest - 0.00360f * gutter + 0.00145f * vein_3d) * dors_w * mid_y * ger_e * h_scale;
             pts[i] = pts[i] + n_est[i] * disp;
           }
           // Prominent dorsal ulnar styloid wrist head (`uy < 0.22, uz < 0.24`)
           const float uln_head = (1.0f - smoothstep01(0.08f, 0.24f, uy)) * (1.0f - smoothstep01(0.14f, 0.30f, uz)) * dors_w;
           if (uln_head > 0.02f) {
-            pts[i] = pts[i] + n_est[i] * (0.0016f * uln_head * ger_e * h_scale);
+            pts[i] = pts[i] + n_est[i] * (0.0022f * uln_head * ger_e * h_scale);
           }
           // Palmar thenar & hypothenar fat-pad atrophy
           if (palm_w > 0.05f && mid_y > 0.05f) {
-            pts[i] = pts[i] - n_est[i] * (0.0016f * palm_w * mid_y * ger_e * h_scale);
+            pts[i] = pts[i] - n_est[i] * (0.0020f * palm_w * mid_y * ger_e * h_scale);
           }
         } else if (!is_nail) {
-          // 1B. Thin sarcopenic finger shafts + asymmetric Heberden (DIP ph=3) & Bouchard (PIP ph=2) osteoarthritic nodes!
-          const float oa_asym = ((dig + (is_left ? 1u : 2u)) % 2u == 0u) ? 1.25f : 0.78f;
-          const float knuck = (ph == 3u) ? (0.00088f * oa_asym)
-                            : ((ph == 2u) ? (0.00072f * oa_asym)
-                            : ((ph == 1u) ? 0.00048f : -0.00068f));
+          // 1B. Thin sarcopenic finger shafts + asymmetric Heberden (DIP ph=3), Bouchard (PIP ph=2) & MCP arthritic knuckles!
+          const float oa_asym = ((dig + (is_left ? 1u : 2u)) % 2u == 0u) ? 1.30f : 0.82f;
+          const float knuck = (ph == 3u) ? (0.00118f * oa_asym)
+                            : ((ph == 2u) ? (0.00105f * oa_asym)
+                            : ((ph == 1u) ? (0.00088f * oa_asym) : -0.00082f));
           pts[i] = pts[i] + n_est[i] * (knuck * ger_e * h_scale);
         }
       } else {
-        // 2A. Dorsal foot: prominent Extensor Hallucis & Digitorum tendons + intermetatarsal hollowing!
+        // 2A. Phase G8 Dorsal foot: 5 razor-sharp extensor tendon spokes + deep intermetatarsal hollows +
+        // dorsal venous arch + prominent medial/lateral bony malleoli (calibrated to clinical 90y foot views!)
         if (dig == 0u) {
           const float span_x = std::max(0.03f, pmax[pid].x - pmin[pid].x);
           const float span_z = std::max(0.05f, pmax[pid].z - pmin[pid].z);
           const float ux = clamp01(((is_left ? (pts[i].x - pmin[pid].x) : (pmax[pid].x - pts[i].x))) / span_x);
           const float uz = clamp01((pts[i].z - pmin[pid].z) / span_z);
-          const float dors_w = smoothstep01(0.32f, 0.82f, n_est[i].y);
-          const float mid_z  = smoothstep01(0.28f, 0.46f, uz) * (1.0f - smoothstep01(0.78f, 0.94f, uz));
+          const float dors_w = smoothstep01(0.28f, 0.80f, n_est[i].y);
+          const float mid_z  = smoothstep01(0.24f, 0.42f, uz) * (1.0f - smoothstep01(0.80f, 0.95f, uz));
           if (dors_w > 0.02f && mid_z > 0.02f) {
-            const float tend = std::pow(0.5f + 0.5f * std::cos((ux - 0.16f) * (2.0f * kPi / 0.19f)), 2.5f);
-            const float disp = (0.00125f * tend - 0.00175f * (1.0f - tend)) * dors_w * mid_z * ger_e * h_scale;
+            const float tend = std::pow(0.5f + 0.5f * std::cos((ux - 0.14f) * (2.0f * kPi / 0.185f)), 2.8f);
+            const float f_arch = std::exp(-std::pow((uz - (0.62f + 0.08f * std::sin(ux * 7.4f + (is_left ? 0.3f : 1.5f)))) / 0.048f, 2.0f));
+            const float disp = (0.00185f * tend - 0.00260f * (1.0f - tend) + 0.00105f * f_arch) * dors_w * mid_z * ger_e * h_scale;
             pts[i] = pts[i] + n_est[i] * disp;
+          }
+          // Prominent skeletal medial & lateral malleoli near posterior ankle (`uz < 0.34`)
+          const float side_w = smoothstep01(0.28f, 0.78f, std::fabs(n_est[i].x));
+          const float mal_w = (1.0f - smoothstep01(0.18f, 0.36f, uz)) * smoothstep01(0.04f, 0.16f, uz) * side_w;
+          if (mal_w > 0.02f) {
+            pts[i] = pts[i] + n_est[i] * (0.0021f * mal_w * ger_e * h_scale);
           }
           // Subtle medial 1st-MTP bunion prominence accompanying mild senile hallux valgus
           const float bun_w = smoothstep01(0.68f, 0.86f, uz) * (1.0f - smoothstep01(0.18f, 0.36f, ux)) *
                               smoothstep01(0.20f, 0.70f, -n_est[i].x * sx);
           if (bun_w > 0.02f) {
-            pts[i] = pts[i] + n_est[i] * (0.0020f * bun_w * ger_e * h_scale);
+            pts[i] = pts[i] + n_est[i] * (0.0022f * bun_w * ger_e * h_scale);
           }
         } else if (is_nail) {
-          // 2B. Senile toenail onychauxis: thickened dorsal yellow-amber keratin plate (most pronounced on hallux!)
-          const float thick = (dig == 1u ? 0.00105f : 0.00052f) * ger_e * h_scale;
+          // 2B. Senile toenail onychauxis: thickened opaque dull keratin plate (most pronounced on hallux!)
+          const float thick = (dig == 1u ? 0.00125f : 0.00062f) * ger_e * h_scale;
           pts[i] = pts[i] + n_est[i] * thick;
         }
       }
@@ -224,7 +232,7 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         }
         if (t_cnt == 0u) continue;
         const V3 tp = t_sum * (1.0f / static_cast<float>(t_cnt));
-        const float claw_rad = (10.0f * kDeg2Rad) * ger_e;
+        const float claw_rad = (14.0f * kDeg2Rad) * ger_e;
         for (size_t i = 0; i < nv; ++i) {
           if (atlas->part_id[i] != pid || atlas->digit_id[i] != d || atlas->phal_id[i] <= 1u) continue;
           const float dz = std::max(0.0f, pts[i].z - tp.z);
@@ -288,12 +296,15 @@ ExtremityBuildResult attach_extremities_to_skeleton(
   }
 
   // Optional gentle anatomical resting finger curl (natural ergonomic standing posture vs rigid board hand!)
-  const float curl = opt.preserve_morph_topology ? 0.14f : clamp01(opt.relaxed_finger_curl_01);
+  // Phase G8: geriatric 90y hands naturally assume a relaxed 10-16 deg semi-flexed resting finger cascade + mild DIP clinodactyly!
+  const float base_curl = opt.preserve_morph_topology ? 0.14f : clamp01(opt.relaxed_finger_curl_01);
+  const float curl = opt.preserve_morph_topology ? base_curl : std::max(base_curl, 0.42f * ger_e);
   if (curl > 0.01f) {
     // Compute MCP/PIP flexion pivots per hand & digit directly from live vertex bands
     for (uint8_t pid = 0u; pid <= 1u; ++pid) {
       const float sx = (pid == 0u) ? 1.0f : -1.0f;  // +1 Left, -1 Right
       const V3 curl_axis = norm3({0.0f, 0.0f, sx});  // Flex fingers gently inward toward palm midline (-sx)
+      const V3 clino_axis = norm3({sx, 0.0f, 0.0f});  // Mild lateral ulnar/radial osteoarthritic DIP drift
       for (uint8_t d = 2u; d <= 5u; ++d) {
         V3 p1_sum{};
         size_t p1_cnt = 0u;
@@ -307,7 +318,9 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         const V3 mcp_piv = p1_sum * (1.0f / static_cast<float>(p1_cnt));
         // Cascade curl slightly deeper from index (d=2) to little finger (d=5) — authentic anatomical cascade!
         const float digit_gain = 0.72f + 0.14f * static_cast<float>(d - 2u);
-        const float ang_rad = curl * digit_gain * (20.0f * kDeg2Rad);
+        const float ang_rad = curl * digit_gain * (21.0f * kDeg2Rad);
+        const float clino_sign = ((d + pid) % 2u == 0u) ? 1.0f : -0.75f;
+        const float clino_rad = opt.preserve_morph_topology ? 0.0f : (3.4f * kDeg2Rad * ger_e * clino_sign);
         for (size_t i = 0; i < nv; ++i) {
           if (atlas->part_id[i] != pid || atlas->digit_id[i] != d) continue;
           const uint8_t ph = atlas->phal_id[i];
@@ -315,6 +328,10 @@ ExtremityBuildResult attach_extremities_to_skeleton(
           const float dy = std::max(0.0f, mcp_piv.y - pts[i].y);
           const float w = smoothstep01(0.002f * h_scale, 0.055f * h_scale, dy) * (0.45f + 0.22f * static_cast<float>(ph));
           pts[i] = rotate_around_axis(pts[i], mcp_piv, curl_axis, ang_rad * clamp01(w));
+          if (ph >= 2u && std::fabs(clino_rad) > 1e-4f) {
+            const float cw = (ph == 3u) ? 1.0f : 0.35f;
+            pts[i] = rotate_around_axis(pts[i], mcp_piv, clino_axis, clino_rad * cw);
+          }
         }
       }
     }
@@ -373,18 +390,47 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       }
       if (cuff_ids.empty()) continue;
 
-      // Filter candidate limb vertices strictly near this specific wrist or ankle cuff
-      const float pad = 0.045f * h_scale;
+      // Filter candidate limb vertices generously around this wrist/ankle cuff so wide/narrow builds still align!
+      const float pad_x = 0.085f * h_scale;
+      const float pad_y = 0.055f * h_scale;
       std::vector<V3> limb_cands;
       for (size_t j = 0; j < lnv; ++j) {
         const V3 lp{live_limbs->positions[j * 3u], live_limbs->positions[j * 3u + 1u], live_limbs->positions[j * 3u + 2u]};
         if (is_left ? (lp.x < -0.02f) : (lp.x > 0.02f)) continue;
-        if (is_hand ? (lp.y < 0.65f * h_scale) : (lp.y > 0.30f * h_scale)) continue;
-        if (lp.x < c_min.x - pad || lp.x > c_max.x + pad || lp.y < c_min.y - pad || lp.y > c_max.y + pad) continue;
+        if (is_hand ? (lp.y < 0.62f * h_scale) : (lp.y > 0.30f * h_scale)) continue;
+        if (lp.x < c_min.x - pad_x || lp.x > c_max.x + pad_x || lp.y < c_min.y - pad_y || lp.y > c_max.y + pad_y) continue;
         limb_cands.push_back(lp);
       }
       if (limb_cands.empty()) continue;
 
+      // Stage 1: Rigid cuff centroid follow so the entire hand/foot tracks live wrist/ankle shifts without wrist pinching!
+      V3 atlas_cuff_ctr{};
+      for (uint32_t ci : cuff_ids) atlas_cuff_ctr = atlas_cuff_ctr + pts[ci];
+      atlas_cuff_ctr = atlas_cuff_ctr * (1.0f / static_cast<float>(cuff_ids.size()));
+
+      V3 limb_ring_sum{};
+      size_t limb_ring_cnt = 0u;
+      for (const auto& lp : limb_cands) {
+        if (std::fabs(lp.y - atlas_cuff_ctr.y) <= 0.032f * h_scale) {
+          limb_ring_sum = limb_ring_sum + lp;
+          ++limb_ring_cnt;
+        }
+      }
+      if (limb_ring_cnt >= 6u) {
+        const V3 limb_cuff_ctr = limb_ring_sum * (1.0f / static_cast<float>(limb_ring_cnt));
+        const V3 raw_shift = limb_cuff_ctr - atlas_cuff_ctr;
+        const V3 rigid_shift{
+            clampf(raw_shift.x, -0.055f * h_scale, 0.055f * h_scale),
+            clampf(raw_shift.y, -0.025f * h_scale, 0.025f * h_scale),
+            clampf(raw_shift.z, -0.040f * h_scale, 0.040f * h_scale),
+        };
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] == pid) pts[i] = pts[i] + rigid_shift;
+        }
+        atlas_cuff_ctr = atlas_cuff_ctr + rigid_shift;
+      }
+
+      // Stage 2: Exact 0.00 mm per-vertex cuff boundary weld onto live `Skin_IntegumentLimbs`
       struct Match { V3 pos; V3 delta; };
       std::vector<Match> matches;
       matches.reserve(cuff_ids.size());
@@ -396,26 +442,74 @@ ExtremityBuildResult attach_extremities_to_skeleton(
           const float d2 = dot3(diff, diff);
           if (d2 < best_d2) { best_d2 = d2; best_lp = lp; }
         }
-        if (best_d2 < 0.024f * 0.024f) {
+        if (best_d2 < 0.032f * 0.032f) {
           matches.push_back({pts[ci], best_lp - pts[ci]});
         }
       }
-      if (matches.empty()) continue;
-
-      const float feather = 0.028f * h_scale;
-      const float feather2 = feather * feather;
-      for (size_t i = 0; i < nv; ++i) {
-        if (atlas->part_id[i] != pid) continue;
-        float best_d2 = feather2;
-        V3 best_del{};
-        for (const auto& m : matches) {
-          const V3 diff = pts[i] - m.pos;
-          const float d2 = dot3(diff, diff);
-          if (d2 < best_d2) { best_d2 = d2; best_del = m.delta; }
+      if (!matches.empty()) {
+        const float feather = 0.028f * h_scale;
+        const float feather2 = feather * feather;
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] != pid) continue;
+          float best_d2 = feather2;
+          V3 best_del{};
+          for (const auto& m : matches) {
+            const V3 diff = pts[i] - m.pos;
+            const float d2 = dot3(diff, diff);
+            if (d2 < best_d2) { best_d2 = d2; best_del = m.delta; }
+          }
+          if (best_d2 < feather2) {
+            const float w = 1.0f - smoothstep01(0.0f, feather, std::sqrt(best_d2));
+            pts[i] = pts[i] + best_del * w;
+          }
         }
-        if (best_d2 < feather2) {
-          const float w = 1.0f - smoothstep01(0.0f, feather, std::sqrt(best_d2));
-          pts[i] = pts[i] + best_del * w;
+      }
+
+      // Stage 3: Wrist-anchored live CT metacarpal/phalangeal containment alignment for hands (`pid <= 1`):
+      // Smoothly aligns palm & fingers onto live OpenSkeleton hand bones below the welded wrist cuff
+      // (w = 0.0 at wrist -> 0.000 mm seam gap, eliminating lateral CT hand-bone poke-through!).
+      if (is_hand) {
+        const char* side_sfx = is_left ? "_L" : "_R";
+        V3 bone_sum{};
+        size_t bone_cnt = 0u;
+        for (const auto& bp : skel.parts) {
+          if (bp.positions.empty()) continue;
+          if (bp.name.rfind("HandMeta", 0) != 0 && bp.name.rfind("HandProxP", 0) != 0 &&
+              bp.name.rfind("HandDistP", 0) != 0) {
+            continue;
+          }
+          if (bp.name.size() < 2u || bp.name.compare(bp.name.size() - 2u, 2u, side_sfx) != 0) continue;
+          const size_t bnv = bp.positions.size() / 3u;
+          for (size_t bi = 0; bi < bnv; ++bi) {
+            bone_sum.x += bp.positions[bi * 3u];
+            bone_sum.y += bp.positions[bi * 3u + 1u];
+            bone_sum.z += bp.positions[bi * 3u + 2u];
+            ++bone_cnt;
+          }
+        }
+        V3 skin_sum{};
+        size_t skin_cnt = 0u;
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->part_id[i] == pid && pts[i].y < atlas_cuff_ctr.y - 0.020f * h_scale) {
+            skin_sum = skin_sum + pts[i];
+            ++skin_cnt;
+          }
+        }
+        if (bone_cnt >= 20u && skin_cnt >= 20u) {
+          const V3 bone_ctr = bone_sum * (1.0f / static_cast<float>(bone_cnt));
+          const V3 skin_ctr = skin_sum * (1.0f / static_cast<float>(skin_cnt));
+          const V3 d_hand = bone_ctr - skin_ctr;
+          if (len3(d_hand) < 0.11f * h_scale) {
+            const float dx = clampf(d_hand.x, -0.046f * h_scale, 0.046f * h_scale);
+            const float dz = clampf(d_hand.z, -0.030f * h_scale, 0.030f * h_scale);
+            for (size_t i = 0; i < nv; ++i) {
+              if (atlas->part_id[i] != pid) continue;
+              const float below = atlas_cuff_ctr.y - pts[i].y;
+              const float wb = smoothstep01(0.012f * h_scale, 0.072f * h_scale, below);
+              pts[i].x += dx * wb;
+              pts[i].z += dz * wb;
+            }
+          }
         }
       }
     }

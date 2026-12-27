@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v142"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v143"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -98,6 +98,10 @@ def main() -> int:
                      "--skin-res", "1024", "--gaze-camera", "--dof", "0.22", "--grain", "0.004", "--yaw", "26",
                      "--pitch", "4", "--dist", "2.60", "--fov", "38",
                      "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m06_geriatric_90f_clothed_standing.png"],
+        full_base + ["--preset", "daylight", "--outfit", "katja", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+                     "--skin-res", "1024", "--dof", "0.22", "--grain", "0.004", "--yaw", "84",
+                     "--pitch", "2", "--dist", "2.60", "--fov", "38",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m07_geriatric_90f_clothed_side_kyphosis.png"],
 
         # Sheet 4 — Stage 4.9 SOTA Anatomical Tongue, Muscular Hydrostat (10 Muscles), Ventral Veins & Pathology
         full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--tongue", "protrude", "--skin-res", "2048",
@@ -218,19 +222,22 @@ def main() -> int:
          "--dist", "2.35", "--fov", "26", "--width", "1024", "--height", "1024",
          "--out", f"{out}/{tag}_x04_sagittal_pharynx_torus_tonsils_trachea.png"],
 
-        # Sheet 11 — Stage 4.25 Geriatric SOTA 2.0 (90y Female Full-Body Anterior, Kyphosis Profile, Dorsal & Extremity Macro)
-        full_base + ["--outfit", "none", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+        # Sheet 11 — Phases G1-G8 Geriatric 90y Clinical Anatomy (Anterior, Kyphosis Profile, Dorsal Back, Hand & Foot Macros)
+        full_base + ["--preset", "daylight", "--outfit", "none", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
                      "--skin-res", "1024", "--gaze-camera", "--yaw", "14", "--pitch", "2", "--dist", "2.58", "--fov", "38",
                      "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_g01_90f_anterior_sarcopenia_ptosis.png"],
-        full_base + ["--outfit", "none", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+        full_base + ["--preset", "daylight", "--outfit", "none", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
                      "--skin-res", "1024", "--yaw", "86", "--pitch", "2", "--dist", "2.58", "--fov", "38",
                      "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_g02_90f_sagittal_kyphosis_profile.png"],
-        full_base + ["--outfit", "none", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+        full_base + ["--preset", "daylight", "--outfit", "none", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
                      "--skin-res", "1024", "--yaw", "164", "--pitch", "4", "--dist", "2.55", "--fov", "38",
                      "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_g03_90f_dorsal_scapulae_gluteal.png"],
-        full_base + ["--outfit", "none", "--sex", "female", "--age", "90", "--skin-res", "1024",
+        full_base + ["--preset", "daylight", "--outfit", "none", "--sex", "female", "--age", "90", "--skin-res", "1024",
                      "--yaw", "28", "--pitch", "12", "--cam-x", "0.24", "--cam-y", "-0.15", "--dist", "0.56", "--fov", "28",
                      "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_g04_90f_hand_tendons_purpura_nails.png"],
+        full_base + ["--preset", "daylight", "--outfit", "none", "--sex", "female", "--age", "90", "--skin-res", "1024",
+                     "--yaw", "24", "--pitch", "22", "--cam-x", "0.08", "--cam-y", "-0.82", "--dist", "0.60", "--fov", "28",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_g05_90f_foot_tendons_stasis_toenails.png"],
 
         # Sheet 12 — Stage 4.23 Internal Organ Micro-Anatomy Cutaways (Alveolar Acini, Kerckring Folds, Heart & Renal)
         [exe, "--target", "FullSkeleton206", "--organs", "lungs_cutaway", "--organs-only", "--sex", "female",
@@ -356,6 +363,36 @@ def main() -> int:
             "--cam-y", "0.42", "--dist", "1.74", "--fov", "28", "--width", "640", "--height", "640",
             "--out", f"{out}/{tag}_{slug}.png",
         ])
+
+    # Sheet 19 — Automated 8-Angle Cavity, Seam & Defect-Hunter Atlas (Nostrils, Open Mouth, Crown/Ear, Collar, Axilla, Groin, Popliteal, Sole!)
+    defect_hunter_jobs = [
+        full_base + ["--preset", "daylight", "--outfit", "none", "--character", "hannah_moeller", "--skin-res", "2048",
+                     "--yaw", "8", "--pitch", "-38", "--cam-y", "0.652", "--cam-z", "0.055", "--dist", "0.34", "--fov", "20",
+                     "--width", "768", "--height", "768", "--out", f"{out}/{tag}_q01_worms_eye_nostrils_chin_neck.png"],
+        full_base + ["--preset", "daylight", "--outfit", "auto", "--character", "hannah_moeller", "--tongue", "protrude",
+                     "--skin-res", "2048", "--yaw", "0", "--pitch", "-4", "--cam-y", "0.635", "--cam-z", "0.075",
+                     "--dist", "0.30", "--fov", "18", "--width", "768", "--height", "768",
+                     "--out", f"{out}/{tag}_q02_intraoral_open_mouth_teeth_palate.png"],
+        full_base + ["--preset", "daylight", "--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "1024",
+                     "--yaw", "54", "--pitch", "42", "--cam-y", "0.72", "--cam-z", "0.0", "--dist", "0.56", "--fov", "24",
+                     "--width", "768", "--height", "768", "--out", f"{out}/{tag}_q03_crown_parting_behind_ear_seam.png"],
+        full_base + ["--preset", "daylight", "--outfit", "auto", "--character", "heinrich_engelhardt", "--skin-res", "1024",
+                     "--yaw", "-28", "--pitch", "24", "--cam-y", "0.54", "--cam-z", "0.02", "--dist", "0.78", "--fov", "26",
+                     "--width", "768", "--height", "768", "--out", f"{out}/{tag}_q04_collar_shoulder_layer_audit.png"],
+        full_base + ["--preset", "daylight", "--outfit", "none", "--sex", "female", "--age", "24", "--pose", "overhead",
+                     "--skin-res", "1024", "--yaw", "62", "--pitch", "4", "--cam-y", "0.22", "--dist", "1.48", "--fov", "32",
+                     "--width", "768", "--height", "768", "--out", f"{out}/{tag}_q05_overhead_axilla_flank_hip_seam.png"],
+        full_base + ["--preset", "daylight", "--outfit", "none", "--sex", "female", "--age", "24", "--pose", "standing_abducted",
+                     "--skin-res", "1024", "--yaw", "12", "--pitch", "-6", "--cam-y", "-0.05", "--dist", "1.15", "--fov", "30",
+                     "--width", "768", "--height", "768", "--out", f"{out}/{tag}_q06_abducted_groin_pelvis_thigh_seam.png"],
+        full_base + ["--preset", "daylight", "--outfit", "none", "--sex", "female", "--age", "24", "--pose", "squat",
+                     "--skin-res", "1024", "--yaw", "152", "--pitch", "10", "--cam-y", "-0.30", "--dist", "1.28", "--fov", "32",
+                     "--width", "768", "--height", "768", "--out", f"{out}/{tag}_q07_squat_popliteal_gluteal_achilles.png"],
+        full_base + ["--preset", "daylight", "--outfit", "none", "--sex", "female", "--age", "24", "--skin-res", "1024",
+                     "--yaw", "34", "--pitch", "-22", "--cam-x", "0.07", "--cam-y", "-0.82", "--dist", "0.54", "--fov", "26",
+                     "--width", "768", "--height", "768", "--out", f"{out}/{tag}_q08_low_foot_ankle_cuff_toes.png"],
+    ]
+    jobs.extend(defect_hunter_jobs)
 
     print(f"[render_audit_sheets] Dispatching {len(jobs)} renders across 2 workers for {tag}...", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -569,20 +606,40 @@ def main() -> int:
     save_grid(f"{tag}_sheet17_outer_zone_cast_8_portrait_2x4.png",
               f"OUTER ZONE, KASSEL & EPOCHS (1910 / 1810) — BODY SIMULATOR {tag} (2x4 VERTICAL)",
               oz_labels, cols=2, cell_w=800, cell_h=800, lbl_font=fl, pad=4)
-    # Sheet 18 — Clothed 90-Year-Old Geriatric Clinical Study (Phases G1-G6: Face, Kyphosis, Hands & Standing!)
+    # Sheet 18 — Clothed 90-Year-Old Geriatric Clinical Study (Phases G1-G8: Face, Profile, Hand, Foot, Front & Side!)
     ger_study = [
-        ("A. 90F Front-3/4 Portrait (2K): Shaw-Kahn Resorption, Hooding, Accordion Cheeks, Platysma & Sparse Silver Hair", f"{out}/{tag}_m04_geriatric_90f_clinical_portrait.png"),
-        ("B. 90F Side-3/4 Profile (2K): Kyphotic Neck Thrust, Nasal Ptosis, Pendulous Earlobe, Heavy Jowl & Wattle", f"{out}/{tag}_m05_geriatric_90f_profile_kyphosis.png"),
-        ("C. 90F Dorsal Hand Macro (2K): Interosseous Gutters, Extensor Tendons, 3D Venous Arch, Nodes & Purpura", f"{out}/{tag}_g04_90f_hand_tendons_purpura_nails.png"),
-        ("D. 90F Clothed Full-Body (geriatric_standing): Kyphosis, Knee Flexion, Wide Stance & Sarcopenic Limbs", f"{out}/{tag}_m06_geriatric_90f_clothed_standing.png"),
+        ("A. 90F Front-3/4 Portrait (2K): Cutis Rhomboidalis, Two-Zone Photoaging, Orbit Hollows, Platysma & Silver Hair", f"{out}/{tag}_m04_geriatric_90f_clinical_portrait.png"),
+        ("B. 90F Side-3/4 Profile (2K): Kyphotic Neck Thrust, Edentulous Lip/Chin, Nasal Ptosis, Ear Flare & Jowl", f"{out}/{tag}_m05_geriatric_90f_profile_kyphosis.png"),
+        ("C. 90F Dorsal Hand Macro: Interosseous Gutters, Tendons, 3D Veins, Knuckle Rings, Curl & Matte Taupe Nails", f"{out}/{tag}_g04_90f_hand_tendons_purpura_nails.png"),
+        ("D. 90F Dorsal Foot & Ankle Macro: 5 Extensor Tendons, Talar Accordion Folds, Venous Stasis & Clawed Toes", f"{out}/{tag}_g05_90f_foot_tendons_stasis_toenails.png"),
+        ("E. 90F Clothed Full-Body Front-3/4: Geriatric Kyphosis, Knee Flexion, Arm Crepe & Suprapatellar Micro-Pleats", f"{out}/{tag}_m06_geriatric_90f_clothed_standing.png"),
+        ("F. 90F Clothed Side Profile: 34.5 deg Thoracic Kyphosis, Forward Arms, Genu Flexum & Two-Zone Contrast", f"{out}/{tag}_m07_geriatric_90f_clothed_side_kyphosis.png"),
     ]
-    sheet(f"{tag}_sheet18_geriatric_90f_clinical_study.png",
-          f"Body Simulator {tag} — Phases G1-G6 Clothed 90-Year-Old Clinical Geriatric Study (XPBD, Craniofacial, Hands & Posture)",
-          ger_study)
-    save_grid(f"{tag}_sheet18_geriatric_90f_study_portrait_2x2.png",
-              f"90Y GERIATRIC CLINICAL STUDY — BODY SIMULATOR {tag} (VERTICAL 2x2)",
+    save_grid(f"{tag}_sheet18_geriatric_90f_clinical_study.png",
+              f"Body Simulator {tag} — Phases G1-G8 Clothed 90-Year-Old Clinical Geriatric Study (6-Panel Daylight)",
+              ger_study, cols=3, cell_w=800, cell_h=800, lbl_font=fs, pad=0)
+    save_grid(f"{tag}_sheet18_geriatric_90f_study_portrait_2x3.png",
+              f"90Y GERIATRIC CLINICAL STUDY — BODY SIMULATOR {tag} (2:3 VERTICAL)",
               ger_study, cols=2, cell_w=800, cell_h=800, lbl_font=fs, pad=4)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 19 landscape + 7 vertical portrait audit sheets in {out}", flush=True)
+
+    # Sheet 19 — Automated 8-Angle Cavity, Seam & Defect-Hunter Atlas (4x2 landscape + 2x4 vertical portrait!)
+    defect_items = [
+        ("1. Submental Worm's-Eye: Nostrils, Septum & Chin-Neck Seam", f"{out}/{tag}_q01_worms_eye_nostrils_chin_neck.png"),
+        ("2. Intraoral Direct Macro: Open Mouth, Teeth, Tongue & Palate", f"{out}/{tag}_q02_intraoral_open_mouth_teeth_palate.png"),
+        ("3. Overhead Crown: Scalp Parting, Hairline & Behind-Ear Seam", f"{out}/{tag}_q03_crown_parting_behind_ear_seam.png"),
+        ("4. Collar & Shoulder Layer Audit: Doc Jacket/Waistcoat/Shirt", f"{out}/{tag}_q04_collar_shoulder_layer_audit.png"),
+        ("5. Raised Arm (Overhead): Axilla Torso-Limb Weld & Flank", f"{out}/{tag}_q05_overhead_axilla_flank_hip_seam.png"),
+        ("6. Abducted Pelvis: Groin, Inguinal Fold & Medial Thigh Seam", f"{out}/{tag}_q06_abducted_groin_pelvis_thigh_seam.png"),
+        ("7. Deep Squat Posterior: Popliteal Fossa, Glutes & Achilles", f"{out}/{tag}_q07_squat_popliteal_gluteal_achilles.png"),
+        ("8. Low Foot & Ankle Cuff: Toes, Nails, Webspaces & Cuff Weld", f"{out}/{tag}_q08_low_foot_ankle_cuff_toes.png"),
+    ]
+    save_grid(f"{tag}_sheet19_cavity_seam_defect_hunter_4x2.png",
+              f"AUTOMATED 360-DEG CAVITY, SEAM & DEFECT-HUNTER AUDIT — BODY SIMULATOR {tag}",
+              defect_items, cols=4, cell_w=768, cell_h=768, lbl_font=fs, pad=4)
+    save_grid(f"{tag}_sheet19_cavity_seam_defect_hunter_portrait_2x4.png",
+              f"CAVITY & SEAM DEFECT-HUNTER — BODY SIMULATOR {tag} (2x4 VERTICAL)",
+              defect_items, cols=2, cell_w=768, cell_h=768, lbl_font=fs, pad=4)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 20 landscape + 8 vertical portrait audit sheets in {out}", flush=True)
     return 0
 
 

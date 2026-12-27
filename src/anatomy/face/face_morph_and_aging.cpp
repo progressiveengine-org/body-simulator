@@ -1,0 +1,912 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Curated facial identity presets, FACS expression preset parser and the craniofacial
+ * morph engine: 20 orthogonal identity axes, 14 physical action units, live gaze/lid
+ * coupling, clinical phenotypes and the full geriatric soft-tissue aging sculpt.
+ */
+#include "anatomy/face/face_state.h"
+
+namespace bs::anatomy {
+
+using namespace face_detail;
+
+FacialIdentityParams make_character_facial_identity(
+    CharacterGenotypePreset preset, FacialExpressionFacs* out_resting_facs) noexcept {
+  FacialIdentityParams id{};
+  FacialExpressionFacs facs{};
+
+  switch (preset) {
+    case CharacterGenotypePreset::CanonicalFemale23:
+      id.face_width = -0.10f;
+      id.jaw_width = -0.15f;
+      id.cheekbone_height = 0.15f;
+      id.eye_size = 0.12f;
+      id.upper_lip_fullness = 0.12f;
+      id.lower_lip_fullness = 0.14f;
+      break;
+
+    case CharacterGenotypePreset::LukasWeber:
+      id.face_width = 0.06f;
+      id.face_length = 0.08f;
+      id.jaw_width = 0.28f;
+      id.jaw_angle = 0.34f;
+      id.chin_projection = 0.22f;
+      id.cheekbone_height = 0.22f;
+      id.cheekbone_width = 0.14f;
+      id.brow_ridge = 0.22f;
+      id.nose_bridge_height = 0.20f;
+      id.nose_length = 0.08f;
+      facs.au12_smile_l = 0.18f;
+      facs.au12_smile_r = 0.20f;
+      facs.au6_cheek_raiser = 0.12f;
+      break;
+
+    case CharacterGenotypePreset::ArtjomReichert:
+      id.face_width = 0.24f;
+      id.jaw_width = 0.56f;
+      id.jaw_angle = 0.58f;
+      id.chin_projection = 0.34f;
+      id.cheekbone_width = 0.20f;
+      id.brow_ridge = 0.38f;
+      id.eye_depth = 0.26f;
+      id.nose_width = 0.18f;
+      facs.au4_brow_lowerer = 0.10f;
+      break;
+
+    case CharacterGenotypePreset::KemalKeller:
+      id.face_width = 0.32f;
+      id.jaw_width = 0.50f;
+      id.jaw_angle = 0.38f;
+      id.cheekbone_width = 0.30f;
+      id.brow_ridge = 0.28f;
+      id.nose_bridge_height = 0.36f;
+      id.nose_width = 0.34f;
+      id.nose_length = 0.16f;
+      id.upper_lip_fullness = 0.18f;
+      id.lower_lip_fullness = 0.22f;
+      // Warm broad Duchenne smile matching char_03_kemal_keller.jpg (sealed resting lips — zero CT mandible poke-through!)
+      facs.au6_cheek_raiser = 0.52f;
+      facs.au12_smile_l = 0.68f;
+      facs.au12_smile_r = 0.68f;
+      facs.au25_lips_part = 0.10f;
+      facs.au26_jaw_drop = 0.03f;
+      break;
+
+    case CharacterGenotypePreset::MarekSchaefer:
+      id.face_width = -0.18f;
+      id.face_length = 0.06f;
+      id.jaw_width = -0.16f;
+      id.cheekbone_height = 0.22f;
+      id.nose_tip_tilt = 0.18f;
+      id.eye_size = 0.18f;
+      facs.au12_smile_l = 0.26f;
+      facs.au12_smile_r = 0.30f;
+      facs.au6_cheek_raiser = 0.22f;
+      facs.au14_dimpler = 0.42f;
+      break;
+
+    case CharacterGenotypePreset::AnnaHartmann:
+      id.face_width = 0.14f;
+      id.cheekbone_height = 0.24f;
+      id.cheekbone_width = 0.26f;
+      id.jaw_width = 0.06f;
+      id.nose_bridge_height = 0.14f;
+      id.upper_lip_fullness = -0.10f;
+      id.lower_lip_fullness = -0.05f;
+      // Warm gentle maternal Duchenne smile matching char_05_anna_hartmann.jpg
+      facs.au6_cheek_raiser = 0.48f;
+      facs.au12_smile_l = 0.50f;
+      facs.au12_smile_r = 0.52f;
+      break;
+
+    case CharacterGenotypePreset::TimurEckhardt:
+      id.face_width = 0.16f;
+      id.cheekbone_height = 0.56f;
+      id.cheekbone_width = 0.46f;
+      id.jaw_width = 0.04f;
+      id.eye_tilt = 0.38f;
+      id.epicanthus_fold = 0.62f;
+      id.nose_bridge_height = -0.18f;
+      id.nose_width = 0.20f;
+      id.upper_lip_fullness = 0.14f;
+      facs.au6_cheek_raiser = 0.28f;
+      facs.au12_smile_l = 0.28f;
+      facs.au12_smile_r = 0.42f;
+      break;
+
+    case CharacterGenotypePreset::HannahMoeller:
+      id.face_width = -0.16f;
+      id.face_length = 0.05f;
+      id.jaw_width = -0.24f;
+      id.jaw_angle = 0.10f;
+      id.cheekbone_height = 0.32f;
+      id.cheekbone_width = 0.10f;
+      id.eye_size = 0.24f;
+      id.eye_tilt = 0.10f;
+      id.nose_bridge_height = 0.12f;
+      id.nose_width = -0.20f;
+      id.nose_tip_tilt = 0.14f;
+      id.upper_lip_fullness = 0.16f;
+      id.lower_lip_fullness = 0.20f;
+      // Calm composed surgeon gaze matching char_07_hannah_moeller.jpg
+      facs.au12_smile_l = 0.04f;
+      facs.au12_smile_r = 0.04f;
+      break;
+
+    case CharacterGenotypePreset::HeinrichEngelhardt:
+      id.face_length = 0.28f;
+      id.face_width = -0.06f;
+      id.jaw_width = 0.24f;
+      id.jaw_angle = 0.38f;
+      id.chin_projection = 0.28f;
+      id.brow_ridge = 0.48f;
+      id.eye_depth = 0.64f;
+      id.eye_size = -0.16f;
+      id.nose_bridge_height = 0.40f;
+      id.nose_length = 0.30f;
+      id.upper_lip_fullness = -0.24f;
+      id.lower_lip_fullness = -0.18f;
+      id.ear_projection = 0.18f;
+      // Serious experienced pathologist resting brow matching char_08_heinrich_engelhardt.jpg
+      facs.au4_brow_lowerer = 0.30f;
+      facs.au7_lid_tightener = 0.18f;
+      break;
+
+    case CharacterGenotypePreset::JonasSchilling:
+      id.face_length = 0.22f;
+      id.face_width = -0.24f;
+      id.jaw_width = -0.20f;
+      id.cheekbone_height = 0.18f;
+      id.nose_length = 0.14f;
+      facs.au6_cheek_raiser = 0.24f;
+      facs.au12_smile_l = 0.32f;
+      facs.au12_smile_r = 0.32f;
+      break;
+
+    case CharacterGenotypePreset::MaximWalter:
+      id.face_width = -0.06f;
+      id.jaw_width = 0.26f;
+      id.jaw_angle = 0.52f;
+      id.cheekbone_height = 0.38f;
+      id.brow_ridge = 0.40f;
+      id.eye_depth = 0.40f;
+      id.nose_bridge_height = 0.24f;
+      facs.au4_brow_lowerer = 0.22f;
+      facs.au7_lid_tightener = 0.18f;
+      break;
+
+    case CharacterGenotypePreset::NicoBecker:
+      id.face_length = 0.14f;
+      id.face_width = -0.22f;
+      id.jaw_width = -0.14f;
+      id.jaw_angle = 0.34f;
+      id.cheekbone_height = 0.38f;
+      id.cheekbone_width = 0.18f;
+      id.eye_depth = 0.32f;
+      id.nose_bridge_height = 0.26f;
+      // Characteristic asymmetric smirk matching char_11_nico_becker.jpg
+      facs.au12_smile_l = 0.08f;
+      facs.au12_smile_r = 0.38f;
+      facs.au14_dimpler = 0.26f;
+      break;
+
+    case CharacterGenotypePreset::LeonDietrich:
+      id.face_width = 0.02f;
+      id.face_length = 0.06f;
+      id.jaw_width = 0.24f;
+      id.jaw_angle = 0.38f;
+      id.cheekbone_height = 0.32f;
+      id.brow_ridge = 0.26f;
+      id.eye_depth = 0.28f;
+      id.nose_bridge_height = 0.18f;
+      facs.au4_brow_lowerer = 0.12f;
+      facs.au7_lid_tightener = 0.22f;
+      break;
+
+    case CharacterGenotypePreset::FitzpatrickTypeI:
+    case CharacterGenotypePreset::FitzpatrickTypeIII:
+    case CharacterGenotypePreset::FitzpatrickTypeIV:
+    case CharacterGenotypePreset::FitzpatrickTypeV:
+      break;
+
+    case CharacterGenotypePreset::FitzpatrickTypeVI:
+      id.cheekbone_width = 0.24f;
+      id.nose_bridge_height = -0.22f;
+      id.nose_width = 0.44f;
+      id.upper_lip_fullness = 0.42f;
+      id.lower_lip_fullness = 0.48f;
+      id.jaw_width = 0.18f;
+      break;
+
+    case CharacterGenotypePreset::KatjaLindemann:
+      id.face_width = -0.08f;
+      id.cheekbone_height = 0.28f;
+      id.cheekbone_width = 0.14f;
+      id.jaw_width = -0.16f;
+      id.chin_projection = 0.10f;
+      id.eye_size = 0.18f;
+      id.upper_lip_fullness = 0.16f;
+      id.lower_lip_fullness = 0.22f;
+      facs.au6_cheek_raiser = 0.18f;
+      facs.au12_smile_l = 0.26f;
+      facs.au12_smile_r = 0.24f;
+      break;
+
+    case CharacterGenotypePreset::HannesVogt:
+      id.face_width = 0.26f;
+      id.jaw_width = 0.44f;
+      id.jaw_angle = 0.50f;
+      id.brow_ridge = 0.48f;
+      id.eye_depth = 0.42f;
+      id.nose_width = 0.24f;
+      id.cheekbone_width = 0.22f;
+      facs.au4_brow_lowerer = 0.16f;
+      facs.au7_lid_tightener = 0.18f;
+      break;
+
+    case CharacterGenotypePreset::MalikOeztuerk:
+      id.face_length = 0.12f;
+      id.face_width = -0.14f;
+      id.jaw_width = 0.08f;
+      id.jaw_angle = 0.30f;
+      id.cheekbone_height = 0.28f;
+      id.brow_ridge = 0.24f;
+      id.nose_bridge_height = 0.36f;
+      id.nose_length = 0.18f;
+      id.upper_lip_fullness = 0.20f;
+      id.lower_lip_fullness = 0.24f;
+      break;
+
+    case CharacterGenotypePreset::OlafKramer:
+      id.face_width = 0.42f;
+      id.jaw_width = 0.64f;
+      id.jaw_angle = 0.68f;
+      id.chin_projection = 0.36f;
+      id.brow_ridge = 0.60f;
+      id.eye_depth = 0.52f;
+      id.cheekbone_width = 0.40f;
+      id.nose_width = 0.34f;
+      facs.au7_lid_tightener = 0.24f;
+      facs.au12_smile_l = 0.22f;
+      facs.au12_smile_r = 0.14f;
+      break;
+
+    case CharacterGenotypePreset::SabineSova2:
+      id.face_width = -0.06f;
+      id.jaw_width = -0.22f;
+      id.cheekbone_height = 0.32f;
+      id.cheekbone_width = 0.20f;
+      id.eye_size = 0.22f;
+      id.nose_width = -0.16f;
+      id.nose_tip_tilt = 0.24f;
+      id.upper_lip_fullness = 0.18f;
+      id.lower_lip_fullness = 0.22f;
+      facs.au6_cheek_raiser = 0.20f;
+      facs.au12_smile_l = 0.28f;
+      facs.au12_smile_r = 0.28f;
+      break;
+
+    case CharacterGenotypePreset::JensSova1:
+      id.face_length = 0.14f;
+      id.face_width = -0.16f;
+      id.jaw_width = 0.12f;
+      id.jaw_angle = 0.32f;
+      id.cheekbone_height = 0.22f;
+      id.nose_bridge_height = 0.22f;
+      id.nose_width = -0.12f;
+      break;
+    case CharacterGenotypePreset::IngaRichter:
+      id.face_length = 0.14f;
+      id.face_width = -0.12f;
+      id.jaw_width = 0.20f;
+      id.jaw_angle = 0.34f;
+      id.cheekbone_width = 0.38f;
+      id.cheekbone_height = 0.34f;
+      id.brow_ridge = 0.14f;
+      id.nose_bridge_height = 0.22f;
+      id.nose_width = -0.18f;
+      id.upper_lip_fullness = -0.18f;
+      id.lower_lip_fullness = -0.14f;
+      facs.au4_brow_lowerer = 0.16f;
+      break;
+    case CharacterGenotypePreset::ViktorKowalski:
+      id.face_width = 0.44f;
+      id.jaw_width = 0.48f;
+      id.cheekbone_width = 0.42f;
+      id.brow_ridge = 0.46f;
+      id.nose_width = 0.38f;
+      id.nose_bridge_height = 0.16f;
+      id.chin_projection = 0.32f;
+      facs.au6_cheek_raiser = 0.18f;
+      facs.au12_smile_l = 0.12f;
+      facs.au12_smile_r = 0.12f;
+      break;
+    case CharacterGenotypePreset::MartaVogel:
+      id.face_width = 0.08f;
+      id.cheekbone_width = 0.28f;
+      id.cheekbone_height = 0.26f;
+      id.nose_tip_tilt = 0.14f;
+      id.upper_lip_fullness = 0.14f;
+      id.lower_lip_fullness = 0.16f;
+      facs.au6_cheek_raiser = 0.22f;
+      facs.au12_smile_l = 0.20f;
+      facs.au12_smile_r = 0.20f;
+      break;
+    case CharacterGenotypePreset::DamirKovac:
+      id.face_length = 0.22f;
+      id.face_width = -0.06f;
+      id.jaw_width = 0.32f;
+      id.jaw_angle = 0.44f;
+      id.cheekbone_width = 0.46f;
+      id.brow_ridge = 0.48f;
+      id.nose_bridge_height = 0.42f;
+      id.nose_length = 0.18f;
+      id.chin_projection = 0.34f;
+      facs.au4_brow_lowerer = 0.22f;
+      break;
+    case CharacterGenotypePreset::MeiLinChen:
+      id.face_width = 0.10f;
+      id.face_length = -0.10f;
+      id.jaw_width = -0.18f;
+      id.cheekbone_width = 0.42f;
+      id.cheekbone_height = 0.46f;
+      id.epicanthus_fold = 0.86f;
+      id.eye_tilt = 0.26f;
+      id.nose_bridge_height = -0.34f;
+      id.nose_width = 0.14f;
+      id.upper_lip_fullness = 0.18f;
+      id.lower_lip_fullness = 0.20f;
+      break;
+    case CharacterGenotypePreset::KarlHeinzBrenner:
+      id.face_length = 0.18f;
+      id.face_width = -0.14f;
+      id.jaw_width = 0.18f;
+      id.cheekbone_width = 0.36f;
+      id.brow_ridge = 0.44f;
+      id.eye_depth = 0.36f;
+      id.nose_length = 0.22f;
+      id.nose_bridge_height = 0.26f;
+      id.upper_lip_fullness = -0.28f;
+      id.lower_lip_fullness = -0.22f;
+      facs.au4_brow_lowerer = 0.20f;
+      break;
+    case CharacterGenotypePreset::KlaraBergmann:
+      id.face_length = -0.06f;
+      id.face_width = -0.14f;
+      id.jaw_width = -0.26f;
+      id.cheekbone_height = 0.26f;
+      id.eye_size = 0.24f;
+      id.nose_width = -0.22f;
+      id.nose_tip_tilt = 0.16f;
+      id.upper_lip_fullness = 0.26f;
+      id.lower_lip_fullness = 0.28f;
+      break;
+    case CharacterGenotypePreset::FriedrichVonLichtenberg:
+      id.face_length = 0.30f;
+      id.face_width = -0.24f;
+      id.jaw_width = 0.16f;
+      id.jaw_angle = 0.38f;
+      id.cheekbone_width = 0.50f;
+      id.cheekbone_height = 0.36f;
+      id.brow_ridge = 0.42f;
+      id.eye_depth = 0.34f;
+      id.nose_bridge_height = 0.52f;
+      id.nose_length = 0.24f;
+      id.nose_width = -0.20f;
+      id.chin_projection = 0.36f;
+      facs.au4_brow_lowerer = 0.18f;
+      break;
+  }
+
+  // Stage 4.38 Biological Facial Micro-Asymmetry (2-4% natural human L/R resting variation on all 26 NPCs):
+  // Subtle deterministic asymmetry in resting smile corners & brow carriage breaks uncanny CG mirror symmetry!
+  const uint32_t pid = static_cast<uint32_t>(preset);
+  if (pid >= static_cast<uint32_t>(CharacterGenotypePreset::LukasWeber) &&
+      pid <= static_cast<uint32_t>(CharacterGenotypePreset::FriedrichVonLichtenberg)) {
+    const float h1 = static_cast<float>((pid * 2654435761u) & 0xFFu) / 255.0f - 0.5f;
+    const float h2 = static_cast<float>(((pid * 2246822519u) >> 8u) & 0xFFu) / 255.0f - 0.5f;
+    const float smile_asym = h1 * 0.055f;
+    facs.au12_smile_l = clamp01(facs.au12_smile_l + std::max(0.0f, smile_asym));
+    facs.au12_smile_r = clamp01(facs.au12_smile_r + std::max(0.0f, -smile_asym));
+    facs.au6_cheek_raiser = clamp01(facs.au6_cheek_raiser + std::fabs(h2) * 0.045f);
+  }
+
+  if (out_resting_facs != nullptr) {
+    *out_resting_facs = facs;
+  }
+  return id;
+}
+
+bool parse_facial_expression_preset(std::string_view name, FacialExpressionFacs& out_facs) noexcept {
+  out_facs = {};
+  const std::string s = to_lower_slug(name);
+  if (s == "neutral" || s == "calm") return true;
+  if (s == "smile") {
+    out_facs.au6_cheek_raiser = 0.35f;
+    out_facs.au12_smile_l = 0.52f;
+    out_facs.au12_smile_r = 0.52f;
+    return true;
+  }
+  if (s == "duchenne" || s == "laugh") {
+    out_facs.au6_cheek_raiser = 0.72f;
+    out_facs.au12_smile_l = 0.85f;
+    out_facs.au12_smile_r = 0.85f;
+    out_facs.au25_lips_part = 0.48f;
+    out_facs.au26_jaw_drop = 0.22f;
+    return true;
+  }
+  if (s == "smirk") {
+    out_facs.au12_smile_l = 0.08f;
+    out_facs.au12_smile_r = 0.58f;
+    out_facs.au14_dimpler = 0.35f;
+    out_facs.au7_lid_tightener = 0.15f;
+    return true;
+  }
+  if (s == "frown" || s == "stern") {
+    out_facs.au4_brow_lowerer = 0.78f;
+    out_facs.au7_lid_tightener = 0.32f;
+    out_facs.au15_frown = 0.50f;
+    return true;
+  }
+  if (s == "squint") {
+    out_facs.au6_cheek_raiser = 0.45f;
+    out_facs.au7_lid_tightener = 0.72f;
+    out_facs.au4_brow_lowerer = 0.35f;
+    return true;
+  }
+  if (s == "open_mouth" || s == "surprise") {
+    out_facs.au1_inner_brow_raise = 0.65f;
+    out_facs.au2_outer_brow_raise = 0.55f;
+    out_facs.au25_lips_part = 0.80f;
+    out_facs.au26_jaw_drop = 0.68f;
+    return true;
+  }
+  return false;
+}
+
+}  // namespace bs::anatomy
+
+namespace bs::anatomy::face_detail {
+
+void FaceHeadState::apply_identity_and_facs_morph() {
+  for (size_t i = 0; i < nv; ++i) {
+    V3 p = pts[i];
+    if (is_collar_v[i]) continue;
+    float w_head_zone = 1.0f;
+    if (p.y < eye_y - 0.020f * h_scale && !collar_rest_pts.empty()) {
+      float best_c2 = collar_fade_max2;
+      for (const auto& cp : collar_rest_pts) {
+        const V3 diff = p - cp;
+        const float d2 = dot3(diff, diff);
+        if (d2 < best_c2) best_c2 = d2;
+      }
+      if (best_c2 < collar_fade_max2) {
+        w_head_zone = smoothstep01(0.008f * h_scale, collar_fade_max, std::sqrt(best_c2));
+      }
+    }
+    if (w_head_zone < 1e-4f) {
+      pts[i] = p;
+      continue;
+    }
+
+    const float w_jaw    = static_cast<float>(atlas->facs_weights[i * 8u + 0u]) / 255.0f;
+    const float w_lid_up = static_cast<float>(atlas->facs_weights[i * 8u + 1u]) / 255.0f;
+    const float w_lid_lo = static_cast<float>(atlas->facs_weights[i * 8u + 2u]) / 255.0f;
+    const float w_brow   = static_cast<float>(atlas->facs_weights[i * 8u + 3u]) / 255.0f;
+    const float w_cheek  = static_cast<float>(atlas->facs_weights[i * 8u + 4u]) / 255.0f;
+    const float w_corner = static_cast<float>(atlas->facs_weights[i * 8u + 5u]) / 255.0f;
+    const float w_lips   = static_cast<float>(atlas->facs_weights[i * 8u + 6u]) / 255.0f;
+    const float w_ear    = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
+
+    const float sx = (p.x >= 0.0f) ? 1.0f : -1.0f;
+    const float ax = std::fabs(p.x);
+    const float ant_mask = smoothstep01(head_c.z - 0.015f * h_scale, head_c.z + 0.045f * h_scale, p.z);
+
+    // --- PART 1: 20 ORTHOGONAL CRANIOFACIAL IDENTITY AXES ---
+    p.x *= (1.0f + 0.055f * clampf(id.face_width, -1.0f, 1.0f) * w_head_zone);
+    p.y += 0.010f * clampf(id.face_length, -1.0f, 1.0f) * w_head_zone * ((p.y - eye_y) / (0.11f * h_scale));
+
+    // Jaw width, mandibular angle & chin projection
+    if (w_jaw > 0.02f) {
+      const float jaw_lat = smoothstep01(0.022f * h_scale, 0.055f * h_scale, ax);
+      const float chin_w = std::exp(-std::pow(ax / (0.024f * h_scale), 2.0f)) *
+                           (1.0f - smoothstep01(chin_pt.y, mouth_ctr.y - 0.005f * h_scale, p.y));
+      p.x += sx * 0.0085f * clampf(id.jaw_width, -1.0f, 1.0f) * w_jaw * jaw_lat * h_scale;
+      p.y -= 0.0045f * clampf(id.jaw_angle, -1.0f, 1.0f) * w_jaw * jaw_lat * h_scale;
+      p.z += 0.0070f * clampf(id.chin_projection, -1.0f, 1.0f) * w_jaw * chin_w * h_scale;
+    }
+
+    // Zygomatic cheekbones (height + lateral prominence)
+    const float zyg_w = std::exp(-std::pow((ax - 0.052f * h_scale) / (0.024f * h_scale), 2.0f)) *
+                        std::exp(-std::pow((p.y - (eye_y - 0.022f * h_scale)) / (0.022f * h_scale), 2.0f)) * ant_mask;
+    if (zyg_w > 0.01f) {
+      p.y += 0.0050f * clampf(id.cheekbone_height, -1.0f, 1.0f) * zyg_w * h_scale;
+      p.x += sx * 0.0065f * clampf(id.cheekbone_width, -1.0f, 1.0f) * zyg_w * h_scale;
+      p.z += 0.0050f * (0.6f * clampf(id.cheekbone_width, -1.0f, 1.0f) + 0.4f * clampf(id.cheekbone_height, -1.0f, 1.0f)) * zyg_w * h_scale;
+    }
+
+    // Brow ridge & orbital depth
+    if (w_brow > 0.02f) {
+      p.z += 0.0045f * clampf(id.brow_ridge, -1.0f, 1.0f) * w_brow * h_scale;
+    }
+    const float orb_w = std::exp(-std::pow((ax - eye_x) / (0.024f * h_scale), 2.0f)) *
+                        std::exp(-std::pow((p.y - eye_y) / (0.018f * h_scale), 2.0f)) * ant_mask;
+    if (orb_w > 0.01f) {
+      p.z += eye_dz * orb_w;
+      // Eye size & lateral canthal tilt + EDAR epicanthic fold
+      const float lat_eye = smoothstep01(eye_x - 0.004f * h_scale, eye_x + 0.016f * h_scale, ax);
+      const float med_eye = (1.0f - smoothstep01(eye_x - 0.018f * h_scale, eye_x - 0.003f * h_scale, ax)) *
+                            smoothstep01(0.006f * h_scale, 0.016f * h_scale, ax);
+      p.y += 0.0026f * clampf(id.eye_tilt, -1.0f, 1.0f) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
+      p.y += 0.0022f * clampf(id.eye_size, -1.0f, 1.0f) * (w_lid_up - w_lid_lo) * h_scale;
+      if (id.epicanthus_fold > 0.01f) {
+        const float ef = clamp01(id.epicanthus_fold);
+        p.y -= 0.0020f * ef * w_lid_up * med_eye * h_scale;
+        p.z += 0.0016f * ef * w_lid_up * med_eye * h_scale;
+      }
+    }
+
+    // Nasal bridge, alar width, length & tip tilt
+    const float nose_br = std::exp(-std::pow(ax / (0.015f * h_scale), 2.0f)) *
+                          smoothstep01(nose_tip.y - 0.008f * h_scale, eye_y + 0.004f * h_scale, p.y) *
+                          (1.0f - smoothstep01(eye_y + 0.004f * h_scale, eye_y + 0.020f * h_scale, p.y)) * ant_mask;
+    const float nose_al = std::exp(-std::pow((p.y - nose_tip.y) / (0.016f * h_scale), 2.0f)) *
+                          std::exp(-std::pow(ax / (0.024f * h_scale), 2.0f)) * ant_mask;
+    if (nose_br > 0.01f || nose_al > 0.01f) {
+      p.z += 0.0052f * clampf(id.nose_bridge_height, -1.0f, 1.0f) * nose_br * h_scale;
+      p.x += sx * 0.0048f * clampf(id.nose_width, -1.0f, 1.0f) * nose_al * smoothstep01(0.003f * h_scale, 0.014f * h_scale, ax) * h_scale;
+      p.y -= 0.0050f * clampf(id.nose_length, -1.0f, 1.0f) * nose_al * h_scale;
+      p.y += 0.0036f * clampf(id.nose_tip_tilt, -1.0f, 1.0f) * nose_al * (1.0f - smoothstep01(0.006f * h_scale, 0.016f * h_scale, ax)) * h_scale;
+    }
+
+    // Upper/lower lip fullness & mouth width
+    if (w_lips > 0.02f) {
+      const float is_up_lip = smoothstep01(mouth_ctr.y - 0.002f * h_scale, mouth_ctr.y + 0.004f * h_scale, p.y);
+      const float is_lo_lip = 1.0f - is_up_lip;
+      p.z += 0.0034f * clampf(id.upper_lip_fullness, -1.0f, 1.0f) * w_lips * is_up_lip * h_scale;
+      p.y += 0.0018f * clampf(id.upper_lip_fullness, -1.0f, 1.0f) * w_lips * is_up_lip * h_scale;
+      p.z += 0.0036f * clampf(id.lower_lip_fullness, -1.0f, 1.0f) * w_lips * is_lo_lip * h_scale;
+      p.y -= 0.0020f * clampf(id.lower_lip_fullness, -1.0f, 1.0f) * w_lips * is_lo_lip * h_scale;
+      p.x += sx * 0.0052f * clampf(id.mouth_width, -1.0f, 1.0f) * w_lips * smoothstep01(0.006f * h_scale, 0.024f * h_scale, ax) * h_scale;
+    }
+
+    // Bilateral auricular projection
+    if (w_ear > 0.02f) {
+      p.x += sx * 0.0055f * clampf(id.ear_projection, -1.0f, 1.0f) * w_ear * h_scale;
+    }
+
+    // Subtle organic unilateral micro-asymmetry (eliminates synthetic mirror-twin uncanny valley!)
+    if (w_brow > 0.02f) {
+      p.y += sx * asym_brow_y * w_brow;
+    }
+    if (w_corner > 0.02f || w_lips > 0.02f) {
+      p.y += sx * asym_mouth_y * clamp01(w_corner * 0.85f + w_lips * 0.25f);
+    }
+    if (nose_br > 0.02f || nose_al > 0.02f) {
+      p.x += asym_nose_x * clamp01(nose_br * 0.65f + nose_al * 0.85f);
+    }
+    if (w_jaw > 0.05f) {
+      p.x += asym_jaw_x * w_jaw * smoothstep01(0.015f * h_scale, 0.055f * h_scale, ax);
+    }
+
+    // --- PART 2: 14 PHYSICAL FACS ACTION UNITS ---
+    // AU1/AU2 (Brow raise) & AU4 (Brow lowerer / glabellar furrow)
+    if (w_brow > 0.01f) {
+      const float med_b = 1.0f - smoothstep01(0.016f * h_scale, 0.036f * h_scale, ax);
+      const float lat_b = 1.0f - med_b;
+      p.y += (0.0052f * clamp01(facs.au1_inner_brow_raise) * med_b +
+              0.0050f * clamp01(facs.au2_outer_brow_raise) * lat_b -
+              0.0038f * clamp01(facs.au4_brow_lowerer) * (0.45f + 0.55f * med_b)) * w_brow * h_scale;
+      p.x -= sx * 0.0024f * clamp01(facs.au4_brow_lowerer) * med_b * w_brow * h_scale;
+    }
+
+    // AU6 (Cheek raiser — Duchenne smile + lower lid lift) & AU7 (Lid tightener)
+    if (w_cheek > 0.01f || w_lid_lo > 0.01f) {
+      const float au6 = clamp01(facs.au6_cheek_raiser);
+      const float au7 = clamp01(facs.au7_lid_tightener);
+      p.y += (0.0046f * au6 * w_cheek + (0.0026f * au6 + 0.0022f * au7) * w_lid_lo) * h_scale;
+      p.z += (0.0030f * au6 * w_cheek) * h_scale;
+      p.y -= (0.0018f * au7 * w_lid_up) * h_scale;
+    }
+
+    // Independent Left/Right Blink + Stage 4.32 Natural Resting Upper-Eyelid Corneal Drape (MRD1 ~ 4.0 mm):
+    // Gently drapes upper lid onto superior ~13% of iris limbus at neutral gaze (eliminating doll-like wide stare!)
+    // while automatically releasing during Graves' ophthalmopathy lid-retraction stare or active blink.
+    const float blink_s = (sx >= 0.0f) ? clamp01(facs.blink_l) : clamp01(facs.blink_r);
+    if (w_lid_up > 0.01f || w_lid_lo > 0.01f) {
+      const float rest_drape = (1.0f - clamp01(graves_s * 1.4f)) * (1.0f - clamp01(blink_s * 1.2f));
+      if (rest_drape > 0.01f) {
+        if (w_lid_up > 0.01f) {
+          p.y -= 0.00105f * rest_drape * w_lid_up * h_scale;
+          p.z += 0.00045f * rest_drape * w_lid_up * h_scale;
+        }
+        // Stage 4.39 Living Gaze Micro-Squinch: subtle resting orbicularis lower-lid tonic elevation (+0.78 mm)
+        // removes dead wide-eyed CG stare and frames the lower iris limbus naturally!
+        if (w_lid_lo > 0.01f) {
+          p.y += 0.00078f * rest_drape * w_lid_lo * h_scale;
+          p.z += 0.00028f * rest_drape * w_lid_lo * h_scale;
+        }
+      }
+      if (blink_s > 0.01f && w_lid_up > 0.01f) {
+        p.y -= 0.0092f * blink_s * w_lid_up * h_scale;
+        p.z += 0.0016f * std::sin(blink_s * kPi) * w_lid_up * h_scale;
+      }
+    }
+    // Stage 4.31 Graves' Ophthalmopathy Dalrymple Upper-Eyelid Retraction & Lid-Lag Stare!
+    if (graves_s > 0.02f && (w_lid_up > 0.01f || w_lid_lo > 0.01f)) {
+      p.y += 0.0028f * graves_s * w_lid_up * h_scale;
+      p.z += 0.0014f * graves_s * w_lid_up * h_scale;
+      p.y -= 0.0007f * graves_s * w_lid_lo * h_scale;
+      p.z += 0.0010f * graves_s * w_lid_lo * h_scale;
+    }
+    // Stage 4.31 Cushing's Syndrome Moon Facies (bilateral buccal/malar fullness + submental pad rounding!)
+    if (cush_m_s > 0.02f && ant_mask > 0.10f) {
+      const float moon_ch = std::exp(-std::pow((ax - 0.048f * h_scale) / (0.026f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - (mouth_ctr.y + 0.012f * h_scale)) / (0.032f * h_scale), 2.0f));
+      const float moon_sub = (1.0f - smoothstep01(0.018f * h_scale, 0.068f * h_scale, ax)) *
+                             std::exp(-std::pow((p.y - (chin_pt.y - 0.014f * h_scale)) / (0.024f * h_scale), 2.0f));
+      p.x += sx * 0.0072f * moon_ch * cush_m_s * w_head_zone * h_scale;
+      p.z += (0.0046f * moon_ch + 0.0048f * moon_sub) * cush_m_s * ant_mask * w_head_zone * h_scale;
+      p.y -= 0.0052f * moon_sub * cush_m_s * w_head_zone * h_scale;
+    }
+
+    // AU12 L/R (Zygomaticus major smile / asymmetric smirk), AU14 (Dimpler), AU15 (Frown)
+    if (w_corner > 0.01f || w_lips > 0.01f) {
+      const float sm_s = (sx >= 0.0f) ? clamp01(facs.au12_smile_l) : clamp01(facs.au12_smile_r);
+      const float lat_m = smoothstep01(0.010f * h_scale, 0.028f * h_scale, ax);
+      const float w_pull = clamp01(w_corner * 0.85f + w_lips * 0.45f * lat_m);
+      p.y += (0.0068f * sm_s - 0.0052f * clamp01(facs.au15_frown)) * w_pull * h_scale;
+      p.x += sx * (0.0058f * sm_s + 0.0028f * clamp01(facs.au14_dimpler)) * w_pull * h_scale;
+      p.z -= (0.0042f * sm_s + 0.0024f * clamp01(facs.au14_dimpler)) * w_pull * h_scale;
+    }
+
+    // AU25 (Lips part) & AU26 (Mandibular rotational jaw drop!) — clean smooth anatomical oval opening,
+    // while preserving BFAC0001's natural sealed closed-lip geometry (ZERO inverted-triangle lip crack!)
+    if ((facs.au25_lips_part > 0.01f || facs.au26_jaw_drop > 0.05f) && w_lips > 0.01f) {
+      const float is_up = smoothstep01(mouth_ctr.y - 0.002f * h_scale, mouth_ctr.y + 0.003f * h_scale, p.y);
+      const float p25 = clamp01(facs.au25_lips_part);
+      const float p26 = clamp01(facs.au26_jaw_drop);
+      p.y += (0.0062f * p25 * is_up - (0.0058f * p25 + 0.0185f * p26 * (1.0f - w_jaw * 0.45f)) * (1.0f - is_up)) * w_lips * h_scale;
+      p.z -= (0.0042f * p26 * (1.0f - is_up) + 0.0014f * p25 * is_up) * w_lips * h_scale;
+      p.x -= sx * 0.0028f * p26 * smoothstep01(0.010f * h_scale, 0.026f * h_scale, ax) * w_lips * h_scale;
+    }
+    if (jaw_rot_rad > 1e-4f && w_jaw > 0.01f) {
+      p = rotate_around_x(p, tmj_pivot, jaw_rot_rad * w_jaw);
+    }
+
+    // --- PART 3 (v116 + Stage 4.19): Real 3D Geometric Macro-Fold, Duchenne Cheek Pillow & Dimple Displacement ---
+    // Sculpt real 3D shadow-casting nasolabial folds, Duchenne smile cheek cushions, buccinator dimples,
+    // tear troughs, age upper-eyelid dermatochalasis hooding, and submental/jowl laxity!
+    const float age_fold = clamp01((age_f - 34.0f) / 52.0f);
+    const float smile_avg = 0.5f * (clamp01(facs.au12_smile_l) + clamp01(facs.au12_smile_r));
+    const float cheek_l_s = clamp01(facs.au6_cheek_raiser) * 0.65f + smile_avg * 0.45f;
+    if ((age_fold > 0.04f || smile_avg > 0.10f || facs.au14_dimpler > 0.06f) && ant_mask > 0.20f) {
+      // 3a. 3D Nasolabial sulcus crease + superior malar overhang ridge sweeping from alar wing past mouth corner!
+      if (p.y > mouth_ctr.y - 0.014f * h_scale && p.y < nose_tip.y + 0.010f * h_scale && ax > 0.012f * h_scale && ax < 0.056f * h_scale) {
+        const float nl_x = (0.0195f + clamp01((nose_tip.y - p.y) / (0.044f * h_scale)) * 0.0165f) * h_scale;
+        const float dx_nl = ax - nl_x;
+        const float nl_amp = (0.0012f * age_fold + 0.0014f * smile_avg) * ant_mask * h_scale;
+        const float groove = std::exp(-std::pow(dx_nl / (0.0038f * h_scale), 2.0f));
+        const float ridge  = std::exp(-std::pow((dx_nl - 0.0068f * h_scale) / (0.0065f * h_scale), 2.0f));
+        p.z += (ridge * 0.90f - groove * 1.20f) * nl_amp;
+        p.y -= ridge * 0.45f * age_fold * nl_amp;
+      }
+      // 3a2. Stage 4.19 Dynamic Duchenne Cheek Apple Elevation (`AU6 + AU12`) & Zygomaticus Cheek Dimple (`AU14`)!
+      if (cheek_l_s > 0.12f && ax > 0.018f * h_scale && ax < 0.064f * h_scale &&
+          p.y > mouth_ctr.y + 0.006f * h_scale && p.y < eye_y - 0.006f * h_scale) {
+        const float ch_x = std::exp(-std::pow((ax - 0.039f * h_scale) / (0.016f * h_scale), 2.0f));
+        const float ch_y = std::exp(-std::pow((p.y - (nose_tip.y - 0.002f * h_scale)) / (0.015f * h_scale), 2.0f));
+        const float ch_w = ch_x * ch_y * ant_mask * cheek_l_s;
+        p.z += 0.0020f * ch_w * h_scale;
+        p.y += 0.0024f * ch_w * h_scale;
+      }
+      if (facs.au14_dimpler > 0.08f && ax > 0.024f * h_scale && ax < 0.056f * h_scale &&
+          std::fabs(p.y - (mouth_ctr.y + 0.003f * h_scale)) < 0.016f * h_scale) {
+        const float dm_s = (sx >= 0.0f) ? clamp01(facs.au12_smile_l + 0.45f) : clamp01(facs.au12_smile_r + 0.45f);
+        const float dm_w = std::exp(-std::pow((ax - 0.039f * h_scale) / (0.0065f * h_scale), 2.0f)) *
+                           std::exp(-std::pow((p.y - (mouth_ctr.y + 0.003f * h_scale)) / (0.0068f * h_scale), 2.0f)) *
+                           ant_mask * clamp01(facs.au14_dimpler) * dm_s;
+        p.z -= 0.0018f * dm_w * h_scale;
+      }
+      // 3b. Infraorbital tear-trough hollow & upper-eyelid age dermatochalasis hooding (50-95y)
+      // Gentle anatomical amplitude so geriatric lower-lid skin stays smooth without dark under-eye chasms!
+      if (age_fold > 0.15f && ax > 0.012f * h_scale && ax < 0.056f * h_scale) {
+        const float tt = std::exp(-std::pow((ax - 0.028f * h_scale) / (0.015f * h_scale), 2.0f)) *
+                         std::exp(-std::pow((p.y - (eye_y - 0.0175f * h_scale)) / (0.0065f * h_scale), 2.0f)) *
+                         (1.0f - clamp01(w_lid_lo * 1.4f));
+        p.z -= tt * 0.00075f * age_fold * ant_mask * h_scale;
+        const float hood = std::exp(-std::pow((ax - eye_x) / (0.017f * h_scale), 2.0f)) *
+                           std::exp(-std::pow((p.y - (eye_y + 0.0105f * h_scale)) / (0.0045f * h_scale), 2.0f));
+        p.y -= hood * 0.0012f * age_fold * h_scale;
+        p.z += hood * 0.0008f * age_fold * h_scale;
+      }
+      // 3c. Mandibular jowl & marionette line laxity (55-95y)
+      if (age_fold > 0.30f && w_jaw > 0.15f && p.y < mouth_ctr.y - 0.004f * h_scale && ax > 0.022f * h_scale && ax < 0.068f * h_scale) {
+        const float jowl = std::exp(-std::pow((ax - 0.042f * h_scale) / (0.016f * h_scale), 2.0f)) *
+                           std::exp(-std::pow((p.y - (chin_pt.y + 0.008f * h_scale)) / (0.016f * h_scale), 2.0f));
+        const float j_str = smoothstep01(0.30f, 1.0f, age_fold) * h_scale;
+        p.y -= jowl * 0.0028f * j_str * w_head_zone;
+        p.z += jowl * 0.0016f * j_str * w_head_zone;
+      }
+      // 3d. Stage 4.25 + Phase G6 Geriatric (64-95y) Craniofacial Skeletal Resorption & Deep Cutaneous Drapery:
+      //     temporal/buccal hollowing, Shaw & Kahn orbital/alveolar resorption, deep nasolabial overhang,
+      //     cheek accordion drapery folds, pre-jowl notch + heavy asymmetric jowls, 3D glabellar "11" + radix
+      //     + crow's-feet fan, perioral barcode pleats + lengthened philtrum + downturned commissures,
+      //     pronounced upper-lid blepharochalasis hooding & bold 3D platysmal bands + cervical rings!
+      const float ger_f = smoothstep01(64.0f, 92.0f, age_f);
+      if (ger_f > 0.02f) {
+        // Non-mirror biological aging asymmetry (Left brow/lid lower, Right jowl/nasolabial/marionette deeper!)
+        const float ger_lr_lid = (sx >= 0.0f) ? 1.16f : 0.88f;
+        const float ger_lr_jaw = (sx >= 0.0f) ? 0.90f : 1.15f;
+
+        // Sunken lateral temporal fossa above zygomatic arch (skeletonizes orbital rim & temple)
+        const float temp_h = std::exp(-std::pow((ax - 0.064f * h_scale) / (0.015f * h_scale), 2.0f)) *
+                             std::exp(-std::pow((p.y - (eye_y + 0.022f * h_scale)) / (0.019f * h_scale), 2.0f)) *
+                             smoothstep01(head_c.z - 0.005f * h_scale, head_c.z + 0.048f * h_scale, p.z);
+        p.x -= sx * 0.0050f * temp_h * ger_f * h_scale;
+        // Sharp prominent zygomatic arch & superolateral bony orbital rim above hollowed cheek
+        const float zyg_r = std::exp(-std::pow((ax - 0.056f * h_scale) / (0.013f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - (eye_y - 0.016f * h_scale)) / (0.0085f * h_scale), 2.0f)) * ant_mask;
+        p.z += 0.0016f * zyg_r * ger_f * h_scale;
+        // Submalar buccal fat-pad atrophy (hollows mid-cheek beneath zygomatic arch in 80-95y)
+        const float buc_h = std::exp(-std::pow((ax - 0.050f * h_scale) / (0.017f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - (mouth_ctr.y + 0.012f * h_scale)) / (0.017f * h_scale), 2.0f)) * ant_mask;
+        p.x -= sx * 0.0048f * buc_h * ger_f * h_scale;
+        p.z -= 0.0032f * buc_h * ger_f * h_scale;
+
+        // Phase G6 Deepened 3D Nasolabial Fold Overhang & Vertical-Oblique Cheek Accordion Drapery (Mendelson/Ristow)
+        if (p.y > chin_pt.y + 0.006f * h_scale && p.y < eye_y - 0.010f * h_scale && ax > 0.014f * h_scale && ax < 0.068f * h_scale) {
+          const float nl_x = (0.0195f + clamp01((nose_tip.y - p.y) / (0.044f * h_scale)) * 0.0175f) * h_scale;
+          const float dx_nl = ax - nl_x;
+          const float nl_env = smoothstep01(mouth_ctr.y - 0.016f * h_scale, mouth_ctr.y + 0.002f * h_scale, p.y) *
+                               (1.0f - smoothstep01(nose_tip.y - 0.002f * h_scale, nose_tip.y + 0.012f * h_scale, p.y)) * ant_mask;
+          const float nl_gr = std::exp(-std::pow(dx_nl / (0.0034f * h_scale), 2.0f));
+          const float nl_ov = std::exp(-std::pow((dx_nl - 0.0072f * h_scale) / (0.0072f * h_scale), 2.0f));
+          p.z += (nl_ov * 0.0024f - nl_gr * 0.0028f) * nl_env * ger_f * ger_lr_jaw * h_scale;
+          p.y -= nl_ov * 0.0022f * nl_env * ger_f * ger_lr_jaw * h_scale;
+          // Secondary & tertiary oblique-vertical cheek drapery accordion pleats behind nasolabial fold
+          const float ch_acc_env = smoothstep01(0.030f * h_scale, 0.042f * h_scale, ax) *
+                                   (1.0f - smoothstep01(0.058f * h_scale, 0.068f * h_scale, ax)) *
+                                   smoothstep01(chin_pt.y + 0.012f * h_scale, mouth_ctr.y - 0.004f * h_scale, p.y) *
+                                   (1.0f - smoothstep01(eye_y - 0.022f * h_scale, eye_y - 0.010f * h_scale, p.y)) * ant_mask;
+          const float acc_phase = ((ax - 0.034f * h_scale) + 0.24f * (nose_tip.y - p.y)) / (0.0062f * h_scale) * kPi;
+          p.z += 0.00145f * std::sin(acc_phase) * ch_acc_env * ger_f * h_scale;
+        }
+
+        // Phase G6 Deepened Marionette Sulcus + Pre-Jowl Concave Notch + Heavy Asymmetric Mandibular Jowl Pouch!
+        if (p.y < mouth_ctr.y + 0.004f * h_scale && p.y > chin_pt.y - 0.018f * h_scale && ax > 0.016f * h_scale && ax < 0.068f * h_scale) {
+          const float mar_x = (0.0265f + clamp01((mouth_ctr.y - p.y) / (0.042f * h_scale)) * 0.0068f) * h_scale;
+          const float mar_g = std::exp(-std::pow((ax - mar_x) / (0.0036f * h_scale), 2.0f)) * ant_mask;
+          p.z -= 0.0042f * mar_g * ger_f * ger_lr_jaw * h_scale;
+          // Pre-jowl mandibular concavity right anterior to the drooping jowl (`ax ~ 31 mm`)
+          const float pj_notch = std::exp(-std::pow((ax - 0.031f * h_scale) / (0.0075f * h_scale), 2.0f)) *
+                                 std::exp(-std::pow((p.y - (chin_pt.y + 0.005f * h_scale)) / (0.010f * h_scale), 2.0f)) * ant_mask;
+          p.z -= 0.0024f * pj_notch * ger_f * h_scale;
+          // Heavy overhanging jowl pouch breaking the youthful straight mandibular border (`ax ~ 44 mm`)
+          const float jowl_p = std::exp(-std::pow((ax - 0.044f * h_scale) / (0.015f * h_scale), 2.0f)) *
+                               std::exp(-std::pow((p.y - (chin_pt.y + 0.006f * h_scale)) / (0.016f * h_scale), 2.0f)) * w_head_zone;
+          p.y -= 0.0046f * jowl_p * ger_f * ger_lr_jaw * h_scale;
+          p.z += 0.0026f * jowl_p * ger_f * ger_lr_jaw * h_scale;
+          p.x += sx * 0.0020f * jowl_p * ger_f * ger_lr_jaw * h_scale;
+        }
+
+        // Stage 4.39 + Phase G6 3D Transverse Forehead Furrows, Glabellar "11" & Horizontal Nasal Radix Crease!
+        if (p.y > eye_y + 0.006f * h_scale && p.y < eye_y + 0.068f * h_scale && ax < 0.058f * h_scale) {
+          const float fh_env = smoothstep01(eye_y + 0.022f * h_scale, eye_y + 0.032f * h_scale, p.y) *
+                               (1.0f - smoothstep01(eye_y + 0.056f * h_scale, eye_y + 0.068f * h_scale, p.y)) *
+                               (1.0f - smoothstep01(0.038f * h_scale, 0.058f * h_scale, ax)) * ant_mask;
+          const float fh_wave = std::sin((p.y - (eye_y + 0.028f * h_scale)) / (0.0044f * h_scale) * kPi);
+          p.z += 0.00145f * fh_wave * fh_env * ger_f * h_scale;
+          // Twin vertical glabellar "11" frown creases between brows (`ax ~ 5.5 mm`, `y ~ eye_y + 18 mm`)
+          const float glab_g = std::exp(-std::pow((ax - 0.0055f * h_scale) / (0.0024f * h_scale), 2.0f)) *
+                               std::exp(-std::pow((p.y - (eye_y + 0.019f * h_scale)) / (0.0095f * h_scale), 2.0f)) * ant_mask;
+          p.z -= 0.0015f * glab_g * ger_f * h_scale;
+          // Transverse procerus / nasal-root radix crease across nasal bridge (`y ~ eye_y + 7 mm`)
+          const float rad_g = std::exp(-std::pow(ax / (0.011f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((p.y - (eye_y + 0.007f * h_scale)) / (0.0024f * h_scale), 2.0f)) * ant_mask;
+          p.z -= 0.0013f * rad_g * ger_f * h_scale;
+        }
+
+        // Pronounced asymmetric upper-lid blepharochalasis hooding + 3D lateral crow's-feet fan + infraorbital festoon!
+        if (p.y > eye_y + 0.003f * h_scale && p.y < eye_y + 0.026f * h_scale && ax > 0.016f * h_scale && ax < 0.060f * h_scale) {
+          const float lat_droop = std::exp(-std::pow((ax - 0.039f * h_scale) / (0.016f * h_scale), 2.0f)) *
+                                  std::exp(-std::pow((p.y - (eye_y + 0.0115f * h_scale)) / (0.0065f * h_scale), 2.0f)) * ant_mask;
+          p.y -= 0.0046f * lat_droop * ger_f * ger_lr_lid * h_scale;
+          p.z += 0.0022f * lat_droop * ger_f * ger_lr_lid * h_scale;
+        }
+        // Radiating 3D lateral canthal crow's-feet fan (`ax ~ 46..62 mm`, `y ~ eye_y ± 14 mm`)
+        if (ax > 0.042f * h_scale && ax < 0.064f * h_scale && std::fabs(p.y - eye_y) < 0.016f * h_scale) {
+          const float cf_dx = ax - 0.044f * h_scale;
+          const float cf_dy = p.y - eye_y;
+          const float cf_ang = std::atan2(cf_dy, std::max(0.003f * h_scale, cf_dx + 0.006f * h_scale));
+          const float cf_env = std::exp(-std::pow((ax - 0.051f * h_scale) / (0.0095f * h_scale), 2.0f)) *
+                               std::exp(-std::pow(cf_dy / (0.011f * h_scale), 2.0f)) * ant_mask;
+          p.z -= 0.00135f * std::pow(clamp01(0.5f + 0.5f * std::cos(cf_ang * 7.0f)), 2.5f) * cf_env * ger_f * h_scale;
+        }
+
+        // Phase G2/G6 Shaw & Kahn (2007/2011) Craniofacial Skeletal Resorption:
+        //   (1) Superomedial orbital hollowing (deepens bony eye socket & enophthalmos!)
+        const float sup_med_orb = std::exp(-std::pow((ax - 0.018f * h_scale) / (0.011f * h_scale), 2.0f)) *
+                                  std::exp(-std::pow((p.y - (eye_y + 0.013f * h_scale)) / (0.006f * h_scale), 2.0f)) *
+                                  (1.0f - clamp01(w_lid_up * 1.4f)) * ant_mask;
+        p.z -= 0.0028f * sup_med_orb * ger_f * h_scale;
+        //   (2) Maxillary & mandibular alveolar height loss (-3.0 mm lower-third vertical shortening)
+        if (p.y < nose_tip.y - 0.008f * h_scale && p.y > chin_pt.y - 0.010f * h_scale && ax < 0.058f * h_scale) {
+          const float alv_w = smoothstep01(chin_pt.y - 0.006f * h_scale, chin_pt.y + 0.022f * h_scale, p.y) *
+                              (1.0f - smoothstep01(mouth_ctr.y + 0.008f * h_scale, nose_tip.y - 0.008f * h_scale, p.y)) *
+                              (1.0f - smoothstep01(0.036f * h_scale, 0.058f * h_scale, ax)) * ant_mask;
+          p.y += 0.0028f * alv_w * ger_f * ger_lr_jaw * h_scale;
+          p.z -= 0.0024f * alv_w * ger_f * h_scale;
+        }
+        //   (3) Deepened mentolabial crease beneath lower lip & cobblestone bony chin pad
+        const float mento_w = std::exp(-std::pow(ax / (0.025f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((p.y - (mouth_ctr.y - 0.016f * h_scale)) / (0.0044f * h_scale), 2.0f)) * ant_mask;
+        p.z -= 0.0025f * mento_w * ger_f * h_scale;
+        //   (4) Infraorbital tear-trough hollow + soft herniated malar bag/festoon (`y ~ eye_y - 14..24 mm`)
+        if (p.y < eye_y - 0.008f * h_scale && p.y > eye_y - 0.030f * h_scale && ax > 0.014f * h_scale && ax < 0.054f * h_scale) {
+          const float bag_w = std::exp(-std::pow((ax - 0.031f * h_scale) / (0.014f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((p.y - (eye_y - 0.0145f * h_scale)) / (0.0052f * h_scale), 2.0f)) *
+                              (1.0f - clamp01(w_lid_lo * 1.15f)) * ant_mask;
+          const float tr_g = std::exp(-std::pow((ax - 0.027f * h_scale) / (0.015f * h_scale), 2.0f)) *
+                             std::exp(-std::pow((p.y - (eye_y - 0.0205f * h_scale)) / (0.0045f * h_scale), 2.0f)) * ant_mask;
+          p.z += (0.0021f * bag_w - 0.0019f * tr_g) * ger_f * ger_lr_lid * h_scale;
+          p.y -= 0.0014f * bag_w * ger_f * ger_lr_lid * h_scale;
+        }
+        //   (5) Phase G6 Perioral senile aging: lengthened upper philtrum, radial 3D "barcode" pleats,
+        //       thinned inward-rolled vermilion & downturned oral commissures!
+        if (p.y > mouth_ctr.y - 0.018f * h_scale && p.y < nose_tip.y - 0.004f * h_scale && ax < 0.038f * h_scale) {
+          const float up_lip_env = smoothstep01(mouth_ctr.y + 0.001f * h_scale, mouth_ctr.y + 0.006f * h_scale, p.y) *
+                                   (1.0f - smoothstep01(nose_tip.y - 0.010f * h_scale, nose_tip.y - 0.004f * h_scale, p.y)) *
+                                   (1.0f - smoothstep01(0.022f * h_scale, 0.036f * h_scale, ax)) * ant_mask;
+          // Lengthened vertical philtrum + subtle 3D vertical accordion pleats
+          p.y -= 0.0022f * up_lip_env * ger_f * h_scale;
+          p.z += 0.00065f * std::cos(p.x / (0.0024f * h_scale) * kPi) * up_lip_env * ger_f * h_scale;
+          // Downturned oral commissures (`ax ~ 22..32 mm`, `y ~ mouth_ctr.y`)
+          const float comm_w = std::exp(-std::pow((ax - 0.025f * h_scale) / (0.0065f * h_scale), 2.0f)) *
+                               std::exp(-std::pow((p.y - mouth_ctr.y) / (0.0060f * h_scale), 2.0f)) * ant_mask;
+          p.y -= 0.0024f * comm_w * ger_f * ger_lr_jaw * h_scale;
+          p.z -= 0.0016f * comm_w * ger_f * h_scale;
+        }
+        // Senile vermilion thinning & inward retrusion
+        if (w_lips > 0.08f) {
+          p.z -= 0.0033f * w_lips * ger_f * h_scale;
+        }
+      }
+    }
+    // 3d2. Stage 4.25 + Phase G6 True 3D Anterior Neck Platysmal Bands, Submental "Turkey-Neck" Wattle
+    //      & Horizontal Cervical "Necklace" Rings (65-95y):
+    const float ger_nk = smoothstep01(64.0f, 92.0f, age_f);
+    if (ger_nk > 0.02f && p.y < chin_pt.y + 0.006f * h_scale && p.y > neck_y_min + 0.005f * h_scale &&
+        p.z > head_c.z + 0.002f * h_scale && ax < 0.060f * h_scale) {
+      const float nk_v = smoothstep01(neck_y_min + 0.005f * h_scale, neck_y_min + 0.024f * h_scale, p.y) *
+                         (1.0f - smoothstep01(chin_pt.y - 0.014f * h_scale, chin_pt.y + 0.006f * h_scale, p.y));
+      const float nk_z = smoothstep01(head_c.z + 0.002f * h_scale, head_c.z + 0.030f * h_scale, p.z);
+      const float nk_asym = (sx >= 0.0f) ? 1.12f : 0.92f;
+      const float cord1 = std::exp(-std::pow((ax - 0.0112f * h_scale) / (0.0038f * h_scale), 2.0f));
+      const float cord2 = std::exp(-std::pow((ax - 0.0265f * h_scale) / (0.0044f * h_scale), 2.0f));
+      const float trench = std::exp(-std::pow(ax / (0.0058f * h_scale), 2.0f)) +
+                           0.80f * std::exp(-std::pow((ax - 0.0188f * h_scale) / (0.0036f * h_scale), 2.0f));
+      const float band_z = (0.0044f * cord1 * nk_asym + 0.0032f * cord2 - 0.0024f * trench) * nk_v * nk_z * ger_nk * h_scale;
+      // Transverse horizontal cervical "necklace" folds crossing the anterior neck
+      const float nk_ring = std::sin((p.y - neck_y_min) / (0.0082f * h_scale) * kPi) * 0.0014f * nk_v * nk_z * ger_nk * h_scale;
+      // Soft submental "turkey-neck" wattle droop under chin midline (`ax < 28 mm`, upper cervical band)
+      const float sub_w = (1.0f - smoothstep01(0.008f * h_scale, 0.030f * h_scale, ax)) *
+                          smoothstep01(chin_pt.y - 0.052f * h_scale, chin_pt.y - 0.008f * h_scale, p.y) * nk_v * nk_z;
+      p.z += band_z + nk_ring + 0.0052f * sub_w * ger_nk * h_scale;
+      p.y -= 0.0074f * sub_w * ger_nk * h_scale;
+    }
+    // 3e. Clinical adult auricular elongation (+0.22 mm/yr after 35y -> elongated pendulous earlobe in 75-95y!)
+    if (w_ear > 0.05f && age_fold > 0.08f && p.y < eye_y - 0.006f * h_scale) {
+      const float lobe_w = smoothstep01(eye_y - 0.006f * h_scale, eye_y - 0.036f * h_scale, p.y);
+      const float ger_ear = smoothstep01(68.0f, 92.0f, age_f);
+      p.y -= (0.0065f * age_fold + 0.0032f * ger_ear) * lobe_w * w_ear * h_scale;
+    }
+
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+      p = pts[i];
+    }
+    pts[i] = p;
+  }
+}
+
+}  // namespace bs::anatomy::face_detail

@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * `FaceHeadState` state resolution, `Skin_HeadFace` / auricle / nasal assembly, the
+ * clean-room Gullstrand eyeball and oral cavity attachment stages, and the public
+ * `bs::anatomy::attach_face_head_to_skeleton` entry point.
+ */
+#include "anatomy/face/face_state.h"
+
+namespace bs::anatomy::face_detail {
+
+bool FaceHeadState::prepare() {
+  const auto gp = evaluate_human_genotype(genotype);
+
+  // Resolve curated facial identity + resting expression from genotype preset (or explicit override)
+  id = opt.identity_override;
+  facs = opt.facs;
+  if (opt.use_preset_identity) {
+    CharacterGenotypePreset cp{};
+    if (parse_character_genotype_preset(genotype.preset_id, cp)) {
+      FacialExpressionFacs rest_facs{};
+      id = make_character_facial_identity(cp, &rest_facs);
+      if (!opt.override_facs) facs = rest_facs;
+    }
+  }
+
+  // Pack GPU iris & facial detail uniforms directly from HumanGenotype + FACS
+  age_f = clampf(static_cast<float>(genome.age_years), 18.0f, 95.0f);
+  const float age_wrinkle = clamp01((age_f - 24.0f) / 56.0f);
+  const float smile_avg = 0.5f * (clamp01(facs.au12_smile_l) + clamp01(facs.au12_smile_r));
+  res.shader.iris_color = {gp.iris_rgb_linear[0], gp.iris_rgb_linear[1], gp.iris_rgb_linear[2], gp.iris_melanin_01};
+  const float pup_l = clampf(opt.pupil_dilation_01, 0.118f, 0.755f);
+  const float pup_r = (opt.pupil_dilation_r_01 >= 0.0f) ? clampf(opt.pupil_dilation_r_01, 0.118f, 0.755f) : pup_l;
+  res.shader.iris_params = {
+      0.5f * (pup_l + pup_r),
+      0.78f - 0.18f * age_wrinkle,
+      clampf(0.18f + 0.55f * (1.0f - std::fabs(gp.iris_melanin_01 - 0.35f) * 2.0f), 0.10f, 0.78f),
+      0.88f,
+  };
+  res.shader.pupil_state = {
+      pup_l,
+      pup_r,
+      clamp01(opt.pupil_furrow_relief_01),
+      clamp01(opt.pupil_fundus_reflex_01),
+  };
+  res.shader.face_marks = {
+      clamp01(genotype.markings.eyebrow_scar_01),
+      clamp01(genotype.markings.cheek_burn_scar_01),
+      clamp01(age_wrinkle + 0.18f * clamp01(facs.au4_brow_lowerer) + 0.15f * clamp01(facs.au6_cheek_raiser)),
+      smile_avg,
+  };
+
+  // Remove any existing Stage 2 Face/Eye meshes cleanly before rebuilding, AND suppress
+  // facial fat pads + superficial head/neck muscles underneath `Skin_HeadFace` (zero red eye/nose/jaw poke-through!)
+  std::erase_if(skel.parts, [&](const ProceduralBoneMesh& p) {
+    if (p.name == "Skin_HeadFace" || p.name == "Eyes_GullstrandGlobes") return true;
+    if (opt.suppress_legacy_face_pads_and_eyes && opt.include_head_skin &&
+        (p.name == "Adipose_FacialPads" || p.name == "Muscles_HeadNeck")) {
+      return true;
+    }
+    return false;
+  });
+  // Suppress legacy Stage 3.3 eyeballs inside `Muscles_HeadNeck` so they never z-fight with Gullstrand globes!
+  if (opt.suppress_legacy_face_pads_and_eyes && opt.include_gullstrand_eyes) {
+    for (auto& part : skel.parts) {
+      if (part.name != "Muscles_HeadNeck" || part.vertex_material.empty()) continue;
+      std::vector<uint32_t> keep;
+      keep.reserve(part.indices.size());
+      for (size_t t = 0; t + 2u < part.indices.size(); t += 3u) {
+        const uint32_t a = part.indices[t], b = part.indices[t + 1u], c = part.indices[t + 2u];
+        const uint8_t ma = (a < part.vertex_material.size()) ? part.vertex_material[a] : 0u;
+        if (ma == static_cast<uint8_t>(BoneMaterialKind::IrisBlue) ||
+            ma == static_cast<uint8_t>(BoneMaterialKind::ScleraCornea)) {
+          continue;
+        }
+        keep.push_back(a); keep.push_back(b); keep.push_back(c);
+      }
+      part.indices.swap(keep);
+    }
+  }
+
+  atlas = FaceAtlas::global();
+  if (atlas == nullptr || !atlas->is_loaded()) {
+    return false;
+  }
+  res.used_face_atlas = true;
+
+  is_male = (genome.sex == BiologicalSex::Male);
+  const float sex_t = is_male ? 1.0f : 0.0f;
+  const float age_t = clamp01((age_f - atlas->ref_age_young) / std::max(1.0f, atlas->ref_age_old - atlas->ref_age_young));
+  const float ref_h = is_male ? atlas->ref_male_height_m : atlas->ref_female_height_m;
+  h_scale = clampf(static_cast<float>(genome.height_m) / std::max(0.5f, ref_h), 0.78f, 1.30f);
+
+  // Interpolate anatomical landmarks cleanly across F23 / M25 / F85 and height_m
+  auto interp_lm = [&](const std::array<float, 3>& lf, const std::array<float, 3>& lm_m,
+                       const std::array<float, 3>& la) -> V3 {
+    const V3 pf = to_v3(lf);
+    const V3 pm = to_v3(lm_m);
+    const V3 pa = to_v3(la);
+    return (lerp3(pf, pm, sex_t) + (pa - pf) * age_t) * h_scale;
+  };
+  eye_l = interp_lm(atlas->lm_female.eye_l, atlas->lm_male.eye_l, atlas->lm_aged.eye_l);
+  eye_r = interp_lm(atlas->lm_female.eye_r, atlas->lm_male.eye_r, atlas->lm_aged.eye_r);
+  nose_tip = interp_lm(atlas->lm_female.nose_tip, atlas->lm_male.nose_tip, atlas->lm_aged.nose_tip);
+  mouth_ctr = interp_lm(atlas->lm_female.mouth_ctr, atlas->lm_male.mouth_ctr, atlas->lm_aged.mouth_ctr);
+  chin_pt = interp_lm(atlas->lm_female.chin_pt, atlas->lm_male.chin_pt, atlas->lm_aged.chin_pt);
+
+  // Apply subtle orbital eye-depth & facial-width shifts directly to live landmarks so eyeballs stay locked in sockets!
+  // Stage 4.31 Graves' ophthalmopathy shifts bilateral eyeballs anteriorly (+3.8 mm exophthalmos proptosis)!
+  graves_s = clamp01(opt.graves_exophthalmos_01);
+  cush_m_s = clamp01(opt.cushing_moon_face_01);
+  const float park_h_s = clamp01(opt.parkinson_hypomimia_01);
+  if (park_h_s > 0.02f) {
+    const float damp = 1.0f - 0.85f * park_h_s;
+    facs.au1_inner_brow_raise *= damp;
+    facs.au2_outer_brow_raise *= damp;
+    facs.au4_brow_lowerer *= damp;
+    facs.au6_cheek_raiser *= damp;
+    facs.au12_smile_l *= damp;
+    facs.au12_smile_r *= damp;
+    facs.au14_dimpler *= damp;
+    facs.au15_frown *= damp;
+    facs.blink_l *= (1.0f - 0.70f * park_h_s);
+    facs.blink_r *= (1.0f - 0.70f * park_h_s);
+  }
+  eye_dz = (-0.0032f * clampf(id.eye_depth, -1.0f, 1.0f) + 0.0038f * graves_s) * h_scale;
+  const float eye_dx = 0.0020f * clampf(id.face_width, -1.0f, 1.0f) * h_scale;
+  eye_l.x += eye_dx;
+  eye_r.x -= eye_dx;
+  eye_l.z += eye_dz;
+  eye_r.z += eye_dz;
+
+  // If operating on an isolated origin-centered `CraniumMandible` (where live `Head` sits near y=0 instead of ~1.62 m),
+  // translate BFAC0001 eye/nose/mouth landmarks directly into the live bony cranial orbital sockets!
+  {
+    const ProceduralBoneMesh* live_head = nullptr;
+    for (const auto& part : skel.parts) {
+      if (part.name == "Head" && !part.positions.empty()) {
+        live_head = &part;
+        break;
+      }
+    }
+    if (live_head != nullptr) {
+      V3 hmn{1e9f, 1e9f, 1e9f}, hmx{-1e9f, -1e9f, -1e9f};
+      for (size_t i = 0; i + 2u < live_head->positions.size(); i += 3u) {
+        hmn.x = std::min(hmn.x, live_head->positions[i]);      hmx.x = std::max(hmx.x, live_head->positions[i]);
+        hmn.y = std::min(hmn.y, live_head->positions[i + 1u]); hmx.y = std::max(hmx.y, live_head->positions[i + 1u]);
+        hmn.z = std::min(hmn.z, live_head->positions[i + 2u]); hmx.z = std::max(hmx.z, live_head->positions[i + 2u]);
+      }
+      const V3 hc = (hmn + hmx) * 0.5f;
+      const float eye_mid_y = 0.5f * (eye_l.y + eye_r.y);
+      if (!opt.include_head_skin || std::fabs(hc.y - eye_mid_y) > 0.35f) {
+        const float sk_eye_y = hmn.y + 0.44f * (hmx.y - hmn.y);
+        const float sk_eye_z = hmx.z - 0.032f * h_scale;
+        const V3 sh{hc.x - 0.5f * (eye_l.x + eye_r.x),
+                    sk_eye_y - eye_mid_y,
+                    sk_eye_z - 0.5f * (eye_l.z + eye_r.z)};
+        eye_l = eye_l + sh;
+        eye_r = eye_r + sh;
+        nose_tip = nose_tip + sh;
+        mouth_ctr = mouth_ctr + sh;
+        chin_pt = chin_pt + sh;
+      }
+    }
+  }
+
+  res.live_landmarks.eye_l = to_arr(eye_l);
+  res.live_landmarks.eye_r = to_arr(eye_r);
+  res.live_landmarks.nose_tip = to_arr(nose_tip);
+  res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
+  res.live_landmarks.chin_pt = to_arr(chin_pt);
+
+  head_c = V3{0.0f, 0.5f * (eye_l.y + eye_r.y) - 0.012f * h_scale, 0.5f * (eye_l.z + eye_r.z) - 0.068f * h_scale};
+  tmj_pivot = V3{0.0f, 0.5f * (eye_l.y + eye_r.y) - 0.026f * h_scale, 0.5f * (eye_l.z + eye_r.z) - 0.056f * h_scale};
+
+  // Detect live neck-collar radial alignment offset against existing `Skin_IntegumentTorso` if present!
+  neck_y_min = 1e9f;
+  nv = static_cast<size_t>(atlas->num_verts_);
+  pts.assign(nv, V3{});
+  for (size_t i = 0; i < nv; ++i) {
+    const V3 pf{atlas->pos_female[i * 3u], atlas->pos_female[i * 3u + 1u], atlas->pos_female[i * 3u + 2u]};
+    const V3 dm{static_cast<float>(atlas->d_male[i * 3u]) * atlas->scale_male,
+                static_cast<float>(atlas->d_male[i * 3u + 1u]) * atlas->scale_male,
+                static_cast<float>(atlas->d_male[i * 3u + 2u]) * atlas->scale_male};
+    const V3 da{static_cast<float>(atlas->d_age[i * 3u]) * atlas->scale_age,
+                static_cast<float>(atlas->d_age[i * 3u + 1u]) * atlas->scale_age,
+                static_cast<float>(atlas->d_age[i * 3u + 2u]) * atlas->scale_age};
+    V3 p = (pf + dm * sex_t + da * age_t) * h_scale;
+    neck_y_min = std::min(neck_y_min, p.y);
+    pts[i] = p;
+  }
+
+  // Identify exact 96-vertex open neck collar boundary loop BEFORE identity/FACS so the slanted collar stays
+  // locked 100% flush to Skin_IntegumentTorso while the anterior chin (only ~14 mm above neck_y_min!) gets 100% AU26!
+  is_collar_v.assign(nv, 0u);
+  collar_rest_pts.clear();
+  collar_rest_pts.reserve(128u);
+  {
+    const size_t n_tri = atlas->indices.size() / 3u;
+    std::vector<uint64_t> edges;
+    edges.reserve(n_tri * 3u);
+    auto push_e = [&](uint32_t u, uint32_t v) {
+      const uint32_t a = std::min(u, v), b = std::max(u, v);
+      edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+    };
+    for (size_t t = 0; t + 2u < atlas->indices.size(); t += 3u) {
+      push_e(atlas->indices[t], atlas->indices[t + 1u]);
+      push_e(atlas->indices[t + 1u], atlas->indices[t + 2u]);
+      push_e(atlas->indices[t + 2u], atlas->indices[t]);
+    }
+    std::sort(edges.begin(), edges.end());
+    for (size_t e = 0; e < edges.size();) {
+      size_t e2 = e + 1u;
+      while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
+      if (e2 - e == 1u) {
+        const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
+        const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
+        if (a < nv && !is_collar_v[a]) { is_collar_v[a] = 1u; collar_rest_pts.push_back(pts[a]); }
+        if (b < nv && !is_collar_v[b]) { is_collar_v[b] = 1u; collar_rest_pts.push_back(pts[b]); }
+      }
+      e = e2;
+    }
+  }
+
+  // Deterministic subtle organic craniofacial micro-asymmetry (+/- 0.6-1.1 mm) per character preset
+  // so faces look genuinely alive rather than mirror-symmetric CGI dolls (preserves exact morph=1 topology!).
+  uint32_t asym_h = 2166136261u;
+  for (char c : genotype.preset_id) {
+    asym_h ^= static_cast<uint8_t>(c);
+    asym_h *= 16777619u;
+  }
+  auto asym_s = [&](uint32_t shift) -> float {
+    const uint32_t v = ((asym_h ^ (shift * 2654435761u)) >> 8u) & 0xFFu;
+    return (static_cast<float>(v) / 127.5f) - 1.0f;
+  };
+  asym_brow_y  = asym_s(1u) * 0.00085f * h_scale;
+  asym_mouth_y = asym_s(2u) * 0.00075f * h_scale;
+  asym_nose_x  = asym_s(3u) * 0.00065f * h_scale;
+  asym_jaw_x   = asym_s(4u) * 0.00080f * h_scale;
+
+  // Apply 20 orthogonal FacialIdentityParams + 14 FACS Action Units smoothly above the slanted neck collar!
+  eye_y = 0.5f * (eye_l.y + eye_r.y);
+  eye_x = 0.5f * (std::fabs(eye_l.x) + std::fabs(eye_r.x));
+  jaw_rot_rad = clamp01(facs.au26_jaw_drop) * (15.5f * kDeg2Rad);
+  collar_fade_max = 0.036f * h_scale;
+  collar_fade_max2 = collar_fade_max * collar_fade_max;
+  return true;
+}
+
+void FaceHeadState::build_head_skin_layer() {
+  // Build `Skin_HeadFace` mesh with recomputed smooth normals & subtle cavity AO
+  if (opt.include_head_skin) {
+    ProceduralBoneMesh head_mesh{};
+    head_mesh.fma_id = "FMA7163";
+    head_mesh.name = "Skin_HeadFace";
+    head_mesh.material = BoneMaterialKind::HumanSkin;
+    head_mesh.hounsfield_units = 42.0f;
+
+    head_mesh.positions.resize(nv * 3u);
+    for (size_t i = 0; i < nv; ++i) {
+      head_mesh.positions[i * 3u] = pts[i].x;
+      head_mesh.positions[i * 3u + 1u] = pts[i].y;
+      head_mesh.positions[i * 3u + 2u] = pts[i].z;
+    }
+    // Preserve 100% continuous smooth lip topology (ZERO sawtooth triangle deletion & strict morph=1!)
+    head_mesh.indices = atlas->indices;
+    // Keep pure continuous `HumanSkin` (41u) across exterior face so vermilion Cupid's bow lips render via
+    // smooth 1536px procedural UV chromophore/micro-relief maps (ZERO blocky discrete triangle staircase!)
+    head_mesh.vertex_material.assign(nv, static_cast<uint8_t>(BoneMaterialKind::HumanSkin));
+    head_mesh.vertex_uv = atlas->uv;
+    head_mesh.vertex_joint_id = atlas->joint_id_a;
+    head_mesh.vertex_joint_id_b = atlas->joint_id_b;
+    head_mesh.vertex_joint_w_a.resize(nv);
+    for (size_t i = 0; i < nv; ++i) {
+      head_mesh.vertex_joint_w_a[i] = static_cast<float>(atlas->joint_w_a[i]) / 255.0f;
+    }
+
+    // Compute smooth outward normals
+    std::vector<V3> n_acc(nv, {0.0f, 0.0f, 0.0f});
+    for (size_t t = 0; t + 2u < head_mesh.indices.size(); t += 3u) {
+      const uint32_t a = head_mesh.indices[t];
+      const uint32_t b = head_mesh.indices[t + 1u];
+      const uint32_t c = head_mesh.indices[t + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      const V3 fn = cross3(pts[b] - pts[a], pts[c] - pts[a]);
+      n_acc[a] = n_acc[a] + fn;
+      n_acc[b] = n_acc[b] + fn;
+      n_acc[c] = n_acc[c] + fn;
+    }
+    head_mesh.normals.resize(nv * 3u);
+    head_mesh.vertex_ao.resize(nv);
+    const float nrm_weld_r = 0.018f * h_scale;
+    const float nrm_weld_r2 = nrm_weld_r * nrm_weld_r;
+    for (size_t i = 0; i < nv; ++i) {
+      V3 nn = norm3(n_acc[i]);
+      if (!collar_nrm_matches.empty() && pts[i].y < eye_y - 0.045f * h_scale) {
+        float best_d2 = nrm_weld_r2;
+        V3 best_tn = nn;
+        for (const auto& cm : collar_nrm_matches) {
+          const V3 diff = pts[i] - cm.pos;
+          const float d2 = dot3(diff, diff);
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            best_tn = cm.nrm;
+          }
+        }
+        if (best_d2 < nrm_weld_r2) {
+          const float nw = 1.0f - smoothstep01(0.0f, nrm_weld_r, std::sqrt(best_d2));
+          nn = norm3(nn * (1.0f - nw) + best_tn * nw);
+        }
+      }
+      head_mesh.normals[i * 3u] = nn.x;
+      head_mesh.normals[i * 3u + 1u] = nn.y;
+      head_mesh.normals[i * 3u + 2u] = nn.z;
+      // Anatomical contact-cavity shading inside nostrils, orbital sulcus, ear concha, stomion & labiomental crease
+      const float w_lid = (static_cast<float>(atlas->facs_weights[i * 8u + 1u]) +
+                           static_cast<float>(atlas->facs_weights[i * 8u + 2u])) / 510.0f;
+      const float w_ear = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
+      const float under_nose = std::exp(-std::pow(pts[i].x / (0.018f * h_scale), 2.0f)) *
+                               std::exp(-std::pow((pts[i].y - (nose_tip.y - 0.008f * h_scale)) / (0.009f * h_scale), 2.0f)) *
+                               clamp01(-nn.y);
+      const float stomion_c = std::exp(-std::pow(pts[i].x / (0.028f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((pts[i].y - mouth_ctr.y) / (0.0038f * h_scale), 2.0f)) *
+                              smoothstep01(mouth_ctr.z - 0.012f * h_scale, mouth_ctr.z + 0.010f * h_scale, pts[i].z);
+      const float under_lip = std::exp(-std::pow(pts[i].x / (0.022f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((pts[i].y - (mouth_ctr.y - 0.014f * h_scale)) / (0.0065f * h_scale), 2.0f)) *
+                              clamp01(-nn.y);
+      const float ao = clampf(0.96f - 0.22f * w_lid - 0.16f * w_ear * clamp01(-nn.z) -
+                              0.28f * under_nose - 0.20f * stomion_c - 0.14f * under_lip, 0.48f, 0.98f);
+      head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 105L, 252L));
+    }
+
+    // Stage 4.13 SOTA External Ear (Auricle / Pinna) 16-Axis Genetic & Clinical Biodiversity Sculpt (morph=1, rig=1!)
+    res.resolved_auricle = opt.auricle.override_params
+                               ? opt.auricle.params_override
+                               : evaluate_auricle_biodiversity(genome, genotype, opt.auricle.preset, opt.auricle.disease_stack);
+    res.auricle_report = sculpt_auricle_biodiversity_on_face(head_mesh, *atlas, genome, res.resolved_auricle);
+
+    // Stage 4.14 SOTA 14-Axis GWAS External Nasal Biodiversity Sculpt (morph=1, rig=1, updates live `nose_tip`!)
+    res.resolved_nasal = opt.nasal.override_params
+                             ? opt.nasal.params_override
+                             : evaluate_nasal_biodiversity(genome, genotype, opt.nasal.preset, opt.nasal.disease_stack,
+                                                           opt.nasal.crying_tear_intensity_01);
+    res.nasal_report = sculpt_nasal_biodiversity_on_face(head_mesh, *atlas, genome, res.resolved_nasal, res.live_landmarks);
+
+    res.total_vertices_added += nv;
+    res.total_triangles_added += head_mesh.indices.size() / 3u;
+    ++res.layers_built;
+    skel.parts.push_back(std::move(head_mesh));
+
+    // Attach optional Stage 4.13 `Auricle_ElasticCartilage` & senior/androgenic `Auricle_TragiAndCanal`!
+    const auto ear_det = attach_auricle_details_to_skeleton(skel, genome, genotype, res.resolved_auricle, opt.auricle);
+    res.auricle_report.tragi_strands_emitted = ear_det.tragi_strands_emitted;
+    res.auricle_report.cartilage_triangles_added = ear_det.cartilage_triangles_added;
+    res.auricle_report.has_cartilage_layer = ear_det.has_cartilage_layer;
+    res.auricle_report.has_tragi_or_meatus = ear_det.has_tragi_or_meatus;
+
+    // Attach Stage 4.14 `Nasal_VestibuleVibrissae` & optional deep hyaline cartilages / turbinates / sinuses!
+    const auto nose_det = attach_nasal_cavity_to_skeleton(skel, genome, genotype, res.live_landmarks, res.resolved_nasal, opt.nasal);
+    res.nasal_report.vibrissae_strands_emitted = nose_det.vibrissae_strands_emitted;
+    res.nasal_report.cartilage_triangles = nose_det.cartilage_triangles;
+    res.nasal_report.mucosa_turbinate_triangles = nose_det.mucosa_turbinate_triangles;
+    res.nasal_report.sinus_triangles = nose_det.sinus_triangles;
+    res.nasal_report.olfactory_filaments_count = nose_det.olfactory_filaments_count;
+    res.nasal_report.kiesselbach_branches_count = nose_det.kiesselbach_branches_count;
+    res.nasal_report.sinus_pairs_built = nose_det.sinus_pairs_built;
+    res.nasal_report.has_cartilage_layer = nose_det.has_cartilage_layer;
+    res.nasal_report.has_mucosa_layer = nose_det.has_mucosa_layer;
+    res.nasal_report.has_sinus_layer = nose_det.has_sinus_layer;
+    res.nasal_report.has_vibrissae_layer = nose_det.has_vibrissae_layer;
+  } else {
+    if (opt.auricle.include_elastic_cartilage) {
+      res.resolved_auricle = opt.auricle.override_params
+                                 ? opt.auricle.params_override
+                                 : evaluate_auricle_biodiversity(genome, genotype, opt.auricle.preset, opt.auricle.disease_stack);
+      res.auricle_report = attach_auricle_details_to_skeleton(skel, genome, genotype, res.resolved_auricle, opt.auricle);
+    }
+    if (opt.nasal.include_hyaline_cartilages || opt.nasal.include_mucosa_turbinates || opt.nasal.include_paranasal_sinuses) {
+      res.resolved_nasal = opt.nasal.override_params
+                               ? opt.nasal.params_override
+                               : evaluate_nasal_biodiversity(genome, genotype, opt.nasal.preset, opt.nasal.disease_stack,
+                                                             opt.nasal.crying_tear_intensity_01);
+      res.nasal_report = attach_nasal_cavity_to_skeleton(skel, genome, genotype, res.live_landmarks, res.resolved_nasal, opt.nasal);
+    }
+  }
+}
+
+void FaceHeadState::build_gullstrand_eyes_layer() {
+  // Build bilateral clean-room Gullstrand physical eyeballs + caruncles + wet tear menisci + Pass 2T cornea/occlusion
+  if (opt.include_gullstrand_eyes) {
+    ProceduralBoneMesh eyes_mesh = build_gullstrand_eyes_mesh(res.live_landmarks, facs, h_scale);
+    res.total_vertices_added += eyes_mesh.positions.size() / 3u;
+    res.total_triangles_added += eyes_mesh.indices.size() / 3u;
+    ++res.layers_built;
+    skel.parts.push_back(std::move(eyes_mesh));
+  }
+}
+
+void FaceHeadState::build_oral_cavity_layer() {
+  // Optional Stage 4.7 internal oral cavity: pink maxillary/mandibular gingiva arches + sculpted tongue (`LipMucosa`)
+  // moving synchronously with `AU26` jaw drop so open-mouth & smile expressions show authentic oral anatomy!
+  if (opt.include_oral_cavity) {
+    ProceduralBoneMesh oral{};
+    oral.fma_id = "FMA49184";
+    oral.name = "Oral_CavityGingivaTongue";
+    oral.material = BoneMaterialKind::LipMucosa;
+    oral.hounsfield_units = 38.0f;
+
+    auto push_ov = [&](V3 p, const V3& n, uint8_t jid, uint8_t ao) -> uint32_t {
+      if (jid == 5u && jaw_rot_rad > 1e-4f) p = rotate_around_x(p, tmj_pivot, jaw_rot_rad);
+      const uint32_t idx = static_cast<uint32_t>(oral.positions.size() / 3u);
+      oral.positions.push_back(p.x); oral.positions.push_back(p.y); oral.positions.push_back(p.z);
+      const V3 nn = norm3(n);
+      oral.normals.push_back(nn.x); oral.normals.push_back(nn.y); oral.normals.push_back(nn.z);
+      oral.vertex_material.push_back(static_cast<uint8_t>(BoneMaterialKind::LipMucosa));
+      oral.vertex_ao.push_back(ao);
+      oral.vertex_joint_id.push_back(jid);
+      oral.vertex_joint_id_b.push_back(jid);
+      oral.vertex_joint_w_a.push_back(1.0f);
+      return idx;
+    };
+    auto emit_gingiva_arch = [&](bool is_upper) {
+      constexpr int kU = 18, kV = 8;
+      const uint8_t jid = is_upper ? 4u : 5u;
+      const float y_c = mouth_ctr.y + (is_upper ? 0.0085f : -0.0095f) * h_scale;
+      const float z_back = mouth_ctr.z - 0.042f * h_scale;
+      const float rx = 0.027f * h_scale, rz = 0.031f * h_scale;
+      const float tr = 0.0048f * h_scale;
+      const uint32_t vb = static_cast<uint32_t>(oral.positions.size() / 3u);
+      for (int iu = 0; iu <= kU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kU);
+        const float ang = -0.78f * kPi + u * 1.56f * kPi;
+        const V3 c{std::sin(ang) * rx, y_c, z_back + std::cos(ang) * rz};
+        const V3 rad = norm3({std::sin(ang), 0.0f, std::cos(ang)});
+        for (int iv = 0; iv < kV; ++iv) {
+          const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kV);
+          const V3 n = norm3(rad * std::cos(ph) + V3{0.0f, std::sin(ph), 0.0f});
+          push_ov(c + n * tr, n, jid, static_cast<uint8_t>(160 + static_cast<int>(55.0f * std::max(0.0f, std::cos(ang)))));
+        }
+      }
+      for (int iu = 0; iu < kU; ++iu) {
+        for (int iv = 0; iv < kV; ++iv) {
+          const uint32_t a0 = vb + static_cast<uint32_t>(iu * kV + iv);
+          const uint32_t a1 = vb + static_cast<uint32_t>(iu * kV + (iv + 1) % kV);
+          const uint32_t b0 = vb + static_cast<uint32_t>((iu + 1) * kV + iv);
+          const uint32_t b1 = vb + static_cast<uint32_t>((iu + 1) * kV + (iv + 1) % kV);
+          oral.indices.push_back(a0); oral.indices.push_back(b0); oral.indices.push_back(b1);
+          oral.indices.push_back(a0); oral.indices.push_back(b1); oral.indices.push_back(a1);
+        }
+      }
+    };
+    emit_gingiva_arch(true);
+    emit_gingiva_arch(false);
+
+    // Sculpted muscular tongue dorsum + median sulcus resting cleanly behind lower incisors
+    constexpr int kTU = 12, kTV = 14;
+    const V3 tc{0.0f, mouth_ctr.y - 0.0085f * h_scale, mouth_ctr.z - 0.032f * h_scale};
+    const float trx = 0.0195f * h_scale, try_h = 0.0072f * h_scale, trz = 0.025f * h_scale;
+    const uint32_t tvb = static_cast<uint32_t>(oral.positions.size() / 3u);
+    for (int iu = 0; iu <= kTU; ++iu) {
+      const float th = kPi * static_cast<float>(iu) / static_cast<float>(kTU);
+      const float sth = std::sin(th), cth = std::cos(th);
+      for (int iv = 0; iv < kTV; ++iv) {
+        const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kTV);
+        const V3 d{sth * std::cos(ph), cth, sth * std::sin(ph)};
+        // Taper anterior tongue tip & carve subtle median sulcus groove along superior dorsum
+        const float tip_taper = 1.0f - 0.36f * clamp01(d.z);
+        const float sulcus = (d.y > 0.1f) ? (-0.0012f * h_scale * std::exp(-std::pow(d.x / 0.18f, 2.0f))) : 0.0f;
+        const V3 p = tc + V3{d.x * trx * tip_taper, d.y * try_h + sulcus, d.z * trz};
+        push_ov(p, d, 5u, static_cast<uint8_t>(145 + static_cast<int>(65.0f * clamp01(d.z * 0.5f + 0.5f))));
+      }
+    }
+    for (int iu = 0; iu < kTU; ++iu) {
+      for (int iv = 0; iv < kTV; ++iv) {
+        const uint32_t a0 = tvb + static_cast<uint32_t>(iu * kTV + iv);
+        const uint32_t a1 = tvb + static_cast<uint32_t>(iu * kTV + (iv + 1) % kTV);
+        const uint32_t b0 = tvb + static_cast<uint32_t>((iu + 1) * kTV + iv);
+        const uint32_t b1 = tvb + static_cast<uint32_t>((iu + 1) * kTV + (iv + 1) % kTV);
+        oral.indices.push_back(a0); oral.indices.push_back(b0); oral.indices.push_back(b1);
+        oral.indices.push_back(a0); oral.indices.push_back(b1); oral.indices.push_back(a1);
+      }
+    }
+    res.total_vertices_added += oral.positions.size() / 3u;
+    res.total_triangles_added += oral.indices.size() / 3u;
+    ++res.layers_built;
+    skel.parts.push_back(std::move(oral));
+  }
+}
+
+}  // namespace bs::anatomy::face_detail
+
+namespace bs::anatomy {
+
+/// Attaches Stage 2 `Skin_HeadFace` plus the clean-room `Eyes_GullstrandGlobes` layer
+/// and optional oral cavity / auricle / nasal detail layers onto the live skeleton.
+FaceHeadBuildResult attach_face_head_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const HumanGenotype& genotype,
+    const FaceHeadBuildOptions& opt) {
+  face_detail::FaceHeadState state(skel, genome, genotype, opt);
+  if (!state.prepare()) return state.res;
+  state.apply_identity_and_facs_morph();
+  state.weld_neck_collar();
+  state.enforce_bone_clearance();
+  state.build_head_skin_layer();
+  state.build_gullstrand_eyes_layer();
+  state.build_oral_cavity_layer();
+  return state.res;
+}
+
+}  // namespace bs::anatomy

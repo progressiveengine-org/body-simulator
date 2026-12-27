@@ -463,7 +463,7 @@ void main() {
       float mZone = smoothstep(0.008, 0.018, abs(vRestPos.x)) * smoothstep(0.05, 0.90, noise3(vRestPos * 195.0));
       matDensity *= mix(1.0, 0.22, mZone * uPathoMask[9]);
     }
-    if (uPathoMask[14] > 0.25) matDensity += smoothstep(0.76, 0.38, clamp(vAo, 0.24, 1.0)) * 0.34 * uPathoMask[14];
+    if (uPathoMask[14] > 0.25) matDensity += (1.0 - smoothstep(0.38, 0.76, clamp(vAo, 0.24, 1.0))) * 0.34 * uPathoMask[14];
   } else if (mId == 2) {
     float overlapFade = 1.0 - smoothstep(0.04, 0.55, clamp(vCartBlend, 0.0, 1.0));
     float calc = smoothstep(0.32, 0.96, ageOss) * smoothstep(0.42, 0.84, cloudN);

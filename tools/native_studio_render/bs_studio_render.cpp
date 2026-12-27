@@ -1453,6 +1453,12 @@ int main(int argc, char** argv) {
         bs::anatomy::SkinThinShellOptions ts_opt{};
         ts_opt.subdivide_4x = (g.age_years >= 74.0);
         ts_opt.substeps = (g.age_years >= 74.0) ? 20 : 14;
+        if (pose_name == "geriatric_standing" || pose_name == "geriatric_90" ||
+            pose_name == "geriatric_seated" || pose_name == "parkinson_stooped") {
+          // Inverse-rotated world gravity in rest frame for ~23 deg forward thoracic kyphosis:
+          // pendulous tissue hangs vertically downward off the forward-pitched ribcage!
+          ts_opt.gravity_dir = {0.0f, -0.9205f, 0.3907f};
+        }
         const auto ts_rep = bs::anatomy::simulate_skin_thin_shell_xpbd(sk, g, ts_opt);
         if (ts_rep.executed) {
           std::printf("[bs_studio_render] Phase G1 XPBD Thin-Shell Skin Draping (age=%.0fy, 4x=%d): tris=%zu, max=%.1fmm, asym=%.2fmm, sc=%zu\n",
@@ -1609,6 +1615,9 @@ int main(int argc, char** argv) {
         fopt.facs.au25_lips_part = std::max(fopt.facs.au25_lips_part, t_art.jaw_open_01 * 0.94f);
       }
       const auto frep = bs::anatomy::attach_face_head_to_skeleton(sk, g, gt_inst, fopt);
+      if (g.age_years >= 68.0) {
+        bs::anatomy::apply_geriatric_head_face_sculpt(sk, g, 1.0f);
+      }
       active_face_uniforms = frep.shader;
       // Attach Stage 4.9 SOTA Anatomical Tongue, Muscular Hydrostat & Oral Cavity (replaces basic oral layer!)
       if (include_oral && (has_tongue_preset || fopt.include_oral_cavity)) {

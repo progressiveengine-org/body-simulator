@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Clean-room Gullstrand (1911) physical eyeball builder: sclera globe, convex corneal
+ * dome, recessed concave iris plane, pupil aperture, lacrimal caruncle and wet lower-lid
+ * tear meniscus, driven by live FACS gaze yaw/pitch and blink state.
+ */
+#include "anatomy/face/face_state.h"
+
+namespace bs::anatomy::face_detail {
+
+/// Builds clean-room Gullstrand (1911) physical eyeballs + lacrimal caruncles + wet tear menisci!
+/// Exact Gullstrand parameters: sclera globe R=11.6 mm, corneal dome R_cornea=7.8 mm,
+/// limbus radius=5.65 mm, anterior chamber recessed concave iris plane, plus wet lower-lid meniscus.
+ProceduralBoneMesh build_gullstrand_eyes_mesh(
+    const FaceAtlasLandmarks& lm,
+    const FacialExpressionFacs& facs,
+    float st_scale) {
+  ProceduralBoneMesh mesh{};
+  mesh.fma_id = "FMA54448";
+  mesh.name = "Eyes_GullstrandGlobes";
+  mesh.material = BoneMaterialKind::ScleraCornea;
+  mesh.hounsfield_units = 35.0f;
+
+  const float yaw = clampf(facs.gaze_yaw_deg, -25.0f, 25.0f) * kDeg2Rad;
+  const float pitch = clampf(facs.gaze_pitch_deg, -18.0f, 18.0f) * kDeg2Rad;
+  const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
+  const V3 up_ref{0.0f, 1.0f, 0.0f};
+  const V3 right_g = norm3(cross3(up_ref, gaze));  // +X anatomical Left when looking +Z
+  const V3 up_g = norm3(cross3(gaze, right_g));
+
+  const float r_globe = 0.0117f * st_scale;
+  const float cornea_bulge = 0.00145f * st_scale;  // Gullstrand convex corneal dome protrusion
+  constexpr int kSeg = 36;
+  constexpr int kIrisRings = 8;
+  constexpr int kSclRings = 14;
+
+  auto push_v = [&](const V3& p, const V3& n, uint8_t mat, uint8_t ao, float uv_u = 0.0f, float uv_v = 0.0f) -> uint32_t {
+    const uint32_t idx = static_cast<uint32_t>(mesh.positions.size() / 3u);
+    mesh.positions.push_back(p.x);
+    mesh.positions.push_back(p.y);
+    mesh.positions.push_back(p.z);
+    const V3 nn = norm3(n);
+    mesh.normals.push_back(nn.x);
+    mesh.normals.push_back(nn.y);
+    mesh.normals.push_back(nn.z);
+    mesh.vertex_material.push_back(mat);
+    mesh.vertex_ao.push_back(ao);
+    mesh.vertex_uv.push_back(uv_u);
+    mesh.vertex_uv.push_back(uv_v);
+    mesh.vertex_joint_id.push_back(4u);    // RigJointId::Head
+    mesh.vertex_joint_id_b.push_back(4u);
+    mesh.vertex_joint_w_a.push_back(1.0f);
+    return idx;
+  };
+
+  auto push_tri = [&](uint32_t a, uint32_t b, uint32_t c) {
+    mesh.indices.push_back(a);
+    mesh.indices.push_back(b);
+    mesh.indices.push_back(c);
+  };
+
+  const std::array<V3, 2> eye_ctrs{to_v3(lm.eye_l), to_v3(lm.eye_r)};
+  for (int si = 0; si < 2; ++si) {
+    const float s = (si == 0) ? 1.0f : -1.0f;  // +1 Left, -1 Right
+    // Seat eyeball center slightly forward so corneal apex sits ~1.5 mm cleanly behind palpebral fissure
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{0.0f, 0.0f, 0.0016f * st_scale};
+
+    // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
+    //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
+    //    (`r_limbus = 0.34` at `theta_limbus`, extending cleanly across visible anterior sclera to `r = 0.495`)!
+    //    Outer convex refractive cornea dome (200) is layered separately in Pass 2T for real depth parallax!
+    const float theta_limbus = 0.495f;  // ~28.4 deg -> limbus diameter ~11.3 mm on 23.4 mm globe
+    constexpr float kEyeLimbusUvR = 0.34f;
+    const float iris_recess = 0.00045f * st_scale;
+    const uint32_t apex_idx = push_v(
+        ec + gaze * (r_globe - iris_recess), gaze, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), 0u, 0.5f, 0.5f);
+
+    std::vector<uint32_t> ring_starts;
+    ring_starts.reserve(kIrisRings + kSclRings);
+
+    // Recessed iris anterior rings (theta in (0 .. theta_limbus])
+    for (int ir = 1; ir <= kIrisRings; ++ir) {
+      const float fr = static_cast<float>(ir) / static_cast<float>(kIrisRings);
+      const float th = fr * theta_limbus;
+      const float sth = std::sin(th);
+      const float cth = std::cos(th);
+      const float c_recess = -iris_recess * (1.0f - fr * fr);
+      const float r_uv = fr * kEyeLimbusUvR;
+      const uint8_t ao_iris = static_cast<uint8_t>(std::clamp(std::lround(fr * 255.0f), 1L, 254L));
+      const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      ring_starts.push_back(r0);
+      for (int is = 0; is < kSeg; ++is) {
+        const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kSeg);
+        const float cph = std::cos(ph), sph = std::sin(ph);
+        const V3 rad_d = right_g * cph + up_g * sph;
+        const V3 dir = norm3(gaze * cth + rad_d * sth);
+        const V3 p = ec + dir * r_globe + gaze * c_recess;
+        const V3 n_iris = norm3(gaze * 0.72f + dir * 0.28f);
+        push_v(p, n_iris, static_cast<uint8_t>(BoneMaterialKind::IrisBlue), ao_iris,
+               0.5f + r_uv * cph, 0.5f + r_uv * sph);
+      }
+    }
+
+    // Scleral globe rings (theta in (theta_limbus .. pi))
+    for (int sr = 1; sr <= kSclRings; ++sr) {
+      const float fs = static_cast<float>(sr) / static_cast<float>(kSclRings + 1);
+      const float th = theta_limbus + fs * (kPi - theta_limbus);
+      const float sth = std::sin(th);
+      const float cth = std::cos(th);
+      const float scl_t = clamp01((th - theta_limbus) / (1.32f - theta_limbus));
+      const float r_uv = kEyeLimbusUvR + 0.155f * scl_t;
+      // Subtle upper eyelid contact shadow baked smoothly onto superior sclera
+      const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      ring_starts.push_back(r0);
+      for (int is = 0; is < kSeg; ++is) {
+        const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kSeg);
+        const float cph = std::cos(ph), sph = std::sin(ph);
+        const V3 rad_d = right_g * cph + up_g * sph;
+        const V3 dir = norm3(gaze * cth + rad_d * sth);
+        const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);
+        const uint8_t ao_sc = static_cast<uint8_t>(std::clamp(std::lround(lid_ao * 244.0f), 148L, 250L));
+        push_v(ec + dir * r_globe, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc,
+               0.5f + r_uv * cph, 0.5f + r_uv * sph);
+      }
+    }
+
+    const uint32_t post_idx = push_v(
+        ec - gaze * r_globe, gaze * -1.0f, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), 180u, 0.5f, 0.995f);
+
+    // Connect corneal apex fan
+    const uint32_t first_ring = ring_starts[0];
+    for (int is = 0; is < kSeg; ++is) {
+      const uint32_t a = first_ring + static_cast<uint32_t>(is);
+      const uint32_t b = first_ring + static_cast<uint32_t>((is + 1) % kSeg);
+      push_tri(apex_idx, a, b);
+    }
+    // Connect intermediate rings
+    for (size_t r = 0; r + 1u < ring_starts.size(); ++r) {
+      const uint32_t ra = ring_starts[r];
+      const uint32_t rb = ring_starts[r + 1u];
+      for (int is = 0; is < kSeg; ++is) {
+        const uint32_t a0 = ra + static_cast<uint32_t>(is);
+        const uint32_t a1 = ra + static_cast<uint32_t>((is + 1) % kSeg);
+        const uint32_t b0 = rb + static_cast<uint32_t>(is);
+        const uint32_t b1 = rb + static_cast<uint32_t>((is + 1) % kSeg);
+        push_tri(a0, b0, b1);
+        push_tri(a0, b1, a1);
+      }
+    }
+    // Connect posterior pole fan
+    const uint32_t last_ring = ring_starts.back();
+    for (int is = 0; is < kSeg; ++is) {
+      const uint32_t a = last_ring + static_cast<uint32_t>(is);
+      const uint32_t b = last_ring + static_cast<uint32_t>((is + 1) % kSeg);
+      push_tri(a, post_idx, b);
+    }
+
+    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, moist rosy medial canthus bead, LipMucosa)
+    const V3 car_c = ec + V3{-s * 0.0112f * st_scale, -0.0014f * st_scale, 0.0086f * st_scale};
+    const float crx = 0.0020f * st_scale, cry = 0.0016f * st_scale, crz = 0.0018f * st_scale;
+    constexpr int kCU = 6, kCV = 10;
+    const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+    for (int iu = 0; iu <= kCU; ++iu) {
+      const float th = kPi * static_cast<float>(iu) / static_cast<float>(kCU);
+      const float sth = std::sin(th), cth = std::cos(th);
+      for (int iv = 0; iv < kCV; ++iv) {
+        const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kCV);
+        const V3 n{sth * std::cos(ph), cth, sth * std::sin(ph)};
+        push_v(car_c + V3{n.x * crx, n.y * cry, n.z * crz}, n,
+               static_cast<uint8_t>(BoneMaterialKind::LipMucosa), 212u);
+      }
+    }
+    for (int iu = 0; iu < kCU; ++iu) {
+      for (int iv = 0; iv < kCV; ++iv) {
+        const uint32_t a0 = car_base + static_cast<uint32_t>(iu * kCV + iv);
+        const uint32_t a1 = car_base + static_cast<uint32_t>(iu * kCV + (iv + 1) % kCV);
+        const uint32_t b0 = car_base + static_cast<uint32_t>((iu + 1) * kCV + iv);
+        const uint32_t b1 = car_base + static_cast<uint32_t>((iu + 1) * kCV + (iv + 1) % kCV);
+        push_tri(a0, b0, b1);
+        push_tri(a0, b1, a1);
+      }
+    }
+
+    // 2B. Plica semilunaris (crescentic pink conjunctival fold bridging caruncle onto nasal sclera!)
+    {
+      constexpr int kPU = 8, kPV = 6;
+      const uint32_t pl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      for (int iu = 0; iu <= kPU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kPU);  // 0 inferior -> 1 superior
+        const float arc = std::sin(u * kPi);
+        const float py = (-0.0044f + 0.0086f * u) * st_scale;
+        const float px = -s * (0.0094f - 0.0014f * arc) * st_scale;
+        const float pz = std::sqrt(std::max(1e-6f, r_globe * r_globe - px * px - py * py)) + 0.00018f * st_scale;
+        const V3 ctr = ec + V3{px, py, pz};
+        const float rx = (0.00045f + 0.00048f * arc) * st_scale;
+        const float rz = (0.00032f + 0.00035f * arc) * st_scale;
+        for (int iv = 0; iv < kPV; ++iv) {
+          const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kPV);
+          const V3 n = norm3({std::cos(ph), 0.0f, std::sin(ph)});
+          push_v(ctr + V3{n.x * rx, 0.0f, n.z * rz}, n,
+                 static_cast<uint8_t>(BoneMaterialKind::LipMucosa), 224u);
+        }
+      }
+      for (int iu = 0; iu < kPU; ++iu) {
+        for (int iv = 0; iv < kPV; ++iv) {
+          const uint32_t a0 = pl_base + static_cast<uint32_t>(iu * kPV + iv);
+          const uint32_t a1 = pl_base + static_cast<uint32_t>(iu * kPV + (iv + 1) % kPV);
+          const uint32_t b0 = pl_base + static_cast<uint32_t>((iu + 1) * kPV + iv);
+          const uint32_t b1 = pl_base + static_cast<uint32_t>((iu + 1) * kPV + (iv + 1) % kPV);
+          push_tri(a0, b0, b1);
+          push_tri(a0, b1, a1);
+        }
+      }
+    }
+
+    // 3. Translucent Wet Lower-Lid & Upper-Lid Lacrimal Tear Meniscus Ribbons (`EyeTearMeniscus` 198, Pass 2T!)
+    constexpr int kMU = 14, kMV = 6;
+    for (int lid = 0; lid < 2; ++lid) {
+      const bool is_upper_men = (lid == 1);
+      const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      for (int iu = 0; iu <= kMU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
+        const float x_off = s * (-0.0102f + 0.0218f * u) * st_scale;
+        const float arc = std::sin(u * kPi);
+        const float y_off = is_upper_men ? ((0.0018f + 0.0034f * arc) * st_scale)
+                                         : ((-0.0022f - 0.0032f * arc) * st_scale);
+        const float z_off = (0.0088f + (is_upper_men ? 0.0035f : 0.0033f) * arc) * st_scale;
+        const V3 mc = ec + V3{x_off, y_off, z_off};
+        const float mr = (is_upper_men ? (0.00032f + 0.00014f * arc) : (0.00048f + 0.00022f * arc)) * st_scale;
+        for (int iv = 0; iv < kMV; ++iv) {
+          const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
+          const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});
+          push_v(mc + n * mr, n, static_cast<uint8_t>(BoneMaterialKind::EyeTearMeniscus),
+                 is_upper_men ? 228u : 240u);
+        }
+      }
+      for (int iu = 0; iu < kMU; ++iu) {
+        for (int iv = 0; iv < kMV; ++iv) {
+          const uint32_t a0 = men_base + static_cast<uint32_t>(iu * kMV + iv);
+          const uint32_t a1 = men_base + static_cast<uint32_t>(iu * kMV + (iv + 1) % kMV);
+          const uint32_t b0 = men_base + static_cast<uint32_t>((iu + 1) * kMV + iv);
+          const uint32_t b1 = men_base + static_cast<uint32_t>((iu + 1) * kMV + (iv + 1) % kMV);
+          push_tri(a0, b0, b1);
+          push_tri(a0, b1, a1);
+        }
+      }
+    }
+
+    // 4. Separate Outer Convex Transparent Corneal Refractive Dome (`CorneaRefractiveDome` 200, Pass 2T!):
+    //    Sits cleanly 1.7 mm anterior to recessed iris plane -> real glassy octabox catchlight parallax!
+    {
+      constexpr int kCRings = 6;
+      const float theta_c_max = theta_limbus * 1.12f;
+      const uint32_t c_apex = push_v(
+          ec + gaze * (r_globe + cornea_bulge * 1.15f), gaze,
+          static_cast<uint8_t>(BoneMaterialKind::CorneaRefractiveDome), 255u, 0.5f, 0.5f);
+      std::vector<uint32_t> c_starts;
+      c_starts.reserve(kCRings);
+      for (int ir = 1; ir <= kCRings; ++ir) {
+        const float fr = static_cast<float>(ir) / static_cast<float>(kCRings);
+        const float th = fr * theta_c_max;
+        const float sth = std::sin(th), cth = std::cos(th);
+        const float c_lift = cornea_bulge * 1.15f * std::max(0.0f, 1.0f - fr * fr) + 0.00018f * st_scale;
+        const uint8_t fade_ao = static_cast<uint8_t>(std::clamp(std::lround((1.0f - smoothstep01(0.76f, 1.0f, fr)) * 255.0f), 0L, 255L));
+        const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
+        c_starts.push_back(r0);
+        for (int is = 0; is < kSeg; ++is) {
+          const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kSeg);
+          const V3 rad_d = right_g * std::cos(ph) + up_g * std::sin(ph);
+          const V3 dir = norm3(gaze * cth + rad_d * sth);
+          const V3 p = ec + dir * (r_globe + 0.00016f * st_scale) + gaze * c_lift;
+          const V3 nc = norm3(dir + gaze * (0.28f * (1.0f - fr * fr)));
+          push_v(p, nc, static_cast<uint8_t>(BoneMaterialKind::CorneaRefractiveDome), fade_ao, 0.5f, 0.5f);
+        }
+      }
+      for (int is = 0; is < kSeg; ++is) {
+        push_tri(c_apex, c_starts[0] + static_cast<uint32_t>(is), c_starts[0] + static_cast<uint32_t>((is + 1) % kSeg));
+      }
+      for (int r = 0; r + 1 < kCRings; ++r) {
+        for (int is = 0; is < kSeg; ++is) {
+          const uint32_t a0 = c_starts[static_cast<size_t>(r)] + static_cast<uint32_t>(is);
+          const uint32_t a1 = c_starts[static_cast<size_t>(r)] + static_cast<uint32_t>((is + 1) % kSeg);
+          const uint32_t b0 = c_starts[static_cast<size_t>(r + 1)] + static_cast<uint32_t>(is);
+          const uint32_t b1 = c_starts[static_cast<size_t>(r + 1)] + static_cast<uint32_t>((is + 1) % kSeg);
+          push_tri(a0, b0, b1);
+          push_tri(a0, b1, a1);
+        }
+      }
+    }
+
+    // 5. MetaHuman-Style Translucent Eyelid Contact-Shadow Occlusion Shell (`EyeOcclusionShell` 199, Pass 2T!):
+    //    Soft shadow veil curving over upper/canthal sclera & superior iris margin (eliminates pasted-on look!).
+    {
+      constexpr int kORings = 7;
+      constexpr int kOSeg = 28;
+      const float r_occ = r_globe + 0.00042f * st_scale;
+      const uint32_t o_apex = push_v(
+          ec + V3{0.0f, 0.0f, r_occ + cornea_bulge * 1.05f}, V3{0.0f, 0.0f, 1.0f},
+          static_cast<uint8_t>(BoneMaterialKind::EyeOcclusionShell), 0u);
+      std::vector<uint32_t> o_starts;
+      o_starts.reserve(kORings);
+      for (int ir = 1; ir <= kORings; ++ir) {
+        const float fr = static_cast<float>(ir) / static_cast<float>(kORings);
+        const float th = fr * 1.18f;
+        const float sth = std::sin(th), cth = std::cos(th);
+        const float c_l = cornea_bulge * 1.05f * std::max(0.0f, 1.0f - (fr * 1.6f) * (fr * 1.6f));
+        const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
+        o_starts.push_back(r0);
+        for (int is = 0; is < kOSeg; ++is) {
+          const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kOSeg);
+          const float cph = std::cos(ph), sph = std::sin(ph);
+          const V3 dir = norm3({sth * cph, sth * sph, cth});
+          // Soft shadow along upper eyelid overhang (`sph > 0.10`), subtle lower-rim & canthal corners!
+          const float up_sh = smoothstep01(0.05f, 0.62f, sph) * smoothstep01(0.18f, 0.72f, fr);
+          const float lo_sh = smoothstep01(-0.25f, -0.82f, sph) * smoothstep01(0.50f, 0.92f, fr) * 0.36f;
+          const float canth_sh = std::pow(std::fabs(cph), 2.5f) * smoothstep01(0.45f, 0.95f, fr) * 0.42f;
+          const float sh = clamp01(std::max(up_sh * 0.88f, std::max(lo_sh, canth_sh)));
+          const uint8_t sh_u8 = static_cast<uint8_t>(std::clamp(std::lround(sh * 255.0f), 0L, 255L));
+          push_v(ec + dir * r_occ + V3{0.0f, 0.0f, c_l}, dir,
+                 static_cast<uint8_t>(BoneMaterialKind::EyeOcclusionShell), sh_u8);
+        }
+      }
+      for (int is = 0; is < kOSeg; ++is) {
+        push_tri(o_apex, o_starts[0] + static_cast<uint32_t>(is), o_starts[0] + static_cast<uint32_t>((is + 1) % kOSeg));
+      }
+      for (int r = 0; r + 1 < kORings; ++r) {
+        for (int is = 0; is < kOSeg; ++is) {
+          const uint32_t a0 = o_starts[static_cast<size_t>(r)] + static_cast<uint32_t>(is);
+          const uint32_t a1 = o_starts[static_cast<size_t>(r)] + static_cast<uint32_t>((is + 1) % kOSeg);
+          const uint32_t b0 = o_starts[static_cast<size_t>(r + 1)] + static_cast<uint32_t>(is);
+          const uint32_t b1 = o_starts[static_cast<size_t>(r + 1)] + static_cast<uint32_t>((is + 1) % kOSeg);
+          push_tri(a0, b0, b1);
+          push_tri(a0, b1, a1);
+        }
+      }
+    }
+  }
+
+  return mesh;
+}
+
+}  // namespace bs::anatomy::face_detail

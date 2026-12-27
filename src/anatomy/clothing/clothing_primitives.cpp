@@ -384,16 +384,32 @@ void emit_eyeglasses(
       }
     }
 
-    // Temple arm sweeping cleanly over the superior otobasion crease ABOVE the ear helix (ZERO ear cartilage clip!)
-    const V3 t0{ctr.x + sx * r_lens * 1.12f, ey + 0.004f * h_scale, z_plane - 0.001f * h_scale};
-    const V3 t1{sx * 0.075f * h_scale, ey + 0.012f * h_scale, z_plane - 0.054f * h_scale};
-    const V3 t2{sx * 0.074f * h_scale, ey + 0.017f * h_scale, z_plane - 0.104f * h_scale};
-    const V3 t3{sx * 0.072f * h_scale, ey - 0.010f * h_scale, z_plane - 0.126f * h_scale};
-    emit_tube(dst, {t0, t1, t2, t3}, r_rim * 0.82f, r_rim * 0.95f, 6, false, frame_mat, 4u, 0.84f, true);
+    // Lateral endpiece hinge lug + smooth 6-point anatomically-bent temple arm & ear-hook tip (ZERO ear clip!)
+    const V3 lug_c{ctr.x + sx * (r_lens * 1.13f), ey + 0.0032f * h_scale, z_plane - 0.0022f * h_scale};
+    emit_box(dst, lug_c, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+             {0.0032f * h_scale, r_rim * 1.25f, 0.0022f * h_scale},
+             static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 4u, 0.90f);
+    const V3 t0{ctr.x + sx * (r_lens * 1.15f), ey + 0.0032f * h_scale, z_plane - 0.0025f * h_scale};
+    const V3 t1{sx * 0.073f * h_scale, ey + 0.0080f * h_scale, z_plane - 0.036f * h_scale};
+    const V3 t2{sx * 0.075f * h_scale, ey + 0.0135f * h_scale, z_plane - 0.076f * h_scale};
+    const V3 t3{sx * 0.074f * h_scale, ey + 0.0165f * h_scale, z_plane - 0.104f * h_scale};
+    const V3 t4{sx * 0.073f * h_scale, ey + 0.0040f * h_scale, z_plane - 0.120f * h_scale};
+    const V3 t5{sx * 0.071f * h_scale, ey - 0.0145f * h_scale, z_plane - 0.128f * h_scale};
+    emit_tube(dst, {t0, t1, t2, t3, t4, t5}, r_rim * 0.80f, r_rim * 1.05f, 6, false, frame_mat, 4u, 0.84f, true);
+
+    // Delicate gooseneck metal nose-pad arm + contoured translucent nose pad resting on lateral nasal bridge!
+    const V3 pad_root{ctr.x - sx * (r_lens * 0.96f), ey - 0.0010f * h_scale, z_plane - 0.0012f * h_scale};
+    const V3 pad_mid{ctr.x - sx * (r_lens * 1.02f), ey - 0.0042f * h_scale, z_plane - 0.0072f * h_scale};
+    const V3 pad_ctr{sx * 0.0092f * h_scale, ey - 0.0048f * h_scale, z_plane - 0.0102f * h_scale};
+    emit_tube(dst, {pad_root, pad_mid, pad_ctr}, 0.00055f * h_scale, 0.00055f * h_scale, 5, false,
+              static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 4u, 0.84f, true);
+    emit_box(dst, pad_ctr, {0.72f, 0.0f, -sx * 0.69f}, {0.0f, 1.0f, 0.0f}, {sx * 0.69f, 0.0f, 0.72f},
+             {0.0014f * h_scale, 0.0048f * h_scale, 0.0026f * h_scale},
+             static_cast<uint8_t>(BoneMaterialKind::GearOpticalLens), 4u, 0.90f);
 
     if (include_neck_cord) {
       std::vector<V3> cord;
-      cord.push_back(t2);
+      cord.push_back(t3);
       cord.push_back({sx * 0.068f * h_scale, ey - 0.065f * h_scale, z_plane - 0.090f * h_scale});
       cord.push_back({sx * 0.058f * h_scale, ey - 0.135f * h_scale, z_plane - 0.072f * h_scale});
       emit_tube(dst, cord, 0.0011f * h_scale, 0.0011f * h_scale, 5, false,
@@ -504,12 +520,13 @@ void emit_sculpted_boots(
     for (int r = 0; r <= kR; ++r) {
       const float v = static_cast<float>(r) / static_cast<float>(kR);
       const float y = y_sole + (y_cuff - y_sole) * v;
-      // Full forefoot toebox up to `v = 0.28`, sweeping smoothly over the instep `v = 0.28..0.64` into ankle shaft!
-      const float vamp_t = smoothstep01(0.24f, 0.64f, v);
-      const float z_ankle_f = z0 + 0.118f * h_scale;
+      // Generous forefoot toebox up to `v = 0.32`, sweeping smoothly over the dorsal instep `v = 0.32..0.72` into ankle shaft
+      // (eliminates dorsal foot/arch skin poke-through on boots across all builds and contrapposto poses!).
+      const float vamp_t = smoothstep01(0.32f, 0.72f, v);
+      const float z_ankle_f = z0 + 0.132f * h_scale;
       const float z_f = z1 - (z1 - z_ankle_f) * vamp_t;
-      const float z_b = z0 + 0.010f * h_scale * smoothstep01(0.15f, 0.85f, v);
-      const float rxs = 1.01f - 0.15f * smoothstep01(0.38f, 0.92f, v);
+      const float z_b = z0 + 0.008f * h_scale * smoothstep01(0.15f, 0.85f, v);
+      const float rxs = 1.045f - 0.13f * smoothstep01(0.42f, 0.92f, v);
       const float toe_r = 0.24f * (1.0f - vamp_t) + 0.08f * vamp_t;
       const float ao_v = 0.74f + 0.16f * v;
       eval_boot_ring(y, z_f, z_b, rxs, toe_r, ao_v, upper_mat);
@@ -528,9 +545,9 @@ void emit_sculpted_boots(
 
     // 3. Sculpted Dome Toe-Cap Bridge + Padded Leather Ankle Collar + 5 Criss-Cross Boot Laces & Brass Eyelets!
     const float y_mid_vamp = 0.5f * (y_sole + y_toe_top);
-    const V3 toe_p0{cx, y_mid_vamp + 0.008f * h_scale, z0 + 0.135f * h_scale};
-    const V3 toe_p1{cx, y_sole + 0.020f * h_scale, z1 - 0.012f * h_scale};
-    emit_cylinder(dst, toe_p0, toe_p1, rx * 0.90f, rx * 0.64f, 18, true, upper_mat, j_foot, 0.86f);
+    const V3 toe_p0{cx, y_mid_vamp + 0.014f * h_scale, z0 + 0.142f * h_scale};
+    const V3 toe_p1{cx, y_sole + 0.024f * h_scale, z1 - 0.010f * h_scale};
+    emit_cylinder(dst, toe_p0, toe_p1, rx * 0.94f, rx * 0.68f, 18, true, upper_mat, j_foot, 0.86f);
     // Padded collar ring around boot top (`y_cuff`)
     {
       const float z_cf = z0 + 0.118f * h_scale;

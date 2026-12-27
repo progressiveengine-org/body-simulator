@@ -1138,7 +1138,7 @@ document.querySelectorAll(".cam-btns button[data-cam]").forEach(btn => {
   });
 });
 
-const APP_VERSION = "v142";
+const APP_VERSION = "v143";
 const btnFastGpu = document.getElementById("btn-fast-gpu");
 if (btnFastGpu) {
   btnFastGpu.classList.toggle("active", state.fastGpuMode);
@@ -1321,16 +1321,19 @@ function showLoaderError(errMsg, retryFn, allowCancel) {
   if (loaderTimerId) { clearInterval(loaderTimerId); loaderTimerId = null; }
   document.getElementById("load-spin").className = "load-spin err";
   document.getElementById("load-dot").className = "load-dot err";
-  document.getElementById("load-activity-txt").textContent = "Loading paused due to an error.";
+  document.getElementById("load-activity-txt").textContent = `Loading paused due to an error (${APP_BUILD_TAG}).`;
+  const verMsg = (typeof errMsg === "string" && errMsg.includes(APP_VERSION))
+    ? errMsg
+    : `[Body Simulator ${APP_BUILD_TAG}] ${errMsg}`;
   const errBox = document.getElementById("load-err-box");
-  errBox.textContent = errMsg;
+  errBox.textContent = verMsg;
   errBox.className = "load-err-box show";
   document.getElementById("load-actions").className = "load-actions show";
   document.getElementById("load-retry-btn").style.display = "inline-block";
   document.getElementById("load-cancel-btn").style.display = allowCancel ? "inline-block" : "none";
   loaderPendingAction = retryFn;
   const hud = document.getElementById("hud-info");
-  if (hud) hud.textContent = errMsg;
+  if (hud) hud.textContent = verMsg;
 }
 
 function hideLoader() {

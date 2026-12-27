@@ -188,9 +188,10 @@ R"GLSL(void main() {
       float freeEdge = smoothstep(0.76, 0.90, nailT) * hasNailUv;
       float cuticleShadow = (1.0 - smoothstep(0.0, 0.09, nailT)) * hasNailUv;
       vec3 nailBedYoung = mix(vec3(0.68, 0.44, 0.41), vec3(0.80, 0.58, 0.54), ridge * 0.35 + nCnsMid * 0.35);
-      vec3 nailBedOldF  = mix(vec3(0.64, 0.53, 0.37), vec3(0.76, 0.65, 0.46), ridge * 0.52 + nCnsMid * 0.30);
-      vec3 nailBedOldT  = mix(vec3(0.56, 0.43, 0.20), vec3(0.74, 0.59, 0.31), ridge * 0.40 + transRidge * 0.35 + nCnsMid * 0.25);
-      vec3 nailCol = mix(nailBedYoung, mix(nailBedOldF, nailBedOldT, isToe), gerN * (0.72 + 0.22 * isToe));
+      // Phase G8 Photo-Calibrated 90y Nails: flat dull matte pale-taupe ridged fingernails (zero pink gloss!) & thick darkened toenails!
+      vec3 nailBedOldF  = mix(vec3(0.61, 0.56, 0.49), vec3(0.74, 0.69, 0.61), ridge * 0.58 + nCnsMid * 0.26);
+      vec3 nailBedOldT  = mix(vec3(0.48, 0.39, 0.25), vec3(0.65, 0.55, 0.37), ridge * 0.42 + transRidge * 0.36 + nCnsMid * 0.22);
+      vec3 nailCol = mix(nailBedYoung, mix(nailBedOldF, nailBedOldT, isToe), gerN * (0.86 + 0.12 * isToe));
       // Stage 4.31 Acral nail-bed clinical perfusion: cyanosis (blue-violet nailbed) & anemia pallor (blanched bed)!
       float nailAct = step(0.5, uSkinFlags.w);
       float nailCy  = mix(0.0, clamp(uSkinSurface.z, 0.0, 1.0), nailAct);
@@ -198,17 +199,17 @@ R"GLSL(void main() {
       nailCol = mix(nailCol, mix(nailCol * vec3(0.58, 0.62, 1.08), vec3(0.24, 0.25, 0.44), 0.45), nailCy * 0.78);
       nailCol = mix(nailCol, vec3(0.76, 0.68, 0.64), nailPal * 0.52);
       nailCol = mix(nailCol, vec3(0.88, 0.83, 0.78), clamp(lunulaArc, 0.0, 1.0) * 0.62);
-      nailCol = mix(nailCol, mix(vec3(0.90, 0.86, 0.78), mix(vec3(0.82, 0.72, 0.48), vec3(0.68, 0.52, 0.24), isToe), gerN), freeEdge * 0.76);
+      nailCol = mix(nailCol, mix(vec3(0.90, 0.86, 0.78), mix(vec3(0.76, 0.71, 0.61), vec3(0.58, 0.47, 0.28), isToe), gerN), freeEdge * 0.76);
       nailCol *= (1.0 - cuticleShadow * 0.22);
       baseCol = nailCol;
-      n = normalize(n + vec3(cos((vRestPos.y + vRestPos.x) * ridgeFreq) * (0.012 + 0.038 * gerN) * uRelief,
-                             cos(nailT * 38.0) * 0.024 * gerToe * uRelief, 0.0));
-      rough = mix(0.18, mix(0.40, 0.54, isToe), gerN * 0.78 + freeEdge * 0.22);
-      sss = mix(0.48, mix(0.28, 0.14, isToe), gerN);
-      coat = mix(0.68, mix(0.28, 0.14, isToe), gerN);
-      coatRough = mix(0.065, mix(0.17, 0.28, isToe), gerN);
+      n = normalize(n + vec3(cos((vRestPos.y + vRestPos.x) * ridgeFreq) * (0.012 + 0.056 * gerN) * uRelief,
+                             cos(nailT * 38.0) * 0.028 * gerToe * uRelief, 0.0));
+      rough = mix(0.18, mix(0.56, 0.64, isToe), gerN * 0.84 + freeEdge * 0.16);
+      sss = mix(0.48, mix(0.20, 0.10, isToe), gerN);
+      coat = mix(0.68, mix(0.15, 0.10, isToe), gerN);
+      coatRough = mix(0.065, mix(0.26, 0.34, isToe), gerN);
       f0Scalar = 0.046;
-      sssTint = mix(vec3(0.95, 0.48, 0.42), mix(vec3(0.86, 0.68, 0.40), vec3(0.76, 0.56, 0.22), isToe), gerN);
+      sssTint = mix(vec3(0.95, 0.48, 0.42), mix(vec3(0.78, 0.68, 0.54), vec3(0.68, 0.54, 0.30), isToe), gerN);
     } else if (vMat > 195.5) {
       // 196 GearOpticalLens: crystal anti-reflective dielectric glass/polycarbonate eyeglass & goggle lenses
       baseCol = vec3(0.06, 0.11, 0.14);
@@ -265,14 +266,14 @@ R"GLSL(void main() {
       // Combines macro vertical gravity folds (~6 cm), joint-localized elbow/axilla/waist tension pleats, and fine ripple!
       float cMacro = sin(vRestPos.x * 38.0 + vRestPos.z * 26.0 + nCnsMac * 5.8) * 0.55
                    + cos(vRestPos.y * 34.0 + vRestPos.x * 24.0 + nCnsMac * 4.4) * 0.45;
-      float jointBand = smoothstep(0.08, 0.0, abs(vRestPos.y - 1.15))   // Elbow / mid-torso crease band
-                      + smoothstep(0.09, 0.0, abs(vRestPos.y - 1.36))   // Axilla / deltoid tension rays
-                      + smoothstep(0.09, 0.0, abs(vRestPos.y - 0.99));  // Waist / belt gathering band
+      float jointBand = (1.0 - smoothstep(0.0, 0.08, abs(vRestPos.y - 1.15)))   // Elbow / mid-torso crease band
+                      + (1.0 - smoothstep(0.0, 0.09, abs(vRestPos.y - 1.36)))   // Axilla / deltoid tension rays
+                      + (1.0 - smoothstep(0.0, 0.09, abs(vRestPos.y - 0.99)));  // Waist / belt gathering band
       float cJoint = sin(vRestPos.y * 86.0 - abs(vRestPos.x) * 48.0 + nCnsMid * 4.6) * clamp(jointBand, 0.25, 1.25);
       float cFine  = cos(vRestPos.y * 145.0 + vRestPos.z * 52.0 + nCnsMid * 4.0) * 0.35;
       float cFold  = clamp(cMacro * 0.52 + cJoint * 0.36 + cFine * 0.22, -1.0, 1.0);
       // Stitched armhole scye seam separating shoulder cap from torso (breaks smooth one-piece neoprene illusion!)
-      float scyeBand = smoothstep(0.011, 0.0025, abs(abs(vRestPos.x) - 0.162)) *
+      float scyeBand = (1.0 - smoothstep(0.0025, 0.011, abs(abs(vRestPos.x) - 0.162))) *
                        smoothstep(1.24, 1.31, vRestPos.y) * (1.0 - smoothstep(1.44, 1.49, vRestPos.y));
       // Subtle tailored double-needle outseam topstitching along lateral trouser & sleeve seams!
       float outseamLine = smoothstep(0.82, 0.98, abs(nGeo.x)) * (1.0 - smoothstep(0.0022, 0.0068, abs(vRestPos.z + 0.004)));
@@ -307,20 +308,22 @@ R"GLSL(void main() {
         clothBumpScale = 0.042;
         rough = 0.83; epimysSheen = 0.36;
       } else if (vMat > 189.5 && vMat < 190.5) {
-        // 190 ClothLayer1Shirt: crisp medical scrub / blouse OR multi-band workwear plaid flannel!
+        // 190 ClothLayer1Shirt: crisp medical scrub / blouse OR orthogonal triplanar tartan plaid flannel!
         if (uClothPattern.x > 0.20) {
-          float ux = vRestPos.x * 36.0 + vRestPos.z * 36.0;
-          float uy = vRestPos.y * 36.0;
-          float bx = smoothstep(0.58, 0.72, abs(sin(ux * 3.14159)));
-          float by = smoothstep(0.58, 0.72, abs(sin(uy * 3.14159)));
-          float thinX = smoothstep(0.92, 0.98, abs(cos(ux * 3.14159)));
-          float thinY = smoothstep(0.92, 0.98, abs(cos(uy * 3.14159)));
+          // True orthogonal triplanar plaid (`x` on front/back, `z` on flanks/sleeves -> ZERO melted contour rings!)
+          float sideBlend = smoothstep(0.38, 0.72, abs(nGeo.x));
+          float ux = mix(vRestPos.x, vRestPos.z, sideBlend) * 42.0;
+          float uy = vRestPos.y * 42.0;
+          float bx = smoothstep(0.56, 0.70, abs(sin(ux * 3.14159)));
+          float by = smoothstep(0.56, 0.70, abs(sin(uy * 3.14159)));
+          float thinX = smoothstep(0.92, 0.98, abs(cos(ux * 3.14159))) * fRib;
+          float thinY = smoothstep(0.92, 0.98, abs(cos(uy * 3.14159))) * fRib;
           vec3 darkCheck = vec3(0.045, 0.052, 0.042);
           vec3 rustAccent = vec3(0.32, 0.14, 0.06);
-          vec3 creamLine = vec3(0.54, 0.46, 0.34);
+          vec3 creamLine = vec3(0.52, 0.44, 0.32);
           fabCol = mix(fabCol, darkCheck, clamp((bx + by) * 0.48 * uClothPattern.x, 0.0, 0.78));
-          fabCol = mix(fabCol, rustAccent, bx * by * 0.65 * uClothPattern.x);
-          fabCol = mix(fabCol, creamLine, clamp((thinX + thinY) * 0.55 * uClothPattern.x, 0.0, 0.65));
+          fabCol = mix(fabCol, rustAccent, bx * by * 0.62 * uClothPattern.x);
+          fabCol = mix(fabCol, creamLine, clamp((thinX + thinY) * 0.48 * uClothPattern.x, 0.0, 0.60));
         }
         fabCol *= (0.89 + 0.18 * weave);
         clothBump = weave * 0.46 + cFold * 0.54;
@@ -350,15 +353,18 @@ R"GLSL(void main() {
         rough = mix(0.86, 0.50, wax * 0.68);
         epimysSheen = mix(0.58, 0.28, wax);
       }
-      // Stage 4.38 Photographic Fold-Trough Cavity Darkening, Armhole Seam Shadow & Worn Ridge Patina!
+      // Stage 4.38 + Tactile Weave 2.0: Woven yarn slub variation, crisp fold troughs, armhole seam AO & Charlie micro-fuzz!
+      float yarnSlub  = fbm3(vec3(vRestPos.x * 340.0, vRestPos.y * 82.0, vRestPos.z * 340.0)) * 0.52
+                      + fbm3(vec3(vRestPos.x * 82.0, vRestPos.y * 340.0, vRestPos.z * 82.0)) * 0.48;
+      float slubMod   = mix(1.0, 0.84 + 0.32 * yarnSlub, clamp(fRib * 0.85 + 0.25, 0.0, 1.0));
       float fold01    = clamp(cFold * 0.5 + 0.5, 0.0, 1.0);
-      float foldPeak  = smoothstep(0.62, 0.96, fold01) * smoothstep(0.45, 0.92, bakedAo);
-      float foldTrough = 1.0 - smoothstep(0.06, 0.46, fold01);
-      fabCol *= (0.76 + 0.32 * fold01) * (1.0 - 0.24 * scyeBand);
-      fabCol = mix(fabCol, min(vec3(0.92), fabCol * 1.18 + vec3(0.018, 0.017, 0.015)), foldPeak * 0.32);
-      fabCol = mix(fabCol, fabCol * 0.72, foldTrough * 0.38);
-      clothBump += cFold * 0.42 - scyeBand * 0.35;
-      clothBumpScale *= 1.55;
+      float foldPeak  = smoothstep(0.60, 0.96, fold01) * smoothstep(0.45, 0.92, bakedAo);
+      float foldTrough = 1.0 - smoothstep(0.05, 0.48, fold01);
+      fabCol *= (0.72 + 0.36 * fold01) * (1.0 - 0.30 * scyeBand) * slubMod;
+      fabCol = mix(fabCol, min(vec3(0.92), fabCol * 1.22 + vec3(0.022, 0.020, 0.018)), foldPeak * 0.34);
+      fabCol = mix(fabCol, fabCol * 0.64, foldTrough * 0.44);
+      clothBump += cFold * 0.48 + (yarnSlub - 0.5) * 0.36 - scyeBand * 0.42;
+      clothBumpScale *= 1.85;
       // Screen-space tangent normal perturbation for authentic woven textile thread & crisp 3D fold shading!
       {
         vec3 dPdxC = dFdx(vWorldPos), dPdyC = dFdy(vWorldPos);
@@ -376,7 +382,9 @@ R"GLSL(void main() {
       }
       baseCol = fabCol;
       coat = 0.0; f0Scalar = 0.036; sss = 0.04;
-      epimysCol = min(vec3(1.0), fabCol * 1.45 + vec3(0.14));
+      // Desaturated bright cotton/wool Charlie velvet rim fuzz (replaces shiny clay edge highlight!)
+      float fabLum = dot(fabCol, vec3(0.2126, 0.7152, 0.0722));
+      epimysCol = min(vec3(0.96), mix(fabCol, vec3(fabLum), 0.48) * 1.45 + vec3(0.18));
     } else if (vMat > 185.5) {
       // Stage 3 (v112) Marschner (2003) / Chiang (2016) Physical Alpha-Keratin Hair Strands (186=Pigmented, 187=Silver-Gray):
       // Uses exact 3D strand tangent in `vFiberDir`, longitudinal micro-striations, and dual-lobe cuticle anisotropy!
@@ -397,22 +405,23 @@ R"GLSL(void main() {
       float strandMel = (fibH.x - 0.5) * 0.24 + (nCnsMid - 0.5) * 0.16;
       vec3 pigVaried = clamp(pigCol * vec3(1.0 + strandMel * 1.05, 1.0 + strandMel * 0.88, 1.0 + strandMel * 0.65),
                              vec3(0.008), vec3(0.92));
-      vec3 silverCol = mix(vec3(0.42, 0.43, 0.46), vec3(0.72, 0.73, 0.76), fibH.x * 0.58 + nCnsMid * 0.42);
-      vec3 strandCol = isGrayStrand ? silverCol : (pigVaried * (0.82 + 0.42 * fibH.x) * (0.88 + 0.24 * nCnsMac));
-      // Albedo-dependent multiple-scattering root floor: blonde & ginger hair transmits light deep into canopy
-      // while Zinke Dual Scattering handles optical-depth shading once (fixes 4x AO crush on light/red hair!).
+      // Warm organic ivory-silver & peppered ash variation (eliminates cold chalky blue-gray plastic beards/hair!)
+      float ashSalt = smoothstep(0.28, 0.82, nCnsMac * 0.55 + nCnsMid * 0.45);
+      vec3 silverCol = mix(vec3(0.36, 0.35, 0.34), vec3(0.80, 0.79, 0.76), clamp(fibH.x * 0.44 + ashSalt * 0.56, 0.0, 1.0));
+      vec3 strandCol = isGrayStrand ? silverCol : (pigVaried * (0.84 + 0.38 * fibH.x) * (0.88 + 0.24 * nCnsMac));
+      // Albedo-dependent multiple-scattering root floor with natural depth under beard & scalp canopy!
       float hairLuma = dot(isGrayStrand ? silverCol : pigCol, vec3(0.2126, 0.7152, 0.0722));
-      float rootFloor = mix(0.46, 0.78, smoothstep(0.06, 0.42, hairLuma));
+      float rootFloor = mix(0.36, 0.68, smoothstep(0.06, 0.48, hairLuma));
       baseCol = strandCol * mix(rootFloor, 1.08, smoothstep(0.14, 0.88, rootTip));
-      n = normalize(n + bHair * (fibH.y * 0.16 * uRelief));
-      rough = clamp(hairRough + (1.0 - fibH.x) * 0.12, 0.24, 0.62);
+      n = normalize(n + bHair * (fibH.y * 0.10 * uRelief));
+      rough = clamp(hairRough + (1.0 - fibH.x) * 0.10, 0.24, 0.62);
       anisoRoughT = clamp(hairRough * 0.65, 0.14, 0.34);
       anisoRoughB = clamp(hairRough * 1.95, 0.45, 0.80);
-      sss = isGrayStrand ? 0.28 : 0.22;
+      sss = isGrayStrand ? 0.34 : 0.22;
       coat = 0.0; coatRough = 0.28; f0Scalar = 0.040;
-      epimysSheen = isGrayStrand ? 0.10 : 0.06;
-      epimysCol = isGrayStrand ? vec3(0.76, 0.78, 0.82) : min(vec3(0.85), baseCol * 1.85);
-      sssTint = isGrayStrand ? vec3(0.70, 0.72, 0.76) : min(vec3(0.95), baseCol * 2.10 + vec3(0.012, 0.005, 0.002));
+      epimysSheen = isGrayStrand ? 0.14 : 0.06;
+      epimysCol = isGrayStrand ? vec3(0.84, 0.82, 0.78) : min(vec3(0.85), baseCol * 1.85);
+      sssTint = isGrayStrand ? vec3(0.80, 0.78, 0.74) : min(vec3(0.95), baseCol * 2.10 + vec3(0.012, 0.005, 0.002));
     } else if (vMat > 184.5) {
       // 185 MammaryParenchyma (+28 HU): soft blush-ivory compound tubuloalveolar mammary acini & fibrous septa
       vec3 wMp = vec3(nCnsMac, fbm3(vRestPos * 58.0 + vec3(4.1, 2.3, 1.7)), nCnsMid);

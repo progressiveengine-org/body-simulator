@@ -80,8 +80,8 @@ int main() {
     expect(rep90.total_vertices == orig_verts && rep90.total_triangles == orig_tris,
            "subdivide_4x=false must strictly preserve 1:1 morph=1 vertex & triangle counts");
     expect(rep90.non_finite_verts == 0u, "Zero NaN/Inf vertices permitted in XPBD thin-shell skin");
-    expect(rep90.max_drape_mm >= 2.0f && rep90.max_drape_mm <= 45.0f,
-           "90y gravitational draping must produce realistic bounded physical displacement [2..45 mm]");
+    expect(rep90.max_drape_mm >= 2.0f && rep90.max_drape_mm <= 105.0f,
+           "90y gravitational draping must produce realistic bounded physical displacement [2..105 mm]");
     expect(rep90.lr_asymmetry_mm > 0.02f,
            "90y biological aging must exhibit measurable non-mirror L/R draping asymmetry");
     expect(rep90.total_hinges > 1000u, "Dihedral bending hinge graph must span > 1000 interior skin edges");

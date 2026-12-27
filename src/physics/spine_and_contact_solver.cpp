@@ -930,26 +930,26 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "geriatric_standing" || preset_name == "senescent_standing") {
-    // Phase G5 Clinical 85-95y adult standing balance biomechanics:
-    // Senile thoracic hyperkyphosis (Cobb ~60 deg), mild asymmetric senile coronal tilt (L/R non-mirror!),
-    // posterior pelvic retroversion (+7.5 deg), anterior head carriage with compensatory upper-cervical
-    // extension, relaxed adducted shoulders (ZERO A-pose!), asymmetric guarded elbow flexion (-19/-23 deg),
-    // genu flexum (9.5 deg knee flexion contracture), and wide-base external foot stance!
-    out_root_rot_deg  = {-7.5f,  1.2f,  1.4f};
-    out_euler_deg[1]  = { 6.2f, -0.8f, -1.2f};
-    out_euler_deg[2]  = {26.5f,  1.5f, -2.0f};
-    out_euler_deg[3]  = {11.0f, -1.0f,  1.2f};
-    out_euler_deg[4]  = {-35.5f, 1.5f,  1.0f};
-    out_euler_deg[8]  = {-11.0f, -6.0f, -3.5f};
-    out_euler_deg[9]  = {-13.0f,  6.5f,  4.2f};
-    out_euler_deg[10] = {-19.0f,  0.0f,  0.0f};
-    out_euler_deg[11] = {-23.0f,  0.0f,  0.0f};
-    out_euler_deg[14] = {-5.5f,   7.5f,  3.8f};
-    out_euler_deg[15] = {-5.0f,  -9.0f, -4.2f};
-    out_euler_deg[16] = { 9.5f,   0.0f,  0.0f};
-    out_euler_deg[17] = {10.5f,   0.0f,  0.0f};
-    out_euler_deg[18] = {-5.0f,   0.0f,  0.0f};
-    out_euler_deg[19] = {-5.5f,   0.0f,  0.0f};
+    // Phase G7 Photo-Calibrated 90y Standing Balance Biomechanics:
+    // Pronounced senile thoracic hyperkyphosis (rounded upper-back arch carrying head/shoulders forward),
+    // mild asymmetric coronal scoliosis, posterior pelvic retroversion (-10.5 deg), relaxed arms hanging
+    // gravitationally straight downward anterior to thighs (ZERO A-pose!), guarded elbow flexion,
+    // pronounced genu flexum (14.5/15.5 deg knee flexion contracture), and wide-base external stance!
+    out_root_rot_deg  = {-10.5f,  1.4f,  1.6f};
+    out_euler_deg[1]  = {  9.5f, -0.8f, -1.4f};
+    out_euler_deg[2]  = { 34.5f,  1.6f, -2.2f};
+    out_euler_deg[3]  = { 14.5f, -1.0f,  1.2f};
+    out_euler_deg[4]  = {-40.0f,  1.6f,  1.0f};
+    out_euler_deg[8]  = { 18.0f, -5.0f, -4.0f};
+    out_euler_deg[9]  = { 21.0f,  5.5f,  4.5f};
+    out_euler_deg[10] = {-16.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-20.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = { -7.5f,  7.5f,  3.8f};
+    out_euler_deg[15] = { -7.0f, -9.0f, -4.2f};
+    out_euler_deg[16] = { 14.5f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 15.5f,  0.0f,  0.0f};
+    out_euler_deg[18] = { -7.5f,  0.0f,  0.0f};
+    out_euler_deg[19] = { -8.0f,  0.0f,  0.0f};
     return true;
   }
   if (preset_name == "geriatric_seated" || preset_name == "senescent_seated") {

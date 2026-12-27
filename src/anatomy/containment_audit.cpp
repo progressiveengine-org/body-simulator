@@ -1044,15 +1044,24 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
         const float dp = std::min(sg.push_m[vi], rem_cap);
         if (dp <= 1e-6f) continue;
         const V3 n = norm3({sm.normals[vi * 3u], sm.normals[vi * 3u + 1u], sm.normals[vi * 3u + 2u]});
-        sm.positions[vi * 3u] += n.x * dp;
-        sm.positions[vi * 3u + 1u] += n.y * dp;
-        sm.positions[vi * 3u + 2u] += n.z * dp;
+        const V3 p_sk_old{sm.positions[vi * 3u], sm.positions[vi * 3u + 1u], sm.positions[vi * 3u + 2u]};
+        const V3 p_sk_new = p_sk_old + n * dp;
         if (sat_match) {
+          const V3 p_sat_old{sat_match->positions[vi * 3u], sat_match->positions[vi * 3u + 1u], sat_match->positions[vi * 3u + 2u]};
+          const V3 d_orig = p_sk_old - p_sat_old;
           const float sat_dp = dp * 0.85f;
-          sat_match->positions[vi * 3u] += n.x * sat_dp;
-          sat_match->positions[vi * 3u + 1u] += n.y * sat_dp;
-          sat_match->positions[vi * 3u + 2u] += n.z * sat_dp;
+          V3 p_sat_new = p_sat_old + n * sat_dp;
+          // Preserve >= original dermal thickness so sharp geriatric creases never compress Skin-to-SAT clearance!
+          if (len2_3(p_sk_new - p_sat_new) < len2_3(d_orig)) {
+            p_sat_new = p_sk_new - d_orig;
+          }
+          sat_match->positions[vi * 3u] = p_sat_new.x;
+          sat_match->positions[vi * 3u + 1u] = p_sat_new.y;
+          sat_match->positions[vi * 3u + 2u] = p_sat_new.z;
         }
+        sm.positions[vi * 3u] = p_sk_new.x;
+        sm.positions[vi * 3u + 1u] = p_sk_new.y;
+        sm.positions[vi * 3u + 2u] = p_sk_new.z;
         total_push_per_part[sg.part_idx][vi] += dp;
         part_modified = true;
       }

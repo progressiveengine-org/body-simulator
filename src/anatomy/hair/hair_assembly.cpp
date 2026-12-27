@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * `HairBuildState` state resolution, shared strand-material / auricle-deflection /
+ * Cosserat-XPBD helpers and the public `bs::anatomy::attach_hair_to_skeleton` entry
+ * point that drives the six follicle-anchored `Hair_*` layers.
+ */
+#include "anatomy/hair/hair_build_state.h"
+
+namespace bs::anatomy::hair_detail {
+
+bool HairBuildState::prepare() {
+  res.shader = evaluate_hair_shader_uniforms(genotype);
+  gp = evaluate_human_genotype(genotype);
+
+  // Remove any previously attached Stage 3 Hair_* layers cleanly
+  std::erase_if(skel.parts, [](const ProceduralBoneMesh& p) {
+    return p.name.rfind("Hair_", 0) == 0;
+  });
+
+  // Locate live `Skin_HeadFace` + `BFAC0001` atlas (follicles anchor 1:1 to live morphed & FACS face!)
+  face = nullptr;
+  for (const auto& p : skel.parts) {
+    if (p.name == "Skin_HeadFace" && !p.positions.empty()) {
+      face = &p;
+      break;
+    }
+
+  }
+  atlas = FaceAtlas::global();
+  if (!face || !atlas || !atlas->is_loaded()) return false;
+
+  nv = face->positions.size() / 3u;
+  if (nv != static_cast<size_t>(atlas->num_verts_)) return false;
+
+  // Resolve hairstyle preset
+  style = opt.style;
+  if (style == HairStylePreset::AutoFromCharacter) {
+    CharacterGenotypePreset cp{};
+    if (parse_character_genotype_preset(genotype.preset_id, cp)) {
+      style = default_hairstyle_for_character(cp);
+    } else {
+      style = (genome.sex == BiologicalSex::Male) ? HairStylePreset::LukasSideSweep : HairStylePreset::CanonicalShoulderWaves;
+    }
+  }
+  if (opt.preserve_morph_topology) {
+    style = HairStylePreset::LukasSideSweep;  // Uniform fixed-topology classic cut for 1:1 WebGL2 morphing
+  }
+  res.resolved_style = style;
+
+  h_scale = clampf(static_cast<float>(genome.height_m) / 1.74f, 0.78f, 1.30f);
+  is_male = (genome.sex == BiologicalSex::Male);
+  age_f = clampf(static_cast<float>(genome.age_years), 18.0f, 95.0f);
+  ger_thin = smoothstep01(70.0f, 92.0f, age_f);
+  gray_frac = clamp01(std::max(gp.hair_graying_fraction_01, 0.98f * ger_thin));
+  shaft_scale = clampf(gp.hair_shaft_diameter_um / 72.0f, 0.80f, 1.32f) * (1.0f - 0.30f * ger_thin);
+  dens_sc = (opt.preserve_morph_topology ? 0.55f : clampf(opt.density_scale, 0.35f, 1.50f)) *
+            (opt.preserve_morph_topology ? 1.0f : (1.0f - 0.52f * ger_thin));
+
+  // Extract live face positions, normals, head center & live sculpted bilateral auricle bounds (Stage 4.21 ear-tuck collider!)
+  f_pos.assign(nv, V3{});
+  f_nrm.assign(nv, V3{});
+  V3 bmin{1e9f, 1e9f, 1e9f}, bmax{-1e9f, -1e9f, -1e9f};
+  ear_min_y = 1e9f;
+  ear_max_y = -1e9f;
+  ear_z_post = 1e9f;
+  ear_z_ant = -1e9f;
+  ear_x_root = 1e9f;
+  size_t ear_v_cnt = 0u;
+  for (size_t i = 0; i < nv; ++i) {
+    f_pos[i] = {face->positions[i * 3u], face->positions[i * 3u + 1u], face->positions[i * 3u + 2u]};
+    f_nrm[i] = norm3({face->normals[i * 3u], face->normals[i * 3u + 1u], face->normals[i * 3u + 2u]});
+    bmin.x = std::min(bmin.x, f_pos[i].x); bmax.x = std::max(bmax.x, f_pos[i].x);
+    bmin.y = std::min(bmin.y, f_pos[i].y); bmax.y = std::max(bmax.y, f_pos[i].y);
+    bmin.z = std::min(bmin.z, f_pos[i].z); bmax.z = std::max(bmax.z, f_pos[i].z);
+    if (atlas->facs_weights[i * 8u + 7u] >= 90u) {
+      ear_min_y = std::min(ear_min_y, f_pos[i].y);
+      ear_max_y = std::max(ear_max_y, f_pos[i].y);
+      ear_z_post = std::min(ear_z_post, f_pos[i].z);
+      ear_z_ant = std::max(ear_z_ant, f_pos[i].z);
+      ear_x_root = std::min(ear_x_root, std::fabs(f_pos[i].x));
+      ++ear_v_cnt;
+    }
+  }
+  head_c = V3{0.0f, bmax.y - 0.118f * h_scale, 0.5f * (bmin.z + bmax.z) - 0.010f * h_scale};
+  if (ear_v_cnt < 12u) {
+    ear_min_y = head_c.y - 0.036f * h_scale;
+    ear_max_y = head_c.y + 0.022f * h_scale;
+    ear_z_post = head_c.z - 0.036f * h_scale;
+    ear_z_ant = head_c.z + 0.018f * h_scale;
+    ear_x_root = 0.068f * h_scale;
+  }
+
+  // Smooth bilateral auricle ear-tuck deflection zone so scalp strands sweep cleanly over/around pinna
+
+  collider.build(*face, head_c);
+
+  // Stage 4.12: Build live multi-body anatomical collision rig (72x48 head shell + neck + shoulders + upper thorax)
+  // and couple wet-hair optical darkening & sleeker longitudinal specular roughness into Chiang hair shader!
+  hair_wet = clamp01(opt.physics.wetness_01);
+  if (hair_wet > 0.01f) {
+    const float dark_w = 1.0f - 0.34f * hair_wet;
+    res.shader.hair_color[0] *= dark_w;
+    res.shader.hair_color[1] *= dark_w;
+    res.shader.hair_color[2] *= dark_w;
+    res.shader.hair_params[2] = std::max(0.14f, res.shader.hair_params[2] * (1.0f - 0.36f * hair_wet));
+  }
+  phys_rig = physics::build_hair_collision_rig_from_skeleton(
+      skel, genome, {head_c.x, head_c.y, head_c.z});
+  phys_rig.head.n_phi = HeadSurfaceCollider::kPhi;
+  phys_rig.head.n_theta = HeadSurfaceCollider::kTheta;
+  phys_rig.head.r_grid = collider.r_max.data();
+
+  const float wind_mag = std::sqrt(opt.physics.wind_mps[0] * opt.physics.wind_mps[0] +
+                                   opt.physics.wind_mps[1] * opt.physics.wind_mps[1] +
+                                   opt.physics.wind_mps[2] * opt.physics.wind_mps[2]);
+  run_xpbd_physics = !opt.preserve_morph_topology && opt.physics.enable_physics &&
+                      (wind_mag > 0.05f || hair_wet > 0.05f ||
+                       std::fabs(opt.physics.gravity_mps2[0]) > 0.25f ||
+                       std::fabs(opt.physics.gravity_mps2[2]) > 0.25f);
+
+  return true;
+}
+
+/// Smooth bilateral auricle ear-tuck deflection zone so scalp strands sweep cleanly over/around pinna
+/// without EVER teleporting a ribbon segment straight through the ear concha or external acoustic meatus!
+V3 HairBuildState::deflect_around_auricles(V3 q) const {
+  const float ax = std::fabs(q.x);
+  if (ax <= ear_x_root - 0.016f * h_scale) return q;
+  const float y_lo = ear_min_y - 0.008f * h_scale;
+  const float y_hi = ear_max_y + 0.011f * h_scale;
+  const float z_lo = ear_z_post - 0.010f * h_scale;
+  const float z_hi = ear_z_ant + 0.009f * h_scale;
+  if (q.y <= y_lo || q.y >= y_hi || q.z <= z_lo || q.z >= z_hi) return q;
+  const float wx = smoothstep01(ear_x_root - 0.016f * h_scale, ear_x_root + 0.002f * h_scale, ax);
+  const float wy = smoothstep01(y_lo, y_lo + 0.009f * h_scale, q.y) *
+                   (1.0f - smoothstep01(y_hi - 0.009f * h_scale, y_hi, q.y));
+  const float wz = smoothstep01(z_lo, z_lo + 0.009f * h_scale, q.z) *
+                   (1.0f - smoothstep01(z_hi - 0.008f * h_scale, z_hi, q.z));
+  const float w = clamp01(wx * wy * wz);
+  if (w < 1e-4f) return q;
+  const float ear_z_mid = 0.5f * (ear_z_post + ear_z_ant) + 0.004f * h_scale;
+  if (q.y > ear_max_y - 0.010f * h_scale) {
+    // Arch cleanly superior over the helical rim without dropping into the concha!
+    q.y = std::max(q.y, ear_max_y + 0.009f * h_scale * std::max(0.75f, w));
+  } else if (q.z >= ear_z_mid) {
+    // Keep preauricular sideburn strands cleanly ANTERIOR to the tragus (NEVER jump across the ear canal!)
+    const float z_ant_clear = ear_z_ant + 0.0095f * h_scale;
+    q.z = q.z + (z_ant_clear - q.z) * std::max(0.85f, w);
+  } else {
+    // Tuck retroauricular strands smoothly POSTERIOR behind the pinna into the mastoid sulcus!
+    const float z_tuck = ear_z_post - 0.0095f * h_scale;
+    q.z = q.z + (z_tuck - q.z) * std::max(0.85f, w);
+  }
+  return q;
+}
+
+/// Pigmented (`HairStrand` 186) vs silver-white (`HairStrand` 187) strand material picker.
+/// Temple-first IRF4 graying pattern for realistic 45y-95y salt-and-pepper & silver hair!
+uint8_t HairBuildState::pick_strand_mat(uint32_t seed, const V3& root_p, bool is_beard) {
+  if (gray_frac < 0.02f) return static_cast<uint8_t>(BoneMaterialKind::HairStrand);
+  const float temple_w = smoothstep01(0.052f * h_scale, 0.078f * h_scale, std::fabs(root_p.x)) *
+                         smoothstep01(head_c.z - 0.03f * h_scale, head_c.z + 0.04f * h_scale, root_p.z);
+  // Above 85% graying (ages 78-95y), smoothly unify to full pearlescent silver-white with zero zebra stripes!
+  const float senile_unify = smoothstep01(0.84f, 0.96f, gray_frac);
+  const float base_mul = 0.88f + 0.16f * senile_unify;
+  const float prob = clamp01(gray_frac * (is_beard ? 1.15f : (base_mul + 0.45f * temple_w * (1.0f - senile_unify))));
+  if (rand01(seed ^ 0x9E3779B9u) < prob) {
+    ++res.gray_strands;
+    return static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
+  }
+  return static_cast<uint8_t>(BoneMaterialKind::HairStrand);
+}
+
+void HairBuildState::apply_xpbd_to_spine(std::vector<V3>& sp, uint32_t seed, float stiff_m) {
+  if (!run_xpbd_physics || sp.size() < 3u) return;
+  std::vector<std::array<float, 3>> arr(sp.size());
+  for (size_t i = 0; i < sp.size(); ++i) arr[i] = {sp[i].x, sp[i].y, sp[i].z};
+  const auto pr = physics::solve_single_hair_strand_xpbd(arr, phys_rig, opt.physics, seed, stiff_m);
+  res.physics_report.strands_solved += pr.strands_solved;
+  res.physics_report.total_nodes += pr.total_nodes;
+  res.physics_report.collision_pushes += pr.collision_pushes;
+  res.physics_report.non_finite_nodes += pr.non_finite_nodes;
+  res.physics_report.max_length_strain_pct = std::max(res.physics_report.max_length_strain_pct, pr.max_length_strain_pct);
+  res.physics_report.max_tip_displacement_mm = std::max(res.physics_report.max_tip_displacement_mm, pr.max_tip_displacement_mm);
+  for (size_t i = 0; i < sp.size(); ++i) sp[i] = {arr[i][0], arr[i][1], arr[i][2]};
+}
+
+}  // namespace bs::anatomy::hair_detail
+
+namespace bs::anatomy {
+
+/// Attaches Stage 3 (`Hair_Scalp`, `Hair_Eyebrows`, `Hair_Eyelashes`, `Hair_FacialBeard`) plus
+/// the Stage 4.12/4.25 vellus and body-hair layers onto the live skeleton.
+HairBuildResult attach_hair_to_skeleton(
+    ProceduralSkeleton& skel,
+    const BodyGenome& genome,
+    const HumanGenotype& genotype,
+    const HairBuildOptions& opt) {
+  hair_detail::HairBuildState state(skel, genome, genotype, opt);
+  if (!state.prepare()) return state.res;
+  state.build_scalp_layer();
+  state.build_eyebrows_layer();
+  state.build_eyelashes_layer();
+  state.build_beard_layer();
+  state.build_vellus_layer();
+  state.build_pubic_axillary_layer();
+  return state.res;
+}
+
+}  // namespace bs::anatomy
