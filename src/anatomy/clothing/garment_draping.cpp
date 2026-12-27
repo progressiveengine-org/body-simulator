@@ -1084,6 +1084,86 @@ void append_draped_garment(
 
   // Emit sculpted tailored 3D collar / turned-down Revers / standing storm collar / hoodie hood / shawl!
   emit_tailored_collar(dst, na, gs, h_scale);
+
+  // Stage 4.40 Tailored Lower-Garment 3D Waistband, 5 Belt Loops, Stitched Fly Placket & Top Button:
+  // Locks 100% flush to the live upper trouser contour so trousers read like real denim/cargo pants, not flat tubes!
+  if (gs.is_lower_garment && gs.y_top_h > 0.90f && gs.y_bottom_h < 0.75f) {
+    constexpr int kWB = 36;
+    std::array<V3, kWB> wb_pts{};
+    std::array<int, kWB> wb_cnt{};
+    const float y_wb = gs.y_top_h * h_scale;
+    for (size_t li = 0; li < lnv; ++li) {
+      if (std::fabs(cur_p[li].y - y_wb) < 0.022f * h_scale) {
+        const float ang = std::atan2(cur_p[li].x, cur_p[li].z);
+        const int bi = std::clamp(static_cast<int>(((ang + kPi) / (2.0f * kPi)) * static_cast<float>(kWB)), 0, kWB - 1);
+        wb_pts[static_cast<size_t>(bi)] = wb_pts[static_cast<size_t>(bi)] + cur_p[li];
+        ++wb_cnt[static_cast<size_t>(bi)];
+      }
+    }
+    std::vector<V3> wb_ring;
+    wb_ring.reserve(kWB);
+    V3 wb_ctr{};
+    int valid_bins = 0;
+    for (int i = 0; i < kWB; ++i) {
+      if (wb_cnt[static_cast<size_t>(i)] > 0) {
+        wb_pts[static_cast<size_t>(i)] = wb_pts[static_cast<size_t>(i)] * (1.0f / static_cast<float>(wb_cnt[static_cast<size_t>(i)]));
+        wb_ctr = wb_ctr + wb_pts[static_cast<size_t>(i)];
+        ++valid_bins;
+      }
+    }
+    if (valid_bins >= 18) {
+      wb_ctr = wb_ctr * (1.0f / static_cast<float>(valid_bins));
+      for (int i = 0; i < kWB; ++i) {
+        V3 p = wb_pts[static_cast<size_t>(i)];
+        if (wb_cnt[static_cast<size_t>(i)] == 0) {
+          int prev = (i + kWB - 1) % kWB, next = (i + 1) % kWB;
+          for (int step = 0; step < kWB && wb_cnt[static_cast<size_t>(prev)] == 0; ++step) prev = (prev + kWB - 1) % kWB;
+          for (int step = 0; step < kWB && wb_cnt[static_cast<size_t>(next)] == 0; ++step) next = (next + 1) % kWB;
+          p = (wb_pts[static_cast<size_t>(prev)] + wb_pts[static_cast<size_t>(next)]) * 0.5f;
+        }
+        const V3 rad_d = norm3({p.x - wb_ctr.x, 0.0f, p.z - wb_ctr.z});
+        wb_ring.push_back({p.x + rad_d.x * (0.0022f * h_scale), y_wb - 0.011f * h_scale, p.z + rad_d.z * (0.0022f * h_scale)});
+      }
+      // 2-pass ring fairing for crisp tailored waistband
+      for (int pass = 0; pass < 2; ++pass) {
+        auto sm = wb_ring;
+        for (int i = 0; i < kWB; ++i) {
+          sm[static_cast<size_t>(i)] = wb_ring[static_cast<size_t>(i)] * 0.50f +
+              (wb_ring[static_cast<size_t>((i + kWB - 1) % kWB)] + wb_ring[static_cast<size_t>((i + 1) % kWB)]) * 0.25f;
+        }
+        wb_ring.swap(sm);
+      }
+      emit_tube(dst, wb_ring, 0.0036f * h_scale, 0.0165f * h_scale, 8, true, gs.primary_mat, 0u, 0.84f);
+      // 5 contoured belt loops anchored directly onto the waistband ring (front-L, front-R, hip-L, hip-R, back-center)
+      const std::array<int, 5> loop_bins{{21, 15, 27, 9, 0}};
+      for (int lb : loop_bins) {
+        const V3 lp = wb_ring[static_cast<size_t>(lb)];
+        const V3 rad_d = norm3({lp.x - wb_ctr.x, 0.0f, lp.z - wb_ctr.z});
+        const std::vector<V3> loop_spine{
+            lp + V3{0.0f, -0.018f * h_scale, 0.0f} + rad_d * (0.0036f * h_scale),
+            lp + rad_d * (0.0056f * h_scale),
+            lp + V3{0.0f, +0.017f * h_scale, 0.0f} + rad_d * (0.0036f * h_scale),
+        };
+        emit_tube(dst, loop_spine, 0.0020f * h_scale, 0.0052f * h_scale, 6, false, gs.primary_mat, 0u, 0.86f, true);
+      }
+      // Anterior stitched fly placket + brushed metal top waist button!
+      std::vector<V3> fly;
+      constexpr int kFly = 7;
+      for (int k = 0; k <= kFly; ++k) {
+        const float u = static_cast<float>(k) / static_cast<float>(kFly);
+        const float fy = y_wb - (0.012f + 0.125f * u) * h_scale;
+        const float fx = -0.006f * h_scale * (1.0f - 0.35f * u);
+        const float fz = sample_garment_front_z(dst, fx, fy, h_scale, wb_ctr.z + 0.115f * h_scale);
+        fly.push_back({fx, fy, fz + 0.0024f * h_scale});
+      }
+      emit_tube(dst, fly, 0.0022f * h_scale, 0.0095f * h_scale, 6, false, gs.primary_mat, 0u, 0.80f, true);
+      const float bz = sample_garment_front_z(dst, 0.0f, y_wb - 0.011f * h_scale, h_scale, wb_ctr.z + 0.120f * h_scale);
+      emit_cylinder(dst, {0.0f, y_wb - 0.011f * h_scale, bz + 0.0026f * h_scale},
+                    {0.0f, y_wb - 0.011f * h_scale, bz + 0.0068f * h_scale},
+                    0.0074f * h_scale, 0.0070f * h_scale, 12, true,
+                    static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.90f);
+    }
+  }
 }
 
 /// Stage 4.38 Clothing 4.0 Contoured Surface-Hugging 3D Patch Pocket + Recessed Dark Pocket-Slit Shadow +

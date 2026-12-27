@@ -593,6 +593,36 @@ void HairBuildState::build_scalp_layer() {
             }
           }
         }
+
+        // Layer C3 (Stage 4.40 Backlit Crown & Temporal Silhouette Flyaway Halo):
+        // 160 gossamer micro-flyaways arching 2.5-6.5 mm off the outer crown & temple silhouette catch Chiang TT
+        // rim transmission and break up the CG helmet silhouette in studio & overcast daylight portraits!
+        if (!scalp_samp.empty()) {
+          const size_t n_halo = static_cast<size_t>(std::max(48.0f, 160.0f * dens_sc * (1.0f - 0.55f * hair_wet)));
+          for (size_t hi = 0; hi < n_halo; ++hi) {
+            const uint32_t hseed = 0x4A10u + static_cast<uint32_t>(hi * 2246822519u);
+            const auto smp = scalp_samp.sample(hseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
+            const V3 rp = smp.pos - smp.nrm * (0.00025f * h_scale);
+            build_scalp_spine(smp.ref_vi, rp, hseed, true, 1.18f + 0.32f * rand01(hseed + 7u), spine);
+            if (spine.size() < 4u) continue;
+            // Gently bow the outer arc 2.2-5.5 mm outward along radial normal with organic flutter
+            const float bow = (0.0022f + 0.0034f * rand01(hseed + 11u)) * h_scale;
+            const float ph_f = rand01(hseed + 13u) * 2.0f * kPi;
+            for (size_t k = 1u; k < spine.size(); ++k) {
+              const float u = static_cast<float>(k) / static_cast<float>(spine.size() - 1u);
+              const V3 rdir = norm3(spine[k] - head_c);
+              const V3 lat = norm3(cross3(rdir, V3{0.0f, 1.0f, 0.0f}));
+              const float env = std::sin(u * kPi) * (0.45f + 0.55f * u);
+              spine[k] = spine[k] + rdir * (bow * env) + lat * (std::sin(u * 4.5f + ph_f) * 0.0018f * env * h_scale);
+            }
+            const uint8_t h_mat = pick_strand_mat(hseed, rp, false);
+            const float h_rad = (0.000052f + 0.000026f * rand01(hseed + 15u)) * shaft_scale * h_scale;
+            emit_tapered_strand_tube(
+                scalp_mesh, spine, h_rad, 1.0f, h_mat, 4u, 4u, 1.0f,
+                0.35f, 0.96f, rand_signed(hseed + 17u) * 0.12f);
+            ++res.scalp_strands;
+          }
+        }
       }
     }
 

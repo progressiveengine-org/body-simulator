@@ -24,7 +24,7 @@ void apply_total_hip_arthroplasty(
       const std::string fname = "Femur" + side_suf;
       const std::string pname = "Pelvis" + side_suf;
       const ProceduralBoneMesh* fp = find_part(skel, fname);
-      if (!fp) break;
+      if (!fp) return;
       const ProceduralBoneMesh ref_f = *fp;
       const BBox3 bb = compute_bbox(ref_f);
       const uint8_t jid_f = static_cast<uint8_t>(classify_bone_joint(fname));
@@ -99,7 +99,7 @@ void apply_total_hip_arthroplasty(
         }
       }
       skel.parts = std::move(next_parts);
-      if (!spec.include_hardware) break;
+      if (!spec.include_hardware) return;
 
       // A. CoCrMo Tapered Femoral Prosthesis Stem + Collar + 130-deg Neck + 32 mm Mirror Prosthetic Head
       {
@@ -187,7 +187,7 @@ void apply_transfemoral_amputation(
 
       const std::string fname = "Femur" + side_suf;
       const ProceduralBoneMesh* fp = find_part(skel, fname);
-      if (!fp) break;
+      if (!fp) return;
       const ProceduralBoneMesh ref_f = *fp;
       const BBox3 bb = compute_bbox(ref_f);
       const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(fname));
@@ -221,7 +221,7 @@ void apply_transfemoral_amputation(
         }
       }
       skel.parts = std::move(next_parts);
-      if (!spec.include_hardware) break;
+      if (!spec.include_hardware) return;
 
       // Osseointegrated OPRA Threaded Intramedullary Fixture + Collar + Percutaneous CoCrMo Abutment
       const Vec3f stump_exit = stump_ctr.front();

@@ -307,6 +307,20 @@ vec3 evalGGX(vec3 n, vec3 v, vec3 l, float rough, vec3 f0) {
   return D * Vis * F * ndl;
 }
 
+float evalCharlieSheen(vec3 n, vec3 v, vec3 l, float rough) {
+  float ndl = max(dot(n, l), 0.0);
+  float ndv = max(dot(n, v), 1e-4);
+  if (ndl <= 0.0) return 0.0;
+  vec3 h = normalize(l + v);
+  float ndh = clamp(dot(n, h), 0.0, 1.0);
+  float a = clamp(rough * rough, 0.08, 1.0);
+  float invR = 1.0 / a;
+  float sin2h = max(1.0 - ndh * ndh, 0.0078125);
+  float D = (2.0 + invR) * pow(sin2h, invR * 0.5) / (2.0 * PI);
+  float Vis = 1.0 / max(4.0 * (ndl + ndv - ndl * ndv), 0.08);
+  return clamp(D * Vis * ndl, 0.0, 2.2);
+}
+
 vec3 evalAnisoGGX(vec3 n, vec3 v, vec3 l, vec3 t, vec3 b, float roughT, float roughB, vec3 f0) {
   float ndl = max(dot(n, l), 0.0);
   float ndv = max(dot(n, v), 1e-4);
@@ -326,6 +340,20 @@ vec3 evalAnisoGGX(vec3 n, vec3 v, vec3 l, vec3 t, vec3 b, float roughT, float ro
   float Vis = 0.5 / max(lamV + lamL, 1e-5);
   vec3 F = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
   return D * Vis * F * ndl;
+}
+
+float evalCharlieSheen(vec3 n, vec3 v, vec3 l, float rough) {
+  float ndl = max(dot(n, l), 0.0);
+  float ndv = max(dot(n, v), 1e-4);
+  if (ndl <= 0.0) return 0.0;
+  vec3 h = normalize(l + v);
+  float ndh = clamp(dot(n, h), 0.0, 1.0);
+  float a = clamp(rough * rough, 0.08, 1.0);
+  float invR = 1.0 / a;
+  float sin2h = max(1.0 - ndh * ndh, 0.0078125);
+  float D = (2.0 + invR) * pow(sin2h, invR * 0.5) / (2.0 * PI);
+  float Vis = 1.0 / max(4.0 * (ndl + ndv - ndl * ndv), 0.08);
+  return clamp(D * Vis * ndl, 0.0, 2.2);
 }
 
 // Zero-Loop Fast Anisotropic Gabor Fascicle Field (compiles 15x faster on Intel Iris / ANGLE!)
@@ -1784,11 +1812,27 @@ void main() {
   float fresCoat = (0.04 + 0.96 * pow(1.0 - ndv, 5.0)) * coat;
   float specOccIbl = clamp(pow(ndv + bakedAo, exp2(-16.0 * rough - 1.0)) - 1.0 + bakedAo, 0.0, 1.0);
   float coatOccIbl = clamp(pow(ndv + bakedAo, exp2(-16.0 * coatRough - 1.0)) - 1.0 + bakedAo, 0.0, 1.0);
-  vec3 sheenRim = sheenTint * pow(1.0 - ndv, 3.1) * sheen * (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
+  vec3 sheenRim;
+  if (mId >= 188 && mId <= 193 && sheen > 0.01) {
+    float clothSheenR = clamp(mix(0.54, 0.76, rough), 0.42, 0.86);
+    float chKey  = evalCharlieSheen(n, v, lKey,  clothSheenR);
+    float chFill = evalCharlieSheen(n, v, lFill, clothSheenR);
+    float chRim  = evalCharlieSheen(n, v, lRim,  clothSheenR);
+    sheenRim = sheenTint * sheen * (0.34 + 0.66 * bakedAo) *
+               (keyIrr * (chKey * (0.26 + 0.74 * shadow) * 0.44)
+              + fillIrr * (chFill * 0.34 * fillVis)
+              + rimIrr  * (chRim  * 0.68 * rimVis));
+  } else {
+    sheenRim = sheenTint * pow(1.0 - ndv, 3.1) * sheen * (keyIrr * (0.30 + 0.70 * shadow) * 0.42 + rimIrr * 0.52 + fillIrr * 0.28) * (0.42 + 0.58 * bakedAo);
+  }
   if (skinPeachFuzz > 0.005) {
-    float fuzzRim = pow(1.0 - ndv, 3.6) * skinPeachFuzz * (0.40 + 0.60 * bakedAo);
+    float chFuzzKey = evalCharlieSheen(nGeoSafe, v, lKey, 0.62);
+    float chFuzzRim = evalCharlieSheen(nGeoSafe, v, lRim, 0.56);
+    float fuzzRim = pow(1.0 - ndv, 3.4) * skinPeachFuzz * (0.40 + 0.60 * bakedAo);
     float lightWrapF = clamp(dot(nGeoSafe, lKey) * 0.55 + 0.45, 0.15, 1.0);
-    sheenRim += skinPeachCol * fuzzRim * (keyIrr * lightWrapF * (0.28 + 0.72 * shadow) * 0.38 + rimIrr * 0.58 + fillIrr * 0.24);
+    sheenRim += skinPeachCol * (
+        fuzzRim * (keyIrr * lightWrapF * (0.24 + 0.76 * shadow) * 0.26 + rimIrr * 0.42 + fillIrr * 0.20)
+      + (skinPeachFuzz * (0.45 + 0.55 * bakedAo)) * (keyIrr * chFuzzKey * (0.28 + 0.72 * shadow) * 0.14 + rimIrr * chFuzzRim * 0.24));
   }
 
   vec3 kDiff = (1.0 - fresIbl) * (1.0 - fresCoat * 0.40) * (1.0 - metallic);

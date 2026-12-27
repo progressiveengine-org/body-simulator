@@ -31,7 +31,8 @@ inline V3 norm3(const V3& a) noexcept {
 }
 inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
 inline float smoothstep01(float e0, float e1, float x) noexcept {
-  const float t = clamp01((x - e0) / std::max(1e-6f, e1 - e0));
+  const float d = e1 - e0;
+  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : clamp01((x - e0) / d);
   return t * t * (3.0f - 2.0f * t);
 }
 

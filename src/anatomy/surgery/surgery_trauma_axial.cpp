@@ -24,7 +24,7 @@ void apply_pelvis_tile_c_orif(
       const ProceduralBoneMesh* pel_r = find_part(skel, "Pelvis_R");
       const ProceduralBoneMesh* pel_l = find_part(skel, "Pelvis_L");
       const ProceduralBoneMesh* sac = find_part(skel, "Sacrum");
-      if (!pel_r || !pel_l || !sac) break;
+      if (!pel_r || !pel_l || !sac) return;
 
       const ProceduralBoneMesh ref_r = *pel_r;
       const ProceduralBoneMesh ref_l = *pel_l;
@@ -45,7 +45,7 @@ void apply_pelvis_tile_c_orif(
         fspec.closed_envelope = true;
         (void)apply_bone_fracture(skel, genome, fspec);
       }
-      if (!spec.include_hardware) break;
+      if (!spec.include_hardware) return;
 
       // Helper to probe combined bilateral pelvis anteriorly
       auto probe_pelvis_side = [&](const ProceduralBoneMesh& pm, Vec3f orig, Vec3f dir) {
@@ -227,7 +227,7 @@ void apply_spine_pedicle_fusion(
       } else if (find_part(skel, "T12") && find_part(skel, "L1") && find_part(skel, "L2")) {
         level_names = {"T12", "L1", "L2"};
       }
-      if (level_names.empty()) break;
+      if (level_names.empty()) return;
       rep.affected_enthesis_count = count_entheses_for_bones(skel, genome, level_names);
 
       std::vector<Vec3f> rod_l_pts, rod_r_pts;
@@ -447,7 +447,7 @@ void apply_spine_laminectomy(
       std::vector<std::string> targets;
       if (find_part(skel, "L4")) targets.push_back("L4");
       if (find_part(skel, "L3") && find_part(skel, "L5")) targets.push_back("L3");
-      if (targets.empty()) break;
+      if (targets.empty()) return;
       rep.affected_enthesis_count = count_entheses_for_bones(skel, genome, targets);
 
       std::vector<ProceduralBoneMesh> next_parts;
@@ -523,7 +523,7 @@ void apply_cranium_craniotomy(
 
       const ProceduralBoneMesh* head_ptr = find_part(skel, "Head");
       if (!head_ptr) head_ptr = find_part(skel, spec.right_side ? "Parietal_R" : "Parietal_L");
-      if (!head_ptr) break;
+      if (!head_ptr) return;
       const ProceduralBoneMesh ref_head = *head_ptr;
       const BBox3 bb = compute_bbox(ref_head);
       const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(ref_head.name));
@@ -579,7 +579,7 @@ void apply_cranium_craniotomy(
       }
       skel.parts = std::move(next_parts);
 
-      if (!spec.include_hardware) break;
+      if (!spec.include_hardware) return;
 
       // Build TRUE Smooth Conformal Dynamic Titanium Cranioplasty Mesh (MatrixNEURO / Stryker lattice):
       // Smooth 64-segment outer flange completely covering craniotomy & all 3 burr holes + 12 circular rings!

@@ -23,7 +23,7 @@ void apply_femur_intramedullary_nail(
 
       const std::string fname = "Femur" + side_suf;
       const ProceduralBoneMesh* fp = find_part(skel, fname);
-      if (!fp) break;
+      if (!fp) return;
       const ProceduralBoneMesh ref_f = *fp;
       const BBox3 bb = compute_bbox(ref_f);
       const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(fname));
@@ -72,7 +72,7 @@ void apply_femur_intramedullary_nail(
         fspec.seed = spec.seed;
         (void)apply_bone_fracture(skel, genome, fspec);
       }
-      if (!spec.include_hardware) break;
+      if (!spec.include_hardware) return;
 
       // 11 mm Curved Titanium IM Nail (slightly wider 13.5 mm proximal trochanteric body)
       std::vector<float> nail_r(center_pts.size(), 0.0055f);
@@ -149,7 +149,7 @@ void apply_femur_lcp_plate(
 
       const std::string fname = "Femur" + side_suf;
       const ProceduralBoneMesh* fp = find_part(skel, fname);
-      if (!fp) break;
+      if (!fp) return;
       const ProceduralBoneMesh ref_f = *fp;
       const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(fname));
       rep.affected_enthesis_count = count_entheses_for_bones(skel, genome, {fname});
@@ -174,7 +174,7 @@ void apply_femur_lcp_plate(
         fspec.seed = spec.seed;
         (void)apply_bone_fracture(skel, genome, fspec);
       }
-      if (!spec.include_hardware) break;
+      if (!spec.include_hardware) return;
 
       const float f_stand = 0.0007f, f_thick = 0.0046f, f_hw = 0.0086f;
       const auto f_frames = build_zero_clip_plate_frames({&ref_f}, pl_pts, pl_nrm, f_hw, 1);
@@ -218,7 +218,7 @@ void apply_tibia_nail_fibula_plate(
       const std::string fibname = "Fibula" + side_suf;
       const ProceduralBoneMesh* tp = find_part(skel, tname);
       const ProceduralBoneMesh* fibp = find_part(skel, fibname);
-      if (!tp) break;
+      if (!tp) return;
       const ProceduralBoneMesh ref_t = *tp;
       const bool has_fib = (fibp != nullptr);
       const ProceduralBoneMesh ref_fib = has_fib ? *fibp : ProceduralBoneMesh{};
@@ -254,7 +254,7 @@ void apply_tibia_nail_fibula_plate(
         fspec.seed = spec.seed;
         (void)apply_bone_fracture(skel, genome, fspec);
       }
-      if (!spec.include_hardware) break;
+      if (!spec.include_hardware) return;
 
       // 10 mm Curved Tibial IM Nail
       std::vector<float> t_rad(t_ctr.size(), 0.0050f);
@@ -322,7 +322,7 @@ void apply_clavicle_lcp_plate(
 
       const std::string cname = "Clavicula" + side_suf;
       const ProceduralBoneMesh* cp = find_part(skel, cname);
-      if (!cp) break;
+      if (!cp) return;
       const ProceduralBoneMesh ref_c = *cp;
       const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(cname));
       rep.affected_enthesis_count = count_entheses_for_bones(skel, genome, {cname});
@@ -347,7 +347,7 @@ void apply_clavicle_lcp_plate(
         fspec.seed = spec.seed;
         (void)apply_bone_fracture(skel, genome, fspec);
       }
-      if (!spec.include_hardware) break;
+      if (!spec.include_hardware) return;
 
       const float c_stand = 0.0006f, c_thick = 0.0028f, c_hw = 0.0052f;
       const auto c_frames = build_zero_clip_plate_frames({&ref_c}, pl_pts, pl_nrm, c_hw, 2);
@@ -389,7 +389,7 @@ void apply_rib_partial_resection(
 
       const std::string rname = "Rib5" + side_suf;
       const ProceduralBoneMesh* rp = find_part(skel, rname);
-      if (!rp) break;
+      if (!rp) return;
       const ProceduralBoneMesh ref_r = *rp;
       const BBox3 bb = compute_bbox(ref_r);
       const uint8_t jid = static_cast<uint8_t>(classify_bone_joint(rname));
@@ -448,7 +448,7 @@ void apply_rib_partial_resection(
         rep.osteotomy_surface_area_mm2 += (a1 + a2);
       }
       skel.parts = std::move(next_parts);
-      if (!spec.include_hardware) break;
+      if (!spec.include_hardware) return;
 
       // Zero-clip Anodized Blue Ti-6Al-4V MatrixRIB Bridging Splint + 6 Flush Exact-Depth Rib Locking Screws
       // (ray-tested strictly against the clipped posterior/anterior stubs — ZERO gap or pleural protrusion!)
