@@ -768,7 +768,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       win_tint = lerp3(win_tint, {0.64f, 0.60f, 0.54f}, ext_bldg * 0.48f);
       const float ext_dim = 1.0f - 0.28f * out_leaf - 0.30f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {1.34f * win_tint.x * ext_dim, 1.36f * win_tint.y * ext_dim, 1.38f * win_tint.z * ext_dim};
+      sp.emissive = {1.14f * win_tint.x * ext_dim, 1.16f * win_tint.y * ext_dim, 1.18f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }

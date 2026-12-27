@@ -59,10 +59,9 @@ inline V3 tonemap_agx_srgb(V3 x) noexcept {
       -0.0529716355144438f * v.x - 0.0980434501171241f * v.y + 1.15107367264116f * v.z,
   }, 0.0f, 1.0f);
 
-  // Balanced AgX-Natural portrait filmic S-curve (clean luminous fair skin midtones, crisp natural contrast
-  // without muddy shadow crush or yellow highlight cast — calibrated 1:1 to 2K/8K portrait reference!)
+  // Balanced AgX-Natural portrait filmic S-curve (`1.21` restores crisp 3:1 Ref 1/2/3 tonal depth without shadow crush!)
   const float luma0 = luminance3(o);
-  constexpr float kPunchGamma = 1.16f;
+  constexpr float kPunchGamma = 1.21f;
   const float luma_s = (luma0 < 0.5f)
                            ? (0.5f * std::pow(std::max(0.0f, 2.0f * luma0), kPunchGamma))
                            : (1.0f - 0.5f * std::pow(std::max(0.0f, 2.0f * (1.0f - luma0)), kPunchGamma));

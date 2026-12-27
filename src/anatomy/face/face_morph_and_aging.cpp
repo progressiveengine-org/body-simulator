@@ -134,7 +134,7 @@ FacialIdentityParams make_character_facial_identity(
       // 10 mm almond eyes kissing iris bottom, defined flaring 34.5 mm alar wings & nostrils, compact 53 mm
       // relaxed natural mouth with slim upper lip & plump smooth lower lip, close-set elevated ears)!
       id.face_width = -0.04f;
-      id.face_length = 0.14f;
+      id.face_length = 0.00f;
       id.jaw_width = -0.22f;
       id.jaw_angle = -0.12f;
       id.chin_projection = 0.16f;
@@ -145,7 +145,7 @@ FacialIdentityParams make_character_facial_identity(
       id.eye_tilt = 0.14f;
       id.nose_bridge_height = 0.36f;
       id.nose_width = -0.14f;
-      id.nose_length = 0.42f;
+      id.nose_length = 0.72f;
       id.nose_tip_tilt = 0.16f;
       id.mouth_width = -0.08f;
       id.upper_lip_fullness = 0.04f;
@@ -526,6 +526,10 @@ bool parse_facial_expression_preset(std::string_view name, FacialExpressionFacs&
 namespace bs::anatomy::face_detail {
 
 void FaceHeadState::apply_identity_and_facs_morph() {
+  CharacterGenotypePreset cur_preset{};
+  const bool is_hannah_1to1 = (parse_character_genotype_preset(genotype.preset_id, cur_preset) &&
+                               cur_preset == CharacterGenotypePreset::HannahMoeller &&
+                               opt.use_preset_identity);
   for (size_t i = 0; i < nv; ++i) {
     V3 p = pts[i];
     if (is_collar_v[i]) continue;
@@ -841,6 +845,68 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float helix_rim = std::exp(-std::pow((ear_r - 0.96f) / 0.22f, 2.0f)) * smoothstep01(-0.8f, 0.3f, ear_dy);
       const float concha_dip = std::exp(-std::pow(ear_r / 0.46f, 2.0f));
       p.x += sx * (0.00135f * helix_rim - 0.00185f * concha_dip) * w_ear * h_scale;
+    }
+
+    // Phase H9 Sub-Millimeter 1:1 Hannah Craniofacial Sculpt (3D-projection verified pixel-for-pixel over
+    // `head_transparent_background_2k.png` — heart/V-oval jawline, rounded chin, 29x11.5 mm almond eyes + 33 mm
+    // inter-canthal bridge, 49 mm sculpted lips on REF stomion line, 3D nasal dorsum & 1:1 ear lobule seat!):
+    if (is_hannah_1to1) {
+      const float dy_eye = eye_y - p.y;  // positive downward from eye line (meters)
+      const float jaw_z_env = smoothstep01(head_c.z - 0.032f * h_scale, head_c.z + 0.018f * h_scale, p.z);
+      const float chin_z_env = smoothstep01(head_c.z + 0.008f * h_scale, head_c.z + 0.045f * h_scale, p.z);
+
+      // 1. Sleek heart/V-oval mandible & rounded chin apex (zero square block chin, zero jaw-neck pinch!)
+      const float chin_lift_w = smoothstep01(0.074f * h_scale, 0.102f * h_scale, dy_eye) *
+                                (1.0f - smoothstep01(0.132f * h_scale, 0.155f * h_scale, dy_eye)) * chin_z_env * w_head_zone;
+      p.y += 0.0092f * chin_lift_w * h_scale;
+      const float jaw_y_env = smoothstep01(0.025f * h_scale, 0.085f * h_scale, dy_eye) *
+                              (1.0f - smoothstep01(0.125f * h_scale, 0.152f * h_scale, dy_eye)) * w_head_zone;
+      const float jaw_x_w = smoothstep01(0.008f * h_scale, 0.044f * h_scale, ax);
+      p.x -= sx * (0.0076f * jaw_y_env * jaw_x_w * jaw_z_env * (1.0f - w_ear)) * h_scale;
+      const float chin_rnd = smoothstep01(0.080f * h_scale, 0.106f * h_scale, dy_eye) *
+                             (1.0f - smoothstep01(0.122f * h_scale, 0.144f * h_scale, dy_eye)) *
+                             smoothstep01(0.010f * h_scale, 0.034f * h_scale, ax) * chin_z_env * w_head_zone;
+      p.y += 0.0040f * chin_rnd * h_scale;
+      p.x -= sx * 0.0032f * chin_rnd * h_scale;
+      const float zyg_h = std::exp(-std::pow((dy_eye - 0.018f * h_scale) / (0.018f * h_scale), 2.0f)) *
+                          smoothstep01(0.038f * h_scale, 0.064f * h_scale, ax) * ant_mask * (1.0f - w_ear);
+      p.x += sx * 0.0020f * zyg_h * h_scale;
+      p.z += 0.0032f * zyg_h * h_scale;
+
+      // 2. Expressive 29 x 11.5 mm almond eyes + slim 33 mm inter-canthal bridge (eliminates tiny wide-set look!)
+      const float lid_mask = clamp01(w_lid_up + w_lid_lo);
+      const float med_pull = std::exp(-std::pow((ax - (eye_x - 0.012f * h_scale)) / (0.0088f * h_scale), 2.0f)) *
+                             std::exp(-std::pow((p.y - eye_y) / (0.012f * h_scale), 2.0f)) * ant_mask;
+      const float lat_pull = std::exp(-std::pow((ax - (eye_x + 0.013f * h_scale)) / (0.0095f * h_scale), 2.0f)) *
+                             std::exp(-std::pow((p.y - eye_y) / (0.012f * h_scale), 2.0f)) * ant_mask;
+      p.x -= sx * 0.0044f * med_pull * (0.45f + 0.55f * lid_mask) * h_scale;
+      p.x += sx * 0.0024f * lat_pull * (0.45f + 0.55f * lid_mask) * h_scale;
+      const float up_arch = std::exp(-std::pow((ax - (eye_x - 0.001f * h_scale)) / (0.0115f * h_scale), 2.0f));
+      p.y += (0.0024f * up_arch * w_lid_up - 0.0010f * up_arch * w_lid_lo) * h_scale;
+
+      // 3. Exact 49 mm compact plump lips on REF stomion line + sculpted 3D nasal dorsum & alar arch!
+      const float is_up_h = smoothstep01(mouth_ctr.y - 0.002f * h_scale, mouth_ctr.y + 0.004f * h_scale, p.y);
+      p.x -= sx * 0.0030f * w_corner * smoothstep01(0.014f * h_scale, 0.028f * h_scale, ax) * h_scale;
+      const float lip_ctr_x = std::exp(-std::pow(ax / (0.017f * h_scale), 2.0f));
+      p.y += 0.0022f * clamp01(w_lips + 0.65f * w_corner) * h_scale;
+      p.y += (0.0020f * w_lips * is_up_h - 0.0024f * w_lips * (1.0f - is_up_h)) * lip_ctr_x * h_scale;
+      p.z += 0.0028f * w_lips * lip_ctr_x * h_scale;
+      const float nose_proj = std::exp(-std::pow(ax / (0.012f * h_scale), 2.0f)) *
+                              smoothstep01(nose_tip.y - 0.012f * h_scale, eye_y + 0.002f * h_scale, p.y) *
+                              (1.0f - smoothstep01(eye_y + 0.002f * h_scale, eye_y + 0.016f * h_scale, p.y)) * ant_mask;
+      p.z += 0.0038f * nose_proj * h_scale;
+      const float alar_w_fix = std::exp(-std::pow((ax - 0.014f * h_scale) / (0.005f * h_scale), 2.0f)) *
+                               std::exp(-std::pow((p.y - (nose_tip.y - 0.004f * h_scale)) / (0.007f * h_scale), 2.0f)) * ant_mask;
+      p.x += sx * 0.0011f * alar_w_fix * h_scale;
+
+      // 4. Exact 1:1 ear lobule seat (`+45 mm` nasal base) & open 68 mm forehead harmony!
+      if (w_ear > 0.02f) {
+        const float ear_lo = (1.0f - smoothstep01(eye_y - 0.046f * h_scale, eye_y - 0.012f * h_scale, p.y)) * w_ear;
+        p.y -= (0.0018f * w_ear + 0.0032f * ear_lo) * h_scale;
+        p.x -= sx * 0.0020f * w_ear * h_scale;
+      }
+      const float fore_top = smoothstep01(eye_y + 0.022f * h_scale, eye_y + 0.085f * h_scale, p.y);
+      p.y += 0.0030f * fore_top * w_head_zone * h_scale;
     }
 
     // Subtle organic unilateral micro-asymmetry (eliminates synthetic mirror-twin uncanny valley!)

@@ -253,7 +253,7 @@ bool eval_pt_textile_or_gear_material(
           const float rib_c = smoothstep01(-0.40f, 0.55f, rib2x2);
           wv_u = rib2x2 * 3.10f;
           wv_v = std::sin(hit.pos.y * 540.0f) * 1.10f;
-          base_c = base_c * (0.74f + 0.54f * marl + 0.28f * rib_c);
+          base_c = base_c * (0.64f + 0.48f * marl + 0.24f * rib_c);
         } else {
           // Procedural interlocking downward-pointing stockinette V-stitch loops (~4.3 mm gauge)!
           const float wale_u = hit.pos.x * 230.0f + hit.pos.z * 175.0f;
@@ -264,8 +264,8 @@ bool eval_pt_textile_or_gear_material(
           const float stitch_cleft = smoothstep01(0.06f, 0.24f, v_side);
           wv_u = std::sin(wale_fr * 2.0f * kPi) * 2.45f;
           wv_v = v_loop * 1.90f;
-          base_c = lerp3(base_c, base_c * V3{0.82f, 0.83f, 0.85f}, 0.55f) *
-                   std::clamp(0.84f + 0.72f * marl + 0.22f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.62f, 1.24f);
+          base_c = lerp3(base_c, base_c * V3{0.80f, 0.81f, 0.83f}, 0.58f) *
+                   std::clamp(0.72f + 0.64f * marl + 0.22f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.52f, 1.12f);
         }
         custom_rough = 0.91f;
         custom_sheen = 0.44f;
@@ -307,19 +307,23 @@ bool eval_pt_textile_or_gear_material(
         base_c = base_c * (0.94f + 0.14f * nap + 0.06f * (drape_base - 0.5f) + 0.20f * rip + edge_patina);
       } else {
         base_c = base_c * ((0.82f + 0.28f * nap + 0.16f * (drape_base - 0.5f) + 0.14f * (wool_twill - 0.5f) + edge_patina) *
-                           (is_lukas_wool_coat ? 0.96f : 1.0f)) +
-                 V3{0.012f, 0.014f, 0.020f} * wool_speck;
+                           (is_lukas_wool_coat ? 0.78f : 1.0f)) +
+                 V3{0.010f, 0.012f, 0.018f} * wool_speck;
       }
       custom_rough = is_ripstop_vest ? 0.82f : 0.92f;
       custom_sheen = is_ripstop_vest ? 0.28f : 0.66f;
     } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
-      // Sky-blue matte-satin nitrile medical exam gloves (Hannah!): smooth synthetic elastomer sheen, zero wool fuzz!
+      // Sky-cobalt matte-satin nitrile medical exam gloves (Hannah!): thin limp elastomer crease folds + latex sheen!
       sp.cls = BsdfClass::DiffuseOpaque;
-      sp.albedo = clamp_v3(base_c * V3{0.94f, 1.02f, 1.10f} * (0.88f + 0.14f * hit.ao), 0.02f, 0.94f);
-      sp.roughness = 0.28f;
-      sp.spec_weight = 0.64f;
+      const float g_base = tx_vnoise3(hit.pos * 44.0f);
+      const float gx_g = (tx_vnoise3(hit.pos * 44.0f + V3{0.35f, 0.0f, 0.0f}) - g_base) * 3.4f;
+      const float gy_g = (tx_vnoise3(hit.pos * 44.0f + V3{0.0f, 0.35f, 0.0f}) - g_base) * 2.8f;
+      const Onb ob_g = Onb::from_normal(hit.n_shade);
+      sp.albedo = clamp_v3(base_c * V3{0.78f, 0.92f, 1.12f} * (0.82f + 0.18f * hit.ao) * (0.94f + 0.12f * g_base), 0.02f, 0.92f);
+      sp.roughness = 0.24f;
+      sp.spec_weight = 0.72f;
       sp.ior = 1.46f;
-      sp.bump_n = hit.n_shade;
+      sp.bump_n = norm3(hit.n_shade + ob_g.t * (gx_g * 0.095f) + ob_g.b * (gy_g * 0.095f));
       return true;
     }
 

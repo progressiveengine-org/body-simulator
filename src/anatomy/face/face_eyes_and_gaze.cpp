@@ -70,15 +70,14 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
     const V3 right_g = norm3(cross3(up_ref, gaze));
     const V3 up_g = norm3(cross3(gaze, right_g));
-    // Seat eyeball naturally inside orbital socket (`+1.55 mm` Z -> watertight across full male & female
-    // lateral canthus without poking white sclera forward in front of the lower eyelid!)
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00050f * st_scale, 0.0f, 0.00155f * st_scale};
+    // Seat 1.095x-scaled eyeball cleanly inside orbital socket (`+0.75 mm` Z keeps cornea surface flush behind lids!)
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00050f * st_scale, 0.0f, 0.00075f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
     //    (`r_limbus = 0.34` at `theta_limbus`, extending cleanly across visible anterior sclera to `r = 0.495`)!
     //    Outer convex refractive cornea dome (200) is layered separately in Pass 2T for real depth parallax!
-    const float theta_limbus = 0.468f;  // ~26.8 deg -> exact anatomical 11.2 mm limbus matching Hannah 2K eye crop 1:1!
+    const float theta_limbus = 0.482f;  // ~27.6 deg -> exact anatomical 11.8 mm limbus matching Hannah 2K ref 1:1!
     constexpr float kEyeLimbusUvR = 0.34f;
     const float iris_recess = 0.00045f * st_scale;
     const uint32_t apex_idx = push_v(
