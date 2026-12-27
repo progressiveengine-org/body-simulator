@@ -302,8 +302,8 @@ bool eval_pt_textile_or_gear_material(
         base_c = base_c * (0.94f + 0.14f * nap + 0.06f * (drape_base - 0.5f) + 0.20f * rip + edge_patina);
       } else {
         base_c = base_c * ((0.82f + 0.28f * nap + 0.16f * (drape_base - 0.5f) + 0.14f * (wool_twill - 0.5f) + edge_patina) *
-                           (is_lukas_wool_coat ? 1.02f : 1.0f)) +
-                 V3{0.018f, 0.020f, 0.028f} * wool_speck;
+                           (is_lukas_wool_coat ? 0.96f : 1.0f)) +
+                 V3{0.012f, 0.014f, 0.020f} * wool_speck;
       }
       custom_rough = is_ripstop_vest ? 0.82f : 0.92f;
       custom_sheen = is_ripstop_vest ? 0.28f : 0.66f;
@@ -345,11 +345,11 @@ bool eval_pt_textile_or_gear_material(
     sp.roughness = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
     // Preserve deep rich navy wool chroma under warm sunlight while catching authentic boiled-wool nap sheen!
     if (is_lukas_wool_coat) {
-      sp.sheen_weight = 0.66f;
-      sp.sheen_tint = lerp3(sp.albedo, {0.16f, 0.23f, 0.42f}, 0.54f);
+      sp.sheen_weight = 0.34f;
+      sp.sheen_tint = lerp3(sp.albedo, {0.10f, 0.14f, 0.26f}, 0.48f);
     } else if (base_luma < 0.055f && base_c.z > base_c.x * 1.35f) {
-      sp.sheen_weight = 0.52f;
-      sp.sheen_tint = lerp3(sp.albedo, {0.18f, 0.26f, 0.44f}, 0.56f);
+      sp.sheen_weight = 0.40f;
+      sp.sheen_tint = lerp3(sp.albedo, {0.14f, 0.20f, 0.36f}, 0.52f);
     } else {
       sp.sheen_weight = (custom_sheen > 0.0f) ? custom_sheen : ((m == M::ClothLayer1Knit) ? 0.62f : 0.36f);
       sp.sheen_tint = lerp3(sp.albedo, {0.95f, 0.95f, 0.96f}, 0.55f);

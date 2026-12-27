@@ -35,9 +35,9 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
       const float t_len = (0.27f + 0.13f * rand01(seed + 3u)) * h_scale;
       const float flare = (0.048f + 0.050f * rand01(seed + 4u)) * h_scale;
-      // Reference Photos 2 & 3: full airy ash-honey-blonde ponytail cascades smoothly behind upper back & left shoulder (`+X`)
-      // with only sparse organic outer wisps catching backlight (prevents single stray horizontal hair under chin!)
-      const float side_peek = ((ti % 8u == 0u) ? (0.070f + 0.085f * rand01(seed + 8u)) : 0.0f) * h_scale;
+      // Reference Photos 2 & 3: silky ash-honey-blonde ponytail cascades smoothly over anatomical left shoulder (`+X`)
+      // with coherent layered front-right sweep (zero erratic stray spikes!)
+      const float side_peek = ((ti % 3u != 0u) ? (0.052f + 0.068f * rand01(seed + 8u)) : 0.008f) * h_scale;
       const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
       constexpr int kTS = 11;
       spine.clear();
@@ -58,7 +58,7 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const uint8_t s_mat = pick_strand_mat(seed, tie_pt, false);
       const bool tail_fly = (ti % 9u == 0u);
       emit_tapered_strand_tube(
-          scalp_mesh, spine, (tail_fly ? 0.00040f : 0.00068f) * shaft_scale * h_scale,
+          scalp_mesh, spine, (tail_fly ? 0.00036f : 0.00060f) * shaft_scale * h_scale,
           tail_fly ? 1.0f : 1.35f, s_mat, 4u, 3u, 0.70f,
           0.42f, 0.92f, rand_signed(seed + 7u) * 0.10f);
       ++res.scalp_strands;

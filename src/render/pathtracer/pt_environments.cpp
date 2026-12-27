@@ -773,15 +773,15 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       sp.roughness = 0.22f;
       break;
     case kClinicMedBottle: {
-      // Muted authentic clinical glass apothecary palette (amber glass, sterile white, surgical teal, slate blue, beige gauze)
+      // Muted authentic clinical glass apothecary palette (amber glass, white porcelain, emerald-teal, cobalt, beige gauze)
       const float tag = clamp01(hit.u_uv);
-      if (tag < 0.22f)      sp.albedo = {0.30f, 0.17f, 0.07f};
-      else if (tag < 0.48f) sp.albedo = {0.84f, 0.85f, 0.83f};
-      else if (tag < 0.66f) sp.albedo = {0.22f, 0.44f, 0.40f};
-      else if (tag < 0.84f) sp.albedo = {0.24f, 0.36f, 0.52f};
-      else                  sp.albedo = {0.72f, 0.67f, 0.56f};
-      sp.roughness = 0.24f;
-      sp.spec_weight = 0.52f;
+      if (tag < 0.22f)      sp.albedo = {0.28f, 0.15f, 0.06f};
+      else if (tag < 0.48f) sp.albedo = {0.86f, 0.87f, 0.85f};
+      else if (tag < 0.66f) sp.albedo = {0.16f, 0.40f, 0.36f};
+      else if (tag < 0.84f) sp.albedo = {0.19f, 0.32f, 0.52f};
+      else                  sp.albedo = {0.68f, 0.63f, 0.51f};
+      sp.roughness = 0.20f;
+      sp.spec_weight = 0.62f;
       break;
     }
     case kClinicChalkboard: {

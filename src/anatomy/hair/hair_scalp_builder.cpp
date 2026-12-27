@@ -506,8 +506,10 @@ void HairBuildState::build_scalp_layer() {
         // Stage 4.32 Hairline 3.0: organic frontal root setback, deeper dermal embed & tapered frontal lock radius
         // eliminate ALL comb-tooth alignment along the anterior forehead hairline!
         const bool is_ponytail_sleek = (cfg.gather == GatherKind::HighPonytail);
-        const size_t n_guides = static_cast<size_t>(std::max(200.0f, (is_ponytail_sleek ? 520.0f : 460.0f) * dens_sc));
-        const int children_per_guide = is_ponytail_sleek ? 13 : 11;
+        const bool is_swept_male = (cfg.gather == GatherKind::None && cfg.gravity <= 0.25f &&
+                                    cfg.len_top_m >= 0.10f && cfg.len_top_m <= 0.14f);
+        const size_t n_guides = static_cast<size_t>(std::max(200.0f, (is_ponytail_sleek ? 520.0f : (is_swept_male ? 500.0f : 460.0f)) * dens_sc));
+        const int children_per_guide = is_ponytail_sleek ? 13 : (is_swept_male ? 12 : 11);
         std::vector<V3> guide_spine, child_spine;
         for (size_t gi = 0; gi < n_guides; ++gi) {
           const uint32_t gseed = 0xC10Du + static_cast<uint32_t>(gi * 2246822519u);
@@ -577,9 +579,9 @@ void HairBuildState::build_scalp_layer() {
               child_spine.push_back(q);
             }
             const uint8_t c_mat = pick_strand_mat(cseed, child_spine[0], false);
-            const float r_child = cfg.strand_rad_m * (is_fly ? (is_ponytail_sleek ? 0.14f : 0.19f)
+            const float r_child = cfg.strand_rad_m * (is_fly ? (is_ponytail_sleek ? 0.14f : 0.18f)
                                                              : ((is_ponytail_sleek ? (0.19f + 0.07f * rand01(cseed + 9u))
-                                                                                   : (0.28f + 0.10f * rand01(cseed + 9u))))) *
+                                                                                   : ((is_swept_male ? 0.25f : 0.28f) + 0.09f * rand01(cseed + 9u))))) *
                                   (1.0f - 0.26f * front_edge) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, child_spine, r_child, is_fly ? 1.0f : 1.32f, c_mat, 4u, 4u, 1.0f,
