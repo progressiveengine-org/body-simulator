@@ -435,30 +435,31 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float base_luma = luminance3(base_h);
-      // Genotype separation: Hannah's cool ash-blonde (`eum=0.413`, base_h luma ~0.158) vs Lukas's golden-brown
-      // (`eum=0.238`, base_h luma ~0.274). Give Hannah deeper warm honey-blonde roots/body `(150,133,110)` while
-      // keeping Lukas's sunlit golden-brown crown luminous `(170,151,138)` (Refs 1, 2 & 3)!
-      const float ash_blonde = 1.0f - smoothstep01(0.195f, 0.245f, base_luma);
-      const float hair_gain = 1.03f - 0.28f * ash_blonde;
-      const float root_depth = (0.30f - 0.10f * ash_blonde) +
-                               (0.58f - 0.14f * ash_blonde) * std::pow(scalp_ao, 0.92f);
-      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.20f - 0.08f * ash_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.34f - 0.06f * ash_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
+      // Genotype separation: Hannah's Nordic honey-ash blonde (`eum=0.293`, base_h luma ~0.216) vs dark brunette/black
+      // (`< 0.12`) and Lukas's sunlit golden-brown (`eum=0.193`, base_h luma ~0.320). Lift Hannah into luminous warm
+      // honey-ash blonde (Ref 2 & 3!) while keeping Lukas's crown rich natural golden-brown without straw washout (Ref 1)!
+      const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
+      const float hair_gain = 0.88f + 0.74f * ash_blonde;
+      const float root_depth = (0.34f + 0.08f * ash_blonde) +
+                               (0.56f - 0.02f * ash_blonde) * std::pow(scalp_ao, 0.86f);
+      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.16f + 0.06f * ash_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.06f * ash_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;
-      const float hb_b_mul = 1.0f - 0.16f * ash_blonde;
+      const float hb_g_mul = 1.0f + 0.08f * ash_blonde;
+      const float hb_b_mul = 1.0f + 0.04f * ash_blonde;
       V3 jittered{
-          base_h.x * blonde_boost * root_depth * (1.0f + 0.76f * mel_var + tip_lift + sun_gold * 1.12f),
-          base_h.y * blonde_boost * root_depth * (1.0f + 0.70f * mel_var + tip_lift * 0.94f + sun_gold * 0.90f),
-          base_h.z * blonde_boost * root_depth * hb_b_mul * (1.0f + 0.58f * mel_var + tip_lift * 0.72f - sun_gold * 0.22f),
+          base_h.x * blonde_boost * root_depth * (1.0f + 0.72f * mel_var + tip_lift + sun_gold * 1.10f),
+          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.66f * mel_var + tip_lift * 0.94f + sun_gold * 0.92f),
+          base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.56f * mel_var + tip_lift * 0.74f - sun_gold * 0.18f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
-        const V3 male_brow{0.108f, 0.078f, 0.056f};
-        const V3 female_brow{0.145f, 0.110f, 0.082f};
+        const V3 male_brow{0.205f, 0.150f, 0.100f};
+        const V3 female_brow{0.255f, 0.205f, 0.148f};
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
-        const V3 taupe_brow = lerp3(base_h * 0.50f, brow_pig, smoothstep01(0.07f, 0.22f, b_luma) * (0.80f + 0.14f * hair_male));
-        jittered = lerp3(jittered, taupe_brow * (0.84f + 0.30f * mel_var), is_brow);
+        const V3 taupe_brow = lerp3(base_h * 0.58f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.84f + 0.10f * hair_male));
+        jittered = lerp3(jittered, taupe_brow * (0.86f + 0.26f * mel_var), is_brow);
       }
       if (is_lash > 0.01f) {
         const V3 dark_lash = lerp3(base_h * 0.22f, V3{0.032f, 0.024f, 0.020f}, 0.72f);
@@ -583,11 +584,10 @@ V3 eval_bsdf_direct(
     const float crown_glint = smoothstep01(0.32f, 0.66f, hit.ao);
     const float cos_td_safe = std::max(0.42f, cos_td);
     const float base_luma_d = luminance3(sp.albedo);
-    const float ash_blonde_d = 1.0f - smoothstep01(0.105f, 0.145f, base_luma_d);
-    const float bl_ms = smoothstep01(0.08f, 0.26f, base_luma_d);
-    const float r_scale = 1.0f - 0.45f * ash_blonde_d;
-    const float tt_scale = 1.0f - 0.34f * ash_blonde_d;
-    const float trt_scale = 1.0f - 0.38f * ash_blonde_d;
+    const float bl_ms = smoothstep01(0.08f, 0.28f, base_luma_d);
+    const float r_scale = 0.86f;
+    const float tt_scale = 1.04f;
+    const float trt_scale = 1.02f;
     const V3 tt_tint{std::sqrt(std::max(0.01f, sp.albedo.x)),
                      std::sqrt(std::max(0.01f, sp.albedo.y)) * 0.94f,
                      std::sqrt(std::max(0.01f, sp.albedo.z)) * 0.76f};
@@ -706,10 +706,8 @@ bool sample_bsdf_scatter(
     const V3 tf = hit.fiber;
     const V3 wo_ortho = wo - tf * dot3(wo, tf);
     const V3 n_cyl = (len3(wo_ortho) > 1e-4f) ? norm3(wo_ortho) : n;
-    const float base_luma_d = luminance3(sp.albedo);
-    const float ash_blonde_d = 1.0f - smoothstep01(0.105f, 0.145f, base_luma_d);
-    const float r_w = 0.10f + 0.44f * crown_glint;
-    const V3 r_base = lerp3(sp.albedo, {0.96f, 0.95f, 0.93f}, r_w * (1.0f - 0.55f * ash_blonde_d));
+    const float r_w = 0.10f + 0.38f * crown_glint;
+    const V3 r_base = lerp3(sp.albedo, {0.96f, 0.95f, 0.93f}, r_w);
     if (u < 0.24f) {
       // Primary cuticle R-lobe tilted -3.2 deg toward root along strand tangent
       const V3 n_r = norm3(n_cyl - tf * 0.056f);
@@ -722,14 +720,14 @@ bool sample_bsdf_scatter(
       const V3 n_trt = norm3(n_cyl + tf * 0.095f);
       const V3 h = sample_ggx_half(n_trt, std::clamp(sp.roughness * 1.15f, 0.18f, 0.42f), rng.next_f(), rng.next_f());
       out_wi = norm3(reflect3(-wo, h));
-      const float trt_s = 1.10f - 0.40f * ash_blonde_d;
+      const float trt_s = 1.04f;
       out_weight = {std::pow(std::max(0.01f, sp.albedo.x), 1.12f) * trt_s,
                     std::pow(std::max(0.01f, sp.albedo.y), 1.16f) * trt_s * 0.95f,
                     std::pow(std::max(0.01f, sp.albedo.z), 1.24f) * trt_s * 0.84f};
     } else if (u < 0.68f) {
       // Anisotropic forward TT transmission cone with golden Beer-Lambert single-pass melanin tint!
       out_wi = sample_henyey_greenstein(-wo, 0.68f, rng.next_f(), rng.next_f());
-      const float tt_s = 0.84f - 0.34f * ash_blonde_d;
+      const float tt_s = 0.82f;
       out_weight = {std::sqrt(std::max(0.01f, sp.albedo.x)) * tt_s,
                     std::sqrt(std::max(0.01f, sp.albedo.y)) * tt_s * 0.94f,
                     std::sqrt(std::max(0.01f, sp.albedo.z)) * tt_s * 0.84f};

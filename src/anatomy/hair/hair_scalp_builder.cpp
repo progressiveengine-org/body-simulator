@@ -89,9 +89,9 @@ void HairBuildState::build_scalp_layer() {
           const float loft = (is_short_cut ? (0.00045f + 0.00075f * crown_w) : 0.00028f);
           // Sink the solid polygon under-base smoothly beneath the epidermis along the anterior hairline & temples
           // (preserves crisp wire-free follicular map + 3D overlapping strands with ZERO polygon wig-cap cliff!)
-          const float deep_crown = smoothstep01(0.74f, 0.90f, fw) * (1.0f - 0.94f * edge_recess);
+          const float deep_crown = smoothstep01(0.68f, 0.86f, fw) * (1.0f - 0.94f * edge_recess);
           const float lift = (!opt.preserve_morph_topology)
-                                 ? (-0.0024f + (0.0022f + loft) * deep_crown) * h_scale
+                                 ? (-0.0024f + (0.00285f + loft) * deep_crown) * h_scale
                                  : (-0.0024f + (0.0024f + loft) * edge_t * (1.0f - 0.95f * edge_recess)) * h_scale;
           const V3 vp = f_pos[vi] + f_nrm[vi] * lift;
           const V3 flow = norm3(V3{0.0f, -0.35f, -0.92f} - f_nrm[vi] * dot3(V3{0.0f, -0.35f, -0.92f}, f_nrm[vi]));
@@ -272,8 +272,8 @@ void HairBuildState::build_scalp_layer() {
             const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0034f +
                                  rand_signed(seed + 19u) * 0.0048f) * h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;
-            const float clr = ((cfg.gather == GatherKind::HighPonytail ? 0.00065f : 0.0012f) +
-                               (cfg.gather == GatherKind::HighPonytail ? 0.00115f : 0.0034f) * std::sin(t * kPi) +
+            const float clr = ((cfg.gather == GatherKind::HighPonytail ? 0.00135f : 0.0012f) +
+                               (cfg.gather == GatherKind::HighPonytail ? 0.00210f : 0.0034f) * std::sin(t * kPi) +
                                (is_flyaway ? 0.0026f : 0.0f)) * clr_scale * h_scale;
             if (t < 0.88f) {
               q = deflect_around_auricles(q);
@@ -483,21 +483,21 @@ void HairBuildState::build_scalp_layer() {
         };
 
         const bool is_ponytail_sleek_under = (cfg.gather == GatherKind::HighPonytail);
-        const size_t n_under = static_cast<size_t>(std::max(440.0f, (is_ponytail_sleek_under ? 760.0f : 960.0f) * dens_sc));
+        const size_t n_under = static_cast<size_t>(std::max(440.0f, (is_ponytail_sleek_under ? 1020.0f : 960.0f) * dens_sc));
         for (size_t ui = 0; ui < n_under; ++ui) {
           const uint32_t seed = 0x104Du + static_cast<uint32_t>(ui * 747796405u);
           const auto smp = !scalp_samp.empty()
                                ? scalp_samp.sample(seed, f_pos, f_nrm, atlas->follicles.data(), 0u)
                                : SurfaceSample{f_pos[scalp_verts[ui % scalp_verts.size()]], f_nrm[scalp_verts[ui % scalp_verts.size()]], 1.0f, scalp_verts[ui % scalp_verts.size()]};
           V3 rp = (cfg.gather != GatherKind::None)
-                      ? (smp.pos + female_hairline_arch(smp.pos, smp.nrm) + smp.nrm * (0.00018f * h_scale))
+                      ? (smp.pos + female_hairline_arch(smp.pos, smp.nrm) + smp.nrm * (0.00042f * h_scale))
                       : (smp.pos - smp.nrm * (0.00055f * h_scale));
-          if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, 0.00010f * h_scale);
+          if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, 0.00038f * h_scale);
           build_scalp_spine(smp.ref_vi, rp, seed, false, 0.58f, spine);
           const uint8_t s_mat = pick_strand_mat(seed, rp, false);
           emit_tapered_strand_tube(
-              scalp_mesh, spine, cfg.strand_rad_m * (is_ponytail_sleek_under ? 0.90f : (cfg.gather != GatherKind::None ? 1.18f : 0.96f)) * shaft_scale * h_scale,
-              cfg.ribbon_aspect * (is_ponytail_sleek_under ? 1.38f : (cfg.gather != GatherKind::None ? 1.52f : 1.24f)),
+              scalp_mesh, spine, cfg.strand_rad_m * (is_ponytail_sleek_under ? 1.15f : (cfg.gather != GatherKind::None ? 1.18f : 0.96f)) * shaft_scale * h_scale,
+              cfg.ribbon_aspect * (is_ponytail_sleek_under ? 1.62f : (cfg.gather != GatherKind::None ? 1.52f : 1.24f)),
               s_mat, 4u, 4u, 1.0f, 0.38f, 0.68f, rand_signed(seed + 11u) * 0.07f);
           ++res.scalp_strands;
         }
@@ -572,15 +572,15 @@ void HairBuildState::build_scalp_layer() {
               }
               if (q.y > head_c.y - 0.130f * h_scale) {
                 q = deflect_around_auricles(q);
-                const float clr_b = is_ponytail_sleek ? (k == 0u ? 0.00014f : 0.00055f)
+                const float clr_b = is_ponytail_sleek ? (k == 0u ? 0.00032f : 0.00110f)
                                                       : (k == 0u ? 0.00020f : 0.00140f);
                 q = collider.push_outside(q, clr_b * h_scale);
               }
               child_spine.push_back(q);
             }
             const uint8_t c_mat = pick_strand_mat(cseed, child_spine[0], false);
-            const float r_child = cfg.strand_rad_m * (is_fly ? (is_ponytail_sleek ? 0.14f : 0.18f)
-                                                             : ((is_ponytail_sleek ? (0.19f + 0.07f * rand01(cseed + 9u))
+            const float r_child = cfg.strand_rad_m * (is_fly ? (is_ponytail_sleek ? 0.16f : 0.18f)
+                                                             : ((is_ponytail_sleek ? (0.26f + 0.10f * rand01(cseed + 9u))
                                                                                    : ((is_swept_male ? 0.25f : 0.28f) + 0.09f * rand01(cseed + 9u))))) *
                                   (1.0f - 0.26f * front_edge) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
@@ -686,15 +686,15 @@ void HairBuildState::build_scalp_layer() {
           for (size_t i = 0; i < nv; ++i) {
             if (is_in_auricle_exclusion(static_cast<uint32_t>(i))) continue;
             const V3& p = f_pos[i];
-            if (std::fabs(p.x) > 0.054f * h_scale &&
-                p.y >= ear_min_y + 0.014f * h_scale && p.y <= ear_max_y + 0.026f * h_scale &&
-                p.z >= ear_z_ant + 0.004f * h_scale && p.z <= ear_z_ant + 0.030f * h_scale &&
-                atlas->follicles[i * 4u] >= 48u) {
+            if (std::fabs(p.x) > 0.052f * h_scale &&
+                p.y >= ear_min_y + 0.012f * h_scale && p.y <= ear_max_y + 0.048f * h_scale &&
+                p.z >= ear_z_ant + 0.002f * h_scale && p.z <= ear_z_ant + 0.036f * h_scale &&
+                atlas->follicles[i * 4u] >= 24u) {
               temp_verts.push_back(static_cast<uint32_t>(i));
             }
           }
           if (!temp_verts.empty()) {
-            const size_t n_temp = static_cast<size_t>(std::max(60.0f, 180.0f * dens_sc));
+            const size_t n_temp = static_cast<size_t>(std::max(60.0f, 280.0f * dens_sc));
             for (size_t ti = 0; ti < n_temp; ++ti) {
               const uint32_t tseed = 0x51DEu + static_cast<uint32_t>(ti * 2654435761u);
               const uint32_t vi = temp_verts[(ti * 374761393u) % temp_verts.size()];
@@ -729,7 +729,7 @@ void HairBuildState::build_scalp_layer() {
                 spine.push_back(q);
               }
               const uint8_t t_mat = pick_strand_mat(tseed, r0, false);
-              const float t_rad = (0.00017f + 0.00009f * rand01(tseed + 5u)) * shaft_scale * h_scale;
+              const float t_rad = (0.00024f + 0.00011f * rand01(tseed + 5u)) * shaft_scale * h_scale;
               emit_tapered_strand_tube(
                   scalp_mesh, spine, t_rad, 1.15f, t_mat, 4u, 4u, 1.0f,
                   0.38f, 0.72f, rand_signed(tseed + 6u) * 0.08f);

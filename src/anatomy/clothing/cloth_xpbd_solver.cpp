@@ -393,8 +393,9 @@ void simulate_single_garment_layer(
       const float sh_ridge = top_band * smoothstep01(0.25f, 0.72f, dot3(n_init[i], spine_up));
       const float neck_ring = (is_boundary[i] && rel_y > 0.78f) ? 0.84f : 0.0f;
       const float upper_chest = smoothstep01(0.50f, 0.86f, rel_y) * 0.16f * live_relax_scale;
-      // Below waist (`rel_y < 0.45`): practically free-hanging gravity curtain!
-      const float skirt_free = (lp.is_outer ? 0.015f : 0.030f) * live_relax_scale;
+      // Below waist (`rel_y < 0.45`): structured sleeveless vests keep a tailored silhouette while coats drape free!
+      const bool is_hannah_vest = (lp.is_outer && opt.outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest);
+      const float skirt_free = (is_hannah_vest ? 0.36f : (lp.is_outer ? 0.015f : 0.030f)) * live_relax_scale;
       tether = std::max({sh_ridge * 0.88f, neck_ring, top_band * 0.56f, upper_chest, skirt_free});
     }
 

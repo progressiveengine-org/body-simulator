@@ -388,10 +388,10 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
     add_box(out, bx - 0.014f, plaza_y, -6.51f, bx + 0.014f, plaza_y + 0.91f, -6.47f, kDarkWindowFrame);
   }
 
-  // 6. Two soft-focus conversing pedestrians + right foreground concrete planter block (both clearly visible like Ref 1!)
+  // 6. Two soft-focus conversing pedestrians + right foreground concrete planter block (pushed slightly back into creamy bokeh!)
   add_box(out,  1.52f, plaza_y, -5.65f,  2.65f, plaza_y + 0.64f, -4.45f, kConcreteFacade, 0.48f);
-  add_distant_person(out, 1.42f, plaza_y, -10.20f, 1.75f, 0.48f,  1.0f);
-  add_distant_person(out, 1.92f, plaza_y, -10.40f, 1.65f, 0.18f, -1.0f);
+  add_distant_person(out, 1.48f, plaza_y, -10.85f, 1.72f, 0.48f,  1.0f);
+  add_distant_person(out, 1.96f, plaza_y, -11.05f, 1.62f, 0.18f, -1.0f);
 }
 
 /// Environment 2: Bright Overcast European Hospital / School Infirmary Clinic (Hannah Moeller References!).

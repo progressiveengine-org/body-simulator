@@ -73,21 +73,21 @@ void emit_tailored_collar(
     // clavicles with crisp diagonally-angled front points (eliminates wide floating rectangular flaps on Ref 1!)
     constexpr int kU = 40;
     constexpr int kV = 11;
-    const float y_col_base = na.y_base + 0.001f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.44f * h_scale;
-    const float flap_drop = gs.collar_height_m * 0.96f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.42f * h_scale;
-    const float rx_c = rx0 + 0.0055f * h_scale;
-    const float rz_c = rz0 + 0.0075f * h_scale;
-    const float a_min_base = (gs.open_front ? 0.16f : 0.05f) * kPi;
-    const float a_max_base = (2.0f - (gs.open_front ? 0.16f : 0.05f)) * kPi;
+    const float y_col_base = na.y_base + 0.003f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.62f * h_scale;
+    const float flap_drop = gs.collar_height_m * 1.12f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.64f * h_scale;
+    const float rx_c = rx0 + 0.0075f * h_scale;
+    const float rz_c = rz0 + 0.0105f * h_scale;
+    const float a_min_base = (gs.open_front ? 0.13f : 0.05f) * kPi;
+    const float a_max_base = (2.0f - (gs.open_front ? 0.13f : 0.05f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
     std::vector<V3> nrms(pts.size());
     for (int r = 0; r <= kV; ++r) {
       const float fv = static_cast<float>(r) / static_cast<float>(kV);
       const float t_flap = (fv > 0.54f) ? ((fv - 0.54f) / 0.46f) : 0.0f;
       // Angle the anterior collar opening cleanly outward as it folds down -> crisp tailored point collar!
-      const float tip_spread = (gs.open_front ? 0.14f : 0.04f) * kPi * t_flap;
+      const float tip_spread = (gs.open_front ? 0.055f : 0.03f) * kPi * t_flap;
       const float a_min = a_min_base + tip_spread;
       const float a_max = a_max_base - tip_spread;
       for (int c = 0; c <= kU; ++c) {
@@ -124,7 +124,7 @@ void emit_tailored_collar(
         nrms[k] = norm3({sa, ny, ca});
       }
     }
-    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0038f * h_scale, cmat, 3u, 0.92f, 0.34f, false);
+    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0048f * h_scale, cmat, 3u, 0.92f, 0.34f, false);
     return;
   }
 

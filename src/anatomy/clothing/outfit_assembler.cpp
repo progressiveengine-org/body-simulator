@@ -571,7 +571,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!
         os.straight_placket = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.044f; os.collar_clearance_m = 0.009f;
+        os.collar_height_m = 0.052f; os.collar_clearance_m = 0.011f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         os.y_bottom_h = 0.89f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 1.06f;
@@ -614,14 +614,14 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        // Trim straight-hanging boxy open dark-navy surgical trauma vest (clean 4.4 mm clearance over white scrub!)
-        os.y_bottom_h = 0.945f; os.y_top_h = 1.484f; os.sleeve_min_y_h = 2.0f;
+        // Trim straight-hanging boxy open dark-navy surgical trauma vest (clean 3.0 mm clearance over white scrub!)
+        os.y_bottom_h = 0.960f; os.y_top_h = 1.484f; os.sleeve_min_y_h = 2.0f;
         os.open_front = true; os.front_gap_m = 0.062f;
         os.straight_placket = true;
-        os.offset_m = 0.0138f;
-        os.fold_amp_m = 0.0032f;
+        os.offset_m = 0.0124f;
+        os.fold_amp_m = 0.0028f;
         os.chest_bridge_01 = 0.96f; os.hang_stiffness = 0.997f;
-        os.waist_flare_m = 0.001f; os.hem_flare_m = 0.002f;
+        os.waist_flare_m = 0.0f; os.hem_flare_m = 0.0f;
         break;
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
         os.y_bottom_h = 0.60f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 0.855f;

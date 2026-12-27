@@ -190,27 +190,29 @@ bool eval_pt_textile_or_gear_material(
         custom_sheen = 0.42f;
       } else {
       // Fine 1.5 mm 45-deg diagonal 14oz indigo denim twill + authentic washed thigh fade + hip whiskering + stitched J-fly seam (Lukas Ref 1!)
+      // Floor-relative pelvis height (`y_pelv = 0` at hip/fly, `+0.08` at waistband, `-0.20` at mid-thigh!)
+      const float y_pelv = (hit.pos.y - opt.floor_y_m) - 0.94f;
       const float diag = std::sin((hit.pos.x + hit.pos.y) * 3200.0f + hit.pos.z * 2100.0f);
       const float weave_m = tx_vnoise3(hit.pos * 220.0f) - 0.5f;
       const float slub = tx_vnoise3({hit.pos.x * 54.0f, hit.pos.y * 9.5f, hit.pos.z * 54.0f}) - 0.5f;
-      const float thigh_fade = smoothstep01(0.06f, -0.26f, hit.pos.y) * (1.0f - smoothstep01(-0.54f, -0.80f, hit.pos.y)) *
+      const float thigh_fade = smoothstep01(0.02f, -0.18f, y_pelv) * (1.0f - smoothstep01(-0.46f, -0.70f, y_pelv)) *
                                smoothstep01(0.025f, 0.105f, std::fabs(hit.pos.x)) * (1.0f - smoothstep01(0.145f, 0.21f, std::fabs(hit.pos.x))) *
                                clamp01(hit.n_shade.z);
-      const float whisk_env = std::exp(-std::pow((hit.pos.y - 0.03f) / 0.12f, 2.0f)) *
+      const float whisk_env = std::exp(-std::pow((y_pelv - 0.01f) / 0.10f, 2.0f)) *
                               smoothstep01(0.022f, 0.165f, std::fabs(hit.pos.x)) * clamp01(hit.n_shade.z);
-      const float whisk = smoothstep01(0.40f, 0.92f, std::sin(hit.pos.y * 124.0f + std::fabs(hit.pos.x) * 32.0f)) * whisk_env;
+      const float whisk = smoothstep01(0.40f, 0.92f, std::sin(y_pelv * 124.0f + std::fabs(hit.pos.x) * 32.0f)) * whisk_env;
       const float fly_seam = std::exp(-std::pow((hit.pos.x + 0.012f) / 0.0052f, 2.0f)) *
-                             smoothstep01(-0.10f, -0.02f, hit.pos.y) * (1.0f - smoothstep01(0.08f, 0.14f, hit.pos.y)) *
+                             smoothstep01(-0.14f, -0.04f, y_pelv) * (1.0f - smoothstep01(0.05f, 0.11f, y_pelv)) *
                              clamp01(hit.n_shade.z);
       const float fly_stitch = fly_seam * smoothstep01(0.20f, 0.68f, std::sin(hit.pos.y * 620.0f));
       // Classic curved front scoop hip pockets + crisp twin ochre denim topstitching (Lukas Ref 1 jeans!)
       const float ax_j = std::fabs(hit.pos.x);
-      const float pocket_curve = std::hypot((ax_j - 0.138f) / 0.058f, (hit.pos.y - 0.115f) / 0.072f);
+      const float pocket_curve = std::hypot((ax_j - 0.138f) / 0.058f, (y_pelv - 0.075f) / 0.068f);
       const float pocket_seam = std::exp(-std::pow((pocket_curve - 1.0f) / 0.085f, 2.0f)) *
                                 (1.0f - smoothstep01(0.205f, 0.235f, ax_j)) * clamp01(hit.n_shade.z);
       const float pocket_stitch = pocket_seam * smoothstep01(0.10f, 0.62f, std::sin((ax_j * 1.15f + hit.pos.y) * 680.0f));
-      const float belt_loop = (ax_j > 0.056f && ax_j < 0.074f && hit.pos.y > -0.015f && hit.pos.y < 0.085f)
-                                  ? std::exp(-std::pow((hit.pos.y - 0.035f) / 0.052f, 4.0f)) * clamp01(hit.n_shade.z)
+      const float belt_loop = (ax_j > 0.056f && ax_j < 0.074f && y_pelv > 0.00f && y_pelv < 0.085f)
+                                  ? std::exp(-std::pow((y_pelv - 0.042f) / 0.042f, 4.0f)) * clamp01(hit.n_shade.z)
                                   : 0.0f;
       wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 2.10f + pocket_seam * 1.45f + belt_loop * 1.20f;
       wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
@@ -259,8 +261,8 @@ bool eval_pt_textile_or_gear_material(
           const float stitch_cleft = smoothstep01(0.06f, 0.24f, v_side);
           wv_u = std::sin(wale_fr * 2.0f * kPi) * 2.45f;
           wv_v = v_loop * 1.90f;
-          base_c = lerp3(base_c, base_c * V3{0.50f, 0.51f, 0.54f}, 0.68f) *
-                   std::clamp(0.68f + 0.86f * marl + 0.24f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.54f, 1.15f);
+          base_c = lerp3(base_c, base_c * V3{0.82f, 0.83f, 0.85f}, 0.55f) *
+                   std::clamp(0.84f + 0.72f * marl + 0.22f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.62f, 1.24f);
         }
         custom_rough = 0.91f;
         custom_sheen = 0.44f;
