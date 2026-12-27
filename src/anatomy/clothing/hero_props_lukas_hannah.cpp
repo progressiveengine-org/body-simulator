@@ -169,7 +169,7 @@ void emit_organic_nitrile_gloves(
   const uint8_t m_nitrile = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
   const float cx = cx_h * h_scale;
   const float yb = y_belt_h * h_scale;
-  const float z_belt = sample_garment_front_z(scrub_mesh, cx, yb, h_scale, 0.125f * h_scale) + 0.016f * h_scale;
+  const float z_belt = sample_garment_front_z(scrub_mesh, cx, yb, h_scale, 0.125f * h_scale) + 0.024f * h_scale;
 
   // 1. Full, generously draped & crinkled sky-blue nitrile glove pair tucked over belt (Ref Photos 2 & 3!)
   constexpr int kU = 8;
@@ -385,9 +385,9 @@ void emit_detailed_clipboard(
   const uint8_t m_paper = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
   const uint8_t m_clip  = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
 
-  // True realistic European field/clinical clipboard dimensions (Ref 1 tall birch map board, Ref 3 wide landscape aluminum!)
-  const float bw = (show_metal_back_face ? 0.108f : (is_wood_street_map ? 0.092f : 0.084f)) * h_scale;
-  const float bh = (show_metal_back_face ? 0.086f : (is_wood_street_map ? 0.128f : 0.116f)) * h_scale;
+  // True realistic European field/clinical clipboard dimensions (Ref 1 birch map board, Ref 3 wide landscape aluminum!)
+  const float bw = (show_metal_back_face ? 0.108f : 0.084f) * h_scale;
+  const float bh = (show_metal_back_face ? 0.086f : 0.116f) * h_scale;
   const float bt = 0.0024f * h_scale;
 
   auto pad_uv_zeros = [&]() {
@@ -770,8 +770,8 @@ void emit_hannah_hero_props(
   // 3. Black Nylon Tactical Web Belt cinched strictly inside the open vest center gap (NEVER pokes out vest sides!)
   emit_under_outer_waist_belt(props, sub, base_mesh, h_scale, 1.005f, true, 0.46f);
 
-  // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly over belt along left hip (Ref 2 & 3!)
-  emit_organic_nitrile_gloves(props, base_mesh, -0.068f, 1.005f, h_scale);
+  // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly over belt inside open vest front gap (Ref 2 & 3!)
+  emit_organic_nitrile_gloves(props, base_mesh, -0.052f, 1.005f, h_scale);
 
   res.prop_primitives += 16u;
 }
@@ -841,13 +841,13 @@ void attach_hero_handheld_clipboard_after_pose(
   clip_mesh.hounsfield_units = 850.0f;
 
   if (is_lukas_clip) {
-    // Reference Photo 1: Lukas's birch wooden German street-map clipboard tilted cleanly UP-RIGHT toward
-    // his lower chest (+24 deg clockwise) reaching upper-torso height with right hand gripping bottom-left corner!
+    // Reference Photo 1: Lukas's birch wooden German street-map clipboard tilted cleanly UP-RIGHT across
+    // his waist/lower chest (+24 deg clockwise) matching Ref 1 vertical bounds with zero thumb poke-through!
     apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 46.0f, h_scale);
     const V3 ctr{
-        hand_r.x + 0.082f * h_scale,
-        hand_r.y + 0.132f * h_scale,
-        std::max(hand_r.z - 0.072f * h_scale, torso_z_right + 0.004f * h_scale),
+        hand_r.x + 0.072f * h_scale,
+        hand_r.y + 0.070f * h_scale,
+        std::max(hand_r.z - 0.084f * h_scale, torso_z_right + 0.004f * h_scale),
     };
     const V3 ax_r = norm3({0.90f, -0.42f,  0.10f});
     const V3 ax_u = norm3({0.42f,  0.90f, -0.12f});

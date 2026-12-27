@@ -316,23 +316,23 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
   //    Bright pale-limestone sunlit ground & upper stories w/ deep louvered shadow bays & sentinel pilasters (Ref 1 BgMidL!)
   const float lw_x = -0.82f;
   // Ground-floor sunlit concrete facade + recessed shadowed railing bays & protruding sun-hoods
-  add_box(out, -6.5f, plaza_y, -11.0f, lw_x - 0.25f, plaza_y + 2.45f, -5.80f, kConcreteFacade, 0.58f);
+  add_box(out, -6.5f, plaza_y, -11.0f, lw_x - 0.25f, plaza_y + 2.45f, -5.80f, kConcreteFacade, 0.88f);
   for (float cz : {-5.85f, -8.35f, -10.85f}) {
-    add_box(out, lw_x - 0.34f, plaza_y, cz - 0.20f, lw_x, plaza_y + 2.50f, cz + 0.20f, kConcreteFacade, 0.86f);
+    add_box(out, lw_x - 0.34f, plaza_y, cz - 0.20f, lw_x, plaza_y + 2.50f, cz + 0.20f, kConcreteFacade, 0.92f);
   }
   // Deep shadowed recessed ribbon bays + protruding concrete sun-hoods & louvers (high BgLeft contrast sd~50!)
   for (float wx0 : {-5.55f, -3.75f, -1.95f}) {
     add_box(out, wx0, plaza_y + 0.52f, -5.78f, wx0 + 1.42f, plaza_y + 2.02f, -5.64f, kDarkWindowFrame, 0.16f, 0.72f);
-    add_box(out, wx0 - 0.10f, plaza_y + 2.02f, -5.62f, wx0 + 1.52f, plaza_y + 2.26f, -5.38f, kConcreteFacade, 0.88f);
+    add_box(out, wx0 - 0.10f, plaza_y + 2.02f, -5.62f, wx0 + 1.52f, plaza_y + 2.26f, -5.38f, kConcreteFacade, 0.94f);
     for (float lv : {0.88f, 1.18f, 1.48f, 1.76f}) {
-      add_box(out, wx0 + 0.04f, plaza_y + lv, -5.73f, wx0 + 1.38f, plaza_y + lv + 0.040f, -5.66f, kConcreteFacade, 0.64f);
+      add_box(out, wx0 + 0.04f, plaza_y + lv, -5.73f, wx0 + 1.38f, plaza_y + lv + 0.040f, -5.66f, kConcreteFacade, 0.78f);
     }
-    add_box(out, wx0 + 0.68f, plaza_y + 0.52f, -5.75f, wx0 + 0.74f, plaza_y + 2.02f, -5.65f, kConcreteFacade, 0.78f);
+    add_box(out, wx0 + 0.68f, plaza_y + 0.52f, -5.75f, wx0 + 0.74f, plaza_y + 2.02f, -5.65f, kConcreteFacade, 0.84f);
   }
   // Upper 2 stories sunlit warm pale-limestone precast concrete wall + horizontal slab bands facing camera (`+Z`) & plaza (`+X`)!
-  add_box(out, -6.5f, plaza_y + 2.45f, -11.2f, lw_x, plaza_y + 6.95f, -5.60f, kConcreteFacade, 0.80f);
+  add_box(out, -6.5f, plaza_y + 2.45f, -11.2f, lw_x, plaza_y + 6.95f, -5.60f, kConcreteFacade, 0.88f);
   for (float ly : {2.45f, 4.70f, 6.85f}) {
-    add_box(out, -6.6f, plaza_y + ly - 0.12f, -11.3f, lw_x + 0.14f, plaza_y + ly + 0.18f, -5.48f, kConcreteFacade, 0.90f);
+    add_box(out, -6.6f, plaza_y + ly - 0.12f, -11.3f, lw_x + 0.14f, plaza_y + ly + 0.18f, -5.48f, kConcreteFacade, 0.94f);
   }
   // Upper-floor reflective window bays + iconic pulled-down silver external roller-blind (`Rollladen`) on
   // rightmost upper bay (`bx == 0 && fl == 1`) directly beside Lukas's head (exact Ref Photo 1 landmark!)
@@ -563,9 +563,9 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_box(out, 1.44f, floor_y + 0.78f, -2.65f, 1.48f, floor_y + 1.92f, -2.60f, kClinicWoodTrim, 0.52f);
   add_box(out, 1.44f, floor_y + 0.78f, -1.50f, 1.48f, floor_y + 1.92f, -1.45f, kClinicWoodTrim, 0.52f);
   // Bright sunlit cream-white clinic wall/cabinet & clean towel dispenser panel behind Hannah's left hip (Ref 2 BgBotR!)
-  add_box(out, 1.02f, floor_y, -3.35f, 1.84f, floor_y + 1.18f, -3.16f, kClinicWhiteCabinet, 0.94f);
-  add_box(out, 1.12f, floor_y + 0.54f, -3.16f, 1.72f, floor_y + 0.86f, -3.12f, kClinicWhiteCabinet, 0.96f);
-  add_box(out, 1.06f, floor_y + 1.16f, -3.34f, 1.80f, floor_y + 1.22f, -3.13f, kClinicWhiteCabinet, 0.62f);
+  add_box(out, 1.06f, floor_y + 0.30f, -2.86f, 1.84f, floor_y + 1.44f, -2.68f, kClinicWallPlaster, 0.96f);
+  add_box(out, 1.12f, floor_y + 0.54f, -2.68f, 1.72f, floor_y + 0.86f, -2.64f, kClinicWhiteCabinet, 0.96f);
+  add_box(out, 1.08f, floor_y + 1.42f, -2.88f, 1.84f, floor_y + 1.48f, -2.66f, kClinicWhiteCabinet, 0.82f);
 }
 
 }  // namespace
@@ -640,8 +640,8 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float v_seam = 1.0f - smoothstep01(0.012f, 0.036f, std::fabs(std::sin(hit.pos.x * 1.35f + hit.pos.z * 1.15f))) * 0.34f;
       const float rain_strk = clamp01((env_vnoise3({hit.pos.x * 6.5f, hit.pos.y * 0.45f, hit.pos.z * 6.5f}) - 0.42f) * 1.5f);
       // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.16`) stays cool concrete (`~0.24`),
-      // while sunlit left precast concrete facade (`u_uv ~ 0.78`) stays warm pale limestone (`~0.78`)!
-      const V3 base = lerp3({0.16f, 0.165f, 0.17f}, {0.78f, 0.73f, 0.63f}, clamp01(hit.u_uv * 0.80f + n1 * 0.20f));
+      // while sunlit left precast concrete facade (`u_uv ~ 0.88`) reaches bright pale limestone (`~0.95`)!
+      const V3 base = lerp3({0.16f, 0.165f, 0.17f}, {0.95f, 0.90f, 0.78f}, clamp01(hit.u_uv * 0.80f + n1 * 0.20f));
       sp.albedo = base * (0.78f + 0.22f * panel) * v_seam * (0.88f + 0.20f * (n2 - 0.5f)) *
                   (1.0f - 0.12f * rain_strk) * hit.ao;
       sp.roughness = 0.86f;

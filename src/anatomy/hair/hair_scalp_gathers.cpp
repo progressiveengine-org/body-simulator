@@ -224,7 +224,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             (tidy_ponytail ? (0.00016f + 0.00008f * rand01(wseed + 6u))
                            : (0.00030f + 0.00016f * rand01(wseed + 6u))) * shaft_scale * h_scale,
             1.12f, w_mat, 4u, 4u, 1.0f,
-            0.40f, tidy_ponytail ? 0.78f : 0.94f, rand_signed(wseed + 5u) * 0.09f);
+            tidy_ponytail ? 0.46f : 0.40f, tidy_ponytail ? 0.94f : 0.94f, rand_signed(wseed + 5u) * 0.09f);
         ++res.scalp_strands;
       }
     }
@@ -259,7 +259,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         const uint8_t h_mat = pick_strand_mat(hseed, root_h, false);
         emit_tapered_strand_tube(
             scalp_mesh, wisp_sp, (0.00013f + 0.00007f * rand01(hseed + 6u)) * shaft_scale * h_scale,
-            1.05f, h_mat, 4u, 4u, 1.0f, 0.44f, 0.96f, rand_signed(hseed + 7u) * 0.10f);
+            1.05f, h_mat, 4u, 4u, 1.0f, 0.48f, 0.96f, rand_signed(hseed + 7u) * 0.10f);
         ++res.scalp_strands;
       }
 
@@ -277,14 +277,14 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
         }
         if (!fh_verts.empty()) {
-          const int n_fh_baby = static_cast<int>(std::max(60.0f, 180.0f * dens_sc));
+          const int n_fh_baby = static_cast<int>(std::max(80.0f, 240.0f * dens_sc));
           for (int bi = 0; bi < n_fh_baby; ++bi) {
             const uint32_t bseed = 0xF08Eu + static_cast<uint32_t>(bi * 2246822519u);
             const uint32_t vi = fh_verts[(static_cast<size_t>(bi) * 374761393u) % fh_verts.size()];
             const V3 rn = f_nrm[vi];
             const float ax = std::fabs(f_pos[vi].x) / h_scale;
-            const float oval_c = 0.0085f * (1.0f - smoothstep01(0.010f, 0.058f, ax)) +
-                                 0.0042f * smoothstep01(0.018f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.072f, ax));
+            const float oval_c = 0.0080f * (1.0f - smoothstep01(0.010f, 0.058f, ax)) +
+                                 0.0038f * smoothstep01(0.018f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.072f, ax));
             const float arch_m = (oval_c +
                                   0.0022f * std::sin(f_pos[vi].x * 110.0f + 0.7f) +
                                   rand_signed(bseed + 1u) * 0.0022f) * h_scale;
@@ -298,7 +298,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
                                         -0.78f});
             const V3 tang = norm3(sweep_d - rn * dot3(sweep_d, rn));
             const V3 b_lat = norm3(cross3(tang, rn));
-            const float blen = (0.011f + 0.016f * rand01(bseed + 5u)) * h_scale;
+            const float blen = (0.0085f + 0.0125f * rand01(bseed + 5u)) * h_scale;
             const float sc = rand_signed(bseed + 6u) * 0.0024f * h_scale;
             wisp_sp.clear();
             constexpr int kFB = 5;
@@ -312,7 +312,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             const uint8_t fb_mat = pick_strand_mat(bseed, r0, false);
             emit_tapered_strand_tube(
                 scalp_mesh, wisp_sp, (0.00009f + 0.00005f * rand01(bseed + 7u)) * shaft_scale * h_scale,
-                1.05f, fb_mat, 4u, 4u, 1.0f, 0.38f, 0.88f, rand_signed(bseed + 8u) * 0.08f);
+                1.05f, fb_mat, 4u, 4u, 1.0f, 0.46f, 0.92f, rand_signed(bseed + 8u) * 0.08f);
             ++res.scalp_strands;
           }
         }

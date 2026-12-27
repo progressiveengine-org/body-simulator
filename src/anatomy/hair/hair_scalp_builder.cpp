@@ -434,9 +434,9 @@ void HairBuildState::build_scalp_layer() {
           const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
-          // Soft curved organic oval female forehead hairline (highest at center-mid, curving smoothly down toward temples — zero boxy flat shelf!)
-          const float oval_curve = 0.0085f * (1.0f - smoothstep01(0.010f, 0.058f, ax)) +
-                                   0.0042f * smoothstep01(0.018f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.072f, ax));
+          // Soft curved organic oval female forehead hairline (highest at center-mid, curving smoothly down toward temples)
+          const float oval_curve = 0.0080f * (1.0f - smoothstep01(0.010f, 0.058f, ax)) +
+                                   0.0038f * smoothstep01(0.018f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.072f, ax));
           const float arch_m = (oval_curve +
                                 0.0022f * std::sin(p.x * 110.0f + 0.7f) +
                                 0.0012f * std::cos(p.x * 235.0f - 0.4f)) * fz * h_scale;

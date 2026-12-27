@@ -890,9 +890,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
 
       // Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`)
       // For females, arch gently UP at the mid-temples (`adu 0.032..0.11`) matching our organic rounded 3D hairline,
-      // and soften follicular root darkness on fair light-blonde phenotypes (eliminates grey wig-tape edge!).
+      // and soften follicular root darkness on fair light-blonde phenotypes (eliminates dark wig-tape edge at forehead!).
       const float fem_arch_v = (!p.is_male)
-                                   ? (0.011f + 0.016f * smoothstep01(0.022f, 0.068f, adu) *
+                                   ? (0.008f + 0.013f * smoothstep01(0.022f, 0.068f, adu) *
                                       (1.0f - smoothstep01(0.092f, 0.140f, adu)))
                                    : 0.0f;
       const float hl_v = 0.768f - 0.090f * smoothstep01(0.032f, 0.180f, adu) + fem_arch_v
@@ -904,7 +904,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto vhl = voronoi2(u * 520.0f, v * 520.0f, p.seed + 1319u);
         foll_stipple = (1.0f - smoothstep01(0.0f, 0.34f, vhl.f1)) * baby_h;
       }
-      const float blonde_root_soft = (!p.is_male && p.melanin_01 < 0.085f) ? 0.54f : 1.0f;
+      const float blonde_root_soft = (!p.is_male && p.melanin_01 < 0.085f) ? 0.32f : 1.0f;
       px_foll_ao += (baby_h * (0.28f + 0.20f * n_fin) + foll_stipple * 0.22f + deep_scalp * 0.52f) *
                     (1.0f - 0.52f * p.hair_graying_01) * blonde_root_soft;
       occ *= (1.0f - (0.40f * deep_scalp + 0.14f * baby_h) * blonde_root_soft);

@@ -428,19 +428,18 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       //   - Scalp     (`ao >= 0.35`): full luminous sunlit honey-blonde / rich pigmented hair!
       const float is_lash = 1.0f - smoothstep01(0.12f, 0.168f, hit.ao);
       const float is_brow = smoothstep01(0.162f, 0.185f, hit.ao) * (1.0f - smoothstep01(0.295f, 0.340f, hit.ao));
-      const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.62f);
-      // Luminous natural European honey-ash-blonde root-to-tip gradation (prevents brushed-back blonde roots from
-      // crushing into dark dull khaki-brown under soft clinic window daylight!)
+      // Smooth root-to-tip blonde/honey calibration: soft fair roots (`0.54`) rising to sunlit tips (`0.96`)
+      // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
+      const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float is_blonde = smoothstep01(0.10f, 0.24f, luminance3(base_h));
-      // Deep multi-tone lock-to-lock contrast: darker ash-blonde root crevices (`0.46`) rising to luminous sunlit honey ribbons!
-      const float root_depth = (0.42f + 0.05f * is_blonde) + (0.54f - 0.04f * is_blonde) * scalp_ao;
-      const float tip_lift = smoothstep01(0.56f, 0.96f, hit.ao) * (0.17f + 0.04f * is_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.20f + 0.05f * is_blonde) * smoothstep01(0.38f, 0.88f, hit.ao);
+      const float root_depth = (0.54f + 0.02f * is_blonde) + (0.42f - 0.02f * is_blonde) * scalp_ao;
+      const float tip_lift = smoothstep01(0.55f, 0.95f, scalp_ao) * (0.16f + 0.03f * is_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.28f + 0.08f * is_blonde) * smoothstep01(0.40f, 0.92f, scalp_ao);
       const float blonde_boost = 1.0f;
       V3 jittered{
-          base_h.x * blonde_boost * root_depth * (1.0f + 0.56f * mel_var + tip_lift + sun_gold),
-          base_h.y * blonde_boost * root_depth * (1.0f + 0.52f * mel_var + tip_lift * 0.95f + sun_gold * 0.88f),
-          base_h.z * blonde_boost * root_depth * (1.0f + 0.44f * mel_var + tip_lift * 0.78f - sun_gold * 0.16f),
+          base_h.x * blonde_boost * root_depth * (1.0f + 0.76f * mel_var + tip_lift + sun_gold),
+          base_h.y * blonde_boost * root_depth * (1.0f + 0.70f * mel_var + tip_lift * 0.95f + sun_gold * 0.88f),
+          base_h.z * blonde_boost * root_depth * (1.0f + 0.58f * mel_var + tip_lift * 0.78f - sun_gold * 0.16f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);

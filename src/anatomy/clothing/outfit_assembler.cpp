@@ -144,10 +144,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
         // 1A. Inner solid dark-olive waffle-knit thermal crewneck strictly UNDER white scrub V-neck
-        //     (trimmed cleanly inside V-neck opening so ZERO olive triangles bleed through white scrub chest!)
+        //     (extends cleanly to `1.330f` below V-neck apex `1.356f` while recessed 7.2 mm behind white tunic!)
         GarmentSpec therm_neck{};
         therm_neck.y_top_h = 1.472f;
-        therm_neck.y_bottom_h = 1.392f;
+        therm_neck.y_bottom_h = 1.330f;
         therm_neck.sleeve_min_y_h = 2.0f;
         therm_neck.offset_m = 0.0022f;
         therm_neck.chest_bridge_01 = 0.80f;
@@ -160,13 +160,13 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
         // 1B. Pushed-up snug olive waffle-knit thermal forearm sleeves tucked deeply inside white scrub short sleeve
-        //     (`y_top_h = 1.298f` eliminates visible horizontal elbow-flexion slit in Ref 3 with zero bleed-through!)
+        //     (`offset_m = 0.0124f`, `sleeve_ease_m = 0.0112f` cleanly clears -84 deg flexed elbow with zero skin slits!)
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
         therm_slv.y_top_h = 1.298f;
         therm_slv.sleeve_min_y_h = 0.988f;
-        therm_slv.offset_m = 0.0084f;
-        therm_slv.sleeve_ease_m = 0.0074f;
+        therm_slv.offset_m = 0.0124f;
+        therm_slv.sleeve_ease_m = 0.0112f;
         therm_slv.bunched_forearm_folds = true;
         therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);

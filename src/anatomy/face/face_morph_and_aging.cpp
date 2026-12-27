@@ -28,29 +28,29 @@ FacialIdentityParams make_character_facial_identity(
     case CharacterGenotypePreset::LukasWeber:
       // Photo-calibrated Reference Photo 1 proportions: broader Nordic-European cheekbones & balanced 1:1:1 thirds,
       // calm confident blue-grey eyes, shorter sculpted straight nose, wider relaxed gently-smiling mouth!
-      id.face_width = 0.26f;
-      id.face_length = -0.32f;
-      id.jaw_width = 0.38f;
-      id.jaw_angle = 0.48f;
-      id.chin_projection = 0.24f;
-      id.cheekbone_height = 0.46f;
-      id.cheekbone_width = 0.42f;
+      id.face_width = 0.34f;
+      id.face_length = -0.30f;
+      id.jaw_width = 0.54f;
+      id.jaw_angle = 0.56f;
+      id.chin_projection = 0.26f;
+      id.cheekbone_height = 0.48f;
+      id.cheekbone_width = 0.46f;
       id.brow_ridge = 0.44f;
       id.eye_depth = 0.28f;
       id.eye_size = 0.78f;
       id.eye_tilt = 0.16f;
-      id.nose_bridge_height = 0.28f;
-      id.nose_width = -0.54f;
-      id.nose_length = -0.24f;
+      id.nose_bridge_height = 0.38f;
+      id.nose_width = -0.34f;
+      id.nose_length = -0.18f;
       id.nose_tip_tilt = 0.04f;
-      id.mouth_width = 0.88f;
+      id.mouth_width = 0.78f;
       id.upper_lip_fullness = 0.18f;
       id.lower_lip_fullness = 0.24f;
       id.ear_projection = -0.46f;
-      facs.au4_brow_lowerer = 0.16f;
-      facs.au12_smile_l = 0.34f;
-      facs.au12_smile_r = 0.36f;
-      facs.au6_cheek_raiser = 0.08f;
+      facs.au4_brow_lowerer = 0.08f;
+      facs.au12_smile_l = 0.38f;
+      facs.au12_smile_r = 0.42f;
+      facs.au6_cheek_raiser = 0.10f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -151,9 +151,9 @@ FacialIdentityParams make_character_facial_identity(
       facs.au1_inner_brow_raise = 0.00f;
       facs.au2_outer_brow_raise = 0.01f;
       facs.au4_brow_lowerer = 0.04f;
-      facs.au6_cheek_raiser = 0.04f;
-      facs.au12_smile_l = 0.12f;
-      facs.au12_smile_r = 0.14f;
+      facs.au6_cheek_raiser = 0.08f;
+      facs.au12_smile_l = 0.24f;
+      facs.au12_smile_r = 0.26f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
@@ -598,6 +598,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
         const float sex_slender = (genome.sex == BiologicalSex::Female) ? 1.45f : 1.00f;
         p.x -= sx * (0.0045f * buc_w + 0.0062f * low_jaw_w * sex_slender) * lean_f * h_scale;
         p.z -= (0.0026f * buc_w + 0.0024f * low_jaw_w) * lean_f * h_scale;
+        // Delicate V-oval female chin & lower mandibular taper matching Ref 2 & 3 close-up silhouette!
+        if (genome.sex == BiologicalSex::Female && id.jaw_width <= -0.25f) {
+          const float chin_env = (1.0f - smoothstep01(mouth_ctr.y - 0.022f * h_scale, mouth_ctr.y + 0.006f * h_scale, p.y)) *
+                                 smoothstep01(0.008f * h_scale, 0.032f * h_scale, ax) * ant_mask;
+          p.x -= sx * 0.0042f * chin_env * h_scale;
+          p.z += 0.0018f * chin_env * (1.0f - smoothstep01(0.010f * h_scale, 0.026f * h_scale, ax)) * h_scale;
+        }
         // Crisp submental chin-to-neck underside tuck (`p.y < chin_pt.y`, carves real jawline shadow above neck!)
         if (p.y < chin_pt.y + 0.008f * h_scale && p.y > chin_pt.y - 0.040f * h_scale && p.z > head_c.z) {
           const float sub_w = (1.0f - smoothstep01(0.016f * h_scale, 0.062f * h_scale, ax)) *
@@ -684,9 +691,9 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.x += sx * 0.0128f * clampf(id.mouth_width, -1.0f, 1.0f) * w_lips * smoothstep01(0.004f * h_scale, 0.024f * h_scale, ax) * h_scale;
       // Gentle resting closed-lip stomion contact seal when mouth is closed (eliminates tiny dark gaping slit!)
       if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f) {
-        const float near_stom = std::exp(-std::pow((p.y - mouth_ctr.y) / (0.0045f * h_scale), 2.0f)) *
-                                (1.0f - smoothstep01(0.024f * h_scale, 0.036f * h_scale, ax));
-        p.y += (mouth_ctr.y - p.y) * 0.24f * near_stom * w_lips;
+        const float near_stom = std::exp(-std::pow((p.y - mouth_ctr.y) / (0.0052f * h_scale), 2.0f)) *
+                                (1.0f - smoothstep01(0.025f * h_scale, 0.037f * h_scale, ax));
+        p.y += (mouth_ctr.y - p.y) * 0.34f * near_stom * w_lips;
       }
     }
     // Anatomical 3D philtrum dimple & columns (between subnasale and Cupid's bow) + mentolabial chin crease!

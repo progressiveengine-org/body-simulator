@@ -1062,17 +1062,17 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "lukas_courtyard_clipboard" || preset_name == "lukas_ref" || preset_name == "lukas_courtyard") {
-    // Reference Photo 1 (#01 Lukas Weber): upright courtyard stance, poised +9.5 deg head turn toward viewer's right
-    // with level-tucked chin (+5 deg hides staring nostrils!), right elbow bent ~82 deg cradling birch map clipboard!
+    // Reference Photo 1 (#01 Lukas Weber): upright courtyard stance, poised head turn toward viewer's right (+X)
+    // with level-tucked chin (+3.8 deg hides staring nostrils!), right elbow bent ~68 deg cradling birch map clipboard!
     out_root_rot_deg  = { 0.4f, -5.5f,  0.8f};
     out_euler_deg[1]  = { 0.0f,  1.2f, -0.5f};
     out_euler_deg[2]  = { 0.5f,  2.0f, -0.6f};
-    out_euler_deg[3]  = { 2.2f, -3.5f, -0.6f};
-    out_euler_deg[4]  = { 2.8f, -9.5f, -0.8f};
+    out_euler_deg[3]  = { 1.8f,  3.5f, -0.4f};
+    out_euler_deg[4]  = { 2.0f,  7.5f, -0.6f};
     out_euler_deg[8]  = { 2.0f, -2.0f, -4.5f};   // Left arm (viewer's RIGHT) relaxed naturally beside hip radio
-    out_euler_deg[9]  = {-16.0f, 22.0f, -2.0f};  // Right upper arm (viewer's LEFT) angled cleanly forward
+    out_euler_deg[9]  = {-12.0f, 18.0f, -2.0f};  // Right upper arm (viewer's LEFT) angled cleanly forward
     out_euler_deg[10] = {-10.0f, 0.0f,   0.0f};
-    out_euler_deg[11] = {-82.0f, 0.0f,   0.0f};  // Right elbow flexed across lower chest holding birch clipboard
+    out_euler_deg[11] = {-68.0f, 0.0f,   0.0f};  // Right elbow flexed across waist/lower chest holding birch clipboard
     out_euler_deg[14] = { 0.0f,  2.0f,   1.5f};
     out_euler_deg[15] = {-2.5f, -3.5f,  -2.0f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
@@ -1080,13 +1080,13 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "hannah_clinic_hip_clipboard" || preset_name == "hannah_ref1" || preset_name == "hannah_hip") {
-    // Reference Photo 2 (#07 Hannah Moeller #1): calm frontal infirmary stance, poised tucked chin (+5.4 deg) & delicate
-    // 1.4 deg head tilt, right arm relaxed along hip beside blue nitrile gloves, left arm cradling aluminum clipboard!
+    // Reference Photo 2 (#07 Hannah Moeller #1): calm frontal infirmary stance, poised tucked chin (+4.8 deg) & delicate
+    // 1.2 deg head tilt, right arm relaxed along hip beside blue nitrile gloves, left arm cradling aluminum clipboard!
     out_root_rot_deg  = { 0.4f,  1.5f, -0.8f};
     out_euler_deg[1]  = { 0.0f, -0.5f,  0.5f};
     out_euler_deg[2]  = { 0.4f, -0.5f,  0.6f};
-    out_euler_deg[3]  = { 2.4f, -1.5f,  0.8f};
-    out_euler_deg[4]  = { 3.0f, -6.5f,  1.4f};
+    out_euler_deg[3]  = { 2.2f, -1.0f,  0.6f};
+    out_euler_deg[4]  = { 2.6f, -3.5f,  1.2f};
     out_euler_deg[8]  = { -6.0f,-14.0f, -3.5f};  // Left arm (viewer's RIGHT) tucked cleanly inside 3:4 frame
     out_euler_deg[9]  = {  2.0f,  3.0f,  4.5f};  // Right arm (viewer's LEFT) gently adducted straight down by hip!
     out_euler_deg[10] = {-32.0f,  0.0f,  0.0f};
