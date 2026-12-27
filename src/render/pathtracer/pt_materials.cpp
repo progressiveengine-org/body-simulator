@@ -443,7 +443,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);
-        const V3 taupe_brow = lerp3(base_h * 0.60f, V3{0.25f, 0.19f, 0.14f}, smoothstep01(0.08f, 0.24f, b_luma) * 0.78f);
+        const V3 taupe_brow = lerp3(base_h * 0.56f, V3{0.19f, 0.145f, 0.108f}, smoothstep01(0.08f, 0.24f, b_luma) * 0.76f);
         jittered = lerp3(jittered, taupe_brow * (0.85f + 0.30f * mel_var), is_brow);
       }
       if (is_lash > 0.01f) {
@@ -647,16 +647,20 @@ bool sample_bsdf_scatter(
     const float F = schlick_fresnel(ndv, f0);
     const float sin2_t = eta * eta * std::max(0.0f, 1.0f - ndv * ndv);
     const bool tir = (sin2_t > 1.0f);
-    const float p_refl = tir ? 1.0f : (hit.front_face ? std::clamp(std::max(F, 0.18f), 0.18f, 0.96f) : F);
-    if (tir || rng.next_f() < p_refl) {
+    const bool is_tear_film = (sp.ior < 1.40f);
+    const float p_refl = (tir && !is_tear_film) ? 1.0f : (hit.front_face ? std::clamp(std::max(F, is_tear_film ? 0.10f : 0.18f), 0.10f, 0.96f) : F);
+    if ((tir && !is_tear_film) || rng.next_f() < p_refl) {
       out_wi = norm3(reflect3(-wo, n));
-      const float w_r = tir ? 1.0f : (F / std::max(1e-4f, p_refl));
+      // Crisp precorneal tear-film catchlight lift on front cornea matches real 10:1 window/sky HDR contrast (Refs 1-3!)
+      const float catch_boost = (hit.front_face && sp.ior > 1.42f && sp.ior < 1.49f) ? 2.25f : 1.0f;
+      const float w_r = (tir && !is_tear_film) ? 1.0f : std::min(1.65f, (F * catch_boost) / std::max(1e-4f, p_refl));
       out_weight = {w_r, w_r, w_r};
     } else {
       const float cos_t = std::sqrt(std::max(0.0f, 1.0f - sin2_t));
-      out_wi = norm3((-wo) * eta + n * (eta * ndv - cos_t));
+      // Avoid dark total-internal-reflection black stroke along lower EyeTearMeniscus tube grazing edge!
+      out_wi = (tir && is_tear_film) ? (-wo) : norm3((-wo) * eta + n * (eta * ndv - cos_t));
       const float w_t = (1.0f - F) / std::max(0.04f, 1.0f - p_refl);
-      out_weight = sp.albedo * w_t;
+      out_weight = sp.albedo * std::min(1.15f, w_t);
     }
     return true;
   }

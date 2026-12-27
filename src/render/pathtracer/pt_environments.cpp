@@ -190,8 +190,8 @@ void add_birch_tree(
   const F3 base{cx, floor_y, cz};
   const F3 mid{cx + lean_x * 0.5f, floor_y + height_m * 0.52f, cz + lean_z * 0.5f};
   const F3 top{cx + lean_x, floor_y + height_m * 0.92f, cz + lean_z};
-  add_cylinder(out, base, mid, 0.088f, 0.064f, 8, kBirchBark);
-  add_cylinder(out, mid, top, 0.064f, 0.028f, 8, kBirchBark);
+  add_cylinder(out, base, mid, 0.066f, 0.048f, 8, kBirchBark);
+  add_cylinder(out, mid, top, 0.048f, 0.022f, 8, kBirchBark);
 
   // 8 primary birch boughs + secondary forks radiating upward & outward
   for (int b = 0; b < 8; ++b) {
@@ -412,9 +412,9 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
     const float lz = -2.08f + static_cast<float>(lv) * 0.245f;
     add_box(out, 0.15f, yC - 0.040f, lz, 0.82f, yC - 0.012f, lz + 0.014f, kClinicStainless, 0.60f, 0.84f);
   }
-  // Front-right recessed clinic LED fill panel above patient/camera for soft natural right-cheek fill!
-  add_quad(out, {-0.10f, yC - 0.015f, 0.25f}, {0.95f, yC - 0.015f, 0.25f},
-           {0.95f, yC - 0.015f, 1.50f}, {-0.10f, yC - 0.015f, 1.50f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
+  // Recessed clinic rear-center fill fixture (keeps Hannah's shadow-side right cheek sculpted in true 3:1 left-window chiaroscuro!)
+  add_quad(out, {-0.10f, yC - 0.015f, -0.80f}, {0.85f, yC - 0.015f, -0.80f},
+           {0.85f, yC - 0.015f, 0.10f}, {-0.10f, yC - 0.015f, 0.10f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
 
   // 2. Warm cream clinic back wall (`z = zB`), right wall (`x = xR`), and behind-camera bounce wall (`z = zF`)
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
@@ -752,7 +752,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kClinicCeilingLight:
       sp.albedo = {0.98f, 0.99f, 0.97f};
-      sp.emissive = {0.16f, 0.15f, 0.13f};
+      sp.emissive = {0.07f, 0.068f, 0.062f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless:

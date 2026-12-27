@@ -75,7 +75,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
     //    (`r_limbus = 0.34` at `theta_limbus`, extending cleanly across visible anterior sclera to `r = 0.495`)!
     //    Outer convex refractive cornea dome (200) is layered separately in Pass 2T for real depth parallax!
-    const float theta_limbus = 0.495f;  // ~28.4 deg -> limbus diameter ~11.3 mm on 23.4 mm globe
+    const float theta_limbus = 0.525f;  // ~30.1 deg -> vivid youthful 11.9 mm limbus diameter matching Refs 1, 2 & 3!
     constexpr float kEyeLimbusUvR = 0.34f;
     const float iris_recess = 0.00045f * st_scale;
     const uint32_t apex_idx = push_v(
@@ -123,11 +123,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float cph = std::cos(ph), sph = std::sin(ph);
         const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
-        // Generously widen equatorial sclera laterally (+6.5 mm beyond corneal limbus) so moist white sclera
-        // seals wide lateral palpebral fissures 100% watertight (ZERO red OrbicularisOculi corner peek!)
-        const float scl_seal = 1.0f + 0.52f * smoothstep01(theta_limbus, 1.02f, th) * std::fabs(cph);
+        // Generously widen & gently project equatorial sclera forward at extreme canthi so white sclera seals
+        // wide lateral palpebral fissures 100% watertight (ZERO red OrbicularisOculi corner peek!)
+        const float canth_w = smoothstep01(theta_limbus, 1.02f, th) * std::fabs(cph);
+        const float scl_seal = 1.0f + 0.56f * canth_w;
         const V3 p_scl = ec + right_g * (sth * cph * r_globe * scl_seal) +
-                         up_g * (sth * sph * r_globe) + gaze * (cth * r_globe);
+                         up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + 0.0020f * canth_w * st_scale);
         const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);
         const uint8_t ao_sc = static_cast<uint8_t>(std::clamp(std::lround(lid_ao * 244.0f), 148L, 250L));
         push_v(p_scl, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc,

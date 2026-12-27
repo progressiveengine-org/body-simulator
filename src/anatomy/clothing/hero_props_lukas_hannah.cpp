@@ -552,8 +552,8 @@ void apply_hero_natural_hand_cascade_and_grip(
         const float ca = std::cos(ang), sa = std::sin(ang);
         const float s_new = mcp_s + ds * ca - p_cur * sa * 0.25f;
         const float p_new = p_cur + ds * sa * 0.82f;
-        // Natural post-pose finger adduction pulls fingers gracefully together (eliminates splayed fork gaps!)
-        const float l_new = l_cur * (1.0f - 0.36f * u_f);
+        // Natural post-pose finger adduction pulls all 4 fingers gracefully together (eliminates splayed spider gaps!)
+        const float l_new = l_cur * (1.0f - 0.62f * u_f);
         const V3 wp = wrist + ax_dist * s_new + ax_palm * p_new + ax_lat * l_new;
         part.positions[i * 3u + 0u] = wp.x;
         part.positions[i * 3u + 1u] = wp.y;
@@ -872,8 +872,8 @@ void attach_hero_handheld_clipboard_after_pose(
         std::swap(part.indices[t + 1u], part.indices[t + 2u]);
       }
     }
-    // Compact aluminum clinic clipboard cradled cleanly against left hip behind curled fingertips (relaxed right hand!)
-    apply_hero_natural_hand_cascade_and_grip(skel, 34.0f, 10.0f, h_scale);
+    // Compact aluminum clinic clipboard cradled cleanly against left hip behind curled fingertips (soft relaxed right hand!)
+    apply_hero_natural_hand_cascade_and_grip(skel, 36.0f, 22.0f, h_scale);
     const V3 ctr{
         hand_l.x - 0.036f * h_scale,
         hand_l.y + 0.104f * h_scale,
@@ -884,18 +884,18 @@ void attach_hero_handheld_clipboard_after_pose(
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 12u, false, -1);
   } else if (is_hannah_chest) {
-    // Reference Photo 3 (Hannah #2): Brushed-aluminum clipboard tilted diagonally landscape across lower chest/waist,
-    // seated cleanly ABOVE & BEHIND both gently clasped bottom-edge resting hands (exact Ref 3 composition!)
-    apply_hero_natural_hand_cascade_and_grip(skel, 34.0f, 36.0f, h_scale);
+    // Reference Photo 3 (Hannah #2): Brushed-aluminum clipboard tilted gently landscape across waist/lower chest,
+    // seated cleanly ABOVE & BEHIND both gracefully closed bottom-edge resting hands (exact Ref 3 composition!)
+    apply_hero_natural_hand_cascade_and_grip(skel, 36.0f, 38.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
     const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.044f * h_scale;
     const V3 ctr{
-        mid.x - 0.036f * h_scale,
-        mid.y + 0.074f * h_scale,
+        mid.x - 0.032f * h_scale,
+        mid.y + 0.048f * h_scale,
         std::max(z_behind_hands, torso_z_max + 0.005f * h_scale),
     };
-    const V3 ax_r = norm3({0.88f, -0.34f,  0.32f});
-    const V3 ax_u = norm3({0.22f,  0.82f, -0.52f});
+    const V3 ax_r = norm3({0.95f, -0.25f,  0.16f});
+    const V3 ax_u = norm3({0.20f,  0.87f, -0.45f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 2u, true);
   }

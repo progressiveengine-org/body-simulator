@@ -314,7 +314,7 @@ void FaceHeadState::build_head_skin_layer() {
     }
     head_mesh.normals.resize(nv * 3u);
     head_mesh.vertex_ao.resize(nv);
-    const float nrm_weld_r = 0.042f * h_scale;
+    const float nrm_weld_r = 0.048f * h_scale;
     const float nrm_weld_r2 = nrm_weld_r * nrm_weld_r;
     for (size_t i = 0; i < nv; ++i) {
       V3 nn = norm3(n_acc[i]);

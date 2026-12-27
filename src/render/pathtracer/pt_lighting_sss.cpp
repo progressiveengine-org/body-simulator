@@ -124,12 +124,12 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
     case PtHdriPreset::CourtyardAfternoon:
       // Lukas reference: crisp 4.2:1 golden-crisp afternoon sun from viewer's right-front + neutral-cool sky fill!
       sun_dir = norm3({0.62f, 0.38f, 0.68f});
-      zenith  = {0.48f, 0.68f, 0.98f};
-      horizon = {0.96f, 0.95f, 0.94f};
+      zenith  = {0.58f, 0.78f, 1.08f};
+      horizon = {1.16f, 1.18f, 1.22f};
       ground  = {0.26f, 0.25f, 0.24f};
       sun_col = {14.0f, 10.6f, 7.0f};
       sun_sharp = 84.0f;
-      sky_gain = 0.78f;
+      sky_gain = 0.84f;
       break;
     case PtHdriPreset::ClinicDaylight:
       // Hannah reference: bright overcast 6300K hospital-window sky from viewer's LEFT + warm cream bounce!
@@ -243,8 +243,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       break;
     case PtHdriPreset::ClinicDaylight:
       key_local = norm3({-0.86f, 0.34f, 0.38f});
-      cone_rad = 0.42f;
-      rad = {3.65f, 3.85f, 4.15f};
+      cone_rad = 0.36f;
+      rad = {4.15f, 4.35f, 4.65f};
       break;
     case PtHdriPreset::OvercastDaylight:
     default:

@@ -144,18 +144,18 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
         // 1A. Inner solid dark-olive waffle-knit thermal crewneck strictly UNDER white scrub V-neck
-        //     (`y_top_h = 1.448f` shows bare neck/clavicles above slim olive neckline; `1.330f` clears V-neck apex!)
+        //     (flat `CollarStyle::None` shell recessed 7.6 mm behind tunic -> ZERO dark specks poking through white chest!)
         GarmentSpec therm_neck{};
-        therm_neck.y_top_h = 1.448f;
-        therm_neck.y_bottom_h = 1.330f;
+        therm_neck.y_top_h = 1.454f;
+        therm_neck.y_bottom_h = 1.348f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0022f;
+        therm_neck.offset_m = 0.0018f;
         therm_neck.chest_bridge_01 = 0.80f;
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
         therm_neck.hem_flare_m = 0.0f;
-        therm_neck.collar_style = CollarStyle::RibbedCrewNeck;
-        therm_neck.collar_clearance_m = 0.0052f;
+        therm_neck.collar_style = CollarStyle::None;
+        therm_neck.collar_clearance_m = 0.0050f;
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
@@ -571,7 +571,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!
         os.straight_placket = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.052f; os.collar_clearance_m = 0.010f;
+        os.collar_height_m = 0.044f; os.collar_clearance_m = 0.009f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         os.y_bottom_h = 0.89f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 1.06f;
@@ -852,10 +852,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
                             os.primary_mat, static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware));
         }
       } else if (outfit == CharacterOutfitPreset::LukasCouncilCoat) {
-        // Open-top mitered work-coat chest pocket right below his pentagonal Union Council shield + twin open hip pockets!
-        emit_patch_pocket(out_mesh, out_mesh, 0.104f, 1.242f, 0.036f, 0.042f, h_scale, os.primary_mat, 0u, false);
+        // Open-top mitered work-coat chest pocket aligned directly below Union shield (`0.126, 1.302`) + twin hip pockets!
+        emit_patch_pocket(out_mesh, out_mesh, 0.124f, 1.198f, 0.042f, 0.048f, h_scale, os.primary_mat, 0u, false);
         for (float sx : {-1.0f, 1.0f}) {
-          emit_patch_pocket(out_mesh, out_mesh, sx * 0.114f, 0.955f, 0.042f, 0.050f, h_scale, os.primary_mat, 0u, false);
+          emit_patch_pocket(out_mesh, out_mesh, sx * 0.118f, 0.955f, 0.044f, 0.050f, h_scale, os.primary_mat, 0u, false);
         }
       } else if (outfit == CharacterOutfitPreset::MarekWarehouseQuilted ||
                  outfit == CharacterOutfitPreset::JonasArcticParkaKnit) {

@@ -476,14 +476,16 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
 
       const float non_lip = 1.0f - lip.vermilion_01;
       const float micro_zone_amp = non_lip * (1.0f - 0.62f * periorb_m) * (0.72f + 0.55f * p.elastosis_01);
-      // True 4K/8K tertiary stratum-corneum micro-pebble grain (resolves 60-120 um epidermal texture in 8K macros!)
-      const float hi_res_w = smoothstep01(2048.0f, 4096.0f, static_cast<float>(R));
+      // True 4K/8K tertiary stratum-corneum micro-pebble grain normalized inversely by sqrt(R/2048)
+      // so Sobel `R/1536` scaling yields silky 60-120 um 8K pores instead of clipped sandpaper noise!
+      const float hi_res_w = smoothstep01(2048.0f, 4096.0f, static_cast<float>(R)) /
+                             std::sqrt(std::max(1.0f, static_cast<float>(R) / 2048.0f));
       const float micro_pebble = (hi_res_w > 0.01f)
                                      ? ((vnoise2((lu + wx * 0.25f) * 980.0f, (lv + wy * 0.25f) * 980.0f, p.seed + 263u) - 0.5f) * 0.65f +
                                         (vnoise2((lu * 0.71f - lv * 0.71f) * 1480.0f, (lu * 0.71f + lv * 0.71f) * 1480.0f, p.seed + 277u) - 0.5f) * 0.35f)
                                      : 0.0f;
-      float h = (crista_dome * 0.24f - sulcus_pri * (0.34f + 0.20f * p.elastosis_01) - sulcus_sec * 0.18f +
-                 micro_pebble * 0.16f * hi_res_w) * micro_zone_amp;
+      float h = (crista_dome * 0.20f - sulcus_pri * (0.28f + 0.22f * p.elastosis_01) - sulcus_sec * 0.14f +
+                 micro_pebble * 0.09f * hi_res_w) * micro_zone_amp;
       float occ = 1.0f - (sulcus_pri * 0.38f + sulcus_sec * 0.18f) * micro_zone_amp;
 
       // --- 4. Stage 4.22 Langer-Line Directional Sebaceous & Eccrine Micro-Pores (ZERO on eyelids/lips!) ---
@@ -506,11 +508,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto vp2 = voronoi2((lu - wy * 0.35f) * 520.0f, (lv + wx * 0.35f) * 520.0f, p.seed + 331u);
         const float pit2 = (1.0f - smoothstep01(0.0f, 0.18f * (0.7f + 0.6f * vp2.cell_id), vp2.f1));
         const float pit2_sq = pit2 * pit2 * 0.32f;
-        h += (collar - pit1_sq * 0.96f - pit2_sq * 0.42f) * pore_zone;
-        occ *= (1.0f - (pit1_sq * 0.76f + pit2_sq * 0.28f) * pore_zone);
-        // Subtle nasal-tip & alar sebaceous filament pore contrast (authentic 35mm macro nose skin!)
-        const float seb_fil = nose_tip_m * pit1_sq * 0.22f;
-        px_foll_ao += ((pit1_sq * 0.36f + pit2_sq * 0.14f) * pore_zone + seb_fil);
+        h += (collar - pit1_sq * 0.56f - pit2_sq * 0.26f) * pore_zone;
+        occ *= (1.0f - (pit1_sq * 0.26f + pit2_sq * 0.12f) * pore_zone);
+        // Clean living 25y nasal pores (subtle fine micro-dimples; eliminates blackhead pepper-speckle on nose tip!)
+        const float seb_fil = nose_tip_m * pit1_sq * 0.03f;
+        px_foll_ao += ((pit1_sq * 0.08f + pit2_sq * 0.04f) * pore_zone + seb_fil);
       }
 
       // --- 5. Vermilion Lip Relief + Raised White Roll + Philtrum Columns + Mentolabial Sulcus ---

@@ -930,17 +930,17 @@ void append_draped_garment(
         fold_disp += rip * 0.0048f * elb_w;
         crease_ao[li] += (1.0f - rip) * 0.28f * elb_w;
       }
-      // Phase L&H-2 Pushed-Up Forearm Thermal Accordion Bunching (`#07 Hannah` olive waffle sleeves!)
-      // Rich chunky stacked horizontal accordion rings tapering smoothly to snug knit wrist cuff!
+      // Phase L&H-2/L&H-19 Pushed-Up Forearm Thermal Accordion Bunching (`#07 Hannah` olive waffle sleeves!)
+      // Rich chunky stacked horizontal accordion rings tapering smoothly to snug knit wrist cuff (Ref 2 & 3!)
       if (gs.bunched_forearm_folds && is_arm && yh > gs.sleeve_min_y_h - 0.01f && yh < 1.24f) {
-        const float env_b = smoothstep01(gs.sleeve_min_y_h + 0.014f, gs.sleeve_min_y_h + 0.072f, yh) *
+        const float env_b = smoothstep01(gs.sleeve_min_y_h + 0.008f, gs.sleeve_min_y_h + 0.052f, yh) *
                             (1.0f - smoothstep01(1.16f, 1.235f, yh));
-        const float ph_b = std::sin(ang * 2.0f + (p0.x >= 0.0f ? 0.5f : -0.7f)) * 1.25f;
-        const float acc = 0.50f + 0.34f * std::sin(yh * 195.0f + ph_b) + 0.16f * std::cos(yh * 310.0f - ph_b * 1.15f);
-        const float cuff_hug = (1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.036f, yh)) * -0.0018f;
-        const float bunch_bulge = (0.0018f + 0.0052f * acc) * env_b + cuff_hug;
+        const float ph_b = std::sin(ang * 2.0f + (p0.x >= 0.0f ? 0.5f : -0.7f)) * 1.35f;
+        const float acc = 0.50f + 0.34f * std::sin(yh * 205.0f + ph_b) + 0.16f * std::cos(yh * 330.0f - ph_b * 1.15f);
+        const float cuff_hug = (1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.032f, yh)) * -0.0018f;
+        const float bunch_bulge = (0.0022f + 0.0074f * acc) * env_b + cuff_hug;
         fold_disp += bunch_bulge;
-        crease_ao[li] += (1.0f - acc) * 0.40f * env_b;
+        crease_ao[li] += (1.0f - acc) * 0.48f * env_b;
       }
       // Radiating shoulder/axillary tension folds
       if (!is_arm && !gs.is_lower_garment && yh > 1.22f && yh < 1.41f && axh > 0.095f && axh < 0.215f) {

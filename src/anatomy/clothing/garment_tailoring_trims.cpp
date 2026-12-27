@@ -71,10 +71,10 @@ void emit_tailored_collar(
     // with tall stand framing lateral neck & wide diagonally-pointed wool wings resting cleanly over shoulders (Ref 1!)
     constexpr int kU = 40;
     constexpr int kV = 11;
-    const float y_col_base = na.y_base + 0.016f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.56f * h_scale;
-    const float flap_drop = gs.collar_height_m * 1.12f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.84f * h_scale;
+    const float y_col_base = na.y_base + 0.005f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.46f * h_scale;
+    const float flap_drop = gs.collar_height_m * 1.02f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.68f * h_scale;
     const float rx_c = rx0 + 0.012f * h_scale;
     const float rz_c = rz0 + 0.015f * h_scale;
     const float a_min = (gs.open_front ? 0.14f : 0.05f) * kPi;

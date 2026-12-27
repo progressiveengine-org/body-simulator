@@ -246,15 +246,21 @@ void HairBuildState::build_scalp_layer() {
               q = root_p + to_tie * t + root_n * (lift * front_sleek * std::sin(t * kPi) * (1.0f - 0.62f * t));
             }
             const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
-            // On HighPonytail (Hannah Ref 2/3), add subtle natural diagonal brushed-back organic flow across crown
-            // (breaks uniform vertical comb rows without opening a central forehead gap!)
+            // On HighPonytail (Hannah Ref 2/3): genuine brushed-back diagonal parietal flow curving gracefully outward
+            // from center-crown over both temples toward the high ponytail tie + coherent macro lock waves (ZERO broom rows!)
+            const float r_sx = (root_p.x >= 0.0f) ? 1.0f : -1.0f;
+            const float front_z_w = smoothstep01(head_c.z + 0.005f * h_scale, head_c.z + 0.068f * h_scale, root_p.z);
+            const float par_sweep = r_sx * (0.016f * front_z_w * smoothstep01(0.006f * h_scale, 0.038f * h_scale, std::fabs(root_p.x))) *
+                                    std::sin(t * kPi * 0.90f);
+            const float lock_wave = std::sin(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 14.0f + 0.5f) *
+                                    0.0046f * h_scale * std::sin(t * kPi);
             const float diag_part = (cfg.gather == GatherKind::HighPonytail)
-                                        ? (std::sin(root_p.x * 42.0f + 0.6f) * 0.0042f * h_scale * std::sin(t * kPi))
+                                        ? (par_sweep + lock_wave)
                                         : (((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
                                            smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
                                            0.0085f * h_scale * std::sin(t * kPi * 0.92f));
-            const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0038f +
-                                 rand_signed(seed + 19u) * 0.0056f) * h_scale * std::sin(t * kPi);
+            const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0034f +
+                                 rand_signed(seed + 19u) * 0.0048f) * h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;
             const float clr = ((cfg.gather == GatherKind::HighPonytail ? 0.00065f : 0.0012f) +
                                (cfg.gather == GatherKind::HighPonytail ? 0.00115f : 0.0034f) * std::sin(t * kPi) +
@@ -327,7 +333,11 @@ void HairBuildState::build_scalp_layer() {
 
             const V3 lat_c = norm3(cross3(tang_dir, surf_n));
             const float c_env = smoothstep01(0.15f, 0.65f, t);
-            nxt = nxt + lat_c * (std::sin(t * curl_fr + curl_ph) * curl_am * c_env);
+            // Coherent multi-lock wave chunking on styled medium-swept European cuts (Lukas Ref 1 soft layered waves!)
+            const float lock_chunk = (cfg.gravity <= 0.26f && cfg.len_top_m >= 0.09f)
+                                         ? (std::sin(root_p.x * 78.0f + root_p.z * 42.0f) * 0.0045f * std::sin(t * kPi) * h_scale)
+                                         : 0.0f;
+            nxt = nxt + lat_c * (std::sin(t * curl_fr + curl_ph) * curl_am * c_env + lock_chunk);
             nxt = deflect_around_auricles(nxt);
             // Guarantee clean European barber neckline behind/below ears on tapered male cuts (ZERO dangling
             // dark curls below Lukas's earlobes even from longer upper-parietal strands sweeping backward!)
@@ -776,6 +786,49 @@ void HairBuildState::build_scalp_layer() {
         float& cell = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
         if (r > cell) cell = r;
       }
+      // 2-pass spherical smoothing + continuous bilinear interpolation on `r_canopy` eliminates hard constant-theta
+      // latitude ring bands across brushed-back female hairlines (fixes horizontal forehead hair line in v165!)
+      for (int spass = 0; spass < 2; ++spass) {
+        auto sm = r_canopy;
+        for (int it = 0; it < kCTh; ++it) {
+          for (int ip = 0; ip < kCPhi; ++ip) {
+            const float c0 = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
+            if (c0 <= 1e-5f) continue;
+            float acc = c0 * 2.0f, w = 2.0f;
+            const int ip_l = (ip + kCPhi - 1) % kCPhi;
+            const int ip_r = (ip + 1) % kCPhi;
+            const float cl = r_canopy[static_cast<size_t>(it * kCPhi + ip_l)];
+            const float cr = r_canopy[static_cast<size_t>(it * kCPhi + ip_r)];
+            if (cl > 1e-5f) { acc += cl; w += 1.0f; }
+            if (cr > 1e-5f) { acc += cr; w += 1.0f; }
+            if (it > 0) {
+              const float cu = r_canopy[static_cast<size_t>((it - 1) * kCPhi + ip)];
+              if (cu > 1e-5f) { acc += cu; w += 1.0f; }
+            }
+            if (it + 1 < kCTh) {
+              const float cd = r_canopy[static_cast<size_t>((it + 1) * kCPhi + ip)];
+              if (cd > 1e-5f) { acc += cd; w += 1.0f; }
+            }
+            sm[static_cast<size_t>(it * kCPhi + ip)] = acc / w;
+          }
+        }
+        r_canopy = sm;
+      }
+      auto sample_canopy_bilinear = [&](float ph, float th) -> float {
+        const float fp = ((ph + kPi) / (2.0f * kPi)) * static_cast<float>(kCPhi) - 0.5f;
+        const float ft = (th / kPi) * static_cast<float>(kCTh) - 0.5f;
+        const int ip0 = ((static_cast<int>(std::floor(fp)) % kCPhi) + kCPhi) % kCPhi;
+        const int ip1 = (ip0 + 1) % kCPhi;
+        const int it0 = std::clamp(static_cast<int>(std::floor(ft)), 0, kCTh - 1);
+        const int it1 = std::min(kCTh - 1, it0 + 1);
+        const float tx = fp - std::floor(fp);
+        const float ty = std::clamp(ft - static_cast<float>(it0), 0.0f, 1.0f);
+        const float c00 = r_canopy[static_cast<size_t>(it0 * kCPhi + ip0)];
+        const float c10 = r_canopy[static_cast<size_t>(it0 * kCPhi + ip1)];
+        const float c01 = r_canopy[static_cast<size_t>(it1 * kCPhi + ip0)];
+        const float c11 = r_canopy[static_cast<size_t>(it1 * kCPhi + ip1)];
+        return (c00 * (1.0f - tx) + c10 * tx) * (1.0f - ty) + (c01 * (1.0f - tx) + c11 * tx) * ty;
+      };
       for (size_t i = 0; i < snv && i < scalp_mesh.vertex_ao.size(); ++i) {
         const V3 p{scalp_mesh.positions[i * 3u], scalp_mesh.positions[i * 3u + 1u], scalp_mesh.positions[i * 3u + 2u]};
         const V3 d = p - collider.center;
@@ -784,9 +837,7 @@ void HairBuildState::build_scalp_layer() {
         const V3 dir = d * (1.0f / r);
         const float ph = std::atan2(dir.x, dir.z);
         const float th = std::acos(clampf(dir.y, -1.0f, 1.0f));
-        const int ip = std::clamp(static_cast<int>((ph + kPi) / (2.0f * kPi) * static_cast<float>(kCPhi)), 0, kCPhi - 1);
-        const int it = std::clamp(static_cast<int>(th / kPi * static_cast<float>(kCTh)), 0, kCTh - 1);
-        const float r_out = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
+        const float r_out = sample_canopy_bilinear(ph, th);
         const float r_surf = collider.query_radius(dir);
         const float h_skull = std::max(0.0f, r - r_surf);
         // Release radial spherical canopy & nape darkening on free-hanging ponytails/braids (`h_skull > 4.2 cm`)
