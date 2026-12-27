@@ -681,21 +681,21 @@ bool render_pathtraced_frame(
   if (opt.env_preset != PtEnvPreset::None && W >= 128 && H >= 128) {
     apply_optical_highlight_bloom(aov, W, H);
   }
-  // Subtle clamped 50mm prime-lens micro-acutance sharpening on in-focus foreground anatomy/textiles
-  // (brings out crisp 4K skin pores, iris trabeculae, lashes & woven wool without any ringing halo!)
+  // Subtle clamped 50mm prime-lens micro-acutance sharpening + local photographic micro-contrast (Clarity)
+  // on in-focus foreground anatomy/textiles (brings out crisp 4K/8K skin pores, iris trabeculae, lashes & woven wool!)
   if (W >= 256 && H >= 256) {
     std::vector<float> luma_buf(num_px);
     for (size_t i = 0u; i < num_px; ++i) luma_buf[i] = luminance3(aov[i].radiance);
     for (int y = 1; y + 1 < H; ++y) {
       for (int x = 1; x + 1 < W; ++x) {
         const size_t ci = static_cast<size_t>(y * W + x);
-        if (aov[ci].hit_mask < 0.80f) continue;
+        if (aov[ci].hit_mask < 0.80f || aov[ci].protect_spec > 0.25f) continue;
         const float c_l = luma_buf[ci];
         if (c_l < 1e-4f) continue;
         const float blur_l = 0.25f * (luma_buf[ci - 1u] + luma_buf[ci + 1u] +
                                       luma_buf[ci - static_cast<size_t>(W)] + luma_buf[ci + static_cast<size_t>(W)]);
         const float detail = std::clamp((c_l - blur_l) / std::max(0.05f, c_l), -0.35f, 0.35f);
-        const float sharp_k = (opt.spp >= 56) ? 0.08f : 0.10f;
+        const float sharp_k = (opt.spp >= 56) ? 0.10f : 0.12f;
         const float gain = 1.0f + detail * sharp_k;
         aov[ci].radiance = aov[ci].radiance * gain;
       }

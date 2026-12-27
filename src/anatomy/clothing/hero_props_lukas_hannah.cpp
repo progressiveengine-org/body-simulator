@@ -395,8 +395,8 @@ void emit_detailed_clipboard(
     if (dst.vertex_uv.size() < nv * 2u) dst.vertex_uv.resize(nv * 2u, 0.0f);
   };
 
-  // 1. Rigid Clipboard Backing Board (`ao = 0.92f` -> warm birch plywood; `0.64f` -> matte brushed grey aluminum Ref 3!)
-  emit_box(dst, ctr, ax_right, ax_up, ax_fwd, {bw, bh, bt}, m_board, joint_id, is_wood_street_map ? 0.92f : 0.64f);
+  // 1. Rigid Clipboard Backing Board (`ao = 0.92f` -> warm birch plywood; `0.65f` -> satin brushed aluminum Ref 3!)
+  emit_box(dst, ctr, ax_right, ax_up, ax_fwd, {bw, bh, bt}, m_board, joint_id, is_wood_street_map ? 0.92f : 0.65f);
   pad_uv_zeros();
 
   if (show_metal_back_face) {
@@ -404,11 +404,11 @@ void emit_detailed_clipboard(
     // folded stainless spring-clip hinge peeking cleanly over the upper-right rim (ZERO exposed paper behind aluminum!)
     const V3 back_f = ax_fwd * -1.0f;
     const V3 inner_c = ctr + back_f * (bt + 0.0005f * h_scale);
-    emit_box(dst, inner_c, ax_right, ax_up, ax_fwd, {bw * 0.93f, bh * 0.91f, 0.0007f * h_scale}, m_board, joint_id, 0.68f);
+    emit_box(dst, inner_c, ax_right, ax_up, ax_fwd, {bw * 0.93f, bh * 0.91f, 0.0007f * h_scale}, m_board, joint_id, 0.66f);
     // Machined steel perimeter bumper lip around underside edges
     for (float sy : {-1.0f, 1.0f}) {
       const V3 rim_c = ctr + ax_up * (sy * bh * 0.97f) + back_f * (bt + 0.0008f * h_scale);
-      emit_box(dst, rim_c, ax_right, ax_up, ax_fwd, {bw * 1.01f, 0.0022f * h_scale, 0.0018f * h_scale}, m_clip, joint_id, 0.94f);
+      emit_box(dst, rim_c, ax_right, ax_up, ax_fwd, {bw * 1.01f, 0.0022f * h_scale, 0.0018f * h_scale}, m_clip, joint_id, 0.93f);
     }
     // Compact folded steel spring-clip bar & dark rubber hinge pad along upper rim
     const V3 clip_top = ctr + ax_up * (bh * 0.97f) + back_f * (bt * 0.5f);

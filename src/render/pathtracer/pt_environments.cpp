@@ -693,7 +693,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       // Authentic German institutional warm-cream clinic plaster wall (bright soft window bounce on BgRight!)
       // plus subtle acoustic drop-ceiling tile grid!
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({0.95f, 0.90f, 0.78f}, {1.00f, 0.95f, 0.84f}, n1) * hit.ao;
+      V3 wall = lerp3({1.12f, 1.06f, 0.92f}, {1.18f, 1.12f, 0.96f}, n1) * hit.ao;
       wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.94f, 0.91f, 0.85f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
@@ -730,7 +730,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
         sp.roughness = 0.40f;
         sp.spec_weight = 0.32f;
       } else {
-        sp.albedo = {0.84f, 0.85f, 0.86f};
+        sp.albedo = {0.95f, 0.94f, 0.90f};
         sp.roughness = 0.28f;
         sp.spec_weight = 0.42f;
       }
@@ -748,13 +748,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       win_tint = lerp3(win_tint, {0.72f, 0.65f, 0.54f}, ext_bldg * 0.62f);
       const float ext_dim = 1.0f - 0.44f * out_leaf - 0.34f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {1.88f * win_tint.x * ext_dim, 1.85f * win_tint.y * ext_dim, 1.74f * win_tint.z * ext_dim};
+      sp.emissive = {1.56f * win_tint.x * ext_dim, 1.53f * win_tint.y * ext_dim, 1.44f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
     case kClinicCeilingLight:
       sp.albedo = {0.98f, 0.99f, 0.97f};
-      sp.emissive = {0.060f, 0.058f, 0.052f};
+      sp.emissive = {0.074f, 0.071f, 0.064f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless:

@@ -214,7 +214,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.46f, 0.86f, map_seb) * (1.0f - 0.62f * ger_el);
         const float upper_lip_sh = smoothstep01(0.350f, 0.365f, hit.v_uv) * 0.14f;
-        const V3 fair_lip = lerp3(V3{0.71f, 0.39f, 0.43f}, V3{0.76f, 0.45f, 0.47f}, is_male);
+        const V3 fair_lip = lerp3(V3{0.71f, 0.39f, 0.43f}, V3{0.69f, 0.40f, 0.41f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.002f, 0.008f},
                         skin_col * V3{0.66f, 0.42f, 0.45f}, smoothstep01(0.04f, 0.32f, mel));
         verm = verm * (1.0f - upper_lip_sh);
@@ -433,7 +433,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float is_blonde = smoothstep01(0.10f, 0.24f, luminance3(base_h));
-      const float root_depth = (0.34f + 0.04f * is_blonde) + (0.60f - 0.04f * is_blonde) * std::pow(scalp_ao, 0.86f);
+      const float root_depth = (0.31f + 0.04f * is_blonde) + (0.62f - 0.04f * is_blonde) * std::pow(scalp_ao, 0.86f);
       const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.22f + 0.05f * is_blonde);
       const float sun_gold = std::max(0.0f, mel_var) * (0.34f + 0.08f * is_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
       const float blonde_boost = 1.0f;
@@ -444,8 +444,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);
-        const V3 taupe_brow = lerp3(base_h * 0.52f, V3{0.155f, 0.118f, 0.088f}, smoothstep01(0.07f, 0.22f, b_luma) * 0.82f);
-        jittered = lerp3(jittered, taupe_brow * (0.84f + 0.32f * mel_var), is_brow);
+        const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
+        const V3 male_brow{0.108f, 0.078f, 0.056f};
+        const V3 female_brow{0.145f, 0.110f, 0.082f};
+        const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
+        const V3 taupe_brow = lerp3(base_h * 0.50f, brow_pig, smoothstep01(0.07f, 0.22f, b_luma) * (0.80f + 0.14f * hair_male));
+        jittered = lerp3(jittered, taupe_brow * (0.84f + 0.30f * mel_var), is_brow);
       }
       if (is_lash > 0.01f) {
         const V3 dark_lash = lerp3(base_h * 0.22f, V3{0.032f, 0.024f, 0.020f}, 0.72f);

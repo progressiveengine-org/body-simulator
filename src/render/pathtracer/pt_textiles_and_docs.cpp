@@ -257,8 +257,8 @@ bool eval_pt_textile_or_gear_material(
       // Lukas's boiled-wool Melton navy work coat (over cool heather-grey sweater)!
       const bool is_ripstop_vest = (opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.1f &&
                                     opt.cloth.cloth_color1[0] > 0.55f);
-      const bool is_lukas_wool_coat = (!is_ripstop_vest && opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 1.8f &&
-                                       opt.cloth.cloth_color0[0] < 0.032f && opt.cloth.cloth_color1[0] < 0.22f);
+      const bool is_lukas_wool_coat = (!is_ripstop_vest && opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 1.3f &&
+                                       opt.cloth.cloth_color0[0] < 0.07f && opt.cloth.cloth_color1[0] < 0.22f);
       const float nap = tx_vnoise3(hit.pos * 210.0f) - 0.5f;
       const float fine = tx_vnoise3(hit.pos * 490.0f) - 0.5f;
       const float wool_speck = smoothstep01(0.72f, 0.94f, tx_vnoise3(hit.pos * 640.0f + V3{2.1f, 5.3f, 1.7f}));
@@ -291,9 +291,9 @@ bool eval_pt_textile_or_gear_material(
     } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
       // Sky-blue matte-satin nitrile medical exam gloves (Hannah!): smooth synthetic elastomer sheen, zero wool fuzz!
       sp.cls = BsdfClass::DiffuseOpaque;
-      sp.albedo = clamp_v3(base_c * (0.86f + 0.14f * hit.ao), 0.02f, 0.94f);
-      sp.roughness = 0.34f;
-      sp.spec_weight = 0.54f;
+      sp.albedo = clamp_v3(base_c * V3{0.94f, 1.02f, 1.10f} * (0.88f + 0.14f * hit.ao), 0.02f, 0.94f);
+      sp.roughness = 0.28f;
+      sp.spec_weight = 0.64f;
       sp.ior = 1.46f;
       sp.bump_n = hit.n_shade;
       return true;
@@ -325,9 +325,12 @@ bool eval_pt_textile_or_gear_material(
     sp.albedo = clamp_v3(base_c * (0.84f + 0.16f * hit.ao) * (1.0f + 0.08f * macro_wear), 0.005f, 0.95f);
     sp.roughness = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
     // Preserve deep rich navy wool chroma under warm sunlight while catching authentic boiled-wool nap sheen!
-    if (base_luma < 0.055f && base_c.z > base_c.x * 1.35f) {
-      sp.sheen_weight = 0.34f;
-      sp.sheen_tint = lerp3(sp.albedo, {0.14f, 0.20f, 0.38f}, 0.52f);
+    if (is_lukas_wool_coat) {
+      sp.sheen_weight = 0.66f;
+      sp.sheen_tint = lerp3(sp.albedo, {0.16f, 0.23f, 0.42f}, 0.54f);
+    } else if (base_luma < 0.055f && base_c.z > base_c.x * 1.35f) {
+      sp.sheen_weight = 0.52f;
+      sp.sheen_tint = lerp3(sp.albedo, {0.18f, 0.26f, 0.44f}, 0.56f);
     } else {
       sp.sheen_weight = (custom_sheen > 0.0f) ? custom_sheen : ((m == M::ClothLayer1Knit) ? 0.62f : 0.36f);
       sp.sheen_tint = lerp3(sp.albedo, {0.95f, 0.95f, 0.96f}, 0.55f);
@@ -386,16 +389,23 @@ bool eval_pt_textile_or_gear_material(
       sp.albedo = clamp_v3(V3{0.80f + brush * 0.4f, 0.62f + brush * 0.3f, 0.22f}, 0.15f, 0.92f);
       sp.metallic = 0.62f;
       sp.roughness = 0.36f;
-    } else if (hit.ao < 0.64f) {
+    } else if (hit.ao >= 0.635f && hit.ao < 0.745f) {
+      // Satin bead-blasted brushed aluminum clipboard & clinic aluminum casing (Ref 3 wide aluminum slab!)
+      const Onb ob_a = Onb::from_normal(hit.n_shade);
+      sp.bump_n = norm3(hit.n_shade + ob_a.t * (brush * 0.26f + micro_s * 0.18f));
+      sp.albedo = clamp_v3(V3{0.66f + brush, 0.68f + brush, 0.71f + brush}, 0.46f, 0.88f);
+      sp.metallic = 0.82f;
+      sp.roughness = std::clamp(0.34f + brush * 0.45f + micro_s * 0.30f, 0.24f, 0.48f);
+    } else if (hit.ao < 0.635f) {
       sp.albedo = clamp_v3(V3{0.14f + brush * 0.25f, 0.15f + brush * 0.25f, 0.18f + brush * 0.25f}, 0.06f, 0.32f);
       sp.metallic = 0.78f;
       sp.roughness = 0.42f;
     } else {
       const Onb ob_m = Onb::from_normal(hit.n_shade);
       sp.bump_n = norm3(hit.n_shade + ob_m.t * (brush * 0.28f + micro_s * 0.22f));
-      sp.albedo = clamp_v3(V3{0.78f + brush, 0.79f + brush, 0.82f + brush}, 0.52f, 0.94f);
-      sp.metallic = 0.92f;
-      sp.roughness = std::clamp(0.22f + brush * 0.55f + micro_s * 0.35f, 0.14f, 0.35f);
+      sp.albedo = clamp_v3(V3{0.76f + brush, 0.78f + brush, 0.81f + brush}, 0.50f, 0.92f);
+      sp.metallic = 0.80f;
+      sp.roughness = std::clamp(0.24f + brush * 0.55f + micro_s * 0.35f, 0.16f, 0.38f);
     }
     return true;
   }

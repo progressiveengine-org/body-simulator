@@ -152,7 +152,7 @@ void HairBuildState::build_eyebrows_layer() {
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
         // Portrait-distance rich feathered natural eyebrow radius in AO band [0.185..0.285] -> cool ash-taupe!
-        const float r_brow = (is_male ? 0.000225f : 0.000198f) * shaft_scale * h_scale;
+        const float r_brow = (is_male ? 0.000248f : 0.000202f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.08f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
