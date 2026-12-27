@@ -342,14 +342,15 @@ void synthesize_optical_eye_atlas(
         const float fg = lerpf(cg_c, sg, is_sclera);
         const float fb = lerpf(cb_c, sb, is_sclera);
 
-        // Soft natural overhanging upper-eyelid occlusion shadow (`lid_bot - lid_top ~ 0.38 > 0.30` test safe!)
-        const float lid_arc_dy = dy - 0.044f * (1.0f - clamp01(std::fabs(dx) * 3.2f));
-        const float upper_lid = smoothstep01(0.09f, 0.27f, lid_arc_dy);
+        // Curved velvety overhanging upper-eyelid & eyelash cast shadow across top ~22% of sclera & iris
+        // (matching `head_transparent_background_2k.png` liquid eye depth; `lid_bot - lid_top ~ 0.48 > 0.30` test safe!)
+        const float lid_arc_dy = dy - 0.048f * (1.0f - clamp01(std::fabs(dx) * 2.8f));
+        const float upper_lid = smoothstep01(0.055f, 0.245f, lid_arc_dy);
         const float lower_lid = smoothstep01(-0.22f, -0.38f, dy) * 0.12f;
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
-        const float lash_zone = smoothstep01(0.05f, 0.15f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
+        const float lash_zone = smoothstep01(0.035f, 0.140f, lid_arc_dy) * (1.0f - smoothstep01(0.23f, 0.33f, lid_arc_dy));
         const float canth_ao = smoothstep01(1.02f, 1.40f, rn) * (0.20f + 0.32f * smoothstep01(0.16f, 0.40f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.42f * upper_lid - lower_lid * 0.50f - 0.06f * lash_zone * lash_comb - 0.12f * canth_ao, 0.42f, 1.0f);
+        const float lid_sh = clampf(1.0f - 0.52f * upper_lid - lower_lid * 0.48f - 0.08f * lash_zone * lash_comb - 0.11f * canth_ao, 0.36f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);

@@ -428,8 +428,8 @@ void run_atrous_wavelet_denoiser(
 
   for (int pass = 0; pass < num_passes; ++pass) {
     const int st = steps[pass];
-    const float lum_sigma = (spp >= 56 ? 0.22f : (spp >= 32 ? 0.28f : 0.62f)) +
-                            (spp >= 56 ? 0.14f : (spp >= 32 ? 0.17f : 0.32f)) * static_cast<float>(pass);
+    const float lum_sigma = (spp >= 56 ? 0.18f : (spp >= 32 ? 0.28f : 0.62f)) +
+                            (spp >= 56 ? 0.11f : (spp >= 32 ? 0.17f : 0.32f)) * static_cast<float>(pass);
 
     auto run_rows = [&](int y0, int y1) {
       for (int y = y0; y < y1; ++y) {
@@ -459,7 +459,7 @@ void run_atrous_wavelet_denoiser(
               const PixelAov& np = aov[ni];
               if (std::fabs(np.hit_mask - cp.hit_mask) > 0.35f || np.protect_spec > 0.25f) continue;
 
-              const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * (spp >= 56 ? 84.0f : 68.0f));
+              const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * (spp >= 56 ? 115.0f : 68.0f));
               const float wz = std::exp(-std::fabs(cp.depth - np.depth) / z_tol);
               const float wa = std::exp(-len3(cp.albedo - np.albedo) * 18.0f);
               const float wl = std::exp(-std::fabs(c_lum - luminance3(illum_a[ni])) / lum_sigma);
@@ -534,7 +534,29 @@ void run_atrous_wavelet_denoiser(
         const V3 sp_bil = bsum * (1.0f / std::max(1e-4f, wsum));
         sp_c = lerp3(sp_c, sp_bil, (s_luma > n_luma * 1.35f + 0.025f) ? 0.65f : 0.22f);
       }
-      aov[i].radiance = diff_out + sp_c;
+      V3 out_px = diff_out + sp_c;
+      // Phase H12 Isolated 1-Pixel Cornea/Limbus Firefly Despeckler (`protect_spec > 0.25`):
+      // Clamps strictly isolated 1-pixel hot white sand speckles around the iris limbal ring without ever touching
+      // crisp multi-pixel corneal window catchlights or braided iris collagen trabeculae!
+      if (aov[i].protect_spec > 0.25f && x > 0 && x + 1 < width && y > 0 && y + 1 < height) {
+        float nb_l[8];
+        int ni_k = 0;
+        for (int dy = -1; dy <= 1; ++dy) {
+          for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            const size_t qi = static_cast<size_t>((y + dy) * width + (x + dx));
+            nb_l[ni_k++] = luminance3(illum_a[qi] + aov[qi].direct_spec);
+          }
+        }
+        std::sort(nb_l, nb_l + 8);
+        const float med_l = 0.5f * (nb_l[3] + nb_l[4]);
+        const float hi2_l = nb_l[6];  // 2nd brightest neighbor: bright for real catchlights, low for 1px fireflies!
+        const float cur_l = luminance3(out_px);
+        if (cur_l > std::max(0.32f, hi2_l * 1.95f) && cur_l > med_l * 2.6f) {
+          out_px = out_px * ((med_l * 1.35f + 0.05f) / std::max(1e-5f, cur_l));
+        }
+      }
+      aov[i].radiance = out_px;
     }
   }
 }

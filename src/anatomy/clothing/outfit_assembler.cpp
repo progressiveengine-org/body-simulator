@@ -176,12 +176,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.emit_vneck_trim = true;
         gs.belt_cinch_pleats = true;
         gs.emit_cuff_band = true;
-        gs.y_top_h = 1.484f;
+        gs.y_top_h = 1.478f;
         gs.sleeve_min_y_h = 1.235f;
         gs.y_bottom_h = 0.878f;
-        gs.offset_m = 0.0094f;
+        gs.offset_m = 0.0092f;
         gs.sleeve_ease_m = 0.0185f;  // Generous crisp open clinical short-sleeve cuff clearing thermal sleeve cleanly!
-        gs.fold_amp_m = 0.0040f;
+        gs.fold_amp_m = 0.0032f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
         gs.waist_flare_m = 0.006f;
@@ -614,12 +614,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        // Trim straight-hanging boxy open dark-navy surgical trauma vest (clean 3.0 mm clearance over white scrub!)
-        os.y_bottom_h = 0.960f; os.y_top_h = 1.484f; os.sleeve_min_y_h = 2.0f;
+        // Trim straight-hanging boxy open dark-navy surgical trauma vest (clean 6.0 mm clearance over white scrub -> ZERO collar teeth!)
+        os.y_bottom_h = 0.960f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 2.0f;
         os.open_front = true; os.front_gap_m = 0.062f;
         os.straight_placket = true;
-        os.offset_m = 0.0124f;
-        os.fold_amp_m = 0.0028f;
+        os.offset_m = 0.0152f;
+        os.fold_amp_m = 0.0024f;
         os.chest_bridge_01 = 0.96f; os.hang_stiffness = 0.997f;
         os.waist_flare_m = 0.0f; os.hem_flare_m = 0.0f;
         break;

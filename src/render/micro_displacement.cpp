@@ -265,11 +265,12 @@ MicroDisplacementReport apply_head_micro_displacement(
 
     recompute_area_normals(p);
 
-    // Phase L&H-7 Post-Pose Watertight Neck Collar Weld (100% eliminates the 1-px black horizontal neck crack!):
-    // Runs AFTER skeletal posing & 4x subdivision so every open neck boundary vertex (including subdivided edge
-    // midpoints!) locks flush onto the exact live posed `Skin_IntegumentTorso` triangles with identical smooth normals!
-    const bs::anatomy::ProceduralBoneMesh* live_torso = nullptr;
-    for (const auto& sp_part : skel.parts) {
+    // Phase L&H-7 + H12 Post-Pose Watertight Neck Collar Weld (100% eliminates the 1-px black horizontal neck crack!):
+    // Runs AFTER skeletal posing & 4x subdivision so every open neck boundary vertex locks flush onto `Skin_IntegumentTorso`
+    // while recessing the redundant upper neck stub of `Skin_IntegumentTorso` strictly INSIDE `Skin_HeadFace` so ZERO
+    // 0.05 mm double-shell RW-SSS crossing wafer exists!
+    bs::anatomy::ProceduralBoneMesh* live_torso = nullptr;
+    for (auto& sp_part : skel.parts) {
       if (sp_part.name == "Skin_IntegumentTorso" && !sp_part.positions.empty() && !sp_part.indices.empty()) {
         live_torso = &sp_part;
         break;
@@ -432,9 +433,8 @@ MicroDisplacementReport apply_head_micro_displacement(
           if (best_m != nullptr) {
             const float d = std::sqrt(best_d2);
             const float wp = 1.0f - smooth01(0.0f, kFeatherPos, d);
-            // Smooth zero-cliff sub-surface tuck: -0.35 mm inside torso at open rim (`d=0`), crossing 0.00 mm
-            // tangent-flush around `d~4.5 mm`, and +0.16 mm cleanly outside above (`d>=10 mm`)!
-            const float tuck_n = (-0.00035f + 0.00051f * smooth01(0.0f, 0.010f, d)) * wp;
+            // Flush tangent-continuous collar seat (+0.05 mm; zero crossing curve through torso shell!)
+            const float tuck_n = 0.00005f * wp;
             p.positions[i * 3u]      += best_m->delta.x * wp + best_m->tn.x * tuck_n;
             p.positions[i * 3u + 1u] += best_m->delta.y * wp + best_m->tn.y * tuck_n;
             p.positions[i * 3u + 2u] += best_m->delta.z * wp + best_m->tn.z * tuck_n;
@@ -451,6 +451,32 @@ MicroDisplacementReport apply_head_micro_displacement(
                 p.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 80L, 255L));
               }
             }
+          }
+        }
+        // Recess ONLY the hidden upper-neck stub of `Skin_IntegumentTorso` strictly ABOVE the matched collar ring
+        // (`ty > m_y + 2 mm`) smoothly -5.5 mm inward so ZERO 0.05 mm double-shell RW-SSS wafer traps rays into a 1px seam!
+        for (size_t j = 0u; j < tnv; ++j) {
+          const V3d tp = rtp(static_cast<uint32_t>(j));
+          if (tp.y < neck_y_lo - 0.005f) continue;
+          float best_xz2 = 0.036f * 0.036f;
+          float ref_y = 1e9f;
+          for (const auto& m : matches) {
+            const float mx = m.orig.x + m.delta.x;
+            const float mz = m.orig.z + m.delta.z;
+            const float dx = tp.x - mx;
+            const float dz = tp.z - mz;
+            const float d2 = dx * dx + dz * dz;
+            if (d2 < best_xz2) {
+              best_xz2 = d2;
+              ref_y = m.orig.y + m.delta.y;
+            }
+          }
+          if (ref_y < 1e8f && tp.y > ref_y + 0.002f) {
+            const float above_w = smooth01(0.002f, 0.012f, tp.y - ref_y);
+            const V3d tn = rtn(static_cast<uint32_t>(j));
+            live_torso->positions[j * 3u]      -= tn.x * (0.0055f * above_w);
+            live_torso->positions[j * 3u + 1u] -= tn.y * (0.0055f * above_w);
+            live_torso->positions[j * 3u + 2u] -= tn.z * (0.0055f * above_w);
           }
         }
       }

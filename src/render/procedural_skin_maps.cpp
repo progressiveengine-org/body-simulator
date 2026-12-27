@@ -262,8 +262,8 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float edge_jit = (vnoise2(u * 260.0f, v * 260.0f, seed + 77u) - 0.5f) * 0.0009f;
   lf.vermilion_01 = smoothstep01(-0.0040f, 0.0036f, sd + edge_jit);
 
-  // Delicate subtle outer "white roll" catching soft daylight highlight without hard rim line
-  lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0026f, 2.0f)) * smoothstep01(0.050f, 0.012f, adu) * 0.58f;
+  // Delicate subtle outer "white roll" catching soft daylight highlight along Cupid's bow & lower vermilion border
+  lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0024f, 2.0f)) * smoothstep01(0.050f, 0.012f, adu) * 0.76f;
 
   // Natural closed-lip stomion shadow crease confined cleanly inside mouth corners (`adu < 0.049`)
   const float stom_wob = (vnoise2(u * 340.0f, v * 80.0f, seed + 89u) - 0.5f) * 0.00060f;
@@ -285,9 +285,9 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
     const float g3 = (vnoise2(fan_u * 980.0f, v * 980.0f, seed + 547u) - 0.5f);
     const float pillow = std::sin(clamp01((sd + 0.002f) / 0.022f) * kPi * 0.5f);
     pillow_crest = clamp01(std::pow(s1, 0.45f) * (0.72f + 0.28f * s2)) * pillow;
-    // Lower lip carries clearer soft vertical pillows; upper lip stays slightly smoother (8K Column 4!)
-    const float lo_lip_w = 1.0f - 0.35f * smoothstep01(v_stom - 0.002f, v_stom + 0.005f, v);
-    lf.fissure_h = (pillow_crest * 0.22f - (g1 * 0.36f + g2 * 0.14f) * (0.45f + 0.55f * pillow) * lo_lip_w +
+    // Lower lip carries crisp hydrated vertical pillow cushions; upper lip stays slightly smoother (8K Column 4!)
+    const float lo_lip_w = 1.15f - 0.50f * smoothstep01(v_stom - 0.002f, v_stom + 0.005f, v);
+    lf.fissure_h = (pillow_crest * 0.28f - (g1 * 0.44f + g2 * 0.16f) * (0.48f + 0.52f * pillow) * lo_lip_w +
                     g3 * 0.05f) * lf.vermilion_01 - lf.stomion_ao * 0.68f;
   }
   const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0105f)) / 0.0095f, 2.0f)) *
@@ -546,9 +546,16 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // lash rim matching 8K Column 6 — replaces uniform artificial sinusoidal 1350-freq ripples!)
       const float lo_fold_env = smoothstep01(0.026f, 0.040f, adu) * (1.0f - smoothstep01(0.072f, 0.094f, adu)) * non_lip;
       const float lo_curve = 0.550f - 0.0040f * std::sin(clamp01((adu - 0.028f) / 0.056f) * kPi) + (wx * 0.35f);
-      const float lo_fold_1 = std::exp(-std::pow((v - (lo_curve - 0.0082f)) / 0.0022f, 2.0f));
-      const float lo_fold_2 = std::exp(-std::pow((v - (lo_curve - 0.0155f)) / 0.0028f, 2.0f)) * 0.72f;
-      const float lid_micro_folds = -(lo_fold_1 + lo_fold_2) * lo_fold_env * (0.16f + 0.22f * age_01);
+      const float lo_fold_1 = std::exp(-std::pow((v - (lo_curve - 0.0082f)) / 0.0020f, 2.0f));
+      const float lo_fold_2 = std::exp(-std::pow((v - (lo_curve - 0.0155f)) / 0.0026f, 2.0f)) * 0.76f;
+      // Subtle delicate young-adult radial outer-canthus laugh micro-lines (8K REF Panel 1!)
+      const float yc_du = adu - 0.084f;
+      const float yc_dv = v - 0.556f;
+      const float yc_env = std::exp(-(yc_du * yc_du / (0.016f * 0.016f) + yc_dv * yc_dv / (0.018f * 0.018f))) *
+                           smoothstep01(0.072f, 0.083f, adu) * non_lip;
+      const float yc_ang = std::atan2(yc_dv, std::max(0.004f, yc_du + 0.018f));
+      const float yc_lines = std::pow(1.0f - std::fabs(std::sin(yc_ang * 6.5f + wx * 28.0f)), 3.2f) * yc_env * 0.14f;
+      const float lid_micro_folds = -(lo_fold_1 + lo_fold_2) * lo_fold_env * (0.24f + 0.22f * age_01) - yc_lines;
       float h = (crista_dome * (0.145f + 0.045f * nose_relief + 0.045f * p.elastosis_01) -
                  sulcus_pri * (0.115f + 0.055f * nose_relief + 0.36f * p.elastosis_01) -
                  sulcus_sec * (0.055f + 0.028f * nose_relief + 0.16f * p.elastosis_01) +
@@ -593,8 +600,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float ml_sulc = std::exp(-std::pow((v - (0.296f + adu * adu * 6.5f)) / 0.0072f, 2.0f)) *
                             (1.0f - smoothstep01(0.022f, 0.048f, adu)) * non_lip;
       h -= ml_sulc * 0.24f;
-      occ *= (1.0f - clamp01(-lip.fissure_h) * 0.18f - ml_sulc * 0.14f);
-      px_foll_ao += ml_sulc * 0.11f;
+      occ *= (1.0f - clamp01(-lip.fissure_h) * 0.18f - ml_sulc * 0.10f);
+      // Do NOT add dark lash-tint `px_foll_ao` under lower lip (prevents charcoal chin smudge in 8K Col 5!)
       occ = clamp01(occ + lip.white_roll_01 * 0.10f);
 
       // --- 6. Periorbital Micro-Anatomy (Exact 1:1 X-Ray Verified Supratarsal Upper Eyelid Crease `v ~ 0.592`) ---
@@ -605,9 +612,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                smoothstep01(0.021f, 0.034f, adu) * (1.0f - smoothstep01(0.086f, 0.102f, adu));
       const float lid_pillow = std::exp(-std::pow((v - (lid_arc_v - 0.0100f)) / 0.0065f, 2.0f)) *
                                smoothstep01(0.024f, 0.038f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
-      h += lid_pillow * 0.18f - lid_crease * 0.72f;
-      occ *= (1.0f - lid_crease * 0.42f);
-      px_foll_ao += lid_crease * 0.185f;
+      h += lid_pillow * 0.18f - lid_crease * 0.84f;
+      occ *= (1.0f - lid_crease * 0.48f);
+      px_foll_ao += lid_crease * 0.23f;
       px_sebum_add += lid_pillow * 0.08f;
 
       // Subtle soft feathered follicular brow-bed skin shadow synced to exact 3D-projected brow UV (`0.631 -> 0.648 -> 0.644`)!
@@ -703,7 +710,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                   (n_med - 0.5f) * (p.is_hannah_1to1 ? 0.06f : 0.11f) + (n_fin - 0.5f) * 0.045f +
                   (p.is_hannah_1to1 ? ((h_mac.d_mel + 0.020f * h_mac.env) * 1.95f * non_lip)
                                     : (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f)) -
-                  lip.white_roll_01 * (0.045f + 0.055f * mel_shield);
+                  lip.white_roll_01 * (0.062f + 0.055f * mel_shield);
 
       // Phase H4/H11 Living Asymmetric Natural MC1R/IRF4 Ephelides Freckles:
       // For `is_hannah_1to1`, combine Hannah's exact 500 8K lighting-invariant freckles & signature nevi

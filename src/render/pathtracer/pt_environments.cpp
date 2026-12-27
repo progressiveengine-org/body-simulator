@@ -426,12 +426,12 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
            {0.85f, yC - 0.015f, 0.10f}, {-0.10f, yC - 0.015f, 0.10f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
 
   // 2. Warm cream clinic back wall (`z = zB`), right wall (`x = xR`), and behind-camera bounce wall (`z = zF`)
-  // Physically realistic dark corridor behind camera (`ao = 0.36`) & attenuated right wall (`ao = 0.72`) prevent
-  // white-box bounce fill from washing out Hannah's 3:1 left-window facial shadow modeling (Ref Photos 2 & 3!)
+  // Physically realistic dark corridor behind camera (`ao = 0.28`) & attenuated right wall (`ao = 0.56`) prevent
+  // white-box bounce fill from washing out Hannah's sculptural 1.65:1 left-window facial shadow modeling!
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
            kClinicWallPlaster, 4.0f, 3.0f, 0.98f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.84f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.56f);
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
            kClinicWallPlaster, 4.0f, 3.0f, 0.28f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);

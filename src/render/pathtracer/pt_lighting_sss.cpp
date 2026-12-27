@@ -195,8 +195,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 6.72f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      // 6000K crisp northern European clinic daylight (calibrated to Ref 2/3 BgLeft & Forehead_L G-B = +12.7!)
-      return {dir, {4.94f, 4.98f, 5.04f}, pdf, std::max(0.05f, d - 0.10f)};
+      // 6000K crisp northern European clinic daylight (calibrated to Ref 2/3 & 1.65:1 portrait key-to-fill!)
+      return {dir, {5.08f, 5.10f, 5.14f}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
@@ -209,7 +209,7 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_l = std::max(0.08f, dir.y);  // Ceiling LED faces -Y downward
       constexpr float kCeilingLedAreaM2 = 2.32f;
       const float pdf = std::clamp(0.08f * d2 / (kCeilingLedAreaM2 * cos_l), 0.10f, 40.0f);
-      return {dir, {0.155f, 0.148f, 0.136f}, pdf, std::max(0.05f, d - 0.08f)};
+      return {dir, {0.118f, 0.112f, 0.102f}, pdf, std::max(0.05f, d - 0.08f)};
     }
   }
 

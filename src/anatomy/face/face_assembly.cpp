@@ -351,7 +351,7 @@ void FaceHeadState::build_head_skin_layer() {
                               std::exp(-std::pow((pts[i].y - (mouth_ctr.y - 0.014f * h_scale)) / (0.0065f * h_scale), 2.0f)) *
                               clamp01(-nn.y);
       const float ao = clampf(0.96f - 0.20f * w_lid - 0.16f * w_ear * clamp01(-nn.z) -
-                              0.26f * under_nose - 0.09f * stomion_c - 0.15f * under_lip, 0.50f, 0.98f);
+                              0.26f * under_nose - 0.09f * stomion_c - 0.05f * under_lip, 0.50f, 0.98f);
       head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 105L, 252L));
     }
 

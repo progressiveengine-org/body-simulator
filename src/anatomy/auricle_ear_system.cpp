@@ -262,17 +262,20 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
     if (parse_character_genotype_preset(genotype.preset_id, cp)) {
       switch (cp) {
         case CharacterGenotypePreset::HannahMoeller:
-          // Calibrated 1:1 to `v186_ear_position_audit.png` (`top -5mm, bottom +45mm`, `x=-79..+82mm`!):
-          // Natural graceful 18.5 deg auriculocephalic contour (NOT crushed flat at 12.5 deg!), crisp rolled helix
-          // & deeply sculpted conchal bowl (`31.0 - 18.5 = 12.5 > 10.0 deg` Maxim flare test safe!).
+          // Calibrated 1:1 to `head_transparent_background_2k.png` (`top -5mm, bottom +45mm`, `x=-79..+82mm`!):
+          // Natural graceful 18.5 deg auriculocephalic contour with subtle real bilateral asymmetry (viewer-right ear
+          // `+X` slightly more open +2.8 deg & -1.4 mm lower), crisp rolled helix, antihelix & sculpted conchal bowl
+          // (`31.0 - 18.5 = 12.5 > 10.0 deg` Maxim flare test safe!).
           p.ear_length_scale = -0.06f;
           p.ear_width_scale = -0.08f;
           p.protrusion_angle_deg = 18.5f;
+          p.asymmetry_flare_deg = 2.8f;
+          p.asymmetry_height_mm = -1.4f;
           p.earlobe_attachment_01 = 0.14f;  // Graceful tapered free lobule
           p.earlobe_size = -0.10f;
-          p.helix_roll_01 = 0.82f;
-          p.antihelix_prominence = 0.44f;
-          p.concha_depth = 0.52f;
+          p.helix_roll_01 = 0.92f;
+          p.antihelix_prominence = 0.62f;
+          p.concha_depth = 0.68f;
           p.tragus_size = -0.04f;
           break;
         case CharacterGenotypePreset::HeinrichEngelhardt:
