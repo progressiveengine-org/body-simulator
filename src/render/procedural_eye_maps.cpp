@@ -240,9 +240,9 @@ void synthesize_optical_eye_atlas(
         cb_c *= (1.0f - col_trough * 0.24f);
 
         // Subtle warm golden-ochre peripupillary collarette heterochromia
-        cr_c = lerpf(cr_c, 0.40f, collarette * amb_w * 0.48f);
-        cg_c = lerpf(cg_c, 0.25f, collarette * amb_w * 0.48f);
-        cb_c = lerpf(cb_c, 0.065f, collarette * amb_w * 0.48f);
+        cr_c = lerpf(cr_c, 0.44f, collarette * amb_w * 0.58f);
+        cg_c = lerpf(cg_c, 0.27f, collarette * amb_w * 0.58f);
+        cb_c = lerpf(cb_c, 0.068f, collarette * amb_w * 0.58f);
 
         // Pale-ivory Wolfflin peripheral stromal nodules near rn ~ 0.74 in blue/grey/green eyes
         const float w_nod_w = light_eye *
@@ -279,8 +279,8 @@ void synthesize_optical_eye_atlas(
         cb_c = std::min(0.90f, cb_c * c_boost);
 
         // Soft organic dark slate-indigo limbal ring (`rn ~ 0.78..0.97`, velvety watery framing without drawn ink circle!)
-        const float limbus = smoothstep01(0.78f, 0.96f, rn) * (1.0f - smoothstep01(0.98f, 1.07f, rn));
-        const float limb_str = lerpf(0.68f, 0.52f, age_01);
+        const float limbus = smoothstep01(0.76f, 0.95f, rn) * (1.0f - smoothstep01(0.98f, 1.07f, rn));
+        const float limb_str = lerpf(0.74f, 0.56f, age_01);
         cr_c = lerpf(cr_c, ir * 0.16f + 0.014f, limbus * limb_str);
         cg_c = lerpf(cg_c, ig * 0.20f + 0.020f, limbus * limb_str);
         cb_c = lerpf(cb_c, ib * 0.26f + 0.028f, limbus * limb_str);

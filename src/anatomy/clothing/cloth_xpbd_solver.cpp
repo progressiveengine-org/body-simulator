@@ -545,7 +545,7 @@ void simulate_single_garment_layer(
     if (adj.count == 2u) {
       const float th0 = compute_dihedral_angle(p_init[a], p_init[b], p_init[adj.c], p_init[adj.d]);
       // Softly relax high-frequency polygonal faceting in the rest dihedral while retaining cylindrical wrap
-      const float th_rest = th0 * 0.78f;
+      const float th_rest = th0 * 0.94f;
       float b_comp = lp.prof.compliance_bend;
       if (is_placket_seam) b_comp *= 0.30f;
       else if (is_seam_edge) b_comp *= 0.45f;
@@ -630,8 +630,8 @@ void simulate_single_garment_layer(
         const V3 n1 = norm3(cross3(p[hc.b] - p[hc.a], p[hc.c] - p[hc.a]));
         const V3 n2 = norm3(cross3(p[hc.d] - p[hc.a], p[hc.b] - p[hc.a]));
         const float edge_l = std::max(0.002f, len3(p[hc.b] - p[hc.a]));
-        const float mag = std::clamp(-dth * 0.11f * edge_l / (wsum + hc.bend_compliance * inv_dt2),
-                                     -0.0016f, 0.0016f);
+        const float mag = std::clamp(-dth * 0.13f * edge_l / (wsum + hc.bend_compliance * inv_dt2),
+                                     -0.0042f, 0.0042f);
         const V3 dc = n1 * (mag * wc);
         const V3 dd = n2 * (mag * wd);
         p[hc.c] = p[hc.c] + dc;

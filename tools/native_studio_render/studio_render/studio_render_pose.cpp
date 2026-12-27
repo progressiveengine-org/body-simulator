@@ -140,7 +140,7 @@ void eval_pose(
         live_copt.enable_xpbd_draping = true;
         live_copt.subdivide_cloth_4x = false;  // Already 4x Loop-subdivided prior to LBS posing
         live_copt.post_pose_live_mode = true;
-        live_copt.substeps = 20;
+        live_copt.substeps = 26;
         live_copt.constraint_iters = 2;
         live_copt.outfit = ctx.active_outfit;
         const auto lcrep = bs::anatomy::simulate_outfit_cloth_xpbd(sk, g, live_copt);

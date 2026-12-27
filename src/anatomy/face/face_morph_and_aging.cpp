@@ -146,7 +146,7 @@ FacialIdentityParams make_character_facial_identity(
       id.mouth_width = 0.32f;
       id.upper_lip_fullness = 0.04f;
       id.lower_lip_fullness = 0.10f;
-      id.ear_projection = -0.78f;
+      id.ear_projection = -0.90f;
       // Calm alert poised nurse gaze with relaxed closed lips matching Ref Photos 2 & 3
       facs.au1_inner_brow_raise = 0.00f;
       facs.au2_outer_brow_raise = 0.01f;

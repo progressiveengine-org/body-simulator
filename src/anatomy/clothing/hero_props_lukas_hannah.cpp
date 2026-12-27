@@ -42,7 +42,7 @@ void emit_union_shield_patch(
   const float cy = cy_h * h_scale;
   const float hw = 0.0195f * h_scale;
   const float hh = 0.0245f * h_scale;
-  const float z0 = live_z_multi(coat_mesh, nullptr, nullptr, cx_h, cy_h, h_scale, 0.0028f);
+  const float z0 = live_z_multi(coat_mesh, nullptr, nullptr, cx_h, cy_h, h_scale, 0.0034f);
 
   // Pentagonal shield contour (flat top, straight upper sides, tapered chevron point at bottom)
   constexpr int kU = 4;
@@ -388,7 +388,7 @@ void emit_detailed_clipboard(
   // True realistic European field/clinical clipboard dimensions (Ref 1 birch map board, Ref 3 wide landscape aluminum!)
   const float bw = (show_metal_back_face ? 0.108f : 0.084f) * h_scale;
   const float bh = (show_metal_back_face ? 0.086f : 0.116f) * h_scale;
-  const float bt = 0.0024f * h_scale;
+  const float bt = (show_metal_back_face ? 0.0030f : 0.0024f) * h_scale;
 
   auto pad_uv_zeros = [&]() {
     const size_t nv = dst.positions.size() / 3u;
@@ -400,12 +400,19 @@ void emit_detailed_clipboard(
   pad_uv_zeros();
 
   if (show_metal_back_face) {
-    // Hannah Reference Photo 3: Back brushed-aluminum face toward camera, white A4 paper stack peeking at top edge!
-    const V3 paper_back = ctr - ax_fwd * (bt + 0.0014f * h_scale) + ax_up * (0.008f * h_scale);
-    emit_box(dst, paper_back, ax_right, ax_up, ax_fwd, {bw * 0.91f, bh * 0.94f, 0.0014f * h_scale}, m_paper, joint_id, 0.96f);
-    // Low-profile top steel clip hinge peeking over top rim
-    const V3 clip_top = ctr + ax_up * (bh * 0.96f) + ax_fwd * (0.0005f * h_scale);
-    emit_box(dst, clip_top, ax_right, ax_up, ax_fwd, {0.036f * h_scale, 0.007f * h_scale, 0.0042f * h_scale}, m_clip, joint_id, 0.95f);
+    // Hannah Reference Photo 3: Clean brushed-aluminum underside with machined recessed inner bevel frame & slim
+    // folded stainless spring-clip hinge peeking cleanly over the upper-right rim (ZERO exposed paper behind aluminum!)
+    const V3 back_f = -ax_fwd;
+    const V3 inner_c = ctr + back_f * (bt + 0.0005f * h_scale);
+    emit_box(dst, inner_c, ax_right, ax_up, ax_fwd, {bw * 0.93f, bh * 0.91f, 0.0007f * h_scale}, m_board, joint_id, 0.68f);
+    // Machined steel perimeter bumper lip around underside edges
+    for (float sy : {-1.0f, 1.0f}) {
+      const V3 rim_c = ctr + ax_up * (sy * bh * 0.97f) + back_f * (bt + 0.0008f * h_scale);
+      emit_box(dst, rim_c, ax_right, ax_up, ax_fwd, {bw * 1.01f, 0.0022f * h_scale, 0.0018f * h_scale}, m_clip, joint_id, 0.94f);
+    }
+    // Compact folded steel spring-clip bar & dark rubber hinge pad along upper rim
+    const V3 clip_top = ctr + ax_up * (bh * 0.97f) + back_f * (bt * 0.5f);
+    emit_box(dst, clip_top, ax_right, ax_up, ax_fwd, {0.042f * h_scale, 0.0068f * h_scale, bt * 2.1f}, m_clip, joint_id, 0.95f);
     pad_uv_zeros();
     return;
   }
@@ -886,7 +893,7 @@ void attach_hero_handheld_clipboard_after_pose(
   } else if (is_hannah_chest) {
     // Reference Photo 3 (Hannah #2): Brushed-aluminum clipboard tilted gently landscape across waist/lower chest,
     // seated cleanly ABOVE & BEHIND both gracefully closed bottom-edge resting hands (exact Ref 3 composition!)
-    apply_hero_natural_hand_cascade_and_grip(skel, 36.0f, 38.0f, h_scale);
+    apply_hero_natural_hand_cascade_and_grip(skel, 34.0f, 32.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
     const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.044f * h_scale;
     const V3 ctr{

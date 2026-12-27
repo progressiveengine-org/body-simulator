@@ -84,10 +84,15 @@ void HairBuildState::build_scalp_layer() {
             rec_tuck = (1.0f - smoothstep01(rec_y - 0.014f * h_scale, rec_y + 0.018f * h_scale, f_pos[vi].y)) *
                        smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.036f * h_scale, f_pos[vi].z);
           }
-          const float edge_recess = clamp01(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.50f), rec_tuck));
+          const float edge_recess = clamp01(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.45f), rec_tuck));
           const float crown_w = smoothstep01(0.22f, 0.80f, f_nrm[vi].y);
-          const float loft = (is_short_cut ? (0.00050f + 0.00080f * crown_w) : 0.00032f) * (1.0f - 0.90f * edge_recess);
-          const float lift = (-0.0024f + (0.0024f + loft) * edge_t * (1.0f - 0.95f * edge_recess)) * h_scale;
+          const float loft = (is_short_cut ? (0.00045f + 0.00075f * crown_w) : 0.00028f);
+          // Sink the solid polygon under-base smoothly beneath the epidermis along the anterior hairline & temples
+          // (preserves crisp wire-free follicular map + 3D overlapping strands with ZERO polygon wig-cap cliff!)
+          const float deep_crown = smoothstep01(0.74f, 0.90f, fw) * (1.0f - 0.94f * edge_recess);
+          const float lift = (!opt.preserve_morph_topology)
+                                 ? (-0.0024f + (0.0022f + loft) * deep_crown) * h_scale
+                                 : (-0.0024f + (0.0024f + loft) * edge_t * (1.0f - 0.95f * edge_recess)) * h_scale;
           const V3 vp = f_pos[vi] + f_nrm[vi] * lift;
           const V3 flow = norm3(V3{0.0f, -0.35f, -0.92f} - f_nrm[vi] * dot3(V3{0.0f, -0.35f, -0.92f}, f_nrm[vi]));
           const uint32_t ni = static_cast<uint32_t>(scalp_mesh.positions.size() / 3u);
@@ -254,9 +259,13 @@ void HairBuildState::build_scalp_layer() {
             const float par_sweep = r_sx * (0.016f * front_z_w * smoothstep01(0.006f * h_scale, 0.038f * h_scale, std::fabs(root_p.x))) *
                                     std::sin(t * kPi * 0.90f);
             const float lock_wave = std::sin(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 14.0f + 0.5f) *
-                                    0.0046f * h_scale * std::sin(t * kPi);
+                                    0.0042f * h_scale * std::sin(t * kPi);
+            const float tail_ridge = (cfg.gather == GatherKind::HighPonytail)
+                                         ? (std::sin(std::atan2(root_p.x, root_p.z + 0.092f * h_scale) * 34.0f) *
+                                            0.0030f * h_scale * std::sin(t * kPi * 0.92f))
+                                         : 0.0f;
             const float diag_part = (cfg.gather == GatherKind::HighPonytail)
-                                        ? (par_sweep + lock_wave)
+                                        ? (par_sweep + lock_wave + tail_ridge)
                                         : (((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
                                            smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
                                            0.0085f * h_scale * std::sin(t * kPi * 0.92f));
@@ -428,20 +437,22 @@ void HairBuildState::build_scalp_layer() {
         }
         // Feathered continuous barycentric micro-hairline wisps along frontal/temporal perimeter
         if (!hairline_samp.empty()) {
-          const size_t n_shl = static_cast<size_t>(std::max(72.0f, 220.0f * dens_sc));
+          const size_t n_shl = static_cast<size_t>(std::max(96.0f, 320.0f * dens_sc));
           for (size_t bi = 0; bi < n_shl; ++bi) {
             const uint32_t bseed = 0x5411u + static_cast<uint32_t>(bi * 3266489917u);
             const auto smp = hairline_samp.sample(bseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            const V3 r0 = smp.pos - smp.nrm * (0.00018f * h_scale);
+            const V3 fwd_lay = norm3(V3{0.0f, 0.20f, 0.98f} - smp.nrm * dot3(V3{0.0f, 0.20f, 0.98f}, smp.nrm));
+            const float fwd_soft = (0.0012f + 0.0038f * rand01(bseed + 9u)) * h_scale;
+            const V3 r0 = smp.pos + fwd_lay * fwd_soft - smp.nrm * (0.00018f * h_scale);
             const V3 flow_raw{rand_signed(bseed + 3u) * 0.25f - cfg.sweep_side * 0.35f,
                               0.22f, -0.88f - 0.22f * cfg.sweep_back};
             const V3 tang = norm3(flow_raw - smp.nrm * dot3(flow_raw, smp.nrm));
-            const float blen = (0.0036f + 0.0042f * rand01(bseed + 4u)) * h_scale;
+            const float blen = (0.0042f + 0.0048f * rand01(bseed + 4u)) * h_scale;
             spine.clear();
             for (int k = 0; k <= 3; ++k) {
               const float u = static_cast<float>(k) / 3.0f;
-              V3 q = r0 + tang * (blen * u) + smp.nrm * (0.00036f * std::sin(u * kPi) * h_scale);
-              q = collider.push_outside(q, 0.00028f * h_scale);
+              V3 q = r0 + tang * (blen * u) + smp.nrm * (0.00042f * std::sin(u * kPi) * h_scale);
+              q = collider.push_outside(q, 0.00022f * h_scale);
               spine.push_back(q);
             }
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
@@ -636,14 +647,14 @@ void HairBuildState::build_scalp_layer() {
                                          -0.84f - 0.25f * cfg.sweep_back};
             const V3 tang = norm3(flow_raw - smp.nrm * dot3(flow_raw, smp.nrm));
             const V3 lat_b = norm3(cross3(tang, smp.nrm));
-            const float blen = (is_halo_wisp ? (0.014f + 0.022f * rand01(bseed + 4u))
-                                             : (0.008f + 0.018f * rand01(bseed + 4u))) * h_scale;
-            const float scurve = rand_signed(bseed + 6u) * (is_halo_wisp ? 0.0045f : 0.0030f) * h_scale;
+            const float blen = (is_halo_wisp ? (0.017f + 0.025f * rand01(bseed + 4u))
+                                             : (0.009f + 0.019f * rand01(bseed + 4u))) * h_scale;
+            const float scurve = rand_signed(bseed + 6u) * (is_halo_wisp ? 0.0052f : 0.0032f) * h_scale;
             spine.clear();
             for (int k = 0; k <= 4; ++k) {
               const float u = static_cast<float>(k) / 4.0f;
               V3 q = r0 + tang * (blen * u) + lat_b * (scurve * std::sin(u * 1.45f * kPi)) +
-                     smp.nrm * ((is_halo_wisp ? 0.0018f : 0.00052f) * std::sin(u * kPi) * h_scale);
+                     smp.nrm * ((is_halo_wisp ? 0.0022f : 0.00058f) * std::sin(u * kPi) * h_scale);
               q = collider.push_outside(q, 0.00028f * h_scale);
               spine.push_back(q);
             }
@@ -721,7 +732,7 @@ void HairBuildState::build_scalp_layer() {
         // Layer C3 (Stage 4.40 Backlit Crown & Temporal Silhouette Flyaway Halo):
         // Subtle gossamer micro-flyaways hugging 1.2-3.6 mm off the crown silhouette (ZERO tall spiky wire hoops!)
         if (!scalp_samp.empty()) {
-          const float halo_base = (cfg.gather != GatherKind::None) ? 140.0f : 65.0f;
+          const float halo_base = (cfg.gather != GatherKind::None) ? 180.0f : 72.0f;
           const size_t n_halo = static_cast<size_t>(std::max(32.0f, halo_base * dens_sc * (1.0f - 0.55f * hair_wet)));
           for (size_t hi = 0; hi < n_halo; ++hi) {
             const uint32_t hseed = 0x4A10u + static_cast<uint32_t>(hi * 2246822519u);
@@ -729,8 +740,8 @@ void HairBuildState::build_scalp_layer() {
             const V3 rp = smp.pos - smp.nrm * (0.00025f * h_scale);
             build_scalp_spine(smp.ref_vi, rp, hseed, true, 1.06f + 0.16f * rand01(hseed + 7u), spine);
             if (spine.size() < 4u) continue;
-            const float bow = ((cfg.gather == GatherKind::HighPonytail ? 0.0016f : 0.0008f) +
-                               (cfg.gather == GatherKind::HighPonytail ? 0.0024f : 0.0014f) * rand01(hseed + 11u)) * h_scale;
+            const float bow = ((cfg.gather == GatherKind::HighPonytail ? 0.0022f : 0.0008f) +
+                               (cfg.gather == GatherKind::HighPonytail ? 0.0036f : 0.0014f) * rand01(hseed + 11u)) * h_scale;
             const float ph_f = rand01(hseed + 13u) * 2.0f * kPi;
             for (size_t k = 1u; k < spine.size(); ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(spine.size() - 1u);

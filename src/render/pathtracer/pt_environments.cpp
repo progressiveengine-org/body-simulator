@@ -374,10 +374,10 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
   }
 
   // 5. Spring Silver-Birch Trees framed cleanly behind Lukas (pushed back so delicate leaves melt into f/2.0 Bokeh!)
-  add_birch_tree(out, -1.72f, plaza_y, -5.25f, 4.80f, 1.38f, 0x104A51u);
-  add_birch_tree(out, -2.18f, plaza_y + 1.35f, -4.25f, 2.70f, 1.22f, 0x104A73u);  // Upper-left sunlit birch foliage canopy!
-  add_birch_tree(out,  1.06f, plaza_y, -8.85f, 5.20f, 1.42f, 0x104A97u);
-  add_birch_tree(out,  2.15f, plaza_y + 1.55f, -4.45f, 2.80f, 1.24f, 0x104AE3u);  // Upper-right spring foliage frame!
+  add_birch_tree(out, -1.68f, plaza_y, -5.15f, 5.10f, 1.62f, 0x104A51u);
+  add_birch_tree(out, -2.05f, plaza_y + 1.55f, -4.15f, 3.25f, 1.48f, 0x104A73u);  // Lush sunlit upper-left birch foliage canopy!
+  add_birch_tree(out,  1.04f, plaza_y, -8.75f, 5.45f, 1.65f, 0x104A97u);
+  add_birch_tree(out,  1.98f, plaza_y + 1.72f, -4.35f, 3.20f, 1.46f, 0x104AE3u);  // Lush sunlit upper-right spring foliage frame!
 
   // 6. Two soft-focus conversing pedestrians + right foreground concrete planter block (both clearly visible like Ref 1!)
   add_box(out,  1.52f, plaza_y, -5.65f,  2.65f, plaza_y + 0.64f, -4.45f, kConcreteFacade, 0.48f);
@@ -421,9 +421,9 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
            kClinicWallPlaster, 4.0f, 3.0f, 0.94f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
            kClinicWallPlaster, 4.0f, 3.0f, 0.90f);
-  // Darkened open clinic corridor wall behind camera (`ao = 0.34f`) prevents flat front fill washout on Hannah's shadow cheek!
+  // Warm soft corridor bounce behind camera (`ao = 0.72f`) balances clinic whites while preserving crisp 3:1 left-window sculpting!
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.34f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.72f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
   // 3. LEFT WALL (`x = xL = -0.88 m`): Twin Tall Multi-Pane White-Framed Hospital Daylight Windows cleanly inside left 25% of 3:4 frame!
@@ -754,7 +754,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kClinicCeilingLight:
       sp.albedo = {0.98f, 0.99f, 0.97f};
-      sp.emissive = {0.07f, 0.068f, 0.062f};
+      sp.emissive = {0.060f, 0.058f, 0.052f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless:
@@ -776,9 +776,11 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicChalkboard: {
-      // Deep slate-green chalkboard with subtle wiped white chalk dust clouds (Ref 2!)
-      const float chalk = smoothstep01(0.42f, 0.82f, env_fbm3(hit.pos * 4.6f)) * 0.14f;
-      sp.albedo = lerp3(lerp3({0.18f, 0.34f, 0.21f}, {0.24f, 0.42f, 0.26f}, n1), {0.66f, 0.70f, 0.65f}, chalk);
+      // Deep slate-green chalkboard with subtle wiped white chalk dust clouds & crisp chalk schema strokes (Ref 2!)
+      const float chalk = smoothstep01(0.44f, 0.82f, env_fbm3(hit.pos * 5.2f)) * 0.16f;
+      const float cl_lines = smoothstep01(0.86f, 0.95f, env_vnoise3({hit.pos.x * 16.0f, hit.pos.y * 42.0f, hit.pos.z * 6.0f})) * 0.30f;
+      const V3 green = lerp3({0.13f, 0.30f, 0.17f}, {0.20f, 0.42f, 0.23f}, n1);
+      sp.albedo = lerp3(green, {0.70f, 0.74f, 0.68f}, clamp01(chalk + cl_lines));
       sp.roughness = 0.76f;
       sp.spec_weight = 0.15f;
       break;

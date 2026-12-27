@@ -174,7 +174,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float z_tt = std::exp(-std::pow((adu - 0.048f) / 0.026f, 2.0f)) *
                          std::exp(-std::pow((hit.v_uv - 0.526f) / 0.017f, 2.0f)) * (1.0f - lip_mask);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.008f, 0.990f, 0.956f}, z_up * 0.64f * fair_vis);
-      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.030f, 0.952f, 0.948f}, z_mid * (0.70f - 0.26f * ger_el) * fair_vis);
+      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.948f, 0.942f}, z_mid * (0.76f - 0.28f * ger_el) * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.918f, 0.916f}, ear_pale * 0.52f * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.968f, 0.988f, 0.984f}, z_lo * (0.58f + 0.26f * is_male) * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.85f, 0.83f, 0.92f}, z_tt * (0.30f + 0.26f * age_el) * fair_vis);
@@ -214,13 +214,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.46f, 0.86f, map_seb) * (1.0f - 0.62f * ger_el);
         const float upper_lip_sh = smoothstep01(0.350f, 0.365f, hit.v_uv) * 0.14f;
-        const V3 fair_lip = lerp3(V3{0.68f, 0.40f, 0.44f}, V3{0.73f, 0.46f, 0.48f}, is_male);
+        const V3 fair_lip = lerp3(V3{0.71f, 0.39f, 0.43f}, V3{0.76f, 0.45f, 0.47f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.002f, 0.008f},
                         skin_col * V3{0.66f, 0.42f, 0.45f}, smoothstep01(0.04f, 0.32f, mel));
         verm = verm * (1.0f - upper_lip_sh);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.92f, 0.82f, 0.86f}, lip_wet * 0.34f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.64f - 0.12f * is_male - 0.16f * ger_el));
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.66f - 0.12f * is_male - 0.16f * ger_el));
         sp.clearcoat_weight = 0.16f * lip_mask + 0.22f * lip_wet;
         sp.clearcoat_rough = 0.14f;
       }
@@ -366,17 +366,17 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       if (len3(tu_e) > 1e-3f) {
         const V3 t_e = norm3(tu_e);
         const V3 b_e = norm3(cross3(hit.n_shade, t_e));
-        const float bowl = smoothstep01(pupil_r, 0.96f, r_norm) * 1.45f;
+        const float bowl = smoothstep01(pupil_r, 0.96f, r_norm) * 1.72f;
         const float i_ang = std::atan2(dv, du);
         const float fib_g = (std::cos(i_ang * 46.0f + r_norm * 5.0f) * 0.58f +
                              std::cos(i_ang * 84.0f - r_norm * 8.0f) * 0.42f) *
                             smoothstep01(pupil_r, pupil_r + 0.16f, r_norm) * (1.0f - smoothstep01(0.82f, 1.00f, r_norm));
-        const float tan_u = -std::sin(i_ang) * fib_g * 0.14f;
-        const float tan_v =  std::cos(i_ang) * fib_g * 0.14f;
+        const float tan_u = -std::sin(i_ang) * fib_g * 0.22f;
+        const float tan_v =  std::cos(i_ang) * fib_g * 0.22f;
         sp.bump_n = norm3(hit.n_shade - t_e * (du * bowl + tan_u) - b_e * (dv * bowl + tan_v));
       }
       sp.roughness = 0.44f;
-      sp.spec_weight = 0.10f;  // Immersed in aqueous humor (IOR 1.336) — outer Cornea provides the crisp catchlight!
+      sp.spec_weight = 0.06f;  // Immersed in aqueous humor (IOR 1.336) — outer Cornea provides the crisp catchlight!
     } else {
       const float ang = std::atan2(dv, du);
       const float fibers = 0.5f + 0.35f * std::sin(ang * 38.0f + r_norm * 6.0f) + 0.15f * std::cos(ang * 74.0f - r_norm * 12.0f);
@@ -403,9 +403,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
       sp.albedo = lerp3({0.86f, 0.84f, 0.81f}, {0.82f, 0.66f, 0.64f}, vasc * 0.45f) * (0.78f + 0.22f * hit.ao);
     }
-    sp.roughness = 0.14f;
-    sp.clearcoat_weight = 0.92f;
-    sp.clearcoat_rough = 0.022f;
+    sp.roughness = 0.18f;
+    sp.clearcoat_weight = 0.72f;
+    sp.clearcoat_rough = 0.032f;
     sp.ior = 1.376f;
     return sp;
   }
@@ -433,9 +433,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float is_blonde = smoothstep01(0.10f, 0.24f, luminance3(base_h));
-      const float root_depth = (0.43f + 0.02f * is_blonde) + (0.50f - 0.02f * is_blonde) * scalp_ao;
-      const float tip_lift = smoothstep01(0.55f, 0.95f, scalp_ao) * (0.20f + 0.04f * is_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.32f + 0.08f * is_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
+      const float root_depth = (0.34f + 0.04f * is_blonde) + (0.60f - 0.04f * is_blonde) * std::pow(scalp_ao, 0.86f);
+      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.22f + 0.05f * is_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.34f + 0.08f * is_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
       const float blonde_boost = 1.0f;
       V3 jittered{
           base_h.x * blonde_boost * root_depth * (1.0f + 0.76f * mel_var + tip_lift + sun_gold * 1.12f),
@@ -557,9 +557,10 @@ V3 eval_bsdf_direct(
     const float tt_long = std::exp(-std::pow((th_h - 0.028f) / (beta_r * 0.95f), 2.0f));
     const float trt_long = std::exp(-std::pow((th_h - 0.095f) / (beta_r * 1.65f), 2.0f));
 
-    // Azimuthal distributions: soft silk R glint, warm backlit TT halo, rich golden-honey TRT caustic glow!
+    // Azimuthal distributions: soft silk R glint, wide realistic forward TT halo (not pinched to narrow backlight!),
+    // and rich golden-honey TRT caustic glow across 90-deg side-window & sky illumination!
     const float r_az = 0.35f + 0.65f * cos_half_phi;
-    const float tt_az = std::pow(clamp01(0.5f * (1.0f - cos_phi)), 3.2f);
+    const float tt_az = std::pow(clamp01(0.5f * (1.0f - cos_phi)), 1.15f);
     const float trt_az = 0.42f + 0.58f * std::pow(cos_half_phi, 2.0f);
     const float fly_rim = smoothstep01(0.68f, 0.96f, hit.ao);
     const float wrap = clamp01((ndl + 0.45f) / 1.45f);
@@ -649,12 +650,12 @@ bool sample_bsdf_scatter(
     const float sin2_t = eta * eta * std::max(0.0f, 1.0f - ndv * ndv);
     const bool tir = (sin2_t > 1.0f);
     const bool is_tear_film = (sp.ior < 1.40f);
-    const float p_refl = (tir && !is_tear_film) ? 1.0f : (hit.front_face ? std::clamp(std::max(F, is_tear_film ? 0.10f : 0.18f), 0.10f, 0.96f) : F);
+    const float p_refl = (tir && !is_tear_film) ? 1.0f : (hit.front_face ? std::clamp(std::max(F, is_tear_film ? 0.10f : 0.14f), 0.10f, 0.96f) : F);
     if ((tir && !is_tear_film) || rng.next_f() < p_refl) {
       out_wi = norm3(reflect3(-wo, n));
-      // Crisp precorneal tear-film catchlight lift on front cornea matches real 10:1 window/sky HDR contrast (Refs 1-3!)
-      const float catch_boost = (hit.front_face && sp.ior > 1.42f && sp.ior < 1.49f) ? 2.25f : 1.0f;
-      const float w_r = (tir && !is_tear_film) ? 1.0f : std::min(1.65f, (F * catch_boost) / std::max(1e-4f, p_refl));
+      // Crisp precorneal tear-film catchlight lift on front cornea matches real 10:1 window/sky HDR contrast without white glare washout!
+      const float catch_boost = (hit.front_face && sp.ior > 1.42f && sp.ior < 1.49f) ? 1.72f : 1.0f;
+      const float w_r = (tir && !is_tear_film) ? 1.0f : std::min(1.28f, (F * catch_boost) / std::max(1e-4f, p_refl));
       out_weight = {w_r, w_r, w_r};
     } else {
       const float cos_t = std::sqrt(std::max(0.0f, 1.0f - sin2_t));

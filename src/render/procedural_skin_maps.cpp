@@ -670,9 +670,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float med_canthus = std::exp(-std::pow((adu - 0.031f) / 0.0065f, 2.0f)) *
                                 std::exp(-std::pow((v - 0.560f) / 0.0060f, 2.0f));
       float hb = 0.45f + (n_mac - 0.5f) * 0.15f + (n_med - 0.5f) * 0.13f + (n_fin - 0.5f) * 0.050f +
-                 (malar_m * (0.14f + asym_cheek * side_sgn) * pheo_boost + nose_tip_m * 0.018f +
-                  alar_crease_m * 0.045f * alar_asym + ear_m * 0.11f +
-                  chin_m * 0.045f + cap_val * 0.09f) * vasc_vis + lip.vermilion_01 * 0.24f +
+                 (malar_m * (0.18f + asym_cheek * side_sgn) * pheo_boost + nose_tip_m * 0.026f +
+                  alar_crease_m * 0.055f * alar_asym + ear_m * 0.13f +
+                  chin_m * 0.055f + cap_val * 0.10f) * vasc_vis + lip.vermilion_01 * 0.27f +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
 
       // Stage 4.25 Geriatric 68-95y diffuse facial dermatoporosis crepe, perioral barcode vertical lip rhytids,

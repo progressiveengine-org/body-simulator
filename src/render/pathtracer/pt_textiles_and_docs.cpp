@@ -239,12 +239,12 @@ bool eval_pt_textile_or_gear_material(
           const float course_v = hit.pos.y * 310.0f + v_side * 0.58f;
           const float v_loop = std::sin(course_v * 2.0f * kPi) * (0.35f + 0.65f * std::sin(wale_fr * kPi));
           const float stitch_cleft = smoothstep01(0.06f, 0.24f, v_side);
-          wv_u = std::sin(wale_fr * 2.0f * kPi) * 2.15f;
-          wv_v = v_loop * 1.65f;
-          base_c = base_c * (0.72f + 0.64f * marl + 0.18f * stitch_cleft * (0.5f + 0.5f * v_loop));
+          wv_u = std::sin(wale_fr * 2.0f * kPi) * 2.45f;
+          wv_v = v_loop * 1.90f;
+          base_c = base_c * std::clamp(0.64f + 0.88f * marl + 0.24f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.56f, 1.24f);
         }
         custom_rough = 0.91f;
-        custom_sheen = 0.68f;
+        custom_sheen = 0.64f;
       } else {
         const float rib = std::sin(hit.pos.x * 240.0f + hit.pos.z * 180.0f);
         const float purl = std::sin(hit.pos.y * 460.0f);
@@ -277,14 +277,14 @@ bool eval_pt_textile_or_gear_material(
         wool_twill = std::sin(tw_ph) * 0.5f + 0.5f;
       }
       const float edge_patina = smoothstep01(0.86f, 0.96f, hit.ao) * (is_ripstop_vest ? 0.04f : 0.08f);
-      wv_u = nap * (is_ripstop_vest ? 1.15f : 2.05f) + drape_x + rip * 0.35f + (wool_twill - 0.5f) * 0.85f;
-      wv_v = fine * (is_ripstop_vest ? 1.00f : 1.75f) + drape_y + rip * 0.35f - (wool_twill - 0.5f) * 0.70f;
+      wv_u = nap * (is_ripstop_vest ? 1.15f : 2.20f) + drape_x + rip * 0.35f + (wool_twill - 0.5f) * 1.05f;
+      wv_v = fine * (is_ripstop_vest ? 1.00f : 1.85f) + drape_y + rip * 0.35f - (wool_twill - 0.5f) * 0.90f;
       if (is_ripstop_vest) {
         base_c = base_c * (0.94f + 0.14f * nap + 0.06f * (drape_base - 0.5f) + 0.20f * rip + edge_patina);
       } else {
-        base_c = base_c * ((0.85f + 0.25f * nap + 0.14f * (drape_base - 0.5f) + 0.06f * wool_twill + edge_patina) *
-                           (is_lukas_wool_coat ? 1.12f : 1.0f)) +
-                 V3{0.014f, 0.016f, 0.022f} * wool_speck;
+        base_c = base_c * ((0.82f + 0.28f * nap + 0.16f * (drape_base - 0.5f) + 0.14f * (wool_twill - 0.5f) + edge_patina) *
+                           (is_lukas_wool_coat ? 1.13f : 1.0f)) +
+                 V3{0.020f, 0.022f, 0.030f} * wool_speck;
       }
       custom_rough = is_ripstop_vest ? 0.82f : 0.92f;
       custom_sheen = is_ripstop_vest ? 0.28f : 0.66f;
