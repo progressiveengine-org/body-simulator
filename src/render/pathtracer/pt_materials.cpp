@@ -169,12 +169,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float z_up = smoothstep01(0.61f, 0.70f, hit.v_uv) * (1.0f - smoothstep01(0.80f, 0.88f, hit.v_uv));
       const float z_mid = std::exp(-std::pow((hit.v_uv - 0.485f) / 0.072f, 2.0f)) *
                           (1.0f - smoothstep01(0.10f, 0.19f, adu)) * (1.0f - lip_mask);
-      const float z_lo = (1.0f - smoothstep01(0.32f, 0.42f, hit.v_uv)) * (1.0f - lip_mask);
+      const float neck_fade = smoothstep01(0.06f, 0.24f, hit.v_uv);
+      const float z_lo = (1.0f - smoothstep01(0.32f, 0.42f, hit.v_uv)) * neck_fade * (1.0f - lip_mask);
       const float z_tt = std::exp(-std::pow((adu - 0.048f) / 0.026f, 2.0f)) *
                          std::exp(-std::pow((hit.v_uv - 0.526f) / 0.017f, 2.0f)) * (1.0f - lip_mask);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.022f, 1.008f, 0.962f}, z_up * 0.76f * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.032f, 0.958f, 0.942f}, z_mid * (0.62f - 0.26f * ger_el) * fair_vis);
-      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.962f, 0.986f, 0.982f}, z_lo * (0.62f + 0.30f * is_male) * fair_vis);
+      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.968f, 0.988f, 0.984f}, z_lo * (0.58f + 0.26f * is_male) * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.85f, 0.83f, 0.92f}, z_tt * (0.30f + 0.26f * age_el) * fair_vis);
 
       // Hair-color-calibrated follicular root tint: dark lashes & nostril cavities stay crisp deep brown-black,
@@ -194,16 +195,17 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       foll_target = lerp3(foll_target, lerp3(skin_col * 0.58f, hair_root * 0.68f, 0.78f), scalp_z);
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.70f + 0.18f * scalp_z), 0.0f, 0.88f));
 
-      // Natural living muted dusty-rose-mauve vermilion lips (ZERO coral-orange lipstick, ZERO dark horizontal slot!)
+      // Natural living muted rosy-berry vermilion lips (healthy pink-rose warmth on Hannah & Lukas, zero orange stripe!)
       if (lip_mask > 0.005f) {
-        const float lip_wet = lip_mask * smoothstep01(0.50f, 0.88f, map_seb) * (1.0f - 0.62f * ger_el);
-        V3 verm = lerp3(skin_col * V3{0.76f, 0.52f, 0.58f} + V3{0.010f, 0.004f, 0.012f},
-                        skin_col * V3{0.72f, 0.50f, 0.54f}, smoothstep01(0.04f, 0.32f, mel));
+        const float lip_wet = lip_mask * smoothstep01(0.46f, 0.86f, map_seb) * (1.0f - 0.62f * ger_el);
+        const V3 fair_lip = lerp3(V3{0.76f, 0.44f, 0.49f}, V3{0.78f, 0.50f, 0.52f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.014f, 0.004f, 0.010f},
+                        skin_col * V3{0.72f, 0.48f, 0.50f}, smoothstep01(0.04f, 0.32f, mel));
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
-        verm = lerp3(verm, verm * V3{0.92f, 0.82f, 0.86f}, lip_wet * 0.36f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.62f - 0.14f * is_male - 0.18f * ger_el));
-        sp.clearcoat_weight = 0.14f * lip_mask + 0.20f * lip_wet;
-        sp.clearcoat_rough = 0.14f;
+        verm = lerp3(verm, verm * V3{0.92f, 0.82f, 0.86f}, lip_wet * 0.34f);
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.72f - 0.14f * is_male - 0.18f * ger_el));
+        sp.clearcoat_weight = 0.16f * lip_mask + 0.24f * lip_wet;
+        sp.clearcoat_rough = 0.13f;
       }
 
       // Micro-relief pore/wrinkle/cristae normal perturbation in true cylindrical facial UV tangent frame (`+u = +X`, `+v = +Y`)
@@ -211,7 +213,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 tu_raw = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
       const V3 t_uv = (len3(tu_raw) > 1e-3f) ? norm3(tu_raw) : ob.t;
       const V3 b_uv = (len3(tu_raw) > 1e-3f) ? norm3(cross3(hit.n_shade, t_uv)) : ob.b;
-      const float bump_amp = 0.34f + 0.16f * ger_el;
+      const float bump_amp = (0.34f + 0.16f * ger_el) * (0.35f + 0.65f * neck_fade);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       const float oil_zone = clamp01(map_seb * sebum * (1.0f - 0.58f * ger_el));
       // Crisp photographic macro skin roughness contrast: convex cristae plateaus (`cav_occ -> 1`) catch lively
@@ -239,7 +241,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Subtle cool subdermal venous plexus filaments on thin hand/forearm/neck skin + warm distal extremity blush!
       const float vein_n = 1.0f - std::fabs(fbm3(hit.pos * 54.0f + V3{11.2f, 3.8f, 5.1f}) - 0.5f) * 2.0f;
       const float vein_w = std::pow(clamp01(vein_n), 8.0f) * fair_vis * (1.0f - 0.50f * ger_el);
-      const V3 dermis_ref = lerp3({0.95f, 0.66f, 0.57f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
+      const V3 dermis_ref = lerp3({0.96f, 0.65f, 0.56f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f + body_freck, 0.008f, 0.52f) +
                                 V3{-0.55f, -1.45f, -2.65f} * (pheo + body_freck * 0.45f));
       const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} * std::clamp(hb * (0.95f + 0.28f * mottle_hb) + 0.20f * flush_s, 0.08f, 1.5f));

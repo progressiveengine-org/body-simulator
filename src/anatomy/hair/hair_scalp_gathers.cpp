@@ -26,17 +26,17 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
           scalp_mesh, band_sp, 0.0042f * h_scale, 1.35f,
           static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), 4u, 4u, 1.0f, 0.18f, 0.22f, 0.0f);
     }
-    const size_t n_tail = static_cast<size_t>(std::max(240.0f, 840.0f * dens_sc));
+    const size_t n_tail = static_cast<size_t>(std::max(280.0f, 1040.0f * dens_sc));
     std::vector<V3> spine;
     for (size_t ti = 0; ti < n_tail; ++ti) {
       const uint32_t seed = 0x51A7u + static_cast<uint32_t>(ti * 374761393u);
       const float ang = rand01(seed + 1u) * 2.0f * kPi;
-      const float rr = std::sqrt(rand01(seed + 2u)) * 0.022f * h_scale;
+      const float rr = std::sqrt(rand01(seed + 2u)) * 0.025f * h_scale;
       const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
-      const float t_len = (0.25f + 0.11f * rand01(seed + 3u)) * h_scale;
-      const float flare = (0.036f + 0.040f * rand01(seed + 4u)) * h_scale;
-      // Reference Photos 2 & 3: full silky golden-blonde ponytail cascades strictly behind viewer's RIGHT neck (`+X`, ZERO left-ear ropes!)
-      const float side_peek = (0.034f + 0.046f * rand01(seed + 8u)) * h_scale;
+      const float t_len = (0.26f + 0.12f * rand01(seed + 3u)) * h_scale;
+      const float flare = (0.042f + 0.044f * rand01(seed + 4u)) * h_scale;
+      // Reference Photos 2 & 3: full airy ash-honey-blonde ponytail cascades visibly behind viewer's RIGHT neck (`+X`)!
+      const float side_peek = (0.038f + 0.054f * rand01(seed + 8u)) * h_scale;
       const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
       constexpr int kTS = 11;
       spine.clear();
@@ -193,7 +193,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
     for (int side = 0; side < 2; ++side) {
       const float s = (side == 0) ? 1.0f : -1.0f;
       const bool tidy_ponytail = (cfg.gather == GatherKind::HighPonytail);
-      const int kWispsPerSide = tidy_ponytail ? 12 : 24;
+      const int kWispsPerSide = tidy_ponytail ? 16 : 24;
       for (int wi = 0; wi < kWispsPerSide; ++wi) {
         const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 32 + wi) * 668265263u);
         const float fw = static_cast<float>(wi) / static_cast<float>(std::max(1, kWispsPerSide - 1));
@@ -202,8 +202,8 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             ear_max_y + (0.004f + 0.020f * fw) * h_scale,
             ear_z_ant + (0.005f + 0.012f * rand01(wseed + 2u)) * h_scale,
         };
-        // Short tucked wisps on Hannah's clinical ponytail (ZERO long stray noodles dangling past left ear!)
-        const float wlen = (tidy_ponytail ? (0.016f + 0.014f * rand01(wseed + 3u))
+        // Delicate natural wispy temple locks framing ears on Hannah's clinical ponytail (Ref Photos 2 & 3!)
+        const float wlen = (tidy_ponytail ? (0.022f + 0.024f * rand01(wseed + 3u))
                                           : (0.036f + 0.048f * rand01(wseed + 3u))) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
         wisp_sp.clear();

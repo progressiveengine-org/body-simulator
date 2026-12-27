@@ -217,11 +217,11 @@ GenotypePhenotype evaluate_human_genotype(const HumanGenotype& gt) noexcept {
   h_eum -= 0.045f * static_cast<float>(s.rs12896399_slc24a4_t);
   h_eum -= 0.075f * mc1r_dosage;
   out.hair_eumelanin_01 = clampf(h_eum, 0.11f, 0.97f);
-  // Natural European golden-blonde / wheat-blonde hair carries warm golden pheomelanin (`0.22..0.34`)
-  // so low-eumelanin blonde hair renders warm honey/wheat gold instead of desaturated concrete-grey,
+  // Natural European ash-honey / dirty-blonde hair carries subtle balanced warm pheomelanin (`0.12..0.19`)
+  // so low-eumelanin blonde renders authentic European ash-gold (Refs 1-3!) instead of brassy copper-orange,
   // while homozygous/compound MC1R redheads (`>= 1.5`) still express rich copper-ginger (`0.72..0.92`)!
   const float blonde_warmth = (out.hair_eumelanin_01 < 0.36f && s.rs12821256_kitlg_c >= 1u)
-                                  ? (0.20f + 0.08f * static_cast<float>(s.rs12821256_kitlg_c) * (1.0f - out.hair_eumelanin_01 / 0.36f))
+                                  ? (0.12f + 0.05f * static_cast<float>(s.rs12821256_kitlg_c) * (1.0f - out.hair_eumelanin_01 / 0.36f))
                                   : 0.0f;
   out.hair_pheomelanin_01 = (mc1r_dosage >= 1.5f)
                                 ? clampf(0.18f + 0.28f * mc1r_dosage, 0.02f, 0.92f)

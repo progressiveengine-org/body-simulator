@@ -420,8 +420,8 @@ void apply_optical_highlight_bloom(
 
   // 2. Dual-scale separable optical glass scatter:
   //    (A) tight ~24 px halo (`buf_a`) + (B) wide ~64 px soft window veiling glare (`wide_a`)!
-  constexpr float kW[4] = {0.26f, 0.21f, 0.11f, 0.05f};
   auto blur_sep = [](std::vector<V3>& a, std::vector<V3>& b, int w, int h, int passes) {
+    static constexpr float kW[4] = {0.26f, 0.21f, 0.11f, 0.05f};
     for (int iter = 0; iter < passes; ++iter) {
       for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {

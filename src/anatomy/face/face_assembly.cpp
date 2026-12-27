@@ -314,7 +314,7 @@ void FaceHeadState::build_head_skin_layer() {
     }
     head_mesh.normals.resize(nv * 3u);
     head_mesh.vertex_ao.resize(nv);
-    const float nrm_weld_r = 0.018f * h_scale;
+    const float nrm_weld_r = 0.026f * h_scale;
     const float nrm_weld_r2 = nrm_weld_r * nrm_weld_r;
     for (size_t i = 0; i < nv; ++i) {
       V3 nn = norm3(n_acc[i]);
@@ -350,8 +350,8 @@ void FaceHeadState::build_head_skin_layer() {
       const float under_lip = std::exp(-std::pow(pts[i].x / (0.022f * h_scale), 2.0f)) *
                               std::exp(-std::pow((pts[i].y - (mouth_ctr.y - 0.014f * h_scale)) / (0.0065f * h_scale), 2.0f)) *
                               clamp01(-nn.y);
-      const float ao = clampf(0.96f - 0.22f * w_lid - 0.16f * w_ear * clamp01(-nn.z) -
-                              0.28f * under_nose - 0.20f * stomion_c - 0.14f * under_lip, 0.48f, 0.98f);
+      const float ao = clampf(0.96f - 0.20f * w_lid - 0.16f * w_ear * clamp01(-nn.z) -
+                              0.26f * under_nose - 0.09f * stomion_c - 0.15f * under_lip, 0.50f, 0.98f);
       head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 105L, 252L));
     }
 

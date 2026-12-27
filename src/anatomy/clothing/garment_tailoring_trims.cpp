@@ -20,20 +20,21 @@ void emit_tailored_collar(
   const float y0 = na.y_base - 0.006f * h_scale;
 
   if (gs.collar_style == CollarStyle::RibbedCrewNeck) {
-    // Thick rounded 2x2 ribbed crew-neck collar hugging throat base cleanly (Lukas sweater, Hannah olive thermal!)
+    // Low-seated anatomical 2x2 ribbed crewneck resting cleanly along the suprasternal clavicle notch
+    // (exposes graceful full neck height on Hannah & Lukas matching Refs 1-3!)
     constexpr int kS = 36;
     std::vector<V3> ring;
     ring.reserve(kS);
     for (int i = 0; i < kS; ++i) {
       const float ang = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(kS);
       const float front_w = std::max(0.0f, std::cos(ang));
-      const float dip = -0.022f * h_scale * front_w;
-      const float px = na.cx + std::sin(ang) * (rx0 + 0.005f * h_scale);
+      const float dip = -0.028f * h_scale * front_w;
+      const float px = na.cx + std::sin(ang) * (rx0 + 0.006f * h_scale);
       const float pz = na.cz + std::cos(ang) * (rz0 + 0.008f * h_scale);
-      ring.push_back({px, y0 + 0.022f * h_scale + dip, pz});
+      ring.push_back({px, y0 + 0.008f * h_scale + dip, pz});
     }
     // Vertex AO sentinel `0.73` activates authentic 2x2 radial knit ribbing in `pt_textiles_and_docs.cpp`!
-    emit_tube(dst, ring, 0.0062f * h_scale, 0.0155f * h_scale, 10, true, cmat, 3u, 0.73f);
+    emit_tube(dst, ring, 0.0050f * h_scale, 0.0115f * h_scale, 10, true, cmat, 3u, 0.73f);
     return;
   }
 
@@ -439,11 +440,11 @@ void emit_front_plackets_and_vneck(
   }
 
   // Crisp Folded Double-Stitched V-Neck Collar Binding (`#07 Hannah` white medical scrub top!)
-  // Terminates flush at clavicle shoulder seam (`v_top_yh = 1.434`) with flat low-profile hem (zero tall sticks!).
+  // Terminates flush at clavicle shoulder seam (`v_top_yh = 1.422`) with flat low-profile hem (zero tall sticks!).
   if (gs.emit_vneck_trim && gs.v_neck && !gs.is_lower_garment && !gs.open_front) {
     constexpr int kVT = 12;
-    const float v_apex_yh = 1.462f - gs.v_neck_depth_m;
-    const float v_top_yh = 1.434f;
+    const float v_apex_yh = 1.452f - gs.v_neck_depth_m;
+    const float v_top_yh = 1.422f;
     for (float sx : {-1.0f, 1.0f}) {
       std::vector<V3> trim;
       trim.reserve(kVT + 1);

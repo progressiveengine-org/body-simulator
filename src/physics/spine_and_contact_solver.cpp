@@ -1064,15 +1064,15 @@ bool fill_named_body_pose(
   if (preset_name == "lukas_courtyard_clipboard" || preset_name == "lukas_ref" || preset_name == "lukas_courtyard") {
     // Reference Photo 1 (#01 Lukas Weber): upright courtyard stance, right elbow bent ~78 deg cradling
     // wooden German street-map clipboard cleanly against lower torso/waist, left arm relaxed beside hip radio!
-    out_root_rot_deg  = { 0.4f, -4.5f,  0.8f};
+    out_root_rot_deg  = { 0.4f, -5.5f,  0.8f};
     out_euler_deg[1]  = { 0.0f,  1.2f, -0.5f};
-    out_euler_deg[2]  = { 0.5f,  1.8f, -0.6f};
-    out_euler_deg[3]  = {-1.0f,  3.2f, -0.8f};
-    out_euler_deg[4]  = {-1.5f,  5.5f, -1.0f};
+    out_euler_deg[2]  = { 0.5f,  2.0f, -0.6f};
+    out_euler_deg[3]  = {-1.2f,  3.5f, -0.8f};
+    out_euler_deg[4]  = {-2.0f,  6.2f, -1.0f};
     out_euler_deg[8]  = { 2.0f, -2.0f, -4.5f};   // Left arm (viewer's RIGHT) relaxed naturally beside hip radio
-    out_euler_deg[9]  = {-10.0f, 18.0f, -2.0f};  // Right upper arm (viewer's LEFT) angled cleanly forward
+    out_euler_deg[9]  = {-12.0f, 20.0f, -2.0f};  // Right upper arm (viewer's LEFT) angled cleanly forward
     out_euler_deg[10] = {-10.0f, 0.0f,   0.0f};
-    out_euler_deg[11] = {-68.0f, 0.0f,   0.0f};  // Right elbow flexed across waist holding wooden clipboard
+    out_euler_deg[11] = {-72.0f, 0.0f,   0.0f};  // Right elbow flexed across waist holding wooden clipboard
     out_euler_deg[14] = { 0.0f,  2.0f,   1.5f};
     out_euler_deg[15] = {-2.5f, -3.5f,  -2.0f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
@@ -1105,10 +1105,10 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.5f,  0.0f,  0.0f};
     out_euler_deg[3]  = {-0.5f,  0.0f,  0.0f};
     out_euler_deg[4]  = { 0.5f,  0.0f,  0.0f};
-    out_euler_deg[8]  = {-18.0f,-38.0f, 10.0f};  // Left upper arm adducted cleanly inward
-    out_euler_deg[9]  = {-18.0f, 38.0f,-10.0f};  // Right upper arm mirrored inward
-    out_euler_deg[10] = {-80.0f,  0.0f,  0.0f};  // Both forearms folded cozily across upper waist holding clipboard
-    out_euler_deg[11] = {-80.0f,  0.0f,  0.0f};
+    out_euler_deg[8]  = {-20.0f,-44.0f,  8.0f};  // Left upper arm adducted cleanly inward toward abdomen
+    out_euler_deg[9]  = {-20.0f, 44.0f, -8.0f};  // Right upper arm mirrored inward cradling diagonal clipboard
+    out_euler_deg[10] = {-84.0f,  0.0f,  0.0f};  // Left forearm resting over right lower corner of clipboard
+    out_euler_deg[11] = {-88.0f,  0.0f,  0.0f};  // Right forearm cradling clipboard from below (Ref 3!)
     out_euler_deg[14] = { 0.0f,  1.5f,   1.2f};
     out_euler_deg[15] = { 0.0f, -1.5f,  -1.2f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};

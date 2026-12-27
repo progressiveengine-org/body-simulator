@@ -191,6 +191,8 @@ void HairBuildState::build_scalp_layer() {
                       std::max(0.01f, top_w + side_w + back_w);
         if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.045f && root_p.y < ear_min_y + 0.042f * h_scale) {
           len_m *= 0.18f;  // Clean tapered European barber nape (ZERO hanging dark squiggles behind/below ears!)
+        } else if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.070f && root_p.y < ear_min_y + 0.018f * h_scale && root_n.z < -0.20f) {
+          len_m *= 0.42f;  // Neat tapered medium-long posterior nape hairline (Lukas Ref 1!)
         }
         len_m *= (0.84f + 0.32f * rand01(seed + 3u)) * h_scale;
 
@@ -226,7 +228,10 @@ void HairBuildState::build_scalp_layer() {
               q = root_p + to_tie * t + root_n * (lift * std::sin(t * kPi) * (1.0f - 0.55f * t));
             }
             const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
-            q = q + side_v * (std::sin(t * 2.5f * kPi + curl_ph) * 0.0020f * h_scale * std::sin(t * kPi));
+            // Organic lateral lock weave across forehead/crown breaks uniform parallel "comb-rail" stripes on Hannah's ponytail!
+            const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0026f +
+                                 rand_signed(seed + 19u) * 0.0042f) * h_scale * std::sin(t * kPi);
+            q = q + side_v * weave;
             const float clr = (0.0015f + 0.0034f * std::sin(t * kPi) + (is_flyaway ? 0.0026f : 0.0f)) * clr_scale * h_scale;
             if (t < 0.88f) {
               q = deflect_around_auricles(q);

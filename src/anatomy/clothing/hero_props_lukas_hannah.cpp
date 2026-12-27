@@ -638,47 +638,53 @@ void emit_hannah_stethoscope(
   const uint8_t m_stl  = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
   const uint8_t m_wht  = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
 
-  // Curved Dual-Head Littmann-Style Stethoscope arching visibly AROUND neck base & draping cleanly over vest collar!
-  // Default orientation matches Reference Photo 3 (chestpiece viewer's RIGHT `+X`, binaurals viewer's LEFT `-X`);
+  // Curved Full-Size Littmann Dual-Head Stethoscope draping freely AROUND neck base & over vest shoulders!
+  // Default orientation matches Reference Photo 3 (chestpiece viewer's RIGHT `+X`, wide U-binaurals viewer's LEFT `-X`);
   // `attach_hero_handheld_clipboard_after_pose` mirrors cleanly for Reference Photo 2 (`hannah_clinic_hip_clipboard`)!
   std::vector<V3> steth;
-  for (int i = 0; i <= 28; ++i) {
-    const float u = static_cast<float>(i) / 28.0f;
-    const float a = 0.18f * kPi + u * 1.64f * kPi;
-    const float drop_l = (u < 0.30f) ? (0.195f * h_scale * (1.0f - u / 0.30f)) : 0.0f;
-    const float drop_r = (u > 0.70f) ? (0.175f * h_scale * (1.0f - (1.0f - u) / 0.30f)) : 0.0f;
-    const float x = na.cx + std::sin(a) * (na.rx + 0.016f * h_scale);
-    const float y = na.y_base + 0.028f * h_scale - (drop_l + drop_r);
-    float z = na.cz + std::cos(a) * (na.rz + 0.028f * h_scale);
-    if (std::cos(a) > 0.10f && y < 1.46f * h_scale) {
-      z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0080f * h_scale);
+  for (int i = 0; i <= 30; ++i) {
+    const float u = static_cast<float>(i) / 30.0f;
+    const float a = 0.16f * kPi + u * 1.68f * kPi;
+    const float drop_l = (u < 0.30f) ? (0.190f * h_scale * (1.0f - u / 0.30f)) : 0.0f;
+    const float drop_r = (u > 0.70f) ? (0.155f * h_scale * (1.0f - (1.0f - u) / 0.30f)) : 0.0f;
+    const float x = na.cx + std::sin(a) * (na.rx + 0.026f * h_scale);
+    const float y = na.y_base + 0.016f * h_scale - (drop_l + drop_r);
+    float z = na.cz + std::cos(a) * (na.rz + 0.032f * h_scale);
+    if (std::cos(a) > 0.10f && y < 1.45f * h_scale) {
+      z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0085f * h_scale);
     }
     steth.push_back({x, y, z});
   }
-  emit_tube(props, steth, 0.0044f * h_scale, 0.0044f * h_scale, 8, false, m_tube, 2u, 0.70f, true);
+  emit_tube(props, steth, 0.0046f * h_scale, 0.0046f * h_scale, 8, false, m_tube, 2u, 0.70f, true);
 
-  // Dual-head polished stainless steel bell + diaphragm chestpiece (`+X` by default -> viewer's RIGHT!)
+  // Dual-head polished stainless steel bell + dark non-chill rim + white diaphragm chestpiece (`+X` -> viewer's RIGHT!)
   const V3 cp_end = steth.front();
-  const V3 cp{cp_end.x, cp_end.y - 0.012f * h_scale,
-              live_z_multi(live_chest_ref, &out_mesh, &base_mesh, cp_end.x / h_scale, (cp_end.y - 0.012f * h_scale) / h_scale, h_scale, 0.009f)};
-  emit_cylinder(props, cp - V3{0, 0, 0.0035f * h_scale}, cp + V3{0, 0, 0.0075f * h_scale},
-                0.0215f * h_scale, 0.0215f * h_scale, 18, true, m_stl, 2u, 0.96f);
+  const V3 cp{cp_end.x, cp_end.y - 0.014f * h_scale,
+              live_z_multi(live_chest_ref, &out_mesh, &base_mesh, cp_end.x / h_scale, (cp_end.y - 0.014f * h_scale) / h_scale, h_scale, 0.010f)};
+  emit_cylinder(props, cp - V3{0, 0, 0.0040f * h_scale}, cp + V3{0, 0, 0.0080f * h_scale},
+                0.0225f * h_scale, 0.0225f * h_scale, 18, true, m_stl, 2u, 0.96f);
   emit_cylinder(props, cp + V3{0, 0, 0.0075f * h_scale}, cp + V3{0, 0, 0.0105f * h_scale},
-                0.0175f * h_scale, 0.0175f * h_scale, 16, true, m_wht, 2u, 0.96f);  // White diaphragm membrane!
+                0.0205f * h_scale, 0.0205f * h_scale, 18, true, m_tube, 2u, 0.68f);  // Non-chill black rubber bezel ring!
+  emit_cylinder(props, cp + V3{0, 0, 0.0095f * h_scale}, cp + V3{0, 0, 0.0115f * h_scale},
+                0.0175f * h_scale, 0.0175f * h_scale, 16, true, m_wht, 2u, 0.96f);  // Crisp white diaphragm membrane!
 
-  // Twin curved brushed stainless binaural arms + off-white soft ear-tips (`-X` by default -> viewer's LEFT!)
+  // Full-size Littmann U-shaped brushed stainless binaural spring & curved ear-tubes (`~7.4 cm` wide span, Ref 2 & 3!)
   const V3 bin = steth.back();
+  const float z_bin_base = live_z_multi(live_chest_ref, &out_mesh, &base_mesh, bin.x / h_scale, (bin.y - 0.045f * h_scale) / h_scale, h_scale, 0.011f);
   for (float bs : {-1.0f, 1.0f}) {
-    const V3 tip = bin + V3{bs * 0.018f * h_scale, -0.052f * h_scale, 0.005f * h_scale};
-    emit_tube(props,
-              {bin,
-               bin + V3{bs * 0.015f * h_scale, -0.024f * h_scale, 0.006f * h_scale},
-               tip},
-              0.0026f * h_scale, 0.0026f * h_scale, 6, false, m_stl, 2u, 0.95f, true);
-    emit_cylinder(props, tip, tip + V3{-bs * 0.005f * h_scale, -0.005f * h_scale, 0.001f * h_scale},
-                  0.0052f * h_scale, 0.0038f * h_scale, 8, true, m_wht, 2u, 0.94f);
+    std::vector<V3> arm;
+    arm.push_back(bin);
+    arm.push_back({bin.x + bs * 0.022f * h_scale, bin.y - 0.014f * h_scale, std::max(bin.z, z_bin_base) + 0.003f * h_scale});
+    arm.push_back({bin.x + bs * 0.036f * h_scale, bin.y - 0.048f * h_scale, std::max(bin.z, z_bin_base) + 0.005f * h_scale});
+    arm.push_back({bin.x + bs * 0.032f * h_scale, bin.y - 0.088f * h_scale, std::max(bin.z, z_bin_base) + 0.006f * h_scale});
+    const V3 tip{bin.x + bs * 0.018f * h_scale, bin.y - 0.102f * h_scale, std::max(bin.z, z_bin_base) + 0.007f * h_scale};
+    arm.push_back(tip);
+    emit_tube(props, arm, 0.0026f * h_scale, 0.0026f * h_scale, 6, false, m_stl, 2u, 0.95f, true);
+    // Soft off-white contoured ear-tip olive angled medially
+    emit_cylinder(props, tip, tip + V3{-bs * 0.0075f * h_scale, -0.003f * h_scale, 0.001f * h_scale},
+                  0.0056f * h_scale, 0.0040f * h_scale, 8, true, m_wht, 2u, 0.94f);
   }
-  res.prop_primitives += 6u;
+  res.prop_primitives += 7u;
 }
 
 void emit_hannah_hero_props(
@@ -810,18 +816,18 @@ void attach_hero_handheld_clipboard_after_pose(
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 12u, false, -1);
   } else if (is_hannah_chest) {
-    // Reference Photo 3 (Hannah #2): Compact brushed-aluminum back face tucked cleanly BEHIND her resting hands
-    // across her lower abdomen/waist (ZERO severed fingertips poking through slab; V-neck, stethoscope & shears clear!)
-    apply_hero_natural_hand_cascade_and_grip(skel, 30.0f, 32.0f, h_scale);
+    // Reference Photo 3 (Hannah #2): Compact brushed-aluminum back face angled cleanly diagonally-down-right
+    // (`-32 deg`, matching Ref 3 exact silhouette!) tucked BEHIND her clasped resting hands across lower chest/waist!
+    apply_hero_natural_hand_cascade_and_grip(skel, 30.0f, 34.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
-    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.044f * h_scale;
+    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.046f * h_scale;
     const V3 ctr{
-        mid.x - 0.036f * h_scale,
-        mid.y + 0.062f * h_scale,
+        mid.x - 0.052f * h_scale,
+        mid.y + 0.048f * h_scale,
         std::max(z_behind_hands, torso_z_max + 0.008f * h_scale),
     };
-    const V3 ax_r = norm3({0.94f, -0.26f, 0.22f});
-    const V3 ax_u = norm3({0.24f,  0.89f, -0.39f});
+    const V3 ax_r = norm3({0.84f, -0.52f, 0.16f});
+    const V3 ax_u = norm3({0.49f,  0.82f, -0.28f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 2u, true);
   }

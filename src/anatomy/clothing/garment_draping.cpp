@@ -366,28 +366,27 @@ void append_draped_garment(
       if (yh < gs.sleeve_min_y_h || yh > gs.y_top_h) return false;
       return true;
     }
-    // Tailored vertical sleeveless vest armhole scye: trims deltoid cap cleanly inside `axh <= 0.138..0.156`
-    // so sleeveless utility vests NEVER wrap down onto upper sleeves or eat into white scrub sleeves!
+    // Tailored vertical sleeveless vest armhole scye: trims deltoid cap cleanly inside `axh <= 0.128..0.144`
+    // so sleeveless utility vests sit sleek & feminine without flaring off shoulder caps!
     if (gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop && !gs.apron_bib_cut && yh > 1.15f) {
-      const float max_vest_x = 0.136f + 0.018f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+      const float max_vest_x = 0.128f + 0.016f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
       if (axh > max_vest_x) return false;
     }
     if (is_leg && gs.y_bottom_h > 0.82f) return false;
     if (yh < gs.y_bottom_h || yh > gs.y_top_h) return false;
 
-    // Tight anatomical collarbone neckline cutout around live neck anchor `na`
-    // (wraps shoulders cleanly right up to the throat base — ZERO 30-cm bare collarbone boat-neck hole!)
-    const float neck_rx = std::max(0.060f, na.rx / h_scale + 0.006f);
-    const float neck_rz = std::max(0.060f, na.rz / h_scale + 0.008f);
+    // Anatomical low collarbone neckline cutout around live neck anchor `na` (exposes natural full neck & clavicles!)
+    const float neck_rx = std::max(0.062f, na.rx / h_scale + 0.007f);
+    const float neck_rz = std::max(0.062f, na.rz / h_scale + 0.009f);
     const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
     const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
-    const float v_drop = gs.v_neck ? gs.v_neck_depth_m : 0.022f;
-    const float neck_rim_y = 1.466f - front_w * (gs.v_neck ? 0.026f : v_drop) * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
-                           + 0.030f * smoothstep01(0.95f, 1.24f, r_nk);
+    const float v_drop = gs.v_neck ? gs.v_neck_depth_m : 0.026f;
+    const float neck_rim_y = 1.452f - front_w * (gs.v_neck ? 0.028f : v_drop) * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
+                           + 0.028f * smoothstep01(0.95f, 1.24f, r_nk);
     if (yh > neck_rim_y && r_nk < 1.26f) return false;
     // True crisp triangular V-neck anterior opening (exposes solid dark-olive thermal under Hannah's white scrubs cleanly!)
     if (gs.v_neck && zh > na.cz / h_scale + 0.012f) {
-      const float v_apex_y = 1.462f - gs.v_neck_depth_m;
+      const float v_apex_y = 1.452f - gs.v_neck_depth_m;
       if (yh > v_apex_y) {
         const float v_half_w = 0.005f + (yh - v_apex_y) * 0.58f;
         if (axh < v_half_w) return false;
@@ -613,24 +612,24 @@ void append_draped_garment(
         const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
         if (std::fabs(axh - gap_h) < 0.048f) p.x = sx * gap_h * h_scale;
       } else if (!is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
-                 !gs.apron_bib_cut && yh > 1.15f && axh > 0.110f) {
+                 !gs.apron_bib_cut && yh > 1.15f && axh > 0.106f) {
         // Razor-smooth vertical sleeveless vest armhole scye edge (eliminates jagged sawtooth vest shoulders!)
-        const float max_vest_x = 0.136f + 0.018f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+        const float max_vest_x = 0.128f + 0.016f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
         if (std::fabs(axh - max_vest_x) < 0.028f) p.x = sx * max_vest_x * h_scale;
-      } else if (!is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.462f - gs.v_neck_depth_m) - 0.015f && yh < 1.475f && axh < 0.145f) {
-        const float v_apex_y = 1.462f - gs.v_neck_depth_m;
+      } else if (!is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.452f - gs.v_neck_depth_m) - 0.015f && yh < 1.462f && axh < 0.145f) {
+        const float v_apex_y = 1.452f - gs.v_neck_depth_m;
         const float v_half_w = 0.005f + std::max(0.0f, yh - v_apex_y) * 0.58f;
         if (std::fabs(axh - v_half_w) < 0.026f) {
           p.x = sx * v_half_w * h_scale;
         }
       } else if (!is_arm && yh > 1.29f && axh < 0.145f) {
-        const float neck_rx = std::max(0.060f, na.rx / h_scale + 0.006f);
-        const float neck_rz = std::max(0.060f, na.rz / h_scale + 0.008f);
+        const float neck_rx = std::max(0.062f, na.rx / h_scale + 0.007f);
+        const float neck_rz = std::max(0.062f, na.rz / h_scale + 0.009f);
         const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
         const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
-        const float v_drop = gs.v_neck ? 0.026f : 0.022f;
-        const float neck_rim_y = 1.466f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
-                               + 0.030f * smoothstep01(0.95f, 1.24f, r_nk);
+        const float v_drop = gs.v_neck ? 0.028f : 0.026f;
+        const float neck_rim_y = 1.452f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
+                               + 0.028f * smoothstep01(0.95f, 1.24f, r_nk);
         if (std::fabs(yh - neck_rim_y) < 0.034f) p.y = neck_rim_y * h_scale;
       }
     }
@@ -803,10 +802,11 @@ void append_draped_garment(
       const float lower_w = (!is_arm && !gs.is_lower_garment)
                                 ? (1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.32f, yh))
                                 : 0.32f;
-      const float drape_s = 0.58f * std::sin(ang * 5.0f + yh * 7.2f + 0.4f) +
-                            0.42f * std::cos(ang * 11.0f - yh * 11.5f);
-      fold_disp += std::max(0.0f, drape_s) * gs.fold_amp_m * (0.62f + 0.98f * lower_w);
-      crease_ao[li] += clamp01(-drape_s) * (0.15f + 0.14f * lower_w);
+      const float drape_s = 0.52f * std::sin(ang * 5.0f + yh * 8.2f + 0.4f) +
+                            0.34f * std::cos(ang * 11.0f - yh * 12.5f) +
+                            0.24f * std::sin((p0.x / h_scale) * 28.0f + yh * 22.0f + 1.1f);
+      fold_disp += std::max(0.0f, drape_s) * gs.fold_amp_m * (0.72f + 1.05f * lower_w);
+      crease_ao[li] += clamp01(-drape_s) * (0.18f + 0.16f * lower_w);
 
       // Waist/belt cinch vertical tension pleats radiating above & below the belt line (`yh ~ 0.94..1.18`)
       if (!is_arm && !gs.is_lower_garment && yh > 0.90f && yh < 1.18f) {
