@@ -402,7 +402,7 @@ void emit_detailed_clipboard(
   if (show_metal_back_face) {
     // Hannah Reference Photo 3: Clean brushed-aluminum underside with machined recessed inner bevel frame & slim
     // folded stainless spring-clip hinge peeking cleanly over the upper-right rim (ZERO exposed paper behind aluminum!)
-    const V3 back_f = -ax_fwd;
+    const V3 back_f = ax_fwd * -1.0f;
     const V3 inner_c = ctr + back_f * (bt + 0.0005f * h_scale);
     emit_box(dst, inner_c, ax_right, ax_up, ax_fwd, {bw * 0.93f, bh * 0.91f, 0.0007f * h_scale}, m_board, joint_id, 0.68f);
     // Machined steel perimeter bumper lip around underside edges
