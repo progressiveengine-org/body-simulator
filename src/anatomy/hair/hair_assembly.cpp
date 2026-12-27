@@ -90,6 +90,62 @@ bool HairBuildState::prepare() {
     ear_x_root = 0.068f * h_scale;
   }
 
+  // Measure EXACT live scaled facial landmarks directly from live `Eyes_GullstrandGlobes` & `Skin_HeadFace`
+  // so eyebrows, eyelashes, beard & vellus stay 100% locked under any craniofacial proportion scale (e.g. 1.095x)!
+  {
+    const auto& ref_lm = is_male ? atlas->lm_male : atlas->lm_female;
+    V3 el_sum{}, er_sum{};
+    size_t el_cnt = 0u, er_cnt = 0u;
+    for (const auto& sp : skel.parts) {
+      if (sp.name != "Eyes_GullstrandGlobes" || sp.positions.empty()) continue;
+      const size_t env = sp.positions.size() / 3u;
+      const bool has_m = (sp.vertex_material.size() == env);
+      for (size_t i = 0u; i < env; ++i) {
+        if (has_m && sp.vertex_material[i] != static_cast<uint8_t>(BoneMaterialKind::ScleraCornea)) continue;
+        const V3 ep{sp.positions[i * 3u], sp.positions[i * 3u + 1u], sp.positions[i * 3u + 2u]};
+        if (ep.x >= 0.0f) { el_sum = el_sum + ep; ++el_cnt; }
+        else { er_sum = er_sum + ep; ++er_cnt; }
+      }
+      break;
+    }
+    if (el_cnt < 8u || er_cnt < 8u) {
+      el_sum = {}; er_sum = {}; el_cnt = 0u; er_cnt = 0u;
+      for (size_t i = 0u; i < nv; ++i) {
+        if (atlas->follicles[i * 4u + 2u] < 110u) continue;
+        if (f_pos[i].x >= 0.0f) { el_sum = el_sum + f_pos[i]; ++el_cnt; }
+        else { er_sum = er_sum + f_pos[i]; ++er_cnt; }
+      }
+    }
+    if (el_cnt >= 4u && er_cnt >= 4u) {
+      live_eye_l = el_sum * (1.0f / static_cast<float>(el_cnt));
+      live_eye_r = er_sum * (1.0f / static_cast<float>(er_cnt));
+    } else {
+      live_eye_l = {ref_lm.eye_l[0] * h_scale, ref_lm.eye_l[1] * h_scale, ref_lm.eye_l[2] * h_scale};
+      live_eye_r = {ref_lm.eye_r[0] * h_scale, ref_lm.eye_r[1] * h_scale, ref_lm.eye_r[2] * h_scale};
+    }
+    const float atlas_ipd = std::max(0.030f, std::fabs(ref_lm.eye_l[0] - ref_lm.eye_r[0]));
+    const float live_ipd = std::fabs(live_eye_l.x - live_eye_r.x);
+    live_head_scale = clampf(live_ipd / atlas_ipd, h_scale * 0.85f, h_scale * 1.25f);
+
+    auto map_atlas_landmark = [&](const std::array<float, 3>& lm_a) -> V3 {
+      const V3 target{lm_a[0], lm_a[1], lm_a[2]};
+      float best_d2 = 1e9f;
+      size_t best_i = 0u;
+      for (size_t i = 0u; i < nv; ++i) {
+        const V3 ap{atlas->pos_female[i * 3u], atlas->pos_female[i * 3u + 1u], atlas->pos_female[i * 3u + 2u]};
+        const V3 d = ap - target;
+        const float d2 = dot3(d, d);
+        if (d2 < best_d2) { best_d2 = d2; best_i = i; }
+      }
+      const V3 ap_b{atlas->pos_female[best_i * 3u], atlas->pos_female[best_i * 3u + 1u], atlas->pos_female[best_i * 3u + 2u]};
+      return f_pos[best_i] + (target - ap_b) * live_head_scale;
+    };
+    live_mouth_ctr = map_atlas_landmark(ref_lm.mouth_ctr);
+    live_nose_tip = map_atlas_landmark(ref_lm.nose_tip);
+    // Align cranial center Y to the live scaled skull height (`1.095x` cranium -> exact ponytail/collider anchor!)
+    head_c.y = bmax.y - 0.118f * live_head_scale;
+  }
+
   // Smooth bilateral auricle ear-tuck deflection zone so scalp strands sweep cleanly over/around pinna
 
   collider.build(*face, head_c);

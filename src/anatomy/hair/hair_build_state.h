@@ -37,10 +37,15 @@ struct HairBuildState {
   float dens_sc = 1.0f;
   float groom = 0.0f;
 
-  // Live face positions/normals, cranium center and bilateral auricle collider bounds.
+  // Live face positions/normals, cranium center, live scaled facial landmarks & bilateral auricle collider bounds.
   std::vector<V3> f_pos;
   std::vector<V3> f_nrm;
   V3 head_c{};
+  V3 live_eye_l{};
+  V3 live_eye_r{};
+  V3 live_mouth_ctr{};
+  V3 live_nose_tip{};
+  float live_head_scale = 1.0f;
   float ear_min_y = 0.0f;
   float ear_max_y = 0.0f;
   float ear_z_post = 0.0f;

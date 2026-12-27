@@ -510,7 +510,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float phil_v = smoothstep01(0.382f, 0.402f, v) * (1.0f - smoothstep01(0.435f, 0.455f, v));
       const float phil_ridge = (std::exp(-std::pow((adu - 0.0115f) / 0.0042f, 2.0f)) -
                                 0.65f * std::exp(-std::pow(adu / 0.0065f, 2.0f))) * phil_v;
-      h += phil_ridge * 0.18f;
+      h += phil_ridge * 0.22f;
       // Subtle curved horizontal mentolabial sulcus beneath lower lip separating lip cushion from chin prominence
       const float ml_sulc = std::exp(-std::pow((v - (0.296f + adu * adu * 6.5f)) / 0.0072f, 2.0f)) *
                             (1.0f - smoothstep01(0.022f, 0.048f, adu)) * non_lip;
@@ -747,10 +747,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         mel -= s_igh * ger_f * 0.22f * non_lip;
       }
 
-      // Infraorbital thin-dermis venous tear trough (`v ~ 0.538`, below lower lid)
+      // Infraorbital thin-dermis venous tear trough (`v ~ 0.538`, below lower lid; gentler on 22y young adults!)
       const float tear_tr = std::exp(-std::pow((adu - 0.054f) / 0.026f, 2.0f)) *
                             std::exp(-std::pow((v - 0.534f) / 0.015f, 2.0f));
-      px_foll_ao += tear_tr * (0.14f + 0.18f * age_01) * (0.45f + 0.55f * mel_shield);
+      px_foll_ao += tear_tr * (0.085f + 0.24f * age_01) * (0.45f + 0.55f * mel_shield);
 
       // Stage 4.14 + Cavity Realism: Deep velvety dark nostril aperture occlusion (ZERO glowing pink holes!)
       const float nostril_cav = std::exp(-std::pow((adu - 0.0175f) / 0.0088f, 2.0f)) *
@@ -872,7 +872,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
                            smoothstep01(0.015f, 0.026f, adu) * (1.0f - smoothstep01(0.078f, 0.090f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
-      px_foll_ao += br_bed * br_stroke * (0.46f - 0.22f * p.hair_graying_01);
+      const float br_mel_w = 0.30f + 0.20f * clamp01(p.melanin_01 * 3.5f);
+      px_foll_ao += br_bed * br_stroke * std::max(0.14f, br_mel_w - 0.20f * p.hair_graying_01);
 
       // Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`)
       const float hl_v = 0.768f - 0.090f * smoothstep01(0.032f, 0.180f, adu)

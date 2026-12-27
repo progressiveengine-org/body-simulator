@@ -456,8 +456,13 @@ void append_draped_garment(
   // Initial draped displacement over live skin with 2D gravity curtain + sleeve ease + joint creases!
   std::vector<V3> base_p(lnv), base_n(lnv), cur_p(lnv);
   std::vector<float> crease_ao(lnv, 0.0f);
+  std::vector<uint8_t> loc_jid_a(lnv), loc_jid_b(lnv);
+  std::vector<float> loc_jw_a(lnv);
   for (size_t li = 0; li < lnv; ++li) {
     const uint32_t si = src_ids[li];
+    loc_jid_a[li] = sub.jid_a[si];
+    loc_jid_b[li] = sub.jid_b[si];
+    loc_jw_a[li] = sub.jw_a[si];
     const V3 p0 = sub.pos[si];
     const V3 n0 = sub.nrm[si];
     base_p[li] = p0;
@@ -677,6 +682,15 @@ void append_draped_garment(
       base_n.push_back(norm3(base_n[a] + base_n[b]));
       crease_ao.push_back(0.5f * (crease_ao[a] + crease_ao[b]));
       src_ids.push_back(src_ids[a]);
+      if (loc_jid_a[a] == loc_jid_a[b]) {
+        loc_jid_a.push_back(loc_jid_a[a]);
+        loc_jid_b.push_back((loc_jw_a[a] <= loc_jw_a[b]) ? loc_jid_b[a] : loc_jid_b[b]);
+        loc_jw_a.push_back(0.5f * (loc_jw_a[a] + loc_jw_a[b]));
+      } else {
+        loc_jid_a.push_back(loc_jid_a[a]);
+        loc_jid_b.push_back(loc_jid_a[b]);
+        loc_jw_a.push_back(0.5f);
+      }
       is_open_edge.push_back((edge_cnt[key] == 1u) ? 1u : 0u);
       return m;
     };
@@ -896,9 +910,9 @@ void append_draped_garment(
     const float collar_ao = (!gs.is_lower_garment && !is_arm && yh > 1.36f && axh < 0.12f) ? 0.12f : 0.0f;
     const float ao = clampf(0.94f - under_arm - collar_ao - crease_ao[li], 0.42f, 0.97f);
     dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 96L, 250L)));
-    dst.vertex_joint_id.push_back(sub.jid_a[si]);
-    dst.vertex_joint_id_b.push_back(sub.jid_b[si]);
-    dst.vertex_joint_w_a.push_back(sub.jw_a[si]);
+    dst.vertex_joint_id.push_back(loc_jid_a[li]);
+    dst.vertex_joint_id_b.push_back(loc_jid_b[li]);
+    dst.vertex_joint_w_a.push_back(loc_jw_a[li]);
   }
   for (uint32_t idx : local_tris) dst.indices.push_back(dst_vb + idx);
 

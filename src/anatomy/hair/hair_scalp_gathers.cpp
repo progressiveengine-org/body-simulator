@@ -224,7 +224,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             (tidy_ponytail ? (0.00016f + 0.00008f * rand01(wseed + 6u))
                            : (0.00030f + 0.00016f * rand01(wseed + 6u))) * shaft_scale * h_scale,
             1.12f, w_mat, 4u, 4u, 1.0f,
-            0.22f, tidy_ponytail ? 0.62f : 0.94f, rand_signed(wseed + 5u) * 0.09f);
+            0.40f, tidy_ponytail ? 0.78f : 0.94f, rand_signed(wseed + 5u) * 0.09f);
         ++res.scalp_strands;
       }
     }

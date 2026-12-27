@@ -84,6 +84,56 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     pts[i] = (pf + dm * sex_t + da * age_t) * h_scale;
   }
 
+  // Phase L&H-10 Baseline Living Adult Dorsal Hand Anatomy (ages 18-95y, strictly morph=1!):
+  // Adds subtle physiological MCP knuckle domes, gentle dorsal extensor digitorum tendon ridges & crisp
+  // PIP/DIP dorsal joint contours on lean athletic adult hands (Lukas & Hannah foreground clipboard hands!).
+  {
+    const float lean_h = clamp01((0.30f - static_cast<float>(genome.metabolic.body_fat_fraction)) / 0.16f);
+    const float hand_amp = (is_male ? 0.92f : 0.56f) * (0.45f + 0.55f * lean_h);
+    std::vector<V3> n_hand(nv, {0.0f, 0.0f, 0.0f});
+    for (size_t t = 0u; t + 2u < atlas->indices.size(); t += 3u) {
+      const uint32_t a = atlas->indices[t], b = atlas->indices[t + 1u], c = atlas->indices[t + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      if (atlas->part_id[a] > 1u && atlas->part_id[b] > 1u && atlas->part_id[c] > 1u) continue;
+      const V3 fn = cross3(pts[b] - pts[a], pts[c] - pts[a]);
+      n_hand[a] = n_hand[a] + fn; n_hand[b] = n_hand[b] + fn; n_hand[c] = n_hand[c] + fn;
+    }
+    for (size_t i = 0u; i < nv; ++i) {
+      if (atlas->part_id[i] <= 1u) n_hand[i] = norm3(n_hand[i]);
+    }
+    std::array<V3, 2> hmin{{{1e9f, 1e9f, 1e9f}, {1e9f, 1e9f, 1e9f}}};
+    std::array<V3, 2> hmax{{{-1e9f, -1e9f, -1e9f}, {-1e9f, -1e9f, -1e9f}}};
+    for (size_t i = 0u; i < nv; ++i) {
+      const uint8_t pid = atlas->part_id[i];
+      if (pid <= 1u && atlas->digit_id[i] == 0u) {
+        hmin[pid].y = std::min(hmin[pid].y, pts[i].y); hmax[pid].y = std::max(hmax[pid].y, pts[i].y);
+        hmin[pid].z = std::min(hmin[pid].z, pts[i].z); hmax[pid].z = std::max(hmax[pid].z, pts[i].z);
+      }
+    }
+    for (size_t i = 0u; i < nv; ++i) {
+      const uint8_t pid = atlas->part_id[i];
+      if (pid > 1u) continue;
+      const uint8_t dig = atlas->digit_id[i];
+      const uint8_t ph = atlas->phal_id[i];
+      const float sx = (pid == 0u) ? 1.0f : -1.0f;
+      const bool is_nail = (atlas->vertex_mat[i] == static_cast<uint8_t>(BoneMaterialKind::NailKeratinPlate));
+      const float dors_w = smoothstep01(0.28f, 0.78f, n_hand[i].x * sx);
+      if (dig == 0u && dors_w > 0.02f) {
+        const float uy = clamp01((hmax[pid].y - pts[i].y) / std::max(0.03f, hmax[pid].y - hmin[pid].y));
+        const float uz = clamp01((pts[i].z - hmin[pid].z) / std::max(0.03f, hmax[pid].z - hmin[pid].z));
+        const float tend = std::pow(0.5f + 0.5f * std::cos((uz - 0.22f) * (2.0f * kPi / 0.195f)), 2.2f);
+        const float mid_d = smoothstep01(0.18f, 0.36f, uy) * (1.0f - smoothstep01(0.72f, 0.90f, uy));
+        const float mcp_row = std::exp(-std::pow((uy - 0.88f) / 0.11f, 2.0f)) * smoothstep01(0.08f, 0.20f, uz) *
+                              (1.0f - smoothstep01(0.82f, 0.96f, uz));
+        const float disp = (0.00058f * tend * mid_d + 0.00082f * tend * mcp_row) * dors_w * hand_amp * h_scale;
+        pts[i] = pts[i] + n_hand[i] * disp;
+      } else if (dig >= 2u && !is_nail && dors_w > 0.05f && (ph == 1u || ph == 2u)) {
+        // Subtle anatomical dorsal PIP/MCP knuckle fullness (0.35 mm) catching crisp portrait rim light!
+        pts[i] = pts[i] + n_hand[i] * (0.00035f * dors_w * hand_amp * h_scale);
+      }
+    }
+  }
+
   // Stage 4.25 Geriatric Sarcopenic Hands, Feet & Senile Onychauxis (ages 65 -> 95y, strictly morph=1!):
   // Strictly 0.0 for all adults <= 64y (preserves young/mid-adult Baunatal extremities 100%).
   // Models dorsal interosseous gutter hollowing + prominent extensor digitorum tendons + thenar atrophy +

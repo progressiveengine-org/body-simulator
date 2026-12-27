@@ -52,7 +52,11 @@ void eval_printed_clipboard_paper(const HitInfo& hit, SurfaceProps& sp) noexcept
       const float gy = std::fabs(std::sin((mv * 5.2f - mu * 0.5f) * kPi));
       if (gx < 0.065f || gy < 0.075f) paper = {0.52f, 0.50f, 0.46f};
       const float main_y = 0.48f + 0.22f * mu;
-      if (std::fabs(mv - main_y) < 0.025f) paper = {0.88f, 0.75f, 0.42f};
+      if (std::fabs(mv - main_y) < 0.024f) paper = {0.88f, 0.73f, 0.40f};
+      const float art_y = 0.68f - 0.42f * mu;
+      if (std::fabs(mv - art_y) < 0.014f) paper = {0.84f, 0.46f, 0.38f};
+      const float sec_r = std::hypot(mu - 0.52f, mv - 0.46f);
+      if (std::fabs(sec_r - 0.28f) < 0.010f) paper = {0.32f, 0.46f, 0.68f};
       if (mu < 0.016f || mu > 0.984f || mv < 0.020f || mv > 0.980f) paper = {0.22f, 0.23f, 0.25f};
     } else if (!in_margin) {
       const float tu = (u - 0.06f) / 0.88f;
@@ -80,13 +84,19 @@ void eval_printed_clipboard_paper(const HitInfo& hit, SurfaceProps& sp) noexcept
         const float row_f = tv * 18.0f;
         const float row_fr = row_f - std::floor(row_f);
         const int row_i = static_cast<int>(std::floor(row_f));
-        if (row_fr < 0.065f || tu < 0.012f || tu > 0.988f || std::fabs(tu - 0.38f) < 0.008f) {
+        if (row_fr < 0.065f || tu < 0.012f || tu > 0.988f || std::fabs(tu - 0.38f) < 0.008f ||
+            std::fabs(tu - 0.72f) < 0.007f) {
           paper = {0.24f, 0.26f, 0.30f};
-        } else if (row_fr > 0.32f && row_fr < 0.68f && tu > 0.03f && tu < 0.92f) {
+        } else if (tu > 0.03f && tu < 0.07f && row_fr > 0.25f && row_fr < 0.75f) {
+          // Crisp printed triage checkbox square on left margin of clinical intake rows
+          const bool box_edge = (tu < 0.038f || tu > 0.062f || row_fr < 0.33f || row_fr > 0.67f);
+          if (box_edge) paper = {0.26f, 0.28f, 0.32f};
+          else if ((row_i % 4) == 2) paper = {0.14f, 0.26f, 0.56f};
+        } else if (row_fr > 0.32f && row_fr < 0.68f && tu > 0.09f && tu < 0.94f) {
           const float wn = tx_vnoise3({tu * 42.0f, static_cast<float>(row_i) * 4.1f, 2.9f});
           if (tu < 0.35f && wn > 0.38f) {
             paper = {0.22f, 0.24f, 0.27f};
-          } else if (tu > 0.41f && tu < 0.84f && wn > 0.48f) {
+          } else if (tu > 0.41f && tu < 0.92f && wn > 0.48f) {
             paper = ((row_i % 3) == 1) ? V3{0.14f, 0.26f, 0.56f} : V3{0.25f, 0.27f, 0.31f};
           }
         }

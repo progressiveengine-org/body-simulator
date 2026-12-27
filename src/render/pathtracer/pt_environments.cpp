@@ -294,13 +294,15 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
            {18.0f, floor_y, -18.0f}, {-18.0f, floor_y, -18.0f}, kConcretePlaza, 24.0f, 24.0f, 0.94f);
 
   // 2. Three broad horizontal grey concrete courtyard steps RIGHT behind Lukas's thighs/hips (`z = -1.05..-2.35 m`)
-  //    with subtle dark shadow-groove step nosings for crisp horizontal stair separation in f/2.0 bokeh!
+  //    with crisp weathered riser shadow-grooves & chamfered sunlit step nosing lips (Ref 1 foreground!)
   for (int st = 0; st < 3; ++st) {
     const float sy0 = floor_y + static_cast<float>(st) * 0.165f;
     const float sy1 = sy0 + 0.165f;
     const float sz1 = -1.05f - static_cast<float>(st) * 0.42f;
     add_box(out, -6.5f, sy0, -16.5f, 9.5f, sy1, sz1, kConcretePlaza, 0.46f + 0.03f * static_cast<float>(st));
-    add_box(out, -6.5f, sy1 - 0.022f, sz1 - 0.01f, 9.5f, sy1 + 0.003f, sz1 + 0.015f, kConcretePlaza, 0.34f, 0.78f);
+    // Dark recessed shadow crease along bottom riser-tread junction + lighter sunlit top step bevel
+    add_box(out, -6.5f, sy0, sz1 - 0.01f, 9.5f, sy0 + 0.018f, sz1 + 0.014f, kConcretePlaza, 0.24f, 0.68f);
+    add_box(out, -6.5f, sy1 - 0.018f, sz1 - 0.01f, 9.5f, sy1 + 0.004f, sz1 + 0.016f, kConcretePlaza, 0.62f, 0.94f);
   }
   const float plaza_y = floor_y + 0.495f;
   // Low concrete planter retaining wall & galvanized steel stair handrail w/ vertical stanchion posts
@@ -322,7 +324,8 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
   for (float ly : {2.45f, 4.70f, 6.85f}) {
     add_box(out, -6.6f, plaza_y + ly - 0.12f, -11.3f, lw_x + 0.14f, plaza_y + ly + 0.18f, -5.48f, kConcreteFacade, 0.90f);
   }
-  // Upper-floor reflective window bays + silver Venetian blinds facing `+Z` (visible right on upper-left behind Lukas!)
+  // Upper-floor reflective window bays + iconic pulled-down silver external roller-blind (`Rollladen`) on
+  // rightmost upper bay (`bx == 0 && fl == 1`) directly beside Lukas's head (exact Ref Photo 1 landmark!)
   for (int fl = 0; fl < 2; ++fl) {
     const float wy0 = plaza_y + 2.80f + static_cast<float>(fl) * 2.25f;
     const float wy1 = wy0 + 1.55f;
@@ -330,6 +333,16 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
       const float wx1 = lw_x - 0.18f - static_cast<float>(bx) * 1.48f;
       const float wx0 = wx1 - 1.24f;
       add_building_window_bay(out, wx0, wx1, wy0, wy1, -5.58f, true, false, 0.0f, 0.0f, 0.0f);
+      if (fl == 1 && bx == 0) {
+        // Pulled-down bright silver-grey ribbed aluminum Rollladen shutter covering the top-right window bay!
+        add_box(out, wx0 + 0.03f, wy0 + 0.08f, -5.66f, wx1 - 0.03f, wy1 - 0.06f, -5.56f, kClinicWhiteCabinet, 0.84f, 0.90f);
+        for (int sl = 0; sl < 12; ++sl) {
+          const float sy = wy0 + 0.14f + static_cast<float>(sl) * 0.115f;
+          add_box(out, wx0 + 0.03f, sy, -5.565f, wx1 - 0.03f, sy + 0.018f, -5.545f, kDarkWindowFrame, 0.25f, 0.75f);
+        }
+        // Dark anodized bottom rail of pulled-down shutter
+        add_box(out, wx0 + 0.02f, wy0 + 0.05f, -5.66f, wx1 - 0.02f, wy0 + 0.11f, -5.53f, kDarkWindowFrame, 0.15f, 0.82f);
+      }
     }
   }
 
@@ -380,6 +393,13 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
            kClinicWallPlaster, 6.0f, 6.0f, 0.96f);
   add_quad(out, {0.15f, yC - 0.015f, -2.10f}, {0.82f, yC - 0.015f, -2.10f},
            {0.82f, yC - 0.015f, -0.60f}, {0.15f, yC - 0.015f, -0.60f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
+  // Recessed brushed-aluminum louvered fluorescent fixture surround & baffle blades (iconic Ref 2 & Ref 3 ceiling!)
+  add_box(out, 0.12f, yC - 0.045f, -2.13f, 0.16f, yC, -0.57f, kClinicStainless, 0.65f, 0.88f);
+  add_box(out, 0.81f, yC - 0.045f, -2.13f, 0.85f, yC, -0.57f, kClinicStainless, 0.65f, 0.88f);
+  for (int lv = 0; lv < 7; ++lv) {
+    const float lz = -2.08f + static_cast<float>(lv) * 0.245f;
+    add_box(out, 0.15f, yC - 0.040f, lz, 0.82f, yC - 0.012f, lz + 0.014f, kClinicStainless, 0.60f, 0.84f);
+  }
   // Front-right recessed clinic LED fill panel above patient/camera for soft natural right-cheek fill!
   add_quad(out, {-0.10f, yC - 0.015f, 0.25f}, {0.95f, yC - 0.015f, 0.25f},
            {0.95f, yC - 0.015f, 1.50f}, {-0.10f, yC - 0.015f, 1.50f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
@@ -422,7 +442,8 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
     const float rz = -2.15f + static_cast<float>(rib) * 0.11f;
     add_box(out, xL + 0.02f, floor_y + 0.14f, rz, xL + 0.14f, floor_y + 0.72f, rz + 0.055f, kClinicWhiteCabinet, 0.84f);
   }
-  // White wall-mounted clinic hand-sanitizer dispenser + lower clinic cabinet w/ articulated gooseneck exam lamp!
+  // White wall-mounted clinic hand-sanitizer dispenser + vertical painted conduit pipe + lower cabinet w/ gooseneck lamp!
+  add_cylinder(out, {xL + 0.028f, floor_y, -0.92f}, {xL + 0.028f, yC, -0.92f}, 0.014f, 0.014f, 8, kClinicWallPlaster, 0.72f);
   add_box(out, xL + 0.02f, floor_y + 1.38f, zB + 0.03f, xL + 0.24f, floor_y + 1.62f, zB + 0.18f, kClinicWhiteCabinet, 0.90f);
   add_box(out, xL + 0.02f, floor_y + 0.02f, -2.95f, xL + 0.44f, floor_y + 0.96f, -2.10f, kClinicWhiteCabinet, 0.88f);
   // Gooseneck clinical exam lamp rising behind the lower-left rolling trolley (distinctive silhouette in Ref Photo 2!)
@@ -438,7 +459,8 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_box(out,  0.90f, floor_y + 0.96f, cab_z0,  0.96f, floor_y + 2.02f, cab_z1, kClinicWhiteCabinet);
   add_box(out,  0.37f, floor_y + 0.96f, cab_z0,  0.43f, floor_y + 2.02f, cab_z1, kClinicWhiteCabinet);
   add_box(out, -0.16f, floor_y + 1.96f, cab_z0,  0.96f, floor_y + 2.04f, cab_z1 + 0.02f, kClinicWhiteCabinet);
-  // Crisp stainless vertical door handles & subtle glass cabinet muntins
+  // Crisp stainless vertical door handles & white glass-door horizontal mid-muntin rails (Ref 2 & Ref 3!)
+  add_box(out, -0.10f, floor_y + 1.46f, cab_z1 - 0.025f, 0.90f, floor_y + 1.49f, cab_z1 + 0.008f, kClinicWhiteCabinet, 0.92f);
   add_cylinder(out, {0.33f, floor_y + 1.28f, cab_z1 + 0.025f}, {0.33f, floor_y + 1.48f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
   add_cylinder(out, {0.47f, floor_y + 1.28f, cab_z1 + 0.025f}, {0.47f, floor_y + 1.48f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
   add_cylinder(out, {0.33f, floor_y + 0.62f, cab_z1 + 0.025f}, {0.33f, floor_y + 0.78f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
@@ -501,9 +523,19 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_box(out, tx0 + 0.08f, floor_y + 0.25f, tz0 + 0.08f, tx1 - 0.10f, floor_y + 0.48f, tz1 - 0.10f, kClinicWhiteCabinet, 0.68f);
   add_box(out, tx0 + 0.16f, floor_y + 0.40f, tz1 - 0.105f, tx1 - 0.18f, floor_y + 0.44f, tz1 - 0.092f, kDarkWindowFrame, 0.25f);
 
-  // 6. Right-Side Green Clinic Chalkboard, Padded Navy Exam Couch Mattress, Wooden Supply Rack w/ Stacked Bins (`x = +0.98..+1.84`)!
+  // 6. Right-Side Green Clinic Chalkboard, Rear Rolling Stainless Cart, Padded Navy Exam Couch & Birch Shelf!
   add_box(out, 1.04f, floor_y + 1.24f, zB + 0.02f, 1.84f, floor_y + 2.02f, zB + 0.07f, kClinicChalkboard);
   add_box(out, 1.02f, floor_y + 1.21f, zB + 0.02f, 1.86f, floor_y + 1.25f, zB + 0.09f, kClinicWoodTrim);
+  // Secondary slim stainless rolling cart standing under the right green chalkboard (exact Ref Photo 2 right background!)
+  for (float cy_s : {0.34f, 0.84f}) {
+    add_box(out, 1.04f, floor_y + cy_s, zB + 0.16f, 1.66f, floor_y + cy_s + 0.026f, zB + 0.56f, kClinicStainless);
+  }
+  for (float lx_s : {1.06f, 1.64f}) {
+    for (float lz_s : {zB + 0.18f, zB + 0.54f}) {
+      add_cylinder(out, {lx_s, floor_y + 0.05f, lz_s}, {lx_s, floor_y + 0.90f, lz_s}, 0.011f, 0.011f, 6, kClinicStainless);
+    }
+  }
+  add_box(out, 1.12f, floor_y + 0.866f, zB + 0.22f, 1.42f, floor_y + 0.98f, zB + 0.46f, kClinicWhiteCabinet, 0.90f);
   // Navy-blue vinyl padded medical examination table peeking on far right edge (iconic Ref Photo 2 right-edge detail!)
   add_box(out, 0.96f, floor_y + 0.68f, -2.55f, 1.84f, floor_y + 0.74f, -1.05f, kClinicStainless, 0.55f);
   add_box(out, 0.94f, floor_y + 0.74f, -2.58f, 1.86f, floor_y + 0.83f, -1.02f, kDarkWindowFrame, 0.20f);
@@ -567,17 +599,20 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
 
   switch (m) {
     case kConcretePlaza: {
-      // Interlocking European courtyard paver stones with per-block stone variation & mortar joints (Ref 1!)
-      const float tx = hit.pos.x * 4.3f;
-      const float tz = hit.pos.z * 4.3f;
-      const float bx = std::floor(tx);
+      // Authentic German running-bond rectangular courtyard pavers (`2:1` aspect w/ half-stone row stagger & mortar!)
+      const float tz = hit.pos.z * 6.4f;
       const float bz = std::floor(tz);
+      const float row_shift = (std::fmod(std::fabs(bz), 2.0f) >= 1.0f) ? 0.5f : 0.0f;
+      const float tx = hit.pos.x * 3.2f + row_shift;
+      const float bx = std::floor(tx);
       const float fx = tx - bx;
       const float fz = tz - bz;
       const float tile_h = env_hash31({bx, 0.0f, bz});
-      const float joint = 1.0f - smoothstep01(0.025f, 0.075f, std::min({fx, 1.0f - fx, fz, 1.0f - fz}));
-      const V3 base = lerp3({0.36f, 0.35f, 0.32f}, {0.51f, 0.48f, 0.43f}, tile_h * 0.45f + n1 * 0.35f + n2 * 0.20f);
-      sp.albedo = base * (1.0f - 0.36f * joint) * hit.ao;
+      const float joint_x = 1.0f - smoothstep01(0.018f, 0.052f, std::min(fx, 1.0f - fx));
+      const float joint_z = 1.0f - smoothstep01(0.032f, 0.085f, std::min(fz, 1.0f - fz));
+      const float joint = std::max(joint_x, joint_z);
+      const V3 base = lerp3({0.35f, 0.34f, 0.31f}, {0.53f, 0.50f, 0.45f}, tile_h * 0.48f + n1 * 0.32f + n2 * 0.20f);
+      sp.albedo = base * (1.0f - 0.38f * joint) * hit.ao;
       sp.roughness = 0.84f;
       sp.spec_weight = 0.14f;
       break;

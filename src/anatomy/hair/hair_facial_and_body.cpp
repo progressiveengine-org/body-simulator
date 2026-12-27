@@ -21,16 +21,17 @@ void HairBuildState::build_eyebrows_layer() {
     // Stage 4.15 (v123) Continuous Barycentric 3-Zone Anatomical Eyebrows (ZERO vertex-clumping polka dots!)
     std::vector<uint32_t> brow_verts;
     brow_verts.reserve(512u);
-    const float eye_y_ref = 0.5f * (atlas->lm_female.eye_l[1] + atlas->lm_female.eye_r[1]) * h_scale;
+    const float eye_y_ref = 0.5f * (live_eye_l.y + live_eye_r.y);
+    const float hs = live_head_scale;
     TriSurfaceSampler brow_samp{};
     if (opt.preserve_morph_topology) {
       for (size_t i = 0; i < nv; ++i) {
         if (atlas->follicles[i * 4u + 1u] < 118u) continue;
         const float ax = std::fabs(f_pos[i].x);
-        const float t_b = clamp01((ax - 0.011f * h_scale) / (0.036f * h_scale));
-        const float arch_y = eye_y_ref + (0.0165f + 0.0045f * std::sin(t_b * kPi * 0.82f) - 0.0022f * t_b * t_b) * h_scale;
-        const float half_h = (is_male ? 0.0044f : 0.0033f) * (1.0f - 0.58f * t_b * t_b) * h_scale;
-        if (std::fabs(f_pos[i].y - arch_y) <= half_h + 0.0020f * h_scale) {
+        const float t_b = clamp01((ax - 0.011f * hs) / (0.036f * hs));
+        const float arch_y = eye_y_ref + (0.0165f + 0.0045f * std::sin(t_b * kPi * 0.82f) - 0.0022f * t_b * t_b) * hs;
+        const float half_h = (is_male ? 0.0044f : 0.0033f) * (1.0f - 0.58f * t_b * t_b) * hs;
+        if (std::fabs(f_pos[i].y - arch_y) <= half_h + 0.0020f * hs) {
           brow_verts.push_back(static_cast<uint32_t>(i));
         }
       }
@@ -50,12 +51,22 @@ void HairBuildState::build_eyebrows_layer() {
         if (w_avg < 0.28f) continue;
         const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
         const float ax = std::fabs(ctr.x);
-        if (ax < 0.010f * h_scale || ax > 0.052f * h_scale) continue;
-        const float t_b = clamp01((ax - 0.011f * h_scale) / (0.037f * h_scale));
-        const float arch_y = eye_y_ref + ((is_male ? 0.0138f : 0.0154f) + 0.0036f * std::sin(t_b * kPi * 0.82f) - 0.0020f * t_b * t_b) * h_scale;
-        const float half_h = (is_male ? 0.0058f : 0.0046f) * (1.0f - 0.50f * t_b * t_b) * h_scale;
-        if (std::fabs(ctr.y - arch_y) <= half_h + 0.0028f * h_scale) {
+        if (ax < 0.010f * hs || ax > 0.052f * hs) continue;
+        const float t_b = clamp01((ax - 0.011f * hs) / (0.037f * hs));
+        const float arch_y = eye_y_ref + ((is_male ? 0.0138f : 0.0154f) + 0.0036f * std::sin(t_b * kPi * 0.82f) - 0.0020f * t_b * t_b) * hs;
+        const float half_h = (is_male ? 0.0058f : 0.0046f) * (1.0f - 0.50f * t_b * t_b) * hs;
+        if (std::fabs(ctr.y - arch_y) <= half_h + 0.0052f * hs) {
           brow_samp.add_tri(a, b, c, f_pos, 0.5f + w_avg);
+        }
+      }
+      if (brow_samp.empty()) {
+        for (size_t t = 0; t < nt; ++t) {
+          const uint32_t a = face->indices[t * 3u], b = face->indices[t * 3u + 1u], c = face->indices[t * 3u + 2u];
+          if (a >= nv || b >= nv || c >= nv) continue;
+          const float w_avg = (static_cast<float>(atlas->follicles[a * 4u + 1u]) +
+                               static_cast<float>(atlas->follicles[b * 4u + 1u]) +
+                               static_cast<float>(atlas->follicles[c * 4u + 1u])) / (3.0f * 255.0f);
+          if (w_avg >= 0.36f) brow_samp.add_tri(a, b, c, f_pos, 0.5f + w_avg);
         }
       }
     }
@@ -81,9 +92,9 @@ void HairBuildState::build_eyebrows_layer() {
         }
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
-        const float ax_01 = clamp01((std::fabs(r0.x) - 0.011f * h_scale) / (0.038f * h_scale));
-        const float arch_y = eye_y_ref + ((is_male ? 0.0138f : 0.0154f) + 0.0036f * std::sin(ax_01 * kPi * 0.82f) - 0.0020f * ax_01 * ax_01) * h_scale;
-        const float half_h = (is_male ? 0.0056f : 0.0044f) * (1.0f - 0.50f * ax_01 * ax_01) * h_scale;
+        const float ax_01 = clamp01((std::fabs(r0.x) - 0.011f * hs) / (0.038f * hs));
+        const float arch_y = eye_y_ref + ((is_male ? 0.0138f : 0.0154f) + 0.0036f * std::sin(ax_01 * kPi * 0.82f) - 0.0020f * ax_01 * ax_01) * hs;
+        const float half_h = (is_male ? 0.0056f : 0.0044f) * (1.0f - 0.50f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth organic rejection feathering along brow arch perimeter, medial glabella head,
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
@@ -165,7 +176,9 @@ void HairBuildState::build_eyelashes_layer() {
     auto collect_margin = [&](bool is_upper, bool is_left, std::vector<uint32_t>& out_pool) {
       const float sx = is_left ? 1.0f : -1.0f;
       const float x0 = 0.017f * h_scale, x1 = 0.044f * h_scale;
-      const float ey_ref = (is_left ? atlas->lm_female.eye_l[1] : atlas->lm_female.eye_r[1]) * h_scale;
+      const float ey_ref = is_left ? live_eye_l.y : live_eye_r.y;
+      const float ez_ref = is_left ? live_eye_l.z : live_eye_r.z;
+      const float hs = live_head_scale;
       for (int b = 0; b < kLashBins; ++b) {
         const float bx0 = x0 + (x1 - x0) * static_cast<float>(b) / static_cast<float>(kLashBins);
         const float bx1 = x0 + (x1 - x0) * static_cast<float>(b + 1) / static_cast<float>(kLashBins);
@@ -178,10 +191,10 @@ void HairBuildState::build_eyelashes_layer() {
           const uint8_t w_up = atlas->facs_weights[i * 8u + 1u];
           const uint8_t w_lo = atlas->facs_weights[i * 8u + 2u];
           if (is_upper ? (w_up < w_lo) : (w_lo <= w_up)) continue;
-          // Closest to the palpebral fissure (`ey_ref`) AND most anterior (`+z`) -> exact lid margin!
-          const float dy_fiss = is_upper ? std::fabs(f_pos[i].y - (ey_ref + 0.0040f * h_scale))
-                                         : std::fabs(f_pos[i].y - (ey_ref - 0.0040f * h_scale));
-          const float sc = dy_fiss - (f_pos[i].z - atlas->lm_female.eye_l[2] * h_scale) * 0.25f;
+          // Closest to the LIVE scaled palpebral fissure (`ey_ref`) AND most anterior (`+z`) -> exact lid margin!
+          const float dy_fiss = is_upper ? std::fabs(f_pos[i].y - (ey_ref + 0.0040f * hs))
+                                         : std::fabs(f_pos[i].y - (ey_ref - 0.0040f * hs));
+          const float sc = dy_fiss - (f_pos[i].z - ez_ref) * 0.25f;
           if (sc < best_score) {
             best_score = sc;
             best_vi = static_cast<int32_t>(i);
@@ -276,8 +289,9 @@ void HairBuildState::build_beard_layer() {
 
     // Stage 4.15 (v123) Continuous Barycentric Beard & Stubble (ZERO vertex-grid sewing-pin rows!)
     TriSurfaceSampler beard_samp{};
-    const float mouth_y_ref = atlas->lm_male.mouth_ctr[1] * h_scale;
-    const float mouth_z_ref = atlas->lm_male.mouth_ctr[2] * h_scale;
+    const float mouth_y_ref = live_mouth_ctr.y;
+    const float mouth_z_ref = live_mouth_ctr.z;
+    const float hs_b = live_head_scale;
     {
       const size_t nt = face->indices.size() / 3u;
       for (size_t t = 0; t < nt; ++t) {
@@ -288,9 +302,9 @@ void HairBuildState::build_beard_layer() {
                              static_cast<float>(atlas->follicles[c * 4u + 3u])) / (3.0f * 255.0f);
         if (w_avg < 0.26f) continue;
         const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
-        const float lx = ctr.x / (0.036f * h_scale);
-        const float ly = (ctr.y - mouth_y_ref) / (0.0135f * h_scale);
-        if (ctr.z > mouth_z_ref - 0.028f * h_scale && (lx * lx + ly * ly) < 1.0f) continue;
+        const float lx = ctr.x / (0.036f * hs_b);
+        const float ly = (ctr.y - mouth_y_ref) / (0.0135f * hs_b);
+        if (ctr.z > mouth_z_ref - 0.028f * hs_b && (lx * lx + ly * ly) < 1.0f) continue;
         beard_samp.add_tri(a, b, c, f_pos, 0.35f + w_avg);
       }
     }
@@ -318,9 +332,9 @@ void HairBuildState::build_beard_layer() {
         const V3 r0 = smp.pos;
         const V3 rn = smp.nrm;
         // Strict vermilion lip & oral commissure exclusion on exact barycentric sample point!
-        const float lx = r0.x / (0.036f * h_scale);
-        const float ly = (r0.y - mouth_y_ref) / (0.0138f * h_scale);
-        if (r0.z > mouth_z_ref - 0.028f * h_scale && (lx * lx + ly * ly) < 1.0f) continue;
+        const float lx = r0.x / (0.036f * hs_b);
+        const float ly = (r0.y - mouth_y_ref) / (0.0138f * hs_b);
+        if (r0.z > mouth_z_ref - 0.028f * hs_b && (lx * lx + ly * ly) < 1.0f) continue;
 
         const float f_mask = smp.weight_01;
         // Smooth organic feathering along upper cheek border & lower neck line (ZERO stamped hard mask!)
@@ -386,11 +400,10 @@ void HairBuildState::build_vellus_layer() {
     vellus.material = BoneMaterialKind::HairVellusPeachFuzz;
     vellus.hounsfield_units = 25.0f;
 
-    const auto& ref_lm = is_male ? atlas->lm_male : atlas->lm_female;
-    const V3 eye_l_r{ref_lm.eye_l[0] * h_scale, ref_lm.eye_l[1] * h_scale, ref_lm.eye_l[2] * h_scale};
-    const V3 eye_r_r{ref_lm.eye_r[0] * h_scale, ref_lm.eye_r[1] * h_scale, ref_lm.eye_r[2] * h_scale};
-    const V3 mouth_r{ref_lm.mouth_ctr[0] * h_scale, ref_lm.mouth_ctr[1] * h_scale, ref_lm.mouth_ctr[2] * h_scale};
-    const V3 nose_r{ref_lm.nose_tip[0] * h_scale, ref_lm.nose_tip[1] * h_scale, ref_lm.nose_tip[2] * h_scale};
+    const V3 eye_l_r = live_eye_l;
+    const V3 eye_r_r = live_eye_r;
+    const V3 mouth_r = live_mouth_ctr;
+    const V3 nose_r = live_nose_tip;
 
     // Precompute inner endocranial core of `Head` so ZERO vellus hairs ever spawn on mouth-bag, nostril-interior, or ear-canal vertices!
     bool has_skull_core = false;

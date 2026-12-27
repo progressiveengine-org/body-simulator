@@ -427,12 +427,22 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.962f, 0.986f, 0.982f}, z_lo * (0.62f + 0.30f * is_male) * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.85f, 0.83f, 0.92f}, z_tt * (0.30f + 0.26f * age_el) * fair_vis);
 
-      // Follicular root tint (brows, lashes, male beard bed, scalp hairline)
+      // Hair-color-calibrated follicular root tint: dark lashes & nostril cavities stay crisp deep brown-black,
+      // while eyebrow beds & male clean-shaven stubble match natural hair pigment (blondes avoid cold blue-grey!)
       const float scalp_z = smoothstep01(0.68f, 0.78f, hit.v_uv);
+      const float brow_z = smoothstep01(0.612f, 0.630f, hit.v_uv) * (1.0f - smoothstep01(0.678f, 0.700f, hit.v_uv)) *
+                           (1.0f - smoothstep01(0.090f, 0.115f, adu));
+      const float beard_z = (1.0f - smoothstep01(0.415f, 0.445f, hit.v_uv)) * (1.0f - lip_mask);
       const V3 hair_root = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.015f, 0.85f);
-      const V3 foll_tint = lerp3({0.50f, 0.42f, 0.40f}, {0.34f, 0.36f, 0.42f}, is_male * 0.65f);
-      const V3 foll_target = lerp3(skin_col * foll_tint, lerp3(skin_col * 0.58f, hair_root * 0.68f, 0.78f), scalp_z);
-      skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.72f + 0.18f * scalp_z), 0.0f, 0.90f));
+      const float blonde_01 = smoothstep01(0.09f, 0.24f, luminance3(hair_root));
+      const V3 lash_dark_tint{0.34f, 0.28f, 0.27f};
+      const V3 beard_tint = lerp3(V3{0.38f, 0.40f, 0.46f}, V3{0.78f, 0.73f, 0.68f}, blonde_01);
+      const V3 brow_target = lerp3(skin_col * 0.56f, hair_root * 0.64f, 0.68f);
+      V3 foll_target = skin_col * lash_dark_tint;
+      foll_target = lerp3(foll_target, skin_col * beard_tint, beard_z * is_male);
+      foll_target = lerp3(foll_target, brow_target, brow_z);
+      foll_target = lerp3(foll_target, lerp3(skin_col * 0.58f, hair_root * 0.68f, 0.78f), scalp_z);
+      skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.70f + 0.18f * scalp_z), 0.0f, 0.88f));
 
       // Natural living muted dusty-rose-mauve vermilion lips (ZERO coral-orange lipstick, ZERO beige slit!)
       if (lip_mask > 0.005f) {
