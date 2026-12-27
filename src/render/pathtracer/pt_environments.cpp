@@ -376,8 +376,17 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
   // 5. Spring Silver-Birch Trees framed cleanly behind Lukas (pushed back so delicate leaves melt into f/2.0 Bokeh!)
   add_birch_tree(out, -1.68f, plaza_y, -5.15f, 5.10f, 1.62f, 0x104A51u);
   add_birch_tree(out, -2.05f, plaza_y + 1.55f, -4.15f, 3.25f, 1.48f, 0x104A73u);  // Lush sunlit upper-left birch foliage canopy!
+  add_birch_tree(out, -1.85f, plaza_y + 2.15f, -4.45f, 2.70f, 1.35f, 0x104ABBu);  // Overhanging spring canopy framing upper-left corner (Ref 1!)
   add_birch_tree(out,  1.04f, plaza_y, -8.75f, 5.45f, 1.65f, 0x104A97u);
   add_birch_tree(out,  1.98f, plaza_y + 1.72f, -4.35f, 3.20f, 1.46f, 0x104AE3u);  // Lush sunlit upper-right spring foliage frame!
+  add_birch_tree(out,  1.78f, plaza_y + 2.20f, -4.55f, 2.70f, 1.38f, 0x104AF1u);  // Overhanging spring canopy framing upper-right (Ref 1!)
+
+  // 5B. Dark anodized steel plaza stair-gate grille & vertical stanchion balusters (iconic dark depth framing in Ref 1!)
+  add_box(out, -0.95f, plaza_y, -6.52f, 1.42f, plaza_y + 0.045f, -6.46f, kDarkWindowFrame);  // Top rail
+  add_box(out, -0.95f, plaza_y + 0.86f, -6.52f, 1.42f, plaza_y + 0.91f, -6.46f, kDarkWindowFrame);  // Upper rail
+  for (float bx = -0.88f; bx <= 1.36f; bx += 0.145f) {
+    add_box(out, bx - 0.014f, plaza_y, -6.51f, bx + 0.014f, plaza_y + 0.91f, -6.47f, kDarkWindowFrame);
+  }
 
   // 6. Two soft-focus conversing pedestrians + right foreground concrete planter block (both clearly visible like Ref 1!)
   add_box(out,  1.52f, plaza_y, -5.65f,  2.65f, plaza_y + 0.64f, -4.45f, kConcreteFacade, 0.48f);
@@ -644,7 +653,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float rain_strk = clamp01((env_vnoise3({hit.pos.x * 6.5f, hit.pos.y * 0.45f, hit.pos.z * 6.5f}) - 0.42f) * 1.5f);
       // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.10`) stays cool deep shadow concrete (`~0.14`),
       // while sunlit left precast concrete facade (`u_uv ~ 0.88`) reaches bright pale limestone (`~0.98`)!
-      const V3 base = lerp3({0.11f, 0.115f, 0.12f}, {0.99f, 0.94f, 0.81f}, clamp01(hit.u_uv * 0.82f + n1 * 0.18f));
+      const V3 base = lerp3({0.11f, 0.115f, 0.12f}, {1.06f, 1.00f, 0.85f}, clamp01(hit.u_uv * 0.86f + n1 * 0.18f));
       sp.albedo = base * (0.78f + 0.22f * panel) * v_seam * (0.88f + 0.20f * (n2 - 0.5f)) *
                   (1.0f - 0.12f * rain_strk) * hit.ao;
       sp.roughness = 0.86f;
@@ -674,11 +683,11 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     case kBirchFoliage: {
       const float h = clamp01(hit.u_uv);
       sp.cls = BsdfClass::ClothCharlie;
-      sp.albedo = lerp3({0.20f, 0.38f, 0.085f}, {0.48f, 0.65f, 0.16f}, h) * (0.88f + 0.24f * n2);
-      sp.roughness = 0.46f;
-      sp.spec_weight = 0.34f;
-      sp.sheen_weight = 0.54f;
-      sp.sheen_tint = {0.72f, 0.84f, 0.24f};
+      sp.albedo = lerp3({0.18f, 0.36f, 0.075f}, {0.50f, 0.67f, 0.15f}, h) * (0.88f + 0.24f * n2);
+      sp.roughness = 0.44f;
+      sp.spec_weight = 0.36f;
+      sp.sheen_weight = 0.62f;
+      sp.sheen_tint = {0.76f, 0.88f, 0.22f};
       break;
     }
     case kDistantFigureCloth: {
@@ -737,18 +746,18 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWindowLight: {
-      // Authentic European courtyard outside clinic window: luminous sky above + muted olive tree canopy
-      // & warm neighboring facade across lower half of panes (prevents blown-out BgLeft overexposure!)
-      const float sky_grad = smoothstep01(-0.05f, 1.75f, hit.pos.y);
-      const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.4f, hit.pos.z * 2.1f});
-      const float out_leaf = smoothstep01(0.28f, 0.66f, tree_n) * (1.0f - smoothstep01(0.70f, 1.65f, hit.pos.y));
-      const float ext_bldg = (1.0f - smoothstep01(-0.05f, 0.72f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
-      V3 win_tint = lerp3({0.70f, 0.68f, 0.58f}, {0.88f, 0.85f, 0.75f}, sky_grad);
-      win_tint = lerp3(win_tint, {0.58f, 0.65f, 0.46f}, out_leaf * 0.72f);
-      win_tint = lerp3(win_tint, {0.72f, 0.65f, 0.54f}, ext_bldg * 0.62f);
-      const float ext_dim = 1.0f - 0.52f * out_leaf - 0.42f * ext_bldg;
+      // Authentic European courtyard outside clinic window: luminous overcast sky above + muted olive tree canopy
+      // & warm neighboring facade across mid-lower panes (matches Ref 2 BgLeft 138 & Ref 3 BgLeft 157!)
+      const float sky_grad = smoothstep01(0.32f, 2.34f, hit.pos.y);
+      const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.6f, hit.pos.z * 2.2f});
+      const float out_leaf = smoothstep01(0.26f, 0.64f, tree_n) * (1.0f - smoothstep01(1.15f, 2.24f, hit.pos.y));
+      const float ext_bldg = (1.0f - smoothstep01(0.10f, 1.05f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
+      V3 win_tint = lerp3({0.62f, 0.61f, 0.52f}, {0.86f, 0.83f, 0.74f}, sky_grad);
+      win_tint = lerp3(win_tint, {0.50f, 0.59f, 0.40f}, out_leaf * 0.78f);
+      win_tint = lerp3(win_tint, {0.64f, 0.58f, 0.48f}, ext_bldg * 0.68f);
+      const float ext_dim = 1.0f - 0.50f * out_leaf - 0.42f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {1.38f * win_tint.x * ext_dim, 1.35f * win_tint.y * ext_dim, 1.27f * win_tint.z * ext_dim};
+      sp.emissive = {1.26f * win_tint.x * ext_dim, 1.23f * win_tint.y * ext_dim, 1.15f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }

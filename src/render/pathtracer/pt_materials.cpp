@@ -191,13 +191,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 lash_dark_tint{0.16f, 0.13f, 0.12f};
       const V3 lip_seam_tint{0.52f, 0.30f, 0.32f};
       const V3 beard_tint = lerp3(V3{0.38f, 0.40f, 0.46f}, V3{0.78f, 0.73f, 0.68f}, blonde_01);
-      const V3 brow_target = lerp3(skin_col * 0.56f, hair_root * 0.64f, 0.68f);
+      const V3 brow_target = lerp3(skin_col * 0.48f,
+                                   lerp3(hair_root * 0.56f, V3{0.15f, 0.115f, 0.088f}, 0.42f),
+                                   0.76f);
       V3 foll_target = skin_col * lash_dark_tint;
       foll_target = lerp3(foll_target, skin_col * lip_seam_tint, clamp01(lip_mask * 1.45f));
       foll_target = lerp3(foll_target, skin_col * beard_tint, beard_z * is_male);
       foll_target = lerp3(foll_target, brow_target, brow_z);
       foll_target = lerp3(foll_target, lerp3(skin_col * 0.58f, hair_root * 0.68f, 0.78f), scalp_z);
-      skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.74f + 0.16f * scalp_z) * neck_fade, 0.0f, 0.92f));
+      skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.82f + 0.14f * scalp_z) * neck_fade, 0.0f, 0.92f));
 
       // Seamless C1 lower-neck collar chromophore transition into analytical `Skin_IntegumentTorso` (ZERO neck seam!)
       if (neck_fade < 0.995f) {
@@ -432,11 +434,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Smooth root-to-tip blonde/honey calibration: soft fair roots (`0.54`) rising to sunlit tips (`0.96`)
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
-      const float is_blonde = smoothstep01(0.10f, 0.24f, luminance3(base_h));
-      const float root_depth = (0.27f + 0.03f * is_blonde) + (0.56f - 0.03f * is_blonde) * std::pow(scalp_ao, 0.92f);
-      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.20f + 0.04f * is_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.34f + 0.08f * is_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
-      const float blonde_boost = 1.0f;
+      const float base_luma = luminance3(base_h);
+      const float is_blonde = smoothstep01(0.10f, 0.24f, base_luma);
+      const float bright_blonde = smoothstep01(0.17f, 0.29f, base_luma);
+      const float hair_gain = 0.94f - 0.20f * bright_blonde;
+      const float root_depth = (0.27f - 0.05f * bright_blonde + 0.02f * is_blonde) +
+                               (0.56f - 0.14f * bright_blonde - 0.02f * is_blonde) * std::pow(scalp_ao, 0.92f);
+      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.20f - 0.08f * bright_blonde + 0.04f * is_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.34f - 0.04f * bright_blonde + 0.08f * is_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
+      const float blonde_boost = hair_gain;
       V3 jittered{
           base_h.x * blonde_boost * root_depth * (1.0f + 0.76f * mel_var + tip_lift + sun_gold * 1.12f),
           base_h.y * blonde_boost * root_depth * (1.0f + 0.70f * mel_var + tip_lift * 0.94f + sun_gold * 0.90f),

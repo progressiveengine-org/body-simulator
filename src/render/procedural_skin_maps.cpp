@@ -887,8 +887,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
                            smoothstep01(0.016f, 0.032f, adu) * (1.0f - smoothstep01(0.082f, 0.098f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
-      const float br_mel_w = 0.18f + 0.16f * clamp01(p.melanin_01 * 3.5f);
-      px_foll_ao += br_bed * br_stroke * std::max(0.09f, br_mel_w - 0.16f * p.hair_graying_01);
+      const float br_mel_w = (p.is_male ? 0.30f : 0.24f) + 0.14f * clamp01(p.melanin_01 * 3.5f);
+      px_foll_ao += br_bed * br_stroke * std::max(0.14f, br_mel_w - 0.14f * p.hair_graying_01);
 
       // Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`)
       // For females, arch gently UP at the mid-temples (`adu 0.032..0.11`) matching our organic rounded 3D hairline,

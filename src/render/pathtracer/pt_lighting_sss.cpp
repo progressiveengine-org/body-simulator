@@ -240,7 +240,7 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       // Physical crisp afternoon sun disk (~5.2 deg cone -> low-variance Rembrandt face & wool relief!)
       key_local = norm3({0.54f, 0.42f, 0.73f});
       cone_rad = 0.092f;
-      rad = {172.0f, 132.0f, 88.0f};
+      rad = {182.0f, 140.0f, 93.0f};
       break;
     case PtHdriPreset::ClinicDaylight:
       key_local = norm3({-0.86f, 0.34f, 0.38f});

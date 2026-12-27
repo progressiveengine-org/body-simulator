@@ -159,7 +159,7 @@ bool eval_pt_textile_or_gear_material(
                           (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
       wv_u = poplin_x * 0.72f + wrk_x;
       wv_v = poplin_y * 0.72f + wrk_y;
-      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.018f * weft_xy) * V3{1.05f, 1.04f, 1.02f};
+      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.018f * weft_xy) * V3{1.02f, 1.01f, 0.99f};
       custom_rough = 0.82f;
       custom_sheen = 0.28f;
     } else if (m == M::ClothLayer2Trousers) {
