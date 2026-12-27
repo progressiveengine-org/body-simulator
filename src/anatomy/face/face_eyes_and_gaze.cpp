@@ -231,7 +231,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     }
 
     // 3. Translucent Wet Lower-Lid Lacrimal Tear Meniscus (`EyeTearMeniscus` 198, Pass 2T!)
-    //    Hugs the exact spherical sclera-eyelid contact trough (+0.18 mm above globe -> ZERO floating grey wire!)
+    //    Phase H6: Seated cleanly along the concave sclera-waterline trough (`+0.55 mm` anterior) so the liquid bead
+    //    catches the iconic photographic horizontal white tear-film sparkle ribbon right beneath the iris (`iris_2k.jpg`)!
     constexpr int kMU = 16, kMV = 10;
     {
       const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
@@ -240,9 +241,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float x_off = s * (-0.0092f + 0.0188f * u) * st_scale;
         const float arc = std::sin(u * kPi);
         const float y_off = (-0.0046f - 0.0019f * arc) * st_scale;
-        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00018f * st_scale;
+        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00055f * st_scale;
         const V3 mc = ec + V3{x_off, y_off, z_off};
-        const float mr = (0.00020f + 0.00010f * arc) * st_scale;
+        const float mr = (0.00026f + 0.00014f * arc) * st_scale;
         for (int iv = 0; iv < kMV; ++iv) {
           const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
           const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});

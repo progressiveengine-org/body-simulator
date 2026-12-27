@@ -354,9 +354,42 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             }
             const uint8_t fb_mat = pick_strand_mat(bseed, r0, false);
             emit_tapered_strand_tube(
-                scalp_mesh, wisp_sp, (0.000058f + 0.000032f * rand01(bseed + 7u)) * shaft_scale * h_scale,
+                scalp_mesh, wisp_sp, (0.000054f + 0.000028f * rand01(bseed + 7u)) * shaft_scale * h_scale,
                 1.05f, fb_mat, 4u, 4u, 1.0f, 0.38f, 0.68f, rand_signed(bseed + 8u) * 0.08f);
             ++res.scalp_strands;
+            // Phase H6 Translucent 34-48 um Native `PtHairSeg` Forehead Baby-Hair Feathering (~1,360 extra curved
+            // micro-strands softening the forehead-to-hairline transition 1:1 to `head_transparent_background_2k`!)
+            for (int bf = 0; bf < 2; ++bf) {
+              const uint32_t bfs = bseed ^ static_cast<uint32_t>((bf + 1) * 747796405u);
+              const V3 r_bf = r0 + lat_j * (rand_signed(bfs + 1u) * 0.0038f * h_scale) +
+                              up_back * (rand_signed(bfs + 2u) * 0.0032f * h_scale);
+              const float len_bf = (0.0065f + 0.0110f * rand01(bfs + 3u)) * h_scale;
+              const float side_s = (r_bf.x >= -0.010f * h_scale) ? 1.0f : -1.0f;
+              const V3 dir_bf = norm3(V3{side_s * (0.58f + 0.30f * rand01(bfs + 4u)),
+                                         0.12f + 0.24f * rand01(bfs + 5u), -0.74f});
+              std::vector<V3> bf_sp;
+              bf_sp.reserve(5u);
+              bf_sp.push_back(collider.push_outside(r_bf, 0.00010f * h_scale));
+              V3 bc = bf_sp.back();
+              for (int bk = 1; bk <= 4; ++bk) {
+                const float bu = static_cast<float>(bk) / 4.0f;
+                const V3 bsn = norm3(bc - collider.center);
+                const V3 bt = norm3(dir_bf - bsn * dot3(dir_bf, bsn));
+                V3 bq = bc + bt * (len_bf * 0.25f) +
+                        V3{std::sin(bu * 1.8f * kPi + rand01(bfs + 6u) * 6.28f) * 0.00055f * h_scale, 0.0f, 0.0f};
+                const V3 bqd = bq - collider.center;
+                const float bqr = len3(bqd);
+                if (bqr > 1e-4f) {
+                  bq = collider.center + bqd * ((collider.query_radius(bqd * (1.0f / bqr)) +
+                                                 (0.00018f + 0.00042f * std::sin(bu * kPi)) * h_scale) / bqr);
+                }
+                bf_sp.push_back(bq);
+                bc = bq;
+              }
+              emit_native_hair_curve(
+                  scalp_mesh, bf_sp, (0.000034f + 0.000016f * rand01(bfs + 7u)) * shaft_scale * h_scale,
+                  fb_mat, 4u, 4u, 1.0f, 0.42f, 0.80f, rand_signed(bfs + 8u) * 0.12f);
+            }
           }
         }
       }

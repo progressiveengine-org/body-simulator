@@ -448,15 +448,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   //     waterline glint (eliminates dark total-internal-reflection black lower-eyelid pipe outline seen in v183!)
   if (m == M::EyeTearMeniscus) {
     sp.cls = BsdfClass::WetMucosa;
-    sp.albedo = {0.84f, 0.68f, 0.66f};
-    sp.roughness = 0.085f;
-    sp.spec_weight = 0.42f;
+    sp.albedo = {0.88f, 0.76f, 0.74f};
+    sp.roughness = 0.055f;
+    sp.spec_weight = 0.65f;
     sp.clearcoat_weight = 1.0f;
-    sp.clearcoat_rough = 0.007f;
+    sp.clearcoat_rough = 0.005f;
     sp.ior = 1.38f;
-    // Phase H4 Capillary Tear-Film Micro-Undulation -> sparkling intermittent liquid glints along lower waterline!
-    const float rip = std::sin(hit.pos.x * 760.0f) * 0.14f + std::cos(hit.pos.x * 1650.0f) * 0.07f;
-    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.45f, 0.0f});
+    // Phase H4/H6 Capillary Tear-Film Micro-Undulation -> crisp horizontal wet liquid sparkle along lower limbus!
+    const float rip = std::sin(hit.pos.x * 760.0f) * 0.12f + std::cos(hit.pos.x * 1650.0f) * 0.06f;
+    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.35f, 0.0f});
     return sp;
   }
 

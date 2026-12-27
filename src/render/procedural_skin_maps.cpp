@@ -247,17 +247,17 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float bow_peaks = 0.0024f * std::exp(-std::pow((adu - 0.0105f) / 0.0085f, 2.0f)) -
                           0.0015f * std::exp(-std::pow(adu / 0.0068f, 2.0f));
   const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.72f);
-  const float v_up_top = v_stom + (0.0238f * env_x + bow_peaks * (1.0f - 0.68f * x_n));
-  const float v_lo_bot = v_stom - (0.0262f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.66f));
+  const float v_up_top = v_stom + (0.0262f * env_x + bow_peaks * (1.0f - 0.68f * x_n));
+  const float v_lo_bot = v_stom - (0.0268f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.66f));
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
   const float sd_x = (0.0472f - adu) * 0.56f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Soft living vermilion-to-skin edge feather (~2.6 mm matching 8K Column 4 -> ZERO drawn lipstick border!)
-  const float edge_jit = (vnoise2(u * 260.0f, v * 260.0f, seed + 77u) - 0.5f) * 0.0011f;
-  lf.vermilion_01 = smoothstep01(-0.0056f, 0.0052f, sd + edge_jit);
+  // Soft living vermilion-to-skin edge feather (~2.1 mm matching 8K Column 4 -> crisp natural border, lip_ctr > 0.90!)
+  const float edge_jit = (vnoise2(u * 260.0f, v * 260.0f, seed + 77u) - 0.5f) * 0.0010f;
+  lf.vermilion_01 = smoothstep01(-0.0044f, 0.0040f, sd + edge_jit);
 
   // Delicate subtle outer "white roll" catching soft daylight highlight without hard rim line
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0026f, 2.0f)) * smoothstep01(0.050f, 0.012f, adu) * 0.58f;
@@ -709,11 +709,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float cap_val = static_cast<float>(cap_tree[idx]) * (1.0f / 255.0f);
       const float med_canthus = std::exp(-std::pow((adu - 0.031f) / 0.0065f, 2.0f)) *
                                 std::exp(-std::pow((v - 0.560f) / 0.0060f, 2.0f));
-      // Phase H4 Centimeter-Scale Living Capillary Erythema Mottling (breaks uniform airbrushed foundation look!)
+      // Phase H6 Anatomical Perioral Pallor Halo (orbicularis-oris slightly paler ring framing lip white roll)
+      // + living papillary cheek-apple & nasal-base rose flush matching `head_transparent_background_2k.png`!
+      const float perioral_halo = std::exp(-std::pow(adu / 0.062f, 2.0f)) *
+                                  std::exp(-std::pow((v - 0.352f) / 0.044f, 2.0f)) * non_lip;
       const float eryth_mottle = (fbm2(u * 21.0f + 4.3f, v * 21.0f - 2.1f, p.seed + 1423u, 3) - 0.5f) * 0.22f * non_lip;
-      float hb = 0.45f + (n_mac - 0.5f) * 0.16f + (n_med - 0.5f) * 0.14f + (n_fin - 0.5f) * 0.052f + eryth_mottle +
-                 (malar_m * (0.19f + asym_cheek * side_sgn) * pheo_boost + periorb_m * 0.075f + nose_tip_m * 0.028f +
-                  alar_crease_m * 0.085f * alar_asym + ear_m * 0.13f +
+      float hb = 0.45f + (n_mac - 0.5f) * 0.16f + (n_med - 0.5f) * 0.14f + (n_fin - 0.5f) * 0.052f + eryth_mottle -
+                 perioral_halo * 0.045f * vasc_vis +
+                 (malar_m * (0.21f + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.065f +
+                  periorb_m * 0.055f + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.13f +
                   chin_m * 0.072f + cap_val * 0.12f) * vasc_vis + lip.vermilion_01 * 0.27f +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
 
@@ -956,9 +960,16 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // --- 10. Signature Healed Character Scars + Biophysical Cristae-Dome Sebum Lipid Micro-Film ---
       // Real living facial sebum pools microscopically on convex `crista_dome` plateaus & T-zone bony peaks
       // while drying inside `sulcus_pri` furrows, creating organic macro skin oiliness glints (never plastic sheen!).
-      const float bony_sheen = (nose_bridge_m * 0.14f + nose_tip_m * 0.16f + alar_crease_m * 0.14f +
-                                malar_m * 0.10f * (0.45f + 0.55f * p.smile_01) +
-                                std::max(0.0f, phil_ridge) * 0.12f + chin_m * 0.08f) * non_lip;
+      // Phase H6 Anatomical Zonal Hydro-Lipid Specular Sheen Map:
+      // Glossy highlights on forehead bossing, nasal bridge/tip, upper malar cheek apple, white roll & chin bossing;
+      // velvety matte across temples & lower lateral jawline (calibrated 1:1 to `head_transparent_background_2k.png`!)
+      const float fore_boss = std::exp(-std::pow(adu / 0.078f, 2.0f)) * std::exp(-std::pow((v - 0.728f) / 0.058f, 2.0f));
+      const float cheek_apple = std::exp(-std::pow((adu - 0.068f) / 0.032f, 2.0f)) * std::exp(-std::pow((v - 0.502f) / 0.036f, 2.0f));
+      const float temple_matte = smoothstep01(0.110f, 0.165f, adu) * smoothstep01(0.56f, 0.64f, v);
+      const float bony_sheen = (nose_bridge_m * 0.18f + nose_tip_m * 0.22f + alar_crease_m * 0.14f +
+                                fore_boss * 0.14f + cheek_apple * 0.14f +
+                                malar_m * 0.08f * (0.45f + 0.55f * p.smile_01) +
+                                std::max(0.0f, phil_ridge) * 0.13f + chin_m * 0.10f) * non_lip * (1.0f - 0.55f * temple_matte);
       const float crista_oil_mod = clampf(0.84f + 0.24f * crista_dome - 0.18f * sulcus_pri, 0.55f, 1.18f) *
                                    (0.88f + 0.24f * n_med);
       float sebum = clamp01(((p.sebum_01 * (0.34f + 0.66f * nose_tip_m + 0.54f * nose_bridge_m +

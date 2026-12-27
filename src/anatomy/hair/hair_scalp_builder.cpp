@@ -262,35 +262,43 @@ void HairBuildState::build_scalp_layer() {
               q = root_p + to_tie * t + root_n * (lift * front_sleek * std::sin(t * kPi) * (1.0f - 0.62f * t));
             }
             const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
-            // Phase H2 Coherent Multi-Lock Guide-Clump Bundling on HighPonytail (Hannah 8K Panel 6!):
-            // Partition crown azimuth into ~32 organic variable-width locks pulling fine strands into raised
-            // sunlit lock ridges separated by deep shadowy root valleys (eliminates flat combed-brush look!)
-            const float r_sx = (root_p.x >= 0.0f) ? 1.0f : -1.0f;
+            // Phase H6 Organic Multi-Scale Pulled-Back Hair Flow (breaks vertical comb-rake symmetry on Hannah!):
+            // Subtle off-center flow bias (`-11 mm`) + blended 16-macro / 38-micro variable-width overlapping locks +
+            // 14% natural crossing strands weaving softly over neighboring ribbons (matches `head_transparent_background_2k`!)
+            const float r_off = root_p.x + 0.011f * h_scale;
+            const float r_sx = (r_off >= 0.0f) ? 1.0f : -1.0f;
             const float front_z_w = smoothstep01(head_c.z + 0.005f * h_scale, head_c.z + 0.068f * h_scale, root_p.z);
-            const float diag_conv = -r_sx * (0.0068f * front_z_w * smoothstep01(0.002f * h_scale, 0.048f * h_scale, std::fabs(root_p.x))) *
-                                    std::sin(t * kPi * 0.85f);
+            const float diag_conv = -r_sx * (0.0046f * front_z_w * smoothstep01(0.002f * h_scale, 0.052f * h_scale, std::fabs(r_off))) *
+                                    std::sin(t * kPi * 0.82f);
             const float phi_c = std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f);
-            const float phi_w = phi_c + 0.12f * std::sin(phi_c * 5.0f + 0.4f) + 0.06f * std::cos(phi_c * 11.0f - 0.8f);
-            const float lock_phase = phi_w * 32.0f / (2.0f * kPi);
-            const float lock_frac = (lock_phase - std::floor(lock_phase)) - 0.5f;  // [-0.5 .. +0.5] across each lock
-            const float lock_crest = std::cos(lock_frac * kPi);                    // 1.0 at crest, 0.0 at valley
-            const float clump_pull = (cfg.gather == GatherKind::HighPonytail && !is_flyaway)
-                                         ? (-lock_frac * 0.0046f * h_scale * std::sin(t * kPi * 0.90f))
+            const float phi_w = phi_c + 0.16f * std::sin(phi_c * 4.0f + 0.55f) + 0.08f * std::cos(phi_c * 9.0f - 0.9f);
+            const float lp1 = phi_w * 16.0f / (2.0f * kPi);
+            const float lf1 = (lp1 - std::floor(lp1)) - 0.5f;
+            const float lp2 = (phi_w + 0.21f) * 38.0f / (2.0f * kPi);
+            const float lf2 = (lp2 - std::floor(lp2)) - 0.5f;
+            const float lock_frac = lf1 * 0.58f + lf2 * 0.42f;
+            const float lock_crest = 0.60f * std::cos(lf1 * kPi) + 0.40f * std::cos(lf2 * kPi);
+            const bool is_cross_strand = ((seed & 7u) == 0u);  // ~12.5% gentle crossing strands weaving over adjacent locks!
+            const float cross_drift = (cfg.gather == GatherKind::HighPonytail && is_cross_strand)
+                                          ? (rand_signed(seed + 23u) * 0.0068f * h_scale * std::sin(t * kPi * 0.92f))
+                                          : 0.0f;
+            const float clump_pull = (cfg.gather == GatherKind::HighPonytail && !is_flyaway && !is_cross_strand)
+                                         ? (-lock_frac * 0.0038f * h_scale * std::sin(t * kPi * 0.90f))
                                          : 0.0f;
-            const float lock_wave = std::sin(phi_c * 9.0f + 0.5f) *
-                                    ((cfg.gather == GatherKind::HighPonytail) ? 0.00085f : 0.0018f) * h_scale * std::sin(t * kPi);
+            const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0014f + std::cos(t * 1.6f * kPi + phi_c * 5.0f) * 0.0009f) *
+                                    ((cfg.gather == GatherKind::HighPonytail) ? 1.0f : 1.6f) * h_scale * std::sin(t * kPi);
             const float diag_part = (cfg.gather == GatherKind::HighPonytail)
-                                        ? (diag_conv + lock_wave + clump_pull)
+                                        ? (diag_conv + lock_wave + clump_pull + cross_drift)
                                         : (((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
                                            smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
                                            0.0085f * h_scale * std::sin(t * kPi * 0.92f));
             const float weave = (cfg.gather == GatherKind::HighPonytail
-                                     ? (std::sin(t * 2.2f * kPi + curl_ph) * 0.0014f + rand_signed(seed + 19u) * 0.0018f)
+                                     ? (std::sin(t * 2.1f * kPi + curl_ph) * 0.0018f + rand_signed(seed + 19u) * 0.0022f)
                                      : (std::sin(t * 2.2f * kPi + curl_ph) * 0.0034f + rand_signed(seed + 19u) * 0.0048f)) *
                                 h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;
             const float lock_loft = (cfg.gather == GatherKind::HighPonytail && !is_flyaway)
-                                        ? ((lock_crest * 0.00125f - 0.00025f) * std::sin(t * kPi * 0.92f))
+                                        ? ((lock_crest * 0.00110f - 0.00020f + (is_cross_strand ? 0.00045f : 0.0f)) * std::sin(t * kPi * 0.92f))
                                         : 0.0f;
             const float clr = ((cfg.gather == GatherKind::HighPonytail ? 0.00115f : 0.0012f) +
                                (cfg.gather == GatherKind::HighPonytail ? 0.00155f : 0.0034f) * std::sin(t * kPi) +
@@ -497,8 +505,9 @@ void HairBuildState::build_scalp_layer() {
           const float oval_curve = (0.0028f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
                                     0.0022f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_fade;
           const float arch_m = (oval_curve +
-                                (0.0014f * std::sin(p.x * 110.0f + 0.7f) +
-                                 0.0008f * std::cos(p.x * 235.0f - 0.4f)) * lat_fade) * fz * h_scale;
+                                (0.0024f * std::sin(p.x * 78.0f + 0.7f) +
+                                 0.0014f * std::cos(p.x * 195.0f - 0.5f) +
+                                 0.0009f * std::sin(p.x * 370.0f + 1.2f)) * lat_fade) * fz * h_scale;
           const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - n * dot3(V3{0.0f, 0.56f, -0.83f}, n));
           return up_back * arch_m;
         };
