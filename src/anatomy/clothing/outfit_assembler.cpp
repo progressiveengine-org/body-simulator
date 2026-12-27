@@ -83,6 +83,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.hem_flare_m = 0.003f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
         gs.collar_clearance_m = 0.0065f;
+        gs.ribbed_waist_hem = true;
         break;
       case CharacterOutfitPreset::JonasArcticParkaKnit:
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
@@ -142,29 +143,41 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.collar_clearance_m = 0.008f;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
-        // First emit fitted olive-drab waffle-knit thermal undershirt (peeking inside V-neck + bunched pushed-up sleeves!)
-        GarmentSpec therm{};
-        therm.y_top_h = 1.445f;
-        therm.y_bottom_h = 1.24f;  // Upper chest V-neck peek + full sleeves down to distal forearm!
-        therm.sleeve_min_y_h = 0.935f;  // Pushed-up forearm cuff exposing slim wrists!
-        therm.offset_m = 0.0052f;
-        therm.sleeve_ease_m = 0.0042f;
-        therm.chest_bridge_01 = 0.45f;
-        therm.waist_flare_m = 0.0f;
-        therm.hem_flare_m = 0.0f;
-        therm.bunched_forearm_folds = true;
-        therm.collar_style = CollarStyle::RibbedCrewNeck;
-        therm.collar_clearance_m = 0.0045f;
-        therm.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
-        append_draped_garment(base_mesh, sub, na, therm, h_scale);
+        // 1A. Inner olive-drab waffle-knit thermal crewneck triangle strictly INSIDE V-neck (ZERO shoulder poke-through!)
+        GarmentSpec therm_neck{};
+        therm_neck.y_top_h = 1.445f;
+        therm_neck.y_bottom_h = 1.320f;
+        therm_neck.sleeve_min_y_h = 2.0f;
+        therm_neck.racerback_tank = true;  // Keeps olive knit strictly medial to shoulder deltoids!
+        therm_neck.offset_m = 0.0040f;
+        therm_neck.chest_bridge_01 = 0.40f;
+        therm_neck.waist_flare_m = 0.0f;
+        therm_neck.hem_flare_m = 0.0f;
+        therm_neck.collar_style = CollarStyle::RibbedCrewNeck;
+        therm_neck.collar_clearance_m = 0.0045f;
+        therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
+        append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
-        // Crisp white short-sleeve V-neck medical scrub tunic tailored neatly OVER white scrub pants & UNDER open vest!
-        gs.v_neck = true; gs.v_neck_depth_m = 0.078f;
+        // 1B. Pushed-up bunched olive waffle-knit thermal forearm sleeves emerging cleanly BELOW white scrub cuffs!
+        GarmentSpec therm_slv{};
+        therm_slv.arm_only_sleeves = true;
+        therm_slv.y_top_h = 1.248f;
+        therm_slv.sleeve_min_y_h = 1.005f;
+        therm_slv.offset_m = 0.0052f;
+        therm_slv.sleeve_ease_m = 0.0048f;
+        therm_slv.bunched_forearm_folds = true;
+        therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
+        append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
+
+        // 1C. Crisp white loose short-sleeve V-neck medical scrub tunic tailored neatly OVER olive sleeves & UNDER vest!
+        gs.v_neck = true; gs.v_neck_depth_m = 0.096f;
         gs.emit_vneck_trim = true;
-        gs.sleeve_min_y_h = 1.25f;
+        gs.belt_cinch_pleats = true;
+        gs.emit_cuff_band = false;  // Crisp flat short-sleeve scrub hem (zero thick cuff ring!)
+        gs.sleeve_min_y_h = 1.225f;
         gs.y_bottom_h = 0.885f;
-        gs.offset_m = 0.0108f;
-        gs.sleeve_ease_m = 0.0095f;
+        gs.offset_m = 0.0110f;
+        gs.sleeve_ease_m = 0.0185f;
         gs.chest_bridge_01 = 0.94f;
         gs.hang_stiffness = 0.994f;
         gs.waist_flare_m = 0.007f;
@@ -537,14 +550,15 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     bool emit_outer = true;
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat:
-        os.y_bottom_h = 0.835f; os.y_top_h = 1.472f; os.sleeve_min_y_h = 0.855f;
-        os.open_front = true; os.front_gap_m = 0.046f;
-        os.offset_m = 0.0138f; os.sleeve_ease_m = 0.0105f;
-        os.waist_flare_m = 0.008f; os.hem_flare_m = 0.012f;
+        os.y_bottom_h = 0.835f; os.y_top_h = 1.478f; os.sleeve_min_y_h = 0.855f;
+        os.open_front = true; os.front_gap_m = 0.048f;
+        os.offset_m = 0.0195f; os.sleeve_ease_m = 0.0125f;
+        os.waist_flare_m = 0.016f; os.hem_flare_m = 0.020f;
         os.emit_lapel_buttons = true;
+        os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!
         os.straight_placket = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.048f; os.collar_clearance_m = 0.0125f;
+        os.collar_height_m = 0.052f; os.collar_clearance_m = 0.0115f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         os.y_bottom_h = 0.89f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 1.06f;
@@ -587,11 +601,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        os.y_bottom_h = 0.915f; os.y_top_h = 1.450f; os.sleeve_min_y_h = 2.0f;
-        os.open_front = true; os.front_gap_m = 0.044f;
-        os.offset_m = 0.0155f;
+        os.y_bottom_h = 0.915f; os.y_top_h = 1.452f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = true; os.front_gap_m = 0.048f;
+        os.offset_m = 0.0200f;
         os.chest_bridge_01 = 0.96f; os.hang_stiffness = 0.996f;
-        os.waist_flare_m = 0.008f; os.hem_flare_m = 0.010f;
+        os.waist_flare_m = 0.016f; os.hem_flare_m = 0.018f;
         os.straight_placket = true;
         break;
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
@@ -823,10 +837,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
                             os.primary_mat, static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware));
         }
       } else if (outfit == CharacterOutfitPreset::LukasCouncilCoat) {
-        // Left chest beveled patch pocket right below his pentagonal Union Council shield + twin lower hip pockets!
-        emit_patch_pocket(out_mesh, out_mesh, 0.104f, 1.242f, 0.036f, 0.042f, h_scale, os.primary_mat, 0u);
+        // Open-top mitered work-coat chest pocket right below his pentagonal Union Council shield + twin open hip pockets!
+        emit_patch_pocket(out_mesh, out_mesh, 0.104f, 1.242f, 0.036f, 0.042f, h_scale, os.primary_mat, 0u, false);
         for (float sx : {-1.0f, 1.0f}) {
-          emit_patch_pocket(out_mesh, out_mesh, sx * 0.114f, 0.955f, 0.042f, 0.050f, h_scale, os.primary_mat, 0u);
+          emit_patch_pocket(out_mesh, out_mesh, sx * 0.114f, 0.955f, 0.042f, 0.050f, h_scale, os.primary_mat, 0u, false);
         }
       } else if (outfit == CharacterOutfitPreset::MarekWarehouseQuilted ||
                  outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest ||
@@ -951,6 +965,20 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       res.total_triangles_added += props.indices.size() / 3u;
       ++res.layers_built;
       skel.parts.push_back(std::move(props));
+    }
+    if (outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest) {
+      ProceduralBoneMesh steth{};
+      steth.fma_id = "BS_CLOTH_STETHOSCOPE";
+      steth.name = "Clothing_HeroStethoscope";
+      steth.material = BoneMaterialKind::GearMetalHardware;
+      steth.hounsfield_units = 1200.0f;
+      emit_hannah_stethoscope(steth, na, base_mesh, out_mesh, live_chest_ref, h_scale, res);
+      if (!steth.positions.empty()) {
+        res.total_vertices_added += steth.positions.size() / 3u;
+        res.total_triangles_added += steth.indices.size() / 3u;
+        ++res.layers_built;
+        skel.parts.push_back(std::move(steth));
+      }
     }
   }
 

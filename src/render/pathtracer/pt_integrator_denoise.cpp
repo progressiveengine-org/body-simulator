@@ -24,8 +24,10 @@ struct PixelAov {
   float hit_mask = 0.0f;  // 1.0 = foreground anatomy/clothing, 0.0 = sky/background
 };
 
-/// Filmic AgX (Troy Sobotka) tone mapping curve matching the studio GPU PBR pipeline!
-inline V3 tonemap_agx(V3 x) noexcept {
+/// Filmic AgX (Troy Sobotka) + Kodak Portra 400 35mm photographic grade matching `shaders_post_sssss.cpp`!
+/// NOTE: Troy Sobotka's AgX 6th-order sigmoid ALREADY outputs display-referred sRGB `[0..1]` (18% linear grey
+/// maps to `~0.496`); applying a second `pow(x, 1/2.4)` on top causes washed-out double-gamma shadows!
+inline V3 tonemap_agx_srgb(V3 x) noexcept {
   x = {std::max(0.0f, x.x), std::max(0.0f, x.y), std::max(0.0f, x.z)};
   // AgX inset matrix
   V3 v{
@@ -48,19 +50,25 @@ inline V3 tonemap_agx(V3 x) noexcept {
   };
   v = {agx_poly(v.x), agx_poly(v.y), agx_poly(v.z)};
 
-  // AgX outset matrix
-  V3 o{
+  // AgX outset matrix -> display-encoded sRGB `[0..1]`
+  V3 o = clamp_v3({
       +1.19687900512017f * v.x - 0.0980208811401368f * v.y - 0.0990297440797205f * v.z,
       -0.0528968517574562f * v.x + 1.15190312990417f * v.y - 0.0989611768448433f * v.z,
       -0.0529716355144438f * v.x - 0.0980434501171241f * v.y + 1.15107367264116f * v.z,
-  };
-  return clamp_v3(o, 0.0f, 1.0f);
+  }, 0.0f, 1.0f);
+
+  // Subtle Kodak Portra 400 35mm look: crisp film contrast toe, subtle cool deep shadow & creamy warm highlight roll-off!
+  o = {std::pow(o.x, 1.065f), std::pow(o.y, 1.065f), std::pow(o.z, 1.065f)};
+  const float luma = luminance3(o);
+  const float sh_toe = (1.0f - smoothstep01(0.02f, 0.28f, luma)) * smoothstep01(0.0f, 0.05f, luma);
+  const float hi_roll = smoothstep01(0.60f, 0.96f, luma);
+  o = o * lerp3({1.0f, 1.0f, 1.0f}, {0.965f, 0.988f, 1.028f}, sh_toe * 0.40f);
+  o = o * lerp3({1.0f, 1.0f, 1.0f}, {1.015f, 1.003f, 0.982f}, hi_roll * 0.35f);
+  return clamp_v3(lerp3({luma, luma, luma}, o, 1.12f), 0.0f, 1.0f);
 }
 
-inline uint8_t linear_to_srgb8(float c) noexcept {
-  const float x = clamp01(c);
-  const float s = (x <= 0.0031308f) ? (x * 12.92f) : (1.055f * std::pow(x, 1.0f / 2.4f) - 0.055f);
-  return static_cast<uint8_t>(std::clamp(std::lround(s * 255.0f), 0L, 255L));
+inline uint8_t srgb01_to_u8(float c) noexcept {
+  return static_cast<uint8_t>(std::clamp(std::lround(clamp01(c) * 255.0f), 0L, 255L));
 }
 
 /// Optional infinite studio floor plane contact catcher (gives real grounded shadows under feet/boots!).
@@ -148,12 +156,10 @@ void trace_single_path(
 
     // Physical area-light self-emission (clinic daylight windows & overhead LED panels!)
     if (sp.emissive.x > 0.0f || sp.emissive.y > 0.0f || sp.emissive.z > 0.0f) {
-      const float em_scale = (bounce == 0 || prev_was_specular)
-                                 ? 1.0f
-                                 : ((opt.env_preset == PtEnvPreset::ClinicHannah &&
-                                     hit.mat_id == pt_env_mat::kClinicWindowLight)
-                                        ? 0.25f
-                                        : 0.75f);
+      const bool is_clinic_nee = (opt.env_preset == PtEnvPreset::ClinicHannah &&
+                                  (hit.mat_id == pt_env_mat::kClinicWindowLight ||
+                                   hit.mat_id == pt_env_mat::kClinicCeilingLight));
+      const float em_scale = (bounce == 0 || prev_was_specular) ? 1.0f : (is_clinic_nee ? 0.25f : 0.75f);
       rad = rad + throughput * sp.emissive * em_scale;
       break;
     }
@@ -167,7 +173,12 @@ void trace_single_path(
       const HdriKeySample ks = sample_hdri_key(opt, hit.pos, rng);
       const float ndl = dot3(hit.n_geom, ks.dir);
       if (ndl > 0.0f || sp.cls == BsdfClass::HairStrand) {
-        const Ray shadow_ray = Ray::make(hit.pos + hit.n_geom * 0.00045f, ks.dir, 1.5e-4f, ks.max_t);
+        // For backlit HairStrand TT transmission (`ndl <= 0`), offset past the ~1 mm strand along `ks.dir`
+        // so backlit blonde halos, flyaways & ponytails see the sun / clinic window instead of self-occluding!
+        const V3 s_orig = (sp.cls == BsdfClass::HairStrand && ndl <= 0.0f)
+                              ? (hit.pos + ks.dir * 0.0022f)
+                              : (hit.pos + hit.n_geom * 0.00045f);
+        const Ray shadow_ray = Ray::make(s_orig, ks.dir, 1.5e-4f, ks.max_t);
         if (!occluded_bvh(scene, shadow_ray, ray_counter)) {
           const V3 f_cos = eval_bsdf_direct(sp, hit, wo, ks.dir, opt.enable_random_walk_sss);
           const V3 contrib = throughput * f_cos * ks.radiance * (1.0f / std::max(0.25f, ks.pdf));
@@ -471,7 +482,7 @@ bool render_pathtraced_frame(
       c = c * (exp_mult * vig);
       lum_sum += static_cast<double>(luminance3(c));
 
-      V3 tm = tonemap_agx(c);
+      V3 tm = tonemap_agx_srgb(c);
       if (cam.film_grain_01 > 1e-5f) {
         const uint32_t h = static_cast<uint32_t>((x * 374761393u + y * 668265263u) ^ opt.seed);
         const float gn = (static_cast<float>((h ^ (h >> 13u)) & 0xFFu) / 127.5f) - 1.0f;
@@ -479,9 +490,9 @@ bool render_pathtraced_frame(
         tm = clamp_v3(tm + V3{gn, gn, gn} * (cam.film_grain_01 * shadow_w), 0.0f, 1.0f);
       }
 
-      out_rgba[idx * 4u + 0u] = linear_to_srgb8(tm.x);
-      out_rgba[idx * 4u + 1u] = linear_to_srgb8(tm.y);
-      out_rgba[idx * 4u + 2u] = linear_to_srgb8(tm.z);
+      out_rgba[idx * 4u + 0u] = srgb01_to_u8(tm.x);
+      out_rgba[idx * 4u + 1u] = srgb01_to_u8(tm.y);
+      out_rgba[idx * 4u + 2u] = srgb01_to_u8(tm.z);
       out_rgba[idx * 4u + 3u] = 255u;
     }
   }

@@ -209,13 +209,14 @@ GenotypePhenotype evaluate_human_genotype(const HumanGenotype& gt) noexcept {
   }
 
   // 7. Hair Eumelanin, Pheomelanin, Curl Class (EDAR/TCHH/PRSS53), Shaft Diameter & Age Graying (IRF4)
-  float h_eum = 0.88f;
-  h_eum -= 0.21f * static_cast<float>(s.rs12821256_kitlg_c);
-  h_eum -= 0.12f * static_cast<float>(s.rs16891982_slc45a2_g);
-  h_eum -= 0.09f * static_cast<float>(s.rs12913832_herc2_g);
-  h_eum -= 0.06f * static_cast<float>(s.rs12896399_slc24a4_t);
-  h_eum -= 0.14f * mc1r_dosage;
-  out.hair_eumelanin_01 = clampf(h_eum, 0.05f, 0.97f);
+  // Calibrated to real European honey/wheat blonde (`eum ~ 0.16..0.26`, avoiding artificial platinum washout!)
+  float h_eum = 0.90f;
+  h_eum -= 0.160f * static_cast<float>(s.rs12821256_kitlg_c);
+  h_eum -= 0.085f * static_cast<float>(s.rs16891982_slc45a2_g);
+  h_eum -= 0.065f * static_cast<float>(s.rs12913832_herc2_g);
+  h_eum -= 0.045f * static_cast<float>(s.rs12896399_slc24a4_t);
+  h_eum -= 0.075f * mc1r_dosage;
+  out.hair_eumelanin_01 = clampf(h_eum, 0.11f, 0.97f);
   // KITLG rs12821256 dilutes eumelanin (blonde/light brown) without inducing red pheomelanin;
   // MC1R hair pheomelanin switch is biologically recessive (Duffy et al. 2004, Sulem et al. 2007):
   // heterozygous carriers (1 allele, e.g. Hannah Moeller) express freckles + fair skin with subtle warm

@@ -202,14 +202,14 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sky_gain = 1.08f;
       break;
     case PtHdriPreset::CourtyardAfternoon:
-      // Lukas reference: warm golden late-afternoon sun from viewer's upper-right + crisp pale azure German sky!
+      // Lukas reference: crisp warm golden late-afternoon sun from viewer's upper-right + soft pale European sky!
       sun_dir = norm3({0.64f, 0.45f, 0.62f});
-      zenith  = {0.42f, 0.66f, 1.05f};
-      horizon = {1.12f, 1.08f, 0.98f};
-      ground  = {0.26f, 0.25f, 0.22f};
-      sun_col = {6.4f, 4.85f, 3.10f};
-      sun_sharp = 64.0f;
-      sky_gain = 1.18f;
+      zenith  = {0.34f, 0.54f, 0.88f};
+      horizon = {0.82f, 0.80f, 0.75f};
+      ground  = {0.22f, 0.21f, 0.19f};
+      sun_col = {8.5f, 6.4f, 4.0f};
+      sun_sharp = 72.0f;
+      sky_gain = 0.64f;
       break;
     case PtHdriPreset::ClinicDaylight:
       // Hannah reference: bright overcast 6300K hospital-window sky from viewer's LEFT + warm cream bounce!
@@ -255,22 +255,39 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
 }
 
 HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng& rng) noexcept {
-  // Real physical area-light NEE onto the twin giant left hospital daylight windows inside `ClinicHannah`!
+  // Real physical 2-light MIS NEE inside `ClinicHannah`: 80% twin giant left daylight windows + 20% overhead LED panels!
   if (opt.env_preset == PtEnvPreset::ClinicHannah) {
     const float u1 = rng.next_f();
     const float u2 = rng.next_f();
-    const bool front_win = (rng.next_f() < 0.55f);
-    const float wz = front_win ? (-0.02f + u1 * 2.00f) : (-2.44f + u1 * 2.08f);
-    const float wy = opt.floor_y_m + 0.90f + u2 * 1.92f;
-    const V3 win_pt{-2.35f, wy, wz};
-    const V3 to_w = win_pt - hit_pos;
-    const float d2 = std::max(0.04f, dot3(to_w, to_w));
-    const float d = std::sqrt(d2);
-    const V3 dir = to_w * (1.0f / d);
-    const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
-    constexpr float kWindowAreaM2 = 7.80f;
-    const float pdf = std::clamp(d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-    return {dir, {3.85f, 4.15f, 4.55f}, pdf, std::max(0.05f, d - 0.12f)};
+    const float pick = rng.next_f();
+    if (pick < 0.80f) {
+      const bool front_win = (pick < 0.48f);
+      const float wz = front_win ? (-0.82f + u1 * 2.66f) : (-3.32f + u1 * 2.14f);
+      const float wy = opt.floor_y_m + 0.88f + u2 * 1.64f;
+      const V3 win_pt{-1.24f, wy, wz};
+      const V3 to_w = win_pt - hit_pos;
+      const float d2 = std::max(0.04f, dot3(to_w, to_w));
+      const float d = std::sqrt(d2);
+      const V3 dir = to_w * (1.0f / d);
+      const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
+      constexpr float kWindowAreaM2 = 7.85f;
+      const float pdf = std::clamp(0.80f * d2 / (kWindowAreaM2 * cos_w), 0.10f, 40.0f);
+      return {dir, {4.55f, 4.85f, 5.25f}, pdf, std::max(0.05f, d - 0.12f)};
+    } else {
+      // Front-right & rear overhead clinic LED diffuser panels for soft clinical fill (preserving left-window modeling!)
+      const bool front_led = (pick < 0.92f);
+      const float lx = front_led ? (-0.10f + u1 * 1.05f) : (0.15f + u1 * 0.67f);
+      const float lz = front_led ? (0.25f + u2 * 1.25f) : (-2.10f + u2 * 1.50f);
+      const V3 led_pt{lx, opt.floor_y_m + 2.715f, lz};
+      const V3 to_l = led_pt - hit_pos;
+      const float d2 = std::max(0.04f, dot3(to_l, to_l));
+      const float d = std::sqrt(d2);
+      const V3 dir = to_l * (1.0f / d);
+      const float cos_l = std::max(0.08f, dir.y);  // Ceiling LED faces -Y downward
+      constexpr float kCeilingLedAreaM2 = 2.32f;
+      const float pdf = std::clamp(0.20f * d2 / (kCeilingLedAreaM2 * cos_l), 0.10f, 40.0f);
+      return {dir, {0.85f, 0.88f, 0.85f}, pdf, std::max(0.05f, d - 0.08f)};
+    }
   }
 
   V3 key_local = norm3({0.44f, 0.58f, 0.68f});
@@ -299,9 +316,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       rad = {2.55f, 2.60f, 2.70f};
       break;
     case PtHdriPreset::CourtyardAfternoon:
+      // Physical golden afternoon sun disk (~4.3 deg cone -> solid_angle 0.0176 sr -> ~2.3x sky irradiance ratio!)
       key_local = norm3({0.64f, 0.45f, 0.62f});
-      cone_rad = 0.085f;
-      rad = {6.1f, 4.65f, 3.05f};
+      cone_rad = 0.075f;
+      rad = {132.0f, 98.0f, 58.0f};
       break;
     case PtHdriPreset::ClinicDaylight:
       key_local = norm3({-0.86f, 0.34f, 0.38f});
@@ -425,25 +443,52 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         sp.clearcoat_rough = 0.09f;
       }
 
-      // Micro-relief pore/wrinkle/cristae normal perturbation + zonal sebum roughness!
-      const float bump_amp = 0.14f + 0.10f * ger_el;
+      // Micro-relief pore/wrinkle/cristae normal perturbation + Dual-Lobe Epidermal + Hydro-Lipid Sebum Oil Film!
+      const float bump_amp = 0.15f + 0.11f * ger_el;
       sp.bump_n = norm3(hit.n_shade + ob.t * (gx * bump_amp) + ob.b * (gy * bump_amp));
-      rough = std::clamp(0.46f - 0.14f * map_seb * sebum - 0.14f * lip_mask + 0.10f * (1.0f - cav_occ) + 0.08f * ger_el, 0.18f, 0.68f);
-      sp.spec_weight = 0.44f * cav_occ;
+      const float oil_zone = clamp01(map_seb * sebum * (1.0f - 0.58f * ger_el));
+      rough = std::clamp(0.49f - 0.13f * oil_zone - 0.14f * lip_mask + 0.11f * (1.0f - cav_occ) + 0.08f * ger_el, 0.22f, 0.70f);
+      sp.spec_weight = 0.42f * cav_occ;
+      // Phase L&H-3 Secondary Hydro-Lipid Sebum Film Lobe (sharp micro-glints on nose tip, alae, glabella & malar peaks!)
+      const float skin_oil_cc = clamp01(oil_zone * 0.36f * cav_occ) * (1.0f - lip_mask);
+      if (skin_oil_cc > sp.clearcoat_weight) {
+        sp.clearcoat_weight = skin_oil_cc;
+        sp.clearcoat_rough = std::clamp(0.22f - 0.10f * oil_zone + 0.06f * (1.0f - cav_occ), 0.11f, 0.28f);
+      }
     } else {
-      // Whole-body analytical Beer-Lambert chromophore optics + multi-scale pore & cristae-cutis micro-relief
+      // Whole-body, neck, clavicle, forearm & hand analytical Beer-Lambert optics + dual-scale cristae micro-relief,
+      // subtle Fitzpatrick I-III sun-exposed freckling, dorsal venous subdermal tint & hydro-lipid sebum clearcoat!
+      const float freck_01 = (skin_act > 0.5f) ? clamp01(opt.skin.surface[0]) : 0.0f;
+      const float fair_vis = std::clamp(1.08f - mel * 2.4f, 0.15f, 1.0f);
+      // Subtle organic ephelides freckles on sun-exposed neck/upper chest/forearms/hands for freckled genotypes (Hannah!)
+      float body_freck = 0.0f;
+      if (freck_01 > 0.15f && fair_vis > 0.25f) {
+        const float f_hi = vnoise3(hit.pos * 195.0f + V3{3.1f, 6.7f, 1.4f});
+        const float f_lo = vnoise3(hit.pos * 46.0f + V3{1.9f, 2.3f, 8.1f});
+        body_freck = smoothstep01(0.76f, 0.92f, f_hi) * smoothstep01(0.38f, 0.78f, f_lo) * freck_01 * fair_vis * 0.055f;
+      }
+      // Subtle cool subdermal venous plexus filaments on thin hand/forearm/neck skin + warm distal extremity blush!
+      const float vein_n = 1.0f - std::fabs(fbm3(hit.pos * 54.0f + V3{11.2f, 3.8f, 5.1f}) - 0.5f) * 2.0f;
+      const float vein_w = std::pow(clamp01(vein_n), 8.0f) * fair_vis * (1.0f - 0.50f * ger_el);
       const V3 dermis_ref = lerp3({0.88f, 0.74f, 0.66f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
-      const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f, 0.008f, 0.52f) +
-                                V3{-0.55f, -1.45f, -2.65f} * pheo);
-      const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} * std::clamp(hb * (0.95f + 0.25f * mottle_hb) + 0.20f * flush_s, 0.08f, 1.5f));
+      const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f + body_freck, 0.008f, 0.52f) +
+                                V3{-0.55f, -1.45f, -2.65f} * (pheo + body_freck * 0.45f));
+      const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} * std::clamp(hb * (0.95f + 0.28f * mottle_hb) + 0.20f * flush_s, 0.08f, 1.5f));
       skin_col = dermis_ref * mel_att * hb_att;
+      skin_col = lerp3(skin_col, skin_col * V3{0.87f, 0.94f, 0.99f}, vein_w * 0.22f);
 
-      const float g1 = vnoise3(hit.pos * 310.0f + V3{1.3f, 0.0f, 0.0f}) - vnoise3(hit.pos * 310.0f);
-      const float g2 = vnoise3(hit.pos * 310.0f + V3{0.0f, 1.3f, 0.0f}) - vnoise3(hit.pos * 310.0f);
-      const float pore_amp = 0.10f + 0.08f * ger_el;
+      // Dual-scale epidermal micro-relief (primary cristae diamonds + fine pore/knuckle grain)
+      const float g1 = (vnoise3(hit.pos * 260.0f + V3{1.3f, 0.0f, 0.0f}) - vnoise3(hit.pos * 260.0f)) * 0.68f +
+                       (vnoise3(hit.pos * 540.0f + V3{0.7f, 0.0f, 0.0f}) - vnoise3(hit.pos * 540.0f)) * 0.32f;
+      const float g2 = (vnoise3(hit.pos * 260.0f + V3{0.0f, 1.3f, 0.0f}) - vnoise3(hit.pos * 260.0f)) * 0.68f +
+                       (vnoise3(hit.pos * 540.0f + V3{0.0f, 0.7f, 0.0f}) - vnoise3(hit.pos * 540.0f)) * 0.32f;
+      const float pore_amp = 0.11f + 0.08f * ger_el;
       sp.bump_n = norm3(hit.n_shade + ob.t * (g1 * pore_amp) + ob.b * (g2 * pore_amp));
-      rough = std::clamp(0.44f - 0.10f * sebum + 0.09f * ger_el + 0.03f * mottle_mac, 0.22f, 0.68f);
-      sp.spec_weight = 0.38f;
+      const float body_oil = clamp01(sebum * (0.48f + 0.32f * (mottle_mac + 0.5f)) * (1.0f - 0.55f * ger_el));
+      rough = std::clamp(0.45f - 0.10f * body_oil + 0.09f * ger_el + 0.03f * mottle_mac, 0.24f, 0.68f);
+      sp.spec_weight = 0.40f;
+      sp.clearcoat_weight = clamp01(body_oil * 0.20f);
+      sp.clearcoat_rough = std::clamp(0.24f - 0.06f * body_oil, 0.16f, 0.30f);
     }
 
     if (jaund > 0.01f) skin_col = lerp3(skin_col, skin_col * V3{1.05f, 0.94f, 0.42f}, jaund * 0.65f);
@@ -527,263 +572,34 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     return sp;
   }
 
-  // 4. Keratin Hair Strands (Multi-Bounce Chiang/Marschner + Phase RT3 Per-Strand Melanin Jitter!)
+  // 4. Keratin Hair Strands (Multi-Bounce Chiang/Marschner + Canopy Depth + Root-to-Tip Sun Bleaching!)
   if (m == M::HairStrand || m == M::HairStrandGray || m == M::HairVellusPeachFuzz) {
     sp.cls = BsdfClass::HairStrand;
     const float strand_var = hash31({std::floor(hit.pos.x * 260.0f), std::floor(hit.pos.z * 260.0f), static_cast<float>(hit.tri_idx % 97u)}) - 0.5f;
     if (m == M::HairStrandGray) {
-      sp.albedo = clamp_v3(V3{0.74f, 0.74f, 0.76f} * (1.0f + 0.14f * strand_var), 0.25f, 0.94f);
+      sp.albedo = clamp_v3(V3{0.74f, 0.74f, 0.76f} * (0.56f + 0.48f * hit.ao) * (1.0f + 0.14f * strand_var), 0.22f, 0.94f);
     } else if (m == M::HairVellusPeachFuzz) {
       sp.albedo = {0.86f, 0.76f, 0.64f};
     } else {
       const V3 base_h = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.018f, 0.92f);
-      // Natural biological strand-to-strand eumelanin variation (+ subtle warm sun-bleached tip lift)
-      const float tip_lift = clamp01(hit.v_uv) * 0.14f;
+      // Canopy optical depth & biological root-to-tip melanin gradient (`hit.ao`: ~0.15 lashes/brows -> ~0.95 sunlit tips!)
+      // Deep inner roots, eyebrows & eyelashes naturally stay rich warm ash-brown/taupe while sunlit outer crown glows honey-gold!
+      const float root_depth = 0.24f + 0.80f * clamp01(hit.ao);
+      const float tip_lift = smoothstep01(0.66f, 0.96f, hit.ao) * 0.22f;
       const V3 jittered = {
-          base_h.x * (1.0f + 0.24f * strand_var + tip_lift),
-          base_h.y * (1.0f + 0.22f * strand_var + tip_lift * 0.92f),
-          base_h.z * (1.0f + 0.18f * strand_var + tip_lift * 0.75f),
+          base_h.x * root_depth * (1.0f + 0.24f * strand_var + tip_lift),
+          base_h.y * root_depth * (1.0f + 0.22f * strand_var + tip_lift * 0.92f),
+          base_h.z * root_depth * (1.0f + 0.18f * strand_var + tip_lift * 0.74f),
       };
-      sp.albedo = clamp_v3(jittered, 0.015f, 0.94f);
+      sp.albedo = clamp_v3(jittered, 0.010f, 0.90f);
     }
     sp.roughness = std::clamp(opt.hair.hair_params[2] + 0.04f * strand_var, 0.16f, 0.45f);
     sp.spec_weight = 0.44f;
     return sp;
   }
 
-  // 5. Woven & Knit Textiles (`188..193u` - Estevez-Kulla Charlie Microfiber Sheen + Phase RT3 Twill/Rib Weave!)
-  if (m == M::ClothLayer0Cotton || m == M::ClothLayer0Heavy || m == M::ClothLayer1Shirt ||
-      m == M::ClothLayer1Knit || m == M::ClothLayer2Trousers || m == M::ClothLayer3Accent ||
-      m == M::ModestyGarment) {
-    sp.cls = BsdfClass::ClothCharlie;
-    std::array<float, 4> c{0.15f, 0.17f, 0.22f, 0.25f};
-    if (m == M::ClothLayer0Cotton || m == M::ClothLayer0Heavy) c = opt.cloth.cloth_color0;
-    else if (m == M::ClothLayer1Shirt || m == M::ClothLayer1Knit) c = opt.cloth.cloth_color1;
-    else if (m == M::ClothLayer2Trousers) c = opt.cloth.cloth_color2;
-    else if (m == M::ClothLayer3Accent) c = opt.cloth.cloth_color3;
-
-    V3 base_c{c[0], c[1], c[2]};
-    const float macro_wear = vnoise3(hit.pos * 14.0f) - 0.5f;
-    const float base_luma = luminance3(base_c);
-    float wv_u = std::sin(hit.pos.x * 380.0f) * std::sin(hit.pos.y * 380.0f);
-    float wv_v = macro_wear;
-    float custom_rough = -1.0f;
-    float custom_sheen = -1.0f;
-
-    // Phase L&H-2 High-Resolution 2D Procedural Printed A4 Clipboard Paper (`vertex_uv` > 0.01)!
-    if (m == M::ClothLayer1Shirt && hit.u_uv > 0.01f && hit.v_uv > 0.01f) {
-      sp.cls = BsdfClass::DiffuseOpaque;
-      const float paper_grain = (vnoise3(hit.pos * 180.0f) - 0.5f) * 0.03f;
-      V3 paper{0.84f + paper_grain, 0.83f + paper_grain, 0.80f + paper_grain};
-      const float v = clamp01((hit.v_uv - 0.02f) / 0.96f);  // 0 bottom -> 1 top
-      if (hit.u_uv < 0.50f) {
-        // Lukas Weber: German Municipal Street Map (upper 58%) + Printed Baunatal Council Roster (lower 42%)!
-        const float u = clamp01((hit.u_uv - 0.02f) / 0.46f);
-        const bool in_margin = (u < 0.06f || u > 0.94f || v < 0.05f || v > 0.93f);
-        if (!in_margin && v > 0.42f) {
-          // Top map viewport box
-          const float mu = (u - 0.06f) / 0.88f;
-          const float mv = (v - 0.42f) / 0.51f;
-          paper = {0.82f, 0.81f, 0.76f};  // Warm cartographic paper tint
-          // Green municipal park & forest parcels
-          const float park_n = vnoise3({mu * 4.5f + 1.2f, mv * 4.5f + 2.7f, 0.5f});
-          if (park_n > 0.64f) paper = {0.58f, 0.72f, 0.52f};
-          // Pale blue Bauna stream winding across lower-right map
-          const float river_y = 0.28f + 0.16f * std::sin(mu * 4.8f + 0.6f);
-          if (std::fabs(mv - river_y) < 0.026f) paper = {0.52f, 0.68f, 0.80f};
-          // City blocks & primary/secondary road network
-          const float gx = std::fabs(std::sin((mu * 5.2f + mv * 0.6f) * kPi));
-          const float gy = std::fabs(std::sin((mv * 4.4f - mu * 0.5f) * kPi));
-          if (gx < 0.075f || gy < 0.085f) paper = {0.26f, 0.27f, 0.29f};
-          // Warm yellow arterial highway crossing
-          const float main_y = 0.62f + 0.12f * mu;
-          if (std::fabs(mv - main_y) < 0.022f) paper = {0.86f, 0.74f, 0.34f};
-          // Crisp dark border frame around map viewport
-          if (mu < 0.018f || mu > 0.982f || mv < 0.022f || mv > 0.978f) paper = {0.16f, 0.17f, 0.19f};
-        } else if (!in_margin) {
-          // Lower printed council roster table rows + column dividers + simulated text ink!
-          const float tu = (u - 0.06f) / 0.88f;
-          const float tv = (v - 0.05f) / 0.34f;
-          const float row_f = tv * 9.0f;
-          const float row_fr = row_f - std::floor(row_f);
-          if (row_fr < 0.09f || tv > 0.96f || tu < 0.015f || tu > 0.985f || std::fabs(tu - 0.34f) < 0.010f) {
-            paper = {0.20f, 0.22f, 0.25f};
-          } else if (row_fr > 0.35f && row_fr < 0.68f && tu > 0.04f && tu < 0.86f) {
-            const float word_n = vnoise3({tu * 36.0f, std::floor(row_f) * 3.7f, 1.3f});
-            if (word_n > 0.42f) paper = {0.24f, 0.25f, 0.28f};
-          }
-        }
-      } else {
-        // Hannah Moeller: Crisp Printed German Clinical Intake & Triage Chart w/ Table, Text & Blue Ink Notes!
-        const float u = clamp01((hit.u_uv - 0.52f) / 0.46f);
-        const bool in_margin = (u < 0.07f || u > 0.93f || v < 0.06f || v > 0.91f);
-        if (!in_margin) {
-          const float tu = (u - 0.07f) / 0.86f;
-          const float tv = (v - 0.06f) / 0.85f;
-          if (tv > 0.91f && tv < 0.965f) {
-            // Bold dark hospital header strip
-            paper = (tu < 0.68f) ? V3{0.18f, 0.22f, 0.28f} : V3{0.68f, 0.72f, 0.76f};
-          } else if (tv < 0.88f) {
-            const float row_f = tv * 18.0f;
-            const float row_fr = row_f - std::floor(row_f);
-            const int row_i = static_cast<int>(std::floor(row_f));
-            if (row_fr < 0.065f || tu < 0.012f || tu > 0.988f || std::fabs(tu - 0.38f) < 0.008f) {
-              paper = {0.24f, 0.26f, 0.30f};
-            } else if (row_fr > 0.32f && row_fr < 0.68f && tu > 0.03f && tu < 0.92f) {
-              const float wn = vnoise3({tu * 42.0f, static_cast<float>(row_i) * 4.1f, 2.9f});
-              if (tu < 0.35f && wn > 0.38f) {
-                paper = {0.22f, 0.24f, 0.27f};  // Printed German field labels
-              } else if (tu > 0.41f && tu < 0.84f && wn > 0.48f) {
-                // Handwritten blue ballpoint clinical chart notes & vitals!
-                paper = ((row_i % 3) == 1) ? V3{0.14f, 0.26f, 0.56f} : V3{0.25f, 0.27f, 0.31f};
-              }
-            }
-          }
-        }
-      }
-      sp.albedo = clamp_v3(paper, 0.05f, 0.94f);
-      sp.roughness = 0.86f;
-      sp.spec_weight = 0.14f;
-      sp.ior = 1.44f;
-      sp.bump_n = hit.n_shade;
-      return sp;
-    }
-    if (m == M::ClothLayer1Shirt && base_luma > 0.65f) {
-      // Crisp matte white cotton medical scrub poplin (Hannah top & trousers!): fine plain cotton weave!
-      wv_u = std::sin(hit.pos.x * 460.0f) * 0.72f;
-      wv_v = std::sin(hit.pos.y * 460.0f) * 0.72f;
-      custom_rough = 0.79f;
-      custom_sheen = 0.30f;
-    } else if (m == M::ClothLayer2Trousers) {
-      if (base_luma > 0.58f) {
-        // Crisp matte-soft white cotton medical scrub trousers — fine plain cotton weave, ZERO indigo fade!
-        wv_u = std::sin(hit.pos.x * 460.0f) * 0.75f;
-        wv_v = std::sin(hit.pos.y * 460.0f) * 0.75f;
-        custom_rough = 0.78f;
-        custom_sheen = 0.28f;
-      } else if (base_c.y > base_c.z * 1.15f && base_luma < 0.28f) {
-        // Olive-drab waffle-knit thermal shirt sleeves & V-neck peek (Hannah!): true 3D square waffle relief!
-        const float wx = std::sin(hit.pos.x * 290.0f + hit.pos.z * 220.0f);
-        const float wy = std::sin(hit.pos.y * 290.0f);
-        const float waffle = wx * wy;
-        wv_u = wx * 1.45f;
-        wv_v = wy * 1.45f;
-        base_c = base_c * (0.86f + 0.24f * (0.5f + 0.5f * waffle));
-        custom_rough = 0.88f;
-        custom_sheen = 0.48f;
-      } else {
-        // 45-deg diagonal faded indigo denim twill + subtle thigh vertical slub fade + hip whiskering (Lukas!)
-        const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
-        const float slub = vnoise3({hit.pos.x * 48.0f, hit.pos.y * 9.0f, hit.pos.z * 48.0f}) - 0.5f;
-        const float thigh_fade = smoothstep01(-0.08f, -0.35f, hit.pos.y) * (1.0f - smoothstep01(-0.55f, -0.78f, hit.pos.y)) *
-                                 clamp01(hit.n_shade.z);
-        wv_u = diag * 1.35f;
-        wv_v = std::sin((hit.pos.x - hit.pos.y) * 260.0f) * 0.45f;
-        base_c = lerp3(base_c, base_c * 1.32f + V3{0.035f, 0.042f, 0.058f},
-                       clamp01(0.5f + 0.5f * diag) * 0.16f + thigh_fade * 0.18f + std::max(0.0f, slub) * 0.10f);
-      }
-    } else if (m == M::ClothLayer1Knit) {
-      const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
-      const bool is_heather_marl = (std::fabs(base_c.x - base_c.z) < 0.06f && base_luma > 0.16f && base_luma < 0.58f);
-      if (is_olive_thermal) {
-        // Horizontal waffle-knit thermal shirt (Hannah sleeves & V-neck peek!): true 3D square waffle relief!
-        const float wx = std::sin(hit.pos.x * 290.0f + hit.pos.z * 220.0f);
-        const float wy = std::sin(hit.pos.y * 290.0f);
-        const float waffle = wx * wy;
-        wv_u = wx * 1.45f;
-        wv_v = wy * 1.45f;
-        base_c = base_c * (0.86f + 0.24f * (0.5f + 0.5f * waffle));
-        custom_rough = 0.88f;
-        custom_sheen = 0.48f;
-      } else if (is_heather_marl) {
-        // Salt-and-pepper heather marl wool sweater (Lukas!): authentic 2-tone twisted charcoal & pale-oatmeal yarn flecks!
-        const float jersey = std::sin(hit.pos.x * 340.0f + hit.pos.z * 260.0f);
-        const float purl = std::sin(hit.pos.y * 490.0f);
-        const float fleck_a = vnoise3(hit.pos * 235.0f);
-        const float fleck_b = vnoise3(hit.pos * 470.0f + V3{4.2f, 1.9f, 7.1f});
-        const float marl = (fleck_a * 0.62f + fleck_b * 0.38f) - 0.5f;
-        wv_u = jersey * 1.45f;
-        wv_v = purl * 1.15f;
-        base_c = base_c * (0.84f + 0.46f * marl + 0.12f * (0.5f + 0.5f * jersey));
-        custom_rough = 0.89f;
-        custom_sheen = 0.64f;
-      } else {
-        // Chunky vertical cable/rib knit wales & horizontal purl loops
-        const float rib = std::sin(hit.pos.x * 240.0f + hit.pos.z * 180.0f);
-        const float purl = std::sin(hit.pos.y * 460.0f);
-        wv_u = rib * 1.65f;
-        wv_v = purl * 1.15f;
-        base_c = base_c * (0.90f + 0.16f * (0.5f + 0.5f * rib));
-      }
-    } else if (m == M::ClothLayer0Heavy) {
-      // Felted boiled wool coat (Lukas) or heavy ripstop tactical vest (Hannah): subtle brushed wool fiber nap!
-      const float nap = vnoise3(hit.pos * 190.0f) - 0.5f;
-      const float fine = vnoise3(hit.pos * 420.0f) - 0.5f;
-      wv_u = nap * 1.25f;
-      wv_v = fine * 1.10f;
-      base_c = base_c * (0.94f + 0.14f * nap);
-      custom_rough = 0.84f;
-      custom_sheen = 0.56f;
-    } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
-      // Sky-blue matte-satin nitrile medical exam gloves (Hannah!): smooth synthetic elastomer sheen, zero wool fuzz!
-      sp.cls = BsdfClass::DiffuseOpaque;
-      sp.albedo = clamp_v3(base_c * (0.86f + 0.14f * hit.ao), 0.02f, 0.94f);
-      sp.roughness = 0.34f;
-      sp.spec_weight = 0.54f;
-      sp.ior = 1.46f;
-      sp.bump_n = hit.n_shade;
-      return sp;
-    }
-    if (m == M::ClothLayer1Shirt && opt.cloth.cloth_pattern[0] > 0.3f) {
-      const float px = std::fabs(std::sin(hit.pos.x * 78.0f));
-      const float py = std::fabs(std::sin(hit.pos.y * 78.0f));
-      const float stripe = smoothstep01(0.76f, 0.94f, std::max(px, py));
-      base_c = lerp3(base_c, base_c * 0.28f, stripe * opt.cloth.cloth_pattern[0] * 0.72f);
-    }
-    if (opt.cloth.cloth_pattern[2] > 0.1f) {
-      const float grime = smoothstep01(0.35f, 0.85f, vnoise3(hit.pos * 9.5f)) * opt.cloth.cloth_pattern[2];
-      base_c = base_c * (1.0f - 0.32f * grime);
-    }
-    const Onb ob = Onb::from_normal(hit.n_shade);
-    sp.bump_n = norm3(hit.n_shade + ob.t * (wv_u * 0.060f) + ob.b * (wv_v * 0.042f));
-    sp.albedo = clamp_v3(base_c * (0.84f + 0.16f * hit.ao) * (1.0f + 0.08f * macro_wear), 0.01f, 0.95f);
-    sp.roughness = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
-    sp.sheen_weight = (custom_sheen > 0.0f) ? custom_sheen : ((m == M::ClothLayer1Knit) ? 0.62f : 0.36f);
-    sp.sheen_tint = lerp3(sp.albedo, {0.95f, 0.95f, 0.96f}, 0.55f);
-    return sp;
-  }
-
-  // 6. Distressed Saddle Leather / Matte Black Tactical Nylon & Rubber / Natural Birch Wood (`194u`) & Metal (`195u`)
-  if (m == M::GearLeather) {
-    sp.cls = BsdfClass::DiffuseOpaque;
-    if (hit.ao > 0.895f) {
-      // Natural warm birch plywood clipboard (Lukas!) with crisp horizontal wood-grain streaks!
-      const float wg = vnoise3({hit.pos.x * 22.0f, hit.pos.y * 140.0f, hit.pos.z * 22.0f}) - 0.5f;
-      sp.albedo = clamp_v3(V3{0.56f, 0.41f, 0.26f} * (0.90f + 0.22f * wg), 0.12f, 0.82f);
-      sp.roughness = std::clamp(0.54f + 0.08f * wg, 0.38f, 0.72f);
-      sp.spec_weight = 0.28f;
-      sp.ior = 1.46f;
-    } else if (hit.ao < 0.755f) {
-      // Matte black tactical nylon webbing, stethoscope tubing, Motorola radio & trauma shear rings!
-      const float grain = vnoise3(hit.pos * 180.0f) - 0.5f;
-      sp.albedo = clamp_v3(V3{0.036f, 0.038f, 0.042f} * (0.90f + 0.20f * grain), 0.012f, 0.12f);
-      sp.roughness = std::clamp(0.46f + 0.08f * grain, 0.30f, 0.66f);
-      sp.spec_weight = 0.44f;
-      sp.ior = 1.49f;
-    } else {
-      const float grain = vnoise3(hit.pos * 140.0f) - 0.5f;
-      sp.albedo = clamp_v3(V3{0.14f, 0.075f, 0.042f} * (0.85f + 0.25f * grain) * (0.75f + 0.25f * hit.ao), 0.01f, 0.45f);
-      sp.roughness = std::clamp(0.42f + 0.10f * grain, 0.25f, 0.62f);
-      sp.spec_weight = 0.52f;
-      sp.ior = 1.48f;
-    }
-    return sp;
-  }
-  if (m == M::GearMetalHardware) {
-    sp.cls = BsdfClass::MetalHardware;
-    sp.albedo = {0.68f, 0.69f, 0.72f};
-    sp.metallic = 0.92f;
-    sp.roughness = 0.24f;
+  // 5 & 6. Woven/Knit Textiles, UV-Printed A4 Clipboard Documents, Birch Wood, Tactical Nylon & Brushed Hardware
+  if (eval_pt_textile_or_gear_material(hit, opt, sp)) {
     return sp;
   }
 
@@ -860,11 +676,12 @@ V3 eval_bsdf_direct(
     const float th_h = 0.5f * (std::asin(sin_ti) + std::asin(sin_to));
     const float r_lobe = std::exp(-std::pow((th_h + 0.055f) / 0.14f, 2.0f));
     const float trt_lobe = std::exp(-std::pow((th_h - 0.085f) / 0.24f, 2.0f));
-    const float tt_back = smoothstep01(-0.15f, -0.95f, dot3(wi, wo));
+    const float tt_back = smoothstep01(-0.12f, -0.92f, dot3(wi, wo));
+    const float fly_rim = smoothstep01(0.72f, 0.96f, hit.ao);
     const float wrap = clamp01((ndl + 0.45f) / 1.45f);
-    const V3 diff = sp.albedo * (kInvPi * (0.52f * wrap + 0.48f * tt_back));
+    const V3 diff = sp.albedo * (kInvPi * (0.50f * wrap + (0.52f + 0.42f * fly_rim) * tt_back));
     const V3 spec = V3{0.26f, 0.25f, 0.24f} * (r_lobe * std::max(0.0f, ndl)) +
-                    sp.albedo * (0.42f * trt_lobe * wrap);
+                    sp.albedo * (0.44f * trt_lobe * wrap);
     return diff + spec;
   }
 

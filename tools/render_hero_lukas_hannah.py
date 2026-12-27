@@ -59,9 +59,27 @@ def save_grid(out_path: str, title: str, items: list, cols: int, cell_w: int, ce
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v148"
-    spp = sys.argv[2] if len(sys.argv) > 2 else "48"
-    skin_res = sys.argv[3] if len(sys.argv) > 3 else "4096"
+    # Supports positional args `[tag] [spp] [skin_res]` plus optional `--only <shot>` or `--composite-only`
+    # so GitHub Actions can render all 5 hero portraits in parallel across 5 matrix runners (~3x faster!).
+    pos_args = []
+    only_shot = ""
+    composite_only = False
+    argv = sys.argv[1:]
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--only" and i + 1 < len(argv):
+            only_shot = argv[i + 1]
+            i += 2
+        elif argv[i] == "--composite-only":
+            composite_only = True
+            i += 1
+        else:
+            pos_args.append(argv[i])
+            i += 1
+
+    tag = pos_args[0] if len(pos_args) > 0 else "v149"
+    spp = pos_args[1] if len(pos_args) > 1 else "48"
+    skin_res = pos_args[2] if len(pos_args) > 2 else "4096"
     out = os.path.join("hero_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -80,36 +98,45 @@ def main() -> int:
     p_hface = f"{out}/{tag}_hero05_hannah_face_macro.png"
 
     jobs = [
-        ("01 Lukas Courtyard Plaza (Ref 1, 3:4)",
+        ("lukas_courtyard", "01 Lukas Courtyard Plaza (Ref 1, 3:4)",
          base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
                  "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--light-yaw", "0",
                  "--gaze-yaw", "5", "--yaw", "0", "--pitch", "1", "--cam-y", "0.43", "--dist", "1.68",
                  "--fov", "32", "--pt-aperture", "9.5", "--width", "768", "--height", "1024", "--out", p_lukas]),
-        ("02 Hannah Clinic Hip Clipboard (Ref 2, 3:4)",
+        ("hannah_hip", "02 Hannah Clinic Hip Clipboard (Ref 2, 3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
                  "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--gaze-camera",
                  "--yaw", "0", "--pitch", "1", "--cam-y", "0.42", "--dist", "1.64",
                  "--fov", "32", "--pt-aperture", "10.5", "--width", "768", "--height", "1024", "--out", p_han1]),
-        ("03 Hannah Clinic Chest Clipboard (Ref 3, 3:4)",
+        ("hannah_chest", "03 Hannah Clinic Chest Clipboard (Ref 3, 3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_chest_clipboard",
                  "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--gaze-camera",
                  "--yaw", "0", "--pitch", "1", "--cam-y", "0.42", "--dist", "1.64",
                  "--fov", "32", "--pt-aperture", "10.5", "--width", "768", "--height", "1024", "--out", p_han2]),
-        ("04 Lukas Face/Hair/Skin 4K Macro (3:4)",
+        ("lukas_macro", "04 Lukas Face/Hair/Skin 4K Macro (3:4)",
          base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
                  "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--light-yaw", "0",
                  "--gaze-yaw", "4", "--yaw", "2", "--pitch", "1", "--cam-y", "0.675", "--cam-z", "0.05",
                  "--dist", "0.62", "--fov", "22", "--pt-aperture", "4.5", "--width", "768", "--height", "1024", "--out", p_lface]),
-        ("05 Hannah Face/Eyes/Hair 4K Macro (3:4)",
+        ("hannah_macro", "05 Hannah Face/Eyes/Hair 4K Macro (3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
                  "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--gaze-camera",
                  "--yaw", "0", "--pitch", "1", "--cam-y", "0.678", "--cam-z", "0.05",
                  "--dist", "0.58", "--fov", "22", "--pt-aperture", "4.5", "--width", "768", "--height", "1024", "--out", p_hface]),
     ]
 
-    # Run sequentially so every CPU core threads one path-traced frame at 100% with low peak RAM!
-    for label, cmd in jobs:
-        run_render(cmd, label)
+    if not composite_only:
+        matched = False
+        for key, label, cmd in jobs:
+            if only_shot and key != only_shot:
+                continue
+            matched = True
+            run_render(cmd, label)
+        if only_shot:
+            if not matched:
+                sys.stderr.write(f"[FAIL] Unknown --only shot: {only_shot}\n")
+                return 2
+            return 0
 
     ft, fl = load_font(24), load_font(18)
     save_grid(

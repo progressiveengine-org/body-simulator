@@ -235,16 +235,16 @@ void emit_tailored_collar(
   }
 
   if (gs.collar_style == CollarStyle::TurnedDownShirtCollar) {
-    // Stage 4.38 Tailored Two-Piece Folded Collar: flush neckband stand + crisp pressed fold + clavicle-hugging leaf
-    // with authentic dark under-collar cavity AO (`ao_inner = 0.42`, eliminating floating clay-flap collars!).
+    // Stage 4.38 + Phase L&H-3 Tailored Two-Piece Folded Collar: flush neckband stand seated deep into coat/shirt
+    // neckline (ZERO triangular shoulder-collar gaps!) + crisp pressed fold + clavicle-hugging leaf!
     constexpr int kU = 38;
     constexpr int kV = 10;
-    const float y_col_base = na.y_base + 0.004f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.68f * h_scale;
-    const float flap_drop = gs.collar_height_m * 0.86f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.62f * h_scale;
-    const float a_min = (gs.open_front ? 0.14f : 0.06f) * kPi;
-    const float a_max = (2.0f - (gs.open_front ? 0.14f : 0.06f)) * kPi;
+    const float y_col_base = na.y_base - 0.012f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.72f * h_scale;
+    const float flap_drop = gs.collar_height_m * 0.90f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.68f * h_scale;
+    const float a_min = (gs.open_front ? 0.11f : 0.06f) * kPi;
+    const float a_max = (2.0f - (gs.open_front ? 0.11f : 0.06f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
     std::vector<V3> nrms(pts.size());
     for (int r = 0; r <= kV; ++r) {
@@ -541,7 +541,8 @@ void append_draped_garment(
 
     if (gs.arm_only_sleeves) {
       if (!is_arm) return false;
-      return (yh >= gs.sleeve_min_y_h && yh <= 1.35f);
+      const float arm_top = (gs.y_top_h < 1.35f) ? gs.y_top_h : 1.35f;
+      return (yh >= gs.sleeve_min_y_h && yh <= arm_top);
     }
 
     if (gs.apron_bib_cut) {
@@ -557,6 +558,12 @@ void append_draped_garment(
     if (is_arm) {
       if (yh < gs.sleeve_min_y_h || yh > gs.y_top_h) return false;
       return true;
+    }
+    // Tailored vertical sleeveless vest armhole scye: trims deltoid cap cleanly inside `axh <= 0.138..0.156`
+    // so sleeveless utility vests NEVER wrap down onto upper sleeves or eat into white scrub sleeves!
+    if (gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop && !gs.apron_bib_cut && yh > 1.15f) {
+      const float max_vest_x = 0.136f + 0.018f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+      if (axh > max_vest_x) return false;
     }
     if (is_leg && gs.y_bottom_h > 0.82f) return false;
     if (yh < gs.y_bottom_h || yh > gs.y_top_h) return false;
@@ -871,12 +878,21 @@ void append_draped_garment(
       fold_disp += std::max(0.0f, drape_s) * gs.fold_amp_m * (0.62f + 0.98f * lower_w);
       crease_ao[li] += clamp01(-drape_s) * (0.15f + 0.14f * lower_w);
 
-      // Waist/belt cinch vertical tension pleats radiating above & below the belt line (`yh ~ 0.96..1.14`)
-      if (!is_arm && !gs.is_lower_garment && yh > 0.94f && yh < 1.18f) {
-        const float belt_w = std::exp(-std::pow((yh - 1.03f) / 0.068f, 2.0f));
-        const float pleat = 0.5f + 0.5f * std::sin(ang * 17.0f + std::sin(yh * 24.0f + ang * 3.0f) * 0.9f);
-        fold_disp += pleat * 0.0032f * belt_w;
-        crease_ao[li] += (1.0f - pleat) * 0.22f * belt_w;
+      // Waist/belt cinch vertical tension pleats radiating above & below the belt line (`yh ~ 0.94..1.18`)
+      if (!is_arm && !gs.is_lower_garment && yh > 0.90f && yh < 1.18f) {
+        const float belt_w = std::exp(-std::pow((yh - 1.02f) / (gs.belt_cinch_pleats ? 0.082f : 0.068f), 2.0f));
+        const float ph_p = std::sin(yh * 24.0f + ang * 3.0f) * 0.9f;
+        const float pleat = 0.5f + 0.36f * std::sin(ang * 17.0f + ph_p) + 0.14f * std::cos(ang * 29.0f - ph_p * 1.3f);
+        const float amp_p = gs.belt_cinch_pleats ? 0.0064f : 0.0032f;
+        fold_disp += pleat * amp_p * belt_w;
+        crease_ao[li] += (1.0f - pleat) * (gs.belt_cinch_pleats ? 0.30f : 0.22f) * belt_w;
+        if (gs.belt_cinch_pleats && yh > 1.00f && yh < 1.12f) {
+          // Soft horizontal cotton blouson tuck wave directly above the cinched black tactical waist belt!
+          const float tuck_w = std::exp(-std::pow((yh - 1.045f) / 0.028f, 2.0f));
+          const float tuck_r = 0.5f + 0.5f * std::sin(yh * 165.0f + std::sin(ang * 4.0f) * 1.1f);
+          fold_disp += tuck_r * 0.0038f * tuck_w;
+          crease_ao[li] += (1.0f - tuck_r) * 0.18f * tuck_w;
+        }
       }
       // Organic dual-frequency inner-elbow gather creases on long/rolled sleeves (avoids uniform ribbed hose!)
       if (is_arm && yh > 1.02f && yh < 1.23f) {
@@ -1051,7 +1067,8 @@ void append_draped_garment(
                                ctr.y + (gs.rolled_cuff_ring ? 0.009f : 0.005f) * h_scale,
                                ctr.z + std::sin(a) * (r_avg + r_off)});
         }
-        const uint8_t j_arm = (side == 0) ? 10u : 11u;
+        // Short sleeves (`sleeve_min_y_h > 1.12`) end on the UPPER ARM (`8u/9u`), NEVER forearm (`10u/11u`)!
+        const uint8_t j_arm = (gs.sleeve_min_y_h > 1.12f) ? ((side == 0) ? 8u : 9u) : ((side == 0) ? 10u : 11u);
         const uint8_t cuff_m = (gs.sleeve_mat != 0u && gs.sleeve_min_y_h < gs.sleeve_split_y_h)
                                    ? gs.sleeve_mat
                                    : gs.primary_mat;
@@ -1060,6 +1077,45 @@ void append_draped_garment(
         emit_tube(dst, cuff_ring, rad_w, rad_h, 10, true, cuff_m, j_arm, 0.84f);
         (void)sx;
       }
+    }
+  }
+
+  // Phase L&H-3.5 Ribbed Knit Sweater Waistband Hem (`#01 Lukas` heather wool sweater hem above leather belt!)
+  if (gs.ribbed_waist_hem && !gs.is_lower_garment && !gs.open_front) {
+    constexpr int kHB = 32;
+    std::array<V3, kHB> hb_pts{};
+    std::array<int, kHB> hb_cnt{};
+    const float y_hb = gs.y_bottom_h * h_scale;
+    for (size_t li = 0; li < lnv; ++li) {
+      if (is_arm_vert(src_ids[li])) continue;
+      if (std::fabs(cur_p[li].y - y_hb) < 0.025f * h_scale) {
+        const float ang = std::atan2(cur_p[li].x, cur_p[li].z);
+        const int bi = std::clamp(static_cast<int>(((ang + kPi) / (2.0f * kPi)) * static_cast<float>(kHB)), 0, kHB - 1);
+        hb_pts[static_cast<size_t>(bi)] = hb_pts[static_cast<size_t>(bi)] + cur_p[li];
+        ++hb_cnt[static_cast<size_t>(bi)];
+      }
+    }
+    int valid_hb = 0;
+    for (int i = 0; i < kHB; ++i) {
+      if (hb_cnt[static_cast<size_t>(i)] > 0) {
+        hb_pts[static_cast<size_t>(i)] = hb_pts[static_cast<size_t>(i)] * (1.0f / static_cast<float>(hb_cnt[static_cast<size_t>(i)]));
+        ++valid_hb;
+      }
+    }
+    if (valid_hb >= 16) {
+      std::vector<V3> hem_ring;
+      hem_ring.reserve(kHB);
+      for (int i = 0; i < kHB; ++i) {
+        V3 p = hb_pts[static_cast<size_t>(i)];
+        if (hb_cnt[static_cast<size_t>(i)] == 0) {
+          int prev = (i + kHB - 1) % kHB, next = (i + 1) % kHB;
+          for (int step = 0; step < kHB && hb_cnt[static_cast<size_t>(prev)] == 0; ++step) prev = (prev + kHB - 1) % kHB;
+          for (int step = 0; step < kHB && hb_cnt[static_cast<size_t>(next)] == 0; ++step) next = (next + 1) % kHB;
+          p = (hb_pts[static_cast<size_t>(prev)] + hb_pts[static_cast<size_t>(next)]) * 0.5f;
+        }
+        hem_ring.push_back({p.x, y_hb + 0.012f * h_scale, p.z});
+      }
+      emit_tube(dst, hem_ring, 0.0046f * h_scale, 0.0165f * h_scale, 8, true, gs.primary_mat, 1u, 0.84f);
     }
   }
 
@@ -1096,7 +1152,7 @@ void append_draped_garment(
           const float bx = -(gap_h + 0.014f) * h_scale;
           const float bz = sample_garment_front_z(dst, bx, by, h_scale, 0.135f * h_scale);
           emit_cylinder(dst, {bx, by, bz + 0.002f * h_scale}, {bx, by, bz + 0.0068f * h_scale},
-                        0.0072f * h_scale, 0.0068f * h_scale, 12, true, gs.button_mat, 2u, 0.86f);
+                        0.0072f * h_scale, 0.0068f * h_scale, 12, true, gs.button_mat, 2u, gs.button_ao_01);
         }
       }
     } else {
@@ -1238,7 +1294,8 @@ void emit_patch_pocket(
     float hh_h,
     float h_scale,
     uint8_t mat,
-    uint8_t btn_mat) {
+    uint8_t btn_mat,
+    bool with_flap) {
   const float cx = x_h * h_scale;
   const float cy = y_h * h_scale;
   const float hw = hw_h * h_scale;
@@ -1251,9 +1308,11 @@ void emit_patch_pocket(
   for (int r = 0; r <= kV; ++r) {
     const float fv = static_cast<float>(r) / static_cast<float>(kV);
     const float py = cy + (-1.0f + 2.0f * fv) * hh;
+    // Open-top work-coat utility patch pockets taper cleanly at bottom mitered corners (Lukas Ref Photo 1!)
+    const float corner_taper = (!with_flap && fv < 0.28f) ? (0.76f + 0.24f * (fv / 0.28f)) : 1.0f;
     for (int c = 0; c <= kU; ++c) {
       const float fu = static_cast<float>(c) / static_cast<float>(kU);
-      const float px = cx + (-1.0f + 2.0f * fu) * hw;
+      const float px = cx + (-1.0f + 2.0f * fu) * hw * corner_taper;
       const float zs = sample_garment_front_z(ref_garment, px, py, h_scale, z_ctr);
       // Softly pillowed center tapering cleanly to stitched pocket perimeter (zero rigid protruding brick corners!)
       const float edge_b = std::sin(fu * kPi) * std::sin(fv * kPi);
@@ -1265,16 +1324,30 @@ void emit_patch_pocket(
   }
   emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0024f * h_scale, mat, 2u, 0.86f, 0.44f, false);
 
-  // Dark recessed pocket opening crease right beneath the top flap
+  // Dark recessed pocket opening crease right at top rim (or beneath top flap)
   std::vector<V3> slit;
+  const float slit_y = with_flap ? (cy + hh * 0.62f) : (cy + hh * 0.94f);
   for (int c = 0; c <= kU; ++c) {
     const float fu = static_cast<float>(c) / static_cast<float>(kU);
     const float px = cx + (-0.94f + 1.88f * fu) * hw;
-    const float py = cy + hh * 0.62f;
-    const float zs = sample_garment_front_z(ref_garment, px, py, h_scale, z_ctr);
-    slit.push_back({px, py, zs + 0.0032f * h_scale});
+    const float zs = sample_garment_front_z(ref_garment, px, slit_y, h_scale, z_ctr);
+    slit.push_back({px, slit_y, zs + 0.0030f * h_scale});
   }
   emit_tube(dst, slit, 0.0016f * h_scale, 0.0020f * h_scale, 6, false, mat, 2u, 0.36f, true);
+
+  if (!with_flap) {
+    // Crisp folded top hem band along open utility pocket rim
+    std::vector<V3> rim;
+    const float rim_y = cy + hh * 0.84f;
+    for (int c = 0; c <= kU; ++c) {
+      const float fu = static_cast<float>(c) / static_cast<float>(kU);
+      const float px = cx + (-0.98f + 1.96f * fu) * hw;
+      const float zs = sample_garment_front_z(ref_garment, px, rim_y, h_scale, z_ctr);
+      rim.push_back({px, rim_y, zs + 0.0040f * h_scale});
+    }
+    emit_tube(dst, rim, 0.0022f * h_scale, 0.0048f * h_scale, 6, false, mat, 2u, 0.90f, true);
+    return;
+  }
 
   // Contoured beveled top pocket flap hugging live chest curvature with dark underside shadow (`ao_inner = 0.38`)!
   constexpr int kFV = 3;

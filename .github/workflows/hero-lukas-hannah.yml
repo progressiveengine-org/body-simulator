@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       render_tag:
-        description: "Render tag (e.g. v148)"
+        description: "Render tag (e.g. v149)"
         type: string
-        default: "v148"
+        default: "v149"
       pt_spp:
         description: "CPU Path Tracer samples per pixel"
         type: string
@@ -42,8 +42,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  hero_pathtrace:
-    name: Fast CPU Path-Traced Lukas & Hannah Hero Benchmark
+  build_and_test:
+    name: Build bs_studio_render & Hero Unit Tests
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository with submodules
@@ -70,12 +70,12 @@ jobs:
           gzip -dc .ci-atlases/bodyparts3d/bs_extremity_atlas.bin.gz > vault_staging/bodyparts3d/bs_extremity_atlas.bin
           rm -rf .ci-atlases
 
-      - name: Install build & Pillow dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libharfbuzz-dev g++-14 python3-pil
+          sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libharfbuzz-dev g++-14
 
-      - name: Build bs_studio_render & hero unit tests (FULL, Release)
+      - name: Build bs_studio_render & run all 6 hero unit tests (FULL, Release)
         env:
           CC: gcc-14
           CXX: g++-14
@@ -89,12 +89,101 @@ jobs:
           ./build/bs_genotype_skin_test
           ./build/bs_procedural_skin_maps_test
 
-      - name: Render 3:4 Lukas & Hannah Reference Portraits + 4K Face Macros (CPU Path Tracer)
+      - name: Upload compiled bs_studio_render binary for parallel matrix renderers
+        uses: actions/upload-artifact@v4
+        with:
+          name: hero-studio-render-bin
+          path: build/bs_studio_render
+          retention-days: 1
+
+  render_shot:
+    name: Path-Trace (${{ matrix.shot }})
+    needs: build_and_test
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shot: [lukas_courtyard, hannah_hip, hannah_chest, lukas_macro, hannah_macro]
+    steps:
+      - name: Checkout repository scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Fetch CI runtime binary atlases
+        uses: actions/checkout@v4
+        with:
+          ref: ci-atlases
+          path: .ci-atlases
+          fetch-depth: 1
+
+      - name: Unpack runtime atlases into vault_staging
+        run: |
+          mkdir -p vault_staging/openskeleton vault_staging/bodyparts3d build
+          gzip -dc .ci-atlases/openskeleton/bs_osteology_ssm.bin.gz > vault_staging/openskeleton/bs_osteology_ssm.bin
+          gzip -dc .ci-atlases/openskeleton/bs_dental_atlas.bin.gz > vault_staging/openskeleton/bs_dental_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_myology_atlas.bin.gz > vault_staging/bodyparts3d/bs_myology_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_organ_atlas.bin.gz > vault_staging/bodyparts3d/bs_organ_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_envelope_atlas.bin.gz > vault_staging/bodyparts3d/bs_envelope_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_face_atlas.bin.gz > vault_staging/bodyparts3d/bs_face_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_extremity_atlas.bin.gz > vault_staging/bodyparts3d/bs_extremity_atlas.bin
+          rm -rf .ci-atlases
+
+      - name: Download bs_studio_render binary
+        uses: actions/download-artifact@v4
+        with:
+          name: hero-studio-render-bin
+          path: build
+
+      - name: Install runtime libs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libpng16-16t64 libegl1 libgles2 libharfbuzz0b python3-pil
+          chmod +x build/bs_studio_render
+
+      - name: Render single 3:4 shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v148' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v149' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
-        run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES"
+          SHOT: ${{ matrix.shot }}
+        run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --only "$SHOT"
+
+      - name: Upload rendered shot PNG
+        uses: actions/upload-artifact@v4
+        with:
+          name: hero-shot-${{ matrix.shot }}
+          path: hero_renders/
+          retention-days: 1
+
+  composite_sheet22:
+    name: Composite Sheet 22 & Publish Hero Artifact
+    needs: render_shot
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install Pillow
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q python3-pil
+
+      - name: Download all 5 rendered hero PNGs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: hero-shot-*
+          merge-multiple: true
+          path: hero_renders
+
+      - name: Composite Sheet 22 grids (3x1, 2x1 macros, 2x3 vertical)
+        env:
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v149' }}
+          PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
+          SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
+        run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --composite-only
 
       - name: Upload hero Lukas & Hannah renders artifact
         uses: actions/upload-artifact@v4

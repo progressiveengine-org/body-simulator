@@ -61,7 +61,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
 
   const std::array<V3, 2> eye_ctrs{to_v3(lm.eye_l), to_v3(lm.eye_r)};
   for (int si = 0; si < 2; ++si) {
-    const float s = (si == 0) ? 1.0f : -1.0f;  // +1 Left, -1 Right
+    // Derive lateral sign strictly from actual live eye X coordinate (`+s` = lateral/outer, `-s` = medial/nasal!)
+    // Guarantees lacrimal caruncle & plica semilunaris ALWAYS sit in the anatomical medial canthus (ZERO outer-corner red beads!).
+    const float s = (eye_ctrs[static_cast<size_t>(si)].x >= 0.0f) ? 1.0f : -1.0f;
     // Seat eyeball center slightly forward so corneal apex sits ~1.5 mm cleanly behind palpebral fissure
     const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{0.0f, 0.0f, 0.0016f * st_scale};
 

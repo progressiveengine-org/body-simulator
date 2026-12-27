@@ -223,6 +223,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
 /// Evaluates procedural PBR material for 3D photographic environment IDs (`220..239`, `pt_environments.cpp`).
 SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept;
 
+/// Evaluates physically based woven/knit textiles, UV-printed A4 clipboard pages & gear (`pt_textiles_and_docs.cpp`).
+bool eval_pt_textile_or_gear_material(const HitInfo& hit, const PtRenderOptions& opt, SurfaceProps& out) noexcept;
+
 /// Evaluates full direct BSDF `f(wo, wi) * |dot(n, wi)|` for next-event estimation (`pt_materials.cpp`).
 /// When `skip_sss_diffuse` is true, omits the Lambert diffuse lobe on `SkinSss` (handled by Random-Walk SSS!).
 V3 eval_bsdf_direct(

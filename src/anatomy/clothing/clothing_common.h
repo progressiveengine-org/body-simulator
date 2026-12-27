@@ -149,10 +149,13 @@ struct GarmentSpec {
   bool halter_crop = false;
   bool bikini_bottom = false;
   bool fitted_leggings = false;
-  // Phase L&H-2 Tailored Realism Controls (bunched thermal forearm sleeves & clean straight work-coat plackets!)
+  // Phase L&H-2/3.5 Tailored Realism Controls (bunched thermal sleeves, straight coat plackets, belt-cinch pleats & ribbed hems!)
   bool bunched_forearm_folds = false;
   bool straight_placket = false;
   bool emit_vneck_trim = false;
+  bool belt_cinch_pleats = false;
+  bool ribbed_waist_hem = false;
+  float button_ao_01 = 0.86f;
 };
 
 /// Builds tailored double-walled 3D collars, turned-down jacket/shirt lapels, standing storm collars,
@@ -201,7 +204,8 @@ void append_draped_garment(
     const GarmentSpec& gs, float h_scale);
 void emit_patch_pocket(
     ProceduralBoneMesh& dst, const ProceduralBoneMesh& ref_mesh, float cx_h, float cy_h,
-    float hw_h, float hh_h, float h_scale, uint8_t body_mat, uint8_t btn_mat = 0u);
+    float hw_h, float hh_h, float h_scale, uint8_t body_mat, uint8_t btn_mat = 0u,
+    bool with_flap = true);
 void emit_sleeve_hv_stripes(
     ProceduralBoneMesh& dst, const ProceduralBoneMesh& ref_mesh, float h_scale, uint8_t stripe_mat);
 
@@ -227,6 +231,14 @@ void emit_lukas_hero_props(
     const ProceduralBoneMesh& base_mesh,
     const ProceduralBoneMesh& low_mesh,
     const ProceduralBoneMesh& out_mesh,
+    float h_scale,
+    ClothingBuildResult& res);
+void emit_hannah_stethoscope(
+    ProceduralBoneMesh& dst,
+    const NeckAnchor& na,
+    const ProceduralBoneMesh& base_mesh,
+    const ProceduralBoneMesh& out_mesh,
+    const ProceduralBoneMesh& live_chest_ref,
     float h_scale,
     ClothingBuildResult& res);
 void emit_hannah_hero_props(

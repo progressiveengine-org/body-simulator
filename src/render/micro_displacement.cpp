@@ -193,11 +193,20 @@ MicroDisplacementReport apply_head_micro_displacement(
       const float v = p.vertex_uv[i * 2u + 1u];
       if ((u + v) <= 0.002f) continue;
 
-      // Protect thin eyelid margin rim & inner nostril opening from colliding across narrow gaps!
+      // Protect thin eyelid margin rim, inner nostril opening & lower neck/chin stitch seam from cracking!
       const float adu = std::fabs(u - 0.50f);
       const float eye_guard = std::exp(-std::pow((adu - 0.056f) / 0.028f, 2.0f)) *
                               std::exp(-std::pow((v - 0.568f) / 0.018f, 2.0f));
-      const float neck_fade = clamp01((v - 0.14f) / 0.08f) * (1.0f - clamp01((v - 0.84f) / 0.08f));
+      if (v < 0.145f) {
+        // Gently tuck the lowest subdivided neck boundary ring slightly downward & inward into `Skin_IntegumentTorso`
+        // so 4x head subdivision NEVER opens a dark hairline seam under the chin/neck!
+        const float rim_t = 1.0f - clamp01((v - 0.04f) / 0.105f);
+        p.positions[i * 3u + 1u] -= 0.0022f * rim_t;
+        p.positions[i * 3u]      -= p.normals[i * 3u] * (0.00045f * rim_t);
+        p.positions[i * 3u + 2u] -= p.normals[i * 3u + 2u] * (0.00045f * rim_t);
+        continue;
+      }
+      const float neck_fade = clamp01((v - 0.19f) / 0.08f) * (1.0f - clamp01((v - 0.84f) / 0.08f));
       const float mask = (1.0f - 0.85f * eye_guard) * neck_fade;
       if (mask < 0.02f) continue;
 

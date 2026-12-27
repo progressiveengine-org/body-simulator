@@ -853,11 +853,19 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                     (1.0f - 0.52f * p.hair_graying_01);
       occ *= (1.0f - 0.56f * deep_scalp - 0.22f * baby_h);
 
-      // --- 10. Signature Healed Character Scars + Bony-Prominence Epidermal Tension Micro-Sheen ---
-      const float bony_sheen = (nose_bridge_m * 0.12f + malar_m * 0.08f * (0.4f + 0.6f * p.smile_01) + chin_m * 0.06f) * non_lip;
-      float sebum = clamp01(((p.sebum_01 * (0.38f + 0.62f * nose_tip_m + 0.52f * nose_bridge_m +
-                                            0.42f * forehead_m + 0.28f * chin_m + 0.20f * medial_cheek_m) +
-                              bony_sheen + px_sebum_add) * ger_sebum_mul) * (1.0f - 0.78f * deep_scalp) +
+      // --- 10. Signature Healed Character Scars + Biophysical Cristae-Dome Sebum Lipid Micro-Film ---
+      // Real living facial sebum pools microscopically on convex `crista_dome` plateaus & T-zone bony peaks
+      // while drying inside `sulcus_pri` furrows, creating organic macro skin oiliness glints (never plastic sheen!).
+      const float bony_sheen = (nose_bridge_m * 0.14f + nose_tip_m * 0.16f + alar_crease_m * 0.14f +
+                                malar_m * 0.10f * (0.45f + 0.55f * p.smile_01) +
+                                std::max(0.0f, phil_ridge) * 0.12f + chin_m * 0.08f) * non_lip;
+      const float crista_oil_mod = clampf(0.84f + 0.24f * crista_dome - 0.18f * sulcus_pri, 0.55f, 1.18f) *
+                                   (0.88f + 0.24f * n_med);
+      float sebum = clamp01(((p.sebum_01 * (0.34f + 0.66f * nose_tip_m + 0.54f * nose_bridge_m +
+                                            0.46f * forehead_m + 0.30f * chin_m + 0.24f * medial_cheek_m +
+                                            0.18f * malar_m) +
+                              bony_sheen + px_sebum_add) * crista_oil_mod * ger_sebum_mul) *
+                                (1.0f - 0.78f * deep_scalp) +
                             lip.wet_line_01 * (0.58f * (1.0f - 0.58f * ger_f)) + lip.white_roll_01 * 0.14f + lo_waterline * 0.84f);
       if (p.eyebrow_scar_01 > 0.05f) {
         const float su = (u - 0.552f) * 0.78f + (v - 0.658f) * 0.62f;

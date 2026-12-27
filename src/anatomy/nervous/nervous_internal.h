@@ -170,7 +170,11 @@ struct NervousBuildCtx {
   std::array<V3, 2> rib1_nerve_hub{};
   V3 celiac_l{}, celiac_r{}, smg_hub{}, img_hub{}, shyp_hub{};
 
-  NerveMeshAccum acc_cn, acc_brach, acc_thor, acc_ls, acc_gang;
+  NerveMeshAccum acc_cn{};
+  NerveMeshAccum acc_brach{};
+  NerveMeshAccum acc_thor{};
+  NerveMeshAccum acc_ls{};
+  NerveMeshAccum acc_gang{};
 
   const PartBBox* get_bb(const std::string& nm) const {
     const auto it = pm.find(nm);
