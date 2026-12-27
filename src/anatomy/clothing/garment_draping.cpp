@@ -801,7 +801,7 @@ void append_draped_garment(
       V3 p = cur_p[li] + (avg - cur_p[li]) * lam;
       const float proj = dot3(p - base_p[li], base_n[li]);
       if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
-      if (gs.is_lower_garment && base_p[li].y < 0.79f * h_scale) {
+      if (gs.is_lower_garment && base_p[li].y < 0.72f * h_scale) {
         if (base_p[li].x > 0.0f && p.x < 0.0015f * h_scale) p.x = 0.0015f * h_scale;
         if (base_p[li].x < 0.0f && p.x > -0.0015f * h_scale) p.x = -0.0015f * h_scale;
       }
@@ -846,20 +846,27 @@ void append_draped_garment(
       fold_disp += std::max(0.0f, drape_s) * gs.fold_amp_m * (0.72f + 1.05f * lower_w);
       crease_ao[li] += clamp01(-drape_s) * (0.18f + 0.16f * lower_w);
 
-      // Waist/belt cinch vertical tension pleats radiating above & below the belt line (`yh ~ 0.94..1.18`)
-      if (!is_arm && !gs.is_lower_garment && yh > 0.90f && yh < 1.18f) {
-        const float belt_w = std::exp(-std::pow((yh - 1.02f) / (gs.belt_cinch_pleats ? 0.082f : 0.068f), 2.0f));
+      // Waist/belt cinch vertical tension pleats & diagonal cotton bust-to-belt creases (`yh ~ 0.90..1.30`)
+      if (!is_arm && !gs.is_lower_garment && yh > 0.90f && yh < 1.30f) {
+        const float belt_w = std::exp(-std::pow((yh - 1.02f) / (gs.belt_cinch_pleats ? 0.095f : 0.068f), 2.0f));
         const float ph_p = std::sin(yh * 24.0f + ang * 3.0f) * 0.9f;
         const float pleat = 0.5f + 0.36f * std::sin(ang * 17.0f + ph_p) + 0.14f * std::cos(ang * 29.0f - ph_p * 1.3f);
-        const float amp_p = gs.belt_cinch_pleats ? 0.0064f : 0.0032f;
+        const float amp_p = gs.belt_cinch_pleats ? 0.0080f : 0.0034f;
         fold_disp += pleat * amp_p * belt_w;
-        crease_ao[li] += (1.0f - pleat) * (gs.belt_cinch_pleats ? 0.30f : 0.22f) * belt_w;
-        if (gs.belt_cinch_pleats && yh > 1.00f && yh < 1.12f) {
+        crease_ao[li] += (1.0f - pleat) * (gs.belt_cinch_pleats ? 0.38f : 0.22f) * belt_w;
+        if (gs.belt_cinch_pleats && yh > 1.00f && yh < 1.14f) {
           // Soft horizontal cotton blouson tuck wave directly above the cinched black tactical waist belt!
-          const float tuck_w = std::exp(-std::pow((yh - 1.045f) / 0.028f, 2.0f));
+          const float tuck_w = std::exp(-std::pow((yh - 1.045f) / 0.032f, 2.0f));
           const float tuck_r = 0.5f + 0.5f * std::sin(yh * 165.0f + std::sin(ang * 4.0f) * 1.1f);
-          fold_disp += tuck_r * 0.0038f * tuck_w;
-          crease_ao[li] += (1.0f - tuck_r) * 0.18f * tuck_w;
+          fold_disp += tuck_r * 0.0046f * tuck_w;
+          crease_ao[li] += (1.0f - tuck_r) * 0.24f * tuck_w;
+        }
+        if (gs.belt_cinch_pleats && yh > 1.12f && yh < 1.30f) {
+          // Soft diagonal cotton poplin drape creases sweeping from bust toward center waist!
+          const float diag_w = std::exp(-std::pow((yh - 1.21f) / 0.068f, 2.0f));
+          const float diag_r = 0.5f + 0.5f * std::sin((yh * 78.0f + axh * 92.0f) + std::sin(ang * 3.0f) * 0.8f);
+          fold_disp += diag_r * 0.0038f * diag_w;
+          crease_ao[li] += (1.0f - diag_r) * 0.24f * diag_w;
         }
       }
       // Organic dual-frequency inner-elbow gather creases on long/rolled sleeves (avoids uniform ribbed hose!)
@@ -867,20 +874,20 @@ void append_draped_garment(
         const float elb_w = std::exp(-std::pow((yh - 1.12f) / 0.058f, 2.0f));
         const float phase = std::sin(ang * 3.0f + axh * 18.0f) * 1.4f;
         const float rip = 0.5f + 0.32f * std::sin(yh * 135.0f + phase) + 0.18f * std::cos(yh * 225.0f - phase * 1.3f);
-        fold_disp += rip * 0.0044f * elb_w;
-        crease_ao[li] += (1.0f - rip) * 0.24f * elb_w;
+        fold_disp += rip * 0.0048f * elb_w;
+        crease_ao[li] += (1.0f - rip) * 0.28f * elb_w;
       }
       // Phase L&H-2 Pushed-Up Forearm Thermal Accordion Bunching (`#07 Hannah` olive waffle sleeves!)
-      // Smoothly tapers to zero at wrist cuff (`sleeve_min_y_h`) with a snug knit cuff hug (zero bell/wizard-sleeve flare!).
+      // Rich chunky stacked horizontal accordion rings tapering smoothly to snug knit wrist cuff!
       if (gs.bunched_forearm_folds && is_arm && yh > gs.sleeve_min_y_h - 0.01f && yh < 1.24f) {
         const float env_b = smoothstep01(gs.sleeve_min_y_h + 0.014f, gs.sleeve_min_y_h + 0.072f, yh) *
                             (1.0f - smoothstep01(1.16f, 1.235f, yh));
         const float ph_b = std::sin(ang * 2.0f + (p0.x >= 0.0f ? 0.5f : -0.7f)) * 1.25f;
-        const float acc = 0.50f + 0.34f * std::sin(yh * 205.0f + ph_b) + 0.16f * std::cos(yh * 320.0f - ph_b * 1.15f);
+        const float acc = 0.50f + 0.34f * std::sin(yh * 195.0f + ph_b) + 0.16f * std::cos(yh * 310.0f - ph_b * 1.15f);
         const float cuff_hug = (1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.036f, yh)) * -0.0018f;
-        const float bunch_bulge = (0.0012f + 0.0036f * acc) * env_b + cuff_hug;
+        const float bunch_bulge = (0.0018f + 0.0052f * acc) * env_b + cuff_hug;
         fold_disp += bunch_bulge;
-        crease_ao[li] += (1.0f - acc) * 0.28f * env_b;
+        crease_ao[li] += (1.0f - acc) * 0.40f * env_b;
       }
       // Radiating shoulder/axillary tension folds
       if (!is_arm && !gs.is_lower_garment && yh > 1.22f && yh < 1.41f && axh > 0.095f && axh < 0.215f) {

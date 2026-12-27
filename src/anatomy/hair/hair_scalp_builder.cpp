@@ -189,8 +189,14 @@ void HairBuildState::build_scalp_layer() {
         const float side_w = clamp01(1.0f - top_w) * (1.0f - back_w);
         float len_m = (cfg.len_top_m * top_w + cfg.len_side_m * side_w + cfg.len_back_m * back_w) /
                       std::max(0.01f, top_w + side_w + back_w);
-        if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.045f && root_p.y < ear_min_y + 0.032f * h_scale) {
-          len_m *= 0.22f;  // Clean tapered European barber nape (ZERO hanging dark mullet spikes behind/below ears!)
+        if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.045f) {
+          if (root_p.y < ear_min_y + 0.032f * h_scale) {
+            len_m *= 0.22f;  // Clean tapered European barber nape (ZERO hanging dark mullet spikes behind/below ears!)
+          } else if (root_p.y < ear_max_y + 0.012f * h_scale && root_p.z < ear_z_ant + 0.006f * h_scale) {
+            // Smooth post-auricular taper (keeps crown fullness above ears while eliminating dark tendrils behind earlobes!)
+            const float ear_t = smoothstep01(ear_min_y + 0.025f * h_scale, ear_max_y + 0.012f * h_scale, root_p.y);
+            len_m *= (0.28f + 0.42f * ear_t);
+          }
         } else if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.070f && root_p.y < ear_min_y + 0.018f * h_scale && root_n.z < -0.20f) {
           // Keep center nape neatly tapered while preserving Lukas Ref 1 soft layered wisps behind his earlobes!
           const float post_aur = smoothstep01(0.036f * h_scale, 0.056f * h_scale, std::fabs(root_p.x));
@@ -413,12 +419,11 @@ void HairBuildState::build_scalp_layer() {
           const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
-          // Natural curved female hairline: soft central contour + gracefully rounded temporal arches (+9.5 mm)
-          // and multi-frequency organic irregularity eliminating any flat rectangular forehead shelf!
+          // Smooth gentle rounded female hairline curve (no flat shelf, no pointy central widow's peak!)
           const float arch_m = (0.0095f * smoothstep01(0.022f, 0.062f, ax) -
-                                0.0032f * (1.0f - smoothstep01(0.004f, 0.024f, ax)) +
-                                0.0034f * std::sin(p.x * 110.0f + 0.7f) +
-                                0.0018f * std::cos(p.x * 235.0f - 0.4f)) * fz * h_scale;
+                                0.0006f * (1.0f - smoothstep01(0.004f, 0.026f, ax)) +
+                                0.0026f * std::sin(p.x * 110.0f + 0.7f) +
+                                0.0014f * std::cos(p.x * 235.0f - 0.4f)) * fz * h_scale;
           const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - n * dot3(V3{0.0f, 0.56f, -0.83f}, n));
           return up_back * arch_m;
         };

@@ -157,7 +157,7 @@ bool eval_pt_textile_or_gear_material(
                           (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
       wv_u = poplin_x * 0.65f + wrk_x;
       wv_v = poplin_y * 0.65f + wrk_y;
-      base_c = base_c * (0.93f + 0.11f * wrk_base);
+      base_c = base_c * (0.90f + 0.14f * wrk_base);
       custom_rough = 0.84f;
       custom_sheen = 0.36f;
     } else if (m == M::ClothLayer2Trousers) {
@@ -244,24 +244,33 @@ bool eval_pt_textile_or_gear_material(
         base_c = base_c * (0.90f + 0.16f * (0.5f + 0.5f * rib));
       }
     } else if (m == M::ClothLayer0Heavy) {
-      // Felted boiled wool coat (Lukas) or weathered tactical ripstop canvas vest (Hannah):
-      // multi-scale felted wool flecks + organic macro drape creases + subtle edge patina!
+      // Differentiate felted boiled-wool Melton coat (Lukas Ref 1: lush brushed wool nap, zero ripstop!) vs
+      // woven ripstop nylon trauma vest (Hannah Ref 2/3: crisp fine cross-hatch ripstop grid + matte sheen!)
+      const bool is_ripstop_vest = (opt.cloth.cloth_color0[0] < 0.015f && opt.cloth.cloth_color0[2] > 0.024f &&
+                                    opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.8f);
       const float nap = tx_vnoise3(hit.pos * 210.0f) - 0.5f;
       const float fine = tx_vnoise3(hit.pos * 490.0f) - 0.5f;
       const float wool_speck = smoothstep01(0.72f, 0.94f, tx_vnoise3(hit.pos * 640.0f + V3{2.1f, 5.3f, 1.7f}));
       const float drape_base = tx_vnoise3(hit.pos * 16.0f);
-      const float drape_x = (tx_vnoise3(hit.pos * 16.0f + V3{0.38f, 0.0f, 0.0f}) - drape_base) * 3.6f;
-      const float drape_y = (tx_vnoise3(hit.pos * 16.0f + V3{0.0f, 0.38f, 0.0f}) - drape_base) * 2.8f;
-      const float rip_x = smoothstep01(0.93f, 0.99f, std::fabs(std::sin(hit.pos.x * 460.0f + hit.pos.z * 320.0f)));
-      const float rip_y = smoothstep01(0.93f, 0.99f, std::fabs(std::sin(hit.pos.y * 460.0f)));
-      const float rip = std::max(rip_x, rip_y) * 0.45f;
-      const float edge_patina = smoothstep01(0.86f, 0.96f, hit.ao) * 0.08f;
-      wv_u = nap * 1.85f + drape_x + rip * 0.25f;
-      wv_v = fine * 1.60f + drape_y;
-      base_c = base_c * (0.86f + 0.26f * nap + 0.10f * (drape_base - 0.5f) + 0.04f * rip + edge_patina) +
-               V3{0.012f, 0.014f, 0.020f} * wool_speck;
-      custom_rough = 0.90f;
-      custom_sheen = 0.50f;
+      const float drape_x = (tx_vnoise3(hit.pos * 16.0f + V3{0.38f, 0.0f, 0.0f}) - drape_base) * (is_ripstop_vest ? 2.4f : 3.6f);
+      const float drape_y = (tx_vnoise3(hit.pos * 16.0f + V3{0.0f, 0.38f, 0.0f}) - drape_base) * (is_ripstop_vest ? 1.8f : 2.8f);
+      float rip = 0.0f;
+      if (is_ripstop_vest) {
+        const float rip_x = smoothstep01(0.91f, 0.985f, std::fabs(std::sin(hit.pos.x * 580.0f + hit.pos.z * 420.0f)));
+        const float rip_y = smoothstep01(0.91f, 0.985f, std::fabs(std::sin(hit.pos.y * 580.0f)));
+        rip = std::max(rip_x, rip_y) * 0.42f;
+      }
+      const float edge_patina = smoothstep01(0.86f, 0.96f, hit.ao) * (is_ripstop_vest ? 0.06f : 0.09f);
+      wv_u = nap * (is_ripstop_vest ? 1.15f : 2.05f) + drape_x + rip * 0.35f;
+      wv_v = fine * (is_ripstop_vest ? 1.00f : 1.75f) + drape_y + rip * 0.35f;
+      if (is_ripstop_vest) {
+        base_c = base_c * (0.86f + 0.18f * nap + 0.06f * (drape_base - 0.5f) + 0.16f * rip + edge_patina);
+      } else {
+        base_c = base_c * (0.86f + 0.26f * nap + 0.14f * (drape_base - 0.5f) + edge_patina) +
+                 V3{0.014f, 0.016f, 0.022f} * wool_speck;
+      }
+      custom_rough = is_ripstop_vest ? 0.82f : 0.92f;
+      custom_sheen = is_ripstop_vest ? 0.36f : 0.54f;
     } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
       // Sky-blue matte-satin nitrile medical exam gloves (Hannah!): smooth synthetic elastomer sheen, zero wool fuzz!
       sp.cls = BsdfClass::DiffuseOpaque;

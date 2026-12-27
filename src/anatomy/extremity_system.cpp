@@ -566,10 +566,18 @@ ExtremityBuildResult attach_extremities_to_skeleton(
               cuff_nrm_target[i] = best_m->nrm;
               cuff_nrm_w[i] = w * 0.90f;
             }
-            if (best_m->has_j && w > 0.72f) {
-              cuff_jid_a[i] = best_m->jid_a;
-              cuff_jid_b[i] = best_m->jid_b;
-              cuff_jw_a[i] = best_m->jw_a;
+            if (best_m->has_j && w > 0.15f) {
+              if (w > 0.85f) {
+                cuff_jid_a[i] = best_m->jid_a;
+                cuff_jid_b[i] = best_m->jid_b;
+                cuff_jw_a[i] = best_m->jw_a;
+              } else {
+                // Smooth C1 rigid-skinning handoff from forearm/shank (`best_m->jid_a`) to hand/foot (`atlas->joint_id_a`)
+                // so flexing wrists/ankles NEVER creates a sharp step seam!
+                cuff_jid_a[i] = best_m->jid_a;
+                cuff_jid_b[i] = atlas->joint_id_a[i];
+                cuff_jw_a[i] = smoothstep01(0.15f, 0.85f, w);
+              }
               has_cuff_j[i] = 1u;
             }
           }

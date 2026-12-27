@@ -481,23 +481,31 @@ void apply_hero_natural_hand_cascade_and_grip(
     const size_t nv = part.positions.size() / 3u;
     if (nv < 24u || part.vertex_joint_id.size() != nv) continue;
 
+    std::vector<uint8_t> curled_vert(nv, 0u);
     for (int side = 0; side < 2; ++side) {
       const uint8_t target_j = (side == 0) ? 12u : 13u;
+      const uint8_t forearm_j = (side == 0) ? 10u : 11u;
       const float curl_deg = (side == 0) ? curl_left_deg : curl_right_deg;
       if (curl_deg < 1.0f) continue;
 
-      // Locate live posed wrist pivot (proximal 10% nearest forearm `10u`/`11u`) & palm centroid
+      // Locate live posed wrist pivot (proximal cuff blended with forearm `10u`/`11u`) & palm centroid
       V3 wrist{}, tip_sum{};
       size_t w_cnt = 0u, h_cnt = 0u;
       std::vector<size_t> h_ids;
       h_ids.reserve(nv / 2u);
       for (size_t i = 0u; i < nv; ++i) {
-        if (part.vertex_joint_id[i] != target_j) continue;
-        h_ids.push_back(i);
+        const uint8_t ja = part.vertex_joint_id[i];
+        const uint8_t jb = (i < part.vertex_joint_id_b.size()) ? part.vertex_joint_id_b[i] : ja;
+        const bool is_hand_v = (ja == target_j) || (ja == forearm_j && jb == target_j);
+        if (!is_hand_v) continue;
         const V3 v{part.positions[i * 3u], part.positions[i * 3u + 1u], part.positions[i * 3u + 2u]};
-        tip_sum = tip_sum + v;
-        ++h_cnt;
-        const bool near_wrist = (i < part.vertex_joint_w_a.size() && part.vertex_joint_w_a[i] < 0.85f);
+        if (ja == target_j) {
+          h_ids.push_back(i);
+          tip_sum = tip_sum + v;
+          ++h_cnt;
+        }
+        const bool near_wrist = (ja == forearm_j) ||
+                                (i < part.vertex_joint_w_a.size() && part.vertex_joint_w_a[i] < 0.85f);
         if (near_wrist) { wrist = wrist + v; ++w_cnt; }
       }
       if (h_cnt < 12u) continue;
@@ -550,11 +558,12 @@ void apply_hero_natural_hand_cascade_and_grip(
         part.positions[i * 3u + 0u] = wp.x;
         part.positions[i * 3u + 1u] = wp.y;
         part.positions[i * 3u + 2u] = wp.z;
+        curled_vert[i] = 1u;
       }
     }
 
-    // Recompute smooth area-weighted vertex normals on curled `Skin_Hands` so curved phalanges & knuckles
-    // have exact shading normals matching their bent geometry (zero shadow-terminator artifacts in Path Tracer!)
+    // Recompute smooth area-weighted vertex normals ONLY on curled distal finger vertices (`curled_vert[i]`)
+    // so `extremity_system.cpp`'s seamless welded wrist-cuff normals remain 100% intact (ZERO dark wrist seam step!)
     if (part.normals.size() == nv * 3u && part.indices.size() >= 3u) {
       std::vector<V3> n_acc(nv, {0.0f, 0.0f, 0.0f});
       for (size_t t = 0u; t + 2u < part.indices.size(); t += 3u) {
@@ -569,6 +578,8 @@ void apply_hero_natural_hand_cascade_and_grip(
         n_acc[c] = n_acc[c] + fn;
       }
       for (size_t i = 0u; i < nv; ++i) {
+        if (!curled_vert[i]) continue;
+        if (i < part.vertex_joint_w_a.size() && part.vertex_joint_w_a[i] < 0.96f) continue;
         if (len3(n_acc[i]) > 1e-10f) {
           const V3 nn = norm3(n_acc[i]);
           part.normals[i * 3u + 0u] = nn.x;
@@ -594,9 +605,9 @@ void emit_lukas_hero_props(
   //    stitched cleanly ABOVE his left chest pocket (`+0.106f, 1.336f`)!
   emit_union_shield_patch(props, out_mesh, 0.106f, 1.336f, h_scale);
 
-  // 2. Dark-brown saddle leather belt cinched strictly UNDER his open navy wool coat (denim loops built on LowLayer)!
+  // 2. Dark-brown saddle leather belt cinched strictly inside the open navy wool coat front gap (ZERO side poke-through!)
   (void)base_mesh;
-  emit_under_outer_waist_belt(props, sub, low_mesh, h_scale, 1.004f, false, 0.68f);
+  emit_under_outer_waist_belt(props, sub, low_mesh, h_scale, 1.004f, false, 0.50f);
 
   // 2B. Subtle dark-horn double cuff buttons along outer coat sleeve cuffs (Ref Photo 1 tailored work-coat detail!)
   {
@@ -784,6 +795,7 @@ void attach_hero_handheld_clipboard_after_pose(
   V3 hand_l{}, hand_r{};
   size_t cnt_l = 0u, cnt_r = 0u;
   float torso_z_max = 0.12f * h_scale;
+  float torso_z_right = 0.09f * h_scale;
   float torso_y_mid = 1.15f * h_scale;
   double ty_sum = 0.0;
   size_t ty_cnt = 0u;
@@ -809,6 +821,9 @@ void attach_hero_handheld_clipboard_after_pose(
           ++ty_cnt;
           if (pz > torso_z_max) torso_z_max = pz;
         }
+        if (px < -0.075f * h_scale && px > -0.195f * h_scale && py > 0.90f * h_scale && py < 1.24f * h_scale) {
+          if (pz > torso_z_right) torso_z_right = pz;
+        }
       }
     }
   }
@@ -826,12 +841,12 @@ void attach_hero_handheld_clipboard_after_pose(
 
   if (is_lukas_clip) {
     // Reference Photo 1: Lukas's compact birch wooden German street-map clipboard tilted cleanly UP-RIGHT toward
-    // his sternum (+32 deg clockwise) seated strictly BEHIND gripping right fingers & thumb (zero thumb poke-through!).
+    // his sternum (+32 deg clockwise) seated strictly BEHIND gripping right fingers & thumb using local right-flank Z!
     apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 36.0f, h_scale);
     const V3 ctr{
-        hand_r.x + 0.036f * h_scale,
-        hand_r.y + 0.068f * h_scale,
-        std::max(hand_r.z - 0.058f * h_scale, torso_z_max + 0.004f * h_scale),
+        hand_r.x + 0.044f * h_scale,
+        hand_r.y + 0.078f * h_scale,
+        std::max(hand_r.z - 0.062f * h_scale, torso_z_right + 0.004f * h_scale),
     };
     const V3 ax_r = norm3({0.84f, -0.53f,  0.12f});
     const V3 ax_u = norm3({0.52f,  0.84f, -0.14f});

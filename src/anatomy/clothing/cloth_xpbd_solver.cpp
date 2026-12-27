@@ -496,10 +496,11 @@ void simulate_single_garment_layer(
         ++rep.seam_edges;
       }
 
-      // Elastic Ribbing Contraction on Sleeve Cuffs & Knit Waistbands -> creates natural fabric BLOUSING!
-      const bool near_cuff_l = (is_arm_v[a] && is_arm_v[b] && (ja == 8u || ja == 10u) &&
+      // Elastic Ribbing Contraction ONLY on forearm/wrist cuffs (`ja == 10u / 11u`) & knit waistbands —
+      // NEVER cinch open woven upper-arm short sleeves (`8u/9u`, e.g. Hannah's white cotton scrub sleeves!)
+      const bool near_cuff_l = (is_arm_v[a] && is_arm_v[b] && ja == 10u && jb == 10u &&
                                 s_arm_min_l < 1e8f && (dot3(pm, joint_warp_axes[10u]) - s_arm_min_l) < 0.036f * h_scale);
-      const bool near_cuff_r = (is_arm_v[a] && is_arm_v[b] && (ja == 9u || ja == 11u) &&
+      const bool near_cuff_r = (is_arm_v[a] && is_arm_v[b] && ja == 11u && jb == 11u &&
                                 s_arm_min_r < 1e8f && (dot3(pm, joint_warp_axes[11u]) - s_arm_min_r) < 0.036f * h_scale);
       const bool near_knit_hem = (!lp.is_lower && !is_arm_v[a] && !is_arm_v[b] && !has_open_front &&
                                   (is_knit_mat || lp.prof.cuff_rib_scale <= 0.89f) &&

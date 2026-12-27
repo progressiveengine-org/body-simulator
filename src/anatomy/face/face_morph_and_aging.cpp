@@ -631,13 +631,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       // overhang + gentle youthful pretarsal orbicularis cushion below lower lashline (real ray-traced eye depth!)
       const float lid_x_env = std::exp(-std::pow((ax - eye_x) / (0.0155f * h_scale), 2.0f));
       const float crease_y = eye_y + (0.0086f + 0.0014f * std::sin(clamp01((ax - (eye_x - 0.012f * h_scale)) / (0.024f * h_scale)) * kPi)) * h_scale;
-      const float sulc_w = std::exp(-std::pow((p.y - crease_y) / (0.0026f * h_scale), 2.0f)) * lid_x_env * (1.0f - 0.65f * clamp01(id.epicanthus_fold));
+      const float sulc_w = std::exp(-std::pow((p.y - crease_y) / (0.0025f * h_scale), 2.0f)) * lid_x_env * (1.0f - 0.65f * clamp01(id.epicanthus_fold));
       const float roof_w = std::exp(-std::pow((p.y - (crease_y + 0.0052f * h_scale)) / (0.0038f * h_scale), 2.0f)) * lid_x_env * (0.55f + 0.45f * lat_eye);
       const float pre_lo_w = std::exp(-std::pow((p.y - (eye_y - 0.0074f * h_scale)) / (0.0028f * h_scale), 2.0f)) * lid_x_env * (1.0f - clamp01((age_f - 36.0f) / 38.0f));
-      p.z += (-0.00125f * sulc_w + 0.00105f * roof_w + 0.00036f * pre_lo_w) * ant_mask * h_scale;
+      p.z += (-0.00165f * sulc_w + 0.00140f * roof_w + 0.00038f * pre_lo_w) * ant_mask * h_scale;
     }
 
-    // Nasal bridge, alar width, length & tip tilt
+    // Nasal bridge, alar width, length, tip tilt & crisp 3D alar-facial groove + bony dorsal ridge highlight!
     const float nose_br = std::exp(-std::pow(ax / (0.015f * h_scale), 2.0f)) *
                           smoothstep01(nose_tip.y - 0.008f * h_scale, eye_y + 0.004f * h_scale, p.y) *
                           (1.0f - smoothstep01(eye_y + 0.004f * h_scale, eye_y + 0.020f * h_scale, p.y)) * ant_mask;
@@ -648,6 +648,11 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.x += sx * 0.0048f * clampf(id.nose_width, -1.0f, 1.0f) * nose_al * smoothstep01(0.003f * h_scale, 0.014f * h_scale, ax) * h_scale;
       p.y -= 0.0050f * clampf(id.nose_length, -1.0f, 1.0f) * nose_al * h_scale;
       p.y += 0.0036f * clampf(id.nose_tip_tilt, -1.0f, 1.0f) * nose_al * (1.0f - smoothstep01(0.006f * h_scale, 0.016f * h_scale, ax)) * h_scale;
+      // Crisp anatomical alar-facial sulcus separating nostril wings from cheeks + refined narrow dorsal ridge!
+      const float alar_groove = std::exp(-std::pow((ax - 0.0195f * h_scale) / (0.0034f * h_scale), 2.0f)) *
+                                std::exp(-std::pow((p.y - (nose_tip.y + 0.001f * h_scale)) / (0.0065f * h_scale), 2.0f));
+      const float dorsal_crest = std::exp(-std::pow(ax / (0.0048f * h_scale), 2.0f)) * nose_br;
+      p.z += (-0.00145f * alar_groove + 0.00075f * dorsal_crest) * ant_mask * h_scale;
     }
 
     // Upper/lower lip fullness, sculpted philtrum dimple + Cupid's bow + mentolabial sulcus & mouth width
@@ -676,6 +681,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
         const float ml_x = std::exp(-std::pow(ax / (0.016f * h_scale), 2.0f));
         p.z -= 0.00145f * ml_y * ml_x * ant_mask * h_scale;
       }
+    }
+    // Crisp recessed 3D oral commissure dimples at mouth corners (gives closed lips authentic sculptural corner shadow!)
+    if (w_corner > 0.04f && ant_mask > 0.30f) {
+      const float comm_d = std::exp(-std::pow((p.y - mouth_ctr.y) / (0.0048f * h_scale), 2.0f)) *
+                           smoothstep01(0.018f * h_scale, 0.026f * h_scale, ax) *
+                           (1.0f - smoothstep01(0.032f * h_scale, 0.042f * h_scale, ax));
+      p.z -= 0.00135f * comm_d * w_corner * ant_mask * h_scale;
     }
 
     // Bilateral auricular projection & youthful upper-ear tuck (prevents low drooping earlobe overhang in frontal portraits!)

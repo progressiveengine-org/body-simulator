@@ -213,15 +213,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 tu_raw = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
       const V3 t_uv = (len3(tu_raw) > 1e-3f) ? norm3(tu_raw) : ob.t;
       const V3 b_uv = (len3(tu_raw) > 1e-3f) ? norm3(cross3(hit.n_shade, t_uv)) : ob.b;
-      const float bump_amp = (0.34f + 0.16f * ger_el) * (0.35f + 0.65f * neck_fade);
+      const float bump_amp = (0.42f + 0.16f * ger_el) * (0.35f + 0.65f * neck_fade);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       const float oil_zone = clamp01(map_seb * sebum * (1.0f - 0.58f * ger_el));
       // Crisp photographic macro skin roughness contrast: convex cristae plateaus (`cav_occ -> 1`) catch lively
-      // micro-glints (~0.28..0.34) while concave pore funnels & sulci (`cav_occ -> 0.2`) remain velvet matte (~0.68)!
-      rough = std::clamp(0.46f - 0.15f * oil_zone - 0.14f * lip_mask + 0.20f * (1.0f - cav_occ) + 0.08f * ger_el, 0.20f, 0.72f);
-      sp.spec_weight = 0.44f * cav_occ;
-      // Phase L&H-3 Secondary Hydro-Lipid Sebum Film Lobe (sharp micro-glints on nose tip, alae, glabella & malar peaks!)
-      const float skin_oil_cc = clamp01(oil_zone * 0.40f * cav_occ) * (1.0f - lip_mask);
+      // micro-glints (~0.26..0.32) while concave pore funnels & sulci (`cav_occ -> 0.2`) remain velvet matte (~0.68)!
+      rough = std::clamp(0.45f - 0.16f * oil_zone - 0.14f * lip_mask + 0.21f * (1.0f - cav_occ) + 0.08f * ger_el, 0.19f, 0.72f);
+      sp.spec_weight = 0.46f * cav_occ;
+      // Phase L&H-3 Secondary Hydro-Lipid Sebum Film Lobe (crisp 8K pore glints on nose tip, alae, glabella & malar peaks!)
+      const float skin_oil_cc = clamp01(oil_zone * 0.50f * cav_occ) * (1.0f - lip_mask);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
         sp.clearcoat_rough = std::clamp(0.20f - 0.09f * oil_zone + 0.08f * (1.0f - cav_occ), 0.10f, 0.28f);
@@ -457,12 +457,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   }
   if (m == M::LipMucosa || m == M::TongueDorsumMucosa || m == M::TongueVentralMucosa || m == M::OralPalateGingiva) {
     sp.cls = BsdfClass::SkinSss;
+    // Muted moist rosy-flesh caruncle/plica mucosa w/ tight 1.4 mm SSS MFP (eliminates neon red-orange inner eye corner glow!)
     sp.albedo = (m == M::TongueDorsumMucosa) ? V3{0.58f, 0.24f, 0.26f}
-              : ((m == M::LipMucosa) ? V3{0.72f, 0.40f, 0.40f} : V3{0.66f, 0.28f, 0.30f});
-    sp.sss_mfp_m = {0.0040f, 0.0014f, 0.0008f};
-    sp.roughness = 0.20f;
-    sp.clearcoat_weight = 0.78f;
-    sp.clearcoat_rough = 0.04f;
+              : ((m == M::LipMucosa) ? V3{0.54f, 0.34f, 0.33f} : V3{0.62f, 0.28f, 0.30f});
+    sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0014f, 0.0006f, 0.0004f} : V3{0.0032f, 0.0012f, 0.0007f};
+    sp.roughness = 0.22f;
+    sp.clearcoat_weight = 0.68f;
+    sp.clearcoat_rough = 0.05f;
     sp.ior = 1.35f;
     return sp;
   }
@@ -546,16 +547,16 @@ V3 eval_bsdf_direct(
     const V3 tt_tint{std::sqrt(std::max(0.01f, sp.albedo.x)),
                      std::sqrt(std::max(0.01f, sp.albedo.y)) * 0.95f,
                      std::sqrt(std::max(0.01f, sp.albedo.z)) * 0.82f};
-    const V3 r_spec = lerp3(sp.albedo, V3{0.26f, 0.25f, 0.24f}, 0.55f + 0.45f * crown_glint) *
-                      (r_long * r_az * (0.28f + 0.72f * std::max(0.0f, ndl)) * (0.18f + 0.82f * crown_glint) / cos_td);
-    const V3 tt_trans = tt_tint * (tt_long * tt_az * (0.60f + 0.72f * fly_rim) * (0.28f + 0.72f * crown_glint));
-    // Double-pass cortex TRT caustic shift (albedo^1.3 -> warmer golden internal highlight ribbon separated from cool R!)
-    const V3 trt_tint{std::pow(std::max(0.01f, sp.albedo.x), 1.25f) * 1.18f,
-                      std::pow(std::max(0.01f, sp.albedo.y), 1.30f) * 1.08f,
-                      std::pow(std::max(0.01f, sp.albedo.z), 1.40f) * 0.92f};
-    const V3 trt_spec = trt_tint * (trt_long * trt_az * 0.62f * wrap * (0.35f + 0.65f * crown_glint));
+    const V3 r_spec = lerp3(sp.albedo, V3{0.34f, 0.33f, 0.31f}, 0.56f + 0.44f * crown_glint) *
+                      (r_long * r_az * (0.30f + 0.70f * std::max(0.0f, ndl)) * (0.18f + 0.82f * crown_glint) / cos_td);
+    const V3 tt_trans = tt_tint * (tt_long * tt_az * (0.72f + 0.86f * fly_rim) * (0.28f + 0.72f * crown_glint));
+    // Double-pass cortex TRT caustic shift (albedo^1.25 -> silky warm golden internal highlight ribbon across crown!)
+    const V3 trt_tint{std::pow(std::max(0.01f, sp.albedo.x), 1.22f) * 1.24f,
+                      std::pow(std::max(0.01f, sp.albedo.y), 1.26f) * 1.14f,
+                      std::pow(std::max(0.01f, sp.albedo.z), 1.36f) * 0.96f};
+    const V3 trt_spec = trt_tint * (trt_long * trt_az * 0.78f * wrap * (0.35f + 0.65f * crown_glint));
     const V3 multi_sc = sp.albedo * (kInvPi * (0.44f * wrap + 0.14f * (1.0f - fly_rim)));
-    return clamp_v3(multi_sc + r_spec + tt_trans + trt_spec, 0.0f, 3.2f);
+    return clamp_v3(multi_sc + r_spec + tt_trans + trt_spec, 0.0f, 3.6f);
   }
 
   if (ndl <= 0.0f) return {0.0f, 0.0f, 0.0f};

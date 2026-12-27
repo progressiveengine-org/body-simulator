@@ -426,14 +426,14 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   for (const auto& wz : win_z) {
     add_quad(out, {xL - 0.06f, win_y0, wz[0]}, {xL - 0.06f, win_y0, wz[1]},
              {xL - 0.06f, win_y1, wz[1]}, {xL - 0.06f, win_y1, wz[0]}, kClinicWindowLight, 1.0f, 1.0f, 1.0f);
-    // Crisp white hospital window sill, frame, center mullion & horizontal transoms (iconic left-side window Bokeh!)
-    add_box(out, xL - 0.08f, win_y0 - 0.04f, wz[0] - 0.04f, xL + 0.10f, win_y0 + 0.04f, wz[1] + 0.04f, kClinicWhiteCabinet);
-    add_box(out, xL - 0.07f, win_y1 - 0.04f, wz[0] - 0.04f, xL + 0.04f, win_y1 + 0.04f, wz[1] + 0.04f, kClinicWhiteCabinet);
+    // Warm putty-grey clinic window sill, frame, center mullion & horizontal transoms (authentic Ref 2/3 left tones!)
+    add_box(out, xL - 0.08f, win_y0 - 0.04f, wz[0] - 0.04f, xL + 0.10f, win_y0 + 0.04f, wz[1] + 0.04f, kClinicWhiteCabinet, 0.80f);
+    add_box(out, xL - 0.07f, win_y1 - 0.04f, wz[0] - 0.04f, xL + 0.04f, win_y1 + 0.04f, wz[1] + 0.04f, kClinicWhiteCabinet, 0.80f);
     const float zm = 0.5f * (wz[0] + wz[1]);
-    add_box(out, xL - 0.06f, win_y0, zm - 0.032f, xL + 0.03f, win_y1, zm + 0.032f, kClinicWhiteCabinet);
+    add_box(out, xL - 0.06f, win_y0, zm - 0.032f, xL + 0.03f, win_y1, zm + 0.032f, kClinicWhiteCabinet, 0.80f);
     for (float fy : {0.42f, 0.76f}) {
       const float ty = win_y0 + (win_y1 - win_y0) * fy;
-      add_box(out, xL - 0.06f, ty - 0.024f, wz[0], xL + 0.03f, ty + 0.024f, wz[1], kClinicWhiteCabinet);
+      add_box(out, xL - 0.06f, ty - 0.024f, wz[0], xL + 0.03f, ty + 0.024f, wz[1], kClinicWhiteCabinet, 0.80f);
     }
     // Crisp German tilt-turn white window latch handle on center mullion!
     add_box(out, xL + 0.02f, win_y0 + 0.46f, zm - 0.014f, xL + 0.058f, win_y0 + 0.58f, zm + 0.014f, kClinicWhiteCabinet, 0.85f);
@@ -620,7 +620,9 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kConcreteFacade: {
       const float panel = 1.0f - smoothstep01(0.015f, 0.05f, std::fabs(std::sin(hit.pos.y * 1.15f))) * 0.45f;
-      const V3 base = lerp3({0.34f, 0.34f, 0.33f}, {0.70f, 0.66f, 0.58f}, clamp01(hit.u_uv * 0.72f + n1 * 0.28f));
+      // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.10`) stays deep cool concrete (`~0.18`),
+      // while sunlit left precast concrete facade (`u_uv ~ 0.84`) stays warm pale limestone (`~0.68`)!
+      const V3 base = lerp3({0.17f, 0.175f, 0.175f}, {0.69f, 0.65f, 0.57f}, clamp01(hit.u_uv * 0.82f + n1 * 0.18f));
       sp.albedo = base * (0.78f + 0.22f * panel) * (0.90f + 0.18f * (n2 - 0.5f)) * hit.ao;
       sp.roughness = 0.86f;
       sp.spec_weight = 0.12f;
@@ -665,10 +667,10 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWallPlaster: {
-      // Authentic German institutional two-tone clinic wall (warmer matte dado below 1.15 m, clean cream plaster above)
+      // Authentic German institutional warm-cream clinic plaster wall (bright soft window bounce on BgRight!)
       // plus subtle acoustic drop-ceiling tile grid!
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({0.62f, 0.57f, 0.46f}, {0.70f, 0.65f, 0.54f}, n1) * hit.ao;
+      V3 wall = lerp3({0.73f, 0.69f, 0.59f}, {0.82f, 0.77f, 0.67f}, n1) * hit.ao;
       wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.93f, 0.90f, 0.84f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
@@ -693,22 +695,35 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       sp.spec_weight = 0.36f;
       break;
     }
-    case kClinicWhiteCabinet:
-      sp.albedo = {0.76f, 0.77f, 0.78f};
-      sp.roughness = 0.28f;
-      sp.spec_weight = 0.42f;
+    case kClinicWhiteCabinet: {
+      // Differentiate matte grey Euro-crates (`u_uv < 0.76`), warm putty window frames (`0.76..0.83`),
+      // and satin white clinical apothecary enamel (`>= 0.84`) so BgLeft matches real Ref 2/3 tonal depth!
+      if (hit.u_uv > 0.05f && hit.u_uv < 0.76f) {
+        sp.albedo = {0.44f, 0.45f, 0.44f};
+        sp.roughness = 0.56f;
+        sp.spec_weight = 0.24f;
+      } else if (hit.u_uv >= 0.76f && hit.u_uv <= 0.83f) {
+        sp.albedo = {0.60f, 0.59f, 0.56f};
+        sp.roughness = 0.40f;
+        sp.spec_weight = 0.32f;
+      } else {
+        sp.albedo = {0.74f, 0.75f, 0.76f};
+        sp.roughness = 0.28f;
+        sp.spec_weight = 0.42f;
+      }
       break;
+    }
     case kClinicWindowLight: {
-      // Authentic blown-out overcast European courtyard outside clinic window: soft pale sky above + sunlit exterior
-      // tree canopy & warm out-of-focus neighboring facade silhouette across lower half of panes (Ref 2 & Ref 3!)
+      // Authentic European courtyard outside clinic window: luminous sky above + muted olive tree canopy
+      // & warm neighboring facade across lower half of panes (prevents blown-out BgLeft overexposure!)
       const float sky_grad = smoothstep01(-0.05f, 1.45f, hit.pos.y);
       const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.4f, hit.pos.z * 2.1f});
-      const float out_leaf = smoothstep01(0.40f, 0.72f, tree_n) * (1.0f - smoothstep01(0.45f, 1.15f, hit.pos.y));
-      const float ext_bldg = (1.0f - smoothstep01(-0.10f, 0.38f, hit.pos.y)) * smoothstep01(-2.4f, -0.4f, hit.pos.z);
-      V3 win_tint = lerp3({0.89f, 0.91f, 0.85f}, {0.99f, 0.995f, 1.00f}, sky_grad);
-      win_tint = lerp3(win_tint, {0.76f, 0.82f, 0.68f}, out_leaf * 0.42f);
-      win_tint = lerp3(win_tint, {0.84f, 0.79f, 0.72f}, ext_bldg * 0.35f);
-      const float ext_dim = 1.0f - 0.24f * out_leaf - 0.16f * ext_bldg;
+      const float out_leaf = smoothstep01(0.36f, 0.68f, tree_n) * (1.0f - smoothstep01(0.55f, 1.30f, hit.pos.y));
+      const float ext_bldg = (1.0f - smoothstep01(-0.10f, 0.52f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
+      V3 win_tint = lerp3({0.84f, 0.86f, 0.78f}, {0.98f, 0.99f, 1.00f}, sky_grad);
+      win_tint = lerp3(win_tint, {0.64f, 0.71f, 0.54f}, out_leaf * 0.58f);
+      win_tint = lerp3(win_tint, {0.74f, 0.69f, 0.61f}, ext_bldg * 0.48f);
+      const float ext_dim = 1.0f - 0.36f * out_leaf - 0.26f * ext_bldg;
       sp.albedo = win_tint;
       sp.emissive = {3.05f * win_tint.x * ext_dim, 3.08f * win_tint.y * ext_dim, 3.06f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;

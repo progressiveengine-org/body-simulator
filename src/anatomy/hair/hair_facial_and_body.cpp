@@ -225,7 +225,8 @@ void HairBuildState::build_eyelashes_layer() {
       // 3 staggered upper lash rows (148/eye) grouped into soft 4-lash wispy C-curl feather clusters curving
       // forward & laterally (ZERO stiff vertical comb!), plus delicate fine lower lashes (56/eye)!
       const size_t n_l = static_cast<size_t>(std::max(
-          20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f) : (is_upper ? 148.0f : 56.0f)) * dens_sc));
+          20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f)
+                                              : (is_upper ? (is_male ? 156.0f : 172.0f) : 56.0f)) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
         const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
@@ -265,7 +266,7 @@ void HairBuildState::build_eyelashes_layer() {
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        const float r_lash = (is_upper ? (is_wispy_fill ? 0.000084f : 0.000112f) : 0.000058f) *
+        const float r_lash = (is_upper ? (is_wispy_fill ? 0.000105f : 0.000138f) : 0.000062f) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,
