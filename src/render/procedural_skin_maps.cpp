@@ -243,7 +243,7 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   // Exact BFAC0001 vermilion envelope refined to Ref 1/2/3 natural proportions:
   // wider relaxed horizontal span (`adu=0.0495`) & softly sculpted gentle Cupid's bow (ZERO pinched pointy M-shape!)
   const float x_n = clamp01(adu / 0.0495f);
-  const float v_stom = 0.3500f + 0.0020f * x_n * x_n - 0.0006f * std::exp(-std::pow(adu / 0.009f, 2.0f));
+  const float v_stom = 0.3500f + 0.0020f * x_n * x_n - 0.0008f * std::exp(-std::pow(adu / 0.009f, 2.0f));
   const float bow_peaks = 0.0028f * std::exp(-std::pow((adu - 0.0110f) / 0.0085f, 2.0f)) -
                           0.0018f * std::exp(-std::pow(adu / 0.0068f, 2.0f));
   const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.74f);
@@ -955,7 +955,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       height_f[idx] = h;
       out.face_chromo_rgba[idx * 4u + 0u] = to_u8(mel);
       out.face_chromo_rgba[idx * 4u + 1u] = to_u8(hb);
-      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.34f);
+      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.36f);
       out.face_chromo_rgba[idx * 4u + 3u] = to_u8(lip.vermilion_01);
       out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.32f));
       out.face_micro_rgba[idx * 4u + 3u] = to_u8(sebum);
