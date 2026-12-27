@@ -127,9 +127,9 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       zenith  = {0.56f, 0.74f, 1.04f};
       horizon = {1.12f, 1.13f, 1.16f};
       ground  = {0.24f, 0.23f, 0.22f};
-      sun_col = {13.5f, 11.4f, 8.8f};
+      sun_col = {11.8f, 9.9f, 7.6f};
       sun_sharp = 84.0f;
-      sky_gain = 0.86f;
+      sky_gain = 0.80f;
       break;
     case PtHdriPreset::ClinicDaylight:
       // Hannah reference: bright overcast 6300K hospital-window sky from viewer's LEFT + warm cream bounce!
@@ -240,7 +240,7 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       // Physical crisp afternoon sun disk (~5.2 deg cone -> low-variance Rembrandt face & wool relief!)
       key_local = norm3({0.54f, 0.42f, 0.73f});
       cone_rad = 0.092f;
-      rad = {195.0f, 150.0f, 100.0f};
+      rad = {172.0f, 132.0f, 88.0f};
       break;
     case PtHdriPreset::ClinicDaylight:
       key_local = norm3({-0.86f, 0.34f, 0.38f});

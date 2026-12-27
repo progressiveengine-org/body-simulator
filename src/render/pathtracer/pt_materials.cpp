@@ -433,8 +433,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float is_blonde = smoothstep01(0.10f, 0.24f, luminance3(base_h));
-      const float root_depth = (0.31f + 0.04f * is_blonde) + (0.62f - 0.04f * is_blonde) * std::pow(scalp_ao, 0.86f);
-      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.22f + 0.05f * is_blonde);
+      const float root_depth = (0.27f + 0.03f * is_blonde) + (0.56f - 0.03f * is_blonde) * std::pow(scalp_ao, 0.92f);
+      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.20f + 0.04f * is_blonde);
       const float sun_gold = std::max(0.0f, mel_var) * (0.34f + 0.08f * is_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
       const float blonde_boost = 1.0f;
       V3 jittered{
@@ -575,15 +575,15 @@ V3 eval_bsdf_direct(
     const float cos_td_safe = std::max(0.42f, cos_td);
     const float bl_ms = smoothstep01(0.08f, 0.26f, luminance3(sp.albedo));
     const V3 tt_tint{std::sqrt(std::max(0.01f, sp.albedo.x)),
-                     std::sqrt(std::max(0.01f, sp.albedo.y)) * 0.95f,
-                     std::sqrt(std::max(0.01f, sp.albedo.z)) * 0.82f};
-    const V3 r_spec = lerp3(sp.albedo, V3{0.44f, 0.42f, 0.38f}, 0.48f + 0.36f * crown_glint) *
+                     std::sqrt(std::max(0.01f, sp.albedo.y)) * 0.94f,
+                     std::sqrt(std::max(0.01f, sp.albedo.z)) * 0.76f};
+    const V3 r_spec = lerp3(sp.albedo, V3{0.44f, 0.42f, 0.38f}, 0.40f + 0.38f * crown_glint) *
                       (r_long * r_az * (0.34f + 0.66f * std::max(0.0f, ndl)) * (0.14f + 0.58f * crown_glint) / cos_td_safe);
-    const V3 tt_trans = tt_tint * (tt_long * tt_az * (0.74f + 0.88f * fly_rim) * (0.28f + 0.72f * crown_glint));
+    const V3 tt_trans = tt_tint * (tt_long * tt_az * (0.74f + 0.88f * fly_rim) * (0.26f + 0.70f * crown_glint));
     // Double-pass cortex TRT caustic shift (albedo^1.18 -> silky warm golden internal highlight across blonde crown!)
-    const V3 trt_tint{std::pow(std::max(0.01f, sp.albedo.x), 1.18f) * 1.28f,
-                      std::pow(std::max(0.01f, sp.albedo.y), 1.22f) * 1.18f,
-                      std::pow(std::max(0.01f, sp.albedo.z), 1.32f) * 0.96f};
+    const V3 trt_tint{std::pow(std::max(0.01f, sp.albedo.x), 1.18f) * 1.24f,
+                      std::pow(std::max(0.01f, sp.albedo.y), 1.24f) * 1.14f,
+                      std::pow(std::max(0.01f, sp.albedo.z), 1.36f) * 0.88f};
     const V3 trt_spec = trt_tint * (trt_long * trt_az * 0.88f * wrap * (0.38f + 0.62f * crown_glint));
     // Physical Chiang multi-scatter scales naturally higher on low-melanin blonde hair without washing out roots!
     const V3 multi_sc = sp.albedo * (kInvPi * ((0.27f + 0.08f * bl_ms) * wrap + (0.10f + 0.05f * bl_ms) * (1.0f - fly_rim)));

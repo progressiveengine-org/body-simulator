@@ -148,17 +148,18 @@ bool eval_pt_textile_or_gear_material(
     bool is_lukas_wool_coat = false;
 
     if (m == M::ClothLayer1Shirt && base_luma > 0.56f) {
-      // Crisp matte white surgical cotton scrub poplin + rich multi-scale worn-cotton laundry crease relief (Hannah!)
-      const float poplin_x = std::sin(hit.pos.x * 520.0f + hit.pos.z * 280.0f);
-      const float poplin_y = std::sin(hit.pos.y * 520.0f);
+      // Crisp matte white surgical cotton scrub poplin + fine woven crosshatch grain + rich worn-cotton crease relief (Hannah!)
+      const float poplin_x = std::sin(hit.pos.x * 620.0f + hit.pos.z * 310.0f);
+      const float poplin_y = std::sin(hit.pos.y * 620.0f);
+      const float weft_xy = poplin_x * poplin_y;
       const float wrk_base = tx_vnoise3(hit.pos * 19.0f);
       const float wrk_x = (tx_vnoise3(hit.pos * 19.0f + V3{0.4f, 0.0f, 0.0f}) - wrk_base) * 5.2f +
                           (tx_vnoise3(hit.pos * 48.0f + V3{0.3f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
       const float wrk_y = (tx_vnoise3(hit.pos * 19.0f + V3{0.0f, 0.4f, 0.0f}) - wrk_base) * 5.2f +
                           (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
-      wv_u = poplin_x * 0.65f + wrk_x;
-      wv_v = poplin_y * 0.65f + wrk_y;
-      base_c = base_c * (0.94f + 0.10f * wrk_base) * V3{1.05f, 1.04f, 1.02f};
+      wv_u = poplin_x * 0.72f + wrk_x;
+      wv_v = poplin_y * 0.72f + wrk_y;
+      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.018f * weft_xy) * V3{1.05f, 1.04f, 1.02f};
       custom_rough = 0.82f;
       custom_sheen = 0.28f;
     } else if (m == M::ClothLayer2Trousers) {
@@ -195,15 +196,24 @@ bool eval_pt_textile_or_gear_material(
                              smoothstep01(-0.10f, -0.02f, hit.pos.y) * (1.0f - smoothstep01(0.08f, 0.14f, hit.pos.y)) *
                              clamp01(hit.n_shade.z);
       const float fly_stitch = fly_seam * smoothstep01(0.20f, 0.68f, std::sin(hit.pos.y * 620.0f));
-      wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 2.10f;
+      // Classic curved front scoop hip pockets + crisp twin ochre denim topstitching (Lukas Ref 1 jeans!)
+      const float ax_j = std::fabs(hit.pos.x);
+      const float pocket_curve = std::hypot((ax_j - 0.138f) / 0.058f, (hit.pos.y - 0.115f) / 0.072f);
+      const float pocket_seam = std::exp(-std::pow((pocket_curve - 1.0f) / 0.085f, 2.0f)) *
+                                (1.0f - smoothstep01(0.205f, 0.235f, ax_j)) * clamp01(hit.n_shade.z);
+      const float pocket_stitch = pocket_seam * smoothstep01(0.10f, 0.62f, std::sin((ax_j * 1.15f + hit.pos.y) * 680.0f));
+      const float belt_loop = (ax_j > 0.056f && ax_j < 0.074f && hit.pos.y > -0.015f && hit.pos.y < 0.085f)
+                                  ? std::exp(-std::pow((hit.pos.y - 0.035f) / 0.052f, 4.0f)) * clamp01(hit.n_shade.z)
+                                  : 0.0f;
+      wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 2.10f + pocket_seam * 1.45f + belt_loop * 1.20f;
       wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
-      // Subtle faded cotton warp-seam wear patina along elevated indigo denim creases & front fly edges!
+      // Subtle faded cotton warp-seam wear patina along elevated indigo denim creases & front fly/pocket edges!
       const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
       base_c = lerp3(base_c, base_c * 1.72f + V3{0.056f, 0.068f, 0.088f},
                      clamp01(0.5f + 0.5f * diag) * 0.06f + std::max(0.0f, weave_m) * 0.10f +
-                         thigh_fade * 0.50f + whisk * 0.44f +
+                         thigh_fade * 0.50f + whisk * 0.44f + pocket_seam * 0.22f + belt_loop * 0.16f +
                          std::max(0.0f, slub) * 0.18f + seam_wear + fly_seam * 0.28f);
-      base_c = lerp3(base_c, V3{0.30f, 0.20f, 0.09f}, fly_stitch * 0.62f);  // Classic ochre denim fly topstitch!
+      base_c = lerp3(base_c, V3{0.30f, 0.20f, 0.09f}, clamp01(fly_stitch * 0.62f + pocket_stitch * 0.54f));  // Classic ochre denim topstitch!
       }
     } else if (m == M::ClothLayer1Knit) {
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
@@ -242,10 +252,11 @@ bool eval_pt_textile_or_gear_material(
           const float stitch_cleft = smoothstep01(0.06f, 0.24f, v_side);
           wv_u = std::sin(wale_fr * 2.0f * kPi) * 2.45f;
           wv_v = v_loop * 1.90f;
-          base_c = base_c * std::clamp(0.64f + 0.88f * marl + 0.24f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.56f, 1.24f);
+          base_c = lerp3(base_c, base_c * V3{0.58f, 0.59f, 0.62f}, 0.62f) *
+                   std::clamp(0.68f + 0.86f * marl + 0.24f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.54f, 1.18f);
         }
         custom_rough = 0.91f;
-        custom_sheen = 0.64f;
+        custom_sheen = 0.44f;
       } else {
         const float rib = std::sin(hit.pos.x * 240.0f + hit.pos.z * 180.0f);
         const float purl = std::sin(hit.pos.y * 460.0f);
@@ -391,12 +402,12 @@ bool eval_pt_textile_or_gear_material(
       sp.metallic = 0.62f;
       sp.roughness = 0.36f;
     } else if (hit.ao >= 0.635f && hit.ao < 0.745f) {
-      // Satin bead-blasted brushed aluminum clipboard & clinic aluminum casing (Ref 3 wide aluminum slab!)
+      // Darker anodized gunmetal-brushed aluminum clipboard & casing (Ref 3 wide aluminum slab!)
       const Onb ob_a = Onb::from_normal(hit.n_shade);
       sp.bump_n = norm3(hit.n_shade + ob_a.t * (brush * 0.26f + micro_s * 0.18f));
-      sp.albedo = clamp_v3(V3{0.66f + brush, 0.68f + brush, 0.71f + brush}, 0.46f, 0.88f);
-      sp.metallic = 0.82f;
-      sp.roughness = std::clamp(0.34f + brush * 0.45f + micro_s * 0.30f, 0.24f, 0.48f);
+      sp.albedo = clamp_v3(V3{0.50f + brush, 0.52f + brush, 0.55f + brush}, 0.36f, 0.74f);
+      sp.metallic = 0.78f;
+      sp.roughness = std::clamp(0.38f + brush * 0.45f + micro_s * 0.30f, 0.28f, 0.52f);
     } else if (hit.ao < 0.635f) {
       sp.albedo = clamp_v3(V3{0.14f + brush * 0.25f, 0.15f + brush * 0.25f, 0.18f + brush * 0.25f}, 0.06f, 0.32f);
       sp.metallic = 0.78f;

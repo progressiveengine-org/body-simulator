@@ -482,7 +482,8 @@ void HairBuildState::build_scalp_layer() {
           return up_back * arch_m;
         };
 
-        const size_t n_under = static_cast<size_t>(std::max(440.0f, 960.0f * dens_sc));
+        const bool is_ponytail_sleek_under = (cfg.gather == GatherKind::HighPonytail);
+        const size_t n_under = static_cast<size_t>(std::max(440.0f, (is_ponytail_sleek_under ? 760.0f : 960.0f) * dens_sc));
         for (size_t ui = 0; ui < n_under; ++ui) {
           const uint32_t seed = 0x104Du + static_cast<uint32_t>(ui * 747796405u);
           const auto smp = !scalp_samp.empty()
@@ -495,17 +496,18 @@ void HairBuildState::build_scalp_layer() {
           build_scalp_spine(smp.ref_vi, rp, seed, false, 0.58f, spine);
           const uint8_t s_mat = pick_strand_mat(seed, rp, false);
           emit_tapered_strand_tube(
-              scalp_mesh, spine, cfg.strand_rad_m * (cfg.gather != GatherKind::None ? 1.18f : 0.96f) * shaft_scale * h_scale,
-              cfg.ribbon_aspect * (cfg.gather != GatherKind::None ? 1.52f : 1.24f),
+              scalp_mesh, spine, cfg.strand_rad_m * (is_ponytail_sleek_under ? 0.90f : (cfg.gather != GatherKind::None ? 1.18f : 0.96f)) * shaft_scale * h_scale,
+              cfg.ribbon_aspect * (is_ponytail_sleek_under ? 1.38f : (cfg.gather != GatherKind::None ? 1.52f : 1.24f)),
               s_mat, 4u, 4u, 1.0f, 0.38f, 0.68f, rand_signed(seed + 11u) * 0.07f);
           ++res.scalp_strands;
         }
 
-        // Layer B: ~460 Coherent Barycentric Guide Locks each spawning 9 ultra-fine child strands with secondary tip breakup!
+        // Layer B: ~460 Coherent Barycentric Guide Locks each spawning ultra-fine child strands with secondary tip breakup!
         // Stage 4.32 Hairline 3.0: organic frontal root setback, deeper dermal embed & tapered frontal lock radius
         // eliminate ALL comb-tooth alignment along the anterior forehead hairline!
-        const size_t n_guides = static_cast<size_t>(std::max(200.0f, 460.0f * dens_sc));
-        constexpr int kChildrenPerGuide = 11;
+        const bool is_ponytail_sleek = (cfg.gather == GatherKind::HighPonytail);
+        const size_t n_guides = static_cast<size_t>(std::max(200.0f, (is_ponytail_sleek ? 520.0f : 460.0f) * dens_sc));
+        const int children_per_guide = is_ponytail_sleek ? 13 : 11;
         std::vector<V3> guide_spine, child_spine;
         for (size_t gi = 0; gi < n_guides; ++gi) {
           const uint32_t gseed = 0xC10Du + static_cast<uint32_t>(gi * 2246822519u);
@@ -529,16 +531,16 @@ void HairBuildState::build_scalp_layer() {
           }
 
           const size_t gn = guide_spine.size();
-          // Tighter coherent silky lock ribbons on sleek brushed-back ponytails (`0.65x`, Ref 2 & 3!)
-          const float gather_cohesion = (cfg.gather == GatherKind::HighPonytail) ? 0.65f : 1.0f;
+          // Tighter coherent silky lock ribbons on sleek brushed-back ponytails (`0.42x`, HairWorks-grade fine strands!)
+          const float gather_cohesion = is_ponytail_sleek ? 0.42f : 1.0f;
           const float clump_rad = (0.0038f + 0.0022f * rand01(gseed + 19u)) * gather_cohesion * (1.0f - 0.38f * hair_wet) *
                                   (1.0f - 0.36f * front_edge) * h_scale;
           const float lock_twist = rand_signed(gseed + 23u) * (0.65f + 1.45f * eff_curl);
-          for (int ci = 0; ci < kChildrenPerGuide; ++ci) {
+          for (int ci = 0; ci < children_per_guide; ++ci) {
             const uint32_t cseed = gseed ^ static_cast<uint32_t>((ci + 1) * 374761393u);
-            const bool is_fly = (ci >= kChildrenPerGuide - 2 && rand01(cseed + 4u) < cfg.flyaway_frac * 2.1f);
+            const bool is_fly = (ci >= children_per_guide - 2 && rand01(cseed + 4u) < cfg.flyaway_frac * 2.1f);
             const float ca0 = (static_cast<float>(ci) + rand01(cseed + 1u) * 0.85f) /
-                              static_cast<float>(kChildrenPerGuide) * 2.0f * kPi;
+                              static_cast<float>(children_per_guide) * 2.0f * kPi;
             const float cr0 = clump_rad * (0.32f + 0.68f * std::sqrt(rand01(cseed + 2u)));
             const float len_frac = is_fly ? 1.0f : (0.84f + 0.16f * rand01(cseed + 3u));
             const float child_lum = rand_signed(cseed + 7u) * 0.13f;
@@ -568,12 +570,16 @@ void HairBuildState::build_scalp_layer() {
               }
               if (q.y > head_c.y - 0.130f * h_scale) {
                 q = deflect_around_auricles(q);
-                q = collider.push_outside(q, (k == 0u ? 0.0002f : 0.0014f) * h_scale);
+                const float clr_b = is_ponytail_sleek ? (k == 0u ? 0.00014f : 0.00055f)
+                                                      : (k == 0u ? 0.00020f : 0.00140f);
+                q = collider.push_outside(q, clr_b * h_scale);
               }
               child_spine.push_back(q);
             }
             const uint8_t c_mat = pick_strand_mat(cseed, child_spine[0], false);
-            const float r_child = cfg.strand_rad_m * (is_fly ? 0.19f : (0.28f + 0.10f * rand01(cseed + 9u))) *
+            const float r_child = cfg.strand_rad_m * (is_fly ? (is_ponytail_sleek ? 0.14f : 0.19f)
+                                                             : ((is_ponytail_sleek ? (0.19f + 0.07f * rand01(cseed + 9u))
+                                                                                   : (0.28f + 0.10f * rand01(cseed + 9u))))) *
                                   (1.0f - 0.26f * front_edge) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, child_spine, r_child, is_fly ? 1.0f : 1.32f, c_mat, 4u, 4u, 1.0f,
@@ -618,7 +624,8 @@ void HairBuildState::build_scalp_layer() {
             if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, -0.00025f * h_scale);
             build_scalp_spine(smp.ref_vi, rp, fseed, false, 0.48f + 0.24f * rand01(fseed + 3u), spine);
             const uint8_t f_mat = pick_strand_mat(fseed, rp, false);
-            const float f_rad = cfg.strand_rad_m * (0.24f + 0.15f * rand01(fseed + 5u)) * shaft_scale * h_scale;
+            const float f_rad = cfg.strand_rad_m * (is_ponytail_sleek ? (0.18f + 0.11f * rand01(fseed + 5u))
+                                                                     : (0.24f + 0.15f * rand01(fseed + 5u))) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, spine, f_rad, 1.55f, f_mat, 4u, 4u, 1.0f,
                 0.38f, 0.78f, rand_signed(fseed + 7u) * 0.10f);

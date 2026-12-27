@@ -26,7 +26,7 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
           scalp_mesh, band_sp, 0.0042f * h_scale, 1.35f,
           static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), 4u, 4u, 1.0f, 0.18f, 0.22f, 0.0f);
     }
-    const size_t n_tail = static_cast<size_t>(std::max(320.0f, 1360.0f * dens_sc));
+    const size_t n_tail = static_cast<size_t>(std::max(380.0f, 1620.0f * dens_sc));
     std::vector<V3> spine;
     for (size_t ti = 0; ti < n_tail; ++ti) {
       const uint32_t seed = 0x51A7u + static_cast<uint32_t>(ti * 374761393u);
@@ -58,7 +58,7 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const uint8_t s_mat = pick_strand_mat(seed, tie_pt, false);
       const bool tail_fly = (ti % 9u == 0u);
       emit_tapered_strand_tube(
-          scalp_mesh, spine, (tail_fly ? 0.00058f : 0.00096f) * shaft_scale * h_scale,
+          scalp_mesh, spine, (tail_fly ? 0.00040f : 0.00068f) * shaft_scale * h_scale,
           tail_fly ? 1.0f : 1.35f, s_mat, 4u, 3u, 0.70f,
           0.42f, 0.92f, rand_signed(seed + 7u) * 0.10f);
       ++res.scalp_strands;
@@ -224,8 +224,8 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         const uint8_t w_mat = pick_strand_mat(wseed, root_w, false);
         emit_tapered_strand_tube(
             scalp_mesh, wisp_sp,
-            (tidy_ponytail ? (0.00016f + 0.00008f * rand01(wseed + 6u))
-                           : (0.00030f + 0.00016f * rand01(wseed + 6u))) * shaft_scale * h_scale,
+            (tidy_ponytail ? (0.00012f + 0.00006f * rand01(wseed + 6u))
+                           : (0.00024f + 0.00012f * rand01(wseed + 6u))) * shaft_scale * h_scale,
             1.12f, w_mat, 4u, 4u, 1.0f,
             tidy_ponytail ? 0.46f : 0.40f, tidy_ponytail ? 0.94f : 0.94f, rand_signed(wseed + 5u) * 0.09f);
         ++res.scalp_strands;
@@ -261,7 +261,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         }
         const uint8_t h_mat = pick_strand_mat(hseed, root_h, false);
         emit_tapered_strand_tube(
-            scalp_mesh, wisp_sp, (0.00013f + 0.00007f * rand01(hseed + 6u)) * shaft_scale * h_scale,
+            scalp_mesh, wisp_sp, (0.000095f + 0.000050f * rand01(hseed + 6u)) * shaft_scale * h_scale,
             1.05f, h_mat, 4u, 4u, 1.0f, 0.48f, 0.96f, rand_signed(hseed + 7u) * 0.10f);
         ++res.scalp_strands;
       }
