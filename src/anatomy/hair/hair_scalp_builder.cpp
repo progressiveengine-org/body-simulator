@@ -71,9 +71,10 @@ void HairBuildState::build_scalp_layer() {
           if (remap[vi] >= 0) return static_cast<uint32_t>(remap[vi]);
           const float fw = static_cast<float>(atlas->follicles[vi * 4u]) / 255.0f;
           const float edge_t = smoothstep01(min_fw, min_fw + 0.26f, fw);
-          // Tuck anterior forehead border, preauricular temple border AND temporal recession smoothly beneath
-          // skin (-2.6 mm) so ZERO jagged dark polygon stair-step corners ever appear at Lukas's temples!
-          const float front_recess = smoothstep01(head_c.z + 0.016f * h_scale, head_c.z + 0.058f * h_scale, f_pos[vi].z);
+          // Tuck anterior forehead border & preauricular temple border beneath skin while keeping the TOP CROWN
+          // solidly backed on HighPonytail (eliminates the bare dark skin crack at Hannah's top-center crown!)
+          const float front_z0 = (cfg.gather == GatherKind::HighPonytail) ? 0.040f : 0.016f;
+          const float front_recess = smoothstep01(head_c.z + front_z0 * h_scale, head_c.z + 0.068f * h_scale, f_pos[vi].z);
           const float temp_recess = smoothstep01(ear_z_ant - 0.012f * h_scale, ear_z_ant + 0.022f * h_scale, f_pos[vi].z) *
                                     (1.0f - smoothstep01(head_c.y + 0.044f * h_scale, head_c.y + 0.086f * h_scale, f_pos[vi].y));
           float rec_tuck = 0.0f;
@@ -259,20 +260,16 @@ void HairBuildState::build_scalp_layer() {
               q = root_p + to_tie * t + root_n * (lift * front_sleek * std::sin(t * kPi) * (1.0f - 0.62f * t));
             }
             const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
-            // On HighPonytail (Hannah Ref 2/3): soft diagonal converging brushed-back parietal flow toward tie_pt
-            // (dissolves straight vertical parallel straw bristles across the forehead into silky converging ribbons!)
+            // On HighPonytail (Hannah Ref 2/3): smooth silky brushed-back parietal flow toward tie_pt
+            // (eliminated 14/28-frequency sinusoidal straw trenches & bald crown valley cracks!)
             const float r_sx = (root_p.x >= 0.0f) ? 1.0f : -1.0f;
             const float front_z_w = smoothstep01(head_c.z + 0.005f * h_scale, head_c.z + 0.068f * h_scale, root_p.z);
-            const float diag_conv = -r_sx * (0.0048f * front_z_w * smoothstep01(0.008f * h_scale, 0.052f * h_scale, std::fabs(root_p.x))) *
+            const float diag_conv = -r_sx * (0.0058f * front_z_w * smoothstep01(0.008f * h_scale, 0.056f * h_scale, std::fabs(root_p.x))) *
                                     std::sin(t * kPi * 0.85f);
-            const float lock_wave = std::sin(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 14.0f + 0.5f) *
-                                    0.0020f * h_scale * std::sin(t * kPi);
-            const float tail_ridge = (cfg.gather == GatherKind::HighPonytail)
-                                         ? (std::sin(std::atan2(root_p.x, root_p.z + 0.092f * h_scale) * 28.0f) *
-                                            0.0018f * h_scale * std::sin(t * kPi * 0.92f))
-                                         : 0.0f;
+            const float lock_wave = std::sin(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 9.0f + 0.5f) *
+                                    ((cfg.gather == GatherKind::HighPonytail) ? 0.00045f : 0.0018f) * h_scale * std::sin(t * kPi);
             const float diag_part = (cfg.gather == GatherKind::HighPonytail)
-                                        ? (diag_conv + lock_wave + tail_ridge)
+                                        ? (diag_conv + lock_wave)
                                         : (((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
                                            smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
                                            0.0085f * h_scale * std::sin(t * kPi * 0.92f));
@@ -364,8 +361,8 @@ void HairBuildState::build_scalp_layer() {
             nxt = deflect_around_auricles(nxt);
             // Guarantee clean European barber neckline behind/below ears on tapered male cuts (ZERO dangling
             // dark curls below Lukas's earlobes even from longer upper-parietal strands sweeping backward!)
-            if (cfg.len_back_m < 0.075f && nxt.z < ear_z_ant + 0.008f * h_scale) {
-              const float min_nape_y = (cfg.len_back_m < 0.045f) ? (ear_min_y + 0.004f * h_scale) : (ear_min_y - 0.006f * h_scale);
+            if (cfg.len_back_m < 0.075f && nxt.z < ear_z_ant + 0.014f * h_scale) {
+              const float min_nape_y = (cfg.len_back_m < 0.045f) ? (ear_min_y + 0.006f * h_scale) : (ear_min_y + 0.005f * h_scale);
               if (nxt.y < min_nape_y) nxt.y = min_nape_y;
             }
 
@@ -479,27 +476,34 @@ void HairBuildState::build_scalp_layer() {
           const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
-          // Graceful rounded oval female forehead hairline (Ref Photos 2 & 3!) receding softly higher over forehead
-          // & mid-temples so forehead opens cleanly into a smooth oval without stretching the cranium!
+          // Graceful smooth oval female forehead hairline (Ref Photos 2 & 3!) synchronized across all hairline layers
+          // so zero coarse lower bangs teeth jut forward onto the forehead!
           const float lat_fade = 1.0f - smoothstep01(0.046f, 0.072f, ax);
-          const float oval_curve = (0.0135f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
-                                    0.0068f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_fade;
+          const float oval_curve = (0.0115f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
+                                    0.0055f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_fade;
           const float arch_m = (oval_curve +
-                                (0.0018f * std::sin(p.x * 110.0f + 0.7f) +
-                                 0.0010f * std::cos(p.x * 235.0f - 0.4f)) * lat_fade) * fz * h_scale;
+                                (0.0014f * std::sin(p.x * 110.0f + 0.7f) +
+                                 0.0008f * std::cos(p.x * 235.0f - 0.4f)) * lat_fade) * fz * h_scale;
           const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - n * dot3(V3{0.0f, 0.56f, -0.83f}, n));
           return up_back * arch_m;
         };
 
         const bool is_ponytail_sleek_under = (cfg.gather == GatherKind::HighPonytail);
-        const size_t n_under = static_cast<size_t>(std::max(440.0f, (is_ponytail_sleek_under ? 1020.0f : 960.0f) * dens_sc));
+        const size_t n_under = static_cast<size_t>(std::max(440.0f, (is_ponytail_sleek_under ? 1120.0f : 960.0f) * dens_sc));
         for (size_t ui = 0; ui < n_under; ++ui) {
           const uint32_t seed = 0x104Du + static_cast<uint32_t>(ui * 747796405u);
           const auto smp = !scalp_samp.empty()
                                ? scalp_samp.sample(seed, f_pos, f_nrm, atlas->follicles.data(), 0u)
                                : SurfaceSample{f_pos[scalp_verts[ui % scalp_verts.size()]], f_nrm[scalp_verts[ui % scalp_verts.size()]], 1.0f, scalp_verts[ui % scalp_verts.size()]};
+          // Set coarse under-volume roots 8.5 mm back behind Hannah's anterior forehead hairline so ONLY ultra-fine
+          // silky feathered strands emerge at the forehead edge (eliminates choppy vertical barcode bangs teeth!)
+          const float front_set_u = is_ponytail_sleek_under
+                                        ? (smoothstep01(head_c.z + 0.024f * h_scale, head_c.z + 0.062f * h_scale, smp.pos.z) *
+                                           (0.0075f + 0.0040f * rand01(seed + 17u)) * h_scale)
+                                        : 0.0f;
+          const V3 up_back_u = norm3(V3{0.0f, 0.42f, -0.90f} - smp.nrm * dot3(V3{0.0f, 0.42f, -0.90f}, smp.nrm));
           V3 rp = (cfg.gather != GatherKind::None)
-                      ? (smp.pos + female_hairline_arch(smp.pos, smp.nrm) + smp.nrm * (0.00042f * h_scale))
+                      ? (smp.pos + female_hairline_arch(smp.pos, smp.nrm) + up_back_u * front_set_u + smp.nrm * (0.00042f * h_scale))
                       : (smp.pos - smp.nrm * (0.00055f * h_scale));
           if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, 0.00038f * h_scale);
           build_scalp_spine(smp.ref_vi, rp, seed, false, 0.58f, spine);
@@ -585,6 +589,12 @@ void HairBuildState::build_scalp_layer() {
                                                       : (k == 0u ? 0.00020f : 0.00140f);
                 q = collider.push_outside(q, clr_b * h_scale);
               }
+              // Keep tapered male child tips neatly trimmed above earlobes (ZERO dark tendrils below Lukas's ear!)
+              if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.075f &&
+                  q.z < ear_z_ant + 0.014f * h_scale && std::fabs(q.x) > 0.036f * h_scale) {
+                const float min_ch_y = ear_min_y + 0.003f * h_scale;
+                if (q.y < min_ch_y) q.y = min_ch_y;
+              }
               child_spine.push_back(q);
             }
             const uint8_t c_mat = pick_strand_mat(cseed, child_spine[0], false);
@@ -620,48 +630,49 @@ void HairBuildState::build_scalp_layer() {
           }
         }
 
-        // Layer B3 (Stage 4.33 Dense Silky Frontal Hairline Feather Band):
-        // 1,100 overlapping fine root-feathered ribbons across the anterior hairline eliminate ALL "barcode teeth"
-        // gaps on pulled-back ponytails (Hannah), buns (Anna) & wet hair without any polygon wig-cap seam!
+        // Layer B3 (Stage 4.33 + Phase F5 Ultra-Fine Silky Frontal Hairline Feather Band):
+        // 1,600 overlapping fine root-feathered ribbons dissolve ALL choppy vertical barcode teeth on Hannah!
         if (!hairline_samp.empty()) {
-          const size_t n_front = static_cast<size_t>(std::max(260.0f, 1100.0f * dens_sc));
+          const size_t n_front = static_cast<size_t>(std::max(260.0f, (is_ponytail_sleek ? 1600.0f : 1100.0f) * dens_sc));
           for (size_t fi = 0; fi < n_front; ++fi) {
             const uint32_t fseed = 0xF10Du + static_cast<uint32_t>(fi * 2246822519u);
             const auto smp = hairline_samp.sample(fseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            const V3 back_t = norm3(V3{0.0f, 0.18f, -0.98f} - smp.nrm * dot3(V3{0.0f, 0.18f, -0.98f}, smp.nrm));
-            // Wider staggered organic setback (`0..9.2 mm`) dissolves the uniform hairline wall on pulled-back styles!
-            const float jitter_b = (0.0012f + 0.0080f * std::pow(rand01(fseed + 13u), 0.78f)) * h_scale;
-            V3 rp = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_t * jitter_b - smp.nrm * (0.00095f * h_scale);
-            if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, -0.00025f * h_scale);
-            build_scalp_spine(smp.ref_vi, rp, fseed, false, 0.48f + 0.24f * rand01(fseed + 3u), spine);
+            const V3 back_t = norm3(V3{0.0f, 0.24f, -0.97f} - smp.nrm * dot3(V3{0.0f, 0.24f, -0.97f}, smp.nrm));
+            // Smooth staggered organic setback (`0.5..10.5 mm`) dissolves the hard hairline edge on pulled-back hair!
+            const float jitter_b = (0.0005f + 0.0100f * std::pow(rand01(fseed + 13u), 0.72f)) * h_scale;
+            V3 rp = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_t * jitter_b - smp.nrm * (0.00090f * h_scale);
+            if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, -0.00020f * h_scale);
+            build_scalp_spine(smp.ref_vi, rp, fseed, false, 0.44f + 0.22f * rand01(fseed + 3u), spine);
             const uint8_t f_mat = pick_strand_mat(fseed, rp, false);
-            const float f_rad = cfg.strand_rad_m * (is_ponytail_sleek ? (0.18f + 0.11f * rand01(fseed + 5u))
+            const float f_rad = cfg.strand_rad_m * (is_ponytail_sleek ? (0.14f + 0.08f * rand01(fseed + 5u))
                                                                      : (0.24f + 0.15f * rand01(fseed + 5u))) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
-                scalp_mesh, spine, f_rad, 1.55f, f_mat, 4u, 4u, 1.0f,
-                0.38f, 0.78f, rand_signed(fseed + 7u) * 0.10f);
+                scalp_mesh, spine, f_rad, is_ponytail_sleek ? 1.38f : 1.55f, f_mat, 4u, 4u, 1.0f,
+                0.40f, 0.80f, rand_signed(fseed + 7u) * 0.10f);
             ++res.scalp_strands;
           }
         }
 
-        // Layer C (Phase F2 Geodesic Forehead Baby-Hairs): 960 ultra-fine 5-point wispy curved frontal baby hairs
-        // hugging the curved cranial surface smoothly backward (ZERO straight-up porcupine forehead needles!)
+        // Layer C (Phase F2/F5 Geodesic Forehead Baby-Hairs): 1,100 ultra-fine wispy curved frontal baby hairs
+        // sweeping smoothly laterally & backward along the oval hairline (ZERO blunt vertical bangs teeth!)
         if (!hairline_samp.empty()) {
-          const size_t n_baby = static_cast<size_t>(std::max(240.0f, 960.0f * dens_sc));
+          const size_t n_baby = static_cast<size_t>(std::max(240.0f, (is_ponytail_sleek ? 1100.0f : 960.0f) * dens_sc));
           for (size_t bi = 0; bi < n_baby; ++bi) {
             const uint32_t bseed = 0xBABEu + static_cast<uint32_t>(bi * 3266489917u);
             const auto smp = hairline_samp.sample(bseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            const float wave_jit = std::sin(smp.pos.x * 115.0f) * 0.0024f * h_scale +
-                                   rand_signed(bseed + 15u) * 0.0032f * h_scale;
-            V3 r0 = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + V3{0.0f, wave_jit, 0.0f} - smp.nrm * (0.00022f * h_scale);
-            if (cfg.gather == GatherKind::HighPonytail) r0 = collider.push_outside(r0, 0.00005f * h_scale);
+            const float wave_jit = std::sin(smp.pos.x * 115.0f) * 0.0014f * h_scale +
+                                   rand_signed(bseed + 15u) * 0.0022f * h_scale;
+            const V3 back_c = norm3(V3{0.0f, 0.35f, -0.94f} - smp.nrm * dot3(V3{0.0f, 0.35f, -0.94f}, smp.nrm));
+            V3 r0 = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_c * (0.0015f + 0.0030f * rand01(bseed + 12u)) * h_scale +
+                    V3{0.0f, wave_jit, 0.0f} - smp.nrm * (0.00020f * h_scale);
+            if (cfg.gather == GatherKind::HighPonytail) r0 = collider.push_outside(r0, 0.00004f * h_scale);
             const float sx = std::tanh((r0.x - cfg.part_x * h_scale) / (0.014f * h_scale));
             const V3 flow_raw = (cfg.gather != GatherKind::None)
-                                    ? norm3(norm3(tie_pt - r0) * 0.86f + V3{sx * 0.34f, 0.14f, -0.58f} * 0.24f)
+                                    ? norm3(norm3(tie_pt - r0) * 0.62f + V3{sx * 0.56f, 0.16f, -0.74f} * 0.38f)
                                     : V3{sx * 0.48f - cfg.sweep_side * 0.42f + rand_signed(bseed + 3u) * 0.20f,
                                          0.18f - 0.12f * cfg.gravity + rand_signed(bseed + 8u) * 0.10f,
                                          -0.88f - 0.25f * cfg.sweep_back};
-            const float blen = (0.0065f + 0.0085f * rand01(bseed + 4u)) * h_scale;
+            const float blen = (0.0080f + 0.0095f * rand01(bseed + 4u)) * h_scale;
             const float scurve = rand_signed(bseed + 6u) * 0.0018f * h_scale;
             spine.clear();
             spine.push_back(r0);
@@ -677,17 +688,17 @@ void HairBuildState::build_scalp_layer() {
               const float qr = len3(qd);
               if (qr > 1e-4f) {
                 const V3 qdir = qd * (1.0f / qr);
-                q = collider.center + qdir * (collider.query_radius(qdir) + (0.00028f + 0.00055f * std::sin(u * kPi)) * h_scale);
+                q = collider.center + qdir * (collider.query_radius(qdir) + (0.00024f + 0.00048f * std::sin(u * kPi)) * h_scale);
               }
               spine.push_back(q);
               cur_b = q;
             }
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
-            const float b_rad = (0.000075f + 0.000042f * rand01(bseed + 10u)) * shaft_scale * h_scale;
-            // Natural dark-blonde root AO (`0.38..0.60`) melts forehead baby hairs softly into the hairline (ZERO white fuzz needles!)
+            const float b_rad = (0.000062f + 0.000034f * rand01(bseed + 10u)) * shaft_scale * h_scale;
+            // Warm blonde-root AO (`0.42..0.68`) blends delicate forehead baby hairs organically into hairline!
             emit_tapered_strand_tube(
                 scalp_mesh, spine, b_rad, 1.05f, b_mat, 4u, 4u, 1.0f,
-                0.38f, 0.60f, rand_signed(bseed + 5u) * 0.07f);
+                0.42f, 0.68f, rand_signed(bseed + 5u) * 0.07f);
             ++res.scalp_strands;
           }
         }
@@ -782,6 +793,11 @@ void HairBuildState::build_scalp_layer() {
               const V3 lat = norm3(cross3(rdir, V3{0.0f, 1.0f, 0.0f}));
               const float env = std::sin(u * kPi) * (0.45f + 0.55f * u);
               spine[k] = spine[k] + rdir * (bow * env) + lat * (std::sin(u * 4.5f + ph_f) * 0.0014f * env * h_scale);
+              if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.075f &&
+                  spine[k].z < ear_z_ant + 0.014f * h_scale && std::fabs(spine[k].x) > 0.036f * h_scale &&
+                  spine[k].y < ear_min_y + 0.003f * h_scale) {
+                spine[k].y = ear_min_y + 0.003f * h_scale;
+              }
             }
             const uint8_t h_mat = pick_strand_mat(hseed, rp, false);
             const float h_rad = (0.00012f + 0.00007f * rand01(hseed + 15u)) * shaft_scale * h_scale;

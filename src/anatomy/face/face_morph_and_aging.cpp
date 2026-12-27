@@ -26,32 +26,32 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      // Photo-calibrated Reference Photo 1 proportions: athletic compact Nordic oval-square face,
-      // calm open expressive blue-grey eyes (`eye_size +0.22`), slender sculpted straight nose,
-      // compact philtrum, relaxed closed gentle smile & balanced 1:1:1 portrait thirds!
-      id.face_width = 0.04f;
-      id.face_length = -0.28f;
-      id.jaw_width = 0.12f;
-      id.jaw_angle = 0.08f;
-      id.chin_projection = 0.26f;
-      id.cheekbone_height = 0.42f;
-      id.cheekbone_width = 0.18f;
-      id.brow_ridge = 0.50f;
-      id.eye_depth = 0.42f;
-      id.eye_size = 0.46f;
-      id.eye_tilt = 0.08f;
-      id.nose_bridge_height = 0.42f;
-      id.nose_width = -0.44f;
-      id.nose_length = -0.04f;
-      id.nose_tip_tilt = 0.10f;
-      id.mouth_width = 0.62f;
-      id.upper_lip_fullness = 0.08f;
-      id.lower_lip_fullness = 0.16f;
-      id.ear_projection = -0.35f;
-      facs.au4_brow_lowerer = 0.03f;
+      // Photo-calibrated Reference Photo 1 proportions: athletic balanced Nordic oval-angular face,
+      // calm deep-set expressive blue-grey eyes (`eye_size +0.34`, strong brow ridge & orbital depth),
+      // crisp straight nasal dorsum, natural compact mouth width (`+0.14`, NOT wide flat slit!) & subtle closed smile!
+      id.face_width = 0.02f;
+      id.face_length = -0.14f;
+      id.jaw_width = 0.18f;
+      id.jaw_angle = 0.24f;
+      id.chin_projection = 0.28f;
+      id.cheekbone_height = 0.44f;
+      id.cheekbone_width = 0.16f;
+      id.brow_ridge = 0.58f;
+      id.eye_depth = 0.54f;
+      id.eye_size = 0.34f;
+      id.eye_tilt = 0.06f;
+      id.nose_bridge_height = 0.52f;
+      id.nose_width = -0.34f;
+      id.nose_length = 0.00f;
+      id.nose_tip_tilt = 0.08f;
+      id.mouth_width = 0.14f;
+      id.upper_lip_fullness = 0.22f;
+      id.lower_lip_fullness = 0.30f;
+      id.ear_projection = -0.42f;
+      facs.au4_brow_lowerer = 0.04f;
       facs.au7_lid_tightener = 0.00f;
-      facs.au12_smile_l = 0.26f;
-      facs.au12_smile_r = 0.28f;
+      facs.au12_smile_l = 0.22f;
+      facs.au12_smile_r = 0.24f;
       facs.au6_cheek_raiser = 0.04f;
       break;
 
@@ -129,34 +129,34 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      // Photo-calibrated Reference Photos 2 & 3 proportions: soft youthful Nordic oval cheeks & softly rounded chin,
-      // calm bright expressive open almond eyes (`eye_size 0.48`) with clear upper lid fold, slender sculpted bridge
-      // & soft petite rounded tip, compact philtrum & softly fuller rose-nude lips!
-      id.face_width = -0.02f;
-      id.face_length = -0.10f;
-      id.jaw_width = -0.22f;
-      id.jaw_angle = -0.14f;
-      id.chin_projection = 0.20f;
-      id.cheekbone_height = 0.40f;
-      id.cheekbone_width = 0.12f;
-      id.eye_depth = 0.34f;
-      id.eye_size = 0.48f;
+      // Photo-calibrated Reference Photos 2 & 3 proportions: graceful slender Nordic oval face & delicate V-oval chin,
+      // large bright expressive almond eyes (`eye_size 0.56`) with crisp upper lid crease, refined slender nose bridge,
+      // natural compact mouth width (`+0.16`, fuller rosy lips) & delicate close-set ears (`-0.78`)!
+      id.face_width = -0.08f;
+      id.face_length = -0.06f;
+      id.jaw_width = -0.32f;
+      id.jaw_angle = -0.18f;
+      id.chin_projection = 0.22f;
+      id.cheekbone_height = 0.44f;
+      id.cheekbone_width = 0.10f;
+      id.eye_depth = 0.38f;
+      id.eye_size = 0.56f;
       id.eye_tilt = 0.14f;
-      id.nose_bridge_height = 0.42f;
-      id.nose_width = -0.32f;
-      id.nose_length = -0.08f;
-      id.nose_tip_tilt = 0.20f;
-      id.mouth_width = 0.46f;
-      id.upper_lip_fullness = 0.28f;
-      id.lower_lip_fullness = 0.36f;
-      id.ear_projection = -0.62f;
+      id.nose_bridge_height = 0.46f;
+      id.nose_width = -0.38f;
+      id.nose_length = -0.06f;
+      id.nose_tip_tilt = 0.18f;
+      id.mouth_width = 0.16f;
+      id.upper_lip_fullness = 0.34f;
+      id.lower_lip_fullness = 0.44f;
+      id.ear_projection = -0.78f;
       // Calm composed alert gaze with relaxed closed lips matching Ref Photos 2 & 3
       facs.au1_inner_brow_raise = 0.02f;
       facs.au2_outer_brow_raise = 0.04f;
       facs.au4_brow_lowerer = 0.02f;
-      facs.au6_cheek_raiser = 0.06f;
-      facs.au12_smile_l = 0.14f;
-      facs.au12_smile_r = 0.16f;
+      facs.au6_cheek_raiser = 0.05f;
+      facs.au12_smile_l = 0.12f;
+      facs.au12_smile_r = 0.14f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
@@ -661,16 +661,17 @@ void FaceHeadState::apply_identity_and_facs_morph() {
         p.y -= 0.0020f * ef * w_lid_up * med_eye * h_scale;
         p.z += 0.0016f * ef * w_lid_up * med_eye * h_scale;
       }
-      // Phase L&H-10/L&H-17 Physical 3D Periorbital Relief: deep supratarsal eyelid sulcus + recessed medial orbital
-      // socket under inner brow + soft sub-brow ROOF overhang (real directional photographic eye-socket depth!)
+      // Phase L&H-10/F5 Physical 3D Periorbital Relief: crisp supratarsal eyelid sulcus + recessed medial orbital
+      // socket under inner brow + sculpted sub-brow ROOF overhang (eliminates flat lid-to-brow ramp on Refs 1, 2 & 3!)
       const float lid_x_env = std::exp(-std::pow((ax - eye_x) / (0.0168f * h_scale), 2.0f));
-      const float crease_y = eye_y + (0.0092f + 0.0015f * std::sin(clamp01((ax - (eye_x - 0.012f * h_scale)) / (0.024f * h_scale)) * kPi)) * h_scale;
-      const float sulc_w = std::exp(-std::pow((p.y - crease_y) / (0.0028f * h_scale), 2.0f)) * lid_x_env * (1.0f - 0.65f * clamp01(id.epicanthus_fold));
+      const float base_crease_y = (genome.sex == BiologicalSex::Male) ? 0.0076f : 0.0086f;
+      const float crease_y = eye_y + (base_crease_y + 0.0016f * std::sin(clamp01((ax - (eye_x - 0.012f * h_scale)) / (0.024f * h_scale)) * kPi)) * h_scale;
+      const float sulc_w = std::exp(-std::pow((p.y - crease_y) / (0.0021f * h_scale), 2.0f)) * lid_x_env * (1.0f - 0.65f * clamp01(id.epicanthus_fold));
       const float med_sock = std::exp(-std::pow((ax - (eye_x - 0.011f * h_scale)) / (0.0095f * h_scale), 2.0f)) *
                              std::exp(-std::pow((p.y - (eye_y + 0.0065f * h_scale)) / (0.0065f * h_scale), 2.0f));
-      const float roof_w = std::exp(-std::pow((p.y - (crease_y + 0.0052f * h_scale)) / (0.0038f * h_scale), 2.0f)) * lid_x_env * (0.55f + 0.45f * lat_eye);
-      // Keep youthful lower eyelid smooth & taut while carving unmistakable photographic upper-lid sulcus & eye-socket depth!
-      p.z += (-0.00340f * sulc_w - 0.00210f * med_sock + 0.00175f * roof_w) * ant_mask * h_scale;
+      const float roof_w = std::exp(-std::pow((p.y - (crease_y + 0.0044f * h_scale)) / (0.0034f * h_scale), 2.0f)) * lid_x_env * (0.55f + 0.45f * lat_eye);
+      // Carve unmistakable photographic upper-lid sulcus crease & deep-set orbital socket depth!
+      p.z += (-0.00440f * sulc_w - 0.00245f * med_sock + 0.00240f * roof_w) * ant_mask * h_scale;
     }
 
     // Nasal bridge, alar width, length, tip tilt & crisp 3D alar-facial groove + bony dorsal ridge highlight!

@@ -67,9 +67,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
     const V3 right_g = norm3(cross3(up_ref, gaze));
     const V3 up_g = norm3(cross3(gaze, right_g));
-    // Seat eyeball naturally inside orbital socket (`+1.45 mm` Z instead of `+2.15 mm` -> ZERO white sclera
-    // poking out in front of Lukas's lateral lower eyelid while sealing the orbital fissure 100% watertight!)
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00040f * st_scale, 0.0f, 0.00145f * st_scale};
+    // Seat eyeball naturally inside orbital socket (`+1.55 mm` Z -> watertight across full male & female
+    // lateral canthus without poking white sclera forward in front of the lower eyelid!)
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00050f * st_scale, 0.0f, 0.00155f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
@@ -123,12 +123,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float cph = std::cos(ph), sph = std::sin(ph);
         const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
-        // Smooth natural equatorial scleral seal (`+24%` horizontal, `+0.3 mm` Z -> watertight behind lateral canthus
-        // WITHOUT poking bright white scleral wings forward through the outer eyelid corner on males!)
+        // Smooth horizontal equatorial scleral seal (`+32%` horizontal, minimal `+0.15 mm` Z -> eliminates the
+        // tiny dark-red lateral canthus gap on Lukas WITHOUT poking bright white wings past the lower lid!)
         const float canth_w = smoothstep01(theta_limbus, 1.02f, th) * std::fabs(cph);
-        const float scl_seal = 1.0f + 0.24f * canth_w;
+        const float scl_seal = 1.0f + 0.32f * canth_w;
         const V3 p_scl = ec + right_g * (sth * cph * r_globe * scl_seal) +
-                         up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + 0.00030f * canth_w * st_scale);
+                         up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + 0.00015f * canth_w * st_scale);
         const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);
         const uint8_t ao_sc = static_cast<uint8_t>(std::clamp(std::lround(lid_ao * 244.0f), 148L, 250L));
         push_v(p_scl, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc,

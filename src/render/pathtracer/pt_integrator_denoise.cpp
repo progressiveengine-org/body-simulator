@@ -139,7 +139,12 @@ void trace_single_path(
       const V3 env = eval_hdri_env(ray.dir, opt);
       // Avoid double-counting directional key highlight after a diffuse NEE bounce;
       // corneal specular reflection preserves true bright outdoor upper-sky HDR catchlights (~26x on Lukas Ref 1!)
-      const float eye_sky = 5.6f + 22.0f * smoothstep01(0.06f, 0.28f, ray.dir.y);
+      // Outdoor corneal reflection: keep ambient reflected sky dim (`0.78x`) so pupils stay deep jet-black & irises
+      // rich slate-blue (Ref 1 Lukas!), while a compact ~12-deg upper-left sky-gap catchlight lobe creates ONE
+      // razor-sharp sparkling white pinpoint catchlight instead of washing the whole upper cornea in milky glare!
+      const V3 catch_dir = norm3({-0.36f, 0.44f, 0.82f});
+      const float catch_lobe = smoothstep01(0.966f, 0.988f, dot3(ray.dir, catch_dir));
+      const float eye_sky = 0.78f + 26.0f * catch_lobe;
       const float env_scale = prev_was_eye_spec ? eye_sky : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
       rad = rad + throughput * env * env_scale;
       break;

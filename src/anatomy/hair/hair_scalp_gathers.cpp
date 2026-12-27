@@ -315,20 +315,21 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             const uint32_t vi = fh_verts[(static_cast<size_t>(bi) * 374761393u) % fh_verts.size()];
             const V3 rn = f_nrm[vi];
             const float ax = std::fabs(f_pos[vi].x) / h_scale;
-            const float oval_c = 0.0080f * (1.0f - smoothstep01(0.010f, 0.058f, ax)) +
-                                 0.0038f * smoothstep01(0.018f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.072f, ax));
+            const float lat_f = 1.0f - smoothstep01(0.046f, 0.072f, ax);
+            const float oval_c = (0.0115f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
+                                  0.0055f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_f;
             const float arch_m = (oval_c +
-                                  0.0022f * std::sin(f_pos[vi].x * 110.0f + 0.7f) +
-                                  rand_signed(bseed + 1u) * 0.0020f) * h_scale;
+                                  0.0014f * std::sin(f_pos[vi].x * 110.0f + 0.7f) * lat_f +
+                                  rand_signed(bseed + 1u) * 0.0016f) * h_scale;
             const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - rn * dot3(V3{0.0f, 0.56f, -0.83f}, rn));
             const V3 lat_j = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
-            V3 r0 = f_pos[vi] + up_back * arch_m + lat_j * (rand_signed(bseed + 2u) * 0.0030f * h_scale);
+            V3 r0 = f_pos[vi] + up_back * (arch_m + 0.0018f * h_scale) + lat_j * (rand_signed(bseed + 2u) * 0.0030f * h_scale);
             r0 = collider.push_outside(r0, -0.00010f * h_scale);
             const float sx = (r0.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f;
-            const V3 sweep_d = norm3(V3{sx * (0.48f + 0.20f * rand01(bseed + 3u)),
+            const V3 sweep_d = norm3(V3{sx * (0.62f + 0.18f * rand01(bseed + 3u)),
                                         0.16f + 0.14f * rand01(bseed + 4u),
-                                        -0.88f});
-            const float blen = (0.0065f + 0.0075f * rand01(bseed + 5u)) * h_scale;
+                                        -0.78f});
+            const float blen = (0.0080f + 0.0085f * rand01(bseed + 5u)) * h_scale;
             const float sc = rand_signed(bseed + 6u) * 0.0014f * h_scale;
             wisp_sp.clear();
             wisp_sp.push_back(r0);

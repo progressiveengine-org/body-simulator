@@ -77,8 +77,9 @@ void HairBuildState::build_eyebrows_layer() {
       }
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
+    // High-density finely layered 2K eyebrows (`6400` M / `6800` F) eliminate sparse diagonal skin gaps & boxy bars!
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 4000.0f : 3600.0f)) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 6400.0f : 6800.0f)) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -87,7 +88,7 @@ void HairBuildState::build_eyebrows_layer() {
         if (!brow_samp.empty()) {
           const auto smp = brow_samp.sample(seed, f_pos, f_nrm, atlas->follicles.data(), 1u);
           rn = smp.nrm;
-          r0 = smp.pos + rn * (0.00010f * h_scale);
+          r0 = smp.pos + rn * (0.00009f * h_scale);
         } else {
           const uint32_t vi = brow_verts[(bi * 2654435761u) % brow_verts.size()];
           rn = f_nrm[vi];
@@ -98,24 +99,27 @@ void HairBuildState::build_eyebrows_layer() {
         }
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
-        const float ax_01 = clamp01((std::fabs(r0.x) - 0.0095f * hs) / (0.0475f * hs));
-        // Straight, low-set confident horizontal masculine brow (Ref 1 Lukas, zero worried inner-brow rise!)
-        // vs soft graceful softly-arched Nordic female brow (Ref 2 & 3 Hannah!)
+        const float ax_01 = clamp01((std::fabs(r0.x) - 0.0090f * hs) / (0.0485f * hs));
+        // Natural sculpted supraorbital brow arches:
+        //   Male (Ref 1 Lukas): gentle natural +2.0 mm arch peaking near 62% & soft downward tail (ZERO flat brick bar!)
+        //   Female (Ref 2 & 3 Hannah): classic softly full gently-arched Nordic brow peaking near 64%!
         const float arch_c = is_male
-                                 ? (0.0006f * std::sin(ax_01 * kPi * 0.85f) - 0.0005f * ax_01 * ax_01)
-                                 : (0.0048f * std::sin(std::pow(ax_01, 1.24f) * kPi * 0.92f) - 0.0024f * ax_01 * ax_01 - 0.0008f * (1.0f - ax_01) * (1.0f - ax_01));
-        const float arch_y = eye_y_ref + ((is_male ? 0.0114f : 0.0134f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0050f : 0.0044f) * (1.0f - 0.56f * ax_01 * ax_01) * hs;
+                                 ? (0.0020f * std::sin(std::pow(ax_01, 1.15f) * kPi * 0.90f) - 0.0014f * ax_01 * ax_01 - 0.0005f * (1.0f - ax_01) * (1.0f - ax_01))
+                                 : (0.0052f * std::sin(std::pow(ax_01, 1.24f) * kPi * 0.92f) - 0.0026f * ax_01 * ax_01 - 0.0009f * (1.0f - ax_01) * (1.0f - ax_01));
+        const float arch_y = eye_y_ref + ((is_male ? 0.0112f : 0.0132f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0052f : 0.0048f) * (0.86f + 0.14f * std::sin(ax_01 * kPi * 0.75f)) *
+                             (1.0f - 0.62f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
-        // Smooth organic rejection feathering along brow arch perimeter, lush feathered medial head,
+        // Smooth Gaussian perimeter feathering + soft organic medial head taper (ZERO boxy cutoff edges!)
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
         if (!opt.preserve_morph_topology) {
-          const float v_edge = clamp01(1.0f - (dy_b / std::max(0.0012f * h_scale, half_h * 1.18f)));
-          const float med_fade = 0.22f + 0.78f * smoothstep01(0.0f, 0.28f, ax_01);
-          const float tail_fade = (1.0f - 0.46f * smoothstep01(0.74f, 1.0f, ax_01)) *
+          const float v_norm = dy_b / std::max(0.0011f * h_scale, half_h * 1.15f);
+          const float v_edge = (v_norm < 1.15f) ? std::exp(-v_norm * v_norm * 1.65f) : 0.0f;
+          const float med_fade = 0.08f + 0.92f * smoothstep01(0.0f, 0.34f, ax_01);
+          const float tail_fade = (1.0f - 0.56f * smoothstep01(0.72f, 1.0f, ax_01)) *
                                   (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
                                   (1.0f - 0.32f * ger_thin);
-          if (rand01(seed + 13u) > v_edge * med_fade * tail_fade * 1.32f) continue;
+          if (rand01(seed + 13u) > v_edge * med_fade * tail_fade * 1.18f) continue;
         }
 
         // Natural follicle gap across Maxim Walter's healed diagonal left eyebrow scar (`x ~ +0.030`)!
@@ -125,38 +129,38 @@ void HairBuildState::build_eyebrows_layer() {
         }
 
         // True 3-zone anatomical eyebrow convergence:
-        //   Medial head -> steep upward-lateral; Central body -> upper/lower margins converge onto central spine;
+        //   Medial head -> soft upward-lateral fan; Central body -> upper/lower margins weave smoothly onto spine;
         //   Lateral tail -> fine outward-downward taper!
         const float v_rel = clampf((r0.y - arch_y) / std::max(0.0012f * h_scale, half_h), -1.0f, 1.0f);
-        float x_ang = sx * 0.94f;
+        float x_ang = sx * 0.92f;
         float y_ang = 0.0f;
-        if (ax_01 < 0.20f) {
-          const float u_m = ax_01 / 0.20f;
-          x_ang = sx * ((is_male ? 0.62f : 0.44f) + (is_male ? 0.34f : 0.50f) * u_m);
-          y_ang = (is_male ? 0.48f : 0.78f) - (is_male ? 0.36f : 0.54f) * u_m - 0.14f * v_rel;
+        if (ax_01 < 0.24f) {
+          const float u_m = ax_01 / 0.24f;
+          x_ang = sx * ((is_male ? 0.52f : 0.42f) + (is_male ? 0.42f : 0.52f) * u_m);
+          y_ang = (is_male ? 0.66f : 0.82f) - (is_male ? 0.48f : 0.58f) * u_m - 0.16f * v_rel;
         } else if (ax_01 < 0.74f) {
-          const float u_b = (ax_01 - 0.20f) / 0.54f;
-          y_ang = (0.20f - 0.34f * u_b) - 0.44f * v_rel;
+          const float u_b = (ax_01 - 0.24f) / 0.50f;
+          y_ang = (0.22f - 0.38f * u_b) - 0.48f * v_rel;
         } else {
           const float u_t = (ax_01 - 0.74f) / 0.26f;
-          y_ang = -0.18f - 0.28f * u_t - 0.14f * v_rel;
+          y_ang = -0.20f - 0.30f * u_t - 0.14f * v_rel;
         }
-        const V3 raw_dir{x_ang, y_ang + rand_signed(seed + 3u) * 0.10f, -0.22f * ax_01};
-        const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * 0.035f);
+        const V3 raw_dir{x_ang, y_ang + rand_signed(seed + 3u) * 0.14f, -0.22f * ax_01};
+        const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * 0.030f);
 
-        const float b_len = (is_male ? 0.0088f : 0.0074f) * (0.76f + 0.44f * rand01(seed + 4u)) *
+        const float b_len = (is_male ? 0.0080f : 0.0068f) * (0.72f + 0.48f * rand01(seed + 4u)) *
                             (1.0f - 0.30f * ax_01) * (1.0f - 0.24f * ger_thin) * h_scale;
         spine.clear();
         for (int k = 0; k <= 3; ++k) {
           const float u = static_cast<float>(k) / 3.0f;
-          const V3 q = r0 + tang_dir * (b_len * u) + rn * (0.00024f * std::sin(u * kPi) * h_scale);
+          const V3 q = r0 + tang_dir * (b_len * u) + rn * (0.00020f * std::sin(u * kPi) * h_scale);
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Portrait-distance rich feathered natural eyebrow radius in AO band [0.185..0.285] -> warm ash-taupe!
-        const float r_brow = (is_male ? 0.000188f : 0.000154f) * shaft_scale * h_scale;
+        // Finer silky 2K eyebrow shafts in AO band [0.185..0.285] -> rich warm ash-taupe with zero coarse spikes!
+        const float r_brow = (is_male ? 0.000148f : 0.000126f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
-            brow_mesh, spine, r_brow, 1.08f, b_mat, 4u, 4u, 1.0f,
+            brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
         ++res.eyebrow_strands;
       }

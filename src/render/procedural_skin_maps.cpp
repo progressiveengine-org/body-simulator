@@ -533,16 +533,26 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       px_foll_ao += ml_sulc * 0.14f;
       occ = clamp01(occ + lip.white_roll_01 * 0.14f);
 
-      // --- 6. Periorbital Micro-Anatomy (Supratarsal Upper Eyelid Crease & Lash Tightline) ---
-      // Now backed by physical 3D supratarsal sulcus geometry in `face_morph_and_aging.cpp` — keep texture crease soft!
-      const float lid_arc_v = 0.608f + asym_lid_v * side_sgn +
+      // --- 6. Periorbital Micro-Anatomy (Supratarsal Upper Eyelid Crease, Brow-Bed Follicular Shadow & Lash Tightline) ---
+      // Crisp natural supratarsal fold shadow backed by 3D orbital crease geometry (eliminates flat lid-to-brow ramp!)
+      const float lid_arc_v = 0.604f + asym_lid_v * side_sgn +
                               0.0085f * std::sin(clamp01((adu - 0.025f) / 0.068f) * kPi) -
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
-      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0055f, 2.0f)) *
+      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0046f, 2.0f)) *
                                smoothstep01(0.022f, 0.036f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
-      h -= lid_crease * 0.42f;
-      occ *= (1.0f - lid_crease * 0.28f);
-      px_foll_ao += lid_crease * 0.18f;
+      h -= lid_crease * 0.72f;
+      occ *= (1.0f - lid_crease * 0.40f);
+      px_foll_ao += lid_crease * 0.32f;
+
+      // Subtle soft feathered follicular brow-bed skin shadow under eyebrow hairs (prevents pale forehead skin
+      // from flashing harshly between individual 2K brow strands while staying 100% organic & non-drawn!)
+      const float brow_t = clamp01((adu - 0.022f) / 0.072f);
+      const float brow_v_ref = (p.is_male ? 0.630f : 0.635f) +
+                               (p.is_male ? 0.005f : 0.011f) * std::sin(std::pow(brow_t, 1.15f) * kPi * 0.88f) -
+                               0.005f * brow_t * brow_t;
+      const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0088f), 2.0f)) *
+                             smoothstep01(0.018f, 0.034f, adu) * (1.0f - smoothstep01(0.082f, 0.102f, adu));
+      px_foll_ao += brow_bed * (0.14f - 0.06f * age_01);
 
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
       // palpebral fissure (`adu <= 0.074` — eliminates dark winged-eyeliner brown smudges outside lateral eye corners!)

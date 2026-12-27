@@ -127,13 +127,13 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      // Reference Photo 1: tall open forehead, soft fluffy layered European golden-blonde waves sweeping UP & ACROSS
-      // and tucking gently behind BOTH ears with natural lateral volume (ZERO temporal black cutout or blunt shelf!)
-      c.len_top_m = 0.118f; c.len_side_m = 0.094f; c.len_back_m = 0.054f;
-      c.part_x = -0.028f; c.sweep_back = 0.74f; c.sweep_side = -1.06f;
-      c.gravity = 0.38f; c.lift_m = 0.0145f; c.strand_rad_m = 0.00090f;
-      c.curl_boost = 0.44f; c.recession_m = 0.0140f; c.flyaway_frac = 0.09f;
-      c.base_clumps = 3050u; c.segs_per_strand = 11; c.ribbon_aspect = 1.56f;
+      // Reference Photo 1: tall open forehead, relaxed soft side-swept European golden-blonde waves sweeping
+      // gently across the forehead & tucking cleanly behind BOTH ears (ZERO stiff brushed-up wire bristles!)
+      c.len_top_m = 0.118f; c.len_side_m = 0.094f; c.len_back_m = 0.052f;
+      c.part_x = -0.026f; c.sweep_back = 0.56f; c.sweep_side = -1.28f;
+      c.gravity = 0.44f; c.lift_m = 0.0125f; c.strand_rad_m = 0.00086f;
+      c.curl_boost = 0.36f; c.recession_m = 0.0135f; c.flyaway_frac = 0.08f;
+      c.base_clumps = 3050u; c.segs_per_strand = 11; c.ribbon_aspect = 1.52f;
       break;
     case HairStylePreset::ArtjomShortCrop:
       c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;

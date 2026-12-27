@@ -305,22 +305,34 @@ bool trace_random_walk_sss(
     const Ray r = Ray::make(pos, dir, 1.0e-4f, ds);
     if (intersect_bvh_sss_exit(scene, r, entry_hit.mat_id, probe, ray_counter)) {
       const float d_tr = probe.t;
+      // Ballistic step-0 exit across razor-thin single-sided mesh rims (< 2.8 mm: eyelid margins, lip creases,
+      // alar rims) has ZERO internal scatter events — returning raw `tr / pdf_tr` without `alpha_s` creates an
+      // unphysical >100% neon yellow-orange glow ring! Resolve thin ballistic exits cleanly as local diffuse skin.
+      if (step == 0 && d_tr < 0.0028f) {
+        out_exit_hit = entry_hit;
+        out_throughput = sp.albedo;
+        return true;
+      }
       const V3 tr{std::exp(-sigma_t.x * d_tr), std::exp(-sigma_t.y * d_tr), std::exp(-sigma_t.z * d_tr)};
       const float pdf_tr = p_ch[0] * tr.x + p_ch[1] * tr.y + p_ch[2] * tr.z;
-      beta = beta * (tr / std::max(1e-5f, pdf_tr));
+      V3 exit_w = tr / std::max(1e-5f, pdf_tr);
+      if (step == 0) {
+        exit_w = exit_w * sp.albedo;
+      }
+      beta = beta * exit_w;
       out_exit_hit = probe;
       if (dot3(out_exit_hit.n_geom, dir) < 0.0f) {
         out_exit_hit.n_geom = -out_exit_hit.n_geom;
         out_exit_hit.n_shade = -out_exit_hit.n_shade;
       }
-      out_throughput = clamp_v3(beta, 0.0f, 1.85f);
+      out_throughput = clamp_v3(beta, 0.0f, 1.25f);
       return true;
     }
 
     const V3 tr{std::exp(-sigma_t.x * ds), std::exp(-sigma_t.y * ds), std::exp(-sigma_t.z * ds)};
     const float pdf_sc = p_ch[0] * sigma_t.x * tr.x + p_ch[1] * sigma_t.y * tr.y + p_ch[2] * sigma_t.z * tr.z;
     beta = beta * ((alpha_s * sigma_t * tr) / std::max(1e-5f, pdf_sc));
-    beta = clamp_v3(beta, 0.0f, 2.0f);
+    beta = clamp_v3(beta, 0.0f, 1.45f);
 
     pos = pos + dir * ds;
     dir = sample_henyey_greenstein(dir, kDermisG, rng.next_f(), rng.next_f());

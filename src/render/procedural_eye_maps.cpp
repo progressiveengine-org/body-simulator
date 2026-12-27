@@ -150,7 +150,7 @@ void synthesize_optical_eye_atlas(
       const float su = 0.5f + sx * (0.47f - 0.05f * hash21(k, 1, cs));
       const float sv = 0.5f + (hash21(k, 2, cs) - 0.5f) * 0.34f;
       const float ang = (sx > 0 ? kPi : 0.0f) + (hash21(k, 3, cs) - 0.5f) * 0.68f;
-      grow_sclera_capillary(scl_cap, ER, su, sv, ang, 0.145f, 0.0019f, 0.30f, 3, cs);
+      grow_sclera_capillary(scl_cap, ER, su, sv, ang, 0.145f, 0.0017f, 0.16f, 3, cs);
     }
   }
 
@@ -219,13 +219,14 @@ void synthesize_optical_eye_atlas(
           }
         }
 
-        // Photo-calibrated crystal-clear living blue-grey iris stroma (vivid Refs 1, 2 & 3 clarity without neon cast!)
+        // Photo-calibrated deep living blue-grey iris stroma (rich slate-blue Refs 1, 2 & 3 depth without washed pale cast!)
         const float raw_luma = 0.2126f * p.iris_rgb[0] + 0.7152f * p.iris_rgb[1] + 0.0722f * p.iris_rgb[2];
         const float light_eye = 1.0f - smoothstep01(0.10f, 0.58f, p.iris_melanin_01);
-        const float desat = 0.10f * light_eye;
-        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.88f, desat) * (1.0f + 0.06f * light_eye);
-        const float ig = lerpf(p.iris_rgb[1], raw_luma * 0.94f, desat) * (1.0f + 0.08f * light_eye);
-        const float ib = lerpf(p.iris_rgb[2], raw_luma * 0.98f, desat) * (1.0f + 0.10f * light_eye);
+        const float desat = 0.08f * light_eye;
+        const float depth_mul = 1.0f - 0.14f * light_eye;
+        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.84f, desat) * depth_mul;
+        const float ig = lerpf(p.iris_rgb[1], raw_luma * 0.92f, desat) * (depth_mul + 0.04f * light_eye);
+        const float ib = lerpf(p.iris_rgb[2], raw_luma * 1.00f, desat) * (depth_mul + 0.08f * light_eye);
         const float amb_w = clampf(0.16f + 0.48f * (1.0f - std::fabs(p.iris_melanin_01 - 0.35f) * 2.0f), 0.08f, 0.68f);
         float cr_c = lerpf(ir * 0.28f, std::min(0.84f, ir * 1.38f + 0.036f), fibers);
         float cg_c = lerpf(ig * 0.28f, std::min(0.84f, ig * 1.38f + 0.036f), fibers);
@@ -278,9 +279,9 @@ void synthesize_optical_eye_atlas(
         cg_c = std::min(0.90f, cg_c * c_boost);
         cb_c = std::min(0.90f, cb_c * c_boost);
 
-        // Soft organic dark slate-indigo limbal ring (`rn ~ 0.78..0.97`, velvety watery framing without drawn ink circle!)
-        const float limbus = smoothstep01(0.76f, 0.95f, rn) * (1.0f - smoothstep01(0.98f, 1.07f, rn));
-        const float limb_str = lerpf(0.58f, 0.44f, age_01);
+        // Rich dark slate-indigo limbal ring (`rn ~ 0.76..0.96`, crisp living iris framing matching Refs 1, 2 & 3!)
+        const float limbus = smoothstep01(0.75f, 0.94f, rn) * (1.0f - smoothstep01(0.98f, 1.06f, rn));
+        const float limb_str = lerpf(0.68f, 0.48f, age_01);
         cr_c = lerpf(cr_c, ir * 0.22f + 0.022f, limbus * limb_str);
         cg_c = lerpf(cg_c, ig * 0.26f + 0.028f, limbus * limb_str);
         cb_c = lerpf(cb_c, ib * 0.32f + 0.036f, limbus * limb_str);
@@ -297,17 +298,17 @@ void synthesize_optical_eye_atlas(
         cg_c *= (1.0f - core_m * 0.990f);
         cb_c *= (1.0f - core_m * 0.990f);
 
-        // Natural living off-white sclera (`0.73..0.81`) + gentle pericanthal vascular warmth (eliminates glowing
-        // neon-white outer sclera triangles in direct outdoor sunlight while passing `scl_luma > 0.62` cleanly!)
+        // Clean healthy young pearly-ivory sclera (`0.77..0.84`) with delicate minimal corner vascularity
+        // (eliminates bloodshot orange-red peripheral sclera corners on Hannah & Lukas while passing `scl_luma > 0.62`!)
         const float scl_n = fbm2(eu * 12.0f, ev * 12.0f, p.seed + 2111u, 3);
-        float sr = lerpf(0.73f, 0.81f, scl_n);
-        float sg = lerpf(0.71f, 0.79f, scl_n);
-        float sb = lerpf(0.69f, 0.77f, scl_n);
-        const float periph = smoothstep01(1.04f, 1.38f, rn);
-        const float cap_v = clamp01(scl_cap[idx] * smoothstep01(0.98f, 1.12f, rn));
-        sr = lerpf(sr, 0.60f, cap_v * 0.46f + periph * 0.18f);
-        sg = lerpf(sg, 0.26f, cap_v * 0.46f + periph * 0.22f);
-        sb = lerpf(sb, 0.28f, cap_v * 0.46f + periph * 0.24f);
+        float sr = lerpf(0.78f, 0.84f, scl_n);
+        float sg = lerpf(0.78f, 0.835f, scl_n);
+        float sb = lerpf(0.785f, 0.83f, scl_n);
+        const float periph = smoothstep01(1.10f, 1.44f, rn);
+        const float cap_v = clamp01(scl_cap[idx] * smoothstep01(1.00f, 1.16f, rn));
+        sr = lerpf(sr, 0.68f, cap_v * 0.22f + periph * 0.07f);
+        sg = lerpf(sg, 0.44f, cap_v * 0.22f + periph * 0.09f);
+        sb = lerpf(sb, 0.46f, cap_v * 0.22f + periph * 0.10f);
         sr = lerpf(sr, 0.86f, p.jaundice_01 * 0.72f);
         sg = lerpf(sg, 0.72f, p.jaundice_01 * 0.72f);
         sb = lerpf(sb, 0.18f, p.jaundice_01 * 0.78f);
