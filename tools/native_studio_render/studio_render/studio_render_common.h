@@ -30,6 +30,7 @@
 
 #include "anatomy/adipose_fascia_system.h"
 #include "anatomy/clothing_props_system.h"
+#include "anatomy/clothing/cloth_tailoring_finish.h"
 #include "anatomy/clothing/cloth_xpbd_solver.h"
 #include "anatomy/containment_audit.h"
 #include "anatomy/extremity_system.h"
@@ -46,6 +47,7 @@
 #include "anatomy/nervous_system.h"
 #include "anatomy/skin_system.h"
 #include "anatomy/skin_thin_shell_xpbd.h"
+#include "anatomy/soft_tissue_pose_deform.h"
 #include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
 #include "anatomy/skeleton_fracture.h"
@@ -63,7 +65,9 @@
 #include "physiology/skin_physiology.h"
 #include "physiology/systemic_disease_engine.h"
 #include "platform/pngwrite.h"
+#include "render/micro_displacement.h"
 #include "render/osteology_studio_pbr.h"
+#include "render/pathtracer/pt_scene.h"
 #include "render/procedural_skin_maps.h"
 
 namespace bs::studio_render_detail {
@@ -204,6 +208,16 @@ struct RenderOptions {
   float drivesim_anim_t = -1.0f;
   int drivesim_signal = 0;
   bool drivesim_props = true;
+  // Phase RT1: Native C++26 Monte Carlo CPU Path Tracer options (`--pathtrace`)
+  bool pathtrace = false;
+  bool pt_no_denoise = false;
+  bool pt_no_sss = false;
+  bool pt_hdri_explicit = false;
+  int pt_spp = 32;
+  int pt_bounces = 6;
+  float pt_aperture_mm = 3.5f;
+  float pt_exposure = 0.15f;
+  std::string pt_hdri = "overcast";
 };
 
 // Shader uniform blocks produced by the anatomy builders and consumed by the shaders.
@@ -389,6 +403,9 @@ void render_passes(const RenderOptions& opts, const RenderAssets& assets,
                    const CameraState& cam, const MeshBuffers& mb);
 bool write_png_output(const RenderOptions& opts, const RenderTargets& rt,
                       const MeshBuffers& mb);
+bool render_pathtraced_output(const RenderOptions& opts, const RenderAssets& assets,
+                              const bs::anatomy::ProceduralSkeleton& skel,
+                              const MeshBuffers& mb);
 void teardown_gl(GlSession& gl);
 
 }  // namespace bs::studio_render_detail

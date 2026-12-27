@@ -73,6 +73,11 @@ int main(int argc, char** argv) {
   MeshBuffers mb;
   if (!flatten_skeleton(skel, head_centers, opts, mb)) return 1;
 
+  // Phase RT1: Offline CPU Monte Carlo Path Tracer (zero EGL/GL dependency!)
+  if (opts.pathtrace) {
+    return render_pathtraced_output(opts, assets, skel, mb) ? 0 : 1;
+  }
+
   GlSession gl = create_gl_context();
   if (gl.dpy == EGL_NO_DISPLAY || gl.ctx == EGL_NO_CONTEXT) return 1;
   const GlPrograms pr = create_gl_programs(xray_mode);

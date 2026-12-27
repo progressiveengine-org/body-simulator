@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v145"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v146"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -413,6 +413,35 @@ def main() -> int:
             "--out", f"{out}/{tag}_{slug}.png",
         ])
 
+    # Sheet 21 — Phase RT1+RT2+RT3+M1+C3 Native C++26 CPU Path-Traced Photorealism Showcase (6-panel!)
+    pt_jobs = [
+        full_base + ["--pathtrace", "--pt-hdri", "studio", "--pt-spp", "32", "--pt-bounces", "6", "--pt-aperture", "4.2",
+                     "--outfit", "auto", "--character", "hannah_moeller", "--skin-res", "1536", "--gaze-camera",
+                     "--yaw", "16", "--pitch", "2", "--cam-y", "0.688", "--cam-z", "0.055", "--dist", "0.48", "--fov", "20",
+                     "--width", "512", "--height", "512", "--out", f"{out}/{tag}_pt01_hannah_loft_closeup.png"],
+        full_base + ["--pathtrace", "--pt-hdri", "overcast", "--pt-spp", "32", "--pt-bounces", "6", "--pt-aperture", "3.5",
+                     "--outfit", "katja", "--sex", "female", "--age", "90", "--pose", "geriatric_standing", "--skin-res", "1536",
+                     "--gaze-camera", "--yaw", "18", "--pitch", "2", "--cam-y", "0.64", "--cam-z", "0.05", "--dist", "0.60",
+                     "--fov", "22", "--width", "512", "--height", "512", "--out", f"{out}/{tag}_pt02_geriatric_90f_sss.png"],
+        full_base + ["--pathtrace", "--pt-hdri", "golden", "--pt-spp", "28", "--pt-bounces", "6", "--pt-aperture", "3.8",
+                     "--outfit", "auto", "--character", "heinrich_engelhardt", "--skin-res", "1536", "--gaze-camera",
+                     "--yaw", "-16", "--pitch", "2", "--cam-y", "0.67", "--cam-z", "0.05", "--dist", "0.66", "--fov", "22",
+                     "--width", "512", "--height", "512", "--out", f"{out}/{tag}_pt03_doc_64m_golden_lenses.png"],
+        full_base + ["--pathtrace", "--pt-hdri", "forest", "--pt-spp", "24", "--pt-bounces", "5", "--pt-aperture", "3.0",
+                     "--outfit", "lina", "--character", "lina_berger", "--pose", "climb_reach", "--skin-res", "1024",
+                     "--gaze-camera", "--yaw", "-14", "--pitch", "4", "--cam-y", "0.14", "--dist", "1.88", "--fov", "28",
+                     "--width", "512", "--height", "512", "--out", f"{out}/{tag}_pt04_lina_forest_harness.png"],
+        full_base + ["--pathtrace", "--pt-hdri", "urban", "--pt-spp", "24", "--pt-bounces", "5", "--pt-aperture", "3.0",
+                     "--outfit", "kira", "--character", "kira_neumann", "--pose", "skate_carve", "--skin-res", "1024",
+                     "--gaze-camera", "--yaw", "18", "--pitch", "4", "--cam-y", "0.04", "--dist", "2.08", "--fov", "30",
+                     "--width", "512", "--height", "512", "--out", f"{out}/{tag}_pt05_kira_urban_skater.png"],
+        full_base + ["--pathtrace", "--pt-hdri", "golden", "--pt-spp", "24", "--pt-bounces", "5", "--pt-aperture", "3.2",
+                     "--outfit", "hannah_skirt", "--character", "hannah_moeller", "--pose", "contrapposto", "--skin-res", "1024",
+                     "--gaze-camera", "--yaw", "-14", "--pitch", "4", "--cam-y", "0.04", "--dist", "2.05", "--fov", "30",
+                     "--width", "512", "--height", "512", "--out", f"{out}/{tag}_pt06_hannah_golden_skirt.png"],
+    ]
+    jobs.extend(pt_jobs)
+
     print(f"[render_audit_sheets] Dispatching {len(jobs)} renders across 2 workers for {tag}...", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         futs = [pool.submit(run_render, c) for c in jobs]
@@ -676,7 +705,23 @@ def main() -> int:
     save_grid(f"{tag}_sheet20_phase_c2_cloth_xpbd_portrait_2x4.png",
               f"PHASE C1+C2 CLOTH XPBD & WARDROBE — BODY SIMULATOR {tag} (2x4 VERTICAL)",
               c2_labels, cols=2, cell_w=800, cell_h=800, lbl_font=fs, pad=4)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 21 landscape + 9 vertical portrait audit sheets in {out}", flush=True)
+
+    # Sheet 21 — Phase RT1+RT2+RT3+M1+C3 Native C++26 CPU Path-Traced Photorealism Showcase (3x2 + 2x3 vertical!)
+    pt_labels = [
+        ("1. #07 Hannah (Studio Loft, 32spp): 3D RW-SSS, Snell Cornea, 4x Displaced Face & Bokeh", f"{out}/{tag}_pt01_hannah_loft_closeup.png"),
+        ("2. 90F Geriatric Clinical (Overcast, 32spp): Thin-Skin RW-SSS & 3D Cutis Rhomboidalis",  f"{out}/{tag}_pt02_geriatric_90f_sss.png"),
+        ("3. #08 Doc (Golden Hour, 28spp): Refractive Lenses IOR 1.50, Hem Thickness & Rim Light", f"{out}/{tag}_pt03_doc_64m_golden_lenses.png"),
+        ("4. #27 Lina (Forest Canopy, 24spp): Dappled Sun, Harness Indentation & Tailored Seams",  f"{out}/{tag}_pt04_lina_forest_harness.png"),
+        ("5. #29 Kira (Urban Overcast, 24spp): Denim Twill, Crew-Sock Indentation & Skate Carve",  f"{out}/{tag}_pt05_kira_urban_skater.png"),
+        ("6. #07 Hannah (Golden Hour, 24spp): Charlie Microfiber Sheen on 20-Pleat Skirt & Hair",  f"{out}/{tag}_pt06_hannah_golden_skirt.png"),
+    ]
+    save_grid(f"{tag}_sheet21_pathtraced_photorealism_3x2.png",
+              f"PHASE RT1-RT3 + M1 + C3 NATIVE C++26 MONTE CARLO PATH TRACER — BODY SIMULATOR {tag}",
+              pt_labels, cols=3, cell_w=640, cell_h=640, lbl_font=fs, pad=4)
+    save_grid(f"{tag}_sheet21_pathtraced_photorealism_portrait_2x3.png",
+              f"PATH-TRACED PHOTOREALISM SHOWCASE — BODY SIMULATOR {tag} (2:3 VERTICAL)",
+              pt_labels, cols=2, cell_w=768, cell_h=768, lbl_font=fs, pad=4)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 22 landscape + 10 vertical portrait audit sheets in {out}", flush=True)
     return 0
 
 

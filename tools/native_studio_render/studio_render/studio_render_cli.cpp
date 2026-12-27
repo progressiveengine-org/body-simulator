@@ -159,6 +159,11 @@ bool apply_cli_args(
   auto& drivesim_brake_01 = opts.drivesim_brake_01; auto& drivesim_clutch_01 = opts.drivesim_clutch_01;
   auto& drivesim_throttle_01 = opts.drivesim_throttle_01; auto& drivesim_anim_t = opts.drivesim_anim_t;
   auto& drivesim_signal = opts.drivesim_signal; auto& drivesim_props = opts.drivesim_props;
+  auto& pathtrace = opts.pathtrace; auto& pt_no_denoise = opts.pt_no_denoise;
+  auto& pt_no_sss = opts.pt_no_sss; auto& pt_hdri_explicit = opts.pt_hdri_explicit;
+  auto& pt_spp = opts.pt_spp; auto& pt_bounces = opts.pt_bounces;
+  auto& pt_aperture_mm = opts.pt_aperture_mm; auto& pt_exposure = opts.pt_exposure;
+  auto& pt_hdri = opts.pt_hdri;
 
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
@@ -195,6 +200,9 @@ bool apply_cli_args(
     if (k == "--larynx-only") { larynx_only = true; larynx_anatomy = true; continue; }
     if (k == "--larynx-laryngoscopy") { larynx_laryngoscopy = true; larynx_only = true; larynx_anatomy = true; continue; }
     if (k == "--larynx-sagittal") { larynx_sagittal = true; larynx_only = true; larynx_anatomy = true; continue; }
+    if (k == "--pathtrace" || k == "--raytrace" || k == "--pt") { pathtrace = true; continue; }
+    if (k == "--pt-no-denoise") { pt_no_denoise = true; continue; }
+    if (k == "--pt-no-sss") { pt_no_sss = true; continue; }
     if (i + 1 >= argc) break;
     const std::string v = argv[++i];
     if (k == "--target" || k == "--region") target_name = v;
@@ -505,6 +513,11 @@ bool apply_cli_args(
     else if (k == "--throttle") drivesim_throttle_01 = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 1.0f);
     else if (k == "--drivesim-t") drivesim_anim_t = std::strtof(v.c_str(), nullptr);
     else if (k == "--signal") drivesim_signal = std::clamp(std::atoi(v.c_str()), -1, 1);
+    else if (k == "--pt-spp" || k == "--spp") pt_spp = std::clamp(std::atoi(v.c_str()), 1, 2048);
+    else if (k == "--pt-bounces") pt_bounces = std::clamp(std::atoi(v.c_str()), 2, 10);
+    else if (k == "--pt-aperture") pt_aperture_mm = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 30.0f);
+    else if (k == "--pt-exposure") pt_exposure = std::clamp(std::strtof(v.c_str(), nullptr), -4.0f, 4.0f);
+    else if (k == "--pt-hdri" || k == "--hdri") { pt_hdri = v; pt_hdri_explicit = true; }
   }
   return true;
 }

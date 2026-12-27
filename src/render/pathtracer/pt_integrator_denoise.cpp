@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Phase RT1: Multi-Threaded Monte Carlo Path Integrator, Physical Thin-Lens Bokeh Camera,
+ * Albedo-Demodulated 5-Pass Edge-Stopping A-Trous Wavelet Denoiser & AgX Filmic Tone Mapper.
+ */
+#include "render/pathtracer/pt_math_bvh.h"
+
+#include <atomic>
+#include <chrono>
+#include <thread>
+
+namespace bs::render {
+
+using namespace pt_detail;
+
+namespace {
+
+struct PixelAov {
+  V3 radiance{};     // Total accumulated linear HDR radiance
+  V3 albedo{};       // Primary hit surface albedo for demodulated denoising
+  V3 normal{};       // Primary hit world normal
+  float depth = 0.0f;
+  float hit_mask = 0.0f;  // 1.0 = foreground anatomy/clothing, 0.0 = sky/background
+};
+
+/// Filmic AgX (Troy Sobotka) tone mapping curve matching the studio GPU PBR pipeline!
+inline V3 tonemap_agx(V3 x) noexcept {
+  x = {std::max(0.0f, x.x), std::max(0.0f, x.y), std::max(0.0f, x.z)};
+  // AgX inset matrix
+  V3 v{
+      0.842479062253094f * x.x + 0.0784335999999992f * x.y + 0.0792237451477643f * x.z,
+      0.0423282422610123f * x.x + 0.878468636469772f * x.y + 0.0791661274605434f * x.z,
+      0.0423756549057051f * x.x + 0.0784336f * x.y + 0.879142973793104f * x.z,
+  };
+  constexpr float min_ev = -12.47393f;
+  constexpr float max_ev = 4.026069f;
+  auto log_enc = [](float c) noexcept {
+    const float lg = std::log2(std::max(c, 1e-6f));
+    return clamp01((lg - min_ev) / (max_ev - min_ev));
+  };
+  v = {log_enc(v.x), log_enc(v.y), log_enc(v.z)};
+
+  auto agx_poly = [](float t) noexcept {
+    const float t2 = t * t;
+    const float t4 = t2 * t2;
+    return +15.5f * t4 * t2 - 40.14f * t4 * t + 31.96f * t4 - 6.868f * t2 * t + 0.4298f * t2 + 0.1191f * t - 0.00232f;
+  };
+  v = {agx_poly(v.x), agx_poly(v.y), agx_poly(v.z)};
+
+  // AgX outset matrix
+  V3 o{
+      +1.19687900512017f * v.x - 0.0980208811401368f * v.y - 0.0990297440797205f * v.z,
+      -0.0528968517574562f * v.x + 1.15190312990417f * v.y - 0.0989611768448433f * v.z,
+      -0.0529716355144438f * v.x - 0.0980434501171241f * v.y + 1.15107367264116f * v.z,
+  };
+  return clamp_v3(o, 0.0f, 1.0f);
+}
+
+inline uint8_t linear_to_srgb8(float c) noexcept {
+  const float x = clamp01(c);
+  const float s = (x <= 0.0031308f) ? (x * 12.92f) : (1.055f * std::pow(x, 1.0f / 2.4f) - 0.055f);
+  return static_cast<uint8_t>(std::clamp(std::lround(s * 255.0f), 0L, 255L));
+}
+
+/// Optional infinite studio floor plane contact catcher (gives real grounded shadows under feet/boots!).
+inline bool intersect_floor_plane(const Ray& r, float floor_y, float max_t, HitInfo& out_hit) noexcept {
+  if (r.dir.y >= -1e-5f) return false;
+  const float t = (floor_y - r.orig.y) / r.dir.y;
+  if (t <= r.tmin || t >= max_t) return false;
+  const V3 p = r.orig + r.dir * t;
+  if (p.x * p.x + p.z * p.z > 25.0f) return false;  // 5 m radius floor disc
+  out_hit.hit = true;
+  out_hit.front_face = true;
+  out_hit.t = t;
+  out_hit.pos = p;
+  out_hit.n_geom = {0.0f, 1.0f, 0.0f};
+  out_hit.n_shade = {0.0f, 1.0f, 0.0f};
+  out_hit.ao = 1.0f;
+  out_hit.mat_id = 254u;  // Floor sentinel
+  return true;
+}
+
+/// Traces one complete Monte Carlo path with Next-Event Estimation (MIS) + 3D Random-Walk Volumetric SSS!
+void trace_single_path(
+    const PtScene& scene,
+    const Ray& cam_ray,
+    const PtRenderOptions& opt,
+    Rng& rng,
+    V3& out_rad,
+    V3& out_albedo,
+    V3& out_normal,
+    float& out_depth,
+    float& out_hit_mask,
+    uint64_t& ray_counter) noexcept {
+  Ray ray = cam_ray;
+  V3 throughput{1.0f, 1.0f, 1.0f};
+  V3 rad{0.0f, 0.0f, 0.0f};
+  bool prev_was_specular = true;
+  const int max_bounces = std::clamp(opt.max_bounces, 2, 10);
+
+  out_albedo = {1.0f, 1.0f, 1.0f};
+  out_normal = {0.0f, 0.0f, 1.0f};
+  out_depth = 100.0f;
+  out_hit_mask = 0.0f;
+
+  for (int bounce = 0; bounce < max_bounces; ++bounce) {
+    HitInfo hit{};
+    const bool hit_geo = intersect_bvh(scene, ray, hit, ray_counter);
+    if (opt.render_floor_plane) {
+      HitInfo fhit{};
+      if (intersect_floor_plane(ray, opt.floor_y_m, hit_geo ? hit.t : ray.tmax, fhit)) {
+        hit = fhit;
+      }
+    }
+
+    if (!hit.hit) {
+      const V3 env = eval_hdri_env(ray.dir, opt);
+      // Avoid double-counting directional key highlight after a diffuse NEE bounce
+      const float env_scale = (bounce == 0 || prev_was_specular) ? 1.0f : 0.72f;
+      rad = rad + throughput * env * env_scale;
+      break;
+    }
+
+    // Evaluate physical surface properties
+    SurfaceProps sp{};
+    if (hit.mat_id == 254u) {
+      sp.cls = BsdfClass::DiffuseOpaque;
+      const float rad_fade = 1.0f - smoothstep01(1.2f, 4.8f, std::hypot(hit.pos.x, hit.pos.z));
+      sp.albedo = lerp3({0.26f, 0.25f, 0.24f}, {0.36f, 0.35f, 0.34f}, rad_fade);
+      sp.roughness = 0.78f;
+      sp.spec_weight = 0.12f;
+      sp.bump_n = {0.0f, 1.0f, 0.0f};
+    } else {
+      sp = evaluate_surface_props(hit, opt);
+    }
+
+    // Record crisp primary AOVs (for albedo-demodulated A-Trous wavelet denoising!)
+    if (bounce == 0) {
+      out_albedo = (sp.cls == BsdfClass::DielectricEye) ? V3{1.0f, 1.0f, 1.0f} : sp.albedo;
+      out_normal = sp.bump_n;
+      out_depth = hit.t;
+      out_hit_mask = (hit.mat_id == 254u) ? 0.5f : 1.0f;
+    }
+
+    const V3 wo = -ray.dir;
+
+    // Direct Next-Event Estimation toward HDRI key sun / softbox (dramatically reduces shadow variance!)
+    {
+      const HdriKeySample ks = sample_hdri_key(opt, rng);
+      const float ndl = dot3(hit.n_geom, ks.dir);
+      if (ndl > 0.0f || sp.cls == BsdfClass::HairStrand) {
+        const Ray shadow_ray = Ray::make(hit.pos + hit.n_geom * 0.00045f, ks.dir, 1.5e-4f, 1e20f);
+        if (!occluded_bvh(scene, shadow_ray, ray_counter)) {
+          const V3 f_cos = eval_bsdf_direct(sp, hit, wo, ks.dir);
+          const V3 contrib = throughput * f_cos * ks.radiance * (1.0f / std::max(0.25f, ks.pdf));
+          // Firefly energy clamp on high-order glossy paths
+          rad = rad + clamp_v3(contrib, 0.0f, (bounce == 0) ? 14.0f : 6.0f);
+        }
+      }
+    }
+
+    // Sample next BSDF scatter direction
+    V3 wi{};
+    V3 bsdf_w{};
+    bool is_spec = false;
+    bool enter_sss = false;
+    if (!sample_bsdf_scatter(sp, hit, wo, rng, wi, bsdf_w, is_spec, enter_sss)) {
+      break;
+    }
+
+    if (enter_sss) {
+      if (opt.enable_random_walk_sss && hit.mat_id != 254u) {
+        HitInfo exit_hit{};
+        V3 sss_w{};
+        if (!trace_random_walk_sss(scene, hit, sp, rng, exit_hit, sss_w, ray_counter)) {
+          break;
+        }
+        throughput = throughput * sss_w;
+        // Direct backlit NEE right at the SSS exit point (makes backlit ears, nostrils & fingers glow ruby-red!)
+        const HdriKeySample ks = sample_hdri_key(opt, rng);
+        const float exit_ndl = dot3(exit_hit.n_geom, ks.dir);
+        if (exit_ndl > 0.0f) {
+          const Ray s_ray = Ray::make(exit_hit.pos + exit_hit.n_geom * 0.00045f, ks.dir, 1.5e-4f, 1e20f);
+          if (!occluded_bvh(scene, s_ray, ray_counter)) {
+            const V3 contrib = throughput * ks.radiance * (exit_ndl * kInvPi / std::max(0.25f, ks.pdf));
+            rad = rad + clamp_v3(contrib, 0.0f, 8.0f);
+          }
+        }
+        float pdf_out = 1.0f;
+        wi = sample_cosine_hemisphere(exit_hit.n_geom, rng.next_f(), rng.next_f(), pdf_out);
+        ray = Ray::make(exit_hit.pos + exit_hit.n_geom * 0.00045f, wi);
+        prev_was_specular = false;
+      } else {
+        throughput = throughput * sp.albedo;
+        float pdf_out = 1.0f;
+        wi = sample_cosine_hemisphere(sp.bump_n, rng.next_f(), rng.next_f(), pdf_out);
+        ray = Ray::make(hit.pos + hit.n_geom * 0.00045f, wi);
+        prev_was_specular = false;
+      }
+    } else {
+      throughput = throughput * bsdf_w;
+      const float bias_sign = (dot3(wi, hit.n_geom) >= 0.0f) ? 1.0f : -1.0f;
+      ray = Ray::make(hit.pos + hit.n_geom * (0.00045f * bias_sign), wi);
+      prev_was_specular = is_spec;
+    }
+
+    // Clamp runaway firefly throughput & apply unbiased Russian Roulette after bounce 2
+    throughput = clamp_v3(throughput, 0.0f, 4.0f);
+    if (bounce >= 2) {
+      const float p_surv = std::clamp(std::max({throughput.x, throughput.y, throughput.z}), 0.08f, 0.95f);
+      if (rng.next_f() > p_surv) break;
+      throughput = throughput * (1.0f / p_surv);
+    }
+  }
+
+  if (is_finite3(rad)) {
+    out_rad = clamp_v3(rad, 0.0f, 24.0f);
+  } else {
+    out_rad = {0.0f, 0.0f, 0.0f};
+  }
+}
+
+/// 5-Pass Albedo-Demodulated Edge-Stopping A-Trous Wavelet Denoiser (SVGF-style spatial filter!).
+/// Preserves razor-sharp pores, eyelashes, iris fibers, plaid weave & silhouettes while eliminating MC noise!
+void run_atrous_wavelet_denoiser(
+    std::vector<PixelAov>& aov,
+    int width,
+    int height) {
+  const size_t n = static_cast<size_t>(width) * static_cast<size_t>(height);
+  std::vector<V3> illum_a(n), illum_b(n);
+
+  // 1. Demodulate albedo so fine high-frequency texture details are untouched by spatial filtering!
+  for (size_t i = 0u; i < n; ++i) {
+    if (aov[i].hit_mask < 0.2f) {
+      illum_a[i] = aov[i].radiance;
+    } else {
+      const V3 alb = {std::max(0.045f, aov[i].albedo.x),
+                      std::max(0.045f, aov[i].albedo.y),
+                      std::max(0.045f, aov[i].albedo.z)};
+      illum_a[i] = {aov[i].radiance.x / alb.x, aov[i].radiance.y / alb.y, aov[i].radiance.z / alb.z};
+    }
+  }
+
+  // 2. Five-level edge-stopping 3x3 a-trous passes (`step = 1, 2, 4, 8, 16`)
+  constexpr float kKernel[3] = {0.25f, 0.50f, 0.25f};
+  const int steps[5] = {1, 2, 4, 8, 16};
+
+  for (int pass = 0; pass < 5; ++pass) {
+    const int st = steps[pass];
+    const float lum_sigma = 0.65f + 0.35f * static_cast<float>(pass);
+
+    for (int y = 0; y < height; ++y) {
+      for (int x = 0; x < width; ++x) {
+        const size_t ci = static_cast<size_t>(y * width + x);
+        const PixelAov& cp = aov[ci];
+        if (cp.hit_mask < 0.2f) {
+          illum_b[ci] = illum_a[ci];
+          continue;
+        }
+        const V3 c_val = illum_a[ci];
+        const float c_lum = luminance3(c_val);
+        const float z_tol = 0.035f * cp.depth + 0.004f;
+
+        V3 acc = c_val * 0.25f;
+        float wsum = 0.25f;
+
+        for (int dy = -1; dy <= 1; ++dy) {
+          const int ny = y + dy * st;
+          if (ny < 0 || ny >= height) continue;
+          const float ky = kKernel[dy + 1];
+          for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            const int nx = x + dx * st;
+            if (nx < 0 || nx >= width) continue;
+            const size_t ni = static_cast<size_t>(ny * width + nx);
+            const PixelAov& np = aov[ni];
+            if (std::fabs(np.hit_mask - cp.hit_mask) > 0.35f) continue;
+
+            const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * 18.0f);
+            const float wz = std::exp(-std::fabs(cp.depth - np.depth) / z_tol);
+            const float wa = std::exp(-len3(cp.albedo - np.albedo) * 5.0f);
+            const float wl = std::exp(-std::fabs(c_lum - luminance3(illum_a[ni])) / lum_sigma);
+            const float w = ky * kKernel[dx + 1] * wn * wz * wa * wl;
+            acc = acc + illum_a[ni] * w;
+            wsum += w;
+          }
+        }
+        illum_b[ci] = acc * (1.0f / std::max(1e-6f, wsum));
+      }
+    }
+    illum_a.swap(illum_b);
+  }
+
+  // 3. Re-modulate crisp high-frequency albedo back onto denoised illumination!
+  for (size_t i = 0u; i < n; ++i) {
+    if (aov[i].hit_mask < 0.2f) {
+      aov[i].radiance = illum_a[i];
+    } else {
+      const V3 alb = {std::max(0.045f, aov[i].albedo.x),
+                      std::max(0.045f, aov[i].albedo.y),
+                      std::max(0.045f, aov[i].albedo.z)};
+      aov[i].radiance = illum_a[i] * alb;
+    }
+  }
+}
+
+}  // namespace
+
+bool render_pathtraced_frame(
+    const PtScene& scene,
+    const PtCamera& cam,
+    const PtRenderOptions& opt,
+    std::vector<uint8_t>& out_rgba,
+    PtRenderStats* out_stats) {
+  if (opt.width <= 0 || opt.height <= 0 || opt.spp <= 0) return false;
+  const int W = opt.width;
+  const int H = opt.height;
+  const size_t num_px = static_cast<size_t>(W) * static_cast<size_t>(H);
+  std::vector<PixelAov> aov(num_px);
+
+  // Build physical thin-lens camera basis
+  const V3 eye = to_v3(cam.eye);
+  const V3 target = to_v3(cam.target);
+  const V3 up_ref = norm3(to_v3(cam.up));
+  const V3 fwd = norm3(target - eye);
+  const V3 right = norm3(cross3(fwd, up_ref));
+  const V3 cam_up = norm3(cross3(right, fwd));
+  const float aspect = static_cast<float>(W) / static_cast<float>(H);
+  const float half_h = std::tan(cam.fov_deg * 0.5f * (kPi / 180.0f));
+  const float half_w = half_h * aspect;
+  const float focus_d = (cam.focus_dist_m > 0.05f) ? cam.focus_dist_m : std::max(0.15f, len3(target - eye));
+  const float lens_r = std::max(0.0f, cam.aperture_radius_m);
+
+  // Multi-threaded 32x32 tile scheduler across hardware cores
+  constexpr int kTile = 32;
+  const int tiles_x = (W + kTile - 1) / kTile;
+  const int tiles_y = (H + kTile - 1) / kTile;
+  const int total_tiles = tiles_x * tiles_y;
+  std::atomic<int> next_tile{0};
+  std::atomic<uint64_t> total_rays{0u};
+
+  const int hw = static_cast<int>(std::thread::hardware_concurrency());
+  const int n_threads = std::clamp((opt.num_threads > 0) ? opt.num_threads : std::max(1, hw), 1, 32);
+
+  const auto t_trace0 = std::chrono::steady_clock::now();
+
+  auto worker = [&]() {
+    uint64_t local_rays = 0u;
+    const int spp = opt.spp;
+    const float inv_spp = 1.0f / static_cast<float>(spp);
+    // Stratified sub-pixel grid dimension for low-discrepancy anti-aliasing & lens bokeh!
+    const int strat_n = std::max(1, static_cast<int>(std::ceil(std::sqrt(static_cast<float>(spp)))));
+    const float inv_strat = 1.0f / static_cast<float>(strat_n);
+
+    for (;;) {
+      const int tid = next_tile.fetch_add(1, std::memory_order_relaxed);
+      if (tid >= total_tiles) break;
+      const int tx = (tid % tiles_x) * kTile;
+      const int ty = (tid / tiles_x) * kTile;
+      const int x1 = std::min(W, tx + kTile);
+      const int y1 = std::min(H, ty + kTile);
+
+      for (int y = ty; y < y1; ++y) {
+        for (int x = tx; x < x1; ++x) {
+          const uint64_t px_seed = (static_cast<uint64_t>(opt.seed) << 24u) ^
+                                   (static_cast<uint64_t>(y) * 19349663ULL) ^
+                                   (static_cast<uint64_t>(x) * 83492791ULL);
+          Rng rng(px_seed, static_cast<uint64_t>(x + y * W + 1));
+
+          V3 sum_rad{}, sum_alb{}, sum_nrm{};
+          float sum_dep = 0.0f, sum_mask = 0.0f;
+
+          for (int s = 0; s < spp; ++s) {
+            const int sx = s % strat_n;
+            const int sy = (s / strat_n) % strat_n;
+            const float jx = (static_cast<float>(sx) + rng.next_f()) * inv_strat;
+            const float jy = (static_cast<float>(sy) + rng.next_f()) * inv_strat;
+
+            const float ndc_x = (2.0f * (static_cast<float>(x) + jx) / static_cast<float>(W)) - 1.0f;
+            const float ndc_y = 1.0f - (2.0f * (static_cast<float>(y) + jy) / static_cast<float>(H));
+            const V3 pinhole_d = norm3(fwd + right * (ndc_x * half_w) + cam_up * (ndc_y * half_h));
+
+            V3 ro = eye;
+            V3 rd = pinhole_d;
+            if (lens_r > 1e-5f) {
+              // Concentric thin-lens disk sampling for real physical Bokeh!
+              const float r_d = lens_r * std::sqrt(rng.next_f());
+              const float a_d = kTwoPi * rng.next_f();
+              const V3 lens_off = right * (r_d * std::cos(a_d)) + cam_up * (r_d * std::sin(a_d));
+              const V3 focus_pt = eye + pinhole_d * (focus_d / std::max(0.15f, dot3(pinhole_d, fwd)));
+              ro = eye + lens_off;
+              rd = norm3(focus_pt - ro);
+            }
+
+            V3 p_rad{}, p_alb{}, p_nrm{};
+            float p_dep = 0.0f, p_mask = 0.0f;
+            trace_single_path(scene, Ray::make(ro, rd), opt, rng,
+                              p_rad, p_alb, p_nrm, p_dep, p_mask, local_rays);
+            sum_rad = sum_rad + p_rad;
+            sum_alb = sum_alb + p_alb;
+            sum_nrm = sum_nrm + p_nrm;
+            sum_dep += p_dep;
+            sum_mask += p_mask;
+          }
+
+          const size_t idx = static_cast<size_t>(y * W + x);
+          aov[idx].radiance = sum_rad * inv_spp;
+          aov[idx].albedo = sum_alb * inv_spp;
+          aov[idx].normal = norm3(sum_nrm);
+          aov[idx].depth = sum_dep * inv_spp;
+          aov[idx].hit_mask = sum_mask * inv_spp;
+        }
+      }
+    }
+    total_rays.fetch_add(local_rays, std::memory_order_relaxed);
+  };
+
+  if (n_threads <= 1) {
+    worker();
+  } else {
+    std::vector<std::thread> pool;
+    pool.reserve(static_cast<size_t>(n_threads));
+    for (int t = 0; t < n_threads; ++t) pool.emplace_back(worker);
+    for (auto& th : pool) th.join();
+  }
+
+  const auto t_trace1 = std::chrono::steady_clock::now();
+
+  if (opt.enable_denoiser) {
+    run_atrous_wavelet_denoiser(aov, W, H);
+  }
+  const auto t_den1 = std::chrono::steady_clock::now();
+
+  // Final Filmic AgX Tone Mapping + Photographic Vignette + Shadow ISO Grain -> sRGB8 RGBA
+  out_rgba.resize(num_px * 4u);
+  const float exp_mult = std::pow(2.0f, cam.exposure_ev);
+  double lum_sum = 0.0;
+  size_t non_fin = 0u;
+
+  for (int y = 0; y < H; ++y) {
+    const float ny = (2.0f * (static_cast<float>(y) + 0.5f) / static_cast<float>(H)) - 1.0f;
+    for (int x = 0; x < W; ++x) {
+      const float nx = (2.0f * (static_cast<float>(x) + 0.5f) / static_cast<float>(W)) - 1.0f;
+      const size_t idx = static_cast<size_t>(y * W + x);
+      V3 c = aov[idx].radiance;
+      if (!is_finite3(c)) {
+        ++non_fin;
+        c = {0.0f, 0.0f, 0.0f};
+      }
+      // Subtle physical lens cos^4 vignetting
+      const float r2 = nx * nx + ny * ny;
+      const float vig = 1.0f - cam.vignette_01 * std::min(1.0f, r2 * 0.45f);
+      c = c * (exp_mult * vig);
+      lum_sum += static_cast<double>(luminance3(c));
+
+      V3 tm = tonemap_agx(c);
+      if (cam.film_grain_01 > 1e-5f) {
+        const uint32_t h = static_cast<uint32_t>((x * 374761393u + y * 668265263u) ^ opt.seed);
+        const float gn = (static_cast<float>((h ^ (h >> 13u)) & 0xFFu) / 127.5f) - 1.0f;
+        const float shadow_w = 1.0f - 0.55f * luminance3(tm);
+        tm = clamp_v3(tm + V3{gn, gn, gn} * (cam.film_grain_01 * shadow_w), 0.0f, 1.0f);
+      }
+
+      out_rgba[idx * 4u + 0u] = linear_to_srgb8(tm.x);
+      out_rgba[idx * 4u + 1u] = linear_to_srgb8(tm.y);
+      out_rgba[idx * 4u + 2u] = linear_to_srgb8(tm.z);
+      out_rgba[idx * 4u + 3u] = 255u;
+    }
+  }
+
+  if (out_stats) {
+    out_stats->triangles = scene.tris.size();
+    out_stats->bvh_nodes = scene.nodes.size();
+    out_stats->rays_traced = total_rays.load(std::memory_order_relaxed);
+    out_stats->build_ms = scene.bvh_build_ms;
+    out_stats->trace_ms = std::chrono::duration<double, std::milli>(t_trace1 - t_trace0).count();
+    out_stats->denoise_ms = std::chrono::duration<double, std::milli>(t_den1 - t_trace1).count();
+    out_stats->mean_luminance = static_cast<float>(lum_sum / static_cast<double>(std::max<size_t>(1u, num_px)));
+    out_stats->non_finite_pixels = non_fin;
+  }
+  return true;
+}
+
+}  // namespace bs::render

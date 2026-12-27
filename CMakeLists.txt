@@ -101,6 +101,7 @@ add_library(bs_core STATIC
   src/anatomy/adipose/adipose_torso_sat.cpp
   src/anatomy/skin_system.cpp
   src/anatomy/skin_thin_shell_xpbd.cpp
+  src/anatomy/soft_tissue_pose_deform.cpp
   src/anatomy/containment_audit.cpp
   src/anatomy/face/face_assembly.cpp
   src/anatomy/face/face_audit.cpp
@@ -127,6 +128,7 @@ add_library(bs_core STATIC
   src/anatomy/clothing/cloth_xpbd_contact.cpp
   src/anatomy/clothing/cloth_xpbd_mesh.cpp
   src/anatomy/clothing/cloth_xpbd_solver.cpp
+  src/anatomy/clothing/cloth_tailoring_finish.cpp
   src/anatomy/clothing/outfit_catalog.cpp
   src/anatomy/clothing/character_props.cpp
   src/anatomy/clothing/outfit_assembler.cpp
@@ -178,6 +180,10 @@ add_library(bs_core STATIC
   src/render/studio_pbr/shaders_xray.cpp
   src/render/studio_pbr/tissue_optical_profiles.cpp
   src/render/procedural_skin_maps.cpp
+  src/render/micro_displacement.cpp
+  src/render/pathtracer/pt_bvh.cpp
+  src/render/pathtracer/pt_materials.cpp
+  src/render/pathtracer/pt_integrator_denoise.cpp
 )
 target_include_directories(bs_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_options(bs_core PRIVATE ${BS_WARN})
@@ -200,7 +206,7 @@ endif()
 
 if(BS_TESTS)
   enable_testing()
-  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test cardiac_organ_test respiratory_organ_test hepatobiliary_organ_test gastrointestinal_organ_test renal_organ_test cns_organ_test endocrine_reproductive_test lymphatic_organ_test lymphatic_system_test adipose_fascia_test genotype_skin_test containment_audit_test skin_thin_shell_xpbd_test face_head_test auricle_ear_test nasal_cavity_test pharynx_larynx_test oral_tongue_test lacrimal_tear_test pupil_iris_test hair_system_test hair_xpbd_test extremity_clothing_test cloth_xpbd_test procedural_skin_maps_test vascular_system_test nervous_system_test neuro_thermo_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test systemic_disease_test histology_micro_test gwas_prs_test)
+  foreach(t invariants_test body_schema_test skeleton_mesh_test skeleton_ssm_test ergonomics_demographics_test skeleton_pathology_test enthesis_atlas_test ligament_system_test stage32_kinematics_test muscle_system_test cardiac_organ_test respiratory_organ_test hepatobiliary_organ_test gastrointestinal_organ_test renal_organ_test cns_organ_test endocrine_reproductive_test lymphatic_organ_test lymphatic_system_test adipose_fascia_test genotype_skin_test containment_audit_test skin_thin_shell_xpbd_test face_head_test auricle_ear_test nasal_cavity_test pharynx_larynx_test oral_tongue_test lacrimal_tear_test pupil_iris_test hair_system_test hair_xpbd_test extremity_clothing_test cloth_xpbd_test procedural_skin_maps_test vascular_system_test nervous_system_test neuro_thermo_test fracture_engine_test surgery_hardware_test temporal_micro_test dental_micro_test studio_pbr_test pathtracer_test systemic_disease_test histology_micro_test gwas_prs_test)
     add_executable(bs_${t} tests/${t}.cpp)
     target_link_libraries(bs_${t} PRIVATE bs_core)
     target_compile_options(bs_${t} PRIVATE ${BS_WARN})

@@ -119,6 +119,17 @@ void eval_pose(
                         static_cast<int>(crep.deflected_off_thigh_knee));
           }
           bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, pe, pr, true, &g);
+          // Phase M1: Soft-Tissue Garment Indentation + Contralateral Neck SCM Tendon Tension!
+          bs::anatomy::SoftTissuePoseDeformOptions m1_opt{};
+          m1_opt.outfit = ctx.active_outfit;
+          m1_opt.head_yaw_deg = pe[3][1] + pe[4][1];
+          m1_opt.head_pitch_deg = pe[3][0] + pe[4][0];
+          const auto m1_rep = bs::anatomy::apply_soft_tissue_pose_deform(sk, g, m1_opt);
+          if (m1_rep.verts_indented > 0u || m1_rep.neck_scm_verts_sculpted > 0u) {
+            std::printf("[bs_studio_render] Phase M1 Soft-Tissue Pose Deform: indent=%zu (%.2fmm), scm=%zu (%.2fmm)\n",
+                        m1_rep.verts_indented, m1_rep.max_indent_mm,
+                        m1_rep.neck_scm_verts_sculpted, m1_rep.max_scm_ridge_mm);
+          }
         }
       }
       // Phase C1: Post-Pose Live-Gravity Anisotropic XPBD Cloth Relaxation!
@@ -140,7 +151,21 @@ void eval_pose(
                       lcrep.substrate_contacts_resolved, lcrep.self_collisions_resolved,
                       lcrep.plastic_creases_formed, lcrep.max_interlayer_penetration_after_mm);
         }
+        // Phase C3: Finite Turned-Hem Thickness Bevel & 3D Stitched Tailoring Seams!
+        bs::anatomy::ClothTailoringFinishOptions tf_opt{};
+        tf_opt.outfit = ctx.active_outfit;
+        (void)bs::anatomy::apply_cloth_tailoring_finish(sk, tf_opt);
       }
+    } else if (ctx.active_outfit != bs::anatomy::CharacterOutfitPreset::None) {
+      // Standing garment contact indentation (waistband, climbing harness, crew-sock cuffs & ribcage band!)
+      bs::anatomy::SoftTissuePoseDeformOptions m1_opt{};
+      m1_opt.outfit = ctx.active_outfit;
+      m1_opt.apply_neck_scm_tension = false;
+      (void)bs::anatomy::apply_soft_tissue_pose_deform(sk, g, m1_opt);
+      // Phase C3: Finite Turned-Hem Thickness Bevel & 3D Stitched Tailoring Seams!
+      bs::anatomy::ClothTailoringFinishOptions tf_opt{};
+      tf_opt.outfit = ctx.active_outfit;
+      (void)bs::anatomy::apply_cloth_tailoring_finish(sk, tf_opt);
     }
 }
 

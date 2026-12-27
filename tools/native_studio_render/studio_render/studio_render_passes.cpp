@@ -430,6 +430,124 @@ bool write_png_output(
   return true;
 }
 
+bool render_pathtraced_output(
+    const RenderOptions& opts,
+    const RenderAssets& assets,
+    const bs::anatomy::ProceduralSkeleton& skel,
+    const MeshBuffers& mb) {
+  const float sx = mb.bmax[0] - mb.bmin[0];
+  const float sy = mb.bmax[1] - mb.bmin[1];
+  const float sz = mb.bmax[2] - mb.bmin[2];
+  const float max_dim = std::max({sx, sy, sz, 1e-4f});
+  const float scale_s = 1.62f / max_dim;
+  const float inv_s = 1.0f / scale_s;
+  const std::array<float, 3> ctr{
+      0.5f * (mb.bmin[0] + mb.bmax[0]),
+      0.5f * (mb.bmin[1] + mb.bmax[1]),
+      0.5f * (mb.bmin[2] + mb.bmax[2]),
+  };
+
+  const float yaw = opts.yaw_deg * kDeg2Rad;
+  const float pitch = opts.pitch_deg * kDeg2Rad;
+  const std::array<float, 3> tgt_norm{opts.cam_x_off, opts.cam_y_off, opts.cam_z_off};
+  const std::array<float, 3> eye_norm{
+      opts.cam_x_off + std::cos(pitch) * std::sin(yaw) * opts.dist,
+      opts.cam_y_off + std::sin(pitch) * opts.dist,
+      opts.cam_z_off + std::cos(pitch) * std::cos(yaw) * opts.dist,
+  };
+
+  bs::render::PtCamera pt_cam{};
+  pt_cam.eye = {ctr[0] + eye_norm[0] * inv_s, ctr[1] + eye_norm[1] * inv_s, ctr[2] + eye_norm[2] * inv_s};
+  pt_cam.target = {ctr[0] + tgt_norm[0] * inv_s, ctr[1] + tgt_norm[1] * inv_s, ctr[2] + tgt_norm[2] * inv_s};
+  pt_cam.up = {0.0f, 1.0f, 0.0f};
+  pt_cam.fov_deg = opts.fov_deg;
+  pt_cam.aperture_radius_m = opts.pt_aperture_mm * 0.001f;
+  pt_cam.exposure_ev = opts.pt_exposure;
+  pt_cam.film_grain_01 = (opts.film_grain > 1e-4f) ? opts.film_grain : 0.003f;
+
+  // Lock thin-lens optical focus strictly onto anterior eye plane on close-up portraits!
+  if (mb.num_heads > 0 && opts.dist < 1.25f) {
+    const float fx = mb.head_ctr[0] - pt_cam.eye[0];
+    const float fy = (mb.head_ctr[1] + 0.008f) - pt_cam.eye[1];
+    const float fz = (mb.head_ctr[2] + 0.092f) - pt_cam.eye[2];
+    const float dx = pt_cam.target[0] - pt_cam.eye[0];
+    const float dy = pt_cam.target[1] - pt_cam.eye[1];
+    const float dz = pt_cam.target[2] - pt_cam.eye[2];
+    const float dl = std::max(1e-4f, std::sqrt(dx * dx + dy * dy + dz * dz));
+    const float fd = (fx * dx + fy * dy + fz * dz) / dl;
+    if (fd > 0.15f) pt_cam.focus_dist_m = fd;
+  }
+
+  bs::render::PtRenderOptions pt_opt{};
+  pt_opt.width = opts.width;
+  pt_opt.height = opts.height;
+  pt_opt.spp = opts.pt_spp;
+  pt_opt.max_bounces = opts.pt_bounces;
+  pt_opt.enable_denoiser = !opts.pt_no_denoise;
+  pt_opt.enable_random_walk_sss = !opts.pt_no_sss;
+  pt_opt.render_floor_plane = opts.show_grid;
+  pt_opt.floor_y_m = mb.bmin[1] - 0.002f * inv_s;
+  pt_opt.light_yaw_deg = opts.light_yaw_deg;
+  pt_opt.age_years = static_cast<float>(opts.age_years);
+  pt_opt.skin = assets.active_skin_uniforms;
+  pt_opt.face = assets.active_face_uniforms;
+  pt_opt.hair = assets.active_hair_uniforms;
+  pt_opt.cloth = assets.active_cloth_uniforms;
+  pt_opt.oral = assets.active_oral_uniforms;
+
+  if (opts.pt_hdri_explicit) {
+    (void)bs::render::parse_pt_hdri_preset(opts.pt_hdri, pt_opt.hdri);
+  } else {
+    if (opts.preset_idx == 5) pt_opt.hdri = bs::render::PtHdriPreset::GoldenHourOutdoor;
+    else if (opts.preset_idx == 0 || opts.preset_idx == 6) pt_opt.hdri = bs::render::PtHdriPreset::StudioSoftboxLoft;
+    else pt_opt.hdri = bs::render::PtHdriPreset::OvercastDaylight;
+  }
+
+  bs::render::ProceduralSkinMapPack skin_maps{};
+  bs::anatomy::ProceduralSkeleton pt_skel_copy;
+  const bs::anatomy::ProceduralSkeleton* pt_skel_ptr = &skel;
+  if (opts.has_skin_map_params && !opts.disable_skin_maps) {
+    skin_maps = bs::render::synthesize_procedural_skin_maps(assets.active_skin_map_params);
+    pt_opt.skin_maps = &skin_maps;
+    // Phase RT2: Apply 4x watertight silhouette subdivision + real 3D micro-displacement on `Skin_HeadFace`!
+    pt_skel_copy = skel;
+    bs::render::MicroDisplacementOptions md_opt{};
+    md_opt.subdivide_head_4x = true;
+    md_opt.age_years = static_cast<float>(opts.age_years);
+    md_opt.elastosis_01 = assets.active_skin_map_params.elastosis_01;
+    const auto md_rep = bs::render::apply_head_micro_displacement(pt_skel_copy, skin_maps, md_opt);
+    if (md_rep.executed) {
+      std::printf("[bs_studio_render] Phase RT2 3D Micro-Displacement: Skin_HeadFace %zu->%zu tris, max_disp=%.2fmm\n",
+                  md_rep.tris_before, md_rep.tris_after, md_rep.max_disp_mm);
+      pt_skel_ptr = &pt_skel_copy;
+    }
+  }
+
+  const auto pt_scene = bs::render::build_pathtracer_scene(*pt_skel_ptr);
+  std::vector<uint8_t> rgba;
+  bs::render::PtRenderStats stats{};
+  if (!bs::render::render_pathtraced_frame(pt_scene, pt_cam, pt_opt, rgba, &stats)) {
+    std::fprintf(stderr, "[bs_studio_render] CPU path tracing failed.\n");
+    return false;
+  }
+
+  // Path tracer writes top-down rows (`bottomUp = false`!)
+  const auto png = fs::encodePng(rgba.data(), opts.width, opts.height, false, 6);
+  if (png.empty()) {
+    std::fprintf(stderr, "[bs_studio_render] Failed to encode path-traced PNG.\n");
+    return false;
+  }
+  std::ofstream ofs(opts.out_png, std::ios::binary);
+  ofs.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+  ofs.close();
+
+  std::printf("[bs_studio_render] Path-traced %s (%zu tris, %zu bvh, %dx%d, %d spp, %llu rays, bvh=%.0fms trace=%.0fms denoise=%.0fms) -> %s (%.1f KiB)\n",
+              opts.target_name.c_str(), stats.triangles, stats.bvh_nodes, opts.width, opts.height, opts.pt_spp,
+              static_cast<unsigned long long>(stats.rays_traced), stats.build_ms, stats.trace_ms, stats.denoise_ms,
+              opts.out_png.c_str(), static_cast<double>(png.size()) / 1024.0);
+  return true;
+}
+
 void teardown_gl(GlSession& gl) {
   eglMakeCurrent(gl.dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   eglDestroyContext(gl.dpy, gl.ctx);

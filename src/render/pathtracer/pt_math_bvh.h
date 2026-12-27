@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Internal SIMD-friendly vector math, PCG32 RNG, orthonormal basis, ray intersection,
+ * material BSDF evaluation, and 360-deg HDRI environment helpers for `src/render/pathtracer/`.
+ */
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <vector>
+
+#include "render/pathtracer/pt_scene.h"
+
+namespace bs::render::pt_detail {
+
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kInvPi = 1.0f / kPi;
+constexpr float kTwoPi = 2.0f * kPi;
+
+struct V3 {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+};
+
+inline V3 to_v3(const std::array<float, 3>& a) noexcept { return {a[0], a[1], a[2]}; }
+inline V3 operator+(const V3& a, const V3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V3 operator-(const V3& a, const V3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V3 operator-(const V3& a) noexcept { return {-a.x, -a.y, -a.z}; }
+inline V3 operator*(const V3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
+inline V3 operator*(float s, const V3& a) noexcept { return {a.x * s, a.y * s, a.z * s}; }
+inline V3 operator*(const V3& a, const V3& b) noexcept { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
+inline V3 operator/(const V3& a, float s) noexcept { const float inv = 1.0f / s; return {a.x * inv, a.y * inv, a.z * inv}; }
+inline float dot3(const V3& a, const V3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline V3 cross3(const V3& a, const V3& b) noexcept {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+inline float len2_3(const V3& a) noexcept { return dot3(a, a); }
+inline float len3(const V3& a) noexcept { return std::sqrt(std::max(0.0f, dot3(a, a))); }
+inline V3 norm3(const V3& a) noexcept {
+  const float l = len3(a);
+  return (l > 1e-8f) ? (a * (1.0f / l)) : V3{0.0f, 1.0f, 0.0f};
+}
+inline V3 vmin3(const V3& a, const V3& b) noexcept {
+  return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
+}
+inline V3 vmax3(const V3& a, const V3& b) noexcept {
+  return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+}
+inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
+inline V3 clamp_v3(const V3& v, float lo, float hi) noexcept {
+  return {std::clamp(v.x, lo, hi), std::clamp(v.y, lo, hi), std::clamp(v.z, lo, hi)};
+}
+inline V3 lerp3(const V3& a, const V3& b, float t) noexcept { return a + (b - a) * t; }
+inline float luminance3(const V3& c) noexcept { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
+inline bool is_finite3(const V3& v) noexcept {
+  return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+inline float smoothstep01(float e0, float e1, float x) noexcept {
+  const float d = e1 - e0;
+  const float t = (std::fabs(d) < 1e-6f) ? ((x >= e1) ? 1.0f : 0.0f) : clamp01((x - e0) / d);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+inline V3 reflect3(const V3& wi, const V3& n) noexcept {
+  return wi - n * (2.0f * dot3(wi, n));
+}
+
+/// Deterministic fast PCG32 pseudo-random number generator (zero locks, exact reproducibility).
+struct Rng {
+  uint64_t state = 0x853c49e6748fea9bULL;
+  uint64_t inc = 0xda3e39cb94b95bdbULL;
+
+  explicit Rng(uint64_t seed = 1u, uint64_t seq = 1u) noexcept {
+    state = 0u;
+    inc = (seq << 1u) | 1u;
+    (void)next_u32();
+    state += seed;
+    (void)next_u32();
+  }
+  uint32_t next_u32() noexcept {
+    const uint64_t old = state;
+    state = old * 6364136223846793005ULL + inc;
+    const uint32_t xsh = static_cast<uint32_t>(((old >> 18u) ^ old) >> 27u);
+    const uint32_t rot = static_cast<uint32_t>(old >> 59u);
+    return (xsh >> rot) | (xsh << ((~rot + 1u) & 31u));
+  }
+  float next_f() noexcept {
+    return std::min(0.99999994f, static_cast<float>(next_u32() >> 8u) * (1.0f / 16777216.0f));
+  }
+};
+
+/// Branchless Frisvad (2012) / Duff (2017) orthonormal basis around unit normal `n`.
+struct Onb {
+  V3 t{};
+  V3 b{};
+  V3 n{};
+
+  static Onb from_normal(const V3& nn) noexcept {
+    Onb o{};
+    o.n = nn;
+    const float s = std::copysign(1.0f, nn.z);
+    const float a = -1.0f / (s + nn.z);
+    const float bb = nn.x * nn.y * a;
+    o.t = {1.0f + s * nn.x * nn.x * a, s * bb, -s * nn.x};
+    o.b = {bb, s + nn.y * nn.y * a, -nn.y};
+    return o;
+  }
+  V3 to_world(const V3& local) const noexcept {
+    return t * local.x + b * local.y + n * local.z;
+  }
+};
+
+struct Ray {
+  V3 orig{};
+  V3 dir{};
+  V3 inv_dir{};
+  float tmin = 1e-4f;
+  float tmax = 1e30f;
+
+  static Ray make(const V3& o, const V3& d, float t0 = 1.5e-4f, float t1 = 1e30f) noexcept {
+    Ray r{};
+    r.orig = o;
+    r.dir = norm3(d);
+    auto safe_inv = [](float v) noexcept { return (std::fabs(v) > 1e-12f) ? (1.0f / v) : ((v >= 0.0f) ? 1e12f : -1e12f); };
+    r.inv_dir = {safe_inv(r.dir.x), safe_inv(r.dir.y), safe_inv(r.dir.z)};
+    r.tmin = t0;
+    r.tmax = t1;
+    return r;
+  }
+};
+
+struct HitInfo {
+  bool hit = false;
+  bool front_face = true;
+  float t = 1e30f;
+  uint32_t tri_idx = 0u;
+  V3 pos{};
+  V3 n_geom{};
+  V3 n_shade{};
+  V3 fiber{};
+  float u_uv = 0.0f;
+  float v_uv = 0.0f;
+  float ao = 0.9f;
+  uint8_t mat_id = 0u;
+};
+
+/// Fast BVH traversal (`pt_bvh.cpp`).
+bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint64_t& ray_counter) noexcept;
+bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) noexcept;
+
+/// Cosine-weighted hemisphere sampling around `n`.
+inline V3 sample_cosine_hemisphere(const V3& n, float u1, float u2, float& out_pdf) noexcept {
+  const float r = std::sqrt(std::max(0.0f, u1));
+  const float phi = kTwoPi * u2;
+  const float lx = r * std::cos(phi);
+  const float ly = r * std::sin(phi);
+  const float lz = std::sqrt(std::max(0.0f, 1.0f - u1));
+  out_pdf = std::max(1e-6f, lz * kInvPi);
+  return Onb::from_normal(n).to_world({lx, ly, lz});
+}
+
+/// GGX microfacet half-vector importance sampling.
+inline V3 sample_ggx_half(const V3& n, float rough, float u1, float u2) noexcept {
+  const float a = std::max(0.008f, rough * rough);
+  const float a2 = a * a;
+  const float phi = kTwoPi * u1;
+  const float cos_th = std::sqrt(std::max(0.0f, (1.0f - u2) / (1.0f + (a2 - 1.0f) * u2)));
+  const float sin_th = std::sqrt(std::max(0.0f, 1.0f - cos_th * cos_th));
+  return norm3(Onb::from_normal(n).to_world({sin_th * std::cos(phi), sin_th * std::sin(phi), cos_th}));
+}
+
+inline float schlick_fresnel(float cos_th, float f0) noexcept {
+  const float m = clamp01(1.0f - cos_th);
+  const float m2 = m * m;
+  return f0 + (1.0f - f0) * (m2 * m2 * m);
+}
+
+enum class BsdfClass : uint8_t {
+  DiffuseOpaque = 0u,
+  SkinSss = 1u,
+  DielectricEye = 2u,
+  HairStrand = 3u,
+  ClothCharlie = 4u,
+  MetalHardware = 5u,
+  WetMucosa = 6u,
+};
+
+struct SurfaceProps {
+  BsdfClass cls = BsdfClass::DiffuseOpaque;
+  V3 albedo{0.7f, 0.7f, 0.7f};
+  V3 sss_mfp_m{0.0032f, 0.0012f, 0.0006f};  // Wavelength-dependent volumetric SSS mean free path (m)
+  V3 sheen_tint{1.0f, 1.0f, 1.0f};
+  float roughness = 0.45f;
+  float metallic = 0.0f;
+  float ior = 1.40f;
+  float spec_weight = 0.25f;
+  float sheen_weight = 0.0f;
+  float clearcoat_weight = 0.0f;
+  float clearcoat_rough = 0.06f;
+  float transmission = 0.0f;
+  V3 bump_n{};  // Micro-relief perturbed shading normal
+};
+
+struct HdriKeySample {
+  V3 dir{};
+  V3 radiance{};
+  float pdf = 1.0f;
+};
+
+/// 360-deg HDRI sky/environment evaluation & directional soft-sun/softbox importance sampling (`pt_materials.cpp`).
+V3 eval_hdri_env(const V3& dir, const PtRenderOptions& opt) noexcept;
+HdriKeySample sample_hdri_key(const PtRenderOptions& opt, Rng& rng) noexcept;
+
+/// Evaluates physical surface BSDF properties & micro-relief normal at hit point (`pt_materials.cpp`).
+SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& opt) noexcept;
+
+/// Evaluates full direct BSDF `f(wo, wi) * |dot(n, wi)|` for next-event estimation (`pt_materials.cpp`).
+V3 eval_bsdf_direct(const SurfaceProps& sp, const HitInfo& hit, const V3& wo, const V3& wi) noexcept;
+
+/// Samples next scattered path direction + throughput weight `f * |cos| / pdf` (`pt_materials.cpp`).
+bool sample_bsdf_scatter(
+    const SurfaceProps& sp,
+    const HitInfo& hit,
+    const V3& wo,
+    Rng& rng,
+    V3& out_wi,
+    V3& out_weight,
+    bool& out_is_specular,
+    bool& out_enter_sss) noexcept;
+
+/// Executes physical 3D Random-Walk Volumetric Subsurface Scattering inside `HumanSkin` (`pt_materials.cpp`).
+bool trace_random_walk_sss(
+    const PtScene& scene,
+    const HitInfo& entry_hit,
+    const SurfaceProps& sp,
+    Rng& rng,
+    HitInfo& out_exit_hit,
+    V3& out_throughput,
+    uint64_t& ray_counter) noexcept;
+
+}  // namespace bs::render::pt_detail
