@@ -465,8 +465,8 @@ bool render_pathtraced_output(
   pt_cam.exposure_ev = opts.pt_exposure;
   pt_cam.film_grain_01 = (opts.film_grain > 1e-4f) ? opts.film_grain : 0.003f;
 
-  // Lock thin-lens optical focus strictly onto anterior eye plane on close-up portraits!
-  if (mb.num_heads > 0 && opts.dist < 1.25f) {
+  // Lock thin-lens optical focus strictly onto anterior eye plane across close-up AND 3/4 portraits!
+  if (mb.num_heads > 0 && opts.dist < 3.4f) {
     const float fx = mb.head_ctr[0] - pt_cam.eye[0];
     const float fy = (mb.head_ctr[1] + 0.008f) - pt_cam.eye[1];
     const float fz = (mb.head_ctr[2] + 0.092f) - pt_cam.eye[2];
@@ -494,9 +494,14 @@ bool render_pathtraced_output(
   pt_opt.hair = assets.active_hair_uniforms;
   pt_opt.cloth = assets.active_cloth_uniforms;
   pt_opt.oral = assets.active_oral_uniforms;
+  (void)bs::render::parse_pt_env_preset(opts.pt_env, pt_opt.env_preset);
 
   if (opts.pt_hdri_explicit) {
     (void)bs::render::parse_pt_hdri_preset(opts.pt_hdri, pt_opt.hdri);
+  } else if (pt_opt.env_preset == bs::render::PtEnvPreset::CourtyardLukas) {
+    pt_opt.hdri = bs::render::PtHdriPreset::CourtyardAfternoon;
+  } else if (pt_opt.env_preset == bs::render::PtEnvPreset::ClinicHannah) {
+    pt_opt.hdri = bs::render::PtHdriPreset::ClinicDaylight;
   } else {
     if (opts.preset_idx == 5) pt_opt.hdri = bs::render::PtHdriPreset::GoldenHourOutdoor;
     else if (opts.preset_idx == 0 || opts.preset_idx == 6) pt_opt.hdri = bs::render::PtHdriPreset::StudioSoftboxLoft;
@@ -523,7 +528,7 @@ bool render_pathtraced_output(
     }
   }
 
-  const auto pt_scene = bs::render::build_pathtracer_scene(*pt_skel_ptr);
+  const auto pt_scene = bs::render::build_pathtracer_scene(*pt_skel_ptr, pt_opt.env_preset, pt_opt.floor_y_m);
   std::vector<uint8_t> rgba;
   bs::render::PtRenderStats stats{};
   if (!bs::render::render_pathtraced_frame(pt_scene, pt_cam, pt_opt, rgba, &stats)) {

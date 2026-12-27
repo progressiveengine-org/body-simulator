@@ -163,7 +163,7 @@ bool apply_cli_args(
   auto& pt_no_sss = opts.pt_no_sss; auto& pt_hdri_explicit = opts.pt_hdri_explicit;
   auto& pt_spp = opts.pt_spp; auto& pt_bounces = opts.pt_bounces;
   auto& pt_aperture_mm = opts.pt_aperture_mm; auto& pt_exposure = opts.pt_exposure;
-  auto& pt_hdri = opts.pt_hdri;
+  auto& pt_hdri = opts.pt_hdri; auto& pt_env = opts.pt_env;
 
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
@@ -317,7 +317,7 @@ bool apply_cli_args(
     } else if (k == "--skin") {
       skin_mode = v;
     } else if (k == "--skin-res") {
-      skin_map_res = std::clamp(std::atoi(v.c_str()), 256, 4096);
+      skin_map_res = std::clamp(std::atoi(v.c_str()), 256, 8192);
     } else if (k == "--face") {
       face_mode = v;
     } else if (k == "--hair") {
@@ -518,6 +518,7 @@ bool apply_cli_args(
     else if (k == "--pt-aperture") pt_aperture_mm = std::clamp(std::strtof(v.c_str(), nullptr), 0.0f, 30.0f);
     else if (k == "--pt-exposure") pt_exposure = std::clamp(std::strtof(v.c_str(), nullptr), -4.0f, 4.0f);
     else if (k == "--pt-hdri" || k == "--hdri") { pt_hdri = v; pt_hdri_explicit = true; }
+    else if (k == "--pt-env" || k == "--env") pt_env = v;
   }
   return true;
 }

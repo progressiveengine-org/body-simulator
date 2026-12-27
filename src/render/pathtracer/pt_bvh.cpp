@@ -2,6 +2,7 @@
 /**
  * Phase RT1: 8-Bin Surface Area Heuristic (SAH) Flat BVH Builder & Watertight Ray-Triangle Traversal.
  */
+#include "render/pathtracer/pt_environments.h"
 #include "render/pathtracer/pt_math_bvh.h"
 
 #include <chrono>
@@ -236,11 +237,14 @@ PtScene build_pathtracer_scene_from_triangles(std::vector<PtTriangle> tris) {
   return sc;
 }
 
-PtScene build_pathtracer_scene(const bs::anatomy::ProceduralSkeleton& skel) {
+PtScene build_pathtracer_scene(
+    const bs::anatomy::ProceduralSkeleton& skel,
+    PtEnvPreset env_preset,
+    float floor_y_m) {
   std::vector<PtTriangle> tris;
   size_t est_tris = 0u;
   for (const auto& p : skel.parts) est_tris += p.indices.size() / 3u;
-  tris.reserve(est_tris);
+  tris.reserve(est_tris + (env_preset == PtEnvPreset::None ? 0u : 2200u));
 
   for (const auto& p : skel.parts) {
     const size_t nv = p.positions.size() / 3u;
@@ -304,7 +308,14 @@ PtScene build_pathtracer_scene(const bs::anatomy::ProceduralSkeleton& skel) {
       tris.push_back(tr);
     }
   }
+  if (env_preset != PtEnvPreset::None) {
+    append_pt_environment_triangles(env_preset, floor_y_m, tris);
+  }
   return build_pathtracer_scene_from_triangles(std::move(tris));
+}
+
+PtScene build_pathtracer_scene(const bs::anatomy::ProceduralSkeleton& skel) {
+  return build_pathtracer_scene(skel, PtEnvPreset::None, skel.landmarks.standing_floor_y);
 }
 
 namespace pt_detail {

@@ -192,6 +192,7 @@ enum class BsdfClass : uint8_t {
 struct SurfaceProps {
   BsdfClass cls = BsdfClass::DiffuseOpaque;
   V3 albedo{0.7f, 0.7f, 0.7f};
+  V3 emissive{0.0f, 0.0f, 0.0f};            // Physical area-light self-emission (clinic windows, ceiling LEDs)
   V3 sss_mfp_m{0.0032f, 0.0012f, 0.0006f};  // Wavelength-dependent volumetric SSS mean free path (m)
   V3 sheen_tint{1.0f, 1.0f, 1.0f};
   float roughness = 0.45f;
@@ -209,17 +210,27 @@ struct HdriKeySample {
   V3 dir{};
   V3 radiance{};
   float pdf = 1.0f;
+  float max_t = 1e20f;
 };
 
-/// 360-deg HDRI sky/environment evaluation & directional soft-sun/softbox importance sampling (`pt_materials.cpp`).
+/// 360-deg HDRI sky/environment evaluation & directional sun / clinic-window importance sampling (`pt_materials.cpp`).
 V3 eval_hdri_env(const V3& dir, const PtRenderOptions& opt) noexcept;
-HdriKeySample sample_hdri_key(const PtRenderOptions& opt, Rng& rng) noexcept;
+HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng& rng) noexcept;
 
 /// Evaluates physical surface BSDF properties & micro-relief normal at hit point (`pt_materials.cpp`).
 SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& opt) noexcept;
 
+/// Evaluates procedural PBR material for 3D photographic environment IDs (`220..239`, `pt_environments.cpp`).
+SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept;
+
 /// Evaluates full direct BSDF `f(wo, wi) * |dot(n, wi)|` for next-event estimation (`pt_materials.cpp`).
-V3 eval_bsdf_direct(const SurfaceProps& sp, const HitInfo& hit, const V3& wo, const V3& wi) noexcept;
+/// When `skip_sss_diffuse` is true, omits the Lambert diffuse lobe on `SkinSss` (handled by Random-Walk SSS!).
+V3 eval_bsdf_direct(
+    const SurfaceProps& sp,
+    const HitInfo& hit,
+    const V3& wo,
+    const V3& wi,
+    bool skip_sss_diffuse = false) noexcept;
 
 /// Samples next scattered path direction + throughput weight `f * |cos| / pdf` (`pt_materials.cpp`).
 bool sample_bsdf_scatter(

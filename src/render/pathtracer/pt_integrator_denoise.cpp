@@ -3,6 +3,7 @@
  * Phase RT1: Multi-Threaded Monte Carlo Path Integrator, Physical Thin-Lens Bokeh Camera,
  * Albedo-Demodulated 5-Pass Edge-Stopping A-Trous Wavelet Denoiser & AgX Filmic Tone Mapper.
  */
+#include "render/pathtracer/pt_environments.h"
 #include "render/pathtracer/pt_math_bvh.h"
 
 #include <atomic>
@@ -106,7 +107,7 @@ void trace_single_path(
   for (int bounce = 0; bounce < max_bounces; ++bounce) {
     HitInfo hit{};
     const bool hit_geo = intersect_bvh(scene, ray, hit, ray_counter);
-    if (opt.render_floor_plane) {
+    if (opt.render_floor_plane && opt.env_preset == PtEnvPreset::None) {
       HitInfo fhit{};
       if (intersect_floor_plane(ray, opt.floor_y_m, hit_geo ? hit.t : ray.tmax, fhit)) {
         hit = fhit;
@@ -134,24 +135,41 @@ void trace_single_path(
       sp = evaluate_surface_props(hit, opt);
     }
 
-    // Record crisp primary AOVs (for albedo-demodulated A-Trous wavelet denoising!)
+    // Record crisp primary AOVs (propagating underlying iris/sclera albedo through refractive cornea!)
     if (bounce == 0) {
       out_albedo = (sp.cls == BsdfClass::DielectricEye) ? V3{1.0f, 1.0f, 1.0f} : sp.albedo;
       out_normal = sp.bump_n;
       out_depth = hit.t;
-      out_hit_mask = (hit.mat_id == 254u) ? 0.5f : 1.0f;
+      const bool is_env = (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat);
+      out_hit_mask = (hit.mat_id == 254u || is_env) ? 0.5f : 1.0f;
+    } else if (bounce == 1 && prev_was_specular && sp.cls != BsdfClass::DielectricEye && out_hit_mask > 0.8f) {
+      out_albedo = sp.albedo;
+    }
+
+    // Physical area-light self-emission (clinic daylight windows & overhead LED panels!)
+    if (sp.emissive.x > 0.0f || sp.emissive.y > 0.0f || sp.emissive.z > 0.0f) {
+      const float em_scale = (bounce == 0 || prev_was_specular)
+                                 ? 1.0f
+                                 : ((opt.env_preset == PtEnvPreset::ClinicHannah &&
+                                     hit.mat_id == pt_env_mat::kClinicWindowLight)
+                                        ? 0.25f
+                                        : 0.75f);
+      rad = rad + throughput * sp.emissive * em_scale;
+      break;
     }
 
     const V3 wo = -ray.dir;
 
-    // Direct Next-Event Estimation toward HDRI key sun / softbox (dramatically reduces shadow variance!)
+    // Direct Next-Event Estimation toward HDRI key sun / softbox / physical clinic window!
+    // On `SkinSss` with RW-SSS active, evaluate ONLY epidermal specular/clearcoat/vellus here so diffuse
+    // subsurface lighting is never double-counted with the Random-Walk SSS exit NEE!
     {
-      const HdriKeySample ks = sample_hdri_key(opt, rng);
+      const HdriKeySample ks = sample_hdri_key(opt, hit.pos, rng);
       const float ndl = dot3(hit.n_geom, ks.dir);
       if (ndl > 0.0f || sp.cls == BsdfClass::HairStrand) {
-        const Ray shadow_ray = Ray::make(hit.pos + hit.n_geom * 0.00045f, ks.dir, 1.5e-4f, 1e20f);
+        const Ray shadow_ray = Ray::make(hit.pos + hit.n_geom * 0.00045f, ks.dir, 1.5e-4f, ks.max_t);
         if (!occluded_bvh(scene, shadow_ray, ray_counter)) {
-          const V3 f_cos = eval_bsdf_direct(sp, hit, wo, ks.dir);
+          const V3 f_cos = eval_bsdf_direct(sp, hit, wo, ks.dir, opt.enable_random_walk_sss);
           const V3 contrib = throughput * f_cos * ks.radiance * (1.0f / std::max(0.25f, ks.pdf));
           // Firefly energy clamp on high-order glossy paths
           rad = rad + clamp_v3(contrib, 0.0f, (bounce == 0) ? 14.0f : 6.0f);
@@ -175,12 +193,12 @@ void trace_single_path(
         if (!trace_random_walk_sss(scene, hit, sp, rng, exit_hit, sss_w, ray_counter)) {
           break;
         }
-        throughput = throughput * sss_w;
+        throughput = throughput * bsdf_w * sss_w;
         // Direct backlit NEE right at the SSS exit point (makes backlit ears, nostrils & fingers glow ruby-red!)
-        const HdriKeySample ks = sample_hdri_key(opt, rng);
+        const HdriKeySample ks = sample_hdri_key(opt, exit_hit.pos, rng);
         const float exit_ndl = dot3(exit_hit.n_geom, ks.dir);
         if (exit_ndl > 0.0f) {
-          const Ray s_ray = Ray::make(exit_hit.pos + exit_hit.n_geom * 0.00045f, ks.dir, 1.5e-4f, 1e20f);
+          const Ray s_ray = Ray::make(exit_hit.pos + exit_hit.n_geom * 0.00045f, ks.dir, 1.5e-4f, ks.max_t);
           if (!occluded_bvh(scene, s_ray, ray_counter)) {
             const V3 contrib = throughput * ks.radiance * (exit_ndl * kInvPi / std::max(0.25f, ks.pdf));
             rad = rad + clamp_v3(contrib, 0.0f, 8.0f);

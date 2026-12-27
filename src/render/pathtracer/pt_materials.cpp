@@ -4,6 +4,7 @@
  * 3D Random-Walk Volumetric SSS, Snell Cornea Refraction, Multi-Bounce Chiang/Marschner Hair,
  * Estevez-Kulla Charlie Cloth Sheen & 360-deg HDRI Domes.
  */
+#include "render/pathtracer/pt_environments.h"
 #include "render/pathtracer/pt_math_bvh.h"
 #include "render/osteology_studio_pbr.h"
 
@@ -23,6 +24,8 @@ bool parse_pt_hdri_preset(std::string_view slug, PtHdriPreset& out) noexcept {
   if (s == "studio" || s == "loft" || s == "softbox")      { out = PtHdriPreset::StudioSoftboxLoft; return true; }
   if (s == "forest" || s == "canopy" || s == "woods")      { out = PtHdriPreset::ForestCanopy; return true; }
   if (s == "urban" || s == "street" || s == "rooftop")     { out = PtHdriPreset::UrbanOvercast; return true; }
+  if (s == "courtyard" || s == "lukas" || s == "afternoon") { out = PtHdriPreset::CourtyardAfternoon; return true; }
+  if (s == "clinic" || s == "hannah" || s == "infirmary")  { out = PtHdriPreset::ClinicDaylight; return true; }
   return false;
 }
 
@@ -198,6 +201,26 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sun_sharp = 10.0f;
       sky_gain = 1.08f;
       break;
+    case PtHdriPreset::CourtyardAfternoon:
+      // Lukas reference: warm golden late-afternoon sun from viewer's upper-right + crisp pale azure German sky!
+      sun_dir = norm3({0.64f, 0.45f, 0.62f});
+      zenith  = {0.42f, 0.66f, 1.05f};
+      horizon = {1.12f, 1.08f, 0.98f};
+      ground  = {0.26f, 0.25f, 0.22f};
+      sun_col = {6.4f, 4.85f, 3.10f};
+      sun_sharp = 64.0f;
+      sky_gain = 1.18f;
+      break;
+    case PtHdriPreset::ClinicDaylight:
+      // Hannah reference: bright overcast 6300K hospital-window sky from viewer's LEFT + warm cream bounce!
+      sun_dir = norm3({-0.86f, 0.34f, 0.38f});
+      zenith  = {0.78f, 0.86f, 0.98f};
+      horizon = {1.05f, 1.06f, 1.08f};
+      ground  = {0.32f, 0.30f, 0.26f};
+      sun_col = {3.8f, 4.05f, 4.40f};
+      sun_sharp = 8.0f;
+      sky_gain = 1.12f;
+      break;
     case PtHdriPreset::OvercastDaylight:
     default:
       sun_dir = norm3({0.44f, 0.58f, 0.68f});
@@ -231,7 +254,25 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
   return col;
 }
 
-HdriKeySample sample_hdri_key(const PtRenderOptions& opt, Rng& rng) noexcept {
+HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng& rng) noexcept {
+  // Real physical area-light NEE onto the twin giant left hospital daylight windows inside `ClinicHannah`!
+  if (opt.env_preset == PtEnvPreset::ClinicHannah) {
+    const float u1 = rng.next_f();
+    const float u2 = rng.next_f();
+    const bool front_win = (rng.next_f() < 0.55f);
+    const float wz = front_win ? (-0.02f + u1 * 2.00f) : (-2.44f + u1 * 2.08f);
+    const float wy = opt.floor_y_m + 0.90f + u2 * 1.92f;
+    const V3 win_pt{-2.35f, wy, wz};
+    const V3 to_w = win_pt - hit_pos;
+    const float d2 = std::max(0.04f, dot3(to_w, to_w));
+    const float d = std::sqrt(d2);
+    const V3 dir = to_w * (1.0f / d);
+    const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
+    constexpr float kWindowAreaM2 = 7.80f;
+    const float pdf = std::clamp(d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
+    return {dir, {3.85f, 4.15f, 4.55f}, pdf, std::max(0.05f, d - 0.12f)};
+  }
+
   V3 key_local = norm3({0.44f, 0.58f, 0.68f});
   float cone_rad = 0.22f;
   V3 rad = {3.2f, 3.05f, 2.85f};
@@ -257,6 +298,16 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, Rng& rng) noexcept {
       cone_rad = 0.32f;
       rad = {2.55f, 2.60f, 2.70f};
       break;
+    case PtHdriPreset::CourtyardAfternoon:
+      key_local = norm3({0.64f, 0.45f, 0.62f});
+      cone_rad = 0.085f;
+      rad = {6.1f, 4.65f, 3.05f};
+      break;
+    case PtHdriPreset::ClinicDaylight:
+      key_local = norm3({-0.86f, 0.34f, 0.38f});
+      cone_rad = 0.42f;
+      rad = {3.65f, 3.85f, 4.15f};
+      break;
     case PtHdriPreset::OvercastDaylight:
     default:
       break;
@@ -271,11 +322,14 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, Rng& rng) noexcept {
   const float phi = kTwoPi * u2;
   const V3 dir = norm3(Onb::from_normal(key_w).to_world({sin_th * std::cos(phi), sin_th * std::sin(phi), cos_th}));
   const float solid_angle = kTwoPi * (1.0f - cos_max);
-  return {dir, rad, 1.0f / std::max(1e-5f, solid_angle)};
+  return {dir, rad, 1.0f / std::max(1e-5f, solid_angle), 1e20f};
 }
 
 SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& opt) noexcept {
   using M = bs::anatomy::BoneMaterialKind;
+  if (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat) {
+    return eval_pt_env_material(hit);
+  }
   SurfaceProps sp{};
   sp.bump_n = hit.n_shade;
   const M m = static_cast<M>(hit.mat_id);
@@ -438,8 +492,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float wu = std::clamp(0.5f + du * inv_r, 0.002f, 0.998f);
       const float wv = std::clamp(0.5f + dv * inv_r, 0.002f, 0.998f);
       const auto et = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, wu, wv);
-      sp.albedo = clamp_v3({et[0], et[1], et[2]}, 0.01f, 0.92f);
-      sp.roughness = 0.32f;
+      const float lid_sh = std::clamp(et[3], 0.18f, 1.0f);
+      sp.albedo = clamp_v3(V3{et[0], et[1], et[2]} * lid_sh, 0.008f, 0.88f);
+      sp.roughness = 0.30f;
     } else {
       const float ang = std::atan2(dv, du);
       const float fibers = 0.5f + 0.35f * std::sin(ang * 38.0f + r_norm * 6.0f) + 0.15f * std::cos(ang * 74.0f - r_norm * 12.0f);
@@ -459,7 +514,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     sp.cls = BsdfClass::WetMucosa;
     if (opt.skin_maps != nullptr && opt.skin_maps->eye_res > 8 && (hit.u_uv + hit.v_uv) > 0.002f) {
       const auto st = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, hit.u_uv, hit.v_uv);
-      sp.albedo = clamp_v3(V3{st[0], st[1], st[2]} * (0.86f + 0.14f * hit.ao), 0.05f, 0.95f);
+      const float lid_sh = std::clamp(st[3], 0.22f, 1.0f);
+      sp.albedo = clamp_v3(V3{st[0], st[1], st[2]} * lid_sh * (0.88f + 0.12f * hit.ao), 0.04f, 0.94f);
     } else {
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
       sp.albedo = lerp3({0.86f, 0.84f, 0.81f}, {0.82f, 0.66f, 0.64f}, vasc * 0.45f) * (0.78f + 0.22f * hit.ao);
@@ -508,21 +564,81 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
 
     V3 base_c{c[0], c[1], c[2]};
     const float macro_wear = vnoise3(hit.pos * 14.0f) - 0.5f;
+    const float base_luma = luminance3(base_c);
     float wv_u = std::sin(hit.pos.x * 380.0f) * std::sin(hit.pos.y * 380.0f);
     float wv_v = macro_wear;
+    float custom_rough = -1.0f;
+    float custom_sheen = -1.0f;
+
     if (m == M::ClothLayer2Trousers) {
-      // 45-deg diagonal denim/canvas twill weave + subtle pale weft thread show-through!
-      const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
-      wv_u = diag * 1.35f;
-      wv_v = std::sin((hit.pos.x - hit.pos.y) * 260.0f) * 0.45f;
-      base_c = lerp3(base_c, base_c * 1.24f + V3{0.03f, 0.03f, 0.035f}, clamp01(0.5f + 0.5f * diag) * 0.16f);
+      if (base_luma > 0.58f) {
+        // Crisp matte-soft white cotton medical scrub trousers (Hannah!) — fine plain cotton weave, ZERO indigo fade!
+        wv_u = std::sin(hit.pos.x * 460.0f) * 0.75f;
+        wv_v = std::sin(hit.pos.y * 460.0f) * 0.75f;
+        custom_rough = 0.78f;
+        custom_sheen = 0.28f;
+      } else {
+        // 45-deg diagonal faded indigo denim twill + subtle thigh vertical slub fade + hip whiskering (Lukas!)
+        const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
+        const float slub = vnoise3({hit.pos.x * 48.0f, hit.pos.y * 9.0f, hit.pos.z * 48.0f}) - 0.5f;
+        const float thigh_fade = smoothstep01(-0.08f, -0.35f, hit.pos.y) * (1.0f - smoothstep01(-0.55f, -0.78f, hit.pos.y)) *
+                                 clamp01(hit.n_shade.z);
+        wv_u = diag * 1.35f;
+        wv_v = std::sin((hit.pos.x - hit.pos.y) * 260.0f) * 0.45f;
+        base_c = lerp3(base_c, base_c * 1.32f + V3{0.035f, 0.042f, 0.058f},
+                       clamp01(0.5f + 0.5f * diag) * 0.16f + thigh_fade * 0.18f + std::max(0.0f, slub) * 0.10f);
+      }
     } else if (m == M::ClothLayer1Knit) {
-      // Chunky vertical cable/rib knit wales & horizontal purl loops
-      const float rib = std::sin(hit.pos.x * 240.0f + hit.pos.z * 180.0f);
-      const float purl = std::sin(hit.pos.y * 460.0f);
-      wv_u = rib * 1.65f;
-      wv_v = purl * 1.15f;
-      base_c = base_c * (0.90f + 0.16f * (0.5f + 0.5f * rib));
+      const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
+      const bool is_heather_marl = (std::fabs(base_c.x - base_c.z) < 0.06f && base_luma > 0.16f && base_luma < 0.58f);
+      if (is_olive_thermal) {
+        // Horizontal waffle-knit thermal shirt (Hannah sleeves & V-neck peek!): true 3D square waffle relief!
+        const float wx = std::sin(hit.pos.x * 290.0f + hit.pos.z * 220.0f);
+        const float wy = std::sin(hit.pos.y * 290.0f);
+        const float waffle = wx * wy;
+        wv_u = wx * 1.45f;
+        wv_v = wy * 1.45f;
+        base_c = base_c * (0.86f + 0.24f * (0.5f + 0.5f * waffle));
+        custom_rough = 0.88f;
+        custom_sheen = 0.48f;
+      } else if (is_heather_marl) {
+        // Salt-and-pepper heather marl wool sweater (Lukas!): authentic 2-tone twisted charcoal & pale-oatmeal yarn flecks!
+        const float jersey = std::sin(hit.pos.x * 340.0f + hit.pos.z * 260.0f);
+        const float purl = std::sin(hit.pos.y * 490.0f);
+        const float fleck_a = vnoise3(hit.pos * 235.0f);
+        const float fleck_b = vnoise3(hit.pos * 470.0f + V3{4.2f, 1.9f, 7.1f});
+        const float marl = (fleck_a * 0.62f + fleck_b * 0.38f) - 0.5f;
+        wv_u = jersey * 1.45f;
+        wv_v = purl * 1.15f;
+        base_c = base_c * (0.84f + 0.46f * marl + 0.12f * (0.5f + 0.5f * jersey));
+        custom_rough = 0.89f;
+        custom_sheen = 0.64f;
+      } else {
+        // Chunky vertical cable/rib knit wales & horizontal purl loops
+        const float rib = std::sin(hit.pos.x * 240.0f + hit.pos.z * 180.0f);
+        const float purl = std::sin(hit.pos.y * 460.0f);
+        wv_u = rib * 1.65f;
+        wv_v = purl * 1.15f;
+        base_c = base_c * (0.90f + 0.16f * (0.5f + 0.5f * rib));
+      }
+    } else if (m == M::ClothLayer0Heavy) {
+      // Felted boiled wool coat (Lukas) or heavy ripstop tactical vest (Hannah): subtle brushed wool fiber nap!
+      const float nap = vnoise3(hit.pos * 190.0f) - 0.5f;
+      const float fine = vnoise3(hit.pos * 420.0f) - 0.5f;
+      wv_u = nap * 1.25f;
+      wv_v = fine * 1.10f;
+      base_c = base_c * (0.94f + 0.14f * nap);
+      custom_rough = 0.84f;
+      custom_sheen = 0.56f;
+    } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
+      // Sky-blue matte-satin nitrile medical exam gloves (Hannah!): smooth synthetic elastomer sheen, zero wool fuzz!
+      sp.cls = BsdfClass::DiffuseOpaque;
+      sp.albedo = clamp_v3(base_c * (0.86f + 0.14f * hit.ao), 0.02f, 0.94f);
+      sp.roughness = 0.34f;
+      sp.spec_weight = 0.54f;
+      sp.ior = 1.46f;
+      sp.bump_n = hit.n_shade;
+      return sp;
     }
     if (m == M::ClothLayer1Shirt && opt.cloth.cloth_pattern[0] > 0.3f) {
       const float px = std::fabs(std::sin(hit.pos.x * 78.0f));
@@ -537,8 +653,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const Onb ob = Onb::from_normal(hit.n_shade);
     sp.bump_n = norm3(hit.n_shade + ob.t * (wv_u * 0.060f) + ob.b * (wv_v * 0.042f));
     sp.albedo = clamp_v3(base_c * (0.84f + 0.16f * hit.ao) * (1.0f + 0.08f * macro_wear), 0.01f, 0.95f);
-    sp.roughness = (m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.76f : 0.68f);
-    sp.sheen_weight = (m == M::ClothLayer1Knit) ? 0.62f : 0.36f;
+    sp.roughness = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
+    sp.sheen_weight = (custom_sheen > 0.0f) ? custom_sheen : ((m == M::ClothLayer1Knit) ? 0.62f : 0.36f);
     sp.sheen_tint = lerp3(sp.albedo, {0.95f, 0.95f, 0.96f}, 0.55f);
     return sp;
   }
@@ -605,7 +721,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   return sp;
 }
 
-V3 eval_bsdf_direct(const SurfaceProps& sp, const HitInfo& hit, const V3& wo, const V3& wi) noexcept {
+V3 eval_bsdf_direct(
+    const SurfaceProps& sp,
+    const HitInfo& hit,
+    const V3& wo,
+    const V3& wi,
+    bool skip_sss_diffuse) noexcept {
   const V3 n = sp.bump_n;
   const float ndl = dot3(n, wi);
   const float ndv = std::max(1e-4f, dot3(n, wo));
@@ -657,7 +778,9 @@ V3 eval_bsdf_direct(const SurfaceProps& sp, const HitInfo& hit, const V3& wo, co
   const float a = std::max(0.02f, sp.roughness * sp.roughness);
   const float spec = ggx_d(ndh, a) * smith_g(ndv, ndl, a) * F;
 
-  V3 out = sp.albedo * ((1.0f - clamp01(F)) * kInvPi * ndl) + V3{spec * ndl, spec * ndl, spec * ndl};
+  const bool omit_diff = (skip_sss_diffuse && sp.cls == BsdfClass::SkinSss);
+  V3 out = omit_diff ? V3{spec * ndl, spec * ndl, spec * ndl}
+                     : (sp.albedo * ((1.0f - clamp01(F)) * kInvPi * ndl) + V3{spec * ndl, spec * ndl, spec * ndl});
 
   if (sp.clearcoat_weight > 0.01f) {
     const float ac = std::max(0.008f, sp.clearcoat_rough * sp.clearcoat_rough);
@@ -740,7 +863,8 @@ bool sample_bsdf_scatter(
 
   // 4. Dual-Lobe Specular + Diffuse / Random-Walk SSS!
   const float f0 = std::pow((1.0f - sp.ior) / (1.0f + sp.ior), 2.0f);
-  const float p_spec = std::clamp(schlick_fresnel(ndv, f0) * sp.spec_weight + sp.clearcoat_weight * 0.22f, 0.04f, 0.72f);
+  const float F_view = clamp01(schlick_fresnel(ndv, f0) * sp.spec_weight + sp.clearcoat_weight * 0.25f * schlick_fresnel(ndv, 0.022f));
+  const float p_spec = std::clamp(F_view, 0.04f, 0.72f);
 
   if (rng.next_f() < p_spec) {
     const float r_eff = (sp.clearcoat_weight > 0.25f && rng.next_f() < 0.5f) ? sp.clearcoat_rough : sp.roughness;
@@ -748,13 +872,17 @@ bool sample_bsdf_scatter(
     const V3 h = sample_ggx_half(n, r_eff, rng.next_f(), rng.next_f());
     out_wi = norm3(reflect3(-wo, h));
     if (dot3(out_wi, hit.n_geom) <= 0.0f) return false;
-    out_weight = {1.0f, 1.0f, 1.0f};
+    const float vdh = std::max(1e-4f, dot3(wo, h));
+    const float F_h = clamp01(schlick_fresnel(vdh, f0) * sp.spec_weight + sp.clearcoat_weight * 0.25f * schlick_fresnel(vdh, 0.022f));
+    const float w_spec = std::clamp(F_h / p_spec, 0.05f, 1.25f);
+    out_weight = {w_spec, w_spec, w_spec};
     return true;
   }
 
   if (sp.cls == BsdfClass::SkinSss) {
     out_enter_sss = true;
-    out_weight = {1.0f, 1.0f, 1.0f};
+    const float t_w = std::clamp((1.0f - F_view) / std::max(0.15f, 1.0f - p_spec), 0.25f, 1.15f);
+    out_weight = {t_w, t_w, t_w};
     return true;
   }
 
@@ -796,8 +924,10 @@ bool trace_random_walk_sss(
   V3 dir = sample_cosine_hemisphere(-entry_hit.n_geom, rng.next_f(), rng.next_f(), dummy_pdf);
   V3 beta{1.0f, 1.0f, 1.0f};
 
-  constexpr int kMaxWalkSteps = 12;
-  constexpr float kDermisG = 0.72f;
+  // Reduced-scattering dermal random walk (Christensen 2015): `sss_mfp_m` is already the reduced transport MFP,
+  // so mild forward anisotropy (`g = 0.15`) preserves exact 3.4 mm cheek sharpness & ruby-red backlit ears!
+  constexpr int kMaxWalkSteps = 16;
+  constexpr float kDermisG = 0.15f;
 
   for (int step = 0; step < kMaxWalkSteps; ++step) {
     const float u = std::max(1e-5f, 1.0f - rng.next_f());

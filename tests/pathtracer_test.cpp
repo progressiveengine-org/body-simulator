@@ -9,6 +9,7 @@
  *   4. 5-pass Albedo-Demodulated Edge-Stopping A-Trous wavelet denoiser reduces variance with zero NaNs
  *   5. End-to-end pathtraced clothed adult portrait (`HannahMoeller` + `ProceduralSkinMapPack`) renders cleanly!
  */
+#include "render/pathtracer/pt_environments.h"
 #include "render/pathtracer/pt_scene.h"
 
 #include <cmath>
@@ -84,7 +85,15 @@ void test_hdri_parser() {
   check(bs::render::parse_pt_hdri_preset("studio", p) && p == bs::render::PtHdriPreset::StudioSoftboxLoft, "parse studio");
   check(bs::render::parse_pt_hdri_preset("forest", p) && p == bs::render::PtHdriPreset::ForestCanopy, "parse forest");
   check(bs::render::parse_pt_hdri_preset("urban", p) && p == bs::render::PtHdriPreset::UrbanOvercast, "parse urban");
+  check(bs::render::parse_pt_hdri_preset("courtyard", p) && p == bs::render::PtHdriPreset::CourtyardAfternoon, "parse courtyard");
+  check(bs::render::parse_pt_hdri_preset("clinic", p) && p == bs::render::PtHdriPreset::ClinicDaylight, "parse clinic");
   check(!bs::render::parse_pt_hdri_preset("invalid_hdri_xyz", p), "reject unknown hdri");
+
+  bs::render::PtEnvPreset ep{};
+  check(bs::render::parse_pt_env_preset("courtyard_lukas", ep) && ep == bs::render::PtEnvPreset::CourtyardLukas, "parse courtyard_lukas env");
+  check(bs::render::parse_pt_env_preset("clinic_hannah", ep) && ep == bs::render::PtEnvPreset::ClinicHannah, "parse clinic_hannah env");
+  check(bs::render::parse_pt_env_preset("none", ep) && ep == bs::render::PtEnvPreset::None, "parse none env");
+  check(!bs::render::parse_pt_env_preset("unknown_env_xyz", ep), "reject unknown env");
 }
 
 void test_random_walk_sss_thin_slab() {
@@ -270,6 +279,32 @@ void test_end_to_end_adult_portrait() {
   std::printf("[pathtracer_test] End-to-end Hannah 96x96 8spp: %zu tris, %zu bvh, %llu rays, bvh=%.1fms trace=%.1fms denoise=%.1fms meanLum=%.3f\n",
               st.triangles, st.bvh_nodes, static_cast<unsigned long long>(st.rays_traced),
               st.build_ms, st.trace_ms, st.denoise_ms, st.mean_luminance);
+
+  // Phase L&H-1: Verify real 3D procedural photographic environments (`CourtyardLukas` & `ClinicHannah`)!
+  const auto clinic_scene = bs::render::build_pathtracer_scene(skel, bs::render::PtEnvPreset::ClinicHannah, skel.landmarks.standing_floor_y);
+  check(clinic_scene.tris.size() > scene.tris.size() + 400u, "ClinicHannah 3D environment appended real geometry");
+  bs::render::PtRenderOptions c_opt = opt;
+  c_opt.width = 48;
+  c_opt.height = 64;
+  c_opt.spp = 6;
+  c_opt.env_preset = bs::render::PtEnvPreset::ClinicHannah;
+  c_opt.hdri = bs::render::PtHdriPreset::ClinicDaylight;
+  c_opt.floor_y_m = skel.landmarks.standing_floor_y;
+  bs::render::PtCamera c_cam = cam;
+  c_cam.eye = {0.0f, hy - 0.12f, 1.55f};
+  c_cam.target = {0.0f, hy - 0.24f, 0.0f};
+  c_cam.aperture_radius_m = 0.011f;
+  c_cam.focus_dist_m = 1.46f;
+  std::vector<uint8_t> c_rgba;
+  bs::render::PtRenderStats c_st{};
+  check(bs::render::render_pathtraced_frame(clinic_scene, c_cam, c_opt, c_rgba, &c_st), "ClinicHannah 3D env pathtrace succeeded");
+  check(c_st.non_finite_pixels == 0u && c_st.mean_luminance > 0.06f, "ClinicHannah interior window lighting finite & well-lit");
+
+  std::vector<bs::render::PtTriangle> cy_tris;
+  bs::render::append_pt_environment_triangles(bs::render::PtEnvPreset::CourtyardLukas, -0.90f, cy_tris);
+  check(cy_tris.size() > 1400u, "CourtyardLukas 3D plaza, buildings & birch trees built");
+  std::printf("[pathtracer_test] Phase L&H-1 3D Envs: ClinicHannah (+%zu tris, lum=%.3f), CourtyardLukas (%zu env tris)\n",
+              clinic_scene.tris.size() - scene.tris.size(), c_st.mean_luminance, cy_tris.size());
 }
 
 }  // namespace

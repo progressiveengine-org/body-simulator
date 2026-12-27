@@ -86,7 +86,9 @@ add_library(bs_core STATIC
   src/anatomy/vascular/vascular_axial_head.cpp
   src/anatomy/vascular/vascular_geometry.cpp
   src/anatomy/vascular/vascular_limbs_and_audit.cpp
-  src/anatomy/nervous_system.cpp
+  src/anatomy/nervous/nervous_geometry.cpp
+  src/anatomy/nervous/nervous_cranial_and_brachial.cpp
+  src/anatomy/nervous/nervous_autonomic_and_limbs.cpp
   src/anatomy/lymphatic/lymphatic_axial.cpp
   src/anatomy/lymphatic/lymphatic_geometry.cpp
   src/anatomy/lymphatic/lymphatic_limbs_and_audit.cpp
@@ -180,8 +182,10 @@ add_library(bs_core STATIC
   src/render/studio_pbr/shaders_xray.cpp
   src/render/studio_pbr/tissue_optical_profiles.cpp
   src/render/procedural_skin_maps.cpp
+  src/render/procedural_eye_maps.cpp
   src/render/micro_displacement.cpp
   src/render/pathtracer/pt_bvh.cpp
+  src/render/pathtracer/pt_environments.cpp
   src/render/pathtracer/pt_materials.cpp
   src/render/pathtracer/pt_integrator_denoise.cpp
 )

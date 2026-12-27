@@ -67,6 +67,7 @@
 #include "platform/pngwrite.h"
 #include "render/micro_displacement.h"
 #include "render/osteology_studio_pbr.h"
+#include "render/pathtracer/pt_environments.h"
 #include "render/pathtracer/pt_scene.h"
 #include "render/procedural_skin_maps.h"
 
@@ -218,6 +219,7 @@ struct RenderOptions {
   float pt_aperture_mm = 3.5f;
   float pt_exposure = 0.15f;
   std::string pt_hdri = "overcast";
+  std::string pt_env = "none";
 };
 
 // Shader uniform blocks produced by the anatomy builders and consumed by the shaders.

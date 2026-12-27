@@ -878,13 +878,29 @@ void main() {
       coatRough = mix(0.08, mix(0.26, 0.34, isToe), gerN); f0Scalar = 0.044;
       sssTint = mix(vec3(0.95, 0.52, 0.44), mix(vec3(0.78, 0.68, 0.54), vec3(0.68, 0.54, 0.30), isToe), gerN);
     } else if (mId >= 188) {
+      // Phase RT3 WebGL2 textile parity: diagonal 45-deg denim twill (192), chunky knit ribbing (191),
+      // woven cotton/heavy twill (188-190, 193), pebbled leather (194), brushed hardware (195) & optical lens (196)!
       float weave = 0.5 + 0.25 * (sin(lp.x * 1650.0) * cos(lp.y * 1650.0) + sin(lp.z * 1650.0));
-      baseCol = ((mId == 196) ? vec3(0.06, 0.11, 0.14) : (mId == 195) ? vec3(0.68, 0.70, 0.74) : (mId == 194) ? vec3(0.07, 0.045, 0.03) : vec3(0.14, 0.16, 0.20)) * (0.90 + 0.16 * weave);
-      metallic = (mId == 195) ? 0.86 : 0.0;
-      rough = (mId == 196) ? 0.05 : ((mId == 195) ? 0.26 : ((mId == 194) ? 0.46 : 0.80));
-      coat = (mId == 196) ? 0.96 : ((mId == 194) ? 0.24 : 0.0);
-      coatRough = (mId == 196) ? 0.025 : 0.18; f0Scalar = (mId == 195) ? 0.84 : 0.04; sss = 0.04;
-      sheen = (mId < 194) ? 0.28 : 0.12; sheenTint = vec3(0.75, 0.78, 0.82);
+      float denimTwill = 0.5 + 0.5 * sin((lp.x + lp.y) * 1850.0 + lp.z * 1100.0);
+      float knitRib = 0.5 + 0.5 * sin(lp.x * 680.0 + lp.z * 480.0);
+      float texMod = (mId == 192) ? (0.86 + 0.24 * denimTwill) : ((mId == 191) ? (0.84 + 0.28 * knitRib) : (0.90 + 0.16 * weave));
+      vec3 cBase = (mId == 196) ? vec3(0.06, 0.11, 0.14)
+                 : (mId == 195) ? vec3(0.68, 0.70, 0.74)
+                 : (mId == 194) ? vec3(0.085, 0.052, 0.034)
+                 : (mId == 192) ? vec3(0.11, 0.15, 0.22)
+                 : (mId == 191) ? vec3(0.32, 0.30, 0.28)
+                 : vec3(0.16, 0.18, 0.22);
+      baseCol = cBase * texMod * (0.92 + 0.16 * nMacro);
+      if (mId < 194) {
+        float wSlope = (mId == 192) ? (denimTwill - 0.5) * 0.09 : ((mId == 191) ? (knitRib - 0.5) * 0.12 : (weave - 0.5) * 0.06);
+        n = normalize(n + vec3(wSlope, wSlope * 0.5, 0.0) * uRelief);
+      }
+      metallic = (mId == 195) ? 0.88 : 0.0;
+      rough = (mId == 196) ? 0.04 : ((mId == 195) ? 0.24 : ((mId == 194) ? 0.44 : ((mId == 191) ? 0.88 : 0.76)));
+      coat = (mId == 196) ? 0.96 : ((mId == 194) ? 0.26 : 0.0);
+      coatRough = (mId == 196) ? 0.022 : 0.18; f0Scalar = (mId == 195) ? 0.84 : 0.04; sss = 0.04;
+      sheen = (mId < 194) ? ((mId == 191) ? 0.52 : 0.34) : 0.12;
+      sheenTint = mix(baseCol, vec3(0.88, 0.90, 0.94), 0.58);
     } else if (mId >= 186) {
       bool isGrayStrand = (mId >= 187);
       float hairAct = step(0.005, uHairColor.x + uHairColor.y + uHairColor.z);

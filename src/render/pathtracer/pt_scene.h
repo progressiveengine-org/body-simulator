@@ -34,11 +34,19 @@
 namespace bs::render {
 
 enum class PtHdriPreset : uint8_t {
-  OvercastDaylight = 0u,  // Soft cloudy sky (7500K) + directional solar cloud-break + warm earth bounce
-  GoldenHourOutdoor = 1u, // Low 18-deg warm 3400K sun + cool azure zenith sky + warm ground bounce
-  StudioSoftboxLoft = 2u, // Large overhead/45-deg editorial softbox + north window fill + rim
-  ForestCanopy = 3u,      // Dappled warm sunlight filtering through green forest canopy
-  UrbanOvercast = 4u,     // Cool urban overcast rooftop sky + subtle concrete/glass bounce
+  OvercastDaylight = 0u,   // Soft cloudy sky (7500K) + directional solar cloud-break + warm earth bounce
+  GoldenHourOutdoor = 1u,  // Low 18-deg warm 3400K sun + cool azure zenith sky + warm ground bounce
+  StudioSoftboxLoft = 2u,  // Large overhead/45-deg editorial softbox + north window fill + rim
+  ForestCanopy = 3u,       // Dappled warm sunlight filtering through green forest canopy
+  UrbanOvercast = 4u,      // Cool urban overcast rooftop sky + subtle concrete/glass bounce
+  CourtyardAfternoon = 5u, // Late-afternoon 27-deg warm golden sun (upper-right) + pale blue sky fill (Lukas!)
+  ClinicDaylight = 6u,     // Soft 6300K cool overcast daylight flooding from viewer-left clinic windows (Hannah!)
+};
+
+enum class PtEnvPreset : uint8_t {
+  None = 0u,            // Clean studio backdrop (HDRI sky + optional contact shadow floor)
+  CourtyardLukas = 1u,  // Real 3D German Rathaus/school concrete courtyard, steps, birch trees & pedestrians
+  ClinicHannah = 2u,    // Real 3D European clinic infirmary w/ giant left daylight windows, apothecary & trolley
 };
 
 struct PtCamera {
@@ -66,6 +74,7 @@ struct PtRenderOptions {
   float light_yaw_deg = 28.0f;
   float age_years = 24.0f;
   PtHdriPreset hdri = PtHdriPreset::OvercastDaylight;
+  PtEnvPreset env_preset = PtEnvPreset::None;
   uint32_t seed = 0xB5C26146u;
 
   // Live shader material uniform blocks matching the studio renderer
@@ -121,6 +130,12 @@ struct PtScene {
 
 /// Flattens a `ProceduralSkeleton` (skin, eyes, hair, clothing, props, organs) and builds an 8-bin SAH BVH.
 [[nodiscard]] PtScene build_pathtracer_scene(const bs::anatomy::ProceduralSkeleton& skel);
+
+/// Flattens `skel` plus an optional real 3D procedural photographic environment (`CourtyardLukas` / `ClinicHannah`).
+[[nodiscard]] PtScene build_pathtracer_scene(
+    const bs::anatomy::ProceduralSkeleton& skel,
+    PtEnvPreset env_preset,
+    float floor_y_m);
 
 /// Builds a `PtScene` directly from pre-built `PtTriangle` geometry (for synthetic optical/SSS unit tests!).
 [[nodiscard]] PtScene build_pathtracer_scene_from_triangles(std::vector<PtTriangle> tris);

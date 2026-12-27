@@ -217,8 +217,12 @@ GenotypePhenotype evaluate_human_genotype(const HumanGenotype& gt) noexcept {
   h_eum -= 0.14f * mc1r_dosage;
   out.hair_eumelanin_01 = clampf(h_eum, 0.05f, 0.97f);
   // KITLG rs12821256 dilutes eumelanin (blonde/light brown) without inducing red pheomelanin;
-  // pheomelanin synthesis is strictly MC1R-driven (Guenther et al., Nature Genetics 2014).
-  out.hair_pheomelanin_01 = clampf(0.03f + 0.26f * mc1r_dosage, 0.02f, 0.92f);
+  // MC1R hair pheomelanin switch is biologically recessive (Duffy et al. 2004, Sulem et al. 2007):
+  // heterozygous carriers (1 allele, e.g. Hannah Moeller) express freckles + fair skin with subtle warm
+  // golden-blonde undertone, whereas homozygous/compound carriers (>=2 alleles) shift to fiery copper-red!
+  out.hair_pheomelanin_01 = (mc1r_dosage >= 1.5f)
+                                ? clampf(0.18f + 0.28f * mc1r_dosage, 0.02f, 0.92f)
+                                : clampf(0.03f + 0.055f * mc1r_dosage, 0.02f, 0.92f);
 
   // IRF4 rs12203592 T-allele shifts follicular melanocyte senescence onset earlier by ~4.5 years per allele
   const float gray_mid_age = 54.5f - 4.5f * static_cast<float>(s.rs12203592_irf4_t) +
@@ -325,9 +329,10 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.height_m = 1.81;
       g.snps = {2, 2, 2, 0, 0, 1, 2, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0};
       g.markings = {0.18f, 0.18f, 0.0f, 0.0f, 0.0f};
-      g.polygenic_muscle_z = 0.25f;
-      g.polygenic_adiposity_z = -0.35f;
-      g.beard_grooming_01 = 0.08f;
+      g.polygenic_muscle_z = 0.20f;
+      g.polygenic_adiposity_z = -0.42f;
+      g.polygenic_frame_z = -0.10f;
+      g.beard_grooming_01 = 0.05f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -419,11 +424,12 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.ancestry = AncestryCluster::NorthernNortheasternEuropean;
       g.sex = BiologicalSex::Female;
       g.age_years = 22.0;
-      g.height_m = 1.70;
+      g.height_m = 1.69;
       g.snps = {2, 2, 2, 1, 0, 1, 2, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0};
-      g.markings = {0.18f, 0.82f, 0.0f, 0.0f, 0.0f};
-      g.polygenic_muscle_z = 0.30f;
-      g.polygenic_adiposity_z = -0.40f;
+      g.markings = {0.18f, 0.85f, 0.0f, 0.0f, 0.0f};
+      g.polygenic_muscle_z = 0.05f;
+      g.polygenic_adiposity_z = -0.45f;
+      g.polygenic_frame_z = -0.35f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
