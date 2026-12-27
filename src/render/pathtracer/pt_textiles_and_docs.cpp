@@ -252,8 +252,8 @@ bool eval_pt_textile_or_gear_material(
           const float stitch_cleft = smoothstep01(0.06f, 0.24f, v_side);
           wv_u = std::sin(wale_fr * 2.0f * kPi) * 2.45f;
           wv_v = v_loop * 1.90f;
-          base_c = lerp3(base_c, base_c * V3{0.58f, 0.59f, 0.62f}, 0.62f) *
-                   std::clamp(0.68f + 0.86f * marl + 0.24f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.54f, 1.18f);
+          base_c = lerp3(base_c, base_c * V3{0.50f, 0.51f, 0.54f}, 0.68f) *
+                   std::clamp(0.68f + 0.86f * marl + 0.24f * stitch_cleft * (0.5f + 0.5f * v_loop), 0.54f, 1.15f);
         }
         custom_rough = 0.91f;
         custom_sheen = 0.44f;
@@ -295,8 +295,8 @@ bool eval_pt_textile_or_gear_material(
         base_c = base_c * (0.94f + 0.14f * nap + 0.06f * (drape_base - 0.5f) + 0.20f * rip + edge_patina);
       } else {
         base_c = base_c * ((0.82f + 0.28f * nap + 0.16f * (drape_base - 0.5f) + 0.14f * (wool_twill - 0.5f) + edge_patina) *
-                           (is_lukas_wool_coat ? 1.13f : 1.0f)) +
-                 V3{0.020f, 0.022f, 0.030f} * wool_speck;
+                           (is_lukas_wool_coat ? 1.02f : 1.0f)) +
+                 V3{0.018f, 0.020f, 0.028f} * wool_speck;
       }
       custom_rough = is_ripstop_vest ? 0.82f : 0.92f;
       custom_sheen = is_ripstop_vest ? 0.28f : 0.66f;

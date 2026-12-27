@@ -588,16 +588,16 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     // mandibular taper & sharp submental chin-to-neck underside tuck for lean 18-36y adults like Lukas & Hannah!)
     {
       const float bf_f = static_cast<float>(genome.metabolic.body_fat_fraction);
-      const float lean_f = clamp01((0.265f - bf_f) / 0.120f) * (1.0f - clamp01((age_f - 32.0f) / 28.0f)) * w_head_zone;
+      const float lean_f = clamp01((0.255f - bf_f) / 0.080f) * (1.0f - clamp01((age_f - 32.0f) / 28.0f)) * w_head_zone;
       if (lean_f > 0.04f) {
         // Sub-zygomatic buccal hollow + slender lower-jaw V-taper right below cheekbones
         const float buc_w = std::exp(-std::pow((ax - 0.045f * h_scale) / (0.020f * h_scale), 2.0f)) *
                             std::exp(-std::pow((p.y - (mouth_ctr.y + 0.008f * h_scale)) / (0.024f * h_scale), 2.0f)) * ant_mask;
         const float low_jaw_w = (1.0f - smoothstep01(chin_pt.y - 0.008f * h_scale, mouth_ctr.y + 0.015f * h_scale, p.y)) *
                                 smoothstep01(0.014f * h_scale, 0.052f * h_scale, ax) * ant_mask;
-        const float sex_slender = (genome.sex == BiologicalSex::Female) ? 1.35f : 0.75f;
-        const float buc_scale = (genome.sex == BiologicalSex::Female) ? 0.0034f : 0.0020f;
-        p.x -= sx * (buc_scale * buc_w + 0.0052f * low_jaw_w * sex_slender) * lean_f * h_scale;
+        const float sex_slender = (genome.sex == BiologicalSex::Female) ? 1.42f : 0.72f;
+        const float buc_scale = (genome.sex == BiologicalSex::Female) ? 0.0044f : 0.0021f;
+        p.x -= sx * (buc_scale * buc_w + 0.0062f * low_jaw_w * sex_slender) * lean_f * h_scale;
         p.z -= (0.0016f * buc_w + 0.0020f * low_jaw_w) * lean_f * h_scale;
         // Soft graceful feminine oval chin taper matching Ref 2 & 3 (avoids sharp pointed V-chin!)
         if (genome.sex == BiologicalSex::Female && id.jaw_width <= -0.25f) {

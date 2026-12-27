@@ -746,18 +746,18 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWindowLight: {
-      // Authentic European courtyard outside clinic window: luminous overcast sky above + muted olive tree canopy
-      // & warm neighboring facade across mid-lower panes (matches Ref 2 BgLeft 138 & Ref 3 BgLeft 157!)
-      const float sky_grad = smoothstep01(0.32f, 2.34f, hit.pos.y);
+      // Authentic European courtyard outside clinic window: luminous overcast sky in upper panes + lush green-olive
+      // tree canopy & warm neighboring courtyard facade across mid-lower panes (matches Ref 2 BgLeft ~138 & Ref 3 ~157!)
+      const float sky_grad = smoothstep01(0.55f, 2.45f, hit.pos.y);
       const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.6f, hit.pos.z * 2.2f});
-      const float out_leaf = smoothstep01(0.26f, 0.64f, tree_n) * (1.0f - smoothstep01(1.15f, 2.24f, hit.pos.y));
-      const float ext_bldg = (1.0f - smoothstep01(0.10f, 1.05f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
-      V3 win_tint = lerp3({0.62f, 0.61f, 0.52f}, {0.86f, 0.83f, 0.74f}, sky_grad);
-      win_tint = lerp3(win_tint, {0.50f, 0.59f, 0.40f}, out_leaf * 0.78f);
-      win_tint = lerp3(win_tint, {0.64f, 0.58f, 0.48f}, ext_bldg * 0.68f);
-      const float ext_dim = 1.0f - 0.50f * out_leaf - 0.42f * ext_bldg;
+      const float out_leaf = smoothstep01(0.22f, 0.60f, tree_n) * (1.0f - smoothstep01(1.38f, 2.38f, hit.pos.y));
+      const float ext_bldg = (1.0f - smoothstep01(0.15f, 1.15f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
+      V3 win_tint = lerp3({0.56f, 0.56f, 0.48f}, {0.82f, 0.80f, 0.72f}, sky_grad);
+      win_tint = lerp3(win_tint, {0.46f, 0.56f, 0.37f}, out_leaf * 0.82f);
+      win_tint = lerp3(win_tint, {0.58f, 0.53f, 0.44f}, ext_bldg * 0.72f);
+      const float ext_dim = 1.0f - 0.52f * out_leaf - 0.44f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {1.26f * win_tint.x * ext_dim, 1.23f * win_tint.y * ext_dim, 1.15f * win_tint.z * ext_dim};
+      sp.emissive = {1.18f * win_tint.x * ext_dim, 1.15f * win_tint.y * ext_dim, 1.08f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
