@@ -146,7 +146,7 @@ bool eval_pt_textile_or_gear_material(
     float custom_rough = -1.0f;
     float custom_sheen = -1.0f;
 
-    if (m == M::ClothLayer1Shirt && base_luma > 0.65f) {
+    if (m == M::ClothLayer1Shirt && base_luma > 0.56f) {
       // Crisp matte white surgical cotton scrub poplin + rich multi-scale worn-cotton laundry crease relief (Hannah!)
       const float poplin_x = std::sin(hit.pos.x * 520.0f + hit.pos.z * 280.0f);
       const float poplin_y = std::sin(hit.pos.y * 520.0f);
@@ -287,7 +287,7 @@ bool eval_pt_textile_or_gear_material(
                  V3{0.014f, 0.016f, 0.022f} * wool_speck;
       }
       custom_rough = is_ripstop_vest ? 0.82f : 0.92f;
-      custom_sheen = is_ripstop_vest ? 0.24f : 0.54f;
+      custom_sheen = is_ripstop_vest ? 0.28f : 0.66f;
     } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
       // Sky-blue matte-satin nitrile medical exam gloves (Hannah!): smooth synthetic elastomer sheen, zero wool fuzz!
       sp.cls = BsdfClass::DiffuseOpaque;

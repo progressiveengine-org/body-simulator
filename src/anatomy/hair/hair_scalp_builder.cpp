@@ -351,9 +351,10 @@ void HairBuildState::build_scalp_layer() {
               if (nxt.y < min_nape_y) nxt.y = min_nape_y;
             }
 
-            const float lat_fluff = (cfg.gravity <= 0.24f && cfg.lift_m >= 0.018f &&
-                                     std::fabs(surf_n.x) > 0.45f && cur.y > ear_max_y - 0.010f * h_scale)
-                                        ? (0.0085f * std::sin(t * kPi) * h_scale)
+            // Full rounded layered lateral temple volume above BOTH ears for Lukas Ref 1 silhouette!
+            const float lat_fluff = (cfg.gravity <= 0.24f && cfg.lift_m >= 0.016f &&
+                                     std::fabs(surf_n.x) > 0.42f && cur.y > ear_max_y - 0.012f * h_scale)
+                                        ? (0.0115f * std::sin(t * kPi) * h_scale)
                                         : 0.0f;
             const float lay_clr = (0.0018f + cfg.lift_m * 0.72f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) +
                                    (is_flyaway ? 0.0025f : 0.0f)) * clr_scale * h_scale + lat_fluff;

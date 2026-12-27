@@ -195,14 +195,14 @@ void emit_organic_nitrile_gloves(
   }
   emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0030f * h_scale, m_nitrile, 1u, 0.92f, 0.72f, false);
 
-  // 2. Five tightly clustered limp folded nitrile fingers overlapping softly down white scrub (zero separated prongs!)
+  // 2. Five soft slender folded nitrile glove fingers hanging naturally down white scrub (Ref 2 & 3!)
   struct FingerSpec { float dx, len, curve_x, z_off, r_base, r_tip, sway; };
   const std::array<FingerSpec, 5> fingers{{
-      {-0.015f, 0.036f,  0.005f, 0.003f, 0.0104f, 0.0072f, -0.002f},
-      {-0.008f, 0.048f,  0.003f, 0.007f, 0.0102f, 0.0068f,  0.002f},
-      {-0.001f, 0.054f, -0.004f, 0.011f, 0.0106f, 0.0070f, -0.003f},
-      { 0.006f, 0.046f, -0.003f, 0.006f, 0.0098f, 0.0066f,  0.002f},
-      { 0.013f, 0.038f, -0.005f, 0.002f, 0.0092f, 0.0062f,  0.003f},
+      {-0.017f, 0.040f,  0.004f, 0.002f, 0.0080f, 0.0054f, -0.003f},
+      {-0.009f, 0.054f,  0.002f, 0.006f, 0.0078f, 0.0052f,  0.002f},
+      {-0.001f, 0.060f, -0.003f, 0.010f, 0.0082f, 0.0054f, -0.003f},
+      { 0.007f, 0.052f, -0.002f, 0.005f, 0.0076f, 0.0050f,  0.003f},
+      { 0.015f, 0.042f, -0.004f, 0.002f, 0.0072f, 0.0048f,  0.002f},
   }};
   for (const auto& f : fingers) {
     const float x0 = cx + f.dx * h_scale;
@@ -771,7 +771,7 @@ void emit_hannah_hero_props(
   emit_under_outer_waist_belt(props, sub, base_mesh, h_scale, 1.005f, true, 0.46f);
 
   // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly over belt inside open vest front gap (Ref 2 & 3!)
-  emit_organic_nitrile_gloves(props, base_mesh, -0.052f, 1.005f, h_scale);
+  emit_organic_nitrile_gloves(props, base_mesh, -0.058f, 1.005f, h_scale);
 
   res.prop_primitives += 16u;
 }

@@ -519,9 +519,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       h += lip.fissure_h * 1.04f + lip.white_roll_01 * 0.26f;
       // Subtle twin vertical philtral columns descending from nasal base to Cupid's bow peaks
       const float phil_v = smoothstep01(0.382f, 0.402f, v) * (1.0f - smoothstep01(0.435f, 0.455f, v));
-      const float phil_ridge = (std::exp(-std::pow((adu - 0.0115f) / 0.0042f, 2.0f)) -
-                                0.65f * std::exp(-std::pow(adu / 0.0065f, 2.0f))) * phil_v;
-      h += phil_ridge * 0.22f;
+      const float phil_ridge = (std::exp(-std::pow((adu - 0.0115f) / 0.0046f, 2.0f)) -
+                                0.55f * std::exp(-std::pow(adu / 0.0070f, 2.0f))) * phil_v;
+      h += phil_ridge * 0.11f;
       // Subtle curved horizontal mentolabial sulcus beneath lower lip separating lip cushion from chin prominence
       const float ml_sulc = std::exp(-std::pow((v - (0.296f + adu * adu * 6.5f)) / 0.0072f, 2.0f)) *
                             (1.0f - smoothstep01(0.022f, 0.048f, adu)) * non_lip;
@@ -558,8 +558,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                    smoothstep01(0.028f, 0.044f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
       const float pretarsal_sulc = std::exp(-std::pow((v - (lo_rim_v - 0.0155f)) / 0.0036f, 2.0f)) *
                                    smoothstep01(0.030f, 0.046f, adu) * (1.0f - smoothstep01(0.078f, 0.092f, adu));
-      h += (pretarsal_roll * 0.045f - pretarsal_sulc * 0.018f) * (1.0f - 0.55f * age_01);
-      occ *= (1.0f - pretarsal_sulc * 0.015f * (1.0f - 0.55f * age_01));
+      h += (pretarsal_roll * 0.016f - pretarsal_sulc * 0.006f) * (1.0f - 0.55f * age_01);
+      occ *= (1.0f - pretarsal_sulc * 0.006f * (1.0f - 0.55f * age_01));
       px_foll_ao += lo_lash_soft * lash_dots * 0.28f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Mip-Safe 1.5-4 mm Organic Valleys!) ---

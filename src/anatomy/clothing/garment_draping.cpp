@@ -917,12 +917,12 @@ void append_draped_garment(
           fold_disp += tuck_r * 0.0046f * tuck_w;
           crease_ao[li] += (1.0f - tuck_r) * 0.24f * tuck_w;
         }
-        if (gs.belt_cinch_pleats && yh > 1.12f && yh < 1.30f) {
-          // Soft diagonal cotton poplin drape creases sweeping from bust toward center waist!
-          const float diag_w = std::exp(-std::pow((yh - 1.21f) / 0.068f, 2.0f));
-          const float diag_r = 0.5f + 0.5f * std::sin((yh * 78.0f + axh * 92.0f) + std::sin(ang * 3.0f) * 0.8f);
-          fold_disp += diag_r * 0.0038f * diag_w;
-          crease_ao[li] += (1.0f - diag_r) * 0.24f * diag_w;
+        if (gs.belt_cinch_pleats && yh > 1.12f && yh < 1.32f) {
+          // Crisp natural diagonal cotton poplin drape creases sweeping from bust & clavicles toward center waist!
+          const float diag_w = std::exp(-std::pow((yh - 1.21f) / 0.075f, 2.0f));
+          const float diag_r = 0.5f + 0.5f * std::sin((yh * 76.0f + axh * 90.0f) + std::sin(ang * 3.0f) * 0.85f);
+          fold_disp += diag_r * 0.0052f * diag_w;
+          crease_ao[li] += (1.0f - diag_r) * 0.34f * diag_w;
         }
       }
       // Crisp vertical cotton gravity drapery flutes hanging down open short sleeves (Hannah Ref 2 & 3!)
@@ -933,12 +933,12 @@ void append_draped_garment(
         crease_ao[li] += (1.0f - fl_r) * 0.24f * fl_w;
       }
       // Organic dual-frequency inner-elbow gather creases on long/rolled sleeves (avoids uniform ribbed hose!)
-      if (is_arm && yh > 1.02f && yh < 1.23f) {
-        const float elb_w = std::exp(-std::pow((yh - 1.12f) / 0.058f, 2.0f));
+      if (is_arm && yh > 1.00f && yh < 1.25f) {
+        const float elb_w = std::exp(-std::pow((yh - 1.12f) / 0.064f, 2.0f));
         const float phase = std::sin(ang * 3.0f + axh * 18.0f) * 1.4f;
-        const float rip = 0.5f + 0.32f * std::sin(yh * 135.0f + phase) + 0.18f * std::cos(yh * 225.0f - phase * 1.3f);
-        fold_disp += rip * 0.0048f * elb_w;
-        crease_ao[li] += (1.0f - rip) * 0.28f * elb_w;
+        const float rip = 0.5f + 0.32f * std::sin(yh * 132.0f + phase) + 0.18f * std::cos(yh * 220.0f - phase * 1.3f);
+        fold_disp += rip * 0.0064f * elb_w;
+        crease_ao[li] += (1.0f - rip) * 0.38f * elb_w;
       }
       // Phase L&H-2/L&H-19 Pushed-Up Forearm Thermal Accordion Bunching (`#07 Hannah` olive waffle sleeves!)
       // Rich chunky stacked horizontal accordion rings tapering smoothly to snug knit wrist cuff (Ref 2 & 3!)
@@ -959,16 +959,16 @@ void append_draped_garment(
         fold_disp += ray * 0.0034f * ax_w;
         crease_ao[li] += (1.0f - ray) * 0.22f * ax_w;
       }
-      // Organic knee, thigh-drape & ankle stacking creases on woven trousers & jeans
+      // Organic knee, upper-thigh drape & ankle stacking creases on woven trousers & indigo denim jeans!
       if (gs.is_lower_garment) {
         const float knee_w = std::exp(-std::pow((yh - 0.50f) / 0.062f, 2.0f));
         const float ank_w = std::exp(-std::pow((yh - 0.19f) / 0.056f, 2.0f));
-        const float thigh_w = std::exp(-std::pow((yh - 0.72f) / 0.095f, 2.0f)) * (1.0f - smoothstep01(0.14f, 0.28f, axh));
+        const float thigh_w = std::exp(-std::pow((yh - 0.78f) / 0.125f, 2.0f)) * (1.0f - smoothstep01(0.14f, 0.28f, axh));
         const float ph = std::sin(ang * 2.0f + yh * 11.0f) * 1.2f;
         const float krip = 0.5f + 0.34f * std::sin(yh * 128.0f + ph) + 0.16f * std::cos(yh * 210.0f - ph);
-        const float thigh_flute = 0.5f + 0.35f * std::sin(ang * 6.0f + yh * 14.0f + 0.5f) + 0.15f * std::sin((p0.x / h_scale) * 42.0f - yh * 18.0f);
-        fold_disp += krip * (0.0054f * knee_w + 0.0058f * ank_w) + thigh_flute * 0.0046f * thigh_w;
-        crease_ao[li] += (1.0f - krip) * 0.24f * (knee_w + ank_w) + (1.0f - thigh_flute) * 0.20f * thigh_w;
+        const float thigh_flute = 0.5f + 0.34f * std::sin(ang * 7.0f + yh * 16.0f + 0.5f) + 0.16f * std::sin((p0.x / h_scale) * 44.0f - yh * 22.0f);
+        fold_disp += krip * (0.0054f * knee_w + 0.0058f * ank_w) + thigh_flute * 0.0064f * thigh_w;
+        crease_ao[li] += (1.0f - krip) * 0.24f * (knee_w + ank_w) + (1.0f - thigh_flute) * 0.30f * thigh_w;
       }
       cur_p[li] = cur_p[li] + n0 * (fold_disp * h_scale);
     }

@@ -433,14 +433,14 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float is_blonde = smoothstep01(0.10f, 0.24f, luminance3(base_h));
-      const float root_depth = (0.50f + 0.02f * is_blonde) + (0.44f - 0.02f * is_blonde) * scalp_ao;
-      const float tip_lift = smoothstep01(0.55f, 0.95f, scalp_ao) * (0.18f + 0.04f * is_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.08f * is_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
+      const float root_depth = (0.43f + 0.02f * is_blonde) + (0.50f - 0.02f * is_blonde) * scalp_ao;
+      const float tip_lift = smoothstep01(0.55f, 0.95f, scalp_ao) * (0.20f + 0.04f * is_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.32f + 0.08f * is_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
       const float blonde_boost = 1.0f;
       V3 jittered{
-          base_h.x * blonde_boost * root_depth * (1.0f + 0.76f * mel_var + tip_lift + sun_gold),
-          base_h.y * blonde_boost * root_depth * (1.0f + 0.70f * mel_var + tip_lift * 0.95f + sun_gold * 0.88f),
-          base_h.z * blonde_boost * root_depth * (1.0f + 0.62f * mel_var + tip_lift * 0.82f - sun_gold * 0.10f),
+          base_h.x * blonde_boost * root_depth * (1.0f + 0.76f * mel_var + tip_lift + sun_gold * 1.12f),
+          base_h.y * blonde_boost * root_depth * (1.0f + 0.70f * mel_var + tip_lift * 0.94f + sun_gold * 0.90f),
+          base_h.z * blonde_boost * root_depth * (1.0f + 0.58f * mel_var + tip_lift * 0.72f - sun_gold * 0.22f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);
@@ -679,24 +679,38 @@ bool sample_bsdf_scatter(
     return true;
   }
 
-  // 3. Hair Multi-Bounce Scattering (Marschner R glint + golden TT forward backlit scatter + canopy multi-scatter!)
+  // 3. Hair Multi-Bounce Scattering (True Cylindrical Marschner Anisotropic R + TRT + TT + Canopy Multi-Scatter!)
   if (sp.cls == BsdfClass::HairStrand) {
     const float u = rng.next_f();
     const float crown_glint = smoothstep01(0.32f, 0.66f, hit.ao);
+    // Construct smooth Kajiya-Kay / Marschner cylindrical normal orthogonal to `hit.fiber` (ZERO 3-sided strand faceting!)
+    const V3 tf = hit.fiber;
+    const V3 wo_ortho = wo - tf * dot3(wo, tf);
+    const V3 n_cyl = (len3(wo_ortho) > 1e-4f) ? norm3(wo_ortho) : n;
     if (u < 0.24f) {
-      const V3 h = sample_ggx_half(n, std::clamp(sp.roughness * 0.85f, 0.12f, 0.36f), rng.next_f(), rng.next_f());
+      // Primary cuticle R-lobe tilted -3.2 deg toward root along strand tangent
+      const V3 n_r = norm3(n_cyl - tf * 0.056f);
+      const V3 h = sample_ggx_half(n_r, std::clamp(sp.roughness * 0.78f, 0.12f, 0.30f), rng.next_f(), rng.next_f());
       out_wi = norm3(reflect3(-wo, h));
       // Suppress white skylight reflection on low-AO medial eyebrows, lashes & roots (keeps rich pigmented keratin!)
-      out_weight = lerp3(sp.albedo, {0.96f, 0.95f, 0.93f}, 0.12f + 0.46f * crown_glint);
-    } else if (u < 0.58f) {
+      out_weight = lerp3(sp.albedo, {0.96f, 0.95f, 0.93f}, 0.10f + 0.44f * crown_glint);
+    } else if (u < 0.42f) {
+      // Secondary internal cortex TRT-lobe tilted +5.4 deg toward tip with warm golden-honey Beer-Lambert tint!
+      const V3 n_trt = norm3(n_cyl + tf * 0.095f);
+      const V3 h = sample_ggx_half(n_trt, std::clamp(sp.roughness * 1.15f, 0.18f, 0.42f), rng.next_f(), rng.next_f());
+      out_wi = norm3(reflect3(-wo, h));
+      out_weight = {std::pow(std::max(0.01f, sp.albedo.x), 1.12f) * 1.10f,
+                    std::pow(std::max(0.01f, sp.albedo.y), 1.16f) * 1.04f,
+                    std::pow(std::max(0.01f, sp.albedo.z), 1.24f) * 0.92f};
+    } else if (u < 0.68f) {
       // Anisotropic forward TT transmission cone with golden Beer-Lambert single-pass melanin tint!
       out_wi = sample_henyey_greenstein(-wo, 0.68f, rng.next_f(), rng.next_f());
       out_weight = {std::sqrt(std::max(0.01f, sp.albedo.x)) * 0.84f,
                     std::sqrt(std::max(0.01f, sp.albedo.y)) * 0.79f,
-                    std::sqrt(std::max(0.01f, sp.albedo.z)) * 0.68f};
+                    std::sqrt(std::max(0.01f, sp.albedo.z)) * 0.70f};
     } else {
       float pdf = 1.0f;
-      out_wi = sample_cosine_hemisphere(n, rng.next_f(), rng.next_f(), pdf);
+      out_wi = sample_cosine_hemisphere(n_cyl, rng.next_f(), rng.next_f(), pdf);
       out_weight = sp.albedo * 0.94f;
     }
     return true;

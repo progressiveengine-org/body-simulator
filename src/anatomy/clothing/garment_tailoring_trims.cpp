@@ -20,20 +20,22 @@ void emit_tailored_collar(
   const float y0 = na.y_base - 0.006f * h_scale;
 
   if (gs.collar_style == CollarStyle::RibbedCrewNeck) {
-    // Crisp anatomical 2x2 ribbed crewneck resting cleanly along the base of neck & clavicle notch!
+    // Sleek recessed inner thermal crewneck scoop (`clearance <= 0.003f`, Hannah!) vs chunky 2x2 wool crewneck (Lukas!)
+    const bool is_thin_scoop = (gs.collar_clearance_m <= 0.0030f);
     constexpr int kS = 36;
     std::vector<V3> ring;
     ring.reserve(kS);
     for (int i = 0; i < kS; ++i) {
       const float ang = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(kS);
       const float front_w = std::max(0.0f, std::cos(ang));
-      const float dip = -0.024f * h_scale * front_w;
-      const float px = na.cx + std::sin(ang) * (rx0 + 0.008f * h_scale);
-      const float pz = na.cz + std::cos(ang) * (rz0 + 0.011f * h_scale);
-      ring.push_back({px, y0 + 0.012f * h_scale + dip, pz});
+      const float dip = (is_thin_scoop ? -0.014f : -0.024f) * h_scale * front_w;
+      const float px = na.cx + std::sin(ang) * (rx0 + (is_thin_scoop ? 0.0025f : 0.008f) * h_scale);
+      const float pz = na.cz + std::cos(ang) * (rz0 + (is_thin_scoop ? 0.0032f : 0.011f) * h_scale);
+      ring.push_back({px, y0 + (is_thin_scoop ? 0.004f : 0.012f) * h_scale + dip, pz});
     }
     // Vertex AO sentinel `0.73` activates authentic 2x2 radial knit ribbing in `pt_textiles_and_docs.cpp`!
-    emit_tube(dst, ring, 0.0062f * h_scale, 0.0135f * h_scale, 10, true, cmat, 3u, 0.73f);
+    emit_tube(dst, ring, (is_thin_scoop ? 0.0024f : 0.0062f) * h_scale,
+              (is_thin_scoop ? 0.0068f : 0.0135f) * h_scale, 10, true, cmat, 3u, 0.73f);
     return;
   }
 
@@ -67,57 +69,62 @@ void emit_tailored_collar(
   }
 
   if (gs.collar_style == CollarStyle::TurnedDownShirtCollar) {
-    // Stage 4.38 + Phase L&H-18 Bold Structured European Work-Coat Point Collar seated proudly above clavicles
-    // with tall stand framing lateral neck & wide diagonally-pointed wool wings resting cleanly over shoulders (Ref 1!)
+    // Tailored European Work-Coat Point Collar hugging the neck stand cleanly & folding flat onto the upper
+    // clavicles with crisp diagonally-angled front points (eliminates wide floating rectangular flaps on Ref 1!)
     constexpr int kU = 40;
     constexpr int kV = 11;
-    const float y_col_base = na.y_base + 0.005f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.46f * h_scale;
-    const float flap_drop = gs.collar_height_m * 1.02f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.68f * h_scale;
-    const float rx_c = rx0 + 0.012f * h_scale;
-    const float rz_c = rz0 + 0.015f * h_scale;
-    const float a_min = (gs.open_front ? 0.14f : 0.05f) * kPi;
-    const float a_max = (2.0f - (gs.open_front ? 0.14f : 0.05f)) * kPi;
+    const float y_col_base = na.y_base + 0.001f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.44f * h_scale;
+    const float flap_drop = gs.collar_height_m * 0.96f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.42f * h_scale;
+    const float rx_c = rx0 + 0.0055f * h_scale;
+    const float rz_c = rz0 + 0.0075f * h_scale;
+    const float a_min_base = (gs.open_front ? 0.16f : 0.05f) * kPi;
+    const float a_max_base = (2.0f - (gs.open_front ? 0.16f : 0.05f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
     std::vector<V3> nrms(pts.size());
     for (int r = 0; r <= kV; ++r) {
       const float fv = static_cast<float>(r) / static_cast<float>(kV);
+      const float t_flap = (fv > 0.54f) ? ((fv - 0.54f) / 0.46f) : 0.0f;
+      // Angle the anterior collar opening cleanly outward as it folds down -> crisp tailored point collar!
+      const float tip_spread = (gs.open_front ? 0.14f : 0.04f) * kPi * t_flap;
+      const float a_min = a_min_base + tip_spread;
+      const float a_max = a_max_base - tip_spread;
       for (int c = 0; c <= kU; ++c) {
         const float fu = static_cast<float>(c) / static_cast<float>(kU);
         const float ang = a_min + fu * (a_max - a_min);
         const float sa = std::sin(ang), ca = std::cos(ang);
-        const float front_tip = smoothstep01(0.20f, 0.88f, ca);
-        const float lat_drop = std::fabs(sa) * 0.0055f * h_scale;
-        const float tip_len = 1.0f + 0.48f * front_tip;
-        const float y_dip = -0.014f * h_scale * std::max(0.0f, ca) - lat_drop;
+        const float front_tip = smoothstep01(0.15f, 0.85f, ca);
+        const float lat_drop = std::fabs(sa) * 0.0060f * h_scale;
+        const float tip_len = 1.0f + 0.34f * front_tip;
+        const float y_dip = -0.015f * h_scale * std::max(0.0f, ca) - lat_drop;
 
-        float rad_add = 0.0038f * h_scale;
+        float rad_add = 0.0024f * h_scale;
         float dy = 0.0f;
         float ny = 0.0f;
         if (fv <= 0.38f) {
           const float t = fv / 0.38f;
-          rad_add += 0.0028f * h_scale * t;
+          rad_add += 0.0022f * h_scale * t;
           dy = t * stand_h;
           ny = 0.08f;
         } else if (fv <= 0.54f) {
           const float t = (fv - 0.38f) / 0.16f;
           const float arc = t * kPi;
-          rad_add += (0.0028f + 0.0082f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
-          dy = stand_h + 0.0032f * h_scale * std::sin(arc);
+          rad_add += (0.0022f + 0.0066f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
+          dy = stand_h + 0.0026f * h_scale * std::sin(arc);
           ny = std::sin(arc) * 0.88f;
         } else {
-          const float t = (fv - 0.54f) / 0.46f;
-          rad_add += 0.0110f * h_scale + t * (flap_flare + 0.0085f * h_scale * front_tip) * tip_len;
+          const float t = t_flap;
+          rad_add += 0.0088f * h_scale + t * (flap_flare + 0.0045f * h_scale * front_tip) * tip_len;
           dy = stand_h - t * flap_drop * tip_len;
-          ny = 0.34f - 0.16f * t;
+          ny = 0.28f - 0.14f * t;
         }
         const size_t k = static_cast<size_t>(r * (kU + 1) + c);
         pts[k] = {na.cx + sa * (rx_c + rad_add), y_col_base + y_dip + dy, na.cz + ca * (rz_c + rad_add)};
         nrms[k] = norm3({sa, ny, ca});
       }
     }
-    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0052f * h_scale, cmat, 3u, 0.94f, 0.34f, false);
+    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0038f * h_scale, cmat, 3u, 0.92f, 0.34f, false);
     return;
   }
 

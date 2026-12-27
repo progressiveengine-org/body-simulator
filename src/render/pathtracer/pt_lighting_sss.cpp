@@ -183,7 +183,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
     const float pick = rng.next_f();
     if (pick < 0.95f) {
       const bool front_win = (pick < 0.64f);
-      const float wz = front_win ? (-0.75f + u1 * 2.70f) : (-3.35f + u1 * 2.28f);
+      // True 65-85 deg viewer-left clinic daylight window span (carves authentic 3.5:1 chiaroscuro on Hannah's face!)
+      const float wz = front_win ? (-0.85f + u1 * 2.05f) : (-3.35f + u1 * 2.28f);
       const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
       const V3 win_pt{-0.88f, wy, wz};
       const V3 to_w = win_pt - hit_pos;
@@ -191,9 +192,9 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float d = std::sqrt(d2);
       const V3 dir = to_w * (1.0f / d);
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
-      constexpr float kWindowAreaM2 = 8.26f;
+      constexpr float kWindowAreaM2 = 7.18f;
       const float pdf = std::clamp(0.95f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      return {dir, {2.68f, 2.66f, 2.56f}, pdf, std::max(0.05f, d - 0.10f)};
+      return {dir, {2.58f, 2.56f, 2.46f}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.98f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);

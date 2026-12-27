@@ -420,9 +420,10 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
            kClinicWallPlaster, 4.0f, 3.0f, 0.94f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.93f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.90f);
+  // Darkened open clinic corridor wall behind camera (`ao = 0.34f`) prevents flat front fill washout on Hannah's shadow cheek!
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.93f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.34f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
   // 3. LEFT WALL (`x = xL = -0.88 m`): Twin Tall Multi-Pane White-Framed Hospital Daylight Windows cleanly inside left 25% of 3:4 frame!
@@ -463,35 +464,36 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_cylinder(out, {xL + 0.16f, floor_y + 0.96f, -2.65f}, {xL + 0.24f, floor_y + 1.24f, -2.42f}, 0.010f, 0.010f, 6, kClinicStainless);
   add_cylinder(out, {xL + 0.24f, floor_y + 1.24f, -2.42f}, {xL + 0.42f, floor_y + 1.18f, -2.26f}, 0.010f, 0.032f, 8, kClinicWhiteCabinet);
 
-  // 4. White Glass-Front Apothecary Medicine Cabinet directly behind Hannah's center-right (`x = -0.16..+0.96, z = -3.56..-3.12`)!
+  // 4. White Glass-Front Apothecary Medicine Cabinet directly behind Hannah's center-right (`x = -0.26..+0.80, z = -3.56..-3.12`)
+  //    giving clean visual room for the iconic Ref 2 dark-green clinic chalkboard along the upper-right frame!
   const float cab_z0 = zB + 0.02f;
   const float cab_z1 = zB + 0.44f;
-  add_box(out, -0.16f, floor_y, cab_z0, 0.96f, floor_y + 0.92f, cab_z1, kClinicWhiteCabinet, 0.92f);
-  add_box(out, -0.18f, floor_y + 0.91f, cab_z0, 0.98f, floor_y + 0.96f, cab_z1 + 0.03f, kClinicWoodTrim, 0.65f);
-  add_box(out, -0.16f, floor_y + 0.96f, cab_z0, -0.10f, floor_y + 2.02f, cab_z1, kClinicWhiteCabinet);
-  add_box(out,  0.90f, floor_y + 0.96f, cab_z0,  0.96f, floor_y + 2.02f, cab_z1, kClinicWhiteCabinet);
-  add_box(out,  0.37f, floor_y + 0.96f, cab_z0,  0.43f, floor_y + 2.02f, cab_z1, kClinicWhiteCabinet);
-  add_box(out, -0.16f, floor_y + 1.96f, cab_z0,  0.96f, floor_y + 2.04f, cab_z1 + 0.02f, kClinicWhiteCabinet);
+  add_box(out, -0.26f, floor_y, cab_z0, 0.80f, floor_y + 0.92f, cab_z1, kClinicWhiteCabinet, 0.92f);
+  add_box(out, -0.28f, floor_y + 0.91f, cab_z0, 0.82f, floor_y + 0.96f, cab_z1 + 0.03f, kClinicWoodTrim, 0.65f);
+  add_box(out, -0.26f, floor_y + 0.96f, cab_z0, -0.20f, floor_y + 2.02f, cab_z1, kClinicWhiteCabinet);
+  add_box(out,  0.74f, floor_y + 0.96f, cab_z0,  0.80f, floor_y + 2.02f, cab_z1, kClinicWhiteCabinet);
+  add_box(out,  0.24f, floor_y + 0.96f, cab_z0,  0.30f, floor_y + 2.02f, cab_z1, kClinicWhiteCabinet);
+  add_box(out, -0.26f, floor_y + 1.96f, cab_z0,  0.80f, floor_y + 2.04f, cab_z1 + 0.02f, kClinicWhiteCabinet);
   // Crisp stainless vertical door handles & white glass-door horizontal mid-muntin rails (Ref 2 & Ref 3!)
-  add_box(out, -0.10f, floor_y + 1.46f, cab_z1 - 0.025f, 0.90f, floor_y + 1.49f, cab_z1 + 0.008f, kClinicWhiteCabinet, 0.92f);
-  add_cylinder(out, {0.33f, floor_y + 1.28f, cab_z1 + 0.025f}, {0.33f, floor_y + 1.48f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
-  add_cylinder(out, {0.47f, floor_y + 1.28f, cab_z1 + 0.025f}, {0.47f, floor_y + 1.48f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
-  add_cylinder(out, {0.33f, floor_y + 0.62f, cab_z1 + 0.025f}, {0.33f, floor_y + 0.78f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
-  add_cylinder(out, {0.47f, floor_y + 0.62f, cab_z1 + 0.025f}, {0.47f, floor_y + 0.78f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
+  add_box(out, -0.20f, floor_y + 1.46f, cab_z1 - 0.025f, 0.74f, floor_y + 1.49f, cab_z1 + 0.008f, kClinicWhiteCabinet, 0.92f);
+  add_cylinder(out, {0.20f, floor_y + 1.28f, cab_z1 + 0.025f}, {0.20f, floor_y + 1.48f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
+  add_cylinder(out, {0.34f, floor_y + 1.28f, cab_z1 + 0.025f}, {0.34f, floor_y + 1.48f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
+  add_cylinder(out, {0.20f, floor_y + 0.62f, cab_z1 + 0.025f}, {0.20f, floor_y + 0.78f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
+  add_cylinder(out, {0.34f, floor_y + 0.62f, cab_z1 + 0.025f}, {0.34f, floor_y + 0.78f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
   // Subtle cream/blue medical supply boxes sitting on top of the apothecary cabinet!
-  add_box(out, -0.08f, floor_y + 2.04f, cab_z0 + 0.08f, 0.24f, floor_y + 2.20f, cab_z1 - 0.06f, kClinicWhiteCabinet, 0.90f);
-  add_box(out,  0.48f, floor_y + 2.04f, cab_z0 + 0.08f, 0.84f, floor_y + 2.18f, cab_z1 - 0.08f, kClinicMedBottle, 0.66f);
-  add_quad(out, {-0.10f, floor_y + 0.96f, cab_z0 + 0.03f}, {0.90f, floor_y + 0.96f, cab_z0 + 0.03f},
-           {0.90f, floor_y + 1.96f, cab_z0 + 0.03f}, {-0.10f, floor_y + 1.96f, cab_z0 + 0.03f},
+  add_box(out, -0.18f, floor_y + 2.04f, cab_z0 + 0.08f, 0.14f, floor_y + 2.20f, cab_z1 - 0.06f, kClinicWhiteCabinet, 0.90f);
+  add_box(out,  0.34f, floor_y + 2.04f, cab_z0 + 0.08f, 0.70f, floor_y + 2.18f, cab_z1 - 0.08f, kClinicMedBottle, 0.66f);
+  add_quad(out, {-0.20f, floor_y + 0.96f, cab_z0 + 0.03f}, {0.74f, floor_y + 0.96f, cab_z0 + 0.03f},
+           {0.74f, floor_y + 1.96f, cab_z0 + 0.03f}, {-0.20f, floor_y + 1.96f, cab_z0 + 0.03f},
            kClinicWhiteCabinet, 0.94f, 0.94f, 0.94f);
 
   uint32_t s = 0xC1141C07u;
   for (int sh = 0; sh < 4; ++sh) {
     const float sy = floor_y + 1.00f + static_cast<float>(sh) * 0.25f;
-    add_box(out, -0.10f, sy - 0.02f, cab_z0 + 0.04f, 0.90f, sy, cab_z1 - 0.03f, kClinicWhiteCabinet);
+    add_box(out, -0.20f, sy - 0.02f, cab_z0 + 0.04f, 0.74f, sy, cab_z1 - 0.03f, kClinicWhiteCabinet);
     for (int bi = 0; bi < 9; ++bi) {
-      const float bx = -0.05f + static_cast<float>(bi) * 0.104f + (env_rand(s) - 0.5f) * 0.015f;
-      if (std::fabs(bx - 0.40f) < 0.050f) continue;
+      const float bx = -0.15f + static_cast<float>(bi) * 0.098f + (env_rand(s) - 0.5f) * 0.015f;
+      if (std::fabs(bx - 0.27f) < 0.048f) continue;
       const float bw = 0.036f + 0.028f * env_rand(s);
       const float bh = 0.072f + 0.098f * env_rand(s);
       const float bz = cab_z0 + 0.14f + 0.14f * env_rand(s);
@@ -536,9 +538,9 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_box(out, tx0 + 0.08f, floor_y + 0.25f, tz0 + 0.08f, tx1 - 0.10f, floor_y + 0.48f, tz1 - 0.10f, kClinicWhiteCabinet, 0.68f);
   add_box(out, tx0 + 0.16f, floor_y + 0.40f, tz1 - 0.105f, tx1 - 0.18f, floor_y + 0.44f, tz1 - 0.092f, kDarkWindowFrame, 0.25f);
 
-  // 6. Right-Side Green Clinic Chalkboard, Rear Rolling Stainless Cart, Padded Navy Exam Couch & Birch Shelf!
-  add_box(out, 1.04f, floor_y + 1.24f, zB + 0.02f, 1.84f, floor_y + 2.02f, zB + 0.07f, kClinicChalkboard);
-  add_box(out, 1.02f, floor_y + 1.21f, zB + 0.02f, 1.86f, floor_y + 1.25f, zB + 0.09f, kClinicWoodTrim);
+  // 6. Right-Side Green Clinic Chalkboard (clearly framed on Ref 2 upper-right!), Rear Rolling Cart & Birch Shelf!
+  add_box(out, 0.86f, floor_y + 1.24f, zB + 0.02f, 1.80f, floor_y + 2.06f, zB + 0.07f, kClinicChalkboard);
+  add_box(out, 0.84f, floor_y + 1.21f, zB + 0.02f, 1.82f, floor_y + 1.25f, zB + 0.09f, kClinicWoodTrim);
   // Secondary slim stainless rolling cart standing under the right green chalkboard (exact Ref Photo 2 right background!)
   for (float cy_s : {0.34f, 0.84f}) {
     add_box(out, 1.04f, floor_y + cy_s, zB + 0.16f, 1.66f, floor_y + cy_s + 0.026f, zB + 0.56f, kClinicStainless);
@@ -641,8 +643,8 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float v_seam = 1.0f - smoothstep01(0.012f, 0.036f, std::fabs(std::sin(hit.pos.x * 1.35f + hit.pos.z * 1.15f))) * 0.34f;
       const float rain_strk = clamp01((env_vnoise3({hit.pos.x * 6.5f, hit.pos.y * 0.45f, hit.pos.z * 6.5f}) - 0.42f) * 1.5f);
       // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.10`) stays cool deep shadow concrete (`~0.14`),
-      // while sunlit left precast concrete facade (`u_uv ~ 0.88`) reaches bright pale limestone (`~0.95`)!
-      const V3 base = lerp3({0.11f, 0.115f, 0.12f}, {0.95f, 0.90f, 0.78f}, clamp01(hit.u_uv * 0.82f + n1 * 0.18f));
+      // while sunlit left precast concrete facade (`u_uv ~ 0.88`) reaches bright pale limestone (`~0.98`)!
+      const V3 base = lerp3({0.11f, 0.115f, 0.12f}, {0.99f, 0.94f, 0.81f}, clamp01(hit.u_uv * 0.82f + n1 * 0.18f));
       sp.albedo = base * (0.78f + 0.22f * panel) * v_seam * (0.88f + 0.20f * (n2 - 0.5f)) *
                   (1.0f - 0.12f * rain_strk) * hit.ao;
       sp.roughness = 0.86f;
@@ -650,13 +652,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kDarkWindowFrame:
-      sp.albedo = {0.065f, 0.072f, 0.082f};
+      sp.albedo = {0.036f, 0.042f, 0.050f};
       sp.roughness = 0.38f;
       sp.spec_weight = 0.55f;
       break;
     case kFacadeWindowGlass: {
       const float blind = smoothstep01(0.25f, 0.85f, std::sin(hit.pos.y * 92.0f) * 0.5f + 0.5f);
-      sp.albedo = lerp3({0.04f, 0.06f, 0.09f}, {0.34f, 0.36f, 0.39f}, blind * 0.55f);
+      sp.albedo = lerp3({0.022f, 0.032f, 0.048f}, {0.30f, 0.32f, 0.36f}, blind * 0.52f);
       sp.roughness = 0.08f;
       sp.ior = 1.52f;
       sp.spec_weight = 0.92f;
@@ -737,16 +739,16 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     case kClinicWindowLight: {
       // Authentic European courtyard outside clinic window: luminous sky above + muted olive tree canopy
       // & warm neighboring facade across lower half of panes (prevents blown-out BgLeft overexposure!)
-      const float sky_grad = smoothstep01(-0.05f, 1.45f, hit.pos.y);
+      const float sky_grad = smoothstep01(-0.05f, 1.75f, hit.pos.y);
       const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.4f, hit.pos.z * 2.1f});
-      const float out_leaf = smoothstep01(0.36f, 0.68f, tree_n) * (1.0f - smoothstep01(0.55f, 1.30f, hit.pos.y));
-      const float ext_bldg = (1.0f - smoothstep01(-0.10f, 0.52f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
-      V3 win_tint = lerp3({0.84f, 0.86f, 0.78f}, {0.98f, 0.99f, 1.00f}, sky_grad);
-      win_tint = lerp3(win_tint, {0.64f, 0.71f, 0.54f}, out_leaf * 0.58f);
-      win_tint = lerp3(win_tint, {0.74f, 0.69f, 0.61f}, ext_bldg * 0.48f);
-      const float ext_dim = 1.0f - 0.36f * out_leaf - 0.26f * ext_bldg;
+      const float out_leaf = smoothstep01(0.28f, 0.66f, tree_n) * (1.0f - smoothstep01(0.70f, 1.65f, hit.pos.y));
+      const float ext_bldg = (1.0f - smoothstep01(-0.05f, 0.72f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
+      V3 win_tint = lerp3({0.70f, 0.68f, 0.58f}, {0.88f, 0.85f, 0.75f}, sky_grad);
+      win_tint = lerp3(win_tint, {0.58f, 0.65f, 0.46f}, out_leaf * 0.72f);
+      win_tint = lerp3(win_tint, {0.72f, 0.65f, 0.54f}, ext_bldg * 0.62f);
+      const float ext_dim = 1.0f - 0.44f * out_leaf - 0.34f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {2.08f * win_tint.x * ext_dim, 2.06f * win_tint.y * ext_dim, 1.98f * win_tint.z * ext_dim};
+      sp.emissive = {1.88f * win_tint.x * ext_dim, 1.85f * win_tint.y * ext_dim, 1.74f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }

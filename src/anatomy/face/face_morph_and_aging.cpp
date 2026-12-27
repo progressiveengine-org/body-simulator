@@ -37,15 +37,15 @@ FacialIdentityParams make_character_facial_identity(
       id.cheekbone_width = 0.46f;
       id.brow_ridge = 0.54f;
       id.eye_depth = 0.28f;
-      id.eye_size = 0.78f;
-      id.eye_tilt = 0.16f;
-      id.nose_bridge_height = 0.38f;
-      id.nose_width = -0.34f;
-      id.nose_length = -0.18f;
-      id.nose_tip_tilt = 0.04f;
-      id.mouth_width = 0.44f;
-      id.upper_lip_fullness = -0.10f;
-      id.lower_lip_fullness = 0.06f;
+      id.eye_size = 0.86f;
+      id.eye_tilt = 0.14f;
+      id.nose_bridge_height = 0.36f;
+      id.nose_width = -0.36f;
+      id.nose_length = -0.26f;
+      id.nose_tip_tilt = 0.12f;
+      id.mouth_width = 0.46f;
+      id.upper_lip_fullness = 0.04f;
+      id.lower_lip_fullness = 0.16f;
       id.ear_projection = -0.46f;
       facs.au4_brow_lowerer = 0.08f;
       facs.au12_smile_l = 0.38f;
@@ -146,7 +146,7 @@ FacialIdentityParams make_character_facial_identity(
       id.mouth_width = 0.32f;
       id.upper_lip_fullness = 0.04f;
       id.lower_lip_fullness = 0.10f;
-      id.ear_projection = -0.72f;
+      id.ear_projection = -0.78f;
       // Calm alert poised nurse gaze with relaxed closed lips matching Ref Photos 2 & 3
       facs.au1_inner_brow_raise = 0.00f;
       facs.au2_outer_brow_raise = 0.01f;
@@ -595,15 +595,16 @@ void FaceHeadState::apply_identity_and_facs_morph() {
                             std::exp(-std::pow((p.y - (mouth_ctr.y + 0.008f * h_scale)) / (0.024f * h_scale), 2.0f)) * ant_mask;
         const float low_jaw_w = (1.0f - smoothstep01(chin_pt.y - 0.008f * h_scale, mouth_ctr.y + 0.015f * h_scale, p.y)) *
                                 smoothstep01(0.014f * h_scale, 0.052f * h_scale, ax) * ant_mask;
-        const float sex_slender = (genome.sex == BiologicalSex::Female) ? 1.45f : 1.00f;
-        p.x -= sx * (0.0045f * buc_w + 0.0062f * low_jaw_w * sex_slender) * lean_f * h_scale;
-        p.z -= (0.0026f * buc_w + 0.0024f * low_jaw_w) * lean_f * h_scale;
-        // Delicate V-oval female chin & lower mandibular taper matching Ref 2 & 3 close-up silhouette!
+        const float sex_slender = (genome.sex == BiologicalSex::Female) ? 1.35f : 0.75f;
+        const float buc_scale = (genome.sex == BiologicalSex::Female) ? 0.0034f : 0.0020f;
+        p.x -= sx * (buc_scale * buc_w + 0.0052f * low_jaw_w * sex_slender) * lean_f * h_scale;
+        p.z -= (0.0016f * buc_w + 0.0020f * low_jaw_w) * lean_f * h_scale;
+        // Soft graceful feminine oval chin taper matching Ref 2 & 3 (avoids sharp pointed V-chin!)
         if (genome.sex == BiologicalSex::Female && id.jaw_width <= -0.25f) {
           const float chin_env = (1.0f - smoothstep01(mouth_ctr.y - 0.022f * h_scale, mouth_ctr.y + 0.006f * h_scale, p.y)) *
-                                 smoothstep01(0.008f * h_scale, 0.032f * h_scale, ax) * ant_mask;
-          p.x -= sx * 0.0042f * chin_env * h_scale;
-          p.z += 0.0018f * chin_env * (1.0f - smoothstep01(0.010f * h_scale, 0.026f * h_scale, ax)) * h_scale;
+                                 smoothstep01(0.010f * h_scale, 0.034f * h_scale, ax) * ant_mask;
+          p.x -= sx * 0.0020f * chin_env * h_scale;
+          p.z += 0.0012f * chin_env * (1.0f - smoothstep01(0.010f * h_scale, 0.026f * h_scale, ax)) * h_scale;
         }
         // Crisp submental chin-to-neck underside tuck (`p.y < chin_pt.y`, carves real jawline shadow above neck!)
         if (p.y < chin_pt.y + 0.008f * h_scale && p.y > chin_pt.y - 0.040f * h_scale && p.z > head_c.z) {
@@ -654,8 +655,8 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float med_sock = std::exp(-std::pow((ax - (eye_x - 0.011f * h_scale)) / (0.0095f * h_scale), 2.0f)) *
                              std::exp(-std::pow((p.y - (eye_y + 0.0065f * h_scale)) / (0.0065f * h_scale), 2.0f));
       const float roof_w = std::exp(-std::pow((p.y - (crease_y + 0.0052f * h_scale)) / (0.0038f * h_scale), 2.0f)) * lid_x_env * (0.55f + 0.45f * lat_eye);
-      const float pre_lo_w = std::exp(-std::pow((p.y - (eye_y - 0.0074f * h_scale)) / (0.0028f * h_scale), 2.0f)) * lid_x_env * (1.0f - clamp01((age_f - 36.0f) / 38.0f));
-      p.z += (-0.00255f * sulc_w - 0.00145f * med_sock + 0.00165f * roof_w + 0.00038f * pre_lo_w) * ant_mask * h_scale;
+      // Keep youthful lower eyelid smooth & taut (eliminates puffy horizontal under-eye sausage ridge on 22y heroes!)
+      p.z += (-0.00255f * sulc_w - 0.00135f * med_sock + 0.00155f * roof_w) * ant_mask * h_scale;
     }
 
     // Nasal bridge, alar width, length, tip tilt & crisp 3D alar-facial groove + bony dorsal ridge highlight!
@@ -702,9 +703,9 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     if (ant_mask > 0.30f && ax < 0.024f * h_scale) {
       const float phil_y = std::exp(-std::pow((p.y - (mouth_ctr.y + 0.0135f * h_scale)) / (0.0065f * h_scale), 2.0f));
       if (phil_y > 0.02f) {
-        const float phil_dimple = std::exp(-std::pow(ax / (0.0034f * h_scale), 2.0f));
-        const float phil_cols   = std::exp(-std::pow((ax - 0.0058f * h_scale) / (0.0026f * h_scale), 2.0f));
-        p.z += (0.00075f * phil_cols - 0.00115f * phil_dimple) * phil_y * ant_mask * h_scale;
+        const float phil_dimple = std::exp(-std::pow(ax / (0.0038f * h_scale), 2.0f));
+        const float phil_cols   = std::exp(-std::pow((ax - 0.0062f * h_scale) / (0.0030f * h_scale), 2.0f));
+        p.z += (0.00036f * phil_cols - 0.00052f * phil_dimple) * phil_y * ant_mask * h_scale;
       }
       const float ml_y = std::exp(-std::pow((p.y - (mouth_ctr.y - 0.0155f * h_scale)) / (0.0052f * h_scale), 2.0f));
       if (ml_y > 0.02f) {
