@@ -41,12 +41,14 @@ enum class PtHdriPreset : uint8_t {
   UrbanOvercast = 4u,      // Cool urban overcast rooftop sky + subtle concrete/glass bounce
   CourtyardAfternoon = 5u, // Late-afternoon 27-deg warm golden sun (upper-right) + pale blue sky fill (Lukas!)
   ClinicDaylight = 6u,     // Soft 6300K cool overcast daylight flooding from viewer-left clinic windows (Hannah!)
+  SkateparkSunny = 7u,     // Warm afternoon German summer sun from viewer-left + clear azure sky & concrete bounce (Kira!)
 };
 
 enum class PtEnvPreset : uint8_t {
   None = 0u,            // Clean studio backdrop (HDRI sky + optional contact shadow floor)
   CourtyardLukas = 1u,  // Real 3D German Rathaus/school concrete courtyard, steps, birch trees & pedestrians
   ClinicHannah = 2u,    // Real 3D European clinic infirmary w/ giant left daylight windows, apothecary & trolley
+  SkateparkKira = 3u,   // Real 3D sunlit German concrete skatepark ledge, coping, green trees & terracotta-roof village
 };
 
 struct PtCamera {

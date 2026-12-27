@@ -957,6 +957,27 @@ void emit_character_signature_props(
                       0.0024f * h_scale, 0.0020f * h_scale, 6, true,
                       static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.88f);
         res.prop_primitives += 3u;
+        // Phase K1: Crisp white central keyhole bow-tie knot & hanging loops on Kira's ribbed tie-front halter top!
+        if (outfit == CharacterOutfitPreset::KiraDenimHalter) {
+          const uint8_t tie_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+          const float by = 1.258f * h_scale;
+          const float bz = live_z_wide(0.0f, 1.258f, 0.009f);
+          emit_box(props, {0.0f, by, bz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                   {0.008f * h_scale, 0.006f * h_scale, 0.006f * h_scale}, tie_mat, 2u, 0.90f);
+          for (float sx_b : {-1.0f, 1.0f}) {
+            std::vector<V3> loop_pts;
+            for (int k = 0; k <= 8; ++k) {
+              const float a = static_cast<float>(k) / 8.0f * kPi;
+              loop_pts.push_back({
+                  sx_b * (0.005f + 0.020f * std::sin(a)) * h_scale,
+                  by + (0.004f - 0.026f * std::pow(static_cast<float>(k) / 8.0f, 1.1f)) * h_scale,
+                  bz + (0.004f * std::sin(a)) * h_scale,
+              });
+            }
+            emit_tube(props, loop_pts, 0.0032f * h_scale, 0.0028f * h_scale, 6, false, tie_mat, 2u, 0.90f, true);
+          }
+          res.prop_primitives += 3u;
+        }
         break;
       }
 

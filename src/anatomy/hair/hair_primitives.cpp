@@ -352,6 +352,14 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.gravity = 0.68f; c.lift_m = 0.017f; c.strand_rad_m = 0.0025f;
       c.curl_boost = 0.42f; c.recession_m = 0.012f; c.flyaway_frac = 0.12f; c.base_clumps = 1180u; c.segs_per_strand = 10;
       break;
+    case HairStylePreset::KiraWavyEspresso:
+      // Phase K1 (#29 Kira Neumann 1:1): lush voluminous side-swept long wavy espresso locks cascading past shoulders
+      // with airy backlit wind-tousled flyaway strands (`kira_port_grid.png`! Zero thick ropes!)
+      c.len_top_m = 0.34f; c.len_side_m = 0.31f; c.len_back_m = 0.36f;
+      c.part_x = 0.022f; c.sweep_back = 0.32f; c.sweep_side = 0.18f;
+      c.gravity = 0.88f; c.lift_m = 0.020f; c.strand_rad_m = 0.00072f;
+      c.curl_boost = 0.44f; c.flyaway_frac = 0.18f; c.base_clumps = 4200u; c.segs_per_strand = 14; c.ribbon_aspect = 1.48f;
+      break;
   }
   return c;
 }

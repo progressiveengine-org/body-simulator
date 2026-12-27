@@ -502,6 +502,8 @@ bool render_pathtraced_output(
     pt_opt.hdri = bs::render::PtHdriPreset::CourtyardAfternoon;
   } else if (pt_opt.env_preset == bs::render::PtEnvPreset::ClinicHannah) {
     pt_opt.hdri = bs::render::PtHdriPreset::ClinicDaylight;
+  } else if (pt_opt.env_preset == bs::render::PtEnvPreset::SkateparkKira) {
+    pt_opt.hdri = bs::render::PtHdriPreset::SkateparkSunny;
   } else {
     if (opts.preset_idx == 5) pt_opt.hdri = bs::render::PtHdriPreset::GoldenHourOutdoor;
     else if (opts.preset_idx == 0 || opts.preset_idx == 6) pt_opt.hdri = bs::render::PtHdriPreset::StudioSoftboxLoft;

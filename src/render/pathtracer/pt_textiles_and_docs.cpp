@@ -169,7 +169,7 @@ bool eval_pt_textile_or_gear_material(
       const float stitch_dash = stitch_band * smoothstep01(0.15f, 0.72f, std::sin((hit.pos.x + hit.pos.y) * 540.0f));
       wv_u = poplin_x * 0.85f + wrk_x + stitch_dash * 0.65f;
       wv_v = poplin_y * 0.85f + wrk_y + stitch_band * std::sin(hit.pos.x * 180.0f) * 0.35f;
-      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.022f * weft_xy - 0.045f * stitch_dash) * V3{0.97f, 0.96f, 0.95f};
+      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.022f * weft_xy - 0.045f * stitch_dash) * V3{0.98f, 0.99f, 1.00f};
       custom_rough = 0.82f;
       custom_sheen = 0.30f;
     } else if (m == M::ClothLayer2Trousers) {
@@ -221,10 +221,10 @@ bool eval_pt_textile_or_gear_material(
       wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
       // Subtle faded cotton warp-seam wear patina along elevated indigo denim creases & front fly/pocket edges!
       const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
-      base_c = lerp3(base_c, base_c * 1.72f + V3{0.056f, 0.068f, 0.088f},
-                     clamp01(0.5f + 0.5f * diag) * 0.06f + std::max(0.0f, weave_m) * 0.10f +
-                         thigh_fade * 0.50f + whisk * 0.44f + pocket_seam * 0.22f + belt_loop * 0.16f +
-                         std::max(0.0f, slub) * 0.18f + seam_wear + fly_seam * 0.28f);
+      base_c = lerp3(base_c, base_c * 1.55f + V3{0.022f, 0.028f, 0.040f},
+                     clamp01(0.5f + 0.5f * diag) * 0.06f + std::max(0.0f, weave_m) * 0.08f +
+                         thigh_fade * 0.42f + whisk * 0.38f + pocket_seam * 0.22f + belt_loop * 0.16f +
+                         std::max(0.0f, slub) * 0.14f + seam_wear + fly_seam * 0.26f);
       base_c = lerp3(base_c, V3{0.30f, 0.20f, 0.09f}, clamp01(fly_stitch * 0.62f + pocket_stitch * 0.54f));  // Classic ochre denim topstitch!
       }
     } else if (m == M::ClothLayer1Knit) {

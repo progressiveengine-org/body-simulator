@@ -87,11 +87,13 @@ void test_hdri_parser() {
   check(bs::render::parse_pt_hdri_preset("urban", p) && p == bs::render::PtHdriPreset::UrbanOvercast, "parse urban");
   check(bs::render::parse_pt_hdri_preset("courtyard", p) && p == bs::render::PtHdriPreset::CourtyardAfternoon, "parse courtyard");
   check(bs::render::parse_pt_hdri_preset("clinic", p) && p == bs::render::PtHdriPreset::ClinicDaylight, "parse clinic");
+  check(bs::render::parse_pt_hdri_preset("skatepark", p) && p == bs::render::PtHdriPreset::SkateparkSunny, "parse skatepark");
   check(!bs::render::parse_pt_hdri_preset("invalid_hdri_xyz", p), "reject unknown hdri");
 
   bs::render::PtEnvPreset ep{};
   check(bs::render::parse_pt_env_preset("courtyard_lukas", ep) && ep == bs::render::PtEnvPreset::CourtyardLukas, "parse courtyard_lukas env");
   check(bs::render::parse_pt_env_preset("clinic_hannah", ep) && ep == bs::render::PtEnvPreset::ClinicHannah, "parse clinic_hannah env");
+  check(bs::render::parse_pt_env_preset("skatepark_kira", ep) && ep == bs::render::PtEnvPreset::SkateparkKira, "parse skatepark_kira env");
   check(bs::render::parse_pt_env_preset("none", ep) && ep == bs::render::PtEnvPreset::None, "parse none env");
   check(!bs::render::parse_pt_env_preset("unknown_env_xyz", ep), "reject unknown env");
 }

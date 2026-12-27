@@ -24,6 +24,7 @@ bool parse_pt_hdri_preset(std::string_view slug, PtHdriPreset& out) noexcept {
   if (s == "urban" || s == "street" || s == "rooftop")     { out = PtHdriPreset::UrbanOvercast; return true; }
   if (s == "courtyard" || s == "lukas" || s == "afternoon") { out = PtHdriPreset::CourtyardAfternoon; return true; }
   if (s == "clinic" || s == "hannah" || s == "infirmary")  { out = PtHdriPreset::ClinicDaylight; return true; }
+  if (s == "skatepark" || s == "kira" || s == "summer")    { out = PtHdriPreset::SkateparkSunny; return true; }
   return false;
 }
 
@@ -141,6 +142,17 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sun_sharp = 8.0f;
       sky_gain = 1.12f;
       break;
+    case PtHdriPreset::SkateparkSunny:
+      // Phase K1 (Kira Neumann Main Concept): bright warm afternoon sun from viewer-LEFT (-X, +Y, +Z),
+      // casting crisp warm sunlight & lacy hair shadows across left cheek + clear pale summer sky fill!
+      sun_dir = norm3({-0.66f, 0.44f, 0.61f});
+      zenith  = {0.54f, 0.78f, 1.12f};
+      horizon = {1.16f, 1.15f, 1.10f};
+      ground  = {0.34f, 0.31f, 0.26f};
+      sun_col = {14.8f, 12.6f, 9.6f};
+      sun_sharp = 72.0f;
+      sky_gain = 0.88f;
+      break;
     case PtHdriPreset::OvercastDaylight:
     default:
       sun_dir = norm3({0.44f, 0.58f, 0.68f});
@@ -195,8 +207,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 6.72f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      // 6000K crisp northern European clinic daylight (calibrated to Ref 2/3 & 1.65:1 portrait key-to-fill!)
-      return {dir, {5.08f, 5.10f, 5.14f}, pdf, std::max(0.05f, d - 0.10f)};
+      // Phase H14 Warm 5300K sunlit European clinic morning window daylight (calibrated 1:1 to Ref 2/3 cream plaster!)
+      return {dir, {5.36f, 5.04f, 4.52f}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
@@ -248,6 +260,12 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       key_local = norm3({-0.86f, 0.34f, 0.38f});
       cone_rad = 0.36f;
       rad = {4.15f, 4.35f, 4.65f};
+      break;
+    case PtHdriPreset::SkateparkSunny:
+      // Crisp summer sunlight disk from viewer-LEFT (-X) -> bright sunlit left cheek + cool sky fill on right!
+      key_local = norm3({-0.66f, 0.44f, 0.61f});
+      cone_rad = 0.085f;
+      rad = {245.0f, 206.0f, 152.0f};
       break;
     case PtHdriPreset::OvercastDaylight:
     default:

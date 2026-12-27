@@ -75,14 +75,14 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::LukasCouncilCoat:
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
         gs.sleeve_min_y_h = 0.888f;
-        gs.y_top_h = 1.478f;
+        gs.y_top_h = 1.484f;
         gs.y_bottom_h = 1.005f;
         gs.offset_m = 0.0052f;
         gs.sleeve_ease_m = 0.0038f;
         gs.waist_flare_m = 0.0f;
         gs.hem_flare_m = 0.0f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
-        gs.collar_clearance_m = 0.008f;
+        gs.collar_clearance_m = 0.0055f;
         gs.ribbed_waist_hem = true;
         break;
       case CharacterOutfitPreset::JonasArcticParkaKnit:
@@ -159,11 +159,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
-        // 1B. Pushed-up SNUG elastic olive waffle-knit thermal forearm sleeves tucked inside white scrub short sleeve
-        //     (form-fitting 4.6 mm + 2.6 mm ease eliminates medieval bishop-sleeve ballooning during flexed `hannah_chest`!)
+        // 1B. Pushed-up SNUG elastic olive waffle-knit thermal forearm sleeves tucked strictly inside white scrub cuff
+        //     (`y_top_h = 1.255f` keeps upper olive fabric clear of flexed deltoid shoulders in `hannah_chest`!)
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
-        therm_slv.y_top_h = 1.298f;
+        therm_slv.y_top_h = 1.255f;
         therm_slv.sleeve_min_y_h = 0.988f;
         therm_slv.offset_m = 0.0046f;
         therm_slv.sleeve_ease_m = 0.0026f;
@@ -179,7 +179,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.y_top_h = 1.478f;
         gs.sleeve_min_y_h = 1.235f;
         gs.y_bottom_h = 0.878f;
-        gs.offset_m = 0.0092f;
+        gs.offset_m = 0.0112f;
         gs.sleeve_ease_m = 0.0175f;  // Generous crisp open clinical short-sleeve cuff clearing thermal sleeve cleanly!
         gs.fold_amp_m = 0.0046f;
         gs.chest_bridge_01 = 0.95f;
@@ -571,7 +571,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!
         os.straight_placket = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.052f; os.collar_clearance_m = 0.011f;
+        os.collar_height_m = 0.044f; os.collar_clearance_m = 0.0070f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         os.y_bottom_h = 0.89f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 1.06f;

@@ -111,6 +111,8 @@ def main() -> int:
     p_han2  = f"{out}/{tag}_hero03_hannah_clinic_chest.png"
     p_lface = f"{out}/{tag}_hero04_lukas_face_macro.png"
     p_hface = f"{out}/{tag}_hero05_hannah_face_macro.png"
+    p_kira1 = f"{out}/{tag}_hero06_kira_skatepark_portrait.png"
+    p_kface = f"{out}/{tag}_hero07_kira_face_macro.png"
 
     jobs = [
         ("lukas_courtyard", "01 Lukas Courtyard Plaza (Ref 1, 3:4)",
@@ -138,6 +140,16 @@ def main() -> int:
                        "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.06", "--gaze-camera",
                        "--yaw", "0", "--pitch", "1", "--cam-y", "0.696", "--cam-z", "0.05",
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
+        ("kira_portrait", "06 Kira Neumann Skatepark Halter Portrait (Ref K1, 3:4)",
+         base + ["--character", "kira_neumann", "--outfit", "kira_halter", "--pose", "kira_skatepark_portrait",
+                 "--pt-env", "skatepark_kira", "--pt-hdri", "skatepark", "--pt-exposure", "-0.26", "--light-yaw", "0",
+                 "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-x", "0.000", "--cam-y", "0.525", "--dist", "1.45",
+                 "--fov", "24", "--pt-aperture", "6.2", "--width", "768", "--height", "1024", "--out", p_kira1]),
+        ("kira_macro", f"07 Kira Face/Smile/Iris/Freckles 8K Macro ({macro_w}x{macro_h})",
+         macro_base + ["--character", "kira_neumann", "--outfit", "kira_halter", "--pose", "kira_skatepark_portrait",
+                       "--pt-env", "skatepark_kira", "--pt-hdri", "skatepark", "--pt-exposure", "-0.22", "--light-yaw", "0",
+                       "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.684", "--cam-z", "0.05",
+                       "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_kface]),
     ]
 
     if not composite_only:
@@ -173,19 +185,32 @@ def main() -> int:
         ],
         cols=2, cell_w=int(macro_w), cell_h=int(macro_h), ft=ft, fl=fl, pad=6,
     )
+    if os.path.exists(p_kira1) and os.path.exists(p_kface):
+        save_grid(
+            f"{out}/{tag}_sheet22_hero_kira_2x1.png",
+            f"HERO KIRA NEUMANN (#29) SKATEPARK & 8K MACRO AUDIT — {tag} ({macro_w}x{macro_h}, 8192px SKIN)",
+            [
+                ("1. #29 Kira Neumann — Sunlit Skatepark & Ribbed Tie-Front Halter", p_kira1),
+                ("2. #29 Kira Neumann — Duchenne Smile, Olive-Amber Iris & 8K Freckles", p_kface),
+            ],
+            cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
+        )
+    vert_items = [
+        ("1. Lukas Courtyard (Ref 1)", p_lukas),
+        ("2. Lukas 8K Face Macro", p_lface),
+        ("3. Hannah Clinic Hip (Ref 2)", p_han1),
+        ("4. Hannah 8K Face Macro", p_hface),
+        ("5. Hannah Clinic Chest (Ref 3)", p_han2),
+    ]
+    if os.path.exists(p_kira1):
+        vert_items.append(("6. Kira Skatepark Halter (K1)", p_kira1))
     save_grid(
         f"{out}/{tag}_sheet22_hero_vertical_2x3.png",
-        f"LUKAS & HANNAH HERO BENCHMARK — {tag} (2x3 VERTICAL)",
-        [
-            ("1. Lukas Courtyard (Ref 1)", p_lukas),
-            ("2. Lukas 8K Face Macro", p_lface),
-            ("3. Hannah Clinic Hip (Ref 2)", p_han1),
-            ("4. Hannah 8K Face Macro", p_hface),
-            ("5. Hannah Clinic Chest (Ref 3)", p_han2),
-        ],
+        f"LUKAS, HANNAH & KIRA HERO BENCHMARK — {tag} (2x3 VERTICAL)",
+        vert_items,
         cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
     )
-    print(f"[hero_benchmark] SUCCESS: All 5 hero renders & Sheet 22 grids saved in {out}", flush=True)
+    print(f"[hero_benchmark] SUCCESS: All hero renders & Sheet 22 grids saved in {out}", flush=True)
     return 0
 
 

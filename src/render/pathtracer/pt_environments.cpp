@@ -34,6 +34,10 @@ bool parse_pt_env_preset(std::string_view slug, PtEnvPreset& out) noexcept {
     out = PtEnvPreset::ClinicHannah;
     return true;
   }
+  if (s == "skatepark_kira" || s == "skatepark" || s == "kira") {
+    out = PtEnvPreset::SkateparkKira;
+    return true;
+  }
   return false;
 }
 
@@ -411,7 +415,7 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_quad(out, {xL, floor_y, zF}, {xR, floor_y, zF}, {xR, floor_y, zB}, {xL, floor_y, zB},
            kClinicFloorLinoleum, 10.0f, 10.0f, 0.94f);
   add_quad(out, {xL, yC, zB}, {xR, yC, zB}, {xR, yC, zF}, {xL, yC, zF},
-           kClinicWallPlaster, 6.0f, 6.0f, 0.76f);
+           kClinicWallPlaster, 6.0f, 6.0f, 0.64f);
   add_quad(out, {0.15f, yC - 0.015f, -2.10f}, {0.82f, yC - 0.015f, -2.10f},
            {0.82f, yC - 0.015f, -0.60f}, {0.15f, yC - 0.015f, -0.60f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
   // Recessed brushed-aluminum louvered fluorescent fixture surround & baffle blades (iconic Ref 2 & Ref 3 ceiling!)
@@ -431,7 +435,7 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
            kClinicWallPlaster, 4.0f, 3.0f, 0.98f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.56f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.64f);
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
            kClinicWallPlaster, 4.0f, 3.0f, 0.28f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
@@ -452,12 +456,12 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
     add_box(out, xL - 0.08f, win_y0 - 0.04f, wz[0] - 0.04f, xL + 0.10f, win_y0 + 0.04f, wz[1] + 0.04f, kClinicWhiteCabinet, 0.80f);
     add_box(out, xL - 0.07f, win_y1 - 0.04f, wz[0] - 0.04f, xL + 0.04f, win_y1 + 0.04f, wz[1] + 0.04f, kClinicWhiteCabinet, 0.80f);
     const float zm = 0.5f * (wz[0] + wz[1]);
-    // Phase H4 Slimmer photographic clinic window mullions (0.020m / 0.015m -> delicate natural eye catchlight grid!)
-    add_box(out, xL - 0.06f, win_y0, zm - 0.020f, xL + 0.03f, win_y1, zm + 0.020f, kClinicWhiteCabinet, 0.82f);
+    // Phase H14 Slim satin-white photographic clinic window mullions (0.012m -> soft airy corneal catchlight, zero black bar!)
+    add_box(out, xL - 0.06f, win_y0, zm - 0.012f, xL + 0.024f, win_y1, zm + 0.012f, kClinicWhiteCabinet, 0.88f);
     // Place horizontal transoms cleanly below & above eye horizon (`0.30` / `0.80`) so no dark bar slices the corneal catchlight!
     for (float fy : {0.30f, 0.80f}) {
       const float ty = win_y0 + (win_y1 - win_y0) * fy;
-      add_box(out, xL - 0.06f, ty - 0.015f, wz[0], xL + 0.03f, ty + 0.015f, wz[1], kClinicWhiteCabinet, 0.82f);
+      add_box(out, xL - 0.06f, ty - 0.011f, wz[0], xL + 0.024f, ty + 0.011f, wz[1], kClinicWhiteCabinet, 0.88f);
     }
     // Crisp German tilt-turn white window latch handle on center mullion!
     add_box(out, xL + 0.02f, win_y0 + 0.46f, zm - 0.014f, xL + 0.058f, win_y0 + 0.58f, zm + 0.014f, kClinicWhiteCabinet, 0.85f);
@@ -585,6 +589,66 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_box(out, 1.08f, floor_y + 1.42f, -2.88f, 1.84f, floor_y + 1.48f, -2.66f, kClinicWhiteCabinet, 0.82f);
 }
 
+// ============================================================================================================
+// 3. `SkateparkKira` — Sunlit German Concrete Skatepark, Steel Coping, Terracotta-Roof Village & Green Hills!
+//    Matches `#29 Kira Neumann` main concept (`kira_neumann_light_denim_halter...png`) in soft optical Bokeh!
+// ============================================================================================================
+void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
+  using namespace pt_env_mat;
+  // Wide warm-grey sunlit skatepark concrete slab & lower landing
+  add_quad(out, {-16.0f, floor_y, -18.0f}, {16.0f, floor_y, -18.0f},
+           {16.0f, floor_y, 8.0f}, {-16.0f, floor_y, 8.0f}, kConcretePlaza, 8.0f, 8.0f, 0.96f);
+  // Iconic concrete skatepark ledge behind Kira (`y = 0..0.92 m`) with galvanized steel coping rail!
+  add_box(out, -9.0f, floor_y, -2.40f, 9.0f, floor_y + 0.90f, -0.58f, kConcretePlaza, 0.90f);
+  add_box(out, -9.0f, floor_y + 0.88f, -0.60f, 9.0f, floor_y + 0.93f, -0.53f, kClinicStainless, 0.88f);
+  // Concrete skatepark steps rising on viewer-right (`x = +1.0..+3.8`)
+  for (int st = 0; st < 4; ++st) {
+    const float sy0 = floor_y + static_cast<float>(st) * 0.22f;
+    const float sz0 = -0.55f + static_cast<float>(st) * 0.36f;
+    add_box(out, 0.95f, floor_y, sz0 - 0.36f, 4.2f, sy0 + 0.22f, sz0, kConcretePlaza, 0.86f);
+  }
+  // Distant concrete quarter-pipe bank & sunlit lawn meadow
+  add_box(out, -14.0f, floor_y, -7.8f, 14.0f, floor_y + 1.25f, -5.6f, kConcretePlaza, 0.94f);
+  // German suburban houses with warm cream stucco walls & terracotta pitched roofs (`z = -15..-22 m`, soft Bokeh!)
+  const float hx_pos[5] = {-7.6f, -3.4f, 0.8f, 4.9f, 8.8f};
+  for (int hi = 0; hi < 5; ++hi) {
+    const float hx = hx_pos[hi];
+    const float hz = -16.5f - static_cast<float>(hi % 2) * 2.4f;
+    const float hw = 1.95f;
+    const float hh = 4.4f + static_cast<float>(hi % 3) * 0.55f;
+    add_box(out, hx - hw, floor_y, hz - 3.0f, hx + hw, floor_y + hh, hz, kConcreteFacade, 0.92f);
+    // Warm terracotta gabled roof planes
+    add_quad(out, {hx - hw - 0.25f, floor_y + hh, hz + 0.20f}, {hx + hw + 0.25f, floor_y + hh, hz + 0.20f},
+             {hx + hw + 0.25f, floor_y + hh + 2.3f, hz - 1.5f}, {hx - hw - 0.25f, floor_y + hh + 2.3f, hz - 1.5f},
+             kTerracottaRoof, 3.0f, 2.0f, 0.94f);
+    // Small dark window cutouts on stucco facade
+    for (float wx : {-0.95f, 0.0f, 0.95f}) {
+      add_quad(out, {hx + wx - 0.28f, floor_y + 2.4f, hz + 0.03f}, {hx + wx + 0.28f, floor_y + 2.4f, hz + 0.03f},
+               {hx + wx + 0.28f, floor_y + 3.25f, hz + 0.03f}, {hx + wx - 0.28f, floor_y + 3.25f, hz + 0.03f},
+               kFacadeWindowGlass, 1.0f, 1.0f, 0.72f);
+    }
+  }
+  // Lush sunlit summer oak/birch trees & rolling wooded German hillside behind village!
+  uint32_t seed = 0x714Au;
+  const float tx_pos[6] = {-8.2f, -5.0f, -1.6f, 2.6f, 6.4f, 10.2f};
+  for (int ti = 0; ti < 6; ++ti) {
+    const float tx = tx_pos[ti];
+    const float tz = (ti == 0 || ti == 4) ? -8.5f : -12.8f;
+    add_box(out, tx - 0.22f, floor_y, tz - 0.22f, tx + 0.22f, floor_y + 3.4f, tz + 0.22f, kClinicWoodTrim, 0.78f);
+    for (int ci = 0; ci < 7; ++ci) {
+      const float ox = (env_rand(seed) - 0.5f) * 2.4f;
+      const float oy = 2.6f + env_rand(seed) * 3.4f;
+      const float oz = (env_rand(seed) - 0.5f) * 1.8f;
+      const float r = 0.85f + env_rand(seed) * 0.75f;
+      add_box(out, tx + ox - r, floor_y + oy - r * 0.7f, tz + oz - r,
+              tx + ox + r, floor_y + oy + r * 0.7f, tz + oz + r, kBirchFoliage, 0.88f);
+    }
+  }
+  // Rolling wooded green background ridge on viewer-right (`z = -28 m`)
+  add_quad(out, {-26.0f, floor_y, -28.0f}, {26.0f, floor_y, -28.0f},
+           {26.0f, floor_y + 11.5f, -28.0f}, {-26.0f, floor_y + 5.8f, -28.0f}, kBirchFoliage, 6.0f, 3.0f, 0.72f);
+}
+
 }  // namespace
 
 void append_pt_environment_triangles(
@@ -595,6 +659,8 @@ void append_pt_environment_triangles(
     build_courtyard_lukas(floor_y_m, out_tris);
   } else if (preset == PtEnvPreset::ClinicHannah) {
     build_clinic_hannah(floor_y_m, out_tris);
+  } else if (preset == PtEnvPreset::SkateparkKira) {
+    build_skatepark_kira(floor_y_m, out_tris);
   }
 }
 
@@ -704,11 +770,10 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWallPlaster: {
-      // Bright energy-conserving German warm-cream clinic plaster (`0.84..0.89`, strictly < 1.0!) keeps BgRight
-      // luminous at balanced exposure (`+0.06`) while dark behind-camera wall (`ao 0.28`) preserves 3:1 face shadow!
+      // Phase H14 Warm European Antique Cream-Ochre Clinic Plaster (`B/R ~ 0.77`, exact match to Ref 2/3 `(157,147,122)`!)
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({0.84f, 0.80f, 0.71f}, {0.89f, 0.85f, 0.76f}, n1) * hit.ao;
-      wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.94f, 0.91f, 0.85f}, dado_w);
+      V3 wall = lerp3({0.85f, 0.78f, 0.64f}, {0.90f, 0.83f, 0.69f}, n1) * hit.ao;
+      wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.94f, 0.90f, 0.83f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
         const float cz = std::fabs(std::sin(hit.pos.z * 5.2f));
@@ -763,12 +828,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.8f, hit.pos.z * 2.4f});
       const float out_leaf = smoothstep01(0.30f, 0.68f, tree_n) * (1.0f - smoothstep01(1.18f, 2.05f, hit.pos.y));
       const float ext_bldg = (1.0f - smoothstep01(0.15f, 1.05f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
-      V3 win_tint = lerp3({0.72f, 0.74f, 0.78f}, {0.96f, 0.97f, 1.00f}, clamp01(sky_grad * 0.75f + cloud_n * 0.42f));
-      win_tint = lerp3(win_tint, {0.58f, 0.63f, 0.52f}, out_leaf * 0.36f);
-      win_tint = lerp3(win_tint, {0.64f, 0.60f, 0.54f}, ext_bldg * 0.48f);
+      // Phase H14 Warm Sunlit Morning Sky & Courtyard Trees through clinic windows (`Ref 2/3 Window_Left (169,161,140)`!)
+      V3 win_tint = lerp3({0.82f, 0.78f, 0.70f}, {1.00f, 0.95f, 0.85f}, clamp01(sky_grad * 0.75f + cloud_n * 0.42f));
+      win_tint = lerp3(win_tint, {0.58f, 0.61f, 0.48f}, out_leaf * 0.38f);
+      win_tint = lerp3(win_tint, {0.66f, 0.60f, 0.50f}, ext_bldg * 0.48f);
       const float ext_dim = 1.0f - 0.28f * out_leaf - 0.30f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {1.14f * win_tint.x * ext_dim, 1.16f * win_tint.y * ext_dim, 1.18f * win_tint.z * ext_dim};
+      sp.emissive = {0.94f * win_tint.x * ext_dim, 0.89f * win_tint.y * ext_dim, 0.80f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
@@ -796,11 +862,11 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicChalkboard: {
-      // Deep slate-green chalkboard with subtle wiped white chalk dust clouds & crisp chalk schema strokes (Ref 2!)
-      const float chalk = smoothstep01(0.44f, 0.82f, env_fbm3(hit.pos * 5.2f)) * 0.16f;
-      const float cl_lines = smoothstep01(0.86f, 0.95f, env_vnoise3({hit.pos.x * 16.0f, hit.pos.y * 42.0f, hit.pos.z * 6.0f})) * 0.30f;
-      const V3 green = lerp3({0.13f, 0.30f, 0.17f}, {0.20f, 0.42f, 0.23f}, n1);
-      sp.albedo = lerp3(green, {0.70f, 0.74f, 0.68f}, clamp01(chalk + cl_lines));
+      // Dusty muted olive-slate German clinic chalkboard (matches Ref 2 `(99, 98, 83)`, removes vivid neon green!)
+      const float chalk = smoothstep01(0.44f, 0.82f, env_fbm3(hit.pos * 5.2f)) * 0.18f;
+      const float cl_lines = smoothstep01(0.86f, 0.95f, env_vnoise3({hit.pos.x * 16.0f, hit.pos.y * 42.0f, hit.pos.z * 6.0f})) * 0.28f;
+      const V3 green = lerp3({0.18f, 0.24f, 0.16f}, {0.25f, 0.32f, 0.21f}, n1);
+      sp.albedo = lerp3(green, {0.72f, 0.72f, 0.64f}, clamp01(chalk + cl_lines));
       sp.roughness = 0.76f;
       sp.spec_weight = 0.15f;
       break;
@@ -810,6 +876,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       sp.albedo = lerp3({0.26f, 0.18f, 0.10f}, {0.40f, 0.29f, 0.17f}, gr) * (0.68f + 0.32f * hit.ao);
       sp.roughness = 0.48f;
       sp.spec_weight = 0.32f;
+      break;
+    }
+    case kTerracottaRoof: {
+      const float tile = 0.5f + 0.5f * std::sin(hit.pos.x * 16.0f) * std::sin(hit.pos.y * 12.0f);
+      sp.albedo = lerp3({0.38f, 0.14f, 0.08f}, {0.56f, 0.22f, 0.12f}, tile * 0.6f + n1 * 0.4f) * (0.76f + 0.24f * hit.ao);
+      sp.roughness = 0.68f;
+      sp.spec_weight = 0.22f;
       break;
     }
     default:

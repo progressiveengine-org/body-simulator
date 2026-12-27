@@ -25,18 +25,25 @@ void HairBuildState::build_eyebrows_layer() {
     const float eye_z_ref = 0.5f * (live_eye_l.z + live_eye_r.z);
     const float hs = live_head_scale;
     CharacterGenotypePreset brow_cp{};
-    const bool is_hannah_brows = (parse_character_genotype_preset(genotype.preset_id, brow_cp) &&
-                                  brow_cp == CharacterGenotypePreset::HannahMoeller);
-    // Exact 3D-projected 1:1 Hannah female eyebrow arch (`hannah_brows_3d_final_1to1.png` — 0.3 mm match!):
+    const bool parsed_brow_cp = parse_character_genotype_preset(genotype.preset_id, brow_cp);
+    const bool is_hannah_brows = (parsed_brow_cp && brow_cp == CharacterGenotypePreset::HannahMoeller);
+    const bool is_kira_brows   = (parsed_brow_cp && brow_cp == CharacterGenotypePreset::KiraNeumann);
+    // Phase H14 / K1 1:1 REF Eyebrow Arch: bold low medial head rising cleanly along European arch!
     auto eval_brow_arch_y = [&](float tb, float sx_b) noexcept -> float {
       if (is_male) {
         const float ac = 0.0020f * std::sin(std::pow(tb, 1.15f) * kPi * 0.90f) - 0.0014f * tb * tb -
                          0.0005f * (1.0f - tb) * (1.0f - tb);
         return eye_y_ref + (0.0116f + ac) * hs;
       }
+      if (is_hannah_brows || is_kira_brows) {
+        // Straight upward-diagonal European brow: +12.2 mm head -> +19.2 mm outer arch peak -> clean tail!
+        const float diag_rise = (is_kira_brows ? 0.0078f : 0.0074f) * std::sin(std::pow(tb, 0.88f) * kPi * 0.72f);
+        const float tail_hold = 0.0018f * smoothstep01(0.42f, 0.88f, tb) - (is_kira_brows ? 0.0028f : 0.0024f) * smoothstep01(0.76f, 1.0f, tb);
+        const float asym = ((sx_b >= 0.0f) ? 0.00085f : -0.00065f) * std::sin(tb * kPi);
+        return eye_y_ref + ((is_kira_brows ? 0.0126f : 0.0122f) + diag_rise + tail_hold + asym) * hs;
+      }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
-      const float asym = is_hannah_brows ? (((sx_b >= 0.0f) ? 0.00065f : -0.00085f) * std::sin(tb * kPi)) : 0.0f;
-      const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb) + asym;
+      const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);
       return eye_y_ref + (0.0117f + ac) * hs;
     };
     TriSurfaceSampler brow_samp{};
@@ -66,14 +73,14 @@ void HairBuildState::build_eyebrows_layer() {
                              static_cast<float>(atlas->follicles[c * 4u + 1u])) / (3.0f * 255.0f);
         const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
         const float ax = std::fabs(ctr.x);
-        if (ax < 0.0076f * hs || ax > 0.059f * hs || ctr.z < eye_z_ref - 0.016f * hs) continue;
+        if (ax < 0.0076f * hs || ax > 0.062f * hs || ctr.z < eye_z_ref - 0.018f * hs) continue;
         // Extend sampling cleanly onto the tapering lateral supraorbital tail (where legacy atlas mask tapers early!)
-        const bool is_lat_tail = (ax > 0.028f * hs && ctr.z > eye_z_ref - 0.014f * hs);
-        if (w_avg < (is_lat_tail ? 0.01f : 0.08f)) continue;
-        const float t_b = clamp01((ax - 0.0096f * hs) / (0.0452f * hs));
+        const bool is_lat_tail = (ax > 0.028f * hs && ctr.z > eye_z_ref - 0.016f * hs);
+        if (w_avg < (is_lat_tail ? 0.005f : 0.08f)) continue;
+        const float t_b = clamp01((ax - 0.0092f * hs) / (0.0490f * hs));
         const float arch_y = eval_brow_arch_y(t_b, (ctr.x >= 0.0f) ? 1.0f : -1.0f);
-        const float half_h = (is_male ? 0.0058f : 0.0048f) * (1.0f - (is_male ? 0.54f : 0.66f) * t_b * t_b) * hs;
-        if (std::fabs(ctr.y - arch_y) <= half_h + 0.0055f * hs) {
+        const float half_h = (is_male ? 0.0058f : 0.0054f) * (1.0f - (is_male ? 0.54f : 0.58f) * t_b * t_b) * hs;
+        if (std::fabs(ctr.y - arch_y) <= half_h + 0.0065f * hs) {
           brow_samp.add_tri(a, b, c, f_pos, 0.65f + w_avg);
         }
       }
@@ -92,7 +99,7 @@ void HairBuildState::build_eyebrows_layer() {
     // Phase H8/H13 8K Periocular Calibrated Eyebrows (`eyebrow+rheum_8k.jpg` Panel 6!):
     // ~3,400 continuous silky 96 um hairs per female brow (6800 total) -> seamless upward-feathered medial head & lush arch!
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : 6800.0f)) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_kira_brows ? 7400.0f : 6800.0f))) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -113,11 +120,13 @@ void HairBuildState::build_eyebrows_layer() {
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
         const float ax_r = std::fabs(r0.x);
-        if (!opt.preserve_morph_topology && !is_male && (ax_r < 0.0085f * hs || ax_r > 0.0555f * hs)) continue;
-        const float ax_01 = clamp01((ax_r - (is_male ? 0.0105f : 0.0085f) * hs) / ((is_male ? 0.0445f : 0.0470f) * hs));
+        const float max_brow_x = (is_hannah_brows || is_kira_brows) ? 0.0585f : 0.0555f;
+        if (!opt.preserve_morph_topology && !is_male && (ax_r < 0.0085f * hs || ax_r > max_brow_x * hs)) continue;
+        const float ax_01 = clamp01((ax_r - (is_male ? 0.0105f : 0.0085f) * hs) / ((is_male ? 0.0445f : (max_brow_x - 0.0085f)) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
-        const float half_h = (is_male ? 0.0044f : 0.0041f) * (0.94f + (is_male ? 0.12f : 0.14f) * std::sin(ax_01 * kPi * 0.75f)) *
-                             (1.0f - (is_male ? 0.64f : 0.72f) * ax_01 * ax_01) * hs;
+        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0049f : (is_hannah_brows ? 0.0046f : 0.0041f))) *
+                             (0.94f + (is_male ? 0.12f : 0.14f) * std::sin(ax_01 * kPi * 0.75f)) *
+                             (1.0f - (is_male ? 0.64f : 0.68f) * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth Gaussian perimeter feathering + continuous upward-feathered medial head (eliminates medial gap in 8K Panel 6!)
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
@@ -276,7 +285,7 @@ void HairBuildState::build_eyelashes_layer() {
       }
       const size_t n_l = static_cast<size_t>(std::max(
           20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f)
-                                              : (is_upper ? (is_male ? 165.0f : 155.0f) : (is_male ? 58.0f : 72.0f))) * dens_sc));
+                                              : (is_upper ? (is_male ? 165.0f : 172.0f) : (is_male ? 58.0f : 86.0f))) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
         const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
@@ -289,11 +298,10 @@ void HairBuildState::build_eyelashes_layer() {
         const size_t i1 = std::min(sm_pts.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
         const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
-        // Phase H10/H13 Anterior Waterline Eyelash Margin Lock (`eyebrow+rheum_8k.jpg` Panels 2, 3, 4, 5!):
-        // Seat upper (+0.70 mm Z) & lower (+1.45 mm Z, right on the anterior edge of the 2.2 mm pink waterline shelf!)
-        // so lashes emerge cleanly IN FRONT OF the moist pink waterline in organic converging 2-3 hair fan clusters!
-        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00009f) * h_scale : (-0.00035f * h_scale);
-        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00070f : 0.00145f) * h_scale};
+        // Phase H14 (`v191` periocular fix): lift lower-lash roots +1.15 mm flush onto the anterior pink lower lid
+        // rim (eliminates the 2.5 mm bare-skin gap beneath lower waterline seen on `periocular_8k_vs_v191.png`!)
+        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00009f) * h_scale : (+0.00115f * h_scale);
+        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : 0.00085f) * h_scale};
         const float lat_01 = u_pos;
         const float wing_boost = is_upper ? (1.0f + 0.22f * smoothstep01(0.62f, 0.94f, lat_01)) : 1.0f;
         const float len_env = (0.46f + 0.54f * std::sin(std::pow(lat_01, 0.72f) * kPi * 0.92f)) * wing_boost;

@@ -1116,6 +1116,24 @@ bool fill_named_body_pose(
     out_euler_deg[17] = { 1.5f,  0.0f,   0.0f};
     return true;
   }
+  if (preset_name == "kira_skatepark_portrait" || preset_name == "kira_ref1" || preset_name == "kira_portrait") {
+    // Phase K1 (#29 Kira Neumann Main Concept Portrait): relaxed athletic skatepark stance, warm buoyant head tilt
+    // (~ -6.8 deg roll + -2.8 deg yaw matching `kira_port_grid.png`!), left hand tucked casually near hip pocket!
+    out_root_rot_deg  = { 0.4f, -1.5f,  0.6f};
+    out_euler_deg[1]  = { 0.0f, -0.5f, -0.8f};
+    out_euler_deg[2]  = { 0.4f, -0.5f, -1.0f};
+    out_euler_deg[3]  = { 0.6f, -0.8f, -2.2f};
+    out_euler_deg[4]  = { 0.8f, -1.0f, -3.4f};
+    out_euler_deg[8]  = { -4.0f, -8.0f, -6.5f};  // Left arm relaxed toward front denim pocket
+    out_euler_deg[9]  = {  2.0f,  4.0f,  5.5f};  // Right arm relaxed alongside hip & radio
+    out_euler_deg[10] = {-26.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = { -8.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = { -1.5f,  2.0f,  1.6f};
+    out_euler_deg[15] = { -3.0f, -2.5f, -2.0f};
+    out_euler_deg[16] = {  2.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = {  4.5f,  0.0f,  0.0f};
+    return true;
+  }
   if (preset_name == "parkinson_stooped" || preset_name == "parkinson") {
     // Stage 4.31 Hoehn-Yahr Stage 3-4 Parkinson's stooped posture (camptocormia + flexed elbows/knees + adducted arms)
     out_root_rot_deg  = {-4.0f, 0.0f,  0.0f};

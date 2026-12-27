@@ -171,9 +171,10 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       push_tri(a, post_idx, b);
     }
 
-    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, plump moist coral-rose pad visibly nestled in medial lacrimal lake!)
-    const V3 car_c = ec + V3{-s * 0.0136f * st_scale, -0.0028f * st_scale, 0.0098f * st_scale};
-    const float crx = 0.00168f * st_scale, cry = 0.00138f * st_scale, crz = 0.00155f * st_scale;
+    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, nestled smoothly INSIDE the medial lacrimal lake —
+    //    seated -1.3 mm deeper so it blends naturally with the inner canthus instead of floating like a bead!)
+    const V3 car_c = ec + V3{-s * 0.0132f * st_scale, -0.0028f * st_scale, 0.0085f * st_scale};
+    const float crx = 0.00130f * st_scale, cry = 0.00105f * st_scale, crz = 0.00095f * st_scale;
     constexpr int kCU = 6, kCV = 10;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {
@@ -231,19 +232,19 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     }
 
     // 3. Translucent Wet Lower-Lid Lacrimal Tear Meniscus (`EyeTearMeniscus` 198, Pass 2T!)
-    //    Phase H13 (8K Panel 4 calibrated!): Seated right at the lower iris limbus / waterline trough (`y=-3.0..-4.8 mm`,
-    //    `+1.05 mm` anterior) so the liquid concave ribbon catches the unmistakable crisp white horizontal tear glint!
+    //    Phase H14 (`v191` 8K periocular fix): delicate real 0.18-0.21 mm liquid film nestled flush in the trough
+    //    between sclera & pink lower waterline shelf (eliminates the thick grey floating glass bar seen on v191!)
     constexpr int kMU = 16, kMV = 10;
     {
       const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kMU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
-        const float x_off = s * (-0.0112f + 0.0222f * u) * st_scale;
+        const float x_off = s * (-0.0110f + 0.0218f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_off = (-0.0029f - 0.0018f * arc) * st_scale;
-        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00105f * st_scale;
+        const float y_off = (-0.0036f - 0.0017f * arc) * st_scale;
+        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00032f * st_scale;
         const V3 mc = ec + V3{x_off, y_off, z_off};
-        const float mr = (0.00038f + 0.00020f * arc) * st_scale;
+        const float mr = (0.00014f + 0.00007f * arc) * st_scale;
         for (int iv = 0; iv < kMV; ++iv) {
           const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
           const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});
@@ -262,9 +263,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       }
     }
 
-    // 3B. Phase H3/H13 Physical 2.2 mm Lower Eyelid Tarsal Plate Waterline Shelf (Meibomian gray-line moist pink ledge!):
-    //     Fixed morph-invariant topology (`kWU x kWV`) lifted cleanly into full visible view along the lower lid margin
-    //     (`y=-3.1..-5.0 mm`, extending `+2.6 mm` anteriorly -> eliminates paper-thin cutout & lifts L from 31 -> ~95!)
+    // 3B. Phase H3/H14 Physical Lower Eyelid Tarsal Plate Waterline Shelf (moist pink Meibomian ledge!)
+    //     Sits cleanly visible IN FRONT OF the delicate 0.2 mm tear meniscus (`y=-3.7..-5.5 mm`, `ao 238..252`!)
     {
       constexpr int kWU = 16, kWV = 4;
       const uint32_t wl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
@@ -272,15 +272,15 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
         const float x_off = s * (-0.0114f + 0.0226f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (-0.0031f - 0.0019f * arc) * st_scale;
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00025f * st_scale;
-        const float shelf_d = (0.00185f + 0.00075f * arc) * st_scale;
+        const float y_back = (-0.0037f - 0.0018f * arc) * st_scale;
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00038f * st_scale;
+        const float shelf_d = (0.00190f + 0.00065f * arc) * st_scale;
         for (int iv = 0; iv <= kWV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kWV);  // 0 sclera trough -> 1 anterior lash edge
           const float pz = z_back + shelf_d * v;
-          const float py = y_back + (0.00024f * std::sin(v * kPi) - 0.00048f * v * v) * st_scale;
-          const V3 nw = norm3({0.0f, 0.80f - 0.32f * v, 0.60f + 0.30f * v});
-          const uint8_t ao_w = static_cast<uint8_t>(std::clamp(std::lround((0.92f + 0.07f * std::sin(v * kPi)) * 255.0f), 224L, 252L));
+          const float py = y_back + (0.00022f * std::sin(v * kPi) - 0.00038f * v * v) * st_scale;
+          const V3 nw = norm3({0.0f, 0.72f - 0.30f * v, 0.69f + 0.25f * v});
+          const uint8_t ao_w = static_cast<uint8_t>(std::clamp(std::lround((0.95f + 0.04f * std::sin(v * kPi)) * 255.0f), 236L, 252L));
           push_v(ec + V3{x_off, py, pz}, nw, static_cast<uint8_t>(BoneMaterialKind::LipMucosa), ao_w);
         }
       }

@@ -38,7 +38,7 @@ HairStylePreset default_hairstyle_for_character(CharacterGenotypePreset preset) 
     case CharacterGenotypePreset::KlaraBergmann:      return HairStylePreset::KlaraEdwardianUpdo;
     case CharacterGenotypePreset::FriedrichVonLichtenberg: return HairStylePreset::FriedrichRegencyWaves;
     case CharacterGenotypePreset::LinaBerger:         return HairStylePreset::HannahHighPonytail;
-    case CharacterGenotypePreset::KiraNeumann:        return HairStylePreset::CanonicalShoulderWaves;
+    case CharacterGenotypePreset::KiraNeumann:        return HairStylePreset::KiraWavyEspresso;
     case CharacterGenotypePreset::FitzpatrickTypeIV:
     case CharacterGenotypePreset::FitzpatrickTypeVI:  return HairStylePreset::KemalShortWavy;
     default:                                          return HairStylePreset::CanonicalShoulderWaves;
@@ -75,6 +75,7 @@ bool parse_hairstyle_preset(std::string_view slug, HairStylePreset& out_style) n
   if (s == "karlheinz" || s == "receding_fringe") { out_style = HairStylePreset::KarlHeinzRecedingFringe; return true; }
   if (s == "klara" || s == "edwardian_updo") { out_style = HairStylePreset::KlaraEdwardianUpdo; return true; }
   if (s == "friedrich" || s == "regency_waves") { out_style = HairStylePreset::FriedrichRegencyWaves; return true; }
+  if (s == "kira" || s == "kira_waves" || s == "wavy_espresso") { out_style = HairStylePreset::KiraWavyEspresso; return true; }
   return false;
 }
 

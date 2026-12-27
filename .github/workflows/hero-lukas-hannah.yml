@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       render_tag:
-        description: "Render tag (e.g. v191)"
+        description: "Render tag (e.g. v192)"
         type: string
-        default: "v191"
+        default: "v192"
       pt_spp:
         description: "CPU Path Tracer samples per pixel"
         type: string
@@ -36,6 +36,9 @@ on:
       - "src/physics/spine_and_contact_solver.cpp"
       - "src/render/pathtracer/**"
       - "src/render/procedural_skin_maps.cpp"
+      - "src/render/procedural_skin_maps.h"
+      - "src/render/kira_pigment_profile.h"
+      - "src/render/hannah_pigment_profile.h"
       - "src/render/procedural_eye_maps.cpp"
       - "src/render/micro_displacement.cpp"
       - "tools/native_studio_render/**"
@@ -111,7 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shot: [lukas_courtyard, hannah_hip, hannah_chest, lukas_macro, hannah_macro]
+        shot: [lukas_courtyard, hannah_hip, hannah_chest, lukas_macro, hannah_macro, kira_portrait, kira_macro]
     steps:
       - name: Checkout repository scripts
         uses: actions/checkout@v4
@@ -151,7 +154,7 @@ jobs:
 
       - name: Render single 3:4 shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v191' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v192' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
@@ -189,7 +192,7 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 2x1 macros, 2x3 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v191' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v192' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}

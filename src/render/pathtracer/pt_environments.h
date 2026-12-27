@@ -35,10 +35,11 @@ inline constexpr uint8_t kClinicStainless    = 232u;  // Brushed stainless steel
 inline constexpr uint8_t kClinicMedBottle    = 233u;  // Colorful apothecary medicine bottles & supply boxes
 inline constexpr uint8_t kClinicChalkboard   = 234u;  // Matte dark hospital-green noticeboard / chalkboard
 inline constexpr uint8_t kClinicWoodTrim     = 235u;  // Warm light oak clinic cabinet / exam table wood trim
+inline constexpr uint8_t kTerracottaRoof     = 236u;  // Warm German clay terracotta pitched roof tiles (Kira village!)
 inline constexpr uint8_t kMaxEnvMat          = 239u;
 }  // namespace pt_env_mat
 
-/// Parses a CLI environment slug (`none`, `courtyard_lukas`, `lukas`, `clinic_hannah`, `hannah`).
+/// Parses a CLI environment slug (`none`, `courtyard_lukas`, `clinic_hannah`, `skatepark_kira`).
 [[nodiscard]] bool parse_pt_env_preset(std::string_view slug, PtEnvPreset& out) noexcept;
 
 /// Appends real 3D background/enclosure triangles around a character standing on `floor_y_m`.

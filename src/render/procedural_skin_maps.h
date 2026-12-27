@@ -18,6 +18,7 @@ struct ProceduralSkinMapParams {
   uint32_t seed = 0x51A42030u;  // Deterministic per-character seed for asymmetric freckles, moles, capillaries & crypts
   bool is_male = false;
   bool is_hannah_1to1 = false;  // Enables lighting-invariant 8K biophysical pigment & ephelides/nevus profile!
+  bool is_kira_1to1 = false;    // Enables Kira Neumann (#29) 8K freckles, chromophores & olive-amber-hazel iris!
   float age_years = 23.0f;
   float melanin_01 = 0.08f;     // Epidermal eumelanin fraction (0.015..0.46)
   float pheomelanin_01 = 0.04f; // Epidermal pheomelanin fraction

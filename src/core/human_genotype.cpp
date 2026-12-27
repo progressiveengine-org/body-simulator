@@ -834,9 +834,10 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.sex = BiologicalSex::Female;
       g.age_years = 21.0;
       g.height_m = 1.67;
-      // Agile athletic Fitz II-III, long wavy jet-black hair, dark-brown eyes, summer rooftop tan
-      g.snps = {0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 0, 0};
-      g.markings = {0.28f, 0.06f, 0.0f, 0.0f, 0.04f};
+      // Phase K1 (1:1 8K refs): sunlit Fitz II-III warm peach tan, rich nose/cheek ephelides freckles,
+      // warm olive-amber-hazel eyes (HERC2 AG + OCA2 R419Q), lush wavy deep espresso-chocolate hair (TCHH/PRSS53 2B)
+      g.snps = {1, 2, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 1, 2, 0, 0};
+      g.markings = {0.18f, 0.92f, 0.0f, 0.0f, 0.04f};
       g.polygenic_muscle_z = 0.55f;
       g.polygenic_adiposity_z = -0.58f;
       g.polygenic_frame_z = -0.22f;

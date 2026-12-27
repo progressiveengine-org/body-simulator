@@ -594,14 +594,15 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     }
 
     // 3. Upper Helix Shape (-1 lop droop, 0 classical rounded arch, +1 pointed Stahl/pixie apex) & Helix Rim Roll!
-    //    Phase H13 8K Auricle Realism: crisp rolled outer helix C-rim projecting BOTH laterally (+X) & anteriorly (+Z)!
-    const float rim_outer = smoothstep01(0.72f, 0.96f, u_z) * smoothstep01(0.24f, 0.44f, v_y) * w_ear;
-    const float rim_top   = smoothstep01(0.80f, 0.96f, v_y) * smoothstep01(0.28f, 0.78f, u_z) * w_ear;
-    const float rim_env = clamp01(std::max(rim_outer, rim_top * 0.92f));
+    //    Phase H14 (`v191` ear audit fix!): refined subtle rolled helix C-rim staying smoothly inside the organic
+    //    pinna envelope (eliminates flaring upper-ear wing & angular posterior dark scalp wedge seen on v191!)
+    const float rim_outer = smoothstep01(0.74f, 0.94f, u_z) * smoothstep01(0.24f, 0.44f, v_y) * (1.0f - smoothstep01(0.84f, 0.98f, v_y)) * w_ear;
+    const float rim_top   = smoothstep01(0.76f, 0.92f, v_y) * (1.0f - smoothstep01(0.93f, 1.00f, v_y)) * smoothstep01(0.28f, 0.76f, u_z) * w_ear;
+    const float rim_env = clamp01(std::max(rim_outer, rim_top * 0.85f));
     if (rim_env > 0.005f) {
       const float roll = clamp01(params.helix_roll_01);
-      p.x += sx * (0.0022f + 0.0024f * (roll - 0.35f)) * rim_env * h_scale;
-      p.z += (0.0024f + 0.0022f * (roll - 0.35f)) * rim_env * (0.35f + 0.65f * front_ear_w) * h_scale;
+      p.x += sx * (0.0010f + 0.0011f * (roll - 0.35f)) * rim_env * h_scale;
+      p.z += (0.0016f + 0.0014f * (roll - 0.35f)) * rim_env * (0.35f + 0.65f * front_ear_w) * h_scale;
     }
     const float top_env = smoothstep01(0.68f, 0.96f, v_y) * w_ear;
     if (top_env > 0.005f) {

@@ -260,12 +260,28 @@ void synthesize_optical_eye_atlas(
         cg_c *= (1.0f - col_trough * 0.24f);
         cb_c *= (1.0f - col_trough * 0.24f);
 
-        // Delicate whisper of warm pale-olive collarette halo (`iris_2k.jpg` — keeps cool glacial blue-grey purity!)
-        const float sup_olive = smoothstep01(-0.25f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.56f, 0.78f, rn));
-        const float het_m = clamp01(collarette * 0.66f + sup_olive * 0.44f) * amb_w * (0.68f + 0.32f * w2);
-        cr_c = lerpf(cr_c, 0.48f, het_m * 0.36f);
-        cg_c = lerpf(cg_c, 0.42f, het_m * 0.36f);
-        cb_c = lerpf(cb_c, 0.24f, het_m * 0.36f);
+        // Delicate whisper of warm pale-olive collarette halo (`iris_2k.jpg` — keeps cool glacial blue-grey purity!),
+        // OR Phase K1 1:1 Kira Neumann rich warm olive-amber-hazel iris (`kira_iris_grid.png`!):
+        // golden-cinnamon braided collarette (`rn 0.22..0.54`) -> luminous olive-amber radial stroma (`0.54..0.82`)!
+        if (p.is_kira_1to1) {
+          const float k_coll = (1.0f - smoothstep01(0.40f, 0.64f, rn)) * smoothstep01(0.14f, 0.26f, rn);
+          const float k_olive = smoothstep01(0.44f, 0.72f, rn) * (1.0f - smoothstep01(0.80f, 0.94f, rn));
+          const float k_fib = std::pow(fibers, 0.88f);
+          // Rich honey-amber inner filaments transitioning to warm olive-hazel outer trabeculae over deep crypts!
+          float kr = lerpf(0.048f, 0.34f, k_fib) * (1.0f + 0.34f * k_coll - 0.18f * k_olive);
+          float kg = lerpf(0.032f, 0.24f, k_fib) * (1.0f + 0.08f * k_coll + 0.16f * k_olive);
+          float kb = lerpf(0.010f, 0.072f, k_fib) * (1.0f - 0.35f * k_coll + 0.10f * k_olive);
+          const float k_crest = (col_crest * 0.78f + arch_bridge * 0.48f) * 0.24f;
+          cr_c = std::min(0.68f, kr + k_crest * 0.74f);
+          cg_c = std::min(0.56f, kg + k_crest * 0.46f);
+          cb_c = std::min(0.24f, kb + k_crest * 0.14f);
+        } else {
+          const float sup_olive = smoothstep01(-0.25f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.56f, 0.78f, rn));
+          const float het_m = clamp01(collarette * 0.66f + sup_olive * 0.44f) * amb_w * (0.68f + 0.32f * w2);
+          cr_c = lerpf(cr_c, 0.48f, het_m * 0.36f);
+          cg_c = lerpf(cg_c, 0.42f, het_m * 0.36f);
+          cb_c = lerpf(cb_c, 0.24f, het_m * 0.36f);
+        }
 
         // Pale-ivory Wolfflin peripheral stromal nodules near rn ~ 0.74 in blue/grey/green eyes
         const float w_nod_w = light_eye *

@@ -131,7 +131,7 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       break;
     case CharacterOutfitPreset::HannahSurgeonScrubsVest:
       u.cloth_color0 = {0.032f, 0.042f, 0.062f, 0.42f};  // Weathered matte slate-navy ripstop surgical trauma vest (Ref 2/3!)
-      u.cloth_color1 = {0.66f, 0.67f, 0.66f, 0.20f};     // Crisp natural matte white cotton V-neck medical scrubs & trousers!
+      u.cloth_color1 = {0.84f, 0.85f, 0.88f, 0.18f};     // Crisp bright clinical matte white cotton V-neck medical scrubs (Ref 2/3!)
       u.cloth_color2 = {0.068f, 0.082f, 0.052f, 0.45f};  // Dark olive-drab micro-waffle thermal under-shirt & bunched sleeves!
       u.cloth_color3 = {0.28f, 0.56f, 0.88f, 0.30f};     // Vivid sky-blue matte-satin nitrile exam gloves tucked over belt
       break;
@@ -273,9 +273,9 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       break;
     case CharacterOutfitPreset::KiraDenimHalter:
       u.cloth_color0 = {0.045f, 0.048f, 0.052f, 0.34f};  // Black/white skate sneakers & varsity sock stripes
-      u.cloth_color1 = {0.86f, 0.86f, 0.84f, 0.24f};     // Crisp white tie-front cotton halter crop top + crew socks
-      u.cloth_color2 = {0.22f, 0.36f, 0.54f, 0.56f};     // Light stone-washed blue denim shorts
-      u.cloth_color3 = {0.88f, 0.88f, 0.86f, 0.24f};     // White laces & halter ties
+      u.cloth_color1 = {0.90f, 0.89f, 0.86f, 0.72f};     // Crisp sunlit white 2x2 ribbed tie-front cotton halter top + socks
+      u.cloth_color2 = {0.34f, 0.50f, 0.68f, 0.56f};     // Light stone-washed blue denim shorts (`kira_neumann_light_denim`)
+      u.cloth_color3 = {0.92f, 0.91f, 0.88f, 0.24f};     // White laces & central keyhole bow-tie cords
       break;
     case CharacterOutfitPreset::KiraCargoMiniSkirt:
       u.cloth_color0 = {0.72f, 0.67f, 0.58f, 0.38f};     // Light oatmeal-cream open cropped zip hoodie

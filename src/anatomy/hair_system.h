@@ -63,6 +63,7 @@ enum class HairStylePreset : uint8_t {
   KarlHeinzRecedingFringe = 25u,// Z #06 Karl-Heinz Brenner: mature 67M deeply receding silver-gray fringe
   KlaraEdwardianUpdo = 26u,     // Z #07 Klara Bergmann [1910]: Edwardian Gibson-girl crown updo bun
   FriedrichRegencyWaves = 27u,  // Z #08 Friedrich von Lichtenberg [1810]: collar-length wavy Regency hair
+  KiraWavyEspresso = 28u,       // Z #10 Kira Neumann (#29): lush long side-parted wavy espresso locks past shoulders
 };
 
 /// GPU-ready Marschner (2003) / Chiang (2016) physical hair optics uniforms driven by HumanGenotype.

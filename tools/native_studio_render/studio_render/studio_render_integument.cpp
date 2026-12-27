@@ -208,6 +208,11 @@ void eval_head(
         if (ctx.opts.pt_env == "clinic_hannah" || ctx.opts.pt_hdri == "clinic") {
           p_in.ambient_luminance_cd_m2 = 115.0f;
           p_in.override_luminance = true;
+        } else if (ctx.opts.pt_env == "skatepark_kira" || ctx.opts.pt_env == "skatepark" ||
+                   ctx.opts.pt_hdri == "skatepark" || ctx.opts.pt_hdri == "kira") {
+          // Bright open summer skatepark sun (~1200 cd/m2) -> crisp ~2.5 mm photopic pupil matching Kira 8K iris!
+          p_in.ambient_luminance_cd_m2 = 1200.0f;
+          p_in.override_luminance = true;
         } else if (ctx.opts.pt_env == "courtyard_lukas" || ctx.opts.pt_hdri == "courtyard") {
           p_in.ambient_luminance_cd_m2 = 450.0f;
           p_in.override_luminance = true;
@@ -329,8 +334,18 @@ void eval_head(
         bs::anatomy::apply_geriatric_head_face_sculpt(sk, g, 1.0f);
       }
       active_face_uniforms = frep.shader;
+      // Resolve effective resting/overridden mouth-opening FACS so open Duchenne smiles (e.g. Kira!)
+      // ALWAYS seat `UpperDentition16`/`LowerDentition16` cleanly behind live BFAC0001 lips & keep teeth visible!
+      bs::anatomy::FacialExpressionFacs eff_facs_oral = fopt.facs;
+      if (!fopt.override_facs) {
+        bs::CharacterGenotypePreset cp_o{};
+        if (bs::parse_character_genotype_preset(gt_inst.preset_id, cp_o)) {
+          (void)bs::anatomy::make_character_facial_identity(cp_o, &eff_facs_oral);
+        }
+      }
+      const bool smile_open_mouth = (eff_facs_oral.au25_lips_part > 0.16f || eff_facs_oral.au26_jaw_drop > 0.08f);
       // Attach Stage 4.9 SOTA Anatomical Tongue, Muscular Hydrostat & Oral Cavity (replaces basic oral layer!)
-      if (include_oral && (has_tongue_preset || fopt.include_oral_cavity)) {
+      if (include_oral && (has_tongue_preset || fopt.include_oral_cavity || smile_open_mouth)) {
         bs::anatomy::OralTongueBuildOptions oopt{};
         oopt.sagittal_cutaway_mode = tongue_cutaway;
         oopt.articulation = t_art;
@@ -339,9 +354,9 @@ void eval_head(
         oopt.include_extrinsic_muscles = (tongue_cutaway || oral_only);
         oopt.has_live_mouth_ref = frep.used_face_atlas;
         oopt.mouth_ctr_ref = frep.live_landmarks.mouth_ctr;
-        const float au26 = fopt.override_facs ? fopt.facs.au26_jaw_drop : 0.0f;
+        const float au26 = eff_facs_oral.au26_jaw_drop;
         oopt.jaw_rot_rad_ref = std::clamp(au26, 0.0f, 1.0f) * (15.5f * kDeg2Rad);
-        if (frep.used_face_atlas && has_tongue_preset) {
+        if (frep.used_face_atlas && (has_tongue_preset || smile_open_mouth)) {
           const float h_sc_tmj = std::clamp(static_cast<float>(g.height_m) / 1.74f, 0.78f, 1.30f);
           // Anchor TMJ pivot strictly relative to live BFAC0001 mouth_ctr (NOT shifted raw CT Jaw!)
           oopt.tmj_pivot_ref = {
@@ -350,9 +365,9 @@ void eval_head(
               frep.live_landmarks.mouth_ctr[2] - 0.088f * h_sc_tmj,
           };
         }
-        // Align CT dentition arches cleanly behind live BFAC0001 lips BEFORE jaw opening so living open-mouth views
-        // (e.g. Hannah tongue protrusion) show perfectly seated pearly teeth with zero CT mandible projection!
-        if (frep.used_face_atlas && has_tongue_preset) {
+        // Align CT dentition arches cleanly behind live BFAC0001 lips BEFORE jaw opening so living open-mouth
+        // smiles (Kira!) and tongue views show perfectly seated natural pearly incisors with zero clipping!
+        if (frep.used_face_atlas && (has_tongue_preset || smile_open_mouth)) {
           float t_min_y = 1e9f, t_max_y = -1e9f, t_max_z = -1e9f, t_cx = 0.0f;
           size_t t_cnt = 0u;
           for (const auto& pt : sk.parts) {
@@ -368,8 +383,10 @@ void eval_head(
           if (t_cnt > 20u) {
             const float h_sc = std::clamp(static_cast<float>(g.height_m) / 1.74f, 0.78f, 1.30f);
             const float dx_t = frep.live_landmarks.mouth_ctr[0] - (t_cx / static_cast<float>(t_cnt));
-            const float dy_t = frep.live_landmarks.mouth_ctr[1] - 0.5f * (t_min_y + t_max_y);
-            const float dz_t = (frep.live_landmarks.mouth_ctr[2] - 0.011f * h_sc) - t_max_z;
+            // Seat upper incisal edge right inside the open smile line (+1.5 mm bias for natural upper-tooth show!)
+            const float dy_smile = smile_open_mouth && !has_tongue_preset ? (0.0020f * h_sc) : 0.0f;
+            const float dy_t = (frep.live_landmarks.mouth_ctr[1] + dy_smile) - 0.5f * (t_min_y + t_max_y);
+            const float dz_t = (frep.live_landmarks.mouth_ctr[2] - 0.0115f * h_sc) - t_max_z;
             for (auto& pt : sk.parts) {
               if (pt.name != "UpperDentition16" && pt.name != "LowerDentition16") continue;
               for (size_t i = 0; i + 2u < pt.positions.size(); i += 3u) {
@@ -528,8 +545,7 @@ void eval_head(
         std::printf("[bs_studio_render] Attached Stage 4A Fleshy Extremities (%s, nails=%zu): %zu layers, %zu tris\n",
                     extremities_mode.c_str(), erep.nail_vertices, erep.layers_built, erep.total_triangles_added);
         // Defer opaque full-skin internal-layer occlusion until AFTER `extract_ct_skeleton_rig` & posed kinematics!
-        mouth_open_live_strip = has_tongue_preset ||
-                                (fopt.override_facs && (fopt.facs.au26_jaw_drop > 0.22f || fopt.facs.au25_lips_part > 0.45f));
+        mouth_open_live_strip = has_tongue_preset || smile_open_mouth;
         if (!xray_mode && skin_mode == "full" && erep.layers_built > 0u &&
             !heart_only && !oral_only && !nasal_anatomy && !lacrimal_anatomy && !ear_anatomy) {
           opaque_living_skin_strip = true;
