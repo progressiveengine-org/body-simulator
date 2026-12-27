@@ -267,6 +267,23 @@ vec3 evalStudioIBL(vec3 dir, float rough, vec3 keyDir, int preset) {
   float upT = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
   vec3 env = mix(domeBot, domeMid, smoothstep(0.0, 0.52, upT));
   env = mix(env, domeTop, smoothstep(0.48, 1.0, upT));
+  // Stage 4.39 Procedural 360-deg HDRI Horizon & Sky/Architecture Reflection Structure (breaks smooth CG gradients!)
+  if (rough < 0.55) {
+    float envDetailW = (1.0 - smoothstep(0.08, 0.55, rough));
+    float az = atan(d.z, d.x);
+    float skyClouds = 0.5 + 0.5 * sin(az * 3.0 + d.y * 4.5) * cos(az * 7.0 - d.y * 6.0);
+    float roomBays  = 0.5 + 0.5 * cos(az * 4.0 + 0.8) * smoothstep(-0.22, 0.35, d.y);
+    float horizonBand = exp(-pow((d.y - 0.02) / 0.14, 2.0));
+    float upperSky = smoothstep(0.04, 0.38, d.y);
+    float lowerGnd = 1.0 - smoothstep(-0.18, 0.05, d.y);
+    if (preset == 4 || preset == 6) {
+      env *= mix(1.0, 0.78 + 0.38 * upperSky * (0.72 + 0.28 * skyClouds) + 0.22 * roomBays - 0.22 * lowerGnd, envDetailW * 0.65);
+      env += mix(vec3(0.08, 0.09, 0.11), vec3(0.11, 0.095, 0.08), float(preset == 6)) * (horizonBand * envDetailW * 0.45);
+    } else if (preset == 5) {
+      env *= mix(1.0, 0.74 + 0.44 * upperSky * (0.70 + 0.30 * skyClouds) - 0.24 * lowerGnd, envDetailW * 0.65);
+      env += vec3(0.24, 0.13, 0.055) * (horizonBand * envDetailW * 0.65);
+    }
+  }
   // Photographic studio negative-fill V-flat on shadow azimuth opposite key light -> sculptural cheekbone & jaw modeling!
   vec2 kh = keyDir.xz;
   float khL = length(kh);

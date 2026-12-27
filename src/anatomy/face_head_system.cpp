@@ -1233,13 +1233,21 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
     // Gently drapes upper lid onto superior ~13% of iris limbus at neutral gaze (eliminating doll-like wide stare!)
     // while automatically releasing during Graves' ophthalmopathy lid-retraction stare or active blink.
     const float blink_s = (sx >= 0.0f) ? clamp01(facs.blink_l) : clamp01(facs.blink_r);
-    if (w_lid_up > 0.01f) {
+    if (w_lid_up > 0.01f || w_lid_lo > 0.01f) {
       const float rest_drape = (1.0f - clamp01(graves_s * 1.4f)) * (1.0f - clamp01(blink_s * 1.2f));
       if (rest_drape > 0.01f) {
-        p.y -= 0.00105f * rest_drape * w_lid_up * h_scale;
-        p.z += 0.00045f * rest_drape * w_lid_up * h_scale;
+        if (w_lid_up > 0.01f) {
+          p.y -= 0.00105f * rest_drape * w_lid_up * h_scale;
+          p.z += 0.00045f * rest_drape * w_lid_up * h_scale;
+        }
+        // Stage 4.39 Living Gaze Micro-Squinch: subtle resting orbicularis lower-lid tonic elevation (+0.78 mm)
+        // removes dead wide-eyed CG stare and frames the lower iris limbus naturally!
+        if (w_lid_lo > 0.01f) {
+          p.y += 0.00078f * rest_drape * w_lid_lo * h_scale;
+          p.z += 0.00028f * rest_drape * w_lid_lo * h_scale;
+        }
       }
-      if (blink_s > 0.01f) {
+      if (blink_s > 0.01f && w_lid_up > 0.01f) {
         p.y -= 0.0092f * blink_s * w_lid_up * h_scale;
         p.z += 0.0016f * std::sin(blink_s * kPi) * w_lid_up * h_scale;
       }
@@ -1358,17 +1366,54 @@ FaceHeadBuildResult attach_face_head_to_skeleton(
         if (p.y < mouth_ctr.y + 0.002f * h_scale && p.y > chin_pt.y - 0.012f * h_scale && ax > 0.018f * h_scale && ax < 0.046f * h_scale) {
           const float mar_x = (0.027f + clamp01((mouth_ctr.y - p.y) / (0.042f * h_scale)) * 0.006f) * h_scale;
           const float mar_g = std::exp(-std::pow((ax - mar_x) / (0.0036f * h_scale), 2.0f)) * ant_mask;
-          p.z -= 0.0022f * mar_g * ger_f * h_scale;
+          p.z -= 0.0031f * mar_g * ger_f * h_scale;
         }
-        // Lateral brow/upper-lid blepharochalasis droop & supraorbital hollowing
-        if (p.y > eye_y + 0.005f * h_scale && p.y < eye_y + 0.024f * h_scale && ax > 0.024f * h_scale && ax < 0.056f * h_scale) {
-          const float lat_droop = std::exp(-std::pow((ax - 0.042f * h_scale) / (0.013f * h_scale), 2.0f)) *
-                                  std::exp(-std::pow((p.y - (eye_y + 0.013f * h_scale)) / (0.0065f * h_scale), 2.0f)) * ant_mask;
-          p.y -= 0.0024f * lat_droop * ger_f * h_scale;
+        // Stage 4.39 Geriatric 3D Transverse Forehead Furrows (3 gentle horizontal frontal skin waves, 70-95y)
+        if (p.y > eye_y + 0.022f * h_scale && p.y < eye_y + 0.068f * h_scale && ax < 0.056f * h_scale) {
+          const float fh_env = smoothstep01(eye_y + 0.022f * h_scale, eye_y + 0.032f * h_scale, p.y) *
+                               (1.0f - smoothstep01(eye_y + 0.056f * h_scale, eye_y + 0.068f * h_scale, p.y)) *
+                               (1.0f - smoothstep01(0.036f * h_scale, 0.056f * h_scale, ax)) * ant_mask;
+          const float fh_wave = std::sin((p.y - (eye_y + 0.028f * h_scale)) / (0.0046f * h_scale) * kPi);
+          p.z += 0.00095f * fh_wave * fh_env * ger_f * h_scale;
+        }
+        // Pronounced lateral brow/upper-lid blepharochalasis hooding + gentle infraorbital malar bag (70-95y)
+        // Non-mirror biological aging asymmetry (Left brow/lid slightly lower, Right jowl/marionette slightly deeper!)
+        const float ger_lr_lid = (sx >= 0.0f) ? 1.14f : 0.90f;
+        const float ger_lr_jaw = (sx >= 0.0f) ? 0.92f : 1.12f;
+        if (p.y > eye_y + 0.004f * h_scale && p.y < eye_y + 0.024f * h_scale && ax > 0.020f * h_scale && ax < 0.058f * h_scale) {
+          const float lat_droop = std::exp(-std::pow((ax - 0.040f * h_scale) / (0.015f * h_scale), 2.0f)) *
+                                  std::exp(-std::pow((p.y - (eye_y + 0.012f * h_scale)) / (0.0065f * h_scale), 2.0f)) * ant_mask;
+          p.y -= 0.0034f * lat_droop * ger_f * ger_lr_lid * h_scale;
+          p.z += 0.0014f * lat_droop * ger_f * ger_lr_lid * h_scale;
+        }
+        // Phase G2 Shaw & Kahn (2007/2011) Craniofacial Skeletal Resorption:
+        //   (1) Superomedial & inferolateral orbital aperture hollowing (deepens bony orbital socket & enophthalmos!)
+        const float sup_med_orb = std::exp(-std::pow((ax - 0.018f * h_scale) / (0.011f * h_scale), 2.0f)) *
+                                  std::exp(-std::pow((p.y - (eye_y + 0.013f * h_scale)) / (0.006f * h_scale), 2.0f)) *
+                                  (1.0f - clamp01(w_lid_up * 1.4f)) * ant_mask;
+        p.z -= 0.0022f * sup_med_orb * ger_f * h_scale;
+        //   (2) Maxillary & mandibular alveolar height loss (-2.6 mm lower-third vertical shortening + chin/mentolabial fold!)
+        if (p.y < nose_tip.y - 0.008f * h_scale && p.y > chin_pt.y - 0.010f * h_scale && ax < 0.058f * h_scale) {
+          const float alv_w = smoothstep01(chin_pt.y - 0.006f * h_scale, chin_pt.y + 0.022f * h_scale, p.y) *
+                              (1.0f - smoothstep01(mouth_ctr.y + 0.008f * h_scale, nose_tip.y - 0.008f * h_scale, p.y)) *
+                              (1.0f - smoothstep01(0.036f * h_scale, 0.058f * h_scale, ax)) * ant_mask;
+          p.y += 0.0024f * alv_w * ger_f * ger_lr_jaw * h_scale;
+          p.z -= 0.0020f * alv_w * ger_f * h_scale;
+        }
+        //   (3) Deepened mentolabial crease beneath lower lip & prominent bony chin pad
+        const float mento_w = std::exp(-std::pow(ax / (0.024f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((p.y - (mouth_ctr.y - 0.016f * h_scale)) / (0.0045f * h_scale), 2.0f)) * ant_mask;
+        p.z -= 0.0019f * mento_w * ger_f * h_scale;
+        if (p.y < eye_y - 0.008f * h_scale && p.y > eye_y - 0.028f * h_scale && ax > 0.016f * h_scale && ax < 0.052f * h_scale) {
+          const float bag_w = std::exp(-std::pow((ax - 0.032f * h_scale) / (0.014f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((p.y - (eye_y - 0.015f * h_scale)) / (0.0055f * h_scale), 2.0f)) *
+                              (1.0f - clamp01(w_lid_lo * 1.2f)) * ant_mask;
+          p.z += 0.0014f * bag_w * ger_f * ger_lr_lid * h_scale;
+          p.y -= 0.0009f * bag_w * ger_f * ger_lr_lid * h_scale;
         }
         // Senile vermilion thinning & inward retrusion
         if (w_lips > 0.08f) {
-          p.z -= 0.0018f * w_lips * ger_f * h_scale;
+          p.z -= 0.0024f * w_lips * ger_f * h_scale;
         }
       }
     }

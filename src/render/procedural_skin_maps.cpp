@@ -502,16 +502,16 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
       const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0034f, 2.0f)) *
                                smoothstep01(0.022f, 0.036f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
-      h -= lid_crease * 0.55f;
-      occ *= (1.0f - lid_crease * 0.48f);
-      foll_ao[idx] += lid_crease * 0.32f;
+      h -= lid_crease * 0.68f;
+      occ *= (1.0f - lid_crease * 0.54f);
+      foll_ao[idx] += lid_crease * 0.44f;
 
-      // Delicate upper palpebral lash-root tightline + warm rosy wet lower-eyelid conjunctival waterline!
+      // Stage 4.39 Crisp upper palpebral lash-root tightline + warm rosy wet lower-eyelid conjunctival waterline!
       const float up_rim_v = 0.586f + 0.0055f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
       const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0038f, 2.0f)) *
                                  smoothstep01(0.026f, 0.036f, adu) * (1.0f - smoothstep01(0.084f, 0.095f, adu));
       const float lash_dots = 0.65f + 0.35f * (0.5f + 0.5f * std::sin(u * 1950.0f));
-      foll_ao[idx] += up_lash_band * lash_dots * 0.68f;
+      foll_ao[idx] += up_lash_band * lash_dots * 0.86f;
 
       const float lo_rim_v = 0.548f - 0.0038f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
       const float lo_waterline = std::exp(-std::pow((v - lo_rim_v) / 0.0032f, 2.0f)) *
@@ -552,10 +552,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float po_cr = std::pow(1.0f - std::fabs(std::sin(u * 620.0f + wr_warp * 30.0f)), 5.0f) *
                             po_m * smoothstep01(0.35f, 0.95f, age_01) * 0.55f;
 
-        wrinkle_d = clamp01(fh_cr * 0.62f + gl_cr * 0.72f + cf_cr * 0.68f + nl_cr * 0.58f + po_cr);
-        h -= wrinkle_d * 0.68f;
-        occ *= (1.0f - wrinkle_d * 0.52f);
-        foll_ao[idx] += wrinkle_d * 0.24f;
+        const float ger_wr = smoothstep01(66.0f, 92.0f, p.age_years);
+        wrinkle_d = clamp01((fh_cr * (0.62f + 0.45f * ger_wr) + gl_cr * (0.72f + 0.35f * ger_wr) +
+                             cf_cr * (0.68f + 0.52f * ger_wr) + nl_cr * (0.58f + 0.48f * ger_wr) + po_cr));
+        h -= wrinkle_d * (0.68f + 0.38f * ger_wr);
+        occ *= (1.0f - wrinkle_d * (0.52f + 0.22f * ger_wr));
+        foll_ao[idx] += wrinkle_d * (0.24f + 0.18f * ger_wr);
       }
 
       // --- 8. Chromophore Fields: Multi-Frequency Melanin, Freckles, Lentigines, Moles & Blush ---
@@ -619,10 +621,23 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // senile lentigines, guttate hypomelanosis (IGH) & rare ruby cherry angiomas!
       const float ger_f = smoothstep01(68.0f, 92.0f, p.age_years);
       if (ger_f > 0.02f) {
+        // Phase G2 Full-Face Geriatric Rhytid Network (68-95y):
+        //   (1) Diffuse fine dermatoporosis parchment cross-hatch across cheeks, temples, jawline & neck
         const float cr_g = (1.0f - std::fabs(std::sin((u + v * 0.65f + wr_warp) * 520.0f))) *
                            (1.0f - std::fabs(std::sin((v - u * 0.55f + wr_warp) * 480.0f))) * non_lip;
-        h -= cr_g * 0.44f * ger_f;
-        occ *= (1.0f - cr_g * 0.38f * ger_f);
+        //   (2) Deep organic curved cheek & preauricular vertical/oblique accordion folds (eliminates smooth cheeks!)
+        const float cheek_zone = smoothstep01(0.055f, 0.082f, adu) * (1.0f - smoothstep01(0.185f, 0.225f, adu)) *
+                                 smoothstep01(0.28f, 0.36f, v) * (1.0f - smoothstep01(0.55f, 0.62f, v)) * non_lip;
+        const float acc_sig1 = std::sin((adu * 1.15f + (0.50f - v) * 0.32f + wr_warp * 1.6f) * 290.0f);
+        const float acc_sig2 = std::sin((v * 1.10f - adu * 0.45f + wr_warp * 1.3f) * 215.0f);
+        const float cheek_acc = (std::pow(1.0f - std::fabs(acc_sig1), 4.5f) * 0.72f +
+                                 std::pow(1.0f - std::fabs(acc_sig2), 5.0f) * 0.42f) * cheek_zone;
+        //   (3) Horizontal anterior neck "necklace" creases (`v in [0.10..0.27]`)
+        const float neck_cr_z = smoothstep01(0.08f, 0.14f, v) * (1.0f - smoothstep01(0.24f, 0.29f, v)) * (1.0f - smoothstep01(0.14f, 0.24f, adu));
+        const float neck_rings = std::pow(1.0f - std::fabs(std::sin((v + wr_warp * 0.8f) * 190.0f)), 5.0f) * neck_cr_z;
+        h -= (cr_g * 0.48f + cheek_acc * 0.78f + neck_rings * 0.62f) * ger_f;
+        occ *= (1.0f - clamp01((cr_g * 0.40f + cheek_acc * 0.56f + neck_rings * 0.48f) * ger_f));
+        foll_ao[idx] += (cheek_acc * 0.24f + neck_rings * 0.22f) * ger_f;
         // Fine radial/vertical perioral "barcode" rhytids above upper vermilion & below lower vermilion
         const float bar_band = (std::exp(-std::pow((v - 0.398f) / 0.014f, 2.0f)) +
                                 0.68f * std::exp(-std::pow((v - 0.326f) / 0.013f, 2.0f))) *
@@ -640,13 +655,18 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           h -= mar_uv * 0.52f * ger_f;
           foll_ao[idx] += mar_uv * 0.24f * ger_f;
         }
-        // Senile solar lentigines + guttate hypomelanosis (IGH) pale porcelain macules
-        const auto vgl = voronoi2(u * 38.0f + wx * 14.0f, v * 38.0f + wy * 14.0f, p.seed + 1597u);
-        const float s_lent = (vgl.cell_id > 0.78f) ? (1.0f - smoothstep01(0.06f, 0.30f, vgl.f1)) : 0.0f;
-        mel += s_lent * ger_f * 0.36f * non_lip;
+        // Stage 4.39 Organic Ragged-Border Senile Solar Lentigines (irregular multi-octave fBM edges, zero polka dots!)
+        const float lw_u = u * 44.0f + wx * 16.0f + (n_med - 0.5f) * 1.65f + (n_fin - 0.5f) * 0.55f;
+        const float lw_v = v * 44.0f + wy * 16.0f + (n_fin - 0.5f) * 1.45f - (n_med - 0.5f) * 0.65f;
+        const auto vgl = voronoi2(lw_u, lw_v, p.seed + 1597u);
+        const float edge_r = 0.22f + 0.14f * n_med + 0.08f * n_fin;
+        const float s_lent = (vgl.cell_id > 0.80f)
+                                 ? (1.0f - smoothstep01(0.05f, edge_r, vgl.f1 + (n_fin - 0.5f) * 0.12f)) * (0.55f + 0.45f * n_med)
+                                 : 0.0f;
+        mel += s_lent * ger_f * 0.28f * non_lip;
         const auto vigh = voronoi2(u * 62.0f + wy * 11.0f, v * 62.0f - wx * 11.0f, p.seed + 2411u);
         const float s_igh = (vigh.cell_id > 0.87f) ? (1.0f - smoothstep01(0.04f, 0.24f, vigh.f1)) : 0.0f;
-        mel -= s_igh * ger_f * 0.26f * non_lip;
+        mel -= s_igh * ger_f * 0.22f * non_lip;
       }
 
       // Infraorbital thin-dermis venous tear trough (`v ~ 0.538`, below lower lid)

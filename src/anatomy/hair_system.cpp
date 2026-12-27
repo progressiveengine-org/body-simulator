@@ -773,7 +773,10 @@ HairBuildResult attach_hair_to_skeleton(
     if (gray_frac < 0.02f) return static_cast<uint8_t>(BoneMaterialKind::HairStrand);
     const float temple_w = smoothstep01(0.052f * h_scale, 0.078f * h_scale, std::fabs(root_p.x)) *
                            smoothstep01(head_c.z - 0.03f * h_scale, head_c.z + 0.04f * h_scale, root_p.z);
-    const float prob = clamp01(gray_frac * (is_beard ? 1.15f : (0.88f + 0.45f * temple_w)));
+    // Above 85% graying (ages 78-95y), smoothly unify to full pearlescent silver-white with zero zebra stripes!
+    const float senile_unify = smoothstep01(0.84f, 0.96f, gray_frac);
+    const float base_mul = 0.88f + 0.16f * senile_unify;
+    const float prob = clamp01(gray_frac * (is_beard ? 1.15f : (base_mul + 0.45f * temple_w * (1.0f - senile_unify))));
     if (rand01(seed ^ 0x9E3779B9u) < prob) {
       ++res.gray_strands;
       return static_cast<uint8_t>(BoneMaterialKind::HairStrandGray);
@@ -1944,7 +1947,8 @@ HairBuildResult attach_hair_to_skeleton(
                            : (gp.hair_curl == HairCurlClass::Type2C) ? 0.72f : 0.90f;
     const bool is_trimmed_beard = (groom >= 0.45f);
     const float full_beard_01 = smoothstep01(0.55f, 0.92f, groom);
-    const size_t n_stubble = static_cast<size_t>(std::max(640.0f, 3400.0f * (0.65f + 0.35f * groom) * dens_sc));
+    // Stage 4.39 Natural Fine Designer Stubble (6400 fine directional hairs vs sparse thick ticks on Nico/Timur!)
+    const size_t n_stubble = static_cast<size_t>(std::max(1200.0f, (is_trimmed_beard ? 3600.0f : 6400.0f) * (0.68f + 0.32f * groom) * dens_sc));
     const size_t n_outer   = is_trimmed_beard
                                  ? static_cast<size_t>(std::max(1000.0f, (4200.0f + 2600.0f * full_beard_01) * (0.65f + 0.35f * groom) * dens_sc))
                                  : 0u;
@@ -1970,8 +1974,9 @@ HairBuildResult attach_hair_to_skeleton(
         const float chin_zone = smoothstep01(mouth_y_ref - 0.004f * h_scale, mouth_y_ref - 0.052f * h_scale, r0.y);
         const float full_len_boost = full_beard_01 * (0.0085f + 0.0175f * chin_zone);
         const float b_len = (is_outer ? (0.0052f + 0.0076f * groom + full_len_boost)
-                                      : (0.0018f + 0.0028f * groom + 0.0022f * full_beard_01)) *
-                            (0.66f + 0.46f * f_mask) * (0.78f + 0.42f * rand01(seed + 3u)) * h_scale;
+                                      : (is_trimmed_beard ? (0.0018f + 0.0028f * groom + 0.0022f * full_beard_01)
+                                                          : (0.0012f + 0.0022f * groom))) *
+                            (0.62f + 0.50f * f_mask) * (0.72f + 0.48f * rand01(seed + 3u)) * h_scale;
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
         const bool is_mustache = (r0.y > mouth_y_ref + 0.003f * h_scale && std::fabs(r0.x) < 0.042f * h_scale);
@@ -1997,7 +2002,7 @@ HairBuildResult attach_hair_to_skeleton(
         const uint8_t b_mat = pick_strand_mat(seed, r0, true);
         // Volumetric clumped beard ribbons for full beards so skin NEVER shows as patchy dots at portrait distance!
         const float r_b = (is_outer ? (0.000185f + 0.00046f * full_beard_01 * (0.75f + 0.35f * chin_zone))
-                                    : (0.000120f + 0.00018f * full_beard_01)) * shaft_scale * h_scale;
+                                    : ((is_trimmed_beard ? 0.000120f : 0.000078f) + 0.00018f * full_beard_01)) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             beard_mesh, spine, r_b, 1.15f + 0.25f * full_beard_01, b_mat, 4u, 4u, 1.0f,
             0.22f, is_outer ? 0.64f : 0.44f, rand_signed(seed + 6u) * 0.09f);

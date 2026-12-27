@@ -133,20 +133,37 @@ ExtremityBuildResult attach_extremities_to_skeleton(
           const float palm_w = smoothstep01(0.25f, 0.78f, -n_est[i].x * sx);
           const float mid_y  = smoothstep01(0.14f, 0.34f, uy) * (1.0f - smoothstep01(0.76f, 0.94f, uy));
           if (dors_w > 0.02f && mid_y > 0.02f) {
-            // 4 dorsal extensor tendon crests at uz ~= 0.22, 0.42, 0.62, 0.80 with deep intermetacarpal valleys between!
+            // Phase G3 Geriatric Hand Sarcopenia 2.0:
+            //   (1) Deep intermetacarpal interosseous atrophy gutters + 4 taut Extensor Digitorum tendon cords
             const float wave = std::cos((uz - 0.22f) * (2.0f * kPi / 0.195f));
             const float tend_crest = std::pow(clamp01(wave * 0.5f + 0.5f), 2.4f);
             const float gutter = 1.0f - tend_crest;
-            const float disp = (0.00115f * tend_crest - 0.00195f * gutter) * dors_w * mid_y * ger_e * h_scale;
+            //   (2) 3D tortuous dorsal venous arch & branching veins proud on thinned parchment dorsum (L/R asymmetric!)
+            const float v_phase = is_left ? 0.45f : 1.72f;
+            const float v_path1 = std::fabs((uz - (0.34f + 0.14f * std::sin(uy * 7.8f + v_phase))));
+            const float v_path2 = std::fabs((uz - (0.68f - 0.12f * std::cos(uy * 6.5f - v_phase))));
+            const float v_arch  = std::fabs((uy - (0.58f + 0.08f * std::sin(uz * 8.2f + v_phase))));
+            const float vein_3d = std::max({std::exp(-std::pow(v_path1 / 0.042f, 2.0f)),
+                                            std::exp(-std::pow(v_path2 / 0.038f, 2.0f)),
+                                            0.85f * std::exp(-std::pow(v_arch / 0.046f, 2.0f)) * smoothstep01(0.20f, 0.34f, uz) * (1.0f - smoothstep01(0.70f, 0.82f, uz))});
+            const float disp = (0.00148f * tend_crest - 0.00295f * gutter + 0.00105f * vein_3d) * dors_w * mid_y * ger_e * h_scale;
             pts[i] = pts[i] + n_est[i] * disp;
+          }
+          // Prominent dorsal ulnar styloid wrist head (`uy < 0.22, uz < 0.24`)
+          const float uln_head = (1.0f - smoothstep01(0.08f, 0.24f, uy)) * (1.0f - smoothstep01(0.14f, 0.30f, uz)) * dors_w;
+          if (uln_head > 0.02f) {
+            pts[i] = pts[i] + n_est[i] * (0.0016f * uln_head * ger_e * h_scale);
           }
           // Palmar thenar & hypothenar fat-pad atrophy
           if (palm_w > 0.05f && mid_y > 0.05f) {
-            pts[i] = pts[i] - n_est[i] * (0.0013f * palm_w * mid_y * ger_e * h_scale);
+            pts[i] = pts[i] - n_est[i] * (0.0016f * palm_w * mid_y * ger_e * h_scale);
           }
         } else if (!is_nail) {
-          // 1B. Thin sarcopenic finger shafts with subtle bony MCP/PIP knuckle prominence
-          const float knuck = (ph == 1u || ph == 2u) ? 0.00045f : -0.00055f;
+          // 1B. Thin sarcopenic finger shafts + asymmetric Heberden (DIP ph=3) & Bouchard (PIP ph=2) osteoarthritic nodes!
+          const float oa_asym = ((dig + (is_left ? 1u : 2u)) % 2u == 0u) ? 1.25f : 0.78f;
+          const float knuck = (ph == 3u) ? (0.00088f * oa_asym)
+                            : ((ph == 2u) ? (0.00072f * oa_asym)
+                            : ((ph == 1u) ? 0.00048f : -0.00068f));
           pts[i] = pts[i] + n_est[i] * (knuck * ger_e * h_scale);
         }
       } else {

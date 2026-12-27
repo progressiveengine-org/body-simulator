@@ -444,7 +444,12 @@ vec3 sampleHdrLit(vec2 uv) {
       hdr += bounceAlb * giIrr * (uSsgiStrength * giCav);
     }
   }
-  if (uBloomStrength > 0.001) hdr += texture(uBloomTex, uv).rgb * uHdrDecode * uBloomStrength;
+  if (uBloomStrength > 0.001) {
+    vec3 bl = texture(uBloomTex, uv).rgb * uHdrDecode;
+    // Stage 4.39 35mm Kodak Optical Film Halation: subtle warm red-amber scatter halo on natural/cinematic presets!
+    vec3 halTint = (uLightPreset == 1 || uLightPreset >= 4) ? vec3(1.16, 0.95, 0.82) : vec3(1.0);
+    hdr += bl * halTint * uBloomStrength;
+  }
   return hdr;
 }
 vec3 sampleComposite(vec2 uv) {
@@ -630,38 +635,47 @@ vec3 evalOctaboxCatchlight(vec3 reflD, vec3 keyDir, float rough, int preset) {
   vec3 oU = normalize(cross(vec3(0.0, 1.0, 0.0), octaDir));
   vec3 oV = cross(octaDir, oU);
   float oDot = dot(reflD, octaDir);
-  vec3 c = vec3(0.0);
+  // Stage 4.39 Living Corneal 360-deg HDRI Horizon + Upper-Eyelash Occlusion Mask:
+  // Real human eyes reflect the bright upper sky/room horizon contrasted against dark ground & overhanging upper lashes!
+  float lashOccl = 1.0 - 0.78 * smoothstep(0.56, 0.84, reflD.y);
+  float azR = atan(reflD.z, reflD.x);
+  float skyHemi = smoothstep(-0.04, 0.24, reflD.y) * (1.0 - smoothstep(0.58, 0.86, reflD.y));
+  float skyline = 0.62 + 0.38 * sin(azR * 5.0 + 0.9) * cos(azR * 3.0 - 0.4);
+  vec3 hemiCol = (preset == 5) ? vec3(0.56, 0.44, 0.36)
+               : ((preset == 4) ? vec3(0.46, 0.52, 0.62)
+               : ((preset == 6) ? vec3(0.38, 0.41, 0.46) : vec3(0.30, 0.34, 0.40)));
+  vec3 c = hemiCol * (skyHemi * skyline * glossyW * 0.42);
   if (oDot > 0.78) {
     float pu = dot(reflD, oU) / max(oDot, 0.1);
     float pv = dot(reflD, oV) / max(oDot, 0.1);
     float apu = abs(pu), apv = abs(pv);
     if (preset == 4 || preset == 6) {
       // Photographic north-window / workshop clerestory multi-pane corneal reflection!
-      float wW = (preset == 4) ? 0.155 : 0.115;
-      float wH = (preset == 4) ? 0.175 : 0.195;
+      float wW = (preset == 4) ? 0.165 : 0.120;
+      float wH = (preset == 4) ? 0.185 : 0.205;
       float winR = (1.0 - smoothstep(wW * 0.80, wW * 1.05, apu)) * (1.0 - smoothstep(wH * 0.82, wH * 1.05, apv));
       float mulV = smoothstep(0.008, 0.018, abs(pu));
       float mulH = smoothstep(0.009, 0.020, abs(pv - 0.018));
-      vec3 winCol = (preset == 4) ? vec3(3.45, 3.55, 3.72) : vec3(3.55, 3.38, 3.12);
+      vec3 winCol = (preset == 4) ? vec3(3.65, 3.75, 3.92) : vec3(3.75, 3.55, 3.25);
       c += winCol * (winR * (0.24 + 0.76 * mulV * mulH) * glossyW);
     } else if (preset == 5) {
       // Warm low sunset sun disc + cool upper-sky reflection
       float sunD = exp(-((pu * pu) / 0.0045 + (pv * pv) / 0.0040)) * glossyW;
-      c += vec3(4.20, 2.95, 1.80) * sunD + vec3(0.55, 0.72, 1.05) * (smoothstep(0.84, 0.96, oDot) * glossyW * 0.35);
+      c += vec3(4.40, 3.05, 1.85) * sunD + vec3(0.58, 0.75, 1.08) * (smoothstep(0.84, 0.96, oDot) * glossyW * 0.38);
     } else if (oDot > 0.84) {
       float boxDist = max(max(apu / 0.125, apv / 0.105), (apu + apv) / 0.185);
       float softbox = (1.0 - smoothstep(0.74, 1.02, boxDist)) * glossyW;
-      c += vec3(3.60, 3.30, 2.95) * softbox;
+      c += vec3(3.80, 3.45, 3.08) * softbox;
     }
   }
   vec3 clamDir = normalize(vec3(0.0, -0.38, 0.92));
   float cDot = dot(reflD, clamDir);
-  if (cDot > 0.90) {
-    float clam = smoothstep(0.92, 0.98, cDot) * glossyW;
+  if (cDot > 0.88) {
+    float clam = smoothstep(0.90, 0.98, cDot) * glossyW;
     vec3 bCol = (preset == 5) ? vec3(0.95, 0.78, 0.58) : vec3(0.78, 0.84, 0.92);
-    c += bCol * (clam * 0.22);
+    c += bCol * (clam * 0.26);
   }
-  return c;
+  return c * lashOccl;
 }
 
 void main() {

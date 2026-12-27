@@ -41,6 +41,7 @@
 #include "anatomy/muscle_system.h"
 #include "anatomy/nervous_system.h"
 #include "anatomy/skin_system.h"
+#include "anatomy/skin_thin_shell_xpbd.h"
 #include "anatomy/vascular_system.h"
 #include "anatomy/visceral_organ_system.h"
 #include "anatomy/skeleton_fracture.h"
@@ -1447,6 +1448,18 @@ int main(int argc, char** argv) {
         }
       }
       const auto skrep = bs::anatomy::attach_skin_to_skeleton(sk, g, gt_inst, skopt);
+      if (g.age_years >= 62.0 || g.ecm.elastin_factor < 0.85) {
+        // Phase G1 Physical XPBD Thin-Shell Cutaneous Draping & 4x Subdivision for geriatric/elastotic studio renders!
+        bs::anatomy::SkinThinShellOptions ts_opt{};
+        ts_opt.subdivide_4x = (g.age_years >= 74.0);
+        ts_opt.substeps = (g.age_years >= 74.0) ? 20 : 14;
+        const auto ts_rep = bs::anatomy::simulate_skin_thin_shell_xpbd(sk, g, ts_opt);
+        if (ts_rep.executed) {
+          std::printf("[bs_studio_render] Phase G1 XPBD Thin-Shell Skin Draping (age=%.0fy, 4x=%d): tris=%zu, max=%.1fmm, asym=%.2fmm, sc=%zu\n",
+                      g.age_years, static_cast<int>(ts_rep.subdivided), ts_rep.total_triangles,
+                      ts_rep.max_drape_mm, ts_rep.lr_asymmetry_mm, ts_rep.self_collisions_resolved);
+        }
+      }
       active_skp = skrep.physio;
       active_skin_uniforms = skrep.physio.shader;
       if (has_clinical_disease) {
@@ -2009,7 +2022,7 @@ int main(int argc, char** argv) {
       ca_opt.allow_open_oral_aperture = mouth_open_live_strip;
       ca_opt.emit_console_warnings = true;
       ca_opt.max_console_lines = 8u;
-      ca_opt.context_label = !character_preset.empty() ? character_preset : ("Body_" + pose_name);
+      ca_opt.context_label = !gt_inst.preset_id.empty() ? std::string(gt_inst.preset_id) : ("Body_" + pose_name);
       (void)bs::anatomy::audit_skin_containment(sk, ca_opt);
     }
     if (opaque_living_skin_strip) {

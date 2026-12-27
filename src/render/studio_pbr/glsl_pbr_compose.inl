@@ -162,11 +162,12 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
     // while dark brunette/black roots maintain deep velvet separation (eliminates dark-mud hair crush!).
     float hairVis = clamp(bakedAo, 0.0, 1.0);
     float albLuma = dot(hairAlb, vec3(0.2126, 0.7152, 0.0722));
-    float nDepth = mix(mix(2.35, 1.25, smoothstep(0.08, 0.52, albLuma)), 0.12, hairVis);
-    vec3 aF      = clamp(sqrt(hairAlb) * 0.88 + vec3(0.06), vec3(0.06), vec3(0.95));
-    vec3 tGlobal = pow(aF, vec3(nDepth * 0.58));
-    float singleGate = smoothstep(0.08, 0.86, hairVis) * (0.20 + 0.80 * hairVis);
-    float dualFloor  = mix(0.32, 0.64, smoothstep(0.08, 0.50, albLuma));
+    // Stage 4.39 Deeper Volumetric Canopy Self-Shadowing: richer root-to-crown sculptural separation + luminous backlit TT!
+    float nDepth = mix(mix(2.65, 1.48, smoothstep(0.08, 0.52, albLuma)), 0.10, hairVis);
+    vec3 aF      = clamp(sqrt(hairAlb) * 0.88 + vec3(0.05), vec3(0.05), vec3(0.95));
+    vec3 tGlobal = pow(aF, vec3(nDepth * 0.62));
+    float singleGate = smoothstep(0.10, 0.86, hairVis) * (0.16 + 0.84 * hairVis);
+    float dualFloor  = mix(0.24, 0.56, smoothstep(0.08, 0.50, albLuma));
     float dualGate   = mix(dualFloor, 1.0, hairVis);
     float vR     = max(0.012, hairBeta * hairBeta * 0.30);
     float vTT    = max(0.010, hairBeta * hairBeta * 0.20);
@@ -197,9 +198,9 @@ R"GLSL(  // Living muscle intermuscular clefts saturate toward deep burgundy; ad
       vec3 attTT  = pow(hairAlb, vec3(0.74 / cosThD));
       vec3 attTRT = attTT * attTT;
       // Single-scattering fiber lobes (R crisp cuticle specular + TT warm backlit translucent halo + TRT tinted caustic)
-      vec3 fSingle = vec3(0.95, 0.97, 1.00) * (fR * mR * nR * 0.34)
-                   + attTT  * ((1.0 - fR) * (1.0 - fR) * mTT * nTT * 0.62)
-                   + attTRT * ((1.0 - fR) * (1.0 - fR) * fR * mTRT * nTRT * 2.70);
+      vec3 fSingle = vec3(0.95, 0.97, 1.00) * (fR * mR * nR * 0.36)
+                   + attTT  * ((1.0 - fR) * (1.0 - fR) * mTT * nTT * 0.78)
+                   + attTRT * ((1.0 - fR) * (1.0 - fR) * fR * mTRT * nTRT * 2.85);
       // Zinke (2008) Dual Scattering multi-bounce local scatter (keeps blonde/auburn/silver luminous & rich!)
       float wrapL = clamp(dot(n, lD) * 0.55 + 0.45, 0.10, 1.0);
       vec3 fDual  = (hairAlb * tGlobal * wrapL * 0.68) / PI;

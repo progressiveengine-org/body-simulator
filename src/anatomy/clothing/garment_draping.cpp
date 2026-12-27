@@ -239,10 +239,10 @@ void emit_tailored_collar(
     // with authentic dark under-collar cavity AO (`ao_inner = 0.42`, eliminating floating clay-flap collars!).
     constexpr int kU = 38;
     constexpr int kV = 10;
-    const float y_col_base = na.y_base - 0.002f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.66f * h_scale;
-    const float flap_drop = gs.collar_height_m * 1.18f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.48f * h_scale;
+    const float y_col_base = na.y_base + 0.004f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.68f * h_scale;
+    const float flap_drop = gs.collar_height_m * 0.86f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.62f * h_scale;
     const float a_min = (gs.open_front ? 0.14f : 0.06f) * kPi;
     const float a_max = (2.0f - (gs.open_front ? 0.14f : 0.06f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
@@ -253,28 +253,28 @@ void emit_tailored_collar(
         const float fu = static_cast<float>(c) / static_cast<float>(kU);
         const float ang = a_min + fu * (a_max - a_min);
         const float sa = std::sin(ang), ca = std::cos(ang);
-        // Pointed anterior collar tips hug clavicles cleanly instead of jutting outward like stiff wings!
+        // Pointed anterior collar tips hug clavicles cleanly instead of jutting outward OR clipping trapezius skin!
         const float front_tip = smoothstep01(0.32f, 0.94f, ca);
-        const float tip_len = 1.0f + 0.28f * front_tip;
-        const float y_dip = -0.016f * h_scale * std::max(0.0f, ca);
+        const float tip_len = 1.0f + 0.24f * front_tip;
+        const float y_dip = -0.011f * h_scale * std::max(0.0f, ca);
 
-        float rad_add = 0.0f;
+        float rad_add = 0.0052f * h_scale;
         float dy = 0.0f;
         float ny = 0.0f;
         if (fv <= 0.42f) {
           const float t = fv / 0.42f;
-          rad_add = 0.0018f * h_scale * t;
+          rad_add += 0.0022f * h_scale * t;
           dy = t * stand_h;
           ny = 0.05f;
         } else if (fv <= 0.58f) {
           const float t = (fv - 0.42f) / 0.16f;
           const float arc = t * kPi;
-          rad_add = (0.0018f + 0.0058f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
-          dy = stand_h + 0.0032f * h_scale * std::sin(arc);
+          rad_add += (0.0022f + 0.0064f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
+          dy = stand_h + 0.0034f * h_scale * std::sin(arc);
           ny = std::sin(arc) * 0.85f;
         } else {
           const float t = (fv - 0.58f) / 0.42f;
-          rad_add = 0.0076f * h_scale + t * (flap_flare + 0.0035f * h_scale * front_tip) * tip_len;
+          rad_add += 0.0086f * h_scale + t * (flap_flare + 0.0042f * h_scale * front_tip) * tip_len;
           dy = stand_h - t * flap_drop * tip_len;
           ny = 0.34f - 0.16f * t;
         }

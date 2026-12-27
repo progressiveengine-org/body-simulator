@@ -103,13 +103,22 @@ R"GLSL(  } else if (vMat > 46.5) {
       float ruff = exp(-pow((rNorm - (pupilR + ruffW * 0.78)) / max(ruffW * 0.58, 0.006), 2.0)) * crenate * ruffVis;
       stroma = mix(stroma, vec3(0.032, 0.018, 0.012), clamp(ruff * 0.72, 0.0, 0.80));
 
-      // Stage 4.28 Physical Upper-Eyelid Overhang AO + Directional Eyelash Comb Micro-Shadowing (warm dermal penumbra!)
+      // Stage 4.28 + 4.39 Physical Upper-Eyelid Overhang AO + Directional Eyelash Comb Micro-Shadowing + Senior Arcus Senilis!
       float lidArcI = (vUv.y - 0.5) - 0.045 * (1.0 - clamp(abs(vUv.x - 0.5) * 3.8, 0.0, 1.0));
       float lashPhaseI = (vUv.x - 0.5 - uKeyDir.x * 0.035) * 145.0;
       float lashCombI = 0.5 + 0.5 * sin(lashPhaseI + sin(lashPhaseI * 0.37) * 0.8);
       float lashBandI = smoothstep(0.04, 0.14, lidArcI) * (1.0 - smoothstep(0.22, 0.36, lidArcI));
-      float lidShade = eyeTex.a * (1.0 - 0.24 * smoothstep(0.14, 0.80, nGeo.y)) * (1.0 - lashBandI * lashCombI * 0.16);
-      stroma *= mix(vec3(0.84, 0.74, 0.72), vec3(1.0), clamp(lidShade, 0.18, 1.0));
+      float lidShade = eyeTex.a * (1.0 - 0.28 * smoothstep(0.12, 0.80, nGeo.y)) * (1.0 - lashBandI * lashCombI * 0.22);
+      stroma *= mix(vec3(0.80, 0.70, 0.68), vec3(1.0), clamp(lidShade, 0.15, 1.0));
+
+      // Clinical Arcus Senilis (peripheral corneal lipid-deposition milky-slate halo in ages 65-95y with Vogt lucid interval!)
+      float arcAge = smoothstep(0.62, 0.96, uFaceMarks.z);
+      if (arcAge > 0.02) {
+        float arcBand = smoothstep(0.76, 0.86, rNorm) * (1.0 - smoothstep(0.93, 0.985, rNorm));
+        // Superior & inferior crescents appear earlier and denser than horizontal nasal/temporal arcs
+        float arcVert = 0.58 + 0.42 * abs(dirUv.y);
+        stroma = mix(stroma, vec3(0.56, 0.58, 0.60), clamp(arcBand * arcVert * arcAge * 0.52, 0.0, 0.56));
+      }
 
       // Velvety posterior-chamber pupil aperture + subtle coaxial choroidal fundus ("red-eye") retroreflection!
       float pupilMask = 1.0 - smoothstep(pupilR - 0.015, pupilR + 0.015, rNorm);
@@ -183,10 +192,16 @@ R"GLSL(  } else if (vMat > 46.5) {
       float cornerD = length(vUv - vec2(0.5));
       float canthusMask = smoothstep(0.28, 0.48, cornerD);
       float loLidShadow = 1.0 - 0.22 * smoothstep(-0.08, -0.34, vUv.y - 0.5);
-      float canthusAo = 1.0 - 0.42 * canthusMask;
-      float sclSh = sclTex.a * (1.0 - 0.22 * smoothstep(0.14, 0.82, nGeo.y)) * (1.0 - lashBandS * lashCombS * 0.20) * canthusAo * loLidShadow;
-      vec3 moistConj = mix(sclTex.rgb, sclTex.rgb * vec3(1.00, 0.78, 0.76), canthusMask * 0.55);
-      baseCol = moistConj * mix(vec3(0.76, 0.64, 0.63), vec3(1.0), clamp(sclSh, 0.16, 1.0));
+      float canthusAo = 1.0 - 0.44 * canthusMask;
+      float sclSh = sclTex.a * (1.0 - 0.26 * smoothstep(0.12, 0.82, nGeo.y)) * (1.0 - lashBandS * lashCombS * 0.24) * canthusAo * loLidShadow;
+      vec3 moistConj = mix(sclTex.rgb, sclTex.rgb * vec3(1.00, 0.76, 0.74), canthusMask * 0.58);
+      // Age-related subtle conjunctival elastosis / nasal-temporal pinguecula warmth in ages 65-95y
+      float sclAge = smoothstep(0.60, 0.96, uFaceMarks.z);
+      if (sclAge > 0.02) {
+        float pingW = smoothstep(0.24, 0.44, abs(vUv.x - 0.5)) * (1.0 - smoothstep(0.10, 0.26, abs(vUv.y - 0.5)));
+        moistConj = mix(moistConj, moistConj * vec3(1.01, 0.96, 0.82), sclAge * (0.20 + 0.36 * pingW));
+      }
+      baseCol = moistConj * mix(vec3(0.74, 0.62, 0.61), vec3(1.0), clamp(sclSh, 0.14, 1.0));
       rough = 0.034; sss = 0.68; coat = 1.00; coatRough = 0.009; f0Scalar = 0.028;
       sssTint = mix(vec3(0.96, 0.62, 0.54), vec3(0.94, 0.78, 0.24), jaundS * 0.65);
     } else {
@@ -272,13 +287,15 @@ R"GLSL(  } else if (vMat > 46.5) {
 
       // Subtle follicular root tint: cool-slate on beard/brow bed, hair-color-matched root depth on scalp hairline/parting!
       float scalpZone = smoothstep(0.70, 0.79, vUv.y);
+      float domeRoot  = smoothstep(0.735, 0.815, vUv.y);
       float hairActS  = step(0.005, uHairColor.x + uHairColor.y + uHairColor.z);
       vec3 hairRootCol = mix(vec3(0.18, 0.14, 0.11), clamp(uHairColor.rgb, vec3(0.015), vec3(0.85)), hairActS);
       hairRootCol = mix(hairRootCol, vec3(0.52, 0.51, 0.50), clamp(uHairParams.y, 0.0, 1.0) * hairActS * 0.78);
       vec3 follTint = mix(vec3(0.52, 0.44, 0.42), vec3(0.34, 0.36, 0.42), isMaleS * 0.65);
-      vec3 scalpRootTarget = mix(skinCol * 0.68, hairRootCol * 0.78, 0.64);
+      vec3 scalpRootTarget = mix(skinCol * 0.62, hairRootCol * 0.72, 0.76);
       vec3 follTarget = mix(skinCol * follTint, scalpRootTarget, scalpZone);
-      skinCol = mix(skinCol, follTarget, clamp(follAo * mix(0.68, 0.86, scalpZone), 0.0, 0.88));
+      float effFollW = max(follAo * mix(0.68, 0.88, scalpZone), domeRoot * hairActS * 0.76);
+      skinCol = mix(skinCol, follTarget, clamp(effFollW, 0.0, 0.90));
 
       // Stage 4.37 Skin Realism 3.0 Natural Matte-Satin Dry Vermilion vs Moist Inner Klein's Line!
       // Eliminates artificial glossy orange "lip-gloss" sheen; outer 75% stays soft dusty rose-mauve matte-satin!
