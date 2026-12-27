@@ -17,6 +17,62 @@ function fmtPop(n) {
   return Math.max(1, Math.round(n)).toString();
 }
 
+function getActiveContainmentProfile() {
+  const ca = state.meshIndex && state.meshIndex.containment_audit;
+  if (!ca) return null;
+  if (state.ageYears >= 65 && ca.aged82) return { key: "Aged 82y", data: ca.aged82 };
+  if (state.sexMorph >= 0.5 && ca.male28) return { key: "Male 28y", data: ca.male28 };
+  return ca.female28 ? { key: "Female 28y", data: ca.female28 } : null;
+}
+
+function updateContainmentPill() {
+  const pill = document.getElementById("containment-pill");
+  const txt = document.getElementById("containment-pill-txt");
+  if (!pill || !txt) return;
+  const prof = getActiveContainmentProfile();
+  if (!state.showSkin || !prof || !prof.data) {
+    pill.classList.remove("show", "warn", "ok");
+    return;
+  }
+  const d = prof.data;
+  const resErr = (d.resolved && d.resolved.errors) || 0;
+  const resWarn = (d.resolved && d.resolved.warnings) || 0;
+  const rawErr = (d.raw && d.raw.errors) || 0;
+  const rawMax = (d.raw && d.raw.max_poke_mm) || 0;
+  const resMax = (d.resolved && d.resolved.max_poke_mm) || 0;
+  pill.classList.remove("warn", "ok");
+  if (resErr > 0) {
+    txt.textContent = `Skin Breach (${prof.key}): ${resErr} active (+${resMax.toFixed(1)}mm) | ${rawErr} raw`;
+  } else if (resWarn > 0 || rawErr > 0) {
+    pill.classList.add("warn");
+    txt.textContent = `Skin Audit (${prof.key}): 0 active | ${rawErr} raw (+${rawMax.toFixed(1)}mm repaired)`;
+  } else {
+    pill.classList.add("ok");
+    txt.textContent = `Skin Containment (${prof.key}): Clean (0 breaches)`;
+  }
+  pill.classList.add("show");
+}
+
+function focusContainmentPoint(pos3, partName) {
+  const m = state.gpuMeshes.get(state.currentMeshKey);
+  if (!m || !pos3 || pos3.length < 3) return;
+  if (!state.showSkin) {
+    state.showSkin = true;
+    const bs = document.getElementById("btn-skin");
+    if (bs) bs.classList.add("active");
+    updateContainmentPill();
+  }
+  const scaleS = 1.65 / Math.max(0.001, m.span);
+  state.targetPanX = (pos3[0] - m.center[0]) * scaleS;
+  state.targetPanY = (pos3[1] - m.center[1]) * scaleS;
+  state.targetPanZ = (pos3[2] - m.center[2]) * scaleS;
+  state.targetDist = 0.65;
+  const hud = document.getElementById("hud-info");
+  if (hud && partName) {
+    hud.innerHTML = `<b>Containment Inspector:</b> Focused on <code>${partName}</code> @ (${pos3[0].toFixed(3)}, ${pos3[1].toFixed(3)}, ${pos3[2].toFixed(3)}) m`;
+  }
+}
+
 function renderStatsTab() {
   const el = document.getElementById("tab-stats");
   const isMale = state.sexMorph >= 0.5;
@@ -80,6 +136,38 @@ function renderStatsTab() {
   });
 
   el.innerHTML = `
+    ${(() => {
+      const prof = getActiveContainmentProfile();
+      if (!prof || !prof.data) return "";
+      const d = prof.data;
+      const raw = d.raw || { errors: 0, warnings: 0, max_poke_mm: 0, issues: [] };
+      const res = d.resolved || { errors: 0, warnings: 0, max_poke_mm: 0, issues: [] };
+      const list = (res.issues && res.issues.length > 0) ? res.issues : (raw.issues || []);
+      const modeLbl = (res.issues && res.issues.length > 0) ? "Active Post-Clearance Issues" : "Raw Model Breaches (Auto-Cleared on Skin)";
+      const badgeCol = res.errors > 0 ? "#ff6b6b" : (raw.errors > 0 ? "var(--amber)" : "var(--green)");
+      return `
+        <div class="card">
+          <h3>Skin Containment Engine (${prof.key})</h3>
+          <div class="kv"><span>Active Poke-Throughs</span><strong style="color:${badgeCol}">${res.errors} parts (+${(res.max_poke_mm||0).toFixed(2)} mm)</strong></div>
+          <div class="kv"><span>Raw Model Breaches</span><strong>${raw.errors} errors / ${raw.warnings} thin (+${(raw.max_poke_mm||0).toFixed(2)} mm)</strong></div>
+          <div class="kv"><span>Conformal Clearance</span><strong>${d.adjusted_verts||0} skin verts (max +${(d.max_push_mm||0).toFixed(1)} mm)</strong></div>
+          ${list.length > 0 ? `
+            <p class="note" style="margin:6px 0 4px"><b>${modeLbl}:</b></p>
+            <div style="max-height:170px;overflow-y:auto">
+              ${list.slice(0, 12).map((iss, idx) => `
+                <div class="cont-row ${iss.sev === "ERROR" ? "err" : "warn"}">
+                  <div>
+                    <b style="color:${iss.sev==="ERROR"?"#ff9999":"var(--amber)"}">${iss.part}</b>
+                    <small style="display:block;color:var(--muted)">${iss.layer} vs ${iss.skin} (${iss.poke_v}v, ${iss.sev==="ERROR" ? ("+"+iss.max_mm.toFixed(1)) : iss.min_mm.toFixed(1)}mm)</small>
+                  </div>
+                  <button class="mini-btn" data-cidx="${idx}">Focus</button>
+                </div>
+              `).join("")}
+            </div>
+          ` : `<p class="note" style="margin-top:4px;color:var(--green)">Zero bone/muscle/organ intersections detected against skin.</p>`}
+        </div>
+      `;
+    })()}
     <div class="card">
       <h3>Configured Adult Profile</h3>
       <div class="j-row">
@@ -482,6 +570,14 @@ function renderStatsTab() {
       </div>
     </div>
   `;
+  el.querySelectorAll("[data-cidx]").forEach(b => b.addEventListener("click", () => {
+    const prof = getActiveContainmentProfile();
+    if (!prof || !prof.data) return;
+    const list = (prof.data.resolved && prof.data.resolved.issues && prof.data.resolved.issues.length > 0)
+      ? prof.data.resolved.issues : ((prof.data.raw && prof.data.raw.issues) || []);
+    const iss = list[parseInt(b.dataset.cidx, 10)];
+    if (iss && iss.pos) focusContainmentPoint(iss.pos, iss.part);
+  }));
   el.querySelector("#st-height").addEventListener("input", e => {
     state.heightM = parseFloat(e.target.value);
     renderStatsTab();
@@ -1527,6 +1623,7 @@ function renderGenotypeTab() {
     state.showSkin = !state.showSkin;
     const topBtn = document.getElementById("btn-skin");
     if (topBtn) topBtn.classList.toggle("active", state.showSkin);
+    if (typeof updateContainmentPill === "function") updateContainmentPill();
     renderGenotypeTab();
   });
   el.querySelectorAll("[data-gp]").forEach(b => b.addEventListener("click", () => applyGenotypePreset(b.dataset.gp)));

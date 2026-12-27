@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "anatomy/adipose_fascia_system.h"
+#include "anatomy/containment_audit.h"
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
@@ -586,6 +587,7 @@ int main(int argc, char** argv) {
   std::vector<PackedMorphRecord> manifest;
   std::vector<bs::anatomy::ResolvedEnthesisSite> ent_f, ent_m, ent_a;
   std::unordered_map<std::string, std::array<float, 3>> bone_ctr_f, bone_ctr_m, bone_ctr_a;
+  bs::anatomy::ContainmentClearanceResult cont_f{}, cont_m{}, cont_a{};
 
   auto escape_json = [](const std::string& s) -> std::string {
     std::string out;
@@ -788,6 +790,17 @@ int main(int argc, char** argv) {
         (void)bs::anatomy::attach_extremities_to_skeleton(sf, f28_mus, ext_opts);
         (void)bs::anatomy::attach_extremities_to_skeleton(sm, m28_mus, ext_opts);
         (void)bs::anatomy::attach_extremities_to_skeleton(sa, f82_mus, ext_opts);
+        // Run Anatomical Containment Audit + Topology-Preserving C2 Conformal Clearance on all 3 viewer morph targets!
+        // Preserves unfiltered raw warnings AND exports both raw & post-clearance diagnostics into the WebGL2 manifest.
+        bs::anatomy::ContainmentClearanceOptions copt_f{};
+        copt_f.context_label = "Viewer_Female28";
+        cont_f = bs::anatomy::enforce_skin_containment_clearance(sf, copt_f);
+        bs::anatomy::ContainmentClearanceOptions copt_m = copt_f;
+        copt_m.context_label = "Viewer_Male28";
+        cont_m = bs::anatomy::enforce_skin_containment_clearance(sm, copt_m);
+        bs::anatomy::ContainmentClearanceOptions copt_a = copt_f;
+        copt_a.context_label = "Viewer_Aged82";
+        cont_a = bs::anatomy::enforce_skin_containment_clearance(sa, copt_a);
       } else if (t.target == bs::anatomy::BoneIsolationTarget::ThoracicCage) {
         // Attach Phase 4.1 Heart + Phase 4.2 Lungs, Bronchial Tree & Diaphragm inside Thoracic Cage specimen!
         bs::anatomy::CardiacOrganOptions org_opts{};
@@ -904,7 +917,45 @@ int main(int argc, char** argv) {
        << "    \"osteology_full.bin\": {\"raw_bytes\": " << bin_full.size() << ", \"views\": 1},\n"
        << "    \"osteology_regions.bin\": {\"raw_bytes\": " << bin_regions.size()
        << ", \"views\": " << (manifest.size() > 0u ? manifest.size() - 1u : 0u) << "}\n"
-       << "  },\n"
+       << "  },\n";
+    auto write_containment_json = [&](const char* key, const bs::anatomy::ContainmentClearanceResult& cr, bool comma) {
+      auto write_rep = [&](const bs::anatomy::ContainmentAuditReport& r) {
+        jf << "{\"errors\":" << r.error_part_count
+           << ",\"warnings\":" << r.warning_part_count
+           << ",\"poke_verts\":" << r.total_poke_vertices
+           << ",\"thin_verts\":" << r.total_thin_vertices
+           << ",\"max_poke_mm\":" << (std::round(r.global_max_poke_mm * 100.0f) * 0.01f)
+           << ",\"min_clr_mm\":" << (r.global_min_clearance_mm < 500.0f ? (std::round(r.global_min_clearance_mm * 100.0f) * 0.01f) : 99.0f)
+           << ",\"issues\":[";
+        const size_t n_iss = std::min<size_t>(r.issues.size(), 24u);
+        for (size_t k = 0u; k < n_iss; ++k) {
+          const auto& iss = r.issues[k];
+          jf << "{\"part\":\"" << escape_json(iss.part_name)
+             << "\",\"layer\":\"" << bs::anatomy::anatomical_layer_kind_name(iss.layer_kind)
+             << "\",\"skin\":\"" << escape_json(iss.nearest_skin_part)
+             << "\",\"sev\":\"" << (iss.severity == bs::anatomy::ContainmentSeverity::PokeThroughError ? "ERROR" : "WARN")
+             << "\",\"poke_v\":" << iss.poke_through_vertices
+             << ",\"thin_v\":" << iss.thin_clearance_vertices
+             << ",\"max_mm\":" << (std::round(iss.max_poke_mm * 100.0f) * 0.01f)
+             << ",\"min_mm\":" << (std::round(iss.min_clearance_mm * 100.0f) * 0.01f)
+             << ",\"pos\":[" << iss.worst_pos_m[0] << "," << iss.worst_pos_m[1] << "," << iss.worst_pos_m[2] << "]}"
+             << (k + 1u < n_iss ? "," : "");
+        }
+        jf << "]}";
+      };
+      jf << "    \"" << key << "\":{\"adjusted_verts\":" << cr.skin_vertices_adjusted
+         << ",\"max_push_mm\":" << (std::round(cr.max_skin_push_mm * 100.0f) * 0.01f)
+         << ",\"raw\":";
+      write_rep(cr.raw_before);
+      jf << ",\"resolved\":";
+      write_rep(cr.resolved_after);
+      jf << "}" << (comma ? "," : "") << "\n";
+    };
+    jf << "  \"containment_audit\": {\n";
+    write_containment_json("female28", cont_f, true);
+    write_containment_json("male28", cont_m, true);
+    write_containment_json("aged82", cont_a, false);
+    jf << "  },\n"
        << "  \"meshes\": [\n";
     for (size_t i = 0; i < manifest.size(); ++i) {
       const auto& r = manifest[i];

@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v139)"
+        description: "Artifact prefix tag (e.g. v140)"
         type: string
-        default: "v139"
+        default: "v140"
   push:
     branches: [main]
     paths:
@@ -71,10 +71,11 @@ jobs:
           CXX: g++-14
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
-          cmake --build build --target bs_studio_render bs_osteology_exporter bs_studio_pbr_test bs_adipose_fascia_test bs_genotype_skin_test bs_face_head_test bs_auricle_ear_test bs_nasal_cavity_test bs_pharynx_larynx_test bs_oral_tongue_test bs_lacrimal_tear_test bs_pupil_iris_test bs_hair_system_test bs_hair_xpbd_test bs_extremity_clothing_test bs_procedural_skin_maps_test -j4
+          cmake --build build --target bs_studio_render bs_osteology_exporter bs_studio_pbr_test bs_adipose_fascia_test bs_genotype_skin_test bs_containment_audit_test bs_face_head_test bs_auricle_ear_test bs_nasal_cavity_test bs_pharynx_larynx_test bs_oral_tongue_test bs_lacrimal_tear_test bs_pupil_iris_test bs_hair_system_test bs_hair_xpbd_test bs_extremity_clothing_test bs_procedural_skin_maps_test -j4
           ./build/bs_studio_pbr_test
           ./build/bs_adipose_fascia_test
           ./build/bs_genotype_skin_test
+          ./build/bs_containment_audit_test
           ./build/bs_face_head_test
           ./build/bs_auricle_ear_test
           ./build/bs_nasal_cavity_test
@@ -91,13 +92,13 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
-          AUDIT_TAG: ${{ github.event.inputs.audit_tag || 'v139' }}
+          AUDIT_TAG: ${{ github.event.inputs.audit_tag || 'v140' }}
         run: python3 tools/render_audit_sheets.py "$AUDIT_TAG"
 
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skin-v139-audit-renders
+          name: skin-v140-audit-renders
           path: audit_renders/
           retention-days: 14
 

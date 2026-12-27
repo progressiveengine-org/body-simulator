@@ -1,0 +1,1025 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#include "anatomy/containment_audit.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <limits>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace bs::anatomy {
+namespace {
+
+struct V3 {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+};
+
+inline V3 operator+(const V3& a, const V3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V3 operator-(const V3& a, const V3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V3 operator*(const V3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
+inline float dot3(const V3& a, const V3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline V3 cross3(const V3& a, const V3& b) noexcept {
+  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+inline float len2_3(const V3& a) noexcept { return dot3(a, a); }
+inline float len3(const V3& a) noexcept { return std::sqrt(std::max(0.0f, dot3(a, a))); }
+inline V3 norm3(const V3& a) noexcept {
+  const float l = len3(a);
+  return (l > 1e-8f) ? (a * (1.0f / l)) : V3{0.0f, 0.0f, 1.0f};
+}
+inline float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
+
+inline bool starts_with(std::string_view s, std::string_view pfx) noexcept {
+  return s.size() >= pfx.size() && s.substr(0u, pfx.size()) == pfx;
+}
+inline bool contains_sv(std::string_view s, std::string_view sub) noexcept {
+  return s.find(sub) != std::string_view::npos;
+}
+
+inline int64_t cell_key(int ix, int iy, int iz) noexcept {
+  const int64_t kx = static_cast<int64_t>(ix + 100000);
+  const int64_t ky = static_cast<int64_t>(iy + 100000);
+  const int64_t kz = static_cast<int64_t>(iz + 100000);
+  return ((kx & 0x1FFFFFLL) << 42) | ((ky & 0x1FFFFFLL) << 21) | (kz & 0x1FFFFFLL);
+}
+
+inline int64_t quant_seam_key(const V3& p) noexcept {
+  const int64_t ix = static_cast<int64_t>(std::llround(p.x * 4000.0f)) + 100000;
+  const int64_t iy = static_cast<int64_t>(std::llround(p.y * 4000.0f)) + 100000;
+  const int64_t iz = static_cast<int64_t>(std::llround(p.z * 4000.0f)) + 100000;
+  return ((ix & 0x1FFFFFLL) << 42) | ((iy & 0x1FFFFFLL) << 21) | (iz & 0x1FFFFFLL);
+}
+
+/// Skin shell group classification (CSG union of overlapping regional skin manifolds).
+///   0 = BodySkin (`Skin_IntegumentTorso/Limbs/Perineal`)
+///   1 = HeadSkin (`Skin_HeadFace`)
+///   2 = HandsSkin (`Skin_Hands`)
+///   3 = FeetSkin (`Skin_Feet`)
+///  -1 = Not a skin shell
+int skin_group_for_part(std::string_view name) noexcept {
+  if (name == "Skin_IntegumentTorso" || name == "Skin_IntegumentLimbs" || name == "Skin_IntegumentPerineal") {
+    return 0;
+  }
+  if (name == "Skin_HeadFace") return 1;
+  if (name == "Skin_Hands") return 2;
+  if (name == "Skin_Feet") return 3;
+  return -1;
+}
+
+/// External, orifice-exposed, or cosmetic layers that are legitimately outside the skin envelope.
+bool is_external_or_exempt_part(std::string_view name, BoneMaterialKind mat) noexcept {
+  if (starts_with(name, "Skin_") || starts_with(name, "Hair_") || starts_with(name, "Clothing_") ||
+      starts_with(name, "Cloth_") || starts_with(name, "Gear_") || starts_with(name, "Prop_") ||
+      starts_with(name, "Eyes_") || starts_with(name, "Modesty_") || starts_with(name, "Tears_") ||
+      starts_with(name, "Lacrimal_Tear") || starts_with(name, "Nail")) {
+    return true;
+  }
+  const uint32_t m = static_cast<uint32_t>(mat);
+  if (m == static_cast<uint32_t>(BoneMaterialKind::HumanSkin) ||
+      m == static_cast<uint32_t>(BoneMaterialKind::ScleraCornea) ||
+      m == static_cast<uint32_t>(BoneMaterialKind::IrisBlue) ||
+      m == static_cast<uint32_t>(BoneMaterialKind::KeratinNail) ||
+      m == static_cast<uint32_t>(BoneMaterialKind::ModestyGarment) ||
+      (m >= static_cast<uint32_t>(BoneMaterialKind::HairStrand) &&
+       m <= static_cast<uint32_t>(BoneMaterialKind::CorneaRefractiveDome))) {
+    return true;
+  }
+  return false;
+}
+
+AnatomicalLayerKind classify_part_layer(const ProceduralBoneMesh& pt) noexcept {
+  const std::string_view n = pt.name;
+  if (starts_with(n, "Muscles_")) return AnatomicalLayerKind::Muscle;
+  if (starts_with(n, "Ligaments_")) return AnatomicalLayerKind::Ligament;
+  if (starts_with(n, "Fascia_")) return AnatomicalLayerKind::Fascia;
+  if (starts_with(n, "Adipose_")) return AnatomicalLayerKind::Adipose;
+  if (starts_with(n, "Vascular_")) return AnatomicalLayerKind::Vessel;
+  if (starts_with(n, "Nerves_")) return AnatomicalLayerKind::Nerve;
+  if (starts_with(n, "Lymph_")) return AnatomicalLayerKind::Lymphatic;
+  if (starts_with(n, "Organ_") || starts_with(n, "Oral_") || starts_with(n, "Lacrimal_") ||
+      starts_with(n, "Pharynx_") || starts_with(n, "Larynx_")) {
+    return AnatomicalLayerKind::Organ;
+  }
+  if (starts_with(n, "UpperDentition") || starts_with(n, "LowerDentition") ||
+      starts_with(n, "Teeth") || starts_with(n, "Tooth") ||
+      pt.material == BoneMaterialKind::DentalEnamel || pt.material == BoneMaterialKind::DentalDentin) {
+    return AnatomicalLayerKind::Dentition;
+  }
+  if (starts_with(n, "CostalCartilage") || starts_with(n, "IntervertebralDisc") ||
+      starts_with(n, "PubicSymphysis") || starts_with(n, "Menisc") || starts_with(n, "Labr") ||
+      starts_with(n, "Auricle_") || starts_with(n, "Nasal_") ||
+      pt.material == BoneMaterialKind::CostalCartilage ||
+      pt.material == BoneMaterialKind::IntervertebralDisc ||
+      pt.material == BoneMaterialKind::ArticularCartilage) {
+    return AnatomicalLayerKind::Cartilage;
+  }
+  if (pt.material == BoneMaterialKind::CorticalBone || pt.material == BoneMaterialKind::PubicSymphysis) {
+    return AnatomicalLayerKind::Bone;
+  }
+  return AnatomicalLayerKind::Other;
+}
+
+bool part_is_cranial_head(std::string_view n) noexcept {
+  return n == "Head" || n == "Jaw" || n == "Mandible" || n == "Cranium" || n == "cranium_mandible" ||
+         n == "Hyoid" || n == "C1" || n == "C2" ||
+         starts_with(n, "Frontal") || starts_with(n, "Parietal") || starts_with(n, "Temporal") ||
+         starts_with(n, "Occipital") || starts_with(n, "Sphenoid") || starts_with(n, "Ethmoid") ||
+         starts_with(n, "Maxilla") || starts_with(n, "Zygomatic") || starts_with(n, "Nasal") ||
+         starts_with(n, "Lacrimal") || starts_with(n, "Vomer") || starts_with(n, "Palatine") ||
+         starts_with(n, "UpperDentition") || starts_with(n, "LowerDentition") ||
+         starts_with(n, "Tooth") || starts_with(n, "Teeth") ||
+         starts_with(n, "Oral_") || starts_with(n, "Auricle_") ||
+         starts_with(n, "Pharynx_") || starts_with(n, "Larynx_") ||
+         n == "Adipose_FacialPads" || n == "Muscles_HeadNeck" ||
+         starts_with(n, "Organ_Cerebr") || starts_with(n, "Organ_DeepBrain") ||
+         starts_with(n, "Organ_Meninges");
+}
+
+bool part_is_hand(std::string_view n) noexcept {
+  return starts_with(n, "Hand");
+}
+
+bool part_is_foot(std::string_view n) noexcept {
+  return starts_with(n, "Foot") || starts_with(n, "Tal_") || starts_with(n, "Cal_") ||
+         starts_with(n, "Nav_") || starts_with(n, "Cub_") || contains_sv(n, "Cun_");
+}
+
+bool part_is_oral_internal(std::string_view n) noexcept {
+  return starts_with(n, "UpperDentition") || starts_with(n, "LowerDentition") ||
+         starts_with(n, "Tooth") || starts_with(n, "Teeth") || starts_with(n, "Oral_");
+}
+
+struct ClosestTriResult {
+  V3 point{};
+  float u = 0.0f;
+  float v = 0.0f;
+  float w = 0.0f;
+  float dist2 = 1e30f;
+};
+
+/// Christer Ericson (Real-Time Collision Detection, Sec. 5.1.5) exact closest point on triangle (a, b, c).
+ClosestTriResult closest_point_on_triangle(const V3& p, const V3& a, const V3& b, const V3& c) noexcept {
+  const V3 ab = b - a;
+  const V3 ac = c - a;
+  const V3 ap = p - a;
+  const float d1 = dot3(ab, ap);
+  const float d2 = dot3(ac, ap);
+  if (d1 <= 0.0f && d2 <= 0.0f) return {a, 1.0f, 0.0f, 0.0f, len2_3(p - a)};
+
+  const V3 bp = p - b;
+  const float d3 = dot3(ab, bp);
+  const float d4 = dot3(ac, bp);
+  if (d3 >= 0.0f && d4 <= d3) return {b, 0.0f, 1.0f, 0.0f, len2_3(p - b)};
+
+  const float vc = d1 * d4 - d3 * d2;
+  if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+    const float v = d1 / std::max(1e-12f, d1 - d3);
+    const V3 q = a + ab * v;
+    return {q, 1.0f - v, v, 0.0f, len2_3(p - q)};
+  }
+
+  const V3 cp = p - c;
+  const float d5 = dot3(ab, cp);
+  const float d6 = dot3(ac, cp);
+  if (d6 >= 0.0f && d5 <= d6) return {c, 0.0f, 0.0f, 1.0f, len2_3(p - c)};
+
+  const float vb = d5 * d2 - d1 * d6;
+  if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+    const float w = d2 / std::max(1e-12f, d2 - d6);
+    const V3 q = a + ac * w;
+    return {q, 1.0f - w, 0.0f, w, len2_3(p - q)};
+  }
+
+  const float va = d3 * d6 - d5 * d4;
+  if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+    const float w = (d4 - d3) / std::max(1e-12f, (d4 - d3) + (d5 - d6));
+    const V3 q = b + (c - b) * w;
+    return {q, 0.0f, 1.0f - w, w, len2_3(p - q)};
+  }
+
+  const float denom = 1.0f / std::max(1e-12f, va + vb + vc);
+  const float v = vb * denom;
+  const float w = vc * denom;
+  const float u = 1.0f - v - w;
+  const V3 q = a + ab * v + ac * w;
+  return {q, u, v, w, len2_3(p - q)};
+}
+
+struct SkinTri {
+  V3 a{}, b{}, c{};
+  V3 na{}, nb{}, nc{};
+  V3 fn{};
+  size_t part_idx = 0u;
+  uint32_t i0 = 0u, i1 = 0u, i2 = 0u;
+};
+
+struct SkinShellGrid {
+  bool present = false;
+  float cell_size = 0.016f;
+  V3 bmin{1e9f, 1e9f, 1e9f};
+  V3 bmax{-1e9f, -1e9f, -1e9f};
+  int max_cx = 0;
+  std::vector<SkinTri> tris;
+  std::unordered_map<int64_t, std::vector<uint32_t>> cells;
+  std::vector<uint32_t> stamp;
+  uint32_t cur_stamp = 0u;
+
+  void build(const ProceduralSkeleton& skel, int target_group, float h_m) {
+    cell_size = h_m;
+    tris.clear();
+    cells.clear();
+    bmin = {1e9f, 1e9f, 1e9f};
+    bmax = {-1e9f, -1e9f, -1e9f};
+    present = false;
+
+    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+      const auto& pt = skel.parts[pi];
+      if (skin_group_for_part(pt.name) != target_group) continue;
+      if (pt.positions.empty() || pt.indices.size() < 3u) continue;
+      present = true;
+      const size_t nv = pt.positions.size() / 3u;
+      const bool has_n = (pt.normals.size() == pt.positions.size());
+      const float inv_h = 1.0f / cell_size;
+
+      for (size_t t = 0u; t + 2u < pt.indices.size(); t += 3u) {
+        const uint32_t i0 = pt.indices[t];
+        const uint32_t i1 = pt.indices[t + 1u];
+        const uint32_t i2 = pt.indices[t + 2u];
+        if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+
+        const V3 a{pt.positions[i0 * 3u], pt.positions[i0 * 3u + 1u], pt.positions[i0 * 3u + 2u]};
+        const V3 b{pt.positions[i1 * 3u], pt.positions[i1 * 3u + 1u], pt.positions[i1 * 3u + 2u]};
+        const V3 c{pt.positions[i2 * 3u], pt.positions[i2 * 3u + 1u], pt.positions[i2 * 3u + 2u]};
+        if (!std::isfinite(a.x) || !std::isfinite(b.x) || !std::isfinite(c.x)) continue;
+
+        const V3 cr = cross3(b - a, c - a);
+        const float area2 = len3(cr);
+        if (area2 < 1e-10f) continue;
+        const V3 fn = cr * (1.0f / area2);
+
+        V3 na = has_n ? norm3({pt.normals[i0 * 3u], pt.normals[i0 * 3u + 1u], pt.normals[i0 * 3u + 2u]}) : fn;
+        V3 nb = has_n ? norm3({pt.normals[i1 * 3u], pt.normals[i1 * 3u + 1u], pt.normals[i1 * 3u + 2u]}) : fn;
+        V3 nc = has_n ? norm3({pt.normals[i2 * 3u], pt.normals[i2 * 3u + 1u], pt.normals[i2 * 3u + 2u]}) : fn;
+        // Keep vertex pseudo-normals aligned with outward triangle orientation
+        if (dot3(na, fn) < 0.0f) na = fn;
+        if (dot3(nb, fn) < 0.0f) nb = fn;
+        if (dot3(nc, fn) < 0.0f) nc = fn;
+
+        const uint32_t tid = static_cast<uint32_t>(tris.size());
+        tris.push_back({a, b, c, na, nb, nc, fn, pi, i0, i1, i2});
+
+        const V3 tmin{std::min({a.x, b.x, c.x}), std::min({a.y, b.y, c.y}), std::min({a.z, b.z, c.z})};
+        const V3 tmax{std::max({a.x, b.x, c.x}), std::max({a.y, b.y, c.y}), std::max({a.z, b.z, c.z})};
+        bmin = {std::min(bmin.x, tmin.x), std::min(bmin.y, tmin.y), std::min(bmin.z, tmin.z)};
+        bmax = {std::max(bmax.x, tmax.x), std::max(bmax.y, tmax.y), std::max(bmax.z, tmax.z)};
+
+        const int ix0 = static_cast<int>(std::floor(tmin.x * inv_h));
+        const int ix1 = static_cast<int>(std::floor(tmax.x * inv_h));
+        const int iy0 = static_cast<int>(std::floor(tmin.y * inv_h));
+        const int iy1 = static_cast<int>(std::floor(tmax.y * inv_h));
+        const int iz0 = static_cast<int>(std::floor(tmin.z * inv_h));
+        const int iz1 = static_cast<int>(std::floor(tmax.z * inv_h));
+        for (int ix = ix0; ix <= ix1; ++ix) {
+          for (int iy = iy0; iy <= iy1; ++iy) {
+            for (int iz = iz0; iz <= iz1; ++iz) {
+              cells[cell_key(ix, iy, iz)].push_back(tid);
+            }
+          }
+        }
+      }
+    }
+    stamp.assign(tris.size(), 0u);
+    cur_stamp = 0u;
+    max_cx = present ? static_cast<int>(std::floor(bmax.x / cell_size)) + 1 : 0;
+  }
+
+  struct QueryHit {
+    bool found = false;
+    float signed_dist_m = -999.0f;  // > 0 outside skin, < 0 inside skin
+    float abs_dist_m = 999.0f;
+    V3 closest_pt{};
+    V3 skin_normal{0.0f, 0.0f, 1.0f};
+    size_t skin_part_idx = 0u;
+    int group_idx = -1;
+  };
+
+  /// Ray-casting parity along +X to distinguish deep core vertices (> 32 mm inside torso)
+  /// from catastrophic far-outside vertices in empty air (e.g. between arms/legs).
+  bool is_inside_ray_parity(const V3& p) {
+    if (!present) return false;
+    if (p.x < bmin.x || p.x > bmax.x || p.y < bmin.y || p.y > bmax.y || p.z < bmin.z || p.z > bmax.z) {
+      return false;
+    }
+    const float inv_h = 1.0f / cell_size;
+    const int cx0 = static_cast<int>(std::floor(p.x * inv_h));
+    const int cy = static_cast<int>(std::floor(p.y * inv_h));
+    const int cz = static_cast<int>(std::floor(p.z * inv_h));
+    if (++cur_stamp == 0u) {
+      std::fill(stamp.begin(), stamp.end(), 0u);
+      cur_stamp = 1u;
+    }
+    // Slight deterministic micro-jitter in Y/Z prevents edge-coplanar ray grazing degeneracies
+    const float py = p.y + 1.37e-5f;
+    const float pz = p.z + 2.11e-5f;
+    int hits = 0;
+    for (int cx = cx0; cx <= max_cx; ++cx) {
+      const auto it = cells.find(cell_key(cx, cy, cz));
+      if (it == cells.end()) continue;
+      for (uint32_t tid : it->second) {
+        if (stamp[tid] == cur_stamp) continue;
+        stamp[tid] = cur_stamp;
+        const auto& tr = tris[tid];
+        // Moller-Trumbore specialized for ray origin (p.x, py, pz) along +X (1, 0, 0)
+        const V3 e1 = tr.b - tr.a;
+        const V3 e2 = tr.c - tr.a;
+        // h = cross((1,0,0), e2) = (0, -e2.z, e2.y)
+        const float a_det = -e1.y * e2.z + e1.z * e2.y;
+        if (std::fabs(a_det) < 1e-10f) continue;
+        const float f = 1.0f / a_det;
+        const V3 s{p.x - tr.a.x, py - tr.a.y, pz - tr.a.z};
+        const float u = f * (-s.y * e2.z + s.z * e2.y);
+        if (u < 0.0f || u > 1.0f) continue;
+        const V3 q = cross3(s, e1);
+        const float v = f * q.x;
+        if (v < 0.0f || (u + v) > 1.0f) continue;
+        const float t_ray = f * dot3(e2, q);
+        if (t_ray > 1e-6f) ++hits;
+      }
+    }
+    return (hits & 1) != 0;
+  }
+
+  QueryHit query_local(const V3& p, int group_id, int max_ring = 2) {
+    QueryHit out{};
+    out.group_idx = group_id;
+    if (!present) return out;
+    const float margin = static_cast<float>(max_ring + 1) * cell_size;
+    if (p.x < bmin.x - margin || p.x > bmax.x + margin ||
+        p.y < bmin.y - margin || p.y > bmax.y + margin ||
+        p.z < bmin.z - margin || p.z > bmax.z + margin) {
+      return out;
+    }
+
+    const float inv_h = 1.0f / cell_size;
+    const int cx = static_cast<int>(std::floor(p.x * inv_h));
+    const int cy = static_cast<int>(std::floor(p.y * inv_h));
+    const int cz = static_cast<int>(std::floor(p.z * inv_h));
+
+    if (++cur_stamp == 0u) {
+      std::fill(stamp.begin(), stamp.end(), 0u);
+      cur_stamp = 1u;
+    }
+
+    float best_d2 = 1e30f;
+    uint32_t best_tid = 0u;
+    ClosestTriResult best_res{};
+    bool any = false;
+
+    for (int ring = 1; ring <= max_ring; ++ring) {
+      for (int dx = -ring; dx <= ring; ++dx) {
+        for (int dy = -ring; dy <= ring; ++dy) {
+          for (int dz = -ring; dz <= ring; ++dz) {
+            if (ring > 1 && std::abs(dx) < ring && std::abs(dy) < ring && std::abs(dz) < ring) continue;
+            const auto it = cells.find(cell_key(cx + dx, cy + dy, cz + dz));
+            if (it == cells.end()) continue;
+            for (uint32_t tid : it->second) {
+              if (stamp[tid] == cur_stamp) continue;
+              stamp[tid] = cur_stamp;
+              const auto& tr = tris[tid];
+              const auto r = closest_point_on_triangle(p, tr.a, tr.b, tr.c);
+              if (r.dist2 < best_d2) {
+                best_d2 = r.dist2;
+                best_tid = tid;
+                best_res = r;
+                any = true;
+              }
+            }
+          }
+        }
+      }
+      // Early exit: if closest triangle found in ring 1 is strictly closer than cell_size, ring 2 cannot beat it!
+      if (any && best_d2 < cell_size * cell_size * 0.90f) break;
+    }
+
+    if (!any) return out;
+    const auto& tr = tris[best_tid];
+    const float dist = std::sqrt(std::max(0.0f, best_d2));
+    // Bærentzen-Aanæs angle-weighted pseudonormal: face normal in interior, smooth outward vertex normal on edges/verts
+    const bool on_interior = (best_res.u > 1e-4f && best_res.v > 1e-4f && best_res.w > 1e-4f);
+    const V3 n_pseudo = on_interior
+                            ? tr.fn
+                            : norm3(tr.na * best_res.u + tr.nb * best_res.v + tr.nc * best_res.w);
+    const float proj = dot3(p - best_res.point, n_pseudo);
+
+    out.found = true;
+    out.abs_dist_m = dist;
+    out.signed_dist_m = (proj > 0.0f) ? dist : -dist;
+    out.closest_pt = best_res.point;
+    out.skin_normal = n_pseudo;
+    out.skin_part_idx = tr.part_idx;
+    return out;
+  }
+};
+
+struct EnvelopeIndex {
+  std::array<SkinShellGrid, 4> groups;
+  size_t skin_parts = 0u;
+  size_t skin_tris = 0u;
+  V3 global_bmin{1e9f, 1e9f, 1e9f};
+  V3 global_bmax{-1e9f, -1e9f, -1e9f};
+
+  void build(const ProceduralSkeleton& skel) {
+    skin_parts = 0u;
+    skin_tris = 0u;
+    global_bmin = {1e9f, 1e9f, 1e9f};
+    global_bmax = {-1e9f, -1e9f, -1e9f};
+    for (const auto& pt : skel.parts) {
+      if (skin_group_for_part(pt.name) >= 0 && !pt.positions.empty() && pt.indices.size() >= 3u) {
+        ++skin_parts;
+      }
+    }
+    const float cell_h[4] = {0.018f, 0.012f, 0.008f, 0.009f};
+    for (int g = 0; g < 4; ++g) {
+      groups[static_cast<size_t>(g)].build(skel, g, cell_h[g]);
+      const auto& gr = groups[static_cast<size_t>(g)];
+      if (gr.present) {
+        skin_tris += gr.tris.size();
+        global_bmin = {std::min(global_bmin.x, gr.bmin.x), std::min(global_bmin.y, gr.bmin.y),
+                       std::min(global_bmin.z, gr.bmin.z)};
+        global_bmax = {std::max(global_bmax.x, gr.bmax.x), std::max(global_bmax.y, gr.bmax.y),
+                       std::max(global_bmax.z, gr.bmax.z)};
+      }
+    }
+  }
+
+  /// Evaluates CSG-union signed distance `min_g SDF_g(p)` across all present overlapping skin manifolds.
+  /// Negative = strictly inside skin envelope; Positive = protruding outside skin!
+  SkinShellGrid::QueryHit query_union(const V3& p) {
+    SkinShellGrid::QueryHit best{};
+    bool any_local = false;
+    for (int g = 0; g < 4; ++g) {
+      auto& gr = groups[static_cast<size_t>(g)];
+      if (!gr.present) continue;
+      const auto h = gr.query_local(p, g, 2);
+      if (!h.found) continue;
+      if (!any_local || h.signed_dist_m < best.signed_dist_m) {
+        best = h;
+        any_local = true;
+      }
+    }
+    if (any_local) return best;
+
+    // Far from all skin surfaces (> ~32 mm): check ray parity against enclosing skin groups!
+    for (int g = 0; g < 4; ++g) {
+      if (groups[static_cast<size_t>(g)].is_inside_ray_parity(p)) {
+        best.found = true;
+        best.signed_dist_m = -0.040f;  // Deeply enclosed inside body core (> 40 mm clearance)
+        best.abs_dist_m = 0.040f;
+        best.group_idx = g;
+        return best;
+      }
+    }
+
+    // Outside ALL skin groups by > 32 mm: report exact distance to global skin AABB (catastrophic poke-through!)
+    const float dx = std::max({global_bmin.x - p.x, 0.0f, p.x - global_bmax.x});
+    const float dy = std::max({global_bmin.y - p.y, 0.0f, p.y - global_bmax.y});
+    const float dz = std::max({global_bmin.z - p.z, 0.0f, p.z - global_bmax.z});
+    const float aabb_d = std::sqrt(dx * dx + dy * dy + dz * dz);
+    best.found = true;
+    best.signed_dist_m = std::max(0.032f, aabb_d);
+    best.abs_dist_m = best.signed_dist_m;
+    best.closest_pt = p;
+    best.skin_normal = {0.0f, 0.0f, 1.0f};
+    best.group_idx = 0;
+    return best;
+  }
+};
+
+bool should_audit_part(
+    const ProceduralBoneMesh& pt,
+    const EnvelopeIndex& env,
+    const ContainmentAuditOptions& opt,
+    AnatomicalLayerKind& out_kind) noexcept {
+  if (pt.positions.empty()) return false;
+  if (is_external_or_exempt_part(pt.name, pt.material)) return false;
+
+  // Skip regional structures whose corresponding skin shell was NOT attached to this skeleton
+  if (!env.groups[1].present && part_is_cranial_head(pt.name)) return false;
+  if (!env.groups[2].present && part_is_hand(pt.name)) return false;
+  if (!env.groups[3].present && part_is_foot(pt.name)) return false;
+  if (opt.allow_open_oral_aperture && part_is_oral_internal(pt.name)) return false;
+
+  out_kind = classify_part_layer(pt);
+  switch (out_kind) {
+    case AnatomicalLayerKind::Bone:
+    case AnatomicalLayerKind::Cartilage:
+      return opt.check_bones_and_cartilage;
+    case AnatomicalLayerKind::Dentition:
+      return opt.check_dentition;
+    case AnatomicalLayerKind::Muscle:
+    case AnatomicalLayerKind::Ligament:
+      return opt.check_muscles_and_ligaments;
+    case AnatomicalLayerKind::Vessel:
+    case AnatomicalLayerKind::Nerve:
+    case AnatomicalLayerKind::Lymphatic:
+    case AnatomicalLayerKind::Organ:
+      return opt.check_organs_vessels_nerves;
+    case AnatomicalLayerKind::Fascia:
+    case AnatomicalLayerKind::Adipose:
+      return opt.check_fascia_and_adipose;
+    case AnatomicalLayerKind::Other:
+    default:
+      return opt.check_bones_and_cartilage;
+  }
+}
+
+/// Checks if a vertex falls outside open cuffs of a partial skin build (when Head/Hands/Feet aren't attached).
+bool vertex_outside_partial_skin_cuffs(const V3& p, const EnvelopeIndex& env) noexcept {
+  if (!env.groups[0].present) return false;
+  const auto& body = env.groups[0];
+  if (!env.groups[1].present && p.y > body.bmax.y - 0.018f) return true;  // Open neck cuff
+  if (!env.groups[3].present && p.y < body.bmin.y + 0.025f) return true;  // Open ankle cuff
+  if (!env.groups[2].present && std::fabs(p.x) > 0.16f && p.y < body.bmin.y + 0.78f && p.y > body.bmin.y + 0.50f) {
+    // Open wrist cuff on arms when HandsSkin is absent
+    if (p.y < body.bmin.y + 0.74f && std::fabs(p.x) > 0.24f) return true;
+  }
+  return false;
+}
+
+void recompute_smooth_normals(ProceduralBoneMesh& m) {
+  const size_t nv = m.positions.size() / 3u;
+  if (nv == 0u || m.indices.size() < 3u) return;
+  std::vector<V3> acc(nv, {0.0f, 0.0f, 0.0f});
+  for (size_t t = 0u; t + 2u < m.indices.size(); t += 3u) {
+    const uint32_t i0 = m.indices[t];
+    const uint32_t i1 = m.indices[t + 1u];
+    const uint32_t i2 = m.indices[t + 2u];
+    if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+    const V3 p0{m.positions[i0 * 3u], m.positions[i0 * 3u + 1u], m.positions[i0 * 3u + 2u]};
+    const V3 p1{m.positions[i1 * 3u], m.positions[i1 * 3u + 1u], m.positions[i1 * 3u + 2u]};
+    const V3 p2{m.positions[i2 * 3u], m.positions[i2 * 3u + 1u], m.positions[i2 * 3u + 2u]};
+    const V3 fn = cross3(p1 - p0, p2 - p0);
+    acc[i0] = acc[i0] + fn;
+    acc[i1] = acc[i1] + fn;
+    acc[i2] = acc[i2] + fn;
+  }
+  m.normals.resize(nv * 3u);
+  for (size_t i = 0u; i < nv; ++i) {
+    const V3 nn = norm3(acc[i]);
+    m.normals[i * 3u] = nn.x;
+    m.normals[i * 3u + 1u] = nn.y;
+    m.normals[i * 3u + 2u] = nn.z;
+  }
+}
+
+void unify_torso_limb_seam_normals(ProceduralBoneMesh* tor, ProceduralBoneMesh* lmb) {
+  if (!tor || !lmb || tor->positions.empty() || lmb->positions.empty()) return;
+  std::unordered_map<int64_t, V3> seam_n;
+  auto push_n = [&](const ProceduralBoneMesh& m) {
+    const size_t nv = m.positions.size() / 3u;
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
+      const V3 n{m.normals[i * 3u], m.normals[i * 3u + 1u], m.normals[i * 3u + 2u]};
+      auto& a = seam_n[quant_seam_key(p)];
+      a = a + n;
+    }
+  };
+  push_n(*tor);
+  push_n(*lmb);
+  for (auto& kv : seam_n) kv.second = norm3(kv.second);
+  auto apply_n = [&](ProceduralBoneMesh& m) {
+    const size_t nv = m.positions.size() / 3u;
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 p{m.positions[i * 3u], m.positions[i * 3u + 1u], m.positions[i * 3u + 2u]};
+      const auto it = seam_n.find(quant_seam_key(p));
+      if (it != seam_n.end()) {
+        m.normals[i * 3u] = it->second.x;
+        m.normals[i * 3u + 1u] = it->second.y;
+        m.normals[i * 3u + 2u] = it->second.z;
+      }
+    }
+  };
+  apply_n(*tor);
+  apply_n(*lmb);
+}
+
+inline float wendland_c2(float r01) noexcept {
+  if (r01 >= 1.0f) return 0.0f;
+  const float q = 1.0f - r01;
+  const float q2 = q * q;
+  return q2 * q2 * (1.0f + 4.0f * r01);
+}
+
+}  // namespace
+
+const char* anatomical_layer_kind_name(AnatomicalLayerKind kind) noexcept {
+  switch (kind) {
+    case AnatomicalLayerKind::Bone: return "Bone";
+    case AnatomicalLayerKind::Cartilage: return "Cartilage";
+    case AnatomicalLayerKind::Dentition: return "Dentition";
+    case AnatomicalLayerKind::Muscle: return "Muscle";
+    case AnatomicalLayerKind::Ligament: return "Ligament";
+    case AnatomicalLayerKind::Fascia: return "Fascia";
+    case AnatomicalLayerKind::Adipose: return "Adipose";
+    case AnatomicalLayerKind::Vessel: return "Vessel";
+    case AnatomicalLayerKind::Nerve: return "Nerve";
+    case AnatomicalLayerKind::Lymphatic: return "Lymphatic";
+    case AnatomicalLayerKind::Organ: return "Organ";
+    case AnatomicalLayerKind::Other:
+    default: return "Other";
+  }
+}
+
+void print_containment_report(
+    const ContainmentAuditReport& report,
+    const std::string& context_label,
+    size_t max_lines) {
+  if (!report.has_skin_envelope) return;
+  if (report.clean_all) {
+    std::printf("[CONTAINMENT OK] %-24s: 0 poke-throughs, 0 thin warnings (%zu parts, %zu verts, min_clr=%.2f mm)\n",
+                context_label.c_str(), report.parts_audited, report.vertices_audited, report.global_min_clearance_mm);
+    return;
+  }
+  const char* hdr = (report.error_part_count > 0u) ? "[CONTAINMENT ERROR]" : "[CONTAINMENT WARNING]";
+  std::fprintf(stderr,
+               "%s %-24s: %zu POKE-THROUGH parts (%zu verts, max=+%.2f mm) | %zu THIN-CLEARANCE parts (%zu verts, min=%.2f mm)\n",
+               hdr, context_label.c_str(), report.error_part_count, report.total_poke_vertices,
+               report.global_max_poke_mm, report.warning_part_count, report.total_thin_vertices,
+               report.global_min_clearance_mm);
+  const size_t n_show = std::min(max_lines, report.issues.size());
+  for (size_t i = 0u; i < n_show; ++i) {
+    const auto& iss = report.issues[i];
+    const char* sev = (iss.severity == ContainmentSeverity::PokeThroughError) ? "POKE" : "THIN";
+    std::fprintf(stderr,
+                 "  [%s] %-26s (%-9s) vs %-22s: poke_v=%4zu (max=+%.2f mm) thin_v=%4zu (min=%.2f mm) @ (%.3f, %.3f, %.3f)\n",
+                 sev, iss.part_name.c_str(), anatomical_layer_kind_name(iss.layer_kind),
+                 iss.nearest_skin_part.c_str(), iss.poke_through_vertices, iss.max_poke_mm,
+                 iss.thin_clearance_vertices, iss.min_clearance_mm,
+                 iss.worst_pos_m[0], iss.worst_pos_m[1], iss.worst_pos_m[2]);
+  }
+  if (report.issues.size() > n_show) {
+    std::fprintf(stderr, "  ... (%zu additional containment issues omitted)\n", report.issues.size() - n_show);
+  }
+}
+
+ContainmentAuditReport audit_skin_containment(
+    const ProceduralSkeleton& skel,
+    const ContainmentAuditOptions& opt) {
+  ContainmentAuditReport rep{};
+  EnvelopeIndex env{};
+  env.build(skel);
+  rep.skin_parts_indexed = env.skin_parts;
+  rep.skin_triangles_indexed = env.skin_tris;
+  rep.has_skin_envelope = (env.skin_parts > 0u && env.skin_tris > 0u);
+  if (!rep.has_skin_envelope) return rep;
+
+  const float poke_tol_m = std::max(0.0f, opt.poke_tolerance_mm) * 0.001f;
+  const float thin_warn_m = std::max(0.0f, opt.thin_warning_mm) * 0.001f;
+
+  for (const auto& pt : skel.parts) {
+    AnatomicalLayerKind kind = AnatomicalLayerKind::Other;
+    if (!should_audit_part(pt, env, opt, kind)) continue;
+
+    const size_t nv = pt.positions.size() / 3u;
+    if (nv == 0u) continue;
+    ++rep.parts_audited;
+    rep.vertices_audited += nv;
+
+    PartContainmentIssue iss{};
+    iss.part_name = pt.name;
+    iss.layer_kind = kind;
+    iss.total_vertices = nv;
+    iss.min_clearance_mm = 999.0f;
+    float worst_sd_m = -999.0f;
+
+    for (size_t i = 0u; i < nv; ++i) {
+      const V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
+      if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+      if (vertex_outside_partial_skin_cuffs(p, env)) continue;
+
+      const auto h = env.query_union(p);
+      if (!h.found) continue;
+      const float sd_m = h.signed_dist_m;  // > 0 outside skin, < 0 inside skin
+      const float clr_mm = -sd_m * 1000.0f;
+
+      if (sd_m > poke_tol_m) {
+        ++iss.poke_through_vertices;
+        iss.max_poke_mm = std::max(iss.max_poke_mm, sd_m * 1000.0f);
+      } else if (sd_m > -thin_warn_m) {
+        ++iss.thin_clearance_vertices;
+      }
+
+      if (sd_m > worst_sd_m) {
+        worst_sd_m = sd_m;
+        iss.min_clearance_mm = clr_mm;
+        iss.worst_pos_m = {p.x, p.y, p.z};
+        iss.worst_skin_normal = {h.skin_normal.x, h.skin_normal.y, h.skin_normal.z};
+        if (h.skin_part_idx < skel.parts.size()) {
+          iss.nearest_skin_part = skel.parts[h.skin_part_idx].name;
+        }
+      }
+    }
+
+    rep.global_min_clearance_mm = std::min(rep.global_min_clearance_mm, iss.min_clearance_mm);
+    if (iss.poke_through_vertices > 0u) {
+      iss.severity = ContainmentSeverity::PokeThroughError;
+      ++rep.error_part_count;
+      rep.total_poke_vertices += iss.poke_through_vertices;
+      rep.global_max_poke_mm = std::max(rep.global_max_poke_mm, iss.max_poke_mm);
+      rep.issues.push_back(std::move(iss));
+    } else if (iss.thin_clearance_vertices > 0u) {
+      iss.severity = ContainmentSeverity::ThinClearanceWarning;
+      ++rep.warning_part_count;
+      rep.total_thin_vertices += iss.thin_clearance_vertices;
+      rep.issues.push_back(std::move(iss));
+    }
+  }
+
+  std::sort(rep.issues.begin(), rep.issues.end(), [](const PartContainmentIssue& a, const PartContainmentIssue& b) {
+    if (a.severity != b.severity) return static_cast<uint8_t>(a.severity) > static_cast<uint8_t>(b.severity);
+    if (a.max_poke_mm != b.max_poke_mm) return a.max_poke_mm > b.max_poke_mm;
+    return a.min_clearance_mm < b.min_clearance_mm;
+  });
+
+  rep.clean_no_poke_through = (rep.error_part_count == 0u);
+  rep.clean_all = (rep.error_part_count == 0u && rep.warning_part_count == 0u);
+  if (opt.emit_console_warnings) {
+    print_containment_report(rep, opt.context_label, opt.max_console_lines);
+  }
+  return rep;
+}
+
+ContainmentClearanceResult enforce_skin_containment_clearance(
+    ProceduralSkeleton& skel,
+    const ContainmentClearanceOptions& opt) {
+  ContainmentClearanceResult out{};
+
+  ContainmentAuditOptions aopt{};
+  aopt.thin_warning_mm = std::min(1.8f, opt.target_soft_tissue_clearance_mm);
+  aopt.check_bones_and_cartilage = true;
+  aopt.check_dentition = true;
+  aopt.check_muscles_and_ligaments = opt.check_muscles_and_ligaments;
+  aopt.check_organs_vessels_nerves = opt.check_organs_vessels_nerves;
+  aopt.allow_open_oral_aperture = opt.allow_open_oral_aperture;
+  aopt.emit_console_warnings = opt.emit_console_warnings;
+  aopt.max_console_lines = opt.max_console_lines;
+  aopt.context_label = opt.context_label + " (RAW)";
+
+  out.raw_before = audit_skin_containment(skel, aopt);
+  if (!out.raw_before.has_skin_envelope || out.raw_before.clean_all) {
+    out.resolved_after = out.raw_before;
+    return out;
+  }
+
+  const float max_push_m = std::max(0.002f, opt.max_vertex_push_mm * 0.001f);
+  const int passes = std::clamp(opt.max_passes, 1, 3);
+
+  // Locate SAT counterparts for synchronized sub-dermal clearance when requested
+  ProceduralBoneMesh* sat_tor = nullptr;
+  ProceduralBoneMesh* sat_lmb = nullptr;
+  ProceduralBoneMesh* skin_tor = nullptr;
+  ProceduralBoneMesh* skin_lmb = nullptr;
+  for (auto& pt : skel.parts) {
+    if (pt.name == "Adipose_TorsoSubcutaneous") sat_tor = &pt;
+    else if (pt.name == "Adipose_LimbsGluteal") sat_lmb = &pt;
+    else if (pt.name == "Skin_IntegumentTorso") skin_tor = &pt;
+    else if (pt.name == "Skin_IntegumentLimbs") skin_lmb = &pt;
+  }
+
+  std::vector<uint8_t> ever_adjusted_part(skel.parts.size(), 0u);
+  std::vector<std::vector<float>> total_push_per_part(skel.parts.size());
+  for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+    if (skin_group_for_part(skel.parts[pi].name) >= 0) {
+      total_push_per_part[pi].assign(skel.parts[pi].positions.size() / 3u, 0.0f);
+    }
+  }
+
+  for (int pass = 0; pass < passes; ++pass) {
+    EnvelopeIndex env{};
+    env.build(skel);
+    if (env.skin_parts == 0u || env.skin_tris == 0u) break;
+
+    // Build spatial hash of skin VERTICES per skin part for fast C2 Wendland radial splatting
+    struct SkinVertGrid {
+      size_t part_idx = 0u;
+      int group_id = -1;
+      float radius_m = 0.024f;
+      float cell_h = 0.024f;
+      std::unordered_map<int64_t, std::vector<uint32_t>> vcells;
+      std::vector<float> push_m;
+    };
+    std::vector<SkinVertGrid> sgrids;
+    std::unordered_map<size_t, size_t> part_to_sg;
+    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+      const int g = skin_group_for_part(skel.parts[pi].name);
+      if (g < 0 || skel.parts[pi].positions.empty()) continue;
+      SkinVertGrid sg{};
+      sg.part_idx = pi;
+      sg.group_id = g;
+      sg.radius_m = (g == 0) ? (opt.body_smooth_radius_mm * 0.001f)
+                             : ((g == 1) ? (opt.head_smooth_radius_mm * 0.001f)
+                                         : (opt.extremity_smooth_radius_mm * 0.001f));
+      sg.cell_h = std::max(0.006f, sg.radius_m);
+      const float inv_h = 1.0f / sg.cell_h;
+      const size_t nv = skel.parts[pi].positions.size() / 3u;
+      sg.push_m.assign(nv, 0.0f);
+      for (size_t vi = 0u; vi < nv; ++vi) {
+        const float x = skel.parts[pi].positions[vi * 3u];
+        const float y = skel.parts[pi].positions[vi * 3u + 1u];
+        const float z = skel.parts[pi].positions[vi * 3u + 2u];
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+        const int ix = static_cast<int>(std::floor(x * inv_h));
+        const int iy = static_cast<int>(std::floor(y * inv_h));
+        const int iz = static_cast<int>(std::floor(z * inv_h));
+        sg.vcells[cell_key(ix, iy, iz)].push_back(static_cast<uint32_t>(vi));
+      }
+      part_to_sg[pi] = sgrids.size();
+      sgrids.push_back(std::move(sg));
+    }
+
+    bool any_splat = false;
+    for (const auto& pt : skel.parts) {
+      AnatomicalLayerKind kind = AnatomicalLayerKind::Other;
+      if (!should_audit_part(pt, env, aopt, kind)) continue;
+      const bool is_rigid = (kind == AnatomicalLayerKind::Bone ||
+                             kind == AnatomicalLayerKind::Cartilage ||
+                             kind == AnatomicalLayerKind::Dentition);
+      const float target_m = (is_rigid ? opt.target_bone_clearance_mm : opt.target_soft_tissue_clearance_mm) * 0.001f;
+      const size_t nv = pt.positions.size() / 3u;
+      for (size_t i = 0u; i < nv; ++i) {
+        const V3 p{pt.positions[i * 3u], pt.positions[i * 3u + 1u], pt.positions[i * 3u + 2u]};
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) continue;
+        if (vertex_outside_partial_skin_cuffs(p, env)) continue;
+
+        const auto h = env.query_union(p);
+        if (!h.found || h.signed_dist_m <= -target_m) continue;
+        const auto sgit = part_to_sg.find(h.skin_part_idx);
+        if (sgit == part_to_sg.end()) continue;
+
+        auto& sg = sgrids[sgit->second];
+        const auto& smesh = skel.parts[sg.part_idx];
+        const bool has_n = (smesh.normals.size() == smesh.positions.size());
+        const float need_m = std::min(max_push_m, (h.signed_dist_m + target_m) * (pass == 0 ? 1.06f : 1.04f));
+        if (need_m <= 1e-5f) continue;
+
+        const V3 q = h.closest_pt;
+        const V3 push_dir = norm3(h.skin_normal);
+        const float inv_h = 1.0f / sg.cell_h;
+        const int cx = static_cast<int>(std::floor(q.x * inv_h));
+        const int cy = static_cast<int>(std::floor(q.y * inv_h));
+        const int cz = static_cast<int>(std::floor(q.z * inv_h));
+        const float inv_r = 1.0f / sg.radius_m;
+
+        for (int dx = -1; dx <= 1; ++dx) {
+          for (int dy = -1; dy <= 1; ++dy) {
+            for (int dz = -1; dz <= 1; ++dz) {
+              const auto cit = sg.vcells.find(cell_key(cx + dx, cy + dy, cz + dz));
+              if (cit == sg.vcells.end()) continue;
+              for (uint32_t vi : cit->second) {
+                const V3 sv{smesh.positions[vi * 3u], smesh.positions[vi * 3u + 1u], smesh.positions[vi * 3u + 2u]};
+                const float d = len3(sv - q);
+                if (d >= sg.radius_m) continue;
+                float align = 1.0f;
+                if (has_n) {
+                  const V3 sn = norm3({smesh.normals[vi * 3u], smesh.normals[vi * 3u + 1u], smesh.normals[vi * 3u + 2u]});
+                  align = clamp01((dot3(sn, push_dir) - 0.15f) / 0.85f);
+                  if (align <= 0.01f) continue;
+                }
+                const float w = wendland_c2(d * inv_r) * align;
+                const float cand = need_m * w;
+                if (cand > sg.push_m[vi]) {
+                  sg.push_m[vi] = cand;
+                  any_splat = true;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    if (!any_splat) break;
+
+    // Weld torso/limb seam push values so the torso-to-limb skin boundary never cracks!
+    std::unordered_map<int64_t, float> seam_push;
+    for (const auto& sg : sgrids) {
+      if (sg.group_id != 0) continue;
+      const auto& sm = skel.parts[sg.part_idx];
+      const size_t nv = sm.positions.size() / 3u;
+      for (size_t vi = 0u; vi < nv; ++vi) {
+        if (sg.push_m[vi] <= 0.0f) continue;
+        const V3 p{sm.positions[vi * 3u], sm.positions[vi * 3u + 1u], sm.positions[vi * 3u + 2u]};
+        const int64_t k = quant_seam_key(p);
+        auto it = seam_push.find(k);
+        if (it == seam_push.end() || sg.push_m[vi] > it->second) seam_push[k] = sg.push_m[vi];
+      }
+    }
+    for (auto& sg : sgrids) {
+      if (sg.group_id != 0) continue;
+      const auto& sm = skel.parts[sg.part_idx];
+      const size_t nv = sm.positions.size() / 3u;
+      for (size_t vi = 0u; vi < nv; ++vi) {
+        const V3 p{sm.positions[vi * 3u], sm.positions[vi * 3u + 1u], sm.positions[vi * 3u + 2u]};
+        const auto it = seam_push.find(quant_seam_key(p));
+        if (it != seam_push.end()) sg.push_m[vi] = std::max(sg.push_m[vi], it->second);
+      }
+    }
+
+    // Apply C1/C2 Laplacian smoothing of displacement field & displace vertices cleanly along outward normals
+    for (auto& sg : sgrids) {
+      auto& sm = skel.parts[sg.part_idx];
+      const size_t nv = sm.positions.size() / 3u;
+      if (nv == 0u || sm.normals.size() != sm.positions.size()) continue;
+      for (int it = 0; it < std::max(0, opt.laplacian_smooth_iters); ++it) {
+        std::vector<float> sum(nv, 0.0f);
+        std::vector<uint32_t> deg(nv, 0u);
+        for (size_t t = 0u; t + 2u < sm.indices.size(); t += 3u) {
+          const uint32_t i0 = sm.indices[t];
+          const uint32_t i1 = sm.indices[t + 1u];
+          const uint32_t i2 = sm.indices[t + 2u];
+          if (i0 >= nv || i1 >= nv || i2 >= nv) continue;
+          sum[i0] += sg.push_m[i1] + sg.push_m[i2]; deg[i0] += 2u;
+          sum[i1] += sg.push_m[i0] + sg.push_m[i2]; deg[i1] += 2u;
+          sum[i2] += sg.push_m[i0] + sg.push_m[i1]; deg[i2] += 2u;
+        }
+        for (size_t vi = 0u; vi < nv; ++vi) {
+          if (deg[vi] > 0u) {
+            const float avg = sum[vi] / static_cast<float>(deg[vi]);
+            // Preserve local clearance peaks while feathering skirts smoothly!
+            sg.push_m[vi] = std::max(sg.push_m[vi] * 0.90f, 0.55f * sg.push_m[vi] + 0.45f * avg);
+          }
+        }
+      }
+
+      // Re-weld torso/limb seams after smoothing so shared boundary vertices stay bit-exact!
+      if (sg.group_id == 0) {
+        for (size_t vi = 0u; vi < nv; ++vi) {
+          const V3 p{sm.positions[vi * 3u], sm.positions[vi * 3u + 1u], sm.positions[vi * 3u + 2u]};
+          const auto it = seam_push.find(quant_seam_key(p));
+          if (it != seam_push.end()) sg.push_m[vi] = std::max(sg.push_m[vi], it->second);
+        }
+      }
+
+      ProceduralBoneMesh* sat_match = nullptr;
+      if (opt.also_update_underlying_sat) {
+        if (&sm == skin_tor && sat_tor && sat_tor->positions.size() == sm.positions.size()) sat_match = sat_tor;
+        if (&sm == skin_lmb && sat_lmb && sat_lmb->positions.size() == sm.positions.size()) sat_match = sat_lmb;
+      }
+
+      bool part_modified = false;
+      for (size_t vi = 0u; vi < nv; ++vi) {
+        const float rem_cap = std::max(0.0f, max_push_m - total_push_per_part[sg.part_idx][vi]);
+        const float dp = std::min(sg.push_m[vi], rem_cap);
+        if (dp <= 1e-6f) continue;
+        const V3 n = norm3({sm.normals[vi * 3u], sm.normals[vi * 3u + 1u], sm.normals[vi * 3u + 2u]});
+        sm.positions[vi * 3u] += n.x * dp;
+        sm.positions[vi * 3u + 1u] += n.y * dp;
+        sm.positions[vi * 3u + 2u] += n.z * dp;
+        if (sat_match) {
+          const float sat_dp = dp * 0.85f;
+          sat_match->positions[vi * 3u] += n.x * sat_dp;
+          sat_match->positions[vi * 3u + 1u] += n.y * sat_dp;
+          sat_match->positions[vi * 3u + 2u] += n.z * sat_dp;
+        }
+        total_push_per_part[sg.part_idx][vi] += dp;
+        part_modified = true;
+      }
+      if (part_modified) {
+        recompute_smooth_normals(sm);
+        if (sat_match) recompute_smooth_normals(*sat_match);
+        ever_adjusted_part[sg.part_idx] = 1u;
+      }
+    }
+
+    if (skin_tor && skin_lmb) unify_torso_limb_seam_normals(skin_tor, skin_lmb);
+    if (sat_tor && sat_lmb && opt.also_update_underlying_sat) unify_torso_limb_seam_normals(sat_tor, sat_lmb);
+  }
+
+  for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+    if (!ever_adjusted_part[pi]) continue;
+    for (float p_m : total_push_per_part[pi]) {
+      if (p_m > 1e-5f) {
+        ++out.skin_vertices_adjusted;
+        out.max_skin_push_mm = std::max(out.max_skin_push_mm, p_m * 1000.0f);
+      }
+    }
+  }
+
+  aopt.context_label = opt.context_label + " (RESOLVED)";
+  out.resolved_after = audit_skin_containment(skel, aopt);
+  if (opt.emit_console_warnings) {
+    std::printf("[CONTAINMENT SOLVER] %-20s: raw(err=%zu, warn=%zu, max=+%.2f mm) -> resolved(err=%zu, warn=%zu, max=+%.2f mm) | adjusted %zu skin verts (max push=%.2f mm)\n",
+                opt.context_label.c_str(),
+                out.raw_before.error_part_count, out.raw_before.warning_part_count, out.raw_before.global_max_poke_mm,
+                out.resolved_after.error_part_count, out.resolved_after.warning_part_count, out.resolved_after.global_max_poke_mm,
+                out.skin_vertices_adjusted, out.max_skin_push_mm);
+  }
+  return out;
+}
+
+}  // namespace bs::anatomy

@@ -166,6 +166,28 @@ select { background: var(--bg); color: var(--text); border: 1px solid var(--bord
   background: var(--amber); color: #11161f; border: none; border-radius: 99px;
   padding: 2px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer;
 }
+#containment-pill {
+  position: absolute; left: 50%; transform: translateX(-50%); top: 86px; z-index: 15;
+  display: none; align-items: center; gap: 7px;
+  background: rgba(34, 16, 18, 0.94); border: 1px solid #ff6b6b; border-radius: 99px;
+  padding: 4px 10px; font-size: 11px; color: #ffd0d0; box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+}
+#containment-pill.warn { background: rgba(32, 24, 12, 0.94); border-color: var(--amber); color: #ffe2a4; }
+#containment-pill.ok { background: rgba(12, 30, 22, 0.92); border-color: var(--green); color: #b7f5d0; }
+#containment-pill.show { display: flex; }
+#containment-pill button {
+  background: #ff6b6b; color: #11161f; border: none; border-radius: 99px;
+  padding: 2px 8px; font-size: 10.5px; font-weight: 700; cursor: pointer;
+}
+#containment-pill.warn button { background: var(--amber); }
+#containment-pill.ok button { background: var(--green); }
+.cont-row {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px;
+  padding: 4px 6px; border-radius: 5px; background: var(--bg); border: 1px solid var(--border);
+  font-size: 10.5px; margin-bottom: 4px;
+}
+.cont-row.err { border-color: rgba(255, 107, 107, 0.55); }
+.cont-row.warn { border-color: rgba(247, 185, 85, 0.45); }
 #ctx-menu {
   position: fixed; z-index: 999; display: none; min-width: 248px; max-width: 286px;
   background: rgba(15, 20, 31, 0.96); backdrop-filter: blur(10px);

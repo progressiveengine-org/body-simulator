@@ -459,6 +459,17 @@ function frame(nowMs) {
         gl.drawElements(gl.TRIANGLES, m.numIndices, gl.UNSIGNED_INT, 0);
       } else {
         let runStart = -1, runCount = 0;
+        let curDepthBias = false;
+        const setDepthBias = (wantBias) => {
+          if (wantBias === curDepthBias) return;
+          if (wantBias) {
+            gl.enable(gl.POLYGON_OFFSET_FILL);
+            gl.polygonOffset(1.8, 2.5);
+          } else {
+            gl.disable(gl.POLYGON_OFFSET_FILL);
+          }
+          curDepthBias = wantBias;
+        };
         const flushRun = () => {
           if (runCount > 0) {
             gl.drawElements(gl.TRIANGLES, runCount, gl.UNSIGNED_INT, runStart * 4);
@@ -468,6 +479,8 @@ function frame(nowMs) {
         const workPacked = (needPatSplit || needFingerSplit) ? new Float32Array(rigData.packed) : null;
         for (let pi = 0; pi < m.parts.length; ++pi) {
           const pt = m.parts[pi];
+          const isOuterSkinPart = (pt.name.startsWith("Skin_") || pt.name.startsWith("Eyes_") || pt.name.startsWith("Hair_"));
+          const wantSubdermalBias = (state.showSkin && !hideMusclesOverride && state.renderMode !== 1 && !isOuterSkinPart);
           const isRespPart = (pt.name.startsWith("Organ_Lung") || pt.name === "Organ_TracheaLarynx" || pt.name === "Organ_BronchialTree" || pt.name === "Organ_Diaphragm" || pt.name === "Organ_ParietalPleura" || pt.name.startsWith("Nasal_") || pt.name.startsWith("Pharynx_") || pt.name.startsWith("Larynx_"));
           const isHepPart = (pt.name === "Organ_Liver" || pt.name === "Organ_GallbladderBiliary" || pt.name === "Organ_PortalHepaticVessels" || pt.name === "Organ_Pancreas" || pt.name === "Organ_Spleen");
           const isGiPart = (pt.name === "Organ_UpperGI" || pt.name === "Organ_SmallIntestine" || pt.name === "Organ_LargeIntestine" || pt.name === "Organ_GiMesentery" || pt.name === "Organ_GiVessels");
@@ -503,6 +516,7 @@ function frame(nowMs) {
           }
           if (needPatSplit && (pt.name === "Patella_L" || pt.name === "Patella_R")) {
             flushRun();
+            setDepthBias(wantSubdermalBias);
             const isL = (pt.name === "Patella_L");
             workPacked.set(isL ? rigData.patMats[0] : rigData.patMats[1], (isL ? 14 : 15) * 16);
             gl.uniformMatrix4fv(jointMatLoc, false, workPacked);
@@ -513,6 +527,7 @@ function frame(nowMs) {
           }
           if (needFingerSplit && rigData.fingerMats.has(pt.name)) {
             flushRun();
+            setDepthBias(wantSubdermalBias);
             const jIdx = pt.name.startsWith("Radius_")
               ? (pt.name.endsWith("_L") ? 10 : 11)
               : (pt.name.endsWith("_L") ? 12 : 13);
@@ -523,6 +538,10 @@ function frame(nowMs) {
             gl.uniformMatrix4fv(jointMatLoc, false, rigData.packed);
             continue;
           }
+          if (wantSubdermalBias !== curDepthBias) {
+            flushRun();
+            setDepthBias(wantSubdermalBias);
+          }
           if (runStart < 0) { runStart = pt.iStart; runCount = pt.iCount; }
           else if (pt.iStart === runStart + runCount) { runCount += pt.iCount; }
           else {
@@ -531,6 +550,7 @@ function frame(nowMs) {
           }
         }
         flushRun();
+        setDepthBias(false);
       }
       if (fCache && fCache.vao && fCache.numIndices > 0) {
         gl.bindVertexArray(fCache.vao);
@@ -981,6 +1001,7 @@ document.getElementById("sex-toggle").addEventListener("click", e => {
   if (state.activeTab === "stats") renderStatsTab();
   if (state.activeTab === "conditions") renderConditionsTab();
   if (state.activeTab === "genotype") renderGenotypeTab();
+  if (typeof updateContainmentPill === "function") updateContainmentPill();
   updateHudBanner(state.currentMeshKey === "FullSkeleton206" ? { name: "Complete 206-Bone Rigged CT Skeleton" } : findBone(state.selectedBoneId));
 });
 document.getElementById("sex-slider").addEventListener("input", e => {
@@ -991,6 +1012,7 @@ document.getElementById("sex-slider").addEventListener("input", e => {
   );
   const pct = Math.round(state.sexMorph * 100);
   document.getElementById("sex-val").textContent = pct <= 0 ? `${pct}% F` : `${pct}% M`;
+  if (typeof updateContainmentPill === "function") updateContainmentPill();
   if (state.activeTab === "stats") renderStatsTab();
   if (state.activeTab === "conditions") renderConditionsTab();
   if (state.activeTab === "genotype") renderGenotypeTab();
@@ -998,6 +1020,7 @@ document.getElementById("sex-slider").addEventListener("input", e => {
 document.getElementById("age-slider").addEventListener("input", e => {
   state.ageYears = parseFloat(e.target.value);
   document.getElementById("age-val").textContent = `${Math.round(state.ageYears)} y`;
+  if (typeof updateContainmentPill === "function") updateContainmentPill();
   if (state.activeTab === "stats") renderStatsTab();
   if (state.activeTab === "conditions") renderConditionsTab();
   if (state.activeTab === "genotype") renderGenotypeTab();
@@ -1031,7 +1054,9 @@ document.getElementById("btn-adipose").addEventListener("click", e => {
 document.getElementById("btn-skin").addEventListener("click", e => {
   state.showSkin = !state.showSkin;
   e.currentTarget.classList.toggle("active", state.showSkin);
+  if (typeof updateContainmentPill === "function") updateContainmentPill();
   if (state.activeTab === "genotype") renderGenotypeTab();
+  if (state.activeTab === "stats") renderStatsTab();
 });
 document.getElementById("btn-nerves").addEventListener("click", e => {
   state.showNerves = !state.showNerves;
@@ -1113,7 +1138,7 @@ document.querySelectorAll(".cam-btns button[data-cam]").forEach(btn => {
   });
 });
 
-const APP_VERSION = "v139";
+const APP_VERSION = "v140";
 const btnFastGpu = document.getElementById("btn-fast-gpu");
 if (btnFastGpu) {
   btnFastGpu.classList.toggle("active", state.fastGpuMode);
@@ -1648,6 +1673,13 @@ async function init() {
 
     // Launch directly onto the Complete 206-Bone Rigged CT Skeleton so poses & camera shine immediately!
     selectMeshKey("FullSkeleton206", { name: "Complete 206-Bone Rigged CT Skeleton" });
+    if (typeof updateContainmentPill === "function") updateContainmentPill();
+    const contBtn = document.getElementById("btn-containment-inspect");
+    if (contBtn) {
+      contBtn.addEventListener("click", () => {
+        if (typeof switchTab === "function") switchTab("stats");
+      });
+    }
     renderPoseTab();
     renderAtlasTab(findBone("os_pubis"));
     renderBoneList();

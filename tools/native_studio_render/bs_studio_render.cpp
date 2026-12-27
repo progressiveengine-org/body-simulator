@@ -27,6 +27,7 @@
 
 #include "anatomy/adipose_fascia_system.h"
 #include "anatomy/clothing_props_system.h"
+#include "anatomy/containment_audit.h"
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
 #include "anatomy/hair_system.h"
@@ -2000,6 +2001,16 @@ int main(int argc, char** argv) {
           bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, pe, pr, true, &g);
         }
       }
+    }
+    if (skin_mode == "full" && !xray_mode && !heart_only && !oral_only && !nasal_anatomy && !lacrimal_anatomy && !ear_anatomy) {
+      // Always run the Anatomical Containment Engine BEFORE stripping internal layers so raw bone/muscle/organ
+      // poke-throughs are never silently swept under the rug!
+      bs::anatomy::ContainmentAuditOptions ca_opt{};
+      ca_opt.allow_open_oral_aperture = mouth_open_live_strip;
+      ca_opt.emit_console_warnings = true;
+      ca_opt.max_console_lines = 8u;
+      ca_opt.context_label = !character_preset.empty() ? character_preset : ("Body_" + pose_name);
+      (void)bs::anatomy::audit_skin_containment(sk, ca_opt);
     }
     if (opaque_living_skin_strip) {
       // Strip completely enclosed internal skeleton, muscles, ligaments, adipose pads & fascia behind opaque living skin
