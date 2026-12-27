@@ -144,46 +144,46 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
         // 1A. Inner solid dark-olive waffle-knit thermal crewneck strictly UNDER white scrub V-neck
-        //     (matching chest_bridge = 0.94 & -5.2 mm offset -> ZERO white/olive z-fighting inside the V-neck!)
+        //     (matching chest_bridge = 0.94 & tucked -7.0 mm below white scrub -> ZERO olive speckles beside V-neck apex!)
         GarmentSpec therm_neck{};
-        therm_neck.y_top_h = 1.474f;
-        therm_neck.y_bottom_h = 1.315f;
+        therm_neck.y_top_h = 1.472f;
+        therm_neck.y_bottom_h = 1.348f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0040f;
+        therm_neck.offset_m = 0.0034f;
         therm_neck.chest_bridge_01 = 0.94f;
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
         therm_neck.hem_flare_m = 0.0f;
         therm_neck.collar_style = CollarStyle::RibbedCrewNeck;
-        therm_neck.collar_clearance_m = 0.007f;
+        therm_neck.collar_clearance_m = 0.0065f;
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
-        // 1B. Pushed-up bunched olive waffle-knit thermal forearm sleeves emerging cleanly BELOW white scrub cuffs!
+        // 1B. Pushed-up snug olive waffle-knit thermal forearm sleeves emerging cleanly BELOW white scrub cuffs!
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
         therm_slv.y_top_h = 1.248f;
         therm_slv.sleeve_min_y_h = 1.005f;
-        therm_slv.offset_m = 0.0052f;
-        therm_slv.sleeve_ease_m = 0.0048f;
+        therm_slv.offset_m = 0.0044f;
+        therm_slv.sleeve_ease_m = 0.0034f;
         therm_slv.bunched_forearm_folds = true;
         therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
 
-        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (covers upper hips cleanly like Ref 2/3!)
-        gs.v_neck = true; gs.v_neck_depth_m = 0.124f;
+        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (slender feminine shoulder drape like Ref 2/3!)
+        gs.v_neck = true; gs.v_neck_depth_m = 0.122f;
         gs.emit_vneck_trim = true;
         gs.belt_cinch_pleats = true;
         gs.emit_cuff_band = false;
-        gs.y_top_h = 1.482f;
+        gs.y_top_h = 1.472f;
         gs.sleeve_min_y_h = 1.225f;
         gs.y_bottom_h = 0.878f;
-        gs.offset_m = 0.0118f;
-        gs.sleeve_ease_m = 0.0175f;  // Relaxed loose clinical short-sleeve bell overhang above olive thermal sleeves!
+        gs.offset_m = 0.0106f;
+        gs.sleeve_ease_m = 0.0102f;  // Natural trim female clinical short-sleeve drape (zero boxy shoulder pads!)
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
-        gs.waist_flare_m = 0.008f;
-        gs.hem_flare_m = 0.018f;
+        gs.waist_flare_m = 0.007f;
+        gs.hem_flare_m = 0.016f;
         break;
       }
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
@@ -558,16 +558,17 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     bool emit_outer = true;
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat:
-        // Trim tailored European boiled-wool work coat (lean student shoulders, crisp turned-down collar, dark horn buttons!)
-        os.y_bottom_h = 0.840f; os.y_top_h = 1.490f; os.sleeve_min_y_h = 0.855f;
+        // Trim tailored European boiled-wool work coat (lean student shoulders, sleek turned-down collar, dark horn buttons!)
+        os.y_bottom_h = 0.840f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 0.855f;
         os.open_front = true; os.front_gap_m = 0.056f;
-        os.offset_m = 0.0140f; os.sleeve_ease_m = 0.0062f;
+        os.offset_m = 0.0136f; os.sleeve_ease_m = 0.0058f;
         os.waist_flare_m = 0.003f; os.hem_flare_m = 0.005f;
+        os.fold_amp_m = 0.0044f;
         os.emit_lapel_buttons = true;
         os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!
         os.straight_placket = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.052f; os.collar_clearance_m = 0.009f;
+        os.collar_height_m = 0.044f; os.collar_clearance_m = 0.007f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         os.y_bottom_h = 0.89f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 1.06f;
@@ -611,9 +612,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
         // Trim straight-hanging open dark-navy surgical trauma vest (wide crisp white V-neck opening, ZERO barrel flare!)
-        os.y_bottom_h = 0.935f; os.y_top_h = 1.484f; os.sleeve_min_y_h = 2.0f;
+        os.y_bottom_h = 0.935f; os.y_top_h = 1.474f; os.sleeve_min_y_h = 2.0f;
         os.open_front = true; os.front_gap_m = 0.066f;
-        os.offset_m = 0.0145f;
+        os.offset_m = 0.0135f;
+        os.fold_amp_m = 0.0030f;
         os.chest_bridge_01 = 0.95f; os.hang_stiffness = 0.996f;
         os.waist_flare_m = 0.001f; os.hem_flare_m = 0.002f;
         os.straight_placket = true;

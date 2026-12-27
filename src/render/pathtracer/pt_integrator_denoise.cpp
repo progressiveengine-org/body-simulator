@@ -418,49 +418,75 @@ void apply_optical_highlight_bloom(
     }
   }
 
-  // 2. Two separable 7-tap Gaussian blur passes at quarter resolution (effective ~28 px soft optical veil!)
+  // 2. Dual-scale separable optical glass scatter:
+  //    (A) tight ~24 px halo (`buf_a`) + (B) wide ~64 px soft window veiling glare (`wide_a`)!
   constexpr float kW[4] = {0.26f, 0.21f, 0.11f, 0.05f};
-  for (int iter = 0; iter < 2; ++iter) {
-    for (int y = 0; y < bh; ++y) {
-      for (int x = 0; x < bw; ++x) {
-        V3 s = buf_a[static_cast<size_t>(y * bw + x)] * kW[0];
-        for (int k = 1; k <= 3; ++k) {
-          const int xm = std::max(0, x - k);
-          const int xp = std::min(bw - 1, x + k);
-          s = s + (buf_a[static_cast<size_t>(y * bw + xm)] + buf_a[static_cast<size_t>(y * bw + xp)]) * kW[k];
+  auto blur_sep = [](std::vector<V3>& a, std::vector<V3>& b, int w, int h, int passes) {
+    for (int iter = 0; iter < passes; ++iter) {
+      for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+          V3 s = a[static_cast<size_t>(y * w + x)] * kW[0];
+          for (int k = 1; k <= 3; ++k) {
+            const int xm = std::max(0, x - k);
+            const int xp = std::min(w - 1, x + k);
+            s = s + (a[static_cast<size_t>(y * w + xm)] + a[static_cast<size_t>(y * w + xp)]) * kW[k];
+          }
+          b[static_cast<size_t>(y * w + x)] = s;
         }
-        buf_b[static_cast<size_t>(y * bw + x)] = s;
+      }
+      for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+          V3 s = b[static_cast<size_t>(y * w + x)] * kW[0];
+          for (int k = 1; k <= 3; ++k) {
+            const int ym = std::max(0, y - k);
+            const int yp = std::min(h - 1, y + k);
+            s = s + (b[static_cast<size_t>(ym * w + x)] + b[static_cast<size_t>(yp * w + x)]) * kW[k];
+          }
+          a[static_cast<size_t>(y * w + x)] = s;
+        }
       }
     }
-    for (int y = 0; y < bh; ++y) {
-      for (int x = 0; x < bw; ++x) {
-        V3 s = buf_b[static_cast<size_t>(y * bw + x)] * kW[0];
-        for (int k = 1; k <= 3; ++k) {
-          const int ym = std::max(0, y - k);
-          const int yp = std::min(bh - 1, y + k);
-          s = s + (buf_b[static_cast<size_t>(ym * bw + x)] + buf_b[static_cast<size_t>(yp * bw + x)]) * kW[k];
-        }
-        buf_a[static_cast<size_t>(y * bw + x)] = s;
-      }
+  };
+  blur_sep(buf_a, buf_b, bw, bh, 2);
+
+  // Downsample 2x again (`1/8` res) & run 3 blur passes for wide soft window veiling glare!
+  const int ww = std::max(1, bw / 2);
+  const int wh = std::max(1, bh / 2);
+  std::vector<V3> wide_a(static_cast<size_t>(ww) * static_cast<size_t>(wh));
+  std::vector<V3> wide_b(wide_a.size());
+  for (int y = 0; y < wh; ++y) {
+    const int sy0 = std::min(bh - 1, y * 2), sy1 = std::min(bh - 1, y * 2 + 1);
+    for (int x = 0; x < ww; ++x) {
+      const int sx0 = std::min(bw - 1, x * 2), sx1 = std::min(bw - 1, x * 2 + 1);
+      wide_a[static_cast<size_t>(y * ww + x)] =
+          (buf_a[static_cast<size_t>(sy0 * bw + sx0)] + buf_a[static_cast<size_t>(sy0 * bw + sx1)] +
+           buf_a[static_cast<size_t>(sy1 * bw + sx0)] + buf_a[static_cast<size_t>(sy1 * bw + sx1)]) * 0.25f;
     }
   }
+  blur_sep(wide_a, wide_b, ww, wh, 3);
 
-  // 3. Bilinear upsample & add subtle 3.2% luminous optical lens veil into HDR radiance buffer!
+  auto sample_bilin = [](const std::vector<V3>& buf, int w, int h, float fx, float fy) noexcept -> V3 {
+    const float cx = std::clamp(fx, 0.0f, static_cast<float>(w - 1));
+    const float cy = std::clamp(fy, 0.0f, static_cast<float>(h - 1));
+    const int x0 = static_cast<int>(cx), x1 = std::min(w - 1, x0 + 1);
+    const int y0 = static_cast<int>(cy), y1 = std::min(h - 1, y0 + 1);
+    const float tx = cx - static_cast<float>(x0), ty = cy - static_cast<float>(y0);
+    const V3 r0 = lerp3(buf[static_cast<size_t>(y0 * w + x0)], buf[static_cast<size_t>(y0 * w + x1)], tx);
+    const V3 r1 = lerp3(buf[static_cast<size_t>(y1 * w + x0)], buf[static_cast<size_t>(y1 * w + x1)], tx);
+    return lerp3(r0, r1, ty);
+  };
+
+  // 3. Bilinear upsample & add subtle dual-scale luminous optical lens halo + veiling glare into HDR buffer!
   for (int y = 0; y < height; ++y) {
-    const float fy = std::clamp((static_cast<float>(y) + 0.5f) * 0.25f - 0.5f, 0.0f, static_cast<float>(bh - 1));
-    const int y0 = static_cast<int>(fy);
-    const int y1 = std::min(bh - 1, y0 + 1);
-    const float ty = fy - static_cast<float>(y0);
+    const float fy4 = (static_cast<float>(y) + 0.5f) * 0.25f - 0.5f;
+    const float fy8 = (static_cast<float>(y) + 0.5f) * 0.125f - 0.5f;
     for (int x = 0; x < width; ++x) {
-      const float fx = std::clamp((static_cast<float>(x) + 0.5f) * 0.25f - 0.5f, 0.0f, static_cast<float>(bw - 1));
-      const int x0 = static_cast<int>(fx);
-      const int x1 = std::min(bw - 1, x0 + 1);
-      const float tx = fx - static_cast<float>(x0);
-      const V3 b0 = lerp3(buf_a[static_cast<size_t>(y0 * bw + x0)], buf_a[static_cast<size_t>(y0 * bw + x1)], tx);
-      const V3 b1 = lerp3(buf_a[static_cast<size_t>(y1 * bw + x0)], buf_a[static_cast<size_t>(y1 * bw + x1)], tx);
-      const V3 bloom = lerp3(b0, b1, ty);
+      const float fx4 = (static_cast<float>(x) + 0.5f) * 0.25f - 0.5f;
+      const float fx8 = (static_cast<float>(x) + 0.5f) * 0.125f - 0.5f;
+      const V3 tight_halo = sample_bilin(buf_a, bw, bh, fx4, fy4);
+      const V3 wide_veil = sample_bilin(wide_a, ww, wh, fx8, fy8);
       aov[static_cast<size_t>(y * width + x)].radiance =
-          aov[static_cast<size_t>(y * width + x)].radiance + bloom * 0.032f;
+          aov[static_cast<size_t>(y * width + x)].radiance + tight_halo * 0.024f + wide_veil * 0.015f;
     }
   }
 }

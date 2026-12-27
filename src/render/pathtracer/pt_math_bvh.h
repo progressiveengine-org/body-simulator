@@ -181,6 +181,21 @@ inline float schlick_fresnel(float cos_th, float f0) noexcept {
   return f0 + (1.0f - f0) * (m2 * m2 * m);
 }
 
+/// Henyey-Greenstein anisotropic phase function direction sampler (`g` in (-1, 1)).
+inline V3 sample_henyey_greenstein(const V3& d_in, float g, float u1, float u2) noexcept {
+  float cos_th = 0.0f;
+  if (std::fabs(g) < 1e-3f) {
+    cos_th = 1.0f - 2.0f * u1;
+  } else {
+    const float sq = (1.0f - g * g) / (1.0f - g + 2.0f * g * u1);
+    cos_th = (1.0f + g * g - sq * sq) / (2.0f * g);
+  }
+  cos_th = std::clamp(cos_th, -1.0f, 1.0f);
+  const float sin_th = std::sqrt(std::max(0.0f, 1.0f - cos_th * cos_th));
+  const float phi = kTwoPi * u2;
+  return norm3(Onb::from_normal(d_in).to_world({sin_th * std::cos(phi), sin_th * std::sin(phi), cos_th}));
+}
+
 enum class BsdfClass : uint8_t {
   DiffuseOpaque = 0u,
   SkinSss = 1u,
@@ -215,7 +230,7 @@ struct HdriKeySample {
   float max_t = 1e20f;
 };
 
-/// 360-deg HDRI sky/environment evaluation & directional sun / clinic-window importance sampling (`pt_materials.cpp`).
+/// 360-deg HDRI sky/environment evaluation & directional sun / clinic-window importance sampling (`pt_lighting_sss.cpp`).
 V3 eval_hdri_env(const V3& dir, const PtRenderOptions& opt) noexcept;
 HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng& rng) noexcept;
 
@@ -248,7 +263,7 @@ bool sample_bsdf_scatter(
     bool& out_is_specular,
     bool& out_enter_sss) noexcept;
 
-/// Executes physical 3D Random-Walk Volumetric Subsurface Scattering inside `HumanSkin` (`pt_materials.cpp`).
+/// Executes physical 3D Random-Walk Volumetric Subsurface Scattering inside `HumanSkin` (`pt_lighting_sss.cpp`).
 bool trace_random_walk_sss(
     const PtScene& scene,
     const HitInfo& entry_hit,

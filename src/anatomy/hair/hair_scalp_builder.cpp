@@ -100,7 +100,7 @@ void HairBuildState::build_scalp_layer() {
           scalp_mesh.normals.push_back(f_nrm[vi].y);
           scalp_mesh.normals.push_back(f_nrm[vi].z);
           scalp_mesh.vertex_material.push_back(base_mat);
-          scalp_mesh.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(static_cast<int>(86 + fw * 42.0f), 76, 148)));
+          scalp_mesh.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(static_cast<int>(106 + fw * 48.0f), 98, 168)));
           scalp_mesh.vertex_joint_id.push_back(4u);
           scalp_mesh.vertex_joint_id_b.push_back(4u);
           scalp_mesh.vertex_joint_w_a.push_back(1.0f);
@@ -189,8 +189,8 @@ void HairBuildState::build_scalp_layer() {
         const float side_w = clamp01(1.0f - top_w) * (1.0f - back_w);
         float len_m = (cfg.len_top_m * top_w + cfg.len_side_m * side_w + cfg.len_back_m * back_w) /
                       std::max(0.01f, top_w + side_w + back_w);
-        if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.045f && root_p.y < ear_min_y + 0.026f * h_scale) {
-          len_m *= 0.28f;  // Clean tapered European barber nape (ZERO hanging curly dark wisps behind/below ears!)
+        if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.045f && root_p.y < ear_min_y + 0.042f * h_scale) {
+          len_m *= 0.18f;  // Clean tapered European barber nape (ZERO hanging dark squiggles behind/below ears!)
         }
         len_m *= (0.84f + 0.32f * rand01(seed + 3u)) * h_scale;
 
@@ -272,13 +272,13 @@ void HairBuildState::build_scalp_layer() {
                     ? smoothstep01(-0.012f * h_scale, 0.014f * h_scale, rel_part)
                     : ((cfg.part_x > 0.010f) ? smoothstep01(-0.012f * h_scale, 0.014f * h_scale, -rel_part) : 1.0f);
             V3 flow{
-                side_sign * (0.30f + 0.38f * (1.0f - cur_top) + 0.25f * is_front) * (1.0f - 0.55f * root_arch) * (1.0f - 0.72f * sweep_up_front * sweep_side_mask) -
-                    cfg.sweep_side * sweep_side_mask * (cur_top * 0.95f + sweep_up_front * 1.45f) + rand_x,
-                -0.88f * (0.35f + 0.65f * cfg.gravity) * (1.0f - 0.85f * sweep_up_front) -
-                    0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) * (1.0f - 0.60f * sweep_up_front) +
-                    0.32f * root_arch + 1.65f * sweep_up_front + 0.35f * sweep_crown,
-                -(0.52f + 1.05f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) -
-                    (1.15f + 0.90f * sweep_up_front) * is_front - 0.45f * root_arch + rand_z,
+                side_sign * (0.28f + 0.36f * (1.0f - cur_top) + 0.22f * is_front) * (1.0f - 0.55f * root_arch) * (1.0f - 0.78f * sweep_up_front * sweep_side_mask) -
+                    cfg.sweep_side * sweep_side_mask * (cur_top * 1.12f + sweep_up_front * 1.85f) + rand_x,
+                -0.88f * (0.35f + 0.65f * cfg.gravity) * (1.0f - 0.72f * sweep_up_front) -
+                    0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) * (1.0f - 0.52f * sweep_up_front) +
+                    0.22f * root_arch + 0.62f * sweep_up_front + 0.16f * sweep_crown,
+                -(0.52f + 0.95f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) -
+                    (0.95f + 0.65f * sweep_up_front) * is_front - 0.35f * root_arch + rand_z,
             };
             const float along_n = dot3(flow, surf_n);
             V3 tang_dir = norm3(flow - surf_n * along_n);
@@ -359,7 +359,7 @@ void HairBuildState::build_scalp_layer() {
           const float r_s = cfg.strand_rad_m * (0.48f + 0.24f * rand01(seed + 9u)) * shaft_scale * h_scale;
           emit_tapered_strand_tube(
               scalp_mesh, spine, r_s, 1.48f, s_mat, 4u, 4u, 1.0f,
-              0.24f, 0.78f, rand_signed(seed + 11u) * 0.09f);
+              0.36f, 0.84f, rand_signed(seed + 11u) * 0.09f);
           ++res.scalp_strands;
         }
         // Feathered continuous barycentric micro-hairline wisps along frontal/temporal perimeter
@@ -383,7 +383,7 @@ void HairBuildState::build_scalp_layer() {
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
             emit_tapered_strand_tube(
                 scalp_mesh, spine, 0.00012f * shaft_scale * h_scale, 1.05f, b_mat, 4u, 4u, 1.0f,
-                0.22f, 0.56f, rand_signed(bseed + 5u) * 0.07f);
+                0.36f, 0.68f, rand_signed(bseed + 5u) * 0.07f);
             ++res.scalp_strands;
           }
         }
@@ -423,7 +423,9 @@ void HairBuildState::build_scalp_layer() {
                                    smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.056f * h_scale, smp.pos.z);
           const V3 back_dir = norm3(V3{0.0f, 0.22f, -0.97f} - smp.nrm * dot3(V3{0.0f, 0.22f, -0.97f}, smp.nrm));
           const float setback_m = front_edge * (0.0018f + 0.0042f * rand01(gseed + 29u)) * h_scale;
-          const float sink_m = (0.0009f + 0.00055f * front_edge) * h_scale;
+          const float sink_m = (cfg.gather != GatherKind::None)
+                                   ? ((0.00012f + 0.00018f * front_edge) * h_scale)
+                                   : ((0.00075f + 0.00045f * front_edge) * h_scale);
           V3 g_root = smp.pos + back_dir * setback_m - smp.nrm * sink_m;
           build_scalp_spine(smp.ref_vi, g_root, gseed, false, 1.0f, guide_spine);
           if (guide_spine.size() < 3u) continue;
@@ -610,7 +612,7 @@ void HairBuildState::build_scalp_layer() {
               const float t_rad = (0.00017f + 0.00009f * rand01(tseed + 5u)) * shaft_scale * h_scale;
               emit_tapered_strand_tube(
                   scalp_mesh, spine, t_rad, 1.15f, t_mat, 4u, 4u, 1.0f,
-                  0.20f, 0.64f, rand_signed(tseed + 6u) * 0.08f);
+                  0.38f, 0.72f, rand_signed(tseed + 6u) * 0.08f);
               ++res.scalp_strands;
             }
           }
@@ -641,7 +643,7 @@ void HairBuildState::build_scalp_layer() {
             const float h_rad = (0.00012f + 0.00007f * rand01(hseed + 15u)) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, spine, h_rad, 1.0f, h_mat, 4u, 4u, 1.0f,
-                0.30f, 0.82f, rand_signed(hseed + 17u) * 0.10f);
+                0.40f, 0.86f, rand_signed(hseed + 17u) * 0.10f);
             ++res.scalp_strands;
           }
         }
@@ -721,8 +723,9 @@ void HairBuildState::build_scalp_layer() {
         const float skull_vis = 0.60f + 0.40f * smoothstep01(0.0005f * h_scale, 0.0085f * h_scale, h_skull);
         const float nape_vis = 1.0f - 0.30f * smoothstep01(0.15f, -0.58f, dir.y);
         const float ao_old = static_cast<float>(scalp_mesh.vertex_ao[i]) / 255.0f;
-        const float ao_new = clampf(ao_old * (0.36f + 0.64f * canopy_vis) * skull_vis * nape_vis, 0.14f, 0.98f);
-        scalp_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_new * 255.0f), 36L, 250L));
+        // Keep scalp canopy AO strictly >= 0.36 (92/255) so deep scalp roots NEVER collide with eyelash/eyebrow pigment bands!
+        const float ao_new = clampf(ao_old * (0.44f + 0.56f * canopy_vis) * skull_vis * nape_vis, 0.36f, 0.98f);
+        scalp_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_new * 255.0f), 92L, 250L));
       }
     }
 

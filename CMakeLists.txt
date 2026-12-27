@@ -188,6 +188,7 @@ add_library(bs_core STATIC
   src/render/micro_displacement.cpp
   src/render/pathtracer/pt_bvh.cpp
   src/render/pathtracer/pt_environments.cpp
+  src/render/pathtracer/pt_lighting_sss.cpp
   src/render/pathtracer/pt_materials.cpp
   src/render/pathtracer/pt_textiles_and_docs.cpp
   src/render/pathtracer/pt_integrator_denoise.cpp

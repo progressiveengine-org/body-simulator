@@ -51,8 +51,8 @@ void HairBuildState::build_eyebrows_layer() {
         if (w_avg < 0.28f) continue;
         const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
         const float ax = std::fabs(ctr.x);
-        if (ax < 0.010f * hs || ax > 0.052f * hs) continue;
-        const float t_b = clamp01((ax - 0.011f * hs) / (0.037f * hs));
+        if (ax < 0.010f * hs || ax > 0.056f * hs) continue;
+        const float t_b = clamp01((ax - 0.011f * hs) / (0.042f * hs));
         const float arch_y = eye_y_ref + ((is_male ? 0.0138f : 0.0154f) + 0.0036f * std::sin(t_b * kPi * 0.82f) - 0.0020f * t_b * t_b) * hs;
         const float half_h = (is_male ? 0.0058f : 0.0046f) * (1.0f - 0.50f * t_b * t_b) * hs;
         if (std::fabs(ctr.y - arch_y) <= half_h + 0.0052f * hs) {
@@ -92,7 +92,7 @@ void HairBuildState::build_eyebrows_layer() {
         }
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
-        const float ax_01 = clamp01((std::fabs(r0.x) - 0.011f * hs) / (0.038f * hs));
+        const float ax_01 = clamp01((std::fabs(r0.x) - 0.011f * hs) / (0.043f * hs));
         const float arch_y = eye_y_ref + ((is_male ? 0.0138f : 0.0154f) + 0.0036f * std::sin(ax_01 * kPi * 0.82f) - 0.0020f * ax_01 * ax_01) * hs;
         const float half_h = (is_male ? 0.0056f : 0.0044f) * (1.0f - 0.50f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
@@ -142,11 +142,11 @@ void HairBuildState::build_eyebrows_layer() {
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Portrait-distance lush organic eyebrow radius (0.240mm male / 0.200mm female tapered cleanly to tips!)
-        const float r_brow = (is_male ? 0.000240f : 0.000200f) * shaft_scale * h_scale;
+        // Portrait-distance lush organic eyebrow radius in AO band [0.18..0.29] -> cool ash-taupe-brown on blondes!
+        const float r_brow = (is_male ? 0.000235f : 0.000195f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.08f, b_mat, 4u, 4u, 1.0f,
-            0.10f, 0.28f, rand_signed(seed + 5u) * 0.06f);
+            0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
         ++res.eyebrow_strands;
       }
     }
@@ -259,7 +259,7 @@ void HairBuildState::build_eyelashes_layer() {
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,
-            lash_mat, 4u, 4u, 1.0f, 0.06f, 0.17f, 0.0f);
+            lash_mat, 4u, 4u, 1.0f, 0.06f, 0.145f, 0.0f);
         ++res.eyelash_strands;
       }
     };
@@ -375,7 +375,7 @@ void HairBuildState::build_beard_layer() {
                                     : ((is_trimmed_beard ? 0.000120f : 0.000078f) + 0.00018f * full_beard_01)) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             beard_mesh, spine, r_b, 1.15f + 0.25f * full_beard_01, b_mat, 4u, 4u, 1.0f,
-            0.22f, is_outer ? 0.64f : 0.44f, rand_signed(seed + 6u) * 0.09f);
+            0.36f, is_outer ? 0.72f : 0.54f, rand_signed(seed + 6u) * 0.09f);
         ++res.beard_strands;
       }
     }

@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * 360-degree HDRI sky/environment evaluation, directional sun / clinic-window Next-Event
+ * Estimation importance sampling, and physical 3D Random-Walk Volumetric Subsurface Scattering.
+ */
+#include "render/pathtracer/pt_environments.h"
+#include "render/pathtracer/pt_math_bvh.h"
+
+#include <cctype>
+#include <string>
+
+namespace bs::render {
+
+using namespace pt_detail;
+
+bool parse_pt_hdri_preset(std::string_view slug, PtHdriPreset& out) noexcept {
+  std::string s;
+  s.reserve(slug.size());
+  for (char c : slug) s.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+  if (s == "overcast" || s == "daylight" || s == "cloudy") { out = PtHdriPreset::OvercastDaylight; return true; }
+  if (s == "golden" || s == "sunset" || s == "outdoor")    { out = PtHdriPreset::GoldenHourOutdoor; return true; }
+  if (s == "studio" || s == "loft" || s == "softbox")      { out = PtHdriPreset::StudioSoftboxLoft; return true; }
+  if (s == "forest" || s == "canopy" || s == "woods")      { out = PtHdriPreset::ForestCanopy; return true; }
+  if (s == "urban" || s == "street" || s == "rooftop")     { out = PtHdriPreset::UrbanOvercast; return true; }
+  if (s == "courtyard" || s == "lukas" || s == "afternoon") { out = PtHdriPreset::CourtyardAfternoon; return true; }
+  if (s == "clinic" || s == "hannah" || s == "infirmary")  { out = PtHdriPreset::ClinicDaylight; return true; }
+  return false;
+}
+
+namespace pt_detail {
+
+namespace {
+
+inline float ls_hash31(const V3& p) noexcept {
+  const float h = std::sin(p.x * 127.1f + p.y * 311.7f + p.z * 74.7f) * 43758.5453f;
+  return h - std::floor(h);
+}
+
+inline float ls_vnoise3(const V3& p) noexcept {
+  const V3 i{std::floor(p.x), std::floor(p.y), std::floor(p.z)};
+  V3 f{p.x - i.x, p.y - i.y, p.z - i.z};
+  f = {f.x * f.x * (3.0f - 2.0f * f.x), f.y * f.y * (3.0f - 2.0f * f.y), f.z * f.z * (3.0f - 2.0f * f.z)};
+  auto h = [&](float dx, float dy, float dz) { return ls_hash31({i.x + dx, i.y + dy, i.z + dz}); };
+  const float n00 = h(0, 0, 0) * (1.0f - f.x) + h(1, 0, 0) * f.x;
+  const float n10 = h(0, 1, 0) * (1.0f - f.x) + h(1, 1, 0) * f.x;
+  const float n01 = h(0, 0, 1) * (1.0f - f.x) + h(1, 0, 1) * f.x;
+  const float n11 = h(0, 1, 1) * (1.0f - f.x) + h(1, 1, 1) * f.x;
+  return (n00 * (1.0f - f.y) + n10 * f.y) * (1.0f - f.z) + (n01 * (1.0f - f.y) + n11 * f.y) * f.z;
+}
+
+inline V3 rotate_yaw(const V3& d, float deg) noexcept {
+  const float r = deg * (kPi / 180.0f);
+  const float c = std::cos(r), s = std::sin(r);
+  return {d.x * c + d.z * s, d.y, -d.x * s + d.z * c};
+}
+
+/// Exact Christensen-Burley / van de Hulst single-scattering albedo mapping from target surface reflectance `A`.
+inline float single_scatter_albedo(float a) noexcept {
+  const float c = std::clamp(a, 0.002f, 0.995f);
+  return std::clamp(1.0f - std::exp(-5.09406f * c + 2.61188f * c * c - 4.31805f * c * c * c), 0.01f, 0.992f);
+}
+
+}  // namespace
+
+V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
+  const V3 d = norm3(rotate_yaw(dir_world, -opt.light_yaw_deg));
+  const float y = d.y;
+
+  V3 sun_dir{};
+  V3 zenith{}, horizon{}, ground{}, sun_col{};
+  float sun_sharp = 28.0f;
+  float sky_gain = 1.0f;
+
+  switch (opt.hdri) {
+    case PtHdriPreset::GoldenHourOutdoor:
+      sun_dir = norm3({0.58f, 0.30f, 0.75f});
+      zenith  = {0.22f, 0.44f, 0.92f};
+      horizon = {1.15f, 0.78f, 0.50f};
+      ground  = {0.20f, 0.16f, 0.12f};
+      sun_col = {6.8f, 4.1f, 2.0f};
+      sun_sharp = 52.0f;
+      sky_gain = 1.15f;
+      break;
+    case PtHdriPreset::StudioSoftboxLoft: {
+      // Photographic loft studio: huge 45-deg softbox window key + cool north fill + warm practical rim!
+      V3 env = lerp3({0.13f, 0.14f, 0.17f}, {0.30f, 0.33f, 0.40f}, clamp01(y * 0.5f + 0.5f));
+      const V3 kdir = norm3({0.46f, 0.48f, 0.74f});
+      const Onb kb = Onb::from_normal(kdir);
+      const float kd = dot3(d, kdir);
+      if (kd > 0.65f) {
+        const float lx = std::fabs(dot3(d, kb.t)) / std::max(0.1f, kd);
+        const float ly = std::fabs(dot3(d, kb.b)) / std::max(0.1f, kd);
+        if (lx < 0.36f && ly < 0.28f) {
+          const float feather = (1.0f - smoothstep01(0.26f, 0.36f, lx)) * (1.0f - smoothstep01(0.20f, 0.28f, ly));
+          env = env + V3{4.6f, 4.35f, 4.00f} * feather;
+        }
+      }
+      const V3 fdir = norm3({-0.78f, 0.25f, 0.56f});
+      const float fd = std::max(0.0f, dot3(d, fdir));
+      env = env + V3{0.95f, 1.12f, 1.38f} * std::pow(fd, 6.0f);
+      const V3 rdir = norm3({-0.55f, 0.44f, -0.71f});
+      const float rd = std::max(0.0f, dot3(d, rdir));
+      env = env + V3{2.5f, 1.90f, 1.30f} * std::pow(rd, 12.0f);
+      return env;
+    }
+    case PtHdriPreset::ForestCanopy:
+      sun_dir = norm3({0.42f, 0.62f, 0.66f});
+      zenith  = {0.42f, 0.64f, 0.88f};
+      horizon = {0.58f, 0.70f, 0.52f};
+      ground  = {0.14f, 0.20f, 0.11f};
+      sun_col = {4.8f, 4.4f, 3.2f};
+      sun_sharp = 26.0f;
+      sky_gain = 1.0f;
+      break;
+    case PtHdriPreset::UrbanOvercast:
+      sun_dir = norm3({0.38f, 0.68f, 0.62f});
+      zenith  = {0.72f, 0.80f, 0.94f};
+      horizon = {0.82f, 0.84f, 0.88f};
+      ground  = {0.22f, 0.23f, 0.25f};
+      sun_col = {2.9f, 2.95f, 3.05f};
+      sun_sharp = 10.0f;
+      sky_gain = 1.08f;
+      break;
+    case PtHdriPreset::CourtyardAfternoon:
+      // Lukas reference: crisp 3.5:1 warm golden late-afternoon sun from viewer's upper-right + luminous pale spring European sky!
+      sun_dir = norm3({0.64f, 0.45f, 0.62f});
+      zenith  = {0.48f, 0.68f, 0.96f};
+      horizon = {0.94f, 0.93f, 0.89f};
+      ground  = {0.24f, 0.22f, 0.20f};
+      sun_col = {11.8f, 8.5f, 4.8f};
+      sun_sharp = 72.0f;
+      sky_gain = 0.78f;
+      break;
+    case PtHdriPreset::ClinicDaylight:
+      // Hannah reference: bright overcast 6300K hospital-window sky from viewer's LEFT + warm cream bounce!
+      sun_dir = norm3({-0.86f, 0.34f, 0.38f});
+      zenith  = {0.78f, 0.86f, 0.98f};
+      horizon = {1.05f, 1.06f, 1.08f};
+      ground  = {0.32f, 0.30f, 0.26f};
+      sun_col = {3.8f, 4.05f, 4.40f};
+      sun_sharp = 8.0f;
+      sky_gain = 1.12f;
+      break;
+    case PtHdriPreset::OvercastDaylight:
+    default:
+      sun_dir = norm3({0.44f, 0.58f, 0.68f});
+      zenith  = {0.66f, 0.78f, 0.96f};
+      horizon = {0.95f, 0.94f, 0.90f};
+      ground  = {0.24f, 0.22f, 0.19f};
+      sun_col = {3.6f, 3.45f, 3.15f};
+      sun_sharp = 14.0f;
+      sky_gain = 1.06f;
+      break;
+  }
+
+  V3 col{};
+  if (y >= 0.0f) {
+    const float t = std::pow(clamp01(y), 0.55f);
+    col = lerp3(horizon, zenith, t) * sky_gain;
+    const float cl = ls_vnoise3({d.x * 2.8f / (y + 0.22f), y * 2.0f, d.z * 2.8f / (y + 0.22f)});
+    col = col * (0.84f + 0.34f * cl);
+    const float sd = std::max(0.0f, dot3(d, sun_dir));
+    col = col + sun_col * (std::pow(sd, sun_sharp) + 0.16f * std::pow(sd, 4.0f));
+    if (y < 0.14f) {
+      const float az = std::atan2(d.x, d.z);
+      const float sil_h = 0.045f + 0.035f * std::sin(az * 5.0f + 0.6f) + 0.022f * std::cos(az * 13.0f);
+      const float sil_w = 1.0f - smoothstep01(sil_h - 0.015f, sil_h + 0.015f, y);
+      col = lerp3(col, ground * 0.68f, sil_w * 0.58f);
+    }
+  } else {
+    const float t = clamp01(-y * 2.4f);
+    col = lerp3(horizon * 0.42f, ground, t);
+  }
+  return col;
+}
+
+HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng& rng) noexcept {
+  // Real physical 2-light MIS NEE inside `ClinicHannah`: 90% tall left hospital daylight windows (`x = -0.88 m`)
+  // + 10% dim overhead ceiling fill so Hannah's face & scrubs get crisp directional left-to-right daylight modeling!
+  if (opt.env_preset == PtEnvPreset::ClinicHannah) {
+    const float u1 = rng.next_f();
+    const float u2 = rng.next_f();
+    const float pick = rng.next_f();
+    if (pick < 0.90f) {
+      const bool front_win = (pick < 0.58f);
+      const float wz = front_win ? (-0.75f + u1 * 2.70f) : (-3.35f + u1 * 2.28f);
+      const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
+      const V3 win_pt{-0.88f, wy, wz};
+      const V3 to_w = win_pt - hit_pos;
+      const float d2 = std::max(0.04f, dot3(to_w, to_w));
+      const float d = std::sqrt(d2);
+      const V3 dir = to_w * (1.0f / d);
+      const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
+      constexpr float kWindowAreaM2 = 8.26f;
+      const float pdf = std::clamp(0.90f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
+      return {dir, {2.85f, 2.88f, 2.86f}, pdf, std::max(0.05f, d - 0.10f)};
+    } else {
+      const bool front_led = (pick < 0.96f);
+      const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
+      const float lz = front_led ? (0.25f + u2 * 1.25f) : (-2.10f + u2 * 1.50f);
+      const V3 led_pt{lx, opt.floor_y_m + 2.715f, lz};
+      const V3 to_l = led_pt - hit_pos;
+      const float d2 = std::max(0.04f, dot3(to_l, to_l));
+      const float d = std::sqrt(d2);
+      const V3 dir = to_l * (1.0f / d);
+      const float cos_l = std::max(0.08f, dir.y);  // Ceiling LED faces -Y downward
+      constexpr float kCeilingLedAreaM2 = 2.32f;
+      const float pdf = std::clamp(0.10f * d2 / (kCeilingLedAreaM2 * cos_l), 0.10f, 40.0f);
+      return {dir, {0.22f, 0.22f, 0.21f}, pdf, std::max(0.05f, d - 0.08f)};
+    }
+  }
+
+  V3 key_local = norm3({0.44f, 0.58f, 0.68f});
+  float cone_rad = 0.22f;
+  V3 rad = {3.2f, 3.05f, 2.85f};
+
+  switch (opt.hdri) {
+    case PtHdriPreset::GoldenHourOutdoor:
+      key_local = norm3({0.58f, 0.30f, 0.75f});
+      cone_rad = 0.11f;
+      rad = {5.4f, 3.25f, 1.60f};
+      break;
+    case PtHdriPreset::StudioSoftboxLoft:
+      key_local = norm3({0.46f, 0.48f, 0.74f});
+      cone_rad = 0.26f;
+      rad = {3.8f, 3.60f, 3.35f};
+      break;
+    case PtHdriPreset::ForestCanopy:
+      key_local = norm3({0.42f, 0.62f, 0.66f});
+      cone_rad = 0.18f;
+      rad = {4.1f, 3.75f, 2.80f};
+      break;
+    case PtHdriPreset::UrbanOvercast:
+      key_local = norm3({0.38f, 0.68f, 0.62f});
+      cone_rad = 0.32f;
+      rad = {2.55f, 2.60f, 2.70f};
+      break;
+    case PtHdriPreset::CourtyardAfternoon:
+      // Physical golden afternoon sun disk (~4.3 deg cone -> solid_angle 0.0176 sr -> natural 3.5:1 golden sun-to-sky contrast!)
+      key_local = norm3({0.64f, 0.45f, 0.62f});
+      cone_rad = 0.075f;
+      rad = {255.0f, 185.0f, 102.0f};
+      break;
+    case PtHdriPreset::ClinicDaylight:
+      key_local = norm3({-0.86f, 0.34f, 0.38f});
+      cone_rad = 0.42f;
+      rad = {3.65f, 3.85f, 4.15f};
+      break;
+    case PtHdriPreset::OvercastDaylight:
+    default:
+      break;
+  }
+
+  const V3 key_w = norm3(rotate_yaw(key_local, opt.light_yaw_deg));
+  const float cos_max = std::cos(cone_rad);
+  const float u1 = rng.next_f();
+  const float u2 = rng.next_f();
+  const float cos_th = 1.0f - u1 * (1.0f - cos_max);
+  const float sin_th = std::sqrt(std::max(0.0f, 1.0f - cos_th * cos_th));
+  const float phi = kTwoPi * u2;
+  const V3 dir = norm3(Onb::from_normal(key_w).to_world({sin_th * std::cos(phi), sin_th * std::sin(phi), cos_th}));
+  const float solid_angle = kTwoPi * (1.0f - cos_max);
+  return {dir, rad, 1.0f / std::max(1e-5f, solid_angle), 1e20f};
+}
+
+bool trace_random_walk_sss(
+    const PtScene& scene,
+    const HitInfo& entry_hit,
+    const SurfaceProps& sp,
+    Rng& rng,
+    HitInfo& out_exit_hit,
+    V3& out_throughput,
+    uint64_t& ray_counter) noexcept {
+  const V3 alpha_s{single_scatter_albedo(sp.albedo.x),
+                   single_scatter_albedo(sp.albedo.y),
+                   single_scatter_albedo(sp.albedo.z)};
+  const V3 mfp{std::max(0.0002f, sp.sss_mfp_m.x),
+               std::max(0.0002f, sp.sss_mfp_m.y),
+               std::max(0.0002f, sp.sss_mfp_m.z)};
+  const V3 sigma_t{1.0f / mfp.x, 1.0f / mfp.y, 1.0f / mfp.z};
+
+  const float w_sum = std::max(1e-5f, sp.albedo.x + sp.albedo.y + sp.albedo.z);
+  const float p_ch[3] = {sp.albedo.x / w_sum, sp.albedo.y / w_sum, sp.albedo.z / w_sum};
+  const float uc = rng.next_f();
+  const int hero = (uc < p_ch[0]) ? 0 : ((uc < p_ch[0] + p_ch[1]) ? 1 : 2);
+  const float hero_sig = (hero == 0) ? sigma_t.x : ((hero == 1) ? sigma_t.y : sigma_t.z);
+
+  V3 pos = entry_hit.pos - entry_hit.n_geom * 0.00025f;
+  float dummy_pdf = 1.0f;
+  V3 dir = sample_cosine_hemisphere(-entry_hit.n_geom, rng.next_f(), rng.next_f(), dummy_pdf);
+  V3 beta{1.0f, 1.0f, 1.0f};
+
+  // Reduced-scattering dermal random walk (Christensen 2015): `sss_mfp_m` is already the reduced transport MFP,
+  // so mild forward anisotropy (`g = 0.15`) preserves crisp cheek sharpness & ruby-red backlit ears!
+  constexpr int kMaxWalkSteps = 16;
+  constexpr float kDermisG = 0.15f;
+
+  for (int step = 0; step < kMaxWalkSteps; ++step) {
+    const float u = std::max(1e-5f, 1.0f - rng.next_f());
+    const float ds = -std::log(u) / hero_sig;
+
+    HitInfo probe{};
+    const Ray r = Ray::make(pos, dir, 1.0e-4f, ds);
+    if (intersect_bvh_sss_exit(scene, r, entry_hit.mat_id, probe, ray_counter)) {
+      const float d_tr = probe.t;
+      const V3 tr{std::exp(-sigma_t.x * d_tr), std::exp(-sigma_t.y * d_tr), std::exp(-sigma_t.z * d_tr)};
+      const float pdf_tr = p_ch[0] * tr.x + p_ch[1] * tr.y + p_ch[2] * tr.z;
+      beta = beta * (tr / std::max(1e-5f, pdf_tr));
+      out_exit_hit = probe;
+      if (dot3(out_exit_hit.n_geom, dir) < 0.0f) {
+        out_exit_hit.n_geom = -out_exit_hit.n_geom;
+        out_exit_hit.n_shade = -out_exit_hit.n_shade;
+      }
+      out_throughput = clamp_v3(beta, 0.0f, 1.85f);
+      return true;
+    }
+
+    const V3 tr{std::exp(-sigma_t.x * ds), std::exp(-sigma_t.y * ds), std::exp(-sigma_t.z * ds)};
+    const float pdf_sc = p_ch[0] * sigma_t.x * tr.x + p_ch[1] * sigma_t.y * tr.y + p_ch[2] * sigma_t.z * tr.z;
+    beta = beta * ((alpha_s * sigma_t * tr) / std::max(1e-5f, pdf_sc));
+    beta = clamp_v3(beta, 0.0f, 2.0f);
+
+    pos = pos + dir * ds;
+    dir = sample_henyey_greenstein(dir, kDermisG, rng.next_f(), rng.next_f());
+
+    if (step >= 4) {
+      const float q = std::clamp(std::max({beta.x, beta.y, beta.z}), 0.08f, 0.94f);
+      if (rng.next_f() > q) return false;
+      beta = beta * (1.0f / q);
+    }
+  }
+
+  out_exit_hit = entry_hit;
+  out_throughput = sp.albedo;
+  return true;
+}
+
+}  // namespace pt_detail
+}  // namespace bs::render

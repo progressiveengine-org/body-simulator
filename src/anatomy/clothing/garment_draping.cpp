@@ -734,14 +734,14 @@ void append_draped_garment(
       }
       e = e2;
     }
-    for (int bit = 0; bit < 8; ++bit) {
+    for (int bit = 0; bit < 14; ++bit) {
       auto nxt = cur_p;
       for (size_t li = 0u; li < lnv; ++li) {
         if (!is_open_edge[li] || b_adj[li].size() < 2u) continue;
         V3 bavg{};
         for (uint32_t nb : b_adj[li]) bavg = bavg + cur_p[nb];
         bavg = bavg * (1.0f / static_cast<float>(b_adj[li].size()));
-        V3 p = cur_p[li] * 0.45f + bavg * 0.55f;
+        V3 p = cur_p[li] * 0.42f + bavg * 0.58f;
         const float proj = dot3(p - base_p[li], base_n[li]);
         if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
         nxt[li] = p;
@@ -833,13 +833,16 @@ void append_draped_garment(
         crease_ao[li] += (1.0f - rip) * 0.24f * elb_w;
       }
       // Phase L&H-2 Pushed-Up Forearm Thermal Accordion Bunching (`#07 Hannah` olive waffle sleeves!)
-      if (gs.bunched_forearm_folds && is_arm && yh > 0.92f && yh < 1.24f) {
-        const float env_b = smoothstep01(0.92f, 0.99f, yh) * (1.0f - smoothstep01(1.16f, 1.24f, yh));
-        const float ph_b = std::sin(ang * 2.0f + (p0.x >= 0.0f ? 0.5f : -0.7f)) * 1.35f;
-        const float acc = 0.50f + 0.34f * std::sin(yh * 215.0f + ph_b) + 0.16f * std::cos(yh * 340.0f - ph_b * 1.2f);
-        const float bunch_bulge = (0.0030f + 0.0068f * acc) * env_b;
+      // Smoothly tapers to zero at wrist cuff (`sleeve_min_y_h`) with a snug knit cuff hug (zero bell/wizard-sleeve flare!).
+      if (gs.bunched_forearm_folds && is_arm && yh > gs.sleeve_min_y_h - 0.01f && yh < 1.24f) {
+        const float env_b = smoothstep01(gs.sleeve_min_y_h + 0.014f, gs.sleeve_min_y_h + 0.072f, yh) *
+                            (1.0f - smoothstep01(1.16f, 1.235f, yh));
+        const float ph_b = std::sin(ang * 2.0f + (p0.x >= 0.0f ? 0.5f : -0.7f)) * 1.25f;
+        const float acc = 0.50f + 0.34f * std::sin(yh * 205.0f + ph_b) + 0.16f * std::cos(yh * 320.0f - ph_b * 1.15f);
+        const float cuff_hug = (1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.036f, yh)) * -0.0018f;
+        const float bunch_bulge = (0.0012f + 0.0036f * acc) * env_b + cuff_hug;
         fold_disp += bunch_bulge;
-        crease_ao[li] += (1.0f - acc) * 0.30f * env_b;
+        crease_ao[li] += (1.0f - acc) * 0.28f * env_b;
       }
       // Radiating shoulder/axillary tension folds
       if (!is_arm && !gs.is_lower_garment && yh > 1.22f && yh < 1.41f && axh > 0.095f && axh < 0.215f) {
@@ -1045,7 +1048,8 @@ void append_draped_garment(
         }
         hem_ring.push_back({p.x, y_hb + 0.012f * h_scale, p.z});
       }
-      emit_tube(dst, hem_ring, 0.0046f * h_scale, 0.0165f * h_scale, 8, true, gs.primary_mat, 1u, 0.84f);
+      // Vertex AO sentinel `0.73` activates authentic 2x2 radial knit ribbing on Lukas's sweater hem!
+      emit_tube(dst, hem_ring, 0.0046f * h_scale, 0.0165f * h_scale, 8, true, gs.primary_mat, 1u, 0.73f);
     }
   }
 

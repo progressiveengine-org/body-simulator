@@ -26,30 +26,28 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      // Photo-calibrated Reference Photo 1 proportions: compact balanced 1:1:1 thirds, crisp angular masculine jaw,
-      // strong brow ridge shadow, straight nose bridge, warm confident relaxed mouth & tucked ears!
+      // Photo-calibrated Reference Photo 1 proportions: balanced Nordic-European 1:1:1 thirds, sculpted angular jaw,
+      // calm relaxed brow, straight nose, warm confident closed mouth & tucked ears!
       id.face_width = -0.02f;
-      id.face_length = -0.44f;
-      id.jaw_width = -0.04f;
-      id.jaw_angle = 0.36f;
+      id.face_length = -0.14f;
+      id.jaw_width = 0.04f;
+      id.jaw_angle = 0.40f;
       id.chin_projection = 0.24f;
-      id.cheekbone_height = 0.38f;
-      id.cheekbone_width = 0.28f;
-      id.brow_ridge = 0.42f;
-      id.eye_size = 0.42f;
-      id.nose_bridge_height = 0.26f;
-      id.nose_width = -0.32f;
-      id.nose_length = -0.30f;
-      id.nose_tip_tilt = 0.10f;
-      id.mouth_width = 0.56f;
-      id.upper_lip_fullness = 0.14f;
-      id.lower_lip_fullness = 0.18f;
-      id.ear_projection = -0.35f;
+      id.cheekbone_height = 0.36f;
+      id.cheekbone_width = 0.22f;
+      id.brow_ridge = 0.36f;
+      id.eye_size = 0.32f;
+      id.nose_bridge_height = 0.24f;
+      id.nose_width = -0.26f;
+      id.nose_length = -0.18f;
+      id.nose_tip_tilt = 0.08f;
+      id.mouth_width = 0.58f;
       id.upper_lip_fullness = 0.16f;
-      id.lower_lip_fullness = 0.24f;
-      facs.au12_smile_l = 0.36f;
-      facs.au12_smile_r = 0.36f;
-      facs.au6_cheek_raiser = 0.18f;
+      id.lower_lip_fullness = 0.22f;
+      id.ear_projection = -0.38f;
+      facs.au12_smile_l = 0.44f;
+      facs.au12_smile_r = 0.44f;
+      facs.au6_cheek_raiser = 0.16f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -126,33 +124,31 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      // Photo-calibrated Reference Photos 2 & 3 proportions: delicate heart-oval chin, sculpted malar cheeks,
-      // calm expressive almond eyes, refined petite straight nose, soft natural fuller lips & tucked ears!
-      id.face_width = -0.10f;
-      id.face_length = -0.48f;
-      id.jaw_width = -0.58f;
-      id.jaw_angle = -0.28f;
-      id.chin_projection = 0.12f;
-      id.cheekbone_height = 0.46f;
-      id.cheekbone_width = 0.24f;
-      id.eye_size = 0.42f;
-      id.eye_tilt = 0.10f;
+      // Photo-calibrated Reference Photos 2 & 3 proportions: graceful classic oval face, delicate tapered chin,
+      // sculpted malar cheeks, calm almond eyes, refined petite straight nose, soft neutral-relaxed lips & tucked ears!
+      id.face_width = -0.14f;
+      id.face_length = -0.12f;
+      id.jaw_width = -0.54f;
+      id.jaw_angle = -0.26f;
+      id.chin_projection = 0.16f;
+      id.cheekbone_height = 0.42f;
+      id.cheekbone_width = 0.18f;
+      id.eye_size = 0.34f;
+      id.eye_tilt = 0.12f;
       id.nose_bridge_height = 0.16f;
-      id.nose_width = -0.40f;
-      id.nose_length = -0.34f;
-      id.nose_tip_tilt = 0.22f;
-      id.mouth_width = 0.46f;
-      id.upper_lip_fullness = 0.28f;
-      id.lower_lip_fullness = 0.32f;
-      id.ear_projection = -0.55f;
-      id.upper_lip_fullness = 0.26f;
-      id.lower_lip_fullness = 0.34f;
-      // Calm alert poised nurse gaze with subtle soft relaxed lip corners matching Ref Photos 2 & 3
-      facs.au1_inner_brow_raise = 0.04f;
-      facs.au2_outer_brow_raise = 0.04f;
-      facs.au6_cheek_raiser = 0.10f;
-      facs.au12_smile_l = 0.14f;
-      facs.au12_smile_r = 0.14f;
+      id.nose_width = -0.34f;
+      id.nose_length = -0.18f;
+      id.nose_tip_tilt = 0.18f;
+      id.mouth_width = 0.44f;
+      id.upper_lip_fullness = 0.24f;
+      id.lower_lip_fullness = 0.30f;
+      id.ear_projection = -0.58f;
+      // Calm alert poised nurse gaze with relaxed non-frowning lip corners matching Ref Photos 2 & 3
+      facs.au1_inner_brow_raise = 0.02f;
+      facs.au2_outer_brow_raise = 0.02f;
+      facs.au6_cheek_raiser = 0.08f;
+      facs.au12_smile_l = 0.24f;
+      facs.au12_smile_r = 0.24f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:

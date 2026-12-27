@@ -288,8 +288,10 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
     // Sharp narrow concave grooves (`pow(abs(sin), 0.45)`) between plump vertical lip pillow ridges!
     const float g1 = 1.0f - std::pow(std::fabs(std::sin(ph1)), 0.48f);
     const float g2 = 1.0f - std::pow(std::fabs(std::sin(ph2)), 0.55f);
+    const float g3 = (vnoise2(fan_u * 1450.0f, v * 1450.0f, seed + 547u) - 0.5f) * (1.0f - 0.70f * lf.wet_line_01);
     const float pillow = std::sin(clamp01((sd + 0.001f) / 0.022f) * kPi * 0.5f);
-    lf.fissure_h = -(g1 * 0.68f + g2 * 0.32f) * lf.vermilion_01 * (0.45f + 0.55f * pillow) - lf.stomion_ao * 0.85f;
+    lf.fissure_h = -(g1 * 0.68f + g2 * 0.32f) * lf.vermilion_01 * (0.45f + 0.55f * pillow) +
+                   g3 * 0.14f * lf.vermilion_01 - lf.stomion_ao * 0.85f;
   }
   return lf;
 }
@@ -474,7 +476,14 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
 
       const float non_lip = 1.0f - lip.vermilion_01;
       const float micro_zone_amp = non_lip * (1.0f - 0.62f * periorb_m) * (0.72f + 0.55f * p.elastosis_01);
-      float h = (crista_dome * 0.24f - sulcus_pri * (0.34f + 0.20f * p.elastosis_01) - sulcus_sec * 0.18f) * micro_zone_amp;
+      // True 4K/8K tertiary stratum-corneum micro-pebble grain (resolves 60-120 um epidermal texture in 8K macros!)
+      const float hi_res_w = smoothstep01(2048.0f, 4096.0f, static_cast<float>(R));
+      const float micro_pebble = (hi_res_w > 0.01f)
+                                     ? ((vnoise2((lu + wx * 0.25f) * 980.0f, (lv + wy * 0.25f) * 980.0f, p.seed + 263u) - 0.5f) * 0.65f +
+                                        (vnoise2((lu * 0.71f - lv * 0.71f) * 1480.0f, (lu * 0.71f + lv * 0.71f) * 1480.0f, p.seed + 277u) - 0.5f) * 0.35f)
+                                     : 0.0f;
+      float h = (crista_dome * 0.24f - sulcus_pri * (0.34f + 0.20f * p.elastosis_01) - sulcus_sec * 0.18f +
+                 micro_pebble * 0.16f * hi_res_w) * micro_zone_amp;
       float occ = 1.0f - (sulcus_pri * 0.38f + sulcus_sec * 0.18f) * micro_zone_amp;
 
       // --- 4. Stage 4.22 Langer-Line Directional Sebaceous & Eccrine Micro-Pores (ZERO on eyelids/lips!) ---
@@ -523,11 +532,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float lid_arc_v = 0.608f + asym_lid_v * side_sgn +
                               0.0085f * std::sin(clamp01((adu - 0.025f) / 0.068f) * kPi) -
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
-      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0040f, 2.0f)) *
+      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0052f, 2.0f)) *
                                smoothstep01(0.022f, 0.036f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
-      h -= lid_crease * 0.88f;
-      occ *= (1.0f - lid_crease * 0.66f);
-      px_foll_ao += lid_crease * 0.58f;
+      h -= lid_crease * 0.44f;
+      occ *= (1.0f - lid_crease * 0.34f);
+      px_foll_ao += lid_crease * 0.20f;
 
       // Stage 4.39 + Phase L&H-4: Crisp dark upper palpebral lash-root tightline, youthful pretarsal lower-lid roll
       // ("aegyo-sal" orbicularis cushion) & moist lower-lid waterline!
@@ -936,9 +945,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       height_f[idx] = h;
       out.face_chromo_rgba[idx * 4u + 0u] = to_u8(mel);
       out.face_chromo_rgba[idx * 4u + 1u] = to_u8(hb);
-      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.42f + lip.stomion_ao * 0.54f);
+      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.28f);
       out.face_chromo_rgba[idx * 4u + 3u] = to_u8(lip.vermilion_01);
-      out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.78f));
+      out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.48f));
       out.face_micro_rgba[idx * 4u + 3u] = to_u8(sebum);
       }
     }

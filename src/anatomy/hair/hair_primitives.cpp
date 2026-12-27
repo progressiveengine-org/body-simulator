@@ -127,13 +127,13 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      // Reference Photo 1: silky European medium-long side-swept dirty-blonde parted on viewer's LEFT sweeping
-      // smoothly UP & BACK-RIGHT in soft layered waves (ZERO ramen curls, ZERO bangs, ZERO nape mullet!)
-      c.len_top_m = 0.122f; c.len_side_m = 0.036f; c.len_back_m = 0.034f;
-      c.part_x = -0.038f; c.sweep_back = 0.86f; c.sweep_side = -1.28f;
-      c.gravity = 0.14f; c.lift_m = 0.018f; c.strand_rad_m = 0.00094f;
-      c.curl_boost = 0.04f; c.recession_m = 0.008f; c.flyaway_frac = 0.05f;
-      c.base_clumps = 1750u; c.segs_per_strand = 11; c.ribbon_aspect = 1.54f;
+      // Reference Photo 1: silky European medium-long side-parted dirty-blonde parted on viewer's LEFT sweeping
+      // smoothly DIAGONALLY ACROSS & BACK-RIGHT in relaxed layered locks (ZERO Elvis pompadour, ZERO nape squiggles!)
+      c.len_top_m = 0.118f; c.len_side_m = 0.032f; c.len_back_m = 0.026f;
+      c.part_x = -0.042f; c.sweep_back = 0.72f; c.sweep_side = -1.62f;
+      c.gravity = 0.20f; c.lift_m = 0.011f; c.strand_rad_m = 0.00098f;
+      c.curl_boost = 0.02f; c.recession_m = 0.006f; c.flyaway_frac = 0.03f;
+      c.base_clumps = 1850u; c.segs_per_strand = 11; c.ribbon_aspect = 1.68f;
       break;
     case HairStylePreset::ArtjomShortCrop:
       c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;

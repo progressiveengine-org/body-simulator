@@ -665,7 +665,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kClinicWallPlaster: {
       // Authentic warm muted German institutional clinic cream-beige + drop-ceiling acoustic tile grid!
-      V3 wall = lerp3({0.58f, 0.54f, 0.45f}, {0.66f, 0.62f, 0.53f}, n1) * hit.ao;
+      V3 wall = lerp3({0.62f, 0.57f, 0.46f}, {0.70f, 0.65f, 0.54f}, n1) * hit.ao;
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
         const float cz = std::fabs(std::sin(hit.pos.z * 5.2f));
@@ -702,7 +702,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const V3 win_tint = lerp3({0.90f, 0.95f, 0.92f}, {0.98f, 0.99f, 1.00f}, sky_grad);
       const float leaf_dim = 1.0f - 0.16f * out_leaf;
       sp.albedo = win_tint;
-      sp.emissive = {3.45f * win_tint.x * leaf_dim, 3.48f * win_tint.y * leaf_dim, 3.45f * win_tint.z * leaf_dim};
+      sp.emissive = {2.85f * win_tint.x * leaf_dim, 2.88f * win_tint.y * leaf_dim, 2.86f * win_tint.z * leaf_dim};
       sp.roughness = 0.20f;
       break;
     }

@@ -219,13 +219,17 @@ void synthesize_optical_eye_atlas(
           }
         }
 
-        // Photo-calibrated muted realistic iris chroma (prevents neon electric cyan washout on blue/grey eyes!)
-        const float ir = p.iris_rgb[0], ig = p.iris_rgb[1], ib = p.iris_rgb[2];
+        // Photo-calibrated muted realistic steel blue-grey iris chroma (eliminates glowing electric cyan doll eyes!)
+        const float raw_luma = 0.2126f * p.iris_rgb[0] + 0.7152f * p.iris_rgb[1] + 0.0722f * p.iris_rgb[2];
         const float light_eye = 1.0f - smoothstep01(0.10f, 0.58f, p.iris_melanin_01);
+        const float desat = 0.34f * light_eye;
+        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.84f, desat) * (1.0f - 0.14f * light_eye);
+        const float ig = lerpf(p.iris_rgb[1], raw_luma * 0.90f, desat) * (1.0f - 0.16f * light_eye);
+        const float ib = lerpf(p.iris_rgb[2], raw_luma * 0.94f, desat) * (1.0f - 0.18f * light_eye);
         const float amb_w = clampf(0.16f + 0.48f * (1.0f - std::fabs(p.iris_melanin_01 - 0.35f) * 2.0f), 0.08f, 0.68f);
-        float cr_c = lerpf(ir * 0.28f, std::min(0.88f, ir * 1.38f + 0.045f), fibers);
-        float cg_c = lerpf(ig * 0.28f, std::min(0.88f, ig * 1.38f + 0.045f), fibers);
-        float cb_c = lerpf(ib * 0.28f, std::min(0.88f, ib * 1.32f + 0.040f), fibers);
+        float cr_c = lerpf(ir * 0.26f, std::min(0.76f, ir * 1.28f + 0.032f), fibers);
+        float cg_c = lerpf(ig * 0.26f, std::min(0.76f, ig * 1.28f + 0.032f), fibers);
+        float cb_c = lerpf(ib * 0.26f, std::min(0.76f, ib * 1.22f + 0.028f), fibers);
 
         const float crest_lift = col_crest * (0.16f + 0.22f * light_eye);
         cr_c = std::min(0.92f, cr_c + crest_lift * (0.34f + ir * 0.60f));

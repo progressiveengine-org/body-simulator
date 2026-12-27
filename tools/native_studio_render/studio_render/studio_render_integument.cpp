@@ -526,7 +526,7 @@ void eval_head(
         copt.has_live_face_landmarks = frep.used_face_atlas;
         copt.live_face_landmarks = frep.live_landmarks;
         copt.enable_cloth_xpbd = true;
-        copt.subdivide_cloth_4x = true;  // 4x Loop-smoothed cloth shells (~5 mm edges) for crisp studio folds!
+        copt.subdivide_cloth_4x = false;  // `garment_draping.cpp` already performs watertight 4x subdivision before Taubin & folds!
         copt.cloth_xpbd_substeps = pose_name.empty() ? 18 : 10;
         const auto crep = bs::anatomy::attach_clothing_and_props_to_skeleton(sk, g, gt_inst, copt);
         active_cloth_uniforms = crep.shader;

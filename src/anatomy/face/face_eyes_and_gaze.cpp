@@ -69,7 +69,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const V3 up_g = norm3(cross3(gaze, right_g));
     // Seat eyeball slightly forward & 0.45 mm lateral so outer scleral hemisphere seals the lateral canthus
     // completely (ZERO red orbital muscle peeking around outer eye corners!).
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00045f * st_scale, 0.0f, 0.0014f * st_scale};
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00050f * st_scale, 0.0f, 0.0018f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
@@ -123,9 +123,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float cph = std::cos(ph), sph = std::sin(ph);
         const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
-        // Gently widen the equatorial sclera laterally (+2.3 mm beyond corneal limbus) so moist white sclera
+        // Gently widen the equatorial sclera laterally (+3.2 mm beyond corneal limbus) so moist white sclera
         // completely seals wide lateral palpebral fissures at any eye_size/gaze (ZERO red outer-corner socket gap!)
-        const float scl_seal = 1.0f + 0.19f * smoothstep01(theta_limbus, 1.05f, th) * std::fabs(cph);
+        const float scl_seal = 1.0f + 0.28f * smoothstep01(theta_limbus, 1.05f, th) * std::fabs(cph);
         const V3 p_scl = ec + right_g * (sth * cph * r_globe * scl_seal) +
                          up_g * (sth * sph * r_globe) + gaze * (cth * r_globe);
         const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);

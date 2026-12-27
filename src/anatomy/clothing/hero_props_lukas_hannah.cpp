@@ -171,52 +171,57 @@ void emit_organic_nitrile_gloves(
   const float yb = y_belt_h * h_scale;
   const float z_belt = sample_garment_front_z(scrub_mesh, cx, yb, h_scale, 0.125f * h_scale) + 0.016f * h_scale;
 
-  // 1. Folded overlapping nitrile palm & wrist cuff draped cleanly over the belt!
+  // 1. Softly crumpled & folded nitrile cuff + gathered palm draped organically over belt!
   constexpr int kU = 7;
   constexpr int kV = 6;
   std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
   std::vector<V3> nrms(pts.size());
   for (int r = 0; r <= kV; ++r) {
     const float fv = static_cast<float>(r) / static_cast<float>(kV);  // 0 bottom palm -> 1 top fold over belt
-    const float y = yb + (0.018f - 0.095f * (1.0f - fv)) * h_scale;
-    const float width = (0.030f + 0.007f * std::sin(fv * kPi)) * h_scale;
+    const float y = yb + (0.015f - 0.078f * (1.0f - fv)) * h_scale;
+    const float width = (0.019f + 0.006f * std::sin(fv * kPi) - 0.003f * (1.0f - fv)) * h_scale;
     for (int c = 0; c <= kU; ++c) {
       const float fu = static_cast<float>(c) / static_cast<float>(kU);
       const float u_s = -1.0f + 2.0f * fu;
-      const float x = cx + u_s * width + 0.005f * std::sin(fv * 4.2f) * h_scale;
-      // Soft crumpled latex fold waves along the hanging palm
-      const float crinkle = 0.0042f * std::sin(fu * 3.0f * kPi + fv * 2.5f) * (1.0f - fv * 0.5f) * h_scale;
-      const float z = z_belt + (0.006f * std::sin(fv * kPi) - 0.004f * (1.0f - fv) + crinkle) * h_scale;
+      const float x = cx + u_s * width + 0.0055f * std::sin(fv * 4.6f + 0.4f) * h_scale;
+      // Rich multi-fold limp elastomer crinkle waves across gathered palm
+      const float crinkle = (0.0046f * std::sin(fu * 3.5f * kPi + fv * 2.8f) +
+                             0.0024f * std::cos(fu * 5.0f * kPi - fv * 1.9f)) * (1.0f - fv * 0.42f) * h_scale;
+      const float z = z_belt + (0.0055f * std::sin(fv * kPi) - 0.0045f * (1.0f - fv) + crinkle) * h_scale;
       const size_t k = static_cast<size_t>(r * (kU + 1) + c);
       pts[k] = {x, y, z};
-      nrms[k] = norm3({u_s * 0.25f, 0.08f, 0.96f});
+      nrms[k] = norm3({u_s * 0.32f, 0.08f, 0.94f});
     }
   }
-  emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0032f * h_scale, m_nitrile, 1u, 0.92f, 0.72f, false);
+  emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0022f * h_scale, m_nitrile, 1u, 0.92f, 0.72f, false);
 
-  // 2. Five soft limp curved hanging nitrile glove fingers drooping naturally below the folded palm!
-  struct FingerSpec { float dx, len, curve_x, z_off, rad; };
+  // 2. Five limp tapered, organically overlapping curved nitrile glove fingers (zero stiff parallel dowels!)
+  struct FingerSpec { float dx, len, curve_x, z_off, r_base, r_tip, sway; };
   const std::array<FingerSpec, 5> fingers{{
-      {-0.025f, 0.044f, -0.012f, 0.002f, 0.0062f},  // Thumb angled outward-left
-      {-0.014f, 0.062f, -0.005f, 0.005f, 0.0056f},  // Index
-      {-0.002f, 0.068f,  0.002f, 0.007f, 0.0058f},  // Middle (longest!)
-      { 0.010f, 0.062f,  0.006f, 0.004f, 0.0055f},  // Ring
-      { 0.020f, 0.050f,  0.010f, 0.001f, 0.0049f},  // Little
+      {-0.018f, 0.042f, -0.014f, 0.001f, 0.0054f, 0.0026f, -0.004f},  // Thumb angled loosely outward
+      {-0.010f, 0.056f,  0.005f, 0.005f, 0.0048f, 0.0024f,  0.003f},  // Index draping slightly inward
+      {-0.001f, 0.062f, -0.006f, 0.008f, 0.0050f, 0.0025f, -0.004f},  // Middle crossing gently over index
+      { 0.008f, 0.056f,  0.004f, 0.003f, 0.0047f, 0.0023f,  0.003f},  // Ring
+      { 0.014f, 0.045f,  0.010f, 0.000f, 0.0042f, 0.0020f,  0.005f},  // Little
   }};
   for (const auto& f : fingers) {
     const float x0 = cx + f.dx * h_scale;
-    const float y0 = yb - 0.068f * h_scale;
+    const float y0 = yb - 0.056f * h_scale;
     const float z0 = z_belt + f.z_off * h_scale;
     std::vector<V3> sp;
-    for (int k = 0; k <= 5; ++k) {
-      const float t = static_cast<float>(k) / 5.0f;
+    std::vector<float> rx_v, ry_v;
+    for (int k = 0; k <= 6; ++k) {
+      const float t = static_cast<float>(k) / 6.0f;
       sp.push_back({
-          x0 + f.curve_x * t * t * h_scale + 0.0025f * std::sin(t * kPi) * h_scale,
+          x0 + (f.curve_x * t * t + f.sway * std::sin(t * kPi)) * h_scale,
           y0 - f.len * t * h_scale,
-          z0 + (0.0035f * std::sin(t * kPi) - 0.0040f * t * t) * h_scale,
+          z0 + (0.0042f * std::sin(t * kPi) - 0.0052f * t * t) * h_scale,
       });
+      const float rad = (f.r_base * (1.0f - t) + f.r_tip * t) * h_scale;
+      rx_v.push_back(rad);
+      ry_v.push_back(rad * 0.56f);  // Flattened deflated nitrile finger cross-section!
     }
-    emit_tube(props, sp, f.rad * h_scale, f.rad * 0.72f * h_scale, 7, false, m_nitrile, 1u, 0.90f, true);
+    emit_tube_var(props, sp, rx_v, ry_v, 7, false, m_nitrile, 1u, 0.90f, true);
   }
 }
 
@@ -764,12 +769,12 @@ void attach_hero_handheld_clipboard_after_pose(
 
   if (is_lukas_clip) {
     // Reference Photo 1: Lukas's compact birch wooden German street-map clipboard tilted cleanly UP-RIGHT toward
-    // his sternum (+32 deg clockwise) with stamped steel clip along its right-facing slanted edge & right hand on bottom-left!
+    // his sternum (+32 deg clockwise) seated cleanly BEHIND gripping right thumb/fingers (zero thumb poke-through!).
     apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 34.0f, h_scale);
     const V3 ctr{
-        hand_r.x + 0.036f * h_scale,
+        hand_r.x + 0.044f * h_scale,
         hand_r.y + 0.068f * h_scale,
-        std::max(hand_r.z - 0.030f * h_scale, torso_z_max + 0.014f * h_scale),
+        std::max(hand_r.z - 0.042f * h_scale, torso_z_max + 0.006f * h_scale),
     };
     const V3 ax_r = norm3({0.84f, -0.53f,  0.12f});
     const V3 ax_u = norm3({0.52f,  0.84f, -0.14f});
@@ -798,7 +803,7 @@ void attach_hero_handheld_clipboard_after_pose(
     const V3 ctr{
         hand_l.x - 0.036f * h_scale,
         hand_l.y + 0.104f * h_scale,
-        std::max(hand_l.z - 0.022f * h_scale, torso_z_max + 0.014f * h_scale),
+        std::max(hand_l.z - 0.028f * h_scale, torso_z_max + 0.008f * h_scale),
     };
     const V3 ax_r = norm3({0.88f,  0.16f, -0.44f});
     const V3 ax_u = norm3({-0.17f, 0.98f,  0.04f});
@@ -809,14 +814,14 @@ void attach_hero_handheld_clipboard_after_pose(
     // across her lower abdomen/waist (ZERO severed fingertips poking through slab; V-neck, stethoscope & shears clear!)
     apply_hero_natural_hand_cascade_and_grip(skel, 30.0f, 32.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
-    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.032f * h_scale;
+    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.044f * h_scale;
     const V3 ctr{
-        mid.x - 0.042f * h_scale,
-        mid.y + 0.064f * h_scale,
-        std::max(z_behind_hands, torso_z_max + 0.014f * h_scale),
+        mid.x - 0.036f * h_scale,
+        mid.y + 0.062f * h_scale,
+        std::max(z_behind_hands, torso_z_max + 0.008f * h_scale),
     };
-    const V3 ax_r = norm3({0.91f, -0.35f, 0.22f});
-    const V3 ax_u = norm3({0.33f,  0.85f, -0.41f});
+    const V3 ax_r = norm3({0.94f, -0.26f, 0.22f});
+    const V3 ax_u = norm3({0.24f,  0.89f, -0.39f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 2u, true);
   }

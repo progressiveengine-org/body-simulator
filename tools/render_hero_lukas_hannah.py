@@ -77,7 +77,7 @@ def main() -> int:
             pos_args.append(argv[i])
             i += 1
 
-    tag = pos_args[0] if len(pos_args) > 0 else "v153"
+    tag = pos_args[0] if len(pos_args) > 0 else "v154"
     spp = pos_args[1] if len(pos_args) > 1 else "48"
     skin_res = pos_args[2] if len(pos_args) > 2 else "4096"
     out = os.path.join("hero_renders", tag)
@@ -91,6 +91,14 @@ def main() -> int:
         "--grain", "0.003",
     ]
 
+    macro_spp = str(max(64, int(spp)))
+    macro_base = [
+        exe, "--target", "FullSkeleton206", "--muscles", "all", "--adipose", "full",
+        "--skin", "full", "--face", "full", "--hair", "full", "--extremities", "full",
+        "--pathtrace", "--pt-spp", macro_spp, "--pt-bounces", "6", "--skin-res", "8192",
+        "--grain", "0.0025",
+    ]
+
     p_lukas = f"{out}/{tag}_hero01_lukas_courtyard.png"
     p_han1  = f"{out}/{tag}_hero02_hannah_clinic_hip.png"
     p_han2  = f"{out}/{tag}_hero03_hannah_clinic_chest.png"
@@ -100,29 +108,29 @@ def main() -> int:
     jobs = [
         ("lukas_courtyard", "01 Lukas Courtyard Plaza (Ref 1, 3:4)",
          base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
-                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.20", "--light-yaw", "0",
+                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.26", "--light-yaw", "0",
                  "--gaze-yaw", "3", "--yaw", "0", "--pitch", "1", "--cam-y", "0.40", "--dist", "1.74",
-                 "--fov", "32", "--pt-aperture", "6.8", "--width", "768", "--height", "1024", "--out", p_lukas]),
+                 "--fov", "32", "--pt-aperture", "10.2", "--width", "768", "--height", "1024", "--out", p_lukas]),
         ("hannah_hip", "02 Hannah Clinic Hip Clipboard (Ref 2, 3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.04", "--gaze-camera",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.10", "--gaze-camera",
                  "--yaw", "0", "--pitch", "1", "--cam-y", "0.39", "--dist", "1.78",
-                 "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han1]),
+                 "--fov", "32", "--pt-aperture", "10.5", "--width", "768", "--height", "1024", "--out", p_han1]),
         ("hannah_chest", "03 Hannah Clinic Chest Clipboard (Ref 3, 3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_chest_clipboard",
-                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.04", "--gaze-camera",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.10", "--gaze-camera",
                  "--yaw", "0", "--pitch", "1", "--cam-y", "0.39", "--dist", "1.78",
-                 "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han2]),
-        ("lukas_macro", "04 Lukas Face/Hair/Skin 4K Macro (3:4)",
-         base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
-                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.18", "--light-yaw", "0",
-                 "--gaze-yaw", "2", "--yaw", "2", "--pitch", "1", "--cam-y", "0.690", "--cam-z", "0.05",
-                 "--dist", "0.66", "--fov", "22", "--pt-aperture", "4.0", "--width", "768", "--height", "1024", "--out", p_lface]),
-        ("hannah_macro", "05 Hannah Face/Eyes/Hair 4K Macro (3:4)",
-         base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.04", "--gaze-camera",
-                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.692", "--cam-z", "0.05",
-                 "--dist", "0.62", "--fov", "22", "--pt-aperture", "4.0", "--width", "768", "--height", "1024", "--out", p_hface]),
+                 "--fov", "32", "--pt-aperture", "10.5", "--width", "768", "--height", "1024", "--out", p_han2]),
+        ("lukas_macro", "04 Lukas Face/Hair/Skin 8K Macro (3:4)",
+         macro_base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
+                       "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.24", "--light-yaw", "0",
+                       "--gaze-yaw", "2", "--yaw", "2", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
+                       "--dist", "0.66", "--fov", "22", "--pt-aperture", "4.2", "--width", "768", "--height", "1024", "--out", p_lface]),
+        ("hannah_macro", "05 Hannah Face/Eyes/Hair 8K Macro (3:4)",
+         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.10", "--gaze-camera",
+                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.710", "--cam-z", "0.05",
+                       "--dist", "0.62", "--fov", "22", "--pt-aperture", "4.2", "--width", "768", "--height", "1024", "--out", p_hface]),
     ]
 
     if not composite_only:
@@ -151,10 +159,10 @@ def main() -> int:
     )
     save_grid(
         f"{out}/{tag}_sheet22_hero_macros_2x1.png",
-        f"HERO FACE, EYES, SKIN & HAIR MACRO AUDIT — LUKAS & HANNAH ({tag}, {spp}spp, {skin_res}px)",
+        f"HERO FACE, EYES, SKIN & HAIR 8K MACRO AUDIT — LUKAS & HANNAH ({tag}, {macro_spp}spp, 8192px SKIN)",
         [
-            ("A. #01 Lukas Weber — Courtyard Sunlight, Hair Part, Shield & Wool", p_lface),
-            ("B. #07 Hannah Moeller — Blonde Halo, Freckles, Eyes & Left Window", p_hface),
+            ("A. #01 Lukas Weber — Courtyard Sunlight, Hair Part, Shield & Wool (8K)", p_lface),
+            ("B. #07 Hannah Moeller — Blonde Halo, Freckles, Eyes & Left Window (8K)", p_hface),
         ],
         cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
     )
@@ -163,9 +171,9 @@ def main() -> int:
         f"LUKAS & HANNAH HERO BENCHMARK — {tag} (2x3 VERTICAL)",
         [
             ("1. Lukas Courtyard (Ref 1)", p_lukas),
-            ("2. Lukas 4K Face Macro", p_lface),
+            ("2. Lukas 8K Face Macro", p_lface),
             ("3. Hannah Clinic Hip (Ref 2)", p_han1),
-            ("4. Hannah 4K Face Macro", p_hface),
+            ("4. Hannah 8K Face Macro", p_hface),
             ("5. Hannah Clinic Chest (Ref 3)", p_han2),
         ],
         cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
