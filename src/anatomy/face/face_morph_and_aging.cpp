@@ -37,8 +37,8 @@ FacialIdentityParams make_character_facial_identity(
       id.cheekbone_height = 0.42f;
       id.cheekbone_width = 0.18f;
       id.brow_ridge = 0.50f;
-      id.eye_depth = 0.40f;
-      id.eye_size = 0.22f;
+      id.eye_depth = 0.42f;
+      id.eye_size = 0.46f;
       id.eye_tilt = 0.08f;
       id.nose_bridge_height = 0.42f;
       id.nose_width = -0.44f;
@@ -609,15 +609,6 @@ void FaceHeadState::apply_identity_and_facs_morph() {
                              smoothstep01(head_c.z + 0.005f * h_scale, head_c.z + 0.042f * h_scale, p.z);
           p.y += 0.0014f * fh_w * lean_f * h_scale;
         }
-        // Phase F2/F3 Compact Philtrum & Golden-Ratio Lower-Third Alignment (broad 84 mm cheek feather -> ZERO crease!)
-        if (p.y < nose_tip.y - 0.002f * h_scale && p.y > chin_pt.y - 0.020f * h_scale && ant_mask > 0.15f) {
-          const float phil_top_fade = 1.0f - smoothstep01(mouth_ctr.y + 0.006f * h_scale, nose_tip.y - 0.002f * h_scale, p.y);
-          const float phil_bot_fade = smoothstep01(chin_pt.y - 0.020f * h_scale, chin_pt.y + 0.010f * h_scale, p.y);
-          const float phil_x_env = 1.0f - smoothstep01(0.042f * h_scale, 0.084f * h_scale, ax);
-          const float mouth_lift_m = (genome.sex == BiologicalSex::Male) ? 0.0044f : 0.0040f;
-          const float w_m_lift = clamp01(std::max(w_lips + w_corner * 0.85f, phil_top_fade * phil_bot_fade * phil_x_env * 0.90f));
-          p.y += mouth_lift_m * w_m_lift * lean_f * ant_mask * h_scale;
-        }
         // Soft graceful feminine oval chin taper matching Ref 2 & 3 (avoids sharp pointed V-chin!)
         if (genome.sex == BiologicalSex::Female && id.jaw_width <= -0.25f) {
           const float chin_env = (1.0f - smoothstep01(mouth_ctr.y - 0.022f * h_scale, mouth_ctr.y + 0.006f * h_scale, p.y)) *
@@ -656,9 +647,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float med_eye = (1.0f - smoothstep01(eye_x - 0.018f * h_scale, eye_x - 0.003f * h_scale, ax)) *
                             smoothstep01(0.006f * h_scale, 0.016f * h_scale, ax);
       p.y += 0.0026f * clampf(id.eye_tilt, -1.0f, 1.0f) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
-      // Bright open gently arched vertical palpebral aperture (peaking cleanly over pupil center like Ref 2 & 3!)
+      // Bright open gently arched vertical palpebral aperture (compensates BFAC0001 male upper-lid low rest bias
+      // so Lukas gets Ref 1's warm open expressive eyes & exposes the upper corneal dome for crisp sky catchlights!)
       const float eye_ctr_w = std::exp(-std::pow((ax - eye_x) / (0.0115f * h_scale), 2.0f));
-      p.y += (0.0044f + 0.0012f * eye_ctr_w) * clampf(id.eye_size, -1.0f, 1.0f) * (w_lid_up - w_lid_lo) * h_scale;
+      const float male_lid_open = (genome.sex == BiologicalSex::Male && id.eye_size > 0.15f)
+                                      ? (0.0024f * eye_ctr_w * w_lid_up * clamp01((id.eye_size - 0.15f) / 0.30f))
+                                      : 0.0f;
+      p.y += ((0.0044f + 0.0012f * eye_ctr_w) * clampf(id.eye_size, -1.0f, 1.0f) * (w_lid_up - w_lid_lo) + male_lid_open) * h_scale;
       // Subtle almond lateral taper without pinching concave skin dimples at outer eye corners (ZERO lateral brown dots!)
       p.x += sx * 0.00045f * clampf(id.eye_size, -1.0f, 1.0f) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
       if (id.epicanthus_fold > 0.01f) {
@@ -713,9 +708,11 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.x += sx * 0.0128f * clampf(id.mouth_width, -1.0f, 1.0f) * w_lips * smoothstep01(0.004f * h_scale, 0.024f * h_scale, ax) * h_scale;
       // Gentle resting closed-lip stomion contact seal when mouth is closed (eliminates tiny dark gaping slit!)
       if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f) {
-        const float near_stom = std::exp(-std::pow((p.y - mouth_ctr.y) / (0.0052f * h_scale), 2.0f)) *
-                                (1.0f - smoothstep01(0.025f * h_scale, 0.037f * h_scale, ax));
-        p.y += (mouth_ctr.y - p.y) * 0.34f * near_stom * w_lips;
+        // Gentle resting closed-lip stomion contact seal when mouth is closed (now runs strictly BEFORE the philtrum
+        // lift so upper & lower lips seal cleanly at `mouth_ctr.y` -> ZERO black mouth gap on Lukas or Hannah!)
+        const float near_stom = std::exp(-std::pow((p.y - mouth_ctr.y) / (0.0056f * h_scale), 2.0f)) *
+                                (1.0f - smoothstep01(0.025f * h_scale, 0.039f * h_scale, ax));
+        p.y += (mouth_ctr.y - p.y) * 0.44f * near_stom * w_lips;
       }
     }
     // Anatomical 3D philtrum dimple & columns (between subnasale and Cupid's bow) + mentolabial chin crease!
@@ -788,16 +785,16 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float rest_drape = (1.0f - clamp01(graves_s * 1.4f)) * (1.0f - clamp01(blink_s * 1.2f));
       if (rest_drape > 0.01f) {
         // Natural relaxed upper-lid drape + snug lateral-canthus lid wrap on males (eliminates exposed white outer
-        // sclera triangles on Lukas while keeping bright open expressive eyes!)
-        const float lid_drop_m = (genome.sex == BiologicalSex::Male) ? 0.00060f : 0.00055f;
+        // sclera triangles on Lukas while keeping his upper cornea open to sky catchlights!)
+        const float lid_drop_m = (genome.sex == BiologicalSex::Male) ? 0.00025f : 0.00050f;
         const float lat_wrap = smoothstep01(eye_x + 0.004f * h_scale, eye_x + 0.016f * h_scale, ax);
         if (w_lid_up > 0.01f) {
-          p.y -= (lid_drop_m + (genome.sex == BiologicalSex::Male ? 0.00055f : 0.00020f) * lat_wrap) * rest_drape * w_lid_up * h_scale;
-          p.z += (0.00062f + 0.00050f * lat_wrap) * rest_drape * w_lid_up * h_scale;
+          p.y -= (lid_drop_m + (genome.sex == BiologicalSex::Male ? 0.00040f : 0.00018f) * lat_wrap) * rest_drape * w_lid_up * h_scale;
+          p.z += (0.00062f + 0.00055f * lat_wrap) * rest_drape * w_lid_up * h_scale;
         }
         if (w_lid_lo > 0.01f) {
-          p.y += (0.00042f + (genome.sex == BiologicalSex::Male ? 0.00055f : 0.00020f) * lat_wrap) * rest_drape * w_lid_lo * h_scale;
-          p.z += (0.00026f + 0.00045f * lat_wrap) * rest_drape * w_lid_lo * h_scale;
+          p.y += (0.00042f + (genome.sex == BiologicalSex::Male ? 0.00075f : 0.00020f) * lat_wrap) * rest_drape * w_lid_lo * h_scale;
+          p.z += (0.00026f + 0.00055f * lat_wrap) * rest_drape * w_lid_lo * h_scale;
         }
       }
       if (blink_s > 0.01f && w_lid_up > 0.01f) {
@@ -1073,6 +1070,22 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float lobe_w = smoothstep01(eye_y - 0.006f * h_scale, eye_y - 0.036f * h_scale, p.y);
       const float ger_ear = smoothstep01(68.0f, 92.0f, age_f);
       p.y -= (0.0065f * age_fold + 0.0032f * ger_ear) * lobe_w * w_ear * h_scale;
+    }
+
+    // Phase F4 Post-Seal Compact Philtrum & Golden-Ratio Lower-Third Lift:
+    // Applied cleanly AFTER lip fullness, closed-lip stomion seal, commissure dimples & FACS AU12 have finished
+    // around rest `mouth_ctr.y` -> ZERO mouth parting gap, accurate lip balance & broad 84 mm cheek blend!
+    {
+      const float bf_f = static_cast<float>(genome.metabolic.body_fat_fraction);
+      const float lean_p = clamp01((0.255f - bf_f) / 0.080f) * (1.0f - clamp01((age_f - 32.0f) / 28.0f)) * w_head_zone;
+      if (lean_p > 0.04f && p.y < nose_tip.y - 0.002f * h_scale && p.y > chin_pt.y - 0.020f * h_scale && ant_mask > 0.15f) {
+        const float phil_top_fade = 1.0f - smoothstep01(mouth_ctr.y + 0.006f * h_scale, nose_tip.y - 0.002f * h_scale, p.y);
+        const float phil_bot_fade = smoothstep01(chin_pt.y - 0.020f * h_scale, chin_pt.y + 0.010f * h_scale, p.y);
+        const float phil_x_env = 1.0f - smoothstep01(0.042f * h_scale, 0.084f * h_scale, ax);
+        const float mouth_lift_m = (genome.sex == BiologicalSex::Male) ? 0.0044f : 0.0040f;
+        const float w_m_lift = clamp01(std::max(w_lips + w_corner * 0.85f, phil_top_fade * phil_bot_fade * phil_x_env * 0.90f));
+        p.y += mouth_lift_m * w_m_lift * lean_p * ant_mask * h_scale;
+      }
     }
 
     if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {

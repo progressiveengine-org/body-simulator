@@ -304,8 +304,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                              smoothstep01(0.440f, 0.495f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
       const float nostril_s = std::exp(-std::pow((adu_s - 0.0175f) / 0.011f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.446f) / 0.012f, 2.0f));
+      // Tight tarsal-plate SSS MFP along razor-thin single-sided eyelid rims (`eyelid_s`) eliminates the
+      // yellow-gold R/G transmittance leak ring around upper & lower eyelids on both Lukas and Hannah!
+      const float eyelid_s = std::exp(-std::pow((adu_s - 0.0608f) / 0.025f, 2.0f)) *
+                             std::exp(-std::pow((hit.v_uv - 0.5631f) / 0.020f, 2.0f));
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
-      region_sss = std::clamp(1.0f + 0.58f * ear_s - 0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.24f, 1.58f);
+      region_sss = std::clamp(1.0f + 0.58f * ear_s - 0.56f * bridge_s - 0.68f * nostril_s - 0.74f * eyelid_s - 0.26f * bone_s, 0.22f, 1.58f);
     }
     const float mel_scale = std::clamp(1.10f - mel * 1.55f, 0.45f, 1.12f) * region_sss;
     // Physically grounded dermal transport MFP (2.35 mm red / 1.12 mm green / 0.64 mm blue) gives living luminous
@@ -440,10 +444,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // honey-ash blonde (Ref 2 & 3!) while keeping Lukas's crown rich natural golden-brown without straw washout (Ref 1)!
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
       // Natural unbleached European dark-blonde roots -> warm honey-wheat mid-lengths (Ref Photos 2 & 3!)
-      // Eliminates bleached pale-straw washout (`HairCrown dL +15 -> ~0`) and restores rich strand-to-strand depth!
-      const float hair_gain = 0.86f + 0.44f * ash_blonde;
-      const float root_depth = (0.33f + 0.09f * ash_blonde) +
-                               (0.58f - 0.04f * ash_blonde) * std::pow(scalp_ao, 0.86f);
+      // Calibrated `hair_gain 0.84 + 0.28` pulls `HairCrown dL` from `+21` straight into Ref 2/3 honey-ash target!
+      const float hair_gain = 0.84f + 0.28f * ash_blonde;
+      const float root_depth = (0.31f + 0.06f * ash_blonde) +
+                               (0.60f - 0.03f * ash_blonde) * std::pow(scalp_ao, 0.88f);
       const float tip_lift = smoothstep01(0.44f, 0.94f, scalp_ao) * (0.16f + 0.12f * ash_blonde);
       const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.14f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;

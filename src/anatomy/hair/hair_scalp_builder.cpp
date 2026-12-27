@@ -186,7 +186,7 @@ void HairBuildState::build_scalp_layer() {
     // Gather anchor point for ponytail (Hannah: raised cleanly so soft blonde tail peeks behind upper-right crown!),
     // high messy bun (Katja), low bun (Anna), or right-shoulder braid (Sabine)
     const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
-                          ? (head_c + V3{0.014f * h_scale, 0.048f * h_scale, -0.104f * h_scale})
+                          ? (head_c + V3{0.018f * h_scale, 0.060f * h_scale, -0.102f * h_scale})
                           : ((cfg.gather == GatherKind::HighMessyBun)
                                  ? (head_c + V3{0.0f, 0.106f * h_scale, -0.044f * h_scale})
                                  : ((cfg.gather == GatherKind::SideBraid)
@@ -216,10 +216,9 @@ void HairBuildState::build_scalp_layer() {
           if (root_p.z > ear_z_ant - 0.008f * h_scale && root_p.y < head_c.y + 0.032f * h_scale && std::fabs(root_p.x) > 0.044f * h_scale) {
             // Trim pre-auricular anterior temple strands neatly so ZERO stray vertical locks dangle over Lukas's ears!
             len_m *= 0.32f;
-          } else if (root_p.y < ear_min_y + 0.018f * h_scale && root_n.z < -0.20f) {
-            // Keep center nape neatly tapered while preserving Lukas Ref 1 soft layered wisps behind his earlobes!
-            const float post_aur = smoothstep01(0.036f * h_scale, 0.056f * h_scale, std::fabs(root_p.x));
-            len_m *= (0.42f + 0.38f * post_aur);
+          } else if (root_p.y < ear_min_y + 0.026f * h_scale && root_n.z < -0.15f) {
+            // Cleanly taper lower nape & sub-auricular zone so ZERO stray dark whisker tendrils dangle below Lukas's earlobes!
+            len_m *= 0.24f;
           }
         }
         len_m *= (0.84f + 0.32f * rand01(seed + 3u)) * h_scale;
@@ -480,11 +479,11 @@ void HairBuildState::build_scalp_layer() {
           const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
-          // Graceful rounded oval female forehead hairline (Ref Photos 2 & 3!) receding gently higher over center
-          // & mid-temples so forehead opens cleanly without stretching the cranium!
-          const float lat_fade = 1.0f - smoothstep01(0.042f, 0.068f, ax);
-          const float oval_curve = (0.0115f * (1.0f - smoothstep01(0.012f, 0.060f, ax)) +
-                                    0.0046f * smoothstep01(0.016f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.068f, ax))) * lat_fade;
+          // Graceful rounded oval female forehead hairline (Ref Photos 2 & 3!) receding softly higher over forehead
+          // & mid-temples so forehead opens cleanly into a smooth oval without stretching the cranium!
+          const float lat_fade = 1.0f - smoothstep01(0.046f, 0.072f, ax);
+          const float oval_curve = (0.0135f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
+                                    0.0068f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_fade;
           const float arch_m = (oval_curve +
                                 (0.0018f * std::sin(p.x * 110.0f + 0.7f) +
                                  0.0010f * std::cos(p.x * 235.0f - 0.4f)) * lat_fade) * fz * h_scale;
@@ -684,10 +683,11 @@ void HairBuildState::build_scalp_layer() {
               cur_b = q;
             }
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
-            const float b_rad = (0.000080f + 0.000048f * rand01(bseed + 10u)) * shaft_scale * h_scale;
+            const float b_rad = (0.000075f + 0.000042f * rand01(bseed + 10u)) * shaft_scale * h_scale;
+            // Natural dark-blonde root AO (`0.38..0.60`) melts forehead baby hairs softly into the hairline (ZERO white fuzz needles!)
             emit_tapered_strand_tube(
                 scalp_mesh, spine, b_rad, 1.05f, b_mat, 4u, 4u, 1.0f,
-                0.44f, 0.78f, rand_signed(bseed + 5u) * 0.08f);
+                0.38f, 0.60f, rand_signed(bseed + 5u) * 0.07f);
             ++res.scalp_strands;
           }
         }

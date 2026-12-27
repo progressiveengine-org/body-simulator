@@ -700,10 +700,10 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWallPlaster: {
-      // Bright energy-conserving German warm-cream clinic plaster (`0.80..0.85`, strictly < 1.0!) lifts BgRight
-      // straight back into 1:1 Ref 2/3 tonal balance while dark behind-camera wall (`ao 0.28`) preserves 3:1 face shadow!
+      // Bright energy-conserving German warm-cream clinic plaster (`0.84..0.89`, strictly < 1.0!) keeps BgRight
+      // luminous at balanced exposure (`+0.06`) while dark behind-camera wall (`ao 0.28`) preserves 3:1 face shadow!
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({0.80f, 0.76f, 0.67f}, {0.85f, 0.81f, 0.72f}, n1) * hit.ao;
+      V3 wall = lerp3({0.84f, 0.80f, 0.71f}, {0.89f, 0.85f, 0.76f}, n1) * hit.ao;
       wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.94f, 0.91f, 0.85f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
