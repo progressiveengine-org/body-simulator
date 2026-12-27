@@ -155,6 +155,7 @@ struct GarmentSpec {
   bool emit_vneck_trim = false;
   bool belt_cinch_pleats = false;
   bool ribbed_waist_hem = false;
+  bool emit_waistband_hardware = true;
   float button_ao_01 = 0.86f;
 };
 

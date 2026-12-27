@@ -134,30 +134,36 @@ bool eval_pt_textile_or_gear_material(
     float custom_sheen = -1.0f;
 
     if (m == M::ClothLayer1Shirt && base_luma > 0.65f) {
-      // Crisp matte white surgical cotton scrub poplin (Hannah top & trousers!)
+      // Crisp matte white surgical cotton scrub poplin + broad organic worn-cotton laundry crease relief (Hannah!)
       const float poplin_x = std::sin(hit.pos.x * 520.0f + hit.pos.z * 280.0f);
       const float poplin_y = std::sin(hit.pos.y * 520.0f);
-      const float soft_crepe = tx_vnoise3(hit.pos * 36.0f) - 0.5f;
-      wv_u = poplin_x * 0.72f + soft_crepe * 0.35f;
-      wv_v = poplin_y * 0.72f;
-      custom_rough = 0.79f;
-      custom_sheen = 0.30f;
+      const float wrk_x = (tx_vnoise3(hit.pos * 22.0f + V3{0.4f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 22.0f)) * 4.2f +
+                          (tx_vnoise3(hit.pos * 54.0f + V3{0.3f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 54.0f)) * 2.1f;
+      const float wrk_y = (tx_vnoise3(hit.pos * 22.0f + V3{0.0f, 0.4f, 0.0f}) - tx_vnoise3(hit.pos * 22.0f)) * 4.2f +
+                          (tx_vnoise3(hit.pos * 54.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 54.0f)) * 2.1f;
+      wv_u = poplin_x * 0.65f + wrk_x;
+      wv_v = poplin_y * 0.65f + wrk_y;
+      custom_rough = 0.82f;
+      custom_sheen = 0.34f;
     } else if (m == M::ClothLayer2Trousers) {
       if (base_luma > 0.58f) {
-        wv_u = std::sin(hit.pos.x * 460.0f) * 0.75f;
-        wv_v = std::sin(hit.pos.y * 460.0f) * 0.75f;
-        custom_rough = 0.78f;
-        custom_sheen = 0.28f;
+        const float wrk_x = (tx_vnoise3(hit.pos * 20.0f + V3{0.4f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 20.0f)) * 3.6f;
+        const float wrk_y = (tx_vnoise3(hit.pos * 20.0f + V3{0.0f, 0.4f, 0.0f}) - tx_vnoise3(hit.pos * 20.0f)) * 3.6f;
+        wv_u = std::sin(hit.pos.x * 460.0f) * 0.70f + wrk_x;
+        wv_v = std::sin(hit.pos.y * 460.0f) * 0.70f + wrk_y;
+        custom_rough = 0.80f;
+        custom_sheen = 0.30f;
       } else if (base_c.y > base_c.z * 1.15f && base_luma < 0.28f) {
-        // Olive-drab waffle-knit thermal sleeves & V-neck peek (Hannah!): true 3D square waffle relief!
-        const float wx = std::sin(hit.pos.x * 290.0f + hit.pos.z * 220.0f);
-        const float wy = std::sin(hit.pos.y * 290.0f);
+        // Olive-drab fine 3.2 mm waffle-knit thermal sleeves & V-neck peek (Hannah!): true micro-waffle cells (ZERO giant checkerboard!)
+        const float wx = std::sin(hit.pos.x * 1850.0f + hit.pos.z * 1350.0f);
+        const float wy = std::sin(hit.pos.y * 1850.0f);
         const float waffle = wx * wy;
-        wv_u = wx * 1.50f;
-        wv_v = wy * 1.50f;
-        base_c = base_c * (0.85f + 0.26f * (0.5f + 0.5f * waffle));
-        custom_rough = 0.88f;
-        custom_sheen = 0.48f;
+        const float cell_pit = smoothstep01(-0.35f, 0.65f, waffle);
+        wv_u = wx * 1.35f;
+        wv_v = wy * 1.35f;
+        base_c = base_c * (0.86f + 0.20f * cell_pit);
+        custom_rough = 0.90f;
+        custom_sheen = 0.42f;
       } else {
         // 45-deg diagonal faded indigo denim twill + subtle thigh vertical slub fade + hip whiskering (Lukas!)
         const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
@@ -182,17 +188,18 @@ bool eval_pt_textile_or_gear_material(
         custom_rough = 0.88f;
         custom_sheen = 0.48f;
       } else if (is_heather_marl) {
-        // Salt-and-pepper heather marl wool sweater (Lukas!): authentic 2-tone twisted charcoal & pale-oatmeal flecks!
-        const float jersey = std::sin(hit.pos.x * 340.0f + hit.pos.z * 260.0f);
-        const float purl = std::sin(hit.pos.y * 490.0f);
-        const float fleck_a = tx_vnoise3(hit.pos * 235.0f);
-        const float fleck_b = tx_vnoise3(hit.pos * 470.0f + V3{4.2f, 1.9f, 7.1f});
-        const float marl = (fleck_a * 0.62f + fleck_b * 0.38f) - 0.5f;
-        wv_u = jersey * 1.50f;
-        wv_v = purl * 1.20f;
-        base_c = base_c * (0.82f + 0.50f * marl + 0.12f * (0.5f + 0.5f * jersey));
-        custom_rough = 0.90f;
-        custom_sheen = 0.66f;
+        // Salt-and-pepper heather marl wool sweater (Lukas!): rich 2-ply twisted charcoal & oatmeal flecks + knit stitch!
+        const float jersey = std::sin(hit.pos.x * 360.0f + hit.pos.z * 280.0f);
+        const float purl = std::sin(hit.pos.y * 520.0f);
+        const float fleck_a = tx_vnoise3(hit.pos * 240.0f);
+        const float fleck_b = tx_vnoise3(hit.pos * 510.0f + V3{4.2f, 1.9f, 7.1f});
+        const float fleck_c = tx_vnoise3(hit.pos * 98.0f + V3{1.1f, 6.4f, 3.2f});
+        const float marl = (fleck_a * 0.50f + fleck_b * 0.34f + fleck_c * 0.16f) - 0.5f;
+        wv_u = jersey * 1.75f;
+        wv_v = purl * 1.35f;
+        base_c = base_c * (0.76f + 0.62f * marl + 0.14f * (0.5f + 0.5f * jersey));
+        custom_rough = 0.91f;
+        custom_sheen = 0.68f;
       } else {
         const float rib = std::sin(hit.pos.x * 240.0f + hit.pos.z * 180.0f);
         const float purl = std::sin(hit.pos.y * 460.0f);

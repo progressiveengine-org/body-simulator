@@ -26,23 +26,23 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      id.face_width = -0.08f;
-      id.face_length = 0.08f;
-      id.jaw_width = 0.04f;
-      id.jaw_angle = 0.28f;
-      id.chin_projection = 0.14f;
-      id.cheekbone_height = 0.28f;
-      id.cheekbone_width = 0.16f;
-      id.brow_ridge = 0.22f;
-      id.eye_size = 0.16f;
-      id.nose_bridge_height = 0.20f;
-      id.nose_width = -0.10f;
-      id.nose_length = 0.06f;
-      id.upper_lip_fullness = 0.08f;
-      id.lower_lip_fullness = 0.12f;
-      facs.au12_smile_l = 0.18f;
-      facs.au12_smile_r = 0.18f;
-      facs.au6_cheek_raiser = 0.10f;
+      id.face_width = -0.18f;
+      id.face_length = 0.04f;
+      id.jaw_width = -0.22f;
+      id.jaw_angle = 0.14f;
+      id.chin_projection = 0.16f;
+      id.cheekbone_height = 0.34f;
+      id.cheekbone_width = 0.18f;
+      id.brow_ridge = 0.24f;
+      id.eye_size = 0.26f;
+      id.nose_bridge_height = 0.24f;
+      id.nose_width = -0.20f;
+      id.nose_length = 0.04f;
+      id.upper_lip_fullness = -0.02f;
+      id.lower_lip_fullness = 0.04f;
+      facs.au12_smile_l = 0.24f;
+      facs.au12_smile_r = 0.24f;
+      facs.au6_cheek_raiser = 0.12f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -119,24 +119,26 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      id.face_width = -0.26f;
-      id.face_length = 0.04f;
-      id.jaw_width = -0.38f;
-      id.jaw_angle = 0.04f;
-      id.cheekbone_height = 0.36f;
-      id.cheekbone_width = 0.12f;
-      id.eye_size = 0.38f;
-      id.eye_tilt = 0.12f;
-      id.nose_bridge_height = 0.14f;
-      id.nose_width = -0.28f;
-      id.nose_tip_tilt = 0.16f;
-      id.upper_lip_fullness = 0.20f;
-      id.lower_lip_fullness = 0.24f;
+      id.face_width = -0.34f;
+      id.face_length = 0.02f;
+      id.jaw_width = -0.62f;
+      id.jaw_angle = -0.24f;
+      id.chin_projection = 0.08f;
+      id.cheekbone_height = 0.42f;
+      id.cheekbone_width = 0.04f;
+      id.eye_size = 0.48f;
+      id.eye_tilt = 0.14f;
+      id.nose_bridge_height = 0.16f;
+      id.nose_width = -0.36f;
+      id.nose_tip_tilt = 0.14f;
+      id.mouth_width = -0.14f;
+      id.upper_lip_fullness = 0.06f;
+      id.lower_lip_fullness = 0.12f;
       // Calm alert wide-eyed surgeon gaze matching char_07_hannah_moeller.jpg
-      facs.au1_inner_brow_raise = 0.06f;
-      facs.au2_outer_brow_raise = 0.06f;
-      facs.au12_smile_l = 0.04f;
-      facs.au12_smile_r = 0.04f;
+      facs.au1_inner_brow_raise = 0.08f;
+      facs.au2_outer_brow_raise = 0.08f;
+      facs.au12_smile_l = 0.05f;
+      facs.au12_smile_r = 0.05f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
@@ -561,6 +563,31 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.z += 0.0050f * (0.6f * clampf(id.cheekbone_width, -1.0f, 1.0f) + 0.4f * clampf(id.cheekbone_height, -1.0f, 1.0f)) * zyg_w * h_scale;
     }
 
+    // Phase L&H-4.8 / L&H-5 Lean Youthful Facial Plane & V-Jaw Sculpting (crisp buccal hollow, slender lower
+    // mandibular taper & sharp submental chin-to-neck underside tuck for lean 18-36y adults like Lukas & Hannah!)
+    {
+      const float bf_f = static_cast<float>(genome.metabolic.body_fat_fraction);
+      const float lean_f = clamp01((0.265f - bf_f) / 0.120f) * (1.0f - clamp01((age_f - 32.0f) / 28.0f)) * w_head_zone;
+      if (lean_f > 0.04f) {
+        // Sub-zygomatic buccal hollow + slender lower-jaw V-taper right below cheekbones
+        const float buc_w = std::exp(-std::pow((ax - 0.045f * h_scale) / (0.020f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - (mouth_ctr.y + 0.008f * h_scale)) / (0.024f * h_scale), 2.0f)) * ant_mask;
+        const float low_jaw_w = (1.0f - smoothstep01(chin_pt.y - 0.008f * h_scale, mouth_ctr.y + 0.015f * h_scale, p.y)) *
+                                smoothstep01(0.014f * h_scale, 0.052f * h_scale, ax) * ant_mask;
+        const float sex_slender = (genome.sex == BiologicalSex::Female) ? 1.45f : 1.00f;
+        p.x -= sx * (0.0045f * buc_w + 0.0062f * low_jaw_w * sex_slender) * lean_f * h_scale;
+        p.z -= (0.0026f * buc_w + 0.0024f * low_jaw_w) * lean_f * h_scale;
+        // Crisp submental chin-to-neck underside tuck (`p.y < chin_pt.y`, carves real jawline shadow above neck!)
+        if (p.y < chin_pt.y + 0.008f * h_scale && p.y > chin_pt.y - 0.040f * h_scale && p.z > head_c.z) {
+          const float sub_w = (1.0f - smoothstep01(0.016f * h_scale, 0.062f * h_scale, ax)) *
+                              smoothstep01(chin_pt.y - 0.040f * h_scale, chin_pt.y - 0.012f * h_scale, p.y) *
+                              (1.0f - smoothstep01(chin_pt.y - 0.004f * h_scale, chin_pt.y + 0.008f * h_scale, p.y));
+          p.y += 0.0064f * lean_f * sub_w * h_scale;
+          p.z -= 0.0068f * lean_f * sub_w * h_scale;
+        }
+      }
+    }
+
     // Brow ridge & orbital depth
     if (w_brow > 0.02f) {
       p.z += 0.0045f * clampf(id.brow_ridge, -1.0f, 1.0f) * w_brow * h_scale;
@@ -606,9 +633,10 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.x += sx * 0.0052f * clampf(id.mouth_width, -1.0f, 1.0f) * w_lips * smoothstep01(0.006f * h_scale, 0.024f * h_scale, ax) * h_scale;
     }
 
-    // Bilateral auricular projection
+    // Bilateral auricular projection & youthful upper-ear tuck (prevents low drooping earlobe overhang in frontal portraits!)
     if (w_ear > 0.02f) {
-      p.x += sx * 0.0055f * clampf(id.ear_projection, -1.0f, 1.0f) * w_ear * h_scale;
+      p.x += sx * (0.0055f * clampf(id.ear_projection, -1.0f, 1.0f) - 0.0018f) * w_ear * h_scale;
+      p.y += 0.0042f * w_ear * (1.0f - clamp01((age_f - 30.0f) / 40.0f)) * h_scale;
     }
 
     // Subtle organic unilateral micro-asymmetry (eliminates synthetic mirror-twin uncanny valley!)
@@ -645,22 +673,20 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.y -= (0.0018f * au7 * w_lid_up) * h_scale;
     }
 
-    // Independent Left/Right Blink + Stage 4.32 Natural Resting Upper-Eyelid Corneal Drape (MRD1 ~ 4.0 mm):
-    // Gently drapes upper lid onto superior ~13% of iris limbus at neutral gaze (eliminating doll-like wide stare!)
-    // while automatically releasing during Graves' ophthalmopathy lid-retraction stare or active blink.
+    // Independent Left/Right Blink + Natural Resting Upper-Eyelid Drape (attenuated by `eye_size` so
+    // expressive wide-eyed portraits like Hannah & Lukas stay open & luminous — ZERO half-shut squint!)
     const float blink_s = (sx >= 0.0f) ? clamp01(facs.blink_l) : clamp01(facs.blink_r);
     if (w_lid_up > 0.01f || w_lid_lo > 0.01f) {
-      const float rest_drape = (1.0f - clamp01(graves_s * 1.4f)) * (1.0f - clamp01(blink_s * 1.2f));
+      const float open_eye_rel = 1.0f - 0.65f * clamp01(id.eye_size);
+      const float rest_drape = (1.0f - clamp01(graves_s * 1.4f)) * (1.0f - clamp01(blink_s * 1.2f)) * open_eye_rel;
       if (rest_drape > 0.01f) {
         if (w_lid_up > 0.01f) {
-          p.y -= 0.00105f * rest_drape * w_lid_up * h_scale;
-          p.z += 0.00045f * rest_drape * w_lid_up * h_scale;
+          p.y -= 0.00048f * rest_drape * w_lid_up * h_scale;
+          p.z += 0.00032f * rest_drape * w_lid_up * h_scale;
         }
-        // Stage 4.39 Living Gaze Micro-Squinch: subtle resting orbicularis lower-lid tonic elevation (+0.78 mm)
-        // removes dead wide-eyed CG stare and frames the lower iris limbus naturally!
         if (w_lid_lo > 0.01f) {
-          p.y += 0.00078f * rest_drape * w_lid_lo * h_scale;
-          p.z += 0.00028f * rest_drape * w_lid_lo * h_scale;
+          p.y += 0.00026f * rest_drape * w_lid_lo * h_scale;
+          p.z += 0.00018f * rest_drape * w_lid_lo * h_scale;
         }
       }
       if (blink_s > 0.01f && w_lid_up > 0.01f) {

@@ -150,6 +150,8 @@ struct HitInfo {
 
 /// Fast BVH traversal (`pt_bvh.cpp`).
 bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint64_t& ray_counter) noexcept;
+bool intersect_bvh_sss_exit(
+    const PtScene& scene, const Ray& ray, uint8_t sss_mat_id, HitInfo& out_hit, uint64_t& ray_counter) noexcept;
 bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) noexcept;
 
 /// Cosine-weighted hemisphere sampling around `n`.

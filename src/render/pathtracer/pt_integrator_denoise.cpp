@@ -151,7 +151,8 @@ void trace_single_path(
       const bool is_env = (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat);
       out_hit_mask = (hit.mat_id == 254u || is_env) ? 0.5f : 1.0f;
     } else if (bounce == 1 && prev_was_specular && sp.cls != BsdfClass::DielectricEye && out_hit_mask > 0.8f) {
-      out_albedo = sp.albedo;
+      const bool hit_is_env = (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat);
+      if (!hit_is_env) out_albedo = sp.albedo;
     }
 
     // Physical area-light self-emission (clinic daylight windows & overhead LED panels!)
@@ -249,12 +250,14 @@ void trace_single_path(
   }
 }
 
-/// 5-Pass Albedo-Demodulated Edge-Stopping A-Trous Wavelet Denoiser (SVGF-style spatial filter!).
-/// Preserves razor-sharp pores, eyelashes, iris fibers, plaid weave & silhouettes while eliminating MC noise!
+/// 4/5-Pass Albedo-Demodulated Edge-Stopping A-Trous Wavelet Denoiser (SVGF-style spatial filter!).
+/// Phase L&H-4: Tightened normal (`48.0`), albedo (`12.0`) & luminance edge-stopping + adaptive 4-pass cap
+/// at `spp >= 32` keeps 4K/8K pores, sebum micro-glints, freckles, lashes & iris fibers razor-sharp!
 void run_atrous_wavelet_denoiser(
     std::vector<PixelAov>& aov,
     int width,
-    int height) {
+    int height,
+    int spp) {
   const size_t n = static_cast<size_t>(width) * static_cast<size_t>(height);
   std::vector<V3> illum_a(n), illum_b(n);
 
@@ -270,13 +273,14 @@ void run_atrous_wavelet_denoiser(
     }
   }
 
-  // 2. Five-level edge-stopping 3x3 a-trous passes (`step = 1, 2, 4, 8, 16`)
+  // 2. Adaptive edge-stopping 3x3 a-trous passes (`step = 1, 2, 4, 8[, 16]`)
   constexpr float kKernel[3] = {0.25f, 0.50f, 0.25f};
   const int steps[5] = {1, 2, 4, 8, 16};
+  const int num_passes = (spp >= 32) ? 4 : 5;
 
-  for (int pass = 0; pass < 5; ++pass) {
+  for (int pass = 0; pass < num_passes; ++pass) {
     const int st = steps[pass];
-    const float lum_sigma = 0.65f + 0.35f * static_cast<float>(pass);
+    const float lum_sigma = (spp >= 32 ? 0.42f : 0.65f) + (spp >= 32 ? 0.24f : 0.35f) * static_cast<float>(pass);
 
     for (int y = 0; y < height; ++y) {
       for (int x = 0; x < width; ++x) {
@@ -288,7 +292,7 @@ void run_atrous_wavelet_denoiser(
         }
         const V3 c_val = illum_a[ci];
         const float c_lum = luminance3(c_val);
-        const float z_tol = 0.035f * cp.depth + 0.004f;
+        const float z_tol = 0.030f * cp.depth + 0.0035f;
 
         V3 acc = c_val * 0.25f;
         float wsum = 0.25f;
@@ -305,9 +309,9 @@ void run_atrous_wavelet_denoiser(
             const PixelAov& np = aov[ni];
             if (std::fabs(np.hit_mask - cp.hit_mask) > 0.35f) continue;
 
-            const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * 18.0f);
+            const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * 48.0f);
             const float wz = std::exp(-std::fabs(cp.depth - np.depth) / z_tol);
-            const float wa = std::exp(-len3(cp.albedo - np.albedo) * 5.0f);
+            const float wa = std::exp(-len3(cp.albedo - np.albedo) * 12.0f);
             const float wl = std::exp(-std::fabs(c_lum - luminance3(illum_a[ni])) / lum_sigma);
             const float w = ky * kKernel[dx + 1] * wn * wz * wa * wl;
             acc = acc + illum_a[ni] * w;
@@ -329,6 +333,89 @@ void run_atrous_wavelet_denoiser(
                       std::max(0.045f, aov[i].albedo.y),
                       std::max(0.045f, aov[i].albedo.z)};
       aov[i].radiance = illum_a[i] * alb;
+    }
+  }
+}
+
+/// Phase L&H-4.8 Physical Separable Optical Lens Highlight Bloom / Veiling Glare:
+/// Mimics real 50mm f/1.8 multi-coated glass scatter wrapping bright clinic windows & backlit sky gently
+/// over golden flyaway hair silhouettes (`radiance > 1.35`, subtle 3.2% warm-neutral veil!).
+void apply_optical_highlight_bloom(
+    std::vector<PixelAov>& aov,
+    int width,
+    int height) {
+  if (width < 32 || height < 32) return;
+  const int bw = std::max(1, width / 4);
+  const int bh = std::max(1, height / 4);
+  const size_t bn = static_cast<size_t>(bw) * static_cast<size_t>(bh);
+  std::vector<V3> buf_a(bn), buf_b(bn);
+
+  // 1. 4x4 box downsample bright-pass (`excess > 1.35` clamped so fireflies never explode bloom!)
+  for (int y = 0; y < bh; ++y) {
+    for (int x = 0; x < bw; ++x) {
+      V3 acc{};
+      int cnt = 0;
+      for (int dy = 0; dy < 4; ++dy) {
+        const int sy = std::min(height - 1, y * 4 + dy);
+        for (int dx = 0; dx < 4; ++dx) {
+          const int sx = std::min(width - 1, x * 4 + dx);
+          const V3 r = aov[static_cast<size_t>(sy * width + sx)].radiance;
+          if (!is_finite3(r)) continue;
+          const float lum = luminance3(r);
+          if (lum > 1.35f) {
+            const float gain = std::min(6.0f, lum - 1.35f) / std::max(lum, 1e-4f);
+            acc = acc + r * gain;
+          }
+          ++cnt;
+        }
+      }
+      buf_a[static_cast<size_t>(y * bw + x)] = (cnt > 0) ? (acc * (1.0f / static_cast<float>(cnt))) : V3{};
+    }
+  }
+
+  // 2. Two separable 7-tap Gaussian blur passes at quarter resolution (effective ~28 px soft optical veil!)
+  constexpr float kW[4] = {0.26f, 0.21f, 0.11f, 0.05f};
+  for (int iter = 0; iter < 2; ++iter) {
+    for (int y = 0; y < bh; ++y) {
+      for (int x = 0; x < bw; ++x) {
+        V3 s = buf_a[static_cast<size_t>(y * bw + x)] * kW[0];
+        for (int k = 1; k <= 3; ++k) {
+          const int xm = std::max(0, x - k);
+          const int xp = std::min(bw - 1, x + k);
+          s = s + (buf_a[static_cast<size_t>(y * bw + xm)] + buf_a[static_cast<size_t>(y * bw + xp)]) * kW[k];
+        }
+        buf_b[static_cast<size_t>(y * bw + x)] = s;
+      }
+    }
+    for (int y = 0; y < bh; ++y) {
+      for (int x = 0; x < bw; ++x) {
+        V3 s = buf_b[static_cast<size_t>(y * bw + x)] * kW[0];
+        for (int k = 1; k <= 3; ++k) {
+          const int ym = std::max(0, y - k);
+          const int yp = std::min(bh - 1, y + k);
+          s = s + (buf_b[static_cast<size_t>(ym * bw + x)] + buf_b[static_cast<size_t>(yp * bw + x)]) * kW[k];
+        }
+        buf_a[static_cast<size_t>(y * bw + x)] = s;
+      }
+    }
+  }
+
+  // 3. Bilinear upsample & add subtle 3.2% luminous optical lens veil into HDR radiance buffer!
+  for (int y = 0; y < height; ++y) {
+    const float fy = std::clamp((static_cast<float>(y) + 0.5f) * 0.25f - 0.5f, 0.0f, static_cast<float>(bh - 1));
+    const int y0 = static_cast<int>(fy);
+    const int y1 = std::min(bh - 1, y0 + 1);
+    const float ty = fy - static_cast<float>(y0);
+    for (int x = 0; x < width; ++x) {
+      const float fx = std::clamp((static_cast<float>(x) + 0.5f) * 0.25f - 0.5f, 0.0f, static_cast<float>(bw - 1));
+      const int x0 = static_cast<int>(fx);
+      const int x1 = std::min(bw - 1, x0 + 1);
+      const float tx = fx - static_cast<float>(x0);
+      const V3 b0 = lerp3(buf_a[static_cast<size_t>(y0 * bw + x0)], buf_a[static_cast<size_t>(y0 * bw + x1)], tx);
+      const V3 b1 = lerp3(buf_a[static_cast<size_t>(y1 * bw + x0)], buf_a[static_cast<size_t>(y1 * bw + x1)], tx);
+      const V3 bloom = lerp3(b0, b1, ty);
+      aov[static_cast<size_t>(y * width + x)].radiance =
+          aov[static_cast<size_t>(y * width + x)].radiance + bloom * 0.032f;
     }
   }
 }
@@ -456,7 +543,10 @@ bool render_pathtraced_frame(
   const auto t_trace1 = std::chrono::steady_clock::now();
 
   if (opt.enable_denoiser) {
-    run_atrous_wavelet_denoiser(aov, W, H);
+    run_atrous_wavelet_denoiser(aov, W, H, opt.spp);
+  }
+  if (opt.env_preset != PtEnvPreset::None && W >= 128 && H >= 128) {
+    apply_optical_highlight_bloom(aov, W, H);
   }
   const auto t_den1 = std::chrono::steady_clock::now();
 

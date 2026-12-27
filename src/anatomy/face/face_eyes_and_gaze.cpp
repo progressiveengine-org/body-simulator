@@ -28,7 +28,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
   const V3 right_g = norm3(cross3(up_ref, gaze));  // +X anatomical Left when looking +Z
   const V3 up_g = norm3(cross3(gaze, right_g));
 
-  const float r_globe = 0.0117f * st_scale;
+  const float r_globe = 0.01245f * st_scale;
   const float cornea_bulge = 0.00145f * st_scale;  // Gullstrand convex corneal dome protrusion
   constexpr int kSeg = 36;
   constexpr int kIrisRings = 8;
@@ -64,8 +64,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     // Derive lateral sign strictly from actual live eye X coordinate (`+s` = lateral/outer, `-s` = medial/nasal!)
     // Guarantees lacrimal caruncle & plica semilunaris ALWAYS sit in the anatomical medial canthus (ZERO outer-corner red beads!).
     const float s = (eye_ctrs[static_cast<size_t>(si)].x >= 0.0f) ? 1.0f : -1.0f;
-    // Seat eyeball center slightly forward so corneal apex sits ~1.5 mm cleanly behind palpebral fissure
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{0.0f, 0.0f, 0.0016f * st_scale};
+    // Seat eyeball slightly forward & 0.45 mm lateral so outer scleral hemisphere seals the lateral canthus
+    // completely (ZERO red orbital muscle peeking around outer eye corners!).
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00045f * st_scale, 0.0f, 0.0014f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
@@ -158,8 +159,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     }
 
     // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, moist rosy medial canthus bead, LipMucosa)
-    const V3 car_c = ec + V3{-s * 0.0112f * st_scale, -0.0014f * st_scale, 0.0086f * st_scale};
-    const float crx = 0.0020f * st_scale, cry = 0.0016f * st_scale, crz = 0.0018f * st_scale;
+    const V3 car_c = ec + V3{-s * 0.0116f * st_scale, -0.0014f * st_scale, 0.0092f * st_scale};
+    const float crx = 0.0018f * st_scale, cry = 0.0014f * st_scale, crz = 0.0016f * st_scale;
     constexpr int kCU = 6, kCV = 10;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {

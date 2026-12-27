@@ -217,13 +217,15 @@ GenotypePhenotype evaluate_human_genotype(const HumanGenotype& gt) noexcept {
   h_eum -= 0.045f * static_cast<float>(s.rs12896399_slc24a4_t);
   h_eum -= 0.075f * mc1r_dosage;
   out.hair_eumelanin_01 = clampf(h_eum, 0.11f, 0.97f);
-  // KITLG rs12821256 dilutes eumelanin (blonde/light brown) without inducing red pheomelanin;
-  // MC1R hair pheomelanin switch is biologically recessive (Duffy et al. 2004, Sulem et al. 2007):
-  // heterozygous carriers (1 allele, e.g. Hannah Moeller) express freckles + fair skin with subtle warm
-  // golden-blonde undertone, whereas homozygous/compound carriers (>=2 alleles) shift to fiery copper-red!
+  // Natural European golden-blonde / wheat-blonde hair carries warm golden pheomelanin (`0.22..0.34`)
+  // so low-eumelanin blonde hair renders warm honey/wheat gold instead of desaturated concrete-grey,
+  // while homozygous/compound MC1R redheads (`>= 1.5`) still express rich copper-ginger (`0.72..0.92`)!
+  const float blonde_warmth = (out.hair_eumelanin_01 < 0.36f && s.rs12821256_kitlg_c >= 1u)
+                                  ? (0.20f + 0.08f * static_cast<float>(s.rs12821256_kitlg_c) * (1.0f - out.hair_eumelanin_01 / 0.36f))
+                                  : 0.0f;
   out.hair_pheomelanin_01 = (mc1r_dosage >= 1.5f)
                                 ? clampf(0.18f + 0.28f * mc1r_dosage, 0.02f, 0.92f)
-                                : clampf(0.03f + 0.055f * mc1r_dosage, 0.02f, 0.92f);
+                                : clampf(0.03f + 0.065f * mc1r_dosage + blonde_warmth, 0.02f, 0.42f);
 
   // IRF4 rs12203592 T-allele shifts follicular melanocyte senescence onset earlier by ~4.5 years per allele
   const float gray_mid_age = 54.5f - 4.5f * static_cast<float>(s.rs12203592_irf4_t) +

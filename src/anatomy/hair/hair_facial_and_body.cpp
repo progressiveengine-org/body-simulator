@@ -131,10 +131,11 @@ void HairBuildState::build_eyebrows_layer() {
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        const float r_brow = (is_male ? 0.000126f : 0.000106f) * shaft_scale * h_scale;
+        // Portrait-distance anti-aliased eyebrow radius (0.215mm male / 0.175mm female tapered cleanly to tips!)
+        const float r_brow = (is_male ? 0.000215f : 0.000175f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
-            brow_mesh, spine, r_brow, 1.05f, b_mat, 4u, 4u, 1.0f,
-            0.18f, 0.44f, rand_signed(seed + 5u) * 0.07f);
+            brow_mesh, spine, r_brow, 1.08f, b_mat, 4u, 4u, 1.0f,
+            0.14f, 0.40f, rand_signed(seed + 5u) * 0.07f);
         ++res.eyebrow_strands;
       }
     }
@@ -241,11 +242,11 @@ void HairBuildState::build_eyelashes_layer() {
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        const float r_lash = (is_upper ? (is_wispy_fill ? 0.000054f : 0.000070f) : 0.000036f) *
+        const float r_lash = (is_upper ? (is_wispy_fill ? 0.000105f : 0.000142f) : 0.000068f) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,
-            lash_mat, 4u, 4u, 1.0f, 0.10f, 0.38f, 0.0f);
+            lash_mat, 4u, 4u, 1.0f, 0.08f, 0.30f, 0.0f);
         ++res.eyelash_strands;
       }
     };

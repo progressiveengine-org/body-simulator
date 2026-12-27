@@ -1098,17 +1098,17 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "hannah_clinic_chest_clipboard" || preset_name == "hannah_ref2" || preset_name == "hannah_chest") {
-    // Reference Photo 3 (#07 Hannah Moeller #2): calm frontal infirmary stance, both elbows bent ~76 deg
-    // holding angled brushed-aluminum clipboard across lower chest/abdomen (leaving V-neck, stethoscope & shears clear!)
+    // Reference Photo 3 (#07 Hannah Moeller #2): calm frontal infirmary stance, relaxed elbows resting across
+    // upper waist/lower abdomen holding compact angled brushed-aluminum clipboard cleanly BELOW chest/stethoscope!
     out_root_rot_deg  = { 0.4f,  0.0f,  0.0f};
     out_euler_deg[1]  = { 0.0f,  0.0f,  0.0f};
     out_euler_deg[2]  = { 0.5f,  0.0f,  0.0f};
     out_euler_deg[3]  = {-0.5f,  0.0f,  0.0f};
     out_euler_deg[4]  = { 0.5f,  0.0f,  0.0f};
-    out_euler_deg[8]  = {-18.0f,-24.0f,  4.0f};  // Left upper arm angled forward/inward
-    out_euler_deg[9]  = {-18.0f, 24.0f, -4.0f};  // Right upper arm mirrored forward/inward
-    out_euler_deg[10] = {-76.0f,  0.0f,  0.0f};  // Both forearms cradling lower-chest aluminum clipboard
-    out_euler_deg[11] = {-76.0f,  0.0f,  0.0f};
+    out_euler_deg[8]  = {-10.0f,-22.0f,  4.0f};  // Left upper arm relaxed forward/inward
+    out_euler_deg[9]  = {-10.0f, 22.0f, -4.0f};  // Right upper arm mirrored forward/inward
+    out_euler_deg[10] = {-58.0f,  0.0f,  0.0f};  // Both forearms resting cleanly at upper waist cradling lower rim
+    out_euler_deg[11] = {-58.0f,  0.0f,  0.0f};
     out_euler_deg[14] = { 0.0f,  1.5f,   1.2f};
     out_euler_deg[15] = { 0.0f, -1.5f,  -1.2f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};

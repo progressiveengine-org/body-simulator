@@ -398,6 +398,95 @@ bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint6
   return true;
 }
 
+/// Same-medium dermal SSS boundary probe: ignores internal bones, muscles, adipose, fascia & teeth
+/// buried beneath living skin so Random-Walk SSS photons ALWAYS exit cleanly out the real `HumanSkin`/`LipMucosa` boundary!
+bool intersect_bvh_sss_exit(
+    const PtScene& scene,
+    const Ray& ray,
+    uint8_t sss_mat_id,
+    HitInfo& out_hit,
+    uint64_t& ray_counter) noexcept {
+  ++ray_counter;
+  out_hit.hit = false;
+  if (scene.nodes.empty()) return false;
+
+  const uint8_t kSkin = static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::HumanSkin);
+  const uint8_t kLip  = static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::LipMucosa);
+  uint32_t stack[64];
+  int sp = 0;
+  uint32_t cur = 0u;
+  if (intersect_aabb_dist(scene.nodes[0], ray, ray.tmax) >= 1e29f) return false;
+
+  float best_t = ray.tmax;
+  float best_u = 0.0f, best_v = 0.0f;
+  uint32_t best_tri = 0u;
+  bool any = false;
+
+  for (;;) {
+    const PtBvhNode& node = scene.nodes[cur];
+    if (node.tri_count > 0u) {
+      for (uint32_t i = 0u; i < node.tri_count; ++i) {
+        const uint32_t ti = scene.tri_indices[node.left_first + i];
+        const uint8_t m = scene.tris[ti].mat_id;
+        if (m != sss_mat_id && m != kSkin && m != kLip) continue;
+        float th = 0.0f, u = 0.0f, v = 0.0f;
+        if (intersect_triangle_mt(scene.tris[ti], ray, best_t, th, u, v)) {
+          best_t = th;
+          best_u = u;
+          best_v = v;
+          best_tri = ti;
+          any = true;
+        }
+      }
+      if (sp == 0) break;
+      cur = stack[--sp];
+    } else {
+      const uint32_t c0 = node.left_first;
+      const uint32_t c1 = c0 + 1u;
+      const float d0 = intersect_aabb_dist(scene.nodes[c0], ray, best_t);
+      const float d1 = intersect_aabb_dist(scene.nodes[c1], ray, best_t);
+      if (d0 < 1e29f && d1 < 1e29f) {
+        if (d0 <= d1) {
+          if (sp < 64) stack[sp++] = c1;
+          cur = c0;
+        } else {
+          if (sp < 64) stack[sp++] = c0;
+          cur = c1;
+        }
+      } else if (d0 < 1e29f) {
+        cur = c0;
+      } else if (d1 < 1e29f) {
+        cur = c1;
+      } else {
+        if (sp == 0) break;
+        cur = stack[--sp];
+      }
+    }
+  }
+
+  if (!any) return false;
+
+  const PtTriangle& tr = scene.tris[best_tri];
+  const float w = 1.0f - best_u - best_v;
+  out_hit.hit = true;
+  out_hit.t = best_t;
+  out_hit.tri_idx = best_tri;
+  out_hit.pos = ray.orig + ray.dir * best_t;
+
+  const V3 ng = to_v3(tr.fn);
+  out_hit.front_face = (dot3(ray.dir, ng) < 0.0f);
+  out_hit.n_geom = out_hit.front_face ? ng : -ng;
+  V3 ns = norm3(to_v3(tr.n0) * w + to_v3(tr.n1) * best_u + to_v3(tr.n2) * best_v);
+  if (dot3(ns, out_hit.n_geom) < 0.0f) ns = -ns;
+  out_hit.n_shade = ns;
+  out_hit.fiber = norm3(to_v3(tr.f0) * w + to_v3(tr.f1) * best_u + to_v3(tr.f2) * best_v);
+  out_hit.u_uv = tr.uv0[0] * w + tr.uv1[0] * best_u + tr.uv2[0] * best_v;
+  out_hit.v_uv = tr.uv0[1] * w + tr.uv1[1] * best_u + tr.uv2[1] * best_v;
+  out_hit.ao = tr.ao0 * w + tr.ao1 * best_u + tr.ao2 * best_v;
+  out_hit.mat_id = tr.mat_id;
+  return true;
+}
+
 bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) noexcept {
   ++ray_counter;
   if (scene.nodes.empty()) return false;

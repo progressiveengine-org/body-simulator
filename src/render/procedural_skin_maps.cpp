@@ -516,19 +516,26 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       occ *= (1.0f - lid_crease * 0.66f);
       px_foll_ao += lid_crease * 0.58f;
 
-      // Stage 4.39 + Realism Pass: Crisp dark upper palpebral lash-root tightline + subtle moist lower-lid waterline!
+      // Stage 4.39 + Phase L&H-4: Crisp dark upper palpebral lash-root tightline, youthful pretarsal lower-lid roll
+      // ("aegyo-sal" orbicularis cushion) & moist lower-lid waterline!
       const float up_rim_v = 0.586f + 0.0055f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
-      const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0044f, 2.0f)) *
+      const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0046f, 2.0f)) *
                                  smoothstep01(0.026f, 0.036f, adu) * (1.0f - smoothstep01(0.084f, 0.095f, adu));
       const float lash_dots = 0.72f + 0.28f * (0.5f + 0.5f * std::sin(u * 1950.0f));
-      px_foll_ao += up_lash_band * lash_dots * 0.96f;
+      px_foll_ao += up_lash_band * lash_dots * 1.08f;
 
       const float lo_rim_v = 0.548f - 0.0038f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
       const float lo_waterline = std::exp(-std::pow((v - lo_rim_v) / 0.0030f, 2.0f)) *
                                  smoothstep01(0.028f, 0.038f, adu) * (1.0f - smoothstep01(0.082f, 0.094f, adu));
-      const float lo_lash_soft = std::exp(-std::pow((v - (lo_rim_v - 0.0042f)) / 0.0032f, 2.0f)) *
+      const float lo_lash_soft = std::exp(-std::pow((v - (lo_rim_v - 0.0042f)) / 0.0034f, 2.0f)) *
                                  smoothstep01(0.030f, 0.042f, adu) * (1.0f - smoothstep01(0.082f, 0.094f, adu));
-      px_foll_ao += lo_lash_soft * lash_dots * 0.42f;
+      const float pretarsal_roll = std::exp(-std::pow((v - (lo_rim_v - 0.0095f)) / 0.0042f, 2.0f)) *
+                                   smoothstep01(0.028f, 0.044f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
+      const float pretarsal_sulc = std::exp(-std::pow((v - (lo_rim_v - 0.0155f)) / 0.0036f, 2.0f)) *
+                                   smoothstep01(0.030f, 0.046f, adu) * (1.0f - smoothstep01(0.078f, 0.092f, adu));
+      h += (pretarsal_roll * 0.34f - pretarsal_sulc * 0.42f) * (1.0f - 0.55f * age_01);
+      occ *= (1.0f - pretarsal_sulc * 0.28f * (1.0f - 0.55f * age_01));
+      px_foll_ao += lo_lash_soft * lash_dots * 0.52f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Mip-Safe 1.5-4 mm Organic Valleys!) ---
       const float wr_w = clamp01(age_01 * 0.92f + p.elastosis_01 * 0.35f);
@@ -630,13 +637,13 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         }
       }
 
-      // Skin Realism 3.0: Asymmetric alar-crease micro-telangiectasias & weathered cheek capillary flush + tarsal pink!
+      // Balanced physiological facial dermal perfusion (soft rosy malar blush + subtle alar warmth, ZERO orange nose stripe!)
       const float vasc_vis = 0.30f + 0.70f * mel_shield;
       const float alar_asym = 0.65f + 0.55f * vnoise2(u * 48.0f + 3.1f, v * 48.0f, p.seed + 1409u);
       const float cap_val = static_cast<float>(cap_tree[idx]) * (1.0f / 255.0f);
-      float hb = 0.44f + (n_mac - 0.5f) * 0.22f + (n_med - 0.5f) * 0.20f + (n_fin - 0.5f) * 0.075f +
-                 (malar_m * 0.19f * pheo_boost + nose_tip_m * 0.15f + alar_crease_m * 0.21f * alar_asym + ear_m * 0.22f +
-                  chin_m * 0.06f + cap_val * 0.48f) * vasc_vis + lip.vermilion_01 * 0.34f + lo_waterline * 0.14f;
+      float hb = 0.46f + (n_mac - 0.5f) * 0.16f + (n_med - 0.5f) * 0.14f + (n_fin - 0.5f) * 0.055f +
+                 (malar_m * 0.14f * pheo_boost + nose_tip_m * 0.055f + alar_crease_m * 0.095f * alar_asym + ear_m * 0.14f +
+                  chin_m * 0.05f + cap_val * 0.20f) * vasc_vis + lip.vermilion_01 * 0.28f + lo_waterline * 0.12f;
 
       // Stage 4.25 Geriatric 68-95y diffuse facial dermatoporosis crepe, perioral barcode vertical lip rhytids,
       // senile lentigines, guttate hypomelanosis (IGH) & rare ruby cherry angiomas!
@@ -802,8 +809,14 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       if (ear_m > 0.04f) {
         const float meatus_uv = std::exp(-std::pow((adu - 0.231f) / 0.0055f, 2.0f)) *
                                 std::exp(-std::pow((v - 0.512f) / 0.024f, 2.0f));
-        px_foll_ao += meatus_uv * 0.72f;
-        occ *= (1.0f - meatus_uv * 0.78f);
+        // Sculpted concha bowl & scaphoid fossa depth occlusion so auricles read crisply in frontal/3-4 portraits!
+        const float concha_uv = std::exp(-std::pow((adu - 0.235f) / 0.0095f, 2.0f)) *
+                                std::exp(-std::pow((v - 0.525f) / 0.046f, 2.0f));
+        const float scapha_uv = std::exp(-std::pow((adu - 0.244f) / 0.0055f, 2.0f)) *
+                                std::exp(-std::pow((v - 0.575f) / 0.045f, 2.0f));
+        px_foll_ao += meatus_uv * 0.72f + concha_uv * 0.32f + scapha_uv * 0.24f;
+        occ *= (1.0f - clamp01(meatus_uv * 0.78f + concha_uv * 0.34f + scapha_uv * 0.26f));
+        h -= (concha_uv * 0.42f + scapha_uv * 0.32f);
         px_sebum_add += meatus_uv * (0.12f + 0.36f * p.cerumen_wet_01);
         if (p.franks_sign_01 > 0.04f) {
           const float ev_t = clamp01((adu - 0.228f) / 0.016f);
@@ -837,7 +850,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
                            smoothstep01(0.015f, 0.026f, adu) * (1.0f - smoothstep01(0.078f, 0.090f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
-      px_foll_ao += br_bed * br_stroke * (0.30f - 0.16f * p.hair_graying_01);
+      px_foll_ao += br_bed * br_stroke * (0.46f - 0.22f * p.hair_graying_01);
 
       // Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`)
       const float hl_v = 0.768f - 0.090f * smoothstep01(0.032f, 0.180f, adu)
@@ -928,6 +941,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
   run_parallel_rows(eval_face_rows);
 
   // Parallel 3x3 Sobel tangent-space micro-relief gradient pass into `face_micro_rgba[0..1]`!
+  // Scale finite difference by `R / 1536.0f` so physical slope `dh/du` stays resolution-invariant at 4K (4096) & 8K (8192)!
+  const float sobel_gain = 0.24f * (static_cast<float>(R) / 1536.0f);
   auto eval_sobel_rows = [&](int y_begin, int y_end) {
     for (int py = y_begin; py < y_end; ++py) {
       const int ym = std::max(0, py - 1);
@@ -944,8 +959,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                              height_f[static_cast<size_t>(yp * R + xp)]) -
                             (height_f[static_cast<size_t>(ym * R + xm)] + 2.0f * height_f[static_cast<size_t>(ym * R + px)] +
                              height_f[static_cast<size_t>(ym * R + xp)]);
-        out.face_micro_rgba[idx * 4u + 0u] = to_u8(0.5f + dh_du * 0.24f);
-        out.face_micro_rgba[idx * 4u + 1u] = to_u8(0.5f + dh_dv * 0.24f);
+        out.face_micro_rgba[idx * 4u + 0u] = to_u8(0.5f + dh_du * sobel_gain);
+        out.face_micro_rgba[idx * 4u + 1u] = to_u8(0.5f + dh_dv * sobel_gain);
       }
     }
   };

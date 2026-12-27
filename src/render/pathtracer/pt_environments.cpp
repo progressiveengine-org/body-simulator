@@ -204,17 +204,17 @@ void add_birch_tree(
     add_cylinder(out, b0, b1, 0.036f, 0.012f, 5, kBirchBark);
   }
 
-  // 560 delicate fine spring silver-birch leaf cards (2.4..4.6 cm, never blocky squares!) in an airy drooping crown!
-  constexpr int kLeafClusters = 560;
+  // 1,050 delicate fine spring silver-birch leaf cards (2.8..5.2 cm) in a lush airy European spring canopy!
+  constexpr int kLeafClusters = 1050;
   for (int k = 0; k < kLeafClusters; ++k) {
     const float th = env_rand(s) * 6.2831853f;
     const float u_h = env_rand(s);
     const float rad_env = std::sin(std::clamp(u_h, 0.05f, 0.98f) * 3.1415926f);
-    const float rr = crown_rad * (0.24f + 0.86f * std::sqrt(env_rand(s))) * (0.50f + 0.50f * rad_env);
+    const float rr = crown_rad * (0.20f + 0.92f * std::sqrt(env_rand(s))) * (0.50f + 0.50f * rad_env);
     const float lx = cx + lean_x * 0.7f + std::cos(th) * rr;
-    const float ly = floor_y + height_m * (0.36f + 0.70f * u_h);
+    const float ly = floor_y + height_m * (0.32f + 0.74f * u_h);
     const float lz = cz + lean_z * 0.7f + std::sin(th) * rr * 0.78f;
-    const float sz = 0.024f + 0.022f * env_rand(s);
+    const float sz = 0.028f + 0.024f * env_rand(s);
     const float yaw = env_rand(s) * 6.2831853f;
     const float pit = (env_rand(s) - 0.35f) * 1.15f;
     const float cy = std::cos(yaw), sy = std::sin(yaw);
@@ -356,7 +356,7 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
 void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   using namespace pt_env_mat;
 
-  const float xL = -1.24f;
+  const float xL = -0.88f;
   const float xR =  1.88f;
   const float zB = -3.60f;
   const float zF =  3.40f;
@@ -382,15 +382,15 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
            kClinicWallPlaster, 4.0f, 3.0f, 0.93f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
-  // 3. LEFT WALL (`x = xL = -1.24 m`): Twin Tall Multi-Pane White-Framed Hospital Daylight Windows!
+  // 3. LEFT WALL (`x = xL = -0.88 m`): Twin Tall Multi-Pane White-Framed Hospital Daylight Windows cleanly inside left 25% of 3:4 frame!
   add_box(out, xL - 0.12f, floor_y, zB, xL, floor_y + 0.84f, zF, kClinicWallPlaster);
   add_box(out, xL - 0.12f, floor_y + 2.54f, zB, xL, yC, zF, kClinicWallPlaster);
-  add_box(out, xL - 0.12f, floor_y, -1.16f, xL + 0.04f, yC, -0.84f, kClinicWallPlaster);
-  add_box(out, xL - 0.12f, floor_y,  1.86f, xL + 0.04f, yC, zF, kClinicWallPlaster);
+  add_box(out, xL - 0.12f, floor_y, -1.08f, xL + 0.04f, yC, -0.76f, kClinicWallPlaster);
+  add_box(out, xL - 0.12f, floor_y,  1.98f, xL + 0.04f, yC, zF, kClinicWallPlaster);
 
   const float win_y0 = floor_y + 0.86f;
   const float win_y1 = floor_y + 2.52f;
-  const std::array<std::array<float, 2>, 2> win_z = {{{-3.32f, -1.18f}, {-0.82f, 1.84f}}};
+  const std::array<std::array<float, 2>, 2> win_z = {{{-3.35f, -1.10f}, {-0.75f, 1.95f}}};
   for (const auto& wz : win_z) {
     add_quad(out, {xL - 0.06f, win_y0, wz[0]}, {xL - 0.06f, win_y0, wz[1]},
              {xL - 0.06f, win_y1, wz[1]}, {xL - 0.06f, win_y1, wz[0]}, kClinicWindowLight, 1.0f, 1.0f, 1.0f);
@@ -443,8 +443,8 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
     }
   }
 
-  // 5. Brushed Stainless Rolling Medical Trolley w/ Stacked Supply Bins in LOWER-LEFT (`x = -1.16..-0.52, z = -1.75..-1.05`)!
-  const float tx0 = -1.16f, tx1 = -0.52f, tz0 = -1.75f, tz1 = -1.05f;
+  // 5. Brushed Stainless Rolling Medical Trolley w/ Stacked Supply Bins in LOWER-LEFT (`x = -0.84..-0.34, z = -1.70..-1.00`)!
+  const float tx0 = -0.84f, tx1 = -0.34f, tz0 = -1.70f, tz1 = -1.00f;
   for (float ty : {0.22f, 0.56f, 0.92f}) {
     add_box(out, tx0, floor_y + ty, tz0, tx1, floor_y + ty + 0.03f, tz1, kClinicStainless);
   }
@@ -552,11 +552,12 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kBirchFoliage: {
       const float h = clamp01(hit.u_uv);
+      sp.cls = BsdfClass::ClothCharlie;
       sp.albedo = lerp3({0.20f, 0.38f, 0.085f}, {0.48f, 0.65f, 0.16f}, h) * (0.88f + 0.24f * n2);
-      sp.roughness = 0.44f;
+      sp.roughness = 0.46f;
       sp.spec_weight = 0.34f;
-      sp.sheen_weight = 0.22f;
-      sp.sheen_tint = {0.62f, 0.74f, 0.24f};
+      sp.sheen_weight = 0.54f;
+      sp.sheen_tint = {0.72f, 0.84f, 0.24f};
       break;
     }
     case kDistantFigureCloth: {
@@ -567,10 +568,10 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWallPlaster:
-      // Warm muted German institutional clinic cream-beige (prevents sterile white-fog washout!)
-      sp.albedo = lerp3({0.58f, 0.55f, 0.48f}, {0.67f, 0.63f, 0.54f}, n1) * hit.ao;
-      sp.roughness = 0.84f;
-      sp.spec_weight = 0.12f;
+      // Authentic warm muted German institutional clinic cream-beige (matches Ref 2/3 BgRight RGB 128,120,103!)
+      sp.albedo = lerp3({0.48f, 0.45f, 0.37f}, {0.56f, 0.52f, 0.44f}, n1) * hit.ao;
+      sp.roughness = 0.86f;
+      sp.spec_weight = 0.10f;
       break;
     case kClinicFloorLinoleum: {
       const float speck = env_vnoise3(hit.pos * 48.0f);
@@ -585,13 +586,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       sp.spec_weight = 0.42f;
       break;
     case kClinicWindowLight:
-      sp.albedo = {0.96f, 0.98f, 1.00f};
-      sp.emissive = {4.55f, 4.85f, 5.25f};
+      sp.albedo = {0.97f, 0.98f, 1.00f};
+      sp.emissive = {5.20f, 5.40f, 5.55f};
       sp.roughness = 0.20f;
       break;
     case kClinicCeilingLight:
       sp.albedo = {0.98f, 0.99f, 0.97f};
-      sp.emissive = {0.85f, 0.88f, 0.85f};
+      sp.emissive = {0.22f, 0.22f, 0.21f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless:

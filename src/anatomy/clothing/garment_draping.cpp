@@ -10,10 +10,10 @@ namespace bs::anatomy::clothing_detail {
 NeckAnchor measure_neck_anchor(const SkinSubstrate& sub, float h_scale) {
   NeckAnchor na{};
   na.cx = 0.0f;
-  na.cz = -0.012f * h_scale;
+  na.cz = -0.010f * h_scale;
   na.rx = 0.068f * h_scale;
   na.rz = 0.066f * h_scale;
-  na.y_base = 1.442f * h_scale;
+  na.y_base = 1.454f * h_scale;
 
   float z_sum = 0.0f;
   size_t cnt = 0u;
@@ -21,7 +21,7 @@ NeckAnchor measure_neck_anchor(const SkinSubstrate& sub, float h_scale) {
     if (sub.is_torso[i] == 0u) continue;
     const float yh = sub.pos[i].y / h_scale;
     const float axh = std::fabs(sub.pos[i].x) / h_scale;
-    if (yh >= 1.445f && yh <= 1.505f && axh < 0.095f) {
+    if (yh >= 1.460f && yh <= 1.525f && axh < 0.095f) {
       z_sum += sub.pos[i].z;
       ++cnt;
     }
@@ -33,14 +33,14 @@ NeckAnchor measure_neck_anchor(const SkinSubstrate& sub, float h_scale) {
     if (sub.is_torso[i] == 0u) continue;
     const float yh = sub.pos[i].y / h_scale;
     const float axh = std::fabs(sub.pos[i].x) / h_scale;
-    if (yh >= 1.445f && yh <= 1.500f && axh < 0.095f) {
+    if (yh >= 1.460f && yh <= 1.520f && axh < 0.095f) {
       max_rx = std::max(max_rx, std::fabs(sub.pos[i].x));
       max_rz = std::max(max_rz, std::fabs(sub.pos[i].z - cz));
     }
   }
-  na.cz = clampf(cz, -0.048f * h_scale, 0.032f * h_scale);
-  na.rx = clampf(max_rx, 0.056f * h_scale, 0.088f * h_scale);
-  na.rz = clampf(max_rz, 0.056f * h_scale, 0.086f * h_scale);
+  na.cz = clampf(cz, -0.042f * h_scale, 0.036f * h_scale);
+  na.rx = clampf(max_rx, 0.060f * h_scale, 0.088f * h_scale);
+  na.rz = clampf(max_rz, 0.060f * h_scale, 0.088f * h_scale);
   return na;
 }
 
@@ -189,19 +189,19 @@ void emit_tailored_collar(
   const float y0 = na.y_base - 0.006f * h_scale;
 
   if (gs.collar_style == CollarStyle::RibbedCrewNeck) {
-    // Thick rounded ribbed crew-neck collar hugging clavicles cleanly (Lukas sweater, Kemal T-shirt, Jonas knit!)
+    // Thick rounded ribbed crew-neck collar hugging clavicles cleanly ABOVE torso/neck skin (Lukas sweater, Hannah olive thermal!)
     constexpr int kS = 36;
     std::vector<V3> ring;
     ring.reserve(kS);
     for (int i = 0; i < kS; ++i) {
       const float ang = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(kS);
       const float front_w = std::max(0.0f, std::cos(ang));
-      const float dip = -0.022f * h_scale * front_w;
-      const float px = na.cx + std::sin(ang) * (rx0 + 0.005f * h_scale);
-      const float pz = na.cz + std::cos(ang) * (rz0 + 0.006f * h_scale);
-      ring.push_back({px, y0 + 0.012f * h_scale + dip, pz});
+      const float dip = -0.016f * h_scale * front_w;
+      const float px = na.cx + std::sin(ang) * (rx0 + 0.012f * h_scale);
+      const float pz = na.cz + std::cos(ang) * (rz0 + 0.016f * h_scale);
+      ring.push_back({px, y0 + 0.020f * h_scale + dip, pz});
     }
-    emit_tube(dst, ring, 0.0046f * h_scale, 0.0105f * h_scale, 10, true, cmat, 3u, 0.86f);
+    emit_tube(dst, ring, 0.0056f * h_scale, 0.0125f * h_scale, 10, true, cmat, 3u, 0.86f);
     return;
   }
 
@@ -235,14 +235,16 @@ void emit_tailored_collar(
   }
 
   if (gs.collar_style == CollarStyle::TurnedDownShirtCollar) {
-    // Stage 4.38 + Phase L&H-3 Tailored Two-Piece Folded Collar: flush neckband stand seated deep into coat/shirt
-    // neckline (ZERO triangular shoulder-collar gaps!) + crisp pressed fold + clavicle-hugging leaf!
+    // Stage 4.38 + Phase L&H-5 Tailored Two-Piece Folded Collar seated cleanly ABOVE trapezius/neck base
+    // with generous radial clearance over inner knit sweaters (ZERO buried collar inside neck/clavicles!)
     constexpr int kU = 38;
     constexpr int kV = 10;
-    const float y_col_base = na.y_base - 0.012f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.72f * h_scale;
-    const float flap_drop = gs.collar_height_m * 0.90f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.68f * h_scale;
+    const float y_col_base = na.y_base + 0.002f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.86f * h_scale;
+    const float flap_drop = gs.collar_height_m * 0.94f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.88f * h_scale;
+    const float rx_c = rx0 + 0.015f * h_scale;
+    const float rz_c = rz0 + 0.020f * h_scale;
     const float a_min = (gs.open_front ? 0.11f : 0.06f) * kPi;
     const float a_max = (2.0f - (gs.open_front ? 0.11f : 0.06f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
@@ -253,37 +255,36 @@ void emit_tailored_collar(
         const float fu = static_cast<float>(c) / static_cast<float>(kU);
         const float ang = a_min + fu * (a_max - a_min);
         const float sa = std::sin(ang), ca = std::cos(ang);
-        // Pointed anterior collar tips hug clavicles cleanly instead of jutting outward OR clipping trapezius skin!
         const float front_tip = smoothstep01(0.32f, 0.94f, ca);
-        const float tip_len = 1.0f + 0.24f * front_tip;
-        const float y_dip = -0.011f * h_scale * std::max(0.0f, ca);
+        const float tip_len = 1.0f + 0.28f * front_tip;
+        const float y_dip = -0.010f * h_scale * std::max(0.0f, ca);
 
-        float rad_add = 0.0052f * h_scale;
+        float rad_add = 0.0055f * h_scale;
         float dy = 0.0f;
         float ny = 0.0f;
         if (fv <= 0.42f) {
           const float t = fv / 0.42f;
-          rad_add += 0.0022f * h_scale * t;
+          rad_add += 0.0026f * h_scale * t;
           dy = t * stand_h;
           ny = 0.05f;
         } else if (fv <= 0.58f) {
           const float t = (fv - 0.42f) / 0.16f;
           const float arc = t * kPi;
-          rad_add += (0.0022f + 0.0064f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
-          dy = stand_h + 0.0034f * h_scale * std::sin(arc);
+          rad_add += (0.0026f + 0.0072f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
+          dy = stand_h + 0.0038f * h_scale * std::sin(arc);
           ny = std::sin(arc) * 0.85f;
         } else {
           const float t = (fv - 0.58f) / 0.42f;
-          rad_add += 0.0086f * h_scale + t * (flap_flare + 0.0042f * h_scale * front_tip) * tip_len;
+          rad_add += 0.0098f * h_scale + t * (flap_flare + 0.0055f * h_scale * front_tip) * tip_len;
           dy = stand_h - t * flap_drop * tip_len;
           ny = 0.34f - 0.16f * t;
         }
         const size_t k = static_cast<size_t>(r * (kU + 1) + c);
-        pts[k] = {na.cx + sa * (rx0 + rad_add), y_col_base + y_dip + dy, na.cz + ca * (rz0 + rad_add)};
+        pts[k] = {na.cx + sa * (rx_c + rad_add), y_col_base + y_dip + dy, na.cz + ca * (rz_c + rad_add)};
         nrms[k] = norm3({sa, ny, ca});
       }
     }
-    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0028f * h_scale, cmat, 3u, 0.90f, 0.42f, false);
+    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0036f * h_scale, cmat, 3u, 0.90f, 0.44f, false);
     return;
   }
 
@@ -568,16 +569,16 @@ void append_draped_garment(
     if (is_leg && gs.y_bottom_h > 0.82f) return false;
     if (yh < gs.y_bottom_h || yh > gs.y_top_h) return false;
 
-    // Smooth continuous elliptical anatomical neckline cutout around live neck anchor `na`
-    // (eliminates discontinuous vertical step at `axh = 0.088` that caused sawtooth shoulder cutouts!).
-    const float neck_rx = std::max(0.064f, na.rx / h_scale + 0.014f);
-    const float neck_rz = std::max(0.064f, na.rz / h_scale + 0.016f);
+    // Tight anatomical collarbone neckline cutout around live neck anchor `na`
+    // (wraps shoulders cleanly right up to the throat base — ZERO 30-cm bare collarbone boat-neck hole!)
+    const float neck_rx = std::max(0.060f, na.rx / h_scale + 0.006f);
+    const float neck_rz = std::max(0.060f, na.rz / h_scale + 0.008f);
     const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
     const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
     const float v_drop = gs.v_neck ? gs.v_neck_depth_m : 0.022f;
-    const float neck_rim_y = 1.448f - front_w * v_drop * (1.0f - smoothstep01(0.55f, 1.48f, r_nk))
-                           + 0.044f * smoothstep01(1.05f, 1.78f, r_nk);
-    if (yh > neck_rim_y && r_nk < 1.80f) return false;
+    const float neck_rim_y = 1.466f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
+                           + 0.030f * smoothstep01(0.95f, 1.24f, r_nk);
+    if (yh > neck_rim_y && r_nk < 1.26f) return false;
 
     if (gs.racerback_tank) {
       // Sleeveless athletic tank / racerback cutout exposing deltoids, outer clavicles & scapular blades!
@@ -791,14 +792,14 @@ void append_draped_garment(
       } else if (!is_arm && gs.open_front && zh > 0.02f && yh < 1.40f && yh > gs.y_bottom_h + 0.014f) {
         const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
         if (std::fabs(axh - gap_h) < 0.028f) p.x = sx * gap_h * h_scale;
-      } else if (!is_arm && yh > 1.29f && axh < 0.165f) {
-        const float neck_rx = std::max(0.064f, na.rx / h_scale + 0.014f);
-        const float neck_rz = std::max(0.064f, na.rz / h_scale + 0.016f);
+      } else if (!is_arm && yh > 1.29f && axh < 0.145f) {
+        const float neck_rx = std::max(0.060f, na.rx / h_scale + 0.006f);
+        const float neck_rz = std::max(0.060f, na.rz / h_scale + 0.008f);
         const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
         const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
         const float v_drop = gs.v_neck ? gs.v_neck_depth_m : 0.022f;
-        const float neck_rim_y = 1.448f - front_w * v_drop * (1.0f - smoothstep01(0.55f, 1.48f, r_nk))
-                               + 0.044f * smoothstep01(1.05f, 1.78f, r_nk);
+        const float neck_rim_y = 1.466f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
+                               + 0.030f * smoothstep01(0.95f, 1.24f, r_nk);
         if (std::fabs(yh - neck_rim_y) < 0.034f) p.y = neck_rim_y * h_scale;
       }
     }
@@ -1204,7 +1205,8 @@ void append_draped_garment(
 
   // Stage 4.40 Tailored Lower-Garment 3D Waistband, 5 Belt Loops, Stitched Fly Placket & Top Button:
   // Locks 100% flush to the live upper trouser contour so trousers read like real denim/cargo pants, not flat tubes!
-  if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && gs.y_top_h > 0.90f && gs.y_bottom_h < 0.86f) {
+  if (gs.is_lower_garment && gs.emit_waistband_hardware && !gs.fitted_leggings && !gs.bikini_bottom &&
+      gs.y_top_h > 0.90f && gs.y_bottom_h < 0.86f) {
     constexpr int kWB = 36;
     std::array<V3, kWB> wb_pts{};
     std::array<int, kWB> wb_cnt{};

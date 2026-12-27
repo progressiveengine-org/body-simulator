@@ -171,7 +171,7 @@ void HairBuildState::build_scalp_layer() {
 
     // Gather anchor point for ponytail (Hannah), high messy bun (Katja), low bun (Anna), or right-shoulder braid (Sabine)
     const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
-                          ? (head_c + V3{0.0f, 0.058f * h_scale, -0.112f * h_scale})
+                          ? (head_c + V3{0.014f * h_scale, 0.068f * h_scale, -0.098f * h_scale})
                           : ((cfg.gather == GatherKind::HighMessyBun)
                                  ? (head_c + V3{0.0f, 0.106f * h_scale, -0.044f * h_scale})
                                  : ((cfg.gather == GatherKind::SideBraid)
@@ -522,18 +522,18 @@ void HairBuildState::build_scalp_layer() {
                                          -0.84f - 0.25f * cfg.sweep_back};
             const V3 tang = norm3(flow_raw - smp.nrm * dot3(flow_raw, smp.nrm));
             const V3 lat_b = norm3(cross3(tang, smp.nrm));
-            const float blen = (0.0045f + 0.0115f * rand01(bseed + 4u)) * h_scale;
-            const float scurve = rand_signed(bseed + 6u) * 0.0024f * h_scale;
+            const float blen = (0.0070f + 0.0155f * rand01(bseed + 4u)) * h_scale;
+            const float scurve = rand_signed(bseed + 6u) * 0.0028f * h_scale;
             spine.clear();
             for (int k = 0; k <= 4; ++k) {
               const float u = static_cast<float>(k) / 4.0f;
               V3 q = r0 + tang * (blen * u) + lat_b * (scurve * std::sin(u * 1.45f * kPi)) +
-                     smp.nrm * (0.00040f * std::sin(u * kPi) * h_scale);
-              q = collider.push_outside(q, 0.00024f * h_scale);
+                     smp.nrm * (0.00045f * std::sin(u * kPi) * h_scale);
+              q = collider.push_outside(q, 0.00028f * h_scale);
               spine.push_back(q);
             }
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
-            const float b_rad = (0.000078f + 0.000042f * rand01(bseed + 10u)) * shaft_scale * h_scale;
+            const float b_rad = (0.00018f + 0.00010f * rand01(bseed + 10u)) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, spine, b_rad, 1.05f, b_mat, 4u, 4u, 1.0f,
                 0.24f, 0.64f, rand_signed(bseed + 5u) * 0.08f);
@@ -585,7 +585,7 @@ void HairBuildState::build_scalp_layer() {
                 spine.push_back(q);
               }
               const uint8_t t_mat = pick_strand_mat(tseed, r0, false);
-              const float t_rad = (0.000090f + 0.000048f * rand01(tseed + 5u)) * shaft_scale * h_scale;
+              const float t_rad = (0.00017f + 0.00009f * rand01(tseed + 5u)) * shaft_scale * h_scale;
               emit_tapered_strand_tube(
                   scalp_mesh, spine, t_rad, 1.15f, t_mat, 4u, 4u, 1.0f,
                   0.20f, 0.64f, rand_signed(tseed + 6u) * 0.08f);
@@ -606,18 +606,19 @@ void HairBuildState::build_scalp_layer() {
             const V3 rp = smp.pos - smp.nrm * (0.00025f * h_scale);
             build_scalp_spine(smp.ref_vi, rp, hseed, true, 1.18f + 0.32f * rand01(hseed + 7u), spine);
             if (spine.size() < 4u) continue;
-            // Gently bow the outer arc 2.2-5.5 mm outward along radial normal with organic flutter
-            const float bow = (0.0022f + 0.0034f * rand01(hseed + 11u)) * h_scale;
+            // Gently bow the outer arc 3.2-8.2 mm outward along radial normal with organic flutter for sunlit backlit halo!
+            const float bow = ((cfg.gather == GatherKind::HighPonytail ? 0.0032f : 0.0024f) +
+                               0.0048f * rand01(hseed + 11u)) * h_scale;
             const float ph_f = rand01(hseed + 13u) * 2.0f * kPi;
             for (size_t k = 1u; k < spine.size(); ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(spine.size() - 1u);
               const V3 rdir = norm3(spine[k] - head_c);
               const V3 lat = norm3(cross3(rdir, V3{0.0f, 1.0f, 0.0f}));
               const float env = std::sin(u * kPi) * (0.45f + 0.55f * u);
-              spine[k] = spine[k] + rdir * (bow * env) + lat * (std::sin(u * 4.5f + ph_f) * 0.0018f * env * h_scale);
+              spine[k] = spine[k] + rdir * (bow * env) + lat * (std::sin(u * 4.5f + ph_f) * 0.0024f * env * h_scale);
             }
             const uint8_t h_mat = pick_strand_mat(hseed, rp, false);
-            const float h_rad = (0.000052f + 0.000026f * rand01(hseed + 15u)) * shaft_scale * h_scale;
+            const float h_rad = (0.00021f + 0.00013f * rand01(hseed + 15u)) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, spine, h_rad, 1.0f, h_mat, 4u, 4u, 1.0f,
                 0.35f, 0.96f, rand_signed(hseed + 17u) * 0.12f);
