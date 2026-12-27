@@ -995,6 +995,85 @@ void emit_character_signature_props(
         break;
       }
 
+      case CharacterOutfitPreset::LinaClimberHarness: {
+        // Complete 3D climbing harness (waist belt + twin leg loops + 4 carabiners + lumbar chalk bag) + Meshtastic node!
+        emit_climbing_harness(props, sub, &low_mesh, h_scale);
+        const V3 mp{-0.148f * h_scale, 0.945f * h_scale, 0.045f * h_scale};
+        emit_box(props, mp, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.018f * h_scale, 0.036f * h_scale, 0.028f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.90f);
+        emit_cylinder(props, mp + V3{0.0f, 0.036f * h_scale, 0.0f}, mp + V3{0.0f, 0.118f * h_scale, 0.0f},
+                      0.0028f * h_scale, 0.0022f * h_scale, 6, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0u, 0.78f);
+        res.prop_primitives += 10u;
+        break;
+      }
+
+      case CharacterOutfitPreset::KiraSkaterBlack:
+      case CharacterOutfitPreset::KiraDenimHalter:
+      case CharacterOutfitPreset::KiraCargoMiniSkirt: {
+        // Compact hip transceiver / mini-pack clipped onto right waistband (`#10-#12` Kira!)
+        const V3 kp{-0.145f * h_scale, 0.960f * h_scale, 0.068f * h_scale};
+        emit_box(props, kp, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.014f * h_scale, 0.038f * h_scale, 0.022f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0u, 0.80f);
+        emit_cylinder(props, kp + V3{0.0f, 0.038f * h_scale, 0.0f}, kp + V3{0.0f, 0.095f * h_scale, 0.0f},
+                      0.0024f * h_scale, 0.0020f * h_scale, 6, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.88f);
+        res.prop_primitives += 3u;
+        break;
+      }
+
+      case CharacterOutfitPreset::HannahAthleticLeggings:
+      case CharacterOutfitPreset::HannahTrailRunner:
+      case CharacterOutfitPreset::HannahPleatedSkirt: {
+        // Sleek sports GPS smartwatch hugging left wrist (`#17/#18` Hannah!)
+        const V3 wc{0.238f * h_scale, 0.902f * h_scale, 0.012f * h_scale};
+        emit_box(props, wc, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.018f * h_scale, 0.014f * h_scale, 0.020f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 10u, 0.88f);
+        res.prop_primitives += 2u;
+        break;
+      }
+
+      case CharacterOutfitPreset::BanditBalaclavaRig: {
+        // Crimson outcast armband on left upper arm + 3 matte-black chest rig mag pouches + tactical belt!
+        const V3 ac{0.214f * h_scale, 1.245f * h_scale, 0.002f * h_scale};
+        std::vector<V3> band;
+        for (int s = 0; s < 20; ++s) {
+          const float a = 2.0f * kPi * static_cast<float>(s) / 20.0f;
+          band.push_back({ac.x + std::cos(a) * 0.056f * h_scale, ac.y, ac.z + std::sin(a) * 0.056f * h_scale});
+        }
+        emit_tube(props, band, 0.0038f * h_scale, 0.028f * h_scale, 8, true,
+                  static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 8u, 0.88f);
+        for (int pi = -1; pi <= 1; ++pi) {
+          const float px = static_cast<float>(pi) * 0.062f;
+          const float pz = live_z_wide(px, 1.135f, 0.014f);
+          emit_box(props, {px * h_scale, 1.135f * h_scale, pz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                   {0.025f * h_scale, 0.056f * h_scale, 0.016f * h_scale},
+                   static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.78f);
+        }
+        emit_waist_belt_over_garments(props, sub, &low_mesh, &out_mesh, h_scale, 0.99f, 0.007f, false, true);
+        res.prop_primitives += 6u;
+        break;
+      }
+
+      case CharacterOutfitPreset::BanditHoodedDuster: {
+        // Weathered tactical waist belt + crossbody rucksack strap (`#14` Bandit Stalker)
+        emit_waist_belt_over_garments(props, sub, &low_mesh, &out_mesh, h_scale, 0.99f, 0.007f, false, true);
+        std::vector<V3> sling;
+        for (int k = 0; k <= 10; ++k) {
+          const float u = static_cast<float>(k) / 10.0f;
+          const float xh = -0.135f + 0.270f * u;
+          const float yh = 1.410f - 0.380f * u;
+          sling.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.008f)});
+        }
+        emit_tube(props, sling, 0.0036f * h_scale, 0.018f * h_scale, 6, false,
+                  static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.80f, true);
+        res.prop_primitives += 4u;
+        break;
+      }
+
       default:
         break;
     }

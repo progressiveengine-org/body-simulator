@@ -37,6 +37,8 @@ HairStylePreset default_hairstyle_for_character(CharacterGenotypePreset preset) 
     case CharacterGenotypePreset::KarlHeinzBrenner:   return HairStylePreset::KarlHeinzRecedingFringe;
     case CharacterGenotypePreset::KlaraBergmann:      return HairStylePreset::KlaraEdwardianUpdo;
     case CharacterGenotypePreset::FriedrichVonLichtenberg: return HairStylePreset::FriedrichRegencyWaves;
+    case CharacterGenotypePreset::LinaBerger:         return HairStylePreset::HannahHighPonytail;
+    case CharacterGenotypePreset::KiraNeumann:        return HairStylePreset::CanonicalShoulderWaves;
     case CharacterGenotypePreset::FitzpatrickTypeIV:
     case CharacterGenotypePreset::FitzpatrickTypeVI:  return HairStylePreset::KemalShortWavy;
     default:                                          return HairStylePreset::CanonicalShoulderWaves;

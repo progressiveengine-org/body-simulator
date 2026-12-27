@@ -299,6 +299,80 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.collar_height_m = 0.036f;
         gs.collar_clearance_m = 0.0055f;
         break;
+      case CharacterOutfitPreset::LinaClimberHarness:
+        // Fitted olive ribbed climber racerback tank top (#09/#16)
+        gs.sleeve_min_y_h = 2.0f;
+        gs.racerback_tank = true;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.056f;
+        gs.y_top_h = 1.44f; gs.y_bottom_h = 0.965f;
+        gs.offset_m = 0.0056f; gs.chest_bridge_01 = 0.42f;
+        gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
+        break;
+      case CharacterOutfitPreset::KiraSkaterBlack:
+        // Fitted black sleeveless athletic crop top exposing midriff & navel (#10/#21/#22)
+        gs.sleeve_min_y_h = 2.0f;
+        gs.racerback_tank = true;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.044f;
+        gs.y_top_h = 1.44f; gs.y_bottom_h = 1.135f;
+        gs.offset_m = 0.0054f; gs.chest_bridge_01 = 0.36f;
+        gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
+        break;
+      case CharacterOutfitPreset::KiraDenimHalter:
+        // Crisp white tie-front cotton halter crop top (#11)
+        gs.sleeve_min_y_h = 2.0f;
+        gs.halter_crop = true;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.088f;
+        gs.y_top_h = 1.43f; gs.y_bottom_h = 1.145f;
+        gs.offset_m = 0.0056f; gs.chest_bridge_01 = 0.32f;
+        gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
+        break;
+      case CharacterOutfitPreset::KiraCargoMiniSkirt:
+        // Sage sports bralette crop top worn under open cropped hoodie (#12)
+        gs.sleeve_min_y_h = 2.0f;
+        gs.racerback_tank = true;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.062f;
+        gs.y_top_h = 1.435f; gs.y_bottom_h = 1.155f;
+        gs.offset_m = 0.0052f; gs.chest_bridge_01 = 0.30f;
+        gs.waist_flare_m = 0.001f; gs.hem_flare_m = 0.001f;
+        break;
+      case CharacterOutfitPreset::KiraSupSwimBarefoot:
+        // Crisp white athletic two-piece bikini top (#23 SUP paddleboard)
+        gs.sleeve_min_y_h = 2.0f;
+        gs.halter_crop = true;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.095f;
+        gs.y_top_h = 1.43f; gs.y_bottom_h = 1.175f;
+        gs.offset_m = 0.0044f; gs.chest_bridge_01 = 0.22f;
+        gs.waist_flare_m = 0.0f; gs.hem_flare_m = 0.0f;
+        break;
+      case CharacterOutfitPreset::HannahAthleticLeggings:
+      case CharacterOutfitPreset::HannahTrailRunner:
+        // Deep navy sleeveless athletic racerback tank (#17/#18)
+        gs.sleeve_min_y_h = 2.0f;
+        gs.racerback_tank = true;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.052f;
+        gs.y_top_h = 1.44f; gs.y_bottom_h = 0.96f;
+        gs.offset_m = 0.0062f; gs.chest_bridge_01 = 0.56f;
+        gs.waist_flare_m = 0.006f; gs.hem_flare_m = 0.008f;
+        break;
+      case CharacterOutfitPreset::HannahPleatedSkirt:
+        // Soft sage casual summer crewneck short-sleeve tee (#20)
+        gs.sleeve_min_y_h = 1.24f;
+        gs.y_top_h = 1.45f; gs.y_bottom_h = 0.985f;
+        gs.offset_m = 0.0074f; gs.sleeve_ease_m = 0.0075f;
+        gs.chest_bridge_01 = 0.72f;
+        gs.collar_style = CollarStyle::RibbedCrewNeck;
+        gs.collar_clearance_m = 0.007f;
+        break;
+      case CharacterOutfitPreset::BanditBalaclavaRig:
+      case CharacterOutfitPreset::BanditHoodedDuster:
+        gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
+        gs.sleeve_min_y_h = 0.875f;
+        gs.y_top_h = 1.45f; gs.y_bottom_h = 0.975f;
+        gs.offset_m = 0.0078f; gs.sleeve_ease_m = 0.0075f;
+        gs.waist_flare_m = 0.003f; gs.hem_flare_m = 0.003f;
+        gs.collar_style = CollarStyle::StandingStormCollar;
+        gs.collar_height_m = 0.044f; gs.collar_clearance_m = 0.007f;
+        break;
       default:
         break;
     }
@@ -344,7 +418,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
   }
 
   // ============================================================================================
-  // 2. `Clothing_LowerLayer` — Jeans, Cargo Trousers & Garage Coveralls
+  // 2. `Clothing_LowerLayer` — Trousers, Shorts, Fitted Leggings, Bikini Bottoms & TRUE 3D Skirts!
   // ============================================================================================
   if (opt.include_lower_layer) {
     low_mesh.fma_id = "BS_CLOTH_LOWER";
@@ -352,14 +426,62 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     low_mesh.material = BoneMaterialKind::ClothLayer2Trousers;
     low_mesh.hounsfield_units = -380.0f;
 
-    GarmentSpec ls{};
-    ls.is_lower_garment = true;
-    ls.y_top_h = 1.035f;
-    ls.y_bottom_h = 0.125f;
-    ls.offset_m = 0.0120f;
-    ls.fold_amp_m = 0.0032f;
-    ls.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
-    append_draped_garment(low_mesh, sub, na, ls, h_scale);
+    if (outfit == CharacterOutfitPreset::KlaraWatchmaker1910) {
+      // True full-length flared 1910 Edwardian ankle wool skirt (`#07` Klara, free XPBD hem drape!)
+      SkirtSpec sk{};
+      sk.y_waist_h = 1.015f; sk.y_hem_h = 0.145f;
+      sk.offset_m = 0.0135f; sk.hem_flare_m = 0.105f;
+      sk.hang_curtain = 0.997f;
+      sk.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
+      emit_draped_skirt(low_mesh, sub, sk, h_scale);
+    } else if (outfit == CharacterOutfitPreset::KiraCargoMiniSkirt) {
+      // Khaki utility cargo mini skirt w/ twin thigh snap pockets (`#12` Kira!)
+      SkirtSpec sk{};
+      sk.y_waist_h = 1.005f; sk.y_hem_h = 0.635f;
+      sk.offset_m = 0.0105f; sk.hem_flare_m = 0.026f;
+      sk.hang_curtain = 0.992f;
+      sk.emit_cargo_pockets = true;
+      sk.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
+      emit_draped_skirt(low_mesh, sub, sk, h_scale);
+    } else if (outfit == CharacterOutfitPreset::HannahPleatedSkirt) {
+      // Crisp white 20-pleat knee-length summer skirt (`#20` Hannah!)
+      SkirtSpec sk{};
+      sk.y_waist_h = 1.015f; sk.y_hem_h = 0.560f;
+      sk.offset_m = 0.0110f; sk.hem_flare_m = 0.058f;
+      sk.hang_curtain = 0.995f;
+      sk.pleat_count = 20; sk.pleat_depth_m = 0.0115f;
+      sk.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
+      emit_draped_skirt(low_mesh, sub, sk, h_scale);
+    } else {
+      GarmentSpec ls{};
+      ls.is_lower_garment = true;
+      ls.y_top_h = 1.035f;
+      ls.y_bottom_h = 0.125f;
+      ls.offset_m = 0.0120f;
+      ls.fold_amp_m = 0.0032f;
+      ls.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
+      if (outfit == CharacterOutfitPreset::KiraSkaterBlack ||
+          outfit == CharacterOutfitPreset::KiraDenimHalter) {
+        // High-waisted frayed denim cutoff shorts (`#10/#11/#21/#22`)
+        ls.y_top_h = 1.020f; ls.y_bottom_h = 0.720f;
+        ls.offset_m = 0.0082f; ls.fold_amp_m = 0.0022f;
+      } else if (outfit == CharacterOutfitPreset::HannahTrailRunner) {
+        // Lightweight athletic white running shorts (`#18`)
+        ls.y_top_h = 1.015f; ls.y_bottom_h = 0.700f;
+        ls.offset_m = 0.0095f; ls.fold_amp_m = 0.0028f;
+      } else if (outfit == CharacterOutfitPreset::HannahAthleticLeggings) {
+        // Snug white full-length compression athletic leggings (`#17`)
+        ls.y_top_h = 1.025f; ls.y_bottom_h = 0.115f;
+        ls.offset_m = 0.0052f; ls.fold_amp_m = 0.0008f;
+        ls.fitted_leggings = true;
+      } else if (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot) {
+        // Contoured athletic bikini bottom (`#23` SUP)
+        ls.y_top_h = 0.970f; ls.y_bottom_h = 0.780f;
+        ls.offset_m = 0.0044f; ls.fold_amp_m = 0.0004f;
+        ls.bikini_bottom = true;
+      }
+      append_draped_garment(low_mesh, sub, na, ls, h_scale);
+    }
 
     if (!low_mesh.positions.empty()) {
       res.total_vertices_added += low_mesh.positions.size() / 3u;
@@ -598,6 +720,39 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
         os.collar_height_m = 0.062f; os.collar_clearance_m = 0.018f;
         break;
+      case CharacterOutfitPreset::KiraCargoMiniSkirt:
+        // Open cropped oatmeal zip hoodie worn over sage bralette (#12 Kira!)
+        os.y_bottom_h = 1.08f; os.y_top_h = 1.475f; os.sleeve_min_y_h = 0.88f;
+        os.open_front = true; os.front_gap_m = 0.072f;
+        os.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Cotton);
+        os.offset_m = 0.0155f; os.sleeve_ease_m = 0.0155f;
+        os.collar_style = CollarStyle::DrapedHoodieHood;
+        os.collar_height_m = 0.050f; os.collar_clearance_m = 0.014f;
+        break;
+      case CharacterOutfitPreset::BanditBalaclavaRig:
+        // Tactical charcoal combat jacket (#14 Bandit Enforcer) + full-face black balaclava!
+        os.y_bottom_h = 0.86f; os.y_top_h = 1.482f; os.sleeve_min_y_h = 0.855f;
+        os.open_front = false;
+        os.offset_m = 0.0190f; os.sleeve_ease_m = 0.0160f;
+        os.collar_style = CollarStyle::StandingStormCollar;
+        os.collar_height_m = 0.054f; os.collar_clearance_m = 0.016f;
+        break;
+      case CharacterOutfitPreset::BanditHoodedDuster:
+        // Weathered olive-taupe long hooded duster coat (#14 Bandit Stalker) w/ pulled-up hood!
+        os.y_bottom_h = 0.54f; os.y_top_h = 1.488f; os.sleeve_min_y_h = 0.855f;
+        os.open_front = true; os.front_gap_m = 0.044f;
+        os.offset_m = 0.0215f; os.sleeve_ease_m = 0.0170f;
+        os.waist_flare_m = 0.024f; os.hem_flare_m = 0.042f;
+        break;
+      case CharacterOutfitPreset::LinaClimberHarness:
+      case CharacterOutfitPreset::KiraSkaterBlack:
+      case CharacterOutfitPreset::KiraDenimHalter:
+      case CharacterOutfitPreset::KiraSupSwimBarefoot:
+      case CharacterOutfitPreset::HannahAthleticLeggings:
+      case CharacterOutfitPreset::HannahTrailRunner:
+      case CharacterOutfitPreset::HannahPleatedSkirt:
+        emit_outer = false;
+        break;
       default:
         break;
     }
@@ -681,6 +836,20 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         cravat.collar_clearance_m = 0.011f;
         cravat.collar_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
         emit_tailored_collar(out_mesh, na, cravat, h_scale);
+      } else if (outfit == CharacterOutfitPreset::ViktorArcticParka ||
+                 outfit == CharacterOutfitPreset::JonasArcticParkaKnit) {
+        // Phase C2 Volumetric 3D layered fur tufts crowning arctic parka hood collar!
+        emit_volumetric_fur_trim(out_mesh, na, h_scale, os.collar_clearance_m, os.collar_height_m,
+                                 static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent));
+      } else if (outfit == CharacterOutfitPreset::BanditBalaclavaRig) {
+        // Full-face knitted black balaclava with clean oval ocular eye-slit (#14 Bandit Enforcer)
+        emit_headwear(out_mesh, skel, na, h_scale, HeadwearStyle::FullBalaclava,
+                      static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit));
+      } else if (outfit == CharacterOutfitPreset::BanditHoodedDuster) {
+        // Knit watch beanie + spacious pulled-up duster hood framing face (#14 Bandit Stalker)
+        emit_headwear(out_mesh, skel, na, h_scale, HeadwearStyle::KnitBeanie,
+                      static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit));
+        emit_headwear(out_mesh, skel, na, h_scale, HeadwearStyle::HoodPulledUp, os.primary_mat);
       }
     }
 
@@ -695,21 +864,43 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
   const ProceduralBoneMesh& live_chest_ref = !out_mesh.positions.empty() ? out_mesh : base_mesh;
 
   // ============================================================================================
-  // 4. `Clothing_Footwear` — Sculpted Leather Work/Field/Clinical Boots
+  // 4. `Clothing_Footwear` — Boots, Skate Sneakers + Striped Crew Socks, Trail Runners, or Barefoot!
   // ============================================================================================
   if (opt.include_footwear) {
-    ProceduralBoneMesh boot_mesh{};
-    boot_mesh.fma_id = "BS_CLOTH_BOOTS";
-    boot_mesh.name = "Clothing_Footwear";
-    boot_mesh.material = BoneMaterialKind::GearLeather;
-    boot_mesh.hounsfield_units = -180.0f;
+    FootwearStyle fw_style = FootwearStyle::HeavyBoots;
+    uint8_t fw_upper = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
+    uint8_t fw_accent = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
+    if (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot) {
+      fw_style = FootwearStyle::Barefoot;
+    } else if (outfit == CharacterOutfitPreset::KiraSkaterBlack ||
+               outfit == CharacterOutfitPreset::KiraDenimHalter ||
+               outfit == CharacterOutfitPreset::KiraCargoMiniSkirt) {
+      fw_style = FootwearStyle::LowTopSneakersWithCrewSocks;
+      fw_upper = (outfit == CharacterOutfitPreset::KiraCargoMiniSkirt)
+                     ? static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent)
+                     : static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
+    } else if (outfit == CharacterOutfitPreset::LinaClimberHarness ||
+               outfit == CharacterOutfitPreset::HannahAthleticLeggings ||
+               outfit == CharacterOutfitPreset::HannahTrailRunner ||
+               outfit == CharacterOutfitPreset::HannahPleatedSkirt) {
+      fw_style = FootwearStyle::TrailRunningShoes;
+      fw_upper = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
+    }
 
-    emit_sculpted_boots(boot_mesh, skel, h_scale, static_cast<uint8_t>(BoneMaterialKind::GearLeather));
-    if (!boot_mesh.positions.empty()) {
-      res.total_vertices_added += boot_mesh.positions.size() / 3u;
-      res.total_triangles_added += boot_mesh.indices.size() / 3u;
-      ++res.layers_built;
-      skel.parts.push_back(std::move(boot_mesh));
+    if (fw_style != FootwearStyle::Barefoot) {
+      ProceduralBoneMesh boot_mesh{};
+      boot_mesh.fma_id = "BS_CLOTH_BOOTS";
+      boot_mesh.name = "Clothing_Footwear";
+      boot_mesh.material = BoneMaterialKind::GearLeather;
+      boot_mesh.hounsfield_units = -180.0f;
+
+      emit_footwear_variant(boot_mesh, skel, sub, h_scale, fw_style, fw_upper, fw_accent);
+      if (!boot_mesh.positions.empty()) {
+        res.total_vertices_added += boot_mesh.positions.size() / 3u;
+        res.total_triangles_added += boot_mesh.indices.size() / 3u;
+        ++res.layers_built;
+        skel.parts.push_back(std::move(boot_mesh));
+      }
     }
   }
 

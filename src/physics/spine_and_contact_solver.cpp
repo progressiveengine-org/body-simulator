@@ -725,7 +725,7 @@ bool fill_named_body_pose(
     out_euler_deg[11] = {-22.0f, 0.0f, 0.0f};
     return true;
   }
-  if (preset_name == "sitting") {
+  if (preset_name == "sitting" || preset_name == "sit_chair") {
     out_root_rot_deg = {-6.0f, 0.0f, 0.0f};
     out_euler_deg[1]  = {10.0f, 0.0f, 0.0f};
     out_euler_deg[2]  = { 6.0f, 0.0f, 0.0f};
@@ -740,7 +740,8 @@ bool fill_named_body_pose(
     out_euler_deg[17] = { 86.0f, 0.0f, 0.0f};
     return true;
   }
-  if (preset_name == "running" || preset_name == "running_stride" || preset_name == "stride") {
+  if (preset_name == "running" || preset_name == "running_stride" || preset_name == "stride" ||
+      preset_name == "walk_stride" || preset_name == "trail_run") {
     // Dynamic contralateral gait propulsion: right hip flexed forward, left hip extended back, counter-swinging arms!
     out_root_rot_deg = {10.0f, -6.0f, 0.0f};
     out_euler_deg[1]  = {6.0f,  -8.0f,  2.0f};
@@ -970,6 +971,94 @@ bool fill_named_body_pose(
     out_euler_deg[17] = { 84.0f, 0.0f,  0.0f};
     out_euler_deg[18] = { -6.0f, 0.0f,  0.0f};
     out_euler_deg[19] = { -6.0f, 0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "parkour_leap" || preset_name == "rooftop_leap") {
+    // Phase C2 Dynamic Airborne Parkour Vault/Leap (#21 Kira): forward trunk lean, tucked trailing knee,
+    // extended lead stride & counter-balancing arms!
+    out_root_rot_deg  = {16.0f, -8.0f,  3.0f};
+    out_euler_deg[1]  = {10.0f, -6.0f,  2.0f};
+    out_euler_deg[2]  = { 8.0f,-10.0f,  2.0f};
+    out_euler_deg[3]  = {-12.0f, 8.0f, -2.0f};
+    out_euler_deg[4]  = { -6.0f, 8.0f, -2.0f};
+    out_euler_deg[8]  = {-68.0f,-14.0f, 22.0f};
+    out_euler_deg[9]  = { 32.0f, 16.0f,-28.0f};
+    out_euler_deg[10] = {-74.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-52.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = {-76.0f,  6.0f,  8.0f};
+    out_euler_deg[15] = { 24.0f, -4.0f, -6.0f};
+    out_euler_deg[16] = { 88.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = {104.0f,  0.0f,  0.0f};
+    out_euler_deg[18] = { 18.0f,  0.0f,  0.0f};
+    out_euler_deg[19] = { 28.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "skate_carve" || preset_name == "skate_crouch") {
+    // Phase C2 Deep Bowl-Carving Skateboard Crouch (#22 Kira): rotated athletic trunk, wide flexed knees,
+    // outstretched balance arms & low center of gravity!
+    out_root_rot_deg  = {14.0f, 22.0f, -6.0f};
+    out_euler_deg[1]  = {12.0f,  8.0f,  3.0f};
+    out_euler_deg[2]  = {10.0f, 12.0f,  4.0f};
+    out_euler_deg[3]  = {-10.0f,-18.0f, 0.0f};
+    out_euler_deg[4]  = { -6.0f,-20.0f, 0.0f};
+    out_euler_deg[8]  = {-36.0f,-18.0f, 44.0f};
+    out_euler_deg[9]  = { 14.0f, 18.0f,-38.0f};
+    out_euler_deg[10] = {-38.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-44.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = {-62.0f, 16.0f, 18.0f};
+    out_euler_deg[15] = {-56.0f,-18.0f,-16.0f};
+    out_euler_deg[16] = { 74.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 68.0f,  0.0f,  0.0f};
+    out_euler_deg[18] = {-18.0f,  0.0f,  0.0f};
+    out_euler_deg[19] = {-16.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "sup_paddle" || preset_name == "paddleboard") {
+    // Phase C2 Balanced Stand-Up Paddleboard Stance (#23 Kira): athletic micro-flexed knees & asymmetric paddle hold!
+    out_root_rot_deg  = { 4.0f,  8.0f,  0.0f};
+    out_euler_deg[1]  = { 3.0f,  6.0f,  0.0f};
+    out_euler_deg[2]  = { 4.0f, 10.0f,  0.0f};
+    out_euler_deg[3]  = {-4.0f, -8.0f,  0.0f};
+    out_euler_deg[8]  = {-64.0f,-18.0f, 16.0f};  // Upper T-grip hand raised
+    out_euler_deg[9]  = {-28.0f, 16.0f,-10.0f};  // Lower shaft pull hand
+    out_euler_deg[10] = {-42.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-34.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = {-12.0f,  8.0f, 10.0f};
+    out_euler_deg[15] = {-12.0f, -8.0f,-10.0f};
+    out_euler_deg[16] = { 16.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 16.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "sofa_lounge" || preset_name == "casual_seated") {
+    // Phase C2 Relaxed Asymmetric Seated Lounge (#24 Kira): reclined lumbar, one knee tucked, one leg relaxed!
+    out_root_rot_deg  = {-16.0f,  6.0f, -3.0f};
+    out_euler_deg[1]  = {  8.0f, -4.0f,  2.0f};
+    out_euler_deg[2]  = {  6.0f, -4.0f,  2.0f};
+    out_euler_deg[3]  = { -4.0f,  4.0f, -2.0f};
+    out_euler_deg[8]  = {-18.0f,-16.0f, 18.0f};
+    out_euler_deg[9]  = {-24.0f, 18.0f,-14.0f};
+    out_euler_deg[10] = {-44.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-58.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = {-96.0f, 18.0f, 22.0f};  // Left leg tucked comfortably
+    out_euler_deg[15] = {-68.0f,-10.0f,-12.0f};  // Right leg extended
+    out_euler_deg[16] = {112.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 62.0f,  0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "climb_reach" || preset_name == "climbing") {
+    // Phase C2 Steep Rock-Face Climbing Stance (#16 Lina): high hip step + reaching forward/upward!
+    out_root_rot_deg  = {12.0f, -14.0f, 4.0f};
+    out_euler_deg[1]  = { 6.0f,  -6.0f,-2.0f};
+    out_euler_deg[2]  = { 4.0f,  -8.0f,-2.0f};
+    out_euler_deg[3]  = {-8.0f,  12.0f, 0.0f};
+    out_euler_deg[8]  = {-112.0f,-14.0f, 18.0f}; // High left hand reach onto rock/Meshtastic node
+    out_euler_deg[9]  = { -52.0f, 18.0f,-16.0f}; // Stabilizing right hand hold
+    out_euler_deg[10] = { -32.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = { -78.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = { -68.0f, 22.0f, 22.0f}; // High left footholds
+    out_euler_deg[15] = { -16.0f,-12.0f,-10.0f};
+    out_euler_deg[16] = {  86.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = {  24.0f,  0.0f,  0.0f};
     return true;
   }
   if (preset_name == "parkinson_stooped" || preset_name == "parkinson") {

@@ -34,7 +34,6 @@ void build_wave2_respiratory(OrganBuilderState& st) {
   using RR = bs::anatomy::RespiratoryStructureRole;
   using M = bs::anatomy::BoneMaterialKind;
   const auto& obj_dir = st.obj_dir;
-  const auto& sk_f23 = *st.sk_f23;
   const auto& tps_f23 = st.tps_f23;
   const auto& tps_m25 = st.tps_m25;
   const auto& tps_f85 = st.tps_f85;

@@ -414,6 +414,16 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
           p.ear_length_scale = 0.12f;
           p.earlobe_attachment_01 = 0.26f;
           break;
+        case CharacterGenotypePreset::LinaBerger:
+          p.protrusion_angle_deg = 17.5f;
+          p.ear_length_scale = -0.08f;
+          p.earlobe_attachment_01 = 0.24f;
+          break;
+        case CharacterGenotypePreset::KiraNeumann:
+          p.protrusion_angle_deg = 16.0f;
+          p.ear_length_scale = -0.12f;
+          p.earlobe_attachment_01 = 0.20f;
+          break;
         default:
           break;
       }

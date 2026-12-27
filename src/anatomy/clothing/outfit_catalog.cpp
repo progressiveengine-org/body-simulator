@@ -39,6 +39,16 @@ bool parse_outfit_preset(std::string_view name, CharacterOutfitPreset& out_prese
   if (s == "karlheinz" || s == "karlheinz_brenner" || s == "brenner") { out_preset = CharacterOutfitPreset::KarlHeinzHazardCoat; return true; }
   if (s == "klara" || s == "klara_bergmann" || s == "1910") { out_preset = CharacterOutfitPreset::KlaraWatchmaker1910; return true; }
   if (s == "friedrich" || s == "friedrich_lichtenberg" || s == "1810") { out_preset = CharacterOutfitPreset::FriedrichRegencyCoat1810; return true; }
+  if (s == "lina" || s == "lina_berger" || s == "climber") { out_preset = CharacterOutfitPreset::LinaClimberHarness; return true; }
+  if (s == "kira" || s == "kira_neumann" || s == "kira_skater" || s == "skater") { out_preset = CharacterOutfitPreset::KiraSkaterBlack; return true; }
+  if (s == "kira_halter" || s == "kira_denim") { out_preset = CharacterOutfitPreset::KiraDenimHalter; return true; }
+  if (s == "kira_skirt" || s == "kira_cargo") { out_preset = CharacterOutfitPreset::KiraCargoMiniSkirt; return true; }
+  if (s == "kira_sup" || s == "kira_swim" || s == "bikini") { out_preset = CharacterOutfitPreset::KiraSupSwimBarefoot; return true; }
+  if (s == "hannah_bike" || s == "hannah_leggings") { out_preset = CharacterOutfitPreset::HannahAthleticLeggings; return true; }
+  if (s == "hannah_run" || s == "hannah_shorts") { out_preset = CharacterOutfitPreset::HannahTrailRunner; return true; }
+  if (s == "hannah_skirt" || s == "hannah_terrace") { out_preset = CharacterOutfitPreset::HannahPleatedSkirt; return true; }
+  if (s == "bandit" || s == "bandit_balaclava" || s == "outcast_enforcer") { out_preset = CharacterOutfitPreset::BanditBalaclavaRig; return true; }
+  if (s == "bandit_hood" || s == "bandit_duster" || s == "outcast_stalker") { out_preset = CharacterOutfitPreset::BanditHoodedDuster; return true; }
   return false;
 }
 
@@ -70,6 +80,8 @@ CharacterOutfitPreset default_outfit_for_character(CharacterGenotypePreset prese
     case CharacterGenotypePreset::KarlHeinzBrenner: return CharacterOutfitPreset::KarlHeinzHazardCoat;
     case CharacterGenotypePreset::KlaraBergmann: return CharacterOutfitPreset::KlaraWatchmaker1910;
     case CharacterGenotypePreset::FriedrichVonLichtenberg: return CharacterOutfitPreset::FriedrichRegencyCoat1810;
+    case CharacterGenotypePreset::LinaBerger: return CharacterOutfitPreset::LinaClimberHarness;
+    case CharacterGenotypePreset::KiraNeumann: return CharacterOutfitPreset::KiraSkaterBlack;
     default: return CharacterOutfitPreset::HannahSurgeonScrubsVest;
   }
 }
@@ -246,6 +258,68 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color1 = {0.78f, 0.73f, 0.62f, 0.42f};     // Cream silk Regency cravat & waistcoat
       u.cloth_color2 = {0.042f, 0.048f, 0.062f, 0.42f};  // Dark charcoal-navy 1810 wool trousers
       u.cloth_color3 = {0.76f, 0.71f, 0.60f, 0.88f};     // Cream Regency cravat + brass measurement vials!
+      break;
+    case CharacterOutfitPreset::LinaClimberHarness:
+      u.cloth_color0 = {0.20f, 0.24f, 0.16f, 0.30f};     // Trail approach shoe accents
+      u.cloth_color1 = {0.26f, 0.32f, 0.22f, 0.56f};     // Ribbed sage-olive athletic climber tank top
+      u.cloth_color2 = {0.14f, 0.15f, 0.14f, 0.44f};     // Charcoal technical alpine hiking pants
+      u.cloth_color3 = {0.36f, 0.40f, 0.36f, 0.48f};     // Light slate-grey climbing harness webbing & chalk bag
+      break;
+    case CharacterOutfitPreset::KiraSkaterBlack:
+      u.cloth_color0 = {0.036f, 0.038f, 0.042f, 0.34f};  // Matte-black canvas skate sneakers & sock stripes
+      u.cloth_color1 = {0.040f, 0.042f, 0.046f, 0.28f};  // Fitted black skater crop top (note socks use bright white!)
+      u.cloth_color2 = {0.055f, 0.058f, 0.064f, 0.52f};  // Frayed washed-black denim shorts
+      u.cloth_color3 = {0.86f, 0.86f, 0.85f, 0.26f};     // Crisp white skate laces & hip radio accents
+      break;
+    case CharacterOutfitPreset::KiraDenimHalter:
+      u.cloth_color0 = {0.045f, 0.048f, 0.052f, 0.34f};  // Black/white skate sneakers & varsity sock stripes
+      u.cloth_color1 = {0.86f, 0.86f, 0.84f, 0.24f};     // Crisp white tie-front cotton halter crop top + crew socks
+      u.cloth_color2 = {0.22f, 0.36f, 0.54f, 0.56f};     // Light stone-washed blue denim shorts
+      u.cloth_color3 = {0.88f, 0.88f, 0.86f, 0.24f};     // White laces & halter ties
+      break;
+    case CharacterOutfitPreset::KiraCargoMiniSkirt:
+      u.cloth_color0 = {0.72f, 0.67f, 0.58f, 0.38f};     // Light oatmeal-cream open cropped zip hoodie
+      u.cloth_color1 = {0.50f, 0.56f, 0.48f, 0.32f};     // Muted sage sports bralette crop top
+      u.cloth_color2 = {0.58f, 0.52f, 0.40f, 0.46f};     // Khaki utility cargo mini skirt w/ thigh pockets
+      u.cloth_color3 = {0.86f, 0.85f, 0.82f, 0.28f};     // Off-white canvas skate sneakers
+      break;
+    case CharacterOutfitPreset::KiraSupSwimBarefoot:
+      u.cloth_color0 = {0.88f, 0.88f, 0.86f, 0.22f};     // Unused outer
+      u.cloth_color1 = {0.88f, 0.88f, 0.86f, 0.20f};     // Crisp white athletic bikini top
+      u.cloth_color2 = {0.86f, 0.86f, 0.84f, 0.20f};     // Matching crisp white athletic bikini bottom
+      u.cloth_color3 = {0.88f, 0.88f, 0.86f, 0.22f};     // White bikini straps
+      break;
+    case CharacterOutfitPreset::HannahAthleticLeggings:
+      u.cloth_color0 = {0.78f, 0.80f, 0.82f, 0.32f};     // Light grey/white athletic running shoes
+      u.cloth_color1 = {0.065f, 0.095f, 0.165f, 0.28f};  // Deep navy sleeveless athletic racerback tank
+      u.cloth_color2 = {0.84f, 0.85f, 0.87f, 0.22f};     // Crisp white fitted full-length athletic leggings
+      u.cloth_color3 = {0.14f, 0.16f, 0.19f, 0.30f};     // Matte black sports smartwatch & shoe accents
+      break;
+    case CharacterOutfitPreset::HannahTrailRunner:
+      u.cloth_color0 = {0.22f, 0.28f, 0.34f, 0.34f};     // Trail running sneakers
+      u.cloth_color1 = {0.070f, 0.105f, 0.180f, 0.28f};  // Deep navy athletic running tank top
+      u.cloth_color2 = {0.86f, 0.87f, 0.88f, 0.24f};     // Crisp white lightweight running shorts
+      u.cloth_color3 = {0.86f, 0.86f, 0.86f, 0.26f};     // White running laces & sports band
+      break;
+    case CharacterOutfitPreset::HannahPleatedSkirt:
+      u.cloth_color0 = {0.86f, 0.86f, 0.85f, 0.28f};     // Crisp white casual sneakers
+      u.cloth_color1 = {0.42f, 0.48f, 0.44f, 0.26f};     // Soft muted sage casual summer T-shirt
+      u.cloth_color2 = {0.88f, 0.88f, 0.87f, 0.24f};     // Crisp white knife-pleated knee-length summer skirt!
+      u.cloth_color3 = {0.86f, 0.86f, 0.85f, 0.26f};     // White casual sneaker laces
+      break;
+    case CharacterOutfitPreset::BanditBalaclavaRig:
+      u.cloth_color0 = {0.055f, 0.058f, 0.054f, 0.48f};  // Worn charcoal-black hooded tactical jacket
+      u.cloth_color1 = {0.042f, 0.044f, 0.046f, 0.65f};  // Full-face ribbed black knit balaclava!
+      u.cloth_color2 = {0.115f, 0.125f, 0.095f, 0.54f};  // Olive-drab tactical cargo trousers
+      u.cloth_color3 = {0.58f, 0.08f, 0.07f, 0.36f};     // Crimson outcast armband & dark chest rig!
+      u.cloth_pattern = {0.0f, 0.0f, 0.44f, 0.0f};
+      break;
+    case CharacterOutfitPreset::BanditHoodedDuster:
+      u.cloth_color0 = {0.145f, 0.142f, 0.122f, 0.48f};  // Weathered olive-taupe pulled-up hooded long coat!
+      u.cloth_color1 = {0.085f, 0.088f, 0.082f, 0.72f};  // Dark charcoal ribbed beanie & turtleneck
+      u.cloth_color2 = {0.075f, 0.078f, 0.074f, 0.52f};  // Worn dark charcoal field trousers
+      u.cloth_color3 = {0.18f, 0.16f, 0.13f, 0.50f};     // Weathered canvas rucksack straps & scarf
+      u.cloth_pattern = {0.0f, 0.0f, 0.52f, 0.0f};
       break;
     case CharacterOutfitPreset::AutoFromCharacter:
     case CharacterOutfitPreset::None:

@@ -198,8 +198,77 @@ int main() {
     }
   }
 
+  // 5. Phase C2 Verification: Skirts (Klara 1910 / Kira Cargo Mini / Hannah Pleated), Summer/Athletic Cuts,
+  //    Sneakers + Crew Socks, Barefoot SUP, Climbing Harness (Lina #27), Headwear (Balaclava/HoodUp) & Action Poses!
+  {
+    const char* c2_slugs[] = {
+        "lina", "kira", "kira_halter", "kira_skirt", "kira_sup",
+        "hannah_bike", "hannah_run", "hannah_skirt", "bandit", "bandit_hood",
+    };
+    for (const char* sl : c2_slugs) {
+      bs::anatomy::CharacterOutfitPreset op{};
+      expect(bs::anatomy::parse_outfit_preset(sl, op), "Phase C2 outfit slug must parse cleanly");
+    }
+
+    auto test_c2 = [&](bs::CharacterGenotypePreset cp, bs::anatomy::CharacterOutfitPreset op,
+                       const char* pose_nm, bool expect_footwear) {
+      const auto gt = bs::make_character_genotype_preset(cp);
+      bs::BodyGenome bg{};
+      bs::apply_genotype_to_body_genome(bg, gt);
+      const auto dim = bs::anatomy::derive_dimorphism_profile(bg);
+      auto sk = has_ssm ? ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, bg, dim, true, 0.0f)
+                        : bs::anatomy::build_isolated_bone(bg, bs::anatomy::BoneIsolationTarget::FullSkeleton206, 2.2f);
+      bs::anatomy::SkinBuildOptions skopt{};
+      skopt.ensure_underlying_sat = true;
+      (void)bs::anatomy::attach_skin_to_skeleton(sk, bg, gt, skopt);
+      bs::anatomy::FaceHeadBuildOptions fhopt{};
+      const auto frep = bs::anatomy::attach_face_head_to_skeleton(sk, bg, gt, fhopt);
+      bs::anatomy::ExtremityBuildOptions eopt{};
+      (void)bs::anatomy::attach_extremities_to_skeleton(sk, bg, eopt);
+
+      bs::anatomy::ClothingBuildOptions copt{};
+      copt.outfit = op;
+      copt.has_live_face_landmarks = frep.used_face_atlas;
+      copt.live_face_landmarks = frep.live_landmarks;
+      copt.enable_cloth_xpbd = true;
+      copt.subdivide_cloth_4x = false;
+      copt.cloth_xpbd_substeps = 10;
+      const auto crep = bs::anatomy::attach_clothing_and_props_to_skeleton(sk, bg, gt, copt);
+      expect(crep.layers_built >= 2u && crep.xpbd_layers_simulated >= 2u,
+             "Phase C2 outfit must build & simulate >= 2 clothing layers cleanly");
+      const bool has_fw = (find_part(sk, "Clothing_Footwear") != nullptr);
+      expect(has_fw == expect_footwear, "Footwear presence must match FootwearStyle (sneakers/boots vs barefoot)");
+
+      const auto rig = bs::anatomy::extract_ct_skeleton_rig(sk);
+      bs::anatomy::assign_skeleton_joint_ids(sk, rig);
+      std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> pe{};
+      std::array<float, 3> pr{};
+      const bool ok_p = bs::physics::fill_named_body_pose(pose_nm, pe, pr);
+      expect(ok_p, "Phase C2 dynamic action pose must resolve");
+      if (ok_p) {
+        bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, pe, pr, true, &bg);
+        bs::anatomy::ClothXpbdOptions lopt{};
+        lopt.post_pose_live_mode = true;
+        lopt.substeps = 12;
+        lopt.outfit = op;
+        const auto lrep = bs::anatomy::simulate_outfit_cloth_xpbd(sk, bg, lopt);
+        expect(lrep.executed && lrep.non_finite_verts == 0u,
+               "Phase C2 live-pose XPBD cloth must remain 100% finite in dynamic action pose");
+      }
+    };
+
+    test_c2(bs::CharacterGenotypePreset::LinaBerger, bs::anatomy::CharacterOutfitPreset::LinaClimberHarness, "climb_reach", true);
+    test_c2(bs::CharacterGenotypePreset::KiraNeumann, bs::anatomy::CharacterOutfitPreset::KiraSkaterBlack, "parkour_leap", true);
+    test_c2(bs::CharacterGenotypePreset::KiraNeumann, bs::anatomy::CharacterOutfitPreset::KiraCargoMiniSkirt, "skate_carve", true);
+    test_c2(bs::CharacterGenotypePreset::KiraNeumann, bs::anatomy::CharacterOutfitPreset::KiraSupSwimBarefoot, "sup_paddle", false);
+    test_c2(bs::CharacterGenotypePreset::HannahMoeller, bs::anatomy::CharacterOutfitPreset::HannahPleatedSkirt, "trail_run", true);
+    test_c2(bs::CharacterGenotypePreset::KlaraBergmann, bs::anatomy::CharacterOutfitPreset::KlaraWatchmaker1910, "sofa_lounge", true);
+    test_c2(bs::CharacterGenotypePreset::DamirKovac, bs::anatomy::CharacterOutfitPreset::BanditBalaclavaRig, "contrapposto", true);
+    test_c2(bs::CharacterGenotypePreset::DamirKovac, bs::anatomy::CharacterOutfitPreset::BanditHoodedDuster, "walk_stride", true);
+  }
+
   if (g_failures == 0) {
-    std::printf("[PASS] All Phase C1 SOTA Anisotropic Multi-Layer XPBD Cloth Physics checks passed!\n");
+    std::printf("[PASS] All Phase C1+C2 SOTA Anisotropic Multi-Layer XPBD Cloth & Wardrobe checks passed!\n");
     return 0;
   }
   std::fprintf(stderr, "[SUMMARY] %d failure(s)\n", g_failures);

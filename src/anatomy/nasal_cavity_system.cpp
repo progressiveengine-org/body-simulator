@@ -551,6 +551,18 @@ NasalBiodiversityParams evaluate_nasal_biodiversity(
           p.alar_width = -0.22f;
           p.tip_projection = 0.30f;
           break;
+        case CharacterGenotypePreset::LinaBerger:
+          p.bridge_height = 0.08f;
+          p.bridge_width = -0.18f;
+          p.alar_width = -0.16f;
+          p.tip_rotation_deg = 5.0f;
+          break;
+        case CharacterGenotypePreset::KiraNeumann:
+          p.bridge_height = 0.04f;
+          p.bridge_width = -0.22f;
+          p.alar_width = -0.20f;
+          p.tip_rotation_deg = 6.5f;
+          break;
         case CharacterGenotypePreset::FitzpatrickTypeVI:
         case CharacterGenotypePreset::FitzpatrickTypeV:
           p.alar_width = 0.78f;

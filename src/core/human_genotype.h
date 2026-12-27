@@ -171,9 +171,12 @@ enum class CharacterGenotypePreset : uint8_t {
   KarlHeinzBrenner = 29u,         // 67y M — Hermit of Weinbergbunker (Habichtswald)
   KlaraBergmann = 30u,            // 27y F — Watchmaker's Daughter & 1910 Anomaly Guide
   FriedrichVonLichtenberg = 31u,  // 46y M — Natural Philosopher & Engineer [1810]
+  // Phase C2 Athletic / Outdoor & Urban Cast (#27 Lina Berger, #29 Kira Neumann; strictly adults!)
+  LinaBerger = 32u,               // 24y F — Mountaineer & Meshtastic Alpine Climber (#27)
+  KiraNeumann = 33u,              // 21y F — Parkour Athlete & Skateboarder (#29)
 };
 
-inline constexpr size_t kCharacterGenotypePresetCount = 32u;
+inline constexpr size_t kCharacterGenotypePresetCount = 34u;
 inline constexpr size_t kBaunatalAdultCastCount = 12u;
 inline constexpr size_t kAkiemS2AdultCastCount = 6u;
 inline constexpr size_t kOuterZoneAdultCastCount = 8u;

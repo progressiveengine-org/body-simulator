@@ -45,6 +45,17 @@ enum class CharacterOutfitPreset : uint8_t {
   KarlHeinzHazardCoat = 25u,       // Z #06 Karl-Heinz Brenner: heavy charcoal hazard jacket w/ dual yellow reflective stripes + gray knit
   KlaraWatchmaker1910 = 26u,       // Z #07 Klara Bergmann [1910]: burgundy Edwardian jacket + brass loupe + leather waist apron + wool skirt
   FriedrichRegencyCoat1810 = 27u,  // Z #08 Friedrich von Lichtenberg [1810]: deep navy Regency frock coat + cream cravat + brass vial bandolier
+  // Phase C2 Athletic, Summer, Climber, Skater & Bandit Wardrobe Presets (#09-#25 cast coverage!)
+  LinaClimberHarness = 28u,        // #09/#16 Lina Berger: olive ribbed tank + climbing harness/carabiners/chalk bag + hiking pants + trail shoes
+  KiraSkaterBlack = 29u,           // #10/#21/#22 Kira Neumann: black crop top + frayed black denim shorts + striped crew socks + skate sneakers
+  KiraDenimHalter = 30u,           // #11 Kira Neumann: white tie-front halter crop + light denim shorts + striped crew socks + skate sneakers
+  KiraCargoMiniSkirt = 31u,        // #12 Kira Neumann: sage bralette + open cropped hoodie + khaki cargo mini skirt + crew socks + sneakers
+  KiraSupSwimBarefoot = 32u,       // #23 Kira Neumann: white athletic two-piece bikini + barefoot (SUP paddleboard!)
+  HannahAthleticLeggings = 33u,    // #17 Hannah Baunsberg ride: navy racerback athletic tank + white fitted leggings + running shoes
+  HannahTrailRunner = 34u,         // #18 Hannah trail run: navy racerback tank + white running shorts + trail running shoes
+  HannahPleatedSkirt = 35u,        // #20 Hannah terrace: sage casual tee + crisp white pleated knee-length skirt + white trainers
+  BanditBalaclavaRig = 36u,        // #14 Bandit Enforcer: full-face black balaclava + tactical jacket + chest rig + cargo pants + boots
+  BanditHoodedDuster = 37u,        // #14 Bandit Stalker: pulled-up hooded weathered long coat + knit beanie + dark trousers + boots
 };
 
 /// GPU uniform block driving physical textile albedo, weave, plaid/quilt/patina & trim accents (188..196u).

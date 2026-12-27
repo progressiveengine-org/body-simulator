@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v144)"
+        description: "Artifact prefix tag (e.g. v145)"
         type: string
-        default: "v144"
+        default: "v145"
   push:
     branches: [main]
     paths:
@@ -90,17 +90,17 @@ jobs:
           ./build/bs_cloth_xpbd_test
           ./build/bs_procedural_skin_maps_test
 
-      - name: Render all 19 SOTA 2K visual audit sheets (Mesa EGL)
+      - name: Render all 20 SOTA 2K visual audit sheets (Mesa EGL)
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
-          AUDIT_TAG: ${{ github.event.inputs.audit_tag || 'v144' }}
+          AUDIT_TAG: ${{ github.event.inputs.audit_tag || 'v145' }}
         run: python3 tools/render_audit_sheets.py "$AUDIT_TAG"
 
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skin-v144-audit-renders
+          name: skin-v145-audit-renders
           path: audit_renders/
           retention-days: 14
 

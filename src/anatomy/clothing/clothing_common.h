@@ -87,6 +87,32 @@ enum class CollarStyle : uint8_t {
   DrapedShawlCollar = 5u,
 };
 
+enum class FootwearStyle : uint8_t {
+  HeavyBoots = 0u,
+  LowTopSneakersWithCrewSocks = 1u,
+  TrailRunningShoes = 2u,
+  Barefoot = 3u,
+};
+
+enum class HeadwearStyle : uint8_t {
+  None = 0u,
+  KnitBeanie = 1u,
+  FullBalaclava = 2u,
+  HoodPulledUp = 3u,
+};
+
+struct SkirtSpec {
+  float y_waist_h = 1.00f;
+  float y_hem_h = 0.62f;
+  float offset_m = 0.012f;
+  float hem_flare_m = 0.036f;
+  float hang_curtain = 0.995f;
+  int pleat_count = 0;          // 0 = smooth A-line / cargo; 18-24 = crisp knife/box pleats!
+  float pleat_depth_m = 0.0f;
+  bool emit_cargo_pockets = false;
+  uint8_t primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
+};
+
 struct GarmentSpec {
   float y_bottom_h = 0.90f;      // Hem height in normalized (y / h_scale) meters
   float y_top_h = 1.46f;         // Collar/shoulder top height
@@ -118,6 +144,11 @@ struct GarmentSpec {
   float collar_clearance_m = 0.012f;
   uint8_t collar_mat = 0u;
   bool hood_drawstrings = false;
+  // Phase C2 Athletic & Summer Cuts (racerback tank, halter/bralette crop, bikini bottom, fitted leggings!)
+  bool racerback_tank = false;
+  bool halter_crop = false;
+  bool bikini_bottom = false;
+  bool fitted_leggings = false;
 };
 
 /// Builds tailored double-walled 3D collars, turned-down jacket/shirt lapels, standing storm collars,
@@ -170,7 +201,22 @@ void emit_patch_pocket(
 void emit_sleeve_hv_stripes(
     ProceduralBoneMesh& dst, const ProceduralBoneMesh& ref_mesh, float h_scale, uint8_t stripe_mat);
 
-// Signature 3D props for all 26 NPC characters (`character_props.cpp`)
+// Phase C2 Skirts, Athletic/Sneaker Footwear, Headwear, Volumetric Fur & Climbing Harness (`garment_skirts_and_gear.cpp`)
+void emit_draped_skirt(
+    ProceduralBoneMesh& dst, const SkinSubstrate& sub, const SkirtSpec& sk, float h_scale);
+void emit_footwear_variant(
+    ProceduralBoneMesh& dst, const ProceduralSkeleton& skel, const SkinSubstrate& sub, float h_scale,
+    FootwearStyle style, uint8_t upper_mat, uint8_t accent_mat);
+void emit_headwear(
+    ProceduralBoneMesh& dst, const ProceduralSkeleton& skel, const NeckAnchor& na, float h_scale,
+    HeadwearStyle style, uint8_t mat);
+void emit_volumetric_fur_trim(
+    ProceduralBoneMesh& dst, const NeckAnchor& na, float h_scale,
+    float collar_clearance_m, float collar_height_m, uint8_t fur_mat);
+void emit_climbing_harness(
+    ProceduralBoneMesh& dst, const SkinSubstrate& sub, const ProceduralBoneMesh* ref_lower, float h_scale);
+
+// Signature 3D props for all adult universe characters (`character_props.cpp`)
 void emit_character_signature_props(
     ProceduralBoneMesh& props,
     CharacterOutfitPreset outfit,

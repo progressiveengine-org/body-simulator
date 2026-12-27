@@ -800,6 +800,38 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.polygenic_frame_z = -0.10f;
       g.beard_grooming_01 = 0.0f;
       break;
+    case CharacterGenotypePreset::LinaBerger:
+      g.preset_id = "lina_berger";
+      g.display_name = "Z #09 Lina Berger (24y F) — Alpine Climber & Meshtastic (#27)";
+      g.y_haplogroup = "None (XX)";
+      g.mt_haplogroup = "H1a";
+      g.ancestry = AncestryCluster::CentralWesternEuropean;
+      g.sex = BiologicalSex::Female;
+      g.age_years = 24.0;
+      g.height_m = 1.69;
+      // Athletic outdoor Fitz II-III, warm golden-brown hair, green-hazel eyes, subtle summer alpine tan & freckles
+      g.snps = {1, 2, 2, 0, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1, 2, 0, 0};
+      g.markings = {0.34f, 0.22f, 0.0f, 0.0f, 0.08f};
+      g.polygenic_muscle_z = 0.65f;
+      g.polygenic_adiposity_z = -0.52f;
+      g.polygenic_frame_z = -0.05f;
+      break;
+    case CharacterGenotypePreset::KiraNeumann:
+      g.preset_id = "kira_neumann";
+      g.display_name = "Z #10 Kira Neumann (21y F) — Parkour & Skateboarder (#29)";
+      g.y_haplogroup = "None (XX)";
+      g.mt_haplogroup = "J1c";
+      g.ancestry = AncestryCluster::CentralWesternEuropean;
+      g.sex = BiologicalSex::Female;
+      g.age_years = 21.0;
+      g.height_m = 1.67;
+      // Agile athletic Fitz II-III, long wavy jet-black hair, dark-brown eyes, summer rooftop tan
+      g.snps = {0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 0, 0};
+      g.markings = {0.28f, 0.06f, 0.0f, 0.0f, 0.04f};
+      g.polygenic_muscle_z = 0.55f;
+      g.polygenic_adiposity_z = -0.58f;
+      g.polygenic_frame_z = -0.22f;
+      break;
   }
   return g;
 }
@@ -841,6 +873,8 @@ bool parse_character_genotype_preset(std::string_view slug, CharacterGenotypePre
   if (s == "karlheinz" || s == "karlheinz_brenner" || s == "brenner" || s == "z_06") { out_preset = CharacterGenotypePreset::KarlHeinzBrenner; return true; }
   if (s == "klara" || s == "klara_bergmann" || s == "1910" || s == "z_07")      { out_preset = CharacterGenotypePreset::KlaraBergmann; return true; }
   if (s == "friedrich" || s == "friedrich_lichtenberg" || s == "1810" || s == "z_08") { out_preset = CharacterGenotypePreset::FriedrichVonLichtenberg; return true; }
+  if (s == "lina" || s == "lina_berger" || s == "climber" || s == "char_27")          { out_preset = CharacterGenotypePreset::LinaBerger; return true; }
+  if (s == "kira" || s == "kira_neumann" || s == "skater" || s == "char_29")          { out_preset = CharacterGenotypePreset::KiraNeumann; return true; }
   return false;
 }
 

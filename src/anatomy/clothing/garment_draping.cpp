@@ -527,6 +527,14 @@ void append_draped_garment(
 
     if (gs.is_lower_garment) {
       if (is_arm) return false;
+      if (gs.bikini_bottom) {
+        // Contoured athletic high-cut hip-hugger bikini bottom (exposes iliac crest & full thighs cleanly!)
+        const float hi_cut = 0.875f + 0.068f * smoothstep01(0.055f, 0.145f, axh);
+        const float y_waist = 0.968f - 0.018f * smoothstep01(0.02f, 0.10f, zh);
+        if (yh > y_waist || yh < 0.780f) return false;
+        if (axh > 0.055f && yh < hi_cut && zh > -0.02f) return false;
+        return true;
+      }
       if (yh > gs.y_top_h || yh < gs.y_bottom_h) return false;
       return true;
     }
@@ -563,6 +571,24 @@ void append_draped_garment(
     const float neck_rim_y = 1.448f - front_w * v_drop * (1.0f - smoothstep01(0.55f, 1.48f, r_nk))
                            + 0.044f * smoothstep01(1.05f, 1.78f, r_nk);
     if (yh > neck_rim_y && r_nk < 1.80f) return false;
+
+    if (gs.racerback_tank) {
+      // Sleeveless athletic tank / racerback cutout exposing deltoids, outer clavicles & scapular blades!
+      if (yh > 1.30f) {
+        const float max_x_ant = 0.148f - 0.042f * smoothstep01(1.30f, 1.43f, yh);
+        const float max_x_post = 0.120f - 0.058f * smoothstep01(1.30f, 1.43f, yh);
+        if (zh >= 0.0f && axh > max_x_ant) return false;
+        if (zh < 0.0f && axh > max_x_post) return false;
+      }
+    }
+    if (gs.halter_crop) {
+      // Tie-front halter / athletic bikini top: narrow strap neck band above bust (`yh > 1.31`), open upper back!
+      if (yh > 1.31f) {
+        if (zh < 0.015f) return false;  // Bare upper back & shoulders!
+        const float strap_x = 0.032f + 0.095f * (1.0f - smoothstep01(1.31f, 1.43f, yh));
+        if (axh > strap_x) return false;
+      }
+    }
 
     if (gs.open_front && zh > 0.018f) {
       const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
@@ -648,12 +674,17 @@ void append_draped_garment(
       off *= (1.0f - arm_trim_k * cap_w);
       off += gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale;
     } else if (gs.is_lower_garment) {
-      const float leg_w = 1.0f - smoothstep01(0.18f, 0.78f, yh);
-      // Generous knee/shin + medial inner-thigh ease prevents skin poke-through during contrapposto hip adduction!
-      const float knee_shin = smoothstep01(0.14f, 0.28f, yh) * (1.0f - smoothstep01(0.56f, 0.74f, yh));
-      const float is_medial_leg = smoothstep01(0.40f, 0.56f, yh) * (1.0f - smoothstep01(0.76f, 0.86f, yh)) *
-                                  clamp01(-(p0.x >= 0.0f ? 1.0f : -1.0f) * n0.x);
-      off += (0.0102f + 0.0110f * leg_w + 0.0042f * knee_shin + 0.0072f * is_medial_leg) * h_scale;
+      if (gs.fitted_leggings || gs.bikini_bottom) {
+        // Second-skin athletic compression fit (snug calves/knees/hips with zero baggy cargo flare!)
+        off = std::max(0.0046f, gs.offset_m) * h_scale;
+      } else {
+        const float leg_w = 1.0f - smoothstep01(0.18f, 0.78f, yh);
+        // Generous knee/shin + medial inner-thigh ease prevents skin poke-through during contrapposto hip adduction!
+        const float knee_shin = smoothstep01(0.14f, 0.28f, yh) * (1.0f - smoothstep01(0.56f, 0.74f, yh));
+        const float is_medial_leg = smoothstep01(0.40f, 0.56f, yh) * (1.0f - smoothstep01(0.76f, 0.86f, yh)) *
+                                    clamp01(-(p0.x >= 0.0f ? 1.0f : -1.0f) * n0.x);
+        off += (0.0102f + 0.0110f * leg_w + 0.0042f * knee_shin + 0.0072f * is_medial_leg) * h_scale;
+      }
     }
 
     V3 q = p0 + push_n * off;
@@ -1087,7 +1118,7 @@ void append_draped_garment(
 
   // Stage 4.40 Tailored Lower-Garment 3D Waistband, 5 Belt Loops, Stitched Fly Placket & Top Button:
   // Locks 100% flush to the live upper trouser contour so trousers read like real denim/cargo pants, not flat tubes!
-  if (gs.is_lower_garment && gs.y_top_h > 0.90f && gs.y_bottom_h < 0.75f) {
+  if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && gs.y_top_h > 0.90f && gs.y_bottom_h < 0.86f) {
     constexpr int kWB = 36;
     std::array<V3, kWB> wb_pts{};
     std::array<int, kWB> wb_cnt{};

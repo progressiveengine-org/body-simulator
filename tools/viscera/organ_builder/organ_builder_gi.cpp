@@ -96,8 +96,6 @@ void build_wave4_gi(OrganBuilderState& st) {
   st.gi_tps.y_l1_bp = bp_bone_y("L1", 1.075);
   st.gi_tps.y_l3_bp = bp_bone_y("L3", 1.010);
   st.gi_tps.y_l5_f23 = bone_y_impl(st.os_f23, "L5", 0.065);
-  const double y_l1_bp = st.gi_tps.y_l1_bp;
-  const double y_l3_bp = st.gi_tps.y_l3_bp;
   const double y_l5_f23 = st.gi_tps.y_l5_f23;
   auto eval_gi_tps = [&](const D3& v, const Tps3D& t_upper, const Tps3D& t_lower) -> D3 {
     return eval_gi_tps_impl(v, t_upper, t_lower, st.gi_tps);

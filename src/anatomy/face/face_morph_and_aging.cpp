@@ -396,13 +396,43 @@ FacialIdentityParams make_character_facial_identity(
       id.chin_projection = 0.36f;
       facs.au4_brow_lowerer = 0.18f;
       break;
+    case CharacterGenotypePreset::LinaBerger:
+      id.face_length = -0.04f;
+      id.face_width = -0.06f;
+      id.jaw_width = -0.14f;
+      id.cheekbone_width = 0.24f;
+      id.cheekbone_height = 0.28f;
+      id.eye_size = 0.20f;
+      id.nose_width = -0.14f;
+      id.nose_tip_tilt = 0.12f;
+      id.upper_lip_fullness = 0.18f;
+      id.lower_lip_fullness = 0.22f;
+      facs.au12_smile_l = 0.22f;
+      facs.au12_smile_r = 0.24f;
+      facs.au6_cheek_raiser = 0.18f;
+      break;
+    case CharacterGenotypePreset::KiraNeumann:
+      id.face_length = -0.10f;
+      id.face_width = -0.12f;
+      id.jaw_width = -0.22f;
+      id.cheekbone_width = 0.30f;
+      id.cheekbone_height = 0.32f;
+      id.eye_size = 0.28f;
+      id.eye_tilt = 0.14f;
+      id.nose_width = -0.18f;
+      id.nose_tip_tilt = 0.16f;
+      id.upper_lip_fullness = 0.30f;
+      id.lower_lip_fullness = 0.34f;
+      facs.au12_smile_l = 0.18f;
+      facs.au12_smile_r = 0.22f;
+      break;
   }
 
   // Stage 4.38 Biological Facial Micro-Asymmetry (2-4% natural human L/R resting variation on all 26 NPCs):
   // Subtle deterministic asymmetry in resting smile corners & brow carriage breaks uncanny CG mirror symmetry!
   const uint32_t pid = static_cast<uint32_t>(preset);
   if (pid >= static_cast<uint32_t>(CharacterGenotypePreset::LukasWeber) &&
-      pid <= static_cast<uint32_t>(CharacterGenotypePreset::FriedrichVonLichtenberg)) {
+      pid <= static_cast<uint32_t>(CharacterGenotypePreset::KiraNeumann)) {
     const float h1 = static_cast<float>((pid * 2654435761u) & 0xFFu) / 255.0f - 0.5f;
     const float h2 = static_cast<float>(((pid * 2246822519u) >> 8u) & 0xFFu) / 255.0f - 0.5f;
     const float smile_asym = h1 * 0.055f;

@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v144"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v145"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -394,6 +394,25 @@ def main() -> int:
     ]
     jobs.extend(defect_hunter_jobs)
 
+    # Sheet 20 — Phase C1+C2 SOTA Cloth XPBD & 25-Character Wardrobe Showcase (Skirts, Shorts, Sneakers, Harness, Fur, Headwear!)
+    c2_specs = [
+        ("c01_lina_climber_harness",    "lina_berger",    "lina",         "climb_reach",  "daylight", -14, "0.04", "2.18"),
+        ("c02_kira_skater_black_carve", "kira_neumann",   "kira",         "skate_carve",  "daylight",  18, "-0.02", "2.25"),
+        ("c03_kira_cargo_miniskirt",    "kira_neumann",   "kira_skirt",   "contrapposto", "golden",   -12, "0.02", "2.22"),
+        ("c04_kira_sup_bikini_barefoot","kira_neumann",   "kira_sup",     "sup_paddle",   "daylight",  14, "0.02", "2.22"),
+        ("c05_hannah_pleated_skirt",    "hannah_moeller", "hannah_skirt", "trail_run",    "golden",   -16, "0.02", "2.25"),
+        ("c06_klara_1910_full_skirt",   "klara_bergmann", "klara",        "contrapposto", "golden",   -12, "0.02", "2.25"),
+        ("c07_bandit_balaclava_rig",    "damir_kovac",    "bandit",       "contrapposto", "loft",      12, "0.06", "2.15"),
+        ("c08_bandit_hooded_duster",    "damir_kovac",    "bandit_hood",  "walk_stride",  "loft",     -16, "0.04", "2.25"),
+    ]
+    for slug, ch, outf, pose, lpre, yaw, cy, dst_m in c2_specs:
+        jobs.append(full_base + [
+            "--preset", lpre, "--outfit", outf, "--pose", pose, "--gaze-camera", "--dof", "0.14", "--grain", "0.004",
+            "--skin-res", "1024", "--character", ch, "--yaw", str(yaw), "--pitch", "4",
+            "--cam-y", cy, "--dist", dst_m, "--fov", "30", "--width", "640", "--height", "640",
+            "--out", f"{out}/{tag}_{slug}.png",
+        ])
+
     print(f"[render_audit_sheets] Dispatching {len(jobs)} renders across 2 workers for {tag}...", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         futs = [pool.submit(run_render, c) for c in jobs]
@@ -639,7 +658,25 @@ def main() -> int:
     save_grid(f"{tag}_sheet19_cavity_seam_defect_hunter_portrait_2x4.png",
               f"CAVITY & SEAM DEFECT-HUNTER — BODY SIMULATOR {tag} (2x4 VERTICAL)",
               defect_items, cols=2, cell_w=768, cell_h=768, lbl_font=fs, pad=4)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 20 landscape + 8 vertical portrait audit sheets in {out}", flush=True)
+
+    # Sheet 20 — Phase C1+C2 Cloth XPBD & 25-Character Wardrobe Showcase (4x2 landscape + 2x4 vertical!)
+    c2_labels = [
+        ("1. #27 Lina Berger (24F): Tank, Climbing Harness & Trail Shoes",   f"{out}/{tag}_c01_lina_climber_harness.png"),
+        ("2. #29 Kira (21F): Crop Top, Denim Shorts, Crew Socks & Skate",    f"{out}/{tag}_c02_kira_skater_black_carve.png"),
+        ("3. #29 Kira (21F): Open Cropped Hoodie & Khaki Cargo Mini Skirt",  f"{out}/{tag}_c03_kira_cargo_miniskirt.png"),
+        ("4. #29 Kira (21F): White Athletic Bikini & Barefoot (SUP Pose)",   f"{out}/{tag}_c04_kira_sup_bikini_barefoot.png"),
+        ("5. #07 Hannah (22F): 20-Pleat White Summer Skirt (Trail Run)",     f"{out}/{tag}_c05_hannah_pleated_skirt.png"),
+        ("6. #07 Klara [1910]: True Full-Length Flared Wool Skirt & Apron",  f"{out}/{tag}_c06_klara_1910_full_skirt.png"),
+        ("7. #14 Bandit Enforcer: Full-Face Balaclava & Tactical Chest Rig", f"{out}/{tag}_c07_bandit_balaclava_rig.png"),
+        ("8. #14 Bandit Stalker: Pulled-Up Hooded Duster & Knit Beanie",     f"{out}/{tag}_c08_bandit_hooded_duster.png"),
+    ]
+    save_grid(f"{tag}_sheet20_phase_c2_cloth_xpbd_wardrobe_4x2.png",
+              f"PHASE C1+C2 XPBD CLOTH, SKIRTS, SNEAKERS, HARNESS & HEADWEAR — BODY SIMULATOR {tag}",
+              c2_labels, cols=4, cell_w=640, cell_h=640, lbl_font=fs, pad=4)
+    save_grid(f"{tag}_sheet20_phase_c2_cloth_xpbd_portrait_2x4.png",
+              f"PHASE C1+C2 CLOTH XPBD & WARDROBE — BODY SIMULATOR {tag} (2x4 VERTICAL)",
+              c2_labels, cols=2, cell_w=800, cell_h=800, lbl_font=fs, pad=4)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 21 landscape + 9 vertical portrait audit sheets in {out}", flush=True)
     return 0
 
 
