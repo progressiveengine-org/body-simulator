@@ -481,12 +481,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                      ? ((vnoise2((lu + wx * 0.25f) * 980.0f, (lv + wy * 0.25f) * 980.0f, p.seed + 263u) - 0.5f) * 0.65f +
                                         (vnoise2((lu * 0.71f - lv * 0.71f) * 1480.0f, (lu * 0.71f + lv * 0.71f) * 1480.0f, p.seed + 277u) - 0.5f) * 0.35f)
                                      : 0.0f;
-      // Silky supple 22-year-old epidermis (`sulcus_pri 0.14` -> ZERO cracked papery forehead!) scaling cleanly
-      // into deeper solar elastosis (`+0.34 * elastosis`) on mature/geriatric skin!
-      float h = (crista_dome * 0.14f - sulcus_pri * (0.14f + 0.34f * p.elastosis_01) -
-                 sulcus_sec * (0.07f + 0.14f * p.elastosis_01) +
+      // Silky supple 22-year-old forehead/cheek epidermis (`sulcus_pri 0.14` -> ZERO papery cracks!) while preserving
+      // full anatomical pore/cristae Sobel relief & micro-cavity occlusion across the sebaceous nose zone!
+      const float nose_relief = clamp01(nose_tip_m * 1.15f + nose_bridge_m * 0.90f);
+      float h = (crista_dome * (0.14f + 0.07f * nose_relief) -
+                 sulcus_pri * (0.14f + 0.16f * nose_relief + 0.34f * p.elastosis_01) -
+                 sulcus_sec * (0.07f + 0.08f * nose_relief + 0.14f * p.elastosis_01) +
                  micro_pebble * 0.07f * hi_res_w) * micro_zone_amp;
-      float occ = 1.0f - (sulcus_pri * (0.20f + 0.26f * p.elastosis_01) + sulcus_sec * 0.10f) * micro_zone_amp;
+      float occ = 1.0f - (sulcus_pri * (0.20f + 0.20f * nose_relief + 0.26f * p.elastosis_01) +
+                          sulcus_sec * (0.10f + 0.09f * nose_relief)) * micro_zone_amp;
 
       // --- 4. Stage 4.22 Langer-Line Directional Sebaceous & Eccrine Micro-Pores (ZERO on eyelids/lips!) ---
       const float pore_zone = clamp01(nose_tip_m * 1.05f + nose_bridge_m * 0.85f + medial_cheek_m * 0.88f +
@@ -508,8 +511,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto vp2 = voronoi2((lu - wy * 0.35f) * 520.0f, (lv + wx * 0.35f) * 520.0f, p.seed + 331u);
         const float pit2 = (1.0f - smoothstep01(0.0f, 0.18f * (0.7f + 0.6f * vp2.cell_id), vp2.f1));
         const float pit2_sq = pit2 * pit2 * 0.32f;
-        h += (collar - pit1_sq * 0.56f - pit2_sq * 0.26f) * pore_zone;
-        occ *= (1.0f - (pit1_sq * 0.26f + pit2_sq * 0.12f) * pore_zone);
+        h += (collar - pit1_sq * 0.60f - pit2_sq * 0.28f) * pore_zone;
+        occ *= (1.0f - (pit1_sq * 0.32f + pit2_sq * 0.15f) * pore_zone);
         // Clean living 25y nasal pores (pure geometric normal/cavity micro-relief; eliminates grey pepper dots on nose!)
         const float seb_fil = nose_tip_m * pit1_sq * 0.008f;
         px_foll_ao += ((pit1_sq * 0.028f + pit2_sq * 0.014f) * pore_zone + seb_fil);
