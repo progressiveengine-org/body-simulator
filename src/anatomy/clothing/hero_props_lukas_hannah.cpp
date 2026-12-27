@@ -195,18 +195,18 @@ void emit_organic_nitrile_gloves(
   }
   emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0030f * h_scale, m_nitrile, 1u, 0.92f, 0.72f, false);
 
-  // 2. Five full-length limp crinkled nitrile fingers hanging organically down white scrub (Ref Photos 2 & 3!)
+  // 2. Five tightly clustered limp folded nitrile fingers overlapping softly down white scrub (zero separated prongs!)
   struct FingerSpec { float dx, len, curve_x, z_off, r_base, r_tip, sway; };
   const std::array<FingerSpec, 5> fingers{{
-      {-0.025f, 0.056f, -0.010f, 0.003f, 0.0092f, 0.0056f, -0.003f},
-      {-0.013f, 0.074f,  0.006f, 0.008f, 0.0088f, 0.0054f,  0.003f},
-      {-0.001f, 0.082f, -0.006f, 0.012f, 0.0092f, 0.0056f, -0.004f},
-      { 0.011f, 0.072f,  0.004f, 0.006f, 0.0086f, 0.0052f,  0.003f},
-      { 0.021f, 0.058f,  0.008f, 0.002f, 0.0078f, 0.0048f,  0.004f},
+      {-0.015f, 0.036f,  0.005f, 0.003f, 0.0104f, 0.0072f, -0.002f},
+      {-0.008f, 0.048f,  0.003f, 0.007f, 0.0102f, 0.0068f,  0.002f},
+      {-0.001f, 0.054f, -0.004f, 0.011f, 0.0106f, 0.0070f, -0.003f},
+      { 0.006f, 0.046f, -0.003f, 0.006f, 0.0098f, 0.0066f,  0.002f},
+      { 0.013f, 0.038f, -0.005f, 0.002f, 0.0092f, 0.0062f,  0.003f},
   }};
   for (const auto& f : fingers) {
     const float x0 = cx + f.dx * h_scale;
-    const float y0 = yb - 0.088f * h_scale;
+    const float y0 = yb - 0.094f * h_scale;
     const float z0 = z_belt + f.z_off * h_scale;
     std::vector<V3> sp;
     std::vector<float> rx_v, ry_v;
@@ -311,10 +311,10 @@ void emit_hannah_chest_trauma_tools(
            {0.96f, 0.0f, 0.28f}, {0.0f, 1.0f, 0.0f}, {-0.28f, 0.0f, 0.96f},
            {0.033f * h_scale, 0.0095f * h_scale, 0.0042f * h_scale}, m_vest, 2u, 0.72f);
   for (float sx : {-1.0f, 1.0f}) {
-    const float sz_y = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.102f, 1.375f, h_scale, 0.0045f);
-    emit_box(props, {sx * 0.102f * h_scale, 1.375f * h_scale, sz_y},
+    const float sz_y = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.114f, 1.425f, h_scale, 0.0042f);
+    emit_box(props, {sx * 0.114f * h_scale, 1.425f * h_scale, sz_y},
              {0.94f, 0.0f, -sx * 0.34f}, {0.0f, 1.0f, 0.0f}, {sx * 0.34f, 0.0f, 0.94f},
-             {0.014f * h_scale, 0.0055f * h_scale, 0.0024f * h_scale}, m_blk, 2u, 0.66f);
+             {0.013f * h_scale, 0.0048f * h_scale, 0.0022f * h_scale}, m_blk, 2u, 0.66f);
   }
 }
 
@@ -692,23 +692,24 @@ void emit_hannah_stethoscope(
   for (int i = 0; i <= 30; ++i) {
     const float u = static_cast<float>(i) / 30.0f;
     const float a = 0.16f * kPi + u * 1.68f * kPi;
-    const float drop_l = (u < 0.30f) ? (0.186f * h_scale * (1.0f - u / 0.30f)) : 0.0f;
+    const float drop_l = (u < 0.30f) ? (0.146f * h_scale * (1.0f - u / 0.30f)) : 0.0f;
     const float drop_r = (u > 0.70f) ? (0.152f * h_scale * (1.0f - (1.0f - u) / 0.30f)) : 0.0f;
     const float trap_slope = 0.015f * h_scale * std::pow(std::max(0.0f, std::cos(a)), 0.70f);
     const float x = na.cx + std::sin(a) * (na.rx + 0.016f * h_scale);
     const float y = na.y_base + 0.005f * h_scale - trap_slope - (drop_l + drop_r);
     float z = na.cz + std::cos(a) * (na.rz + 0.018f * h_scale);
     if (std::cos(a) > 0.08f && y < 1.46f * h_scale) {
-      z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0048f * h_scale);
+      z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0075f * h_scale);
     }
     steth.push_back({x, y, z});
   }
   emit_tube(props, steth, 0.0045f * h_scale, 0.0045f * h_scale, 8, false, m_tube, 2u, 0.70f, true);
 
   // Dual-head polished stainless steel bell + dark non-chill rim + white diaphragm chestpiece (`+X` -> viewer's RIGHT!)
+  // Seated proudly ABOVE the chest trauma shears pouch so the stainless bell shines unobstructed in Ref 2 & Ref 3!
   const V3 cp_end = steth.front();
-  const V3 cp{cp_end.x, cp_end.y - 0.014f * h_scale,
-              live_z_multi(live_chest_ref, &out_mesh, &base_mesh, cp_end.x / h_scale, (cp_end.y - 0.014f * h_scale) / h_scale, h_scale, 0.0065f)};
+  const V3 cp{cp_end.x, cp_end.y - 0.012f * h_scale,
+              live_z_multi(live_chest_ref, &out_mesh, &base_mesh, cp_end.x / h_scale, (cp_end.y - 0.012f * h_scale) / h_scale, h_scale, 0.0140f)};
   emit_cylinder(props, cp - V3{0, 0, 0.0040f * h_scale}, cp + V3{0, 0, 0.0080f * h_scale},
                 0.0225f * h_scale, 0.0225f * h_scale, 18, true, m_stl, 2u, 0.96f);
   emit_cylinder(props, cp + V3{0, 0, 0.0075f * h_scale}, cp + V3{0, 0, 0.0105f * h_scale},
@@ -844,9 +845,9 @@ void attach_hero_handheld_clipboard_after_pose(
     // his sternum (+32 deg clockwise) with his right hand gripping the BOTTOM-LEFT corner (exposing full map!)
     apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 44.0f, h_scale);
     const V3 ctr{
-        hand_r.x + 0.068f * h_scale,
-        hand_r.y + 0.104f * h_scale,
-        std::max(hand_r.z - 0.056f * h_scale, torso_z_right + 0.006f * h_scale),
+        hand_r.x + 0.084f * h_scale,
+        hand_r.y + 0.116f * h_scale,
+        std::max(hand_r.z - 0.070f * h_scale, torso_z_right + 0.004f * h_scale),
     };
     const V3 ax_r = norm3({0.84f, -0.53f,  0.12f});
     const V3 ax_u = norm3({0.52f,  0.84f, -0.14f});

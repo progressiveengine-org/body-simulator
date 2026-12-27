@@ -193,17 +193,17 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
     for (int side = 0; side < 2; ++side) {
       const float s = (side == 0) ? 1.0f : -1.0f;
       const bool tidy_ponytail = (cfg.gather == GatherKind::HighPonytail);
-      const int kWispsPerSide = tidy_ponytail ? 16 : 24;
+      const int kWispsPerSide = tidy_ponytail ? 26 : 24;
       for (int wi = 0; wi < kWispsPerSide; ++wi) {
         const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 32 + wi) * 668265263u);
         const float fw = static_cast<float>(wi) / static_cast<float>(std::max(1, kWispsPerSide - 1));
         const V3 root_w{
-            s * (ear_x_root - 0.007f * h_scale + rand_signed(wseed + 1u) * 0.0040f * h_scale),
-            ear_max_y + (0.004f + 0.020f * fw) * h_scale,
-            ear_z_ant + (0.005f + 0.012f * rand01(wseed + 2u)) * h_scale,
+            s * (ear_x_root - 0.007f * h_scale + rand_signed(wseed + 1u) * 0.0045f * h_scale),
+            ear_max_y + (0.002f + 0.026f * fw) * h_scale,
+            ear_z_ant + (0.005f + 0.015f * rand01(wseed + 2u)) * h_scale,
         };
-        // Delicate natural wispy temple locks framing ears on Hannah's clinical ponytail (Ref Photos 2 & 3!)
-        const float wlen = (tidy_ponytail ? (0.022f + 0.024f * rand01(wseed + 3u))
+        // Delicate backlit wispy honey-blonde temple tendrils framing Hannah's ears & cheeks (Ref Photos 2 & 3!)
+        const float wlen = (tidy_ponytail ? (0.026f + 0.036f * rand01(wseed + 3u))
                                           : (0.036f + 0.048f * rand01(wseed + 3u))) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
         wisp_sp.clear();
@@ -283,10 +283,11 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             const uint32_t vi = fh_verts[(static_cast<size_t>(bi) * 374761393u) % fh_verts.size()];
             const V3 rn = f_nrm[vi];
             const float ax = std::fabs(f_pos[vi].x) / h_scale;
-            const float arch_m = (0.0085f * smoothstep01(0.022f, 0.062f, ax) -
-                                  0.0008f * (1.0f - smoothstep01(0.004f, 0.026f, ax)) +
-                                  0.0026f * std::sin(f_pos[vi].x * 110.0f + 0.7f) +
-                                  rand_signed(bseed + 1u) * 0.0024f) * h_scale;
+            const float arch_m = (0.0065f +
+                                  0.0085f * smoothstep01(0.022f, 0.062f, ax) -
+                                  0.0006f * (1.0f - smoothstep01(0.004f, 0.026f, ax)) +
+                                  0.0024f * std::sin(f_pos[vi].x * 110.0f + 0.7f) +
+                                  rand_signed(bseed + 1u) * 0.0022f) * h_scale;
             const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - rn * dot3(V3{0.0f, 0.56f, -0.83f}, rn));
             const V3 lat_j = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
             V3 r0 = f_pos[vi] + up_back * arch_m + lat_j * (rand_signed(bseed + 2u) * 0.0032f * h_scale);

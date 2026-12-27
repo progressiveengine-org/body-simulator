@@ -550,7 +550,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float lo_rim_v = 0.552f - 0.0036f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
       const float lo_waterline = std::exp(-std::pow((v - lo_rim_v) / 0.0028f, 2.0f)) *
                                  smoothstep01(0.028f, 0.038f, adu) * (1.0f - smoothstep01(0.082f, 0.094f, adu));
-      const float lo_lash_soft = std::exp(-std::pow((v - (lo_rim_v - 0.0032f)) / 0.0038f, 2.0f)) *
+      const float lo_lash_soft = std::exp(-std::pow((v - (lo_rim_v - 0.0010f)) / 0.0022f, 2.0f)) *
                                  smoothstep01(0.032f, 0.048f, adu) * (1.0f - smoothstep01(0.084f, 0.096f, adu));
       const float pretarsal_roll = std::exp(-std::pow((v - (lo_rim_v - 0.0095f)) / 0.0042f, 2.0f)) *
                                    smoothstep01(0.028f, 0.044f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
@@ -558,7 +558,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                    smoothstep01(0.030f, 0.046f, adu) * (1.0f - smoothstep01(0.078f, 0.092f, adu));
       h += (pretarsal_roll * 0.10f - pretarsal_sulc * 0.04f) * (1.0f - 0.55f * age_01);
       occ *= (1.0f - pretarsal_sulc * 0.03f * (1.0f - 0.55f * age_01));
-      px_foll_ao += lo_lash_soft * lash_dots * 0.58f;
+      px_foll_ao += lo_lash_soft * lash_dots * 0.16f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Mip-Safe 1.5-4 mm Organic Valleys!) ---
       const float wr_w = clamp01(age_01 * 0.92f + p.elastosis_01 * 0.35f);
@@ -620,28 +620,28 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                   (forehead_m * 0.036f + nose_bridge_m * 0.018f + malar_m * 0.028f) -
                   lip.white_roll_01 * (0.045f + 0.055f * mel_shield);
 
-      // Organic multi-scale irregular MC1R/IRF4 ephelides freckles (concentrated on nose bridge & upper malar!)
-      const float freck_zone = clamp01(nose_bridge_m * 1.25f + nose_tip_m * 0.92f + medial_cheek_m * 1.12f +
-                                       malar_m * 0.84f + forehead_m * 0.24f) * non_lip * (1.0f - 0.85f * periorb_m);
+      // Fine crisp multi-scale natural MC1R/IRF4 ephelides freckles (concentrated over nasal bridge & upper malar, Ref 2 & 3!)
+      const float freck_zone = clamp01(nose_bridge_m * 1.32f + nose_tip_m * 0.85f + medial_cheek_m * 1.18f +
+                                       malar_m * 0.72f + forehead_m * 0.16f) * non_lip * (1.0f - 0.88f * periorb_m);
       if (p.freckle_01 > 0.02f && freck_zone > 0.02f && mel_shield > 0.05f) {
-        const float f_warp_u = u + (n_med - 0.5f) * 0.011f + (n_fin - 0.5f) * 0.004f;
-        const float f_warp_v = v + (n_fin - 0.5f) * 0.011f - (n_med - 0.5f) * 0.004f;
-        const auto vf1 = voronoi2(f_warp_u * 86.0f, f_warp_v * 86.0f, p.seed + 811u);
-        const auto vf2 = voronoi2(f_warp_u * 165.0f, f_warp_v * 165.0f, p.seed + 919u);
-        const auto vf3 = voronoi2(f_warp_u * 275.0f, f_warp_v * 275.0f, p.seed + 977u);
-        const float f_clust = smoothstep01(0.24f, 0.72f, n_mac * 0.58f + n_med * 0.42f);
-        // Organic irregular opacity & soft feathered borders (ZERO sharp synthetic polka-dots!)
-        const float blob1 = (vf1.cell_id > (0.62f - 0.28f * p.freckle_01))
-                                ? (1.0f - smoothstep01(0.03f, 0.34f + 0.14f * vf1.cell_id, vf1.f1)) * (0.55f + 0.45f * vf1.cell_id)
+        const float f_warp_u = u + (n_med - 0.5f) * 0.009f + (n_fin - 0.5f) * 0.003f;
+        const float f_warp_v = v + (n_fin - 0.5f) * 0.009f - (n_med - 0.5f) * 0.003f;
+        const auto vf1 = voronoi2(f_warp_u * 118.0f, f_warp_v * 118.0f, p.seed + 811u);
+        const auto vf2 = voronoi2(f_warp_u * 224.0f, f_warp_v * 224.0f, p.seed + 919u);
+        const auto vf3 = voronoi2(f_warp_u * 355.0f, f_warp_v * 355.0f, p.seed + 977u);
+        const float f_clust = smoothstep01(0.26f, 0.72f, n_mac * 0.58f + n_med * 0.42f);
+        // Fine photographic golden-taupe sun-speckles (zero blurry orange blotches!)
+        const float blob1 = (vf1.cell_id > (0.64f - 0.28f * p.freckle_01))
+                                ? (1.0f - smoothstep01(0.02f, 0.28f + 0.11f * vf1.cell_id, vf1.f1)) * (0.55f + 0.45f * vf1.cell_id)
                                 : 0.0f;
-        const float blob2 = (vf2.cell_id > (0.56f - 0.26f * p.freckle_01))
-                                ? (1.0f - smoothstep01(0.02f, 0.32f + 0.12f * vf2.cell_id, vf2.f1)) * (0.50f + 0.50f * vf2.cell_id)
+        const float blob2 = (vf2.cell_id > (0.58f - 0.26f * p.freckle_01))
+                                ? (1.0f - smoothstep01(0.02f, 0.26f + 0.10f * vf2.cell_id, vf2.f1)) * (0.50f + 0.50f * vf2.cell_id)
                                 : 0.0f;
-        const float blob3 = (vf3.cell_id > (0.54f - 0.24f * p.freckle_01))
-                                ? (1.0f - smoothstep01(0.02f, 0.30f + 0.10f * vf3.cell_id, vf3.f1)) * (0.45f + 0.55f * vf3.cell_id)
+        const float blob3 = (vf3.cell_id > (0.56f - 0.24f * p.freckle_01))
+                                ? (1.0f - smoothstep01(0.02f, 0.24f + 0.09f * vf3.cell_id, vf3.f1)) * (0.45f + 0.55f * vf3.cell_id)
                                 : 0.0f;
-        const float fr_val = clamp01(blob1 * 0.78f + blob2 * 0.62f + blob3 * 0.46f) * f_clust * freck_zone * p.freckle_01 * mel_shield * pheo_boost;
-        mel += fr_val * 0.64f;
+        const float fr_val = clamp01(blob1 * 0.74f + blob2 * 0.62f + blob3 * 0.48f) * f_clust * freck_zone * p.freckle_01 * mel_shield * (0.85f + 0.15f * pheo_boost);
+        mel += fr_val * 0.58f;
       }
 
       // Mature solar lentigines (subtle age spots on 50y+ cheekbones & temples)
@@ -877,7 +877,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       }
       // Feathered directional hair-stroke eyebrow follicular bed aligned strictly beneath our lowered 3D supraorbital brows!
       const float t_br = clamp01((adu - 0.018f) / 0.072f);
-      const float br_arc_v = 0.638f + asym_brow_v * side_sgn + 0.013f * std::sin(t_br * kPi * 0.84f) - 0.009f * t_br * t_br;
+      const float br_arc_v = 0.638f + asym_brow_v * side_sgn +
+                             (p.is_male
+                                  ? (0.011f * std::sin(t_br * kPi * 0.84f) - 0.008f * t_br * t_br)
+                                  : (0.009f * std::sin(std::pow(t_br, 1.15f) * kPi * 0.90f) - 0.005f * t_br * t_br - 0.003f * (1.0f - t_br) * (1.0f - t_br)));
       const float br_h = (p.is_male ? 0.0135f : 0.0095f) * (1.0f - 0.54f * t_br * t_br);
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
                            smoothstep01(0.014f, 0.024f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
@@ -889,7 +892,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // For females, arch gently UP at the mid-temples (`adu 0.032..0.11`) matching our organic rounded 3D hairline,
       // and soften follicular root darkness on fair light-blonde phenotypes (eliminates grey wig-tape edge!).
       const float fem_arch_v = (!p.is_male)
-                                   ? (0.022f * smoothstep01(0.032f, 0.075f, adu) *
+                                   ? (0.018f + 0.022f * smoothstep01(0.032f, 0.075f, adu) *
                                       (1.0f - smoothstep01(0.095f, 0.145f, adu)))
                                    : 0.0f;
       const float hl_v = 0.768f - 0.090f * smoothstep01(0.032f, 0.180f, adu) + fem_arch_v
@@ -953,9 +956,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       height_f[idx] = h;
       out.face_chromo_rgba[idx * 4u + 0u] = to_u8(mel);
       out.face_chromo_rgba[idx * 4u + 1u] = to_u8(hb);
-      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.40f);
+      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.38f + lip.stomion_ao * 0.56f);
       out.face_chromo_rgba[idx * 4u + 3u] = to_u8(lip.vermilion_01);
-      out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.48f));
+      out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.56f));
       out.face_micro_rgba[idx * 4u + 3u] = to_u8(sebum);
       }
     }

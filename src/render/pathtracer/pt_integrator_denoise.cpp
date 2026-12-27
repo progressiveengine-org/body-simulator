@@ -138,7 +138,7 @@ void trace_single_path(
       const V3 env = eval_hdri_env(ray.dir, opt);
       // Avoid double-counting directional key highlight after a diffuse NEE bounce;
       // corneal specular reflection preserves true bright exterior sky HDR glint contrast!
-      const float env_scale = prev_was_eye_spec ? 2.15f : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
+      const float env_scale = prev_was_eye_spec ? 2.85f : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
       rad = rad + throughput * env * env_scale;
       break;
     }
@@ -181,7 +181,7 @@ void trace_single_path(
       // Corneal specular reflection sees true unclipped exterior HDR daylight ratio (~3.4x) for crisp white eye catchlights
       // while direct camera view & diffuse wall bounces keep calibrated interior clinic exposure!
       const float em_scale = (prev_was_eye_spec && hit.mat_id == pt_env_mat::kClinicWindowLight)
-                                 ? 3.40f
+                                 ? 4.40f
                                  : ((bounce == 0 || prev_was_specular) ? 1.0f : (is_clinic_nee ? 0.25f : 0.75f));
       rad = rad + throughput * sp.emissive * em_scale;
       break;
@@ -232,7 +232,7 @@ void trace_single_path(
         // eliminates flat triangle faceting on skin AND brings pore/cristae/crease relief into diffuse SSS!
         const float walk_d = len3(exit_hit.pos - hit.pos);
         const V3 n_bump_delta = sp.bump_n - hit.n_shade;
-        const float micro_keep = std::exp(-walk_d / 0.0016f) * 0.78f;
+        const float micro_keep = std::exp(-walk_d / 0.0022f) * 0.88f;
         V3 exit_n = norm3(exit_hit.n_shade + n_bump_delta * micro_keep);
         if (dot3(exit_n, exit_hit.n_geom) < 0.08f) exit_n = exit_hit.n_shade;
 

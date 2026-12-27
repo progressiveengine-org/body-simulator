@@ -430,10 +430,11 @@ void append_draped_garment(
   for (size_t t = 0; t + 2u < sub.tris.size(); t += 3u) {
     const uint32_t a = sub.tris[t], b = sub.tris[t + 1u], c = sub.tris[t + 2u];
     if (!v_keep[a] || !v_keep[b] || !v_keep[c]) continue;
-    // Stage 4.28 Guarantee ZERO cross-leg bridging triangles below the crotch (`y < 0.80 * h_scale`)!
+    // Stage 4.28 + Phase L&H-16 Tailored Trouser Crotch Rise: keep solid continuous fly panel down to `0.735 * h_scale`
+    // (eliminates inverted-V anterior crotch split on Hannah's white scrub trousers & Lukas's jeans!)
     if (gs.is_lower_garment) {
       const float y_avg = (sub.pos[a].y + sub.pos[b].y + sub.pos[c].y) / (3.0f * h_scale);
-      if (y_avg < 0.805f) {
+      if (y_avg < 0.735f) {
         const bool any_l = is_left_leg_j(sub.jid_a[a]) || is_left_leg_j(sub.jid_a[b]) || is_left_leg_j(sub.jid_a[c]);
         const bool any_r = is_right_leg_j(sub.jid_a[a]) || is_right_leg_j(sub.jid_a[b]) || is_right_leg_j(sub.jid_a[c]);
         if (any_l && any_r) continue;
@@ -497,15 +498,20 @@ void append_draped_garment(
       // and inner shirt sleeves never poke through coat shoulders!
       const bool is_short_open_sleeve = (!gs.arm_only_sleeves && gs.sleeve_min_y_h > 1.15f);
       const float cuff_taper = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.10f, yh);
-      const float cap_w = smoothstep01(1.24f, 1.43f, yh);
-      const float cap_taper = 1.0f - (is_outer_coat ? 0.48f : 0.78f) * cap_w;
-      const float arm_trim_k = is_outer_coat ? 0.18f : 0.46f;
+      const float cap_w = smoothstep01(1.25f, 1.42f, yh);
+      const float cap_taper = 1.0f - (is_outer_coat ? 0.48f : (is_short_open_sleeve ? 0.88f : 0.78f)) * cap_w;
+      const float arm_trim_k = is_outer_coat ? 0.18f : (is_short_open_sleeve ? 0.58f : 0.46f);
       off *= (1.0f - arm_trim_k * cap_w);
       if (is_short_open_sleeve) {
-        // Woven short-sleeve scrubs & tees hang straight and subtly flared at the open bicep hem (`+7 mm` shadow cavity),
-        // NEVER pinching inward toward the upper arm or ballooning the upper shoulder!
-        const float open_bell = 1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.11f, yh);
-        off += (gs.sleeve_ease_m * (0.85f + 0.25f * open_bell) + 0.0065f * open_bell) * cap_taper * h_scale;
+        // Phase L&H-16 True Gravity-Bell Woven Short Sleeve (Hannah Ref 2 & 3!):
+        // Sleek close-fitting slender shoulder cap (`cap_w -> 1`) transitioning straight downward into a crisp
+        // gently flared A-line open cotton sleeve bell (`+10.5 mm`) with ZERO rounded balloon puff!
+        const float open_bell = 1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.135f, yh);
+        off += (gs.sleeve_ease_m * (0.68f + 0.42f * open_bell) + 0.0105f * open_bell) * cap_taper * h_scale;
+      } else if (gs.arm_only_sleeves) {
+        // Taper upper 6.5 cm smoothly inside the outer short scrub sleeve so zero olive triangles bleed through!
+        const float top_tuck = smoothstep01(gs.y_top_h - 0.065f, gs.y_top_h, yh);
+        off = (off + gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale) * (1.0f - 0.34f * top_tuck);
       } else {
         off += gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale;
       }
@@ -810,6 +816,28 @@ void append_draped_garment(
     cur_p.swap(nxt);
   }
 
+  // Dedicated 8-pass anterior trouser-fly fairing on woven pants & denim jeans (flattens residual sub-pubic
+  // crease cleanly into a realistic tailored front panel without affecting thigh circumference!)
+  if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom) {
+    for (int pit = 0; pit < 8; ++pit) {
+      auto nxt = cur_p;
+      for (size_t li = 0; li < lnv; ++li) {
+        if (adj[li].empty() || is_open_edge[li]) continue;
+        const float yh = base_p[li].y / h_scale;
+        const float axh = std::fabs(base_p[li].x) / h_scale;
+        if (yh < 0.70f || yh > 0.96f || axh > 0.115f || base_p[li].z < -0.01f) continue;
+        V3 avg{};
+        for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
+        avg = avg * (1.0f / static_cast<float>(adj[li].size()));
+        V3 p = cur_p[li] * 0.45f + avg * 0.55f;
+        const float proj = dot3(p - base_p[li], base_n[li]);
+        if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
+        nxt[li] = p;
+      }
+      cur_p.swap(nxt);
+    }
+  }
+
   // Stage 4.35 Post-Taubin Tailored Tension Folds & Gravity Drapery (preserves crisp Marvelous-style folds
   // instead of blurring them away during Taubin relaxation!):
   //   - Gravitational lower-torso vertical drapery flutes + waist/belt cinch radial pleats
@@ -868,6 +896,13 @@ void append_draped_garment(
           fold_disp += diag_r * 0.0038f * diag_w;
           crease_ao[li] += (1.0f - diag_r) * 0.24f * diag_w;
         }
+      }
+      // Crisp vertical cotton gravity drapery flutes hanging down open short sleeves (Hannah Ref 2 & 3!)
+      if (is_arm && !gs.arm_only_sleeves && gs.sleeve_min_y_h > 1.15f && yh > gs.sleeve_min_y_h && yh < 1.38f) {
+        const float fl_w = (1.0f - smoothstep01(gs.sleeve_min_y_h + 0.02f, 1.36f, yh));
+        const float fl_r = 0.5f + 0.36f * std::sin(ang * 5.0f + 0.8f) + 0.14f * std::cos(ang * 9.0f - 0.5f);
+        fold_disp += fl_r * 0.0044f * fl_w;
+        crease_ao[li] += (1.0f - fl_r) * 0.24f * fl_w;
       }
       // Organic dual-frequency inner-elbow gather creases on long/rolled sleeves (avoids uniform ribbed hose!)
       if (is_arm && yh > 1.02f && yh < 1.23f) {

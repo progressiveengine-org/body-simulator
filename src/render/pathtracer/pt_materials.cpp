@@ -206,17 +206,19 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         skin_col = lerp3(body_match, skin_col, neck_fade);
       }
 
-      // Natural living muted dusty-rose vermilion lips (healthy realistic bare lips on Hannah & Lukas, zero orange lipstick!)
+      // Natural living cool dusty-rose vermilion lips w/ physiological upper-lip downward shadow (Ref Photos 1, 2 & 3!)
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.46f, 0.86f, map_seb) * (1.0f - 0.62f * ger_el);
-        const V3 fair_lip = lerp3(V3{0.75f, 0.50f, 0.53f}, V3{0.80f, 0.56f, 0.56f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.008f, 0.003f, 0.008f},
-                        skin_col * V3{0.72f, 0.48f, 0.50f}, smoothstep01(0.04f, 0.32f, mel));
+        const float upper_lip_sh = smoothstep01(0.350f, 0.365f, hit.v_uv) * 0.14f;
+        const V3 fair_lip = lerp3(V3{0.68f, 0.40f, 0.44f}, V3{0.73f, 0.46f, 0.48f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.002f, 0.008f},
+                        skin_col * V3{0.66f, 0.42f, 0.45f}, smoothstep01(0.04f, 0.32f, mel));
+        verm = verm * (1.0f - upper_lip_sh);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.92f, 0.82f, 0.86f}, lip_wet * 0.34f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.56f - 0.12f * is_male - 0.16f * ger_el));
-        sp.clearcoat_weight = 0.14f * lip_mask + 0.22f * lip_wet;
-        sp.clearcoat_rough = 0.15f;
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.64f - 0.12f * is_male - 0.16f * ger_el));
+        sp.clearcoat_weight = 0.14f * lip_mask + 0.24f * lip_wet;
+        sp.clearcoat_rough = 0.14f;
       }
 
       // Micro-relief pore/wrinkle/cristae normal perturbation in true cylindrical facial UV tangent frame (`+u = +X`, `+v = +Y`)
@@ -259,7 +261,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f + body_freck, 0.008f, 0.52f) +
                                 V3{-0.55f, -1.45f, -2.65f} * (pheo + body_freck * 0.45f));
       const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} *
-                               std::clamp(hb * (0.95f + 0.28f * mottle_hb + 0.16f * hand_flush + 0.14f * knuck_warm) + 0.20f * flush_s, 0.08f, 1.55f));
+                               std::clamp(hb * (0.95f + 0.28f * mottle_hb + 0.26f * hand_flush + 0.24f * knuck_warm) + 0.20f * flush_s, 0.08f, 1.55f));
       skin_col = dermis_ref * mel_att * hb_att;
       skin_col = lerp3(skin_col, skin_col * V3{0.87f, 0.94f, 0.99f}, vein_w * 0.24f);
 

@@ -58,7 +58,7 @@ void HairBuildState::build_eyebrows_layer() {
         const float t_b = clamp01((ax - 0.0085f * hs) / (0.0475f * hs));
         const float arch_c = is_male
                                  ? (0.0012f * std::sin(t_b * kPi * 0.85f) - 0.0008f * t_b * t_b - 0.0012f * (1.0f - t_b) * (1.0f - t_b))
-                                 : (0.0046f * std::sin(std::pow(t_b, 0.78f) * kPi * 0.88f) - 0.0024f * t_b * t_b);
+                                 : (0.0028f * std::sin(std::pow(t_b, 1.15f) * kPi * 0.90f) - 0.0012f * t_b * t_b - 0.0010f * (1.0f - t_b) * (1.0f - t_b));
         const float arch_y = eye_y_ref + ((is_male ? 0.0108f : 0.0136f) + arch_c) * hs;
         const float half_h = (is_male ? 0.0058f : 0.0050f) * (1.0f - 0.54f * t_b * t_b) * hs;
         if (std::fabs(ctr.y - arch_y) <= half_h + 0.0048f * hs) {
@@ -101,7 +101,7 @@ void HairBuildState::build_eyebrows_layer() {
         const float ax_01 = clamp01((std::fabs(r0.x) - 0.0085f * hs) / (0.0475f * hs));
         const float arch_c = is_male
                                  ? (0.0012f * std::sin(ax_01 * kPi * 0.85f) - 0.0008f * ax_01 * ax_01 - 0.0012f * (1.0f - ax_01) * (1.0f - ax_01))
-                                 : (0.0046f * std::sin(std::pow(ax_01, 0.78f) * kPi * 0.88f) - 0.0024f * ax_01 * ax_01);
+                                 : (0.0028f * std::sin(std::pow(ax_01, 1.15f) * kPi * 0.90f) - 0.0012f * ax_01 * ax_01 - 0.0010f * (1.0f - ax_01) * (1.0f - ax_01));
         const float arch_y = eye_y_ref + ((is_male ? 0.0108f : 0.0136f) + arch_c) * hs;
         const float half_h = (is_male ? 0.0056f : 0.0048f) * (1.0f - 0.54f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);

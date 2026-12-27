@@ -155,11 +155,11 @@ void HairBuildState::build_scalp_layer() {
             continue;
           }
         }
-        // Boost sampling density 2.2x along the crown parting band & frontal hairline -> lush natural density!
-        const float part_band = std::exp(-std::pow((ctr.x - cfg.part_x * h_scale) / (0.026f * h_scale), 2.0f)) *
-                                smoothstep01(head_c.y + 0.040f * h_scale, head_c.y + 0.085f * h_scale, ctr.y);
-        const float front_band = smoothstep01(head_c.z + 0.020f * h_scale, head_c.z + 0.065f * h_scale, ctr.z);
-        scalp_samp.add_tri(a, b, c, f_pos, 1.0f + 1.25f * part_band + 0.55f * front_band);
+        // Boost sampling density 2.8x along the crown parting band & frontal wave (eliminates scalp peek-through!)
+        const float part_band = std::exp(-std::pow((ctr.x - cfg.part_x * h_scale) / (0.028f * h_scale), 2.0f)) *
+                                smoothstep01(head_c.y + 0.036f * h_scale, head_c.y + 0.085f * h_scale, ctr.y);
+        const float front_band = smoothstep01(head_c.z + 0.018f * h_scale, head_c.z + 0.065f * h_scale, ctr.z);
+        scalp_samp.add_tri(a, b, c, f_pos, 1.0f + 1.55f * part_band + 0.95f * front_band);
         if (w_avg >= 0.48f && w_avg <= 0.86f && ctr.z > head_c.z + 0.018f * h_scale) {
           hairline_samp.add_tri(a, b, c, f_pos, 1.0f);
         }
@@ -434,16 +434,17 @@ void HairBuildState::build_scalp_layer() {
           const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
-          // Smooth gentle rounded female hairline curve (no flat shelf, no pointy central widow's peak!)
-          const float arch_m = (0.0095f * smoothstep01(0.022f, 0.062f, ax) -
-                                0.0006f * (1.0f - smoothstep01(0.004f, 0.026f, ax)) +
-                                0.0026f * std::sin(p.x * 110.0f + 0.7f) +
-                                0.0014f * std::cos(p.x * 235.0f - 0.4f)) * fz * h_scale;
+          // Graceful elevated open female oval forehead hairline (+6.5 mm higher than low male brow, Ref 2 & 3!)
+          const float arch_m = (0.0065f +
+                                0.0092f * smoothstep01(0.022f, 0.062f, ax) -
+                                0.0005f * (1.0f - smoothstep01(0.004f, 0.026f, ax)) +
+                                0.0024f * std::sin(p.x * 110.0f + 0.7f) +
+                                0.0012f * std::cos(p.x * 235.0f - 0.4f)) * fz * h_scale;
           const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - n * dot3(V3{0.0f, 0.56f, -0.83f}, n));
           return up_back * arch_m;
         };
 
-        const size_t n_under = static_cast<size_t>(std::max(340.0f, 680.0f * dens_sc));
+        const size_t n_under = static_cast<size_t>(std::max(440.0f, 960.0f * dens_sc));
         for (size_t ui = 0; ui < n_under; ++ui) {
           const uint32_t seed = 0x104Du + static_cast<uint32_t>(ui * 747796405u);
           const auto smp = !scalp_samp.empty()
@@ -490,7 +491,9 @@ void HairBuildState::build_scalp_layer() {
           }
 
           const size_t gn = guide_spine.size();
-          const float clump_rad = (0.0038f + 0.0022f * rand01(gseed + 19u)) * (1.0f - 0.38f * hair_wet) *
+          // Tighter coherent silky lock ribbons on sleek brushed-back ponytails (`0.65x`, Ref 2 & 3!)
+          const float gather_cohesion = (cfg.gather == GatherKind::HighPonytail) ? 0.65f : 1.0f;
+          const float clump_rad = (0.0038f + 0.0022f * rand01(gseed + 19u)) * gather_cohesion * (1.0f - 0.38f * hair_wet) *
                                   (1.0f - 0.36f * front_edge) * h_scale;
           const float lock_twist = rand_signed(gseed + 23u) * (0.65f + 1.45f * eff_curl);
           for (int ci = 0; ci < kChildrenPerGuide; ++ci) {
@@ -774,11 +777,14 @@ void HairBuildState::build_scalp_layer() {
         const int it = std::clamp(static_cast<int>(th / kPi * static_cast<float>(kCTh)), 0, kCTh - 1);
         const float r_out = r_canopy[static_cast<size_t>(it * kCPhi + ip)];
         const float r_surf = collider.query_radius(dir);
-        const float depth_in = std::max(0.0f, r_out - r);
         const float h_skull = std::max(0.0f, r - r_surf);
+        // Release radial spherical canopy & nape darkening on free-hanging ponytails/braids (`h_skull > 4.2 cm`)
+        // so cascading blonde ponytails stay luminous honey-blonde instead of crushing into dark brown!
+        const float free_tail = smoothstep01(0.036f * h_scale, 0.072f * h_scale, h_skull);
+        const float depth_in = std::max(0.0f, r_out - r) * (1.0f - 0.88f * free_tail);
         const float canopy_vis = std::exp(-depth_in / std::max(0.004f, 0.0115f * h_scale));
         const float skull_vis = 0.60f + 0.40f * smoothstep01(0.0005f * h_scale, 0.0085f * h_scale, h_skull);
-        const float nape_vis = 1.0f - 0.30f * smoothstep01(0.15f, -0.58f, dir.y);
+        const float nape_vis = 1.0f - 0.30f * (1.0f - free_tail) * smoothstep01(0.15f, -0.58f, dir.y);
         const float ao_old = static_cast<float>(scalp_mesh.vertex_ao[i]) / 255.0f;
         // Keep scalp canopy AO strictly >= 0.36 (92/255) so deep scalp roots NEVER collide with eyelash/eyebrow pigment bands!
         const float ao_new = clampf(ao_old * (0.44f + 0.56f * canopy_vis) * skull_vis * nape_vis, 0.36f, 0.98f);

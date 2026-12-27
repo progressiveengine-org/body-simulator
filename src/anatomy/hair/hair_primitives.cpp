@@ -168,11 +168,11 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       break;
     case HairStylePreset::HannahHighPonytail:
       // Reference Photos 2 & 3: sleek low-profile silky brushed-back honey-ash-blonde crown hugging skull smoothly
-      // with airy backlit golden flyaway halo (eliminates tall cylindrical helmet dome!)
+      // with full opaque scalp coverage & airy backlit golden flyaway halo (zero pink scalp peek!)
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
       c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.0044f; c.strand_rad_m = 0.00090f;
-      c.flyaway_frac = 0.19f; c.base_clumps = 2550u; c.segs_per_strand = 10; c.ribbon_aspect = 1.68f;
+      c.gravity = 0.24f; c.lift_m = 0.0048f; c.strand_rad_m = 0.00104f;
+      c.flyaway_frac = 0.19f; c.base_clumps = 2850u; c.segs_per_strand = 10; c.ribbon_aspect = 1.72f;
       c.gather = GatherKind::HighPonytail;
       break;
     case HairStylePreset::DocTrimmedSilver:

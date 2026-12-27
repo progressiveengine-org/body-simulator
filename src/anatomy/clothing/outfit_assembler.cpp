@@ -83,7 +83,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.hem_flare_m = 0.0f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
         gs.collar_clearance_m = 0.008f;
-        gs.ribbed_waist_hem = true;
+        gs.ribbed_waist_hem = false;
         break;
       case CharacterOutfitPreset::JonasArcticParkaKnit:
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
@@ -159,13 +159,14 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
-        // 1B. Pushed-up snug olive waffle-knit thermal forearm sleeves (full 20 mm elbow-flexion clearance for Ref 3!)
+        // 1B. Pushed-up snug olive waffle-knit thermal forearm sleeves tucked deeply inside white scrub short sleeve
+        //     (`y_top_h = 1.298f` eliminates visible horizontal elbow-flexion slit in Ref 3 with zero bleed-through!)
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
-        therm_slv.y_top_h = 1.245f;
+        therm_slv.y_top_h = 1.298f;
         therm_slv.sleeve_min_y_h = 0.988f;
-        therm_slv.offset_m = 0.0108f;
-        therm_slv.sleeve_ease_m = 0.0098f;
+        therm_slv.offset_m = 0.0084f;
+        therm_slv.sleeve_ease_m = 0.0074f;
         therm_slv.bunched_forearm_folds = true;
         therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
