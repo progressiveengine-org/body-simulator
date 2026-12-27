@@ -135,7 +135,7 @@ void HairBuildState::build_eyebrows_layer() {
         const float r_brow = (is_male ? 0.000215f : 0.000175f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.08f, b_mat, 4u, 4u, 1.0f,
-            0.14f, 0.40f, rand_signed(seed + 5u) * 0.07f);
+            0.10f, 0.28f, rand_signed(seed + 5u) * 0.06f);
         ++res.eyebrow_strands;
       }
     }

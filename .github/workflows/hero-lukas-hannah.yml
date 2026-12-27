@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       render_tag:
-        description: "Render tag (e.g. v150)"
+        description: "Render tag (e.g. v151)"
         type: string
-        default: "v150"
+        default: "v151"
       pt_spp:
         description: "CPU Path Tracer samples per pixel"
         type: string
@@ -21,6 +21,9 @@ on:
     paths:
       - "CMakeLists.txt"
       - "src/core/human_genotype.cpp"
+      - "src/anatomy/adipose/**"
+      - "src/anatomy/skin_system.cpp"
+      - "src/anatomy/extremity_system.cpp"
       - "src/anatomy/face/**"
       - "src/anatomy/hair/**"
       - "src/anatomy/clothing/**"
@@ -143,7 +146,7 @@ jobs:
 
       - name: Render single 3:4 shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v150' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v151' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           SHOT: ${{ matrix.shot }}
@@ -180,7 +183,7 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 2x1 macros, 2x3 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v150' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v151' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
         run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --composite-only

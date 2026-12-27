@@ -179,14 +179,15 @@ bool eval_pt_textile_or_gear_material(
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
       const bool is_heather_marl = (std::fabs(base_c.x - base_c.z) < 0.06f && base_luma > 0.16f && base_luma < 0.58f);
       if (is_olive_thermal) {
-        const float wx = std::sin(hit.pos.x * 290.0f + hit.pos.z * 220.0f);
-        const float wy = std::sin(hit.pos.y * 290.0f);
+        const float wx = std::sin(hit.pos.x * 1850.0f + hit.pos.z * 1350.0f);
+        const float wy = std::sin(hit.pos.y * 1850.0f);
         const float waffle = wx * wy;
-        wv_u = wx * 1.45f;
-        wv_v = wy * 1.45f;
-        base_c = base_c * (0.86f + 0.24f * (0.5f + 0.5f * waffle));
-        custom_rough = 0.88f;
-        custom_sheen = 0.48f;
+        const float cell_pit = smoothstep01(-0.35f, 0.65f, waffle);
+        wv_u = wx * 1.35f;
+        wv_v = wy * 1.35f;
+        base_c = base_c * (0.86f + 0.20f * cell_pit);
+        custom_rough = 0.90f;
+        custom_sheen = 0.42f;
       } else if (is_heather_marl) {
         // Salt-and-pepper heather marl wool sweater (Lukas!): rich 2-ply twisted charcoal & oatmeal flecks + knit stitch!
         const float jersey = std::sin(hit.pos.x * 360.0f + hit.pos.z * 280.0f);
@@ -208,17 +209,17 @@ bool eval_pt_textile_or_gear_material(
         base_c = base_c * (0.90f + 0.16f * (0.5f + 0.5f * rib));
       }
     } else if (m == M::ClothLayer0Heavy) {
-      // Felted boiled wool coat (Lukas) or heavy ripstop tactical utility vest (Hannah): multi-scale fiber nap + ripstop!
+      // Felted boiled wool coat (Lukas) or heavy ripstop tactical utility vest (Hannah): multi-scale fiber nap!
       const float nap = tx_vnoise3(hit.pos * 190.0f) - 0.5f;
       const float fine = tx_vnoise3(hit.pos * 440.0f) - 0.5f;
-      const float rip_x = smoothstep01(0.92f, 0.99f, std::fabs(std::sin(hit.pos.x * 390.0f + hit.pos.z * 260.0f)));
-      const float rip_y = smoothstep01(0.92f, 0.99f, std::fabs(std::sin(hit.pos.y * 390.0f)));
-      const float rip = std::max(rip_x, rip_y);
-      wv_u = nap * 1.25f + rip * 0.45f;
-      wv_v = fine * 1.15f;
-      base_c = base_c * (0.92f + 0.18f * nap + 0.06f * rip);
-      custom_rough = 0.85f;
-      custom_sheen = 0.58f;
+      const float rip_x = smoothstep01(0.93f, 0.99f, std::fabs(std::sin(hit.pos.x * 460.0f + hit.pos.z * 320.0f)));
+      const float rip_y = smoothstep01(0.93f, 0.99f, std::fabs(std::sin(hit.pos.y * 460.0f)));
+      const float rip = std::max(rip_x, rip_y) * 0.55f;
+      wv_u = nap * 1.35f + rip * 0.30f;
+      wv_v = fine * 1.25f;
+      base_c = base_c * (0.91f + 0.20f * nap + 0.04f * rip);
+      custom_rough = 0.87f;
+      custom_sheen = 0.46f;
     } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
       // Sky-blue matte-satin nitrile medical exam gloves (Hannah!): smooth synthetic elastomer sheen, zero wool fuzz!
       sp.cls = BsdfClass::DiffuseOpaque;
@@ -243,10 +244,17 @@ bool eval_pt_textile_or_gear_material(
 
     const Onb ob = Onb::from_normal(hit.n_shade);
     sp.bump_n = norm3(hit.n_shade + ob.t * (wv_u * 0.060f) + ob.b * (wv_v * 0.042f));
-    sp.albedo = clamp_v3(base_c * (0.84f + 0.16f * hit.ao) * (1.0f + 0.08f * macro_wear), 0.01f, 0.95f);
+    sp.albedo = clamp_v3(base_c * (0.84f + 0.16f * hit.ao) * (1.0f + 0.08f * macro_wear), 0.005f, 0.95f);
     sp.roughness = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
-    sp.sheen_weight = (custom_sheen > 0.0f) ? custom_sheen : ((m == M::ClothLayer1Knit) ? 0.62f : 0.36f);
-    sp.sheen_tint = lerp3(sp.albedo, {0.95f, 0.95f, 0.96f}, 0.55f);
+    // Preserve deep rich navy wool chroma under warm sunlight: dark textiles use tinted navy microfiber sheen
+    // instead of chalky 55% white Charlie sheen that washes midnight-navy into brownish-grey!
+    if (base_luma < 0.055f && base_c.z > base_c.x * 1.35f) {
+      sp.sheen_weight = 0.22f;
+      sp.sheen_tint = lerp3(sp.albedo, {0.10f, 0.16f, 0.34f}, 0.48f);
+    } else {
+      sp.sheen_weight = (custom_sheen > 0.0f) ? custom_sheen : ((m == M::ClothLayer1Knit) ? 0.62f : 0.36f);
+      sp.sheen_tint = lerp3(sp.albedo, {0.95f, 0.95f, 0.96f}, 0.55f);
+    }
     return true;
   }
 
@@ -278,11 +286,24 @@ bool eval_pt_textile_or_gear_material(
   }
   if (m == M::GearMetalHardware) {
     sp.cls = BsdfClass::MetalHardware;
-    // Brushed aluminum clipboards, surgical shears, stethoscope chestpiece, zippers & buttons!
+    // Differentiate metallic hardware by vertex AO sentinel:
+    //   ao > 0.975 -> Warm woven gold embroidery trim & chevrons (Lukas union shield patch!)
+    //   ao < 0.64  -> Matte dark gunmetal anodized zippers (Hannah vest tracks & hip pockets!)
+    //   else       -> Brushed aluminum/stainless clipboards, trauma shears, stethoscope chestpiece & buckles!
     const float brush = (tx_vnoise3({hit.pos.x * 160.0f, hit.pos.y * 42.0f, hit.pos.z * 160.0f}) - 0.5f) * 0.08f;
-    sp.albedo = clamp_v3(V3{0.68f + brush, 0.69f + brush, 0.72f + brush}, 0.45f, 0.92f);
-    sp.metallic = 0.92f;
-    sp.roughness = std::clamp(0.24f + brush * 0.5f, 0.16f, 0.36f);
+    if (hit.ao > 0.975f) {
+      sp.albedo = clamp_v3(V3{0.80f + brush * 0.4f, 0.62f + brush * 0.3f, 0.22f}, 0.15f, 0.92f);
+      sp.metallic = 0.62f;
+      sp.roughness = 0.36f;
+    } else if (hit.ao < 0.64f) {
+      sp.albedo = clamp_v3(V3{0.14f + brush * 0.25f, 0.15f + brush * 0.25f, 0.18f + brush * 0.25f}, 0.06f, 0.32f);
+      sp.metallic = 0.78f;
+      sp.roughness = 0.42f;
+    } else {
+      sp.albedo = clamp_v3(V3{0.68f + brush, 0.69f + brush, 0.72f + brush}, 0.45f, 0.92f);
+      sp.metallic = 0.92f;
+      sp.roughness = std::clamp(0.24f + brush * 0.5f, 0.16f, 0.36f);
+    }
     return true;
   }
 

@@ -273,7 +273,7 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 8.26f;
       const float pdf = std::clamp(0.90f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      return {dir, {5.20f, 5.40f, 5.55f}, pdf, std::max(0.05f, d - 0.10f)};
+      return {dir, {4.15f, 4.30f, 4.45f}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.96f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
@@ -405,8 +405,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float uv_exp = clamp01(smoothstep01(0.18f, 0.32f, hit.v_uv) *
                                    (1.0f - smoothstep01(0.17f, 0.23f, adu)) * (1.0f - ear_pale));
       const V3 ger_ref = lerp3({0.86f, 0.81f, 0.75f}, {0.71f, 0.59f, 0.41f}, clamp01(uv_exp * 0.82f + (mottle_mel + 0.5f) * 0.18f));
-      // Warm living European peach-rose dermal reflectance (eliminates greenish-yellow pale cast!)
-      const V3 dermis_ref = lerp3({0.91f, 0.71f, 0.63f}, ger_ref, ger_el * 0.86f);
+      // Warm living European peach-rose dermal reflectance (eliminates greenish-yellow pale cast on neck/ears/cheeks!)
+      const V3 dermis_ref = lerp3({0.93f, 0.70f, 0.63f}, ger_ref, ger_el * 0.86f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * local_mel + V3{-0.55f, -1.45f, -2.65f} * local_pheo);
       const float hb_ger = hb_eff * (1.0f - 0.24f * ger_el * (1.0f - smoothstep01(0.10f, 0.35f, local_eryth)));
       const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} * hb_ger);
@@ -432,15 +432,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 foll_target = lerp3(skin_col * foll_tint, lerp3(skin_col * 0.58f, hair_root * 0.68f, 0.78f), scalp_z);
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.72f + 0.18f * scalp_z), 0.0f, 0.90f));
 
-      // Natural living dusty-rose mauve vermilion lips (ZERO neon coral-orange lipstick!)
+      // Natural living dusty-rose mauve vermilion lips (ZERO pale beige slit, ZERO neon orange lipstick!)
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.50f, 0.88f, map_seb) * (1.0f - 0.62f * ger_el);
-        V3 verm = lerp3(skin_col * V3{0.88f, 0.57f, 0.59f} + V3{0.008f, 0.002f, 0.005f},
-                        skin_col * V3{0.82f, 0.55f, 0.54f}, smoothstep01(0.04f, 0.32f, mel));
+        V3 verm = lerp3(skin_col * V3{0.89f, 0.54f, 0.56f} + V3{0.010f, 0.002f, 0.006f},
+                        skin_col * V3{0.82f, 0.52f, 0.52f}, smoothstep01(0.04f, 0.32f, mel));
         verm = lerp3(verm, skin_col * V3{0.96f, 0.82f, 0.82f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.92f, 0.78f, 0.82f}, lip_wet * 0.45f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.58f - 0.18f * is_male - 0.18f * ger_el));
-        sp.clearcoat_weight = 0.16f * lip_mask + 0.28f * lip_wet;
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.66f - 0.16f * is_male - 0.20f * ger_el));
+        sp.clearcoat_weight = 0.18f * lip_mask + 0.28f * lip_wet;
         sp.clearcoat_rough = 0.11f;
       }
 
@@ -475,7 +475,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Subtle cool subdermal venous plexus filaments on thin hand/forearm/neck skin + warm distal extremity blush!
       const float vein_n = 1.0f - std::fabs(fbm3(hit.pos * 54.0f + V3{11.2f, 3.8f, 5.1f}) - 0.5f) * 2.0f;
       const float vein_w = std::pow(clamp01(vein_n), 8.0f) * fair_vis * (1.0f - 0.50f * ger_el);
-      const V3 dermis_ref = lerp3({0.90f, 0.71f, 0.63f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
+      const V3 dermis_ref = lerp3({0.92f, 0.70f, 0.63f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f + body_freck, 0.008f, 0.52f) +
                                 V3{-0.55f, -1.45f, -2.65f} * (pheo + body_freck * 0.45f));
       const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} * std::clamp(hb * (0.95f + 0.28f * mottle_hb) + 0.20f * flush_s, 0.08f, 1.5f));
@@ -503,23 +503,27 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
 
     sp.albedo = clamp_v3(skin_col * (0.86f + 0.14f * hit.ao), 0.014f, 0.95f);
     // Physical wavelength- & region-dependent dermal SSS mean free path (Donner & Jensen 2005):
-    // Thin translucent cartilage/mucosa (ears, nostrils, lips) transmit deeper ruby-red while bony forehead stays crisp!
+    // Thin translucent ear pinnae & alar nostril rims glow softly while solid bony forehead & nasal dorsum stay crisp
+    // (eliminates the artificial vertical red-orange backscatter stripe down the narrow 3D nose bridge!).
     float region_sss = 1.0f;
     if (has_face_map) {
       const float adu_s = std::fabs(hit.u_uv - 0.50f);
       const float ear_s = smoothstep01(0.205f, 0.242f, adu_s) * smoothstep01(0.38f, 0.45f, hit.v_uv) *
                           (1.0f - smoothstep01(0.60f, 0.66f, hit.v_uv));
-      const float nose_s = std::exp(-std::pow(adu_s / 0.036f, 2.0f)) * std::exp(-std::pow((hit.v_uv - 0.470f) / 0.042f, 2.0f));
+      const float alar_s = std::exp(-std::pow((adu_s - 0.028f) / 0.012f, 2.0f)) *
+                           std::exp(-std::pow((hit.v_uv - 0.456f) / 0.018f, 2.0f));
+      const float bridge_s = std::exp(-std::pow(adu_s / 0.024f, 2.0f)) *
+                             smoothstep01(0.465f, 0.510f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
-      region_sss = std::clamp(1.0f + 0.42f * ear_s + 0.26f * nose_s - 0.22f * bone_s, 0.72f, 1.48f);
+      region_sss = std::clamp(1.0f + 0.36f * ear_s + 0.12f * alar_s - 0.24f * bridge_s - 0.22f * bone_s, 0.68f, 1.40f);
     }
     const float mel_scale = std::clamp(1.12f - mel * 1.55f, 0.45f, 1.15f) * region_sss;
     sp.sss_mfp_m = {0.0034f * mel_scale, 0.00125f * mel_scale, 0.00062f * mel_scale};
     sp.roughness = rough;
     sp.ior = 1.40f;
     // Phase RT3: Delicate dermal vellus peach-fuzz microfiber grazing sheen on cheeks, jaw & ears!
-    sp.sheen_weight = 0.14f * (1.0f - 0.55f * ger_el);
-    sp.sheen_tint = lerp3(sp.albedo, {0.98f, 0.92f, 0.84f}, 0.72f);
+    sp.sheen_weight = 0.17f * (1.0f - 0.55f * ger_el);
+    sp.sheen_tint = lerp3(sp.albedo, {0.98f, 0.92f, 0.84f}, 0.74f);
     return sp;
   }
 
@@ -558,6 +562,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const auto et = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, wu, wv);
       const float lid_sh = std::clamp(et[3], 0.18f, 1.0f);
       sp.albedo = clamp_v3(V3{et[0], et[1], et[2]} * lid_sh, 0.008f, 0.88f);
+      // Concave refracted iris bowl normal (d'Eon corneal caustic optics): light refracted through the convex
+      // cornea illuminates the OPPOSITE lower iris quadrant with realistic luminous sky-blue depth!
+      const V3 tu_e = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
+      if (len3(tu_e) > 1e-3f) {
+        const V3 t_e = norm3(tu_e);
+        const V3 b_e = norm3(cross3(hit.n_shade, t_e));
+        const float bowl = smoothstep01(pupil_r, 0.96f, r_norm) * 1.45f;
+        sp.bump_n = norm3(hit.n_shade - t_e * (du * bowl) - b_e * (dv * bowl));
+      }
       sp.roughness = 0.44f;
       sp.spec_weight = 0.10f;  // Immersed in aqueous humor (IOR 1.336) — outer Cornea provides the crisp catchlight!
     } else {
@@ -721,11 +734,14 @@ V3 eval_bsdf_direct(
     const float wrap = clamp01((ndl + 0.45f) / 1.45f);
 
     // Beer-Lambert single-pass TT transmission glows brighter & warmer golden-honey than diffuse reflection!
+    // Attenuate harsh white R-glint on low-AO eyebrows, eyelashes & scalp roots (eliminates white medial eyebrow patches!).
+    const float crown_glint = smoothstep01(0.26f, 0.62f, hit.ao);
     const V3 tt_tint{std::sqrt(std::max(0.01f, sp.albedo.x)),
                      std::sqrt(std::max(0.01f, sp.albedo.y)) * 0.95f,
                      std::sqrt(std::max(0.01f, sp.albedo.z)) * 0.82f};
-    const V3 r_spec = V3{0.28f, 0.27f, 0.26f} * (r_long * r_az * (0.30f + 0.70f * std::max(0.0f, ndl)) / cos_td);
-    const V3 tt_trans = tt_tint * (tt_long * tt_az * (0.48f + 0.58f * fly_rim));
+    const V3 r_spec = lerp3(sp.albedo, V3{0.26f, 0.25f, 0.24f}, 0.55f + 0.45f * crown_glint) *
+                      (r_long * r_az * (0.28f + 0.72f * std::max(0.0f, ndl)) * (0.18f + 0.82f * crown_glint) / cos_td);
+    const V3 tt_trans = tt_tint * (tt_long * tt_az * (0.48f + 0.58f * fly_rim) * (0.25f + 0.75f * crown_glint));
     const V3 trt_spec = sp.albedo * (trt_long * trt_az * 0.52f * wrap);
     const V3 multi_sc = sp.albedo * (kInvPi * (0.44f * wrap + 0.14f * (1.0f - fly_rim)));
     return clamp_v3(multi_sc + r_spec + tt_trans + trt_spec, 0.0f, 3.2f);

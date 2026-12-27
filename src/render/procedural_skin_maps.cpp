@@ -406,6 +406,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
     nevi[ni].bump = 0.25f;
   }
 
+  // Deterministic subtle biological L/R facial micro-asymmetry (prevents uncanny mirrored CG twin look!)
+  const float asym_brow_v = (hash21(17, 31, p.seed) - 0.5f) * 0.0036f;
+  const float asym_lid_v  = (hash21(23, 47, p.seed) - 0.5f) * 0.0022f;
+  const float asym_nl_d   = (hash21(41, 59, p.seed) - 0.5f) * 0.16f;
+  const float asym_cheek  = (hash21(67, 83, p.seed) - 0.5f) * 0.045f;
+
   // Main 11-layer biophysical pixel pass over the 2D cylindrical facial UV atlas (parallel row stripes for 4K/8K speed!)
   auto eval_face_rows = [&](int y_begin, int y_end) {
     for (int py = y_begin; py < y_end; ++py) {
@@ -415,6 +421,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const size_t idx = static_cast<size_t>(py * R + px);
         const float du = u - 0.5000f;
         const float adu = std::fabs(du);
+        const float side_sgn = (du >= 0.0f) ? 1.0f : -1.0f;
         float px_foll_ao = 0.0f;
         float px_sebum_add = 0.0f;
 
@@ -508,7 +515,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       occ = clamp01(occ + lip.white_roll_01 * 0.14f);
 
       // --- 6. Periorbital Micro-Anatomy (Supratarsal Upper Eyelid Crease & Lash Tightline) ---
-      const float lid_arc_v = 0.608f + 0.0085f * std::sin(clamp01((adu - 0.025f) / 0.068f) * kPi) -
+      const float lid_arc_v = 0.608f + asym_lid_v * side_sgn +
+                              0.0085f * std::sin(clamp01((adu - 0.025f) / 0.068f) * kPi) -
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
       const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0040f, 2.0f)) *
                                smoothstep01(0.022f, 0.036f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
@@ -559,11 +567,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float cf_ang = std::atan2(cf_dv, std::max(0.004f, cf_du + 0.024f));
         const float cf_cr = std::pow(1.0f - std::fabs(std::sin(cf_ang * 7.2f + wr_warp * 42.0f)), 2.6f) *
                             cf_m * clamp01(wr_w * 0.92f + p.smile_01 * 0.68f);
-        // 7d. Nasolabial fold crease sweeping from alar wing past mouth corner!
+        // 7d. Nasolabial fold crease sweeping from alar wing past mouth corner (subtle biological L/R depth variance!)
         const float nl_u_ref = 0.036f + (0.460f - v) * 0.34f;
         const float nl_m = std::exp(-std::pow((adu - nl_u_ref) / 0.0085f, 2.0f)) *
                            smoothstep01(0.320f, 0.355f, v) * (1.0f - smoothstep01(0.445f, 0.475f, v));
-        const float nl_cr = nl_m * clamp01(0.20f + wr_w * 0.78f + p.smile_01 * 0.52f);
+        const float nl_cr = nl_m * clamp01((0.20f + wr_w * 0.78f + p.smile_01 * 0.52f) * (1.0f + asym_nl_d * side_sgn));
         // 7e. Fine vertical perioral lines above upper lip (55y+)
         const float po_m = std::exp(-std::pow(adu / 0.044f, 2.0f)) *
                            std::exp(-std::pow((v - 0.402f) / 0.016f, 2.0f)) * non_lip;
@@ -592,9 +600,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float n_med = fbm2(u * 34.0f, v * 34.0f, p.seed + 607u, 3);
       const float n_fin = vnoise2(u * 120.0f, v * 120.0f, p.seed + 709u);
 
-      // Base epidermal melanin variation (rich organic multi-frequency mottle + sun-exposed T-zone warmth!)
+      // Base epidermal melanin variation (rich organic multi-frequency mottle + gentle natural sun-kissed T-zone!)
       float mel = 0.50f + (n_mac - 0.5f) * 0.17f + (n_med - 0.5f) * 0.11f + (n_fin - 0.5f) * 0.045f +
-                  (forehead_m * 0.048f + nose_bridge_m * 0.058f + malar_m * 0.034f) -
+                  (forehead_m * 0.036f + nose_bridge_m * 0.018f + malar_m * 0.028f) -
                   lip.white_roll_01 * (0.045f + 0.055f * mel_shield);
 
       // Organic multi-scale irregular MC1R/IRF4 ephelides freckles (concentrated on nose bridge & upper malar!)
@@ -616,8 +624,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float blob3 = (vf3.cell_id > (0.56f - 0.24f * p.freckle_01))
                                 ? (1.0f - smoothstep01(0.04f, 0.26f + 0.10f * vf3.cell_id, vf3.f1))
                                 : 0.0f;
-        const float fr_val = clamp01(blob1 * 0.72f + blob2 * 0.54f + blob3 * 0.36f) * f_clust * freck_zone * p.freckle_01 * mel_shield * pheo_boost;
-        mel += fr_val * 0.46f;
+        const float fr_val = clamp01(blob1 * 0.74f + blob2 * 0.56f + blob3 * 0.38f) * f_clust * freck_zone * p.freckle_01 * mel_shield * pheo_boost;
+        mel += fr_val * 0.58f;
       }
 
       // Mature solar lentigines (subtle age spots on 50y+ cheekbones & temples)
@@ -641,9 +649,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float vasc_vis = 0.30f + 0.70f * mel_shield;
       const float alar_asym = 0.65f + 0.55f * vnoise2(u * 48.0f + 3.1f, v * 48.0f, p.seed + 1409u);
       const float cap_val = static_cast<float>(cap_tree[idx]) * (1.0f / 255.0f);
-      float hb = 0.46f + (n_mac - 0.5f) * 0.16f + (n_med - 0.5f) * 0.14f + (n_fin - 0.5f) * 0.055f +
-                 (malar_m * 0.14f * pheo_boost + nose_tip_m * 0.055f + alar_crease_m * 0.095f * alar_asym + ear_m * 0.14f +
-                  chin_m * 0.05f + cap_val * 0.20f) * vasc_vis + lip.vermilion_01 * 0.28f + lo_waterline * 0.12f;
+      float hb = 0.45f + (n_mac - 0.5f) * 0.15f + (n_med - 0.5f) * 0.13f + (n_fin - 0.5f) * 0.050f +
+                 (malar_m * (0.14f + asym_cheek * side_sgn) * pheo_boost + nose_tip_m * 0.018f +
+                  alar_crease_m * 0.045f * alar_asym + ear_m * 0.11f +
+                  chin_m * 0.045f + cap_val * 0.09f) * vasc_vis + lip.vermilion_01 * 0.32f + lo_waterline * 0.12f;
 
       // Stage 4.25 Geriatric 68-95y diffuse facial dermatoporosis crepe, perioral barcode vertical lip rhytids,
       // senile lentigines, guttate hypomelanosis (IGH) & rare ruby cherry angiomas!
@@ -845,7 +854,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       }
       // Feathered directional hair-stroke eyebrow follicular bed beneath 3D brow strands!
       const float t_br = clamp01((adu - 0.019f) / 0.062f);
-      const float br_arc_v = 0.646f + 0.015f * std::sin(t_br * kPi * 0.82f) - 0.008f * t_br * t_br;
+      const float br_arc_v = 0.646f + asym_brow_v * side_sgn + 0.015f * std::sin(t_br * kPi * 0.82f) - 0.008f * t_br * t_br;
       const float br_h = (p.is_male ? 0.0145f : 0.0102f) * (1.0f - 0.52f * t_br * t_br);
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
                            smoothstep01(0.015f, 0.026f, adu) * (1.0f - smoothstep01(0.078f, 0.090f, adu));

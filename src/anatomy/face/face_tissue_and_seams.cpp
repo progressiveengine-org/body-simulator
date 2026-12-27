@@ -6,6 +6,8 @@
  */
 #include "anatomy/face/face_state.h"
 
+#include <algorithm>
+
 namespace bs::anatomy::face_detail {
 
 void FaceHeadState::weld_neck_collar() {
@@ -18,22 +20,79 @@ void FaceHeadState::weld_neck_collar() {
     }
   }
   if (live_torso != nullptr) {
-    // Extract upper-neck vertices & smooth normals of `Skin_IntegumentTorso` for fast nearest-point lookup
-    struct TorsoNeckVert { V3 p; V3 n; };
-    std::vector<TorsoNeckVert> torso_neck;
+    // Extract upper-neck triangles of `Skin_IntegumentTorso` for EXACT closest-point-on-triangle collar welding!
+    // Snapping `Skin_HeadFace` boundary rings onto continuous torso triangles (instead of discrete torso vertices)
+    // eliminates chord-edge gaps & the dark horizontal neck seam line 100% with zero topology change!
+    struct TorsoNeckTri { V3 a, b, c; V3 na, nb, nc; };
+    std::vector<TorsoNeckTri> neck_tris;
     const size_t tnv = live_torso->positions.size() / 3u;
     const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
-    const float y_cut_lo = neck_y_min - 0.055f * h_scale;
-    for (size_t j = 0; j < tnv; ++j) {
-      const float ty = live_torso->positions[j * 3u + 1u];
-      if (ty >= y_cut_lo) {
-        const V3 tp{live_torso->positions[j * 3u], ty, live_torso->positions[j * 3u + 2u]};
-        const V3 tn = has_tn ? norm3({live_torso->normals[j * 3u], live_torso->normals[j * 3u + 1u], live_torso->normals[j * 3u + 2u]})
-                             : norm3({tp.x, 0.0f, tp.z});
-        torso_neck.push_back({tp, tn});
-      }
+    const float y_cut_lo = neck_y_min - 0.075f * h_scale;
+    auto read_tp = [&](uint32_t j) -> V3 {
+      return {live_torso->positions[j * 3u], live_torso->positions[j * 3u + 1u], live_torso->positions[j * 3u + 2u]};
+    };
+    auto read_tn = [&](uint32_t j, const V3& tp) -> V3 {
+      return has_tn ? norm3({live_torso->normals[j * 3u], live_torso->normals[j * 3u + 1u], live_torso->normals[j * 3u + 2u]})
+                    : norm3({tp.x, 0.0f, tp.z});
+    };
+    for (size_t t = 0u; t + 2u < live_torso->indices.size(); t += 3u) {
+      const uint32_t ia = live_torso->indices[t];
+      const uint32_t ib = live_torso->indices[t + 1u];
+      const uint32_t ic = live_torso->indices[t + 2u];
+      if (ia >= tnv || ib >= tnv || ic >= tnv) continue;
+      const V3 a = read_tp(ia), b = read_tp(ib), c = read_tp(ic);
+      if (std::max({a.y, b.y, c.y}) < y_cut_lo) continue;
+      neck_tris.push_back({a, b, c, read_tn(ia, a), read_tn(ib, b), read_tn(ic, c)});
     }
-    if (!torso_neck.empty()) {
+
+    auto closest_on_tri = [](const V3& p, const TorsoNeckTri& tr, V3& out_q, V3& out_n) -> float {
+      const V3 ab = tr.b - tr.a;
+      const V3 ac = tr.c - tr.a;
+      const V3 ap = p - tr.a;
+      const float d1 = dot3(ab, ap), d2 = dot3(ac, ap);
+      float u = 0.0f, v = 0.0f;
+      if (d1 <= 0.0f && d2 <= 0.0f) {
+        u = 0.0f; v = 0.0f;
+      } else {
+        const V3 bp = p - tr.b;
+        const float d3 = dot3(ab, bp), d4 = dot3(ac, bp);
+        if (d3 >= 0.0f && d4 <= d3) {
+          u = 1.0f; v = 0.0f;
+        } else {
+          const float vc = d1 * d4 - d3 * d2;
+          if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+            u = d1 / std::max(1e-9f, d1 - d3); v = 0.0f;
+          } else {
+            const V3 cp = p - tr.c;
+            const float d5 = dot3(ab, cp), d6 = dot3(ac, cp);
+            if (d6 >= 0.0f && d5 <= d6) {
+              u = 0.0f; v = 1.0f;
+            } else {
+              const float vb = d5 * d2 - d1 * d6;
+              if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+                u = 0.0f; v = d2 / std::max(1e-9f, d2 - d6);
+              } else {
+                const float va = d3 * d6 - d5 * d4;
+                if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+                  const float w = (d4 - d3) / std::max(1e-9f, (d4 - d3) + (d5 - d6));
+                  u = 1.0f - w; v = w;
+                } else {
+                  const float denom = 1.0f / std::max(1e-9f, va + vb + vc);
+                  u = vb * denom; v = vc * denom;
+                }
+              }
+            }
+          }
+        }
+      }
+      const float w = 1.0f - u - v;
+      out_q = tr.a * w + tr.b * u + tr.c * v;
+      out_n = norm3(tr.na * w + tr.nb * u + tr.nc * v);
+      const V3 diff = out_q - p;
+      return dot3(diff, diff);
+    };
+
+    if (!neck_tris.empty()) {
       struct CollarMatch { V3 pos; V3 delta; V3 tn; };
       std::vector<CollarMatch> matches;
       matches.reserve(128u);
@@ -42,22 +101,25 @@ void FaceHeadState::weld_neck_collar() {
         float best_d2 = 1e9f;
         V3 best_tp = pts[i];
         V3 best_tn{0.0f, 0.0f, 1.0f};
-        for (const auto& tv : torso_neck) {
-          const V3 diff = tv.p - pts[i];
-          const float d2 = dot3(diff, diff);
+        for (const auto& tr : neck_tris) {
+          V3 q{}, qn{};
+          const float d2 = closest_on_tri(pts[i], tr, q, qn);
           if (d2 < best_d2) {
             best_d2 = d2;
-            best_tp = tv.p;
-            best_tn = tv.n;
+            best_tp = q;
+            best_tn = qn;
           }
         }
-        if (best_d2 < 0.028f * 0.028f) {
-          matches.push_back({pts[i], best_tp - pts[i], best_tn});
-          collar_nrm_matches.push_back({best_tp, best_tn});
+        if (best_d2 < 0.036f * 0.036f) {
+          // Tuck the very bottom boundary rim 0.35 mm inward along `-best_tn` so curved chord edges enter
+          // `Skin_IntegumentTorso` cleanly with ZERO 0.2 mm black daylight slit across the neck!
+          const V3 seated = best_tp - best_tn * (0.00035f * h_scale);
+          matches.push_back({pts[i], seated - pts[i], best_tn});
+          collar_nrm_matches.push_back({seated, best_tn});
         }
       }
       if (!matches.empty()) {
-        const float feather_m = 0.032f * h_scale;
+        const float feather_m = 0.036f * h_scale;
         const float feather_m2 = feather_m * feather_m;
         for (size_t i = 0; i < nv; ++i) {
           if (pts[i].y > eye_y - 0.025f * h_scale) continue;

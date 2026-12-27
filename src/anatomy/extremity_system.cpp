@@ -579,8 +579,27 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       mesh.vertex_joint_id[li] = atlas->joint_id_a[oi];
       mesh.vertex_joint_id_b[li] = atlas->joint_id_b[oi];
       mesh.vertex_joint_w_a[li] = static_cast<float>(atlas->joint_w_a[oi]) / 255.0f;
-      // Subtle ambient shading in proximal finger/toe webspaces; crisp bright keratin on nails
-      const float ao = is_nail ? 0.96f : ((atlas->digit_id[oi] > 0u && atlas->phal_id[oi] == 1u) ? 0.84f : 0.93f);
+      // Anatomical interdigital webspace AO, subtle PIP/DIP knuckle-crease shading & crisp bright keratin nails!
+      float ao = 0.94f;
+      if (is_nail) {
+        const float cut_ao = 1.0f - smoothstep01(0.0f, 0.14f, mesh.vertex_uv[li * 2u + 1u]);
+        ao = 0.97f - 0.14f * cut_ao;
+      } else if (hands) {
+        const uint8_t dig = atlas->digit_id[oi];
+        const uint8_t ph = atlas->phal_id[oi];
+        if (dig > 0u) {
+          // Proximal finger webspaces (`ph == 1`) & PIP/DIP knuckle fold modulation (`ph == 2..3`)
+          const float web_ao = (ph == 1u) ? 0.12f : 0.03f;
+          const float crease_w = 0.5f + 0.5f * std::sin(pts[oi].y * 320.0f + static_cast<float>(dig) * 1.1f);
+          ao = 0.93f - web_ao - 0.038f * crease_w * ((ph >= 1u && ph <= 2u) ? 1.0f : 0.45f);
+        } else {
+          // Subtle palmar cup & dorsal metacarpal gutter shading
+          const float palm_w = smoothstep01(-0.02f * h_scale, 0.02f * h_scale, -pts[oi].z);
+          ao = 0.94f - 0.045f * palm_w;
+        }
+      } else {
+        ao = (atlas->digit_id[oi] > 0u && atlas->phal_id[oi] == 1u) ? 0.84f : 0.93f;
+      }
       mesh.vertex_ao[li] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 140L, 252L));
     }
 

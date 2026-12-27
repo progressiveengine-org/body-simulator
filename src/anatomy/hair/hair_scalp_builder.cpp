@@ -254,11 +254,17 @@ void HairBuildState::build_scalp_layer() {
             const float is_front = smoothstep01(0.18f, 0.65f, surf_n.z);
             const float root_arch = (k <= 2) ? (near_part * (1.0f - 0.45f * static_cast<float>(k - 1))) : 0.0f;
 
+            // For swept-back low-gravity male styles (Lukas!), lift frontal hairline strands UP & ACROSS
+            // off the open forehead rather than hanging spiky bangs down toward the eyebrows!
+            const float sweep_up_front = smoothstep01(0.55f, 0.85f, cfg.sweep_back) *
+                                         (1.0f - smoothstep01(0.20f, 0.42f, cfg.gravity)) * is_front;
             V3 flow{
-                side_sign * (0.34f + 0.42f * (1.0f - cur_top) + 0.60f * is_front) * (1.0f - 0.55f * root_arch) -
-                    cfg.sweep_side * cur_top * 0.85f + rand_x,
-                -0.88f * (0.35f + 0.65f * cfg.gravity) - 0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) + 0.32f * root_arch,
-                -(0.48f + 0.85f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) - 0.98f * is_front - 0.45f * root_arch + rand_z,
+                side_sign * (0.34f + 0.42f * (1.0f - cur_top) + 0.45f * is_front) * (1.0f - 0.55f * root_arch) -
+                    cfg.sweep_side * (cur_top * 0.85f + sweep_up_front * 1.10f) + rand_x,
+                -0.88f * (0.35f + 0.65f * cfg.gravity) - 0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) +
+                    0.32f * root_arch + 1.15f * sweep_up_front,
+                -(0.48f + 0.95f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) -
+                    (0.98f + 0.48f * sweep_up_front) * is_front - 0.45f * root_arch + rand_z,
             };
             const float along_n = dot3(flow, surf_n);
             V3 tang_dir = norm3(flow - surf_n * along_n);
@@ -533,10 +539,11 @@ void HairBuildState::build_scalp_layer() {
               spine.push_back(q);
             }
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
-            const float b_rad = (0.00018f + 0.00010f * rand01(bseed + 10u)) * shaft_scale * h_scale;
+            // Delicate fine rooted baby hairs with deep root-to-mid AO (0.16..0.44 -> ZERO silvery-white frosted forehead stripe!)
+            const float b_rad = (0.00010f + 0.00006f * rand01(bseed + 10u)) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, spine, b_rad, 1.05f, b_mat, 4u, 4u, 1.0f,
-                0.24f, 0.64f, rand_signed(bseed + 5u) * 0.08f);
+                0.16f, 0.42f, rand_signed(bseed + 5u) * 0.06f);
             ++res.scalp_strands;
           }
         }
@@ -595,33 +602,31 @@ void HairBuildState::build_scalp_layer() {
         }
 
         // Layer C3 (Stage 4.40 Backlit Crown & Temporal Silhouette Flyaway Halo):
-        // 160 gossamer micro-flyaways arching 2.5-6.5 mm off the outer crown & temple silhouette catch Chiang TT
-        // rim transmission and break up the CG helmet silhouette in studio & overcast daylight portraits!
+        // Subtle gossamer micro-flyaways hugging 1.2-3.6 mm off the crown silhouette (ZERO tall spiky wire hoops!)
         if (!scalp_samp.empty()) {
-          const float halo_base = (cfg.gather != GatherKind::None) ? 280.0f : 180.0f;
-          const size_t n_halo = static_cast<size_t>(std::max(48.0f, halo_base * dens_sc * (1.0f - 0.55f * hair_wet)));
+          const float halo_base = (cfg.gather != GatherKind::None) ? 140.0f : 65.0f;
+          const size_t n_halo = static_cast<size_t>(std::max(32.0f, halo_base * dens_sc * (1.0f - 0.55f * hair_wet)));
           for (size_t hi = 0; hi < n_halo; ++hi) {
             const uint32_t hseed = 0x4A10u + static_cast<uint32_t>(hi * 2246822519u);
             const auto smp = scalp_samp.sample(hseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
             const V3 rp = smp.pos - smp.nrm * (0.00025f * h_scale);
-            build_scalp_spine(smp.ref_vi, rp, hseed, true, 1.18f + 0.32f * rand01(hseed + 7u), spine);
+            build_scalp_spine(smp.ref_vi, rp, hseed, true, 1.06f + 0.16f * rand01(hseed + 7u), spine);
             if (spine.size() < 4u) continue;
-            // Gently bow the outer arc 3.2-8.2 mm outward along radial normal with organic flutter for sunlit backlit halo!
-            const float bow = ((cfg.gather == GatherKind::HighPonytail ? 0.0032f : 0.0024f) +
-                               0.0048f * rand01(hseed + 11u)) * h_scale;
+            const float bow = ((cfg.gather == GatherKind::HighPonytail ? 0.0016f : 0.0008f) +
+                               (cfg.gather == GatherKind::HighPonytail ? 0.0024f : 0.0014f) * rand01(hseed + 11u)) * h_scale;
             const float ph_f = rand01(hseed + 13u) * 2.0f * kPi;
             for (size_t k = 1u; k < spine.size(); ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(spine.size() - 1u);
               const V3 rdir = norm3(spine[k] - head_c);
               const V3 lat = norm3(cross3(rdir, V3{0.0f, 1.0f, 0.0f}));
               const float env = std::sin(u * kPi) * (0.45f + 0.55f * u);
-              spine[k] = spine[k] + rdir * (bow * env) + lat * (std::sin(u * 4.5f + ph_f) * 0.0024f * env * h_scale);
+              spine[k] = spine[k] + rdir * (bow * env) + lat * (std::sin(u * 4.5f + ph_f) * 0.0014f * env * h_scale);
             }
             const uint8_t h_mat = pick_strand_mat(hseed, rp, false);
-            const float h_rad = (0.00021f + 0.00013f * rand01(hseed + 15u)) * shaft_scale * h_scale;
+            const float h_rad = (0.00012f + 0.00007f * rand01(hseed + 15u)) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, spine, h_rad, 1.0f, h_mat, 4u, 4u, 1.0f,
-                0.35f, 0.96f, rand_signed(hseed + 17u) * 0.12f);
+                0.30f, 0.82f, rand_signed(hseed + 17u) * 0.10f);
             ++res.scalp_strands;
           }
         }

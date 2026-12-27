@@ -127,13 +127,13 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      // Reference Photo 1: voluminous wavy dirty-blonde parted on viewer's LEFT sweeping UP & BACK-RIGHT off forehead,
-      // neatly tapered around ears & mid-nape (ZERO bangs hanging into eyes, ZERO long nape mullet!)
-      c.len_top_m = 0.082f; c.len_side_m = 0.042f; c.len_back_m = 0.048f;
-      c.part_x = -0.036f; c.sweep_back = 0.78f; c.sweep_side = -0.82f;
-      c.gravity = 0.22f; c.lift_m = 0.028f; c.strand_rad_m = 0.00145f;
-      c.curl_boost = 0.26f; c.flyaway_frac = 0.14f;
-      c.base_clumps = 1440u; c.segs_per_strand = 11; c.ribbon_aspect = 1.72f;
+      // Reference Photo 1: clean European side-swept dirty-blonde parted on viewer's LEFT sweeping UP & BACK-RIGHT
+      // off an open forehead, neatly tapered around ears & upper nape (ZERO forehead bangs, ZERO nape mullet!)
+      c.len_top_m = 0.072f; c.len_side_m = 0.025f; c.len_back_m = 0.030f;
+      c.part_x = -0.034f; c.sweep_back = 0.86f; c.sweep_side = -0.95f;
+      c.gravity = 0.16f; c.lift_m = 0.020f; c.strand_rad_m = 0.00148f;
+      c.curl_boost = 0.22f; c.flyaway_frac = 0.04f;
+      c.base_clumps = 1520u; c.segs_per_strand = 10; c.ribbon_aspect = 1.80f;
       break;
     case HairStylePreset::ArtjomShortCrop:
       c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;
@@ -167,11 +167,11 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.base_clumps = 940u; c.segs_per_strand = 6;
       break;
     case HairStylePreset::HannahHighPonytail:
-      // Reference Photos 2 & 3: smooth sleek pulled-back golden-blonde crown with sunlit flyaway halo & lush ponytail!
+      // Reference Photos 2 & 3: smooth lush combed golden-blonde crown pulled neatly back into high ponytail (ZERO comb gaps!)
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
-      c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.011f; c.strand_rad_m = 0.00135f;
-      c.flyaway_frac = 0.20f; c.base_clumps = 1480u; c.segs_per_strand = 10; c.ribbon_aspect = 1.65f;
+      c.part_x = -0.012f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
+      c.gravity = 0.24f; c.lift_m = 0.013f; c.strand_rad_m = 0.00172f;
+      c.flyaway_frac = 0.12f; c.base_clumps = 1620u; c.segs_per_strand = 10; c.ribbon_aspect = 1.98f;
       c.gather = GatherKind::HighPonytail;
       break;
     case HairStylePreset::DocTrimmedSilver:

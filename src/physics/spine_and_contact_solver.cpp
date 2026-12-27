@@ -1088,9 +1088,9 @@ bool fill_named_body_pose(
     out_euler_deg[3]  = {-0.5f, -0.5f,  0.4f};
     out_euler_deg[4]  = { 0.0f, -1.0f,  0.4f};
     out_euler_deg[8]  = { -8.0f,-20.0f, -2.0f};  // Left arm (viewer's RIGHT) tucked cleanly inside 3:4 frame
-    out_euler_deg[9]  = {  2.0f,  3.0f,  2.0f};  // Right arm (viewer's LEFT) relaxed straight down
+    out_euler_deg[9]  = {  1.5f,  2.0f, -1.5f};  // Right arm (viewer's LEFT) relaxed straight down beside hip/gloves
     out_euler_deg[10] = {-34.0f,  0.0f,  0.0f};
-    out_euler_deg[11] = {-10.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = { -5.0f,  0.0f,  0.0f};
     out_euler_deg[14] = { 0.0f,  2.0f,   1.5f};
     out_euler_deg[15] = {-2.0f, -2.5f,  -1.8f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
@@ -1098,17 +1098,17 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "hannah_clinic_chest_clipboard" || preset_name == "hannah_ref2" || preset_name == "hannah_chest") {
-    // Reference Photo 3 (#07 Hannah Moeller #2): calm frontal infirmary stance, relaxed elbows resting across
-    // upper waist/lower abdomen holding compact angled brushed-aluminum clipboard cleanly BELOW chest/stethoscope!
+    // Reference Photo 3 (#07 Hannah Moeller #2): calm frontal infirmary stance, both forearms brought gently
+    // together across upper waist cradling compact diagonal brushed-aluminum clipboard cleanly below stethoscope!
     out_root_rot_deg  = { 0.4f,  0.0f,  0.0f};
     out_euler_deg[1]  = { 0.0f,  0.0f,  0.0f};
     out_euler_deg[2]  = { 0.5f,  0.0f,  0.0f};
     out_euler_deg[3]  = {-0.5f,  0.0f,  0.0f};
     out_euler_deg[4]  = { 0.5f,  0.0f,  0.0f};
-    out_euler_deg[8]  = {-10.0f,-22.0f,  4.0f};  // Left upper arm relaxed forward/inward
-    out_euler_deg[9]  = {-10.0f, 22.0f, -4.0f};  // Right upper arm mirrored forward/inward
-    out_euler_deg[10] = {-58.0f,  0.0f,  0.0f};  // Both forearms resting cleanly at upper waist cradling lower rim
-    out_euler_deg[11] = {-58.0f,  0.0f,  0.0f};
+    out_euler_deg[8]  = {-14.0f,-34.0f,  9.0f};  // Left upper arm adducted cleanly inward
+    out_euler_deg[9]  = {-14.0f, 34.0f, -9.0f};  // Right upper arm mirrored inward
+    out_euler_deg[10] = {-74.0f,  0.0f,  0.0f};  // Both forearms folded cozily across upper waist holding clipboard
+    out_euler_deg[11] = {-74.0f,  0.0f,  0.0f};
     out_euler_deg[14] = { 0.0f,  1.5f,   1.2f};
     out_euler_deg[15] = { 0.0f, -1.5f,  -1.2f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};

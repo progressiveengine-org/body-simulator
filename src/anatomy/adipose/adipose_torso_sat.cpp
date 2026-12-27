@@ -302,13 +302,50 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 const float d_ven = std::exp(-(dx_v * dx_v + dy_v * dy_v));
                 lm_disp -= (is_male ? 0.0014f : 0.0024f) * d_ven * (1.0f - 0.55f * smoothstep01(0.26f, 0.42f, bf));
               }
-              // (b) Suprasternal (jugular) notch & Mohrenheim deltopectoral groove on anterior upper thorax
-              if (yn_l > 1.33f && yn_l < 1.46f && zn_l > 0.025f) {
-                const float jug_w = std::exp(-std::pow((yn_l - 1.430f) / 0.018f, 2.0f)) *
-                                    std::exp(-std::pow(axn_l / 0.024f, 2.0f));
+              // (b) Suprasternal (jugular) notch, Sternocleidomastoid (SCM) V-tendons, lean S-curve clavicles,
+              //     supraclavicular fossae, Mohrenheim deltopectoral groove & subtle adult laryngeal contour!
+              if (yn_l > 1.33f && yn_l < 1.56f && zn_l > -0.025f) {
+                const float ant_mask = smoothstep01(-0.012f, 0.028f, zn_l);
+                const float jug_w = std::exp(-std::pow((yn_l - 1.432f) / 0.017f, 2.0f)) *
+                                    std::exp(-std::pow(axn_l / 0.023f, 2.0f)) * ant_mask;
                 const float dp_w = std::exp(-std::pow((yn_l - 1.372f) / 0.028f, 2.0f)) *
-                                   std::exp(-std::pow((axn_l - 0.118f) / 0.022f, 2.0f));
-                lm_disp -= (0.0022f * jug_w + 0.0018f * dp_w) * (0.45f + 0.55f * lean_vis);
+                                   std::exp(-std::pow((axn_l - 0.118f) / 0.022f, 2.0f)) * ant_mask;
+                lm_disp -= (0.0030f * jug_w + 0.0018f * dp_w) * (0.48f + 0.52f * lean_vis);
+
+                // Bilateral Sternocleidomastoid (SCM) V-tendons running from sternoclavicular joint up toward mastoid
+                if (yn_l > 1.420f && yn_l < 1.550f) {
+                  const float scm_u = clamp01((yn_l - 1.432f) / 0.112f);
+                  const float scm_x = 0.015f + 0.042f * scm_u;
+                  const float scm_env = smoothstep01(1.422f, 1.442f, yn_l) * (1.0f - smoothstep01(1.522f, 1.548f, yn_l));
+                  const float scm_ridge = std::exp(-std::pow((axn_l - scm_x) / 0.0125f, 2.0f)) * scm_env * ant_mask;
+                  const float post_tri = std::exp(-std::pow((axn_l - (scm_x + 0.028f)) / 0.018f, 2.0f)) *
+                                         scm_env * (1.0f - smoothstep01(1.485f, 1.525f, yn_l)) * ant_mask;
+                  const float scm_amp = (is_male ? 0.0021f : 0.0016f) * (0.42f + 0.58f * lean_vis);
+                  lm_disp += scm_amp * scm_ridge - 0.0020f * post_tri * (0.45f + 0.55f * lean_vis);
+
+                  // Subtle male laryngeal prominence (Adam's apple) vs slender female anterior-lateral neck contour
+                  if (is_male) {
+                    const float adams = std::exp(-std::pow((yn_l - 1.494f) / 0.012f, 2.0f)) *
+                                        std::exp(-std::pow(axn_l / 0.014f, 2.0f)) * smoothstep01(0.015f, 0.042f, zn_l);
+                    lm_disp += 0.0016f * adams * (0.50f + 0.50f * lean_vis);
+                  } else {
+                    const float neck_slim = smoothstep01(1.445f, 1.472f, yn_l) * (1.0f - smoothstep01(1.528f, 1.552f, yn_l)) *
+                                            (1.0f - smoothstep01(0.068f, 0.098f, axn_l));
+                    lm_disp -= 0.0024f * neck_slim * (0.45f + 0.55f * lean_vis);
+                  }
+                }
+
+                // Lean young/mid-adult gentle S-curve clavicle ridge & supraclavicular hollow (geriatric 64-92y uses Stage 4.25!)
+                const float non_ger = 1.0f - smoothstep01(64.0f, 82.0f, age_y);
+                if (non_ger > 0.02f && lean_vis > 0.05f && yn_l > 1.375f && yn_l < 1.468f && zn_l > 0.012f) {
+                  const float clav_y = 1.410f + 0.012f * std::sin(clamp01(axn_l / 0.145f) * kPi);
+                  const float clav_x = smoothstep01(0.018f, 0.038f, axn_l) * (1.0f - smoothstep01(0.135f, 0.168f, axn_l));
+                  const float clav_r = std::exp(-std::pow((yn_l - clav_y) / 0.011f, 2.0f)) * clav_x;
+                  const float sup_f  = std::exp(-std::pow((yn_l - (clav_y + 0.021f)) / 0.014f, 2.0f)) *
+                                       smoothstep01(0.032f, 0.055f, axn_l) * (1.0f - smoothstep01(0.115f, 0.148f, axn_l));
+                  const float inf_f  = std::exp(-std::pow((yn_l - (clav_y - 0.026f)) / 0.020f, 2.0f)) * clav_x;
+                  lm_disp += (0.0017f * clav_r - 0.0022f * sup_f - 0.0015f * inf_f) * ant_mask * lean_vis * non_ger;
+                }
               }
               // (c) Subtle Linea Alba & Linea Semilunaris athletic contour on lean abdomen (`bf < 0.24`)
               if (lean_vis > 0.02f && yn_l > 0.98f && yn_l < 1.22f && zn_l > 0.045f && axn_l < 0.115f) {

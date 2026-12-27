@@ -76,7 +76,7 @@ void emit_union_shield_patch(
       pt_on_coat(0.0f,-hh,       0.0046f),
       pt_on_coat(-hw, -hh * 0.16f, 0.0046f),
   };
-  emit_tube(props, rim, 0.0014f * h_scale, 0.0014f * h_scale, 6, true, m_gold, 2u, 0.96f);
+  emit_tube(props, rim, 0.0014f * h_scale, 0.0014f * h_scale, 6, true, m_gold, 2u, 0.99f);
 
   // Double gold V-chevrons + top diamond emblem inside the shield!
   for (int ci = 0; ci < 2; ++ci) {
@@ -86,11 +86,11 @@ void emit_union_shield_patch(
         pt_on_coat(0.0f,        yo - 0.0045f * h_scale, 0.0048f),
         pt_on_coat( hw * 0.58f, yo + 0.0042f * h_scale, 0.0048f),
     };
-    emit_tube(props, chev, 0.0013f * h_scale, 0.0013f * h_scale, 5, false, m_gold, 2u, 0.96f, true);
+    emit_tube(props, chev, 0.0013f * h_scale, 0.0013f * h_scale, 5, false, m_gold, 2u, 0.99f, true);
   }
   const V3 diam = pt_on_coat(0.0f, hh * 0.48f, 0.0050f);
   emit_box(props, diam, {0.707f, 0.707f, 0.0f}, {-0.707f, 0.707f, 0.0f}, {0.0f, 0.0f, 1.0f},
-           {0.0038f * h_scale, 0.0038f * h_scale, 0.0014f * h_scale}, m_gold, 2u, 0.96f);
+           {0.0038f * h_scale, 0.0038f * h_scale, 0.0014f * h_scale}, m_gold, 2u, 0.99f);
 }
 
 /// Emits an inner anterior waist belt (tactical nylon OR saddle leather) strictly UNDER open outerwear!
@@ -169,7 +169,7 @@ void emit_organic_nitrile_gloves(
   const uint8_t m_nitrile = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
   const float cx = cx_h * h_scale;
   const float yb = y_belt_h * h_scale;
-  const float z_belt = sample_garment_front_z(scrub_mesh, cx, yb, h_scale, 0.125f * h_scale) + 0.010f * h_scale;
+  const float z_belt = sample_garment_front_z(scrub_mesh, cx, yb, h_scale, 0.125f * h_scale) + 0.016f * h_scale;
 
   // 1. Folded overlapping nitrile palm & wrist cuff draped cleanly over the belt!
   constexpr int kU = 7;
@@ -280,7 +280,7 @@ void emit_hannah_chest_trauma_tools(
   // Brushed stainless pen clipped along outer-right edge of trauma pouch!
   emit_cylinder(props, {cx + 0.033f * h_scale, cy - 0.008f * h_scale, z_v + 0.009f * h_scale},
                 {cx + 0.033f * h_scale, cy + 0.058f * h_scale, z_v + 0.010f * h_scale},
-                0.0030f * h_scale, 0.0028f * h_scale, 8, true, m_stl, 2u, 0.96f);
+                0.0030f * h_scale, 0.0028f * h_scale, 8, true, m_stl, 2u, 0.92f);
 
   // Upper Velcro strip + matte-black D-ring directly ABOVE the chest trauma pouch (`+0.088f, 1.318f`)!
   const float vz_u = live_z_multi(vest_mesh, nullptr, nullptr, 0.088f, 1.318f, h_scale, 0.005f);
@@ -638,8 +638,8 @@ void emit_hannah_hero_props(
   // 3. Black Nylon Tactical Web Belt cinched strictly on WHITE SCRUB TUNIC *UNDER* open vest!
   emit_under_outer_waist_belt(props, sub, base_mesh, h_scale, 1.005f, true, 0.64f);
 
-  // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly over belt on viewer's LEFT!
-  emit_organic_nitrile_gloves(props, base_mesh, -0.068f, 1.005f, h_scale);
+  // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly over belt cleanly medial of vest pocket!
+  emit_organic_nitrile_gloves(props, base_mesh, -0.056f, 1.005f, h_scale);
 
   res.prop_primitives += 16u;
 }
@@ -753,12 +753,12 @@ void attach_hero_handheld_clipboard_after_pose(
     const V3 mid = (hand_l + hand_r) * 0.5f;
     const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.024f * h_scale;
     const V3 ctr{
-        mid.x - 0.042f * h_scale,
-        mid.y + 0.068f * h_scale,
+        mid.x - 0.038f * h_scale,
+        mid.y + 0.052f * h_scale,
         std::max(z_behind_hands, torso_z_max + 0.015f * h_scale),
     };
-    const V3 ax_r = norm3({0.90f, -0.34f, 0.25f});
-    const V3 ax_u = norm3({0.31f,  0.89f, -0.32f});
+    const V3 ax_r = norm3({0.86f, -0.44f, 0.24f});
+    const V3 ax_u = norm3({0.42f,  0.85f, -0.30f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 2u, true);
   }

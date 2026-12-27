@@ -235,18 +235,18 @@ void emit_tailored_collar(
   }
 
   if (gs.collar_style == CollarStyle::TurnedDownShirtCollar) {
-    // Stage 4.38 + Phase L&H-5 Tailored Two-Piece Folded Collar seated cleanly ABOVE trapezius/neck base
-    // with generous radial clearance over inner knit sweaters (ZERO buried collar inside neck/clavicles!)
+    // Stage 4.38 + Phase L&H-5.1 Tailored Sleek Two-Piece Folded Shirt/Coat Collar (sits flat & natural against
+    // neck/clavicles over crewneck knitwear — ZERO oversized stiff plastic shoulder wings!)
     constexpr int kU = 38;
     constexpr int kV = 10;
-    const float y_col_base = na.y_base + 0.002f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.86f * h_scale;
-    const float flap_drop = gs.collar_height_m * 0.94f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.88f * h_scale;
-    const float rx_c = rx0 + 0.015f * h_scale;
-    const float rz_c = rz0 + 0.020f * h_scale;
-    const float a_min = (gs.open_front ? 0.11f : 0.06f) * kPi;
-    const float a_max = (2.0f - (gs.open_front ? 0.11f : 0.06f)) * kPi;
+    const float y_col_base = na.y_base - 0.002f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.68f * h_scale;
+    const float flap_drop = gs.collar_height_m * 0.72f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.56f * h_scale;
+    const float rx_c = rx0 + 0.008f * h_scale;
+    const float rz_c = rz0 + 0.011f * h_scale;
+    const float a_min = (gs.open_front ? 0.13f : 0.06f) * kPi;
+    const float a_max = (2.0f - (gs.open_front ? 0.13f : 0.06f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
     std::vector<V3> nrms(pts.size());
     for (int r = 0; r <= kV; ++r) {
@@ -576,9 +576,17 @@ void append_draped_garment(
     const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
     const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
     const float v_drop = gs.v_neck ? gs.v_neck_depth_m : 0.022f;
-    const float neck_rim_y = 1.466f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
+    const float neck_rim_y = 1.466f - front_w * (gs.v_neck ? 0.026f : v_drop) * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
                            + 0.030f * smoothstep01(0.95f, 1.24f, r_nk);
     if (yh > neck_rim_y && r_nk < 1.26f) return false;
+    // True crisp triangular V-neck anterior opening (exposes solid dark-olive thermal under Hannah's white scrubs cleanly!)
+    if (gs.v_neck && zh > na.cz / h_scale + 0.012f) {
+      const float v_apex_y = 1.462f - gs.v_neck_depth_m;
+      if (yh > v_apex_y) {
+        const float v_half_w = 0.005f + (yh - v_apex_y) * 0.58f;
+        if (axh < v_half_w) return false;
+      }
+    }
 
     if (gs.racerback_tank) {
       // Sleeveless athletic tank / racerback cutout exposing deltoids, outer clavicles & scapular blades!

@@ -120,9 +120,14 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float cph = std::cos(ph), sph = std::sin(ph);
         const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
+        // Gently widen the equatorial sclera laterally (+2.3 mm beyond corneal limbus) so moist white sclera
+        // completely seals wide lateral palpebral fissures at any eye_size/gaze (ZERO red outer-corner socket gap!)
+        const float scl_seal = 1.0f + 0.19f * smoothstep01(theta_limbus, 1.05f, th) * std::fabs(cph);
+        const V3 p_scl = ec + right_g * (sth * cph * r_globe * scl_seal) +
+                         up_g * (sth * sph * r_globe) + gaze * (cth * r_globe);
         const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);
         const uint8_t ao_sc = static_cast<uint8_t>(std::clamp(std::lround(lid_ao * 244.0f), 148L, 250L));
-        push_v(ec + dir * r_globe, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc,
+        push_v(p_scl, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc,
                0.5f + r_uv * cph, 0.5f + r_uv * sph);
       }
     }

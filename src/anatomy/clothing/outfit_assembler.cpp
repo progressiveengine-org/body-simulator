@@ -143,18 +143,19 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.collar_clearance_m = 0.008f;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
-        // 1A. Inner olive-drab waffle-knit thermal crewneck triangle strictly INSIDE V-neck (ZERO shoulder poke-through!)
+        // 1A. Inner solid dark-olive waffle-knit thermal crewneck strictly UNDER white scrub V-neck
+        //     (matching chest_bridge = 0.94 & -5.2 mm offset -> ZERO white/olive z-fighting inside the V-neck!)
         GarmentSpec therm_neck{};
-        therm_neck.y_top_h = 1.472f;
-        therm_neck.y_bottom_h = 1.290f;
+        therm_neck.y_top_h = 1.474f;
+        therm_neck.y_bottom_h = 1.230f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.racerback_tank = true;  // Keeps olive knit strictly medial to shoulder deltoids!
-        therm_neck.offset_m = 0.0052f;
-        therm_neck.chest_bridge_01 = 0.45f;
+        therm_neck.offset_m = 0.0044f;
+        therm_neck.chest_bridge_01 = 0.94f;
+        therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
         therm_neck.hem_flare_m = 0.0f;
         therm_neck.collar_style = CollarStyle::RibbedCrewNeck;
-        therm_neck.collar_clearance_m = 0.008f;
+        therm_neck.collar_clearance_m = 0.007f;
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
@@ -169,20 +170,20 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
 
-        // 1C. Crisp trim white short-sleeve V-neck medical scrub tunic tailored neatly OVER olive sleeves & UNDER vest!
-        gs.v_neck = true; gs.v_neck_depth_m = 0.098f;
+        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (covers upper hips cleanly like Ref 2/3!)
+        gs.v_neck = true; gs.v_neck_depth_m = 0.124f;
         gs.emit_vneck_trim = true;
         gs.belt_cinch_pleats = true;
-        gs.emit_cuff_band = false;  // Crisp flat short-sleeve scrub hem (zero thick cuff ring!)
+        gs.emit_cuff_band = false;
         gs.y_top_h = 1.482f;
         gs.sleeve_min_y_h = 1.225f;
-        gs.y_bottom_h = 0.885f;
-        gs.offset_m = 0.0088f;
-        gs.sleeve_ease_m = 0.0098f;
+        gs.y_bottom_h = 0.838f;
+        gs.offset_m = 0.0098f;
+        gs.sleeve_ease_m = 0.0094f;
         gs.chest_bridge_01 = 0.94f;
         gs.hang_stiffness = 0.994f;
-        gs.waist_flare_m = 0.006f;
-        gs.hem_flare_m = 0.008f;
+        gs.waist_flare_m = 0.008f;
+        gs.hem_flare_m = 0.014f;
         break;
       }
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
@@ -524,6 +525,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     }
 
     if (!low_mesh.positions.empty()) {
+      // Remove external unclothed perineal/genital surface overlays when covered by lower garments
+      // (guarantees ZERO genital poke-through on denim jeans / scrub trousers in BS_EDITION=FULL!)
+      std::erase_if(skel.parts, [](const ProceduralBoneMesh& p) {
+        return p.name == "Skin_IntegumentPerineal" || p.name == "Adipose_PerinealGenital";
+      });
       res.total_vertices_added += low_mesh.positions.size() / 3u;
       res.total_triangles_added += low_mesh.indices.size() / 3u;
       ++res.layers_built;
@@ -552,15 +558,16 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     bool emit_outer = true;
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat:
-        os.y_bottom_h = 0.835f; os.y_top_h = 1.496f; os.sleeve_min_y_h = 0.855f;
-        os.open_front = true; os.front_gap_m = 0.046f;
-        os.offset_m = 0.0215f; os.sleeve_ease_m = 0.0125f;
-        os.waist_flare_m = 0.015f; os.hem_flare_m = 0.019f;
+        // Trim tailored European boiled-wool work coat (lean student shoulders, sleek flat collar, dark horn buttons!)
+        os.y_bottom_h = 0.840f; os.y_top_h = 1.490f; os.sleeve_min_y_h = 0.855f;
+        os.open_front = true; os.front_gap_m = 0.042f;
+        os.offset_m = 0.0148f; os.sleeve_ease_m = 0.0108f;
+        os.waist_flare_m = 0.012f; os.hem_flare_m = 0.015f;
         os.emit_lapel_buttons = true;
         os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!
         os.straight_placket = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.058f; os.collar_clearance_m = 0.014f;
+        os.collar_height_m = 0.044f; os.collar_clearance_m = 0.010f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         os.y_bottom_h = 0.89f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 1.06f;

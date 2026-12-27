@@ -26,23 +26,26 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      id.face_width = -0.18f;
-      id.face_length = 0.04f;
-      id.jaw_width = -0.22f;
-      id.jaw_angle = 0.14f;
-      id.chin_projection = 0.16f;
-      id.cheekbone_height = 0.34f;
-      id.cheekbone_width = 0.18f;
-      id.brow_ridge = 0.24f;
-      id.eye_size = 0.26f;
-      id.nose_bridge_height = 0.24f;
-      id.nose_width = -0.20f;
-      id.nose_length = 0.04f;
-      id.upper_lip_fullness = -0.02f;
-      id.lower_lip_fullness = 0.04f;
-      facs.au12_smile_l = 0.24f;
-      facs.au12_smile_r = 0.24f;
-      facs.au6_cheek_raiser = 0.12f;
+      // Photo-calibrated Reference Photo 1 proportions: balanced 1:1:1 thirds, crisp square jaw, straight nose, warm subtle smile!
+      id.face_width = -0.06f;
+      id.face_length = -0.28f;
+      id.jaw_width = 0.08f;
+      id.jaw_angle = 0.22f;
+      id.chin_projection = 0.14f;
+      id.cheekbone_height = 0.30f;
+      id.cheekbone_width = 0.22f;
+      id.brow_ridge = 0.22f;
+      id.eye_size = 0.36f;
+      id.nose_bridge_height = 0.18f;
+      id.nose_width = -0.14f;
+      id.nose_length = -0.26f;
+      id.nose_tip_tilt = 0.10f;
+      id.mouth_width = 0.28f;
+      id.upper_lip_fullness = 0.10f;
+      id.lower_lip_fullness = 0.16f;
+      facs.au12_smile_l = 0.26f;
+      facs.au12_smile_r = 0.26f;
+      facs.au6_cheek_raiser = 0.14f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -119,26 +122,29 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      id.face_width = -0.34f;
-      id.face_length = 0.02f;
-      id.jaw_width = -0.62f;
-      id.jaw_angle = -0.24f;
-      id.chin_projection = 0.08f;
-      id.cheekbone_height = 0.42f;
-      id.cheekbone_width = 0.04f;
-      id.eye_size = 0.48f;
-      id.eye_tilt = 0.14f;
-      id.nose_bridge_height = 0.16f;
-      id.nose_width = -0.36f;
-      id.nose_tip_tilt = 0.14f;
-      id.mouth_width = -0.14f;
-      id.upper_lip_fullness = 0.06f;
-      id.lower_lip_fullness = 0.12f;
-      // Calm alert wide-eyed surgeon gaze matching char_07_hannah_moeller.jpg
-      facs.au1_inner_brow_raise = 0.08f;
-      facs.au2_outer_brow_raise = 0.08f;
-      facs.au12_smile_l = 0.05f;
-      facs.au12_smile_r = 0.05f;
+      // Photo-calibrated Reference Photos 2 & 3 proportions: delicate heart-oval chin, soft cheeks, open almond eyes, soft full lips!
+      id.face_width = -0.16f;
+      id.face_length = -0.34f;
+      id.jaw_width = -0.44f;
+      id.jaw_angle = -0.18f;
+      id.chin_projection = 0.04f;
+      id.cheekbone_height = 0.36f;
+      id.cheekbone_width = 0.14f;
+      id.eye_size = 0.44f;
+      id.eye_tilt = 0.12f;
+      id.nose_bridge_height = 0.10f;
+      id.nose_width = -0.28f;
+      id.nose_length = -0.30f;
+      id.nose_tip_tilt = 0.22f;
+      id.mouth_width = 0.18f;
+      id.upper_lip_fullness = 0.22f;
+      id.lower_lip_fullness = 0.28f;
+      // Calm alert poised nurse gaze with subtle soft relaxed lip corners matching Ref Photos 2 & 3
+      facs.au1_inner_brow_raise = 0.06f;
+      facs.au2_outer_brow_raise = 0.06f;
+      facs.au6_cheek_raiser = 0.10f;
+      facs.au12_smile_l = 0.12f;
+      facs.au12_smile_r = 0.12f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
@@ -542,7 +548,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
 
     // --- PART 1: 20 ORTHOGONAL CRANIOFACIAL IDENTITY AXES ---
     p.x *= (1.0f + 0.055f * clampf(id.face_width, -1.0f, 1.0f) * w_head_zone);
-    p.y += 0.010f * clampf(id.face_length, -1.0f, 1.0f) * w_head_zone * ((p.y - eye_y) / (0.11f * h_scale));
+    const float fl_clamped = clampf(id.face_length, -1.0f, 1.0f);
+    p.y += 0.010f * fl_clamped * w_head_zone * ((p.y - eye_y) / (0.11f * h_scale));
+    // Targeted lower-third chin/mandible shortening when `face_length < 0` (fixes elongated chin while keeping forehead tall!)
+    if (fl_clamped < -0.02f && p.y < mouth_ctr.y + 0.010f * h_scale) {
+      const float lo_third = (1.0f - smoothstep01(chin_pt.y - 0.015f * h_scale, mouth_ctr.y + 0.010f * h_scale, p.y));
+      p.y += (-fl_clamped) * 0.0145f * lo_third * w_head_zone * h_scale;
+    }
 
     // Jaw width, mandibular angle & chin projection
     if (w_jaw > 0.02f) {

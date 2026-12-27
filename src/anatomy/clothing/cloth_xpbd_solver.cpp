@@ -475,13 +475,21 @@ void simulate_single_garment_layer(
         ++rep.ribbing_edges;
       }
 
-      // Closed-Front Button Tension Bands (4 discrete chest/belly button levels -> subtle X-tension pleats!)
-      if (!lp.is_lower && !has_open_front && !is_arm_v[a] && !is_arm_v[b] &&
+      // Closed-Front Button Tension Bands ONLY on woven button-down shirts (NEVER on crewneck knits,
+      // waffle thermals, or pullover medical V-neck scrubs which have zero front buttons!)
+      const bool is_button_front_shirt =
+          !is_knit_mat &&
+          (lp.prof.weave_class == FabricWeaveClass::LightCottonScrub) &&
+          opt.outfit != CharacterOutfitPreset::HannahSurgeonScrubsVest &&
+          opt.outfit != CharacterOutfitPreset::KatjaTraumaScrubs &&
+          opt.outfit != CharacterOutfitPreset::MeiLinUndergroundScrubs &&
+          opt.outfit != CharacterOutfitPreset::LukasCouncilCoat;
+      if (is_button_front_shirt && !lp.is_lower && !has_open_front && !is_arm_v[a] && !is_arm_v[b] &&
           pm.z > 0.035f * h_scale && std::fabs(pm.x) < 0.085f * h_scale && c_weft > 0.60f &&
           rel_ym > 0.16f && rel_ym < 0.78f) {
         const float btn_wave = std::fabs(std::sin(rel_ym * 4.0f * kPi));
         if (btn_wave < 0.24f) {
-          rest_l *= 0.978f;
+          rest_l *= 0.984f;
         }
       }
     }

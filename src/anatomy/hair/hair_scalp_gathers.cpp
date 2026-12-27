@@ -193,33 +193,39 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
     std::vector<V3> wisp_sp;
     for (int side = 0; side < 2; ++side) {
       const float s = (side == 0) ? 1.0f : -1.0f;
-      constexpr int kWispsPerSide = 24;
+      const bool tidy_ponytail = (cfg.gather == GatherKind::HighPonytail);
+      const int kWispsPerSide = tidy_ponytail ? 12 : 24;
       for (int wi = 0; wi < kWispsPerSide; ++wi) {
         const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 32 + wi) * 668265263u);
-        const float fw = static_cast<float>(wi) / static_cast<float>(kWispsPerSide - 1);
+        const float fw = static_cast<float>(wi) / static_cast<float>(std::max(1, kWispsPerSide - 1));
         const V3 root_w{
-            s * (ear_x_root - 0.007f * h_scale + rand_signed(wseed + 1u) * 0.0045f * h_scale),
-            ear_max_y + (0.004f + 0.024f * fw) * h_scale,
-            ear_z_ant + (0.006f + 0.016f * rand01(wseed + 2u)) * h_scale,
+            s * (ear_x_root - 0.007f * h_scale + rand_signed(wseed + 1u) * 0.0040f * h_scale),
+            ear_max_y + (0.004f + 0.020f * fw) * h_scale,
+            ear_z_ant + (0.005f + 0.012f * rand01(wseed + 2u)) * h_scale,
         };
-        const float wlen = (0.036f + 0.048f * rand01(wseed + 3u)) * h_scale;
+        // Short tucked wisps on Hannah's clinical ponytail (ZERO long stray noodles dangling past left ear!)
+        const float wlen = (tidy_ponytail ? (0.016f + 0.014f * rand01(wseed + 3u))
+                                          : (0.036f + 0.048f * rand01(wseed + 3u))) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
         wisp_sp.clear();
         constexpr int kWS = 8;
         for (int k = 0; k <= kWS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kWS);
           V3 q = root_w + V3{
-              s * (0.0032f * std::sin(u * kPi) + 0.0022f * std::sin(u * 2.4f * kPi + wph)) * h_scale,
+              s * (0.0018f * std::sin(u * kPi) + 0.0014f * std::sin(u * 2.4f * kPi + wph)) * h_scale,
               -wlen * u,
-              (0.0080f * std::sin(u * kPi * 0.85f) - 0.0045f * u * u) * h_scale,
+              (tidy_ponytail ? (-0.010f * u) : (0.0080f * std::sin(u * kPi * 0.85f) - 0.0045f * u * u)) * h_scale,
           };
-          q = collider.push_outside(q, (0.0012f + 0.0026f * u) * h_scale);
+          q = collider.push_outside(q, (0.0009f + 0.0014f * u) * h_scale);
           wisp_sp.push_back(q);
         }
         const uint8_t w_mat = pick_strand_mat(wseed, root_w, false);
         emit_tapered_strand_tube(
-            scalp_mesh, wisp_sp, (0.00030f + 0.00016f * rand01(wseed + 6u)) * shaft_scale * h_scale, 1.18f, w_mat, 4u, 4u, 1.0f,
-            0.28f, 0.94f, rand_signed(wseed + 5u) * 0.11f);
+            scalp_mesh, wisp_sp,
+            (tidy_ponytail ? (0.00016f + 0.00008f * rand01(wseed + 6u))
+                           : (0.00030f + 0.00016f * rand01(wseed + 6u))) * shaft_scale * h_scale,
+            1.12f, w_mat, 4u, 4u, 1.0f,
+            0.22f, tidy_ponytail ? 0.62f : 0.94f, rand_signed(wseed + 5u) * 0.09f);
         ++res.scalp_strands;
       }
     }
