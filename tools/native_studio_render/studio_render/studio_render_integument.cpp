@@ -393,8 +393,10 @@ void eval_head(
                     orep.layers_built, orep.total_triangles_added);
       }
       if (!disable_skin_maps) {
+        // Synthesize up to 2048px optical iris/sclera atlas at 4K skin resolution (16x eye pixel density for 2K/8K macro!)
+        const int eye_map_res = std::clamp(skin_map_res / 2, 512, 2048);
         active_skin_map_params = bs::render::build_procedural_skin_map_params(
-            g, gt_inst, active_skp, frep, skin_map_res, 512);
+            g, gt_inst, active_skp, frep, skin_map_res, eye_map_res);
         if (beard_override_01 >= 0.0f) active_skin_map_params.beard_shadow_01 = beard_override_01;
         if (has_clinical_disease) {
           const auto& vis = active_clin_panel.visual;

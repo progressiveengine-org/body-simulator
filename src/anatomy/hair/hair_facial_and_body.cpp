@@ -105,9 +105,10 @@ void HairBuildState::build_eyebrows_layer() {
         //   Female (Ref 2 & 3 Hannah): classic softly full gently-arched Nordic brow peaking near 64%!
         const float arch_c = is_male
                                  ? (0.0020f * std::sin(std::pow(ax_01, 1.15f) * kPi * 0.90f) - 0.0014f * ax_01 * ax_01 - 0.0005f * (1.0f - ax_01) * (1.0f - ax_01))
-                                 : (0.0052f * std::sin(std::pow(ax_01, 1.24f) * kPi * 0.92f) - 0.0026f * ax_01 * ax_01 - 0.0009f * (1.0f - ax_01) * (1.0f - ax_01));
-        const float arch_y = eye_y_ref + ((is_male ? 0.0112f : 0.0132f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0052f : 0.0048f) * (0.86f + 0.14f * std::sin(ax_01 * kPi * 0.75f)) *
+                                 : (0.0056f * std::sin(std::pow(ax_01, 1.24f) * kPi * 0.92f) - 0.0028f * ax_01 * ax_01 - 0.0010f * (1.0f - ax_01) * (1.0f - ax_01));
+        // Clean open upper-lid platform above Hannah's supratarsal crease (2K head scan calibrated!)
+        const float arch_y = eye_y_ref + ((is_male ? 0.0116f : 0.0150f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0044f : 0.0045f) * (0.86f + 0.14f * std::sin(ax_01 * kPi * 0.75f)) *
                              (1.0f - 0.62f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth Gaussian perimeter feathering + soft organic medial head taper (ZERO boxy cutoff edges!)
@@ -115,7 +116,7 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology) {
           const float v_norm = dy_b / std::max(0.0011f * h_scale, half_h * 1.15f);
           const float v_edge = (v_norm < 1.15f) ? std::exp(-v_norm * v_norm * 1.65f) : 0.0f;
-          const float med_fade = 0.08f + 0.92f * smoothstep01(0.0f, 0.34f, ax_01);
+          const float med_fade = 0.06f + 0.94f * smoothstep01(0.0f, 0.38f, ax_01);
           const float tail_fade = (1.0f - 0.56f * smoothstep01(0.72f, 1.0f, ax_01)) *
                                   (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
                                   (1.0f - 0.32f * ger_thin);

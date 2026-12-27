@@ -635,16 +635,17 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                   (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f) -
                   lip.white_roll_01 * (0.045f + 0.055f * mel_shield);
 
-      // Fine crisp multi-scale natural MC1R/IRF4 ephelides freckles (concentrated over nasal bridge & upper malar, Ref 2 & 3!)
-      const float freck_zone = clamp01(nose_bridge_m * 1.32f + nose_tip_m * 0.85f + medial_cheek_m * 1.18f +
-                                       malar_m * 0.72f + forehead_m * 0.16f) * non_lip * (1.0f - 0.88f * periorb_m);
+      // Fine crisp multi-scale natural MC1R/IRF4 ephelides freckles calibrated to Hannah 2K head scan
+      // (spread warmly across nasal bridge, upper cheeks, forehead & subtle chin!)
+      const float freck_zone = clamp01(nose_bridge_m * 1.50f + nose_tip_m * 0.92f + medial_cheek_m * 1.38f +
+                                       malar_m * 0.88f + forehead_m * 0.56f + chin_m * 0.26f) * non_lip * (1.0f - 0.88f * periorb_m);
       if (p.freckle_01 > 0.02f && freck_zone > 0.02f && mel_shield > 0.05f) {
         const float f_warp_u = u + (n_med - 0.5f) * 0.009f + (n_fin - 0.5f) * 0.003f;
         const float f_warp_v = v + (n_fin - 0.5f) * 0.009f - (n_med - 0.5f) * 0.003f;
         const auto vf1 = voronoi2(f_warp_u * 118.0f, f_warp_v * 118.0f, p.seed + 811u);
         const auto vf2 = voronoi2(f_warp_u * 224.0f, f_warp_v * 224.0f, p.seed + 919u);
         const auto vf3 = voronoi2(f_warp_u * 355.0f, f_warp_v * 355.0f, p.seed + 977u);
-        const float f_clust = smoothstep01(0.26f, 0.72f, n_mac * 0.58f + n_med * 0.42f);
+        const float f_clust = smoothstep01(0.24f, 0.70f, n_mac * 0.58f + n_med * 0.42f);
         // Fine photographic golden-taupe sun-speckles (zero blurry orange blotches!)
         const float blob1 = (vf1.cell_id > (0.64f - 0.28f * p.freckle_01))
                                 ? (1.0f - smoothstep01(0.02f, 0.28f + 0.11f * vf1.cell_id, vf1.f1)) * (0.55f + 0.45f * vf1.cell_id)
@@ -656,7 +657,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                 ? (1.0f - smoothstep01(0.02f, 0.24f + 0.09f * vf3.cell_id, vf3.f1)) * (0.45f + 0.55f * vf3.cell_id)
                                 : 0.0f;
         const float fr_val = clamp01(blob1 * 0.74f + blob2 * 0.62f + blob3 * 0.48f) * f_clust * freck_zone * p.freckle_01 * mel_shield * (0.85f + 0.15f * pheo_boost);
-        mel += fr_val * 0.58f;
+        mel += fr_val * 0.66f;
       }
 
       // Mature solar lentigines (subtle age spots on 50y+ cheekbones & temples)

@@ -106,8 +106,8 @@ void HairBuildState::build_scalp_layer() {
           scalp_mesh.normals.push_back(f_nrm[vi].y);
           scalp_mesh.normals.push_back(f_nrm[vi].z);
           scalp_mesh.vertex_material.push_back(base_mat);
-          const int base_ao_lo = (cfg.gather == GatherKind::HighPonytail) ? 142 : 106;
-          scalp_mesh.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(static_cast<int>(base_ao_lo + fw * 52.0f), 98, 202)));
+          const int base_ao_lo = (cfg.gather == GatherKind::HighPonytail) ? 162 : 106;
+          scalp_mesh.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(static_cast<int>(base_ao_lo + fw * 48.0f), 98, 214)));
           scalp_mesh.vertex_joint_id.push_back(4u);
           scalp_mesh.vertex_joint_id_b.push_back(4u);
           scalp_mesh.vertex_joint_w_a.push_back(1.0f);
@@ -361,8 +361,8 @@ void HairBuildState::build_scalp_layer() {
             nxt = deflect_around_auricles(nxt);
             // Guarantee clean European barber neckline behind/below ears on tapered male cuts (ZERO dangling
             // dark curls below Lukas's earlobes even from longer upper-parietal strands sweeping backward!)
-            if (cfg.len_back_m < 0.075f && nxt.z < ear_z_ant + 0.014f * h_scale) {
-              const float min_nape_y = (cfg.len_back_m < 0.045f) ? (ear_min_y + 0.006f * h_scale) : (ear_min_y + 0.005f * h_scale);
+            if (cfg.len_back_m < 0.075f && nxt.z < ear_z_ant + 0.022f * h_scale) {
+              const float min_nape_y = (cfg.len_back_m < 0.045f) ? (ear_min_y + 0.007f * h_scale) : (ear_min_y + 0.008f * h_scale);
               if (nxt.y < min_nape_y) nxt.y = min_nape_y;
             }
 
@@ -591,8 +591,8 @@ void HairBuildState::build_scalp_layer() {
               }
               // Keep tapered male child tips neatly trimmed above earlobes (ZERO dark tendrils below Lukas's ear!)
               if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.075f &&
-                  q.z < ear_z_ant + 0.014f * h_scale && std::fabs(q.x) > 0.036f * h_scale) {
-                const float min_ch_y = ear_min_y + 0.003f * h_scale;
+                  q.z < ear_z_ant + 0.022f * h_scale && std::fabs(q.x) > 0.032f * h_scale) {
+                const float min_ch_y = ear_min_y + 0.007f * h_scale;
                 if (q.y < min_ch_y) q.y = min_ch_y;
               }
               child_spine.push_back(q);
@@ -610,8 +610,9 @@ void HairBuildState::build_scalp_layer() {
         }
 
         // Layer B2 (Stage 4.21 + 4.37 Narrow Natural Parting Seam): 540 crossing parting-zone root ribbons
-        // Guarantees a realistic 2-3 mm crown parting with ZERO bald pink stripe even on wet hair (`sheet7C`/`sheet17`)!
-        if (!parting_samp.empty()) {
+        // Skip on pulled-back `HighPonytail` (a pulled-back ponytail has NO center part; previously Layer B2 bypassed
+        // `female_hairline_arch` and created the sharp downward V-spike widow's peak on Hannah's center forehead!)
+        if (!parting_samp.empty() && cfg.gather != GatherKind::HighPonytail) {
           const size_t n_part = static_cast<size_t>(std::max(180.0f, 540.0f * dens_sc));
           for (size_t pi = 0; pi < n_part; ++pi) {
             const uint32_t pseed = 0x9A87u + static_cast<uint32_t>(pi * 2654435761u);
@@ -794,9 +795,9 @@ void HairBuildState::build_scalp_layer() {
               const float env = std::sin(u * kPi) * (0.45f + 0.55f * u);
               spine[k] = spine[k] + rdir * (bow * env) + lat * (std::sin(u * 4.5f + ph_f) * 0.0014f * env * h_scale);
               if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.075f &&
-                  spine[k].z < ear_z_ant + 0.014f * h_scale && std::fabs(spine[k].x) > 0.036f * h_scale &&
-                  spine[k].y < ear_min_y + 0.003f * h_scale) {
-                spine[k].y = ear_min_y + 0.003f * h_scale;
+                  spine[k].z < ear_z_ant + 0.022f * h_scale && std::fabs(spine[k].x) > 0.032f * h_scale &&
+                  spine[k].y < ear_min_y + 0.007f * h_scale) {
+                spine[k].y = ear_min_y + 0.007f * h_scale;
               }
             }
             const uint8_t h_mat = pick_strand_mat(hseed, rp, false);
