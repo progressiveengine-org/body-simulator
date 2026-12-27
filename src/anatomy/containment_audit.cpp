@@ -550,13 +550,14 @@ struct EnvelopeIndex {
       }
     }
 
-    // Outside ALL skin groups by > safe_r: report exact distance to global skin AABB (catastrophic poke-through!)
+    // Outside ALL skin groups by > safe_r (max safe_r = 2 * 18 mm = 36 mm):
+    // Keep far-outside floor strictly >= 37 mm so pulling skin closer into safe_r (< 36 mm) is strictly monotonic!
     const float dx = std::max({global_bmin.x - p.x, 0.0f, p.x - global_bmax.x});
     const float dy = std::max({global_bmin.y - p.y, 0.0f, p.y - global_bmax.y});
     const float dz = std::max({global_bmin.z - p.z, 0.0f, p.z - global_bmax.z});
     const float aabb_d = std::sqrt(dx * dx + dy * dy + dz * dz);
     best.found = true;
-    best.signed_dist_m = std::max(0.032f, aabb_d);
+    best.signed_dist_m = std::max(0.037f, aabb_d);
     best.abs_dist_m = best.signed_dist_m;
     best.closest_pt = p;
     best.skin_normal = {0.0f, 0.0f, 1.0f};
@@ -923,9 +924,9 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
         if (vertex_outside_partial_skin_cuffs(p, env)) continue;
 
         const auto h = env.query_union(p);
-        // Only apply local conformal splatting for genuine near-surface breaches (< 30 mm) —
+        // Only apply local conformal splatting for genuine near-surface breaches (<= max safe_r 36 mm) —
         // never distort unrelated skin toward a far-outside detached fallback coordinate!
-        if (!h.found || h.signed_dist_m <= -target_m || h.abs_dist_m > 0.030f) continue;
+        if (!h.found || h.signed_dist_m <= -target_m || h.abs_dist_m > 0.0365f) continue;
         const auto sgit = part_to_sg.find(h.skin_part_idx);
         if (sgit == part_to_sg.end()) continue;
 

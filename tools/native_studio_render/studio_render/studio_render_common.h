@@ -30,6 +30,7 @@
 
 #include "anatomy/adipose_fascia_system.h"
 #include "anatomy/clothing_props_system.h"
+#include "anatomy/clothing/cloth_xpbd_solver.h"
 #include "anatomy/containment_audit.h"
 #include "anatomy/extremity_system.h"
 #include "anatomy/face_head_system.h"
@@ -232,6 +233,7 @@ struct EvalContext {
   bs::physiology::SkinPhysiologyState active_skp{};
   bool opaque_living_skin_strip = false;
   bool mouth_open_live_strip = false;
+  bs::anatomy::CharacterOutfitPreset active_outfit = bs::anatomy::CharacterOutfitPreset::None;
 };
 
 // Flattened triangle soup of one or more assembled bodies, ready for GPU upload.

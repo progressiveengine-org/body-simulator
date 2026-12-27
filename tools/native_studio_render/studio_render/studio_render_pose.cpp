@@ -121,6 +121,26 @@ void eval_pose(
           bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, pe, pr, true, &g);
         }
       }
+      // Phase C1: Post-Pose Live-Gravity Anisotropic XPBD Cloth Relaxation!
+      // Runs AFTER skeletal LBS posing so coat hems hang vertically, bent elbows/knees buckle into
+      // 3D accordion creases, trousers stack above posed boots, and outer layers clear inner layers!
+      if (ctx.active_outfit != bs::anatomy::CharacterOutfitPreset::None) {
+        bs::anatomy::ClothXpbdOptions live_copt{};
+        live_copt.enable_xpbd_draping = true;
+        live_copt.subdivide_cloth_4x = false;  // Already 4x Loop-subdivided prior to LBS posing
+        live_copt.post_pose_live_mode = true;
+        live_copt.substeps = 20;
+        live_copt.constraint_iters = 2;
+        live_copt.outfit = ctx.active_outfit;
+        const auto lcrep = bs::anatomy::simulate_outfit_cloth_xpbd(sk, g, live_copt);
+        if (lcrep.executed) {
+          std::printf("[bs_studio_render] Phase C1 Live-Pose Cloth XPBD (%s): layers=%zu, disp=%.1f/%.1fmm, contacts=%zu, sc=%zu, plastic=%zu, pen=%.2fmm\n",
+                      pose_name.c_str(), lcrep.layers_simulated,
+                      lcrep.mean_displacement_mm, lcrep.max_displacement_mm,
+                      lcrep.substrate_contacts_resolved, lcrep.self_collisions_resolved,
+                      lcrep.plastic_creases_formed, lcrep.max_interlayer_penetration_after_mm);
+        }
+      }
     }
 }
 

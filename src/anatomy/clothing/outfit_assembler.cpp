@@ -3,6 +3,7 @@
  * Multi-layer adult clothing assembly (Base, Lower, Outer, Footwear, Props) and geometry auditor.
  */
 #include "anatomy/clothing/clothing_common.h"
+#include "anatomy/clothing/cloth_xpbd_solver.h"
 
 namespace bs::anatomy {
 
@@ -736,6 +737,29 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
   if (!base_mesh.positions.empty()) skel.parts.push_back(std::move(base_mesh));
   if (!low_mesh.positions.empty()) skel.parts.push_back(std::move(low_mesh));
   if (!out_mesh.positions.empty()) skel.parts.push_back(std::move(out_mesh));
+
+  // Phase C1: Anisotropic Multi-Layer XPBD Cloth Physics Draping, Contact, Belt Cinching & Boot Stacking!
+  if (opt.enable_cloth_xpbd) {
+    ClothXpbdOptions xopt{};
+    xopt.enable_xpbd_draping = true;
+    xopt.subdivide_cloth_4x = opt.subdivide_cloth_4x;
+    xopt.substeps = std::clamp(opt.cloth_xpbd_substeps, 4, 36);
+    xopt.outfit = outfit;
+    const auto xrep = simulate_outfit_cloth_xpbd(skel, genome, xopt);
+    res.xpbd_layers_simulated = xrep.layers_simulated;
+    res.xpbd_max_displacement_mm = xrep.max_displacement_mm;
+    if (xrep.subdivided) {
+      // Refresh exact vertex/triangle totals after 4x Loop-smoothed cloth shell subdivision
+      res.total_vertices_added = 0u;
+      res.total_triangles_added = 0u;
+      for (const auto& p : skel.parts) {
+        if (p.name.rfind("Clothing_", 0) == 0) {
+          res.total_vertices_added += p.positions.size() / 3u;
+          res.total_triangles_added += p.indices.size() / 3u;
+        }
+      }
+    }
+  }
 
   return res;
 }

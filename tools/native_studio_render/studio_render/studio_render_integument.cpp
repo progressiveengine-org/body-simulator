@@ -525,10 +525,15 @@ void eval_head(
         if (bs::anatomy::parse_outfit_preset(outfit_mode, op)) copt.outfit = op;
         copt.has_live_face_landmarks = frep.used_face_atlas;
         copt.live_face_landmarks = frep.live_landmarks;
+        copt.enable_cloth_xpbd = true;
+        copt.subdivide_cloth_4x = true;  // 4x Loop-smoothed cloth shells (~5 mm edges) for crisp studio folds!
+        copt.cloth_xpbd_substeps = pose_name.empty() ? 18 : 10;
         const auto crep = bs::anatomy::attach_clothing_and_props_to_skeleton(sk, g, gt_inst, copt);
         active_cloth_uniforms = crep.shader;
-        std::printf("[bs_studio_render] Attached Stage 4B Clothing & Props (%s, preset=%u, props=%zu): %zu layers, %zu tris\n",
+        ctx.active_outfit = crep.resolved_outfit;
+        std::printf("[bs_studio_render] Attached Stage 4B+C1 XPBD Clothing & Props (%s, preset=%u, xpbd=%zu, disp=%.1fmm, props=%zu): %zu layers, %zu tris\n",
                     outfit_mode.c_str(), static_cast<unsigned>(crep.resolved_outfit),
+                    crep.xpbd_layers_simulated, crep.xpbd_max_displacement_mm,
                     crep.prop_primitives, crep.layers_built, crep.total_triangles_added);
       }
     } else if (nasal_anatomy) {

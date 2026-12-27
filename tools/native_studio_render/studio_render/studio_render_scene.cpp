@@ -31,6 +31,7 @@ bs::anatomy::ProceduralSkeleton build_body(
   ctx.active_skp = {};
   ctx.mouth_open_live_strip = false;
   ctx.opaque_living_skin_strip = false;
+  ctx.active_outfit = bs::anatomy::CharacterOutfitPreset::None;
   ctx.gt_inst = *ctx.active_gt;
     if (has_character_preset) {
       if (sex_explicit) gt_inst.sex = male_flag ? bs::BiologicalSex::Male : bs::BiologicalSex::Female;

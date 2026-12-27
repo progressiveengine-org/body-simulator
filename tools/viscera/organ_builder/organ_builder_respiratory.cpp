@@ -79,6 +79,7 @@ void build_wave2_respiratory(OrganBuilderState& st) {
   auto& diaph_pm = st.diaph_pm;
   auto& diaph_pa = st.diaph_pa;
   auto& diaph_ctr_f23 = st.diaph_ctr_f23;
+  RespiratoryBuildContext rctx{};
   double& diaph_top_r = rctx.diaph_top_r;
   double& diaph_top_l = rctx.diaph_top_l;
   double diaph_top_c = 0.282;

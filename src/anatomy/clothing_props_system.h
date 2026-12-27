@@ -65,6 +65,9 @@ struct ClothingBuildOptions {
   bool include_props = true;
   bool has_live_face_landmarks = false;
   FaceAtlasLandmarks live_face_landmarks{};
+  bool enable_cloth_xpbd = true;        // Phase C1: multi-layer anisotropic XPBD cloth draping & contact
+  bool subdivide_cloth_4x = false;      // True = 4x Loop-smoothed cloth shells (offline studio); False = compact
+  int cloth_xpbd_substeps = 14;         // Initial standing XPBD relaxation substeps
 };
 
 struct ClothingBuildResult {
@@ -74,6 +77,8 @@ struct ClothingBuildResult {
   size_t total_vertices_added = 0u;
   size_t total_triangles_added = 0u;
   size_t prop_primitives = 0u;
+  size_t xpbd_layers_simulated = 0u;
+  float xpbd_max_displacement_mm = 0.0f;
 };
 
 struct ClothingAuditReport {
