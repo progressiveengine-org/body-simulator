@@ -452,10 +452,11 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
     add_box(out, xL - 0.08f, win_y0 - 0.04f, wz[0] - 0.04f, xL + 0.10f, win_y0 + 0.04f, wz[1] + 0.04f, kClinicWhiteCabinet, 0.80f);
     add_box(out, xL - 0.07f, win_y1 - 0.04f, wz[0] - 0.04f, xL + 0.04f, win_y1 + 0.04f, wz[1] + 0.04f, kClinicWhiteCabinet, 0.80f);
     const float zm = 0.5f * (wz[0] + wz[1]);
-    add_box(out, xL - 0.06f, win_y0, zm - 0.032f, xL + 0.03f, win_y1, zm + 0.032f, kClinicWhiteCabinet, 0.80f);
+    // Phase H4 Slimmer photographic clinic window mullions (0.020m / 0.015m -> delicate natural eye catchlight grid!)
+    add_box(out, xL - 0.06f, win_y0, zm - 0.020f, xL + 0.03f, win_y1, zm + 0.020f, kClinicWhiteCabinet, 0.82f);
     for (float fy : {0.42f, 0.76f}) {
       const float ty = win_y0 + (win_y1 - win_y0) * fy;
-      add_box(out, xL - 0.06f, ty - 0.024f, wz[0], xL + 0.03f, ty + 0.024f, wz[1], kClinicWhiteCabinet, 0.80f);
+      add_box(out, xL - 0.06f, ty - 0.015f, wz[0], xL + 0.03f, ty + 0.015f, wz[1], kClinicWhiteCabinet, 0.82f);
     }
     // Crisp German tilt-turn white window latch handle on center mullion!
     add_box(out, xL + 0.02f, win_y0 + 0.46f, zm - 0.014f, xL + 0.058f, win_y0 + 0.58f, zm + 0.014f, kClinicWhiteCabinet, 0.85f);
@@ -522,9 +523,11 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
       }
     }
   }
-  // White notice paper pinned beside green chalkboard & subtle cabinet glass-door vertical stile
+  // White notice paper pinned beside green chalkboard, clinic wall baseboard trim & subtle cabinet glass glare!
   add_box(out, 1.12f, floor_y + 1.56f, zB + 0.072f, 1.34f, floor_y + 1.84f, zB + 0.076f, kClinicWhiteCabinet, 0.94f);
   add_box(out, 1.40f, floor_y + 1.62f, zB + 0.072f, 1.64f, floor_y + 1.88f, zB + 0.076f, kClinicWhiteCabinet, 0.90f);
+  add_box(out, xL, floor_y, zB + 0.01f, xR, floor_y + 0.11f, zB + 0.032f, kClinicWoodTrim);
+  add_box(out, xR - 0.032f, floor_y, zB, xR, floor_y + 0.11f, zF, kClinicWoodTrim);
 
   // 5. Brushed Stainless Rolling Medical Trolley w/ Swivel Casters, Push Handle & Stacked Supply Bins in LOWER-LEFT!
   const float tx0 = -0.84f, tx1 = -0.34f, tz0 = -1.70f, tz1 = -1.00f;
@@ -712,8 +715,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
         wall = wall * (1.0f - 0.18f * grid);
       }
       sp.albedo = wall;
-      sp.roughness = 0.86f;
-      sp.spec_weight = 0.10f;
+      sp.roughness = 0.84f;
+      sp.spec_weight = 0.12f;
+      // Phase H4 Brushed matte European clinic lime-plaster micro-relief (removes synthetic flat polygon wall!)
+      const float pw_u = env_vnoise3(hit.pos * 42.0f) - 0.5f;
+      const float pw_v = env_vnoise3(hit.pos * 42.0f + V3{3.1f, 7.4f, 1.9f}) - 0.5f;
+      const Onb ob_w = Onb::from_normal(hit.n_shade);
+      sp.bump_n = norm3(hit.n_shade + ob_w.t * (pw_u * 0.045f) + ob_w.b * (pw_v * 0.045f));
       break;
     }
     case kClinicFloorLinoleum: {
@@ -747,18 +755,19 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWindowLight: {
-      // Authentic European courtyard outside clinic window: luminous warm-neutral overcast sky (eliminates green
-      // tree-tint bounce cast onto Hannah's face!) with gentle warm foliage hint visible in lower window panes.
-      const float sky_grad = smoothstep01(0.55f, 2.45f, hit.pos.y);
-      const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.6f, hit.pos.z * 2.2f});
-      const float out_leaf = smoothstep01(0.28f, 0.66f, tree_n) * (1.0f - smoothstep01(1.32f, 2.25f, hit.pos.y));
-      const float ext_bldg = (1.0f - smoothstep01(0.15f, 1.15f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
-      V3 win_tint = lerp3({0.64f, 0.61f, 0.55f}, {0.86f, 0.83f, 0.77f}, sky_grad);
-      win_tint = lerp3(win_tint, {0.58f, 0.61f, 0.48f}, out_leaf * 0.42f);
-      win_tint = lerp3(win_tint, {0.62f, 0.56f, 0.48f}, ext_bldg * 0.58f);
-      const float ext_dim = 1.0f - 0.34f * out_leaf - 0.36f * ext_bldg;
+      // Phase H4 Living European Overcast Sky + Soft Cloud & Courtyard Foliage Gradient inside clinic window
+      // (produces organic cloudy sky reflection inside Hannah's corneal catchlight instead of a flat white box!)
+      const float sky_grad = smoothstep01(0.45f, 2.40f, hit.pos.y);
+      const float cloud_n = env_fbm3({0.0f, hit.pos.y * 1.45f + 2.1f, hit.pos.z * 1.25f - 0.8f});
+      const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.8f, hit.pos.z * 2.4f});
+      const float out_leaf = smoothstep01(0.30f, 0.68f, tree_n) * (1.0f - smoothstep01(1.18f, 2.05f, hit.pos.y));
+      const float ext_bldg = (1.0f - smoothstep01(0.15f, 1.05f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
+      V3 win_tint = lerp3({0.72f, 0.74f, 0.78f}, {0.96f, 0.97f, 1.00f}, clamp01(sky_grad * 0.75f + cloud_n * 0.42f));
+      win_tint = lerp3(win_tint, {0.58f, 0.63f, 0.52f}, out_leaf * 0.36f);
+      win_tint = lerp3(win_tint, {0.64f, 0.60f, 0.54f}, ext_bldg * 0.48f);
+      const float ext_dim = 1.0f - 0.28f * out_leaf - 0.30f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {1.32f * win_tint.x * ext_dim, 1.29f * win_tint.y * ext_dim, 1.22f * win_tint.z * ext_dim};
+      sp.emissive = {1.34f * win_tint.x * ext_dim, 1.36f * win_tint.y * ext_dim, 1.38f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }

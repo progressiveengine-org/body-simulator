@@ -317,8 +317,8 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             const V3 rn = f_nrm[vi];
             const float ax = std::fabs(f_pos[vi].x) / h_scale;
             const float lat_f = 1.0f - smoothstep01(0.046f, 0.072f, ax);
-            const float oval_c = (0.0115f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
-                                  0.0055f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_f;
+            const float oval_c = (0.0028f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
+                                  0.0022f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_f;
             const float arch_m = (oval_c +
                                   0.0014f * std::sin(f_pos[vi].x * 110.0f + 0.7f) * lat_f +
                                   rand_signed(bseed + 1u) * 0.0016f) * h_scale;
@@ -399,6 +399,54 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
               (is_tendril ? (0.00011f + 0.00005f * rand01(nseed + 4u)) : (0.00014f + 0.00006f * rand01(nseed + 4u))) * shaft_scale * h_scale,
               1.08f, n_mat, 4u, 3u, 0.85f, 0.50f, 0.94f, rand_signed(nseed + 5u) * 0.10f);
           ++res.scalp_strands;
+        }
+        // Phase H4 Airy Loose Face-Framing Temple Flyaways & Breezy Side-Neck Wisps (Native `PtHairSeg` curves ONLY —
+        // ZERO triangle bloat! Matches the delicate airy strands outside temples & ears on Hannah 2K cyan silhouette!)
+        const int n_airy_side = static_cast<int>(std::max(28.0f, 110.0f * dens_sc));
+        for (int ai = 0; ai < n_airy_side; ++ai) {
+          const uint32_t aseed = 0x5F1Au + static_cast<uint32_t>((side * 256 + ai) * 2654435761u);
+          const bool is_upper_temple = (ai < n_airy_side / 2);
+          const float fa = rand01(aseed + 1u);
+          const V3 root_a = is_upper_temple
+                                ? V3{s * (ear_x_root - (0.006f + 0.014f * fa) * h_scale),
+                                     head_c.y + (0.018f + 0.048f * fa) * h_scale,
+                                     head_c.z + (0.018f - 0.026f * rand01(aseed + 2u)) * h_scale}
+                                : V3{s * (ear_x_root - (0.005f + 0.012f * fa) * h_scale),
+                                     ear_min_y + (0.014f - 0.022f * fa) * h_scale,
+                                     ear_z_post + (0.004f - 0.014f * rand01(aseed + 2u)) * h_scale};
+          const float alen = (is_upper_temple ? (0.055f + 0.052f * rand01(aseed + 3u))
+                                              : (0.070f + 0.068f * rand01(aseed + 3u))) * h_scale;
+          const float aph = rand01(aseed + 4u) * 2.0f * kPi;
+          const float sway = (0.007f + 0.012f * rand01(aseed + 5u)) * h_scale;
+          wisp_sp.clear();
+          constexpr int kAS = 9;
+          for (int k = 0; k <= kAS; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(kAS);
+            V3 q{};
+            if (is_upper_temple) {
+              // Sweeps lightly outward past upper temple into soft curved halo wisps
+              q = root_a + V3{
+                  s * (sway * std::sin(u * kPi * 0.85f) + 0.0032f * std::sin(u * 2.0f * kPi + aph) * h_scale),
+                  0.006f * std::sin(u * kPi) * h_scale - alen * 0.42f * u * u,
+                  -alen * (0.78f * u) + 0.004f * std::sin(u * kPi) * h_scale,
+              };
+            } else {
+              // Cascades softly down past earlobe & jaw side onto neck (matches bilateral loose wisps in 2K cyan silhouette!)
+              const float cheek_flare = (side == 1 ? 0.0095f : 0.0065f) * std::sin(u * kPi * 0.85f) * h_scale;
+              q = root_a + V3{
+                  s * (sway * (0.45f + 0.70f * std::sin(u * kPi * 0.92f)) + cheek_flare + 0.0035f * std::sin(u * 2.4f * kPi + aph) * h_scale),
+                  -alen * u,
+                  (0.011f * std::sin(u * kPi * 0.80f) - 0.009f * u * u) * h_scale,
+              };
+            }
+            if (q.y > head_c.y - 0.15f * h_scale) q = collider.push_outside(q, 0.0022f * h_scale);
+            wisp_sp.push_back(q);
+          }
+          const uint8_t a_mat = pick_strand_mat(aseed, root_a, false);
+          emit_native_hair_curve(
+              scalp_mesh, wisp_sp,
+              (0.000042f + 0.000024f * rand01(aseed + 6u)) * shaft_scale * h_scale,
+              a_mat, 4u, 3u, 0.80f, 0.56f, 0.96f, rand_signed(aseed + 7u) * 0.16f);
         }
       }
     }

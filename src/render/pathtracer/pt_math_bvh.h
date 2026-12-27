@@ -217,6 +217,26 @@ inline float schlick_fresnel(float cos_th, float f0) noexcept {
   return f0 + (1.0f - f0) * (m2 * m2 * m);
 }
 
+/// Phase H4 Physical Airy Two-Interface Thin-Film Spectral Reflectance (Belcour & Barla 2017):
+/// Models the ~95-110 nm biological precorneal tear-lipid layer (`n1 = 1.48` over `n2 = 1.337` aqueous tear)
+/// at `(650, 550, 460 nm)` for subtle lifelike pearlescent wet eye depth (zero synthetic soap-bubble rainbow!).
+inline V3 eval_thin_film_fresnel(float cos_i, float thickness_nm, float ior_film, float ior_sub) noexcept {
+  const float ci = clamp01(cos_i);
+  const float sin2_t = (1.0f - ci * ci) / std::max(1.0f, ior_film * ior_film);
+  const float ct = std::sqrt(std::max(0.01f, 1.0f - sin2_t));
+  const float r01 = (1.0f - ior_film) / (1.0f + ior_film);
+  const float r12 = (ior_film - ior_sub) / (ior_film + ior_sub);
+  const float r01_s = schlick_fresnel(ci, r01 * r01);
+  const float r12_s = schlick_fresnel(ct, r12 * r12);
+  const float amp = 2.0f * std::sqrt(std::max(0.0f, r01_s * r12_s));
+  const float opd = 2.0f * ior_film * thickness_nm * ct;
+  auto ch = [&](float wl_nm) noexcept -> float {
+    const float ph = (kTwoPi * opd / wl_nm) + kPi;  // Pi phase flip at air->lipid boundary
+    return clamp01(r01_s + r12_s + amp * std::cos(ph));
+  };
+  return {ch(650.0f), ch(550.0f), ch(460.0f)};
+}
+
 /// Henyey-Greenstein anisotropic phase function direction sampler (`g` in (-1, 1)).
 inline V3 sample_henyey_greenstein(const V3& d_in, float g, float u1, float u2) noexcept {
   float cos_th = 0.0f;

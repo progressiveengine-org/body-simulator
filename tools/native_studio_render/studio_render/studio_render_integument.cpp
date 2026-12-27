@@ -203,10 +203,10 @@ void eval_head(
       bs::physiology::PupilDynamicsInput p_in = pupil_in;
       if (!pupil_explicit) {
         // Couple physiological Watson & Yellott (2012) pupil reflex to actual scene ambient luminance!
-        // Soft indoor north-window clinic (~12 cd/m2) -> ~3.85 mm pupil (`pupil/iris ~ 0.34`, matching 2K eye crop 1:1!);
-        // sunlit outdoor courtyard (~450 cd/m2) -> ~2.9 mm photopic pupil!
+        // Bright north-facing hospital daylight window (~115 cd/m2) -> ~3.3 mm photopic pupil (`pupil/iris ~ 0.305`,
+        // matching `iris_2k.jpg` 1:1!); sunlit outdoor courtyard (~450 cd/m2) -> ~2.9 mm photopic pupil!
         if (ctx.opts.pt_env == "clinic_hannah" || ctx.opts.pt_hdri == "clinic") {
-          p_in.ambient_luminance_cd_m2 = 12.0f;
+          p_in.ambient_luminance_cd_m2 = 115.0f;
           p_in.override_luminance = true;
         } else if (ctx.opts.pt_env == "courtyard_lukas" || ctx.opts.pt_hdri == "courtyard") {
           p_in.ambient_luminance_cd_m2 = 450.0f;
@@ -304,6 +304,9 @@ void eval_head(
         }
         fopt.facs.gaze_yaw_deg = eff_gaze_yaw;
         fopt.facs.gaze_pitch_deg = eff_gaze_pitch;
+        if (gaze_camera) {
+          fopt.facs.vergence_dist_m = std::clamp(ctx.opts.dist, 0.35f, 6.0f);
+        }
         fopt.facs.blink_l = std::max(fopt.facs.blink_l, blink_01);
         fopt.facs.blink_r = std::max(fopt.facs.blink_r, blink_01);
       }

@@ -79,6 +79,7 @@ struct FacialExpressionFacs {
   float blink_r = 0.0f;               // [0..1] Right upper eyelid closure
   float gaze_yaw_deg = 0.0f;          // [-25..+25] horizontal eye gaze (+ = anatomical Left)
   float gaze_pitch_deg = 0.0f;        // [-18..+18] vertical eye gaze (+ = up)
+  float vergence_dist_m = 1.35f;      // Phase H4 binocular fixation distance in meters (0.68 m macro -> 2.63 deg/eye!)
 };
 
 /// GPU-ready clean-room Gullstrand physical iris & facial micro-detail shader uniforms.

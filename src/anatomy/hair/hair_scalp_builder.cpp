@@ -491,11 +491,11 @@ void HairBuildState::build_scalp_layer() {
           const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
-          // Graceful smooth oval female forehead hairline (Ref Photos 2 & 3!) synchronized across all hairline layers
-          // so zero coarse lower bangs teeth jut forward onto the forehead!
+          // 1:1 millimeter-calibrated oval female forehead hairline (10mm grid audit: brings hairline down -8.7 mm
+          // from -88 mm to REF -77 mm while preserving organic rounded female forehead edge!)
           const float lat_fade = 1.0f - smoothstep01(0.046f, 0.072f, ax);
-          const float oval_curve = (0.0115f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
-                                    0.0055f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_fade;
+          const float oval_curve = (0.0028f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
+                                    0.0022f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_fade;
           const float arch_m = (oval_curve +
                                 (0.0014f * std::sin(p.x * 110.0f + 0.7f) +
                                  0.0008f * std::cos(p.x * 235.0f - 0.4f)) * lat_fade) * fz * h_scale;

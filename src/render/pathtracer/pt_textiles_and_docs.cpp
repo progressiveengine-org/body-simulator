@@ -155,20 +155,23 @@ bool eval_pt_textile_or_gear_material(
     bool is_lukas_wool_coat = false;
 
     if (m == M::ClothLayer1Shirt && base_luma > 0.56f) {
-      // Crisp matte white surgical cotton scrub poplin + fine woven crosshatch grain + rich worn-cotton crease relief (Hannah!)
-      const float poplin_x = std::sin(hit.pos.x * 620.0f + hit.pos.z * 310.0f);
-      const float poplin_y = std::sin(hit.pos.y * 620.0f);
+      // Phase H4 Crisp matte white surgical cotton scrub poplin: 850-freq woven warp/weft thread relief +
+      // subtle worn-cotton crease folds + delicate stitched V-neck collar hem puckering near neckline!
+      const float poplin_x = std::sin(hit.pos.x * 860.0f + hit.pos.z * 420.0f);
+      const float poplin_y = std::sin(hit.pos.y * 860.0f);
       const float weft_xy = poplin_x * poplin_y;
       const float wrk_base = tx_vnoise3(hit.pos * 19.0f);
       const float wrk_x = (tx_vnoise3(hit.pos * 19.0f + V3{0.4f, 0.0f, 0.0f}) - wrk_base) * 5.2f +
                           (tx_vnoise3(hit.pos * 48.0f + V3{0.3f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
       const float wrk_y = (tx_vnoise3(hit.pos * 19.0f + V3{0.0f, 0.4f, 0.0f}) - wrk_base) * 5.2f +
                           (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
-      wv_u = poplin_x * 0.72f + wrk_x;
-      wv_v = poplin_y * 0.72f + wrk_y;
-      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.018f * weft_xy) * V3{0.97f, 0.96f, 0.94f};
+      const float stitch_band = smoothstep01(0.84f, 0.94f, hit.ao) * (1.0f - smoothstep01(0.95f, 0.99f, hit.ao));
+      const float stitch_dash = stitch_band * smoothstep01(0.15f, 0.72f, std::sin((hit.pos.x + hit.pos.y) * 540.0f));
+      wv_u = poplin_x * 0.85f + wrk_x + stitch_dash * 0.65f;
+      wv_v = poplin_y * 0.85f + wrk_y + stitch_band * std::sin(hit.pos.x * 180.0f) * 0.35f;
+      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.022f * weft_xy - 0.045f * stitch_dash) * V3{0.97f, 0.96f, 0.95f};
       custom_rough = 0.82f;
-      custom_sheen = 0.28f;
+      custom_sheen = 0.30f;
     } else if (m == M::ClothLayer2Trousers) {
       if (base_luma > 0.58f) {
         const float wrk_x = (tx_vnoise3(hit.pos * 20.0f + V3{0.4f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 20.0f)) * 3.6f;

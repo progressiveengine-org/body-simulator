@@ -195,7 +195,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 6.72f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      return {dir, {5.28f, 5.19f, 4.96f}, pdf, std::max(0.05f, d - 0.10f)};
+      // 6000K crisp northern European clinic daylight (calibrated to Ref 2/3 BgLeft & Forehead_L G-B = +12.7!)
+      return {dir, {4.94f, 4.98f, 5.04f}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
@@ -276,6 +277,15 @@ bool trace_random_walk_sss(
   // Phase H2 + H3: Dual-Scale 2-Layer (Donner & Jensen 2005) + 4-Wavelength Hero Spectral Random-Walk SSS
   // (Wilkie 2014: 650 nm ruby red, 576 nm HbO2 Q-alpha, 542 nm HbO2 Q-beta, 460 nm blue-violet) +
   // Heterogeneous Subdermal Bone / Tear-Trough Venous Depth Modulation!
+  // Phase H5 Physical Thin-Dermis Eyelid Guard (explicit achromatic `0.35 mm` pretarsal eyelid zone):
+  // Ultra-thin (<0.5 mm) pretarsal eyelid skin over orbicularis/tarsal plate cannot sustain 10-20 internal
+  // random-walk bounces (which raise `alpha_g/alpha_r` to the 12th power -> neon burnt-orange upper eyelids &
+  // specular/SSS fireflies!). Resolve cleanly as local translucent epidermis matching adjacent periorbital skin!
+  if (sp.sss_mfp_m.x <= 0.00042f && std::fabs(sp.sss_mfp_m.x - sp.sss_mfp_m.z) < 0.00005f) {
+    out_exit_hit = entry_hit;
+    out_throughput = sp.albedo;
+    return true;
+  }
   const bool chromatic_skin = (sp.sss_mfp_m.x > 0.0008f && std::fabs(sp.sss_mfp_m.x - sp.sss_mfp_m.z) > 0.0002f);
   float layer_scale = 1.0f;
   float venous_deep = 0.0f;

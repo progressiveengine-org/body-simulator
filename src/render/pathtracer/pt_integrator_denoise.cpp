@@ -59,22 +59,21 @@ inline V3 tonemap_agx_srgb(V3 x) noexcept {
       -0.0529716355144438f * v.x - 0.0980434501171241f * v.y + 1.15107367264116f * v.z,
   }, 0.0f, 1.0f);
 
-  // Pivoted AgX-Punchy filmic S-curve (hue-preserving around 0.50 midtone, closes ~12-pt contrast gap vs real 35mm!)
-  // followed by subtle Kodak Portra 400 cool deep shadow & creamy warm highlight roll-off.
-  o = {std::pow(o.x, 1.035f), std::pow(o.y, 1.035f), std::pow(o.z, 1.035f)};
+  // Balanced AgX-Natural portrait filmic S-curve (clean luminous fair skin midtones, crisp natural contrast
+  // without muddy shadow crush or yellow highlight cast — calibrated 1:1 to 2K/8K portrait reference!)
   const float luma0 = luminance3(o);
-  constexpr float kPunchGamma = 1.24f;
+  constexpr float kPunchGamma = 1.16f;
   const float luma_s = (luma0 < 0.5f)
                            ? (0.5f * std::pow(std::max(0.0f, 2.0f * luma0), kPunchGamma))
                            : (1.0f - 0.5f * std::pow(std::max(0.0f, 2.0f * (1.0f - luma0)), kPunchGamma));
   const float s_gain = (luma0 > 1e-5f) ? (luma_s / luma0) : 1.0f;
   o = clamp_v3(o * s_gain, 0.0f, 1.0f);
   const float luma = luminance3(o);
-  const float sh_toe = (1.0f - smoothstep01(0.02f, 0.28f, luma)) * smoothstep01(0.0f, 0.05f, luma);
-  const float hi_roll = smoothstep01(0.60f, 0.96f, luma);
-  o = o * lerp3({1.0f, 1.0f, 1.0f}, {0.965f, 0.988f, 1.028f}, sh_toe * 0.40f);
-  o = o * lerp3({1.0f, 1.0f, 1.0f}, {1.015f, 1.003f, 0.982f}, hi_roll * 0.35f);
-  return clamp_v3(lerp3({luma, luma, luma}, o, 1.10f), 0.0f, 1.0f);
+  const float sh_toe = (1.0f - smoothstep01(0.02f, 0.26f, luma)) * smoothstep01(0.0f, 0.05f, luma);
+  const float hi_roll = smoothstep01(0.62f, 0.96f, luma);
+  o = o * lerp3({1.0f, 1.0f, 1.0f}, {0.975f, 0.992f, 1.022f}, sh_toe * 0.34f);
+  o = o * lerp3({1.0f, 1.0f, 1.0f}, {1.004f, 1.001f, 0.996f}, hi_roll * 0.25f);
+  return clamp_v3(lerp3({luma, luma, luma}, o, 1.05f), 0.0f, 1.0f);
 }
 
 inline uint8_t srgb01_to_u8(float c) noexcept {
@@ -729,8 +728,17 @@ bool render_pathtraced_frame(
                   a_d = (kPi * 0.5f) - (kPi * 0.25f) * (lu / lv);
                 }
               }
-              float lx = r_d * std::cos(a_d);
-              float ly = r_d * std::sin(a_d);
+              // Phase H4 7-Blade Rounded Portrait Lens Diaphragm + Subtle Spherical Aberration Bright-Edge Bokeh!
+              const float r_abs = std::fabs(r_d);
+              const float r_sgn = (r_d < 0.0f) ? -1.0f : 1.0f;
+              const float r_norm = clamp01(r_abs / std::max(1e-6f, lens_r));
+              const float a_pos = (r_sgn < 0.0f) ? (a_d + kPi) : a_d;
+              constexpr float kSec = kTwoPi / 7.0f;
+              const float a_sec = std::fmod(a_pos + kTwoPi * 4.0f, kSec) - 0.5f * kSec;
+              const float hept_scale = std::cos(0.5f * kSec) / std::max(0.5f, std::cos(a_sec));
+              const float blade_r = lens_r * std::pow(r_norm, 0.90f) * (0.45f + 0.55f * hept_scale);
+              float lx = blade_r * std::cos(a_pos);
+              float ly = blade_r * std::sin(a_pos);
               // Phase H3 Real Portrait Lens Cat's-Eye Optical Vignetting: off-axis barrel clipping gently compresses
               // radial bokeh disc toward frame corners into organic almond/cat's-eye ellipses!
               const float fr2 = ndc_x * ndc_x + ndc_y * ndc_y;
@@ -897,6 +905,12 @@ bool render_pathtraced_frame(
       const size_t idx = static_cast<size_t>(y * W + x);
       const float r2 = nx * nx + ny * ny;
       V3 c = aov[idx].radiance;
+      // Phase H4 Delicate Optical Lens MTF / OLPF Micro-Filter (`W >= 512`, 0.90 center + 0.025*4 cardinal):
+      // Eliminates harsh 1-pixel digital CG step edges on lashes & 65-um hair strands while keeping 8K pores crisp!
+      if (W >= 512 && H >= 512 && x > 0 && x + 1 < W && y > 0 && y + 1 < H) {
+        c = c * 0.90f + (aov[idx - 1u].radiance + aov[idx + 1u].radiance +
+                         aov[idx - static_cast<size_t>(W)].radiance + aov[idx + static_cast<size_t>(W)].radiance) * 0.025f;
+      }
       if (lens_r > 0.004f && W >= 256 && r2 > 0.36f) {
         const float ca_px = (r2 - 0.36f) * 0.44f;
         const float fx = static_cast<float>(x);

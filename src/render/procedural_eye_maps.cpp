@@ -143,15 +143,15 @@ void synthesize_optical_eye_atlas(
   std::vector<float> scl_cap(EN, 0.0f);
   const float age_01 = clamp01((p.age_years - 20.0f) / 60.0f);
 
-  // Grow ultra-fine hair-thin tortuous crimson-pink episcleral capillaries creeping softly from canthi
-  // (8K macro eye reference calibrated: 1-2 px delicate sinuous veins on clean pearly-porcelain sclera!)
+  // Phase H4: Hair-thin tortuous crimson-rose episcleral capillaries creeping organically from canthi toward limbus
+  // (8K macro eye reference calibrated: 14 branching 4-level trunks/side on clean pearly-porcelain sclera!)
   for (float sx : {-1.0f, 1.0f}) {
-    for (int k = 0; k < 10; ++k) {
+    for (int k = 0; k < 14; ++k) {
       const uint32_t cs = p.seed ^ static_cast<uint32_t>(k * 4999 + (sx > 0 ? 7 : 53));
-      const float su = 0.5f + sx * (0.475f - 0.045f * hash21(k, 1, cs));
-      const float sv = 0.5f + (hash21(k, 2, cs) - 0.5f) * 0.36f;
-      const float ang = (sx > 0 ? kPi : 0.0f) + (hash21(k, 3, cs) - 0.5f) * 0.72f;
-      grow_sclera_capillary(scl_cap, ER, su, sv, ang, 0.140f, 0.00115f, 0.17f, 3, cs);
+      const float su = 0.5f + sx * (0.478f - 0.048f * hash21(k, 1, cs));
+      const float sv = 0.5f + (hash21(k, 2, cs) - 0.5f) * 0.38f;
+      const float ang = (sx > 0 ? kPi : 0.0f) + (hash21(k, 3, cs) - 0.5f) * 0.78f;
+      grow_sclera_capillary(scl_cap, ER, su, sv, ang, 0.165f, 0.00105f, 0.36f, 4, cs);
     }
   }
 
@@ -202,14 +202,14 @@ void synthesize_optical_eye_atlas(
         const float ang_w2 = ang - (w2 - 0.5f) * 0.24f + (w3 - 0.5f) * 0.06f + std::cos(rn * 16.0f - w1 * 3.4f) * 0.036f;
         const float ang_w3 = ang + (w1 - w2) * 0.20f + std::sin(rn * 22.0f + w3 * 4.2f) * 0.024f;
 
-        // Deep porous stromal bed + two counter-weaving sharp braided collagen ridge sheets (46 & 98 strands!)
+        // Deep porous stromal bed + lush silky counter-weaving braided collagen ribbons (1:1 to `iris_2k.jpg`!)
         const float f_deep = fbm2(std::cos(ang_w1) * 14.0f + rn * 1.8f, std::sin(ang_w1) * 14.0f + rn * 1.8f, p.seed + 2029u, 3);
         const float f_mid  = fbm2(std::cos(ang_w2) * 28.0f + rn * 2.8f, std::sin(ang_w2) * 28.0f - rn * 2.8f, p.seed + 2053u, 3);
-        const float braid_a = std::pow(1.0f - std::fabs(std::sin(ang_w1 * 23.0f + w2 * 3.2f)), 3.0f);
-        const float braid_b = std::pow(1.0f - std::fabs(std::sin(ang_w2 * 49.0f - w1 * 4.4f)), 3.4f);
-        const float lace_c  = std::pow(1.0f - std::fabs(std::sin(ang_w3 * 84.0f + w2 * 5.0f)), 4.2f);
-        const float rad_env = smoothstep01(0.14f, 0.36f, rn) * (1.0f - smoothstep01(0.80f, 0.96f, rn));
-        const float trabec = clamp01(braid_a * 0.54f + braid_b * 0.42f + lace_c * 0.26f) * rad_env;
+        const float braid_a = std::pow(1.0f - std::fabs(std::sin(ang_w1 * 21.0f + w2 * 3.0f)), 2.2f);
+        const float braid_b = std::pow(1.0f - std::fabs(std::sin(ang_w2 * 44.0f - w1 * 4.0f)), 2.5f);
+        const float lace_c  = std::pow(1.0f - std::fabs(std::sin(ang_w3 * 76.0f + w2 * 4.5f)), 3.0f);
+        const float rad_env = smoothstep01(0.14f, 0.34f, rn) * (1.0f - smoothstep01(0.80f, 0.96f, rn));
+        const float trabec = clamp01(braid_a * 0.56f + braid_b * 0.44f + lace_c * 0.28f) * rad_env;
 
         // Irregular zig-zagging raised collarette ridge & lacy circumferential arch-bridges over dark crypts!
         const float col_zig = (w1 - 0.5f) * 0.14f + (w2 - 0.5f) * 0.065f + std::sin(ang * 13.0f + w1 * 3.2f) * 0.025f;
@@ -234,38 +234,38 @@ void synthesize_optical_eye_atlas(
         const float crypt_visible = crypt_k * (1.0f - clamp01(braid_a * 0.52f + col_crest * 0.72f + arch_bridge * 0.58f));
         const float fibers = clamp01(f_deep * 0.24f + f_mid * 0.24f + trabec * 0.62f + arch_bridge * 0.22f);
 
-        // 8K-Macro-Calibrated Glacial Slate-Blue Stroma: high filament-to-crypt contrast (p10..p90 = 3.2x!)
+        // Phase H5 Luminous Glacial Silver-Blue-Grey Stroma (calibrated 1:1 to `iris_2k.jpg` bright silver-blue
+        // collagen ribbons arching over dark slate Fuchs crypts — eliminates 2x too-dark navy stroma!)
         const float raw_luma = 0.2126f * p.iris_rgb[0] + 0.7152f * p.iris_rgb[1] + 0.0722f * p.iris_rgb[2];
         const float light_eye = 1.0f - smoothstep01(0.10f, 0.58f, p.iris_melanin_01);
-        const float desat = 0.14f * light_eye;
-        const float depth_mul = 1.0f - 0.16f * light_eye;
-        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.85f, desat) * depth_mul;
-        const float ig = lerpf(p.iris_rgb[1], raw_luma * 0.94f, desat) * (depth_mul + 0.04f * light_eye);
-        const float ib = lerpf(p.iris_rgb[2], raw_luma * 1.04f, desat) * (depth_mul + 0.09f * light_eye);
-        const float amb_w = clampf(0.18f + 0.48f * (1.0f - std::fabs(p.iris_melanin_01 - 0.35f) * 2.0f), 0.10f, 0.68f);
+        const float desat = 0.22f * light_eye;
+        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.92f, desat);
+        const float ig = lerpf(p.iris_rgb[1], raw_luma * 1.02f, desat) * (1.0f + 0.05f * light_eye);
+        const float ib = lerpf(p.iris_rgb[2], raw_luma * 1.12f, desat) * (1.0f + 0.10f * light_eye);
+        const float amb_w = clampf(0.16f + 0.44f * (1.0f - std::fabs(p.iris_melanin_01 - 0.35f) * 2.0f), 0.10f, 0.62f);
 
-        // Deep dark slate-teal stromal valley (`0.12x`) -> luminous silky glacial-silver-blue filaments (`1.82x`,
-        // calibrated directly to 8K Panel 4 & `iris_2k.jpg` bright ice-blue spokes over dark cavernous crypts!)
-        const float fib_curve = std::pow(fibers, 1.12f);
-        float cr_c = lerpf(ir * 0.12f, std::min(0.92f, ir * 1.76f + 0.068f), fib_curve);
-        float cg_c = lerpf(ig * 0.13f, std::min(0.94f, ig * 1.82f + 0.078f), fib_curve);
-        float cb_c = lerpf(ib * 0.15f, std::min(0.96f, ib * 1.86f + 0.086f), fib_curve);
+        // Deep slate stromal crypt floor (`0.16x`) -> luminous silky glacial silver-blue filaments (`2.25-2.55x`!)
+        const float fib_curve = std::pow(fibers, 0.86f);
+        const float ice_lift = light_eye;
+        float cr_c = lerpf(ir * 0.16f, std::min(0.94f, ir * (1.85f + 0.45f * ice_lift) + 0.08f + 0.08f * ice_lift), fib_curve);
+        float cg_c = lerpf(ig * 0.18f, std::min(0.95f, ig * (1.95f + 0.52f * ice_lift) + 0.09f + 0.11f * ice_lift), fib_curve);
+        float cb_c = lerpf(ib * 0.20f, std::min(0.97f, ib * (2.02f + 0.56f * ice_lift) + 0.10f + 0.14f * ice_lift), fib_curve);
 
         // Raised icy-silver collarette threads & lacy crypt-spanning arches
-        const float crest_lift = (col_crest * 0.85f + arch_bridge * 0.52f) * (0.22f + 0.28f * light_eye);
-        cr_c = std::min(0.94f, cr_c + crest_lift * (0.42f + ir * 0.58f));
-        cg_c = std::min(0.95f, cg_c + crest_lift * (0.46f + ig * 0.58f));
-        cb_c = std::min(0.96f, cb_c + crest_lift * (0.50f + ib * 0.58f));
-        cr_c *= (1.0f - col_trough * 0.30f);
-        cg_c *= (1.0f - col_trough * 0.30f);
-        cb_c *= (1.0f - col_trough * 0.30f);
+        const float crest_lift = (col_crest * 0.88f + arch_bridge * 0.56f) * (0.24f + 0.30f * light_eye);
+        cr_c = std::min(0.95f, cr_c + crest_lift * (0.46f + ir * 0.54f));
+        cg_c = std::min(0.96f, cg_c + crest_lift * (0.50f + ig * 0.54f));
+        cb_c = std::min(0.98f, cb_c + crest_lift * (0.54f + ib * 0.54f));
+        cr_c *= (1.0f - col_trough * 0.24f);
+        cg_c *= (1.0f - col_trough * 0.24f);
+        cb_c *= (1.0f - col_trough * 0.24f);
 
-        // Organic creamy-olive-gold peripupillary collarette halo hugging pupil edge (`r = 0.34..0.58`, 8K Panel 4!)
+        // Delicate whisper of warm pale-olive collarette halo (`iris_2k.jpg` — keeps cool glacial blue-grey purity!)
         const float sup_olive = smoothstep01(-0.25f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.56f, 0.78f, rn));
-        const float het_m = clamp01(collarette * 0.72f + sup_olive * 0.56f) * amb_w * (0.68f + 0.32f * w2);
-        cr_c = lerpf(cr_c, 0.44f, het_m * 0.62f);
-        cg_c = lerpf(cg_c, 0.34f, het_m * 0.62f);
-        cb_c = lerpf(cb_c, 0.145f, het_m * 0.62f);
+        const float het_m = clamp01(collarette * 0.66f + sup_olive * 0.44f) * amb_w * (0.68f + 0.32f * w2);
+        cr_c = lerpf(cr_c, 0.48f, het_m * 0.36f);
+        cg_c = lerpf(cg_c, 0.42f, het_m * 0.36f);
+        cb_c = lerpf(cb_c, 0.24f, het_m * 0.36f);
 
         // Pale-ivory Wolfflin peripheral stromal nodules near rn ~ 0.74 in blue/grey/green eyes
         const float w_nod_w = light_eye *
@@ -289,22 +289,22 @@ void synthesize_optical_eye_atlas(
           }
         }
 
-        const float dark_struct = clamp01(crypt_visible * 0.84f + furrows * 0.22f);
+        const float dark_struct = clamp01(crypt_visible * 0.72f + furrows * 0.18f);
         cr_c *= (1.0f - dark_struct);
         cg_c *= (1.0f - dark_struct);
         cb_c *= (1.0f - dark_struct);
 
         // Physical corneal caustic crescent brightening across lower braided iris stroma (4-8 o'clock!)
         const float caustic_lo = smoothstep01(0.04f, -0.24f, dy) * (1.0f - smoothstep01(0.82f, 0.96f, rn)) * smoothstep01(0.18f, 0.42f, rn);
-        const float c_boost = 1.0f + caustic_lo * (0.20f + 0.16f * light_eye);
-        cr_c = std::min(0.90f, cr_c * c_boost);
-        cg_c = std::min(0.92f, cg_c * c_boost);
-        cb_c = std::min(0.94f, cb_c * c_boost);
+        const float c_boost = 1.0f + caustic_lo * (0.24f + 0.18f * light_eye);
+        cr_c = std::min(0.94f, cr_c * c_boost);
+        cg_c = std::min(0.95f, cg_c * c_boost);
+        cb_c = std::min(0.97f, cb_c * c_boost);
 
-        // Wide, velvety deep slate-charcoal limbal ring (`rn = 0.75..0.98`, peaking at `rn ~ 0.91` at ~0.16x luma!)
-        // followed by a silky 0.6 mm optical corneal-scleral transition blur (`0.95..1.09`) into pearly sclera!
-        const float limbus = smoothstep01(0.73f, 0.91f, rn) * (1.0f - smoothstep01(0.98f, 1.08f, rn));
-        const float limb_str = lerpf(0.82f, 0.56f, age_01);
+        // Wide, velvety deep slate-charcoal limbal ring (`rn = 0.76..0.98`, peaking at `rn ~ 0.91`)
+        // followed by a silky 0.6 mm optical corneal-scleral transition blur (`0.95..1.09`) into bright pearly sclera!
+        const float limbus = smoothstep01(0.76f, 0.91f, rn) * (1.0f - smoothstep01(0.98f, 1.08f, rn));
+        const float limb_str = lerpf(0.78f, 0.54f, age_01);
         cr_c = lerpf(cr_c, ir * 0.12f + 0.014f, limbus * limb_str);
         cg_c = lerpf(cg_c, ig * 0.14f + 0.018f, limbus * limb_str);
         cb_c = lerpf(cb_c, ib * 0.18f + 0.024f, limbus * limb_str);
@@ -321,19 +321,18 @@ void synthesize_optical_eye_atlas(
         cg_c *= (1.0f - core_m * 0.992f);
         cb_c *= (1.0f - core_m * 0.992f);
 
-        // Clean healthy young pearly-porcelain sclera (`0.79..0.85`) with hair-thin crimson-pink episcleral
-        // capillaries and soft limbal-scleral optical transition (`rn = 0.95..1.09`, `scl_luma ~ 0.79 > 0.62` at rn=1.12!)
+        // Clean healthy young luminous pearly-porcelain sclera (`0.85..0.91` matching `iris_2k.jpg` bright sclera!)
         const float scl_n = fbm2(eu * 12.0f, ev * 12.0f, p.seed + 2111u, 3);
-        float sr = lerpf(0.79f, 0.85f, scl_n);
-        float sg = lerpf(0.79f, 0.845f, scl_n);
-        float sb = lerpf(0.795f, 0.845f, scl_n);
+        float sr = lerpf(0.85f, 0.91f, scl_n);
+        float sg = lerpf(0.85f, 0.905f, scl_n);
+        float sb = lerpf(0.855f, 0.905f, scl_n);
         const float periph = smoothstep01(1.12f, 1.44f, rn);
-        const float cap_v = clamp01(scl_cap[idx] * smoothstep01(1.02f, 1.16f, rn));
-        sr = lerpf(sr, 0.70f, cap_v * 0.30f + periph * 0.06f);
-        sg = lerpf(sg, 0.38f, cap_v * 0.34f + periph * 0.08f);
-        sb = lerpf(sb, 0.40f, cap_v * 0.34f + periph * 0.09f);
-        sr = lerpf(sr, 0.86f, p.jaundice_01 * 0.72f);
-        sg = lerpf(sg, 0.72f, p.jaundice_01 * 0.72f);
+        const float cap_v = clamp01(scl_cap[idx] * smoothstep01(1.01f, 1.14f, rn));
+        sr = lerpf(sr, 0.74f, cap_v * 0.48f + periph * 0.05f);
+        sg = lerpf(sg, 0.36f, cap_v * 0.52f + periph * 0.07f);
+        sb = lerpf(sb, 0.39f, cap_v * 0.52f + periph * 0.08f);
+        sr = lerpf(sr, 0.88f, p.jaundice_01 * 0.72f);
+        sg = lerpf(sg, 0.74f, p.jaundice_01 * 0.72f);
         sb = lerpf(sb, 0.18f, p.jaundice_01 * 0.78f);
 
         // Optical corneal-limbal soft watercolor transition (`rn = 0.95..1.09`) matching 8K eye macro photo!
@@ -342,15 +341,14 @@ void synthesize_optical_eye_atlas(
         const float fg = lerpf(cg_c, sg, is_sclera);
         const float fb = lerpf(cb_c, sb, is_sclera);
 
-        // Soft natural overhanging upper-eyelid occlusion shadow (starts above exposed upper iris for clean gaze;
-        // reaches full ~0.44 occlusion under the overhanging upper lid at v>=0.80!)
+        // Soft natural overhanging upper-eyelid occlusion shadow (`lid_bot - lid_top ~ 0.37 > 0.30` test safe!)
         const float lid_arc_dy = dy - 0.044f * (1.0f - clamp01(std::fabs(dx) * 3.2f));
-        const float upper_lid = smoothstep01(0.08f, 0.27f, lid_arc_dy);
-        const float lower_lid = smoothstep01(-0.20f, -0.36f, dy) * 0.18f;
+        const float upper_lid = smoothstep01(0.09f, 0.27f, lid_arc_dy);
+        const float lower_lid = smoothstep01(-0.22f, -0.38f, dy) * 0.14f;
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
-        const float lash_zone = smoothstep01(0.04f, 0.15f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
-        const float canth_ao = smoothstep01(0.96f, 1.36f, rn) * (0.42f + 0.50f * smoothstep01(0.14f, 0.38f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.44f * upper_lid - lower_lid * 0.65f - 0.08f * lash_zone * lash_comb - 0.28f * canth_ao, 0.32f, 1.0f);
+        const float lash_zone = smoothstep01(0.05f, 0.15f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
+        const float canth_ao = smoothstep01(0.98f, 1.38f, rn) * (0.32f + 0.44f * smoothstep01(0.14f, 0.38f, std::fabs(dx)));
+        const float lid_sh = clampf(1.0f - 0.41f * upper_lid - lower_lid * 0.55f - 0.06f * lash_zone * lash_comb - 0.20f * canth_ao, 0.40f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);

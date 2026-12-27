@@ -61,9 +61,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     // Derive lateral sign strictly from actual live eye X coordinate (`+s` = lateral/outer, `-s` = medial/nasal!)
     // Guarantees lacrimal caruncle & plica semilunaris ALWAYS sit in the anatomical medial canthus (ZERO outer-corner red beads!).
     const float s = (eye_ctrs[static_cast<size_t>(si)].x >= 0.0f) ? 1.0f : -1.0f;
-    // Per-eye physiological binocular fixation convergence (-1.35 deg nasal vergence per eye) so both
-    // visual axes converge naturally on the portrait lens/fixation point (zero macro wall-eyed exotropia!).
-    const float yaw = yaw_base - s * (1.35f * kDeg2Rad);
+    // Phase H4 Distance-Coupled Physiological Binocular Ocular Vergence:
+    // Converges both visual axes directly onto the portrait lens / fixation target (`atan(half_ipd / dist)`:
+    // ~2.63 deg/eye at 0.68 m 2K macro, ~1.24 deg/eye at 1.45 m portrait -> living eye contact, ZERO glass stare!)
+    const float half_ipd = std::max(0.025f, 0.5f * std::fabs(eye_ctrs[0].x - eye_ctrs[1].x));
+    const float verg_rad = std::atan(half_ipd / std::clamp(facs.vergence_dist_m, 0.28f, 10.0f));
+    const float yaw = yaw_base - s * verg_rad;
     const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
     const V3 right_g = norm3(cross3(up_ref, gaze));
     const V3 up_g = norm3(cross3(gaze, right_g));
@@ -169,9 +172,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       push_tri(a, post_idx, b);
     }
 
-    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, snug warm coral-pink medial canthus filling inner V-corner cleanly!)
-    const V3 car_c = ec + V3{-s * 0.0118f * st_scale, -0.0014f * st_scale, 0.0095f * st_scale};
-    const float crx = 0.0020f * st_scale, cry = 0.0016f * st_scale, crz = 0.0018f * st_scale;
+    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, delicate tucked coral-pink medial canthus nestled in inner corner!)
+    const V3 car_c = ec + V3{-s * 0.0124f * st_scale, -0.0016f * st_scale, 0.0086f * st_scale};
+    const float crx = 0.00155f * st_scale, cry = 0.00125f * st_scale, crz = 0.00135f * st_scale;
     constexpr int kCU = 6, kCV = 10;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {
@@ -288,6 +291,40 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           const uint32_t b1 = b0 + 1u;
           push_tri(a0, b0, b1);
           push_tri(a0, b1, a1);
+        }
+      }
+    }
+
+    // 3C. Phase H4 Physical 1.2 mm Upper Eyelid Tarsal Margin Rim (shadowed conjunctival upper lid thickness!):
+    //     Fixed morph-invariant topology (`kUWU x kUWV`) tucked snugly beneath the overhanging upper lash margin
+    //     so upper eyelids show authentic 3D contact thickness over the superior cornea instead of a razor-thin sheet!
+    {
+      constexpr int kUWU = 16, kUWV = 3;
+      const uint32_t uw_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      for (int iu = 0; iu <= kUWU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kUWU);
+        const float x_off = s * (-0.0094f + 0.0192f * u) * st_scale;
+        const float arc = std::sin(u * kPi);
+        const float y_back = (0.0044f + 0.0020f * arc) * st_scale;
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00010f * st_scale;
+        const float shelf_d = (0.00095f + 0.00045f * arc) * st_scale;
+        for (int iv = 0; iv <= kUWV; ++iv) {
+          const float v = static_cast<float>(iv) / static_cast<float>(kUWV);
+          const float pz = z_back + shelf_d * v;
+          const float py = y_back + (0.00038f * v * v) * st_scale;
+          const V3 nw = norm3({0.0f, -0.88f + 0.40f * v, 0.48f + 0.35f * v});
+          const uint8_t ao_u = static_cast<uint8_t>(std::clamp(std::lround((0.56f + 0.14f * v) * 255.0f), 130L, 192L));
+          push_v(ec + V3{x_off, py, pz}, nw, static_cast<uint8_t>(BoneMaterialKind::LipMucosa), ao_u);
+        }
+      }
+      for (int iu = 0; iu < kUWU; ++iu) {
+        for (int iv = 0; iv < kUWV; ++iv) {
+          const uint32_t a0 = uw_base + static_cast<uint32_t>(iu * (kUWV + 1) + iv);
+          const uint32_t a1 = a0 + 1u;
+          const uint32_t b0 = uw_base + static_cast<uint32_t>((iu + 1) * (kUWV + 1) + iv);
+          const uint32_t b1 = b0 + 1u;
+          push_tri(a0, a1, b1);
+          push_tri(a0, b1, b0);
         }
       }
     }

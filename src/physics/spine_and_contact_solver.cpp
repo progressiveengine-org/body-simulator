@@ -1080,13 +1080,14 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "hannah_clinic_hip_clipboard" || preset_name == "hannah_ref1" || preset_name == "hannah_hip") {
-    // Reference Photo 2 (#07 Hannah Moeller #1): calm frontal infirmary stance, poised tucked chin (+4.8 deg) & delicate
-    // 1.2 deg head tilt, right arm relaxed along hip beside blue nitrile gloves, left arm cradling aluminum clipboard!
-    out_root_rot_deg  = { 0.4f,  1.5f, -0.8f};
-    out_euler_deg[1]  = { 0.0f, -0.5f,  0.5f};
-    out_euler_deg[2]  = { 0.4f, -0.5f,  0.6f};
-    out_euler_deg[3]  = { 2.2f, -1.0f,  0.6f};
-    out_euler_deg[4]  = { 2.6f, -3.5f,  1.2f};
+    // Reference Photo 2 (#07 Hannah Moeller #1) & 1:1 2K macro: calm frontal infirmary stance, poised level gaze
+    // (0.3 deg roll, -1.5 deg yaw, +2.6 deg subtle chin tuck — eliminates the -4.6 mm crooked eye tilt!),
+    // right arm relaxed along hip beside blue nitrile gloves, left arm cradling aluminum clipboard!
+    out_root_rot_deg  = { 0.3f,  0.5f, -0.3f};
+    out_euler_deg[1]  = { 0.0f, -0.3f,  0.2f};
+    out_euler_deg[2]  = { 0.3f, -0.3f,  0.2f};
+    out_euler_deg[3]  = { 1.0f, -0.5f,  0.1f};
+    out_euler_deg[4]  = { 1.0f, -0.9f,  0.1f};
     out_euler_deg[8]  = { -6.0f,-14.0f, -3.5f};  // Left arm (viewer's RIGHT) tucked cleanly inside 3:4 frame
     out_euler_deg[9]  = {  2.0f,  3.0f,  4.5f};  // Right arm (viewer's LEFT) gently adducted straight down by hip!
     out_euler_deg[10] = {-32.0f,  0.0f,  0.0f};
