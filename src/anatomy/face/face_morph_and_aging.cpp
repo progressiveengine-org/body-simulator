@@ -626,6 +626,14 @@ void FaceHeadState::apply_identity_and_facs_morph() {
         p.y -= 0.0020f * ef * w_lid_up * med_eye * h_scale;
         p.z += 0.0016f * ef * w_lid_up * med_eye * h_scale;
       }
+      // Phase L&H-10 Physical 3D Periorbital Relief: recessed supratarsal eyelid sulcus + soft sub-brow ROOF pad
+      // overhang + gentle youthful pretarsal orbicularis cushion below lower lashline (real ray-traced eye depth!)
+      const float lid_x_env = std::exp(-std::pow((ax - eye_x) / (0.0155f * h_scale), 2.0f));
+      const float crease_y = eye_y + (0.0086f + 0.0014f * std::sin(clamp01((ax - (eye_x - 0.012f * h_scale)) / (0.024f * h_scale)) * kPi)) * h_scale;
+      const float sulc_w = std::exp(-std::pow((p.y - crease_y) / (0.0026f * h_scale), 2.0f)) * lid_x_env * (1.0f - 0.65f * clamp01(id.epicanthus_fold));
+      const float roof_w = std::exp(-std::pow((p.y - (crease_y + 0.0052f * h_scale)) / (0.0038f * h_scale), 2.0f)) * lid_x_env * (0.55f + 0.45f * lat_eye);
+      const float pre_lo_w = std::exp(-std::pow((p.y - (eye_y - 0.0074f * h_scale)) / (0.0028f * h_scale), 2.0f)) * lid_x_env * (1.0f - clamp01((age_f - 36.0f) / 38.0f));
+      p.z += (-0.00125f * sulc_w + 0.00105f * roof_w + 0.00072f * pre_lo_w) * ant_mask * h_scale;
     }
 
     // Nasal bridge, alar width, length & tip tilt

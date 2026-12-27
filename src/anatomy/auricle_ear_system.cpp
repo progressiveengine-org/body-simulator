@@ -611,15 +611,24 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       }
     }
 
-    // 5. Antihelix Y-Ridge, Conchal Bowl (`Cavum conchae`), External Auditory Meatus, Tragus & Antitragus!
-    // Include realistic anatomical baseline sculptural depth so default young-adult pinnae catch crisp 3D ear shadows!
+    // 5. Antihelix Y-Ridge, Scapha, Fossa Triangularis, Crus Helicis, Conchal Bowl, Tragus & Antitragus!
+    // Strong anatomical baseline sculptural relief so default adult pinnae cast authentic 3D ear self-shadows!
     const float ah_w = std::exp(-std::pow((u_z - 0.56f) / 0.14f, 2.0f)) *
                        smoothstep01(0.28f, 0.45f, v_y) * (1.0f - smoothstep01(0.72f, 0.88f, v_y)) * w_ear;
-    p.x += sx * (0.0016f + 0.0028f * clampf(params.antihelix_prominence, -1.0f, 1.0f)) * ah_w * h_scale;
+    p.x += sx * (0.0020f + 0.0028f * clampf(params.antihelix_prominence, -1.0f, 1.0f)) * ah_w * h_scale;
+
+    // Scaphoid fossa (`scapha`) trough between outer helix roll & antihelix + upper `fossa triangularis` pocket!
+    const float scapha_d = std::exp(-std::pow((u_z - 0.73f) / 0.095f, 2.0f)) *
+                           smoothstep01(0.32f, 0.50f, v_y) * (1.0f - smoothstep01(0.78f, 0.93f, v_y)) * w_ear;
+    const float tri_fossa = std::exp(-std::pow((u_z - 0.48f) / 0.11f, 2.0f)) *
+                            std::exp(-std::pow((v_y - 0.72f) / 0.09f, 2.0f)) * w_ear;
+    const float crus_helix = std::exp(-std::pow((u_z - 0.30f) / 0.12f, 2.0f)) *
+                             std::exp(-std::pow((v_y - 0.55f) / 0.06f, 2.0f)) * w_ear;
+    p.x -= sx * (0.00145f * scapha_d + 0.00125f * tri_fossa - 0.00115f * crus_helix) * h_scale;
 
     const float concha_w = std::exp(-std::pow((u_z - 0.32f) / 0.17f, 2.0f)) *
                            std::exp(-std::pow((v_y - 0.44f) / 0.16f, 2.0f)) * w_ear;
-    p.x -= sx * (0.0020f + 0.0024f * clampf(params.concha_depth, -1.0f, 1.0f)) * concha_w * h_scale;
+    p.x -= sx * (0.0024f + 0.0024f * clampf(params.concha_depth, -1.0f, 1.0f)) * concha_w * h_scale;
 
     // Tragus flap (`u_z ~ 0.12, v_y ~ 0.39`) & Antitragus (`u_z ~ 0.38, v_y ~ 0.27`)
     const float trag_w = std::exp(-std::pow((u_z - 0.12f) / 0.10f, 2.0f)) *
@@ -671,7 +680,9 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                                std::exp(-std::pow((v_y - 0.41f) / 0.10f, 2.0f)) * w_ear;
         const float scapha_w = std::exp(-std::pow((u_z - 0.72f) / 0.10f, 2.0f)) *
                                smoothstep01(0.32f, 0.52f, v_y) * (1.0f - smoothstep01(0.76f, 0.92f, v_y)) * w_ear;
-        ao_f -= 0.34f * meatus_w + 0.18f * concha_w + 0.14f * scapha_w;
+        const float tri_ao = std::exp(-std::pow((u_z - 0.48f) / 0.11f, 2.0f)) *
+                             std::exp(-std::pow((v_y - 0.72f) / 0.09f, 2.0f)) * w_ear;
+        ao_f -= 0.36f * meatus_w + 0.21f * concha_w + 0.16f * scapha_w + 0.14f * tri_ao;
         if (params.franks_sign_crease_01 > 0.05f && lobe_env > 0.05f) {
           const float line_v = 0.26f - 0.22f * clamp01((u_z - 0.18f) / 0.56f);
           const float cr_w = std::exp(-std::pow((v_y - line_v) / 0.036f, 2.0f)) *

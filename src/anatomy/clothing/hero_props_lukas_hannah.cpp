@@ -410,10 +410,12 @@ void emit_detailed_clipboard(
     return;
   }
 
-  // 2. Crisp Pinned White A4 Document Sheet (+1.2 mm backing + UV-mapped printed front page!)
-  const V3 paper_c = ctr + ax_fwd * (bt + 0.0010f * h_scale) - ax_up * (0.006f * h_scale);
+  // 2. Crisp Pinned Multi-Sheet White A4 Document Stack (subtle fanned under-sheets + UV-mapped printed top sheet!)
+  const V3 paper_under = ctr + ax_fwd * (bt + 0.00055f * h_scale) - ax_up * (0.0075f * h_scale) + ax_right * (0.0012f * h_scale);
+  const V3 paper_c = ctr + ax_fwd * (bt + 0.00125f * h_scale) - ax_up * (0.0055f * h_scale);
   const float pw = bw * 0.89f;
   const float ph = bh * 0.87f;
+  emit_box(dst, paper_under, ax_right, ax_up, ax_fwd, {pw * 1.015f, ph * 1.010f, 0.0005f * h_scale}, m_paper, joint_id, 0.90f);
   emit_box(dst, paper_c, ax_right, ax_up, ax_fwd, {pw, ph, 0.0007f * h_scale}, m_paper, joint_id, 0.96f);
   pad_uv_zeros();
 
@@ -441,18 +443,27 @@ void emit_detailed_clipboard(
   dst.indices.push_back(vb + 0u); dst.indices.push_back(vb + 1u); dst.indices.push_back(vb + 2u);
   dst.indices.push_back(vb + 0u); dst.indices.push_back(vb + 2u); dst.indices.push_back(vb + 3u);
 
-  // 3. Stamped Polished Steel Spring Clip Assembly (Top / Left Vertical Edge on Hannah Ref 2 / Right Slanted Edge on Lukas Ref 1!)
+  // 3. Stamped Polished Steel Spring Clip Assembly w/ Twin Rivets & Lever Ear (Top / Left on Hannah Ref 2 / Right on Lukas Ref 1!)
   if (clip_edge != 0) {
     const float es = (clip_edge > 0) ? 1.0f : -1.0f;
     const V3 clip_c = ctr + ax_right * (es * bw * 0.84f) + ax_fwd * (bt + 0.0046f * h_scale);
     emit_box(dst, clip_c, ax_right, ax_up, ax_fwd, {0.014f * h_scale, 0.044f * h_scale, 0.0036f * h_scale}, m_clip, joint_id, 0.96f);
     emit_box(dst, clip_c + ax_right * (es * 0.012f * h_scale) + ax_fwd * (0.0035f * h_scale),
              ax_right, ax_up, ax_fwd, {0.010f * h_scale, 0.022f * h_scale, 0.0024f * h_scale}, m_clip, joint_id, 0.95f);
+    // Twin stamped mounting rivets & wire bail bar
+    for (float ry : {-0.028f, 0.028f}) {
+      const V3 rv = clip_c + ax_up * (ry * h_scale) + ax_fwd * (0.0032f * h_scale);
+      emit_cylinder(dst, rv, rv + ax_fwd * (0.0022f * h_scale), 0.0026f * h_scale, 0.0024f * h_scale, 8, true, m_clip, joint_id, 0.92f);
+    }
   } else {
     const V3 clip_c = ctr + ax_up * (bh * 0.82f) + ax_fwd * (bt + 0.0046f * h_scale);
     emit_box(dst, clip_c, ax_right, ax_up, ax_fwd, {0.044f * h_scale, 0.015f * h_scale, 0.0036f * h_scale}, m_clip, joint_id, 0.96f);
     emit_box(dst, clip_c + ax_up * (0.014f * h_scale) + ax_fwd * (0.0035f * h_scale),
              ax_right, ax_up, ax_fwd, {0.022f * h_scale, 0.011f * h_scale, 0.0024f * h_scale}, m_clip, joint_id, 0.95f);
+    for (float rx : {-0.028f, 0.028f}) {
+      const V3 rv = clip_c + ax_right * (rx * h_scale) + ax_fwd * (0.0032f * h_scale);
+      emit_cylinder(dst, rv, rv + ax_fwd * (0.0022f * h_scale), 0.0026f * h_scale, 0.0024f * h_scale, 8, true, m_clip, joint_id, 0.92f);
+    }
   }
   pad_uv_zeros();
 }

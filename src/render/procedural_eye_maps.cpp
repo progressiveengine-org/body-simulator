@@ -271,6 +271,13 @@ void synthesize_optical_eye_atlas(
         cg_c *= (1.0f - dark_struct);
         cb_c *= (1.0f - dark_struct);
 
+        // Subtle physical corneal caustic crescent glow across lower iris stroma (refraction through convex dome!)
+        const float caustic_lo = smoothstep01(0.02f, -0.22f, dy) * (1.0f - smoothstep01(0.84f, 0.98f, rn)) * smoothstep01(0.18f, 0.42f, rn);
+        const float c_boost = 1.0f + caustic_lo * (0.14f + 0.12f * light_eye);
+        cr_c = std::min(0.90f, cr_c * c_boost);
+        cg_c = std::min(0.90f, cg_c * c_boost);
+        cb_c = std::min(0.90f, cb_c * c_boost);
+
         // Crisp youthful dark slate-indigo limbal ring (`rn ~ 0.78..0.98`, strong contrast framing blue/grey eyes!)
         const float limbus = smoothstep01(0.75f, 0.95f, rn) * (1.0f - smoothstep01(0.98f, 1.07f, rn));
         const float limb_str = lerpf(0.84f, 0.64f, age_01);
@@ -309,13 +316,14 @@ void synthesize_optical_eye_atlas(
         const float fg = lerpf(cg_c, sg, is_sclera);
         const float fb = lerpf(cb_c, sb, is_sclera);
 
-        // Curved overhanging upper-eyelid AO + soft eyelash comb shadow teeth + canthal corner occlusion
+        // Curved overhanging upper-eyelid AO + soft eyelash comb shadow + lower-lid contact occlusion & canthal AO
         const float lid_arc_dy = dy - 0.046f * (1.0f - clamp01(std::fabs(dx) * 3.2f));
-        const float upper_lid = smoothstep01(0.085f, 0.31f, lid_arc_dy);
+        const float upper_lid = smoothstep01(0.070f, 0.29f, lid_arc_dy);
+        const float lower_lid = smoothstep01(-0.18f, -0.34f, dy) * 0.22f;
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
-        const float lash_zone = smoothstep01(0.06f, 0.16f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
-        const float canth_ao = smoothstep01(1.12f, 1.48f, rn) * (0.38f + 0.62f * smoothstep01(0.18f, 0.44f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.46f * upper_lid - 0.12f * lash_zone * lash_comb - 0.24f * canth_ao, 0.22f, 1.0f);
+        const float lash_zone = smoothstep01(0.05f, 0.15f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
+        const float canth_ao = smoothstep01(1.10f, 1.46f, rn) * (0.40f + 0.60f * smoothstep01(0.18f, 0.44f, std::fabs(dx)));
+        const float lid_sh = clampf(1.0f - 0.54f * upper_lid - lower_lid - 0.14f * lash_zone * lash_comb - 0.26f * canth_ao, 0.18f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);

@@ -122,14 +122,15 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         const float uy = clamp01((hmax[pid].y - pts[i].y) / std::max(0.03f, hmax[pid].y - hmin[pid].y));
         const float uz = clamp01((pts[i].z - hmin[pid].z) / std::max(0.03f, hmax[pid].z - hmin[pid].z));
         const float tend = std::pow(0.5f + 0.5f * std::cos((uz - 0.22f) * (2.0f * kPi / 0.195f)), 2.2f);
-        const float mid_d = smoothstep01(0.18f, 0.36f, uy) * (1.0f - smoothstep01(0.72f, 0.90f, uy));
+        const float mid_d = smoothstep01(0.16f, 0.34f, uy) * (1.0f - smoothstep01(0.72f, 0.90f, uy));
         const float mcp_row = std::exp(-std::pow((uy - 0.88f) / 0.11f, 2.0f)) * smoothstep01(0.08f, 0.20f, uz) *
                               (1.0f - smoothstep01(0.82f, 0.96f, uz));
-        const float disp = (0.00058f * tend * mid_d + 0.00082f * tend * mcp_row) * dors_w * hand_amp * h_scale;
+        const float uln_sty = (1.0f - smoothstep01(0.06f, 0.22f, uy)) * (1.0f - smoothstep01(0.12f, 0.28f, uz));
+        const float disp = (0.00088f * tend * mid_d + 0.00125f * tend * mcp_row + 0.00085f * uln_sty) * dors_w * hand_amp * h_scale;
         pts[i] = pts[i] + n_hand[i] * disp;
       } else if (dig >= 2u && !is_nail && dors_w > 0.05f && (ph == 1u || ph == 2u)) {
-        // Subtle anatomical dorsal PIP/MCP knuckle fullness (0.35 mm) catching crisp portrait rim light!
-        pts[i] = pts[i] + n_hand[i] * (0.00035f * dors_w * hand_amp * h_scale);
+        // Anatomical dorsal PIP/MCP knuckle domes (0.58 mm) catching natural portrait rim light!
+        pts[i] = pts[i] + n_hand[i] * (0.00058f * dors_w * hand_amp * h_scale);
       }
     }
   }

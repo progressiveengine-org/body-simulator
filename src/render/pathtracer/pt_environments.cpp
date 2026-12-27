@@ -368,9 +368,10 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
   add_birch_tree(out,  1.85f, plaza_y, -8.85f, 5.20f, 1.40f, 0x104A97u);
   add_birch_tree(out,  2.15f, plaza_y + 1.55f, -4.45f, 2.80f, 1.15f, 0x104AE3u);  // Upper-right spring foliage frame!
 
-  // 6. Two soft-focus conversing pedestrians standing deep in the right courtyard plaza (creamy f/2.0 Bokeh silhouettes!)
-  add_distant_person(out, 1.78f, plaza_y, -12.60f, 1.74f, 0.48f,  1.0f);
-  add_distant_person(out, 2.34f, plaza_y, -12.80f, 1.64f, 0.18f, -1.0f);
+  // 6. Two soft-focus conversing pedestrians + right foreground concrete planter block (exact Ref 1 right mid-ground!)
+  add_box(out,  1.28f, plaza_y, -5.65f,  2.55f, plaza_y + 0.64f, -4.45f, kConcreteFacade, 0.48f);
+  add_distant_person(out, 1.32f, plaza_y, -10.60f, 1.75f, 0.48f,  1.0f);
+  add_distant_person(out, 1.84f, plaza_y, -10.85f, 1.65f, 0.18f, -1.0f);
 }
 
 /// Environment 2: Bright Overcast European Hospital / School Infirmary Clinic (Hannah Moeller References!).
@@ -664,8 +665,11 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWallPlaster: {
-      // Authentic warm muted German institutional clinic cream-beige + drop-ceiling acoustic tile grid!
+      // Authentic German institutional two-tone clinic wall (warmer matte dado below 1.15 m, clean cream plaster above)
+      // plus subtle acoustic drop-ceiling tile grid!
+      const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
       V3 wall = lerp3({0.62f, 0.57f, 0.46f}, {0.70f, 0.65f, 0.54f}, n1) * hit.ao;
+      wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.93f, 0.90f, 0.84f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
         const float cz = std::fabs(std::sin(hit.pos.z * 5.2f));
@@ -695,14 +699,18 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       sp.spec_weight = 0.42f;
       break;
     case kClinicWindowLight: {
-      // Subtle cool overcast daylight gradient + faint exterior foliage silhouette near lower glass panes
-      const float sky_grad = smoothstep01(-0.10f, 1.55f, hit.pos.y);
-      const float out_leaf = smoothstep01(0.42f, 0.78f, env_vnoise3({0.0f, hit.pos.y * 2.8f, hit.pos.z * 2.2f})) *
-                             (1.0f - smoothstep01(0.35f, 0.95f, hit.pos.y));
-      const V3 win_tint = lerp3({0.90f, 0.95f, 0.92f}, {0.98f, 0.99f, 1.00f}, sky_grad);
-      const float leaf_dim = 1.0f - 0.16f * out_leaf;
+      // Authentic blown-out overcast European courtyard outside clinic window: soft pale sky above + sunlit exterior
+      // tree canopy & warm out-of-focus neighboring facade silhouette across lower half of panes (Ref 2 & Ref 3!)
+      const float sky_grad = smoothstep01(-0.05f, 1.45f, hit.pos.y);
+      const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.4f, hit.pos.z * 2.1f});
+      const float out_leaf = smoothstep01(0.40f, 0.72f, tree_n) * (1.0f - smoothstep01(0.45f, 1.15f, hit.pos.y));
+      const float ext_bldg = (1.0f - smoothstep01(-0.10f, 0.38f, hit.pos.y)) * smoothstep01(-2.4f, -0.4f, hit.pos.z);
+      V3 win_tint = lerp3({0.89f, 0.91f, 0.85f}, {0.99f, 0.995f, 1.00f}, sky_grad);
+      win_tint = lerp3(win_tint, {0.76f, 0.82f, 0.68f}, out_leaf * 0.42f);
+      win_tint = lerp3(win_tint, {0.84f, 0.79f, 0.72f}, ext_bldg * 0.35f);
+      const float ext_dim = 1.0f - 0.24f * out_leaf - 0.16f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {2.85f * win_tint.x * leaf_dim, 2.88f * win_tint.y * leaf_dim, 2.86f * win_tint.z * leaf_dim};
+      sp.emissive = {2.85f * win_tint.x * ext_dim, 2.88f * win_tint.y * ext_dim, 2.86f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
@@ -718,22 +726,25 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       sp.roughness = 0.22f;
       break;
     case kClinicMedBottle: {
+      // Muted authentic clinical glass apothecary palette (amber glass, sterile white, surgical teal, slate blue, beige gauze)
       const float tag = clamp01(hit.u_uv);
-      if (tag < 0.18f)      sp.albedo = {0.36f, 0.16f, 0.04f};
-      else if (tag < 0.36f) sp.albedo = {0.86f, 0.87f, 0.85f};
-      else if (tag < 0.54f) sp.albedo = {0.16f, 0.52f, 0.44f};
-      else if (tag < 0.72f) sp.albedo = {0.18f, 0.38f, 0.68f};
-      else if (tag < 0.86f) sp.albedo = {0.72f, 0.18f, 0.16f};
-      else                  sp.albedo = {0.78f, 0.66f, 0.38f};
-      sp.roughness = 0.26f;
-      sp.spec_weight = 0.48f;
+      if (tag < 0.22f)      sp.albedo = {0.30f, 0.17f, 0.07f};
+      else if (tag < 0.48f) sp.albedo = {0.84f, 0.85f, 0.83f};
+      else if (tag < 0.66f) sp.albedo = {0.22f, 0.44f, 0.40f};
+      else if (tag < 0.84f) sp.albedo = {0.24f, 0.36f, 0.52f};
+      else                  sp.albedo = {0.72f, 0.67f, 0.56f};
+      sp.roughness = 0.24f;
+      sp.spec_weight = 0.52f;
       break;
     }
-    case kClinicChalkboard:
-      sp.albedo = lerp3({0.09f, 0.22f, 0.15f}, {0.13f, 0.27f, 0.19f}, n1);
-      sp.roughness = 0.74f;
-      sp.spec_weight = 0.16f;
+    case kClinicChalkboard: {
+      // Deep slate-green chalkboard with subtle wiped white chalk dust clouds (Ref 2!)
+      const float chalk = smoothstep01(0.42f, 0.82f, env_fbm3(hit.pos * 4.6f)) * 0.14f;
+      sp.albedo = lerp3(lerp3({0.09f, 0.21f, 0.14f}, {0.13f, 0.26f, 0.18f}, n1), {0.62f, 0.66f, 0.62f}, chalk);
+      sp.roughness = 0.76f;
+      sp.spec_weight = 0.15f;
       break;
+    }
     case kClinicWoodTrim: {
       const float gr = env_vnoise3({hit.pos.x * 12.0f, hit.pos.y * 42.0f, hit.pos.z * 12.0f});
       sp.albedo = lerp3({0.42f, 0.29f, 0.16f}, {0.58f, 0.44f, 0.27f}, gr);

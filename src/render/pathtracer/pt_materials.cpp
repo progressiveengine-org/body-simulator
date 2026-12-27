@@ -241,12 +241,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Subtle cool subdermal venous plexus filaments on thin hand/forearm/neck skin + warm distal extremity blush!
       const float vein_n = 1.0f - std::fabs(fbm3(hit.pos * 54.0f + V3{11.2f, 3.8f, 5.1f}) - 0.5f) * 2.0f;
       const float vein_w = std::pow(clamp01(vein_n), 8.0f) * fair_vis * (1.0f - 0.50f * ger_el);
+      const float hand_flush = (1.0f - smoothstep01(0.20f, 0.36f, hit.pos.y)) *
+                               smoothstep01(-0.34f, -0.12f, hit.pos.y) * fair_vis * (1.0f - 0.45f * ger_el);
+      const float knuck_warm = smoothstep01(0.45f, 0.88f, vnoise3(hit.pos * 62.0f + V3{4.4f, 1.8f, 9.2f})) * hand_flush;
       const V3 dermis_ref = lerp3({0.96f, 0.65f, 0.56f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f + body_freck, 0.008f, 0.52f) +
                                 V3{-0.55f, -1.45f, -2.65f} * (pheo + body_freck * 0.45f));
-      const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} * std::clamp(hb * (0.95f + 0.28f * mottle_hb) + 0.20f * flush_s, 0.08f, 1.5f));
+      const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} *
+                               std::clamp(hb * (0.95f + 0.28f * mottle_hb + 0.16f * hand_flush + 0.14f * knuck_warm) + 0.20f * flush_s, 0.08f, 1.55f));
       skin_col = dermis_ref * mel_att * hb_att;
-      skin_col = lerp3(skin_col, skin_col * V3{0.87f, 0.94f, 0.99f}, vein_w * 0.22f);
+      skin_col = lerp3(skin_col, skin_col * V3{0.87f, 0.94f, 0.99f}, vein_w * 0.24f);
 
       // True directional finite-difference epidermal micro-relief (primary cristae diamonds + fine pore/knuckle grain)
       const V3 p260 = hit.pos * 260.0f;
@@ -281,7 +285,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float nostril_s = std::exp(-std::pow((adu_s - 0.0175f) / 0.011f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.446f) / 0.012f, 2.0f));
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
-      region_sss = std::clamp(1.0f + 0.16f * ear_s - 0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.24f, 1.18f);
+      region_sss = std::clamp(1.0f + 0.34f * ear_s - 0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.24f, 1.38f);
     }
     const float mel_scale = std::clamp(1.10f - mel * 1.55f, 0.45f, 1.12f) * region_sss;
     // Physically grounded dermal transport MFP (1.85 mm red / 0.95 mm green / 0.56 mm blue) prevents thin 3D
@@ -543,7 +547,11 @@ V3 eval_bsdf_direct(
     const V3 r_spec = lerp3(sp.albedo, V3{0.26f, 0.25f, 0.24f}, 0.55f + 0.45f * crown_glint) *
                       (r_long * r_az * (0.28f + 0.72f * std::max(0.0f, ndl)) * (0.18f + 0.82f * crown_glint) / cos_td);
     const V3 tt_trans = tt_tint * (tt_long * tt_az * (0.60f + 0.72f * fly_rim) * (0.28f + 0.72f * crown_glint));
-    const V3 trt_spec = sp.albedo * (trt_long * trt_az * 0.52f * wrap);
+    // Double-pass cortex TRT caustic shift (albedo^1.3 -> warmer golden internal highlight ribbon separated from cool R!)
+    const V3 trt_tint{std::pow(std::max(0.01f, sp.albedo.x), 1.25f) * 1.18f,
+                      std::pow(std::max(0.01f, sp.albedo.y), 1.30f) * 1.08f,
+                      std::pow(std::max(0.01f, sp.albedo.z), 1.40f) * 0.92f};
+    const V3 trt_spec = trt_tint * (trt_long * trt_az * 0.62f * wrap * (0.35f + 0.65f * crown_glint));
     const V3 multi_sc = sp.albedo * (kInvPi * (0.44f * wrap + 0.14f * (1.0f - fly_rim)));
     return clamp_v3(multi_sc + r_spec + tt_trans + trt_spec, 0.0f, 3.2f);
   }
@@ -661,20 +669,20 @@ bool sample_bsdf_scatter(
     return true;
   }
 
-  // 4. Dual-Lobe Specular + Diffuse / Random-Walk SSS!
+  // 4. Dual-Lobe Specular + Hydro-Lipid Sebum Clearcoat + Diffuse / Random-Walk SSS!
   const float f0 = std::pow((1.0f - sp.ior) / (1.0f + sp.ior), 2.0f);
-  const float F_view = clamp01(schlick_fresnel(ndv, f0) * sp.spec_weight + sp.clearcoat_weight * 0.25f * schlick_fresnel(ndv, 0.022f));
+  const float F_view = clamp01(schlick_fresnel(ndv, f0) * sp.spec_weight + sp.clearcoat_weight * 0.72f * schlick_fresnel(ndv, 0.022f));
   const float p_spec = std::clamp(F_view, 0.04f, 0.72f);
 
   if (rng.next_f() < p_spec) {
-    const float p_cc = (sp.clearcoat_weight > 0.08f) ? std::clamp(sp.clearcoat_weight * 1.35f, 0.15f, 0.52f) : 0.0f;
+    const float p_cc = (sp.clearcoat_weight > 0.06f) ? std::clamp(sp.clearcoat_weight * 1.45f, 0.16f, 0.58f) : 0.0f;
     const float r_eff = (p_cc > 0.0f && rng.next_f() < p_cc) ? sp.clearcoat_rough : sp.roughness;
     out_is_specular = (r_eff < 0.12f);
     const V3 h = sample_ggx_half(n, r_eff, rng.next_f(), rng.next_f());
     out_wi = norm3(reflect3(-wo, h));
     if (dot3(out_wi, hit.n_geom) <= 0.0f) return false;
     const float vdh = std::max(1e-4f, dot3(wo, h));
-    const float F_h = clamp01(schlick_fresnel(vdh, f0) * sp.spec_weight + sp.clearcoat_weight * 0.25f * schlick_fresnel(vdh, 0.022f));
+    const float F_h = clamp01(schlick_fresnel(vdh, f0) * sp.spec_weight + sp.clearcoat_weight * 0.72f * schlick_fresnel(vdh, 0.022f));
     const float w_spec = std::clamp(F_h / p_spec, 0.05f, 1.25f);
     out_weight = {w_spec, w_spec, w_spec};
     return true;

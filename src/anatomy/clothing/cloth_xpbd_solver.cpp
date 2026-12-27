@@ -412,6 +412,40 @@ void simulate_single_garment_layer(
   const bool is_knit_mat = (lp.prof.weave_class == FabricWeaveClass::ChunkyRibbedKnit) ||
                            (has_vm && mesh.material == BoneMaterialKind::ClothLayer1Knit);
 
+  // Phase C1.5 Live Joint Flexion Buckling Kinematics (post-pose elbow & knee compression creases!):
+  // Computes exact live hinge flexion angle & concave inward crook bisector directly from posed bone axes!
+  struct FlexJointInfo {
+    uint8_t j_prox = 0u;
+    uint8_t j_dist = 0u;
+    float flex_01 = 0.0f;
+    V3 inward_dir{0.0f, 0.0f, 1.0f};
+  };
+  auto make_flex = [&](uint8_t jp, uint8_t jd) -> FlexJointInfo {
+    const V3 ap = joint_warp_axes[jp];
+    const V3 ad = joint_warp_axes[jd];
+    const float ang = std::acos(std::clamp(dot3(ap, ad), -1.0f, 1.0f));
+    const float f01 = opt.post_pose_live_mode ? smoothstep01(0.24f, 1.45f, ang) : 0.0f;
+    const V3 diff = ap - ad;
+    const V3 in_d = (len3(diff) > 1e-4f) ? norm3(diff) : V3{0.0f, 0.0f, 1.0f};
+    return {jp, jd, f01, in_d};
+  };
+  const std::array<FlexJointInfo, 4> flex_joints{{
+      make_flex(8u, 10u),   // Left elbow
+      make_flex(9u, 11u),   // Right elbow
+      make_flex(14u, 16u),  // Left knee
+      make_flex(15u, 17u),  // Right knee
+  }};
+  auto eval_flex_concave = [&](size_t vi, uint8_t jid, const V3& n_v) -> float {
+    if (!opt.post_pose_live_mode || !is_joint_flex_zone[vi]) return 0.0f;
+    for (const auto& fj : flex_joints) {
+      if (fj.flex_01 <= 0.01f) continue;
+      if (jid == fj.j_prox || jid == fj.j_dist) {
+        return fj.flex_01 * smoothstep01(0.08f, 0.72f, dot3(n_v, fj.inward_dir));
+      }
+    }
+    return 0.0f;
+  };
+
   for (const auto& [k, adj] : edge_map) {
     const uint32_t a = static_cast<uint32_t>(k >> 32);
     const uint32_t b = static_cast<uint32_t>(k & 0xFFFFFFFFu);
@@ -494,6 +528,15 @@ void simulate_single_garment_layer(
       }
     }
 
+    // Restore un-shortened cloth warp length inside concave bent elbow/knee crooks so XPBD physically
+    // buckles compressed inner-crook sleeves & trousers into realistic asymmetric compression creases!
+    if (opt.post_pose_live_mode && (is_joint_flex_zone[a] || is_joint_flex_zone[b]) && c_warp > 0.45f) {
+      const float conc_ab = std::max(eval_flex_concave(a, ja, n_init[a]), eval_flex_concave(b, jb, n_init[b]));
+      if (conc_ab > 0.02f) {
+        rest_l *= (1.0f + 0.085f * conc_ab * w2);
+      }
+    }
+
     // In compression (bent elbows/knees/boot stacks), cloth buckles out-of-plane easily (`3.2x` softer!)
     const float comp_c = comp_s * 3.2f;
     edges.push_back({a, b, rest_l, comp_s, comp_c});
@@ -531,10 +574,13 @@ void simulate_single_garment_layer(
       v[i] = v[i] + grav_u * (opt.gravity_m_s2 * g_scale * dt);
 
       if (step == 0 && is_joint_flex_zone[i]) {
-        // Tiny deterministic 0.35 mm out-of-plane seed so compressed elbow/knee cloth buckles cleanly into 3D creases
-        const float wave = std::sin(p_init[i].y * 74.0f + p_init[i].x * 29.0f) *
-                           std::cos(p_init[i].z * 43.0f - p_init[i].y * 31.0f);
-        p[i] = p[i] + n_init[i] * (0.00035f * h_scale * wave);
+        const uint8_t jid = has_j ? mesh.vertex_joint_id[i] : 2u;
+        const float conc_i = eval_flex_concave(i, jid, n_init[i]);
+        // Deterministic multi-harmonic out-of-plane seed so compressed elbow/knee cloth buckles cleanly into 3D creases
+        const float wave = 0.65f * std::sin(p_init[i].y * 74.0f + p_init[i].x * 29.0f) *
+                               std::cos(p_init[i].z * 43.0f - p_init[i].y * 31.0f) +
+                           0.35f * std::sin(p_init[i].y * 128.0f - p_init[i].z * 62.0f);
+        p[i] = p[i] + n_init[i] * ((0.00035f + 0.00095f * conc_i) * h_scale * wave);
       }
 
       v[i] = v[i] * 0.76f;  // Quasi-static aerodynamic & fiber internal damping for crisp equilibrium folds

@@ -302,15 +302,17 @@ void run_atrous_wavelet_denoiser(
     }
   }
 
-  // 2. Multi-threaded detail-preserving edge-stopping 3x3 a-trous passes (`step = 1, 2, 4, 8[, 16]`)
+  // 2. Multi-threaded detail-preserving edge-stopping 3x3 a-trous passes (`step = 1, 2, 4[, 8[, 16]]`)
+  //    High-spp 8K macros (`spp >= 56`) use 3 tight passes to preserve razor-sharp dermal pores, freckles & brow hairs!
   constexpr float kKernel[3] = {0.25f, 0.50f, 0.25f};
   const int steps[5] = {1, 2, 4, 8, 16};
-  const int num_passes = (spp >= 32) ? 4 : 5;
+  const int num_passes = (spp >= 56) ? 3 : ((spp >= 32) ? 4 : 5);
   const int den_threads = std::clamp(n_threads, 1, 16);
 
   for (int pass = 0; pass < num_passes; ++pass) {
     const int st = steps[pass];
-    const float lum_sigma = (spp >= 32 ? 0.30f : 0.62f) + (spp >= 32 ? 0.18f : 0.32f) * static_cast<float>(pass);
+    const float lum_sigma = (spp >= 56 ? 0.22f : (spp >= 32 ? 0.28f : 0.62f)) +
+                            (spp >= 56 ? 0.14f : (spp >= 32 ? 0.17f : 0.32f)) * static_cast<float>(pass);
 
     auto run_rows = [&](int y0, int y1) {
       for (int y = y0; y < y1; ++y) {
@@ -340,7 +342,7 @@ void run_atrous_wavelet_denoiser(
               const PixelAov& np = aov[ni];
               if (std::fabs(np.hit_mask - cp.hit_mask) > 0.35f || np.protect_spec > 0.25f) continue;
 
-              const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * 68.0f);
+              const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * (spp >= 56 ? 84.0f : 68.0f));
               const float wz = std::exp(-std::fabs(cp.depth - np.depth) / z_tol);
               const float wa = std::exp(-len3(cp.albedo - np.albedo) * 18.0f);
               const float wl = std::exp(-std::fabs(c_lum - luminance3(illum_a[ni])) / lum_sigma);
@@ -698,18 +700,42 @@ bool render_pathtraced_frame(
   double lum_sum = 0.0;
   size_t non_fin = 0u;
 
+  // Subtle physical prime-lens lateral chromatic aberration strictly near outer frame corners (`r2 > 0.35`,
+  // ZERO shift on centered face/eyes; ~0.42 px radial R/B dispersion authentic to 50mm f/1.8 glass!)
+  auto sample_rad_ch = [&](float fx, float fy, int ch) noexcept -> float {
+    const float cx = std::clamp(fx, 0.0f, static_cast<float>(W - 1));
+    const float cy = std::clamp(fy, 0.0f, static_cast<float>(H - 1));
+    const int x0 = static_cast<int>(cx), x1 = std::min(W - 1, x0 + 1);
+    const int y0 = static_cast<int>(cy), y1 = std::min(H - 1, y0 + 1);
+    const float tx = cx - static_cast<float>(x0), ty = cy - static_cast<float>(y0);
+    auto pick = [&](int ix, int iy) noexcept -> float {
+      const V3& v = aov[static_cast<size_t>(iy * W + ix)].radiance;
+      return (ch == 0) ? v.x : ((ch == 1) ? v.y : v.z);
+    };
+    const float r0 = pick(x0, y0) * (1.0f - tx) + pick(x1, y0) * tx;
+    const float r1 = pick(x0, y1) * (1.0f - tx) + pick(x1, y1) * tx;
+    return r0 * (1.0f - ty) + r1 * ty;
+  };
+
   for (int y = 0; y < H; ++y) {
     const float ny = (2.0f * (static_cast<float>(y) + 0.5f) / static_cast<float>(H)) - 1.0f;
     for (int x = 0; x < W; ++x) {
       const float nx = (2.0f * (static_cast<float>(x) + 0.5f) / static_cast<float>(W)) - 1.0f;
       const size_t idx = static_cast<size_t>(y * W + x);
+      const float r2 = nx * nx + ny * ny;
       V3 c = aov[idx].radiance;
+      if (lens_r > 0.004f && W >= 256 && r2 > 0.36f) {
+        const float ca_px = (r2 - 0.36f) * 0.44f;
+        const float fx = static_cast<float>(x);
+        const float fy = static_cast<float>(y);
+        c.x = sample_rad_ch(fx + nx * ca_px, fy + ny * ca_px, 0);
+        c.z = sample_rad_ch(fx - nx * ca_px, fy - ny * ca_px, 2);
+      }
       if (!is_finite3(c)) {
         ++non_fin;
         c = {0.0f, 0.0f, 0.0f};
       }
       // Subtle physical lens cos^4 vignetting
-      const float r2 = nx * nx + ny * ny;
       const float vig = 1.0f - cam.vignette_01 * std::min(1.0f, r2 * 0.45f);
       c = c * (exp_mult * vig);
       lum_sum += static_cast<double>(luminance3(c));

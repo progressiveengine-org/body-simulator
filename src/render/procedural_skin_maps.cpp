@@ -529,14 +529,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       occ = clamp01(occ + lip.white_roll_01 * 0.14f);
 
       // --- 6. Periorbital Micro-Anatomy (Supratarsal Upper Eyelid Crease & Lash Tightline) ---
+      // Now backed by physical 3D supratarsal sulcus geometry in `face_morph_and_aging.cpp` — keep texture crease soft!
       const float lid_arc_v = 0.608f + asym_lid_v * side_sgn +
                               0.0085f * std::sin(clamp01((adu - 0.025f) / 0.068f) * kPi) -
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
-      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0052f, 2.0f)) *
+      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0055f, 2.0f)) *
                                smoothstep01(0.022f, 0.036f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
-      h -= lid_crease * 0.44f;
-      occ *= (1.0f - lid_crease * 0.34f);
-      px_foll_ao += lid_crease * 0.20f;
+      h -= lid_crease * 0.24f;
+      occ *= (1.0f - lid_crease * 0.18f);
+      px_foll_ao += lid_crease * 0.08f;
 
       // Stage 4.39 + Phase L&H-4: Crisp dark upper palpebral lash-root tightline, youthful pretarsal lower-lid roll
       // ("aegyo-sal" orbicularis cushion) & moist lower-lid waterline!
@@ -639,8 +640,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float blob3 = (vf3.cell_id > (0.54f - 0.24f * p.freckle_01))
                                 ? (1.0f - smoothstep01(0.02f, 0.30f + 0.10f * vf3.cell_id, vf3.f1)) * (0.45f + 0.55f * vf3.cell_id)
                                 : 0.0f;
-        const float fr_val = clamp01(blob1 * 0.72f + blob2 * 0.58f + blob3 * 0.42f) * f_clust * freck_zone * p.freckle_01 * mel_shield * pheo_boost;
-        mel += fr_val * 0.56f;
+        const float fr_val = clamp01(blob1 * 0.78f + blob2 * 0.62f + blob3 * 0.46f) * f_clust * freck_zone * p.freckle_01 * mel_shield * pheo_boost;
+        mel += fr_val * 0.64f;
       }
 
       // Mature solar lentigines (subtle age spots on 50y+ cheekbones & temples)
@@ -874,12 +875,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           px_foll_ao += (0.32f + 0.44f * dot_b) * b_zone * dark_b;
         }
       }
-      // Feathered directional hair-stroke eyebrow follicular bed beneath 3D brow strands!
-      const float t_br = clamp01((adu - 0.019f) / 0.062f);
-      const float br_arc_v = 0.646f + asym_brow_v * side_sgn + 0.015f * std::sin(t_br * kPi * 0.82f) - 0.008f * t_br * t_br;
-      const float br_h = (p.is_male ? 0.0145f : 0.0102f) * (1.0f - 0.52f * t_br * t_br);
+      // Feathered directional hair-stroke eyebrow follicular bed aligned strictly beneath our lowered 3D supraorbital brows!
+      const float t_br = clamp01((adu - 0.018f) / 0.072f);
+      const float br_arc_v = 0.638f + asym_brow_v * side_sgn + 0.013f * std::sin(t_br * kPi * 0.84f) - 0.009f * t_br * t_br;
+      const float br_h = (p.is_male ? 0.0135f : 0.0095f) * (1.0f - 0.54f * t_br * t_br);
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
-                           smoothstep01(0.015f, 0.026f, adu) * (1.0f - smoothstep01(0.078f, 0.090f, adu));
+                           smoothstep01(0.014f, 0.024f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
       const float br_mel_w = 0.30f + 0.20f * clamp01(p.melanin_01 * 3.5f);
       px_foll_ao += br_bed * br_stroke * std::max(0.14f, br_mel_w - 0.20f * p.hair_graying_01);
@@ -945,7 +946,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       height_f[idx] = h;
       out.face_chromo_rgba[idx * 4u + 0u] = to_u8(mel);
       out.face_chromo_rgba[idx * 4u + 1u] = to_u8(hb);
-      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.28f);
+      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.40f);
       out.face_chromo_rgba[idx * 4u + 3u] = to_u8(lip.vermilion_01);
       out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.48f));
       out.face_micro_rgba[idx * 4u + 3u] = to_u8(sebum);
