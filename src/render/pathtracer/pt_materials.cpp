@@ -711,12 +711,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   // Fallback: pull exact calibrated tissue optical profile for any bone, cartilage, muscle, vessel, nerve or organ!
   const auto prof = bs::render::tissue_optical_profile(m);
   sp.cls = (prof.f0 > 0.45f) ? BsdfClass::MetalHardware : BsdfClass::DiffuseOpaque;
-  sp.albedo = clamp_v3(V3{prof.base_color_linear[0], prof.base_color_linear[1], prof.base_color_linear[2]} *
+  sp.albedo = clamp_v3(V3{prof.albedo_linear[0], prof.albedo_linear[1], prof.albedo_linear[2]} *
                        (0.74f + 0.26f * hit.ao), 0.01f, 0.96f);
   sp.roughness = std::clamp(prof.roughness, 0.08f, 0.90f);
   sp.ior = std::clamp(prof.ior, 1.30f, 2.50f);
   sp.clearcoat_weight = clamp01(prof.clearcoat * 0.5f);
-  sp.clearcoat_rough = std::clamp(prof.clearcoat_roughness, 0.03f, 0.35f);
+  sp.clearcoat_rough = std::clamp(prof.coat_roughness, 0.03f, 0.35f);
   sp.spec_weight = 0.35f;
   return sp;
 }
