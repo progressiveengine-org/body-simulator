@@ -149,6 +149,10 @@ struct GarmentSpec {
   bool halter_crop = false;
   bool bikini_bottom = false;
   bool fitted_leggings = false;
+  // Phase L&H-2 Tailored Realism Controls (bunched thermal forearm sleeves & clean straight work-coat plackets!)
+  bool bunched_forearm_folds = false;
+  bool straight_placket = false;
+  bool emit_vneck_trim = false;
 };
 
 /// Builds tailored double-walled 3D collars, turned-down jacket/shirt lapels, standing storm collars,
@@ -216,7 +220,24 @@ void emit_volumetric_fur_trim(
 void emit_climbing_harness(
     ProceduralBoneMesh& dst, const SkinSubstrate& sub, const ProceduralBoneMesh* ref_lower, float h_scale);
 
-// Signature 3D props for all adult universe characters (`character_props.cpp`)
+// Signature 3D props for all adult universe characters (`character_props.cpp` & `hero_props_lukas_hannah.cpp`)
+void emit_lukas_hero_props(
+    ProceduralBoneMesh& props,
+    const SkinSubstrate& sub,
+    const ProceduralBoneMesh& base_mesh,
+    const ProceduralBoneMesh& low_mesh,
+    const ProceduralBoneMesh& out_mesh,
+    float h_scale,
+    ClothingBuildResult& res);
+void emit_hannah_hero_props(
+    ProceduralBoneMesh& props,
+    const SkinSubstrate& sub,
+    const NeckAnchor& na,
+    const ProceduralBoneMesh& base_mesh,
+    const ProceduralBoneMesh& out_mesh,
+    const ProceduralBoneMesh& live_chest_ref,
+    float h_scale,
+    ClothingBuildResult& res);
 void emit_character_signature_props(
     ProceduralBoneMesh& props,
     CharacterOutfitPreset outfit,

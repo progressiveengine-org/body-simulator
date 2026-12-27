@@ -155,6 +155,9 @@ void eval_pose(
         bs::anatomy::ClothTailoringFinishOptions tf_opt{};
         tf_opt.outfit = ctx.active_outfit;
         (void)bs::anatomy::apply_cloth_tailoring_finish(sk, tf_opt);
+        // Phase L&H-2: Pose-Locked Handheld Clipboard mounted directly against live posed palm centroids!
+        bs::anatomy::attach_hero_handheld_clipboard_after_pose(
+            sk, ctx.active_outfit, pose_name, static_cast<float>(g.height_m / 1.74));
       }
     } else if (ctx.active_outfit != bs::anatomy::CharacterOutfitPreset::None) {
       // Standing garment contact indentation (waistband, climbing harness, crew-sock cuffs & ribcage band!)

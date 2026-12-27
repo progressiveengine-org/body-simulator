@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+"""
+Fast dedicated CPU Path-Traced Hero Reference Benchmark for #01 Lukas Weber (Courtyard Plaza)
+and #07 Hannah Moeller (Clinic Infirmary Photo 1 & Photo 2) + 4K Skin/Eye/Hair Face Macros!
+
+Renders all 5 exact 3:4 vertical portraits with physical 3D procedural environments, random-walk
+subsurface scattering, thin-lens optical Bokeh, and composites Sheet 22 comparison grids.
+"""
+import os
+import subprocess
+import sys
+import time
+from PIL import Image, ImageDraw, ImageFont
+
+
+def load_font(sz: int):
+    for fp in [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ]:
+        if os.path.exists(fp):
+            return ImageFont.truetype(fp, sz)
+    return ImageFont.load_default()
+
+
+def run_render(cmd: list, label: str) -> None:
+    t0 = time.time()
+    print(f"[hero_benchmark] Rendering {label} -> {cmd[-1]} ...", flush=True)
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    dt = time.time() - t0
+    if res.returncode != 0:
+        sys.stderr.write(f"[FAIL] {label} ({dt:.1f}s)\n{res.stdout}\n")
+        raise RuntimeError(f"bs_studio_render failed ({res.returncode}) for {label}")
+    for line in res.stdout.splitlines():
+        if "[bs_studio_render]" in line:
+            print("  " + line, flush=True)
+    print(f"[hero_benchmark] Done {label} in {dt:.1f}s", flush=True)
+
+
+def save_grid(out_path: str, title: str, items: list, cols: int, cell_w: int, cell_h: int,
+              ft, fl, pad: int = 6) -> None:
+    rows = (len(items) + cols - 1) // cols
+    hdr_h = 56
+    lbl_h = 38
+    row_h = cell_h + lbl_h + pad * 2
+    img = Image.new("RGB", (cols * cell_w, hdr_h + rows * row_h), (14, 18, 26))
+    dr = ImageDraw.Draw(img)
+    dr.text((20, 14), title, fill=(238, 244, 255), font=ft)
+    for idx, (lbl, path) in enumerate(items):
+        r, c = idx // cols, idx % cols
+        x0, y0 = c * cell_w, hdr_h + r * row_h
+        dr.rectangle([x0 + pad, y0, x0 + cell_w - pad, y0 + lbl_h], fill=(22, 29, 42))
+        dr.text((x0 + pad + 10, y0 + 9), lbl, fill=(255, 224, 130), font=fl)
+        im = Image.open(path).convert("RGB").resize((cell_w - pad * 2, cell_h), Image.LANCZOS)
+        img.paste(im, (x0 + pad, y0 + lbl_h))
+    img.save(out_path, optimize=True)
+    print(f"[hero_benchmark] Saved grid {out_path}", flush=True)
+
+
+def main() -> int:
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v148"
+    spp = sys.argv[2] if len(sys.argv) > 2 else "48"
+    skin_res = sys.argv[3] if len(sys.argv) > 3 else "4096"
+    out = os.path.join("hero_renders", tag)
+    os.makedirs(out, exist_ok=True)
+    exe = "./build/bs_studio_render"
+
+    base = [
+        exe, "--target", "FullSkeleton206", "--muscles", "all", "--adipose", "full",
+        "--skin", "full", "--face", "full", "--hair", "full", "--extremities", "full",
+        "--pathtrace", "--pt-spp", spp, "--pt-bounces", "6", "--skin-res", skin_res,
+        "--grain", "0.003",
+    ]
+
+    p_lukas = f"{out}/{tag}_hero01_lukas_courtyard.png"
+    p_han1  = f"{out}/{tag}_hero02_hannah_clinic_hip.png"
+    p_han2  = f"{out}/{tag}_hero03_hannah_clinic_chest.png"
+    p_lface = f"{out}/{tag}_hero04_lukas_face_macro.png"
+    p_hface = f"{out}/{tag}_hero05_hannah_face_macro.png"
+
+    jobs = [
+        ("01 Lukas Courtyard Plaza (Ref 1, 3:4)",
+         base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
+                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--light-yaw", "0",
+                 "--gaze-yaw", "5", "--yaw", "0", "--pitch", "1", "--cam-y", "0.43", "--dist", "1.68",
+                 "--fov", "32", "--pt-aperture", "9.5", "--width", "768", "--height", "1024", "--out", p_lukas]),
+        ("02 Hannah Clinic Hip Clipboard (Ref 2, 3:4)",
+         base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.42", "--dist", "1.64",
+                 "--fov", "32", "--pt-aperture", "10.5", "--width", "768", "--height", "1024", "--out", p_han1]),
+        ("03 Hannah Clinic Chest Clipboard (Ref 3, 3:4)",
+         base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_chest_clipboard",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.42", "--dist", "1.64",
+                 "--fov", "32", "--pt-aperture", "10.5", "--width", "768", "--height", "1024", "--out", p_han2]),
+        ("04 Lukas Face/Hair/Skin 4K Macro (3:4)",
+         base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
+                 "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--light-yaw", "0",
+                 "--gaze-yaw", "4", "--yaw", "2", "--pitch", "1", "--cam-y", "0.675", "--cam-z", "0.05",
+                 "--dist", "0.62", "--fov", "22", "--pt-aperture", "4.5", "--width", "768", "--height", "1024", "--out", p_lface]),
+        ("05 Hannah Face/Eyes/Hair 4K Macro (3:4)",
+         base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.678", "--cam-z", "0.05",
+                 "--dist", "0.58", "--fov", "22", "--pt-aperture", "4.5", "--width", "768", "--height", "1024", "--out", p_hface]),
+    ]
+
+    # Run sequentially so every CPU core threads one path-traced frame at 100% with low peak RAM!
+    for label, cmd in jobs:
+        run_render(cmd, label)
+
+    ft, fl = load_font(24), load_font(18)
+    save_grid(
+        f"{out}/{tag}_sheet22_hero_lukas_hannah_3x1.png",
+        f"HERO PIXEL-MATCH BENCHMARK — LUKAS & HANNAH ({tag}, CPU PATH TRACER {spp}spp, {skin_res}px SKIN)",
+        [
+            ("1. #01 Lukas Weber — Courtyard Plaza + Map Clipboard", p_lukas),
+            ("2. #07 Hannah Moeller (Ref 1) — Clinic Hip Clipboard", p_han1),
+            ("3. #07 Hannah Moeller (Ref 2) — Clinic Chest Clipboard", p_han2),
+        ],
+        cols=3, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
+    )
+    save_grid(
+        f"{out}/{tag}_sheet22_hero_macros_2x1.png",
+        f"HERO FACE, EYES, SKIN & HAIR MACRO AUDIT — LUKAS & HANNAH ({tag}, {spp}spp, {skin_res}px)",
+        [
+            ("A. #01 Lukas Weber — Courtyard Sunlight, Hair Part, Shield & Wool", p_lface),
+            ("B. #07 Hannah Moeller — Blonde Halo, Freckles, Eyes & Left Window", p_hface),
+        ],
+        cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
+    )
+    save_grid(
+        f"{out}/{tag}_sheet22_hero_vertical_2x3.png",
+        f"LUKAS & HANNAH HERO BENCHMARK — {tag} (2x3 VERTICAL)",
+        [
+            ("1. Lukas Courtyard (Ref 1)", p_lukas),
+            ("2. Lukas 4K Face Macro", p_lface),
+            ("3. Hannah Clinic Hip (Ref 2)", p_han1),
+            ("4. Hannah 4K Face Macro", p_hface),
+            ("5. Hannah Clinic Chest (Ref 3)", p_han2),
+        ],
+        cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
+    )
+    print(f"[hero_benchmark] SUCCESS: All 5 hero renders & Sheet 22 grids saved in {out}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

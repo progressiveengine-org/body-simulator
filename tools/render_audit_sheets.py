@@ -22,7 +22,7 @@ def load_font(sz: int):
 
 
 def run_render(cmd):
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
     if res.returncode != 0:
         sys.stderr.write(f"[FAIL] {' '.join(cmd)}\n{res.stdout}\n")
         raise RuntimeError(f"bs_studio_render exited {res.returncode} for {cmd[-1]}")

@@ -107,27 +107,7 @@ void emit_character_signature_props(
 
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat: {
-        // Green-gold Union Council shield emblem with gold rim flush on left wool coat chest!
-        const float bz = live_z(0.112f, 1.325f, 0.004f);
-        emit_box(props, {0.112f * h_scale, 1.325f * h_scale, bz},
-                 {0.98f, 0, -0.18f}, {0, 1, 0}, {0.18f, 0, 0.98f},
-                 {0.017f * h_scale, 0.021f * h_scale, 0.0032f * h_scale},
-                 static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 2u, 0.94f);
-        emit_box(props, {0.112f * h_scale, 1.325f * h_scale, bz + 0.0022f * h_scale},
-                 {0.98f, 0, -0.18f}, {0, 1, 0}, {0.18f, 0, 0.98f},
-                 {0.012f * h_scale, 0.015f * h_scale, 0.0018f * h_scale},
-                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.96f);
-        // Leather belt on trousers/sweater (inside open coat!) + BaunaMesh belt radio & whip antenna
-        emit_waist_belt_over_garments(props, sub, &base_mesh, &low_mesh, h_scale, 1.01f, 0.005f, false, true);
-        const float rz = sample_garment_front_z(low_mesh, -0.145f * h_scale, 0.99f * h_scale, h_scale, 0.085f * h_scale);
-        emit_box(props, {-0.145f * h_scale, 0.99f * h_scale, rz + 0.018f * h_scale},
-                 {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0.020f * h_scale, 0.048f * h_scale, 0.015f * h_scale},
-                 static_cast<uint8_t>(BoneMaterialKind::GearLeather), 1u, 0.80f);
-        emit_cylinder(props, {-0.155f * h_scale, 1.035f * h_scale, rz + 0.018f * h_scale},
-                      {-0.155f * h_scale, 1.185f * h_scale, rz + 0.018f * h_scale},
-                      0.0025f * h_scale, 0.0018f * h_scale, 8, true,
-                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 1u, 0.90f);
-        res.prop_primitives += 5u;
+        emit_lukas_hero_props(props, sub, base_mesh, low_mesh, out_mesh, h_scale, res);
         break;
       }
 
@@ -309,51 +289,7 @@ void emit_character_signature_props(
       }
 
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
-        // Iconic Dual-Head Medical Stethoscope draped naturally in parallel over clavicles/vest (ZERO chest X-cross!)
-        std::vector<V3> steth;
-        for (int i = 0; i <= 24; ++i) {
-          const float u = static_cast<float>(i) / 24.0f;
-          const float a = 0.24f * kPi + u * 1.52f * kPi;
-          const float drop = (u < 0.24f || u > 0.76f)
-                                 ? (0.135f * h_scale * (1.0f - std::min(u, 1.0f - u) / 0.24f))
-                                 : 0.0f;
-          const float x = na.cx + std::sin(a) * (na.rx + 0.026f * h_scale);
-          const float y = na.y_base + 0.012f * h_scale - drop;
-          float z = na.cz + std::cos(a) * (na.rz + 0.028f * h_scale);
-          if (std::cos(a) > 0.2f && y < 1.42f * h_scale) {
-            z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.007f * h_scale);
-          }
-          steth.push_back({x, y, z});
-        }
-        emit_tube(props, steth, 0.0046f * h_scale, 0.0046f * h_scale, 8, false,
-                  static_cast<uint8_t>(BoneMaterialKind::GearLeather), 2u, 0.80f, true);
-        // Dual-head stainless steel chestpiece flush on left trauma vest chest!
-        const V3 cp{0.088f * h_scale, 1.310f * h_scale, live_z(0.088f, 1.310f, 0.010f)};
-        emit_cylinder(props, cp - V3{0, 0, 0.004f * h_scale}, cp + V3{0, 0, 0.008f * h_scale},
-                      0.021f * h_scale, 0.021f * h_scale, 18, true,
-                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.96f);
-        // Brushed steel binaurals resting on right chest
-        const V3 bin{-0.088f * h_scale, 1.315f * h_scale, live_z(-0.088f, 1.315f, 0.010f)};
-        emit_cylinder(props, bin, bin + V3{-0.012f * h_scale, -0.042f * h_scale, 0.004f * h_scale},
-                      0.0032f * h_scale, 0.0032f * h_scale, 8, true,
-                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.95f);
-        emit_cylinder(props, bin, bin + V3{0.014f * h_scale, -0.040f * h_scale, 0.004f * h_scale},
-                      0.0032f * h_scale, 0.0032f * h_scale, 8, true,
-                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.95f);
-        // Waist utility belt cleanly OUTSIDE live trauma vest & scrub!
-        emit_waist_belt_over_garments(props, sub, &out_mesh, &base_mesh, h_scale, 1.00f, 0.006f, false, true);
-        // Folded pale-blue nitrile surgical gloves draped cleanly over right belt (4 contoured finger folds!)
-        const float gz = live_z(-0.082f, 0.945f, 0.012f);
-        for (int fi = 0; fi < 4; ++fi) {
-          const float fx = (-0.102f + static_cast<float>(fi) * 0.013f) * h_scale;
-          emit_tube(props,
-                    {{fx, 0.995f * h_scale, gz + 0.004f * h_scale},
-                     {fx + 0.003f * h_scale, 0.935f * h_scale, gz + 0.008f * h_scale},
-                     {fx + 0.005f * h_scale, 0.875f * h_scale, gz + 0.003f * h_scale}},
-                    0.0085f * h_scale, 0.0068f * h_scale, 8, false,
-                    static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent), 1u, 0.92f, true);
-        }
-        res.prop_primitives += 9u;
+        emit_hannah_hero_props(props, sub, na, base_mesh, out_mesh, live_chest_ref, h_scale, res);
         break;
       }
 

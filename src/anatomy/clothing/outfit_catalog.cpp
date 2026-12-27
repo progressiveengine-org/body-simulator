@@ -90,10 +90,10 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
   ClothShaderUniforms u{};
   switch (preset) {
     case CharacterOutfitPreset::LukasCouncilCoat:
-      u.cloth_color0 = {0.028f, 0.044f, 0.088f, 0.28f};  // Deep dark-navy heavy wool coat
-      u.cloth_color1 = {0.28f, 0.29f, 0.31f, 0.76f};     // Heather-grey ribbed wool knit sweater
-      u.cloth_color2 = {0.032f, 0.052f, 0.100f, 0.55f};  // Dark indigo denim jeans
-      u.cloth_color3 = {0.16f, 0.36f, 0.14f, 0.32f};     // Green-gold Union council badge
+      u.cloth_color0 = {0.022f, 0.036f, 0.074f, 0.30f};  // Deep dark-navy felted boiled wool work coat
+      u.cloth_color1 = {0.36f, 0.37f, 0.38f, 0.78f};     // Salt-and-pepper heather-grey marl wool knit sweater
+      u.cloth_color2 = {0.032f, 0.054f, 0.105f, 0.55f};  // Whiskered faded dark indigo denim jeans
+      u.cloth_color3 = {0.15f, 0.34f, 0.13f, 0.32f};     // Olive-green & gold embroidered Union council shield
       break;
     case CharacterOutfitPreset::ArtjomMechanicVest:
       u.cloth_color0 = {0.10f, 0.135f, 0.175f, 0.42f};   // Slate-blue canvas/denim mechanic jacket
@@ -130,10 +130,10 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color3 = {0.18f, 0.21f, 0.145f, 0.34f};    // Olive-grey BaunaMesh chest rig pouches
       break;
     case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-      u.cloth_color0 = {0.030f, 0.048f, 0.095f, 0.34f};  // Dark-navy surgical trauma utility vest
-      u.cloth_color1 = {0.82f, 0.85f, 0.88f, 0.20f};     // Crisp white medical V-neck scrub top
-      u.cloth_color2 = {0.105f, 0.128f, 0.092f, 0.45f};  // Dark olive thermal long under-sleeves & clinical field pants
-      u.cloth_color3 = {0.36f, 0.62f, 0.84f, 0.30f};     // Pale-blue nitrile surgical gloves tucked at waist
+      u.cloth_color0 = {0.024f, 0.042f, 0.088f, 0.34f};  // Tailored dark-navy surgical trauma utility vest
+      u.cloth_color1 = {0.85f, 0.86f, 0.88f, 0.20f};     // Crisp matte white cotton V-neck medical scrubs & scrub trousers!
+      u.cloth_color2 = {0.118f, 0.136f, 0.094f, 0.45f};  // Olive-drab waffle-knit thermal under-shirt & bunched sleeves!
+      u.cloth_color3 = {0.34f, 0.60f, 0.86f, 0.30f};     // Sky-blue matte-satin nitrile exam gloves tucked over belt
       break;
     case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
       u.cloth_color0 = {0.026f, 0.040f, 0.082f, 0.32f};  // Dark-navy tailored physician's overcoat

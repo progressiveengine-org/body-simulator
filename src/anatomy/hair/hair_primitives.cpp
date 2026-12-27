@@ -127,10 +127,12 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      c.len_top_m = 0.095f; c.len_side_m = 0.042f; c.len_back_m = 0.055f;
-      c.part_x = 0.032f; c.sweep_back = 0.42f; c.sweep_side = 0.62f;
-      c.gravity = 0.52f; c.lift_m = 0.013f; c.strand_rad_m = 0.0023f;
-      c.base_clumps = 960u; c.segs_per_strand = 9;
+      // Reference Photo 1: parted on viewer's LEFT (`part_x = -0.036`) sweeping across forehead toward viewer's RIGHT!
+      c.len_top_m = 0.126f; c.len_side_m = 0.064f; c.len_back_m = 0.072f;
+      c.part_x = -0.036f; c.sweep_back = 0.32f; c.sweep_side = -0.76f;
+      c.gravity = 0.56f; c.lift_m = 0.019f; c.strand_rad_m = 0.0024f;
+      c.curl_boost = 0.24f; c.flyaway_frac = 0.11f;
+      c.base_clumps = 1240u; c.segs_per_strand = 11; c.ribbon_aspect = 1.80f;
       break;
     case HairStylePreset::ArtjomShortCrop:
       c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;
@@ -164,10 +166,11 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.base_clumps = 940u; c.segs_per_strand = 6;
       break;
     case HairStylePreset::HannahHighPonytail:
-      c.len_top_m = 0.15f; c.len_side_m = 0.14f; c.len_back_m = 0.11f;
-      c.part_x = 0.0f; c.sweep_back = 0.92f; c.sweep_side = 0.0f;
-      c.gravity = 0.28f; c.lift_m = 0.008f; c.strand_rad_m = 0.0025f;
-      c.flyaway_frac = 0.09f; c.base_clumps = 880u; c.segs_per_strand = 9;
+      // Reference Photos 2 & 3: smooth sleek pulled-back golden-blonde crown with sunlit flyaway halo & full ponytail!
+      c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
+      c.part_x = 0.0f; c.sweep_back = 0.94f; c.sweep_side = 0.0f;
+      c.gravity = 0.26f; c.lift_m = 0.011f; c.strand_rad_m = 0.0025f;
+      c.flyaway_frac = 0.16f; c.base_clumps = 1120u; c.segs_per_strand = 10; c.ribbon_aspect = 1.85f;
       c.gather = GatherKind::HighPonytail;
       break;
     case HairStylePreset::DocTrimmedSilver:

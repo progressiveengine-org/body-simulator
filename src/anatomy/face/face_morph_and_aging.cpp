@@ -26,19 +26,19 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      id.face_width = 0.06f;
-      id.face_length = 0.08f;
-      id.jaw_width = 0.28f;
-      id.jaw_angle = 0.34f;
-      id.chin_projection = 0.22f;
-      id.cheekbone_height = 0.22f;
-      id.cheekbone_width = 0.14f;
-      id.brow_ridge = 0.22f;
-      id.nose_bridge_height = 0.20f;
+      id.face_width = 0.02f;
+      id.face_length = 0.09f;
+      id.jaw_width = 0.18f;
+      id.jaw_angle = 0.24f;
+      id.chin_projection = 0.20f;
+      id.cheekbone_height = 0.20f;
+      id.cheekbone_width = 0.10f;
+      id.brow_ridge = 0.18f;
+      id.nose_bridge_height = 0.18f;
       id.nose_length = 0.08f;
-      facs.au12_smile_l = 0.18f;
-      facs.au12_smile_r = 0.20f;
-      facs.au6_cheek_raiser = 0.12f;
+      facs.au12_smile_l = 0.14f;
+      facs.au12_smile_r = 0.15f;
+      facs.au6_cheek_raiser = 0.08f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -115,22 +115,22 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      id.face_width = -0.16f;
+      id.face_width = -0.18f;
       id.face_length = 0.05f;
-      id.jaw_width = -0.24f;
-      id.jaw_angle = 0.10f;
-      id.cheekbone_height = 0.32f;
-      id.cheekbone_width = 0.10f;
-      id.eye_size = 0.24f;
+      id.jaw_width = -0.26f;
+      id.jaw_angle = 0.08f;
+      id.cheekbone_height = 0.30f;
+      id.cheekbone_width = 0.08f;
+      id.eye_size = 0.28f;
       id.eye_tilt = 0.10f;
       id.nose_bridge_height = 0.12f;
-      id.nose_width = -0.20f;
+      id.nose_width = -0.22f;
       id.nose_tip_tilt = 0.14f;
       id.upper_lip_fullness = 0.16f;
       id.lower_lip_fullness = 0.20f;
       // Calm composed surgeon gaze matching char_07_hannah_moeller.jpg
-      facs.au12_smile_l = 0.04f;
-      facs.au12_smile_r = 0.04f;
+      facs.au12_smile_l = 0.03f;
+      facs.au12_smile_r = 0.03f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:

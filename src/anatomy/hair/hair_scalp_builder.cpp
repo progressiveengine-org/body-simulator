@@ -598,7 +598,8 @@ void HairBuildState::build_scalp_layer() {
         // 160 gossamer micro-flyaways arching 2.5-6.5 mm off the outer crown & temple silhouette catch Chiang TT
         // rim transmission and break up the CG helmet silhouette in studio & overcast daylight portraits!
         if (!scalp_samp.empty()) {
-          const size_t n_halo = static_cast<size_t>(std::max(48.0f, 160.0f * dens_sc * (1.0f - 0.55f * hair_wet)));
+          const float halo_base = (cfg.gather != GatherKind::None) ? 280.0f : 180.0f;
+          const size_t n_halo = static_cast<size_t>(std::max(48.0f, halo_base * dens_sc * (1.0f - 0.55f * hair_wet)));
           for (size_t hi = 0; hi < n_halo; ++hi) {
             const uint32_t hseed = 0x4A10u + static_cast<uint32_t>(hi * 2246822519u);
             const auto smp = scalp_samp.sample(hseed, f_pos, f_nrm, atlas->follicles.data(), 0u);

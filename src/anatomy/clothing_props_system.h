@@ -123,4 +123,12 @@ struct ClothingAuditReport {
 /// Audits attached Stage 4B clothing & props layers for finiteness and valid geometry counts.
 [[nodiscard]] ClothingAuditReport audit_clothing_and_props(const ProceduralSkeleton& skel);
 
+/// Phase L&H-2: Attaches live pose-locked handheld clipboards (Lukas street map / Hannah clinic chart)
+/// directly to the posed `Skin_Hands` palm centroids after `apply_posed_kinematics_to_skeleton`.
+void attach_hero_handheld_clipboard_after_pose(
+    ProceduralSkeleton& skel,
+    CharacterOutfitPreset outfit,
+    std::string_view pose_name,
+    float h_scale);
+
 }  // namespace bs::anatomy

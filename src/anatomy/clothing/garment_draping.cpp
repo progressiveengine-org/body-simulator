@@ -886,6 +886,15 @@ void append_draped_garment(
         fold_disp += rip * 0.0044f * elb_w;
         crease_ao[li] += (1.0f - rip) * 0.24f * elb_w;
       }
+      // Phase L&H-2 Pushed-Up Forearm Thermal Accordion Bunching (`#07 Hannah` olive waffle sleeves!)
+      if (gs.bunched_forearm_folds && is_arm && yh > 0.92f && yh < 1.24f) {
+        const float env_b = smoothstep01(0.92f, 0.99f, yh) * (1.0f - smoothstep01(1.16f, 1.24f, yh));
+        const float ph_b = std::sin(ang * 2.0f + (p0.x >= 0.0f ? 0.5f : -0.7f)) * 1.35f;
+        const float acc = 0.50f + 0.34f * std::sin(yh * 215.0f + ph_b) + 0.16f * std::cos(yh * 340.0f - ph_b * 1.2f);
+        const float bunch_bulge = (0.0030f + 0.0068f * acc) * env_b;
+        fold_disp += bunch_bulge;
+        crease_ao[li] += (1.0f - acc) * 0.30f * env_b;
+      }
       // Radiating shoulder/axillary tension folds
       if (!is_arm && !gs.is_lower_garment && yh > 1.22f && yh < 1.41f && axh > 0.095f && axh < 0.215f) {
         const float ax_w = std::exp(-std::pow((yh - 1.32f) / 0.058f, 2.0f)) * smoothstep01(0.095f, 0.155f, axh);
@@ -1071,10 +1080,10 @@ void append_draped_garment(
           const float lx = sx * (gap_h + 0.008f) * h_scale;
           const float z_live = sample_garment_front_z(dst, lx, yh * h_scale, h_scale, 0.130f * h_scale);
           lapel.push_back({lx, yh * h_scale, z_live + 0.0018f * h_scale});
-          // Crisp flat-pressed tailored notched lapel near chest/collar (`u > 0.65`) tapering to neat straight placket!
-          const float notch_w = 1.0f + 0.62f * smoothstep01(0.62f, 0.96f, u);
-          lrx.push_back(0.0026f * h_scale);
-          lry.push_back(0.0155f * notch_w * h_scale);
+          // Crisp flat-pressed tailored notched lapel near chest/collar (`u > 0.65`) OR clean straight work-coat placket!
+          const float notch_w = gs.straight_placket ? 1.0f : (1.0f + 0.62f * smoothstep01(0.62f, 0.96f, u));
+          lrx.push_back((gs.straight_placket ? 0.0032f : 0.0026f) * h_scale);
+          lry.push_back((gs.straight_placket ? 0.0115f : 0.0155f) * notch_w * h_scale);
         }
         emit_tube_var(dst, lapel, lrx, lry, 8, false, gs.primary_mat, 2u, 0.86f, true);
       }
@@ -1115,6 +1124,27 @@ void append_draped_garment(
 
   // Emit sculpted tailored 3D collar / turned-down Revers / standing storm collar / hoodie hood / shawl!
   emit_tailored_collar(dst, na, gs, h_scale);
+
+  // Phase L&H-2 Crisp Folded Double-Stitched V-Neck Collar Binding (`#07 Hannah` white medical scrub top!)
+  if (gs.emit_vneck_trim && gs.v_neck && !gs.is_lower_garment && !gs.open_front) {
+    constexpr int kVT = 12;
+    const float y_apex = (1.448f - gs.v_neck_depth_m) * h_scale;
+    const float y_side = 1.442f * h_scale;
+    const float x_side = na.rx + 0.016f * h_scale;
+    for (float sx : {-1.0f, 1.0f}) {
+      std::vector<V3> trim;
+      trim.reserve(kVT + 1);
+      for (int k = 0; k <= kVT; ++k) {
+        const float u = static_cast<float>(k) / static_cast<float>(kVT);
+        const float x = sx * (0.002f * h_scale + u * x_side);
+        const float y = y_apex + (y_side - y_apex) * std::pow(u, 0.92f);
+        const float z_fb = na.cz + na.rz + (0.022f - 0.016f * u) * h_scale;
+        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + 0.0024f * h_scale;
+        trim.push_back({x, y, z});
+      }
+      emit_tube(dst, trim, 0.0024f * h_scale, 0.0085f * h_scale, 6, false, gs.primary_mat, 2u, 0.92f, true);
+    }
+  }
 
   // Stage 4.40 Tailored Lower-Garment 3D Waistband, 5 Belt Loops, Stitched Fly Placket & Top Button:
   // Locks 100% flush to the live upper trouser contour so trousers read like real denim/cargo pants, not flat tubes!

@@ -133,6 +133,7 @@ add_library(bs_core STATIC
   src/anatomy/clothing/cloth_tailoring_finish.cpp
   src/anatomy/clothing/outfit_catalog.cpp
   src/anatomy/clothing/character_props.cpp
+  src/anatomy/clothing/hero_props_lukas_hannah.cpp
   src/anatomy/clothing/outfit_assembler.cpp
   src/anatomy/histology_micro_system.cpp
   src/physiology/neuro_sensory_engine.cpp

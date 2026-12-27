@@ -148,7 +148,7 @@ struct NervousBuildCtx {
   const ProceduralSkeleton& skel;
   const NervousBuildOptions& opt;
   const std::unordered_map<std::string, PartBBox>& pm;
-  const SkeletonRigData& rig;
+  const SkeletonRig& rig;
   const BoneSpatialHash* bh_ptr = nullptr;
   NervousBuildResult& res;
 

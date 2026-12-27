@@ -26,15 +26,17 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
           scalp_mesh, band_sp, 0.0042f * h_scale, 1.35f,
           static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), 4u, 4u, 1.0f, 0.18f, 0.22f, 0.0f);
     }
-    const size_t n_tail = static_cast<size_t>(std::max(100.0f, 260.0f * dens_sc));
+    const size_t n_tail = static_cast<size_t>(std::max(140.0f, 420.0f * dens_sc));
     std::vector<V3> spine;
     for (size_t ti = 0; ti < n_tail; ++ti) {
       const uint32_t seed = 0x51A7u + static_cast<uint32_t>(ti * 374761393u);
       const float ang = rand01(seed + 1u) * 2.0f * kPi;
-      const float rr = std::sqrt(rand01(seed + 2u)) * 0.015f * h_scale;
+      const float rr = std::sqrt(rand01(seed + 2u)) * 0.018f * h_scale;
       const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
-      const float t_len = (0.20f + 0.09f * rand01(seed + 3u)) * h_scale;
-      const float flare = (0.016f + 0.025f * rand01(seed + 4u)) * h_scale;
+      const float t_len = (0.24f + 0.10f * rand01(seed + 3u)) * h_scale;
+      const float flare = (0.024f + 0.036f * rand01(seed + 4u)) * h_scale;
+      // Gentle natural golden ponytail spill peeking visibly around both sides of her neck from frontal portraits!
+      const float side_peek = (ti % 3u == 0u ? 0.024f : -0.016f) * h_scale;
       const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
       constexpr int kTS = 11;
       spine.clear();
@@ -42,11 +44,11 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       for (int k = 0; k <= kTS; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
         // Graceful ballistic arc out of elastic band -> cascading freely behind occiput & upper neck!
-        const float y_drop = -t_len * std::pow(u, 1.38f) + 0.018f * h_scale * std::sin(u * kPi) * (1.0f - u);
-        const float z_out = -(0.042f * std::pow(u, 0.55f) + 0.015f * u) * h_scale;
+        const float y_drop = -t_len * std::pow(u, 1.32f) + 0.020f * h_scale * std::sin(u * kPi) * (1.0f - u);
+        const float z_out = -(0.044f * std::pow(u, 0.55f) + 0.014f * u) * h_scale;
         const float spread = flare * std::sin(std::min(1.0f, u * 1.25f) * 0.5f * kPi);
-        const float wave_x = std::sin(u * 3.0f * kPi + w_ph) * 0.0055f * h_scale * u;
-        V3 q = r0 + V3{std::cos(ang) * spread + wave_x, y_drop, z_out + std::sin(ang) * spread * 0.45f};
+        const float wave_x = std::sin(u * 3.0f * kPi + w_ph) * 0.0065f * h_scale * u + side_peek * u * u;
+        V3 q = r0 + V3{std::cos(ang) * spread + wave_x, y_drop, z_out + std::sin(ang) * spread * 0.48f};
         if (q.y > head_c.y - 0.13f * h_scale) q = collider.push_outside(q, 0.004f * h_scale);
         spine.push_back(q);
       }
@@ -190,32 +192,33 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
     std::vector<V3> wisp_sp;
     for (int side = 0; side < 2; ++side) {
       const float s = (side == 0) ? 1.0f : -1.0f;
-      for (int wi = 0; wi < 7; ++wi) {
-        const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 16 + wi) * 668265263u);
-        const float fw = static_cast<float>(wi) / 6.0f;
+      constexpr int kWispsPerSide = 24;
+      for (int wi = 0; wi < kWispsPerSide; ++wi) {
+        const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 32 + wi) * 668265263u);
+        const float fw = static_cast<float>(wi) / static_cast<float>(kWispsPerSide - 1);
         const V3 root_w{
-            s * (ear_x_root - 0.006f * h_scale + rand_signed(wseed + 1u) * 0.003f * h_scale),
-            ear_max_y + (0.008f + 0.014f * fw) * h_scale,
-            ear_z_ant + (0.008f + 0.010f * rand01(wseed + 2u)) * h_scale,
+            s * (ear_x_root - 0.007f * h_scale + rand_signed(wseed + 1u) * 0.0045f * h_scale),
+            ear_max_y + (0.004f + 0.024f * fw) * h_scale,
+            ear_z_ant + (0.006f + 0.016f * rand01(wseed + 2u)) * h_scale,
         };
-        const float wlen = (0.042f + 0.032f * rand01(wseed + 3u)) * h_scale;
+        const float wlen = (0.036f + 0.048f * rand01(wseed + 3u)) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
         wisp_sp.clear();
         constexpr int kWS = 8;
         for (int k = 0; k <= kWS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kWS);
           V3 q = root_w + V3{
-              s * (0.0022f * std::sin(u * kPi) + 0.0014f * std::sin(u * 2.4f * kPi + wph)) * h_scale,
+              s * (0.0032f * std::sin(u * kPi) + 0.0022f * std::sin(u * 2.4f * kPi + wph)) * h_scale,
               -wlen * u,
-              (0.0065f * std::sin(u * kPi * 0.85f) - 0.0040f * u * u) * h_scale,
+              (0.0080f * std::sin(u * kPi * 0.85f) - 0.0045f * u * u) * h_scale,
           };
-          q = collider.push_outside(q, (0.0012f + 0.0022f * u) * h_scale);
+          q = collider.push_outside(q, (0.0012f + 0.0026f * u) * h_scale);
           wisp_sp.push_back(q);
         }
         const uint8_t w_mat = pick_strand_mat(wseed, root_w, false);
         emit_tapered_strand_tube(
-            scalp_mesh, wisp_sp, 0.00024f * shaft_scale * h_scale, 1.12f, w_mat, 4u, 4u, 1.0f,
-            0.24f, 0.88f, rand_signed(wseed + 5u) * 0.09f);
+            scalp_mesh, wisp_sp, (0.00018f + 0.00010f * rand01(wseed + 6u)) * shaft_scale * h_scale, 1.12f, w_mat, 4u, 4u, 1.0f,
+            0.28f, 0.94f, rand_signed(wseed + 5u) * 0.11f);
         ++res.scalp_strands;
       }
     }

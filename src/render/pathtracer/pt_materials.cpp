@@ -570,13 +570,107 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     float custom_rough = -1.0f;
     float custom_sheen = -1.0f;
 
-    if (m == M::ClothLayer2Trousers) {
+    // Phase L&H-2 High-Resolution 2D Procedural Printed A4 Clipboard Paper (`vertex_uv` > 0.01)!
+    if (m == M::ClothLayer1Shirt && hit.u_uv > 0.01f && hit.v_uv > 0.01f) {
+      sp.cls = BsdfClass::DiffuseOpaque;
+      const float paper_grain = (vnoise3(hit.pos * 180.0f) - 0.5f) * 0.03f;
+      V3 paper{0.84f + paper_grain, 0.83f + paper_grain, 0.80f + paper_grain};
+      const float v = clamp01((hit.v_uv - 0.02f) / 0.96f);  // 0 bottom -> 1 top
+      if (hit.u_uv < 0.50f) {
+        // Lukas Weber: German Municipal Street Map (upper 58%) + Printed Baunatal Council Roster (lower 42%)!
+        const float u = clamp01((hit.u_uv - 0.02f) / 0.46f);
+        const bool in_margin = (u < 0.06f || u > 0.94f || v < 0.05f || v > 0.93f);
+        if (!in_margin && v > 0.42f) {
+          // Top map viewport box
+          const float mu = (u - 0.06f) / 0.88f;
+          const float mv = (v - 0.42f) / 0.51f;
+          paper = {0.82f, 0.81f, 0.76f};  // Warm cartographic paper tint
+          // Green municipal park & forest parcels
+          const float park_n = vnoise3({mu * 4.5f + 1.2f, mv * 4.5f + 2.7f, 0.5f});
+          if (park_n > 0.64f) paper = {0.58f, 0.72f, 0.52f};
+          // Pale blue Bauna stream winding across lower-right map
+          const float river_y = 0.28f + 0.16f * std::sin(mu * 4.8f + 0.6f);
+          if (std::fabs(mv - river_y) < 0.026f) paper = {0.52f, 0.68f, 0.80f};
+          // City blocks & primary/secondary road network
+          const float gx = std::fabs(std::sin((mu * 5.2f + mv * 0.6f) * kPi));
+          const float gy = std::fabs(std::sin((mv * 4.4f - mu * 0.5f) * kPi));
+          if (gx < 0.075f || gy < 0.085f) paper = {0.26f, 0.27f, 0.29f};
+          // Warm yellow arterial highway crossing
+          const float main_y = 0.62f + 0.12f * mu;
+          if (std::fabs(mv - main_y) < 0.022f) paper = {0.86f, 0.74f, 0.34f};
+          // Crisp dark border frame around map viewport
+          if (mu < 0.018f || mu > 0.982f || mv < 0.022f || mv > 0.978f) paper = {0.16f, 0.17f, 0.19f};
+        } else if (!in_margin) {
+          // Lower printed council roster table rows + column dividers + simulated text ink!
+          const float tu = (u - 0.06f) / 0.88f;
+          const float tv = (v - 0.05f) / 0.34f;
+          const float row_f = tv * 9.0f;
+          const float row_fr = row_f - std::floor(row_f);
+          if (row_fr < 0.09f || tv > 0.96f || tu < 0.015f || tu > 0.985f || std::fabs(tu - 0.34f) < 0.010f) {
+            paper = {0.20f, 0.22f, 0.25f};
+          } else if (row_fr > 0.35f && row_fr < 0.68f && tu > 0.04f && tu < 0.86f) {
+            const float word_n = vnoise3({tu * 36.0f, std::floor(row_f) * 3.7f, 1.3f});
+            if (word_n > 0.42f) paper = {0.24f, 0.25f, 0.28f};
+          }
+        }
+      } else {
+        // Hannah Moeller: Crisp Printed German Clinical Intake & Triage Chart w/ Table, Text & Blue Ink Notes!
+        const float u = clamp01((hit.u_uv - 0.52f) / 0.46f);
+        const bool in_margin = (u < 0.07f || u > 0.93f || v < 0.06f || v > 0.91f);
+        if (!in_margin) {
+          const float tu = (u - 0.07f) / 0.86f;
+          const float tv = (v - 0.06f) / 0.85f;
+          if (tv > 0.91f && tv < 0.965f) {
+            // Bold dark hospital header strip
+            paper = (tu < 0.68f) ? V3{0.18f, 0.22f, 0.28f} : V3{0.68f, 0.72f, 0.76f};
+          } else if (tv < 0.88f) {
+            const float row_f = tv * 18.0f;
+            const float row_fr = row_f - std::floor(row_f);
+            const int row_i = static_cast<int>(std::floor(row_f));
+            if (row_fr < 0.065f || tu < 0.012f || tu > 0.988f || std::fabs(tu - 0.38f) < 0.008f) {
+              paper = {0.24f, 0.26f, 0.30f};
+            } else if (row_fr > 0.32f && row_fr < 0.68f && tu > 0.03f && tu < 0.92f) {
+              const float wn = vnoise3({tu * 42.0f, static_cast<float>(row_i) * 4.1f, 2.9f});
+              if (tu < 0.35f && wn > 0.38f) {
+                paper = {0.22f, 0.24f, 0.27f};  // Printed German field labels
+              } else if (tu > 0.41f && tu < 0.84f && wn > 0.48f) {
+                // Handwritten blue ballpoint clinical chart notes & vitals!
+                paper = ((row_i % 3) == 1) ? V3{0.14f, 0.26f, 0.56f} : V3{0.25f, 0.27f, 0.31f};
+              }
+            }
+          }
+        }
+      }
+      sp.albedo = clamp_v3(paper, 0.05f, 0.94f);
+      sp.roughness = 0.86f;
+      sp.spec_weight = 0.14f;
+      sp.ior = 1.44f;
+      sp.bump_n = hit.n_shade;
+      return sp;
+    }
+    if (m == M::ClothLayer1Shirt && base_luma > 0.65f) {
+      // Crisp matte white cotton medical scrub poplin (Hannah top & trousers!): fine plain cotton weave!
+      wv_u = std::sin(hit.pos.x * 460.0f) * 0.72f;
+      wv_v = std::sin(hit.pos.y * 460.0f) * 0.72f;
+      custom_rough = 0.79f;
+      custom_sheen = 0.30f;
+    } else if (m == M::ClothLayer2Trousers) {
       if (base_luma > 0.58f) {
-        // Crisp matte-soft white cotton medical scrub trousers (Hannah!) — fine plain cotton weave, ZERO indigo fade!
+        // Crisp matte-soft white cotton medical scrub trousers — fine plain cotton weave, ZERO indigo fade!
         wv_u = std::sin(hit.pos.x * 460.0f) * 0.75f;
         wv_v = std::sin(hit.pos.y * 460.0f) * 0.75f;
         custom_rough = 0.78f;
         custom_sheen = 0.28f;
+      } else if (base_c.y > base_c.z * 1.15f && base_luma < 0.28f) {
+        // Olive-drab waffle-knit thermal shirt sleeves & V-neck peek (Hannah!): true 3D square waffle relief!
+        const float wx = std::sin(hit.pos.x * 290.0f + hit.pos.z * 220.0f);
+        const float wy = std::sin(hit.pos.y * 290.0f);
+        const float waffle = wx * wy;
+        wv_u = wx * 1.45f;
+        wv_v = wy * 1.45f;
+        base_c = base_c * (0.86f + 0.24f * (0.5f + 0.5f * waffle));
+        custom_rough = 0.88f;
+        custom_sheen = 0.48f;
       } else {
         // 45-deg diagonal faded indigo denim twill + subtle thigh vertical slub fade + hip whiskering (Lukas!)
         const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
@@ -659,14 +753,30 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     return sp;
   }
 
-  // 6. Distressed Saddle/Charcoal Leather (`194u`) & Brushed Metal Hardware (`195u`)
+  // 6. Distressed Saddle Leather / Matte Black Tactical Nylon & Rubber / Natural Birch Wood (`194u`) & Metal (`195u`)
   if (m == M::GearLeather) {
     sp.cls = BsdfClass::DiffuseOpaque;
-    const float grain = vnoise3(hit.pos * 140.0f) - 0.5f;
-    sp.albedo = clamp_v3(V3{0.11f, 0.062f, 0.036f} * (0.85f + 0.25f * grain) * (0.75f + 0.25f * hit.ao), 0.01f, 0.45f);
-    sp.roughness = std::clamp(0.42f + 0.10f * grain, 0.25f, 0.62f);
-    sp.spec_weight = 0.52f;
-    sp.ior = 1.48f;
+    if (hit.ao > 0.895f) {
+      // Natural warm birch plywood clipboard (Lukas!) with crisp horizontal wood-grain streaks!
+      const float wg = vnoise3({hit.pos.x * 22.0f, hit.pos.y * 140.0f, hit.pos.z * 22.0f}) - 0.5f;
+      sp.albedo = clamp_v3(V3{0.56f, 0.41f, 0.26f} * (0.90f + 0.22f * wg), 0.12f, 0.82f);
+      sp.roughness = std::clamp(0.54f + 0.08f * wg, 0.38f, 0.72f);
+      sp.spec_weight = 0.28f;
+      sp.ior = 1.46f;
+    } else if (hit.ao < 0.755f) {
+      // Matte black tactical nylon webbing, stethoscope tubing, Motorola radio & trauma shear rings!
+      const float grain = vnoise3(hit.pos * 180.0f) - 0.5f;
+      sp.albedo = clamp_v3(V3{0.036f, 0.038f, 0.042f} * (0.90f + 0.20f * grain), 0.012f, 0.12f);
+      sp.roughness = std::clamp(0.46f + 0.08f * grain, 0.30f, 0.66f);
+      sp.spec_weight = 0.44f;
+      sp.ior = 1.49f;
+    } else {
+      const float grain = vnoise3(hit.pos * 140.0f) - 0.5f;
+      sp.albedo = clamp_v3(V3{0.14f, 0.075f, 0.042f} * (0.85f + 0.25f * grain) * (0.75f + 0.25f * hit.ao), 0.01f, 0.45f);
+      sp.roughness = std::clamp(0.42f + 0.10f * grain, 0.25f, 0.62f);
+      sp.spec_weight = 0.52f;
+      sp.ior = 1.48f;
+    }
     return sp;
   }
   if (m == M::GearMetalHardware) {

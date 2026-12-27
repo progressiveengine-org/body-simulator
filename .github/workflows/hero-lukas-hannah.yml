@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Hero Lukas & Hannah Path-Traced Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      render_tag:
+        description: "Render tag (e.g. v148)"
+        type: string
+        default: "v148"
+      pt_spp:
+        description: "CPU Path Tracer samples per pixel"
+        type: string
+        default: "48"
+      skin_res:
+        description: "Procedural skin atlas resolution (2048/4096/8192)"
+        type: string
+        default: "4096"
+  push:
+    branches: [main]
+    paths:
+      - "CMakeLists.txt"
+      - "src/core/human_genotype.cpp"
+      - "src/anatomy/face/**"
+      - "src/anatomy/hair/**"
+      - "src/anatomy/clothing/**"
+      - "src/anatomy/clothing_props_system.h"
+      - "src/physics/spine_and_contact_solver.cpp"
+      - "src/render/pathtracer/**"
+      - "src/render/procedural_skin_maps.cpp"
+      - "src/render/procedural_eye_maps.cpp"
+      - "src/render/micro_displacement.cpp"
+      - "tools/native_studio_render/**"
+      - "tools/render_hero_lukas_hannah.py"
+      - ".github/workflows/hero-lukas-hannah.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hero-lukas-hannah-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hero_pathtrace:
+    name: Fast CPU Path-Traced Lukas & Hannah Hero Benchmark
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Fetch CI runtime binary atlases
+        uses: actions/checkout@v4
+        with:
+          ref: ci-atlases
+          path: .ci-atlases
+          fetch-depth: 1
+
+      - name: Unpack runtime atlases into vault_staging
+        run: |
+          mkdir -p vault_staging/openskeleton vault_staging/bodyparts3d
+          gzip -dc .ci-atlases/openskeleton/bs_osteology_ssm.bin.gz > vault_staging/openskeleton/bs_osteology_ssm.bin
+          gzip -dc .ci-atlases/openskeleton/bs_dental_atlas.bin.gz > vault_staging/openskeleton/bs_dental_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_myology_atlas.bin.gz > vault_staging/bodyparts3d/bs_myology_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_organ_atlas.bin.gz > vault_staging/bodyparts3d/bs_organ_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_envelope_atlas.bin.gz > vault_staging/bodyparts3d/bs_envelope_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_face_atlas.bin.gz > vault_staging/bodyparts3d/bs_face_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_extremity_atlas.bin.gz > vault_staging/bodyparts3d/bs_extremity_atlas.bin
+          rm -rf .ci-atlases
+
+      - name: Install build & Pillow dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libharfbuzz-dev g++-14 python3-pil
+
+      - name: Build bs_studio_render & hero unit tests (FULL, Release)
+        env:
+          CC: gcc-14
+          CXX: g++-14
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
+          cmake --build build --target bs_studio_render bs_pathtracer_test bs_extremity_clothing_test bs_hair_system_test bs_face_head_test bs_genotype_skin_test bs_procedural_skin_maps_test -j4
+          ./build/bs_pathtracer_test
+          ./build/bs_extremity_clothing_test
+          ./build/bs_hair_system_test
+          ./build/bs_face_head_test
+          ./build/bs_genotype_skin_test
+          ./build/bs_procedural_skin_maps_test
+
+      - name: Render 3:4 Lukas & Hannah Reference Portraits + 4K Face Macros (CPU Path Tracer)
+        env:
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v148' }}
+          PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
+          SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
+        run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES"
+
+      - name: Upload hero Lukas & Hannah renders artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hero-lukas-hannah-renders
+          path: hero_renders/
+          retention-days: 14

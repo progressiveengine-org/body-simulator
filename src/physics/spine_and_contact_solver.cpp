@@ -1061,6 +1061,60 @@ bool fill_named_body_pose(
     out_euler_deg[17] = {  24.0f,  0.0f,  0.0f};
     return true;
   }
+  if (preset_name == "lukas_courtyard_clipboard" || preset_name == "lukas_ref" || preset_name == "lukas_courtyard") {
+    // Reference Photo 1 (#01 Lukas Weber): upright courtyard stance, right elbow bent ~86 deg cradling
+    // wooden German street-map clipboard across lower chest/waist, left arm relaxed beside hip radio!
+    out_root_rot_deg  = { 0.4f, -4.5f,  0.8f};
+    out_euler_deg[1]  = { 0.0f,  1.2f, -0.5f};
+    out_euler_deg[2]  = { 0.5f,  1.8f, -0.6f};
+    out_euler_deg[3]  = {-1.0f,  3.2f, -0.8f};
+    out_euler_deg[4]  = {-1.5f,  5.5f, -1.0f};
+    out_euler_deg[8]  = { 2.5f, -3.0f, -2.5f};   // Left arm (viewer's RIGHT) relaxed straight down by radio
+    out_euler_deg[9]  = {-16.0f, 22.0f, -3.0f};  // Right upper arm (viewer's LEFT) angled cleanly forward
+    out_euler_deg[10] = {-10.0f, 0.0f,   0.0f};
+    out_euler_deg[11] = {-86.0f, 0.0f,   0.0f};  // Right elbow flexed across waist holding wooden clipboard
+    out_euler_deg[14] = { 0.0f,  2.0f,   1.5f};
+    out_euler_deg[15] = {-2.5f, -3.5f,  -2.0f};
+    out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
+    out_euler_deg[17] = { 4.5f,  0.0f,   0.0f};
+    return true;
+  }
+  if (preset_name == "hannah_clinic_hip_clipboard" || preset_name == "hannah_ref1" || preset_name == "hannah_hip") {
+    // Reference Photo 2 (#07 Hannah Moeller #1): calm frontal infirmary stance, direct gaze, right arm relaxed
+    // beside blue nitrile gloves, left arm bent cradling aluminum clinic clipboard vertically at left hip!
+    out_root_rot_deg  = { 0.4f,  1.5f, -0.8f};
+    out_euler_deg[1]  = { 0.0f, -0.5f,  0.5f};
+    out_euler_deg[2]  = { 0.4f, -0.5f,  0.6f};
+    out_euler_deg[3]  = {-0.5f, -0.5f,  0.4f};
+    out_euler_deg[4]  = { 0.0f, -1.0f,  0.4f};
+    out_euler_deg[8]  = {-10.0f,-14.0f,  6.0f};  // Left arm (viewer's RIGHT) cradling hip clipboard
+    out_euler_deg[9]  = {  2.0f,  3.0f,  2.0f};  // Right arm (viewer's LEFT) relaxed straight down
+    out_euler_deg[10] = {-46.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-10.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = { 0.0f,  2.0f,   1.5f};
+    out_euler_deg[15] = {-2.0f, -2.5f,  -1.8f};
+    out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
+    out_euler_deg[17] = { 3.5f,  0.0f,   0.0f};
+    return true;
+  }
+  if (preset_name == "hannah_clinic_chest_clipboard" || preset_name == "hannah_ref2" || preset_name == "hannah_chest") {
+    // Reference Photo 3 (#07 Hannah Moeller #2): calm frontal infirmary stance, both elbows bent symmetrically
+    // holding angled aluminum clinical intake clipboard firmly with both hands across lower chest!
+    out_root_rot_deg  = { 0.4f,  0.0f,  0.0f};
+    out_euler_deg[1]  = { 0.0f,  0.0f,  0.0f};
+    out_euler_deg[2]  = { 0.5f,  0.0f,  0.0f};
+    out_euler_deg[3]  = {-0.5f,  0.0f,  0.0f};
+    out_euler_deg[4]  = { 0.5f,  0.0f,  0.0f};
+    out_euler_deg[8]  = {-22.0f,-26.0f,  4.0f};  // Left upper arm angled forward/inward
+    out_euler_deg[9]  = {-22.0f, 26.0f, -4.0f};  // Right upper arm mirrored forward/inward
+    out_euler_deg[10] = {-88.0f,  0.0f,  0.0f};  // Both forearms cradling chest clipboard
+    out_euler_deg[11] = {-88.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = { 0.0f,  1.5f,   1.2f};
+    out_euler_deg[15] = { 0.0f, -1.5f,  -1.2f};
+    out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
+    out_euler_deg[17] = { 1.5f,  0.0f,   0.0f};
+    return true;
+  }
   if (preset_name == "parkinson_stooped" || preset_name == "parkinson") {
     // Stage 4.31 Hoehn-Yahr Stage 3-4 Parkinson's stooped posture (camptocormia + flexed elbows/knees + adducted arms)
     out_root_rot_deg  = {-4.0f, 0.0f,  0.0f};
