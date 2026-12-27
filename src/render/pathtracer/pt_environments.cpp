@@ -313,20 +313,26 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
   add_cylinder(out, {-1.50f, plaza_y, -7.20f}, {-1.50f, plaza_y + 0.72f, -7.20f}, 0.016f, 0.016f, 6, kDarkWindowFrame);
 
   // 3. Left 3-Story Sunlit Precast Concrete Wing (`x = -0.82..-6.5 m`, `z = -5.6..-11.2 m`) ending right beside Lukas's head!
-  //    Bright pale-limestone sunlit ground & upper stories w/ reflective multi-pane glass bays (Ref 1 BgMidL!)
+  //    Bright pale-limestone sunlit ground & upper stories w/ deep louvered shadow bays & sentinel pilasters (Ref 1 BgMidL!)
   const float lw_x = -0.82f;
-  // Ground-floor sunlit pale concrete facade + large recessed glass window bays & concrete pilasters
-  add_box(out, -6.5f, plaza_y, -11.0f, lw_x - 0.25f, plaza_y + 2.45f, -5.80f, kConcreteFacade, 0.84f);
+  // Ground-floor sunlit concrete facade + recessed shadowed railing bays & protruding sun-hoods
+  add_box(out, -6.5f, plaza_y, -11.0f, lw_x - 0.25f, plaza_y + 2.45f, -5.80f, kConcreteFacade, 0.58f);
   for (float cz : {-5.85f, -8.35f, -10.85f}) {
-    add_box(out, lw_x - 0.34f, plaza_y, cz - 0.20f, lw_x, plaza_y + 2.50f, cz + 0.20f, kConcreteFacade, 0.88f);
+    add_box(out, lw_x - 0.34f, plaza_y, cz - 0.20f, lw_x, plaza_y + 2.50f, cz + 0.20f, kConcreteFacade, 0.86f);
   }
-  // Large sunlit reflective ground-floor glazing bays at `z = -5.76` (replaces dark cave shadow!)
-  add_building_window_bay(out, lw_x - 4.20f, lw_x - 2.65f, plaza_y + 0.85f, plaza_y + 2.25f, -5.78f, true, false, 0.0f, 0.0f, 0.0f);
-  add_building_window_bay(out, lw_x - 2.25f, lw_x - 0.70f, plaza_y + 0.85f, plaza_y + 2.25f, -5.78f, true, false, 0.0f, 0.0f, 0.0f);
+  // Deep shadowed recessed ribbon bays + protruding concrete sun-hoods & louvers (high BgLeft contrast sd~50!)
+  for (float wx0 : {-5.55f, -3.75f, -1.95f}) {
+    add_box(out, wx0, plaza_y + 0.52f, -5.78f, wx0 + 1.42f, plaza_y + 2.02f, -5.64f, kDarkWindowFrame, 0.16f, 0.72f);
+    add_box(out, wx0 - 0.10f, plaza_y + 2.02f, -5.62f, wx0 + 1.52f, plaza_y + 2.26f, -5.38f, kConcreteFacade, 0.88f);
+    for (float lv : {0.88f, 1.18f, 1.48f, 1.76f}) {
+      add_box(out, wx0 + 0.04f, plaza_y + lv, -5.73f, wx0 + 1.38f, plaza_y + lv + 0.040f, -5.66f, kConcreteFacade, 0.64f);
+    }
+    add_box(out, wx0 + 0.68f, plaza_y + 0.52f, -5.75f, wx0 + 0.74f, plaza_y + 2.02f, -5.65f, kConcreteFacade, 0.78f);
+  }
   // Upper 2 stories sunlit warm pale-limestone precast concrete wall + horizontal slab bands facing camera (`+Z`) & plaza (`+X`)!
-  add_box(out, -6.5f, plaza_y + 2.45f, -11.2f, lw_x, plaza_y + 6.95f, -5.60f, kConcreteFacade, 0.88f);
+  add_box(out, -6.5f, plaza_y + 2.45f, -11.2f, lw_x, plaza_y + 6.95f, -5.60f, kConcreteFacade, 0.80f);
   for (float ly : {2.45f, 4.70f, 6.85f}) {
-    add_box(out, -6.6f, plaza_y + ly - 0.12f, -11.3f, lw_x + 0.14f, plaza_y + ly + 0.18f, -5.48f, kConcreteFacade, 0.92f);
+    add_box(out, -6.6f, plaza_y + ly - 0.12f, -11.3f, lw_x + 0.14f, plaza_y + ly + 0.18f, -5.48f, kConcreteFacade, 0.90f);
   }
   // Upper-floor reflective window bays + iconic pulled-down silver external roller-blind (`Rollladen`) on
   // rightmost upper bay (`bx == 0 && fl == 1`) directly beside Lukas's head (exact Ref Photo 1 landmark!)
@@ -618,11 +624,12 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float fx = tx - bx;
       const float fz = tz - bz;
       const float tile_h = env_hash31({bx, 0.0f, bz});
+      const float grain_f = env_vnoise3(hit.pos * 76.0f) - 0.5f;
       const float joint_x = 1.0f - smoothstep01(0.018f, 0.052f, std::min(fx, 1.0f - fx));
       const float joint_z = 1.0f - smoothstep01(0.032f, 0.085f, std::min(fz, 1.0f - fz));
       const float joint = std::max(joint_x, joint_z);
       const V3 base = lerp3({0.28f, 0.28f, 0.27f}, {0.44f, 0.42f, 0.39f}, tile_h * 0.48f + n1 * 0.32f + n2 * 0.20f);
-      sp.albedo = base * (1.0f - 0.40f * joint) * hit.ao;
+      sp.albedo = base * (1.0f - 0.40f * joint) * (1.0f + 0.08f * grain_f) * hit.ao;
       sp.roughness = 0.84f;
       sp.spec_weight = 0.14f;
       break;
@@ -632,11 +639,11 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       // Subtle vertical precast concrete slab panel joints + gentle rainwater weathering streaks
       const float v_seam = 1.0f - smoothstep01(0.012f, 0.036f, std::fabs(std::sin(hit.pos.x * 1.35f + hit.pos.z * 1.15f))) * 0.34f;
       const float rain_strk = clamp01((env_vnoise3({hit.pos.x * 6.5f, hit.pos.y * 0.45f, hit.pos.z * 6.5f}) - 0.42f) * 1.5f);
-      // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.16`) stays cool concrete (`~0.25`),
-      // while sunlit left precast concrete facade (`u_uv ~ 0.86`) stays bright warm pale limestone (`~0.88`)!
-      const V3 base = lerp3({0.24f, 0.24f, 0.23f}, {0.88f, 0.84f, 0.75f}, clamp01(hit.u_uv * 0.80f + n1 * 0.20f));
-      sp.albedo = base * (0.78f + 0.22f * panel) * v_seam * (0.90f + 0.18f * (n2 - 0.5f)) *
-                  (1.0f - 0.10f * rain_strk) * hit.ao;
+      // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.16`) stays cool concrete (`~0.24`),
+      // while sunlit left precast concrete facade (`u_uv ~ 0.78`) stays warm pale limestone (`~0.78`)!
+      const V3 base = lerp3({0.16f, 0.165f, 0.17f}, {0.78f, 0.73f, 0.63f}, clamp01(hit.u_uv * 0.80f + n1 * 0.20f));
+      sp.albedo = base * (0.78f + 0.22f * panel) * v_seam * (0.88f + 0.20f * (n2 - 0.5f)) *
+                  (1.0f - 0.12f * rain_strk) * hit.ao;
       sp.roughness = 0.86f;
       sp.spec_weight = 0.12f;
       break;
@@ -683,7 +690,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       // Authentic German institutional warm-cream clinic plaster wall (bright soft window bounce on BgRight!)
       // plus subtle acoustic drop-ceiling tile grid!
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({0.86f, 0.80f, 0.67f}, {0.95f, 0.89f, 0.76f}, n1) * hit.ao;
+      V3 wall = lerp3({0.92f, 0.86f, 0.74f}, {0.98f, 0.92f, 0.80f}, n1) * hit.ao;
       wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.93f, 0.90f, 0.84f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
@@ -738,13 +745,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       win_tint = lerp3(win_tint, {0.74f, 0.69f, 0.61f}, ext_bldg * 0.48f);
       const float ext_dim = 1.0f - 0.36f * out_leaf - 0.26f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {2.48f * win_tint.x * ext_dim, 2.40f * win_tint.y * ext_dim, 2.24f * win_tint.z * ext_dim};
+      sp.emissive = {2.68f * win_tint.x * ext_dim, 2.66f * win_tint.y * ext_dim, 2.56f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
     case kClinicCeilingLight:
       sp.albedo = {0.98f, 0.99f, 0.97f};
-      sp.emissive = {0.42f, 0.40f, 0.36f};
+      sp.emissive = {0.16f, 0.15f, 0.13f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless:

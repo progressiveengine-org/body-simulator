@@ -158,7 +158,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                                    (1.0f - smoothstep01(0.17f, 0.23f, adu)) * (1.0f - ear_pale));
       const V3 ger_ref = lerp3({0.86f, 0.81f, 0.75f}, {0.71f, 0.59f, 0.41f}, clamp01(uv_exp * 0.82f + (mottle_mel + 0.5f) * 0.18f));
       // Luminous fair cool-peach-ivory northern-European dermal reflectance (balanced B channel eliminates clay cast!)
-      const V3 dermis_ref = lerp3({0.97f, 0.70f, 0.65f}, ger_ref, ger_el * 0.86f);
+      const V3 dermis_ref = lerp3({0.97f, 0.69f, 0.63f}, ger_ref, ger_el * 0.86f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * local_mel + V3{-0.55f, -1.45f, -2.65f} * local_pheo);
       const float hb_ger = hb_eff * (1.0f - 0.24f * ger_el * (1.0f - smoothstep01(0.10f, 0.35f, local_eryth)));
       const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} * hb_ger);
@@ -189,7 +189,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 hair_root = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.015f, 0.85f);
       const float blonde_01 = smoothstep01(0.09f, 0.24f, luminance3(hair_root));
       const V3 lash_dark_tint{0.16f, 0.13f, 0.12f};
-      const V3 lip_seam_tint{0.48f, 0.27f, 0.29f};
+      const V3 lip_seam_tint{0.52f, 0.30f, 0.32f};
       const V3 beard_tint = lerp3(V3{0.38f, 0.40f, 0.46f}, V3{0.78f, 0.73f, 0.68f}, blonde_01);
       const V3 brow_target = lerp3(skin_col * 0.56f, hair_root * 0.64f, 0.68f);
       V3 foll_target = skin_col * lash_dark_tint;
@@ -201,7 +201,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
 
       // Seamless C1 lower-neck collar chromophore transition into analytical `Skin_IntegumentTorso` (ZERO neck seam!)
       if (neck_fade < 0.995f) {
-        const V3 body_dermis = lerp3({0.97f, 0.70f, 0.65f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
+        const V3 body_dermis = lerp3({0.97f, 0.69f, 0.63f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
         const V3 body_mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f, 0.008f, 0.52f) +
                                        V3{-0.55f, -1.45f, -2.65f} * pheo);
         const V3 body_hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} *
@@ -221,7 +221,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.92f, 0.82f, 0.86f}, lip_wet * 0.34f);
         skin_col = lerp3(skin_col, verm, lip_mask * (0.64f - 0.12f * is_male - 0.16f * ger_el));
-        sp.clearcoat_weight = 0.14f * lip_mask + 0.24f * lip_wet;
+        sp.clearcoat_weight = 0.16f * lip_mask + 0.22f * lip_wet;
         sp.clearcoat_rough = 0.14f;
       }
 
@@ -261,7 +261,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float hand_flush = (1.0f - smoothstep01(0.20f, 0.36f, hit.pos.y)) *
                                smoothstep01(-0.34f, -0.12f, hit.pos.y) * fair_vis * (1.0f - 0.45f * ger_el);
       const float knuck_warm = smoothstep01(0.45f, 0.88f, vnoise3(hit.pos * 62.0f + V3{4.4f, 1.8f, 9.2f})) * hand_flush;
-      const V3 dermis_ref = lerp3({0.97f, 0.70f, 0.65f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
+      const V3 dermis_ref = lerp3({0.97f, 0.69f, 0.63f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f + body_freck, 0.008f, 0.52f) +
                                 V3{-0.55f, -1.45f, -2.65f} * (pheo + body_freck * 0.45f));
       const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} *

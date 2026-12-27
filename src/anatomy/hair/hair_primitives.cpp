@@ -128,11 +128,11 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       break;
     case HairStylePreset::LukasSideSweep:
       // Reference Photo 1: layered flowing golden-blonde European waves parted on viewer's left, sweeping sideways &
-      // gently down over temples and upper ear tops (lower crown loft `0.0155`, fuller `0.088` side locks — zero stiff pompadour!)
+      // gently down over temples and upper ear tops (open forehead `recession 0.0105`, lush side locks `0.088`!)
       c.len_top_m = 0.132f; c.len_side_m = 0.088f; c.len_back_m = 0.050f;
       c.part_x = -0.044f; c.sweep_back = 0.78f; c.sweep_side = -1.12f;
-      c.gravity = 0.24f; c.lift_m = 0.0155f; c.strand_rad_m = 0.00106f;
-      c.curl_boost = 0.22f; c.recession_m = 0.0065f; c.flyaway_frac = 0.10f;
+      c.gravity = 0.24f; c.lift_m = 0.0175f; c.strand_rad_m = 0.00106f;
+      c.curl_boost = 0.22f; c.recession_m = 0.0105f; c.flyaway_frac = 0.10f;
       c.base_clumps = 2750u; c.segs_per_strand = 11; c.ribbon_aspect = 1.65f;
       break;
     case HairStylePreset::ArtjomShortCrop:
@@ -171,7 +171,7 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       // with full opaque scalp coverage & airy backlit golden flyaway halo (zero pink scalp peek!)
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
       c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.0048f; c.strand_rad_m = 0.00104f;
+      c.gravity = 0.24f; c.lift_m = 0.0036f; c.strand_rad_m = 0.00104f;
       c.flyaway_frac = 0.19f; c.base_clumps = 2850u; c.segs_per_strand = 10; c.ribbon_aspect = 1.72f;
       c.gather = GatherKind::HighPonytail;
       break;

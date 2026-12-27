@@ -500,8 +500,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       if (outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest) {
         // Crisp white cotton medical scrub trousers matching Reference Photos 1 & 2 (elastic drawstring waist, zero jeans button!)
         ls.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
-        ls.offset_m = 0.0086f;
-        ls.fold_amp_m = 0.0034f;
+        ls.offset_m = 0.0112f;
+        ls.fold_amp_m = 0.0046f;
         ls.emit_waistband_hardware = false;
       } else if (outfit == CharacterOutfitPreset::KiraSkaterBlack ||
           outfit == CharacterOutfitPreset::KiraDenimHalter) {

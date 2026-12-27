@@ -250,8 +250,8 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float bow_peaks = 0.0038f * std::exp(-std::pow((adu - 0.0108f) / 0.0076f, 2.0f)) -
                           0.0028f * std::exp(-std::pow(adu / 0.0064f, 2.0f));
   const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.76f);
-  const float v_up_top = v_stom + (0.0285f * env_x + bow_peaks * (1.0f - 0.72f * x_n));
-  const float v_lo_bot = v_stom - (0.0315f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.68f));
+  const float v_up_top = v_stom + (0.0315f * env_x + bow_peaks * (1.0f - 0.72f * x_n));
+  const float v_lo_bot = v_stom - (0.0345f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.68f));
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
@@ -573,7 +573,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float gl_m = std::exp(-std::pow((adu - 0.011f) / 0.014f, 2.0f)) *
                            std::exp(-std::pow((v - 0.655f) / 0.034f, 2.0f));
         const float gl_cr = std::pow(1.0f - std::fabs(std::sin((adu + wr_warp * 0.25f) * 380.0f)), 2.5f) *
-                            gl_m * clamp01(wr_w + p.frown_01 * 0.75f);
+                            gl_m * clamp01(wr_w * 0.65f + p.frown_01 * 0.42f * (0.20f + 0.80f * age_01));
         // 7c. Radial periorbital crow's feet (deepened by Duchenne smile!)
         const float cf_du = adu - 0.088f;
         const float cf_dv = v - 0.562f;

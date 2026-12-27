@@ -931,14 +931,16 @@ void append_draped_garment(
         fold_disp += ray * 0.0034f * ax_w;
         crease_ao[li] += (1.0f - ray) * 0.22f * ax_w;
       }
-      // Organic knee & ankle stacking creases on trousers/jeans
+      // Organic knee, thigh-drape & ankle stacking creases on woven trousers & jeans
       if (gs.is_lower_garment) {
-        const float knee_w = std::exp(-std::pow((yh - 0.50f) / 0.058f, 2.0f));
-        const float ank_w = std::exp(-std::pow((yh - 0.19f) / 0.054f, 2.0f));
+        const float knee_w = std::exp(-std::pow((yh - 0.50f) / 0.062f, 2.0f));
+        const float ank_w = std::exp(-std::pow((yh - 0.19f) / 0.056f, 2.0f));
+        const float thigh_w = std::exp(-std::pow((yh - 0.72f) / 0.095f, 2.0f)) * (1.0f - smoothstep01(0.14f, 0.28f, axh));
         const float ph = std::sin(ang * 2.0f + yh * 11.0f) * 1.2f;
         const float krip = 0.5f + 0.34f * std::sin(yh * 128.0f + ph) + 0.16f * std::cos(yh * 210.0f - ph);
-        fold_disp += krip * (0.0042f * knee_w + 0.0048f * ank_w);
-        crease_ao[li] += (1.0f - krip) * 0.22f * (knee_w + ank_w);
+        const float thigh_flute = 0.5f + 0.35f * std::sin(ang * 6.0f + yh * 14.0f + 0.5f) + 0.15f * std::sin((p0.x / h_scale) * 42.0f - yh * 18.0f);
+        fold_disp += krip * (0.0054f * knee_w + 0.0058f * ank_w) + thigh_flute * 0.0046f * thigh_w;
+        crease_ao[li] += (1.0f - krip) * 0.24f * (knee_w + ank_w) + (1.0f - thigh_flute) * 0.20f * thigh_w;
       }
       cur_p[li] = cur_p[li] + n0 * (fold_disp * h_scale);
     }

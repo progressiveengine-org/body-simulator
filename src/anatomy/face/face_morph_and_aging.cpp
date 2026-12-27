@@ -40,12 +40,12 @@ FacialIdentityParams make_character_facial_identity(
       id.eye_size = 0.78f;
       id.eye_tilt = 0.16f;
       id.nose_bridge_height = 0.28f;
-      id.nose_width = -0.46f;
+      id.nose_width = -0.54f;
       id.nose_length = -0.24f;
       id.nose_tip_tilt = 0.04f;
       id.mouth_width = 0.88f;
-      id.upper_lip_fullness = 0.14f;
-      id.lower_lip_fullness = 0.20f;
+      id.upper_lip_fullness = 0.18f;
+      id.lower_lip_fullness = 0.24f;
       id.ear_projection = -0.46f;
       facs.au4_brow_lowerer = 0.16f;
       facs.au12_smile_l = 0.34f;
@@ -144,8 +144,8 @@ FacialIdentityParams make_character_facial_identity(
       id.nose_length = -0.34f;
       id.nose_tip_tilt = 0.12f;
       id.mouth_width = 0.78f;
-      id.upper_lip_fullness = 0.22f;
-      id.lower_lip_fullness = 0.28f;
+      id.upper_lip_fullness = 0.34f;
+      id.lower_lip_fullness = 0.38f;
       id.ear_projection = -0.72f;
       // Calm alert poised nurse gaze with relaxed closed lips matching Ref Photos 2 & 3
       facs.au1_inner_brow_raise = 0.00f;

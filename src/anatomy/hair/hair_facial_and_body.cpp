@@ -103,7 +103,7 @@ void HairBuildState::build_eyebrows_layer() {
                                  ? (0.0012f * std::sin(ax_01 * kPi * 0.85f) - 0.0008f * ax_01 * ax_01 - 0.0012f * (1.0f - ax_01) * (1.0f - ax_01))
                                  : (0.0028f * std::sin(std::pow(ax_01, 1.15f) * kPi * 0.90f) - 0.0012f * ax_01 * ax_01 - 0.0010f * (1.0f - ax_01) * (1.0f - ax_01));
         const float arch_y = eye_y_ref + ((is_male ? 0.0108f : 0.0136f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0056f : 0.0048f) * (1.0f - 0.54f * ax_01 * ax_01) * hs;
+        const float half_h = (is_male ? 0.0062f : 0.0048f) * (1.0f - 0.54f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth organic rejection feathering along brow arch perimeter, medial glabella head,
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)

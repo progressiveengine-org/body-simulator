@@ -69,7 +69,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const V3 up_g = norm3(cross3(gaze, right_g));
     // Seat eyeball slightly forward & 0.45 mm lateral so outer scleral hemisphere seals the lateral canthus
     // completely (ZERO red orbital muscle peeking around outer eye corners!).
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00050f * st_scale, 0.0f, 0.0018f * st_scale};
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00050f * st_scale, 0.0f, 0.00215f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV

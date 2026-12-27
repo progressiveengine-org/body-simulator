@@ -219,13 +219,13 @@ void synthesize_optical_eye_atlas(
           }
         }
 
-        // Photo-calibrated muted realistic steel blue-grey iris chroma (eliminates glowing electric cyan doll eyes!)
+        // Photo-calibrated luminous steel blue-grey iris chroma (crisp living eyes without neon cyan doll cast!)
         const float raw_luma = 0.2126f * p.iris_rgb[0] + 0.7152f * p.iris_rgb[1] + 0.0722f * p.iris_rgb[2];
         const float light_eye = 1.0f - smoothstep01(0.10f, 0.58f, p.iris_melanin_01);
-        const float desat = 0.34f * light_eye;
-        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.84f, desat) * (1.0f - 0.14f * light_eye);
-        const float ig = lerpf(p.iris_rgb[1], raw_luma * 0.90f, desat) * (1.0f - 0.16f * light_eye);
-        const float ib = lerpf(p.iris_rgb[2], raw_luma * 0.94f, desat) * (1.0f - 0.18f * light_eye);
+        const float desat = 0.22f * light_eye;
+        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.84f, desat) * (1.0f - 0.08f * light_eye);
+        const float ig = lerpf(p.iris_rgb[1], raw_luma * 0.90f, desat) * (1.0f - 0.10f * light_eye);
+        const float ib = lerpf(p.iris_rgb[2], raw_luma * 0.94f, desat) * (1.0f - 0.12f * light_eye);
         const float amb_w = clampf(0.16f + 0.48f * (1.0f - std::fabs(p.iris_melanin_01 - 0.35f) * 2.0f), 0.08f, 0.68f);
         float cr_c = lerpf(ir * 0.26f, std::min(0.76f, ir * 1.28f + 0.032f), fibers);
         float cg_c = lerpf(ig * 0.26f, std::min(0.76f, ig * 1.28f + 0.032f), fibers);
@@ -280,7 +280,7 @@ void synthesize_optical_eye_atlas(
 
         // Crisp youthful dark slate-indigo limbal ring (`rn ~ 0.78..0.98`, strong contrast framing blue/grey eyes!)
         const float limbus = smoothstep01(0.75f, 0.95f, rn) * (1.0f - smoothstep01(0.98f, 1.07f, rn));
-        const float limb_str = lerpf(0.84f, 0.64f, age_01);
+        const float limb_str = lerpf(0.88f, 0.68f, age_01);
         cr_c = lerpf(cr_c, ir * 0.12f + 0.010f, limbus * limb_str);
         cg_c = lerpf(cg_c, ig * 0.15f + 0.015f, limbus * limb_str);
         cb_c = lerpf(cb_c, ib * 0.20f + 0.022f, limbus * limb_str);
@@ -323,7 +323,7 @@ void synthesize_optical_eye_atlas(
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
         const float lash_zone = smoothstep01(0.03f, 0.14f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
         const float canth_ao = smoothstep01(1.06f, 1.42f, rn) * (0.45f + 0.55f * smoothstep01(0.14f, 0.40f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.66f * upper_lid - lower_lid - 0.16f * lash_zone * lash_comb - 0.40f * canth_ao, 0.14f, 1.0f);
+        const float lid_sh = clampf(1.0f - 0.52f * upper_lid - lower_lid - 0.14f * lash_zone * lash_comb - 0.38f * canth_ao, 0.16f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);

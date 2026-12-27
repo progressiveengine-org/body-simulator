@@ -72,9 +72,9 @@ void emit_tailored_collar(
     constexpr int kU = 38;
     constexpr int kV = 10;
     const float y_col_base = na.y_base + 0.008f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.44f * h_scale;
-    const float flap_drop = gs.collar_height_m * 1.04f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.68f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.42f * h_scale;
+    const float flap_drop = gs.collar_height_m * 0.98f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.58f * h_scale;
     const float rx_c = rx0 + 0.011f * h_scale;
     const float rz_c = rz0 + 0.013f * h_scale;
     const float a_min = (gs.open_front ? 0.16f : 0.05f) * kPi;
@@ -92,7 +92,7 @@ void emit_tailored_collar(
         const float tip_len = 1.0f + 0.42f * front_tip;
         const float y_dip = -0.015f * h_scale * std::max(0.0f, ca) - lat_drop;
 
-        float rad_add = 0.0045f * h_scale;
+        float rad_add = 0.0032f * h_scale;
         float dy = 0.0f;
         float ny = 0.0f;
         if (fv <= 0.40f) {
@@ -419,8 +419,12 @@ void emit_front_plackets_and_vneck(
         }
         emit_tube_var(dst, lapel, lrx, lry, 8, false, gs.primary_mat, 2u, 0.88f, true);
       }
-      // Crisp tailored bound armhole scye + top shoulder-yoke seam piping on sleeveless vests (ZERO jagged shoulder edges!)
+      // Crisp tailored bound armhole scye + top shoulder-yoke seam piping on sleeveless vests (ZERO puffed shoulder sausages!)
       if (gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop) {
+        const bool is_heavy_vest = (gs.offset_m >= 0.018f);
+        const float bind_r = (is_heavy_vest ? 0.0034f : 0.0018f) * h_scale;
+        const float bind_t = (is_heavy_vest ? 0.0064f : 0.0036f) * h_scale;
+        const float bind_ao = is_heavy_vest ? 0.86f : 0.80f;
         for (float sx : {-1.0f, 1.0f}) {
           std::vector<V3> scye;
           constexpr int kAS = 12;
@@ -430,25 +434,25 @@ void emit_front_plackets_and_vneck(
             const float ax_s = 0.128f + 0.016f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
             const float px = sx * ax_s * h_scale;
             const float pz = sample_garment_front_z(dst, px, yh * h_scale, h_scale, 0.105f * h_scale);
-            scye.push_back({px, yh * h_scale, pz + 0.0018f * h_scale});
+            scye.push_back({px, yh * h_scale, pz + 0.0010f * h_scale});
           }
-          emit_tube(dst, scye, 0.0048f * h_scale, 0.0085f * h_scale, 8, false, gs.primary_mat, 2u, 0.86f, true);
-          // Smooth shoulder-strap top binding connecting inner neckline edge to outer armhole top!
+          emit_tube(dst, scye, bind_r, bind_t, 8, false, gs.primary_mat, 2u, bind_ao, true);
+          // Sleek flush shoulder-strap top binding hugging shoulder contour (eliminates bulky horizontal pads!)
           std::vector<V3> sh_bind;
           constexpr int kSB = 6;
           for (int k = 0; k <= kSB; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kSB);
             const float xh = sx * (gs.front_gap_m + 0.006f + u * (0.128f - (gs.front_gap_m + 0.006f)));
-            const float yh = (1.474f - 0.012f * u);
+            const float yh = (1.470f - 0.010f * u);
             const float pz = sample_garment_front_z(dst, xh * h_scale, yh * h_scale, h_scale, 0.055f * h_scale);
-            sh_bind.push_back({xh * h_scale, yh * h_scale, pz - 0.002f * h_scale});
+            sh_bind.push_back({xh * h_scale, yh * h_scale, pz - 0.0016f * h_scale});
           }
-          emit_tube(dst, sh_bind, 0.0058f * h_scale, 0.0095f * h_scale, 8, false, gs.primary_mat, 2u, 0.85f, true);
+          emit_tube(dst, sh_bind, bind_r, bind_t, 8, false, gs.primary_mat, 2u, bind_ao, true);
         }
       }
-      // Crisp tailored bottom hem welt on straight-placket coats & vests (eliminates jagged bottom hem teeth!)
+      // Sleek flat bottom-hem stitching welt on straight-placket coats & vests (ZERO thick puffed bottom tubes!)
       if (gs.straight_placket) {
-        const float y_hb = (gs.y_bottom_h + 0.010f) * h_scale;
+        const float y_hb = (gs.y_bottom_h + 0.008f) * h_scale;
         for (float sx : {-1.0f, 1.0f}) {
           const float gap_bot = gs.front_gap_m * 1.04f;
           std::vector<V3> hem_seg;
@@ -457,9 +461,9 @@ void emit_front_plackets_and_vneck(
             const float u = static_cast<float>(k) / static_cast<float>(kHS);
             const float xh = sx * (gap_bot + u * 0.125f);
             const float z_h = sample_garment_front_z(dst, xh * h_scale, y_hb, h_scale, 0.125f * h_scale);
-            hem_seg.push_back({xh * h_scale, y_hb, z_h + 0.0018f * h_scale});
+            hem_seg.push_back({xh * h_scale, y_hb, z_h + 0.0008f * h_scale});
           }
-          emit_tube(dst, hem_seg, 0.0042f * h_scale, 0.0110f * h_scale, 6, false, gs.primary_mat, 1u, 0.85f, true);
+          emit_tube(dst, hem_seg, 0.0018f * h_scale, 0.0044f * h_scale, 6, false, gs.primary_mat, 1u, 0.84f, true);
         }
       }
       // Tailored coat buttons along right anterior placket (`-X`) + matching recessed horizontal buttonholes on `+X`!
