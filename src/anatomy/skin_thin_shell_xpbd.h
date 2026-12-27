@@ -36,7 +36,7 @@ struct SkinThinShellOptions {
   int substeps = 22;                    // XPBD gravitational relaxation substeps
   float dt_s = 0.013f;                  // Integration timestep per substep
   float gravity_m_s2 = 9.81f;
-  float max_drape_displacement_mm = 42.0f;  // Hard physical stability cap
+  float max_drape_displacement_mm = 56.0f;  // Hard physical stability cap (allows full 90y ptosis & apron overhang)
   float asymmetry_strength_01 = 1.0f;   // 1.0 = natural non-mirror L/R geriatric aging asymmetry
   uint32_t asymmetry_seed = 0x90F1A3u;
 };

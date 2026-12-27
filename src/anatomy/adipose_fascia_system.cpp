@@ -1345,8 +1345,8 @@ void build_fallback_body_shells(
     return {p[0], p[1], p[2]};
   };
   if (do_fas || do_tor) {
-    emit_tube(jp(RigJointId::PelvisRoot) + V3{0.0f, -0.08f * h_sc, 0.0f},
-              jp(RigJointId::Cervical), 0.14f * h_sc, sat.anterior_abdomen_mm * 0.001f, 0u,
+    emit_tube(jp(RigJointId::PelvisRoot) + V3{0.0f, -0.15f * h_sc, 0.0f},
+              jp(RigJointId::Cervical) + V3{0.0f, 0.05f * h_sc, 0.0f}, 0.165f * h_sc, sat.anterior_abdomen_mm * 0.001f, 0u,
               static_cast<uint8_t>(RigJointId::PelvisRoot), static_cast<uint8_t>(RigJointId::Thorax),
               acc_tor, !do_tor);
   }

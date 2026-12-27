@@ -621,41 +621,53 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // senile lentigines, guttate hypomelanosis (IGH) & rare ruby cherry angiomas!
       const float ger_f = smoothstep01(68.0f, 92.0f, p.age_years);
       if (ger_f > 0.02f) {
-        // Phase G2 Full-Face Geriatric Rhytid Network (68-95y):
-        //   (1) Diffuse fine dermatoporosis parchment cross-hatch across cheeks, temples, jawline & neck
-        const float cr_g = (1.0f - std::fabs(std::sin((u + v * 0.65f + wr_warp) * 520.0f))) *
-                           (1.0f - std::fabs(std::sin((v - u * 0.55f + wr_warp) * 480.0f))) * non_lip;
+        // Phase G2 + G6 Full-Face Geriatric Rhytid Network & Cutis Rhomboidalis (68-95y):
+        //   (1) Diffuse multi-scale fine dermatoporosis parchment cross-hatch across cheeks, lower lids, jawline & neck
+        const float cr_g1 = (1.0f - std::fabs(std::sin((u + v * 0.65f + wr_warp) * 520.0f))) *
+                            (1.0f - std::fabs(std::sin((v - u * 0.55f + wr_warp) * 480.0f)));
+        const float cr_g2 = (1.0f - std::fabs(std::sin((u * 0.85f - v * 0.72f + wr_warp * 1.4f) * 310.0f))) *
+                            (1.0f - std::fabs(std::sin((v * 0.92f + u * 0.42f - wr_warp) * 285.0f)));
+        const float cr_g = (cr_g1 * 0.62f + cr_g2 * 0.48f) * non_lip;
         //   (2) Deep organic curved cheek & preauricular vertical/oblique accordion folds (eliminates smooth cheeks!)
-        const float cheek_zone = smoothstep01(0.055f, 0.082f, adu) * (1.0f - smoothstep01(0.185f, 0.225f, adu)) *
-                                 smoothstep01(0.28f, 0.36f, v) * (1.0f - smoothstep01(0.55f, 0.62f, v)) * non_lip;
-        const float acc_sig1 = std::sin((adu * 1.15f + (0.50f - v) * 0.32f + wr_warp * 1.6f) * 290.0f);
-        const float acc_sig2 = std::sin((v * 1.10f - adu * 0.45f + wr_warp * 1.3f) * 215.0f);
-        const float cheek_acc = (std::pow(1.0f - std::fabs(acc_sig1), 4.5f) * 0.72f +
-                                 std::pow(1.0f - std::fabs(acc_sig2), 5.0f) * 0.42f) * cheek_zone;
-        //   (3) Horizontal anterior neck "necklace" creases (`v in [0.10..0.27]`)
-        const float neck_cr_z = smoothstep01(0.08f, 0.14f, v) * (1.0f - smoothstep01(0.24f, 0.29f, v)) * (1.0f - smoothstep01(0.14f, 0.24f, adu));
-        const float neck_rings = std::pow(1.0f - std::fabs(std::sin((v + wr_warp * 0.8f) * 190.0f)), 5.0f) * neck_cr_z;
-        h -= (cr_g * 0.48f + cheek_acc * 0.78f + neck_rings * 0.62f) * ger_f;
-        occ *= (1.0f - clamp01((cr_g * 0.40f + cheek_acc * 0.56f + neck_rings * 0.48f) * ger_f));
-        foll_ao[idx] += (cheek_acc * 0.24f + neck_rings * 0.22f) * ger_f;
+        const float cheek_zone = smoothstep01(0.050f, 0.078f, adu) * (1.0f - smoothstep01(0.190f, 0.230f, adu)) *
+                                 smoothstep01(0.26f, 0.34f, v) * (1.0f - smoothstep01(0.56f, 0.63f, v)) * non_lip;
+        const float acc_sig1 = std::sin((adu * 1.15f + (0.50f - v) * 0.34f + wr_warp * 1.7f) * 285.0f);
+        const float acc_sig2 = std::sin((v * 1.10f - adu * 0.48f + wr_warp * 1.4f) * 210.0f);
+        const float cheek_acc = (std::pow(1.0f - std::fabs(acc_sig1), 4.0f) * 0.86f +
+                                 std::pow(1.0f - std::fabs(acc_sig2), 4.5f) * 0.54f) * cheek_zone;
+        //   (2b) Lower-eyelid & infraorbital cross-hatched crepe + horizontal nasal-root radix crease!
+        const float lid_crepe_z = std::exp(-std::pow((adu - 0.058f) / 0.036f, 2.0f)) *
+                                  std::exp(-std::pow((v - 0.528f) / 0.022f, 2.0f)) * non_lip;
+        const float lid_crepe = std::pow(1.0f - std::fabs(std::sin((v + adu * 0.30f + wr_warp * 0.9f) * 420.0f)), 4.0f) * lid_crepe_z;
+        const float radix_cr = std::exp(-std::pow(adu / 0.024f, 2.0f)) *
+                               std::exp(-std::pow((v - 0.592f) / 0.0055f, 2.0f)) * non_lip;
+        //   (3) Horizontal anterior neck "necklace" creases (`v in [0.08..0.28]`)
+        const float neck_cr_z = smoothstep01(0.08f, 0.13f, v) * (1.0f - smoothstep01(0.24f, 0.29f, v)) * (1.0f - smoothstep01(0.14f, 0.24f, adu));
+        const float neck_rings = std::pow(1.0f - std::fabs(std::sin((v + wr_warp * 0.8f) * 195.0f)), 4.5f) * neck_cr_z;
+        h -= (cr_g * 0.62f + cheek_acc * 0.96f + lid_crepe * 0.65f + radix_cr * 0.70f + neck_rings * 0.82f) * ger_f;
+        occ *= (1.0f - clamp01((cr_g * 0.46f + cheek_acc * 0.64f + lid_crepe * 0.48f + radix_cr * 0.52f + neck_rings * 0.58f) * ger_f));
+        foll_ao[idx] += (cheek_acc * 0.34f + lid_crepe * 0.20f + radix_cr * 0.26f + neck_rings * 0.32f) * ger_f;
         // Fine radial/vertical perioral "barcode" rhytids above upper vermilion & below lower vermilion
-        const float bar_band = (std::exp(-std::pow((v - 0.398f) / 0.014f, 2.0f)) +
-                                0.68f * std::exp(-std::pow((v - 0.326f) / 0.013f, 2.0f))) *
-                               (1.0f - smoothstep01(0.036f, 0.056f, adu)) * non_lip;
+        const float bar_band = (std::exp(-std::pow((v - 0.398f) / 0.016f, 2.0f)) +
+                                0.74f * std::exp(-std::pow((v - 0.324f) / 0.014f, 2.0f))) *
+                               (1.0f - smoothstep01(0.036f, 0.058f, adu)) * non_lip;
         if (bar_band > 0.02f) {
-          const float bar_wave = std::pow(clamp01(0.5f - 0.5f * std::cos(u * 440.0f + wr_warp * 12.0f)), 2.2f);
-          h -= bar_wave * bar_band * 0.62f * ger_f;
-          occ *= (1.0f - bar_wave * bar_band * 0.44f * ger_f);
-          foll_ao[idx] += bar_wave * bar_band * 0.16f * ger_f;
+          const float bar_wave = std::pow(clamp01(0.5f - 0.5f * std::cos(u * 450.0f + wr_warp * 12.0f)), 2.0f);
+          h -= bar_wave * bar_band * 0.84f * ger_f;
+          occ *= (1.0f - bar_wave * bar_band * 0.54f * ger_f);
+          foll_ao[idx] += bar_wave * bar_band * 0.24f * ger_f;
         }
-        // Marionette line crease shadow descending from mouth corners (`adu ~ 0.044, v in [0.27..0.35]`)
-        const float mar_uv = std::exp(-std::pow((adu - (0.044f + (0.35f - v) * 0.12f)) / 0.0055f, 2.0f)) *
-                             smoothstep01(0.26f, 0.29f, v) * (1.0f - smoothstep01(0.34f, 0.37f, v)) * non_lip;
+        // Marionette line crease shadow descending from mouth corners (`adu ~ 0.044, v in [0.25..0.36]`)
+        const float mar_uv = std::exp(-std::pow((adu - (0.044f + (0.35f - v) * 0.12f)) / 0.0058f, 2.0f)) *
+                             smoothstep01(0.24f, 0.28f, v) * (1.0f - smoothstep01(0.34f, 0.37f, v)) * non_lip;
         if (mar_uv > 0.02f) {
-          h -= mar_uv * 0.52f * ger_f;
-          foll_ao[idx] += mar_uv * 0.24f * ger_f;
+          h -= mar_uv * 0.74f * ger_f;
+          foll_ao[idx] += mar_uv * 0.34f * ger_f;
         }
-        // Stage 4.39 Organic Ragged-Border Senile Solar Lentigines (irregular multi-octave fBM edges, zero polka dots!)
+        // Geriatric pale hypoperfused vermilion + dry xerotic facial sebum reduction (70-95y)
+        hb -= lip.vermilion_01 * 0.20f * ger_f;
+        sebum_m[idx] *= (1.0f - 0.52f * ger_f);
+        // Stage 4.39 + Phase G4 3-Tone Organic Ragged Solar Lentigines + Rare Raised Facial Seborrheic Keratoses!
         const float lw_u = u * 44.0f + wx * 16.0f + (n_med - 0.5f) * 1.65f + (n_fin - 0.5f) * 0.55f;
         const float lw_v = v * 44.0f + wy * 16.0f + (n_fin - 0.5f) * 1.45f - (n_med - 0.5f) * 0.65f;
         const auto vgl = voronoi2(lw_u, lw_v, p.seed + 1597u);
@@ -663,7 +675,20 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float s_lent = (vgl.cell_id > 0.80f)
                                  ? (1.0f - smoothstep01(0.05f, edge_r, vgl.f1 + (n_fin - 0.5f) * 0.12f)) * (0.55f + 0.45f * n_med)
                                  : 0.0f;
-        mel += s_lent * ger_f * 0.28f * non_lip;
+        // Multi-tone depth variation across individual lentigines (pale ochre -> warm sepia)
+        const float tone_mul = 0.65f + 0.75f * clamp01((vgl.cell_id - 0.80f) * 5.0f);
+        mel += s_lent * tone_mul * ger_f * 0.26f * non_lip;
+        // Rare slightly raised waxy seborrheic keratosis on temples & lateral cheeks (`ger_f > 0.25`)
+        const float sk_zone = smoothstep01(0.075f, 0.125f, adu) * smoothstep01(0.42f, 0.50f, v) * (1.0f - smoothstep01(0.68f, 0.74f, v)) * non_lip;
+        const auto vsk = voronoi2(u * 30.0f + wx * 10.0f, v * 30.0f + wy * 10.0f, p.seed + 2903u);
+        if (vsk.cell_id > 0.935f && sk_zone > 0.05f) {
+          const float sk_m = (1.0f - smoothstep01(0.04f, 0.18f + 0.05f * n_fin, vsk.f1)) * sk_zone * smoothstep01(0.25f, 0.95f, ger_f);
+          if (sk_m > 0.01f) {
+            mel += sk_m * 0.42f;
+            h += sk_m * (0.54f - 0.18f * n_fin);
+            occ *= (1.0f - sk_m * 0.26f * (1.0f - n_fin));
+          }
+        }
         const auto vigh = voronoi2(u * 62.0f + wy * 11.0f, v * 62.0f - wx * 11.0f, p.seed + 2411u);
         const float s_igh = (vigh.cell_id > 0.87f) ? (1.0f - smoothstep01(0.04f, 0.24f, vigh.f1)) : 0.0f;
         mel -= s_igh * ger_f * 0.22f * non_lip;

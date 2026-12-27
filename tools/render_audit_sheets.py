@@ -30,7 +30,7 @@ def run_render(cmd):
 
 
 def main() -> int:
-    tag = sys.argv[1] if len(sys.argv) > 1 else "v141"
+    tag = sys.argv[1] if len(sys.argv) > 1 else "v142"
     out = os.path.join("audit_renders", tag)
     os.makedirs(out, exist_ok=True)
     exe = "./build/bs_studio_render"
@@ -86,10 +86,18 @@ def main() -> int:
         full_base + ["--outfit", "auto", "--pose", "contrapposto_l", "--skin-res", "1024", "--character", "hannah_moeller",
                      "--gaze-camera", "--yaw", "14", "--pitch", "4", "--dist", "2.65", "--fov", "38",
                      "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m03_hannah_contrapposto_fullbody.png"],
-        full_base + ["--outfit", "anna_hartmann", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
-                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.30", "--grain", "0.005", "--yaw", "14",
-                     "--pitch", "2", "--cam-y", "0.66", "--cam-z", "0.05", "--dist", "0.68", "--fov", "22",
+        full_base + ["--preset", "daylight", "--outfit", "katja", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+                     "--skin-res", "2048", "--gaze-camera", "--dof", "0.28", "--grain", "0.005", "--yaw", "16",
+                     "--pitch", "2", "--cam-y", "0.62", "--cam-z", "0.05", "--dist", "0.78", "--fov", "22",
                      "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m04_geriatric_90f_clinical_portrait.png"],
+        full_base + ["--preset", "daylight", "--outfit", "katja", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+                     "--skin-res", "2048", "--dof", "0.26", "--grain", "0.005", "--yaw", "54",
+                     "--pitch", "2", "--cam-y", "0.63", "--cam-z", "0.04", "--dist", "0.74", "--fov", "22",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m05_geriatric_90f_profile_kyphosis.png"],
+        full_base + ["--preset", "daylight", "--outfit", "katja", "--sex", "female", "--age", "90", "--pose", "geriatric_standing",
+                     "--skin-res", "1024", "--gaze-camera", "--dof", "0.22", "--grain", "0.004", "--yaw", "26",
+                     "--pitch", "4", "--dist", "2.60", "--fov", "38",
+                     "--width", "1024", "--height", "1024", "--out", f"{out}/{tag}_m06_geriatric_90f_clothed_standing.png"],
 
         # Sheet 4 — Stage 4.9 SOTA Anatomical Tongue, Muscular Hydrostat (10 Muscles), Ventral Veins & Pathology
         full_base + ["--outfit", "auto", "--character", "hannah_moeller", "--tongue", "protrude", "--skin-res", "2048",
@@ -561,7 +569,20 @@ def main() -> int:
     save_grid(f"{tag}_sheet17_outer_zone_cast_8_portrait_2x4.png",
               f"OUTER ZONE, KASSEL & EPOCHS (1910 / 1810) — BODY SIMULATOR {tag} (2x4 VERTICAL)",
               oz_labels, cols=2, cell_w=800, cell_h=800, lbl_font=fl, pad=4)
-    print(f"[render_audit_sheets] SUCCESS: Assembled all 18 landscape + 6 vertical portrait audit sheets in {out}", flush=True)
+    # Sheet 18 — Clothed 90-Year-Old Geriatric Clinical Study (Phases G1-G6: Face, Kyphosis, Hands & Standing!)
+    ger_study = [
+        ("A. 90F Front-3/4 Portrait (2K): Shaw-Kahn Resorption, Hooding, Accordion Cheeks, Platysma & Sparse Silver Hair", f"{out}/{tag}_m04_geriatric_90f_clinical_portrait.png"),
+        ("B. 90F Side-3/4 Profile (2K): Kyphotic Neck Thrust, Nasal Ptosis, Pendulous Earlobe, Heavy Jowl & Wattle", f"{out}/{tag}_m05_geriatric_90f_profile_kyphosis.png"),
+        ("C. 90F Dorsal Hand Macro (2K): Interosseous Gutters, Extensor Tendons, 3D Venous Arch, Nodes & Purpura", f"{out}/{tag}_g04_90f_hand_tendons_purpura_nails.png"),
+        ("D. 90F Clothed Full-Body (geriatric_standing): Kyphosis, Knee Flexion, Wide Stance & Sarcopenic Limbs", f"{out}/{tag}_m06_geriatric_90f_clothed_standing.png"),
+    ]
+    sheet(f"{tag}_sheet18_geriatric_90f_clinical_study.png",
+          f"Body Simulator {tag} — Phases G1-G6 Clothed 90-Year-Old Clinical Geriatric Study (XPBD, Craniofacial, Hands & Posture)",
+          ger_study)
+    save_grid(f"{tag}_sheet18_geriatric_90f_study_portrait_2x2.png",
+              f"90Y GERIATRIC CLINICAL STUDY — BODY SIMULATOR {tag} (VERTICAL 2x2)",
+              ger_study, cols=2, cell_w=800, cell_h=800, lbl_font=fs, pad=4)
+    print(f"[render_audit_sheets] SUCCESS: Assembled all 19 landscape + 7 vertical portrait audit sheets in {out}", flush=True)
     return 0
 
 

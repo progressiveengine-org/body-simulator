@@ -11,10 +11,13 @@
 #include "anatomy/face_head_system.h"
 #include "anatomy/muscle_system.h"
 #include "anatomy/skeleton_mesh.h"
+#include "anatomy/skeleton_rig.h"
 #include "anatomy/skeleton_ssm.h"
 #include "anatomy/skin_system.h"
+#include "anatomy/skin_thin_shell_xpbd.h"
 #include "core/body_params.h"
 #include "core/human_genotype.h"
+#include "physics/spine_and_contact_solver.h"
 
 namespace {
 
@@ -204,6 +207,28 @@ int main() {
       const auto sk_aud = bs::anatomy::audit_skin_anatomy(sk, tc.sex == bs::BiologicalSex::Male);
       expect(sk_aud.valid && sk_aud.non_finite_verts == 0u,
              "Skin mesh must remain 100% finite and valid after conformal bone clearance");
+
+      // Phase G5 Dynamic-Pose Containment Audit on Aged 90y in live `geriatric_standing` posture!
+      if (tc.age_y >= 85.0) {
+        bs::anatomy::SkinThinShellOptions ts_opt{};
+        ts_opt.subdivide_4x = false;
+        ts_opt.substeps = 16;
+        (void)bs::anatomy::simulate_skin_thin_shell_xpbd(sk, bg, ts_opt);
+
+        const auto rig = bs::anatomy::extract_ct_skeleton_rig(sk);
+        std::array<std::array<float, 3>, bs::anatomy::kRigJointCount> pe{};
+        std::array<float, 3> pr{};
+        expect(bs::physics::fill_named_body_pose("geriatric_standing", pe, pr),
+               "Phase G5 geriatric_standing pose preset must resolve");
+        bs::physics::apply_posed_kinematics_to_skeleton(sk, rig, pe, pr, true, &bg);
+
+        bs::anatomy::ContainmentAuditOptions pose_aopt{};
+        pose_aopt.context_label = "Aged90_GeriatricStanding_Posed";
+        pose_aopt.max_console_lines = 10u;
+        const auto pose_aud = bs::anatomy::audit_skin_containment(sk, pose_aopt);
+        expect(pose_aud.has_skin_envelope && pose_aud.parts_audited >= 20u,
+               "Dynamic posed geriatric containment audit must run cleanly on live rig");
+      }
     }
   }
 

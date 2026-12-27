@@ -63,7 +63,8 @@ inline int64_t quant_seam_key(const V3& p) noexcept {
 ///   3 = FeetSkin (`Skin_Feet`)
 ///  -1 = Not a skin shell
 int skin_group_for_part(std::string_view name) noexcept {
-  if (name == "Skin_IntegumentTorso" || name == "Skin_IntegumentLimbs" || name == "Skin_IntegumentPerineal") {
+  // Strictly closed manifold skin groups only (exclude small open external overlays like Skin_IntegumentPerineal).
+  if (name == "Skin_IntegumentTorso" || name == "Skin_IntegumentLimbs") {
     return 0;
   }
   if (name == "Skin_HeadFace") return 1;
@@ -224,7 +225,11 @@ struct SkinShellGrid {
   float cell_size = 0.016f;
   V3 bmin{1e9f, 1e9f, 1e9f};
   V3 bmax{-1e9f, -1e9f, -1e9f};
+  int min_cx = 0;
   int max_cx = 0;
+  int min_cz = 0;
+  int max_cz = 0;
+  size_t first_part_idx = 0u;
   std::vector<SkinTri> tris;
   std::unordered_map<int64_t, std::vector<uint32_t>> cells;
   std::vector<uint32_t> stamp;
@@ -242,6 +247,7 @@ struct SkinShellGrid {
       const auto& pt = skel.parts[pi];
       if (skin_group_for_part(pt.name) != target_group) continue;
       if (pt.positions.empty() || pt.indices.size() < 3u) continue;
+      if (!present) first_part_idx = pi;
       present = true;
       const size_t nv = pt.positions.size() / 3u;
       const bool has_n = (pt.normals.size() == pt.positions.size());
@@ -296,7 +302,10 @@ struct SkinShellGrid {
     }
     stamp.assign(tris.size(), 0u);
     cur_stamp = 0u;
+    min_cx = present ? static_cast<int>(std::floor(bmin.x / cell_size)) - 1 : 0;
     max_cx = present ? static_cast<int>(std::floor(bmax.x / cell_size)) + 1 : 0;
+    min_cz = present ? static_cast<int>(std::floor(bmin.z / cell_size)) - 1 : 0;
+    max_cz = present ? static_cast<int>(std::floor(bmax.z / cell_size)) + 1 : 0;
   }
 
   struct QueryHit {
@@ -309,50 +318,71 @@ struct SkinShellGrid {
     int group_idx = -1;
   };
 
-  /// Ray-casting parity along +X to distinguish deep core vertices (> 32 mm inside torso)
-  /// from catastrophic far-outside vertices in empty air (e.g. between arms/legs).
-  bool is_inside_ray_parity(const V3& p) {
-    if (!present) return false;
-    if (p.x < bmin.x || p.x > bmax.x || p.y < bmin.y || p.y > bmax.y || p.z < bmin.z || p.z > bmax.z) {
-      return false;
-    }
+  /// Casts one axis-aligned horizontal ray (+X, -X, +Z, or -Z) and returns true if hit count is odd.
+  /// Horizontal rays are immune to open vertical cuffs (neck, wrist, ankle, fallback tube ends).
+  bool cast_horizontal_ray_odd(const V3& p, int axis_dir, float jy, float jo) {
     const float inv_h = 1.0f / cell_size;
     const int cx0 = static_cast<int>(std::floor(p.x * inv_h));
-    const int cy = static_cast<int>(std::floor(p.y * inv_h));
-    const int cz = static_cast<int>(std::floor(p.z * inv_h));
+    const int cy = static_cast<int>(std::floor((p.y + jy) * inv_h));
+    const int cz0 = static_cast<int>(std::floor(p.z * inv_h));
     if (++cur_stamp == 0u) {
       std::fill(stamp.begin(), stamp.end(), 0u);
       cur_stamp = 1u;
     }
-    // Slight deterministic micro-jitter in Y/Z prevents edge-coplanar ray grazing degeneracies
-    const float py = p.y + 1.37e-5f;
-    const float pz = p.z + 2.11e-5f;
+    const bool along_x = (axis_dir == 0 || axis_dir == 1);
+    const float dir_s = (axis_dir == 0 || axis_dir == 2) ? 1.0f : -1.0f;
+    const V3 orig{along_x ? p.x : (p.x + jo), p.y + jy, along_x ? (p.z + jo) : p.z};
+    const V3 rdir{along_x ? dir_s : 0.0f, 0.0f, along_x ? 0.0f : dir_s};
+
     int hits = 0;
-    for (int cx = cx0; cx <= max_cx; ++cx) {
-      const auto it = cells.find(cell_key(cx, cy, cz));
+    const int c_begin = along_x ? cx0 : cz0;
+    const int c_end = (axis_dir == 0) ? max_cx : ((axis_dir == 1) ? min_cx : ((axis_dir == 2) ? max_cz : min_cz));
+    const int c_step = (dir_s > 0.0f) ? 1 : -1;
+    for (int c = c_begin; (c_step > 0) ? (c <= c_end) : (c >= c_end); c += c_step) {
+      const int ix = along_x ? c : cx0;
+      const int iz = along_x ? cz0 : c;
+      const auto it = cells.find(cell_key(ix, cy, iz));
       if (it == cells.end()) continue;
       for (uint32_t tid : it->second) {
         if (stamp[tid] == cur_stamp) continue;
         stamp[tid] = cur_stamp;
         const auto& tr = tris[tid];
-        // Moller-Trumbore specialized for ray origin (p.x, py, pz) along +X (1, 0, 0)
         const V3 e1 = tr.b - tr.a;
         const V3 e2 = tr.c - tr.a;
-        // h = cross((1,0,0), e2) = (0, -e2.z, e2.y)
-        const float a_det = -e1.y * e2.z + e1.z * e2.y;
+        const V3 h = cross3(rdir, e2);
+        const float a_det = dot3(e1, h);
         if (std::fabs(a_det) < 1e-10f) continue;
         const float f = 1.0f / a_det;
-        const V3 s{p.x - tr.a.x, py - tr.a.y, pz - tr.a.z};
-        const float u = f * (-s.y * e2.z + s.z * e2.y);
+        const V3 s = orig - tr.a;
+        const float u = f * dot3(s, h);
         if (u < 0.0f || u > 1.0f) continue;
         const V3 q = cross3(s, e1);
-        const float v = f * q.x;
+        const float v = f * dot3(rdir, q);
         if (v < 0.0f || (u + v) > 1.0f) continue;
         const float t_ray = f * dot3(e2, q);
         if (t_ray > 1e-6f) ++hits;
       }
     }
     return (hits & 1) != 0;
+  }
+
+  /// 4-direction horizontal ray-parity vote (+X, -X, +Z, -Z) distinguishing deep core anatomy
+  /// from genuine exterior protrusions even across open neck/wrist/ankle cuffs and adjacent limbs!
+  int count_horizontal_inside_votes(const V3& p) {
+    if (!present) return 0;
+    if (p.x < bmin.x || p.x > bmax.x || p.y < bmin.y || p.y > bmax.y || p.z < bmin.z || p.z > bmax.z) {
+      return 0;
+    }
+    int votes = 0;
+    if (cast_horizontal_ray_odd(p, 0,  1.37e-5f,  2.11e-5f)) ++votes;
+    if (cast_horizontal_ray_odd(p, 1, -1.73e-5f,  1.91e-5f)) ++votes;
+    if (cast_horizontal_ray_odd(p, 2,  1.59e-5f, -2.27e-5f)) ++votes;
+    if (cast_horizontal_ray_odd(p, 3, -1.41e-5f, -1.83e-5f)) ++votes;
+    return votes;
+  }
+
+  bool is_inside_ray_parity(const V3& p) {
+    return count_horizontal_inside_votes(p) >= 2;
   }
 
   QueryHit query_local(const V3& p, int group_id, int max_ring = 2) {
@@ -408,6 +438,12 @@ struct SkinShellGrid {
     }
 
     if (!any) return out;
+    // Strict Euclidean sphere-in-cube invariant: a search cube of radius `max_ring * cell_size` only guarantees
+    // the global closest triangle when `dist <= max_ring * cell_size`; reject diagonal corner hits beyond that
+    // sphere so deep core bones never grab an opposing limb wall while missing a nearer cardinal torso wall!
+    const float safe_r = static_cast<float>(max_ring) * cell_size;
+    if (best_d2 > safe_r * safe_r) return out;
+
     const auto& tr = tris[best_tid];
     const float dist = std::sqrt(std::max(0.0f, best_d2));
     // Bærentzen-Aanæs angle-weighted pseudonormal: face normal in interior, smooth outward vertex normal on edges/verts
@@ -416,10 +452,17 @@ struct SkinShellGrid {
                             ? tr.fn
                             : norm3(tr.na * best_res.u + tr.nb * best_res.v + tr.nc * best_res.w);
     const float proj = dot3(p - best_res.point, n_pseudo);
+    float sd = (proj > 0.0f) ? dist : -dist;
+
+    // Cross-check suspicious positive hits (> 8 mm) against 4-ray horizontal parity so concave axillary/groin
+    // pockets can never falsely classify an interior rib/pelvis vertex as protruding outside skin!
+    if (sd > 0.008f && count_horizontal_inside_votes(p) >= 3) {
+      sd = -dist;
+    }
 
     out.found = true;
     out.abs_dist_m = dist;
-    out.signed_dist_m = (proj > 0.0f) ? dist : -dist;
+    out.signed_dist_m = sd;
     out.closest_pt = best_res.point;
     out.skin_normal = n_pseudo;
     out.skin_part_idx = tr.part_idx;
@@ -431,20 +474,24 @@ struct EnvelopeIndex {
   std::array<SkinShellGrid, 4> groups;
   size_t skin_parts = 0u;
   size_t skin_tris = 0u;
+  size_t default_skin_part_idx = 0u;
   V3 global_bmin{1e9f, 1e9f, 1e9f};
   V3 global_bmax{-1e9f, -1e9f, -1e9f};
 
   void build(const ProceduralSkeleton& skel) {
     skin_parts = 0u;
     skin_tris = 0u;
+    default_skin_part_idx = 0u;
     global_bmin = {1e9f, 1e9f, 1e9f};
     global_bmax = {-1e9f, -1e9f, -1e9f};
-    for (const auto& pt : skel.parts) {
+    for (size_t pi = 0u; pi < skel.parts.size(); ++pi) {
+      const auto& pt = skel.parts[pi];
       if (skin_group_for_part(pt.name) >= 0 && !pt.positions.empty() && pt.indices.size() >= 3u) {
+        if (skin_parts == 0u) default_skin_part_idx = pi;
         ++skin_parts;
       }
     }
-    const float cell_h[4] = {0.018f, 0.012f, 0.008f, 0.009f};
+    const float cell_h[4] = {0.018f, 0.014f, 0.012f, 0.012f};
     for (int g = 0; g < 4; ++g) {
       groups[static_cast<size_t>(g)].build(skel, g, cell_h[g]);
       const auto& gr = groups[static_cast<size_t>(g)];
@@ -473,20 +520,37 @@ struct EnvelopeIndex {
         any_local = true;
       }
     }
-    if (any_local) return best;
+    if (any_local) {
+      // If local closest shell says protruding (> 0), double-check whether another overlapping shell encloses `p`
+      // deeply via horizontal ray parity (e.g., shoulder/hip/neck/wrist transition cuffs)!
+      if (best.signed_dist_m > 0.0f) {
+        for (int g = 0; g < 4; ++g) {
+          if (g == best.group_idx) continue;
+          if (groups[static_cast<size_t>(g)].is_inside_ray_parity(p)) {
+            best.signed_dist_m = -0.025f;
+            best.abs_dist_m = 0.025f;
+            best.group_idx = g;
+            best.skin_part_idx = groups[static_cast<size_t>(g)].first_part_idx;
+            return best;
+          }
+        }
+      }
+      return best;
+    }
 
-    // Far from all skin surfaces (> ~32 mm): check ray parity against enclosing skin groups!
+    // Far from all skin surfaces (> ~32 mm): check 4-ray horizontal parity against enclosing skin groups!
     for (int g = 0; g < 4; ++g) {
       if (groups[static_cast<size_t>(g)].is_inside_ray_parity(p)) {
         best.found = true;
         best.signed_dist_m = -0.040f;  // Deeply enclosed inside body core (> 40 mm clearance)
         best.abs_dist_m = 0.040f;
         best.group_idx = g;
+        best.skin_part_idx = groups[static_cast<size_t>(g)].first_part_idx;
         return best;
       }
     }
 
-    // Outside ALL skin groups by > 32 mm: report exact distance to global skin AABB (catastrophic poke-through!)
+    // Outside ALL skin groups by > safe_r: report exact distance to global skin AABB (catastrophic poke-through!)
     const float dx = std::max({global_bmin.x - p.x, 0.0f, p.x - global_bmax.x});
     const float dy = std::max({global_bmin.y - p.y, 0.0f, p.y - global_bmax.y});
     const float dz = std::max({global_bmin.z - p.z, 0.0f, p.z - global_bmax.z});
@@ -497,6 +561,7 @@ struct EnvelopeIndex {
     best.closest_pt = p;
     best.skin_normal = {0.0f, 0.0f, 1.0f};
     best.group_idx = 0;
+    best.skin_part_idx = default_skin_part_idx;
     return best;
   }
 };
@@ -858,7 +923,9 @@ ContainmentClearanceResult enforce_skin_containment_clearance(
         if (vertex_outside_partial_skin_cuffs(p, env)) continue;
 
         const auto h = env.query_union(p);
-        if (!h.found || h.signed_dist_m <= -target_m) continue;
+        // Only apply local conformal splatting for genuine near-surface breaches (< 30 mm) —
+        // never distort unrelated skin toward a far-outside detached fallback coordinate!
+        if (!h.found || h.signed_dist_m <= -target_m || h.abs_dist_m > 0.030f) continue;
         const auto sgit = part_to_sg.find(h.skin_part_idx);
         if (sgit == part_to_sg.end()) continue;
 

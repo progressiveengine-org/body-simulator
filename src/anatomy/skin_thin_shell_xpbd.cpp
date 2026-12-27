@@ -136,17 +136,17 @@ CutaneousCompartment eval_cutaneous_compartment(
   float grav = 0.35f;
   float bend_soft = 0.45f;
 
-  // 2A. Female Mammary Envelope (Cooper's ligament laxity above IMF pin -> genuine overhang drape!)
+  // 2A. Female Mammary Envelope (Cooper's ligament laxity above IMF pin -> genuine Regnault III overhang drape!)
   if (!is_male && yn > imf_y + 0.008f && yn < 1.35f && zn > 0.025f && axn > 0.025f && axn < 0.175f) {
     const float w_m = smoothstep01(imf_y + 0.008f, imf_y + 0.042f, yn) *
                       (1.0f - smoothstep01(1.27f, 1.35f, yn)) *
                       smoothstep01(0.025f, 0.055f, axn) * (1.0f - smoothstep01(0.140f, 0.175f, axn)) *
                       smoothstep01(0.025f, 0.075f, zn);
     if (w_m > 0.01f) {
-      pin = std::min(pin, 0.09f + 0.18f * (1.0f - w_m));
-      excess = std::max(excess, 0.185f * w_m * left_bias);
-      grav = std::max(grav, 1.28f * w_m * left_bias);
-      bend_soft = std::max(bend_soft, 0.92f * w_m);
+      pin = std::min(pin, 0.06f + 0.16f * (1.0f - w_m));
+      excess = std::max(excess, 0.235f * w_m * left_bias);
+      grav = std::max(grav, 1.55f * w_m * left_bias);
+      bend_soft = std::max(bend_soft, 0.96f * w_m);
     }
   }
 
@@ -155,35 +155,35 @@ CutaneousCompartment eval_cutaneous_compartment(
     const float w_tr = smoothstep01(1.00f, 1.08f, yn) * (1.0f - smoothstep01(1.23f, 1.32f, yn)) *
                        smoothstep01(0.05f, 0.58f, -n.z) * smoothstep01(0.175f, 0.215f, axn);
     if (w_tr > 0.01f) {
-      pin = std::min(pin, 0.10f + 0.22f * (1.0f - w_tr));
-      excess = std::max(excess, 0.155f * w_tr * (1.0f + 0.10f * asym));
-      grav = std::max(grav, 1.15f * w_tr);
-      bend_soft = std::max(bend_soft, 0.88f * w_tr);
+      pin = std::min(pin, 0.07f + 0.19f * (1.0f - w_tr));
+      excess = std::max(excess, 0.210f * w_tr * (1.0f + 0.12f * asym));
+      grav = std::max(grav, 1.42f * w_tr);
+      bend_soft = std::max(bend_soft, 0.92f * w_tr);
     }
   }
 
   // 2C. Posterior Subscapular / Axillary Flank Wing Folds (asymmetric oblique cascades!)
-  if (yn > 1.04f && yn < 1.30f && axn > 0.065f && axn < 0.185f && zn < -0.020f) {
-    const float w_sc = smoothstep01(1.04f, 1.11f, yn) * (1.0f - smoothstep01(1.23f, 1.30f, yn)) *
-                       smoothstep01(0.065f, 0.105f, axn) * (1.0f - smoothstep01(0.155f, 0.185f, axn)) *
-                       smoothstep01(-0.020f, -0.065f, zn);
+  if (yn > 1.04f && yn < 1.31f && axn > 0.058f && axn < 0.190f && zn < -0.015f) {
+    const float w_sc = smoothstep01(1.04f, 1.11f, yn) * (1.0f - smoothstep01(1.24f, 1.31f, yn)) *
+                       smoothstep01(0.058f, 0.100f, axn) * (1.0f - smoothstep01(0.158f, 0.190f, axn)) *
+                       smoothstep01(-0.015f, -0.060f, zn);
     if (w_sc > 0.01f) {
-      pin = std::min(pin, 0.12f + 0.20f * (1.0f - w_sc));
-      excess = std::max(excess, 0.140f * w_sc * (1.0f + 0.16f * asym));
-      grav = std::max(grav, 0.98f * w_sc);
-      bend_soft = std::max(bend_soft, 0.85f * w_sc);
+      pin = std::min(pin, 0.09f + 0.18f * (1.0f - w_sc));
+      excess = std::max(excess, 0.195f * w_sc * (1.0f + 0.18f * asym));
+      grav = std::max(grav, 1.24f * w_sc);
+      bend_soft = std::max(bend_soft, 0.90f * w_sc);
     }
   }
 
   // 2D. Lower Abdominal & Suprapubic Apron (piles up above anchored inguinal crease!)
-  if (yn > 0.845f && yn < 1.13f && axn < 0.165f && zn > 0.020f) {
-    const float w_ab = smoothstep01(0.845f, 0.905f, yn) * (1.0f - smoothstep01(1.06f, 1.13f, yn)) *
-                       (1.0f - smoothstep01(0.110f, 0.165f, axn)) * smoothstep01(0.020f, 0.070f, zn);
+  if (yn > 0.845f && yn < 1.14f && axn < 0.170f && zn > 0.020f) {
+    const float w_ab = smoothstep01(0.845f, 0.905f, yn) * (1.0f - smoothstep01(1.07f, 1.14f, yn)) *
+                       (1.0f - smoothstep01(0.115f, 0.170f, axn)) * smoothstep01(0.020f, 0.070f, zn);
     if (w_ab > 0.01f) {
-      pin = std::min(pin, 0.11f + 0.22f * (1.0f - w_ab));
-      excess = std::max(excess, 0.145f * w_ab * (1.0f + 0.14f * asym));
-      grav = std::max(grav, 1.08f * w_ab);
-      bend_soft = std::max(bend_soft, 0.90f * w_ab);
+      pin = std::min(pin, 0.08f + 0.18f * (1.0f - w_ab));
+      excess = std::max(excess, 0.205f * w_ab * (1.0f + 0.16f * asym));
+      grav = std::max(grav, 1.35f * w_ab);
+      bend_soft = std::max(bend_soft, 0.94f * w_ab);
     }
   }
 
@@ -195,22 +195,34 @@ CutaneousCompartment eval_cutaneous_compartment(
                        (1.0f - smoothstep01(0.045f, 0.105f, axn));
     const float w_low = std::max(w_gl, w_mt);
     if (w_low > 0.01f) {
-      pin = std::min(pin, 0.12f + 0.24f * (1.0f - w_low));
-      excess = std::max(excess, 0.135f * w_low * (1.0f + 0.12f * asym));
-      grav = std::max(grav, 1.04f * w_low);
-      bend_soft = std::max(bend_soft, 0.86f * w_low);
+      pin = std::min(pin, 0.09f + 0.20f * (1.0f - w_low));
+      excess = std::max(excess, 0.185f * w_low * (1.0f + 0.14f * asym));
+      grav = std::max(grav, 1.30f * w_low);
+      bend_soft = std::max(bend_soft, 0.90f * w_low);
     }
   }
 
   // 2F. Suprapatellar Overhang (redundant anterior thigh skin piling directly above anchored patellar retinaculum!)
-  if (yn > 0.488f && yn < 0.615f && zn > 0.012f && axn > 0.030f && axn < 0.175f) {
-    const float w_kp = smoothstep01(0.488f, 0.520f, yn) * (1.0f - smoothstep01(0.575f, 0.615f, yn)) *
-                       smoothstep01(0.012f, 0.055f, zn);
+  if (yn > 0.488f && yn < 0.620f && zn > 0.010f && axn > 0.028f && axn < 0.178f) {
+    const float w_kp = smoothstep01(0.488f, 0.520f, yn) * (1.0f - smoothstep01(0.580f, 0.620f, yn)) *
+                       smoothstep01(0.010f, 0.052f, zn);
     if (w_kp > 0.01f) {
-      pin = std::min(pin, 0.13f + 0.24f * (1.0f - w_kp));
-      excess = std::max(excess, 0.120f * w_kp * (1.0f + 0.15f * asym));
-      grav = std::max(grav, 0.95f * w_kp);
-      bend_soft = std::max(bend_soft, 0.92f * w_kp);
+      pin = std::min(pin, 0.09f + 0.20f * (1.0f - w_kp));
+      excess = std::max(excess, 0.175f * w_kp * (1.0f + 0.16f * asym));
+      grav = std::max(grav, 1.24f * w_kp);
+      bend_soft = std::max(bend_soft, 0.95f * w_kp);
+    }
+  }
+
+  // 2G. Phase G6 Anterior Supraclavicular & Upper-Chest Décolletage Crepe Drapery (below clavicular periosteum pin!)
+  if (yn > 1.32f && yn < 1.40f && zn > 0.020f && axn > 0.018f && axn < 0.145f) {
+    const float w_dc = smoothstep01(1.32f, 1.35f, yn) * (1.0f - smoothstep01(1.385f, 1.40f, yn)) *
+                       smoothstep01(0.020f, 0.055f, zn);
+    if (w_dc > 0.01f) {
+      pin = std::min(pin, 0.18f + 0.24f * (1.0f - w_dc));
+      excess = std::max(excess, 0.095f * w_dc * (1.0f + 0.15f * asym));
+      grav = std::max(grav, 0.78f * w_dc);
+      bend_soft = std::max(bend_soft, 0.92f * w_dc);
     }
   }
 
@@ -507,10 +519,10 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
         if (inv_m[i] <= 0.0f) continue;
         const float gw = comp[i].grav_weight;
         if (gw > 1e-4f) {
-          v[i].y -= opt.gravity_m_s2 * gw * 0.42f * dt;
+          v[i].y -= opt.gravity_m_s2 * gw * 0.56f * dt;
           // Outward gravitational crease nucleation in redundant zones above retaining ligaments
-          const float buck = comp[i].excess_area * (0.45f + 0.35f * eval_asym_wave(p_rest[i] * (1.0f / st_scale), opt.asymmetry_seed + 37u));
-          v[i] = v[i] + n_rest[i] * (buck * 1.15f * dt);
+          const float buck = comp[i].excess_area * (0.52f + 0.38f * eval_asym_wave(p_rest[i] * (1.0f / st_scale), opt.asymmetry_seed + 37u));
+          v[i] = v[i] + n_rest[i] * (buck * 1.38f * dt);
         }
         v[i] = v[i] * 0.78f;  // Quasi-static visceral/dermal damping for clean equilibrium folds
         p[i] = p[i] + v[i] * dt;
@@ -561,8 +573,8 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
         }
         const float pin_k = comp[i].pin_stiffness;
         const V3 disp = p[i] - p_rest[i];
-        // Elastic dermal/ligament tether back toward anatomical substrate
-        p[i] = p[i] - disp * (pin_k * 0.34f);
+        // Elastic dermal/ligament tether back toward anatomical substrate (softer in mobile draping pockets)
+        p[i] = p[i] - disp * (pin_k * 0.25f);
 
         // Unilateral inner-substrate guard: draped skin NEVER collapses inward into bones/muscles!
         const V3 d_now = p[i] - p_rest[i];
@@ -663,8 +675,8 @@ SkinThinShellReport simulate_skin_thin_shell_xpbd(
       for (size_t i = 0u; i < nv; ++i) {
         if (crease_occ[i] > 0.01f) {
           const float ao0 = static_cast<float>(m->vertex_ao[i]) / 255.0f;
-          const float ao1 = ao0 * (1.0f - 0.42f * crease_occ[i]);
-          m->vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 78L, 255L));
+          const float ao1 = ao0 * (1.0f - 0.56f * crease_occ[i]);
+          m->vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao1 * 255.0f), 64L, 255L));
         }
       }
     }

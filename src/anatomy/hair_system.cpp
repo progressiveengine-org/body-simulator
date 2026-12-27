@@ -613,10 +613,10 @@ HairBuildResult attach_hair_to_skeleton(
   const bool is_male = (genome.sex == BiologicalSex::Male);
   const float age_f = clampf(static_cast<float>(genome.age_years), 18.0f, 95.0f);
   const float ger_thin = smoothstep01(70.0f, 92.0f, age_f);
-  const float gray_frac = clamp01(std::max(gp.hair_graying_fraction_01, 0.96f * ger_thin));
-  const float shaft_scale = clampf(gp.hair_shaft_diameter_um / 72.0f, 0.80f, 1.32f) * (1.0f - 0.22f * ger_thin);
+  const float gray_frac = clamp01(std::max(gp.hair_graying_fraction_01, 0.98f * ger_thin));
+  const float shaft_scale = clampf(gp.hair_shaft_diameter_um / 72.0f, 0.80f, 1.32f) * (1.0f - 0.30f * ger_thin);
   const float dens_sc = (opt.preserve_morph_topology ? 0.55f : clampf(opt.density_scale, 0.35f, 1.50f)) *
-                        (opt.preserve_morph_topology ? 1.0f : (1.0f - 0.42f * ger_thin));
+                        (opt.preserve_morph_topology ? 1.0f : (1.0f - 0.52f * ger_thin));
 
   // Extract live face positions, normals, head center & live sculpted bilateral auricle bounds (Stage 4.21 ear-tuck collider!)
   std::vector<V3> f_pos(nv), f_nrm(nv);
@@ -1741,7 +1741,8 @@ HairBuildResult attach_hair_to_skeleton(
           const float v_edge = clamp01(1.0f - (dy_b / std::max(0.0012f * h_scale, half_h * 1.18f)));
           const float med_fade = 0.42f + 0.58f * smoothstep01(0.0f, 0.22f, ax_01);
           const float tail_fade = (1.0f - 0.45f * smoothstep01(0.78f, 1.0f, ax_01)) *
-                                  (1.0f - 0.65f * ger_thin * smoothstep01(0.52f, 0.94f, ax_01));
+                                  (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
+                                  (1.0f - 0.32f * ger_thin);
           if (rand01(seed + 13u) > v_edge * med_fade * tail_fade * 1.35f) continue;
         }
 
@@ -1868,7 +1869,7 @@ HairBuildResult attach_hair_to_skeleton(
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.76f : 1.04f;
         const float l_len = (is_upper ? (is_male ? 0.0062f : 0.0078f) : 0.0030f) *
-                            len_env * wisp_mul * (0.82f + 0.30f * rand01(seed + 1u)) * (1.0f - 0.26f * ger_thin) * h_scale;
+                            len_env * wisp_mul * (0.82f + 0.30f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
         const float curl_y = is_upper ? 1.0f : -0.62f;
         // Organic 4-lash micro-feather convergence toward cluster apex + natural forward-sweeping J-curve!
         const int cl_slot = static_cast<int>(li % 4u);

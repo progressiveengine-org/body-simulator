@@ -262,10 +262,26 @@ R"GLSL(  } else if (vMat > 46.5) {
       float localEryth = max(0.0, hbMap - 0.48);
       float hbEff = clamp(hbLvl * (0.48 + 1.15 * min(hbMap, 0.52)) + localEryth * 1.85 + 0.24 * flushS +
                           mottleHb * 0.14 * (1.0 - lipMask), 0.08, 1.95);
-      vec3 dermisRef = vec3(0.89, 0.75, 0.67);
+      // Phase G6 Geriatric 75-95y Facial Dermatoporosis Optics (ZERO effect on young/mid adults <= 64y!):
+      // Bimodal pale hypoperfused parchment-ivory + warm solar-elastotic ochre + retiform dermal mottling!
+      float gerElF = smoothstep(0.50, 1.0, ageEl);
+      float sunFaceF = clamp(smoothstep(0.42, 0.72, vUv.y) * (1.0 - smoothstep(0.10, 0.22, abs(vUv.x - 0.50))), 0.0, 1.0);
+      vec3 gerFaceRef = mix(vec3(0.87, 0.80, 0.72), vec3(0.82, 0.69, 0.52), clamp(sunFaceF * 0.68 + (mottleMel + 0.5) * 0.32, 0.0, 1.0));
+      vec3 dermisRef = mix(vec3(0.89, 0.75, 0.67), gerFaceRef, gerElF * 0.78);
       vec3 melAtten  = exp(-vec3(3.45, 5.15, 6.95) * localMel - vec3(0.55, 1.45, 2.65) * localPheo);
-      vec3 hbAtten   = exp(-vec3(0.075, 0.36, 0.46) * hbEff);
+      float hbGer    = hbEff * (1.0 - 0.20 * gerElF * (1.0 - smoothstep(0.10, 0.35, localEryth)));
+      vec3 hbAtten   = exp(-vec3(0.075, 0.36, 0.46) * hbGer);
       vec3 skinCol   = dermisRef * melAtten * hbAtten;
+      if (gerElF > 0.04) {
+        float retMotF = smoothstep(0.24, 0.78, fbm3(vRestPos * 34.0 + vec3(3.7, 9.1, 4.4)));
+        skinCol *= mix(0.91, 1.06, retMotF * gerElF);
+        // Thin-dermis temporal & periorbital bluish-violet subdermal venule show-through at 78-95y!
+        float aduTmp = abs(vUv.x - 0.50);
+        float tmpZone = smoothstep(0.09, 0.16, aduTmp) * (1.0 - smoothstep(0.20, 0.25, aduTmp))
+                      * smoothstep(0.48, 0.56, vUv.y) * (1.0 - smoothstep(0.68, 0.75, vUv.y));
+        float vfFace  = 1.0 - smoothstep(0.008, 0.036, abs(fbm3(vRestPos * 58.0 + vec3(1.4, 3.8, 2.2)) - 0.50));
+        skinCol = mix(skinCol, skinCol * vec3(0.76, 0.84, 0.96), vfFace * tmpZone * gerElF * 0.36 * clamp(1.10 - mel * 2.6, 0.0, 1.0));
+      }
       // Superficial capillary telangiectatic blush boost on intense inflammatory lesions (SLE butterfly rash!)
       if (localEryth > 0.10 && lipMask < 0.15) {
         float rashW = smoothstep(0.10, 0.38, localEryth) * (1.0 - lipMask);
@@ -294,21 +310,26 @@ R"GLSL(  } else if (vMat > 46.5) {
       vec3 follTint = mix(vec3(0.52, 0.44, 0.42), vec3(0.34, 0.36, 0.42), isMaleS * 0.65);
       vec3 scalpRootTarget = mix(skinCol * 0.62, hairRootCol * 0.72, 0.76);
       vec3 follTarget = mix(skinCol * follTint, scalpRootTarget, scalpZone);
-      float effFollW = max(follAo * mix(0.68, 0.88, scalpZone), domeRoot * hairActS * 0.76);
+      // Sparse translucent silver-white 90y hair reveals pale scalp softly rather than dark wig base!
+      float silverSparse = smoothstep(0.76, 0.96, clamp(uHairParams.y, 0.0, 1.0)) * gerElF;
+      float effFollW = max(follAo * mix(0.68, 0.88, scalpZone), domeRoot * hairActS * mix(0.76, 0.34, silverSparse));
       skinCol = mix(skinCol, follTarget, clamp(effFollW, 0.0, 0.90));
 
-      // Stage 4.37 Skin Realism 3.0 Natural Matte-Satin Dry Vermilion vs Moist Inner Klein's Line!
+      // Stage 4.37 + Phase G6 Natural Matte-Satin Dry Vermilion vs Moist Inner Klein's Line (+ pale senile lip!)
       // Eliminates artificial glossy orange "lip-gloss" sheen; outer 75% stays soft dusty rose-mauve matte-satin!
-      float lipWet = lipMask * smoothstep(0.50, 0.88, mapSeb);
+      float lipWet = lipMask * smoothstep(0.50, 0.88, mapSeb) * (1.0 - 0.62 * gerElF);
       float lipDry = lipMask * (1.0 - lipWet);
       if (lipMask > 0.005) {
         vec3 fairLip = skinCol * vec3(1.06, 0.67, 0.66) + vec3(0.011, 0.002, 0.003);
         vec3 deepLip = skinCol * vec3(0.90, 0.62, 0.59);
         vec3 vermCol = mix(fairLip, deepLip, smoothstep(0.04, 0.32, mel));
+        // Senile lip hypoperfusion & dry cool mauve-ivory desaturation (75-95y)
+        vec3 senileLip = skinCol * vec3(0.97, 0.82, 0.82);
+        vermCol = mix(vermCol, senileLip, gerElF * 0.68);
         // Inner wet stomion mucosa has slightly richer subepithelial capillary depth
         vermCol = mix(vermCol, vermCol * vec3(0.96, 0.81, 0.84), lipWet * 0.55);
         vermCol = mix(vermCol, vermCol * vec3(0.60, 0.66, 1.14), cyano * 0.70);
-        skinCol = mix(skinCol, vermCol, lipMask * (0.68 - 0.20 * isMaleS));
+        skinCol = mix(skinCol, vermCol, lipMask * (0.68 - 0.20 * isMaleS - 0.16 * gerElF));
       }
 
       // Clinical cutaneous hyperbilirubinemia (jaundice) & arterial hypoxemia (cyanosis)
@@ -320,7 +341,7 @@ R"GLSL(  } else if (vMat > 46.5) {
 
       // Exact screen-space cotangent TBN micro-normal perturbation (zero UV swimming, mipmap anti-aliased!)
       // Crisp micro-normals shine cleanly in the unblurred Jimenez SSSSS specular channel while diffuse skin scatters smoothly!
-      float normStr = (0.68 + 0.16 * ageEl + 0.18 * lipMask) * uRelief;
+      float normStr = (0.68 + 0.18 * ageEl + 0.32 * gerElF + 0.18 * lipMask) * uRelief;
       n = perturbNormalUv(n, vWorldPos, vUv, gradUv, normStr);
 
       // Stage 4.34 Anti-Aliased DSLR Micro-Pore Specular Sparkle Layer (breaks waxy oval highlights into living pores!)
@@ -343,18 +364,20 @@ R"GLSL(  } else if (vMat > 46.5) {
       float earThinUv = smoothstep(0.21, 0.25, aduF) * smoothstep(0.40, 0.46, vUv.y) * (1.0 - smoothstep(0.58, 0.64, vUv.y));
       float noseAlaUv = exp(-pow(aduF / 0.038, 2.0)) * exp(-pow((vUv.y - 0.470) / 0.035, 2.0));
 
-      // Stage 4.37 Cristae-vs-Sulci Micro-Facet Specular Contrast + Matte-Satin Dry Lips!
+      // Stage 4.37 + Phase G6 Cristae-vs-Sulci Specular Contrast + Geriatric Xerotic Matte-Crepe vs Bony Parchment!
       // Raised epidermal cristae domes catch crisp oily glints while microscopic sulci grooves & outer lips stay matte!
       float poreRoughBoost = (1.0 - cavOcc) * (1.0 - lipWet * 0.85);
       float cristaSharp = smoothstep(0.72, 0.96, cavOcc) * (1.0 - lipDry * 0.90);
+      float gerBonyFace = clamp(zUpper * 0.85 + noseAlaUv * 0.65, 0.0, 1.0);
+      float gerMatteAdd = gerElF * mix(0.15, 0.03, gerBonyFace) * (1.0 - lipWet);
       skinSpecOcc    = cavOcc;
-      skinDualMix    = 0.70;
-      rough          = clamp(mix(0.36, 0.19, mapSeb) + 0.16 * poreRoughBoost - 0.03 * cristaSharp - 0.09 * sweatS + 0.12 * lipDry - 0.14 * lipWet, 0.085, 0.56);
-      skinDualRough2 = clamp(mix(0.68, 0.50, mapSeb) + 0.06 * ageEl + 0.09 * poreRoughBoost + 0.04 * lipDry - 0.22 * lipWet, 0.24, 0.84);
-      sss            = clamp(mix(0.90, 0.48, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.16 * ageEl) +
-                             0.18 * earThinUv + 0.14 * noseAlaUv + 0.09 * lipMask, 0.34, 0.98);
-      coat           = clamp(0.025 + 0.14 * mapSeb + 0.07 * lipDry + 0.70 * lipWet + 0.34 * sweatS, 0.02, 0.82) * cavOcc;
-      coatRough      = clamp(mix(0.30, 0.13, mapSeb) + 0.12 * poreRoughBoost + 0.06 * lipDry - 0.14 * lipWet - 0.08 * sweatS, 0.045, 0.46);
+      skinDualMix    = mix(0.70, 0.58, gerElF);
+      rough          = clamp(mix(0.36, 0.19, mapSeb) + 0.16 * poreRoughBoost + gerMatteAdd - 0.03 * cristaSharp - 0.09 * sweatS + 0.12 * lipDry - 0.14 * lipWet, 0.085, 0.68);
+      skinDualRough2 = clamp(mix(0.68, 0.50, mapSeb) + 0.06 * ageEl + 0.10 * gerElF + 0.09 * poreRoughBoost + 0.04 * lipDry - 0.22 * lipWet, 0.24, 0.88);
+      sss            = clamp(mix(0.90, 0.48, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl - 0.12 * gerElF) +
+                             0.18 * earThinUv + 0.14 * noseAlaUv + 0.09 * lipMask, 0.28, 0.98);
+      coat           = clamp(0.025 + 0.14 * mapSeb * (1.0 - 0.55 * gerElF) + 0.07 * lipDry + 0.70 * lipWet + 0.34 * sweatS, 0.015, 0.82) * cavOcc;
+      coatRough      = clamp(mix(0.30, 0.13, mapSeb) + 0.12 * poreRoughBoost + 0.10 * gerElF + 0.06 * lipDry - 0.14 * lipWet - 0.08 * sweatS, 0.045, 0.56);
       f0Scalar       = 0.028;
       skinPeachFuzz  = mix(0.24, 0.11, isMaleS * 0.42 + sweatS * 0.58) * (1.0 - lipMask * 0.92);
       skinPeachCol   = mix(vec3(1.00, 0.91, 0.85), vec3(0.76, 0.58, 0.48), clamp(mel * 2.1, 0.0, 1.0));
@@ -507,13 +530,31 @@ R"GLSL(  } else if (vMat > 46.5) {
         skinCol = mix(skinCol, vec3(0.16, 0.14, 0.28), clamp(varic * 0.58, 0.0, 0.58));
         edmShineOut = gaiterZ * disEdm;
       }
-      // Stage 4.25 Geriatric Dermatoporosis Dyschromia: solar lentigines + guttate hypomelanosis (IGH) +
-      // Kaya-Saurat stellate pseudoscars + Bateman senile purpura (forearms/hands/shins) + ruby cherry angiomas!
-      float ageSpot = smoothstep(0.76 - 0.08 * gerEl, 0.90, fNoise1 * 0.65 + macS * 0.35) * ageEl * (0.35 * gerEl + sunZone);
-      skinCol = mix(skinCol, skinCol * vec3(0.72, 0.56, 0.40), ageSpot * (0.34 + 0.30 * gerEl));
+      // Stage 4.25 + Phase G4 3D Geriatric Dermatoporosis Dyschromia & Lesion Field:
+      //   - 3-tone ragged-border solar lentigines (pale ochre, caramel, deep sepia)
+      //   - Raised "stuck-on" waxy seborrheic keratoses (trunk, back, upper chest, temples/forearms)
+      //   - Valved nodular 3D tortuous subdermal veins + Kaya-Saurat stellate pseudoscars + Bateman purpura + cherry angiomas!
+      float lentWarp = (mesoS - 0.5) * 0.24 + (fineS - 0.5) * 0.14;
+      float ageSpotA = smoothstep(0.75 - 0.08 * gerEl, 0.90, fNoise1 * 0.62 + macS * 0.38 + lentWarp) * ageEl * (0.35 * gerEl + sunZone);
+      float ageSpotB = smoothstep(0.82 - 0.06 * gerEl, 0.94, fNoise2 * 0.58 + mesoS * 0.42 - lentWarp) * gerEl * (0.30 + 0.70 * sunZone);
+      skinCol = mix(skinCol, skinCol * vec3(0.76, 0.60, 0.43), ageSpotA * (0.30 + 0.24 * gerEl));
+      skinCol = mix(skinCol, skinCol * vec3(0.56, 0.40, 0.26), ageSpotB * 0.44);
+      float sebKMask = 0.0;
+      float veinElev = 0.0;
       if (gerEl > 0.05) {
         float ighSpot = smoothstep(0.84, 0.94, noise3(vRestPos * 195.0 + vec3(11.4, 3.7, 8.2))) * gerEl;
         skinCol = mix(skinCol, min(vec3(0.92), skinCol * 1.18 + vec3(0.06)), ighSpot * 0.48);
+        // Phase G4 Raised 3D Seborrheic Keratoses (rare waxy "stuck-on" plaques w/ pseudo-comedo pits, 70-95y!)
+        float skZone = smoothstep(0.86, 1.44, vRestPos.y) * (0.55 + 0.45 * smoothstep(-0.02, -0.08, vRestPos.z));
+        float skField = noise3(vRestPos * 74.0 + vec3(5.3, 13.7, 2.9));
+        float skCore = smoothstep(0.905, 0.955, skField + (fineS - 0.5) * 0.06) * skZone * smoothstep(0.20, 0.95, gerEl);
+        float skPit = smoothstep(0.68, 0.88, noise3(vRestPos * 580.0 + vec3(1.1, 7.3, 4.9)));
+        sebKMask = skCore;
+        vec3 skCol = mix(vec3(0.36, 0.24, 0.14), vec3(0.18, 0.12, 0.075), skPit * 0.65);
+        skinCol = mix(skinCol, skCol, clamp(skCore * 0.82, 0.0, 0.82));
+        // Phase G4 Valved Nodular 3D Tortuous Subdermal Veins on forearms, dorsal hands, shins & dorsal feet!
+        float vValve = 1.0 + 0.52 * pow(max(0.0, sin(vRestPos.y * 195.0 + vRestPos.x * 165.0 + mesoS * 4.2)), 4.0);
+        veinElev = subVein * vValve * gerEl * (0.65 + 0.35 * armHandZ);
         // Stellate porcelain-white pseudoscars on sun-damaged geriatric forearms & dorsal hands
         float fragZone = clamp(armHandZ + smoothstep(0.10, 0.44, vRestPos.y) * (1.0 - smoothstep(0.44, 0.52, vRestPos.y)) * smoothstep(0.02, 0.08, vRestPos.z), 0.0, 1.0);
         float starA = 1.0 - smoothstep(0.0, 0.045, abs(sin((vRestPos.y + vRestPos.x * 1.1) * 185.0 + mesoS * 4.5)));
@@ -530,27 +571,35 @@ R"GLSL(  } else if (vMat > 46.5) {
         skinCol = mix(skinCol, vec3(0.36, 0.025, 0.035), angioma * 0.75);
       }
 
+      // Warm ochre-umber dermal deepening inside physical geriatric XPBD fold troughs (`bakedAo < 0.72`)!
+      float foldPocket = (1.0 - smoothstep(0.42, 0.78, bakedAo)) * gerEl;
+      skinCol *= mix(vec3(1.0), vec3(0.88, 0.80, 0.74), foldPocket * 0.45);
       baseCol = skinCol * mix(0.92, 1.02, cavOcc);
 
-      // Analytical 3D convex cristae + concave pore + geriatric cross-crepe + platysmal neck cord normal gradient
+      // Analytical 3D convex cristae + concave pore + geriatric cross-crepe + platysmal cords + 3D valved veins & keratoses!
       float eSp = 0.0009;
-      float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl) + crepeNet * (0.28 * gerEl * fadeLine) + platCord * 0.32;
+      float h0 = cristaDome * 0.24 - sulcus * 0.38 - porePit * 0.44 + crepe * (0.14 * ageEl) + crepeNet * (0.28 * gerEl * fadeLine) + platCord * 0.32 + veinElev * 0.34 + sebKMask * 0.42;
       float hx = sqrt(clamp(voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
                - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(eSp, 0.0, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
-               + (1.0 - abs(sin((vRestPos.x + eSp) * 620.0 - vRestPos.y * 290.0 + mesoS * 6.2))) * (0.14 * gerEl * fadeLine);
+               + (1.0 - abs(sin((vRestPos.x + eSp) * 620.0 - vRestPos.y * 290.0 + mesoS * 6.2))) * (0.14 * gerEl * fadeLine)
+               + (1.0 - smoothstep(0.008, 0.036 + 0.014 * gerEl, abs(fbm3((vRestPos + vec3(eSp, 0.0, 0.0)) * 34.0 + wSk * 2.4 + vec3(1.4, 3.8, 2.2)) - 0.50))) * (0.26 * veinZone * gerEl);
       float hy = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, eSp, 0.0)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
                - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(0.0, eSp, 0.0)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
-               + (sin((vRestPos.y + eSp) * 440.0 + vRestPos.x * 160.0 + macS * 7.5) * 0.5 + 0.5) * (0.14 * ageEl + 0.18 * gerEl * fadeLine);
+               + (sin((vRestPos.y + eSp) * 440.0 + vRestPos.x * 160.0 + macS * 7.5) * 0.5 + 0.5) * (0.14 * ageEl + 0.18 * gerEl * fadeLine)
+               + (1.0 - smoothstep(0.008, 0.036 + 0.014 * gerEl, abs(fbm3((vRestPos + vec3(0.0, eSp, 0.0)) * 34.0 + wSk * 2.4 + vec3(1.4, 3.8, 2.2)) - 0.50))) * (0.26 * veinZone * gerEl);
       float hz = sqrt(clamp(voronoiEdge3((vRestPos + vec3(0.0, 0.0, eSp)) * 420.0 + wSk * 0.55) * 1.45, 0.0, 1.0)) * 0.24 * fadeLine
-               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(0.0, 0.0, eSp)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore;
-      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.14 + 0.09 * ageEl + 0.12 * gerEl);
+               - (1.0 - smoothstep(0.015, 0.13, voronoiEdge3((vRestPos + vec3(0.0, 0.0, eSp)) * 1120.0 + wSk * 0.42))) * 0.44 * fadePore
+               + (1.0 - smoothstep(0.008, 0.036 + 0.014 * gerEl, abs(fbm3((vRestPos + vec3(0.0, 0.0, eSp)) * 34.0 + wSk * 2.4 + vec3(1.4, 3.8, 2.2)) - 0.50))) * (0.26 * veinZone * gerEl);
+      vec3 gSkin = vec3(hx - h0, hy - h0, hz - h0) * (0.14 + 0.09 * ageEl + 0.14 * gerEl);
       gSkin -= n * dot(gSkin, n);
       n = normalize(n - gSkin * uRelief);
 
       skinSpecOcc    = cavOcc;
       skinDualMix    = 0.62;
-      // Calibrated directly to Analyst A + B2 pixel forensics (5.8x sheen split: dry matte 0.68 vs tight bony-tension 0.35!)
-      float dryBaseR = mix(mix(0.42, 0.28, sebum), mix(0.68, 0.35, bonyTension), gerEl);
+      // Phase G4 Cigarette-Paper Bimodal Specular Split: taut translucent parchment over bone (0.27) vs dry xerotic matte in fold troughs (0.74)!
+      float dryBaseR = mix(mix(0.42, 0.28, sebum), mix(0.73, 0.27, clamp(bonyTension + veinElev * 0.35, 0.0, 1.0)), gerEl);
+      dryBaseR = mix(dryBaseR, 0.78, foldPocket * 0.65);
+      dryBaseR = mix(dryBaseR, 0.48, sebKMask * 0.75);
       rough          = clamp(dryBaseR - 0.12 * sweatS + 0.26 * psoMaskOut - 0.14 * edmShineOut, 0.16, 0.94);
       skinDualRough2 = clamp(mix(0.70, 0.54, mesoS) + 0.07 * ageEl + 0.08 * gerEl - 0.12 * sweatS, 0.42, 0.86);
       sss            = clamp(mix(0.86, 0.46, clamp(mel * 2.1, 0.0, 1.0)) * (1.0 - 0.18 * ageEl - 0.28 * gerEl), 0.22, 0.94);

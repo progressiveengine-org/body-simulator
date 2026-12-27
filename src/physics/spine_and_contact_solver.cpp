@@ -930,25 +930,46 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "geriatric_standing" || preset_name == "senescent_standing") {
-    // Stage 4.25 Clinical 85-95y adult standing posture (calibrated to geriatric reference analysis):
-    // Senile thoracic hyperkyphosis (Cobb ~58-64 deg), anterior head carriage (+4 cm) with compensatory
-    // upper-cervical extension, flattened lumbar lordosis, posterior pelvic tilt (+6 deg),
-    // mild shoulder protraction/elbow flexion, and senile genu flexum (8.5 deg knee flexion contracture)!
-    out_root_rot_deg  = {-6.0f, 0.0f,  0.0f};
-    out_euler_deg[1]  = { 5.5f, 0.0f,  0.0f};
-    out_euler_deg[2]  = {26.0f, 0.0f,  0.0f};
-    out_euler_deg[3]  = {10.5f, 0.0f,  0.0f};
-    out_euler_deg[4]  = {-34.0f, 0.0f, 0.0f};
-    out_euler_deg[8]  = {-10.0f, -5.0f,  6.0f};
-    out_euler_deg[9]  = {-10.0f,  5.0f, -6.0f};
-    out_euler_deg[10] = {-18.0f,  0.0f,  0.0f};
-    out_euler_deg[11] = {-18.0f,  0.0f,  0.0f};
-    out_euler_deg[14] = {-4.5f,   5.5f,  3.5f};
-    out_euler_deg[15] = {-4.5f,  -5.5f, -3.5f};
-    out_euler_deg[16] = { 8.5f,   0.0f,  0.0f};
-    out_euler_deg[17] = { 8.5f,   0.0f,  0.0f};
-    out_euler_deg[18] = {-4.5f,   0.0f,  0.0f};
-    out_euler_deg[19] = {-4.5f,   0.0f,  0.0f};
+    // Phase G5 Clinical 85-95y adult standing balance biomechanics:
+    // Senile thoracic hyperkyphosis (Cobb ~60 deg), mild asymmetric senile coronal tilt (L/R non-mirror!),
+    // posterior pelvic retroversion (+7.5 deg), anterior head carriage with compensatory upper-cervical
+    // extension, relaxed adducted shoulders (ZERO A-pose!), asymmetric guarded elbow flexion (-19/-23 deg),
+    // genu flexum (9.5 deg knee flexion contracture), and wide-base external foot stance!
+    out_root_rot_deg  = {-7.5f,  1.2f,  1.4f};
+    out_euler_deg[1]  = { 6.2f, -0.8f, -1.2f};
+    out_euler_deg[2]  = {26.5f,  1.5f, -2.0f};
+    out_euler_deg[3]  = {11.0f, -1.0f,  1.2f};
+    out_euler_deg[4]  = {-35.5f, 1.5f,  1.0f};
+    out_euler_deg[8]  = {-11.0f, -6.0f, -3.5f};
+    out_euler_deg[9]  = {-13.0f,  6.5f,  4.2f};
+    out_euler_deg[10] = {-19.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-23.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = {-5.5f,   7.5f,  3.8f};
+    out_euler_deg[15] = {-5.0f,  -9.0f, -4.2f};
+    out_euler_deg[16] = { 9.5f,   0.0f,  0.0f};
+    out_euler_deg[17] = {10.5f,   0.0f,  0.0f};
+    out_euler_deg[18] = {-5.0f,   0.0f,  0.0f};
+    out_euler_deg[19] = {-5.5f,   0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "geriatric_seated" || preset_name == "senescent_seated") {
+    // Phase G5 Clinical 85-95y seated posture: slumped kyphotic C-spine, posterior sacral sitting tilt,
+    // forearms resting forward over thighs, and gentle asymmetric knee/ankle flexion!
+    out_root_rot_deg  = {-12.0f, 0.0f,  1.2f};
+    out_euler_deg[1]  = { 10.0f, 0.0f, -1.0f};
+    out_euler_deg[2]  = { 24.0f, 1.0f, -1.5f};
+    out_euler_deg[3]  = {  9.5f, 0.0f,  0.8f};
+    out_euler_deg[4]  = {-28.0f, 0.0f,  0.5f};
+    out_euler_deg[8]  = {-24.0f,-10.0f, -6.0f};
+    out_euler_deg[9]  = {-26.0f, 10.0f,  6.5f};
+    out_euler_deg[10] = {-52.0f, 0.0f,  0.0f};
+    out_euler_deg[11] = {-56.0f, 0.0f,  0.0f};
+    out_euler_deg[14] = {-78.0f, 8.0f,  4.0f};
+    out_euler_deg[15] = {-77.0f,-8.5f, -4.5f};
+    out_euler_deg[16] = { 82.0f, 0.0f,  0.0f};
+    out_euler_deg[17] = { 84.0f, 0.0f,  0.0f};
+    out_euler_deg[18] = { -6.0f, 0.0f,  0.0f};
+    out_euler_deg[19] = { -6.0f, 0.0f,  0.0f};
     return true;
   }
   if (preset_name == "parkinson_stooped" || preset_name == "parkinson") {

@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v141)"
+        description: "Artifact prefix tag (e.g. v142)"
         type: string
-        default: "v141"
+        default: "v142"
   push:
     branches: [main]
     paths:
@@ -93,13 +93,13 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
-          AUDIT_TAG: ${{ github.event.inputs.audit_tag || 'v141' }}
+          AUDIT_TAG: ${{ github.event.inputs.audit_tag || 'v142' }}
         run: python3 tools/render_audit_sheets.py "$AUDIT_TAG"
 
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skin-v141-audit-renders
+          name: skin-v142-audit-renders
           path: audit_renders/
           retention-days: 14
 
