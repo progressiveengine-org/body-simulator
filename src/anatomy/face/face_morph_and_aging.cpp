@@ -26,31 +26,33 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      // Photo-calibrated Reference Photo 1 proportions: broader Nordic-European cheekbones & balanced 1:1:1 thirds,
-      // calm confident blue-grey eyes, shorter sculpted straight nose, wider relaxed gently-smiling mouth!
-      id.face_width = 0.34f;
-      id.face_length = -0.30f;
-      id.jaw_width = 0.54f;
-      id.jaw_angle = 0.56f;
-      id.chin_projection = 0.34f;
-      id.cheekbone_height = 0.48f;
-      id.cheekbone_width = 0.46f;
-      id.brow_ridge = 0.54f;
-      id.eye_depth = 0.28f;
-      id.eye_size = 0.86f;
-      id.eye_tilt = 0.14f;
-      id.nose_bridge_height = 0.36f;
-      id.nose_width = -0.36f;
-      id.nose_length = -0.26f;
-      id.nose_tip_tilt = 0.12f;
-      id.mouth_width = 0.46f;
-      id.upper_lip_fullness = 0.04f;
-      id.lower_lip_fullness = 0.16f;
-      id.ear_projection = -0.46f;
-      facs.au4_brow_lowerer = 0.08f;
-      facs.au12_smile_l = 0.38f;
-      facs.au12_smile_r = 0.42f;
-      facs.au6_cheek_raiser = 0.10f;
+      // Photo-calibrated Reference Photo 1 proportions: chiseled Nordic-German masculine jaw & square chin,
+      // calm deep-set slightly hooded masculine eyes (`eye_size -0.06`), strong horizontal brow ridge,
+      // straight refined nose, wider relaxed gently-smiling mouth & balanced 1:1:1 facial thirds!
+      id.face_width = 0.22f;
+      id.face_length = -0.04f;
+      id.jaw_width = 0.72f;
+      id.jaw_angle = 0.74f;
+      id.chin_projection = 0.56f;
+      id.cheekbone_height = 0.54f;
+      id.cheekbone_width = 0.34f;
+      id.brow_ridge = 0.72f;
+      id.eye_depth = 0.48f;
+      id.eye_size = -0.06f;
+      id.eye_tilt = 0.04f;
+      id.nose_bridge_height = 0.50f;
+      id.nose_width = -0.22f;
+      id.nose_length = -0.14f;
+      id.nose_tip_tilt = 0.16f;
+      id.mouth_width = 0.58f;
+      id.upper_lip_fullness = 0.12f;
+      id.lower_lip_fullness = 0.22f;
+      id.ear_projection = -0.35f;
+      facs.au4_brow_lowerer = 0.16f;
+      facs.au7_lid_tightener = 0.14f;
+      facs.au12_smile_l = 0.28f;
+      facs.au12_smile_r = 0.30f;
+      facs.au6_cheek_raiser = 0.08f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -127,33 +129,34 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      // Photo-calibrated Reference Photos 2 & 3 proportions: graceful petite oval face, delicate tapered V-chin,
-      // sculpted warm malar cheeks, wide clear almond eyes, refined petite narrow nose, fuller dusty-rose lips!
-      id.face_width = -0.14f;
-      id.face_length = -0.22f;
-      id.jaw_width = -0.68f;
-      id.jaw_angle = -0.38f;
-      id.chin_projection = 0.12f;
-      id.cheekbone_height = 0.48f;
-      id.cheekbone_width = 0.26f;
-      id.eye_depth = 0.28f;
-      id.eye_size = 0.88f;
-      id.eye_tilt = 0.24f;
-      id.nose_bridge_height = 0.20f;
-      id.nose_width = -0.64f;
-      id.nose_length = -0.34f;
-      id.nose_tip_tilt = 0.12f;
-      id.mouth_width = 0.32f;
-      id.upper_lip_fullness = 0.04f;
-      id.lower_lip_fullness = 0.10f;
-      id.ear_projection = -0.90f;
-      // Calm alert poised nurse gaze with relaxed closed lips matching Ref Photos 2 & 3
-      facs.au1_inner_brow_raise = 0.00f;
-      facs.au2_outer_brow_raise = 0.01f;
-      facs.au4_brow_lowerer = 0.04f;
-      facs.au6_cheek_raiser = 0.08f;
-      facs.au12_smile_l = 0.24f;
-      facs.au12_smile_r = 0.26f;
+      // Photo-calibrated Reference Photos 2 & 3 proportions: graceful Nordic oval-heart face, open forehead,
+      // soft sculpted cheekbones & smooth feminine chin, natural calm almond eyes (`eye_size 0.30`),
+      // slender petite nose with compact philtrum, softly contoured fuller neutral-rose lips!
+      id.face_width = -0.10f;
+      id.face_length = -0.06f;
+      id.jaw_width = -0.36f;
+      id.jaw_angle = -0.22f;
+      id.chin_projection = 0.20f;
+      id.cheekbone_height = 0.52f;
+      id.cheekbone_width = 0.22f;
+      id.eye_depth = 0.32f;
+      id.eye_size = 0.30f;
+      id.eye_tilt = 0.16f;
+      id.nose_bridge_height = 0.28f;
+      id.nose_width = -0.46f;
+      id.nose_length = -0.36f;
+      id.nose_tip_tilt = 0.22f;
+      id.mouth_width = 0.30f;
+      id.upper_lip_fullness = 0.22f;
+      id.lower_lip_fullness = 0.30f;
+      id.ear_projection = -0.62f;
+      // Calm composed alert gaze with relaxed closed lips matching Ref Photos 2 & 3
+      facs.au1_inner_brow_raise = 0.02f;
+      facs.au2_outer_brow_raise = 0.04f;
+      facs.au4_brow_lowerer = 0.02f;
+      facs.au6_cheek_raiser = 0.06f;
+      facs.au12_smile_l = 0.14f;
+      facs.au12_smile_r = 0.16f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
@@ -595,10 +598,20 @@ void FaceHeadState::apply_identity_and_facs_morph() {
                             std::exp(-std::pow((p.y - (mouth_ctr.y + 0.008f * h_scale)) / (0.024f * h_scale), 2.0f)) * ant_mask;
         const float low_jaw_w = (1.0f - smoothstep01(chin_pt.y - 0.008f * h_scale, mouth_ctr.y + 0.015f * h_scale, p.y)) *
                                 smoothstep01(0.014f * h_scale, 0.052f * h_scale, ax) * ant_mask;
-        const float sex_slender = (genome.sex == BiologicalSex::Female) ? 1.42f : 0.72f;
-        const float buc_scale = (genome.sex == BiologicalSex::Female) ? 0.0044f : 0.0021f;
-        p.x -= sx * (buc_scale * buc_w + 0.0062f * low_jaw_w * sex_slender) * lean_f * h_scale;
-        p.z -= (0.0016f * buc_w + 0.0020f * low_jaw_w) * lean_f * h_scale;
+        const float sex_slender = (genome.sex == BiologicalSex::Female) ? 1.12f : 0.24f;
+        const float buc_scale = (genome.sex == BiologicalSex::Female) ? 0.0038f : 0.0030f;
+        p.x -= sx * (buc_scale * buc_w + 0.0056f * low_jaw_w * sex_slender) * lean_f * h_scale;
+        p.z -= (0.0020f * buc_w + 0.0016f * low_jaw_w * (genome.sex == BiologicalSex::Female ? 1.0f : 0.35f)) * lean_f * h_scale;
+        // Open graceful cranial forehead proportion above brow ridge for balanced 1:1:1 portrait thirds (Refs 1, 2 & 3!)
+        if (p.y > eye_y + 0.022f * h_scale && p.z > head_c.z - 0.020f * h_scale) {
+          const float fh_w = smoothstep01(eye_y + 0.022f * h_scale, eye_y + 0.068f * h_scale, p.y) *
+                             smoothstep01(head_c.z - 0.020f * h_scale, head_c.z + 0.036f * h_scale, p.z);
+          p.y += 0.0038f * fh_w * lean_f * h_scale;
+        }
+        // Refined compact female philtrum & balanced lower-third lip lift (eliminates stretched upper-lip gap on Ref 2 & 3!)
+        if (genome.sex == BiologicalSex::Female && id.nose_length < -0.20f && (w_lips > 0.02f || w_corner > 0.02f)) {
+          p.y += 0.0022f * clamp01(w_lips + w_corner * 0.7f) * lean_f * h_scale;
+        }
         // Soft graceful feminine oval chin taper matching Ref 2 & 3 (avoids sharp pointed V-chin!)
         if (genome.sex == BiologicalSex::Female && id.jaw_width <= -0.25f) {
           const float chin_env = (1.0f - smoothstep01(mouth_ctr.y - 0.022f * h_scale, mouth_ctr.y + 0.006f * h_scale, p.y)) *
@@ -768,13 +781,16 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     if (w_lid_up > 0.01f || w_lid_lo > 0.01f) {
       const float rest_drape = (1.0f - clamp01(graves_s * 1.4f)) * (1.0f - clamp01(blink_s * 1.2f));
       if (rest_drape > 0.01f) {
+        // Natural relaxed upper-lid drape: slightly deeper hooded calm drape on males (Ref 1 Lukas!),
+        // graceful almond iris-kiss on females (Ref 2 & 3 Hannah!) with zero wide-eyed startled stare!
+        const float lid_drop_m = (genome.sex == BiologicalSex::Male && id.eye_size <= 0.12f) ? 0.00150f : 0.00095f;
         if (w_lid_up > 0.01f) {
-          p.y -= 0.00062f * rest_drape * w_lid_up * h_scale;
-          p.z += 0.00048f * rest_drape * w_lid_up * h_scale;
+          p.y -= lid_drop_m * rest_drape * w_lid_up * h_scale;
+          p.z += 0.00062f * rest_drape * w_lid_up * h_scale;
         }
         if (w_lid_lo > 0.01f) {
-          p.y += 0.00014f * rest_drape * w_lid_lo * h_scale;
-          p.z += 0.00016f * rest_drape * w_lid_lo * h_scale;
+          p.y += 0.00042f * rest_drape * w_lid_lo * h_scale;
+          p.z += 0.00022f * rest_drape * w_lid_lo * h_scale;
         }
       }
       if (blink_s > 0.01f && w_lid_up > 0.01f) {

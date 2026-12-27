@@ -178,7 +178,7 @@ void HairBuildState::build_scalp_layer() {
     // Gather anchor point for ponytail (Hannah: raised cleanly so soft blonde tail peeks behind upper-right crown!),
     // high messy bun (Katja), low bun (Anna), or right-shoulder braid (Sabine)
     const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
-                          ? (head_c + V3{0.018f * h_scale, 0.064f * h_scale, -0.102f * h_scale})
+                          ? (head_c + V3{0.014f * h_scale, 0.048f * h_scale, -0.104f * h_scale})
                           : ((cfg.gather == GatherKind::HighMessyBun)
                                  ? (head_c + V3{0.0f, 0.106f * h_scale, -0.044f * h_scale})
                                  : ((cfg.gather == GatherKind::SideBraid)
@@ -252,29 +252,31 @@ void HairBuildState::build_scalp_layer() {
               q = root_p + to_tie * t + root_n * (lift * front_sleek * std::sin(t * kPi) * (1.0f - 0.62f * t));
             }
             const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
-            // On HighPonytail (Hannah Ref 2/3): genuine brushed-back diagonal parietal flow curving gracefully outward
-            // from center-crown over both temples toward the high ponytail tie + coherent macro lock waves (ZERO broom rows!)
+            // On HighPonytail (Hannah Ref 2/3): sleek skull-hugging brushed-back parietal flow toward tie_pt
+            // (small lateral `0.0030` sweep + tight weave guarantees ZERO strands levitating off temples in mid-air!)
             const float r_sx = (root_p.x >= 0.0f) ? 1.0f : -1.0f;
             const float front_z_w = smoothstep01(head_c.z + 0.005f * h_scale, head_c.z + 0.068f * h_scale, root_p.z);
-            const float par_sweep = r_sx * (0.016f * front_z_w * smoothstep01(0.006f * h_scale, 0.038f * h_scale, std::fabs(root_p.x))) *
+            const float par_sweep = r_sx * (0.0030f * front_z_w * smoothstep01(0.006f * h_scale, 0.038f * h_scale, std::fabs(root_p.x))) *
                                     std::sin(t * kPi * 0.90f);
             const float lock_wave = std::sin(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 14.0f + 0.5f) *
-                                    0.0042f * h_scale * std::sin(t * kPi);
+                                    0.0018f * h_scale * std::sin(t * kPi);
             const float tail_ridge = (cfg.gather == GatherKind::HighPonytail)
                                          ? (std::sin(std::atan2(root_p.x, root_p.z + 0.092f * h_scale) * 34.0f) *
-                                            0.0030f * h_scale * std::sin(t * kPi * 0.92f))
+                                            0.0014f * h_scale * std::sin(t * kPi * 0.92f))
                                          : 0.0f;
             const float diag_part = (cfg.gather == GatherKind::HighPonytail)
                                         ? (par_sweep + lock_wave + tail_ridge)
                                         : (((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
                                            smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
                                            0.0085f * h_scale * std::sin(t * kPi * 0.92f));
-            const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0034f +
-                                 rand_signed(seed + 19u) * 0.0048f) * h_scale * std::sin(t * kPi);
+            const float weave = (cfg.gather == GatherKind::HighPonytail
+                                     ? (std::sin(t * 2.2f * kPi + curl_ph) * 0.0012f + rand_signed(seed + 19u) * 0.0016f)
+                                     : (std::sin(t * 2.2f * kPi + curl_ph) * 0.0034f + rand_signed(seed + 19u) * 0.0048f)) *
+                                h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;
-            const float clr = ((cfg.gather == GatherKind::HighPonytail ? 0.00135f : 0.0012f) +
-                               (cfg.gather == GatherKind::HighPonytail ? 0.00210f : 0.0034f) * std::sin(t * kPi) +
-                               (is_flyaway ? 0.0026f : 0.0f)) * clr_scale * h_scale;
+            const float clr = ((cfg.gather == GatherKind::HighPonytail ? 0.00120f : 0.0012f) +
+                               (cfg.gather == GatherKind::HighPonytail ? 0.00165f : 0.0034f) * std::sin(t * kPi) +
+                               (is_flyaway ? 0.0018f : 0.0f)) * clr_scale * h_scale;
             if (t < 0.88f) {
               q = deflect_around_auricles(q);
               q = collider.push_outside(q, clr);
@@ -306,12 +308,12 @@ void HairBuildState::build_scalp_layer() {
             const float is_front = smoothstep01(0.18f, 0.65f, surf_n.z);
             const float root_arch = (k <= 2) ? (near_part * (1.0f - 0.45f * static_cast<float>(k - 1))) : 0.0f;
 
-            // For swept-back low-gravity male styles (Lukas!), lift frontal hairline strands cleanly UP, BACK
-            // & ACROSS off the open forehead (ZERO downward spiky bowl-cut bangs!)
+            // For swept-back side-parted male styles (Lukas Ref 1!), drape frontal locks smoothly ACROSS & BACK
+            // in relaxed gravity-settled waves (eliminates vertical brushed-up pompadour crest!)
             const float sweep_up_front = smoothstep01(0.55f, 0.85f, cfg.sweep_back) *
-                                         (1.0f - smoothstep01(0.20f, 0.42f, cfg.gravity)) * is_front;
+                                         (1.0f - smoothstep01(0.46f, 0.64f, cfg.gravity)) * is_front;
             const float sweep_crown = smoothstep01(0.55f, 0.85f, cfg.sweep_back) *
-                                      (1.0f - smoothstep01(0.20f, 0.42f, cfg.gravity)) * cur_top;
+                                      (1.0f - smoothstep01(0.46f, 0.64f, cfg.gravity)) * cur_top;
             // For side-parted swept-back styles (Lukas!), only sweep strands on the wide side of the part across
             // the forehead while strands on the narrow side of the part sweep cleanly back around the ear!
             const float sweep_side_mask =
@@ -319,15 +321,15 @@ void HairBuildState::build_scalp_layer() {
                     ? smoothstep01(-0.012f * h_scale, 0.014f * h_scale, rel_part)
                     : ((cfg.part_x > 0.010f) ? smoothstep01(-0.012f * h_scale, 0.014f * h_scale, -rel_part) : 1.0f);
             // For side-parted swept-back styles (Lukas Ref 1): sweep wide-side front locks diagonally across & gently
-            // drooping in a soft feathered curtain wave over viewer-right temple (`t > 0.45`) instead of stiff bristles!
-            const float wide_curtain = (cfg.part_x < -0.010f) ? (sweep_side_mask * sweep_up_front * smoothstep01(0.28f, 0.82f, t)) : 0.0f;
+            // drooping in a soft feathered curtain wave over viewer-right temple (`t > 0.35`) instead of stiff bristles!
+            const float wide_curtain = (cfg.part_x < -0.010f) ? (sweep_side_mask * sweep_up_front * smoothstep01(0.22f, 0.78f, t)) : 0.0f;
             V3 flow{
                 side_sign * (0.28f + 0.36f * (1.0f - cur_top) + 0.22f * is_front) * (1.0f - 0.55f * root_arch) * (1.0f - 0.82f * sweep_up_front * sweep_side_mask) -
-                    cfg.sweep_side * sweep_side_mask * (cur_top * 1.18f + sweep_up_front * 2.15f) + rand_x,
-                -0.88f * (0.35f + 0.65f * cfg.gravity) * (1.0f - 0.68f * sweep_up_front) -
-                    0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) * (1.0f - 0.48f * sweep_up_front) -
-                    0.34f * wide_curtain +
-                    0.22f * root_arch + 0.54f * sweep_up_front * (1.0f - 0.55f * t) + 0.14f * sweep_crown,
+                    cfg.sweep_side * sweep_side_mask * (cur_top * 1.24f + sweep_up_front * 2.25f) + rand_x,
+                -0.88f * (0.35f + 0.65f * cfg.gravity) * (1.0f - 0.52f * sweep_up_front) -
+                    0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) * (1.0f - 0.38f * sweep_up_front) -
+                    0.46f * wide_curtain +
+                    0.16f * root_arch + 0.16f * sweep_up_front * (1.0f - 0.65f * t) - 0.06f * sweep_crown,
                 -(0.48f + 0.88f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) -
                     (0.86f + 0.52f * sweep_up_front) * is_front - 0.35f * root_arch + rand_z,
             };
@@ -506,7 +508,7 @@ void HairBuildState::build_scalp_layer() {
         // Stage 4.32 Hairline 3.0: organic frontal root setback, deeper dermal embed & tapered frontal lock radius
         // eliminate ALL comb-tooth alignment along the anterior forehead hairline!
         const bool is_ponytail_sleek = (cfg.gather == GatherKind::HighPonytail);
-        const bool is_swept_male = (cfg.gather == GatherKind::None && cfg.gravity <= 0.25f &&
+        const bool is_swept_male = (cfg.gather == GatherKind::None && cfg.gravity <= 0.48f &&
                                     cfg.len_top_m >= 0.10f && cfg.len_top_m <= 0.14f);
         const size_t n_guides = static_cast<size_t>(std::max(200.0f, (is_ponytail_sleek ? 520.0f : (is_swept_male ? 500.0f : 460.0f)) * dens_sc));
         const int children_per_guide = is_ponytail_sleek ? 13 : (is_swept_male ? 12 : 11);
@@ -527,8 +529,8 @@ void HairBuildState::build_scalp_layer() {
           if (cfg.gather == GatherKind::HighPonytail) g_root = collider.push_outside(g_root, 0.00005f * h_scale);
           build_scalp_spine(smp.ref_vi, g_root, gseed, false, 1.0f, guide_spine);
           if (guide_spine.size() < 3u) continue;
-          // Preserve styled upward/side-swept low-gravity male coifs (`cfg.gravity <= 0.25`) from XPBD gravity sag!
-          if (cfg.gather == GatherKind::None && cfg.gravity > 0.25f) {
+          // Preserve styled side-swept male coifs (`cfg.gravity <= 0.48`) from over-sagging XPBD gravity!
+          if (cfg.gather == GatherKind::None && cfg.gravity > 0.48f) {
             apply_xpbd_to_spine(guide_spine, gseed, 0.85f + 0.35f * eff_curl);
           }
 
@@ -749,8 +751,8 @@ void HairBuildState::build_scalp_layer() {
             const V3 rp = smp.pos - smp.nrm * (0.00025f * h_scale);
             build_scalp_spine(smp.ref_vi, rp, hseed, true, 1.06f + 0.16f * rand01(hseed + 7u), spine);
             if (spine.size() < 4u) continue;
-            const float bow = ((cfg.gather == GatherKind::HighPonytail ? 0.0022f : 0.0008f) +
-                               (cfg.gather == GatherKind::HighPonytail ? 0.0036f : 0.0014f) * rand01(hseed + 11u)) * h_scale;
+            const float bow = ((cfg.gather == GatherKind::HighPonytail ? 0.0010f : 0.0008f) +
+                               (cfg.gather == GatherKind::HighPonytail ? 0.0016f : 0.0014f) * rand01(hseed + 11u)) * h_scale;
             const float ph_f = rand01(hseed + 13u) * 2.0f * kPi;
             for (size_t k = 1u; k < spine.size(); ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(spine.size() - 1u);

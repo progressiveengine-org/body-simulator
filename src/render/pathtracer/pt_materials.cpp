@@ -212,19 +212,19 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         skin_col = lerp3(body_match, skin_col, neck_fade);
       }
 
-      // Natural living cool dusty-rose vermilion lips w/ physiological upper-lip downward shadow (Ref Photos 1, 2 & 3!)
+      // Natural living muted rosy-nude vermilion lips w/ physiological upper-lip downward shadow (Ref Photos 1, 2 & 3!)
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.46f, 0.86f, map_seb) * (1.0f - 0.62f * ger_el);
         const float upper_lip_sh = smoothstep01(0.350f, 0.365f, hit.v_uv) * 0.14f;
-        const V3 fair_lip = lerp3(V3{0.71f, 0.39f, 0.43f}, V3{0.69f, 0.40f, 0.41f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.006f, 0.002f, 0.008f},
-                        skin_col * V3{0.66f, 0.42f, 0.45f}, smoothstep01(0.04f, 0.32f, mel));
+        const V3 fair_lip = lerp3(V3{0.78f, 0.52f, 0.54f}, V3{0.80f, 0.56f, 0.56f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.004f, 0.002f, 0.005f},
+                        skin_col * V3{0.70f, 0.48f, 0.50f}, smoothstep01(0.04f, 0.32f, mel));
         verm = verm * (1.0f - upper_lip_sh);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
-        verm = lerp3(verm, verm * V3{0.92f, 0.82f, 0.86f}, lip_wet * 0.34f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.66f - 0.12f * is_male - 0.16f * ger_el));
-        sp.clearcoat_weight = 0.16f * lip_mask + 0.22f * lip_wet;
-        sp.clearcoat_rough = 0.14f;
+        verm = lerp3(verm, verm * V3{0.94f, 0.86f, 0.88f}, lip_wet * 0.28f);
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.54f - 0.14f * is_male - 0.14f * ger_el));
+        sp.clearcoat_weight = 0.14f * lip_mask + 0.20f * lip_wet;
+        sp.clearcoat_rough = 0.15f;
       }
 
       // Micro-relief pore/wrinkle/cristae normal perturbation in true cylindrical facial UV tangent frame (`+u = +X`, `+v = +Y`)
@@ -232,18 +232,18 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 tu_raw = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
       const V3 t_uv = (len3(tu_raw) > 1e-3f) ? norm3(tu_raw) : ob.t;
       const V3 b_uv = (len3(tu_raw) > 1e-3f) ? norm3(cross3(hit.n_shade, t_uv)) : ob.b;
-      // Smooth youthful epidermal micro-relief (`0.24f` silky 25y living pores -> `0.66f` dramatic 85y cutis rhomboidalis!)
-      const float bump_amp = (0.24f + 0.42f * ger_el) * (0.35f + 0.65f * neck_fade);
+      // Crisp 2K-visible youthful epidermal pore & micro-relief grain (`0.36f` living pores -> `0.74f` geriatric elastosis!)
+      const float bump_amp = (0.36f + 0.38f * ger_el) * (0.35f + 0.65f * neck_fade);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       const float oil_zone = clamp01(map_seb * sebum * (1.0f - 0.58f * ger_el));
-      // Photographic macro skin roughness: soft silky dermal reflection with subtle T-zone sebum sheen (zero clay sandpaper!)
-      rough = std::clamp(0.45f - 0.16f * oil_zone - 0.14f * lip_mask + 0.16f * (1.0f - cav_occ) + 0.08f * ger_el, 0.20f, 0.72f);
-      sp.spec_weight = 0.44f * (0.35f + 0.65f * cav_occ);
-      // Phase L&H-3/L&H-18 Secondary Hydro-Lipid Sebum Film Lobe (soft velvety living sheen on nose bridge, malar & brow!)
-      const float skin_oil_cc = clamp01(oil_zone * 0.48f * cav_occ) * (1.0f - lip_mask);
+      // Photographic macro skin roughness: crisp specular contrast between glossy T-zone/cheekbones & velvety cheeks!
+      rough = std::clamp(0.48f - 0.22f * oil_zone - 0.14f * lip_mask + 0.16f * (1.0f - cav_occ) + 0.08f * ger_el, 0.18f, 0.74f);
+      sp.spec_weight = 0.48f * (0.32f + 0.68f * cav_occ);
+      // Phase L&H-3/F1 Secondary Hydro-Lipid Sebum Film Lobe (living directional specular on nose bridge, malar & brow!)
+      const float skin_oil_cc = clamp01(oil_zone * 0.58f * cav_occ) * (1.0f - lip_mask);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
-        sp.clearcoat_rough = std::clamp(0.22f - 0.08f * oil_zone + 0.07f * (1.0f - cav_occ), 0.12f, 0.29f);
+        sp.clearcoat_rough = std::clamp(0.19f - 0.08f * oil_zone + 0.07f * (1.0f - cav_occ), 0.10f, 0.27f);
       }
     } else {
       // Whole-body, neck, clavicle, forearm & hand analytical Beer-Lambert optics + dual-scale cristae micro-relief,
@@ -439,14 +439,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // (`< 0.12`) and Lukas's sunlit golden-brown (`eum=0.193`, base_h luma ~0.320). Lift Hannah into luminous warm
       // honey-ash blonde (Ref 2 & 3!) while keeping Lukas's crown rich natural golden-brown without straw washout (Ref 1)!
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      const float hair_gain = 0.88f + 0.74f * ash_blonde;
-      const float root_depth = (0.34f + 0.08f * ash_blonde) +
-                               (0.56f - 0.02f * ash_blonde) * std::pow(scalp_ao, 0.86f);
-      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.16f + 0.06f * ash_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.06f * ash_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
+      const float hair_gain = 0.88f + 0.62f * ash_blonde;
+      const float root_depth = (0.34f - 0.04f * ash_blonde) +
+                               (0.56f + 0.04f * ash_blonde) * std::pow(scalp_ao, 0.90f);
+      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.16f + 0.08f * ash_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.08f * ash_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;
-      const float hb_g_mul = 1.0f + 0.08f * ash_blonde;
-      const float hb_b_mul = 1.0f + 0.04f * ash_blonde;
+      // Warm sunlit golden honey-wheat hue on Hannah (`g_mul 1.01, b_mul 0.90` -> eliminates cool olive/khaki cast!)
+      const float hb_g_mul = 1.0f + 0.01f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.10f * ash_blonde;
       V3 jittered{
           base_h.x * blonde_boost * root_depth * (1.0f + 0.72f * mel_var + tip_lift + sun_gold * 1.10f),
           base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.66f * mel_var + tip_lift * 0.94f + sun_gold * 0.92f),
@@ -462,7 +463,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.26f * mel_var), is_brow);
       }
       if (is_lash > 0.01f) {
-        const V3 dark_lash = lerp3(base_h * 0.22f, V3{0.032f, 0.024f, 0.020f}, 0.72f);
+        // Natural European blonde/brown eyelashes (soft espresso-ash on fair blondes instead of thick black mascara!)
+        const float bl_l = smoothstep01(0.12f, 0.30f, luminance3(base_h));
+        const V3 dark_lash = lerp3(V3{0.036f, 0.028f, 0.024f}, V3{0.088f, 0.068f, 0.052f}, bl_l);
         jittered = lerp3(jittered, dark_lash, is_lash);
       }
       sp.albedo = clamp_v3(jittered, 0.008f, 0.90f);
@@ -658,29 +661,44 @@ bool sample_bsdf_scatter(
   const V3 n = sp.bump_n;
   const float ndv = std::max(1e-4f, dot3(n, wo));
 
-  // 1. Exact Snell Dielectric Cornea / Tear / Lens with unbiased Fresnel reflection importance floor
-  //    (`p_refl >= 0.18` on front-face hits gives ~7x cleaner rectangular window catchlights at 48 spp!)
+  // 1. Exact Snell Dielectric Cornea / Tear / Lens with artifact-free rim feathering & zero black-socket TIR!
   if (sp.cls == BsdfClass::DielectricEye) {
     out_is_specular = true;
+    const bool is_tear_film = (sp.ior < 1.40f);
+    const bool is_cornea = (sp.ior > 1.42f && sp.ior < 1.49f);
+    // Exiting the back face of an open thin corneal dome or tear meniscus passes cleanly straight through
+    // (eliminates 100% of total-internal-reflection black rim speckles and curved arcs on lower sclera!)
+    if (!hit.front_face && (is_tear_film || is_cornea)) {
+      out_wi = -wo;
+      out_weight = {1.0f, 1.0f, 1.0f};
+      return true;
+    }
     const float eta = hit.front_face ? (1.0f / sp.ior) : sp.ior;
     const float f0 = std::pow((1.0f - sp.ior) / (1.0f + sp.ior), 2.0f);
-    const float F = schlick_fresnel(ndv, f0);
+    const float F_raw = schlick_fresnel(ndv, f0);
+    // Feather corneal reflectance smoothly to zero at its outer limbus rim (`hit.ao -> 0`) and cap grazing
+    // tear-meniscus reflection so wet tubes NEVER turn into black mirrors reflecting the lower eyelid cavity!
+    const float rim_fade = is_cornea ? clamp01(hit.ao * 1.15f) : 1.0f;
+    const V3 refl_dir = norm3(reflect3(-wo, n));
+    const float tear_vis = is_tear_film ? smoothstep01(-0.08f, 0.25f, refl_dir.y) * smoothstep01(0.05f, 0.35f, refl_dir.z) : 1.0f;
+    const float F = std::min(F_raw, is_tear_film ? 0.14f : 0.65f) * rim_fade * tear_vis;
     const float sin2_t = eta * eta * std::max(0.0f, 1.0f - ndv * ndv);
-    const bool tir = (sin2_t > 1.0f);
-    const bool is_tear_film = (sp.ior < 1.40f);
-    const float p_refl = (tir && !is_tear_film) ? 1.0f : (hit.front_face ? std::clamp(std::max(F, is_tear_film ? 0.10f : 0.14f), 0.10f, 0.96f) : F);
-    if ((tir && !is_tear_film) || rng.next_f() < p_refl) {
-      out_wi = norm3(reflect3(-wo, n));
+    const bool tir = (sin2_t > 1.0f) && !is_tear_film && !is_cornea;
+    const float p_refl = tir ? 1.0f
+                             : ((F > 0.002f && hit.front_face) ? std::clamp(std::max(F, is_tear_film ? 0.08f : 0.14f), 0.02f, 0.88f) : 0.0f);
+    if (tir || (p_refl > 0.0f && rng.next_f() < p_refl)) {
+      out_wi = refl_dir;
       // Crisp precorneal tear-film catchlight lift on front cornea matches real 10:1 window/sky HDR contrast without white glare washout!
-      const float catch_boost = (hit.front_face && sp.ior > 1.42f && sp.ior < 1.49f) ? 1.72f : 1.0f;
-      const float w_r = (tir && !is_tear_film) ? 1.0f : std::min(1.28f, (F * catch_boost) / std::max(1e-4f, p_refl));
+      const float catch_boost = is_cornea ? 1.72f : 1.15f;
+      const float w_r = tir ? 1.0f : std::min(1.28f, (F * catch_boost) / std::max(1e-4f, p_refl));
       out_weight = {w_r, w_r, w_r};
     } else {
-      const float cos_t = std::sqrt(std::max(0.0f, 1.0f - sin2_t));
-      // Thin-film EyeTearMeniscus passes transmitted rays straight through (ZERO black refraction into eye socket!)
-      out_wi = is_tear_film ? (-wo) : norm3((-wo) * eta + n * (eta * ndv - cos_t));
-      const float w_t = (1.0f - F) / std::max(0.04f, 1.0f - p_refl);
-      out_weight = sp.albedo * std::min(1.15f, w_t);
+      const float cos_t = std::sqrt(std::max(0.0f, 1.0f - std::min(0.999f, sin2_t)));
+      // Tear meniscus & rim-feathered cornea pass rays cleanly onto the recessed iris/sclera (mild physical corneal refraction!)
+      const V3 refr_d = norm3((-wo) * eta + n * (eta * ndv - cos_t));
+      out_wi = is_tear_film ? (-wo) : norm3(lerp3(-wo, refr_d, 0.55f * rim_fade));
+      const float w_t = (1.0f - F) / std::max(0.08f, 1.0f - p_refl);
+      out_weight = sp.albedo * std::min(1.08f, w_t);
     }
     return true;
   }

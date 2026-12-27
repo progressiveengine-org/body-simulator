@@ -116,6 +116,7 @@ void trace_single_path(
   V3 rad{0.0f, 0.0f, 0.0f};
   bool prev_was_specular = true;
   bool prev_was_eye_spec = false;
+  int eye_pass_budget = 3;
   const int max_bounces = std::clamp(opt.max_bounces, 2, 10);
 
   out_albedo = {1.0f, 1.0f, 1.0f};
@@ -265,9 +266,17 @@ void trace_single_path(
     } else {
       throughput = throughput * bsdf_w;
       const float bias_sign = (dot3(wi, hit.n_geom) >= 0.0f) ? 1.0f : -1.0f;
-      ray = Ray::make(hit.pos + hit.n_geom * (0.00045f * bias_sign), wi);
+      // Thin optical eye shells (Cornea ~0.55 mm, Tear Meniscus ~0.25 mm) need a microscopic 0.04 mm transmission
+      // offset so rays never teleport past the iris/sclera surface into the dark eyeball interior (ZERO black eye dots!)
+      const float ray_bias = (sp.cls == BsdfClass::DielectricEye && bias_sign < 0.0f) ? 0.00004f : 0.00045f;
+      ray = Ray::make(hit.pos + hit.n_geom * (ray_bias * bias_sign), wi);
       prev_was_specular = is_spec;
       prev_was_eye_spec = (sp.cls == BsdfClass::DielectricEye && is_spec && bias_sign > 0.0f);
+      // Passing straight through a transparent eye dome/tear film should not steal a diffuse bounce budget!
+      if (sp.cls == BsdfClass::DielectricEye && bias_sign < 0.0f && eye_pass_budget > 0) {
+        --bounce;
+        --eye_pass_budget;
+      }
     }
 
     // Clamp runaway firefly throughput & apply unbiased Russian Roulette after bounce 2

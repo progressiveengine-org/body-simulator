@@ -225,25 +225,24 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       }
     }
 
-    // 3. Translucent Wet Lower-Lid & Upper-Lid Lacrimal Tear Meniscus Ribbons (`EyeTearMeniscus` 198, Pass 2T!)
-    constexpr int kMU = 14, kMV = 6;
-    for (int lid = 0; lid < 2; ++lid) {
-      const bool is_upper_men = (lid == 1);
+    // 3. Translucent Wet Lower-Lid Lacrimal Tear Meniscus (`EyeTearMeniscus` 198, Pass 2T!)
+    //    Seated flush along the lower palpebral margin (`kMV = 10` smooth ribbon; upper meniscus is covered by
+    //    overhanging upper tarsal fold & lashes so omitting upper closed tube avoids grazing dark refraction arcs!)
+    constexpr int kMU = 16, kMV = 10;
+    {
       const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kMU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
-        const float x_off = s * (-0.0102f + 0.0218f * u) * st_scale;
+        const float x_off = s * (-0.0094f + 0.0196f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_off = is_upper_men ? ((0.0018f + 0.0034f * arc) * st_scale)
-                                         : ((-0.0022f - 0.0032f * arc) * st_scale);
-        const float z_off = (0.0088f + (is_upper_men ? 0.0035f : 0.0033f) * arc) * st_scale;
+        const float y_off = (-0.0044f - 0.0020f * arc) * st_scale;
+        const float z_off = (0.0086f + 0.0030f * arc) * st_scale;
         const V3 mc = ec + V3{x_off, y_off, z_off};
-        const float mr = (is_upper_men ? (0.00032f + 0.00014f * arc) : (0.00048f + 0.00022f * arc)) * st_scale;
+        const float mr = (0.00022f + 0.00010f * arc) * st_scale;
         for (int iv = 0; iv < kMV; ++iv) {
           const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
           const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});
-          push_v(mc + n * mr, n, static_cast<uint8_t>(BoneMaterialKind::EyeTearMeniscus),
-                 is_upper_men ? 228u : 240u);
+          push_v(mc + n * mr, n, static_cast<uint8_t>(BoneMaterialKind::EyeTearMeniscus), 236u);
         }
       }
       for (int iu = 0; iu < kMU; ++iu) {
@@ -259,12 +258,13 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     }
 
     // 4. Separate Outer Convex Transparent Corneal Refractive Dome (`CorneaRefractiveDome` 200, Pass 2T!):
-    //    Sits cleanly 1.7 mm anterior to recessed iris plane -> real glassy octabox catchlight parallax!
+    //    Sits cleanly 0.55..2.0 mm anterior to recessed iris & sclera -> real glassy catchlight parallax with ZERO
+    //    ray-bias sclera punch-through at the limbus!
     {
-      constexpr int kCRings = 6;
-      const float theta_c_max = theta_limbus * 1.12f;
+      constexpr int kCRings = 8;
+      const float theta_c_max = theta_limbus * 1.08f;
       const uint32_t c_apex = push_v(
-          ec + gaze * (r_globe + cornea_bulge * 1.15f), gaze,
+          ec + gaze * (r_globe + cornea_bulge * 1.15f + 0.00035f * st_scale), gaze,
           static_cast<uint8_t>(BoneMaterialKind::CorneaRefractiveDome), 255u, 0.5f, 0.5f);
       std::vector<uint32_t> c_starts;
       c_starts.reserve(kCRings);
@@ -272,15 +272,15 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float fr = static_cast<float>(ir) / static_cast<float>(kCRings);
         const float th = fr * theta_c_max;
         const float sth = std::sin(th), cth = std::cos(th);
-        const float c_lift = cornea_bulge * 1.15f * std::max(0.0f, 1.0f - fr * fr) + 0.00018f * st_scale;
-        const uint8_t fade_ao = static_cast<uint8_t>(std::clamp(std::lround((1.0f - smoothstep01(0.76f, 1.0f, fr)) * 255.0f), 0L, 255L));
+        const float c_lift = cornea_bulge * 1.15f * std::max(0.0f, 1.0f - fr * fr) + 0.00035f * st_scale;
+        const uint8_t fade_ao = static_cast<uint8_t>(std::clamp(std::lround((1.0f - smoothstep01(0.70f, 1.0f, fr)) * 255.0f), 0L, 255L));
         const uint32_t r0 = static_cast<uint32_t>(mesh.positions.size() / 3u);
         c_starts.push_back(r0);
         for (int is = 0; is < kSeg; ++is) {
           const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kSeg);
           const V3 rad_d = right_g * std::cos(ph) + up_g * std::sin(ph);
           const V3 dir = norm3(gaze * cth + rad_d * sth);
-          const V3 p = ec + dir * (r_globe + 0.00016f * st_scale) + gaze * c_lift;
+          const V3 p = ec + dir * (r_globe + 0.00028f * st_scale) + gaze * c_lift;
           const V3 nc = norm3(dir + gaze * (0.28f * (1.0f - fr * fr)));
           push_v(p, nc, static_cast<uint8_t>(BoneMaterialKind::CorneaRefractiveDome), fade_ao, 0.5f, 0.5f);
         }

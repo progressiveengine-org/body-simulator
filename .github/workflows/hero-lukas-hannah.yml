@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       render_tag:
-        description: "Render tag (e.g. v177)"
+        description: "Render tag (e.g. v178)"
         type: string
-        default: "v177"
+        default: "v178"
       pt_spp:
         description: "CPU Path Tracer samples per pixel"
         type: string
@@ -16,6 +16,10 @@ on:
         description: "Procedural skin atlas resolution (2048/4096/8192)"
         type: string
         default: "4096"
+      macro_res:
+        description: "Face macro resolution mode (1k=768x1024, 2k=1536x2048)"
+        type: string
+        default: "2k"
   push:
     branches: [main]
     paths:
@@ -147,11 +151,12 @@ jobs:
 
       - name: Render single 3:4 shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v177' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v178' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
+          MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
           SHOT: ${{ matrix.shot }}
-        run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --only "$SHOT"
+        run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --macro-res "$MACRO_RES" --only "$SHOT"
 
       - name: Upload rendered shot PNG
         uses: actions/upload-artifact@v4
@@ -184,10 +189,11 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 2x1 macros, 2x3 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v177' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v178' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
-        run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --composite-only
+          MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
+        run: python3 tools/render_hero_lukas_hannah.py "$RENDER_TAG" "$PT_SPP" "$SKIN_RES" --macro-res "$MACRO_RES" --composite-only
 
       - name: Upload hero Lukas & Hannah renders artifact
         uses: actions/upload-artifact@v4

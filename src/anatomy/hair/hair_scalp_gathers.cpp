@@ -33,22 +33,22 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const float ang = rand01(seed + 1u) * 2.0f * kPi;
       const float rr = std::sqrt(rand01(seed + 2u)) * 0.026f * h_scale;
       const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
-      const float t_len = (0.27f + 0.13f * rand01(seed + 3u)) * h_scale;
-      const float flare = (0.048f + 0.050f * rand01(seed + 4u)) * h_scale;
-      // Reference Photos 2 & 3: silky ash-honey-blonde ponytail cascades smoothly over anatomical left shoulder (`+X`)
-      // with coherent layered front-right sweep (zero erratic stray spikes!)
-      const float side_peek = ((ti % 3u != 0u) ? (0.052f + 0.068f * rand01(seed + 8u)) : 0.008f) * h_scale;
+      const float t_len = (0.28f + 0.12f * rand01(seed + 3u)) * h_scale;
+      const float flare = (0.032f + 0.034f * rand01(seed + 4u)) * h_scale;
+      // Reference Photos 2 & 3: silky honey-blonde ponytail cascades softly DOWNWARD behind right ear & neck/shoulder
+      // (eliminates stiff diagonal sideways broom silhouette!)
+      const float side_peek = ((ti % 3u != 0u) ? (0.026f + 0.036f * rand01(seed + 8u)) : 0.006f) * h_scale;
       const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
       constexpr int kTS = 11;
       spine.clear();
       spine.reserve(kTS + 1);
       for (int k = 0; k <= kTS; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
-        // Graceful elevated puff out of elastic band -> cascading visibly behind crown & right ear/neck (Ref 2 & 3!)
-        const float y_drop = -t_len * std::pow(u, 1.36f) + 0.042f * h_scale * std::sin(u * kPi) * (1.0f - 0.56f * u);
-        const float z_out = -(0.032f * std::pow(u, 0.55f) + 0.022f * u) * h_scale;
-        const float spread = flare * std::sin(std::min(1.0f, u * 1.30f) * 0.5f * kPi);
-        const float wave_x = std::sin(u * 2.8f * kPi + w_ph) * 0.0075f * h_scale * u + side_peek * std::pow(u, 1.15f);
+        // Graceful elevated puff out of elastic band -> soft gravity curve draping naturally down behind neck!
+        const float y_drop = -t_len * std::pow(u, 1.18f) + 0.030f * h_scale * std::sin(u * kPi) * (1.0f - 0.62f * u);
+        const float z_out = -(0.026f * std::pow(u, 0.55f) + 0.018f * u) * h_scale;
+        const float spread = flare * std::sin(std::min(1.0f, u * 1.25f) * 0.5f * kPi);
+        const float wave_x = std::sin(u * 2.4f * kPi + w_ph) * 0.0065f * h_scale * u + side_peek * std::pow(u, 0.92f);
         V3 q = r0 + V3{std::cos(ang) * spread + wave_x, y_drop, z_out + std::sin(ang) * spread * 0.45f};
         if (q.y > head_c.y - 0.13f * h_scale) q = collider.push_outside(q, 0.004f * h_scale);
         spine.push_back(q);
@@ -188,81 +188,99 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
 
 void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
                                               const ScalpStyleConfig& cfg) {
-  // 1C (Stage 4.21 Hair 2.0): Soft delicate face-framing temple wisps for gathered styles (Hannah ponytail & Anna bun!)
+  // 1C (Stage 4.21 + Phase F1): Soft delicate face-framing temple wisps strictly anchored to LIVE temple skin vertices!
+  // (Never spawn wisps at floating heuristic `ear_x_root` / `0.094 m` air offsets -> ZERO levitating hair off temples!)
   if (!opt.preserve_morph_topology && cfg.gather != GatherKind::None) {
     std::vector<V3> wisp_sp;
+    const bool tidy_ponytail = (cfg.gather == GatherKind::HighPonytail);
     for (int side = 0; side < 2; ++side) {
       const float s = (side == 0) ? 1.0f : -1.0f;
-      const bool tidy_ponytail = (cfg.gather == GatherKind::HighPonytail);
-      const int kWispsPerSide = tidy_ponytail ? 26 : 24;
+      std::vector<uint32_t> side_temp_v;
+      side_temp_v.reserve(128u);
+      for (size_t i = 0; i < nv; ++i) {
+        if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+        const V3& p = f_pos[i];
+        if (p.x * s > 0.048f * h_scale &&
+            p.y >= ear_max_y - 0.004f * h_scale && p.y <= ear_max_y + 0.036f * h_scale &&
+            p.z >= ear_z_ant - 0.002f * h_scale && p.z <= ear_z_ant + 0.030f * h_scale &&
+            atlas->follicles[i * 4u] >= 28u) {
+          side_temp_v.push_back(static_cast<uint32_t>(i));
+        }
+      }
+      if (side_temp_v.empty()) continue;
+      const int kWispsPerSide = tidy_ponytail ? 28 : 24;
       for (int wi = 0; wi < kWispsPerSide; ++wi) {
         const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 32 + wi) * 668265263u);
-        const float fw = static_cast<float>(wi) / static_cast<float>(std::max(1, kWispsPerSide - 1));
-        const V3 root_w{
-            s * (ear_x_root - 0.007f * h_scale + rand_signed(wseed + 1u) * 0.0045f * h_scale),
-            ear_max_y + (0.002f + 0.026f * fw) * h_scale,
-            ear_z_ant + (0.005f + 0.015f * rand01(wseed + 2u)) * h_scale,
-        };
-        // Delicate close-hugging honey-blonde temple tendrils sweeping smoothly BACKWARD over upper temple toward ear
-        // (eliminates vertical hanging temple gap curtain off viewer's left cheek in Ref 2 & 3!)
-        const float wlen = (tidy_ponytail ? (0.016f + 0.020f * rand01(wseed + 3u))
-                                          : (0.036f + 0.048f * rand01(wseed + 3u))) * h_scale;
+        const uint32_t vi = side_temp_v[(static_cast<size_t>(wi) * 2654435761u) % side_temp_v.size()];
+        const V3 rn = f_nrm[vi];
+        const V3 root_w = f_pos[vi] - rn * (0.00018f * h_scale);
+        const float wlen = (tidy_ponytail ? (0.015f + 0.018f * rand01(wseed + 3u))
+                                          : (0.032f + 0.042f * rand01(wseed + 3u))) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
+        const V3 raw_dir = tidy_ponytail ? norm3(V3{-s * 0.14f, 0.18f, -0.96f})
+                                         : norm3(V3{s * 0.08f, -0.92f, -0.25f});
+        const V3 tang = norm3(raw_dir - rn * dot3(raw_dir, rn));
+        const V3 lat = norm3(cross3(tang, rn));
         wisp_sp.clear();
         constexpr int kWS = 8;
         for (int k = 0; k <= kWS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kWS);
-          V3 q = root_w + V3{
-              s * (tidy_ponytail ? (-0.0022f * u + 0.0008f * std::sin(u * kPi))
-                                 : (0.0018f * std::sin(u * kPi) + 0.0014f * std::sin(u * 2.4f * kPi + wph))) * h_scale,
-              -(tidy_ponytail ? (wlen * 0.62f * u) : (wlen * u)),
-              (tidy_ponytail ? (-0.018f * u) : (0.0080f * std::sin(u * kPi * 0.85f) - 0.0045f * u * u)) * h_scale,
-          };
-          q = collider.push_outside(q, (tidy_ponytail ? (0.0004f + 0.0005f * u) : (0.0009f + 0.0014f * u)) * h_scale);
+          V3 q = root_w + tang * (wlen * u) +
+                 lat * (std::sin(u * 1.8f * kPi + wph) * (tidy_ponytail ? 0.0009f : 0.0018f) * u * h_scale) +
+                 rn * ((tidy_ponytail ? 0.0006f : 0.0012f) * std::sin(u * kPi) * h_scale);
+          q = collider.push_outside(q, (tidy_ponytail ? (0.00035f + 0.00045f * u) : (0.0008f + 0.0012f * u)) * h_scale);
           wisp_sp.push_back(q);
         }
         const uint8_t w_mat = pick_strand_mat(wseed, root_w, false);
         emit_tapered_strand_tube(
             scalp_mesh, wisp_sp,
-            (tidy_ponytail ? (0.00012f + 0.00006f * rand01(wseed + 6u))
-                           : (0.00024f + 0.00012f * rand01(wseed + 6u))) * shaft_scale * h_scale,
-            1.12f, w_mat, 4u, 4u, 1.0f,
-            tidy_ponytail ? 0.46f : 0.40f, tidy_ponytail ? 0.94f : 0.94f, rand_signed(wseed + 5u) * 0.09f);
+            (tidy_ponytail ? (0.00011f + 0.00005f * rand01(wseed + 6u))
+                           : (0.00022f + 0.00010f * rand01(wseed + 6u))) * shaft_scale * h_scale,
+            1.10f, w_mat, 4u, 4u, 1.0f,
+            tidy_ponytail ? 0.44f : 0.40f, 0.92f, rand_signed(wseed + 5u) * 0.09f);
         ++res.scalp_strands;
       }
     }
 
-    // Phase L&H-8 Ultra-Fine Sunlit Backlit Hairline & Crown Halo Baby-Hairs (`0.13..0.20 mm` silky close-hugging wisps!):
-    // Hugs 1.2..3.6 mm above the sleek brushed crown toward the ponytail (ZERO curly spring-wire antenna loops!)
+    // Phase F1 Skull-Rooted Backlit Crown Halo Baby-Hairs (`0.09..0.14 mm` gossamer wisps anchored to REAL scalp vertices!):
+    // Replaces fixed `0.094 m` sphere spawns that floated 15+ mm outside Hannah's narrow temples!
     if (cfg.gather == GatherKind::HighPonytail) {
-      const int n_halo = static_cast<int>(std::max(44.0f, 112.0f * dens_sc));
+      std::vector<uint32_t> crown_halo_v;
+      crown_halo_v.reserve(512u);
+      for (size_t i = 0; i < nv; ++i) {
+        if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+        if (atlas->follicles[i * 4u] >= 120u && f_pos[i].y > head_c.y + 0.020f * h_scale &&
+            f_pos[i].z > head_c.z - 0.045f * h_scale) {
+          crown_halo_v.push_back(static_cast<uint32_t>(i));
+        }
+      }
+      const int n_halo = crown_halo_v.empty() ? 0 : static_cast<int>(std::max(44.0f, 112.0f * dens_sc));
       for (int hi = 0; hi < n_halo; ++hi) {
         const uint32_t hseed = 0x4A10u + static_cast<uint32_t>(hi * 2654435761u);
-        const float az = (-0.42f + 0.84f * (static_cast<float>(hi) / static_cast<float>(std::max(1, n_halo - 1)))) * kPi +
-                         rand_signed(hseed + 1u) * 0.04f;
-        const float elev = 0.24f + 0.60f * std::cos(az) + rand_signed(hseed + 2u) * 0.10f;
-        const V3 radial_dir = norm3({std::sin(az), elev, 0.50f * std::cos(az) - 0.16f});
-        const V3 root_h = collider.push_outside(head_c + radial_dir * (0.094f * h_scale), 0.0008f * h_scale);
-        const float hlen = (0.024f + 0.034f * rand01(hseed + 3u)) * h_scale;
-        const float loft_h = (0.0017f + 0.0032f * rand01(hseed + 4u)) * h_scale;
+        const uint32_t vi = crown_halo_v[(static_cast<size_t>(hi) * 374761393u) % crown_halo_v.size()];
+        const V3 rn = f_nrm[vi];
+        const V3 root_h = f_pos[vi] + rn * (0.00045f * h_scale);
+        const float hlen = (0.018f + 0.026f * rand01(hseed + 3u)) * h_scale;
+        const float loft_h = (0.0010f + 0.0020f * rand01(hseed + 4u)) * h_scale;
         const float wave_p = rand01(hseed + 5u) * 2.0f * kPi;
+        const V3 back_raw = norm3(V3{rand_signed(hseed + 1u) * 0.16f, 0.18f, -0.96f});
+        const V3 back_sweep = norm3(back_raw - rn * dot3(back_raw, rn));
         wisp_sp.clear();
         constexpr int kHS = 7;
         for (int k = 0; k <= kHS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kHS);
-          const V3 back_sweep = norm3({std::sin(az) * 0.24f, 0.22f * std::cos(az), -0.94f});
           V3 q = root_h + back_sweep * (hlen * u) +
-                 radial_dir * (loft_h * std::sin(u * kPi * 0.85f)) +
-                 V3{std::sin(u * 1.1f * kPi + wave_p) * 0.0006f * h_scale * u,
-                    std::cos(u * 1.0f * kPi - wave_p) * 0.0005f * h_scale * u,
+                 rn * (loft_h * std::sin(u * kPi * 0.85f)) +
+                 V3{std::sin(u * 1.1f * kPi + wave_p) * 0.0005f * h_scale * u,
+                    std::cos(u * 1.0f * kPi - wave_p) * 0.0004f * h_scale * u,
                     0.0f};
-          q = collider.push_outside(q, (0.0010f + 0.0022f * u) * h_scale);
+          q = collider.push_outside(q, (0.0008f + 0.0014f * u) * h_scale);
           wisp_sp.push_back(q);
         }
         const uint8_t h_mat = pick_strand_mat(hseed, root_h, false);
         emit_tapered_strand_tube(
-            scalp_mesh, wisp_sp, (0.000095f + 0.000050f * rand01(hseed + 6u)) * shaft_scale * h_scale,
-            1.05f, h_mat, 4u, 4u, 1.0f, 0.48f, 0.96f, rand_signed(hseed + 7u) * 0.10f);
+            scalp_mesh, wisp_sp, (0.000090f + 0.000045f * rand01(hseed + 6u)) * shaft_scale * h_scale,
+            1.05f, h_mat, 4u, 4u, 1.0f, 0.46f, 0.94f, rand_signed(hseed + 7u) * 0.10f);
         ++res.scalp_strands;
       }
 

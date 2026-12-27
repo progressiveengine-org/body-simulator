@@ -59,16 +59,20 @@ def save_grid(out_path: str, title: str, items: list, cols: int, cell_w: int, ce
 
 
 def main() -> int:
-    # Supports positional args `[tag] [spp] [skin_res]` plus optional `--only <shot>` or `--composite-only`
-    # so GitHub Actions can render all 5 hero portraits in parallel across 5 matrix runners (~3x faster!).
+    # Supports positional args `[tag] [spp] [skin_res]` plus optional `--only <shot>`, `--macro-res <1k|2k>`,
+    # or `--composite-only` so GitHub Actions renders all 5 portraits in parallel (with 2K 1536x2048 face macros!).
     pos_args = []
     only_shot = ""
+    macro_res = "2k"
     composite_only = False
     argv = sys.argv[1:]
     i = 0
     while i < len(argv):
         if argv[i] == "--only" and i + 1 < len(argv):
             only_shot = argv[i + 1]
+            i += 2
+        elif argv[i] == "--macro-res" and i + 1 < len(argv):
+            macro_res = argv[i + 1].lower()
             i += 2
         elif argv[i] == "--composite-only":
             composite_only = True
@@ -77,7 +81,7 @@ def main() -> int:
             pos_args.append(argv[i])
             i += 1
 
-    tag = pos_args[0] if len(pos_args) > 0 else "v177"
+    tag = pos_args[0] if len(pos_args) > 0 else "v178"
     spp = pos_args[1] if len(pos_args) > 1 else "48"
     skin_res = pos_args[2] if len(pos_args) > 2 else "4096"
     out = os.path.join("hero_renders", tag)
@@ -91,12 +95,15 @@ def main() -> int:
         "--grain", "0.0055",
     ]
 
-    macro_spp = str(max(64, int(spp)))
+    is_2k_macro = (macro_res in ("2k", "1536x2048", "2048"))
+    macro_w = "1536" if is_2k_macro else "768"
+    macro_h = "2048" if is_2k_macro else "1024"
+    macro_spp = str(max(56 if is_2k_macro else 64, int(spp)))
     macro_base = [
         exe, "--target", "FullSkeleton206", "--muscles", "all", "--adipose", "full",
         "--skin", "full", "--face", "full", "--hair", "full", "--extremities", "full",
         "--pathtrace", "--pt-spp", macro_spp, "--pt-bounces", "6", "--skin-res", "8192",
-        "--grain", "0.0040",
+        "--grain", "0.0032",
     ]
 
     p_lukas = f"{out}/{tag}_hero01_lukas_courtyard.png"
@@ -121,16 +128,16 @@ def main() -> int:
                  "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.16", "--gaze-camera",
                  "--yaw", "0", "--pitch", "1", "--cam-y", "0.432", "--dist", "1.72",
                  "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han2]),
-        ("lukas_macro", "04 Lukas Face/Hair/Skin 8K Macro (3:4)",
+        ("lukas_macro", f"04 Lukas Face/Hair/Skin 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
-                       "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.24", "--light-yaw", "0",
-                       "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
-                       "--dist", "0.66", "--fov", "22", "--pt-aperture", "3.6", "--width", "768", "--height", "1024", "--out", p_lface]),
-        ("hannah_macro", "05 Hannah Face/Eyes/Hair 8K Macro (3:4)",
+                       "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.22", "--light-yaw", "0",
+                       "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.706", "--cam-z", "0.05",
+                       "--dist", "0.68", "--fov", "22", "--pt-aperture", "3.4", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
+        ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.16", "--gaze-camera",
-                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.710", "--cam-z", "0.05",
-                       "--dist", "0.62", "--fov", "22", "--pt-aperture", "3.6", "--width", "768", "--height", "1024", "--out", p_hface]),
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.18", "--gaze-camera",
+                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
+                       "--dist", "0.64", "--fov", "22", "--pt-aperture", "3.4", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
     ]
 
     if not composite_only:
@@ -159,12 +166,12 @@ def main() -> int:
     )
     save_grid(
         f"{out}/{tag}_sheet22_hero_macros_2x1.png",
-        f"HERO FACE, EYES, SKIN & HAIR 8K MACRO AUDIT — LUKAS & HANNAH ({tag}, {macro_spp}spp, 8192px SKIN)",
+        f"HERO FACE, EYES, SKIN & HAIR 8K MACRO AUDIT — LUKAS & HANNAH ({tag}, {macro_w}x{macro_h}, {macro_spp}spp, 8192px SKIN)",
         [
-            ("A. #01 Lukas Weber — Courtyard Sunlight, Hair Part, Shield & Wool (8K)", p_lface),
-            ("B. #07 Hannah Moeller — Blonde Halo, Freckles, Eyes & Left Window (8K)", p_hface),
+            ("A. #01 Lukas Weber — Courtyard Sunlight, Eyes, Skin & Side-Sweep (2K / 8K)", p_lface),
+            ("B. #07 Hannah Moeller — Blonde Hairline, Eyes, Freckles & Left Window (2K / 8K)", p_hface),
         ],
-        cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
+        cols=2, cell_w=int(macro_w), cell_h=int(macro_h), ft=ft, fl=fl, pad=6,
     )
     save_grid(
         f"{out}/{tag}_sheet22_hero_vertical_2x3.png",
