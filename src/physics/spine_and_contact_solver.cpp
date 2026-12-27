@@ -1210,7 +1210,7 @@ void apply_posed_kinematics_to_skeleton(
   float min_y = 1e9f;
   for (auto& part : skel.parts) {
     const size_t nv = part.positions.size() / 3u;
-    if (nv == 0u) continue;
+    if (nv == 0u && part.hair_curves.empty()) continue;
     const bool has_n = (part.normals.size() == nv * 3u);
     const bool has_fib = (part.vertex_fiber_oct.size() == nv * 2u);
     const bool has_jid = (part.vertex_joint_id.size() == nv);
@@ -1361,12 +1361,32 @@ void apply_posed_kinematics_to_skeleton(
         part.vertex_fiber_oct[i * 2u + 1u] = eo[1];
       }
     }
+    if (!part.hair_curves.empty()) {
+      auto xform_curve_pt = [&](const V3& pt, uint8_t ja, uint8_t jb, float wa) -> V3 {
+        const Mat4 ma = mat_for_joint(ja, pt);
+        if (ja == jb || wa >= 0.999f) return xform_pt(ma, pt);
+        if (wa <= 0.001f) return xform_pt(mat_for_joint(jb, pt), pt);
+        const Mat4 mb = mat_for_joint(jb, pt);
+        return dq_xform_pt_and_dir(ma, mb, wa, pt, nullptr, nullptr);
+      };
+      for (auto& seg : part.hair_curves) {
+        const V3 p0 = xform_curve_pt({seg.p0[0], seg.p0[1], seg.p0[2]}, seg.joint_a, seg.joint_b, seg.joint_wa);
+        const V3 p1 = xform_curve_pt({seg.p1[0], seg.p1[1], seg.p1[2]}, seg.joint_a, seg.joint_b, seg.joint_wa);
+        seg.p0 = {p0.x, p0.y, p0.z};
+        seg.p1 = {p1.x, p1.y, p1.z};
+        min_y = std::min(min_y, std::min(p0.y, p1.y));
+      }
+    }
   }
 
   if (snap_to_floor && min_y < 1e8f && std::fabs(min_y) > 1e-6f) {
     for (auto& part : skel.parts) {
       for (size_t i = 1u; i < part.positions.size(); i += 3u) {
         part.positions[i] -= min_y;
+      }
+      for (auto& seg : part.hair_curves) {
+        seg.p0[1] -= min_y;
+        seg.p1[1] -= min_y;
       }
     }
   }

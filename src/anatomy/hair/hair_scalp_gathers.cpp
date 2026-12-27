@@ -58,9 +58,9 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const uint8_t s_mat = pick_strand_mat(seed, tie_pt, false);
       const bool tail_fly = (ti % 9u == 0u);
       emit_tapered_strand_tube(
-          scalp_mesh, spine, (tail_fly ? 0.00036f : 0.00060f) * shaft_scale * h_scale,
-          tail_fly ? 1.0f : 1.35f, s_mat, 4u, 3u, 0.70f,
-          0.42f, 0.92f, rand_signed(seed + 7u) * 0.10f);
+          scalp_mesh, spine, (tail_fly ? 0.00034f : 0.00054f) * shaft_scale * h_scale,
+          tail_fly ? 1.0f : 1.32f, s_mat, 4u, 3u, 0.70f,
+          0.52f, 0.96f, rand_signed(seed + 7u) * 0.14f);
       ++res.scalp_strands;
     }
   } else if (cfg.gather == GatherKind::LowBun) {

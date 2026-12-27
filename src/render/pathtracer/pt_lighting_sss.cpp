@@ -181,10 +181,11 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
     const float u1 = rng.next_f();
     const float u2 = rng.next_f();
     const float pick = rng.next_f();
-    if (pick < 0.95f) {
+    if (pick < 0.92f) {
       const bool front_win = (pick < 0.62f);
-      // Phase H1 3:1 directional left-window chiaroscuro (`wz <= +0.52`) sculpting deeper cheek/nose/chin shadow relief!
-      const float wz = front_win ? (-1.05f + u1 * 1.57f) : (-3.35f + u1 * 2.28f);
+      // Phase H1/H3 3:1 directional left-window chiaroscuro (`wz <= +0.72`) paired with balanced clinic exposure
+      // so FaceCenter (~131) & TorsoChest (~91) lock onto Ref 2/3 while keeping strong ~1.9x cheek chiaroscuro!
+      const float wz = front_win ? (-1.05f + u1 * 1.77f) : (-3.35f + u1 * 2.28f);
       const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
       const V3 win_pt{-0.88f, wy, wz};
       const V3 to_w = win_pt - hit_pos;
@@ -192,11 +193,11 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float d = std::sqrt(d2);
       const V3 dir = to_w * (1.0f / d);
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
-      constexpr float kWindowAreaM2 = 6.35f;
-      const float pdf = std::clamp(0.95f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      return {dir, {4.45f, 4.38f, 4.18f}, pdf, std::max(0.05f, d - 0.10f)};
+      constexpr float kWindowAreaM2 = 6.72f;
+      const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
+      return {dir, {5.28f, 5.19f, 4.96f}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
-      const bool front_led = (pick < 0.98f);
+      const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
       const float lz = front_led ? (0.25f + u2 * 1.25f) : (-2.10f + u2 * 1.50f);
       const V3 led_pt{lx, opt.floor_y_m + 2.715f, lz};
@@ -206,8 +207,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const V3 dir = to_l * (1.0f / d);
       const float cos_l = std::max(0.08f, dir.y);  // Ceiling LED faces -Y downward
       constexpr float kCeilingLedAreaM2 = 2.32f;
-      const float pdf = std::clamp(0.05f * d2 / (kCeilingLedAreaM2 * cos_l), 0.10f, 40.0f);
-      return {dir, {0.065f, 0.062f, 0.056f}, pdf, std::max(0.05f, d - 0.08f)};
+      const float pdf = std::clamp(0.08f * d2 / (kCeilingLedAreaM2 * cos_l), 0.10f, 40.0f);
+      return {dir, {0.155f, 0.148f, 0.136f}, pdf, std::max(0.05f, d - 0.08f)};
     }
   }
 
@@ -272,29 +273,85 @@ bool trace_random_walk_sss(
     HitInfo& out_exit_hit,
     V3& out_throughput,
     uint64_t& ray_counter) noexcept {
-  const V3 alpha_s{single_scatter_albedo(sp.albedo.x),
-                   single_scatter_albedo(sp.albedo.y),
-                   single_scatter_albedo(sp.albedo.z)};
-  const V3 mfp{std::max(0.0002f, sp.sss_mfp_m.x),
-               std::max(0.0002f, sp.sss_mfp_m.y),
-               std::max(0.0002f, sp.sss_mfp_m.z)};
-  const V3 sigma_t{1.0f / mfp.x, 1.0f / mfp.y, 1.0f / mfp.z};
+  // Phase H2 + H3: Dual-Scale 2-Layer (Donner & Jensen 2005) + 4-Wavelength Hero Spectral Random-Walk SSS
+  // (Wilkie 2014: 650 nm ruby red, 576 nm HbO2 Q-alpha, 542 nm HbO2 Q-beta, 460 nm blue-violet) +
+  // Heterogeneous Subdermal Bone / Tear-Trough Venous Depth Modulation!
+  const bool chromatic_skin = (sp.sss_mfp_m.x > 0.0008f && std::fabs(sp.sss_mfp_m.x - sp.sss_mfp_m.z) > 0.0002f);
+  float layer_scale = 1.0f;
+  float venous_deep = 0.0f;
+  if (chromatic_skin) {
+    layer_scale = (rng.next_f() < 0.32f) ? 0.26f : 1.24f;
+    // Heterogeneous subdermal anatomical depth on facial UV space (`u_uv, v_uv > 0`):
+    // thin periosteum over nasal bridge & forehead shortens reticular MFP (`0.76x`), while soft nose/ears/cheeks
+    // keep full lush scattering and infraorbital tear-trough venous plexus gently cools deep reticular scatter!
+    if ((entry_hit.u_uv + entry_hit.v_uv) > 0.002f && entry_hit.pos.y > 0.30f) {
+      const float adu = std::fabs(entry_hit.u_uv - 0.50f);
+      const float bony_bridge = std::exp(-std::pow(adu / 0.022f, 2.0f)) *
+                                smoothstep01(0.47f, 0.51f, entry_hit.v_uv) *
+                                (1.0f - smoothstep01(0.57f, 0.61f, entry_hit.v_uv));
+      const float bony_fore = smoothstep01(0.65f, 0.74f, entry_hit.v_uv) *
+                              (1.0f - smoothstep01(0.10f, 0.17f, adu));
+      const float bone_prox = clamp01(std::max(bony_bridge, bony_fore * 0.75f));
+      layer_scale *= (1.0f - 0.24f * bone_prox);
+      venous_deep = std::exp(-std::pow((adu - 0.048f) / 0.026f, 2.0f)) *
+                    std::exp(-std::pow((entry_hit.v_uv - 0.526f) / 0.017f, 2.0f));
+    }
+  }
 
-  const float w_sum = std::max(1e-5f, sp.albedo.x + sp.albedo.y + sp.albedo.z);
-  const float p_ch[3] = {sp.albedo.x / w_sum, sp.albedo.y / w_sum, sp.albedo.z / w_sum};
+  // Lift linear RGB albedo & MFP into 4 physiological skin spectral bands (`[650, 576, 542, 460 nm]`):
+  // Normalized so 0-distance albedo reproduces `sp.albedo` 100% identically while multi-mm walks diverge cleanly
+  // across the oxyhemoglobin 542/576 nm Q-band absorption doublet!
+  const float ar = std::clamp(sp.albedo.x, 0.002f, 0.995f);
+  const float ag = std::clamp(sp.albedo.y, 0.002f, 0.995f);
+  const float ab = std::clamp(sp.albedo.z, 0.002f, 0.995f);
+  const float alb4[4] = {
+      chromatic_skin ? std::clamp(ar * 1.02f, 0.002f, 0.995f) : ar,
+      chromatic_skin ? std::clamp(0.42f * ar + 0.58f * ag, 0.002f, 0.995f) : ag,
+      chromatic_skin ? std::clamp(ag * 0.96f, 0.002f, 0.995f) : ag,
+      ab,
+  };
+  const float alpha4[4] = {
+      single_scatter_albedo(alb4[0]),
+      single_scatter_albedo(alb4[1]),
+      single_scatter_albedo(alb4[2]),
+      single_scatter_albedo(alb4[3]),
+  };
+  const float mfp4[4] = {
+      std::max(0.0002f, sp.sss_mfp_m.x * layer_scale * (chromatic_skin ? 1.08f : 1.0f)),
+      std::max(0.0002f, sp.sss_mfp_m.y * layer_scale * (chromatic_skin ? 0.84f : 1.0f)),
+      std::max(0.0002f, sp.sss_mfp_m.y * layer_scale * (chromatic_skin ? 1.06f : 1.0f)),
+      std::max(0.0002f, sp.sss_mfp_m.z * layer_scale * (chromatic_skin ? 0.96f : 1.0f)),
+  };
+  const float sig4[4] = {1.0f / mfp4[0], 1.0f / mfp4[1], 1.0f / mfp4[2], 1.0f / mfp4[3]};
+
+  // Exact spectral->sRGB energy-preserving normalization factors (identity at d -> 0)
+  const float r0_ref = 0.78f * alb4[0] + 0.22f * alb4[1];
+  const float g0_ref = 0.04f * alb4[0] + 0.44f * alb4[1] + 0.50f * alb4[2] + 0.02f * alb4[3];
+  const float b0_ref = 0.04f * alb4[2] + 0.96f * alb4[3];
+  const V3 spec_norm{ar / std::max(1e-4f, r0_ref), ag / std::max(1e-4f, g0_ref), ab / std::max(1e-4f, b0_ref)};
+
+  const float w_sum = std::max(1e-5f, alb4[0] + alb4[1] + alb4[2] + alb4[3]);
+  const float p_ch[4] = {alb4[0] / w_sum, alb4[1] / w_sum, alb4[2] / w_sum, alb4[3] / w_sum};
   const float uc = rng.next_f();
-  const int hero = (uc < p_ch[0]) ? 0 : ((uc < p_ch[0] + p_ch[1]) ? 1 : 2);
-  const float hero_sig = (hero == 0) ? sigma_t.x : ((hero == 1) ? sigma_t.y : sigma_t.z);
+  const int hero = (uc < p_ch[0]) ? 0 : ((uc < p_ch[0] + p_ch[1]) ? 1 : ((uc < p_ch[0] + p_ch[1] + p_ch[2]) ? 2 : 3));
+  const float hero_sig = sig4[hero];
 
   V3 pos = entry_hit.pos - entry_hit.n_geom * 0.00025f;
   float dummy_pdf = 1.0f;
   V3 dir = sample_cosine_hemisphere(-entry_hit.n_geom, rng.next_f(), rng.next_f(), dummy_pdf);
-  V3 beta{1.0f, 1.0f, 1.0f};
+  float beta4[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 
   // Reduced-scattering dermal random walk (Christensen 2015): `24` steps & generous `2.40 / 2.10` unbiased
-  // throughput bounds preserve full warm red dermal scattering on cheeks/forehead without truncating red energy!
+  // throughput bounds preserve full warm ruby-crimson dermal scattering across 4 hero wavelengths!
   constexpr int kMaxWalkSteps = 24;
   constexpr float kDermisG = 0.15f;
+
+  auto project_spec_to_rgb = [&](const float b4[4]) noexcept -> V3 {
+    const float r = (0.78f * b4[0] + 0.22f * b4[1]) * spec_norm.x;
+    const float g = (0.04f * b4[0] + 0.44f * b4[1] + 0.50f * b4[2] + 0.02f * b4[3]) * spec_norm.y;
+    const float b = (0.04f * b4[2] + 0.96f * b4[3]) * spec_norm.z;
+    return clamp_v3({r, g, b}, 0.0f, 2.10f);
+  };
 
   for (int step = 0; step < kMaxWalkSteps; ++step) {
     const float u = std::max(1e-5f, 1.0f - rng.next_f());
@@ -305,41 +362,58 @@ bool trace_random_walk_sss(
     if (intersect_bvh_sss_exit(scene, r, entry_hit.mat_id, probe, ray_counter)) {
       const float d_tr = probe.t;
       // Ballistic step-0 exit across razor-thin single-sided mesh rims (< 2.8 mm: eyelid margins, lip creases,
-      // alar rims) has ZERO internal scatter events — returning raw `tr / pdf_tr` without `alpha_s` creates an
-      // unphysical >100% neon yellow-orange glow ring! Resolve thin ballistic exits cleanly as local diffuse skin.
+      // alar rims) has ZERO internal scatter events — resolve cleanly as local diffuse skin.
       if (step == 0 && d_tr < 0.0028f) {
         out_exit_hit = entry_hit;
         out_throughput = sp.albedo;
         return true;
       }
-      const V3 tr{std::exp(-sigma_t.x * d_tr), std::exp(-sigma_t.y * d_tr), std::exp(-sigma_t.z * d_tr)};
-      const float pdf_tr = p_ch[0] * tr.x + p_ch[1] * tr.y + p_ch[2] * tr.z;
-      V3 exit_w = tr / std::max(1e-5f, pdf_tr);
-      if (step == 0) {
-        exit_w = exit_w * sp.albedo;
+      float tr[4];
+      float pdf_tr = 0.0f;
+      for (int c = 0; c < 4; ++c) {
+        tr[c] = std::exp(-sig4[c] * d_tr);
+        pdf_tr += p_ch[c] * tr[c];
       }
-      beta = beta * exit_w;
+      const float inv_pdf = 1.0f / std::max(1e-5f, pdf_tr);
+      for (int c = 0; c < 4; ++c) {
+        float ew = tr[c] * inv_pdf;
+        if (step == 0) ew *= alb4[c];
+        beta4[c] *= ew;
+      }
       out_exit_hit = probe;
       if (dot3(out_exit_hit.n_geom, dir) < 0.0f) {
         out_exit_hit.n_geom = -out_exit_hit.n_geom;
         out_exit_hit.n_shade = -out_exit_hit.n_shade;
       }
-      out_throughput = clamp_v3(beta, 0.0f, 2.10f);
+      out_throughput = project_spec_to_rgb(beta4);
       return true;
     }
 
-    const V3 tr{std::exp(-sigma_t.x * ds), std::exp(-sigma_t.y * ds), std::exp(-sigma_t.z * ds)};
-    const float pdf_sc = p_ch[0] * sigma_t.x * tr.x + p_ch[1] * sigma_t.y * tr.y + p_ch[2] * sigma_t.z * tr.z;
-    beta = beta * ((alpha_s * sigma_t * tr) / std::max(1e-5f, pdf_sc));
-    beta = clamp_v3(beta, 0.0f, 2.40f);
+    float tr[4];
+    float pdf_sc = 0.0f;
+    for (int c = 0; c < 4; ++c) {
+      tr[c] = std::exp(-sig4[c] * ds);
+      pdf_sc += p_ch[c] * sig4[c] * tr[c];
+    }
+    const float inv_pdf = 1.0f / std::max(1e-5f, pdf_sc);
+    for (int c = 0; c < 4; ++c) {
+      beta4[c] = std::clamp(beta4[c] * (alpha4[c] * sig4[c] * tr[c] * inv_pdf), 0.0f, 2.40f);
+    }
+    // Deep infraorbital deoxyhemoglobin venous plexus subtly absorbs 650 nm on deep reticular bounces (`step >= 3`)
+    if (venous_deep > 0.08f && step == 3) {
+      beta4[0] *= (1.0f - 0.14f * venous_deep);
+      beta4[3] *= (1.0f + 0.08f * venous_deep);
+    }
 
     pos = pos + dir * ds;
     dir = sample_henyey_greenstein(dir, kDermisG, rng.next_f(), rng.next_f());
 
     if (step >= 4) {
-      const float q = std::clamp(std::max({beta.x, beta.y, beta.z}), 0.08f, 0.94f);
+      const float b_max = std::max(std::max(beta4[0], beta4[1]), std::max(beta4[2], beta4[3]));
+      const float q = std::clamp(b_max, 0.08f, 0.94f);
       if (rng.next_f() > q) return false;
-      beta = beta * (1.0f / q);
+      const float inv_q = 1.0f / q;
+      for (int c = 0; c < 4; ++c) beta4[c] *= inv_q;
     }
   }
 

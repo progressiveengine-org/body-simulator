@@ -758,13 +758,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       win_tint = lerp3(win_tint, {0.62f, 0.56f, 0.48f}, ext_bldg * 0.58f);
       const float ext_dim = 1.0f - 0.34f * out_leaf - 0.36f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {1.18f * win_tint.x * ext_dim, 1.15f * win_tint.y * ext_dim, 1.08f * win_tint.z * ext_dim};
+      sp.emissive = {1.32f * win_tint.x * ext_dim, 1.29f * win_tint.y * ext_dim, 1.22f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
     case kClinicCeilingLight:
       sp.albedo = {0.96f, 0.97f, 0.95f};
-      sp.emissive = {0.042f, 0.040f, 0.036f};
+      sp.emissive = {0.125f, 0.120f, 0.110f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless:

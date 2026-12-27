@@ -360,6 +360,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
   std::vector<uint8_t> cap_tree(N, 0u);
   out.face_chromo_rgba.resize(N * 4u);
   out.face_micro_rgba.resize(N * 4u);
+  out.face_height_u8.resize(N);
 
   const float age_01 = clamp01((p.age_years - 20.0f) / 60.0f);
   const float inv_R = 1.0f / static_cast<float>(R);
@@ -552,8 +553,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float lid_pillow = std::exp(-std::pow((v - (lid_arc_v - 0.0105f)) / 0.0065f, 2.0f)) *
                                smoothstep01(0.024f, 0.038f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
       h += lid_pillow * 0.22f - lid_crease * 0.92f;
-      occ *= (1.0f - lid_crease * 0.56f);
-      px_foll_ao += lid_crease * 0.44f;
+      occ *= (1.0f - lid_crease * 0.44f);
+      px_foll_ao += lid_crease * 0.24f;
       px_sebum_add += lid_pillow * 0.12f;
 
       // Subtle soft feathered follicular brow-bed skin shadow synced to 1:1 millimeter-measured arch (`head_transparent_background_2k.png`!)
@@ -568,10 +569,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
       // palpebral fissure (`adu <= 0.074` — eliminates dark winged-eyeliner brown smudges outside lateral eye corners!)
       const float up_rim_v = 0.578f + 0.0056f * std::sin(clamp01((adu - 0.028f) / 0.048f) * kPi);
-      const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0036f, 2.0f)) *
+      const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0019f, 2.0f)) *
                                  smoothstep01(0.028f, 0.038f, adu) * (1.0f - smoothstep01(0.068f, 0.077f, adu));
       const float lash_dots = 0.78f + 0.22f * (0.5f + 0.5f * std::sin(u * 1950.0f));
-      px_foll_ao += up_lash_band * lash_dots * 0.68f;
+      px_foll_ao += up_lash_band * lash_dots * 0.40f;
 
       const float lo_rim_v = 0.553f - 0.0032f * std::sin(clamp01((adu - 0.030f) / 0.046f) * kPi);
       const float lo_waterline = std::exp(-std::pow((v - lo_rim_v) / 0.0024f, 2.0f)) *
@@ -983,6 +984,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       }
 
       height_f[idx] = h;
+      out.face_height_u8[idx] = to_u8((h + 1.00f) / 1.55f);
       out.face_chromo_rgba[idx * 4u + 0u] = to_u8(mel);
       out.face_chromo_rgba[idx * 4u + 1u] = to_u8(hb);
       out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.36f);

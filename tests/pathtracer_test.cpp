@@ -247,6 +247,7 @@ void test_end_to_end_adult_portrait() {
 
   const auto scene = bs::render::build_pathtracer_scene(skel);
   check(scene.tris.size() > 10000u && scene.nodes.size() > 1000u, "Full adult portrait SAH BVH built");
+  check(scene.hair_segs.size() > 50000u, "Phase H3 native BVH cylindrical hair curves built");
 
   bs::render::PtCamera cam{};
   const float hy = fres.live_landmarks.nose_tip[1];
@@ -276,8 +277,8 @@ void test_end_to_end_adult_portrait() {
   check(rgba.size() == 96u * 96u * 4u, "Portrait RGBA buffer exact size");
   check(st.non_finite_pixels == 0u, "Portrait zero non-finite pixels");
   check(st.mean_luminance > 0.05f && st.mean_luminance < 8.0f, "Portrait balanced luminance");
-  std::printf("[pathtracer_test] End-to-end Hannah 96x96 8spp: %zu tris, %zu bvh, %llu rays, bvh=%.1fms trace=%.1fms denoise=%.1fms meanLum=%.3f\n",
-              st.triangles, st.bvh_nodes, static_cast<unsigned long long>(st.rays_traced),
+  std::printf("[pathtracer_test] End-to-end Hannah 96x96 8spp: %zu tris, %zu hair_segs, %zu bvh, %llu rays, bvh=%.1fms trace=%.1fms denoise=%.1fms meanLum=%.3f\n",
+              st.triangles, st.hair_segments, st.bvh_nodes, static_cast<unsigned long long>(st.rays_traced),
               st.build_ms, st.trace_ms, st.denoise_ms, st.mean_luminance);
 
   // Phase L&H-1: Verify real 3D procedural photographic environments (`CourtyardLukas` & `ClinicHannah`)!

@@ -90,6 +90,7 @@ struct PtRenderOptions {
 
 struct PtRenderStats {
   size_t triangles = 0u;
+  size_t hair_segments = 0u;
   size_t bvh_nodes = 0u;
   uint64_t rays_traced = 0u;
   double build_ms = 0.0;
@@ -109,16 +110,24 @@ struct PtTriangle {
   uint8_t mat_id = 0u;
 };
 
+struct PtHairSeg {
+  std::array<float, 3> p0{}, p1{};
+  float r0 = 0.000045f, r1 = 0.000030f;
+  float ao0 = 0.65f, ao1 = 0.85f;
+  uint8_t mat_id = 186u;
+};
+
 struct alignas(32) PtBvhNode {
   std::array<float, 3> bmin{1e30f, 1e30f, 1e30f};
-  uint32_t left_first = 0u;  // Leaf: first tri index in `tri_indices`; Internal: left child index (right = left+1)
+  uint32_t left_first = 0u;  // Leaf: first prim index in `tri_indices`; Internal: left child index (right = left+1)
   std::array<float, 3> bmax{-1e30f, -1e30f, -1e30f};
   uint32_t tri_count = 0u;   // > 0 => leaf node; 0 => internal node
 };
 
 struct PtScene {
   std::vector<PtTriangle> tris;
-  std::vector<uint32_t> tri_indices;
+  std::vector<PtHairSeg> hair_segs;
+  std::vector<uint32_t> tri_indices;  // High bit `0x80000000u` flags index into `hair_segs`, else `tris`
   std::vector<PtBvhNode> nodes;
   std::array<float, 3> bmin{1e30f, 1e30f, 1e30f};
   std::array<float, 3> bmax{-1e30f, -1e30f, -1e30f};

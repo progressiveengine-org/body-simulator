@@ -7,6 +7,53 @@
 
 namespace bs::anatomy::hair_detail {
 
+void emit_native_hair_curve(
+    ProceduralBoneMesh& dst,
+    const std::vector<V3>& spine,
+    float base_radius_m,
+    uint8_t mat_u8,
+    uint8_t joint_a,
+    uint8_t joint_b,
+    float joint_wa,
+    float root_ao_01,
+    float tip_ao_01,
+    float strand_lum_jitter) {
+  const size_t n = spine.size();
+  if (n < 2u || base_radius_m <= 1e-6f) return;
+  const float inv_nm1 = 1.0f / static_cast<float>(n - 1u);
+  auto eval_rad_ao = [&](size_t idx, float& out_r, float& out_ao) noexcept {
+    const float t = static_cast<float>(idx) * inv_nm1;
+    const float root_t = smoothstep01(0.0f, 0.22f, t);
+    const float taper = (t < 0.55f) ? ((0.22f + 0.78f * root_t) * (0.90f + 0.10f * std::sin(t / 0.55f * kPi)))
+                                    : std::pow(std::max(0.08f, (1.0f - t) / 0.45f), 0.72f);
+    out_r = std::max(1.8e-5f, base_radius_m * taper);
+    out_ao = clampf(root_ao_01 + (tip_ao_01 - root_ao_01) * std::pow(t, 0.75f) + strand_lum_jitter, 0.09f, 0.99f);
+  };
+  float r_prev = 0.0f, ao_prev = 0.0f;
+  eval_rad_ao(0u, r_prev, ao_prev);
+  dst.hair_curves.reserve(dst.hair_curves.size() + (n - 1u));
+  for (size_t i = 0u; i + 1u < n; ++i) {
+    float r_next = 0.0f, ao_next = 0.0f;
+    eval_rad_ao(i + 1u, r_next, ao_next);
+    if (len3(spine[i + 1u] - spine[i]) > 1e-6f) {
+      HairCurveSeg seg{};
+      seg.p0 = {spine[i].x, spine[i].y, spine[i].z};
+      seg.p1 = {spine[i + 1u].x, spine[i + 1u].y, spine[i + 1u].z};
+      seg.r0 = r_prev;
+      seg.r1 = r_next;
+      seg.ao0 = ao_prev;
+      seg.ao1 = ao_next;
+      seg.mat_id = mat_u8;
+      seg.joint_a = joint_a;
+      seg.joint_b = joint_b;
+      seg.joint_wa = joint_wa;
+      dst.hair_curves.push_back(seg);
+    }
+    r_prev = r_next;
+    ao_prev = ao_next;
+  }
+}
+
 void emit_tapered_strand_tube(
     ProceduralBoneMesh& dst,
     const std::vector<V3>& spine,
@@ -18,9 +65,17 @@ void emit_tapered_strand_tube(
     float joint_wa,
     float root_ao_01,
     float tip_ao_01,
-    float strand_lum_jitter) {
+    float strand_lum_jitter,
+    bool emit_curve) {
   const size_t n = spine.size();
   if (n < 2u || base_radius_m <= 1e-6f) return;
+  if (emit_curve &&
+      (mat_u8 == static_cast<uint8_t>(BoneMaterialKind::HairStrand) ||
+       mat_u8 == static_cast<uint8_t>(BoneMaterialKind::HairStrandGray) ||
+       mat_u8 == static_cast<uint8_t>(BoneMaterialKind::HairVellusPeachFuzz))) {
+    const float cyl_r = base_radius_m * std::sqrt(std::max(1.0f, width_aspect)) * 0.88f;
+    emit_native_hair_curve(dst, spine, cyl_r, mat_u8, joint_a, joint_b, joint_wa, root_ao_01, tip_ao_01, strand_lum_jitter);
+  }
 
   constexpr int kSides = 3;
   std::vector<V3> tangs(n);

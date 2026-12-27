@@ -546,8 +546,8 @@ bool render_pathtraced_output(
   ofs.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
   ofs.close();
 
-  std::printf("[bs_studio_render] Path-traced %s (%zu tris, %zu bvh, %dx%d, %d spp, %llu rays, bvh=%.0fms trace=%.0fms denoise=%.0fms) -> %s (%.1f KiB)\n",
-              opts.target_name.c_str(), stats.triangles, stats.bvh_nodes, opts.width, opts.height, opts.pt_spp,
+  std::printf("[bs_studio_render] Path-traced %s (%zu tris, %zu hair_segs, %zu bvh, %dx%d, %d spp, %llu rays, bvh=%.0fms trace=%.0fms denoise=%.0fms) -> %s (%.1f KiB)\n",
+              opts.target_name.c_str(), stats.triangles, stats.hair_segments, stats.bvh_nodes, opts.width, opts.height, opts.pt_spp,
               static_cast<unsigned long long>(stats.rays_traced), stats.build_ms, stats.trace_ms, stats.denoise_ms,
               opts.out_png.c_str(), static_cast<double>(png.size()) / 1024.0);
   return true;

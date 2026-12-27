@@ -81,6 +81,31 @@ inline uint8_t srgb01_to_u8(float c) noexcept {
   return static_cast<uint8_t>(std::clamp(std::lround(clamp01(c) * 255.0f), 0L, 255L));
 }
 
+/// Phase H2 Veach (1995) Power-Heuristic MIS specular BSDF PDF for `SkinSss` (dual GGX + sebum clearcoat lobes).
+inline float eval_skin_spec_pdf(const SurfaceProps& sp, const V3& wo, const V3& wi) noexcept {
+  const V3 n = sp.bump_n;
+  const float ndv = std::max(1e-4f, dot3(n, wo));
+  const float ndl = dot3(n, wi);
+  if (ndl <= 0.0f) return 0.0f;
+  const V3 h = norm3(wo + wi);
+  const float ndh = std::max(1e-4f, dot3(n, h));
+  const float f0 = std::pow((1.0f - sp.ior) / (1.0f + sp.ior), 2.0f);
+  const float f_view = clamp01(schlick_fresnel(ndv, f0) * sp.spec_weight +
+                               sp.clearcoat_weight * 0.72f * schlick_fresnel(ndv, 0.022f));
+  const float p_spec = std::clamp(f_view, 0.04f, 0.72f);
+  const float p_cc = (sp.clearcoat_weight > 0.06f) ? std::clamp(sp.clearcoat_weight * 1.45f, 0.16f, 0.58f) : 0.0f;
+  auto ggx_pdf = [&](float rough) noexcept -> float {
+    const float a = std::max(0.012f, rough * rough);
+    const float a2 = a * a;
+    const float denom = ndh * ndh * (a2 - 1.0f) + 1.0f;
+    const float d = a2 / std::max(1e-7f, kPi * denom * denom);
+    // Exact Heitz (2018) VNDF solid-angle PDF matching `sample_ggx_vndf`!
+    return (smith_g1_ggx(ndv, a) * d) / std::max(1e-5f, 4.0f * ndv);
+  };
+  const float pdf_mix = (1.0f - p_cc) * ggx_pdf(sp.roughness) + p_cc * ggx_pdf(sp.clearcoat_rough);
+  return std::max(0.0f, p_spec * pdf_mix);
+}
+
 /// Optional infinite studio floor plane contact catcher (gives real grounded shadows under feet/boots!).
 inline bool intersect_floor_plane(const Ray& r, float floor_y, float max_t, HitInfo& out_hit) noexcept {
   if (r.dir.y >= -1e-5f) return false;
@@ -120,6 +145,7 @@ void trace_single_path(
   bool prev_was_specular = true;
   bool prev_was_eye_spec = false;
   bool started_skin_spec = false;
+  float prev_skin_spec_pdf = 0.0f;
   int eye_pass_budget = 3;
   const int max_bounces = std::clamp(opt.max_bounces, 2, 10);
 
@@ -167,7 +193,7 @@ void trace_single_path(
       sp.spec_weight = 0.12f;
       sp.bump_n = {0.0f, 1.0f, 0.0f};
     } else {
-      sp = evaluate_surface_props(hit, opt);
+      sp = evaluate_surface_props(hit, opt, -ray.dir);
     }
 
     // Record crisp primary AOVs; lock cornea & iris pixels against A-Trous catchlight/stroma smear while letting
@@ -201,6 +227,13 @@ void trace_single_path(
                               66.0f * (0.45f + 0.55f * sp.albedo.y),
                               68.0f * (0.45f + 0.55f * sp.albedo.z)};
         em_c = throughput * sky_catch;
+      } else if (started_skin_spec && bounce == 1 && hit.mat_id == pt_env_mat::kClinicWindowLight && prev_skin_spec_pdf > 1e-4f) {
+        // Exact Veach (1995) Power-Heuristic MIS complement to bounce-0 clinic window NEE (`nee_mis + mis_w == 1.0`!)
+        const float cos_w = std::max(0.06f, -ray.dir.x);
+        const float pdf_win = std::clamp(0.92f * (hit.t * hit.t) / (6.72f * cos_w), 0.12f, 40.0f);
+        const float p2 = prev_skin_spec_pdf * prev_skin_spec_pdf;
+        const float mis_w = p2 / std::max(1e-8f, p2 + pdf_win * pdf_win);
+        em_c = throughput * sp.emissive * mis_w;
       } else {
         const float em_scale = (bounce == 0 || prev_was_specular) ? 1.0f : (is_clinic_nee ? 0.25f : 0.75f);
         em_c = throughput * sp.emissive * em_scale;
@@ -227,7 +260,17 @@ void trace_single_path(
         const Ray shadow_ray = Ray::make(s_orig, ks.dir, 1.5e-4f, ks.max_t);
         if (!occluded_bvh(scene, shadow_ray, ray_counter)) {
           const V3 f_cos = eval_bsdf_direct(sp, hit, wo, ks.dir, opt.enable_random_walk_sss);
-          const V3 contrib = clamp_v3(throughput * f_cos * ks.radiance * (1.0f / std::max(0.25f, ks.pdf)),
+          float nee_mis = 1.0f;
+          float micro_vis = 1.0f;
+          if (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss) {
+            micro_vis = eval_skin_micro_shadow(hit, opt, ks.dir);
+            if (opt.env_preset == PtEnvPreset::ClinicHannah) {
+              const float pdf_b = eval_skin_spec_pdf(sp, wo, ks.dir);
+              const float pl2 = ks.pdf * ks.pdf;
+              nee_mis = pl2 / std::max(1e-8f, pl2 + pdf_b * pdf_b);
+            }
+          }
+          const V3 contrib = clamp_v3(throughput * f_cos * ks.radiance * (nee_mis * micro_vis / std::max(0.25f, ks.pdf)),
                                       0.0f, (bounce == 0) ? 14.0f : 6.0f);
           if (started_skin_spec || (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss)) {
             spec_rad = spec_rad + contrib;
@@ -291,8 +334,12 @@ void trace_single_path(
       }
     } else {
       throughput = throughput * bsdf_w;
-      if (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss && is_spec) {
+      // On `SkinSss` with RW-SSS, every non-`enter_sss` bounce IS a GGX/clearcoat epidermal specular reflection!
+      if (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss) {
         started_skin_spec = true;
+        prev_skin_spec_pdf = eval_skin_spec_pdf(sp, wo, wi);
+      } else if (bounce == 0) {
+        prev_skin_spec_pdf = 0.0f;
       }
       const float bias_sign = (dot3(wi, hit.n_geom) >= 0.0f) ? 1.0f : -1.0f;
       // Thin optical eye shells (Cornea ~0.55 mm, Tear Meniscus ~0.25 mm) need a microscopic 0.04 mm transmission
@@ -436,19 +483,37 @@ void run_atrous_wavelet_denoiser(
                         std::max(0.045f, aov[i].albedo.z)};
         diff_out = illum_a[i] * alb;
       }
+      // Phase H3 Normal-Aware 3x3 Edge-Stopping Bilateral Filter + Tight Outlier Firefly Guard on `direct_spec`:
+      // Preserves 100% of razor-sharp 8K pore/lip cristae highlights where normals tilt (`sigma_n = 26`) while
+      // annihilating isolated 1-pixel Monte Carlo white specular speckles on recessed eyelids & eye corners!
       V3 sp_c = aov[i].direct_spec;
-      if (luminance3(sp_c) > 0.12f && x > 0 && x + 1 < width && y > 0 && y + 1 < height) {
+      if (x > 0 && x + 1 < width && y > 0 && y + 1 < height && aov[i].protect_spec < 0.25f) {
+        const V3 nc = aov[i].normal;
+        const float dc = aov[i].depth;
         V3 nsum{};
+        V3 bsum = sp_c;
+        float wsum = 1.0f;
         for (int dy = -1; dy <= 1; ++dy) {
           for (int dx = -1; dx <= 1; ++dx) {
             if (dx == 0 && dy == 0) continue;
-            nsum = nsum + aov[static_cast<size_t>((y + dy) * width + (x + dx))].direct_spec;
+            const size_t qi = static_cast<size_t>((y + dy) * width + (x + dx));
+            const V3& sq = aov[qi].direct_spec;
+            nsum = nsum + sq;
+            const float nd = clamp01(dot3(nc, aov[qi].normal));
+            const float wn = std::exp(-(1.0f - nd) * 26.0f);
+            const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 18.0f);
+            const float wq = ((dx == 0 || dy == 0) ? 0.50f : 0.25f) * wn * wd;
+            bsum = bsum + sq * wq;
+            wsum += wq;
           }
         }
         const float n_luma = luminance3(nsum * 0.125f);
         const float s_luma = luminance3(sp_c);
-        const float cap = n_luma * 3.2f + 0.18f;
+        const float cap = n_luma * 1.85f + 0.042f;
         if (s_luma > cap) sp_c = sp_c * (cap / std::max(1e-5f, s_luma));
+        // Gentle normal-locked bilateral blend (only smooths matching flat normals; never blurs sharp pore rims!)
+        const V3 sp_bil = bsum * (1.0f / std::max(1e-4f, wsum));
+        sp_c = lerp3(sp_c, sp_bil, (s_luma > n_luma * 1.35f + 0.025f) ? 0.65f : 0.22f);
       }
       aov[i].radiance = diff_out + sp_c;
     }
@@ -628,6 +693,10 @@ bool render_pathtraced_frame(
 
           V3 sum_rad{}, sum_spec{}, sum_alb{}, sum_nrm{};
           float sum_dep = 0.0f, sum_mask = 0.0f, sum_prot = 0.0f;
+          // Phase H3 Online Welford Adaptive Variance Sampling (`spp >= 64`): flat converged clinic walls/backgrounds
+          // stop cleanly once relative standard error < 0.85%, freeing 2K compute budget while keeping full SPP on face/eyes/hair!
+          float w_mean = 0.0f, w_m2 = 0.0f;
+          int main_s = 0;
           const int strat_sq = strat_n * strat_n;
           const int lens_rot = static_cast<int>((static_cast<uint32_t>(x) * 73856093u ^
                                                  static_cast<uint32_t>(y) * 19349663u) %
@@ -660,7 +729,22 @@ bool render_pathtraced_frame(
                   a_d = (kPi * 0.5f) - (kPi * 0.25f) * (lu / lv);
                 }
               }
-              const V3 lens_off = right * (r_d * std::cos(a_d)) + cam_up * (r_d * std::sin(a_d));
+              float lx = r_d * std::cos(a_d);
+              float ly = r_d * std::sin(a_d);
+              // Phase H3 Real Portrait Lens Cat's-Eye Optical Vignetting: off-axis barrel clipping gently compresses
+              // radial bokeh disc toward frame corners into organic almond/cat's-eye ellipses!
+              const float fr2 = ndc_x * ndc_x + ndc_y * ndc_y;
+              if (fr2 > 0.25f) {
+                const float fr = std::sqrt(fr2);
+                const float rx_u = ndc_x / fr;
+                const float ry_u = ndc_y / fr;
+                const float l_rad = lx * rx_u + ly * ry_u;
+                const float l_tan = -lx * ry_u + ly * rx_u;
+                const float cat_sq = 1.0f - 0.34f * clamp01((fr - 0.50f) / 0.85f);
+                lx = (l_rad * cat_sq) * rx_u - l_tan * ry_u;
+                ly = (l_rad * cat_sq) * ry_u + l_tan * rx_u;
+              }
+              const V3 lens_off = right * lx + cam_up * ly;
               const V3 focus_pt = eye + pinhole_d * (focus_d / std::max(0.15f, dot3(pinhole_d, fwd)));
               ro = eye + lens_off;
               rd = norm3(focus_pt - ro);
@@ -677,12 +761,24 @@ bool render_pathtraced_frame(
             sum_dep += p_dep;
             sum_mask += p_mask;
             sum_prot += p_prot;
+            ++main_s;
+            const float lum_s = luminance3(p_rad + p_spec);
+            const float d1 = lum_s - w_mean;
+            w_mean += d1 / static_cast<float>(main_s);
+            w_m2 += d1 * (lum_s - w_mean);
+            if (spp >= 64 && main_s >= 48 && (main_s & 15) == 0 && sum_prot < 0.05f * static_cast<float>(main_s)) {
+              const float var = w_m2 / static_cast<float>(main_s - 1);
+              const float se = std::sqrt(std::max(0.0f, var / static_cast<float>(main_s)));
+              if (se < 0.0085f * (w_mean + 0.08f) && luminance3(sum_spec) < 0.04f * static_cast<float>(main_s)) {
+                break;
+              }
+            }
           }
 
           // Adaptive 3x eye/cornea supersampling: eye pixels (`protect_spec > 0.25`) skip wavelet denoising to preserve
           // razor-sharp pupils, iris stroma & window catchlights, and cover <0.5% of the frame (<1% total render time)!
-          int total_s = spp;
-          if (sum_prot > 0.25f * static_cast<float>(spp) && spp >= 8 && spp <= 96) {
+          int total_s = main_s;
+          if (sum_prot > 0.25f * static_cast<float>(main_s) && spp >= 8 && spp <= 96) {
             const int extra_s = spp * 2;
             for (int e = 0; e < extra_s; ++e) {
               const float jx = rng.next_f();
@@ -812,14 +908,12 @@ bool render_pathtraced_frame(
         ++non_fin;
         c = {0.0f, 0.0f, 0.0f};
       }
-      // Subtle physical lens cos^4 vignetting
+      // Subtle physical lens cos^4 vignetting (`apply_optical_highlight_bloom` already scattered optical lens glare!)
       const float vig = 1.0f - cam.vignette_01 * std::min(1.0f, r2 * 0.45f);
       c = c * (exp_mult * vig);
-      lum_sum += static_cast<double>(luminance3(c));
-
-      V3 tm = tonemap_agx_srgb(c);
+      // Phase H3 Physical Linear RAW CMOS/Film Poisson-Gaussian Shot + Read Noise BEFORE AgX S-Curve:
+      // Photon shot noise scales as `sqrt(c)` and naturally compresses through AgX highlights!
       if (cam.film_grain_01 > 1e-5f) {
-        // Organic Gaussian-approximated 35mm film halide grain + subtle 2x2 dye-cloud cohesion (ZERO digital salt-and-pepper!)
         auto hash_u32 = [](uint32_t v) noexcept -> uint32_t {
           v ^= v >> 16u;
           v *= 0x7feb352du;
@@ -831,20 +925,23 @@ bool render_pathtraced_frame(
         const uint32_t h1 = hash_u32(static_cast<uint32_t>(x * 374761393u + y * 668265263u) ^ opt.seed);
         const uint32_t h2 = hash_u32(h1 ^ 0x9E3779B9u);
         const uint32_t hc = hash_u32(static_cast<uint32_t>((x >> 1) * 2246822519u + (y >> 1) * 3266489917u) ^ opt.seed);
-        const float u1 = (static_cast<float>(h1 & 0xFFu) / 127.5f) - 1.0f;
-        const float u2 = (static_cast<float>(h2 & 0xFFu) / 127.5f) - 1.0f;
-        const float uc = (static_cast<float>(hc & 0xFFu) / 127.5f) - 1.0f;
-        const float gl = (u1 + u2) * 0.42f + uc * 0.24f;
-        const float gr = ((static_cast<float>((h1 >> 8u) & 0xFFu) / 127.5f) - 1.0f) * 0.55f +
-                         ((static_cast<float>((hc >> 8u) & 0xFFu) / 127.5f) - 1.0f) * 0.30f;
-        const float gb = ((static_cast<float>((h1 >> 16u) & 0xFFu) / 127.5f) - 1.0f) * 0.55f +
-                         ((static_cast<float>((hc >> 16u) & 0xFFu) / 127.5f) - 1.0f) * 0.30f;
-        const float l_tm = luminance3(tm);
-        // Authentic photographic mid-shadow grain curve (peaks in shadows/midtones, softly rolls off in specular whites!)
-        const float grain_env = (1.0f - 0.58f * l_tm) * smoothstep01(0.01f, 0.10f, l_tm);
-        const V3 g_rgb{gl * 0.86f + gr * 0.14f, gl * 0.90f - (gr + gb) * 0.05f, gl * 0.86f + gb * 0.14f};
-        tm = clamp_v3(tm + g_rgb * (cam.film_grain_01 * grain_env), 0.0f, 1.0f);
+        const float n_luma = (((static_cast<float>(h1 & 0xFFu) / 127.5f) - 1.0f) +
+                              ((static_cast<float>(h2 & 0xFFu) / 127.5f) - 1.0f)) * 0.42f +
+                             (((static_cast<float>(hc & 0xFFu) / 127.5f) - 1.0f) * 0.22f);
+        const float n_r = ((static_cast<float>((h1 >> 8u) & 0xFFu) / 127.5f) - 1.0f) * 0.48f;
+        const float n_b = ((static_cast<float>((h1 >> 16u) & 0xFFu) / 127.5f) - 1.0f) * 0.48f;
+        const float g_amp = cam.film_grain_01 * 0.85f;
+        const auto add_shot = [&](float ch_v, float ch_n) noexcept -> float {
+          const float sig = std::sqrt(std::max(0.0f, ch_v)) * 0.36f + 0.018f;
+          return std::max(0.0f, ch_v + ch_n * sig * g_amp);
+        };
+        c.x = add_shot(c.x, n_luma * 0.86f + n_r * 0.14f);
+        c.y = add_shot(c.y, n_luma * 0.92f - (n_r + n_b) * 0.04f);
+        c.z = add_shot(c.z, n_luma * 0.86f + n_b * 0.14f);
       }
+      lum_sum += static_cast<double>(luminance3(c));
+
+      const V3 tm = tonemap_agx_srgb(c);
 
       out_rgba[idx * 4u + 0u] = srgb01_to_u8(tm.x);
       out_rgba[idx * 4u + 1u] = srgb01_to_u8(tm.y);
@@ -855,6 +952,7 @@ bool render_pathtraced_frame(
 
   if (out_stats) {
     out_stats->triangles = scene.tris.size();
+    out_stats->hair_segments = scene.hair_segs.size();
     out_stats->bvh_nodes = scene.nodes.size();
     out_stats->rays_traced = total_rays.load(std::memory_order_relaxed);
     out_stats->build_ms = scene.bvh_build_ms;

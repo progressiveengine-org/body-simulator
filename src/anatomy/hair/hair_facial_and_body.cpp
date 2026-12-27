@@ -159,8 +159,8 @@ void HairBuildState::build_eyebrows_layer() {
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Finer silky 2K eyebrow shafts in AO band [0.185..0.285] -> rich warm ash-taupe with zero coarse spikes!
-        const float r_brow = (is_male ? 0.000148f : 0.000126f) * shaft_scale * h_scale;
+        // Finer silky 2K native cylindrical eyebrow shafts in AO band [0.185..0.285] -> crisp hair-by-hair realism!
+        const float r_brow = (is_male ? 0.000118f : 0.000096f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
@@ -208,11 +208,17 @@ void HairBuildState::build_eyelashes_layer() {
           const uint8_t w_up = atlas->facs_weights[i * 8u + 1u];
           const uint8_t w_lo = atlas->facs_weights[i * 8u + 2u];
           if (is_upper ? (w_up < w_lo) : (w_lo <= w_up)) continue;
-          // Exact palpebral lid rim: seat upper & lower lashes strictly flush on the actual eyelid margin
-          // (`+0.0020` upper, `-0.0020` lower -> smooth continuous upper lash fringe & ZERO floating lower lashes!)
-          const float dy_fiss = is_upper ? std::fabs(f_pos[i].y - (ey_ref + 0.0020f * hs))
-                                         : std::fabs(f_pos[i].y - (ey_ref - 0.0020f * hs));
-          const float sc = dy_fiss - (f_pos[i].z - ez_ref) * 0.18f;
+          // Exact palpebral lid rim: upper lashes pick closest vertex above fissure; lower lashes pick the HIGHEST
+          // vertex strictly along the actual lower lid aperture rim (`ey_ref - y` with ZERO cheek-bulge Z bias —
+          // eliminates the 2.5 mm floating lower lash gap seen in v185!)
+          float sc = 1e9f;
+          if (is_upper) {
+            const float dy_fiss = std::fabs(f_pos[i].y - (ey_ref + 0.0020f * hs));
+            sc = dy_fiss - (f_pos[i].z - ez_ref) * 0.18f;
+          } else {
+            if (f_pos[i].y > ey_ref + 0.0005f * hs) continue;
+            sc = (ey_ref - f_pos[i].y) + std::fabs(f_pos[i].z - (ez_ref + 0.0108f * hs)) * 0.25f;
+          }
           if (sc < best_score) {
             best_score = sc;
             best_vi = static_cast<int32_t>(i);
@@ -242,7 +248,7 @@ void HairBuildState::build_eyelashes_layer() {
       }
       const size_t n_l = static_cast<size_t>(std::max(
           20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f)
-                                              : (is_upper ? (is_male ? 175.0f : 220.0f) : (is_male ? 54.0f : 96.0f))) * dens_sc));
+                                              : (is_upper ? (is_male ? 185.0f : 235.0f) : (is_male ? 64.0f : 132.0f))) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
         const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
@@ -255,16 +261,16 @@ void HairBuildState::build_eyelashes_layer() {
         const size_t i1 = std::min(sm_pts.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
         const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
-        // Seat lower lashes 0.9 mm cleanly BELOW the pale pink lower waterline rim (8K Panel 4 & eyebrow_original_crop_2k!)
-        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00008f) * h_scale : (-0.00090f * h_scale);
-        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00020f : 0.00018f) * h_scale};
+        // Seat lower lashes flush at the exact outer edge of the 1.6 mm pink waterline shelf (`-0.25 mm` — zero gap!)
+        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00008f) * h_scale : (-0.00025f * h_scale);
+        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00020f : 0.00045f) * h_scale};
         const float lat_01 = u_pos;
         const float len_env = 0.46f + 0.54f * std::sin(std::pow(lat_01, 0.78f) * kPi * 0.92f);
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.74f : 1.04f;
-        const float l_len = (is_upper ? (is_male ? 0.0044f : 0.0074f) : (is_male ? 0.0028f : 0.0042f)) *
+        const float l_len = (is_upper ? (is_male ? 0.0044f : 0.0074f) : (is_male ? 0.0026f : 0.0038f)) *
                             len_env * wisp_mul * (0.78f + 0.38f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = is_upper ? (is_male ? 0.54f : 0.68f) : -0.68f;
+        const float curl_y = is_upper ? (is_male ? 0.54f : 0.68f) : -0.46f;
         const int cl_slot = static_cast<int>(li % 4u);
         const float clump_pull = ((cl_slot == 0) ? 0.068f : (cl_slot == 1) ? 0.024f : (cl_slot == 2) ? -0.024f : -0.068f) * sx;
         const float splay = sx * (-0.06f + 0.38f * lat_01 + rand_signed(seed + 2u) * 0.06f) + clump_pull;
@@ -274,7 +280,7 @@ void HairBuildState::build_eyelashes_layer() {
           const V3 step{
               splay * l_len * u,
               is_upper ? (curl_y * ((is_male ? 0.10f : -0.04f) * u + 0.54f * u * u) * l_len)
-                       : (curl_y * (0.34f * u + 0.38f * u * u) * l_len),
+                       : (curl_y * (0.28f * u + 0.32f * u * u) * l_len),
               (1.04f * u - 0.22f * u * u) * l_len,
           };
           spine.push_back(r0 + step);
@@ -283,8 +289,8 @@ void HairBuildState::build_eyelashes_layer() {
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
         const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000072f : 0.000095f)
-                                                  : (is_wispy_fill ? 0.000098f : 0.000128f))
-                                       : (is_wispy_fill ? 0.000050f : 0.000066f)) *
+                                                  : (is_wispy_fill ? 0.000088f : 0.000112f))
+                                       : (is_wispy_fill ? 0.000040f : 0.000054f)) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,
@@ -522,6 +528,20 @@ void HairBuildState::build_vellus_layer() {
         emit_tapered_strand_tube(
             vellus, vspine, 0.000024f * h_scale, 1.05f, m_vel, 4u, 4u, 1.0f,
             0.30f, 0.96f, rand_signed(seed + 5u) * 0.06f);
+        // Phase H3 Extra Native BVH 22-um Peach-Fuzz Down (triples backlit cheek/jaw halo with zero triangle bloat!)
+        for (int vf = 0; vf < 2; ++vf) {
+          const uint32_t vfs = seed ^ static_cast<uint32_t>((vf + 1) * 374761393u);
+          const V3 r_ex = f_pos[vi] + jit_u * (rand_signed(vfs + 1u) * 0.0032f * h_scale) +
+                          jit_v * (rand_signed(vfs + 2u) * 0.0032f * h_scale) + rn * (0.00008f * h_scale);
+          const float vl_ex = (0.0010f + 0.0013f * rand01(vfs + 3u)) * h_scale;
+          std::vector<V3> ex_sp{
+              r_ex,
+              r_ex + tang * (vl_ex * 0.52f) + rn * (0.00018f * h_scale),
+              r_ex + tang * vl_ex + V3{0.0f, -0.00018f * h_scale, 0.0f},
+          };
+          emit_native_hair_curve(vellus, ex_sp, 0.000022f * h_scale, m_vel, 4u, 4u, 1.0f,
+                                 0.34f, 0.97f, rand_signed(vfs + 4u) * 0.06f);
+        }
         for (size_t ni = nv_before; ni + 2u < vellus.normals.size(); ni += 3u) {
           vellus.normals[ni] = rn.x;
           vellus.normals[ni + 1u] = rn.y;

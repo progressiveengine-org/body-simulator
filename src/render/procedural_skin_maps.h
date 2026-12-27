@@ -69,6 +69,10 @@ struct ProceduralSkinMapPack {
   // (interleaved 2 x int16 per texel; eliminates 8-bit stair-stepping on 8K forehead, eyelid & lip specular micro-relief!)
   std::vector<int16_t> face_normal_snorm16;
 
+  // Phase H2: Normalized 8K scalar micro-height buffer `[0..255]` (`h in [-1.00..+0.55]`) driving true tangent-space
+  // Parallax Occlusion Mapping (POM) & micro-horizon self-shadowing inside cheek pores, vertical lip fissures & lids!
+  std::vector<uint8_t> face_height_u8;
+
   // `eye_iris_sclera_rgba`:
   //   RGB = Linear-encoded clean-room optical iris (layered wavy collagen trabeculae, scalloped amber collarette,
   //         elliptical Fuchs crypts, contraction furrows, feathered limbus) & episcleral capillary sclera

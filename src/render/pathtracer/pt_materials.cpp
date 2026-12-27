@@ -100,6 +100,26 @@ inline std::array<float, 2> sample_snorm16_bilinear(
   };
 }
 
+/// Scalar 8K micro-height bilinear sampler for tangent-space Parallax Occlusion Mapping (POM) & micro-shadows!
+inline float sample_u8_bilinear(const std::vector<uint8_t>& buf, int res, float u, float v) noexcept {
+  if (res <= 1 || buf.size() < static_cast<size_t>(res) * static_cast<size_t>(res)) return 0.58f;
+  const float fu = clamp01(u) * static_cast<float>(res - 1);
+  const float fv = clamp01(v) * static_cast<float>(res - 1);
+  const int x0 = std::clamp(static_cast<int>(fu), 0, res - 1);
+  const int y0 = std::clamp(static_cast<int>(fv), 0, res - 1);
+  const int x1 = std::min(x0 + 1, res - 1);
+  const int y1 = std::min(y0 + 1, res - 1);
+  const float tx = fu - static_cast<float>(x0);
+  const float ty = fv - static_cast<float>(y0);
+  const size_t r0 = static_cast<size_t>(y0) * static_cast<size_t>(res);
+  const size_t r1 = static_cast<size_t>(y1) * static_cast<size_t>(res);
+  const float h0 = static_cast<float>(buf[r0 + static_cast<size_t>(x0)]) * (1.0f - tx) +
+                   static_cast<float>(buf[r0 + static_cast<size_t>(x1)]) * tx;
+  const float h1 = static_cast<float>(buf[r1 + static_cast<size_t>(x0)]) * (1.0f - tx) +
+                   static_cast<float>(buf[r1 + static_cast<size_t>(x1)]) * tx;
+  return (h0 * (1.0f - ty) + h1 * ty) * (1.0f / 255.0f);
+}
+
 /// GGX isotropic normal distribution D(h) and Smith G1 masking.
 inline float ggx_d(float ndh, float a) noexcept {
   const float a2 = a * a;
@@ -127,7 +147,7 @@ inline V3 exp_v3(const V3& v) noexcept {
 
 }  // namespace
 
-SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& opt) noexcept {
+SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& opt, const V3& wo) noexcept {
   using M = bs::anatomy::BoneMaterialKind;
   if (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat) {
     return eval_pt_env_material(hit);
@@ -164,8 +184,45 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const Onb ob = Onb::from_normal(hit.n_shade);
 
     if (has_face_map) {
-      const auto ch = sample_rgba8_bilinear(opt.skin_maps->face_chromo_rgba, opt.skin_maps->face_res, hit.u_uv, hit.v_uv);
-      const auto mi = sample_rgba8_bilinear(opt.skin_maps->face_micro_rgba, opt.skin_maps->face_res, hit.u_uv, hit.v_uv);
+      // Phase H2 8K Micro-Relief Parallax Occlusion Mapping (POM) across cheek pores, vertical lip pillows & eyelid folds!
+      float u_s = hit.u_uv;
+      float v_s = hit.v_uv;
+      const V3 tu_p = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
+      const V3 t_pom = (len3(tu_p) > 1e-3f) ? norm3(tu_p) : ob.t;
+      const V3 b_pom = (len3(tu_p) > 1e-3f) ? norm3(cross3(hit.n_shade, t_pom)) : ob.b;
+      if (!opt.skin_maps->face_height_u8.empty() && hit.v_uv > 0.22f && hit.v_uv < 0.84f) {
+        const float vz = std::max(0.36f, dot3(wo, hit.n_shade));
+        const float vx = dot3(wo, t_pom) / vz;
+        const float vy = dot3(wo, b_pom) / vz;
+        const bool near_lip = (std::fabs(hit.u_uv - 0.50f) < 0.068f && hit.v_uv > 0.305f && hit.v_uv < 0.415f);
+        const float pom_scale = (near_lip ? 0.00095f : 0.00044f) * smoothstep01(0.22f, 0.30f, hit.v_uv);
+        const float du_step = std::clamp(vx * pom_scale, -0.0022f, 0.0022f) * 0.20f;
+        const float dv_step = std::clamp(vy * pom_scale, -0.0022f, 0.0022f) * 0.20f;
+        float cur_u = hit.u_uv;
+        float cur_v = hit.v_uv;
+        float cur_layer = 0.82f;
+        float prev_diff = 0.0f;
+        for (int ps = 0; ps < 5; ++ps) {
+          const float hm = sample_u8_bilinear(opt.skin_maps->face_height_u8, opt.skin_maps->face_res, cur_u, cur_v);
+          const float diff = hm - cur_layer;
+          if (diff >= 0.0f) {
+            if (ps > 0 && (diff - prev_diff) > 1e-4f) {
+              const float w_int = clamp01(diff / (diff - prev_diff));
+              cur_u += du_step * w_int;
+              cur_v += dv_step * w_int;
+            }
+            break;
+          }
+          prev_diff = diff;
+          cur_u -= du_step;
+          cur_v -= dv_step;
+          cur_layer -= 0.16f;
+        }
+        u_s = std::clamp(cur_u, 0.002f, 0.998f);
+        v_s = std::clamp(cur_v, 0.002f, 0.998f);
+      }
+      const auto ch = sample_rgba8_bilinear(opt.skin_maps->face_chromo_rgba, opt.skin_maps->face_res, u_s, v_s);
+      const auto mi = sample_rgba8_bilinear(opt.skin_maps->face_micro_rgba, opt.skin_maps->face_res, u_s, v_s);
       const float mel_delta = (ch[0] - 0.5f) * 2.0f;
       const float hb_map = ch[1];
       const float foll_ao = ch[2];
@@ -174,7 +231,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       float gx = (mi[0] - 0.5f) * 2.0f;
       float gy = (mi[1] - 0.5f) * 2.0f;
       if (!opt.skin_maps->face_normal_snorm16.empty()) {
-        const auto n16 = sample_snorm16_bilinear(opt.skin_maps->face_normal_snorm16, opt.skin_maps->face_res, hit.u_uv, hit.v_uv);
+        const auto n16 = sample_snorm16_bilinear(opt.skin_maps->face_normal_snorm16, opt.skin_maps->face_res, u_s, v_s);
         gx = n16[0];
         gy = n16[1];
       }
@@ -436,27 +493,55 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         wv = std::clamp(0.5f + dv * inv_r, 0.002f, 0.998f);
       }
       const int er = opt.skin_maps->eye_res;
-      const auto et = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu, wv);
-      const float lid_sh = 0.36f + 0.64f * std::clamp(et[3], 0.28f, 1.0f);
       // Soft velvety dark-brown pupillary ruff border transitioning cleanly out of the black aperture
       const float ruff_open = smoothstep01(p_edge - 0.012f, p_edge + 0.022f, r_norm);
       const float ruff_band = std::exp(-std::pow((r_norm - (p_edge + 0.014f)) / 0.016f, 2.0f));
+      // Phase H2 3D Volumetric Raymarched Iris Stroma (Weta-grade floating collagen trabeculae & shadowed Fuchs crypts!):
+      // March 6 depth strata along refracted view ray `wo` so raised collagen arches overhang deep dark crypt openings!
+      const V3 tu_e = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
+      const bool has_eye_tb = (len3(tu_e) > 1e-3f);
+      const V3 t_e = has_eye_tb ? norm3(tu_e) : V3{1.0f, 0.0f, 0.0f};
+      const V3 b_e = has_eye_tb ? norm3(cross3(hit.n_shade, t_e)) : V3{0.0f, 1.0f, 0.0f};
+      float wu_3d = wu;
+      float wv_3d = wv;
+      float crypt_ao = 0.0f;
+      if (has_eye_tb && r_norm < 0.96f && ruff_open > 0.05f) {
+        const float vz_i = std::max(0.38f, dot3(wo, hit.n_shade));
+        const float depth_uv = 0.0105f * ruff_open * (1.0f - scl_blend);
+        const float step_u = std::clamp((dot3(wo, t_e) / vz_i) * depth_uv, -0.018f, 0.018f) * (1.0f / 6.0f);
+        const float step_v = std::clamp((dot3(wo, b_e) / vz_i) * depth_uv, -0.018f, 0.018f) * (1.0f / 6.0f);
+        float cu = wu, cv = wv;
+        for (int ks = 0; ks < 6; ++ks) {
+          const float h_layer = 0.68f - static_cast<float>(ks) * 0.115f;
+          const auto es = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er,
+                                                std::clamp(cu, 0.002f, 0.998f), std::clamp(cv, 0.002f, 0.998f));
+          const float l_lin = std::max(0.0f, 0.2126f * es[0] + 0.7152f * es[1] + 0.0722f * es[2]);
+          const float l_s = std::sqrt(l_lin);
+          if (l_s >= h_layer || ks == 5) {
+            wu_3d = std::clamp(cu, 0.002f, 0.998f);
+            wv_3d = std::clamp(cv, 0.002f, 0.998f);
+            crypt_ao = (static_cast<float>(ks) / 5.0f) * (1.0f - smoothstep01(0.18f, 0.56f, l_s));
+            break;
+          }
+          cu -= step_u;
+          cv -= step_v;
+        }
+      }
+      const auto et = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu_3d, wv_3d);
+      const float lid_sh = (0.36f + 0.64f * std::clamp(et[3], 0.28f, 1.0f)) * (1.0f - crypt_ao * 0.26f);
       V3 iris_col = V3{et[0], et[1], et[2]} * lid_sh;
       iris_col = lerp3(iris_col, V3{0.028f, 0.020f, 0.015f} * lid_sh, ruff_band * 0.62f);
       iris_col = lerp3(V3{0.0018f, 0.0020f, 0.0032f}, iris_col, ruff_open);
       sp.albedo = clamp_v3(iris_col, 0.0018f, 0.88f);
       // Concave refracted iris bowl (d'Eon corneal caustic optics) + TRUE 2048px finite-difference 3D braided
-      // collagen trabeculae & Fuchs crypt height normal perturbation!
-      const V3 tu_e = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
-      if (len3(tu_e) > 1e-3f) {
-        const V3 t_e = norm3(tu_e);
-        const V3 b_e = norm3(cross3(hit.n_shade, t_e));
+      // collagen trabeculae & Fuchs crypt height normal perturbation at 3D raymarched `(wu_3d, wv_3d)`!
+      if (has_eye_tb) {
         const float bowl = smoothstep01(pupil_r, 0.95f, r_norm) * (1.0f - scl_blend) * 1.82f;
         const float du_s = 1.6f / static_cast<float>(er);
-        const auto et_px = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, std::min(0.998f, wu + du_s), wv);
-        const auto et_mx = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, std::max(0.002f, wu - du_s), wv);
-        const auto et_py = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu, std::min(0.998f, wv + du_s));
-        const auto et_my = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu, std::max(0.002f, wv - du_s));
+        const auto et_px = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, std::min(0.998f, wu_3d + du_s), wv_3d);
+        const auto et_mx = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, std::max(0.002f, wu_3d - du_s), wv_3d);
+        const auto et_py = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu_3d, std::min(0.998f, wv_3d + du_s));
+        const auto et_my = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu_3d, std::max(0.002f, wv_3d - du_s));
         const float h_px = 0.2126f * et_px[0] + 0.7152f * et_px[1] + 0.0722f * et_px[2];
         const float h_mx = 0.2126f * et_mx[0] + 0.7152f * et_mx[1] + 0.0722f * et_mx[2];
         const float h_py = 0.2126f * et_py[0] + 0.7152f * et_py[1] + 0.0722f * et_py[2];
@@ -529,13 +614,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // (`< 0.12`) and Lukas's sunlit golden-brown (`eum=0.193`, base_h luma ~0.320). Lift Hannah into luminous warm
       // honey-ash blonde (Ref 2 & 3!) while keeping Lukas's crown rich natural golden-brown without straw washout (Ref 1)!
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      // Natural unbleached European dark-honey / ash-blonde roots -> golden-wheat highlights (2K head scan calibrated!
-      // Brings Hannah `HairCrown dL` from bleached `+23.9` directly into Ref 2/3 & 2K scan rich natural honey-ash!)
-      const float hair_gain = 0.84f + 0.12f * ash_blonde;
-      const float root_depth = (0.31f + 0.04f * ash_blonde) +
-                               (0.60f - 0.02f * ash_blonde) * std::pow(scalp_ao, 0.88f);
-      const float tip_lift = smoothstep01(0.44f, 0.94f, scalp_ao) * (0.16f + 0.12f * ash_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.18f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
+      // Natural unbleached European dark-honey / ash-blonde roots -> golden-wheat highlights (Phase H2 2K head scan calibrated!
+      // Deepens root valleys & pulls Hannah `HairCrown dL` straight onto Ref 2/3 ~135 while preserving sparkling sunlit tops!)
+      const float hair_gain = 0.80f + 0.05f * ash_blonde;
+      const float root_depth = (0.24f + 0.03f * ash_blonde) +
+                               (0.68f - 0.02f * ash_blonde) * std::pow(scalp_ao, 0.94f);
+      const float tip_lift = smoothstep01(0.42f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.36f + 0.22f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;
       const float hb_g_mul = 1.0f - 0.03f * ash_blonde;
       const float hb_b_mul = 1.0f - 0.20f * ash_blonde;
@@ -548,8 +633,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
         const V3 male_brow{0.165f, 0.118f, 0.074f};
-        // Warm golden-chestnut-taupe female brows calibrated 1:1 to `eyebrow_original_crop_2k.png` (rich even on lit side!)
-        const V3 female_brow{0.155f, 0.102f, 0.060f};
+        // Warm golden-chestnut-taupe female brows calibrated 1:1 to `eyebrow_original_crop_2k.png` (ZERO olive-green tint!)
+        const V3 female_brow{0.152f, 0.090f, 0.052f};
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.58f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.84f + 0.10f * hair_male));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.26f * mel_var), is_brow);
@@ -587,14 +672,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     return sp;
   }
   if (m == M::LipMucosa || m == M::TongueDorsumMucosa || m == M::TongueVentralMucosa || m == M::OralPalateGingiva) {
-    sp.cls = BsdfClass::SkinSss;
-    // Glossy coral-pink moist lacrimal caruncle / plica semilunaris catching pinpoint specular dots (8K Panel 4!)
+    // Moist translucent coral-pink lacrimal caruncle, plica semilunaris & 1.6 mm lower tarsal waterline shelf (`LipMucosa`):
+    // use luminous `WetMucosa` so tiny 1.5 mm inner-canthus geometry never darkens from thin-sphere ballistic SSS!
+    sp.cls = (m == M::LipMucosa) ? BsdfClass::WetMucosa : BsdfClass::SkinSss;
     sp.albedo = (m == M::TongueDorsumMucosa) ? V3{0.58f, 0.24f, 0.26f}
-              : ((m == M::LipMucosa) ? V3{0.68f, 0.36f, 0.35f} : V3{0.62f, 0.28f, 0.30f});
+              : ((m == M::LipMucosa) ? (V3{0.76f, 0.46f, 0.44f} * (0.78f + 0.22f * hit.ao)) : V3{0.62f, 0.28f, 0.30f});
     sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0012f, 0.0005f, 0.00035f} : V3{0.0032f, 0.0012f, 0.0007f};
-    sp.roughness = (m == M::LipMucosa) ? 0.14f : 0.20f;
-    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.94f : 0.72f;
-    sp.clearcoat_rough = (m == M::LipMucosa) ? 0.012f : 0.05f;
+    sp.roughness = (m == M::LipMucosa) ? 0.16f : 0.20f;
+    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.92f : 0.72f;
+    sp.clearcoat_rough = (m == M::LipMucosa) ? 0.015f : 0.05f;
+    sp.spec_weight = (m == M::LipMucosa) ? 0.38f : 0.25f;
     sp.ior = 1.38f;
     return sp;
   }
@@ -680,19 +767,32 @@ V3 eval_bsdf_direct(
     const float cos_td_safe = std::max(0.44f, cos_td);
     const float base_luma_d = luminance3(sp.albedo);
     const float bl_ms = smoothstep01(0.08f, 0.28f, base_luma_d);
-    const float r_scale = 0.42f;
-    const float tt_scale = 1.06f;
-    const float trt_scale = 1.06f;
-    const V3 tt_tint{std::sqrt(std::max(0.01f, sp.albedo.x)),
-                     std::sqrt(std::max(0.01f, sp.albedo.y)) * 0.94f,
-                     std::sqrt(std::max(0.01f, sp.albedo.z)) * 0.76f};
+    // Phase H3 Chiang (2016) / Marschner Energy-Conserving Azimuthal + Longitudinal Keratin Fiber Optics:
+    // Uses TRUE radial impact parameter `h in [-1..+1]` from native BVH cylindrical hair curves (`hit.v_uv >= 1.5`)
+    // for exact Snell refraction `gamma_t = asin(h / eta')`, keratin Fresnel `F(IOR 1.55)` & Beer-Lambert chord length!
+    const float h_imp = (hit.v_uv >= 1.5f) ? std::clamp(hit.u_uv, -0.98f, 0.98f) : 0.44f;
+    const float sin_td = std::sin(th_d);
+    const float cos_gi = std::sqrt(std::max(0.02f, 1.0f - h_imp * h_imp)) * cos_td;
+    const float f_ker = schlick_fresnel(cos_gi, 0.0465f);  // Keratin IOR = 1.55 -> F0 = 0.0465
+    const float eta_p = std::sqrt(std::max(1.10f, 1.55f * 1.55f - sin_td * sin_td)) / std::max(0.25f, cos_td);
+    const float sin_gt = std::clamp(h_imp / std::max(1.05f, eta_p), -0.96f, 0.96f);
+    const float cos_gt = std::sqrt(std::max(0.04f, 1.0f - sin_gt * sin_gt));
+    const float chord_l = (2.0f * cos_gt) / std::max(0.38f, cos_td);
+    const float t_tr = (1.0f - f_ker) * (1.0f - f_ker);
+    const float r_scale = (0.34f + 1.85f * f_ker) * (0.28f + 0.72f * crown_glint);
+    const float tt_scale = 1.12f * t_tr;
+    const float trt_scale = 1.14f * t_tr * (0.65f + 2.2f * f_ker);
+    const float tt_exp = std::clamp(0.32f * chord_l, 0.28f, 0.72f);
+    const float trt_exp = std::clamp(0.68f * chord_l, 0.75f, 1.48f);
+    const V3 tt_tint{std::pow(std::max(0.01f, sp.albedo.x), tt_exp),
+                     std::pow(std::max(0.01f, sp.albedo.y), tt_exp) * 0.94f,
+                     std::pow(std::max(0.01f, sp.albedo.z), tt_exp) * 0.76f};
     const V3 r_spec = lerp3(sp.albedo, V3{0.40f, 0.37f, 0.32f}, 0.36f + 0.36f * crown_glint) *
                       (r_scale * r_long * r_az * (0.34f + 0.66f * std::max(0.0f, ndl)) * (0.14f + 0.58f * crown_glint) / cos_td_safe);
     const V3 tt_trans = tt_tint * (tt_scale * tt_long * tt_az * (0.74f + 0.88f * fly_rim) * (0.26f + 0.70f * crown_glint));
-    // Double-pass cortex TRT caustic shift (albedo^1.18 -> silky warm golden internal highlight across blonde crown!)
-    const V3 trt_tint{std::pow(std::max(0.01f, sp.albedo.x), 1.18f) * 1.24f,
-                      std::pow(std::max(0.01f, sp.albedo.y), 1.24f) * 1.14f,
-                      std::pow(std::max(0.01f, sp.albedo.z), 1.36f) * 0.88f};
+    const V3 trt_tint{std::pow(std::max(0.01f, sp.albedo.x), trt_exp) * 1.24f,
+                      std::pow(std::max(0.01f, sp.albedo.y), trt_exp) * 1.14f,
+                      std::pow(std::max(0.01f, sp.albedo.z), trt_exp * 1.14f) * 0.88f};
     const V3 trt_spec = trt_tint * (trt_scale * trt_long * trt_az * 0.88f * wrap * (0.38f + 0.62f * crown_glint));
     // Physical Chiang multi-scatter scales naturally higher on low-melanin blonde hair without washing out roots!
     const V3 multi_sc = sp.albedo * (kInvPi * ((0.27f + 0.08f * bl_ms) * wrap + (0.10f + 0.05f * bl_ms) * (1.0f - fly_rim)));
@@ -711,22 +811,45 @@ V3 eval_bsdf_direct(
     const float m = clamp01(1.0f - vdh);
     const float m5 = m * m * m * m * m;
     const V3 F = sp.albedo + (V3{1.0f, 1.0f, 1.0f} - sp.albedo) * m5;
-    return F * (D * G * ndl);
+    const float ms_g = ggx_multiscatter_gain(ndv, sp.roughness, luminance3(sp.albedo));
+    return F * (D * G * ndl * ms_g);
   }
 
   const float f0 = std::pow((1.0f - sp.ior) / (1.0f + sp.ior), 2.0f);
   const float F = schlick_fresnel(vdh, f0) * sp.spec_weight;
   const float a = std::max(0.02f, sp.roughness * sp.roughness);
-  const float spec = ggx_d(ndh, a) * smith_g(ndv, ndl, a) * F;
+  const float ms_base = ggx_multiscatter_gain(ndv, sp.roughness, f0);
+  const float spec = ggx_d(ndh, a) * smith_g(ndv, ndl, a) * F * ms_base;
 
   const bool omit_diff = (skip_sss_diffuse && sp.cls == BsdfClass::SkinSss);
+  V3 diff_col = sp.albedo;
+  // Phase H2 Dynamic Directional Corneal Caustic on Iris Stroma (d'Eon / Berard Eye Optics):
+  // Convex cornea (IOR 1.376) refracts incoming window/sun light `wi` onto the OPPOSITE concave iris stroma!
+  if (hit.mat_id == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::IrisBlue)) {
+    const float du = hit.u_uv - 0.5f;
+    const float dv = hit.v_uv - 0.5f;
+    const float rn = std::hypot(du, dv) / 0.34f;
+    if (rn > 0.22f && rn < 0.94f) {
+      const V3 tu_e = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
+      if (len3(tu_e) > 1e-3f) {
+        const V3 t_e = norm3(tu_e);
+        const V3 b_e = norm3(cross3(hit.n_shade, t_e));
+        const float caust_align = -(dot3(wi, t_e) * (du / 0.34f) + dot3(wi, b_e) * (dv / 0.34f));
+        const float rad_env = smoothstep01(0.24f, 0.44f, rn) * (1.0f - smoothstep01(0.76f, 0.94f, rn));
+        const float caust_gain = 1.0f + rad_env * (0.52f * smoothstep01(0.02f, 0.72f, caust_align) -
+                                                   0.16f * smoothstep01(0.10f, 0.75f, -caust_align));
+        diff_col = clamp_v3(diff_col * caust_gain, 0.0f, 0.96f);
+      }
+    }
+  }
   V3 out = omit_diff ? V3{spec * ndl, spec * ndl, spec * ndl}
-                     : (sp.albedo * ((1.0f - clamp01(F)) * kInvPi * ndl) + V3{spec * ndl, spec * ndl, spec * ndl});
+                     : (diff_col * ((1.0f - clamp01(F)) * kInvPi * ndl) + V3{spec * ndl, spec * ndl, spec * ndl});
 
   if (sp.clearcoat_weight > 0.01f) {
     const float ac = std::max(0.008f, sp.clearcoat_rough * sp.clearcoat_rough);
     const float Fc = schlick_fresnel(vdh, 0.022f) * sp.clearcoat_weight;
-    const float cc = ggx_d(ndh, ac) * smith_g(ndv, ndl, ac) * Fc;
+    const float ms_cc = ggx_multiscatter_gain(ndv, sp.clearcoat_rough, 0.022f);
+    const float cc = ggx_d(ndh, ac) * smith_g(ndv, ndl, ac) * Fc * ms_cc;
     out = out + V3{cc * ndl, cc * ndl, cc * ndl};
   }
 
@@ -787,25 +910,30 @@ bool sample_bsdf_scatter(
       out_weight = {w_r, w_r, w_r};
     } else {
       const float cos_t = std::sqrt(std::max(0.0f, 1.0f - std::min(0.999f, sin2_t)));
-      // Tear meniscus & rim-feathered cornea pass rays cleanly onto the recessed iris/sclera (mild physical corneal refraction!)
+      // True physical Snell corneal lensing (92% full IOR 1.376 refraction across aperture, rim-feathered smoothly!)
       const V3 refr_d = norm3((-wo) * eta + n * (eta * ndv - cos_t));
-      out_wi = is_tear_film ? (-wo) : norm3(lerp3(-wo, refr_d, 0.55f * rim_fade));
+      out_wi = is_tear_film ? (-wo) : norm3(lerp3(-wo, refr_d, 0.92f * rim_fade));
       const float w_t = (1.0f - F) / std::max(0.08f, 1.0f - p_refl);
       out_weight = sp.albedo * std::min(1.08f, w_t);
     }
     return true;
   }
 
-  // 2. Metal Hardware (GGX reflection)
+  // 2. Metal Hardware (Heitz 2018 VNDF GGX + Turquin Multi-Scattering Energy Compensation!)
   if (sp.cls == BsdfClass::MetalHardware) {
     out_is_specular = (sp.roughness < 0.15f);
-    const V3 h = sample_ggx_half(n, sp.roughness, rng.next_f(), rng.next_f());
+    const V3 h = sample_ggx_vndf(n, wo, sp.roughness, rng.next_f(), rng.next_f());
     out_wi = norm3(reflect3(-wo, h));
     if (dot3(out_wi, hit.n_geom) <= 0.0f) return false;
     const float vdh = std::max(1e-4f, dot3(wo, h));
+    const float ndl = std::max(1e-4f, dot3(n, out_wi));
+    const float a = std::max(0.012f, sp.roughness * sp.roughness);
+    const float g1_l = smith_g1_ggx(ndl, a);
     const float m = clamp01(1.0f - vdh);
     const float m5 = m * m * m * m * m;
-    out_weight = sp.albedo + (V3{1.0f, 1.0f, 1.0f} - sp.albedo) * m5;
+    const V3 F = sp.albedo + (V3{1.0f, 1.0f, 1.0f} - sp.albedo) * m5;
+    const float ms_g = ggx_multiscatter_gain(ndv, sp.roughness, luminance3(sp.albedo));
+    out_weight = F * (g1_l * ms_g);
     return true;
   }
 
@@ -859,12 +987,17 @@ bool sample_bsdf_scatter(
     const float p_cc = (sp.clearcoat_weight > 0.06f) ? std::clamp(sp.clearcoat_weight * 1.45f, 0.16f, 0.58f) : 0.0f;
     const float r_eff = (p_cc > 0.0f && rng.next_f() < p_cc) ? sp.clearcoat_rough : sp.roughness;
     out_is_specular = (r_eff < 0.12f);
-    const V3 h = sample_ggx_half(n, r_eff, rng.next_f(), rng.next_f());
+    // Heitz (2018) exact VNDF sampling + Turquin (2019) multi-scattering GGX energy compensation!
+    const V3 h = sample_ggx_vndf(n, wo, r_eff, rng.next_f(), rng.next_f());
     out_wi = norm3(reflect3(-wo, h));
     if (dot3(out_wi, hit.n_geom) <= 0.0f) return false;
     const float vdh = std::max(1e-4f, dot3(wo, h));
+    const float ndl = std::max(1e-4f, dot3(n, out_wi));
+    const float a_eff = std::max(0.012f, r_eff * r_eff);
+    const float g1_l = smith_g1_ggx(ndl, a_eff);
+    const float ms_g = ggx_multiscatter_gain(ndv, r_eff, f0);
     const float F_h = clamp01(schlick_fresnel(vdh, f0) * sp.spec_weight + sp.clearcoat_weight * 0.72f * schlick_fresnel(vdh, 0.022f));
-    const float w_spec = std::clamp(F_h / p_spec, 0.05f, 1.25f);
+    const float w_spec = std::clamp((F_h * g1_l * ms_g) / p_spec, 0.05f, 1.35f);
     out_weight = {w_spec, w_spec, w_spec};
     return true;
   }
@@ -885,6 +1018,35 @@ bool sample_bsdf_scatter(
   }
   out_weight = clamp_v3(w, 0.0f, 0.98f);
   return true;
+}
+
+float eval_skin_micro_shadow(const HitInfo& hit, const PtRenderOptions& opt, const V3& wi) noexcept {
+  using M = bs::anatomy::BoneMaterialKind;
+  if (static_cast<M>(hit.mat_id) != M::HumanSkin || opt.skin_maps == nullptr ||
+      opt.skin_maps->face_res <= 8 || opt.skin_maps->face_height_u8.empty() ||
+      hit.v_uv < 0.22f || hit.v_uv > 0.84f) {
+    return 1.0f;
+  }
+  const float lz = dot3(wi, hit.n_shade);
+  if (lz <= 0.05f) return 1.0f;
+  const V3 tu_raw = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
+  if (len3(tu_raw) < 1e-3f) return 1.0f;
+  const V3 t_uv = norm3(tu_raw);
+  const V3 b_uv = norm3(cross3(hit.n_shade, t_uv));
+  const float inv_lz = 1.0f / std::max(0.32f, lz);
+  const float step_u = std::clamp(dot3(wi, t_uv) * inv_lz * 0.00038f, -0.0014f, 0.0014f);
+  const float step_v = std::clamp(dot3(wi, b_uv) * inv_lz * 0.00038f, -0.0014f, 0.0014f);
+  const int res = opt.skin_maps->face_res;
+  const float h0 = sample_u8_bilinear(opt.skin_maps->face_height_u8, res, hit.u_uv, hit.v_uv);
+  float occ_max = 0.0f;
+  for (int s = 1; s <= 3; ++s) {
+    const float fs = static_cast<float>(s);
+    const float hs = sample_u8_bilinear(opt.skin_maps->face_height_u8, res,
+                                        std::clamp(hit.u_uv + step_u * fs, 0.002f, 0.998f),
+                                        std::clamp(hit.v_uv + step_v * fs, 0.002f, 0.998f));
+    occ_max = std::max(occ_max, (hs - h0 - 0.065f * fs) * 2.8f);
+  }
+  return 1.0f - clamp01(occ_max) * 0.58f;
 }
 
 }  // namespace bs::render::pt_detail

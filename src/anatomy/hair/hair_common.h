@@ -164,8 +164,22 @@ struct HeadSurfaceCollider {
   }
 };
 
+/// Emits one native cylindrical BVH hair fiber polyline directly into `dst.hair_curves` (Phase H3!).
+void emit_native_hair_curve(
+    ProceduralBoneMesh& dst,
+    const std::vector<V3>& spine,
+    float base_radius_m,
+    uint8_t mat_u8,
+    uint8_t joint_a,
+    uint8_t joint_b,
+    float joint_wa,
+    float root_ao_01,
+    float tip_ao_01,
+    float strand_lum_jitter);
+
 /// Emits one smooth 3-sided tapered 3D strand prism with Bishop parallel transport, exact 3D tangent
 /// encoded in `vertex_fiber_oct` (for Marschner R/TT/TRT shading), and root-to-tip depth AO!
+/// Also populates `dst.hair_curves` for keratin strands when `emit_curve == true`.
 void emit_tapered_strand_tube(
     ProceduralBoneMesh& dst,
     const std::vector<V3>& spine,
@@ -177,7 +191,8 @@ void emit_tapered_strand_tube(
     float joint_wa,
     float root_ao_01,
     float tip_ao_01,
-    float strand_lum_jitter);
+    float strand_lum_jitter,
+    bool emit_curve = true);
 
 enum class GatherKind : uint8_t { None = 0u, HighPonytail = 1u, LowBun = 2u, HighMessyBun = 3u, SideBraid = 4u };
 

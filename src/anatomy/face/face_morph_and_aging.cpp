@@ -617,12 +617,15 @@ void FaceHeadState::apply_identity_and_facs_morph() {
                              smoothstep01(head_c.z + 0.005f * h_scale, head_c.z + 0.042f * h_scale, p.z);
           p.y += 0.0014f * fh_w * lean_f * h_scale;
         }
-        // Soft graceful feminine oval chin taper matching Ref 2 & 3 (avoids sharp pointed V-chin!)
+        // Soft graceful feminine oval chin taper matching 2K transparent head cyan silhouette (rounds boxy lower chin corners!)
         if (genome.sex == BiologicalSex::Female && id.jaw_width <= -0.25f) {
           const float chin_env = (1.0f - smoothstep01(mouth_ctr.y - 0.022f * h_scale, mouth_ctr.y + 0.006f * h_scale, p.y)) *
-                                 smoothstep01(0.010f * h_scale, 0.034f * h_scale, ax) * ant_mask;
-          p.x -= sx * 0.0020f * chin_env * h_scale;
+                                 smoothstep01(0.008f * h_scale, 0.032f * h_scale, ax) * ant_mask;
+          p.x -= sx * 0.0033f * chin_env * h_scale;
           p.z += 0.0012f * chin_env * (1.0f - smoothstep01(0.010f * h_scale, 0.026f * h_scale, ax)) * h_scale;
+          const float chin_apex = (1.0f - smoothstep01(0.004f * h_scale, 0.020f * h_scale, ax)) *
+                                  std::exp(-std::pow((p.y - (chin_pt.y + 0.004f * h_scale)) / (0.011f * h_scale), 2.0f)) * ant_mask;
+          p.y -= 0.0012f * chin_apex * h_scale;
         }
         // Crisp submental chin-to-neck underside tuck (`p.y < chin_pt.y`, carves real jawline shadow above neck!)
         if (p.y < chin_pt.y + 0.008f * h_scale && p.y > chin_pt.y - 0.040f * h_scale && p.z > head_c.z) {
@@ -696,11 +699,16 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.x += sx * 0.0052f * nw_c * nose_al * smoothstep01(0.003f * h_scale, 0.014f * h_scale, ax) * h_scale;
       p.y -= 0.0062f * clampf(id.nose_length, -1.0f, 1.0f) * nose_al * h_scale;
       p.y += 0.0038f * clampf(id.nose_tip_tilt, -1.0f, 1.0f) * nose_al * (1.0f - smoothstep01(0.006f * h_scale, 0.016f * h_scale, ax)) * h_scale;
-      // Crisp anatomical alar-facial sulcus separating nostril wings from cheeks + refined narrow dorsal ridge!
-      const float alar_groove = std::exp(-std::pow((ax - 0.0195f * h_scale) / (0.0034f * h_scale), 2.0f)) *
+      // Crisp anatomical alar-facial sulcus separating nostril wings from cheeks, subtle concave nasion bridge
+      // transition between eyes & twin lower-lateral tip cartilage highlight domes (Phase H2 8K Hannah!)
+      const float alar_groove = std::exp(-std::pow((ax - 0.0190f * h_scale) / (0.0032f * h_scale), 2.0f)) *
                                 std::exp(-std::pow((p.y - (nose_tip.y + 0.001f * h_scale)) / (0.0065f * h_scale), 2.0f));
-      const float dorsal_crest = std::exp(-std::pow(ax / (0.0046f * h_scale), 2.0f)) * nose_br;
-      p.z += (-0.00165f * alar_groove + 0.00110f * dorsal_crest) * ant_mask * h_scale;
+      const float nasion_dip = std::exp(-std::pow(ax / (0.0085f * h_scale), 2.0f)) *
+                               std::exp(-std::pow((p.y - (eye_y + 0.0015f * h_scale)) / (0.0052f * h_scale), 2.0f));
+      const float dorsal_crest = std::exp(-std::pow(ax / (0.0044f * h_scale), 2.0f)) * nose_br * (1.0f - 0.70f * nasion_dip);
+      const float tip_dome = std::exp(-std::pow((ax - 0.0038f * h_scale) / (0.0036f * h_scale), 2.0f)) *
+                             std::exp(-std::pow((p.y - (nose_tip.y + 0.0015f * h_scale)) / (0.0045f * h_scale), 2.0f));
+      p.z += (-0.00205f * alar_groove - 0.00105f * nasion_dip + 0.00120f * dorsal_crest + 0.00055f * tip_dome) * ant_mask * h_scale;
     }
 
     // Upper/lower lip fullness, sculpted philtrum dimple + Cupid's bow + mentolabial sulcus & mouth width
@@ -724,19 +732,33 @@ void FaceHeadState::apply_identity_and_facs_morph() {
         p.y += (mouth_ctr.y - p.y) * 0.44f * near_stom * w_lips;
       }
     }
-    // Anatomical 3D philtrum dimple & columns (between subnasale and Cupid's bow) + mentolabial chin crease!
+    // Anatomical 3D philtrum dimple & twin columns (between subnasale and Cupid's bow) + mentolabial chin crease!
     if (ant_mask > 0.30f && ax < 0.024f * h_scale) {
       const float phil_y = std::exp(-std::pow((p.y - (mouth_ctr.y + 0.0135f * h_scale)) / (0.0065f * h_scale), 2.0f));
       if (phil_y > 0.02f) {
-        const float phil_dimple = std::exp(-std::pow(ax / (0.0038f * h_scale), 2.0f));
-        const float phil_cols   = std::exp(-std::pow((ax - 0.0062f * h_scale) / (0.0030f * h_scale), 2.0f));
-        p.z += (0.00036f * phil_cols - 0.00052f * phil_dimple) * phil_y * ant_mask * h_scale;
+        const float phil_dimple = std::exp(-std::pow(ax / (0.0036f * h_scale), 2.0f));
+        const float phil_cols   = std::exp(-std::pow((ax - 0.0058f * h_scale) / (0.0028f * h_scale), 2.0f));
+        p.z += (0.00078f * phil_cols - 0.00086f * phil_dimple) * phil_y * ant_mask * h_scale;
       }
       const float ml_y = std::exp(-std::pow((p.y - (mouth_ctr.y - 0.0155f * h_scale)) / (0.0052f * h_scale), 2.0f));
       if (ml_y > 0.02f) {
         const float ml_x = std::exp(-std::pow(ax / (0.016f * h_scale), 2.0f));
         p.z -= 0.00145f * ml_y * ml_x * ant_mask * h_scale;
       }
+    }
+    // Phase H2 Graceful Adult Cervical SCM Tendon Relief + Suprasternal (Jugular) Notch above collarbone!
+    if (p.y < chin_pt.y - 0.026f * h_scale && p.y > neck_y_min + 0.018f * h_scale &&
+        p.z > head_c.z - 0.006f * h_scale && ax < 0.062f * h_scale) {
+      const float scm_v = smoothstep01(neck_y_min + 0.018f * h_scale, neck_y_min + 0.040f * h_scale, p.y) *
+                          (1.0f - smoothstep01(chin_pt.y - 0.044f * h_scale, chin_pt.y - 0.026f * h_scale, p.y)) * w_head_zone;
+      const float y_frac = clamp01((p.y - neck_y_min) / std::max(0.03f * h_scale, chin_pt.y - neck_y_min));
+      // Sternocleidomastoid tendons converge diagonally in a graceful V toward the medial clavicles!
+      const float scm_x_ref = (0.011f + 0.034f * y_frac) * h_scale;
+      const float scm_ridge = std::exp(-std::pow((ax - scm_x_ref) / (0.0075f * h_scale), 2.0f));
+      const float jug_notch = std::exp(-std::pow(ax / (0.0115f * h_scale), 2.0f)) *
+                              (1.0f - smoothstep01(0.18f, 0.56f, y_frac));
+      const float scm_amp = (1.0f - 0.45f * clamp01((age_f - 55.0f) / 35.0f)) * ant_mask;
+      p.z += (0.00145f * scm_ridge - 0.00220f * jug_notch) * scm_v * scm_amp * h_scale;
     }
     // Crisp recessed 3D oral commissure dimples at mouth corners (gives closed lips authentic sculptural corner shadow!)
     if (w_corner > 0.04f && ant_mask > 0.30f) {
@@ -749,7 +771,8 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     // Bilateral auricular projection & anatomical brow-to-nose-base ear elevation (raises low BFAC0001 ears +9.5 mm
     // on young adults so helix aligns with brow & earlobe aligns with nasal base 1:1 to 2K transparent head scan!)
     if (w_ear > 0.02f) {
-      p.x += sx * (0.0055f * clampf(id.ear_projection, -1.0f, 1.0f) - 0.0022f) * w_ear * h_scale;
+      const float ear_tuck = (genome.sex == BiologicalSex::Female) ? 0.0038f : 0.0022f;
+      p.x += sx * (0.0055f * clampf(id.ear_projection, -1.0f, 1.0f) - ear_tuck) * w_ear * h_scale;
       p.y += 0.0095f * w_ear * (1.0f - clamp01((age_f - 30.0f) / 40.0f)) * h_scale;
     }
 

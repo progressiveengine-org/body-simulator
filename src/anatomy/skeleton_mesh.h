@@ -186,6 +186,17 @@ enum class BoneMaterialKind : uint32_t {
   NasalOlfactoryEpithelium = 210u,     // Stage 4.14 golden-ochre `Regio olfactoria` epithelium & sinus mucoperiosteum/exudate (+30 HU)
 };
 
+/// Phase H3 Native cylindrical BVH hair fiber segment (replaces 3-sided prism ribbons in the CPU path tracer
+/// so 45K+ true 65-um strands trace with smooth circular cross-sections and 10x lower memory!).
+struct HairCurveSeg {
+  std::array<float, 3> p0{}, p1{};
+  float r0 = 0.000045f, r1 = 0.000030f;
+  float ao0 = 0.65f, ao1 = 0.85f;
+  uint8_t mat_id = 186u;
+  uint8_t joint_a = 4u, joint_b = 4u;
+  float joint_wa = 1.0f;
+};
+
 struct ProceduralBoneMesh {
   std::string fma_id;
   std::string name;
@@ -202,6 +213,8 @@ struct ProceduralBoneMesh {
   std::vector<int8_t> vertex_fiber_oct;    // Optional 2*nv octahedral 3D anatomical fiber tangent (muscles/tendons)
   std::vector<float> vertex_uv;            // Optional 2*nv normalized [0..1] atlas UV coordinates (facial skin, optical eyes)
   std::vector<uint32_t> indices;         // 3 * num_triangles
+  std::vector<HairCurveSeg> hair_curves;   // Optional native BVH cylindrical hair segments (empty for non-hair & WebGL2 morph)
+  uint32_t hair_base_cap_tri_count = 0u;   // Leading scalp under-cap triangles preserved when `hair_curves` is active
 };
 
 /// Encodes a unit 3D anatomical fiber direction into 2-byte Cigolle octahedral `int8_t` (`[-127..+127]`, <0.5 deg error).

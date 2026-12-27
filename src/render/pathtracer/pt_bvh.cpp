@@ -197,44 +197,137 @@ inline bool intersect_triangle_mt(
   return true;
 }
 
-}  // namespace
+constexpr uint32_t kHairSegFlag = 0x80000000u;
 
-PtScene build_pathtracer_scene_from_triangles(std::vector<PtTriangle> tris) {
+/// Phase H3 Exact Analytical Ray vs Tapered Cylindrical Hair Fiber (`PtHairSeg`, Woop/Phantom cylinder):
+/// Returns exact cylindrical surface hit `t`, axial parameter `s in [0..1]`, signed cross-section impact
+/// parameter `h in [-1..+1]` (for Chiang 2016 azimuthal Fresnel/Snell optics!), smooth circular normal `n_cyl` & tangent!
+inline bool intersect_hair_seg(
+    const PtHairSeg& seg,
+    const Ray& r,
+    float max_t,
+    float& out_t,
+    float& out_s,
+    float& out_h,
+    V3& out_n,
+    V3& out_tang) noexcept {
+  const V3 p0 = to_v3(seg.p0);
+  const V3 a = to_v3(seg.p1) - p0;
+  const float len_sq = dot3(a, a);
+  if (len_sq < 1e-12f) return false;
+  const float inv_len = 1.0f / std::sqrt(len_sq);
+  const V3 tang = a * inv_len;
+  const float dd = dot3(r.dir, tang);
+  const float a_q = 1.0f - dd * dd;
+  if (a_q < 1e-6f) return false;
+
+  const V3 w0 = r.orig - p0;
+  const float w_dot_t = dot3(w0, tang);
+  const V3 d_perp = r.dir - tang * dd;
+  const V3 w_perp = w0 - tang * w_dot_t;
+  const float t_mid = -dot3(w_perp, d_perp) / a_q;
+  const float inv_sin = 1.0f / std::sqrt(a_q);
+  const float r_max = std::max(seg.r0, seg.r1);
+  if (t_mid + r_max * inv_sin <= r.tmin || t_mid - r_max * inv_sin >= max_t) return false;
+
+  const float s_mid = (w_dot_t + t_mid * dd) * inv_len;
+  if (s_mid < -0.025f || s_mid > 1.025f) return false;
+  const float s_c = clamp01(s_mid);
+  const float r_s = seg.r0 + s_c * (seg.r1 - seg.r0);
+  const V3 q_perp = w_perp + d_perp * t_mid;
+  const float dist2 = dot3(q_perp, q_perp);
+  if (dist2 >= r_s * r_s) return false;
+
+  const float dt = std::sqrt(std::max(0.0f, r_s * r_s - dist2)) * inv_sin;
+  float t_hit = t_mid - dt;
+  if (t_hit <= r.tmin) t_hit = t_mid + dt;
+  if (t_hit <= r.tmin || t_hit >= max_t) return false;
+
+  const float s_hit = clamp01((w_dot_t + t_hit * dd) * inv_len);
+  const float r_hit = std::max(1e-6f, seg.r0 + s_hit * (seg.r1 - seg.r0));
+  const V3 p_hit = r.orig + r.dir * t_hit;
+  V3 rad_v = p_hit - (p0 + a * s_hit);
+  rad_v = rad_v - tang * dot3(rad_v, tang);
+  V3 n_cyl = (len3(rad_v) > 1e-8f) ? norm3(rad_v) : norm3(-d_perp);
+  if (dot3(n_cyl, r.dir) > 0.0f) n_cyl = -n_cyl;
+
+  const V3 side = cross3(tang, r.dir) * inv_sin;
+  out_t = t_hit;
+  out_s = s_hit;
+  out_h = std::clamp(dot3(q_perp, side) / r_hit, -1.0f, 1.0f);
+  out_n = n_cyl;
+  out_tang = tang;
+  return true;
+}
+
+PtScene build_pathtracer_scene_from_primitives(
+    std::vector<PtTriangle> tris,
+    std::vector<PtHairSeg> hair_segs) {
   const auto t0 = std::chrono::steady_clock::now();
   PtScene sc{};
   sc.tris = std::move(tris);
+  sc.hair_segs = std::move(hair_segs);
   const size_t nt = sc.tris.size();
-  if (nt == 0u) return sc;
+  const size_t nh = sc.hair_segs.size();
+  const size_t np = nt + nh;
+  if (np == 0u) return sc;
 
-  sc.tri_indices.resize(nt);
+  sc.tri_indices.resize(np);
   std::iota(sc.tri_indices.begin(), sc.tri_indices.end(), 0u);
 
-  std::vector<V3> centroids(nt);
-  std::vector<Aabb> tri_aabbs(nt);
+  std::vector<V3> centroids(np);
+  std::vector<Aabb> prim_aabbs(np);
   Aabb glob{};
   for (size_t i = 0u; i < nt; ++i) {
     const V3 a = to_v3(sc.tris[i].p0);
     const V3 b = to_v3(sc.tris[i].p1);
     const V3 c = to_v3(sc.tris[i].p2);
     centroids[i] = (a + b + c) * (1.0f / 3.0f);
-    tri_aabbs[i].grow(a);
-    tri_aabbs[i].grow(b);
-    tri_aabbs[i].grow(c);
-    glob.grow(tri_aabbs[i]);
+    prim_aabbs[i].grow(a);
+    prim_aabbs[i].grow(b);
+    prim_aabbs[i].grow(c);
+    glob.grow(prim_aabbs[i]);
+  }
+  for (size_t j = 0u; j < nh; ++j) {
+    const auto& seg = sc.hair_segs[j];
+    const V3 a = to_v3(seg.p0);
+    const V3 b = to_v3(seg.p1);
+    const float ra = seg.r0 + 1.5e-5f;
+    const float rb = seg.r1 + 1.5e-5f;
+    const size_t pi = nt + j;
+    centroids[pi] = (a + b) * 0.5f;
+    prim_aabbs[pi].grow(a - V3{ra, ra, ra});
+    prim_aabbs[pi].grow(a + V3{ra, ra, ra});
+    prim_aabbs[pi].grow(b - V3{rb, rb, rb});
+    prim_aabbs[pi].grow(b + V3{rb, rb, rb});
+    glob.grow(prim_aabbs[pi]);
   }
   sc.bmin = {glob.mn.x, glob.mn.y, glob.mn.z};
   sc.bmax = {glob.mx.x, glob.mx.y, glob.mx.z};
 
-  sc.nodes.reserve(nt * 2u);
+  sc.nodes.reserve(np * 2u);
   PtBvhNode root{};
   root.left_first = 0u;
-  root.tri_count = static_cast<uint32_t>(nt);
+  root.tri_count = static_cast<uint32_t>(np);
   sc.nodes.push_back(root);
-  build_bvh_recursive(sc, centroids, tri_aabbs, 0u);
+  build_bvh_recursive(sc, centroids, prim_aabbs, 0u);
+
+  // Tag native hair curve indices with `kHairSegFlag` after SAH partitioning so `build_bvh_recursive` stays branchless!
+  for (uint32_t& idx : sc.tri_indices) {
+    if (idx >= static_cast<uint32_t>(nt)) {
+      idx = kHairSegFlag | (idx - static_cast<uint32_t>(nt));
+    }
+  }
 
   const auto t1 = std::chrono::steady_clock::now();
   sc.bvh_build_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
   return sc;
+}
+
+}  // namespace
+
+PtScene build_pathtracer_scene_from_triangles(std::vector<PtTriangle> tris) {
+  return build_pathtracer_scene_from_primitives(std::move(tris), {});
 }
 
 PtScene build_pathtracer_scene(
@@ -242,11 +335,36 @@ PtScene build_pathtracer_scene(
     PtEnvPreset env_preset,
     float floor_y_m) {
   std::vector<PtTriangle> tris;
+  std::vector<PtHairSeg> hair_segs;
   size_t est_tris = 0u;
-  for (const auto& p : skel.parts) est_tris += p.indices.size() / 3u;
-  tris.reserve(est_tris + (env_preset == PtEnvPreset::None ? 0u : 2200u));
-
+  size_t est_hair = 0u;
   for (const auto& p : skel.parts) {
+    est_hair += p.hair_curves.size();
+    est_tris += p.hair_curves.empty() ? (p.indices.size() / 3u) : static_cast<size_t>(p.hair_base_cap_tri_count + 256u);
+  }
+  tris.reserve(est_tris + (env_preset == PtEnvPreset::None ? 0u : 2200u));
+  hair_segs.reserve(est_hair);
+
+  using M = bs::anatomy::BoneMaterialKind;
+  for (const auto& p : skel.parts) {
+    const bool use_native_curves = !p.hair_curves.empty();
+    if (use_native_curves) {
+      for (const auto& cs : p.hair_curves) {
+        const V3 a = to_v3(cs.p0);
+        const V3 b = to_v3(cs.p1);
+        if (!is_finite3(a) || !is_finite3(b)) continue;
+        if (len3(b - a) < 1e-6f) continue;
+        PtHairSeg hs{};
+        hs.p0 = cs.p0;
+        hs.p1 = cs.p1;
+        hs.r0 = std::max(1.5e-5f, cs.r0);
+        hs.r1 = std::max(1.5e-5f, cs.r1);
+        hs.ao0 = cs.ao0;
+        hs.ao1 = cs.ao1;
+        hs.mat_id = cs.mat_id;
+        hair_segs.push_back(hs);
+      }
+    }
     const size_t nv = p.positions.size() / 3u;
     if (nv < 3u || p.indices.size() < 3u) continue;
     const bool has_n = (p.normals.size() == nv * 3u);
@@ -265,7 +383,15 @@ PtScene build_pathtracer_scene(
       const uint8_t mat_id = has_vm ? p.vertex_material[ia] : def_m;
       // Skip raster-only Eyelid Occlusion Shadow proxy shell (`EyeOcclusionShell = 199u`):
       // Monte Carlo path tracing computes TRUE physical eyelid occlusion naturally!
-      if (mat_id == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeOcclusionShell)) continue;
+      if (mat_id == static_cast<uint8_t>(M::EyeOcclusionShell)) continue;
+      // When Phase H3 native cylindrical hair curves are active on this part, replace coarse 3-sided strand prisms
+      // while preserving the scalp follicular under-base cap & non-keratin accessories (elastic ponytail tie)!
+      if (use_native_curves && (t / 3u) >= p.hair_base_cap_tri_count &&
+          (mat_id == static_cast<uint8_t>(M::HairStrand) ||
+           mat_id == static_cast<uint8_t>(M::HairStrandGray) ||
+           mat_id == static_cast<uint8_t>(M::HairVellusPeachFuzz))) {
+        continue;
+      }
 
       const V3 a{p.positions[ia * 3u], p.positions[ia * 3u + 1u], p.positions[ia * 3u + 2u]};
       const V3 b{p.positions[ib * 3u], p.positions[ib * 3u + 1u], p.positions[ib * 3u + 2u]};
@@ -311,7 +437,7 @@ PtScene build_pathtracer_scene(
   if (env_preset != PtEnvPreset::None) {
     append_pt_environment_triangles(env_preset, floor_y_m, tris);
   }
-  return build_pathtracer_scene_from_triangles(std::move(tris));
+  return build_pathtracer_scene_from_primitives(std::move(tris), std::move(hair_segs));
 }
 
 PtScene build_pathtracer_scene(const bs::anatomy::ProceduralSkeleton& skel) {
@@ -333,20 +459,39 @@ bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint6
   float best_t = ray.tmax;
   float best_u = 0.0f, best_v = 0.0f;
   uint32_t best_tri = 0u;
+  bool best_is_hair = false;
+  V3 best_hn{}, best_ht{};
   bool any = false;
 
   for (;;) {
     const PtBvhNode& node = scene.nodes[cur];
     if (node.tri_count > 0u) {
       for (uint32_t i = 0u; i < node.tri_count; ++i) {
-        const uint32_t ti = scene.tri_indices[node.left_first + i];
-        float th = 0.0f, u = 0.0f, v = 0.0f;
-        if (intersect_triangle_mt(scene.tris[ti], ray, best_t, th, u, v)) {
-          best_t = th;
-          best_u = u;
-          best_v = v;
-          best_tri = ti;
-          any = true;
+        const uint32_t raw_i = scene.tri_indices[node.left_first + i];
+        if ((raw_i & kHairSegFlag) != 0u) {
+          const uint32_t hi = raw_i & ~kHairSegFlag;
+          float th = 0.0f, sh = 0.0f, hh = 0.0f;
+          V3 hn{}, ht{};
+          if (intersect_hair_seg(scene.hair_segs[hi], ray, best_t, th, sh, hh, hn, ht)) {
+            best_t = th;
+            best_u = hh;
+            best_v = sh;
+            best_tri = hi;
+            best_is_hair = true;
+            best_hn = hn;
+            best_ht = ht;
+            any = true;
+          }
+        } else {
+          float th = 0.0f, u = 0.0f, v = 0.0f;
+          if (intersect_triangle_mt(scene.tris[raw_i], ray, best_t, th, u, v)) {
+            best_t = th;
+            best_u = u;
+            best_v = v;
+            best_tri = raw_i;
+            best_is_hair = false;
+            any = true;
+          }
         }
       }
       if (sp == 0) break;
@@ -376,6 +521,23 @@ bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint6
   }
 
   if (!any) return false;
+
+  if (best_is_hair) {
+    const PtHairSeg& hs = scene.hair_segs[best_tri];
+    out_hit.hit = true;
+    out_hit.t = best_t;
+    out_hit.tri_idx = kHairSegFlag | best_tri;
+    out_hit.pos = ray.orig + ray.dir * best_t;
+    out_hit.front_face = true;
+    out_hit.n_geom = best_hn;
+    out_hit.n_shade = best_hn;
+    out_hit.fiber = best_ht;
+    out_hit.u_uv = best_u;          // Exact signed fiber impact parameter `h in [-1..+1]` for Chiang 2016 BSDF!
+    out_hit.v_uv = 2.0f + best_v;   // `>= 2.0f` flags native cylindrical hair fiber!
+    out_hit.ao = hs.ao0 + (hs.ao1 - hs.ao0) * best_v;
+    out_hit.mat_id = hs.mat_id;
+    return true;
+  }
 
   const PtTriangle& tr = scene.tris[best_tri];
   const float w = 1.0f - best_u - best_v;
@@ -426,15 +588,16 @@ bool intersect_bvh_sss_exit(
     const PtBvhNode& node = scene.nodes[cur];
     if (node.tri_count > 0u) {
       for (uint32_t i = 0u; i < node.tri_count; ++i) {
-        const uint32_t ti = scene.tri_indices[node.left_first + i];
-        const uint8_t m = scene.tris[ti].mat_id;
+        const uint32_t raw_i = scene.tri_indices[node.left_first + i];
+        if ((raw_i & kHairSegFlag) != 0u) continue;
+        const uint8_t m = scene.tris[raw_i].mat_id;
         if (m != sss_mat_id && m != kSkin && m != kLip) continue;
         float th = 0.0f, u = 0.0f, v = 0.0f;
-        if (intersect_triangle_mt(scene.tris[ti], ray, best_t, th, u, v)) {
+        if (intersect_triangle_mt(scene.tris[raw_i], ray, best_t, th, u, v)) {
           best_t = th;
           best_u = u;
           best_v = v;
-          best_tri = ti;
+          best_tri = raw_i;
           any = true;
         }
       }
@@ -499,8 +662,16 @@ bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) n
     const PtBvhNode& node = scene.nodes[cur];
     if (node.tri_count > 0u) {
       for (uint32_t i = 0u; i < node.tri_count; ++i) {
-        const uint32_t ti = scene.tri_indices[node.left_first + i];
-        const uint8_t m = scene.tris[ti].mat_id;
+        const uint32_t raw_i = scene.tri_indices[node.left_first + i];
+        if ((raw_i & kHairSegFlag) != 0u) {
+          const PtHairSeg& hs = scene.hair_segs[raw_i & ~kHairSegFlag];
+          if (hs.mat_id == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::HairVellusPeachFuzz)) continue;
+          float th = 0.0f, sh = 0.0f, hh = 0.0f;
+          V3 hn{}, ht{};
+          if (intersect_hair_seg(hs, ray, ray.tmax, th, sh, hh, hn, ht)) return true;
+          continue;
+        }
+        const uint8_t m = scene.tris[raw_i].mat_id;
         // Transparent refractive cornea/tear/lens shells & translucent 40-um vellus peach-fuzz transmit direct shadow rays!
         if (m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome) ||
             m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus) ||
@@ -510,7 +681,7 @@ bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) n
           continue;
         }
         float th = 0.0f, u = 0.0f, v = 0.0f;
-        if (intersect_triangle_mt(scene.tris[ti], ray, ray.tmax, th, u, v)) return true;
+        if (intersect_triangle_mt(scene.tris[raw_i], ray, ray.tmax, th, u, v)) return true;
       }
       if (sp == 0) break;
       cur = stack[--sp];
