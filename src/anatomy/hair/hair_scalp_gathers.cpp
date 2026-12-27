@@ -26,18 +26,17 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
           scalp_mesh, band_sp, 0.0042f * h_scale, 1.35f,
           static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), 4u, 4u, 1.0f, 0.18f, 0.22f, 0.0f);
     }
-    const size_t n_tail = static_cast<size_t>(std::max(180.0f, 580.0f * dens_sc));
+    const size_t n_tail = static_cast<size_t>(std::max(240.0f, 840.0f * dens_sc));
     std::vector<V3> spine;
     for (size_t ti = 0; ti < n_tail; ++ti) {
       const uint32_t seed = 0x51A7u + static_cast<uint32_t>(ti * 374761393u);
       const float ang = rand01(seed + 1u) * 2.0f * kPi;
-      const float rr = std::sqrt(rand01(seed + 2u)) * 0.024f * h_scale;
+      const float rr = std::sqrt(rand01(seed + 2u)) * 0.022f * h_scale;
       const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
-      const float t_len = (0.27f + 0.12f * rand01(seed + 3u)) * h_scale;
-      const float flare = (0.042f + 0.046f * rand01(seed + 4u)) * h_scale;
-      // Reference Photos 2 & 3: full lush golden-blonde ponytail cascades visibly behind viewer's RIGHT neck (`+X`)!
-      const float side_peek = ((ti % 7u != 0u) ? (0.044f + 0.042f * rand01(seed + 8u))
-                                               : (-0.022f - 0.016f * rand01(seed + 8u))) * h_scale;
+      const float t_len = (0.25f + 0.11f * rand01(seed + 3u)) * h_scale;
+      const float flare = (0.036f + 0.040f * rand01(seed + 4u)) * h_scale;
+      // Reference Photos 2 & 3: full silky golden-blonde ponytail cascades strictly behind viewer's RIGHT neck (`+X`, ZERO left-ear ropes!)
+      const float side_peek = (0.034f + 0.046f * rand01(seed + 8u)) * h_scale;
       const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
       constexpr int kTS = 11;
       spine.clear();
@@ -45,10 +44,10 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       for (int k = 0; k <= kTS; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
         // Graceful elevated puff out of elastic band -> cascading freely behind right ear & neck!
-        const float y_drop = -t_len * std::pow(u, 1.36f) + 0.032f * h_scale * std::sin(u * kPi) * (1.0f - 0.65f * u);
+        const float y_drop = -t_len * std::pow(u, 1.36f) + 0.024f * h_scale * std::sin(u * kPi) * (1.0f - 0.65f * u);
         const float z_out = -(0.036f * std::pow(u, 0.55f) + 0.010f * u) * h_scale;
         const float spread = flare * std::sin(std::min(1.0f, u * 1.30f) * 0.5f * kPi);
-        const float wave_x = std::sin(u * 2.8f * kPi + w_ph) * 0.0075f * h_scale * u + side_peek * std::pow(u, 1.25f);
+        const float wave_x = std::sin(u * 2.8f * kPi + w_ph) * 0.0065f * h_scale * u + side_peek * std::pow(u, 1.25f);
         V3 q = r0 + V3{std::cos(ang) * spread + wave_x, y_drop, z_out + std::sin(ang) * spread * 0.45f};
         if (q.y > head_c.y - 0.13f * h_scale) q = collider.push_outside(q, 0.004f * h_scale);
         spine.push_back(q);
@@ -58,9 +57,9 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const uint8_t s_mat = pick_strand_mat(seed, tie_pt, false);
       const bool tail_fly = (ti % 9u == 0u);
       emit_tapered_strand_tube(
-          scalp_mesh, spine, (tail_fly ? 0.0010f : 0.0018f) * shaft_scale * h_scale,
-          tail_fly ? 1.0f : 1.45f, s_mat, 4u, 3u, 0.70f,
-          0.44f, 0.94f, rand_signed(seed + 7u) * 0.10f);
+          scalp_mesh, spine, (tail_fly ? 0.00058f : 0.00096f) * shaft_scale * h_scale,
+          tail_fly ? 1.0f : 1.35f, s_mat, 4u, 3u, 0.70f,
+          0.42f, 0.92f, rand_signed(seed + 7u) * 0.10f);
       ++res.scalp_strands;
     }
   } else if (cfg.gather == GatherKind::LowBun) {

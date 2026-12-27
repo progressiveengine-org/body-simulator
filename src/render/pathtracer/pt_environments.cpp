@@ -184,24 +184,27 @@ void add_birch_tree(
     uint32_t seed) {
   using namespace pt_env_mat;
   uint32_t s = seed;
-  // Slightly leaning white birch trunk (2 segments)
+  // Slender leaning European silver-birch trunk (2 segments + fine secondary twigs!)
   const float lean_x = (env_rand(s) - 0.5f) * 0.16f;
   const float lean_z = (env_rand(s) - 0.5f) * 0.14f;
   const F3 base{cx, floor_y, cz};
   const F3 mid{cx + lean_x * 0.5f, floor_y + height_m * 0.52f, cz + lean_z * 0.5f};
   const F3 top{cx + lean_x, floor_y + height_m * 0.92f, cz + lean_z};
-  add_cylinder(out, base, mid, 0.135f, 0.095f, 8, kBirchBark);
-  add_cylinder(out, mid, top, 0.095f, 0.042f, 8, kBirchBark);
+  add_cylinder(out, base, mid, 0.088f, 0.064f, 8, kBirchBark);
+  add_cylinder(out, mid, top, 0.064f, 0.028f, 8, kBirchBark);
 
-  // 7 primary birch boughs radiating upward & outward
-  for (int b = 0; b < 7; ++b) {
-    const float frac = 0.36f + 0.08f * static_cast<float>(b);
+  // 8 primary birch boughs + secondary forks radiating upward & outward
+  for (int b = 0; b < 8; ++b) {
+    const float frac = 0.34f + 0.075f * static_cast<float>(b);
     const float ang = static_cast<float>(b) * 2.39996f + env_rand(s) * 0.45f;
     const float blen = crown_rad * (0.72f + 0.42f * env_rand(s));
     const F3 b0{cx + lean_x * frac, floor_y + height_m * frac, cz + lean_z * frac};
     const F3 b1{b0[0] + std::cos(ang) * blen, b0[1] + blen * (0.48f + 0.25f * env_rand(s)),
                 b0[2] + std::sin(ang) * blen};
-    add_cylinder(out, b0, b1, 0.036f, 0.012f, 5, kBirchBark);
+    add_cylinder(out, b0, b1, 0.024f, 0.008f, 5, kBirchBark);
+    const F3 b2{b1[0] + std::cos(ang + 0.55f) * blen * 0.42f, b1[1] + blen * 0.18f,
+                b1[2] + std::sin(ang + 0.55f) * blen * 0.42f};
+    add_cylinder(out, b1, b2, 0.009f, 0.004f, 4, kBirchBark);
   }
 
   // 1,050 delicate fine spring silver-birch leaf cards (2.8..5.2 cm) in a lush airy European spring canopy!
@@ -230,21 +233,20 @@ void add_birch_tree(
   }
 }
 
-/// Adds a smooth rounded organic distant pedestrian figure (cylindrical limbs, tapered coat, oval head)
-/// so courtyard background people dissolve naturally into f/2.0 optical Bokeh (ZERO blocky robot boxes)!
-void add_distant_person(std::vector<PtTriangle>& out, float x, float floor_y, float z, float h_m, float jacket_tag) {
+/// Adds a natural angled conversing pedestrian figure (turned slightly toward partner, tapered stride, relaxed arms!)
+void add_distant_person(std::vector<PtTriangle>& out, float x, float floor_y, float z, float h_m, float jacket_tag, float face_sign) {
   using namespace pt_env_mat;
-  // Tapered denim trouser legs
-  add_cylinder(out, {x - 0.075f, floor_y, z}, {x - 0.065f, floor_y + h_m * 0.48f, z}, 0.055f, 0.072f, 8, kDistantFigureCloth, 0.14f);
-  add_cylinder(out, {x + 0.075f, floor_y, z}, {x + 0.065f, floor_y + h_m * 0.48f, z}, 0.055f, 0.072f, 8, kDistantFigureCloth, 0.14f);
-  // Tapered jacket torso + relaxed sleeves
-  add_cylinder(out, {x, floor_y + h_m * 0.45f, z}, {x, floor_y + h_m * 0.82f, z}, 0.155f, 0.190f, 10, kDistantFigureCloth, jacket_tag);
-  add_cylinder(out, {x - 0.18f, floor_y + h_m * 0.79f, z}, {x - 0.20f, floor_y + h_m * 0.48f, z + 0.04f}, 0.055f, 0.042f, 7, kDistantFigureCloth, jacket_tag);
-  add_cylinder(out, {x + 0.18f, floor_y + h_m * 0.79f, z}, {x + 0.20f, floor_y + h_m * 0.48f, z + 0.04f}, 0.055f, 0.042f, 7, kDistantFigureCloth, jacket_tag);
-  // Neck, smooth rounded head & dark hair cap (dissolves naturally into authentic pedestrian Bokeh!)
-  add_cylinder(out, {x, floor_y + h_m * 0.81f, z}, {x, floor_y + h_m * 0.88f, z}, 0.052f, 0.048f, 8, kDistantFigureCloth, 0.76f);
-  add_cylinder(out, {x, floor_y + h_m * 0.87f, z}, {x, floor_y + h_m * 0.97f, z}, 0.078f, 0.070f, 10, kDistantFigureCloth, 0.78f);
-  add_cylinder(out, {x, floor_y + h_m * 0.945f, z - 0.006f}, {x, floor_y + h_m * 1.005f, z - 0.008f}, 0.081f, 0.056f, 10, kDistantFigureCloth, 0.09f);
+  // Natural slight stance stride + tapered denim/chino trouser legs
+  add_cylinder(out, {x - 0.060f, floor_y, z - 0.025f * face_sign}, {x - 0.052f, floor_y + h_m * 0.47f, z}, 0.042f, 0.058f, 8, kDistantFigureCloth, 0.14f);
+  add_cylinder(out, {x + 0.064f, floor_y, z + 0.030f * face_sign}, {x + 0.052f, floor_y + h_m * 0.47f, z}, 0.042f, 0.058f, 8, kDistantFigureCloth, 0.14f);
+  // Natural tailored coat/jacket torso slightly angled toward conversation partner
+  add_cylinder(out, {x, floor_y + h_m * 0.44f, z}, {x + 0.015f * face_sign, floor_y + h_m * 0.80f, z}, 0.115f, 0.135f, 10, kDistantFigureCloth, jacket_tag);
+  add_cylinder(out, {x - 0.125f, floor_y + h_m * 0.77f, z}, {x - 0.115f + 0.045f * face_sign, floor_y + h_m * 0.50f, z + 0.05f}, 0.040f, 0.030f, 7, kDistantFigureCloth, jacket_tag);
+  add_cylinder(out, {x + 0.125f, floor_y + h_m * 0.77f, z}, {x + 0.115f + 0.040f * face_sign, floor_y + h_m * 0.50f, z + 0.04f}, 0.040f, 0.030f, 7, kDistantFigureCloth, jacket_tag);
+  // Neck, smooth rounded head & dark hair cap tilted gently toward partner
+  add_cylinder(out, {x + 0.015f * face_sign, floor_y + h_m * 0.80f, z}, {x + 0.020f * face_sign, floor_y + h_m * 0.87f, z}, 0.046f, 0.042f, 8, kDistantFigureCloth, 0.76f);
+  add_cylinder(out, {x + 0.022f * face_sign, floor_y + h_m * 0.86f, z}, {x + 0.026f * face_sign, floor_y + h_m * 0.96f, z}, 0.070f, 0.064f, 10, kDistantFigureCloth, 0.78f);
+  add_cylinder(out, {x + 0.020f * face_sign, floor_y + h_m * 0.935f, z - 0.005f}, {x + 0.022f * face_sign, floor_y + h_m * 0.995f, z - 0.008f}, 0.074f, 0.052f, 10, kDistantFigureCloth, 0.09f);
 }
 
 /// Builds a 3-story recessed glass window bay with dark mullions & subtle horizontal blinds.
@@ -331,31 +333,31 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
     }
   }
 
-  // 4. Rear 2-Story Precast Concrete Wing (`z = -11.5 m`) with horizontal dark ribbon windows & roofline at eye level!
+  // 4. Rear 2-Story Precast Concrete Wing (`z = -11.5 m`, lowered roofline so crisp spring sky peeks cleanly over roof!)
   const float rw_z = -11.5f;
-  add_box(out, -1.5f, plaza_y, rw_z - 2.5f, 9.5f, plaza_y + 4.15f, rw_z, kConcreteFacade, 0.40f);
-  for (float ly : {2.10f, 4.08f}) {
-    add_box(out, -1.5f, plaza_y + ly - 0.10f, rw_z - 0.1f, 9.5f, plaza_y + ly + 0.18f, rw_z + 0.16f, kConcreteFacade, 0.48f);
+  add_box(out, -1.5f, plaza_y, rw_z - 2.5f, 9.5f, plaza_y + 3.05f, rw_z, kConcreteFacade, 0.40f);
+  for (float ly : {1.88f, 3.00f}) {
+    add_box(out, -1.5f, plaza_y + ly - 0.08f, rw_z - 0.1f, 9.5f, plaza_y + ly + 0.12f, rw_z + 0.14f, kConcreteFacade, 0.48f);
   }
   // Ground-floor dark glass entrance w/ subtle aluminum door mullions & push bars + 2nd-story ribbon windows!
-  add_box(out, -0.5f, plaza_y, rw_z - 0.35f, 8.5f, plaza_y + 2.02f, rw_z + 0.02f, kDarkWindowFrame, 0.10f, 0.70f);
+  add_box(out, -0.5f, plaza_y, rw_z - 0.35f, 8.5f, plaza_y + 1.82f, rw_z + 0.02f, kDarkWindowFrame, 0.10f, 0.70f);
   for (float dx : {0.45f, 1.55f, 2.65f, 3.75f}) {
-    add_box(out, dx - 0.035f, plaza_y, rw_z - 0.04f, dx + 0.035f, plaza_y + 2.02f, rw_z + 0.05f, kClinicStainless, 0.5f, 0.85f);
+    add_box(out, dx - 0.035f, plaza_y, rw_z - 0.04f, dx + 0.035f, plaza_y + 1.82f, rw_z + 0.05f, kClinicStainless, 0.5f, 0.85f);
   }
-  add_box(out, 0.55f, plaza_y + 0.92f, rw_z + 0.03f, 2.55f, plaza_y + 0.97f, rw_z + 0.08f, kClinicStainless, 0.5f, 0.90f);
+  add_box(out, 0.55f, plaza_y + 0.88f, rw_z + 0.03f, 2.55f, plaza_y + 0.93f, rw_z + 0.08f, kClinicStainless, 0.5f, 0.90f);
   for (int bx = 0; bx < 5; ++bx) {
     const float wx0 = -0.35f + static_cast<float>(bx) * 1.72f;
-    add_building_window_bay(out, wx0, wx0 + 1.52f, plaza_y + 2.38f, plaza_y + 3.82f, rw_z + 0.02f, true, false, 0.0f, 0.0f, 0.0f);
+    add_building_window_bay(out, wx0, wx0 + 1.52f, plaza_y + 2.05f, plaza_y + 2.88f, rw_z + 0.02f, true, false, 0.0f, 0.0f, 0.0f);
   }
 
   // 5. Spring Silver-Birch Trees framed cleanly behind Lukas (pushed back so delicate leaves melt into f/2.0 Bokeh!)
   add_birch_tree(out, -1.72f, plaza_y, -5.25f, 4.80f, 1.30f, 0x104A51u);
-  add_birch_tree(out,  1.25f, plaza_y, -8.45f, 5.20f, 1.40f, 0x104A97u);
-  add_birch_tree(out,  1.95f, plaza_y + 1.55f, -4.45f, 2.80f, 1.15f, 0x104AE3u);  // Upper-right spring foliage frame!
+  add_birch_tree(out,  1.85f, plaza_y, -8.85f, 5.20f, 1.40f, 0x104A97u);
+  add_birch_tree(out,  2.15f, plaza_y + 1.55f, -4.45f, 2.80f, 1.15f, 0x104AE3u);  // Upper-right spring foliage frame!
 
-  // 6. Two soft-focus conversing pedestrians standing in the right courtyard plaza (man brown jacket + woman dark jacket!)
-  add_distant_person(out, 1.72f, plaza_y, -10.25f, 1.76f, 0.42f);
-  add_distant_person(out, 2.28f, plaza_y, -10.45f, 1.66f, 0.18f);
+  // 6. Two soft-focus conversing pedestrians standing deep in the right courtyard plaza (creamy f/2.0 Bokeh silhouettes!)
+  add_distant_person(out, 1.78f, plaza_y, -12.60f, 1.74f, 0.48f,  1.0f);
+  add_distant_person(out, 2.34f, plaza_y, -12.80f, 1.64f, 0.18f, -1.0f);
 }
 
 /// Environment 2: Bright Overcast European Hospital / School Infirmary Clinic (Hannah Moeller References!).
@@ -412,6 +414,13 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
       const float ty = win_y0 + (win_y1 - win_y0) * fy;
       add_box(out, xL - 0.06f, ty - 0.024f, wz[0], xL + 0.03f, ty + 0.024f, wz[1], kClinicWhiteCabinet);
     }
+    // Crisp German tilt-turn white window latch handle on center mullion!
+    add_box(out, xL + 0.02f, win_y0 + 0.46f, zm - 0.014f, xL + 0.058f, win_y0 + 0.58f, zm + 0.014f, kClinicWhiteCabinet, 0.85f);
+  }
+  // White ribbed clinic wall radiator panel directly under the left hospital windows (iconic Ref 2/3 lower-left detail!)
+  for (int rib = 0; rib < 14; ++rib) {
+    const float rz = -2.15f + static_cast<float>(rib) * 0.11f;
+    add_box(out, xL + 0.02f, floor_y + 0.14f, rz, xL + 0.14f, floor_y + 0.72f, rz + 0.055f, kClinicWhiteCabinet, 0.84f);
   }
   // White wall-mounted clinic hand-sanitizer dispenser + lower clinic cabinet w/ articulated gooseneck exam lamp!
   add_box(out, xL + 0.02f, floor_y + 1.38f, zB + 0.03f, xL + 0.24f, floor_y + 1.62f, zB + 0.18f, kClinicWhiteCabinet, 0.90f);
@@ -419,7 +428,6 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   // Gooseneck clinical exam lamp rising behind the lower-left rolling trolley (distinctive silhouette in Ref Photo 2!)
   add_cylinder(out, {xL + 0.16f, floor_y + 0.96f, -2.65f}, {xL + 0.24f, floor_y + 1.24f, -2.42f}, 0.010f, 0.010f, 6, kClinicStainless);
   add_cylinder(out, {xL + 0.24f, floor_y + 1.24f, -2.42f}, {xL + 0.42f, floor_y + 1.18f, -2.26f}, 0.010f, 0.032f, 8, kClinicWhiteCabinet);
-  add_box(out, xL + 0.02f, floor_y + 0.12f, -1.95f, xL + 0.15f, floor_y + 0.74f, -0.75f, kClinicWhiteCabinet, 0.84f);
 
   // 4. White Glass-Front Apothecary Medicine Cabinet directly behind Hannah's center-right (`x = -0.16..+0.96, z = -3.56..-3.12`)!
   const float cab_z0 = zB + 0.02f;
@@ -449,13 +457,27 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
     for (int bi = 0; bi < 9; ++bi) {
       const float bx = -0.05f + static_cast<float>(bi) * 0.104f + (env_rand(s) - 0.5f) * 0.015f;
       if (std::fabs(bx - 0.40f) < 0.050f) continue;
-      const float bw = 0.038f + 0.032f * env_rand(s);
-      const float bh = 0.075f + 0.095f * env_rand(s);
-      const float bz = cab_z0 + 0.12f + 0.14f * env_rand(s);
+      const float bw = 0.036f + 0.028f * env_rand(s);
+      const float bh = 0.072f + 0.098f * env_rand(s);
+      const float bz = cab_z0 + 0.14f + 0.14f * env_rand(s);
       const float col_tag = env_rand(s);
-      add_box(out, bx, sy, bz, bx + bw, sy + bh, bz + bw * 0.9f, kClinicMedBottle, col_tag);
+      if ((bi + sh) % 3 != 0) {
+        // Cylindrical glass apothecary medicine vial + tapered neck + white/dark cap!
+        const float rad = bw * 0.48f;
+        const float cx_b = bx + rad;
+        add_cylinder(out, {cx_b, sy, bz}, {cx_b, sy + bh * 0.78f, bz}, rad, rad, 8, kClinicMedBottle, col_tag);
+        add_cylinder(out, {cx_b, sy + bh * 0.78f, bz}, {cx_b, sy + bh * 0.90f, bz}, rad * 0.92f, rad * 0.48f, 8, kClinicMedBottle, col_tag);
+        add_cylinder(out, {cx_b, sy + bh * 0.90f, bz}, {cx_b, sy + bh, bz}, rad * 0.52f, rad * 0.52f, 8,
+                     (col_tag < 0.45f) ? kDarkWindowFrame : kClinicWhiteCabinet, 0.90f);
+      } else {
+        // Sterile rectangular bandage/medicine supply carton
+        add_box(out, bx, sy, bz - bw * 0.45f, bx + bw * 1.15f, sy + bh * 0.85f, bz + bw * 0.45f, kClinicMedBottle, col_tag);
+      }
     }
   }
+  // White notice paper pinned beside green chalkboard & subtle cabinet glass-door vertical stile
+  add_box(out, 1.12f, floor_y + 1.56f, zB + 0.072f, 1.34f, floor_y + 1.84f, zB + 0.076f, kClinicWhiteCabinet, 0.94f);
+  add_box(out, 1.40f, floor_y + 1.62f, zB + 0.072f, 1.64f, floor_y + 1.88f, zB + 0.076f, kClinicWhiteCabinet, 0.90f);
 
   // 5. Brushed Stainless Rolling Medical Trolley w/ Swivel Casters, Push Handle & Stacked Supply Bins in LOWER-LEFT!
   const float tx0 = -0.84f, tx1 = -0.34f, tz0 = -1.70f, tz1 = -1.00f;
@@ -538,12 +560,17 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
 
   switch (m) {
     case kConcretePlaza: {
-      // Interlocking warm sandy-grey European courtyard pavers & concrete stairs (Lukas Reference Photo 1!)
-      const float gx = std::fabs(std::sin(hit.pos.x * 13.5f));
-      const float gz = std::fabs(std::sin(hit.pos.z * 13.5f));
-      const float joint = 1.0f - smoothstep01(0.03f, 0.09f, std::min(gx, gz));
-      const V3 base = lerp3({0.38f, 0.37f, 0.34f}, {0.52f, 0.49f, 0.44f}, n1 * 0.65f + n2 * 0.35f);
-      sp.albedo = base * (1.0f - 0.34f * joint) * hit.ao;
+      // Interlocking European courtyard paver stones with per-block stone variation & mortar joints (Ref 1!)
+      const float tx = hit.pos.x * 4.3f;
+      const float tz = hit.pos.z * 4.3f;
+      const float bx = std::floor(tx);
+      const float bz = std::floor(tz);
+      const float fx = tx - bx;
+      const float fz = tz - bz;
+      const float tile_h = env_hash31({bx, 0.0f, bz});
+      const float joint = 1.0f - smoothstep01(0.025f, 0.075f, std::min({fx, 1.0f - fx, fz, 1.0f - fz}));
+      const V3 base = lerp3({0.36f, 0.35f, 0.32f}, {0.51f, 0.48f, 0.43f}, tile_h * 0.45f + n1 * 0.35f + n2 * 0.20f);
+      sp.albedo = base * (1.0f - 0.36f * joint) * hit.ao;
       sp.roughness = 0.84f;
       sp.spec_weight = 0.14f;
       break;
@@ -588,17 +615,26 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kDistantFigureCloth: {
       const float t = clamp01(hit.u_uv);
-      sp.albedo = (t > 0.65f) ? V3{0.58f, 0.42f, 0.34f}
-                              : lerp3({0.06f, 0.08f, 0.12f}, {0.22f, 0.24f, 0.27f}, t * 1.5f);
+      if (t > 0.65f)      sp.albedo = {0.58f, 0.42f, 0.34f};  // Warm sunlit skin
+      else if (t > 0.38f) sp.albedo = {0.28f, 0.19f, 0.12f};  // Warm tan-brown outdoor coat (Ref 1 male pedestrian!)
+      else                sp.albedo = lerp3({0.05f, 0.07f, 0.11f}, {0.15f, 0.17f, 0.21f}, t * 2.4f);
       sp.roughness = 0.82f;
       break;
     }
-    case kClinicWallPlaster:
-      // Authentic warm muted German institutional clinic cream-beige (matches Ref 2/3 BgRight RGB 128,120,103!)
-      sp.albedo = lerp3({0.48f, 0.45f, 0.37f}, {0.56f, 0.52f, 0.44f}, n1) * hit.ao;
+    case kClinicWallPlaster: {
+      // Authentic warm muted German institutional clinic cream-beige + drop-ceiling acoustic tile grid!
+      V3 wall = lerp3({0.48f, 0.45f, 0.37f}, {0.56f, 0.52f, 0.44f}, n1) * hit.ao;
+      if (hit.n_shade.y < -0.75f) {
+        const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
+        const float cz = std::fabs(std::sin(hit.pos.z * 5.2f));
+        const float grid = 1.0f - smoothstep01(0.02f, 0.06f, std::min(cx, cz));
+        wall = wall * (1.0f - 0.18f * grid);
+      }
+      sp.albedo = wall;
       sp.roughness = 0.86f;
       sp.spec_weight = 0.10f;
       break;
+    }
     case kClinicFloorLinoleum: {
       const float speck = env_vnoise3(hit.pos * 48.0f);
       sp.albedo = lerp3({0.38f, 0.37f, 0.35f}, {0.52f, 0.50f, 0.47f}, speck * 0.6f + n1 * 0.4f) * hit.ao;
@@ -619,7 +655,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const V3 win_tint = lerp3({0.90f, 0.95f, 0.92f}, {0.98f, 0.99f, 1.00f}, sky_grad);
       const float leaf_dim = 1.0f - 0.16f * out_leaf;
       sp.albedo = win_tint;
-      sp.emissive = {4.15f * win_tint.x * leaf_dim, 4.30f * win_tint.y * leaf_dim, 4.45f * win_tint.z * leaf_dim};
+      sp.emissive = {3.45f * win_tint.x * leaf_dim, 3.48f * win_tint.y * leaf_dim, 3.45f * win_tint.z * leaf_dim};
       sp.roughness = 0.20f;
       break;
     }

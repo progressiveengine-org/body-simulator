@@ -332,9 +332,9 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.height_m = 1.81;
       g.snps = {2, 2, 2, 0, 0, 1, 2, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0};
       g.markings = {0.18f, 0.18f, 0.0f, 0.0f, 0.0f};
-      g.polygenic_muscle_z = 0.20f;
-      g.polygenic_adiposity_z = -0.42f;
-      g.polygenic_frame_z = -0.10f;
+      g.polygenic_muscle_z = -0.35f;
+      g.polygenic_adiposity_z = -0.58f;
+      g.polygenic_frame_z = -0.45f;
       g.beard_grooming_01 = 0.05f;
       break;
 
@@ -430,9 +430,9 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.height_m = 1.69;
       g.snps = {2, 2, 2, 1, 0, 1, 2, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0};
       g.markings = {0.18f, 0.85f, 0.0f, 0.0f, 0.0f};
-      g.polygenic_muscle_z = 0.05f;
-      g.polygenic_adiposity_z = -0.45f;
-      g.polygenic_frame_z = -0.35f;
+      g.polygenic_muscle_z = -0.35f;
+      g.polygenic_adiposity_z = -0.58f;
+      g.polygenic_frame_z = -0.68f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:

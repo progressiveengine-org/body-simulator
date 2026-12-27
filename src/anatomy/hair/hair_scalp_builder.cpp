@@ -171,7 +171,7 @@ void HairBuildState::build_scalp_layer() {
 
     // Gather anchor point for ponytail (Hannah), high messy bun (Katja), low bun (Anna), or right-shoulder braid (Sabine)
     const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
-                          ? (head_c + V3{0.014f * h_scale, 0.068f * h_scale, -0.098f * h_scale})
+                          ? (head_c + V3{0.014f * h_scale, 0.052f * h_scale, -0.106f * h_scale})
                           : ((cfg.gather == GatherKind::HighMessyBun)
                                  ? (head_c + V3{0.0f, 0.106f * h_scale, -0.044f * h_scale})
                                  : ((cfg.gather == GatherKind::SideBraid)
@@ -189,6 +189,9 @@ void HairBuildState::build_scalp_layer() {
         const float side_w = clamp01(1.0f - top_w) * (1.0f - back_w);
         float len_m = (cfg.len_top_m * top_w + cfg.len_side_m * side_w + cfg.len_back_m * back_w) /
                       std::max(0.01f, top_w + side_w + back_w);
+        if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.035f && root_p.y < ear_min_y + 0.014f * h_scale) {
+          len_m *= 0.42f;  // Clean tapered European barber nape (ZERO hanging dark mullet tails behind ears!)
+        }
         len_m *= (0.84f + 0.32f * rand01(seed + 3u)) * h_scale;
 
         const int n_seg = std::max(5, cfg.segs_per_strand);
@@ -254,17 +257,20 @@ void HairBuildState::build_scalp_layer() {
             const float is_front = smoothstep01(0.18f, 0.65f, surf_n.z);
             const float root_arch = (k <= 2) ? (near_part * (1.0f - 0.45f * static_cast<float>(k - 1))) : 0.0f;
 
-            // For swept-back low-gravity male styles (Lukas!), lift frontal hairline strands UP & ACROSS
-            // off the open forehead rather than hanging spiky bangs down toward the eyebrows!
+            // For swept-back low-gravity male styles (Lukas!), lift frontal hairline strands cleanly UP, BACK
+            // & ACROSS off the open forehead (ZERO downward spiky bowl-cut bangs!)
             const float sweep_up_front = smoothstep01(0.55f, 0.85f, cfg.sweep_back) *
                                          (1.0f - smoothstep01(0.20f, 0.42f, cfg.gravity)) * is_front;
+            const float sweep_crown = smoothstep01(0.55f, 0.85f, cfg.sweep_back) *
+                                      (1.0f - smoothstep01(0.20f, 0.42f, cfg.gravity)) * cur_top;
             V3 flow{
-                side_sign * (0.34f + 0.42f * (1.0f - cur_top) + 0.45f * is_front) * (1.0f - 0.55f * root_arch) -
-                    cfg.sweep_side * (cur_top * 0.85f + sweep_up_front * 1.10f) + rand_x,
-                -0.88f * (0.35f + 0.65f * cfg.gravity) - 0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) +
-                    0.32f * root_arch + 1.15f * sweep_up_front,
-                -(0.48f + 0.95f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) -
-                    (0.98f + 0.48f * sweep_up_front) * is_front - 0.45f * root_arch + rand_z,
+                side_sign * (0.30f + 0.38f * (1.0f - cur_top) + 0.25f * is_front) * (1.0f - 0.55f * root_arch) * (1.0f - 0.72f * sweep_up_front) -
+                    cfg.sweep_side * (cur_top * 0.95f + sweep_up_front * 1.45f) + rand_x,
+                -0.88f * (0.35f + 0.65f * cfg.gravity) * (1.0f - 0.85f * sweep_up_front) -
+                    0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) * (1.0f - 0.60f * sweep_up_front) +
+                    0.32f * root_arch + 1.65f * sweep_up_front + 0.35f * sweep_crown,
+                -(0.52f + 1.05f * cfg.sweep_back) * (0.55f + 0.45f * cur_top) -
+                    (1.15f + 0.90f * sweep_up_front) * is_front - 0.45f * root_arch + rand_z,
             };
             const float along_n = dot3(flow, surf_n);
             V3 tang_dir = norm3(flow - surf_n * along_n);
@@ -398,7 +404,7 @@ void HairBuildState::build_scalp_layer() {
         // Stage 4.32 Hairline 3.0: organic frontal root setback, deeper dermal embed & tapered frontal lock radius
         // eliminate ALL comb-tooth alignment along the anterior forehead hairline!
         const size_t n_guides = static_cast<size_t>(std::max(200.0f, 460.0f * dens_sc));
-        constexpr int kChildrenPerGuide = 9;
+        constexpr int kChildrenPerGuide = 11;
         std::vector<V3> guide_spine, child_spine;
         for (size_t gi = 0; gi < n_guides; ++gi) {
           const uint32_t gseed = 0xC10Du + static_cast<uint32_t>(gi * 2246822519u);
@@ -413,7 +419,8 @@ void HairBuildState::build_scalp_layer() {
           V3 g_root = smp.pos + back_dir * setback_m - smp.nrm * sink_m;
           build_scalp_spine(smp.ref_vi, g_root, gseed, false, 1.0f, guide_spine);
           if (guide_spine.size() < 3u) continue;
-          if (cfg.gather == GatherKind::None) {
+          // Preserve styled upward/side-swept low-gravity male coifs (`cfg.gravity <= 0.25`) from XPBD gravity sag!
+          if (cfg.gather == GatherKind::None && cfg.gravity > 0.25f) {
             apply_xpbd_to_spine(guide_spine, gseed, 0.85f + 0.35f * eff_curl);
           }
 
@@ -460,7 +467,7 @@ void HairBuildState::build_scalp_layer() {
               child_spine.push_back(q);
             }
             const uint8_t c_mat = pick_strand_mat(cseed, child_spine[0], false);
-            const float r_child = cfg.strand_rad_m * (is_fly ? 0.22f : (0.34f + 0.12f * rand01(cseed + 9u))) *
+            const float r_child = cfg.strand_rad_m * (is_fly ? 0.19f : (0.28f + 0.10f * rand01(cseed + 9u))) *
                                   (1.0f - 0.26f * front_edge) * shaft_scale * h_scale;
             emit_tapered_strand_tube(
                 scalp_mesh, child_spine, r_child, is_fly ? 1.0f : 1.32f, c_mat, 4u, 4u, 1.0f,

@@ -1069,10 +1069,10 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.5f,  1.8f, -0.6f};
     out_euler_deg[3]  = {-1.0f,  3.2f, -0.8f};
     out_euler_deg[4]  = {-1.5f,  5.5f, -1.0f};
-    out_euler_deg[8]  = { 2.5f, -3.0f, -2.5f};   // Left arm (viewer's RIGHT) relaxed straight down by radio
-    out_euler_deg[9]  = {-12.0f, 20.0f, -4.0f};  // Right upper arm (viewer's LEFT) angled cleanly forward
+    out_euler_deg[8]  = { 2.0f, -2.0f, -4.5f};   // Left arm (viewer's RIGHT) relaxed naturally beside hip radio
+    out_euler_deg[9]  = {-10.0f, 18.0f, -2.0f};  // Right upper arm (viewer's LEFT) angled cleanly forward
     out_euler_deg[10] = {-10.0f, 0.0f,   0.0f};
-    out_euler_deg[11] = {-78.0f, 0.0f,   0.0f};  // Right elbow flexed across lower waist holding wooden clipboard
+    out_euler_deg[11] = {-68.0f, 0.0f,   0.0f};  // Right elbow flexed across waist holding wooden clipboard
     out_euler_deg[14] = { 0.0f,  2.0f,   1.5f};
     out_euler_deg[15] = {-2.5f, -3.5f,  -2.0f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
@@ -1081,16 +1081,16 @@ bool fill_named_body_pose(
   }
   if (preset_name == "hannah_clinic_hip_clipboard" || preset_name == "hannah_ref1" || preset_name == "hannah_hip") {
     // Reference Photo 2 (#07 Hannah Moeller #1): calm frontal infirmary stance, direct gaze, right arm relaxed
-    // beside blue nitrile gloves, left arm tucked cleanly inward cradling aluminum clinic clipboard at left hip!
+    // straight along hip beside blue nitrile gloves, left arm tucked cleanly cradling aluminum clipboard!
     out_root_rot_deg  = { 0.4f,  1.5f, -0.8f};
     out_euler_deg[1]  = { 0.0f, -0.5f,  0.5f};
     out_euler_deg[2]  = { 0.4f, -0.5f,  0.6f};
     out_euler_deg[3]  = {-0.5f, -0.5f,  0.4f};
     out_euler_deg[4]  = { 0.0f, -1.0f,  0.4f};
-    out_euler_deg[8]  = { -8.0f,-20.0f, -2.0f};  // Left arm (viewer's RIGHT) tucked cleanly inside 3:4 frame
-    out_euler_deg[9]  = {  1.5f,  2.0f, -1.5f};  // Right arm (viewer's LEFT) relaxed straight down beside hip/gloves
-    out_euler_deg[10] = {-34.0f,  0.0f,  0.0f};
-    out_euler_deg[11] = { -5.0f,  0.0f,  0.0f};
+    out_euler_deg[8]  = { -6.0f,-14.0f, -3.5f};  // Left arm (viewer's RIGHT) tucked cleanly inside 3:4 frame
+    out_euler_deg[9]  = {  2.0f,  3.0f,  4.5f};  // Right arm (viewer's LEFT) gently adducted straight down by hip!
+    out_euler_deg[10] = {-32.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = { -6.0f,  0.0f,  0.0f};
     out_euler_deg[14] = { 0.0f,  2.0f,   1.5f};
     out_euler_deg[15] = {-2.0f, -2.5f,  -1.8f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
@@ -1105,10 +1105,10 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.5f,  0.0f,  0.0f};
     out_euler_deg[3]  = {-0.5f,  0.0f,  0.0f};
     out_euler_deg[4]  = { 0.5f,  0.0f,  0.0f};
-    out_euler_deg[8]  = {-14.0f,-34.0f,  9.0f};  // Left upper arm adducted cleanly inward
-    out_euler_deg[9]  = {-14.0f, 34.0f, -9.0f};  // Right upper arm mirrored inward
-    out_euler_deg[10] = {-74.0f,  0.0f,  0.0f};  // Both forearms folded cozily across upper waist holding clipboard
-    out_euler_deg[11] = {-74.0f,  0.0f,  0.0f};
+    out_euler_deg[8]  = {-18.0f,-38.0f, 10.0f};  // Left upper arm adducted cleanly inward
+    out_euler_deg[9]  = {-18.0f, 38.0f,-10.0f};  // Right upper arm mirrored inward
+    out_euler_deg[10] = {-80.0f,  0.0f,  0.0f};  // Both forearms folded cozily across upper waist holding clipboard
+    out_euler_deg[11] = {-80.0f,  0.0f,  0.0f};
     out_euler_deg[14] = { 0.0f,  1.5f,   1.2f};
     out_euler_deg[15] = { 0.0f, -1.5f,  -1.2f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};

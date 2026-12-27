@@ -501,11 +501,12 @@ bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) n
       for (uint32_t i = 0u; i < node.tri_count; ++i) {
         const uint32_t ti = scene.tri_indices[node.left_first + i];
         const uint8_t m = scene.tris[ti].mat_id;
-        // Transparent refractive cornea/tear/lens shells let direct shadow rays transmit through onto the iris!
+        // Transparent refractive cornea/tear/lens shells & translucent 40-um vellus peach-fuzz transmit direct shadow rays!
         if (m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::CorneaRefractiveDome) ||
             m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::EyeTearMeniscus) ||
             m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::TearDropletRefractive) ||
-            m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::GearOpticalLens)) {
+            m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::GearOpticalLens) ||
+            m == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::HairVellusPeachFuzz)) {
           continue;
         }
         float th = 0.0f, u = 0.0f, v = 0.0f;

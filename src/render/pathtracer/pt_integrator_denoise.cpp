@@ -610,10 +610,14 @@ bool render_pathtraced_frame(
 
       V3 tm = tonemap_agx_srgb(c);
       if (cam.film_grain_01 > 1e-5f) {
-        const uint32_t h = static_cast<uint32_t>((x * 374761393u + y * 668265263u) ^ opt.seed);
-        const float gn = (static_cast<float>((h ^ (h >> 13u)) & 0xFFu) / 127.5f) - 1.0f;
-        const float shadow_w = 1.0f - 0.55f * luminance3(tm);
-        tm = clamp_v3(tm + V3{gn, gn, gn} * (cam.film_grain_01 * shadow_w), 0.0f, 1.0f);
+        const uint32_t h0 = static_cast<uint32_t>((x * 374761393u + y * 668265263u) ^ opt.seed);
+        const uint32_t h1 = (h0 ^ (h0 >> 13u)) * 1274126177u;
+        const float gl = (static_cast<float>((h1) & 0xFFu) / 127.5f) - 1.0f;
+        const float gr = (static_cast<float>((h1 >> 8u) & 0xFFu) / 127.5f) - 1.0f;
+        const float gb = (static_cast<float>((h1 >> 16u) & 0xFFu) / 127.5f) - 1.0f;
+        const float shadow_w = 1.0f - 0.52f * luminance3(tm);
+        const V3 g_rgb{gl * 0.84f + gr * 0.16f, gl * 0.88f - (gr + gb) * 0.06f, gl * 0.84f + gb * 0.16f};
+        tm = clamp_v3(tm + g_rgb * (cam.film_grain_01 * shadow_w), 0.0f, 1.0f);
       }
 
       out_rgba[idx * 4u + 0u] = srgb01_to_u8(tm.x);

@@ -47,7 +47,7 @@ void emit_tapered_strand_tube(
     dst.normals.push_back(nn.y);
     dst.normals.push_back(nn.z);
     dst.vertex_material.push_back(mat_u8);
-    dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(std::lround(ao_01 * 255.0f), 64L, 252L)));
+    dst.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(std::lround(ao_01 * 255.0f), 24L, 252L)));
     dst.vertex_joint_id.push_back(joint_a);
     dst.vertex_joint_id_b.push_back(joint_b);
     dst.vertex_joint_w_a.push_back(joint_wa);
@@ -72,7 +72,7 @@ void emit_tapered_strand_tube(
                                     : std::pow(std::max(0.04f, (1.0f - t) / 0.45f), 0.74f);
     const float rx = base_radius_m * taper * width_aspect;
     const float ry = base_radius_m * taper;
-    const float ao = clampf(root_ao_01 + (tip_ao_01 - root_ao_01) * std::pow(t, 0.75f) + strand_lum_jitter, 0.25f, 0.99f);
+    const float ao = clampf(root_ao_01 + (tip_ao_01 - root_ao_01) * std::pow(t, 0.75f) + strand_lum_jitter, 0.09f, 0.99f);
 
     for (int s = 0; s < kSides; ++s) {
       const float ang = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kSides);
@@ -86,7 +86,7 @@ void emit_tapered_strand_tube(
 
   // Sharp crisp tip vertex
   const uint32_t tip_idx = static_cast<uint32_t>(dst.positions.size() / 3u);
-  push_v(spine[n - 1u], tangs[n - 1u], tangs[n - 1u], clampf(tip_ao_01 + strand_lum_jitter, 0.30f, 0.99f));
+  push_v(spine[n - 1u], tangs[n - 1u], tangs[n - 1u], clampf(tip_ao_01 + strand_lum_jitter, 0.12f, 0.99f));
 
   // Stitch rings
   for (size_t i = 0; i + 1u < ring_cnt; ++i) {
@@ -127,13 +127,13 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      // Reference Photo 1: clean European side-swept dirty-blonde parted on viewer's LEFT sweeping UP & BACK-RIGHT
-      // off an open forehead, neatly tapered around ears & upper nape (ZERO forehead bangs, ZERO nape mullet!)
-      c.len_top_m = 0.072f; c.len_side_m = 0.025f; c.len_back_m = 0.030f;
-      c.part_x = -0.034f; c.sweep_back = 0.86f; c.sweep_side = -0.95f;
-      c.gravity = 0.16f; c.lift_m = 0.020f; c.strand_rad_m = 0.00148f;
-      c.curl_boost = 0.22f; c.flyaway_frac = 0.04f;
-      c.base_clumps = 1520u; c.segs_per_strand = 10; c.ribbon_aspect = 1.80f;
+      // Reference Photo 1: silky European side-swept dirty-blonde parted on viewer's LEFT sweeping UP & BACK-RIGHT
+      // off an open forehead, fine overlapping strands (ZERO thick wicker, ZERO bangs, ZERO nape mullet!)
+      c.len_top_m = 0.078f; c.len_side_m = 0.022f; c.len_back_m = 0.024f;
+      c.part_x = -0.036f; c.sweep_back = 0.88f; c.sweep_side = -1.15f;
+      c.gravity = 0.14f; c.lift_m = 0.016f; c.strand_rad_m = 0.00096f;
+      c.curl_boost = 0.18f; c.flyaway_frac = 0.05f;
+      c.base_clumps = 1650u; c.segs_per_strand = 10; c.ribbon_aspect = 1.48f;
       break;
     case HairStylePreset::ArtjomShortCrop:
       c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;
@@ -167,11 +167,11 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.base_clumps = 940u; c.segs_per_strand = 6;
       break;
     case HairStylePreset::HannahHighPonytail:
-      // Reference Photos 2 & 3: smooth lush combed golden-blonde crown pulled neatly back into high ponytail (ZERO comb gaps!)
+      // Reference Photos 2 & 3: smooth silky rounded golden-blonde crown pulled neatly back into high ponytail (ZERO bristle shelf!)
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
       c.part_x = -0.012f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.013f; c.strand_rad_m = 0.00172f;
-      c.flyaway_frac = 0.12f; c.base_clumps = 1620u; c.segs_per_strand = 10; c.ribbon_aspect = 1.98f;
+      c.gravity = 0.24f; c.lift_m = 0.008f; c.strand_rad_m = 0.00108f;
+      c.flyaway_frac = 0.14f; c.base_clumps = 1680u; c.segs_per_strand = 10; c.ribbon_aspect = 1.68f;
       c.gather = GatherKind::HighPonytail;
       break;
     case HairStylePreset::DocTrimmedSilver:

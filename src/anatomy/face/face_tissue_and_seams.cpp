@@ -111,9 +111,8 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Tuck the very bottom boundary rim 0.35 mm inward along `-best_tn` so curved chord edges enter
-          // `Skin_IntegumentTorso` cleanly with ZERO 0.2 mm black daylight slit across the neck!
-          const V3 seated = best_tp - best_tn * (0.00035f * h_scale);
+          // Seat the bottom boundary rim flush (+0.02 mm) onto `Skin_IntegumentTorso` triangles (ZERO shadow step!)
+          const V3 seated = best_tp + best_tn * (0.00002f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn});
         }

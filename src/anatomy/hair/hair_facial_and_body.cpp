@@ -221,9 +221,9 @@ void HairBuildState::build_eyelashes_layer() {
         // Alternating primary long lashes + shorter wispy filler lashes dissolve picket-fence uniformity!
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.74f : 1.06f;
-        const float l_len = (is_upper ? (is_male ? 0.0066f : 0.0086f) : 0.0034f) *
+        const float l_len = (is_upper ? (is_male ? 0.0058f : 0.0078f) : 0.0030f) *
                             len_env * wisp_mul * (0.80f + 0.34f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = is_upper ? 1.0f : -0.66f;
+        const float curl_y = is_upper ? 0.68f : -0.60f;
         // Organic 4-lash micro-feather convergence toward cluster apex + natural forward-sweeping C-curl!
         const int cl_slot = static_cast<int>(li % 4u);
         const float clump_pull = ((cl_slot == 0) ? 0.135f : (cl_slot == 1) ? 0.048f : (cl_slot == 2) ? -0.048f : -0.135f) * sx;
@@ -233,20 +233,20 @@ void HairBuildState::build_eyelashes_layer() {
           const float u = static_cast<float>(k) / 4.0f;
           const V3 step{
               splay * l_len * u,
-              is_upper ? (curl_y * (-0.20f * u + 0.60f * u * u) * l_len)
+              is_upper ? (curl_y * (-0.22f * u + 0.52f * u * u) * l_len)
                        : (curl_y * (0.24f * u + 0.30f * u * u) * l_len),
-              (1.06f * u - 0.22f * u * u) * l_len,
+              (1.12f * u - 0.18f * u * u) * l_len,
           };
           spine.push_back(r0 + step);
         }
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        const float r_lash = (is_upper ? (is_wispy_fill ? 0.000105f : 0.000142f) : 0.000068f) *
+        const float r_lash = (is_upper ? (is_wispy_fill ? 0.000084f : 0.000112f) : 0.000058f) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,
-            lash_mat, 4u, 4u, 1.0f, 0.08f, 0.30f, 0.0f);
+            lash_mat, 4u, 4u, 1.0f, 0.06f, 0.17f, 0.0f);
         ++res.eyelash_strands;
       }
     };

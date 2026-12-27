@@ -235,6 +235,182 @@ MicroDisplacementReport apply_head_micro_displacement(
     }
 
     recompute_area_normals(p);
+
+    // Phase L&H-7 Post-Pose Watertight Neck Collar Weld (100% eliminates the 1-px black horizontal neck crack!):
+    // Runs AFTER skeletal posing & 4x subdivision so every open neck boundary vertex (including subdivided edge
+    // midpoints!) locks flush onto the exact live posed `Skin_IntegumentTorso` triangles with identical smooth normals!
+    const bs::anatomy::ProceduralBoneMesh* live_torso = nullptr;
+    for (const auto& sp_part : skel.parts) {
+      if (sp_part.name == "Skin_IntegumentTorso" && !sp_part.positions.empty() && !sp_part.indices.empty()) {
+        live_torso = &sp_part;
+        break;
+      }
+    }
+    if (live_torso != nullptr) {
+      struct V3d { float x, y, z; };
+      auto sub3 = [](V3d a, V3d b) -> V3d { return {a.x - b.x, a.y - b.y, a.z - b.z}; };
+      auto add3 = [](V3d a, V3d b) -> V3d { return {a.x + b.x, a.y + b.y, a.z + b.z}; };
+      auto mul3 = [](V3d a, float s) -> V3d { return {a.x * s, a.y * s, a.z * s}; };
+      auto dot3 = [](V3d a, V3d b) -> float { return a.x * b.x + a.y * b.y + a.z * b.z; };
+      auto norm3 = [&](V3d a) -> V3d {
+        const float l = std::sqrt(std::max(0.0f, dot3(a, a)));
+        return (l > 1e-8f) ? mul3(a, 1.0f / l) : V3d{0.0f, 1.0f, 0.0f};
+      };
+      auto smooth01 = [](float e0, float e1, float x) -> float {
+        const float t = std::clamp((x - e0) / std::max(1e-6f, e1 - e0), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+      };
+
+      // 1. Identify open boundary vertices of the 4x-subdivided lower neck (`v < 0.19`)
+      std::vector<uint64_t> edges;
+      edges.reserve(p.indices.size());
+      for (size_t t = 0u; t + 2u < p.indices.size(); t += 3u) {
+        const uint32_t tri[3] = {p.indices[t], p.indices[t + 1u], p.indices[t + 2u]};
+        for (int e = 0; e < 3; ++e) {
+          const uint32_t a = std::min(tri[e], tri[(e + 1) % 3]);
+          const uint32_t b = std::max(tri[e], tri[(e + 1) % 3]);
+          edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+        }
+      }
+      std::sort(edges.begin(), edges.end());
+      std::vector<uint8_t> is_neck_open(nv, 0u);
+      float neck_y_lo = 1e9f;
+      for (size_t e = 0u; e < edges.size();) {
+        size_t e2 = e + 1u;
+        while (e2 < edges.size() && edges[e2] == edges[e]) ++e2;
+        if (e2 - e == 1u) {
+          const uint32_t a = static_cast<uint32_t>(edges[e] >> 32u);
+          const uint32_t b = static_cast<uint32_t>(edges[e] & 0xFFFFFFFFu);
+          if (a < nv && p.vertex_uv[a * 2u + 1u] < 0.20f) {
+            is_neck_open[a] = 1u;
+            neck_y_lo = std::min(neck_y_lo, p.positions[a * 3u + 1u]);
+          }
+          if (b < nv && p.vertex_uv[b * 2u + 1u] < 0.20f) {
+            is_neck_open[b] = 1u;
+            neck_y_lo = std::min(neck_y_lo, p.positions[b * 3u + 1u]);
+          }
+        }
+        e = e2;
+      }
+
+      // 2. Collect upper-neck triangles of live posed `Skin_IntegumentTorso`
+      struct TTri { V3d a, b, c, na, nb, nc; };
+      std::vector<TTri> t_tris;
+      const size_t tnv = live_torso->positions.size() / 3u;
+      const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
+      auto rtp = [&](uint32_t j) -> V3d {
+        return {live_torso->positions[j * 3u], live_torso->positions[j * 3u + 1u], live_torso->positions[j * 3u + 2u]};
+      };
+      auto rtn = [&](uint32_t j) -> V3d {
+        return has_tn ? norm3({live_torso->normals[j * 3u], live_torso->normals[j * 3u + 1u], live_torso->normals[j * 3u + 2u]})
+                      : V3d{0.0f, 0.0f, 1.0f};
+      };
+      for (size_t t = 0u; t + 2u < live_torso->indices.size(); t += 3u) {
+        const uint32_t ia = live_torso->indices[t], ib = live_torso->indices[t + 1u], ic = live_torso->indices[t + 2u];
+        if (ia >= tnv || ib >= tnv || ic >= tnv) continue;
+        const V3d a = rtp(ia), b = rtp(ib), c = rtp(ic);
+        if (std::max({a.y, b.y, c.y}) < neck_y_lo - 0.085f) continue;
+        t_tris.push_back({a, b, c, rtn(ia), rtn(ib), rtn(ic)});
+      }
+
+      auto closest_tri = [&](V3d pt, const TTri& tr, V3d& out_q, V3d& out_n) -> float {
+        const V3d ab = sub3(tr.b, tr.a), ac = sub3(tr.c, tr.a), ap = sub3(pt, tr.a);
+        const float d1 = dot3(ab, ap), d2 = dot3(ac, ap);
+        float u = 0.0f, v = 0.0f;
+        if (d1 <= 0.0f && d2 <= 0.0f) {
+          u = 0.0f; v = 0.0f;
+        } else {
+          const V3d bp = sub3(pt, tr.b);
+          const float d3 = dot3(ab, bp), d4 = dot3(ac, bp);
+          if (d3 >= 0.0f && d4 <= d3) {
+            u = 1.0f; v = 0.0f;
+          } else {
+            const float vc = d1 * d4 - d3 * d2;
+            if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) {
+              u = d1 / std::max(1e-9f, d1 - d3); v = 0.0f;
+            } else {
+              const V3d cp = sub3(pt, tr.c);
+              const float d5 = dot3(ab, cp), d6 = dot3(ac, cp);
+              if (d6 >= 0.0f && d5 <= d6) {
+                u = 0.0f; v = 1.0f;
+              } else {
+                const float vb = d5 * d2 - d1 * d6;
+                if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) {
+                  u = 0.0f; v = d2 / std::max(1e-9f, d2 - d6);
+                } else {
+                  const float va = d3 * d6 - d5 * d4;
+                  if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) {
+                    const float w = (d4 - d3) / std::max(1e-9f, (d4 - d3) + (d5 - d6));
+                    u = 1.0f - w; v = w;
+                  } else {
+                    const float denom = 1.0f / std::max(1e-9f, va + vb + vc);
+                    u = vb * denom; v = vc * denom;
+                  }
+                }
+              }
+            }
+          }
+        }
+        const float w = 1.0f - u - v;
+        out_q = add3(add3(mul3(tr.a, w), mul3(tr.b, u)), mul3(tr.c, v));
+        out_n = norm3(add3(add3(mul3(tr.na, w), mul3(tr.nb, u)), mul3(tr.nc, v)));
+        const V3d df = sub3(out_q, pt);
+        return dot3(df, df);
+      };
+
+      struct NMatch { V3d orig; V3d delta; V3d tn; };
+      std::vector<NMatch> matches;
+      matches.reserve(256u);
+      if (!t_tris.empty()) {
+        for (size_t i = 0u; i < nv; ++i) {
+          if (!is_neck_open[i]) continue;
+          const V3d pt{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+          float best_d2 = 1e9f;
+          V3d best_q = pt, best_n{0.0f, 0.0f, 1.0f};
+          for (const auto& tr : t_tris) {
+            V3d q{}, qn{};
+            const float d2 = closest_tri(pt, tr, q, qn);
+            if (d2 < best_d2) { best_d2 = d2; best_q = q; best_n = qn; }
+          }
+          if (best_d2 < 0.040f * 0.040f) {
+            // Exact flush +0.02 mm surface match (ZERO buried shadow lip, ZERO daylight gap!)
+            const V3d flush_q = add3(best_q, mul3(best_n, 0.00002f));
+            matches.push_back({pt, sub3(flush_q, pt), best_n});
+          }
+        }
+      }
+      if (!matches.empty()) {
+        constexpr float kFeatherPos = 0.032f;
+        constexpr float kFeatherNrm = 0.024f;
+        for (size_t i = 0u; i < nv; ++i) {
+          if (p.vertex_uv[i * 2u + 1u] > 0.28f) continue;
+          const V3d pt{p.positions[i * 3u], p.positions[i * 3u + 1u], p.positions[i * 3u + 2u]};
+          float best_d2 = kFeatherPos * kFeatherPos;
+          const NMatch* best_m = nullptr;
+          for (const auto& m : matches) {
+            const V3d df = sub3(pt, m.orig);
+            const float d2 = dot3(df, df);
+            if (d2 < best_d2) { best_d2 = d2; best_m = &m; }
+          }
+          if (best_m != nullptr) {
+            const float d = std::sqrt(best_d2);
+            const float wp = 1.0f - smooth01(0.0f, kFeatherPos, d);
+            p.positions[i * 3u]      += best_m->delta.x * wp;
+            p.positions[i * 3u + 1u] += best_m->delta.y * wp;
+            p.positions[i * 3u + 2u] += best_m->delta.z * wp;
+            if (d < kFeatherNrm) {
+              const float wn = 1.0f - smooth01(0.0f, kFeatherNrm, d);
+              const V3d nn = norm3(add3(mul3({p.normals[i * 3u], p.normals[i * 3u + 1u], p.normals[i * 3u + 2u]}, 1.0f - wn),
+                                        mul3(best_m->tn, wn)));
+              p.normals[i * 3u] = nn.x;
+              p.normals[i * 3u + 1u] = nn.y;
+              p.normals[i * 3u + 2u] = nn.z;
+            }
+          }
+        }
+      }
+    }
+
     rep.verts_after = nv;
     rep.tris_after = p.indices.size() / 3u;
     rep.executed = true;

@@ -177,13 +177,13 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.emit_cuff_band = false;
         gs.y_top_h = 1.482f;
         gs.sleeve_min_y_h = 1.225f;
-        gs.y_bottom_h = 0.838f;
+        gs.y_bottom_h = 0.878f;
         gs.offset_m = 0.0098f;
-        gs.sleeve_ease_m = 0.0094f;
-        gs.chest_bridge_01 = 0.94f;
-        gs.hang_stiffness = 0.994f;
+        gs.sleeve_ease_m = 0.0175f;  // Relaxed loose clinical short-sleeve bell overhang above olive thermal sleeves!
+        gs.chest_bridge_01 = 0.95f;
+        gs.hang_stiffness = 0.998f;
         gs.waist_flare_m = 0.008f;
-        gs.hem_flare_m = 0.014f;
+        gs.hem_flare_m = 0.018f;
         break;
       }
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
@@ -560,14 +560,14 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::LukasCouncilCoat:
         // Trim tailored European boiled-wool work coat (lean student shoulders, sleek flat collar, dark horn buttons!)
         os.y_bottom_h = 0.840f; os.y_top_h = 1.490f; os.sleeve_min_y_h = 0.855f;
-        os.open_front = true; os.front_gap_m = 0.042f;
-        os.offset_m = 0.0148f; os.sleeve_ease_m = 0.0108f;
-        os.waist_flare_m = 0.012f; os.hem_flare_m = 0.015f;
+        os.open_front = true; os.front_gap_m = 0.046f;
+        os.offset_m = 0.0118f; os.sleeve_ease_m = 0.0078f;
+        os.waist_flare_m = 0.004f; os.hem_flare_m = 0.006f;
         os.emit_lapel_buttons = true;
         os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!
         os.straight_placket = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.044f; os.collar_clearance_m = 0.010f;
+        os.collar_height_m = 0.042f; os.collar_clearance_m = 0.009f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         os.y_bottom_h = 0.89f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 1.06f;
@@ -610,11 +610,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        os.y_bottom_h = 0.915f; os.y_top_h = 1.488f; os.sleeve_min_y_h = 2.0f;
-        os.open_front = true; os.front_gap_m = 0.044f;
-        os.offset_m = 0.0192f;
-        os.chest_bridge_01 = 0.96f; os.hang_stiffness = 0.996f;
-        os.waist_flare_m = 0.014f; os.hem_flare_m = 0.016f;
+        // Trim straight-hanging open dark-navy surgical trauma vest (wide crisp white V-neck opening, ZERO barrel flare!)
+        os.y_bottom_h = 0.935f; os.y_top_h = 1.484f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = true; os.front_gap_m = 0.066f;
+        os.offset_m = 0.0145f;
+        os.chest_bridge_01 = 0.95f; os.hang_stiffness = 0.996f;
+        os.waist_flare_m = 0.001f; os.hem_flare_m = 0.002f;
         os.straight_placket = true;
         break;
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:

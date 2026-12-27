@@ -77,7 +77,7 @@ def main() -> int:
             pos_args.append(argv[i])
             i += 1
 
-    tag = pos_args[0] if len(pos_args) > 0 else "v151"
+    tag = pos_args[0] if len(pos_args) > 0 else "v152"
     spp = pos_args[1] if len(pos_args) > 1 else "48"
     skin_res = pos_args[2] if len(pos_args) > 2 else "4096"
     out = os.path.join("hero_renders", tag)
@@ -105,12 +105,12 @@ def main() -> int:
                  "--fov", "32", "--pt-aperture", "6.8", "--width", "768", "--height", "1024", "--out", p_lukas]),
         ("hannah_hip", "02 Hannah Clinic Hip Clipboard (Ref 2, 3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.22", "--gaze-camera",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.14", "--gaze-camera",
                  "--yaw", "0", "--pitch", "1", "--cam-y", "0.35", "--dist", "1.92",
                  "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han1]),
         ("hannah_chest", "03 Hannah Clinic Chest Clipboard (Ref 3, 3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_chest_clipboard",
-                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.22", "--gaze-camera",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.14", "--gaze-camera",
                  "--yaw", "0", "--pitch", "1", "--cam-y", "0.35", "--dist", "1.92",
                  "--fov", "32", "--pt-aperture", "7.2", "--width", "768", "--height", "1024", "--out", p_han2]),
         ("lukas_macro", "04 Lukas Face/Hair/Skin 4K Macro (3:4)",
@@ -120,7 +120,7 @@ def main() -> int:
                  "--dist", "0.62", "--fov", "22", "--pt-aperture", "4.0", "--width", "768", "--height", "1024", "--out", p_lface]),
         ("hannah_macro", "05 Hannah Face/Eyes/Hair 4K Macro (3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.22", "--gaze-camera",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.14", "--gaze-camera",
                  "--yaw", "0", "--pitch", "1", "--cam-y", "0.678", "--cam-z", "0.05",
                  "--dist", "0.58", "--fov", "22", "--pt-aperture", "4.0", "--width", "768", "--height", "1024", "--out", p_hface]),
     ]

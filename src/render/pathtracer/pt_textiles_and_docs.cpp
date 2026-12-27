@@ -154,14 +154,13 @@ bool eval_pt_textile_or_gear_material(
         custom_rough = 0.80f;
         custom_sheen = 0.30f;
       } else if (base_c.y > base_c.z * 1.15f && base_luma < 0.28f) {
-        // Olive-drab fine 3.2 mm waffle-knit thermal sleeves & V-neck peek (Hannah!): true micro-waffle cells (ZERO giant checkerboard!)
-        const float wx = std::sin(hit.pos.x * 1850.0f + hit.pos.z * 1350.0f);
-        const float wy = std::sin(hit.pos.y * 1850.0f);
-        const float waffle = wx * wy;
-        const float cell_pit = smoothstep01(-0.35f, 0.65f, waffle);
-        wv_u = wx * 1.35f;
-        wv_v = wy * 1.35f;
-        base_c = base_c * (0.86f + 0.20f * cell_pit);
+        // Olive-drab fine horizontal ribbed thermal knit (Hannah Ref 2 & 3!): 3.2 mm horizontal ribs + soft wale!
+        const float hrib = std::sin(hit.pos.y * 1950.0f + tx_vnoise3(hit.pos * 38.0f) * 2.2f);
+        const float wale = std::sin(hit.pos.x * 1150.0f + hit.pos.z * 850.0f) * 0.22f;
+        const float rib_crest = smoothstep01(-0.45f, 0.55f, hrib);
+        wv_u = wale;
+        wv_v = hrib * 1.55f;
+        base_c = base_c * (0.84f + 0.24f * rib_crest);
         custom_rough = 0.90f;
         custom_sheen = 0.42f;
       } else {
@@ -179,13 +178,12 @@ bool eval_pt_textile_or_gear_material(
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
       const bool is_heather_marl = (std::fabs(base_c.x - base_c.z) < 0.06f && base_luma > 0.16f && base_luma < 0.58f);
       if (is_olive_thermal) {
-        const float wx = std::sin(hit.pos.x * 1850.0f + hit.pos.z * 1350.0f);
-        const float wy = std::sin(hit.pos.y * 1850.0f);
-        const float waffle = wx * wy;
-        const float cell_pit = smoothstep01(-0.35f, 0.65f, waffle);
-        wv_u = wx * 1.35f;
-        wv_v = wy * 1.35f;
-        base_c = base_c * (0.86f + 0.20f * cell_pit);
+        const float hrib = std::sin(hit.pos.y * 1950.0f + tx_vnoise3(hit.pos * 38.0f) * 2.2f);
+        const float wale = std::sin(hit.pos.x * 1150.0f + hit.pos.z * 850.0f) * 0.22f;
+        const float rib_crest = smoothstep01(-0.45f, 0.55f, hrib);
+        wv_u = wale;
+        wv_v = hrib * 1.55f;
+        base_c = base_c * (0.84f + 0.24f * rib_crest);
         custom_rough = 0.90f;
         custom_sheen = 0.42f;
       } else if (is_heather_marl) {

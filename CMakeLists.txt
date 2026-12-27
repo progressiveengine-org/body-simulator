@@ -126,6 +126,7 @@ add_library(bs_core STATIC
   src/anatomy/extremity_system.cpp
   src/anatomy/clothing/clothing_primitives.cpp
   src/anatomy/clothing/garment_draping.cpp
+  src/anatomy/clothing/garment_tailoring_trims.cpp
   src/anatomy/clothing/garment_skirts_and_gear.cpp
   src/anatomy/clothing/cloth_xpbd_contact.cpp
   src/anatomy/clothing/cloth_xpbd_mesh.cpp

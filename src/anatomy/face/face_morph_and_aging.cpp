@@ -26,26 +26,26 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      // Photo-calibrated Reference Photo 1 proportions: balanced 1:1:1 thirds, crisp square jaw, straight nose, warm subtle smile!
-      id.face_width = -0.06f;
-      id.face_length = -0.28f;
-      id.jaw_width = 0.08f;
-      id.jaw_angle = 0.22f;
-      id.chin_projection = 0.14f;
-      id.cheekbone_height = 0.30f;
-      id.cheekbone_width = 0.22f;
-      id.brow_ridge = 0.22f;
-      id.eye_size = 0.36f;
+      // Photo-calibrated Reference Photo 1 proportions: compact balanced 1:1:1 thirds, crisp square jaw, straight nose, warm confident smile!
+      id.face_width = -0.02f;
+      id.face_length = -0.44f;
+      id.jaw_width = -0.06f;
+      id.jaw_angle = 0.26f;
+      id.chin_projection = 0.16f;
+      id.cheekbone_height = 0.34f;
+      id.cheekbone_width = 0.26f;
+      id.brow_ridge = 0.24f;
+      id.eye_size = 0.48f;
       id.nose_bridge_height = 0.18f;
-      id.nose_width = -0.14f;
-      id.nose_length = -0.26f;
-      id.nose_tip_tilt = 0.10f;
-      id.mouth_width = 0.28f;
-      id.upper_lip_fullness = 0.10f;
-      id.lower_lip_fullness = 0.16f;
-      facs.au12_smile_l = 0.26f;
-      facs.au12_smile_r = 0.26f;
-      facs.au6_cheek_raiser = 0.14f;
+      id.nose_width = -0.22f;
+      id.nose_length = -0.30f;
+      id.nose_tip_tilt = 0.12f;
+      id.mouth_width = 0.46f;
+      id.upper_lip_fullness = 0.16f;
+      id.lower_lip_fullness = 0.24f;
+      facs.au12_smile_l = 0.36f;
+      facs.au12_smile_r = 0.36f;
+      facs.au6_cheek_raiser = 0.18f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -122,29 +122,29 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      // Photo-calibrated Reference Photos 2 & 3 proportions: delicate heart-oval chin, soft cheeks, open almond eyes, soft full lips!
-      id.face_width = -0.16f;
-      id.face_length = -0.34f;
-      id.jaw_width = -0.44f;
-      id.jaw_angle = -0.18f;
-      id.chin_projection = 0.04f;
-      id.cheekbone_height = 0.36f;
-      id.cheekbone_width = 0.14f;
-      id.eye_size = 0.44f;
-      id.eye_tilt = 0.12f;
+      // Photo-calibrated Reference Photos 2 & 3 proportions: compact heart-oval chin, soft full cheeks, open almond eyes, soft natural lips!
+      id.face_width = -0.08f;
+      id.face_length = -0.48f;
+      id.jaw_width = -0.52f;
+      id.jaw_angle = -0.22f;
+      id.chin_projection = 0.06f;
+      id.cheekbone_height = 0.38f;
+      id.cheekbone_width = 0.20f;
+      id.eye_size = 0.48f;
+      id.eye_tilt = 0.10f;
       id.nose_bridge_height = 0.10f;
-      id.nose_width = -0.28f;
-      id.nose_length = -0.30f;
-      id.nose_tip_tilt = 0.22f;
-      id.mouth_width = 0.18f;
-      id.upper_lip_fullness = 0.22f;
-      id.lower_lip_fullness = 0.28f;
+      id.nose_width = -0.34f;
+      id.nose_length = -0.34f;
+      id.nose_tip_tilt = 0.24f;
+      id.mouth_width = 0.34f;
+      id.upper_lip_fullness = 0.26f;
+      id.lower_lip_fullness = 0.34f;
       // Calm alert poised nurse gaze with subtle soft relaxed lip corners matching Ref Photos 2 & 3
-      facs.au1_inner_brow_raise = 0.06f;
-      facs.au2_outer_brow_raise = 0.06f;
+      facs.au1_inner_brow_raise = 0.04f;
+      facs.au2_outer_brow_raise = 0.04f;
       facs.au6_cheek_raiser = 0.10f;
-      facs.au12_smile_l = 0.12f;
-      facs.au12_smile_r = 0.12f;
+      facs.au12_smile_l = 0.14f;
+      facs.au12_smile_r = 0.14f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
@@ -550,10 +550,10 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     p.x *= (1.0f + 0.055f * clampf(id.face_width, -1.0f, 1.0f) * w_head_zone);
     const float fl_clamped = clampf(id.face_length, -1.0f, 1.0f);
     p.y += 0.010f * fl_clamped * w_head_zone * ((p.y - eye_y) / (0.11f * h_scale));
-    // Targeted lower-third chin/mandible shortening when `face_length < 0` (fixes elongated chin while keeping forehead tall!)
-    if (fl_clamped < -0.02f && p.y < mouth_ctr.y + 0.010f * h_scale) {
-      const float lo_third = (1.0f - smoothstep01(chin_pt.y - 0.015f * h_scale, mouth_ctr.y + 0.010f * h_scale, p.y));
-      p.y += (-fl_clamped) * 0.0145f * lo_third * w_head_zone * h_scale;
+    // Targeted lower-third chin/mandible shortening when `face_length < 0` (fixes elongated chin while keeping forehead & eyes tall!)
+    if (fl_clamped < -0.02f && p.y < nose_tip.y + 0.008f * h_scale) {
+      const float lo_third = (1.0f - smoothstep01(chin_pt.y - 0.015f * h_scale, nose_tip.y + 0.008f * h_scale, p.y));
+      p.y += (-fl_clamped) * 0.0255f * lo_third * w_head_zone * h_scale;
     }
 
     // Jaw width, mandibular angle & chin projection
@@ -613,7 +613,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float med_eye = (1.0f - smoothstep01(eye_x - 0.018f * h_scale, eye_x - 0.003f * h_scale, ax)) *
                             smoothstep01(0.006f * h_scale, 0.016f * h_scale, ax);
       p.y += 0.0026f * clampf(id.eye_tilt, -1.0f, 1.0f) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
-      p.y += 0.0022f * clampf(id.eye_size, -1.0f, 1.0f) * (w_lid_up - w_lid_lo) * h_scale;
+      p.y += 0.0038f * clampf(id.eye_size, -1.0f, 1.0f) * (w_lid_up - w_lid_lo) * h_scale;
       if (id.epicanthus_fold > 0.01f) {
         const float ef = clamp01(id.epicanthus_fold);
         p.y -= 0.0020f * ef * w_lid_up * med_eye * h_scale;
@@ -642,7 +642,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.y += 0.0018f * clampf(id.upper_lip_fullness, -1.0f, 1.0f) * w_lips * is_up_lip * h_scale;
       p.z += 0.0036f * clampf(id.lower_lip_fullness, -1.0f, 1.0f) * w_lips * is_lo_lip * h_scale;
       p.y -= 0.0020f * clampf(id.lower_lip_fullness, -1.0f, 1.0f) * w_lips * is_lo_lip * h_scale;
-      p.x += sx * 0.0052f * clampf(id.mouth_width, -1.0f, 1.0f) * w_lips * smoothstep01(0.006f * h_scale, 0.024f * h_scale, ax) * h_scale;
+      p.x += sx * 0.0092f * clampf(id.mouth_width, -1.0f, 1.0f) * w_lips * smoothstep01(0.005f * h_scale, 0.024f * h_scale, ax) * h_scale;
     }
 
     // Bilateral auricular projection & youthful upper-ear tuck (prevents low drooping earlobe overhang in frontal portraits!)
