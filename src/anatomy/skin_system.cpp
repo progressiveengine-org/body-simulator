@@ -382,7 +382,7 @@ SkinBuildResult attach_skin_to_skeleton(
 
   const float st_scale = static_cast<float>(std::clamp(genome.height_m / 1.74, 0.78, 1.30));
   const bool is_male = (genome.sex == BiologicalSex::Male);
-  const float lean_01 = std::clamp((32.0f - static_cast<float>(genome.body_fat_pct)) / 18.0f, 0.0f, 1.0f);
+  const float lean_01 = std::clamp((0.32f - static_cast<float>(genome.body_fat_fraction)) / 0.18f, 0.0f, 1.0f);
   const bool hemi = (opt.view_mode == SkinViewMode::HemisectedLayerDissection);
   const bool do_tor = opt.include_torso_skin;
   const bool do_lmb = opt.include_limbs_skin && (opt.view_mode != SkinViewMode::TorsoFocus);

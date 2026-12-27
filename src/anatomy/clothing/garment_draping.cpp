@@ -450,7 +450,7 @@ void append_draped_garment(
     local_tris.push_back(add_v(b));
     local_tris.push_back(add_v(c));
   }
-  const size_t lnv = src_ids.size();
+  size_t lnv = src_ids.size();
   if (lnv < 24u || local_tris.empty()) return;
 
   // Initial draped displacement over live skin with 2D gravity curtain + sleeve ease + joint creases!
@@ -645,6 +645,95 @@ void append_draped_garment(
       nxt[li] = p;
     }
     cur_p.swap(nxt);
+  }
+
+  // Phase L&H-9 Watertight 4x Cloth Subdivision (transforms ~20 mm BodyParts3D triangles into silky ~9 mm tailored
+  // fabric BEFORE Taubin fairing & Post-Taubin tension folds so pleats, lapels, cuffs & V-necks render razor-smooth!)
+  if (local_tris.size() / 3u < 9500u) {
+    std::unordered_map<uint64_t, uint8_t> edge_cnt;
+    edge_cnt.reserve(local_tris.size());
+    for (size_t t = 0u; t + 2u < local_tris.size(); t += 3u) {
+      const uint32_t tr[3] = {local_tris[t], local_tris[t + 1u], local_tris[t + 2u]};
+      for (int e = 0; e < 3; ++e) {
+        const uint32_t a = std::min(tr[e], tr[(e + 1) % 3]);
+        const uint32_t b = std::max(tr[e], tr[(e + 1) % 3]);
+        const uint64_t key = (static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b);
+        auto& cnt = edge_cnt[key];
+        if (cnt < 2u) ++cnt;
+      }
+    }
+    std::unordered_map<uint64_t, uint32_t> edge_mid;
+    edge_mid.reserve(edge_cnt.size());
+    auto get_mid = [&](uint32_t a, uint32_t b) -> uint32_t {
+      const uint32_t lo = std::min(a, b);
+      const uint32_t hi = std::max(a, b);
+      const uint64_t key = (static_cast<uint64_t>(lo) << 32u) | static_cast<uint64_t>(hi);
+      const auto it = edge_mid.find(key);
+      if (it != edge_mid.end()) return it->second;
+      const uint32_t m = static_cast<uint32_t>(cur_p.size());
+      edge_mid.emplace(key, m);
+      cur_p.push_back((cur_p[a] + cur_p[b]) * 0.5f);
+      base_p.push_back((base_p[a] + base_p[b]) * 0.5f);
+      base_n.push_back(norm3(base_n[a] + base_n[b]));
+      crease_ao.push_back(0.5f * (crease_ao[a] + crease_ao[b]));
+      src_ids.push_back(src_ids[a]);
+      is_open_edge.push_back((edge_cnt[key] == 1u) ? 1u : 0u);
+      return m;
+    };
+    std::vector<uint32_t> sub_tris;
+    sub_tris.reserve(local_tris.size() * 4u);
+    for (size_t t = 0u; t + 2u < local_tris.size(); t += 3u) {
+      const uint32_t a = local_tris[t], b = local_tris[t + 1u], c = local_tris[t + 2u];
+      const uint32_t mab = get_mid(a, b);
+      const uint32_t mbc = get_mid(b, c);
+      const uint32_t mca = get_mid(c, a);
+      sub_tris.push_back(a);   sub_tris.push_back(mab); sub_tris.push_back(mca);
+      sub_tris.push_back(mab); sub_tris.push_back(b);   sub_tris.push_back(mbc);
+      sub_tris.push_back(mca); sub_tris.push_back(mbc); sub_tris.push_back(c);
+      sub_tris.push_back(mab); sub_tris.push_back(mbc); sub_tris.push_back(mca);
+    }
+    local_tris.swap(sub_tris);
+    lnv = cur_p.size();
+    adj.assign(lnv, {});
+    b_adj.assign(lnv, {});
+    std::vector<uint64_t> sub_edges;
+    sub_edges.reserve(local_tris.size());
+    for (size_t t = 0u; t + 2u < local_tris.size(); t += 3u) {
+      const uint32_t a = local_tris[t], b = local_tris[t + 1u], c = local_tris[t + 2u];
+      adj[a].push_back(b); adj[a].push_back(c);
+      adj[b].push_back(a); adj[b].push_back(c);
+      adj[c].push_back(a); adj[c].push_back(b);
+      auto pse = [&](uint32_t u, uint32_t v) {
+        sub_edges.push_back((static_cast<uint64_t>(std::min(u, v)) << 32u) | static_cast<uint64_t>(std::max(u, v)));
+      };
+      pse(a, b); pse(b, c); pse(c, a);
+    }
+    std::sort(sub_edges.begin(), sub_edges.end());
+    for (size_t e = 0u; e < sub_edges.size();) {
+      size_t e2 = e + 1u;
+      while (e2 < sub_edges.size() && sub_edges[e2] == sub_edges[e]) ++e2;
+      if (e2 - e == 1u) {
+        const uint32_t a = static_cast<uint32_t>(sub_edges[e] >> 32u);
+        const uint32_t b = static_cast<uint32_t>(sub_edges[e] & 0xFFFFFFFFu);
+        b_adj[a].push_back(b);
+        b_adj[b].push_back(a);
+      }
+      e = e2;
+    }
+    for (int bit = 0; bit < 8; ++bit) {
+      auto nxt = cur_p;
+      for (size_t li = 0u; li < lnv; ++li) {
+        if (!is_open_edge[li] || b_adj[li].size() < 2u) continue;
+        V3 bavg{};
+        for (uint32_t nb : b_adj[li]) bavg = bavg + cur_p[nb];
+        bavg = bavg * (1.0f / static_cast<float>(b_adj[li].size()));
+        V3 p = cur_p[li] * 0.45f + bavg * 0.55f;
+        const float proj = dot3(p - base_p[li], base_n[li]);
+        if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
+        nxt[li] = p;
+      }
+      cur_p.swap(nxt);
+    }
   }
 
 

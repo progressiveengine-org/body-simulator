@@ -207,8 +207,8 @@ void add_birch_tree(
     add_cylinder(out, b1, b2, 0.009f, 0.004f, 4, kBirchBark);
   }
 
-  // 1,050 delicate fine spring silver-birch leaf cards (2.8..5.2 cm) in a lush airy European spring canopy!
-  constexpr int kLeafClusters = 1050;
+  // 1,420 delicate fine spring silver-birch leaf cards (2.2..4.2 cm) in a lush airy European spring canopy!
+  constexpr int kLeafClusters = 1420;
   for (int k = 0; k < kLeafClusters; ++k) {
     const float th = env_rand(s) * 6.2831853f;
     const float u_h = env_rand(s);
@@ -217,7 +217,7 @@ void add_birch_tree(
     const float lx = cx + lean_x * 0.7f + std::cos(th) * rr;
     const float ly = floor_y + height_m * (0.32f + 0.74f * u_h);
     const float lz = cz + lean_z * 0.7f + std::sin(th) * rr * 0.78f;
-    const float sz = 0.028f + 0.024f * env_rand(s);
+    const float sz = 0.022f + 0.020f * env_rand(s);
     const float yaw = env_rand(s) * 6.2831853f;
     const float pit = (env_rand(s) - 0.35f) * 1.15f;
     const float cy = std::cos(yaw), sy = std::sin(yaw);
@@ -317,10 +317,10 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
   for (float cz : {-5.85f, -8.35f, -10.85f}) {
     add_box(out, lw_x - 0.34f, plaza_y, cz - 0.20f, lw_x, plaza_y + 2.50f, cz + 0.20f, kConcreteFacade, 0.55f);
   }
-  // Upper 2 stories sunlit warm beige-grey precast concrete wall + horizontal slab bands facing camera (`+Z`) & plaza (`+X`)!
-  add_box(out, -6.5f, plaza_y + 2.45f, -11.2f, lw_x, plaza_y + 6.95f, -5.60f, kConcreteFacade, 0.62f);
+  // Upper 2 stories sunlit warm pale-limestone precast concrete wall + horizontal slab bands facing camera (`+Z`) & plaza (`+X`)!
+  add_box(out, -6.5f, plaza_y + 2.45f, -11.2f, lw_x, plaza_y + 6.95f, -5.60f, kConcreteFacade, 0.84f);
   for (float ly : {2.45f, 4.70f, 6.85f}) {
-    add_box(out, -6.6f, plaza_y + ly - 0.12f, -11.3f, lw_x + 0.14f, plaza_y + ly + 0.18f, -5.48f, kConcreteFacade, 0.70f);
+    add_box(out, -6.6f, plaza_y + ly - 0.12f, -11.3f, lw_x + 0.14f, plaza_y + ly + 0.18f, -5.48f, kConcreteFacade, 0.90f);
   }
   // Upper-floor reflective window bays + silver Venetian blinds facing `+Z` (visible right on upper-left behind Lukas!)
   for (int fl = 0; fl < 2; ++fl) {
@@ -333,11 +333,11 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
     }
   }
 
-  // 4. Rear 2-Story Precast Concrete Wing (`z = -11.5 m`, lowered roofline so crisp spring sky peeks cleanly over roof!)
+  // 4. Rear 2-Story Shaded Cool-Grey Precast Concrete Wing (`z = -11.5 m`, cooler darker shadow matching Ref 1 BgRight!)
   const float rw_z = -11.5f;
-  add_box(out, -1.5f, plaza_y, rw_z - 2.5f, 9.5f, plaza_y + 3.05f, rw_z, kConcreteFacade, 0.40f);
+  add_box(out, -1.5f, plaza_y, rw_z - 2.5f, 9.5f, plaza_y + 3.05f, rw_z, kConcreteFacade, 0.18f);
   for (float ly : {1.88f, 3.00f}) {
-    add_box(out, -1.5f, plaza_y + ly - 0.08f, rw_z - 0.1f, 9.5f, plaza_y + ly + 0.12f, rw_z + 0.14f, kConcreteFacade, 0.48f);
+    add_box(out, -1.5f, plaza_y + ly - 0.08f, rw_z - 0.1f, 9.5f, plaza_y + ly + 0.12f, rw_z + 0.14f, kConcreteFacade, 0.24f);
   }
   // Ground-floor dark glass entrance w/ subtle aluminum door mullions & push bars + 2nd-story ribbon windows!
   add_box(out, -0.5f, plaza_y, rw_z - 0.35f, 8.5f, plaza_y + 1.82f, rw_z + 0.02f, kDarkWindowFrame, 0.10f, 0.70f);
@@ -495,7 +495,11 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_cylinder(out, {tx0 + 0.02f, floor_y + 1.03f, tz1 - 0.02f}, {tx1 - 0.02f, floor_y + 1.03f, tz1 - 0.02f}, 0.013f, 0.013f, 6, kClinicStainless);
   add_box(out, tx0 + 0.06f, floor_y + 0.95f, tz0 + 0.08f, tx0 + 0.34f, floor_y + 1.07f, tz1 - 0.10f, kClinicWhiteCabinet, 0.90f);
   add_box(out, tx0 + 0.38f, floor_y + 0.95f, tz0 + 0.12f, tx1 - 0.06f, floor_y + 1.05f, tz1 - 0.14f, kClinicMedBottle, 0.25f);
-  add_box(out, tx0 + 0.08f, floor_y + 0.59f, tz0 + 0.08f, tx1 - 0.10f, floor_y + 0.80f, tz1 - 0.10f, kClinicWhiteCabinet, 0.82f);
+  // Stacked perforated grey plastic Euro-crates on lower & middle trolley shelves w/ recessed handle slots (Ref 2!)
+  add_box(out, tx0 + 0.08f, floor_y + 0.59f, tz0 + 0.08f, tx1 - 0.10f, floor_y + 0.80f, tz1 - 0.10f, kClinicWhiteCabinet, 0.74f);
+  add_box(out, tx0 + 0.16f, floor_y + 0.72f, tz1 - 0.105f, tx1 - 0.18f, floor_y + 0.76f, tz1 - 0.092f, kDarkWindowFrame, 0.25f);
+  add_box(out, tx0 + 0.08f, floor_y + 0.25f, tz0 + 0.08f, tx1 - 0.10f, floor_y + 0.48f, tz1 - 0.10f, kClinicWhiteCabinet, 0.68f);
+  add_box(out, tx0 + 0.16f, floor_y + 0.40f, tz1 - 0.105f, tx1 - 0.18f, floor_y + 0.44f, tz1 - 0.092f, kDarkWindowFrame, 0.25f);
 
   // 6. Right-Side Green Clinic Chalkboard, Padded Navy Exam Couch Mattress, Wooden Supply Rack w/ Stacked Bins (`x = +0.98..+1.84`)!
   add_box(out, 1.04f, floor_y + 1.24f, zB + 0.02f, 1.84f, floor_y + 2.02f, zB + 0.07f, kClinicChalkboard);
@@ -580,7 +584,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kConcreteFacade: {
       const float panel = 1.0f - smoothstep01(0.015f, 0.05f, std::fabs(std::sin(hit.pos.y * 1.15f))) * 0.45f;
-      const V3 base = lerp3({0.46f, 0.44f, 0.40f}, {0.62f, 0.59f, 0.53f}, clamp01(hit.u_uv * 0.55f + n1 * 0.45f));
+      const V3 base = lerp3({0.34f, 0.34f, 0.33f}, {0.70f, 0.66f, 0.58f}, clamp01(hit.u_uv * 0.72f + n1 * 0.28f));
       sp.albedo = base * (0.78f + 0.22f * panel) * (0.90f + 0.18f * (n2 - 0.5f)) * hit.ao;
       sp.roughness = 0.86f;
       sp.spec_weight = 0.12f;

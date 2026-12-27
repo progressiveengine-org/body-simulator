@@ -20,19 +20,19 @@ void emit_tailored_collar(
   const float y0 = na.y_base - 0.006f * h_scale;
 
   if (gs.collar_style == CollarStyle::RibbedCrewNeck) {
-    // Thick rounded ribbed crew-neck collar hugging clavicles cleanly ABOVE torso/neck skin (Lukas sweater, Hannah olive thermal!)
+    // Thick rounded 2x2 ribbed crew-neck collar hugging throat base cleanly (Lukas sweater, Hannah olive thermal!)
     constexpr int kS = 36;
     std::vector<V3> ring;
     ring.reserve(kS);
     for (int i = 0; i < kS; ++i) {
       const float ang = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(kS);
       const float front_w = std::max(0.0f, std::cos(ang));
-      const float dip = -0.016f * h_scale * front_w;
-      const float px = na.cx + std::sin(ang) * (rx0 + 0.012f * h_scale);
-      const float pz = na.cz + std::cos(ang) * (rz0 + 0.016f * h_scale);
-      ring.push_back({px, y0 + 0.020f * h_scale + dip, pz});
+      const float dip = -0.022f * h_scale * front_w;
+      const float px = na.cx + std::sin(ang) * (rx0 + 0.005f * h_scale);
+      const float pz = na.cz + std::cos(ang) * (rz0 + 0.008f * h_scale);
+      ring.push_back({px, y0 + 0.022f * h_scale + dip, pz});
     }
-    emit_tube(dst, ring, 0.0056f * h_scale, 0.0125f * h_scale, 10, true, cmat, 3u, 0.86f);
+    emit_tube(dst, ring, 0.0062f * h_scale, 0.0155f * h_scale, 10, true, cmat, 3u, 0.86f);
     return;
   }
 
@@ -71,13 +71,13 @@ void emit_tailored_collar(
     constexpr int kU = 38;
     constexpr int kV = 10;
     const float y_col_base = na.y_base - 0.002f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.68f * h_scale;
-    const float flap_drop = gs.collar_height_m * 0.72f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.56f * h_scale;
-    const float rx_c = rx0 + 0.008f * h_scale;
-    const float rz_c = rz0 + 0.011f * h_scale;
-    const float a_min = (gs.open_front ? 0.13f : 0.06f) * kPi;
-    const float a_max = (2.0f - (gs.open_front ? 0.13f : 0.06f)) * kPi;
+    const float stand_h = gs.collar_height_m * 0.66f * h_scale;
+    const float flap_drop = gs.collar_height_m * 0.84f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.62f * h_scale;
+    const float rx_c = rx0 + 0.005f * h_scale;
+    const float rz_c = rz0 + 0.008f * h_scale;
+    const float a_min = (gs.open_front ? 0.10f : 0.05f) * kPi;
+    const float a_max = (2.0f - (gs.open_front ? 0.10f : 0.05f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
     std::vector<V3> nrms(pts.size());
     for (int r = 0; r <= kV; ++r) {
@@ -86,8 +86,8 @@ void emit_tailored_collar(
         const float fu = static_cast<float>(c) / static_cast<float>(kU);
         const float ang = a_min + fu * (a_max - a_min);
         const float sa = std::sin(ang), ca = std::cos(ang);
-        const float front_tip = smoothstep01(0.32f, 0.94f, ca);
-        const float tip_len = 1.0f + 0.28f * front_tip;
+        const float front_tip = smoothstep01(0.30f, 0.94f, ca);
+        const float tip_len = 1.0f + 0.42f * front_tip;
         const float y_dip = -0.010f * h_scale * std::max(0.0f, ca);
 
         float rad_add = 0.0055f * h_scale;
@@ -115,7 +115,7 @@ void emit_tailored_collar(
         nrms[k] = norm3({sa, ny, ca});
       }
     }
-    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0036f * h_scale, cmat, 3u, 0.90f, 0.44f, false);
+    emit_thick_cloth_sheet(dst, pts, nrms, kU, kV, 0.0046f * h_scale, cmat, 3u, 0.90f, 0.44f, false);
     return;
   }
 

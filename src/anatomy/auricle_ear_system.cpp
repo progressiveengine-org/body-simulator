@@ -262,13 +262,14 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
     if (parse_character_genotype_preset(genotype.preset_id, cp)) {
       switch (cp) {
         case CharacterGenotypePreset::HannahMoeller:
-          p.ear_length_scale = -0.18f;
-          p.ear_width_scale = -0.12f;
-          p.protrusion_angle_deg = 16.5f;
+          p.ear_length_scale = -0.20f;
+          p.ear_width_scale = -0.16f;
+          p.protrusion_angle_deg = 12.5f;  // Gracefully tucked flat close to temples (Ref Photos 2 & 3!)
           p.earlobe_attachment_01 = 0.12f;  // Graceful free lobule
-          p.earlobe_size = -0.10f;
-          p.helix_roll_01 = 0.72f;
-          p.antihelix_prominence = 0.25f;
+          p.earlobe_size = -0.12f;
+          p.helix_roll_01 = 0.74f;
+          p.antihelix_prominence = 0.32f;
+          p.concha_depth = 0.24f;
           p.tragus_size = -0.05f;
           break;
         case CharacterGenotypePreset::HeinrichEngelhardt:
@@ -327,9 +328,11 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
           p.earlobe_attachment_01 = 0.26f;
           break;
         case CharacterGenotypePreset::LukasWeber:
-          p.protrusion_angle_deg = 20.5f;
+          p.protrusion_angle_deg = 15.0f;  // Clean tucked European ears (Ref Photo 1!)
           p.earlobe_attachment_01 = 0.16f;
-          p.helix_roll_01 = 0.74f;
+          p.helix_roll_01 = 0.78f;
+          p.antihelix_prominence = 0.28f;
+          p.concha_depth = 0.22f;
           break;
         case CharacterGenotypePreset::JonasSchilling:
           p.ear_length_scale = 0.16f;

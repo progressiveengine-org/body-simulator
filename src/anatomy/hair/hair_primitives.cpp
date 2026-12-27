@@ -132,7 +132,7 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.len_top_m = 0.122f; c.len_side_m = 0.036f; c.len_back_m = 0.034f;
       c.part_x = -0.038f; c.sweep_back = 0.86f; c.sweep_side = -1.28f;
       c.gravity = 0.14f; c.lift_m = 0.018f; c.strand_rad_m = 0.00094f;
-      c.curl_boost = 0.04f; c.flyaway_frac = 0.05f;
+      c.curl_boost = 0.04f; c.recession_m = 0.008f; c.flyaway_frac = 0.05f;
       c.base_clumps = 1750u; c.segs_per_strand = 11; c.ribbon_aspect = 1.54f;
       break;
     case HairStylePreset::ArtjomShortCrop:

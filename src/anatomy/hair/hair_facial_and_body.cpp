@@ -52,7 +52,7 @@ void HairBuildState::build_eyebrows_layer() {
         const float ax = std::fabs(ctr.x);
         if (ax < 0.010f * h_scale || ax > 0.052f * h_scale) continue;
         const float t_b = clamp01((ax - 0.011f * h_scale) / (0.037f * h_scale));
-        const float arch_y = eye_y_ref + (0.0165f + 0.0045f * std::sin(t_b * kPi * 0.82f) - 0.0022f * t_b * t_b) * h_scale;
+        const float arch_y = eye_y_ref + ((is_male ? 0.0138f : 0.0154f) + 0.0036f * std::sin(t_b * kPi * 0.82f) - 0.0020f * t_b * t_b) * h_scale;
         const float half_h = (is_male ? 0.0058f : 0.0046f) * (1.0f - 0.50f * t_b * t_b) * h_scale;
         if (std::fabs(ctr.y - arch_y) <= half_h + 0.0028f * h_scale) {
           brow_samp.add_tri(a, b, c, f_pos, 0.5f + w_avg);
@@ -61,7 +61,7 @@ void HairBuildState::build_eyebrows_layer() {
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 3200.0f : 2850.0f)) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 3650.0f : 3250.0f)) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -82,8 +82,8 @@ void HairBuildState::build_eyebrows_layer() {
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
         const float ax_01 = clamp01((std::fabs(r0.x) - 0.011f * h_scale) / (0.038f * h_scale));
-        const float arch_y = eye_y_ref + (0.0165f + 0.0045f * std::sin(ax_01 * kPi * 0.82f) - 0.0022f * ax_01 * ax_01) * h_scale;
-        const float half_h = (is_male ? 0.0054f : 0.0042f) * (1.0f - 0.52f * ax_01 * ax_01) * h_scale;
+        const float arch_y = eye_y_ref + ((is_male ? 0.0138f : 0.0154f) + 0.0036f * std::sin(ax_01 * kPi * 0.82f) - 0.0020f * ax_01 * ax_01) * h_scale;
+        const float half_h = (is_male ? 0.0056f : 0.0044f) * (1.0f - 0.50f * ax_01 * ax_01) * h_scale;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth organic rejection feathering along brow arch perimeter, medial glabella head,
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
@@ -131,8 +131,8 @@ void HairBuildState::build_eyebrows_layer() {
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Portrait-distance anti-aliased eyebrow radius (0.215mm male / 0.175mm female tapered cleanly to tips!)
-        const float r_brow = (is_male ? 0.000215f : 0.000175f) * shaft_scale * h_scale;
+        // Portrait-distance lush organic eyebrow radius (0.240mm male / 0.200mm female tapered cleanly to tips!)
+        const float r_brow = (is_male ? 0.000240f : 0.000200f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.08f, b_mat, 4u, 4u, 1.0f,
             0.10f, 0.28f, rand_signed(seed + 5u) * 0.06f);

@@ -26,21 +26,25 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      // Photo-calibrated Reference Photo 1 proportions: compact balanced 1:1:1 thirds, crisp square jaw, straight nose, warm confident smile!
+      // Photo-calibrated Reference Photo 1 proportions: compact balanced 1:1:1 thirds, crisp angular masculine jaw,
+      // strong brow ridge shadow, straight nose bridge, warm confident relaxed mouth & tucked ears!
       id.face_width = -0.02f;
       id.face_length = -0.44f;
-      id.jaw_width = -0.06f;
-      id.jaw_angle = 0.26f;
-      id.chin_projection = 0.16f;
-      id.cheekbone_height = 0.34f;
-      id.cheekbone_width = 0.26f;
-      id.brow_ridge = 0.24f;
-      id.eye_size = 0.48f;
-      id.nose_bridge_height = 0.18f;
-      id.nose_width = -0.22f;
+      id.jaw_width = -0.04f;
+      id.jaw_angle = 0.36f;
+      id.chin_projection = 0.24f;
+      id.cheekbone_height = 0.38f;
+      id.cheekbone_width = 0.28f;
+      id.brow_ridge = 0.42f;
+      id.eye_size = 0.42f;
+      id.nose_bridge_height = 0.26f;
+      id.nose_width = -0.32f;
       id.nose_length = -0.30f;
-      id.nose_tip_tilt = 0.12f;
-      id.mouth_width = 0.46f;
+      id.nose_tip_tilt = 0.10f;
+      id.mouth_width = 0.56f;
+      id.upper_lip_fullness = 0.14f;
+      id.lower_lip_fullness = 0.18f;
+      id.ear_projection = -0.35f;
       id.upper_lip_fullness = 0.16f;
       id.lower_lip_fullness = 0.24f;
       facs.au12_smile_l = 0.36f;
@@ -122,21 +126,25 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      // Photo-calibrated Reference Photos 2 & 3 proportions: compact heart-oval chin, soft full cheeks, open almond eyes, soft natural lips!
-      id.face_width = -0.08f;
+      // Photo-calibrated Reference Photos 2 & 3 proportions: delicate heart-oval chin, sculpted malar cheeks,
+      // calm expressive almond eyes, refined petite straight nose, soft natural fuller lips & tucked ears!
+      id.face_width = -0.10f;
       id.face_length = -0.48f;
-      id.jaw_width = -0.52f;
-      id.jaw_angle = -0.22f;
-      id.chin_projection = 0.06f;
-      id.cheekbone_height = 0.38f;
-      id.cheekbone_width = 0.20f;
-      id.eye_size = 0.48f;
+      id.jaw_width = -0.58f;
+      id.jaw_angle = -0.28f;
+      id.chin_projection = 0.12f;
+      id.cheekbone_height = 0.46f;
+      id.cheekbone_width = 0.24f;
+      id.eye_size = 0.42f;
       id.eye_tilt = 0.10f;
-      id.nose_bridge_height = 0.10f;
-      id.nose_width = -0.34f;
+      id.nose_bridge_height = 0.16f;
+      id.nose_width = -0.40f;
       id.nose_length = -0.34f;
-      id.nose_tip_tilt = 0.24f;
-      id.mouth_width = 0.34f;
+      id.nose_tip_tilt = 0.22f;
+      id.mouth_width = 0.46f;
+      id.upper_lip_fullness = 0.28f;
+      id.lower_lip_fullness = 0.32f;
+      id.ear_projection = -0.55f;
       id.upper_lip_fullness = 0.26f;
       id.lower_lip_fullness = 0.34f;
       // Calm alert poised nurse gaze with subtle soft relaxed lip corners matching Ref Photos 2 & 3
@@ -685,19 +693,19 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.y -= (0.0018f * au7 * w_lid_up) * h_scale;
     }
 
-    // Independent Left/Right Blink + Natural Resting Upper-Eyelid Drape (attenuated by `eye_size` so
-    // expressive wide-eyed portraits like Hannah & Lukas stay open & luminous — ZERO half-shut squint!)
+    // Independent Left/Right Blink + Calm Natural Resting Upper-Eyelid Iris Kiss:
+    // Gently curves the superior eyelid forward & slightly down to kiss the top ~10-12% of the iris limbal ring
+    // (eliminates startled white-sclera-above-iris doll stare while preserving wide horizontal almond openness!)
     const float blink_s = (sx >= 0.0f) ? clamp01(facs.blink_l) : clamp01(facs.blink_r);
     if (w_lid_up > 0.01f || w_lid_lo > 0.01f) {
-      const float open_eye_rel = 1.0f - 0.65f * clamp01(id.eye_size);
-      const float rest_drape = (1.0f - clamp01(graves_s * 1.4f)) * (1.0f - clamp01(blink_s * 1.2f)) * open_eye_rel;
+      const float rest_drape = (1.0f - clamp01(graves_s * 1.4f)) * (1.0f - clamp01(blink_s * 1.2f));
       if (rest_drape > 0.01f) {
         if (w_lid_up > 0.01f) {
-          p.y -= 0.00048f * rest_drape * w_lid_up * h_scale;
-          p.z += 0.00032f * rest_drape * w_lid_up * h_scale;
+          p.y -= 0.00105f * rest_drape * w_lid_up * h_scale;
+          p.z += 0.00055f * rest_drape * w_lid_up * h_scale;
         }
         if (w_lid_lo > 0.01f) {
-          p.y += 0.00026f * rest_drape * w_lid_lo * h_scale;
+          p.y += 0.00022f * rest_drape * w_lid_lo * h_scale;
           p.z += 0.00018f * rest_drape * w_lid_lo * h_scale;
         }
       }

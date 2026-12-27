@@ -265,9 +265,15 @@ void HairBuildState::build_scalp_layer() {
                                          (1.0f - smoothstep01(0.20f, 0.42f, cfg.gravity)) * is_front;
             const float sweep_crown = smoothstep01(0.55f, 0.85f, cfg.sweep_back) *
                                       (1.0f - smoothstep01(0.20f, 0.42f, cfg.gravity)) * cur_top;
+            // For side-parted swept-back styles (Lukas!), only sweep strands on the wide side of the part across
+            // the forehead while strands on the narrow side of the part sweep cleanly back around the ear!
+            const float sweep_side_mask =
+                (cfg.part_x < -0.010f)
+                    ? smoothstep01(-0.012f * h_scale, 0.014f * h_scale, rel_part)
+                    : ((cfg.part_x > 0.010f) ? smoothstep01(-0.012f * h_scale, 0.014f * h_scale, -rel_part) : 1.0f);
             V3 flow{
-                side_sign * (0.30f + 0.38f * (1.0f - cur_top) + 0.25f * is_front) * (1.0f - 0.55f * root_arch) * (1.0f - 0.72f * sweep_up_front) -
-                    cfg.sweep_side * (cur_top * 0.95f + sweep_up_front * 1.45f) + rand_x,
+                side_sign * (0.30f + 0.38f * (1.0f - cur_top) + 0.25f * is_front) * (1.0f - 0.55f * root_arch) * (1.0f - 0.72f * sweep_up_front * sweep_side_mask) -
+                    cfg.sweep_side * sweep_side_mask * (cur_top * 0.95f + sweep_up_front * 1.45f) + rand_x,
                 -0.88f * (0.35f + 0.65f * cfg.gravity) * (1.0f - 0.85f * sweep_up_front) -
                     0.72f * (1.0f - cur_top) * (0.4f + 0.6f * t) * (1.0f - 0.60f * sweep_up_front) +
                     0.32f * root_arch + 1.65f * sweep_up_front + 0.35f * sweep_crown,
