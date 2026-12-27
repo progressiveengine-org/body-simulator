@@ -35,9 +35,14 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
       const float t_len = (0.28f + 0.12f * rand01(seed + 3u)) * h_scale;
       const float flare = (0.032f + 0.034f * rand01(seed + 4u)) * h_scale;
-      // Reference Photos 2 & 3: silky honey-blonde ponytail cascades softly DOWNWARD behind right ear & neck/shoulder
-      // (eliminates stiff diagonal sideways broom silhouette!)
-      const float side_peek = ((ti % 3u != 0u) ? (0.026f + 0.036f * rand01(seed + 8u)) : 0.006f) * h_scale;
+      // Reference Photos 2, 3 & `head_transparent_background_2k.png`: soft sunlit blonde ponytail frames BOTH sides
+      // of Hannah's neck — fuller golden cascade behind right ear (`+X`) + airy sunlit blonde tuft peeking on left (`-X`)!
+      const uint32_t side_mod = static_cast<uint32_t>(ti % 10u);
+      const float side_peek = ((side_mod < 5u)
+                                   ? (0.022f + 0.036f * rand01(seed + 8u))
+                                   : ((side_mod < 8u)
+                                          ? -(0.028f + 0.028f * rand01(seed + 8u))
+                                          : (rand_signed(seed + 8u) * 0.016f))) * h_scale;
       const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
       constexpr int kTS = 11;
       spine.clear();
@@ -208,16 +213,17 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         }
       }
       if (side_temp_v.empty()) continue;
-      const int kWispsPerSide = tidy_ponytail ? 28 : 24;
+      const int kWispsPerSide = tidy_ponytail ? 34 : 24;
       for (int wi = 0; wi < kWispsPerSide; ++wi) {
-        const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 32 + wi) * 668265263u);
+        const uint32_t wseed = 0xFA5Eu + static_cast<uint32_t>((side * 64 + wi) * 668265263u);
         const uint32_t vi = side_temp_v[(static_cast<size_t>(wi) * 2654435761u) % side_temp_v.size()];
         const V3 rn = f_nrm[vi];
         const V3 root_w = f_pos[vi] - rn * (0.00018f * h_scale);
-        const float wlen = (tidy_ponytail ? (0.015f + 0.018f * rand01(wseed + 3u))
+        const float wlen = (tidy_ponytail ? (0.026f + 0.022f * rand01(wseed + 3u))
                                           : (0.032f + 0.042f * rand01(wseed + 3u))) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
-        const V3 raw_dir = tidy_ponytail ? norm3(V3{-s * 0.14f, 0.18f, -0.96f})
+        // Pre-auricular ear-tuck wisps sweep gently back & slightly down behind the upper ear helix (v186 ear audit!)
+        const V3 raw_dir = tidy_ponytail ? norm3(V3{-s * 0.10f, -0.14f + 0.28f * rand01(wseed + 7u), -0.96f})
                                          : norm3(V3{s * 0.08f, -0.92f, -0.25f});
         const V3 tang = norm3(raw_dir - rn * dot3(raw_dir, rn));
         const V3 lat = norm3(cross3(tang, rn));
@@ -226,19 +232,162 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         for (int k = 0; k <= kWS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kWS);
           V3 q = root_w + tang * (wlen * u) +
-                 lat * (std::sin(u * 1.8f * kPi + wph) * (tidy_ponytail ? 0.0009f : 0.0018f) * u * h_scale) +
-                 rn * ((tidy_ponytail ? 0.0006f : 0.0012f) * std::sin(u * kPi) * h_scale);
-          q = collider.push_outside(q, (tidy_ponytail ? (0.00035f + 0.00045f * u) : (0.0008f + 0.0012f * u)) * h_scale);
+                 lat * (std::sin(u * 1.8f * kPi + wph) * (tidy_ponytail ? 0.0012f : 0.0018f) * u * h_scale) +
+                 rn * ((tidy_ponytail ? 0.0008f : 0.0012f) * std::sin(u * kPi) * h_scale);
+          q = deflect_around_auricles(q);
+          q = collider.push_outside(q, (tidy_ponytail ? (0.00040f + 0.00055f * u) : (0.0008f + 0.0012f * u)) * h_scale);
           wisp_sp.push_back(q);
         }
         const uint8_t w_mat = pick_strand_mat(wseed, root_w, false);
         emit_tapered_strand_tube(
             scalp_mesh, wisp_sp,
-            (tidy_ponytail ? (0.00011f + 0.00005f * rand01(wseed + 6u))
+            (tidy_ponytail ? (0.00010f + 0.00005f * rand01(wseed + 6u))
                            : (0.00022f + 0.00010f * rand01(wseed + 6u))) * shaft_scale * h_scale,
             1.10f, w_mat, 4u, 4u, 1.0f,
-            tidy_ponytail ? 0.44f : 0.40f, 0.92f, rand_signed(wseed + 5u) * 0.09f);
+            tidy_ponytail ? 0.56f : 0.40f, 0.96f, rand_signed(wseed + 5u) * 0.09f);
         ++res.scalp_strands;
+      }
+
+      // Phase H8 Loose Romantic Ear-Framing & Post-Auricular Stray Blonde Tendrils (`HighPonytail`, 1:1 to REF!):
+      // Anchored strictly to live temple/post-auricular scalp skin, curving organically past the outer helix & earlobe
+      // and trailing softly beside the neck in sunlit champagne-blonde arcs (`AO 0.68..0.98`, ZERO floating air roots!).
+      if (tidy_ponytail) {
+        std::vector<uint32_t> ear_tail_v;
+        ear_tail_v.reserve(96u);
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+          const V3& p = f_pos[i];
+          if (p.x * s > 0.044f * h_scale &&
+              p.y >= ear_min_y + 0.012f * h_scale && p.y <= ear_max_y + 0.022f * h_scale &&
+              p.z >= ear_z_ant - 0.036f * h_scale && p.z <= ear_z_ant + 0.012f * h_scale &&
+              atlas->follicles[i * 4u] >= 48u) {
+            ear_tail_v.push_back(static_cast<uint32_t>(i));
+          }
+        }
+        const auto& src_v = ear_tail_v.empty() ? side_temp_v : ear_tail_v;
+        constexpr int kLooseTendrilsPerSide = 20;
+        for (int ti = 0; ti < kLooseTendrilsPerSide; ++ti) {
+          const uint32_t tseed = 0xE8A1u + static_cast<uint32_t>((side * 64 + ti) * 2246822519u);
+          const uint32_t vi = src_v[(static_cast<size_t>(ti) * 374761393u) % src_v.size()];
+          const V3 rn = f_nrm[vi];
+          const V3 root_t = f_pos[vi] - rn * (0.00015f * h_scale);
+          const float tlen = (0.068f + 0.064f * rand01(tseed + 1u)) * h_scale;
+          const float out_bow = (0.0085f + 0.0125f * rand01(tseed + 2u)) * h_scale;
+          const float back_drift = (0.008f + 0.016f * rand01(tseed + 3u)) * h_scale;
+          const float ph_w = rand01(tseed + 4u) * 2.0f * kPi;
+          wisp_sp.clear();
+          constexpr int kTS = 10;
+          for (int k = 0; k <= kTS; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(kTS);
+            // Smooth C2 arc bowing gently around outer ear helix -> relaxing down past earlobe beside neck!
+            const float arc_x = s * (out_bow * std::sin(std::min(1.0f, u * 1.15f) * kPi * 0.85f) +
+                                     0.0038f * std::sin(u * 2.1f * kPi + ph_w) * u * h_scale);
+            const float arc_y = -tlen * std::pow(u, 1.08f);
+            const float arc_z = -back_drift * std::pow(u, 0.85f) + 0.0028f * std::cos(u * 1.8f * kPi + ph_w) * u * h_scale;
+            V3 q = root_t + V3{arc_x, arc_y, arc_z};
+            if (u > 0.06f && u < 0.72f) q = deflect_around_auricles(q);
+            if (q.y > head_c.y - 0.14f * h_scale) q = collider.push_outside(q, (0.0008f + 0.0018f * u) * h_scale);
+            wisp_sp.push_back(q);
+          }
+          const uint8_t t_mat = pick_strand_mat(tseed, root_t, false);
+          emit_tapered_strand_tube(
+              scalp_mesh, wisp_sp, (0.00011f + 0.00007f * rand01(tseed + 5u)) * shaft_scale * h_scale,
+              1.08f, t_mat, 4u, 3u, 0.85f, 0.68f, 0.98f, rand_signed(tseed + 6u) * 0.14f);
+          ++res.scalp_strands;
+        }
+
+        // Phase H8 Feathery Translucent Champagne-Blonde Temple & Pre-Auricular Sideburn Veil (`hannah_temples_8k_audit`):
+        //   (1) ~240 silky 36-54 um native `PtHairSeg` temple-recess & sideburn baby-hairs/side softening the entire
+        //       lateral temple boundary (`ax 42..74 mm`, `y = ear_mid .. upper_temple`) into peach skin (ZERO comb-teeth!)
+        //   (2) ~28 sunlit airy outer-temple flyaway blonde wisps/side curving 6-15 mm off BOTH temple silhouettes!
+        std::vector<uint32_t> temple_veil_v;
+        temple_veil_v.reserve(160u);
+        for (size_t i = 0; i < nv; ++i) {
+          if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+          const V3& p = f_pos[i];
+          if (p.x * s >= 0.036f * h_scale &&
+              p.y >= ear_min_y + 0.018f * h_scale && p.y <= head_c.y + 0.095f * h_scale &&
+              p.z >= ear_z_ant - 0.020f * h_scale && p.z <= head_c.z + 0.068f * h_scale &&
+              atlas->follicles[i * 4u] >= 18u && atlas->follicles[i * 4u] <= 215u) {
+            temple_veil_v.push_back(static_cast<uint32_t>(i));
+          }
+        }
+        const auto& tv_src = temple_veil_v.empty() ? side_temp_v : temple_veil_v;
+        const int n_tv = static_cast<int>(std::max(40.0f, 240.0f * dens_sc));
+        for (int vi_k = 0; vi_k < n_tv; ++vi_k) {
+          const uint32_t vseed = 0x7E41u + static_cast<uint32_t>((side * 512 + vi_k) * 2654435761u);
+          const uint32_t vi = tv_src[(static_cast<size_t>(vi_k) * 747796405u) % tv_src.size()];
+          const V3 rn = f_nrm[vi];
+          const V3 j_u = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
+          const V3 j_v = norm3(cross3(rn, j_u));
+          V3 r_tv = f_pos[vi] + j_u * (rand_signed(vseed + 1u) * 0.0042f * h_scale) +
+                    j_v * (rand_signed(vseed + 2u) * 0.0042f * h_scale);
+          r_tv = collider.push_outside(r_tv, 0.00012f * h_scale);
+          const bool is_sideburn = (r_tv.y < ear_max_y + 0.016f * h_scale);
+          const float vlen = (is_sideburn ? (0.014f + 0.018f * rand01(vseed + 3u))
+                                          : (0.018f + 0.024f * rand01(vseed + 3u))) * h_scale;
+          // Sideburn wisps feather softly DOWN & BACK in front of the ear; upper temple sweeps diagonally UP & BACK!
+          const V3 raw_tv = is_sideburn
+                                ? norm3(V3{-s * 0.08f, -0.46f + 0.24f * rand01(vseed + 4u), -0.88f})
+                                : norm3(V3{s * (0.28f + 0.22f * rand01(vseed + 4u)), 0.34f + 0.22f * rand01(vseed + 5u), -0.86f});
+          const float vph = rand01(vseed + 6u) * 2.0f * kPi;
+          wisp_sp.clear();
+          wisp_sp.push_back(r_tv);
+          V3 cur = r_tv;
+          constexpr int kTV = 5;
+          for (int k = 1; k <= kTV; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(kTV);
+            const V3 sn = norm3(cur - collider.center);
+            const V3 tang = norm3(raw_tv - sn * dot3(raw_tv, sn));
+            const V3 b_lat = norm3(cross3(tang, sn));
+            V3 q = cur + tang * (vlen / static_cast<float>(kTV)) +
+                   b_lat * (std::sin(u * 1.5f * kPi + vph) * 0.00055f * h_scale);
+            q = deflect_around_auricles(q);
+            const V3 qd = q - collider.center;
+            const float qr = len3(qd);
+            if (qr > 1e-4f) {
+              q = collider.center + qd * ((collider.query_radius(qd * (1.0f / qr)) +
+                                           (0.00020f + 0.00055f * std::sin(u * kPi)) * h_scale) / qr);
+            }
+            wisp_sp.push_back(q);
+            cur = q;
+          }
+          const uint8_t tv_mat = pick_strand_mat(vseed, r_tv, false);
+          emit_native_hair_curve(
+              scalp_mesh, wisp_sp, (0.000036f + 0.000018f * rand01(vseed + 7u)) * shaft_scale * h_scale,
+              tv_mat, 4u, 4u, 1.0f, 0.66f, 0.95f, rand_signed(vseed + 8u) * 0.14f);
+        }
+
+        // Sunlit airy outer-temple flyaway arcs floating 6-15 mm off BOTH outer temple silhouettes (8K Ref Panels 1 & 3!)
+        constexpr int kTempleFly = 28;
+        for (int fi = 0; fi < kTempleFly; ++fi) {
+          const uint32_t fseed = 0x7F11u + static_cast<uint32_t>((side * 64 + fi) * 3266489917u);
+          const uint32_t vi = tv_src[(static_cast<size_t>(fi) * 2246822519u) % tv_src.size()];
+          const V3 rn = f_nrm[vi];
+          const V3 root_f = collider.push_outside(f_pos[vi] - rn * (0.00012f * h_scale), 0.00015f * h_scale);
+          const float flen = (0.036f + 0.044f * rand01(fseed + 1u)) * h_scale;
+          const float out_lift = (0.0060f + 0.0095f * rand01(fseed + 2u)) * h_scale;
+          const float fph = rand01(fseed + 3u) * 2.0f * kPi;
+          const float y_tilt = (-0.28f + 0.72f * rand01(fseed + 4u)) * flen;
+          wisp_sp.clear();
+          constexpr int kFS = 8;
+          for (int k = 0; k <= kFS; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(kFS);
+            const float bow = out_lift * std::sin(std::min(1.0f, u * 1.10f) * kPi * 0.90f);
+            V3 q = root_f + V3{
+                s * (bow + 0.0022f * std::sin(u * 2.0f * kPi + fph) * u * h_scale),
+                y_tilt * u - 0.012f * u * u * h_scale,
+                -flen * 0.84f * u,
+            };
+            if (u > 0.08f) q = deflect_around_auricles(q);
+            q = collider.push_outside(q, (0.0006f + 0.0012f * u) * h_scale);
+            wisp_sp.push_back(q);
+          }
+          const uint8_t f_mat = pick_strand_mat(fseed, root_f, false);
+          emit_native_hair_curve(
+              scalp_mesh, wisp_sp, (0.000048f + 0.000028f * rand01(fseed + 5u)) * shaft_scale * h_scale,
+              f_mat, 4u, 4u, 1.0f, 0.74f, 0.98f, rand_signed(fseed + 6u) * 0.14f);
+        }
       }
     }
 
@@ -261,9 +410,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         const V3 rn = f_nrm[vi];
         const V3 root_h = f_pos[vi] + rn * (0.00035f * h_scale);
         const float hlen = (0.016f + 0.020f * rand01(hseed + 3u)) * h_scale;
-        const float loft_h = (0.0007f + 0.0011f * rand01(hseed + 4u)) * h_scale;
+        const float loft_h = (0.00035f + 0.00048f * rand01(hseed + 4u)) * h_scale;
         const float wave_p = rand01(hseed + 5u) * 2.0f * kPi;
-        const float lat_j = rand_signed(hseed + 1u) * 0.14f;
+        const float lat_j = (f_pos[vi].x >= -0.010f * h_scale ? 0.24f : -0.24f) + rand_signed(hseed + 1u) * 0.14f;
         wisp_sp.clear();
         wisp_sp.push_back(root_h);
         V3 cur = root_h;
@@ -316,11 +465,11 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             const uint32_t vi = fh_verts[(static_cast<size_t>(bi) * 374761393u) % fh_verts.size()];
             const V3 rn = f_nrm[vi];
             const float ax = std::fabs(f_pos[vi].x) / h_scale;
-            const float lat_f = 1.0f - smoothstep01(0.046f, 0.072f, ax);
-            const float oval_c = (0.0028f * (1.0f - smoothstep01(0.012f, 0.064f, ax)) +
-                                  0.0022f * smoothstep01(0.018f, 0.048f, ax) * (1.0f - smoothstep01(0.050f, 0.072f, ax))) * lat_f;
+            const float lat_f = 1.0f - smoothstep01(0.052f, 0.076f, ax);
+            const float temp_rc = 0.0042f * smoothstep01(0.026f, 0.048f, ax) * (1.0f - smoothstep01(0.056f, 0.076f, ax));
+            const float oval_c = (0.0096f * (1.0f - smoothstep01(0.014f, 0.066f, ax)) + temp_rc) * lat_f;
             const float arch_m = (oval_c +
-                                  0.0014f * std::sin(f_pos[vi].x * 110.0f + 0.7f) * lat_f +
+                                  0.0012f * std::sin(f_pos[vi].x * 110.0f + 0.7f) * lat_f +
                                   rand_signed(bseed + 1u) * 0.0016f) * h_scale;
             const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - rn * dot3(V3{0.0f, 0.56f, -0.83f}, rn));
             const V3 lat_j = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));

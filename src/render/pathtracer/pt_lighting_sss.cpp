@@ -277,13 +277,13 @@ bool trace_random_walk_sss(
   // Phase H2 + H3: Dual-Scale 2-Layer (Donner & Jensen 2005) + 4-Wavelength Hero Spectral Random-Walk SSS
   // (Wilkie 2014: 650 nm ruby red, 576 nm HbO2 Q-alpha, 542 nm HbO2 Q-beta, 460 nm blue-violet) +
   // Heterogeneous Subdermal Bone / Tear-Trough Venous Depth Modulation!
-  // Phase H5 Physical Thin-Dermis Eyelid Guard (explicit achromatic `0.35 mm` pretarsal eyelid zone):
-  // Ultra-thin (<0.5 mm) pretarsal eyelid skin over orbicularis/tarsal plate cannot sustain 10-20 internal
-  // random-walk bounces (which raise `alpha_g/alpha_r` to the 12th power -> neon burnt-orange upper eyelids &
-  // specular/SSS fireflies!). Resolve cleanly as local translucent epidermis matching adjacent periorbital skin!
-  if (sp.sss_mfp_m.x <= 0.00042f && std::fabs(sp.sss_mfp_m.x - sp.sss_mfp_m.z) < 0.00005f) {
+  // Phase H5/H8 Continuous Thin-Dermis Eyelid Blending (ZERO rectangular box seam + ZERO burnt-orange upper eyelids!):
+  // Smoothly transitions via stochastic Russian-roulette probability from deep 3D RW-SSS (`mfp >= 1.40 mm`) into
+  // local thin-tarsal diffuse (`mfp <= 0.40 mm`, luminance-matched `{0.93, 0.89, 0.87}` to surrounding RW-SSS skin)!
+  const float p_thin_lid = smoothstep01(0.00140f, 0.00040f, sp.sss_mfp_m.x);
+  if (p_thin_lid > 0.005f && rng.next_f() < p_thin_lid) {
     out_exit_hit = entry_hit;
-    out_throughput = sp.albedo;
+    out_throughput = sp.albedo * V3{0.93f, 0.89f, 0.87f};
     return true;
   }
   const bool chromatic_skin = (sp.sss_mfp_m.x > 0.0008f && std::fabs(sp.sss_mfp_m.x - sp.sss_mfp_m.z) > 0.0002f);

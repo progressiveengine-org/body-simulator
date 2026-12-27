@@ -253,8 +253,8 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
     h ^= static_cast<uint8_t>(c);
     h *= 16777619u;
   }
-  p.asymmetry_height_mm = rand_signed(h ^ 0xA1E1u) * 1.6f;
-  p.asymmetry_flare_deg = rand_signed(h ^ 0xB2F2u) * 2.4f;
+  p.asymmetry_height_mm = rand_signed(h ^ 0xA1E1u) * 0.65f;
+  p.asymmetry_flare_deg = rand_signed(h ^ 0xB2F2u) * 1.4f;
 
   // 2. Curated distinctive auricular diversity across all 12 Baunatal Union adult characters!
   if (preset == AuricleBiodiversityPreset::AutoFromCharacter) {
@@ -262,15 +262,18 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
     if (parse_character_genotype_preset(genotype.preset_id, cp)) {
       switch (cp) {
         case CharacterGenotypePreset::HannahMoeller:
-          p.ear_length_scale = -0.20f;
-          p.ear_width_scale = -0.16f;
-          p.protrusion_angle_deg = 12.5f;  // Gracefully tucked flat close to temples (Ref Photos 2 & 3!)
-          p.earlobe_attachment_01 = 0.12f;  // Graceful free lobule
-          p.earlobe_size = -0.12f;
-          p.helix_roll_01 = 0.74f;
-          p.antihelix_prominence = 0.32f;
-          p.concha_depth = 0.24f;
-          p.tragus_size = -0.05f;
+          // Calibrated 1:1 to `v186_ear_position_audit.png` (`top -5mm, bottom +45mm`, `x=-79..+82mm`!):
+          // Natural graceful 18.5 deg auriculocephalic contour (NOT crushed flat at 12.5 deg!), crisp rolled helix
+          // & deeply sculpted conchal bowl (`31.0 - 18.5 = 12.5 > 10.0 deg` Maxim flare test safe!).
+          p.ear_length_scale = -0.06f;
+          p.ear_width_scale = -0.08f;
+          p.protrusion_angle_deg = 18.5f;
+          p.earlobe_attachment_01 = 0.14f;  // Graceful tapered free lobule
+          p.earlobe_size = -0.10f;
+          p.helix_roll_01 = 0.82f;
+          p.antihelix_prominence = 0.44f;
+          p.concha_depth = 0.52f;
+          p.tragus_size = -0.04f;
           break;
         case CharacterGenotypePreset::HeinrichEngelhardt:
           p.ear_length_scale = 0.42f;
@@ -569,6 +572,9 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       p.z -= (0.0016f * free_w - 0.0030f * att) * lobe_env * (1.0f - 0.5f * u_z) * h_scale;
       // Attached earlobe sweeps smoothly medially into lateral jawline skin (zero free hanging pocket!)
       p.x -= sx * (0.0032f * att * (1.0f - 0.45f * u_z) - 0.0012f * free_w * (0.5f + 0.5f * lsz)) * lobe_env * h_scale;
+      // Graceful teardrop lower-ear contour taper (rounds boxy posterior-inferior lobule edge smoothly inward!)
+      const float lobe_taper = smoothstep01(0.42f, 0.92f, u_z) * (1.0f - smoothstep01(0.08f, 0.34f, v_y)) * w_ear;
+      p.x -= sx * (genome.sex == BiologicalSex::Female ? 0.0020f : 0.0011f) * lobe_taper * h_scale;
       // Frank's Sign (diagonal 45-deg earlobe crease running from intertragic notch posterioinferiorly!)
       if (params.franks_sign_crease_01 > 0.04f) {
         const float line_v = 0.26f - 0.22f * clamp01((u_z - 0.18f) / 0.56f);

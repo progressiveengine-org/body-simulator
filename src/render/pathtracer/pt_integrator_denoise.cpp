@@ -80,8 +80,8 @@ inline uint8_t srgb01_to_u8(float c) noexcept {
   return static_cast<uint8_t>(std::clamp(std::lround(clamp01(c) * 255.0f), 0L, 255L));
 }
 
-/// Phase H2 Veach (1995) Power-Heuristic MIS specular BSDF PDF for `SkinSss` (dual GGX + sebum clearcoat lobes).
-inline float eval_skin_spec_pdf(const SurfaceProps& sp, const V3& wo, const V3& wi) noexcept {
+/// Phase H2/H8 Veach (1995) Power-Heuristic MIS BSDF PDF for `SkinSss` specular & `WetMucosa` full scatter.
+inline float eval_skin_spec_pdf(const SurfaceProps& sp, const V3& wo, const V3& wi, bool include_diffuse = false) noexcept {
   const V3 n = sp.bump_n;
   const float ndv = std::max(1e-4f, dot3(n, wo));
   const float ndl = dot3(n, wi);
@@ -102,7 +102,8 @@ inline float eval_skin_spec_pdf(const SurfaceProps& sp, const V3& wo, const V3& 
     return (smith_g1_ggx(ndv, a) * d) / std::max(1e-5f, 4.0f * ndv);
   };
   const float pdf_mix = (1.0f - p_cc) * ggx_pdf(sp.roughness) + p_cc * ggx_pdf(sp.clearcoat_rough);
-  return std::max(0.0f, p_spec * pdf_mix);
+  const float diff_pdf = include_diffuse ? ((1.0f - p_spec) * ndl * kInvPi) : 0.0f;
+  return std::max(0.0f, p_spec * pdf_mix + diff_pdf);
 }
 
 /// Optional infinite studio floor plane contact catcher (gives real grounded shadows under feet/boots!).
@@ -193,6 +194,12 @@ void trace_single_path(
       sp.bump_n = {0.0f, 1.0f, 0.0f};
     } else {
       sp = evaluate_surface_props(hit, opt, -ray.dir);
+      // Phase H8 Kaplanyan (2013) Path Roughness Regularization on secondary/transmitted wet eye & mucosa hits:
+      // eliminates 100% of sclera/iris white firefly speckles while keeping bounce-0 corneal catchlights razor-sharp!
+      if (sp.cls == BsdfClass::WetMucosa && (bounce >= 1 || eye_pass_budget < 3)) {
+        sp.clearcoat_rough = std::max(sp.clearcoat_rough, 0.095f);
+        sp.roughness = std::max(sp.roughness, 0.22f);
+      }
     }
 
     // Record crisp primary AOVs; lock cornea & iris pixels against A-Trous catchlight/stroma smear while letting
@@ -218,16 +225,20 @@ void trace_single_path(
       const bool is_clinic_nee = (opt.env_preset == PtEnvPreset::ClinicHannah &&
                                   (hit.mat_id == pt_env_mat::kClinicWindowLight ||
                                    hit.mat_id == pt_env_mat::kClinicCeilingLight));
-      // Corneal specular reflection sees true unclipped exterior HDR daylight sky (~66 W/sr/m2 vs interior clinic!)
-      // so 3.5% corneal Fresnel yields photographic pure-white rectangular window catchlights (Ref Photos 2 & 3!)
+      // Corneal specular reflection sees true unclipped exterior HDR daylight sky above the outdoor horizon
+      // (`ray.dir.y > 0.04` -> crisp 10:30 o'clock sky catchlight matching `iris_2k.jpg`!) while downward-looking
+      // window panes see shaded outdoor courtyard ground (eliminates full-height vertical white stripe across lower iris!)
       V3 em_c{};
       if (prev_was_eye_spec && hit.mat_id == pt_env_mat::kClinicWindowLight) {
-        const V3 sky_catch = {64.0f * (0.45f + 0.55f * sp.albedo.x),
-                              66.0f * (0.45f + 0.55f * sp.albedo.y),
-                              68.0f * (0.45f + 0.55f * sp.albedo.z)};
+        const float sky_hor = smoothstep01(-0.01f, 0.15f, ray.dir.y);
+        const float sky_l = 5.5f + 58.5f * sky_hor;
+        const V3 sky_catch = {sky_l * (0.45f + 0.55f * sp.albedo.x),
+                              (sky_l * 1.03f) * (0.45f + 0.55f * sp.albedo.y),
+                              (sky_l * 1.06f) * (0.45f + 0.55f * sp.albedo.z)};
         em_c = throughput * sky_catch;
-      } else if (started_skin_spec && bounce == 1 && hit.mat_id == pt_env_mat::kClinicWindowLight && prev_skin_spec_pdf > 1e-4f) {
+      } else if (bounce == 1 && hit.mat_id == pt_env_mat::kClinicWindowLight && prev_skin_spec_pdf > 1e-4f) {
         // Exact Veach (1995) Power-Heuristic MIS complement to bounce-0 clinic window NEE (`nee_mis + mis_w == 1.0`!)
+        // Covers BOTH `SkinSss` specular AND `WetMucosa` (sclera/waterline/caruncle -> ZERO eye double-counting!)
         const float cos_w = std::max(0.06f, -ray.dir.x);
         const float pdf_win = std::clamp(0.92f * (hit.t * hit.t) / (6.72f * cos_w), 0.12f, 40.0f);
         const float p2 = prev_skin_spec_pdf * prev_skin_spec_pdf;
@@ -264,13 +275,20 @@ void trace_single_path(
           if (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss) {
             micro_vis = eval_skin_micro_shadow(hit, opt, ks.dir);
             if (opt.env_preset == PtEnvPreset::ClinicHannah) {
-              const float pdf_b = eval_skin_spec_pdf(sp, wo, ks.dir);
+              const float pdf_b = eval_skin_spec_pdf(sp, wo, ks.dir, false);
               const float pl2 = ks.pdf * ks.pdf;
               nee_mis = pl2 / std::max(1e-8f, pl2 + pdf_b * pdf_b);
             }
+          } else if (bounce == 0 && opt.env_preset == PtEnvPreset::ClinicHannah && sp.cls == BsdfClass::WetMucosa) {
+            const float pdf_b = eval_skin_spec_pdf(sp, wo, ks.dir, true);
+            const float pl2 = ks.pdf * ks.pdf;
+            nee_mis = pl2 / std::max(1e-8f, pl2 + pdf_b * pdf_b);
           }
+          const float nee_cap = (sp.cls == BsdfClass::WetMucosa && (bounce >= 1 || eye_pass_budget < 3))
+                                    ? 2.8f
+                                    : ((bounce == 0) ? 14.0f : 6.0f);
           const V3 contrib = clamp_v3(throughput * f_cos * ks.radiance * (nee_mis * micro_vis / std::max(0.25f, ks.pdf)),
-                                      0.0f, (bounce == 0) ? 14.0f : 6.0f);
+                                      0.0f, nee_cap);
           if (started_skin_spec || (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss)) {
             spec_rad = spec_rad + contrib;
           } else {
@@ -334,9 +352,12 @@ void trace_single_path(
     } else {
       throughput = throughput * bsdf_w;
       // On `SkinSss` with RW-SSS, every non-`enter_sss` bounce IS a GGX/clearcoat epidermal specular reflection!
+      // Track Veach MIS PDF on bounce 0 for BOTH `SkinSss` specular and `WetMucosa` (sclera/iris/waterline/caruncle).
       if (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss) {
         started_skin_spec = true;
-        prev_skin_spec_pdf = eval_skin_spec_pdf(sp, wo, wi);
+        prev_skin_spec_pdf = eval_skin_spec_pdf(sp, wo, wi, false);
+      } else if (bounce == 0 && opt.env_preset == PtEnvPreset::ClinicHannah && sp.cls == BsdfClass::WetMucosa) {
+        prev_skin_spec_pdf = eval_skin_spec_pdf(sp, wo, wi, true);
       } else if (bounce == 0) {
         prev_skin_spec_pdf = 0.0f;
       }

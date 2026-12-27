@@ -550,27 +550,27 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       px_foll_ao += ml_sulc * 0.11f;
       occ = clamp01(occ + lip.white_roll_01 * 0.10f);
 
-      // --- 6. Periorbital Micro-Anatomy (Delicate Soft 8K Supratarsal Upper Eyelid Crease, Brow-Bed & Lash Tightline) ---
+      // --- 6. Periorbital Micro-Anatomy (Crisp Curved 8K Supratarsal Upper Eyelid Crease, Brow-Bed & Lash Tightline) ---
       const float lid_arc_v = 0.600f + asym_lid_v * side_sgn +
-                              0.0074f * std::sin(clamp01((adu - 0.025f) / 0.066f) * kPi) -
+                              0.0076f * std::sin(clamp01((adu - 0.025f) / 0.066f) * kPi) -
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
-      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0030f, 2.0f)) *
+      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0022f, 2.0f)) *
                                smoothstep01(0.021f, 0.034f, adu) * (1.0f - smoothstep01(0.086f, 0.102f, adu));
       const float lid_pillow = std::exp(-std::pow((v - (lid_arc_v - 0.0100f)) / 0.0065f, 2.0f)) *
                                smoothstep01(0.024f, 0.038f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
-      h += lid_pillow * 0.15f - lid_crease * 0.48f;
-      occ *= (1.0f - lid_crease * 0.22f);
-      px_foll_ao += lid_crease * 0.075f;
+      h += lid_pillow * 0.17f - lid_crease * 0.62f;
+      occ *= (1.0f - lid_crease * 0.28f);
+      px_foll_ao += lid_crease * 0.115f;
       px_sebum_add += lid_pillow * 0.08f;
 
       // Subtle soft feathered follicular brow-bed skin shadow synced to 1:1 millimeter-measured lowered arch!
       const float brow_t = clamp01((adu - 0.020f) / 0.068f);
-      const float brow_v_ref = (p.is_male ? 0.630f : 0.624f) +
-                               (p.is_male ? 0.005f : 0.0085f) * std::sin(std::pow(brow_t, 1.15f) * kPi * 0.88f) -
+      const float brow_v_ref = (p.is_male ? 0.630f : 0.618f) +
+                               (p.is_male ? 0.005f : 0.0082f) * std::sin(std::pow(brow_t, 1.15f) * kPi * 0.88f) -
                                0.004f * brow_t * brow_t;
-      const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0075f), 2.0f)) *
+      const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0076f), 2.0f)) *
                              smoothstep01(0.018f, 0.034f, adu) * (1.0f - smoothstep01(0.080f, 0.096f, adu));
-      px_foll_ao += brow_bed * (0.14f - 0.06f * age_01);
+      px_foll_ao += brow_bed * (0.20f - 0.07f * age_01);
 
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
       // palpebral fissure (`adu <= 0.074` — eliminates dark winged-eyeliner brown smudges outside lateral eye corners!)
@@ -717,7 +717,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       float hb = 0.45f + (n_mac - 0.5f) * 0.16f + (n_med - 0.5f) * 0.14f + (n_fin - 0.5f) * 0.052f + eryth_mottle -
                  perioral_halo * 0.045f * vasc_vis +
                  (malar_m * (0.21f + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.065f +
-                  periorb_m * 0.055f + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.13f +
+                  periorb_m * 0.055f + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
                   chin_m * 0.072f + cap_val * 0.12f) * vasc_vis + lip.vermilion_01 * 0.27f +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
 

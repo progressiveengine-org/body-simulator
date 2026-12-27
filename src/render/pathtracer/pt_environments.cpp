@@ -454,7 +454,8 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
     const float zm = 0.5f * (wz[0] + wz[1]);
     // Phase H4 Slimmer photographic clinic window mullions (0.020m / 0.015m -> delicate natural eye catchlight grid!)
     add_box(out, xL - 0.06f, win_y0, zm - 0.020f, xL + 0.03f, win_y1, zm + 0.020f, kClinicWhiteCabinet, 0.82f);
-    for (float fy : {0.42f, 0.76f}) {
+    // Place horizontal transoms cleanly below & above eye horizon (`0.30` / `0.80`) so no dark bar slices the corneal catchlight!
+    for (float fy : {0.30f, 0.80f}) {
       const float ty = win_y0 + (win_y1 - win_y0) * fy;
       add_box(out, xL - 0.06f, ty - 0.015f, wz[0], xL + 0.03f, ty + 0.015f, wz[1], kClinicWhiteCabinet, 0.82f);
     }

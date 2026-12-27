@@ -512,13 +512,12 @@ void append_draped_garment(
       const float cuff_taper = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.10f, yh);
       const float cap_w = smoothstep01(1.25f, 1.42f, yh);
       const float cap_taper = 1.0f - (is_outer_coat ? 0.48f : (is_short_open_sleeve ? 0.88f : 0.78f)) * cap_w;
-      const float arm_trim_k = is_outer_coat ? 0.18f : (is_short_open_sleeve ? 0.58f : 0.46f);
+      const float arm_trim_k = is_outer_coat ? 0.18f : (is_short_open_sleeve ? 0.68f : 0.46f);
       off *= (1.0f - arm_trim_k * cap_w);
       if (is_short_open_sleeve) {
-        // Phase L&H-18 Trim Tailored Gravity Woven Short Sleeve (Hannah Ref 2 & 3!):
-        // Sleek close-fitting slender shoulder cap transitioning straight downward into a neat cotton sleeve (+5.2 mm)!
+        // Phase H7 Tailored Sloping Athletic Female Scrub Short Sleeve (Hannah Ref 2 & 3 — eliminates puffy shoulder pads!):
         const float open_bell = 1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.135f, yh);
-        off += (gs.sleeve_ease_m * (0.62f + 0.38f * open_bell) + 0.0052f * open_bell) * cap_taper * h_scale;
+        off += (gs.sleeve_ease_m * (0.50f + 0.36f * open_bell) + 0.0030f * open_bell) * cap_taper * h_scale;
       } else if (gs.arm_only_sleeves) {
         // Taper upper 6.5 cm smoothly inside the outer short scrub sleeve so zero olive triangles bleed through!
         const float top_tuck = smoothstep01(gs.y_top_h - 0.065f, gs.y_top_h, yh);

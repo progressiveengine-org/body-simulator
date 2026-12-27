@@ -276,7 +276,9 @@ struct SurfaceProps {
   float clearcoat_weight = 0.0f;
   float clearcoat_rough = 0.06f;
   float transmission = 0.0f;
-  V3 bump_n{};  // Micro-relief perturbed shading normal
+  float anisotropy = 0.0f;  // Phase H7 Burley (2012) GGX microfacet anisotropy [-0.8..+0.8] (lip pillows & Langer skin!)
+  V3 bump_n{};              // Micro-relief perturbed shading normal
+  V3 tangent{};             // Local tangent axis for anisotropic GGX microfacets
 };
 
 struct HdriKeySample {

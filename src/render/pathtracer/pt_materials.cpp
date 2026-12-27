@@ -120,11 +120,18 @@ inline float sample_u8_bilinear(const std::vector<uint8_t>& buf, int res, float 
   return (h0 * (1.0f - ty) + h1 * ty) * (1.0f / 255.0f);
 }
 
-/// GGX isotropic normal distribution D(h) and Smith G1 masking.
+/// GGX isotropic & Phase H7 Burley (2012) anisotropic normal distribution D(h) and Smith G1 masking.
 inline float ggx_d(float ndh, float a) noexcept {
   const float a2 = a * a;
   const float denom = ndh * ndh * (a2 - 1.0f) + 1.0f;
   return a2 / std::max(1e-7f, kPi * denom * denom);
+}
+
+inline float ggx_d_aniso(float ndh, float hdt, float hdb, float ax, float ay) noexcept {
+  const float tx = hdt / std::max(1e-4f, ax);
+  const float ty = hdb / std::max(1e-4f, ay);
+  const float d = tx * tx + ty * ty + ndh * ndh;
+  return 1.0f / std::max(1e-7f, kPi * ax * ay * d * d);
 }
 
 inline float smith_g(float ndv, float ndl, float a) noexcept {
@@ -313,15 +320,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // vs warm rose-tan male vermilion lips + broad pearly wet specular sheen across smooth lower-lip cushion!
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.32f, 0.82f, map_seb) * (1.0f - 0.62f * ger_el);
-        const float upper_lip_sh = smoothstep01(0.350f, 0.365f, hit.v_uv) * 0.14f;
-        const V3 fair_lip = lerp3(V3{0.73f, 0.41f, 0.51f}, V3{0.76f, 0.46f, 0.47f}, is_male);
+        const float upper_lip_sh = smoothstep01(0.350f, 0.365f, hit.v_uv) * 0.20f;
+        const float lower_lip_hi = (1.0f - smoothstep01(0.346f, 0.358f, hit.v_uv)) * 0.055f;
+        const V3 fair_lip = lerp3(V3{0.66f, 0.35f, 0.45f}, V3{0.76f, 0.46f, 0.47f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.005f, 0.003f, 0.008f},
-                        skin_col * V3{0.66f, 0.40f, 0.48f}, smoothstep01(0.04f, 0.32f, mel));
+                        skin_col * V3{0.62f, 0.35f, 0.44f}, smoothstep01(0.04f, 0.32f, mel));
         // Gentle rose shading inside hydrated lip creases (NEVER dark chapped cracks!)
-        verm = verm * (0.88f + 0.15f * cav_occ) * (1.0f - upper_lip_sh);
+        verm = verm * (0.88f + 0.15f * cav_occ) * (1.0f - upper_lip_sh + lower_lip_hi);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.95f, 0.89f, 0.92f}, lip_wet * 0.20f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.52f - 0.14f * is_male - 0.14f * ger_el));
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.64f - 0.16f * is_male - 0.14f * ger_el));
         // Broad smooth pearly wet reflection across lower-lip pillows matching 8K Column 4!
         const float crest_wet = lip_wet * (0.45f + 0.55f * smoothstep01(0.45f, 0.92f, cav_occ));
         sp.clearcoat_weight = 0.14f * lip_mask * cav_occ + 0.52f * crest_wet;
@@ -338,6 +346,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                               std::exp(-std::pow((hit.v_uv - 0.485f) / 0.048f, 2.0f)) * (1.0f - ger_el);
       const float bump_amp = (0.120f * nose_soft + 0.46f * ger_el) * (0.35f + 0.65f * neck_fade);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
+      // Phase H7 Burley Anisotropic Skin & Lip Tangent Frame (vertical lip pillows stretch wet specular horizontally!)
+      sp.tangent = norm3(t_uv - sp.bump_n * dot3(t_uv, sp.bump_n));
+      sp.anisotropy = lerpf(0.14f * neck_fade * (1.0f - 0.65f * ger_el), 0.36f, lip_mask);
       const float oil_zone = clamp01(map_seb * sebum * (1.0f - 0.58f * ger_el));
       const float crista_peak = smoothstep01(0.74f, 0.98f, cav_occ);
       rough = std::clamp(0.51f - 0.15f * oil_zone - 0.16f * lip_mask + 0.06f * (1.0f - cav_occ) + 0.09f * ger_el, 0.22f, 0.74f);
@@ -402,6 +413,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     if (jaund > 0.01f) skin_col = lerp3(skin_col, skin_col * V3{1.05f, 0.94f, 0.42f}, jaund * 0.65f);
     if (cyano > 0.01f) skin_col = lerp3(skin_col, skin_col * V3{0.76f, 0.80f, 1.12f}, cyano * 0.50f);
 
+    // Phase H7/H8 Donner-Jensen (2006) Grazing Epidermal Warm-Scatter Contour Lift on Turning Facial Edges:
+    // Long grazing epidermal path length softly enriches hemoglobin warmth on jawline, temples & ears even with RW-SSS!
+    const float ndv_g = std::max(0.0f, dot3(sp.bump_n, wo));
+    const float graze_ep = smoothstep01(0.58f, 0.14f, ndv_g);
+    skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.045f, 0.985f, 0.962f}, graze_ep * 0.55f);
+
     sp.albedo = clamp_v3(skin_col * (0.86f + 0.14f * hit.ao), 0.014f, 0.95f);
     // Physical wavelength- & region-dependent dermal SSS mean free path (Donner & Jensen 2005):
     // Thin translucent ear pinnae & alar nostril rims glow softly while solid bony forehead & nasal dorsum stay crisp
@@ -412,16 +429,21 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float adu_s = std::fabs(hit.u_uv - 0.50f);
       const float ear_s = smoothstep01(0.205f, 0.242f, adu_s) * smoothstep01(0.38f, 0.45f, hit.v_uv) *
                           (1.0f - smoothstep01(0.60f, 0.66f, hit.v_uv));
+      // Phase H8 Thin Auricular Cartilage Rosy Translucency: delicate warm vascular hemoglobin blush on thin ear pinnae!
+      if (ear_s > 0.02f) {
+        const float ear_fair = std::clamp(1.06f - mel * 2.2f, 0.18f, 1.0f);
+        sp.albedo = clamp_v3(lerp3(sp.albedo, sp.albedo * V3{1.08f, 0.90f, 0.86f}, ear_s * ear_fair * 0.42f), 0.014f, 0.95f);
+      }
       const float bridge_s = std::exp(-std::pow(adu_s / 0.028f, 2.0f)) *
                              smoothstep01(0.440f, 0.495f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
       const float nostril_s = std::exp(-std::pow((adu_s - 0.0175f) / 0.011f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.446f) / 0.012f, 2.0f));
-      // Smoothly feathered periorbital achromatic tarsal MFP covering BOTH upper pretarsal eyelid (up to crease
-      // v=0.625) and lower lid (`v=0.530..0.628`) -> ZERO golden-yellow upper eyelid SSS band & ZERO hard box seam!
-      eyelid_s = smoothstep01(0.018f, 0.036f, adu_s) * (1.0f - smoothstep01(0.084f, 0.104f, adu_s)) *
-                 smoothstep01(0.526f, 0.546f, hit.v_uv) * (1.0f - smoothstep01(0.616f, 0.638f, hit.v_uv));
+      // Smooth anatomical elliptical Gaussian periorbital tarsal MFP (ZERO rectangular UV box borders!)
+      const float lid_eu = (adu_s - 0.055f) / 0.036f;
+      const float lid_ev = (hit.v_uv - 0.568f) / 0.026f;
+      eyelid_s = std::exp(-(lid_eu * lid_eu + lid_ev * lid_ev) * 1.15f);
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
-      region_sss = std::clamp(1.0f + 0.58f * ear_s - 0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.58f);
+      region_sss = std::clamp(1.0f + 0.74f * ear_s - 0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.74f);
     }
     const float mel_scale = std::clamp(1.10f - mel * 1.55f, 0.45f, 1.12f) * region_sss;
     // Physically grounded dermal transport MFP (2.35 mm red / 1.12 mm green / 0.64 mm blue) smoothly blended
@@ -576,7 +598,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       sp.spec_weight = 0.10f;
     }
     sp.clearcoat_weight = 0.86f * scl_blend;
-    sp.clearcoat_rough = 0.08f + (0.018f - 0.08f) * scl_blend;
+    sp.clearcoat_rough = 0.08f + (0.048f - 0.08f) * scl_blend;
     sp.ior = 1.376f;
     return sp;
   }
@@ -591,9 +613,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
       sp.albedo = lerp3({0.86f, 0.84f, 0.81f}, {0.82f, 0.66f, 0.64f}, vasc * 0.45f) * (0.78f + 0.22f * hit.ao);
     }
-    sp.roughness = 0.14f;
-    sp.clearcoat_weight = 0.86f;
-    sp.clearcoat_rough = 0.018f;
+    sp.roughness = 0.16f;
+    sp.clearcoat_weight = 0.82f;
+    sp.clearcoat_rough = 0.048f;
     sp.ior = 1.376f;
     return sp;
   }
@@ -626,27 +648,29 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // (`< 0.12`) and Lukas's sunlit golden-brown (`eum=0.193`, base_h luma ~0.320). Lift Hannah into luminous warm
       // honey-ash blonde (Ref 2 & 3!) while keeping Lukas's crown rich natural golden-brown without straw washout (Ref 1)!
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      // Natural unbleached European dark-honey / ash-blonde roots -> golden-wheat highlights (v186 Ref 2/3 calibrated:
-      // pulls Hannah `HairCrown` cleanly from 158 down onto Ref 135 while preserving sparkling sunlit strands!)
+      // Natural unbleached European dark-honey / ash-blonde roots -> sunlit champagne-wheat ponytail & loose wisps!
+      // Phase H8 UV Photo-Bleaching Ombre: preserves calibrated `HairCrown` roots (`ao ~ 0.42..0.62`) while lifting
+      // sun-exposed ponytail lengths & loose ear tendrils (`ao ~ 0.64..0.98`) into warm natural blonde (`Ref 2 & 3`)!
       const float hair_gain = 0.70f + 0.02f * ash_blonde;
       const float root_depth = (0.24f + 0.03f * ash_blonde) +
                                (0.68f - 0.02f * ash_blonde) * std::pow(scalp_ao, 0.94f);
-      const float tip_lift = smoothstep01(0.42f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.36f + 0.22f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
+      const float tail_bleach = smoothstep01(0.62f, 0.96f, hit.ao) * ash_blonde * 0.42f;
+      const float tip_lift = smoothstep01(0.42f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde) + tail_bleach;
+      const float sun_gold = std::max(0.0f, mel_var) * (0.38f + 0.28f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;
-      const float hb_g_mul = 1.0f - 0.03f * ash_blonde;
-      const float hb_b_mul = 1.0f - 0.20f * ash_blonde;
+      const float hb_g_mul = 1.0f - 0.025f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.18f * ash_blonde;
       V3 jittered{
-          base_h.x * blonde_boost * root_depth * (1.0f + 0.78f * mel_var + tip_lift + sun_gold * 1.15f),
-          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.72f * mel_var + tip_lift * 0.94f + sun_gold * 0.94f),
-          base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.64f * mel_var + tip_lift * 0.74f - sun_gold * 0.16f),
+          base_h.x * blonde_boost * root_depth * (1.0f + 0.82f * mel_var + tip_lift * 1.06f + sun_gold * 1.18f),
+          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.76f * mel_var + tip_lift * 1.00f + sun_gold * 0.98f),
+          base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.66f * mel_var + tip_lift * 0.82f - sun_gold * 0.10f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
         const V3 male_brow{0.165f, 0.118f, 0.074f};
-        // Luminous warm honey-chestnut-taupe female brows calibrated 1:1 to `eyebrow_original_crop_2k.png`!
-        const V3 female_brow{0.235f, 0.152f, 0.096f};
+        // Natural warm medium chestnut-taupe female brows calibrated 1:1 to `eyebrow_original_crop_2k.png`!
+        const V3 female_brow{0.145f, 0.088f, 0.052f};
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.68f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.84f + 0.10f * hair_male));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);
@@ -659,7 +683,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       }
       sp.albedo = clamp_v3(jittered, 0.008f, 0.90f);
     }
-    sp.roughness = std::clamp(opt.hair.hair_params[2] + 0.05f * strand_var, 0.16f, 0.45f);
+    // Phase H7 Cuticle Weathering Gradient: sleek smooth intact cuticles near scalp crown (`ao ~ 0.45`)
+    // gradually softening toward weathered ponytail/lock tips (`ao ~ 0.95`)!
+    const float tip_weath = smoothstep01(0.45f, 0.96f, hit.ao) * 0.065f;
+    sp.roughness = std::clamp(opt.hair.hair_params[2] + tip_weath + 0.05f * strand_var, 0.16f, 0.46f);
     sp.spec_weight = (m == M::HairVellusPeachFuzz) ? 0.12f : 0.40f;
     return sp;
   }
@@ -845,7 +872,21 @@ V3 eval_bsdf_direct(
   const float F = schlick_fresnel(vdh, f0) * sp.spec_weight;
   const float a = std::max(0.02f, sp.roughness * sp.roughness);
   const float ms_base = ggx_multiscatter_gain(ndv, sp.roughness, f0);
-  const float spec = ggx_d(ndh, a) * smith_g(ndv, ndl, a) * F * ms_base;
+  const bool use_aniso = (std::fabs(sp.anisotropy) > 0.02f && len3(sp.tangent) > 0.5f);
+  float hdt = 0.0f, hdb = 0.0f;
+  float aniso_asp = 1.0f;
+  if (use_aniso) {
+    const V3 bt = norm3(cross3(n, sp.tangent));
+    hdt = dot3(h, sp.tangent);
+    hdb = dot3(h, bt);
+    aniso_asp = std::sqrt(std::max(0.15f, 1.0f - 0.85f * std::fabs(sp.anisotropy)));
+  }
+  const float d_base = use_aniso
+                           ? ggx_d_aniso(ndh, hdt, hdb,
+                                         (sp.anisotropy >= 0.0f) ? (a / aniso_asp) : (a * aniso_asp),
+                                         (sp.anisotropy >= 0.0f) ? (a * aniso_asp) : (a / aniso_asp))
+                           : ggx_d(ndh, a);
+  const float spec = d_base * smith_g(ndv, ndl, a) * F * ms_base;
 
   const bool omit_diff = (skip_sss_diffuse && sp.cls == BsdfClass::SkinSss);
   V3 diff_col = sp.albedo;
@@ -875,7 +916,12 @@ V3 eval_bsdf_direct(
     const float ac = std::max(0.008f, sp.clearcoat_rough * sp.clearcoat_rough);
     const float Fc = schlick_fresnel(vdh, 0.022f) * sp.clearcoat_weight;
     const float ms_cc = ggx_multiscatter_gain(ndv, sp.clearcoat_rough, 0.022f);
-    const float cc = ggx_d(ndh, ac) * smith_g(ndv, ndl, ac) * Fc * ms_cc;
+    const float d_cc = use_aniso
+                           ? ggx_d_aniso(ndh, hdt, hdb,
+                                         (sp.anisotropy >= 0.0f) ? (ac / aniso_asp) : (ac * aniso_asp),
+                                         (sp.anisotropy >= 0.0f) ? (ac * aniso_asp) : (ac / aniso_asp))
+                           : ggx_d(ndh, ac);
+    const float cc = d_cc * smith_g(ndv, ndl, ac) * Fc * ms_cc;
     out = out + V3{cc * ndl, cc * ndl, cc * ndl};
   }
 
