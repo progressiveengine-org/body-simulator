@@ -202,8 +202,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             ear_max_y + (0.002f + 0.026f * fw) * h_scale,
             ear_z_ant + (0.005f + 0.015f * rand01(wseed + 2u)) * h_scale,
         };
-        // Delicate backlit wispy honey-blonde temple tendrils framing Hannah's ears & cheeks (Ref Photos 2 & 3!)
-        const float wlen = (tidy_ponytail ? (0.026f + 0.036f * rand01(wseed + 3u))
+        // Delicate close-hugging honey-blonde temple tendrils sweeping smoothly BACKWARD over upper temple toward ear
+        // (eliminates vertical hanging temple gap curtain off viewer's left cheek in Ref 2 & 3!)
+        const float wlen = (tidy_ponytail ? (0.016f + 0.020f * rand01(wseed + 3u))
                                           : (0.036f + 0.048f * rand01(wseed + 3u))) * h_scale;
         const float wph = rand01(wseed + 4u) * 2.0f * kPi;
         wisp_sp.clear();
@@ -211,11 +212,12 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         for (int k = 0; k <= kWS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kWS);
           V3 q = root_w + V3{
-              s * (0.0018f * std::sin(u * kPi) + 0.0014f * std::sin(u * 2.4f * kPi + wph)) * h_scale,
-              -wlen * u,
-              (tidy_ponytail ? (-0.010f * u) : (0.0080f * std::sin(u * kPi * 0.85f) - 0.0045f * u * u)) * h_scale,
+              s * (tidy_ponytail ? (-0.0022f * u + 0.0008f * std::sin(u * kPi))
+                                 : (0.0018f * std::sin(u * kPi) + 0.0014f * std::sin(u * 2.4f * kPi + wph))) * h_scale,
+              -(tidy_ponytail ? (wlen * 0.62f * u) : (wlen * u)),
+              (tidy_ponytail ? (-0.018f * u) : (0.0080f * std::sin(u * kPi * 0.85f) - 0.0045f * u * u)) * h_scale,
           };
-          q = collider.push_outside(q, (0.0009f + 0.0014f * u) * h_scale);
+          q = collider.push_outside(q, (tidy_ponytail ? (0.0004f + 0.0005f * u) : (0.0009f + 0.0014f * u)) * h_scale);
           wisp_sp.push_back(q);
         }
         const uint8_t w_mat = pick_strand_mat(wseed, root_w, false);

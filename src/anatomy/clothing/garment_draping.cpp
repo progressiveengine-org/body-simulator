@@ -413,7 +413,9 @@ void append_draped_garment(
     }
 
     if (gs.open_front && zh > 0.018f) {
-      const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
+      const float gap_h = gs.straight_placket
+                              ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
+                              : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
       if (axh < gap_h) return false;
     }
     return true;
@@ -503,11 +505,10 @@ void append_draped_garment(
       const float arm_trim_k = is_outer_coat ? 0.18f : (is_short_open_sleeve ? 0.58f : 0.46f);
       off *= (1.0f - arm_trim_k * cap_w);
       if (is_short_open_sleeve) {
-        // Phase L&H-16 True Gravity-Bell Woven Short Sleeve (Hannah Ref 2 & 3!):
-        // Sleek close-fitting slender shoulder cap (`cap_w -> 1`) transitioning straight downward into a crisp
-        // gently flared A-line open cotton sleeve bell (`+10.5 mm`) with ZERO rounded balloon puff!
+        // Phase L&H-18 Trim Tailored Gravity Woven Short Sleeve (Hannah Ref 2 & 3!):
+        // Sleek close-fitting slender shoulder cap transitioning straight downward into a neat cotton sleeve (+5.2 mm)!
         const float open_bell = 1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.135f, yh);
-        off += (gs.sleeve_ease_m * (0.68f + 0.42f * open_bell) + 0.0105f * open_bell) * cap_taper * h_scale;
+        off += (gs.sleeve_ease_m * (0.62f + 0.38f * open_bell) + 0.0052f * open_bell) * cap_taper * h_scale;
       } else if (gs.arm_only_sleeves) {
         // Taper upper 6.5 cm smoothly inside the outer short scrub sleeve so zero olive triangles bleed through!
         const float top_tuck = smoothstep01(gs.y_top_h - 0.065f, gs.y_top_h, yh);
@@ -646,40 +647,55 @@ void append_draped_garment(
       else if (std::fabs(yh - bib_top) < 0.022f) p.y = bib_top * h_scale;
       else if (yh > 1.03f && std::fabs(axh - 0.132f) < 0.024f) p.x = sx * 0.132f * h_scale;
     } else {
+      const bool on_bot_hem = (!is_arm && std::fabs(yh - gs.y_bottom_h) < 0.044f);
       if (is_arm && std::fabs(yh - gs.sleeve_min_y_h) < 0.042f) {
         p.y = gs.sleeve_min_y_h * h_scale;
-      } else if (!is_arm && std::fabs(yh - gs.y_bottom_h) < 0.044f) {
-        p.y = gs.y_bottom_h * h_scale;
-      } else if (!is_arm && gs.open_front && zh > 0.012f && yh < 1.46f && yh > gs.y_bottom_h + 0.010f) {
-        const float gap_h = gs.straight_placket
-                                ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
-                                : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
-        if (std::fabs(axh - gap_h) < 0.052f) p.x = sx * gap_h * h_scale;
-      } else if (!is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
-                 !gs.apron_bib_cut && yh > 1.15f && axh > 0.100f) {
-        // Razor-smooth vertical sleeveless vest armhole scye edge (eliminates jagged sawtooth vest shoulders!)
-        const float max_vest_x = 0.128f + 0.016f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
-        if (std::fabs(axh - max_vest_x) < 0.036f) p.x = sx * max_vest_x * h_scale;
-      } else if (!is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.468f - gs.v_neck_depth_m) - 0.015f && yh < 1.478f && axh < 0.140f) {
-        const float v_apex_y = 1.468f - gs.v_neck_depth_m;
-        const float v_half_w = 0.004f + std::max(0.0f, yh - v_apex_y) * 0.42f;
-        if (std::fabs(axh - v_half_w) < 0.028f) {
-          p.x = sx * v_half_w * h_scale;
+      } else {
+        if (on_bot_hem) p.y = gs.y_bottom_h * h_scale;
+        if (!is_arm && gs.open_front && zh > 0.012f && yh < 1.46f && yh >= gs.y_bottom_h - 0.044f) {
+          const float gap_h = gs.straight_placket
+                                  ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
+                                  : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
+          if (std::fabs(axh - gap_h) < 0.052f) p.x = sx * gap_h * h_scale;
+        } else if (!on_bot_hem && !is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
+                   !gs.apron_bib_cut && yh > 1.15f && axh > 0.100f) {
+          // Razor-smooth vertical sleeveless vest armhole scye edge (eliminates jagged sawtooth vest shoulders!)
+          const float max_vest_x = 0.128f + 0.016f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+          if (std::fabs(axh - max_vest_x) < 0.036f) p.x = sx * max_vest_x * h_scale;
+        } else if (!on_bot_hem && !is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.468f - gs.v_neck_depth_m) - 0.015f && yh < 1.478f && axh < 0.140f) {
+          const float v_apex_y = 1.468f - gs.v_neck_depth_m;
+          const float v_half_w = 0.004f + std::max(0.0f, yh - v_apex_y) * 0.42f;
+          if (std::fabs(axh - v_half_w) < 0.028f) {
+            p.x = sx * v_half_w * h_scale;
+          }
+        } else if (!on_bot_hem && !is_arm && yh > 1.29f && axh < 0.145f) {
+          const float neck_rx = std::max(0.058f, na.rx / h_scale + 0.005f);
+          const float neck_rz = std::max(0.058f, na.rz / h_scale + 0.007f);
+          const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
+          const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
+          const float v_drop = gs.v_neck ? 0.026f : 0.024f;
+          const float neck_rim_y = 1.468f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
+                                 + 0.032f * smoothstep01(0.92f, 1.24f, r_nk);
+          if (std::fabs(yh - neck_rim_y) < 0.034f) p.y = neck_rim_y * h_scale;
         }
-      } else if (!is_arm && yh > 1.29f && axh < 0.145f) {
-        const float neck_rx = std::max(0.058f, na.rx / h_scale + 0.005f);
-        const float neck_rz = std::max(0.058f, na.rz / h_scale + 0.007f);
-        const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
-        const float front_w = smoothstep01(-0.015f, 0.030f, zh - na.cz / h_scale);
-        const float v_drop = gs.v_neck ? 0.026f : 0.024f;
-        const float neck_rim_y = 1.468f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
-                               + 0.032f * smoothstep01(0.92f, 1.24f, r_nk);
-        if (std::fabs(yh - neck_rim_y) < 0.034f) p.y = neck_rim_y * h_scale;
       }
     }
     const float proj = dot3(p - base_p[li], base_n[li]);
     if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
   }
+  auto clamp_open_front_corner = [&](V3& p, size_t li) {
+    if (gs.is_lower_garment || gs.arm_only_sleeves || gs.apron_bib_cut) return;
+    if (is_arm_vert(src_ids[li])) return;
+    const float yh = p.y / h_scale;
+    const float axh = std::fabs(p.x) / h_scale;
+    if (std::fabs(yh - gs.y_bottom_h) < 0.020f) p.y = gs.y_bottom_h * h_scale;
+    if (gs.open_front && p.z > 0.012f * h_scale && yh < 1.44f) {
+      const float gap_h = gs.straight_placket
+                              ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
+                              : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
+      if (std::fabs(axh - gap_h) < 0.028f) p.x = ((p.x >= 0.0f) ? 1.0f : -1.0f) * gap_h * h_scale;
+    }
+  };
   for (int bit = 0; bit < 22; ++bit) {
     auto nxt = cur_p;
     for (size_t li = 0; li < lnv; ++li) {
@@ -688,6 +704,7 @@ void append_draped_garment(
       for (uint32_t nb : b_adj[li]) bavg = bavg + cur_p[nb];
       bavg = bavg * (1.0f / static_cast<float>(b_adj[li].size()));
       V3 p = cur_p[li] * 0.38f + bavg * 0.62f;
+      clamp_open_front_corner(p, li);
       const float proj = dot3(p - base_p[li], base_n[li]);
       if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
       nxt[li] = p;
@@ -785,6 +802,7 @@ void append_draped_garment(
         for (uint32_t nb : b_adj[li]) bavg = bavg + cur_p[nb];
         bavg = bavg * (1.0f / static_cast<float>(b_adj[li].size()));
         V3 p = cur_p[li] * 0.42f + bavg * 0.58f;
+        clamp_open_front_corner(p, li);
         const float proj = dot3(p - base_p[li], base_n[li]);
         if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
         nxt[li] = p;

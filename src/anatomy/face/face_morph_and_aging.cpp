@@ -43,9 +43,9 @@ FacialIdentityParams make_character_facial_identity(
       id.nose_width = -0.34f;
       id.nose_length = -0.18f;
       id.nose_tip_tilt = 0.04f;
-      id.mouth_width = 0.78f;
-      id.upper_lip_fullness = 0.18f;
-      id.lower_lip_fullness = 0.24f;
+      id.mouth_width = 0.44f;
+      id.upper_lip_fullness = -0.10f;
+      id.lower_lip_fullness = 0.06f;
       id.ear_projection = -0.46f;
       facs.au4_brow_lowerer = 0.08f;
       facs.au12_smile_l = 0.38f;
@@ -143,9 +143,9 @@ FacialIdentityParams make_character_facial_identity(
       id.nose_width = -0.64f;
       id.nose_length = -0.34f;
       id.nose_tip_tilt = 0.12f;
-      id.mouth_width = 0.78f;
-      id.upper_lip_fullness = 0.34f;
-      id.lower_lip_fullness = 0.38f;
+      id.mouth_width = 0.32f;
+      id.upper_lip_fullness = 0.04f;
+      id.lower_lip_fullness = 0.10f;
       id.ear_projection = -0.72f;
       // Calm alert poised nurse gaze with relaxed closed lips matching Ref Photos 2 & 3
       facs.au1_inner_brow_raise = 0.00f;
@@ -636,9 +636,12 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float med_eye = (1.0f - smoothstep01(eye_x - 0.018f * h_scale, eye_x - 0.003f * h_scale, ax)) *
                             smoothstep01(0.006f * h_scale, 0.016f * h_scale, ax);
       p.y += 0.0026f * clampf(id.eye_tilt, -1.0f, 1.0f) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
-      p.y += 0.0038f * clampf(id.eye_size, -1.0f, 1.0f) * (w_lid_up - w_lid_lo) * h_scale;
-      // Horizontal almond palpebral fissure widening coupled with `eye_size` (fixes narrow doll-pinch eyes!)
-      p.x += sx * 0.0036f * clampf(id.eye_size, -1.0f, 1.0f) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
+      // Bright open gently arched vertical palpebral aperture (peaking cleanly over pupil center like Ref 2 & 3!)
+      const float eye_ctr_w = std::exp(-std::pow((ax - eye_x) / (0.0115f * h_scale), 2.0f));
+      p.y += (0.0044f + 0.0012f * eye_ctr_w) * clampf(id.eye_size, -1.0f, 1.0f) * (w_lid_up - w_lid_lo) * h_scale;
+      // Gentle almond horizontal palpebral widening wrapped posteriorly around sclera (ZERO lateral socket gap!)
+      p.x += sx * 0.0018f * clampf(id.eye_size, -1.0f, 1.0f) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
+      p.z -= 0.00095f * std::max(0.0f, clampf(id.eye_size, -1.0f, 1.0f)) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
       if (id.epicanthus_fold > 0.01f) {
         const float ef = clamp01(id.epicanthus_fold);
         p.y -= 0.0020f * ef * w_lid_up * med_eye * h_scale;

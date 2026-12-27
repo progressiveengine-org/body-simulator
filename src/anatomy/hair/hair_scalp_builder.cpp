@@ -169,9 +169,10 @@ void HairBuildState::build_scalp_layer() {
       }
     }
 
-    // Gather anchor point for ponytail (Hannah), high messy bun (Katja), low bun (Anna), or right-shoulder braid (Sabine)
+    // Gather anchor point for ponytail (Hannah: raised cleanly so soft blonde tail peeks behind upper-right crown!),
+    // high messy bun (Katja), low bun (Anna), or right-shoulder braid (Sabine)
     const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
-                          ? (head_c + V3{0.014f * h_scale, 0.052f * h_scale, -0.106f * h_scale})
+                          ? (head_c + V3{0.018f * h_scale, 0.064f * h_scale, -0.102f * h_scale})
                           : ((cfg.gather == GatherKind::HighMessyBun)
                                  ? (head_c + V3{0.0f, 0.106f * h_scale, -0.044f * h_scale})
                                  : ((cfg.gather == GatherKind::SideBraid)
@@ -197,10 +198,15 @@ void HairBuildState::build_scalp_layer() {
             const float ear_t = smoothstep01(ear_min_y + 0.025f * h_scale, ear_max_y + 0.012f * h_scale, root_p.y);
             len_m *= (0.28f + 0.42f * ear_t);
           }
-        } else if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.070f && root_p.y < ear_min_y + 0.018f * h_scale && root_n.z < -0.20f) {
-          // Keep center nape neatly tapered while preserving Lukas Ref 1 soft layered wisps behind his earlobes!
-          const float post_aur = smoothstep01(0.036f * h_scale, 0.056f * h_scale, std::fabs(root_p.x));
-          len_m *= (0.42f + 0.38f * post_aur);
+        } else if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.070f) {
+          if (root_p.z > ear_z_ant - 0.008f * h_scale && root_p.y < head_c.y + 0.032f * h_scale && std::fabs(root_p.x) > 0.044f * h_scale) {
+            // Trim pre-auricular anterior temple strands neatly so ZERO stray vertical locks dangle over Lukas's ears!
+            len_m *= 0.32f;
+          } else if (root_p.y < ear_min_y + 0.018f * h_scale && root_n.z < -0.20f) {
+            // Keep center nape neatly tapered while preserving Lukas Ref 1 soft layered wisps behind his earlobes!
+            const float post_aur = smoothstep01(0.036f * h_scale, 0.056f * h_scale, std::fabs(root_p.x));
+            len_m *= (0.42f + 0.38f * post_aur);
+          }
         }
         len_m *= (0.84f + 0.32f * rand01(seed + 3u)) * h_scale;
 
@@ -250,8 +256,9 @@ void HairBuildState::build_scalp_layer() {
             const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0038f +
                                  rand_signed(seed + 19u) * 0.0056f) * h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;
-            const float clr = (0.0012f + (cfg.gather == GatherKind::HighPonytail ? 0.0020f : 0.0034f) * std::sin(t * kPi) +
-                               (is_flyaway ? 0.0032f : 0.0f)) * clr_scale * h_scale;
+            const float clr = ((cfg.gather == GatherKind::HighPonytail ? 0.00065f : 0.0012f) +
+                               (cfg.gather == GatherKind::HighPonytail ? 0.00115f : 0.0034f) * std::sin(t * kPi) +
+                               (is_flyaway ? 0.0026f : 0.0f)) * clr_scale * h_scale;
             if (t < 0.88f) {
               q = deflect_around_auricles(q);
               q = collider.push_outside(q, clr);
@@ -306,7 +313,9 @@ void HairBuildState::build_scalp_layer() {
             };
             const float along_n = dot3(flow, surf_n);
             V3 tang_dir = norm3(flow - surf_n * along_n);
-            if (cur.y < head_c.y - 0.015f * h_scale && t > 0.32f) {
+            // Apply downward nape-gravity ONLY behind the ear (`cur.z < ear_z_ant - 0.004`) so pre-auricular
+            // temple strands sweep cleanly back over/behind the upper ear instead of hanging down over the face!
+            if (cur.y < head_c.y - 0.015f * h_scale && cur.z < ear_z_ant - 0.004f * h_scale && t > 0.32f) {
               // Medium-long post-auricular locks flare gently outward at tips right behind earlobes (Lukas Ref 1!)
               const float nape_flick = (cfg.len_back_m >= 0.045f && cfg.len_back_m < 0.075f &&
                                         std::fabs(root_p.x) > 0.038f * h_scale && cur.y < ear_min_y + 0.020f * h_scale)
@@ -434,12 +443,14 @@ void HairBuildState::build_scalp_layer() {
           const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
-          // Soft curved organic oval female forehead hairline (highest at center-mid, curving smoothly down toward temples)
-          const float oval_curve = 0.0080f * (1.0f - smoothstep01(0.010f, 0.058f, ax)) +
-                                   0.0038f * smoothstep01(0.018f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.072f, ax));
+          // Soft curved organic oval female forehead hairline tapering smoothly to 0 at lateral temples
+          // (eliminates vertical skin-seam split right in front of Hannah's ears in v164 macro!)
+          const float lat_fade = 1.0f - smoothstep01(0.036f, 0.064f, ax);
+          const float oval_curve = (0.0072f * (1.0f - smoothstep01(0.010f, 0.054f, ax)) +
+                                    0.0032f * smoothstep01(0.016f, 0.040f, ax) * (1.0f - smoothstep01(0.042f, 0.064f, ax))) * lat_fade;
           const float arch_m = (oval_curve +
-                                0.0022f * std::sin(p.x * 110.0f + 0.7f) +
-                                0.0012f * std::cos(p.x * 235.0f - 0.4f)) * fz * h_scale;
+                                (0.0018f * std::sin(p.x * 110.0f + 0.7f) +
+                                 0.0010f * std::cos(p.x * 235.0f - 0.4f)) * lat_fade) * fz * h_scale;
           const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - n * dot3(V3{0.0f, 0.56f, -0.83f}, n));
           return up_back * arch_m;
         };

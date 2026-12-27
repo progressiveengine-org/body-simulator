@@ -246,12 +246,12 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float x_n = clamp01(adu / 0.0445f);
   // Subtle organic smile-arch stomion line (curves gently up toward corners, tiny central tubercle dip)
   const float v_stom = 0.3500f + 0.0022f * x_n * x_n - 0.0008f * std::exp(-std::pow(adu / 0.008f, 2.0f));
-  // Classic Cupid's bow M-curve on upper lip crest: locked strictly to exact 3D vermilion border (ZERO painted over-lip band!)
-  const float bow_peaks = 0.0038f * std::exp(-std::pow((adu - 0.0108f) / 0.0076f, 2.0f)) -
-                          0.0028f * std::exp(-std::pow(adu / 0.0064f, 2.0f));
-  const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.76f);
-  const float v_up_top = v_stom + (0.0315f * env_x + bow_peaks * (1.0f - 0.72f * x_n));
-  const float v_lo_bot = v_stom - (0.0345f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.68f));
+  // Classic refined Cupid's bow M-curve on upper lip crest: slender sculpted vermilion (zero puffed sausage border!)
+  const float bow_peaks = 0.0046f * std::exp(-std::pow((adu - 0.0102f) / 0.0068f, 2.0f)) -
+                          0.0034f * std::exp(-std::pow(adu / 0.0058f, 2.0f));
+  const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.78f);
+  const float v_up_top = v_stom + (0.0255f * env_x + bow_peaks * (1.0f - 0.72f * x_n));
+  const float v_lo_bot = v_stom - (0.0285f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.70f));
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
@@ -556,8 +556,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                    smoothstep01(0.028f, 0.044f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
       const float pretarsal_sulc = std::exp(-std::pow((v - (lo_rim_v - 0.0155f)) / 0.0036f, 2.0f)) *
                                    smoothstep01(0.030f, 0.046f, adu) * (1.0f - smoothstep01(0.078f, 0.092f, adu));
-      h += (pretarsal_roll * 0.10f - pretarsal_sulc * 0.04f) * (1.0f - 0.55f * age_01);
-      occ *= (1.0f - pretarsal_sulc * 0.03f * (1.0f - 0.55f * age_01));
+      h += (pretarsal_roll * 0.045f - pretarsal_sulc * 0.018f) * (1.0f - 0.55f * age_01);
+      occ *= (1.0f - pretarsal_sulc * 0.015f * (1.0f - 0.55f * age_01));
       px_foll_ao += lo_lash_soft * lash_dots * 0.16f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Mip-Safe 1.5-4 mm Organic Valleys!) ---
@@ -670,8 +670,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       float hb = 0.45f + (n_mac - 0.5f) * 0.15f + (n_med - 0.5f) * 0.13f + (n_fin - 0.5f) * 0.050f +
                  (malar_m * (0.14f + asym_cheek * side_sgn) * pheo_boost + nose_tip_m * 0.018f +
                   alar_crease_m * 0.045f * alar_asym + ear_m * 0.11f +
-                  chin_m * 0.045f + cap_val * 0.09f) * vasc_vis + lip.vermilion_01 * 0.32f +
-                 lo_waterline * 0.12f + med_canthus * 0.24f;
+                  chin_m * 0.045f + cap_val * 0.09f) * vasc_vis + lip.vermilion_01 * 0.24f +
+                 lo_waterline * 0.08f + med_canthus * 0.16f;
 
       // Stage 4.25 Geriatric 68-95y diffuse facial dermatoporosis crepe, perioral barcode vertical lip rhytids,
       // senile lentigines, guttate hypomelanosis (IGH) & rare ruby cherry angiomas!
@@ -875,18 +875,18 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           px_foll_ao += (0.32f + 0.44f * dot_b) * b_zone * dark_b;
         }
       }
-      // Feathered directional hair-stroke eyebrow follicular bed aligned strictly beneath our lowered 3D supraorbital brows!
+      // Soft feathered directional hair-stroke eyebrow follicular bed synced cleanly beneath lifted 3D brows!
       const float t_br = clamp01((adu - 0.018f) / 0.072f);
-      const float br_arc_v = 0.638f + asym_brow_v * side_sgn +
+      const float br_arc_v = (p.is_male ? 0.641f : 0.646f) + asym_brow_v * side_sgn +
                              (p.is_male
-                                  ? (0.011f * std::sin(t_br * kPi * 0.84f) - 0.008f * t_br * t_br)
-                                  : (0.009f * std::sin(std::pow(t_br, 1.15f) * kPi * 0.90f) - 0.005f * t_br * t_br - 0.003f * (1.0f - t_br) * (1.0f - t_br)));
-      const float br_h = (p.is_male ? 0.0135f : 0.0095f) * (1.0f - 0.54f * t_br * t_br);
+                                  ? (0.010f * std::sin(t_br * kPi * 0.84f) - 0.008f * t_br * t_br)
+                                  : (0.013f * std::sin(std::pow(t_br, 1.10f) * kPi * 0.88f) - 0.006f * t_br * t_br - 0.003f * (1.0f - t_br) * (1.0f - t_br)));
+      const float br_h = (p.is_male ? 0.0115f : 0.0076f) * (1.0f - 0.56f * t_br * t_br);
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
-                           smoothstep01(0.014f, 0.024f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
+                           smoothstep01(0.016f, 0.032f, adu) * (1.0f - smoothstep01(0.082f, 0.098f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
-      const float br_mel_w = 0.30f + 0.20f * clamp01(p.melanin_01 * 3.5f);
-      px_foll_ao += br_bed * br_stroke * std::max(0.14f, br_mel_w - 0.20f * p.hair_graying_01);
+      const float br_mel_w = 0.18f + 0.16f * clamp01(p.melanin_01 * 3.5f);
+      px_foll_ao += br_bed * br_stroke * std::max(0.09f, br_mel_w - 0.16f * p.hair_graying_01);
 
       // Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`)
       // For females, arch gently UP at the mid-temples (`adu 0.032..0.11`) matching our organic rounded 3D hairline,

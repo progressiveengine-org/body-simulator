@@ -180,9 +180,10 @@ bool eval_pt_textile_or_gear_material(
         custom_rough = 0.90f;
         custom_sheen = 0.42f;
       } else {
-      // 45-deg diagonal worn indigo denim twill + authentic washed thigh fade + hip whiskering + stitched J-fly seam (Lukas Ref 1!)
-      const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
-      const float slub = tx_vnoise3({hit.pos.x * 46.0f, hit.pos.y * 8.5f, hit.pos.z * 46.0f}) - 0.5f;
+      // Fine 1.5 mm 45-deg diagonal 14oz indigo denim twill + authentic washed thigh fade + hip whiskering + stitched J-fly seam (Lukas Ref 1!)
+      const float diag = std::sin((hit.pos.x + hit.pos.y) * 3200.0f + hit.pos.z * 2100.0f);
+      const float weave_m = tx_vnoise3(hit.pos * 220.0f) - 0.5f;
+      const float slub = tx_vnoise3({hit.pos.x * 54.0f, hit.pos.y * 9.5f, hit.pos.z * 54.0f}) - 0.5f;
       const float thigh_fade = smoothstep01(-0.04f, -0.34f, hit.pos.y) * (1.0f - smoothstep01(-0.58f, -0.82f, hit.pos.y)) *
                                smoothstep01(0.03f, 0.11f, std::fabs(hit.pos.x)) * (1.0f - smoothstep01(0.14f, 0.20f, std::fabs(hit.pos.x))) *
                                clamp01(hit.n_shade.z);
@@ -193,18 +194,19 @@ bool eval_pt_textile_or_gear_material(
                              smoothstep01(-0.14f, -0.06f, hit.pos.y) * (1.0f - smoothstep01(0.06f, 0.12f, hit.pos.y)) *
                              clamp01(hit.n_shade.z);
       const float fly_stitch = fly_seam * smoothstep01(0.25f, 0.70f, std::sin(hit.pos.y * 620.0f));
-      wv_u = diag * 1.45f + fly_seam * 1.80f;
-      wv_v = std::sin((hit.pos.x - hit.pos.y) * 260.0f) * 0.50f + whisk * 0.90f;
+      wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 1.80f;
+      wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 0.90f;
       // Subtle faded cotton warp-seam wear patina along elevated indigo denim creases & front fly edges!
-      const float seam_wear = smoothstep01(0.82f, 0.96f, hit.ao) * 0.16f;
-      base_c = lerp3(base_c, base_c * 1.62f + V3{0.058f, 0.066f, 0.082f},
-                     clamp01(0.5f + 0.5f * diag) * 0.18f + thigh_fade * 0.38f + whisk * 0.36f +
-                         std::max(0.0f, slub) * 0.16f + seam_wear + fly_seam * 0.22f);
+      const float seam_wear = smoothstep01(0.82f, 0.96f, hit.ao) * 0.14f;
+      base_c = lerp3(base_c, base_c * 1.54f + V3{0.044f, 0.052f, 0.068f},
+                     clamp01(0.5f + 0.5f * diag) * 0.06f + std::max(0.0f, weave_m) * 0.10f +
+                         thigh_fade * 0.34f + whisk * 0.28f +
+                         std::max(0.0f, slub) * 0.14f + seam_wear + fly_seam * 0.20f);
       base_c = lerp3(base_c, V3{0.26f, 0.17f, 0.08f}, fly_stitch * 0.52f);  // Classic ochre denim fly topstitch!
       }
     } else if (m == M::ClothLayer1Knit) {
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
-      const bool is_heather_marl = (std::fabs(base_c.x - base_c.z) < 0.06f && base_luma > 0.08f && base_luma < 0.58f);
+      const bool is_heather_marl = (std::fabs(base_c.x - base_c.z) < 0.06f && base_luma > 0.03f && base_luma < 0.58f);
       if (is_olive_thermal) {
         const float hrib = std::sin(hit.pos.y * 1950.0f + tx_vnoise3(hit.pos * 38.0f) * 2.2f);
         const float wale = std::sin(hit.pos.x * 1150.0f + hit.pos.z * 850.0f) * 0.28f;
@@ -251,12 +253,12 @@ bool eval_pt_textile_or_gear_material(
         base_c = base_c * (0.90f + 0.16f * (0.5f + 0.5f * rib));
       }
     } else if (m == M::ClothLayer0Heavy) {
-      // Differentiate felted boiled-wool Melton coat (Lukas Ref 1: lush brushed wool nap, zero ripstop!) vs
-      // woven ripstop nylon trauma vest (Hannah Ref 2/3: crisp fine cross-hatch ripstop grid + matte sheen!)
-      const bool is_ripstop_vest = (opt.cloth.cloth_color0[0] < 0.018f && opt.cloth.cloth_color0[2] > 0.030f &&
-                                    opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.5f);
-      const bool is_lukas_wool_coat = (!is_ripstop_vest && std::fabs(opt.cloth.cloth_color0[0] - 0.012f) < 0.004f &&
-                                       std::fabs(opt.cloth.cloth_color2[0] - 0.024f) < 0.004f);
+      // Robustly differentiate Hannah's dark-navy ripstop trauma vest (over bright white scrubs) vs
+      // Lukas's boiled-wool Melton navy work coat (over cool heather-grey sweater)!
+      const bool is_ripstop_vest = (opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.1f &&
+                                    opt.cloth.cloth_color1[0] > 0.55f);
+      const bool is_lukas_wool_coat = (!is_ripstop_vest && opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 1.8f &&
+                                       opt.cloth.cloth_color0[0] < 0.032f && opt.cloth.cloth_color1[0] < 0.22f);
       const float nap = tx_vnoise3(hit.pos * 210.0f) - 0.5f;
       const float fine = tx_vnoise3(hit.pos * 490.0f) - 0.5f;
       const float wool_speck = smoothstep01(0.72f, 0.94f, tx_vnoise3(hit.pos * 640.0f + V3{2.1f, 5.3f, 1.7f}));
@@ -322,11 +324,10 @@ bool eval_pt_textile_or_gear_material(
     sp.bump_n = norm3(hit.n_shade + t_tx * (wv_u * 0.078f) + b_tx * (wv_v * 0.064f));
     sp.albedo = clamp_v3(base_c * (0.84f + 0.16f * hit.ao) * (1.0f + 0.08f * macro_wear), 0.005f, 0.95f);
     sp.roughness = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
-    // Preserve deep rich navy wool chroma under warm sunlight: dark textiles use tinted navy microfiber sheen
-    // instead of chalky 55% white Charlie sheen that washes midnight-navy into brownish-grey!
+    // Preserve deep rich navy wool chroma under warm sunlight while catching authentic boiled-wool nap sheen!
     if (base_luma < 0.055f && base_c.z > base_c.x * 1.35f) {
-      sp.sheen_weight = 0.22f;
-      sp.sheen_tint = lerp3(sp.albedo, {0.10f, 0.16f, 0.34f}, 0.48f);
+      sp.sheen_weight = 0.34f;
+      sp.sheen_tint = lerp3(sp.albedo, {0.14f, 0.20f, 0.38f}, 0.52f);
     } else {
       sp.sheen_weight = (custom_sheen > 0.0f) ? custom_sheen : ((m == M::ClothLayer1Knit) ? 0.62f : 0.36f);
       sp.sheen_tint = lerp3(sp.albedo, {0.95f, 0.95f, 0.96f}, 0.55f);

@@ -374,9 +374,10 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
   }
 
   // 5. Spring Silver-Birch Trees framed cleanly behind Lukas (pushed back so delicate leaves melt into f/2.0 Bokeh!)
-  add_birch_tree(out, -1.72f, plaza_y, -5.25f, 4.80f, 1.30f, 0x104A51u);
-  add_birch_tree(out,  1.06f, plaza_y, -8.85f, 5.20f, 1.35f, 0x104A97u);
-  add_birch_tree(out,  2.15f, plaza_y + 1.55f, -4.45f, 2.80f, 1.15f, 0x104AE3u);  // Upper-right spring foliage frame!
+  add_birch_tree(out, -1.72f, plaza_y, -5.25f, 4.80f, 1.38f, 0x104A51u);
+  add_birch_tree(out, -2.18f, plaza_y + 1.35f, -4.25f, 2.70f, 1.22f, 0x104A73u);  // Upper-left sunlit birch foliage canopy!
+  add_birch_tree(out,  1.06f, plaza_y, -8.85f, 5.20f, 1.42f, 0x104A97u);
+  add_birch_tree(out,  2.15f, plaza_y + 1.55f, -4.45f, 2.80f, 1.24f, 0x104AE3u);  // Upper-right spring foliage frame!
 
   // 6. Two soft-focus conversing pedestrians + right foreground concrete planter block (both clearly visible like Ref 1!)
   add_box(out,  1.52f, plaza_y, -5.65f,  2.65f, plaza_y + 0.64f, -4.45f, kConcreteFacade, 0.48f);
@@ -482,7 +483,7 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_box(out,  0.48f, floor_y + 2.04f, cab_z0 + 0.08f, 0.84f, floor_y + 2.18f, cab_z1 - 0.08f, kClinicMedBottle, 0.66f);
   add_quad(out, {-0.10f, floor_y + 0.96f, cab_z0 + 0.03f}, {0.90f, floor_y + 0.96f, cab_z0 + 0.03f},
            {0.90f, floor_y + 1.96f, cab_z0 + 0.03f}, {-0.10f, floor_y + 1.96f, cab_z0 + 0.03f},
-           kClinicWallPlaster, 1.0f, 1.0f, 0.72f);
+           kClinicWhiteCabinet, 0.94f, 0.94f, 0.94f);
 
   uint32_t s = 0xC1141C07u;
   for (int sh = 0; sh < 4; ++sh) {
@@ -745,7 +746,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       win_tint = lerp3(win_tint, {0.74f, 0.69f, 0.61f}, ext_bldg * 0.48f);
       const float ext_dim = 1.0f - 0.36f * out_leaf - 0.26f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {2.68f * win_tint.x * ext_dim, 2.66f * win_tint.y * ext_dim, 2.56f * win_tint.z * ext_dim};
+      sp.emissive = {2.42f * win_tint.x * ext_dim, 2.40f * win_tint.y * ext_dim, 2.30f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }

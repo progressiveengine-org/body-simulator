@@ -57,10 +57,10 @@ void HairBuildState::build_eyebrows_layer() {
         if (w_avg < (is_lat_tail ? 0.04f : 0.22f)) continue;
         const float t_b = clamp01((ax - 0.0085f * hs) / (0.0475f * hs));
         const float arch_c = is_male
-                                 ? (0.0012f * std::sin(t_b * kPi * 0.85f) - 0.0008f * t_b * t_b - 0.0012f * (1.0f - t_b) * (1.0f - t_b))
-                                 : (0.0028f * std::sin(std::pow(t_b, 1.15f) * kPi * 0.90f) - 0.0012f * t_b * t_b - 0.0010f * (1.0f - t_b) * (1.0f - t_b));
-        const float arch_y = eye_y_ref + ((is_male ? 0.0108f : 0.0136f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0058f : 0.0050f) * (1.0f - 0.54f * t_b * t_b) * hs;
+                                 ? (0.0014f * std::sin(t_b * kPi * 0.85f) - 0.0008f * t_b * t_b - 0.0010f * (1.0f - t_b) * (1.0f - t_b))
+                                 : (0.0042f * std::sin(std::pow(t_b, 1.08f) * kPi * 0.88f) - 0.0018f * t_b * t_b - 0.0012f * (1.0f - t_b) * (1.0f - t_b));
+        const float arch_y = eye_y_ref + ((is_male ? 0.0128f : 0.0162f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0052f : 0.0039f) * (1.0f - 0.56f * t_b * t_b) * hs;
         if (std::fabs(ctr.y - arch_y) <= half_h + 0.0048f * hs) {
           brow_samp.add_tri(a, b, c, f_pos, 0.55f + w_avg);
         }
@@ -78,7 +78,7 @@ void HairBuildState::build_eyebrows_layer() {
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 4200.0f : 3800.0f)) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 2800.0f : 2200.0f)) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -100,20 +100,20 @@ void HairBuildState::build_eyebrows_layer() {
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
         const float ax_01 = clamp01((std::fabs(r0.x) - 0.0085f * hs) / (0.0475f * hs));
         const float arch_c = is_male
-                                 ? (0.0012f * std::sin(ax_01 * kPi * 0.85f) - 0.0008f * ax_01 * ax_01 - 0.0012f * (1.0f - ax_01) * (1.0f - ax_01))
-                                 : (0.0028f * std::sin(std::pow(ax_01, 1.15f) * kPi * 0.90f) - 0.0012f * ax_01 * ax_01 - 0.0010f * (1.0f - ax_01) * (1.0f - ax_01));
-        const float arch_y = eye_y_ref + ((is_male ? 0.0108f : 0.0136f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0062f : 0.0048f) * (1.0f - 0.54f * ax_01 * ax_01) * hs;
+                                 ? (0.0014f * std::sin(ax_01 * kPi * 0.85f) - 0.0008f * ax_01 * ax_01 - 0.0010f * (1.0f - ax_01) * (1.0f - ax_01))
+                                 : (0.0042f * std::sin(std::pow(ax_01, 1.08f) * kPi * 0.88f) - 0.0018f * ax_01 * ax_01 - 0.0012f * (1.0f - ax_01) * (1.0f - ax_01));
+        const float arch_y = eye_y_ref + ((is_male ? 0.0128f : 0.0162f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0052f : 0.0039f) * (1.0f - 0.56f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
-        // Smooth organic rejection feathering along brow arch perimeter, medial glabella head,
+        // Smooth organic rejection feathering along brow arch perimeter, airy feathered medial head,
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
         if (!opt.preserve_morph_topology) {
           const float v_edge = clamp01(1.0f - (dy_b / std::max(0.0012f * h_scale, half_h * 1.18f)));
-          const float med_fade = 0.42f + 0.58f * smoothstep01(0.0f, 0.22f, ax_01);
-          const float tail_fade = (1.0f - 0.45f * smoothstep01(0.78f, 1.0f, ax_01)) *
+          const float med_fade = 0.08f + 0.92f * smoothstep01(0.0f, 0.34f, ax_01);
+          const float tail_fade = (1.0f - 0.48f * smoothstep01(0.74f, 1.0f, ax_01)) *
                                   (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
                                   (1.0f - 0.32f * ger_thin);
-          if (rand01(seed + 13u) > v_edge * med_fade * tail_fade * 1.35f) continue;
+          if (rand01(seed + 13u) > v_edge * med_fade * tail_fade * 1.25f) continue;
         }
 
         // Natural follicle gap across Maxim Walter's healed diagonal left eyebrow scar (`x ~ +0.030`)!
@@ -151,8 +151,8 @@ void HairBuildState::build_eyebrows_layer() {
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Portrait-distance lush organic eyebrow radius in AO band [0.18..0.29] -> cool ash-taupe-brown on blondes!
-        const float r_brow = (is_male ? 0.000235f : 0.000222f) * shaft_scale * h_scale;
+        // Portrait-distance fine feathered organic eyebrow radius in AO band [0.18..0.29] -> soft ash-taupe on blondes!
+        const float r_brow = (is_male ? 0.000190f : 0.000162f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.08f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
@@ -200,10 +200,10 @@ void HairBuildState::build_eyelashes_layer() {
           const uint8_t w_up = atlas->facs_weights[i * 8u + 1u];
           const uint8_t w_lo = atlas->facs_weights[i * 8u + 2u];
           if (is_upper ? (w_up < w_lo) : (w_lo <= w_up)) continue;
-          // Exact palpebral lid rim: pick the vertex closest to the LIVE palpebral opening rim (`+0.0024` upper,
-          // `-0.0034` lower) so lashes emerge 100% flush from the eyelid margin with ZERO floating-above-lid gap!
-          const float dy_fiss = is_upper ? std::fabs(f_pos[i].y - (ey_ref + 0.0024f * hs))
-                                         : std::fabs(f_pos[i].y - (ey_ref - 0.0034f * hs));
+          // Exact palpebral lid rim: seat upper lashes flush against the upper tarsal margin (`+0.0016` upper,
+          // `-0.0032` lower) so zero pale eyelid gap shows beneath the upper lash root line!
+          const float dy_fiss = is_upper ? std::fabs(f_pos[i].y - (ey_ref + 0.0016f * hs))
+                                         : std::fabs(f_pos[i].y - (ey_ref - 0.0032f * hs));
           const float sc = dy_fiss - (f_pos[i].z - ez_ref) * 0.16f;
           if (sc < best_score) {
             best_score = sc;

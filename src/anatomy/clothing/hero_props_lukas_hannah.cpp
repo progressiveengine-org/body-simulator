@@ -346,19 +346,19 @@ void emit_hannah_vest_zippers(
       emit_box(props, bot + V3{0.003f * h_scale, -0.012f * h_scale, 0.0045f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
                {0.0034f * h_scale, 0.0135f * h_scale, 0.0020f * h_scale}, m_blk, 2u, 0.66f);
     }
-    // Subtle dark-gunmetal diagonal cargo pocket zipper + sleek trim 3D hip pocket body on lower vest hips (Ref 2 & 3!)
+    // Subtle dark-gunmetal diagonal cargo pocket zipper + sleek trim 3D hip pocket body seated cleanly ABOVE vest hem!
     const uint8_t m_vest = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
-    const float hpx = sx * 0.096f;
-    const float hpy = 1.005f;
-    const float hpz = live_z_multi(vest_mesh, nullptr, nullptr, hpx, hpy, h_scale, 0.0055f);
+    const float hpx = sx * 0.098f;
+    const float hpy = 1.028f;
+    const float hpz = live_z_multi(vest_mesh, nullptr, nullptr, hpx, hpy, h_scale, 0.0050f);
     emit_box(props, {hpx * h_scale, hpy * h_scale, hpz},
              {0.92f, 0.0f, -sx * 0.39f}, {0.0f, 1.0f, 0.0f}, {sx * 0.39f, 0.0f, 0.92f},
-             {0.026f * h_scale, 0.040f * h_scale, 0.0062f * h_scale}, m_vest, 1u, 0.78f);
-    const float pz0 = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.072f, 1.045f, h_scale, 0.009f);
-    const float pz1 = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.124f, 1.055f, h_scale, 0.009f);
+             {0.024f * h_scale, 0.034f * h_scale, 0.0056f * h_scale}, m_vest, 1u, 0.78f);
+    const float pz0 = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.074f, 1.062f, h_scale, 0.0085f);
+    const float pz1 = live_z_multi(vest_mesh, nullptr, nullptr, sx * 0.122f, 1.072f, h_scale, 0.0085f);
     emit_tube(props,
-              {{sx * 0.072f * h_scale, 1.045f * h_scale, pz0},
-               {sx * 0.124f * h_scale, 1.055f * h_scale, pz1}},
+              {{sx * 0.074f * h_scale, 1.062f * h_scale, pz0},
+               {sx * 0.122f * h_scale, 1.072f * h_scale, pz1}},
               0.0011f * h_scale, 0.0013f * h_scale, 6, false, m_stl, 1u, 0.58f, true);
   }
 }
@@ -602,8 +602,8 @@ void emit_lukas_hero_props(
     float h_scale,
     ClothingBuildResult& res) {
   // 1. Sharp 5-sided embroidered olive-green Union Council shield badge w/ gold border & double chevron
-  //    stitched cleanly ABOVE his left chest pocket (`+0.106f, 1.336f`)!
-  emit_union_shield_patch(props, out_mesh, 0.106f, 1.336f, h_scale);
+  //    stitched cleanly ABOVE his left chest pocket (`+0.126f, 1.302f` — pixel-locked to Ref 1 overlay!)
+  emit_union_shield_patch(props, out_mesh, 0.126f, 1.302f, h_scale);
 
   // 2. Dark-brown saddle leather belt cinched strictly inside the open navy wool coat front gap (ZERO side poke-through!)
   (void)base_mesh;
@@ -719,7 +719,7 @@ void emit_hannah_stethoscope(
 
   // Full-size Littmann U-shaped brushed stainless binaural spring & curved ear-tubes (`~7.4 cm` wide span, Ref 2 & 3!)
   const V3 bin = steth.back();
-  const float z_bin_base = live_z_multi(live_chest_ref, &out_mesh, &base_mesh, bin.x / h_scale, (bin.y - 0.045f * h_scale) / h_scale, h_scale, 0.0070f);
+  const float z_bin_base = live_z_multi(live_chest_ref, &out_mesh, &base_mesh, bin.x / h_scale, (bin.y - 0.045f * h_scale) / h_scale, h_scale, 0.0180f);
   // Moulded matte-black acoustic Y-junction collar + arched brushed-steel binaural tension leaf spring!
   emit_cylinder(props, {bin.x, bin.y + 0.008f * h_scale, std::max(bin.z, z_bin_base) + 0.001f * h_scale},
                 {bin.x, bin.y - 0.014f * h_scale, std::max(bin.z, z_bin_base) + 0.003f * h_scale},
@@ -842,15 +842,15 @@ void attach_hero_handheld_clipboard_after_pose(
 
   if (is_lukas_clip) {
     // Reference Photo 1: Lukas's birch wooden German street-map clipboard tilted cleanly UP-RIGHT across
-    // his waist/lower chest (+24 deg clockwise) matching Ref 1 vertical bounds with zero thumb poke-through!
+    // his waist/lower chest (+30 deg clockwise) pixel-locked to Ref 1 overlay with zero thumb poke-through!
     apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 46.0f, h_scale);
     const V3 ctr{
-        hand_r.x + 0.072f * h_scale,
-        hand_r.y + 0.070f * h_scale,
+        hand_r.x + 0.056f * h_scale,
+        hand_r.y + 0.018f * h_scale,
         std::max(hand_r.z - 0.084f * h_scale, torso_z_right + 0.004f * h_scale),
     };
-    const V3 ax_r = norm3({0.90f, -0.42f,  0.10f});
-    const V3 ax_u = norm3({0.42f,  0.90f, -0.12f});
+    const V3 ax_r = norm3({0.84f, -0.52f,  0.12f});
+    const V3 ax_u = norm3({0.52f,  0.84f, -0.14f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     // Reference Photo 1: steel spring clip sits prominently along the upper-right tilted long edge (`clip_edge = +1`)!
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, true, 13u, false, 1);

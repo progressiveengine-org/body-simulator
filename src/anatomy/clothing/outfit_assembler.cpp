@@ -144,9 +144,9 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest: {
         // 1A. Inner solid dark-olive waffle-knit thermal crewneck strictly UNDER white scrub V-neck
-        //     (extends cleanly to `1.330f` below V-neck apex `1.356f` while recessed 7.2 mm behind white tunic!)
+        //     (`y_top_h = 1.448f` shows bare neck/clavicles above slim olive neckline; `1.330f` clears V-neck apex!)
         GarmentSpec therm_neck{};
-        therm_neck.y_top_h = 1.472f;
+        therm_neck.y_top_h = 1.448f;
         therm_neck.y_bottom_h = 1.330f;
         therm_neck.sleeve_min_y_h = 2.0f;
         therm_neck.offset_m = 0.0022f;
@@ -155,7 +155,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm_neck.waist_flare_m = 0.0f;
         therm_neck.hem_flare_m = 0.0f;
         therm_neck.collar_style = CollarStyle::RibbedCrewNeck;
-        therm_neck.collar_clearance_m = 0.0065f;
+        therm_neck.collar_clearance_m = 0.0052f;
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
@@ -571,7 +571,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!
         os.straight_placket = true;
         os.collar_style = CollarStyle::TurnedDownShirtCollar;
-        os.collar_height_m = 0.044f; os.collar_clearance_m = 0.008f;
+        os.collar_height_m = 0.052f; os.collar_clearance_m = 0.010f;
         break;
       case CharacterOutfitPreset::ArtjomMechanicVest:
         os.y_bottom_h = 0.89f; os.y_top_h = 1.47f; os.sleeve_min_y_h = 1.06f;
