@@ -55,6 +55,11 @@ def main() -> int:
         return 1
 
     errors = 0
+    fn_def_re = re.compile(
+        r"(?:^|\n)\s*(?:(?:highp|mediump|lowp)\s+)?"
+        r"(?:float|int|uint|bool|void|vec[234]|ivec[234]|uvec[234]|mat[234])\s+"
+        r"([A-Za-z_]\w*)\s*\(([^)]*)\)\s*\{"
+    )
     for name, glsl in shaders:
         clean = re.sub(r"//.*", "", glsl)
         clean = re.sub(r"/\*[\s\S]*?\*/", "", clean)
@@ -64,6 +69,31 @@ def main() -> int:
         if undef:
             print(f"ERROR: Undefined GLSL function(s) in {name}: {undef}", file=sys.stderr)
             errors += 1
+
+        # Reject duplicate GLSL function bodies with identical overload signatures
+        seen_sigs = {}
+        for m in fn_def_re.finditer(clean):
+            fn = m.group(1)
+            params = m.group(2).strip()
+            ptypes = []
+            if params and params != "void":
+                for p in params.split(","):
+                    toks = [
+                        t for t in p.strip().split()
+                        if t not in ("in", "out", "inout", "const", "highp", "mediump", "lowp")
+                    ]
+                    ptypes.append(toks[0] if toks else "")
+            sig = f"{fn}({','.join(ptypes)})"
+            line_no = clean[:m.start()].count("\n") + 1
+            if sig in seen_sigs:
+                print(
+                    f"ERROR: Duplicate GLSL function definition in {name}: "
+                    f"{sig} (lines {seen_sigs[sig]} and {line_no})",
+                    file=sys.stderr,
+                )
+                errors += 1
+            else:
+                seen_sigs[sig] = line_no
 
     # 2. GPU Driver Watchdog Guard: verify heavy hot-path helpers stay zero-loop on WebGL2!
     for fn_name in ("voronoiEdge3", "evalFiberField", "myelomaLyticMask"):
