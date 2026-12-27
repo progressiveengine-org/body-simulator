@@ -9,9 +9,9 @@ on:
         type: boolean
         default: true
       audit_tag:
-        description: "Artifact prefix tag (e.g. v148)"
+        description: "Artifact prefix tag (e.g. v177)"
         type: string
-        default: "v148"
+        default: "v177"
   push:
     branches: [main]
     paths:
@@ -23,6 +23,7 @@ on:
       - "tools/osteology_viewer/**"
       - "tools/render_audit_sheets.py"
       - "tools/deploy_gh_pages.sh"
+      - ".github/workflows/render-and-deploy.yml"
 
 permissions:
   contents: write
@@ -32,8 +33,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  deploy_pages:
+    name: Fast WebGL2 Atlas Export & Deploy gh-pages
+    if: ${{ github.event_name == 'push' || inputs.deploy_pages }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch CI runtime binary atlases
+        uses: actions/checkout@v4
+        with:
+          ref: ci-atlases
+          path: .ci-atlases
+          fetch-depth: 1
+
+      - name: Unpack runtime atlases into vault_staging
+        run: |
+          mkdir -p vault_staging/openskeleton vault_staging/bodyparts3d
+          gzip -dc .ci-atlases/openskeleton/bs_osteology_ssm.bin.gz > vault_staging/openskeleton/bs_osteology_ssm.bin
+          gzip -dc .ci-atlases/openskeleton/bs_dental_atlas.bin.gz > vault_staging/openskeleton/bs_dental_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_myology_atlas.bin.gz > vault_staging/bodyparts3d/bs_myology_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_organ_atlas.bin.gz > vault_staging/bodyparts3d/bs_organ_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_envelope_atlas.bin.gz > vault_staging/bodyparts3d/bs_envelope_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_face_atlas.bin.gz > vault_staging/bodyparts3d/bs_face_atlas.bin
+          gzip -dc .ci-atlases/bodyparts3d/bs_extremity_atlas.bin.gz > vault_staging/bodyparts3d/bs_extremity_atlas.bin
+          rm -rf .ci-atlases
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev g++-14
+
+      - name: Verify WebGL2 shaders & JS modules
+        run: python3 tools/check_viewer_glsl.py
+
+      - name: Build bs_osteology_exporter (FULL)
+        env:
+          CC: gcc-14
+          CXX: g++-14
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=OFF -DBS_TESTS=OFF
+          cmake --build build --target bs_osteology_exporter -j4
+
+      - name: Export 2-bundle WebGL2 atlas & deploy gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./build/bs_osteology_exporter tools/osteology_viewer/data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash tools/deploy_gh_pages.sh
+
   render_and_deploy:
-    name: CI Studio PBR Audits & WebGL2 Pages Deploy
+    name: CI Studio PBR Audits (21 Sheets)
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository with submodules
@@ -65,13 +118,13 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libgl1-mesa-dri libharfbuzz-dev g++-14 python3-pil
 
-      - name: Build studio renderer, exporter & Stage 2-4.16 tests (FULL)
+      - name: Build studio renderer & Stage 2-4.16 tests (FULL)
         env:
           CC: gcc-14
           CXX: g++-14
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
-          cmake --build build --target bs_studio_render bs_osteology_exporter bs_studio_pbr_test bs_pathtracer_test bs_adipose_fascia_test bs_genotype_skin_test bs_containment_audit_test bs_skin_thin_shell_xpbd_test bs_face_head_test bs_auricle_ear_test bs_nasal_cavity_test bs_pharynx_larynx_test bs_oral_tongue_test bs_lacrimal_tear_test bs_pupil_iris_test bs_hair_system_test bs_hair_xpbd_test bs_extremity_clothing_test bs_cloth_xpbd_test bs_procedural_skin_maps_test -j4
+          cmake --build build --target bs_studio_render bs_studio_pbr_test bs_pathtracer_test bs_adipose_fascia_test bs_genotype_skin_test bs_containment_audit_test bs_skin_thin_shell_xpbd_test bs_face_head_test bs_auricle_ear_test bs_nasal_cavity_test bs_pharynx_larynx_test bs_oral_tongue_test bs_lacrimal_tear_test bs_pupil_iris_test bs_hair_system_test bs_hair_xpbd_test bs_extremity_clothing_test bs_cloth_xpbd_test bs_procedural_skin_maps_test -j4
           ./build/bs_studio_pbr_test
           ./build/bs_pathtracer_test
           ./build/bs_adipose_fascia_test
@@ -95,22 +148,12 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
           GALLIUM_DRIVER: llvmpipe
-          AUDIT_TAG: ${{ github.event.inputs.audit_tag || 'v148' }}
+          AUDIT_TAG: ${{ github.event.inputs.audit_tag || 'v177' }}
         run: python3 tools/render_audit_sheets.py "$AUDIT_TAG"
 
       - name: Upload visual audit renders artifact
         uses: actions/upload-artifact@v4
         with:
-          name: skin-v148-audit-renders
+          name: skin-${{ github.event.inputs.audit_tag || 'v177' }}-audit-renders
           path: audit_renders/
           retention-days: 14
-
-      - name: Export 2-bundle WebGL2 atlas & deploy gh-pages
-        if: ${{ github.event_name == 'push' || inputs.deploy_pages }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          ./build/bs_osteology_exporter tools/osteology_viewer/data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          bash tools/deploy_gh_pages.sh
