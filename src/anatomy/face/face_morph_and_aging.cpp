@@ -132,10 +132,10 @@ FacialIdentityParams make_character_facial_identity(
       // Photo-calibrated Reference Photos 2, 3 & 2K transparent head scan: graceful slender Nordic oval face,
       // delicate V-oval chin, large bright expressive almond eyes (`eye_size 0.62`), refined slender nose bridge,
       // natural compact mouth width (`+0.16`, fuller cool-rose lips) & delicate elevated close-set ears (`-0.78`)!
-      id.face_width = -0.08f;
+      id.face_width = -0.06f;
       id.face_length = -0.04f;
-      id.jaw_width = -0.32f;
-      id.jaw_angle = -0.18f;
+      id.jaw_width = -0.22f;
+      id.jaw_angle = -0.10f;
       id.chin_projection = 0.22f;
       id.cheekbone_height = 0.44f;
       id.cheekbone_width = 0.10f;
@@ -1095,16 +1095,21 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       if (lean_p > 0.04f && p.y < eye_y - 0.006f * h_scale && p.y > chin_pt.y - 0.022f * h_scale && ant_mask > 0.12f) {
         const float nose_lift_m  = (genome.sex == BiologicalSex::Male) ? 0.0046f : 0.0058f;
         const float mouth_lift_m = (genome.sex == BiologicalSex::Male) ? 0.0108f : 0.0138f;
-        // Piecewise C1 vertical lift profile: 0 at eye_y-6mm -> +nose_lift at nose_tip -> +mouth_lift at mouth_ctr -> 0 at chin_pt!
+        // Piecewise C1 vertical lift profile with a FLAT RIGID PLATEAU across `[mouth_ctr.y - 14mm .. mouth_ctr.y + 14mm]`
+        // so upper & lower lips lift together identically -> ZERO black parting crack on Lukas's or Hannah's closed mouth!
         float v_lift = 0.0f;
+        const float lip_hi_y = std::min(nose_tip.y - 0.003f * h_scale, mouth_ctr.y + 0.013f * h_scale);
+        const float lip_lo_y = std::max(chin_pt.y + 0.008f * h_scale, mouth_ctr.y - 0.014f * h_scale);
         if (p.y >= nose_tip.y) {
           const float t_un = 1.0f - smoothstep01(nose_tip.y, eye_y - 0.006f * h_scale, p.y);
           v_lift = nose_lift_m * t_un;
-        } else if (p.y >= mouth_ctr.y) {
-          const float t_nm = smoothstep01(mouth_ctr.y, nose_tip.y, p.y);
+        } else if (p.y >= lip_hi_y) {
+          const float t_nm = smoothstep01(lip_hi_y, nose_tip.y, p.y);
           v_lift = mouth_lift_m * (1.0f - t_nm) + nose_lift_m * t_nm;
+        } else if (p.y >= lip_lo_y) {
+          v_lift = mouth_lift_m;
         } else {
-          const float t_mc = smoothstep01(chin_pt.y - 0.012f * h_scale, mouth_ctr.y - 0.004f * h_scale, p.y);
+          const float t_mc = smoothstep01(chin_pt.y - 0.012f * h_scale, lip_lo_y, p.y);
           v_lift = mouth_lift_m * t_mc;
         }
         const float lat_env = 1.0f - smoothstep01(0.048f * h_scale, 0.088f * h_scale, ax);

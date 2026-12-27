@@ -135,13 +135,14 @@ void HairBuildState::build_eyebrows_layer() {
         const float v_rel = clampf((r0.y - arch_y) / std::max(0.0012f * h_scale, half_h), -1.0f, 1.0f);
         float x_ang = sx * 0.92f;
         float y_ang = 0.0f;
-        if (ax_01 < 0.24f) {
-          const float u_m = ax_01 / 0.24f;
-          x_ang = sx * ((is_male ? 0.52f : 0.42f) + (is_male ? 0.42f : 0.52f) * u_m);
-          y_ang = (is_male ? 0.66f : 0.82f) - (is_male ? 0.48f : 0.58f) * u_m - 0.16f * v_rel;
+        if (ax_01 < 0.26f) {
+          const float u_m = ax_01 / 0.26f;
+          // Calibrated to `eyebrow_original_crop_2k.png`: wispy upward-fanning medial brow hairs (70-80 deg!)
+          x_ang = sx * ((is_male ? 0.48f : 0.34f) + (is_male ? 0.46f : 0.60f) * u_m);
+          y_ang = (is_male ? 0.72f : 0.90f) - (is_male ? 0.52f : 0.64f) * u_m - 0.16f * v_rel;
         } else if (ax_01 < 0.74f) {
-          const float u_b = (ax_01 - 0.24f) / 0.50f;
-          y_ang = (0.22f - 0.38f * u_b) - 0.48f * v_rel;
+          const float u_b = (ax_01 - 0.26f) / 0.48f;
+          y_ang = (0.24f - 0.40f * u_b) - 0.48f * v_rel;
         } else {
           const float u_t = (ax_01 - 0.74f) / 0.26f;
           y_ang = -0.20f - 0.30f * u_t - 0.14f * v_rel;

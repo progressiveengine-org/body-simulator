@@ -42,9 +42,9 @@ void HairBuildState::build_scalp_layer() {
         return (rx > 0.070f && ry >= 1.570f && ry <= 1.656f && rz >= -0.042f && rz <= 0.002f);
       }
       const V3& p = f_pos[vi];
-      return (std::fabs(p.x) > ear_x_root - 0.0055f * h_scale &&
-              p.y >= ear_min_y - 0.005f * h_scale && p.y <= ear_max_y + 0.006f * h_scale &&
-              p.z >= ear_z_post - 0.0065f * h_scale && p.z <= ear_z_ant + 0.0040f * h_scale);
+      return (std::fabs(p.x) > ear_x_root - 0.0065f * h_scale &&
+              p.y >= ear_min_y - 0.005f * h_scale && p.y <= ear_max_y + 0.012f * h_scale &&
+              p.z >= ear_z_post - 0.0075f * h_scale && p.z <= ear_z_ant + 0.0055f * h_scale);
     };
 
     // 1A. Continuous full-coverage scalp follicular base shell (backs crown/occiput/parting cleanly while
@@ -88,10 +88,10 @@ void HairBuildState::build_scalp_layer() {
           const float edge_recess = clamp01(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.45f), rec_tuck));
           const float crown_w = smoothstep01(0.22f, 0.80f, f_nrm[vi].y);
           const float loft = (is_short_cut ? (0.00045f + 0.00075f * crown_w) : 0.00028f);
-          // Sink the solid polygon under-base smoothly beneath the epidermis along the anterior hairline & temples
-          // (preserves crisp wire-free follicular map + 3D overlapping strands with ZERO polygon wig-cap cliff!)
+          // Keep the solid scalp under-base tucked cleanly UNDERNEATH the 3D hair ribbons on HighPonytail
+          // (`-0.35 mm` below strands with darker root AO 118 -> ZERO flat pale beige polygon blotches poking out of crown!)
           const float deep_crown = smoothstep01(0.68f, 0.86f, fw) * (1.0f - 0.94f * edge_recess);
-          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail) ? 0.00058f : 0.0f;
+          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail) ? -0.00075f : 0.0f;
           const float lift = (!opt.preserve_morph_topology)
                                  ? (-0.0024f + (0.00285f + loft + ponytail_fill) * deep_crown) * h_scale
                                  : (-0.0024f + (0.0024f + loft) * edge_t * (1.0f - 0.95f * edge_recess)) * h_scale;
@@ -106,8 +106,8 @@ void HairBuildState::build_scalp_layer() {
           scalp_mesh.normals.push_back(f_nrm[vi].y);
           scalp_mesh.normals.push_back(f_nrm[vi].z);
           scalp_mesh.vertex_material.push_back(base_mat);
-          const int base_ao_lo = (cfg.gather == GatherKind::HighPonytail) ? 162 : 106;
-          scalp_mesh.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(static_cast<int>(base_ao_lo + fw * 48.0f), 98, 214)));
+          const int base_ao_lo = (cfg.gather == GatherKind::HighPonytail) ? 118 : 106;
+          scalp_mesh.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(static_cast<int>(base_ao_lo + fw * 44.0f), 98, 188)));
           scalp_mesh.vertex_joint_id.push_back(4u);
           scalp_mesh.vertex_joint_id_b.push_back(4u);
           scalp_mesh.vertex_joint_w_a.push_back(1.0f);

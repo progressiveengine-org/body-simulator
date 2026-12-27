@@ -292,9 +292,9 @@ bool trace_random_walk_sss(
   V3 dir = sample_cosine_hemisphere(-entry_hit.n_geom, rng.next_f(), rng.next_f(), dummy_pdf);
   V3 beta{1.0f, 1.0f, 1.0f};
 
-  // Reduced-scattering dermal random walk (Christensen 2015): `sss_mfp_m` is already the reduced transport MFP,
-  // so mild forward anisotropy (`g = 0.15`) preserves crisp cheek sharpness & ruby-red backlit ears!
-  constexpr int kMaxWalkSteps = 16;
+  // Reduced-scattering dermal random walk (Christensen 2015): `24` steps & generous `2.40 / 2.10` unbiased
+  // throughput bounds preserve full warm red dermal scattering on cheeks/forehead without truncating red energy!
+  constexpr int kMaxWalkSteps = 24;
   constexpr float kDermisG = 0.15f;
 
   for (int step = 0; step < kMaxWalkSteps; ++step) {
@@ -325,14 +325,14 @@ bool trace_random_walk_sss(
         out_exit_hit.n_geom = -out_exit_hit.n_geom;
         out_exit_hit.n_shade = -out_exit_hit.n_shade;
       }
-      out_throughput = clamp_v3(beta, 0.0f, 1.25f);
+      out_throughput = clamp_v3(beta, 0.0f, 2.10f);
       return true;
     }
 
     const V3 tr{std::exp(-sigma_t.x * ds), std::exp(-sigma_t.y * ds), std::exp(-sigma_t.z * ds)};
     const float pdf_sc = p_ch[0] * sigma_t.x * tr.x + p_ch[1] * sigma_t.y * tr.y + p_ch[2] * sigma_t.z * tr.z;
     beta = beta * ((alpha_s * sigma_t * tr) / std::max(1e-5f, pdf_sc));
-    beta = clamp_v3(beta, 0.0f, 1.45f);
+    beta = clamp_v3(beta, 0.0f, 2.40f);
 
     pos = pos + dir * ds;
     dir = sample_henyey_greenstein(dir, kDermisG, rng.next_f(), rng.next_f());

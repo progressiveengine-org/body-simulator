@@ -107,9 +107,11 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       }
     }
 
-    // Scleral globe rings (theta in (theta_limbus .. pi))
+    // Scleral globe rings (non-uniform `pow(1.45)` clusters anterior rings right outside `theta_limbus` so the
+    // 0.6 mm optical corneal-limbal watercolor transition into pearly sclera has silky smooth UV resolution!)
     for (int sr = 1; sr <= kSclRings; ++sr) {
-      const float fs = static_cast<float>(sr) / static_cast<float>(kSclRings + 1);
+      const float fs_lin = static_cast<float>(sr) / static_cast<float>(kSclRings + 1);
+      const float fs = std::pow(fs_lin, 1.45f);
       const float th = theta_limbus + fs * (kPi - theta_limbus);
       const float sth = std::sin(th);
       const float cth = std::cos(th);
