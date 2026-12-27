@@ -435,10 +435,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float base_luma = luminance3(base_h);
-      // Genotype separation: Hannah's cool ash-blonde (`eum=0.368`, base_luma ~0.185) vs Lukas's golden-brown
-      // (`eum=0.193`, base_luma ~0.358). Give Hannah deeper warm honey-blonde roots/body `(150,133,110)` while
+      // Genotype separation: Hannah's cool ash-blonde (`eum=0.413`, base_h luma ~0.158) vs Lukas's golden-brown
+      // (`eum=0.238`, base_h luma ~0.274). Give Hannah deeper warm honey-blonde roots/body `(150,133,110)` while
       // keeping Lukas's sunlit golden-brown crown luminous `(170,151,138)` (Refs 1, 2 & 3)!
-      const float ash_blonde = 1.0f - smoothstep01(0.250f, 0.315f, base_luma);
+      const float ash_blonde = 1.0f - smoothstep01(0.195f, 0.245f, base_luma);
       const float hair_gain = 1.03f - 0.28f * ash_blonde;
       const float root_depth = (0.30f - 0.10f * ash_blonde) +
                                (0.58f - 0.14f * ash_blonde) * std::pow(scalp_ao, 0.92f);
@@ -583,7 +583,7 @@ V3 eval_bsdf_direct(
     const float crown_glint = smoothstep01(0.32f, 0.66f, hit.ao);
     const float cos_td_safe = std::max(0.42f, cos_td);
     const float base_luma_d = luminance3(sp.albedo);
-    const float ash_blonde_d = 1.0f - smoothstep01(0.17f, 0.24f, base_luma_d);
+    const float ash_blonde_d = 1.0f - smoothstep01(0.105f, 0.145f, base_luma_d);
     const float bl_ms = smoothstep01(0.08f, 0.26f, base_luma_d);
     const float r_scale = 1.0f - 0.45f * ash_blonde_d;
     const float tt_scale = 1.0f - 0.34f * ash_blonde_d;
@@ -706,7 +706,8 @@ bool sample_bsdf_scatter(
     const V3 tf = hit.fiber;
     const V3 wo_ortho = wo - tf * dot3(wo, tf);
     const V3 n_cyl = (len3(wo_ortho) > 1e-4f) ? norm3(wo_ortho) : n;
-    const float ash_blonde_d = 1.0f - smoothstep01(0.17f, 0.24f, luminance3(sp.albedo));
+    const float base_luma_d = luminance3(sp.albedo);
+    const float ash_blonde_d = 1.0f - smoothstep01(0.105f, 0.145f, base_luma_d);
     const float r_w = 0.10f + 0.44f * crown_glint;
     const V3 r_base = lerp3(sp.albedo, {0.96f, 0.95f, 0.93f}, r_w * (1.0f - 0.55f * ash_blonde_d));
     if (u < 0.24f) {

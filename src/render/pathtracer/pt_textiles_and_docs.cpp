@@ -409,12 +409,12 @@ bool eval_pt_textile_or_gear_material(
       sp.metallic = 0.62f;
       sp.roughness = 0.36f;
     } else if (hit.ao >= 0.635f && hit.ao < 0.745f) {
-      // Darker anodized gunmetal-brushed aluminum clipboard & casing (Ref 3 wide aluminum slab!)
+      // Satin bead-blasted brushed aluminum clipboard & casing (Ref 3 wide aluminum slab!)
       const Onb ob_a = Onb::from_normal(hit.n_shade);
-      sp.bump_n = norm3(hit.n_shade + ob_a.t * (brush * 0.26f + micro_s * 0.18f));
-      sp.albedo = clamp_v3(V3{0.50f + brush, 0.52f + brush, 0.55f + brush}, 0.36f, 0.74f);
-      sp.metallic = 0.78f;
-      sp.roughness = std::clamp(0.38f + brush * 0.45f + micro_s * 0.30f, 0.28f, 0.52f);
+      sp.bump_n = norm3(hit.n_shade + ob_a.t * (brush * 0.34f + micro_s * 0.20f));
+      sp.albedo = clamp_v3(V3{0.56f + brush, 0.58f + brush, 0.62f + brush}, 0.42f, 0.80f);
+      sp.metallic = 0.84f;
+      sp.roughness = std::clamp(0.30f + brush * 0.45f + micro_s * 0.28f, 0.22f, 0.46f);
     } else if (hit.ao < 0.635f) {
       sp.albedo = clamp_v3(V3{0.14f + brush * 0.25f, 0.15f + brush * 0.25f, 0.18f + brush * 0.25f}, 0.06f, 0.32f);
       sp.metallic = 0.78f;

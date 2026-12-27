@@ -77,7 +77,7 @@ def main() -> int:
             pos_args.append(argv[i])
             i += 1
 
-    tag = pos_args[0] if len(pos_args) > 0 else "v175"
+    tag = pos_args[0] if len(pos_args) > 0 else "v176"
     spp = pos_args[1] if len(pos_args) > 1 else "48"
     skin_res = pos_args[2] if len(pos_args) > 2 else "4096"
     out = os.path.join("hero_renders", tag)

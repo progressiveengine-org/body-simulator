@@ -395,24 +395,40 @@ void emit_detailed_clipboard(
     if (dst.vertex_uv.size() < nv * 2u) dst.vertex_uv.resize(nv * 2u, 0.0f);
   };
 
-  // 1. Rigid Clipboard Backing Board (`ao = 0.92f` -> warm birch plywood; `0.65f` -> satin brushed aluminum Ref 3!)
+  // 1. Rigid Clipboard Backing Board (`ao = 0.92f` -> warm birch plywood; `0.65f` -> brushed gunmetal aluminum Ref 3!)
   emit_box(dst, ctr, ax_right, ax_up, ax_fwd, {bw, bh, bt}, m_board, joint_id, is_wood_street_map ? 0.92f : 0.65f);
   pad_uv_zeros();
 
   if (show_metal_back_face) {
-    // Hannah Reference Photo 3: Clean brushed-aluminum underside with machined recessed inner bevel frame & slim
-    // folded stainless spring-clip hinge peeking cleanly over the upper-right rim (ZERO exposed paper behind aluminum!)
-    const V3 back_f = ax_fwd * -1.0f;
-    const V3 inner_c = ctr + back_f * (bt + 0.0005f * h_scale);
-    emit_box(dst, inner_c, ax_right, ax_up, ax_fwd, {bw * 0.93f, bh * 0.91f, 0.0007f * h_scale}, m_board, joint_id, 0.66f);
-    // Machined steel perimeter bumper lip around underside edges
+    // Hannah Reference Photo 3: Camera-facing (`+ax_fwd`) machined brushed-aluminum slab with recessed satin inner
+    // deck, crisp stepped perimeter bevel lips, protruding white A4 paper stack edge & folded steel spring-clip hinge!
+    const V3 front_f = ax_fwd;
+    const V3 inner_c = ctr + front_f * (bt + 0.00045f * h_scale);
+    emit_box(dst, inner_c, ax_right, ax_up, ax_fwd, {bw * 0.93f, bh * 0.91f, 0.00055f * h_scale}, m_board, joint_id, 0.68f);
+    // Stepped machined steel/aluminum perimeter bumper lips framing all 4 edges on camera-facing underside
     for (float sy : {-1.0f, 1.0f}) {
-      const V3 rim_c = ctr + ax_up * (sy * bh * 0.97f) + back_f * (bt + 0.0008f * h_scale);
-      emit_box(dst, rim_c, ax_right, ax_up, ax_fwd, {bw * 1.01f, 0.0022f * h_scale, 0.0018f * h_scale}, m_clip, joint_id, 0.93f);
+      const V3 rim_c = ctr + ax_up * (sy * bh * 0.97f) + front_f * (bt + 0.00060f * h_scale);
+      emit_box(dst, rim_c, ax_right, ax_up, ax_fwd, {bw * 1.01f, 0.0026f * h_scale, 0.0016f * h_scale}, m_clip, joint_id, 0.92f);
     }
-    // Compact folded steel spring-clip bar & dark rubber hinge pad along upper rim
-    const V3 clip_top = ctr + ax_up * (bh * 0.97f) + back_f * (bt * 0.5f);
-    emit_box(dst, clip_top, ax_right, ax_up, ax_fwd, {0.042f * h_scale, 0.0068f * h_scale, bt * 2.1f}, m_clip, joint_id, 0.95f);
+    for (float sx : {-1.0f, 1.0f}) {
+      const V3 rim_c = ctr + ax_right * (sx * bw * 0.975f) + front_f * (bt + 0.00060f * h_scale);
+      emit_box(dst, rim_c, ax_right, ax_up, ax_fwd, {0.0026f * h_scale, bh * 0.99f, 0.0016f * h_scale}, m_clip, joint_id, 0.92f);
+    }
+    // White A4 paper stack edge peeking ~3.2 mm beyond top rim & 2.2 mm along right rim (authentic back-of-clipboard silhouette!)
+    const V3 paper_peek_top = ctr + ax_up * (bh + 0.0014f * h_scale) - front_f * (bt * 0.55f);
+    emit_box(dst, paper_peek_top, ax_right, ax_up, ax_fwd, {bw * 0.92f, 0.0032f * h_scale, bt * 0.85f}, m_paper, joint_id, 0.94f);
+    const V3 paper_peek_side = ctr + ax_right * (bw + 0.0012f * h_scale) - front_f * (bt * 0.55f);
+    emit_box(dst, paper_peek_side, ax_right, ax_up, ax_fwd, {0.0022f * h_scale, bh * 0.92f, bt * 0.85f}, m_paper, joint_id, 0.92f);
+    // Folded brushed-steel spring-clip hinge assembly mounted along upper rim facing camera + dark fatigue-rubber pad
+    const V3 clip_top = ctr + ax_up * (bh * 0.975f) + front_f * (bt + 0.0014f * h_scale);
+    emit_box(dst, clip_top, ax_right, ax_up, ax_fwd, {0.044f * h_scale, 0.0076f * h_scale, 0.0022f * h_scale}, m_clip, joint_id, 0.94f);
+    emit_box(dst, clip_top - ax_up * (0.0085f * h_scale) + front_f * (0.0012f * h_scale),
+             ax_right, ax_up, ax_fwd, {0.030f * h_scale, 0.0038f * h_scale, 0.0018f * h_scale}, m_clip, joint_id, 0.95f);
+    // Twin dark rivets & rubber hinge pad on clip bar
+    for (float rx : {-0.028f, 0.028f}) {
+      const V3 rv = clip_top + ax_right * (rx * h_scale) + front_f * (0.0022f * h_scale);
+      emit_cylinder(dst, rv, rv + front_f * (0.0014f * h_scale), 0.0024f * h_scale, 0.0022f * h_scale, 8, true, m_clip, joint_id, 0.92f);
+    }
     pad_uv_zeros();
     return;
   }
