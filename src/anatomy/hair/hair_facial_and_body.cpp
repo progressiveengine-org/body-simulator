@@ -89,10 +89,10 @@ void HairBuildState::build_eyebrows_layer() {
       }
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
-    // Phase H8/H10 Natural Defined European Eyebrows (`eyebrow_original_crop_2k.png` + v188 audit calibrated!):
-    // ~2,700 fine silky 80 um hairs per female brow (5400 total) -> lush feathered inner head & crisp arch!
+    // Phase H8/H13 8K Periocular Calibrated Eyebrows (`eyebrow+rheum_8k.jpg` Panel 6!):
+    // ~3,400 continuous silky 96 um hairs per female brow (6800 total) -> seamless upward-feathered medial head & lush arch!
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 4800.0f : 5400.0f)) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : 6800.0f)) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -113,18 +113,18 @@ void HairBuildState::build_eyebrows_layer() {
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
         const float ax_r = std::fabs(r0.x);
-        if (!opt.preserve_morph_topology && !is_male && (ax_r < 0.0096f * hs || ax_r > 0.0548f * hs)) continue;
-        const float ax_01 = clamp01((ax_r - (is_male ? 0.0105f : 0.0096f) * hs) / ((is_male ? 0.0445f : 0.0452f) * hs));
+        if (!opt.preserve_morph_topology && !is_male && (ax_r < 0.0085f * hs || ax_r > 0.0555f * hs)) continue;
+        const float ax_01 = clamp01((ax_r - (is_male ? 0.0105f : 0.0085f) * hs) / ((is_male ? 0.0445f : 0.0470f) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
-        const float half_h = (is_male ? 0.0044f : 0.0038f) * (0.94f + (is_male ? 0.12f : 0.14f) * std::sin(ax_01 * kPi * 0.75f)) *
+        const float half_h = (is_male ? 0.0044f : 0.0041f) * (0.94f + (is_male ? 0.12f : 0.14f) * std::sin(ax_01 * kPi * 0.75f)) *
                              (1.0f - (is_male ? 0.64f : 0.72f) * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
-        // Smooth Gaussian perimeter feathering + soft organic medial head taper (ZERO boxy cutoff edges!)
+        // Smooth Gaussian perimeter feathering + continuous upward-feathered medial head (eliminates medial gap in 8K Panel 6!)
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
         if (!opt.preserve_morph_topology) {
-          const float v_norm = dy_b / std::max(0.0010f * h_scale, half_h * 1.12f);
-          const float v_edge = (v_norm < 1.18f) ? std::exp(-v_norm * v_norm * (is_male ? 1.65f : 2.15f)) : 0.0f;
-          const float med_fade = (is_male ? 0.05f : 0.26f) + (is_male ? 0.95f : 0.74f) * smoothstep01(0.0f, is_male ? 0.38f : 0.22f, ax_01);
+          const float v_norm = dy_b / std::max(0.0010f * h_scale, half_h * 1.15f);
+          const float v_edge = (v_norm < 1.20f) ? std::exp(-v_norm * v_norm * (is_male ? 1.65f : 1.95f)) : 0.0f;
+          const float med_fade = (is_male ? 0.05f : 0.54f) + (is_male ? 0.95f : 0.46f) * smoothstep01(0.0f, is_male ? 0.38f : 0.18f, ax_01);
           const float tail_fade = (1.0f - (is_male ? 0.56f : 0.62f) * smoothstep01(is_male ? 0.68f : 0.76f, 1.0f, ax_01)) *
                                   (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
                                   (1.0f - 0.32f * ger_thin);
@@ -164,8 +164,8 @@ void HairBuildState::build_eyebrows_layer() {
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Silky defined 80 um female brow hairs in AO band [0.185..0.285] -> rich natural brow density & texture!
-        const float r_brow = (is_male ? 0.000108f : 0.000080f) * shaft_scale * h_scale;
+        // Continuous defined 96 um female brow hairs in AO band [0.185..0.285] (eliminates broken sub-pixel streaks at 2K!)
+        const float r_brow = (is_male ? 0.000112f : 0.000096f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
@@ -289,39 +289,43 @@ void HairBuildState::build_eyelashes_layer() {
         const size_t i1 = std::min(sm_pts.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
         const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
-        // Phase H10 Flush Anterior Eyelash Margin Lock (`v188_hannah_eyebrow_eye_vs_2k_crop.png`!):
-        // Seat BOTH upper (+0.50 mm Z) & lower (+0.85 mm Z) lash roots cleanly anteriorly on the palpebral skin rim
-        // so lower lashes NEVER bury inside the lid skin and emerge detached 2 mm lower down!
-        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00008f) * h_scale : (-0.00015f * h_scale);
-        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00050f : 0.00085f) * h_scale};
+        // Phase H10/H13 Anterior Waterline Eyelash Margin Lock (`eyebrow+rheum_8k.jpg` Panels 2, 3, 4, 5!):
+        // Seat upper (+0.70 mm Z) & lower (+1.45 mm Z, right on the anterior edge of the 2.2 mm pink waterline shelf!)
+        // so lashes emerge cleanly IN FRONT OF the moist pink waterline in organic converging 2-3 hair fan clusters!
+        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00009f) * h_scale : (-0.00035f * h_scale);
+        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00070f : 0.00145f) * h_scale};
         const float lat_01 = u_pos;
-        const float len_env = 0.48f + 0.52f * std::sin(std::pow(lat_01, 0.72f) * kPi * 0.92f);
+        const float wing_boost = is_upper ? (1.0f + 0.22f * smoothstep01(0.62f, 0.94f, lat_01)) : 1.0f;
+        const float len_env = (0.46f + 0.54f * std::sin(std::pow(lat_01, 0.72f) * kPi * 0.92f)) * wing_boost;
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
-        const float wisp_mul = is_wispy_fill ? 0.74f : 1.08f;
-        const float l_len = (is_upper ? (is_male ? 0.0044f : 0.0086f) : (is_male ? 0.0026f : 0.0046f)) *
+        const float wisp_mul = is_wispy_fill ? 0.76f : 1.08f;
+        const float l_len = (is_upper ? (is_male ? 0.0046f : 0.0088f) : (is_male ? 0.0028f : 0.0050f)) *
                             len_env * wisp_mul * (0.78f + 0.38f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = is_upper ? (is_male ? 0.54f : 0.78f) : -0.52f;
-        // Natural 3-hair organic lash-tip micro-grouping + graceful outward lateral sweep (`eyebrow_original_crop_2k.png`!)
+        const float curl_y = is_upper ? (is_male ? 0.54f : 0.78f) : -0.64f;
+        // Organic 3-hair converging lash-tip micro-clumping + graceful outward lateral sweep (`eyebrow+rheum_8k.jpg`!)
         const int cl_slot = static_cast<int>(li % 3u);
-        const float clump_tip = ((cl_slot == 0) ? 0.085f : (cl_slot == 1) ? 0.0f : -0.085f) * sx;
-        const float splay = sx * (-0.10f + 0.54f * lat_01 + rand_signed(seed + 2u) * 0.08f);
+        const float clump_tip = ((cl_slot == 0) ? 0.16f : (cl_slot == 1) ? 0.0f : -0.16f) * sx;
+        const float splay = is_upper
+                                ? (sx * (-0.12f + 0.68f * lat_01 + rand_signed(seed + 2u) * 0.09f))
+                                : (sx * (-0.06f + 0.64f * lat_01 + rand_signed(seed + 2u) * 0.11f));
         spine.clear();
         for (int k = 0; k <= 4; ++k) {
           const float u = static_cast<float>(k) / 4.0f;
           const V3 step{
               (splay * u + clump_tip * u * u) * l_len,
               is_upper ? (curl_y * ((is_male ? 0.10f : -0.04f) * u + 0.64f * u * u) * l_len)
-                       : (curl_y * (0.28f * u + 0.38f * u * u) * l_len),
-              (is_upper ? (1.12f * u - 0.24f * u * u) : (1.18f * u - 0.22f * u * u)) * l_len,
+                       : (curl_y * (0.34f * u + 0.42f * u * u) * l_len),
+              (is_upper ? (1.10f * u - 0.24f * u * u) : (1.16f * u - 0.26f * u * u)) * l_len,
           };
           spine.push_back(r0 + step);
         }
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000068f : 0.000088f)
-                                                  : (is_wispy_fill ? 0.000066f : 0.000086f))
-                                       : (is_wispy_fill ? 0.000034f : 0.000046f)) *
+        // Continuous anti-aliased tapered lash roots (78-104 um upper, 58-78 um lower -> ZERO sub-pixel confetti dots!)
+        const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000076f : 0.000098f)
+                                                  : (is_wispy_fill ? 0.000078f : 0.000104f))
+                                       : (is_wispy_fill ? 0.000058f : 0.000078f)) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,

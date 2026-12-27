@@ -383,9 +383,15 @@ void simulate_single_garment_layer(
       const float leg_guide = 0.055f * live_relax_scale;
       tether = std::max({wb_pin * 0.88f, hip_guide, leg_guide});
     } else if (is_arm) {
-      // Sleeves anchor at shoulder cap (`jid == 8/9` upper) and drape freely over elbows & cuffs!
+      // Elastic waffle-knit thermal forearm sleeves (`ClothLayer2Trousers` inside `Clothing_BaseLayer`, e.g. Hannah!)
+      // cling snugly around flexed elbows & forearms instead of sagging downward like loose curtains under gravity!
+      const bool is_elastic_knit_sleeve =
+          (!lp.is_outer && has_vm &&
+           mesh.vertex_material[i] == static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers));
       const float cap_pin = smoothstep01(0.78f, 0.95f, rel_y) * 0.62f;
-      const float sleeve_guide = (is_joint_flex_zone[i] ? 0.04f : 0.10f) * live_relax_scale;
+      const float sleeve_guide = is_elastic_knit_sleeve
+                                     ? 0.44f
+                                     : ((is_joint_flex_zone[i] ? 0.04f : 0.10f) * live_relax_scale);
       tether = std::max(cap_pin, sleeve_guide);
     } else {
       // Upper garments hang physically from shoulder ridge & neckline; lower coat skirts hang FREE under gravity!
@@ -571,8 +577,12 @@ void simulate_single_garment_layer(
     for (size_t i = 0u; i < nv; ++i) {
       if (!part.vert_is_shell[i] || inv_m[i] <= 0.0f) continue;
       p_prev[i] = p[i];
-      // Heavier fabrics (higher rho_ratio) carry stronger gravitational drape pull!
-      const float g_scale = 0.62f + 0.28f * std::min(2.2f, rho_ratio);
+      // Heavier fabrics (higher rho_ratio) carry stronger gravitational drape pull;
+      // snug elastic knit thermal sleeves hug forearms instead of sagging below flexed elbows!
+      const bool is_elastic_sleeve_i =
+          (!lp.is_outer && is_arm_v[i] && has_vm &&
+           mesh.vertex_material[i] == static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers));
+      const float g_scale = (0.62f + 0.28f * std::min(2.2f, rho_ratio)) * (is_elastic_sleeve_i ? 0.22f : 1.0f);
       v[i] = v[i] + grav_u * (opt.gravity_m_s2 * g_scale * dt);
 
       if (step == 0 && is_joint_flex_zone[i]) {

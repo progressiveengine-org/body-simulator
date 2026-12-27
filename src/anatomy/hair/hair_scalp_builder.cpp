@@ -291,7 +291,7 @@ void HairBuildState::build_scalp_layer() {
                                           ? (rand_signed(seed + 23u) * 0.0068f * h_scale * std::sin(t * kPi * 0.92f))
                                           : 0.0f;
             const float clump_pull = (cfg.gather == GatherKind::HighPonytail && !is_flyaway && !is_cross_strand)
-                                         ? (-lock_frac * 0.0024f * h_scale * std::sin(t * kPi * 0.90f))
+                                         ? (-lock_frac * 0.0014f * h_scale * std::sin(t * kPi * 0.90f))
                                          : 0.0f;
             const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0018f + std::cos(t * 2.2f * kPi + phi_w * 4.0f) * 0.0014f) *
                                     ((cfg.gather == GatherKind::HighPonytail) ? 1.0f : 1.6f) * h_scale * std::sin(t * kPi);
@@ -548,30 +548,30 @@ void HairBuildState::build_scalp_layer() {
           if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, 0.00038f * h_scale);
           build_scalp_spine(smp.ref_vi, rp, seed, false, is_ponytail_sleek_under ? 0.36f : 0.58f, spine);
           const uint8_t s_mat = pick_strand_mat(seed, rp, false);
-          // Phase H12: Keep WebGL2 triangle coverage (`emit_curve = false` on HighPonytail!) and emit 3 silky 68-105 um
-          // deep-canopy native curves instead of 1,120 fat 1.82 mm rope cylinders poking through Hannah's crown!
+          // Phase H12/H13: Keep WebGL2 triangle coverage (`emit_curve = false` on HighPonytail!) and emit 5 lush silky
+          // 95-155 um deep-canopy native fibers spread cleanly across the scalp to eliminate pink crown gaps (ZERO ropes!)
           emit_tapered_strand_tube(
               scalp_mesh, spine, cfg.strand_rad_m * (is_ponytail_sleek_under ? 1.15f : (cfg.gather != GatherKind::None ? 1.18f : 0.96f)) * shaft_scale * h_scale,
               cfg.ribbon_aspect * (is_ponytail_sleek_under ? 1.62f : (cfg.gather != GatherKind::None ? 1.52f : 1.24f)),
               s_mat, 4u, 4u, 1.0f, 0.50f, 0.78f, rand_signed(seed + 11u) * 0.07f, !is_ponytail_sleek_under);
           if (is_ponytail_sleek_under && spine.size() >= 3u) {
             std::vector<V3> u_sp(spine.size());
-            for (int uf = 0; uf < 3; ++uf) {
+            for (int uf = 0; uf < 5; ++uf) {
               const uint32_t us = seed ^ static_cast<uint32_t>((uf + 1) * 2654435761u);
-              const float u_ang = static_cast<float>(uf) * (2.0f * kPi / 3.0f) + rand01(us + 1u) * 1.4f;
-              const float u_off = (0.00055f + 0.00085f * rand01(us + 2u)) * h_scale;
-              const float u_r = (0.000068f + 0.000038f * rand01(us + 3u)) * shaft_scale * h_scale;
+              const float u_ang = static_cast<float>(uf) * (2.0f * kPi / 5.0f) + rand01(us + 1u) * 1.1f;
+              const float u_off = (0.00085f + 0.00155f * rand01(us + 2u)) * h_scale;
+              const float u_r = (0.000095f + 0.000060f * rand01(us + 3u)) * shaft_scale * h_scale;
               for (size_t k = 0; k < spine.size(); ++k) {
                 const V3 tg = norm3((k == 0u) ? (spine[1] - spine[0])
                                               : ((k + 1u == spine.size()) ? (spine[k] - spine[k - 1u])
                                                                           : (spine[k + 1u] - spine[k - 1u])));
                 const V3 rn_u = norm3(spine[k] - head_c);
                 const V3 bl_u = norm3(cross3(tg, rn_u));
-                V3 q_u = spine[k] + bl_u * (std::cos(u_ang) * u_off) + rn_u * (std::sin(u_ang) * u_off * 0.25f);
-                q_u = collider.push_outside(q_u, 0.00032f * h_scale);
+                V3 q_u = spine[k] + bl_u * (std::cos(u_ang) * u_off) + rn_u * (std::sin(u_ang) * u_off * 0.18f);
+                q_u = collider.push_outside(q_u, 0.00026f * h_scale);
                 u_sp[k] = q_u;
               }
-              emit_native_hair_curve(scalp_mesh, u_sp, u_r, s_mat, 4u, 4u, 1.0f, 0.52f, 0.80f, rand_signed(us + 4u) * 0.12f);
+              emit_native_hair_curve(scalp_mesh, u_sp, u_r, s_mat, 4u, 4u, 1.0f, 0.44f, 0.72f, rand_signed(us + 4u) * 0.14f);
             }
           }
           ++res.scalp_strands;
@@ -608,8 +608,8 @@ void HairBuildState::build_scalp_layer() {
           }
 
           const size_t gn = guide_spine.size();
-          // Tighter coherent silky lock ribbons on sleek brushed-back ponytails (`0.42x`, HairWorks-grade fine strands!)
-          const float gather_cohesion = is_ponytail_sleek ? 0.42f : 1.0f;
+          // Fuller continuous silky lock ribbons on sleek brushed-back ponytails (`0.56x`, closes pink crown gaps!)
+          const float gather_cohesion = is_ponytail_sleek ? 0.56f : 1.0f;
           const float clump_rad = (0.0038f + 0.0022f * rand01(gseed + 19u)) * gather_cohesion * (1.0f - 0.38f * hair_wet) *
                                   (1.0f - 0.36f * front_edge) * h_scale;
           const float lock_twist = rand_signed(gseed + 23u) * (0.65f + 1.45f * eff_curl);
@@ -674,7 +674,9 @@ void HairBuildState::build_scalp_layer() {
             } else {
               std::vector<V3> sub_sp;
               sub_sp.resize(child_spine.size());
-              const float sub_r = std::clamp(r_child * 0.56f, 0.000042f * h_scale, 0.000105f * h_scale);
+              const float sub_r = std::clamp(r_child * (is_ponytail_sleek ? 0.68f : 0.56f),
+                                             (is_ponytail_sleek ? 0.000056f : 0.000042f) * h_scale,
+                                             (is_ponytail_sleek ? 0.000120f : 0.000105f) * h_scale);
               for (int sf = 0; sf < 3; ++sf) {
                 const uint32_t sf_seed = cseed ^ static_cast<uint32_t>((sf + 1) * 2654435761u);
                 const float sf_ang = static_cast<float>(sf) * (2.0f * kPi / 3.0f) + rand01(sf_seed + 1u) * 1.4f;

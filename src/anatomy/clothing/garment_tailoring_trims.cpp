@@ -414,15 +414,20 @@ void emit_front_plackets_and_vneck(
         for (int k = 0; k <= kLP; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kLP);
           const float yh = y_lo + (y_hi - y_lo) * u;
-          const float gap_h = gs.straight_placket
-                                  ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
-                                  : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
+          const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
+                                   ? (0.020f * smoothstep01(1.28f, 1.46f, yh))
+                                   : 0.0f;
+          const float gap_h = (gs.straight_placket
+                                   ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
+                                   : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)))) + vest_v;
           const float lx = sx * (gap_h + (gs.straight_placket ? 0.005f : 0.010f)) * h_scale;
           const float z_live = sample_garment_front_z(dst, lx, yh * h_scale, h_scale, 0.130f * h_scale);
           lapel.push_back({lx, yh * h_scale, z_live + 0.0018f * h_scale});
+          const bool is_vest_placket = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket);
+          const float top_taper = is_vest_placket ? (1.0f - 0.72f * smoothstep01(0.80f, 1.0f, u)) : 1.0f;
           const float notch_w = gs.straight_placket ? 1.0f : (1.0f + 0.62f * smoothstep01(0.62f, 0.96f, u));
-          lrx.push_back((gs.straight_placket ? 0.0040f : 0.0036f) * h_scale);
-          lry.push_back((gs.straight_placket ? 0.0145f : 0.0165f) * notch_w * h_scale);
+          lrx.push_back((is_vest_placket ? 0.0022f : (gs.straight_placket ? 0.0040f : 0.0036f)) * top_taper * h_scale);
+          lry.push_back((is_vest_placket ? 0.0072f : (gs.straight_placket ? 0.0145f : 0.0165f)) * notch_w * top_taper * h_scale);
         }
         emit_tube_var(dst, lapel, lrx, lry, 8, false, gs.primary_mat, 2u, 0.88f, true);
       }

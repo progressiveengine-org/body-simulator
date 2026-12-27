@@ -413,9 +413,13 @@ void append_draped_garment(
     }
 
     if (gs.open_front && zh > 0.018f) {
-      const float gap_h = gs.straight_placket
-                              ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
-                              : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
+      // Sleeveless utility vests (Hannah Ref 2/3!) sweep outward into relaxed V-neck shoulder straps over clavicles!
+      const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
+                               ? (0.020f * smoothstep01(1.28f, 1.46f, yh))
+                               : 0.0f;
+      const float gap_h = (gs.straight_placket
+                               ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
+                               : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)))) + vest_v;
       if (axh < gap_h) return false;
     }
     return true;
@@ -661,10 +665,13 @@ void append_draped_garment(
         p.y = gs.sleeve_min_y_h * h_scale;
       } else {
         if (on_bot_hem) p.y = gs.y_bottom_h * h_scale;
-        if (!is_arm && gs.open_front && zh > 0.012f && yh < 1.46f && yh >= gs.y_bottom_h - 0.044f) {
-          const float gap_h = gs.straight_placket
-                                  ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
-                                  : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
+        if (!is_arm && gs.open_front && zh > 0.012f && yh < 1.44f && yh >= gs.y_bottom_h - 0.044f) {
+          const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
+                                   ? (0.020f * smoothstep01(1.28f, 1.46f, yh))
+                                   : 0.0f;
+          const float gap_h = (gs.straight_placket
+                                   ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
+                                   : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)))) + vest_v;
           if (std::fabs(axh - gap_h) < 0.052f) p.x = sx * gap_h * h_scale;
         } else if (!on_bot_hem && !is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
                    !gs.apron_bib_cut && yh > 1.15f && axh > 0.100f) {
@@ -677,7 +684,9 @@ void append_draped_garment(
           if (std::fabs(axh - v_half_w) < 0.028f) {
             p.x = sx * v_half_w * h_scale;
           }
-        } else if (!on_bot_hem && !is_arm && yh > 1.29f && axh < 0.145f) {
+        }
+        // Smooth collarbone neckline snap on ALL upper tops & sleeveless vests (kills jagged staircase collar teeth!)
+        if (!on_bot_hem && !is_arm && yh > 1.35f && axh < 0.145f) {
           const float neck_rx = std::max(0.058f, na.rx / h_scale + 0.005f);
           const float neck_rz = std::max(0.058f, na.rz / h_scale + 0.007f);
           const float r_nk = std::hypot((p.x - na.cx) / (neck_rx * h_scale), (p.z - na.cz) / (neck_rz * h_scale));
@@ -685,7 +694,7 @@ void append_draped_garment(
           const float v_drop = gs.v_neck ? 0.026f : 0.024f;
           const float neck_rim_y = 1.468f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
                                  + 0.032f * smoothstep01(0.92f, 1.24f, r_nk);
-          if (std::fabs(yh - neck_rim_y) < 0.034f) p.y = neck_rim_y * h_scale;
+          if (r_nk < 1.32f && std::fabs(yh - neck_rim_y) < 0.030f) p.y = neck_rim_y * h_scale;
         }
       }
     }
@@ -699,9 +708,12 @@ void append_draped_garment(
     const float axh = std::fabs(p.x) / h_scale;
     if (std::fabs(yh - gs.y_bottom_h) < 0.020f) p.y = gs.y_bottom_h * h_scale;
     if (gs.open_front && p.z > 0.012f * h_scale && yh < 1.44f) {
-      const float gap_h = gs.straight_placket
-                              ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
-                              : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
+      const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
+                               ? (0.020f * smoothstep01(1.28f, 1.46f, yh))
+                               : 0.0f;
+      const float gap_h = (gs.straight_placket
+                               ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
+                               : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)))) + vest_v;
       if (std::fabs(axh - gap_h) < 0.028f) p.x = ((p.x >= 0.0f) ? 1.0f : -1.0f) * gap_h * h_scale;
     }
   };
@@ -916,12 +928,12 @@ void append_draped_garment(
           fold_disp += tuck_r * 0.0046f * tuck_w;
           crease_ao[li] += (1.0f - tuck_r) * 0.24f * tuck_w;
         }
-        if (gs.belt_cinch_pleats && yh > 1.12f && yh < 1.32f) {
-          // Crisp natural diagonal cotton poplin drape creases sweeping from bust & clavicles toward center waist!
-          const float diag_w = std::exp(-std::pow((yh - 1.21f) / 0.075f, 2.0f));
-          const float diag_r = 0.5f + 0.5f * std::sin((yh * 76.0f + axh * 90.0f) + std::sin(ang * 3.0f) * 0.85f);
-          fold_disp += diag_r * 0.0052f * diag_w;
-          crease_ao[li] += (1.0f - diag_r) * 0.34f * diag_w;
+        if (gs.belt_cinch_pleats && yh > 1.10f && yh < 1.34f) {
+          // Crisp natural diagonal cotton poplin drape creases sweeping from bust & clavicles toward center waist (Ref 2/3!)
+          const float diag_w = std::exp(-std::pow((yh - 1.21f) / 0.082f, 2.0f));
+          const float diag_r = 0.5f + 0.5f * std::sin((yh * 76.0f + axh * 92.0f) + std::sin(ang * 3.0f) * 0.85f);
+          fold_disp += diag_r * 0.0064f * diag_w;
+          crease_ao[li] += (1.0f - diag_r) * 0.38f * diag_w;
         }
       }
       // Crisp vertical cotton gravity drapery flutes hanging down open short sleeves (Hannah Ref 2 & 3!)
@@ -931,25 +943,25 @@ void append_draped_garment(
         fold_disp += fl_r * 0.0044f * fl_w;
         crease_ao[li] += (1.0f - fl_r) * 0.24f * fl_w;
       }
-      // Organic dual-frequency inner-elbow gather creases on long/rolled sleeves (avoids uniform ribbed hose!)
-      if (is_arm && yh > 1.00f && yh < 1.25f) {
+      // Organic dual-frequency inner-elbow gather creases on woven long/rolled sleeves (skip double-bulge on bunched knits!)
+      if (is_arm && !gs.bunched_forearm_folds && yh > 1.00f && yh < 1.25f) {
         const float elb_w = std::exp(-std::pow((yh - 1.12f) / 0.064f, 2.0f));
         const float phase = std::sin(ang * 3.0f + axh * 18.0f) * 1.4f;
         const float rip = 0.5f + 0.32f * std::sin(yh * 132.0f + phase) + 0.18f * std::cos(yh * 220.0f - phase * 1.3f);
         fold_disp += rip * 0.0064f * elb_w;
         crease_ao[li] += (1.0f - rip) * 0.38f * elb_w;
       }
-      // Phase L&H-2/L&H-19 Pushed-Up Forearm Thermal Accordion Bunching (`#07 Hannah` olive waffle sleeves!)
-      // Rich chunky stacked horizontal accordion rings tapering smoothly to snug knit wrist cuff (Ref 2 & 3!)
+      // Phase L&H-2/H13 Snug Pushed-Up Forearm Thermal Accordion Bunching (`#07 Hannah` olive waffle sleeves!)
+      // Crisp form-fitting horizontal waffle knit rings tapering to snug wrist cuff (ZERO ballooning in `hannah_chest`!)
       if (gs.bunched_forearm_folds && is_arm && yh > gs.sleeve_min_y_h - 0.01f && yh < 1.24f) {
-        const float env_b = smoothstep01(gs.sleeve_min_y_h + 0.008f, gs.sleeve_min_y_h + 0.052f, yh) *
+        const float env_b = smoothstep01(gs.sleeve_min_y_h + 0.008f, gs.sleeve_min_y_h + 0.048f, yh) *
                             (1.0f - smoothstep01(1.16f, 1.235f, yh));
         const float ph_b = std::sin(ang * 2.0f + (p0.x >= 0.0f ? 0.5f : -0.7f)) * 1.35f;
-        const float acc = 0.50f + 0.34f * std::sin(yh * 205.0f + ph_b) + 0.16f * std::cos(yh * 330.0f - ph_b * 1.15f);
-        const float cuff_hug = (1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.032f, yh)) * -0.0018f;
-        const float bunch_bulge = (0.0022f + 0.0074f * acc) * env_b + cuff_hug;
+        const float acc = 0.50f + 0.34f * std::sin(yh * 215.0f + ph_b) + 0.16f * std::cos(yh * 345.0f - ph_b * 1.15f);
+        const float cuff_hug = (1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.032f, yh)) * -0.0014f;
+        const float bunch_bulge = (0.0010f + 0.0038f * acc) * env_b + cuff_hug;
         fold_disp += bunch_bulge;
-        crease_ao[li] += (1.0f - acc) * 0.48f * env_b;
+        crease_ao[li] += (1.0f - acc) * 0.44f * env_b;
       }
       // Radiating shoulder/axillary tension folds
       if (!is_arm && !gs.is_lower_garment && yh > 1.22f && yh < 1.41f && axh > 0.095f && axh < 0.215f) {

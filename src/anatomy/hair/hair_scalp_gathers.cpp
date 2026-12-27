@@ -34,15 +34,15 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const float rr = std::sqrt(rand01(seed + 2u)) * 0.026f * h_scale;
       const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
       const float t_len = (0.28f + 0.12f * rand01(seed + 3u)) * h_scale;
-      const float flare = (0.032f + 0.034f * rand01(seed + 4u)) * h_scale;
-      // Reference Photos 2, 3 & `head_transparent_background_2k.png`: soft sunlit blonde ponytail frames BOTH sides
-      // of Hannah's neck — fuller golden cascade behind right ear (`+X`) + airy sunlit blonde tuft peeking on left (`-X`)!
+      const float flare = (0.020f + 0.020f * rand01(seed + 4u)) * h_scale;
+      // Reference Photos 2, 3 & `head_transparent_background_2k.png`: cohesive blonde ponytail tucked neatly behind
+      // neck — fuller cascade behind right neck (`+X`) + soft peek behind left neck (`-X`), ZERO wide ear curtains!
       const uint32_t side_mod = static_cast<uint32_t>(ti % 10u);
       const float side_peek = ((side_mod < 5u)
-                                   ? (0.022f + 0.036f * rand01(seed + 8u))
+                                   ? (0.014f + 0.024f * rand01(seed + 8u))
                                    : ((side_mod < 8u)
-                                          ? -(0.028f + 0.028f * rand01(seed + 8u))
-                                          : (rand_signed(seed + 8u) * 0.016f))) * h_scale;
+                                          ? -(0.014f + 0.018f * rand01(seed + 8u))
+                                          : (rand_signed(seed + 8u) * 0.012f))) * h_scale;
       const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
       constexpr int kTS = 11;
       spine.clear();
@@ -285,29 +285,28 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
         }
         const auto& src_v = ear_tail_v.empty() ? side_temp_v : ear_tail_v;
-        constexpr int kLooseTendrilsPerSide = 22;
+        constexpr int kLooseTendrilsPerSide = 12;
         for (int ti = 0; ti < kLooseTendrilsPerSide; ++ti) {
           const uint32_t tseed = 0xE8A1u + static_cast<uint32_t>((side * 64 + ti) * 2246822519u);
           const uint32_t vi = src_v[(static_cast<size_t>(ti) * 374761393u) % src_v.size()];
           const V3 rn = f_nrm[vi];
           const V3 root_t = f_pos[vi] - rn * (0.00015f * h_scale);
-          // Phase H12 Asymmetric 1:1 Ear-Framing Tendrils (`head_transparent_background_2k.png`):
-          //   Viewer-RIGHT (`s > 0`): iconic curved double-arc lock bowing out ~12-17 mm past right earlobe & curling inward!
-          //   Viewer-LEFT  (`s < 0`): airy layered champagne-blonde wisp cluster cascading softly beside left ear & neck!
+          // Phase H13 Refined Subtle Ear-Framing Tendrils (tucked close behind ears & curving softly toward neck —
+          // eliminates wide ghostly spider-web curtains floating outside both ears in `v190`!)
           const bool is_right_arc = (s > 0.0f);
-          const float tlen = (is_right_arc ? (0.072f + 0.056f * rand01(tseed + 1u))
-                                           : (0.078f + 0.068f * rand01(tseed + 1u))) * h_scale;
-          const float out_bow = (is_right_arc ? (0.0110f + 0.0085f * rand01(tseed + 2u))
-                                              : (0.0095f + 0.0115f * rand01(tseed + 2u))) * h_scale;
-          const float back_drift = (0.006f + 0.014f * rand01(tseed + 3u)) * h_scale;
+          const float tlen = (is_right_arc ? (0.062f + 0.044f * rand01(tseed + 1u))
+                                           : (0.056f + 0.046f * rand01(tseed + 1u))) * h_scale;
+          const float out_bow = (is_right_arc ? (0.0055f + 0.0045f * rand01(tseed + 2u))
+                                              : (0.0038f + 0.0044f * rand01(tseed + 2u))) * h_scale;
+          const float back_drift = (0.012f + 0.016f * rand01(tseed + 3u)) * h_scale;
           const float ph_w = rand01(tseed + 4u) * 2.0f * kPi;
           wisp_sp.clear();
           constexpr int kTS = 10;
           for (int k = 0; k <= kTS; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kTS);
             const float arc_curve = is_right_arc
-                                        ? (out_bow * std::sin(u * kPi * 0.96f) - 0.0065f * u * u * h_scale)
-                                        : (out_bow * std::sin(std::min(1.0f, u * 1.15f) * kPi * 0.85f) + 0.0030f * u * u * h_scale);
+                                        ? (out_bow * std::sin(u * kPi * 0.92f) - 0.0085f * u * u * h_scale)
+                                        : (out_bow * std::sin(std::min(1.0f, u * 1.10f) * kPi * 0.85f) - 0.0055f * u * u * h_scale);
             const float arc_x = s * (arc_curve + 0.0032f * std::sin(u * 2.0f * kPi + ph_w) * u * h_scale);
             const float arc_y = -tlen * std::pow(u, 1.06f);
             const float arc_z = -back_drift * std::pow(u, 0.85f) + 0.0032f * std::cos(u * 1.8f * kPi + ph_w) * u * h_scale;

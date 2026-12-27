@@ -746,16 +746,22 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float dorsal_crest = std::exp(-std::pow(ax / (0.0044f * h_scale), 2.0f)) * nose_br * (1.0f - 0.70f * nasion_dip);
       const float tip_dome = std::exp(-std::pow((ax - 0.0038f * h_scale) / (0.0036f * h_scale), 2.0f)) *
                              std::exp(-std::pow((p.y - (nose_tip.y + 0.0015f * h_scale)) / (0.0045f * h_scale), 2.0f));
-      // Phase H4/H5/H8 Real 3D Nostril Arches, Slender Nasal Dorsum, Spherical Tip Dome & Projecting Columella!
-      const float nost_3d = std::exp(-std::pow((ax - 0.0078f * h_scale) / (0.0035f * h_scale), 2.0f)) *
-                            std::exp(-std::pow((p.y - (nose_tip.y - 0.0045f * h_scale)) / (0.0030f * h_scale), 2.0f));
-      const float alar_arch = std::exp(-std::pow((ax - 0.0145f * h_scale) / (0.0038f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((p.y - (nose_tip.y - 0.0012f * h_scale)) / (0.0048f * h_scale), 2.0f));
-      const float columella = std::exp(-std::pow(ax / (0.0030f * h_scale), 2.0f)) *
-                              std::exp(-std::pow((p.y - (nose_tip.y - 0.0054f * h_scale)) / (0.0038f * h_scale), 2.0f));
-      p.z += (-0.00225f * alar_groove - 0.00110f * nasion_dip + 0.00155f * dorsal_crest + 0.00092f * tip_dome -
-              0.00255f * nost_3d + 0.00135f * alar_arch + 0.00120f * columella) * ant_mask * h_scale;
-      p.y += (0.00105f * nost_3d - 0.00065f * columella) * ant_mask * h_scale;
+      // Phase H4/H5/H8/H13 Smooth Spherical Nasal Tip Lobule, Projecting Columella & Strictly Downward Nostril Arches!
+      // Keep `nost_3d` strictly on the inferior nostril openings (`y = nose_tip.y - 7.8 mm`, gated `< nose_tip.y - 4.4 mm`)
+      // so the anterior nasal tip lobule stays 100% plump, smooth & convex (eliminates twin supratip dents on 8K audit!)
+      const float nost_gate = 1.0f - smoothstep01(nose_tip.y - 0.0056f * h_scale, nose_tip.y - 0.0034f * h_scale, p.y);
+      const float nost_3d = std::exp(-std::pow((ax - 0.0088f * h_scale) / (0.0036f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - (nose_tip.y - 0.0076f * h_scale)) / (0.0030f * h_scale), 2.0f)) *
+                            nost_gate;
+      const float tip_lobule = std::exp(-std::pow(ax / (0.0072f * h_scale), 2.0f)) *
+                               std::exp(-std::pow((p.y - (nose_tip.y - 0.0006f * h_scale)) / (0.0052f * h_scale), 2.0f));
+      const float alar_arch = std::exp(-std::pow((ax - 0.0148f * h_scale) / (0.0038f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((p.y - (nose_tip.y - 0.0020f * h_scale)) / (0.0048f * h_scale), 2.0f));
+      const float columella = std::exp(-std::pow(ax / (0.0032f * h_scale), 2.0f)) *
+                              std::exp(-std::pow((p.y - (nose_tip.y - 0.0068f * h_scale)) / (0.0038f * h_scale), 2.0f));
+      p.z += (-0.00225f * alar_groove - 0.00110f * nasion_dip + 0.00155f * dorsal_crest + 0.00085f * tip_dome +
+              0.00115f * tip_lobule - 0.00285f * nost_3d + 0.00135f * alar_arch + 0.00160f * columella) * ant_mask * h_scale;
+      p.y += (0.00085f * nost_3d - 0.00095f * columella) * ant_mask * h_scale;
       p.x += sx * (0.00105f * alar_arch - 0.00085f * dorsal_crest * smoothstep01(0.002f * h_scale, 0.009f * h_scale, ax)) * ant_mask * h_scale;
     }
 
@@ -874,10 +880,10 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float chin_seat = smoothstep01(0.084f * h_scale, 0.106f * h_scale, dy_eye) *
                               (1.0f - smoothstep01(0.128f * h_scale, 0.150f * h_scale, dy_eye)) *
                               chin_z_env * w_head_zone;
-      // Exact +110.5 mm rounded feminine oval chin (`v189` 10mm grid audit: drops flat +105 mm chin down -4.6 mm!)
+      // Exact +109.5 mm rounded feminine oval chin (`v190` 2K audit: lifts +113.8 mm chin up +3.4 mm & softens point!)
       const float chin_v_round = std::exp(-std::pow(ax / (0.022f * h_scale), 2.0f));
-      p.y += (0.0028f - 0.0014f * chin_v_round) * chin_seat * h_scale;
-      p.x -= sx * 0.0074f * chin_seat * smoothstep01(0.008f * h_scale, 0.034f * h_scale, ax) * h_scale;
+      p.y += (0.0060f - 0.0010f * chin_v_round) * chin_seat * h_scale;
+      p.x -= sx * 0.0056f * chin_seat * smoothstep01(0.008f * h_scale, 0.034f * h_scale, ax) * h_scale;
       const float temp_w = std::exp(-std::pow((dy_eye + 0.032f * h_scale) / (0.026f * h_scale), 2.0f)) *
                            smoothstep01(0.042f * h_scale, 0.068f * h_scale, ax) * (1.0f - w_ear) * w_head_zone;
       p.x += sx * 0.0010f * temp_w * h_scale;
@@ -904,6 +910,11 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.x += sx * 0.0006f * lat_pull * (0.45f + 0.55f * lid_mask) * h_scale;
       const float up_arch = std::exp(-std::pow((ax - (eye_x - 0.0005f * h_scale)) / (0.0110f * h_scale), 2.0f));
       p.y += (0.00175f * up_arch * w_lid_up + 0.00065f * up_arch * w_lid_lo) * h_scale;
+      // Phase H13 Anatomical Lateral Canthus Upper-Over-Lower Lid Overlap (`eyebrow+rheum_8k.jpg` Panel 2!):
+      const float lat_over = smoothstep01(eye_x + 0.007f * h_scale, eye_x + 0.0145f * h_scale, ax) *
+                             std::exp(-std::pow((p.y - eye_y) / (0.0075f * h_scale), 2.0f)) * ant_mask;
+      p.z += (0.00095f * w_lid_up - 0.00045f * w_lid_lo) * lat_over * h_scale;
+      p.y -= 0.00040f * w_lid_up * lat_over * h_scale;
 
       // 4. Exact 51.7 mm Lips on Straight Horizontal +72.0 mm Stomion (`v189` 10mm grid audit: +3.0 mm lift -> exact +72 mm!)
       //    + sleek tapered upper lip & plump forward lower-lip cushion + rounded chin pad!
@@ -1338,7 +1349,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
   if (is_hannah_1to1) {
     nose_tip.y += 0.0038f * h_scale;
     mouth_ctr.y += 0.0053f * h_scale;
-    chin_pt.y += 0.0028f * h_scale;
+    chin_pt.y += 0.0056f * h_scale;
     res.live_landmarks.nose_tip = to_arr(nose_tip);
     res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
     res.live_landmarks.chin_pt = to_arr(chin_pt);

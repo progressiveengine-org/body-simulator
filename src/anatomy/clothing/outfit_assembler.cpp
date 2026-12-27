@@ -159,19 +159,19 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
-        // 1B. Pushed-up snug olive waffle-knit thermal forearm sleeves tucked deeply inside white scrub short sleeve
-        //     (`offset 8.6 mm + ease 6.8 mm = 15.4 mm` clears flexed elbows cleanly while staying 12.5 mm INSIDE scrub sleeve!)
+        // 1B. Pushed-up SNUG elastic olive waffle-knit thermal forearm sleeves tucked inside white scrub short sleeve
+        //     (form-fitting 4.6 mm + 2.6 mm ease eliminates medieval bishop-sleeve ballooning during flexed `hannah_chest`!)
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
         therm_slv.y_top_h = 1.298f;
         therm_slv.sleeve_min_y_h = 0.988f;
-        therm_slv.offset_m = 0.0086f;
-        therm_slv.sleeve_ease_m = 0.0068f;
+        therm_slv.offset_m = 0.0046f;
+        therm_slv.sleeve_ease_m = 0.0026f;
         therm_slv.bunched_forearm_folds = true;
         therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
 
-        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (roomy open cuff over olive sleeve!)
+        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (roomy open cuff + living cotton creases!)
         gs.v_neck = true; gs.v_neck_depth_m = 0.112f;
         gs.emit_vneck_trim = true;
         gs.belt_cinch_pleats = true;
@@ -180,8 +180,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.sleeve_min_y_h = 1.235f;
         gs.y_bottom_h = 0.878f;
         gs.offset_m = 0.0092f;
-        gs.sleeve_ease_m = 0.0185f;  // Generous crisp open clinical short-sleeve cuff clearing thermal sleeve cleanly!
-        gs.fold_amp_m = 0.0032f;
+        gs.sleeve_ease_m = 0.0175f;  // Generous crisp open clinical short-sleeve cuff clearing thermal sleeve cleanly!
+        gs.fold_amp_m = 0.0046f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
         gs.waist_flare_m = 0.006f;
@@ -614,12 +614,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        // Trim straight-hanging boxy open dark-navy surgical trauma vest (clean 6.0 mm clearance over white scrub -> ZERO collar teeth!)
+        // Relaxed open slate-navy surgical trauma vest with natural V-tapered collarbone straps & real cloth creases (Ref 2/3!)
         os.y_bottom_h = 0.960f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 2.0f;
-        os.open_front = true; os.front_gap_m = 0.062f;
+        os.open_front = true; os.front_gap_m = 0.064f;
         os.straight_placket = true;
         os.offset_m = 0.0152f;
-        os.fold_amp_m = 0.0024f;
+        os.fold_amp_m = 0.0038f;
         os.chest_bridge_01 = 0.96f; os.hang_stiffness = 0.997f;
         os.waist_flare_m = 0.0f; os.hem_flare_m = 0.0f;
         break;

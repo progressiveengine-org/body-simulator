@@ -482,19 +482,18 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     return sp;
   }
 
-  // 2A. Wet Lower-Lid Tear Meniscus (`EyeTearMeniscus`): pearly translucent moist film catching a crisp white
-  //     waterline glint (eliminates dark total-internal-reflection black lower-eyelid pipe outline seen in v183!)
+  // 2A. Wet Lower-Lid Tear Meniscus (`EyeTearMeniscus`): crisp liquid horizontal white tear-film ribbon (`8K Panel 4`!)
   if (m == M::EyeTearMeniscus) {
     sp.cls = BsdfClass::WetMucosa;
-    sp.albedo = {0.88f, 0.76f, 0.74f};
-    sp.roughness = 0.055f;
-    sp.spec_weight = 0.65f;
-    sp.clearcoat_weight = 1.0f;
-    sp.clearcoat_rough = 0.005f;
-    sp.ior = 1.38f;
-    // Phase H4/H6 Capillary Tear-Film Micro-Undulation -> crisp horizontal wet liquid sparkle along lower limbus!
-    const float rip = std::sin(hit.pos.x * 760.0f) * 0.12f + std::cos(hit.pos.x * 1650.0f) * 0.06f;
-    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.35f, 0.0f});
+    sp.albedo = {0.96f, 0.94f, 0.94f};
+    sp.roughness = 0.048f;
+    sp.spec_weight = 0.78f;
+    sp.clearcoat_weight = 0.96f;
+    sp.clearcoat_rough = 0.024f;
+    sp.ior = 1.40f;
+    // Phase H4/H13 Capillary Tear-Film Micro-Undulation -> silky continuous wet liquid highlight (zero 1px firefly dots!)
+    const float rip = std::sin(hit.pos.x * 760.0f) * 0.06f + std::cos(hit.pos.x * 1650.0f) * 0.03f;
+    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.25f, 0.0f});
     return sp;
   }
 
@@ -625,15 +624,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     if (opt.skin_maps != nullptr && opt.skin_maps->eye_res > 8 && (hit.u_uv + hit.v_uv) > 0.002f) {
       const auto st = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, hit.u_uv, hit.v_uv);
       // Curved upper-eyelid & lash cast shadow over top ~22% while keeping lower 75% luminous cool pearl-porcelain!
-      const float lid_sh = 0.28f + 0.72f * std::clamp(st[3], 0.36f, 1.0f);
-      sp.albedo = clamp_v3(V3{st[0] * 0.99f, st[1] * 1.02f, st[2] * 1.06f} * lid_sh * (0.93f + 0.07f * hit.ao), 0.04f, 0.98f);
+      const float lid_sh = 0.30f + 0.70f * std::clamp(st[3], 0.36f, 1.0f);
+      sp.albedo = clamp_v3(V3{st[0] * 1.04f, st[1] * 1.06f, st[2] * 1.09f} * lid_sh * (0.94f + 0.06f * hit.ao), 0.04f, 0.99f);
     } else {
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
-      sp.albedo = lerp3({0.86f, 0.84f, 0.81f}, {0.82f, 0.66f, 0.64f}, vasc * 0.45f) * (0.78f + 0.22f * hit.ao);
+      sp.albedo = lerp3({0.90f, 0.91f, 0.92f}, {0.84f, 0.68f, 0.66f}, vasc * 0.45f) * (0.82f + 0.18f * hit.ao);
     }
-    sp.roughness = 0.16f;
-    sp.clearcoat_weight = 0.82f;
-    sp.clearcoat_rough = 0.048f;
+    sp.roughness = 0.14f;
+    sp.clearcoat_weight = 0.86f;
+    sp.clearcoat_rough = 0.042f;
     sp.ior = 1.376f;
     return sp;
   }
@@ -652,34 +651,29 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       sp.albedo = V3{0.68f, 0.56f, 0.44f} * (0.48f + 0.52f * clamp01(hit.ao));
     } else {
       const V3 base_h = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.018f, 0.92f);
-      // Biologically differentiated keratin pigment bands by vertex AO:
-      //   - Eyelashes (`ao < 0.165`): crisp dark ash-espresso brown even on natural blondes!
-      //   - Eyebrows  (`ao in [0.175..0.305]`): cool muted European ash-taupe-brown (eliminates yellow-mustard brows!)
-      //   - Scalp     (`ao >= 0.35`): full luminous sunlit honey-blonde / rich pigmented hair!
-      const float is_lash = 1.0f - smoothstep01(0.12f, 0.168f, hit.ao);
-      const float is_brow = smoothstep01(0.162f, 0.185f, hit.ao) * (1.0f - smoothstep01(0.295f, 0.340f, hit.ao));
+      // Biologically differentiated keratin pigment bands by vertex AO (disjoint bands!):
+      //   - Eyelashes (`ao <= 0.150`): 100% crisp dark ash-espresso brown from root to tip (fixes ginger lash tips!)
+      //   - Eyebrows  (`ao in [0.184..0.295]`): warm chestnut-brown European brows
+      //   - Scalp     (`ao >= 0.35`): rich natural European dark-honey ash-blonde roots -> sunlit golden tips!
+      const float is_lash = 1.0f - smoothstep01(0.150f, 0.172f, hit.ao);
+      const float is_brow = smoothstep01(0.168f, 0.184f, hit.ao) * (1.0f - smoothstep01(0.295f, 0.340f, hit.ao));
       // Smooth root-to-tip blonde/honey calibration: soft fair roots (`0.54`) rising to sunlit tips (`0.96`)
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float base_luma = luminance3(base_h);
-      // Genotype separation: Hannah's Nordic honey-ash blonde (`eum=0.293`, base_h luma ~0.216) vs dark brunette/black
-      // (`< 0.12`) and Lukas's sunlit golden-brown (`eum=0.193`, base_h luma ~0.320). Lift Hannah into luminous warm
-      // honey-ash blonde (Ref 2 & 3!) while keeping Lukas's crown rich natural golden-brown without straw washout (Ref 1)!
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      // Natural unbleached European dark-honey / ash-blonde roots -> sunlit champagne-wheat ponytail & loose wisps!
-      // Phase H8 UV Photo-Bleaching Ombre: preserves calibrated `HairCrown` roots (`ao ~ 0.42..0.62`) while lifting
-      // sun-exposed ponytail lengths & loose ear tendrils (`ao ~ 0.64..0.98`) into warm natural blonde (`Ref 2 & 3`)!
-      // Phase H12 Luminous Warm Honey-Caramel Nordic Blonde (`ash_blonde` = Hannah; Lukas `ash_blonde = 0` untouched!):
-      // Prevents shaded viewer-RIGHT blonde temples & roots from collapsing into charcoal black (`v188` Panel 4 fix!)
-      const float hair_gain = 0.64f + 0.38f * ash_blonde;
-      const float root_depth = (0.24f + 0.32f * ash_blonde) +
-                               (0.68f - 0.26f * ash_blonde) * std::pow(scalp_ao, 0.85f);
-      const float tail_bleach = smoothstep01(0.58f, 0.96f, hit.ao) * ash_blonde * 0.42f;
-      const float tip_lift = smoothstep01(0.40f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde) + tail_bleach;
-      const float sun_gold = std::max(0.0f, mel_var) * (0.38f + 0.34f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
+      // Phase H13 Calibrated Warm Honey-Ash Nordic Blonde (`ash_blonde` = Hannah; Lukas `ash_blonde = 0` untouched!):
+      // Restores natural darker honey-ash roots (`HairCrown L ~ 138` matching Ref 2/3 `135` instead of bleached `165`!)
+      // while preserving warm golden-wheat sheen on sunlit mid-lengths and ponytail tips!
+      const float hair_gain = 0.64f + 0.14f * ash_blonde;
+      const float root_depth = (0.24f + 0.16f * ash_blonde) +
+                               (0.68f - 0.12f * ash_blonde) * std::pow(scalp_ao, 0.92f);
+      const float tail_bleach = smoothstep01(0.60f, 0.96f, hit.ao) * ash_blonde * 0.36f;
+      const float tip_lift = smoothstep01(0.42f, 0.94f, scalp_ao) * (0.18f + 0.12f * ash_blonde) + tail_bleach;
+      const float sun_gold = std::max(0.0f, mel_var) * (0.38f + 0.30f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;
-      const float hb_g_mul = 1.0f - 0.015f * ash_blonde;
-      const float hb_b_mul = 1.0f - 0.20f * ash_blonde;
+      const float hb_g_mul = 1.0f - 0.040f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.28f * ash_blonde;
       V3 jittered{
           base_h.x * blonde_boost * root_depth * (1.0f + 0.82f * mel_var + tip_lift * 1.06f + sun_gold * 1.18f),
           base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.76f * mel_var + tip_lift * 1.00f + sun_gold * 0.98f),
@@ -689,16 +683,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
         const V3 male_brow{0.165f, 0.118f, 0.074f};
-        // Natural warm medium chestnut-taupe female brows calibrated 1:1 to `eyebrow_original_crop_2k.png`!
-        const V3 female_brow{0.145f, 0.088f, 0.052f};
+        // Natural warm chestnut-brown female brows calibrated 1:1 to `eyebrow+rheum_8k.jpg` (`RGB 84/49/34`, zero olive tint!)
+        const V3 female_brow{0.158f, 0.078f, 0.040f};
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.68f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.84f + 0.10f * hair_male));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);
       }
       if (is_lash > 0.01f) {
-        // Natural European fine dark-espresso eyelashes matching `eyebrow_original_crop_2k.png` (eliminates tan velcro look!)
+        // Natural European fine dark-espresso eyelashes matching `eyebrow+rheum_8k.jpg` (zero copper/ginger tip fringe!)
         const float bl_l = smoothstep01(0.12f, 0.30f, luminance3(base_h));
-        const V3 dark_lash = lerp3(V3{0.028f, 0.022f, 0.018f}, V3{0.042f, 0.032f, 0.025f}, bl_l);
+        const V3 dark_lash = lerp3(V3{0.016f, 0.012f, 0.010f}, V3{0.026f, 0.019f, 0.015f}, bl_l);
         jittered = lerp3(jittered, dark_lash, is_lash);
       }
       sp.albedo = clamp_v3(jittered, 0.008f, 0.90f);
@@ -737,12 +731,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     // use luminous `WetMucosa` so tiny 1.5 mm inner-canthus geometry never darkens from thin-sphere ballistic SSS!
     sp.cls = (m == M::LipMucosa) ? BsdfClass::WetMucosa : BsdfClass::SkinSss;
     sp.albedo = (m == M::TongueDorsumMucosa) ? V3{0.58f, 0.24f, 0.26f}
-              : ((m == M::LipMucosa) ? (V3{0.82f, 0.52f, 0.50f} * (0.80f + 0.20f * hit.ao)) : V3{0.62f, 0.28f, 0.30f});
+              : ((m == M::LipMucosa) ? (V3{0.92f, 0.62f, 0.58f} * (0.82f + 0.18f * hit.ao)) : V3{0.62f, 0.28f, 0.30f});
     sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0012f, 0.0005f, 0.00035f} : V3{0.0032f, 0.0012f, 0.0007f};
-    sp.roughness = (m == M::LipMucosa) ? 0.16f : 0.20f;
-    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.92f : 0.72f;
-    sp.clearcoat_rough = (m == M::LipMucosa) ? 0.015f : 0.05f;
-    sp.spec_weight = (m == M::LipMucosa) ? 0.38f : 0.25f;
+    sp.roughness = (m == M::LipMucosa) ? 0.14f : 0.20f;
+    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.96f : 0.72f;
+    sp.clearcoat_rough = (m == M::LipMucosa) ? 0.018f : 0.05f;
+    sp.spec_weight = (m == M::LipMucosa) ? 0.46f : 0.25f;
     sp.ior = 1.38f;
     return sp;
   }
@@ -933,8 +927,11 @@ V3 eval_bsdf_direct(
       }
     }
   }
+  const float ndl_diff = (hit.mat_id == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::ScleraCornea))
+                             ? std::min(1.0f, (ndl + 0.22f) / 1.22f)
+                             : ndl;
   V3 out = omit_diff ? V3{spec * ndl, spec * ndl, spec * ndl}
-                     : (diff_col * ((1.0f - clamp01(F)) * kInvPi * ndl) + V3{spec * ndl, spec * ndl, spec * ndl});
+                     : (diff_col * ((1.0f - clamp01(F)) * kInvPi * ndl_diff) + V3{spec * ndl, spec * ndl, spec * ndl});
 
   if (sp.clearcoat_weight > 0.01f) {
     const float ac = std::max(0.008f, sp.clearcoat_rough * sp.clearcoat_rough);

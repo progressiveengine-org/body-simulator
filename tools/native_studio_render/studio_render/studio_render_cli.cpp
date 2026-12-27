@@ -273,7 +273,7 @@ bool apply_cli_args(
       if (v == "xray") xray_mode = true;
     }
     else if (k == "--dist") dist = std::strtof(v.c_str(), nullptr);
-    else if (k == "--fov") fov_deg = std::clamp(std::strtof(v.c_str(), nullptr), 18.0f, 65.0f);
+    else if (k == "--fov") fov_deg = std::clamp(std::strtof(v.c_str(), nullptr), 4.0f, 65.0f);
     else if (k == "--cam-x") cam_x_off = std::strtof(v.c_str(), nullptr);
     else if (k == "--cam-y") cam_y_off = std::strtof(v.c_str(), nullptr);
     else if (k == "--cam-z") cam_z_off = std::strtof(v.c_str(), nullptr);

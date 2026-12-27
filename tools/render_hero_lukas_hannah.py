@@ -131,13 +131,13 @@ def main() -> int:
         ("lukas_macro", f"04 Lukas Face/Hair/Skin 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
                        "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.18", "--light-yaw", "0",
-                       "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.706", "--cam-z", "0.05",
-                       "--dist", "1.65", "--fov", "9.2", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
+                       "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
+                       "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
         ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
                        "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.06", "--gaze-camera",
-                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.692", "--cam-z", "0.05",
-                       "--dist", "1.65", "--fov", "9.2", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
+                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.696", "--cam-z", "0.05",
+                       "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
     ]
 
     if not composite_only:

@@ -178,35 +178,35 @@ void emit_organic_nitrile_gloves(
   std::vector<V3> nrms(pts.size());
   for (int r = 0; r <= kV; ++r) {
     const float fv = static_cast<float>(r) / static_cast<float>(kV);  // 0 bottom palm -> 1 top fold over belt
-    const float y = yb + (0.016f - 0.118f * (1.0f - fv)) * h_scale;
-    const float width = (0.034f + 0.010f * std::sin(fv * kPi) - 0.003f * (1.0f - fv)) * h_scale;
+    const float y = yb + (0.014f - 0.106f * (1.0f - fv)) * h_scale;
+    const float width = (0.026f + 0.008f * std::sin(fv * kPi) - 0.002f * (1.0f - fv)) * h_scale;
     for (int c = 0; c <= kU; ++c) {
       const float fu = static_cast<float>(c) / static_cast<float>(kU);
       const float u_s = -1.0f + 2.0f * fu;
-      const float x = cx + u_s * width + 0.0075f * std::sin(fv * 4.4f + 0.5f) * h_scale;
+      const float x = cx + u_s * width + 0.0055f * std::sin(fv * 4.4f + 0.5f) * h_scale;
       // Rich multi-fold limp elastomer crinkle waves across gathered double-glove cuff & palm!
-      const float crinkle = (0.0068f * std::sin(fu * 3.8f * kPi + fv * 3.1f) +
-                             0.0036f * std::cos(fu * 5.2f * kPi - fv * 2.2f)) * (1.0f - fv * 0.38f) * h_scale;
-      const float z = z_belt + (0.0085f * std::sin(fv * kPi) - 0.0045f * (1.0f - fv) + crinkle) * h_scale;
+      const float crinkle = (0.0055f * std::sin(fu * 3.8f * kPi + fv * 3.1f) +
+                             0.0030f * std::cos(fu * 5.2f * kPi - fv * 2.2f)) * (1.0f - fv * 0.38f) * h_scale;
+      const float z = z_belt + (0.0068f * std::sin(fv * kPi) - 0.0040f * (1.0f - fv) + crinkle) * h_scale;
       const size_t k = static_cast<size_t>(r * (kU + 1) + c);
       pts[k] = {x, y, z};
       nrms[k] = norm3({u_s * 0.34f, 0.08f, 0.94f});
     }
   }
-  emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0030f * h_scale, m_nitrile, 1u, 0.92f, 0.72f, false);
+  emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0024f * h_scale, m_nitrile, 1u, 0.92f, 0.72f, false);
 
   // 2. Five soft slender folded nitrile glove fingers hanging naturally down white scrub (Ref 2 & 3!)
   struct FingerSpec { float dx, len, curve_x, z_off, r_base, r_tip, sway; };
   const std::array<FingerSpec, 5> fingers{{
-      {-0.017f, 0.040f,  0.004f, 0.002f, 0.0080f, 0.0054f, -0.003f},
-      {-0.009f, 0.054f,  0.002f, 0.006f, 0.0078f, 0.0052f,  0.002f},
-      {-0.001f, 0.060f, -0.003f, 0.010f, 0.0082f, 0.0054f, -0.003f},
-      { 0.007f, 0.052f, -0.002f, 0.005f, 0.0076f, 0.0050f,  0.003f},
-      { 0.015f, 0.042f, -0.004f, 0.002f, 0.0072f, 0.0048f,  0.002f},
+      {-0.015f, 0.048f,  0.004f, 0.002f, 0.0072f, 0.0046f, -0.003f},
+      {-0.008f, 0.064f,  0.002f, 0.005f, 0.0070f, 0.0045f,  0.002f},
+      {-0.001f, 0.072f, -0.003f, 0.008f, 0.0074f, 0.0048f, -0.003f},
+      { 0.007f, 0.062f, -0.002f, 0.004f, 0.0068f, 0.0044f,  0.003f},
+      { 0.014f, 0.050f, -0.004f, 0.002f, 0.0064f, 0.0042f,  0.002f},
   }};
   for (const auto& f : fingers) {
     const float x0 = cx + f.dx * h_scale;
-    const float y0 = yb - 0.094f * h_scale;
+    const float y0 = yb - 0.082f * h_scale;
     const float z0 = z_belt + f.z_off * h_scale;
     std::vector<V3> sp;
     std::vector<float> rx_v, ry_v;
@@ -330,9 +330,10 @@ void emit_hannah_vest_zippers(
     track.reserve(kSteps + 1);
     for (int k = 0; k <= kSteps; ++k) {
       const float u = static_cast<float>(k) / static_cast<float>(kSteps);
-      const float yh = 0.942f + u * 0.468f;
-      const float gap = 0.066f * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
-      const float xh = sx * (gap + 0.003f);
+      const float yh = 0.962f + u * 0.448f;
+      const float vest_v = 0.020f * smoothstep01(1.28f, 1.46f, yh);
+      const float gap = 0.064f * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)) + vest_v;
+      const float xh = sx * (gap + 0.002f);
       const float z = live_z_multi(vest_mesh, nullptr, nullptr, xh, yh, h_scale, 0.0035f);
       track.push_back({xh * h_scale, yh * h_scale, z});
     }
@@ -793,8 +794,8 @@ void emit_hannah_hero_props(
   // 3. Black Nylon Tactical Web Belt cinched strictly inside the open vest center gap (NEVER pokes out vest sides!)
   emit_under_outer_waist_belt(props, sub, base_mesh, h_scale, 1.005f, true, 0.46f);
 
-  // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly over belt inside open vest front gap (Ref 2 & 3!)
-  emit_organic_nitrile_gloves(props, base_mesh, -0.058f, 1.005f, h_scale);
+  // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly viewer-left of belt buckle (Ref 2 & 3!)
+  emit_organic_nitrile_gloves(props, base_mesh, -0.084f, 1.005f, h_scale);
 
   res.prop_primitives += 16u;
 }
@@ -909,16 +910,16 @@ void attach_hero_handheld_clipboard_after_pose(
   } else if (is_hannah_chest) {
     // Reference Photo 3 (Hannah #2): Brushed-aluminum clipboard tilted gently landscape across waist/lower chest,
     // seated cleanly ABOVE & BEHIND both gracefully closed bottom-edge resting hands (exact Ref 3 composition!)
-    apply_hero_natural_hand_cascade_and_grip(skel, 34.0f, 32.0f, h_scale);
+    apply_hero_natural_hand_cascade_and_grip(skel, 42.0f, 40.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
-    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.044f * h_scale;
+    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.042f * h_scale;
     const V3 ctr{
-        mid.x - 0.032f * h_scale,
-        mid.y + 0.048f * h_scale,
+        mid.x - 0.024f * h_scale,
+        mid.y + 0.068f * h_scale,
         std::max(z_behind_hands, torso_z_max + 0.005f * h_scale),
     };
-    const V3 ax_r = norm3({0.95f, -0.25f,  0.16f});
-    const V3 ax_u = norm3({0.20f,  0.87f, -0.45f});
+    const V3 ax_r = norm3({0.98f, -0.18f,  0.14f});
+    const V3 ax_u = norm3({0.14f,  0.90f, -0.42f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 2u, true);
   }

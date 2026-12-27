@@ -130,7 +130,7 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color3 = {0.18f, 0.21f, 0.145f, 0.34f};    // Olive-grey BaunaMesh chest rig pouches
       break;
     case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-      u.cloth_color0 = {0.015f, 0.022f, 0.044f, 0.36f};  // Rich dark charcoal-navy ripstop surgical trauma vest (Ref 2/3!)
+      u.cloth_color0 = {0.032f, 0.042f, 0.062f, 0.42f};  // Weathered matte slate-navy ripstop surgical trauma vest (Ref 2/3!)
       u.cloth_color1 = {0.66f, 0.67f, 0.66f, 0.20f};     // Crisp natural matte white cotton V-neck medical scrubs & trousers!
       u.cloth_color2 = {0.068f, 0.082f, 0.052f, 0.45f};  // Dark olive-drab micro-waffle thermal under-shirt & bunched sleeves!
       u.cloth_color3 = {0.28f, 0.56f, 0.88f, 0.30f};     // Vivid sky-blue matte-satin nitrile exam gloves tucked over belt
