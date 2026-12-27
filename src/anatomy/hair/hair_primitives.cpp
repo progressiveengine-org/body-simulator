@@ -167,12 +167,12 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.base_clumps = 940u; c.segs_per_strand = 6;
       break;
     case HairStylePreset::HannahHighPonytail:
-      // Reference Photos 2 & 3: sleek low-profile silky brushed-back honey-wheat blonde crown hugging skull smoothly
-      // with full temple coverage & delicate skull-hugging flyaways (ZERO vertical spikes or bare temple strips!)
+      // Phase H1 (8K Panel 6): ultra-fine silky overlapping brushed-back honey-ash blonde strands (`5800` clumps ->
+      // `~7400` fine 0.58 mm strands instead of chunky 1.06 mm strips!) + delicate translucent flyaways!
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
       c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.0028f; c.strand_rad_m = 0.00106f;
-      c.flyaway_frac = 0.08f; c.base_clumps = 3050u; c.segs_per_strand = 10; c.ribbon_aspect = 1.76f;
+      c.gravity = 0.24f; c.lift_m = 0.0028f; c.strand_rad_m = 0.00058f;
+      c.flyaway_frac = 0.12f; c.base_clumps = 5800u; c.segs_per_strand = 10; c.ribbon_aspect = 1.48f;
       c.gather = GatherKind::HighPonytail;
       break;
     case HairStylePreset::DocTrimmedSilver:

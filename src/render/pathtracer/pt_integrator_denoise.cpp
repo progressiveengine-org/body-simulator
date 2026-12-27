@@ -17,12 +17,13 @@ using namespace pt_detail;
 namespace {
 
 struct PixelAov {
-  V3 radiance{};     // Total accumulated linear HDR radiance
+  V3 radiance{};     // Accumulated diffuse/SSS/indirect linear HDR radiance (A-Trous denoised)
+  V3 direct_spec{};  // Phase H1: Razor-sharp bounce-0 epidermal specular/clearcoat/lip glints (NEVER blurred by A-Trous!)
   V3 albedo{};       // Primary hit surface albedo for demodulated denoising
   V3 normal{};       // Primary hit world normal
   float depth = 0.0f;
   float hit_mask = 0.0f;      // 1.0 = foreground anatomy/clothing, 0.0 = sky/background
-  float protect_spec = 0.0f;  // 1.0 = refractive eye/cornea/iris/sclera (zero denoiser catchlight smear!)
+  float protect_spec = 0.0f;  // 1.0 = cornea/iris (zero denoiser catchlight/stroma smear; sclera denoises cleanly!)
 };
 
 /// Filmic AgX (Troy Sobotka) + Kodak Portra 400 35mm photographic grade matching `shaders_post_sssss.cpp`!
@@ -105,6 +106,7 @@ void trace_single_path(
     const PtRenderOptions& opt,
     Rng& rng,
     V3& out_rad,
+    V3& out_direct_spec,
     V3& out_albedo,
     V3& out_normal,
     float& out_depth,
@@ -114,11 +116,14 @@ void trace_single_path(
   Ray ray = cam_ray;
   V3 throughput{1.0f, 1.0f, 1.0f};
   V3 rad{0.0f, 0.0f, 0.0f};
+  V3 spec_rad{0.0f, 0.0f, 0.0f};
   bool prev_was_specular = true;
   bool prev_was_eye_spec = false;
+  bool started_skin_spec = false;
   int eye_pass_budget = 3;
   const int max_bounces = std::clamp(opt.max_bounces, 2, 10);
 
+  out_direct_spec = {0.0f, 0.0f, 0.0f};
   out_albedo = {1.0f, 1.0f, 1.0f};
   out_normal = {0.0f, 0.0f, 1.0f};
   out_depth = 100.0f;
@@ -146,7 +151,9 @@ void trace_single_path(
       const float catch_lobe = smoothstep01(0.966f, 0.988f, dot3(ray.dir, catch_dir));
       const float eye_sky = 0.78f + 26.0f * catch_lobe;
       const float env_scale = prev_was_eye_spec ? eye_sky : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
-      rad = rad + throughput * env * env_scale;
+      const V3 env_c = throughput * env * env_scale;
+      if (started_skin_spec) spec_rad = spec_rad + env_c;
+      else rad = rad + env_c;
       break;
     }
 
@@ -163,21 +170,22 @@ void trace_single_path(
       sp = evaluate_surface_props(hit, opt);
     }
 
-    // Record crisp primary AOVs; lock cornea/iris/sclera pixels against A-Trous catchlight & pupil smear!
+    // Record crisp primary AOVs; lock cornea & iris pixels against A-Trous catchlight/stroma smear while letting
+    // low-frequency pearly `ScleraCornea` denoise smoothly (eliminates Monte Carlo grain on eye whites!)
     if (bounce == 0) {
       using M = bs::anatomy::BoneMaterialKind;
       const M hm = static_cast<M>(hit.mat_id);
-      const bool is_eye_mat = (sp.cls == BsdfClass::DielectricEye || hm == M::IrisBlue || hm == M::ScleraCornea);
-      out_albedo = is_eye_mat ? V3{1.0f, 1.0f, 1.0f} : sp.albedo;
+      const bool is_eye_sharp = (sp.cls == BsdfClass::DielectricEye || hm == M::IrisBlue);
+      out_albedo = is_eye_sharp ? V3{1.0f, 1.0f, 1.0f} : sp.albedo;
       out_normal = sp.bump_n;
       out_depth = hit.t;
       const bool is_env = (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat);
       out_hit_mask = (hit.mat_id == 254u || is_env) ? 0.5f : 1.0f;
-      out_protect_spec = is_eye_mat ? 1.0f : 0.0f;
+      out_protect_spec = is_eye_sharp ? 1.0f : 0.0f;
     } else if (bounce == 1 && prev_was_specular && sp.cls != BsdfClass::DielectricEye &&
                out_hit_mask > 0.8f && out_protect_spec < 0.5f) {
       const bool hit_is_env = (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat);
-      if (!hit_is_env) out_albedo = sp.albedo;
+      if (!hit_is_env && !started_skin_spec) out_albedo = sp.albedo;
     }
 
     // Physical area-light self-emission (clinic daylight windows & overhead LED panels!)
@@ -187,23 +195,26 @@ void trace_single_path(
                                    hit.mat_id == pt_env_mat::kClinicCeilingLight));
       // Corneal specular reflection sees true unclipped exterior HDR daylight sky (~66 W/sr/m2 vs interior clinic!)
       // so 3.5% corneal Fresnel yields photographic pure-white rectangular window catchlights (Ref Photos 2 & 3!)
+      V3 em_c{};
       if (prev_was_eye_spec && hit.mat_id == pt_env_mat::kClinicWindowLight) {
         const V3 sky_catch = {64.0f * (0.45f + 0.55f * sp.albedo.x),
                               66.0f * (0.45f + 0.55f * sp.albedo.y),
                               68.0f * (0.45f + 0.55f * sp.albedo.z)};
-        rad = rad + throughput * sky_catch;
+        em_c = throughput * sky_catch;
       } else {
         const float em_scale = (bounce == 0 || prev_was_specular) ? 1.0f : (is_clinic_nee ? 0.25f : 0.75f);
-        rad = rad + throughput * sp.emissive * em_scale;
+        em_c = throughput * sp.emissive * em_scale;
       }
+      if (started_skin_spec) spec_rad = spec_rad + em_c;
+      else rad = rad + em_c;
       break;
     }
 
     const V3 wo = -ray.dir;
 
     // Direct Next-Event Estimation toward HDRI key sun / softbox / physical clinic window!
-    // On `SkinSss` with RW-SSS active, evaluate ONLY epidermal specular/clearcoat/vellus here so diffuse
-    // subsurface lighting is never double-counted with the Random-Walk SSS exit NEE!
+    // On `SkinSss` with RW-SSS active, bounce-0 direct NEE is 100% pure epidermal specular/clearcoat/vellus ->
+    // route straight into `spec_rad` so A-Trous NEVER blurs 8K pores, lip pillow glints, or eyelid micro-folds!
     {
       const HdriKeySample ks = sample_hdri_key(opt, hit.pos, rng);
       const float ndl = dot3(hit.n_geom, ks.dir);
@@ -216,9 +227,13 @@ void trace_single_path(
         const Ray shadow_ray = Ray::make(s_orig, ks.dir, 1.5e-4f, ks.max_t);
         if (!occluded_bvh(scene, shadow_ray, ray_counter)) {
           const V3 f_cos = eval_bsdf_direct(sp, hit, wo, ks.dir, opt.enable_random_walk_sss);
-          const V3 contrib = throughput * f_cos * ks.radiance * (1.0f / std::max(0.25f, ks.pdf));
-          // Firefly energy clamp on high-order glossy paths
-          rad = rad + clamp_v3(contrib, 0.0f, (bounce == 0) ? 14.0f : 6.0f);
+          const V3 contrib = clamp_v3(throughput * f_cos * ks.radiance * (1.0f / std::max(0.25f, ks.pdf)),
+                                      0.0f, (bounce == 0) ? 14.0f : 6.0f);
+          if (started_skin_spec || (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss)) {
+            spec_rad = spec_rad + contrib;
+          } else {
+            rad = rad + contrib;
+          }
         }
       }
     }
@@ -276,6 +291,9 @@ void trace_single_path(
       }
     } else {
       throughput = throughput * bsdf_w;
+      if (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss && is_spec) {
+        started_skin_spec = true;
+      }
       const float bias_sign = (dot3(wi, hit.n_geom) >= 0.0f) ? 1.0f : -1.0f;
       // Thin optical eye shells (Cornea ~0.55 mm, Tear Meniscus ~0.25 mm) need a microscopic 0.04 mm transmission
       // offset so rays never teleport past the iris/sclera surface into the dark eyeball interior (ZERO black eye dots!)
@@ -303,6 +321,11 @@ void trace_single_path(
     out_rad = clamp_v3(rad, 0.0f, 24.0f);
   } else {
     out_rad = {0.0f, 0.0f, 0.0f};
+  }
+  if (is_finite3(spec_rad)) {
+    out_direct_spec = clamp_v3(spec_rad, 0.0f, 18.0f);
+  } else {
+    out_direct_spec = {0.0f, 0.0f, 0.0f};
   }
 }
 
@@ -399,15 +422,35 @@ void run_atrous_wavelet_denoiser(
     illum_a.swap(illum_b);
   }
 
-  // 3. Re-modulate crisp high-frequency albedo back onto denoised illumination!
-  for (size_t i = 0u; i < n; ++i) {
-    if (aov[i].hit_mask < 0.2f || aov[i].protect_spec > 0.25f) {
-      aov[i].radiance = illum_a[i];
-    } else {
-      const V3 alb = {std::max(0.045f, aov[i].albedo.x),
-                      std::max(0.045f, aov[i].albedo.y),
-                      std::max(0.045f, aov[i].albedo.z)};
-      aov[i].radiance = illum_a[i] * alb;
+  // 3. Re-modulate crisp high-frequency albedo back onto denoised diffuse/SSS illumination, then composite
+  //    UN-BLURRED 8K direct epidermal specular (`direct_spec`, with light 3x3 outlier-only firefly guard!)
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      const size_t i = static_cast<size_t>(y * width + x);
+      V3 diff_out{};
+      if (aov[i].hit_mask < 0.2f || aov[i].protect_spec > 0.25f) {
+        diff_out = illum_a[i];
+      } else {
+        const V3 alb = {std::max(0.045f, aov[i].albedo.x),
+                        std::max(0.045f, aov[i].albedo.y),
+                        std::max(0.045f, aov[i].albedo.z)};
+        diff_out = illum_a[i] * alb;
+      }
+      V3 sp_c = aov[i].direct_spec;
+      if (luminance3(sp_c) > 0.12f && x > 0 && x + 1 < width && y > 0 && y + 1 < height) {
+        V3 nsum{};
+        for (int dy = -1; dy <= 1; ++dy) {
+          for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            nsum = nsum + aov[static_cast<size_t>((y + dy) * width + (x + dx))].direct_spec;
+          }
+        }
+        const float n_luma = luminance3(nsum * 0.125f);
+        const float s_luma = luminance3(sp_c);
+        const float cap = n_luma * 3.2f + 0.18f;
+        if (s_luma > cap) sp_c = sp_c * (cap / std::max(1e-5f, s_luma));
+      }
+      aov[i].radiance = diff_out + sp_c;
     }
   }
 }
@@ -583,7 +626,7 @@ bool render_pathtraced_frame(
                                    (static_cast<uint64_t>(x) * 83492791ULL);
           Rng rng(px_seed, static_cast<uint64_t>(x + y * W + 1));
 
-          V3 sum_rad{}, sum_alb{}, sum_nrm{};
+          V3 sum_rad{}, sum_spec{}, sum_alb{}, sum_nrm{};
           float sum_dep = 0.0f, sum_mask = 0.0f, sum_prot = 0.0f;
           const int strat_sq = strat_n * strat_n;
           const int lens_rot = static_cast<int>((static_cast<uint32_t>(x) * 73856093u ^
@@ -623,11 +666,12 @@ bool render_pathtraced_frame(
               rd = norm3(focus_pt - ro);
             }
 
-            V3 p_rad{}, p_alb{}, p_nrm{};
+            V3 p_rad{}, p_spec{}, p_alb{}, p_nrm{};
             float p_dep = 0.0f, p_mask = 0.0f, p_prot = 0.0f;
             trace_single_path(scene, Ray::make(ro, rd), opt, rng,
-                              p_rad, p_alb, p_nrm, p_dep, p_mask, p_prot, local_rays);
+                              p_rad, p_spec, p_alb, p_nrm, p_dep, p_mask, p_prot, local_rays);
             sum_rad = sum_rad + p_rad;
+            sum_spec = sum_spec + p_spec;
             sum_alb = sum_alb + p_alb;
             sum_nrm = sum_nrm + p_nrm;
             sum_dep += p_dep;
@@ -656,11 +700,12 @@ bool render_pathtraced_frame(
                 ro = eye + lens_off;
                 rd = norm3(focus_pt - ro);
               }
-              V3 p_rad{}, p_alb{}, p_nrm{};
+              V3 p_rad{}, p_spec{}, p_alb{}, p_nrm{};
               float p_dep = 0.0f, p_mask = 0.0f, p_prot = 0.0f;
               trace_single_path(scene, Ray::make(ro, rd), opt, rng,
-                                p_rad, p_alb, p_nrm, p_dep, p_mask, p_prot, local_rays);
+                                p_rad, p_spec, p_alb, p_nrm, p_dep, p_mask, p_prot, local_rays);
               sum_rad = sum_rad + p_rad;
+              sum_spec = sum_spec + p_spec;
               sum_alb = sum_alb + p_alb;
               sum_nrm = sum_nrm + p_nrm;
               sum_dep += p_dep;
@@ -673,6 +718,7 @@ bool render_pathtraced_frame(
           const float inv_total_s = 1.0f / static_cast<float>(total_s);
           const size_t idx = static_cast<size_t>(y * W + x);
           aov[idx].radiance = sum_rad * inv_total_s;
+          aov[idx].direct_spec = sum_spec * inv_total_s;
           aov[idx].albedo = sum_alb * inv_total_s;
           aov[idx].normal = norm3(sum_nrm);
           aov[idx].depth = sum_dep * inv_total_s;
@@ -697,6 +743,8 @@ bool render_pathtraced_frame(
 
   if (opt.enable_denoiser) {
     run_atrous_wavelet_denoiser(aov, W, H, opt.spp, n_threads);
+  } else {
+    for (size_t i = 0u; i < num_px; ++i) aov[i].radiance = aov[i].radiance + aov[i].direct_spec;
   }
   if (opt.env_preset != PtEnvPreset::None && W >= 128 && H >= 128) {
     apply_optical_highlight_bloom(aov, W, H);

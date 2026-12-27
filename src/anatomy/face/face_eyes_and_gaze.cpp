@@ -75,7 +75,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
     //    (`r_limbus = 0.34` at `theta_limbus`, extending cleanly across visible anterior sclera to `r = 0.495`)!
     //    Outer convex refractive cornea dome (200) is layered separately in Pass 2T for real depth parallax!
-    const float theta_limbus = 0.525f;  // ~30.1 deg -> vivid youthful 11.9 mm limbus diameter matching Refs 1, 2 & 3!
+    const float theta_limbus = 0.468f;  // ~26.8 deg -> exact anatomical 11.2 mm limbus matching Hannah 2K eye crop 1:1!
     constexpr float kEyeLimbusUvR = 0.34f;
     const float iris_recess = 0.00045f * st_scale;
     const uint32_t apex_idx = push_v(
@@ -169,9 +169,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       push_tri(a, post_idx, b);
     }
 
-    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, moist rosy medial canthus bead, LipMucosa)
-    const V3 car_c = ec + V3{-s * 0.0116f * st_scale, -0.0014f * st_scale, 0.0092f * st_scale};
-    const float crx = 0.0018f * st_scale, cry = 0.0014f * st_scale, crz = 0.0016f * st_scale;
+    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, tucked snugly inside medial canthus corner — ZERO detached sclera oval!)
+    const V3 car_c = ec + V3{-s * 0.0124f * st_scale, -0.0012f * st_scale, 0.0086f * st_scale};
+    const float crx = 0.0017f * st_scale, cry = 0.0014f * st_scale, crz = 0.0015f * st_scale;
     constexpr int kCU = 6, kCV = 10;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {
@@ -203,10 +203,10 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kPU);  // 0 inferior -> 1 superior
         const float arc = std::sin(u * kPi);
         const float py = (-0.0044f + 0.0086f * u) * st_scale;
-        const float px = -s * (0.0094f - 0.0014f * arc) * st_scale;
-        const float pz = std::sqrt(std::max(1e-6f, r_globe * r_globe - px * px - py * py)) + 0.00018f * st_scale;
+        const float px = -s * (0.0108f - 0.0012f * arc) * st_scale;
+        const float pz = std::sqrt(std::max(1e-6f, r_globe * r_globe - px * px - py * py)) + 0.00014f * st_scale;
         const V3 ctr = ec + V3{px, py, pz};
-        const float rx = (0.00045f + 0.00048f * arc) * st_scale;
+        const float rx = (0.00038f + 0.00040f * arc) * st_scale;
         const float rz = (0.00032f + 0.00035f * arc) * st_scale;
         for (int iv = 0; iv < kPV; ++iv) {
           const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kPV);
@@ -235,12 +235,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kMU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
-        const float x_off = s * (-0.0094f + 0.0196f * u) * st_scale;
+        const float x_off = s * (-0.0090f + 0.0186f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_off = (-0.0044f - 0.0020f * arc) * st_scale;
-        const float z_off = (0.0086f + 0.0030f * arc) * st_scale;
+        const float y_off = (-0.0038f - 0.0018f * arc) * st_scale;
+        const float z_off = (0.0090f + 0.0029f * arc) * st_scale;
         const V3 mc = ec + V3{x_off, y_off, z_off};
-        const float mr = (0.00022f + 0.00010f * arc) * st_scale;
+        const float mr = (0.00025f + 0.00011f * arc) * st_scale;
         for (int iv = 0; iv < kMV; ++iv) {
           const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
           const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});

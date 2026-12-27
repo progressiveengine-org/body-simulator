@@ -66,6 +66,40 @@ inline std::array<float, 4> sample_rgba8_bilinear(
   return out;
 }
 
+/// Phase H1: Unquantized 16-bit signed SNORM bilinear tangent-slope sampler (zero 8-bit stair-stepping on 8K skin!)
+inline std::array<float, 2> sample_snorm16_bilinear(
+    const std::vector<int16_t>& buf,
+    int res,
+    float u,
+    float v) noexcept {
+  if (res <= 1 || buf.size() < static_cast<size_t>(res) * static_cast<size_t>(res) * 2u) {
+    return {0.0f, 0.0f};
+  }
+  const float fu = clamp01(u) * static_cast<float>(res - 1);
+  const float fv = clamp01(v) * static_cast<float>(res - 1);
+  const int x0 = std::clamp(static_cast<int>(fu), 0, res - 1);
+  const int y0 = std::clamp(static_cast<int>(fv), 0, res - 1);
+  const int x1 = std::min(x0 + 1, res - 1);
+  const int y1 = std::min(y0 + 1, res - 1);
+  const float tx = fu - static_cast<float>(x0);
+  const float ty = fv - static_cast<float>(y0);
+  const float w00 = (1.0f - tx) * (1.0f - ty);
+  const float w10 = tx * (1.0f - ty);
+  const float w01 = (1.0f - tx) * ty;
+  const float w11 = tx * ty;
+  const size_t i00 = (static_cast<size_t>(y0) * static_cast<size_t>(res) + static_cast<size_t>(x0)) * 2u;
+  const size_t i10 = (static_cast<size_t>(y0) * static_cast<size_t>(res) + static_cast<size_t>(x1)) * 2u;
+  const size_t i01 = (static_cast<size_t>(y1) * static_cast<size_t>(res) + static_cast<size_t>(x0)) * 2u;
+  const size_t i11 = (static_cast<size_t>(y1) * static_cast<size_t>(res) + static_cast<size_t>(x1)) * 2u;
+  constexpr float kInv32767 = 1.0f / 32767.0f;
+  return {
+      (w00 * static_cast<float>(buf[i00]) + w10 * static_cast<float>(buf[i10]) +
+       w01 * static_cast<float>(buf[i01]) + w11 * static_cast<float>(buf[i11])) * kInv32767,
+      (w00 * static_cast<float>(buf[i00 + 1u]) + w10 * static_cast<float>(buf[i10 + 1u]) +
+       w01 * static_cast<float>(buf[i01 + 1u]) + w11 * static_cast<float>(buf[i11 + 1u])) * kInv32767,
+  };
+}
+
 /// GGX isotropic normal distribution D(h) and Smith G1 masking.
 inline float ggx_d(float ndh, float a) noexcept {
   const float a2 = a * a;
@@ -137,8 +171,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float foll_ao = ch[2];
       const float lip_mask = ch[3];
       lip_mask_s = lip_mask;
-      const float gx = (mi[0] - 0.5f) * 2.0f;
-      const float gy = (mi[1] - 0.5f) * 2.0f;
+      float gx = (mi[0] - 0.5f) * 2.0f;
+      float gy = (mi[1] - 0.5f) * 2.0f;
+      if (!opt.skin_maps->face_normal_snorm16.empty()) {
+        const auto n16 = sample_snorm16_bilinear(opt.skin_maps->face_normal_snorm16, opt.skin_maps->face_res, hit.u_uv, hit.v_uv);
+        gx = n16[0];
+        gy = n16[1];
+      }
       const float cav_occ = std::clamp(mi[2], 0.16f, 1.0f);
       const float map_seb = mi[3];
 
@@ -178,7 +217,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.948f, 0.942f}, z_mid * (0.76f - 0.28f * ger_el) * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.918f, 0.916f}, ear_pale * 0.52f * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.968f, 0.988f, 0.984f}, z_lo * (0.58f + 0.26f * is_male) * fair_vis);
-      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.85f, 0.83f, 0.92f}, z_tt * (0.30f + 0.26f * age_el) * fair_vis);
+      // Deoxyhemoglobin venous plum-violet infraorbital tear trough (`head_transparent_background_2k.png`!)
+      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.82f, 0.72f, 0.84f}, z_tt * (0.48f + 0.24f * age_el) * fair_vis);
 
       // Hair-color-calibrated follicular root tint: dark lashes & nostril cavities stay crisp deep brown-black,
       // closed lip stomion line uses warm rose-brown mucosa shadow (NEVER pitch-black mascara!), and eyebrow beds
@@ -213,38 +253,42 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         skin_col = lerp3(body_match, skin_col, neck_fade);
       }
 
-      // Natural living cool dusty-rose female / warm rose-tan male vermilion lips (2K head scan calibrated!)
+      // Natural living cool dusty-rose female (`RGB 140/77/73, G-B=+4` calibrated to `head_transparent_background_2k.png`
+      // & 8K Panel 3!) vs warm rose-tan male vermilion lips + glossy wet vertical pillow-crest highlights!
       if (lip_mask > 0.005f) {
-        const float lip_wet = lip_mask * smoothstep01(0.46f, 0.86f, map_seb) * (1.0f - 0.62f * ger_el);
-        const float upper_lip_sh = smoothstep01(0.350f, 0.365f, hit.v_uv) * 0.14f;
-        const V3 fair_lip = lerp3(V3{0.72f, 0.40f, 0.46f}, V3{0.76f, 0.46f, 0.47f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.004f, 0.002f, 0.006f},
-                        skin_col * V3{0.66f, 0.42f, 0.47f}, smoothstep01(0.04f, 0.32f, mel));
-        verm = verm * (1.0f - upper_lip_sh);
+        const float lip_wet = lip_mask * smoothstep01(0.38f, 0.84f, map_seb) * (1.0f - 0.62f * ger_el);
+        const float upper_lip_sh = smoothstep01(0.350f, 0.365f, hit.v_uv) * 0.16f;
+        const V3 fair_lip = lerp3(V3{0.68f, 0.33f, 0.44f}, V3{0.75f, 0.45f, 0.46f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.004f, 0.002f, 0.008f},
+                        skin_col * V3{0.64f, 0.38f, 0.46f}, smoothstep01(0.04f, 0.32f, mel));
+        // Deepen rose inside vertical lip fissures & brighten convex lip pillows (8K Panel 3!)
+        verm = verm * (0.78f + 0.28f * cav_occ) * (1.0f - upper_lip_sh);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
-        verm = lerp3(verm, verm * V3{0.94f, 0.86f, 0.88f}, lip_wet * 0.28f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.60f - 0.15f * is_male - 0.14f * ger_el));
-        sp.clearcoat_weight = 0.14f * lip_mask + 0.20f * lip_wet;
-        sp.clearcoat_rough = 0.15f;
+        verm = lerp3(verm, verm * V3{0.94f, 0.86f, 0.90f}, lip_wet * 0.24f);
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.68f - 0.18f * is_male - 0.16f * ger_el));
+        // Crisp glossy wet reflection strictly across convex vertical lip pillow crests (`cav_occ` gated -> Panel 3 stripes!)
+        const float crest_wet = lip_wet * smoothstep01(0.55f, 0.95f, cav_occ);
+        sp.clearcoat_weight = 0.12f * lip_mask * cav_occ + 0.58f * crest_wet;
+        sp.clearcoat_rough = 0.085f + 0.10f * (1.0f - cav_occ);
       }
 
       // Micro-relief pore/wrinkle/cristae normal perturbation in true cylindrical facial UV tangent frame (`+u = +X`, `+v = +Y`)
-      // with exact concave/convex sign (`n' = normalize(n - dh/du * t_u - dh/dv * b_v)`) + Dual-Lobe Hydro-Lipid Sebum Oil Film!
+      // using UNQUANTIZED 16-bit normals (`bump_amp = 0.42f` crisp 8K micro-skin!) + Dual-Lobe Hydro-Lipid Sebum Film!
       const V3 tu_raw = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
       const V3 t_uv = (len3(tu_raw) > 1e-3f) ? norm3(tu_raw) : ob.t;
       const V3 b_uv = (len3(tu_raw) > 1e-3f) ? norm3(cross3(hit.n_shade, t_uv)) : ob.b;
-      // Crisp 2K-scan living cheek/nose micro-pore relief (`0.29f` supple young pores -> `0.76f` geriatric elastosis!)
-      const float bump_amp = (0.29f + 0.47f * ger_el) * (0.35f + 0.65f * neck_fade);
+      const float bump_amp = (0.42f + 0.42f * ger_el) * (0.35f + 0.65f * neck_fade);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       const float oil_zone = clamp01(map_seb * sebum * (1.0f - 0.58f * ger_el));
-      // Photographic macro skin roughness: crisp specular contrast between glossy T-zone/cheekbones & velvety cheeks!
-      rough = std::clamp(0.48f - 0.22f * oil_zone - 0.14f * lip_mask + 0.16f * (1.0f - cav_occ) + 0.08f * ger_el, 0.18f, 0.74f);
-      sp.spec_weight = 0.48f * (0.32f + 0.68f * cav_occ);
-      // Phase L&H-3/F1 Secondary Hydro-Lipid Sebum Film Lobe (living directional specular on nose bridge, malar & brow!)
-      const float skin_oil_cc = clamp01(oil_zone * 0.58f * cav_occ) * (1.0f - lip_mask);
+      // Phase H1 Height-Correlated Dual-Lobe Skin Specular (8K Panel 1 & 2!):
+      // Broad dry stratum corneum sheen (`rough ~ 0.52`) + razor-crisp glossy inter-pore cristae lipid sparkle (`0.14..0.22`)!
+      const float crista_peak = smoothstep01(0.68f, 0.96f, cav_occ);
+      rough = std::clamp(0.54f - 0.18f * oil_zone - 0.16f * lip_mask + 0.14f * (1.0f - cav_occ) + 0.08f * ger_el, 0.22f, 0.76f);
+      sp.spec_weight = 0.46f * (0.28f + 0.72f * cav_occ);
+      const float skin_oil_cc = clamp01((oil_zone * 0.66f + 0.16f * crista_peak) * cav_occ) * (1.0f - lip_mask);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
-        sp.clearcoat_rough = std::clamp(0.19f - 0.08f * oil_zone + 0.07f * (1.0f - cav_occ), 0.10f, 0.27f);
+        sp.clearcoat_rough = std::clamp(0.22f - 0.07f * oil_zone - 0.05f * crista_peak + 0.12f * (1.0f - cav_occ), 0.10f, 0.30f);
       }
     } else {
       // Whole-body, neck, clavicle, forearm & hand analytical Beer-Lambert optics + dual-scale cristae micro-relief,
@@ -334,15 +378,27 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     return sp;
   }
 
-  // 2. Refractive Optical Shells (Cornea IOR 1.376, Wet Tear Meniscus & Droplets IOR 1.337, Eyeglass Lens 1.50!)
-  if (m == M::CorneaRefractiveDome || m == M::EyeTearMeniscus ||
+  // 2A. Wet Lower-Lid Tear Meniscus (`EyeTearMeniscus`): pearly translucent moist film catching a crisp white
+  //     waterline glint (eliminates dark total-internal-reflection black lower-eyelid pipe outline seen in v183!)
+  if (m == M::EyeTearMeniscus) {
+    sp.cls = BsdfClass::WetMucosa;
+    sp.albedo = {0.84f, 0.68f, 0.66f};
+    sp.roughness = 0.12f;
+    sp.spec_weight = 0.22f;
+    sp.clearcoat_weight = 1.0f;
+    sp.clearcoat_rough = 0.008f;
+    sp.ior = 1.40f;
+    return sp;
+  }
+
+  // 2B. Refractive Optical Shells (Cornea IOR 1.46 lipid film, Flowing Tear Droplets IOR 1.38, Eyeglass Lens 1.50!)
+  if (m == M::CorneaRefractiveDome ||
       m == M::TearDropletRefractive || m == M::GearOpticalLens) {
     sp.cls = BsdfClass::DielectricEye;
     sp.albedo = {0.992f, 0.995f, 0.998f};
     // Precorneal tear-film lipid layer (`IOR 1.46`) yields crisp realistic window/sky corneal catchlights!
     sp.ior = (m == M::CorneaRefractiveDome) ? 1.46f : ((m == M::GearOpticalLens) ? 1.50f : 1.38f);
-    // Crisp corneal tear film catches sharp twin window reflections; concave lower tear meniscus catches subtle wider glint!
-    sp.roughness = (m == M::EyeTearMeniscus) ? 0.024f : ((m == M::GearOpticalLens) ? 0.008f : 0.009f);
+    sp.roughness = (m == M::GearOpticalLens) ? 0.008f : 0.009f;
     sp.transmission = 1.0f;
     return sp;
   }
@@ -455,7 +511,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     if (m == M::HairStrandGray) {
       sp.albedo = clamp_v3(V3{0.74f, 0.74f, 0.76f} * (0.56f + 0.48f * hit.ao) * (1.0f + 0.16f * mel_var), 0.22f, 0.94f);
     } else if (m == M::HairVellusPeachFuzz) {
-      sp.albedo = V3{0.46f, 0.37f, 0.31f} * (0.45f + 0.55f * clamp01(hit.ao));
+      // Translucent sunlit golden-ivory facial vellus peach-fuzz (8K Panel 5!)
+      sp.albedo = V3{0.68f, 0.56f, 0.44f} * (0.48f + 0.52f * clamp01(hit.ao));
     } else {
       const V3 base_h = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.018f, 0.92f);
       // Biologically differentiated keratin pigment bands by vertex AO:
@@ -531,14 +588,14 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   }
   if (m == M::LipMucosa || m == M::TongueDorsumMucosa || m == M::TongueVentralMucosa || m == M::OralPalateGingiva) {
     sp.cls = BsdfClass::SkinSss;
-    // Muted moist rosy-flesh caruncle/plica mucosa w/ tight 1.4 mm SSS MFP (eliminates neon red-orange inner eye corner glow!)
+    // Glossy coral-pink moist lacrimal caruncle / plica semilunaris catching pinpoint specular dots (8K Panel 4!)
     sp.albedo = (m == M::TongueDorsumMucosa) ? V3{0.58f, 0.24f, 0.26f}
-              : ((m == M::LipMucosa) ? V3{0.54f, 0.34f, 0.33f} : V3{0.62f, 0.28f, 0.30f});
-    sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0014f, 0.0006f, 0.0004f} : V3{0.0032f, 0.0012f, 0.0007f};
-    sp.roughness = 0.22f;
-    sp.clearcoat_weight = 0.68f;
-    sp.clearcoat_rough = 0.05f;
-    sp.ior = 1.35f;
+              : ((m == M::LipMucosa) ? V3{0.68f, 0.36f, 0.35f} : V3{0.62f, 0.28f, 0.30f});
+    sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0012f, 0.0005f, 0.00035f} : V3{0.0032f, 0.0012f, 0.0007f};
+    sp.roughness = (m == M::LipMucosa) ? 0.14f : 0.20f;
+    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.94f : 0.72f;
+    sp.clearcoat_rough = (m == M::LipMucosa) ? 0.012f : 0.05f;
+    sp.ior = 1.38f;
     return sp;
   }
   if (m == M::DentalEnamel) {

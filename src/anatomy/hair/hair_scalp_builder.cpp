@@ -91,7 +91,7 @@ void HairBuildState::build_scalp_layer() {
           // Keep the solid scalp under-base tucked cleanly UNDERNEATH the 3D hair ribbons on HighPonytail
           // (`-0.35 mm` below strands with darker root AO 118 -> ZERO flat pale beige polygon blotches poking out of crown!)
           const float deep_crown = smoothstep01(0.68f, 0.86f, fw) * (1.0f - 0.94f * edge_recess);
-          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail) ? -0.00075f : 0.0f;
+          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail) ? -0.00028f : 0.0f;
           const float lift = (!opt.preserve_morph_topology)
                                  ? (-0.0024f + (0.00285f + loft + ponytail_fill) * deep_crown) * h_scale
                                  : (-0.0024f + (0.0024f + loft) * edge_t * (1.0f - 0.95f * edge_recess)) * h_scale;
@@ -106,7 +106,7 @@ void HairBuildState::build_scalp_layer() {
           scalp_mesh.normals.push_back(f_nrm[vi].y);
           scalp_mesh.normals.push_back(f_nrm[vi].z);
           scalp_mesh.vertex_material.push_back(base_mat);
-          const int base_ao_lo = (cfg.gather == GatherKind::HighPonytail) ? 118 : 106;
+          const int base_ao_lo = (cfg.gather == GatherKind::HighPonytail) ? 104 : 106;
           scalp_mesh.vertex_ao.push_back(static_cast<uint8_t>(std::clamp(static_cast<int>(base_ao_lo + fw * 44.0f), 98, 188)));
           scalp_mesh.vertex_joint_id.push_back(4u);
           scalp_mesh.vertex_joint_id_b.push_back(4u);
@@ -264,7 +264,7 @@ void HairBuildState::build_scalp_layer() {
             // (eliminated 14/28-frequency sinusoidal straw trenches & bald crown valley cracks!)
             const float r_sx = (root_p.x >= 0.0f) ? 1.0f : -1.0f;
             const float front_z_w = smoothstep01(head_c.z + 0.005f * h_scale, head_c.z + 0.068f * h_scale, root_p.z);
-            const float diag_conv = -r_sx * (0.0058f * front_z_w * smoothstep01(0.008f * h_scale, 0.056f * h_scale, std::fabs(root_p.x))) *
+            const float diag_conv = -r_sx * (0.0068f * front_z_w * smoothstep01(0.002f * h_scale, 0.048f * h_scale, std::fabs(root_p.x))) *
                                     std::sin(t * kPi * 0.85f);
             const float lock_wave = std::sin(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 9.0f + 0.5f) *
                                     ((cfg.gather == GatherKind::HighPonytail) ? 0.00045f : 0.0018f) * h_scale * std::sin(t * kPi);

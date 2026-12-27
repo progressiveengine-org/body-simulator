@@ -136,8 +136,8 @@ def main() -> int:
         ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
                        "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.06", "--gaze-camera",
-                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
-                       "--dist", "0.64", "--fov", "22", "--pt-aperture", "3.4", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
+                       "--yaw", "0", "--pitch", "1", "--cam-y", "0.692", "--cam-z", "0.05",
+                       "--dist", "0.68", "--fov", "22", "--pt-aperture", "3.4", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
     ]
 
     if not composite_only:

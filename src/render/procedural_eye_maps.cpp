@@ -244,27 +244,28 @@ void synthesize_optical_eye_atlas(
         const float ib = lerpf(p.iris_rgb[2], raw_luma * 1.04f, desat) * (depth_mul + 0.09f * light_eye);
         const float amb_w = clampf(0.18f + 0.48f * (1.0f - std::fabs(p.iris_melanin_01 - 0.35f) * 2.0f), 0.10f, 0.68f);
 
-        // Deep dark slate-teal stromal valley (`0.13x`) -> bright silky glacial-silver-blue filaments (`1.58x`)!
-        const float fib_curve = std::pow(fibers, 1.18f);
-        float cr_c = lerpf(ir * 0.13f, std::min(0.86f, ir * 1.52f + 0.045f), fib_curve);
-        float cg_c = lerpf(ig * 0.14f, std::min(0.88f, ig * 1.56f + 0.052f), fib_curve);
-        float cb_c = lerpf(ib * 0.16f, std::min(0.90f, ib * 1.60f + 0.058f), fib_curve);
+        // Deep dark slate-teal stromal valley (`0.12x`) -> luminous silky glacial-silver-blue filaments (`1.82x`,
+        // calibrated directly to 8K Panel 4 & `iris_2k.jpg` bright ice-blue spokes over dark cavernous crypts!)
+        const float fib_curve = std::pow(fibers, 1.12f);
+        float cr_c = lerpf(ir * 0.12f, std::min(0.92f, ir * 1.76f + 0.068f), fib_curve);
+        float cg_c = lerpf(ig * 0.13f, std::min(0.94f, ig * 1.82f + 0.078f), fib_curve);
+        float cb_c = lerpf(ib * 0.15f, std::min(0.96f, ib * 1.86f + 0.086f), fib_curve);
 
         // Raised icy-silver collarette threads & lacy crypt-spanning arches
-        const float crest_lift = (col_crest * 0.75f + arch_bridge * 0.45f) * (0.18f + 0.24f * light_eye);
-        cr_c = std::min(0.92f, cr_c + crest_lift * (0.38f + ir * 0.58f));
-        cg_c = std::min(0.92f, cg_c + crest_lift * (0.42f + ig * 0.58f));
-        cb_c = std::min(0.94f, cb_c + crest_lift * (0.46f + ib * 0.58f));
-        cr_c *= (1.0f - col_trough * 0.32f);
-        cg_c *= (1.0f - col_trough * 0.32f);
-        cb_c *= (1.0f - col_trough * 0.32f);
+        const float crest_lift = (col_crest * 0.85f + arch_bridge * 0.52f) * (0.22f + 0.28f * light_eye);
+        cr_c = std::min(0.94f, cr_c + crest_lift * (0.42f + ir * 0.58f));
+        cg_c = std::min(0.95f, cg_c + crest_lift * (0.46f + ig * 0.58f));
+        cb_c = std::min(0.96f, cb_c + crest_lift * (0.50f + ib * 0.58f));
+        cr_c *= (1.0f - col_trough * 0.30f);
+        cg_c *= (1.0f - col_trough * 0.30f);
+        cb_c *= (1.0f - col_trough * 0.30f);
 
-        // Subtle warm golden-olive-ochre central heterochromia (organic superior accent at 10-2 o'clock!)
-        const float sup_olive = smoothstep01(-0.15f, 0.65f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.56f, 0.80f, rn));
-        const float het_m = clamp01(collarette * 0.62f + sup_olive * 0.52f) * amb_w * (0.65f + 0.35f * w2);
-        cr_c = lerpf(cr_c, 0.36f, het_m * 0.58f);
-        cg_c = lerpf(cg_c, 0.25f, het_m * 0.58f);
-        cb_c = lerpf(cb_c, 0.088f, het_m * 0.58f);
+        // Organic creamy-olive-gold peripupillary collarette halo hugging pupil edge (`r = 0.34..0.58`, 8K Panel 4!)
+        const float sup_olive = smoothstep01(-0.25f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.56f, 0.78f, rn));
+        const float het_m = clamp01(collarette * 0.72f + sup_olive * 0.56f) * amb_w * (0.68f + 0.32f * w2);
+        cr_c = lerpf(cr_c, 0.44f, het_m * 0.62f);
+        cg_c = lerpf(cg_c, 0.34f, het_m * 0.62f);
+        cb_c = lerpf(cb_c, 0.145f, het_m * 0.62f);
 
         // Pale-ivory Wolfflin peripheral stromal nodules near rn ~ 0.74 in blue/grey/green eyes
         const float w_nod_w = light_eye *

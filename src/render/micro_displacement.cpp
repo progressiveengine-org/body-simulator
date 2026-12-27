@@ -76,9 +76,38 @@ void subdivide_part_4x_watertight(bs::anatomy::ProceduralBoneMesh& part) {
 
     const uint32_t m = static_cast<uint32_t>(part.positions.size() / 3u);
     edge_mid.emplace(key, m);
-    part.positions.push_back(0.5f * (part.positions[a * 3u] + part.positions[b * 3u]));
-    part.positions.push_back(0.5f * (part.positions[a * 3u + 1u] + part.positions[b * 3u + 1u]));
-    part.positions.push_back(0.5f * (part.positions[a * 3u + 2u] + part.positions[b * 3u + 2u]));
+    const float ax = part.positions[a * 3u], ay = part.positions[a * 3u + 1u], az = part.positions[a * 3u + 2u];
+    const float bx = part.positions[b * 3u], by = part.positions[b * 3u + 1u], bz = part.positions[b * 3u + 2u];
+    float mx = 0.5f * (ax + bx);
+    float my = 0.5f * (ay + by);
+    float mz = 0.5f * (az + bz);
+    if (has_n) {
+      // Phase H1 Vlachos (2001) Cubic PN-Triangle curved edge midpoint (silky curved eyelid, lip, nostril & cheek
+      // silhouettes with zero shrinkage & 100% watertight shared-edge symmetry; clamped across sharp creases!)
+      const float nax = part.normals[a * 3u], nay = part.normals[a * 3u + 1u], naz = part.normals[a * 3u + 2u];
+      const float nbx = part.normals[b * 3u], nby = part.normals[b * 3u + 1u], nbz = part.normals[b * 3u + 2u];
+      const float ndot = nax * nbx + nay * nby + naz * nbz;
+      const float smooth_w = clamp01((ndot - 0.30f) / 0.42f);
+      if (smooth_w > 0.01f) {
+        const float dx = bx - ax, dy = by - ay, dz = bz - az;
+        const float edge_len = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const float d_na = dx * nax + dy * nay + dz * naz;
+        const float d_nb = dx * nbx + dy * nby + dz * nbz;
+        float ox = -0.125f * (nax * d_na - nbx * d_nb) * smooth_w;
+        float oy = -0.125f * (nay * d_na - nby * d_nb) * smooth_w;
+        float oz = -0.125f * (naz * d_na - nbz * d_nb) * smooth_w;
+        const float olen = std::sqrt(ox * ox + oy * oy + oz * oz);
+        const float omax = edge_len * 0.10f;
+        if (olen > omax && olen > 1e-8f) {
+          const float sc = omax / olen;
+          ox *= sc; oy *= sc; oz *= sc;
+        }
+        mx += ox; my += oy; mz += oz;
+      }
+    }
+    part.positions.push_back(mx);
+    part.positions.push_back(my);
+    part.positions.push_back(mz);
 
     if (has_n) {
       float nx = part.normals[a * 3u] + part.normals[b * 3u];

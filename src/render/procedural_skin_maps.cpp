@@ -255,41 +255,45 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float sd_x = (0.0495f - adu) * 0.56f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Soft living vermilion-to-skin edge feather (~2.2 mm -> eliminates sharp drawn lipstick outline!)
-  const float edge_jit = (vnoise2(u * 280.0f, v * 280.0f, seed + 77u) - 0.5f) * 0.0012f;
-  lf.vermilion_01 = smoothstep01(-0.0054f, 0.0054f, sd + edge_jit);
+  // Soft living vermilion-to-skin edge feather (~3.0 mm matching 8K Panel 3 -> ZERO sharp drawn lipstick outline!)
+  const float edge_jit = (vnoise2(u * 280.0f, v * 280.0f, seed + 77u) - 0.5f) * 0.0014f;
+  lf.vermilion_01 = smoothstep01(-0.0068f, 0.0062f, sd + edge_jit);
 
   // Delicate subtle outer "white roll" catching soft daylight highlight without hard rim line
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0026f, 2.0f)) * smoothstep01(0.052f, 0.012f, adu) * 0.72f;
 
   // Natural closed-lip stomion shadow crease confined cleanly inside mouth corners (`adu < 0.052`)
-  lf.stomion_ao = std::exp(-std::pow((v - v_stom) / 0.0019f, 2.0f)) * smoothstep01(0.052f, 0.042f, adu);
+  const float stom_wob = (vnoise2(u * 340.0f, v * 80.0f, seed + 89u) - 0.5f) * 0.00075f;
+  lf.stomion_ao = std::exp(-std::pow((v - (v_stom + stom_wob)) / 0.0020f, 2.0f)) * smoothstep01(0.052f, 0.042f, adu);
 
-  // Skin Realism 3.0 Two-Zone Klein's Line Wetness:
-  // Restrict saliva gloss STRICTLY to the inner oral parting margin (`|v - v_stom| < 4.6 mm`) + delicate inner
-  // tubercle satin sheen so the outer 75% of the vermilion stays natural matte-satin human lip (ZERO lip-gloss look!)
-  const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0105f)) / 0.0075f, 2.0f)) *
-                           std::exp(-std::pow(adu / 0.022f, 2.0f));
-  lf.wet_line_01 = clamp01(lf.vermilion_01 * (std::exp(-std::pow((v - v_stom) / 0.0046f, 2.0f)) * 0.72f + lo_cushion * 0.22f));
-
-  // Deep oral commissure shadow pockets at mouth corners (`adu ~ 0.045`)
-  lf.commissure_ao = std::exp(-std::pow((adu - 0.0455f) / 0.0055f, 2.0f)) *
-                     std::exp(-std::pow((v - v_stom) / 0.0065f, 2.0f));
-
-  // Radial vertical vermilion lip micro-fissures fanning cleanly out from stomion!
+  // Skin Realism 4.0 (8K Panel 3): Plump irregular vertical vermilion pillows & deep branching fissures!
+  // Wet moisture gloss breaks cleanly into crisp vertical highlights across CONVEX pillow crests, matte inside valleys!
+  float pillow_crest = 0.0f;
   if (lf.vermilion_01 > 0.02f) {
-    const float fan_u = du * (1.0f + 0.85f * std::fabs(v - v_stom) / 0.028f);
-    const float w_n = fbm2(fan_u * 210.0f, v * 52.0f, seed + 511u, 3);
-    const float ph1 = fan_u * 1150.0f + (w_n - 0.5f) * 5.2f;
-    const float ph2 = fan_u * 2350.0f + (w_n - 0.5f) * 7.8f;
-    // Sharp narrow concave grooves (`pow(abs(sin), 0.45)`) between plump vertical lip pillow ridges!
-    const float g1 = 1.0f - std::pow(std::fabs(std::sin(ph1)), 0.48f);
-    const float g2 = 1.0f - std::pow(std::fabs(std::sin(ph2)), 0.55f);
-    const float g3 = (vnoise2(fan_u * 1450.0f, v * 1450.0f, seed + 547u) - 0.5f) * (1.0f - 0.70f * lf.wet_line_01);
-    const float pillow = std::sin(clamp01((sd + 0.001f) / 0.022f) * kPi * 0.5f);
-    lf.fissure_h = -(g1 * 0.68f + g2 * 0.32f) * lf.vermilion_01 * (0.45f + 0.55f * pillow) +
-                   g3 * 0.14f * lf.vermilion_01 - lf.stomion_ao * 0.85f;
+    const float fan_u = du * (1.0f + 0.90f * std::fabs(v - v_stom) / 0.028f);
+    const float w_n = fbm2(fan_u * 195.0f, v * 48.0f, seed + 511u, 3);
+    const float w_fine = vnoise2(fan_u * 420.0f, v * 120.0f, seed + 523u);
+    const float ph1 = fan_u * 920.0f + (w_n - 0.5f) * 5.6f;   // Primary ~1.6 mm plump vertical lip cushions!
+    const float ph2 = fan_u * 1880.0f + (w_n - 0.5f) * 8.2f + (w_fine - 0.5f) * 2.0f;
+    // Sharp deep concave grooves (`pow(abs(sin), 0.38)`) separating glossy convex rounded vertical pillows!
+    const float s1 = std::fabs(std::sin(ph1));
+    const float s2 = std::fabs(std::sin(ph2));
+    const float g1 = 1.0f - std::pow(s1, 0.40f);
+    const float g2 = 1.0f - std::pow(s2, 0.48f);
+    const float g3 = (vnoise2(fan_u * 1450.0f, v * 1450.0f, seed + 547u) - 0.5f);
+    const float pillow = std::sin(clamp01((sd + 0.002f) / 0.024f) * kPi * 0.5f);
+    pillow_crest = clamp01(std::pow(s1, 0.65f) * (0.65f + 0.35f * s2)) * pillow;
+    lf.fissure_h = (pillow_crest * 0.36f - (g1 * 0.88f + g2 * 0.38f) * (0.48f + 0.52f * pillow) +
+                    g3 * 0.14f) * lf.vermilion_01 - lf.stomion_ao * 0.90f;
   }
+  const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0110f)) / 0.0095f, 2.0f)) *
+                           std::exp(-std::pow(adu / 0.028f, 2.0f));
+  lf.wet_line_01 = clamp01(lf.vermilion_01 * (std::exp(-std::pow((v - v_stom) / 0.0048f, 2.0f)) * 0.65f +
+                                              lo_cushion * (0.28f + 0.52f * pillow_crest)));
+
+  // Crisp small triangular oral commissure shadow pockets tucked at mouth corners (`adu ~ 0.044`, 8K Ref!)
+  lf.commissure_ao = std::exp(-std::pow((adu - 0.0445f) / 0.0052f, 2.0f)) *
+                     std::exp(-std::pow((v - v_stom) / 0.0062f, 2.0f));
   return lf;
 }
 
@@ -472,24 +476,28 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                 std::sqrt(clamp01(1.0f - v_sec.f1 * v_sec.f1 * 1.15f)) * 0.38f;
 
       const float non_lip = 1.0f - lip.vermilion_01;
-      const float micro_zone_amp = non_lip * (1.0f - 0.62f * periorb_m) * (0.72f + 0.55f * p.elastosis_01);
+      const float micro_zone_amp = non_lip * (1.0f - 0.52f * periorb_m) * (0.82f + 0.52f * p.elastosis_01);
       // True 4K/8K tertiary stratum-corneum micro-pebble grain normalized inversely by sqrt(R/2048)
-      // so Sobel `R/1536` scaling yields silky 60-120 um 8K pores instead of clipped sandpaper noise!
+      // so Sobel `R/1536` scaling yields crisp 60-120 um 8K skin micro-grain (Panels 1 & 2!)
       const float hi_res_w = smoothstep01(2048.0f, 4096.0f, static_cast<float>(R)) /
                              std::sqrt(std::max(1.0f, static_cast<float>(R) / 2048.0f));
       const float micro_pebble = (hi_res_w > 0.01f)
                                      ? ((vnoise2((lu + wx * 0.25f) * 980.0f, (lv + wy * 0.25f) * 980.0f, p.seed + 263u) - 0.5f) * 0.65f +
                                         (vnoise2((lu * 0.71f - lv * 0.71f) * 1480.0f, (lu * 0.71f + lv * 0.71f) * 1480.0f, p.seed + 277u) - 0.5f) * 0.35f)
                                      : 0.0f;
-      // Silky supple 22-year-old forehead/cheek epidermis (`sulcus_pri 0.14` -> ZERO papery cracks!) while preserving
-      // full anatomical pore/cristae Sobel relief & micro-cavity occlusion across the sebaceous nose zone!
+      // Phase H1 (8K Panels 1 & 2): Tactile Langer-line cristae micro-domes & delicate concentric periorbital
+      // tension micro-folds (~0.4 mm parallel ridges wrapping lower & upper pretarsal eyelid — ZERO flat plastic lids!)
       const float nose_relief = clamp01(nose_tip_m * 1.15f + nose_bridge_m * 0.90f);
-      float h = (crista_dome * (0.14f + 0.07f * nose_relief) -
-                 sulcus_pri * (0.14f + 0.16f * nose_relief + 0.34f * p.elastosis_01) -
-                 sulcus_sec * (0.07f + 0.08f * nose_relief + 0.14f * p.elastosis_01) +
-                 micro_pebble * 0.07f * hi_res_w) * micro_zone_amp;
-      float occ = 1.0f - (sulcus_pri * (0.20f + 0.20f * nose_relief + 0.26f * p.elastosis_01) +
-                          sulcus_sec * (0.10f + 0.09f * nose_relief)) * micro_zone_amp;
+      const float cheek_fore_tactile = clamp01(medial_cheek_m * 0.90f + malar_m * 0.75f + forehead_m * 0.65f);
+      const float lid_ring_r = std::hypot(eye_du * 0.78f, eye_dv * 1.38f);
+      const float lid_fold_zone = periorb_m * smoothstep01(0.012f, 0.024f, lid_ring_r) * non_lip;
+      const float lid_micro_folds = std::sin(lid_ring_r * 1350.0f + wx * 55.0f) * lid_fold_zone * (0.20f + 0.16f * age_01);
+      float h = (crista_dome * (0.20f + 0.08f * nose_relief + 0.06f * cheek_fore_tactile) -
+                 sulcus_pri * (0.18f + 0.16f * nose_relief + 0.05f * cheek_fore_tactile + 0.34f * p.elastosis_01) -
+                 sulcus_sec * (0.09f + 0.08f * nose_relief + 0.14f * p.elastosis_01) +
+                 micro_pebble * 0.10f * hi_res_w) * micro_zone_amp + lid_micro_folds;
+      float occ = 1.0f - (sulcus_pri * (0.22f + 0.20f * nose_relief + 0.26f * p.elastosis_01) +
+                          sulcus_sec * (0.11f + 0.09f * nose_relief)) * micro_zone_amp;
 
       // --- 4. Stage 4.22 Langer-Line Directional Sebaceous & Eccrine Micro-Pores (ZERO on eyelids/lips!) ---
       const float pore_zone = clamp01(nose_tip_m * 1.05f + nose_bridge_m * 0.85f + medial_cheek_m * 0.88f +
@@ -533,25 +541,28 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       px_foll_ao += ml_sulc * 0.14f;
       occ = clamp01(occ + lip.white_roll_01 * 0.14f);
 
-      // --- 6. Periorbital Micro-Anatomy (Supratarsal Upper Eyelid Crease, Brow-Bed Follicular Shadow & Lash Tightline) ---
-      // Crisp natural supratarsal fold shadow backed by 3D orbital crease geometry (eliminates flat lid-to-brow ramp!)
-      const float lid_arc_v = 0.604f + asym_lid_v * side_sgn +
-                              0.0085f * std::sin(clamp01((adu - 0.025f) / 0.068f) * kPi) -
+      // --- 6. Periorbital Micro-Anatomy (Crisp 8K Supratarsal Upper Eyelid Crease, Brow-Bed & Lash Tightline) ---
+      // Razor-crisp narrow dark supratarsal fold crease (`sigma = 0.0026`, calibrated to 8K Panel 4 & `eyebrow_original_crop_2k.png`!)
+      // framed by a convex glossy pretarsal eyelid pillow directly below it!
+      const float lid_arc_v = 0.602f + asym_lid_v * side_sgn +
+                              0.0082f * std::sin(clamp01((adu - 0.025f) / 0.066f) * kPi) -
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
-      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0046f, 2.0f)) *
-                               smoothstep01(0.022f, 0.036f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
-      h -= lid_crease * 0.72f;
-      occ *= (1.0f - lid_crease * 0.40f);
-      px_foll_ao += lid_crease * 0.32f;
+      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0028f, 2.0f)) *
+                               smoothstep01(0.021f, 0.034f, adu) * (1.0f - smoothstep01(0.086f, 0.102f, adu));
+      const float lid_pillow = std::exp(-std::pow((v - (lid_arc_v - 0.0105f)) / 0.0065f, 2.0f)) *
+                               smoothstep01(0.024f, 0.038f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
+      h += lid_pillow * 0.22f - lid_crease * 0.92f;
+      occ *= (1.0f - lid_crease * 0.56f);
+      px_foll_ao += lid_crease * 0.44f;
+      px_sebum_add += lid_pillow * 0.12f;
 
-      // Subtle soft feathered follicular brow-bed skin shadow under eyebrow hairs (prevents pale forehead skin
-      // from flashing harshly between individual 2K brow strands while staying 100% organic & non-drawn!)
-      const float brow_t = clamp01((adu - 0.022f) / 0.072f);
-      const float brow_v_ref = (p.is_male ? 0.630f : 0.635f) +
-                               (p.is_male ? 0.005f : 0.011f) * std::sin(std::pow(brow_t, 1.15f) * kPi * 0.88f) -
+      // Subtle soft feathered follicular brow-bed skin shadow synced to 1:1 millimeter-measured arch (`head_transparent_background_2k.png`!)
+      const float brow_t = clamp01((adu - 0.020f) / 0.068f);
+      const float brow_v_ref = (p.is_male ? 0.630f : 0.629f) +
+                               (p.is_male ? 0.005f : 0.012f) * std::sin(std::pow(brow_t, 1.18f) * kPi * 0.88f) -
                                0.005f * brow_t * brow_t;
-      const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0088f), 2.0f)) *
-                             smoothstep01(0.018f, 0.034f, adu) * (1.0f - smoothstep01(0.082f, 0.102f, adu));
+      const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0072f), 2.0f)) *
+                             smoothstep01(0.018f, 0.034f, adu) * (1.0f - smoothstep01(0.080f, 0.096f, adu));
       px_foll_ao += brow_bed * (0.14f - 0.06f * age_01);
 
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
@@ -656,8 +667,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float blob3 = (vf3.cell_id > (0.56f - 0.24f * p.freckle_01))
                                 ? (1.0f - smoothstep01(0.02f, 0.24f + 0.09f * vf3.cell_id, vf3.f1)) * (0.45f + 0.55f * vf3.cell_id)
                                 : 0.0f;
-        const float fr_val = clamp01(blob1 * 0.74f + blob2 * 0.62f + blob3 * 0.48f) * f_clust * freck_zone * p.freckle_01 * mel_shield * (0.85f + 0.15f * pheo_boost);
-        mel += fr_val * 0.66f;
+        const float fr_val = clamp01(blob1 * 0.78f + blob2 * 0.66f + blob3 * 0.52f) * f_clust * freck_zone * p.freckle_01 * mel_shield * (0.85f + 0.15f * pheo_boost);
+        mel += fr_val * 0.76f;
       }
 
       // Mature solar lentigines (subtle age spots on 50y+ cheekbones & temples)
@@ -773,10 +784,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         mel -= s_igh * ger_f * 0.22f * non_lip;
       }
 
-      // Infraorbital thin-dermis venous tear trough (`v ~ 0.538`, below lower lid; gentler on 22y young adults!)
-      const float tear_tr = std::exp(-std::pow((adu - 0.054f) / 0.026f, 2.0f)) *
-                            std::exp(-std::pow((v - 0.534f) / 0.015f, 2.0f));
-      px_foll_ao += tear_tr * (0.085f + 0.24f * age_01) * (0.45f + 0.55f * mel_shield);
+      // Infraorbital thin-dermis venous tear trough (`v ~ 0.530`, curves diagonally from inner canthus under eye;
+      // calibrated to Hannah 2K scan `-59` luma dip + rosy-violet deoxyhemoglobin hue!)
+      const float tt_v_curve = 0.534f - 0.010f * smoothstep01(0.030f, 0.075f, adu);
+      const float tear_tr = std::exp(-std::pow((adu - 0.052f) / 0.025f, 2.0f)) *
+                            std::exp(-std::pow((v - tt_v_curve) / 0.015f, 2.0f));
+      px_foll_ao += tear_tr * (0.165f + 0.24f * age_01) * (0.45f + 0.55f * mel_shield);
 
       // Stage 4.14 + Cavity Realism: Delicate petite recessed nostril aperture shading (eliminates oversized black holes!)
       const float nostril_cav = std::exp(-std::pow((adu - 0.0145f) / 0.0046f, 2.0f)) *
@@ -891,13 +904,13 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           px_foll_ao += (0.32f + 0.44f * dot_b) * b_zone * dark_b;
         }
       }
-      // Soft feathered directional hair-stroke eyebrow follicular bed synced cleanly beneath lifted 3D brows!
-      const float t_br = clamp01((adu - 0.018f) / 0.072f);
-      const float br_arc_v = (p.is_male ? 0.641f : 0.646f) + asym_brow_v * side_sgn +
+      // Soft feathered directional hair-stroke eyebrow follicular bed synced cleanly beneath 1:1 millimeter-measured 3D brows!
+      const float t_br = clamp01((adu - 0.018f) / 0.068f);
+      const float br_arc_v = (p.is_male ? 0.641f : 0.635f) + asym_brow_v * side_sgn +
                              (p.is_male
                                   ? (0.010f * std::sin(t_br * kPi * 0.84f) - 0.008f * t_br * t_br)
-                                  : (0.013f * std::sin(std::pow(t_br, 1.10f) * kPi * 0.88f) - 0.006f * t_br * t_br - 0.003f * (1.0f - t_br) * (1.0f - t_br)));
-      const float br_h = (p.is_male ? 0.0115f : 0.0076f) * (1.0f - 0.56f * t_br * t_br);
+                                  : (0.014f * std::sin(std::pow(t_br, 1.15f) * kPi * 0.88f) - 0.007f * t_br * t_br - 0.003f * (1.0f - t_br) * (1.0f - t_br)));
+      const float br_h = (p.is_male ? 0.0115f : 0.0064f) * (1.0f - 0.58f * t_br * t_br);
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
                            smoothstep01(0.016f, 0.032f, adu) * (1.0f - smoothstep01(0.082f, 0.098f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
@@ -999,8 +1012,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
 
   run_parallel_rows(eval_face_rows);
 
-  // Parallel 3x3 Sobel tangent-space micro-relief gradient pass into `face_micro_rgba[0..1]`!
-  // Scale finite difference by `R / 1536.0f` so physical slope `dh/du` stays resolution-invariant at 4K (4096) & 8K (8192)!
+  // Parallel 3x3 Sobel tangent-space micro-relief gradient pass into BOTH `face_micro_rgba[0..1]` (8-bit WebGL2)
+  // AND `face_normal_snorm16` (16-bit unquantized SNORM for 8K CPU path tracer -> ZERO 8-bit slope banding!)
+  out.face_normal_snorm16.resize(N * 2u);
   const float sobel_gain = 0.30f * (static_cast<float>(R) / 1536.0f);
   auto eval_sobel_rows = [&](int y_begin, int y_end) {
     for (int py = y_begin; py < y_end; ++py) {
@@ -1018,8 +1032,12 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                              height_f[static_cast<size_t>(yp * R + xp)]) -
                             (height_f[static_cast<size_t>(ym * R + xm)] + 2.0f * height_f[static_cast<size_t>(ym * R + px)] +
                              height_f[static_cast<size_t>(ym * R + xp)]);
-        out.face_micro_rgba[idx * 4u + 0u] = to_u8(0.5f + dh_du * sobel_gain);
-        out.face_micro_rgba[idx * 4u + 1u] = to_u8(0.5f + dh_dv * sobel_gain);
+        const float sx_n = clampf(dh_du * sobel_gain * 2.0f, -1.0f, 1.0f);
+        const float sy_n = clampf(dh_dv * sobel_gain * 2.0f, -1.0f, 1.0f);
+        out.face_micro_rgba[idx * 4u + 0u] = to_u8(0.5f + sx_n * 0.5f);
+        out.face_micro_rgba[idx * 4u + 1u] = to_u8(0.5f + sy_n * 0.5f);
+        out.face_normal_snorm16[idx * 2u + 0u] = static_cast<int16_t>(std::lround(sx_n * 32767.0f));
+        out.face_normal_snorm16[idx * 2u + 1u] = static_cast<int16_t>(std::lround(sy_n * 32767.0f));
       }
     }
   };

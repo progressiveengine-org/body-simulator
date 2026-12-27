@@ -65,6 +65,10 @@ struct ProceduralSkinMapPack {
   //   A = Per-zone sebum / moisture / roughness lift (oily T-zone, moist inner lip wet-line, glossy scar, matte cheek)
   std::vector<uint8_t> face_micro_rgba;
 
+  // Phase H1: Unquantized 16-bit signed tangent-space micro-normal slopes `(dh_du, dh_dv)` in `[-32767..+32767]`
+  // (interleaved 2 x int16 per texel; eliminates 8-bit stair-stepping on 8K forehead, eyelid & lip specular micro-relief!)
+  std::vector<int16_t> face_normal_snorm16;
+
   // `eye_iris_sclera_rgba`:
   //   RGB = Linear-encoded clean-room optical iris (layered wavy collagen trabeculae, scalloped amber collarette,
   //         elliptical Fuchs crypts, contraction furrows, feathered limbus) & episcleral capillary sclera

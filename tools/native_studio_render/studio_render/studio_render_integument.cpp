@@ -201,6 +201,18 @@ void eval_head(
       fopt.enforce_bone_clearance = !(skin_mode == "full" && fopt.include_head_skin && !lacrimal_anatomy && !nasal_anatomy && !ear_anatomy);
       // Stage 4.11 SOTA Physiological Pupillometry & Wyatt (2000) Elastic Iris Biomechanics!
       bs::physiology::PupilDynamicsInput p_in = pupil_in;
+      if (!pupil_explicit) {
+        // Couple physiological Watson & Yellott (2012) pupil reflex to actual scene ambient luminance!
+        // Soft indoor north-window clinic (~12 cd/m2) -> ~3.85 mm pupil (`pupil/iris ~ 0.34`, matching 2K eye crop 1:1!);
+        // sunlit outdoor courtyard (~450 cd/m2) -> ~2.9 mm photopic pupil!
+        if (ctx.opts.pt_env == "clinic_hannah" || ctx.opts.pt_hdri == "clinic") {
+          p_in.ambient_luminance_cd_m2 = 12.0f;
+          p_in.override_luminance = true;
+        } else if (ctx.opts.pt_env == "courtyard_lukas" || ctx.opts.pt_hdri == "courtyard") {
+          p_in.ambient_luminance_cd_m2 = 450.0f;
+          p_in.override_luminance = true;
+        }
+      }
       if (!pupil_explicit && !tear_preset.empty()) {
         if (tear_preset == "emotional" || tear_preset == "crying") p_in.sympathetic_arousal_01 = std::max(p_in.sympathetic_arousal_01, 0.35f);
         else if (tear_preset == "sobbing" || tear_preset == "weeping") p_in.sympathetic_arousal_01 = std::max(p_in.sympathetic_arousal_01, 0.55f);

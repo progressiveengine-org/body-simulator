@@ -129,26 +129,26 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      // Photo-calibrated Reference Photos 2, 3 & 2K transparent head scan: graceful slender Nordic oval face,
-      // delicate V-oval chin, large bright expressive almond eyes (`eye_size 0.62`), refined slender nose bridge,
-      // natural compact mouth width (`+0.16`, fuller cool-rose lips) & delicate elevated close-set ears (`-0.78`)!
+      // Photo-calibrated Reference Photos 2, 3 & 2K/8K transparent head + eye crop: graceful slender Nordic oval face,
+      // full 39.5 mm stomion-to-chin oval (`face_length +0.02`), exact 1:1 almond eye aperture (`eye_size 0.44` kissing
+      // top 15% of 11.2 mm limbus!), refined slender nose bridge, delicate compact mouth (`+0.10`) & close-set ears (`-0.78`)!
       id.face_width = -0.06f;
-      id.face_length = -0.04f;
+      id.face_length = 0.02f;
       id.jaw_width = -0.22f;
       id.jaw_angle = -0.10f;
       id.chin_projection = 0.22f;
       id.cheekbone_height = 0.44f;
       id.cheekbone_width = 0.10f;
       id.eye_depth = 0.38f;
-      id.eye_size = 0.62f;
+      id.eye_size = 0.44f;
       id.eye_tilt = 0.16f;
       id.nose_bridge_height = 0.46f;
       id.nose_width = -0.38f;
       id.nose_length = -0.08f;
       id.nose_tip_tilt = 0.20f;
-      id.mouth_width = 0.16f;
+      id.mouth_width = 0.10f;
       id.upper_lip_fullness = 0.34f;
-      id.lower_lip_fullness = 0.44f;
+      id.lower_lip_fullness = 0.46f;
       id.ear_projection = -0.78f;
       // Calm composed alert gaze with relaxed closed lips matching Ref Photos 2 & 3
       facs.au1_inner_brow_raise = 0.02f;
@@ -672,14 +672,14 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       // Phase L&H-10/F5 Physical 3D Periorbital Relief: crisp supratarsal eyelid sulcus + recessed medial orbital
       // socket under inner brow + sculpted sub-brow ROOF overhang (eliminates flat lid-to-brow ramp on Refs 1, 2 & 3!)
       const float lid_x_env = std::exp(-std::pow((ax - eye_x) / (0.0168f * h_scale), 2.0f));
-      const float base_crease_y = (genome.sex == BiologicalSex::Male) ? 0.0076f : 0.0086f;
+      const float base_crease_y = (genome.sex == BiologicalSex::Male) ? 0.0074f : 0.0072f;
       const float crease_y = eye_y + (base_crease_y + 0.0016f * std::sin(clamp01((ax - (eye_x - 0.012f * h_scale)) / (0.024f * h_scale)) * kPi)) * h_scale;
-      const float sulc_w = std::exp(-std::pow((p.y - crease_y) / (0.0021f * h_scale), 2.0f)) * lid_x_env * (1.0f - 0.65f * clamp01(id.epicanthus_fold));
+      const float sulc_w = std::exp(-std::pow((p.y - crease_y) / (0.0019f * h_scale), 2.0f)) * lid_x_env * (1.0f - 0.65f * clamp01(id.epicanthus_fold));
       const float med_sock = std::exp(-std::pow((ax - (eye_x - 0.011f * h_scale)) / (0.0095f * h_scale), 2.0f)) *
                              std::exp(-std::pow((p.y - (eye_y + 0.0065f * h_scale)) / (0.0065f * h_scale), 2.0f));
-      const float roof_w = std::exp(-std::pow((p.y - (crease_y + 0.0044f * h_scale)) / (0.0034f * h_scale), 2.0f)) * lid_x_env * (0.55f + 0.45f * lat_eye);
-      // Carve unmistakable photographic upper-lid sulcus crease & deep-set orbital socket depth!
-      p.z += (-0.00440f * sulc_w - 0.00245f * med_sock + 0.00240f * roof_w) * ant_mask * h_scale;
+      const float roof_w = std::exp(-std::pow((p.y - (crease_y + 0.0042f * h_scale)) / (0.0032f * h_scale), 2.0f)) * lid_x_env * (0.55f + 0.45f * lat_eye);
+      // Carve unmistakable photographic upper-lid sulcus crease & deep-set orbital socket depth (8K Panel 4!)
+      p.z += (-0.00520f * sulc_w - 0.00265f * med_sock + 0.00255f * roof_w) * ant_mask * h_scale;
     }
 
     // Nasal bridge, alar width, length, tip tilt & crisp 3D alar-facial groove + bony dorsal ridge highlight!
