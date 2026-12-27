@@ -258,14 +258,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Subtle cool subdermal venous plexus filaments on thin hand/forearm/neck skin + warm distal extremity blush!
       const float vein_n = 1.0f - std::fabs(fbm3(hit.pos * 54.0f + V3{11.2f, 3.8f, 5.1f}) - 0.5f) * 2.0f;
       const float vein_w = std::pow(clamp01(vein_n), 8.0f) * fair_vis * (1.0f - 0.50f * ger_el);
-      const float hand_flush = (1.0f - smoothstep01(0.20f, 0.36f, hit.pos.y)) *
-                               smoothstep01(-0.34f, -0.12f, hit.pos.y) * fair_vis * (1.0f - 0.45f * ger_el);
-      const float knuck_warm = smoothstep01(0.45f, 0.88f, vnoise3(hit.pos * 62.0f + V3{4.4f, 1.8f, 9.2f})) * hand_flush;
+      const float hand_flush = (1.0f - smoothstep01(0.28f, 0.44f, hit.pos.y)) *
+                               smoothstep01(-0.36f, -0.14f, hit.pos.y) * fair_vis * (1.0f - 0.45f * ger_el);
+      const float hand_tan = hand_flush * (0.014f + 0.008f * is_male);
+      const float knuck_warm = smoothstep01(0.42f, 0.86f, vnoise3(hit.pos * 62.0f + V3{4.4f, 1.8f, 9.2f})) * hand_flush;
       const V3 dermis_ref = lerp3({0.97f, 0.69f, 0.63f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
-      const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f + body_freck, 0.008f, 0.52f) +
-                                V3{-0.55f, -1.45f, -2.65f} * (pheo + body_freck * 0.45f));
+      const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f + body_freck + hand_tan, 0.008f, 0.52f) +
+                                V3{-0.55f, -1.45f, -2.65f} * (pheo + body_freck * 0.45f + hand_tan * 0.50f));
       const V3 hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} *
-                               std::clamp(hb * (0.95f + 0.28f * mottle_hb + 0.26f * hand_flush + 0.24f * knuck_warm) + 0.20f * flush_s, 0.08f, 1.55f));
+                               std::clamp(hb * (0.95f + 0.28f * mottle_hb + 0.34f * hand_flush + 0.30f * knuck_warm) + 0.20f * flush_s, 0.08f, 1.55f));
       skin_col = dermis_ref * mel_att * hb_att;
       skin_col = lerp3(skin_col, skin_col * V3{0.87f, 0.94f, 0.99f}, vein_w * 0.24f);
 
@@ -412,10 +413,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   // 4. Keratin Hair Strands (Multi-Bounce Chiang/Marschner + Lock-Coherent Multi-Tone Highlight Ribbons!)
   if (m == M::HairStrand || m == M::HairStrandGray || m == M::HairVellusPeachFuzz) {
     sp.cls = BsdfClass::HairStrand;
-    // Coherent lock-bundle scale (~35 mm chunks along lock length) + fine single-fiber micro-diversity!
-    const float clump_var = hash31({std::floor(hit.pos.x * 30.0f), std::floor(hit.pos.y * 18.0f), std::floor(hit.pos.z * 30.0f)}) - 0.5f;
-    const float strand_var = hash31({std::floor(hit.pos.x * 280.0f), std::floor(hit.pos.z * 280.0f), static_cast<float>(hit.tri_idx % 97u)}) - 0.5f;
-    const float mel_var = clump_var * 0.64f + strand_var * 0.36f;
+    // Smooth continuous lock-bundle scale (ZERO discrete `std::floor` horizontal voxel stripes across hair!)
+    const float clump_var = vnoise3({hit.pos.x * 26.0f, hit.pos.y * 7.5f, hit.pos.z * 26.0f}) - 0.5f;
+    const float strand_var = vnoise3(hit.pos * 195.0f + V3{1.7f, 3.1f, 5.3f}) - 0.5f;
+    const float mel_var = clump_var * 0.68f + strand_var * 0.32f;
     if (m == M::HairStrandGray) {
       sp.albedo = clamp_v3(V3{0.74f, 0.74f, 0.76f} * (0.56f + 0.48f * hit.ao) * (1.0f + 0.16f * mel_var), 0.22f, 0.94f);
     } else if (m == M::HairVellusPeachFuzz) {
@@ -432,19 +433,19 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float is_blonde = smoothstep01(0.10f, 0.24f, luminance3(base_h));
-      const float root_depth = (0.54f + 0.02f * is_blonde) + (0.42f - 0.02f * is_blonde) * scalp_ao;
-      const float tip_lift = smoothstep01(0.55f, 0.95f, scalp_ao) * (0.16f + 0.03f * is_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.28f + 0.08f * is_blonde) * smoothstep01(0.40f, 0.92f, scalp_ao);
+      const float root_depth = (0.50f + 0.02f * is_blonde) + (0.44f - 0.02f * is_blonde) * scalp_ao;
+      const float tip_lift = smoothstep01(0.55f, 0.95f, scalp_ao) * (0.18f + 0.04f * is_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.08f * is_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
       const float blonde_boost = 1.0f;
       V3 jittered{
           base_h.x * blonde_boost * root_depth * (1.0f + 0.76f * mel_var + tip_lift + sun_gold),
           base_h.y * blonde_boost * root_depth * (1.0f + 0.70f * mel_var + tip_lift * 0.95f + sun_gold * 0.88f),
-          base_h.z * blonde_boost * root_depth * (1.0f + 0.58f * mel_var + tip_lift * 0.78f - sun_gold * 0.16f),
+          base_h.z * blonde_boost * root_depth * (1.0f + 0.62f * mel_var + tip_lift * 0.82f - sun_gold * 0.10f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);
-        const V3 taupe_brow = lerp3(base_h * 0.56f, V3{0.19f, 0.145f, 0.108f}, smoothstep01(0.08f, 0.24f, b_luma) * 0.76f);
-        jittered = lerp3(jittered, taupe_brow * (0.85f + 0.30f * mel_var), is_brow);
+        const V3 taupe_brow = lerp3(base_h * 0.52f, V3{0.155f, 0.118f, 0.088f}, smoothstep01(0.07f, 0.22f, b_luma) * 0.82f);
+        jittered = lerp3(jittered, taupe_brow * (0.84f + 0.32f * mel_var), is_brow);
       }
       if (is_lash > 0.01f) {
         const V3 dark_lash = lerp3(base_h * 0.22f, V3{0.032f, 0.024f, 0.020f}, 0.72f);
@@ -657,8 +658,8 @@ bool sample_bsdf_scatter(
       out_weight = {w_r, w_r, w_r};
     } else {
       const float cos_t = std::sqrt(std::max(0.0f, 1.0f - sin2_t));
-      // Avoid dark total-internal-reflection black stroke along lower EyeTearMeniscus tube grazing edge!
-      out_wi = (tir && is_tear_film) ? (-wo) : norm3((-wo) * eta + n * (eta * ndv - cos_t));
+      // Thin-film EyeTearMeniscus passes transmitted rays straight through (ZERO black refraction into eye socket!)
+      out_wi = is_tear_film ? (-wo) : norm3((-wo) * eta + n * (eta * ndv - cos_t));
       const float w_t = (1.0f - F) / std::max(0.04f, 1.0f - p_refl);
       out_weight = sp.albedo * std::min(1.15f, w_t);
     }

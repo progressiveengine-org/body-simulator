@@ -217,11 +217,11 @@ GenotypePhenotype evaluate_human_genotype(const HumanGenotype& gt) noexcept {
   h_eum -= 0.045f * static_cast<float>(s.rs12896399_slc24a4_t);
   h_eum -= 0.075f * mc1r_dosage;
   out.hair_eumelanin_01 = clampf(h_eum, 0.11f, 0.97f);
-  // Natural European ash-honey / dirty-blonde hair carries subtle balanced warm pheomelanin (`0.12..0.19`)
-  // so low-eumelanin blonde renders authentic European ash-gold (Refs 1-3!) instead of brassy copper-orange,
+  // Natural European ash-honey / dirty-blonde hair carries subtle cool-balanced pheomelanin (`0.08..0.16`)
+  // so blondes render authentic European ash-gold (Refs 1-3!) instead of warm ochre-mustard,
   // while homozygous/compound MC1R redheads (`>= 1.5`) still express rich copper-ginger (`0.72..0.92`)!
   const float blonde_warmth = (out.hair_eumelanin_01 < 0.36f && s.rs12821256_kitlg_c >= 1u)
-                                  ? (0.12f + 0.05f * static_cast<float>(s.rs12821256_kitlg_c) * (1.0f - out.hair_eumelanin_01 / 0.36f))
+                                  ? (0.075f + 0.045f * static_cast<float>(s.rs12821256_kitlg_c) * (1.0f - out.hair_eumelanin_01 / 0.36f))
                                   : 0.0f;
   out.hair_pheomelanin_01 = (mc1r_dosage >= 1.5f)
                                 ? clampf(0.18f + 0.28f * mc1r_dosage, 0.02f, 0.92f)
@@ -428,7 +428,7 @@ HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noe
       g.sex = BiologicalSex::Female;
       g.age_years = 22.0;
       g.height_m = 1.69;
-      g.snps = {2, 2, 2, 1, 0, 1, 2, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0};
+      g.snps = {2, 2, 2, 1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0, 0};
       g.markings = {0.18f, 0.85f, 0.0f, 0.0f, 0.0f};
       g.polygenic_muscle_z = -0.35f;
       g.polygenic_adiposity_z = -0.58f;

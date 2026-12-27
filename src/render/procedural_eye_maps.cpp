@@ -200,7 +200,7 @@ void synthesize_optical_eye_atlas(
         const float silk_a = std::pow(0.5f + 0.5f * std::sin(ang_w1 * 52.0f + w2 * 4.5f), 2.4f);
         const float silk_b = std::pow(0.5f + 0.5f * std::sin(ang_w2 * 88.0f - w1 * 5.2f), 2.6f);
         const float trabec = clamp01(silk_a * 0.58f + silk_b * 0.42f) * smoothstep01(0.18f, 0.42f, rn);
-        const float fibers = clamp01(f_deep * 0.36f + f_mid * 0.34f + trabec * 0.38f);
+        const float fibers = clamp01(f_deep * 0.44f + f_mid * 0.34f + trabec * 0.24f);
 
         const float col_zig = (w1 - 0.5f) * 0.13f + (w2 - 0.5f) * 0.055f + std::sin(ang * 13.0f + w1 * 3.0f) * 0.022f;
         const float col_r = 0.44f + col_zig;
@@ -278,12 +278,12 @@ void synthesize_optical_eye_atlas(
         cg_c = std::min(0.90f, cg_c * c_boost);
         cb_c = std::min(0.90f, cb_c * c_boost);
 
-        // Crisp youthful dark slate-indigo limbal ring (`rn ~ 0.78..0.98`, strong contrast framing blue/grey eyes!)
-        const float limbus = smoothstep01(0.75f, 0.95f, rn) * (1.0f - smoothstep01(0.98f, 1.07f, rn));
-        const float limb_str = lerpf(0.88f, 0.68f, age_01);
-        cr_c = lerpf(cr_c, ir * 0.12f + 0.010f, limbus * limb_str);
-        cg_c = lerpf(cg_c, ig * 0.15f + 0.015f, limbus * limb_str);
-        cb_c = lerpf(cb_c, ib * 0.20f + 0.022f, limbus * limb_str);
+        // Soft organic dark slate-indigo limbal ring (`rn ~ 0.78..0.97`, velvety watery framing without drawn ink circle!)
+        const float limbus = smoothstep01(0.78f, 0.96f, rn) * (1.0f - smoothstep01(0.98f, 1.07f, rn));
+        const float limb_str = lerpf(0.68f, 0.52f, age_01);
+        cr_c = lerpf(cr_c, ir * 0.16f + 0.014f, limbus * limb_str);
+        cg_c = lerpf(cg_c, ig * 0.20f + 0.020f, limbus * limb_str);
+        cb_c = lerpf(cb_c, ib * 0.26f + 0.028f, limbus * limb_str);
         if (age_01 > 0.55f) {
           const float arcus = std::exp(-std::pow((rn - 0.92f) / 0.045f, 2.0f)) * smoothstep01(0.55f, 0.98f, age_01) * 0.26f;
           cr_c = lerpf(cr_c, 0.56f, arcus);
@@ -297,11 +297,11 @@ void synthesize_optical_eye_atlas(
         cg_c *= (1.0f - core_m * 0.990f);
         cb_c *= (1.0f - core_m * 0.990f);
 
-        // Warm realistic off-white sclera + delicate episcleral capillaries + clinical jaundice icterus
+        // Bright clean living off-white sclera + delicate episcleral capillaries + clinical jaundice icterus
         const float scl_n = fbm2(eu * 12.0f, ev * 12.0f, p.seed + 2111u, 3);
-        float sr = lerpf(0.64f, 0.76f, scl_n);
-        float sg = lerpf(0.62f, 0.74f, scl_n);
-        float sb = lerpf(0.60f, 0.72f, scl_n);
+        float sr = lerpf(0.74f, 0.84f, scl_n);
+        float sg = lerpf(0.72f, 0.82f, scl_n);
+        float sb = lerpf(0.70f, 0.80f, scl_n);
         const float periph = smoothstep01(1.04f, 1.38f, rn);
         const float cap_v = clamp01(scl_cap[idx] * smoothstep01(0.98f, 1.12f, rn));
         sr = lerpf(sr, 0.58f, cap_v * 0.62f + periph * 0.16f);
@@ -323,7 +323,7 @@ void synthesize_optical_eye_atlas(
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
         const float lash_zone = smoothstep01(0.03f, 0.14f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
         const float canth_ao = smoothstep01(1.06f, 1.42f, rn) * (0.45f + 0.55f * smoothstep01(0.14f, 0.40f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.52f * upper_lid - lower_lid - 0.14f * lash_zone * lash_comb - 0.38f * canth_ao, 0.16f, 1.0f);
+        const float lid_sh = clampf(1.0f - 0.40f * upper_lid - lower_lid * 0.85f - 0.12f * lash_zone * lash_comb - 0.24f * canth_ao, 0.22f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);

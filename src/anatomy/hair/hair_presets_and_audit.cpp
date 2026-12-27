@@ -88,11 +88,11 @@ HairShaderUniforms evaluate_hair_shader_uniforms(const HumanGenotype& genotype) 
   const float phe = clampf(gp.hair_pheomelanin_01, 0.00f, 0.95f);
   const float gray = clamp01(gp.hair_graying_fraction_01);
 
-  // Golden-wheat pheomelanin absorption: gentle G decay (`-1.08`) + strong B extinction (`-3.65`)
-  // produces authentic sunlit honey/dirty-blonde on moderate `phe = 0.22..0.36` and vivid copper on `phe > 0.65`!
+  // Nordic ash-honey / golden-wheat pheomelanin absorption: preserves cool ash blue on moderate European blondes
+  // (`phe = 0.12..0.24`, eliminating yellow-mustard straw cast!) while quadratic B extinction keeps redheads fiery copper!
   const float r_lin = std::clamp(0.78f * std::exp(-3.45f * eum - 0.12f * phe), 0.016f, 0.84f);
-  const float g_lin = std::clamp(0.72f * std::exp(-3.82f * eum - 1.08f * phe - 0.55f * phe * phe), 0.013f, 0.78f);
-  const float b_lin = std::clamp(0.62f * std::exp(-4.28f * eum - 3.65f * phe), 0.010f, 0.68f);
+  const float g_lin = std::clamp(0.73f * std::exp(-3.72f * eum - 0.85f * phe - 0.80f * phe * phe), 0.013f, 0.78f);
+  const float b_lin = std::clamp(0.66f * std::exp(-3.98f * eum - 1.90f * phe - 2.10f * phe * phe), 0.010f, 0.70f);
 
   // Coarser EDAR shafts exhibit slightly crisper longitudinal specular; curlier TCHH shafts scatter broader
   const float curl_rough = (gp.hair_curl == HairCurlClass::Type1A) ? 0.22f

@@ -470,17 +470,17 @@ void emit_front_plackets_and_vneck(
       // Tailored coat buttons along right anterior placket (`-X`) + matching recessed horizontal buttonholes on `+X`!
       if (gs.emit_lapel_buttons) {
         for (int bi = 0; bi < 4; ++bi) {
-          const float by = (1.30f - static_cast<float>(bi) * 0.088f) * h_scale;
+          const float by = (1.35f - static_cast<float>(bi) * 0.092f) * h_scale;
           if (by < (gs.y_bottom_h + 0.05f) * h_scale) break;
           const float gap_h = gs.straight_placket
                                   ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, by / h_scale)))
                                   : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, by / h_scale)));
           const float bx = -(gap_h + 0.015f) * h_scale;
           const float bz = sample_garment_front_z(dst, bx, by, h_scale, 0.135f * h_scale);
-          emit_cylinder(dst, {bx, by, bz + 0.002f * h_scale}, {bx, by, bz + 0.0074f * h_scale},
-                        0.0086f * h_scale, 0.0082f * h_scale, 14, true, gs.button_mat, 2u, gs.button_ao_01);
-          emit_cylinder(dst, {bx, by, bz + 0.0068f * h_scale}, {bx, by, bz + 0.0082f * h_scale},
-                        0.0062f * h_scale, 0.0058f * h_scale, 12, true, gs.button_mat, 2u, gs.button_ao_01 * 0.84f);
+          emit_cylinder(dst, {bx, by, bz + 0.0022f * h_scale}, {bx, by, bz + 0.0080f * h_scale},
+                        0.0094f * h_scale, 0.0088f * h_scale, 14, true, gs.button_mat, 2u, gs.button_ao_01);
+          emit_cylinder(dst, {bx, by, bz + 0.0074f * h_scale}, {bx, by, bz + 0.0090f * h_scale},
+                        0.0068f * h_scale, 0.0062f * h_scale, 12, true, gs.button_mat, 2u, gs.button_ao_01 * 0.82f);
           const float hx = +(gap_h + 0.015f) * h_scale;
           const float hz = sample_garment_front_z(dst, hx, by, h_scale, 0.135f * h_scale);
           emit_box(dst, {hx, by, hz + 0.0036f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
@@ -605,12 +605,12 @@ void emit_lower_waistband_hardware(
   constexpr int kFly = 7;
   for (int k = 0; k <= kFly; ++k) {
     const float u = static_cast<float>(k) / static_cast<float>(kFly);
-    const float fy = y_wb - (0.012f + 0.125f * u) * h_scale;
-    const float fx = -0.006f * h_scale * (1.0f - 0.35f * u);
+    const float fy = y_wb - (0.014f + 0.142f * u) * h_scale;
+    const float fx = -0.007f * h_scale * (1.0f - 0.30f * u);
     const float fz = sample_garment_front_z(dst, fx, fy, h_scale, wb_ctr.z + 0.115f * h_scale);
-    fly.push_back({fx, fy, fz + 0.0024f * h_scale});
+    fly.push_back({fx, fy, fz + 0.0032f * h_scale});
   }
-  emit_tube(dst, fly, 0.0022f * h_scale, 0.0095f * h_scale, 6, false, gs.primary_mat, 0u, 0.80f, true);
+  emit_tube(dst, fly, 0.0028f * h_scale, 0.0115f * h_scale, 6, false, gs.primary_mat, 0u, 0.72f, true);
   const float bz = sample_garment_front_z(dst, 0.0f, y_wb - 0.011f * h_scale, h_scale, wb_ctr.z + 0.120f * h_scale);
   emit_cylinder(dst, {0.0f, y_wb - 0.011f * h_scale, bz + 0.0026f * h_scale},
                 {0.0f, y_wb - 0.011f * h_scale, bz + 0.0068f * h_scale},

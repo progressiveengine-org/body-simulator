@@ -127,12 +127,12 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      // Reference Photo 1: layered flowing golden-blonde European waves parted on viewer's left, sweeping sideways &
-      // back cleanly over upper ears (clean open masculine forehead `recession 0.0175`, sleek tapered temples `0.064`!)
-      c.len_top_m = 0.116f; c.len_side_m = 0.064f; c.len_back_m = 0.048f;
-      c.part_x = -0.032f; c.sweep_back = 0.84f; c.sweep_side = -1.02f;
-      c.gravity = 0.22f; c.lift_m = 0.0155f; c.strand_rad_m = 0.00104f;
-      c.curl_boost = 0.26f; c.recession_m = 0.0175f; c.flyaway_frac = 0.10f;
+      // Reference Photo 1: layered flowing golden-ash European waves parted on viewer's left, sweeping sideways &
+      // back cleanly over upper ears (open masculine forehead `recession 0.0175`, soft layered waves `lift 0.0175`!)
+      c.len_top_m = 0.120f; c.len_side_m = 0.066f; c.len_back_m = 0.050f;
+      c.part_x = -0.036f; c.sweep_back = 0.80f; c.sweep_side = -1.12f;
+      c.gravity = 0.22f; c.lift_m = 0.0175f; c.strand_rad_m = 0.00102f;
+      c.curl_boost = 0.28f; c.recession_m = 0.0175f; c.flyaway_frac = 0.12f;
       c.base_clumps = 2750u; c.segs_per_strand = 11; c.ribbon_aspect = 1.65f;
       break;
     case HairStylePreset::ArtjomShortCrop:

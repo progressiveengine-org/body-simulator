@@ -32,10 +32,10 @@ FacialIdentityParams make_character_facial_identity(
       id.face_length = -0.30f;
       id.jaw_width = 0.54f;
       id.jaw_angle = 0.56f;
-      id.chin_projection = 0.26f;
+      id.chin_projection = 0.34f;
       id.cheekbone_height = 0.48f;
       id.cheekbone_width = 0.46f;
-      id.brow_ridge = 0.44f;
+      id.brow_ridge = 0.54f;
       id.eye_depth = 0.28f;
       id.eye_size = 0.78f;
       id.eye_tilt = 0.16f;
@@ -639,9 +639,8 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       // Bright open gently arched vertical palpebral aperture (peaking cleanly over pupil center like Ref 2 & 3!)
       const float eye_ctr_w = std::exp(-std::pow((ax - eye_x) / (0.0115f * h_scale), 2.0f));
       p.y += (0.0044f + 0.0012f * eye_ctr_w) * clampf(id.eye_size, -1.0f, 1.0f) * (w_lid_up - w_lid_lo) * h_scale;
-      // Gentle almond horizontal palpebral widening wrapped posteriorly around sclera (ZERO lateral socket gap!)
-      p.x += sx * 0.0018f * clampf(id.eye_size, -1.0f, 1.0f) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
-      p.z -= 0.00095f * std::max(0.0f, clampf(id.eye_size, -1.0f, 1.0f)) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
+      // Subtle almond lateral taper without pinching concave skin dimples at outer eye corners (ZERO lateral brown dots!)
+      p.x += sx * 0.00045f * clampf(id.eye_size, -1.0f, 1.0f) * lat_eye * (w_lid_up + w_lid_lo) * h_scale;
       if (id.epicanthus_fold > 0.01f) {
         const float ef = clamp01(id.epicanthus_fold);
         p.y -= 0.0020f * ef * w_lid_up * med_eye * h_scale;
@@ -650,13 +649,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       // Phase L&H-10/L&H-17 Physical 3D Periorbital Relief: deep supratarsal eyelid sulcus + recessed medial orbital
       // socket under inner brow + soft sub-brow ROOF overhang (real directional photographic eye-socket depth!)
       const float lid_x_env = std::exp(-std::pow((ax - eye_x) / (0.0168f * h_scale), 2.0f));
-      const float crease_y = eye_y + (0.0086f + 0.0014f * std::sin(clamp01((ax - (eye_x - 0.012f * h_scale)) / (0.024f * h_scale)) * kPi)) * h_scale;
+      const float crease_y = eye_y + (0.0092f + 0.0015f * std::sin(clamp01((ax - (eye_x - 0.012f * h_scale)) / (0.024f * h_scale)) * kPi)) * h_scale;
       const float sulc_w = std::exp(-std::pow((p.y - crease_y) / (0.0028f * h_scale), 2.0f)) * lid_x_env * (1.0f - 0.65f * clamp01(id.epicanthus_fold));
       const float med_sock = std::exp(-std::pow((ax - (eye_x - 0.011f * h_scale)) / (0.0095f * h_scale), 2.0f)) *
                              std::exp(-std::pow((p.y - (eye_y + 0.0065f * h_scale)) / (0.0065f * h_scale), 2.0f));
       const float roof_w = std::exp(-std::pow((p.y - (crease_y + 0.0052f * h_scale)) / (0.0038f * h_scale), 2.0f)) * lid_x_env * (0.55f + 0.45f * lat_eye);
       const float pre_lo_w = std::exp(-std::pow((p.y - (eye_y - 0.0074f * h_scale)) / (0.0028f * h_scale), 2.0f)) * lid_x_env * (1.0f - clamp01((age_f - 36.0f) / 38.0f));
-      p.z += (-0.00235f * sulc_w - 0.00145f * med_sock + 0.00165f * roof_w + 0.00038f * pre_lo_w) * ant_mask * h_scale;
+      p.z += (-0.00255f * sulc_w - 0.00145f * med_sock + 0.00165f * roof_w + 0.00038f * pre_lo_w) * ant_mask * h_scale;
     }
 
     // Nasal bridge, alar width, length, tip tilt & crisp 3D alar-facial groove + bony dorsal ridge highlight!

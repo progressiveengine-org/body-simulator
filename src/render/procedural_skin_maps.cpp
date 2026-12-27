@@ -544,15 +544,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // Stage 4.39 + Phase L&H-15: Crisp natural dark upper palpebral lash-root tightline seated flush on the
       // actual eyelid margin (`v ~ 0.578`) eliminating the pale bright rim around eye fissures!
       const float up_rim_v = 0.578f + 0.0062f * std::sin(clamp01((adu - 0.026f) / 0.064f) * kPi);
-      const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0056f, 2.0f)) *
+      const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0062f, 2.0f)) *
                                  smoothstep01(0.024f, 0.035f, adu) * (1.0f - smoothstep01(0.085f, 0.097f, adu));
-      const float lash_dots = 0.76f + 0.24f * (0.5f + 0.5f * std::sin(u * 1950.0f));
-      px_foll_ao += up_lash_band * lash_dots * 1.28f;
+      const float lash_dots = 0.78f + 0.22f * (0.5f + 0.5f * std::sin(u * 1950.0f));
+      px_foll_ao += up_lash_band * lash_dots * 1.52f;
 
       const float lo_rim_v = 0.552f - 0.0036f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
       const float lo_waterline = std::exp(-std::pow((v - lo_rim_v) / 0.0028f, 2.0f)) *
                                  smoothstep01(0.028f, 0.038f, adu) * (1.0f - smoothstep01(0.082f, 0.094f, adu));
-      const float lo_lash_soft = std::exp(-std::pow((v - (lo_rim_v - 0.0010f)) / 0.0022f, 2.0f)) *
+      const float lo_lash_soft = std::exp(-std::pow((v - (lo_rim_v - 0.0010f)) / 0.0026f, 2.0f)) *
                                  smoothstep01(0.032f, 0.048f, adu) * (1.0f - smoothstep01(0.084f, 0.096f, adu));
       const float pretarsal_roll = std::exp(-std::pow((v - (lo_rim_v - 0.0095f)) / 0.0042f, 2.0f)) *
                                    smoothstep01(0.028f, 0.044f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
@@ -560,7 +560,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                    smoothstep01(0.030f, 0.046f, adu) * (1.0f - smoothstep01(0.078f, 0.092f, adu));
       h += (pretarsal_roll * 0.045f - pretarsal_sulc * 0.018f) * (1.0f - 0.55f * age_01);
       occ *= (1.0f - pretarsal_sulc * 0.015f * (1.0f - 0.55f * age_01));
-      px_foll_ao += lo_lash_soft * lash_dots * 0.16f;
+      px_foll_ao += lo_lash_soft * lash_dots * 0.28f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Mip-Safe 1.5-4 mm Organic Valleys!) ---
       const float wr_w = clamp01(age_01 * 0.92f + p.elastosis_01 * 0.35f);
@@ -764,15 +764,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                             std::exp(-std::pow((v - 0.534f) / 0.015f, 2.0f));
       px_foll_ao += tear_tr * (0.085f + 0.24f * age_01) * (0.45f + 0.55f * mel_shield);
 
-      // Stage 4.14 + Cavity Realism: Deep velvety dark nostril aperture occlusion (ZERO glowing pink holes!)
-      const float nostril_cav = std::exp(-std::pow((adu - 0.0175f) / 0.0088f, 2.0f)) *
-                                std::exp(-std::pow((v - 0.445f) / 0.0098f, 2.0f));
+      // Stage 4.14 + Cavity Realism: Delicate petite recessed nostril aperture shading (eliminates oversized black holes!)
+      const float nostril_cav = std::exp(-std::pow((adu - 0.0145f) / 0.0046f, 2.0f)) *
+                                std::exp(-std::pow((v - 0.439f) / 0.0050f, 2.0f));
       if (nostril_cav > 0.02f) {
-        h -= nostril_cav * 0.98f;
-        occ *= (1.0f - nostril_cav * 0.92f);
-        mel += nostril_cav * 0.44f;
-        hb -= nostril_cav * 0.32f;
-        px_foll_ao += nostril_cav * 0.94f;
+        h -= nostril_cav * 0.72f;
+        occ *= (1.0f - nostril_cav * 0.66f);
+        mel += nostril_cav * 0.24f;
+        hb -= nostril_cav * 0.18f;
+        px_foll_ao += nostril_cav * 0.56f;
       }
       if (p.nasal_bifid_01 > 0.04f && nose_tip_m > 0.05f) {
         const float bif_uv = std::exp(-std::pow(adu / 0.0042f, 2.0f)) *

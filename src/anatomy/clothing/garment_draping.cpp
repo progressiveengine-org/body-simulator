@@ -466,6 +466,16 @@ void append_draped_garment(
     loc_jid_a[li] = sub.jid_a[si];
     loc_jid_b[li] = sub.jid_b[si];
     loc_jw_a[li] = sub.jw_a[si];
+    // Sleeveless vests & torso flanks below the axilla must NEVER inherit arm/forearm secondary skinning
+    // weights (`8u..13u`), preventing vest hip panels from ballooning outward when arms flex across the chest!
+    if (!gs.is_lower_garment && !gs.arm_only_sleeves && !is_arm_vert(si)) {
+      const bool is_sleeveless = (gs.sleeve_min_y_h >= 1.9f);
+      if ((is_sleeveless || (sub.pos[si].y / h_scale) < 1.24f) &&
+          loc_jid_b[li] >= 8u && loc_jid_b[li] <= 13u) {
+        loc_jid_b[li] = loc_jid_a[li];
+        loc_jw_a[li] = 1.0f;
+      }
+    }
     const V3 p0 = sub.pos[si];
     const V3 n0 = sub.nrm[si];
     base_p[li] = p0;

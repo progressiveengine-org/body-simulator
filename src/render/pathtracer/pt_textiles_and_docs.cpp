@@ -184,25 +184,25 @@ bool eval_pt_textile_or_gear_material(
       const float diag = std::sin((hit.pos.x + hit.pos.y) * 3200.0f + hit.pos.z * 2100.0f);
       const float weave_m = tx_vnoise3(hit.pos * 220.0f) - 0.5f;
       const float slub = tx_vnoise3({hit.pos.x * 54.0f, hit.pos.y * 9.5f, hit.pos.z * 54.0f}) - 0.5f;
-      const float thigh_fade = smoothstep01(-0.04f, -0.34f, hit.pos.y) * (1.0f - smoothstep01(-0.58f, -0.82f, hit.pos.y)) *
-                               smoothstep01(0.03f, 0.11f, std::fabs(hit.pos.x)) * (1.0f - smoothstep01(0.14f, 0.20f, std::fabs(hit.pos.x))) *
+      const float thigh_fade = smoothstep01(0.06f, -0.26f, hit.pos.y) * (1.0f - smoothstep01(-0.54f, -0.80f, hit.pos.y)) *
+                               smoothstep01(0.025f, 0.105f, std::fabs(hit.pos.x)) * (1.0f - smoothstep01(0.145f, 0.21f, std::fabs(hit.pos.x))) *
                                clamp01(hit.n_shade.z);
-      const float whisk_env = std::exp(-std::pow((hit.pos.y + 0.02f) / 0.11f, 2.0f)) *
-                              smoothstep01(0.025f, 0.16f, std::fabs(hit.pos.x)) * clamp01(hit.n_shade.z);
-      const float whisk = smoothstep01(0.48f, 0.94f, std::sin(hit.pos.y * 138.0f + std::fabs(hit.pos.x) * 34.0f)) * whisk_env;
-      const float fly_seam = std::exp(-std::pow((hit.pos.x + 0.012f) / 0.0045f, 2.0f)) *
-                             smoothstep01(-0.14f, -0.06f, hit.pos.y) * (1.0f - smoothstep01(0.06f, 0.12f, hit.pos.y)) *
+      const float whisk_env = std::exp(-std::pow((hit.pos.y - 0.03f) / 0.12f, 2.0f)) *
+                              smoothstep01(0.022f, 0.165f, std::fabs(hit.pos.x)) * clamp01(hit.n_shade.z);
+      const float whisk = smoothstep01(0.40f, 0.92f, std::sin(hit.pos.y * 124.0f + std::fabs(hit.pos.x) * 32.0f)) * whisk_env;
+      const float fly_seam = std::exp(-std::pow((hit.pos.x + 0.012f) / 0.0052f, 2.0f)) *
+                             smoothstep01(-0.10f, -0.02f, hit.pos.y) * (1.0f - smoothstep01(0.08f, 0.14f, hit.pos.y)) *
                              clamp01(hit.n_shade.z);
-      const float fly_stitch = fly_seam * smoothstep01(0.25f, 0.70f, std::sin(hit.pos.y * 620.0f));
-      wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 1.80f;
-      wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 0.90f;
+      const float fly_stitch = fly_seam * smoothstep01(0.20f, 0.68f, std::sin(hit.pos.y * 620.0f));
+      wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 2.10f;
+      wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
       // Subtle faded cotton warp-seam wear patina along elevated indigo denim creases & front fly edges!
-      const float seam_wear = smoothstep01(0.82f, 0.96f, hit.ao) * 0.14f;
-      base_c = lerp3(base_c, base_c * 1.54f + V3{0.044f, 0.052f, 0.068f},
+      const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
+      base_c = lerp3(base_c, base_c * 1.72f + V3{0.056f, 0.068f, 0.088f},
                      clamp01(0.5f + 0.5f * diag) * 0.06f + std::max(0.0f, weave_m) * 0.10f +
-                         thigh_fade * 0.34f + whisk * 0.28f +
-                         std::max(0.0f, slub) * 0.14f + seam_wear + fly_seam * 0.20f);
-      base_c = lerp3(base_c, V3{0.26f, 0.17f, 0.08f}, fly_stitch * 0.52f);  // Classic ochre denim fly topstitch!
+                         thigh_fade * 0.50f + whisk * 0.44f +
+                         std::max(0.0f, slub) * 0.18f + seam_wear + fly_seam * 0.28f);
+      base_c = lerp3(base_c, V3{0.30f, 0.20f, 0.09f}, fly_stitch * 0.62f);  // Classic ochre denim fly topstitch!
       }
     } else if (m == M::ClothLayer1Knit) {
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);

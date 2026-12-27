@@ -395,8 +395,8 @@ void emit_detailed_clipboard(
     if (dst.vertex_uv.size() < nv * 2u) dst.vertex_uv.resize(nv * 2u, 0.0f);
   };
 
-  // 1. Rigid Clipboard Backing Board (`ao = 0.92f` selects warm birch plywood in GearLeather!)
-  emit_box(dst, ctr, ax_right, ax_up, ax_fwd, {bw, bh, bt}, m_board, joint_id, is_wood_street_map ? 0.92f : 0.88f);
+  // 1. Rigid Clipboard Backing Board (`ao = 0.92f` -> warm birch plywood; `0.64f` -> matte brushed grey aluminum Ref 3!)
+  emit_box(dst, ctr, ax_right, ax_up, ax_fwd, {bw, bh, bt}, m_board, joint_id, is_wood_street_map ? 0.92f : 0.64f);
   pad_uv_zeros();
 
   if (show_metal_back_face) {
@@ -602,8 +602,8 @@ void emit_lukas_hero_props(
     float h_scale,
     ClothingBuildResult& res) {
   // 1. Sharp 5-sided embroidered olive-green Union Council shield badge w/ gold border & double chevron
-  //    stitched cleanly ABOVE his left chest pocket (`+0.126f, 1.302f` — pixel-locked to Ref 1 overlay!)
-  emit_union_shield_patch(props, out_mesh, 0.126f, 1.302f, h_scale);
+  //    stitched cleanly ABOVE his left chest pocket (`+0.136f, 1.294f` — pixel-locked to Ref 1 overlay!)
+  emit_union_shield_patch(props, out_mesh, 0.136f, 1.294f, h_scale);
 
   // 2. Dark-brown saddle leather belt cinched strictly inside the open navy wool coat front gap (ZERO side poke-through!)
   (void)base_mesh;
@@ -694,12 +694,12 @@ void emit_hannah_stethoscope(
     const float a = 0.16f * kPi + u * 1.68f * kPi;
     const float drop_l = (u < 0.30f) ? (0.146f * h_scale * (1.0f - u / 0.30f)) : 0.0f;
     const float drop_r = (u > 0.70f) ? (0.152f * h_scale * (1.0f - (1.0f - u) / 0.30f)) : 0.0f;
-    const float trap_slope = 0.015f * h_scale * std::pow(std::max(0.0f, std::cos(a)), 0.70f);
-    const float x = na.cx + std::sin(a) * (na.rx + 0.016f * h_scale);
-    const float y = na.y_base + 0.005f * h_scale - trap_slope - (drop_l + drop_r);
-    float z = na.cz + std::cos(a) * (na.rz + 0.018f * h_scale);
-    if (std::cos(a) > 0.08f && y < 1.46f * h_scale) {
-      z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0075f * h_scale);
+    const float trap_slope = 0.012f * h_scale * std::pow(std::max(0.0f, std::cos(a)), 0.70f);
+    const float x = na.cx + std::sin(a) * (na.rx + 0.020f * h_scale);
+    const float y = na.y_base + 0.012f * h_scale - trap_slope - (drop_l + drop_r);
+    float z = na.cz + std::cos(a) * (na.rz + 0.021f * h_scale);
+    if (std::cos(a) > 0.02f && y < 1.515f * h_scale) {
+      z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0085f * h_scale);
     }
     steth.push_back({x, y, z});
   }

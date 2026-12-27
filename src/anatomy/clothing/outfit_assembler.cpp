@@ -76,14 +76,14 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
         gs.sleeve_min_y_h = 0.888f;
         gs.y_top_h = 1.478f;
-        gs.y_bottom_h = 0.972f;
+        gs.y_bottom_h = 1.005f;
         gs.offset_m = 0.0052f;
         gs.sleeve_ease_m = 0.0038f;
         gs.waist_flare_m = 0.0f;
         gs.hem_flare_m = 0.0f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
         gs.collar_clearance_m = 0.008f;
-        gs.ribbed_waist_hem = false;
+        gs.ribbed_waist_hem = true;
         break;
       case CharacterOutfitPreset::JonasArcticParkaKnit:
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
@@ -160,27 +160,27 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
         // 1B. Pushed-up snug olive waffle-knit thermal forearm sleeves tucked deeply inside white scrub short sleeve
-        //     (`offset_m = 0.0124f`, `sleeve_ease_m = 0.0112f` cleanly clears -84 deg flexed elbow with zero skin slits!)
+        //     (`offset 8.6 mm + ease 6.8 mm = 15.4 mm` clears flexed elbows cleanly while staying 12.5 mm INSIDE scrub sleeve!)
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
         therm_slv.y_top_h = 1.298f;
         therm_slv.sleeve_min_y_h = 0.988f;
-        therm_slv.offset_m = 0.0124f;
-        therm_slv.sleeve_ease_m = 0.0112f;
+        therm_slv.offset_m = 0.0086f;
+        therm_slv.sleeve_ease_m = 0.0068f;
         therm_slv.bunched_forearm_folds = true;
         therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
 
-        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (clears thermal sleeves cleanly!)
+        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (roomy open cuff over olive sleeve!)
         gs.v_neck = true; gs.v_neck_depth_m = 0.112f;
         gs.emit_vneck_trim = true;
         gs.belt_cinch_pleats = true;
         gs.emit_cuff_band = true;
         gs.y_top_h = 1.484f;
-        gs.sleeve_min_y_h = 1.225f;
+        gs.sleeve_min_y_h = 1.235f;
         gs.y_bottom_h = 0.878f;
         gs.offset_m = 0.0094f;
-        gs.sleeve_ease_m = 0.0128f;  // Smooth crisp clinical short-sleeve drape clearing pushed-up thermal cuff!
+        gs.sleeve_ease_m = 0.0185f;  // Generous crisp open clinical short-sleeve cuff clearing thermal sleeve cleanly!
         gs.fold_amp_m = 0.0040f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;

@@ -640,9 +640,9 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       // Subtle vertical precast concrete slab panel joints + gentle rainwater weathering streaks
       const float v_seam = 1.0f - smoothstep01(0.012f, 0.036f, std::fabs(std::sin(hit.pos.x * 1.35f + hit.pos.z * 1.15f))) * 0.34f;
       const float rain_strk = clamp01((env_vnoise3({hit.pos.x * 6.5f, hit.pos.y * 0.45f, hit.pos.z * 6.5f}) - 0.42f) * 1.5f);
-      // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.16`) stays cool concrete (`~0.24`),
+      // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.10`) stays cool deep shadow concrete (`~0.14`),
       // while sunlit left precast concrete facade (`u_uv ~ 0.88`) reaches bright pale limestone (`~0.95`)!
-      const V3 base = lerp3({0.16f, 0.165f, 0.17f}, {0.95f, 0.90f, 0.78f}, clamp01(hit.u_uv * 0.80f + n1 * 0.20f));
+      const V3 base = lerp3({0.11f, 0.115f, 0.12f}, {0.95f, 0.90f, 0.78f}, clamp01(hit.u_uv * 0.82f + n1 * 0.18f));
       sp.albedo = base * (0.78f + 0.22f * panel) * v_seam * (0.88f + 0.20f * (n2 - 0.5f)) *
                   (1.0f - 0.12f * rain_strk) * hit.ao;
       sp.roughness = 0.86f;
@@ -691,8 +691,8 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       // Authentic German institutional warm-cream clinic plaster wall (bright soft window bounce on BgRight!)
       // plus subtle acoustic drop-ceiling tile grid!
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({0.92f, 0.86f, 0.74f}, {0.98f, 0.92f, 0.80f}, n1) * hit.ao;
-      wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.93f, 0.90f, 0.84f}, dado_w);
+      V3 wall = lerp3({0.95f, 0.90f, 0.78f}, {1.00f, 0.95f, 0.84f}, n1) * hit.ao;
+      wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.94f, 0.91f, 0.85f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
         const float cz = std::fabs(std::sin(hit.pos.z * 5.2f));
@@ -728,7 +728,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
         sp.roughness = 0.40f;
         sp.spec_weight = 0.32f;
       } else {
-        sp.albedo = {0.74f, 0.75f, 0.76f};
+        sp.albedo = {0.84f, 0.85f, 0.86f};
         sp.roughness = 0.28f;
         sp.spec_weight = 0.42f;
       }
@@ -746,7 +746,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       win_tint = lerp3(win_tint, {0.74f, 0.69f, 0.61f}, ext_bldg * 0.48f);
       const float ext_dim = 1.0f - 0.36f * out_leaf - 0.26f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {2.42f * win_tint.x * ext_dim, 2.40f * win_tint.y * ext_dim, 2.30f * win_tint.z * ext_dim};
+      sp.emissive = {2.08f * win_tint.x * ext_dim, 2.06f * win_tint.y * ext_dim, 1.98f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
