@@ -83,7 +83,7 @@ bool snap_to_part_vertex(
     const V3& target,
     float max_dist_m,
     V3& out_pt,
-    V3* out_nrm = nullptr) {
+    V3* out_nrm) {
   const auto it = pm.find(name);
   if (it == pm.end() || !it->second.ok) return false;
   const auto& pt = skel.parts[it->second.part_idx];
@@ -140,7 +140,7 @@ float sample_pts_anterior_z(
     float y_q,
     float radius_xy,
     float fallback_z,
-    bool conservative_min = false) {
+    bool conservative_min) {
   if (pts.empty()) return fallback_z;
   const float r2 = radius_xy * radius_xy;
   double wsum = 0.0;

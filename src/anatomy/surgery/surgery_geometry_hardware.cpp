@@ -69,7 +69,7 @@ void raycast_mesh_line(const ProceduralBoneMesh& m, Vec3f orig, Vec3f dir, std::
 
 /// Samples exact outer cortical surface point along `out_dir` (and opposite far cortex if available).
 SurfaceProbe probe_bone_surface(const ProceduralBoneMesh& m, Vec3f orig, Vec3f out_dir,
-                                float fallback_thick_m = 0.024f) {
+                                float fallback_thick_m) {
   SurfaceProbe sp;
   const Vec3f d = norm3(out_dir);
   std::vector<RayHit> hits;
@@ -148,7 +148,7 @@ std::vector<PlateFrame> build_zero_clip_plate_frames(
     std::vector<Vec3f> spine,
     std::vector<Vec3f> normals,
     float half_w,
-    int smooth_passes = 2) {
+    int smooth_passes) {
   const size_t n = spine.size();
   std::vector<PlateFrame> frames(n);
   if (n < 2u || normals.size() != n) return frames;

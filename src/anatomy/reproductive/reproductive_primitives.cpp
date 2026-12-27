@@ -95,8 +95,8 @@ void append_smooth_tube(
     BoneMaterialKind mat,
     uint8_t ao_val,
     uint8_t j_pelv,
-    bool clip_x_neg = false,
-    float clip_x_plane = 0.0f) {
+    bool clip_x_neg,
+    float clip_x_plane) {
   const int nr = static_cast<int>(path.size());
   if (nr < 2 || segs < 5 || rx.size() != path.size() || ry.size() != path.size()) return;
   std::vector<V3> pts;
@@ -174,8 +174,8 @@ void append_round_tube(
     BoneMaterialKind mat,
     uint8_t ao_val,
     uint8_t j_pelv,
-    bool clip_x_neg = false,
-    float clip_x_plane = 0.0f) {
+    bool clip_x_neg,
+    float clip_x_plane) {
   append_smooth_tube(mesh, path, r, r, segs, mat, ao_val, j_pelv, clip_x_neg, clip_x_plane);
 }
 

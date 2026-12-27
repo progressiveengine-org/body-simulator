@@ -49,31 +49,40 @@ void main() {
     bgEdge = vec3(0.006, 0.008, 0.012); bgCenter = vec3(0.038, 0.044, 0.056); bgTop = vec3(0.012, 0.015, 0.022);
   }
   vec3 col = mix(mix(bgEdge, bgTop, vGrad * 0.55), bgCenter, spot * 0.92);
-  // Stage 4.38 Shallow-DOF 85mm f/2.0 Architectural & Atmospheric Bokeh Backdrop for natural daylight/cinematic presets!
+  // Stage 4.38 + 4.41 Shallow-DOF 85mm f/1.8 Photographic Location Bokeh Backdrop (ZERO sine-grid stripes!):
   if (uLightPreset == 4 || uLightPreset == 5 || uLightPreset == 6) {
-    // Soft out-of-focus architectural pillars / concrete bay depth + hazy upper window skylight
-    float bay = 0.5 + 0.5 * sin(vUv.x * 11.2 + 0.65) * cos(vUv.x * 4.3 - 0.4);
-    float wallTex = 0.5 + 0.5 * sin(vUv.x * 23.0 + vUv.y * 9.5) * cos(vUv.y * 17.0 - vUv.x * 6.0);
-    float skyBand = smoothstep(0.56, 0.96, vUv.y);
-    // Tasteful soft circular bokeh orbs in upper-left/right out-of-focus background
-    float b1 = exp(-pow(length((vUv - vec2(0.16, 0.78)) * vec2(1.0, 1.15)) / 0.14, 2.0));
-    float b2 = exp(-pow(length((vUv - vec2(0.84, 0.72)) * vec2(1.0, 1.15)) / 0.16, 2.0));
-    float b3 = exp(-pow(length((vUv - vec2(0.74, 0.84)) * vec2(1.0, 1.15)) / 0.11, 2.0));
+    // Organic smooth value-noise architectural wall falloff + asymmetric window light + natural aperture bokeh orbs
+    vec2 bp = vUv * vec2(3.4, 2.6);
+    vec2 bi = floor(bp), bf = fract(bp);
+    bf = bf * bf * (3.0 - 2.0 * bf);
+    float n00 = fract(sin(dot(bi + vec2(0.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+    float n10 = fract(sin(dot(bi + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+    float n01 = fract(sin(dot(bi + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+    float n11 = fract(sin(dot(bi + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+    float wallN = mix(mix(n00, n10, bf.x), mix(n01, n11, bf.x), bf.y);
+    // Soft out-of-focus architectural depth gradient (brighter on key-light left/top, calmer shadow right)
+    float sideGrad = smoothstep(0.05, 0.92, 1.0 - vUv.x * 0.65 + vUv.y * 0.35);
+    float skyBand = smoothstep(0.54, 0.98, vUv.y);
+    // Soft lens-aperture bokeh orbs with subtle cat's-eye corner soft edge
+    float b1 = 1.0 - smoothstep(0.02, 0.18, length((vUv - vec2(0.15, 0.80)) * vec2(1.0, 1.15)));
+    float b2 = 1.0 - smoothstep(0.02, 0.21, length((vUv - vec2(0.86, 0.72)) * vec2(1.0, 1.15)));
+    float b3 = 1.0 - smoothstep(0.02, 0.13, length((vUv - vec2(0.75, 0.85)) * vec2(1.0, 1.15)));
+    float b4 = 1.0 - smoothstep(0.02, 0.16, length((vUv - vec2(0.24, 0.64)) * vec2(1.0, 1.15)));
     if (uLightPreset == 4) {
-      // Overcast outdoor industrial courtyard / concrete wall bokeh (35mm Portra muted olive-slate!)
-      col *= (0.86 + 0.24 * bay) * (0.94 + 0.12 * wallTex);
-      col += vec3(0.055, 0.068, 0.082) * skyBand * (0.55 + 0.45 * bay);
-      col += vec3(0.042, 0.048, 0.054) * (b1 * 0.75 + b2 * 0.60 + b3 * 0.50);
+      // Overcast outdoor / north-window concrete courtyard bokeh (35mm Portra muted neutral-slate!)
+      col *= (0.84 + 0.24 * sideGrad) * (0.90 + 0.18 * wallN);
+      col += vec3(0.058, 0.070, 0.084) * skyBand * (0.50 + 0.50 * sideGrad);
+      col += vec3(0.036, 0.042, 0.048) * (b1 * 0.72 + b2 * 0.52 + b3 * 0.45 + b4 * 0.35);
     } else if (uLightPreset == 5) {
-      // Golden Hour warm sun-dappled horizon bokeh + cobalt zenith
-      col *= (0.82 + 0.28 * bay);
-      col += vec3(0.18, 0.105, 0.048) * (b1 * 0.90 + b2 * 0.65 + b3 * 0.75);
-      col += vec3(0.035, 0.055, 0.095) * skyBand * 0.65;
+      // Golden Hour warm sun-dappled foliage/horizon bokeh + cool cobalt zenith
+      col *= (0.80 + 0.28 * sideGrad) * (0.90 + 0.18 * wallN);
+      col += vec3(0.19, 0.112, 0.050) * (b1 * 0.88 + b2 * 0.60 + b3 * 0.72 + b4 * 0.48);
+      col += vec3(0.038, 0.058, 0.098) * skyBand * 0.68;
     } else {
-      // Baunatal Industrial Loft: soft clerestory skylight glow + warm practical tungsten bokeh orb!
-      col *= (0.78 + 0.30 * bay) * (0.93 + 0.14 * wallTex);
-      col += vec3(0.068, 0.078, 0.092) * skyBand * (0.40 + 0.60 * b1);
-      col += vec3(0.145, 0.088, 0.042) * (b2 * 0.75 + b3 * 0.40);
+      // Baunatal Industrial Loft: soft clerestory daylight window falloff + warm practical tungsten bokeh orb!
+      col *= (0.76 + 0.32 * sideGrad) * (0.88 + 0.22 * wallN);
+      col += vec3(0.072, 0.082, 0.096) * skyBand * (0.45 + 0.55 * b1);
+      col += vec3(0.150, 0.090, 0.044) * (b2 * 0.78 + b3 * 0.42);
     }
   }
   col *= uExposure;
@@ -211,45 +220,93 @@ void main() {
   if (nData.a < 0.05) { fragColor = vec4(1.0); fragGi = vec4(0.0); return; }
   vec3 p0 = viewPosFromDepth(vUv, d0);
   vec3 n0 = normalize(nData.xyz * 2.0 - 1.0);
-  vec3 up = abs(n0.z) < 0.92 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-  vec3 t1 = normalize(cross(up, n0)), t2 = cross(n0, t1);
+  vec3 vDir = normalize(-p0);
   float jitter = ign(gl_FragCoord.xy);
-  float rotA = jitter * 6.2831853, occ = 0.0;
-  vec3 giSum = vec3(0.0);
+  float jitter2 = ign(gl_FragCoord.xy + vec2(37.0, 17.0));
   float dec = max(uHdrDecode, 1e-4);
-  for (int i = 0; i < 16; ++i) {
-    float fi = float(i);
-    bool isMacro = (i >= 8);
-    float rad = isMacro ? uRadiusMacro : uRadiusMicro;
-    float th = fi * 2.39996323 + rotA;
-    float rH = sqrt((fi + 0.5) / 16.0) * (isMacro ? 1.0 : 0.85);
-    float zH = 0.14 + 0.84 * fract(fi * 0.61803399 + rotA * 0.15915);
-    vec3 dir = normalize(t1 * (cos(th) * rH) + t2 * (sin(th) * rH) + n0 * zH);
-    vec3 sp = p0 + dir * (rad * (0.28 + 0.72 * fract(fi * 0.381966 + rotA * 0.11)));
-    vec4 sc = uProj * vec4(sp, 1.0);
-    vec2 suv = (sc.xy / sc.w) * 0.5 + 0.5;
-    if (suv.x <= 0.002 || suv.x >= 0.998 || suv.y <= 0.002 || suv.y >= 0.998) continue;
-    float sd = texture(uDepthTex, suv).r;
-    if (sd >= 0.99992) continue;
-    vec3 diff = viewPosFromDepth(suv, sd) - p0;
-    float dist = length(diff);
-    float rangeW = 1.0 - smoothstep(rad * 0.55, rad * 1.45, dist);
-    float grazing = 1.0 - clamp(n0.z, 0.0, 1.0);
-    float bias = (isMacro ? 0.09 : 0.06) + 0.16 * grazing;
-    vec3 diffN = diff / max(dist, 1e-4);
-    float cosN = dot(n0, diffN);
-    occ += smoothstep(bias, 0.44, cosN) * rangeW * (isMacro ? 0.82 : 1.24);
-    // Stage 4.32 (v133) Half-Res Hemisphere-Integrated Multi-Bounce SSGI (real-scene warm skin & garment color bleed!)
-    if (uUseSsgi == 1 && rangeW > 0.01 && cosN > 0.04) {
-      vec3 nsRaw = texture(uNormTex, suv).xyz * 2.0 - 1.0;
-      float nsL = length(nsRaw);
-      vec3 ns = (nsL > 1e-4) ? (nsRaw / nsL) : -diffN;
-      float faceBack = smoothstep(-0.12, 0.48, dot(ns, -diffN));
-      vec3 sRad = min(texture(uColorTex, suv).rgb * dec, vec3(2.4));
-      giSum += sRad * (cosN * rangeW * (0.30 + 0.70 * faceBack) * (isMacro ? 1.18 : 0.82));
+
+  // Stage 4.41 Ground-Truth Horizon-Based Ambient Occlusion (GTAO — Jimenez et al., SIGGRAPH 2016) +
+  // Horizon-Integrated Multi-Bounce Colored SSGI:
+  // Evaluates exact analytical cosine-weighted horizon visibility across 4 rotated azimuth slices x 2 sides x 4 steps
+  // (32 fast depth taps, spanning both micro facial cavities & macro collar/chin/fold overhangs with ZERO silhouette halo!).
+  const float PI = 3.14159265359;
+  const float HALF_PI = 1.57079632679;
+  float projX = abs(uProj[0][0]) * 0.5;
+  float projY = abs(uProj[1][1]) * 0.5;
+  float depthZ = max(0.08, -p0.z);
+  float worldRad = clamp(mix(uRadiusMicro, uRadiusMacro, 0.68), 0.014, 0.14);
+  vec2 radUv = clamp(vec2(worldRad * projX / depthZ, worldRad * projY / depthZ), vec2(0.004), vec2(0.095));
+  float falloffStart = worldRad * 0.42;
+  float invFalloffSpan = 1.0 / max(worldRad * 0.92, 1e-4);
+
+  float visSum = 0.0;
+  vec3 giSum = vec3(0.0);
+  float giWsum = 0.0;
+  for (int sl = 0; sl < 4; ++sl) {
+    float phi = (float(sl) + jitter) * (PI * 0.25);
+    vec2 dir2 = vec2(cos(phi), sin(phi));
+    // Project surface normal n0 onto slice plane spanned by (vDir, sliceOrtho)
+    vec3 dirV = vec3(dir2.x, dir2.y, 0.0);
+    vec3 orthoDir = dirV - vDir * dot(dirV, vDir);
+    float oLen = length(orthoDir);
+    orthoDir = (oLen > 1e-4) ? (orthoDir / oLen) : vec3(1.0, 0.0, 0.0);
+    vec3 sliceN = normalize(cross(dirV, vDir));
+    vec3 projN = n0 - sliceN * dot(n0, sliceN);
+    float projNLen = max(length(projN), 1e-4);
+    float cosGamma = clamp(dot(projN / projNLen, vDir), -1.0, 1.0);
+    float sgnN = (dot(projN, orthoDir) >= 0.0) ? 1.0 : -1.0;
+    float gamma = sgnN * acos(cosGamma);
+
+    float maxCos[2];
+    maxCos[0] = -1.0;
+    maxCos[1] = -1.0;
+    for (int side = 0; side < 2; ++side) {
+      float sgn = (side == 0) ? 1.0 : -1.0;
+      float bestH = -1.0;
+      for (int st = 0; st < 4; ++st) {
+        // Quadratic radial clustering resolves BOTH 1.5 mm eyelid/nostril cavities AND 60 mm collar/jaw shadows!
+        float f = (float(st) + 0.28 + 0.65 * jitter2) / 4.0;
+        float rFrac = f * f * 0.72 + f * 0.28;
+        vec2 suv = vUv + dir2 * (sgn * rFrac) * radUv;
+        if (suv.x <= 0.002 || suv.x >= 0.998 || suv.y <= 0.002 || suv.y >= 0.998) break;
+        float sd = texture(uDepthTex, suv).r;
+        if (sd >= 0.99992) continue;
+        vec3 sp = viewPosFromDepth(suv, sd);
+        vec3 diff = sp - p0;
+        float dist = length(diff);
+        if (dist < 1e-4) continue;
+        float falloff = clamp((dist - falloffStart) * invFalloffSpan, 0.0, 1.0);
+        float cosH = dot(diff / dist, vDir) - 0.015;
+        float effCos = mix(cosH, -1.0, falloff * falloff);
+        bestH = max(bestH, effCos);
+        // Harvest physical colored multi-bounce SSGI along active hemisphere rays (warm skin & fabric bleed!)
+        if (uUseSsgi == 1 && falloff < 0.95) {
+          vec3 diffN = diff / dist;
+          float cosN = dot(n0, diffN);
+          if (cosN > 0.05) {
+            vec3 nsRaw = texture(uNormTex, suv).xyz * 2.0 - 1.0;
+            float nsL = length(nsRaw);
+            vec3 ns = (nsL > 1e-4) ? (nsRaw / nsL) : -diffN;
+            float faceBack = smoothstep(-0.10, 0.48, dot(ns, -diffN));
+            float wGi = cosN * (1.0 - falloff) * (0.30 + 0.70 * faceBack);
+            vec3 sRad = min(texture(uColorTex, suv).rgb * dec, vec3(2.4));
+            giSum += sRad * wGi;
+            giWsum += 1.0;
+          }
+        }
+      }
+      maxCos[side] = clamp(bestH, -1.0, 1.0);
     }
+    // Clamp horizon angles strictly inside surface tangent hemisphere [gamma - pi/2, gamma + pi/2]
+    float h1 = gamma + max(-acos(maxCos[1]) - gamma, -HALF_PI);
+    float h2 = gamma + min( acos(maxCos[0]) - gamma,  HALF_PI);
+    float a1 = -cos(2.0 * h1 - gamma) + cosGamma + 2.0 * h1 * sin(gamma);
+    float a2 = -cos(2.0 * h2 - gamma) + cosGamma + 2.0 * h2 * sin(gamma);
+    visSum += projNLen * 0.25 * (a1 + a2);
   }
-  float grazeFade = smoothstep(0.12, 0.34, clamp(n0.z, 0.0, 1.0));
+  float gtaoVis = clamp(visSum * 0.25, 0.0, 1.0);
+  float occ = clamp(1.0 - gtaoVis, 0.0, 1.0);
+  float grazeFade = smoothstep(0.10, 0.32, clamp(n0.z, 0.0, 1.0));
   float linDepth = clamp(-p0.z * 0.125, 0.0, 1.0);
 
   // Stage 4.20 + Phase G8 Dual-Scale Screen-Space Directional Contact Shadows (0.38..44 mm 16-tap raymarch):
@@ -288,8 +345,8 @@ void main() {
     }
   }
 
-  fragColor = vec4(clamp(1.0 - (occ / 16.0) * 2.08 * uStrength * nData.a * grazeFade, 0.14, 1.0), linDepth, contactVis, 1.0);
-  fragGi = vec4(clamp((giSum / 16.0) * nData.a * grazeFade, vec3(0.0), vec3(4.0)) / dec, 1.0);
+  fragColor = vec4(clamp(1.0 - occ * 1.18 * uStrength * nData.a * grazeFade, 0.12, 1.0), linDepth, contactVis, 1.0);
+  fragGi = vec4(clamp((giSum / max(giWsum, 12.0)) * 1.35 * nData.a * grazeFade, vec3(0.0), vec3(4.0)) / dec, 1.0);
 }
 )GLSL";
 

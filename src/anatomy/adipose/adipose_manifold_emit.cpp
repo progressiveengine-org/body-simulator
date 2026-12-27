@@ -114,8 +114,8 @@ void emit_unified_manifold_subset(
     int region_filter,  // -1 = all, 0 = torso only, 1 = limbs only
     bool hemisect_left_only,
     TissueMeshAccum& acc,
-    const std::vector<V3>* pts_fas_for_bevel = nullptr,
-    const MammaryCutWindow* cut_win = nullptr) {
+    const std::vector<V3>* pts_fas_for_bevel,
+    const MammaryCutWindow* cut_win) {
   const size_t nv = pts.size();
   const size_t nt = atlas.indices.size() / 3u;
   const uint8_t mat_u8 = static_cast<uint8_t>(mat);

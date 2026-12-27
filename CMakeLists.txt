@@ -149,7 +149,10 @@ add_library(bs_core STATIC
   src/anatomy/surgery/surgery_trauma_axial.cpp
   src/anatomy/skeleton_cranium22.cpp
   src/anatomy/skeleton_ossicles.cpp
-  src/anatomy/skeleton_pathology.cpp
+  src/anatomy/pathology/pathology_neoplastic.cpp
+  src/anatomy/pathology/pathology_musculoskeletal.cpp
+  src/anatomy/pathology/pathology_dental_enamel.cpp
+  src/anatomy/pathology/pathology_dental_restorative.cpp
   src/anatomy/skeleton_temporal_micro.cpp
   src/anatomy/skeleton_micro_bones.cpp
   src/anatomy/trabecular_mc.cpp

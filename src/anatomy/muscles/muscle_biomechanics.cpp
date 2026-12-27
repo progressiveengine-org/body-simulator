@@ -60,7 +60,7 @@ float evaluate_hill_muscle_force_n(
     f_pe = std::min(f_pe, 2.5f);
   }
 
-  const float cos_pen = std::cos(std::clamp(st.pennation_angle_deg, 0.0f, 55.0f) * kDeg2Rad);
+  const float cos_pen = std::cos(std::clamp(st.pennation_angle_deg, 0.0f, 55.0f) * muscle_detail::kDeg2Rad);
   const float active_n = st.is_aponeurosis ? 0.0f : (f_max * fatigue_cap * a * f_l * f_v * cos_pen);
   const float passive_n = f_max * f_pe * cos_pen;
 
@@ -350,49 +350,6 @@ bool MuscleBuildContext::build_atlas_bp3d() {
     res.states.push_back(std::move(st));
   }
 
-  // Helper: register a sculpted curved-sheet complement for the 4 groups omitted in BP3D 4.0
-  auto record_sheet_state = [&](const std::string& name, const char* ta2, const char* latin,
-                                MuscleRegionMask reg, bool is_apo, float rest_mm, float base_pcsa_cm2, float pen_deg) {
-    const auto [act, fat] = resolve_preset_activation(name, reg, is_apo);
-    const float l_eff = is_apo ? 1.0f : std::clamp(opts.strain_probe_l_norm - 0.22f * act, 0.62f, 1.55f);
-    const float bulge = is_apo ? 1.0f : std::clamp(1.0f / std::sqrt(std::max(0.55f, l_eff)), 0.86f, 1.26f);
-    MuscleMechanicalState st{};
-    st.name = name; st.ta2_code = ta2; st.latin_name = latin; st.region = reg;
-    st.is_aponeurosis = is_apo;
-    st.primary_material = is_apo ? BoneMaterialKind::DeepFasciaAponeurosis
-                                 : ((fat >= 0.55f) ? BoneMaterialKind::FatiguedStrainedMuscle : BoneMaterialKind::SkeletalMuscleBelly);
-    st.rest_mtu_length_mm = rest_mm;
-    st.optimal_fiber_length_mm = std::max(14.0f, rest_mm * 0.55f);
-    st.tendon_slack_length_mm = std::max(6.0f, rest_mm * 0.45f);
-    st.pennation_angle_deg = pen_deg;
-    st.pcsa_cm2 = base_pcsa_cm2 * smmi_area_ratio * sarcopenia_csa * (is_male ? 1.18f : 0.96f) * (st_scale * st_scale);
-    st.max_isometric_force_n = st.pcsa_cm2 * specific_tension_ncm2;
-    st.activation = act; st.norm_fiber_length = opts.strain_probe_l_norm; st.norm_fiber_velocity = opts.velocity_probe_norm;
-    st.compartment_fatigued = fat; st.compartment_active = std::min(act, 1.0f - fat);
-    st.compartment_resting = std::max(0.0f, 1.0f - fat - st.compartment_active);
-    st.belly_bulge_ratio = bulge;
-    const float vol_cm3 = is_apo ? 0.0f : (st.pcsa_cm2 * st.optimal_fiber_length_mm * 0.1f);
-    st.belly_mass_kg = std::max(0.02f, vol_cm3 * 0.00106f);
-    st.jiggle_stiffness_npm = 260.0f + 16.0f * st.pcsa_cm2;
-    st.total_tendon_force_n = evaluate_hill_muscle_force_n(
-        st, st.norm_fiber_length, st.norm_fiber_velocity, st.activation, ecm_col1,
-        &st.active_force_n, &st.passive_force_n);
-    if (name.find("Masseter") != std::string::npos || name.find("Temporalis") != std::string::npos) {
-      res.bilateral_jaw_bite_force_n += st.total_tendon_force_n * 0.62f;
-    }
-    res.total_muscle_volume_cm3 += vol_cm3;
-    ++res.total_muscles_built;
-    if (is_apo) ++res.aponeurosis_count;
-    else ++res.active_muscle_count;
-    res.states.push_back(std::move(st));
-  };
-
-
-
-
-
-
-
   // =================================================================================================
   // Sculpted anatomical complements for the groups omitted by BodyParts3D 4.0 (one region per file)
   // =================================================================================================
@@ -411,9 +368,11 @@ bool MuscleBuildContext::build_atlas_bp3d() {
   return true;
 }
 
+}  // namespace muscle_detail
+
 MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
     const ProceduralSkeleton& skel, const BodyGenome& genome, const MuscleBuildOptions& opts) {
-  MuscleBuildContext ctx(skel, genome, opts);
+  muscle_detail::MuscleBuildContext ctx(skel, genome, opts);
   ctx.initialize();
   if (ctx.build_atlas_bp3d()) return std::move(ctx.res);
 
@@ -428,11 +387,9 @@ MuscleAssemblyResult build_skeleton_muscles_and_fasciae(
   return std::move(ctx.res);
 }
 
-}  // namespace muscle_detail
-
 MuscleAssemblyResult attach_muscles_to_skeleton(
     ProceduralSkeleton& skel, const BodyGenome& genome, const MuscleBuildOptions& opts) {
-  auto res = muscle_detail::build_skeleton_muscles_and_fasciae(skel, genome, opts);
+  auto res = build_skeleton_muscles_and_fasciae(skel, genome, opts);
   const size_t start_idx = skel.parts.size();
   for (auto& m : res.meshes) {
     skel.parts.push_back(m);

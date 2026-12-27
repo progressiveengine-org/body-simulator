@@ -48,12 +48,12 @@ void TissueMeshAccum::append_sculpted_pad(
     uint8_t jb,
     float wa,
     BoneMaterialKind mat,
-    float wedge_taper = 0.0f,
-    float concave_back = 0.0f,
-    float lobule_amp = 0.05f,
-    float z_clamp_min = -1e9f,
-    float z_clamp_max = 1e9f,
-    uint8_t base_ao = 232u) {
+    float wedge_taper,
+    float concave_back,
+    float lobule_amp,
+    float z_clamp_min,
+    float z_clamp_max,
+    uint8_t base_ao) {
   const V3 eu = norm3(ax_u);
   V3 ev = ax_v - eu * dot3(ax_v, eu);
   if (len3(ev) < 0.1f) ev = cross3(eu, (std::fabs(eu.y) < 0.9f) ? V3{0.0f, 1.0f, 0.0f} : V3{1.0f, 0.0f, 0.0f});
@@ -155,8 +155,8 @@ void TissueMeshAccum::append_facial_compartment(
     uint8_t ja,
     uint8_t jb,
     float wa,
-    float shape_pow = 2.6f,
-    BoneMaterialKind mat_kind = BoneMaterialKind::SubcutaneousAdipose) {
+    float shape_pow,
+    BoneMaterialKind mat_kind) {
   constexpr int kR = 7;
   constexpr int kS = 24;
   const V3 eu = norm3(ax_u);
@@ -291,8 +291,8 @@ void TissueMeshAccum::append_curved_tube(
     uint8_t ja,
     uint8_t jb,
     float wa,
-    BoneMaterialKind mat = BoneMaterialKind::DeepFasciaAponeurosis,
-    float ampulla_bulge = 0.0f) {
+    BoneMaterialKind mat,
+    float ampulla_bulge) {
   constexpr int kSamp = 10;
   constexpr int kSegs = 7;
   const uint32_t v_base = static_cast<uint32_t>(mesh.positions.size() / 3u);

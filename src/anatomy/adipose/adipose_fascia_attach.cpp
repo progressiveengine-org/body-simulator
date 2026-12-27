@@ -21,7 +21,7 @@
 #include "anatomy/skeleton_rig.h"
 
 namespace bs::anatomy {
-namespace adipose_detail {
+using namespace adipose_detail;
 
 AdiposeFasciaResult attach_adipose_fascia_to_skeleton(
     ProceduralSkeleton& skel,
@@ -312,5 +312,4 @@ AdiposeFasciaAuditReport audit_adipose_fascia_anatomy(const ProceduralSkeleton& 
   return rep;
 }
 
-}  // namespace adipose_detail
 }  // namespace bs::anatomy

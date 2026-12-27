@@ -27,6 +27,7 @@
 #include "anatomy/skeleton_micro_bones.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
