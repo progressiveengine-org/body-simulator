@@ -157,9 +157,9 @@ bool eval_pt_textile_or_gear_material(
                           (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
       wv_u = poplin_x * 0.65f + wrk_x;
       wv_v = poplin_y * 0.65f + wrk_y;
-      base_c = base_c * (0.93f + 0.11f * wrk_base);
+      base_c = base_c * (0.93f + 0.11f * wrk_base) * V3{0.97f, 0.955f, 0.92f};
       custom_rough = 0.82f;
-      custom_sheen = 0.38f;
+      custom_sheen = 0.28f;
     } else if (m == M::ClothLayer2Trousers) {
       if (base_luma > 0.58f) {
         const float wrk_x = (tx_vnoise3(hit.pos * 20.0f + V3{0.4f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 20.0f)) * 3.6f;
@@ -392,9 +392,9 @@ bool eval_pt_textile_or_gear_material(
     } else {
       const Onb ob_m = Onb::from_normal(hit.n_shade);
       sp.bump_n = norm3(hit.n_shade + ob_m.t * (brush * 0.28f + micro_s * 0.22f));
-      sp.albedo = clamp_v3(V3{0.68f + brush, 0.69f + brush, 0.72f + brush}, 0.45f, 0.92f);
+      sp.albedo = clamp_v3(V3{0.78f + brush, 0.79f + brush, 0.82f + brush}, 0.52f, 0.94f);
       sp.metallic = 0.92f;
-      sp.roughness = std::clamp(0.24f + brush * 0.55f + micro_s * 0.35f, 0.15f, 0.37f);
+      sp.roughness = std::clamp(0.22f + brush * 0.55f + micro_s * 0.35f, 0.14f, 0.35f);
     }
     return true;
   }

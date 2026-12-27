@@ -617,7 +617,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
 
       // Base epidermal melanin variation (rich organic multi-frequency mottle + gentle natural sun-kissed T-zone!)
       float mel = 0.50f + (n_mac - 0.5f) * 0.17f + (n_med - 0.5f) * 0.11f + (n_fin - 0.5f) * 0.045f +
-                  (forehead_m * 0.036f + nose_bridge_m * 0.018f + malar_m * 0.028f) -
+                  (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f) -
                   lip.white_roll_01 * (0.045f + 0.055f * mel_shield);
 
       // Fine crisp multi-scale natural MC1R/IRF4 ephelides freckles (concentrated over nasal bridge & upper malar, Ref 2 & 3!)
@@ -892,8 +892,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // For females, arch gently UP at the mid-temples (`adu 0.032..0.11`) matching our organic rounded 3D hairline,
       // and soften follicular root darkness on fair light-blonde phenotypes (eliminates grey wig-tape edge!).
       const float fem_arch_v = (!p.is_male)
-                                   ? (0.018f + 0.022f * smoothstep01(0.032f, 0.075f, adu) *
-                                      (1.0f - smoothstep01(0.095f, 0.145f, adu)))
+                                   ? (0.011f + 0.016f * smoothstep01(0.022f, 0.068f, adu) *
+                                      (1.0f - smoothstep01(0.092f, 0.140f, adu)))
                                    : 0.0f;
       const float hl_v = 0.768f - 0.090f * smoothstep01(0.032f, 0.180f, adu) + fem_arch_v
                        + (n_mac - 0.5f) * 0.012f + (n_med - 0.5f) * 0.018f + (n_fin - 0.5f) * 0.008f;
@@ -985,7 +985,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
 
   // Parallel 3x3 Sobel tangent-space micro-relief gradient pass into `face_micro_rgba[0..1]`!
   // Scale finite difference by `R / 1536.0f` so physical slope `dh/du` stays resolution-invariant at 4K (4096) & 8K (8192)!
-  const float sobel_gain = 0.24f * (static_cast<float>(R) / 1536.0f);
+  const float sobel_gain = 0.30f * (static_cast<float>(R) / 1536.0f);
   auto eval_sobel_rows = [&](int y_begin, int y_end) {
     for (int py = y_begin; py < y_end; ++py) {
       const int ym = std::max(0, py - 1);
