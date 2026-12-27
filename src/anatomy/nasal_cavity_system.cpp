@@ -1418,17 +1418,18 @@ NasalMorphometryReport attach_nasal_cavity_to_skeleton(
         const float sgn = (si == 0) ? 1.0f : -1.0f;
         for (int vi = 0; vi < n_per_nostril; ++vi) {
           const uint32_t sd = 0x905Eu + static_cast<uint32_t>(si * 1009 + vi * 7919);
-          // Strictly inside BFAC0001 measured nostril lumen (`X in [4.0..10.8 mm], Y_rel in [-7.8..-5.0 mm], Z_rel in [-15.5..-8.8 mm]`)
+          // Strictly inside BFAC0001 nostril vestibule lumen; young adults stay deeply tucked inside cavity (ZERO nostril poke-out!)
+          const float young_tuck = 1.0f - smoothstep01(32.0f, 62.0f, static_cast<float>(genome.age_years));
           const float u_arc = rand01(sd + 1u);
-          const float x_loc = (0.0044f + 0.0052f * u_arc) * alar_sc * h_scale;
-          const float y_loc = ntip.y - (0.0052f + 0.0022f * rand01(sd + 2u)) * h_scale;
-          const float z_loc = ntip.z - (0.0092f + 0.0058f * rand01(sd + 3u)) * h_scale;
+          const float x_loc = (0.0042f + 0.0048f * u_arc) * alar_sc * h_scale;
+          const float y_loc = ntip.y - ((0.0052f - 0.0024f * young_tuck) + 0.0018f * rand01(sd + 2u)) * h_scale;
+          const float z_loc = ntip.z - ((0.0098f + 0.0032f * young_tuck) + 0.0054f * rand01(sd + 3u)) * h_scale;
           const V3 r0{mid_x + sgn * x_loc, y_loc, z_loc};
           // Point inward & gently downward inside the nostril lumen; only senior high-density vibrissae reach near rim
-          const float len_m = (0.0028f + 0.0036f * vib_d * (0.5f + 0.5f * rand01(sd + 4u))) * h_scale;
-          const V3 dir = norm3({-sgn * (0.35f + 0.30f * rand01(sd + 5u)),
-                                -0.82f - 0.12f * rand01(sd + 6u),
-                                0.14f * rand_signed(sd + 7u)});
+          const float len_m = (0.0016f + 0.0034f * vib_d * (1.0f - 0.58f * young_tuck) * (0.5f + 0.5f * rand01(sd + 4u))) * h_scale;
+          const V3 dir = norm3({-sgn * (0.48f + 0.30f * rand01(sd + 5u)),
+                                (-0.80f + 0.45f * young_tuck) - 0.10f * rand01(sd + 6u),
+                                -0.22f * young_tuck + 0.14f * rand_signed(sd + 7u)});
           const V3 p1 = r0 + dir * (len_m * 0.52f) + V3{-sgn * 0.0004f * h_scale, 0.0f, 0.0003f * h_scale};
           const V3 p2 = r0 + dir * len_m + V3{0.0f, -0.0004f * h_scale, 0.0002f * h_scale};
           const bool is_gray = (rand01(sd + 8u) < clamp01(params.vibrissae_gray_01));

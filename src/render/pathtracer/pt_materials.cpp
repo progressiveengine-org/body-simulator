@@ -322,16 +322,17 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // vs warm rose-tan male vermilion lips + broad pearly wet specular sheen across smooth lower-lip cushion!
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.32f, 0.82f, map_seb) * (1.0f - 0.62f * ger_el);
-        const float upper_lip_sh = smoothstep01(0.350f, 0.365f, hit.v_uv) * 0.20f;
-        const float lower_lip_hi = (1.0f - smoothstep01(0.346f, 0.358f, hit.v_uv)) * 0.055f;
-        const V3 fair_lip = lerp3(V3{0.66f, 0.35f, 0.45f}, V3{0.76f, 0.46f, 0.47f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.005f, 0.003f, 0.008f},
-                        skin_col * V3{0.62f, 0.35f, 0.44f}, smoothstep01(0.04f, 0.32f, mel));
+        const float upper_lip_sh = smoothstep01(0.349f, 0.362f, hit.v_uv) * 0.24f;
+        const float lower_lip_hi = (1.0f - smoothstep01(0.346f, 0.356f, hit.v_uv)) * 0.065f;
+        // Phase H10 Natural Cool Dusty-Rose Female Vermilion (`RGB 151/97/83` calibrated to 8K Col 4, zero orange-coral!)
+        const V3 fair_lip = lerp3(V3{0.63f, 0.29f, 0.34f}, V3{0.76f, 0.46f, 0.47f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.004f, 0.002f, 0.006f},
+                        skin_col * V3{0.60f, 0.32f, 0.39f}, smoothstep01(0.04f, 0.32f, mel));
         // Gentle rose shading inside hydrated lip creases (NEVER dark chapped cracks!)
         verm = verm * (0.88f + 0.15f * cav_occ) * (1.0f - upper_lip_sh + lower_lip_hi);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.95f, 0.89f, 0.92f}, lip_wet * 0.20f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.64f - 0.16f * is_male - 0.14f * ger_el));
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.72f - 0.22f * is_male - 0.14f * ger_el));
         // Broad smooth pearly wet reflection across lower-lip pillows matching 8K Column 4!
         const float crest_wet = lip_wet * (0.45f + 0.55f * smoothstep01(0.45f, 0.92f, cav_occ));
         sp.clearcoat_weight = 0.14f * lip_mask * cav_occ + 0.52f * crest_wet;
@@ -356,11 +357,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float crista_peak = smoothstep01(0.74f, 0.98f, cav_occ);
       rough = std::clamp(0.51f - 0.15f * oil_zone - 0.16f * lip_mask + 0.06f * (1.0f - cav_occ) + 0.09f * ger_el, 0.22f, 0.74f);
       sp.spec_weight = 0.43f * (0.68f + 0.32f * cav_occ);
-      // Velvety-satin real human epidermal sheen (softens grazing left-cheek plastic sheen while keeping nose/T-zone luminous!)
-      const float skin_oil_cc = clamp01((oil_zone * 0.44f + 0.08f * crista_peak) * (0.66f + 0.34f * cav_occ)) * (1.0f - lip_mask);
+      // Velvety dry-satin real human epidermal sheen (eliminates grazing left-cheek white plastic sparkle on `v188`!)
+      const float tzone_w = std::exp(-std::pow(adu / 0.048f, 2.0f)) * smoothstep01(0.42f, 0.50f, hit.v_uv);
+      const float cc_zone_mul = 0.58f + 0.42f * tzone_w;
+      const float skin_oil_cc = clamp01((oil_zone * 0.42f + 0.06f * crista_peak) * cc_zone_mul * (0.66f + 0.34f * cav_occ)) * (1.0f - lip_mask);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
-        sp.clearcoat_rough = std::clamp(0.28f - 0.07f * oil_zone - 0.03f * crista_peak + 0.07f * (1.0f - cav_occ), 0.17f, 0.35f);
+        sp.clearcoat_rough = std::clamp(0.34f - 0.07f * oil_zone - 0.03f * crista_peak + 0.06f * (1.0f - cav_occ), 0.24f, 0.40f);
       }
     } else {
       // Whole-body, neck, clavicle, forearm & hand analytical Beer-Lambert optics + dual-scale cristae micro-relief,
@@ -655,15 +658,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Natural unbleached European dark-honey / ash-blonde roots -> sunlit champagne-wheat ponytail & loose wisps!
       // Phase H8 UV Photo-Bleaching Ombre: preserves calibrated `HairCrown` roots (`ao ~ 0.42..0.62`) while lifting
       // sun-exposed ponytail lengths & loose ear tendrils (`ao ~ 0.64..0.98`) into warm natural blonde (`Ref 2 & 3`)!
-      const float hair_gain = 0.64f + 0.01f * ash_blonde;
-      const float root_depth = (0.24f + 0.03f * ash_blonde) +
-                               (0.68f - 0.02f * ash_blonde) * std::pow(scalp_ao, 0.94f);
+      // Luminous warm golden-honey Nordic blonde crown & temple roots (`ash_blonde` = Hannah; Lukas `ash_blonde = 0` untouched!)
+      const float hair_gain = 0.64f + 0.20f * ash_blonde;
+      const float root_depth = (0.24f + 0.18f * ash_blonde) +
+                               (0.68f - 0.14f * ash_blonde) * std::pow(scalp_ao, 0.90f);
       const float tail_bleach = smoothstep01(0.62f, 0.96f, hit.ao) * ash_blonde * 0.48f;
       const float tip_lift = smoothstep01(0.42f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde) + tail_bleach;
-      const float sun_gold = std::max(0.0f, mel_var) * (0.38f + 0.28f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.38f + 0.32f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;
-      const float hb_g_mul = 1.0f - 0.025f * ash_blonde;
-      const float hb_b_mul = 1.0f - 0.18f * ash_blonde;
+      const float hb_g_mul = 1.0f - 0.020f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.24f * ash_blonde;
       V3 jittered{
           base_h.x * blonde_boost * root_depth * (1.0f + 0.82f * mel_var + tip_lift * 1.06f + sun_gold * 1.18f),
           base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.76f * mel_var + tip_lift * 1.00f + sun_gold * 0.98f),
@@ -690,8 +694,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     // Phase H7 Cuticle Weathering Gradient: sleek smooth intact cuticles near scalp crown (`ao ~ 0.45`)
     // gradually softening toward weathered ponytail/lock tips (`ao ~ 0.95`)!
     const float tip_weath = smoothstep01(0.45f, 0.96f, hit.ao) * 0.065f;
-    sp.roughness = std::clamp(opt.hair.hair_params[2] + tip_weath + 0.05f * strand_var, 0.16f, 0.46f);
-    sp.spec_weight = (m == M::HairVellusPeachFuzz) ? 0.12f : 0.40f;
+    sp.roughness = (m == M::HairVellusPeachFuzz)
+                       ? 0.58f
+                       : std::clamp(opt.hair.hair_params[2] + tip_weath + 0.05f * strand_var, 0.16f, 0.46f);
+    sp.spec_weight = (m == M::HairVellusPeachFuzz) ? 0.04f : 0.40f;
     return sp;
   }
 

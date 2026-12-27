@@ -171,9 +171,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       push_tri(a, post_idx, b);
     }
 
-    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, delicate tucked coral-pink medial canthus nestled in inner corner!)
-    const V3 car_c = ec + V3{-s * 0.0124f * st_scale, -0.0016f * st_scale, 0.0086f * st_scale};
-    const float crx = 0.00155f * st_scale, cry = 0.00125f * st_scale, crz = 0.00135f * st_scale;
+    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, seated 0.1 mm inside lower-medial V-shaped lacrimal corner!)
+    const V3 car_c = ec + V3{-s * 0.0140f * st_scale, -0.0031f * st_scale, 0.0086f * st_scale};
+    const float crx = 0.00145f * st_scale, cry = 0.00120f * st_scale, crz = 0.00130f * st_scale;
     constexpr int kCU = 6, kCV = 10;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {
@@ -237,7 +237,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kMU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
-        const float x_off = s * (-0.0092f + 0.0188f * u) * st_scale;
+        const float x_off = s * (-0.0100f + 0.0202f * u) * st_scale;
         const float arc = std::sin(u * kPi);
         const float y_off = (-0.0046f - 0.0019f * arc) * st_scale;
         const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00055f * st_scale;
@@ -269,7 +269,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t wl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kWU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
-        const float x_off = s * (-0.0094f + 0.0192f * u) * st_scale;
+        const float x_off = s * (-0.0102f + 0.0206f * u) * st_scale;
         const float arc = std::sin(u * kPi);
         const float y_back = (-0.0048f - 0.0019f * arc) * st_scale;
         const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) - 0.00010f * st_scale;
@@ -303,7 +303,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t uw_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kUWU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kUWU);
-        const float x_off = s * (-0.0094f + 0.0192f * u) * st_scale;
+        const float x_off = s * (-0.0102f + 0.0206f * u) * st_scale;
         const float arc = std::sin(u * kPi);
         const float y_back = (0.0044f + 0.0020f * arc) * st_scale;
         const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00010f * st_scale;

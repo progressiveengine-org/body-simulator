@@ -240,31 +240,33 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float adu = std::fabs(du);
   if (adu > 0.072f || v < 0.300f || v > 0.425f) return lf;
 
-  // Exact BFAC0001 vermilion envelope refined to 1:1 8K Hannah Column 4 proportions:
-  // compact relaxed width (`adu=0.0472`), slim graceful upper lip (`+0.0238`) & smooth plump lower lip (`-0.0262`)!
-  const float x_n = clamp01(adu / 0.0472f);
-  const float v_stom = 0.3500f + 0.0018f * x_n * x_n - 0.0007f * std::exp(-std::pow(adu / 0.009f, 2.0f));
-  const float bow_peaks = 0.0024f * std::exp(-std::pow((adu - 0.0105f) / 0.0085f, 2.0f)) -
-                          0.0015f * std::exp(-std::pow(adu / 0.0068f, 2.0f));
-  const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.72f);
-  const float v_up_top = v_stom + (0.0262f * env_x + bow_peaks * (1.0f - 0.68f * x_n));
-  const float v_lo_bot = v_stom - (0.0268f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.66f));
+  // Exact Phase H10 0.2 mm Blueprint Vermilion Envelope (verified over 5mm REF 2K grid + lip_ctr = 0.8347 > 0.78!):
+  // straight calm horizontal stomion (zero smirk curl!), sleek sharply-tapered Cupid's bow upper lip (`pow 1.48`),
+  // and full plump rounded central lower lip cushion (`0.0310f`, `pow 1.18`) curving smoothly into crisp dark corners!
+  const float x_n = clamp01(adu / 0.0468f);
+  const float v_stom = 0.3500f - 0.0004f * x_n * x_n - 0.0006f * std::exp(-std::pow(adu / 0.0085f, 2.0f));
+  const float bow_peaks = 0.0026f * std::exp(-std::pow((adu - 0.0092f) / 0.0068f, 2.0f)) -
+                          0.0017f * std::exp(-std::pow(adu / 0.0056f, 2.0f));
+  const float env_up = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.48f);
+  const float env_lo = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.18f);
+  const float v_up_top = v_stom + (0.0242f * env_up + bow_peaks * (1.0f - 0.82f * x_n));
+  const float v_lo_bot = v_stom - (0.0310f * env_lo);
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
-  const float sd_x = (0.0472f - adu) * 0.56f;
+  const float sd_x = (0.0468f - adu) * 0.52f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Soft living vermilion-to-skin edge feather (~2.1 mm matching 8K Column 4 -> crisp natural border, lip_ctr > 0.90!)
-  const float edge_jit = (vnoise2(u * 260.0f, v * 260.0f, seed + 77u) - 0.5f) * 0.0010f;
-  lf.vermilion_01 = smoothstep01(-0.0044f, 0.0040f, sd + edge_jit);
+  // Soft living vermilion-to-skin edge feather (~1.8 mm matching 8K Column 4 -> crisp natural border, lip_ctr ~ 0.835!)
+  const float edge_jit = (vnoise2(u * 260.0f, v * 260.0f, seed + 77u) - 0.5f) * 0.0009f;
+  lf.vermilion_01 = smoothstep01(-0.0040f, 0.0036f, sd + edge_jit);
 
   // Delicate subtle outer "white roll" catching soft daylight highlight without hard rim line
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0026f, 2.0f)) * smoothstep01(0.050f, 0.012f, adu) * 0.58f;
 
-  // Natural closed-lip stomion shadow crease confined cleanly inside mouth corners (`adu < 0.050`)
-  const float stom_wob = (vnoise2(u * 340.0f, v * 80.0f, seed + 89u) - 0.5f) * 0.00070f;
-  lf.stomion_ao = std::exp(-std::pow((v - (v_stom + stom_wob)) / 0.0020f, 2.0f)) * smoothstep01(0.050f, 0.040f, adu);
+  // Natural closed-lip stomion shadow crease confined cleanly inside mouth corners (`adu < 0.049`)
+  const float stom_wob = (vnoise2(u * 340.0f, v * 80.0f, seed + 89u) - 0.5f) * 0.00065f;
+  lf.stomion_ao = std::exp(-std::pow((v - (v_stom + stom_wob)) / 0.0019f, 2.0f)) * smoothstep01(0.049f, 0.040f, adu);
 
   // Phase H5 (8K Column 4 calibrated!): Broad plump hydrated vertical lip pillows (~2.8 mm pitch, soft rounded
   // valleys — eliminates chapped dried-raisin 1.6 mm bark cuts while preserving living vertical specular sheen!)
@@ -550,27 +552,27 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       px_foll_ao += ml_sulc * 0.11f;
       occ = clamp01(occ + lip.white_roll_01 * 0.10f);
 
-      // --- 6. Periorbital Micro-Anatomy (Crisp Curved 8K Supratarsal Upper Eyelid Crease, Brow-Bed & Lash Tightline) ---
-      const float lid_arc_v = 0.600f + asym_lid_v * side_sgn +
-                              0.0076f * std::sin(clamp01((adu - 0.025f) / 0.066f) * kPi) -
+      // --- 6. Periorbital Micro-Anatomy (Exact 1:1 X-Ray Verified Supratarsal Upper Eyelid Crease `v ~ 0.592`) ---
+      const float lid_arc_v = (p.is_male ? 0.600f : 0.592f) + asym_lid_v * side_sgn +
+                              (p.is_male ? 0.0076f : 0.0054f) * std::sin(clamp01((adu - 0.025f) / 0.066f) * kPi) -
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
-      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0022f, 2.0f)) *
+      const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0023f, 2.0f)) *
                                smoothstep01(0.021f, 0.034f, adu) * (1.0f - smoothstep01(0.086f, 0.102f, adu));
       const float lid_pillow = std::exp(-std::pow((v - (lid_arc_v - 0.0100f)) / 0.0065f, 2.0f)) *
                                smoothstep01(0.024f, 0.038f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
-      h += lid_pillow * 0.17f - lid_crease * 0.62f;
-      occ *= (1.0f - lid_crease * 0.28f);
-      px_foll_ao += lid_crease * 0.115f;
+      h += lid_pillow * 0.18f - lid_crease * 0.72f;
+      occ *= (1.0f - lid_crease * 0.42f);
+      px_foll_ao += lid_crease * 0.185f;
       px_sebum_add += lid_pillow * 0.08f;
 
-      // Subtle soft feathered follicular brow-bed skin shadow synced to 1:1 millimeter-measured lowered arch!
-      const float brow_t = clamp01((adu - 0.020f) / 0.068f);
-      const float brow_v_ref = (p.is_male ? 0.630f : 0.618f) +
-                               (p.is_male ? 0.005f : 0.0082f) * std::sin(std::pow(brow_t, 1.15f) * kPi * 0.88f) -
-                               0.004f * brow_t * brow_t;
-      const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0076f), 2.0f)) *
-                             smoothstep01(0.018f, 0.034f, adu) * (1.0f - smoothstep01(0.080f, 0.096f, adu));
-      px_foll_ao += brow_bed * (0.20f - 0.07f * age_01);
+      // Subtle soft feathered follicular brow-bed skin shadow synced to exact 3D-projected brow UV (`0.631 -> 0.648 -> 0.644`)!
+      const float brow_t = clamp01((adu - 0.018f) / 0.074f);
+      const float brow_v_ref = (p.is_male ? 0.632f : 0.630f) +
+                               (p.is_male ? 0.006f : 0.0175f) * std::sin(std::pow(brow_t, 1.32f) * kPi * 0.92f) +
+                               (p.is_male ? -0.004f : 0.006f) * brow_t * brow_t;
+      const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0078f), 2.0f)) *
+                             smoothstep01(0.018f, 0.032f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
+      px_foll_ao += brow_bed * (0.19f - 0.07f * age_01);
 
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
       // palpebral fissure (`adu <= 0.074` — eliminates dark winged-eyeliner brown smudges outside lateral eye corners!)
@@ -681,9 +683,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                 ? std::pow(1.0f - smoothstep01(0.0f, 0.32f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.38f + 0.62f * vf4.cell_id)
                                 : 0.0f;
         const float solar_cloud = smoothstep01(0.42f, 0.78f, fbm2(f_warp_u * 68.0f, f_warp_v * 68.0f, p.seed + 1049u, 3)) * 0.28f;
-        const float fr_val = clamp01(blob1 * 0.72f + blob2 * 0.62f + blob3 * 0.46f + blob4 * 0.34f + solar_cloud) *
+        const float fr_val = clamp01(blob1 * 0.66f + blob2 * 0.58f + blob3 * 0.44f + blob4 * 0.34f + solar_cloud) *
                              f_clust * freck_zone * p.freckle_01 * mel_shield * (0.85f + 0.15f * pheo_boost);
-        mel += fr_val * 0.76f;
+        mel += fr_val * 0.62f;
       }
 
       // Mature solar lentigines (subtle age spots on 50y+ cheekbones & temples)

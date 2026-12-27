@@ -465,13 +465,13 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             const uint32_t vi = fh_verts[(static_cast<size_t>(bi) * 374761393u) % fh_verts.size()];
             const V3 rn = f_nrm[vi];
             const float ax = std::fabs(f_pos[vi].x) / h_scale;
-            const float lat_f = 1.0f - smoothstep01(0.052f, 0.076f, ax);
-            const float temp_rc = 0.0042f * smoothstep01(0.026f, 0.048f, ax) * (1.0f - smoothstep01(0.056f, 0.076f, ax));
-            const float oval_c = (0.0096f * (1.0f - smoothstep01(0.014f, 0.066f, ax)) + temp_rc) * lat_f;
+            const float lat_f = 1.0f - smoothstep01(0.058f, 0.080f, ax);
+            const float temp_rc = 0.0115f * smoothstep01(0.022f, 0.050f, ax) * (1.0f - smoothstep01(0.058f, 0.080f, ax));
+            const float oval_c = (0.0225f * (1.0f - smoothstep01(0.012f, 0.066f, ax)) + temp_rc) * lat_f;
             const float arch_m = (oval_c +
                                   0.0012f * std::sin(f_pos[vi].x * 110.0f + 0.7f) * lat_f +
                                   rand_signed(bseed + 1u) * 0.0016f) * h_scale;
-            const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - rn * dot3(V3{0.0f, 0.56f, -0.83f}, rn));
+            const V3 up_back = norm3(V3{0.0f, 0.68f, -0.73f} - rn * dot3(V3{0.0f, 0.68f, -0.73f}, rn));
             const V3 lat_j = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
             V3 r0 = f_pos[vi] + up_back * (arch_m + 0.0018f * h_scale) + lat_j * (rand_signed(bseed + 2u) * 0.0030f * h_scale);
             r0 = collider.push_outside(r0, -0.00010f * h_scale);

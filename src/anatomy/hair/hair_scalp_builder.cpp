@@ -72,9 +72,9 @@ void HairBuildState::build_scalp_layer() {
           const float fw = static_cast<float>(atlas->follicles[vi * 4u]) / 255.0f;
           const float edge_t = smoothstep01(min_fw, min_fw + 0.26f, fw);
           // Tuck anterior forehead border & preauricular temple border beneath skin while keeping the TOP CROWN
-          // solidly backed on HighPonytail (eliminates the bare dark skin crack at Hannah's top-center crown!)
-          const float front_z0 = (cfg.gather == GatherKind::HighPonytail) ? 0.040f : 0.016f;
-          const float front_recess = smoothstep01(head_c.z + front_z0 * h_scale, head_c.z + 0.068f * h_scale, f_pos[vi].z);
+          // Recess solid scalp cap cleanly behind Hannah's raised 1:1 open 68 mm oval hairline (zero dark forehead band!)
+          const float front_z0 = (cfg.gather == GatherKind::HighPonytail) ? 0.022f : 0.016f;
+          const float front_recess = smoothstep01(head_c.z + front_z0 * h_scale, head_c.z + 0.054f * h_scale, f_pos[vi].z);
           const float temp_recess = smoothstep01(ear_z_ant - 0.012f * h_scale, ear_z_ant + 0.022f * h_scale, f_pos[vi].z) *
                                     (1.0f - smoothstep01(head_c.y + 0.044f * h_scale, head_c.y + 0.086f * h_scale, f_pos[vi].y));
           float rec_tuck = 0.0f;
@@ -503,15 +503,15 @@ void HairBuildState::build_scalp_layer() {
           const float ax = std::fabs(p.x) / h_scale;
           // 1:1 millimeter-calibrated oval female forehead hairline (10mm grid audit: brings hairline down -8.7 mm
           // from -88 mm to REF -77 mm while preserving organic rounded female forehead edge!)
-          // Phase H8 1:1 Open 68 mm Oval Female Forehead + Soft Curved Temporal Recess (`v187` 10mm grid & 8K temple audit!):
-          const float lat_fade = 1.0f - smoothstep01(0.052f, 0.076f, ax);
-          const float temp_recess_c = 0.0042f * smoothstep01(0.026f, 0.048f, ax) * (1.0f - smoothstep01(0.056f, 0.076f, ax));
-          const float oval_curve = (0.0096f * (1.0f - smoothstep01(0.014f, 0.066f, ax)) + temp_recess_c) * lat_fade;
+          // Phase H9 1:1 X-Ray Verified Open Oval Female Forehead (+22.5 mm center + 11.5 mm curved temple arch!):
+          const float lat_fade = 1.0f - smoothstep01(0.058f, 0.080f, ax);
+          const float temp_recess_c = 0.0115f * smoothstep01(0.022f, 0.050f, ax) * (1.0f - smoothstep01(0.058f, 0.080f, ax));
+          const float oval_curve = (0.0225f * (1.0f - smoothstep01(0.012f, 0.066f, ax)) + temp_recess_c) * lat_fade;
           const float arch_m = (oval_curve +
                                 (0.0020f * std::sin(p.x * 78.0f + 0.7f) +
                                  0.0012f * std::cos(p.x * 195.0f - 0.5f) +
                                  0.0007f * std::sin(p.x * 370.0f + 1.2f)) * lat_fade) * fz * h_scale;
-          const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - n * dot3(V3{0.0f, 0.56f, -0.83f}, n));
+          const V3 up_back = norm3(V3{0.0f, 0.68f, -0.73f} - n * dot3(V3{0.0f, 0.68f, -0.73f}, n));
           return up_back * arch_m;
         };
 

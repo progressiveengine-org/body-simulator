@@ -448,10 +448,10 @@ void FaceHeadState::build_oral_cavity_layer() {
     auto emit_gingiva_arch = [&](bool is_upper) {
       constexpr int kU = 18, kV = 8;
       const uint8_t jid = is_upper ? 4u : 5u;
-      const float y_c = mouth_ctr.y + (is_upper ? 0.0085f : -0.0095f) * h_scale;
-      const float z_back = mouth_ctr.z - 0.042f * h_scale;
-      const float rx = 0.027f * h_scale, rz = 0.031f * h_scale;
-      const float tr = 0.0048f * h_scale;
+      const float y_c = mouth_ctr.y + (is_upper ? 0.0075f : -0.0075f) * h_scale;
+      const float z_back = mouth_ctr.z - 0.0455f * h_scale;
+      const float rx = (is_male ? 0.0265f : 0.0235f) * h_scale, rz = 0.0295f * h_scale;
+      const float tr = 0.0042f * h_scale;
       const uint32_t vb = static_cast<uint32_t>(oral.positions.size() / 3u);
       for (int iu = 0; iu <= kU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kU);
