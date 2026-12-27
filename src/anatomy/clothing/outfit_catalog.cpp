@@ -90,8 +90,8 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
   ClothShaderUniforms u{};
   switch (preset) {
     case CharacterOutfitPreset::LukasCouncilCoat:
-      u.cloth_color0 = {0.022f, 0.028f, 0.044f, 0.36f};   // Rich weathered charcoal-slate navy boiled wool coat (Ref 1!)
-      u.cloth_color1 = {0.145f, 0.150f, 0.154f, 0.82f};   // Salt-and-pepper heather-grey marl wool sweater (Ref 1!)
+      u.cloth_color0 = {0.012f, 0.016f, 0.030f, 0.36f};   // Deep weathered charcoal-navy boiled wool coat (Ref 1!)
+      u.cloth_color1 = {0.072f, 0.076f, 0.080f, 0.82f};   // Medium charcoal salt-and-pepper heather-grey marl sweater (Ref 1!)
       u.cloth_color2 = {0.024f, 0.040f, 0.078f, 0.55f};   // Whiskered faded dark indigo denim jeans
       u.cloth_color3 = {0.065f, 0.135f, 0.058f, 0.32f};   // Dark forest-olive & gold embroidered Union council shield
       break;

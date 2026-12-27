@@ -563,8 +563,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         // Trim tailored European boiled-wool work coat (wider open front showing marled grey knit sweater like Ref 1!)
         os.y_bottom_h = 0.835f; os.y_top_h = 1.492f; os.sleeve_min_y_h = 0.858f;
         os.open_front = true; os.front_gap_m = 0.068f;
-        os.offset_m = 0.0168f; os.sleeve_ease_m = 0.0088f;
-        os.waist_flare_m = 0.009f; os.hem_flare_m = 0.012f;
+        os.offset_m = 0.0132f; os.sleeve_ease_m = 0.0052f;
+        os.waist_flare_m = 0.007f; os.hem_flare_m = 0.010f;
         os.fold_amp_m = 0.0056f;
         os.emit_cuff_band = true;
         os.emit_lapel_buttons = true;

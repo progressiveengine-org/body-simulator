@@ -193,7 +193,7 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 8.26f;
       const float pdf = std::clamp(0.95f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      return {dir, {3.15f, 3.18f, 3.16f}, pdf, std::max(0.05f, d - 0.10f)};
+      return {dir, {2.75f, 2.78f, 2.76f}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.98f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);

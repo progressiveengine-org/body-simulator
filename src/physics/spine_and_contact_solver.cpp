@@ -1062,17 +1062,17 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "lukas_courtyard_clipboard" || preset_name == "lukas_ref" || preset_name == "lukas_courtyard") {
-    // Reference Photo 1 (#01 Lukas Weber): upright courtyard stance, right elbow bent ~78 deg cradling
-    // wooden German street-map clipboard cleanly against lower torso/waist, left arm relaxed beside hip radio!
+    // Reference Photo 1 (#01 Lukas Weber): upright courtyard stance, poised +9.5 deg head turn toward viewer's right
+    // with level-tucked chin (+5 deg hides staring nostrils!), right elbow bent ~82 deg cradling birch map clipboard!
     out_root_rot_deg  = { 0.4f, -5.5f,  0.8f};
     out_euler_deg[1]  = { 0.0f,  1.2f, -0.5f};
     out_euler_deg[2]  = { 0.5f,  2.0f, -0.6f};
-    out_euler_deg[3]  = {-1.2f,  3.5f, -0.8f};
-    out_euler_deg[4]  = {-2.0f,  6.2f, -1.0f};
+    out_euler_deg[3]  = { 2.2f, -3.5f, -0.6f};
+    out_euler_deg[4]  = { 2.8f, -9.5f, -0.8f};
     out_euler_deg[8]  = { 2.0f, -2.0f, -4.5f};   // Left arm (viewer's RIGHT) relaxed naturally beside hip radio
-    out_euler_deg[9]  = {-12.0f, 20.0f, -2.0f};  // Right upper arm (viewer's LEFT) angled cleanly forward
+    out_euler_deg[9]  = {-16.0f, 22.0f, -2.0f};  // Right upper arm (viewer's LEFT) angled cleanly forward
     out_euler_deg[10] = {-10.0f, 0.0f,   0.0f};
-    out_euler_deg[11] = {-72.0f, 0.0f,   0.0f};  // Right elbow flexed across waist holding wooden clipboard
+    out_euler_deg[11] = {-82.0f, 0.0f,   0.0f};  // Right elbow flexed across lower chest holding birch clipboard
     out_euler_deg[14] = { 0.0f,  2.0f,   1.5f};
     out_euler_deg[15] = {-2.5f, -3.5f,  -2.0f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
@@ -1080,13 +1080,13 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "hannah_clinic_hip_clipboard" || preset_name == "hannah_ref1" || preset_name == "hannah_hip") {
-    // Reference Photo 2 (#07 Hannah Moeller #1): calm frontal infirmary stance, direct gaze, right arm relaxed
-    // straight along hip beside blue nitrile gloves, left arm tucked cleanly cradling aluminum clipboard!
+    // Reference Photo 2 (#07 Hannah Moeller #1): calm frontal infirmary stance, poised tucked chin (+5.4 deg) & delicate
+    // 1.4 deg head tilt, right arm relaxed along hip beside blue nitrile gloves, left arm cradling aluminum clipboard!
     out_root_rot_deg  = { 0.4f,  1.5f, -0.8f};
     out_euler_deg[1]  = { 0.0f, -0.5f,  0.5f};
     out_euler_deg[2]  = { 0.4f, -0.5f,  0.6f};
-    out_euler_deg[3]  = {-0.5f, -0.5f,  0.4f};
-    out_euler_deg[4]  = { 0.0f, -1.0f,  0.4f};
+    out_euler_deg[3]  = { 2.4f, -1.5f,  0.8f};
+    out_euler_deg[4]  = { 3.0f, -6.5f,  1.4f};
     out_euler_deg[8]  = { -6.0f,-14.0f, -3.5f};  // Left arm (viewer's RIGHT) tucked cleanly inside 3:4 frame
     out_euler_deg[9]  = {  2.0f,  3.0f,  4.5f};  // Right arm (viewer's LEFT) gently adducted straight down by hip!
     out_euler_deg[10] = {-32.0f,  0.0f,  0.0f};
@@ -1098,17 +1098,17 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "hannah_clinic_chest_clipboard" || preset_name == "hannah_ref2" || preset_name == "hannah_chest") {
-    // Reference Photo 3 (#07 Hannah Moeller #2): calm frontal infirmary stance, both forearms brought gently
-    // together across upper waist cradling compact diagonal brushed-aluminum clipboard cleanly below stethoscope!
+    // Reference Photo 3 (#07 Hannah Moeller #2): calm frontal infirmary stance, poised level chin tuck (+5.6 deg),
+    // both forearms brought neatly inward so right & left fingers clasp cleanly onto tilted brushed-aluminum clipboard!
     out_root_rot_deg  = { 0.4f,  0.0f,  0.0f};
     out_euler_deg[1]  = { 0.0f,  0.0f,  0.0f};
     out_euler_deg[2]  = { 0.5f,  0.0f,  0.0f};
-    out_euler_deg[3]  = {-0.5f,  0.0f,  0.0f};
-    out_euler_deg[4]  = { 0.5f,  0.0f,  0.0f};
-    out_euler_deg[8]  = {-12.0f,-44.0f,  8.0f};  // Left upper arm adducted gently inward so hands clasp at center-bottom
-    out_euler_deg[9]  = {-12.0f, 44.0f, -8.0f};  // Right upper arm mirrored inward cradling tilted aluminum clipboard
-    out_euler_deg[10] = {-74.0f,  0.0f,  0.0f};  // Left forearm resting low across bottom-center edge (Ref 3!)
-    out_euler_deg[11] = {-76.0f,  0.0f,  0.0f};  // Right forearm cradling clipboard from below beside left fingers!
+    out_euler_deg[3]  = { 2.6f,  0.0f,  0.0f};
+    out_euler_deg[4]  = { 3.0f,  0.0f,  0.0f};
+    out_euler_deg[8]  = {-15.0f,-52.0f, 11.0f};  // Left upper arm adducted inward so left fingers clasp bottom-right edge
+    out_euler_deg[9]  = {-15.0f, 48.0f,-10.0f};  // Right upper arm cradling left rim of tilted aluminum clipboard
+    out_euler_deg[10] = {-82.0f,  0.0f,  0.0f};  // Left forearm seated squarely along bottom-center clipboard rim
+    out_euler_deg[11] = {-84.0f,  0.0f,  0.0f};  // Right forearm cradling left side of clipboard (Ref 3!)
     out_euler_deg[14] = { 0.0f,  1.5f,   1.2f};
     out_euler_deg[15] = { 0.0f, -1.5f,  -1.2f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};

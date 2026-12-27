@@ -157,9 +157,9 @@ bool eval_pt_textile_or_gear_material(
                           (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
       wv_u = poplin_x * 0.65f + wrk_x;
       wv_v = poplin_y * 0.65f + wrk_y;
-      base_c = base_c * (0.90f + 0.14f * wrk_base);
-      custom_rough = 0.84f;
-      custom_sheen = 0.36f;
+      base_c = base_c * (0.93f + 0.11f * wrk_base);
+      custom_rough = 0.82f;
+      custom_sheen = 0.38f;
     } else if (m == M::ClothLayer2Trousers) {
       if (base_luma > 0.58f) {
         const float wrk_x = (tx_vnoise3(hit.pos * 20.0f + V3{0.4f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 20.0f)) * 3.6f;
@@ -169,15 +169,16 @@ bool eval_pt_textile_or_gear_material(
         custom_rough = 0.80f;
         custom_sheen = 0.30f;
       } else if (base_c.y > base_c.z * 1.15f && base_luma < 0.28f) {
-        // Olive-drab fine horizontal ribbed thermal knit (Hannah Ref 2 & 3!): 3.2 mm horizontal ribs + soft wale!
+        // Olive-drab waffle-knit thermal jersey (Hannah Ref 2 & 3!): fine horizontal ribs + subtle vertical waffle grid!
         const float hrib = std::sin(hit.pos.y * 1950.0f + tx_vnoise3(hit.pos * 38.0f) * 2.2f);
-        const float wale = std::sin(hit.pos.x * 1150.0f + hit.pos.z * 850.0f) * 0.28f;
+        const float wale = std::sin(hit.pos.x * 1150.0f + hit.pos.z * 850.0f);
+        const float waffle = 0.72f + 0.28f * wale * hrib;
         const float rib_crest = smoothstep01(-0.42f, 0.52f, hrib);
-        wv_u = wale;
-        wv_v = hrib * 1.85f;
-        base_c = base_c * (0.80f + 0.28f * rib_crest);
+        wv_u = wale * 0.88f + hrib * 0.45f;
+        wv_v = hrib * 1.55f;
+        base_c = base_c * (0.78f + 0.30f * rib_crest) * waffle;
         custom_rough = 0.90f;
-        custom_sheen = 0.44f;
+        custom_sheen = 0.42f;
       } else {
       // 45-deg diagonal worn indigo denim twill + authentic washed thigh fade + hip whiskering + stitched J-fly seam (Lukas Ref 1!)
       const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
@@ -254,6 +255,8 @@ bool eval_pt_textile_or_gear_material(
       // woven ripstop nylon trauma vest (Hannah Ref 2/3: crisp fine cross-hatch ripstop grid + matte sheen!)
       const bool is_ripstop_vest = (opt.cloth.cloth_color0[0] < 0.018f && opt.cloth.cloth_color0[2] > 0.030f &&
                                     opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.5f);
+      const bool is_lukas_wool_coat = (!is_ripstop_vest && std::fabs(opt.cloth.cloth_color0[0] - 0.012f) < 0.004f &&
+                                       std::fabs(opt.cloth.cloth_color2[0] - 0.024f) < 0.004f);
       const float nap = tx_vnoise3(hit.pos * 210.0f) - 0.5f;
       const float fine = tx_vnoise3(hit.pos * 490.0f) - 0.5f;
       const float wool_speck = smoothstep01(0.72f, 0.94f, tx_vnoise3(hit.pos * 640.0f + V3{2.1f, 5.3f, 1.7f}));
@@ -261,22 +264,28 @@ bool eval_pt_textile_or_gear_material(
       const float drape_x = (tx_vnoise3(hit.pos * 16.0f + V3{0.38f, 0.0f, 0.0f}) - drape_base) * (is_ripstop_vest ? 2.4f : 3.6f);
       const float drape_y = (tx_vnoise3(hit.pos * 16.0f + V3{0.0f, 0.38f, 0.0f}) - drape_base) * (is_ripstop_vest ? 1.8f : 2.8f);
       float rip = 0.0f;
+      float wool_twill = 0.0f;
       if (is_ripstop_vest) {
         const float rip_x = smoothstep01(0.91f, 0.985f, std::fabs(std::sin(hit.pos.x * 580.0f + hit.pos.z * 420.0f)));
         const float rip_y = smoothstep01(0.91f, 0.985f, std::fabs(std::sin(hit.pos.y * 580.0f)));
-        rip = std::max(rip_x, rip_y) * 0.42f;
+        rip = std::max(rip_x, rip_y) * 0.46f;
+      } else if (is_lukas_wool_coat) {
+        // Authentic brushed 2/2 diagonal twill boiled Melton wool weave (Lukas Ref 1!)
+        const float tw_ph = (hit.pos.x + hit.pos.y * 0.85f + hit.pos.z * 0.35f) * 340.0f + tx_vnoise3(hit.pos * 24.0f) * 2.8f;
+        wool_twill = std::sin(tw_ph) * 0.5f + 0.5f;
       }
-      const float edge_patina = smoothstep01(0.86f, 0.96f, hit.ao) * (is_ripstop_vest ? 0.06f : 0.09f);
-      wv_u = nap * (is_ripstop_vest ? 1.15f : 2.05f) + drape_x + rip * 0.35f;
-      wv_v = fine * (is_ripstop_vest ? 1.00f : 1.75f) + drape_y + rip * 0.35f;
+      const float edge_patina = smoothstep01(0.86f, 0.96f, hit.ao) * (is_ripstop_vest ? 0.04f : 0.08f);
+      wv_u = nap * (is_ripstop_vest ? 1.15f : 2.05f) + drape_x + rip * 0.35f + (wool_twill - 0.5f) * 0.85f;
+      wv_v = fine * (is_ripstop_vest ? 1.00f : 1.75f) + drape_y + rip * 0.35f - (wool_twill - 0.5f) * 0.70f;
       if (is_ripstop_vest) {
-        base_c = base_c * (0.86f + 0.18f * nap + 0.06f * (drape_base - 0.5f) + 0.16f * rip + edge_patina);
+        base_c = base_c * (0.94f + 0.14f * nap + 0.06f * (drape_base - 0.5f) + 0.20f * rip + edge_patina);
       } else {
-        base_c = base_c * (0.86f + 0.26f * nap + 0.14f * (drape_base - 0.5f) + edge_patina) +
+        base_c = base_c * ((0.85f + 0.25f * nap + 0.14f * (drape_base - 0.5f) + 0.06f * wool_twill + edge_patina) *
+                           (is_lukas_wool_coat ? 1.12f : 1.0f)) +
                  V3{0.014f, 0.016f, 0.022f} * wool_speck;
       }
       custom_rough = is_ripstop_vest ? 0.82f : 0.92f;
-      custom_sheen = is_ripstop_vest ? 0.36f : 0.54f;
+      custom_sheen = is_ripstop_vest ? 0.24f : 0.54f;
     } else if (m == M::ClothLayer3Accent && base_c.z > base_c.x * 1.35f && base_luma > 0.18f) {
       // Sky-blue matte-satin nitrile medical exam gloves (Hannah!): smooth synthetic elastomer sheen, zero wool fuzz!
       sp.cls = BsdfClass::DiffuseOpaque;
@@ -329,16 +338,16 @@ bool eval_pt_textile_or_gear_material(
   if (m == M::GearLeather) {
     sp.cls = BsdfClass::DiffuseOpaque;
     if (hit.ao > 0.895f) {
-      // Warm European birch plywood clipboard (Lukas!) with natural longitudinal grain rings & subtle fiber bump!
+      // Warm European pale silver-birch plywood clipboard (Lukas Ref 1!) with crisp laminated grain & specular wood sheen!
       const float ring = std::sin(hit.pos.x * 165.0f + tx_vnoise3(hit.pos * 18.0f) * 3.8f) * 0.5f + 0.5f;
       const float wg = (tx_vnoise3({hit.pos.x * 22.0f, hit.pos.y * 140.0f, hit.pos.z * 22.0f}) - 0.5f) * 0.72f +
                        (ring - 0.5f) * 0.36f;
       const Onb ob_w = Onb::from_normal(hit.n_shade);
-      sp.bump_n = norm3(hit.n_shade + ob_w.t * (wg * 0.065f));
-      sp.albedo = clamp_v3(V3{0.56f, 0.41f, 0.26f} * (0.88f + 0.24f * wg), 0.12f, 0.82f);
-      sp.roughness = std::clamp(0.54f + 0.08f * wg, 0.38f, 0.72f);
-      sp.spec_weight = 0.28f;
-      sp.ior = 1.46f;
+      sp.bump_n = norm3(hit.n_shade + ob_w.t * (wg * 0.075f));
+      sp.albedo = clamp_v3(V3{0.67f, 0.52f, 0.35f} * (0.88f + 0.24f * wg), 0.14f, 0.86f);
+      sp.roughness = std::clamp(0.48f + 0.08f * wg, 0.34f, 0.68f);
+      sp.spec_weight = 0.34f;
+      sp.ior = 1.48f;
     } else if (hit.ao < 0.755f) {
       // Matte black tactical nylon webbing (fine horizontal weave ribs!), stethoscope tubing, Motorola radio & trauma shears!
       const float grain = tx_vnoise3(hit.pos * 180.0f) - 0.5f;

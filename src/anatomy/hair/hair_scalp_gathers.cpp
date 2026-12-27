@@ -43,9 +43,9 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       spine.reserve(kTS + 1);
       for (int k = 0; k <= kTS; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
-        // Graceful elevated puff out of elastic band -> cascading freely behind right ear & neck!
-        const float y_drop = -t_len * std::pow(u, 1.36f) + 0.024f * h_scale * std::sin(u * kPi) * (1.0f - 0.65f * u);
-        const float z_out = -(0.036f * std::pow(u, 0.55f) + 0.010f * u) * h_scale;
+        // Graceful elevated puff out of elastic band -> cascading visibly behind crown & right ear/neck (Ref 2 & 3!)
+        const float y_drop = -t_len * std::pow(u, 1.38f) + 0.038f * h_scale * std::sin(u * kPi) * (1.0f - 0.58f * u);
+        const float z_out = -(0.032f * std::pow(u, 0.55f) + 0.010f * u) * h_scale;
         const float spread = flare * std::sin(std::min(1.0f, u * 1.30f) * 0.5f * kPi);
         const float wave_x = std::sin(u * 2.8f * kPi + w_ph) * 0.0065f * h_scale * u + side_peek * std::pow(u, 1.25f);
         V3 q = r0 + V3{std::cos(ang) * spread + wave_x, y_drop, z_out + std::sin(ang) * spread * 0.45f};
@@ -283,10 +283,10 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
             const uint32_t vi = fh_verts[(static_cast<size_t>(bi) * 374761393u) % fh_verts.size()];
             const V3 rn = f_nrm[vi];
             const float ax = std::fabs(f_pos[vi].x) / h_scale;
-            const float arch_m = (0.0065f +
-                                  0.0085f * smoothstep01(0.022f, 0.062f, ax) -
-                                  0.0006f * (1.0f - smoothstep01(0.004f, 0.026f, ax)) +
-                                  0.0024f * std::sin(f_pos[vi].x * 110.0f + 0.7f) +
+            const float oval_c = 0.0085f * (1.0f - smoothstep01(0.010f, 0.058f, ax)) +
+                                 0.0042f * smoothstep01(0.018f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.072f, ax));
+            const float arch_m = (oval_c +
+                                  0.0022f * std::sin(f_pos[vi].x * 110.0f + 0.7f) +
                                   rand_signed(bseed + 1u) * 0.0022f) * h_scale;
             const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - rn * dot3(V3{0.0f, 0.56f, -0.83f}, rn));
             const V3 lat_j = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));

@@ -173,8 +173,8 @@ SoftTissuePoseDeformReport apply_soft_tissue_pose_deform(
       }
 
       // 2. Dynamic Contralateral Sternocleidomastoid (SCM) Tendon Tension & Supraclavicular Hollow!
-      if (do_scm && (is_head || is_torso) && py >= y_neck_bot - 0.02f && py <= y_neck_top + 0.01f) {
-        const float yaw_mag = clamp01((std::fabs(opt.head_yaw_deg) - 4.0f) / 36.0f);
+      if (do_scm && (is_head || is_torso) && py >= y_neck_bot - 0.04f && py <= y_neck_top + 0.015f) {
+        const float yaw_mag = clamp01((std::fabs(opt.head_yaw_deg) - 4.0f) / 24.0f);
         // Turning anatomical Left (+yaw) tautens anatomical Right (-X) SCM, and vice versa!
         const float side_sign = (opt.head_yaw_deg > 0.0f) ? -1.0f : 1.0f;
         const float t_neck = clamp01((py - y_neck_bot) / std::max(0.03f, y_neck_top - y_neck_bot));
@@ -186,11 +186,21 @@ SoftTissuePoseDeformReport apply_soft_tissue_pose_deform(
         // Adjacent supraclavicular hollow posterior to the taut SCM clavicular head
         const float hollow_d = std::hypot(px - side_sign * (0.042f + 0.020f * t_neck), pz - (0.012f - 0.030f * t_neck));
         const float hollow = std::exp(-std::pow(hollow_d / 0.018f, 2.0f)) * (1.0f - t_neck) * (1.0f - t_neck);
+        // Freshly turned anterior cervical hollow & sternal notch under chin/jawline (eliminates static neck triangles!)
+        const float t_clav = clamp01((py - (y_neck_bot - 0.028f)) / 0.055f);
+        const float ant_notch = std::exp(-std::pow(px / 0.024f, 2.0f)) * std::exp(-std::pow((pz - 0.040f) / 0.024f, 2.0f)) *
+                                std::sin(t_clav * 3.14159265f) * smoothstep01(-0.01f, 0.03f, pz);
+        const float submental_hol = std::exp(-std::pow(px / 0.032f, 2.0f)) * std::exp(-std::pow((pz - 0.042f) / 0.028f, 2.0f)) *
+                                    (1.0f - smoothstep01(y_neck_bot - 0.010f, y_neck_bot + 0.032f, py)) *
+                                    smoothstep01(y_neck_bot - 0.036f, y_neck_bot - 0.014f, py) * (pz > 0.005f ? 1.0f : 0.0f);
 
-        const float scm_disp = (0.0032f * ridge - 0.0018f * hollow) * yaw_mag * (1.25f - 0.35f * clamp01(fat_frac * 2.0f));
+        const float scm_disp = (0.0036f * ridge - 0.0022f * hollow - 0.0024f * ant_notch - 0.0018f * submental_hol) *
+                               yaw_mag * (1.25f - 0.35f * clamp01(fat_frac * 2.0f));
         if (std::fabs(scm_disp) > 1e-5f) {
           dn += scm_disp;
-          if (hollow > 0.25f) ao_drop = std::max(ao_drop, hollow * yaw_mag * 24.0f);
+          if (hollow > 0.25f || ant_notch > 0.25f || submental_hol > 0.25f) {
+            ao_drop = std::max(ao_drop, std::max({hollow, ant_notch, submental_hol}) * yaw_mag * 26.0f);
+          }
           ++rep.neck_scm_verts_sculpted;
           rep.max_scm_ridge_mm = std::max(rep.max_scm_ridge_mm, std::max(0.0f, scm_disp * 1000.0f));
         }

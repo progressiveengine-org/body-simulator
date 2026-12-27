@@ -620,10 +620,14 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     }
     case kConcreteFacade: {
       const float panel = 1.0f - smoothstep01(0.015f, 0.05f, std::fabs(std::sin(hit.pos.y * 1.15f))) * 0.45f;
+      // Subtle vertical precast concrete slab panel joints + gentle rainwater weathering streaks
+      const float v_seam = 1.0f - smoothstep01(0.012f, 0.036f, std::fabs(std::sin(hit.pos.x * 1.35f + hit.pos.z * 1.15f))) * 0.34f;
+      const float rain_strk = clamp01((env_vnoise3({hit.pos.x * 6.5f, hit.pos.y * 0.45f, hit.pos.z * 6.5f}) - 0.42f) * 1.5f);
       // Wide dynamic shade range: shaded rear courtyard wing (`u_uv ~ 0.10`) stays deep cool concrete (`~0.18`),
       // while sunlit left precast concrete facade (`u_uv ~ 0.84`) stays warm pale limestone (`~0.68`)!
-      const V3 base = lerp3({0.17f, 0.175f, 0.175f}, {0.69f, 0.65f, 0.57f}, clamp01(hit.u_uv * 0.82f + n1 * 0.18f));
-      sp.albedo = base * (0.78f + 0.22f * panel) * (0.90f + 0.18f * (n2 - 0.5f)) * hit.ao;
+      const V3 base = lerp3({0.17f, 0.175f, 0.175f}, {0.79f, 0.74f, 0.64f}, clamp01(hit.u_uv * 0.82f + n1 * 0.18f));
+      sp.albedo = base * (0.78f + 0.22f * panel) * v_seam * (0.90f + 0.18f * (n2 - 0.5f)) *
+                  (1.0f - 0.11f * rain_strk) * hit.ao;
       sp.roughness = 0.86f;
       sp.spec_weight = 0.12f;
       break;
@@ -670,7 +674,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       // Authentic German institutional warm-cream clinic plaster wall (bright soft window bounce on BgRight!)
       // plus subtle acoustic drop-ceiling tile grid!
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({0.73f, 0.69f, 0.59f}, {0.82f, 0.77f, 0.67f}, n1) * hit.ao;
+      V3 wall = lerp3({0.82f, 0.77f, 0.66f}, {0.92f, 0.87f, 0.76f}, n1) * hit.ao;
       wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.93f, 0.90f, 0.84f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
@@ -725,7 +729,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       win_tint = lerp3(win_tint, {0.74f, 0.69f, 0.61f}, ext_bldg * 0.48f);
       const float ext_dim = 1.0f - 0.36f * out_leaf - 0.26f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {3.15f * win_tint.x * ext_dim, 3.18f * win_tint.y * ext_dim, 3.16f * win_tint.z * ext_dim};
+      sp.emissive = {2.75f * win_tint.x * ext_dim, 2.78f * win_tint.y * ext_dim, 2.76f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
@@ -755,7 +759,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     case kClinicChalkboard: {
       // Deep slate-green chalkboard with subtle wiped white chalk dust clouds (Ref 2!)
       const float chalk = smoothstep01(0.42f, 0.82f, env_fbm3(hit.pos * 4.6f)) * 0.14f;
-      sp.albedo = lerp3(lerp3({0.09f, 0.21f, 0.14f}, {0.13f, 0.26f, 0.18f}, n1), {0.62f, 0.66f, 0.62f}, chalk);
+      sp.albedo = lerp3(lerp3({0.13f, 0.27f, 0.18f}, {0.18f, 0.34f, 0.23f}, n1), {0.64f, 0.68f, 0.64f}, chalk);
       sp.roughness = 0.76f;
       sp.spec_weight = 0.15f;
       break;

@@ -504,16 +504,16 @@ void emit_front_plackets_and_vneck(
   }
 
   // Crisp Flat Double-Stitched V-Neck Collar Binding (`#07 Hannah` white medical scrub top!)
-  // Lies flush against the chest fabric (zero thick protruding origami tubes!)
+  // Ends cleanly beneath vest shoulder straps (`v_top_yh = 1.432f`) & lies ultra-flush against chest fabric!
   if (gs.emit_vneck_trim && gs.v_neck && !gs.is_lower_garment && !gs.open_front) {
     constexpr int kVT = 12;
     const float v_apex_yh = 1.468f - gs.v_neck_depth_m;
-    const float v_top_yh = 1.460f;
+    const float v_top_yh = 1.432f;
     for (float sx : {-1.0f, 1.0f}) {
       std::vector<V3> trim;
       trim.reserve(kVT + 1);
-      const float x_cross = (sx > 0.0f) ? -0.002f : 0.001f;
-      const float z_cross = (sx > 0.0f) ? 0.0007f : 0.0001f;
+      const float x_cross = (sx > 0.0f) ? -0.0018f : 0.0010f;
+      const float z_cross = (sx > 0.0f) ? 0.0005f : 0.0001f;
       for (int k = 0; k <= kVT; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kVT);
         const float yh = v_apex_yh + (v_top_yh - v_apex_yh) * u;
@@ -521,10 +521,10 @@ void emit_front_plackets_and_vneck(
         const float x = (sx * half_w + x_cross * (1.0f - smoothstep01(0.0f, 0.22f, u))) * h_scale;
         const float y = yh * h_scale;
         const float z_fb = na.cz + na.rz + (0.020f - 0.015f * u) * h_scale;
-        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + (0.0012f + z_cross * (1.0f - u)) * h_scale;
+        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + (0.0005f + z_cross * (1.0f - u)) * h_scale;
         trim.push_back({x, y, z});
       }
-      emit_tube(dst, trim, 0.0015f * h_scale, 0.0072f * h_scale, 6, false, gs.primary_mat, 2u, 0.95f, true);
+      emit_tube(dst, trim, 0.0010f * h_scale, 0.0046f * h_scale, 6, false, gs.primary_mat, 2u, 0.94f, true);
     }
   }
 }

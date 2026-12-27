@@ -265,8 +265,8 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   // Crisp raised pale "white roll" tracing strictly around the outer lip margin!
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0024f, 2.0f)) * smoothstep01(0.047f, 0.012f, adu);
 
-  // Crisp shaded oral stomion crease parting upper and lower vermilion cushions!
-  lf.stomion_ao = std::exp(-std::pow((v - v_stom) / 0.0028f, 2.0f)) * smoothstep01(0.048f, 0.036f, adu);
+  // Crisp narrow delicate closed-lip stomion line (1.9 mm soft crease, zero gaping black hole!)
+  lf.stomion_ao = std::exp(-std::pow((v - v_stom) / 0.0019f, 2.0f)) * smoothstep01(0.048f, 0.036f, adu);
 
   // Skin Realism 3.0 Two-Zone Klein's Line Wetness:
   // Restrict saliva gloss STRICTLY to the inner oral parting margin (`|v - v_stom| < 4.6 mm`) + delicate inner
@@ -956,9 +956,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       height_f[idx] = h;
       out.face_chromo_rgba[idx * 4u + 0u] = to_u8(mel);
       out.face_chromo_rgba[idx * 4u + 1u] = to_u8(hb);
-      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.38f + lip.stomion_ao * 0.56f);
+      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.34f);
       out.face_chromo_rgba[idx * 4u + 3u] = to_u8(lip.vermilion_01);
-      out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.56f));
+      out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.32f));
       out.face_micro_rgba[idx * 4u + 3u] = to_u8(sebum);
       }
     }

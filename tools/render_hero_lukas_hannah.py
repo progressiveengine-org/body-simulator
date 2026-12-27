@@ -77,7 +77,7 @@ def main() -> int:
             pos_args.append(argv[i])
             i += 1
 
-    tag = pos_args[0] if len(pos_args) > 0 else "v160"
+    tag = pos_args[0] if len(pos_args) > 0 else "v161"
     spp = pos_args[1] if len(pos_args) > 1 else "48"
     skin_res = pos_args[2] if len(pos_args) > 2 else "4096"
     out = os.path.join("hero_renders", tag)
@@ -109,22 +109,22 @@ def main() -> int:
         ("lukas_courtyard", "01 Lukas Courtyard Plaza (Ref 1, 3:4)",
          base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
                  "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.20", "--light-yaw", "0",
-                 "--gaze-yaw", "3", "--yaw", "0", "--pitch", "1", "--cam-y", "0.34", "--dist", "1.96",
+                 "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.325", "--dist", "2.10",
                  "--fov", "32", "--pt-aperture", "10.5", "--width", "768", "--height", "1024", "--out", p_lukas]),
         ("hannah_hip", "02 Hannah Clinic Hip Clipboard (Ref 2, 3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
                  "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.05", "--gaze-camera",
-                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.34", "--dist", "1.98",
+                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.420", "--dist", "1.82",
                  "--fov", "32", "--pt-aperture", "11.0", "--width", "768", "--height", "1024", "--out", p_han1]),
         ("hannah_chest", "03 Hannah Clinic Chest Clipboard (Ref 3, 3:4)",
          base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_chest_clipboard",
-                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.05", "--gaze-camera",
-                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.38", "--dist", "1.82",
+                 "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "-0.04", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "1", "--cam-y", "0.455", "--dist", "1.72",
                  "--fov", "32", "--pt-aperture", "11.0", "--width", "768", "--height", "1024", "--out", p_han2]),
         ("lukas_macro", "04 Lukas Face/Hair/Skin 8K Macro (3:4)",
          macro_base + ["--character", "lukas_weber", "--outfit", "lukas", "--pose", "lukas_courtyard_clipboard",
                        "--pt-env", "courtyard_lukas", "--pt-hdri", "courtyard", "--pt-exposure", "-0.18", "--light-yaw", "0",
-                       "--gaze-yaw", "2", "--yaw", "2", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
+                       "--gaze-camera", "--yaw", "0", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "0.05",
                        "--dist", "0.66", "--fov", "22", "--pt-aperture", "4.2", "--width", "768", "--height", "1024", "--out", p_lface]),
         ("hannah_macro", "05 Hannah Face/Eyes/Hair 8K Macro (3:4)",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",

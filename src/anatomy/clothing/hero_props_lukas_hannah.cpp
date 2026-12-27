@@ -385,9 +385,9 @@ void emit_detailed_clipboard(
   const uint8_t m_paper = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
   const uint8_t m_clip  = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
 
-  // True realistic European field/clinical clipboard dimensions (Ref 3 held diagonally landscape, Ref 1/2 portrait!)
-  const float bw = (show_metal_back_face ? 0.106f : 0.082f) * h_scale;
-  const float bh = (show_metal_back_face ? 0.084f : 0.114f) * h_scale;
+  // True realistic European field/clinical clipboard dimensions (Ref 1 tall birch map board, Ref 3 wide landscape aluminum!)
+  const float bw = (show_metal_back_face ? 0.108f : (is_wood_street_map ? 0.092f : 0.084f)) * h_scale;
+  const float bh = (show_metal_back_face ? 0.086f : (is_wood_street_map ? 0.128f : 0.116f)) * h_scale;
   const float bt = 0.0024f * h_scale;
 
   auto pad_uv_zeros = [&]() {
@@ -770,8 +770,8 @@ void emit_hannah_hero_props(
   // 3. Black Nylon Tactical Web Belt cinched strictly inside the open vest center gap (NEVER pokes out vest sides!)
   emit_under_outer_waist_belt(props, sub, base_mesh, h_scale, 1.005f, true, 0.46f);
 
-  // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly over belt cleanly medial of vest pocket!
-  emit_organic_nitrile_gloves(props, base_mesh, -0.046f, 1.005f, h_scale);
+  // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly over belt along left hip (Ref 2 & 3!)
+  emit_organic_nitrile_gloves(props, base_mesh, -0.068f, 1.005f, h_scale);
 
   res.prop_primitives += 16u;
 }
@@ -841,16 +841,16 @@ void attach_hero_handheld_clipboard_after_pose(
   clip_mesh.hounsfield_units = 850.0f;
 
   if (is_lukas_clip) {
-    // Reference Photo 1: Lukas's compact birch wooden German street-map clipboard tilted cleanly UP-RIGHT toward
-    // his sternum (+32 deg clockwise) with his right hand gripping the BOTTOM-LEFT corner (exposing full map!)
-    apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 44.0f, h_scale);
+    // Reference Photo 1: Lukas's birch wooden German street-map clipboard tilted cleanly UP-RIGHT toward
+    // his lower chest (+24 deg clockwise) reaching upper-torso height with right hand gripping bottom-left corner!
+    apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 46.0f, h_scale);
     const V3 ctr{
-        hand_r.x + 0.084f * h_scale,
-        hand_r.y + 0.116f * h_scale,
-        std::max(hand_r.z - 0.070f * h_scale, torso_z_right + 0.004f * h_scale),
+        hand_r.x + 0.082f * h_scale,
+        hand_r.y + 0.132f * h_scale,
+        std::max(hand_r.z - 0.072f * h_scale, torso_z_right + 0.004f * h_scale),
     };
-    const V3 ax_r = norm3({0.84f, -0.53f,  0.12f});
-    const V3 ax_u = norm3({0.52f,  0.84f, -0.14f});
+    const V3 ax_r = norm3({0.90f, -0.42f,  0.10f});
+    const V3 ax_u = norm3({0.42f,  0.90f, -0.12f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     // Reference Photo 1: steel spring clip sits prominently along the upper-right tilted long edge (`clip_edge = +1`)!
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, true, 13u, false, 1);
@@ -886,12 +886,12 @@ void attach_hero_handheld_clipboard_after_pose(
   } else if (is_hannah_chest) {
     // Reference Photo 3 (Hannah #2): Brushed-aluminum clipboard tilted diagonally landscape across lower chest/waist,
     // seated cleanly ABOVE & BEHIND both gently clasped bottom-edge resting hands (exact Ref 3 composition!)
-    apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 28.0f, h_scale);
+    apply_hero_natural_hand_cascade_and_grip(skel, 34.0f, 36.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
-    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.048f * h_scale;
+    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.044f * h_scale;
     const V3 ctr{
-        mid.x - 0.044f * h_scale,
-        mid.y + 0.068f * h_scale,
+        mid.x - 0.036f * h_scale,
+        mid.y + 0.074f * h_scale,
         std::max(z_behind_hands, torso_z_max + 0.005f * h_scale),
     };
     const V3 ax_r = norm3({0.88f, -0.34f,  0.32f});

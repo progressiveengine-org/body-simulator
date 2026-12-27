@@ -434,11 +434,11 @@ void HairBuildState::build_scalp_layer() {
           const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
           if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
           const float ax = std::fabs(p.x) / h_scale;
-          // Graceful elevated open female oval forehead hairline (+6.5 mm higher than low male brow, Ref 2 & 3!)
-          const float arch_m = (0.0065f +
-                                0.0092f * smoothstep01(0.022f, 0.062f, ax) -
-                                0.0005f * (1.0f - smoothstep01(0.004f, 0.026f, ax)) +
-                                0.0024f * std::sin(p.x * 110.0f + 0.7f) +
+          // Soft curved organic oval female forehead hairline (highest at center-mid, curving smoothly down toward temples — zero boxy flat shelf!)
+          const float oval_curve = 0.0085f * (1.0f - smoothstep01(0.010f, 0.058f, ax)) +
+                                   0.0042f * smoothstep01(0.018f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.072f, ax));
+          const float arch_m = (oval_curve +
+                                0.0022f * std::sin(p.x * 110.0f + 0.7f) +
                                 0.0012f * std::cos(p.x * 235.0f - 0.4f)) * fz * h_scale;
           const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - n * dot3(V3{0.0f, 0.56f, -0.83f}, n));
           return up_back * arch_m;

@@ -127,13 +127,13 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      // Reference Photo 1: lush airy wavy golden-blonde European locks sweeping cleanly UP & SIDEWAYS off forehead
-      // (low gravity `0.18` keeps full `sweep_up_front` active -> ZERO hanging triangle bangs!) + soft lateral wave fullness!
-      c.len_top_m = 0.124f; c.len_side_m = 0.062f; c.len_back_m = 0.038f;
-      c.part_x = -0.044f; c.sweep_back = 0.84f; c.sweep_side = -1.04f;
-      c.gravity = 0.18f; c.lift_m = 0.0225f; c.strand_rad_m = 0.00110f;
-      c.curl_boost = 0.26f; c.recession_m = 0.004f; c.flyaway_frac = 0.09f;
-      c.base_clumps = 2600u; c.segs_per_strand = 11; c.ribbon_aspect = 1.65f;
+      // Reference Photo 1: layered flowing golden-blonde European waves parted on viewer's left, sweeping sideways &
+      // gently down over temples and upper ear tops (lower crown loft `0.0155`, fuller `0.088` side locks — zero stiff pompadour!)
+      c.len_top_m = 0.132f; c.len_side_m = 0.088f; c.len_back_m = 0.050f;
+      c.part_x = -0.044f; c.sweep_back = 0.78f; c.sweep_side = -1.12f;
+      c.gravity = 0.24f; c.lift_m = 0.0155f; c.strand_rad_m = 0.00106f;
+      c.curl_boost = 0.22f; c.recession_m = 0.004f; c.flyaway_frac = 0.10f;
+      c.base_clumps = 2750u; c.segs_per_strand = 11; c.ribbon_aspect = 1.65f;
       break;
     case HairStylePreset::ArtjomShortCrop:
       c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;
