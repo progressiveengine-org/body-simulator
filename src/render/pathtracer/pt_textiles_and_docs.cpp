@@ -103,14 +103,21 @@ void eval_printed_clipboard_paper(const HitInfo& hit, SurfaceProps& sp) noexcept
       }
     }
   }
+  const float paper_luma = 0.2126f * paper.x + 0.7152f * paper.y + 0.0722f * paper.z;
   sp.albedo = clamp_v3(paper, 0.05f, 0.94f);
-  // Subtle physical contact shadow beneath the steel spring-clip edge & subtle paper curl shading!
-  const float clip_edge_s = smoothstep01(0.86f, 0.98f, v) * std::exp(-std::pow((hit.u_uv - (hit.u_uv < 0.50f ? 0.25f : 0.75f)) / 0.14f, 2.0f));
-  sp.albedo = sp.albedo * (1.0f - 0.18f * clip_edge_s);
-  sp.roughness = 0.86f;
-  sp.spec_weight = 0.14f;
+  // Subtle physical contact shadow beneath the steel spring-clip edge + subtle fanned paper-curl shading!
+  const float clip_edge_s = smoothstep01(0.84f, 0.98f, v) * std::exp(-std::pow((hit.u_uv - (hit.u_uv < 0.50f ? 0.25f : 0.75f)) / 0.14f, 2.0f));
+  sp.albedo = sp.albedo * (1.0f - 0.20f * clip_edge_s);
+  // Printed ink lines vs matte cotton rag paper optical response + gentle paper wave & clip-curl micro-bump!
+  const bool is_printed_ink = (paper_luma < 0.50f);
+  const float paper_fiber = tx_vnoise3(hit.pos * 340.0f) - 0.5f;
+  const float paper_wave = std::sin(v * 3.14159f) * 0.0022f * std::sin(hit.u_uv * 18.0f + 1.1f) +
+                           clip_edge_s * 0.0038f;
+  const Onb ob_p = Onb::from_normal(hit.n_shade);
+  sp.bump_n = norm3(hit.n_shade + ob_p.t * (paper_fiber * 0.035f) + ob_p.b * (paper_wave * 0.28f));
+  sp.roughness = is_printed_ink ? 0.89f : 0.84f;
+  sp.spec_weight = is_printed_ink ? 0.08f : 0.18f;
   sp.ior = 1.44f;
-  sp.bump_n = hit.n_shade;
 }
 
 }  // namespace
@@ -159,7 +166,7 @@ bool eval_pt_textile_or_gear_material(
                           (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
       wv_u = poplin_x * 0.72f + wrk_x;
       wv_v = poplin_y * 0.72f + wrk_y;
-      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.018f * weft_xy) * V3{1.02f, 1.01f, 0.99f};
+      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.018f * weft_xy) * V3{0.97f, 0.96f, 0.94f};
       custom_rough = 0.82f;
       custom_sheen = 0.28f;
     } else if (m == M::ClothLayer2Trousers) {

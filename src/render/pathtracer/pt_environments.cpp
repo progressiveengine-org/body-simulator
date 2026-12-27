@@ -429,7 +429,7 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
            kClinicWallPlaster, 4.0f, 3.0f, 0.94f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.90f);
+           kClinicWallPlaster, 4.0f, 3.0f, 1.00f);
   // Warm soft corridor bounce behind camera (`ao = 0.72f`) balances clinic whites while preserving crisp 3:1 left-window sculpting!
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
            kClinicWallPlaster, 4.0f, 3.0f, 0.72f);

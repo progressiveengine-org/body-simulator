@@ -226,7 +226,7 @@ void HairBuildState::build_eyelashes_layer() {
       // forward & laterally (ZERO stiff vertical comb!), plus delicate fine lower lashes (56/eye)!
       const size_t n_l = static_cast<size_t>(std::max(
           20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f)
-                                              : (is_upper ? (is_male ? 185.0f : 215.0f) : 64.0f)) * dens_sc));
+                                              : (is_upper ? (is_male ? 230.0f : 260.0f) : 72.0f)) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
         const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
@@ -245,7 +245,7 @@ void HairBuildState::build_eyelashes_layer() {
         // Alternating primary long lashes + shorter wispy filler lashes dissolve picket-fence uniformity!
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.74f : 1.06f;
-        const float l_len = (is_upper ? (is_male ? 0.0064f : 0.0086f) : 0.0033f) *
+        const float l_len = (is_upper ? (is_male ? 0.0074f : 0.0098f) : 0.0038f) *
                             len_env * wisp_mul * (0.80f + 0.34f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
         const float curl_y = is_upper ? 0.74f : -0.60f;
         // Organic 4-lash micro-feather convergence toward cluster apex + visible upward-sweeping C-curl!

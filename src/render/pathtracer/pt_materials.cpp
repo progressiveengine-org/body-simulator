@@ -435,15 +435,14 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // with high lock-to-lock contrast (`0.76x` mel_var) for rich natural strand depth (Ref 1, 2 & 3!).
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float base_luma = luminance3(base_h);
-      const float is_blonde = smoothstep01(0.20f, 0.30f, base_luma);
-      const float bright_blonde = smoothstep01(0.275f, 0.325f, base_luma);
-      // Separate sandy/dark-ash European hair (Lukas base_h luma ~0.270) from bright honey-blonde (Hannah ~0.315)
-      // so Lukas's sunlit crown stays rich golden-brown while Hannah's honey-blonde crown matches Ref 2/3 depth!
-      const float hair_gain = 1.00f - 0.34f * bright_blonde;
-      const float root_depth = (0.27f + 0.08f * is_blonde - 0.07f * bright_blonde) +
-                               (0.56f + 0.14f * is_blonde - 0.18f * bright_blonde) * std::pow(scalp_ao, 0.92f);
-      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.18f + 0.08f * is_blonde - 0.11f * bright_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.32f + 0.04f * is_blonde - 0.08f * bright_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
+      // Genotype calibration: Hannah's ash-blonde genotype has `eum=0.406` (base_luma ~0.243) while Lukas's
+      // sunlit golden-brown has `eum=0.306` (base_luma ~0.356). Calibrate crown pigment depth separately!
+      const float ash_blonde = 1.0f - smoothstep01(0.255f, 0.320f, base_luma);
+      const float hair_gain = 1.03f - 0.18f * ash_blonde;
+      const float root_depth = (0.30f - 0.10f * ash_blonde) +
+                               (0.58f - 0.14f * ash_blonde) * std::pow(scalp_ao, 0.92f);
+      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.20f - 0.08f * ash_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.34f - 0.08f * ash_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;
       V3 jittered{
           base_h.x * blonde_boost * root_depth * (1.0f + 0.76f * mel_var + tip_lift + sun_gold * 1.12f),
