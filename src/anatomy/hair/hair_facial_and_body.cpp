@@ -51,16 +51,16 @@ void HairBuildState::build_eyebrows_layer() {
                              static_cast<float>(atlas->follicles[c * 4u + 1u])) / (3.0f * 255.0f);
         const V3 ctr = (f_pos[a] + f_pos[b] + f_pos[c]) * (1.0f / 3.0f);
         const float ax = std::fabs(ctr.x);
-        if (ax < 0.010f * hs || ax > 0.058f * hs || ctr.z < eye_z_ref - 0.014f * hs) continue;
+        if (ax < 0.0085f * hs || ax > 0.058f * hs || ctr.z < eye_z_ref - 0.014f * hs) continue;
         // Extend sampling cleanly onto the tapering lateral supraorbital tail (where legacy atlas mask tapers early!)
         const bool is_lat_tail = (ax > 0.034f * hs && ctr.z > eye_z_ref - 0.011f * hs);
-        if (w_avg < (is_lat_tail ? 0.04f : 0.24f)) continue;
-        const float t_b = clamp01((ax - 0.010f * hs) / (0.046f * hs));
+        if (w_avg < (is_lat_tail ? 0.04f : 0.22f)) continue;
+        const float t_b = clamp01((ax - 0.0085f * hs) / (0.0475f * hs));
         const float arch_c = is_male
-                                 ? (0.0014f * std::sin(t_b * kPi * 0.85f) - 0.0008f * t_b * t_b - 0.0012f * (1.0f - t_b) * (1.0f - t_b))
-                                 : (0.0056f * std::sin(std::pow(t_b, 0.74f) * kPi * 0.88f) - 0.0028f * t_b * t_b);
-        const float arch_y = eye_y_ref + ((is_male ? 0.0110f : 0.0138f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0052f : 0.0044f) * (1.0f - 0.60f * t_b * t_b) * hs;
+                                 ? (0.0012f * std::sin(t_b * kPi * 0.85f) - 0.0008f * t_b * t_b - 0.0012f * (1.0f - t_b) * (1.0f - t_b))
+                                 : (0.0046f * std::sin(std::pow(t_b, 0.78f) * kPi * 0.88f) - 0.0024f * t_b * t_b);
+        const float arch_y = eye_y_ref + ((is_male ? 0.0108f : 0.0136f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0058f : 0.0050f) * (1.0f - 0.54f * t_b * t_b) * hs;
         if (std::fabs(ctr.y - arch_y) <= half_h + 0.0048f * hs) {
           brow_samp.add_tri(a, b, c, f_pos, 0.55f + w_avg);
         }
@@ -78,7 +78,7 @@ void HairBuildState::build_eyebrows_layer() {
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 3650.0f : 3250.0f)) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 4200.0f : 3800.0f)) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -98,12 +98,12 @@ void HairBuildState::build_eyebrows_layer() {
         }
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
-        const float ax_01 = clamp01((std::fabs(r0.x) - 0.010f * hs) / (0.046f * hs));
+        const float ax_01 = clamp01((std::fabs(r0.x) - 0.0085f * hs) / (0.0475f * hs));
         const float arch_c = is_male
-                                 ? (0.0014f * std::sin(ax_01 * kPi * 0.85f) - 0.0008f * ax_01 * ax_01 - 0.0012f * (1.0f - ax_01) * (1.0f - ax_01))
-                                 : (0.0056f * std::sin(std::pow(ax_01, 0.74f) * kPi * 0.88f) - 0.0028f * ax_01 * ax_01);
-        const float arch_y = eye_y_ref + ((is_male ? 0.0110f : 0.0138f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0050f : 0.0042f) * (1.0f - 0.60f * ax_01 * ax_01) * hs;
+                                 ? (0.0012f * std::sin(ax_01 * kPi * 0.85f) - 0.0008f * ax_01 * ax_01 - 0.0012f * (1.0f - ax_01) * (1.0f - ax_01))
+                                 : (0.0046f * std::sin(std::pow(ax_01, 0.78f) * kPi * 0.88f) - 0.0024f * ax_01 * ax_01);
+        const float arch_y = eye_y_ref + ((is_male ? 0.0108f : 0.0136f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0056f : 0.0048f) * (1.0f - 0.54f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth organic rejection feathering along brow arch perimeter, medial glabella head,
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)

@@ -111,9 +111,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Seat the bottom boundary rim cleanly (+0.38 mm) outside `Skin_IntegumentTorso` triangles so Random-Walk SSS
-          // never hits a 0.02 mm self-intersection dark thread across the anterior neck!
-          const V3 seated = best_tp + best_tn * (0.00038f * h_scale);
+          // Seat bottom boundary rim virtually flush (+0.08 mm) onto `Skin_IntegumentTorso` triangles so there is
+          // ZERO grazing step shadow line across the anterior neck while staying cleanly outside torso skin!
+          const V3 seated = best_tp + best_tn * (0.00008f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn});
         }

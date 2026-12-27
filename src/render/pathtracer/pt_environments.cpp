@@ -365,13 +365,13 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
 
   // 5. Spring Silver-Birch Trees framed cleanly behind Lukas (pushed back so delicate leaves melt into f/2.0 Bokeh!)
   add_birch_tree(out, -1.72f, plaza_y, -5.25f, 4.80f, 1.30f, 0x104A51u);
-  add_birch_tree(out,  1.85f, plaza_y, -8.85f, 5.20f, 1.40f, 0x104A97u);
+  add_birch_tree(out,  1.06f, plaza_y, -8.85f, 5.20f, 1.35f, 0x104A97u);
   add_birch_tree(out,  2.15f, plaza_y + 1.55f, -4.45f, 2.80f, 1.15f, 0x104AE3u);  // Upper-right spring foliage frame!
 
-  // 6. Two soft-focus conversing pedestrians + right foreground concrete planter block (exact Ref 1 right mid-ground!)
-  add_box(out,  1.28f, plaza_y, -5.65f,  2.55f, plaza_y + 0.64f, -4.45f, kConcreteFacade, 0.48f);
-  add_distant_person(out, 1.32f, plaza_y, -10.60f, 1.75f, 0.48f,  1.0f);
-  add_distant_person(out, 1.84f, plaza_y, -10.85f, 1.65f, 0.18f, -1.0f);
+  // 6. Two soft-focus conversing pedestrians + right foreground concrete planter block (both clearly visible like Ref 1!)
+  add_box(out,  1.52f, plaza_y, -5.65f,  2.65f, plaza_y + 0.64f, -4.45f, kConcreteFacade, 0.48f);
+  add_distant_person(out, 1.42f, plaza_y, -10.20f, 1.75f, 0.48f,  1.0f);
+  add_distant_person(out, 1.92f, plaza_y, -10.40f, 1.65f, 0.18f, -1.0f);
 }
 
 /// Environment 2: Bright Overcast European Hospital / School Infirmary Clinic (Hannah Moeller References!).
@@ -689,10 +689,10 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float beam_u = hit.pos.z + hit.pos.x * 0.42f;
       const float win_patch = smoothstep01(-0.15f, 0.35f, std::sin(beam_u * 2.55f)) *
                               smoothstep01(-0.20f, 0.95f, hit.pos.x) * (1.0f - smoothstep01(0.4f, 1.8f, hit.pos.z));
-      const V3 base_fl = lerp3({0.38f, 0.37f, 0.35f}, {0.52f, 0.50f, 0.47f}, speck * 0.6f + n1 * 0.4f);
-      sp.albedo = base_fl * (1.0f + 0.34f * win_patch) * hit.ao;
-      sp.roughness = 0.34f;
-      sp.spec_weight = 0.36f;
+      const V3 base_fl = lerp3({0.36f, 0.35f, 0.33f}, {0.50f, 0.48f, 0.45f}, speck * 0.6f + n1 * 0.4f);
+      sp.albedo = base_fl * (1.0f + 0.56f * win_patch) * hit.ao;
+      sp.roughness = 0.28f;
+      sp.spec_weight = 0.42f;
       break;
     }
     case kClinicWhiteCabinet: {
@@ -725,13 +725,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       win_tint = lerp3(win_tint, {0.74f, 0.69f, 0.61f}, ext_bldg * 0.48f);
       const float ext_dim = 1.0f - 0.36f * out_leaf - 0.26f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {3.05f * win_tint.x * ext_dim, 3.08f * win_tint.y * ext_dim, 3.06f * win_tint.z * ext_dim};
+      sp.emissive = {3.35f * win_tint.x * ext_dim, 3.38f * win_tint.y * ext_dim, 3.36f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }
     case kClinicCeilingLight:
       sp.albedo = {0.98f, 0.99f, 0.97f};
-      sp.emissive = {0.14f, 0.14f, 0.135f};
+      sp.emissive = {0.07f, 0.07f, 0.068f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless:

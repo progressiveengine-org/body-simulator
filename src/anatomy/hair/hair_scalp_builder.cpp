@@ -233,20 +233,25 @@ void HairBuildState::build_scalp_layer() {
               q = root_p * (om * om) + mid_occ * (2.0f * om * t) + tie_pt * (t * t) +
                   root_n * (lift * std::sin(t * kPi) * (1.0f - 0.50f * t));
             } else {
-              q = root_p + to_tie * t + root_n * (lift * std::sin(t * kPi) * (1.0f - 0.55f * t));
+              // On HighPonytail (Hannah Ref 2/3), keep anterior forehead crown sleek & gently curved (zero stiff upright brush!)
+              const float front_sleek = (cfg.gather == GatherKind::HighPonytail)
+                                            ? (1.0f - 0.55f * smoothstep01(head_c.z + 0.020f * h_scale, head_c.z + 0.068f * h_scale, root_p.z))
+                                            : 1.0f;
+              q = root_p + to_tie * t + root_n * (lift * front_sleek * std::sin(t * kPi) * (1.0f - 0.62f * t));
             }
             const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
-            // On HighPonytail (Hannah Ref 2/3), comb smoothly straight back with organic overlapping lock weave
-            // and ZERO central parting split (eliminates bald pink V-gap on top-center forehead!).
+            // On HighPonytail (Hannah Ref 2/3), add subtle natural diagonal brushed-back organic flow across crown
+            // (breaks uniform vertical comb rows without opening a central forehead gap!)
             const float diag_part = (cfg.gather == GatherKind::HighPonytail)
-                                        ? 0.0f
+                                        ? (std::sin(root_p.x * 42.0f + 0.6f) * 0.0042f * h_scale * std::sin(t * kPi))
                                         : (((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
                                            smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
                                            0.0085f * h_scale * std::sin(t * kPi * 0.92f));
             const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0038f +
                                  rand_signed(seed + 19u) * 0.0056f) * h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;
-            const float clr = (0.0015f + 0.0034f * std::sin(t * kPi) + (is_flyaway ? 0.0026f : 0.0f)) * clr_scale * h_scale;
+            const float clr = (0.0012f + (cfg.gather == GatherKind::HighPonytail ? 0.0020f : 0.0034f) * std::sin(t * kPi) +
+                               (is_flyaway ? 0.0032f : 0.0f)) * clr_scale * h_scale;
             if (t < 0.88f) {
               q = deflect_around_auricles(q);
               q = collider.push_outside(q, clr);
@@ -315,9 +320,19 @@ void HairBuildState::build_scalp_layer() {
             const float c_env = smoothstep01(0.15f, 0.65f, t);
             nxt = nxt + lat_c * (std::sin(t * curl_fr + curl_ph) * curl_am * c_env);
             nxt = deflect_around_auricles(nxt);
+            // Guarantee clean European barber neckline behind/below ears on tapered male cuts (ZERO dangling
+            // dark curls below Lukas's earlobes even from longer upper-parietal strands sweeping backward!)
+            if (cfg.len_back_m < 0.045f && nxt.z < ear_z_ant + 0.008f * h_scale) {
+              const float min_nape_y = ear_min_y + 0.004f * h_scale;
+              if (nxt.y < min_nape_y) nxt.y = min_nape_y;
+            }
 
-            const float lay_clr = (0.0018f + cfg.lift_m * 0.68f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) +
-                                   (is_flyaway ? 0.0025f : 0.0f)) * clr_scale * h_scale;
+            const float lat_fluff = (cfg.gravity <= 0.24f && cfg.lift_m >= 0.018f &&
+                                     std::fabs(surf_n.x) > 0.45f && cur.y > ear_max_y - 0.010f * h_scale)
+                                        ? (0.0085f * std::sin(t * kPi) * h_scale)
+                                        : 0.0f;
+            const float lay_clr = (0.0018f + cfg.lift_m * 0.72f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) +
+                                   (is_flyaway ? 0.0025f : 0.0f)) * clr_scale * h_scale + lat_fluff;
             if (nxt.y > head_c.y - 0.115f * h_scale) {
               const V3 d_nxt = nxt - head_c;
               const float r_nxt = len3(d_nxt);

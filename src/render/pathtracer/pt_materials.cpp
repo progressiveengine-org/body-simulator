@@ -186,14 +186,25 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float beard_z = (1.0f - smoothstep01(0.415f, 0.445f, hit.v_uv)) * (1.0f - lip_mask);
       const V3 hair_root = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.015f, 0.85f);
       const float blonde_01 = smoothstep01(0.09f, 0.24f, luminance3(hair_root));
-      const V3 lash_dark_tint{0.34f, 0.28f, 0.27f};
+      const V3 lash_dark_tint{0.16f, 0.13f, 0.12f};
       const V3 beard_tint = lerp3(V3{0.38f, 0.40f, 0.46f}, V3{0.78f, 0.73f, 0.68f}, blonde_01);
       const V3 brow_target = lerp3(skin_col * 0.56f, hair_root * 0.64f, 0.68f);
       V3 foll_target = skin_col * lash_dark_tint;
       foll_target = lerp3(foll_target, skin_col * beard_tint, beard_z * is_male);
       foll_target = lerp3(foll_target, brow_target, brow_z);
       foll_target = lerp3(foll_target, lerp3(skin_col * 0.58f, hair_root * 0.68f, 0.78f), scalp_z);
-      skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.70f + 0.18f * scalp_z), 0.0f, 0.88f));
+      skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.74f + 0.16f * scalp_z) * neck_fade, 0.0f, 0.92f));
+
+      // Seamless C1 lower-neck collar chromophore transition into analytical `Skin_IntegumentTorso` (ZERO neck seam!)
+      if (neck_fade < 0.995f) {
+        const V3 body_dermis = lerp3({0.96f, 0.65f, 0.56f}, {0.82f, 0.76f, 0.68f}, ger_el * 0.75f);
+        const V3 body_mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * std::clamp(mel + mottle_mel * 0.024f, 0.008f, 0.52f) +
+                                       V3{-0.55f, -1.45f, -2.65f} * pheo);
+        const V3 body_hb_att = exp_v3(V3{-0.075f, -0.36f, -0.46f} *
+                                      std::clamp(hb * (0.95f + 0.28f * mottle_hb) + 0.20f * flush_s, 0.08f, 1.55f));
+        const V3 body_match = body_dermis * body_mel_att * body_hb_att;
+        skin_col = lerp3(body_match, skin_col, neck_fade);
+      }
 
       // Natural living muted dusty-rose vermilion lips (healthy realistic bare lips on Hannah & Lukas, zero orange lipstick!)
       if (lip_mask > 0.005f) {
@@ -412,13 +423,17 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float is_lash = 1.0f - smoothstep01(0.12f, 0.168f, hit.ao);
       const float is_brow = smoothstep01(0.162f, 0.185f, hit.ao) * (1.0f - smoothstep01(0.295f, 0.340f, hit.ao));
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.62f);
-      const float root_depth = 0.48f + 0.58f * scalp_ao;
-      const float tip_lift = smoothstep01(0.62f, 0.96f, hit.ao) * 0.28f;
-      const float sun_gold = std::max(0.0f, mel_var) * 0.28f * smoothstep01(0.42f, 0.90f, hit.ao);
+      // Luminous natural European honey-ash-blonde root-to-tip gradation (prevents brushed-back blonde roots from
+      // crushing into dark dull khaki-brown under soft clinic window daylight!)
+      const float is_blonde = smoothstep01(0.10f, 0.24f, luminance3(base_h));
+      const float root_depth = (0.54f + 0.08f * is_blonde) + (0.48f - 0.04f * is_blonde) * scalp_ao;
+      const float tip_lift = smoothstep01(0.58f, 0.96f, hit.ao) * (0.28f + 0.08f * is_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.28f + 0.10f * is_blonde) * smoothstep01(0.40f, 0.90f, hit.ao);
+      const float blonde_boost = 1.0f + 0.12f * is_blonde;
       V3 jittered{
-          base_h.x * root_depth * (1.0f + 0.46f * mel_var + tip_lift + sun_gold),
-          base_h.y * root_depth * (1.0f + 0.42f * mel_var + tip_lift * 0.93f + sun_gold * 0.86f),
-          base_h.z * root_depth * (1.0f + 0.34f * mel_var + tip_lift * 0.72f - sun_gold * 0.22f),
+          base_h.x * blonde_boost * root_depth * (1.0f + 0.44f * mel_var + tip_lift + sun_gold),
+          base_h.y * blonde_boost * root_depth * (1.0f + 0.40f * mel_var + tip_lift * 0.95f + sun_gold * 0.88f),
+          base_h.z * blonde_boost * root_depth * (1.0f + 0.34f * mel_var + tip_lift * 0.78f - sun_gold * 0.16f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);

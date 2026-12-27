@@ -38,29 +38,29 @@ void eval_printed_clipboard_paper(const HitInfo& hit, SurfaceProps& sp) noexcept
     // Lukas Weber Reference Photo 1: Upper-half printed council roster table + Lower-half pastel European street map!
     const float u = clamp01((hit.u_uv - 0.02f) / 0.46f);
     const bool in_margin = (u < 0.06f || u > 0.94f || v < 0.05f || v > 0.93f);
-    if (!in_margin && v < 0.56f) {
+    if (!in_margin && v < 0.60f) {
       const float mu = (u - 0.06f) / 0.88f;
-      const float mv = (v - 0.05f) / 0.51f;
-      paper = {0.83f, 0.82f, 0.77f};
+      const float mv = (v - 0.05f) / 0.55f;
+      paper = {0.86f, 0.84f, 0.77f};
       const float park_n = tx_vnoise3({mu * 4.2f + 1.2f, mv * 4.2f + 2.7f, 0.5f});
-      if (park_n > 0.58f) paper = {0.66f, 0.77f, 0.60f};
+      if (park_n > 0.54f) paper = {0.56f, 0.75f, 0.49f};
       const float block_n = tx_vnoise3({mu * 7.5f + 5.1f, mv * 7.5f + 1.4f, 0.8f});
-      if (park_n <= 0.58f && block_n > 0.62f) paper = {0.85f, 0.78f, 0.72f};
+      if (park_n <= 0.54f && block_n > 0.58f) paper = {0.87f, 0.76f, 0.66f};
       const float river_y = 0.26f + 0.14f * std::sin(mu * 4.8f + 0.6f);
-      if (std::fabs(mv - river_y) < 0.026f) paper = {0.58f, 0.72f, 0.83f};
+      if (std::fabs(mv - river_y) < 0.030f) paper = {0.48f, 0.68f, 0.85f};
       const float gx = std::fabs(std::sin((mu * 5.8f + mv * 0.7f) * kPi));
       const float gy = std::fabs(std::sin((mv * 5.2f - mu * 0.5f) * kPi));
-      if (gx < 0.065f || gy < 0.075f) paper = {0.52f, 0.50f, 0.46f};
+      if (gx < 0.072f || gy < 0.080f) paper = {0.46f, 0.44f, 0.40f};
       const float main_y = 0.48f + 0.22f * mu;
-      if (std::fabs(mv - main_y) < 0.024f) paper = {0.88f, 0.73f, 0.40f};
+      if (std::fabs(mv - main_y) < 0.028f) paper = {0.92f, 0.73f, 0.34f};
       const float art_y = 0.68f - 0.42f * mu;
-      if (std::fabs(mv - art_y) < 0.014f) paper = {0.84f, 0.46f, 0.38f};
+      if (std::fabs(mv - art_y) < 0.018f) paper = {0.88f, 0.40f, 0.32f};
       const float sec_r = std::hypot(mu - 0.52f, mv - 0.46f);
-      if (std::fabs(sec_r - 0.28f) < 0.010f) paper = {0.32f, 0.46f, 0.68f};
-      if (mu < 0.016f || mu > 0.984f || mv < 0.020f || mv > 0.980f) paper = {0.22f, 0.23f, 0.25f};
+      if (std::fabs(sec_r - 0.28f) < 0.013f) paper = {0.26f, 0.44f, 0.72f};
+      if (mu < 0.016f || mu > 0.984f || mv < 0.020f || mv > 0.980f) paper = {0.20f, 0.21f, 0.24f};
     } else if (!in_margin) {
       const float tu = (u - 0.06f) / 0.88f;
-      const float tv = (v - 0.58f) / 0.35f;
+      const float tv = (v - 0.61f) / 0.32f;
       const float row_f = tv * 11.0f;
       const float row_fr = row_f - std::floor(row_f);
       if (row_fr < 0.09f || tv > 0.96f || tu < 0.015f || tu > 0.985f ||
@@ -179,21 +179,27 @@ bool eval_pt_textile_or_gear_material(
         custom_rough = 0.90f;
         custom_sheen = 0.44f;
       } else {
-      // 45-deg diagonal faded indigo denim twill + subtle thigh vertical slub fade + authentic hip whiskering (Lukas!)
+      // 45-deg diagonal worn indigo denim twill + authentic washed thigh fade + hip whiskering + stitched J-fly seam (Lukas Ref 1!)
       const float diag = std::sin((hit.pos.x + hit.pos.y) * 520.0f + hit.pos.z * 340.0f);
-      const float slub = tx_vnoise3({hit.pos.x * 48.0f, hit.pos.y * 9.0f, hit.pos.z * 48.0f}) - 0.5f;
-      const float thigh_fade = smoothstep01(-0.08f, -0.35f, hit.pos.y) * (1.0f - smoothstep01(-0.55f, -0.78f, hit.pos.y)) *
+      const float slub = tx_vnoise3({hit.pos.x * 46.0f, hit.pos.y * 8.5f, hit.pos.z * 46.0f}) - 0.5f;
+      const float thigh_fade = smoothstep01(-0.04f, -0.34f, hit.pos.y) * (1.0f - smoothstep01(-0.58f, -0.82f, hit.pos.y)) *
+                               smoothstep01(0.03f, 0.11f, std::fabs(hit.pos.x)) * (1.0f - smoothstep01(0.14f, 0.20f, std::fabs(hit.pos.x))) *
                                clamp01(hit.n_shade.z);
       const float whisk_env = std::exp(-std::pow((hit.pos.y + 0.02f) / 0.11f, 2.0f)) *
-                              smoothstep01(0.03f, 0.16f, std::fabs(hit.pos.x)) * clamp01(hit.n_shade.z);
-      const float whisk = smoothstep01(0.55f, 0.96f, std::sin(hit.pos.y * 145.0f + std::fabs(hit.pos.x) * 32.0f)) * whisk_env;
-      wv_u = diag * 1.35f;
-      wv_v = std::sin((hit.pos.x - hit.pos.y) * 260.0f) * 0.45f + whisk * 0.55f;
+                              smoothstep01(0.025f, 0.16f, std::fabs(hit.pos.x)) * clamp01(hit.n_shade.z);
+      const float whisk = smoothstep01(0.48f, 0.94f, std::sin(hit.pos.y * 138.0f + std::fabs(hit.pos.x) * 34.0f)) * whisk_env;
+      const float fly_seam = std::exp(-std::pow((hit.pos.x + 0.012f) / 0.0045f, 2.0f)) *
+                             smoothstep01(-0.14f, -0.06f, hit.pos.y) * (1.0f - smoothstep01(0.06f, 0.12f, hit.pos.y)) *
+                             clamp01(hit.n_shade.z);
+      const float fly_stitch = fly_seam * smoothstep01(0.25f, 0.70f, std::sin(hit.pos.y * 620.0f));
+      wv_u = diag * 1.45f + fly_seam * 1.80f;
+      wv_v = std::sin((hit.pos.x - hit.pos.y) * 260.0f) * 0.50f + whisk * 0.90f;
       // Subtle faded cotton warp-seam wear patina along elevated indigo denim creases & front fly edges!
-      const float seam_wear = smoothstep01(0.84f, 0.96f, hit.ao) * 0.12f;
-      base_c = lerp3(base_c, base_c * 1.34f + V3{0.038f, 0.045f, 0.062f},
-                     clamp01(0.5f + 0.5f * diag) * 0.16f + thigh_fade * 0.20f + whisk * 0.22f +
-                         std::max(0.0f, slub) * 0.10f + seam_wear);
+      const float seam_wear = smoothstep01(0.82f, 0.96f, hit.ao) * 0.16f;
+      base_c = lerp3(base_c, base_c * 1.62f + V3{0.058f, 0.066f, 0.082f},
+                     clamp01(0.5f + 0.5f * diag) * 0.18f + thigh_fade * 0.38f + whisk * 0.36f +
+                         std::max(0.0f, slub) * 0.16f + seam_wear + fly_seam * 0.22f);
+      base_c = lerp3(base_c, V3{0.26f, 0.17f, 0.08f}, fly_stitch * 0.52f);  // Classic ochre denim fly topstitch!
       }
     } else if (m == M::ClothLayer1Knit) {
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);
@@ -246,8 +252,8 @@ bool eval_pt_textile_or_gear_material(
     } else if (m == M::ClothLayer0Heavy) {
       // Differentiate felted boiled-wool Melton coat (Lukas Ref 1: lush brushed wool nap, zero ripstop!) vs
       // woven ripstop nylon trauma vest (Hannah Ref 2/3: crisp fine cross-hatch ripstop grid + matte sheen!)
-      const bool is_ripstop_vest = (opt.cloth.cloth_color0[0] < 0.015f && opt.cloth.cloth_color0[2] > 0.024f &&
-                                    opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.8f);
+      const bool is_ripstop_vest = (opt.cloth.cloth_color0[0] < 0.018f && opt.cloth.cloth_color0[2] > 0.030f &&
+                                    opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.5f);
       const float nap = tx_vnoise3(hit.pos * 210.0f) - 0.5f;
       const float fine = tx_vnoise3(hit.pos * 490.0f) - 0.5f;
       const float wool_speck = smoothstep01(0.72f, 0.94f, tx_vnoise3(hit.pos * 640.0f + V3{2.1f, 5.3f, 1.7f}));

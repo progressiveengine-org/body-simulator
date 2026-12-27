@@ -544,11 +544,16 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         }
         if (best_d2 < 0.042f * 0.042f) {
           const auto& lc = limb_cands[best_idx];
-          matches.push_back({pts[ci], lc.pos - pts[ci], lc.nrm, lc.jid_a, lc.jid_b, lc.jw_a, lc.has_j});
+          // Seat wrist/ankle cuff smoothly (+0.28 mm) along outward limb normal so curved forearm facets
+          // NEVER create a recessed self-shadow crack across the wrist in Random-Walk SSS!
+          const V3 seated_pos = (limb_has_n && len3(lc.nrm) > 0.5f)
+                                    ? (lc.pos + norm3(lc.nrm) * (0.00028f * h_scale))
+                                    : lc.pos;
+          matches.push_back({pts[ci], seated_pos - pts[ci], lc.nrm, lc.jid_a, lc.jid_b, lc.jw_a, lc.has_j});
         }
       }
       if (!matches.empty()) {
-        const float feather = 0.034f * h_scale;
+        const float feather = 0.044f * h_scale;
         const float feather2 = feather * feather;
         for (size_t i = 0; i < nv; ++i) {
           if (atlas->part_id[i] != pid) continue;

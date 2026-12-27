@@ -90,9 +90,9 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
   ClothShaderUniforms u{};
   switch (preset) {
     case CharacterOutfitPreset::LukasCouncilCoat:
-      u.cloth_color0 = {0.014f, 0.018f, 0.028f, 0.34f};   // Deep weathered charcoal-slate navy boiled wool coat (Ref 1!)
-      u.cloth_color1 = {0.135f, 0.140f, 0.145f, 0.82f};   // Darker salt-and-pepper heather-grey marl wool sweater (Ref 1!)
-      u.cloth_color2 = {0.018f, 0.032f, 0.068f, 0.55f};   // Whiskered faded dark indigo denim jeans
+      u.cloth_color0 = {0.022f, 0.028f, 0.044f, 0.36f};   // Rich weathered charcoal-slate navy boiled wool coat (Ref 1!)
+      u.cloth_color1 = {0.145f, 0.150f, 0.154f, 0.82f};   // Salt-and-pepper heather-grey marl wool sweater (Ref 1!)
+      u.cloth_color2 = {0.024f, 0.040f, 0.078f, 0.55f};   // Whiskered faded dark indigo denim jeans
       u.cloth_color3 = {0.065f, 0.135f, 0.058f, 0.32f};   // Dark forest-olive & gold embroidered Union council shield
       break;
     case CharacterOutfitPreset::ArtjomMechanicVest:
@@ -130,10 +130,10 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color3 = {0.18f, 0.21f, 0.145f, 0.34f};    // Olive-grey BaunaMesh chest rig pouches
       break;
     case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-      u.cloth_color0 = {0.008f, 0.013f, 0.032f, 0.34f};  // Deep dark charcoal-navy surgical trauma utility vest (Ref 2/3!)
+      u.cloth_color0 = {0.015f, 0.022f, 0.044f, 0.36f};  // Rich dark charcoal-navy ripstop surgical trauma vest (Ref 2/3!)
       u.cloth_color1 = {0.72f, 0.72f, 0.71f, 0.20f};     // Crisp natural matte white cotton V-neck medical scrubs & trousers!
       u.cloth_color2 = {0.068f, 0.082f, 0.052f, 0.45f};  // Dark olive-drab micro-waffle thermal under-shirt & bunched sleeves!
-      u.cloth_color3 = {0.36f, 0.62f, 0.85f, 0.30f};     // Sky-blue matte-satin nitrile exam gloves tucked over belt
+      u.cloth_color3 = {0.28f, 0.56f, 0.88f, 0.30f};     // Vivid sky-blue matte-satin nitrile exam gloves tucked over belt
       break;
     case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
       u.cloth_color0 = {0.026f, 0.040f, 0.082f, 0.32f};  // Dark-navy tailored physician's overcoat

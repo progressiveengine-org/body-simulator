@@ -76,11 +76,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
         gs.sleeve_min_y_h = 0.888f;
         gs.y_top_h = 1.478f;
-        gs.y_bottom_h = 0.980f;
-        gs.offset_m = 0.0064f;
-        gs.sleeve_ease_m = 0.0040f;
-        gs.waist_flare_m = 0.002f;
-        gs.hem_flare_m = 0.002f;
+        gs.y_bottom_h = 0.972f;
+        gs.offset_m = 0.0052f;
+        gs.sleeve_ease_m = 0.0038f;
+        gs.waist_flare_m = 0.0f;
+        gs.hem_flare_m = 0.0f;
         gs.collar_style = CollarStyle::RibbedCrewNeck;
         gs.collar_clearance_m = 0.008f;
         gs.ribbed_waist_hem = true;
@@ -159,18 +159,18 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm_neck.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_neck, h_scale);
 
-        // 1B. Pushed-up snug olive waffle-knit thermal forearm sleeves (generous elbow clearance for 68-deg flexion!)
+        // 1B. Pushed-up snug olive waffle-knit thermal forearm sleeves (full 20 mm elbow-flexion clearance for Ref 3!)
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
-        therm_slv.y_top_h = 1.285f;
+        therm_slv.y_top_h = 1.245f;
         therm_slv.sleeve_min_y_h = 0.988f;
-        therm_slv.offset_m = 0.0072f;
-        therm_slv.sleeve_ease_m = 0.0066f;
+        therm_slv.offset_m = 0.0108f;
+        therm_slv.sleeve_ease_m = 0.0098f;
         therm_slv.bunched_forearm_folds = true;
         therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
 
-        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (7.2 mm clearance above olive neck!)
+        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (clears thermal sleeves cleanly!)
         gs.v_neck = true; gs.v_neck_depth_m = 0.112f;
         gs.emit_vneck_trim = true;
         gs.belt_cinch_pleats = true;
@@ -179,7 +179,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.sleeve_min_y_h = 1.225f;
         gs.y_bottom_h = 0.878f;
         gs.offset_m = 0.0094f;
-        gs.sleeve_ease_m = 0.0086f;  // Natural slender clinical short-sleeve drape (zero football-pad shoulders!)
+        gs.sleeve_ease_m = 0.0128f;  // Smooth crisp clinical short-sleeve drape clearing pushed-up thermal cuff!
         gs.fold_amp_m = 0.0040f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
@@ -559,12 +559,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     bool emit_outer = true;
     switch (outfit) {
       case CharacterOutfitPreset::LukasCouncilCoat:
-        // Trim tailored European boiled-wool work coat (clean tailored cuffs + generous clearance over jeans/belt!)
-        os.y_bottom_h = 0.840f; os.y_top_h = 1.492f; os.sleeve_min_y_h = 0.858f;
-        os.open_front = true; os.front_gap_m = 0.056f;
-        os.offset_m = 0.0155f; os.sleeve_ease_m = 0.0085f;
+        // Trim tailored European boiled-wool work coat (wider open front showing marled grey knit sweater like Ref 1!)
+        os.y_bottom_h = 0.835f; os.y_top_h = 1.492f; os.sleeve_min_y_h = 0.858f;
+        os.open_front = true; os.front_gap_m = 0.068f;
+        os.offset_m = 0.0168f; os.sleeve_ease_m = 0.0088f;
         os.waist_flare_m = 0.009f; os.hem_flare_m = 0.012f;
-        os.fold_amp_m = 0.0054f;
+        os.fold_amp_m = 0.0056f;
         os.emit_cuff_band = true;
         os.emit_lapel_buttons = true;
         os.button_ao_01 = 0.68f;  // Matte dark charcoal-navy horn coat buttons matching Reference Photo 1!

@@ -299,14 +299,14 @@ void synthesize_optical_eye_atlas(
 
         // Warm realistic off-white sclera + delicate episcleral capillaries + clinical jaundice icterus
         const float scl_n = fbm2(eu * 12.0f, ev * 12.0f, p.seed + 2111u, 3);
-        float sr = lerpf(0.70f, 0.82f, scl_n);
-        float sg = lerpf(0.68f, 0.80f, scl_n);
-        float sb = lerpf(0.66f, 0.77f, scl_n);
-        const float periph = smoothstep01(1.06f, 1.42f, rn);
+        float sr = lerpf(0.64f, 0.76f, scl_n);
+        float sg = lerpf(0.62f, 0.74f, scl_n);
+        float sb = lerpf(0.60f, 0.72f, scl_n);
+        const float periph = smoothstep01(1.04f, 1.38f, rn);
         const float cap_v = clamp01(scl_cap[idx] * smoothstep01(0.98f, 1.12f, rn));
-        sr = lerpf(sr, 0.62f, cap_v * 0.60f + periph * 0.10f);
-        sg = lerpf(sg, 0.16f, cap_v * 0.60f + periph * 0.14f);
-        sb = lerpf(sb, 0.18f, cap_v * 0.60f + periph * 0.16f);
+        sr = lerpf(sr, 0.58f, cap_v * 0.62f + periph * 0.16f);
+        sg = lerpf(sg, 0.16f, cap_v * 0.62f + periph * 0.22f);
+        sb = lerpf(sb, 0.18f, cap_v * 0.62f + periph * 0.24f);
         sr = lerpf(sr, 0.86f, p.jaundice_01 * 0.72f);
         sg = lerpf(sg, 0.72f, p.jaundice_01 * 0.72f);
         sb = lerpf(sb, 0.18f, p.jaundice_01 * 0.78f);
@@ -316,14 +316,14 @@ void synthesize_optical_eye_atlas(
         const float fg = lerpf(cg_c, sg, is_sclera);
         const float fb = lerpf(cb_c, sb, is_sclera);
 
-        // Curved overhanging upper-eyelid AO + soft eyelash comb shadow + lower-lid contact occlusion & canthal AO
-        const float lid_arc_dy = dy - 0.046f * (1.0f - clamp01(std::fabs(dx) * 3.2f));
-        const float upper_lid = smoothstep01(0.070f, 0.29f, lid_arc_dy);
-        const float lower_lid = smoothstep01(-0.18f, -0.34f, dy) * 0.22f;
+        // Deep natural overhanging upper-eyelid occlusion shadow + eyelash comb + canthal socket depth!
+        const float lid_arc_dy = dy - 0.044f * (1.0f - clamp01(std::fabs(dx) * 3.2f));
+        const float upper_lid = smoothstep01(0.032f, 0.25f, lid_arc_dy);
+        const float lower_lid = smoothstep01(-0.16f, -0.32f, dy) * 0.28f;
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
-        const float lash_zone = smoothstep01(0.05f, 0.15f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
-        const float canth_ao = smoothstep01(1.10f, 1.46f, rn) * (0.40f + 0.60f * smoothstep01(0.18f, 0.44f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.54f * upper_lid - lower_lid - 0.14f * lash_zone * lash_comb - 0.26f * canth_ao, 0.18f, 1.0f);
+        const float lash_zone = smoothstep01(0.03f, 0.14f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
+        const float canth_ao = smoothstep01(1.06f, 1.42f, rn) * (0.45f + 0.55f * smoothstep01(0.14f, 0.40f, std::fabs(dx)));
+        const float lid_sh = clampf(1.0f - 0.66f * upper_lid - lower_lid - 0.16f * lash_zone * lash_comb - 0.40f * canth_ao, 0.14f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);

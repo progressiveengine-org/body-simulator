@@ -26,31 +26,31 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::LukasWeber:
-      // Photo-calibrated Reference Photo 1 proportions: balanced square-jawed Nordic-European 1:1:1 thirds,
-      // calm confident blue-grey eyes (zero worried brow raise!), straight refined nose, wider relaxed warm mouth!
-      id.face_width = 0.16f;
-      id.face_length = -0.24f;
-      id.jaw_width = 0.36f;
-      id.jaw_angle = 0.56f;
-      id.chin_projection = 0.26f;
-      id.cheekbone_height = 0.42f;
-      id.cheekbone_width = 0.34f;
-      id.brow_ridge = 0.38f;
-      id.eye_depth = 0.20f;
-      id.eye_size = 0.62f;
-      id.eye_tilt = 0.14f;
-      id.nose_bridge_height = 0.34f;
-      id.nose_width = -0.24f;
-      id.nose_length = -0.08f;
-      id.nose_tip_tilt = -0.18f;
-      id.mouth_width = 0.68f;
-      id.upper_lip_fullness = 0.10f;
-      id.lower_lip_fullness = 0.16f;
-      id.ear_projection = -0.48f;
-      facs.au4_brow_lowerer = 0.12f;
-      facs.au12_smile_l = 0.24f;
-      facs.au12_smile_r = 0.26f;
-      facs.au6_cheek_raiser = 0.04f;
+      // Photo-calibrated Reference Photo 1 proportions: broader Nordic-European cheekbones & balanced 1:1:1 thirds,
+      // calm confident blue-grey eyes, shorter sculpted straight nose, wider relaxed gently-smiling mouth!
+      id.face_width = 0.26f;
+      id.face_length = -0.32f;
+      id.jaw_width = 0.38f;
+      id.jaw_angle = 0.48f;
+      id.chin_projection = 0.24f;
+      id.cheekbone_height = 0.46f;
+      id.cheekbone_width = 0.42f;
+      id.brow_ridge = 0.36f;
+      id.eye_depth = 0.22f;
+      id.eye_size = 0.68f;
+      id.eye_tilt = 0.16f;
+      id.nose_bridge_height = 0.28f;
+      id.nose_width = -0.38f;
+      id.nose_length = -0.24f;
+      id.nose_tip_tilt = 0.04f;
+      id.mouth_width = 0.76f;
+      id.upper_lip_fullness = 0.14f;
+      id.lower_lip_fullness = 0.20f;
+      id.ear_projection = -0.46f;
+      facs.au4_brow_lowerer = 0.10f;
+      facs.au12_smile_l = 0.32f;
+      facs.au12_smile_r = 0.34f;
+      facs.au6_cheek_raiser = 0.06f;
       break;
 
     case CharacterGenotypePreset::ArtjomReichert:
@@ -127,32 +127,32 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      // Photo-calibrated Reference Photos 2 & 3 proportions: graceful classic oval face, delicate tapered V-chin,
-      // sculpted malar cheeks, large clear almond eyes, straight petite nose, natural calm closed dusty-rose lips!
-      id.face_width = -0.18f;
-      id.face_length = -0.10f;
-      id.jaw_width = -0.58f;
-      id.jaw_angle = -0.34f;
-      id.chin_projection = 0.14f;
-      id.cheekbone_height = 0.44f;
-      id.cheekbone_width = 0.16f;
-      id.eye_depth = 0.16f;
-      id.eye_size = 0.58f;
-      id.eye_tilt = 0.22f;
-      id.nose_bridge_height = 0.24f;
-      id.nose_width = -0.38f;
-      id.nose_length = 0.00f;
-      id.nose_tip_tilt = -0.26f;
-      id.mouth_width = 0.50f;
-      id.upper_lip_fullness = 0.10f;
-      id.lower_lip_fullness = 0.16f;
+      // Photo-calibrated Reference Photos 2 & 3 proportions: graceful petite oval face, delicate tapered V-chin,
+      // sculpted warm malar cheeks, wide clear almond eyes, refined petite narrow nose, fuller dusty-rose lips!
+      id.face_width = -0.14f;
+      id.face_length = -0.22f;
+      id.jaw_width = -0.68f;
+      id.jaw_angle = -0.38f;
+      id.chin_projection = 0.12f;
+      id.cheekbone_height = 0.48f;
+      id.cheekbone_width = 0.26f;
+      id.eye_depth = 0.18f;
+      id.eye_size = 0.78f;
+      id.eye_tilt = 0.24f;
+      id.nose_bridge_height = 0.20f;
+      id.nose_width = -0.58f;
+      id.nose_length = -0.34f;
+      id.nose_tip_tilt = 0.12f;
+      id.mouth_width = 0.62f;
+      id.upper_lip_fullness = 0.22f;
+      id.lower_lip_fullness = 0.28f;
       id.ear_projection = -0.72f;
       // Calm alert poised nurse gaze with relaxed closed lips matching Ref Photos 2 & 3
       facs.au1_inner_brow_raise = 0.00f;
       facs.au2_outer_brow_raise = 0.02f;
-      facs.au6_cheek_raiser = 0.03f;
-      facs.au12_smile_l = 0.10f;
-      facs.au12_smile_r = 0.12f;
+      facs.au6_cheek_raiser = 0.04f;
+      facs.au12_smile_l = 0.12f;
+      facs.au12_smile_r = 0.14f;
       break;
 
     case CharacterGenotypePreset::HeinrichEngelhardt:
@@ -644,10 +644,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     const float nose_al = std::exp(-std::pow((p.y - nose_tip.y) / (0.016f * h_scale), 2.0f)) *
                           std::exp(-std::pow(ax / (0.024f * h_scale), 2.0f)) * ant_mask;
     if (nose_br > 0.01f || nose_al > 0.01f) {
+      const float nw_c = clampf(id.nose_width, -1.0f, 1.0f);
       p.z += 0.0052f * clampf(id.nose_bridge_height, -1.0f, 1.0f) * nose_br * h_scale;
-      p.x += sx * 0.0048f * clampf(id.nose_width, -1.0f, 1.0f) * nose_al * smoothstep01(0.003f * h_scale, 0.014f * h_scale, ax) * h_scale;
-      p.y -= 0.0050f * clampf(id.nose_length, -1.0f, 1.0f) * nose_al * h_scale;
-      p.y += 0.0036f * clampf(id.nose_tip_tilt, -1.0f, 1.0f) * nose_al * (1.0f - smoothstep01(0.006f * h_scale, 0.016f * h_scale, ax)) * h_scale;
+      // Refine BOTH bony nasal bridge sidewall width AND alar nostril width (eliminates boxy straight tube nose!)
+      p.x += sx * 0.0028f * nw_c * nose_br * smoothstep01(0.002f * h_scale, 0.012f * h_scale, ax) * h_scale;
+      p.x += sx * 0.0052f * nw_c * nose_al * smoothstep01(0.003f * h_scale, 0.014f * h_scale, ax) * h_scale;
+      p.y -= 0.0062f * clampf(id.nose_length, -1.0f, 1.0f) * nose_al * h_scale;
+      p.y += 0.0038f * clampf(id.nose_tip_tilt, -1.0f, 1.0f) * nose_al * (1.0f - smoothstep01(0.006f * h_scale, 0.016f * h_scale, ax)) * h_scale;
       // Crisp anatomical alar-facial sulcus separating nostril wings from cheeks + refined narrow dorsal ridge!
       const float alar_groove = std::exp(-std::pow((ax - 0.0195f * h_scale) / (0.0034f * h_scale), 2.0f)) *
                                 std::exp(-std::pow((p.y - (nose_tip.y + 0.001f * h_scale)) / (0.0065f * h_scale), 2.0f));

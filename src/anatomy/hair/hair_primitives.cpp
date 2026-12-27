@@ -127,13 +127,13 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      // Reference Photo 1: fuller airy wavy golden-brown European locks sweeping UP & BACK-SIDEWAYS off forehead
-      // (active `sweep_up_front`), natural lateral wave volume above ears & neat tapered nape (ZERO mullet spikes!)
-      c.len_top_m = 0.118f; c.len_side_m = 0.046f; c.len_back_m = 0.036f;
-      c.part_x = -0.042f; c.sweep_back = 0.78f; c.sweep_side = -0.92f;
-      c.gravity = 0.30f; c.lift_m = 0.0175f; c.strand_rad_m = 0.00112f;
-      c.curl_boost = 0.24f; c.recession_m = 0.005f; c.flyaway_frac = 0.07f;
-      c.base_clumps = 2450u; c.segs_per_strand = 11; c.ribbon_aspect = 1.62f;
+      // Reference Photo 1: lush airy wavy golden-blonde European locks sweeping cleanly UP & SIDEWAYS off forehead
+      // (low gravity `0.18` keeps full `sweep_up_front` active -> ZERO hanging triangle bangs!) + soft lateral wave fullness!
+      c.len_top_m = 0.124f; c.len_side_m = 0.062f; c.len_back_m = 0.038f;
+      c.part_x = -0.044f; c.sweep_back = 0.84f; c.sweep_side = -1.04f;
+      c.gravity = 0.18f; c.lift_m = 0.0225f; c.strand_rad_m = 0.00110f;
+      c.curl_boost = 0.26f; c.recession_m = 0.004f; c.flyaway_frac = 0.09f;
+      c.base_clumps = 2600u; c.segs_per_strand = 11; c.ribbon_aspect = 1.65f;
       break;
     case HairStylePreset::ArtjomShortCrop:
       c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;
@@ -167,11 +167,12 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.base_clumps = 940u; c.segs_per_strand = 6;
       break;
     case HairStylePreset::HannahHighPonytail:
-      // Reference Photos 2 & 3: ultra-fine silky brushed-back ash-honey-blonde crown (ZERO coarse straw strands or central part!)
+      // Reference Photos 2 & 3: sleek low-profile silky brushed-back honey-ash-blonde crown hugging skull smoothly
+      // with airy backlit golden flyaway halo (eliminates tall cylindrical helmet dome!)
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
       c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.0085f; c.strand_rad_m = 0.00096f;
-      c.flyaway_frac = 0.14f; c.base_clumps = 2450u; c.segs_per_strand = 10; c.ribbon_aspect = 1.65f;
+      c.gravity = 0.24f; c.lift_m = 0.0044f; c.strand_rad_m = 0.00090f;
+      c.flyaway_frac = 0.19f; c.base_clumps = 2550u; c.segs_per_strand = 10; c.ribbon_aspect = 1.68f;
       c.gather = GatherKind::HighPonytail;
       break;
     case HairStylePreset::DocTrimmedSilver:

@@ -539,26 +539,26 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       occ *= (1.0f - lid_crease * 0.18f);
       px_foll_ao += lid_crease * 0.08f;
 
-      // Stage 4.39 + Phase L&H-4: Crisp dark upper palpebral lash-root tightline, youthful pretarsal lower-lid roll
-      // ("aegyo-sal" orbicularis cushion) & moist lower-lid waterline!
-      const float up_rim_v = 0.586f + 0.0055f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
-      const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0046f, 2.0f)) *
-                                 smoothstep01(0.026f, 0.036f, adu) * (1.0f - smoothstep01(0.084f, 0.095f, adu));
-      const float lash_dots = 0.72f + 0.28f * (0.5f + 0.5f * std::sin(u * 1950.0f));
-      px_foll_ao += up_lash_band * lash_dots * 1.08f;
+      // Stage 4.39 + Phase L&H-15: Crisp natural dark upper palpebral lash-root tightline seated flush on the
+      // actual eyelid margin (`v ~ 0.578`) eliminating the pale bright rim around eye fissures!
+      const float up_rim_v = 0.578f + 0.0062f * std::sin(clamp01((adu - 0.026f) / 0.064f) * kPi);
+      const float up_lash_band = std::exp(-std::pow((v - up_rim_v) / 0.0056f, 2.0f)) *
+                                 smoothstep01(0.024f, 0.035f, adu) * (1.0f - smoothstep01(0.085f, 0.097f, adu));
+      const float lash_dots = 0.76f + 0.24f * (0.5f + 0.5f * std::sin(u * 1950.0f));
+      px_foll_ao += up_lash_band * lash_dots * 1.28f;
 
-      const float lo_rim_v = 0.548f - 0.0038f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
-      const float lo_waterline = std::exp(-std::pow((v - lo_rim_v) / 0.0030f, 2.0f)) *
+      const float lo_rim_v = 0.552f - 0.0036f * std::sin(clamp01((adu - 0.028f) / 0.062f) * kPi);
+      const float lo_waterline = std::exp(-std::pow((v - lo_rim_v) / 0.0028f, 2.0f)) *
                                  smoothstep01(0.028f, 0.038f, adu) * (1.0f - smoothstep01(0.082f, 0.094f, adu));
-      const float lo_lash_soft = std::exp(-std::pow((v - (lo_rim_v - 0.0042f)) / 0.0034f, 2.0f)) *
-                                 smoothstep01(0.030f, 0.042f, adu) * (1.0f - smoothstep01(0.082f, 0.094f, adu));
+      const float lo_lash_soft = std::exp(-std::pow((v - (lo_rim_v - 0.0032f)) / 0.0038f, 2.0f)) *
+                                 smoothstep01(0.032f, 0.048f, adu) * (1.0f - smoothstep01(0.084f, 0.096f, adu));
       const float pretarsal_roll = std::exp(-std::pow((v - (lo_rim_v - 0.0095f)) / 0.0042f, 2.0f)) *
                                    smoothstep01(0.028f, 0.044f, adu) * (1.0f - smoothstep01(0.080f, 0.094f, adu));
       const float pretarsal_sulc = std::exp(-std::pow((v - (lo_rim_v - 0.0155f)) / 0.0036f, 2.0f)) *
                                    smoothstep01(0.030f, 0.046f, adu) * (1.0f - smoothstep01(0.078f, 0.092f, adu));
       h += (pretarsal_roll * 0.10f - pretarsal_sulc * 0.04f) * (1.0f - 0.55f * age_01);
       occ *= (1.0f - pretarsal_sulc * 0.03f * (1.0f - 0.55f * age_01));
-      px_foll_ao += lo_lash_soft * lash_dots * 0.42f;
+      px_foll_ao += lo_lash_soft * lash_dots * 0.58f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Mip-Safe 1.5-4 mm Organic Valleys!) ---
       const float wr_w = clamp01(age_01 * 0.92f + p.elastosis_01 * 0.35f);
