@@ -58,14 +58,22 @@ inline V3 tonemap_agx_srgb(V3 x) noexcept {
       -0.0529716355144438f * v.x - 0.0980434501171241f * v.y + 1.15107367264116f * v.z,
   }, 0.0f, 1.0f);
 
-  // Subtle Kodak Portra 400 35mm look: crisp film contrast toe, subtle cool deep shadow & creamy warm highlight roll-off!
-  o = {std::pow(o.x, 1.065f), std::pow(o.y, 1.065f), std::pow(o.z, 1.065f)};
+  // Pivoted AgX-Punchy filmic S-curve (hue-preserving around 0.50 midtone, closes ~12-pt contrast gap vs real 35mm!)
+  // followed by subtle Kodak Portra 400 cool deep shadow & creamy warm highlight roll-off.
+  o = {std::pow(o.x, 1.035f), std::pow(o.y, 1.035f), std::pow(o.z, 1.035f)};
+  const float luma0 = luminance3(o);
+  constexpr float kPunchGamma = 1.24f;
+  const float luma_s = (luma0 < 0.5f)
+                           ? (0.5f * std::pow(std::max(0.0f, 2.0f * luma0), kPunchGamma))
+                           : (1.0f - 0.5f * std::pow(std::max(0.0f, 2.0f * (1.0f - luma0)), kPunchGamma));
+  const float s_gain = (luma0 > 1e-5f) ? (luma_s / luma0) : 1.0f;
+  o = clamp_v3(o * s_gain, 0.0f, 1.0f);
   const float luma = luminance3(o);
   const float sh_toe = (1.0f - smoothstep01(0.02f, 0.28f, luma)) * smoothstep01(0.0f, 0.05f, luma);
   const float hi_roll = smoothstep01(0.60f, 0.96f, luma);
   o = o * lerp3({1.0f, 1.0f, 1.0f}, {0.965f, 0.988f, 1.028f}, sh_toe * 0.40f);
   o = o * lerp3({1.0f, 1.0f, 1.0f}, {1.015f, 1.003f, 0.982f}, hi_roll * 0.35f);
-  return clamp_v3(lerp3({luma, luma, luma}, o, 1.12f), 0.0f, 1.0f);
+  return clamp_v3(lerp3({luma, luma, luma}, o, 1.10f), 0.0f, 1.0f);
 }
 
 inline uint8_t srgb01_to_u8(float c) noexcept {
@@ -743,14 +751,31 @@ bool render_pathtraced_frame(
 
       V3 tm = tonemap_agx_srgb(c);
       if (cam.film_grain_01 > 1e-5f) {
-        const uint32_t h0 = static_cast<uint32_t>((x * 374761393u + y * 668265263u) ^ opt.seed);
-        const uint32_t h1 = (h0 ^ (h0 >> 13u)) * 1274126177u;
-        const float gl = (static_cast<float>((h1) & 0xFFu) / 127.5f) - 1.0f;
-        const float gr = (static_cast<float>((h1 >> 8u) & 0xFFu) / 127.5f) - 1.0f;
-        const float gb = (static_cast<float>((h1 >> 16u) & 0xFFu) / 127.5f) - 1.0f;
-        const float shadow_w = 1.0f - 0.52f * luminance3(tm);
-        const V3 g_rgb{gl * 0.84f + gr * 0.16f, gl * 0.88f - (gr + gb) * 0.06f, gl * 0.84f + gb * 0.16f};
-        tm = clamp_v3(tm + g_rgb * (cam.film_grain_01 * shadow_w), 0.0f, 1.0f);
+        // Organic Gaussian-approximated 35mm film halide grain + subtle 2x2 dye-cloud cohesion (ZERO digital salt-and-pepper!)
+        auto hash_u32 = [](uint32_t v) noexcept -> uint32_t {
+          v ^= v >> 16u;
+          v *= 0x7feb352du;
+          v ^= v >> 15u;
+          v *= 0x846ca68bu;
+          v ^= v >> 16u;
+          return v;
+        };
+        const uint32_t h1 = hash_u32(static_cast<uint32_t>(x * 374761393u + y * 668265263u) ^ opt.seed);
+        const uint32_t h2 = hash_u32(h1 ^ 0x9E3779B9u);
+        const uint32_t hc = hash_u32(static_cast<uint32_t>((x >> 1) * 2246822519u + (y >> 1) * 3266489917u) ^ opt.seed);
+        const float u1 = (static_cast<float>(h1 & 0xFFu) / 127.5f) - 1.0f;
+        const float u2 = (static_cast<float>(h2 & 0xFFu) / 127.5f) - 1.0f;
+        const float uc = (static_cast<float>(hc & 0xFFu) / 127.5f) - 1.0f;
+        const float gl = (u1 + u2) * 0.42f + uc * 0.24f;
+        const float gr = ((static_cast<float>((h1 >> 8u) & 0xFFu) / 127.5f) - 1.0f) * 0.55f +
+                         ((static_cast<float>((hc >> 8u) & 0xFFu) / 127.5f) - 1.0f) * 0.30f;
+        const float gb = ((static_cast<float>((h1 >> 16u) & 0xFFu) / 127.5f) - 1.0f) * 0.55f +
+                         ((static_cast<float>((hc >> 16u) & 0xFFu) / 127.5f) - 1.0f) * 0.30f;
+        const float l_tm = luminance3(tm);
+        // Authentic photographic mid-shadow grain curve (peaks in shadows/midtones, softly rolls off in specular whites!)
+        const float grain_env = (1.0f - 0.58f * l_tm) * smoothstep01(0.01f, 0.10f, l_tm);
+        const V3 g_rgb{gl * 0.86f + gr * 0.14f, gl * 0.90f - (gr + gb) * 0.05f, gl * 0.86f + gb * 0.14f};
+        tm = clamp_v3(tm + g_rgb * (cam.film_grain_01 * grain_env), 0.0f, 1.0f);
       }
 
       out_rgba[idx * 4u + 0u] = srgb01_to_u8(tm.x);

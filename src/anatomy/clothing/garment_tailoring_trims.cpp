@@ -71,14 +71,14 @@ void emit_tailored_collar(
     // seam & crewneck knitwear (clearly visible folded lapels resting cleanly on clavicles like Lukas Ref 1!)
     constexpr int kU = 38;
     constexpr int kV = 10;
-    const float y_col_base = na.y_base + 0.006f * h_scale;
-    const float stand_h = gs.collar_height_m * 0.62f * h_scale;
-    const float flap_drop = gs.collar_height_m * 0.86f * h_scale;
-    const float flap_flare = gs.collar_height_m * 0.56f * h_scale;
-    const float rx_c = rx0 + 0.008f * h_scale;
-    const float rz_c = rz0 + 0.011f * h_scale;
-    const float a_min = (gs.open_front ? 0.12f : 0.05f) * kPi;
-    const float a_max = (2.0f - (gs.open_front ? 0.12f : 0.05f)) * kPi;
+    const float y_col_base = na.y_base + 0.002f * h_scale;
+    const float stand_h = gs.collar_height_m * 0.48f * h_scale;
+    const float flap_drop = gs.collar_height_m * 0.94f * h_scale;
+    const float flap_flare = gs.collar_height_m * 0.42f * h_scale;
+    const float rx_c = rx0 + 0.006f * h_scale;
+    const float rz_c = rz0 + 0.009f * h_scale;
+    const float a_min = (gs.open_front ? 0.14f : 0.05f) * kPi;
+    const float a_max = (2.0f - (gs.open_front ? 0.14f : 0.05f)) * kPi;
     std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
     std::vector<V3> nrms(pts.size());
     for (int r = 0; r <= kV; ++r) {
@@ -87,29 +87,30 @@ void emit_tailored_collar(
         const float fu = static_cast<float>(c) / static_cast<float>(kU);
         const float ang = a_min + fu * (a_max - a_min);
         const float sa = std::sin(ang), ca = std::cos(ang);
-        const float front_tip = smoothstep01(0.30f, 0.94f, ca);
-        const float tip_len = 1.0f + 0.40f * front_tip;
-        const float y_dip = -0.010f * h_scale * std::max(0.0f, ca);
+        const float front_tip = smoothstep01(0.28f, 0.92f, ca);
+        const float lat_drop = std::fabs(sa) * 0.0085f * h_scale;  // Gently follows trapezius/shoulder slope (zero upward cat-ears!)
+        const float tip_len = 1.0f + 0.34f * front_tip;
+        const float y_dip = -0.014f * h_scale * std::max(0.0f, ca) - lat_drop;
 
-        float rad_add = 0.0055f * h_scale;
+        float rad_add = 0.0045f * h_scale;
         float dy = 0.0f;
         float ny = 0.0f;
-        if (fv <= 0.42f) {
-          const float t = fv / 0.42f;
-          rad_add += 0.0028f * h_scale * t;
+        if (fv <= 0.40f) {
+          const float t = fv / 0.40f;
+          rad_add += 0.0024f * h_scale * t;
           dy = t * stand_h;
-          ny = 0.05f;
-        } else if (fv <= 0.58f) {
-          const float t = (fv - 0.42f) / 0.16f;
+          ny = 0.06f;
+        } else if (fv <= 0.56f) {
+          const float t = (fv - 0.40f) / 0.16f;
           const float arc = t * kPi;
-          rad_add += (0.0028f + 0.0072f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
-          dy = stand_h + 0.0036f * h_scale * std::sin(arc);
+          rad_add += (0.0024f + 0.0064f * (1.0f - std::cos(arc)) * 0.5f) * h_scale;
+          dy = stand_h + 0.0022f * h_scale * std::sin(arc);
           ny = std::sin(arc) * 0.85f;
         } else {
-          const float t = (fv - 0.58f) / 0.42f;
-          rad_add += 0.0100f * h_scale + t * (flap_flare + 0.0055f * h_scale * front_tip) * tip_len;
+          const float t = (fv - 0.56f) / 0.44f;
+          rad_add += 0.0088f * h_scale + t * (flap_flare + 0.0040f * h_scale * front_tip) * tip_len;
           dy = stand_h - t * flap_drop * tip_len;
-          ny = 0.34f - 0.16f * t;
+          ny = 0.28f - 0.14f * t;
         }
         const size_t k = static_cast<size_t>(r * (kU + 1) + c);
         pts[k] = {na.cx + sa * (rx_c + rad_add), y_col_base + y_dip + dy, na.cz + ca * (rz_c + rad_add)};
@@ -375,7 +376,9 @@ void emit_front_plackets_and_vneck(
         for (int k = 0; k <= kLP; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kLP);
           const float yh = y_lo + (y_hi - y_lo) * u;
-          const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
+          const float gap_h = gs.straight_placket
+                                  ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
+                                  : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
           const float lx = sx * (gap_h + 0.010f) * h_scale;
           const float z_live = sample_garment_front_z(dst, lx, yh * h_scale, h_scale, 0.130f * h_scale);
           lapel.push_back({lx, yh * h_scale, z_live + 0.0022f * h_scale});
@@ -405,7 +408,7 @@ void emit_front_plackets_and_vneck(
       if (gs.straight_placket) {
         const float y_hb = (gs.y_bottom_h + 0.010f) * h_scale;
         for (float sx : {-1.0f, 1.0f}) {
-          const float gap_bot = gs.front_gap_m * 1.16f;
+          const float gap_bot = gs.front_gap_m * 1.04f;
           std::vector<V3> hem_seg;
           constexpr int kHS = 10;
           for (int k = 0; k <= kHS; ++k) {
@@ -422,7 +425,9 @@ void emit_front_plackets_and_vneck(
         for (int bi = 0; bi < 4; ++bi) {
           const float by = (1.30f - static_cast<float>(bi) * 0.088f) * h_scale;
           if (by < (gs.y_bottom_h + 0.05f) * h_scale) break;
-          const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, by / h_scale));
+          const float gap_h = gs.straight_placket
+                                  ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, by / h_scale)))
+                                  : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, by / h_scale)));
           const float bx = -(gap_h + 0.014f) * h_scale;
           const float bz = sample_garment_front_z(dst, bx, by, h_scale, 0.135f * h_scale);
           emit_cylinder(dst, {bx, by, bz + 0.002f * h_scale}, {bx, by, bz + 0.0068f * h_scale},
@@ -454,28 +459,28 @@ void emit_front_plackets_and_vneck(
     }
   }
 
-  // Crisp Folded Double-Stitched V-Neck Collar Binding (`#07 Hannah` white medical scrub top!)
-  // Wraps cleanly up both sides of the crisp triangular V-neck right to the shoulder seam (`v_top_yh = 1.464`)!
+  // Crisp Flat Double-Stitched V-Neck Collar Binding (`#07 Hannah` white medical scrub top!)
+  // Lies flush against the chest fabric (zero thick protruding origami tubes!)
   if (gs.emit_vneck_trim && gs.v_neck && !gs.is_lower_garment && !gs.open_front) {
     constexpr int kVT = 12;
     const float v_apex_yh = 1.468f - gs.v_neck_depth_m;
-    const float v_top_yh = 1.464f;
+    const float v_top_yh = 1.460f;
     for (float sx : {-1.0f, 1.0f}) {
       std::vector<V3> trim;
       trim.reserve(kVT + 1);
-      const float x_cross = (sx > 0.0f) ? -0.004f : 0.002f;
-      const float z_cross = (sx > 0.0f) ? 0.0012f : 0.0002f;
+      const float x_cross = (sx > 0.0f) ? -0.002f : 0.001f;
+      const float z_cross = (sx > 0.0f) ? 0.0007f : 0.0001f;
       for (int k = 0; k <= kVT; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kVT);
         const float yh = v_apex_yh + (v_top_yh - v_apex_yh) * u;
-        const float half_w = 0.004f + (yh - v_apex_yh) * 0.42f;
+        const float half_w = 0.003f + (yh - v_apex_yh) * 0.41f;
         const float x = (sx * half_w + x_cross * (1.0f - smoothstep01(0.0f, 0.22f, u))) * h_scale;
         const float y = yh * h_scale;
-        const float z_fb = na.cz + na.rz + (0.022f - 0.016f * u) * h_scale;
-        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + (0.0026f + z_cross * (1.0f - u)) * h_scale;
+        const float z_fb = na.cz + na.rz + (0.020f - 0.015f * u) * h_scale;
+        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + (0.0012f + z_cross * (1.0f - u)) * h_scale;
         trim.push_back({x, y, z});
       }
-      emit_tube(dst, trim, 0.0024f * h_scale, 0.0095f * h_scale, 6, false, gs.primary_mat, 2u, 0.94f, true);
+      emit_tube(dst, trim, 0.0015f * h_scale, 0.0072f * h_scale, 6, false, gs.primary_mat, 2u, 0.95f, true);
     }
   }
 }

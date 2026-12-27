@@ -171,42 +171,42 @@ void emit_organic_nitrile_gloves(
   const float yb = y_belt_h * h_scale;
   const float z_belt = sample_garment_front_z(scrub_mesh, cx, yb, h_scale, 0.125f * h_scale) + 0.016f * h_scale;
 
-  // 1. Softly crumpled & folded nitrile cuff + gathered palm draped organically over belt!
+  // 1. Softly crumpled & folded nitrile cuff + full gathered palm draped organically over belt (Ref 2 & 3!)
   constexpr int kU = 7;
   constexpr int kV = 6;
   std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
   std::vector<V3> nrms(pts.size());
   for (int r = 0; r <= kV; ++r) {
     const float fv = static_cast<float>(r) / static_cast<float>(kV);  // 0 bottom palm -> 1 top fold over belt
-    const float y = yb + (0.015f - 0.078f * (1.0f - fv)) * h_scale;
-    const float width = (0.019f + 0.006f * std::sin(fv * kPi) - 0.003f * (1.0f - fv)) * h_scale;
+    const float y = yb + (0.015f - 0.088f * (1.0f - fv)) * h_scale;
+    const float width = (0.025f + 0.008f * std::sin(fv * kPi) - 0.002f * (1.0f - fv)) * h_scale;
     for (int c = 0; c <= kU; ++c) {
       const float fu = static_cast<float>(c) / static_cast<float>(kU);
       const float u_s = -1.0f + 2.0f * fu;
-      const float x = cx + u_s * width + 0.0055f * std::sin(fv * 4.6f + 0.4f) * h_scale;
+      const float x = cx + u_s * width + 0.0060f * std::sin(fv * 4.2f + 0.4f) * h_scale;
       // Rich multi-fold limp elastomer crinkle waves across gathered palm
-      const float crinkle = (0.0046f * std::sin(fu * 3.5f * kPi + fv * 2.8f) +
-                             0.0024f * std::cos(fu * 5.0f * kPi - fv * 1.9f)) * (1.0f - fv * 0.42f) * h_scale;
-      const float z = z_belt + (0.0055f * std::sin(fv * kPi) - 0.0045f * (1.0f - fv) + crinkle) * h_scale;
+      const float crinkle = (0.0052f * std::sin(fu * 3.5f * kPi + fv * 2.8f) +
+                             0.0028f * std::cos(fu * 5.0f * kPi - fv * 1.9f)) * (1.0f - fv * 0.42f) * h_scale;
+      const float z = z_belt + (0.0055f * std::sin(fv * kPi) - 0.0040f * (1.0f - fv) + crinkle) * h_scale;
       const size_t k = static_cast<size_t>(r * (kU + 1) + c);
       pts[k] = {x, y, z};
       nrms[k] = norm3({u_s * 0.32f, 0.08f, 0.94f});
     }
   }
-  emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0022f * h_scale, m_nitrile, 1u, 0.92f, 0.72f, false);
+  emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0026f * h_scale, m_nitrile, 1u, 0.92f, 0.72f, false);
 
-  // 2. Five limp tapered, organically overlapping curved nitrile glove fingers (zero stiff parallel dowels!)
+  // 2. Five plump, softly clustered & folded nitrile fingers draping tightly together (zero thin separated icicle sticks!)
   struct FingerSpec { float dx, len, curve_x, z_off, r_base, r_tip, sway; };
   const std::array<FingerSpec, 5> fingers{{
-      {-0.018f, 0.042f, -0.014f, 0.001f, 0.0054f, 0.0026f, -0.004f},  // Thumb angled loosely outward
-      {-0.010f, 0.056f,  0.005f, 0.005f, 0.0048f, 0.0024f,  0.003f},  // Index draping slightly inward
-      {-0.001f, 0.062f, -0.006f, 0.008f, 0.0050f, 0.0025f, -0.004f},  // Middle crossing gently over index
-      { 0.008f, 0.056f,  0.004f, 0.003f, 0.0047f, 0.0023f,  0.003f},  // Ring
-      { 0.014f, 0.045f,  0.010f, 0.000f, 0.0042f, 0.0020f,  0.005f},  // Little
+      {-0.017f, 0.030f, -0.006f, 0.002f, 0.0076f, 0.0048f, -0.002f},
+      {-0.009f, 0.042f,  0.004f, 0.006f, 0.0072f, 0.0046f,  0.002f},
+      {-0.001f, 0.046f, -0.004f, 0.009f, 0.0075f, 0.0048f, -0.003f},
+      { 0.008f, 0.041f,  0.002f, 0.004f, 0.0070f, 0.0044f,  0.002f},
+      { 0.014f, 0.033f,  0.005f, 0.001f, 0.0064f, 0.0040f,  0.003f},
   }};
   for (const auto& f : fingers) {
     const float x0 = cx + f.dx * h_scale;
-    const float y0 = yb - 0.056f * h_scale;
+    const float y0 = yb - 0.064f * h_scale;
     const float z0 = z_belt + f.z_off * h_scale;
     std::vector<V3> sp;
     std::vector<float> rx_v, ry_v;
@@ -385,9 +385,9 @@ void emit_detailed_clipboard(
   const uint8_t m_paper = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
   const uint8_t m_clip  = static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware);
 
-  // True realistic European field/clinical clipboard dimensions (Ref 1/2/3 — compact on hip, full A4 back on Ref 3!)
-  const float bw = (show_metal_back_face ? 0.095f : 0.082f) * h_scale;
-  const float bh = (show_metal_back_face ? 0.126f : 0.114f) * h_scale;
+  // True realistic European field/clinical clipboard dimensions (Ref 1/2/3 — compact, cleanly cradled in hands!)
+  const float bw = (show_metal_back_face ? 0.088f : 0.080f) * h_scale;
+  const float bh = (show_metal_back_face ? 0.118f : 0.112f) * h_scale;
   const float bt = 0.0024f * h_scale;
 
   auto pad_uv_zeros = [&]() {
@@ -681,22 +681,23 @@ void emit_hannah_stethoscope(
   for (int i = 0; i <= 30; ++i) {
     const float u = static_cast<float>(i) / 30.0f;
     const float a = 0.16f * kPi + u * 1.68f * kPi;
-    const float drop_l = (u < 0.30f) ? (0.190f * h_scale * (1.0f - u / 0.30f)) : 0.0f;
-    const float drop_r = (u > 0.70f) ? (0.155f * h_scale * (1.0f - (1.0f - u) / 0.30f)) : 0.0f;
-    const float x = na.cx + std::sin(a) * (na.rx + 0.026f * h_scale);
-    const float y = na.y_base + 0.016f * h_scale - (drop_l + drop_r);
-    float z = na.cz + std::cos(a) * (na.rz + 0.032f * h_scale);
-    if (std::cos(a) > 0.10f && y < 1.45f * h_scale) {
-      z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0085f * h_scale);
+    const float drop_l = (u < 0.30f) ? (0.186f * h_scale * (1.0f - u / 0.30f)) : 0.0f;
+    const float drop_r = (u > 0.70f) ? (0.152f * h_scale * (1.0f - (1.0f - u) / 0.30f)) : 0.0f;
+    const float trap_slope = 0.015f * h_scale * std::pow(std::max(0.0f, std::cos(a)), 0.70f);
+    const float x = na.cx + std::sin(a) * (na.rx + 0.016f * h_scale);
+    const float y = na.y_base + 0.005f * h_scale - trap_slope - (drop_l + drop_r);
+    float z = na.cz + std::cos(a) * (na.rz + 0.018f * h_scale);
+    if (std::cos(a) > 0.08f && y < 1.46f * h_scale) {
+      z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0048f * h_scale);
     }
     steth.push_back({x, y, z});
   }
-  emit_tube(props, steth, 0.0046f * h_scale, 0.0046f * h_scale, 8, false, m_tube, 2u, 0.70f, true);
+  emit_tube(props, steth, 0.0045f * h_scale, 0.0045f * h_scale, 8, false, m_tube, 2u, 0.70f, true);
 
   // Dual-head polished stainless steel bell + dark non-chill rim + white diaphragm chestpiece (`+X` -> viewer's RIGHT!)
   const V3 cp_end = steth.front();
   const V3 cp{cp_end.x, cp_end.y - 0.014f * h_scale,
-              live_z_multi(live_chest_ref, &out_mesh, &base_mesh, cp_end.x / h_scale, (cp_end.y - 0.014f * h_scale) / h_scale, h_scale, 0.010f)};
+              live_z_multi(live_chest_ref, &out_mesh, &base_mesh, cp_end.x / h_scale, (cp_end.y - 0.014f * h_scale) / h_scale, h_scale, 0.0065f)};
   emit_cylinder(props, cp - V3{0, 0, 0.0040f * h_scale}, cp + V3{0, 0, 0.0080f * h_scale},
                 0.0225f * h_scale, 0.0225f * h_scale, 18, true, m_stl, 2u, 0.96f);
   emit_cylinder(props, cp + V3{0, 0, 0.0075f * h_scale}, cp + V3{0, 0, 0.0105f * h_scale},
@@ -706,7 +707,7 @@ void emit_hannah_stethoscope(
 
   // Full-size Littmann U-shaped brushed stainless binaural spring & curved ear-tubes (`~7.4 cm` wide span, Ref 2 & 3!)
   const V3 bin = steth.back();
-  const float z_bin_base = live_z_multi(live_chest_ref, &out_mesh, &base_mesh, bin.x / h_scale, (bin.y - 0.045f * h_scale) / h_scale, h_scale, 0.011f);
+  const float z_bin_base = live_z_multi(live_chest_ref, &out_mesh, &base_mesh, bin.x / h_scale, (bin.y - 0.045f * h_scale) / h_scale, h_scale, 0.0070f);
   // Moulded matte-black acoustic Y-junction collar + arched brushed-steel binaural tension leaf spring!
   emit_cylinder(props, {bin.x, bin.y + 0.008f * h_scale, std::max(bin.z, z_bin_base) + 0.001f * h_scale},
                 {bin.x, bin.y - 0.014f * h_scale, std::max(bin.z, z_bin_base) + 0.003f * h_scale},
@@ -754,11 +755,11 @@ void emit_hannah_hero_props(
   // 2. Chest Trauma Organizer Pouch with Curved Trauma Shears, Gauze Pack & Pen!
   emit_hannah_chest_trauma_tools(props, out_mesh, h_scale);
 
-  // 3. Black Nylon Tactical Web Belt cinched strictly on WHITE SCRUB TUNIC *UNDER* open vest!
-  emit_under_outer_waist_belt(props, sub, base_mesh, h_scale, 1.005f, true, 0.64f);
+  // 3. Black Nylon Tactical Web Belt cinched strictly inside the open vest center gap (NEVER pokes out vest sides!)
+  emit_under_outer_waist_belt(props, sub, base_mesh, h_scale, 1.005f, true, 0.46f);
 
   // 4. Organic Draped & Folded Sky-Blue Nitrile Exam Gloves tucked neatly over belt cleanly medial of vest pocket!
-  emit_organic_nitrile_gloves(props, base_mesh, -0.056f, 1.005f, h_scale);
+  emit_organic_nitrile_gloves(props, base_mesh, -0.046f, 1.005f, h_scale);
 
   res.prop_primitives += 16u;
 }
@@ -825,17 +826,17 @@ void attach_hero_handheld_clipboard_after_pose(
 
   if (is_lukas_clip) {
     // Reference Photo 1: Lukas's compact birch wooden German street-map clipboard tilted cleanly UP-RIGHT toward
-    // his sternum (+32 deg clockwise) seated cleanly BEHIND gripping right thumb/fingers (zero thumb poke-through!).
-    apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 34.0f, h_scale);
+    // his sternum (+32 deg clockwise) seated strictly BEHIND gripping right fingers & thumb (zero thumb poke-through!).
+    apply_hero_natural_hand_cascade_and_grip(skel, 26.0f, 36.0f, h_scale);
     const V3 ctr{
-        hand_r.x + 0.044f * h_scale,
+        hand_r.x + 0.036f * h_scale,
         hand_r.y + 0.068f * h_scale,
-        std::max(hand_r.z - 0.042f * h_scale, torso_z_max + 0.006f * h_scale),
+        std::max(hand_r.z - 0.058f * h_scale, torso_z_max + 0.004f * h_scale),
     };
     const V3 ax_r = norm3({0.84f, -0.53f,  0.12f});
     const V3 ax_u = norm3({0.52f,  0.84f, -0.14f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
-    emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, true, 13u, false, +1);
+    emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, true, 13u, false, 0);
   } else if (is_hannah_hip) {
     // Reference Photo 2 (Hannah #1): Mirror `Clothing_HeroStethoscope` across live neck/chest centerline so the
     // round stainless chestpiece hangs on viewer's LEFT (`-X`) & twin steel binaurals hang on viewer's RIGHT (`+X`)!
@@ -866,18 +867,18 @@ void attach_hero_handheld_clipboard_after_pose(
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 12u, false, -1);
   } else if (is_hannah_chest) {
-    // Reference Photo 3 (Hannah #2): Brushed-aluminum back face angled naturally diagonally-down-right
-    // (`-24 deg`, matching Ref 3 exact silhouette!) tucked BEHIND her clasped resting hands across lower chest/waist!
-    apply_hero_natural_hand_cascade_and_grip(skel, 32.0f, 36.0f, h_scale);
+    // Reference Photo 3 (Hannah #2): Compact brushed-aluminum clipboard held LOW at waist/lower-rib level,
+    // tilted away from camera (~32 deg) strictly BEHIND both gently clasped resting hands (ZERO thumb poke-through!).
+    apply_hero_natural_hand_cascade_and_grip(skel, 36.0f, 40.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
-    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.044f * h_scale;
+    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.056f * h_scale;
     const V3 ctr{
-        mid.x - 0.048f * h_scale,
-        mid.y + 0.056f * h_scale,
-        std::max(z_behind_hands, torso_z_max + 0.008f * h_scale),
+        mid.x - 0.036f * h_scale,
+        mid.y + 0.038f * h_scale,
+        std::max(z_behind_hands, torso_z_max + 0.005f * h_scale),
     };
-    const V3 ax_r = norm3({0.89f, -0.43f, 0.14f});
-    const V3 ax_u = norm3({0.41f,  0.86f, -0.28f});
+    const V3 ax_r = norm3({0.92f, -0.34f,  0.18f});
+    const V3 ax_u = norm3({0.26f,  0.80f, -0.54f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 2u, true);
   }

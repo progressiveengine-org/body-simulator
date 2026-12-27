@@ -886,7 +886,13 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       px_foll_ao += br_bed * br_stroke * std::max(0.14f, br_mel_w - 0.20f * p.hair_graying_01);
 
       // Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`)
-      const float hl_v = 0.768f - 0.090f * smoothstep01(0.032f, 0.180f, adu)
+      // For females, arch gently UP at the mid-temples (`adu 0.032..0.11`) matching our organic rounded 3D hairline,
+      // and soften follicular root darkness on fair light-blonde phenotypes (eliminates grey wig-tape edge!).
+      const float fem_arch_v = (!p.is_male)
+                                   ? (0.022f * smoothstep01(0.032f, 0.075f, adu) *
+                                      (1.0f - smoothstep01(0.095f, 0.145f, adu)))
+                                   : 0.0f;
+      const float hl_v = 0.768f - 0.090f * smoothstep01(0.032f, 0.180f, adu) + fem_arch_v
                        + (n_mac - 0.5f) * 0.012f + (n_med - 0.5f) * 0.018f + (n_fin - 0.5f) * 0.008f;
       const float baby_h = smoothstep01(hl_v - 0.034f, hl_v + 0.018f, v);
       const float deep_scalp = smoothstep01(hl_v + 0.008f, hl_v + 0.052f, v);
@@ -895,9 +901,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto vhl = voronoi2(u * 520.0f, v * 520.0f, p.seed + 1319u);
         foll_stipple = (1.0f - smoothstep01(0.0f, 0.34f, vhl.f1)) * baby_h;
       }
-      px_foll_ao += (baby_h * (0.30f + 0.22f * n_fin) + foll_stipple * 0.24f + deep_scalp * 0.56f) *
-                    (1.0f - 0.52f * p.hair_graying_01);
-      occ *= (1.0f - 0.44f * deep_scalp - 0.18f * baby_h);
+      const float blonde_root_soft = (!p.is_male && p.melanin_01 < 0.085f) ? 0.54f : 1.0f;
+      px_foll_ao += (baby_h * (0.28f + 0.20f * n_fin) + foll_stipple * 0.22f + deep_scalp * 0.52f) *
+                    (1.0f - 0.52f * p.hair_graying_01) * blonde_root_soft;
+      occ *= (1.0f - (0.40f * deep_scalp + 0.14f * baby_h) * blonde_root_soft);
 
       // --- 10. Signature Healed Character Scars + Biophysical Cristae-Dome Sebum Lipid Micro-Film ---
       // Real living facial sebum pools microscopically on convex `crista_dome` plateaus & T-zone bony peaks

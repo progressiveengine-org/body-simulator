@@ -170,21 +170,21 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
 
-        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (full covered shoulders + crisp V-neck!)
-        gs.v_neck = true; gs.v_neck_depth_m = 0.118f;
+        // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (slender shoulders + crisp cotton cuff hem!)
+        gs.v_neck = true; gs.v_neck_depth_m = 0.112f;
         gs.emit_vneck_trim = true;
         gs.belt_cinch_pleats = true;
-        gs.emit_cuff_band = false;
-        gs.y_top_h = 1.486f;
-        gs.sleeve_min_y_h = 1.220f;
+        gs.emit_cuff_band = true;
+        gs.y_top_h = 1.484f;
+        gs.sleeve_min_y_h = 1.225f;
         gs.y_bottom_h = 0.878f;
-        gs.offset_m = 0.0102f;
-        gs.sleeve_ease_m = 0.0112f;  // Natural clinical short-sleeve drape cleanly overlapping olive thermal sleeves!
-        gs.fold_amp_m = 0.0044f;
+        gs.offset_m = 0.0076f;
+        gs.sleeve_ease_m = 0.0082f;  // Natural slender clinical short-sleeve drape (zero football-pad shoulders!)
+        gs.fold_amp_m = 0.0040f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
-        gs.waist_flare_m = 0.007f;
-        gs.hem_flare_m = 0.016f;
+        gs.waist_flare_m = 0.006f;
+        gs.hem_flare_m = 0.014f;
         break;
       }
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
@@ -612,12 +612,14 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        // Trim straight-hanging open dark-navy surgical trauma vest (full shoulder straps + clean piped armholes!)
-        os.y_bottom_h = 0.935f; os.y_top_h = 1.486f; os.sleeve_min_y_h = 2.0f;
-        os.open_front = true; os.front_gap_m = 0.068f;
-        os.offset_m = 0.0130f;
-        os.fold_amp_m = 0.0036f;
-        os.chest_bridge_01 = 0.95f; os.hang_stiffness = 0.996f;
+        // Trim straight-hanging boxy open dark-navy surgical trauma vest (flat horizontal hem, straight vertical placket!)
+        os.y_bottom_h = 0.945f; os.y_top_h = 1.484f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = true; os.front_gap_m = 0.062f;
+        os.straight_placket = true;
+        os.offset_m = 0.0124f;
+        os.waist_flare_m = 0.002f; os.hem_flare_m = 0.004f;
+        os.fold_amp_m = 0.0032f;
+        os.chest_bridge_01 = 0.96f; os.hang_stiffness = 0.997f;
         os.waist_flare_m = 0.001f; os.hem_flare_m = 0.002f;
         os.straight_placket = true;
         break;

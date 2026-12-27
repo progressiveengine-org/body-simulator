@@ -1105,10 +1105,10 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.5f,  0.0f,  0.0f};
     out_euler_deg[3]  = {-0.5f,  0.0f,  0.0f};
     out_euler_deg[4]  = { 0.5f,  0.0f,  0.0f};
-    out_euler_deg[8]  = {-20.0f,-44.0f,  8.0f};  // Left upper arm adducted cleanly inward toward abdomen
-    out_euler_deg[9]  = {-20.0f, 44.0f, -8.0f};  // Right upper arm mirrored inward cradling diagonal clipboard
-    out_euler_deg[10] = {-84.0f,  0.0f,  0.0f};  // Left forearm resting over right lower corner of clipboard
-    out_euler_deg[11] = {-88.0f,  0.0f,  0.0f};  // Right forearm cradling clipboard from below (Ref 3!)
+    out_euler_deg[8]  = {-12.0f,-36.0f,  6.0f};  // Left upper arm adducted cleanly inward toward lower ribs/waist
+    out_euler_deg[9]  = {-12.0f, 36.0f, -6.0f};  // Right upper arm mirrored inward cradling tilted waist clipboard
+    out_euler_deg[10] = {-64.0f,  0.0f,  0.0f};  // Left forearm resting low across bottom edge of clipboard (Ref 3!)
+    out_euler_deg[11] = {-68.0f,  0.0f,  0.0f};  // Right forearm cradling clipboard from below at waist height!
     out_euler_deg[14] = { 0.0f,  1.5f,   1.2f};
     out_euler_deg[15] = { 0.0f, -1.5f,  -1.2f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};

@@ -122,14 +122,14 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sky_gain = 1.08f;
       break;
     case PtHdriPreset::CourtyardAfternoon:
-      // Lukas reference: crisp 3.5:1 warm golden late-afternoon sun from viewer's upper-right + luminous pale spring European sky!
+      // Lukas reference: crisp 3.8:1 warm golden late-afternoon sun from viewer's upper-right + clear European sky!
       sun_dir = norm3({0.64f, 0.45f, 0.62f});
-      zenith  = {0.48f, 0.68f, 0.96f};
-      horizon = {0.94f, 0.93f, 0.89f};
-      ground  = {0.24f, 0.22f, 0.20f};
-      sun_col = {11.8f, 8.5f, 4.8f};
-      sun_sharp = 72.0f;
-      sky_gain = 0.78f;
+      zenith  = {0.46f, 0.67f, 0.96f};
+      horizon = {0.92f, 0.91f, 0.87f};
+      ground  = {0.22f, 0.20f, 0.18f};
+      sun_col = {12.4f, 8.8f, 4.9f};
+      sun_sharp = 78.0f;
+      sky_gain = 0.66f;
       break;
     case PtHdriPreset::ClinicDaylight:
       // Hannah reference: bright overcast 6300K hospital-window sky from viewer's LEFT + warm cream bounce!
@@ -181,8 +181,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
     const float u1 = rng.next_f();
     const float u2 = rng.next_f();
     const float pick = rng.next_f();
-    if (pick < 0.90f) {
-      const bool front_win = (pick < 0.58f);
+    if (pick < 0.92f) {
+      const bool front_win = (pick < 0.60f);
       const float wz = front_win ? (-0.75f + u1 * 2.70f) : (-3.35f + u1 * 2.28f);
       const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
       const V3 win_pt{-0.88f, wy, wz};
@@ -192,10 +192,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const V3 dir = to_w * (1.0f / d);
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 8.26f;
-      const float pdf = std::clamp(0.90f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      return {dir, {2.85f, 2.88f, 2.86f}, pdf, std::max(0.05f, d - 0.10f)};
+      const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
+      return {dir, {3.05f, 3.08f, 3.06f}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
-      const bool front_led = (pick < 0.96f);
+      const bool front_led = (pick < 0.97f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
       const float lz = front_led ? (0.25f + u2 * 1.25f) : (-2.10f + u2 * 1.50f);
       const V3 led_pt{lx, opt.floor_y_m + 2.715f, lz};
@@ -205,8 +205,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const V3 dir = to_l * (1.0f / d);
       const float cos_l = std::max(0.08f, dir.y);  // Ceiling LED faces -Y downward
       constexpr float kCeilingLedAreaM2 = 2.32f;
-      const float pdf = std::clamp(0.10f * d2 / (kCeilingLedAreaM2 * cos_l), 0.10f, 40.0f);
-      return {dir, {0.22f, 0.22f, 0.21f}, pdf, std::max(0.05f, d - 0.08f)};
+      const float pdf = std::clamp(0.08f * d2 / (kCeilingLedAreaM2 * cos_l), 0.10f, 40.0f);
+      return {dir, {0.14f, 0.14f, 0.135f}, pdf, std::max(0.05f, d - 0.08f)};
     }
   }
 
@@ -236,10 +236,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       rad = {2.55f, 2.60f, 2.70f};
       break;
     case PtHdriPreset::CourtyardAfternoon:
-      // Physical golden afternoon sun disk (~4.3 deg cone -> solid_angle 0.0176 sr -> natural 3.5:1 golden sun-to-sky contrast!)
+      // Physical golden afternoon sun disk (~4.1 deg cone -> crisp 3.8:1 golden sunlit-vs-shade face & coat relief!)
       key_local = norm3({0.64f, 0.45f, 0.62f});
-      cone_rad = 0.075f;
-      rad = {255.0f, 185.0f, 102.0f};
+      cone_rad = 0.072f;
+      rad = {275.0f, 198.0f, 108.0f};
       break;
     case PtHdriPreset::ClinicDaylight:
       key_local = norm3({-0.86f, 0.34f, 0.38f});

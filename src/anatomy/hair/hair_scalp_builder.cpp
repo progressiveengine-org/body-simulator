@@ -189,8 +189,8 @@ void HairBuildState::build_scalp_layer() {
         const float side_w = clamp01(1.0f - top_w) * (1.0f - back_w);
         float len_m = (cfg.len_top_m * top_w + cfg.len_side_m * side_w + cfg.len_back_m * back_w) /
                       std::max(0.01f, top_w + side_w + back_w);
-        if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.045f && root_p.y < ear_min_y + 0.042f * h_scale) {
-          len_m *= 0.18f;  // Clean tapered European barber nape (ZERO hanging dark squiggles behind/below ears!)
+        if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.045f && root_p.y < ear_min_y + 0.032f * h_scale) {
+          len_m *= 0.22f;  // Clean tapered European barber nape (ZERO hanging dark mullet spikes behind/below ears!)
         } else if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.070f && root_p.y < ear_min_y + 0.018f * h_scale && root_n.z < -0.20f) {
           // Keep center nape neatly tapered while preserving Lukas Ref 1 soft layered wisps behind his earlobes!
           const float post_aur = smoothstep01(0.036f * h_scale, 0.056f * h_scale, std::fabs(root_p.x));
@@ -230,11 +230,13 @@ void HairBuildState::build_scalp_layer() {
               q = root_p + to_tie * t + root_n * (lift * std::sin(t * kPi) * (1.0f - 0.55f * t));
             }
             const V3 side_v = norm3(cross3(to_tie, V3{0.0f, 1.0f, 0.0f}));
-            // Natural off-center soft diagonal sweep toward temples + organic overlapping lock weave on Hannah's
-            // ponytail crown (completely breaks rigid vertical parallel brush/comb-rail stripes!)
-            const float diag_part = ((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
-                                    smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
-                                    0.0105f * h_scale * std::sin(t * kPi * 0.92f);
+            // On HighPonytail (Hannah Ref 2/3), comb smoothly straight back with organic overlapping lock weave
+            // and ZERO central parting split (eliminates bald pink V-gap on top-center forehead!).
+            const float diag_part = (cfg.gather == GatherKind::HighPonytail)
+                                        ? 0.0f
+                                        : (((root_p.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f) *
+                                           smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
+                                           0.0085f * h_scale * std::sin(t * kPi * 0.92f));
             const float weave = (std::sin(t * 2.2f * kPi + curl_ph) * 0.0038f +
                                  rand_signed(seed + 19u) * 0.0056f) * h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, 0.0f, 0.0f} + side_v * weave;
@@ -405,16 +407,32 @@ void HairBuildState::build_scalp_layer() {
         }
       } else {
         // Stage 4.15 (v123) Continuous Barycentric Multi-Scale Salon Groom (> NVIDIA HairWorks!):
-        // Dense Crown Under-Volume + 460x9 Ultra-Fine Sub-Clumped Strands w/ Tip Feathering + 340 Wispy Hairline Baby Hairs!
+        // Dense Crown Under-Volume + 460x11 Ultra-Fine Sub-Clumped Strands + Organic Rounded Female Hairline Arch!
+        auto female_hairline_arch = [&](const V3& p, const V3& n) -> V3 {
+          if (cfg.gather != GatherKind::HighPonytail) return {0.0f, 0.0f, 0.0f};
+          const float fz = smoothstep01(head_c.z + 0.015f * h_scale, head_c.z + 0.064f * h_scale, p.z);
+          if (fz <= 0.001f) return {0.0f, 0.0f, 0.0f};
+          const float ax = std::fabs(p.x) / h_scale;
+          // Natural curved female hairline: soft central contour + gracefully rounded temporal arches (+9.5 mm)
+          // and multi-frequency organic irregularity eliminating any flat rectangular forehead shelf!
+          const float arch_m = (0.0095f * smoothstep01(0.022f, 0.062f, ax) -
+                                0.0032f * (1.0f - smoothstep01(0.004f, 0.024f, ax)) +
+                                0.0034f * std::sin(p.x * 110.0f + 0.7f) +
+                                0.0018f * std::cos(p.x * 235.0f - 0.4f)) * fz * h_scale;
+          const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - n * dot3(V3{0.0f, 0.56f, -0.83f}, n));
+          return up_back * arch_m;
+        };
+
         const size_t n_under = static_cast<size_t>(std::max(340.0f, 680.0f * dens_sc));
         for (size_t ui = 0; ui < n_under; ++ui) {
           const uint32_t seed = 0x104Du + static_cast<uint32_t>(ui * 747796405u);
           const auto smp = !scalp_samp.empty()
                                ? scalp_samp.sample(seed, f_pos, f_nrm, atlas->follicles.data(), 0u)
                                : SurfaceSample{f_pos[scalp_verts[ui % scalp_verts.size()]], f_nrm[scalp_verts[ui % scalp_verts.size()]], 1.0f, scalp_verts[ui % scalp_verts.size()]};
-          const V3 rp = (cfg.gather != GatherKind::None)
-                            ? (smp.pos + smp.nrm * (0.00018f * h_scale))
-                            : (smp.pos - smp.nrm * (0.00055f * h_scale));
+          V3 rp = (cfg.gather != GatherKind::None)
+                      ? (smp.pos + female_hairline_arch(smp.pos, smp.nrm) + smp.nrm * (0.00018f * h_scale))
+                      : (smp.pos - smp.nrm * (0.00055f * h_scale));
+          if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, 0.00010f * h_scale);
           build_scalp_spine(smp.ref_vi, rp, seed, false, 0.58f, spine);
           const uint8_t s_mat = pick_strand_mat(seed, rp, false);
           emit_tapered_strand_tube(
@@ -442,7 +460,8 @@ void HairBuildState::build_scalp_layer() {
           const float sink_m = (cfg.gather != GatherKind::None)
                                    ? ((0.00012f + 0.00018f * front_edge) * h_scale)
                                    : ((0.00075f + 0.00045f * front_edge) * h_scale);
-          V3 g_root = smp.pos + back_dir * setback_m - smp.nrm * sink_m;
+          V3 g_root = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_dir * setback_m - smp.nrm * sink_m;
+          if (cfg.gather == GatherKind::HighPonytail) g_root = collider.push_outside(g_root, 0.00005f * h_scale);
           build_scalp_spine(smp.ref_vi, g_root, gseed, false, 1.0f, guide_spine);
           if (guide_spine.size() < 3u) continue;
           // Preserve styled upward/side-swept low-gravity male coifs (`cfg.gravity <= 0.25`) from XPBD gravity sag!
@@ -533,7 +552,8 @@ void HairBuildState::build_scalp_layer() {
             const auto smp = hairline_samp.sample(fseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
             const V3 back_t = norm3(V3{0.0f, 0.18f, -0.98f} - smp.nrm * dot3(V3{0.0f, 0.18f, -0.98f}, smp.nrm));
             const float jitter_b = rand01(fseed + 13u) * 0.0045f * h_scale;
-            const V3 rp = smp.pos + back_t * jitter_b - smp.nrm * (0.00085f * h_scale);
+            V3 rp = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_t * jitter_b - smp.nrm * (0.00085f * h_scale);
+            if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, -0.00020f * h_scale);
             build_scalp_spine(smp.ref_vi, rp, fseed, false, 0.48f + 0.24f * rand01(fseed + 3u), spine);
             const uint8_t f_mat = pick_strand_mat(fseed, rp, false);
             const float f_rad = cfg.strand_rad_m * (0.28f + 0.16f * rand01(fseed + 5u)) * shaft_scale * h_scale;
@@ -552,7 +572,8 @@ void HairBuildState::build_scalp_layer() {
             const uint32_t bseed = 0xBABEu + static_cast<uint32_t>(bi * 3266489917u);
             const auto smp = hairline_samp.sample(bseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
             const float wave_jit = std::sin(smp.pos.x * 115.0f) * 0.0022f * h_scale;
-            const V3 r0 = smp.pos + V3{0.0f, wave_jit, 0.0f} - smp.nrm * (0.00028f * h_scale);
+            V3 r0 = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + V3{0.0f, wave_jit, 0.0f} - smp.nrm * (0.00028f * h_scale);
+            if (cfg.gather == GatherKind::HighPonytail) r0 = collider.push_outside(r0, 0.00005f * h_scale);
             const float sx = std::tanh((r0.x - cfg.part_x * h_scale) / (0.014f * h_scale));
             const V3 flow_raw = (cfg.gather != GatherKind::None)
                                     ? norm3(norm3(tie_pt - r0) * 0.78f + V3{sx * 0.42f, 0.26f, -0.45f} * 0.22f)

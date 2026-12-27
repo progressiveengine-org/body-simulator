@@ -190,10 +190,10 @@ GenotypePhenotype evaluate_human_genotype(const HumanGenotype& gt) noexcept {
 
   if (iris_m < 0.14f) {
     out.iris_color = (s.rs12203592_irf4_t >= 1u) ? IrisColorPreset::Blue : IrisColorPreset::GreyBlue;
-    // Physically calibrated linear-space iris reflectance (avoids neon cyan-white washout at portrait distance!)
+    // Physically calibrated natural European muted slate-blue-grey iris reflectance (eliminates neon cobalt doll eyes!)
     out.iris_rgb_linear = (out.iris_color == IrisColorPreset::Blue)
-                              ? std::array<float, 3>{0.068f, 0.175f, 0.345f}
-                              : std::array<float, 3>{0.125f, 0.175f, 0.220f};
+                              ? std::array<float, 3>{0.092f, 0.124f, 0.148f}
+                              : std::array<float, 3>{0.105f, 0.128f, 0.138f};
   } else if (iris_m < 0.30f) {
     out.iris_color = IrisColorPreset::Green;
     out.iris_rgb_linear = {0.088f, 0.195f, 0.112f};

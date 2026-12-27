@@ -284,8 +284,18 @@ bool eval_pt_textile_or_gear_material(
       base_c = base_c * (1.0f - 0.32f * grime);
     }
 
-    const Onb ob = Onb::from_normal(hit.n_shade);
-    sp.bump_n = norm3(hit.n_shade + ob.t * (wv_u * 0.060f) + ob.b * (wv_v * 0.042f));
+    // Align textile micro-bump tangent frame cleanly to world vertical (`+Y`) so horizontal thermal ribs,
+    // vertical knit V-wales, denim twill & cotton laundry creases catch crisp directional raking light!
+    V3 t_tx{}, b_tx{};
+    if (std::fabs(hit.n_shade.y) < 0.92f) {
+      t_tx = norm3(cross3({0.0f, 1.0f, 0.0f}, hit.n_shade));
+      b_tx = norm3(cross3(hit.n_shade, t_tx));
+    } else {
+      const Onb ob = Onb::from_normal(hit.n_shade);
+      t_tx = ob.t;
+      b_tx = ob.b;
+    }
+    sp.bump_n = norm3(hit.n_shade + t_tx * (wv_u * 0.078f) + b_tx * (wv_v * 0.064f));
     sp.albedo = clamp_v3(base_c * (0.84f + 0.16f * hit.ao) * (1.0f + 0.08f * macro_wear), 0.005f, 0.95f);
     sp.roughness = (custom_rough > 0.0f) ? custom_rough : ((m == M::ClothLayer1Knit) ? 0.86f : ((m == M::ClothLayer0Heavy) ? 0.78f : 0.70f));
     // Preserve deep rich navy wool chroma under warm sunlight: dark textiles use tinted navy microfiber sheen
@@ -304,9 +314,13 @@ bool eval_pt_textile_or_gear_material(
   if (m == M::GearLeather) {
     sp.cls = BsdfClass::DiffuseOpaque;
     if (hit.ao > 0.895f) {
-      // Warm European birch plywood clipboard (Lukas!) with natural longitudinal wood-grain streaks!
-      const float wg = tx_vnoise3({hit.pos.x * 22.0f, hit.pos.y * 140.0f, hit.pos.z * 22.0f}) - 0.5f;
-      sp.albedo = clamp_v3(V3{0.56f, 0.41f, 0.26f} * (0.90f + 0.22f * wg), 0.12f, 0.82f);
+      // Warm European birch plywood clipboard (Lukas!) with natural longitudinal grain rings & subtle fiber bump!
+      const float ring = std::sin(hit.pos.x * 165.0f + tx_vnoise3(hit.pos * 18.0f) * 3.8f) * 0.5f + 0.5f;
+      const float wg = (tx_vnoise3({hit.pos.x * 22.0f, hit.pos.y * 140.0f, hit.pos.z * 22.0f}) - 0.5f) * 0.72f +
+                       (ring - 0.5f) * 0.36f;
+      const Onb ob_w = Onb::from_normal(hit.n_shade);
+      sp.bump_n = norm3(hit.n_shade + ob_w.t * (wg * 0.065f));
+      sp.albedo = clamp_v3(V3{0.56f, 0.41f, 0.26f} * (0.88f + 0.24f * wg), 0.12f, 0.82f);
       sp.roughness = std::clamp(0.54f + 0.08f * wg, 0.38f, 0.72f);
       sp.spec_weight = 0.28f;
       sp.ior = 1.46f;

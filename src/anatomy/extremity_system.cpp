@@ -454,8 +454,19 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       break;
     }
   }
+  std::vector<V3> cuff_nrm_target(nv, {0.0f, 0.0f, 0.0f});
+  std::vector<float> cuff_nrm_w(nv, 0.0f);
+  std::vector<uint8_t> cuff_jid_a(nv, 0u), cuff_jid_b(nv, 0u);
+  std::vector<float> cuff_jw_a(nv, 1.0f);
+  std::vector<uint8_t> has_cuff_j(nv, 0u);
+
   if (opt.weld_to_limb_cuffs && live_limbs != nullptr) {
     const size_t lnv = live_limbs->positions.size() / 3u;
+    const bool limb_has_n = (live_limbs->normals.size() == live_limbs->positions.size());
+    const bool limb_has_j = (live_limbs->vertex_joint_id.size() == lnv &&
+                             live_limbs->vertex_joint_id_b.size() == lnv &&
+                             live_limbs->vertex_joint_w_a.size() == lnv);
+    struct LimbCand { V3 pos; V3 nrm; uint8_t jid_a; uint8_t jid_b; float jw_a; bool has_j; };
     for (uint8_t pid = 0u; pid < 4u; ++pid) {
       const bool is_left = (pid == 0u || pid == 2u);
       const bool is_hand = (pid <= 1u);
@@ -474,13 +485,20 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       // Filter candidate limb vertices generously around this wrist/ankle cuff so wide/narrow builds still align!
       const float pad_x = 0.085f * h_scale;
       const float pad_y = 0.055f * h_scale;
-      std::vector<V3> limb_cands;
+      std::vector<LimbCand> limb_cands;
       for (size_t j = 0; j < lnv; ++j) {
         const V3 lp{live_limbs->positions[j * 3u], live_limbs->positions[j * 3u + 1u], live_limbs->positions[j * 3u + 2u]};
         if (is_left ? (lp.x < -0.02f) : (lp.x > 0.02f)) continue;
         if (is_hand ? (lp.y < 0.62f * h_scale) : (lp.y > 0.30f * h_scale)) continue;
         if (lp.x < c_min.x - pad_x || lp.x > c_max.x + pad_x || lp.y < c_min.y - pad_y || lp.y > c_max.y + pad_y) continue;
-        limb_cands.push_back(lp);
+        const V3 ln = limb_has_n
+                          ? V3{live_limbs->normals[j * 3u], live_limbs->normals[j * 3u + 1u], live_limbs->normals[j * 3u + 2u]}
+                          : V3{0.0f, 0.0f, 0.0f};
+        limb_cands.push_back({lp, ln,
+                              limb_has_j ? live_limbs->vertex_joint_id[j] : uint8_t{0},
+                              limb_has_j ? live_limbs->vertex_joint_id_b[j] : uint8_t{0},
+                              limb_has_j ? live_limbs->vertex_joint_w_a[j] : 1.0f,
+                              limb_has_j});
       }
       if (limb_cands.empty()) continue;
 
@@ -491,9 +509,9 @@ ExtremityBuildResult attach_extremities_to_skeleton(
 
       V3 limb_ring_sum{};
       size_t limb_ring_cnt = 0u;
-      for (const auto& lp : limb_cands) {
-        if (std::fabs(lp.y - atlas_cuff_ctr.y) <= 0.032f * h_scale) {
-          limb_ring_sum = limb_ring_sum + lp;
+      for (const auto& lc : limb_cands) {
+        if (std::fabs(lc.pos.y - atlas_cuff_ctr.y) <= 0.032f * h_scale) {
+          limb_ring_sum = limb_ring_sum + lc.pos;
           ++limb_ring_cnt;
         }
       }
@@ -511,37 +529,49 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         atlas_cuff_ctr = atlas_cuff_ctr + rigid_shift;
       }
 
-      // Stage 2: Exact 0.00 mm per-vertex cuff boundary weld onto live `Skin_IntegumentLimbs`
-      struct Match { V3 pos; V3 delta; };
+      // Stage 2: Exact 0.00 mm per-vertex cuff position, normal & joint-weight weld onto live `Skin_IntegumentLimbs`
+      // (eliminates wrist shadow step & prevents seam cracking under 88-deg clipboard elbow/wrist flexion!)
+      struct Match { V3 pos; V3 delta; V3 nrm; uint8_t jid_a; uint8_t jid_b; float jw_a; bool has_j; };
       std::vector<Match> matches;
       matches.reserve(cuff_ids.size());
       for (uint32_t ci : cuff_ids) {
         float best_d2 = 1e9f;
-        V3 best_lp = pts[ci];
-        for (const auto& lp : limb_cands) {
-          const V3 diff = lp - pts[ci];
+        size_t best_idx = 0u;
+        for (size_t li = 0; li < limb_cands.size(); ++li) {
+          const V3 diff = limb_cands[li].pos - pts[ci];
           const float d2 = dot3(diff, diff);
-          if (d2 < best_d2) { best_d2 = d2; best_lp = lp; }
+          if (d2 < best_d2) { best_d2 = d2; best_idx = li; }
         }
-        if (best_d2 < 0.032f * 0.032f) {
-          matches.push_back({pts[ci], best_lp - pts[ci]});
+        if (best_d2 < 0.042f * 0.042f) {
+          const auto& lc = limb_cands[best_idx];
+          matches.push_back({pts[ci], lc.pos - pts[ci], lc.nrm, lc.jid_a, lc.jid_b, lc.jw_a, lc.has_j});
         }
       }
       if (!matches.empty()) {
-        const float feather = 0.028f * h_scale;
+        const float feather = 0.034f * h_scale;
         const float feather2 = feather * feather;
         for (size_t i = 0; i < nv; ++i) {
           if (atlas->part_id[i] != pid) continue;
           float best_d2 = feather2;
-          V3 best_del{};
+          const Match* best_m = nullptr;
           for (const auto& m : matches) {
             const V3 diff = pts[i] - m.pos;
             const float d2 = dot3(diff, diff);
-            if (d2 < best_d2) { best_d2 = d2; best_del = m.delta; }
+            if (d2 < best_d2) { best_d2 = d2; best_m = &m; }
           }
-          if (best_d2 < feather2) {
+          if (best_m != nullptr) {
             const float w = 1.0f - smoothstep01(0.0f, feather, std::sqrt(best_d2));
-            pts[i] = pts[i] + best_del * w;
+            pts[i] = pts[i] + best_m->delta * w;
+            if (limb_has_n && len3(best_m->nrm) > 0.5f) {
+              cuff_nrm_target[i] = best_m->nrm;
+              cuff_nrm_w[i] = w * 0.90f;
+            }
+            if (best_m->has_j && w > 0.72f) {
+              cuff_jid_a[i] = best_m->jid_a;
+              cuff_jid_b[i] = best_m->jid_b;
+              cuff_jw_a[i] = best_m->jw_a;
+              has_cuff_j[i] = 1u;
+            }
           }
         }
       }
@@ -656,9 +686,15 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         mesh.vertex_uv[li * 2u + 0u] = clamp01((u_c - nb.u0) / std::max(1e-4f, nb.u1 - nb.u0));
         mesh.vertex_uv[li * 2u + 1u] = clamp01((v_c - nb.v0) / std::max(1e-4f, nb.v1 - nb.v0));
       }
-      mesh.vertex_joint_id[li] = atlas->joint_id_a[oi];
-      mesh.vertex_joint_id_b[li] = atlas->joint_id_b[oi];
-      mesh.vertex_joint_w_a[li] = static_cast<float>(atlas->joint_w_a[oi]) / 255.0f;
+      if (has_cuff_j[oi]) {
+        mesh.vertex_joint_id[li] = cuff_jid_a[oi];
+        mesh.vertex_joint_id_b[li] = cuff_jid_b[oi];
+        mesh.vertex_joint_w_a[li] = cuff_jw_a[oi];
+      } else {
+        mesh.vertex_joint_id[li] = atlas->joint_id_a[oi];
+        mesh.vertex_joint_id_b[li] = atlas->joint_id_b[oi];
+        mesh.vertex_joint_w_a[li] = static_cast<float>(atlas->joint_w_a[oi]) / 255.0f;
+      }
       // Anatomical interdigital webspace AO, subtle PIP/DIP knuckle-crease shading & crisp bright keratin nails!
       float ao = 0.94f;
       if (is_nail) {
@@ -704,7 +740,12 @@ ExtremityBuildResult attach_extremities_to_skeleton(
 
     mesh.normals.resize(lnv * 3u);
     for (size_t li = 0; li < lnv; ++li) {
-      const V3 nn = norm3(n_acc[li]);
+      const uint32_t oi = orig_ids[li];
+      V3 nn = norm3(n_acc[li]);
+      if (cuff_nrm_w[oi] > 0.01f) {
+        const float w = cuff_nrm_w[oi];
+        nn = norm3(nn * (1.0f - w) + cuff_nrm_target[oi] * w);
+      }
       mesh.normals[li * 3u] = nn.x;
       mesh.normals[li * 3u + 1u] = nn.y;
       mesh.normals[li * 3u + 2u] = nn.z;

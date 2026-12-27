@@ -27,28 +27,29 @@ FacialIdentityParams make_character_facial_identity(
 
     case CharacterGenotypePreset::LukasWeber:
       // Photo-calibrated Reference Photo 1 proportions: balanced square-jawed Nordic-European 1:1:1 thirds,
-      // open confident blue-grey almond eyes (zero sad squint!), straight refined nose, wider relaxed warm closed mouth!
-      id.face_width = 0.10f;
+      // calm confident blue-grey eyes (zero worried brow raise!), straight refined nose, wider relaxed warm mouth!
+      id.face_width = 0.16f;
       id.face_length = -0.24f;
-      id.jaw_width = 0.26f;
-      id.jaw_angle = 0.48f;
-      id.chin_projection = 0.28f;
+      id.jaw_width = 0.36f;
+      id.jaw_angle = 0.56f;
+      id.chin_projection = 0.26f;
       id.cheekbone_height = 0.42f;
-      id.cheekbone_width = 0.30f;
-      id.brow_ridge = 0.36f;
-      id.eye_depth = 0.22f;
-      id.eye_size = 0.52f;
-      id.eye_tilt = 0.22f;
+      id.cheekbone_width = 0.34f;
+      id.brow_ridge = 0.38f;
+      id.eye_depth = 0.20f;
+      id.eye_size = 0.62f;
+      id.eye_tilt = 0.14f;
       id.nose_bridge_height = 0.34f;
-      id.nose_width = -0.18f;
+      id.nose_width = -0.24f;
       id.nose_length = -0.08f;
-      id.nose_tip_tilt = -0.24f;
-      id.mouth_width = 0.62f;
-      id.upper_lip_fullness = 0.12f;
-      id.lower_lip_fullness = 0.18f;
-      id.ear_projection = -0.44f;
-      facs.au12_smile_l = 0.28f;
-      facs.au12_smile_r = 0.30f;
+      id.nose_tip_tilt = -0.18f;
+      id.mouth_width = 0.68f;
+      id.upper_lip_fullness = 0.10f;
+      id.lower_lip_fullness = 0.16f;
+      id.ear_projection = -0.48f;
+      facs.au4_brow_lowerer = 0.12f;
+      facs.au12_smile_l = 0.24f;
+      facs.au12_smile_r = 0.26f;
       facs.au6_cheek_raiser = 0.04f;
       break;
 
@@ -126,30 +127,30 @@ FacialIdentityParams make_character_facial_identity(
       break;
 
     case CharacterGenotypePreset::HannahMoeller:
-      // Photo-calibrated Reference Photos 2 & 3 proportions: graceful classic oval face, delicate tapered chin,
-      // sculpted malar cheeks, large clear almond eyes, straight petite hooded nose, natural sleek closed dusty-rose lips!
-      id.face_width = -0.14f;
+      // Photo-calibrated Reference Photos 2 & 3 proportions: graceful classic oval face, delicate tapered V-chin,
+      // sculpted malar cheeks, large clear almond eyes, straight petite nose, natural calm closed dusty-rose lips!
+      id.face_width = -0.18f;
       id.face_length = -0.10f;
-      id.jaw_width = -0.52f;
-      id.jaw_angle = -0.26f;
-      id.chin_projection = 0.18f;
+      id.jaw_width = -0.58f;
+      id.jaw_angle = -0.34f;
+      id.chin_projection = 0.14f;
       id.cheekbone_height = 0.44f;
-      id.cheekbone_width = 0.20f;
-      id.eye_depth = 0.18f;
-      id.eye_size = 0.48f;
-      id.eye_tilt = 0.18f;
+      id.cheekbone_width = 0.16f;
+      id.eye_depth = 0.16f;
+      id.eye_size = 0.58f;
+      id.eye_tilt = 0.22f;
       id.nose_bridge_height = 0.24f;
-      id.nose_width = -0.34f;
-      id.nose_length = 0.02f;
-      id.nose_tip_tilt = -0.34f;
-      id.mouth_width = 0.56f;
-      id.upper_lip_fullness = 0.14f;
-      id.lower_lip_fullness = 0.20f;
-      id.ear_projection = -0.62f;
+      id.nose_width = -0.38f;
+      id.nose_length = 0.00f;
+      id.nose_tip_tilt = -0.26f;
+      id.mouth_width = 0.50f;
+      id.upper_lip_fullness = 0.10f;
+      id.lower_lip_fullness = 0.16f;
+      id.ear_projection = -0.72f;
       // Calm alert poised nurse gaze with relaxed closed lips matching Ref Photos 2 & 3
-      facs.au1_inner_brow_raise = 0.01f;
-      facs.au2_outer_brow_raise = 0.01f;
-      facs.au6_cheek_raiser = 0.04f;
+      facs.au1_inner_brow_raise = 0.00f;
+      facs.au2_outer_brow_raise = 0.02f;
+      facs.au6_cheek_raiser = 0.03f;
       facs.au12_smile_l = 0.10f;
       facs.au12_smile_r = 0.12f;
       break;

@@ -128,11 +128,11 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       break;
     case HairStylePreset::LukasSideSweep:
       // Reference Photo 1: swept cleanly UP & BACK-SIDEWAYS off open forehead (active `sweep_up_front`:
-      // `sweep_back >= 0.75`, `gravity <= 0.32`) with soft European blonde waves & neat tapered nape (ZERO eye bangs!)
-      c.len_top_m = 0.122f; c.len_side_m = 0.056f; c.len_back_m = 0.048f;
+      // `sweep_back >= 0.75`, `gravity <= 0.32`) with soft European blonde waves & neat tapered nape (ZERO mullet spikes!)
+      c.len_top_m = 0.116f; c.len_side_m = 0.044f; c.len_back_m = 0.036f;
       c.part_x = -0.042f; c.sweep_back = 0.78f; c.sweep_side = -0.92f;
       c.gravity = 0.30f; c.lift_m = 0.013f; c.strand_rad_m = 0.00138f;
-      c.curl_boost = 0.12f; c.recession_m = 0.005f; c.flyaway_frac = 0.05f;
+      c.curl_boost = 0.14f; c.recession_m = 0.005f; c.flyaway_frac = 0.05f;
       c.base_clumps = 2150u; c.segs_per_strand = 11; c.ribbon_aspect = 1.72f;
       break;
     case HairStylePreset::ArtjomShortCrop:
@@ -167,9 +167,9 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.base_clumps = 940u; c.segs_per_strand = 6;
       break;
     case HairStylePreset::HannahHighPonytail:
-      // Reference Photos 2 & 3: soft silky naturally parted & diagonally swept ash-honey-blonde crown into full ponytail!
+      // Reference Photos 2 & 3: smooth full-coverage brushed-back ash-honey-blonde crown (ZERO central forehead part split!)
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
-      c.part_x = -0.014f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
+      c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
       c.gravity = 0.24f; c.lift_m = 0.0085f; c.strand_rad_m = 0.00134f;
       c.flyaway_frac = 0.14f; c.base_clumps = 2050u; c.segs_per_strand = 10; c.ribbon_aspect = 1.95f;
       c.gather = GatherKind::HighPonytail;

@@ -495,12 +495,20 @@ void append_draped_garment(
       // Layer-aware tailored deltoid shoulder cap: inner shirts stay snug (-40%), while outer coats/jackets
       // preserve smooth continuous shoulder-cap loft (-18%) so torso->arm seams never step
       // and inner shirt sleeves never poke through coat shoulders!
+      const bool is_short_open_sleeve = (!gs.arm_only_sleeves && gs.sleeve_min_y_h > 1.15f);
       const float cuff_taper = smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.10f, yh);
       const float cap_w = smoothstep01(1.24f, 1.43f, yh);
-      const float cap_taper = 1.0f - (is_outer_coat ? 0.48f : 0.72f) * cap_w;
-      const float arm_trim_k = is_outer_coat ? 0.18f : 0.40f;
+      const float cap_taper = 1.0f - (is_outer_coat ? 0.48f : 0.78f) * cap_w;
+      const float arm_trim_k = is_outer_coat ? 0.18f : 0.46f;
       off *= (1.0f - arm_trim_k * cap_w);
-      off += gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale;
+      if (is_short_open_sleeve) {
+        // Woven short-sleeve scrubs & tees hang straight and subtly flared at the open bicep hem (`+7 mm` shadow cavity),
+        // NEVER pinching inward toward the upper arm or ballooning the upper shoulder!
+        const float open_bell = 1.0f - smoothstep01(gs.sleeve_min_y_h, gs.sleeve_min_y_h + 0.11f, yh);
+        off += (gs.sleeve_ease_m * (0.85f + 0.25f * open_bell) + 0.0065f * open_bell) * cap_taper * h_scale;
+      } else {
+        off += gs.sleeve_ease_m * (0.42f + 0.58f * cuff_taper) * cap_taper * h_scale;
+      }
     } else if (gs.is_lower_garment) {
       if (gs.fitted_leggings || gs.bikini_bottom) {
         // Second-skin athletic compression fit (snug calves/knees/hips with zero baggy cargo flare!)
@@ -539,7 +547,7 @@ void append_draped_garment(
 
     // Smooth 2D anterior & posterior pelvic/inguinal trouser bridge on woven pants & jeans:
     // Eliminates 100% of vacuum-molded inguinal V-crotch/groin triangle imprints on white scrubs & denim!
-    if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && yh > 0.72f && yh < 1.02f && axh < 0.165f) {
+    if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && yh > 0.64f && yh < 1.02f && axh < 0.175f) {
       const int ix = x_to_bin(p0.x);
       const int iy = y_to_bin(p0.y);
       const size_t idx = static_cast<size_t>(iy * kXB + ix);
@@ -548,26 +556,27 @@ void append_draped_garment(
       float row_post_min = 1e5f;
       for (int jx = 0; jx < kXB; ++jx) {
         const float x_b = -kXSpan + (static_cast<float>(jx) + 0.5f) / static_cast<float>(kXB) * (2.0f * kXSpan);
-        if (std::fabs(x_b) < 0.135f) {
+        if (std::fabs(x_b) < 0.145f) {
           const size_t ridx = static_cast<size_t>(iy * kXB + jx);
           if (ant_z[ridx] > -1e4f) row_ant_max = std::max(row_ant_max, ant_z[ridx]);
           if (post_z[ridx] < 1e4f) row_post_min = std::min(row_post_min, post_z[ridx]);
         }
       }
-      const float pelv_x = 1.0f - smoothstep01(0.075f, 0.155f, axh);
-      const float pelv_y = smoothstep01(0.74f, 0.82f, yh) * (1.0f - smoothstep01(0.95f, 1.02f, yh));
+      const float pelv_x = 1.0f - smoothstep01(0.085f, 0.165f, axh);
+      const float pelv_y = smoothstep01(0.65f, 0.74f, yh) * (1.0f - smoothstep01(0.95f, 1.02f, yh));
       const float pelv_w = pelv_x * pelv_y;
-      if (zh >= 0.0f && row_ant_max > 0.02f * h_scale) {
-        const float z_flat = row_ant_max + off * 0.92f;
-        if (z_flat > q.z) q.z += (z_flat - q.z) * (0.92f * pelv_w);
-      } else if (zh < 0.0f && row_post_min < -0.02f * h_scale) {
-        const float z_flat = row_post_min - off * 0.85f;
-        if (z_flat < q.z) q.z += (z_flat - q.z) * (0.78f * pelv_w);
+      if (zh >= 0.0f && row_ant_max > 0.015f * h_scale) {
+        const float z_flat = row_ant_max + off * 0.96f;
+        if (z_flat > q.z) q.z += (z_flat - q.z) * (0.96f * pelv_w);
+      } else if (zh < 0.0f && row_post_min < -0.015f * h_scale) {
+        const float z_flat = row_post_min - off * 0.88f;
+        if (z_flat < q.z) q.z += (z_flat - q.z) * (0.82f * pelv_w);
       }
-      const float g_w = (1.0f - smoothstep01(0.015f, 0.095f, axh)) *
-                        smoothstep01(0.72f, 0.80f, yh) * (1.0f - smoothstep01(0.86f, 0.93f, yh));
-      q.y -= 0.026f * g_w * h_scale;
-      q.z += (zh >= 0.0f ? 0.016f : -0.014f) * g_w * h_scale;
+      // Lift & flatten medial sub-pubic cleft into a smooth tailored trouser stride (zero inverted V-groin indent!)
+      const float g_w = (1.0f - smoothstep01(0.020f, 0.105f, axh)) *
+                        smoothstep01(0.66f, 0.75f, yh) * (1.0f - smoothstep01(0.88f, 0.95f, yh));
+      q.y -= 0.032f * g_w * h_scale;
+      q.z += (zh >= 0.0f ? 0.022f : -0.016f) * g_w * h_scale;
       (void)idx;
     }
 
@@ -631,12 +640,14 @@ void append_draped_garment(
       else if (std::fabs(yh - bib_top) < 0.022f) p.y = bib_top * h_scale;
       else if (yh > 1.03f && std::fabs(axh - 0.132f) < 0.024f) p.x = sx * 0.132f * h_scale;
     } else {
-      if (is_arm && std::fabs(yh - gs.sleeve_min_y_h) < 0.028f) {
+      if (is_arm && std::fabs(yh - gs.sleeve_min_y_h) < 0.042f) {
         p.y = gs.sleeve_min_y_h * h_scale;
-      } else if (!is_arm && std::fabs(yh - gs.y_bottom_h) < 0.042f) {
+      } else if (!is_arm && std::fabs(yh - gs.y_bottom_h) < 0.044f) {
         p.y = gs.y_bottom_h * h_scale;
       } else if (!is_arm && gs.open_front && zh > 0.012f && yh < 1.46f && yh > gs.y_bottom_h + 0.010f) {
-        const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
+        const float gap_h = gs.straight_placket
+                                ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
+                                : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)));
         if (std::fabs(axh - gap_h) < 0.052f) p.x = sx * gap_h * h_scale;
       } else if (!is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
                  !gs.apron_bib_cut && yh > 1.15f && axh > 0.100f) {
@@ -1025,11 +1036,12 @@ void append_draped_garment(
         std::vector<V3> cuff_ring;
         constexpr int kCS = 20;
         cuff_ring.reserve(kCS);
-        const float r_off = (gs.rolled_cuff_ring ? 0.0042f : 0.0018f) * h_scale;
+        const bool is_short_hem = (gs.sleeve_min_y_h > 1.15f && !gs.rolled_cuff_ring);
+        const float r_off = (gs.rolled_cuff_ring ? 0.0042f : (is_short_hem ? 0.0008f : 0.0018f)) * h_scale;
         for (int s = 0; s < kCS; ++s) {
           const float a = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kCS);
           cuff_ring.push_back({ctr.x + std::cos(a) * (r_avg + r_off),
-                               ctr.y + (gs.rolled_cuff_ring ? 0.009f : 0.005f) * h_scale,
+                               ctr.y + (gs.rolled_cuff_ring ? 0.009f : (is_short_hem ? 0.004f : 0.005f)) * h_scale,
                                ctr.z + std::sin(a) * (r_avg + r_off)});
         }
         // Short sleeves (`sleeve_min_y_h > 1.12`) end on the UPPER ARM (`8u/9u`), NEVER forearm (`10u/11u`)!
@@ -1037,9 +1049,9 @@ void append_draped_garment(
         const uint8_t cuff_m = (gs.sleeve_mat != 0u && gs.sleeve_min_y_h < gs.sleeve_split_y_h)
                                    ? gs.sleeve_mat
                                    : gs.primary_mat;
-        const float rad_w = (gs.rolled_cuff_ring ? 0.0082f : 0.0042f) * h_scale;
-        const float rad_h = (gs.rolled_cuff_ring ? 0.0145f : 0.0110f) * h_scale;
-        emit_tube(dst, cuff_ring, rad_w, rad_h, 10, true, cuff_m, j_arm, 0.84f);
+        const float rad_w = (gs.rolled_cuff_ring ? 0.0082f : (is_short_hem ? 0.0028f : 0.0042f)) * h_scale;
+        const float rad_h = (gs.rolled_cuff_ring ? 0.0145f : (is_short_hem ? 0.0095f : 0.0110f)) * h_scale;
+        emit_tube(dst, cuff_ring, rad_w, rad_h, 10, true, cuff_m, j_arm, is_short_hem ? 0.90f : 0.84f);
         (void)sx;
       }
     }

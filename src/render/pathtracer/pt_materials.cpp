@@ -412,13 +412,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float is_lash = 1.0f - smoothstep01(0.12f, 0.168f, hit.ao);
       const float is_brow = smoothstep01(0.162f, 0.185f, hit.ao) * (1.0f - smoothstep01(0.295f, 0.340f, hit.ao));
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.62f);
-      const float root_depth = 0.54f + 0.52f * scalp_ao;
-      const float tip_lift = smoothstep01(0.66f, 0.96f, hit.ao) * 0.24f;
-      const float sun_gold = std::max(0.0f, mel_var) * 0.18f * smoothstep01(0.45f, 0.90f, hit.ao);
+      const float root_depth = 0.48f + 0.58f * scalp_ao;
+      const float tip_lift = smoothstep01(0.62f, 0.96f, hit.ao) * 0.28f;
+      const float sun_gold = std::max(0.0f, mel_var) * 0.28f * smoothstep01(0.42f, 0.90f, hit.ao);
       V3 jittered{
-          base_h.x * root_depth * (1.0f + 0.36f * mel_var + tip_lift + sun_gold),
-          base_h.y * root_depth * (1.0f + 0.33f * mel_var + tip_lift * 0.93f + sun_gold * 0.85f),
-          base_h.z * root_depth * (1.0f + 0.26f * mel_var + tip_lift * 0.72f - sun_gold * 0.20f),
+          base_h.x * root_depth * (1.0f + 0.46f * mel_var + tip_lift + sun_gold),
+          base_h.y * root_depth * (1.0f + 0.42f * mel_var + tip_lift * 0.93f + sun_gold * 0.86f),
+          base_h.z * root_depth * (1.0f + 0.34f * mel_var + tip_lift * 0.72f - sun_gold * 0.22f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);

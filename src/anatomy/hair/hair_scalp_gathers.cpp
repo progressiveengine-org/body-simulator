@@ -263,6 +263,60 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         ++res.scalp_strands;
       }
 
+      // Ultra-fine translucent anterior forehead hairline baby-hairs (`0.09..0.14 mm`) curving softly from the
+      // rounded female forehead hairline into the temples & crown so skin-to-hair transition melts seamlessly!
+      {
+        std::vector<uint32_t> fh_verts;
+        fh_verts.reserve(256u);
+        for (size_t i = 0; i < nv; ++i) {
+          const uint8_t fw = atlas->follicles[i * 4u];
+          if (fw < 92u || fw > 186u) continue;
+          const V3& p = f_pos[i];
+          if (p.z > head_c.z + 0.030f * h_scale && p.y > live_eye_l.y + 0.028f * h_scale) {
+            fh_verts.push_back(static_cast<uint32_t>(i));
+          }
+        }
+        if (!fh_verts.empty()) {
+          const int n_fh_baby = static_cast<int>(std::max(60.0f, 180.0f * dens_sc));
+          for (int bi = 0; bi < n_fh_baby; ++bi) {
+            const uint32_t bseed = 0xF08Eu + static_cast<uint32_t>(bi * 2246822519u);
+            const uint32_t vi = fh_verts[(static_cast<size_t>(bi) * 374761393u) % fh_verts.size()];
+            const V3 rn = f_nrm[vi];
+            const float ax = std::fabs(f_pos[vi].x) / h_scale;
+            const float arch_m = (0.0085f * smoothstep01(0.022f, 0.062f, ax) -
+                                  0.0042f * (1.0f - smoothstep01(0.004f, 0.024f, ax)) +
+                                  0.0034f * std::sin(f_pos[vi].x * 110.0f + 0.7f) +
+                                  rand_signed(bseed + 1u) * 0.0028f) * h_scale;
+            const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - rn * dot3(V3{0.0f, 0.56f, -0.83f}, rn));
+            const V3 lat_j = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
+            V3 r0 = f_pos[vi] + up_back * arch_m + lat_j * (rand_signed(bseed + 2u) * 0.0032f * h_scale);
+            r0 = collider.push_outside(r0, -0.00010f * h_scale);
+            const float sx = (r0.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f;
+            const V3 sweep_d = norm3(V3{sx * (0.52f + 0.25f * rand01(bseed + 3u)),
+                                        0.38f + 0.22f * rand01(bseed + 4u),
+                                        -0.78f});
+            const V3 tang = norm3(sweep_d - rn * dot3(sweep_d, rn));
+            const V3 b_lat = norm3(cross3(tang, rn));
+            const float blen = (0.011f + 0.016f * rand01(bseed + 5u)) * h_scale;
+            const float sc = rand_signed(bseed + 6u) * 0.0024f * h_scale;
+            wisp_sp.clear();
+            constexpr int kFB = 5;
+            for (int k = 0; k <= kFB; ++k) {
+              const float u = static_cast<float>(k) / static_cast<float>(kFB);
+              V3 q = r0 + tang * (blen * u) + b_lat * (sc * std::sin(u * 1.4f * kPi)) +
+                     rn * (0.00055f * std::sin(u * kPi) * h_scale);
+              q = collider.push_outside(q, (0.00025f + 0.00055f * u) * h_scale);
+              wisp_sp.push_back(q);
+            }
+            const uint8_t fb_mat = pick_strand_mat(bseed, r0, false);
+            emit_tapered_strand_tube(
+                scalp_mesh, wisp_sp, (0.00009f + 0.00005f * rand01(bseed + 7u)) * shaft_scale * h_scale,
+                1.05f, fb_mat, 4u, 4u, 1.0f, 0.38f, 0.88f, rand_signed(bseed + 8u) * 0.08f);
+            ++res.scalp_strands;
+          }
+        }
+      }
+
       // Delicate backlit sub-auricular & lateral nape baby-hair wisps escaping softly behind ears onto neck (Ref 2 & 3!)
       const int n_nape_side = static_cast<int>(std::max(10.0f, 19.0f * dens_sc));
       for (int side = 0; side < 2; ++side) {
