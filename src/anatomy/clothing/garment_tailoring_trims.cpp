@@ -355,4 +355,195 @@ void emit_sleeve_hv_stripes(
   }
 }
 
+/// Emits crisp double-faced front coat/vest plackets, tailored buttons & stitched horizontal buttonholes
+/// (Lukas Ref 1!), closed storm-flap zippers, and overlapping surgical V-neck collar binding (Hannah Ref 2/3!).
+void emit_front_plackets_and_vneck(
+    ProceduralBoneMesh& dst,
+    const NeckAnchor& na,
+    const GarmentSpec& gs,
+    float h_scale) {
+  if (!gs.is_lower_garment && !gs.apron_bib_cut && !gs.arm_only_sleeves && (gs.open_front || gs.offset_m >= 0.012f)) {
+    constexpr int kLP = 16;
+    const float y_lo = std::max(gs.y_bottom_h + 0.012f, 0.72f);
+    const float y_hi = 1.430f;
+    if (gs.open_front) {
+      for (float sx : {-1.0f, 1.0f}) {
+        std::vector<V3> lapel;
+        std::vector<float> lrx, lry;
+        lapel.reserve(static_cast<size_t>(kLP + 1));
+        for (int k = 0; k <= kLP; ++k) {
+          const float u = static_cast<float>(k) / static_cast<float>(kLP);
+          const float yh = y_lo + (y_hi - y_lo) * u;
+          const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh));
+          const float lx = sx * (gap_h + 0.010f) * h_scale;
+          const float z_live = sample_garment_front_z(dst, lx, yh * h_scale, h_scale, 0.130f * h_scale);
+          lapel.push_back({lx, yh * h_scale, z_live + 0.0022f * h_scale});
+          const float notch_w = gs.straight_placket ? 1.0f : (1.0f + 0.62f * smoothstep01(0.62f, 0.96f, u));
+          lrx.push_back((gs.straight_placket ? 0.0046f : 0.0032f) * h_scale);
+          lry.push_back((gs.straight_placket ? 0.0185f : 0.0165f) * notch_w * h_scale);
+        }
+        emit_tube_var(dst, lapel, lrx, lry, 8, false, gs.primary_mat, 2u, 0.88f, true);
+      }
+      // Crisp tailored bottom hem welt on straight-placket coats & vests (eliminates jagged bottom hem teeth!)
+      if (gs.straight_placket) {
+        const float y_hb = (gs.y_bottom_h + 0.010f) * h_scale;
+        for (float sx : {-1.0f, 1.0f}) {
+          const float gap_bot = gs.front_gap_m * 1.16f;
+          std::vector<V3> hem_seg;
+          constexpr int kHS = 10;
+          for (int k = 0; k <= kHS; ++k) {
+            const float u = static_cast<float>(k) / static_cast<float>(kHS);
+            const float xh = sx * (gap_bot + u * 0.125f);
+            const float z_h = sample_garment_front_z(dst, xh * h_scale, y_hb, h_scale, 0.125f * h_scale);
+            hem_seg.push_back({xh * h_scale, y_hb, z_h + 0.0018f * h_scale});
+          }
+          emit_tube(dst, hem_seg, 0.0042f * h_scale, 0.0110f * h_scale, 6, false, gs.primary_mat, 1u, 0.85f, true);
+        }
+      }
+      // Tailored coat buttons along right anterior placket (`-X`) + matching recessed horizontal buttonholes on `+X`!
+      if (gs.emit_lapel_buttons) {
+        for (int bi = 0; bi < 4; ++bi) {
+          const float by = (1.30f - static_cast<float>(bi) * 0.088f) * h_scale;
+          if (by < (gs.y_bottom_h + 0.05f) * h_scale) break;
+          const float gap_h = gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, by / h_scale));
+          const float bx = -(gap_h + 0.014f) * h_scale;
+          const float bz = sample_garment_front_z(dst, bx, by, h_scale, 0.135f * h_scale);
+          emit_cylinder(dst, {bx, by, bz + 0.002f * h_scale}, {bx, by, bz + 0.0068f * h_scale},
+                        0.0072f * h_scale, 0.0068f * h_scale, 12, true, gs.button_mat, 2u, gs.button_ao_01);
+          const float hx = +(gap_h + 0.014f) * h_scale;
+          const float hz = sample_garment_front_z(dst, hx, by, h_scale, 0.135f * h_scale);
+          emit_box(dst, {hx, by, hz + 0.0036f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                   {0.0075f * h_scale, 0.0014f * h_scale, 0.0012f * h_scale}, gs.primary_mat, 2u, 0.38f);
+        }
+      }
+    } else {
+      std::vector<V3> placket;
+      placket.reserve(static_cast<size_t>(kLP + 1));
+      for (int k = 0; k <= kLP; ++k) {
+        const float u = static_cast<float>(k) / static_cast<float>(kLP);
+        const float yh = y_lo + (y_hi - y_lo) * u;
+        const float z_live = sample_garment_front_z(dst, 0.0f, yh * h_scale, h_scale, 0.132f * h_scale);
+        placket.push_back({0.0f, yh * h_scale, z_live + 0.0032f * h_scale});
+      }
+      emit_tube(dst, placket, 0.0038f * h_scale, 0.0125f * h_scale, 8, false, gs.primary_mat, 2u, 0.84f, true);
+      std::vector<V3> zip_track = placket;
+      for (auto& zp_i : zip_track) zp_i.z += 0.0036f * h_scale;
+      emit_tube(dst, zip_track, 0.0014f * h_scale, 0.0020f * h_scale, 6, false,
+                static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.86f, true);
+      const V3 zp = placket.back();
+      emit_box(dst, zp + V3{0.0f, -0.012f * h_scale, 0.0052f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+               {0.0046f * h_scale, 0.0110f * h_scale, 0.0025f * h_scale},
+               static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 2u, 0.94f);
+    }
+  }
+
+  // Crisp Folded Double-Stitched V-Neck Collar Binding (`#07 Hannah` white medical scrub top!)
+  if (gs.emit_vneck_trim && gs.v_neck && !gs.is_lower_garment && !gs.open_front) {
+    constexpr int kVT = 12;
+    const float v_apex_yh = 1.462f - gs.v_neck_depth_m;
+    const float v_top_yh = 1.456f;
+    for (float sx : {-1.0f, 1.0f}) {
+      std::vector<V3> trim;
+      trim.reserve(kVT + 1);
+      const float x_cross = (sx > 0.0f) ? -0.004f : 0.002f;
+      const float z_cross = (sx > 0.0f) ? 0.0014f : 0.0002f;
+      for (int k = 0; k <= kVT; ++k) {
+        const float u = static_cast<float>(k) / static_cast<float>(kVT);
+        const float yh = v_apex_yh + (v_top_yh - v_apex_yh) * u;
+        const float half_w = 0.005f + (yh - v_apex_yh) * 0.58f;
+        const float x = (sx * half_w + x_cross * (1.0f - smoothstep01(0.0f, 0.22f, u))) * h_scale;
+        const float y = yh * h_scale;
+        const float z_fb = na.cz + na.rz + (0.022f - 0.016f * u) * h_scale;
+        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + (0.0036f + z_cross * (1.0f - u)) * h_scale;
+        trim.push_back({x, y, z});
+      }
+      emit_tube(dst, trim, 0.0030f * h_scale, 0.0115f * h_scale, 6, false, gs.primary_mat, 2u, 0.94f, true);
+    }
+  }
+}
+
+/// Emits tailored lower-garment 3D waistband, 5 belt loops, stitched fly placket & brushed metal waist button.
+void emit_lower_waistband_hardware(
+    ProceduralBoneMesh& dst,
+    const std::vector<V3>& cur_p,
+    const GarmentSpec& gs,
+    float h_scale) {
+  const size_t lnv = cur_p.size();
+  if (!gs.is_lower_garment || !gs.emit_waistband_hardware || gs.fitted_leggings || gs.bikini_bottom ||
+      gs.y_top_h <= 0.90f || gs.y_bottom_h >= 0.86f || lnv < 24u) {
+    return;
+  }
+  constexpr int kWB = 36;
+  std::array<V3, kWB> wb_pts{};
+  std::array<int, kWB> wb_cnt{};
+  const float y_wb = gs.y_top_h * h_scale;
+  for (size_t li = 0u; li < lnv; ++li) {
+    if (std::fabs(cur_p[li].y - y_wb) < 0.022f * h_scale) {
+      const float ang = std::atan2(cur_p[li].x, cur_p[li].z);
+      const int bi = std::clamp(static_cast<int>(((ang + kPi) / (2.0f * kPi)) * static_cast<float>(kWB)), 0, kWB - 1);
+      wb_pts[static_cast<size_t>(bi)] = wb_pts[static_cast<size_t>(bi)] + cur_p[li];
+      ++wb_cnt[static_cast<size_t>(bi)];
+    }
+  }
+  std::vector<V3> wb_ring;
+  wb_ring.reserve(kWB);
+  V3 wb_ctr{};
+  int valid_bins = 0;
+  for (int i = 0; i < kWB; ++i) {
+    if (wb_cnt[static_cast<size_t>(i)] > 0) {
+      wb_pts[static_cast<size_t>(i)] = wb_pts[static_cast<size_t>(i)] * (1.0f / static_cast<float>(wb_cnt[static_cast<size_t>(i)]));
+      wb_ctr = wb_ctr + wb_pts[static_cast<size_t>(i)];
+      ++valid_bins;
+    }
+  }
+  if (valid_bins < 18) return;
+  wb_ctr = wb_ctr * (1.0f / static_cast<float>(valid_bins));
+  for (int i = 0; i < kWB; ++i) {
+    V3 p = wb_pts[static_cast<size_t>(i)];
+    if (wb_cnt[static_cast<size_t>(i)] == 0) {
+      int prev = (i + kWB - 1) % kWB, next = (i + 1) % kWB;
+      for (int step = 0; step < kWB && wb_cnt[static_cast<size_t>(prev)] == 0; ++step) prev = (prev + kWB - 1) % kWB;
+      for (int step = 0; step < kWB && wb_cnt[static_cast<size_t>(next)] == 0; ++step) next = (next + 1) % kWB;
+      p = (wb_pts[static_cast<size_t>(prev)] + wb_pts[static_cast<size_t>(next)]) * 0.5f;
+    }
+    const V3 rad_d = norm3({p.x - wb_ctr.x, 0.0f, p.z - wb_ctr.z});
+    wb_ring.push_back({p.x + rad_d.x * (0.0022f * h_scale), y_wb - 0.011f * h_scale, p.z + rad_d.z * (0.0022f * h_scale)});
+  }
+  for (int pass = 0; pass < 2; ++pass) {
+    auto sm = wb_ring;
+    for (int i = 0; i < kWB; ++i) {
+      sm[static_cast<size_t>(i)] = wb_ring[static_cast<size_t>(i)] * 0.50f +
+          (wb_ring[static_cast<size_t>((i + kWB - 1) % kWB)] + wb_ring[static_cast<size_t>((i + 1) % kWB)]) * 0.25f;
+    }
+    wb_ring.swap(sm);
+  }
+  emit_tube(dst, wb_ring, 0.0036f * h_scale, 0.0165f * h_scale, 8, true, gs.primary_mat, 0u, 0.84f);
+  const std::array<int, 5> loop_bins{{21, 15, 27, 9, 0}};
+  for (int lb : loop_bins) {
+    const V3 lp = wb_ring[static_cast<size_t>(lb)];
+    const V3 rad_d = norm3({lp.x - wb_ctr.x, 0.0f, lp.z - wb_ctr.z});
+    const std::vector<V3> loop_spine{
+        lp + V3{0.0f, -0.018f * h_scale, 0.0f} + rad_d * (0.0036f * h_scale),
+        lp + rad_d * (0.0056f * h_scale),
+        lp + V3{0.0f, +0.017f * h_scale, 0.0f} + rad_d * (0.0036f * h_scale),
+    };
+    emit_tube(dst, loop_spine, 0.0020f * h_scale, 0.0052f * h_scale, 6, false, gs.primary_mat, 0u, 0.86f, true);
+  }
+  std::vector<V3> fly;
+  constexpr int kFly = 7;
+  for (int k = 0; k <= kFly; ++k) {
+    const float u = static_cast<float>(k) / static_cast<float>(kFly);
+    const float fy = y_wb - (0.012f + 0.125f * u) * h_scale;
+    const float fx = -0.006f * h_scale * (1.0f - 0.35f * u);
+    const float fz = sample_garment_front_z(dst, fx, fy, h_scale, wb_ctr.z + 0.115f * h_scale);
+    fly.push_back({fx, fy, fz + 0.0024f * h_scale});
+  }
+  emit_tube(dst, fly, 0.0022f * h_scale, 0.0095f * h_scale, 6, false, gs.primary_mat, 0u, 0.80f, true);
+  const float bz = sample_garment_front_z(dst, 0.0f, y_wb - 0.011f * h_scale, h_scale, wb_ctr.z + 0.120f * h_scale);
+  emit_cylinder(dst, {0.0f, y_wb - 0.011f * h_scale, bz + 0.0026f * h_scale},
+                {0.0f, y_wb - 0.011f * h_scale, bz + 0.0068f * h_scale},
+                0.0074f * h_scale, 0.0070f * h_scale, 12, true,
+                static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.90f);
+}
+
 }  // namespace bs::anatomy::clothing_detail

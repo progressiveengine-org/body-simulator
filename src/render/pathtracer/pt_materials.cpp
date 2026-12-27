@@ -621,12 +621,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     return sp;
   }
 
-  // 4. Keratin Hair Strands (Multi-Bounce Chiang/Marschner + Dual-Scale Multi-Tone Clump/Fiber Melanin Diversity!)
+  // 4. Keratin Hair Strands (Multi-Bounce Chiang/Marschner + Lock-Coherent Multi-Tone Highlight Ribbons!)
   if (m == M::HairStrand || m == M::HairStrandGray || m == M::HairVellusPeachFuzz) {
     sp.cls = BsdfClass::HairStrand;
-    const float clump_var = hash31({std::floor(hit.pos.x * 78.0f), std::floor(hit.pos.y * 52.0f), std::floor(hit.pos.z * 78.0f)}) - 0.5f;
-    const float strand_var = hash31({std::floor(hit.pos.x * 320.0f), std::floor(hit.pos.z * 320.0f), static_cast<float>(hit.tri_idx % 97u)}) - 0.5f;
-    const float mel_var = clump_var * 0.52f + strand_var * 0.48f;
+    // Coherent lock-bundle scale (~35 mm chunks along lock length) + fine single-fiber micro-diversity!
+    const float clump_var = hash31({std::floor(hit.pos.x * 30.0f), std::floor(hit.pos.y * 18.0f), std::floor(hit.pos.z * 30.0f)}) - 0.5f;
+    const float strand_var = hash31({std::floor(hit.pos.x * 280.0f), std::floor(hit.pos.z * 280.0f), static_cast<float>(hit.tri_idx % 97u)}) - 0.5f;
+    const float mel_var = clump_var * 0.64f + strand_var * 0.36f;
     if (m == M::HairStrandGray) {
       sp.albedo = clamp_v3(V3{0.74f, 0.74f, 0.76f} * (0.56f + 0.48f * hit.ao) * (1.0f + 0.16f * mel_var), 0.22f, 0.94f);
     } else if (m == M::HairVellusPeachFuzz) {
@@ -761,7 +762,7 @@ V3 eval_bsdf_direct(
                      std::sqrt(std::max(0.01f, sp.albedo.z)) * 0.82f};
     const V3 r_spec = lerp3(sp.albedo, V3{0.26f, 0.25f, 0.24f}, 0.55f + 0.45f * crown_glint) *
                       (r_long * r_az * (0.28f + 0.72f * std::max(0.0f, ndl)) * (0.18f + 0.82f * crown_glint) / cos_td);
-    const V3 tt_trans = tt_tint * (tt_long * tt_az * (0.48f + 0.58f * fly_rim) * (0.25f + 0.75f * crown_glint));
+    const V3 tt_trans = tt_tint * (tt_long * tt_az * (0.60f + 0.72f * fly_rim) * (0.28f + 0.72f * crown_glint));
     const V3 trt_spec = sp.albedo * (trt_long * trt_az * 0.52f * wrap);
     const V3 multi_sc = sp.albedo * (kInvPi * (0.44f * wrap + 0.14f * (1.0f - fly_rim)));
     return clamp_v3(multi_sc + r_spec + tt_trans + trt_spec, 0.0f, 3.2f);

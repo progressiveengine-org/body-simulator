@@ -200,6 +200,9 @@ float sample_garment_front_z(
     const ProceduralBoneMesh& mesh, float x, float y, float h_scale, float fallback_z);
 SkinSubstrate merge_skin_substrate(const ProceduralSkeleton& skel);
 void emit_tailored_collar(ProceduralBoneMesh& dst, const NeckAnchor& na, const GarmentSpec& gs, float h_scale);
+void emit_front_plackets_and_vneck(ProceduralBoneMesh& dst, const NeckAnchor& na, const GarmentSpec& gs, float h_scale);
+void emit_lower_waistband_hardware(
+    ProceduralBoneMesh& dst, const std::vector<V3>& cur_p, const GarmentSpec& gs, float h_scale);
 void append_draped_garment(
     ProceduralBoneMesh& dst, const SkinSubstrate& sub, const NeckAnchor& na,
     const GarmentSpec& gs, float h_scale);
