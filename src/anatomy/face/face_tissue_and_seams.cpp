@@ -111,9 +111,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Seat bottom boundary rim cleanly (+0.35 mm) over `Skin_IntegumentTorso` triangles so neck yaw DQS
-          // never dips beneath torso skin to form a dark vertical grazing intersection crack (Lukas macro!)
-          const V3 seated = best_tp + best_tn * (0.00035f * h_scale);
+          // Seat bottom boundary rim flush (+0.08 mm) over `Skin_IntegumentTorso` triangles so neck yaw DQS
+          // never creates either a poke-through gap OR a dark grazing shadow step ledge on Lukas's neck macro!
+          const V3 seated = best_tp + best_tn * (0.00008f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn});
         }

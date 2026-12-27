@@ -138,8 +138,8 @@ void trace_single_path(
     if (!hit.hit) {
       const V3 env = eval_hdri_env(ray.dir, opt);
       // Avoid double-counting directional key highlight after a diffuse NEE bounce;
-      // corneal specular reflection preserves true bright exterior sky HDR glint contrast!
-      const float env_scale = prev_was_eye_spec ? 1.85f : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
+      // corneal specular reflection preserves true bright exterior sky HDR glint contrast (~5.6x -> crisp catchlights!)
+      const float env_scale = prev_was_eye_spec ? 5.6f : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
       rad = rad + throughput * env * env_scale;
       break;
     }
@@ -179,12 +179,17 @@ void trace_single_path(
       const bool is_clinic_nee = (opt.env_preset == PtEnvPreset::ClinicHannah &&
                                   (hit.mat_id == pt_env_mat::kClinicWindowLight ||
                                    hit.mat_id == pt_env_mat::kClinicCeilingLight));
-      // Corneal specular reflection sees true unclipped exterior HDR daylight ratio (~3.4x) for crisp white eye catchlights
-      // while direct camera view & diffuse wall bounces keep calibrated interior clinic exposure!
-      const float em_scale = (prev_was_eye_spec && hit.mat_id == pt_env_mat::kClinicWindowLight)
-                                 ? 2.25f
-                                 : ((bounce == 0 || prev_was_specular) ? 1.0f : (is_clinic_nee ? 0.25f : 0.75f));
-      rad = rad + throughput * sp.emissive * em_scale;
+      // Corneal specular reflection sees true unclipped exterior HDR daylight sky (~66 W/sr/m2 vs interior clinic!)
+      // so 3.5% corneal Fresnel yields photographic pure-white rectangular window catchlights (Ref Photos 2 & 3!)
+      if (prev_was_eye_spec && hit.mat_id == pt_env_mat::kClinicWindowLight) {
+        const V3 sky_catch = {64.0f * (0.45f + 0.55f * sp.albedo.x),
+                              66.0f * (0.45f + 0.55f * sp.albedo.y),
+                              68.0f * (0.45f + 0.55f * sp.albedo.z)};
+        rad = rad + throughput * sky_catch;
+      } else {
+        const float em_scale = (bounce == 0 || prev_was_specular) ? 1.0f : (is_clinic_nee ? 0.25f : 0.75f);
+        rad = rad + throughput * sp.emissive * em_scale;
+      }
       break;
     }
 

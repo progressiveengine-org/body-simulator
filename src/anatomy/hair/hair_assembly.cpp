@@ -196,16 +196,17 @@ V3 HairBuildState::deflect_around_auricles(V3 q) const {
   if (w < 1e-4f) return q;
   const float ear_z_mid = 0.5f * (ear_z_post + ear_z_ant) + 0.004f * h_scale;
   if (q.y > ear_max_y - 0.010f * h_scale) {
-    // Arch cleanly superior over the helical rim without dropping into the concha!
-    q.y = std::max(q.y, ear_max_y + 0.009f * h_scale * std::max(0.75f, w));
+    // Arch smoothly superior over the helical rim strictly proportional to `w` (ZERO discontinuous vertex-teleport zigzags!)
+    const float y_target = std::max(q.y, ear_max_y + 0.0042f * h_scale);
+    q.y = q.y + (y_target - q.y) * w;
   } else if (q.z >= ear_z_mid) {
-    // Keep preauricular sideburn strands cleanly ANTERIOR to the tragus (NEVER jump across the ear canal!)
-    const float z_ant_clear = ear_z_ant + 0.0095f * h_scale;
-    q.z = q.z + (z_ant_clear - q.z) * std::max(0.85f, w);
+    // Keep preauricular sideburn strands smoothly anterior to the tragus proportional to `w`
+    const float z_ant_clear = ear_z_ant + 0.0065f * h_scale;
+    q.z = q.z + (z_ant_clear - q.z) * (0.85f * w);
   } else {
-    // Tuck retroauricular strands smoothly POSTERIOR behind the pinna into the mastoid sulcus!
-    const float z_tuck = ear_z_post - 0.0095f * h_scale;
-    q.z = q.z + (z_tuck - q.z) * std::max(0.85f, w);
+    // Tuck retroauricular strands smoothly posterior behind the pinna into the mastoid sulcus proportional to `w`
+    const float z_tuck = ear_z_post - 0.0065f * h_scale;
+    q.z = q.z + (z_tuck - q.z) * (0.85f * w);
   }
   return q;
 }

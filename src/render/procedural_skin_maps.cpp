@@ -238,35 +238,32 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   LipField lf{};
   const float du = u - 0.5000f;
   const float adu = std::fabs(du);
-  if (adu > 0.068f || v < 0.300f || v > 0.425f) return lf;
+  if (adu > 0.072f || v < 0.300f || v > 0.425f) return lf;
 
-  // Exact BFAC0001 vermilion envelope measured directly from 3D LipMucosa vertex UVs:
-  //   actual recessed stomion slit at v=0.3500, upper vermilion border at v=0.3815,
-  //   lower vermilion bottom border at v=0.3205, oral commissures at adu=0.0445!
-  const float x_n = clamp01(adu / 0.0445f);
-  // Subtle organic smile-arch stomion line (curves gently up toward corners, tiny central tubercle dip)
-  const float v_stom = 0.3500f + 0.0022f * x_n * x_n - 0.0008f * std::exp(-std::pow(adu / 0.008f, 2.0f));
-  // Classic refined Cupid's bow M-curve on upper lip crest: slender sculpted vermilion (zero puffed sausage border!)
-  const float bow_peaks = 0.0046f * std::exp(-std::pow((adu - 0.0102f) / 0.0068f, 2.0f)) -
-                          0.0034f * std::exp(-std::pow(adu / 0.0058f, 2.0f));
-  const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.78f);
-  const float v_up_top = v_stom + (0.0255f * env_x + bow_peaks * (1.0f - 0.72f * x_n));
-  const float v_lo_bot = v_stom - (0.0285f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.70f));
+  // Exact BFAC0001 vermilion envelope refined to Ref 1/2/3 natural proportions:
+  // wider relaxed horizontal span (`adu=0.0495`) & softly sculpted gentle Cupid's bow (ZERO pinched pointy M-shape!)
+  const float x_n = clamp01(adu / 0.0495f);
+  const float v_stom = 0.3500f + 0.0020f * x_n * x_n - 0.0006f * std::exp(-std::pow(adu / 0.009f, 2.0f));
+  const float bow_peaks = 0.0028f * std::exp(-std::pow((adu - 0.0110f) / 0.0085f, 2.0f)) -
+                          0.0018f * std::exp(-std::pow(adu / 0.0068f, 2.0f));
+  const float env_x = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.74f);
+  const float v_up_top = v_stom + (0.0268f * env_x + bow_peaks * (1.0f - 0.68f * x_n));
+  const float v_lo_bot = v_stom - (0.0295f * std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.68f));
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
-  const float sd_x = (0.0445f - adu) * 0.56f;
+  const float sd_x = (0.0495f - adu) * 0.56f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Smooth organic feathered transition (~1.8 mm) so lips blend seamlessly into perioral skin (zero painted edge!)
+  // Soft living vermilion-to-skin edge feather (~2.2 mm -> eliminates sharp drawn lipstick outline!)
   const float edge_jit = (vnoise2(u * 280.0f, v * 280.0f, seed + 77u) - 0.5f) * 0.0012f;
-  lf.vermilion_01 = smoothstep01(-0.0042f, 0.0048f, sd + edge_jit);
+  lf.vermilion_01 = smoothstep01(-0.0054f, 0.0054f, sd + edge_jit);
 
-  // Crisp raised pale "white roll" tracing strictly around the outer lip margin!
-  lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0024f, 2.0f)) * smoothstep01(0.047f, 0.012f, adu);
+  // Delicate subtle outer "white roll" catching soft daylight highlight without hard rim line
+  lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0026f, 2.0f)) * smoothstep01(0.052f, 0.012f, adu) * 0.72f;
 
-  // Crisp narrow delicate closed-lip stomion line (1.9 mm soft crease, zero gaping black hole!)
-  lf.stomion_ao = std::exp(-std::pow((v - v_stom) / 0.0019f, 2.0f)) * smoothstep01(0.048f, 0.036f, adu);
+  // Natural closed-lip stomion shadow crease confined cleanly inside mouth corners (`adu < 0.052`)
+  lf.stomion_ao = std::exp(-std::pow((v - v_stom) / 0.0019f, 2.0f)) * smoothstep01(0.052f, 0.042f, adu);
 
   // Skin Realism 3.0 Two-Zone Klein's Line Wetness:
   // Restrict saliva gloss STRICTLY to the inner oral parting margin (`|v - v_stom| < 4.6 mm`) + delicate inner
@@ -537,9 +534,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                               0.0065f * p.epicanthus_01 * (1.0f - smoothstep01(0.025f, 0.056f, adu));
       const float lid_crease = std::exp(-std::pow((v - lid_arc_v) / 0.0055f, 2.0f)) *
                                smoothstep01(0.022f, 0.036f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
-      h -= lid_crease * 0.24f;
-      occ *= (1.0f - lid_crease * 0.18f);
-      px_foll_ao += lid_crease * 0.08f;
+      h -= lid_crease * 0.34f;
+      occ *= (1.0f - lid_crease * 0.24f);
+      px_foll_ao += lid_crease * 0.14f;
 
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
       // palpebral fissure (`adu <= 0.074` — eliminates dark winged-eyeliner brown smudges outside lateral eye corners!)

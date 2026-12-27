@@ -78,7 +78,7 @@ void HairBuildState::build_eyebrows_layer() {
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 3600.0f : 3100.0f)) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 4000.0f : 3600.0f)) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -102,10 +102,10 @@ void HairBuildState::build_eyebrows_layer() {
         // Straight, low-set confident horizontal masculine brow (Ref 1 Lukas, zero worried inner-brow rise!)
         // vs soft graceful softly-arched Nordic female brow (Ref 2 & 3 Hannah!)
         const float arch_c = is_male
-                                 ? (0.0004f * std::sin(ax_01 * kPi * 0.85f) - 0.0005f * ax_01 * ax_01)
-                                 : (0.0036f * std::sin(std::pow(ax_01, 1.12f) * kPi * 0.90f) - 0.0014f * ax_01 * ax_01 - 0.0006f * (1.0f - ax_01) * (1.0f - ax_01));
-        const float arch_y = eye_y_ref + ((is_male ? 0.0112f : 0.0148f) + arch_c) * hs;
-        const float half_h = (is_male ? 0.0052f : 0.0040f) * (1.0f - 0.56f * ax_01 * ax_01) * hs;
+                                 ? (0.0005f * std::sin(ax_01 * kPi * 0.85f) - 0.0005f * ax_01 * ax_01)
+                                 : (0.0038f * std::sin(std::pow(ax_01, 1.18f) * kPi * 0.92f) - 0.0018f * ax_01 * ax_01 - 0.0005f * (1.0f - ax_01) * (1.0f - ax_01));
+        const float arch_y = eye_y_ref + ((is_male ? 0.0114f : 0.0138f) + arch_c) * hs;
+        const float half_h = (is_male ? 0.0050f : 0.0041f) * (1.0f - 0.56f * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth organic rejection feathering along brow arch perimeter, lush feathered medial head,
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
@@ -153,8 +153,8 @@ void HairBuildState::build_eyebrows_layer() {
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Portrait-distance rich feathered natural eyebrow radius in AO band [0.185..0.285] -> cool ash-taupe!
-        const float r_brow = (is_male ? 0.000215f : 0.000172f) * shaft_scale * h_scale;
+        // Portrait-distance rich feathered natural eyebrow radius in AO band [0.185..0.285] -> warm ash-taupe!
+        const float r_brow = (is_male ? 0.000188f : 0.000154f) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.08f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
@@ -203,8 +203,8 @@ void HairBuildState::build_eyelashes_layer() {
           const uint8_t w_lo = atlas->facs_weights[i * 8u + 2u];
           if (is_upper ? (w_up < w_lo) : (w_lo <= w_up)) continue;
           // Exact palpebral lid rim: seat upper & lower lashes strictly flush on the actual eyelid margin
-          // (`+0.0014` upper, `-0.0020` lower -> ZERO detached floating lower lashes on cheek/under-eye skin!)
-          const float dy_fiss = is_upper ? std::fabs(f_pos[i].y - (ey_ref + 0.0014f * hs))
+          // (`+0.0020` upper, `-0.0020` lower -> smooth continuous upper lash fringe & ZERO floating lower lashes!)
+          const float dy_fiss = is_upper ? std::fabs(f_pos[i].y - (ey_ref + 0.0020f * hs))
                                          : std::fabs(f_pos[i].y - (ey_ref - 0.0020f * hs));
           const float sc = dy_fiss - (f_pos[i].z - ez_ref) * 0.18f;
           if (sc < best_score) {
@@ -250,10 +250,10 @@ void HairBuildState::build_eyelashes_layer() {
         const float l_len = (is_upper ? (is_male ? 0.0060f : 0.0078f) : 0.0021f) *
                             len_env * wisp_mul * (0.80f + 0.34f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
         const float curl_y = is_upper ? 0.68f : -0.45f;
-        // Organic 4-lash micro-feather convergence toward cluster apex + visible upward-sweeping C-curl!
+        // Smooth organic 4-lash micro-feather convergence toward cluster apex (reduced splay jitter -> zero knotted lash tufts!)
         const int cl_slot = static_cast<int>(li % 4u);
-        const float clump_pull = ((cl_slot == 0) ? 0.115f : (cl_slot == 1) ? 0.042f : (cl_slot == 2) ? -0.042f : -0.115f) * sx;
-        const float splay = sx * (-0.12f + 0.54f * lat_01 + rand_signed(seed + 2u) * 0.12f) + clump_pull;
+        const float clump_pull = ((cl_slot == 0) ? 0.075f : (cl_slot == 1) ? 0.028f : (cl_slot == 2) ? -0.028f : -0.075f) * sx;
+        const float splay = sx * (-0.08f + 0.42f * lat_01 + rand_signed(seed + 2u) * 0.06f) + clump_pull;
         spine.clear();
         for (int k = 0; k <= 4; ++k) {
           const float u = static_cast<float>(k) / 4.0f;
@@ -456,11 +456,11 @@ void HairBuildState::build_vellus_layer() {
         continue;
       }
       if (is_male && groom > 0.30f && atlas->follicles[i * 4u + 3u] > 105u) continue;
-      // Restrict facial vellus to lateral cheeks, mandibular border, preauricular temples & ear helix rim
-      // (exclude central forehead, glabella & nasal bridge so zero stray scratches clutter front-on portraits!)
-      if (p.y > eye_l_r.y + 0.018f * h_scale || p.y < mouth_r.y - 0.062f * h_scale) continue;
+      // Restrict 3D facial vellus strictly to outer lateral cheek/jaw/ear silhouette (`|x| > 56 mm`) so analytical
+      // Charlie skin sheen renders front-facing cheek down seamlessly with ZERO bright white glitter dots at 2K!
+      if (p.y > eye_l_r.y + 0.012f * h_scale || p.y < mouth_r.y - 0.058f * h_scale) continue;
       if (p.z < head_c.z - 0.025f * h_scale) continue;
-      if (std::fabs(p.x) < 0.026f * h_scale && p.y > nose_r.y - 0.008f * h_scale) continue;
+      if (std::fabs(p.x) < 0.056f * h_scale) continue;
       // Strict orbital/eyelid exclusion (zero vellus poking near cornea or lids!)
       if (len3(p - eye_l_r) < 0.026f * h_scale || len3(p - eye_r_r) < 0.026f * h_scale) continue;
       // Strict vermilion lip & nostril exclusion
@@ -505,7 +505,7 @@ void HairBuildState::build_vellus_layer() {
         // `pow(1 - |N.V|, 3.6)` is strictly ZERO front-on and blooms ONLY on backlit 3/4 grazing silhouette rims!
         const size_t nv_before = vellus.normals.size();
         emit_tapered_strand_tube(
-            vellus, vspine, 0.000042f * h_scale, 1.05f, m_vel, 4u, 4u, 1.0f,
+            vellus, vspine, 0.000024f * h_scale, 1.05f, m_vel, 4u, 4u, 1.0f,
             0.30f, 0.96f, rand_signed(seed + 5u) * 0.06f);
         for (size_t ni = nv_before; ni + 2u < vellus.normals.size(); ni += 3u) {
           vellus.normals[ni] = rn.x;

@@ -411,7 +411,7 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_quad(out, {xL, floor_y, zF}, {xR, floor_y, zF}, {xR, floor_y, zB}, {xL, floor_y, zB},
            kClinicFloorLinoleum, 10.0f, 10.0f, 0.94f);
   add_quad(out, {xL, yC, zB}, {xR, yC, zB}, {xR, yC, zF}, {xL, yC, zF},
-           kClinicWallPlaster, 6.0f, 6.0f, 0.96f);
+           kClinicWallPlaster, 6.0f, 6.0f, 0.76f);
   add_quad(out, {0.15f, yC - 0.015f, -2.10f}, {0.82f, yC - 0.015f, -2.10f},
            {0.82f, yC - 0.015f, -0.60f}, {0.15f, yC - 0.015f, -0.60f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
   // Recessed brushed-aluminum louvered fluorescent fixture surround & baffle blades (iconic Ref 2 & Ref 3 ceiling!)
@@ -426,13 +426,14 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
            {0.85f, yC - 0.015f, 0.10f}, {-0.10f, yC - 0.015f, 0.10f}, kClinicCeilingLight, 1.0f, 1.0f, 1.0f);
 
   // 2. Warm cream clinic back wall (`z = zB`), right wall (`x = xR`), and behind-camera bounce wall (`z = zF`)
+  // Physically realistic dark corridor behind camera (`ao = 0.36`) & attenuated right wall (`ao = 0.72`) prevent
+  // white-box bounce fill from washing out Hannah's 3:1 left-window facial shadow modeling (Ref Photos 2 & 3!)
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.94f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.96f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 1.00f);
-  // Deeper corridor bounce behind camera (`ao = 0.56f`) preserves unmistakable 3:1 left-window facial sculpting!
+           kClinicWallPlaster, 4.0f, 3.0f, 0.72f);
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.56f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.36f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
   // 3. LEFT WALL (`x = xL = -0.88 m`): Twin Tall Multi-Pane White-Framed Hospital Daylight Windows cleanly inside left 25% of 3:4 frame!
@@ -699,10 +700,10 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicWallPlaster: {
-      // Authentic German institutional warm-cream clinic plaster wall (bright soft window bounce on BgRight!)
-      // plus subtle acoustic drop-ceiling tile grid!
+      // Energy-conserving German warm-cream clinic plaster (`0.68..0.74`, NEVER > 1.0!) so closed-room bounces
+      // preserve sculptural 3:1 left-window shadow roll-off across Hannah's right cheek, nose & eye socket!
       const float dado_w = 1.0f - smoothstep01(0.28f, 0.34f, hit.pos.y);
-      V3 wall = lerp3({1.12f, 1.06f, 0.92f}, {1.18f, 1.12f, 0.96f}, n1) * hit.ao;
+      V3 wall = lerp3({0.68f, 0.64f, 0.56f}, {0.74f, 0.70f, 0.60f}, n1) * hit.ao;
       wall = wall * lerp3({1.0f, 1.0f, 1.0f}, {0.94f, 0.91f, 0.85f}, dado_w);
       if (hit.n_shade.y < -0.75f) {
         const float cx = std::fabs(std::sin(hit.pos.x * 5.2f));
@@ -762,8 +763,8 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       break;
     }
     case kClinicCeilingLight:
-      sp.albedo = {0.98f, 0.99f, 0.97f};
-      sp.emissive = {0.074f, 0.071f, 0.064f};
+      sp.albedo = {0.96f, 0.97f, 0.95f};
+      sp.emissive = {0.042f, 0.040f, 0.036f};
       sp.roughness = 0.25f;
       break;
     case kClinicStainless:

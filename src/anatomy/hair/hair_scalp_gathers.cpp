@@ -242,50 +242,61 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
       }
     }
 
-    // Phase F1 Skull-Rooted Backlit Crown Halo Baby-Hairs (`0.09..0.14 mm` gossamer wisps anchored to REAL scalp vertices!):
-    // Replaces fixed `0.094 m` sphere spawns that floated 15+ mm outside Hannah's narrow temples!
+    // Phase F2 Geodesic Skull-Hugging Crown Micro-Wisps (`0.08..0.12 mm` silky hairs curving smoothly BACK along
+    // the cranial surface — never straight-line tangent needles shooting upward off the curved skull!)
     if (cfg.gather == GatherKind::HighPonytail) {
       std::vector<uint32_t> crown_halo_v;
       crown_halo_v.reserve(512u);
       for (size_t i = 0; i < nv; ++i) {
         if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
-        if (atlas->follicles[i * 4u] >= 120u && f_pos[i].y > head_c.y + 0.020f * h_scale &&
+        if (atlas->follicles[i * 4u] >= 120u && f_pos[i].y > head_c.y + 0.025f * h_scale &&
             f_pos[i].z > head_c.z - 0.045f * h_scale) {
           crown_halo_v.push_back(static_cast<uint32_t>(i));
         }
       }
-      const int n_halo = crown_halo_v.empty() ? 0 : static_cast<int>(std::max(44.0f, 112.0f * dens_sc));
+      const int n_halo = crown_halo_v.empty() ? 0 : static_cast<int>(std::max(36.0f, 84.0f * dens_sc));
       for (int hi = 0; hi < n_halo; ++hi) {
         const uint32_t hseed = 0x4A10u + static_cast<uint32_t>(hi * 2654435761u);
         const uint32_t vi = crown_halo_v[(static_cast<size_t>(hi) * 374761393u) % crown_halo_v.size()];
         const V3 rn = f_nrm[vi];
-        const V3 root_h = f_pos[vi] + rn * (0.00045f * h_scale);
-        const float hlen = (0.018f + 0.026f * rand01(hseed + 3u)) * h_scale;
-        const float loft_h = (0.0010f + 0.0020f * rand01(hseed + 4u)) * h_scale;
+        const V3 root_h = f_pos[vi] + rn * (0.00035f * h_scale);
+        const float hlen = (0.016f + 0.020f * rand01(hseed + 3u)) * h_scale;
+        const float loft_h = (0.0007f + 0.0011f * rand01(hseed + 4u)) * h_scale;
         const float wave_p = rand01(hseed + 5u) * 2.0f * kPi;
-        const V3 back_raw = norm3(V3{rand_signed(hseed + 1u) * 0.16f, 0.18f, -0.96f});
-        const V3 back_sweep = norm3(back_raw - rn * dot3(back_raw, rn));
+        const float lat_j = rand_signed(hseed + 1u) * 0.14f;
         wisp_sp.clear();
+        wisp_sp.push_back(root_h);
+        V3 cur = root_h;
         constexpr int kHS = 7;
-        for (int k = 0; k <= kHS; ++k) {
+        const float step_h = hlen / static_cast<float>(kHS);
+        for (int k = 1; k <= kHS; ++k) {
           const float u = static_cast<float>(k) / static_cast<float>(kHS);
-          V3 q = root_h + back_sweep * (hlen * u) +
-                 rn * (loft_h * std::sin(u * kPi * 0.85f)) +
-                 V3{std::sin(u * 1.1f * kPi + wave_p) * 0.0005f * h_scale * u,
-                    std::cos(u * 1.0f * kPi - wave_p) * 0.0004f * h_scale * u,
-                    0.0f};
-          q = collider.push_outside(q, (0.0008f + 0.0014f * u) * h_scale);
+          const V3 d_c = cur - collider.center;
+          const V3 s_n = norm3(d_c);
+          const V3 back_raw = norm3(V3{lat_j, 0.04f, -0.99f});
+          const V3 back_t = norm3(back_raw - s_n * dot3(back_raw, s_n));
+          V3 q = cur + back_t * step_h +
+                 V3{std::sin(u * 1.4f * kPi + wave_p) * 0.00035f * h_scale, 0.0f, 0.0f};
+          // Clamp strictly to cranial geodesic shell `r_surf + loft_h` (ZERO straight-up porcupine spikes!)
+          const V3 qd = q - collider.center;
+          const float qr = len3(qd);
+          if (qr > 1e-4f) {
+            const V3 qdir = qd * (1.0f / qr);
+            const float target_r = collider.query_radius(qdir) + 0.0005f * h_scale + loft_h * std::sin(u * kPi);
+            q = collider.center + qdir * target_r;
+          }
           wisp_sp.push_back(q);
+          cur = q;
         }
         const uint8_t h_mat = pick_strand_mat(hseed, root_h, false);
         emit_tapered_strand_tube(
-            scalp_mesh, wisp_sp, (0.000090f + 0.000045f * rand01(hseed + 6u)) * shaft_scale * h_scale,
-            1.05f, h_mat, 4u, 4u, 1.0f, 0.46f, 0.94f, rand_signed(hseed + 7u) * 0.10f);
+            scalp_mesh, wisp_sp, (0.000080f + 0.000040f * rand01(hseed + 6u)) * shaft_scale * h_scale,
+            1.05f, h_mat, 4u, 4u, 1.0f, 0.50f, 0.94f, rand_signed(hseed + 7u) * 0.09f);
         ++res.scalp_strands;
       }
 
-      // Ultra-fine translucent anterior forehead hairline baby-hairs (`0.09..0.14 mm`) curving softly from the
-      // rounded female forehead hairline into the temples & crown so skin-to-hair transition melts seamlessly!
+      // Ultra-fine translucent anterior forehead hairline baby-hairs (`0.08..0.12 mm`) hugging the curved forehead
+      // geodesically backward into the hairline (ZERO upward-pointing forehead spikes!)
       {
         std::vector<uint32_t> fh_verts;
         fh_verts.reserve(256u);
@@ -298,7 +309,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
         }
         if (!fh_verts.empty()) {
-          const int n_fh_baby = static_cast<int>(std::max(80.0f, 240.0f * dens_sc));
+          const int n_fh_baby = static_cast<int>(std::max(80.0f, 220.0f * dens_sc));
           for (int bi = 0; bi < n_fh_baby; ++bi) {
             const uint32_t bseed = 0xF08Eu + static_cast<uint32_t>(bi * 2246822519u);
             const uint32_t vi = fh_verts[(static_cast<size_t>(bi) * 374761393u) % fh_verts.size()];
@@ -308,32 +319,41 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
                                  0.0038f * smoothstep01(0.018f, 0.044f, ax) * (1.0f - smoothstep01(0.046f, 0.072f, ax));
             const float arch_m = (oval_c +
                                   0.0022f * std::sin(f_pos[vi].x * 110.0f + 0.7f) +
-                                  rand_signed(bseed + 1u) * 0.0022f) * h_scale;
+                                  rand_signed(bseed + 1u) * 0.0020f) * h_scale;
             const V3 up_back = norm3(V3{0.0f, 0.56f, -0.83f} - rn * dot3(V3{0.0f, 0.56f, -0.83f}, rn));
             const V3 lat_j = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
-            V3 r0 = f_pos[vi] + up_back * arch_m + lat_j * (rand_signed(bseed + 2u) * 0.0032f * h_scale);
+            V3 r0 = f_pos[vi] + up_back * arch_m + lat_j * (rand_signed(bseed + 2u) * 0.0030f * h_scale);
             r0 = collider.push_outside(r0, -0.00010f * h_scale);
             const float sx = (r0.x >= cfg.part_x * h_scale) ? 1.0f : -1.0f;
-            const V3 sweep_d = norm3(V3{sx * (0.52f + 0.25f * rand01(bseed + 3u)),
-                                        0.38f + 0.22f * rand01(bseed + 4u),
-                                        -0.78f});
-            const V3 tang = norm3(sweep_d - rn * dot3(sweep_d, rn));
-            const V3 b_lat = norm3(cross3(tang, rn));
-            const float blen = (0.0085f + 0.0125f * rand01(bseed + 5u)) * h_scale;
-            const float sc = rand_signed(bseed + 6u) * 0.0024f * h_scale;
+            const V3 sweep_d = norm3(V3{sx * (0.48f + 0.20f * rand01(bseed + 3u)),
+                                        0.16f + 0.14f * rand01(bseed + 4u),
+                                        -0.88f});
+            const float blen = (0.0065f + 0.0075f * rand01(bseed + 5u)) * h_scale;
+            const float sc = rand_signed(bseed + 6u) * 0.0014f * h_scale;
             wisp_sp.clear();
+            wisp_sp.push_back(r0);
+            V3 cur = r0;
             constexpr int kFB = 5;
-            for (int k = 0; k <= kFB; ++k) {
+            const float step_b = blen / static_cast<float>(kFB);
+            for (int k = 1; k <= kFB; ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(kFB);
-              V3 q = r0 + tang * (blen * u) + b_lat * (sc * std::sin(u * 1.4f * kPi)) +
-                     rn * (0.00055f * std::sin(u * kPi) * h_scale);
-              q = collider.push_outside(q, (0.00025f + 0.00055f * u) * h_scale);
+              const V3 sn = norm3(cur - collider.center);
+              const V3 tang = norm3(sweep_d - sn * dot3(sweep_d, sn));
+              const V3 b_lat = norm3(cross3(tang, sn));
+              V3 q = cur + tang * step_b + b_lat * (sc * std::sin(u * 1.4f * kPi) / static_cast<float>(kFB));
+              const V3 qd = q - collider.center;
+              const float qr = len3(qd);
+              if (qr > 1e-4f) {
+                const V3 qdir = qd * (1.0f / qr);
+                q = collider.center + qdir * (collider.query_radius(qdir) + (0.00025f + 0.00045f * std::sin(u * kPi)) * h_scale);
+              }
               wisp_sp.push_back(q);
+              cur = q;
             }
             const uint8_t fb_mat = pick_strand_mat(bseed, r0, false);
             emit_tapered_strand_tube(
-                scalp_mesh, wisp_sp, (0.00009f + 0.00005f * rand01(bseed + 7u)) * shaft_scale * h_scale,
-                1.05f, fb_mat, 4u, 4u, 1.0f, 0.46f, 0.92f, rand_signed(bseed + 8u) * 0.08f);
+                scalp_mesh, wisp_sp, (0.000080f + 0.000045f * rand01(bseed + 7u)) * shaft_scale * h_scale,
+                1.05f, fb_mat, 4u, 4u, 1.0f, 0.48f, 0.90f, rand_signed(bseed + 8u) * 0.08f);
             ++res.scalp_strands;
           }
         }

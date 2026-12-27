@@ -189,7 +189,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 hair_root = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.015f, 0.85f);
       const float blonde_01 = smoothstep01(0.09f, 0.24f, luminance3(hair_root));
       const V3 lash_dark_tint{0.16f, 0.13f, 0.12f};
-      const V3 lip_seam_tint{0.52f, 0.30f, 0.32f};
+      const V3 lip_seam_tint{0.58f, 0.38f, 0.39f};
       const V3 beard_tint = lerp3(V3{0.38f, 0.40f, 0.46f}, V3{0.78f, 0.73f, 0.68f}, blonde_01);
       const V3 brow_target = lerp3(skin_col * 0.48f,
                                    lerp3(hair_root * 0.56f, V3{0.15f, 0.115f, 0.088f}, 0.42f),
@@ -222,7 +222,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         verm = verm * (1.0f - upper_lip_sh);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.94f, 0.86f, 0.88f}, lip_wet * 0.28f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.54f - 0.14f * is_male - 0.14f * ger_el));
+        skin_col = lerp3(skin_col, verm, lip_mask * (0.50f - 0.16f * is_male - 0.14f * ger_el));
         sp.clearcoat_weight = 0.14f * lip_mask + 0.20f * lip_wet;
         sp.clearcoat_rough = 0.15f;
       }
@@ -422,7 +422,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     if (m == M::HairStrandGray) {
       sp.albedo = clamp_v3(V3{0.74f, 0.74f, 0.76f} * (0.56f + 0.48f * hit.ao) * (1.0f + 0.16f * mel_var), 0.22f, 0.94f);
     } else if (m == M::HairVellusPeachFuzz) {
-      sp.albedo = V3{0.78f, 0.65f, 0.54f} * (0.45f + 0.55f * clamp01(hit.ao));
+      sp.albedo = V3{0.46f, 0.37f, 0.31f} * (0.45f + 0.55f * clamp01(hit.ao));
     } else {
       const V3 base_h = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.018f, 0.92f);
       // Biologically differentiated keratin pigment bands by vertex AO:
@@ -439,15 +439,17 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // (`< 0.12`) and Lukas's sunlit golden-brown (`eum=0.193`, base_h luma ~0.320). Lift Hannah into luminous warm
       // honey-ash blonde (Ref 2 & 3!) while keeping Lukas's crown rich natural golden-brown without straw washout (Ref 1)!
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      const float hair_gain = 0.88f + 0.62f * ash_blonde;
-      const float root_depth = (0.34f - 0.04f * ash_blonde) +
-                               (0.56f + 0.04f * ash_blonde) * std::pow(scalp_ao, 0.90f);
-      const float tip_lift = smoothstep01(0.48f, 0.94f, scalp_ao) * (0.16f + 0.08f * ash_blonde);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.08f * ash_blonde) * smoothstep01(0.38f, 0.92f, scalp_ao);
+      const float hair_gain = 0.88f + 0.80f * ash_blonde;
+      // Lift root_depth floor on sleek blonde crowns (`0.56..0.98`) so tight pulled-back ponytails stay luminous
+      // warm honey-wheat blonde instead of crushing into dark olive-brown against the skull!
+      const float root_depth = (0.36f + 0.20f * ash_blonde) +
+                               (0.54f - 0.12f * ash_blonde) * std::pow(scalp_ao, 0.78f);
+      const float tip_lift = smoothstep01(0.44f, 0.94f, scalp_ao) * (0.16f + 0.10f * ash_blonde);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.30f + 0.12f * ash_blonde) * smoothstep01(0.36f, 0.92f, scalp_ao);
       const float blonde_boost = hair_gain;
-      // Warm sunlit golden honey-wheat hue on Hannah (`g_mul 1.01, b_mul 0.90` -> eliminates cool olive/khaki cast!)
-      const float hb_g_mul = 1.0f + 0.01f * ash_blonde;
-      const float hb_b_mul = 1.0f - 0.10f * ash_blonde;
+      // Warm sunlit golden honey-wheat hue on Hannah (`g_mul 0.98, b_mul 0.83` -> eliminates olive/khaki cast!)
+      const float hb_g_mul = 1.0f - 0.02f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.17f * ash_blonde;
       V3 jittered{
           base_h.x * blonde_boost * root_depth * (1.0f + 0.72f * mel_var + tip_lift + sun_gold * 1.10f),
           base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.66f * mel_var + tip_lift * 0.94f + sun_gold * 0.92f),
@@ -471,7 +473,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       sp.albedo = clamp_v3(jittered, 0.008f, 0.90f);
     }
     sp.roughness = std::clamp(opt.hair.hair_params[2] + 0.05f * strand_var, 0.16f, 0.45f);
-    sp.spec_weight = 0.44f;
+    sp.spec_weight = (m == M::HairVellusPeachFuzz) ? 0.12f : 0.40f;
     return sp;
   }
 
@@ -567,9 +569,9 @@ V3 eval_bsdf_direct(
     const float cos_phi = (li_p > 1e-4f && lo_p > 1e-4f) ? std::clamp(dot3(wi_p, wo_p) / (li_p * lo_p), -1.0f, 1.0f) : 0.0f;
     const float cos_half_phi = std::sqrt(std::max(0.0f, 0.5f * (1.0f + cos_phi)));
 
-    // Cuticle scale tilt alpha = -3.2 deg (-0.056 rad): natural dry European hair roughness (`beta_r ~ 0.17..0.24 rad`,
-    // eliminating harsh plastic synthetic-wig specular ribbons on Lukas's sunlit crown!) + warm golden TT/TRT luster!
-    const float beta_r = std::clamp(0.145f + 0.18f * sp.roughness, 0.145f, 0.28f);
+    // Cuticle scale tilt alpha = -3.2 deg (-0.056 rad): soft natural dry European hair roughness (`beta_r ~ 0.185..0.32 rad`,
+    // eliminating harsh wet plastic specular stripes on Lukas's sunlit crown!) + warm golden TT/TRT luster!
+    const float beta_r = std::clamp(0.185f + 0.18f * sp.roughness, 0.185f, 0.32f);
     const float r_long = std::exp(-std::pow((th_h + 0.056f) / beta_r, 2.0f));
     const float tt_long = std::exp(-std::pow((th_h - 0.028f) / (beta_r * 0.95f), 2.0f));
     const float trt_long = std::exp(-std::pow((th_h - 0.095f) / (beta_r * 1.65f), 2.0f));
@@ -585,10 +587,10 @@ V3 eval_bsdf_direct(
     // Beer-Lambert single-pass TT transmission glows brighter & warmer golden-honey than diffuse reflection!
     // Attenuate white R-glint on low-AO eyebrows, eyelashes & scalp roots + soften grazing cos_td blowup!
     const float crown_glint = smoothstep01(0.32f, 0.66f, hit.ao);
-    const float cos_td_safe = std::max(0.42f, cos_td);
+    const float cos_td_safe = std::max(0.44f, cos_td);
     const float base_luma_d = luminance3(sp.albedo);
     const float bl_ms = smoothstep01(0.08f, 0.28f, base_luma_d);
-    const float r_scale = 0.86f;
+    const float r_scale = 0.58f;
     const float tt_scale = 1.04f;
     const float trt_scale = 1.02f;
     const V3 tt_tint{std::sqrt(std::max(0.01f, sp.albedo.x)),
@@ -685,12 +687,13 @@ bool sample_bsdf_scatter(
     const float sin2_t = eta * eta * std::max(0.0f, 1.0f - ndv * ndv);
     const bool tir = (sin2_t > 1.0f) && !is_tear_film && !is_cornea;
     const float p_refl = tir ? 1.0f
-                             : ((F > 0.002f && hit.front_face) ? std::clamp(std::max(F, is_tear_film ? 0.08f : 0.14f), 0.02f, 0.88f) : 0.0f);
+                             : ((F > 0.002f && hit.front_face) ? std::clamp(std::max(F, is_tear_film ? 0.08f : 0.26f), 0.02f, 0.88f) : 0.0f);
     if (tir || (p_refl > 0.0f && rng.next_f() < p_refl)) {
       out_wi = refl_dir;
-      // Crisp precorneal tear-film catchlight lift on front cornea matches real 10:1 window/sky HDR contrast without white glare washout!
-      const float catch_boost = is_cornea ? 1.72f : 1.15f;
-      const float w_r = tir ? 1.0f : std::min(1.28f, (F * catch_boost) / std::max(1e-4f, p_refl));
+      // Clean physical Fresnel weighting (`1.18x`) paired with real HDR sky/window luminance in integrator -> crisp white
+      // rectangular catchlights on living irises with zero washed-out grey room reflection!
+      const float catch_boost = is_cornea ? 1.18f : 1.08f;
+      const float w_r = tir ? 1.0f : std::min(1.20f, (F * catch_boost) / std::max(1e-4f, p_refl));
       out_weight = {w_r, w_r, w_r};
     } else {
       const float cos_t = std::sqrt(std::max(0.0f, 1.0f - std::min(0.999f, sin2_t)));

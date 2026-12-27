@@ -127,13 +127,13 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.25f; c.base_clumps = 980u; c.segs_per_strand = 11;
       break;
     case HairStylePreset::LukasSideSweep:
-      // Reference Photo 1: relaxed, low-profile heavy European side-parted waves (parted viewer-left, sweeping
-      // smoothly across & gently down-back over open sunlit forehead and tucking softly around ears — ZERO high crest!)
-      c.len_top_m = 0.118f; c.len_side_m = 0.074f; c.len_back_m = 0.056f;
-      c.part_x = -0.032f; c.sweep_back = 0.68f; c.sweep_side = -1.28f;
-      c.gravity = 0.44f; c.lift_m = 0.0085f; c.strand_rad_m = 0.00104f;
-      c.curl_boost = 0.32f; c.recession_m = 0.0210f; c.flyaway_frac = 0.10f;
-      c.base_clumps = 2750u; c.segs_per_strand = 11; c.ribbon_aspect = 1.65f;
+      // Reference Photo 1: tall open forehead, relaxed airy European side-parted waves sweeping UP & ACROSS-BACK
+      // with soft layered volume over temples & ears (ZERO low forehead bangs or tight plastered helmet!)
+      c.len_top_m = 0.116f; c.len_side_m = 0.088f; c.len_back_m = 0.052f;
+      c.part_x = -0.028f; c.sweep_back = 0.72f; c.sweep_side = -1.16f;
+      c.gravity = 0.36f; c.lift_m = 0.0135f; c.strand_rad_m = 0.00102f;
+      c.curl_boost = 0.42f; c.recession_m = 0.0240f; c.flyaway_frac = 0.09f;
+      c.base_clumps = 2850u; c.segs_per_strand = 11; c.ribbon_aspect = 1.62f;
       break;
     case HairStylePreset::ArtjomShortCrop:
       c.len_top_m = 0.038f; c.len_side_m = 0.018f; c.len_back_m = 0.024f;
@@ -167,12 +167,12 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.base_clumps = 940u; c.segs_per_strand = 6;
       break;
     case HairStylePreset::HannahHighPonytail:
-      // Reference Photos 2 & 3: sleek low-profile silky brushed-back honey-ash-blonde crown hugging skull smoothly
-      // with natural lower contour (`lift 0.0024`), full coverage & airy backlit golden flyaway halo!
+      // Reference Photos 2 & 3: sleek low-profile silky brushed-back honey-wheat blonde crown hugging skull smoothly
+      // with full temple coverage & delicate skull-hugging flyaways (ZERO vertical spikes or bare temple strips!)
       c.len_top_m = 0.16f; c.len_side_m = 0.15f; c.len_back_m = 0.12f;
       c.part_x = 0.0f; c.sweep_back = 0.96f; c.sweep_side = 0.0f;
-      c.gravity = 0.24f; c.lift_m = 0.0024f; c.strand_rad_m = 0.00102f;
-      c.flyaway_frac = 0.18f; c.base_clumps = 2850u; c.segs_per_strand = 10; c.ribbon_aspect = 1.72f;
+      c.gravity = 0.24f; c.lift_m = 0.0028f; c.strand_rad_m = 0.00106f;
+      c.flyaway_frac = 0.08f; c.base_clumps = 3050u; c.segs_per_strand = 10; c.ribbon_aspect = 1.76f;
       c.gather = GatherKind::HighPonytail;
       break;
     case HairStylePreset::DocTrimmedSilver:

@@ -123,13 +123,13 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       break;
     case PtHdriPreset::CourtyardAfternoon:
       // Lukas reference: crisp raking afternoon sun from upper front-right (+X) sculpting 3:1 Rembrandt cheek/nose relief!
-      sun_dir = norm3({0.66f, 0.36f, 0.66f});
-      zenith  = {0.56f, 0.74f, 1.04f};
-      horizon = {1.10f, 1.11f, 1.14f};
+      sun_dir = norm3({0.64f, 0.38f, 0.66f});
+      zenith  = {0.58f, 0.76f, 1.06f};
+      horizon = {1.14f, 1.14f, 1.16f};
       ground  = {0.24f, 0.23f, 0.22f};
-      sun_col = {12.4f, 10.2f, 7.6f};
+      sun_col = {13.6f, 11.2f, 8.4f};
       sun_sharp = 84.0f;
-      sky_gain = 0.70f;
+      sky_gain = 0.76f;
       break;
     case PtHdriPreset::ClinicDaylight:
       // Hannah reference: bright overcast 6300K hospital-window sky from viewer's LEFT + warm cream bounce!
@@ -181,10 +181,11 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
     const float u1 = rng.next_f();
     const float u2 = rng.next_f();
     const float pick = rng.next_f();
-    if (pick < 0.92f) {
-      const bool front_win = (pick < 0.60f);
-      // True 65-85 deg viewer-left clinic daylight window span (carves authentic 3.5:1 chiaroscuro on Hannah's face!)
-      const float wz = front_win ? (-0.85f + u1 * 2.05f) : (-3.35f + u1 * 2.28f);
+    if (pick < 0.95f) {
+      const bool front_win = (pick < 0.62f);
+      // True camera-left clinic daylight window span (`wz <= +1.00`) + physical 4.15 window radiance vs energy-conserving
+      // 0.70 clinic walls carves crisp 3:1 left-to-right facial chiaroscuro matching Ref Photos 2 & 3!
+      const float wz = front_win ? (-0.85f + u1 * 1.85f) : (-3.35f + u1 * 2.28f);
       const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
       const V3 win_pt{-0.88f, wy, wz};
       const V3 to_w = win_pt - hit_pos;
@@ -192,11 +193,11 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float d = std::sqrt(d2);
       const V3 dir = to_w * (1.0f / d);
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
-      constexpr float kWindowAreaM2 = 7.18f;
-      const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      return {dir, {2.78f, 2.75f, 2.64f}, pdf, std::max(0.05f, d - 0.10f)};
+      constexpr float kWindowAreaM2 = 6.85f;
+      const float pdf = std::clamp(0.95f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
+      return {dir, {4.15f, 4.10f, 3.92f}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
-      const bool front_led = (pick < 0.97f);
+      const bool front_led = (pick < 0.98f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
       const float lz = front_led ? (0.25f + u2 * 1.25f) : (-2.10f + u2 * 1.50f);
       const V3 led_pt{lx, opt.floor_y_m + 2.715f, lz};
@@ -206,8 +207,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const V3 dir = to_l * (1.0f / d);
       const float cos_l = std::max(0.08f, dir.y);  // Ceiling LED faces -Y downward
       constexpr float kCeilingLedAreaM2 = 2.32f;
-      const float pdf = std::clamp(0.08f * d2 / (kCeilingLedAreaM2 * cos_l), 0.10f, 40.0f);
-      return {dir, {0.118f, 0.112f, 0.100f}, pdf, std::max(0.05f, d - 0.08f)};
+      const float pdf = std::clamp(0.05f * d2 / (kCeilingLedAreaM2 * cos_l), 0.10f, 40.0f);
+      return {dir, {0.065f, 0.062f, 0.056f}, pdf, std::max(0.05f, d - 0.08f)};
     }
   }
 
@@ -238,9 +239,9 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       break;
     case PtHdriPreset::CourtyardAfternoon:
       // Physical crisp raking afternoon sun disk (~5.2 deg cone -> sculpted Rembrandt cheekbone & nose relief!)
-      key_local = norm3({0.70f, 0.36f, 0.61f});
+      key_local = norm3({0.64f, 0.38f, 0.66f});
       cone_rad = 0.092f;
-      rad = {194.0f, 148.0f, 96.0f};
+      rad = {228.0f, 176.0f, 116.0f};
       break;
     case PtHdriPreset::ClinicDaylight:
       key_local = norm3({-0.86f, 0.34f, 0.38f});
