@@ -316,14 +316,15 @@ void synthesize_optical_eye_atlas(
         const float fg = lerpf(cg_c, sg, is_sclera);
         const float fb = lerpf(cb_c, sb, is_sclera);
 
-        // Soft natural overhanging upper-eyelid occlusion shadow (path tracer casts primary real lid shadow!)
+        // Soft natural overhanging upper-eyelid occlusion shadow (starts above exposed upper iris for clean gaze;
+        // reaches full ~0.44 occlusion under the overhanging upper lid at v>=0.80!)
         const float lid_arc_dy = dy - 0.044f * (1.0f - clamp01(std::fabs(dx) * 3.2f));
-        const float upper_lid = smoothstep01(0.045f, 0.27f, lid_arc_dy);
+        const float upper_lid = smoothstep01(0.08f, 0.27f, lid_arc_dy);
         const float lower_lid = smoothstep01(-0.20f, -0.36f, dy) * 0.18f;
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
         const float lash_zone = smoothstep01(0.04f, 0.15f, lid_arc_dy) * (1.0f - smoothstep01(0.24f, 0.34f, lid_arc_dy));
         const float canth_ao = smoothstep01(1.10f, 1.44f, rn) * (0.35f + 0.45f * smoothstep01(0.18f, 0.42f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.28f * upper_lid - lower_lid * 0.75f - 0.08f * lash_zone * lash_comb - 0.16f * canth_ao, 0.34f, 1.0f);
+        const float lid_sh = clampf(1.0f - 0.44f * upper_lid - lower_lid * 0.65f - 0.08f * lash_zone * lash_comb - 0.16f * canth_ao, 0.34f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);

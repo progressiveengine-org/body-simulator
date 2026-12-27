@@ -361,7 +361,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float wu = std::clamp(0.5f + du * inv_r, 0.002f, 0.998f);
       const float wv = std::clamp(0.5f + dv * inv_r, 0.002f, 0.998f);
       const auto et = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, wu, wv);
-      const float lid_sh = std::clamp(et[3], 0.18f, 1.0f);
+      const float lid_sh = 0.40f + 0.60f * std::clamp(et[3], 0.28f, 1.0f);
       sp.albedo = clamp_v3(V3{et[0], et[1], et[2]} * lid_sh, 0.008f, 0.88f);
       // Concave refracted iris bowl normal (d'Eon corneal caustic optics) + subtle 3D radial collagen fiber bump!
       const V3 tu_e = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
@@ -399,7 +399,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     sp.cls = BsdfClass::WetMucosa;
     if (opt.skin_maps != nullptr && opt.skin_maps->eye_res > 8 && (hit.u_uv + hit.v_uv) > 0.002f) {
       const auto st = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, hit.u_uv, hit.v_uv);
-      const float lid_sh = std::clamp(st[3], 0.22f, 1.0f);
+      const float lid_sh = 0.38f + 0.62f * std::clamp(st[3], 0.32f, 1.0f);
       sp.albedo = clamp_v3(V3{st[0], st[1], st[2]} * lid_sh * (0.88f + 0.12f * hit.ao), 0.04f, 0.94f);
     } else {
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
