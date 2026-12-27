@@ -248,8 +248,14 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float local_mel = std::clamp(
           mel * (1.0f + mel_delta * 0.52f) + std::max(0.0f, mel_delta) * 0.135f * std::clamp(1.10f - mel * 2.4f, 0.18f, 1.0f) +
           std::min(0.0f, mel_delta) * 0.055f + mottle_mel * 0.022f * (1.0f - lip_mask), 0.006f, 0.54f);
-      // Natural muted cocoa-taupe European ephelides freckles (`0.35x` pheo vs orange-amber `0.95x`, 8K Col 3!)
-      const float local_pheo = std::clamp(pheo * (1.0f + std::max(0.0f, mel_delta) * 0.35f), 0.004f, 0.24f);
+      // Phase H11 Per-Freckle Biophysical Pheomelanin & Venous Deoxyhemoglobin Balance (`face_pheo_u8`!)
+      float pheo_signed = 0.0f;
+      if (!opt.skin_maps->face_pheo_u8.empty()) {
+        pheo_signed = (sample_u8_bilinear(opt.skin_maps->face_pheo_u8, opt.skin_maps->face_res, u_s, v_s) - 0.5f) * 2.0f;
+      }
+      // Natural muted cocoa-taupe European ephelides freckles + exact per-spot warm golden pheomelanin balance!
+      const float local_pheo = std::clamp(
+          pheo * (1.0f + std::max(0.0f, mel_delta) * 0.35f) + std::max(0.0f, pheo_signed) * 0.16f, 0.004f, 0.32f);
       const float local_eryth = std::max(0.0f, hb_map - 0.50f);
       const float hb_eff = std::clamp(
           hb * (0.56f + 0.96f * std::min(hb_map, 0.52f)) + local_eryth * 0.78f + 0.22f * flush_s +
@@ -282,8 +288,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.948f, 0.942f}, z_mid * (0.76f - 0.28f * ger_el) * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.918f, 0.916f}, ear_pale * 0.52f * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.968f, 0.988f, 0.984f}, z_lo * (0.58f + 0.26f * is_male) * fair_vis);
-      // Subtle fresh medial deoxyhemoglobin venous tint (eliminates heavy dark under-eye rings on 25y Hannah!)
-      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.86f, 0.77f, 0.86f}, z_tt * (0.22f + 0.26f * age_el) * fair_vis);
+      // Subtle fresh medial deoxyhemoglobin venous tint (driven directly by extracted lighting-invariant venous map when present!)
+      const float ven_extra = clamp01(-pheo_signed) * (1.0f - lip_mask);
+      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.86f, 0.77f, 0.86f},
+                                  clamp01(z_tt * (0.22f + 0.26f * age_el) + ven_extra * 0.42f) * fair_vis);
 
       // Hair-color-calibrated follicular root tint: dark lashes & nostril cavities stay crisp deep brown-black,
       // closed lip stomion line uses warm rose-brown mucosa shadow (NEVER pitch-black mascara!), and eyebrow beds
@@ -578,7 +586,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // collagen trabeculae & Fuchs crypt height normal perturbation at 3D raymarched `(wu_3d, wv_3d)`!
       if (has_eye_tb) {
         const float bowl = smoothstep01(pupil_r, 0.95f, r_norm) * (1.0f - scl_blend) * 1.82f;
-        const float du_s = 1.6f / static_cast<float>(er);
+        const float du_s = 3.0f / static_cast<float>(er);
         const auto et_px = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, std::min(0.998f, wu_3d + du_s), wv_3d);
         const auto et_mx = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, std::max(0.002f, wu_3d - du_s), wv_3d);
         const auto et_py = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu_3d, std::min(0.998f, wv_3d + du_s));
@@ -587,7 +595,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float h_mx = 0.2126f * et_mx[0] + 0.7152f * et_mx[1] + 0.0722f * et_mx[2];
         const float h_py = 0.2126f * et_py[0] + 0.7152f * et_py[1] + 0.0722f * et_py[2];
         const float h_my = 0.2126f * et_my[0] + 0.7152f * et_my[1] + 0.0722f * et_my[2];
-        const float fib_w = ruff_open * (1.0f - smoothstep01(0.84f, 0.98f, r_norm)) * 1.85f;
+        // Silky smooth fibrous relief (`0.42f`, eliminating noisy granite static from `1.85f` 1px Sobel chatter!)
+        const float fib_w = ruff_open * (1.0f - smoothstep01(0.84f, 0.98f, r_norm)) * 0.42f;
         sp.bump_n = norm3(hit.n_shade - t_e * (du * bowl + (h_px - h_mx) * fib_w) -
                           b_e * (dv * bowl + (h_py - h_my) * fib_w));
       }
@@ -614,8 +623,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     sp.cls = BsdfClass::WetMucosa;
     if (opt.skin_maps != nullptr && opt.skin_maps->eye_res > 8 && (hit.u_uv + hit.v_uv) > 0.002f) {
       const auto st = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, hit.u_uv, hit.v_uv);
-      const float lid_sh = 0.46f + 0.54f * std::clamp(st[3], 0.38f, 1.0f);
-      sp.albedo = clamp_v3(V3{st[0], st[1], st[2]} * lid_sh * (0.90f + 0.10f * hit.ao), 0.04f, 0.96f);
+      const float lid_sh = 0.56f + 0.44f * std::clamp(st[3], 0.42f, 1.0f);
+      // Luminous cool pearl-porcelain sclera resisting warm pink eyelid indirect bounce (`v188` eye macro fix!)
+      sp.albedo = clamp_v3(V3{st[0] * 0.99f, st[1] * 1.02f, st[2] * 1.06f} * lid_sh * (0.93f + 0.07f * hit.ao), 0.04f, 0.98f);
     } else {
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
       sp.albedo = lerp3({0.86f, 0.84f, 0.81f}, {0.82f, 0.66f, 0.64f}, vasc * 0.45f) * (0.78f + 0.22f * hit.ao);

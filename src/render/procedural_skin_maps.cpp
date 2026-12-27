@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "render/procedural_skin_maps.h"
+#include "render/hannah_pigment_profile.h"
 
 #include <algorithm>
 #include <array>
@@ -249,7 +250,7 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
                           0.0017f * std::exp(-std::pow(adu / 0.0056f, 2.0f));
   const float env_up = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.48f);
   const float env_lo = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.18f);
-  const float v_up_top = v_stom + (0.0242f * env_up + bow_peaks * (1.0f - 0.82f * x_n));
+  const float v_up_top = v_stom + (0.0260f * env_up + bow_peaks * (1.0f - 0.82f * x_n));
   const float v_lo_bot = v_stom - (0.0310f * env_lo);
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside)
@@ -265,8 +266,8 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0002f) / 0.0026f, 2.0f)) * smoothstep01(0.050f, 0.012f, adu) * 0.58f;
 
   // Natural closed-lip stomion shadow crease confined cleanly inside mouth corners (`adu < 0.049`)
-  const float stom_wob = (vnoise2(u * 340.0f, v * 80.0f, seed + 89u) - 0.5f) * 0.00065f;
-  lf.stomion_ao = std::exp(-std::pow((v - (v_stom + stom_wob)) / 0.0019f, 2.0f)) * smoothstep01(0.049f, 0.040f, adu);
+  const float stom_wob = (vnoise2(u * 340.0f, v * 80.0f, seed + 89u) - 0.5f) * 0.00060f;
+  lf.stomion_ao = std::exp(-std::pow((v - (v_stom + stom_wob)) / 0.0022f, 2.0f)) * smoothstep01(0.049f, 0.040f, adu);
 
   // Phase H5 (8K Column 4 calibrated!): Broad plump hydrated vertical lip pillows (~2.8 mm pitch, soft rounded
   // valleys — eliminates chapped dried-raisin 1.6 mm bark cuts while preserving living vertical specular sheen!)
@@ -322,6 +323,7 @@ ProceduralSkinMapParams build_procedural_skin_map_params(
   }
   p.seed = (h == 0u) ? 0x51A42030u : h;
   p.is_male = (genome.sex == BiologicalSex::Male);
+  p.is_hannah_1to1 = (genotype.preset_id == "hannah_moeller");
   p.age_years = clampf(static_cast<float>(genome.age_years), 18.0f, 95.0f);
   p.melanin_01 = clampf(skin_phys.shader.pigment[0], 0.014f, 0.46f);
   p.pheomelanin_01 = clampf(skin_phys.shader.pigment[1], 0.01f, 0.20f);
@@ -364,6 +366,49 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
   out.face_chromo_rgba.resize(N * 4u);
   out.face_micro_rgba.resize(N * 4u);
   out.face_height_u8.resize(N);
+  out.face_pheo_u8.assign(N, 128u);
+
+  // Phase H11: Pre-splat Hannah's 500 lighting-invariant 8K biophysical freckles & signature nevi in UV space (< 1 ms,
+  // compact uint8_t buffers for minimal 8K peak RAM!). Organic edge-warped Gaussians stay natural at 8K macro zoom!
+  std::vector<uint8_t> h_spot_eu;
+  std::vector<uint8_t> h_spot_ph;
+  if (p.is_hannah_1to1 && p.freckle_01 > 0.05f) {
+    h_spot_eu.assign(N, 0u);
+    h_spot_ph.assign(N, 0u);
+    const float f_rf = static_cast<float>(R);
+    const float inv_rf = 1.0f / f_rf;
+    for (size_t si = 0; si < hannah_pigment::kNumSpots; ++si) {
+      const auto& sp = hannah_pigment::kPigmentSpots[si];
+      const float uc = static_cast<float>(sp.u16) * (1.0f / 65535.0f);
+      const float vc = static_cast<float>(sp.v16) * (1.0f / 65535.0f);
+      const float r_uv = std::max(0.00055f, static_cast<float>(sp.r8) * (0.012f / 255.0f));
+      const float d_eu = static_cast<float>(sp.eu8) * (0.28f / 255.0f);
+      const float d_ph = static_cast<float>(sp.ph8) * (0.35f / 255.0f);
+      const float inv_r = 1.0f / r_uv;
+      const int x0 = std::max(0, static_cast<int>(std::floor((uc - r_uv * 2.45f) * f_rf)));
+      const int x1 = std::min(R - 1, static_cast<int>(std::ceil((uc + r_uv * 2.45f) * f_rf)));
+      const int y0 = std::max(0, static_cast<int>(std::floor((vc - r_uv * 2.45f) * f_rf)));
+      const int y1 = std::min(R - 1, static_cast<int>(std::ceil((vc + r_uv * 2.45f) * f_rf)));
+      const uint32_t s_seed = p.seed ^ static_cast<uint32_t>(si * 2654435761u + 911u);
+      for (int py = y0; py <= y1; ++py) {
+        const float pv = (static_cast<float>(py) + 0.5f) * inv_rf;
+        for (int px = x0; px <= x1; ++px) {
+          const float pu = (static_cast<float>(px) + 0.5f) * inv_rf;
+          const float du_s = (pu - uc) * inv_r;
+          const float dv_s = (pv - vc) * inv_r;
+          const float r2 = du_s * du_s + dv_s * dv_s;
+          if (r2 > 5.8f) continue;
+          const float edge_n = (vnoise2(pu * 520.0f, pv * 520.0f, s_seed) - 0.5f) * 0.34f;
+          const float w = std::exp(-std::max(0.0f, r2 * (1.10f + edge_n)));
+          const size_t tidx = static_cast<size_t>(py * R + px);
+          const float cur_eu = static_cast<float>(h_spot_eu[tidx]) * (0.45f / 255.0f);
+          const float cur_ph = static_cast<float>(h_spot_ph[tidx]) * (0.45f / 255.0f);
+          h_spot_eu[tidx] = to_u8((cur_eu + w * d_eu) * (1.0f / 0.45f));
+          h_spot_ph[tidx] = to_u8((cur_ph + w * d_ph) * (1.0f / 0.45f));
+        }
+      }
+    }
+  }
 
   const float age_01 = clamp01((p.age_years - 20.0f) / 60.0f);
   const float inv_R = 1.0f / static_cast<float>(R);
@@ -651,41 +696,70 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float n_fin = vnoise2(u * 120.0f, v * 120.0f, p.seed + 709u);
 
       // Base epidermal melanin variation (rich organic multi-frequency mottle + gentle natural sun-kissed T-zone!)
-      float mel = 0.50f + (n_mac - 0.5f) * 0.17f + (n_med - 0.5f) * 0.11f + (n_fin - 0.5f) * 0.045f +
-                  (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f) -
+      const hannah_pigment::MacroChromoSample h_mac =
+          p.is_hannah_1to1 ? hannah_pigment::sample_macro_chromophores(u, v) : hannah_pigment::MacroChromoSample{};
+      float pheo_bal = 0.50f;
+      float mel = 0.50f + (n_mac - 0.5f) * (p.is_hannah_1to1 ? 0.08f : 0.17f) +
+                  (n_med - 0.5f) * (p.is_hannah_1to1 ? 0.06f : 0.11f) + (n_fin - 0.5f) * 0.045f +
+                  (p.is_hannah_1to1 ? ((h_mac.d_mel + 0.020f * h_mac.env) * 1.95f * non_lip)
+                                    : (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f)) -
                   lip.white_roll_01 * (0.045f + 0.055f * mel_shield);
 
-      // Phase H4 Living Asymmetric 4-Scale Natural MC1R/IRF4 Ephelides Freckles calibrated to Hannah 8K scan
-      // (organic non-mirrored left/right sun-mask across nasal bridge, upper malar cheeks, forehead & subtle chin!)
-      const float freck_asym = 0.78f + 0.44f * vnoise2(u * 13.5f + 2.7f, v * 13.5f - 1.3f, p.seed + 809u);
-      const float freck_zone = clamp01((nose_bridge_m * 1.55f + nose_tip_m * 0.96f + medial_cheek_m * 1.48f +
-                                        malar_m * 0.98f + forehead_m * 0.52f + chin_m * 0.24f) * freck_asym) *
-                               non_lip * (1.0f - 0.88f * periorb_m);
-      if (p.freckle_01 > 0.02f && freck_zone > 0.02f && mel_shield > 0.05f) {
-        const float f_warp_u = u + (n_med - 0.5f) * 0.009f + (n_fin - 0.5f) * 0.003f;
-        const float f_warp_v = v + (n_fin - 0.5f) * 0.009f - (n_med - 0.5f) * 0.003f;
-        const auto vf1 = voronoi2(f_warp_u * 112.0f, f_warp_v * 112.0f, p.seed + 811u);
-        const auto vf2 = voronoi2(f_warp_u * 224.0f, f_warp_v * 224.0f, p.seed + 919u);
-        const auto vf3 = voronoi2(f_warp_u * 355.0f, f_warp_v * 355.0f, p.seed + 977u);
-        const auto vf4 = voronoi2(f_warp_u * 540.0f, f_warp_v * 540.0f, p.seed + 1013u);
-        const float f_clust = smoothstep01(0.20f, 0.68f, n_mac * 0.54f + n_med * 0.46f);
-        // 4-scale soft subdermal-feathered golden-taupe sun-freckles (cloudy overlapping organic edges matching 8K Col 3!)
-        const float blob1 = (vf1.cell_id > (0.58f - 0.28f * p.freckle_01))
-                                ? std::pow(1.0f - smoothstep01(0.0f, 0.44f + 0.14f * vf1.cell_id, vf1.f1), 1.35f) * (0.55f + 0.45f * vf1.cell_id)
-                                : 0.0f;
-        const float blob2 = (vf2.cell_id > (0.54f - 0.26f * p.freckle_01))
-                                ? std::pow(1.0f - smoothstep01(0.0f, 0.40f + 0.12f * vf2.cell_id, vf2.f1), 1.30f) * (0.50f + 0.50f * vf2.cell_id)
-                                : 0.0f;
-        const float blob3 = (vf3.cell_id > (0.52f - 0.24f * p.freckle_01))
-                                ? std::pow(1.0f - smoothstep01(0.0f, 0.36f + 0.10f * vf3.cell_id, vf3.f1), 1.25f) * (0.45f + 0.55f * vf3.cell_id)
-                                : 0.0f;
-        const float blob4 = (vf4.cell_id > (0.58f - 0.22f * p.freckle_01))
-                                ? std::pow(1.0f - smoothstep01(0.0f, 0.32f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.38f + 0.62f * vf4.cell_id)
-                                : 0.0f;
-        const float solar_cloud = smoothstep01(0.42f, 0.78f, fbm2(f_warp_u * 68.0f, f_warp_v * 68.0f, p.seed + 1049u, 3)) * 0.28f;
-        const float fr_val = clamp01(blob1 * 0.66f + blob2 * 0.58f + blob3 * 0.44f + blob4 * 0.34f + solar_cloud) *
-                             f_clust * freck_zone * p.freckle_01 * mel_shield * (0.85f + 0.15f * pheo_boost);
-        mel += fr_val * 0.62f;
+      // Phase H4/H11 Living Asymmetric Natural MC1R/IRF4 Ephelides Freckles:
+      // For `is_hannah_1to1`, combine Hannah's exact 500 8K lighting-invariant freckles & signature nevi
+      // (location, radius, eumelanin + pheomelanin optical depth) with density-gated 8K fine micro-speckles!
+      if (p.is_hannah_1to1 && !h_spot_eu.empty()) {
+        const float sp_eu = static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f) * non_lip;
+        const float sp_ph = static_cast<float>(h_spot_ph[idx]) * (0.45f / 255.0f) * non_lip;
+        mel += sp_eu * 2.25f;
+        pheo_bal += sp_ph * 1.65f - h_mac.d_ven * 1.35f * non_lip;
+        // Fine sub-millimeter 8K micro-freckles strictly modulated by Hannah's real spatial freckle cloud `h_mac.f_dens`!
+        const float micro_env = clamp01(h_mac.f_dens) * non_lip * (1.0f - 0.88f * periorb_m);
+        if (micro_env > 0.03f && p.freckle_01 > 0.05f) {
+          const float f_warp_u = u + (n_med - 0.5f) * 0.006f + (n_fin - 0.5f) * 0.002f;
+          const float f_warp_v = v + (n_fin - 0.5f) * 0.006f - (n_med - 0.5f) * 0.002f;
+          const auto vf3 = voronoi2(f_warp_u * 355.0f, f_warp_v * 355.0f, p.seed + 977u);
+          const auto vf4 = voronoi2(f_warp_u * 560.0f, f_warp_v * 560.0f, p.seed + 1013u);
+          const float b3 = (vf3.cell_id > 0.44f)
+                               ? std::pow(1.0f - smoothstep01(0.0f, 0.36f + 0.10f * vf3.cell_id, vf3.f1), 1.25f) * (0.45f + 0.55f * vf3.cell_id)
+                               : 0.0f;
+          const float b4 = (vf4.cell_id > 0.48f)
+                               ? std::pow(1.0f - smoothstep01(0.0f, 0.32f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.40f + 0.60f * vf4.cell_id)
+                               : 0.0f;
+          const float cloud_m = smoothstep01(0.38f, 0.78f, fbm2(f_warp_u * 78.0f, f_warp_v * 78.0f, p.seed + 1049u, 3)) * 0.22f;
+          mel += clamp01(b3 * 0.42f + b4 * 0.30f + cloud_m) * micro_env * 0.24f * mel_shield;
+        }
+      } else {
+        const float freck_asym = 0.78f + 0.44f * vnoise2(u * 13.5f + 2.7f, v * 13.5f - 1.3f, p.seed + 809u);
+        const float freck_zone = clamp01((nose_bridge_m * 1.55f + nose_tip_m * 0.96f + medial_cheek_m * 1.48f +
+                                          malar_m * 0.98f + forehead_m * 0.52f + chin_m * 0.24f) * freck_asym) *
+                                 non_lip * (1.0f - 0.88f * periorb_m);
+        if (p.freckle_01 > 0.02f && freck_zone > 0.02f && mel_shield > 0.05f) {
+          const float f_warp_u = u + (n_med - 0.5f) * 0.009f + (n_fin - 0.5f) * 0.003f;
+          const float f_warp_v = v + (n_fin - 0.5f) * 0.009f - (n_med - 0.5f) * 0.003f;
+          const auto vf1 = voronoi2(f_warp_u * 112.0f, f_warp_v * 112.0f, p.seed + 811u);
+          const auto vf2 = voronoi2(f_warp_u * 224.0f, f_warp_v * 224.0f, p.seed + 919u);
+          const auto vf3 = voronoi2(f_warp_u * 355.0f, f_warp_v * 355.0f, p.seed + 977u);
+          const auto vf4 = voronoi2(f_warp_u * 540.0f, f_warp_v * 540.0f, p.seed + 1013u);
+          const float f_clust = smoothstep01(0.20f, 0.68f, n_mac * 0.54f + n_med * 0.46f);
+          // 4-scale soft subdermal-feathered golden-taupe sun-freckles (cloudy overlapping organic edges matching 8K Col 3!)
+          const float blob1 = (vf1.cell_id > (0.58f - 0.28f * p.freckle_01))
+                                  ? std::pow(1.0f - smoothstep01(0.0f, 0.44f + 0.14f * vf1.cell_id, vf1.f1), 1.35f) * (0.55f + 0.45f * vf1.cell_id)
+                                  : 0.0f;
+          const float blob2 = (vf2.cell_id > (0.54f - 0.26f * p.freckle_01))
+                                  ? std::pow(1.0f - smoothstep01(0.0f, 0.40f + 0.12f * vf2.cell_id, vf2.f1), 1.30f) * (0.50f + 0.50f * vf2.cell_id)
+                                  : 0.0f;
+          const float blob3 = (vf3.cell_id > (0.52f - 0.24f * p.freckle_01))
+                                  ? std::pow(1.0f - smoothstep01(0.0f, 0.36f + 0.10f * vf3.cell_id, vf3.f1), 1.25f) * (0.45f + 0.55f * vf3.cell_id)
+                                  : 0.0f;
+          const float blob4 = (vf4.cell_id > (0.58f - 0.22f * p.freckle_01))
+                                  ? std::pow(1.0f - smoothstep01(0.0f, 0.32f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.38f + 0.62f * vf4.cell_id)
+                                  : 0.0f;
+          const float solar_cloud = smoothstep01(0.42f, 0.78f, fbm2(f_warp_u * 68.0f, f_warp_v * 68.0f, p.seed + 1049u, 3)) * 0.28f;
+          const float fr_val = clamp01(blob1 * 0.66f + blob2 * 0.58f + blob3 * 0.44f + blob4 * 0.34f + solar_cloud) *
+                               f_clust * freck_zone * p.freckle_01 * mel_shield * (0.85f + 0.15f * pheo_boost);
+          mel += fr_val * 0.62f;
+        }
       }
 
       // Mature solar lentigines (subtle age spots on 50y+ cheekbones & temples)
@@ -695,13 +769,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         mel += lent * smoothstep01(0.35f, 0.90f, age_01) * (malar_m + forehead_m * 0.6f) * 0.28f;
       }
 
-      // Unique deterministic natural beauty marks / melanocytic nevi
-      for (const auto& nv : nevi) {
-        const float dn = std::hypot((u - nv.u) / nv.r, (v - nv.v) / nv.r);
-        if (dn < 2.2f) {
-          const float mw = std::exp(-dn * dn * 1.4f);
-          mel += mw * nv.mel_boost;
-          h += mw * nv.bump;
+      // Unique deterministic natural beauty marks / melanocytic nevi (Hannah uses her exact 8K extracted nevi above!)
+      if (!p.is_hannah_1to1) {
+        for (const auto& nv : nevi) {
+          const float dn = std::hypot((u - nv.u) / nv.r, (v - nv.v) / nv.r);
+          if (dn < 2.2f) {
+            const float mw = std::exp(-dn * dn * 1.4f);
+            mel += mw * nv.mel_boost;
+            h += mw * nv.bump;
+          }
         }
       }
 
@@ -715,12 +791,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // + living papillary cheek-apple & nasal-base rose flush matching `head_transparent_background_2k.png`!
       const float perioral_halo = std::exp(-std::pow(adu / 0.062f, 2.0f)) *
                                   std::exp(-std::pow((v - 0.352f) / 0.044f, 2.0f)) * non_lip;
-      const float eryth_mottle = (fbm2(u * 21.0f + 4.3f, v * 21.0f - 2.1f, p.seed + 1423u, 3) - 0.5f) * 0.22f * non_lip;
-      float hb = 0.45f + (n_mac - 0.5f) * 0.16f + (n_med - 0.5f) * 0.14f + (n_fin - 0.5f) * 0.052f + eryth_mottle -
-                 perioral_halo * 0.045f * vasc_vis +
-                 (malar_m * (0.21f + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.065f +
+      const float eryth_mottle = (fbm2(u * 21.0f + 4.3f, v * 21.0f - 2.1f, p.seed + 1423u, 3) - 0.5f) *
+                                 (p.is_hannah_1to1 ? 0.12f : 0.22f) * non_lip;
+      const float malar_hb_w = p.is_hannah_1to1 ? 0.08f : 0.21f;
+      float hb = 0.45f + (n_mac - 0.5f) * (p.is_hannah_1to1 ? 0.09f : 0.16f) + (n_med - 0.5f) * 0.11f +
+                 (n_fin - 0.5f) * 0.048f + eryth_mottle - perioral_halo * 0.045f * vasc_vis +
+                 (p.is_hannah_1to1 ? ((h_mac.d_hb - 0.14f * h_mac.env) * 0.62f * non_lip) : 0.0f) +
+                 (malar_m * (malar_hb_w + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.055f +
                   periorb_m * 0.055f + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
-                  chin_m * 0.072f + cap_val * 0.12f) * vasc_vis + lip.vermilion_01 * 0.27f +
+                  chin_m * 0.065f + cap_val * 0.12f) * vasc_vis + lip.vermilion_01 * 0.27f +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
 
       // Stage 4.25 Geriatric 68-95y diffuse facial dermatoporosis crepe, perioral barcode vertical lip rhytids,
@@ -1012,9 +1091,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
 
       height_f[idx] = h;
       out.face_height_u8[idx] = to_u8((h + 1.00f) / 1.55f);
+      out.face_pheo_u8[idx] = to_u8(pheo_bal);
       out.face_chromo_rgba[idx * 4u + 0u] = to_u8(mel);
       out.face_chromo_rgba[idx * 4u + 1u] = to_u8(hb);
-      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.36f);
+      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.40f);
       out.face_chromo_rgba[idx * 4u + 3u] = to_u8(lip.vermilion_01);
       out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.32f));
       out.face_micro_rgba[idx * 4u + 3u] = to_u8(sebum);

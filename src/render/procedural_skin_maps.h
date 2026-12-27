@@ -17,6 +17,7 @@ struct ProceduralSkinMapParams {
   int eye_res = 512;            // Square polar/planar UV resolution for `Eyes_GullstrandGlobes` iris + sclera
   uint32_t seed = 0x51A42030u;  // Deterministic per-character seed for asymmetric freckles, moles, capillaries & crypts
   bool is_male = false;
+  bool is_hannah_1to1 = false;  // Enables lighting-invariant 8K biophysical pigment & ephelides/nevus profile!
   float age_years = 23.0f;
   float melanin_01 = 0.08f;     // Epidermal eumelanin fraction (0.015..0.46)
   float pheomelanin_01 = 0.04f; // Epidermal pheomelanin fraction
@@ -72,6 +73,10 @@ struct ProceduralSkinMapPack {
   // Phase H2: Normalized 8K scalar micro-height buffer `[0..255]` (`h in [-1.00..+0.55]`) driving true tangent-space
   // Parallax Occlusion Mapping (POM) & micro-horizon self-shadowing inside cheek pores, vertical lip fissures & lids!
   std::vector<uint8_t> face_height_u8;
+
+  // Phase H11: Per-texel signed pheomelanin / venous-deoxyhemoglobin chromophore balance (`128` = neutral;
+  // `> 128` = warm golden-amber pheomelanin ephelides; `< 128` = cool plum-violet infraorbital venous tone)!
+  std::vector<uint8_t> face_pheo_u8;
 
   // `eye_iris_sclera_rgba`:
   //   RGB = Linear-encoded clean-room optical iris (layered wavy collagen trabeculae, scalloped amber collarette,

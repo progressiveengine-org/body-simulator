@@ -197,19 +197,20 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       }
     }
 
-    // 2B. Plica semilunaris (crescentic pink conjunctival fold bridging caruncle onto nasal sclera!)
+    // 2B. Plica semilunaris (crescentic pink conjunctival fold tucked snugly right beside caruncle at `-12.4 mm`,
+    //     NEVER floating detached out on the white sclera near the iris as seen on `v188_hannah_iris_vs_2k_ref.png`!)
     {
       constexpr int kPU = 8, kPV = 6;
       const uint32_t pl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kPU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kPU);  // 0 inferior -> 1 superior
         const float arc = std::sin(u * kPi);
-        const float py = (-0.0044f + 0.0086f * u) * st_scale;
-        const float px = -s * (0.0104f - 0.0012f * arc) * st_scale;
-        const float pz = std::sqrt(std::max(1e-6f, r_globe * r_globe - px * px - py * py)) + 0.00018f * st_scale;
+        const float py = (-0.0045f + 0.0064f * u) * st_scale;
+        const float px = -s * (0.0124f - 0.0008f * arc) * st_scale;
+        const float pz = std::sqrt(std::max(1e-6f, r_globe * r_globe - px * px - py * py)) + 0.00014f * st_scale;
         const V3 ctr = ec + V3{px, py, pz};
-        const float rx = (0.00044f + 0.00044f * arc) * st_scale;
-        const float rz = (0.00036f + 0.00038f * arc) * st_scale;
+        const float rx = (0.00032f + 0.00030f * arc) * st_scale;
+        const float rz = (0.00028f + 0.00028f * arc) * st_scale;
         for (int iv = 0; iv < kPV; ++iv) {
           const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kPV);
           const V3 n = norm3({std::cos(ph), 0.0f, std::sin(ph)});
