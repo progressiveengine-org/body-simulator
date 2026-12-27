@@ -145,6 +145,7 @@ bool eval_pt_textile_or_gear_material(
     float wv_v = macro_wear;
     float custom_rough = -1.0f;
     float custom_sheen = -1.0f;
+    bool is_lukas_wool_coat = false;
 
     if (m == M::ClothLayer1Shirt && base_luma > 0.56f) {
       // Crisp matte white surgical cotton scrub poplin + rich multi-scale worn-cotton laundry crease relief (Hannah!)
@@ -257,8 +258,8 @@ bool eval_pt_textile_or_gear_material(
       // Lukas's boiled-wool Melton navy work coat (over cool heather-grey sweater)!
       const bool is_ripstop_vest = (opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 2.1f &&
                                     opt.cloth.cloth_color1[0] > 0.55f);
-      const bool is_lukas_wool_coat = (!is_ripstop_vest && opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 1.3f &&
-                                       opt.cloth.cloth_color0[0] < 0.07f && opt.cloth.cloth_color1[0] < 0.22f);
+      is_lukas_wool_coat = (!is_ripstop_vest && opt.cloth.cloth_color0[2] > opt.cloth.cloth_color0[0] * 1.3f &&
+                            opt.cloth.cloth_color0[0] < 0.07f && opt.cloth.cloth_color1[0] < 0.22f);
       const float nap = tx_vnoise3(hit.pos * 210.0f) - 0.5f;
       const float fine = tx_vnoise3(hit.pos * 490.0f) - 0.5f;
       const float wool_speck = smoothstep01(0.72f, 0.94f, tx_vnoise3(hit.pos * 640.0f + V3{2.1f, 5.3f, 1.7f}));
