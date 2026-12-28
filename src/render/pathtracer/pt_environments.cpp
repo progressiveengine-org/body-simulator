@@ -642,7 +642,7 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
     const float hw = 1.48f;
     const float hy0 = floor_y + 0.10f;
     const float hh = 2.18f + static_cast<float>(hi % 3) * 0.28f;
-    add_box(out, hx - hw, hy0, hz - 2.8f, hx + hw, hy0 + hh, hz, kClinicWall, 0.92f);
+    add_box(out, hx - hw, hy0, hz - 2.8f, hx + hw, hy0 + hh, hz, kClinicWallPlaster, 0.92f);
     // Warm terracotta gabled roof planes + German photovoltaic solar panel arrays (Main Concept!)
     add_quad(out, {hx - hw - 0.22f, hy0 + hh, hz + 0.18f}, {hx + hw + 0.22f, hy0 + hh, hz + 0.18f},
              {hx + hw + 0.22f, hy0 + hh + 1.32f, hz - 1.4f}, {hx - hw - 0.22f, hy0 + hh + 1.32f, hz - 1.4f},

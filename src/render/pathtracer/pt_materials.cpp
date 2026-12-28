@@ -401,11 +401,11 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       }
       // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar!
       if (neck_fade < 0.995f) {
-        const float body_oil_m = clamp01(sebum * (0.48f + 0.32f * (mottle_mac + 0.5f)) * (1.0f - 0.55f * ger_el));
-        const float body_rough = std::clamp(0.45f - 0.10f * body_oil_m + 0.09f * ger_el + 0.03f * mottle_mac, 0.24f, 0.68f);
+        const float body_oil_m = clamp01(sebum * (0.38f + 0.24f * (mottle_mac + 0.5f)) * (1.0f - 0.55f * ger_el));
+        const float body_rough = std::clamp(0.48f - 0.08f * body_oil_m + 0.09f * ger_el + 0.03f * mottle_mac, 0.28f, 0.68f);
         rough = body_rough + (rough - body_rough) * neck_fade;
-        sp.spec_weight = 0.40f + (sp.spec_weight - 0.40f) * neck_fade;
-        const float body_cc = clamp01(body_oil_m * 0.20f);
+        sp.spec_weight = 0.32f + (sp.spec_weight - 0.32f) * neck_fade;
+        const float body_cc = clamp01(body_oil_m * 0.12f);
         sp.clearcoat_weight = body_cc + (sp.clearcoat_weight - body_cc) * neck_fade;
       }
     } else {
@@ -453,11 +453,11 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                        (vnoise3(p920 + ob.b * 0.16f) - vnoise3(p920 - ob.b * 0.16f)) * 0.42f;
       const float pore_amp = 0.145f + 0.09f * ger_el;
       sp.bump_n = norm3(hit.n_shade - ob.t * (g1 * pore_amp) - ob.b * (g2 * pore_amp) - V3{0.0f, venus_grad * 0.18f, 0.0f});
-      const float body_oil = clamp01(sebum * (0.48f + 0.32f * (mottle_mac + 0.5f)) * (1.0f - 0.55f * ger_el));
-      rough = std::clamp(0.45f - 0.10f * body_oil + 0.09f * ger_el + 0.03f * mottle_mac, 0.24f, 0.68f);
-      sp.spec_weight = 0.40f;
-      sp.clearcoat_weight = clamp01(body_oil * 0.20f);
-      sp.clearcoat_rough = std::clamp(0.24f - 0.06f * body_oil, 0.16f, 0.30f);
+      const float body_oil = clamp01(sebum * (0.38f + 0.24f * (mottle_mac + 0.5f)) * (1.0f - 0.55f * ger_el));
+      rough = std::clamp(0.48f - 0.08f * body_oil + 0.09f * ger_el + 0.03f * mottle_mac, 0.28f, 0.68f);
+      sp.spec_weight = 0.32f;
+      sp.clearcoat_weight = clamp01(body_oil * 0.12f);
+      sp.clearcoat_rough = std::clamp(0.28f - 0.05f * body_oil, 0.20f, 0.34f);
     }
 
     if (jaund > 0.01f) skin_col = lerp3(skin_col, skin_col * V3{1.05f, 0.94f, 0.42f}, jaund * 0.65f);
@@ -702,11 +702,11 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float base_luma = luminance3(base_h);
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      // Phase H25/H29 Rich Warm Honey-Ash Blonde Hair Depth (locks Clinic Ref 2/3 HairCrown onto REF L=135!)
+      // Phase H32 Rich Warm Honey-Ash Blonde Hair Depth (locks Clinic Ref 2/3 HairCrown L=150 onto REF L=135!)
       const float dark_h = 1.0f - smoothstep01(0.025f, 0.095f, base_luma);
-      const float hair_gain = 0.40f + 0.145f * ash_blonde;
-      const float root_depth = (0.32f + 0.22f * ash_blonde) +
-                               (0.60f - 0.14f * ash_blonde) * std::pow(scalp_ao, 0.92f);
+      const float hair_gain = 0.39f + 0.115f * ash_blonde;
+      const float root_depth = (0.31f + 0.18f * ash_blonde) +
+                               (0.60f - 0.14f * ash_blonde) * std::pow(scalp_ao, 0.94f);
       const float tail_bleach = smoothstep01(0.56f, 0.96f, hit.ao) * ash_blonde * 0.40f;
       const float tip_lift = (smoothstep01(0.40f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde) + tail_bleach) *
                              (1.0f - 0.68f * dark_h);

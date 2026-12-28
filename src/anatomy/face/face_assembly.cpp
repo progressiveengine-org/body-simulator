@@ -377,16 +377,20 @@ void FaceHeadState::build_head_skin_layer() {
           const float d_cm = std::sqrt(best_d2);
           const float nw = 1.0f - smoothstep01(0.0f, nrm_weld_r, d_cm);
           nn = norm3(nn * (1.0f - nw) + best_cm->nrm * nw);
-          // Phase K9 Synchronized Lower-Neck Rig Skinning: match `Skin_IntegumentTorso` joint weights across the
-          // lower neck (`d < 26 mm`) so head tilt/yaw/roll (`Kira -4.4 deg`) NEVER shears torso skin out through face neck!
+          // Phase K9/K19 Synchronized Lower-Neck Rig Skinning: match `Skin_IntegumentTorso` joint weights across the
+          // lower neck (`d < 26 mm`) and smoothly feather BOTH direct and swapped `(jid_a, jid_b)` pairs up to `48 mm`
+          // so head roll/yaw (`Kira -2.6 deg`) NEVER creates a skinning shear crease across the anterior neck!
           if (d_cm < 0.026f * h_scale) {
             head_mesh.vertex_joint_id[i] = best_cm->jid_a;
             head_mesh.vertex_joint_id_b[i] = best_cm->jid_b;
             head_mesh.vertex_joint_w_a[i] = best_cm->w_a;
-          } else if (d_cm < nrm_weld_r && head_mesh.vertex_joint_id[i] == best_cm->jid_a &&
-                     head_mesh.vertex_joint_id_b[i] == best_cm->jid_b) {
+          } else if (d_cm < nrm_weld_r) {
             const float jw = 1.0f - smoothstep01(0.026f * h_scale, nrm_weld_r, d_cm);
-            head_mesh.vertex_joint_w_a[i] = head_mesh.vertex_joint_w_a[i] * (1.0f - jw) + best_cm->w_a * jw;
+            if (head_mesh.vertex_joint_id[i] == best_cm->jid_a && head_mesh.vertex_joint_id_b[i] == best_cm->jid_b) {
+              head_mesh.vertex_joint_w_a[i] = head_mesh.vertex_joint_w_a[i] * (1.0f - jw) + best_cm->w_a * jw;
+            } else if (head_mesh.vertex_joint_id[i] == best_cm->jid_b && head_mesh.vertex_joint_id_b[i] == best_cm->jid_a) {
+              head_mesh.vertex_joint_w_a[i] = head_mesh.vertex_joint_w_a[i] * (1.0f - jw) + (1.0f - best_cm->w_a) * jw;
+            }
           }
         }
       }

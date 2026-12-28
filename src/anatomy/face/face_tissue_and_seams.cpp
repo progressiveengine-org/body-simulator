@@ -146,9 +146,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Tuck bottom open boundary rim smoothly (-0.22 mm) inside `Skin_IntegumentTorso` with matched torso
-          // normals, rig skinning weights & chromophore blend -> ZERO neck crack or tilted-head torso poke-through!
-          const V3 seated = best_tp - best_tn * (0.00022f * h_scale);
+          // Phase K19 Flush Non-Crossing Neck Collar Weld (+0.02 mm flush on `Skin_IntegumentTorso` with matched torso
+          // normals, rig skinning weights & chromophore blend -> ZERO shell-crossing 1px dark horizontal neck crack!)
+          const V3 seated = best_tp + best_tn * (0.00002f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
@@ -201,11 +201,11 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (found_t) {
             const float s_dist = dot3(pts[i] - best_q, best_qn);
-            // Smooth +1.5 mm neck clearance feathered at BOTH ends (`d_col` 2..16 mm & 36..54 mm) ->
-            // zero torso poke-through AND zero lateral swollen neck pads below jawline (v195 fix!)
-            const float min_clr = 0.0015f * h_scale;
+            // Smooth +1.4 mm neck clearance feathered gently at BOTH ends (`d_col` 3..20 mm & 36..54 mm) ->
+            // zero torso poke-through, zero shallow-angle crossing seam & zero lateral swollen neck pads!
+            const float min_clr = 0.0014f * h_scale;
             if (s_dist < min_clr) {
-              const float push_w = smoothstep01(0.002f * h_scale, 0.016f * h_scale, d_col) *
+              const float push_w = smoothstep01(0.003f * h_scale, 0.020f * h_scale, d_col) *
                                    (1.0f - smoothstep01(0.036f * h_scale, 0.054f * h_scale, d_col));
               pts[i] = pts[i] + best_qn * ((min_clr - s_dist) * push_w);
             }
@@ -249,9 +249,10 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y[static_cast<size_t>(bi)];
-            // Phase H27/K14 Start internal neck-stub tuck strictly above `dy > 5.5 mm` so welded collar stays 100% watertight!
-            if (dy_ab > 0.0055f * h_scale) {
-              const float tw = smoothstep01(0.0055f * h_scale, 0.0155f * h_scale, dy_ab);
+            // Phase K19 Smooth internal neck-stub tuck starting gently above flush welded collar (`dy > 2.0 mm`)
+            // identically on BOTH `Skin_IntegumentTorso` & `Adipose_TorsoSubcutaneous` (`min_sat_clearance_mm` invariant!)
+            if (dy_ab > 0.0020f * h_scale) {
+              const float tw = smoothstep01(0.0020f * h_scale, 0.0135f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

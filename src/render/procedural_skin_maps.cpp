@@ -1068,10 +1068,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float br_mel_w = (p.is_male ? 0.30f : 0.24f) + 0.14f * clamp01(p.melanin_01 * 3.5f);
       px_foll_ao += br_bed * br_stroke * std::max(0.14f, br_mel_w - 0.14f * p.hair_graying_01);
 
-      // Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`) synced to tall adult REF forehead!
+      // Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`) synced 1:1 to Hannah & Kira REF forehead!
       const float fem_arch_v = (!p.is_male)
-                                   ? (0.014f + 0.008f * smoothstep01(0.022f, 0.068f, adu) *
-                                      (1.0f - smoothstep01(0.092f, 0.145f, adu)))
+                                   ? ((p.is_hannah_1to1 ? 0.004f : 0.014f) +
+                                      (p.is_kira_1to1 ? 0.0f : (0.007f * smoothstep01(0.022f, 0.068f, adu) *
+                                                                (1.0f - smoothstep01(0.092f, 0.145f, adu)))))
                                    : 0.0f;
       const float hl_v = 0.774f - 0.090f * smoothstep01(0.032f, 0.180f, adu) + fem_arch_v
                        + (n_mac - 0.5f) * 0.012f + (n_med - 0.5f) * 0.018f + (n_fin - 0.5f) * 0.008f;
@@ -1082,7 +1083,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const auto vhl = voronoi2(u * 520.0f, v * 520.0f, p.seed + 1319u);
         foll_stipple = (1.0f - smoothstep01(0.0f, 0.34f, vhl.f1)) * baby_h;
       }
-      const float blonde_root_soft = (!p.is_male && p.melanin_01 < 0.085f) ? 0.52f : 1.0f;
+      const float blonde_root_soft = (!p.is_male && p.melanin_01 < 0.085f) ? 0.62f : 1.0f;
       px_foll_ao += (baby_h * (0.28f + 0.20f * n_fin) + foll_stipple * 0.22f + deep_scalp * 0.52f) *
                     (1.0f - 0.52f * p.hair_graying_01) * blonde_root_soft;
       occ *= (1.0f - (0.40f * deep_scalp + 0.14f * baby_h) * blonde_root_soft);

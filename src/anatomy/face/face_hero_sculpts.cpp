@@ -28,7 +28,6 @@ void apply_hannah_1to1_vertex_sculpt(
 
   const float dy_eye = eye_y - p.y;  // positive downward from eye line (meters)
   const float jaw_z_env = smoothstep01(head_c.z - 0.035f * h_scale, head_c.z + 0.020f * h_scale, p.z);
-  const float chin_z_env = smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.048f * h_scale, p.z);
 
   // 1. Phase H14 1:1 REF Silhouette (IPD-aligned Truth Audit!):
   //    Slender European long-oval face: trims bulbous upper-mid cheek/zygoma/temples (-4.8 mm/side), restores soft
@@ -48,21 +47,20 @@ void apply_hannah_1to1_vertex_sculpt(
                          jaw_z_env * (1.0f - w_ear) * w_head_zone;
   p.x -= sx * 0.0056f * zyg_slim * h_scale;
 
-  // Phase H20/H29 Silky Proportional Oval Mandibular Jawline & Rounded Feminine Chin (`v202` audit: replaces 4
-  // overlapping `ax > 18 mm` sharp-knee pinches with a single smooth proportional oval ramp -> ZERO square chin block!)
+  // Phase H32 Silky Crease-Free Oval Mandibular Jawline & Rounded Feminine Chin (`v204` 1:1 overlay fix!):
+  // Uses wide mandibular `jaw_z_env` (NOT narrow front-only `chin_z_env`) over a broad gradual ramp (`dy 58..108 mm`)
+  // so lateral mandible corners lift seamlessly WITH the chin -> 100% kills the horizontal lower-cheek jowl shelf!
   const float jaw_ax_lin = clamp01(ax / (0.056f * h_scale));
-  const float jaw_soft = smoothstep01(0.036f * h_scale, 0.076f * h_scale, dy_eye) *
+  const float jaw_soft = smoothstep01(0.030f * h_scale, 0.072f * h_scale, dy_eye) *
                          (1.0f - smoothstep01(0.114f * h_scale, 0.146f * h_scale, dy_eye)) *
                          jaw_ax_lin * jaw_z_env * (1.0f - w_ear) * w_head_zone;
-  p.x -= sx * 0.0112f * jaw_soft * h_scale;
-  const float chin_seat = smoothstep01(0.084f * h_scale, 0.106f * h_scale, dy_eye) *
-                          (1.0f - smoothstep01(0.128f * h_scale, 0.150f * h_scale, dy_eye)) *
-                          chin_z_env * w_head_zone;
-  // Phase H31 Smooth Rounded Feminine Oval Chin (`+8.0 mm` paired with `0.946x` vertical lock hits RED REF +101 mm
-  // with zero lower-cheek tuck crease & zero square chin pinch!)
-  const float chin_v_round = std::exp(-std::pow(ax / (0.025f * h_scale), 2.0f));
-  p.y += (0.0080f - 0.0005f * chin_v_round) * chin_seat * h_scale;
-  p.x -= sx * 0.0024f * chin_seat * clamp01(ax / (0.044f * h_scale)) * h_scale;
+  p.x -= sx * 0.0124f * jaw_soft * h_scale;
+  const float chin_seat = smoothstep01(0.058f * h_scale, 0.106f * h_scale, dy_eye) *
+                          (1.0f - smoothstep01(0.130f * h_scale, 0.154f * h_scale, dy_eye)) *
+                          jaw_z_env * (1.0f - w_ear) * w_head_zone;
+  const float chin_v_round = std::exp(-std::pow(ax / (0.026f * h_scale), 2.0f));
+  p.y += (0.0054f - 0.0004f * chin_v_round) * chin_seat * h_scale;
+  p.x -= sx * 0.0022f * chin_seat * clamp01(ax / (0.044f * h_scale)) * h_scale;
   // Phase H17/H29 Graceful Slender Feminine Lateral Neck Taper strictly below jawline (`dy > 112 mm` -> zero chin pinch!)
   const float neck_slim = smoothstep01(0.112f * h_scale, 0.130f * h_scale, dy_eye) *
                           (1.0f - smoothstep01(0.138f * h_scale, 0.160f * h_scale, dy_eye)) *
@@ -125,9 +123,9 @@ void apply_hannah_1to1_vertex_sculpt(
   p.y += 0.0055f * m_block * h_scale;
   const float m_y_live = eye_y - 0.0688f * h_scale;
   const float m_w_env = std::exp(-std::pow((p.y - m_y_live) / (0.014f * h_scale), 2.0f)) *
-                        smoothstep01(0.004f * h_scale, 0.022f * h_scale, ax) *
-                        (1.0f - smoothstep01(0.034f * h_scale, 0.054f * h_scale, ax)) * ant_mask;
-  p.x -= sx * 0.0008f * m_w_env * h_scale;  // Phase H20 exact +-24.5 mm mouth corners (v194 10mm grid was +-27 mm!)
+                        smoothstep01(0.005f * h_scale, 0.024f * h_scale, ax) *
+                        (1.0f - smoothstep01(0.032f * h_scale, 0.064f * h_scale, ax)) * ant_mask;
+  p.x += sx * 0.0026f * m_w_env * h_scale;  // Phase H32 exact 1:1 REF mouth width (+2.6 mm/side matches 50% overlay!)
   if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && w_lips > 0.02f) {
     // Phase H18/H25 Seamless Closed-Lip Contact Seal (`nose_lips_ears_8k` Panel 2!):
     // Seals inner stomion slit tightly and brings recessed rim +0.98 mm forward (kills razor-black horizontal mouth crack!)
@@ -159,7 +157,7 @@ void apply_hannah_1to1_vertex_sculpt(
     const float phil_cols = (std::exp(-std::pow((ax - 0.0052f * h_scale) / (0.0023f * h_scale), 2.0f)) -
                              0.95f * std::exp(-std::pow(ax / (0.0030f * h_scale), 2.0f))) * bow_col;
     const float comm_pkt  = std::exp(-std::pow((p.y - m_y_live) / (0.0036f * h_scale), 2.0f)) *
-                            std::exp(-std::pow((ax - 0.0305f * h_scale) / (0.0046f * h_scale), 2.0f)) * ant_mask;
+                            std::exp(-std::pow((ax - 0.0325f * h_scale) / (0.0046f * h_scale), 2.0f)) * ant_mask;
     const float mentolab  = std::exp(-std::pow((p.y - (m_y_live - 0.0135f * h_scale)) / (0.0044f * h_scale), 2.0f)) *
                             std::exp(-std::pow(ax / (0.0165f * h_scale), 2.0f)) * ant_mask;
     const float chin_pad  = std::exp(-std::pow((p.y - (m_y_live - 0.0235f * h_scale)) / (0.0085f * h_scale), 2.0f)) *
@@ -210,10 +208,10 @@ void apply_hannah_1to1_vertex_sculpt(
     p.y += (0.0018f * w_ear_all + 0.0026f * ear_lo) * h_scale;
     p.x -= sx * (0.0068f * w_ear_all + 0.0018f * ear_lo) * h_scale;
   }
-  // Phase H15 Exact 1:1 Crown Dome Height (`BFAC0001` scaled skull apex is 123.5 mm above eyes vs REF hair top 116.7 mm!):
-  // Compacts upper cranial vault -7.6 mm so bare skull (~115.9 mm) + sleek crown hair (~1.4 mm) locks onto REF 116.7 mm!
-  const float crown_comp = smoothstep01(eye_y + 0.046f * h_scale, eye_y + 0.118f * h_scale, p.y);
-  p.y -= 0.0076f * crown_comp * w_head_zone * h_scale;
+  // Phase H32 Exact 1:1 Crown Dome Height (`v204` cyan REF overlay: compacts cranial vault -11.2 mm so top of hair
+  // locks squarely onto REF -114 mm above eyes instead of protruding +8 mm above frame!)
+  const float crown_comp = smoothstep01(eye_y + 0.044f * h_scale, eye_y + 0.118f * h_scale, p.y);
+  p.y -= 0.0112f * crown_comp * w_head_zone * h_scale;
 }
 
 void apply_kira_1to1_vertex_sculpt(
@@ -257,13 +255,13 @@ void apply_kira_1to1_vertex_sculpt(
                       clamp01(ax / (0.056f * h_scale)) *
                       jaw_z_env * (1.0f - w_ear) * w_head_zone;
   p.x -= sx * 0.0054f * k_jaw * h_scale;
-  const float k_chin = smoothstep01(0.080f * h_scale, 0.104f * h_scale, dy_eye) *
+  const float k_chin = smoothstep01(0.064f * h_scale, 0.104f * h_scale, dy_eye) *
                        (1.0f - smoothstep01(0.126f * h_scale, 0.148f * h_scale, dy_eye)) *
-                       chin_z_env * w_head_zone;
-  p.y += 0.0040f * k_chin * h_scale;
+                       jaw_z_env * (1.0f - w_ear) * w_head_zone;
+  p.y += 0.0062f * k_chin * h_scale;
   p.x -= sx * 0.0012f * k_chin * clamp01(ax / (0.044f * h_scale)) * h_scale;
   // Soft rounded sunlit anterior chin mentum cushion (broader 26 mm sigma -> smooth feminine curve, zero sharp peak!)
-  p.z += 0.0024f * k_chin * std::exp(-std::pow(ax / (0.026f * h_scale), 2.0f)) * h_scale;
+  p.z += 0.0024f * k_chin * chin_z_env * std::exp(-std::pow(ax / (0.026f * h_scale), 2.0f)) * h_scale;
   const float k_crown = smoothstep01(eye_y + 0.048f * h_scale, eye_y + 0.118f * h_scale, p.y);
   p.y -= 0.0058f * k_crown * w_head_zone * h_scale;
   // Phase K10 Dental-Registered Smile Seat (`0.0076f` keeps ALL 8 upper incisors & canines gleaming centered in smile!)
