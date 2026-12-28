@@ -154,10 +154,11 @@ bool eval_pt_textile_or_gear_material(
     float custom_sheen = -1.0f;
     bool is_lukas_wool_coat = false;
 
-    if ((m == M::ClothLayer1Shirt || m == M::ClothLayer3Accent) && base_luma > 0.62f && c[3] < 0.12f) {
-      // SOTA Matte-Satin 4-Way Stretch Polyamide/Elastane Athletic Swimwear Tricot (`HannahWhiteSwimsuit`,
-      // calibrated 1:1 to `front_body_swimsuit_2k.png` cool-white optical sheen + twin-needle binding trim!):
+    if ((m == M::ClothLayer1Shirt || m == M::ClothLayer3Accent) && c[3] > 0.01f && c[3] < 0.12f) {
+      // SOTA Matte-Satin 4-Way Stretch Polyamide/Elastane Athletic Swimwear Tricot (`HannahWhiteSwimsuit` &
+      // `HannahNavySwimsuit`, calibrated 1:1 to `front_body_swimsuit_2k.png` & `back_body_swimsuit_2k.png`!):
       const bool is_binding_trim = (m == M::ClothLayer3Accent);
+      const bool is_dark_swim = (base_luma < 0.25f);
       const float warp_k = std::sin(hit.pos.x * 2850.0f + hit.pos.z * 2150.0f);
       const float course_k = std::sin(hit.pos.y * 3400.0f);
       const float soft_tension = (tx_vnoise3(hit.pos * 28.0f) - 0.5f);
@@ -179,14 +180,13 @@ bool eval_pt_textile_or_gear_material(
       sp.bump_n = norm3(hit.n_shade + t_sw * bu + b_sw * bv);
       sp.tangent = b_sw;
       sp.anisotropy = is_binding_trim ? 0.14f : 0.24f;
-      // Preserve crisp cool-neutral athletic white (`Lit RGB ~ (218, 221, 226)`) without clipping or yellowing
       const float ao_k = 0.86f + 0.14f * hit.ao;
-      sp.albedo = clamp_v3(base_c * ao_k * (0.985f + 0.025f * soft_tension - 0.055f * cov_stitch), 0.12f, 0.92f);
-      sp.roughness = is_binding_trim ? 0.52f : 0.46f;
-      sp.spec_weight = is_binding_trim ? 0.24f : 0.30f;
+      sp.albedo = clamp_v3(base_c * ao_k * (0.985f + 0.025f * soft_tension - 0.055f * cov_stitch), 0.008f, 0.92f);
+      sp.roughness = is_binding_trim ? 0.52f : (is_dark_swim ? 0.44f : 0.46f);
+      sp.spec_weight = is_binding_trim ? 0.24f : (is_dark_swim ? 0.34f : 0.30f);
       sp.ior = 1.48f;
       sp.sheen_weight = is_binding_trim ? 0.20f : 0.24f;
-      sp.sheen_tint = {0.95f, 0.965f, 1.00f};
+      sp.sheen_tint = is_dark_swim ? lerp3(sp.albedo, {0.14f, 0.22f, 0.42f}, 0.52f) : V3{0.95f, 0.965f, 1.00f};
       return true;
     }
 

@@ -70,7 +70,8 @@ inline float strap_indent_profile(float dy_m, float half_w_m) noexcept {
 bool outfit_has_waistband(CharacterOutfitPreset p) noexcept {
   return p != CharacterOutfitPreset::None &&
          p != CharacterOutfitPreset::AutoFromCharacter &&
-         p != CharacterOutfitPreset::HannahWhiteSwimsuit;
+         p != CharacterOutfitPreset::HannahWhiteSwimsuit &&
+         p != CharacterOutfitPreset::HannahNavySwimsuit;
 }
 
 bool outfit_has_crew_socks(CharacterOutfitPreset p) noexcept {
@@ -113,7 +114,8 @@ SoftTissuePoseDeformReport apply_soft_tissue_pose_deform(
 
   const bool do_indent = opt.apply_garment_indentation && outfit_has_waistband(opt.outfit);
   const bool do_swim_elastic = opt.apply_garment_indentation &&
-                               (opt.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit);
+                               (opt.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
+                                opt.outfit == CharacterOutfitPreset::HannahNavySwimsuit);
   const bool do_harness = (opt.outfit == CharacterOutfitPreset::LinaClimberHarness);
   const bool do_socks = outfit_has_crew_socks(opt.outfit);
   const bool do_rib = outfit_has_ribcage_band(opt.outfit);

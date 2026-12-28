@@ -340,6 +340,7 @@ void HairBuildState::build_scalp_layer() {
             if (t < 0.88f) {
               q = deflect_around_auricles(q);
               q = collider.push_outside(q, clr);
+              q = deflect_around_auricles(q);
             }
             out_spine.push_back(q);
           }

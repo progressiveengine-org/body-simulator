@@ -191,6 +191,10 @@ void build_skin_layer_from_sat_pair(
       if (p0.y > 1.15f * st_scale && p0.y < 1.48f * st_scale && p0.z > 0.04f * st_scale && std::fabs(p0.x) < 0.16f * st_scale) {
         d_skin = std::max(d_skin, 0.0018f * st_scale);  // Zero sternal/clavicular SAT poke-through!
       }
+      // Guard superior shoulder/acromioclavicular ridge against sub-dermal deltoid/clavicle micro-slits on sleeveless outfits!
+      if (p0.y > 1.34f * st_scale && p0.y < 1.50f * st_scale && std::fabs(p0.x) < 0.22f * st_scale && n_u.y > 0.18f) {
+        d_skin = std::max(d_skin, 0.0030f * st_scale);
+      }
       // Phase L&H-8 Anatomical Anterior Neck & Clavicle Surface Relief (strictly outward >= SAT clearance, ZERO poke-through!):
       // Sculpts V-shaped sternocleidomastoid (SCM) cords, slender clavicle crests & subtle male laryngeal prominence!
       float neck_hollow_ao = 0.0f;

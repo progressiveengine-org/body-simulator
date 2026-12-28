@@ -405,6 +405,15 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.collar_style = CollarStyle::RibbedCrewNeck;
         gs.collar_clearance_m = 0.007f;
         break;
+      case CharacterOutfitPreset::HannahSonnenfestDenim:
+        // Sonnenfest fitted white scoop-neck ribbed cotton crop tank (shows slim natural waist strip above denim skirt!)
+        gs.sleeve_min_y_h = 2.0f;
+        gs.racerback_tank = true;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.082f;
+        gs.y_top_h = 1.445f; gs.y_bottom_h = 1.055f;
+        gs.offset_m = 0.0052f; gs.chest_bridge_01 = 0.42f;
+        gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
+        break;
       case CharacterOutfitPreset::BanditBalaclavaRig:
       case CharacterOutfitPreset::BanditHoodedDuster:
         gs.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Knit);
@@ -419,8 +428,9 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
     }
 
-    if (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit) {
-      // Dedicated SOTA one-piece athletic white swimsuit (Marching-Triangles exact U-scoop, straps,
+    if (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
+        outfit == CharacterOutfitPreset::HannahNavySwimsuit) {
+      // Dedicated SOTA one-piece athletic swimsuit (Marching-Triangles exact U-scoop, straps,
       // armholes, inguinal diagonal leg cut, continuous 8.5 mm folded elastic binding & side seams!).
       emit_hannah_white_swimsuit(base_mesh, sub, na, h_scale);
       // Remove external unclothed perineal/genital overlays covered cleanly by the one-piece gusset!
@@ -472,7 +482,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
   // ============================================================================================
   // 2. `Clothing_LowerLayer` — Trousers, Shorts, Fitted Leggings, Bikini Bottoms & TRUE 3D Skirts!
   // ============================================================================================
-  if (opt.include_lower_layer && outfit != CharacterOutfitPreset::HannahWhiteSwimsuit) {
+  if (opt.include_lower_layer && outfit != CharacterOutfitPreset::HannahWhiteSwimsuit &&
+      outfit != CharacterOutfitPreset::HannahNavySwimsuit) {
     low_mesh.fma_id = "BS_CLOTH_LOWER";
     low_mesh.name = "Clothing_LowerLayer";
     low_mesh.material = BoneMaterialKind::ClothLayer2Trousers;
@@ -502,6 +513,14 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       sk.offset_m = 0.0110f; sk.hem_flare_m = 0.058f;
       sk.hang_curtain = 0.995f;
       sk.pleat_count = 20; sk.pleat_depth_m = 0.0115f;
+      sk.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
+      emit_draped_skirt(low_mesh, sub, sk, h_scale);
+    } else if (outfit == CharacterOutfitPreset::HannahSonnenfestDenim) {
+      // High-waisted fitted dark-indigo raw denim mini skirt (`sonnenfest_baunatal_hannah_lina_2030`)!
+      SkirtSpec sk{};
+      sk.y_waist_h = 1.015f; sk.y_hem_h = 0.655f;
+      sk.offset_m = 0.0088f; sk.hem_flare_m = 0.012f;
+      sk.hang_curtain = 0.994f;
       sk.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
       emit_draped_skirt(low_mesh, sub, sk, h_scale);
     } else {
@@ -825,6 +844,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::HannahTrailRunner:
       case CharacterOutfitPreset::HannahPleatedSkirt:
       case CharacterOutfitPreset::HannahWhiteSwimsuit:
+      case CharacterOutfitPreset::HannahNavySwimsuit:
+      case CharacterOutfitPreset::HannahSonnenfestDenim:
         emit_outer = false;
         break;
       default:
@@ -946,7 +967,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     uint8_t fw_upper = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
     uint8_t fw_accent = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
     if (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot ||
-        outfit == CharacterOutfitPreset::HannahWhiteSwimsuit) {
+        outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
+        outfit == CharacterOutfitPreset::HannahNavySwimsuit) {
       fw_style = FootwearStyle::Barefoot;
     } else if (outfit == CharacterOutfitPreset::KiraSkaterBlack ||
                outfit == CharacterOutfitPreset::KiraDenimHalter ||
@@ -959,7 +981,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     } else if (outfit == CharacterOutfitPreset::LinaClimberHarness ||
                outfit == CharacterOutfitPreset::HannahAthleticLeggings ||
                outfit == CharacterOutfitPreset::HannahTrailRunner ||
-               outfit == CharacterOutfitPreset::HannahPleatedSkirt) {
+               outfit == CharacterOutfitPreset::HannahPleatedSkirt ||
+               outfit == CharacterOutfitPreset::HannahSonnenfestDenim) {
       fw_style = FootwearStyle::TrailRunningShoes;
       fw_upper = static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
     }

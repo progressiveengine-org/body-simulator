@@ -683,6 +683,17 @@ bool fill_named_body_pose(
   out_root_rot_deg = {0.0f, 0.0f, 0.0f};
 
   if (preset_name == "standing" || preset_name == "neutral") return true;
+  if (preset_name == "standing_relaxed" || preset_name == "hannah_swimsuit_front") {
+    // Natural relaxed upright studio stance matching `front_body_swimsuit_2k.png` 1:1:
+    // level chin tuck (+2.4 deg), arms hanging relaxed beside hips (palms turned gently inward toward thighs)!
+    out_euler_deg[3]  = { 1.1f,  0.0f,  0.0f};
+    out_euler_deg[4]  = { 1.3f,  0.0f,  0.0f};
+    out_euler_deg[8]  = { 1.5f, -6.0f, -8.5f};   // Left arm relaxed straight alongside left hip
+    out_euler_deg[9]  = { 1.5f,  6.0f,  8.5f};   // Right arm relaxed straight alongside right hip
+    out_euler_deg[10] = {-4.0f, -62.0f, 0.0f};   // Left forearm naturally pronated (palm facing thigh)
+    out_euler_deg[11] = {-4.0f,  62.0f, 0.0f};   // Right forearm naturally pronated (palm facing thigh)
+    return true;
+  }
   if (preset_name == "squat" || preset_name == "ergonomic_squat") {
     out_root_rot_deg = {18.0f, 0.0f, 0.0f};
     out_euler_deg[1]  = {18.0f, 0.0f, 0.0f};

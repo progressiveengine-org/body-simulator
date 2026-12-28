@@ -52,6 +52,15 @@ bool parse_outfit_preset(std::string_view name, CharacterOutfitPreset& out_prese
     out_preset = CharacterOutfitPreset::HannahWhiteSwimsuit;
     return true;
   }
+  if (s == "hannah_navy_swimsuit" || s == "hannah_swimsuit_navy" || s == "hannah_blue_swimsuit" ||
+      s == "navy_swimsuit" || s == "blue_swimsuit") {
+    out_preset = CharacterOutfitPreset::HannahNavySwimsuit;
+    return true;
+  }
+  if (s == "hannah_sonnenfest" || s == "hannah_denim_skirt" || s == "hannah_summer") {
+    out_preset = CharacterOutfitPreset::HannahSonnenfestDenim;
+    return true;
+  }
   if (s == "bandit" || s == "bandit_balaclava" || s == "outcast_enforcer") { out_preset = CharacterOutfitPreset::BanditBalaclavaRig; return true; }
   if (s == "bandit_hood" || s == "bandit_duster" || s == "outcast_stalker") { out_preset = CharacterOutfitPreset::BanditHoodedDuster; return true; }
   return false;
@@ -333,6 +342,20 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color1 = {0.835f, 0.850f, 0.878f, 0.08f};
       u.cloth_color2 = {0.835f, 0.850f, 0.878f, 0.08f};
       u.cloth_color3 = {0.862f, 0.874f, 0.896f, 0.08f};
+      break;
+    case CharacterOutfitPreset::HannahNavySwimsuit:
+      // Deep slate-navy matte-satin polyamide/elastane one-piece (`back_body_swimsuit_2k.png` & `vertical_split_blue_2k.png`!):
+      u.cloth_color0 = {0.018f, 0.034f, 0.074f, 0.08f};
+      u.cloth_color1 = {0.018f, 0.034f, 0.074f, 0.08f};
+      u.cloth_color2 = {0.018f, 0.034f, 0.074f, 0.08f};
+      u.cloth_color3 = {0.022f, 0.042f, 0.088f, 0.08f};
+      break;
+    case CharacterOutfitPreset::HannahSonnenfestDenim:
+      // Sonnenfest concept art: white scoop ribbed cotton crop tank + dark-indigo denim mini skirt + white sneakers!
+      u.cloth_color0 = {0.88f, 0.88f, 0.87f, 0.28f};     // Crisp white low-top canvas sneakers
+      u.cloth_color1 = {0.88f, 0.88f, 0.86f, 0.66f};     // Fitted white 2x2 ribbed scoop cotton crop tank
+      u.cloth_color2 = {0.018f, 0.032f, 0.062f, 0.56f};  // Dark-indigo raw denim mini skirt
+      u.cloth_color3 = {0.88f, 0.88f, 0.86f, 0.24f};     // White sneaker laces & accents
       break;
     case CharacterOutfitPreset::AutoFromCharacter:
     case CharacterOutfitPreset::None:

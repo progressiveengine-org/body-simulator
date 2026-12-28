@@ -195,9 +195,12 @@ void apply_hannah_1to1_vertex_sculpt(
     const float up_lip_prof = std::exp(-std::pow((dy_eye - 0.058f * h_scale) / (0.012f * h_scale), 2.0f));
     const float lo_lip_prof = std::exp(-std::pow((dy_eye - 0.075f * h_scale) / (0.013f * h_scale), 2.0f));
     const float chin_prof   = std::exp(-std::pow((dy_eye - 0.098f * h_scale) / (0.018f * h_scale), 2.0f));
-    const float dz_ortho = (0.0052f * up_lip_prof + 0.0086f * lo_lip_prof + 0.0132f * chin_prof) *
+    const float pog_tip     = std::exp(-std::pow((dy_eye - 0.104f * h_scale) / (0.013f * h_scale), 2.0f)) *
+                              (1.0f - smoothstep01(0.016f * h_scale, 0.036f * h_scale, ax));
+    const float dz_ortho = (0.0052f * up_lip_prof + 0.0086f * lo_lip_prof + 0.0132f * chin_prof + 0.0038f * pog_tip) *
                            z_ant_w * lat_w_prof * ant_mask * h_scale;
     p.z += dz_ortho;
+    p.y -= 0.0026f * pog_tip * z_ant_w * ant_mask * h_scale;
     // Lift lower sagging chin underside (`dy_eye = +98..+122 mm`) cleanly +4.2 mm onto REF submental horizontal shelf!
     const float chin_bot_lift = smoothstep01(0.094f * h_scale, 0.108f * h_scale, dy_eye) *
                                 (1.0f - smoothstep01(0.118f * h_scale, 0.132f * h_scale, dy_eye)) *

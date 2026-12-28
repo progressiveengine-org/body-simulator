@@ -57,6 +57,8 @@ enum class CharacterOutfitPreset : uint8_t {
   BanditBalaclavaRig = 36u,        // #14 Bandit Enforcer: full-face black balaclava + tactical jacket + chest rig + cargo pants + boots
   BanditHoodedDuster = 37u,        // #14 Bandit Stalker: pulled-up hooded weathered long coat + knit beanie + dark trousers + boots
   HannahWhiteSwimsuit = 38u,       // #07 Hannah concept art: crisp white athletic U-scoop one-piece racerback swimsuit + barefoot
+  HannahNavySwimsuit = 39u,        // #07 Hannah concept art: deep navy athletic U-scoop one-piece racerback swimsuit + barefoot
+  HannahSonnenfestDenim = 40u,     // #07 Hannah Sonnenfest concept art: white scoop ribbed crop tank + dark-indigo denim mini skirt + white sneakers
 };
 
 /// GPU uniform block driving physical textile albedo, weave, plaid/quilt/patina & trim accents (188..196u).

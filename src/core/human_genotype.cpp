@@ -303,6 +303,13 @@ void apply_genotype_to_body_genome(BodyGenome& genome, const HumanGenotype& gt) 
   genome.metabolic.body_fat_fraction = ph.derived_body_fat_fraction;
   genome.physiology.dermal_blood_volume_fraction =
       std::clamp(0.012 + 0.024 * static_cast<double>(ph.dermal_hemoglobin_base_01), 0.008, 0.065);
+  if (gt.preset_id == "hannah_moeller") {
+    // Athletic hourglass somatotype calibrated 1:1 to `front_body_swimsuit_2k.png` (WHR 0.79, natural bust fullness)
+    genome.phenotype.waist_taper_bias = 0.72;
+    genome.phenotype.gynoid_android_bias = -0.22;
+    genome.phenotype.breast_volume_scale = 1.12;
+    genome.phenotype.breast_upper_pole_bias = 0.22;
+  }
 }
 
 HumanGenotype make_character_genotype_preset(CharacterGenotypePreset preset) noexcept {

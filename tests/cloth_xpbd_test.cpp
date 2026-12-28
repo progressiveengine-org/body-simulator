@@ -203,7 +203,8 @@ int main() {
   {
     const char* c2_slugs[] = {
         "lina", "kira", "kira_halter", "kira_skirt", "kira_sup",
-        "hannah_bike", "hannah_run", "hannah_skirt", "hannah_white_swimsuit", "bandit", "bandit_hood",
+        "hannah_bike", "hannah_run", "hannah_skirt", "hannah_white_swimsuit",
+        "hannah_navy_swimsuit", "hannah_sonnenfest", "bandit", "bandit_hood",
     };
     for (const char* sl : c2_slugs) {
       bs::anatomy::CharacterOutfitPreset op{};

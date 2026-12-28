@@ -393,7 +393,8 @@ void simulate_single_garment_layer(
                                      ? 0.44f
                                      : ((is_joint_flex_zone[i] ? 0.04f : 0.10f) * live_relax_scale);
       tether = std::max(cap_pin, sleeve_guide);
-    } else if (opt.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit) {
+    } else if (opt.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
+               opt.outfit == CharacterOutfitPreset::HannahNavySwimsuit) {
       // Biaxial stretch-elastane athletic one-piece hugs torso, bust, waist, hips & crotch tightly without gravity sag!
       // Pin continuous 8.5 mm elastic binding bands (`ClothLayer3Accent`) & clipped edges cleanly onto the live contour
       // so self-collision NEVER repels the overlapping folded binding trim away from the swimsuit body!
@@ -518,6 +519,7 @@ void simulate_single_garment_layer(
                                 s_arm_min_r < 1e8f && (dot3(pm, joint_warp_axes[11u]) - s_arm_min_r) < 0.036f * h_scale);
       const bool near_knit_hem = (!lp.is_lower && !is_arm_v[a] && !is_arm_v[b] && !has_open_front &&
                                   opt.outfit != CharacterOutfitPreset::HannahWhiteSwimsuit &&
+                                  opt.outfit != CharacterOutfitPreset::HannahNavySwimsuit &&
                                   (is_knit_mat || lp.prof.cuff_rib_scale <= 0.89f) &&
                                   (dot3(pm, spine_up) - s_shell_min) < 0.042f * h_scale);
       if ((near_cuff_l || near_cuff_r || near_knit_hem) && c_weft > 0.52f) {
@@ -532,6 +534,7 @@ void simulate_single_garment_layer(
           (lp.prof.weave_class == FabricWeaveClass::LightCottonScrub) &&
           opt.outfit != CharacterOutfitPreset::HannahSurgeonScrubsVest &&
           opt.outfit != CharacterOutfitPreset::HannahWhiteSwimsuit &&
+          opt.outfit != CharacterOutfitPreset::HannahNavySwimsuit &&
           opt.outfit != CharacterOutfitPreset::KatjaTraumaScrubs &&
           opt.outfit != CharacterOutfitPreset::MeiLinUndergroundScrubs &&
           opt.outfit != CharacterOutfitPreset::LukasCouncilCoat;

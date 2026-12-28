@@ -120,7 +120,8 @@ FabricPhysicsProfile evaluate_fabric_physics_profile(
     bool is_lower_garment) noexcept {
   FabricPhysicsProfile p{};
 
-  if (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit) {
+  if (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit ||
+      outfit == CharacterOutfitPreset::HannahNavySwimsuit) {
     // 210 g/m^2 4-way stretch polyamide/elastane athletic swimwear tricot: crisp recovery, near-zero crease plasticity!
     p.weave_class = FabricWeaveClass::LightCottonScrub;
     p.areal_density_kg_m2 = 0.210f;
