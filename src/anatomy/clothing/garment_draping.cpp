@@ -404,11 +404,22 @@ void append_draped_garment(
       }
     }
     if (gs.halter_crop) {
-      // Tie-front halter / athletic bikini top: narrow strap neck band above bust (`yh > 1.31`), open upper back!
-      if (yh > 1.31f) {
-        if (zh < 0.015f) return false;  // Bare upper back & shoulders!
-        const float strap_x = 0.032f + 0.095f * (1.0f - smoothstep01(1.31f, 1.43f, yh));
-        if (axh > strap_x) return false;
+      // Phase K3 True 1:1 Deep U/V-Scoop Tie-Front Halter Top (`portrait 2K`!):
+      //   1. Bare open upper back (`yh > 1.255`) & sleek bare tanned shoulders/deltoids (ZERO floating arm stubs!)
+      //   2. Deep center U/V-scoop neckline down to central bow-tie (`yh = 1.255`), framing twin 2.8 cm straps up neck!
+      //   3. Small teardrop front keyhole cutout below bow-tie (`yh = 1.192..1.252`)!
+      if (yh > 1.18f) {
+        const float max_arm_x = 0.146f - 0.056f * smoothstep01(1.20f, 1.44f, yh);
+        if (axh > max_arm_x) return false;
+      }
+      if (yh > 1.255f) {
+        if (zh < 0.012f) return false;
+        const float scoop_in = 0.058f * std::pow(smoothstep01(1.255f, 1.425f, yh), 0.72f);
+        if (axh < scoop_in) return false;
+      }
+      if (zh > 0.015f && yh > 1.192f && yh < 1.252f) {
+        const float kh_w = 0.013f * std::sin((yh - 1.192f) / 0.060f * kPi);
+        if (axh < kh_w) return false;
       }
     }
 

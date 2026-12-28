@@ -143,15 +143,15 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sky_gain = 1.12f;
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K1 (Kira Neumann Main Concept): bright warm afternoon sun from viewer-LEFT (-X, +Y, +Z),
-      // casting crisp warm sunlight & lacy hair shadows across left cheek + clear pale summer sky fill!
-      sun_dir = norm3({-0.66f, 0.44f, 0.61f});
-      zenith  = {0.54f, 0.78f, 1.12f};
-      horizon = {1.16f, 1.15f, 1.10f};
-      ground  = {0.34f, 0.31f, 0.26f};
-      sun_col = {14.8f, 12.6f, 9.6f};
-      sun_sharp = 72.0f;
-      sky_gain = 0.88f;
+      // Phase K1/K3 (Kira Neumann Main Concept): crisp side-raking afternoon sun from viewer-LEFT (-X, +Y, +Z),
+      // sculpting 1.6:1 cheek chiaroscuro (`Cheek_Lit_L ~ 182`, `Cheek_Shd_R ~ 114`) & lacy hair cheek shadows!
+      sun_dir = norm3({-0.76f, 0.42f, 0.49f});
+      zenith  = {0.48f, 0.70f, 1.04f};
+      horizon = {0.98f, 0.98f, 0.96f};
+      ground  = {0.26f, 0.24f, 0.20f};
+      sun_col = {16.5f, 14.0f, 10.6f};
+      sun_sharp = 76.0f;
+      sky_gain = 0.56f;
       break;
     case PtHdriPreset::OvercastDaylight:
     default:
@@ -266,10 +266,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       rad = {4.15f, 4.35f, 4.65f};
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Crisp summer sunlight disk from viewer-LEFT (-X) -> bright sunlit left cheek + cool sky fill on right!
-      key_local = norm3({-0.66f, 0.44f, 0.61f});
-      cone_rad = 0.085f;
-      rad = {245.0f, 206.0f, 152.0f};
+      // Phase K3 Side-raking summer sunlight disk from viewer-LEFT (-X) -> 1.6:1 sunlit cheek & crisp shadow modeling!
+      key_local = norm3({-0.76f, 0.42f, 0.49f});
+      cone_rad = 0.082f;
+      rad = {275.0f, 224.0f, 166.0f};
       break;
     case PtHdriPreset::OvercastDaylight:
     default:

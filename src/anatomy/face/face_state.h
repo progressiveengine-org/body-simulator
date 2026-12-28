@@ -117,6 +117,7 @@ void apply_kira_1to1_vertex_sculpt(
     float w_head_zone,
     float w_lid_lo,
     float w_lips,
-    float w_ear) noexcept;
+    float w_ear,
+    bool is_upper_lip) noexcept;
 
 }  // namespace bs::anatomy::face_detail

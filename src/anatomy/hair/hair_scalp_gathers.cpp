@@ -335,6 +335,46 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
           ++res.scalp_strands;
         }
+        // Phase H16 8K Ear_R_Pinna Micro-Signature (`hannah_8k_4zone_micro_inspect.png`):
+        // Delicate silky golden pre-auricular wisp (5 guides x 4 fine 42 um native fibers) drifting diagonally
+        // across the viewer-right (`s > 0`) ear pinna & trailing softly past the lower outer helix rim!
+        if (s > 0.0f && !side_temp_v.empty()) {
+          for (int ew = 0; ew < 5; ++ew) {
+            const uint32_t eseed = 0xEA91u + static_cast<uint32_t>(ew * 2654435761u);
+            const uint32_t vi = side_temp_v[(static_cast<size_t>(ew) * 374761393u + 7u) % side_temp_v.size()];
+            const V3 rn = f_nrm[vi];
+            const V3 r0 = f_pos[vi] - rn * (0.00012f * h_scale);
+            wisp_sp.clear();
+            constexpr int kES = 8;
+            const float drop_y = (0.044f + 0.018f * rand01(eseed + 1u)) * h_scale;
+            const float sweep_z = (0.026f + 0.012f * rand01(eseed + 2u)) * h_scale;
+            const float out_x = (0.0145f + 0.0045f * rand01(eseed + 3u)) * h_scale;
+            for (int k = 0; k <= kES; ++k) {
+              const float u = static_cast<float>(k) / static_cast<float>(kES);
+              V3 q = r0 + V3{out_x * std::sin(std::min(1.0f, u * 1.15f) * kPi * 0.65f),
+                             -drop_y * std::pow(u, 1.12f),
+                             -sweep_z * std::pow(u, 0.90f)};
+              q = collider.push_outside(q, (0.0010f + 0.0022f * u) * h_scale);
+              wisp_sp.push_back(q);
+            }
+            const uint8_t e_mat = pick_strand_mat(eseed, r0, false);
+            for (int sf = 0; sf < 4; ++sf) {
+              const uint32_t sfs = eseed ^ static_cast<uint32_t>((sf + 1) * 747796405u);
+              std::vector<V3> esp = wisp_sp;
+              const float dy_j = rand_signed(sfs + 1u) * 0.0018f * h_scale;
+              const float dx_j = rand_signed(sfs + 2u) * 0.0011f * h_scale;
+              for (size_t k = 1u; k < esp.size(); ++k) {
+                const float uk = static_cast<float>(k) / static_cast<float>(esp.size() - 1u);
+                esp[k].x += dx_j * uk;
+                esp[k].y += dy_j * uk;
+              }
+              emit_native_hair_curve(
+                  scalp_mesh, esp, (0.000038f + 0.000018f * rand01(sfs + 3u)) * shaft_scale * h_scale,
+                  e_mat, 4u, 3u, 0.85f, 0.72f, 0.98f, rand_signed(sfs + 4u) * 0.14f);
+            }
+            ++res.scalp_strands;
+          }
+        }
 
         // Phase H8 Feathery Translucent Champagne-Blonde Temple & Pre-Auricular Sideburn Veil (`hannah_temples_8k_audit`):
         //   (1) ~240 silky 36-54 um native `PtHairSeg` temple-recess & sideburn baby-hairs/side softening the entire

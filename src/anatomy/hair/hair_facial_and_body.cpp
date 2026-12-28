@@ -173,8 +173,8 @@ void HairBuildState::build_eyebrows_layer() {
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Continuous defined 96 um female brow hairs in AO band [0.185..0.285] (eliminates broken sub-pixel streaks at 2K!)
-        const float r_brow = (is_male ? 0.000112f : 0.000096f) * shaft_scale * h_scale;
+        // Continuous feathery 82 um female brow hairs (90 um Kira dense espresso) in AO band [0.185..0.285]
+        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000090f : 0.000082f)) * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
@@ -528,10 +528,12 @@ void HairBuildState::build_vellus_layer() {
         continue;
       }
       if (is_male && groom > 0.30f && atlas->follicles[i * 4u + 3u] > 105u) continue;
-      // Restrict 3D facial vellus strictly to outer lateral temple/cheek/jaw/ear silhouette (`|x| > 54 mm`)
+      // Restrict 3D facial vellus strictly to outer lateral temple/cheek/jaw/ear & grazing lower-jawline rim
+      // (strictly excludes front-facing medial cheek/nose skin via `f_nrm.z < 0.72` -> ZERO front dots, pure backlit glow!)
       if (p.y > eye_l_r.y + 0.036f * h_scale || p.y < mouth_r.y - 0.058f * h_scale) continue;
       if (p.z < head_c.z - 0.025f * h_scale) continue;
-      if (std::fabs(p.x) < 0.054f * h_scale) continue;
+      const bool jaw_rim_v = (p.y < mouth_r.y - 0.018f * h_scale && std::fabs(p.x) > 0.022f * h_scale && f_nrm[i].z < 0.72f);
+      if (std::fabs(p.x) < 0.048f * h_scale && !jaw_rim_v) continue;
       // Strict orbital/eyelid exclusion (zero vellus poking near cornea or lids!)
       if (len3(p - eye_l_r) < 0.026f * h_scale || len3(p - eye_r_r) < 0.026f * h_scale) continue;
       // Strict vermilion lip & nostril exclusion

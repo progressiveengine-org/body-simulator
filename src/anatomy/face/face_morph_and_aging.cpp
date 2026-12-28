@@ -451,14 +451,14 @@ FacialIdentityParams make_character_facial_identity(
       id.nose_width = -0.18f;
       id.nose_length = -0.10f;
       id.nose_tip_tilt = 0.22f;
-      id.upper_lip_fullness = 0.16f;
-      id.lower_lip_fullness = 0.28f;
-      id.mouth_width = 0.26f;
-      facs.au6_cheek_raiser = 0.56f;
-      facs.au12_smile_l = 0.72f;
-      facs.au12_smile_r = 0.76f;
-      facs.au25_lips_part = 0.42f;
-      facs.au26_jaw_drop = 0.16f;
+      id.upper_lip_fullness = 0.02f;
+      id.lower_lip_fullness = 0.14f;
+      id.mouth_width = 0.22f;
+      facs.au6_cheek_raiser = 0.62f;
+      facs.au12_smile_l = 0.78f;
+      facs.au12_smile_r = 0.82f;
+      facs.au25_lips_part = 0.62f;
+      facs.au26_jaw_drop = 0.22f;
       break;
   }
 
@@ -539,9 +539,18 @@ void FaceHeadState::apply_identity_and_facs_morph() {
                                opt.use_preset_identity);
   const bool is_kira_1to1   = (parsed_preset && cur_preset == CharacterGenotypePreset::KiraNeumann &&
                                opt.use_preset_identity);
+  const bool is_hero_1to1   = (is_hannah_1to1 || is_kira_1to1);
   for (size_t i = 0; i < nv; ++i) {
     V3 p = pts[i];
     if (is_collar_v[i]) continue;
+    // Pre-morph exact BFAC0001 curved stomion lip-parting seam (`-5.42 mm` at midline, rising `+1.15 mm` at
+    // x=12mm, curving `-1.30 mm` at commissures): guarantees AU25/AU26 open the TRUE oral pouch (revealing
+    // `UpperDentition16` cleanly!) instead of stretching the solid upper-lip vermilion downward!
+    const float orig_ax = std::fabs(p.x);
+    const float stom_seam_y = mouth_ctr.y +
+                              (-0.00542f + 0.00115f * std::sin(clamp01(orig_ax / (0.0195f * h_scale)) * kPi) -
+                               0.00130f * smoothstep01(0.015f * h_scale, 0.027f * h_scale, orig_ax)) * h_scale;
+    const bool is_upper_lip_v = (p.y >= stom_seam_y);
     float w_head_zone = 1.0f;
     if (p.y < eye_y - 0.020f * h_scale && !collar_rest_pts.empty()) {
       float best_c2 = collar_fade_max2;
@@ -600,7 +609,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.x += sx * 0.0065f * clampf(id.cheekbone_width, -1.0f, 1.0f) * zyg_w * h_scale;
       p.z += 0.0050f * (0.6f * clampf(id.cheekbone_width, -1.0f, 1.0f) + 0.4f * clampf(id.cheekbone_height, -1.0f, 1.0f)) * zyg_w * h_scale;
     }
-    if (genome.sex == BiologicalSex::Female && age_f < 42.0f && ant_mask > 0.25f && !is_hannah_1to1) {
+    if (genome.sex == BiologicalSex::Female && age_f < 42.0f && ant_mask > 0.25f && !is_hero_1to1) {
       const float malar_pad = std::exp(-std::pow((ax - 0.034f * h_scale) / (0.019f * h_scale), 2.0f)) *
                               std::exp(-std::pow((p.y - (eye_y - 0.025f * h_scale)) / (0.015f * h_scale), 2.0f)) *
                               (1.0f - clamp01((age_f - 26.0f) / 16.0f));
@@ -613,7 +622,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float bf_f = static_cast<float>(genome.metabolic.body_fat_fraction);
       const float lean_f = clamp01((0.255f - bf_f) / 0.080f) * (1.0f - clamp01((age_f - 32.0f) / 28.0f)) * w_head_zone;
       if (lean_f > 0.04f) {
-        if (!is_hannah_1to1) {
+        if (!is_hero_1to1) {
           // Broad, silky sub-zygomatic buccal plane & balanced feminine mandibular oval
           const float buc_w = std::exp(-std::pow((ax - 0.046f * h_scale) / (0.030f * h_scale), 2.0f)) *
                               std::exp(-std::pow((p.y - (mouth_ctr.y + 0.010f * h_scale)) / (0.032f * h_scale), 2.0f)) * ant_mask;
@@ -646,13 +655,13 @@ void FaceHeadState::apply_identity_and_facs_morph() {
           }
         }
         // Crisp submental chin-to-neck underside tuck (carves real jawline shadow above neck without folding chin!)
-        const float sub_y_hi = is_hannah_1to1 ? (chin_pt.y + 0.010f * h_scale) : (chin_pt.y + 0.014f * h_scale);
+        const float sub_y_hi = is_hero_1to1 ? (chin_pt.y + 0.010f * h_scale) : (chin_pt.y + 0.014f * h_scale);
         if (p.y < sub_y_hi && p.y > chin_pt.y - 0.036f * h_scale && p.z > head_c.z) {
-          const float sub_w = (1.0f - smoothstep01(0.016f * h_scale, (is_hannah_1to1 ? 0.058f : 0.062f) * h_scale, ax)) *
-                              smoothstep01(chin_pt.y - 0.036f * h_scale, chin_pt.y - (is_hannah_1to1 ? 0.010f : 0.008f) * h_scale, p.y) *
-                              (1.0f - smoothstep01(chin_pt.y + (is_hannah_1to1 ? -0.002f : 0.002f) * h_scale, sub_y_hi, p.y));
-          p.y += (is_hannah_1to1 ? 0.0042f : 0.0068f) * lean_f * sub_w * h_scale;
-          p.z -= (is_hannah_1to1 ? 0.0058f : 0.0068f) * lean_f * sub_w * h_scale;
+          const float sub_w = (1.0f - smoothstep01(0.016f * h_scale, (is_hero_1to1 ? 0.058f : 0.062f) * h_scale, ax)) *
+                              smoothstep01(chin_pt.y - 0.036f * h_scale, chin_pt.y - (is_hero_1to1 ? 0.010f : 0.008f) * h_scale, p.y) *
+                              (1.0f - smoothstep01(chin_pt.y + (is_hero_1to1 ? -0.002f : 0.002f) * h_scale, sub_y_hi, p.y));
+          p.y += (is_hero_1to1 ? 0.0042f : 0.0068f) * lean_f * sub_w * h_scale;
+          p.z -= (is_hero_1to1 ? 0.0058f : 0.0068f) * lean_f * sub_w * h_scale;
         }
         // Graceful slender female cervical neck taper (`genome.sex == Female`, matches 96 mm REF neck width!)
         // Fades strictly to 0.0 BEFORE `neck_y_min + 20 mm` so head-to-torso neck seam stays 100% watertight!
@@ -660,7 +669,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
           const float nk_y = smoothstep01(neck_y_min + 0.020f * h_scale, neck_y_min + 0.056f * h_scale, p.y) *
                              (1.0f - smoothstep01(chin_pt.y - 0.028f * h_scale, chin_pt.y - 0.012f * h_scale, p.y));
           const float nk_lat = smoothstep01(0.022f * h_scale, 0.056f * h_scale, ax);
-          p.x -= sx * (is_hannah_1to1 ? 0.0055f : 0.0068f) * lean_f * nk_y * nk_lat * h_scale;
+          p.x -= sx * (is_hero_1to1 ? 0.0055f : 0.0068f) * lean_f * nk_y * nk_lat * h_scale;
         }
       }
     }
@@ -778,7 +787,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
 
     // Upper/lower lip fullness, sculpted philtrum dimple + Cupid's bow + mentolabial sulcus & mouth width
     // (Hannah 1:1 sculpt applies clean non-overlapping lip/philtrum/nasolabial relief in Phase H10 directly below!)
-    if (w_lips > 0.02f && !is_hannah_1to1) {
+    if (w_lips > 0.02f && !is_hero_1to1) {
       const float is_up_lip = smoothstep01(mouth_ctr.y - 0.002f * h_scale, mouth_ctr.y + 0.004f * h_scale, p.y);
       const float is_lo_lip = 1.0f - is_up_lip;
       // Subtle sculpted Cupid's bow peaks & delicate central tubercle (horizontal serene resting mouth, zero V-dip!)
@@ -805,7 +814,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       }
     }
     // Anatomical 3D philtrum dimple & twin columns (between subnasale and Cupid's bow) + mentolabial chin crease!
-    if (ant_mask > 0.30f && ax < 0.024f * h_scale && !is_hannah_1to1) {
+    if (ant_mask > 0.30f && ax < 0.024f * h_scale && !is_hero_1to1) {
       const float phil_y = std::exp(-std::pow((p.y - (mouth_ctr.y + 0.0135f * h_scale)) / (0.0065f * h_scale), 2.0f));
       if (phil_y > 0.02f) {
         const float phil_dimple = std::exp(-std::pow(ax / (0.0036f * h_scale), 2.0f));
@@ -819,7 +828,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       }
     }
     // Phase H4 Subtle Youthful Nasolabial Plane Transition (cheek fat pad gently meeting upper-lip plane!)
-    if (ant_mask > 0.35f && ax > 0.014f * h_scale && ax < 0.044f * h_scale && !is_hannah_1to1 &&
+    if (ant_mask > 0.35f && ax > 0.014f * h_scale && ax < 0.044f * h_scale && !is_hero_1to1 &&
         p.y > mouth_ctr.y - 0.006f * h_scale && p.y < nose_tip.y + 0.004f * h_scale) {
       const float nl_t = clamp01((nose_tip.y - p.y) / std::max(0.015f * h_scale, nose_tip.y - mouth_ctr.y));
       const float nl_x_ref = (0.0185f + 0.0145f * nl_t) * h_scale;
@@ -842,7 +851,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.z += (0.00145f * scm_ridge - 0.00220f * jug_notch) * scm_v * scm_amp * h_scale;
     }
     // Crisp recessed 3D oral commissure dimples at mouth corners (gives closed lips authentic sculptural corner shadow!)
-    if (w_corner > 0.04f && ant_mask > 0.30f && !is_hannah_1to1) {
+    if (w_corner > 0.04f && ant_mask > 0.30f && !is_hero_1to1) {
       const float comm_d = std::exp(-std::pow((p.y - mouth_ctr.y) / (0.0044f * h_scale), 2.0f)) *
                            smoothstep01(0.018f * h_scale, 0.025f * h_scale, ax) *
                            (1.0f - smoothstep01(0.032f * h_scale, 0.042f * h_scale, ax));
@@ -870,7 +879,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       apply_hannah_1to1_vertex_sculpt(*this, p, sx, ax, ant_mask, w_head_zone, w_lid_up, w_lid_lo, w_lips, w_ear);
     }
     if (is_kira_1to1) {
-      apply_kira_1to1_vertex_sculpt(*this, p, sx, ax, ant_mask, w_head_zone, w_lid_lo, w_lips, w_ear);
+      apply_kira_1to1_vertex_sculpt(*this, p, sx, ax, ant_mask, w_head_zone, w_lid_lo, w_lips, w_ear, is_upper_lip_v);
     }
 
     // Subtle organic unilateral micro-asymmetry (eliminates synthetic mirror-twin uncanny valley!)
@@ -960,15 +969,17 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.z -= (0.0042f * sm_s + 0.0024f * clamp01(facs.au14_dimpler)) * w_pull * h_scale;
     }
 
-    // AU25 (Lips part) & AU26 (Mandibular rotational jaw drop!) — clean smooth anatomical oval opening,
-    // while preserving BFAC0001's natural sealed closed-lip geometry (ZERO inverted-triangle lip crack!)
+    // AU25 (Lips part) & AU26 (Mandibular rotational jaw drop!) — splits strictly across pre-morph BFAC0001
+    // curved stomion seam (`is_upper_lip_v`) so the real 57 mm oral pouch opens cleanly revealing `UpperDentition16`!
     if ((facs.au25_lips_part > 0.01f || facs.au26_jaw_drop > 0.05f) && w_lips > 0.01f) {
-      const float is_up = smoothstep01(mouth_ctr.y - 0.002f * h_scale, mouth_ctr.y + 0.003f * h_scale, p.y);
+      const float is_up = is_upper_lip_v ? 1.0f : 0.0f;
       const float p25 = clamp01(facs.au25_lips_part);
       const float p26 = clamp01(facs.au26_jaw_drop);
-      p.y += (0.0062f * p25 * is_up - (0.0058f * p25 + 0.0185f * p26 * (1.0f - w_jaw * 0.45f)) * (1.0f - is_up)) * w_lips * h_scale;
-      p.z -= (0.0042f * p26 * (1.0f - is_up) + 0.0014f * p25 * is_up) * w_lips * h_scale;
-      p.x -= sx * 0.0028f * p26 * smoothstep01(0.010f * h_scale, 0.026f * h_scale, ax) * w_lips * h_scale;
+      const float lat_open = 1.0f - smoothstep01(0.020f * h_scale, 0.034f * h_scale, ax);
+      p.y += (0.0056f * p25 * is_up * lat_open -
+              (0.0072f * p25 * lat_open + 0.0145f * p26 * (1.0f - w_jaw * 0.45f)) * (1.0f - is_up)) * w_lips * h_scale;
+      p.z -= (0.0038f * p26 * (1.0f - is_up) + 0.0012f * p25 * is_up) * w_lips * h_scale;
+      p.x -= sx * 0.0022f * p26 * smoothstep01(0.010f * h_scale, 0.026f * h_scale, ax) * w_lips * h_scale;
     }
     if (jaw_rot_rad > 1e-4f && w_jaw > 0.01f) {
       p = rotate_around_x(p, tmj_pivot, jaw_rot_rad * w_jaw);
@@ -1202,9 +1213,9 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       p.y -= (0.0065f * age_fold + 0.0032f * ger_ear) * lobe_w * w_ear * h_scale;
     }
 
-    // Phase F6 Exact 1:1 Anthropometric Midface/Nose & Compact Philtrum Calibration (bypassed for `is_hannah_1to1`,
-    // which uses its own bit-exact non-overlapping Phase H10 C2 sculpt with zero double-lift or chin fold!)
-    if (!is_hannah_1to1) {
+    // Phase F6 Exact 1:1 Anthropometric Midface/Nose & Compact Philtrum Calibration (bypassed for `is_hero_1to1`,
+    // which use their own bit-exact non-overlapping C2 hero sculpts with zero double-lift or chin/neck fold!)
+    if (!is_hero_1to1) {
       const float bf_f = static_cast<float>(genome.metabolic.body_fat_fraction);
       const float lean_p = clamp01((0.255f - bf_f) / 0.080f) * (1.0f - clamp01((age_f - 32.0f) / 28.0f)) * w_head_zone;
       if (lean_p > 0.04f && p.y < eye_y - 0.006f * h_scale && p.y > chin_pt.y - 0.022f * h_scale && ant_mask > 0.12f) {
@@ -1240,11 +1251,18 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     pts[i] = p;
   }
 
-  // Synchronize live `nose_tip`, `mouth_ctr` & `chin_pt` landmarks with Phase F6 / H10+H15 proportions!
+  // Synchronize live `nose_tip`, `mouth_ctr` & `chin_pt` landmarks with Phase F6 / H10+H15 / K3 proportions!
   if (is_hannah_1to1) {
     nose_tip.y += 0.0038f * h_scale;
     mouth_ctr.y += 0.0077f * h_scale;
     chin_pt.y += 0.0064f * h_scale;
+    res.live_landmarks.nose_tip = to_arr(nose_tip);
+    res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
+    res.live_landmarks.chin_pt = to_arr(chin_pt);
+  } else if (is_kira_1to1) {
+    nose_tip.y += 0.0036f * h_scale;
+    mouth_ctr.y += 0.0072f * h_scale;
+    chin_pt.y += 0.0062f * h_scale;
     res.live_landmarks.nose_tip = to_arr(nose_tip);
     res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
     res.live_landmarks.chin_pt = to_arr(chin_pt);

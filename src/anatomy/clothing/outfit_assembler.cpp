@@ -355,11 +355,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
         break;
       case CharacterOutfitPreset::KiraDenimHalter:
-        // Crisp white tie-front cotton halter crop top (#11)
+        // Phase K3 Crisp white deep-scoop 2x2 ribbed tie-front cotton halter crop top (`portrait 2K` 1:1!)
         gs.sleeve_min_y_h = 2.0f;
         gs.halter_crop = true;
-        gs.v_neck = true; gs.v_neck_depth_m = 0.088f;
-        gs.y_top_h = 1.43f; gs.y_bottom_h = 1.145f;
+        gs.v_neck = false;
+        gs.y_top_h = 1.455f; gs.y_bottom_h = 1.145f;
         gs.offset_m = 0.0056f; gs.chest_bridge_01 = 0.32f;
         gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
         break;

@@ -628,22 +628,12 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
                kFacadeWindowGlass, 1.0f, 1.0f, 0.72f);
     }
   }
-  // Lush sunlit summer oak/birch trees & rolling wooded German hillside behind village!
-  uint32_t seed = 0x714Au;
-  const float tx_pos[6] = {-8.2f, -5.0f, -1.6f, 2.6f, 6.4f, 10.2f};
-  for (int ti = 0; ti < 6; ++ti) {
-    const float tx = tx_pos[ti];
-    const float tz = (ti == 0 || ti == 4) ? -8.5f : -12.8f;
-    add_box(out, tx - 0.22f, floor_y, tz - 0.22f, tx + 0.22f, floor_y + 3.4f, tz + 0.22f, kClinicWoodTrim, 0.78f);
-    for (int ci = 0; ci < 7; ++ci) {
-      const float ox = (env_rand(seed) - 0.5f) * 2.4f;
-      const float oy = 2.6f + env_rand(seed) * 3.4f;
-      const float oz = (env_rand(seed) - 0.5f) * 1.8f;
-      const float r = 0.85f + env_rand(seed) * 0.75f;
-      add_box(out, tx + ox - r, floor_y + oy - r * 0.7f, tz + oz - r,
-              tx + ox + r, floor_y + oy + r * 0.7f, tz + oz + r, kBirchFoliage, 0.88f);
-    }
-  }
+  // Phase K3 Real Organic Multi-Leaf Summer European Trees (`add_birch_tree` — replaces blocky v192 cubes!)
+  // Pushed back to `z = -11..-17 m` so shallow DOF melts them into photographic sunlit skatepark foliage bokeh!
+  add_birch_tree(out, -6.8f, floor_y, -11.5f, 6.2f, 2.3f, 0x714Au);
+  add_birch_tree(out, -3.4f, floor_y, -14.2f, 5.8f, 2.1f, 0x715Bu);
+  add_birch_tree(out,  3.8f, floor_y, -13.5f, 6.4f, 2.4f, 0x716Cu);
+  add_birch_tree(out,  7.4f, floor_y, -11.8f, 6.0f, 2.2f, 0x717Du);
   // Rolling wooded green background ridge on viewer-right (`z = -28 m`)
   add_quad(out, {-26.0f, floor_y, -28.0f}, {26.0f, floor_y, -28.0f},
            {26.0f, floor_y + 11.5f, -28.0f}, {-26.0f, floor_y + 5.8f, -28.0f}, kBirchFoliage, 6.0f, 3.0f, 0.72f);

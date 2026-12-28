@@ -171,10 +171,10 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       push_tri(a, post_idx, b);
     }
 
-    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, nestled smoothly INSIDE the medial lacrimal lake —
-    //    seated -1.3 mm deeper so it blends naturally with the inner canthus instead of floating like a bead!)
-    const V3 car_c = ec + V3{-s * 0.0132f * st_scale, -0.0028f * st_scale, 0.0085f * st_scale};
-    const float crx = 0.00130f * st_scale, cry = 0.00105f * st_scale, crz = 0.00095f * st_scale;
+    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, nestled smoothly FLUSH INSIDE the medial lacrimal lake —
+    //    seated deeper & flatter so it never looks like a floating pink-grey circular bead on `v192` iris zoom!)
+    const V3 car_c = ec + V3{-s * 0.0135f * st_scale, -0.0027f * st_scale, 0.00765f * st_scale};
+    const float crx = 0.00140f * st_scale, cry = 0.00095f * st_scale, crz = 0.00055f * st_scale;
     constexpr int kCU = 6, kCV = 10;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {
@@ -232,8 +232,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     }
 
     // 3. Translucent Wet Lower-Lid Lacrimal Tear Meniscus (`EyeTearMeniscus` 198, Pass 2T!)
-    //    Phase H14 (`v191` 8K periocular fix): delicate real 0.18-0.21 mm liquid film nestled flush in the trough
-    //    between sclera & pink lower waterline shelf (eliminates the thick grey floating glass bar seen on v191!)
+    //    Phase H14/K3: delicate real 0.18-0.21 mm liquid film nestled flush in the trough between sclera & pink
+    //    lower waterline shelf, dynamically coupled to FACS AU6/AU7 Duchenne lower-lid elevation!
+    const float lo_lid_lift = (0.0020f * clamp01(facs.au6_cheek_raiser) +
+                               0.0014f * clamp01(facs.au7_lid_tightener)) * st_scale;
+    const float up_lid_drop = (0.0006f * clamp01(facs.au6_cheek_raiser) +
+                               0.0010f * clamp01(facs.au7_lid_tightener)) * st_scale;
     constexpr int kMU = 16, kMV = 10;
     {
       const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
@@ -241,7 +245,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
         const float x_off = s * (-0.0110f + 0.0218f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_off = (-0.0036f - 0.0017f * arc) * st_scale;
+        const float y_off = (-0.0036f - 0.0017f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
         const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00032f * st_scale;
         const V3 mc = ec + V3{x_off, y_off, z_off};
         const float mr = (0.00014f + 0.00007f * arc) * st_scale;
@@ -272,9 +276,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
         const float x_off = s * (-0.0114f + 0.0226f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (-0.0037f - 0.0018f * arc) * st_scale;
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00038f * st_scale;
-        const float shelf_d = (0.00190f + 0.00065f * arc) * st_scale;
+        const float y_back = (-0.0033f - 0.0016f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00072f * st_scale;
+        const float shelf_d = (0.00205f + 0.00070f * arc) * st_scale;
         for (int iv = 0; iv <= kWV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kWV);  // 0 sclera trough -> 1 anterior lash edge
           const float pz = z_back + shelf_d * v;
@@ -304,7 +308,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kUWU);
         const float x_off = s * (-0.0112f + 0.0224f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (0.0038f + 0.0017f * arc) * st_scale;
+        const float y_back = (0.0038f + 0.0017f * arc) * st_scale - up_lid_drop * (0.40f + 0.60f * arc);
         const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00025f * st_scale;
         const float shelf_d = (0.00165f + 0.00060f * arc) * st_scale;
         for (int iv = 0; iv <= kUWV; ++iv) {

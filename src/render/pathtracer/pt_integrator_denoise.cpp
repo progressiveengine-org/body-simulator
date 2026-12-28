@@ -174,7 +174,15 @@ void trace_single_path(
       // razor-sharp sparkling white pinpoint catchlight instead of washing the whole upper cornea in milky glare!
       const V3 catch_dir = norm3({-0.36f, 0.44f, 0.82f});
       const float catch_lobe = smoothstep01(0.966f, 0.988f, dot3(ray.dir, catch_dir));
-      const float eye_sky = 0.78f + 26.0f * catch_lobe;
+      float eye_sky = 0.78f + 26.0f * catch_lobe;
+      if (opt.env_preset == PtEnvPreset::SkateparkKira) {
+        // Phase K3 Kira 2K Iris Outdoor Sky-over-Horizon Reflection (`kira_iris_grid.png`):
+        // Bright pale-blue sky & broken cloud strip strictly above treeline horizon (`ray.dir.y > 0.03`) while
+        // dark shaded skatepark ground below (`0.16x`) keeps warm olive-amber-hazel lower iris crisp & rich!
+        const float sky_hor = smoothstep01(0.02f, 0.14f, ray.dir.y);
+        const float sun_glint = smoothstep01(0.92f, 0.985f, dot3(ray.dir, norm3({-0.48f, 0.36f, 0.80f})));
+        eye_sky = 0.16f + (7.6f + 16.0f * sun_glint) * sky_hor;
+      }
       const float env_scale = prev_was_eye_spec ? eye_sky : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
       const V3 env_c = throughput * env * env_scale;
       if (started_skin_spec) spec_rad = spec_rad + env_c;

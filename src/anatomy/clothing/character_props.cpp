@@ -976,8 +976,32 @@ void emit_character_signature_props(
               });
             }
             emit_tube(props, loop_pts, 0.0032f * h_scale, 0.0028f * h_scale, 6, false, tie_mat, 2u, 0.90f, true);
+            // Phase K3 Slender hanging white knit tie-front halter drawcords trailing below keyhole knot!
+            const std::vector<V3> cord_pts{
+                {sx_b * 0.004f * h_scale, by - 0.004f * h_scale, bz + 0.002f * h_scale},
+                {sx_b * 0.009f * h_scale, by - 0.038f * h_scale, bz + 0.003f * h_scale},
+                {sx_b * 0.013f * h_scale, by - 0.072f * h_scale, bz + 0.001f * h_scale},
+            };
+            emit_tube(props, cord_pts, 0.0024f * h_scale, 0.0022f * h_scale, 6, false, tie_mat, 2u, 0.88f, true);
           }
-          res.prop_primitives += 6u;
+          // Silver aluminum carabiner ring clipping matte-black hip radio to right denim belt loop!
+          emit_cylinder(props, kp + V3{0.012f * h_scale, 0.034f * h_scale, 0.004f * h_scale},
+                        kp + V3{0.028f * h_scale, 0.058f * h_scale, 0.006f * h_scale},
+                        0.0034f * h_scale, 0.0034f * h_scale, 8, true,
+                        static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.92f);
+          // Twin woven skate bracelets hugging Kira's right wrist (Main Concept!)
+          for (int bi = 0; bi < 2; ++bi) {
+            const float wy_b = (0.894f + 0.010f * static_cast<float>(bi)) * h_scale;
+            std::vector<V3> b_ring;
+            for (int k = 0; k < 12; ++k) {
+              const float a = 2.0f * kPi * static_cast<float>(k) / 12.0f;
+              b_ring.push_back({(-0.236f + 0.025f * std::cos(a)) * h_scale, wy_b, (0.010f + 0.023f * std::sin(a)) * h_scale});
+            }
+            emit_tube(props, b_ring, 0.0024f * h_scale, 0.0024f * h_scale, 6, true,
+                      static_cast<uint8_t>(bi == 0 ? BoneMaterialKind::GearLeather : BoneMaterialKind::GearMetalHardware),
+                      11u, 0.84f, false);
+          }
+          res.prop_primitives += 11u;
         }
         break;
       }

@@ -412,7 +412,22 @@ void HairBuildState::build_scalp_layer() {
                                         : 0.0f;
             const float lay_clr = (0.0018f + cfg.lift_m * 0.72f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) +
                                    (is_flyaway ? 0.0025f : 0.0f)) * clr_scale * h_scale + lat_fluff;
-            if (nxt.y > head_c.y - 0.115f * h_scale) {
+            if (style == HairStylePreset::KiraWavyEspresso) {
+              // Phase K3 Voluminous 2B Wavy Espresso Cascade (`portrait 2K` 1:1!):
+              // Releases strands below temple level from neck-helmet clamping so thick S-wavy espresso curtains
+              // cascade naturally over BOTH shoulders with a tall voluminous left-swept crown wave arch!
+              const float left_arch = smoothstep01(0.018f * h_scale, -0.042f * h_scale, root_p.x) *
+                                      smoothstep01(head_c.y + 0.015f * h_scale, head_c.y + 0.075f * h_scale, root_p.y);
+              const float crown_loft = (0.0065f + 0.0145f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
+              const float s_wave_lat = std::sin(t * 10.5f + curl_ph) * 0.0125f * smoothstep01(0.18f, 0.72f, t) * h_scale;
+              const float shoulder_flare = side_sign * (0.018f + 0.022f * left_arch) * smoothstep01(0.28f, 0.92f, t) * h_scale;
+              nxt.x += shoulder_flare + s_wave_lat * 0.72f;
+              nxt.z += std::cos(t * 9.5f + curl_ph) * 0.0075f * smoothstep01(0.22f, 0.78f, t) * h_scale +
+                       0.016f * smoothstep01(0.32f, 0.88f, t) * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z)) * h_scale;
+              if (nxt.y > head_c.y - 0.135f * h_scale) {
+                nxt = collider.push_outside(nxt, lay_clr + crown_loft);
+              }
+            } else if (nxt.y > head_c.y - 0.115f * h_scale) {
               const V3 d_nxt = nxt - head_c;
               const float r_nxt = len3(d_nxt);
               if (r_nxt > 1e-4f) {
@@ -518,9 +533,9 @@ void HairBuildState::build_scalp_layer() {
           const float ax = std::fabs(p.x) / h_scale;
           // Phase H9/H12/H14 & K1 1:1 Tall Noble Adult Female Forehead (`REF +72..77 mm` hairline height above eyes!)
           const float lat_fade = 1.0f - smoothstep01(0.058f, 0.082f, ax);
-          const float temp_recess_c = (is_kira_hl ? 0.0110f : 0.0145f) * smoothstep01(0.022f, 0.050f, ax) * (1.0f - smoothstep01(0.058f, 0.082f, ax));
+          const float temp_recess_c = (is_kira_hl ? 0.0065f : 0.0145f) * smoothstep01(0.022f, 0.050f, ax) * (1.0f - smoothstep01(0.058f, 0.082f, ax));
           const float left_soft = is_kira_hl ? 0.0f : (-0.0038f * smoothstep01(-0.012f, -0.054f, p.x / h_scale) * lat_fade);
-          const float oval_curve = ((is_kira_hl ? 0.0280f : 0.0365f) * std::pow(1.0f - smoothstep01(0.008f, 0.070f, ax), 1.12f) + temp_recess_c + left_soft) * lat_fade;
+          const float oval_curve = ((is_kira_hl ? 0.0135f : 0.0365f) * std::pow(1.0f - smoothstep01(0.008f, 0.070f, ax), 1.12f) + temp_recess_c + left_soft) * lat_fade;
           const float arch_m = (oval_curve +
                                 (0.0020f * std::sin(p.x * 78.0f + 0.7f) +
                                  0.0012f * std::cos(p.x * 195.0f - 0.5f) +
@@ -545,7 +560,7 @@ void HairBuildState::build_scalp_layer() {
                                            (0.0075f + 0.0040f * rand01(seed + 17u)) * h_scale)
                                         : 0.0f;
           const V3 up_back_u = norm3(V3{0.0f, 0.42f, -0.90f} - smp.nrm * dot3(V3{0.0f, 0.42f, -0.90f}, smp.nrm));
-          V3 rp = (cfg.gather != GatherKind::None)
+          V3 rp = (cfg.gather != GatherKind::None || is_kira_waves)
                       ? (smp.pos + female_hairline_arch(smp.pos, smp.nrm) + up_back_u * front_set_u + smp.nrm * (0.00042f * h_scale))
                       : (smp.pos - smp.nrm * (0.00055f * h_scale));
           if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, 0.00038f * h_scale);
@@ -910,11 +925,13 @@ void HairBuildState::build_scalp_layer() {
           }
         }
 
-        // Layer C3 (Stage 4.40 + Phase H12 Sunlit Backlit Crown & Temporal Silhouette Flyaway Halo):
-        // Gossamer 38-58 um native cylindrical flyaways arching 3.5-11.5 mm organically above crown & upper temples!
+        // Layer C3 (Stage 4.40 + Phase H12/K3 Sunlit Backlit Crown & Wind-Tousled Silhouette Flyaway Halo):
+        // Gossamer 38-58 um native cylindrical flyaways arching organically above crown, temples & Kira's wavy sides!
         if (!scalp_samp.empty()) {
-          const float halo_base = (cfg.gather == GatherKind::HighPonytail) ? 360.0f
-                                                                            : ((cfg.gather != GatherKind::None) ? 180.0f : 72.0f);
+          const bool is_native_halo = (cfg.gather == GatherKind::HighPonytail || is_kira_waves);
+          const float halo_base = (cfg.gather == GatherKind::HighPonytail)
+                                      ? 360.0f
+                                      : (is_kira_waves ? 340.0f : ((cfg.gather != GatherKind::None) ? 180.0f : 72.0f));
           const size_t n_halo = static_cast<size_t>(std::max(32.0f, halo_base * dens_sc * (1.0f - 0.55f * hair_wet)));
           for (size_t hi = 0; hi < n_halo; ++hi) {
             const uint32_t hseed = 0x4A10u + static_cast<uint32_t>(hi * 2246822519u);
@@ -922,16 +939,18 @@ void HairBuildState::build_scalp_layer() {
             const V3 rp = smp.pos + female_hairline_arch(smp.pos, smp.nrm) - smp.nrm * (0.00025f * h_scale);
             build_scalp_spine(smp.ref_vi, rp, hseed, true, 1.04f + 0.14f * rand01(hseed + 7u), spine);
             if (spine.size() < 4u) continue;
-            const float bow = ((cfg.gather == GatherKind::HighPonytail ? 0.0032f : 0.0008f) +
-                               (cfg.gather == GatherKind::HighPonytail ? 0.0078f : 0.0014f) * std::pow(rand01(hseed + 11u), 1.35f)) * h_scale;
+            const float bow = ((is_native_halo ? 0.0032f : 0.0008f) +
+                               (is_kira_waves ? 0.0115f : (cfg.gather == GatherKind::HighPonytail ? 0.0078f : 0.0014f)) *
+                                   std::pow(rand01(hseed + 11u), 1.35f)) * h_scale;
             const float ph_f = rand01(hseed + 13u) * 2.0f * kPi;
             for (size_t k = 1u; k < spine.size(); ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(spine.size() - 1u);
               const V3 rdir = norm3(spine[k] - head_c);
               const V3 lat = norm3(cross3(rdir, V3{0.0f, 1.0f, 0.0f}));
-              const float env = std::sin(u * kPi) * (0.45f + 0.55f * u);
-              spine[k] = spine[k] + rdir * (bow * env) +
-                         lat * (std::sin(u * 4.5f + ph_f) * (cfg.gather == GatherKind::HighPonytail ? 0.0028f : 0.0014f) * env * h_scale);
+              const float env = is_kira_waves ? (0.30f + 0.85f * u) : (std::sin(u * kPi) * (0.45f + 0.55f * u));
+              const float breeze_x = is_kira_waves ? (rand_signed(hseed + 19u) * 0.014f * u * u * h_scale) : 0.0f;
+              spine[k] = spine[k] + rdir * (bow * env) + V3{breeze_x, 0.0f, 0.0f} +
+                         lat * (std::sin(u * 4.5f + ph_f) * (is_native_halo ? 0.0032f : 0.0014f) * env * h_scale);
               if (cfg.gather == GatherKind::None && cfg.len_back_m < 0.075f &&
                   spine[k].z < ear_z_ant + 0.022f * h_scale && std::fabs(spine[k].x) > 0.032f * h_scale &&
                   spine[k].y < ear_min_y + 0.007f * h_scale) {
@@ -939,7 +958,7 @@ void HairBuildState::build_scalp_layer() {
               }
             }
             const uint8_t h_mat = pick_strand_mat(hseed, rp, false);
-            if (cfg.gather == GatherKind::HighPonytail) {
+            if (is_native_halo) {
               emit_native_hair_curve(
                   scalp_mesh, spine, (0.000038f + 0.000022f * rand01(hseed + 15u)) * shaft_scale * h_scale,
                   h_mat, 4u, 4u, 1.0f, 0.68f, 0.98f, rand_signed(hseed + 17u) * 0.14f);
