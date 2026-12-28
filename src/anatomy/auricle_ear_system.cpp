@@ -202,10 +202,29 @@ inline void measure_ears(
   const size_t nv = std::min(face_mesh.positions.size() / 3u, static_cast<size_t>(atlas.num_verts_));
   for (size_t i = 0; i < nv; ++i) {
     const float w_ear = static_cast<float>(atlas.facs_weights[i * 8u + 7u]) / 255.0f;
-    // Measure true pinna body (`w_ear >= 0.45` -> exact 62.7 mm canonical adult pinna height!)
+    // Pass 1: anchor anterior pinna root & vertical bounds (`w_ear >= 0.45`)
     if (w_ear < 0.45f) continue;
     const V3 p{face_mesh.positions[i * 3u], face_mesh.positions[i * 3u + 1u], face_mesh.positions[i * 3u + 2u]};
     EarBox& b = (p.x >= 0.0f) ? out_l : out_r;
+    b.mn.x = std::min(b.mn.x, p.x); b.mx.x = std::max(b.mx.x, p.x);
+    b.mn.y = std::min(b.mn.y, p.y); b.mx.y = std::max(b.mx.y, p.y);
+    b.mn.z = std::min(b.mn.z, p.z); b.mx.z = std::max(b.mx.z, p.z);
+    ++b.count;
+  }
+  // Pass 2 (Phase H52 True Full-Pinna Z Span!): BFAC0001 leaves ~320 posterior-helix vertices with `w_ear == 0`,
+  // which previously truncated `span_z` to 14.7 mm (front half of ear!) and sheared all cartilage reliefs across mid-ear!
+  const EarBox seed_l = out_l;
+  const EarBox seed_r = out_r;
+  for (size_t i = 0; i < nv; ++i) {
+    const V3 p{face_mesh.positions[i * 3u], face_mesh.positions[i * 3u + 1u], face_mesh.positions[i * 3u + 2u]};
+    const bool is_l = (p.x >= 0.0f);
+    const EarBox& sb = is_l ? seed_l : seed_r;
+    if (sb.count < 16u) continue;
+    const float x_hinge = std::fabs(is_l ? sb.mn.x : sb.mx.x);
+    if (std::fabs(p.x) < x_hinge + 0.0022f) continue;
+    if (p.y < sb.mn.y - 0.012f || p.y > sb.mx.y + 0.006f) continue;
+    if (p.z < sb.mn.z - 0.022f || p.z > sb.mx.z) continue;
+    EarBox& b = is_l ? out_l : out_r;
     b.mn.x = std::min(b.mn.x, p.x); b.mx.x = std::max(b.mx.x, p.x);
     b.mn.y = std::min(b.mn.y, p.y); b.mx.y = std::max(b.mx.y, p.y);
     b.mn.z = std::min(b.mn.z, p.z); b.mx.z = std::max(b.mx.z, p.z);
@@ -605,16 +624,16 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       }
     }
 
-    // 3. Upper Helix Shape (-1 lop droop, 0 classical rounded arch, +1 pointed Stahl/pixie apex) & Helix Rim Roll!
-    //    Phase H49 (`left_ear_less_hair_2k.png` 1:1!): crisp narrow uniform outer rolled C-rim (`u_z = 0.80..0.98`)
-    //    cleanly separated from the scapha trough (`u_z = 0.72`) + graceful wide rounded superior dome!
+    // 3. Upper Helix Shape (-1 lop droop, 0 classical rounded arch, +1 pointed Stahl/pixie apex) & Subtle Helix Roll:
+    //    Phase H52: BFAC0001 ALREADY contains a clean 690-vertex sculpted helix/antihelix/concha (`hannah_raw_bfac_ear_shaded.png`!);
+    //    apply ONLY gentle delta modulations so we NEVER double-sculpt misaligned ridges across the anatomical pinna!
     const float rim_outer = smoothstep01(0.80f, 0.95f, u_z) * smoothstep01(0.22f, 0.42f, v_y) * (1.0f - smoothstep01(0.86f, 0.99f, v_y)) * w_ear;
     const float rim_top   = smoothstep01(0.80f, 0.94f, v_y) * (1.0f - smoothstep01(0.95f, 1.00f, v_y)) * smoothstep01(0.24f, 0.84f, u_z) * w_ear;
     const float rim_env = clamp01(std::max(rim_outer, rim_top * 0.92f));
     if (rim_env > 0.005f) {
-      const float roll = clamp01(params.helix_roll_01);
-      p.x += sx * (0.0012f + 0.0011f * (roll - 0.35f)) * rim_env * h_scale;
-      p.z += (0.0016f + 0.0013f * (roll - 0.35f)) * rim_env * (0.35f + 0.65f * front_ear_w) * h_scale;
+      const float roll = clamp01(params.helix_roll_01) - 0.50f;
+      p.x += sx * (0.00055f * roll) * rim_env * h_scale;
+      p.z += (0.00065f * roll) * rim_env * (0.35f + 0.65f * front_ear_w) * h_scale;
     }
     const float top_env = smoothstep01(0.68f, 0.96f, v_y) * w_ear;
     if (top_env > 0.005f) {
@@ -653,42 +672,35 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     const float ah_inf  = std::exp(-std::pow((v_y - inf_v) / 0.062f, 2.0f)) *
                           smoothstep01(0.26f, 0.38f, u_z) * (1.0f - smoothstep01(0.56f, 0.68f, u_z));
     const float ah_w = clamp01(ah_stem + 0.68f * ah_sup + 0.92f * ah_inf) * w_ear;
-    const float ah_amp = (0.0028f + 0.0022f * clampf(params.antihelix_prominence, -1.0f, 1.0f));
-    // Phase H50 True Lateral-Axis (`+-X`) Ear Cartilage Relief (`v216_hannah_ear_1to1.png` self-fold fix!):
-    // Pinna height relief lies along lateral `+-X`, NOT opposing `+-Z` shifts (`+5 mm` antihelix vs `-8 mm` concha)
-    // which previously folded antihelix & concha right over each other into a vertical mid-ear crease!
+    // Phase H52 Preserve Clean Native BFAC0001 Cartilage (`hannah_raw_bfac_ear_shaded.png`): gentle delta modulation
+    // ONLY (eliminates crumpled double-helix / pinched mid-ear cliff caused by stacking +4.4/-5.9 mm reliefs!)
+    const float ah_amp = 0.00085f * clampf(params.antihelix_prominence, -1.0f, 1.0f);
     p.x += sx * ah_amp * ah_w * (0.30f + 0.70f * front_ear_w) * h_scale;
-    p.z += 0.0005f * ah_w * front_ear_w * h_scale;
 
-    // Narrow crisp scaphoid fossa (`scapha`, `u_z ~ 0.75`) + upper `fossa triangularis` + subtle `intertragic notch`!
-    const float scapha_d = std::exp(-std::pow((u_z - 0.755f) / 0.068f, 2.0f)) *
+    const float scapha_d = std::exp(-std::pow((u_z - 0.755f) / 0.085f, 2.0f)) *
                            smoothstep01(0.32f, 0.48f, v_y) * (1.0f - smoothstep01(0.80f, 0.93f, v_y)) * w_ear;
-    const float tri_fossa = std::exp(-std::pow((u_z - 0.45f) / 0.105f, 2.0f)) *
-                            std::exp(-std::pow((v_y - 0.77f) / 0.072f, 2.0f)) * w_ear;
-    const float crus_helix = std::exp(-std::pow((u_z - 0.30f) / 0.105f, 2.0f)) *
-                             std::exp(-std::pow((v_y - 0.54f) / 0.048f, 2.0f)) * w_ear;
-    const float intertrag = std::exp(-std::pow((u_z - 0.24f) / 0.062f, 2.0f)) *
-                            std::exp(-std::pow((v_y - 0.26f) / 0.055f, 2.0f)) * w_ear;
-    p.x -= sx * (0.0028f * scapha_d + 0.0026f * tri_fossa + 0.0020f * intertrag - 0.0018f * crus_helix) * front_ear_w * h_scale;
+    const float tri_fossa = std::exp(-std::pow((u_z - 0.45f) / 0.115f, 2.0f)) *
+                            std::exp(-std::pow((v_y - 0.77f) / 0.085f, 2.0f)) * w_ear;
+    const float intertrag = std::exp(-std::pow((u_z - 0.24f) / 0.075f, 2.0f)) *
+                            std::exp(-std::pow((v_y - 0.26f) / 0.065f, 2.0f)) * w_ear;
+    p.x -= sx * (0.00045f * scapha_d + 0.00040f * tri_fossa) * front_ear_w * h_scale;
 
-    // Phase H20/H41/H49/H50 Deep Fold-Free Dual Conchal Bowl (`cymba` upper + `cavum` lower strictly along `+-X`!)
-    const float cymba_w = std::exp(-std::pow((u_z - 0.38f) / 0.120f, 2.0f)) *
-                          std::exp(-std::pow((v_y - 0.59f) / 0.075f, 2.0f)) * w_ear;
-    const float cavum_w = std::exp(-std::pow((u_z - 0.32f) / 0.155f, 2.0f)) *
-                          std::exp(-std::pow((v_y - 0.41f) / 0.135f, 2.0f)) * w_ear;
+    const float cymba_w = std::exp(-std::pow((u_z - 0.38f) / 0.130f, 2.0f)) *
+                          std::exp(-std::pow((v_y - 0.59f) / 0.085f, 2.0f)) * w_ear;
+    const float cavum_w = std::exp(-std::pow((u_z - 0.32f) / 0.165f, 2.0f)) *
+                          std::exp(-std::pow((v_y - 0.41f) / 0.145f, 2.0f)) * w_ear;
     const float concha_w = clamp01(std::max(cavum_w, cymba_w * 0.92f));
-    const float concha_amp = (0.0042f + 0.0022f * clampf(params.concha_depth, -1.0f, 1.0f));
+    const float concha_amp = 0.00110f * clampf(params.concha_depth, -1.0f, 1.0f);
     p.x -= sx * concha_amp * concha_w * front_ear_w * h_scale;
 
-    // Tragus flap (`u_z ~ 0.12, v_y ~ 0.39`) & Antitragus (`u_z ~ 0.38, v_y ~ 0.27`)
+    // Gentle Tragus & Antitragus delta modulation
     const float trag_w = std::exp(-std::pow((u_z - 0.12f) / 0.095f, 2.0f)) *
                          std::exp(-std::pow((v_y - 0.39f) / 0.075f, 2.0f)) * w_ear;
-    p.x += sx * (0.0020f + 0.0022f * clampf(params.tragus_size, -1.0f, 1.0f)) * trag_w * h_scale;
-    p.z -= 0.0008f * trag_w * front_ear_w * h_scale;  // Gently points tragus posteriorly over auditory meatus!
+    p.x += sx * (0.00095f * clampf(params.tragus_size, -1.0f, 1.0f)) * trag_w * h_scale;
 
     const float atrag_w = std::exp(-std::pow((u_z - 0.38f) / 0.095f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.27f) / 0.062f, 2.0f)) * w_ear;
-    p.x += sx * (0.0018f + 0.0018f * clampf(params.antitragus_prominence, -1.0f, 1.0f)) * atrag_w * front_ear_w * h_scale;
+    p.x += sx * (0.00075f * clampf(params.antitragus_prominence, -1.0f, 1.0f)) * atrag_w * front_ear_w * h_scale;
 
     // 6. Cauliflower Ear (Perichondrial Hematoma Fibrocartilage Thickening & Nodular Swelling)
     if (params.cauliflower_fibrosis_01 > 0.03f) {
@@ -740,8 +752,9 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                                     ? (std::exp(-std::pow((u_z - 0.34f) / 0.036f, 2.0f)) *
                                        std::exp(-std::pow((v_y - 0.165f) / 0.024f, 2.0f)) * w_ear * 0.22f)
                                     : 0.0f;
-        ao_f -= (0.72f * meatus_w + 0.58f * concha_w + 0.46f * scapha_w + 0.44f * tri_ao + 0.42f * intertrag + pierce_ao) * front_ear_w;
-        ao_f += (0.08f * rim_env + 0.08f * ah_w) * front_ear_w;
+        // Phase H52 Subtle Natural Cavity AO ONLY (let CPU path tracer compute physical ear shadows; kills dirty black smudges!)
+        ao_f -= (0.28f * meatus_w + 0.14f * concha_w + 0.06f * scapha_w + 0.06f * tri_ao + 0.06f * intertrag + pierce_ao * 0.65f) * front_ear_w;
+        ao_f += (0.04f * rim_env + 0.04f * ah_w) * front_ear_w;
         if (params.franks_sign_crease_01 > 0.05f && lobe_env > 0.05f) {
           const float line_v = 0.26f - 0.22f * clamp01((u_z - 0.18f) / 0.56f);
           const float cr_w = std::exp(-std::pow((v_y - line_v) / 0.036f, 2.0f)) *
@@ -767,7 +780,8 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       ear_adj[b].push_back(a); ear_adj[b].push_back(c);
       ear_adj[c].push_back(a); ear_adj[c].push_back(b);
     }
-    const float lambdas[4] = {0.36f, -0.34f, 0.28f, -0.26f};
+    // Pure-positive gentle Laplacian polish (replaces ridge-amplifying negative Taubin `-0.34` -> silky smooth cartilage!)
+    const float lambdas[2] = {0.22f, 0.16f};
     std::vector<float> tmp_pos = face_mesh.positions;
     for (float lam : lambdas) {
       tmp_pos = face_mesh.positions;

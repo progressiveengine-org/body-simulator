@@ -245,9 +245,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float cav_occ = std::clamp(mi[2], 0.16f, 1.0f);
       const float map_seb = mi[3];
 
+      const float ear_clean = smoothstep01(0.205f, 0.242f, std::fabs(hit.u_uv - 0.50f)) *
+                              smoothstep01(0.38f, 0.45f, hit.v_uv) * (1.0f - smoothstep01(0.60f, 0.66f, hit.v_uv));
+      const float mel_delta_eff = mel_delta * (1.0f - 0.85f * ear_clean);
       const float local_mel = std::clamp(
-          mel * (1.0f + mel_delta * 0.52f) + std::max(0.0f, mel_delta) * 0.205f * std::clamp(1.10f - mel * 2.4f, 0.18f, 1.0f) +
-          std::min(0.0f, mel_delta) * 0.055f + mottle_mel * 0.022f * (1.0f - lip_mask), 0.006f, 0.54f);
+          mel * (1.0f + mel_delta_eff * 0.52f) + std::max(0.0f, mel_delta_eff) * 0.205f * std::clamp(1.10f - mel * 2.4f, 0.18f, 1.0f) +
+          std::min(0.0f, mel_delta_eff) * 0.055f + mottle_mel * 0.022f * (1.0f - lip_mask), 0.006f, 0.54f);
       // Phase H11/H51 Vivid Natural Ephelides Freckles & Warm Golden Pheomelanin (`v219_honest_identity_face_sbs.png`!)
       float pheo_signed = 0.0f;
       if (!opt.skin_maps->face_pheo_u8.empty()) {
@@ -337,7 +340,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Phase H51 Soft Natural Blonde Hairline Bed (`{0.92, 0.86, 0.78}` kills dark painted wig-border crescent on forehead!)
       const V3 scalp_tint = lerp3(V3{0.14f, 0.11f, 0.09f}, V3{0.92f, 0.86f, 0.78f}, blonde_01);
       foll_target = lerp3(foll_target, skin_col * scalp_tint, scalp_z);
-      const float foll_w_eff = foll_ao * (0.84f - 0.38f * blonde_01 * (1.0f - lip_mask) + 0.10f * scalp_z * (1.0f - blonde_01)) * neck_fade;
+      const float foll_w_eff = foll_ao * (1.0f - ear_pale) *
+                               (0.84f - 0.38f * blonde_01 * (1.0f - lip_mask) + 0.10f * scalp_z * (1.0f - blonde_01)) * neck_fade;
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_w_eff, 0.0f, 0.90f));
       // Phase K15/K21/K25 Deep Crown Scalp Root Shadowing + Narrow Parting Seal (`v > 0.782` inside `adu < 0.055`)
       const float part_seal = smoothstep01(0.782f, 0.835f, hit.v_uv) * (1.0f - smoothstep01(0.036f, 0.062f, adu));
@@ -828,8 +832,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float tip_w = smoothstep01(0.82f, 0.96f, hit.v_uv);
     const float lun_w = (1.0f - smoothstep01(0.08f, 0.22f, hit.v_uv)) *
                         (1.0f - smoothstep01(0.25f, 0.50f, std::fabs(hit.u_uv - 0.5f)));
-    // Subtle natural translucent unpolished fingernail bed matching surrounding finger dermis (ZERO bright white acrylic claws!)
-    sp.albedo = lerp3({0.72f, 0.47f, 0.39f}, {0.79f, 0.65f, 0.57f}, std::max(tip_w * 0.34f, lun_w * 0.28f)) *
+    // Subtle natural translucent unpolished fingernail/toenail bed matching surrounding dermis (ZERO chalky white nails!)
+    sp.albedo = lerp3({0.68f, 0.44f, 0.37f}, {0.72f, 0.54f, 0.46f}, std::max(tip_w * 0.26f, lun_w * 0.22f)) *
                 (0.86f + 0.14f * hit.ao);
     sp.roughness = 0.32f;
     sp.clearcoat_weight = 0.16f;

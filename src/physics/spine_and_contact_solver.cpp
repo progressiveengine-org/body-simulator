@@ -684,19 +684,47 @@ bool fill_named_body_pose(
 
   if (preset_name == "standing" || preset_name == "neutral") return true;
   if (preset_name == "standing_relaxed" || preset_name == "hannah_swimsuit_front") {
-    // Natural relaxed upright studio stance matching `front_body_swimsuit_2k.png` 1:1:
-    // level chin tuck (+4.4 deg total -> eyes straight into lens), softly sloped feminine shoulders,
-    // relaxed arms hanging closely beside hips with palms turned naturally inward (ZERO elbow Y-twist shear!)
-    out_euler_deg[3]  = { 2.0f,   0.0f,  0.0f};
-    out_euler_deg[4]  = { 2.4f,   0.0f,  0.0f};
-    out_euler_deg[6]  = { 0.0f,   0.0f, -3.2f};   // Gentle natural feminine left shoulder drop
-    out_euler_deg[7]  = { 0.0f,   0.0f,  3.2f};   // Gentle natural feminine right shoulder drop
-    out_euler_deg[8]  = { 1.5f, -24.0f, -4.5f};   // Left arm relaxed closely alongside hip, palm inward
-    out_euler_deg[9]  = { 1.5f,  24.0f,  4.5f};   // Right arm relaxed closely alongside hip, palm inward
-    out_euler_deg[10] = {-4.5f,   0.0f,  0.0f};   // Zero single-joint elbow twist -> smooth intact forearms!
-    out_euler_deg[11] = {-4.5f,   0.0f,  0.0f};
-    out_euler_deg[12] = { 0.0f, -12.0f,  0.0f};   // Natural inward palm face toward left thigh
-    out_euler_deg[13] = { 0.0f,  12.0f,  0.0f};   // Natural inward palm face toward right thigh
+    // Natural relaxed upright studio stance matching `front_body_swimsuit_2k.png` 1:1.
+    out_euler_deg[3]  = { 2.0f,   0.0f,  0.0f}; out_euler_deg[4]  = { 2.4f,   0.0f,  0.0f};
+    out_euler_deg[6]  = { 0.0f,   0.0f, -1.6f}; out_euler_deg[7]  = { 0.0f,   0.0f,  1.6f};
+    out_euler_deg[8]  = { 1.2f, -10.0f, -3.2f}; out_euler_deg[9]  = { 1.2f,  10.0f,  3.2f};
+    out_euler_deg[10] = {-4.0f,   0.0f,  0.0f}; out_euler_deg[11] = {-4.0f,   0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "hannah_swimsuit_side_straps" || preset_name == "swimsuit_side_straps") {
+    // Reference-locked side swimsuit pose (`left/right_side_body_swimsuit_full_leg_2k.png`):
+    // elbows close to ribs, forearms flexed up gripping shoulder straps, relaxed staggered barefoot stance!
+    out_euler_deg[3]  = {  1.5f,   0.0f,  0.0f}; out_euler_deg[4]  = {  1.5f,   0.0f,  0.0f};
+    out_euler_deg[6]  = {  0.0f,   0.0f,  2.0f}; out_euler_deg[7]  = {  0.0f,   0.0f, -2.0f};
+    out_euler_deg[8]  = {  3.0f, -22.0f,  7.0f}; out_euler_deg[9]  = {  3.0f,  22.0f, -7.0f};
+    out_euler_deg[10] = {-132.0f,  0.0f,  0.0f}; out_euler_deg[11] = {-132.0f,  0.0f,  0.0f};
+    out_euler_deg[12] = { -4.0f,   0.0f,  0.0f}; out_euler_deg[13] = { -4.0f,   0.0f,  0.0f};
+    out_euler_deg[14] = {  2.0f,   2.0f,  1.2f}; out_euler_deg[15] = { -6.5f,  -2.0f, -1.2f};
+    out_euler_deg[16] = {  3.0f,   0.0f,  0.0f}; out_euler_deg[17] = {  6.5f,   0.0f,  0.0f};
+    out_euler_deg[18] = { -5.0f,   0.0f,  0.0f};
+    return true;
+  }
+  if (preset_name == "hannah_swimsuit_back_hands_front" || preset_name == "swimsuit_back") {
+    // Reference-locked back swimsuit pose (`back_body_swimsuit_2k.png`): elbows hugging waist,
+    // forearms tapering softly forward in front of lower pelvis, exposing full racerback & glutes!
+    out_euler_deg[3]  = {  1.5f,   0.0f,  0.0f}; out_euler_deg[4]  = {  1.5f,   0.0f,  0.0f};
+    out_euler_deg[6]  = {  0.0f,   0.0f, -1.5f}; out_euler_deg[7]  = {  0.0f,   0.0f,  1.5f};
+    out_euler_deg[8]  = {  2.0f, -32.0f,  2.5f}; out_euler_deg[9]  = {  2.0f,  32.0f, -2.5f};
+    out_euler_deg[10] = {-50.0f,   0.0f,  0.0f}; out_euler_deg[11] = {-50.0f,   0.0f,  0.0f};
+    out_euler_deg[14] = {  0.0f,   5.0f,  1.2f}; out_euler_deg[15] = {  0.0f,  -5.0f, -1.2f};
+    return true;
+  }
+  if (preset_name == "hannah_vertical_split" || preset_name == "vertical_split") {
+    // Reference-locked gymnastic standing vertical split (`vertical_split_white_2k.png`):
+    // vertical planted left leg, right leg extended overhead with ballet pointe, arms clasping ankle, level forward gaze!
+    out_root_rot_deg  = {128.0f,   0.0f,  0.0f};
+    out_euler_deg[1]  = {  8.0f,   0.0f,  0.0f}; out_euler_deg[2]  = { -6.0f,   0.0f,  0.0f};
+    out_euler_deg[3]  = {-50.0f,   0.0f,  0.0f}; out_euler_deg[4]  = {-42.0f,   0.0f,  0.0f};
+    out_euler_deg[6]  = {-12.0f,   0.0f,  6.0f}; out_euler_deg[7]  = {-12.0f,   0.0f, -6.0f};
+    out_euler_deg[8]  = {-68.0f, -12.0f,  9.0f}; out_euler_deg[9]  = {-68.0f,  12.0f, -9.0f};
+    out_euler_deg[10] = {-40.0f,   0.0f,  0.0f}; out_euler_deg[11] = {-40.0f,   0.0f,  0.0f};
+    out_euler_deg[14] = {-128.0f,  0.0f,  1.0f}; out_euler_deg[15] = { 56.0f,  -6.0f, -2.0f};
+    out_euler_deg[19] = { 52.0f,   0.0f,  0.0f};
     return true;
   }
   if (preset_name == "squat" || preset_name == "ergonomic_squat") {
@@ -877,21 +905,14 @@ bool fill_named_body_pose(
   }
   if (preset_name == "contrapposto_r") {
     // Mirrored natural contrapposto: weight shifted onto Right leg
-    out_root_rot_deg  = { 1.5f, -4.0f,  3.5f};
-    out_euler_deg[1]  = {-1.0f,  2.0f, -2.5f};
-    out_euler_deg[2]  = { 1.5f,  3.5f, -3.0f};
-    out_euler_deg[3]  = {-1.0f, -3.0f,  1.5f};
-    out_euler_deg[4]  = { 1.0f, -5.0f,  2.0f};
-    out_euler_deg[8]  = {-5.0f, -4.0f,  7.5f};
-    out_euler_deg[9]  = { 4.0f,  3.0f, -6.5f};
-    out_euler_deg[10] = {-18.0f, 0.0f,  0.0f};
-    out_euler_deg[11] = {-14.0f, 0.0f,  0.0f};
-    out_euler_deg[14] = {-10.0f, 8.0f,  5.5f};
-    out_euler_deg[15] = { 1.0f, -2.0f, -3.5f};
-    out_euler_deg[16] = {15.0f,  0.0f,  0.0f};
-    out_euler_deg[17] = { 2.0f,  0.0f,  0.0f};
-    out_euler_deg[18] = {-5.0f,  0.0f,  0.0f};
-    out_euler_deg[19] = {-1.0f,  0.0f,  0.0f};
+    out_root_rot_deg  = {  1.5f, -4.0f,  3.5f}; out_euler_deg[1]  = { -1.0f,  2.0f, -2.5f};
+    out_euler_deg[2]  = {  1.5f,  3.5f, -3.0f}; out_euler_deg[3]  = { -1.0f, -3.0f,  1.5f};
+    out_euler_deg[4]  = {  1.0f, -5.0f,  2.0f}; out_euler_deg[8]  = { -5.0f, -4.0f,  7.5f};
+    out_euler_deg[9]  = {  4.0f,  3.0f, -6.5f}; out_euler_deg[10] = {-18.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-14.0f,  0.0f,  0.0f}; out_euler_deg[14] = {-10.0f,  8.0f,  5.5f};
+    out_euler_deg[15] = {  1.0f, -2.0f, -3.5f}; out_euler_deg[16] = { 15.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = {  2.0f,  0.0f,  0.0f}; out_euler_deg[18] = { -5.0f,  0.0f,  0.0f};
+    out_euler_deg[19] = { -1.0f,  0.0f,  0.0f};
     return true;
   }
   if (preset_name == "portrait_relaxed") {
@@ -931,19 +952,13 @@ bool fill_named_body_pose(
   }
   if (preset_name == "portrait_3q_r") {
     // Stage 4.38 Editorial 3/4 Portrait (Right shoulder angled forward, head counter-turned straight into lens!)
-    out_root_rot_deg  = { 0.8f, -9.5f,  2.2f};
-    out_euler_deg[1]  = {-0.5f, -2.5f, -1.8f};
-    out_euler_deg[2]  = { 1.0f, -3.5f, -2.2f};
-    out_euler_deg[3]  = {-1.5f,  6.5f,  1.8f};
-    out_euler_deg[4]  = { 1.2f,  8.5f,  2.2f};
-    out_euler_deg[8]  = { 5.0f, -4.0f, -3.5f};
-    out_euler_deg[9]  = {-6.0f,  4.0f,  3.0f};
-    out_euler_deg[10] = {-14.0f, 0.0f,  0.0f};
-    out_euler_deg[11] = {-26.0f, 0.0f,  0.0f};
-    out_euler_deg[14] = { 2.0f,  4.0f,  3.0f};
-    out_euler_deg[15] = {-4.0f, -4.0f, -2.5f};
-    out_euler_deg[16] = { 2.0f,  0.0f,  0.0f};
-    out_euler_deg[17] = { 6.0f,  0.0f,  0.0f};
+    out_root_rot_deg  = {  0.8f, -9.5f,  2.2f}; out_euler_deg[1]  = { -0.5f, -2.5f, -1.8f};
+    out_euler_deg[2]  = {  1.0f, -3.5f, -2.2f}; out_euler_deg[3]  = { -1.5f,  6.5f,  1.8f};
+    out_euler_deg[4]  = {  1.2f,  8.5f,  2.2f}; out_euler_deg[8]  = {  5.0f, -4.0f, -3.5f};
+    out_euler_deg[9]  = { -6.0f,  4.0f,  3.0f}; out_euler_deg[10] = {-14.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-26.0f,  0.0f,  0.0f}; out_euler_deg[14] = {  2.0f,  4.0f,  3.0f};
+    out_euler_deg[15] = { -4.0f, -4.0f, -2.5f}; out_euler_deg[16] = {  2.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = {  6.0f,  0.0f,  0.0f};
     return true;
   }
   if (preset_name == "geriatric_standing" || preset_name == "senescent_standing") {
@@ -970,23 +985,15 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "geriatric_seated" || preset_name == "senescent_seated") {
-    // Phase G5 Clinical 85-95y seated posture: slumped kyphotic C-spine, posterior sacral sitting tilt,
-    // forearms resting forward over thighs, and gentle asymmetric knee/ankle flexion!
-    out_root_rot_deg  = {-12.0f, 0.0f,  1.2f};
-    out_euler_deg[1]  = { 10.0f, 0.0f, -1.0f};
-    out_euler_deg[2]  = { 24.0f, 1.0f, -1.5f};
-    out_euler_deg[3]  = {  9.5f, 0.0f,  0.8f};
-    out_euler_deg[4]  = {-28.0f, 0.0f,  0.5f};
-    out_euler_deg[8]  = {-24.0f,-10.0f, -6.0f};
-    out_euler_deg[9]  = {-26.0f, 10.0f,  6.5f};
-    out_euler_deg[10] = {-52.0f, 0.0f,  0.0f};
-    out_euler_deg[11] = {-56.0f, 0.0f,  0.0f};
-    out_euler_deg[14] = {-78.0f, 8.0f,  4.0f};
-    out_euler_deg[15] = {-77.0f,-8.5f, -4.5f};
-    out_euler_deg[16] = { 82.0f, 0.0f,  0.0f};
-    out_euler_deg[17] = { 84.0f, 0.0f,  0.0f};
-    out_euler_deg[18] = { -6.0f, 0.0f,  0.0f};
-    out_euler_deg[19] = { -6.0f, 0.0f,  0.0f};
+    // Phase G5 Clinical 85-95y seated posture: slumped kyphotic C-spine, forearms resting over thighs.
+    out_root_rot_deg  = {-12.0f,  0.0f,  1.2f}; out_euler_deg[1]  = { 10.0f,  0.0f, -1.0f};
+    out_euler_deg[2]  = { 24.0f,  1.0f, -1.5f}; out_euler_deg[3]  = {  9.5f,  0.0f,  0.8f};
+    out_euler_deg[4]  = {-28.0f,  0.0f,  0.5f}; out_euler_deg[8]  = {-24.0f,-10.0f, -6.0f};
+    out_euler_deg[9]  = {-26.0f, 10.0f,  6.5f}; out_euler_deg[10] = {-52.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-56.0f,  0.0f,  0.0f}; out_euler_deg[14] = {-78.0f,  8.0f,  4.0f};
+    out_euler_deg[15] = {-77.0f, -8.5f, -4.5f}; out_euler_deg[16] = { 82.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 84.0f,  0.0f,  0.0f}; out_euler_deg[18] = { -6.0f,  0.0f,  0.0f};
+    out_euler_deg[19] = { -6.0f,  0.0f,  0.0f};
     return true;
   }
   if (preset_name == "parkour_leap" || preset_name == "rooftop_leap") {

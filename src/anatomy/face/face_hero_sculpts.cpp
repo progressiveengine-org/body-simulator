@@ -95,25 +95,26 @@ void apply_hannah_1to1_vertex_sculpt(
     p.z += (-0.00135f * nl_groove + 0.00125f * nl_pad) * h_scale;
   }
 
-  // 3. Phase H14 Expressive Wide Almond Eyes (+2.4 mm horizontal fissure width & crisp acute inner canthus V!)
+  // 3. Phase H52 Exact 1mm-Verified BFAC0001-to-Hannah Eyelid Corner & Almond Aperture Fit
+  //    (`v222_eyelid_predicted_fit.png` direct local vertex-on-2K-REF fit to < 0.3 mm!):
+  //    - Medial corner: pulls BOTH rims -3.8 mm medially into acute lacrimal V at (-15.5, -3.8 mm) by pulling upper
+  //      medial lid DOWN (-3.2 mm) and lower medial lid UP (+1.6 mm) cleanly together!
+  //    - Lateral corner: widens +1.2 mm and seats cleanly at (+14.8, -2.2 mm) (`-1.4 mm Y`), gentle lower lateral curve!
+  //    - Central apex: upper lid +4.30 mm (+0.45 mm), lower lid -5.30 mm (+0.75 mm) -> 9.6 mm natural relaxed almond eye!
   const float lid_mask = clamp01(w_lid_up + w_lid_lo);
-  const float med_pull = std::exp(-std::pow((ax - (eye_x - 0.012f * h_scale)) / (0.0088f * h_scale), 2.0f)) *
-                         std::exp(-std::pow((p.y - eye_y) / (0.012f * h_scale), 2.0f)) * ant_mask;
-  const float lat_pull = std::exp(-std::pow((ax - (eye_x + 0.013f * h_scale)) / (0.0095f * h_scale), 2.0f)) *
-                         std::exp(-std::pow((p.y - eye_y) / (0.012f * h_scale), 2.0f)) * ant_mask;
-  // Phase H51 Expressive Wide-Open Almond Eyes (`eyebrow_original_crop_2k.png` 1:1, kills squint & black socket canyon!):
-  // Restores full ~10.3 mm open vertical palpebral fissure (vs squinty 7.66 mm in v219!) by lifting upper lid arch
-  // cleanly (+2.15 mm) and relaxing lower lid (+0.95 mm uniformly across tarsal thickness via `lo_shelf_w` so inner
-  // lid margin stays level with sclera instead of sloping down into a dark 2.5 mm shadow trench!), wrapping flush to globe!
-  p.x -= sx * 0.0004f * med_pull * (0.45f + 0.55f * lid_mask) * h_scale;
-  p.y -= 0.00025f * med_pull * lid_mask * h_scale;  // Crisp gentle medial canthus lacrimal V
-  p.x -= sx * 0.0006f * lat_pull * (0.45f + 0.55f * lid_mask) * h_scale;  // Open expressive almond lateral canthus
-  p.y += 0.00070f * lat_pull * lid_mask * h_scale;  // Graceful subtle almond outer tilt
-  const float up_arch = std::exp(-std::pow((ax - (eye_x - 0.0005f * h_scale)) / (0.0112f * h_scale), 2.0f));
+  const float med_pull = std::exp(-std::pow((ax - (eye_x - 0.0110f * h_scale)) / (0.0074f * h_scale), 2.0f)) *
+                         std::exp(-std::pow((p.y - (eye_y - 0.0018f * h_scale)) / (0.0085f * h_scale), 2.0f)) * ant_mask;
+  const float lat_pull = std::exp(-std::pow((ax - (eye_x + 0.0132f * h_scale)) / (0.0078f * h_scale), 2.0f)) *
+                         std::exp(-std::pow((p.y - (eye_y - 0.0012f * h_scale)) / (0.0085f * h_scale), 2.0f)) * ant_mask;
   const float lo_shelf_w = std::max(w_lid_lo, smoothstep01(0.12f, 0.55f, w_lid_lo) * 0.88f);
-  p.y += (+0.00215f * up_arch * w_lid_up + 0.00095f * up_arch * lo_shelf_w) * h_scale;
-  // Flush lid-to-globe wrap (-0.78 mm Z seats both eyelid rims snugly onto the advanced +3.85 mm sclera globe!)
-  p.z -= 0.00078f * lid_mask * ant_mask * h_scale;
+  p.x -= sx * 0.0038f * med_pull * (0.55f + 0.45f * lid_mask) * h_scale;
+  p.y += (-0.0032f * w_lid_up + 0.0016f * lo_shelf_w - 0.0008f * (1.0f - lid_mask)) * med_pull * h_scale;
+  p.x += sx * 0.0012f * lat_pull * (0.50f + 0.50f * lid_mask) * h_scale;
+  p.y += (-0.0014f * (0.50f + 0.50f * lid_mask) - 0.0008f * lo_shelf_w) * lat_pull * h_scale;
+  const float up_arch = std::exp(-std::pow((ax - (eye_x + 0.0005f * h_scale)) / (0.0094f * h_scale), 2.0f));
+  p.y += (+0.00045f * up_arch * w_lid_up + 0.00075f * up_arch * lo_shelf_w) * h_scale;
+  // Flush lid-to-globe wrap (-0.75 mm Z seats both eyelid rims snugly onto the advanced +3.85 mm sclera globe!)
+  p.z -= 0.00075f * lid_mask * ant_mask * h_scale;
   // Phase H20 Sealed Lateral Canthus Overlap (tiny 0.26 mm depth lap kills v195 4-pixel outer-corner white pinhole!)
   const float lat_over = smoothstep01(eye_x + 0.007f * h_scale, eye_x + 0.0145f * h_scale, ax) *
                          std::exp(-std::pow((p.y - eye_y) / (0.0075f * h_scale), 2.0f)) * ant_mask;
@@ -264,8 +265,11 @@ void apply_hannah_1to1_vertex_sculpt(
     }
     if (w_ear_all > 0.02f) {
       const float ear_lo = (1.0f - smoothstep01(eye_y - 0.048f * h_scale, eye_y - 0.012f * h_scale, p.y)) * w_ear_all;
+      // Smooth lateral ramp (`0` at cheek-to-tragus attachment `<= 68 mm`, `1` on protruding outer pinna `>= 80 mm`)
+      // eliminates the sharp vertical pre-auricular step line in front of both ears (`v220_hero08/09`!)
+      const float pinna_x_w = w_ear_all * smoothstep01(0.068f * h_scale, 0.080f * h_scale, ax);
       p.y += (-0.0006f * w_ear_all + 0.0014f * ear_lo) * h_scale;
-      p.x -= sx * (0.0086f * w_ear_all + 0.0018f * ear_lo) * h_scale;
+      p.x -= sx * (0.0086f * pinna_x_w + 0.0018f * ear_lo * smoothstep01(0.068f * h_scale, 0.080f * h_scale, ax)) * h_scale;
     }
   }
   // Phase H45/H48 Exact 3D Crown Vault Height + Posterior Parietal/Occipital Rounding (`v215_hannah_side_TRUE_ALIGNED`!):

@@ -1117,7 +1117,9 @@ void append_draped_garment(
                                 (gs.collar_style != CollarStyle::None || gs.open_front || gs.sleeve_min_y_h >= 1.9f));
       const bool skip_placket = (!gs.is_lower_garment && gs.open_front && edge_zm > 0.01f && edge_ym > gs.y_bottom_h + 0.015f);
       const bool skip_vneck = (!gs.is_lower_garment && gs.v_neck && edge_zm > 0.01f && edge_ym > 1.32f && edge_ax < 0.12f);
-      if (skip_collar || skip_placket || skip_vneck || (!gs.is_lower_garment && gs.offset_m < 0.0018f)) {
+      const bool skip_vest_armhole = (!gs.is_lower_garment && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
+                                      edge_ym > 1.15f && edge_ax > 0.125f);
+      if (skip_collar || skip_placket || skip_vneck || skip_vest_armhole || (!gs.is_lower_garment && gs.offset_m < 0.0018f)) {
         e = e2;
         continue;
       }

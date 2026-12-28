@@ -86,15 +86,15 @@ float eval_hannah_swimsuit_sdf(
     }
   }
 
-  // 3. Back High-Scoop Racerback Neckline (`back_body_swimsuit_2k.png`):
-  //    Straps curve inward smoothly from top shoulder (`axh = 0.0850` at `yh = 1.460`) to upper nape scoop `yh = 1.385`.
+  // 3. Back High-Scoop Racerback Neckline (`back_body_swimsuit_2k.png` 1:1):
+  //    Straps curve inward smoothly from top shoulder (`axh = 0.0850` at `yh = 1.460`) to nape scoop `yh = 1.364`.
   float d_neck_back = 0.08f;
-  if (yh > 1.350f) {
+  if (yh > 1.335f) {
     if (yh <= 1.460f) {
       const float ux = axh / 0.0850f;
-      const float uy = std::max(0.0f, 1.460f - yh) / 0.075f;
-      const float se = std::pow(std::pow(ux, 2.3f) + std::pow(uy, 2.3f), 1.0f / 2.3f);
-      d_neck_back = (se - 1.0f) * 0.080f;
+      const float uy = std::max(0.0f, 1.460f - yh) / 0.096f;
+      const float se = std::pow(std::pow(ux, 2.35f) + std::pow(uy, 2.35f), 1.0f / 2.35f);
+      d_neck_back = (se - 1.0f) * 0.082f;
     } else {
       d_neck_back = axh - 0.0850f;
     }
@@ -111,18 +111,18 @@ float eval_hannah_swimsuit_sdf(
     d_arm_front = (x_arm_f - axh) * side_blend + 0.08f * (1.0f - side_blend);
   }
 
-  // 5. Back Athletic Racerback Armhole Cutout (`back_body_swimsuit_2k.png`):
+  // 5. Back Athletic Racerback Armhole Cutout (`back_body_swimsuit_2k.png` 1:1: reveals both sculpted scapulae!):
   float d_arm_back = 0.08f;
   if (yh > 1.188f) {
     float x_arm_b = 0.158f;
-    if (yh >= 1.335f) {
-      const float tu = clamp01((yh - 1.335f) / (1.462f - 1.335f));
-      x_arm_b = 0.044f + 0.0615f * std::pow(tu, 1.35f);
+    if (yh >= 1.320f) {
+      const float tu = clamp01((yh - 1.320f) / (1.462f - 1.320f));
+      x_arm_b = 0.044f + 0.0615f * std::pow(tu, 1.38f);
     } else {
-      const float tl = clamp01((1.335f - yh) / (1.335f - 1.210f));
+      const float tl = clamp01((1.320f - yh) / (1.320f - 1.205f));
       x_arm_b = 0.044f + 0.114f * std::pow(tl, 1.75f);
     }
-    const float side_blend = smoothstep01(1.190f, 1.280f, yh);
+    const float side_blend = smoothstep01(1.190f, 1.275f, yh);
     d_arm_back = (x_arm_b - axh) * side_blend + 0.08f * (1.0f - side_blend);
   }
   // Keep shoulder top straps (`yh > 1.385`) smoothly unified across front/back ridge (`x_out = 0.1055`, zero corner ears!)
@@ -130,14 +130,13 @@ float eval_hannah_swimsuit_sdf(
   const float d_arm_raw = d_arm_front * w_front + d_arm_back * (1.0f - w_front);
   const float d_arm = d_arm_raw * (1.0f - sh_top_w) + (0.1055f - axh) * sh_top_w;
 
-  // 6. C2-Smooth Front Diagonal High-Cut Inguinal Leg Opening (exact v220 Panel 3/4 cyan REF lock:
-  //    crotch midline at `yh = 0.752` kills +31 mm low thigh-tongue overhang; `0.172` lateral span kills hip corner ear!)
+  // 6. C2-Smooth Front Diagonal High-Cut Inguinal Leg Opening (exact midpoint of v220 +31mm & v221 -26mm -> 0mm cyan REF lock!):
   const float u_lf = smoothstep01(0.014f, 0.172f, axh);
-  const float y_leg_front = 0.752f + 0.168f * std::pow(u_lf, 0.95f);
+  const float y_leg_front = 0.736f + 0.184f * std::pow(u_lf, 0.96f);
 
-  // Back athletic gluteal leg cut meeting exact same lateral hip apex (`yh = 0.920` at `axh = 0.172`)!
+  // Back athletic full-glute leg cut hugging the lower buttock curve (`yh ~ 0.775` across cheek -> `0.920` at outer hip!):
   const float u_lb = smoothstep01(0.014f, 0.172f, axh);
-  const float y_leg_back = 0.752f + 0.168f * std::pow(u_lb, 1.32f);
+  const float y_leg_back = 0.736f + 0.184f * std::pow(u_lb, 1.85f);
 
   const float y_leg = y_leg_front * w_front + y_leg_back * (1.0f - w_front);
   // Euclidean-scaled distance perpendicular to the ~45-deg diagonal leg line (`cos(45 deg) ~ 0.72`)
@@ -287,8 +286,8 @@ void emit_hannah_white_swimsuit(
     if (is_arm_vert(i)) continue;
     const float yh = sub.pos[i].y / h_scale;
     const float axh = std::fabs(sub.pos[i].x) / h_scale;
-    if (sub.is_torso[i] == 0u && yh < 0.815f && axh < 0.056f && (yh < 0.748f || sub.pos[i].x * sub.nrm[i].x < -0.18f)) continue;
-    if (yh >= 0.730f && yh <= 1.515f && axh <= 0.215f) {
+    if (sub.is_torso[i] == 0u && yh < 0.815f && axh < 0.052f && (yh < 0.722f || sub.pos[i].x * sub.nrm[i].x < -0.18f)) continue;
+    if (yh >= 0.715f && yh <= 1.515f && axh <= 0.215f) {
       cand_keep[i] = 1u;
     }
   }
@@ -468,10 +467,11 @@ void emit_hannah_white_swimsuit(
           const float axh = std::fabs(verts[i].base_p.x) / h_scale;
           const V3& ap = (verts[i].pos.x >= 0.0f) ? apex_l : apex_r;
           const float r_ap = std::hypot(verts[i].pos.x - ap.x, verts[i].pos.y - ap.y) / h_scale;
-          // Smooth front bust dome, central abdomen linea-alba dip, AND mons/crotch midline gusset under taut Lycra!
+          // Smooth front bust dome, central abdomen linea-alba dip, mons/crotch gusset AND posterior intergluteal valley!
           const bool in_bust = (r_ap < 0.076f && verts[i].base_n.z > 0.12f);
           const bool in_mid_front = (verts[i].base_n.z > 0.25f && axh < 0.068f && yh > 0.745f && yh < 1.32f);
-          if (cadj[i].empty() || (!in_bust && !in_mid_front)) {
+          const bool in_mid_back = (verts[i].base_n.z < -0.18f && axh < 0.056f && yh > 0.750f && yh < 1.02f);
+          if (cadj[i].empty() || (!in_bust && !in_mid_front && !in_mid_back)) {
             nxt[i] = verts[i].pos;
             continue;
           }

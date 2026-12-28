@@ -888,13 +888,6 @@ void FaceHeadState::apply_identity_and_facs_morph() {
       const float ear_tuck = (genome.sex == BiologicalSex::Female) ? 0.0014f : 0.0018f;
       p.x += sx * (0.0055f * clampf(id.ear_projection, -1.0f, 1.0f) - ear_tuck) * w_ear * h_scale;
       p.y += 0.0015f * w_ear * (1.0f - clamp01((age_f - 30.0f) / 40.0f)) * h_scale;
-      // Phase H4/H7 Sculpted Auricular Pinna Relief: crisp rolled outer helix rim + recessed concha bowl shadow!
-      const float ear_dy = (p.y - (eye_y - 0.020f * h_scale)) / (0.025f * h_scale);
-      const float ear_dz = (p.z - (head_c.z - 0.022f * h_scale)) / (0.015f * h_scale);
-      const float ear_r = std::hypot(ear_dy, ear_dz);
-      const float helix_rim = std::exp(-std::pow((ear_r - 0.96f) / 0.22f, 2.0f)) * smoothstep01(-0.8f, 0.3f, ear_dy);
-      const float concha_dip = std::exp(-std::pow(ear_r / 0.46f, 2.0f));
-      p.x += sx * (0.00135f * helix_rim - 0.00185f * concha_dip) * w_ear * h_scale;
     }
 
     // Character-specific 1:1 sub-millimeter hero craniofacial sculpts (`face_hero_sculpts.cpp`)

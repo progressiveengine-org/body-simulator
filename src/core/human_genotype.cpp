@@ -304,9 +304,12 @@ void apply_genotype_to_body_genome(BodyGenome& genome, const HumanGenotype& gt) 
   genome.physiology.dermal_blood_volume_fraction =
       std::clamp(0.012 + 0.024 * static_cast<double>(ph.dermal_hemoglobin_base_01), 0.008, 0.065);
   if (gt.preset_id == "hannah_moeller") {
-    // Athletic hourglass somatotype calibrated 1:1 to `front_body_swimsuit_2k.png` (slender waist, curved hips, natural full C-cup bust!)
+    // Athletic hourglass somatotype calibrated 1:1 to `front_body_swimsuit_2k.png`, `back_body_swimsuit_2k.png`
+    // & `left_side_body_swimsuit_full_leg_2k.png`: slender waist, curved hips, rounded glutes, athletic thighs & full C-cup bust!
     genome.phenotype.waist_taper_bias = 0.85;
     genome.phenotype.gynoid_android_bias = -0.32;
+    genome.phenotype.gluteal_projection_scale = 1.24;
+    genome.phenotype.thigh_fullness_scale = 1.14;
     genome.phenotype.breast_volume_scale = 1.24;
     genome.phenotype.breast_upper_pole_bias = 0.62;
   }

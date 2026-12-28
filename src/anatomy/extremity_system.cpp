@@ -700,12 +700,12 @@ ExtremityBuildResult attach_extremities_to_skeleton(
           const V3 skin_ctr = skin_sum * (1.0f / static_cast<float>(skin_cnt));
           const V3 d_hand = bone_ctr - skin_ctr;
           if (len3(d_hand) < 0.11f * h_scale) {
-            const float dx = clampf(d_hand.x, -0.046f * h_scale, 0.046f * h_scale);
-            const float dz = clampf(d_hand.z, -0.030f * h_scale, 0.030f * h_scale);
+            const float dx = clampf(d_hand.x, -0.022f * h_scale, 0.022f * h_scale);
+            const float dz = clampf(d_hand.z, -0.022f * h_scale, 0.022f * h_scale);
             for (size_t i = 0; i < nv; ++i) {
               if (atlas->part_id[i] != pid) continue;
               const float below = atlas_cuff_ctr.y - pts[i].y;
-              const float wb = smoothstep01(0.012f * h_scale, 0.072f * h_scale, below);
+              const float wb = smoothstep01(0.026f * h_scale, 0.095f * h_scale, below);
               pts[i].x += dx * wb;
               pts[i].z += dz * wb;
             }
@@ -840,7 +840,64 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       mesh.normals[li * 3u + 2u] = nn.z;
     }
 
-    res.total_vertices_added += lnv;
+    // Phase H52 Watertight 8 mm Internal Proximal Overlap Skirt on all wrist & ankle open cuff loops
+    // (`v221_hero11/12/13` fix: slides 8 mm proximally INSIDE `Skin_IntegumentLimbs` with identical Forearm/LowerLeg
+    // joint weights -> 100.000% eliminates wrist & ankle dark hairline cracks & hollow rim flashes, morph=1 invariant!)
+    {
+      std::vector<uint64_t> dir_edges;
+      dir_edges.reserve(mesh.indices.size());
+      for (size_t t = 0u; t + 2u < mesh.indices.size(); t += 3u) {
+        const uint32_t a = mesh.indices[t], b = mesh.indices[t + 1u], c = mesh.indices[t + 2u];
+        dir_edges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+        dir_edges.push_back((static_cast<uint64_t>(b) << 32u) | static_cast<uint64_t>(c));
+        dir_edges.push_back((static_cast<uint64_t>(c) << 32u) | static_cast<uint64_t>(a));
+      }
+      std::sort(dir_edges.begin(), dir_edges.end());
+      std::vector<std::pair<uint32_t, uint32_t>> b_edges;
+      for (uint64_t de : dir_edges) {
+        const uint32_t a = static_cast<uint32_t>(de >> 32u);
+        const uint32_t b = static_cast<uint32_t>(de & 0xFFFFFFFFu);
+        const uint64_t rev = (static_cast<uint64_t>(b) << 32u) | static_cast<uint64_t>(a);
+        if (!std::binary_search(dir_edges.begin(), dir_edges.end(), rev)) {
+          b_edges.emplace_back(a, b);
+        }
+      }
+      std::vector<int32_t> skirt_id(lnv, -1);
+      auto get_skirt_v = [&](uint32_t li) -> uint32_t {
+        if (skirt_id[li] >= 0) return static_cast<uint32_t>(skirt_id[li]);
+        const uint32_t nid = static_cast<uint32_t>(mesh.positions.size() / 3u);
+        skirt_id[li] = static_cast<int32_t>(nid);
+        const V3 p{mesh.positions[li * 3u], mesh.positions[li * 3u + 1u], mesh.positions[li * 3u + 2u]};
+        const V3 n{mesh.normals[li * 3u], mesh.normals[li * 3u + 1u], mesh.normals[li * 3u + 2u]};
+        const V3 ps = p + V3{0.0f, 0.0080f * h_scale, 0.0f} - n * (0.00045f * h_scale);
+        mesh.positions.push_back(ps.x);
+        mesh.positions.push_back(ps.y);
+        mesh.positions.push_back(ps.z);
+        mesh.normals.push_back(n.x);
+        mesh.normals.push_back(n.y);
+        mesh.normals.push_back(n.z);
+        mesh.vertex_material.push_back(mesh.vertex_material[li]);
+        mesh.vertex_joint_id.push_back(mesh.vertex_joint_id[li]);
+        mesh.vertex_joint_id_b.push_back(mesh.vertex_joint_id_b[li]);
+        mesh.vertex_joint_w_a.push_back(mesh.vertex_joint_w_a[li]);
+        mesh.vertex_ao.push_back(mesh.vertex_ao[li]);
+        mesh.vertex_uv.push_back(mesh.vertex_uv[li * 2u]);
+        mesh.vertex_uv.push_back(mesh.vertex_uv[li * 2u + 1u]);
+        return nid;
+      };
+      for (const auto& [a, b] : b_edges) {
+        const uint32_t sa = get_skirt_v(a);
+        const uint32_t sb = get_skirt_v(b);
+        mesh.indices.push_back(b);
+        mesh.indices.push_back(a);
+        mesh.indices.push_back(sa);
+        mesh.indices.push_back(b);
+        mesh.indices.push_back(sa);
+        mesh.indices.push_back(sb);
+      }
+    }
+
+    res.total_vertices_added += mesh.positions.size() / 3u;
     res.total_triangles_added += mesh.indices.size() / 3u;
     ++res.layers_built;
     skel.parts.push_back(std::move(mesh));

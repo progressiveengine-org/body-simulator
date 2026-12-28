@@ -255,6 +255,13 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
               const float th_y = smoothstep01(0.50f * st_scale, 0.64f * st_scale, p_anthro[i].y) *
                                  (1.0f - smoothstep01(0.82f * st_scale, 0.90f * st_scale, p_anthro[i].y));
               live_shift += (0.018f * thigh_sc) * th_y * st_scale;
+              // Coupled athletic gastrocnemius posterior calf fullness (`v221_hannah_full_legs_1to1.png` Panel 3 lock!)
+              if (thigh_sc > 0.02f && n_anthro[i].z < -0.15f) {
+                const float yn_c = p_anthro[i].y / std::max(0.5f, st_scale);
+                const float calf_w = std::exp(-std::pow((yn_c - 0.345f) / 0.072f, 2.0f)) *
+                                     smoothstep01(0.15f, 0.72f, -n_anthro[i].z);
+                live_shift += (0.036f * thigh_sc) * calf_w * st_scale;
+              }
             }
             if (breast_w > 0.01f) {
               if (std::fabs(eff_cup_delta) > 0.02f) {
@@ -280,10 +287,12 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 live_shift += (0.0125f * broad_dome + 0.0095f * med_upper - 0.0032f * cone_soft) * full_b * bw_z * st_scale;
               }
             }
-            // Slender feminine outer shoulder/deltoid refinement for athletic hourglass profiles (`waist_tap > 0.45`, baseline invariant!)
-            if (!is_male && waist_tap > 0.45f && delt_w > 0.02f) {
-              const float slim_sh = clamp01((waist_tap - 0.45f) / 0.40f);
-              live_shift -= 0.0085f * slim_sh * delt_w * st_scale;
+            // Smooth whole-upper-arm slender contour without creating a sharp deltoid shelf step at y = 1.22!
+            if (!is_male && waist_tap > 0.45f && (pr == 1u || pr == 2u)) {
+              const float slim_arm = clamp01((waist_tap - 0.45f) / 0.40f);
+              const float arm_env = smoothstep01(0.94f * st_scale, 1.06f * st_scale, p_anthro[i].y) *
+                                    (1.0f - smoothstep01(1.38f * st_scale, 1.46f * st_scale, p_anthro[i].y));
+              live_shift -= 0.0028f * slim_arm * arm_env * st_scale;
             }
 
             V3 cand = p_anthro[i] + n_anthro[i] * live_shift;

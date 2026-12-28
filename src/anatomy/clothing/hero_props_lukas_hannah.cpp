@@ -733,10 +733,13 @@ void emit_hannah_stethoscope(
     const float drop_r = 0.106f * h_scale * t_r;
     const float vest_flare = 0.032f * h_scale * std::pow(t_l + t_r, 0.85f);
     const float side_sgn = (std::sin(a) >= 0.0f) ? 1.0f : -1.0f;
-    const float trap_slope = 0.012f * h_scale * std::pow(std::max(0.0f, std::cos(a)), 0.70f);
-    const float x = na.cx + std::sin(a) * (na.rx + 0.024f * h_scale) + side_sgn * vest_flare;
+    const float post_w = smoothstep01(0.08f, -0.58f, std::cos(a));
+    const float rx_off = (0.024f + (0.007f - 0.024f) * post_w) * h_scale;
+    const float rz_off = (0.021f + (0.008f - 0.021f) * post_w) * h_scale;
+    const float trap_slope = 0.012f * h_scale * std::pow(std::max(0.0f, std::cos(a)), 0.70f) + 0.026f * h_scale * post_w;
+    const float x = na.cx + std::sin(a) * (na.rx + rx_off) + side_sgn * vest_flare;
     const float y = na.y_base + 0.014f * h_scale - trap_slope - (drop_l + drop_r);
-    float z = na.cz + std::cos(a) * (na.rz + 0.021f * h_scale);
+    float z = na.cz + std::cos(a) * (na.rz + rz_off);
     if (std::cos(a) > 0.02f && y < 1.515f * h_scale) {
       z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0085f * h_scale);
     }
