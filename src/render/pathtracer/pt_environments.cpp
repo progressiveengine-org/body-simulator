@@ -680,7 +680,7 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
                      0.055f, 0.022f, 5, kClinicWoodTrim, 0.30f);
       }
     }
-    constexpr int kLeaves = 2200;
+    constexpr int kLeaves = 3400;
     for (int ci = 0; ci < kLeaves; ++ci) {
       const auto& lb = lobes[static_cast<size_t>(ci % 8)];
       const float a1 = env_rand(ts) * 6.2831853f;
@@ -689,7 +689,7 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
       const float lx = lb.cx + std::cos(a1) * std::cos(a2) * lb.rx * r_shell;
       const float ly = lb.cy + std::sin(a2) * lb.ry * r_shell;
       const float lz = lb.cz + std::sin(a1) * std::cos(a2) * lb.rx * 0.75f * r_shell;
-      const float w_lf = 0.026f + 0.030f * env_rand(ts);
+      const float w_lf = 0.040f + 0.036f * env_rand(ts);
       const float l_lf = w_lf * (1.55f + 0.55f * env_rand(ts));
       const float yaw = env_rand(ts) * 6.2831853f;
       const float pch = (env_rand(ts) - 0.5f) * 2.2f;
@@ -930,11 +930,11 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       // Differentiate matte grey Euro-crates (`u_uv < 0.76`), warm putty window frames (`0.76..0.83`),
       // and satin white clinical apothecary enamel (`>= 0.84`) so BgLeft matches real Ref 2/3 tonal depth!
       if (hit.u_uv > 0.05f && hit.u_uv < 0.76f) {
-        sp.albedo = {0.44f, 0.45f, 0.44f};
+        sp.albedo = {0.34f, 0.35f, 0.34f};
         sp.roughness = 0.56f;
         sp.spec_weight = 0.24f;
       } else if (hit.u_uv >= 0.76f && hit.u_uv <= 0.83f) {
-        sp.albedo = {0.60f, 0.59f, 0.56f};
+        sp.albedo = {0.54f, 0.53f, 0.50f};
         sp.roughness = 0.40f;
         sp.spec_weight = 0.32f;
       } else {

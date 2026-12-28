@@ -149,10 +149,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         therm_neck.y_top_h = 1.442f;
         // Extend olive thermal chest bib cleanly down to `1.240f` (11 cm below white scrub V-neck apex `1.350f`!)
         // eliminating 100% of skin/gap holes inside Hannah's V-neck opening in Ref 2 & Ref 3!
-        therm_neck.y_bottom_h = 1.240f;
+        therm_neck.y_bottom_h = 1.280f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0024f;
-        therm_neck.chest_bridge_01 = 0.80f;
+        therm_neck.offset_m = 0.0020f;
+        therm_neck.chest_bridge_01 = 0.42f;
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
         therm_neck.hem_flare_m = 0.0f;

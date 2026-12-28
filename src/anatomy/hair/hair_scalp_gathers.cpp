@@ -245,25 +245,25 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           const uint32_t grp = static_cast<uint32_t>(fi % 14u);
           const float flen = ((kside == 0 ? 0.42f : 0.38f) + 0.16f * rand01(fseed + 1u)) * h_scale;
           const float w_ph = static_cast<float>(grp) * 1.45f + rand_signed(fseed + 2u) * 0.42f;
-          const float cheek_sweep = ((kside == 0 ? 0.015f : 0.020f) + 0.024f * rand01(fseed + 3u)) * h_scale;
+          const float cheek_sweep = ((kside == 0 ? 0.008f : 0.012f) + 0.016f * rand01(fseed + 3u)) * h_scale;
           const float chest_fwd = ((fi % 4u != 0u) ? 0.056f : 0.018f) * h_scale;
           fl_sp.clear();
           constexpr int kFS = 18;
           for (int k = 0; k <= kFS; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kFS);
-            const float arch_up = ((kside == 0) ? 0.018f : 0.008f) * std::sin(std::min(1.0f, u * 2.5f) * kPi) * h_scale;
-            const float wave_x = std::sin(u * 4.4f * kPi + w_ph) * 0.0145f * smoothstep01(0.10f, 0.65f, u) * h_scale;
-            const float wave_z = std::cos(u * 3.8f * kPi + w_ph) * 0.0095f * smoothstep01(0.10f, 0.65f, u) * h_scale;
+            const float arch_up = ((kside == 0) ? 0.026f : 0.010f) * std::sin(std::min(1.0f, u * 2.4f) * kPi) * h_scale;
+            const float wave_x = std::sin(u * 4.8f * kPi + w_ph) * 0.020f * smoothstep01(0.10f, 0.60f, u) * h_scale;
+            const float wave_z = std::cos(u * 4.2f * kPi + w_ph) * 0.013f * smoothstep01(0.10f, 0.60f, u) * h_scale;
             const float shld_drape = smoothstep01(0.36f, 0.90f, u);
             V3 q{
-                r0.x + ks * (0.018f + cheek_sweep) * std::pow(u, 0.72f) + ks * 0.032f * shld_drape * h_scale + wave_x,
+                r0.x + ks * (0.010f + cheek_sweep) * std::pow(u, 0.72f) + ks * 0.028f * shld_drape * h_scale + wave_x,
                 r0.y + arch_up - flen * std::pow(u, 1.04f),
-                r0.z + 0.012f * std::sin(std::min(1.0f, u * 1.8f) * kPi) * h_scale - 0.020f * u * h_scale +
+                r0.z + 0.012f * std::sin(std::min(1.0f, u * 1.8f) * kPi) * h_scale - 0.018f * u * h_scale +
                     chest_fwd * shld_drape + wave_z,
             };
             if (q.y > head_c.y - 0.135f * h_scale) {
-              // Strictly keep framing cascades outside outer cheek/eye silhouette (`|x| >= 70 mm`)!
-              if (q.x * ks < 0.070f * h_scale) q.x = ks * 0.070f * h_scale;
+              // Strictly keep framing cascades outside outer cheek/eye silhouette (`|x| >= 66 mm`)!
+              if (q.x * ks < 0.066f * h_scale) q.x = ks * 0.066f * h_scale;
               q = collider.push_outside(q, (0.0022f + 0.0046f * std::sin(u * kPi)) * h_scale);
             }
             fl_sp.push_back(q);

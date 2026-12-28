@@ -784,7 +784,9 @@ void FaceHeadState::apply_identity_and_facs_morph() {
                                 std::exp(-std::pow((p.y - (nose_tip.y + 0.0005f * h_scale)) / (0.0062f * h_scale), 2.0f));
       const float nasion_dip = std::exp(-std::pow(ax / (0.0085f * h_scale), 2.0f)) *
                                std::exp(-std::pow((p.y - (eye_y + 0.0015f * h_scale)) / (0.0052f * h_scale), 2.0f));
-      const float dorsal_crest = std::exp(-std::pow(ax / (0.0044f * h_scale), 2.0f)) * nose_br * (1.0f - 0.70f * nasion_dip);
+      const float dorsal_w = (genome.sex == BiologicalSex::Female) ? 0.0068f : 0.0044f;
+      const float dorsal_h = (genome.sex == BiologicalSex::Female) ? 0.00105f : 0.00155f;
+      const float dorsal_crest = std::exp(-std::pow(ax / (dorsal_w * h_scale), 2.0f)) * nose_br * (1.0f - 0.70f * nasion_dip);
       const float tip_dome = std::exp(-std::pow((ax - 0.0038f * h_scale) / (0.0036f * h_scale), 2.0f)) *
                              std::exp(-std::pow((p.y - (nose_tip.y + 0.0015f * h_scale)) / (0.0045f * h_scale), 2.0f));
       // Phase H4/H5/H8/H13 Smooth Spherical Nasal Tip Lobule, Projecting Columella & Strictly Downward Nostril Arches!
@@ -800,7 +802,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
                               std::exp(-std::pow((p.y - (nose_tip.y - 0.0020f * h_scale)) / (0.0048f * h_scale), 2.0f));
       const float columella = std::exp(-std::pow(ax / (0.0032f * h_scale), 2.0f)) *
                               std::exp(-std::pow((p.y - (nose_tip.y - 0.0068f * h_scale)) / (0.0038f * h_scale), 2.0f));
-      p.z += (-0.00225f * alar_groove - 0.00110f * nasion_dip + 0.00155f * dorsal_crest + 0.00085f * tip_dome +
+      p.z += (-0.00225f * alar_groove - 0.00110f * nasion_dip + dorsal_h * dorsal_crest + 0.00085f * tip_dome +
               0.00115f * tip_lobule - 0.00285f * nost_3d + 0.00135f * alar_arch + 0.00160f * columella) * ant_mask * h_scale;
       p.y += (0.00085f * nost_3d - 0.00095f * columella) * ant_mask * h_scale;
       p.x += sx * (0.00105f * alar_arch - 0.00085f * dorsal_crest * smoothstep01(0.002f * h_scale, 0.009f * h_scale, ax)) * ant_mask * h_scale;

@@ -427,21 +427,23 @@ void HairBuildState::build_scalp_layer() {
             const float lay_clr = (0.0018f + cfg.lift_m * 0.72f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) +
                                    (is_flyaway ? 0.0025f : 0.0f)) * clr_scale * h_scale + lat_fluff;
             if (style == HairStylePreset::KiraWavyEspresso) {
-              // Phase K9 Long Asymmetric Side-Parted 2B Wavy Espresso Cascade (`portrait 2K` 1:1!):
-              // Sleek hugged crown on viewer-RIGHT (`root_p.x > 0`), lifted organic swept arch on viewer-LEFT (`root_p.x < 0`),
-              // and stronger cohesive 2B wavy clumps tumbling over shoulders (kills symmetrical puffball helmet!)
-              const float left_arch = smoothstep01(0.010f * h_scale, -0.048f * h_scale, root_p.x) *
-                                      smoothstep01(head_c.y + 0.018f * h_scale, head_c.y + 0.075f * h_scale, root_p.y);
-              const float crown_loft = (0.0014f + 0.0145f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
+              // Phase K9/K15 Voluminous Asymmetric Side-Parted 2B Wavy Espresso Blowout (`portrait 2K` 1:1!):
+              // High lifted swept arch on viewer-LEFT (`+24 mm` loft!) + genuine 12 mm undulating 2B beachy S-wave
+              // lock clumps tumbling organically over shoulders (fixes `inv_steps`-crushed straight broom curtains!)
+              const float left_arch = smoothstep01(0.014f * h_scale, -0.044f * h_scale, root_p.x) *
+                                      smoothstep01(head_c.y + 0.016f * h_scale, head_c.y + 0.072f * h_scale, root_p.y);
+              const float crown_loft = (0.0025f + 0.0240f * left_arch) * std::sin(std::min(1.0f, t * 2.0f) * kPi) * h_scale;
               const float inv_steps = 1.0f / static_cast<float>(std::max(1, n_seg));
-              const float lock_grp = std::floor(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 3.8f);
-              const float grp_ph = lock_grp * 1.9f + curl_ph * 0.35f;
-              const float s_wave_lat = std::sin(t * 14.5f + grp_ph) * 0.036f * inv_steps * smoothstep01(0.16f, 0.68f, t) * h_scale;
-              const float shoulder_flare = side_sign * (0.014f + 0.018f * left_arch) * inv_steps * smoothstep01(0.36f, 0.94f, t) * h_scale;
-              nxt.x += shoulder_flare + s_wave_lat;
-              nxt.z += (std::cos(t * 12.5f + grp_ph) * 0.020f +
-                        0.026f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z))) *
-                       inv_steps * smoothstep01(0.28f, 0.88f, t) * h_scale;
+              const float lock_grp = std::floor(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 4.2f);
+              const float grp_ph = lock_grp * 1.95f + curl_ph * 0.32f;
+              const float wave_amp = smoothstep01(0.14f, 0.58f, t) * h_scale;
+              const float s_wave_dx = std::cos(t * 16.0f + grp_ph) * 0.0135f * (16.0f * inv_steps) * wave_amp;
+              const float s_wave_dz = -std::sin(t * 14.0f + grp_ph) * 0.0085f * (14.0f * inv_steps) * wave_amp;
+              const float shoulder_flare = side_sign * (0.008f + 0.012f * left_arch) * inv_steps * smoothstep01(0.36f, 0.94f, t) * h_scale;
+              nxt.x += shoulder_flare + s_wave_dx;
+              nxt.z += s_wave_dz +
+                       0.026f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z)) *
+                           inv_steps * smoothstep01(0.28f, 0.88f, t) * h_scale;
               if (nxt.y > head_c.y - 0.135f * h_scale) {
                 nxt = collider.push_outside(nxt, lay_clr * 0.52f + crown_loft);
               } else {
@@ -885,9 +887,9 @@ void HairBuildState::build_scalp_layer() {
         }
 
         // Layer C2 (Stage 4.35 + Phase F2 Pre-Auricular Sideburn & Temple Sweep):
-        // Smooth skull-hugging temple hair extending cleanly down to the upper ear helix (fills bare temple strip
-        // above Hannah's ears with ZERO floating deflection spikes!)
-        {
+        // Smooth skull-hugging temple hair extending cleanly down to the upper ear helix (skip coarse male sideburn
+        // stubs on `KiraWavyEspresso` where long 2B temple cascades already frame her temples cleanly!)
+        if (style != HairStylePreset::KiraWavyEspresso) {
           std::vector<uint32_t> temp_verts;
           temp_verts.reserve(384u);
           const bool is_pt_temp = (cfg.gather == GatherKind::HighPonytail);

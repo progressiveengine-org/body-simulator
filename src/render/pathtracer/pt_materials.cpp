@@ -321,6 +321,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 scalp_tint = lerp3(V3{0.14f, 0.11f, 0.09f}, V3{0.84f, 0.78f, 0.70f}, blonde_01);
       foll_target = lerp3(foll_target, skin_col * scalp_tint, scalp_z);
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.82f + 0.14f * scalp_z) * neck_fade, 0.0f, 0.92f));
+      // Phase K15 Deep Crown Scalp Root Shadowing inside dark-hair canopy (`v > 0.785`, kills salmon-pink bald crown glow!)
+      const float crown_bed = smoothstep01(0.785f, 0.855f, hit.v_uv) * (1.0f - blonde_01);
+      skin_col = lerp3(skin_col, skin_col * V3{0.20f, 0.15f, 0.12f}, crown_bed * 0.76f);
 
       // Seamless C1 lower-neck collar chromophore transition into analytical `Skin_IntegumentTorso` (ZERO neck seam!)
       if (neck_fade < 0.995f) {
@@ -492,10 +495,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                              smoothstep01(0.440f, 0.495f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
       const float nostril_s = std::exp(-std::pow((adu_s - 0.0175f) / 0.011f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.446f) / 0.012f, 2.0f));
-      // Phase H25/H27 Tight Soft Gaussian Eyelid-Margin MFP (kills outer-canthus orange sclera glow AND swim-goggle rings!)
-      const float lid_eu = (adu_s - 0.060f) / 0.048f;
-      const float lid_ev = (hit.v_uv - 0.566f) / 0.0145f;
-      eyelid_s = std::exp(-(lid_eu * lid_eu + lid_ev * lid_ev) * 1.22f);
+      // Phase H25/H28 Full-Fissure Tight-Vertical Eyelid-Margin MFP (`adu = 0.068 +/- 0.064`, tight `v +/- 0.0155`):
+      // Covers 100% of medial AND lateral canthi (`adu = 0.105` -> `eyelid_s = 1.0`, kills outer-canthus orange glow!)
+      // while staying tight vertically so ZERO pale swim-goggle ring forms under the eye!
+      const float lid_eu = (adu_s - 0.068f) / 0.064f;
+      const float lid_ev = (hit.v_uv - 0.566f) / 0.0155f;
+      eyelid_s = smoothstep01(1.32f, 0.52f, std::hypot(lid_eu, lid_ev));
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
       region_sss = std::clamp(1.0f + 0.85f * ear_s * ear_rim_thin - 0.38f * ear_s * (1.0f - ear_rim_thin) -
                               0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.85f);

@@ -98,9 +98,9 @@ void HairBuildState::build_eyebrows_layer() {
       }
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
-    // Phase H25/K12 Natural Feathered European Brows (`7200` Hannah airy warm chestnut vs `6400` Kira sleek feathered espresso!)
+    // Phase H25/K15 Natural Feathered European Brows (`7200` Hannah airy warm chestnut & `7200` Kira lush soft brunette!)
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_kira_brows ? 6400.0f : 7200.0f))) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : 7200.0f)) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -126,7 +126,7 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology && !is_male && (ax_r < min_brow_x * hs || ax_r > max_brow_x * hs)) continue;
         const float ax_01 = clamp01((ax_r - min_brow_x * hs) / ((is_male ? 0.0445f : (max_brow_x - min_brow_x)) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
-        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0036f : (is_hannah_brows ? 0.0036f : 0.0040f))) *
+        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0044f : (is_hannah_brows ? 0.0036f : 0.0040f))) *
                              (0.92f + (is_male ? 0.12f : 0.12f) * std::sin(ax_01 * kPi * 0.75f)) *
                              (1.0f - (is_male ? 0.64f : 0.72f) * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
@@ -310,26 +310,27 @@ void HairBuildState::build_eyelashes_layer() {
         const size_t i1 = std::min(sm_pts.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
         const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
-        // Phase H14 (`v191` periocular fix): lift lower-lash roots +1.15 mm flush onto the anterior pink lower lid
-        // rim (eliminates the 2.5 mm bare-skin gap beneath lower waterline seen on `periocular_8k_vs_v191.png`!)
-        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00010f) * h_scale : (+0.00115f * h_scale);
-        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : 0.00085f) * h_scale};
+        // Phase H14/K15 Seat lower-lash roots strictly on anterior lid skin (on AU6 smiling Kira, keep slightly lower
+        // & +0.4 mm further forward in Z so zero lash roots ever touch the wet lower sclera!)
+        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00010f) * h_scale
+                                     : ((is_kira_lashes ? 0.00055f : 0.00115f) * h_scale);
+        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : (is_kira_lashes ? 0.00125f : 0.00085f)) * h_scale};
         const float lat_01 = u_pos;
         const float wing_boost = is_upper ? (1.0f + (is_kira_lashes ? 0.34f : 0.24f) * smoothstep01(0.58f, 0.94f, lat_01)) : 1.0f;
         // Phase H18 Delicate Short Medial-Corner Eyelash Feathering (`periocular_8k_vs_v193` Panel 1!):
         const float len_env = (0.24f + 0.76f * std::sin(std::pow(lat_01, 0.80f) * kPi * 0.93f)) * wing_boost;
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.76f : 1.08f;
-        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0086f : 0.0074f))
-                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0048f : 0.0044f))) *
+        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0086f : 0.0076f))
+                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0056f : 0.0052f))) *
                             len_env * wisp_mul * (0.76f + 0.42f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = (is_upper ? (is_male ? 0.54f : 0.62f) : -0.58f) * (0.86f + 0.28f * rand01(seed + 3u));
-        // Phase H21/K8 Natural Silky Lipid-Clumped J-Curved V-Tufts (`periocular_8k` & Kira `Iris 2K`!):
-        // Upper lashes group into organic 4-hair converging V-tips; sparse lower lashes pair cleanly downward without wire-brush crossings!
+        const float curl_y = (is_upper ? (is_male ? 0.54f : 0.62f) : -0.64f) * (0.86f + 0.28f * rand01(seed + 3u));
+        // Phase H21/H28/K8 Natural Silky Lipid-Clumped J-Curved V-Tufts (`eyebrow_original_crop_2k` & Kira `Iris 2K`!):
+        // Upper lashes group into organic 4-hair converging V-tips; lower lashes gently pair downward-outward!
         const int cl_mod = is_upper ? 4 : 2;
         const int cl_slot = static_cast<int>(li % static_cast<size_t>(cl_mod));
         const float cl_frac = is_upper ? ((static_cast<float>(cl_slot) - 1.5f) / 1.5f) : ((cl_slot == 0) ? -0.65f : 0.65f);
-        const float cl_amp = is_upper ? -0.24f : -0.18f;
+        const float cl_amp = is_upper ? -0.32f : -0.24f;
         const float clump_tip = (cl_frac * cl_amp + rand_signed(seed + 4u) * 0.05f) * sx;
         const float splay = is_upper
                                 ? (sx * (-0.14f + 0.70f * lat_01 + rand_signed(seed + 2u) * 0.11f))

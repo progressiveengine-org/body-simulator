@@ -276,18 +276,18 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
     const float fan_u = du * (1.0f + 0.72f * std::fabs(v - v_stom) / 0.026f);
     const float w_n = fbm2(fan_u * 145.0f, v * 42.0f, seed + 511u, 3);
     const float w_fine = vnoise2(fan_u * 310.0f, v * 96.0f, seed + 523u);
-    const float ph1 = fan_u * 430.0f + (w_n - 0.5f) * 3.8f;   // Phase H26 Broad plump hydrated ~3.2 mm vertical lip cushions!
-    const float ph2 = fan_u * 860.0f + (w_n - 0.5f) * 5.2f + (w_fine - 0.5f) * 1.4f;
+    const float ph1 = fan_u * 480.0f + (w_n - 0.5f) * 3.8f;   // Phase H28 Crisp hydrated vertical vermilion lip pillows & furrows!
+    const float ph2 = fan_u * 920.0f + (w_n - 0.5f) * 5.2f + (w_fine - 0.5f) * 1.4f;
     const float s1 = std::fabs(std::sin(ph1));
     const float s2 = std::fabs(std::sin(ph2));
-    const float g1 = 1.0f - std::pow(s1, 0.58f);
-    const float g2 = 1.0f - std::pow(s2, 0.65f);
+    const float g1 = 1.0f - std::pow(s1, 0.54f);
+    const float g2 = 1.0f - std::pow(s2, 0.62f);
     const float g3 = (vnoise2(fan_u * 760.0f, v * 760.0f, seed + 547u) - 0.5f);
     const float pillow = std::sin(clamp01((sd + 0.002f) / 0.022f) * kPi * 0.5f);
-    pillow_crest = clamp01(std::pow(s1, 0.42f) * (0.76f + 0.24f * s2)) * pillow;
-    // Lower lip carries plump glossy vertical pillow cushions; upper lip stays slightly smoother (8K Column 4!)
-    const float lo_lip_w = 1.12f - 0.46f * smoothstep01(v_stom - 0.002f, v_stom + 0.005f, v);
-    lf.fissure_h = (pillow_crest * 0.48f - (g1 * 0.46f + g2 * 0.16f) * (0.48f + 0.52f * pillow) * lo_lip_w +
+    pillow_crest = clamp01(std::pow(s1, 0.40f) * (0.76f + 0.24f * s2)) * pillow;
+    // Lower lip carries plump glossy vertical pillow cushions & micro-grooves; upper lip stays slightly finer (8K Col 4!)
+    const float lo_lip_w = 1.24f - 0.42f * smoothstep01(v_stom - 0.002f, v_stom + 0.005f, v);
+    lf.fissure_h = (pillow_crest * 0.56f - (g1 * 0.62f + g2 * 0.22f) * (0.48f + 0.52f * pillow) * lo_lip_w +
                     g3 * 0.03f) * lf.vermilion_01 - lf.stomion_ao * 0.36f;
   }
   const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0105f)) / 0.0095f, 2.0f)) *
@@ -573,7 +573,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                  sulcus_pri * (0.175f + 0.055f * nose_relief + 0.36f * p.elastosis_01) -
                  sulcus_sec * (0.075f + 0.025f * nose_relief + 0.16f * p.elastosis_01) +
                  micro_pebble * 0.008f * hi_res_w) * micro_zone_amp +
-                cheek_langer * (0.048f + 0.028f * age_01) + fore_langer * (0.032f + 0.022f * age_01) + lid_micro_folds;
+                cheek_langer * (0.028f + 0.024f * age_01) + fore_langer * (0.026f + 0.022f * age_01) + lid_micro_folds;
       // Phase H19/H25 Luminous Clean Forehead/Cheek Relief + Crisp Natural Lower-Lid Crease Shadowing!
       const float youth_clean_occ = 1.0f - 0.54f * (1.0f - nose_relief) * (1.0f - p.elastosis_01);
       float occ = 1.0f - (sulcus_pri * (0.20f + 0.14f * nose_relief + 0.28f * p.elastosis_01) +
@@ -606,7 +606,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       }
 
       // --- 5. Vermilion Lip Relief + Raised White Roll + Philtrum Columns + Mentolabial Sulcus ---
-      h += lip.fissure_h * 0.56f + lip.white_roll_01 * 0.24f;
+      h += lip.fissure_h * 0.88f + lip.white_roll_01 * 0.24f;
       // Subtle twin vertical philtral columns descending from nasal base to Cupid's bow peaks (8K Panel 2!)
       const float phil_v = smoothstep01(0.382f, 0.402f, v) * (1.0f - smoothstep01(0.435f, 0.455f, v));
       const float phil_ridge = (std::exp(-std::pow((adu - 0.0112f) / 0.0044f, 2.0f)) -
@@ -616,7 +616,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float ml_sulc = std::exp(-std::pow((v - (0.296f + adu * adu * 6.5f)) / 0.0072f, 2.0f)) *
                             (1.0f - smoothstep01(0.022f, 0.048f, adu)) * non_lip;
       h -= ml_sulc * 0.24f;
-      occ *= (1.0f - clamp01(-lip.fissure_h) * 0.18f - ml_sulc * 0.10f);
+      occ *= (1.0f - clamp01(-lip.fissure_h) * 0.28f - ml_sulc * 0.10f);
       // Do NOT add dark lash-tint `px_foll_ao` under lower lip (prevents charcoal chin smudge in 8K Col 5!)
       occ = clamp01(occ + lip.white_roll_01 * 0.10f);
 
@@ -630,11 +630,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                smoothstep01(0.019f, 0.032f, adu) * (1.0f - smoothstep01(0.090f, 0.106f, adu));
       const float lid_pillow = std::exp(-std::pow((v - (lid_arc_v - 0.0085f)) / 0.0058f, 2.0f)) *
                                smoothstep01(0.024f, 0.038f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
-      // Phase H25 True 3D Sculpted Supratarsal Crease & Luminous Rounded Pretarsal Dome (kills painted brown eye-stripe!)
+      // Phase H25/H28 Crisp Sculpted Supratarsal Double-Eyelid Fold & Luminous Pretarsal Dome (zero eyeshadow bar!)
       const float pt_pleat = std::sin((adu - 0.052f) * 940.0f + wx * 24.0f) * lid_pillow * (1.0f - lid_crease * 0.7f);
-      h += lid_pillow * 0.42f + pt_pleat * 0.09f - lid_crease * 1.25f;
-      occ *= (1.0f - lid_crease * 0.58f - std::max(0.0f, -pt_pleat) * 0.08f);
-      px_foll_ao += lid_crease * 0.04f;  // Natural anatomical fold shadow ONLY (ZERO painted brown eyeshadow bar!)
+      h += lid_pillow * 0.48f + pt_pleat * 0.09f - lid_crease * 1.55f;
+      occ *= (1.0f - lid_crease * 0.70f - std::max(0.0f, -pt_pleat) * 0.08f);
+      px_foll_ao += lid_crease * 0.09f;  // Natural anatomical fold shadow ONLY (ZERO painted brown eyeshadow bar!)
       px_sebum_add += lid_pillow * 0.24f;
 
       // Subtle soft feathered follicular brow-bed skin shadow synced to arched 3D-projected brow UV (Hannah vs lifted arched Kira!)
@@ -747,10 +747,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       if (has_hero_mac && !h_spot_eu.empty()) {
         const float sp_eu = static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f) * non_lip;
         const float sp_ph = static_cast<float>(h_spot_ph[idx]) * (0.45f / 255.0f) * non_lip;
-        // Phase H27 Selective Lively Amber Ephelides across Hannah's Nose Bridge & Cheek Apples (clean forehead & chin!)
+        // Phase H27+K15 Lively Amber Ephelides across Hannah's & Kira's Nose Bridge & Sunlit Cheek Apples!
         const float han_fr_zone = 0.65f + 0.65f * clamp01(nose_bridge_m * 1.10f + nose_tip_m * 0.75f + medial_cheek_m * 1.05f + malar_m * 0.70f);
-        mel += sp_eu * (p.is_kira_1to1 ? 3.85f : (2.15f * han_fr_zone));
-        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.00f : (2.35f * han_fr_zone)) - mac_d_ven * 1.20f * non_lip;
+        mel += sp_eu * (p.is_kira_1to1 ? 4.65f : (2.15f * han_fr_zone));
+        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.55f : (2.35f * han_fr_zone)) - mac_d_ven * 1.20f * non_lip;
         const float micro_env = clamp01(mac_f_dens) * non_lip * (1.0f - 0.88f * periorb_m);
         if (micro_env > 0.03f && (p.freckle_01 > 0.05f || p.is_kira_1to1)) {
           const float f_warp_u = u + (n_med - 0.5f) * 0.006f + (n_fin - 0.5f) * 0.002f;
@@ -764,7 +764,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                ? std::pow(1.0f - smoothstep01(0.0f, 0.36f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.40f + 0.60f * vf4.cell_id)
                                : 0.0f;
           const float cloud_m = smoothstep01(0.34f, 0.74f, fbm2(f_warp_u * 78.0f, f_warp_v * 78.0f, p.seed + 1049u, 3)) * 0.28f;
-          const float k_m_gain = p.is_kira_1to1 ? 0.44f : 0.15f;
+          const float k_m_gain = p.is_kira_1to1 ? 0.54f : 0.15f;
           mel += clamp01(b3 * 0.46f + b4 * 0.18f + cloud_m) * micro_env * k_m_gain * std::max(0.55f, mel_shield);
           if (p.is_kira_1to1) {
             pheo_bal += clamp01(b3 * 0.38f + b4 * 0.26f) * micro_env * 0.18f;
@@ -834,7 +834,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                   std::exp(-std::pow((v - 0.352f) / 0.044f, 2.0f)) * non_lip;
       const float eryth_mottle = (fbm2(u * 21.0f + 4.3f, v * 21.0f - 2.1f, p.seed + 1423u, 3) - 0.5f) *
                                  (has_hero_mac ? 0.12f : 0.22f) * non_lip;
-      const float malar_hb_w = p.is_hannah_1to1 ? 0.08f : (p.is_kira_1to1 ? 0.20f : 0.21f);
+      const float malar_hb_w = p.is_hannah_1to1 ? 0.08f : (p.is_kira_1to1 ? 0.29f : 0.21f);
       float hb = 0.45f + (n_mac - 0.5f) * (has_hero_mac ? 0.08f : 0.16f) + (n_med - 0.5f) * (has_hero_mac ? 0.065f : 0.11f) +
                  (n_fin - 0.5f) * (has_hero_mac ? 0.020f : 0.048f) + eryth_mottle - perioral_halo * 0.014f * vasc_vis +
                  (has_hero_mac ? ((mac_d_hb - (p.is_kira_1to1 ? 0.04f : 0.14f) * mac_env) * 0.62f * non_lip) : 0.0f) +
@@ -1048,13 +1048,16 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           px_foll_ao += (0.32f + 0.44f * dot_b) * b_zone * dark_b;
         }
       }
-      // Soft feathered directional hair-stroke eyebrow follicular bed synced cleanly beneath Phase H14 1:1 3D brows!
+      // Phase H28/K15 Soft feathered hair-stroke eyebrow follicular bed synced 1:1 beneath Hannah & lifted arched Kira brows!
       const float t_br = clamp01((adu - 0.018f) / 0.074f);
-      const float br_arc_v = (p.is_male ? 0.641f : ((p.is_hannah_1to1 || p.is_kira_1to1) ? 0.640f : 0.628f)) + asym_brow_v * side_sgn +
-                             (p.is_male
-                                  ? (0.010f * std::sin(t_br * kPi * 0.84f) - 0.008f * t_br * t_br)
-                                  : (0.0115f * std::sin(std::pow(t_br, 0.92f) * kPi * 0.78f) - 0.003f * t_br * t_br - 0.002f * (1.0f - t_br) * (1.0f - t_br)));
-      const float br_h = (p.is_male ? 0.0115f : 0.0076f) * (1.0f - 0.52f * t_br * t_br);
+      const float br_arc_v = p.is_male
+                                 ? (0.641f + asym_brow_v * side_sgn + 0.010f * std::sin(t_br * kPi * 0.84f) - 0.008f * t_br * t_br)
+                                 : ((p.is_hannah_1to1 || p.is_kira_1to1)
+                                        ? (brow_v_ref + asym_brow_v * side_sgn)
+                                        : (0.628f + asym_brow_v * side_sgn +
+                                           0.0115f * std::sin(std::pow(t_br, 0.92f) * kPi * 0.78f) -
+                                           0.003f * t_br * t_br - 0.002f * (1.0f - t_br) * (1.0f - t_br)));
+      const float br_h = (p.is_male ? 0.0115f : (p.is_kira_1to1 ? 0.0062f : 0.0072f)) * (1.0f - 0.52f * t_br * t_br);
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
                            smoothstep01(0.016f, 0.032f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));

@@ -263,18 +263,18 @@ void synthesize_optical_eye_atlas(
         // OR Phase K1 1:1 Kira Neumann rich warm olive-amber-hazel iris (`kira_iris_grid.png`!):
         // golden-cinnamon braided collarette (`rn 0.22..0.54`) -> luminous olive-amber radial stroma (`0.54..0.82`)!
         if (p.is_kira_1to1) {
-          // Phase K7 Rich Warm Chestnut-Umber-Amber Hazel Iris (`Iris 2K` macro 1:1 — fixes chartreuse green cast!):
-          // Deep espresso-umber crypt floor -> warm chestnut-honey braided radial trabeculae -> muted dark-olive outer rim!
+          // Phase K7/K15 Deep Muted Smoky Olive-Umber-Hazel Iris (`Iris 2K` & 6-zone Panel 5 1:1 — kills chartreuse glow!):
+          // Deep espresso-umber crypt floor -> warm chestnut-olive braided trabeculae -> dark smoky charcoal-olive rim!
           const float k_coll = (1.0f - smoothstep01(0.42f, 0.68f, rn)) * smoothstep01(0.14f, 0.26f, rn);
-          const float k_olive = smoothstep01(0.62f, 0.84f, rn) * (1.0f - smoothstep01(0.86f, 0.96f, rn));
-          const float k_fib = std::pow(fibers, 0.98f);
-          float kr = lerpf(0.011f, 0.148f, k_fib) * (1.0f + 0.42f * k_coll - 0.16f * k_olive);
-          float kg = lerpf(0.007f, 0.088f, k_fib) * (1.0f + 0.14f * k_coll + 0.10f * k_olive);
-          float kb = lerpf(0.002f, 0.019f, k_fib) * (1.0f - 0.34f * k_coll + 0.04f * k_olive);
-          const float k_crest = (col_crest * 0.72f + arch_bridge * 0.44f) * 0.115f;
-          cr_c = std::min(0.32f, kr + k_crest * 0.92f);
-          cg_c = std::min(0.21f, kg + k_crest * 0.56f);
-          cb_c = std::min(0.06f, kb + k_crest * 0.12f);
+          const float k_olive = smoothstep01(0.58f, 0.84f, rn) * (1.0f - smoothstep01(0.86f, 0.96f, rn));
+          const float k_fib = std::pow(fibers, 1.05f);
+          float kr = lerpf(0.008f, 0.088f, k_fib) * (1.0f + 0.36f * k_coll - 0.20f * k_olive);
+          float kg = lerpf(0.006f, 0.064f, k_fib) * (1.0f + 0.12f * k_coll + 0.08f * k_olive);
+          float kb = lerpf(0.003f, 0.022f, k_fib) * (1.0f - 0.24f * k_coll + 0.06f * k_olive);
+          const float k_crest = (col_crest * 0.72f + arch_bridge * 0.44f) * 0.058f;
+          cr_c = std::min(0.20f, kr + k_crest * 0.88f);
+          cg_c = std::min(0.14f, kg + k_crest * 0.62f);
+          cb_c = std::min(0.05f, kb + k_crest * 0.22f);
         } else {
           const float sup_olive = smoothstep01(-0.25f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.56f, 0.78f, rn));
           const float het_m = clamp01(collarette * 0.66f + sup_olive * 0.44f) * amb_w * (0.68f + 0.32f * w2);

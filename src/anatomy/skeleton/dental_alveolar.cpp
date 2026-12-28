@@ -694,19 +694,19 @@ ProceduralBoneMesh build_ct_anchored_teeth(
       }
       const float wear_depth = 0.00110f * wear_01;
       const float wear_plane = tip_coord - wear_depth;
-      // Phase K12/K14 Seamless Level Youthful Maxillary Smile Arch (`ti 1..4`):
-      // Widens mesiodistal contact (+6.8..9.5%) to close CT interproximal gaps AND harmonizes lateral incisor /
-      // canine / premolar occlusal levels (`ti 1 +0.65 mm`, `ti 2 -1.35 mm`, `ti 3 -1.55 mm`, `ti 4 -1.35 mm`)
-      // so open Duchenne smiles show 8 even continuous pearly teeth (ZERO buck-tooth step!).
+      // Phase K12/K15 Seamless Level Youthful Maxillary Smile Arch (`ti 1..4`):
+      // Widens mesiodistal contact (+6.8..9.5%) to close CT interproximal gaps AND raises lateral incisors /
+      // canines / premolars (`ti 2 +1.45 mm`, `ti 3 +1.70 mm`, `ti 4 +1.50 mm` UPWARD into flush alignment with
+      // `ti 1` so ALL 8 anterior upper teeth fill the open smile cleanly with ZERO dark step above side teeth!).
       const Vec3 cej_c = xf.map_pt(td.cej_ctr[0], td.cej_ctr[1], td.cej_ctr[2]);
       const Vec3 lab_c = normalize({td.lab_dir[0] / xf.sx, 0.0f, td.lab_dir[2] / xf.sz});
       const Vec3 md_tang = normalize({-lab_c.z, 0.0f, lab_c.x});
       const float md_grow = (td.is_upper && td.ti_1to8 == 1) ? 0.068f
                           : ((td.is_upper && td.ti_1to8 >= 2 && td.ti_1to8 <= 4) ? 0.095f : 0.0f);
-      const float arch_y_level = (td.is_upper && td.ti_1to8 == 1) ?  0.00065f
-                               : (td.is_upper && td.ti_1to8 == 2) ? -0.00135f
-                               : (td.is_upper && td.ti_1to8 == 3) ? -0.00155f
-                               : (td.is_upper && td.ti_1to8 == 4) ? -0.00135f : 0.0f;
+      const float arch_y_level = (td.is_upper && td.ti_1to8 == 1) ? 0.00020f
+                               : (td.is_upper && td.ti_1to8 == 2) ? 0.00145f
+                               : (td.is_upper && td.ti_1to8 == 3) ? 0.00170f
+                               : (td.is_upper && td.ti_1to8 == 4) ? 0.00150f : 0.0f;
       out.positions.reserve(out.positions.size() + td.crown_pos.size());
       out.vertex_ao.reserve(out.vertex_ao.size() + nv);
       for (size_t i = 0; i < nv; ++i) {
