@@ -199,14 +199,14 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       // neutral 5600K daylight across viewer-left forehead, cheek, chin & front neck (`dL ~ 0` vs `v212 -52`!) while
       // keeping crisp natural shadow modeling on viewer-right (`Forehead_L ~ 215 -> Forehead_R ~ 145`)!
       const float wz = front_win ? (-1.10f + u1 * 1.78f) : (-3.15f + u1 * 1.95f);
-      const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
+      const float wy = opt.floor_y_m + 1.04f + u2 * 1.48f;
       const V3 win_pt{-0.88f, wy, wz};
       const V3 to_w = win_pt - hit_pos;
       const float d2 = std::max(0.04f, dot3(to_w, to_w));
       const float d = std::sqrt(d2);
       const V3 dir = to_w * (1.0f / d);
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
-      constexpr float kWindowAreaM2 = 6.72f;
+      constexpr float kWindowAreaM2 = 5.99f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
       // Clean Neutral-Cool 5600K Northern European Window Daylight (`{6.45, 6.08, 5.96}`)
       const float sky_elev = smoothstep01(opt.floor_y_m + 1.15f, opt.floor_y_m + 2.05f, wy);

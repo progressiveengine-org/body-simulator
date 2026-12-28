@@ -438,9 +438,14 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_quad(out, {xL, floor_y, zB}, {xR, floor_y, zB}, {xR, yC, zB}, {xL, yC, zB},
            kClinicWallPlaster, 4.0f, 3.0f, 0.98f);
   add_quad(out, {xR, floor_y, zB}, {xR, floor_y, zF}, {xR, yC, zF}, {xR, yC, zB},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.64f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.44f);
   add_quad(out, {xR, floor_y, zF}, {xL, floor_y, zF}, {xL, yC, zF}, {xR, yC, zF},
-           kClinicWallPlaster, 4.0f, 3.0f, 0.28f);
+           kClinicWallPlaster, 4.0f, 3.0f, 0.24f);
+  // Subtle clean white clinic exam desk / bounce floor card ahead-below (`z = +0.55..+1.55, y = floor+0.78`)
+  // lifts shadowed anterior neck/submental area naturally (`v215` Neck_Front dL=-15.5 -> ~0!) outside portrait frustum!
+  add_quad(out, {-0.75f, floor_y + 0.78f, 0.65f}, {0.65f, floor_y + 0.78f, 0.65f},
+           {0.65f, floor_y + 0.78f, 1.65f}, {-0.75f, floor_y + 0.78f, 1.65f},
+           kClinicWhiteCabinet, 1.0f, 1.0f, 0.96f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
   // 3. LEFT WALL (`x = xL = -0.96 m`): Twin Tall Multi-Pane Putty-Framed Hospital Daylight Windows + Backlit Shadow Piers!
@@ -449,8 +454,8 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_box(out, xL - 0.12f, floor_y, -1.70f, xL + 0.08f, yC, -1.34f, kClinicWallPlaster, 0.5f, 0.64f);
   add_box(out, xL - 0.12f, floor_y,  1.85f, xL + 0.08f, yC, zF, kClinicWallPlaster, 0.5f, 0.64f);
 
-  const float win_y0 = floor_y + 0.88f;
-  const float win_y1 = floor_y + 2.54f;
+  const float win_y0 = floor_y + 1.02f;
+  const float win_y1 = floor_y + 2.52f;
   const std::array<std::array<float, 2>, 2> win_z = {{{-3.40f, -1.70f}, {-1.34f, 1.85f}}};
   for (const auto& wz : win_z) {
     add_quad(out, {xL - 0.06f, win_y0, wz[0]}, {xL - 0.06f, win_y0, wz[1]},

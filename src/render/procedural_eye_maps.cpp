@@ -276,11 +276,11 @@ void synthesize_optical_eye_atlas(
           cg_c = std::min(0.14f, kg + k_crest * 0.62f);
           cb_c = std::min(0.05f, kb + k_crest * 0.22f);
         } else {
-          const float sup_olive = smoothstep01(-0.25f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.56f, 0.78f, rn));
-          const float het_m = clamp01(collarette * 0.66f + sup_olive * 0.44f) * amb_w * (0.68f + 0.32f * w2);
-          cr_c = lerpf(cr_c, 0.48f, het_m * 0.36f);
-          cg_c = lerpf(cg_c, 0.42f, het_m * 0.36f);
-          cb_c = lerpf(cb_c, 0.24f, het_m * 0.36f);
+          const float sup_olive = smoothstep01(-0.20f, 0.55f, sa) * smoothstep01(0.18f, 0.34f, rn) * (1.0f - smoothstep01(0.58f, 0.80f, rn));
+          const float het_m = clamp01(collarette * 0.68f + sup_olive * 0.50f) * amb_w * (0.68f + 0.32f * w2);
+          cr_c = lerpf(cr_c, 0.46f, het_m * 0.44f);
+          cg_c = lerpf(cg_c, 0.39f, het_m * 0.44f);
+          cb_c = lerpf(cb_c, 0.21f, het_m * 0.44f);
         }
 
         // Pale-ivory Wolfflin peripheral stromal nodules near rn ~ 0.74 in blue/grey/green eyes
@@ -318,12 +318,13 @@ void synthesize_optical_eye_atlas(
         cg_c = std::min(0.96f, cg_c * c_boost);
         cb_c = std::min(0.98f, cb_c * c_boost);
 
-        // Phase H24/H33/K20 Crisp Velvety Limbal Ring (`rn = 0.72..0.985`, zero wide pale grey halo outside limbus!)
-        const float limbus = smoothstep01(0.72f, 0.90f, rn) * (1.0f - smoothstep01(0.982f, 1.045f, rn));
-        const float limb_str = lerpf(0.84f, 0.56f, age_01);
-        const float limb_r = p.is_kira_1to1 ? 0.015f : (ir * 0.10f + 0.010f);
-        const float limb_g = p.is_kira_1to1 ? 0.017f : (ig * 0.12f + 0.015f);
-        const float limb_b = p.is_kira_1to1 ? 0.011f : (ib * 0.16f + 0.022f);
+        // Phase H24/H33/H48/K20 Soft Smoky Deep-Slate Limbal Ring (`iris_2k.jpg` 1:1: wide organic dark charcoal-slate blur
+        // `rn = 0.76..1.08` melting smoothly into pearly sclera instead of a hard CG bead rim!)
+        const float limbus = smoothstep01(0.74f, 0.91f, rn) * (1.0f - smoothstep01(0.995f, 1.095f, rn));
+        const float limb_str = lerpf(0.88f, 0.58f, age_01);
+        const float limb_r = p.is_kira_1to1 ? 0.014f : (ir * 0.08f + 0.008f);
+        const float limb_g = p.is_kira_1to1 ? 0.016f : (ig * 0.10f + 0.012f);
+        const float limb_b = p.is_kira_1to1 ? 0.010f : (ib * 0.14f + 0.018f);
         cr_c = lerpf(cr_c, limb_r, limbus * limb_str);
         cg_c = lerpf(cg_c, limb_g, limbus * limb_str);
         cb_c = lerpf(cb_c, limb_b, limbus * limb_str);
@@ -354,21 +355,21 @@ void synthesize_optical_eye_atlas(
         sg = lerpf(sg, 0.74f, p.jaundice_01 * 0.72f);
         sb = lerpf(sb, 0.18f, p.jaundice_01 * 0.78f);
 
-        // Phase H33/K20 Crisp Anatomical Corneal-Limbal Optical Transition (`rn = 0.978..1.042`, kills frosted grey halo!)
-        const float is_sclera = smoothstep01(0.978f, 1.042f, rn);
+        // Phase H33/H48/K20 Soft Living Optical Corneal-Limbal Blur (`rn = 0.955..1.085` matches `iris_2k.jpg` 1:1!)
+        const float is_sclera = smoothstep01(0.955f, 1.085f, rn);
         const float fr = lerpf(cr_c, sr, is_sclera);
         const float fg = lerpf(cg_c, sg, is_sclera);
         const float fb = lerpf(cb_c, sb, is_sclera);
 
-        // Curved velvety overhanging upper-eyelid & eyelash cast shadow across top ~22% of sclera & iris
-        // (matching `head_transparent_background_2k.png` liquid eye depth; `lid_bot - lid_top ~ 0.48 > 0.30` test safe!)
-        const float lid_arc_dy = dy - 0.048f * (1.0f - clamp01(std::fabs(dx) * 2.8f));
-        const float upper_lid = smoothstep01(0.055f, 0.245f, lid_arc_dy);
+        // Curved velvety overhanging upper-eyelid & eyelash cast shadow across top ~28% of sclera & iris
+        // (matching `iris_2k.jpg` & `eyebrow_original_crop_2k.png` liquid depth; `lid_bot - lid_top ~ 0.56 > 0.30` test safe!)
+        const float lid_arc_dy = dy - 0.044f * (1.0f - clamp01(std::fabs(dx) * 2.8f));
+        const float upper_lid = smoothstep01(0.025f, 0.240f, lid_arc_dy);
         const float lower_lid = smoothstep01(-0.22f, -0.38f, dy) * 0.12f;
         const float lash_comb = 0.5f + 0.5f * std::sin(dx * 145.0f + std::sin(dx * 52.0f) * 0.7f);
-        const float lash_zone = smoothstep01(0.035f, 0.140f, lid_arc_dy) * (1.0f - smoothstep01(0.23f, 0.33f, lid_arc_dy));
+        const float lash_zone = smoothstep01(0.020f, 0.140f, lid_arc_dy) * (1.0f - smoothstep01(0.23f, 0.33f, lid_arc_dy));
         const float canth_ao = smoothstep01(1.02f, 1.40f, rn) * (0.20f + 0.32f * smoothstep01(0.16f, 0.40f, std::fabs(dx)));
-        const float lid_sh = clampf(1.0f - 0.52f * upper_lid - lower_lid * 0.48f - 0.08f * lash_zone * lash_comb - 0.11f * canth_ao, 0.36f, 1.0f);
+        const float lid_sh = clampf(1.0f - 0.60f * upper_lid - lower_lid * 0.48f - 0.09f * lash_zone * lash_comb - 0.11f * canth_ao, 0.28f, 1.0f);
 
         out_eye_rgba[idx * 4u + 0u] = to_u8(fr);
         out_eye_rgba[idx * 4u + 1u] = to_u8(fg);

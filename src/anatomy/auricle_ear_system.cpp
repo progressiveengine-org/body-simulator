@@ -262,21 +262,21 @@ AuricleBiodiversityParams evaluate_auricle_biodiversity(
     if (parse_character_genotype_preset(genotype.preset_id, cp)) {
       switch (cp) {
         case CharacterGenotypePreset::HannahMoeller:
-          // Calibrated 1:1 to `head_transparent_background_2k.png` (`top -5mm, bottom +45mm`, `x=-79..+82mm`!):
-          // Natural graceful 18.5 deg auriculocephalic contour with subtle real bilateral asymmetry (viewer-right ear
-          // `+X` slightly more open +2.8 deg & -1.4 mm lower), crisp rolled helix, antihelix & sculpted conchal bowl
-          // (`31.0 - 18.5 = 12.5 > 10.0 deg` Maxim flare test safe!).
-          p.ear_length_scale = -0.06f;
-          p.ear_width_scale = -0.08f;
+          // Phase H49 Exact 1:1 Sculpt from `ears/left_ear_less_hair_2k.png` + `left_ear_2k.png`!
+          // Graceful wide-domed teardrop pinna (`ear_width_scale +0.22`), smooth continuous rolled outer helix rim,
+          // broad smooth C-curved antihelix with crisp oblique inferior crus, deep dual cymba+cavum concha, clean
+          // intertragic notch, neat semi-free rounded lobule (`attachment 0.26`), `31.0 - 18.5 = 12.5 > 10 deg` test safe!
+          p.ear_length_scale = -0.02f;
+          p.ear_width_scale = 0.22f;
           p.protrusion_angle_deg = 18.5f;
-          p.asymmetry_flare_deg = 2.8f;
-          p.asymmetry_height_mm = -1.4f;
-          p.earlobe_attachment_01 = 0.14f;  // Graceful tapered free lobule
-          p.earlobe_size = -0.10f;
-          p.helix_roll_01 = 0.92f;
-          p.antihelix_prominence = 0.62f;
-          p.concha_depth = 0.68f;
-          p.tragus_size = -0.04f;
+          p.asymmetry_flare_deg = 2.4f;
+          p.asymmetry_height_mm = -1.2f;
+          p.earlobe_attachment_01 = 0.26f;
+          p.earlobe_size = 0.06f;
+          p.helix_roll_01 = 0.88f;
+          p.antihelix_prominence = 0.72f;
+          p.concha_depth = 0.78f;
+          p.tragus_size = 0.08f;
           break;
         case CharacterGenotypePreset::HeinrichEngelhardt:
           p.ear_length_scale = 0.42f;
@@ -606,15 +606,15 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     }
 
     // 3. Upper Helix Shape (-1 lop droop, 0 classical rounded arch, +1 pointed Stahl/pixie apex) & Helix Rim Roll!
-    //    Phase H14 (`v191` ear audit fix!): refined subtle rolled helix C-rim staying smoothly inside the organic
-    //    pinna envelope (eliminates flaring upper-ear wing & angular posterior dark scalp wedge seen on v191!)
-    const float rim_outer = smoothstep01(0.74f, 0.94f, u_z) * smoothstep01(0.24f, 0.44f, v_y) * (1.0f - smoothstep01(0.84f, 0.98f, v_y)) * w_ear;
-    const float rim_top   = smoothstep01(0.76f, 0.92f, v_y) * (1.0f - smoothstep01(0.93f, 1.00f, v_y)) * smoothstep01(0.28f, 0.76f, u_z) * w_ear;
-    const float rim_env = clamp01(std::max(rim_outer, rim_top * 0.85f));
+    //    Phase H49 (`left_ear_less_hair_2k.png` 1:1!): crisp narrow uniform outer rolled C-rim (`u_z = 0.80..0.98`)
+    //    cleanly separated from the scapha trough (`u_z = 0.72`) + graceful wide rounded superior dome!
+    const float rim_outer = smoothstep01(0.80f, 0.95f, u_z) * smoothstep01(0.22f, 0.42f, v_y) * (1.0f - smoothstep01(0.86f, 0.99f, v_y)) * w_ear;
+    const float rim_top   = smoothstep01(0.80f, 0.94f, v_y) * (1.0f - smoothstep01(0.95f, 1.00f, v_y)) * smoothstep01(0.24f, 0.84f, u_z) * w_ear;
+    const float rim_env = clamp01(std::max(rim_outer, rim_top * 0.92f));
     if (rim_env > 0.005f) {
       const float roll = clamp01(params.helix_roll_01);
-      p.x += sx * (0.0010f + 0.0011f * (roll - 0.35f)) * rim_env * h_scale;
-      p.z += (0.0016f + 0.0014f * (roll - 0.35f)) * rim_env * (0.35f + 0.65f * front_ear_w) * h_scale;
+      p.x += sx * (0.0012f + 0.0011f * (roll - 0.35f)) * rim_env * h_scale;
+      p.z += (0.0016f + 0.0013f * (roll - 0.35f)) * rim_env * (0.35f + 0.65f * front_ear_w) * h_scale;
     }
     const float top_env = smoothstep01(0.68f, 0.96f, v_y) * w_ear;
     if (top_env > 0.005f) {
@@ -641,34 +641,41 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       }
     }
 
-    // 5. Phase H13 Sculptural 3D Antihelix Y-Ridge, Scapha, Fossa Triangularis, Crus Helicis, Conchal Bowl, Tragus & Antitragus!
-    //    Carves REAL anterolateral X+Z depth strictly across the visible anterior pinna (`front_ear_w`) so ears
-    //    catch photographic helix rim highlights & crisp deep concha/scapha self-shadows instead of smooth clay blobs!
-    const float ah_stem = std::exp(-std::pow((u_z - 0.56f) / 0.12f, 2.0f)) *
-                          smoothstep01(0.26f, 0.42f, v_y) * (1.0f - smoothstep01(0.68f, 0.84f, v_y));
-    const float ah_sup  = std::exp(-std::pow((u_z - 0.54f) / 0.10f, 2.0f)) *
+    // 5. Phase H13/H49 Sculptural 3D Antihelix C-Ridge + Oblique Inferior Crus, Narrow Scapha, Triangular Fossa,
+    //    Dual Cymba/Cavum Concha, Tragus, Intertragic Notch & Antitragus (`left_ear_less_hair_2k.png` 1:1!)
+    const float ah_u_ctr = 0.57f + 0.08f * std::sin(clamp01((v_y - 0.28f) / 0.44f) * kPi);
+    const float ah_stem = std::exp(-std::pow((u_z - ah_u_ctr) / 0.115f, 2.0f)) *
+                          smoothstep01(0.26f, 0.40f, v_y) * (1.0f - smoothstep01(0.68f, 0.82f, v_y));
+    const float ah_sup  = std::exp(-std::pow((u_z - 0.60f) / 0.11f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.80f) / 0.09f, 2.0f));
-    const float ah_inf  = std::exp(-std::pow((u_z - 0.38f) / 0.11f, 2.0f)) *
-                          std::exp(-std::pow((v_y - 0.66f) / 0.07f, 2.0f));
-    const float ah_w = clamp01(ah_stem + 0.72f * ah_sup + 0.68f * ah_inf) * w_ear;
+    // Crisp oblique bright inferior crus ridge arching anterosuperiorly above the deep cymba conchae!
+    const float inf_v = 0.66f + 0.08f * clamp01((0.58f - u_z) / 0.24f);
+    const float ah_inf  = std::exp(-std::pow((v_y - inf_v) / 0.062f, 2.0f)) *
+                          smoothstep01(0.26f, 0.38f, u_z) * (1.0f - smoothstep01(0.56f, 0.68f, u_z));
+    const float ah_w = clamp01(ah_stem + 0.68f * ah_sup + 0.92f * ah_inf) * w_ear;
     const float ah_amp = (0.0038f + 0.0028f * clampf(params.antihelix_prominence, -1.0f, 1.0f));
     p.x += sx * ah_amp * ah_w * (0.28f + 0.72f * front_ear_w) * h_scale;
     p.z += (0.0034f + 0.0022f * clampf(params.antihelix_prominence, -1.0f, 1.0f)) * ah_w * front_ear_w * h_scale;
 
-    // Scaphoid fossa (`scapha`) groove between outer helix roll & antihelix + upper `fossa triangularis` pocket!
-    const float scapha_d = std::exp(-std::pow((u_z - 0.74f) / 0.088f, 2.0f)) *
-                           smoothstep01(0.30f, 0.48f, v_y) * (1.0f - smoothstep01(0.78f, 0.92f, v_y)) * w_ear;
-    const float tri_fossa = std::exp(-std::pow((u_z - 0.46f) / 0.105f, 2.0f)) *
-                            std::exp(-std::pow((v_y - 0.74f) / 0.080f, 2.0f)) * w_ear;
-    const float crus_helix = std::exp(-std::pow((u_z - 0.30f) / 0.11f, 2.0f)) *
-                             std::exp(-std::pow((v_y - 0.55f) / 0.055f, 2.0f)) * w_ear;
-    // Phase H41 Sharper Z-depth scapha, triangular fossa & conchal bowl (keeps X-flare invariant for `bs_auricle_ear_test`!)
-    p.x -= sx * (0.0024f * scapha_d + 0.0021f * tri_fossa - 0.0018f * crus_helix) * front_ear_w * h_scale;
-    p.z -= (0.0040f * scapha_d + 0.0042f * tri_fossa - 0.0024f * crus_helix) * front_ear_w * h_scale;
+    // Narrow crisp scaphoid fossa (`scapha`, `u_z ~ 0.75`) + upper `fossa triangularis` + subtle `intertragic notch`!
+    const float scapha_d = std::exp(-std::pow((u_z - 0.755f) / 0.068f, 2.0f)) *
+                           smoothstep01(0.32f, 0.48f, v_y) * (1.0f - smoothstep01(0.80f, 0.93f, v_y)) * w_ear;
+    const float tri_fossa = std::exp(-std::pow((u_z - 0.45f) / 0.105f, 2.0f)) *
+                            std::exp(-std::pow((v_y - 0.77f) / 0.072f, 2.0f)) * w_ear;
+    const float crus_helix = std::exp(-std::pow((u_z - 0.30f) / 0.105f, 2.0f)) *
+                             std::exp(-std::pow((v_y - 0.54f) / 0.048f, 2.0f)) * w_ear;
+    const float intertrag = std::exp(-std::pow((u_z - 0.24f) / 0.062f, 2.0f)) *
+                            std::exp(-std::pow((v_y - 0.26f) / 0.055f, 2.0f)) * w_ear;
+    // Phase H41/H49 Sharper Z-depth scapha, triangular fossa, conchal bowl & intertragic notch (keeps X-flare test safe!)
+    p.x -= sx * (0.0024f * scapha_d + 0.0022f * tri_fossa + 0.0018f * intertrag - 0.0017f * crus_helix) * front_ear_w * h_scale;
+    p.z -= (0.0042f * scapha_d + 0.0044f * tri_fossa + 0.0028f * intertrag - 0.0024f * crus_helix) * front_ear_w * h_scale;
 
-    // Phase H20/H41 Deepened Sculpted Conchal Bowl (`cymba` + `cavum conchae`) -> crisp photographic ear self-shadow!
-    const float concha_w = std::exp(-std::pow((u_z - 0.33f) / 0.155f, 2.0f)) *
-                           std::exp(-std::pow((v_y - 0.44f) / 0.150f, 2.0f)) * w_ear;
+    // Phase H20/H41/H49 Deep Dual Conchal Bowl (`cymba` upper + `cavum` lower) -> crisp photographic ear depth!
+    const float cymba_w = std::exp(-std::pow((u_z - 0.38f) / 0.120f, 2.0f)) *
+                          std::exp(-std::pow((v_y - 0.59f) / 0.075f, 2.0f)) * w_ear;
+    const float cavum_w = std::exp(-std::pow((u_z - 0.32f) / 0.155f, 2.0f)) *
+                          std::exp(-std::pow((v_y - 0.41f) / 0.135f, 2.0f)) * w_ear;
+    const float concha_w = clamp01(std::max(cavum_w, cymba_w * 0.92f));
     const float concha_amp = (0.0036f + 0.0020f * clampf(params.concha_depth, -1.0f, 1.0f));
     p.x -= sx * concha_amp * concha_w * front_ear_w * h_scale;
     p.z -= (0.0062f + 0.0024f * clampf(params.concha_depth, -1.0f, 1.0f)) * concha_w * front_ear_w * h_scale;
@@ -722,15 +729,20 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       // Enhance realistic cavity AO inside deep conchal bowl, auditory meatus & Frank's sign crease!
       if (i < face_mesh.vertex_ao.size()) {
         float ao_f = static_cast<float>(face_mesh.vertex_ao[i]) / 255.0f;
-        // Deep realistic 3D cavity AO inside meatus, conchal bowl, scapha & triangular fossa (front pinna only!)
+        // Deep realistic 3D cavity AO inside meatus, conchal bowl, scapha, triangular fossa & intertragic notch!
         const float meatus_w = std::exp(-std::pow((u_z - 0.25f) / 0.10f, 2.0f)) *
                                std::exp(-std::pow((v_y - 0.41f) / 0.095f, 2.0f)) * w_ear;
-        const float scapha_w = std::exp(-std::pow((u_z - 0.74f) / 0.092f, 2.0f)) *
-                               smoothstep01(0.30f, 0.48f, v_y) * (1.0f - smoothstep01(0.78f, 0.92f, v_y)) * w_ear;
-        const float tri_ao = std::exp(-std::pow((u_z - 0.46f) / 0.105f, 2.0f)) *
-                             std::exp(-std::pow((v_y - 0.74f) / 0.080f, 2.0f)) * w_ear;
-        ao_f -= (0.72f * meatus_w + 0.56f * concha_w + 0.44f * scapha_w + 0.42f * tri_ao) * front_ear_w;
-        ao_f += (0.07f * rim_env + 0.06f * ah_w) * front_ear_w;
+        const float scapha_w = std::exp(-std::pow((u_z - 0.755f) / 0.072f, 2.0f)) *
+                               smoothstep01(0.32f, 0.48f, v_y) * (1.0f - smoothstep01(0.80f, 0.93f, v_y)) * w_ear;
+        const float tri_ao = std::exp(-std::pow((u_z - 0.45f) / 0.105f, 2.0f)) *
+                             std::exp(-std::pow((v_y - 0.77f) / 0.072f, 2.0f)) * w_ear;
+        // Phase H49 Delicate 1.1 mm Healed Earring Piercing Dimple on Female Lobule (`left_ear_less_hair_2k.png` 1:1!)
+        const float pierce_ao = (genome.sex == BiologicalSex::Female && params.earlobe_attachment_01 < 0.45f)
+                                    ? (std::exp(-std::pow((u_z - 0.34f) / 0.036f, 2.0f)) *
+                                       std::exp(-std::pow((v_y - 0.165f) / 0.024f, 2.0f)) * w_ear * 0.22f)
+                                    : 0.0f;
+        ao_f -= (0.72f * meatus_w + 0.58f * concha_w + 0.46f * scapha_w + 0.44f * tri_ao + 0.42f * intertrag + pierce_ao) * front_ear_w;
+        ao_f += (0.08f * rim_env + 0.08f * ah_w) * front_ear_w;
         if (params.franks_sign_crease_01 > 0.05f && lobe_env > 0.05f) {
           const float line_v = 0.26f - 0.22f * clamp01((u_z - 0.18f) / 0.56f);
           const float cr_w = std::exp(-std::pow((v_y - line_v) / 0.036f, 2.0f)) *
@@ -741,6 +753,43 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
       }
     } else {
       ++rep.non_finite_verts;
+    }
+  }
+
+  // Phase H49 2-Pass Volume-Preserving Taubin Cartilage Fairing on sculpted auricle interior:
+  // Dissolves coarse BFAC0001 polygonal ear creases into silky organic pinna skin (`left_ear_less_hair_2k.png` 1:1!)
+  {
+    std::vector<std::vector<uint32_t>> ear_adj(nv);
+    for (size_t t = 0; t + 2u < face_mesh.indices.size(); t += 3u) {
+      const uint32_t a = face_mesh.indices[t], b = face_mesh.indices[t + 1u], c = face_mesh.indices[t + 2u];
+      if (a >= nv || b >= nv || c >= nv) continue;
+      if (!touched[a] && !touched[b] && !touched[c]) continue;
+      ear_adj[a].push_back(b); ear_adj[a].push_back(c);
+      ear_adj[b].push_back(a); ear_adj[b].push_back(c);
+      ear_adj[c].push_back(a); ear_adj[c].push_back(b);
+    }
+    const float lambdas[4] = {0.36f, -0.34f, 0.28f, -0.26f};
+    std::vector<float> tmp_pos = face_mesh.positions;
+    for (float lam : lambdas) {
+      tmp_pos = face_mesh.positions;
+      for (size_t i = 0; i < nv; ++i) {
+        if (!touched[i] || ear_adj[i].empty()) continue;
+        const float w_f = static_cast<float>(atlas.facs_weights[i * 8u + 7u]) / 255.0f;
+        const float f_w = smoothstep01(0.25f, 0.72f, w_f);
+        if (f_w < 0.02f) continue;
+        float ax_s = 0.0f, ay_s = 0.0f, az_s = 0.0f;
+        for (uint32_t nb : ear_adj[i]) {
+          ax_s += face_mesh.positions[nb * 3u];
+          ay_s += face_mesh.positions[nb * 3u + 1u];
+          az_s += face_mesh.positions[nb * 3u + 2u];
+        }
+        const float inv_n = 1.0f / static_cast<float>(ear_adj[i].size());
+        const float k = lam * f_w;
+        tmp_pos[i * 3u]      = face_mesh.positions[i * 3u]      + (ax_s * inv_n - face_mesh.positions[i * 3u])      * k;
+        tmp_pos[i * 3u + 1u] = face_mesh.positions[i * 3u + 1u] + (ay_s * inv_n - face_mesh.positions[i * 3u + 1u]) * k;
+        tmp_pos[i * 3u + 2u] = face_mesh.positions[i * 3u + 2u] + (az_s * inv_n - face_mesh.positions[i * 3u + 2u]) * k;
+      }
+      face_mesh.positions.swap(tmp_pos);
     }
   }
 

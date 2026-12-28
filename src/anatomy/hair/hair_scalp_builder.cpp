@@ -209,10 +209,9 @@ void HairBuildState::build_scalp_layer() {
       }
     }
 
-    // Phase H45 Exact 4-View High-Occiput Ponytail Anchor (`right_side_body_swimsuit_8k.png` + `back_body_swimsuit_8k.png` 1:1!):
-    // Black matte elastic sits cleanly centered on the upper-rear occiput (`y = +56 mm`, ~38 mm above ear helix rim!)
+    // Phase H45/H48 Exact 4-View High-Occiput Ponytail Anchor synced to rounded posterior parietal/occipital skull!
     const V3 tie_pt = (cfg.gather == GatherKind::HighPonytail)
-                          ? (head_c + V3{0.004f * h_scale, 0.056f * h_scale, -0.106f * h_scale})
+                          ? (head_c + V3{0.004f * h_scale, 0.048f * h_scale, -0.094f * h_scale})
                           : ((cfg.gather == GatherKind::HighMessyBun)
                                  ? (head_c + V3{0.0f, 0.106f * h_scale, -0.044f * h_scale})
                                  : ((cfg.gather == GatherKind::SideBraid)
@@ -312,9 +311,9 @@ void HairBuildState::build_scalp_layer() {
                                           ? (rand_signed(seed + 23u) * 0.0068f * h_scale * std::sin(t * kPi * 0.92f))
                                           : 0.0f;
             const float clump_pull = (cfg.gather == GatherKind::HighPonytail && !is_flyaway && !is_cross_strand)
-                                         ? (-lock_frac * 0.0036f * (1.0f - 0.55f * front_z_w) * h_scale * std::sin(t * kPi * 0.90f))
+                                         ? (-lock_frac * 0.0062f * (1.0f - 0.45f * front_z_w) * h_scale * std::sin(t * kPi * 0.90f))
                                          : 0.0f;
-            const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0030f + std::cos(t * 2.2f * kPi + phi_w * 4.0f) * 0.0022f) *
+            const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0034f + std::cos(t * 2.2f * kPi + phi_w * 4.0f) * 0.0026f) *
                                     ((cfg.gather == GatherKind::HighPonytail) ? 1.0f : 1.6f) * h_scale * std::sin(t * kPi);
             const float diag_part = (cfg.gather == GatherKind::HighPonytail)
                                         ? (diag_conv + lock_wave + clump_pull + cross_drift)
@@ -327,10 +326,11 @@ void HairBuildState::build_scalp_layer() {
                                 h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, -0.0026f * left_sweep_w * std::sin(t * kPi * 0.72f) * h_scale, 0.0f} + side_v * weave;
             const float top_apex = smoothstep01(head_c.y + 0.072f * h_scale, head_c.y + 0.105f * h_scale, q.y);
-            // Phase H41/H45 Cohesive Salon Crown Ribbon Ridges + Sleek Supra-Auricular Ponytail Contour!
+            // Phase H41/H45/H48 Sculpted 3D Macro Salon Ribbon Ridges (`lock_crest 4.2 mm` -> distinct sunlit honey-blonde
+            // crests & shaded inter-clump valleys across the crown, matching `v215` Midline Split REF 1:1!)
             const float lock_loft = (cfg.gather == GatherKind::HighPonytail && !is_flyaway)
-                                        ? ((lock_crest * 0.00210f - 0.00025f + 0.00320f * top_apex +
-                                            (is_cross_strand ? 0.00045f : 0.0f)) * std::sin(t * kPi * 0.92f))
+                                        ? ((lock_crest * 0.00420f - 0.00040f + 0.00440f * top_apex +
+                                            (is_cross_strand ? 0.00085f : 0.0f)) * std::sin(t * kPi * 0.92f))
                                         : 0.0f;
             const float clr = std::max(0.00028f,
                                        ((cfg.gather == GatherKind::HighPonytail ? 0.00034f : 0.0012f) +
@@ -618,11 +618,10 @@ void HairBuildState::build_scalp_layer() {
           const auto smp = !scalp_samp.empty()
                                ? scalp_samp.sample(seed, f_pos, f_nrm, atlas->follicles.data(), 0u)
                                : SurfaceSample{f_pos[scalp_verts[ui % scalp_verts.size()]], f_nrm[scalp_verts[ui % scalp_verts.size()]], 1.0f, scalp_verts[ui % scalp_verts.size()]};
-          // Set coarse under-volume roots 3.8 mm back behind Hannah's anterior forehead hairline so lush silky
-          // blonde coverage closes vertical pink scalp slits while keeping the hairline edge finely feathered!
+          // Phase H49 Organic Staggered Anterior Hairline Setback (`+-6.5 mm` dissolves ruler-straight profile forehead edge!)
           const float front_set_u = is_ponytail_sleek_under
-                                        ? (smoothstep01(head_c.z + 0.026f * h_scale, head_c.z + 0.064f * h_scale, smp.pos.z) *
-                                           (0.0020f + 0.0018f * rand01(seed + 17u)) * h_scale)
+                                        ? (smoothstep01(head_c.z + 0.020f * h_scale, head_c.z + 0.064f * h_scale, smp.pos.z) *
+                                           (-0.0020f + 0.0095f * rand01(seed + 17u)) * h_scale)
                                         : 0.0f;
           const V3 up_back_u = norm3(V3{0.0f, 0.42f, -0.90f} - smp.nrm * dot3(V3{0.0f, 0.42f, -0.90f}, smp.nrm));
           V3 rp = (cfg.gather != GatherKind::None || is_kira_waves)
@@ -702,6 +701,11 @@ void HairBuildState::build_scalp_layer() {
           const float clump_rad = (0.0038f + 0.0022f * rand01(gseed + 19u)) * gather_cohesion * (1.0f - 0.38f * hair_wet) *
                                   (1.0f - 0.36f * front_edge) * h_scale;
           const float lock_twist = rand_signed(gseed + 23u) * (0.65f + 1.45f * eff_curl);
+          // Phase H48 Macro-Ribbon Balayage Highlight Coherence (15 distinct sunlit golden vs deeper bronde ribbons across crown!)
+          const float g_phi = std::atan2(g_root.x, g_root.z - head_c.z + 1e-4f);
+          const float macro_balayage = is_ponytail_sleek
+                                           ? (0.12f * std::sin(g_phi * 15.0f + 0.4f) + 0.06f * std::cos(g_phi * 31.0f - 0.8f))
+                                           : 0.0f;
           for (int ci = 0; ci < children_per_guide; ++ci) {
             const uint32_t cseed = gseed ^ static_cast<uint32_t>((ci + 1) * 374761393u);
             const bool is_fly = (ci >= children_per_guide - 2 && rand01(cseed + 4u) < cfg.flyaway_frac * 2.1f);
@@ -709,7 +713,7 @@ void HairBuildState::build_scalp_layer() {
                               static_cast<float>(children_per_guide) * 2.0f * kPi;
             const float cr0 = clump_rad * (0.32f + 0.68f * std::sqrt(rand01(cseed + 2u)));
             const float len_frac = is_fly ? 1.0f : (0.84f + 0.16f * rand01(cseed + 3u));
-            const float child_lum = rand_signed(cseed + 7u) * (is_ponytail_sleek ? 0.21f : 0.13f);
+            const float child_lum = macro_balayage + rand_signed(cseed + 7u) * (is_ponytail_sleek ? 0.14f : 0.13f);
             // Subtle secondary sub-clump split near tips (feathers locks into fine salon wisps instead of blunt ends!)
             const float tip_splay = rand_signed(cseed + 13u) * 0.0016f * h_scale;
 
@@ -1035,12 +1039,14 @@ void HairBuildState::build_scalp_layer() {
           for (size_t i = 0; i < nv; ++i) {
             const V3& p = f_pos[i];
             // Exclude ONLY the actual protruding ear pinna cartilage, NEVER the scalp triangle above the helix root!
-            const bool on_pinna_cart = (std::fabs(p.x) > ear_x_root + 0.0012f * h_scale &&
-                                        p.y >= ear_min_y - 0.0015f * h_scale && p.y <= ear_max_y - 0.0025f * h_scale &&
+            // Note: BFAC0001 `ear_max_y` from `facs_weights[7]` sits ~16 mm above the physical helix apex, so lower
+            // `above_ear` by -24 mm (`ear_max_y - 0.024f`) to seal the last supra-auricular bare pocket 100%!
+            const bool on_pinna_cart = (std::fabs(p.x) > ear_x_root + 0.0020f * h_scale &&
+                                        p.y >= ear_min_y - 0.0015f * h_scale && p.y <= ear_max_y - 0.012f * h_scale &&
                                         p.z >= ear_z_post - 0.0015f * h_scale && p.z <= ear_z_ant + 0.0010f * h_scale);
             if (on_pinna_cart) continue;
-            const bool above_ear = (p.y >= ear_max_y - 0.006f * h_scale && p.z <= ear_z_ant + 0.028f * h_scale);
-            const bool behind_ear = (p.z <= ear_z_post + 0.005f * h_scale && p.y >= ear_min_y - 0.006f * h_scale);
+            const bool above_ear = (p.y >= ear_max_y - 0.024f * h_scale && p.z <= ear_z_ant + 0.032f * h_scale);
+            const bool behind_ear = (p.z <= ear_z_post + 0.006f * h_scale && p.y >= ear_min_y - 0.006f * h_scale);
             if (std::fabs(p.x) > 0.026f * h_scale &&
                 p.y <= ear_max_y + 0.068f * h_scale &&
                 p.z >= ear_z_post - 0.072f * h_scale &&

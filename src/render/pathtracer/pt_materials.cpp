@@ -363,9 +363,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float upper_lip_w = smoothstep01(0.348f, 0.358f, hit.v_uv);
         const float stom_roll_w = std::exp(-std::pow((hit.v_uv - 0.349f) / 0.0036f, 2.0f));
         const float lo_under_w  = (1.0f - smoothstep01(0.312f, 0.326f, hit.v_uv));
-        const float lip_grad_mul = (1.0f - 0.34f * upper_lip_w) * (1.0f - 0.56f * stom_roll_w) * (1.0f - 0.08f * lo_under_w);
-        // Phase H45/H47 Cool Dusty Rose-Mauve Female Lip Chromaticity (`v215` 4x Lips Audit: shifts orange-terracotta -> REF cool rose-pink G~B!)
-        const V3 fem_lip = lerp3(V3{0.82f, 0.40f, 0.56f}, V3{0.82f, 0.37f, 0.68f}, blonde_01);
+        const float lip_grad_mul = (1.0f - 0.38f * upper_lip_w) * (1.0f - 0.56f * stom_roll_w) * (1.0f - 0.08f * lo_under_w);
+        // Phase H45/H47/H49 Cool Dusty Rose-Mauve Female Lip Chromaticity (`v216` 4x Lips: shifts upper lip fully cool rose!)
+        const V3 fem_lip = lerp3(V3{0.80f, 0.39f, 0.60f}, V3{0.78f, 0.36f, 0.72f}, blonde_01);
         const V3 fair_lip = lerp3(fem_lip, V3{0.80f, 0.54f, 0.56f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.010f, 0.006f, 0.014f},
                         skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
@@ -602,10 +602,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
   if (m == M::IrisBlue) {
     sp.cls = BsdfClass::WetMucosa;
     const V3 iris_base = clamp_v3({opt.face.iris_color[0], opt.face.iris_color[1], opt.face.iris_color[2]}, 0.03f, 0.95f);
-    // Phase H41 Bright Clinic Daylight Pupillary Constriction (`0.78x` on `ClinicHannah` matches REF small daylight pupil!)
+    // Phase H48 Exact 1:1 REF Clinic Pupil Aperture (`v215` 2K Eye Audit: removes 0.78x over-constriction -> exact REF ~0.305!)
     const float raw_pupil_r = std::clamp((opt.face.pupil_state[0] > 0.05f) ? opt.face.pupil_state[0] : opt.face.iris_params[0],
                                          0.118f, 0.755f);
-    const float pupil_r = (opt.env_preset == PtEnvPreset::ClinicHannah) ? std::max(0.145f, raw_pupil_r * 0.78f) : raw_pupil_r;
+    const float pupil_r = (opt.env_preset == PtEnvPreset::ClinicHannah)
+                              ? std::clamp(raw_pupil_r * 1.06f, 0.285f, 0.340f)
+                              : raw_pupil_r;
     const float du = hit.u_uv - 0.5f;
     const float dv = hit.v_uv - 0.5f;
     const float r_norm = std::clamp(std::hypot(du, dv) / 0.34f, 0.0f, 1.45f);
@@ -789,8 +791,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
         const V3 male_brow{0.165f, 0.118f, 0.074f};
-        // Phase H42/H46/H47 Cool Deep Natural Ash-Brown Hannah Brow Core (`v215` Brow_L/R dL=+29 -> deep rich ash-brown!)
-        const V3 female_brow = lerp3(V3{0.044f, 0.030f, 0.020f}, V3{0.048f, 0.034f, 0.024f}, ash_blonde);
+        // Phase H42/H46/H49 Soft Natural Ash-Taupe Hannah Brow Core (`v216` 4x Eye: softens charcoal-dark -> REF soft ash-brown!)
+        const V3 female_brow = lerp3(V3{0.044f, 0.030f, 0.020f}, V3{0.072f, 0.052f, 0.036f}, ash_blonde);
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.56f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);

@@ -185,12 +185,36 @@ void apply_hannah_1to1_vertex_sculpt(
             0.00240f * comm_pkt - 0.00210f * mentolab + 0.00440f * chin_pad) * h_scale;
   }
 
-  // 5. Phase H42/H44/H45 Front + Left-Profile Cyan-Contour Calibrated Upright Feminine Forehead Dome (`+9.2 mm Z`),
-  //    Soft Concave Bridge & Petite Rounded Nose Tip (`v214_hannah_side_profile_audit.png` 1:1!)
-  const float fh_dome = smoothstep01(-0.105f * h_scale, -0.056f * h_scale, dy_eye) *
-                        (1.0f - smoothstep01(-0.022f * h_scale, 0.004f * h_scale, dy_eye)) *
-                        (1.0f - smoothstep01(0.032f * h_scale, 0.070f * h_scale, ax)) * ant_mask;
-  p.z += 0.0092f * fh_dome * h_scale;
+  // Phase H48 Exact 3D Orthognathic Sagittal Profile Sculpt (`v215_hannah_side_TRUE_ALIGNED.png` mm-calibrated!):
+  // Purely sagittal (+Z & submental +Y) so front 1:1 silhouette stays invariant while locking BOTH left & right
+  // side profiles millimeter-for-millimeter onto the cyan REF alpha contour:
+  //   - Upper lip (+5.2 mm Z), Lower lip (+8.6 mm Z), Pogonion chin (+13.2 mm Z, closes -14.8 mm retrusion!),
+  //   - Lower hanging chin pouch lifted +4.2 mm Y cleanly onto REF horizontal submental shelf!
+  if (ant_mask > 0.05f && p.z > head_c.z - 0.016f * h_scale && dy_eye > 0.040f * h_scale && dy_eye < 0.132f * h_scale) {
+    const float z_ant_w = smoothstep01(head_c.z - 0.016f * h_scale, head_c.z + 0.022f * h_scale, p.z) * (1.0f - w_ear);
+    const float lat_w_prof = 1.0f - smoothstep01(0.036f * h_scale, 0.068f * h_scale, ax);
+    const float up_lip_prof = std::exp(-std::pow((dy_eye - 0.058f * h_scale) / (0.012f * h_scale), 2.0f));
+    const float lo_lip_prof = std::exp(-std::pow((dy_eye - 0.075f * h_scale) / (0.013f * h_scale), 2.0f));
+    const float chin_prof   = std::exp(-std::pow((dy_eye - 0.098f * h_scale) / (0.018f * h_scale), 2.0f));
+    const float dz_ortho = (0.0052f * up_lip_prof + 0.0086f * lo_lip_prof + 0.0132f * chin_prof) *
+                           z_ant_w * lat_w_prof * ant_mask * h_scale;
+    p.z += dz_ortho;
+    // Lift lower sagging chin underside (`dy_eye = +98..+122 mm`) cleanly +4.2 mm onto REF submental horizontal shelf!
+    const float chin_bot_lift = smoothstep01(0.094f * h_scale, 0.108f * h_scale, dy_eye) *
+                                (1.0f - smoothstep01(0.118f * h_scale, 0.132f * h_scale, dy_eye)) *
+                                smoothstep01(head_c.z + 0.018f * h_scale, head_c.z + 0.048f * h_scale, p.z) *
+                                (1.0f - smoothstep01(0.026f * h_scale, 0.054f * h_scale, ax)) * w_head_zone;
+    p.y += 0.0042f * chin_bot_lift * h_scale;
+  }
+
+  // 5. Phase H42/H44/H45/H48 Front + Left-Profile Cyan-Contour Calibrated Upright Feminine Forehead Dome (+14.5 mm Z),
+  //    Glabella Bridge Fill (+3.2 mm Z), Soft Concave Bridge & Petite Rounded Nose Tip (`v215_hannah_side_TRUE_ALIGNED` 1:1!)
+  const float fh_dome = smoothstep01(-0.112f * h_scale, -0.056f * h_scale, dy_eye) *
+                        (1.0f - smoothstep01(-0.014f * h_scale, 0.010f * h_scale, dy_eye)) *
+                        (1.0f - smoothstep01(0.036f * h_scale, 0.074f * h_scale, ax)) * ant_mask;
+  const float glab_fill = std::exp(-std::pow((dy_eye - 0.004f * h_scale) / (0.015f * h_scale), 2.0f)) *
+                          (1.0f - smoothstep01(0.016f * h_scale, 0.036f * h_scale, ax)) * ant_mask;
+  p.z += (0.0145f * fh_dome + 0.0034f * glab_fill) * h_scale;
   const float nose_lift_h = std::exp(-std::pow((dy_eye - 0.044f * h_scale) / (0.019f * h_scale), 2.0f)) *
                             (1.0f - smoothstep01(0.018f * h_scale, 0.036f * h_scale, ax)) * ant_mask;
   p.y += 0.0018f * nose_lift_h * h_scale;
@@ -218,22 +242,48 @@ void apply_hannah_1to1_vertex_sculpt(
                            std::exp(-std::pow((dy_eye - 0.0435f * h_scale) / (0.0078f * h_scale), 2.0f)) * ant_mask;
   p.x -= sx * 0.00065f * alar_w_fix * h_scale;  // Petite rounded European `+-18 mm` alar wings matching 4x Nose REF!
 
-  // 6. Phase H17 Exact 10mm-Grid Ear Pinna Tuck (`±77 mm -> REF ±72 mm`) & Lobe Seat (`+52 mm -> REF +46 mm`!)
-  //    Include ALL 314 posterior-pinna BFAC0001 vertices (`|x|>71 mm, z=-45..+4 mm`) so rear ear wall moves WITH front ear!
+  // 6. Phase H17/H48 Exact 3D Ear Seat (`v215_hannah_side_TRUE_ALIGNED` 50/50 Overlay: moves entire pinna + smooth
+  //    C2 26 mm periauricular transition +10.5 mm FORWARD in +Z and +5.5 mm UP in +Y -> locks ear 1:1 on BOTH
+  //    front AND side profiles simultaneously while keeping zero polygon creases!)
   const float post_ear_w = smoothstep01(0.071f * h_scale, 0.077f * h_scale, ax) *
                            smoothstep01(eye_y - 0.076f * h_scale, eye_y - 0.060f * h_scale, p.y) *
                            (1.0f - smoothstep01(eye_y + 0.008f * h_scale, eye_y + 0.022f * h_scale, p.y)) *
                            smoothstep01(head_c.z - 0.052f * h_scale, head_c.z - 0.036f * h_scale, p.z) *
                            (1.0f - smoothstep01(head_c.z + 0.002f * h_scale, head_c.z + 0.012f * h_scale, p.z));
   const float w_ear_all = std::max(w_ear, post_ear_w);
-  if (w_ear_all > 0.02f && st.opt.auricle.preset == AuricleBiodiversityPreset::AutoFromCharacter) {
-    const float ear_lo = (1.0f - smoothstep01(eye_y - 0.048f * h_scale, eye_y - 0.012f * h_scale, p.y)) * w_ear_all;
-    p.y += (-0.0012f * w_ear_all + 0.0022f * ear_lo) * h_scale;
-    p.x -= sx * (0.0086f * w_ear_all + 0.0018f * ear_lo) * h_scale;
+  if (st.opt.auricle.preset == AuricleBiodiversityPreset::AutoFromCharacter) {
+    // Smooth C2 periauricular envelope so moving the ear +10.5 mm Z / +5.5 mm Y never pinches adjacent temple/mastoid skin!
+    const float ear_env_y = smoothstep01(eye_y - 0.092f * h_scale, eye_y - 0.064f * h_scale, p.y) *
+                            (1.0f - smoothstep01(eye_y + 0.016f * h_scale, eye_y + 0.044f * h_scale, p.y));
+    const float ear_env_z = smoothstep01(head_c.z - 0.074f * h_scale, head_c.z - 0.044f * h_scale, p.z) *
+                            (1.0f - smoothstep01(head_c.z + 0.006f * h_scale, head_c.z + 0.032f * h_scale, p.z));
+    const float ear_env_x = smoothstep01(0.050f * h_scale, 0.070f * h_scale, ax);
+    const float ear_shift_w = std::max(w_ear_all, ear_env_x * ear_env_y * ear_env_z * 0.92f);
+    if (ear_shift_w > 0.01f) {
+      p.z += 0.0105f * ear_shift_w * h_scale;
+      p.y += 0.0055f * ear_shift_w * h_scale;
+    }
+    if (w_ear_all > 0.02f) {
+      const float ear_lo = (1.0f - smoothstep01(eye_y - 0.048f * h_scale, eye_y - 0.012f * h_scale, p.y)) * w_ear_all;
+      p.y += (-0.0006f * w_ear_all + 0.0014f * ear_lo) * h_scale;
+      p.x -= sx * (0.0086f * w_ear_all + 0.0018f * ear_lo) * h_scale;
+    }
   }
-  // Phase H45 Exact 3D Crown Vault Height (`v214` Front + Side Cyan Overlay: removes -8.5 mm squash & lifts +2.0 mm -> exact REF -114 mm!)
+  // Phase H45/H48 Exact 3D Crown Vault Height + Posterior Parietal/Occipital Rounding (`v215_hannah_side_TRUE_ALIGNED`!):
+  // Keeps frontal crown `-117 mm` 100% intact (`z >= head_c.z`) while gently tucking the over-elongated posterior-upper
+  // BFAC0001 parietal/occipital dome (`z < head_c.z - 5 mm, y > eye_y + 25 mm`) -11.5 mm down & +13.5 mm forward
+  // to match Hannah's graceful rounded profile skull contour 1:1!
   const float crown_comp = smoothstep01(eye_y + 0.044f * h_scale, eye_y + 0.118f * h_scale, p.y);
   p.y += 0.0020f * crown_comp * w_head_zone * h_scale;
+  const float post_occ_w = smoothstep01(head_c.z - 0.004f * h_scale, head_c.z - 0.072f * h_scale, p.z) *
+                           smoothstep01(eye_y + 0.028f * h_scale, eye_y + 0.096f * h_scale, p.y) * w_head_zone;
+  p.y -= 0.0115f * post_occ_w * h_scale;
+  p.z += 0.0135f * post_occ_w * h_scale;
+  // Subtle posterior parietal lateral taper (`back_body_8k.png` 50/50 overlay: slims broad rear skull -4.8 mm/side!)
+  const float post_lat_w = smoothstep01(head_c.z - 0.012f * h_scale, head_c.z - 0.068f * h_scale, p.z) *
+                           smoothstep01(0.042f * h_scale, 0.072f * h_scale, ax) *
+                           smoothstep01(eye_y - 0.020f * h_scale, eye_y + 0.055f * h_scale, p.y) * (1.0f - w_ear_all) * w_head_zone;
+  p.x -= sx * 0.0048f * post_lat_w * h_scale;
 }
 
 void apply_kira_1to1_vertex_sculpt(

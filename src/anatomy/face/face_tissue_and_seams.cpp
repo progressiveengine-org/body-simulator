@@ -165,9 +165,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H37/H47/K24 Ultra-Flush 40-um Tangent Neck Collar Weld (`v215` left/right profile audit: eliminates
-          // the last faint 0.5 mm grazing collar shadow hairline on lateral neck while keeping zero z-fighting!)
-          const V3 seated = best_tp + best_tn * (0.00004f * h_scale);
+          // Phase H49 Zero-Gap Tucked Collar Lip (`v216` right-profile audit: tucks the open boundary rim -0.25 mm cleanly
+          // INSIDE the solid unshrunk `Skin_IntegumentTorso` cylinder so ZERO triangle-chord gap opens into dark neck!)
+          const V3 seated = best_tp - best_tn * (0.00025f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
@@ -275,8 +275,8 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y_safe[static_cast<size_t>(bi)];
-            if (dy_ab > 0.0085f * h_scale) {
-              const float tw = smoothstep01(0.0085f * h_scale, 0.0240f * h_scale, dy_ab);
+            if (dy_ab > 0.0145f * h_scale) {
+              const float tw = smoothstep01(0.0145f * h_scale, 0.0300f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

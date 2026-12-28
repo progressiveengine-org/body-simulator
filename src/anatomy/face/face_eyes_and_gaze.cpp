@@ -351,9 +351,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t wl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kWU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
-        const float x_off = s * (-0.0118f + 0.0236f * u) * st_scale;
+        const float x_off = s * (-0.0124f + 0.0244f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (-0.00340f - 0.00148f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float y_back = (-0.00305f - 0.00142f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
         const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + 0.00038f * st_scale;
         const float shelf_d = (0.00245f + 0.00060f * arc) * (0.72f + 0.28f * arc) * st_scale;
