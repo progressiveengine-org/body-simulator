@@ -499,6 +499,16 @@ void append_draped_garment(
         loc_jw_a[li] = 1.0f;
       }
     }
+    // Phase K25 Pure Thigh-Leg Skinning on Cutoff Denim Shorts Hem (`yh < 0.776f`): prevents stray pelvis (`0u`)
+    // weights on medial hem triangles from dragging a jagged notch when Kira lifts her right foot onto the skateboard!
+    if (gs.is_lower_garment && gs.frayed_denim_hem && (sub.pos[si].y / h_scale) < 0.776f) {
+      const uint8_t leg_j = (sub.pos[si].x >= 0.0f) ? 14u : 15u;
+      if (loc_jid_a[li] == 0u || loc_jid_b[li] == 0u) {
+        loc_jid_a[li] = leg_j;
+        loc_jid_b[li] = leg_j;
+        loc_jw_a[li] = 1.0f;
+      }
+    }
     const V3 p0 = sub.pos[si];
     const V3 n0 = sub.nrm[si];
     base_p[li] = p0;
@@ -1100,7 +1110,11 @@ void append_draped_garment(
       const float edge_ym = 0.5f * (pa.y + pb.y) / h_scale;
       const float edge_ax = 0.5f * (std::fabs(pa.x) + std::fabs(pb.x)) / h_scale;
       const float edge_zm = 0.5f * (pa.z + pb.z) / h_scale;
-      const bool skip_collar = (!gs.is_lower_garment && gs.collar_style != CollarStyle::None && edge_ym > 1.38f && edge_ax < 0.145f);
+      // Phase H38 Skip thick jagged flange extrusion along ALL upper neckline edges (including collarless sleeveless
+      // utility vests like Hannah's navy vest -> kills scalloped dark ruffles at bottom of `hannah_face_macro`!),
+      // open-front plackets, and V-neck openings!
+      const bool skip_collar = (!gs.is_lower_garment && edge_ym > 1.38f && edge_ax < 0.155f &&
+                                (gs.collar_style != CollarStyle::None || gs.open_front || gs.sleeve_min_y_h >= 1.9f));
       const bool skip_placket = (!gs.is_lower_garment && gs.open_front && edge_zm > 0.01f && edge_ym > gs.y_bottom_h + 0.015f);
       const bool skip_vneck = (!gs.is_lower_garment && gs.v_neck && edge_zm > 0.01f && edge_ym > 1.32f && edge_ax < 0.12f);
       if (skip_collar || skip_placket || skip_vneck || (!gs.is_lower_garment && gs.offset_m < 0.0018f)) {

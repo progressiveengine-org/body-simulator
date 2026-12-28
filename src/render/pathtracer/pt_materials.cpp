@@ -321,14 +321,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       foll_target = lerp3(foll_target, skin_col * lip_seam_tint, clamp01(lip_mask * 1.45f));
       foll_target = lerp3(foll_target, skin_col * beard_tint, beard_z * is_male);
       foll_target = lerp3(foll_target, brow_target, brow_z);
-      // Phase H19/K8 Strictly Darkening Hairline Root Shadow: deep espresso bed for brunettes (kills Kira hairline glow!)
-      // while keeping warm subtle golden-tan root blend on blondes (Hannah!)
-      const V3 scalp_tint = lerp3(V3{0.14f, 0.11f, 0.09f}, V3{0.84f, 0.78f, 0.70f}, blonde_01);
+      // Phase H19/H38/K8/K25 Strictly Darkening Hairline Root Shadow: deep espresso bed for brunettes & authentic warm
+      // honey-taupe root shadow on blondes (`{0.66,0.56,0.44}` kills pale pink top-left crown scalp flashes on Hannah!)
+      const V3 scalp_tint = lerp3(V3{0.14f, 0.11f, 0.09f}, V3{0.66f, 0.56f, 0.44f}, blonde_01);
       foll_target = lerp3(foll_target, skin_col * scalp_tint, scalp_z);
-      skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.82f + 0.14f * scalp_z) * neck_fade, 0.0f, 0.92f));
-      // Phase K15/K21 Deep Crown Scalp Root Shadowing strictly inside dark-hair canopy (`v > 0.822`, zero forehead smudge!)
-      const float crown_bed = smoothstep01(0.822f, 0.880f, hit.v_uv) * (1.0f - blonde_01);
-      skin_col = lerp3(skin_col, skin_col * V3{0.20f, 0.15f, 0.12f}, crown_bed * 0.76f);
+      skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.84f + 0.12f * scalp_z) * neck_fade, 0.0f, 0.94f));
+      // Phase K15/K21/K25 Deep Crown Scalp Root Shadowing + Narrow Parting Seal (`v > 0.782` inside `adu < 0.055`)
+      const float part_seal = smoothstep01(0.782f, 0.835f, hit.v_uv) * (1.0f - smoothstep01(0.036f, 0.062f, adu));
+      const float crown_bed = clamp01(std::max(smoothstep01(0.822f, 0.880f, hit.v_uv), part_seal)) * (1.0f - blonde_01);
+      skin_col = lerp3(skin_col, skin_col * V3{0.18f, 0.13f, 0.10f}, crown_bed * 0.80f);
 
       // Seamless C1 lower-neck collar chromophore transition into analytical `Skin_IntegumentTorso` (ZERO neck seam!)
       if (neck_fade < 0.995f) {

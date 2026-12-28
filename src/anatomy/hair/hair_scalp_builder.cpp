@@ -440,11 +440,14 @@ void HairBuildState::build_scalp_layer() {
             const float lay_clr = (0.0018f + cfg.lift_m * 0.72f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) +
                                    (is_flyaway ? 0.0025f : 0.0f)) * clr_scale * h_scale + lat_fluff;
             if (style == HairStylePreset::KiraWavyEspresso) {
-              // Phase K9/K19/K23 Authentic Voluminous Off-Center Side-Parted 2B Wavy Espresso Blowout (`portrait 2K` 1:1!):
-              // Lush lifted sunlit wave crown across viewer-LEFT & top-center (`+24.5 mm` loft!) + sleeker viewer-RIGHT!
-              const float left_arch = smoothstep01(0.034f * h_scale, -0.046f * h_scale, root_p.x) *
-                                      smoothstep01(head_c.y + 0.016f * h_scale, head_c.y + 0.070f * h_scale, root_p.y);
-              const float crown_loft = (0.0024f + 0.0245f * left_arch) * std::sin(std::min(1.0f, t * 2.0f) * kPi) * h_scale;
+              // Phase K9/K19/K23/K25 Authentic Voluminous Windswept 2B Espresso Blowout (`v209` 10mm RED=REF lock!):
+              // Bouncy sunlit top-left/center crown wave (`+34.5 mm` arch + `+10 mm` top lift -> closes +12 mm RED crown gap!)
+              const float left_arch = smoothstep01(0.038f * h_scale, -0.048f * h_scale, root_p.x) *
+                                      smoothstep01(head_c.y + 0.014f * h_scale, head_c.y + 0.068f * h_scale, root_p.y);
+              const float top_boost = smoothstep01(head_c.y + 0.056f * h_scale, head_c.y + 0.095f * h_scale, root_p.y) *
+                                      (1.0f - smoothstep01(0.030f * h_scale, 0.068f * h_scale, std::fabs(root_p.x)));
+              const float crown_loft = (0.0032f + 0.0335f * left_arch + 0.0105f * top_boost) *
+                                       std::sin(std::min(1.0f, t * 1.65f) * kPi) * h_scale;
               const float inv_steps = 1.0f / static_cast<float>(std::max(1, n_seg));
               const float lock_grp = std::floor(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 4.2f);
               const float grp_ph = lock_grp * 1.95f + curl_ph * 0.32f;
@@ -591,8 +594,8 @@ void HairBuildState::build_scalp_layer() {
           const float lat_fade = 1.0f - smoothstep01(0.058f, 0.082f, ax);
           const float temp_recess_c = is_kira_hl ? 0.0f : (0.0062f * smoothstep01(0.022f, 0.050f, ax) * (1.0f - smoothstep01(0.058f, 0.082f, ax)));
           const float left_soft = is_kira_hl ? 0.0f : (-0.0038f * smoothstep01(-0.012f, -0.054f, p.x / h_scale) * lat_fade);
-          // Phase K23 Graceful Rounded Oval Forehead Arch (`dx_khl` centered on midline, tapered at +-54 mm -> kills square temple corner!)
-          const float dx_khl = (p.x / h_scale) / 0.054f;
+          // Phase K23/K25 Graceful Narrower Oval Forehead Framing (`dx_khl / 0.050f` matches `v209` RED REF temple width!)
+          const float dx_khl = (p.x / h_scale) / 0.050f;
           const float oval_curve = (is_kira_hl
                                         ? (0.0265f * std::pow(clamp01(1.0f - dx_khl * dx_khl), 1.65f))
                                         : (0.0250f * std::pow(1.0f - smoothstep01(0.008f, 0.070f, ax), 1.12f) + temp_recess_c + left_soft)) * lat_fade;
@@ -607,7 +610,8 @@ void HairBuildState::build_scalp_layer() {
         const bool is_ponytail_sleek_under = (cfg.gather == GatherKind::HighPonytail);
         const bool is_kira_waves = (style == HairStylePreset::KiraWavyEspresso);
         const bool is_native_fine_under = (is_ponytail_sleek_under || is_kira_waves);
-        const size_t n_under = static_cast<size_t>(std::max(440.0f, (is_ponytail_sleek_under ? 1360.0f : (is_kira_waves ? 1240.0f : 960.0f)) * dens_sc));
+        // Phase H38 Dense Seamless Pulled-Back Blonde Crown Coverage (`1680` x 6 silky root fibers -> closes top-left scalp slit!)
+        const size_t n_under = static_cast<size_t>(std::max(440.0f, (is_ponytail_sleek_under ? 1680.0f : (is_kira_waves ? 1280.0f : 960.0f)) * dens_sc));
         for (size_t ui = 0; ui < n_under; ++ui) {
           const uint32_t seed = 0x104Du + static_cast<uint32_t>(ui * 747796405u);
           const auto smp = !scalp_samp.empty()
@@ -634,10 +638,12 @@ void HairBuildState::build_scalp_layer() {
               s_mat, 4u, 4u, 1.0f, 0.50f, 0.78f, rand_signed(seed + 11u) * 0.07f, !is_native_fine_under);
           if (is_native_fine_under && spine.size() >= 3u) {
             std::vector<V3> u_sp(spine.size());
-            for (int uf = 0; uf < 5; ++uf) {
+            const int n_uf = is_ponytail_sleek_under ? 6 : 5;
+            for (int uf = 0; uf < n_uf; ++uf) {
               const uint32_t us = seed ^ static_cast<uint32_t>((uf + 1) * 2654435761u);
-              const float u_ang = static_cast<float>(uf) * (2.0f * kPi / 5.0f) + rand01(us + 1u) * 1.1f;
-              const float u_off = (0.00115f + 0.00175f * rand01(us + 2u)) * h_scale;
+              const float u_ang = static_cast<float>(uf) * (2.0f * kPi / static_cast<float>(n_uf)) + rand01(us + 1u) * 1.1f;
+              const float u_off = (is_ponytail_sleek_under ? (0.00145f + 0.00215f * rand01(us + 2u))
+                                                           : (0.00115f + 0.00175f * rand01(us + 2u))) * h_scale;
               const float u_r = (0.000095f + 0.000060f * rand01(us + 3u)) * shaft_scale * h_scale;
               for (size_t k = 0; k < spine.size(); ++k) {
                 const V3 tg = norm3((k == 0u) ? (spine[1] - spine[0])

@@ -242,10 +242,10 @@ void HairBuildState::build_eyelashes_layer() {
               best_vi = static_cast<int32_t>(i);
             }
           } else {
-            // Phase H5 Exact Anterior Lower Eyelid Margin Lock (drops legacy `follicles >= 58u` band that sat 1.5 mm
-            // too low on BFAC0001 skin! Picks highest anterior lower-lid rim vertex right along the 1.6 mm waterline!)
+            // Phase H5/K25 Exact Anterior Lower Eyelid Margin Lock (ceiling `+0.4 mm` above `ey_ref` allows AU6-raised
+            // Duchenne-smiling lower lids like Kira's to seat lashes directly on the real rim instead of 1.5 mm below!)
             if (w_lo < 48u || w_lo <= w_up) continue;
-            if (f_pos[i].y > ey_ref - 0.0018f * hs || f_pos[i].y < ey_ref - 0.0115f * hs) continue;
+            if (f_pos[i].y > ey_ref + 0.0004f * hs || f_pos[i].y < ey_ref - 0.0115f * hs) continue;
             if (f_pos[i].z < ez_ref + 0.0040f * hs) continue;
             const float sc = (ey_ref - f_pos[i].y) - (f_pos[i].z - (ez_ref + 0.0108f * hs)) * 0.12f;
             if (sc < best_score) {
@@ -313,10 +313,10 @@ void HairBuildState::build_eyelashes_layer() {
         const size_t i1 = std::min(sm_pts.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
         const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
-        // Phase H14/H35/K15 Seat lower-lash roots cleanly on anterior lid skin (zero hovering roots on Hannah!)
+        // Phase H14/H35/K25 Seat lower-lash roots flush along the true anterior lower lid rim (zero hovering gap on Kira!)
         const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00010f) * h_scale
-                                     : ((is_kira_lashes ? 0.00028f : 0.00032f) * h_scale);
-        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : (is_kira_lashes ? 0.00110f : 0.00090f)) * h_scale};
+                                     : ((is_kira_lashes ? 0.00012f : 0.00032f) * h_scale);
+        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : (is_kira_lashes ? 0.00088f : 0.00090f)) * h_scale};
         const float lat_01 = u_pos;
         const float wing_boost = is_upper ? (1.0f + (is_kira_lashes ? 0.34f : 0.28f) * smoothstep01(0.58f, 0.94f, lat_01)) : 1.0f;
         // Phase H18 Delicate Short Medial-Corner Eyelash Feathering (`periocular_8k_vs_v193` Panel 1!):

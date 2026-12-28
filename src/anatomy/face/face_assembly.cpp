@@ -486,11 +486,11 @@ void FaceHeadState::build_oral_cavity_layer() {
   // Optional Stage 4.7 internal oral cavity: pink maxillary/mandibular gingiva arches + sculpted tongue (`LipMucosa`)
   // moving synchronously with `AU26` jaw drop so open-mouth & smile expressions show authentic oral anatomy!
   if (opt.include_oral_cavity) {
-    // Phase K24 Radiant 10-Tooth Duchenne Smile Arch (strictly for Kira Neumann when not in morph-topology mode):
+    // Phase K24 Radiant 10-Tooth Duchenne Smile Arch (strictly for Kira Neumann when preset identity is enabled):
     // Gently widens `UpperDentition16` & `LowerDentition16` laterally (+5.2%) and advances premolars +1.0 mm so
     // gleaming 1st/2nd premolars fill her wide 60 mm smile corners instead of disappearing behind canines!
     CharacterGenotypePreset oral_cp{};
-    const bool is_kira_smile = (!opt.preserve_morph_topology && opt.use_preset_identity &&
+    const bool is_kira_smile = (opt.use_preset_identity &&
                                 parse_character_genotype_preset(genotype.preset_id, oral_cp) &&
                                 oral_cp == CharacterGenotypePreset::KiraNeumann);
     if (is_kira_smile) {

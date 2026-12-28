@@ -278,15 +278,17 @@ void apply_kira_1to1_vertex_sculpt(
   p.y -= (0.0015f * k_tip + 0.0011f * k_col_hood) * h_scale;
   p.z += (0.0032f * k_tip + 0.0010f * k_col_hood) * h_scale;
 
-  // 3. Phase K18/K24 Authentic Warm Expressive Smiling Duchenne Almond Eyes (`v208` 1:1 portrait fix!):
-  //    Preserves warm joyful AU6 lower-orbicularis cheek cushion (+1.85 mm) while opening central upper lid (+0.45 mm)
-  //    so Kira's bright hazel-brown irises read warm and luminous instead of pinched shut!
-  const float k_oo = std::exp(-std::pow((ax - eye_x) / (0.0165f * h_scale), 2.0f)) *
+  // 3. Phase K18/K24/K25 Authentic Warm Expressive Smiling Duchenne Almond Eyes (`v209` Iris Macro 1:1!):
+  //    Preserves joyful AU6 cheek cushion (+1.85 mm) with a natural curved lower-lid arc (`-0.55 mm` center curve,
+  //    eliminating the flat straight horizontal knife-edge!) while opening central upper lid (+0.45 mm)!
+  const float k_oo = std::exp(-std::pow((ax - (eye_x + 0.0020f * h_scale)) / (0.0165f * h_scale), 2.0f)) *
                      std::exp(-std::pow((p.y - (eye_y - 0.0072f * h_scale)) / (0.0046f * h_scale), 2.0f)) * ant_mask;
+  const float k_lo_arc = std::exp(-std::pow((ax - eye_x) / (0.0072f * h_scale), 2.0f)) *
+                         std::exp(-std::pow((p.y - (eye_y - 0.0048f * h_scale)) / (0.0038f * h_scale), 2.0f)) * ant_mask;
   const float k_up_arch = std::exp(-std::pow((ax - eye_x) / (0.0125f * h_scale), 2.0f)) *
                           std::exp(-std::pow((p.y - (eye_y + 0.0042f * h_scale)) / (0.0048f * h_scale), 2.0f)) * ant_mask;
   p.z += 0.00175f * k_oo * h_scale;
-  p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) + 0.00045f * k_up_arch) * h_scale;
+  p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) - 0.00055f * k_lo_arc * w_lid_lo + 0.00045f * k_up_arch) * h_scale;
   // Phase K8/K18 Deep Crisp Hooded Supratarsal Double-Eyelid Fold & Overhanging Brow-Hood Cushion (`Iris 2K` 1:1!):
   {
     const float kx_arc = clamp01((ax - (eye_x - 0.014f * h_scale)) / (0.028f * h_scale));
