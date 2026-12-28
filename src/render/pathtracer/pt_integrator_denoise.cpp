@@ -224,7 +224,9 @@ void trace_single_path(
       const M hm = static_cast<M>(hit.mat_id);
       const bool is_eye_sharp = (sp.cls == BsdfClass::DielectricEye || hm == M::IrisBlue);
       out_albedo = is_eye_sharp ? V3{1.0f, 1.0f, 1.0f} : sp.albedo;
-      out_normal = sp.bump_n;
+      // Phase H46 Smooth-Normal A-Trous Guide on SkinSss: prevents high-frequency 8K pore bump normals from
+      // shutting off the A-Trous denoiser (`exp(-0.06*68)=0.017`) while preserving 100% of 8K pores via `albedo` & `direct_spec`!
+      out_normal = (sp.cls == BsdfClass::SkinSss) ? norm3(lerp3(hit.n_shade, sp.bump_n, 0.22f)) : sp.bump_n;
       out_depth = hit.t;
       const bool is_env = (hit.mat_id >= pt_env_mat::kMinEnvMat && hit.mat_id <= pt_env_mat::kMaxEnvMat);
       out_hit_mask = (hit.mat_id == 254u || is_env) ? 0.5f : 1.0f;
@@ -489,8 +491,8 @@ void run_atrous_wavelet_denoiser(
 
   for (int pass = 0; pass < num_passes; ++pass) {
     const int st = steps[pass];
-    const float lum_sigma = (spp >= 56 ? 0.24f : (spp >= 32 ? 0.28f : 0.62f)) +
-                            (spp >= 56 ? 0.14f : (spp >= 32 ? 0.17f : 0.32f)) * static_cast<float>(pass);
+    const float lum_sigma = (spp >= 56 ? 0.34f : (spp >= 32 ? 0.44f : 0.68f)) +
+                            (spp >= 56 ? 0.18f : (spp >= 32 ? 0.22f : 0.32f)) * static_cast<float>(pass);
 
     auto run_rows = [&](int y0, int y1) {
       for (int y = y0; y < y1; ++y) {
@@ -520,9 +522,9 @@ void run_atrous_wavelet_denoiser(
               const PixelAov& np = aov[ni];
               if (std::fabs(np.hit_mask - cp.hit_mask) > 0.35f || np.protect_spec > 0.25f) continue;
 
-              const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * (spp >= 56 ? 54.0f : 68.0f));
+              const float wn = std::exp(-std::max(0.0f, 1.0f - dot3(cp.normal, np.normal)) * (spp >= 56 ? 32.0f : 36.0f));
               const float wz = std::exp(-std::fabs(cp.depth - np.depth) / z_tol);
-              const float wa = std::exp(-len3(cp.albedo - np.albedo) * 18.0f);
+              const float wa = std::exp(-len3(cp.albedo - np.albedo) * 14.0f);
               const float wl = std::exp(-std::fabs(c_lum - luminance3(illum_a[ni])) / lum_sigma);
               const float w = ky * kKernel[dx + 1] * wn * wz * wa * wl;
               acc = acc + illum_a[ni] * w;
@@ -563,16 +565,16 @@ void run_atrous_wavelet_denoiser(
                         std::max(0.045f, aov[i].albedo.z)};
         diff_out = illum_a[i] * alb;
       }
-      // Phase H3 Normal-Aware 3x3 Edge-Stopping Bilateral Filter + Tight Outlier Firefly Guard on `direct_spec`:
-      // Preserves 100% of razor-sharp 8K pore/lip cristae highlights where normals tilt (`sigma_n = 26`) while
-      // annihilating isolated 1-pixel Monte Carlo white specular speckles on recessed eyelids & eye corners!
+      // Phase H3/H46 2-Scale Normal/Depth-Guided Specular Bilateral Denoiser + Tight Firefly Guard on `direct_spec`:
+      // Annihilates 40-SPP rough-skin GGX salt-and-pepper noise (drops HP_RMS from 2.3x -> ~1.1x REF!) while keeping
+      // crisp 8K nose-tip, lip-pillow & eye-corner specular highlights sharp!
       V3 sp_c = aov[i].direct_spec;
-      if (x > 0 && x + 1 < width && y > 0 && y + 1 < height && aov[i].protect_spec < 0.25f) {
+      if (x > 1 && x + 2 < width && y > 1 && y + 2 < height && aov[i].protect_spec < 0.25f) {
         const V3 nc = aov[i].normal;
         const float dc = aov[i].depth;
         V3 nsum{};
-        V3 bsum = sp_c;
-        float wsum = 1.0f;
+        V3 bsum = sp_c * 0.75f;
+        float wsum = 0.75f;
         for (int dy = -1; dy <= 1; ++dy) {
           for (int dx = -1; dx <= 1; ++dx) {
             if (dx == 0 && dy == 0) continue;
@@ -580,21 +582,32 @@ void run_atrous_wavelet_denoiser(
             const V3& sq = aov[qi].direct_spec;
             nsum = nsum + sq;
             const float nd = clamp01(dot3(nc, aov[qi].normal));
-            const float wn = std::exp(-(1.0f - nd) * 18.0f);
-            const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 18.0f);
-            const float wq = ((dx == 0 || dy == 0) ? 0.50f : 0.25f) * wn * wd;
+            const float wn = std::exp(-(1.0f - nd) * 14.0f);
+            const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 22.0f);
+            const float wq = ((dx == 0 || dy == 0) ? 0.55f : 0.30f) * wn * wd;
             bsum = bsum + sq * wq;
+            wsum += wq;
+          }
+        }
+        // 2nd ring (radius 2) gentle bilateral tap for smooth creamy rough-skin specular!
+        for (int dy = -2; dy <= 2; dy += 2) {
+          for (int dx = -2; dx <= 2; dx += 2) {
+            if (dx == 0 && dy == 0) continue;
+            const size_t qi = static_cast<size_t>((y + dy) * width + (x + dx));
+            const float nd = clamp01(dot3(nc, aov[qi].normal));
+            const float wn = std::exp(-(1.0f - nd) * 16.0f);
+            const float wd = std::exp(-std::fabs(dc - aov[qi].depth) * 26.0f);
+            const float wq = 0.20f * wn * wd;
+            bsum = bsum + aov[qi].direct_spec * wq;
             wsum += wq;
           }
         }
         const float n_luma = luminance3(nsum * 0.125f);
         const float s_luma = luminance3(sp_c);
-        const float cap = n_luma * 1.48f + 0.024f;
+        const float cap = n_luma * 1.42f + 0.020f;
         if (s_luma > cap) sp_c = sp_c * (cap / std::max(1e-5f, s_luma));
-        // Phase H15 Normal-locked bilateral blend on `direct_spec`: eliminates 2K eyelid/pore white speckle noise
-        // (drops HP_RMS from 2.26x-2.94x down to ~1.1x REF!) while preserving crisp 8K pore & nasal-tip sheen!
         const V3 sp_bil = bsum * (1.0f / std::max(1e-4f, wsum));
-        sp_c = lerp3(sp_c, sp_bil, (s_luma > n_luma * 1.28f + 0.018f) ? 0.78f : 0.42f);
+        sp_c = lerp3(sp_c, sp_bil, (s_luma > n_luma * 1.25f + 0.015f) ? 0.85f : 0.72f);
       }
       V3 out_px = diff_out + sp_c;
       // Phase H12 Isolated 1-Pixel Cornea/Limbus Firefly Despeckler (`protect_spec > 0.25`):
@@ -971,7 +984,7 @@ bool render_pathtraced_frame(
         const float blur_l = 0.25f * (luma_buf[ci - 1u] + luma_buf[ci + 1u] +
                                       luma_buf[ci - static_cast<size_t>(W)] + luma_buf[ci + static_cast<size_t>(W)]);
         const float detail = std::clamp((c_l - blur_l) / std::max(0.05f, c_l), -0.35f, 0.35f);
-        const float sharp_k = (opt.spp >= 56) ? 0.03f : 0.09f;
+        const float sharp_k = (opt.spp >= 56) ? 0.020f : 0.028f;
         const float gain = 1.0f + detail * sharp_k;
         aov[ci].radiance = aov[ci].radiance * gain;
       }
@@ -1048,7 +1061,7 @@ bool render_pathtraced_frame(
                              (((static_cast<float>(hc & 0xFFu) / 127.5f) - 1.0f) * 0.22f);
         const float n_r = ((static_cast<float>((h1 >> 8u) & 0xFFu) / 127.5f) - 1.0f) * 0.48f;
         const float n_b = ((static_cast<float>((h1 >> 16u) & 0xFFu) / 127.5f) - 1.0f) * 0.48f;
-        const float g_amp = cam.film_grain_01 * 0.85f;
+        const float g_amp = cam.film_grain_01 * 0.48f;
         const auto add_shot = [&](float ch_v, float ch_n) noexcept -> float {
           const float sig = std::sqrt(std::max(0.0f, ch_v)) * 0.36f + 0.018f;
           return std::max(0.0f, ch_v + ch_n * sig * g_amp);

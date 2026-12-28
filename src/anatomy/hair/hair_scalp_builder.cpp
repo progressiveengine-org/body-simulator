@@ -840,8 +840,8 @@ void HairBuildState::build_scalp_layer() {
             const uint32_t fseed = 0xF10Du + static_cast<uint32_t>(fi * 2246822519u);
             const auto smp = hairline_samp.sample(fseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
             const V3 back_t = norm3(V3{0.0f, 0.24f, -0.97f} - smp.nrm * dot3(V3{0.0f, 0.24f, -0.97f}, smp.nrm));
-            // Smooth staggered organic setback (`0.5..10.5 mm`) dissolves the hard hairline edge on pulled-back hair!
-            const float jitter_b = (0.0005f + 0.0100f * std::pow(rand01(fseed + 13u), 0.72f)) * h_scale;
+            // Smooth staggered organic setback (`0.5..14.5 mm`) dissolves hard anterior hairline step in profile!
+            const float jitter_b = (0.0005f + 0.0140f * std::pow(rand01(fseed + 13u), 0.76f)) * h_scale;
             V3 rp = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_t * jitter_b - smp.nrm * (0.00090f * h_scale);
             if (cfg.gather == GatherKind::HighPonytail) rp = collider.push_outside(rp, -0.00020f * h_scale);
             build_scalp_spine(smp.ref_vi, rp, fseed, false, 0.44f + 0.22f * rand01(fseed + 3u), spine);
@@ -1025,27 +1025,31 @@ void HairBuildState::build_scalp_layer() {
           }
         }
 
-        // Layer C2B (Phase H45 Dense Supra-Auricular & Retro-Auricular Glossy Ponytail Sweep):
-        // Uses a clean geometric hairline above & behind both ears (bypassing BFAC0001's sparse supra-auricular
-        // follicle hole visible in `v214_hero08_hannah_side_profile.png`!) to emit ~4,200 cohesive 68-96 um wavy
-        // curves sweeping seamlessly over the upper helix & up from the mastoid/nape straight into `tie_pt`!
+        // Layer C2B (Phase H45/H47 Dense Supra-Auricular & Retro-Auricular Glossy Ponytail Sweep):
+        // Uses a tight protruding-pinna-ONLY exclusion (bypassing BFAC0001's oversized `facs_ear > 16` zone that
+        // created a 20 mm triangular bare triangle directly above the ear helix in `v215_hero08_hannah_side_profile.png`!)
+        // to emit ~5,550 cohesive 68-96 um wavy curves sweeping seamlessly over the upper helix & nape into `tie_pt`!
         if (cfg.gather == GatherKind::HighPonytail) {
           std::vector<uint32_t> retro_v;
-          retro_v.reserve(1024u);
+          retro_v.reserve(1280u);
           for (size_t i = 0; i < nv; ++i) {
-            if (is_in_auricle_exclusion(static_cast<uint32_t>(i))) continue;
             const V3& p = f_pos[i];
-            const bool above_ear = (p.y >= ear_max_y - 0.004f * h_scale && p.z <= ear_z_ant + 0.020f * h_scale);
-            const bool behind_ear = (p.z <= ear_z_post + 0.004f * h_scale && p.y >= ear_min_y - 0.008f * h_scale);
-            if (std::fabs(p.x) > 0.028f * h_scale &&
-                p.y <= ear_max_y + 0.064f * h_scale &&
+            // Exclude ONLY the actual protruding ear pinna cartilage, NEVER the scalp triangle above the helix root!
+            const bool on_pinna_cart = (std::fabs(p.x) > ear_x_root + 0.0012f * h_scale &&
+                                        p.y >= ear_min_y - 0.0015f * h_scale && p.y <= ear_max_y - 0.0025f * h_scale &&
+                                        p.z >= ear_z_post - 0.0015f * h_scale && p.z <= ear_z_ant + 0.0010f * h_scale);
+            if (on_pinna_cart) continue;
+            const bool above_ear = (p.y >= ear_max_y - 0.006f * h_scale && p.z <= ear_z_ant + 0.028f * h_scale);
+            const bool behind_ear = (p.z <= ear_z_post + 0.005f * h_scale && p.y >= ear_min_y - 0.006f * h_scale);
+            if (std::fabs(p.x) > 0.026f * h_scale &&
+                p.y <= ear_max_y + 0.068f * h_scale &&
                 p.z >= ear_z_post - 0.072f * h_scale &&
                 (above_ear || behind_ear)) {
               retro_v.push_back(static_cast<uint32_t>(i));
             }
           }
           if (!retro_v.empty()) {
-            const size_t n_retro = static_cast<size_t>(std::max(140.0f, 1400.0f * dens_sc));
+            const size_t n_retro = static_cast<size_t>(std::max(160.0f, 1850.0f * dens_sc));
             for (size_t ri = 0; ri < n_retro; ++ri) {
               const uint32_t rseed = 0x7E70u + static_cast<uint32_t>(ri * 2654435761u);
               const uint32_t vi = retro_v[(ri * 747796405u) % retro_v.size()];

@@ -258,9 +258,9 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float sd_x = (0.0488f - adu) * 0.62f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Phase H39 Crisp Living Organic Vermilion Border (~1.8 mm feather -> kills washed-out pale lower-lip fade!)
-  const float edge_jit = (vnoise2(u * 240.0f, v * 240.0f, seed + 77u) - 0.5f) * 0.0009f;
-  lf.vermilion_01 = smoothstep01(-0.0026f, 0.0024f, sd + edge_jit);
+  // Phase H39/H47 Soft Organic Living Vermilion Border (`-0.0034..+0.0038` dissolves hard penciled upper-lip rim in 4x macro!)
+  const float edge_jit = (vnoise2(u * 240.0f, v * 240.0f, seed + 77u) - 0.5f) * 0.0010f;
+  lf.vermilion_01 = smoothstep01(-0.0034f, 0.0038f, sd + edge_jit);
 
   // Crisp subtle outer "white roll" catching soft daylight highlight along Cupid's bow & lower vermilion border
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0003f) / 0.0020f, 2.0f)) * smoothstep01(0.054f, 0.012f, adu) * 0.86f;
@@ -661,7 +661,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                (p.is_male ? 0.004f : (p.is_kira_1to1 ? 0.0042f : 0.0052f)) * smoothstep01(0.65f, 1.0f, brow_t);
       const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0062f), 2.0f)) *
                              smoothstep01(0.018f, 0.032f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
-      px_foll_ao += brow_bed * ((p.is_kira_1to1 ? 0.12f : 0.18f) - 0.07f * age_01);
+      px_foll_ao += brow_bed * ((p.is_kira_1to1 ? 0.14f : 0.28f) - 0.07f * age_01);
 
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
       // palpebral fissure (`adu <= 0.074` — eliminates dark winged-eyeliner brown smudges outside lateral eye corners!)
@@ -1167,7 +1167,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       out.face_pheo_u8[idx] = to_u8(pheo_bal);
       out.face_chromo_rgba[idx * 4u + 0u] = to_u8(mel);
       out.face_chromo_rgba[idx * 4u + 1u] = to_u8(hb);
-      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.24f + lip.stomion_ao * 0.35f);
+      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.34f + lip.stomion_ao * 0.62f);
       out.face_chromo_rgba[idx * 4u + 3u] = to_u8(lip.vermilion_01);
       out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.32f));
       out.face_micro_rgba[idx * 4u + 3u] = to_u8(sebum);

@@ -165,9 +165,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H37/K24 Proud Flush Tangent Neck Collar Weld (+0.18 mm cleanly OUTSIDE `Skin_IntegumentTorso`
-          // with matched torso normals & rig skinning -> prevents grazing mesh-crossing self-shadow hairline!)
-          const V3 seated = best_tp + best_tn * (0.00018f * h_scale);
+          // Phase H37/H47/K24 Ultra-Flush 40-um Tangent Neck Collar Weld (`v215` left/right profile audit: eliminates
+          // the last faint 0.5 mm grazing collar shadow hairline on lateral neck while keeping zero z-fighting!)
+          const V3 seated = best_tp + best_tn * (0.00004f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }

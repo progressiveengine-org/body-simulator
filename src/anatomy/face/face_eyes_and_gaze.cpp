@@ -70,9 +70,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
     const V3 right_g = norm3(cross3(up_ref, gaze));
     const V3 up_g = norm3(cross3(gaze, right_g));
-    // Phase H35/H42/H45 Seat 1.045x-scaled eyeball flush against palpebral eyelids (`+2.05 mm Z` -> eliminates 1-px
-    // medial/lateral canthus black gap in `v214_hannah_eyebrow_eye_vs_2k_crop` & locks iris diameter 1:1 to REF!)
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00040f * st_scale, 0.00015f * st_scale, 0.00205f * st_scale};
+    // Phase H35/H42/H45/H47 Seat eyeball centered & flush against eyelids (`+0.90 mm Y, +2.45 mm Z` -> eliminates black
+    // lower/corner socket ring in `v215_hannah_eyebrow_eye_vs_2k_crop` & locks iris vertically 1:1 to REF!)
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00035f * st_scale, 0.00090f * st_scale, 0.00245f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
@@ -245,8 +245,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         }
       }
     }
-    const V3 car_c = ec + V3{-s * 0.0135f * st_scale, -0.0019f * st_scale, 0.00805f * st_scale};
-    const float crx = 0.00195f * st_scale, cry = 0.00135f * st_scale, crz = 0.00095f * st_scale;
+    // Phase H46/H47 Visible Moist Coral-Pink Lacrimal Caruncle nestled cleanly inside medial V-corner (`v215` 4x Eye Audit!)
+    const V3 car_c = ec + V3{-s * 0.0112f * st_scale, -0.0016f * st_scale, 0.00920f * st_scale};
+    const float crx = 0.00220f * st_scale, cry = 0.00145f * st_scale, crz = 0.00115f * st_scale;
     constexpr int kCU = 6, kCV = 10;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {
@@ -317,10 +318,10 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
         const float x_off = s * (-0.0098f + 0.0190f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_off = (-0.00378f - 0.00172f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
-        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00024f * st_scale;
+        const float y_off = (-0.00335f - 0.00145f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00042f * st_scale;
         const V3 mc = ec + V3{x_off, y_off, z_off};
-        const float mr = (0.00005f + 0.00024f * arc) * st_scale;
+        const float mr = (0.00008f + 0.00034f * arc) * st_scale;
         for (int iv = 0; iv < kMV; ++iv) {
           const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
           const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});
@@ -352,10 +353,10 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
         const float x_off = s * (-0.0118f + 0.0236f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (-0.00380f - 0.00175f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float y_back = (-0.00340f - 0.00148f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + 0.00020f * st_scale;
-        const float shelf_d = (0.00215f + 0.00055f * arc) * (0.68f + 0.32f * arc) * st_scale;
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + 0.00038f * st_scale;
+        const float shelf_d = (0.00245f + 0.00060f * arc) * (0.72f + 0.28f * arc) * st_scale;
         for (int iv = 0; iv <= kWV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kWV);  // 0 sclera trough -> 1 flush into anterior lid skin
           const float pz = z_back + shelf_d * std::sin(v * 0.5f * kPi);

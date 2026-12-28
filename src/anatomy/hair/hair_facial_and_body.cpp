@@ -99,9 +99,9 @@ void HairBuildState::build_eyebrows_layer() {
       }
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
-    // Phase H25/K15 Natural Feathered European Brows (`7200` Hannah airy warm chestnut & `7200` Kira lush soft brunette!)
+    // Phase H25/H47/K15 Natural Lush Feathered European Brows (`8400` Hannah denser ash-brown -> closes Brow dL=+29!)
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : 7200.0f)) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_hannah_brows ? 8400.0f : 7200.0f))) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -127,7 +127,7 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology && !is_male && (ax_r < min_brow_x * hs || ax_r > max_brow_x * hs)) continue;
         const float ax_01 = clamp01((ax_r - min_brow_x * hs) / ((is_male ? 0.0445f : (max_brow_x - min_brow_x)) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
-        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0047f : (is_hannah_brows ? 0.0040f : 0.0040f))) *
+        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0047f : (is_hannah_brows ? 0.0043f : 0.0040f))) *
                              (0.92f + (is_male ? 0.12f : 0.12f) * std::sin(ax_01 * kPi * 0.75f)) *
                              (1.0f - (is_male ? 0.64f : 0.72f) * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
@@ -171,11 +171,12 @@ void HairBuildState::build_eyebrows_layer() {
         const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * (is_male ? 0.026f : 0.022f));
         const V3 curve_drop = norm3(V3{sx * 0.32f, -0.82f - 0.16f * v_rel, -0.18f});
 
-        const float b_len = (is_male ? 0.0080f : 0.0086f) * (0.72f + 0.44f * rand01(seed + 4u)) *
-                            (1.0f - 0.30f * ax_01) * (1.0f - 0.24f * ger_thin) * h_scale;
+        // Phase H46 Long Silky Flowing Eyebrow Hairs (`10.2 mm`, 4 smooth curve segments -> kills dotted stipple in 4x macro!)
+        const float b_len = (is_male ? 0.0086f : (is_hannah_brows ? 0.0102f : 0.0092f)) * (0.74f + 0.42f * rand01(seed + 4u)) *
+                            (1.0f - 0.28f * ax_01) * (1.0f - 0.24f * ger_thin) * h_scale;
         spine.clear();
-        for (int k = 0; k <= 3; ++k) {
-          const float u = static_cast<float>(k) / 3.0f;
+        for (int k = 0; k <= 4; ++k) {
+          const float u = static_cast<float>(k) / 4.0f;
           // Natural graceful 3D layered arch loft over skin (eliminates flat parallel comb-scratches at 2K macro!)
           const float bend = (0.14f + 0.14f * smoothstep01(0.18f, 0.78f, ax_01)) * b_len * u * u;
           const V3 q = r0 + tang_dir * (b_len * u) + curve_drop * bend +
@@ -186,7 +187,7 @@ void HairBuildState::build_eyebrows_layer() {
         // Continuous feathery 45-74 um female brow hairs with tapered medial head + delicate wispy lateral tail!
         const float med_fine = 0.82f + 0.18f * smoothstep01(0.0f, 0.28f, ax_01);
         const float tail_fine = 1.0f - (is_hannah_brows ? 0.34f : (is_kira_brows ? 0.22f : 0.18f)) * smoothstep01(0.55f, 1.0f, ax_01);
-        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000074f : (is_hannah_brows ? 0.000068f : 0.000078f))) * med_fine * tail_fine * shaft_scale * h_scale;
+        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000074f : (is_hannah_brows ? 0.000076f : 0.000078f))) * med_fine * tail_fine * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);

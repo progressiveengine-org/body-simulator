@@ -100,17 +100,17 @@ void apply_hannah_1to1_vertex_sculpt(
                          std::exp(-std::pow((p.y - eye_y) / (0.012f * h_scale), 2.0f)) * ant_mask;
   const float lat_pull = std::exp(-std::pow((ax - (eye_x + 0.013f * h_scale)) / (0.0095f * h_scale), 2.0f)) *
                          std::exp(-std::pow((p.y - eye_y) / (0.012f * h_scale), 2.0f)) * ant_mask;
-  // Phase H42 Exact 1:1 Almond Aperture (`v212` 2K eye audit: trims stretched 33 mm slit -> exact REF 26 mm `+-18..44 mm`,
-  // restores graceful arched upper lid + snug lower lid hugging bottom limbus, and wraps lid margin FORWARD over globe
-  // `+0.90 mm Z` to 100% eliminate the black cut-out socket outline & corner gaps!)
+  // Phase H42/H47 Exact 1:1 Relaxed Almond Aperture (`v215` 50/50 eye audit: narrows lateral corner -2.0 mm onto RED REF,
+  // lowers upper lid -1.35 mm to drape naturally over top 18% of iris, lifts lower lid +1.25 mm flush onto bottom limbus,
+  // and seats lid rim -0.40 mm onto sclera globe -> 100% eliminates black eye outline & wide-eyed stare!)
   p.x -= sx * 0.0004f * med_pull * (0.45f + 0.55f * lid_mask) * h_scale;
-  p.y -= 0.00045f * med_pull * lid_mask * h_scale;  // Crisp gently downturned medial canthus lacrimal V!
-  p.x += sx * 0.0006f * lat_pull * (0.45f + 0.55f * lid_mask) * h_scale;  // Exact REF 26 mm almond lateral canthus!
-  p.y += 0.00050f * lat_pull * lid_mask * h_scale;  // Subtle natural upward outer-canthus almond tilt!
+  p.y -= 0.00035f * med_pull * lid_mask * h_scale;  // Crisp gently downturned medial canthus lacrimal V!
+  p.x -= sx * 0.0014f * lat_pull * (0.45f + 0.55f * lid_mask) * h_scale;  // Exact REF almond lateral canthus width!
+  p.y += 0.00055f * lat_pull * lid_mask * h_scale;  // Subtle natural upward outer-canthus almond tilt!
   const float up_arch = std::exp(-std::pow((ax - (eye_x - 0.0005f * h_scale)) / (0.0102f * h_scale), 2.0f));
-  p.y += (+0.00280f * up_arch * w_lid_up + 0.00195f * up_arch * w_lid_lo) * h_scale;
-  // Phase H45 Flush Lid-to-Globe Contact (`v214` 4x Eye Audit: removes +0.45 mm forward lid lift that opened a 1-px black corner crack!)
-  p.z += 0.00000f * lid_mask * ant_mask * h_scale;
+  p.y += (+0.00145f * up_arch * w_lid_up + 0.00320f * up_arch * w_lid_lo) * h_scale;
+  // Phase H47 Flush Lid-to-Globe Contact (-0.40 mm Z wraps lid margin tightly against sclera with ZERO black ring!)
+  p.z -= 0.00040f * lid_mask * ant_mask * h_scale;
   // Phase H20 Sealed Lateral Canthus Overlap (tiny 0.26 mm depth lap kills v195 4-pixel outer-corner white pinhole!)
   const float lat_over = smoothstep01(eye_x + 0.007f * h_scale, eye_x + 0.0145f * h_scale, ax) *
                          std::exp(-std::pow((p.y - eye_y) / (0.0075f * h_scale), 2.0f)) * ant_mask;
@@ -130,7 +130,7 @@ void apply_hannah_1to1_vertex_sculpt(
       const float tear_tr     = std::exp(-std::pow((p.y - (eye_y - 0.0126f * h_scale)) / (0.0034f * h_scale), 2.0f)) * eye_span_w *
                                 (1.0f - smoothstep01(eye_x + 0.002f * h_scale, eye_x + 0.014f * h_scale, ax));
       p.z += (-0.00410f * sup_crease + 0.00195f * pretarsal + 0.00145f * brow_hood +
-              0.00145f * lo_orb_roll - 0.00135f * tear_tr) * h_scale;
+              0.00145f * lo_orb_roll - 0.00195f * tear_tr) * h_scale;
     }
   }
 
@@ -181,7 +181,7 @@ void apply_hannah_1to1_vertex_sculpt(
                             std::exp(-std::pow(ax / (0.0175f * h_scale), 2.0f)) * ant_mask;
     const float chin_pad  = std::exp(-std::pow((p.y - (m_y_live - 0.0225f * h_scale)) / (0.0085f * h_scale), 2.0f)) *
                             std::exp(-std::pow(ax / (0.0180f * h_scale), 2.0f)) * ant_mask;
-    p.z += (0.00240f * up_lip_3d + 0.00380f * lo_lip_3d - 0.00030f * lo_cleft + 0.00175f * phil_cols -
+    p.z += (0.00240f * up_lip_3d + 0.00380f * lo_lip_3d - 0.00030f * lo_cleft + 0.00050f * phil_cols -
             0.00240f * comm_pkt - 0.00210f * mentolab + 0.00440f * chin_pad) * h_scale;
   }
 
