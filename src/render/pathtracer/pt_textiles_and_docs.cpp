@@ -333,9 +333,9 @@ bool eval_pt_textile_or_gear_material(
       const float gx_g = (tx_vnoise3(hit.pos * 44.0f + V3{0.35f, 0.0f, 0.0f}) - g_base) * 3.4f;
       const float gy_g = (tx_vnoise3(hit.pos * 44.0f + V3{0.0f, 0.35f, 0.0f}) - g_base) * 2.8f;
       const Onb ob_g = Onb::from_normal(hit.n_shade);
-      sp.albedo = clamp_v3(base_c * V3{0.78f, 0.92f, 1.12f} * (0.82f + 0.18f * hit.ao) * (0.94f + 0.12f * g_base), 0.02f, 0.92f);
-      sp.roughness = 0.24f;
-      sp.spec_weight = 0.72f;
+      sp.albedo = clamp_v3(base_c * V3{0.84f, 0.94f, 1.08f} * (0.82f + 0.18f * hit.ao) * (0.94f + 0.12f * g_base), 0.02f, 0.92f);
+      sp.roughness = 0.28f;
+      sp.spec_weight = 0.64f;
       sp.ior = 1.46f;
       sp.bump_n = norm3(hit.n_shade + ob_g.t * (gx_g * 0.095f) + ob_g.b * (gy_g * 0.095f));
       return true;

@@ -405,7 +405,9 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
 void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   using namespace pt_env_mat;
 
-  const float xL = -0.88f;
+  // Phase H18 Calibrated Ref 2/3 Left-Window Distance (`xL = -1.14 m`) & Backlit Shadowed Wall Piers!
+  // Keeps twin tall hospital windows & vertical putty piers clearly visible in Ref 2/3 left 25% (fixes BgLeft +25.5!)
+  const float xL = -1.14f;
   const float xR =  1.88f;
   const float zB = -3.60f;
   const float zF =  3.40f;
@@ -440,15 +442,15 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
            kClinicWallPlaster, 4.0f, 3.0f, 0.28f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
-  // 3. LEFT WALL (`x = xL = -0.88 m`): Twin Tall Multi-Pane White-Framed Hospital Daylight Windows cleanly inside left 25% of 3:4 frame!
-  add_box(out, xL - 0.12f, floor_y, zB, xL, floor_y + 0.84f, zF, kClinicWallPlaster);
-  add_box(out, xL - 0.12f, floor_y + 2.54f, zB, xL, yC, zF, kClinicWallPlaster);
-  add_box(out, xL - 0.12f, floor_y, -1.08f, xL + 0.04f, yC, -0.76f, kClinicWallPlaster);
-  add_box(out, xL - 0.12f, floor_y,  1.98f, xL + 0.04f, yC, zF, kClinicWallPlaster);
+  // 3. LEFT WALL (`x = xL = -1.14 m`): Twin Tall Multi-Pane Putty-Framed Hospital Daylight Windows + Backlit Shadow Piers!
+  add_box(out, xL - 0.12f, floor_y, zB, xL, floor_y + 0.86f, zF, kClinicWallPlaster, 0.5f, 0.68f);
+  add_box(out, xL - 0.12f, floor_y + 2.48f, zB, xL, yC, zF, kClinicWallPlaster, 0.5f, 0.68f);
+  add_box(out, xL - 0.12f, floor_y, -1.72f, xL + 0.08f, yC, -1.36f, kClinicWallPlaster, 0.5f, 0.66f);
+  add_box(out, xL - 0.12f, floor_y,  0.52f, xL + 0.08f, yC, zF, kClinicWallPlaster, 0.5f, 0.66f);
 
-  const float win_y0 = floor_y + 0.86f;
-  const float win_y1 = floor_y + 2.52f;
-  const std::array<std::array<float, 2>, 2> win_z = {{{-3.35f, -1.10f}, {-0.75f, 1.95f}}};
+  const float win_y0 = floor_y + 0.88f;
+  const float win_y1 = floor_y + 2.46f;
+  const std::array<std::array<float, 2>, 2> win_z = {{{-3.35f, -1.72f}, {-1.36f, 0.52f}}};
   for (const auto& wz : win_z) {
     add_quad(out, {xL - 0.06f, win_y0, wz[0]}, {xL - 0.06f, win_y0, wz[1]},
              {xL - 0.06f, win_y1, wz[1]}, {xL - 0.06f, win_y1, wz[0]}, kClinicWindowLight, 1.0f, 1.0f, 1.0f);
@@ -496,9 +498,9 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_cylinder(out, {0.34f, floor_y + 1.28f, cab_z1 + 0.025f}, {0.34f, floor_y + 1.48f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
   add_cylinder(out, {0.20f, floor_y + 0.62f, cab_z1 + 0.025f}, {0.20f, floor_y + 0.78f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
   add_cylinder(out, {0.34f, floor_y + 0.62f, cab_z1 + 0.025f}, {0.34f, floor_y + 0.78f, cab_z1 + 0.025f}, 0.008f, 0.008f, 6, kClinicStainless);
-  // Subtle cream/blue medical supply boxes sitting on top of the apothecary cabinet!
-  add_box(out, -0.18f, floor_y + 2.04f, cab_z0 + 0.08f, 0.14f, floor_y + 2.20f, cab_z1 - 0.06f, kClinicWhiteCabinet, 0.90f);
-  add_box(out,  0.34f, floor_y + 2.04f, cab_z0 + 0.08f, 0.70f, floor_y + 2.18f, cab_z1 - 0.08f, kClinicMedBottle, 0.66f);
+  // Subtle muted cream/putty medical supply boxes sitting on top of the apothecary cabinet (Ref 2 & Ref 3!)
+  add_box(out, -0.18f, floor_y + 2.04f, cab_z0 + 0.08f, 0.14f, floor_y + 2.18f, cab_z1 - 0.06f, kClinicWhiteCabinet, 0.86f);
+  add_box(out,  0.34f, floor_y + 2.04f, cab_z0 + 0.08f, 0.70f, floor_y + 2.16f, cab_z1 - 0.08f, kClinicWhiteCabinet, 0.78f);
   add_quad(out, {-0.20f, floor_y + 0.96f, cab_z0 + 0.03f}, {0.74f, floor_y + 0.96f, cab_z0 + 0.03f},
            {0.74f, floor_y + 1.96f, cab_z0 + 0.03f}, {-0.20f, floor_y + 1.96f, cab_z0 + 0.03f},
            kClinicWhiteCabinet, 0.94f, 0.94f, 0.94f);
@@ -601,11 +603,21 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   // Iconic concrete skatepark ledge behind Kira (`y = 0..0.92 m`) with galvanized steel coping rail!
   add_box(out, -9.0f, floor_y, -2.40f, 9.0f, floor_y + 0.90f, -0.58f, kConcretePlaza, 0.90f);
   add_box(out, -9.0f, floor_y + 0.88f, -0.60f, 9.0f, floor_y + 0.93f, -0.53f, kClinicStainless, 0.88f);
-  // Concrete skatepark steps rising on viewer-right (`x = +1.0..+3.8`)
+  // Concrete skatepark steps rising on viewer-right (`x = +1.0..+3.8`) + Phase K5 weathered coping & grass tufts!
   for (int st = 0; st < 4; ++st) {
     const float sy0 = floor_y + static_cast<float>(st) * 0.22f;
     const float sz0 = -0.55f + static_cast<float>(st) * 0.36f;
     add_box(out, 0.95f, floor_y, sz0 - 0.36f, 4.2f, sy0 + 0.22f, sz0, kConcretePlaza, 0.86f);
+    // Subtle weathered dark riser shadow lip + tufts of summer grass emerging from concrete seam on left side of stairs!
+    add_box(out, 0.95f, sy0, sz0 - 0.01f, 4.2f, sy0 + 0.022f, sz0 + 0.010f, kConcretePlaza, 0.42f, 0.68f);
+    for (int gi = 0; gi < 5; ++gi) {
+      const float gx = 0.92f + static_cast<float>(gi) * 0.045f;
+      const float gz = sz0 + 0.012f;
+      const float gh = 0.055f + 0.022f * static_cast<float>(gi % 3);
+      add_quad(out, {gx - 0.012f, sy0, gz}, {gx + 0.012f, sy0, gz},
+               {gx + 0.004f + 0.018f * (gi % 2 == 0 ? 1.0f : -1.0f), sy0 + gh, gz + 0.02f},
+               {gx - 0.008f, sy0 + gh * 0.9f, gz + 0.01f}, kBirchFoliage, 0.30f + 0.12f * static_cast<float>(gi % 3), 1.0f, 0.86f);
+    }
   }
   // Distant concrete quarter-pipe bank & sunlit lawn meadow
   add_box(out, -14.0f, floor_y, -7.8f, 14.0f, floor_y + 1.25f, -5.6f, kConcretePlaza, 0.94f);
@@ -617,10 +629,20 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
     const float hw = 1.95f;
     const float hh = 4.4f + static_cast<float>(hi % 3) * 0.55f;
     add_box(out, hx - hw, floor_y, hz - 3.0f, hx + hw, floor_y + hh, hz, kConcreteFacade, 0.92f);
-    // Warm terracotta gabled roof planes
+    // Warm terracotta gabled roof planes + Phase K5 German photovoltaic solar panel arrays (Main Concept!)
     add_quad(out, {hx - hw - 0.25f, floor_y + hh, hz + 0.20f}, {hx + hw + 0.25f, floor_y + hh, hz + 0.20f},
              {hx + hw + 0.25f, floor_y + hh + 2.3f, hz - 1.5f}, {hx - hw - 0.25f, floor_y + hh + 2.3f, hz - 1.5f},
              kTerracottaRoof, 3.0f, 2.0f, 0.94f);
+    if (hi == 1 || hi == 2) {
+      // Dark blue-slate PV solar array + slim brushed aluminum frame flush on pitched village roof!
+      add_quad(out, {hx - hw * 0.68f, floor_y + hh + 0.36f, hz + 0.04f},
+               {hx + hw * 0.68f, floor_y + hh + 0.36f, hz + 0.04f},
+               {hx + hw * 0.68f, floor_y + hh + 1.82f, hz - 1.04f},
+               {hx - hw * 0.68f, floor_y + hh + 1.82f, hz - 1.04f},
+               kFacadeWindowGlass, 4.0f, 2.0f, 0.88f);
+      add_box(out, hx - hw * 0.70f, floor_y + hh + 0.33f, hz + 0.02f,
+              hx + hw * 0.70f, floor_y + hh + 0.39f, hz + 0.08f, kClinicStainless, 0.85f);
+    }
     // Small dark window cutouts on stucco facade
     for (float wx : {-0.95f, 0.0f, 0.95f}) {
       add_quad(out, {hx + wx - 0.28f, floor_y + 2.4f, hz + 0.03f}, {hx + wx + 0.28f, floor_y + 2.4f, hz + 0.03f},
@@ -853,7 +875,7 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       win_tint = lerp3(win_tint, {0.66f, 0.60f, 0.50f}, ext_bldg * 0.48f);
       const float ext_dim = 1.0f - 0.28f * out_leaf - 0.30f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {0.94f * win_tint.x * ext_dim, 0.89f * win_tint.y * ext_dim, 0.80f * win_tint.z * ext_dim};
+      sp.emissive = {0.80f * win_tint.x * ext_dim, 0.76f * win_tint.y * ext_dim, 0.68f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }

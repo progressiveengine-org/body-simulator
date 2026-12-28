@@ -200,11 +200,12 @@ void build_skin_layer_from_sat_pair(
         const float axn = std::fabs(p0.x) / std::max(0.5f, st_scale);
         const float front_w = smoothstep01(0.15f, 0.58f, n_u.z);
         const float rel_amp = (0.45f + 0.55f * lean_01) * front_w;
-        // Twin V-shaped sternocleidomastoid (SCM) cords descending from mastoid (`ax=0.056, y=1.55`) to sternum (`ax=0.015, y=1.418`)
-        const float t_scm = std::clamp((yn - 1.418f) / 0.132f, 0.0f, 1.0f);
-        const float x_scm = 0.015f + 0.041f * t_scm;
+        // Twin V-shaped sternocleidomastoid (SCM) cords descending from mastoid to sternum,
+        // fading smoothly out BEFORE `Skin_HeadFace` anterior collar (`yn = 1.495`) so torso SCM ridges never poke through head skin!
+        const float t_scm = std::clamp((yn - 1.418f) / 0.092f, 0.0f, 1.0f);
+        const float x_scm = 0.015f + 0.032f * t_scm;
         const float scm_w = std::exp(-std::pow((axn - x_scm) / 0.0115f, 2.0f)) *
-                            smoothstep01(1.408f, 1.430f, yn) * (1.0f - smoothstep01(1.525f, 1.555f, yn));
+                            smoothstep01(1.408f, 1.428f, yn) * (1.0f - smoothstep01(1.455f, 1.488f, yn));
         // Slender horizontal-S clavicular bony ridges (`y ~ 1.422 + 0.014 * smoothstep(0.03..0.13)`)
         const float y_clav = 1.420f + 0.015f * smoothstep01(0.025f, 0.125f, axn);
         const float clav_w = std::exp(-std::pow((yn - y_clav) / 0.011f, 2.0f)) *

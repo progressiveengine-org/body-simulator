@@ -110,9 +110,15 @@ void apply_hannah_1to1_vertex_sculpt(
                         (1.0f - smoothstep01(0.034f * h_scale, 0.054f * h_scale, ax)) * ant_mask;
   p.x += sx * 0.0016f * m_w_env * h_scale;
   if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && w_lips > 0.02f) {
+    // Phase H18 Seamless Closed-Lip Contact Seal (`nose_lips_ears_8k_vs_v193` Panel 2!):
+    // Seals inner stomion slit tightly and brings deep recessed slit rim +0.75 mm forward into soft lip contact
+    // (eliminates the razor-thin black horizontal shadow knife-crack across Hannah's closed lips!)
     const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0045f * h_scale), 2.0f)) *
-                            (1.0f - smoothstep01(0.022f * h_scale, 0.036f * h_scale, ax)) * ant_mask * w_lips;
-    p.y += (m_y_live - p.y) * 0.50f * stom_seal;
+                            (1.0f - smoothstep01(0.024f * h_scale, 0.036f * h_scale, ax)) * ant_mask * w_lips;
+    const float slit_fill = std::exp(-std::pow((p.y - m_y_live) / (0.0022f * h_scale), 2.0f)) *
+                            (1.0f - smoothstep01(0.022f * h_scale, 0.033f * h_scale, ax)) * ant_mask * w_lips;
+    p.y += (m_y_live - p.y) * 0.62f * stom_seal;
+    p.z += 0.00075f * slit_fill * h_scale;
     // Gently slim tall upper & lower vermilion cushions to match sleek wide composed REF lips!
     const float up_slim = smoothstep01(m_y_live + 0.0015f * h_scale, m_y_live + 0.0078f * h_scale, p.y) *
                           (1.0f - smoothstep01(m_y_live + 0.0110f * h_scale, m_y_live + 0.0170f * h_scale, p.y)) *
@@ -159,7 +165,14 @@ void apply_hannah_1to1_vertex_sculpt(
   // so the inferior nasal plane turns physically downward to catch real upper-left skylight shadow!
   const float subnasal_tuck = std::exp(-std::pow(ax / (0.0155f * h_scale), 2.0f)) *
                               std::exp(-std::pow((dy_eye - 0.0470f * h_scale) / (0.0052f * h_scale), 2.0f)) * ant_mask;
-  p.z += (0.0032f * nose_proj + 0.00165f * tip_bulb - 0.00170f * subnasal_tuck) * h_scale;
+  // Phase H18 Refined European Gull-Wing Nasal Columella & Soft Nostril-Rim Hood (`nose_lips_ears_8k_vs_v193` Panel 1!):
+  // Gently drops central infratip/columella -1.8 mm below nostril rims & softens forward-facing nostril glare!
+  const float col_gull = std::exp(-std::pow(ax / (0.0052f * h_scale), 2.0f)) *
+                         std::exp(-std::pow((dy_eye - 0.0435f * h_scale) / (0.0052f * h_scale), 2.0f)) * ant_mask;
+  const float rim_hood = std::exp(-std::pow((ax - 0.0095f * h_scale) / (0.0042f * h_scale), 2.0f)) *
+                         std::exp(-std::pow((dy_eye - 0.0415f * h_scale) / (0.0042f * h_scale), 2.0f)) * ant_mask;
+  p.y -= (0.0018f * col_gull + 0.0010f * rim_hood) * h_scale;
+  p.z += (0.0032f * nose_proj + 0.00185f * tip_bulb + 0.00110f * col_gull - 0.00170f * subnasal_tuck) * h_scale;
   const float alar_w_fix = std::exp(-std::pow((ax - 0.0155f * h_scale) / (0.0055f * h_scale), 2.0f)) *
                            std::exp(-std::pow((dy_eye - 0.044f * h_scale) / (0.0075f * h_scale), 2.0f)) * ant_mask;
   p.x += sx * 0.0004f * alar_w_fix * h_scale;

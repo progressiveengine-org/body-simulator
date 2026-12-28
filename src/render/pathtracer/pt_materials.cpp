@@ -280,7 +280,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float z_up = smoothstep01(0.61f, 0.70f, hit.v_uv) * (1.0f - smoothstep01(0.80f, 0.88f, hit.v_uv));
       const float z_mid = std::exp(-std::pow((hit.v_uv - 0.485f) / 0.074f, 2.0f)) *
                           (1.0f - smoothstep01(0.10f, 0.20f, adu)) * (1.0f - lip_mask);
-      const float neck_fade = smoothstep01(0.06f, 0.24f, hit.v_uv);
+      // Phase K5 Exact 360-deg Slanted Neck-Collar Chromophore & Optical Blend (`BFAC0001` collar sits at
+      // v=0.140 front -> v=0.208 lateral -> v=0.35 nape, while chin sits at v=0.2015 -> ZERO neck color seam!)
+      const float collar_v = 0.144f + 0.30f * std::max(0.0f, adu - 0.08f) + 0.65f * std::max(0.0f, adu - 0.17f);
+      const float neck_fade = smoothstep01(collar_v, collar_v + 0.058f, hit.v_uv);
       const float z_lo = (1.0f - smoothstep01(0.32f, 0.42f, hit.v_uv)) * neck_fade * (1.0f - lip_mask);
       const float z_tt = std::exp(-std::pow((adu - 0.042f) / 0.017f, 2.0f)) *
                          std::exp(-std::pow((hit.v_uv - 0.528f) / 0.013f, 2.0f)) * (1.0f - lip_mask);
@@ -332,8 +335,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_wet = lip_mask * smoothstep01(0.32f, 0.82f, map_seb) * (1.0f - 0.62f * ger_el);
         const float upper_lip_sh = smoothstep01(0.349f, 0.362f, hit.v_uv) * 0.24f;
         const float lower_lip_hi = (1.0f - smoothstep01(0.346f, 0.356f, hit.v_uv)) * 0.065f;
-        // Phase H14/H16 Natural Cool Muted Dusty Rose-Mauve Female Vermilion (`v192` B=73 -> REF B=83 fix!)
-        const V3 fair_lip = lerp3(V3{0.56f, 0.285f, 0.440f}, V3{0.76f, 0.46f, 0.47f}, is_male);
+        // Phase H18 Natural Cool Muted Dusty Rose-Mauve Female Vermilion (`v193` B=75 -> REF B=83 lock!)
+        const V3 fair_lip = lerp3(V3{0.54f, 0.278f, 0.485f}, V3{0.76f, 0.46f, 0.47f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.005f, 0.003f, 0.007f},
                         skin_col * V3{0.58f, 0.34f, 0.41f}, smoothstep01(0.04f, 0.32f, mel));
         // Gentle rose shading inside hydrated lip creases (NEVER dark chapped cracks!)
@@ -377,6 +380,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
         sp.clearcoat_rough = std::clamp(0.24f - 0.09f * oil_zone - 0.04f * nose_tip_gl - 0.03f * crista_peak + 0.06f * (1.0f - cav_occ), 0.13f, 0.30f);
+      }
+      // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar!
+      if (neck_fade < 0.995f) {
+        const float body_oil_m = clamp01(sebum * (0.48f + 0.32f * (mottle_mac + 0.5f)) * (1.0f - 0.55f * ger_el));
+        const float body_rough = std::clamp(0.45f - 0.10f * body_oil_m + 0.09f * ger_el + 0.03f * mottle_mac, 0.24f, 0.68f);
+        rough = body_rough + (rough - body_rough) * neck_fade;
+        sp.spec_weight = 0.40f + (sp.spec_weight - 0.40f) * neck_fade;
+        const float body_cc = clamp01(body_oil_m * 0.20f);
+        sp.clearcoat_weight = body_cc + (sp.clearcoat_weight - body_cc) * neck_fade;
       }
     } else {
       // Whole-body, neck, clavicle, forearm & hand analytical Beer-Lambert optics + dual-scale cristae micro-relief,
@@ -439,20 +451,27 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float graze_ep = smoothstep01(0.58f, 0.14f, ndv_g);
     skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.045f, 0.985f, 0.962f}, graze_ep * 0.55f);
 
-    sp.albedo = clamp_v3(skin_col * (0.86f + 0.14f * hit.ao), 0.014f, 0.95f);
-    // Physical wavelength- & region-dependent dermal SSS mean free path (Donner & Jensen 2005):
-    // Thin translucent ear pinnae & alar nostril rims glow softly while solid bony forehead & nasal dorsum stay crisp
-    // (eliminates the artificial vertical red-orange backscatter stripe down the narrow 3D nose bridge!).
+    // Phase H18 Physical Ear-Cavity AO & Thin-Rim Translucency (`nose_lips_ears_8k_vs_v193` Panels 3 & 4!):
+    // Preserve gentle `0.86 + 0.14*ao` across smooth facial skin, while honoring deep sculpted concha/scapha/fossa
+    // `hit.ao` (`0.36 + 0.64*ao`) across auricular cartilage AND confining translucent ear SSS strictly to thin rims!
     float region_sss = 1.0f;
     float eyelid_s = 0.0f;
+    float ear_s_mask = 0.0f;
     if (has_face_map) {
       const float adu_s = std::fabs(hit.u_uv - 0.50f);
-      const float ear_s = smoothstep01(0.205f, 0.242f, adu_s) * smoothstep01(0.38f, 0.45f, hit.v_uv) *
-                          (1.0f - smoothstep01(0.60f, 0.66f, hit.v_uv));
-      // Phase H8/H12 Thin Auricular Cartilage Rosy Translucency: soft glowing vascular blush on sunlit ear pinnae!
+      ear_s_mask = smoothstep01(0.205f, 0.242f, adu_s) * smoothstep01(0.38f, 0.45f, hit.v_uv) *
+                   (1.0f - smoothstep01(0.60f, 0.66f, hit.v_uv));
+    }
+    const float ao_floor = 0.86f + (0.36f - 0.86f) * ear_s_mask;
+    sp.albedo = clamp_v3(skin_col * (ao_floor + (1.0f - ao_floor) * hit.ao), 0.014f, 0.95f);
+    if (has_face_map) {
+      const float adu_s = std::fabs(hit.u_uv - 0.50f);
+      const float ear_s = ear_s_mask;
+      const float ear_rim_thin = smoothstep01(0.64f, 0.94f, hit.ao);
+      // Thin Auricular Cartilage Rosy Translucency on sunlit helix/lobule rims (keeps deep concha crisp & shadowed!)
       if (ear_s > 0.02f) {
         const float ear_fair = std::clamp(1.06f - mel * 2.2f, 0.18f, 1.0f);
-        sp.albedo = clamp_v3(lerp3(sp.albedo, sp.albedo * V3{1.11f, 0.89f, 0.85f}, ear_s * ear_fair * 0.48f), 0.014f, 0.95f);
+        sp.albedo = clamp_v3(lerp3(sp.albedo, sp.albedo * V3{1.13f, 0.88f, 0.84f}, ear_s * ear_rim_thin * ear_fair * 0.54f), 0.014f, 0.95f);
       }
       const float bridge_s = std::exp(-std::pow(adu_s / 0.028f, 2.0f)) *
                              smoothstep01(0.440f, 0.495f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
@@ -463,7 +482,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float lid_ev = (hit.v_uv - 0.568f) / 0.026f;
       eyelid_s = std::exp(-(lid_eu * lid_eu + lid_ev * lid_ev) * 1.15f);
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
-      region_sss = std::clamp(1.0f + 0.88f * ear_s - 0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.88f);
+      region_sss = std::clamp(1.0f + 0.85f * ear_s * ear_rim_thin - 0.38f * ear_s * (1.0f - ear_rim_thin) -
+                              0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.85f);
     }
     const float mel_scale = std::clamp(1.10f - mel * 1.55f, 0.45f, 1.12f) * region_sss;
     // Physically grounded dermal transport MFP (2.35 mm red / 1.12 mm green / 0.64 mm blue) smoothly blended
@@ -1075,36 +1095,44 @@ bool sample_bsdf_scatter(
     const V3 tf = hit.fiber;
     const V3 wo_ortho = wo - tf * dot3(wo, tf);
     const V3 n_cyl = (len3(wo_ortho) > 1e-4f) ? norm3(wo_ortho) : n;
-    const float r_w = 0.10f + 0.38f * crown_glint;
-    const V3 r_base = lerp3(sp.albedo, {0.96f, 0.95f, 0.93f}, r_w);
+    // Phase H18/K5 Zinke Shaded-Blonde Honey-Gold Canopy Multi-Bounce + Espresso Anti-Haze (`temples_8k_audit`!):
+    // Prevents shaded blonde right-temple hair from dying to pitch-black charcoal while keeping dark espresso lush!
+    const float h_luma_s = luminance3(sp.albedo);
+    const float dark_s = 1.0f - smoothstep01(0.022f, 0.095f, h_luma_s);
+    const float bl_s = smoothstep01(0.055f, 0.220f, h_luma_s);
+    const float r_w = (0.08f + 0.24f * crown_glint) * (1.0f - 0.55f * dark_s);
+    const V3 r_tint = lerp3(V3{0.84f, 0.78f, 0.68f}, V3{0.32f, 0.30f, 0.28f}, dark_s);
+    const V3 r_base = lerp3(sp.albedo, r_tint, r_w);
     if (u < 0.24f) {
       // Primary cuticle R-lobe tilted -3.2 deg toward root along strand tangent
       const V3 n_r = norm3(n_cyl - tf * 0.056f);
       const V3 h = sample_ggx_half(n_r, std::clamp(sp.roughness * 0.78f, 0.12f, 0.30f), rng.next_f(), rng.next_f());
       out_wi = norm3(reflect3(-wo, h));
-      // Suppress white skylight reflection on low-AO medial eyebrows, lashes & roots (keeps rich pigmented keratin!)
       out_weight = r_base;
     } else if (u < 0.42f) {
       // Secondary internal cortex TRT-lobe tilted +5.4 deg toward tip with warm golden-honey Beer-Lambert tint!
       const V3 n_trt = norm3(n_cyl + tf * 0.095f);
       const V3 h = sample_ggx_half(n_trt, std::clamp(sp.roughness * 1.15f, 0.18f, 0.42f), rng.next_f(), rng.next_f());
       out_wi = norm3(reflect3(-wo, h));
-      const float trt_s = 1.04f;
-      out_weight = {std::pow(std::max(0.01f, sp.albedo.x), 1.12f) * trt_s,
-                    std::pow(std::max(0.01f, sp.albedo.y), 1.16f) * trt_s * 0.95f,
-                    std::pow(std::max(0.01f, sp.albedo.z), 1.24f) * trt_s * 0.84f};
-    } else if (u < 0.68f) {
+      const float trt_s = 1.06f + 0.14f * bl_s;
+      out_weight = {std::pow(std::max(0.008f, sp.albedo.x), 1.04f) * trt_s,
+                    std::pow(std::max(0.008f, sp.albedo.y), 1.10f) * trt_s * 0.94f,
+                    std::pow(std::max(0.008f, sp.albedo.z), 1.20f) * trt_s * 0.80f};
+    } else if (u < 0.70f) {
       // Anisotropic forward TT transmission cone with golden Beer-Lambert single-pass melanin tint!
       out_wi = sample_henyey_greenstein(-wo, 0.68f, rng.next_f(), rng.next_f());
-      const float tt_bl = smoothstep01(0.08f, 0.28f, luminance3(sp.albedo));
-      const float tt_s = 0.82f + 0.12f * tt_bl;
-      out_weight = {std::sqrt(std::max(0.01f, sp.albedo.x)) * tt_s,
-                    std::sqrt(std::max(0.01f, sp.albedo.y)) * tt_s * 0.95f,
-                    std::sqrt(std::max(0.01f, sp.albedo.z)) * tt_s * 0.86f};
+      const float tt_s = (0.86f + 0.14f * bl_s) * (1.0f - 0.32f * dark_s);
+      out_weight = {std::sqrt(std::max(0.008f, sp.albedo.x)) * tt_s,
+                    std::sqrt(std::max(0.008f, sp.albedo.y)) * tt_s * 0.92f,
+                    std::sqrt(std::max(0.008f, sp.albedo.z)) * tt_s * 0.78f};
     } else {
       float pdf = 1.0f;
       out_wi = sample_cosine_hemisphere(n_cyl, rng.next_f(), rng.next_f(), pdf);
-      out_weight = sp.albedo * 0.94f;
+      // Warm golden-honey internal canopy bounce for blonde/chestnut hair (lifts shaded right temple from black -> honey!)
+      const V3 honey_ms{std::sqrt(std::max(0.008f, sp.albedo.x)) * 0.78f,
+                        std::sqrt(std::max(0.008f, sp.albedo.y)) * 0.66f,
+                        std::sqrt(std::max(0.008f, sp.albedo.z)) * 0.48f};
+      out_weight = lerp3(sp.albedo * 0.94f, honey_ms, bl_s * 0.72f);
     }
     return true;
   }

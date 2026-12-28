@@ -139,6 +139,40 @@ void FaceHeadState::weld_neck_collar() {
             pts[i] = pts[i] + best_del * w;
           }
         }
+        // Phase K5 Zero-Poke-Through Neck Clearance: keep non-collar `Skin_HeadFace` neck vertices
+        // at least +1.1 mm proud of `Skin_IntegumentTorso` (feathered cleanly to 0 at welded boundary rim)
+        // so slimmed/rotated female necks NEVER expose pale torso SCM polygons through head skin!
+        for (size_t i = 0; i < nv; ++i) {
+          if (is_collar_v[i] || pts[i].y > eye_y - 0.072f * h_scale) continue;
+          float d_col2 = 1e9f;
+          for (const auto& m : matches) {
+            const V3 dc = pts[i] - (m.pos + m.delta);
+            d_col2 = std::min(d_col2, dot3(dc, dc));
+          }
+          const float d_col = std::sqrt(d_col2);
+          if (d_col < 0.005f * h_scale || d_col > 0.055f * h_scale) continue;
+          float best_d2 = 0.020f * 0.020f * h_scale * h_scale;
+          V3 best_q{}, best_qn{0.0f, 0.0f, 1.0f};
+          bool found_t = false;
+          for (const auto& tr : neck_tris) {
+            V3 q{}, qn{};
+            const float d2 = closest_on_tri(pts[i], tr, q, qn);
+            if (d2 < best_d2) {
+              best_d2 = d2;
+              best_q = q;
+              best_qn = qn;
+              found_t = true;
+            }
+          }
+          if (found_t) {
+            const float s_dist = dot3(pts[i] - best_q, best_qn);
+            const float min_clr = 0.0011f * h_scale;
+            if (s_dist < min_clr) {
+              const float push_w = smoothstep01(0.005f * h_scale, 0.020f * h_scale, d_col);
+              pts[i] = pts[i] + best_qn * ((min_clr - s_dist) * push_w);
+            }
+          }
+        }
       }
     }
   }

@@ -159,7 +159,8 @@ void emit_under_outer_waist_belt(
   }
 }
 
-/// Emits organic folded & draped sky-blue nitrile exam gloves (folded cuff over belt + 5 soft drooping fingers!).
+/// Phase H18 Organic Paired Folded Sky-Blue Nitrile Exam Gloves (Ref 2 & Ref 3!):
+/// Emits TWO overlapping crinkled matte-satin gloves draped over the tactical belt with natural soft rounded fingers!
 void emit_organic_nitrile_gloves(
     ProceduralBoneMesh& props,
     const ProceduralBoneMesh& scrub_mesh,
@@ -169,59 +170,65 @@ void emit_organic_nitrile_gloves(
   const uint8_t m_nitrile = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
   const float cx = cx_h * h_scale;
   const float yb = y_belt_h * h_scale;
-  const float z_belt = sample_garment_front_z(scrub_mesh, cx, yb, h_scale, 0.125f * h_scale) + 0.024f * h_scale;
+  const float z_belt = sample_garment_front_z(scrub_mesh, cx, yb, h_scale, 0.125f * h_scale) + 0.022f * h_scale;
 
-  // 1. Full, generously draped & crinkled sky-blue nitrile glove pair tucked over belt (Ref Photos 2 & 3!)
-  constexpr int kU = 8;
-  constexpr int kV = 7;
-  std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
-  std::vector<V3> nrms(pts.size());
-  for (int r = 0; r <= kV; ++r) {
-    const float fv = static_cast<float>(r) / static_cast<float>(kV);  // 0 bottom palm -> 1 top fold over belt
-    const float y = yb + (0.014f - 0.106f * (1.0f - fv)) * h_scale;
-    const float width = (0.026f + 0.008f * std::sin(fv * kPi) - 0.002f * (1.0f - fv)) * h_scale;
-    for (int c = 0; c <= kU; ++c) {
-      const float fu = static_cast<float>(c) / static_cast<float>(kU);
-      const float u_s = -1.0f + 2.0f * fu;
-      const float x = cx + u_s * width + 0.0055f * std::sin(fv * 4.4f + 0.5f) * h_scale;
-      // Rich multi-fold limp elastomer crinkle waves across gathered double-glove cuff & palm!
-      const float crinkle = (0.0055f * std::sin(fu * 3.8f * kPi + fv * 3.1f) +
-                             0.0030f * std::cos(fu * 5.2f * kPi - fv * 2.2f)) * (1.0f - fv * 0.38f) * h_scale;
-      const float z = z_belt + (0.0068f * std::sin(fv * kPi) - 0.0040f * (1.0f - fv) + crinkle) * h_scale;
-      const size_t k = static_cast<size_t>(r * (kU + 1) + c);
-      pts[k] = {x, y, z};
-      nrms[k] = norm3({u_s * 0.34f, 0.08f, 0.94f});
+  // Two overlapping draped nitrile glove palms (back glove shifted +10 mm right / -3 mm depth, front glove crinkled!)
+  for (int gi = 0; gi < 2; ++gi) {
+    const float g_dx = (gi == 0 ? -0.006f : 0.010f) * h_scale;
+    const float g_dz = (gi == 0 ? 0.002f : -0.003f) * h_scale;
+    const float g_ph = (gi == 0 ? 0.4f : 2.1f);
+    constexpr int kU = 8;
+    constexpr int kV = 7;
+    std::vector<V3> pts(static_cast<size_t>((kU + 1) * (kV + 1)));
+    std::vector<V3> nrms(pts.size());
+    for (int r = 0; r <= kV; ++r) {
+      const float fv = static_cast<float>(r) / static_cast<float>(kV);  // 0 bottom palm -> 1 top fold over belt
+      const float y = yb + (0.015f - 0.092f * (1.0f - fv)) * h_scale;
+      const float width = (0.021f + 0.007f * std::sin(fv * kPi) - 0.003f * (1.0f - fv)) * h_scale;
+      for (int c = 0; c <= kU; ++c) {
+        const float fu = static_cast<float>(c) / static_cast<float>(kU);
+        const float u_s = -1.0f + 2.0f * fu;
+        const float x = cx + g_dx + u_s * width + 0.0042f * std::sin(fv * 4.2f + g_ph) * h_scale;
+        const float crinkle = (0.0052f * std::sin(fu * 3.6f * kPi + fv * 3.0f + g_ph) +
+                               0.0028f * std::cos(fu * 5.0f * kPi - fv * 2.4f)) * (1.0f - fv * 0.35f) * h_scale;
+        const float z = z_belt + g_dz + (0.0062f * std::sin(fv * kPi) - 0.0035f * (1.0f - fv) + crinkle) * h_scale;
+        const size_t k = static_cast<size_t>(r * (kU + 1) + c);
+        pts[k] = {x, y, z};
+        nrms[k] = norm3({u_s * 0.34f, 0.08f, 0.94f});
+      }
     }
-  }
-  emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0024f * h_scale, m_nitrile, 1u, 0.92f, 0.72f, false);
+    emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0020f * h_scale, m_nitrile, 1u,
+                           gi == 0 ? 0.92f : 0.86f, 0.72f, false);
 
-  // 2. Five soft slender folded nitrile glove fingers hanging naturally down white scrub (Ref 2 & 3!)
-  struct FingerSpec { float dx, len, curve_x, z_off, r_base, r_tip, sway; };
-  const std::array<FingerSpec, 5> fingers{{
-      {-0.015f, 0.048f,  0.004f, 0.002f, 0.0072f, 0.0046f, -0.003f},
-      {-0.008f, 0.064f,  0.002f, 0.005f, 0.0070f, 0.0045f,  0.002f},
-      {-0.001f, 0.072f, -0.003f, 0.008f, 0.0074f, 0.0048f, -0.003f},
-      { 0.007f, 0.062f, -0.002f, 0.004f, 0.0068f, 0.0044f,  0.003f},
-      { 0.014f, 0.050f, -0.004f, 0.002f, 0.0064f, 0.0042f,  0.002f},
-  }};
-  for (const auto& f : fingers) {
-    const float x0 = cx + f.dx * h_scale;
-    const float y0 = yb - 0.082f * h_scale;
-    const float z0 = z_belt + f.z_off * h_scale;
-    std::vector<V3> sp;
-    std::vector<float> rx_v, ry_v;
-    for (int k = 0; k <= 6; ++k) {
-      const float t = static_cast<float>(k) / 6.0f;
-      sp.push_back({
-          x0 + (f.curve_x * t * t + f.sway * std::sin(t * kPi)) * h_scale,
-          y0 - f.len * t * h_scale,
-          z0 + (0.0042f * std::sin(t * kPi) - 0.0052f * t * t) * h_scale,
-      });
-      const float rad = (f.r_base * (1.0f - t) + f.r_tip * t) * h_scale;
-      rx_v.push_back(rad);
-      ry_v.push_back(rad * 0.56f);  // Flattened deflated nitrile finger cross-section!
+    // 5 soft deflated rounded-tip nitrile fingers hanging naturally down from each draped glove palm!
+    struct FingerSpec { float dx, len, curve_x, z_off, r_base, r_tip, sway; };
+    const std::array<FingerSpec, 5> fingers{{
+        {-0.017f, 0.046f, -0.007f, 0.002f, 0.0082f, 0.0064f, -0.003f},
+        {-0.009f, 0.064f, -0.003f, 0.005f, 0.0080f, 0.0062f,  0.002f},
+        {-0.001f, 0.072f,  0.001f, 0.007f, 0.0084f, 0.0065f, -0.003f},
+        { 0.007f, 0.063f,  0.004f, 0.004f, 0.0078f, 0.0060f,  0.003f},
+        { 0.015f, 0.050f,  0.007f, 0.002f, 0.0074f, 0.0056f,  0.002f},
+    }};
+    for (const auto& f : fingers) {
+      const float x0 = cx + g_dx + f.dx * h_scale;
+      const float y0 = yb - 0.074f * h_scale;
+      const float z0 = z_belt + g_dz + f.z_off * h_scale;
+      std::vector<V3> sp;
+      std::vector<float> rx_v, ry_v;
+      for (int k = 0; k <= 7; ++k) {
+        const float t = static_cast<float>(k) / 7.0f;
+        const float tip_round = (k == 7) ? 0.58f : 1.0f;
+        sp.push_back({
+            x0 + (f.curve_x * t * t + f.sway * std::sin(t * kPi + g_ph)) * h_scale,
+            y0 - f.len * t * h_scale,
+            z0 + (0.0045f * std::sin(t * kPi) - 0.0048f * t * t) * h_scale,
+        });
+        const float rad = (f.r_base * (1.0f - t) + f.r_tip * t) * tip_round * h_scale;
+        rx_v.push_back(rad);
+        ry_v.push_back(rad * 0.64f);  // Soft limp flattened nitrile elastomer cross-section!
+      }
+      emit_tube_var(props, sp, rx_v, ry_v, 8, false, m_nitrile, 1u, gi == 0 ? 0.90f : 0.84f, true);
     }
-    emit_tube_var(props, sp, rx_v, ry_v, 7, false, m_nitrile, 1u, 0.90f, true);
   }
 }
 

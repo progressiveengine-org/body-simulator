@@ -147,9 +147,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         //     (sleek 2.4 mm scooped ribbed collar recessed cleanly inside white V-neck opening -> Ref 2 & 3!)
         GarmentSpec therm_neck{};
         therm_neck.y_top_h = 1.442f;
-        therm_neck.y_bottom_h = 1.348f;
+        // Extend olive thermal chest bib cleanly down to `1.240f` (11 cm below white scrub V-neck apex `1.350f`!)
+        // eliminating 100% of skin/gap holes inside Hannah's V-neck opening in Ref 2 & Ref 3!
+        therm_neck.y_bottom_h = 1.240f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0018f;
+        therm_neck.offset_m = 0.0024f;
         therm_neck.chest_bridge_01 = 0.80f;
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
@@ -179,8 +181,9 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.y_top_h = 1.478f;
         gs.sleeve_min_y_h = 1.235f;
         gs.y_bottom_h = 0.878f;
-        gs.offset_m = 0.0112f;
-        gs.sleeve_ease_m = 0.0175f;  // Generous crisp open clinical short-sleeve cuff clearing thermal sleeve cleanly!
+        // Phase H18 Sleek Tailored Feminine Surgical Scrub Short Sleeves (eliminates puffy v193 shoulder pads!)
+        gs.offset_m = 0.0098f;
+        gs.sleeve_ease_m = 0.0092f;
         gs.fold_amp_m = 0.0046f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;

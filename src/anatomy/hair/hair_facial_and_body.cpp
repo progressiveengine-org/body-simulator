@@ -310,7 +310,8 @@ void HairBuildState::build_eyelashes_layer() {
         const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : 0.00085f) * h_scale};
         const float lat_01 = u_pos;
         const float wing_boost = is_upper ? (1.0f + 0.24f * smoothstep01(0.62f, 0.94f, lat_01)) : 1.0f;
-        const float len_env = (0.46f + 0.54f * std::sin(std::pow(lat_01, 0.72f) * kPi * 0.92f)) * wing_boost;
+        // Phase H18 Delicate Short Medial-Corner Eyelash Feathering (`periocular_8k_vs_v193` Panel 1!):
+        const float len_env = (0.24f + 0.76f * std::sin(std::pow(lat_01, 0.80f) * kPi * 0.93f)) * wing_boost;
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.76f : 1.08f;
         const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0094f : 0.0088f))

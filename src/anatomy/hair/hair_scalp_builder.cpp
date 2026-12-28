@@ -420,7 +420,7 @@ void HairBuildState::build_scalp_layer() {
                                       smoothstep01(head_c.y + 0.015f * h_scale, head_c.y + 0.075f * h_scale, root_p.y);
               const float crown_loft = (0.0065f + 0.0125f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
               // Phase K4 Per-step gentle 2B S-wave & over-shoulder drape (fixes v193 10x accumulated sideways blowout!)
-              const float inv_steps = 1.0f / static_cast<float>(std::max(1, steps));
+              const float inv_steps = 1.0f / static_cast<float>(std::max(1, n_seg));
               const float s_wave_lat = std::sin(t * 10.5f + curl_ph) * 0.022f * inv_steps * smoothstep01(0.18f, 0.72f, t) * h_scale;
               const float shoulder_flare = side_sign * (0.026f + 0.022f * left_arch) * inv_steps * smoothstep01(0.24f, 0.90f, t) * h_scale;
               nxt.x += shoulder_flare + s_wave_lat;

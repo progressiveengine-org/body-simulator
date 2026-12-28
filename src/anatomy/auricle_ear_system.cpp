@@ -722,7 +722,7 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                                smoothstep01(0.30f, 0.48f, v_y) * (1.0f - smoothstep01(0.78f, 0.92f, v_y)) * w_ear;
         const float tri_ao = std::exp(-std::pow((u_z - 0.46f) / 0.105f, 2.0f)) *
                              std::exp(-std::pow((v_y - 0.74f) / 0.080f, 2.0f)) * w_ear;
-        ao_f -= (0.46f * meatus_w + 0.30f * concha_w + 0.24f * scapha_w + 0.24f * tri_ao) * front_ear_w;
+        ao_f -= (0.54f * meatus_w + 0.36f * concha_w + 0.30f * scapha_w + 0.28f * tri_ao) * front_ear_w;
         ao_f += (0.06f * rim_env + 0.05f * ah_w) * front_ear_w;
         if (params.franks_sign_crease_01 > 0.05f && lobe_env > 0.05f) {
           const float line_v = 0.26f - 0.22f * clamp01((u_z - 0.18f) / 0.56f);
@@ -730,7 +730,7 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                              smoothstep01(0.14f, 0.28f, u_z) * (1.0f - smoothstep01(0.66f, 0.84f, u_z)) * w_x;
           ao_f -= 0.24f * clamp01(params.franks_sign_crease_01) * cr_w;
         }
-        face_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_f * 255.0f), 48L, 252L));
+        face_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_f * 255.0f), 34L, 252L));
       }
     } else {
       ++rep.non_finite_verts;
