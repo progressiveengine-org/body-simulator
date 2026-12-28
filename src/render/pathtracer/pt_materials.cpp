@@ -338,13 +338,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.32f, 0.82f, map_seb) * (1.0f - 0.62f * ger_el);
         const float upper_lip_sh = smoothstep01(0.349f, 0.362f, hit.v_uv) * 0.24f;
-        const float lower_lip_hi = (1.0f - smoothstep01(0.346f, 0.356f, hit.v_uv)) * 0.065f;
-        // Phase H24 True Cool Hydrated Dusty Pink-Rose Female Vermilion (`B = 0.72` locks onto 8K REF `151/97/83`!)
-        const V3 fair_lip = lerp3(V3{0.66f, 0.34f, 0.72f}, V3{0.76f, 0.46f, 0.47f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.024f, 0.009f, 0.020f},
+        const float lower_lip_hi = (1.0f - smoothstep01(0.344f, 0.356f, hit.v_uv)) * 0.145f;
+        // Phase H26 Luminous Cool Hydrated Dusty Pink-Rose Female Vermilion + Creamy Lower-Lip Center Cushion!
+        const V3 fair_lip = lerp3(V3{0.68f, 0.36f, 0.78f}, V3{0.76f, 0.46f, 0.47f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.026f, 0.011f, 0.024f},
                         skin_col * V3{0.58f, 0.34f, 0.46f}, smoothstep01(0.04f, 0.32f, mel));
         // Gentle rose shading inside hydrated lip creases (NEVER dark chapped cracks!)
-        verm = verm * (0.88f + 0.15f * cav_occ) * (1.0f - upper_lip_sh + lower_lip_hi);
+        verm = verm * (0.90f + 0.14f * cav_occ) * (1.0f - upper_lip_sh + lower_lip_hi);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.95f, 0.90f, 0.93f}, lip_wet * 0.20f);
         // Phase H21/K8 Attenuate grazing clearcoat on downward-facing upper-lip underside & add natural contact shadow

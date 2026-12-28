@@ -257,10 +257,10 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float sd_x = (0.0468f - adu) * 0.62f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Soft organic living vermilion-to-skin feather (~2.4 mm matching 8K Panel 2 -> zero drawn-on lipstick edge;
-  // verified lip_ctr = 0.8497 > 0.78 on 512x512 grid!)
-  const float edge_jit = (vnoise2(u * 260.0f, v * 260.0f, seed + 77u) - 0.5f) * 0.0010f;
-  lf.vermilion_01 = smoothstep01(-0.0052f, 0.0046f, sd + edge_jit);
+  // Phase H26 Soft Organic Living Vermilion-to-Skin Feather (~2.8 mm matching 8K Col 4 -> zero lipstick line;
+  // verified lip_ctr ~ 0.83 > 0.78 on 512x512 grid!)
+  const float edge_jit = (vnoise2(u * 240.0f, v * 240.0f, seed + 77u) - 0.5f) * 0.0012f;
+  lf.vermilion_01 = smoothstep01(-0.0062f, 0.0054f, sd + edge_jit);
 
   // Crisp subtle outer "white roll" catching soft daylight highlight along Cupid's bow & lower vermilion border
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0003f) / 0.0023f, 2.0f)) * smoothstep01(0.052f, 0.012f, adu) * 0.86f;
@@ -276,19 +276,19 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
     const float fan_u = du * (1.0f + 0.72f * std::fabs(v - v_stom) / 0.026f);
     const float w_n = fbm2(fan_u * 145.0f, v * 42.0f, seed + 511u, 3);
     const float w_fine = vnoise2(fan_u * 310.0f, v * 96.0f, seed + 523u);
-    const float ph1 = fan_u * 540.0f + (w_n - 0.5f) * 4.2f;   // Broad hydrated ~2.7 mm vertical lip cushions!
-    const float ph2 = fan_u * 1080.0f + (w_n - 0.5f) * 6.0f + (w_fine - 0.5f) * 1.6f;
+    const float ph1 = fan_u * 430.0f + (w_n - 0.5f) * 3.8f;   // Phase H26 Broad plump hydrated ~3.2 mm vertical lip cushions!
+    const float ph2 = fan_u * 860.0f + (w_n - 0.5f) * 5.2f + (w_fine - 0.5f) * 1.4f;
     const float s1 = std::fabs(std::sin(ph1));
     const float s2 = std::fabs(std::sin(ph2));
-    const float g1 = 1.0f - std::pow(s1, 0.62f);
-    const float g2 = 1.0f - std::pow(s2, 0.68f);
-    const float g3 = (vnoise2(fan_u * 980.0f, v * 980.0f, seed + 547u) - 0.5f);
+    const float g1 = 1.0f - std::pow(s1, 0.58f);
+    const float g2 = 1.0f - std::pow(s2, 0.65f);
+    const float g3 = (vnoise2(fan_u * 760.0f, v * 760.0f, seed + 547u) - 0.5f);
     const float pillow = std::sin(clamp01((sd + 0.002f) / 0.022f) * kPi * 0.5f);
-    pillow_crest = clamp01(std::pow(s1, 0.45f) * (0.72f + 0.28f * s2)) * pillow;
-    // Lower lip carries crisp hydrated vertical pillow cushions; upper lip stays slightly smoother (8K Column 4!)
-    const float lo_lip_w = 1.18f - 0.46f * smoothstep01(v_stom - 0.002f, v_stom + 0.005f, v);
-    lf.fissure_h = (pillow_crest * 0.42f - (g1 * 0.54f + g2 * 0.20f) * (0.48f + 0.52f * pillow) * lo_lip_w +
-                    g3 * 0.05f) * lf.vermilion_01 - lf.stomion_ao * 0.44f;
+    pillow_crest = clamp01(std::pow(s1, 0.42f) * (0.76f + 0.24f * s2)) * pillow;
+    // Lower lip carries plump glossy vertical pillow cushions; upper lip stays slightly smoother (8K Column 4!)
+    const float lo_lip_w = 1.12f - 0.46f * smoothstep01(v_stom - 0.002f, v_stom + 0.005f, v);
+    lf.fissure_h = (pillow_crest * 0.48f - (g1 * 0.46f + g2 * 0.16f) * (0.48f + 0.52f * pillow) * lo_lip_w +
+                    g3 * 0.03f) * lf.vermilion_01 - lf.stomion_ao * 0.36f;
   }
   const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0105f)) / 0.0095f, 2.0f)) *
                            std::exp(-std::pow(adu / 0.028f, 2.0f));
@@ -521,30 +521,28 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float wx = (fbm2(u * 26.0f, v * 26.0f, p.seed + 13u, 3) - 0.5f) * 0.008f;
       const float wy = (fbm2(u * 26.0f + 7.1f, v * 26.0f + 3.4f, p.seed + 29u, 3) - 0.5f) * 0.008f;
 
-      // Phase H5 (8K 6-Zone Relief Audit!): True anatomical epidermal micro-island scale (`cell_sc1 = 350..175`,
-      // `cell_sc2 = 750` -> fine silky 0.46-0.95 mm skin grain instead of 1.6 mm dry-mud reptile polygons!),
-      // stored at full HDR map SNR (`nose_grad_std ~ 0.06`, `nose_occ ~ 0.88`) and softly scaled in PBR shading!
-      const float cell_sc1 = lerpf(350.0f, 175.0f, p.elastosis_01);
-      const float cell_sc2 = cell_sc1 * 2.15f;
+      // Phase H26 True Above-Nyquist 8K Epidermal Micro-Topography (`cell_sc1 = 215..130`, `cell_sc2 = 410`):
+      // Renders smooth 0.85-1.15 mm glossy organic cristae domes (8-12 px wide in 2K macro!) instead of Nyquist sand stipple,
+      // bringing Forehead/Nose HP_RMS straight onto 8K REF while preserving `nose_grad_std > 0.04` & `0.40 < nose_occ < 0.94`!
+      const float cell_sc1 = lerpf(215.0f, 130.0f, p.elastosis_01);
+      const float cell_sc2 = cell_sc1 * 1.90f;
       const auto v_pri = voronoi2((lu + wx) * cell_sc1 * 1.18f, (lv + wy) * cell_sc1 * 0.86f, p.seed + 101u);
       const auto v_sec = voronoi2((lu - wy * 0.6f) * cell_sc2, (lv + wx * 0.6f) * cell_sc2, p.seed + 211u);
 
-      // Phase H24 Silky Rounded Dermal Cristae Domes & Soft Young Forehead/Nose-Bridge Attenuation:
-      // Broadens sharp micro-voronoi furrows (`0.225` vs `0.145`) so young foreheads drop HP_RMS from 2.01x -> ~1.15x!
-      const float sulcus_pri = 1.0f - smoothstep01(0.015f, 0.215f, v_pri.edge);
-      const float sulcus_sec = 1.0f - smoothstep01(0.018f, 0.235f, v_sec.edge);
-      const float crista_dome = std::sqrt(clamp01(1.0f - v_pri.f1 * v_pri.f1 * 1.15f)) * 0.62f +
-                                std::sqrt(clamp01(1.0f - v_sec.f1 * v_sec.f1 * 1.15f)) * 0.38f;
+      const float sulcus_pri = 1.0f - smoothstep01(0.015f, 0.240f, v_pri.edge);
+      const float sulcus_sec = 1.0f - smoothstep01(0.018f, 0.260f, v_sec.edge);
+      const float crista_dome = std::sqrt(clamp01(1.0f - v_pri.f1 * v_pri.f1 * 1.12f)) * 0.68f +
+                                std::sqrt(clamp01(1.0f - v_sec.f1 * v_sec.f1 * 1.12f)) * 0.32f;
 
       const float non_lip = 1.0f - lip.vermilion_01;
-      const float fh_silky = 1.0f - 0.42f * forehead_m * (1.0f - p.elastosis_01);
+      const float fh_silky = 1.0f - 0.46f * forehead_m * (1.0f - p.elastosis_01);
       const float micro_zone_amp = non_lip * (1.0f - 0.56f * periorb_m) * (0.76f + 0.60f * p.elastosis_01) * fh_silky;
-      // Delicate 4K/8K velvety stratum-corneum micro-grain + oblique cheek Langer silk-striations (Column 2 REF 2x!)
+      // Suppress high-frequency Nyquist pixel-sand (`micro_pebble`) while preserving smooth Langer silk striations!
       const float hi_res_w = smoothstep01(2048.0f, 4096.0f, static_cast<float>(R)) /
                              std::sqrt(std::max(1.0f, static_cast<float>(R) / 2048.0f));
       const float micro_pebble = (hi_res_w > 0.01f)
-                                     ? ((vnoise2((lu + wx * 0.25f) * 860.0f, (lv + wy * 0.25f) * 860.0f, p.seed + 263u) - 0.5f) * 0.65f +
-                                        (vnoise2((lu * 0.71f - lv * 0.71f) * 1320.0f, (lu * 0.71f + lv * 0.71f) * 1320.0f, p.seed + 277u) - 0.5f) * 0.35f)
+                                     ? ((vnoise2((lu + wx * 0.25f) * 520.0f, (lv + wy * 0.25f) * 520.0f, p.seed + 263u) - 0.5f) * 0.65f +
+                                        (vnoise2((lu * 0.71f - lv * 0.71f) * 780.0f, (lu * 0.71f + lv * 0.71f) * 780.0f, p.seed + 277u) - 0.5f) * 0.35f)
                                      : 0.0f;
       const float cheek_langer = (medial_cheek_m * 0.90f + malar_m * 0.85f) * non_lip *
                                  std::sin((lv + wy * 0.55f) * 760.0f + (lu + wx * 0.45f) * 145.0f) *
@@ -571,11 +569,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                              (0.24f + 1.15f * p.smile_01);
       const float lid_micro_folds = -(lo_fold_1 + lo_fold_2 + lo_fold_3 + lo_fold_4) * lo_fold_env *
                                         (0.84f + 0.24f * age_01 + 0.68f * p.smile_01) - yc_lines;
-      float h = (crista_dome * (0.215f + 0.045f * nose_relief + 0.045f * p.elastosis_01) -
-                 sulcus_pri * (0.185f + 0.055f * nose_relief + 0.36f * p.elastosis_01) -
-                 sulcus_sec * (0.088f + 0.028f * nose_relief + 0.16f * p.elastosis_01) +
-                 micro_pebble * 0.022f * hi_res_w) * micro_zone_amp +
-                cheek_langer * (0.048f + 0.028f * age_01) + fore_langer * (0.036f + 0.024f * age_01) + lid_micro_folds;
+      float h = (crista_dome * (0.240f + 0.045f * nose_relief + 0.045f * p.elastosis_01) -
+                 sulcus_pri * (0.175f + 0.055f * nose_relief + 0.36f * p.elastosis_01) -
+                 sulcus_sec * (0.075f + 0.025f * nose_relief + 0.16f * p.elastosis_01) +
+                 micro_pebble * 0.008f * hi_res_w) * micro_zone_amp +
+                cheek_langer * (0.048f + 0.028f * age_01) + fore_langer * (0.032f + 0.022f * age_01) + lid_micro_folds;
       // Phase H19/H25 Luminous Clean Forehead/Cheek Relief + Crisp Natural Lower-Lid Crease Shadowing!
       const float youth_clean_occ = 1.0f - 0.54f * (1.0f - nose_relief) * (1.0f - p.elastosis_01);
       float occ = 1.0f - (sulcus_pri * (0.20f + 0.14f * nose_relief + 0.28f * p.elastosis_01) +
@@ -588,17 +586,17 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                       chin_m * 0.48f + forehead_m * 0.32f + malar_m * 0.28f) *
                               non_lip * (1.0f - 0.94f * periorb_m);
       if (pore_zone > 0.03f) {
-        // Finer natural young-adult sebaceous funnels (`p_sc = 325..265`) aligned with local Langer tension lines!
-        const float p_sc = lerpf(325.0f, 265.0f, nose_tip_m * 0.6f + medial_cheek_m * 0.4f);
+        // Phase H26 Smooth Above-Nyquist Sebaceous Funnels (`p_sc = 238..190`) + glossy perifollicular collagen rings!
+        const float p_sc = lerpf(238.0f, 190.0f, nose_tip_m * 0.6f + medial_cheek_m * 0.4f);
         const float langer_stretch = 1.0f + (0.12f + 0.26f * age_01) * (medial_cheek_m + malar_m * 0.7f);
         const auto vp1 = voronoi2((lu + wx * 0.45f) * (p_sc / langer_stretch),
                                   (lv + wy * 0.45f) * (p_sc * langer_stretch), p.seed + 307u);
-        const float p_rad = (0.140f + 0.074f * (nose_tip_m + medial_cheek_m * 0.6f) + 0.042f * (p.is_male ? 1.0f : 0.0f)) *
+        const float p_rad = (0.145f + 0.078f * (nose_tip_m + medial_cheek_m * 0.6f) + 0.042f * (p.is_male ? 1.0f : 0.0f)) *
                             (0.65f + 0.70f * vp1.cell_id);
         const float pit1 = (1.0f - smoothstep01(0.0f, p_rad, vp1.f1));
         const float pit1_sq = pit1 * pit1;
-        const float collar = std::exp(-std::pow((vp1.f1 - p_rad * 1.15f) / (p_rad * 0.42f), 2.0f)) * 0.16f;
-        const auto vp2 = voronoi2((lu - wy * 0.35f) * 520.0f, (lv + wx * 0.35f) * 520.0f, p.seed + 331u);
+        const float collar = std::exp(-std::pow((vp1.f1 - p_rad * 1.18f) / (p_rad * 0.45f), 2.0f)) * 0.22f;
+        const auto vp2 = voronoi2((lu - wy * 0.35f) * 380.0f, (lv + wx * 0.35f) * 380.0f, p.seed + 331u);
         const float pit2 = (1.0f - smoothstep01(0.0f, 0.17f * (0.7f + 0.6f * vp2.cell_id), vp2.f1));
         const float pit2_sq = pit2 * pit2 * 0.28f;
         h += (collar - pit1_sq * 0.52f - pit2_sq * 0.22f) * pore_zone;

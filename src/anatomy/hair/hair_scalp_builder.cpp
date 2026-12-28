@@ -832,20 +832,22 @@ void HairBuildState::build_scalp_layer() {
             const float wave_jit = std::sin(smp.pos.x * 115.0f) * 0.0014f * h_scale +
                                    rand_signed(bseed + 15u) * 0.0022f * h_scale;
             const V3 back_c = norm3(V3{0.0f, 0.35f, -0.94f} - smp.nrm * dot3(V3{0.0f, 0.35f, -0.94f}, smp.nrm));
-            // Allow ~35% of gossamer baby-hairs to feather 0.5-4.5 mm forward across the forehead skin edge!
-            const float fwd_feather = (is_ponytail_sleek && (bi % 3u == 0u))
-                                          ? -(0.0005f + 0.0040f * rand01(bseed + 18u)) * h_scale
+            // Phase H26 Seamless Flowing Golden Baby-Hairs anchored cleanly inside hairline (`+0.4..4.2 mm`,
+            // eliminating the disconnected short brown stubble band in front of Hannah's forehead!)
+            const float fwd_feather = is_ponytail_sleek
+                                          ? (0.0004f + 0.0038f * rand01(bseed + 18u)) * h_scale
                                           : (0.0012f + 0.0028f * rand01(bseed + 12u)) * h_scale;
             V3 r0 = smp.pos + female_hairline_arch(smp.pos, smp.nrm) + back_c * fwd_feather +
                     V3{0.0f, wave_jit, 0.0f} - smp.nrm * (0.00020f * h_scale);
             if (cfg.gather == GatherKind::HighPonytail) r0 = collider.push_outside(r0, 0.00004f * h_scale);
             const float sx = std::tanh((r0.x - cfg.part_x * h_scale) / (0.014f * h_scale));
             const V3 flow_raw = (cfg.gather != GatherKind::None)
-                                    ? norm3(norm3(tie_pt - r0) * 0.62f + V3{sx * 0.56f, 0.16f, -0.74f} * 0.38f)
+                                    ? norm3(norm3(tie_pt - r0) * 0.66f + V3{sx * 0.54f, 0.16f, -0.76f} * 0.34f)
                                     : V3{sx * 0.48f - cfg.sweep_side * 0.42f + rand_signed(bseed + 3u) * 0.20f,
                                          0.18f - 0.12f * cfg.gravity + rand_signed(bseed + 8u) * 0.10f,
                                          -0.88f - 0.25f * cfg.sweep_back};
-            const float blen = (0.0080f + 0.0095f * rand01(bseed + 4u)) * h_scale;
+            const float blen = (is_ponytail_sleek ? (0.0180f + 0.0160f * rand01(bseed + 4u))
+                                                  : (0.0080f + 0.0095f * rand01(bseed + 4u))) * h_scale;
             const float scurve = rand_signed(bseed + 6u) * 0.0018f * h_scale;
             spine.clear();
             spine.push_back(r0);
@@ -867,7 +869,8 @@ void HairBuildState::build_scalp_layer() {
               cur_b = q;
             }
             const uint8_t b_mat = pick_strand_mat(bseed, r0, false);
-            const float b_rad = (0.000062f + 0.000034f * rand01(bseed + 10u)) * shaft_scale * h_scale;
+            const float b_rad = (is_ponytail_sleek ? (0.000040f + 0.000022f * rand01(bseed + 10u))
+                                                   : (0.000062f + 0.000034f * rand01(bseed + 10u))) * shaft_scale * h_scale;
             // Warm blonde-root AO (`0.54..0.84`) blends delicate gossamer forehead baby hairs organically into skin!
             emit_tapered_strand_tube(
                 scalp_mesh, spine, b_rad, 1.05f, b_mat, 4u, 4u, 1.0f,

@@ -340,17 +340,16 @@ void synthesize_optical_eye_atlas(
         cg_c *= (1.0f - core_m * 0.992f);
         cb_c *= (1.0f - core_m * 0.992f);
 
-        // Luminous cool pearl-porcelain sclera (`B > G > R` counterbalances warm peach eyelid RW-SSS bounce -> 1:1 `iris_2k.jpg`!)
+        // Phase H26 Luminous Cool Pearl-Porcelain Sclera + Visible Delicate Branching Rosy Episcleral Micro-Capillaries!
         const float scl_n = fbm2(eu * 12.0f, ev * 12.0f, p.seed + 2111u, 3);
-        float sr = lerpf(0.87f, 0.92f, scl_n);
-        float sg = lerpf(0.89f, 0.94f, scl_n);
-        float sb = lerpf(0.92f, 0.97f, scl_n);
+        float sr = lerpf(0.89f, 0.94f, scl_n);
+        float sg = lerpf(0.91f, 0.96f, scl_n);
+        float sb = lerpf(0.94f, 0.98f, scl_n);
         const float periph = smoothstep01(1.12f, 1.44f, rn);
         const float cap_v = clamp01(scl_cap[idx] * smoothstep01(1.01f, 1.12f, rn));
-        // Phase H19/K6 Fine Rosy-Crimson Episcleral Micro-Capillaries (`Kira Iris 2K` & `Hannah Iris 8K`!):
-        sr = lerpf(sr, 0.72f, cap_v * 0.56f + periph * 0.04f);
-        sg = lerpf(sg, 0.28f, cap_v * 0.62f + periph * 0.05f);
-        sb = lerpf(sb, 0.32f, cap_v * 0.62f + periph * 0.06f);
+        sr = lerpf(sr, 0.72f, cap_v * 0.70f + periph * 0.04f);
+        sg = lerpf(sg, 0.24f, cap_v * 0.76f + periph * 0.05f);
+        sb = lerpf(sb, 0.28f, cap_v * 0.76f + periph * 0.06f);
         sr = lerpf(sr, 0.88f, p.jaundice_01 * 0.72f);
         sg = lerpf(sg, 0.74f, p.jaundice_01 * 0.72f);
         sb = lerpf(sb, 0.18f, p.jaundice_01 * 0.78f);

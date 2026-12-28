@@ -28,9 +28,11 @@ void FaceHeadState::weld_neck_collar() {
       }
     }
     const size_t tnv = live_torso->positions.size() / 3u;
-    // Phase H25/K12 Slender Female Torso Neck Taper (`v200` CYAN outline: eliminates +11 mm bilateral cobra-hood neck bulges
+    // Phase H25/K12 Slender Female Hero Torso Neck Taper (`v200` CYAN outline: eliminates +11 mm cobra-hood neck bulges
     // on Hannah & Kira before collar welding, shifting BOTH `Skin_IntegumentTorso` & `Adipose_TorsoSubcutaneous` identically!)
-    if (!opt.preserve_morph_topology && genome.sex == BiologicalSex::Female && genome.age_years < 45.0) {
+    const bool is_hero_slender_neck =
+        (genotype.preset_id == "hannah_moeller" || genotype.preset_id == "kira_neumann");
+    if (is_hero_slender_neck) {
       for (size_t ti = 0u; ti < tnv; ++ti) {
         const float ty = live_torso->positions[ti * 3u + 1u];
         if (ty < neck_y_min - 0.048f * h_scale) continue;

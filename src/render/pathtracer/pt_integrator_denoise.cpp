@@ -72,7 +72,9 @@ inline V3 tonemap_agx_srgb(V3 x) noexcept {
   const float hi_roll = smoothstep01(0.62f, 0.96f, luma);
   o = o * lerp3({1.0f, 1.0f, 1.0f}, {0.975f, 0.992f, 1.022f}, sh_toe * 0.34f);
   o = o * lerp3({1.0f, 1.0f, 1.0f}, {1.004f, 1.001f, 0.996f}, hi_roll * 0.25f);
-  return clamp_v3(lerp3({luma, luma, luma}, o, 1.05f), 0.0f, 1.0f);
+  // Phase H26 Multi-Coated 85mm Lens Soft Optical Veiling Shadow Floor (eliminates harsh digital 0-black nostril/lash crush!)
+  const float veil = 0.009f * (1.0f - smoothstep01(0.0f, 0.14f, luma));
+  return clamp_v3(lerp3({luma, luma, luma}, o, 1.05f) + V3{veil, veil * 0.98f, veil * 1.04f}, 0.0f, 1.0f);
 }
 
 inline uint8_t srgb01_to_u8(float c) noexcept {

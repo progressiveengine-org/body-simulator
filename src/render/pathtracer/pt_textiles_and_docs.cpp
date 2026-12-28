@@ -233,19 +233,20 @@ bool eval_pt_textile_or_gear_material(
                                   : 0.0f;
       wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 2.10f + pocket_seam * 1.45f + belt_loop * 1.20f;
       wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
-      // Subtle faded cotton warp-seam wear patina + Phase K7 bleached frayed cutoff hem fringe on light-wash summer denim!
+      // Phase K13 Crisp 1.2 cm Bottom Cutoff Fringe (`y_pelv = -0.228..-0.240`, eliminates 6 cm white tie-dye band!)
       const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
       const bool is_light_summer_denim = (base_luma > 0.14f && base_c.z > base_c.x * 1.40f);
       const float frayed_hem = is_light_summer_denim
-                                   ? (smoothstep01(-0.208f, -0.228f, y_pelv) *
-                                      (0.45f + 0.55f * smoothstep01(0.32f, 0.88f, tx_vnoise3({hit.pos.x * 165.0f, hit.pos.y * 48.0f, hit.pos.z * 165.0f}))))
+                                   ? (smoothstep01(-0.228f, -0.240f, y_pelv) *
+                                      (0.40f + 0.60f * smoothstep01(0.30f, 0.86f, tx_vnoise3({hit.pos.x * 260.0f, hit.pos.y * 22.0f, hit.pos.z * 260.0f}))))
                                    : 0.0f;
+      const float fade_w = is_light_summer_denim ? 0.16f : 0.42f;
       base_c = lerp3(base_c, base_c * 1.55f + V3{0.022f, 0.028f, 0.040f},
                      clamp01(0.5f + 0.5f * diag) * 0.06f + std::max(0.0f, weave_m) * 0.08f +
-                         thigh_fade * 0.42f + whisk * 0.38f + pocket_seam * 0.22f + belt_loop * 0.16f +
-                         std::max(0.0f, slub) * 0.14f + seam_wear + fly_seam * 0.26f);
+                         thigh_fade * fade_w + whisk * 0.34f + pocket_seam * 0.24f + belt_loop * 0.18f +
+                         std::max(0.0f, slub) * 0.14f + seam_wear + fly_seam * 0.28f);
       if (frayed_hem > 0.01f) {
-        base_c = lerp3(base_c, V3{0.82f, 0.84f, 0.86f}, frayed_hem * 0.72f);
+        base_c = lerp3(base_c, V3{0.82f, 0.84f, 0.86f}, frayed_hem * 0.76f);
       }
       base_c = lerp3(base_c, V3{0.30f, 0.20f, 0.09f}, clamp01(fly_stitch * 0.62f + pocket_stitch * 0.54f));  // Classic ochre denim topstitch!
       }
