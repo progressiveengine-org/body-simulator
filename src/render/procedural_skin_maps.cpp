@@ -568,8 +568,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       // Phase H33/K20 Rich AU6 Joyful Infraorbital Smile Folds & Radial Crow's-Feet Crinkles on Duchenne-Smiling Kira!
       const float yc_lines = std::pow(1.0f - std::fabs(std::sin(yc_ang * 6.5f + wx * 28.0f)), 2.4f) * yc_env *
                              (0.24f + 1.55f * p.smile_01);
+      // Phase H40 Living Tactile Under-Eye Orbicularis Folds (`v209` 4x Nose/Under-Eye Audit: gives calm Hannah
+      // REF's authentic soft concentric lower-eyelid creases & subtle infraorbital depth instead of smooth CGI wax!)
       const float lid_micro_folds = -(lo_fold_1 + lo_fold_2 + lo_fold_3 + lo_fold_4) * lo_fold_env *
-                                        (0.84f + 0.24f * age_01 + 1.48f * p.smile_01) - yc_lines * (1.0f + 0.45f * p.smile_01);
+                                        (1.36f + 0.24f * age_01 + 1.20f * p.smile_01) - yc_lines * (1.0f + 0.45f * p.smile_01);
       // Phase H31/H33/K24 Silky Cobblestone Dermal Pillows (`0.56x` velvety 21y Kira cheeks -> drops HP_RMS 2.3x->~1.4x!)
       const float kira_velvet = p.is_kira_1to1 ? (0.56f + 0.44f * nose_tip_m) : 1.0f;
       float h = (crista_dome * (0.235f + 0.028f * nose_relief + 0.045f * p.elastosis_01) -
@@ -577,11 +579,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                  sulcus_sec * (0.058f + 0.014f * nose_relief + 0.16f * p.elastosis_01) +
                  micro_pebble * 0.005f * hi_res_w) * micro_zone_amp * kira_velvet +
                 cheek_langer * (0.022f + 0.020f * age_01) + fore_langer * (0.018f + 0.018f * age_01) + lid_micro_folds;
-      // Phase H19/H25/K20 Luminous Clean Forehead/Cheek Relief + Crisp Natural AU6 Lower-Lid Smile Fold Shadowing!
+      // Phase H19/H25/H40/K20 Luminous Clean Forehead/Cheek Relief + Authentic Under-Eye Orbicularis Fold Shadowing!
       const float youth_clean_occ = 1.0f - 0.54f * (1.0f - nose_relief) * (1.0f - p.elastosis_01);
       float occ = 1.0f - (sulcus_pri * (0.20f + 0.14f * nose_relief + 0.28f * p.elastosis_01) +
                           sulcus_sec * (0.09f + 0.06f * nose_relief)) * micro_zone_amp * youth_clean_occ -
-                  (lo_fold_1 + lo_fold_2 + lo_fold_3 * 0.72f + lo_fold_4 * 0.5f) * lo_fold_env * (0.09f + 0.16f * p.smile_01) -
+                  (lo_fold_1 + lo_fold_2 + lo_fold_3 * 0.72f + lo_fold_4 * 0.5f) * lo_fold_env * (0.15f + 0.14f * p.smile_01) -
                   yc_lines * 0.22f * p.smile_01;
 
       // --- 4. Stage 4.22 + Phase H5 Refined Sebaceous & Eccrine Micro-Pores (Full Map SNR, Silky Young Shading!) ---
@@ -616,10 +618,17 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                 0.62f * std::exp(-std::pow(adu / 0.0066f, 2.0f))) * phil_v;
       h += phil_ridge * 0.14f;
       // Subtle curved horizontal mentolabial sulcus beneath lower lip separating lip cushion from chin prominence
-      const float ml_sulc = std::exp(-std::pow((v - (0.296f + adu * adu * 6.5f)) / 0.0072f, 2.0f)) *
-                            (1.0f - smoothstep01(0.022f, 0.048f, adu)) * non_lip;
-      h -= ml_sulc * 0.24f;
-      occ *= (1.0f - clamp01(-lip.fissure_h) * 0.28f - ml_sulc * 0.10f);
+      const float ml_sulc = std::exp(-std::pow((v - (0.288f + adu * adu * 6.5f)) / 0.0072f, 2.0f)) *
+                            (1.0f - smoothstep01(0.024f, 0.052f, adu)) * non_lip;
+      // Phase H41 Authentic Fine Curved Perioral / Nasolabial Smile-Dimple Creases flanking mouth corners (`v209` REF 1:1!)
+      const float po_v_env = smoothstep01(0.305f, 0.335f, v) * (1.0f - smoothstep01(0.415f, 0.448f, v)) * non_lip;
+      const float po_u_arc = 0.056f + 0.016f * smoothstep01(0.440f, 0.320f, v);
+      const float po_asym = (side_sgn > 0.0f) ? 1.35f : 0.85f;
+      const float po_crease = std::exp(-std::pow((adu - po_u_arc + wx * 0.35f) / 0.0022f, 2.0f)) * po_v_env * po_asym;
+      const float po_inner  = std::exp(-std::pow((adu - (po_u_arc - 0.0065f) + wx * 0.25f) / 0.0018f, 2.0f)) *
+                              smoothstep01(0.320f, 0.348f, v) * (1.0f - smoothstep01(0.388f, 0.412f, v)) * non_lip * 0.65f;
+      h -= ml_sulc * 0.34f + (po_crease * 0.46f + po_inner * 0.28f) * (0.75f + 0.45f * p.smile_01);
+      occ *= (1.0f - clamp01(-lip.fissure_h) * 0.28f - ml_sulc * 0.14f - (po_crease * 0.18f + po_inner * 0.10f));
       // Do NOT add dark lash-tint `px_foll_ao` under lower lip (prevents charcoal chin smudge in 8K Col 5!)
       occ = clamp01(occ + lip.white_roll_01 * 0.10f);
 

@@ -70,8 +70,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
     const V3 right_g = norm3(cross3(up_ref, gaze));
     const V3 up_g = norm3(cross3(gaze, right_g));
-    // Phase H35 Seat 1.095x-scaled eyeball snugly forward inside orbital socket (`+1.85 mm` Z minimizes orbital tunnel-shadow!)
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00050f * st_scale, 0.0f, 0.00185f * st_scale};
+    // Phase H35/H41 Seat 1.095x-scaled eyeball snugly forward & +0.45 mm higher inside palpebral fissure
+    // (`+2.40 mm` Z -> closes detached lid-to-sclera gap & tucks upper iris rim cleanly under relaxed upper lid!)
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00040f * st_scale, 0.00045f * st_scale, 0.00240f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV

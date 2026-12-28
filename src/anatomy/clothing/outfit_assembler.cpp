@@ -620,9 +620,9 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        // Phase H25 Tailored Slim Slate-Navy Surgical Trauma Vest framing white scrub V-neck cleanly (Ref 2/3!)
-        os.y_bottom_h = 0.978f; os.y_top_h = 1.484f; os.sleeve_min_y_h = 2.0f;
-        os.open_front = true; os.front_gap_m = 0.056f;
+        // Phase H25/H41 Tailored Slim Slate-Navy Surgical Trauma Vest seated cleanly along collarbones (`1.458` -> opens graceful neck-shoulder slope!)
+        os.y_bottom_h = 0.978f; os.y_top_h = 1.458f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = true; os.front_gap_m = 0.064f;
         os.straight_placket = true;
         os.offset_m = 0.0136f;
         os.fold_amp_m = 0.0038f;

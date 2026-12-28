@@ -36,15 +36,13 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const float rr = std::sqrt(rand01(seed + 2u)) * 0.025f * h_scale;
       const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
       const float t_len = (0.30f + 0.14f * rand01(seed + 3u)) * h_scale;
-      const float flare = (0.022f + 0.020f * rand01(seed + 4u)) * h_scale;
-      // Phase H23/H30 Ref 2/3 & 2K Head 1:1: lush golden-blonde ponytail cascade spilling visibly behind viewer-right (`+X`)
-      // neck/shoulder (`+42..+78 mm`) + soft natural golden peek behind viewer-left (`-X`) neck (`-22..-42 mm`)!
-      const uint32_t side_mod = static_cast<uint32_t>(ti % 10u);
-      const float side_peek = ((side_mod < 6u)
-                                   ? (0.042f + 0.036f * rand01(seed + 8u))
-                                   : ((side_mod < 9u)
-                                          ? -(0.022f + 0.020f * rand01(seed + 8u))
-                                          : (rand_signed(seed + 8u) * 0.014f))) * h_scale;
+      const float flare = (0.015f + 0.015f * rand01(seed + 4u)) * h_scale;
+      // Phase H41 Exact Asymmetric REF Ponytail Mass: 85% lush cohesive golden-ash blonde cascade draped over
+      // viewer-RIGHT (`+X`) neck/shoulder (`+32..+70 mm`) and only subtle hidden central nape mass (kills left straw broom!)
+      const uint32_t side_mod = static_cast<uint32_t>(ti % 20u);
+      const float side_peek = ((side_mod < 17u)
+                                   ? (0.032f + 0.038f * rand01(seed + 8u))
+                                   : (rand_signed(seed + 8u) * 0.014f)) * h_scale;
       const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
       constexpr int kTS = 11;
       spine.clear();
@@ -54,7 +52,7 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
         // Graceful elevated high-ponytail arc peeking visibly behind viewer-right & viewer-left neck (Ref 2 & 3!)
         const float y_drop = -t_len * std::pow(u, 1.15f) + 0.044f * h_scale * std::sin(u * kPi) * (1.0f - 0.54f * u);
         const float z_out = -(0.020f * std::pow(u, 0.55f) + 0.010f * u) * h_scale +
-                            ((side_mod < 6u) ? (0.022f * std::pow(u, 1.35f) * h_scale) : 0.0f);
+                            ((side_mod < 17u) ? (0.026f * std::pow(u, 1.30f) * h_scale) : 0.0f);
         const float spread = flare * std::sin(std::min(1.0f, u * 1.25f) * 0.5f * kPi);
         const float wave_x = std::sin(u * 2.4f * kPi + w_ph) * 0.0065f * h_scale * u + side_peek * std::pow(u, 0.78f);
         V3 q = r0 + V3{std::cos(ang) * spread + wave_x, y_drop, z_out + std::sin(ang) * spread * 0.45f};
@@ -363,8 +361,10 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
         }
         const auto& src_v = ear_tail_v.empty() ? side_temp_v : ear_tail_v;
-        constexpr int kLooseTendrilsPerSide = 24;
-        for (int ti = 0; ti < kLooseTendrilsPerSide; ++ti) {
+        // Phase H41 Delicate Authentic Loose Temple/Ear Tendrils: 7 soft wispy locks on viewer-LEFT (`s < 0`)
+        // & 10 soft locks blending into right ponytail (`s > 0`) — kills heavy vertical straw curtains on left neck!
+        const int kLooseTendrils = (s < 0.0f) ? 7 : 10;
+        for (int ti = 0; ti < kLooseTendrils; ++ti) {
           const uint32_t tseed = 0xE8A1u + static_cast<uint32_t>((side * 64 + ti) * 2246822519u);
           const uint32_t vi = src_v[(static_cast<size_t>(ti) * 374761393u) % src_v.size()];
           const V3 rn = f_nrm[vi];
