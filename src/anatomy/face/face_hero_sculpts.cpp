@@ -109,7 +109,8 @@ void apply_hannah_1to1_vertex_sculpt(
   p.y += 0.00050f * lat_pull * lid_mask * h_scale;  // Subtle natural upward outer-canthus almond tilt!
   const float up_arch = std::exp(-std::pow((ax - (eye_x - 0.0005f * h_scale)) / (0.0102f * h_scale), 2.0f));
   p.y += (+0.00280f * up_arch * w_lid_up + 0.00195f * up_arch * w_lid_lo) * h_scale;
-  p.z += 0.00045f * lid_mask * ant_mask * h_scale;
+  // Phase H45 Flush Lid-to-Globe Contact (`v214` 4x Eye Audit: removes +0.45 mm forward lid lift that opened a 1-px black corner crack!)
+  p.z += 0.00000f * lid_mask * ant_mask * h_scale;
   // Phase H20 Sealed Lateral Canthus Overlap (tiny 0.26 mm depth lap kills v195 4-pixel outer-corner white pinhole!)
   const float lat_over = smoothstep01(eye_x + 0.007f * h_scale, eye_x + 0.0145f * h_scale, ax) *
                          std::exp(-std::pow((p.y - eye_y) / (0.0075f * h_scale), 2.0f)) * ant_mask;
@@ -180,17 +181,16 @@ void apply_hannah_1to1_vertex_sculpt(
                             std::exp(-std::pow(ax / (0.0175f * h_scale), 2.0f)) * ant_mask;
     const float chin_pad  = std::exp(-std::pow((p.y - (m_y_live - 0.0225f * h_scale)) / (0.0085f * h_scale), 2.0f)) *
                             std::exp(-std::pow(ax / (0.0180f * h_scale), 2.0f)) * ant_mask;
-    p.z += (0.00240f * up_lip_3d + 0.00210f * lo_lip_3d - 0.00030f * lo_cleft + 0.00175f * phil_cols -
-            0.00240f * comm_pkt - 0.00230f * mentolab + 0.00160f * chin_pad) * h_scale;
+    p.z += (0.00240f * up_lip_3d + 0.00380f * lo_lip_3d - 0.00030f * lo_cleft + 0.00175f * phil_cols -
+            0.00240f * comm_pkt - 0.00210f * mentolab + 0.00440f * chin_pad) * h_scale;
   }
 
-  // 5. Phase H42/H44 Front + Left-Profile Calibrated Feminine Forehead Dome, Soft Concave Bridge & Petite Rounded Nose Tip
-  //    (`v213_hero08_hannah_side_profile.png` fix: lifts upright feminine forehead dome `+3.8 mm Z`, softens pointy
-  //    triangular nose tip & adds delicate supratip curve matching `Side_view_left_head-part_transparent_background_2k`!)
-  const float fh_dome = smoothstep01(-0.082f * h_scale, -0.050f * h_scale, dy_eye) *
+  // 5. Phase H42/H44/H45 Front + Left-Profile Cyan-Contour Calibrated Upright Feminine Forehead Dome (`+9.2 mm Z`),
+  //    Soft Concave Bridge & Petite Rounded Nose Tip (`v214_hannah_side_profile_audit.png` 1:1!)
+  const float fh_dome = smoothstep01(-0.105f * h_scale, -0.056f * h_scale, dy_eye) *
                         (1.0f - smoothstep01(-0.022f * h_scale, 0.004f * h_scale, dy_eye)) *
-                        (1.0f - smoothstep01(0.028f * h_scale, 0.062f * h_scale, ax)) * ant_mask;
-  p.z += 0.0038f * fh_dome * h_scale;
+                        (1.0f - smoothstep01(0.032f * h_scale, 0.070f * h_scale, ax)) * ant_mask;
+  p.z += 0.0092f * fh_dome * h_scale;
   const float nose_lift_h = std::exp(-std::pow((dy_eye - 0.044f * h_scale) / (0.019f * h_scale), 2.0f)) *
                             (1.0f - smoothstep01(0.018f * h_scale, 0.036f * h_scale, ax)) * ant_mask;
   p.y += 0.0018f * nose_lift_h * h_scale;
@@ -231,9 +231,9 @@ void apply_hannah_1to1_vertex_sculpt(
     p.y += (-0.0012f * w_ear_all + 0.0022f * ear_lo) * h_scale;
     p.x -= sx * (0.0086f * w_ear_all + 0.0018f * ear_lo) * h_scale;
   }
-  // Phase H32/H34 Exact 1:1 Crown Dome Height (`v206` cyan REF overlay: +2.7 mm peak match at REF -114 mm!)
+  // Phase H45 Exact 3D Crown Vault Height (`v214` Front + Side Cyan Overlay: removes -8.5 mm squash & lifts +2.0 mm -> exact REF -114 mm!)
   const float crown_comp = smoothstep01(eye_y + 0.044f * h_scale, eye_y + 0.118f * h_scale, p.y);
-  p.y -= 0.0085f * crown_comp * w_head_zone * h_scale;
+  p.y += 0.0020f * crown_comp * w_head_zone * h_scale;
 }
 
 void apply_kira_1to1_vertex_sculpt(

@@ -324,10 +324,10 @@ void HairBuildState::build_eyelashes_layer() {
         const float len_env = (0.24f + 0.76f * std::sin(std::pow(lat_01, 0.80f) * kPi * 0.93f)) * wing_boost;
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.74f : 1.10f;
-        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0086f : 0.0078f))
-                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : 0.0050f))) *
+        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0086f : 0.0088f))
+                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : 0.0052f))) *
                             len_env * wisp_mul * (0.68f + 0.52f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = (is_upper ? (is_male ? 0.54f : 0.66f) : -0.68f) * (0.84f + 0.32f * rand01(seed + 3u));
+        const float curl_y = (is_upper ? (is_male ? 0.54f : 0.78f) : -0.68f) * (0.84f + 0.32f * rand01(seed + 3u));
         // Phase H21/H35/K22 Organic Lipid-Clumped J-Curved V-Tufts (4-hair upper tufts + 3-hair natural lower micro-tufts!)
         const int cl_mod = is_upper ? 4 : 3;
         const int cl_slot = static_cast<int>(li % static_cast<size_t>(cl_mod));
@@ -352,11 +352,11 @@ void HairBuildState::build_eyelashes_layer() {
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        // Phase H33/K20 Delicate Tapered Natural Lash Shafts (softer fine lower lashes `36-48 um` curved outward!)
+        // Phase H33/H45/K20 Crisp Photographic Female Upper Lash Silhouette in Both Front & Side Profiles (`56-76 um`)!
         const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000060f : 0.000080f)
                                                   : (is_kira_lashes ? (is_wispy_fill ? 0.000060f : 0.000080f)
-                                                                    : (is_wispy_fill ? 0.000046f : 0.000064f)))
-                                       : (is_wispy_fill ? 0.000036f : 0.000048f)) *
+                                                                    : (is_wispy_fill ? 0.000056f : 0.000076f)))
+                                       : (is_wispy_fill ? 0.000038f : 0.000050f)) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,

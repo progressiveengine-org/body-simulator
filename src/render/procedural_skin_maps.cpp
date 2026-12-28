@@ -768,25 +768,15 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float han_fr_zone = 0.70f + 0.86f * clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.85f + medial_cheek_m * 1.25f + malar_m * 1.32f + forehead_m * 0.42f);
         mel += sp_eu * (p.is_kira_1to1 ? 5.10f : (2.45f * han_fr_zone));
         pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.85f : (2.65f * han_fr_zone)) - mac_d_ven * 1.20f * non_lip;
-        // Phase H43/H44 Smooth Elliptical Domain-Warped Lateral-Cheek Ephelides (`v213` side-profile fix: replaces sharp
-        // rectangular box with organic softly-feathered radial malar/cheek cloud matching `best_skin_8k` Panel 3!)
-        const float lc_du = (adu - 0.132f + (n_mac - 0.5f) * 0.022f) / 0.048f;
-        const float lc_dv = (v - 0.448f + (n_med - 0.5f) * 0.022f) / 0.072f;
-        const float lat_cheek_env = p.is_hannah_1to1
-                                        ? (std::exp(-(lc_du * lc_du + lc_dv * lc_dv) * 1.15f) *
-                                           smoothstep01(0.078f, 0.115f, adu) * (1.0f - smoothstep01(0.175f, 0.215f, adu)) * non_lip)
-                                        : 0.0f;
-        const float micro_env = clamp01(std::max(mac_f_dens, lat_cheek_env * 0.72f)) * non_lip * (1.0f - 0.88f * periorb_m);
+        // Phase H45 Pure 3-View 8K Ear-to-Ear Fused Freckle Cloud (`Front 8K + Left 8K + Right Best-Skin 8K`):
+        // Uses authentic ear-to-ear `mac_f_dens` (`U=0.16..0.84`) + 720 real Hessian-detected freckles & nevi
+        // directly from `hannah_pigment_profile.h` (100% eliminates synthetic lateral-cheek freckle boxes!)
+        const float micro_env = clamp01(mac_f_dens) * non_lip * (1.0f - 0.88f * periorb_m);
         if (micro_env > 0.03f && (p.freckle_01 > 0.05f || p.is_kira_1to1)) {
           const float f_warp_u = u + (n_med - 0.5f) * 0.006f + (n_fin - 0.5f) * 0.002f;
           const float f_warp_v = v + (n_fin - 0.5f) * 0.006f - (n_med - 0.5f) * 0.002f;
-          const auto vf2 = voronoi2(f_warp_u * 210.0f, f_warp_v * 210.0f, p.seed + 919u);
           const auto vf3 = voronoi2(f_warp_u * 355.0f, f_warp_v * 355.0f, p.seed + 977u);
           const auto vf4 = voronoi2(f_warp_u * 560.0f, f_warp_v * 560.0f, p.seed + 1013u);
-          const float b2 = (lat_cheek_env > 0.02f && vf2.cell_id > 0.48f)
-                               ? std::pow(1.0f - smoothstep01(0.0f, 0.40f + 0.10f * vf2.cell_id, vf2.f1), 1.35f) *
-                                     (0.45f + 0.55f * vf2.cell_id) * lat_cheek_env
-                               : 0.0f;
           const float b3 = (vf3.cell_id > (p.is_kira_1to1 ? 0.30f : 0.44f))
                                ? std::pow(1.0f - smoothstep01(0.0f, 0.40f + 0.10f * vf3.cell_id, vf3.f1), 1.25f) * (0.45f + 0.55f * vf3.cell_id)
                                : 0.0f;
@@ -794,18 +784,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                ? std::pow(1.0f - smoothstep01(0.0f, 0.36f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.40f + 0.60f * vf4.cell_id)
                                : 0.0f;
           const float cloud_m = smoothstep01(0.34f, 0.74f, fbm2(f_warp_u * 78.0f, f_warp_v * 78.0f, p.seed + 1049u, 3)) * 0.24f;
-          const float k_m_gain = p.is_kira_1to1 ? 0.66f : (0.28f + 0.16f * lat_cheek_env);
-          mel += clamp01(b2 * 0.42f + b3 * 0.44f + b4 * 0.16f + cloud_m) * micro_env * k_m_gain * std::max(0.55f, mel_shield);
-          if (p.is_kira_1to1 || lat_cheek_env > 0.02f) {
-            pheo_bal += clamp01(b2 * 0.36f + b3 * 0.36f + b4 * 0.22f) * micro_env * (p.is_kira_1to1 ? 0.18f : 0.18f * lat_cheek_env);
+          const float k_m_gain = p.is_kira_1to1 ? 0.66f : 0.28f;
+          mel += clamp01(b3 * 0.50f + b4 * 0.22f + cloud_m) * micro_env * k_m_gain * std::max(0.55f, mel_shield);
+          if (p.is_kira_1to1) {
+            pheo_bal += clamp01(b3 * 0.42f + b4 * 0.24f) * micro_env * 0.18f;
           }
-        }
-        if (p.is_hannah_1to1 && du > 0.04f && v > 0.24f && v < 0.54f) {
-          // 3 subtle dark-brown left-cheek nevi verified on `Side_view_left_head-part_2k.png` (lower jowl, mid-cheek, malar)
-          const float nv1 = std::exp(-((u - 0.562f) * (u - 0.562f) + (v - 0.295f) * (v - 0.295f)) / (0.0017f * 0.0017f));
-          const float nv2 = std::exp(-((u - 0.608f) * (u - 0.608f) + (v - 0.392f) * (v - 0.392f)) / (0.0015f * 0.0015f));
-          const float nv3 = std::exp(-((u - 0.630f) * (u - 0.630f) + (v - 0.448f) * (v - 0.448f)) / (0.0014f * 0.0014f));
-          mel += (nv1 * 0.26f + nv2 * 0.21f + nv3 * 0.18f) * non_lip;
         }
       } else {
         const float freck_asym = 0.78f + 0.44f * vnoise2(u * 13.5f + 2.7f, v * 13.5f - 1.3f, p.seed + 809u);

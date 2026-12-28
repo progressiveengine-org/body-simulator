@@ -113,6 +113,7 @@ def main() -> int:
     p_hface = f"{out}/{tag}_hero05_hannah_face_macro.png"
     p_hside = f"{out}/{tag}_hero08_hannah_side_profile.png"
     p_hsider = f"{out}/{tag}_hero09_hannah_right_profile.png"
+    p_hback = f"{out}/{tag}_hero10_hannah_back_ponytail.png"
     p_kira1 = f"{out}/{tag}_hero06_kira_skatepark_portrait.png"
     p_kface = f"{out}/{tag}_hero07_kira_face_macro.png"
 
@@ -139,7 +140,7 @@ def main() -> int:
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
         ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.39", "--gaze-camera",
                        "--yaw", "0", "--pitch", "1", "--cam-y", "0.696", "--cam-z", "0.05",
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
         ("hannah_side", "08 Hannah Left Side Profile Face/Ear/Ponytail (1024x1365, 8K skin)",
@@ -149,9 +150,14 @@ def main() -> int:
                        "--dist", "1.55", "--fov", "9.6", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hside]),
         ("hannah_side_right", "09 Hannah Right Side Profile Face/Ear/Ponytail (1024x1365, 8K skin)",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.24",
                        "--yaw", "-83", "--pitch", "1", "--cam-y", "0.708", "--cam-z", "-0.008",
-                       "--dist", "1.55", "--fov", "9.6", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hsider]),
+                       "--dist", "0.84", "--fov", "17.6", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hsider]),
+        ("hannah_back", "10 Hannah Back View Occiput/Ponytail (1024x1152, 8K hair)",
+         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
+                       "--yaw", "180", "--pitch", "1", "--cam-y", "0.600", "--cam-z", "0.00",
+                       "--dist", "1.75", "--fov", "14.2", "--pt-aperture", "6.8", "--width", "1024", "--height", "1152", "--out", p_hback]),
         ("kira_portrait", "06 Kira Neumann Skatepark Halter Portrait (Ref K1, 3:4)",
          base + ["--character", "kira_neumann", "--outfit", "kira_halter", "--pose", "kira_skatepark_portrait",
                  "--pt-env", "skatepark_kira", "--pt-hdri", "skatepark", "--pt-exposure", "-0.58", "--light-yaw", "0",

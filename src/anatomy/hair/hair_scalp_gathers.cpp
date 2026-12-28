@@ -26,66 +26,85 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
           scalp_mesh, band_sp, 0.0042f * h_scale, 1.35f,
           static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), 4u, 4u, 1.0f, 0.18f, 0.22f, 0.0f);
     }
-    // Phase H30 Lush Cohesive Honey-Ash Blonde High Ponytail (2,100 guides x 4 silky 88-132 um native fibers = ~8,000 curves:
-    // eliminates sparse translucent white background speckle through ponytail silhouette behind Hannah's neck in Ref 2/3!)
+    // Phase H30/H45 Cohesive 18-Ribbon S-Wavy Tapered Balayage High Ponytail (`back_body_8k.png` + `Side_view_left_2k.png` +
+    // `head_transparent_background_2k.png` 1:1!): groups 2,100 guides (~8,400 curves) into 18 natural salon-cohesive
+    // undulating S-wavy ribbons that taper cleanly into pointed sunlit champagne-blonde tips instead of a uniform broom!
     const size_t n_tail = static_cast<size_t>(std::max(440.0f, 2100.0f * dens_sc));
+    constexpr uint32_t kNumLocks = 18u;
     std::vector<V3> spine;
     for (size_t ti = 0; ti < n_tail; ++ti) {
       const uint32_t seed = 0x51A7u + static_cast<uint32_t>(ti * 374761393u);
-      const float ang = rand01(seed + 1u) * 2.0f * kPi;
-      const float rr = std::sqrt(rand01(seed + 2u)) * 0.025f * h_scale;
-      const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
-      const float t_len = (0.30f + 0.14f * rand01(seed + 3u)) * h_scale;
-      const float flare = (0.015f + 0.015f * rand01(seed + 4u)) * h_scale;
-      // Phase H41 Exact Asymmetric REF Ponytail Mass: 85% lush cohesive golden-ash blonde cascade draped over
-      // viewer-RIGHT (`+X`) neck/shoulder (`+32..+70 mm`) and only subtle hidden central nape mass (kills left straw broom!)
-      const uint32_t side_mod = static_cast<uint32_t>(ti % 20u);
-      const float side_peek = ((side_mod < 17u)
-                                   ? (0.032f + 0.038f * rand01(seed + 8u))
-                                   : (rand_signed(seed + 8u) * 0.014f)) * h_scale;
-      const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
-      constexpr int kTS = 11;
+      const uint32_t lock_id = static_cast<uint32_t>(ti % kNumLocks);
+      const uint32_t lseed = 0x9C31u + lock_id * 2654435761u;
+      const bool tail_fly = (ti % 9u == 0u);
+      // Cohesive lock anchor around black elastic hair-tie + subtle fiber jitter inside the lock bundle!
+      const float lock_ang = (static_cast<float>(lock_id) / static_cast<float>(kNumLocks)) * 2.0f * kPi + rand_signed(lseed + 1u) * 0.14f;
+      const float ang = lock_ang + rand_signed(seed + 1u) * (tail_fly ? 0.45f : 0.16f);
+      const float lock_rr = (0.004f + 0.014f * std::sqrt(rand01(lseed + 2u))) * h_scale;
+      const float rr = std::clamp(lock_rr + rand_signed(seed + 2u) * 0.0045f * h_scale, 0.001f * h_scale, 0.022f * h_scale);
+      const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr * 0.88f, 0.0f};
+      // Phase H45 Exact 8K Swimsuit Side/Back/Front Ponytail Length (`24-31 cm` from high-occiput elastic `+56 mm`
+      // ending cleanly at upper-mid scapula, matching `right_side_body_swimsuit_8k.png` & `back_body_swimsuit_8k.png` 1:1!)
+      const float lock_len = (0.24f + 0.075f * rand01(lseed + 3u)) * h_scale;
+      const float t_len = lock_len * (0.90f + 0.18f * rand01(seed + 3u));
+      const float lock_flare = (0.014f + 0.014f * rand01(lseed + 4u)) * h_scale;
+      // Natural back-draped center silhouette matching `back_body_swimsuit_8k.png` while gently sweeping
+      // viewer-right outer ribbons softly around the right neck (`+24..+46 mm`) for the front 2K peek!
+      const bool right_peek = (lock_id < 6u);
+      const float lock_x_bias = right_peek
+                                    ? ((0.024f + 0.022f * rand01(lseed + 8u)) * h_scale)
+                                    : (rand_signed(lseed + 8u) * 0.026f * h_scale);
+      const float lock_wave_ph = rand01(lseed + 5u) * 2.0f * kPi;
+      const float lock_wave_amp = (0.0085f + 0.0075f * rand01(lseed + 6u)) * h_scale;
+      const float fiber_ox = rand_signed(seed + 4u) * (tail_fly ? 0.0095f : 0.0042f) * h_scale;
+      const float fiber_oz = rand_signed(seed + 5u) * (tail_fly ? 0.0075f : 0.0034f) * h_scale;
+      constexpr int kTS = 12;
       spine.clear();
       spine.reserve(kTS + 1);
       for (int k = 0; k <= kTS; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
-        // Phase H42 Exact Left-Profile High Ponytail Bounce (`Side_view_left_body-part_2k.png` 1:1!):
-        // Arches proudly +38 mm backward out of the black elastic hair-tie before cascading softly down to shoulder level!
-        const float y_drop = -t_len * std::pow(u, 1.20f) + 0.052f * h_scale * std::sin(std::min(1.0f, u * 1.15f) * kPi) * (1.0f - 0.50f * u);
-        const float z_out = -(0.038f * std::pow(u, 0.52f) + 0.012f * u) * h_scale +
-                            ((side_mod < 17u) ? (0.024f * std::pow(u, 1.35f) * h_scale) : 0.0f);
-        const float spread = flare * std::sin(std::min(1.0f, u * 1.25f) * 0.5f * kPi);
-        const float wave_x = std::sin(u * 2.4f * kPi + w_ph) * 0.0065f * h_scale * u + side_peek * std::pow(u, 0.78f);
-        V3 q = r0 + V3{std::cos(ang) * spread + wave_x, y_drop, z_out + std::sin(ang) * spread * 0.45f};
+        // Proud fountain arch (`+56 mm` lift, `-52 mm` posterior swing -> crisp open air gap between bare nape & tail
+        // matching `right_side_body_swimsuit_8k.png` 1:1!) before cascading down in glossy tapered S-waves!
+        const float y_drop = -t_len * std::pow(u, 1.24f) + 0.056f * h_scale * std::sin(std::min(1.0f, u * 1.22f) * kPi) * (1.0f - 0.54f * u);
+        const float z_out = -(0.052f * std::pow(u, 0.44f) + 0.014f * u) * h_scale +
+                            (right_peek ? (0.024f * std::pow(u, 1.38f) * h_scale) : 0.0f);
+        // Pinches lock fibers together into sleek pointed ribbon tips (`back_body_8k.png` signature!)
+        const float belly = std::sin(std::min(1.0f, u * 1.25f) * 0.5f * kPi) * (1.0f - 0.36f * smoothstep01(0.55f, 1.0f, u));
+        const float tip_pinch = tail_fly ? (0.45f + 0.75f * u) : (0.35f + 0.65f * std::sin(u * kPi * 0.88f) * (1.0f - 0.65f * smoothstep01(0.50f, 1.0f, u)));
+        const float wave_x = std::sin(u * 2.5f * kPi + lock_wave_ph) * lock_wave_amp * smoothstep01(0.08f, 0.65f, u) +
+                             lock_x_bias * std::pow(u, 0.85f);
+        const float wave_z = std::cos(u * 2.2f * kPi + lock_wave_ph) * (lock_wave_amp * 0.55f) * smoothstep01(0.10f, 0.70f, u);
+        V3 q = r0 + V3{std::cos(lock_ang) * lock_flare * belly + wave_x + fiber_ox * tip_pinch,
+                       y_drop,
+                       z_out + std::sin(lock_ang) * lock_flare * belly * 0.42f + wave_z + fiber_oz * tip_pinch};
         if (q.y > head_c.y - 0.13f * h_scale) q = collider.push_outside(q, 0.004f * h_scale);
         spine.push_back(q);
       }
       // Cascading ponytail physically sways in wind, tilts along real world gravity & drapes over neck/shoulders!
-      apply_xpbd_to_spine(spine, seed, 0.42f);
+      apply_xpbd_to_spine(spine, seed, 0.36f);
       const uint8_t s_mat = pick_strand_mat(seed, tie_pt, false);
-      const bool tail_fly = (ti % 11u == 0u);
-      // Phase H12/H30: Keep WebGL2 triangle ponytail (`emit_curve = false`) and emit 4 cohesive 88-132 um native
-      // cylindrical hair curves per guide for solid sunlit ponytail mass in both 3:4 portrait & 2K macro!
+      // Cohesive bronde-root (`0.46`) -> creamy honey-blonde balayage tip (`0.99`) gradient per ribbon!
+      const float lock_ao_off = rand_signed(lseed + 9u) * 0.09f;
       emit_tapered_strand_tube(
-          scalp_mesh, spine, (tail_fly ? 0.00034f : 0.00054f) * shaft_scale * h_scale,
-          tail_fly ? 1.0f : 1.32f, s_mat, 4u, 3u, 0.70f,
-          0.60f, 0.98f, rand_signed(seed + 7u) * 0.14f, false);
+          scalp_mesh, spine, (tail_fly ? 0.00032f : 0.00052f) * shaft_scale * h_scale,
+          tail_fly ? 1.0f : 1.30f, s_mat, 4u, 3u, 0.68f,
+          0.48f, 0.98f, lock_ao_off + rand_signed(seed + 7u) * 0.07f, false);
       if (spine.size() >= 3u) {
         const int n_tf = tail_fly ? 1 : 4;
         std::vector<V3> tf_sp(spine.size());
         for (int tf = 0; tf < n_tf; ++tf) {
           const uint32_t ts = seed ^ static_cast<uint32_t>((tf + 1) * 2654435761u);
           const float ta = static_cast<float>(tf) * (0.5f * kPi) + rand01(ts + 1u) * 1.1f;
-          const float tr = (tail_fly ? 0.000054f : (0.000088f + 0.000044f * rand01(ts + 2u))) * shaft_scale * h_scale;
-          const float toff = (0.00032f + 0.00072f * rand01(ts + 3u)) * h_scale;
+          const float tr = (tail_fly ? 0.000050f : (0.000084f + 0.000040f * rand01(ts + 2u))) * shaft_scale * h_scale;
+          const float toff = (0.00028f + 0.00062f * rand01(ts + 3u)) * h_scale;
           for (size_t k = 0; k < spine.size(); ++k) {
             const float uk = static_cast<float>(k) / static_cast<float>(spine.size() - 1u);
-            const float splay = 0.22f + 1.05f * uk;
+            const float splay = tail_fly ? (0.30f + 0.95f * uk) : (0.25f + 0.75f * std::sin(uk * kPi * 0.90f));
             tf_sp[k] = spine[k] + V3{std::cos(ta) * toff * splay, 0.0f, std::sin(ta) * toff * splay * 0.65f};
           }
           emit_native_hair_curve(
-              scalp_mesh, tf_sp, tr, s_mat, 4u, 3u, 0.70f,
-              0.68f, 0.99f, rand_signed(ts + 4u) * 0.16f);
+              scalp_mesh, tf_sp, tr, s_mat, 4u, 3u, 0.68f,
+              0.50f, 0.99f, lock_ao_off + rand_signed(ts + 4u) * 0.08f);
         }
       }
       ++res.scalp_strands;
@@ -362,9 +381,9 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           }
         }
         const auto& src_v = ear_tail_v.empty() ? side_temp_v : ear_tail_v;
-        // Phase H41 Delicate Authentic Loose Temple/Ear Tendrils: 7 soft wispy locks on viewer-LEFT (`s < 0`)
-        // & 10 soft locks blending into right ponytail (`s > 0`) — kills heavy vertical straw curtains on left neck!
-        const int kLooseTendrils = (s < 0.0f) ? 7 : 10;
+        // Phase H41/H45 Delicate Authentic Loose Temple/Ear Tendrils: 2 gossamer wisps on viewer-LEFT (`s < 0`)
+        // & 8 soft locks blending into right ponytail (`s > 0`) — kills dangling vertical straw curtain on left neck!
+        const int kLooseTendrils = (s < 0.0f) ? 2 : 8;
         for (int ti = 0; ti < kLooseTendrils; ++ti) {
           const uint32_t tseed = 0xE8A1u + static_cast<uint32_t>((side * 64 + ti) * 2246822519u);
           const uint32_t vi = src_v[(static_cast<size_t>(ti) * 374761393u) % src_v.size()];
@@ -747,7 +766,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         // Sleek skull-hugging upper temple strands (eliminates levitating side-head halo), restrained viewer-LEFT
         // (`side==1`) preauricular/nape baby hairs, and Hannah's signature delicate golden loose wisp curving
         // gracefully across the anterior left ear & earlobe (`side==0`, +X)!
-        const int n_airy_side = static_cast<int>(std::max(10.0f, (side == 0 ? 48.0f : 14.0f) * dens_sc));
+        const int n_airy_side = static_cast<int>(std::max(6.0f, (side == 0 ? 44.0f : 6.0f) * dens_sc));
         for (int ai = 0; ai < n_airy_side; ++ai) {
           const uint32_t aseed = 0x5F1Au + static_cast<uint32_t>((side * 256 + ai) * 2654435761u);
           const bool is_ear_wisp = (side == 0 && ai < 8);

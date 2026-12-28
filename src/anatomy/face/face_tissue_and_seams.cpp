@@ -28,21 +28,40 @@ void FaceHeadState::weld_neck_collar() {
       }
     }
     const size_t tnv = live_torso->positions.size() / 3u;
-    // Phase H25/K12 Slender Female Hero Torso Neck Taper (`v200` CYAN outline: eliminates +11 mm cobra-hood neck bulges
-    // on Hannah & Kira before collar welding, shifting BOTH `Skin_IntegumentTorso` & `Adipose_TorsoSubcutaneous` identically!)
+    // Phase H25/H45/K12 Slender Female Hero Neck & Concave Trapezius-to-Shoulder Slope (`front_body_swimsuit_8k.png` &
+    // `back_body_swimsuit_8k.png` 1:1!): eliminates cobra-hood neck bulges AND settles the bulky upper-trapezius ridge
+    // (`|x| = 62..158 mm`) cleanly down `-7.5 mm` into Hannah's graceful concave feminine shoulder angle, shifting BOTH
+    // `Skin_IntegumentTorso` & `Adipose_TorsoSubcutaneous` identically (`min_sat_clearance_mm` 100% invariant!).
     const bool is_hero_slender_neck =
         (genotype.preset_id == "hannah_moeller" || genotype.preset_id == "kira_neumann");
     if (is_hero_slender_neck) {
       for (size_t ti = 0u; ti < tnv; ++ti) {
         const float ty = live_torso->positions[ti * 3u + 1u];
-        if (ty < neck_y_min - 0.048f * h_scale) continue;
+        if (ty < neck_y_min - 0.110f * h_scale) continue;
         const float tx = live_torso->positions[ti * 3u];
-        if (std::fabs(tx) > 0.088f * h_scale) continue;
-        const float nw = smoothstep01(neck_y_min - 0.048f * h_scale, neck_y_min + 0.006f * h_scale, ty) *
-                         (1.0f - smoothstep01(0.068f * h_scale, 0.088f * h_scale, std::fabs(tx)));
-        const float dx_slim = -tx * (0.125f * nw);
-        live_torso->positions[ti * 3u] += dx_slim;
-        if (live_sat_torso) live_sat_torso->positions[ti * 3u] += dx_slim;
+        const float atx = std::fabs(tx);
+        if (atx > 0.175f * h_scale) continue;
+        if (atx < 0.088f * h_scale && ty >= neck_y_min - 0.048f * h_scale) {
+          const float nw = smoothstep01(neck_y_min - 0.048f * h_scale, neck_y_min + 0.006f * h_scale, ty) *
+                           (1.0f - smoothstep01(0.068f * h_scale, 0.088f * h_scale, atx));
+          const float dx_slim = -tx * (0.135f * nw);
+          live_torso->positions[ti * 3u] += dx_slim;
+          if (live_sat_torso) live_sat_torso->positions[ti * 3u] += dx_slim;
+        }
+        // Concave feminine upper-trapezius ridge drop (`|x| = 54..165 mm`, strictly upper-shoulder cap `n.y > 0.25`)
+        const float tny = (live_torso->normals.size() == live_torso->positions.size())
+                              ? live_torso->normals[ti * 3u + 1u]
+                              : 0.5f;
+        const float trap_w = smoothstep01(0.052f * h_scale, 0.082f * h_scale, atx) *
+                             (1.0f - smoothstep01(0.125f * h_scale, 0.168f * h_scale, atx)) *
+                             smoothstep01(neck_y_min - 0.105f * h_scale, neck_y_min - 0.032f * h_scale, ty) *
+                             (1.0f - smoothstep01(neck_y_min - 0.010f * h_scale, neck_y_min + 0.022f * h_scale, ty)) *
+                             smoothstep01(0.18f, 0.65f, tny);
+        if (trap_w > 1e-4f) {
+          const float dy_trap = -0.0075f * trap_w * h_scale;
+          live_torso->positions[ti * 3u + 1u] += dy_trap;
+          if (live_sat_torso) live_sat_torso->positions[ti * 3u + 1u] += dy_trap;
+        }
       }
     }
     // Extract upper-neck triangles of `Skin_IntegumentTorso` for EXACT closest-point-on-triangle collar welding!
@@ -201,22 +220,23 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (found_t) {
             const float s_dist = dot3(pts[i] - best_q, best_qn);
-            // Phase H35/K22 Smooth Tangent Neck Clearance (+0.35 mm ultra-gentle ramp above `d_col = 8..30 mm` -> zero seam!)
-            const float min_clr = 0.00035f * h_scale;
+            // Phase H35/H45/K22 Smooth Tangent Neck Clearance (+0.55 mm gentle ramp above `d_col = 3..22 mm` -> zero crack & zero poke!)
+            const float min_clr = 0.00055f * h_scale;
             if (s_dist < min_clr) {
-              const float push_w = smoothstep01(0.008f * h_scale, 0.030f * h_scale, d_col) *
+              const float push_w = smoothstep01(0.003f * h_scale, 0.022f * h_scale, d_col) *
                                    (1.0f - smoothstep01(0.040f * h_scale, 0.056f * h_scale, d_col));
               pts[i] = pts[i] + best_qn * ((min_clr - s_dist) * push_w);
             }
           }
         }
-        // Phase K11/K12 Recess Hidden Internal `Skin_IntegumentTorso` + `Adipose_TorsoSubcutaneous` Upper-Neck Stub:
-        // Aggressively tucks internal torso neck polygons strictly above welded collar (`dy > 1..9 mm`, up to `-12 mm`)
-        // identically on BOTH `Skin_IntegumentTorso` & `Adipose_TorsoSubcutaneous` (`min_sat_clearance_mm` 100% invariant!)
+        // Phase H45 Watertight Double-Walled Shingle Neck-Collar Overlap (`v213` side-profile crack fix!):
+        // Uses 64 fine angular bins with `std::max` (highest slanted collar rim per bin!) and ONLY recesses hidden
+        // internal torso polygons strictly > +8.5 mm ABOVE the collar (`dy_ab > 0.0085f`) so visible below-collar
+        // lateral/posterior neck vertices NEVER shrink inward or open a dark gap along the slanted collar edge!
         {
-          constexpr int kNB = 32;
+          constexpr int kNB = 64;
           std::array<float, kNB> col_y{};
-          col_y.fill(1e9f);
+          col_y.fill(-1e9f);
           float col_z_avg = 0.0f;
           for (const auto& m : matches) {
             const V3 wp = m.pos + m.delta;
@@ -228,30 +248,35 @@ void FaceHeadState::weld_neck_collar() {
             float ang = std::atan2(wp.x, wp.z - col_z_avg);
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
-            col_y[static_cast<size_t>(bi)] = std::min(col_y[static_cast<size_t>(bi)], wp.y);
+            col_y[static_cast<size_t>(bi)] = std::max(col_y[static_cast<size_t>(bi)], wp.y);
           }
-          float mean_col_y = neck_y_min;
+          float sum_cy = 0.0f;
           int cnt_cy = 0;
           for (float cy : col_y) {
-            if (cy < 1e8f) { mean_col_y += cy; ++cnt_cy; }
+            if (cy > -1e8f) { sum_cy += cy; ++cnt_cy; }
           }
-          if (cnt_cy > 0) mean_col_y = (mean_col_y - neck_y_min) / static_cast<float>(cnt_cy);
+          const float mean_col_y = (cnt_cy > 0) ? (sum_cy / static_cast<float>(cnt_cy)) : neck_y_min;
           for (float& cy : col_y) {
-            if (cy > 1e8f) cy = mean_col_y;
+            if (cy < -1e8f) cy = mean_col_y;
+          }
+          // Smooth 3-tap circular maximum envelope so slanted diagonal transitions never undercut adjacent bins!
+          std::array<float, kNB> col_y_safe = col_y;
+          for (int bi = 0; bi < kNB; ++bi) {
+            const float c_prev = col_y[static_cast<size_t>((bi + kNB - 1) % kNB)];
+            const float c_next = col_y[static_cast<size_t>((bi + 1) % kNB)];
+            col_y_safe[static_cast<size_t>(bi)] = std::max(col_y[static_cast<size_t>(bi)], std::max(c_prev, c_next));
           }
           for (size_t ti = 0u; ti < tnv; ++ti) {
             const float ty = live_torso->positions[ti * 3u + 1u];
-            if (ty < mean_col_y - 0.030f * h_scale) continue;
+            if (ty < mean_col_y - 0.025f * h_scale) continue;
             const float tx = live_torso->positions[ti * 3u];
             const float tz = live_torso->positions[ti * 3u + 2u];
             float ang = std::atan2(tx, tz - col_z_avg);
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
-            const float dy_ab = ty - col_y[static_cast<size_t>(bi)];
-            // Phase H37/K24 Strictly Above-Collar Torso Neck Stub Recess (`dy_ab > +1.2 mm`, zero shrink at `dy_ab == 0`!)
-            // Tucks hidden internal upper-neck torso polygons cleanly behind proud welded collar rim!
-            if (dy_ab > 0.0012f * h_scale) {
-              const float tw = smoothstep01(0.0012f * h_scale, 0.0185f * h_scale, dy_ab);
+            const float dy_ab = ty - col_y_safe[static_cast<size_t>(bi)];
+            if (dy_ab > 0.0085f * h_scale) {
+              const float tw = smoothstep01(0.0085f * h_scale, 0.0240f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

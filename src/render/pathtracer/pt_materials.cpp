@@ -267,8 +267,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float uv_exp = clamp01(smoothstep01(0.18f, 0.32f, hit.v_uv) *
                                    (1.0f - smoothstep01(0.17f, 0.23f, adu)) * (1.0f - ear_pale));
       const V3 ger_ref = lerp3({0.86f, 0.81f, 0.75f}, {0.71f, 0.59f, 0.41f}, clamp01(uv_exp * 0.82f + (mottle_mel + 0.5f) * 0.18f));
-      // Phase H44 Exact 16-Zone Fair Rosy-Peach Nordic Dermal Reflectance (`v213` fix: trims +13..18 excess G!)
-      const V3 dermis_ref = lerp3({0.998f, 0.656f, 0.654f}, ger_ref, ger_el * 0.86f);
+      // Phase H45 Exact 16-Zone Warm Rosy-Peach Nordic Dermal Reflectance (`v214` RGB audit: fixes `dR=-11..-16` olive shift!)
+      const V3 dermis_ref = lerp3({0.999f, 0.618f, 0.622f}, ger_ref, ger_el * 0.86f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * local_mel + V3{-0.55f, -1.45f, -2.65f} * local_pheo);
       const float hb_ger = hb_eff * (1.0f - 0.24f * ger_el * (1.0f - smoothstep01(0.10f, 0.35f, local_eryth)));
       const V3 hb_att = exp_v3(V3{-0.062f, -0.49f, -0.49f} * hb_ger);
@@ -288,8 +288,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                          std::exp(-std::pow((hit.v_uv - 0.528f) / 0.013f, 2.0f)) * (1.0f - lip_mask);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.008f, 0.990f, 0.956f}, z_up * 0.64f * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.948f, 0.942f}, z_mid * (0.76f - 0.28f * ger_el) * fair_vis);
-      // Phase H40 Naturally Shaded Ears (kills bright flat salmon-orange ears in `v209` Split-Face!)
-      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.92f, 0.85f, 0.82f}, ear_pale * 0.65f * fair_vis);
+      // Phase H40/H45 Living Warm Coral-Peach Pinna Helix/Lobule Vascularity (keeps deep concha naturally shadowed!)
+      const float ear_outer_rim = smoothstep01(0.44f, 0.86f, hit.ao);
+      const V3 ear_tint = lerp3(V3{0.92f, 0.84f, 0.80f}, V3{1.035f, 0.875f, 0.845f}, ear_outer_rim);
+      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, ear_tint, ear_pale * 0.68f * fair_vis);
       // Keep cool-olive beard-zone chin tint strictly for adult males (`0.08 + 0.76*is_male` -> kills muddy green chin blotch under Hannah's lower lip!)
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.968f, 0.988f, 0.984f}, z_lo * (0.08f + 0.76f * is_male) * fair_vis);
       // Phase H37 Neutralize Excess Red Multi-Bounce / Extracted Erythema Strictly on Upper Pretarsal Eyelid:
@@ -302,6 +304,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float ven_extra = clamp01(-pheo_signed) * (1.0f - lip_mask);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.84f, 0.74f, 0.84f},
                                   clamp01(z_tt * (0.36f + 0.24f * age_el) + ven_extra * 0.46f) * fair_vis);
+      // Phase H45 Chromatic Micro-Cavity Pore & Langer-Furrow Multi-Bounce Occlusion (subtle silky 8K pore depth without grain!)
+      const float pore_c = clamp01(cav_occ);
+      const float pore_w = (1.0f - lip_mask) * neck_fade;
+      skin_col = skin_col * lerp3(V3{1.0f, 1.0f, 1.0f},
+                                  V3{0.94f + 0.06f * pore_c, 0.89f + 0.11f * pore_c, 0.87f + 0.13f * pore_c},
+                                  pore_w);
 
       // Hair-color-calibrated follicular root tint: dark lashes & nostril cavities stay crisp deep brown-black,
       // closed lip stomion line uses warm rose-brown mucosa shadow (NEVER pitch-black mascara!), and eyebrow beds
@@ -313,8 +321,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 hair_root = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.015f, 0.85f);
       const float blonde_01 = smoothstep01(0.09f, 0.24f, luminance3(hair_root));
       const V3 lash_dark_tint{0.16f, 0.13f, 0.12f};
-      // Phase H23 Soft Cool Rose-Plum Closed Stomion Shadow (kills razor-black mouth crack in `nose_lips_ears_8k`!)
-      const V3 lip_seam_tint{0.92f, 0.76f, 0.78f};
+      // Phase H23/H45 Crisp Warm-Plum Closed Stomion Shadow (`v214` dy=+68mm REF=(75,26,22) vs v214=(123,58,39)!)
+      const V3 lip_seam_tint{0.72f, 0.48f, 0.50f};
       const V3 beard_tint = lerp3(V3{0.38f, 0.40f, 0.46f}, V3{0.78f, 0.73f, 0.68f}, blonde_01);
       const V3 brow_target = lerp3(skin_col * 0.48f,
                                    lerp3(hair_root * 0.56f, V3{0.15f, 0.115f, 0.088f}, 0.42f),
@@ -352,7 +360,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float stom_roll_w = std::exp(-std::pow((hit.v_uv - 0.348f) / 0.0045f, 2.0f));
         const float lo_under_w  = (1.0f - smoothstep01(0.312f, 0.326f, hit.v_uv));
         const float lip_grad_mul = (1.0f - 0.20f * upper_lip_w) * (1.0f - 0.12f * stom_roll_w) * (1.0f - 0.08f * lo_under_w);
-        const V3 fem_lip = lerp3(V3{0.82f, 0.44f, 0.49f}, V3{0.88f, 0.48f, 0.54f}, blonde_01);
+        // Phase H45 Cool Dusty Rose-Mauve Female Lip Chromaticity (`B > G` matches REF Lower_Lip=(157,89,84) 1:1!)
+        const V3 fem_lip = lerp3(V3{0.84f, 0.43f, 0.54f}, V3{0.88f, 0.44f, 0.59f}, blonde_01);
         const V3 fair_lip = lerp3(fem_lip, V3{0.80f, 0.54f, 0.56f}, is_male);
         V3 verm = lerp3(skin_col * fair_lip + V3{0.022f, 0.009f, 0.012f},
                         skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
@@ -384,7 +393,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float cheek_eye_boost = 1.0f + 0.34f * std::exp(-std::pow((adu - 0.072f) / 0.046f, 2.0f)) *
                                     std::exp(-std::pow((hit.v_uv - 0.515f) / 0.072f, 2.0f)) * (1.0f - lip_mask);
       const float lip_relief_boost = 1.0f + 0.48f * lip_mask * (1.0f - ger_el);
-      const float fair_relief_base = 0.165f + 0.050f * blonde_01;
+      const float fair_relief_base = 0.132f + 0.032f * blonde_01;
       const float bump_amp = (fair_relief_base * nose_soft * lip_relief_boost * cheek_eye_boost + 0.46f * ger_el) * (0.35f + 0.65f * neck_fade);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       // Phase H7 Burley Anisotropic Skin & Lip Tangent Frame (vertical lip pillows stretch wet specular horizontally!)
@@ -741,26 +750,27 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float base_luma = luminance3(base_h);
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      // Phase H32 Rich Warm Honey-Ash Blonde Hair Depth (locks Clinic Ref 2/3 HairCrown L=150 onto REF L=135!)
+      // Phase H32/H45 Authentic Warm Dark-Bronde Roots + Sunlit Honey-Champagne Balayage Streaks (`Side_view_left_2k` &
+      // `back_body_8k`: trims excess green `hb_g_mul -0.145` that shifted blonde into greenish-khaki olive in `v213`!)
       const float dark_h = 1.0f - smoothstep01(0.025f, 0.095f, base_luma);
-      const float hair_gain = 0.39f + 0.115f * ash_blonde;
-      const float root_depth = (0.31f + 0.18f * ash_blonde) +
-                               (0.60f - 0.14f * ash_blonde) * std::pow(scalp_ao, 0.94f);
-      const float tail_bleach = smoothstep01(0.56f, 0.96f, hit.ao) * ash_blonde * 0.40f;
-      const float tip_lift = (smoothstep01(0.40f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde) + tail_bleach) *
+      const float hair_gain = 0.39f + 0.120f * ash_blonde;
+      const float root_depth = (0.31f + 0.07f * ash_blonde) +
+                               (0.62f - 0.05f * ash_blonde) * std::pow(scalp_ao, 0.96f);
+      const float tail_bleach = smoothstep01(0.54f, 0.96f, hit.ao) * ash_blonde * 0.56f;
+      const float tip_lift = (smoothstep01(0.38f, 0.94f, scalp_ao) * (0.18f + 0.18f * ash_blonde) + tail_bleach) *
                              (1.0f - 0.68f * dark_h);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.38f + 0.34f * ash_blonde) *
-                             smoothstep01(0.32f, 0.92f, scalp_ao) * (1.0f - 0.38f * dark_h);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.40f + 0.44f * ash_blonde) *
+                             smoothstep01(0.28f, 0.92f, scalp_ao) * (1.0f - 0.38f * dark_h);
       const float mel_eff = mel_var * (1.0f - 0.42f * dark_h);
       const float blonde_boost = hair_gain;
-      const float hb_g_mul = 1.0f - 0.030f * ash_blonde;
-      const float hb_b_mul = 1.0f - 0.28f * ash_blonde - 0.14f * dark_h;
+      const float hb_g_mul = 1.0f - 0.145f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.340f * ash_blonde - 0.14f * dark_h;
       // Phase K23 Rich Sunlit Mahogany-Chestnut Warmth on dark espresso locks (kills flat charcoal black on Kira's lit wave!)
       const float espresso_warm = dark_h * smoothstep01(0.35f, 0.95f, scalp_ao) * (0.18f + 0.24f * std::max(0.0f, mel_var));
       V3 jittered{
-          base_h.x * blonde_boost * root_depth * (1.0f + 0.82f * mel_eff + tip_lift * 1.06f + sun_gold * 1.18f + espresso_warm * 1.35f),
-          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.76f * mel_eff + tip_lift * 1.00f + sun_gold * 0.98f + espresso_warm * 0.72f),
-          base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.66f * mel_eff + tip_lift * 0.82f - sun_gold * 0.10f),
+          base_h.x * blonde_boost * root_depth * (1.0f + 0.88f * mel_eff + tip_lift * 1.12f + sun_gold * 1.24f + espresso_warm * 1.35f),
+          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.80f * mel_eff + tip_lift * 1.04f + sun_gold * 1.02f + espresso_warm * 0.72f),
+          base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.68f * mel_eff + tip_lift * 0.86f + sun_gold * 0.16f),
       };
       if (is_brow > 0.01f) {
         const float b_luma = luminance3(base_h);
@@ -1075,7 +1085,8 @@ V3 eval_bsdf_direct(
                                          (sp.anisotropy >= 0.0f) ? (ac * aniso_asp) : (ac / aniso_asp))
                            : ggx_d(ndh, ac);
     const float cc = d_cc * smith_g(ndv, ndl, ac) * Fc * ms_cc;
-    out = out + V3{cc * ndl, cc * ndl, cc * ndl};
+    // Phase H45 Exact OpenPBR 2024 Clearcoat Energy Conservation (`(1 - Fc)` substrate transmission kills grazing chalkiness!)
+    out = out * (1.0f - clamp01(Fc)) + V3{cc * ndl, cc * ndl, cc * ndl};
   }
 
   if ((sp.cls == BsdfClass::ClothCharlie || sp.cls == BsdfClass::SkinSss) && sp.sheen_weight > 0.01f) {

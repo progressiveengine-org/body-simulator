@@ -753,7 +753,7 @@ V3 eval_shadow_transmittance_bvh(
                 trans.z * std::min(0.95f, ft.z + edge_pass),
             };
             ++hair_crossings;
-            if (hair_crossings >= 8 || std::max({trans.x, trans.y, trans.z}) < 0.025f) {
+            if (hair_crossings >= 4 || std::max(trans.x, std::max(trans.y, trans.z)) < 0.05f) {
               return {0.0f, 0.0f, 0.0f};
             }
           }
@@ -774,7 +774,7 @@ V3 eval_shadow_transmittance_bvh(
             const V3& ft = (ao_t <= 0.168f) ? lash_t : ((ao_t <= 0.320f) ? brow_t : scalp_t);
             trans = {trans.x * ft.x, trans.y * ft.y, trans.z * ft.z};
             ++hair_crossings;
-            if (hair_crossings >= 8 || std::max({trans.x, trans.y, trans.z}) < 0.025f) {
+            if (hair_crossings >= 4 || std::max(trans.x, std::max(trans.y, trans.z)) < 0.05f) {
               return {0.0f, 0.0f, 0.0f};
             }
             continue;

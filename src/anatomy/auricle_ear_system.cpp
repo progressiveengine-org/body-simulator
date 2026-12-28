@@ -551,10 +551,13 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     const float w_ear = std::max(static_cast<float>(atlas.facs_weights[i * 8u + 7u]) / 255.0f, post_pinna_w);
     if (w_ear < 0.02f) continue;
 
+    const float nx_orig = has_orig_n ? face_mesh.normals[i * 3u] : (sx * 0.85f);
     const float nz_orig = has_orig_n ? face_mesh.normals[i * 3u + 2u] : 0.35f;
-    // Anterior lateral face mask so deep helix/scapha/antihelix/concha sculpting carves the visible pinna front
-    // cleanly along BOTH X and Z without collapsing or inverting the posterior cranial back of the ear!
-    const float front_ear_w = smoothstep01(-0.18f, 0.30f, nz_orig);
+    // Phase H45 True Anterolateral Pinna Visibility Mask (`Side_right_head-part_best_skin_2k.png` 1:1!):
+    // Lateral ear cartilage normals point primarily along `+-X` (not pure `+Z`); blending `nx_orig*sx` + `nz_orig`
+    // unlocks 100% crisp rolled helix rim, Y-antihelix, scapha, triangular fossa & deep conchal bowl AO in side profile
+    // while keeping posterior cranial ear back safely intact!
+    const float front_ear_w = smoothstep01(-0.35f, 0.14f, nz_orig * 0.55f + (nx_orig * sx) * 0.85f);
 
     const float span_y = std::max(0.030f, box.mx.y - box.mn.y);
     const float span_z = std::max(0.012f, box.mx.z - box.mn.z);

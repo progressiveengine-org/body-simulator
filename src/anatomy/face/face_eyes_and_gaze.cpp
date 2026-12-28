@@ -70,15 +70,16 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
     const V3 right_g = norm3(cross3(up_ref, gaze));
     const V3 up_g = norm3(cross3(gaze, right_g));
-    // Phase H35/H42 Seat 1.095x-scaled eyeball naturally nested behind wrapped palpebral eyelids
-    // (`+1.15 mm` Z -> kills `v212` black cut-out socket rim while maintaining snug cornea-to-lid contact!)
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00040f * st_scale, 0.00015f * st_scale, 0.00150f * st_scale};
+    // Phase H35/H42/H45 Seat 1.045x-scaled eyeball flush against palpebral eyelids (`+2.05 mm Z` -> eliminates 1-px
+    // medial/lateral canthus black gap in `v214_hannah_eyebrow_eye_vs_2k_crop` & locks iris diameter 1:1 to REF!)
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00040f * st_scale, 0.00015f * st_scale, 0.00205f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
     //    (`r_limbus = 0.34` at `theta_limbus`, extending cleanly across visible anterior sclera to `r = 0.495`)!
     //    Outer convex refractive cornea dome (200) is layered separately in Pass 2T for real depth parallax!
-    const float theta_limbus = 0.436f;  // ~25.0 deg -> exact 11.6 mm apparent limbus after 1.12x corneal refraction!
+    // Phase H45 Exact 1:1 REF Iris Diameter (`v214` 4x Eye Overlay: trims excess +6.5% iris radius while keeping sclera flush!)
+    const float theta_limbus = 0.408f;  // ~23.4 deg -> exact 11.4 mm apparent limbus after 1.12x corneal refraction!
     constexpr float kEyeLimbusUvR = 0.34f;
     const float iris_recess = 0.00045f * st_scale;
     const uint32_t apex_idx = push_v(
