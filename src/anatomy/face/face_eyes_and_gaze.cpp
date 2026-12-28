@@ -308,10 +308,10 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t wl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kWU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
-        // Phase H26 Seated Flush Lower Waterline Shelf (`y -0.50 mm`, `z +0.22 mm` -> ZERO detached floating sliver inside sclera!)
+        // Phase H27 Sealed Flush Lower Waterline Shelf (`y -0.25 mm`, flush beneath tear meniscus -> zero 1px black crack!)
         const float x_off = s * (-0.0098f + 0.0190f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (-0.00395f - 0.00175f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float y_back = (-0.00370f - 0.00165f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
         const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00022f * st_scale;
         const float shelf_d = (0.00110f + 0.00048f * arc) * (0.20f + 0.80f * arc) * st_scale;
         for (int iv = 0; iv <= kWV; ++iv) {

@@ -302,7 +302,7 @@ bool trace_random_walk_sss(
   const float p_thin_lid = smoothstep01(0.00140f, 0.00040f, sp.sss_mfp_m.x);
   if (p_thin_lid > 0.005f && rng.next_f() < p_thin_lid) {
     out_exit_hit = entry_hit;
-    out_throughput = sp.albedo * V3{0.93f, 0.89f, 0.87f};
+    out_throughput = sp.albedo * V3{0.89f, 0.85f, 0.83f};
     return true;
   }
   const bool chromatic_skin = (sp.sss_mfp_m.x > 0.0008f && std::fabs(sp.sss_mfp_m.x - sp.sss_mfp_m.z) > 0.0002f);

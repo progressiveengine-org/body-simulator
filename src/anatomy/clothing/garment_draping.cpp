@@ -412,14 +412,14 @@ void append_draped_garment(
         if (axh > max_arm_x) return false;
       }
       if (yh > 1.398f) return false;  // Seamless hand-off into smooth 3D ribbed halter straps over collarbones & nape!
-      if (yh > 1.250f) {
+      if (yh > 1.262f) {
         if (zh < 0.012f) return false;
-        const float u_sc = smoothstep01(1.250f, 1.398f, yh);
-        const float scoop_in = 0.052f * std::pow(u_sc, 0.56f);  // Smooth rounded U-scoop, NOT pointy V-split!
+        const float u_sc = smoothstep01(1.262f, 1.398f, yh);
+        const float scoop_in = 0.044f * std::pow(u_sc, 0.72f);  // Smooth sculpted U-scoop hugging center tie-front bridge!
         if (axh < scoop_in) return false;
       }
-      if (zh > 0.015f && yh > 1.202f && yh < 1.248f) {
-        const float kh_w = 0.0105f * std::sin((yh - 1.202f) / 0.046f * kPi);
+      if (zh > 0.015f && yh > 1.210f && yh < 1.252f) {
+        const float kh_w = 0.0095f * std::sin((yh - 1.210f) / 0.042f * kPi);
         if (axh < kh_w) return false;
       }
     }

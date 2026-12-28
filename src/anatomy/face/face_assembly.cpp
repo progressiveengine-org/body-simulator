@@ -213,6 +213,36 @@ bool FaceHeadState::prepare() {
     res.live_landmarks.nose_tip = to_arr(nose_tip);
     res.live_landmarks.mouth_ctr = to_arr(mouth_ctr);
     res.live_landmarks.chin_pt = to_arr(chin_pt);
+
+    // Phase H27+K14 Exact 1:1 Anatomical Female IPD Convergence (`67.9 -> 63.5 mm`, -2.2 mm/side):
+    // `kHeadPropScale = 1.095x` widens BFAC0001 orbits to ~68 mm while Hannah & Kira's slender European female
+    // heads require exact 63.5 mm IPD (`IPD / HeadWidth = 0.334 vs REF 0.332`); moving eyeballs + eyelid sockets
+    // + brow skin rigidly in lockstep preserves exact 0.0 mm cornea-to-lid clearance & UV alignment!
+    {
+      CharacterGenotypePreset ipd_cp{};
+      if (opt.use_preset_identity && parse_character_genotype_preset(genotype.preset_id, ipd_cp) &&
+          (ipd_cp == CharacterGenotypePreset::HannahMoeller || ipd_cp == CharacterGenotypePreset::KiraNeumann)) {
+        const float eye_x0 = 0.5f * (std::fabs(eye_l.x) + std::fabs(eye_r.x));
+        const float eye_y0 = 0.5f * (eye_l.y + eye_r.y);
+        const float ipd_shift = 0.0022f * h_scale;
+        for (size_t i = 0; i < nv; ++i) {
+          const float ax = std::fabs(pts[i].x);
+          const float sx = (pts[i].x >= 0.0f) ? 1.0f : -1.0f;
+          const float ant = smoothstep01(head_c.z - 0.008f * h_scale, head_c.z + 0.042f * h_scale, pts[i].z);
+          const float mid_safe = smoothstep01(0.0085f * h_scale, 0.0175f * h_scale, ax);
+          const float wx = std::exp(-std::pow((ax - eye_x0) / (0.0235f * h_scale), 2.0f));
+          const float wy = std::exp(-std::pow((pts[i].y - eye_y0) / (0.0265f * h_scale), 2.0f));
+          const float w_lid = clamp01((static_cast<float>(atlas->facs_weights[i * 8u + 1u]) +
+                                       static_cast<float>(atlas->facs_weights[i * 8u + 2u])) / 180.0f);
+          const float w_ipd = std::max(w_lid * ant * mid_safe, wx * wy * ant * mid_safe);
+          pts[i].x -= sx * ipd_shift * w_ipd;
+        }
+        eye_l.x -= (eye_l.x >= 0.0f ? 1.0f : -1.0f) * ipd_shift;
+        eye_r.x -= (eye_r.x >= 0.0f ? 1.0f : -1.0f) * ipd_shift;
+        res.live_landmarks.eye_l = to_arr(eye_l);
+        res.live_landmarks.eye_r = to_arr(eye_r);
+      }
+    }
   }
 
   // Identify exact 96-vertex open neck collar boundary loop BEFORE identity/FACS so the slanted collar stays

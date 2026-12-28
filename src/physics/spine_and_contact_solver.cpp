@@ -1125,9 +1125,9 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.4f,  0.8f, -1.8f};
     out_euler_deg[3]  = { 0.5f,  0.6f, -1.8f};
     out_euler_deg[4]  = { 0.7f,  1.2f, -2.6f};
-    out_euler_deg[8]  = {  6.0f,-38.0f,-22.0f};  // Phase K8 Left elbow winged casually out, hand tucked into left denim pocket!
+    out_euler_deg[8]  = {  6.0f,-24.0f,-26.0f};  // Phase K14 Left elbow winged casually out, hand tucked cleanly at left denim pocket!
     out_euler_deg[9]  = {  2.0f,  4.0f,  5.0f};  // Right arm hanging relaxed along hip & clipped walkie-talkie
-    out_euler_deg[10] = {-68.0f,  0.0f,  0.0f};
+    out_euler_deg[10] = {-60.0f,  0.0f,  0.0f};
     out_euler_deg[11] = {-10.0f,  0.0f,  0.0f};
     out_euler_deg[14] = { -1.5f,  2.5f, -2.8f};
     out_euler_deg[15] = {-28.0f, 16.0f,-15.0f};  // Phase K9 True 3D abducted contrapposto skater knee over skateboard tail!

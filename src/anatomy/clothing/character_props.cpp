@@ -948,19 +948,34 @@ void emit_character_signature_props(
       case CharacterOutfitPreset::KiraSkaterBlack:
       case CharacterOutfitPreset::KiraDenimHalter:
       case CharacterOutfitPreset::KiraCargoMiniSkirt: {
-        // Compact hip transceiver / mini-pack clipped onto right waistband (`#10-#12` Kira!)
-        const V3 kp{-0.145f * h_scale, 0.960f * h_scale, 0.068f * h_scale};
+        // Phase K14 Authentic Matte-Black Handheld Walkie-Talkie & Flexible Rubber Whip Antenna clipped cleanly
+        // outside right denim hip pocket (`ao = 0.66f` -> matte black tactical radio housing, visible on Main Concept!)
+        const float kz_hip = live_z_wide(-0.150f, 0.952f, 0.024f);
+        const V3 kp{-0.166f * h_scale, 0.948f * h_scale, kz_hip};
         emit_box(props, kp, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                 {0.014f * h_scale, 0.038f * h_scale, 0.022f * h_scale},
-                 static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0u, 0.80f);
-        emit_cylinder(props, kp + V3{0.0f, 0.038f * h_scale, 0.0f}, kp + V3{0.0f, 0.095f * h_scale, 0.0f},
-                      0.0024f * h_scale, 0.0020f * h_scale, 6, true,
-                      static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.88f);
-        res.prop_primitives += 3u;
-        // Phase K1/K2/K7: Crisp white central keyhole bow-tie knot & hanging loops + pale khaki woven canvas D-ring belt on denim shorts!
+                 {0.017f * h_scale, 0.044f * h_scale, 0.019f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0u, 0.66f);
+        // Radio speaker bezel + top rotary channel knob + tall vertical matte-black rubber whip antenna!
+        emit_box(props, kp + V3{0.0f, 0.010f * h_scale, 0.020f * h_scale}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                 {0.012f * h_scale, 0.018f * h_scale, 0.0022f * h_scale},
+                 static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.42f);
+        emit_cylinder(props, kp + V3{0.006f * h_scale, 0.044f * h_scale, 0.0f}, kp + V3{0.006f * h_scale, 0.056f * h_scale, 0.0f},
+                      0.0048f * h_scale, 0.0044f * h_scale, 8, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0u, 0.64f);
+        emit_cylinder(props, kp + V3{-0.006f * h_scale, 0.044f * h_scale, 0.0f}, kp + V3{-0.006f * h_scale, 0.175f * h_scale, 0.0f},
+                      0.0032f * h_scale, 0.0018f * h_scale, 6, true,
+                      static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0u, 0.66f);
+        res.prop_primitives += 4u;
+        // Phase K1/K2/K7/K14: Crisp white keyhole bow-tie + snug pale khaki canvas D-ring belt + 5 indigo denim belt loops!
         if (outfit == CharacterOutfitPreset::KiraDenimHalter) {
-          // Phase K9 Flush Denim-Waistband Khaki Woven Canvas D-Ring Belt (`y = 0.996f` right on shorts waistband, ZERO hip overhang!)
+          // Phase K9/K14 Flush Denim-Waistband Khaki Woven Canvas D-Ring Belt (`y = 0.996f`) + 5 denim belt loops!
           emit_waist_belt_over_garments(props, sub, &low_mesh, &out_mesh, h_scale, 0.996f, 0.0014f, false, false, 0.96f);
+          for (float lx_b : {-0.105f, -0.052f, 0.068f, 0.118f}) {
+            const float lz_b = live_z_wide(lx_b, 0.996f, 0.0115f);
+            emit_box(props, {lx_b * h_scale, 0.996f * h_scale, lz_b}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
+                     {0.0055f * h_scale, 0.0195f * h_scale, 0.0028f * h_scale},
+                     static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers), 0u, 0.88f);
+          }
           // Twin brushed-silver D-ring buckle loops + loose dangling woven khaki canvas belt tail (`x = +0.02..+0.05`)!
           {
             const float bz_belt = live_z_wide(0.018f, 0.996f, 0.009f);
@@ -994,10 +1009,11 @@ void emit_character_signature_props(
             std::vector<V3> h_neck;
             const float y_join = (na.y_base / std::max(0.1f, h_scale)) - 0.008f;
             const float x_join = (na.rx / std::max(0.1f, h_scale)) * 0.88f;
-            for (int s_i = 0; s_i < 6; ++s_i) {
-              const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = 0.062f + (x_join - 0.062f) * u;
-              const float yh = 1.384f + (y_join - 1.384f) * u;
+            // Phase K14 Deep-Anchored Ribbed Halter Straps (`yh = 1.345 -> nape`, zero floating white collar tabs!)
+            for (int s_i = 0; s_i < 8; ++s_i) {
+              const float u = static_cast<float>(s_i) / 8.0f;
+              const float xh = 0.068f + (x_join - 0.068f) * u;
+              const float yh = 1.345f + (y_join - 1.345f) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0046f)});
             }
             constexpr int kHN = 20;
@@ -1013,17 +1029,17 @@ void emit_character_signature_props(
               h_neck.push_back({px, py, pz});
             }
             // Right front descending strap
-            for (int s_i = 1; s_i <= 6; ++s_i) {
-              const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = -x_join + (-0.062f + x_join) * u;
-              const float yh = y_join + (1.384f - y_join) * u;
+            for (int s_i = 1; s_i <= 8; ++s_i) {
+              const float u = static_cast<float>(s_i) / 8.0f;
+              const float xh = -x_join + (-0.068f + x_join) * u;
+              const float yh = y_join + (1.345f - y_join) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0046f)});
             }
-            emit_tube(props, h_neck, 0.0022f * h_scale, 0.0105f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
+            emit_tube(props, h_neck, 0.0024f * h_scale, 0.0145f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
           }
-          // Phase K10 Petite Crisp Keyhole Bow-Tie & Delicate Slender Cotton Cords (`portrait 2K` Center Panel 1:1!)
-          const float by = 1.252f * h_scale;
-          const float bz = live_z_wide(0.0f, 1.252f, 0.0032f);
+          // Phase K10/K14 Petite Crisp Keyhole Bow-Tie Seated Flush on Fabric Bridge (`yh = 1.258`, portrait 2K 1:1!)
+          const float by = 1.258f * h_scale;
+          const float bz = live_z_wide(0.0f, 1.258f, 0.0038f);
           emit_box(props, {0.0f, by, bz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
                    {0.0040f * h_scale, 0.0036f * h_scale, 0.0030f * h_scale}, tie_mat, 2u, 0.92f);
           for (float sx_b : {-1.0f, 1.0f}) {

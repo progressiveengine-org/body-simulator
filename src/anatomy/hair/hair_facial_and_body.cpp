@@ -121,9 +121,10 @@ void HairBuildState::build_eyebrows_layer() {
 
         const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
         const float ax_r = std::fabs(r0.x);
-        const float max_brow_x = (is_hannah_brows || is_kira_brows) ? 0.0585f : 0.0555f;
-        if (!opt.preserve_morph_topology && !is_male && (ax_r < 0.0085f * hs || ax_r > max_brow_x * hs)) continue;
-        const float ax_01 = clamp01((ax_r - (is_male ? 0.0105f : 0.0085f) * hs) / ((is_male ? 0.0445f : (max_brow_x - 0.0085f)) * hs));
+        const float min_brow_x = (is_hannah_brows || is_kira_brows) ? 0.0078f : (is_male ? 0.0105f : 0.0085f);
+        const float max_brow_x = (is_hannah_brows || is_kira_brows) ? 0.0558f : 0.0555f;
+        if (!opt.preserve_morph_topology && !is_male && (ax_r < min_brow_x * hs || ax_r > max_brow_x * hs)) continue;
+        const float ax_01 = clamp01((ax_r - min_brow_x * hs) / ((is_male ? 0.0445f : (max_brow_x - min_brow_x)) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
         const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0036f : (is_hannah_brows ? 0.0036f : 0.0040f))) *
                              (0.92f + (is_male ? 0.12f : 0.12f) * std::sin(ax_01 * kPi * 0.75f)) *

@@ -492,19 +492,19 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                              smoothstep01(0.440f, 0.495f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
       const float nostril_s = std::exp(-std::pow((adu_s - 0.0175f) / 0.011f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.446f) / 0.012f, 2.0f));
-      // Phase H25 Tight Soft Gaussian Eyelid-Margin MFP (kills lateral-canthus orange glow WITHOUT pale swim-goggle rings!)
+      // Phase H25/H27 Tight Soft Gaussian Eyelid-Margin MFP (kills outer-canthus orange sclera glow AND swim-goggle rings!)
       const float lid_eu = (adu_s - 0.060f) / 0.048f;
-      const float lid_ev = (hit.v_uv - 0.566f) / 0.0155f;
-      eyelid_s = std::exp(-(lid_eu * lid_eu + lid_ev * lid_ev) * 1.15f);
+      const float lid_ev = (hit.v_uv - 0.566f) / 0.0145f;
+      eyelid_s = std::exp(-(lid_eu * lid_eu + lid_ev * lid_ev) * 1.22f);
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
       region_sss = std::clamp(1.0f + 0.85f * ear_s * ear_rim_thin - 0.38f * ear_s * (1.0f - ear_rim_thin) -
                               0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.85f);
     }
     const float mel_scale = std::clamp(1.10f - mel * 1.55f, 0.45f, 1.12f) * region_sss;
     // Physically grounded dermal transport MFP (2.35 mm red / 1.12 mm green / 0.64 mm blue) softly tightened
-    // strictly along thin palpebral eyelid margins (`0.68/0.54/0.44 mm` -> kills orange glow, ZERO bright goggle halo!)
+    // strictly along thin palpebral eyelid margins (`0.34 mm` achromatic -> zero orange sclera bleed, zero goggle halo!)
     const V3 base_mfp = {0.00235f * mel_scale, 0.00112f * mel_scale, 0.00064f * mel_scale};
-    sp.sss_mfp_m = lerp3(base_mfp, V3{0.00068f, 0.00054f, 0.00044f}, clamp01(eyelid_s));
+    sp.sss_mfp_m = lerp3(base_mfp, V3{0.00034f, 0.00034f, 0.00034f}, clamp01(eyelid_s));
     sp.roughness = rough;
     sp.ior = 1.40f;
     // Phase RT3/L&H-6: Regional dermal vellus peach-fuzz microfiber grazing sheen (lush downy glow on backlit
@@ -606,10 +606,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       }
       const auto et = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu_3d, wv_3d);
       const float lid_sh = (0.36f + 0.64f * std::clamp(et[3], 0.36f, 1.0f)) * (1.0f - crypt_ao * 0.20f);
-      // Phase H14/K3 Luminous Glacial-Blue Stroma Lift ONLY for bright blue/grey irises (preserves deep olive-amber Kira!)
+      // Phase H14/H27/K3 Luminous Glacial-Blue Stroma Lift ONLY for bright blue/grey irises (preserves deep olive-amber Kira!)
       const float et_luma = 0.2126f * et[0] + 0.7152f * et[1] + 0.0722f * et[2];
-      const float blue_eye_lift = smoothstep01(0.14f, 0.32f, et_luma);
-      const float iris_luma_lift = 1.0f + 0.20f * blue_eye_lift * (1.0f - scl_blend) * (1.0f - smoothstep01(0.76f, 0.94f, r_norm));
+      const float blue_eye_lift = smoothstep01(0.14f, 0.30f, et_luma);
+      const float iris_luma_lift = 1.0f + 0.46f * blue_eye_lift * (1.0f - scl_blend) * (1.0f - smoothstep01(0.74f, 0.91f, r_norm));
       V3 iris_col = V3{et[0], et[1], et[2]} * (lid_sh * iris_luma_lift);
       iris_col = lerp3(iris_col, V3{0.028f, 0.020f, 0.015f} * lid_sh, ruff_band * 0.62f);
       iris_col = lerp3(V3{0.0018f, 0.0020f, 0.0032f}, iris_col, ruff_open);
@@ -627,8 +627,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float h_mx = 0.2126f * et_mx[0] + 0.7152f * et_mx[1] + 0.0722f * et_mx[2];
         const float h_py = 0.2126f * et_py[0] + 0.7152f * et_py[1] + 0.0722f * et_py[2];
         const float h_my = 0.2126f * et_my[0] + 0.7152f * et_my[1] + 0.0722f * et_my[2];
-        // Silky smooth fibrous relief (`0.26f`, eliminates static noise speckling on Hannah's glacial-blue iris!)
-        const float fib_w = ruff_open * (1.0f - smoothstep01(0.84f, 0.98f, r_norm)) * 0.26f;
+        // Silky smooth fibrous relief (`0.18f`, liquid-smooth braided radial silk on Hannah's glacial-blue iris!)
+        const float fib_w = ruff_open * (1.0f - smoothstep01(0.84f, 0.98f, r_norm)) * 0.18f;
         sp.bump_n = norm3(hit.n_shade - t_e * (du * bowl + (h_px - h_mx) * fib_w) -
                           b_e * (dv * bowl + (h_py - h_my) * fib_w));
       }

@@ -125,7 +125,9 @@ bool HairBuildState::prepare() {
     }
     const float atlas_ipd = std::max(0.030f, std::fabs(ref_lm.eye_l[0] - ref_lm.eye_r[0]));
     const float live_ipd = std::fabs(live_eye_l.x - live_eye_r.x);
-    live_head_scale = clampf(live_ipd / atlas_ipd, h_scale * 0.85f, h_scale * 1.25f);
+    const float head_h_est = bmax.y - bmin.y;
+    const float prop_floor = (head_h_est > 0.23f * h_scale) ? (h_scale * 1.090f) : (h_scale * 0.85f);
+    live_head_scale = clampf(std::max(live_ipd / atlas_ipd, prop_floor), h_scale * 0.85f, h_scale * 1.25f);
 
     auto map_atlas_landmark = [&](const std::array<float, 3>& lm_a) -> V3 {
       const V3 target{lm_a[0], lm_a[1], lm_a[2]};

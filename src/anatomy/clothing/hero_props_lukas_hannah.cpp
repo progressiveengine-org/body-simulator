@@ -200,32 +200,33 @@ void emit_organic_nitrile_gloves(
     emit_thick_cloth_sheet(props, pts, nrms, kU, kV, 0.0020f * h_scale, m_nitrile, 1u,
                            gi == 0 ? 0.92f : 0.86f, 0.72f, false);
 
-    // 5 soft deflated rounded-tip nitrile fingers hanging naturally down from each draped glove palm!
+    // Phase H27 Soft Gathered Limp Nitrile Exam Gloves (Ref 2 & 3!): soft tucked palm drape + gently converging
+    // limp overlapping fingers (eliminates stiff comb-like parallel sausage tubes!)
     struct FingerSpec { float dx, len, curve_x, z_off, r_base, r_tip, sway; };
     const std::array<FingerSpec, 5> fingers{{
-        {-0.017f, 0.046f, -0.007f, 0.002f, 0.0082f, 0.0064f, -0.003f},
-        {-0.009f, 0.064f, -0.003f, 0.005f, 0.0080f, 0.0062f,  0.002f},
-        {-0.001f, 0.072f,  0.001f, 0.007f, 0.0084f, 0.0065f, -0.003f},
-        { 0.007f, 0.063f,  0.004f, 0.004f, 0.0078f, 0.0060f,  0.003f},
-        { 0.015f, 0.050f,  0.007f, 0.002f, 0.0074f, 0.0056f,  0.002f},
+        {-0.012f, 0.038f,  0.003f, 0.001f, 0.0072f, 0.0052f, -0.002f},
+        {-0.006f, 0.052f,  0.002f, 0.004f, 0.0074f, 0.0054f,  0.002f},
+        {-0.000f, 0.058f, -0.001f, 0.005f, 0.0076f, 0.0055f, -0.002f},
+        { 0.006f, 0.050f, -0.003f, 0.003f, 0.0072f, 0.0050f,  0.002f},
+        { 0.011f, 0.040f, -0.004f, 0.001f, 0.0066f, 0.0046f, -0.001f},
     }};
     for (const auto& f : fingers) {
       const float x0 = cx + g_dx + f.dx * h_scale;
-      const float y0 = yb - 0.074f * h_scale;
+      const float y0 = yb - 0.072f * h_scale;
       const float z0 = z_belt + g_dz + f.z_off * h_scale;
       std::vector<V3> sp;
       std::vector<float> rx_v, ry_v;
       for (int k = 0; k <= 7; ++k) {
         const float t = static_cast<float>(k) / 7.0f;
-        const float tip_round = (k == 7) ? 0.58f : 1.0f;
+        const float tip_round = (k == 7) ? 0.54f : 1.0f;
         sp.push_back({
             x0 + (f.curve_x * t * t + f.sway * std::sin(t * kPi + g_ph)) * h_scale,
             y0 - f.len * t * h_scale,
-            z0 + (0.0045f * std::sin(t * kPi) - 0.0048f * t * t) * h_scale,
+            z0 + (0.0032f * std::sin(t * kPi) - 0.0062f * t * t) * h_scale,
         });
         const float rad = (f.r_base * (1.0f - t) + f.r_tip * t) * tip_round * h_scale;
         rx_v.push_back(rad);
-        ry_v.push_back(rad * 0.64f);  // Soft limp flattened nitrile elastomer cross-section!
+        ry_v.push_back(rad * 0.48f);  // Thin limp flattened nitrile elastomer cross-section!
       }
       emit_tube_var(props, sp, rx_v, ry_v, 8, false, m_nitrile, 1u, gi == 0 ? 0.90f : 0.84f, true);
     }
@@ -719,15 +720,22 @@ void emit_hannah_stethoscope(
   // Curved Full-Size Littmann Dual-Head Stethoscope draping freely AROUND neck base & over vest shoulders!
   // Default orientation matches Reference Photo 3 (chestpiece viewer's RIGHT `+X`, wide U-binaurals viewer's LEFT `-X`);
   // `attach_hero_handheld_clipboard_after_pose` mirrors cleanly for Reference Photo 2 (`hannah_clinic_hip_clipboard`)!
+  // Phase H27 Wider Shoulder-to-Vest Littmann Stethoscope Drape (Ref 2 & Ref 3!):
+  // Flairs smoothly outward onto the navy vest panels instead of squeezing inside the white V-neck,
+  // seating both the stainless chestpiece & wide U-binaurals cleanly ABOVE trauma pouch & Ref 3 clipboard!
   std::vector<V3> steth;
   for (int i = 0; i <= 30; ++i) {
     const float u = static_cast<float>(i) / 30.0f;
     const float a = 0.16f * kPi + u * 1.68f * kPi;
-    const float drop_l = (u < 0.30f) ? (0.146f * h_scale * (1.0f - u / 0.30f)) : 0.0f;
-    const float drop_r = (u > 0.70f) ? (0.152f * h_scale * (1.0f - (1.0f - u) / 0.30f)) : 0.0f;
+    const float t_l = (u < 0.34f) ? (1.0f - u / 0.34f) : 0.0f;
+    const float t_r = (u > 0.66f) ? (1.0f - (1.0f - u) / 0.34f) : 0.0f;
+    const float drop_l = 0.118f * h_scale * t_l;
+    const float drop_r = 0.106f * h_scale * t_r;
+    const float vest_flare = 0.032f * h_scale * std::pow(t_l + t_r, 0.85f);
+    const float side_sgn = (std::sin(a) >= 0.0f) ? 1.0f : -1.0f;
     const float trap_slope = 0.012f * h_scale * std::pow(std::max(0.0f, std::cos(a)), 0.70f);
-    const float x = na.cx + std::sin(a) * (na.rx + 0.020f * h_scale);
-    const float y = na.y_base + 0.012f * h_scale - trap_slope - (drop_l + drop_r);
+    const float x = na.cx + std::sin(a) * (na.rx + 0.024f * h_scale) + side_sgn * vest_flare;
+    const float y = na.y_base + 0.014f * h_scale - trap_slope - (drop_l + drop_r);
     float z = na.cz + std::cos(a) * (na.rz + 0.021f * h_scale);
     if (std::cos(a) > 0.02f && y < 1.515f * h_scale) {
       z = std::max(z, sample_garment_front_z(live_chest_ref, x, y, h_scale, z) + 0.0085f * h_scale);

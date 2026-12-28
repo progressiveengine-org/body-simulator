@@ -165,10 +165,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         //     (`y_top_h = 1.255f` keeps upper olive fabric clear of flexed deltoid shoulders in `hannah_chest`!)
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
-        therm_slv.y_top_h = 1.255f;
+        therm_slv.y_top_h = 1.240f;
         therm_slv.sleeve_min_y_h = 0.988f;
-        therm_slv.offset_m = 0.0046f;
-        therm_slv.sleeve_ease_m = 0.0026f;
+        therm_slv.offset_m = 0.0036f;
+        therm_slv.sleeve_ease_m = 0.0020f;
         therm_slv.bunched_forearm_folds = true;
         therm_slv.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
@@ -180,15 +180,15 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.emit_cuff_band = true;
         gs.y_top_h = 1.478f;
         gs.sleeve_min_y_h = 1.235f;
-        gs.y_bottom_h = 0.878f;
-        // Phase H25 Sleek Tailored Feminine Surgical Scrub Short Sleeves (eliminates puffy marshmallow shoulder pads!)
-        gs.offset_m = 0.0080f;
-        gs.sleeve_ease_m = 0.0068f;
-        gs.fold_amp_m = 0.0042f;
+        gs.y_bottom_h = 0.862f;
+        // Phase H25+H27 Sleek Tailored Feminine Surgical Scrub Short Sleeves + crisp untucked tunic hem overhang!
+        gs.offset_m = 0.0082f;
+        gs.sleeve_ease_m = 0.0096f;
+        gs.fold_amp_m = 0.0048f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
-        gs.waist_flare_m = 0.006f;
-        gs.hem_flare_m = 0.014f;
+        gs.waist_flare_m = 0.007f;
+        gs.hem_flare_m = 0.024f;
         break;
       }
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
@@ -501,10 +501,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       ls.fold_amp_m = 0.0032f;
       ls.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer2Trousers);
       if (outfit == CharacterOutfitPreset::HannahSurgeonScrubsVest) {
-        // Crisp white cotton medical scrub trousers matching Reference Photos 1 & 2 (elastic drawstring waist, zero jeans button!)
+        // Crisp white cotton medical scrub trousers matching Reference Photos 1 & 2 (elastic drawstring waist, natural fold relief!)
         ls.primary_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
-        ls.offset_m = 0.0112f;
-        ls.fold_amp_m = 0.0046f;
+        ls.offset_m = 0.0108f;
+        ls.fold_amp_m = 0.0066f;
         ls.emit_waistband_hardware = false;
       } else if (outfit == CharacterOutfitPreset::KiraSkaterBlack ||
           outfit == CharacterOutfitPreset::KiraDenimHalter) {

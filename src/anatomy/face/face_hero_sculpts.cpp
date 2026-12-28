@@ -99,8 +99,8 @@ void apply_hannah_1to1_vertex_sculpt(
   p.x += sx * 0.0026f * lat_pull * (0.45f + 0.55f * lid_mask) * h_scale;
   p.y += 0.00060f * lat_pull * lid_mask * h_scale;  // Subtle natural upward outer-canthus almond tilt!
   const float up_arch = std::exp(-std::pow((ax - (eye_x - 0.0005f * h_scale)) / (0.0102f * h_scale), 2.0f));
-  // Phase H25 Exact Almond Upper-Lid Arch (`v199` 50/50 overlay: arches upper lid +1.15 mm cleanly over iris top!)
-  p.y += (+0.00115f * up_arch * w_lid_up + 0.00055f * up_arch * w_lid_lo) * h_scale;
+  // Phase H25/H27 Balanced Almond Upper-Lid Arch (`v201` 50/50 crop: calm +0.72 mm arch matching serene REF eye aperture!)
+  p.y += (+0.00072f * up_arch * w_lid_up + 0.00045f * up_arch * w_lid_lo) * h_scale;
   // Phase H20 Sealed Lateral Canthus Overlap (tiny 0.26 mm depth lap kills v195 4-pixel outer-corner white pinhole!)
   const float lat_over = smoothstep01(eye_x + 0.007f * h_scale, eye_x + 0.0145f * h_scale, ax) *
                          std::exp(-std::pow((p.y - eye_y) / (0.0075f * h_scale), 2.0f)) * ant_mask;
@@ -326,20 +326,21 @@ void apply_kira_1to1_vertex_sculpt(
     const float mouth_y_env = std::exp(-std::pow((dy_eye - 0.066f * h_scale) / (0.016f * h_scale), 2.0f)) * ant_mask;
     const float corner_pull = smoothstep01(0.010f * h_scale, 0.028f * h_scale, ax) *
                               (1.0f - smoothstep01(0.036f * h_scale, 0.052f * h_scale, ax)) * mouth_y_env;
-    // Phase K12 Balanced Horizontal Duchenne Smile (`v199` X-Ray: straight horizontal upper lip + sleek +71mm lower lip!)
-    p.x += sx * 0.0072f * corner_pull * smile_w * h_scale;
-    p.y += 0.0044f * corner_pull * smile_w * h_scale;
-    p.z -= 0.0028f * corner_pull * smile_w * h_scale;
+    // Phase K12/K14 Wide Straight-Upper-Edge Radiant Duchenne Smile (`v201` smile macro: eliminates central V-dip & widens corners!)
+    p.x += sx * 0.0102f * corner_pull * smile_w * h_scale;
+    p.y += 0.0028f * corner_pull * smile_w * h_scale;
+    p.z -= 0.0026f * corner_pull * smile_w * h_scale;
     if (w_lips > 0.02f) {
-      const float tooth_arch = 1.0f - smoothstep01(0.024f * h_scale, 0.038f * h_scale, ax);
+      const float tooth_arch = 1.0f - smoothstep01(0.026f * h_scale, 0.040f * h_scale, ax);
+      const float ctr_lift = std::exp(-std::pow(ax / (0.016f * h_scale), 2.0f));
       if (is_upper_lip) {
-        // Lift central upper lip smoothly into Kira's straight joyful horizontal smile line over gleaming incisors!
-        p.y += 0.0014f * tooth_arch * smile_w * w_lips * h_scale;
+        // Lift central upper lip vermilion cleanly upward (`+3.8 mm` center peak -> straight joyful horizontal smile edge!)
+        p.y += (0.0020f * tooth_arch + 0.0022f * ctr_lift) * smile_w * w_lips * h_scale;
         p.z += 0.0005f * tooth_arch * smile_w * w_lips * h_scale;
       } else {
-        // Expose full gleaming upper incisors while slimming lower-lip bottom edge +2.2 mm upward to RED REF +71mm!
+        // Expose full gleaming 8-tooth smile while slimming lower-lip bottom edge neatly to RED REF +71mm!
         const float lo_bot_env = smoothstep01(0.070f * h_scale, 0.084f * h_scale, dy_eye);
-        p.y += (-0.0022f + 0.0066f * lo_bot_env) * tooth_arch * smile_w * w_lips * h_scale;
+        p.y += (-0.0018f + 0.0064f * lo_bot_env) * tooth_arch * smile_w * w_lips * h_scale;
         p.z -= 0.0010f * tooth_arch * smile_w * w_lips * h_scale;
       }
     }

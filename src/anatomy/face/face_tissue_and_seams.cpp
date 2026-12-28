@@ -249,13 +249,14 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y[static_cast<size_t>(bi)];
-            if (dy_ab > 0.001f * h_scale) {
-              const float tw = smoothstep01(0.001f * h_scale, 0.009f * h_scale, dy_ab);
+            // Phase H27/K14 Start internal neck-stub tuck strictly above `dy > 5.5 mm` so welded collar stays 100% watertight!
+            if (dy_ab > 0.0055f * h_scale) {
+              const float tw = smoothstep01(0.0055f * h_scale, 0.0155f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);
               if (r_rad > 0.015f * h_scale) {
-                const float shrink = std::min(0.0120f * h_scale * tw, r_rad * 0.26f);
+                const float shrink = std::min(0.0115f * h_scale * tw, r_rad * 0.25f);
                 const float sc = (r_rad - shrink) / r_rad;
                 const float dx_t = rx * (sc - 1.0f);
                 const float dz_t = rz * (sc - 1.0f);

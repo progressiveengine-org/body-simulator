@@ -175,15 +175,15 @@ bool eval_pt_textile_or_gear_material(
       const float poplin_y = std::sin(hit.pos.y * 860.0f);
       const float weft_xy = poplin_x * poplin_y;
       const float wrk_base = tx_vnoise3(hit.pos * 19.0f);
-      const float wrk_x = (tx_vnoise3(hit.pos * 19.0f + V3{0.4f, 0.0f, 0.0f}) - wrk_base) * 5.2f +
-                          (tx_vnoise3(hit.pos * 48.0f + V3{0.3f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
-      const float wrk_y = (tx_vnoise3(hit.pos * 19.0f + V3{0.0f, 0.4f, 0.0f}) - wrk_base) * 5.2f +
-                          (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 2.4f;
+      const float wrk_x = (tx_vnoise3(hit.pos * 19.0f + V3{0.4f, 0.0f, 0.0f}) - wrk_base) * 6.4f +
+                          (tx_vnoise3(hit.pos * 48.0f + V3{0.3f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 3.0f;
+      const float wrk_y = (tx_vnoise3(hit.pos * 19.0f + V3{0.0f, 0.4f, 0.0f}) - wrk_base) * 6.4f +
+                          (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 3.0f;
       const float stitch_band = smoothstep01(0.84f, 0.94f, hit.ao) * (1.0f - smoothstep01(0.95f, 0.99f, hit.ao));
       const float stitch_dash = stitch_band * smoothstep01(0.15f, 0.72f, std::sin((hit.pos.x + hit.pos.y) * 540.0f));
       wv_u = poplin_x * 0.85f + wrk_x + stitch_dash * 0.65f;
       wv_v = poplin_y * 0.85f + wrk_y + stitch_band * std::sin(hit.pos.x * 180.0f) * 0.35f;
-      base_c = base_c * (0.94f + 0.10f * wrk_base + 0.022f * weft_xy - 0.045f * stitch_dash) * V3{0.98f, 0.99f, 1.00f};
+      base_c = base_c * (0.92f + 0.12f * wrk_base + 0.022f * weft_xy - 0.045f * stitch_dash) * V3{0.98f, 0.99f, 1.00f};
       custom_rough = 0.82f;
       custom_sheen = 0.30f;
     } else if (m == M::ClothLayer2Trousers) {
@@ -233,12 +233,12 @@ bool eval_pt_textile_or_gear_material(
                                   : 0.0f;
       wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 2.10f + pocket_seam * 1.45f + belt_loop * 1.20f;
       wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
-      // Phase K13 Crisp 1.2 cm Bottom Cutoff Fringe (`y_pelv = -0.228..-0.240`, eliminates 6 cm white tie-dye band!)
+      // Phase K14 Crisp 1.0 cm Bottom Cutoff Fringe (`y_pelv = -0.254..-0.268`, eliminates wide white hem band on Kira!)
       const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
       const bool is_light_summer_denim = (base_luma > 0.14f && base_c.z > base_c.x * 1.40f);
       const float frayed_hem = is_light_summer_denim
-                                   ? (smoothstep01(-0.228f, -0.240f, y_pelv) *
-                                      (0.40f + 0.60f * smoothstep01(0.30f, 0.86f, tx_vnoise3({hit.pos.x * 260.0f, hit.pos.y * 22.0f, hit.pos.z * 260.0f}))))
+                                   ? (smoothstep01(-0.254f, -0.268f, y_pelv) *
+                                      (0.35f + 0.65f * smoothstep01(0.34f, 0.88f, tx_vnoise3({hit.pos.x * 260.0f, hit.pos.y * 22.0f, hit.pos.z * 260.0f}))))
                                    : 0.0f;
       const float fade_w = is_light_summer_denim ? 0.16f : 0.42f;
       base_c = lerp3(base_c, base_c * 1.55f + V3{0.022f, 0.028f, 0.040f},
@@ -246,7 +246,7 @@ bool eval_pt_textile_or_gear_material(
                          thigh_fade * fade_w + whisk * 0.34f + pocket_seam * 0.24f + belt_loop * 0.18f +
                          std::max(0.0f, slub) * 0.14f + seam_wear + fly_seam * 0.28f);
       if (frayed_hem > 0.01f) {
-        base_c = lerp3(base_c, V3{0.82f, 0.84f, 0.86f}, frayed_hem * 0.76f);
+        base_c = lerp3(base_c, V3{0.82f, 0.84f, 0.86f}, frayed_hem * 0.58f);
       }
       base_c = lerp3(base_c, V3{0.30f, 0.20f, 0.09f}, clamp01(fly_stitch * 0.62f + pocket_stitch * 0.54f));  // Classic ochre denim topstitch!
       }
@@ -342,11 +342,12 @@ bool eval_pt_textile_or_gear_material(
       const float gx_g = (tx_vnoise3(hit.pos * 44.0f + V3{0.35f, 0.0f, 0.0f}) - g_base) * 3.4f;
       const float gy_g = (tx_vnoise3(hit.pos * 44.0f + V3{0.0f, 0.35f, 0.0f}) - g_base) * 2.8f;
       const Onb ob_g = Onb::from_normal(hit.n_shade);
-      sp.albedo = clamp_v3(base_c * V3{0.84f, 0.94f, 1.08f} * (0.82f + 0.18f * hit.ao) * (0.94f + 0.12f * g_base), 0.02f, 0.92f);
-      sp.roughness = 0.24f;
-      sp.spec_weight = 0.68f;
-      sp.clearcoat_weight = 0.52f;
-      sp.clearcoat_rough = 0.20f;
+      // Phase H27 Soft Pastel Sky-Blue Matte-Satin Nitrile Medical Exam Gloves (Ref 2 & 3!):
+      sp.albedo = clamp_v3(base_c * V3{0.92f, 0.98f, 1.04f} * (0.84f + 0.16f * hit.ao) * (0.94f + 0.12f * g_base), 0.02f, 0.92f);
+      sp.roughness = 0.34f;
+      sp.spec_weight = 0.46f;
+      sp.clearcoat_weight = 0.24f;
+      sp.clearcoat_rough = 0.28f;
       sp.ior = 1.46f;
       sp.bump_n = norm3(hit.n_shade + ob_g.t * (gx_g * 0.135f) + ob_g.b * (gy_g * 0.135f));
       return true;
