@@ -934,7 +934,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
                outfit == CharacterOutfitPreset::KiraDenimHalter ||
                outfit == CharacterOutfitPreset::KiraCargoMiniSkirt) {
       fw_style = FootwearStyle::LowTopSneakersWithCrewSocks;
-      fw_upper = (outfit == CharacterOutfitPreset::KiraCargoMiniSkirt)
+      fw_upper = (outfit == CharacterOutfitPreset::KiraCargoMiniSkirt ||
+                  outfit == CharacterOutfitPreset::KiraDenimHalter)
                      ? static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent)
                      : static_cast<uint8_t>(BoneMaterialKind::ClothLayer0Heavy);
     } else if (outfit == CharacterOutfitPreset::LinaClimberHarness ||

@@ -42,9 +42,11 @@ void HairBuildState::build_scalp_layer() {
         return (rx > 0.070f && ry >= 1.570f && ry <= 1.656f && rz >= -0.042f && rz <= 0.002f);
       }
       const V3& p = f_pos[vi];
+      // Phase H15: Extend posterior auricle exclusion to `-16 mm` behind `ear_z_post` so ALL 314 untagged
+      // posterior-pinna BFAC0001 vertices (`z=-42..-33 mm, |x|>76 mm`) NEVER sprout dark scalp-cap wedges behind ears!
       return (std::fabs(p.x) > ear_x_root - 0.0065f * h_scale &&
               p.y >= ear_min_y - 0.005f * h_scale && p.y <= ear_max_y + 0.012f * h_scale &&
-              p.z >= ear_z_post - 0.0075f * h_scale && p.z <= ear_z_ant + 0.0055f * h_scale);
+              p.z >= ear_z_post - 0.0165f * h_scale && p.z <= ear_z_ant + 0.0055f * h_scale);
     };
 
     // 1A. Continuous full-coverage scalp follicular base shell (backs crown/occiput/parting cleanly while
@@ -310,14 +312,14 @@ void HairBuildState::build_scalp_layer() {
                                      smoothstep01(head_c.y + 0.018f * h_scale, head_c.y + 0.062f * h_scale, q.y) *
                                      (1.0f - top_apex);
             const float lock_loft = (cfg.gather == GatherKind::HighPonytail && !is_flyaway)
-                                        ? ((lock_crest * 0.00205f - 0.00035f - 0.00125f * top_apex + 0.0024f * temple_vol +
-                                            (is_cross_strand ? 0.00055f : 0.0f)) * std::sin(t * kPi * 0.92f))
+                                        ? ((lock_crest * 0.00185f - 0.00035f - 0.00165f * top_apex + 0.0024f * temple_vol +
+                                            (is_cross_strand ? 0.00050f : 0.0f)) * std::sin(t * kPi * 0.92f))
                                         : 0.0f;
-            const float clr = std::max(0.00035f,
-                                       ((cfg.gather == GatherKind::HighPonytail ? 0.00058f : 0.0012f) +
-                                        (cfg.gather == GatherKind::HighPonytail ? 0.00085f : 0.0034f) * std::sin(t * kPi) +
+            const float clr = std::max(0.00032f,
+                                       ((cfg.gather == GatherKind::HighPonytail ? 0.00046f : 0.0012f) +
+                                        (cfg.gather == GatherKind::HighPonytail ? 0.00068f : 0.0034f) * std::sin(t * kPi) +
                                         lock_loft +
-                                        (is_flyaway ? 0.0018f : 0.0f))) * clr_scale * h_scale;
+                                        (is_flyaway ? 0.0016f : 0.0f))) * clr_scale * h_scale;
             if (t < 0.88f) {
               q = deflect_around_auricles(q);
               q = collider.push_outside(q, clr);
@@ -518,7 +520,7 @@ void HairBuildState::build_scalp_layer() {
           const float lat_fade = 1.0f - smoothstep01(0.058f, 0.082f, ax);
           const float temp_recess_c = (is_kira_hl ? 0.0110f : 0.0145f) * smoothstep01(0.022f, 0.050f, ax) * (1.0f - smoothstep01(0.058f, 0.082f, ax));
           const float left_soft = is_kira_hl ? 0.0f : (-0.0038f * smoothstep01(-0.012f, -0.054f, p.x / h_scale) * lat_fade);
-          const float oval_curve = ((is_kira_hl ? 0.0280f : 0.0345f) * std::pow(1.0f - smoothstep01(0.008f, 0.070f, ax), 1.12f) + temp_recess_c + left_soft) * lat_fade;
+          const float oval_curve = ((is_kira_hl ? 0.0280f : 0.0365f) * std::pow(1.0f - smoothstep01(0.008f, 0.070f, ax), 1.12f) + temp_recess_c + left_soft) * lat_fade;
           const float arch_m = (oval_curve +
                                 (0.0020f * std::sin(p.x * 78.0f + 0.7f) +
                                  0.0012f * std::cos(p.x * 195.0f - 0.5f) +

@@ -94,4 +94,29 @@ struct FaceHeadState {
   void build_oral_cavity_layer();
 };
 
+/// Sub-millimeter 1:1 Hannah Moeller (#07) craniofacial sculpt (morph=1, rig=1).
+void apply_hannah_1to1_vertex_sculpt(
+    const FaceHeadState& st,
+    V3& p,
+    float sx,
+    float ax,
+    float ant_mask,
+    float w_head_zone,
+    float w_lid_up,
+    float w_lid_lo,
+    float w_lips,
+    float w_ear) noexcept;
+
+/// Sub-millimeter 1:1 Kira Neumann (#29) craniofacial & Duchenne smile sculpt (morph=1, rig=1).
+void apply_kira_1to1_vertex_sculpt(
+    const FaceHeadState& st,
+    V3& p,
+    float sx,
+    float ax,
+    float ant_mask,
+    float w_head_zone,
+    float w_lid_lo,
+    float w_lips,
+    float w_ear) noexcept;
+
 }  // namespace bs::anatomy::face_detail

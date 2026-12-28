@@ -647,6 +647,35 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   // Rolling wooded green background ridge on viewer-right (`z = -28 m`)
   add_quad(out, {-26.0f, floor_y, -28.0f}, {26.0f, floor_y, -28.0f},
            {26.0f, floor_y + 11.5f, -28.0f}, {-26.0f, floor_y + 5.8f, -28.0f}, kBirchFoliage, 6.0f, 3.0f, 0.72f);
+  // Phase K2 Iconic 36-deg Popped Maple Skateboard beside Kira's right foot (matches Main Concept!)
+  {
+    const float bx0 = -0.14f, by0 = floor_y + 0.025f, bz0 = 0.22f;
+    const F3 dir_l{-0.76f, 0.58f, -0.29f};  // Tail -> nose upward-left diagonal (~36 deg pop!)
+    const F3 dir_w{-0.26f, 0.14f, 0.955f};  // Deck width axis
+    const F3 dir_n{0.59f, 0.80f, 0.06f};    // Deck normal (upward-right, showing worn maple underside to camera!)
+    auto deck_pt = [&](float u, float v, float h) -> F3 {
+      return {bx0 + dir_l[0] * u + dir_w[0] * v + dir_n[0] * h,
+              by0 + dir_l[1] * u + dir_w[1] * v + dir_n[1] * h,
+              bz0 + dir_l[2] * u + dir_w[2] * v + dir_n[2] * h};
+    };
+    const float L = 0.78f, W = 0.105f, T = 0.013f;
+    // Worn natural blonde-maple underside (`-dir_n`) & matte-black grip-tape top (`+dir_n`)
+    add_quad(out, deck_pt(0.0f, -W, 0.0f), deck_pt(L, -W, 0.0f), deck_pt(L, W, 0.0f), deck_pt(0.0f, W, 0.0f), kClinicWoodTrim, 0.86f, 1.0f, 0.90f);
+    add_quad(out, deck_pt(0.0f, W, T), deck_pt(L, W, T), deck_pt(L, -W, T), deck_pt(0.0f, -W, T), kDarkWindowFrame, 0.20f, 1.0f, 0.88f);
+    add_quad(out, deck_pt(0.0f, -W, 0.0f), deck_pt(0.0f, -W, T), deck_pt(L, -W, T), deck_pt(L, -W, 0.0f), kClinicWoodTrim, 0.80f, 1.0f, 0.85f);
+    add_quad(out, deck_pt(0.0f, W, 0.0f), deck_pt(L, W, 0.0f), deck_pt(L, W, T), deck_pt(0.0f, W, T), kClinicWoodTrim, 0.80f, 1.0f, 0.85f);
+    // Twin aluminum skateboard trucks + 4 cream urethane wheels on underside!
+    for (float tu : {0.19f, 0.59f}) {
+      const F3 base_p = deck_pt(tu, 0.0f, -0.002f);
+      const F3 ax_c = deck_pt(tu, 0.0f, -0.052f);
+      const F3 ax_l = deck_pt(tu, -W * 0.92f, -0.052f);
+      const F3 ax_r = deck_pt(tu, W * 0.92f, -0.052f);
+      add_cylinder(out, base_p, ax_c, 0.018f, 0.011f, 6, kClinicStainless, 0.84f);
+      add_cylinder(out, ax_l, ax_r, 0.009f, 0.009f, 6, kClinicStainless, 0.86f);
+      add_cylinder(out, deck_pt(tu, -W * 1.06f, -0.052f), deck_pt(tu, -W * 0.72f, -0.052f), 0.027f, 0.027f, 8, kClinicWhiteCabinet, 0.92f);
+      add_cylinder(out, deck_pt(tu, W * 0.72f, -0.052f), deck_pt(tu, W * 1.06f, -0.052f), 0.027f, 0.027f, 8, kClinicWhiteCabinet, 0.92f);
+    }
+  }
 }
 
 }  // namespace

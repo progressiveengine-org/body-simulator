@@ -322,9 +322,12 @@ void synthesize_optical_eye_atlas(
         // followed by a silky 0.6 mm optical corneal-scleral transition blur (`0.95..1.09`) into bright pearl sclera!
         const float limbus = smoothstep01(0.72f, 0.89f, rn) * (1.0f - smoothstep01(0.98f, 1.08f, rn));
         const float limb_str = lerpf(0.86f, 0.58f, age_01);
-        cr_c = lerpf(cr_c, ir * 0.10f + 0.010f, limbus * limb_str);
-        cg_c = lerpf(cg_c, ig * 0.12f + 0.015f, limbus * limb_str);
-        cb_c = lerpf(cb_c, ib * 0.16f + 0.022f, limbus * limb_str);
+        const float limb_r = p.is_kira_1to1 ? 0.022f : (ir * 0.10f + 0.010f);
+        const float limb_g = p.is_kira_1to1 ? 0.024f : (ig * 0.12f + 0.015f);
+        const float limb_b = p.is_kira_1to1 ? 0.015f : (ib * 0.16f + 0.022f);
+        cr_c = lerpf(cr_c, limb_r, limbus * limb_str);
+        cg_c = lerpf(cg_c, limb_g, limbus * limb_str);
+        cb_c = lerpf(cb_c, limb_b, limbus * limb_str);
         if (age_01 > 0.55f) {
           const float arcus = std::exp(-std::pow((rn - 0.92f) / 0.045f, 2.0f)) * smoothstep01(0.55f, 0.98f, age_01) * 0.26f;
           cr_c = lerpf(cr_c, 0.56f, arcus);

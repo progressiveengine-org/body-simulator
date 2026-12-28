@@ -602,6 +602,14 @@ void append_draped_garment(
 
     // Base draped shell stored before Taubin relaxation; Stage 4.35 crisp tension folds are sculpted AFTER
     // Taubin smoothing so elbow, axilla, waist-cinch & knee creases stay razor-sharp instead of smoothed flat!
+    if (gs.halter_crop && !is_arm && yh < gs.y_bottom_h + 0.036f) {
+      // Phase K2 Delicate Scalloped "Lettuce-Edge" Hem Ripple on Kira's white ribbed tie-front halter crop top!
+      const float hem_t = 1.0f - smoothstep01(gs.y_bottom_h, gs.y_bottom_h + 0.032f, yh);
+      const float ang_h = std::atan2(p0.x, std::max(0.03f, p0.z + 0.04f));
+      const float wave_h = std::sin(ang_h * 18.0f + 0.5f);
+      q.y += 0.0024f * wave_h * hem_t * h_scale;
+      q.z += 0.0018f * (0.5f + 0.5f * std::cos(ang_h * 18.0f)) * hem_t * h_scale;
+    }
     cur_p[li] = q;
   }
 

@@ -341,8 +341,8 @@ void FaceHeadState::build_head_skin_layer() {
       const float w_lid = (static_cast<float>(atlas->facs_weights[i * 8u + 1u]) +
                            static_cast<float>(atlas->facs_weights[i * 8u + 2u])) / 510.0f;
       const float w_ear = static_cast<float>(atlas->facs_weights[i * 8u + 7u]) / 255.0f;
-      const float under_nose = std::exp(-std::pow(pts[i].x / (0.018f * h_scale), 2.0f)) *
-                               std::exp(-std::pow((pts[i].y - (nose_tip.y - 0.008f * h_scale)) / (0.009f * h_scale), 2.0f)) *
+      const float under_nose = std::exp(-std::pow(pts[i].x / (0.020f * h_scale), 2.0f)) *
+                               std::exp(-std::pow((pts[i].y - (nose_tip.y - 0.006f * h_scale)) / (0.0105f * h_scale), 2.0f)) *
                                clamp01(-nn.y);
       const float stomion_c = std::exp(-std::pow(pts[i].x / (0.028f * h_scale), 2.0f)) *
                               std::exp(-std::pow((pts[i].y - mouth_ctr.y) / (0.0038f * h_scale), 2.0f)) *
@@ -351,7 +351,7 @@ void FaceHeadState::build_head_skin_layer() {
                               std::exp(-std::pow((pts[i].y - (mouth_ctr.y - 0.014f * h_scale)) / (0.0065f * h_scale), 2.0f)) *
                               clamp01(-nn.y);
       const float ao = clampf(0.96f - 0.20f * w_lid - 0.16f * w_ear * clamp01(-nn.z) -
-                              0.26f * under_nose - 0.09f * stomion_c - 0.05f * under_lip, 0.50f, 0.98f);
+                              0.36f * under_nose - 0.09f * stomion_c - 0.05f * under_lip, 0.46f, 0.98f);
       head_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao * 255.0f), 105L, 252L));
     }
 

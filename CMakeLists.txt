@@ -108,6 +108,7 @@ add_library(bs_core STATIC
   src/anatomy/face/face_assembly.cpp
   src/anatomy/face/face_audit.cpp
   src/anatomy/face/face_eyes_and_gaze.cpp
+  src/anatomy/face/face_hero_sculpts.cpp
   src/anatomy/face/face_morph_and_aging.cpp
   src/anatomy/face/face_tissue_and_seams.cpp
   src/anatomy/auricle_ear_system.cpp

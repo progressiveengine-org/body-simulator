@@ -154,7 +154,21 @@ bool eval_pt_textile_or_gear_material(
     float custom_sheen = -1.0f;
     bool is_lukas_wool_coat = false;
 
-    if (m == M::ClothLayer1Shirt && base_luma > 0.56f) {
+    if (m == M::ClothLayer1Shirt && base_luma > 0.56f && c[3] > 0.55f) {
+      // Phase K2 Crisp Sunlit White 2x2 Vertical Ribbed-Knit Cotton Halter (`kira_port_grid.png` 1:1!):
+      // Fine ~3.8 mm cylindrical rib wales wrapping smoothly around the chest + soft interlock cotton micro-loops!
+      const float rib_coord = std::atan2(hit.pos.x, std::max(0.04f, hit.pos.z + 0.04f)) * 96.0f + hit.pos.x * 165.0f;
+      const float rib_s = std::sin(rib_coord);
+      const float rib_c = std::cos(rib_coord);
+      const float rib_val = 0.5f + 0.5f * rib_c;
+      const float knit_loop = std::sin(hit.pos.y * 1250.0f + rib_s * 1.4f);
+      const float soft_fold = (tx_vnoise3(hit.pos * 18.0f) - 0.5f) * 2.2f;
+      wv_u = rib_s * 2.65f + soft_fold * 0.45f;
+      wv_v = knit_loop * 0.42f + soft_fold * 0.35f;
+      base_c = base_c * (0.91f + 0.11f * rib_val + 0.03f * macro_wear);
+      custom_rough = 0.84f;
+      custom_sheen = 0.36f;
+    } else if (m == M::ClothLayer1Shirt && base_luma > 0.56f) {
       // Phase H4 Crisp matte white surgical cotton scrub poplin: 850-freq woven warp/weft thread relief +
       // subtle worn-cotton crease folds + delicate stitched V-neck collar hem puckering near neckline!
       const float poplin_x = std::sin(hit.pos.x * 860.0f + hit.pos.z * 420.0f);

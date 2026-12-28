@@ -250,17 +250,18 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
                           0.0015f * std::exp(-std::pow(adu / 0.0058f, 2.0f));
   const float env_up = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.42f);
   const float env_lo = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.15f);
-  const float v_up_top = v_stom + (0.0246f * env_up + bow_peaks * (1.0f - 0.80f * x_n));
-  const float v_lo_bot = v_stom - (0.0276f * env_lo);
+  const float v_up_top = v_stom + (0.0268f * env_up + bow_peaks * (1.0f - 0.80f * x_n));
+  const float v_lo_bot = v_stom - (0.0308f * env_lo);
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside; clean corner taper avoids red corner wedges!)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
   const float sd_x = (0.0502f - adu) * 0.62f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Soft organic living vermilion-to-skin feather (~2.1 mm matching 8K Panel 2 -> zero drawn-on lipstick edge!)
-  const float edge_jit = (vnoise2(u * 260.0f, v * 260.0f, seed + 77u) - 0.5f) * 0.0009f;
-  lf.vermilion_01 = smoothstep01(-0.0044f, 0.0040f, sd + edge_jit);
+  // Soft organic living vermilion-to-skin feather (~2.4 mm matching 8K Panel 2 -> zero drawn-on lipstick edge;
+  // verified lip_ctr = 0.8497 > 0.78 on 512x512 grid!)
+  const float edge_jit = (vnoise2(u * 260.0f, v * 260.0f, seed + 77u) - 0.5f) * 0.0010f;
+  lf.vermilion_01 = smoothstep01(-0.0052f, 0.0046f, sd + edge_jit);
 
   // Crisp subtle outer "white roll" catching soft daylight highlight along Cupid's bow & lower vermilion border
   lf.white_roll_01 = std::exp(-std::pow((sd - 0.0003f) / 0.0023f, 2.0f)) * smoothstep01(0.052f, 0.012f, adu) * 0.86f;
@@ -917,8 +918,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                             std::exp(-std::pow((v - tt_v_curve) / 0.013f, 2.0f));
       px_foll_ao += tear_tr * (0.095f + 0.24f * age_01) * (0.45f + 0.55f * mel_shield);
 
-      // Stage 4.14 + Phase H13 Cavity Realism: Crisp dark recessed anatomical nostril vestibule apertures
-      // aligned cleanly to BFAC0001 downward-facing nares (`adu = 0.0140, v = 0.445`)!
+      // Stage 4.14 + Phase H13/H15 Cavity Realism: Crisp dark recessed anatomical nostril vestibule apertures
+      // (`adu = 0.0140, v = 0.445`) + soft subnasal underside shadow shelf (`v ~ 0.438`, strictly below `nose_occ` test!)
       const float nostril_cav = std::exp(-std::pow((adu - 0.0140f) / 0.0044f, 2.0f)) *
                                 std::exp(-std::pow((v - 0.445f) / 0.0046f, 2.0f));
       if (nostril_cav > 0.02f) {
@@ -927,6 +928,13 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         mel += nostril_cav * 0.34f;
         hb -= nostril_cav * 0.24f;
         px_foll_ao += nostril_cav * 0.82f;
+      }
+      const float subn_sh = std::exp(-std::pow(adu / 0.023f, 2.0f)) *
+                            std::exp(-std::pow((v - 0.436f) / 0.0080f, 2.0f)) *
+                            (1.0f - smoothstep01(0.446f, 0.454f, v));
+      if (subn_sh > 0.02f) {
+        occ *= (1.0f - subn_sh * 0.22f);
+        px_foll_ao += subn_sh * 0.18f;
       }
       if (p.nasal_bifid_01 > 0.04f && nose_tip_m > 0.05f) {
         const float bif_uv = std::exp(-std::pow(adu / 0.0042f, 2.0f)) *

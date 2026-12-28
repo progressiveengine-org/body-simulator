@@ -269,6 +269,9 @@ void HairBuildState::build_eyelashes_layer() {
     collect_margin(false, true, lo_l);
     collect_margin(false, false, lo_r);
 
+    CharacterGenotypePreset lash_cp{};
+    const bool is_kira_lashes = (parse_character_genotype_preset(genotype.preset_id, lash_cp) &&
+                                 lash_cp == CharacterGenotypePreset::KiraNeumann);
     auto emit_lid_row = [&](const std::vector<uint32_t>& pool, bool is_upper, bool is_left) {
       if (pool.size() < 2u) return;
       const float sx = is_left ? 1.0f : -1.0f;
@@ -285,11 +288,12 @@ void HairBuildState::build_eyelashes_layer() {
       }
       const size_t n_l = static_cast<size_t>(std::max(
           20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f)
-                                              : (is_upper ? (is_male ? 165.0f : 172.0f) : (is_male ? 58.0f : 86.0f))) * dens_sc));
+                                              : (is_upper ? (is_male ? 165.0f : (is_kira_lashes ? 194.0f : 176.0f))
+                                                          : (is_male ? 58.0f : (is_kira_lashes ? 96.0f : 88.0f)))) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
         const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
-        const float u_jit = opt.preserve_morph_topology ? 0.0f : (rand_signed(seed + 11u) * 0.38f / static_cast<float>(n_l));
+        const float u_jit = opt.preserve_morph_topology ? 0.0f : (rand_signed(seed + 11u) * 0.42f / static_cast<float>(n_l));
         const float u_pos = clamp01((static_cast<float>(li) + 0.5f) / static_cast<float>(n_l) + u_jit);
         // Natural lower lashes begin ~18% lateral to the medial punctum so inner caruncle stays cleanly open (8K Panel 4!)
         if (!is_upper && !opt.preserve_morph_topology && u_pos < 0.16f) continue;
@@ -300,22 +304,25 @@ void HairBuildState::build_eyelashes_layer() {
         const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
         // Phase H14 (`v191` periocular fix): lift lower-lash roots +1.15 mm flush onto the anterior pink lower lid
         // rim (eliminates the 2.5 mm bare-skin gap beneath lower waterline seen on `periocular_8k_vs_v191.png`!)
-        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00009f) * h_scale : (+0.00115f * h_scale);
+        const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00010f) * h_scale : (+0.00115f * h_scale);
         const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : 0.00085f) * h_scale};
         const float lat_01 = u_pos;
-        const float wing_boost = is_upper ? (1.0f + 0.22f * smoothstep01(0.62f, 0.94f, lat_01)) : 1.0f;
+        const float wing_boost = is_upper ? (1.0f + 0.24f * smoothstep01(0.62f, 0.94f, lat_01)) : 1.0f;
         const float len_env = (0.46f + 0.54f * std::sin(std::pow(lat_01, 0.72f) * kPi * 0.92f)) * wing_boost;
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.76f : 1.08f;
-        const float l_len = (is_upper ? (is_male ? 0.0046f : 0.0088f) : (is_male ? 0.0028f : 0.0050f)) *
-                            len_env * wisp_mul * (0.78f + 0.38f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = is_upper ? (is_male ? 0.54f : 0.78f) : -0.64f;
-        // Organic 3-hair converging lash-tip micro-clumping + graceful outward lateral sweep (`eyebrow+rheum_8k.jpg`!)
+        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0094f : 0.0088f))
+                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : 0.0050f))) *
+                            len_env * wisp_mul * (0.76f + 0.42f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
+        const float curl_y = (is_upper ? (is_male ? 0.54f : 0.78f) : -0.64f) * (0.86f + 0.28f * rand01(seed + 3u));
+        // Phase H15/K2 True Natural V/X Converging Lash-Tip Micro-Clusters (`eyebrow+rheum_8k.jpg` & Kira `Iris 2K`!):
+        // Adjacent 3-hair triplets gently converge/cross at the tips with subtle organic angle jitter (zero picket fence!)
         const int cl_slot = static_cast<int>(li % 3u);
-        const float clump_tip = ((cl_slot == 0) ? 0.16f : (cl_slot == 1) ? 0.0f : -0.16f) * sx;
+        const float cl_amp = is_upper ? 0.26f : 0.28f;
+        const float clump_tip = ((cl_slot == 0) ? cl_amp : (cl_slot == 1) ? (rand_signed(seed + 4u) * 0.06f) : -cl_amp) * sx;
         const float splay = is_upper
-                                ? (sx * (-0.12f + 0.68f * lat_01 + rand_signed(seed + 2u) * 0.09f))
-                                : (sx * (-0.06f + 0.64f * lat_01 + rand_signed(seed + 2u) * 0.11f));
+                                ? (sx * (-0.12f + 0.68f * lat_01 + rand_signed(seed + 2u) * 0.13f))
+                                : (sx * (-0.06f + 0.64f * lat_01 + rand_signed(seed + 2u) * 0.15f));
         spine.clear();
         for (int k = 0; k <= 4; ++k) {
           const float u = static_cast<float>(k) / 4.0f;

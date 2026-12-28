@@ -957,8 +957,9 @@ void emit_character_signature_props(
                       0.0024f * h_scale, 0.0020f * h_scale, 6, true,
                       static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.88f);
         res.prop_primitives += 3u;
-        // Phase K1: Crisp white central keyhole bow-tie knot & hanging loops on Kira's ribbed tie-front halter top!
+        // Phase K1/K2: Crisp white central keyhole bow-tie knot & hanging loops + canvas D-ring belt on denim shorts!
         if (outfit == CharacterOutfitPreset::KiraDenimHalter) {
+          emit_waist_belt_over_garments(props, sub, &low_mesh, &out_mesh, h_scale, 0.995f, 0.0055f, false, false);
           const uint8_t tie_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
           const float by = 1.258f * h_scale;
           const float bz = live_z_wide(0.0f, 1.258f, 0.009f);
@@ -976,7 +977,7 @@ void emit_character_signature_props(
             }
             emit_tube(props, loop_pts, 0.0032f * h_scale, 0.0028f * h_scale, 6, false, tie_mat, 2u, 0.90f, true);
           }
-          res.prop_primitives += 3u;
+          res.prop_primitives += 6u;
         }
         break;
       }

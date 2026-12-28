@@ -207,8 +207,12 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 6.72f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      // Phase H14 Warm 5300K sunlit European clinic morning window daylight (calibrated 1:1 to Ref 2/3 cream plaster!)
-      return {dir, {5.36f, 5.04f, 4.52f}, pdf, std::max(0.05f, d - 0.10f)};
+      // Phase H14/H15 Warm 5300K sunlit clinic morning window daylight with real vertical sky-vs-courtyard gradient:
+      // Upper panes above face height see bright open sky (1.6x) while lower panes below sill see darker courtyard
+      // (0.26x) -> preserves exact 1.00x overall face brightness while casting genuine subnasal & eyelid-crease shadows!
+      const float sky_elev = smoothstep01(opt.floor_y_m + 1.15f, opt.floor_y_m + 2.05f, wy);
+      const float win_grad = 0.255f + 1.455f * sky_elev;
+      return {dir, {5.36f * win_grad, 5.04f * win_grad, 4.52f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);

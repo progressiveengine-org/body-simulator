@@ -535,17 +535,25 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
   std::vector<uint8_t> touched(nv, 0u);
   const bool has_orig_n = (face_mesh.normals.size() == nv * 3u);
   for (size_t i = 0; i < nv; ++i) {
-    const float w_ear = static_cast<float>(atlas.facs_weights[i * 8u + 7u]) / 255.0f;
+    V3 p{face_mesh.positions[i * 3u], face_mesh.positions[i * 3u + 1u], face_mesh.positions[i * 3u + 2u]};
+    const bool is_left = (p.x >= 0.0f);
+    const float sx = is_left ? 1.0f : -1.0f;
+    const EarBox& box = is_left ? bL : bR;
+    // Phase H15 Complete Pinna Continuity (`BFAC0001` fix!): 314 posterior-helix ear vertices (`|x| 76..90 mm`,
+    // `z -42..-33 mm`) carry `facs_weights[7]=0` despite protruding on the outer ear! Blend them smoothly into
+    // `w_ear` so anterior & posterior pinna walls move synchronously as one rigid ear (ZERO dark rear ear wedge!)
+    const float post_pinna_w = smoothstep01(0.071f * h_scale, 0.077f * h_scale, std::fabs(p.x)) *
+                               smoothstep01(box.mn.y - 0.004f * h_scale, box.mn.y + 0.012f * h_scale, p.y) *
+                               (1.0f - smoothstep01(box.mx.y - 0.002f * h_scale, box.mx.y + 0.014f * h_scale, p.y)) *
+                               smoothstep01(box.mn.z - 0.016f * h_scale, box.mn.z - 0.003f * h_scale, p.z) *
+                               (1.0f - smoothstep01(box.mx.z - 0.002f * h_scale, box.mx.z + 0.006f * h_scale, p.z));
+    const float w_ear = std::max(static_cast<float>(atlas.facs_weights[i * 8u + 7u]) / 255.0f, post_pinna_w);
     if (w_ear < 0.02f) continue;
 
-    V3 p{face_mesh.positions[i * 3u], face_mesh.positions[i * 3u + 1u], face_mesh.positions[i * 3u + 2u]};
     const float nz_orig = has_orig_n ? face_mesh.normals[i * 3u + 2u] : 0.35f;
     // Anterior lateral face mask so deep helix/scapha/antihelix/concha sculpting carves the visible pinna front
     // cleanly along BOTH X and Z without collapsing or inverting the posterior cranial back of the ear!
     const float front_ear_w = smoothstep01(-0.18f, 0.30f, nz_orig);
-    const bool is_left = (p.x >= 0.0f);
-    const float sx = is_left ? 1.0f : -1.0f;
-    const EarBox& box = is_left ? bL : bR;
 
     const float span_y = std::max(0.030f, box.mx.y - box.mn.y);
     const float span_z = std::max(0.012f, box.mx.z - box.mn.z);
