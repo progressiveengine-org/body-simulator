@@ -195,9 +195,9 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
     const float pick = rng.next_f();
     if (pick < 0.92f) {
       const bool front_win = (pick < 0.62f);
-      // Phase H1/H3/H31 Crisp Directional Left-Window Chiaroscuro (`wz <= +0.42 m` matching clinic window mullion
-      // geometry beside Hannah in Ref 2 & Ref 3 -> deepens cheekbone, nasal-bridge & jawline 3D modeling without flat front fill!)
-      const float wz = front_win ? (-1.22f + u1 * 1.64f) : (-3.35f + u1 * 2.13f);
+      // Phase H1/H3/H36 Crisp Front-Left Clinic Window Wrap (`wz in [-1.05, +0.80] m` -> brings soft natural daylight
+      // onto Hannah's frontal forehead, chin, pretarsal lids & sclera while preserving Ref 2/3 left-to-right modeling!)
+      const float wz = front_win ? (-1.05f + u1 * 1.85f) : (-3.35f + u1 * 2.30f);
       const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
       const V3 win_pt{-0.88f, wy, wz};
       const V3 to_w = win_pt - hit_pos;
@@ -313,7 +313,8 @@ bool trace_random_walk_sss(
   const float p_thin_lid = smoothstep01(0.00140f, 0.00040f, sp.sss_mfp_m.x);
   if (p_thin_lid > 0.005f && rng.next_f() < p_thin_lid) {
     out_exit_hit = entry_hit;
-    out_throughput = sp.albedo * V3{0.89f, 0.85f, 0.83f};
+    // Phase H36/K23 Neutral-Cool Luminous Pretarsal Dermis (`{0.97,0.98,1.00}` kills -15% dark terracotta upper lid!)
+    out_throughput = sp.albedo * V3{0.97f, 0.98f, 1.00f};
     return true;
   }
   const bool chromatic_skin = (sp.sss_mfp_m.x > 0.0008f && std::fabs(sp.sss_mfp_m.x - sp.sss_mfp_m.z) > 0.0002f);

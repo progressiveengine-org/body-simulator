@@ -698,7 +698,7 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
         params.protrusion_angle_deg + (is_left ? 0.5f : -0.5f) * params.asymmetry_flare_deg,
         10.0f, 48.0f);
     const float hinge_swing = 0.15f + 0.85f * smoothstep01(0.08f, 0.52f, u_z);
-    const float flare_gain = (side_deg > 22.0f) ? 1.18f : 1.0f;
+    const float flare_gain = (side_deg > 22.0f) ? 1.38f : 1.0f;
     const float delta_rad = (side_deg - 22.0f) * flare_gain * kDeg2Rad * smoothstep01(0.10f, 0.65f, w_ear) * hinge_swing;
     if (std::fabs(delta_rad) > 1e-4f) {
       const float dx = (p.x - x_hinge) * sx;  // positive outward

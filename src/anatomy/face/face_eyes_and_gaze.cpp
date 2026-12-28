@@ -315,10 +315,10 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
         const float x_off = s * (-0.0098f + 0.0190f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_off = (-0.00365f - 0.00155f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
-        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00022f * st_scale;
+        const float y_off = (-0.00378f - 0.00172f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00024f * st_scale;
         const V3 mc = ec + V3{x_off, y_off, z_off};
-        const float mr = (0.00007f + 0.00030f * arc) * st_scale;
+        const float mr = (0.00005f + 0.00024f * arc) * st_scale;
         for (int iv = 0; iv < kMV; ++iv) {
           const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
           const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});

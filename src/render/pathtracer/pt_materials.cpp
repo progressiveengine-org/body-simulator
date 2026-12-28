@@ -391,9 +391,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                                         (0.66f + 0.34f * cav_occ)) * (1.0f - lip_mask);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
-        // Phase H34 Smooth Satin Sebum Roughness Floor (`0.168` cheeks/chin & `0.156` nose -> cuts nose sparkle HP_RMS 2.48x->1.35x!)
-        const float cc_min_r = 0.168f + (0.156f - 0.168f) * nose_tip_gl;
-        sp.clearcoat_rough = std::clamp(0.248f - 0.07f * oil_zone - 0.045f * nose_tip_gl - 0.020f * crista_peak + 0.06f * (1.0f - cav_occ), cc_min_r, 0.30f);
+        // Phase H34/K23 Velvety Matte-Satin Sebum Roughness Floor (`0.208` cheeks/forehead, `0.168` nose -> kills oily glare!)
+        const float cc_min_r = 0.208f + (0.168f - 0.208f) * nose_tip_gl;
+        sp.clearcoat_rough = std::clamp(0.264f - 0.065f * oil_zone - 0.042f * nose_tip_gl - 0.018f * crista_peak + 0.06f * (1.0f - cav_occ), cc_min_r, 0.32f);
       }
       // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar!
       if (neck_fade < 0.995f) {
@@ -522,18 +522,19 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     return sp;
   }
 
-  // 2A. Phase H19/K6 Crystal-Clear Refractive Liquid Tear Meniscus (`EyeTearMeniscus` — `iris_2k.jpg` & Kira `Iris 2K`!):
-  // True transparent aqueous tear fillet (`DielectricEye`, `IOR 1.355` -> `is_tear_film == true`, ZERO opaque beige bar!):
-  // transmits lower sclera & iris cleanly while catching a crisp liquid white Fresnel specular ribbon along lower lid!
+  // 2A. Phase H19/H36/K23 Luminous Liquid Tear Meniscus (`EyeTearMeniscus` — `iris_2k.jpg` & Kira `Iris 2K`!):
+  // Wet concave tear-film fillet shaded as luminous pearly-pink `WetMucosa` (`clearcoat 1.0, rough 0.014`):
+  // eliminates closed-cylinder Snell/TIR black silhouette lines along the lower lid while rendering a crisp liquid ribbon!
   if (m == M::EyeTearMeniscus) {
-    sp.cls = BsdfClass::DielectricEye;
-    sp.albedo = {0.994f, 0.996f, 0.998f};
-    sp.ior = 1.355f;
-    sp.roughness = 0.016f;
-    sp.transmission = 1.0f;
-    // Capillary tear-film micro-undulation -> silky continuous wet liquid highlight (zero 1px firefly dots!)
-    const float rip = std::sin(hit.pos.x * 760.0f) * 0.032f + std::cos(hit.pos.x * 1650.0f) * 0.016f;
-    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.18f, 0.0f});
+    sp.cls = BsdfClass::WetMucosa;
+    sp.albedo = {0.96f, 0.88f, 0.86f};
+    sp.ior = 1.38f;
+    sp.roughness = 0.055f;
+    sp.spec_weight = 0.82f;
+    sp.clearcoat_weight = 1.0f;
+    sp.clearcoat_rough = 0.014f;
+    const float rip = std::sin(hit.pos.x * 760.0f) * 0.024f + std::cos(hit.pos.x * 1650.0f) * 0.012f;
+    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.16f, 0.0f});
     return sp;
   }
 
@@ -711,14 +712,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float tip_lift = (smoothstep01(0.40f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde) + tail_bleach) *
                              (1.0f - 0.68f * dark_h);
       const float sun_gold = std::max(0.0f, mel_var) * (0.38f + 0.34f * ash_blonde) *
-                             smoothstep01(0.32f, 0.92f, scalp_ao) * (1.0f - 0.65f * dark_h);
-      const float mel_eff = mel_var * (1.0f - 0.52f * dark_h);
+                             smoothstep01(0.32f, 0.92f, scalp_ao) * (1.0f - 0.38f * dark_h);
+      const float mel_eff = mel_var * (1.0f - 0.42f * dark_h);
       const float blonde_boost = hair_gain;
       const float hb_g_mul = 1.0f - 0.030f * ash_blonde;
-      const float hb_b_mul = 1.0f - 0.28f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.28f * ash_blonde - 0.14f * dark_h;
+      // Phase K23 Rich Sunlit Mahogany-Chestnut Warmth on dark espresso locks (kills flat charcoal black on Kira's lit wave!)
+      const float espresso_warm = dark_h * smoothstep01(0.35f, 0.95f, scalp_ao) * (0.18f + 0.24f * std::max(0.0f, mel_var));
       V3 jittered{
-          base_h.x * blonde_boost * root_depth * (1.0f + 0.82f * mel_eff + tip_lift * 1.06f + sun_gold * 1.18f),
-          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.76f * mel_eff + tip_lift * 1.00f + sun_gold * 0.98f),
+          base_h.x * blonde_boost * root_depth * (1.0f + 0.82f * mel_eff + tip_lift * 1.06f + sun_gold * 1.18f + espresso_warm * 1.35f),
+          base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.76f * mel_eff + tip_lift * 1.00f + sun_gold * 0.98f + espresso_warm * 0.72f),
           base_h.z * blonde_boost * hb_b_mul * root_depth * (1.0f + 0.66f * mel_eff + tip_lift * 0.82f - sun_gold * 0.10f),
       };
       if (is_brow > 0.01f) {
@@ -805,8 +808,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float tooth_ao = (0.74f + 0.26f * clamp01(hit.ao)) * interdental_ao * buccal_corridor * cervical_sh;
     const float incisal_w = smoothstep01(-0.20f, 0.55f, -hit.n_shade.y);
     const float papilla_w = std::exp(-std::pow(sep_d / 0.075f, 2.0f)) * smoothstep01(0.14f, 0.42f, hit.n_shade.y) * 0.48f;
-    // Phase K20/K22 Photometric-Locked Warm Natural Ivory Enamel + delicate pink cervical gumline warmth!
-    V3 enamel_base = lerp3({0.58f, 0.50f, 0.39f}, {0.66f, 0.59f, 0.49f}, incisal_w * 0.52f);
+    // Phase K20/K23 Photometric-Locked Warm Natural Sunlit Ivory Enamel (`Smile_Center -> REF 128.8`) + cervical papillae!
+    V3 enamel_base = lerp3({0.50f, 0.43f, 0.33f}, {0.58f, 0.52f, 0.42f}, incisal_w * 0.52f);
     enamel_base = lerp3(enamel_base, {0.58f, 0.30f, 0.28f}, papilla_w);
     sp.cls = BsdfClass::WetMucosa;
     sp.albedo = clamp_v3(enamel_base * tooth_ao, 0.06f, 0.78f);

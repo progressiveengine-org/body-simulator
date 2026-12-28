@@ -201,7 +201,7 @@ void apply_hannah_1to1_vertex_sculpt(
                            smoothstep01(head_c.z - 0.052f * h_scale, head_c.z - 0.036f * h_scale, p.z) *
                            (1.0f - smoothstep01(head_c.z + 0.002f * h_scale, head_c.z + 0.012f * h_scale, p.z));
   const float w_ear_all = std::max(w_ear, post_ear_w);
-  if (w_ear_all > 0.02f && st.opt.auricle.preset != AuricleBiodiversityPreset::ProminentFlare) {
+  if (w_ear_all > 0.02f && st.opt.auricle.preset == AuricleBiodiversityPreset::AutoFromCharacter) {
     const float ear_lo = (1.0f - smoothstep01(eye_y - 0.048f * h_scale, eye_y - 0.012f * h_scale, p.y)) * w_ear_all;
     p.y += (-0.0012f * w_ear_all + 0.0022f * ear_lo) * h_scale;
     p.x -= sx * (0.0086f * w_ear_all + 0.0018f * ear_lo) * h_scale;
@@ -270,10 +270,10 @@ void apply_kira_1to1_vertex_sculpt(
   const float k_nlift = std::exp(-std::pow((dy_eye - 0.044f * h_scale) / (0.018f * h_scale), 2.0f)) *
                         (1.0f - smoothstep01(0.016f * h_scale, 0.034f * h_scale, ax)) * ant_mask;
   p.y += 0.0016f * k_nlift * h_scale;
-  const float k_tip = std::exp(-std::pow(ax / (0.0102f * h_scale), 2.0f)) *
-                      std::exp(-std::pow((dy_eye - 0.0395f * h_scale) / (0.0082f * h_scale), 2.0f)) * ant_mask;
-  p.y -= 0.0011f * k_tip * h_scale;
-  p.z += 0.0031f * k_tip * h_scale;
+  const float k_tip = std::exp(-std::pow(ax / (0.0100f * h_scale), 2.0f)) *
+                      std::exp(-std::pow((dy_eye - 0.0392f * h_scale) / (0.0080f * h_scale), 2.0f)) * ant_mask;
+  p.y -= 0.0008f * k_tip * h_scale;
+  p.z += 0.0030f * k_tip * h_scale;
 
   // 3. Phase K18 Authentic Warm Smiling Duchenne Almond Eyes (`v203` Iris Macro 1:1!):
   //    Lifts joyful AU6 lower-orbicularis smile cushion (+2.45 mm) & softens upper lid (-0.45 mm) into Kira's signature
