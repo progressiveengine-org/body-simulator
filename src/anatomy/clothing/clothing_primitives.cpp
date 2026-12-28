@@ -606,6 +606,8 @@ void emit_waist_belt_over_garments(
   }
   if (z_cnt > 0u) z_ctr /= static_cast<float>(z_cnt);
 
+  const bool is_slim_canvas = (belt_ao > 0.945f);
+  const float scan_dy = (is_slim_canvas ? 0.012f : 0.036f) * h_scale;
   auto scan_mesh = [&](const ProceduralBoneMesh* m) {
     if (!m) return;
     const size_t nv = m->positions.size() / 3u;
@@ -613,8 +615,8 @@ void emit_waist_belt_over_garments(
       const float px = m->positions[i * 3u];
       const float py = m->positions[i * 3u + 1u];
       const float pz = m->positions[i * 3u + 2u];
-      if (std::fabs(py - y_b) > 0.036f * h_scale) continue;
-      if (std::fabs(px) > 0.23f * h_scale) continue;  // Exclude hanging forearm/sleeves!
+      if (std::fabs(py - y_b) > scan_dy) continue;
+      if (std::fabs(px) > (is_slim_canvas ? 0.195f : 0.23f) * h_scale) continue;  // Exclude hanging forearms & wide hip bulge!
       const float dx = px;
       const float dz = pz - z_ctr;
       const float r = std::hypot(dx, dz);
@@ -623,9 +625,9 @@ void emit_waist_belt_over_garments(
       r_bin[static_cast<size_t>(bi)] = std::max(r_bin[static_cast<size_t>(bi)], r);
     }
   };
-  const float sub_pad = (belt_ao > 0.945f) ? 0.0022f : 0.0080f;  // Flush woven canvas waistband fit vs heavy leather over-coat!
+  const float sub_pad = is_slim_canvas ? 0.0020f : 0.0080f;  // Flush woven canvas waistband fit vs heavy leather over-coat!
   for (size_t i = 0; i < sub.pos.size(); ++i) {
-    if (sub.is_torso[i] == 0u || std::fabs(sub.pos[i].y - y_b) > 0.035f * h_scale) continue;
+    if (sub.is_torso[i] == 0u || std::fabs(sub.pos[i].y - y_b) > scan_dy) continue;
     const float dx = sub.pos[i].x;
     const float dz = sub.pos[i].z - z_ctr;
     const float a = std::atan2(dx, dz);
@@ -652,8 +654,10 @@ void emit_waist_belt_over_garments(
     const float rr = r_bin[static_cast<size_t>(i)] + extra_clr_m * h_scale;
     ring.push_back({std::sin(a) * rr, y_b, z_ctr + std::cos(a) * rr});
   }
-  emit_tube(dst, ring, 0.0052f * h_scale, 0.020f * h_scale, 8, true,
-            static_cast<uint8_t>(BoneMaterialKind::GearLeather), 1u, belt_ao);
+  const float belt_rad = (is_slim_canvas ? 0.0028f : 0.0052f) * h_scale;
+  const float belt_h   = (is_slim_canvas ? 0.0155f : 0.020f) * h_scale;
+  emit_tube(dst, ring, belt_rad, belt_h, 8, true,
+            static_cast<uint8_t>(BoneMaterialKind::GearLeather), is_slim_canvas ? 0u : 1u, belt_ao);
 
   if (emit_buckle) {
     const float r_front = r_bin[kS / 2] + (extra_clr_m + 0.0052f) * h_scale;

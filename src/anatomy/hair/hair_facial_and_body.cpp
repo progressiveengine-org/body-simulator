@@ -36,12 +36,12 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (0.0116f + ac) * hs;
       }
       if (is_hannah_brows || is_kira_brows) {
-        // Phase H19/K6 Exact 10mm-Grid Eyebrow Height & Natural European Arch (`v194` grid audit fix!):
-        // Hannah: soft natural +13.0..+18.0..+13.8 mm; Kira: lush lower straight-arched +12.2..+17.4..+11.8 mm!
-        const float arch_peak = (is_kira_brows ? 0.0052f : 0.0050f) * std::sin(std::pow(tb, 1.32f) * kPi * 0.94f);
-        const float tail_drop = -(is_kira_brows ? 0.0018f : 0.0012f) * smoothstep01(0.66f, 1.0f, tb);
+        // Phase H22/K9 Exact 10mm-Grid Lowered & Gracefully Arched European Eyebrows (`eyebrow_eye_vs_2k_crop` Panel 3!):
+        // Drops Hannah -3.0 mm onto REF brow line (+10.2..+14.8..+11.4 mm) & arches Kira cleanly (+9.8..+15.6..+11.0 mm)!
+        const float arch_peak = (is_kira_brows ? 0.0058f : 0.0046f) * std::sin(std::pow(tb, 1.45f) * kPi * 0.94f);
+        const float tail_drop = -(is_kira_brows ? 0.0030f : 0.0034f) * smoothstep01(0.58f, 1.0f, tb);
         const float asym = ((sx_b >= 0.0f) ? 0.00045f : -0.00035f) * std::sin(tb * kPi);
-        return eye_y_ref + ((is_kira_brows ? 0.0122f : 0.0130f) + arch_peak + tail_drop + asym) * hs;
+        return eye_y_ref + ((is_kira_brows ? 0.0098f : 0.0102f) + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);
@@ -97,10 +97,9 @@ void HairBuildState::build_eyebrows_layer() {
       }
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
-    // Phase H8/H13 8K Periocular Calibrated Eyebrows (`eyebrow+rheum_8k.jpg` Panel 6!):
-    // ~3,400 continuous silky 96 um hairs per female brow (6800 total) -> seamless upward-feathered medial head & lush arch!
+    // Phase H22/K9 Plush Multi-Angle 3D Layered European Brows (`periocular_8k` & `eyebrow_original_crop_2k`!):
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_kira_brows ? 7400.0f : 6800.0f))) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_kira_brows ? 9200.0f : 8600.0f))) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -163,19 +162,19 @@ void HairBuildState::build_eyebrows_layer() {
           const float u_t = (ax_01 - 0.68f) / 0.32f;
           y_ang = -0.20f - (is_male ? 0.32f : 0.46f) * u_t - 0.20f * v_rel;
         }
-        const V3 raw_dir{x_ang, y_ang + rand_signed(seed + 3u) * 0.11f, -0.22f * ax_01};
-        const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * (is_male ? 0.024f : 0.014f));
+        const V3 raw_dir{x_ang + rand_signed(seed + 19u) * 0.14f, y_ang + rand_signed(seed + 3u) * 0.24f, -0.22f * ax_01};
+        const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * (is_male ? 0.026f : 0.022f));
         const V3 curve_drop = norm3(V3{sx * 0.32f, -0.82f - 0.16f * v_rel, -0.18f});
 
-        const float b_len = (is_male ? 0.0080f : 0.0074f) * (0.72f + 0.44f * rand01(seed + 4u)) *
+        const float b_len = (is_male ? 0.0080f : 0.0086f) * (0.72f + 0.44f * rand01(seed + 4u)) *
                             (1.0f - 0.30f * ax_01) * (1.0f - 0.24f * ger_thin) * h_scale;
         spine.clear();
         for (int k = 0; k <= 3; ++k) {
           const float u = static_cast<float>(k) / 3.0f;
-          // Natural graceful arch curvature along each individual brow hair (eliminates rigid straight sticks!)
+          // Natural graceful 3D layered arch loft over skin (eliminates flat parallel comb-scratches at 2K macro!)
           const float bend = (0.14f + 0.14f * smoothstep01(0.18f, 0.78f, ax_01)) * b_len * u * u;
           const V3 q = r0 + tang_dir * (b_len * u) + curve_drop * bend +
-                       rn * ((is_male ? 0.00018f : 0.00010f) * std::sin(u * kPi) * h_scale);
+                       rn * ((is_male ? 0.00028f : 0.00038f) * std::sin(u * kPi) * h_scale);
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
@@ -319,10 +318,10 @@ void HairBuildState::build_eyelashes_layer() {
         const float len_env = (0.24f + 0.76f * std::sin(std::pow(lat_01, 0.80f) * kPi * 0.93f)) * wing_boost;
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
         const float wisp_mul = is_wispy_fill ? 0.76f : 1.08f;
-        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0094f : 0.0088f))
-                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : 0.0050f))) *
+        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0086f : 0.0074f))
+                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0048f : 0.0044f))) *
                             len_env * wisp_mul * (0.76f + 0.42f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = (is_upper ? (is_male ? 0.54f : 0.78f) : -0.64f) * (0.86f + 0.28f * rand01(seed + 3u));
+        const float curl_y = (is_upper ? (is_male ? 0.54f : 0.62f) : -0.58f) * (0.86f + 0.28f * rand01(seed + 3u));
         // Phase H21/K8 Natural Silky Lipid-Clumped J-Curved V-Tufts (`periocular_8k` & Kira `Iris 2K`!):
         // Upper lashes group into organic 4-hair converging V-tips; sparse lower lashes pair cleanly downward without wire-brush crossings!
         const int cl_mod = is_upper ? 4 : 2;

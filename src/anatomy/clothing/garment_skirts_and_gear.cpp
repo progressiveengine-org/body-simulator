@@ -270,7 +270,7 @@ void emit_footwear_variant(
       const float y0 = 0.072f * h_scale;
       const float y1 = 0.258f * h_scale;
       std::array<V3, kR + 1> ctrs{};
-      std::array<float, kR + 1> rads{};
+      std::array<std::array<float, kS>, kR + 1> r_sec{};
       bool ok = true;
       for (int r = 0; r <= kR; ++r) {
         const float y = y0 + (y1 - y0) * static_cast<float>(r) / static_cast<float>(kR);
@@ -280,19 +280,44 @@ void emit_footwear_variant(
         for (size_t i = 0u; i < sub.pos.size(); ++i) {
           if (sub.is_torso[i] != 0u) continue;
           if ((side == 0 && sub.pos[i].x < 0.0f) || (side == 1 && sub.pos[i].x >= 0.0f)) continue;
-          if (std::fabs(sub.pos[i].y - y) < 0.018f * h_scale) {
+          if (std::fabs(sub.pos[i].y - y) < 0.015f * h_scale) {
             acc = acc + sub.pos[i];
             ring_p.push_back(sub.pos[i]);
             ++cnt;
           }
         }
         if (cnt < 6u) { ok = false; break; }
-        ctrs[static_cast<size_t>(r)] = acc * (1.0f / static_cast<float>(cnt));
-        float rmax = 0.036f * h_scale;
+        const V3 ctr = acc * (1.0f / static_cast<float>(cnt));
+        ctrs[static_cast<size_t>(r)] = ctr;
+        // Phase K9 True Per-Sector Contoured Elastic Crew Socks (hugs slim ankles & sculpted calves, kills bulky cylinder!)
+        auto& rs = r_sec[static_cast<size_t>(r)];
+        rs.fill(0.0f);
+        float r_mean = 0.0f;
         for (const auto& q : ring_p) {
-          rmax = std::max(rmax, std::hypot(q.x - ctrs[static_cast<size_t>(r)].x, q.z - ctrs[static_cast<size_t>(r)].z));
+          const float dx = q.x - ctr.x;
+          const float dz = q.z - ctr.z;
+          const float d = std::hypot(dx, dz);
+          r_mean += d;
+          float ang = std::atan2(dz, dx);
+          if (ang < 0.0f) ang += 2.0f * kPi;
+          const int si = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kS))) % kS, 0, kS - 1);
+          rs[static_cast<size_t>(si)] = std::max(rs[static_cast<size_t>(si)], d);
         }
-        rads[static_cast<size_t>(r)] = rmax + 0.0018f * h_scale;
+        r_mean /= static_cast<float>(ring_p.size());
+        const float r_cap = r_mean * 1.24f;
+        for (int s = 0; s < kS; ++s) {
+          const float rv = (rs[static_cast<size_t>(s)] > 0.012f * h_scale) ? std::min(rs[static_cast<size_t>(s)], r_cap) : r_mean;
+          rs[static_cast<size_t>(s)] = rv + 0.0018f * h_scale;
+        }
+        for (int p = 0; p < 2; ++p) {
+          auto sm = rs;
+          for (int s = 0; s < kS; ++s) {
+            sm[static_cast<size_t>(s)] = 0.50f * rs[static_cast<size_t>(s)] +
+                                         0.25f * rs[static_cast<size_t>((s + kS - 1) % kS)] +
+                                         0.25f * rs[static_cast<size_t>((s + 1) % kS)];
+          }
+          rs = sm;
+        }
       }
       if (!ok) continue;
 
@@ -302,13 +327,14 @@ void emit_footwear_variant(
         const float y = y0 + (y1 - y0) * fv;
         const bool is_stripe = (r == kR - 2 || r == kR - 4);
         const uint8_t m = is_stripe ? stripe_mat : sock_mat;
-        const float rr = rads[static_cast<size_t>(r)] + (r == kR ? 0.0012f * h_scale : 0.0f);
+        const float cuff_add = (r == kR) ? (0.0008f * h_scale) : 0.0f;
         for (int s = 0; s < kS; ++s) {
           const float a = 2.0f * kPi * static_cast<float>(s) / static_cast<float>(kS);
-          const float rib = 0.0005f * h_scale * std::sin(a * 18.0f);
+          const float rib = 0.00035f * h_scale * std::sin(a * 18.0f);
+          const float rr = r_sec[static_cast<size_t>(r)][static_cast<size_t>(s)] + cuff_add + rib;
           const V3 nrm{std::cos(a), 0.0f, std::sin(a)};
-          const V3 p{ctrs[static_cast<size_t>(r)].x + nrm.x * (rr + rib), y,
-                     ctrs[static_cast<size_t>(r)].z + nrm.z * (rr + rib)};
+          const V3 p{ctrs[static_cast<size_t>(r)].x + nrm.x * rr, y,
+                     ctrs[static_cast<size_t>(r)].z + nrm.z * rr};
           push_weighted_vert(dst, p, nrm, m, j_shin, j_foot, smoothstep01(0.0f, 0.35f, fv), 0.90f - 0.06f * (1.0f - fv));
         }
       }

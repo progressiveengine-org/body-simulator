@@ -13,8 +13,14 @@
 
 namespace bs::anatomy::face_detail {
 
-/// One welded collar vertex paired with its nearest live torso surface normal.
-struct CollarNormalMatch { V3 pos; V3 nrm; };
+/// One welded collar vertex paired with its nearest live torso surface normal & rig skinning weights.
+struct CollarNormalMatch {
+  V3 pos;
+  V3 nrm;
+  uint8_t jid_a = 3u;
+  uint8_t jid_b = 4u;
+  float w_a = 1.0f;
+};
 
 struct FaceHeadState {
   ProceduralSkeleton& skel;

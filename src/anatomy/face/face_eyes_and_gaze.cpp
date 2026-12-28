@@ -77,7 +77,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
     //    (`r_limbus = 0.34` at `theta_limbus`, extending cleanly across visible anterior sclera to `r = 0.495`)!
     //    Outer convex refractive cornea dome (200) is layered separately in Pass 2T for real depth parallax!
-    const float theta_limbus = 0.482f;  // ~27.6 deg -> exact anatomical 11.8 mm limbus matching Hannah 2K ref 1:1!
+    const float theta_limbus = 0.436f;  // ~25.0 deg -> exact 11.6 mm apparent limbus after 1.12x corneal refraction!
     constexpr float kEyeLimbusUvR = 0.34f;
     const float iris_recess = 0.00045f * st_scale;
     const uint32_t apex_idx = push_v(
@@ -174,10 +174,42 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       push_tri(a, post_idx, b);
     }
 
-    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`, nestled smoothly FLUSH INSIDE the medial lacrimal lake —
-    //    seated deeper & flatter so it never looks like a floating pink-grey circular bead on `v192` iris zoom!)
-    const V3 car_c = ec + V3{-s * 0.0135f * st_scale, -0.0027f * st_scale, 0.00765f * st_scale};
-    const float crx = 0.00140f * st_scale, cry = 0.00095f * st_scale, crz = 0.00055f * st_scale;
+    // 2. Lacrimal Caruncle (`Caruncula lacrimalis`) + Sealed Medial Lacrimal Lake Back-Wall (`Lacus lacrimalis`):
+    //    Curved wet pink conjunctival floor bridges the medial sclera cleanly behind the caruncle & nasal V-corner
+    //    (100% eliminates the pitch-black inner-corner cavity seen in `periocular_8k_vs_v197.png` Col 1!)
+    {
+      constexpr int kLU = 8, kLV = 6;
+      const uint32_t lk_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      for (int iu = 0; iu <= kLU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kLU);  // 0 inferior -> 1 superior
+        const float py = (-0.0046f + 0.0086f * u) * st_scale;
+        const float arc = std::sin(u * kPi);
+        for (int iv = 0; iv <= kLV; ++iv) {
+          const float v = static_cast<float>(iv) / static_cast<float>(kLV);  // 0 sclera contact -> 1 deep medial corner
+          const float px = -s * (0.0098f + 0.0076f * v) * st_scale;
+          const float z_scl = std::sqrt(std::max(1e-6f, r_globe * r_globe - std::min(r_globe * 0.94f, std::fabs(px)) * std::min(r_globe * 0.94f, std::fabs(px)) - py * py));
+          const float pz = z_scl * (1.0f - v) + (0.0066f + 0.0011f * arc) * st_scale * v - 0.00035f * st_scale;
+          const V3 nl = norm3({s * 0.24f, (u - 0.5f) * -0.18f, 0.95f});
+          const uint8_t ao_lk = static_cast<uint8_t>(std::clamp(std::lround((0.86f + 0.08f * arc) * 255.0f), 208L, 244L));
+          push_v(ec + V3{px, py, pz}, nl, static_cast<uint8_t>(BoneMaterialKind::LipMucosa), ao_lk);
+        }
+      }
+      for (int iu = 0; iu < kLU; ++iu) {
+        for (int iv = 0; iv < kLV; ++iv) {
+          const uint32_t a0 = lk_base + static_cast<uint32_t>(iu * (kLV + 1) + iv);
+          const uint32_t a1 = a0 + 1u;
+          const uint32_t b0 = lk_base + static_cast<uint32_t>((iu + 1) * (kLV + 1) + iv);
+          const uint32_t b1 = b0 + 1u;
+          if (s > 0.0f) {
+            push_tri(a0, a1, b1); push_tri(a0, b1, b0);
+          } else {
+            push_tri(a0, b0, b1); push_tri(a0, b1, a1);
+          }
+        }
+      }
+    }
+    const V3 car_c = ec + V3{-s * 0.0138f * st_scale, -0.0021f * st_scale, 0.00745f * st_scale};
+    const float crx = 0.00185f * st_scale, cry = 0.00125f * st_scale, crz = 0.00088f * st_scale;
     constexpr int kCU = 6, kCV = 10;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {

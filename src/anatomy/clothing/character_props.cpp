@@ -959,32 +959,32 @@ void emit_character_signature_props(
         res.prop_primitives += 3u;
         // Phase K1/K2/K7: Crisp white central keyhole bow-tie knot & hanging loops + pale khaki woven canvas D-ring belt on denim shorts!
         if (outfit == CharacterOutfitPreset::KiraDenimHalter) {
-          // `belt_ao = 0.96f` selects pale khaki-sand woven cotton canvas webbing in `pt_textiles_and_docs.cpp` (Main Concept!)
-          emit_waist_belt_over_garments(props, sub, &low_mesh, &out_mesh, h_scale, 0.962f, 0.0018f, false, false, 0.96f);
+          // Phase K9 Flush Denim-Waistband Khaki Woven Canvas D-Ring Belt (`y = 0.996f` right on shorts waistband, ZERO hip overhang!)
+          emit_waist_belt_over_garments(props, sub, &low_mesh, &out_mesh, h_scale, 0.996f, 0.0014f, false, false, 0.96f);
           // Twin brushed-silver D-ring buckle loops + loose dangling woven khaki canvas belt tail (`x = +0.02..+0.05`)!
           {
-            const float bz_belt = live_z_wide(0.018f, 0.962f, 0.011f);
-            const float by_belt = 0.962f * h_scale;
+            const float bz_belt = live_z_wide(0.018f, 0.996f, 0.009f);
+            const float by_belt = 0.996f * h_scale;
             for (int dr = 0; dr < 2; ++dr) {
-              const float dx_r = (0.014f + 0.010f * static_cast<float>(dr)) * h_scale;
+              const float dx_r = (0.014f + 0.009f * static_cast<float>(dr)) * h_scale;
               std::vector<V3> dring;
               for (int k = 0; k < 10; ++k) {
                 const float a = 2.0f * kPi * static_cast<float>(k) / 10.0f;
-                dring.push_back({dx_r + std::cos(a) * 0.0075f * h_scale,
-                                 by_belt + std::sin(a) * 0.0155f * h_scale,
-                                 bz_belt + 0.0032f * h_scale});
+                dring.push_back({dx_r + std::cos(a) * 0.0068f * h_scale,
+                                 by_belt + std::sin(a) * 0.0135f * h_scale,
+                                 bz_belt + 0.0028f * h_scale});
               }
-              emit_tube(props, dring, 0.0020f * h_scale, 0.0020f * h_scale, 6, true,
-                        static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 1u, 0.92f, false);
+              emit_tube(props, dring, 0.0018f * h_scale, 0.0018f * h_scale, 6, true,
+                        static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.92f, false);
             }
             const std::vector<V3> tail_pts{
-                {0.022f * h_scale, by_belt - 0.002f * h_scale, bz_belt + 0.0045f * h_scale},
-                {0.036f * h_scale, by_belt - 0.038f * h_scale, live_z_wide(0.036f, 0.924f, 0.014f)},
-                {0.044f * h_scale, by_belt - 0.078f * h_scale, live_z_wide(0.044f, 0.884f, 0.016f)},
-                {0.048f * h_scale, by_belt - 0.106f * h_scale, live_z_wide(0.048f, 0.856f, 0.018f)},
+                {0.022f * h_scale, by_belt - 0.002f * h_scale, bz_belt + 0.0038f * h_scale},
+                {0.036f * h_scale, by_belt - 0.038f * h_scale, live_z_wide(0.036f, 0.958f, 0.012f)},
+                {0.044f * h_scale, by_belt - 0.078f * h_scale, live_z_wide(0.044f, 0.918f, 0.014f)},
+                {0.048f * h_scale, by_belt - 0.106f * h_scale, live_z_wide(0.048f, 0.890f, 0.016f)},
             };
-            emit_tube(props, tail_pts, 0.0135f * h_scale, 0.0032f * h_scale, 8, false,
-                      static_cast<uint8_t>(BoneMaterialKind::GearLeather), 1u, 0.96f, true);
+            emit_tube(props, tail_pts, 0.0120f * h_scale, 0.0026f * h_scale, 8, false,
+                      static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0u, 0.96f, true);
           }
           const uint8_t tie_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
           // Phase K6/K7 Continuous Seamless Ribbed White Halter Straps & U-Scoop Neckline Trim (`portrait 2K` 1:1!):

@@ -320,18 +320,30 @@ void FaceHeadState::build_head_skin_layer() {
       V3 nn = norm3(n_acc[i]);
       if (!collar_nrm_matches.empty() && pts[i].y < eye_y - 0.045f * h_scale) {
         float best_d2 = nrm_weld_r2;
-        V3 best_tn = nn;
+        const CollarNormalMatch* best_cm = nullptr;
         for (const auto& cm : collar_nrm_matches) {
           const V3 diff = pts[i] - cm.pos;
           const float d2 = dot3(diff, diff);
           if (d2 < best_d2) {
             best_d2 = d2;
-            best_tn = cm.nrm;
+            best_cm = &cm;
           }
         }
-        if (best_d2 < nrm_weld_r2) {
-          const float nw = 1.0f - smoothstep01(0.0f, nrm_weld_r, std::sqrt(best_d2));
-          nn = norm3(nn * (1.0f - nw) + best_tn * nw);
+        if (best_cm != nullptr) {
+          const float d_cm = std::sqrt(best_d2);
+          const float nw = 1.0f - smoothstep01(0.0f, nrm_weld_r, d_cm);
+          nn = norm3(nn * (1.0f - nw) + best_cm->nrm * nw);
+          // Phase K9 Synchronized Lower-Neck Rig Skinning: match `Skin_IntegumentTorso` joint weights across the
+          // lower neck (`d < 26 mm`) so head tilt/yaw/roll (`Kira -4.4 deg`) NEVER shears torso skin out through face neck!
+          if (d_cm < 0.026f * h_scale) {
+            head_mesh.vertex_joint_id[i] = best_cm->jid_a;
+            head_mesh.vertex_joint_id_b[i] = best_cm->jid_b;
+            head_mesh.vertex_joint_w_a[i] = best_cm->w_a;
+          } else if (d_cm < nrm_weld_r && head_mesh.vertex_joint_id[i] == best_cm->jid_a &&
+                     head_mesh.vertex_joint_id_b[i] == best_cm->jid_b) {
+            const float jw = 1.0f - smoothstep01(0.026f * h_scale, nrm_weld_r, d_cm);
+            head_mesh.vertex_joint_w_a[i] = head_mesh.vertex_joint_w_a[i] * (1.0f - jw) + best_cm->w_a * jw;
+          }
         }
       }
       head_mesh.normals[i * 3u] = nn.x;

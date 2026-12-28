@@ -639,14 +639,14 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       px_foll_ao += lid_crease * 0.42f;
       px_sebum_add += lid_pillow * 0.16f;
 
-      // Subtle soft feathered follicular brow-bed skin shadow synced to exact 3D-projected brow UV (`0.631 -> 0.648 -> 0.644`)!
+      // Subtle soft feathered follicular brow-bed skin shadow synced to lowered 3D-projected brow UV (`0.619 -> 0.635 -> 0.624`)!
       const float brow_t = clamp01((adu - 0.018f) / 0.074f);
-      const float brow_v_ref = (p.is_male ? 0.632f : 0.630f) +
-                               (p.is_male ? 0.006f : 0.0175f) * std::sin(std::pow(brow_t, 1.32f) * kPi * 0.92f) +
-                               (p.is_male ? -0.004f : 0.006f) * brow_t * brow_t;
+      const float brow_v_ref = (p.is_male ? 0.632f : 0.619f) +
+                               (p.is_male ? 0.006f : 0.0160f) * std::sin(std::pow(brow_t, 1.42f) * kPi * 0.92f) -
+                               (p.is_male ? 0.004f : 0.0075f) * smoothstep01(0.58f, 1.0f, brow_t);
       const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0078f), 2.0f)) *
                              smoothstep01(0.018f, 0.032f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
-      px_foll_ao += brow_bed * (0.19f - 0.07f * age_01);
+      px_foll_ao += brow_bed * (0.32f - 0.10f * age_01);
 
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
       // palpebral fissure (`adu <= 0.074` — eliminates dark winged-eyeliner brown smudges outside lateral eye corners!)
@@ -735,9 +735,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         mac_d_mel = s.d_mel; mac_d_hb = s.d_hb; mac_d_ven = s.d_ven; mac_f_dens = s.f_dens; mac_env = s.env;
       }
       float pheo_bal = 0.50f;
-      float mel = 0.50f + (n_mac - 0.5f) * (has_hero_mac ? 0.08f : 0.17f) +
-                  (n_med - 0.5f) * (has_hero_mac ? 0.06f : 0.11f) + (n_fin - 0.5f) * 0.045f +
-                  (has_hero_mac ? ((std::max(mac_d_mel, -0.055f) + 0.020f * mac_env) * 1.90f * non_lip)
+      const float fh_smooth = 1.0f - 0.48f * forehead_m * (1.0f - age_01);
+      float mel = 0.50f + (n_mac - 0.5f) * (has_hero_mac ? 0.07f : 0.17f) +
+                  (n_med - 0.5f) * (has_hero_mac ? 0.05f : 0.11f) * fh_smooth + (n_fin - 0.5f) * 0.036f * fh_smooth +
+                  (has_hero_mac ? ((std::max(mac_d_mel, -0.055f) + 0.015f * mac_env) * (p.is_kira_1to1 ? 1.55f : 1.15f) * non_lip)
                                 : (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f)) -
                   lip.white_roll_01 * (0.062f + 0.055f * mel_shield);
 
@@ -747,8 +748,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       if (has_hero_mac && !h_spot_eu.empty()) {
         const float sp_eu = static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f) * non_lip;
         const float sp_ph = static_cast<float>(h_spot_ph[idx]) * (0.45f / 255.0f) * non_lip;
-        mel += sp_eu * (p.is_kira_1to1 ? 4.45f : 3.55f);
-        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.10f : 2.55f) - mac_d_ven * 1.35f * non_lip;
+        // Phase H22 Balanced Delicate Amber Ephelides on Hannah (`1.85f`, kills v197 muddy brown forehead/chin blotches!)
+        mel += sp_eu * (p.is_kira_1to1 ? 3.85f : 1.85f);
+        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.00f : 2.15f) - mac_d_ven * 1.20f * non_lip;
         const float micro_env = clamp01(mac_f_dens) * non_lip * (1.0f - 0.88f * periorb_m);
         if (micro_env > 0.03f && (p.freckle_01 > 0.05f || p.is_kira_1to1)) {
           const float f_warp_u = u + (n_med - 0.5f) * 0.006f + (n_fin - 0.5f) * 0.002f;

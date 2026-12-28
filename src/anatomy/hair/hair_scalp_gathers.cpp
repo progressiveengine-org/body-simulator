@@ -213,6 +213,55 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
 
 void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
                                               const ScalpStyleConfig& cfg) {
+  // Phase K9 Loose Sunlit 2B Face-Framing Front Espresso Locks (`KiraWavyEspresso`, 2K Portrait 1:1!):
+  // ~220 silky wavy strands draping organically from Kira's viewer-left temple/part across outer left cheekbone!
+  if (!opt.preserve_morph_topology && style == HairStylePreset::KiraWavyEspresso) {
+    std::vector<uint32_t> left_front_v;
+    left_front_v.reserve(160u);
+    for (size_t i = 0; i < nv; ++i) {
+      if (atlas->facs_weights[i * 8u + 7u] > 16u) continue;
+      const V3& p = f_pos[i];
+      if (p.x < -0.018f * h_scale && p.x > -0.072f * h_scale &&
+          p.y > head_c.y + 0.018f * h_scale && p.y < head_c.y + 0.105f * h_scale &&
+          p.z > head_c.z + 0.010f * h_scale && atlas->follicles[i * 4u] >= 24u) {
+        left_front_v.push_back(static_cast<uint32_t>(i));
+      }
+    }
+    if (!left_front_v.empty()) {
+      const size_t n_fl = static_cast<size_t>(std::max(80.0f, 220.0f * dens_sc));
+      std::vector<V3> fl_sp;
+      for (size_t fi = 0; fi < n_fl; ++fi) {
+        const uint32_t fseed = 0x419Au + static_cast<uint32_t>(fi * 2246822519u);
+        const uint32_t vi = left_front_v[(fi * 374761393u) % left_front_v.size()];
+        const V3 r0 = f_pos[vi] - f_nrm[vi] * (0.00018f * h_scale);
+        const float flen = (0.28f + 0.16f * rand01(fseed + 1u)) * h_scale;
+        const float w_ph = rand01(fseed + 2u) * 2.0f * kPi;
+        const float cheek_sweep = (0.010f + 0.018f * rand01(fseed + 3u)) * h_scale;
+        fl_sp.clear();
+        constexpr int kFS = 14;
+        for (int k = 0; k <= kFS; ++k) {
+          const float u = static_cast<float>(k) / static_cast<float>(kFS);
+          const float arch_up = 0.018f * std::sin(std::min(1.0f, u * 2.6f) * kPi) * h_scale;
+          const float wave_x = std::sin(u * 3.2f * kPi + w_ph) * 0.0095f * u * h_scale;
+          const float wave_z = std::cos(u * 2.8f * kPi + w_ph) * 0.0065f * u * h_scale;
+          V3 q{
+              r0.x - (0.016f + cheek_sweep) * std::pow(u, 0.72f) + wave_x,
+              r0.y + arch_up - flen * std::pow(u, 1.12f),
+              r0.z + 0.012f * std::sin(std::min(1.0f, u * 1.8f) * kPi) * h_scale - 0.022f * u * h_scale + wave_z,
+          };
+          if (q.y > head_c.y - 0.135f * h_scale) {
+            q = collider.push_outside(q, (0.0020f + 0.0045f * std::sin(u * kPi)) * h_scale);
+          }
+          fl_sp.push_back(q);
+        }
+        const uint8_t f_mat = pick_strand_mat(fseed, r0, false);
+        emit_native_hair_curve(
+            scalp_mesh, fl_sp, (0.000056f + 0.000032f * rand01(fseed + 4u)) * shaft_scale * h_scale,
+            f_mat, 4u, 4u, 1.0f, 0.44f, 0.90f, rand_signed(fseed + 5u) * 0.14f);
+        ++res.scalp_strands;
+      }
+    }
+  }
   // 1C (Stage 4.21 + Phase F1): Soft delicate face-framing temple wisps strictly anchored to LIVE temple skin vertices!
   // (Never spawn wisps at floating heuristic `ear_x_root` / `0.094 m` air offsets -> ZERO levitating hair off temples!)
   if (!opt.preserve_morph_topology && cfg.gather != GatherKind::None) {

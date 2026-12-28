@@ -23,10 +23,13 @@ void FaceHeadState::weld_neck_collar() {
     // Extract upper-neck triangles of `Skin_IntegumentTorso` for EXACT closest-point-on-triangle collar welding!
     // Snapping `Skin_HeadFace` boundary rings onto continuous torso triangles (instead of discrete torso vertices)
     // eliminates chord-edge gaps & the dark horizontal neck seam line 100% with zero topology change!
-    struct TorsoNeckTri { V3 a, b, c; V3 na, nb, nc; };
+    struct TorsoNeckTri { V3 a, b, c; V3 na, nb, nc; uint8_t ja, jb; float wa; };
     std::vector<TorsoNeckTri> neck_tris;
     const size_t tnv = live_torso->positions.size() / 3u;
     const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
+    const bool has_tj = (live_torso->vertex_joint_id.size() == tnv &&
+                         live_torso->vertex_joint_id_b.size() == tnv &&
+                         live_torso->vertex_joint_w_a.size() == tnv);
     const float y_cut_lo = neck_y_min - 0.075f * h_scale;
     auto read_tp = [&](uint32_t j) -> V3 {
       return {live_torso->positions[j * 3u], live_torso->positions[j * 3u + 1u], live_torso->positions[j * 3u + 2u]};
@@ -42,7 +45,10 @@ void FaceHeadState::weld_neck_collar() {
       if (ia >= tnv || ib >= tnv || ic >= tnv) continue;
       const V3 a = read_tp(ia), b = read_tp(ib), c = read_tp(ic);
       if (std::max({a.y, b.y, c.y}) < y_cut_lo) continue;
-      neck_tris.push_back({a, b, c, read_tn(ia, a), read_tn(ib, b), read_tn(ic, c)});
+      const uint8_t ja = has_tj ? live_torso->vertex_joint_id[ia] : 3u;
+      const uint8_t jb = has_tj ? live_torso->vertex_joint_id_b[ia] : 4u;
+      const float wa = has_tj ? live_torso->vertex_joint_w_a[ia] : 1.0f;
+      neck_tris.push_back({a, b, c, read_tn(ia, a), read_tn(ib, b), read_tn(ic, c), ja, jb, wa});
     }
 
     auto closest_on_tri = [](const V3& p, const TorsoNeckTri& tr, V3& out_q, V3& out_n) -> float {
@@ -101,6 +107,8 @@ void FaceHeadState::weld_neck_collar() {
         float best_d2 = 1e9f;
         V3 best_tp = pts[i];
         V3 best_tn{0.0f, 0.0f, 1.0f};
+        uint8_t best_ja = 3u, best_jb = 4u;
+        float best_wa = 1.0f;
         for (const auto& tr : neck_tris) {
           V3 q{}, qn{};
           const float d2 = closest_on_tri(pts[i], tr, q, qn);
@@ -108,14 +116,17 @@ void FaceHeadState::weld_neck_collar() {
             best_d2 = d2;
             best_tp = q;
             best_tn = qn;
+            best_ja = tr.ja;
+            best_jb = tr.jb;
+            best_wa = tr.wa;
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
           // Tuck bottom open boundary rim smoothly (-0.22 mm) inside `Skin_IntegumentTorso` with matched torso
-          // normals & chromophore blend -> eliminates 1-pixel ray-epsilon grazing hairline crack across neck!
+          // normals, rig skinning weights & chromophore blend -> ZERO neck crack or tilted-head torso poke-through!
           const V3 seated = best_tp - best_tn * (0.00022f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
-          collar_nrm_matches.push_back({seated, best_tn});
+          collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
       }
       if (!matches.empty()) {

@@ -206,7 +206,8 @@ void eval_head(
         // Bright north-facing hospital daylight window (~115 cd/m2) -> ~3.3 mm photopic pupil (`pupil/iris ~ 0.305`,
         // matching `iris_2k.jpg` 1:1!); sunlit outdoor courtyard (~450 cd/m2) -> ~2.9 mm photopic pupil!
         if (ctx.opts.pt_env == "clinic_hannah" || ctx.opts.pt_hdri == "clinic") {
-          p_in.ambient_luminance_cd_m2 = 115.0f;
+          // Overcast European infirmary room (~48 cd/m2) -> authentic ~3.7 mm photopic pupil matching `iris_2k.jpg` 1:1!
+          p_in.ambient_luminance_cd_m2 = 48.0f;
           p_in.override_luminance = true;
         } else if (ctx.opts.pt_env == "skatepark_kira" || ctx.opts.pt_env == "skatepark" ||
                    ctx.opts.pt_hdri == "skatepark" || ctx.opts.pt_hdri == "kira") {

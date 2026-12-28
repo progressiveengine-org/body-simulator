@@ -319,10 +319,9 @@ void synthesize_optical_eye_atlas(
         cg_c = std::min(0.96f, cg_c * c_boost);
         cb_c = std::min(0.98f, cb_c * c_boost);
 
-        // Thick, velvety smoky slate-navy feathered limbal ring (`rn = 0.72..0.98`, calibrated 1:1 to `iris_2k.jpg`!)
-        // followed by a silky 0.6 mm optical corneal-scleral transition blur (`0.95..1.09`) into bright pearl sclera!
-        const float limbus = smoothstep01(0.72f, 0.89f, rn) * (1.0f - smoothstep01(0.98f, 1.08f, rn));
-        const float limb_str = lerpf(0.86f, 0.58f, age_01);
+        // Phase H22 Velvety Smoky Feathered Watercolor Limbal Ring (`rn = 0.70..0.96`, softer optical edge matching 2K REF!)
+        const float limbus = smoothstep01(0.70f, 0.91f, rn) * (1.0f - smoothstep01(0.96f, 1.10f, rn));
+        const float limb_str = lerpf(0.74f, 0.52f, age_01);
         const float limb_r = p.is_kira_1to1 ? 0.015f : (ir * 0.10f + 0.010f);
         const float limb_g = p.is_kira_1to1 ? 0.017f : (ig * 0.12f + 0.015f);
         const float limb_b = p.is_kira_1to1 ? 0.011f : (ib * 0.16f + 0.022f);
