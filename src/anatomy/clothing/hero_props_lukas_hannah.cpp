@@ -331,8 +331,8 @@ void emit_hannah_vest_zippers(
     for (int k = 0; k <= kSteps; ++k) {
       const float u = static_cast<float>(k) / static_cast<float>(kSteps);
       const float yh = 0.962f + u * 0.448f;
-      const float vest_v = 0.020f * smoothstep01(1.28f, 1.46f, yh);
-      const float gap = 0.064f * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)) + vest_v;
+      const float vest_v = 0.008f * smoothstep01(1.30f, 1.46f, yh);
+      const float gap = 0.050f * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)) + vest_v;
       const float xh = sx * (gap + 0.002f);
       const float z = live_z_multi(vest_mesh, nullptr, nullptr, xh, yh, h_scale, 0.0035f);
       track.push_back({xh * h_scale, yh * h_scale, z});
@@ -914,12 +914,12 @@ void attach_hero_handheld_clipboard_after_pose(
     const V3 mid = (hand_l + hand_r) * 0.5f;
     const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.042f * h_scale;
     const V3 ctr{
-        mid.x - 0.024f * h_scale,
-        mid.y + 0.068f * h_scale,
+        mid.x - 0.022f * h_scale,
+        mid.y + 0.064f * h_scale,
         std::max(z_behind_hands, torso_z_max + 0.005f * h_scale),
     };
-    const V3 ax_r = norm3({0.98f, -0.18f,  0.14f});
-    const V3 ax_u = norm3({0.14f,  0.90f, -0.42f});
+    const V3 ax_r = norm3({0.97f, -0.22f,  0.10f});
+    const V3 ax_u = norm3({0.14f,  0.78f, -0.61f});
     const V3 ax_f = norm3(cross3(ax_r, ax_u));
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 2u, true);
   }

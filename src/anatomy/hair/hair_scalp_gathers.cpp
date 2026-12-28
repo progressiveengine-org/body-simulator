@@ -39,7 +39,7 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       // neck — fuller cascade behind right neck (`+X`) + soft peek behind left neck (`-X`), ZERO wide ear curtains!
       const uint32_t side_mod = static_cast<uint32_t>(ti % 10u);
       const float side_peek = ((side_mod < 5u)
-                                   ? (0.014f + 0.024f * rand01(seed + 8u))
+                                   ? (0.022f + 0.026f * rand01(seed + 8u))
                                    : ((side_mod < 8u)
                                           ? -(0.014f + 0.018f * rand01(seed + 8u))
                                           : (rand_signed(seed + 8u) * 0.012f))) * h_scale;
@@ -49,11 +49,11 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       spine.reserve(kTS + 1);
       for (int k = 0; k <= kTS; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
-        // Graceful elevated puff out of elastic band -> soft gravity curve draping naturally down behind neck!
-        const float y_drop = -t_len * std::pow(u, 1.18f) + 0.030f * h_scale * std::sin(u * kPi) * (1.0f - 0.62f * u);
+        // Graceful elevated high-ponytail arc peeking naturally behind viewer-right ear/neck (Ref 2 & 3!)
+        const float y_drop = -t_len * std::pow(u, 1.16f) + 0.042f * h_scale * std::sin(u * kPi) * (1.0f - 0.56f * u);
         const float z_out = -(0.026f * std::pow(u, 0.55f) + 0.018f * u) * h_scale;
         const float spread = flare * std::sin(std::min(1.0f, u * 1.25f) * 0.5f * kPi);
-        const float wave_x = std::sin(u * 2.4f * kPi + w_ph) * 0.0065f * h_scale * u + side_peek * std::pow(u, 0.92f);
+        const float wave_x = std::sin(u * 2.4f * kPi + w_ph) * 0.0065f * h_scale * u + side_peek * std::pow(u, 0.78f);
         V3 q = r0 + V3{std::cos(ang) * spread + wave_x, y_drop, z_out + std::sin(ang) * spread * 0.45f};
         if (q.y > head_c.y - 0.13f * h_scale) q = collider.push_outside(q, 0.004f * h_scale);
         spine.push_back(q);

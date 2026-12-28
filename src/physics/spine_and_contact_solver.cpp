@@ -1106,10 +1106,10 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.5f,  0.0f,  0.0f};
     out_euler_deg[3]  = { 2.6f,  0.0f,  0.0f};
     out_euler_deg[4]  = { 3.0f,  0.0f,  0.0f};
-    out_euler_deg[8]  = {-15.0f,-52.0f, 11.0f};  // Left upper arm adducted inward so left fingers clasp bottom-right edge
-    out_euler_deg[9]  = {-15.0f, 48.0f,-10.0f};  // Right upper arm cradling left rim of tilted aluminum clipboard
-    out_euler_deg[10] = {-82.0f,  0.0f,  0.0f};  // Left forearm seated squarely along bottom-center clipboard rim
-    out_euler_deg[11] = {-84.0f,  0.0f,  0.0f};  // Right forearm cradling left side of clipboard (Ref 3!)
+    out_euler_deg[8]  = {-12.0f,-46.0f,  8.0f};  // Left upper arm gently adducted to clasp tilted clipboard bottom edge
+    out_euler_deg[9]  = {-12.0f, 44.0f, -8.0f};  // Right upper arm cradling left rim of tilted aluminum clipboard
+    out_euler_deg[10] = {-78.0f,  0.0f,  0.0f};  // Left forearm seated naturally along bottom-center clipboard rim
+    out_euler_deg[11] = {-80.0f,  0.0f,  0.0f};  // Right forearm cradling left side of clipboard (Ref 3!)
     out_euler_deg[14] = { 0.0f,  1.5f,   1.2f};
     out_euler_deg[15] = { 0.0f, -1.5f,  -1.2f};
     out_euler_deg[16] = { 1.5f,  0.0f,   0.0f};
@@ -1117,21 +1117,22 @@ bool fill_named_body_pose(
     return true;
   }
   if (preset_name == "kira_skatepark_portrait" || preset_name == "kira_ref1" || preset_name == "kira_portrait") {
-    // Phase K1 (#29 Kira Neumann Main Concept Portrait): relaxed athletic skatepark stance, warm buoyant head tilt
-    // (~ -6.8 deg roll + -2.8 deg yaw matching `kira_port_grid.png`!), left hand tucked casually near hip pocket!
-    out_root_rot_deg  = { 0.4f, -1.5f,  0.6f};
+    // Phase K4 (#29 Kira Neumann Main Concept Contrapposto Skater Stance!):
+    // Warm buoyant head tilt (~ -5.2 deg roll), left elbow casually bent outward tucking hand into left denim pocket,
+    // right arm relaxed by hip & walkie-talkie, right knee casually bent over popped skateboard tail!
+    out_root_rot_deg  = { 0.4f, -1.8f,  0.8f};
     out_euler_deg[1]  = { 0.0f, -0.5f, -0.8f};
-    out_euler_deg[2]  = { 0.4f, -0.5f, -1.0f};
-    out_euler_deg[3]  = { 0.6f, -0.8f, -2.2f};
-    out_euler_deg[4]  = { 0.8f, -1.0f, -3.4f};
-    out_euler_deg[8]  = { -4.0f, -8.0f, -6.5f};  // Left arm relaxed toward front denim pocket
-    out_euler_deg[9]  = {  2.0f,  4.0f,  5.5f};  // Right arm relaxed alongside hip & radio
-    out_euler_deg[10] = {-26.0f,  0.0f,  0.0f};
-    out_euler_deg[11] = { -8.0f,  0.0f,  0.0f};
-    out_euler_deg[14] = { -1.5f,  2.0f,  1.6f};
-    out_euler_deg[15] = { -3.0f, -2.5f, -2.0f};
+    out_euler_deg[2]  = { 0.4f, -0.5f, -0.8f};
+    out_euler_deg[3]  = { 0.5f, -0.7f, -1.8f};
+    out_euler_deg[4]  = { 0.7f, -0.9f, -2.6f};
+    out_euler_deg[8]  = {-10.0f,-24.0f,-14.0f};  // Left elbow bent casually outward, hand tucked toward front pocket!
+    out_euler_deg[9]  = {  2.0f,  4.0f,  6.0f};  // Right arm hanging relaxed along hip & clipped walkie-talkie
+    out_euler_deg[10] = {-48.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = { -9.0f,  0.0f,  0.0f};
+    out_euler_deg[14] = { -1.5f,  2.5f,  1.8f};
+    out_euler_deg[15] = {-12.0f, -5.0f, -3.0f};  // Right skater knee casually flexed forward over popped tail
     out_euler_deg[16] = {  2.0f,  0.0f,  0.0f};
-    out_euler_deg[17] = {  4.5f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 18.0f,  0.0f,  0.0f};
     return true;
   }
   if (preset_name == "parkinson_stooped" || preset_name == "parkinson") {

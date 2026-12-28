@@ -415,7 +415,7 @@ void emit_front_plackets_and_vneck(
           const float u = static_cast<float>(k) / static_cast<float>(kLP);
           const float yh = y_lo + (y_hi - y_lo) * u;
           const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
-                                   ? (0.020f * smoothstep01(1.28f, 1.46f, yh))
+                                   ? (0.008f * smoothstep01(1.30f, 1.46f, yh))
                                    : 0.0f;
           const float gap_h = (gs.straight_placket
                                    ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
@@ -443,18 +443,18 @@ void emit_front_plackets_and_vneck(
           for (int k = 0; k <= kAS; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kAS);
             const float yh = 1.18f + u * 0.285f;
-            const float ax_s = 0.128f + 0.016f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+            const float ax_s = 0.168f + 0.014f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
             const float px = sx * ax_s * h_scale;
             const float pz = sample_garment_front_z(dst, px, yh * h_scale, h_scale, 0.105f * h_scale);
             scye.push_back({px, yh * h_scale, pz + 0.0010f * h_scale});
           }
           emit_tube(dst, scye, bind_r, bind_t, 8, false, gs.primary_mat, 2u, bind_ao, true);
-          // Sleek flush shoulder-strap top binding hugging shoulder contour (eliminates bulky horizontal pads!)
+          // Sleek flush shoulder-strap top binding hugging full 10 cm shoulder contour!
           std::vector<V3> sh_bind;
           constexpr int kSB = 6;
           for (int k = 0; k <= kSB; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kSB);
-            const float xh = sx * (gs.front_gap_m + 0.006f + u * (0.128f - (gs.front_gap_m + 0.006f)));
+            const float xh = sx * (gs.front_gap_m + 0.006f + u * (0.168f - (gs.front_gap_m + 0.006f)));
             const float yh = (1.470f - 0.010f * u);
             const float pz = sample_garment_front_z(dst, xh * h_scale, yh * h_scale, h_scale, 0.055f * h_scale);
             sh_bind.push_back({xh * h_scale, yh * h_scale, pz - 0.0016f * h_scale});
@@ -520,28 +520,27 @@ void emit_front_plackets_and_vneck(
     }
   }
 
-  // Crisp Flat Double-Stitched V-Neck Collar Binding (`#07 Hannah` white medical scrub top!)
-  // Ends cleanly beneath vest shoulder straps (`v_top_yh = 1.432f`) & lies ultra-flush against chest fabric!
+  // Phase H17 Crisp Overlapping Flat Double-Stitched V-Neck Collar Band (`#07 Hannah` white medical scrub top!)
   if (gs.emit_vneck_trim && gs.v_neck && !gs.is_lower_garment && !gs.open_front) {
     constexpr int kVT = 12;
     const float v_apex_yh = 1.468f - gs.v_neck_depth_m;
-    const float v_top_yh = 1.432f;
+    const float v_top_yh = 1.454f;
     for (float sx : {-1.0f, 1.0f}) {
       std::vector<V3> trim;
       trim.reserve(kVT + 1);
-      const float x_cross = (sx > 0.0f) ? -0.0018f : 0.0010f;
-      const float z_cross = (sx > 0.0f) ? 0.0005f : 0.0001f;
+      const float x_cross = (sx > 0.0f) ? -0.0024f : 0.0014f;
+      const float z_cross = (sx > 0.0f) ? 0.0008f : 0.0002f;
       for (int k = 0; k <= kVT; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kVT);
         const float yh = v_apex_yh + (v_top_yh - v_apex_yh) * u;
         const float half_w = 0.003f + (yh - v_apex_yh) * 0.41f;
-        const float x = (sx * half_w + x_cross * (1.0f - smoothstep01(0.0f, 0.22f, u))) * h_scale;
+        const float x = (sx * half_w + x_cross * (1.0f - smoothstep01(0.0f, 0.25f, u))) * h_scale;
         const float y = yh * h_scale;
         const float z_fb = na.cz + na.rz + (0.020f - 0.015f * u) * h_scale;
-        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + (0.0005f + z_cross * (1.0f - u)) * h_scale;
+        const float z = sample_garment_front_z(dst, x, y, h_scale, z_fb) + (0.0009f + z_cross * (1.0f - u)) * h_scale;
         trim.push_back({x, y, z});
       }
-      emit_tube(dst, trim, 0.0010f * h_scale, 0.0046f * h_scale, 6, false, gs.primary_mat, 2u, 0.94f, true);
+      emit_tube(dst, trim, 0.0016f * h_scale, 0.0085f * h_scale, 6, false, gs.primary_mat, 2u, 0.96f, true);
     }
   }
 }

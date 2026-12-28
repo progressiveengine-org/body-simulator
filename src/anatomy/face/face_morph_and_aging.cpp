@@ -540,17 +540,35 @@ void FaceHeadState::apply_identity_and_facs_morph() {
   const bool is_kira_1to1   = (parsed_preset && cur_preset == CharacterGenotypePreset::KiraNeumann &&
                                opt.use_preset_identity);
   const bool is_hero_1to1   = (is_hannah_1to1 || is_kira_1to1);
+  // Phase K4 Pre-Morph Raw Surface Normals (`raw_nrm`): disambiguates the exact BFAC0001 stomion contact zone
+  // where upper lip (facing downward `n.y < 0`) and lower lip (facing upward `n.y > 0`) sit within 0.03 mm!
+  // Verified on `bs_face_atlas.bin` -> 0 / 32,976 anterior straddling triangles across |x| < 23.7 mm (100% morph=1)!
+  std::vector<V3> raw_nrm(nv, {0.0f, 0.0f, 0.0f});
+  for (size_t t = 0u; t + 2u < atlas->indices.size(); t += 3u) {
+    const uint32_t a = atlas->indices[t], b = atlas->indices[t + 1u], c = atlas->indices[t + 2u];
+    if (a >= nv || b >= nv || c >= nv) continue;
+    const V3 fn = cross3(pts[b] - pts[a], pts[c] - pts[a]);
+    raw_nrm[a] = raw_nrm[a] + fn;
+    raw_nrm[b] = raw_nrm[b] + fn;
+    raw_nrm[c] = raw_nrm[c] + fn;
+  }
+  for (size_t i = 0; i < nv; ++i) raw_nrm[i] = norm3(raw_nrm[i]);
+
   for (size_t i = 0; i < nv; ++i) {
     V3 p = pts[i];
     if (is_collar_v[i]) continue;
-    // Pre-morph exact BFAC0001 curved stomion lip-parting seam (`-5.42 mm` at midline, rising `+1.15 mm` at
-    // x=12mm, curving `-1.30 mm` at commissures): guarantees AU25/AU26 open the TRUE oral pouch (revealing
-    // `UpperDentition16` cleanly!) instead of stretching the solid upper-lip vermilion downward!
+    // Exact normal-disambiguated BFAC0001 curved stomion lip-parting seam (`-4.95 mm` at midline, rising to `-3.77 mm`
+    // at x=12mm, curving to `-6.25 mm` at commissures): ZERO vertical skin strips across open smiling teeth!
     const float orig_ax = std::fabs(p.x);
+    const float t_sin = clamp01(orig_ax / (0.0195f * h_scale));
+    const float t_lat = clamp01((orig_ax - 0.014f * h_scale) / (0.012f * h_scale));
     const float stom_seam_y = mouth_ctr.y +
-                              (-0.00542f + 0.00115f * std::sin(clamp01(orig_ax / (0.0195f * h_scale)) * kPi) -
-                               0.00130f * smoothstep01(0.015f * h_scale, 0.027f * h_scale, orig_ax)) * h_scale;
-    const bool is_upper_lip_v = (p.y >= stom_seam_y);
+                              (-0.00495f + 0.00110f * std::sin(t_sin * kPi) - 0.00145f * t_lat * t_lat) * h_scale;
+    const float dy_stom = p.y - stom_seam_y;
+    const bool in_stom_band = (std::fabs(dy_stom) < 0.0022f * h_scale &&
+                               (p.z - mouth_ctr.z) > -0.0035f * h_scale &&
+                               orig_ax < 0.024f * h_scale);
+    const bool is_upper_lip_v = in_stom_band ? (raw_nrm[i].y < 0.0f) : (dy_stom >= 0.0f);
     float w_head_zone = 1.0f;
     if (p.y < eye_y - 0.020f * h_scale && !collar_rest_pts.empty()) {
       float best_c2 = collar_fade_max2;

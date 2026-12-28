@@ -36,11 +36,13 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (0.0116f + ac) * hs;
       }
       if (is_hannah_brows || is_kira_brows) {
-        // Straight upward-diagonal European brow: +12.2 mm head -> +19.2 mm outer arch peak -> clean tail!
-        const float diag_rise = (is_kira_brows ? 0.0078f : 0.0074f) * std::sin(std::pow(tb, 0.88f) * kPi * 0.72f);
-        const float tail_hold = 0.0018f * smoothstep01(0.42f, 0.88f, tb) - (is_kira_brows ? 0.0028f : 0.0024f) * smoothstep01(0.76f, 1.0f, tb);
-        const float asym = ((sx_b >= 0.0f) ? 0.00085f : -0.00065f) * std::sin(tb * kPi);
-        return eye_y_ref + ((is_kira_brows ? 0.0126f : 0.0122f) + diag_rise + tail_hold + asym) * hs;
+        // Phase H17/K4 Graceful Arched Feminine European Brow (`v192` 10mm grid + Kira `face 16:9` lock!):
+        // Smooth +14.6 mm medial head rising cleanly to lateral arch peak (+21.6 mm Hannah / +22.2 mm Kira at tb~0.65)
+        // and tapering gracefully DOWNWARD to +15.6 mm pointed outer tail (kills straight blocky medial bars!)
+        const float arch_peak = (is_kira_brows ? 0.0072f : 0.0070f) * std::sin(std::pow(tb, 1.32f) * kPi * 0.94f);
+        const float tail_drop = -(is_kira_brows ? 0.0014f : 0.0012f) * smoothstep01(0.68f, 1.0f, tb);
+        const float asym = ((sx_b >= 0.0f) ? 0.00075f : -0.00055f) * std::sin(tb * kPi);
+        return eye_y_ref + ((is_kira_brows ? 0.0150f : 0.0146f) + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);
@@ -124,16 +126,16 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology && !is_male && (ax_r < 0.0085f * hs || ax_r > max_brow_x * hs)) continue;
         const float ax_01 = clamp01((ax_r - (is_male ? 0.0105f : 0.0085f) * hs) / ((is_male ? 0.0445f : (max_brow_x - 0.0085f)) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
-        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0049f : (is_hannah_brows ? 0.0046f : 0.0041f))) *
-                             (0.94f + (is_male ? 0.12f : 0.14f) * std::sin(ax_01 * kPi * 0.75f)) *
-                             (1.0f - (is_male ? 0.64f : 0.68f) * ax_01 * ax_01) * hs;
+        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0041f : (is_hannah_brows ? 0.0037f : 0.0041f))) *
+                             (0.92f + (is_male ? 0.12f : 0.10f) * std::sin(ax_01 * kPi * 0.75f)) *
+                             (1.0f - (is_male ? 0.64f : 0.76f) * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
-        // Smooth Gaussian perimeter feathering + continuous upward-feathered medial head (eliminates medial gap in 8K Panel 6!)
+        // Smooth Gaussian perimeter feathering + airy upward-feathered medial head (eliminates boxy medial block!)
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
         if (!opt.preserve_morph_topology) {
-          const float v_norm = dy_b / std::max(0.0010f * h_scale, half_h * 1.15f);
-          const float v_edge = (v_norm < 1.20f) ? std::exp(-v_norm * v_norm * (is_male ? 1.65f : 1.95f)) : 0.0f;
-          const float med_fade = (is_male ? 0.05f : 0.54f) + (is_male ? 0.95f : 0.46f) * smoothstep01(0.0f, is_male ? 0.38f : 0.18f, ax_01);
+          const float v_norm = dy_b / std::max(0.0010f * h_scale, half_h * 1.12f);
+          const float v_edge = (v_norm < 1.18f) ? std::exp(-v_norm * v_norm * (is_male ? 1.65f : 2.15f)) : 0.0f;
+          const float med_fade = (is_male ? 0.05f : 0.28f) + (is_male ? 0.95f : 0.72f) * smoothstep01(0.0f, is_male ? 0.38f : 0.24f, ax_01);
           const float tail_fade = (1.0f - (is_male ? 0.56f : 0.62f) * smoothstep01(is_male ? 0.68f : 0.76f, 1.0f, ax_01)) *
                                   (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
                                   (1.0f - 0.32f * ger_thin);
@@ -544,6 +546,8 @@ void HairBuildState::build_vellus_layer() {
           p.z > nose_r.z - 0.022f * h_scale) {
         continue;
       }
+      // Keep central chin tip cleanly clear of long vellus so backlit portraits show silky cheek fuzz, not chin stubble!
+      if (std::fabs(p.x) < 0.036f * h_scale && p.y < mouth_r.y - 0.012f * h_scale) continue;
       vellus_verts.push_back(static_cast<uint32_t>(i));
     }
 
@@ -567,31 +571,31 @@ void HairBuildState::build_vellus_layer() {
                                 ? V3{sx * 0.45f, -0.55f, -0.40f}
                                 : V3{sx * (0.28f + 0.16f * rand_signed(seed + 3u)), -0.82f, -0.35f};
         const V3 tang = norm3(flow_raw - rn * (dot3(flow_raw, rn) * 0.72f) + rn * (is_ear ? 0.36f : 0.24f));
-        const float vlen = (0.0011f + 0.0012f * rand01(seed + 4u)) * (is_ear ? 1.15f : 1.0f) * h_scale;
+        const float vlen = (0.00068f + 0.00065f * rand01(seed + 4u)) * (is_ear ? 1.15f : 1.0f) * h_scale;
 
         vspine.clear();
         vspine.push_back(r0);
-        vspine.push_back(r0 + tang * (vlen * 0.52f) + rn * (0.00018f * h_scale));
-        vspine.push_back(r0 + tang * vlen + V3{0.0f, -0.00020f * h_scale, 0.0f});
+        vspine.push_back(r0 + tang * (vlen * 0.52f) + rn * (0.00012f * h_scale));
+        vspine.push_back(r0 + tang * vlen + V3{0.0f, -0.00012f * h_scale, 0.0f});
 
-        // Ultra-fine 42 um shaft AND overwrite vertex normals with parent skin outward normal `rn` so Pass 2T
+        // Ultra-fine 28 um shaft AND overwrite vertex normals with parent skin outward normal `rn` so Pass 2T
         // `pow(1 - |N.V|, 3.6)` is strictly ZERO front-on and blooms ONLY on backlit 3/4 grazing silhouette rims!
         const size_t nv_before = vellus.normals.size();
         emit_tapered_strand_tube(
-            vellus, vspine, 0.000024f * h_scale, 1.05f, m_vel, 4u, 4u, 1.0f,
+            vellus, vspine, 0.000015f * h_scale, 1.05f, m_vel, 4u, 4u, 1.0f,
             0.30f, 0.96f, rand_signed(seed + 5u) * 0.06f);
-        // Phase H3 Extra Native BVH 22-um Peach-Fuzz Down (triples backlit cheek/jaw halo with zero triangle bloat!)
+        // Phase H3/K4 Extra Native BVH 14-um Whisper-Soft Peach-Fuzz Down (silky backlit halo, zero white stubble!)
         for (int vf = 0; vf < 2; ++vf) {
           const uint32_t vfs = seed ^ static_cast<uint32_t>((vf + 1) * 374761393u);
           const V3 r_ex = f_pos[vi] + jit_u * (rand_signed(vfs + 1u) * 0.0032f * h_scale) +
-                          jit_v * (rand_signed(vfs + 2u) * 0.0032f * h_scale) + rn * (0.00008f * h_scale);
-          const float vl_ex = (0.0010f + 0.0013f * rand01(vfs + 3u)) * h_scale;
+                          jit_v * (rand_signed(vfs + 2u) * 0.0032f * h_scale) + rn * (0.00006f * h_scale);
+          const float vl_ex = (0.00060f + 0.00068f * rand01(vfs + 3u)) * h_scale;
           std::vector<V3> ex_sp{
               r_ex,
-              r_ex + tang * (vl_ex * 0.52f) + rn * (0.00018f * h_scale),
-              r_ex + tang * vl_ex + V3{0.0f, -0.00018f * h_scale, 0.0f},
+              r_ex + tang * (vl_ex * 0.52f) + rn * (0.00011f * h_scale),
+              r_ex + tang * vl_ex + V3{0.0f, -0.00011f * h_scale, 0.0f},
           };
-          emit_native_hair_curve(vellus, ex_sp, 0.000022f * h_scale, m_vel, 4u, 4u, 1.0f,
+          emit_native_hair_curve(vellus, ex_sp, 0.000014f * h_scale, m_vel, 4u, 4u, 1.0f,
                                  0.34f, 0.97f, rand_signed(vfs + 4u) * 0.06f);
         }
         for (size_t ni = nv_before; ni + 2u < vellus.normals.size(); ni += 3u) {

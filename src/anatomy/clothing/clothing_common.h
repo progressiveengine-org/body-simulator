@@ -156,6 +156,7 @@ struct GarmentSpec {
   bool belt_cinch_pleats = false;
   bool ribbed_waist_hem = false;
   bool emit_waistband_hardware = true;
+  bool frayed_denim_hem = false; // Phase K4: Raw cutoff denim shorts ragged fringe hem threads (Kira!)
   float button_ao_01 = 0.86f;
 };
 

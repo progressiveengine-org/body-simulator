@@ -64,10 +64,10 @@ void apply_hannah_1to1_vertex_sculpt(
   p.y += (0.0070f - 0.0008f * chin_v_round) * chin_seat * h_scale;
   p.x -= sx * 0.0044f * chin_seat * smoothstep01(0.012f * h_scale, 0.036f * h_scale, ax) * h_scale;
   p.x += sx * 0.0005f * chin_side_pad * h_scale;
-  // Slender feminine lateral neck taper + subtle anterior sternocleidomastoid sculpting (`dy > 118 mm`)
-  const float neck_slim = smoothstep01(0.114f * h_scale, 0.140f * h_scale, dy_eye) *
-                          smoothstep01(0.022f * h_scale, 0.050f * h_scale, ax) * (1.0f - w_head_zone * 0.30f);
-  p.x -= sx * 0.0054f * neck_slim * h_scale;
+  // Phase H17 Graceful Slender Feminine Lateral Neck Taper (`v192` 10mm grid: ±57 mm -> REF ±50 mm!)
+  const float neck_slim = smoothstep01(0.106f * h_scale, 0.136f * h_scale, dy_eye) *
+                          smoothstep01(0.020f * h_scale, 0.048f * h_scale, ax) * (1.0f - w_head_zone * 0.22f);
+  p.x -= sx * 0.0096f * neck_slim * h_scale;
 
   // 2. Natural Subtle Asymmetric Nasolabial Cheek Roll & Viewer-Right Smile-Dimple Arc (`hannah_8k_4zone_micro_inspect.png`!)
   const float nl_y_hi = (sx > 0.0f) ? 0.082f : 0.070f;
@@ -90,9 +90,9 @@ void apply_hannah_1to1_vertex_sculpt(
                          std::exp(-std::pow((p.y - eye_y) / (0.012f * h_scale), 2.0f)) * ant_mask;
   p.x -= sx * 0.0044f * med_pull * (0.45f + 0.55f * lid_mask) * h_scale;
   p.y -= 0.00085f * med_pull * lid_mask * h_scale;  // Crisp gently downturned medial canthus lacrimal V!
-  p.x += sx * 0.0024f * lat_pull * (0.45f + 0.55f * lid_mask) * h_scale;
+  p.x += sx * 0.0012f * lat_pull * (0.45f + 0.55f * lid_mask) * h_scale;
   const float up_arch = std::exp(-std::pow((ax - (eye_x - 0.0005f * h_scale)) / (0.0110f * h_scale), 2.0f));
-  p.y += (0.00195f * up_arch * w_lid_up + 0.00060f * up_arch * w_lid_lo) * h_scale;
+  p.y += (0.00285f * up_arch * w_lid_up + 0.00050f * up_arch * w_lid_lo) * h_scale;
   // Phase H13 Anatomical Lateral Canthus Upper-Over-Lower Lid Overlap (`eyebrow+rheum_8k.jpg` Panel 2!):
   const float lat_over = smoothstep01(eye_x + 0.007f * h_scale, eye_x + 0.0145f * h_scale, ax) *
                          std::exp(-std::pow((p.y - eye_y) / (0.0075f * h_scale), 2.0f)) * ant_mask;
@@ -142,10 +142,10 @@ void apply_hannah_1to1_vertex_sculpt(
             0.00235f * comm_pkt - 0.00175f * mentolab + 0.00180f * chin_pad) * h_scale;
   }
 
-  // 5. Phase H14/H15 Sculpted Slender Nasal Bridge, Plump Projecting Tip Dome & Subnasal Overhang (+3.8 mm lift!)
+  // 5. Phase H17 Exact 10mm-Grid Nasal Base Height & Slender Alae (`v192` nostrils 2 mm too high & 2.5 mm too wide!)
   const float nose_lift_h = std::exp(-std::pow((dy_eye - 0.044f * h_scale) / (0.018f * h_scale), 2.0f)) *
                             (1.0f - smoothstep01(0.016f * h_scale, 0.034f * h_scale, ax)) * ant_mask;
-  p.y += 0.0038f * nose_lift_h * h_scale;
+  p.y += 0.0020f * nose_lift_h * h_scale;
   const float bridge_slim = std::exp(-std::pow((ax - 0.0082f * h_scale) / (0.0048f * h_scale), 2.0f)) *
                             smoothstep01(0.008f * h_scale, 0.018f * h_scale, dy_eye) *
                             (1.0f - smoothstep01(0.030f * h_scale, 0.040f * h_scale, dy_eye)) * ant_mask;
@@ -154,7 +154,7 @@ void apply_hannah_1to1_vertex_sculpt(
                           smoothstep01(nose_tip.y - 0.010f * h_scale, eye_y + 0.002f * h_scale, p.y) *
                           (1.0f - smoothstep01(eye_y + 0.002f * h_scale, eye_y + 0.016f * h_scale, p.y)) * ant_mask;
   const float tip_bulb  = std::exp(-std::pow(ax / (0.0078f * h_scale), 2.0f)) *
-                          std::exp(-std::pow((dy_eye - 0.038f * h_scale) / (0.0068f * h_scale), 2.0f)) * ant_mask;
+                          std::exp(-std::pow((dy_eye - 0.039f * h_scale) / (0.0068f * h_scale), 2.0f)) * ant_mask;
   // Phase H15 Crisp Subnasal Base Overhang (`dy_eye ~ 47 mm`): tucks columella-philtrum junction inward -1.7 mm
   // so the inferior nasal plane turns physically downward to catch real upper-left skylight shadow!
   const float subnasal_tuck = std::exp(-std::pow(ax / (0.0155f * h_scale), 2.0f)) *
@@ -162,9 +162,9 @@ void apply_hannah_1to1_vertex_sculpt(
   p.z += (0.0032f * nose_proj + 0.00165f * tip_bulb - 0.00170f * subnasal_tuck) * h_scale;
   const float alar_w_fix = std::exp(-std::pow((ax - 0.0155f * h_scale) / (0.0055f * h_scale), 2.0f)) *
                            std::exp(-std::pow((dy_eye - 0.044f * h_scale) / (0.0075f * h_scale), 2.0f)) * ant_mask;
-  p.x += sx * 0.0028f * alar_w_fix * h_scale;
+  p.x += sx * 0.0004f * alar_w_fix * h_scale;
 
-  // 6. Exact 1:1 Ear Seat tucked cleanly with slender cranium (`-3.8 mm` X tuck matching REF silhouette!) & Crown Dome
+  // 6. Phase H17 Exact 10mm-Grid Ear Pinna Tuck (`±77 mm -> REF ±72 mm`) & Lobe Seat (`+52 mm -> REF +46 mm`!)
   //    Include ALL 314 posterior-pinna BFAC0001 vertices (`|x|>71 mm, z=-45..+4 mm`) so rear ear wall moves WITH front ear!
   const float post_ear_w = smoothstep01(0.071f * h_scale, 0.077f * h_scale, ax) *
                            smoothstep01(eye_y - 0.076f * h_scale, eye_y - 0.060f * h_scale, p.y) *
@@ -174,8 +174,8 @@ void apply_hannah_1to1_vertex_sculpt(
   const float w_ear_all = std::max(w_ear, post_ear_w);
   if (w_ear_all > 0.02f) {
     const float ear_lo = (1.0f - smoothstep01(eye_y - 0.048f * h_scale, eye_y - 0.012f * h_scale, p.y)) * w_ear_all;
-    p.y -= (0.0020f * w_ear_all + 0.0034f * ear_lo) * h_scale;
-    p.x -= sx * (0.0038f * w_ear_all + 0.0014f * ear_lo) * h_scale;
+    p.y += (0.0018f * w_ear_all + 0.0026f * ear_lo) * h_scale;
+    p.x -= sx * (0.0068f * w_ear_all + 0.0018f * ear_lo) * h_scale;
   }
   // Phase H15 Exact 1:1 Crown Dome Height (`BFAC0001` scaled skull apex is 123.5 mm above eyes vs REF hair top 116.7 mm!):
   // Compacts upper cranial vault -7.6 mm so bare skull (~115.9 mm) + sleek crown hair (~1.4 mm) locks onto REF 116.7 mm!
@@ -249,7 +249,23 @@ void apply_kira_1to1_vertex_sculpt(
   p.z += 0.00145f * k_oo * h_scale;
   p.y += 0.00145f * k_oo * (0.45f + 0.55f * w_lid_lo) * h_scale;
 
-  // 4. True Open-Mouth Duchenne Smile Framing 6-8 Upper Teeth (`is_upper_lip` exact BFAC0001 stomion seam!):
+  // 4. Phase K4 Clean Ear Pinna Tuck (includes 314 posterior-pinna vertices!) + Smooth Neck Transition!
+  const float k_post_ear = smoothstep01(0.071f * h_scale, 0.077f * h_scale, ax) *
+                           smoothstep01(eye_y - 0.076f * h_scale, eye_y - 0.060f * h_scale, p.y) *
+                           (1.0f - smoothstep01(eye_y + 0.008f * h_scale, eye_y + 0.022f * h_scale, p.y)) *
+                           smoothstep01(head_c.z - 0.052f * h_scale, head_c.z - 0.036f * h_scale, p.z) *
+                           (1.0f - smoothstep01(head_c.z + 0.002f * h_scale, head_c.z + 0.012f * h_scale, p.z));
+  const float k_ear_all = std::max(w_ear, k_post_ear);
+  if (k_ear_all > 0.02f) {
+    const float ear_lo = (1.0f - smoothstep01(eye_y - 0.048f * h_scale, eye_y - 0.012f * h_scale, p.y)) * k_ear_all;
+    p.y += (0.0015f * k_ear_all + 0.0024f * ear_lo) * h_scale;
+    p.x -= sx * (0.0056f * k_ear_all + 0.0018f * ear_lo) * h_scale;
+  }
+  const float k_neck_slim = smoothstep01(0.106f * h_scale, 0.136f * h_scale, dy_eye) *
+                            smoothstep01(0.022f * h_scale, 0.050f * h_scale, ax) * (1.0f - w_head_zone * 0.25f);
+  p.x -= sx * 0.0052f * k_neck_slim * h_scale;
+
+  // 5. True Open-Mouth Duchenne Smile Framing 6-8 Upper Teeth (`is_upper_lip` zero-straddle BFAC0001 seam!):
   //    Pulls upper lip taut straight across gingival line while lower lip curves down cleanly below incisal edge!
   if ((facs.au25_lips_part > 0.18f || facs.au26_jaw_drop > 0.08f) && w_lips > 0.02f) {
     const float smile_w = clamp01(facs.au25_lips_part);

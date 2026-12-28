@@ -410,6 +410,13 @@ bool eval_pt_textile_or_gear_material(
       sp.roughness = 0.44f;
       sp.spec_weight = 0.36f;
       sp.ior = 1.47f;
+    } else if (hit.ao > 0.858f && hit.ao <= 0.895f) {
+      // Phase K4 Warm Caramel Vulcanized Gum-Rubber Skate Sneaker Foxing Sole (Kira Main Concept!)
+      const float rub = tx_vnoise3(hit.pos * 190.0f) - 0.5f;
+      sp.albedo = clamp_v3(V3{0.34f, 0.21f, 0.11f} * (0.90f + 0.18f * rub), 0.08f, 0.58f);
+      sp.roughness = std::clamp(0.58f + 0.08f * rub, 0.44f, 0.72f);
+      sp.spec_weight = 0.28f;
+      sp.ior = 1.46f;
     } else {
       const float grain = tx_vnoise3(hit.pos * 140.0f) - 0.5f;
       sp.albedo = clamp_v3(V3{0.14f, 0.075f, 0.042f} * (0.85f + 0.25f * grain) * (0.75f + 0.25f * hit.ao), 0.01f, 0.45f);

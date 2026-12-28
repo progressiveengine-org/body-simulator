@@ -356,11 +356,14 @@ bool flatten_skeleton(
     const bool has_fib = (p.vertex_fiber_oct.size() == nv * 2u);
     const bool has_uv = (p.vertex_uv.size() == nv * 2u);
     const uint8_t def_m = static_cast<uint8_t>(p.material);
+    const bool skip_horiz_bb = (p.name == "Hair_Scalp" && skel.parts.size() > 1u);
     for (uint32_t i = 0; i < nv; ++i) {
       const float x = p.positions[i * 3u], y = p.positions[i * 3u + 1u], z = p.positions[i * 3u + 2u];
-      bmin[0] = std::min(bmin[0], x); bmax[0] = std::max(bmax[0], x);
+      if (!skip_horiz_bb) {
+        bmin[0] = std::min(bmin[0], x); bmax[0] = std::max(bmax[0], x);
+        bmin[2] = std::min(bmin[2], z); bmax[2] = std::max(bmax[2], z);
+      }
       bmin[1] = std::min(bmin[1], y); bmax[1] = std::max(bmax[1], y);
-      bmin[2] = std::min(bmin[2], z); bmax[2] = std::max(bmax[2], z);
       vpos.push_back(x); vpos.push_back(y); vpos.push_back(z);
       vnrm.push_back(p.normals[i * 3u]); vnrm.push_back(p.normals[i * 3u + 1u]); vnrm.push_back(p.normals[i * 3u + 2u]);
       vmat.push_back(static_cast<float>(has_vm ? p.vertex_material[i] : def_m));

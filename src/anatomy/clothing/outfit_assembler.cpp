@@ -146,7 +146,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         // 1A. Inner solid dark-olive waffle-knit thermal crewneck strictly UNDER white scrub V-neck
         //     (sleek 2.4 mm scooped ribbed collar recessed cleanly inside white V-neck opening -> Ref 2 & 3!)
         GarmentSpec therm_neck{};
-        therm_neck.y_top_h = 1.454f;
+        therm_neck.y_top_h = 1.442f;
         therm_neck.y_bottom_h = 1.348f;
         therm_neck.sleeve_min_y_h = 2.0f;
         therm_neck.offset_m = 0.0018f;
@@ -172,7 +172,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         append_draped_garment(base_mesh, sub, na, therm_slv, h_scale);
 
         // 1C. Crisp trim untucked white short-sleeve V-neck medical scrub tunic (roomy open cuff + living cotton creases!)
-        gs.v_neck = true; gs.v_neck_depth_m = 0.112f;
+        gs.v_neck = true; gs.v_neck_depth_m = 0.118f;
         gs.emit_vneck_trim = true;
         gs.belt_cinch_pleats = true;
         gs.emit_cuff_band = true;
@@ -505,9 +505,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         ls.emit_waistband_hardware = false;
       } else if (outfit == CharacterOutfitPreset::KiraSkaterBlack ||
           outfit == CharacterOutfitPreset::KiraDenimHalter) {
-        // High-waisted frayed denim cutoff shorts (`#10/#11/#21/#22`)
+        // High-waisted frayed denim cutoff shorts (`#10/#11/#21/#22`) with raw white cotton fringe threads!
         ls.y_top_h = 1.020f; ls.y_bottom_h = 0.720f;
         ls.offset_m = 0.0082f; ls.fold_amp_m = 0.0022f;
+        ls.frayed_denim_hem = true;
       } else if (outfit == CharacterOutfitPreset::HannahTrailRunner) {
         // Lightweight athletic white running shorts (`#18`)
         ls.y_top_h = 1.015f; ls.y_bottom_h = 0.700f;
@@ -614,11 +615,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        // Relaxed open slate-navy surgical trauma vest with natural V-tapered collarbone straps & real cloth creases (Ref 2/3!)
-        os.y_bottom_h = 0.960f; os.y_top_h = 1.485f; os.sleeve_min_y_h = 2.0f;
-        os.open_front = true; os.front_gap_m = 0.064f;
+        // Phase H17 Full-Shoulder Slate-Navy Surgical Trauma Vest framing white scrub V-neck cleanly (Ref 2/3!)
+        os.y_bottom_h = 0.960f; os.y_top_h = 1.486f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = true; os.front_gap_m = 0.050f;
         os.straight_placket = true;
-        os.offset_m = 0.0152f;
+        os.offset_m = 0.0156f;
         os.fold_amp_m = 0.0038f;
         os.chest_bridge_01 = 0.96f; os.hang_stiffness = 0.997f;
         os.waist_flare_m = 0.0f; os.hem_flare_m = 0.0f;

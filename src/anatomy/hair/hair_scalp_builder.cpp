@@ -418,12 +418,15 @@ void HairBuildState::build_scalp_layer() {
               // cascade naturally over BOTH shoulders with a tall voluminous left-swept crown wave arch!
               const float left_arch = smoothstep01(0.018f * h_scale, -0.042f * h_scale, root_p.x) *
                                       smoothstep01(head_c.y + 0.015f * h_scale, head_c.y + 0.075f * h_scale, root_p.y);
-              const float crown_loft = (0.0065f + 0.0145f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
-              const float s_wave_lat = std::sin(t * 10.5f + curl_ph) * 0.0125f * smoothstep01(0.18f, 0.72f, t) * h_scale;
-              const float shoulder_flare = side_sign * (0.018f + 0.022f * left_arch) * smoothstep01(0.28f, 0.92f, t) * h_scale;
-              nxt.x += shoulder_flare + s_wave_lat * 0.72f;
-              nxt.z += std::cos(t * 9.5f + curl_ph) * 0.0075f * smoothstep01(0.22f, 0.78f, t) * h_scale +
-                       0.016f * smoothstep01(0.32f, 0.88f, t) * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z)) * h_scale;
+              const float crown_loft = (0.0065f + 0.0125f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
+              // Phase K4 Per-step gentle 2B S-wave & over-shoulder drape (fixes v193 10x accumulated sideways blowout!)
+              const float inv_steps = 1.0f / static_cast<float>(std::max(1, steps));
+              const float s_wave_lat = std::sin(t * 10.5f + curl_ph) * 0.022f * inv_steps * smoothstep01(0.18f, 0.72f, t) * h_scale;
+              const float shoulder_flare = side_sign * (0.026f + 0.022f * left_arch) * inv_steps * smoothstep01(0.24f, 0.90f, t) * h_scale;
+              nxt.x += shoulder_flare + s_wave_lat;
+              nxt.z += (std::cos(t * 9.5f + curl_ph) * 0.014f +
+                        0.024f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z))) *
+                       inv_steps * smoothstep01(0.26f, 0.88f, t) * h_scale;
               if (nxt.y > head_c.y - 0.135f * h_scale) {
                 nxt = collider.push_outside(nxt, lay_clr + crown_loft);
               }
@@ -553,11 +556,11 @@ void HairBuildState::build_scalp_layer() {
           const auto smp = !scalp_samp.empty()
                                ? scalp_samp.sample(seed, f_pos, f_nrm, atlas->follicles.data(), 0u)
                                : SurfaceSample{f_pos[scalp_verts[ui % scalp_verts.size()]], f_nrm[scalp_verts[ui % scalp_verts.size()]], 1.0f, scalp_verts[ui % scalp_verts.size()]};
-          // Set coarse under-volume roots 8.5 mm back behind Hannah's anterior forehead hairline so ONLY ultra-fine
-          // silky feathered strands emerge at the forehead edge (eliminates choppy vertical barcode bangs teeth!)
+          // Set coarse under-volume roots 3.8 mm back behind Hannah's anterior forehead hairline so lush silky
+          // blonde coverage closes vertical pink scalp slits while keeping the hairline edge finely feathered!
           const float front_set_u = is_ponytail_sleek_under
-                                        ? (smoothstep01(head_c.z + 0.024f * h_scale, head_c.z + 0.062f * h_scale, smp.pos.z) *
-                                           (0.0075f + 0.0040f * rand01(seed + 17u)) * h_scale)
+                                        ? (smoothstep01(head_c.z + 0.026f * h_scale, head_c.z + 0.064f * h_scale, smp.pos.z) *
+                                           (0.0036f + 0.0024f * rand01(seed + 17u)) * h_scale)
                                         : 0.0f;
           const V3 up_back_u = norm3(V3{0.0f, 0.42f, -0.90f} - smp.nrm * dot3(V3{0.0f, 0.42f, -0.90f}, smp.nrm));
           V3 rp = (cfg.gather != GatherKind::None || is_kira_waves)
@@ -577,7 +580,7 @@ void HairBuildState::build_scalp_layer() {
             for (int uf = 0; uf < 5; ++uf) {
               const uint32_t us = seed ^ static_cast<uint32_t>((uf + 1) * 2654435761u);
               const float u_ang = static_cast<float>(uf) * (2.0f * kPi / 5.0f) + rand01(us + 1u) * 1.1f;
-              const float u_off = (0.00085f + 0.00155f * rand01(us + 2u)) * h_scale;
+              const float u_off = (0.00115f + 0.00175f * rand01(us + 2u)) * h_scale;
               const float u_r = (0.000095f + 0.000060f * rand01(us + 3u)) * shaft_scale * h_scale;
               for (size_t k = 0; k < spine.size(); ++k) {
                 const V3 tg = norm3((k == 0u) ? (spine[1] - spine[0])

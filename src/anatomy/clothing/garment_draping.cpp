@@ -366,10 +366,10 @@ void append_draped_garment(
       if (yh < gs.sleeve_min_y_h || yh > gs.y_top_h) return false;
       return true;
     }
-    // Tailored vertical sleeveless vest armhole scye: trims deltoid cap cleanly inside `axh <= 0.128..0.144`
-    // so sleeveless utility vests sit sleek & feminine without flaring off shoulder caps!
+    // Phase H17 Full Tailored Sleeveless Vest Shoulder Width (`axh <= 0.168..0.182`):
+    // Matches Hannah Ref 2/3 full 10 cm tactical vest shoulders (eliminates skinny 3 cm suspenders!)
     if (gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop && !gs.apron_bib_cut && yh > 1.15f) {
-      const float max_vest_x = 0.128f + 0.016f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+      const float max_vest_x = 0.168f + 0.014f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
       if (axh > max_vest_x) return false;
     }
     if (is_leg && gs.y_bottom_h > 0.82f) return false;
@@ -384,7 +384,7 @@ void append_draped_garment(
     const float v_drop = gs.v_neck ? 0.026f : 0.024f;
     const float neck_rim_y = 1.468f - front_w * v_drop * (1.0f - smoothstep01(0.45f, 1.18f, r_nk))
                            + 0.032f * smoothstep01(0.92f, 1.24f, r_nk);
-    if (yh > neck_rim_y && r_nk < 1.24f) return false;
+    if (!gs.halter_crop && yh > neck_rim_y && r_nk < 1.24f) return false;
     // Crisp tailored triangular V-neck anterior opening (exposes neat ~7 cm olive thermal triangle inside Hannah's white scrubs!)
     if (gs.v_neck && zh > na.cz / h_scale + 0.012f) {
       const float v_apex_y = 1.468f - gs.v_neck_depth_m;
@@ -409,12 +409,12 @@ void append_draped_garment(
       //   2. Deep center U/V-scoop neckline down to central bow-tie (`yh = 1.255`), framing twin 2.8 cm straps up neck!
       //   3. Small teardrop front keyhole cutout below bow-tie (`yh = 1.192..1.252`)!
       if (yh > 1.18f) {
-        const float max_arm_x = 0.146f - 0.056f * smoothstep01(1.20f, 1.44f, yh);
+        const float max_arm_x = 0.148f - 0.044f * smoothstep01(1.20f, 1.44f, yh);
         if (axh > max_arm_x) return false;
       }
       if (yh > 1.255f) {
         if (zh < 0.012f) return false;
-        const float scoop_in = 0.058f * std::pow(smoothstep01(1.255f, 1.425f, yh), 0.72f);
+        const float scoop_in = 0.044f * std::pow(smoothstep01(1.255f, 1.435f, yh), 0.72f);
         if (axh < scoop_in) return false;
       }
       if (zh > 0.015f && yh > 1.192f && yh < 1.252f) {
@@ -424,9 +424,9 @@ void append_draped_garment(
     }
 
     if (gs.open_front && zh > 0.018f) {
-      // Sleeveless utility vests (Hannah Ref 2/3!) sweep outward into relaxed V-neck shoulder straps over clavicles!
+      // Sleeveless utility vests (Hannah Ref 2/3!) gently frame the white scrub V-neck without drifting off collarbones!
       const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
-                               ? (0.020f * smoothstep01(1.28f, 1.46f, yh))
+                               ? (0.008f * smoothstep01(1.30f, 1.46f, yh))
                                : 0.0f;
       const float gap_h = (gs.straight_placket
                                ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
@@ -686,16 +686,16 @@ void append_draped_garment(
         if (on_bot_hem) p.y = gs.y_bottom_h * h_scale;
         if (!is_arm && gs.open_front && zh > 0.012f && yh < 1.44f && yh >= gs.y_bottom_h - 0.044f) {
           const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
-                                   ? (0.020f * smoothstep01(1.28f, 1.46f, yh))
+                                   ? (0.008f * smoothstep01(1.30f, 1.46f, yh))
                                    : 0.0f;
           const float gap_h = (gs.straight_placket
                                    ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
                                    : (gs.front_gap_m * (0.68f + 0.48f * smoothstep01(1.38f, 0.90f, yh)))) + vest_v;
           if (std::fabs(axh - gap_h) < 0.052f) p.x = sx * gap_h * h_scale;
         } else if (!on_bot_hem && !is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
-                   !gs.apron_bib_cut && yh > 1.15f && axh > 0.100f) {
-          // Razor-smooth vertical sleeveless vest armhole scye edge (eliminates jagged sawtooth vest shoulders!)
-          const float max_vest_x = 0.128f + 0.016f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+                   !gs.apron_bib_cut && yh > 1.15f && axh > 0.115f) {
+          // Razor-smooth vertical sleeveless vest armhole scye matching full 10 cm tailored shoulder width!
+          const float max_vest_x = 0.168f + 0.014f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
           if (std::fabs(axh - max_vest_x) < 0.036f) p.x = sx * max_vest_x * h_scale;
         } else if (!on_bot_hem && !is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.468f - gs.v_neck_depth_m) - 0.015f && yh < 1.478f && axh < 0.140f) {
           const float v_apex_y = 1.468f - gs.v_neck_depth_m;
@@ -728,7 +728,7 @@ void append_draped_garment(
     if (std::fabs(yh - gs.y_bottom_h) < 0.020f) p.y = gs.y_bottom_h * h_scale;
     if (gs.open_front && p.z > 0.012f * h_scale && yh < 1.44f) {
       const float vest_v = (gs.sleeve_min_y_h >= 1.9f && gs.straight_placket)
-                               ? (0.020f * smoothstep01(1.28f, 1.46f, yh))
+                               ? (0.008f * smoothstep01(1.30f, 1.46f, yh))
                                : 0.0f;
       const float gap_h = (gs.straight_placket
                                ? (gs.front_gap_m * (0.92f + 0.12f * smoothstep01(1.38f, 0.92f, yh)))
@@ -1197,6 +1197,37 @@ void append_draped_garment(
       // Vertex AO sentinel `0.73` activates authentic 2x2 radial knit ribbing on Lukas's sweater hem!
       emit_tube(dst, hem_ring, 0.0046f * h_scale, 0.0165f * h_scale, 8, true, gs.primary_mat, 1u, 0.73f);
     }
+  }
+
+  // Phase K4 Raw Cutoff Denim Fringe Threads (`frayed_denim_hem` on Kira's light-wash denim shorts!)
+  if (gs.is_lower_garment && gs.frayed_denim_hem) {
+    const uint8_t m_fringe = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
+    const float y_hem = gs.y_bottom_h * h_scale;
+    std::vector<size_t> hem_l, hem_r;
+    for (size_t li = 0u; li < lnv; ++li) {
+      if (!is_open_edge[li]) continue;
+      if (std::fabs(cur_p[li].y - y_hem) < 0.018f * h_scale) {
+        if (cur_p[li].x >= 0.0f) hem_l.push_back(li);
+        else hem_r.push_back(li);
+      }
+    }
+    auto emit_leg_fringe = [&](const std::vector<size_t>& pool, uint8_t j_leg) {
+      if (pool.size() < 4u) return;
+      const size_t step = std::max<size_t>(1u, pool.size() / 22u);
+      for (size_t k = 0u; k < pool.size(); k += step) {
+        const size_t li = pool[k];
+        const V3 p0 = cur_p[li];
+        const float h_hash = std::fabs(std::sin(static_cast<float>(k * 37u + 13u) * 12.9898f) * 43758.5453f);
+        const float f01 = h_hash - std::floor(h_hash);
+        const float flen = (0.0055f + 0.0065f * f01) * h_scale;
+        const float sway = ((k % 2u == 0u) ? 1.0f : -1.0f) * (0.0012f + 0.0018f * f01) * h_scale;
+        emit_cylinder(dst, p0 + V3{0.0f, 0.0015f * h_scale, 0.0008f * h_scale},
+                      p0 + V3{sway, -flen, 0.0016f * h_scale},
+                      0.0011f * h_scale, 0.0005f * h_scale, 5, true, m_fringe, j_leg, 0.90f);
+      }
+    };
+    emit_leg_fringe(hem_l, 14u);
+    emit_leg_fringe(hem_r, 15u);
   }
 
   // Emit sculpted tailored 3D front plackets, coat buttons & buttonholes, V-neck binding, collar & trouser waistband!

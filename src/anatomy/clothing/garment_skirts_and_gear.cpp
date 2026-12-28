@@ -332,7 +332,12 @@ void emit_footwear_variant(
     if (p.name == "Skin_Feet" && !p.positions.empty()) { feet = &p; break; }
   }
   const bool is_trail = (style == FootwearStyle::TrailRunningShoes);
-  const uint8_t midsole_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);  // Crisp white/off-white foxing sole!
+  // Phase K4: Cream suede skate sneakers (`ClothLayer3Accent`) wear classic warm caramel gum-rubber foxing soles!
+  const bool is_gum_sole_skate = (style == FootwearStyle::LowTopSneakersWithCrewSocks &&
+                                  upper_mat == static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent));
+  const uint8_t midsole_mat = is_gum_sole_skate
+                                  ? static_cast<uint8_t>(BoneMaterialKind::GearLeather)
+                                  : static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
   const uint8_t tread_mat = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
 
   for (int side = 0; side < 2; ++side) {
@@ -385,9 +390,9 @@ void emit_footwear_variant(
 
     // 1. Outsole tread + crisp white vulcanized foxing / cushioned athletic midsole!
     const uint32_t sb = static_cast<uint32_t>(dst.positions.size() / 3u);
-    eval_ring(y_ground, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.04f, 0.25f, 0.44f, tread_mat);
-    eval_ring(y_ground + 0.006f * h_scale, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.05f, 0.25f, 0.88f, midsole_mat);
-    eval_ring(y_sole, z1, z0, 1.03f, 0.25f, 0.92f, midsole_mat);
+    eval_ring(y_ground, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.04f, 0.25f, is_gum_sole_skate ? 0.865f : 0.44f, tread_mat);
+    eval_ring(y_ground + 0.006f * h_scale, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.05f, 0.25f, is_gum_sole_skate ? 0.872f : 0.88f, midsole_mat);
+    eval_ring(y_sole, z1, z0, 1.03f, 0.25f, is_gum_sole_skate ? 0.878f : 0.92f, midsole_mat);
     for (int r = 0; r < 2; ++r) {
       for (int s = 0; s < kS; ++s) {
         const uint32_t sn = static_cast<uint32_t>((s + 1) % kS);

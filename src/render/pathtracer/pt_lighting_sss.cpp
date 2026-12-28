@@ -149,9 +149,9 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       zenith  = {0.48f, 0.70f, 1.04f};
       horizon = {0.98f, 0.98f, 0.96f};
       ground  = {0.26f, 0.24f, 0.20f};
-      sun_col = {16.5f, 14.0f, 10.6f};
+      sun_col = {17.0f, 15.6f, 13.6f};
       sun_sharp = 76.0f;
-      sky_gain = 0.56f;
+      sky_gain = 0.58f;
       break;
     case PtHdriPreset::OvercastDaylight:
     default:
@@ -266,10 +266,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       rad = {4.15f, 4.35f, 4.65f};
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K3 Side-raking summer sunlight disk from viewer-LEFT (-X) -> 1.6:1 sunlit cheek & crisp shadow modeling!
+      // Phase K4 Clean Neutral-Warm Afternoon Sun Disk (`5400K`) -> luminous rosy-peach sunlit cheek `(229,170,157)`!
       key_local = norm3({-0.76f, 0.42f, 0.49f});
       cone_rad = 0.082f;
-      rad = {275.0f, 224.0f, 166.0f};
+      rad = {298.0f, 268.0f, 232.0f};
       break;
     case PtHdriPreset::OvercastDaylight:
     default:

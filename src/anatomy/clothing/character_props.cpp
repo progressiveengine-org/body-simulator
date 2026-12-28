@@ -960,29 +960,47 @@ void emit_character_signature_props(
         // Phase K1/K2: Crisp white central keyhole bow-tie knot & hanging loops + canvas D-ring belt on denim shorts!
         if (outfit == CharacterOutfitPreset::KiraDenimHalter) {
           emit_waist_belt_over_garments(props, sub, &low_mesh, &out_mesh, h_scale, 0.995f, 0.0055f, false, false);
-          const uint8_t tie_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
-          const float by = 1.258f * h_scale;
-          const float bz = live_z_wide(0.0f, 1.258f, 0.009f);
+          const uint8_t tie_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
+          // Phase K4 Seamless Ribbed White Halter Neck-Wrap Ribbon connecting both front strap tops cleanly around nape!
+          {
+            std::vector<V3> h_neck;
+            constexpr int kHN = 22;
+            for (int k = 0; k <= kHN; ++k) {
+              const float u = static_cast<float>(k) / static_cast<float>(kHN);
+              // Sweeps from right clavicle (-X) UP & AROUND back of neck -> down to left clavicle (+X)
+              const float ang = -0.34f * kPi + u * 1.68f * kPi;  // -61 deg -> +180 deg (nape) -> +241 deg
+              const float r_x = (na.rx + 0.011f * h_scale) * (1.0f + 0.10f * std::pow(std::fabs(u - 0.5f) * 2.0f, 2.0f));
+              const float r_z = na.rz + 0.012f * h_scale;
+              const float end_drop = std::pow(std::fabs(u - 0.5f) * 2.0f, 2.2f);
+              const float px = na.cx + std::sin(ang) * r_x;
+              const float py = (na.y_base + 0.022f * h_scale) - 0.048f * end_drop * h_scale;
+              const float pz = na.cz + std::cos(ang) * r_z + 0.012f * end_drop * h_scale;
+              h_neck.push_back({px, py, pz});
+            }
+            emit_tube(props, h_neck, 0.0042f * h_scale, 0.0165f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
+          }
+          // Refined flush central bow-tie knot & soft slender dangling white drawcords at keyhole apex!
+          const float by = 1.252f * h_scale;
+          const float bz = live_z_wide(0.0f, 1.252f, 0.004f);
           emit_box(props, {0.0f, by, bz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                   {0.008f * h_scale, 0.006f * h_scale, 0.006f * h_scale}, tie_mat, 2u, 0.90f);
+                   {0.0055f * h_scale, 0.0048f * h_scale, 0.0042f * h_scale}, tie_mat, 2u, 0.92f);
           for (float sx_b : {-1.0f, 1.0f}) {
             std::vector<V3> loop_pts;
             for (int k = 0; k <= 8; ++k) {
               const float a = static_cast<float>(k) / 8.0f * kPi;
               loop_pts.push_back({
-                  sx_b * (0.005f + 0.020f * std::sin(a)) * h_scale,
-                  by + (0.004f - 0.026f * std::pow(static_cast<float>(k) / 8.0f, 1.1f)) * h_scale,
-                  bz + (0.004f * std::sin(a)) * h_scale,
+                  sx_b * (0.004f + 0.014f * std::sin(a)) * h_scale,
+                  by + (0.003f - 0.020f * std::pow(static_cast<float>(k) / 8.0f, 1.1f)) * h_scale,
+                  bz + (0.0028f * std::sin(a)) * h_scale,
               });
             }
-            emit_tube(props, loop_pts, 0.0032f * h_scale, 0.0028f * h_scale, 6, false, tie_mat, 2u, 0.90f, true);
-            // Phase K3 Slender hanging white knit tie-front halter drawcords trailing below keyhole knot!
+            emit_tube(props, loop_pts, 0.0020f * h_scale, 0.0018f * h_scale, 6, false, tie_mat, 2u, 0.92f, true);
             const std::vector<V3> cord_pts{
-                {sx_b * 0.004f * h_scale, by - 0.004f * h_scale, bz + 0.002f * h_scale},
-                {sx_b * 0.009f * h_scale, by - 0.038f * h_scale, bz + 0.003f * h_scale},
-                {sx_b * 0.013f * h_scale, by - 0.072f * h_scale, bz + 0.001f * h_scale},
+                {sx_b * 0.003f * h_scale, by - 0.004f * h_scale, bz + 0.0015f * h_scale},
+                {sx_b * 0.007f * h_scale, by - 0.036f * h_scale, bz + 0.0022f * h_scale},
+                {sx_b * 0.010f * h_scale, by - 0.068f * h_scale, bz + 0.0010f * h_scale},
             };
-            emit_tube(props, cord_pts, 0.0024f * h_scale, 0.0022f * h_scale, 6, false, tie_mat, 2u, 0.88f, true);
+            emit_tube(props, cord_pts, 0.0016f * h_scale, 0.0015f * h_scale, 6, false, tie_mat, 2u, 0.90f, true);
           }
           // Silver aluminum carabiner ring clipping matte-black hip radio to right denim belt loop!
           emit_cylinder(props, kp + V3{0.012f * h_scale, 0.034f * h_scale, 0.004f * h_scale},
