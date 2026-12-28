@@ -637,8 +637,11 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         sp.bump_n = norm3(hit.n_shade - t_e * (du * bowl + (h_px - h_mx) * fib_w) -
                           b_e * (dv * bowl + (h_py - h_my) * fib_w));
       }
-      sp.roughness = 0.42f + (0.14f - 0.42f) * scl_blend;
-      sp.spec_weight = 0.06f + (0.04f - 0.06f) * scl_blend;
+      // Phase H31 Physical Submerged-Aqueous Iris Stroma: iris collagen sits submerged in aqueous humor (IOR 1.336),
+      // so internal stroma-aqueous Fresnel F0 ~ 0.0003 (zero air-interface white firefly speckles inside the iris;
+      // crisp corneal window catchlights come purely from the outer CorneaRefractiveDome precorneal lipid film!)
+      sp.roughness = 0.48f + (0.14f - 0.48f) * scl_blend;
+      sp.spec_weight = 0.005f + (0.04f - 0.005f) * scl_blend;
     } else {
       const float ang = std::atan2(dv, du);
       const float fibers = 0.5f + 0.35f * std::sin(ang * 38.0f + r_norm * 6.0f) + 0.15f * std::cos(ang * 74.0f - r_norm * 12.0f);
@@ -729,9 +732,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);
       }
       if (is_lash > 0.01f) {
-        // Phase H20 Natural Phenotype-Calibrated Eyelashes: crisp dark espresso on brunettes (Kira!),
-        // softer natural medium-dark ash-brown on Scandinavian blondes (Hannah `eyebrow_original_crop_2k` Panel 1!)
-        const V3 dark_lash = lerp3(V3{0.014f, 0.011f, 0.009f}, V3{0.048f, 0.036f, 0.026f}, ash_blonde);
+        // Phase H20/H31 Natural Phenotype-Calibrated Eyelashes: crisp jet-espresso on brunettes (Kira!) and
+        // cool dark ash-charcoal on fair blondes (Hannah `eyebrow_original_crop_2k` — eliminates warm ginger lash haze!)
+        const V3 dark_lash = lerp3(V3{0.012f, 0.010f, 0.009f}, V3{0.022f, 0.019f, 0.017f}, ash_blonde);
         jittered = lerp3(jittered, dark_lash, is_lash);
       }
       sp.albedo = clamp_v3(jittered, 0.008f, 0.90f);
@@ -795,19 +798,19 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float tooth_phase = ax_t / (0.0076f - 0.0012f * smoothstep01(0.006f, 0.024f, ax_t));
     const float frac_t = tooth_phase - std::floor(tooth_phase);
     const float sep_d = std::min(frac_t, 1.0f - frac_t);
-    // Phase K12 Living Warm Translucent Natural Ivory Enamel (`{0.76,0.68,0.56}` -> matches Kira 2K smile 1:1!)
-    const float interdental_ao = 1.0f - 0.065f * std::exp(-std::pow(sep_d / 0.038f, 2.0f));
-    const float buccal_corridor = 1.0f - 0.48f * smoothstep01(0.013f, 0.034f, ax_t);
-    const float cervical_sh = 0.74f + 0.26f * smoothstep01(0.32f, -0.22f, hit.n_shade.y);
-    const float tooth_ao = (0.66f + 0.34f * clamp01(hit.ao)) * interdental_ao * buccal_corridor * cervical_sh;
+    // Phase K12/K18 Living Warm Translucent Natural Ivory Enamel (`{0.66,0.57,0.45}..{0.74,0.66,0.55}` -> matches Kira 2K smile!)
+    const float interdental_ao = 1.0f - 0.115f * std::exp(-std::pow(sep_d / 0.042f, 2.0f));
+    const float buccal_corridor = 1.0f - 0.50f * smoothstep01(0.013f, 0.034f, ax_t);
+    const float cervical_sh = 0.72f + 0.28f * smoothstep01(0.32f, -0.22f, hit.n_shade.y);
+    const float tooth_ao = (0.64f + 0.36f * clamp01(hit.ao)) * interdental_ao * buccal_corridor * cervical_sh;
     const float incisal_w = smoothstep01(-0.20f, 0.55f, -hit.n_shade.y);
-    const V3 enamel_base = lerp3({0.75f, 0.67f, 0.55f}, {0.81f, 0.74f, 0.64f}, incisal_w * 0.48f);
+    const V3 enamel_base = lerp3({0.66f, 0.57f, 0.45f}, {0.74f, 0.66f, 0.55f}, incisal_w * 0.52f);
     sp.cls = BsdfClass::WetMucosa;
-    sp.albedo = clamp_v3(enamel_base * tooth_ao, 0.06f, 0.84f);
-    sp.roughness = 0.11f;
-    sp.clearcoat_weight = 0.90f;
-    sp.clearcoat_rough = 0.028f;
-    sp.spec_weight = 0.54f;
+    sp.albedo = clamp_v3(enamel_base * tooth_ao, 0.06f, 0.78f);
+    sp.roughness = 0.14f;
+    sp.clearcoat_weight = 0.72f;
+    sp.clearcoat_rough = 0.042f;
+    sp.spec_weight = 0.42f;
     sp.ior = 1.62f;
     return sp;
   }

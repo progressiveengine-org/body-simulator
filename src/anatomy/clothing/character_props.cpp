@@ -1009,11 +1009,10 @@ void emit_character_signature_props(
             std::vector<V3> h_neck;
             const float y_join = (na.y_base / std::max(0.1f, h_scale)) - 0.008f;
             const float x_join = (na.rx / std::max(0.1f, h_scale)) * 0.88f;
-            // Phase K16 True Inward-Converging V-Neck Halter Straps (`xh = 0.088 -> x_join` around neck sides,
-            // replacing vertical overall-suspender straps with authentic teardrop halter neckline from Ref 1 & 2!)
+            // Phase K18 Tight Converging Teardrop Halter Straps (`xh = 0.074 -> x_join * 0.78` hugging sides of neck!)
             for (int s_i = 0; s_i < 8; ++s_i) {
               const float u = static_cast<float>(s_i) / 8.0f;
-              const float xh = 0.084f + (x_join * 0.90f - 0.084f) * std::pow(u, 0.85f);
+              const float xh = 0.074f + (x_join * 0.78f - 0.074f) * std::pow(u, 0.85f);
               const float yh = 1.326f + (y_join - 1.326f) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0046f)});
             }
@@ -1032,7 +1031,7 @@ void emit_character_signature_props(
             // Right front descending strap
             for (int s_i = 1; s_i <= 8; ++s_i) {
               const float u = static_cast<float>(s_i) / 8.0f;
-              const float xh = -x_join * 0.90f + (-0.084f + x_join * 0.90f) * std::pow(u, 1.15f);
+              const float xh = -x_join * 0.78f + (-0.074f + x_join * 0.78f) * std::pow(u, 1.15f);
               const float yh = y_join + (1.326f - y_join) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0046f)});
             }

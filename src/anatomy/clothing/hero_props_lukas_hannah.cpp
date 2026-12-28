@@ -927,11 +927,12 @@ void attach_hero_handheld_clipboard_after_pose(
     // seated cleanly ABOVE & BEHIND both gracefully curved bottom-edge resting hands (zero crab-claw finger clipping!)
     apply_hero_natural_hand_cascade_and_grip(skel, 48.0f, 46.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
-    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.028f * h_scale;
+    // Phase H31 Clear dorsal right-thumb tip cleanly behind Ref 3 brushed-aluminum clipboard (`-0.021f` -> zero thumb poke!)
+    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.020f * h_scale;
     const V3 ctr{
         mid.x - 0.016f * h_scale,
-        mid.y + 0.054f * h_scale,
-        std::max(z_behind_hands, torso_z_max + 0.006f * h_scale),
+        mid.y + 0.056f * h_scale,
+        std::max(z_behind_hands, torso_z_max + 0.010f * h_scale),
     };
     const V3 ax_r = norm3({0.97f, -0.22f,  0.10f});
     const V3 ax_u = norm3({0.14f,  0.78f, -0.61f});

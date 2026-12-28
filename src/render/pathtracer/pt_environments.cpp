@@ -633,36 +633,34 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   }
   // Phase K17 Lower distant concrete quarter-pipe bank (`+0.90 m`) so Bavarian village houses sit cleanly in view!
   add_box(out, -14.0f, floor_y, -7.8f, 14.0f, floor_y + 0.90f, -5.6f, kSkateparkConcrete, 0.5f, 0.92f);
-  // Phase K17 Sunlit Bavarian Valley Village (`z = -26..-31 m`, white stucco walls + terracotta roofs + solar panels
-  // clearly visible around Kira's waist-to-shoulder horizon matching Main Concept Ref 1!)
-  const float hx_pos[6] = {-9.2f, -5.0f, -1.6f, 2.2f, 5.8f, 9.6f};
+  // Phase K18 Distant Sunlit Bavarian Valley Village (`z = -35..-40 m`, delicate telephoto townhouse scale with warm
+  // cream-ivory stucco walls, recessed windows, steep terracotta gabled roofs & solar arrays — Ref 1 1:1!)
+  const float hx_pos[6] = {-11.2f, -6.2f, -1.8f, 2.8f, 7.2f, 11.8f};
   for (int hi = 0; hi < 6; ++hi) {
     const float hx = hx_pos[hi];
-    const float hz = -27.2f - static_cast<float>(hi % 2) * 3.2f;
-    const float hw = 1.65f;
-    const float hy0 = floor_y - 0.12f;
-    const float hh = 2.55f + static_cast<float>(hi % 3) * 0.32f;
-    add_box(out, hx - hw, hy0, hz - 3.0f, hx + hw, hy0 + hh, hz, kConcreteFacade, 0.94f);
+    const float hz = -35.8f - static_cast<float>(hi % 2) * 3.8f;
+    const float hw = 1.48f;
+    const float hy0 = floor_y + 0.10f;
+    const float hh = 2.18f + static_cast<float>(hi % 3) * 0.28f;
+    add_box(out, hx - hw, hy0, hz - 2.8f, hx + hw, hy0 + hh, hz, kClinicWall, 0.92f);
     // Warm terracotta gabled roof planes + German photovoltaic solar panel arrays (Main Concept!)
-    add_quad(out, {hx - hw - 0.25f, hy0 + hh, hz + 0.20f}, {hx + hw + 0.25f, hy0 + hh, hz + 0.20f},
-             {hx + hw + 0.25f, hy0 + hh + 1.48f, hz - 1.5f}, {hx - hw - 0.25f, hy0 + hh + 1.48f, hz - 1.5f},
+    add_quad(out, {hx - hw - 0.22f, hy0 + hh, hz + 0.18f}, {hx + hw + 0.22f, hy0 + hh, hz + 0.18f},
+             {hx + hw + 0.22f, hy0 + hh + 1.32f, hz - 1.4f}, {hx - hw - 0.22f, hy0 + hh + 1.32f, hz - 1.4f},
              kTerracottaRoof, 3.0f, 2.0f, 0.94f);
     if (hi == 1 || hi == 2 || hi == 4) {
-      add_quad(out, {hx - hw * 0.68f, hy0 + hh + 0.24f, hz + 0.04f},
-               {hx + hw * 0.68f, hy0 + hh + 0.24f, hz + 0.04f},
-               {hx + hw * 0.68f, hy0 + hh + 1.18f, hz - 1.04f},
-               {hx - hw * 0.68f, hy0 + hh + 1.18f, hz - 1.04f},
+      add_quad(out, {hx - hw * 0.64f, hy0 + hh + 0.22f, hz + 0.04f},
+               {hx + hw * 0.64f, hy0 + hh + 0.22f, hz + 0.04f},
+               {hx + hw * 0.64f, hy0 + hh + 1.06f, hz - 0.98f},
+               {hx - hw * 0.64f, hy0 + hh + 1.06f, hz - 0.98f},
                kFacadeWindowGlass, 4.0f, 2.0f, 0.88f);
-      add_box(out, hx - hw * 0.70f, hy0 + hh + 0.21f, hz + 0.02f,
-              hx + hw * 0.70f, hy0 + hh + 0.27f, hz + 0.08f, kClinicStainless, 0.85f);
     }
-    for (float wx : {-0.82f, 0.0f, 0.82f}) {
-      add_quad(out, {hx + wx - 0.24f, hy0 + 1.38f, hz + 0.03f}, {hx + wx + 0.24f, hy0 + 1.38f, hz + 0.03f},
-               {hx + wx + 0.24f, hy0 + 2.08f, hz + 0.03f}, {hx + wx - 0.24f, hy0 + 2.08f, hz + 0.03f},
+    for (float wx : {-0.72f, 0.0f, 0.72f}) {
+      add_quad(out, {hx + wx - 0.20f, hy0 + 1.18f, hz + 0.03f}, {hx + wx + 0.20f, hy0 + 1.18f, hz + 0.03f},
+               {hx + wx + 0.20f, hy0 + 1.80f, hz + 0.03f}, {hx + wx - 0.20f, hy0 + 1.80f, hz + 0.03f},
                kFacadeWindowGlass, 1.0f, 1.0f, 0.72f);
     }
   }
-  // Phase K14 Photorealistic Organic Multi-Branch Bavarian Summer Deciduous Trees (2,200 slender tilted leaf blades
+  // Phase K14 Photorealistic Organic Multi-Branch Bavarian Summer Deciduous Trees (3,400 slender tilted leaf blades
   // clustered into 8 irregular airy crown sub-lobes — kills v201 giant Minecraft voxel blocks!)
   auto add_summer_tree = [&](float tx, float tz, float th, float trad, uint32_t tseed) {
     uint32_t ts = tseed;
@@ -715,27 +713,27 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   add_summer_tree(-4.5f, -20.5f, 5.4f, 2.2f, 0x715Bu);
   add_summer_tree( 5.4f, -19.5f, 5.8f, 2.3f, 0x716Cu);
   add_summer_tree( 8.4f, -15.5f, 6.0f, 2.4f, 0x717Du);
-  // Phase K17 Organic Multi-Layered Bavarian Forested Hillside Ridge (replaces flat single-quad green wedge!)
-  // Rising diagonally on viewer-right (`x = -2..+26 m`) behind the terracotta-roof village with dark pine canopy clusters!
-  add_quad(out, {-34.0f, floor_y - 0.6f, -40.5f}, {34.0f, floor_y - 0.6f, -40.5f},
-           {34.0f, floor_y + 8.8f, -40.5f}, {-34.0f, floor_y + 1.6f, -40.5f}, kBirchFoliage, 0.035f, 1.0f, 0.44f);
+  // Phase K18 Natural Forested Bavarian Mountain Ridge (fine feathery 9-16 cm pine-needle diamonds — kills v204 blocky squares!)
+  add_quad(out, {-36.0f, floor_y - 0.6f, -46.0f}, {36.0f, floor_y - 0.6f, -46.0f},
+           {36.0f, floor_y + 9.2f, -46.0f}, {-36.0f, floor_y + 1.4f, -46.0f}, kBirchFoliage, 0.032f, 1.0f, 0.42f);
   {
     uint32_t rs = 0x91827u;
-    for (int ri = 0; ri < 14; ++ri) {
-      const float rx = -10.0f + static_cast<float>(ri) * 2.15f;
-      const float rfrac = std::clamp((rx + 34.0f) / 68.0f, 0.0f, 1.0f);
-      const float ry_top = floor_y + 1.6f + 7.2f * rfrac + (env_rand(rs) - 0.4f) * 0.85f;
-      const float rz = -38.8f + (env_rand(rs) - 0.5f) * 1.4f;
-      for (int li = 0; li < 90; ++li) {
+    for (int ri = 0; ri < 22; ++ri) {
+      const float rx = -14.0f + static_cast<float>(ri) * 1.55f;
+      const float rfrac = std::clamp((rx + 36.0f) / 72.0f, 0.0f, 1.0f);
+      const float ry_top = floor_y + 1.5f + 7.6f * rfrac + std::sin(rx * 0.45f) * 0.45f + (env_rand(rs) - 0.4f) * 0.55f;
+      const float rz = -44.2f + (env_rand(rs) - 0.5f) * 1.6f;
+      for (int li = 0; li < 110; ++li) {
         const float a1 = env_rand(rs) * 6.2831853f;
-        const float rr = (0.35f + 1.45f * std::sqrt(env_rand(rs)));
-        const float lx = rx + std::cos(a1) * rr * 1.15f;
-        const float ly = ry_top - 0.65f + std::sin(a1) * rr * 0.75f;
-        const float lz = rz + (env_rand(rs) - 0.5f) * 1.1f;
-        const float sz = 0.26f + 0.24f * env_rand(rs);
-        add_quad(out, {lx - sz, ly - sz * 0.6f, lz}, {lx + sz, ly - sz * 0.4f, lz},
-                 {lx + sz * 0.7f, ly + sz * 0.9f, lz}, {lx - sz * 0.8f, ly + sz * 0.7f, lz},
-                 kBirchFoliage, 0.02f + 0.14f * env_rand(rs), 1.0f, 0.36f + 0.16f * env_rand(rs));
+        const float rr = (0.18f + 1.15f * std::sqrt(env_rand(rs)));
+        const float lx = rx + std::cos(a1) * rr * 1.10f;
+        const float ly = ry_top - 0.45f + std::sin(a1) * rr * 0.68f;
+        const float lz = rz + (env_rand(rs) - 0.5f) * 0.9f;
+        const float w_d = 0.09f + 0.07f * env_rand(rs);
+        const float h_d = w_d * (1.45f + 0.55f * env_rand(rs));
+        add_quad(out, {lx, ly - h_d, lz}, {lx + w_d, ly, lz},
+                 {lx, ly + h_d, lz}, {lx - w_d, ly, lz},
+                 kBirchFoliage, 0.018f + 0.13f * env_rand(rs), 1.0f, 0.34f + 0.18f * env_rand(rs));
       }
     }
   }

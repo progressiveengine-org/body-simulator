@@ -408,7 +408,7 @@ void append_draped_garment(
       //   2. Smooth deep rounded U-scoop neckline (`yh = 1.250..1.398`) & petite oval center keyhole below bow!
       if (yh > 1.18f) {
         const float u_arm = smoothstep01(1.22f, 1.402f, yh);
-        const float max_arm_x = 0.164f - 0.072f * std::pow(u_arm, 1.35f);
+        const float max_arm_x = 0.164f - 0.088f * std::pow(u_arm, 1.22f);
         if (axh > max_arm_x) return false;
       }
       if (yh > 1.398f) return false;  // Seamless hand-off into smooth 3D ribbed halter straps over collarbones & nape!
@@ -452,7 +452,7 @@ void append_draped_garment(
     // anatomical sub-pubic crotch fork (`0.785` trousers, `0.792` cutoff shorts) so Hannah's white scrub trousers,
     // Lukas's jeans & Kira's denim shorts form two distinct thigh legs instead of a solid unsplit skirt/apron!
     if (gs.is_lower_garment) {
-      const float y_fork = gs.frayed_denim_hem ? 0.792f : 0.785f;
+      const float y_fork = gs.frayed_denim_hem ? 0.798f : 0.795f;
       const float y_avg = (sub.pos[a].y + sub.pos[b].y + sub.pos[c].y) / (3.0f * h_scale);
       if (y_avg < y_fork) {
         const bool any_l = is_left_leg_j(sub.jid_a[a]) || is_left_leg_j(sub.jid_a[b]) || is_left_leg_j(sub.jid_a[c]);
@@ -1095,7 +1095,7 @@ void append_draped_garment(
       const bool skip_collar = (!gs.is_lower_garment && gs.collar_style != CollarStyle::None && edge_ym > 1.38f && edge_ax < 0.145f);
       const bool skip_placket = (!gs.is_lower_garment && gs.open_front && edge_zm > 0.01f && edge_ym > gs.y_bottom_h + 0.015f);
       const bool skip_vneck = (!gs.is_lower_garment && gs.v_neck && edge_zm > 0.01f && edge_ym > 1.32f && edge_ax < 0.12f);
-      if (skip_collar || skip_placket || skip_vneck) {
+      if (skip_collar || skip_placket || skip_vneck || (!gs.is_lower_garment && gs.offset_m < 0.0018f)) {
         e = e2;
         continue;
       }

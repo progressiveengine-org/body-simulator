@@ -568,10 +568,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float yc_lines = std::pow(1.0f - std::fabs(std::sin(yc_ang * 6.5f + wx * 28.0f)), 2.5f) * yc_env *
                              (0.24f + 1.15f * p.smile_01);
       const float lid_micro_folds = -(lo_fold_1 + lo_fold_2 + lo_fold_3 + lo_fold_4) * lo_fold_env *
-                                        (0.84f + 0.24f * age_01 + 0.68f * p.smile_01) - yc_lines;
-      float h = (crista_dome * (0.240f + 0.045f * nose_relief + 0.045f * p.elastosis_01) -
-                 sulcus_pri * (0.175f + 0.055f * nose_relief + 0.36f * p.elastosis_01) -
-                 sulcus_sec * (0.075f + 0.025f * nose_relief + 0.16f * p.elastosis_01) +
+                                        (0.84f + 0.24f * age_01 + 0.96f * p.smile_01) - yc_lines * (1.0f + 0.35f * p.smile_01);
+      // Phase H31 Balanced Nose-Bridge Micro-Pores (`v203` 6-zone Nose HP_RMS 2.41x -> ~1.4x matching 8K REF!)
+      float h = (crista_dome * (0.240f + 0.028f * nose_relief + 0.045f * p.elastosis_01) -
+                 sulcus_pri * (0.175f + 0.032f * nose_relief + 0.36f * p.elastosis_01) -
+                 sulcus_sec * (0.075f + 0.016f * nose_relief + 0.16f * p.elastosis_01) +
                  micro_pebble * 0.008f * hi_res_w) * micro_zone_amp +
                 cheek_langer * (0.028f + 0.024f * age_01) + fore_langer * (0.026f + 0.022f * age_01) + lid_micro_folds;
       // Phase H19/H25 Luminous Clean Forehead/Cheek Relief + Crisp Natural Lower-Lid Crease Shadowing!
@@ -637,11 +638,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       px_foll_ao += lid_crease * 0.09f;  // Natural anatomical fold shadow ONLY (ZERO painted brown eyeshadow bar!)
       px_sebum_add += lid_pillow * 0.24f;
 
-      // Subtle soft feathered follicular brow-bed skin shadow synced to arched 3D-projected brow UV (Hannah vs lifted arched Kira!)
+      // Subtle soft feathered follicular brow-bed skin shadow synced to arched 3D-projected brow UV (Hannah vs sleek Kira!)
       const float brow_t = clamp01((adu - 0.018f) / 0.074f);
-      const float brow_v_ref = (p.is_male ? 0.632f : (p.is_kira_1to1 ? 0.634f : 0.625f)) +
-                               (p.is_male ? 0.006f : (p.is_kira_1to1 ? 0.0225f : 0.0170f)) * std::sin(std::pow(brow_t, p.is_kira_1to1 ? 1.32f : 1.40f) * kPi * 0.92f) -
-                               (p.is_male ? 0.004f : (p.is_kira_1to1 ? 0.0075f : 0.0055f)) * smoothstep01(0.62f, 1.0f, brow_t);
+      const float brow_v_ref = (p.is_male ? 0.632f : (p.is_kira_1to1 ? 0.625f : 0.623f)) +
+                               (p.is_male ? 0.006f : (p.is_kira_1to1 ? 0.0115f : 0.0155f)) * std::sin(std::pow(brow_t, p.is_kira_1to1 ? 1.35f : 1.40f) * kPi * (p.is_kira_1to1 ? 0.90f : 0.92f)) -
+                               (p.is_male ? 0.004f : (p.is_kira_1to1 ? 0.0042f : 0.0052f)) * smoothstep01(0.65f, 1.0f, brow_t);
       const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0062f), 2.0f)) *
                              smoothstep01(0.018f, 0.032f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
       px_foll_ao += brow_bed * ((p.is_kira_1to1 ? 0.12f : 0.18f) - 0.07f * age_01);
@@ -737,7 +738,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       float mel = 0.50f + (n_mac - 0.5f) * (has_hero_mac ? 0.06f : 0.17f) +
                   (n_med - 0.5f) * (has_hero_mac ? 0.032f : 0.11f) * fh_smooth +
                   (n_fin - 0.5f) * (has_hero_mac ? 0.014f : 0.036f) * fh_smooth +
-                  (has_hero_mac ? ((std::max(mac_d_mel, -0.055f) + 0.015f * mac_env) * (p.is_kira_1to1 ? 1.55f : 1.15f) * non_lip)
+                  (has_hero_mac ? ((std::max(mac_d_mel, -0.055f) + (p.is_kira_1to1 ? 0.036f : 0.015f) * mac_env) * (p.is_kira_1to1 ? 1.55f : 1.15f) * non_lip)
                                 : (forehead_m * 0.020f + nose_bridge_m * 0.016f + malar_m * 0.026f)) -
                   lip.white_roll_01 * (0.062f + 0.055f * mel_shield);
 
@@ -834,14 +835,16 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                   std::exp(-std::pow((v - 0.352f) / 0.044f, 2.0f)) * non_lip;
       const float eryth_mottle = (fbm2(u * 21.0f + 4.3f, v * 21.0f - 2.1f, p.seed + 1423u, 3) - 0.5f) *
                                  (has_hero_mac ? 0.12f : 0.22f) * non_lip;
-      const float malar_hb_w = p.is_hannah_1to1 ? 0.08f : (p.is_kira_1to1 ? 0.29f : 0.21f);
-      float hb = 0.45f + (n_mac - 0.5f) * (has_hero_mac ? 0.08f : 0.16f) + (n_med - 0.5f) * (has_hero_mac ? 0.065f : 0.11f) +
+      // Phase K18 Sun-Kissed Rosy-Peach Dermal Perfusion (`v203` RGB 226/171/143 -> REF 214/144/131!)
+      const float malar_hb_w = p.is_hannah_1to1 ? 0.08f : (p.is_kira_1to1 ? 0.42f : 0.21f);
+      const float kira_rose_base = p.is_kira_1to1 ? (0.068f * non_lip) : 0.0f;
+      float hb = 0.45f + kira_rose_base + (n_mac - 0.5f) * (has_hero_mac ? 0.08f : 0.16f) + (n_med - 0.5f) * (has_hero_mac ? 0.065f : 0.11f) +
                  (n_fin - 0.5f) * (has_hero_mac ? 0.020f : 0.048f) + eryth_mottle - perioral_halo * 0.014f * vasc_vis +
                  (has_hero_mac ? ((mac_d_hb - (p.is_kira_1to1 ? 0.04f : 0.14f) * mac_env) * 0.62f * non_lip) : 0.0f) +
                  (malar_m * (malar_hb_w + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.055f +
                   periorb_m * 0.055f * (1.0f - 0.78f * lid_crease) + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
                   chin_m * 0.065f + cap_val * 0.12f) * vasc_vis +
-                 lip.vermilion_01 * (0.27f * (1.0f - (p.is_hannah_1to1 ? 0.28f : 0.0f) * smoothstep01(0.365f, 0.382f, v))) +
+                 lip.vermilion_01 * (0.27f * (1.0f - (p.is_hannah_1to1 ? 0.34f : 0.0f) * smoothstep01(0.349f, 0.362f, v))) +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
 
       // Stage 4.25 Geriatric 68-95y diffuse facial dermatoporosis crepe, perioral barcode vertical lip rhytids,
@@ -1099,12 +1102,14 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                 std::max(0.0f, phil_ridge) * 0.13f + chin_m * 0.10f) * non_lip * (1.0f - 0.55f * temple_matte);
       const float crista_oil_mod = clampf(0.84f + 0.24f * crista_dome - 0.18f * sulcus_pri, 0.55f, 1.18f) *
                                    (0.88f + 0.24f * n_med);
+      // Phase K18 Velvety Matte-Satin Outdoor Summer Skin (`0.68x` sebum on Kira kills plastic oily glare in sun!)
+      const float kira_seb_mul = p.is_kira_1to1 ? 0.68f : 1.0f;
       float sebum = clamp01(((p.sebum_01 * (0.34f + 0.66f * nose_tip_m + 0.54f * nose_bridge_m +
                                             0.46f * forehead_m + 0.30f * chin_m + 0.24f * medial_cheek_m +
                                             0.18f * malar_m) +
-                              bony_sheen + px_sebum_add) * crista_oil_mod * ger_sebum_mul) *
+                              bony_sheen + px_sebum_add) * crista_oil_mod * ger_sebum_mul * kira_seb_mul) *
                                 (1.0f - 0.78f * deep_scalp) +
-                            lip.wet_line_01 * (0.58f * (1.0f - 0.58f * ger_f)) + lip.white_roll_01 * 0.14f + lo_waterline * 0.36f);
+                            lip.wet_line_01 * (0.64f * (1.0f - 0.58f * ger_f)) + lip.white_roll_01 * 0.14f + lo_waterline * 0.36f);
       if (p.eyebrow_scar_01 > 0.05f) {
         const float su = (u - 0.552f) * 0.78f + (v - 0.658f) * 0.62f;
         const float sv = -(u - 0.552f) * 0.62f + (v - 0.658f) * 0.78f;
@@ -1140,7 +1145,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       out.face_pheo_u8[idx] = to_u8(pheo_bal);
       out.face_chromo_rgba[idx * 4u + 0u] = to_u8(mel);
       out.face_chromo_rgba[idx * 4u + 1u] = to_u8(hb);
-      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.26f + lip.stomion_ao * 0.40f);
+      out.face_chromo_rgba[idx * 4u + 2u] = to_u8(px_foll_ao + lip.commissure_ao * 0.24f + lip.stomion_ao * 0.35f);
       out.face_chromo_rgba[idx * 4u + 3u] = to_u8(lip.vermilion_01);
       out.face_micro_rgba[idx * 4u + 2u] = to_u8(occ * (1.0f - lip.stomion_ao * 0.32f));
       out.face_micro_rgba[idx * 4u + 3u] = to_u8(sebum);

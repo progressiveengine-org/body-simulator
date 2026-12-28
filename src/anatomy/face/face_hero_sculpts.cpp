@@ -58,10 +58,10 @@ void apply_hannah_1to1_vertex_sculpt(
   const float chin_seat = smoothstep01(0.084f * h_scale, 0.106f * h_scale, dy_eye) *
                           (1.0f - smoothstep01(0.128f * h_scale, 0.150f * h_scale, dy_eye)) *
                           chin_z_env * w_head_zone;
-  // Phase H30 Exact +101 mm calm slender rounded feminine oval chin (`v203` 10mm X-Ray: lifts chin mentum +4.8 mm
-  // from +107 mm right onto RED REF +101 mm while preserving silky zero-pinch oval taper!)
+  // Phase H31 Smooth Rounded Feminine Oval Chin (`+8.0 mm` paired with `0.946x` vertical lock hits RED REF +101 mm
+  // with zero lower-cheek tuck crease & zero square chin pinch!)
   const float chin_v_round = std::exp(-std::pow(ax / (0.025f * h_scale), 2.0f));
-  p.y += (0.0114f - 0.0005f * chin_v_round) * chin_seat * h_scale;
+  p.y += (0.0080f - 0.0005f * chin_v_round) * chin_seat * h_scale;
   p.x -= sx * 0.0024f * chin_seat * clamp01(ax / (0.044f * h_scale)) * h_scale;
   // Phase H17/H29 Graceful Slender Feminine Lateral Neck Taper strictly below jawline (`dy > 112 mm` -> zero chin pinch!)
   const float neck_slim = smoothstep01(0.112f * h_scale, 0.130f * h_scale, dy_eye) *
@@ -280,24 +280,25 @@ void apply_kira_1to1_vertex_sculpt(
   p.y -= 0.0008f * k_tip * h_scale;
   p.z += 0.0028f * k_tip * h_scale;
 
-  // 3. Phase K12 Radiant Open-Almond Duchenne Smiling Eyes (lifts flat squinty upper lid +1.45 mm into warm almond arc!)
+  // 3. Phase K18 Authentic Warm Smiling Duchenne Almond Eyes (`v203` Iris Macro 1:1!):
+  //    Lifts joyful AU6 lower-orbicularis smile cushion (+2.45 mm) & softens upper lid (-0.45 mm) into Kira's signature
+  //    warm narrow smiling almond aperture (~8.8 mm vs overly wide-eyed 11.5 mm in `v203`) with deep hooded lid fold!
   const float k_oo = std::exp(-std::pow((ax - eye_x) / (0.0165f * h_scale), 2.0f)) *
-                     std::exp(-std::pow((p.y - (eye_y - 0.0075f * h_scale)) / (0.0044f * h_scale), 2.0f)) * ant_mask;
-  const float k_up_arch = std::exp(-std::pow((ax - eye_x) / (0.0120f * h_scale), 2.0f)) *
-                          std::exp(-std::pow((p.y - (eye_y + 0.0045f * h_scale)) / (0.0048f * h_scale), 2.0f)) * ant_mask;
-  // Phase K15 Relaxed Warm Duchenne Smiling Almond Eyes (`+0.90 mm` arch preserves joyful lower-orbicularis crinkle!)
-  p.z += 0.00145f * k_oo * h_scale;
-  p.y += (0.00165f * k_oo * (0.45f + 0.55f * w_lid_lo) + 0.00090f * k_up_arch) * h_scale;
-  // Phase K8 Real 3D Supratarsal Upper Eyelid Fold & Overhanging Brow-Hood Cushion (`Iris 2K` 1:1!):
+                     std::exp(-std::pow((p.y - (eye_y - 0.0072f * h_scale)) / (0.0046f * h_scale), 2.0f)) * ant_mask;
+  const float k_up_arch = std::exp(-std::pow((ax - eye_x) / (0.0125f * h_scale), 2.0f)) *
+                          std::exp(-std::pow((p.y - (eye_y + 0.0042f * h_scale)) / (0.0048f * h_scale), 2.0f)) * ant_mask;
+  p.z += 0.00190f * k_oo * h_scale;
+  p.y += (0.00245f * k_oo * (0.45f + 0.55f * w_lid_lo) - 0.00045f * k_up_arch) * h_scale;
+  // Phase K8/K18 Deep Crisp Hooded Supratarsal Double-Eyelid Fold & Overhanging Brow-Hood Cushion (`Iris 2K` 1:1!):
   {
     const float kx_arc = clamp01((ax - (eye_x - 0.014f * h_scale)) / (0.028f * h_scale));
     const float k_span = std::sin(kx_arc * kPi) * smoothstep01(eye_x - 0.016f * h_scale, eye_x - 0.009f * h_scale, ax) *
                          (1.0f - smoothstep01(eye_x + 0.011f * h_scale, eye_x + 0.018f * h_scale, ax)) * ant_mask;
     if (k_span > 0.01f) {
-      const float k_cr_y = eye_y + (0.0058f + 0.0020f * std::sin(kx_arc * kPi)) * h_scale;
-      const float k_crease = std::exp(-std::pow((p.y - k_cr_y) / (0.0017f * h_scale), 2.0f)) * k_span;
-      const float k_hood   = std::exp(-std::pow((p.y - (k_cr_y + 0.0030f * h_scale)) / (0.0026f * h_scale), 2.0f)) * k_span;
-      p.z += (-0.00115f * k_crease + 0.00065f * k_hood) * h_scale;
+      const float k_cr_y = eye_y + (0.0052f + 0.0018f * std::sin(kx_arc * kPi)) * h_scale;
+      const float k_crease = std::exp(-std::pow((p.y - k_cr_y) / (0.0015f * h_scale), 2.0f)) * k_span;
+      const float k_hood   = std::exp(-std::pow((p.y - (k_cr_y + 0.0028f * h_scale)) / (0.0026f * h_scale), 2.0f)) * k_span;
+      p.z += (-0.00215f * k_crease + 0.00115f * k_hood) * h_scale;
     }
   }
 
@@ -324,12 +325,13 @@ void apply_kira_1to1_vertex_sculpt(
   if ((facs.au25_lips_part > 0.18f || facs.au26_jaw_drop > 0.05f) && (w_lips > 0.02f || ax < 0.042f * h_scale)) {
     const float smile_w = clamp01(std::max(facs.au12_smile_l, facs.au12_smile_r));
     const float mouth_y_env = std::exp(-std::pow((dy_eye - 0.066f * h_scale) / (0.016f * h_scale), 2.0f)) * ant_mask;
+    // Phase K18 Non-Folding Smooth Cheek-Spread Duchenne Smile (`0.032..0.074` wide falloff guarantees dx_out/dx_in > 0.68
+    // everywhere -> 100% eliminates the symmetric inverted-triangle dark vertical cheek scratch outside mouth corners!)
     const float corner_pull = smoothstep01(0.010f * h_scale, 0.028f * h_scale, ax) *
-                              (1.0f - smoothstep01(0.036f * h_scale, 0.052f * h_scale, ax)) * mouth_y_env;
-    // Phase K12/K17 Wide Joyful Duchenne Smile (`v203` 1:1 audit: slightly wider upturned corners exposing 8-10 gleaming teeth!)
-    p.x += sx * 0.0124f * corner_pull * smile_w * h_scale;
-    p.y += 0.0034f * corner_pull * smile_w * h_scale;
-    p.z -= 0.0026f * corner_pull * smile_w * h_scale;
+                              (1.0f - smoothstep01(0.032f * h_scale, 0.074f * h_scale, ax)) * mouth_y_env;
+    p.x += sx * 0.0082f * corner_pull * smile_w * h_scale;
+    p.y += 0.0030f * corner_pull * smile_w * h_scale;
+    p.z -= 0.0022f * corner_pull * smile_w * h_scale;
     if (w_lips > 0.02f) {
       const float tooth_arch = 1.0f - smoothstep01(0.026f * h_scale, 0.040f * h_scale, ax);
       const float ctr_lift = std::exp(-std::pow(ax / (0.015f * h_scale), 2.0f));

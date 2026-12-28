@@ -446,7 +446,9 @@ void HairBuildState::build_scalp_layer() {
                        0.024f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z)) *
                            inv_steps * smoothstep01(0.28f, 0.88f, t) * h_scale;
               if (nxt.y > head_c.y - 0.135f * h_scale) {
-                nxt = collider.push_outside(nxt, lay_clr * 0.42f + crown_loft);
+                // Phase K18 Sleeker asymmetric viewer-RIGHT tuck (`0.26f` vs `0.40f` left) eliminates symmetric puff!
+                const float side_clr = (root_p.x > 0.018f * h_scale) ? 0.26f : 0.40f;
+                nxt = collider.push_outside(nxt, lay_clr * side_clr + crown_loft);
               } else {
                 // Phase K12 Smooth Shoulder & Clavicle Cascade Clearance: keep long chest locks cleanly OUTSIDE bare
                 // shoulders/collarbones & draping smoothly forward over the upper white halter bust!

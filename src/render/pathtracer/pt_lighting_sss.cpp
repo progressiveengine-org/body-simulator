@@ -194,9 +194,9 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
     const float pick = rng.next_f();
     if (pick < 0.92f) {
       const bool front_win = (pick < 0.62f);
-      // Phase H1/H3 3:1 directional left-window chiaroscuro (`wz <= +0.72`) paired with balanced clinic exposure
-      // so FaceCenter (~131) & TorsoChest (~91) lock onto Ref 2/3 while keeping strong ~1.9x cheek chiaroscuro!
-      const float wz = front_win ? (-1.05f + u1 * 1.77f) : (-3.35f + u1 * 2.28f);
+      // Phase H1/H3/H31 Crisp Directional Left-Window Chiaroscuro (`wz <= +0.42 m` matching clinic window mullion
+      // geometry beside Hannah in Ref 2 & Ref 3 -> deepens cheekbone, nasal-bridge & jawline 3D modeling without flat front fill!)
+      const float wz = front_win ? (-1.22f + u1 * 1.64f) : (-3.35f + u1 * 2.13f);
       const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
       const V3 win_pt{-0.88f, wy, wz};
       const V3 to_w = win_pt - hit_pos;
@@ -206,10 +206,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 6.72f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      // Phase H21 Crisp 5600K Northern European Clinic Window Daylight (`v195` 6-zone RGB calibration: removes +7 green-yellow cast!)
+      // Phase H21/H31 Crisp 5600K Northern European Clinic Window Daylight (`+6%` radiance balances tighter side-key angle!)
       const float sky_elev = smoothstep01(opt.floor_y_m + 1.15f, opt.floor_y_m + 2.05f, wy);
       const float win_grad = 0.255f + 1.455f * sky_elev;
-      return {dir, {5.32f * win_grad, 4.98f * win_grad, 4.74f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
+      return {dir, {5.64f * win_grad, 5.28f * win_grad, 5.02f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
@@ -299,6 +299,15 @@ bool trace_random_walk_sss(
   // Phase H5/H8 Continuous Thin-Dermis Eyelid Blending (ZERO rectangular box seam + ZERO burnt-orange upper eyelids!):
   // Smoothly transitions via stochastic Russian-roulette probability from deep 3D RW-SSS (`mfp >= 1.40 mm`) into
   // local thin-tarsal diffuse (`mfp <= 0.40 mm`, luminance-matched `{0.93, 0.89, 0.87}` to surrounding RW-SSS skin)!
+  // Phase H31 Physical Inner-Socket Back-Face Guard:
+  // Rays bouncing inside hollow single-sided `Skin_Head` cavities (eye sockets off `ScleraCornea`, nostrils, oral cavity)
+  // hit the INNER back-face (`!entry_hit.front_face`); stepping along `-n_geom` would step OUT into open sunlight and
+  // pump 6:1 neon-orange transmitted RW-SSS onto the lateral white sclera! Resolve inner back-faces as opaque shaded tissue.
+  if (!entry_hit.front_face) {
+    out_exit_hit = entry_hit;
+    out_throughput = sp.albedo * V3{0.28f, 0.22f, 0.20f};
+    return true;
+  }
   const float p_thin_lid = smoothstep01(0.00140f, 0.00040f, sp.sss_mfp_m.x);
   if (p_thin_lid > 0.005f && rng.next_f() < p_thin_lid) {
     out_exit_hit = entry_hit;

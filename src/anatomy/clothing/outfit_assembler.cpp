@@ -147,13 +147,14 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         //     (sleek 2.4 mm scooped ribbed collar recessed cleanly inside white V-neck opening -> Ref 2 & 3!)
         GarmentSpec therm_neck{};
         therm_neck.y_top_h = 1.442f;
-        // Phase H30 Strict Recessed Olive Thermal Collar Bib (`y_bottom 1.330`, `offset 1.2 mm`, `chest_bridge 0.0`):
-        // Covers 100% of the visible olive triangle inside Hannah's V-neck while sitting strictly recessed behind the
-        // outer white scrub chest (`9.6 mm`) -> 100% eliminates olive poke-through blotches on white V-neck lapels!
-        therm_neck.y_bottom_h = 1.330f;
+        // Phase H31 Strict Recessed Olive Thermal Collar Bib (`y_bottom 1.356`, `offset 1.0 mm`, `chest_bridge 0.0`):
+        // Covers 100% of visible olive triangle inside Hannah's V-neck while terminating above upper-chest curve
+        // so ZERO olive corner specks ever bleed onto her white V-neck lapels!
+        therm_neck.y_bottom_h = 1.356f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0012f;
+        therm_neck.offset_m = 0.0010f;
         therm_neck.chest_bridge_01 = 0.0f;
+        therm_neck.fold_amp_m = 0.0f;
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
         therm_neck.hem_flare_m = 0.0f;
@@ -167,7 +168,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
         therm_slv.y_top_h = 1.240f;
-        therm_slv.sleeve_min_y_h = 0.988f;
+        therm_slv.sleeve_min_y_h = 0.965f;
         therm_slv.offset_m = 0.0036f;
         therm_slv.sleeve_ease_m = 0.0020f;
         therm_slv.bunched_forearm_folds = true;

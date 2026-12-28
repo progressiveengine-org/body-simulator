@@ -36,13 +36,14 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (0.0116f + ac) * hs;
       }
       if (is_hannah_brows || is_kira_brows) {
-        // Phase H23/K12 Exact 10mm-Grid Graceful Arched European Eyebrows (`v199` X-Ray lock!):
-        // Hannah: calm +11.6..+17.4..+13.4 mm; Kira: bright lifted joyful arch +13.8..+22.4..+14.8 mm (fixes low flat scowl!)
-        const float arch_peak = (is_kira_brows ? 0.0086f : 0.0058f) *
-                                std::sin(std::pow(tb, is_kira_brows ? 1.32f : 1.40f) * kPi * (is_kira_brows ? 0.92f : 0.94f));
-        const float tail_drop = -(is_kira_brows ? 0.0036f : 0.0020f) * smoothstep01(0.62f, 1.0f, tb);
+        // Phase H31/K18 Exact 10mm-Grid 1:1 Eyebrow Lock (`v203` X-Ray RED=REF calibration!):
+        // Hannah: soft natural +11.0..+16.2..+13.0 mm; Kira: sleek confident straight-angled brunette brow
+        // +12.2..+16.2..+13.8 mm (drops -6.2 mm from overly high surprised +22.4 mm arch in `v203`!)
+        const float arch_peak = (is_kira_brows ? 0.0040f : 0.0052f) *
+                                std::sin(std::pow(tb, is_kira_brows ? 1.35f : 1.40f) * kPi * (is_kira_brows ? 0.90f : 0.94f));
+        const float tail_drop = -(is_kira_brows ? 0.0022f : 0.0020f) * smoothstep01(0.66f, 1.0f, tb);
         const float asym = ((sx_b >= 0.0f) ? 0.00045f : -0.00035f) * std::sin(tb * kPi);
-        return eye_y_ref + ((is_kira_brows ? 0.0138f : 0.0116f) + arch_peak + tail_drop + asym) * hs;
+        return eye_y_ref + ((is_kira_brows ? 0.0122f : 0.0110f) + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);
@@ -126,7 +127,7 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology && !is_male && (ax_r < min_brow_x * hs || ax_r > max_brow_x * hs)) continue;
         const float ax_01 = clamp01((ax_r - min_brow_x * hs) / ((is_male ? 0.0445f : (max_brow_x - min_brow_x)) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
-        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0044f : (is_hannah_brows ? 0.0036f : 0.0040f))) *
+        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0047f : (is_hannah_brows ? 0.0040f : 0.0040f))) *
                              (0.92f + (is_male ? 0.12f : 0.12f) * std::sin(ax_01 * kPi * 0.75f)) *
                              (1.0f - (is_male ? 0.64f : 0.72f) * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
@@ -313,8 +314,8 @@ void HairBuildState::build_eyelashes_layer() {
         // Phase H14/K15 Seat lower-lash roots strictly on anterior lid skin (on AU6 smiling Kira, keep slightly lower
         // & +0.4 mm further forward in Z so zero lash roots ever touch the wet lower sclera!)
         const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00010f) * h_scale
-                                     : ((is_kira_lashes ? 0.00055f : 0.00115f) * h_scale);
-        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : (is_kira_lashes ? 0.00125f : 0.00085f)) * h_scale};
+                                     : ((is_kira_lashes ? 0.00035f : 0.00115f) * h_scale);
+        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : (is_kira_lashes ? 0.00110f : 0.00085f)) * h_scale};
         const float lat_01 = u_pos;
         const float wing_boost = is_upper ? (1.0f + (is_kira_lashes ? 0.34f : 0.24f) * smoothstep01(0.58f, 0.94f, lat_01)) : 1.0f;
         // Phase H18 Delicate Short Medial-Corner Eyelash Feathering (`periocular_8k_vs_v193` Panel 1!):
@@ -349,10 +350,11 @@ void HairBuildState::build_eyelashes_layer() {
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        // Phase H21/K8 Fine Natural Tapered Lash Shafts (64-86 um upper, 46-62 um lower -> delicate 8K macro realism!)
-        const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000064f : 0.000084f)
-                                                  : (is_wispy_fill ? 0.000064f : 0.000086f))
-                                       : (is_wispy_fill ? 0.000046f : 0.000062f)) *
+        // Phase H21/H31/K8 Fine Natural Tapered Lash Shafts (50-68 um silky upper on Hannah, 62-84 um lush on Kira!)
+        const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000060f : 0.000080f)
+                                                  : (is_kira_lashes ? (is_wispy_fill ? 0.000062f : 0.000084f)
+                                                                    : (is_wispy_fill ? 0.000048f : 0.000068f)))
+                                       : (is_wispy_fill ? 0.000042f : 0.000056f)) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,

@@ -267,7 +267,7 @@ void emit_footwear_variant(
       const uint8_t j_foot = (side == 0) ? 18u : 19u;
       constexpr int kR = 14;
       constexpr int kS = 24;
-      const float y0 = 0.072f * h_scale;
+      const float y0 = 0.048f * h_scale;
       const float y1 = 0.258f * h_scale;
       std::array<V3, kR + 1> ctrs{};
       std::array<std::array<float, kS>, kR + 1> r_sec{};
@@ -407,7 +407,7 @@ void emit_footwear_variant(
     const float z1 = fmax.z + 0.014f * h_scale;
     const float y_ground = std::max(0.0f, fmin.y - 0.003f * h_scale);
     const float y_sole = y_ground + (is_trail ? 0.024f : 0.020f) * h_scale;
-    const float y_cuff = y_sole + (is_trail ? 0.068f : 0.060f) * h_scale;  // Low ankle collar!
+    const float y_cuff = y_sole + (is_trail ? 0.074f : 0.076f) * h_scale;  // Phase K18 Clean instep enclosure (zero foot skin poke!)
 
     constexpr int kS = 28;
     auto eval_ring = [&](float y, float z_f, float z_b, float rxs, float toe_r, float ao_v, uint8_t mat_v) {
@@ -478,10 +478,10 @@ void emit_footwear_variant(
         dst.indices.push_back(a0); dst.indices.push_back(b1); dst.indices.push_back(a1);
       }
     }
-    // Phase K14 Rounded Cream-Canvas Forefoot Vamp + Crisp Raised 5-Pair Criss-Cross White Cotton Shoelaces!
-    const V3 tp0{cx, y_sole + 0.032f * h_scale, z0 + 0.145f * h_scale};
-    const V3 tp1{cx, y_sole + 0.017f * h_scale, z1 - 0.006f * h_scale};
-    emit_cylinder(dst, tp0, tp1, rx * 0.92f, rx * 0.74f, 16, true, upper_mat, j_foot, 0.90f);
+    // Phase K14/K18 Rounded Cream-Canvas Forefoot Vamp & Raised Instep Tongue (encloses dorsal foot cleanly, zero skin poke!)
+    const V3 tp0{cx, y_sole + 0.054f * h_scale, z0 + 0.120f * h_scale};
+    const V3 tp1{cx, y_sole + 0.022f * h_scale, z1 - 0.005f * h_scale};
+    emit_cylinder(dst, tp0, tp1, rx * 0.96f, rx * 0.80f, 16, true, upper_mat, j_foot, 0.90f);
     // Raised canvas tongue + 5 crisp criss-cross white cotton shoelaces sitting proudly on top of vamp!
     emit_box(dst, {cx, y_sole + 0.056f * h_scale, z0 + 0.146f * h_scale},
              {1, 0, 0}, {0, 0.72f, 0.69f}, {0, -0.69f, 0.72f},
