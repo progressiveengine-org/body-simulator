@@ -154,6 +154,42 @@ bool eval_pt_textile_or_gear_material(
     float custom_sheen = -1.0f;
     bool is_lukas_wool_coat = false;
 
+    if ((m == M::ClothLayer1Shirt || m == M::ClothLayer3Accent) && base_luma > 0.62f && c[3] < 0.12f) {
+      // SOTA Matte-Satin 4-Way Stretch Polyamide/Elastane Athletic Swimwear Tricot (`HannahWhiteSwimsuit`,
+      // calibrated 1:1 to `front_body_swimsuit_2k.png` cool-white optical sheen + twin-needle binding trim!):
+      const bool is_binding_trim = (m == M::ClothLayer3Accent);
+      const float warp_k = std::sin(hit.pos.x * 2850.0f + hit.pos.z * 2150.0f);
+      const float course_k = std::sin(hit.pos.y * 3400.0f);
+      const float soft_tension = (tx_vnoise3(hit.pos * 28.0f) - 0.5f);
+      // Twin-needle coverstitch micro-dashes along inner edge of the 8.5 mm folded elastic binding band
+      const float cov_band = is_binding_trim ? (1.0f - smoothstep01(0.76f, 0.86f, hit.ao)) : 0.0f;
+      const float cov_stitch = cov_band * smoothstep01(0.25f, 0.75f, std::sin((hit.pos.x + hit.pos.y + hit.pos.z) * 1400.0f));
+      V3 t_sw{}, b_sw{};
+      if (std::fabs(hit.n_shade.y) < 0.92f) {
+        t_sw = norm3(cross3({0.0f, 1.0f, 0.0f}, hit.n_shade));
+        b_sw = norm3(cross3(hit.n_shade, t_sw));
+      } else {
+        const Onb ob = Onb::from_normal(hit.n_shade);
+        t_sw = ob.t;
+        b_sw = ob.b;
+      }
+      const float bu = warp_k * 0.015f + soft_tension * 0.014f + cov_stitch * 0.048f;
+      const float bv = course_k * 0.012f + soft_tension * 0.012f;
+      sp.cls = BsdfClass::ClothCharlie;
+      sp.bump_n = norm3(hit.n_shade + t_sw * bu + b_sw * bv);
+      sp.tangent = b_sw;
+      sp.anisotropy = is_binding_trim ? 0.14f : 0.24f;
+      // Preserve crisp cool-neutral athletic white (`Lit RGB ~ (218, 221, 226)`) without clipping or yellowing
+      const float ao_k = 0.86f + 0.14f * hit.ao;
+      sp.albedo = clamp_v3(base_c * ao_k * (0.985f + 0.025f * soft_tension - 0.055f * cov_stitch), 0.12f, 0.92f);
+      sp.roughness = is_binding_trim ? 0.52f : 0.46f;
+      sp.spec_weight = is_binding_trim ? 0.24f : 0.30f;
+      sp.ior = 1.48f;
+      sp.sheen_weight = is_binding_trim ? 0.20f : 0.24f;
+      sp.sheen_tint = {0.95f, 0.965f, 1.00f};
+      return true;
+    }
+
     if (m == M::ClothLayer1Shirt && base_luma > 0.56f && c[3] > 0.55f) {
       // Phase K2 Crisp Sunlit White 2x2 Vertical Ribbed-Knit Cotton Halter (`kira_port_grid.png` 1:1!):
       // Fine ~3.8 mm cylindrical rib wales wrapping smoothly around the chest + soft interlock cotton micro-loops!

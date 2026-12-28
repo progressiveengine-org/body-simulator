@@ -47,6 +47,11 @@ bool parse_outfit_preset(std::string_view name, CharacterOutfitPreset& out_prese
   if (s == "hannah_bike" || s == "hannah_leggings") { out_preset = CharacterOutfitPreset::HannahAthleticLeggings; return true; }
   if (s == "hannah_run" || s == "hannah_shorts") { out_preset = CharacterOutfitPreset::HannahTrailRunner; return true; }
   if (s == "hannah_skirt" || s == "hannah_terrace") { out_preset = CharacterOutfitPreset::HannahPleatedSkirt; return true; }
+  if (s == "hannah_white_swimsuit" || s == "hannah_swimsuit_white" || s == "hannah_swimsuit" ||
+      s == "hannah_swim" || s == "white_swimsuit" || s == "swimsuit_white") {
+    out_preset = CharacterOutfitPreset::HannahWhiteSwimsuit;
+    return true;
+  }
   if (s == "bandit" || s == "bandit_balaclava" || s == "outcast_enforcer") { out_preset = CharacterOutfitPreset::BanditBalaclavaRig; return true; }
   if (s == "bandit_hood" || s == "bandit_duster" || s == "outcast_stalker") { out_preset = CharacterOutfitPreset::BanditHoodedDuster; return true; }
   return false;
@@ -320,6 +325,14 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color2 = {0.075f, 0.078f, 0.074f, 0.52f};  // Worn dark charcoal field trousers
       u.cloth_color3 = {0.18f, 0.16f, 0.13f, 0.50f};     // Weathered canvas rucksack straps & scarf
       u.cloth_pattern = {0.0f, 0.0f, 0.52f, 0.0f};
+      break;
+    case CharacterOutfitPreset::HannahWhiteSwimsuit:
+      // Cool optical-brightened matte-satin polyamide/elastane white one-piece (`front_body_swimsuit_2k.png` 1:1!):
+      // `w = 0.08f < 0.12f` activates silky stretch-Lycra tricot & coverstitch binding in `pt_textiles_and_docs.cpp`!
+      u.cloth_color0 = {0.835f, 0.850f, 0.878f, 0.08f};
+      u.cloth_color1 = {0.835f, 0.850f, 0.878f, 0.08f};
+      u.cloth_color2 = {0.835f, 0.850f, 0.878f, 0.08f};
+      u.cloth_color3 = {0.862f, 0.874f, 0.896f, 0.08f};
       break;
     case CharacterOutfitPreset::AutoFromCharacter:
     case CharacterOutfitPreset::None:

@@ -68,7 +68,9 @@ inline float strap_indent_profile(float dy_m, float half_w_m) noexcept {
 }
 
 bool outfit_has_waistband(CharacterOutfitPreset p) noexcept {
-  return p != CharacterOutfitPreset::None && p != CharacterOutfitPreset::AutoFromCharacter;
+  return p != CharacterOutfitPreset::None &&
+         p != CharacterOutfitPreset::AutoFromCharacter &&
+         p != CharacterOutfitPreset::HannahWhiteSwimsuit;
 }
 
 bool outfit_has_crew_socks(CharacterOutfitPreset p) noexcept {
@@ -110,6 +112,8 @@ SoftTissuePoseDeformReport apply_soft_tissue_pose_deform(
   const float softness = std::clamp(fat_frac / 0.22f, 0.55f, 1.55f);
 
   const bool do_indent = opt.apply_garment_indentation && outfit_has_waistband(opt.outfit);
+  const bool do_swim_elastic = opt.apply_garment_indentation &&
+                               (opt.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit);
   const bool do_harness = (opt.outfit == CharacterOutfitPreset::LinaClimberHarness);
   const bool do_socks = outfit_has_crew_socks(opt.outfit);
   const bool do_rib = outfit_has_ribcage_band(opt.outfit);
@@ -175,6 +179,30 @@ SoftTissuePoseDeformReport apply_soft_tissue_pose_deform(
           const float prof = strap_indent_profile(py - y_sock_cuff, 0.009f);
           dn += prof * (0.0018f * softness);
           if (prof < -0.35f) ao_drop = std::max(ao_drop, -prof * 14.0f);
+        }
+      }
+
+      // 1B. Subtle Swimsuit Inguinal Elastic Leg-Opening & Shoulder-Strap Contact Indentation (`HannahWhiteSwimsuit`)!
+      if (do_swim_elastic && (is_torso || is_limbs)) {
+        const float hs = std::max(0.75f, H / 1.74f);
+        const float yh_s = (py - body_ymin) / hs;
+        const float axh_s = std::fabs(px) / hs;
+        // Diagonal inguinal elastic leg-opening line (`front_body_swimsuit_2k.png` 1:1!)
+        if (yh_s > 0.76f && yh_s < 0.98f && axh_s > 0.022f && axh_s < 0.175f && pz > -0.02f) {
+          const float u_d = clamp01((axh_s - 0.024f) / (0.146f - 0.024f));
+          const float y_leg = 0.796f + 0.144f * std::pow(u_d, 0.90f);
+          const float d_perp = (yh_s - y_leg) * 0.74f * hs;
+          if (std::fabs(d_perp) < 0.020f) {
+            const float prof = strap_indent_profile(d_perp, 0.0055f);
+            dn += prof * (0.00095f * softness);
+            if (prof < -0.30f) ao_drop = std::max(ao_drop, -prof * 11.0f);
+          }
+        }
+        // Gentle clavicular shoulder-strap contact impression (`|x| ~ 84..104 mm` on upper shoulder ridge)
+        if (yh_s > 1.38f && yh_s < 1.49f && ny > 0.35f && axh_s > 0.072f && axh_s < 0.118f) {
+          const float prof = strap_indent_profile((axh_s - 0.094f) * hs, 0.0095f);
+          dn += prof * (0.00055f * softness);
+          if (prof < -0.30f) ao_drop = std::max(ao_drop, -prof * 8.0f);
         }
       }
 

@@ -229,6 +229,10 @@ void emit_volumetric_fur_trim(
 void emit_climbing_harness(
     ProceduralBoneMesh& dst, const SkinSubstrate& sub, const ProceduralBoneMesh* ref_lower, float h_scale);
 
+// Dedicated SOTA One-Piece Athletic Swimsuit Builder (`garment_swimsuit.cpp`)
+void emit_hannah_white_swimsuit(
+    ProceduralBoneMesh& dst, const SkinSubstrate& sub, const NeckAnchor& na, float h_scale);
+
 // Signature 3D props for all adult universe characters (`character_props.cpp` & `hero_props_lukas_hannah.cpp`)
 void emit_lukas_hero_props(
     ProceduralBoneMesh& props,

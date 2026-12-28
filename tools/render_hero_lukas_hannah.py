@@ -114,6 +114,7 @@ def main() -> int:
     p_hside = f"{out}/{tag}_hero08_hannah_side_profile.png"
     p_hsider = f"{out}/{tag}_hero09_hannah_right_profile.png"
     p_hback = f"{out}/{tag}_hero10_hannah_back_ponytail.png"
+    p_hswim = f"{out}/{tag}_hero11_hannah_white_swimsuit.png"
     p_kira1 = f"{out}/{tag}_hero06_kira_skatepark_portrait.png"
     p_kface = f"{out}/{tag}_hero07_kira_face_macro.png"
 
@@ -158,6 +159,11 @@ def main() -> int:
                        "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
                        "--yaw", "180", "--pitch", "1", "--cam-y", "0.600", "--cam-z", "0.00",
                        "--dist", "1.75", "--fov", "14.2", "--pt-aperture", "6.8", "--width", "1024", "--height", "1152", "--out", p_hback]),
+        ("hannah_white_swimsuit", "11 Hannah Front White One-Piece Swimsuit Studio Audit (1024x1365, 8K skin)",
+         base + ["--character", "hannah_moeller", "--outfit", "hannah_white_swimsuit", "--pose", "standing",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "0", "--cam-y", "0.24", "--dist", "2.15", "--fov", "31.0",
+                 "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_hswim]),
         ("kira_portrait", "06 Kira Neumann Skatepark Halter Portrait (Ref K1, 3:4)",
          base + ["--character", "kira_neumann", "--outfit", "kira_halter", "--pose", "kira_skatepark_portrait",
                  "--pt-env", "skatepark_kira", "--pt-hdri", "skatepark", "--pt-exposure", "-0.58", "--light-yaw", "0",

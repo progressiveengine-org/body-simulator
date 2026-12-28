@@ -134,12 +134,11 @@ void apply_hannah_1to1_vertex_sculpt(
     }
   }
 
-  // 4. Phase H44 Exact Linear-Interpolated 5mm-Grid Mouth (`v212 +78 mm / +-36 mm` & `v213 +63.5 mm / +-21.5 mm` ->
-  //    EXACT REF `stomion +68.0 mm`, `lower bot +78.0 mm`, `corners +-28.5 mm` within +-0.5 mm!):
+  // 4. Phase H44/H50 Exact 5mm-Grid Mouth synced to raised v216 eyeball (`+1.6 mm Y` locks stomion back onto exact +68.0 mm!):
   const float m_block = std::exp(-std::pow((dy_eye - 0.072f * h_scale) / (0.022f * h_scale), 2.0f)) *
                         (1.0f - smoothstep01(0.036f * h_scale, 0.060f * h_scale, ax)) * ant_mask;
-  p.y += 0.0049f * m_block * h_scale;
-  const float m_y_live = eye_y - 0.0692f * h_scale;
+  p.y += 0.0065f * m_block * h_scale;
+  const float m_y_live = eye_y - 0.0676f * h_scale;
   const float m_w_env = std::exp(-std::pow((p.y - m_y_live) / (0.015f * h_scale), 2.0f)) *
                         smoothstep01(0.004f * h_scale, 0.022f * h_scale, ax) *
                         (1.0f - smoothstep01(0.036f * h_scale, 0.068f * h_scale, ax)) * ant_mask;

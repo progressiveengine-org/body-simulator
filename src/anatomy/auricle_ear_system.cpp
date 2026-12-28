@@ -653,9 +653,12 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     const float ah_inf  = std::exp(-std::pow((v_y - inf_v) / 0.062f, 2.0f)) *
                           smoothstep01(0.26f, 0.38f, u_z) * (1.0f - smoothstep01(0.56f, 0.68f, u_z));
     const float ah_w = clamp01(ah_stem + 0.68f * ah_sup + 0.92f * ah_inf) * w_ear;
-    const float ah_amp = (0.0038f + 0.0028f * clampf(params.antihelix_prominence, -1.0f, 1.0f));
-    p.x += sx * ah_amp * ah_w * (0.28f + 0.72f * front_ear_w) * h_scale;
-    p.z += (0.0034f + 0.0022f * clampf(params.antihelix_prominence, -1.0f, 1.0f)) * ah_w * front_ear_w * h_scale;
+    const float ah_amp = (0.0028f + 0.0022f * clampf(params.antihelix_prominence, -1.0f, 1.0f));
+    // Phase H50 True Lateral-Axis (`+-X`) Ear Cartilage Relief (`v216_hannah_ear_1to1.png` self-fold fix!):
+    // Pinna height relief lies along lateral `+-X`, NOT opposing `+-Z` shifts (`+5 mm` antihelix vs `-8 mm` concha)
+    // which previously folded antihelix & concha right over each other into a vertical mid-ear crease!
+    p.x += sx * ah_amp * ah_w * (0.30f + 0.70f * front_ear_w) * h_scale;
+    p.z += 0.0005f * ah_w * front_ear_w * h_scale;
 
     // Narrow crisp scaphoid fossa (`scapha`, `u_z ~ 0.75`) + upper `fossa triangularis` + subtle `intertragic notch`!
     const float scapha_d = std::exp(-std::pow((u_z - 0.755f) / 0.068f, 2.0f)) *
@@ -666,30 +669,26 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                              std::exp(-std::pow((v_y - 0.54f) / 0.048f, 2.0f)) * w_ear;
     const float intertrag = std::exp(-std::pow((u_z - 0.24f) / 0.062f, 2.0f)) *
                             std::exp(-std::pow((v_y - 0.26f) / 0.055f, 2.0f)) * w_ear;
-    // Phase H41/H49 Sharper Z-depth scapha, triangular fossa, conchal bowl & intertragic notch (keeps X-flare test safe!)
-    p.x -= sx * (0.0024f * scapha_d + 0.0022f * tri_fossa + 0.0018f * intertrag - 0.0017f * crus_helix) * front_ear_w * h_scale;
-    p.z -= (0.0042f * scapha_d + 0.0044f * tri_fossa + 0.0028f * intertrag - 0.0024f * crus_helix) * front_ear_w * h_scale;
+    p.x -= sx * (0.0028f * scapha_d + 0.0026f * tri_fossa + 0.0020f * intertrag - 0.0018f * crus_helix) * front_ear_w * h_scale;
 
-    // Phase H20/H41/H49 Deep Dual Conchal Bowl (`cymba` upper + `cavum` lower) -> crisp photographic ear depth!
+    // Phase H20/H41/H49/H50 Deep Fold-Free Dual Conchal Bowl (`cymba` upper + `cavum` lower strictly along `+-X`!)
     const float cymba_w = std::exp(-std::pow((u_z - 0.38f) / 0.120f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.59f) / 0.075f, 2.0f)) * w_ear;
     const float cavum_w = std::exp(-std::pow((u_z - 0.32f) / 0.155f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.41f) / 0.135f, 2.0f)) * w_ear;
     const float concha_w = clamp01(std::max(cavum_w, cymba_w * 0.92f));
-    const float concha_amp = (0.0036f + 0.0020f * clampf(params.concha_depth, -1.0f, 1.0f));
+    const float concha_amp = (0.0042f + 0.0022f * clampf(params.concha_depth, -1.0f, 1.0f));
     p.x -= sx * concha_amp * concha_w * front_ear_w * h_scale;
-    p.z -= (0.0062f + 0.0024f * clampf(params.concha_depth, -1.0f, 1.0f)) * concha_w * front_ear_w * h_scale;
 
     // Tragus flap (`u_z ~ 0.12, v_y ~ 0.39`) & Antitragus (`u_z ~ 0.38, v_y ~ 0.27`)
     const float trag_w = std::exp(-std::pow((u_z - 0.12f) / 0.095f, 2.0f)) *
                          std::exp(-std::pow((v_y - 0.39f) / 0.075f, 2.0f)) * w_ear;
-    p.x += sx * (0.0019f + 0.0024f * clampf(params.tragus_size, -1.0f, 1.0f)) * trag_w * h_scale;
-    p.z += (0.0014f + 0.0012f * clampf(params.tragus_size, -1.0f, 1.0f)) * trag_w * front_ear_w * h_scale;
+    p.x += sx * (0.0020f + 0.0022f * clampf(params.tragus_size, -1.0f, 1.0f)) * trag_w * h_scale;
+    p.z -= 0.0008f * trag_w * front_ear_w * h_scale;  // Gently points tragus posteriorly over auditory meatus!
 
     const float atrag_w = std::exp(-std::pow((u_z - 0.38f) / 0.095f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.27f) / 0.062f, 2.0f)) * w_ear;
-    p.x += sx * (0.0014f + 0.0020f * clampf(params.antitragus_prominence, -1.0f, 1.0f)) * atrag_w * front_ear_w * h_scale;
-    p.z += 0.0014f * atrag_w * front_ear_w * h_scale;
+    p.x += sx * (0.0018f + 0.0018f * clampf(params.antitragus_prominence, -1.0f, 1.0f)) * atrag_w * front_ear_w * h_scale;
 
     // 6. Cauliflower Ear (Perichondrial Hematoma Fibrocartilage Thickening & Nodular Swelling)
     if (params.cauliflower_fibrosis_01 > 0.03f) {

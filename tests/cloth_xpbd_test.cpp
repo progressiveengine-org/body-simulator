@@ -203,7 +203,7 @@ int main() {
   {
     const char* c2_slugs[] = {
         "lina", "kira", "kira_halter", "kira_skirt", "kira_sup",
-        "hannah_bike", "hannah_run", "hannah_skirt", "bandit", "bandit_hood",
+        "hannah_bike", "hannah_run", "hannah_skirt", "hannah_white_swimsuit", "bandit", "bandit_hood",
     };
     for (const char* sl : c2_slugs) {
       bs::anatomy::CharacterOutfitPreset op{};
@@ -265,6 +265,27 @@ int main() {
     test_c2(bs::CharacterGenotypePreset::KlaraBergmann, bs::anatomy::CharacterOutfitPreset::KlaraWatchmaker1910, "sofa_lounge", true);
     test_c2(bs::CharacterGenotypePreset::DamirKovac, bs::anatomy::CharacterOutfitPreset::BanditBalaclavaRig, "contrapposto", true);
     test_c2(bs::CharacterGenotypePreset::DamirKovac, bs::anatomy::CharacterOutfitPreset::BanditHoodedDuster, "walk_stride", true);
+
+    // Seamless one-piece white athletic swimsuit verification (`HannahWhiteSwimsuit`, barefoot, 1 unified layer!)
+    {
+      const auto gt = bs::make_character_genotype_preset(bs::CharacterGenotypePreset::HannahMoeller);
+      bs::BodyGenome bg{};
+      bs::apply_genotype_to_body_genome(bg, gt);
+      const auto dim = bs::anatomy::derive_dimorphism_profile(bg);
+      auto sk = has_ssm ? ssm.evaluate_region(bs::anatomy::BoneIsolationTarget::FullSkeleton206, bg, dim, true, 0.0f)
+                        : bs::anatomy::build_isolated_bone(bg, bs::anatomy::BoneIsolationTarget::FullSkeleton206, 2.2f);
+      bs::anatomy::SkinBuildOptions skopt{};
+      skopt.ensure_underlying_sat = true;
+      (void)bs::anatomy::attach_skin_to_skeleton(sk, bg, gt, skopt);
+      bs::anatomy::ClothingBuildOptions copt{};
+      copt.outfit = bs::anatomy::CharacterOutfitPreset::HannahWhiteSwimsuit;
+      copt.enable_cloth_xpbd = true;
+      copt.cloth_xpbd_substeps = 8;
+      const auto crep = bs::anatomy::attach_clothing_and_props_to_skeleton(sk, bg, gt, copt);
+      expect(crep.layers_built == 1u && crep.total_triangles_added > 2000u && crep.xpbd_layers_simulated >= 1u,
+             "HannahWhiteSwimsuit must build & simulate seamless one-piece swimsuit cleanly");
+      expect(find_part(sk, "Clothing_Footwear") == nullptr, "HannahWhiteSwimsuit must be barefoot");
+    }
   }
 
   if (g_failures == 0) {

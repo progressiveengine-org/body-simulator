@@ -120,6 +120,23 @@ FabricPhysicsProfile evaluate_fabric_physics_profile(
     bool is_lower_garment) noexcept {
   FabricPhysicsProfile p{};
 
+  if (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit) {
+    // 210 g/m^2 4-way stretch polyamide/elastane athletic swimwear tricot: crisp recovery, near-zero crease plasticity!
+    p.weave_class = FabricWeaveClass::LightCottonScrub;
+    p.areal_density_kg_m2 = 0.210f;
+    p.thickness_m = 0.0008f;
+    p.compliance_warp = 1.6e-6f;
+    p.compliance_weft = 1.8e-6f;
+    p.compliance_bias = 3.2e-6f;
+    p.compliance_bend = 0.0180f;
+    p.friction_mu = 0.72f;
+    p.cuff_rib_scale = 0.995f;
+    p.seam_stiffness_scale = 0.30f;
+    p.crease_plasticity_01 = 0.02f;
+    p.plastic_yield_rad = 0.45f;
+    return p;
+  }
+
   if (is_lower_garment || mat == BoneMaterialKind::ClothLayer2Trousers) {
     // 410 g/m^2 raw denim / cargo twill: stiff warp, diagonal twill bias, strong knee & ankle crease plasticity!
     p.weave_class = FabricWeaveClass::RawDenimTwill;

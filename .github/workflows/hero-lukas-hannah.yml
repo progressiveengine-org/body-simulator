@@ -91,8 +91,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q ninja-build ccache pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libharfbuzz-dev g++-14
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 update -q
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install -y -q ninja-build ccache pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libharfbuzz-dev g++-14
 
       - name: Build bs_studio_render & run fast hero face/skin unit tests (FULL, Release)
         env:
@@ -126,8 +126,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Laser-focus sprint on Hannah's full 4-view 360-deg matrix (front 2K + left + right + back in parallel!)
-        shot: [hannah_macro, hannah_side, hannah_side_right, hannah_back]
+        # Laser-focus sprint on Hannah's 4-view 360-deg head/face/ear + front white swimsuit studio matrix!
+        shot: [hannah_macro, hannah_side, hannah_side_right, hannah_back, hannah_white_swimsuit]
     steps:
       - name: Checkout repository scripts
         uses: actions/checkout@v4
@@ -161,13 +161,13 @@ jobs:
 
       - name: Install runtime libs
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q libpng16-16t64 libegl1 libgles2 libharfbuzz0b python3-pil
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 update -q
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=15 install -y -q libpng16-16t64 libegl1 libgles2 libharfbuzz0b python3-pil
           chmod +x build/bs_studio_render
 
       - name: Render single 3:4 shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v217' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v218' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
@@ -205,7 +205,7 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 2x1 macros, 2x3 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v217' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v218' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}

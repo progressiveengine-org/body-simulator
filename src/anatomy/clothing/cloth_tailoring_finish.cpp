@@ -81,7 +81,12 @@ ClothTailoringFinishReport apply_cloth_tailoring_finish(
     ProceduralSkeleton& skel,
     const ClothTailoringFinishOptions& opt) {
   ClothTailoringFinishReport rep{};
-  if (opt.outfit == CharacterOutfitPreset::None) return rep;
+  // Skip woven shirt seam puckering & duplicate open-hem extrusion on `HannahWhiteSwimsuit` (which already
+  // constructs watertight 8.5 mm continuous rounded elastic binding bands & smooth flatlock side seams!).
+  if (opt.outfit == CharacterOutfitPreset::None ||
+      opt.outfit == CharacterOutfitPreset::HannahWhiteSwimsuit) {
+    return rep;
+  }
 
   for (auto& part : skel.parts) {
     if (part.name != "Clothing_BaseLayer" &&

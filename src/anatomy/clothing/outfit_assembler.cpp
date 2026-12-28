@@ -419,7 +419,17 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         break;
     }
 
-    append_draped_garment(base_mesh, sub, na, gs, h_scale);
+    if (outfit == CharacterOutfitPreset::HannahWhiteSwimsuit) {
+      // Dedicated SOTA one-piece athletic white swimsuit (Marching-Triangles exact U-scoop, straps,
+      // armholes, inguinal diagonal leg cut, continuous 8.5 mm folded elastic binding & side seams!).
+      emit_hannah_white_swimsuit(base_mesh, sub, na, h_scale);
+      // Remove external unclothed perineal/genital overlays covered cleanly by the one-piece gusset!
+      std::erase_if(skel.parts, [](const ProceduralBoneMesh& p) {
+        return p.name == "Skin_IntegumentPerineal" || p.name == "Adipose_PerinealGenital";
+      });
+    } else {
+      append_draped_garment(base_mesh, sub, na, gs, h_scale);
+    }
 
     // Mid-Layer 1: Anna Hartmann's slate-grey Tafel canvas apron OVER her cream blouse and UNDER her open cardigan!
     if (outfit == CharacterOutfitPreset::AnnaTafelCardiganApron) {
@@ -462,7 +472,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
   // ============================================================================================
   // 2. `Clothing_LowerLayer` — Trousers, Shorts, Fitted Leggings, Bikini Bottoms & TRUE 3D Skirts!
   // ============================================================================================
-  if (opt.include_lower_layer) {
+  if (opt.include_lower_layer && outfit != CharacterOutfitPreset::HannahWhiteSwimsuit) {
     low_mesh.fma_id = "BS_CLOTH_LOWER";
     low_mesh.name = "Clothing_LowerLayer";
     low_mesh.material = BoneMaterialKind::ClothLayer2Trousers;
@@ -814,6 +824,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
       case CharacterOutfitPreset::HannahAthleticLeggings:
       case CharacterOutfitPreset::HannahTrailRunner:
       case CharacterOutfitPreset::HannahPleatedSkirt:
+      case CharacterOutfitPreset::HannahWhiteSwimsuit:
         emit_outer = false;
         break;
       default:
@@ -934,7 +945,8 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
     FootwearStyle fw_style = FootwearStyle::HeavyBoots;
     uint8_t fw_upper = static_cast<uint8_t>(BoneMaterialKind::GearLeather);
     uint8_t fw_accent = static_cast<uint8_t>(BoneMaterialKind::ClothLayer3Accent);
-    if (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot) {
+    if (outfit == CharacterOutfitPreset::KiraSupSwimBarefoot ||
+        outfit == CharacterOutfitPreset::HannahWhiteSwimsuit) {
       fw_style = FootwearStyle::Barefoot;
     } else if (outfit == CharacterOutfitPreset::KiraSkaterBlack ||
                outfit == CharacterOutfitPreset::KiraDenimHalter ||
