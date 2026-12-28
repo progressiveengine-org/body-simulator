@@ -146,9 +146,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H34/K21 Flush Tangent Neck Collar Weld (-0.18 mm seated cleanly INTO `Skin_IntegumentTorso` with
-          // matched torso normals & rig skinning -> ZERO overhang shadow cliff & ZERO dotted chord-sag crack!)
-          const V3 seated = best_tp - best_tn * (0.00018f * h_scale);
+          // Phase H35/K22 Exact Flush Tangent Neck Collar Weld (-0.04 mm seated cleanly onto `Skin_IntegumentTorso`
+          // with matched torso normals & rig skinning -> kills the last 2 tiny grazing front-neck micro-ticks!)
+          const V3 seated = best_tp - best_tn * (0.00004f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
@@ -201,11 +201,11 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (found_t) {
             const float s_dist = dot3(pts[i] - best_q, best_qn);
-            // Phase H34/K21 Smooth Tangent Neck Clearance (+0.55 mm gentle ramp above `d_col = 4..26 mm` -> zero step!)
-            const float min_clr = 0.00055f * h_scale;
+            // Phase H35/K22 Smooth Tangent Neck Clearance (+0.35 mm ultra-gentle ramp above `d_col = 8..30 mm` -> zero seam!)
+            const float min_clr = 0.00035f * h_scale;
             if (s_dist < min_clr) {
-              const float push_w = smoothstep01(0.004f * h_scale, 0.026f * h_scale, d_col) *
-                                   (1.0f - smoothstep01(0.038f * h_scale, 0.056f * h_scale, d_col));
+              const float push_w = smoothstep01(0.008f * h_scale, 0.030f * h_scale, d_col) *
+                                   (1.0f - smoothstep01(0.040f * h_scale, 0.056f * h_scale, d_col));
               pts[i] = pts[i] + best_qn * ((min_clr - s_dist) * push_w);
             }
           }

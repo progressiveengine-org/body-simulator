@@ -295,8 +295,8 @@ void HairBuildState::build_eyelashes_layer() {
       }
       const size_t n_l = static_cast<size_t>(std::max(
           20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f)
-                                              : (is_upper ? (is_male ? 132.0f : (is_kira_lashes ? 174.0f : 138.0f))
-                                                          : (is_male ? 36.0f : (is_kira_lashes ? 58.0f : 44.0f)))) * dens_sc));
+                                              : (is_upper ? (is_male ? 132.0f : (is_kira_lashes ? 182.0f : 174.0f))
+                                                          : (is_male ? 36.0f : (is_kira_lashes ? 60.0f : 52.0f)))) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
         const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
@@ -309,27 +309,26 @@ void HairBuildState::build_eyelashes_layer() {
         const size_t i1 = std::min(sm_pts.size() - 1u, i0 + 1u);
         const float frac = f_idx - static_cast<float>(i0);
         const V3 r_base = sm_pts[i0] * (1.0f - frac) + sm_pts[i1] * frac;
-        // Phase H14/K15 Seat lower-lash roots strictly on anterior lid skin (on AU6 smiling Kira, keep slightly lower
-        // & +0.4 mm further forward in Z so zero lash roots ever touch the wet lower sclera!)
+        // Phase H14/H35/K15 Seat lower-lash roots cleanly on anterior lid skin (zero hovering roots on Hannah!)
         const float row_y = is_upper ? ((static_cast<float>(li % 3u) - 1.5f) * 0.00010f) * h_scale
-                                     : ((is_kira_lashes ? 0.00035f : 0.00115f) * h_scale);
-        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : (is_kira_lashes ? 0.00110f : 0.00085f)) * h_scale};
+                                     : ((is_kira_lashes ? 0.00028f : 0.00032f) * h_scale);
+        const V3 r0 = r_base + V3{0.0f, row_y, (is_upper ? 0.00065f : (is_kira_lashes ? 0.00110f : 0.00090f)) * h_scale};
         const float lat_01 = u_pos;
-        const float wing_boost = is_upper ? (1.0f + (is_kira_lashes ? 0.34f : 0.24f) * smoothstep01(0.58f, 0.94f, lat_01)) : 1.0f;
+        const float wing_boost = is_upper ? (1.0f + (is_kira_lashes ? 0.34f : 0.28f) * smoothstep01(0.58f, 0.94f, lat_01)) : 1.0f;
         // Phase H18 Delicate Short Medial-Corner Eyelash Feathering (`periocular_8k_vs_v193` Panel 1!):
         const float len_env = (0.24f + 0.76f * std::sin(std::pow(lat_01, 0.80f) * kPi * 0.93f)) * wing_boost;
         const bool is_wispy_fill = ((li % 4u) == 1u || (li % 4u) == 3u);
-        const float wisp_mul = is_wispy_fill ? 0.76f : 1.08f;
-        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0086f : 0.0076f))
-                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0056f : 0.0052f))) *
-                            len_env * wisp_mul * (0.76f + 0.42f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
-        const float curl_y = (is_upper ? (is_male ? 0.54f : 0.62f) : -0.64f) * (0.86f + 0.28f * rand01(seed + 3u));
-        // Phase H21/H28/K8 Natural Silky Lipid-Clumped J-Curved V-Tufts (`eyebrow_original_crop_2k` & Kira `Iris 2K`!):
-        // Upper lashes group into organic 4-hair converging V-tips; lower lashes gently pair downward-outward!
-        const int cl_mod = is_upper ? 4 : 2;
+        const float wisp_mul = is_wispy_fill ? 0.74f : 1.10f;
+        const float l_len = (is_upper ? (is_male ? 0.0046f : (is_kira_lashes ? 0.0086f : 0.0078f))
+                                      : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : 0.0050f))) *
+                            len_env * wisp_mul * (0.68f + 0.52f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
+        const float curl_y = (is_upper ? (is_male ? 0.54f : 0.66f) : -0.68f) * (0.84f + 0.32f * rand01(seed + 3u));
+        // Phase H21/H35/K22 Organic Lipid-Clumped J-Curved V-Tufts (4-hair upper tufts + 3-hair natural lower micro-tufts!)
+        const int cl_mod = is_upper ? 4 : 3;
         const int cl_slot = static_cast<int>(li % static_cast<size_t>(cl_mod));
-        const float cl_frac = is_upper ? ((static_cast<float>(cl_slot) - 1.5f) / 1.5f) : ((cl_slot == 0) ? -0.65f : 0.65f);
-        const float cl_amp = is_upper ? -0.32f : -0.24f;
+        const float cl_frac = is_upper ? ((static_cast<float>(cl_slot) - 1.5f) / 1.5f)
+                                       : ((static_cast<float>(cl_slot) - 1.0f) * 0.85f);
+        const float cl_amp = is_upper ? -0.36f : -0.34f;
         const float clump_tip = (cl_frac * cl_amp + rand_signed(seed + 4u) * 0.05f) * sx;
         const float splay = is_upper
                                 ? (sx * (-0.14f + 0.72f * lat_01 + rand_signed(seed + 2u) * 0.11f))

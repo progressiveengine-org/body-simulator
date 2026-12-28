@@ -285,10 +285,10 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
     const float g3 = (vnoise2(fan_u * 760.0f, v * 760.0f, seed + 547u) - 0.5f);
     const float pillow = std::sin(clamp01((sd + 0.002f) / 0.022f) * kPi * 0.5f);
     pillow_crest = clamp01(std::pow(s1, 0.40f) * (0.76f + 0.24f * s2)) * pillow;
-    // Lower lip carries plump glossy vertical pillow cushions & micro-grooves; upper lip stays slightly finer (8K Col 4!)
-    const float lo_lip_w = 1.24f - 0.42f * smoothstep01(v_stom - 0.002f, v_stom + 0.005f, v);
-    lf.fissure_h = (pillow_crest * 0.56f - (g1 * 0.62f + g2 * 0.22f) * (0.48f + 0.52f * pillow) * lo_lip_w +
-                    g3 * 0.03f) * lf.vermilion_01 - lf.stomion_ao * 0.36f;
+    // Phase H35/K22 Tactile Plump Vertical Lip Pillows & Hydrated Radial Micro-Grooves (8K Col 4 & Kira Smile!)
+    const float lo_lip_w = 1.32f - 0.44f * smoothstep01(v_stom - 0.002f, v_stom + 0.005f, v);
+    lf.fissure_h = (pillow_crest * 0.72f - (g1 * 0.76f + g2 * 0.30f) * (0.48f + 0.52f * pillow) * lo_lip_w +
+                    g3 * 0.035f) * lf.vermilion_01 - lf.stomion_ao * 0.36f;
   }
   const float lo_cushion = std::exp(-std::pow((v - (v_stom - 0.0105f)) / 0.0095f, 2.0f)) *
                            std::exp(-std::pow(adu / 0.028f, 2.0f));

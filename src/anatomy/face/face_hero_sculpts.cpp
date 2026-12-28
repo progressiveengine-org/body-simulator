@@ -201,7 +201,7 @@ void apply_hannah_1to1_vertex_sculpt(
                            smoothstep01(head_c.z - 0.052f * h_scale, head_c.z - 0.036f * h_scale, p.z) *
                            (1.0f - smoothstep01(head_c.z + 0.002f * h_scale, head_c.z + 0.012f * h_scale, p.z));
   const float w_ear_all = std::max(w_ear, post_ear_w);
-  if (w_ear_all > 0.02f) {
+  if (w_ear_all > 0.02f && st.opt.auricle.preset != AuricleBiodiversityPreset::ProminentFlare) {
     const float ear_lo = (1.0f - smoothstep01(eye_y - 0.048f * h_scale, eye_y - 0.012f * h_scale, p.y)) * w_ear_all;
     p.y += (-0.0012f * w_ear_all + 0.0022f * ear_lo) * h_scale;
     p.x -= sx * (0.0086f * w_ear_all + 0.0018f * ear_lo) * h_scale;
@@ -272,8 +272,8 @@ void apply_kira_1to1_vertex_sculpt(
   p.y += 0.0016f * k_nlift * h_scale;
   const float k_tip = std::exp(-std::pow(ax / (0.0102f * h_scale), 2.0f)) *
                       std::exp(-std::pow((dy_eye - 0.0395f * h_scale) / (0.0082f * h_scale), 2.0f)) * ant_mask;
-  p.y -= 0.0018f * k_tip * h_scale;
-  p.z += 0.0034f * k_tip * h_scale;
+  p.y -= 0.0011f * k_tip * h_scale;
+  p.z += 0.0031f * k_tip * h_scale;
 
   // 3. Phase K18 Authentic Warm Smiling Duchenne Almond Eyes (`v203` Iris Macro 1:1!):
   //    Lifts joyful AU6 lower-orbicularis smile cushion (+2.45 mm) & softens upper lid (-0.45 mm) into Kira's signature
@@ -320,13 +320,13 @@ void apply_kira_1to1_vertex_sculpt(
   if ((facs.au25_lips_part > 0.18f || facs.au26_jaw_drop > 0.05f) && (w_lips > 0.02f || ax < 0.042f * h_scale)) {
     const float smile_w = clamp01(std::max(facs.au12_smile_l, facs.au12_smile_r));
     const float mouth_y_env = std::exp(-std::pow((dy_eye - 0.066f * h_scale) / (0.016f * h_scale), 2.0f)) * ant_mask;
-    // Phase K18/K21 Non-Folding Smooth Wide Cheek-Spread Duchenne Smile (`0.044..0.088` wide ramp + elastic 0.84f
-    // cheek_follow guarantees strictly monotonic cheek stretch with ZERO folded cheek specks + +1.5 mm wider smile!)
-    const float corner_pull = smoothstep01(0.010f * h_scale, 0.028f * h_scale, ax) *
-                              (1.0f - smoothstep01(0.044f * h_scale, 0.088f * h_scale, ax)) * mouth_y_env;
-    p.x += sx * 0.0052f * corner_pull * smile_w * h_scale;
-    p.y += 0.0034f * corner_pull * smile_w * h_scale;
-    p.z -= 0.0016f * corner_pull * smile_w * h_scale;
+    // Phase K18/K22 Silky Crease-Free Wide Duchenne Smile (+2.4 mm gentle additional spread over broad 0.048..0.095
+    // ramp on top of elastic 0.84f AU12 cheek_follow -> 100% eliminates even the faint outer-cheek smile pinch line!)
+    const float corner_pull = smoothstep01(0.010f * h_scale, 0.032f * h_scale, ax) *
+                              (1.0f - smoothstep01(0.048f * h_scale, 0.095f * h_scale, ax)) * mouth_y_env;
+    p.x += sx * 0.0024f * corner_pull * smile_w * h_scale;
+    p.y += 0.0028f * corner_pull * smile_w * h_scale;
+    p.z -= 0.0012f * corner_pull * smile_w * h_scale;
     if (w_lips > 0.02f) {
       const float tooth_arch = 1.0f - smoothstep01(0.026f * h_scale, 0.040f * h_scale, ax);
       const float ctr_lift = std::exp(-std::pow(ax / (0.015f * h_scale), 2.0f));

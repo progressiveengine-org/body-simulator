@@ -339,12 +339,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // vs warm rose-tan male vermilion lips + broad pearly wet specular sheen across smooth lower-lip cushion!
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.32f, 0.82f, map_seb) * (1.0f - 0.62f * ger_el);
-        // Phase H33 Cool Hydrated Dusty Rose-Pink Upper & Lower Lips (`v205` Col 4: kills rusty terracotta upper lip!)
+        // Phase H33/H35/K22 Cool Hydrated Dusty Rose-Berry Female Lips (`Lips_Philtrum` & Kira smiling vermilion 1:1!)
         const float upper_lip_sh = smoothstep01(0.349f, 0.362f, hit.v_uv) * 0.11f;
-        const float lower_lip_hi = (1.0f - smoothstep01(0.344f, 0.356f, hit.v_uv)) * 0.135f;
-        const V3 fair_lip = lerp3(V3{0.71f, 0.42f, 0.83f}, V3{0.76f, 0.46f, 0.47f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.024f, 0.014f, 0.026f},
-                        skin_col * V3{0.58f, 0.34f, 0.46f}, smoothstep01(0.04f, 0.32f, mel));
+        const float lower_lip_hi = (1.0f - smoothstep01(0.344f, 0.356f, hit.v_uv)) * 0.125f;
+        const V3 fair_lip = lerp3(V3{0.69f, 0.38f, 0.76f}, V3{0.76f, 0.46f, 0.47f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.022f, 0.012f, 0.024f},
+                        skin_col * V3{0.58f, 0.32f, 0.46f}, smoothstep01(0.04f, 0.32f, mel));
         // Gentle rose shading inside hydrated lip creases (NEVER dark chapped cracks!)
         verm = verm * (0.90f + 0.14f * cav_occ) * (1.0f - upper_lip_sh + lower_lip_hi);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
@@ -352,10 +352,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_under = smoothstep01(-0.10f, -0.58f, hit.n_shade.y);
         const float lip_cc_vis = smoothstep01(-0.42f, 0.12f, hit.n_shade.y);
         skin_col = lerp3(skin_col, verm * (1.0f - 0.15f * lip_under), lip_mask * (0.62f - 0.18f * is_male - 0.14f * ger_el));
-        // Phase H17 Broad Glossy Pearly Wet Reflection across vertical hydrated lip pillows (8K Column 4!)
-        const float crest_wet = lip_wet * (0.48f + 0.52f * smoothstep01(0.42f, 0.90f, cav_occ));
-        sp.clearcoat_weight = (0.24f * lip_mask * cav_occ + 0.76f * crest_wet) * lip_cc_vis;
-        sp.clearcoat_rough = 0.095f + 0.075f * (1.0f - cav_occ);
+        // Phase H17/H35 Natural Satin-Pearly Hydrated Reflection across vertical lip pillows (kills plastic bottom strip!)
+        const float crest_wet = lip_wet * (0.46f + 0.54f * smoothstep01(0.42f, 0.90f, cav_occ));
+        sp.clearcoat_weight = (0.20f * lip_mask * cav_occ + 0.58f * crest_wet) * lip_cc_vis;
+        sp.clearcoat_rough = 0.122f + 0.085f * (1.0f - cav_occ);
       }
 
       // Micro-relief pore/wrinkle/cristae normal perturbation in true cylindrical facial UV tangent frame (`+u = +X`, `+v = +Y`)
@@ -364,7 +364,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 tu_raw = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
       const V3 t_uv = (len3(tu_raw) > 1e-3f) ? norm3(tu_raw) : ob.t;
       const V3 b_uv = (len3(tu_raw) > 1e-3f) ? norm3(cross3(hit.n_shade, t_uv)) : ob.b;
-      const float nose_soft = 1.0f - 0.44f * std::exp(-std::pow(adu / 0.042f, 2.0f)) *
+      const float nose_soft = 1.0f - 0.72f * std::exp(-std::pow(adu / 0.042f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.478f) / 0.056f, 2.0f)) * (1.0f - ger_el);
       // Phase H33/K20 Silky Photo-Matched Dermal Micro-Relief (`0.154f` base -> trims 2.2x sandy HP_RMS to silky 1.1x!)
       const float cheek_eye_boost = 1.0f + 0.24f * std::exp(-std::pow((adu - 0.072f) / 0.044f, 2.0f)) *
@@ -614,7 +614,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float et_luma = 0.2126f * et[0] + 0.7152f * et[1] + 0.0722f * et[2];
       const float blue_eye_lift = smoothstep01(0.14f, 0.30f, et_luma);
       const float iris_luma_lift = 1.0f + 0.46f * blue_eye_lift * (1.0f - scl_blend) * (1.0f - smoothstep01(0.74f, 0.91f, r_norm));
-      const V3 scl_gain = lerp3(V3{1.0f, 1.0f, 1.0f}, V3{1.72f, 1.76f, 1.84f}, scl_blend);
+      const V3 scl_gain = lerp3(V3{1.0f, 1.0f, 1.0f}, V3{1.68f, 1.90f, 2.12f}, scl_blend);
       V3 iris_col = V3{et[0] * scl_gain.x, et[1] * scl_gain.y, et[2] * scl_gain.z} * (lid_sh * iris_luma_lift);
       iris_col = lerp3(iris_col, V3{0.028f, 0.020f, 0.015f} * lid_sh, ruff_band * 0.62f);
       iris_col = lerp3(V3{0.0018f, 0.0020f, 0.0032f}, iris_col, ruff_open);
@@ -663,9 +663,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     sp.cls = BsdfClass::WetMucosa;
     if (opt.skin_maps != nullptr && opt.skin_maps->eye_res > 8 && (hit.u_uv + hit.v_uv) > 0.002f) {
       const auto st = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, hit.u_uv, hit.v_uv);
-      // Phase H22/H34 Luminous Cool Pearly-Porcelain Sclera across exposed fissure (matches 2K REF luminous sclera!)
-      const float lid_sh = 0.88f + 0.12f * std::clamp(st[3], 0.62f, 1.0f);
-      sp.albedo = clamp_v3(V3{st[0] * 1.72f, st[1] * 1.76f, st[2] * 1.84f} * lid_sh, 0.20f, 0.99f);
+      // Phase H22/H35 Luminous Cool Pearly-Porcelain Sclera (neutralizes warm pink orbital bounce -> REF cool ivory!)
+      const float lid_sh = 0.90f + 0.10f * std::clamp(st[3], 0.65f, 1.0f);
+      sp.albedo = clamp_v3(V3{st[0] * 1.68f, st[1] * 1.90f, st[2] * 2.12f} * lid_sh, 0.22f, 0.99f);
     } else {
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
       sp.albedo = lerp3({0.90f, 0.91f, 0.92f}, {0.84f, 0.68f, 0.66f}, vasc * 0.45f) * (0.82f + 0.18f * hit.ao);
@@ -775,9 +775,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     // Moist translucent coral-pink lacrimal caruncle, plica semilunaris & 1.6 mm lower tarsal waterline shelf (`LipMucosa`):
     // use luminous `WetMucosa` so tiny 1.5 mm inner-canthus geometry never darkens from thin-sphere ballistic SSS!
     sp.cls = (m == M::LipMucosa) ? BsdfClass::WetMucosa : BsdfClass::SkinSss;
-    // Phase H24 Differentiate Luminous Rosy-Ivory Lower Waterline Shelf (`ao > 0.92`) vs Rich Wet Pink Caruncle (`<= 0.92`)!
+    // Phase H24/H35 Luminous Rosy-Ivory Lower Waterline Shelf (`ao > 0.92`, bright `{0.96,0.74,0.70}`!) vs Wet Pink Caruncle!
     const float is_wl_shelf = smoothstep01(0.91f, 0.95f, hit.ao);
-    const V3 lip_muc_col = lerp3(V3{0.80f, 0.40f, 0.38f}, V3{0.90f, 0.65f, 0.61f}, is_wl_shelf);
+    const V3 lip_muc_col = lerp3(V3{0.82f, 0.44f, 0.42f}, V3{0.96f, 0.74f, 0.70f}, is_wl_shelf);
     sp.albedo = (m == M::TongueDorsumMucosa) ? V3{0.58f, 0.24f, 0.26f}
               : ((m == M::LipMucosa) ? (lip_muc_col * (0.88f + 0.12f * hit.ao)) : V3{0.62f, 0.28f, 0.30f});
     sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0012f, 0.0005f, 0.00035f} : V3{0.0032f, 0.0012f, 0.0007f};
@@ -798,14 +798,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float tooth_phase = ax_t / (0.0076f - 0.0012f * smoothstep01(0.006f, 0.024f, ax_t));
     const float frac_t = tooth_phase - std::floor(tooth_phase);
     const float sep_d = std::min(frac_t, 1.0f - frac_t);
-    // Phase K12/K18 Living Warm Translucent Natural Ivory Enamel (`{0.66,0.57,0.45}..{0.74,0.66,0.55}` -> matches Kira 2K smile!)
-    const float interdental_ao = 1.0f - 0.115f * std::exp(-std::pow(sep_d / 0.042f, 2.0f));
-    const float buccal_corridor = 1.0f - 0.50f * smoothstep01(0.013f, 0.034f, ax_t);
-    const float cervical_sh = 0.72f + 0.28f * smoothstep01(0.32f, -0.22f, hit.n_shade.y);
-    const float tooth_ao = (0.64f + 0.36f * clamp01(hit.ao)) * interdental_ao * buccal_corridor * cervical_sh;
+    // Phase K12/K22 Living Warm Translucent Natural Ivory Enamel + Subtle Rosy Cervical Interdental Papillae!
+    const float interdental_ao = 1.0f - 0.085f * std::exp(-std::pow(sep_d / 0.042f, 2.0f));
+    const float buccal_corridor = 1.0f - 0.44f * smoothstep01(0.014f, 0.036f, ax_t);
+    const float cervical_sh = 0.80f + 0.20f * smoothstep01(0.32f, -0.22f, hit.n_shade.y);
+    const float tooth_ao = (0.74f + 0.26f * clamp01(hit.ao)) * interdental_ao * buccal_corridor * cervical_sh;
     const float incisal_w = smoothstep01(-0.20f, 0.55f, -hit.n_shade.y);
-    // Phase K20 Photometric-Locked Warm Natural Ivory Enamel (`Smile_Center L 152.6 -> REF 128.8`!)
-    const V3 enamel_base = lerp3({0.58f, 0.50f, 0.39f}, {0.66f, 0.59f, 0.49f}, incisal_w * 0.52f);
+    const float papilla_w = std::exp(-std::pow(sep_d / 0.075f, 2.0f)) * smoothstep01(0.14f, 0.42f, hit.n_shade.y) * 0.48f;
+    // Phase K20/K22 Photometric-Locked Warm Natural Ivory Enamel + delicate pink cervical gumline warmth!
+    V3 enamel_base = lerp3({0.58f, 0.50f, 0.39f}, {0.66f, 0.59f, 0.49f}, incisal_w * 0.52f);
+    enamel_base = lerp3(enamel_base, {0.58f, 0.30f, 0.28f}, papilla_w);
     sp.cls = BsdfClass::WetMucosa;
     sp.albedo = clamp_v3(enamel_base * tooth_ao, 0.06f, 0.78f);
     sp.roughness = 0.14f;

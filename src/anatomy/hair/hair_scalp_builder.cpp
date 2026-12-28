@@ -465,14 +465,19 @@ void HairBuildState::build_scalp_layer() {
                 nxt.x -= right_tuck_x;
                 nxt = collider.push_outside(nxt, lay_clr * side_clr + crown_loft);
               } else {
-                // Phase K12 Smooth Shoulder & Clavicle Cascade Clearance: keep long chest locks cleanly OUTSIDE bare
-                // shoulders/collarbones & draping smoothly forward over the upper white halter bust!
+                // Phase K12/K22 Smooth Shoulder & Clavicle Cascade Clearance: keep viewer-left locks flowing forward
+                // over the halter bust while draping viewer-right locks (`nxt.x > 0.085 m`) cleanly BEHIND Kira's
+                // bare sunlit left deltoid/upper arm (100% kills stray dark hair strands clipping across her left arm!)
                 const float below_ch = clamp01((head_c.y - 0.135f * h_scale - nxt.y) / (0.22f * h_scale));
                 const float min_side_x = (0.068f + 0.028f * below_ch) * h_scale;
                 if (std::fabs(nxt.x) < min_side_x && nxt.z > head_c.z - 0.04f * h_scale) {
                   nxt.x = ((nxt.x >= 0.0f) ? 1.0f : -1.0f) * min_side_x;
                 }
-                if (root_p.z > head_c.z - 0.035f * h_scale && nxt.z < head_c.z + 0.052f * h_scale) {
+                if (nxt.x > 0.082f * h_scale && nxt.z > head_c.z - 0.052f * h_scale) {
+                  const float arm_w = smoothstep01(0.082f * h_scale, 0.125f * h_scale, nxt.x) *
+                                      smoothstep01(head_c.y - 0.120f * h_scale, head_c.y - 0.185f * h_scale, nxt.y);
+                  nxt.z += ((head_c.z - 0.056f * h_scale) - nxt.z) * (0.72f * arm_w);
+                } else if (root_p.z > head_c.z - 0.035f * h_scale && nxt.z < head_c.z + 0.052f * h_scale) {
                   nxt.z = nxt.z + (head_c.z + 0.052f * h_scale - nxt.z) * (0.42f * below_ch);
                 }
               }
@@ -909,45 +914,56 @@ void HairBuildState::build_scalp_layer() {
           }
         }
 
-        // Layer C2 (Stage 4.35 + Phase F2 Pre-Auricular Sideburn & Temple Sweep):
-        // Smooth skull-hugging temple hair extending cleanly down to the upper ear helix (skip coarse male sideburn
-        // stubs on `KiraWavyEspresso` where long 2B temple cascades already frame her temples cleanly!)
-        if (style != HairStylePreset::KiraWavyEspresso) {
+        // Layer C2 (Stage 4.35 + Phase H35/K22 Pre-Auricular Sideburn & Temple Baby-Hair Feather Sweep):
+        // Smooth skull-hugging temple hair extending cleanly down to the upper ear helix on Hannah (100% fills the
+        // pre-auricular bare notch!) AND delicate wispy espresso temple baby-hairs feathering Kira's sunlit temples!
+        {
           std::vector<uint32_t> temp_verts;
-          temp_verts.reserve(384u);
+          temp_verts.reserve(512u);
           const bool is_pt_temp = (cfg.gather == GatherKind::HighPonytail);
+          const bool is_kira_temp = (style == HairStylePreset::KiraWavyEspresso);
           for (size_t i = 0; i < nv; ++i) {
             if (is_in_auricle_exclusion(static_cast<uint32_t>(i))) continue;
             const V3& p = f_pos[i];
-            if (std::fabs(p.x) > (is_pt_temp ? 0.044f : 0.052f) * h_scale &&
-                p.y >= ear_min_y + (is_pt_temp ? 0.006f : 0.012f) * h_scale && p.y <= ear_max_y + 0.054f * h_scale &&
-                p.z >= ear_z_ant - (is_pt_temp ? 0.008f : -0.002f) * h_scale && p.z <= ear_z_ant + 0.042f * h_scale &&
-                atlas->follicles[i * 4u] >= (is_pt_temp ? 10u : 24u)) {
+            if (is_kira_temp) {
+              if (std::fabs(p.x) > 0.048f * h_scale &&
+                  p.y >= ear_max_y - 0.010f * h_scale && p.y <= ear_max_y + 0.062f * h_scale &&
+                  p.z >= ear_z_ant + 0.004f * h_scale && p.z <= ear_z_ant + 0.046f * h_scale &&
+                  atlas->follicles[i * 4u] >= 4u) {
+                temp_verts.push_back(static_cast<uint32_t>(i));
+              }
+            } else if (std::fabs(p.x) > (is_pt_temp ? 0.044f : 0.052f) * h_scale &&
+                       p.y >= ear_min_y + (is_pt_temp ? 0.004f : 0.012f) * h_scale && p.y <= ear_max_y + 0.054f * h_scale &&
+                       p.z >= ear_z_ant - (is_pt_temp ? 0.008f : -0.002f) * h_scale && p.z <= ear_z_ant + 0.046f * h_scale &&
+                       atlas->follicles[i * 4u] >= (is_pt_temp ? 2u : 24u)) {
               temp_verts.push_back(static_cast<uint32_t>(i));
             }
           }
           if (!temp_verts.empty()) {
-            const size_t n_temp = static_cast<size_t>(std::max(60.0f, (is_pt_temp ? 520.0f : 280.0f) * dens_sc));
+            const size_t n_temp = static_cast<size_t>(
+                std::max(60.0f, (is_pt_temp ? 780.0f : (is_kira_temp ? 320.0f : 280.0f)) * dens_sc));
             for (size_t ti = 0; ti < n_temp; ++ti) {
               const uint32_t tseed = 0x51DEu + static_cast<uint32_t>(ti * 2654435761u);
               const uint32_t vi = temp_verts[(ti * 374761393u) % temp_verts.size()];
               const V3 rn = f_nrm[vi];
               const V3 ju = norm3(cross3(rn, V3{0.0f, 1.0f, 0.0f}));
               const V3 jv = norm3(cross3(rn, ju));
-              const V3 r0 = f_pos[vi] + ju * (rand_signed(tseed + 1u) * 0.0022f * h_scale) +
-                            jv * (rand_signed(tseed + 2u) * 0.0026f * h_scale) - rn * (0.00020f * h_scale);
+              const V3 r0 = f_pos[vi] + ju * (rand_signed(tseed + 1u) * 0.0026f * h_scale) +
+                            jv * (rand_signed(tseed + 2u) * 0.0030f * h_scale) - rn * (0.00018f * h_scale);
               const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
-              // Phase H19 Soft Pre-Auricular Escaping Golden-Blonde Wisps (`temples_8k_audit` Panels 1 & 3!):
-              // ~16% of lower temple strands fall softly downward-back in front of upper tragus/ear!
-              const bool is_ear_wisp = (is_pt_temp && (ti % 6u == 0u) && r0.y < ear_max_y + 0.024f * h_scale);
-              const V3 raw_dir = is_ear_wisp
-                                     ? norm3(V3{sx * 0.14f, -0.78f, -0.56f + rand_signed(tseed + 5u) * 0.14f})
-                                     : (is_pt_temp
-                                            ? norm3(norm3(tie_pt - r0) * 0.88f + V3{-sx * 0.06f, 0.24f, -0.78f} * 0.12f)
-                                            : norm3(V3{sx * 0.05f, -0.95f, -0.18f}));
-              const float tlen = (is_ear_wisp ? (0.022f + 0.024f * rand01(tseed + 3u))
-                                              : (is_pt_temp ? (0.026f + 0.032f * rand01(tseed + 3u))
-                                                            : (0.008f + 0.012f * rand01(tseed + 3u)))) * h_scale;
+              // Phase H19/H35 Soft Pre-Auricular Escaping Golden-Blonde Wisps (`~28%`) + Kira wispy temple feathering!
+              const bool is_ear_wisp = (is_pt_temp && (ti % 4u == 0u) && r0.y < ear_max_y + 0.026f * h_scale);
+              const V3 raw_dir = is_kira_temp
+                                     ? norm3(V3{sx * 0.16f, -0.36f + rand_signed(tseed + 5u) * 0.16f, -0.88f})
+                                     : (is_ear_wisp
+                                            ? norm3(V3{sx * 0.14f, -0.76f, -0.58f + rand_signed(tseed + 5u) * 0.14f})
+                                            : (is_pt_temp
+                                                   ? norm3(norm3(tie_pt - r0) * 0.88f + V3{-sx * 0.06f, 0.24f, -0.78f} * 0.12f)
+                                                   : norm3(V3{sx * 0.05f, -0.95f, -0.18f})));
+              const float tlen = (is_kira_temp ? (0.016f + 0.020f * rand01(tseed + 3u))
+                                               : (is_ear_wisp ? (0.022f + 0.026f * rand01(tseed + 3u))
+                                                              : (is_pt_temp ? (0.026f + 0.032f * rand01(tseed + 3u))
+                                                                            : (0.008f + 0.012f * rand01(tseed + 3u))))) * h_scale;
               const float sway = rand_signed(tseed + 4u) * 0.0012f * h_scale;
               spine.clear();
               spine.push_back(r0);
@@ -960,7 +976,7 @@ void HairBuildState::build_scalp_layer() {
                 const V3 tang = norm3(raw_dir - sn * dot3(raw_dir, sn));
                 const V3 lat = norm3(cross3(tang, sn));
                 V3 q = cur_t + tang * step_t + lat * (sway * std::sin(u * kPi) / static_cast<float>(kTSeg));
-                if (!is_pt_temp && q.z < ear_z_ant + 0.0035f * h_scale) {
+                if (!is_pt_temp && !is_kira_temp && q.z < ear_z_ant + 0.0035f * h_scale) {
                   q.z = ear_z_ant + 0.0035f * h_scale;
                 }
                 q = deflect_around_auricles(q);
@@ -975,13 +991,14 @@ void HairBuildState::build_scalp_layer() {
                 cur_t = q;
               }
               const uint8_t t_mat = pick_strand_mat(tseed, r0, false);
+              const bool is_fine_temp = (is_pt_temp || is_kira_temp);
               const float t_rad = (is_pt_temp ? (0.00032f + 0.00014f * rand01(tseed + 5u))
                                               : (0.00024f + 0.00011f * rand01(tseed + 5u))) * shaft_scale * h_scale;
               emit_tapered_strand_tube(
                   scalp_mesh, spine, t_rad, 1.35f, t_mat, 4u, 4u, 1.0f,
-                  0.52f, 0.84f, rand_signed(tseed + 6u) * 0.08f, !is_pt_temp);
-              if (is_pt_temp && spine.size() >= 3u) {
-                // Phase H12: 2 fine 46-72 um native temple strands (eliminates thick dark behind-ear rope wedge!)
+                  0.52f, 0.84f, rand_signed(tseed + 6u) * 0.08f, !is_fine_temp);
+              if (is_fine_temp && spine.size() >= 3u) {
+                // Phase H12/H35/K22: 2 fine 44-70 um native temple strands (silky Hannah ear-front & Kira temple wisps!)
                 for (int tf = 0; tf < 2; ++tf) {
                   const uint32_t ts = tseed ^ static_cast<uint32_t>((tf + 1) * 747796405u);
                   std::vector<V3> tsp = spine;
@@ -991,7 +1008,7 @@ void HairBuildState::build_scalp_layer() {
                     tsp[k] = deflect_around_auricles(tsp[k]);
                   }
                   emit_native_hair_curve(
-                      scalp_mesh, tsp, (0.000046f + 0.000026f * rand01(ts + 2u)) * shaft_scale * h_scale,
+                      scalp_mesh, tsp, (0.000044f + 0.000024f * rand01(ts + 2u)) * shaft_scale * h_scale,
                       t_mat, 4u, 4u, 1.0f, 0.56f, 0.88f, rand_signed(ts + 3u) * 0.12f);
                 }
               }

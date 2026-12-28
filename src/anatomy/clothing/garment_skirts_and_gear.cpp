@@ -489,8 +489,8 @@ void emit_footwear_variant(
       for (int iu = 0; iu <= kDU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kDU);  // 0 instep -> 1 rounded toe tip
         const float pz = dz_mid + dz_len * u;
-        const float w_u = rx * (0.94f - 0.20f * u * u) * std::sqrt(std::max(0.03f, 1.0f - std::pow(std::max(0.0f, (u - 0.52f) / 0.48f), 2.0f)));
-        const float h_u = (0.056f * (1.0f - 0.66f * std::pow(u, 0.85f))) * std::sqrt(std::max(0.02f, 1.0f - u * u * 0.94f)) * h_scale;
+        const float w_u = rx * (1.04f - 0.14f * u * u) * std::sqrt(std::max(0.06f, 1.0f - std::pow(std::max(0.0f, (u - 0.62f) / 0.38f), 2.0f)));
+        const float h_u = (0.056f * (1.0f - 0.58f * std::pow(u, 0.85f))) * std::sqrt(std::max(0.04f, 1.0f - u * u * 0.90f)) * h_scale;
         for (int iv = 0; iv <= kDV; ++iv) {
           const float ang = kPi * static_cast<float>(iv) / static_cast<float>(kDV);  // 0 (+X) -> pi (-X) arch over top
           const float px = cx + std::cos(ang) * w_u;

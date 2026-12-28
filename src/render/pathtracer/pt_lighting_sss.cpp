@@ -207,10 +207,11 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 6.72f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      // Phase H21/H31 Crisp 5600K Northern European Clinic Window Daylight (`+6%` radiance balances tighter side-key angle!)
+      // Phase H21/H35 True Neutral-Cool 6000K Northern European Clinic Window Daylight (`{5.55, 5.42, 5.48}`:
+      // restores missing +9% blue channel on Hannah's forehead/cheek/chin & luminous pearly sclera while preserving Ref 2 dL=+1!)
       const float sky_elev = smoothstep01(opt.floor_y_m + 1.15f, opt.floor_y_m + 2.05f, wy);
       const float win_grad = 0.255f + 1.455f * sky_elev;
-      return {dir, {5.64f * win_grad, 5.28f * win_grad, 5.02f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
+      return {dir, {5.55f * win_grad, 5.42f * win_grad, 5.48f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
