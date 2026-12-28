@@ -481,9 +481,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float ndv_g = std::max(0.0f, dot3(sp.bump_n, wo));
     const float graze_ep = smoothstep01(0.58f, 0.14f, ndv_g);
     skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.045f, 0.985f, 0.962f}, graze_ep * 0.55f);
-    if (has_face_map && lip_mask < 0.20f) {
+    if (has_face_map && lip_mask_s < 0.20f) {
       const float vellus_fair = std::clamp(1.06f - mel * 2.2f, 0.15f, 1.0f);
-      const float vellus_rim = std::pow(smoothstep01(0.40f, 0.04f, ndv_g), 1.65f) * vellus_fair * (1.0f - lip_mask);
+      const float vellus_rim = std::pow(smoothstep01(0.40f, 0.04f, ndv_g), 1.65f) * vellus_fair * (1.0f - lip_mask_s);
       const V3 vellus_tint{1.12f, 1.09f, 1.05f};
       skin_col = lerp3(skin_col, clamp_v3(skin_col * vellus_tint + V3{0.018f, 0.016f, 0.013f}, 0.01f, 0.96f), vellus_rim * 0.34f);
     }

@@ -179,7 +179,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.emit_vneck_trim = true;
         gs.belt_cinch_pleats = true;
         gs.emit_cuff_band = true;
-        gs.y_top_h = 1.478f;
+        gs.y_top_h = 1.456f;
         gs.sleeve_min_y_h = 1.212f;
         gs.y_bottom_h = 0.878f;
         // Phase H25+H30 Sleek Tailored Feminine Surgical Scrub Short Sleeves + crisp hip-length tunic hem exposing
