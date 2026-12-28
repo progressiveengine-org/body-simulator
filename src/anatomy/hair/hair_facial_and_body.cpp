@@ -36,12 +36,12 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (0.0116f + ac) * hs;
       }
       if (is_hannah_brows || is_kira_brows) {
-        // Phase H22/K9 Exact 10mm-Grid Lowered & Gracefully Arched European Eyebrows (`eyebrow_eye_vs_2k_crop` Panel 3!):
-        // Drops Hannah -3.0 mm onto REF brow line (+10.2..+14.8..+11.4 mm) & arches Kira cleanly (+9.8..+15.6..+11.0 mm)!
-        const float arch_peak = (is_kira_brows ? 0.0058f : 0.0046f) * std::sin(std::pow(tb, 1.45f) * kPi * 0.94f);
-        const float tail_drop = -(is_kira_brows ? 0.0030f : 0.0034f) * smoothstep01(0.58f, 1.0f, tb);
+        // Phase H23/K10 Exact 10mm-Grid Graceful Arched European Eyebrows (`v198` shape grid lock!):
+        // Hannah: soft open +11.6..+17.4..+13.4 mm (eliminates v198 flat low scowl!); Kira: sleek arched +10.6..+16.6..+12.2 mm!
+        const float arch_peak = (is_kira_brows ? 0.0060f : 0.0058f) * std::sin(std::pow(tb, 1.40f) * kPi * 0.94f);
+        const float tail_drop = -(is_kira_brows ? 0.0022f : 0.0020f) * smoothstep01(0.62f, 1.0f, tb);
         const float asym = ((sx_b >= 0.0f) ? 0.00045f : -0.00035f) * std::sin(tb * kPi);
-        return eye_y_ref + ((is_kira_brows ? 0.0098f : 0.0102f) + arch_peak + tail_drop + asym) * hs;
+        return eye_y_ref + ((is_kira_brows ? 0.0106f : 0.0116f) + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);
@@ -97,9 +97,9 @@ void HairBuildState::build_eyebrows_layer() {
       }
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
-    // Phase H22/K9 Plush Multi-Angle 3D Layered European Brows (`periocular_8k` & `eyebrow_original_crop_2k`!):
+    // Phase H23/K10 Airy Feathered Natural European Brows (`6200` Hannah airy taupe vs `8600` Kira lush espresso!)
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_kira_brows ? 9200.0f : 8600.0f))) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_kira_brows ? 8600.0f : 6200.0f))) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -124,9 +124,9 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology && !is_male && (ax_r < 0.0085f * hs || ax_r > max_brow_x * hs)) continue;
         const float ax_01 = clamp01((ax_r - (is_male ? 0.0105f : 0.0085f) * hs) / ((is_male ? 0.0445f : (max_brow_x - 0.0085f)) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
-        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0052f : (is_hannah_brows ? 0.0046f : 0.0041f))) *
+        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0044f : (is_hannah_brows ? 0.0036f : 0.0040f))) *
                              (0.92f + (is_male ? 0.12f : 0.12f) * std::sin(ax_01 * kPi * 0.75f)) *
-                             (1.0f - (is_male ? 0.64f : 0.62f) * ax_01 * ax_01) * hs;
+                             (1.0f - (is_male ? 0.64f : 0.68f) * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth Gaussian perimeter feathering + airy upward-feathered medial head (eliminates boxy medial block!)
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
@@ -134,7 +134,7 @@ void HairBuildState::build_eyebrows_layer() {
           const float v_norm = dy_b / std::max(0.0010f * h_scale, half_h * 1.12f);
           const float v_edge = (v_norm < 1.18f) ? std::exp(-v_norm * v_norm * (is_male ? 1.65f : 2.15f)) : 0.0f;
           const float med_fade = (is_male ? 0.05f : 0.28f) + (is_male ? 0.95f : 0.72f) * smoothstep01(0.0f, is_male ? 0.38f : 0.24f, ax_01);
-          const float tail_fade = (1.0f - (is_male ? 0.56f : 0.62f) * smoothstep01(is_male ? 0.68f : 0.76f, 1.0f, ax_01)) *
+          const float tail_fade = (1.0f - (is_male ? 0.56f : 0.76f) * smoothstep01(is_male ? 0.68f : 0.68f, 1.0f, ax_01)) *
                                   (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
                                   (1.0f - 0.32f * ger_thin);
           if (rand01(seed + 13u) > v_edge * med_fade * tail_fade * (is_male ? 1.18f : 1.05f)) continue;

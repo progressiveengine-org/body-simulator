@@ -20,12 +20,12 @@ void append_anatomical_tooth(
   static constexpr float kLowerW[8] = {0.0056f, 0.0060f, 0.0069f, 0.0071f, 0.0072f, 0.0112f, 0.0103f, 0.0094f};
   static constexpr float kUpperD[8] = {0.0072f, 0.0063f, 0.0081f, 0.0091f, 0.0090f, 0.0113f, 0.0108f, 0.0098f};
   static constexpr float kLowerD[8] = {0.0061f, 0.0064f, 0.0076f, 0.0079f, 0.0082f, 0.0105f, 0.0099f, 0.0092f};
-  static constexpr float kUpperH[8] = {0.0108f, 0.0098f, 0.0108f, 0.0088f, 0.0082f, 0.0077f, 0.0072f, 0.0066f};
-  static constexpr float kLowerH[8] = {0.0096f, 0.0098f, 0.0108f, 0.0087f, 0.0082f, 0.0077f, 0.0072f, 0.0066f};
+  static constexpr float kUpperH[8] = {0.0104f, 0.0097f, 0.0102f, 0.0088f, 0.0082f, 0.0077f, 0.0072f, 0.0066f};
+  static constexpr float kLowerH[8] = {0.0096f, 0.0098f, 0.0105f, 0.0087f, 0.0082f, 0.0077f, 0.0072f, 0.0066f};
 
   const int idx = std::clamp(tooth_idx_1to8 - 1, 0, 7);
-  // Tight physiological interdental proximal contact (0.468 vs 0.435 eliminates artificial midline diastema!)
-  const float w = 0.468f * (is_upper ? kUpperW[idx] : kLowerW[idx]);
+  // Phase K10 Tight Physiological Interdental Contact (`0.492f` anterior incisors/canines -> eliminates dark V-gaps in 2K smile!)
+  const float w = ((tooth_idx_1to8 <= 3) ? 0.492f : 0.470f) * (is_upper ? kUpperW[idx] : kLowerW[idx]);
   const float d = 0.455f * (is_upper ? kUpperD[idx] : kLowerD[idx]);
   const float h_crown = (is_upper ? kUpperH[idx] : kLowerH[idx]) * (1.03f - 0.14f * wear_01);
   const float h_collar = 0.0014f;
@@ -51,14 +51,15 @@ void append_anatomical_tooth(
     float h = 0.0f;
     float f_ao = 0.0f;
     if (tooth_idx_1to8 <= 2) {
-      // Incisors: sharp mesioincisal edge, softly rounded distoincisal corner + subtle mamelons
-      const float dist_round = (u_md > 0.35f) ? (-0.00075f * std::pow((u_md - 0.35f) / 0.65f, 1.8f)) : 0.0f;
-      const float mamelons = 0.00024f * sharp * std::cos(u_md * 2.8f * kPi);
-      h = dist_round + mamelons;
+      // Phase K10 Natural Youthful Incisors: delicate mesioincisal & fuller distoincisal corner rounding + soft labial mamelons!
+      const float mes_round  = (u_md < -0.45f) ? (-0.00038f * std::pow((-u_md - 0.45f) / 0.55f, 1.8f)) : 0.0f;
+      const float dist_round = (u_md > 0.30f)  ? (-0.00084f * std::pow((u_md - 0.30f) / 0.70f, 1.75f)) : 0.0f;
+      const float mamelons = 0.00018f * sharp * std::cos(u_md * 2.8f * kPi);
+      h = mes_round + dist_round + mamelons;
     } else if (tooth_idx_1to8 == 3) {
-      // Canine: pentagonal cusp with shorter mesial slope and gentler physiological tip (no vampire spike!)
+      // Canine: soft natural consonant smile-arc cusp (gentle physiological tip, zero boxy stair-step!)
       const float dm = u_md + 0.14f;
-      h = 0.00105f * sharp * std::exp(-(dm * dm * 1.45f + u_bl * u_bl * 0.75f));
+      h = 0.00072f * sharp * std::exp(-(dm * dm * 1.45f + u_bl * u_bl * 0.75f));
     } else if (tooth_idx_1to8 == 4 || tooth_idx_1to8 == 5) {
       // Premolars: taller buccal cusp (+u_bl) + shorter lingual cusp(s) + mesial/distal marginal ridges + central groove!
       const float c_buc = cusp(-0.04f,  0.58f, 0.56f, 0.44f, 0.00185f);
@@ -147,10 +148,10 @@ void append_anatomical_tooth(
       y_off = h_crown * q;
       const float bulge = 1.0f + 0.19f * std::sin(std::pow(q, 0.82f) * kPi);
       if (tooth_idx_1to8 <= 2) {
-        s_md = (0.80f + 0.24f * std::pow(q, 0.40f)) * bulge * 0.94f;
-        s_ll = (0.84f * (1.0f - 0.82f * std::pow(q, 1.38f))) * bulge;
+        s_md = (0.88f + 0.16f * std::pow(q, 0.35f)) * bulge * 0.97f;
+        s_ll = (0.84f * (1.0f - 0.80f * std::pow(q, 1.38f))) * bulge;
       } else if (tooth_idx_1to8 == 3) {
-        s_md = (0.86f * (1.0f - 0.34f * std::pow(q, 1.85f))) * bulge;
+        s_md = (0.90f * (1.0f - 0.28f * std::pow(q, 1.85f))) * bulge;
         s_ll = (0.86f * (1.0f - 0.56f * std::pow(q, 1.60f))) * bulge;
       } else {
         s_md = (0.84f + 0.18f * std::sin(q * kPi * 0.74f)) * (1.0f - 0.11f * std::pow(q, 3.0f));
@@ -164,7 +165,7 @@ void append_anatomical_tooth(
     for (int c = 0; c < kCols; ++c) {
       const float th = (2.0f * kPi * static_cast<float>(c)) / static_cast<float>(kCols);
       const float ct = std::cos(th), st = std::sin(th);
-      const float sq = (tooth_idx_1to8 >= 4) ? 0.68f : 0.84f;
+      const float sq = (tooth_idx_1to8 >= 4) ? 0.68f : 0.88f;
       float sx = std::copysign(std::pow(std::fabs(ct), sq), ct);
       float sz = std::copysign(std::pow(std::fabs(st), sq), st);
       // Rhomboid buccal-mesial skew on maxillary 1st molars + subtle buccal prominence on premolars

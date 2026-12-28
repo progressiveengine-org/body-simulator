@@ -639,14 +639,14 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       px_foll_ao += lid_crease * 0.42f;
       px_sebum_add += lid_pillow * 0.16f;
 
-      // Subtle soft feathered follicular brow-bed skin shadow synced to lowered 3D-projected brow UV (`0.619 -> 0.635 -> 0.624`)!
+      // Subtle soft feathered follicular brow-bed skin shadow synced to arched 3D-projected brow UV (`0.625 -> 0.642 -> 0.634`)!
       const float brow_t = clamp01((adu - 0.018f) / 0.074f);
-      const float brow_v_ref = (p.is_male ? 0.632f : 0.619f) +
-                               (p.is_male ? 0.006f : 0.0160f) * std::sin(std::pow(brow_t, 1.42f) * kPi * 0.92f) -
-                               (p.is_male ? 0.004f : 0.0075f) * smoothstep01(0.58f, 1.0f, brow_t);
-      const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0078f), 2.0f)) *
+      const float brow_v_ref = (p.is_male ? 0.632f : 0.625f) +
+                               (p.is_male ? 0.006f : 0.0170f) * std::sin(std::pow(brow_t, 1.40f) * kPi * 0.92f) -
+                               (p.is_male ? 0.004f : 0.0055f) * smoothstep01(0.62f, 1.0f, brow_t);
+      const float brow_bed = std::exp(-std::pow((v - brow_v_ref) / (p.is_male ? 0.0105f : 0.0068f), 2.0f)) *
                              smoothstep01(0.018f, 0.032f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
-      px_foll_ao += brow_bed * (0.32f - 0.10f * age_01);
+      px_foll_ao += brow_bed * (0.20f - 0.08f * age_01);
 
       // Stage 4.39 + Phase F1: Subtle natural upper palpebral lash-root tightline confined strictly inside the real
       // palpebral fissure (`adu <= 0.074` — eliminates dark winged-eyeliner brown smudges outside lateral eye corners!)

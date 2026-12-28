@@ -186,9 +186,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float arc = std::sin(u * kPi);
         for (int iv = 0; iv <= kLV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kLV);  // 0 sclera contact -> 1 deep medial corner
-          const float px = -s * (0.0098f + 0.0076f * v) * st_scale;
+          const float px = -s * (0.0086f + 0.0088f * v) * st_scale;
           const float z_scl = std::sqrt(std::max(1e-6f, r_globe * r_globe - std::min(r_globe * 0.94f, std::fabs(px)) * std::min(r_globe * 0.94f, std::fabs(px)) - py * py));
-          const float pz = z_scl * (1.0f - v) + (0.0066f + 0.0011f * arc) * st_scale * v - 0.00035f * st_scale;
+          const float pz = z_scl * (1.0f - v) + (0.0070f + 0.0011f * arc) * st_scale * v + 0.00010f * st_scale;
           const V3 nl = norm3({s * 0.24f, (u - 0.5f) * -0.18f, 0.95f});
           const uint8_t ao_lk = static_cast<uint8_t>(std::clamp(std::lround((0.86f + 0.08f * arc) * 255.0f), 208L, 244L));
           push_v(ec + V3{px, py, pz}, nl, static_cast<uint8_t>(BoneMaterialKind::LipMucosa), ao_lk);

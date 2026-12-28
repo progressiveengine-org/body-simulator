@@ -992,67 +992,67 @@ void emit_character_signature_props(
           // down over right collarbone -> right bust cup, PLUS smooth U-scoop neckline trim curving into central bow!
           {
             std::vector<V3> h_neck;
-            // Left front descending strap (hugging base of neck smoothly without horizontal shoulder bends!)
+            // Phase K10 Sleek 11mm Ribbed Halter Straps & Flush U-Scoop Neckline Binding (`portrait 2K` 1:1!)
             for (int s_i = 0; s_i < 6; ++s_i) {
               const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = 0.062f + (0.044f - 0.062f) * u;
-              const float yh = 1.345f + (1.448f - 1.345f) * u;
-              h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0055f)});
+              const float xh = 0.056f + (0.038f - 0.056f) * u;
+              const float yh = 1.340f + (1.448f - 1.340f) * u;
+              h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0040f)});
             }
             constexpr int kHN = 20;
             for (int k = 0; k <= kHN; ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(kHN);
               const float ang = 0.28f * kPi + u * 1.44f * kPi;  // +50 deg (+X,+Z) -> +180 deg (-Z nape) -> +310 deg (-X,+Z)!
               const float end_t = std::pow(std::fabs(u - 0.5f) * 2.0f, 1.85f);
-              const float r_x = (na.rx + 0.005f * h_scale) * (1.0f + 0.06f * end_t);
-              const float r_z = na.rz + 0.006f * h_scale;
+              const float r_x = (na.rx + 0.004f * h_scale) * (1.0f + 0.04f * end_t);
+              const float r_z = na.rz + 0.005f * h_scale;
               const float px = na.cx + std::sin(ang) * r_x;
-              const float py = (na.y_base + 0.022f * h_scale) - 0.032f * end_t * h_scale;
-              const float pz = na.cz + std::cos(ang) * r_z + 0.012f * end_t * h_scale;
+              const float py = (na.y_base + 0.020f * h_scale) - 0.030f * end_t * h_scale;
+              const float pz = na.cz + std::cos(ang) * r_z + 0.010f * end_t * h_scale;
               h_neck.push_back({px, py, pz});
             }
             // Right front descending strap
             for (int s_i = 1; s_i <= 6; ++s_i) {
               const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = -0.044f + (-0.062f + 0.044f) * u;
-              const float yh = 1.448f + (1.345f - 1.448f) * u;
-              h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0055f)});
+              const float xh = -0.038f + (-0.056f + 0.038f) * u;
+              const float yh = 1.448f + (1.340f - 1.448f) * u;
+              h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0040f)});
             }
-            emit_tube(props, h_neck, 0.0038f * h_scale, 0.0165f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
+            emit_tube(props, h_neck, 0.0022f * h_scale, 0.0110f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
             // Smooth continuous ribbed U-scoop binding along neckline from left strap -> bow-tie -> right strap!
             std::vector<V3> u_trim;
             constexpr int kUT = 22;
             for (int k = 0; k <= kUT; ++k) {
               const float t_u = -1.0f + 2.0f * static_cast<float>(k) / static_cast<float>(kUT);  // -1 -> +1
               const float ax_u = std::fabs(t_u);
-              const float xh = t_u * 0.068f;
-              const float yh = 1.248f + 0.148f * std::pow(ax_u, 1.72f);
-              u_trim.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0050f)});
+              const float xh = t_u * 0.060f;
+              const float yh = 1.250f + 0.132f * std::pow(ax_u, 1.78f);
+              u_trim.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0038f)});
             }
-            emit_tube(props, u_trim, 0.0034f * h_scale, 0.0075f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
+            emit_tube(props, u_trim, 0.0020f * h_scale, 0.0052f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
           }
-          // Refined flush central bow-tie knot & soft slender dangling white drawcords at keyhole apex!
+          // Phase K10 Petite Crisp Keyhole Bow-Tie & Delicate Slender Cotton Cords (`portrait 2K` Center Panel 1:1!)
           const float by = 1.252f * h_scale;
-          const float bz = live_z_wide(0.0f, 1.252f, 0.004f);
+          const float bz = live_z_wide(0.0f, 1.252f, 0.0032f);
           emit_box(props, {0.0f, by, bz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                   {0.0055f * h_scale, 0.0048f * h_scale, 0.0042f * h_scale}, tie_mat, 2u, 0.92f);
+                   {0.0040f * h_scale, 0.0036f * h_scale, 0.0030f * h_scale}, tie_mat, 2u, 0.92f);
           for (float sx_b : {-1.0f, 1.0f}) {
             std::vector<V3> loop_pts;
             for (int k = 0; k <= 8; ++k) {
               const float a = static_cast<float>(k) / 8.0f * kPi;
               loop_pts.push_back({
-                  sx_b * (0.004f + 0.014f * std::sin(a)) * h_scale,
-                  by + (0.003f - 0.020f * std::pow(static_cast<float>(k) / 8.0f, 1.1f)) * h_scale,
-                  bz + (0.0028f * std::sin(a)) * h_scale,
+                  sx_b * (0.003f + 0.0095f * std::sin(a)) * h_scale,
+                  by + (0.002f - 0.013f * std::pow(static_cast<float>(k) / 8.0f, 1.1f)) * h_scale,
+                  bz + (0.0020f * std::sin(a)) * h_scale,
               });
             }
-            emit_tube(props, loop_pts, 0.0020f * h_scale, 0.0018f * h_scale, 6, false, tie_mat, 2u, 0.92f, true);
+            emit_tube(props, loop_pts, 0.0014f * h_scale, 0.0014f * h_scale, 6, false, tie_mat, 2u, 0.92f, true);
             const std::vector<V3> cord_pts{
-                {sx_b * 0.003f * h_scale, by - 0.004f * h_scale, bz + 0.0015f * h_scale},
-                {sx_b * 0.007f * h_scale, by - 0.036f * h_scale, bz + 0.0022f * h_scale},
-                {sx_b * 0.010f * h_scale, by - 0.068f * h_scale, bz + 0.0010f * h_scale},
+                {sx_b * 0.002f * h_scale, by - 0.003f * h_scale, bz + 0.0012f * h_scale},
+                {sx_b * 0.005f * h_scale, by - 0.020f * h_scale, bz + 0.0016f * h_scale},
+                {sx_b * 0.007f * h_scale, by - 0.038f * h_scale, bz + 0.0008f * h_scale},
             };
-            emit_tube(props, cord_pts, 0.0016f * h_scale, 0.0015f * h_scale, 6, false, tie_mat, 2u, 0.90f, true);
+            emit_tube(props, cord_pts, 0.0012f * h_scale, 0.0012f * h_scale, 6, false, tie_mat, 2u, 0.90f, true);
           }
           // Silver aluminum carabiner ring clipping matte-black hip radio to right denim belt loop!
           emit_cylinder(props, kp + V3{0.012f * h_scale, 0.034f * h_scale, 0.004f * h_scale},

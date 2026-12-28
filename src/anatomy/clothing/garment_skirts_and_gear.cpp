@@ -304,10 +304,10 @@ void emit_footwear_variant(
           rs[static_cast<size_t>(si)] = std::max(rs[static_cast<size_t>(si)], d);
         }
         r_mean /= static_cast<float>(ring_p.size());
-        const float r_cap = r_mean * 1.24f;
+        const float r_cap = r_mean * 1.48f;
         for (int s = 0; s < kS; ++s) {
           const float rv = (rs[static_cast<size_t>(s)] > 0.012f * h_scale) ? std::min(rs[static_cast<size_t>(s)], r_cap) : r_mean;
-          rs[static_cast<size_t>(s)] = rv + 0.0018f * h_scale;
+          rs[static_cast<size_t>(s)] = rv + 0.0034f * h_scale;
         }
         for (int p = 0; p < 2; ++p) {
           auto sm = rs;

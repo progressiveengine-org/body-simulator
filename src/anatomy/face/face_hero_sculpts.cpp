@@ -64,6 +64,11 @@ void apply_hannah_1to1_vertex_sculpt(
   p.y += (0.0096f - 0.0008f * chin_v_round) * chin_seat * h_scale;
   p.x -= sx * 0.0044f * chin_seat * smoothstep01(0.012f * h_scale, 0.036f * h_scale, ax) * h_scale;
   p.x += sx * 0.0005f * chin_side_pad * h_scale;
+  // Phase H23 Gentle Lower-Cheek Oval Softening (`v198` 10mm grid: trims subtle +-2.2 mm jowl fullness at y=+78..+105!)
+  const float lo_cheek_oval = smoothstep01(0.072f * h_scale, 0.092f * h_scale, dy_eye) *
+                              (1.0f - smoothstep01(0.106f * h_scale, 0.124f * h_scale, dy_eye)) *
+                              smoothstep01(0.022f * h_scale, 0.048f * h_scale, ax) * jaw_z_env * w_head_zone;
+  p.x -= sx * 0.0022f * lo_cheek_oval * h_scale;
   // Phase H17/H20 Graceful Slender Feminine Lateral Neck Taper (feathers smoothly to 0 before torso collar weld -> ZERO neck bulge!)
   const float neck_slim = smoothstep01(0.104f * h_scale, 0.124f * h_scale, dy_eye) *
                           (1.0f - smoothstep01(0.132f * h_scale, 0.156f * h_scale, dy_eye)) *
@@ -249,23 +254,24 @@ void apply_kira_1to1_vertex_sculpt(
                       smoothstep01(0.044f * h_scale, 0.066f * h_scale, ax) *
                       jaw_z_env * (1.0f - w_ear) * w_head_zone;
   p.x -= sx * 0.0034f * k_zyg * h_scale;
+  // Phase K10 Smooth C2 Heart-Oval Jaw & Rounded V-Chin Taper (eliminates v198 double-stacked lateral chin pinch!)
   const float k_jaw = smoothstep01(0.042f * h_scale, 0.078f * h_scale, dy_eye) *
                       (1.0f - smoothstep01(0.114f * h_scale, 0.144f * h_scale, dy_eye)) *
-                      smoothstep01(0.018f * h_scale, 0.050f * h_scale, ax) *
+                      smoothstep01(0.028f * h_scale, 0.064f * h_scale, ax) *
                       jaw_z_env * (1.0f - w_ear) * w_head_zone;
-  p.x -= sx * 0.0115f * k_jaw * h_scale;
+  p.x -= sx * 0.0068f * k_jaw * h_scale;
   const float k_chin = smoothstep01(0.082f * h_scale, 0.104f * h_scale, dy_eye) *
                        (1.0f - smoothstep01(0.126f * h_scale, 0.148f * h_scale, dy_eye)) *
                        chin_z_env * w_head_zone;
-  p.y += 0.0086f * k_chin * h_scale;
-  p.x -= sx * 0.0078f * k_chin * smoothstep01(0.010f * h_scale, 0.034f * h_scale, ax) * h_scale;
+  p.y += 0.0072f * k_chin * h_scale;
+  p.x -= sx * 0.0024f * k_chin * smoothstep01(0.018f * h_scale, 0.046f * h_scale, ax) * h_scale;
   p.z += 0.0018f * k_chin * std::exp(-std::pow(ax / (0.018f * h_scale), 2.0f)) * h_scale;
   const float k_crown = smoothstep01(eye_y + 0.048f * h_scale, eye_y + 0.118f * h_scale, p.y);
   p.y -= 0.0058f * k_crown * w_head_zone * h_scale;
-  // Phase K9 Exact 10mm-Grid Smile Height Lift (`v197` smile was 4 mm too low vs RED REF +50..+62 mm!)
+  // Phase K10 Dental-Registered Smile Seat (`0.0076f` keeps ALL 8 upper incisors & canines gleaming centered in smile!)
   const float k_mblock = std::exp(-std::pow((dy_eye - 0.072f * h_scale) / (0.022f * h_scale), 2.0f)) *
                          (1.0f - smoothstep01(0.036f * h_scale, 0.060f * h_scale, ax)) * ant_mask;
-  p.y += 0.0110f * k_mblock * h_scale;
+  p.y += 0.0076f * k_mblock * h_scale;
 
   // 2. Perky refined nose bridge & gently upturned rounded button tip (+3.6 mm lift)
   const float k_nlift = std::exp(-std::pow((dy_eye - 0.044f * h_scale) / (0.018f * h_scale), 2.0f)) *
@@ -328,13 +334,13 @@ void apply_kira_1to1_vertex_sculpt(
     if (w_lips > 0.02f) {
       const float tooth_arch = 1.0f - smoothstep01(0.022f * h_scale, 0.036f * h_scale, ax);
       if (is_upper_lip) {
-        // Phase K9 Clear Upper-Lip Forward Cushion (+1.4 mm Z clears labial incisor face -> 100% kills white crust Z-fight!)
+        // Phase K10 Smooth Clear Upper Lip Hugging Tops of Gleaming Maxillary Incisors!
         p.y += 0.0008f * tooth_arch * smile_w * w_lips * h_scale;
-        p.z += 0.0014f * tooth_arch * smile_w * w_lips * h_scale;
+        p.z += 0.0005f * tooth_arch * smile_w * w_lips * h_scale;
       } else {
-        // Phase K7 Compact Sleek Smiling Lower Lip (locks v195 +82 mm bottom lip cleanly up onto REF +78.5 mm!)
+        // Phase K10 Compact Sleek Smiling Lower Lip (consonant smile arc kissing lower tips of upper incisors!)
         const float lo_bot_env = smoothstep01(0.070f * h_scale, 0.083f * h_scale, dy_eye);
-        p.y += (-0.0014f + 0.0040f * lo_bot_env) * tooth_arch * smile_w * w_lips * h_scale;
+        p.y += (-0.0012f + 0.0046f * lo_bot_env) * tooth_arch * smile_w * w_lips * h_scale;
         p.z -= 0.0010f * tooth_arch * smile_w * w_lips * h_scale;
       }
     }

@@ -795,11 +795,21 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
     case kBirchFoliage: {
       const float h = clamp01(hit.u_uv);
       sp.cls = BsdfClass::ClothCharlie;
-      sp.albedo = lerp3({0.18f, 0.36f, 0.075f}, {0.50f, 0.67f, 0.15f}, h) * (0.88f + 0.24f * n2);
-      sp.roughness = 0.44f;
-      sp.spec_weight = 0.36f;
-      sp.sheen_weight = 0.62f;
-      sp.sheen_tint = {0.76f, 0.88f, 0.22f};
+      if (hit.ao < 0.62f) {
+        // Phase K10 Realistic Deep Bavarian Pine/Spruce Forest Ridge (linear `{0.032,0.068,0.024}` -> kills neon lime wall!)
+        const float canopy = env_fbm3(hit.pos * 0.42f);
+        sp.albedo = lerp3({0.024f, 0.054f, 0.020f}, {0.048f, 0.092f, 0.032f}, canopy) * (0.85f + 0.28f * n2);
+        sp.roughness = 0.88f;
+        sp.spec_weight = 0.08f;
+        sp.sheen_weight = 0.14f;
+        sp.sheen_tint = {0.10f, 0.16f, 0.08f};
+      } else {
+        sp.albedo = lerp3({0.18f, 0.36f, 0.075f}, {0.50f, 0.67f, 0.15f}, h) * (0.88f + 0.24f * n2);
+        sp.roughness = 0.44f;
+        sp.spec_weight = 0.36f;
+        sp.sheen_weight = 0.62f;
+        sp.sheen_tint = {0.76f, 0.88f, 0.22f};
+      }
       break;
     }
     case kDistantFigureCloth: {

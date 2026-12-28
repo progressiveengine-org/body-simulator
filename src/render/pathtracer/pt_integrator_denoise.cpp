@@ -429,6 +429,36 @@ void run_atrous_wavelet_denoiser(
     }
   }
 
+  // 1B. Phase H23/K10 Pre-A-Trous Isolated 1-Pixel Indirect Firefly Guard:
+  //     Prevents luminance edge-stopping (`wl = exp(-|dL|/sigma)`) from locking in isolated 1px Monte Carlo
+  //     bounce-1+ specular confetti dots on shaded cheeks & eyelids (`hi2_l` preserves 100% of real multi-pixel glints!)
+  {
+    std::vector<V3> illum_clean = illum_a;
+    for (int y = 1; y + 1 < height; ++y) {
+      for (int x = 1; x + 1 < width; ++x) {
+        const size_t ci = static_cast<size_t>(y * width + x);
+        if (aov[ci].hit_mask < 0.2f || aov[ci].protect_spec > 0.25f) continue;
+        float nb[8];
+        int nk = 0;
+        for (int dy = -1; dy <= 1; ++dy) {
+          for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            nb[nk++] = luminance3(illum_a[static_cast<size_t>((y + dy) * width + (x + dx))]);
+          }
+        }
+        std::sort(nb, nb + 8);
+        const float med_l = 0.5f * (nb[3] + nb[4]);
+        const float hi2_l = nb[6];
+        const float cur_l = luminance3(illum_a[ci]);
+        if (cur_l > std::max(0.28f, hi2_l * 1.75f) && cur_l > med_l * 2.15f) {
+          const float tgt = std::max(med_l * 1.35f, hi2_l * 1.10f);
+          illum_clean[ci] = illum_a[ci] * (tgt / std::max(1e-5f, cur_l));
+        }
+      }
+    }
+    illum_a.swap(illum_clean);
+  }
+
   // 2. Multi-threaded detail-preserving edge-stopping 3x3 a-trous passes (`step = 1, 2, 4[, 8[, 16]]`)
   //    High-spp 8K macros (`spp >= 56`) use 3 tight passes to preserve razor-sharp dermal pores, freckles & brow hairs!
   constexpr float kKernel[3] = {0.25f, 0.50f, 0.25f};

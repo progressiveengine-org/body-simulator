@@ -306,8 +306,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 hair_root = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.015f, 0.85f);
       const float blonde_01 = smoothstep01(0.09f, 0.24f, luminance3(hair_root));
       const V3 lash_dark_tint{0.16f, 0.13f, 0.12f};
-      // Phase H22 Soft Warm Rose-Plum Closed Stomion Shadow (kills razor-black mouth crack in `nose_lips_ears_8k`!)
-      const V3 lip_seam_tint{0.88f, 0.68f, 0.72f};
+      // Phase H23 Soft Cool Rose-Plum Closed Stomion Shadow (kills razor-black mouth crack in `nose_lips_ears_8k`!)
+      const V3 lip_seam_tint{0.92f, 0.76f, 0.78f};
       const V3 beard_tint = lerp3(V3{0.38f, 0.40f, 0.46f}, V3{0.78f, 0.73f, 0.68f}, blonde_01);
       const V3 brow_target = lerp3(skin_col * 0.48f,
                                    lerp3(hair_root * 0.56f, V3{0.15f, 0.115f, 0.088f}, 0.42f),
@@ -339,10 +339,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_wet = lip_mask * smoothstep01(0.32f, 0.82f, map_seb) * (1.0f - 0.62f * ger_el);
         const float upper_lip_sh = smoothstep01(0.349f, 0.362f, hit.v_uv) * 0.24f;
         const float lower_lip_hi = (1.0f - smoothstep01(0.346f, 0.356f, hit.v_uv)) * 0.065f;
-        // Phase H22 Authentic Cool Hydrated Dusty Rose-Pink Female Vermilion (`nose_lips_ears_8k` Col 2: kills terracotta cast!)
-        const V3 fair_lip = lerp3(V3{0.62f, 0.34f, 0.44f}, V3{0.76f, 0.46f, 0.47f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.012f, 0.005f, 0.010f},
-                        skin_col * V3{0.58f, 0.34f, 0.41f}, smoothstep01(0.04f, 0.32f, mel));
+        // Phase H23 True Cool Hydrated Dusty Pink-Rose Female Vermilion (`B > G` neutralizes low-blue dermis -> kills terracotta!)
+        const V3 fair_lip = lerp3(V3{0.66f, 0.34f, 0.62f}, V3{0.76f, 0.46f, 0.47f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.022f, 0.009f, 0.017f},
+                        skin_col * V3{0.58f, 0.34f, 0.44f}, smoothstep01(0.04f, 0.32f, mel));
         // Gentle rose shading inside hydrated lip creases (NEVER dark chapped cracks!)
         verm = verm * (0.88f + 0.15f * cav_occ) * (1.0f - upper_lip_sh + lower_lip_hi);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
@@ -366,9 +366,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 b_uv = (len3(tu_raw) > 1e-3f) ? norm3(cross3(hit.n_shade, t_uv)) : ob.b;
       const float nose_soft = 1.0f - 0.44f * std::exp(-std::pow(adu / 0.042f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.478f) / 0.056f, 2.0f)) * (1.0f - ger_el);
-      // Phase H19/K6 Calibrated Photographic Skin Micro-Relief (`v194` HP_RMS 9.5 -> ~3.3, Lips 8.5 -> ~4.2!):
-      const float lip_relief_boost = 1.0f + 0.35f * lip_mask * (1.0f - ger_el);
-      const float bump_amp = (0.185f * nose_soft * lip_relief_boost + 0.46f * ger_el) * (0.35f + 0.65f * neck_fade);
+      // Phase H23 Selective Cheek/Under-Eye Tactile Relief & Smooth Forehead Balance (`8K 6-Zone Relief Audit`!):
+      // Boosts tactile pore/fold micro-normals selectively on lit cheeks & under-eye rolls while keeping forehead clean!
+      const float cheek_eye_boost = 1.0f + 0.32f * std::exp(-std::pow((adu - 0.072f) / 0.044f, 2.0f)) *
+                                    std::exp(-std::pow((hit.v_uv - 0.515f) / 0.068f, 2.0f)) * (1.0f - lip_mask);
+      const float lip_relief_boost = 1.0f + 0.38f * lip_mask * (1.0f - ger_el);
+      const float bump_amp = (0.185f * nose_soft * lip_relief_boost * cheek_eye_boost + 0.46f * ger_el) * (0.35f + 0.65f * neck_fade);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       // Phase H7 Burley Anisotropic Skin & Lip Tangent Frame (vertical lip pillows stretch wet specular horizontally!)
       sp.tangent = norm3(t_uv - sp.bump_n * dot3(t_uv, sp.bump_n));
@@ -382,13 +385,14 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float tzone_w     = clamp01(std::exp(-std::pow(adu / 0.050f, 2.0f)) * smoothstep01(0.42f, 0.50f, hit.v_uv) +
                                         nose_tip_gl * 0.65f + malar_gl * 0.48f);
       rough = std::clamp(0.40f - 0.16f * oil_zone - 0.06f * nose_tip_gl - 0.16f * lip_mask + 0.06f * (1.0f - cav_occ) + 0.10f * ger_el, 0.16f, 0.72f);
-      sp.spec_weight = (0.58f + 0.16f * nose_tip_gl) * (0.68f + 0.32f * cav_occ);
+      const float lip_under_spec = (lip_mask > 0.005f) ? (1.0f - lip_mask * (1.0f - smoothstep01(-0.42f, 0.12f, hit.n_shade.y))) : 1.0f;
+      sp.spec_weight = (0.58f + 0.16f * nose_tip_gl) * (0.68f + 0.32f * cav_occ) * lip_under_spec;
       const float cc_zone_mul = 0.48f + 0.58f * tzone_w;
-      const float skin_oil_cc = clamp01((oil_zone * 0.48f + 0.10f * crista_peak + 0.18f * nose_tip_gl) * cc_zone_mul *
+      const float skin_oil_cc = clamp01((oil_zone * 0.50f + 0.12f * crista_peak + 0.28f * nose_tip_gl) * cc_zone_mul *
                                         (0.66f + 0.34f * cav_occ)) * (1.0f - lip_mask);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
-        sp.clearcoat_rough = std::clamp(0.24f - 0.09f * oil_zone - 0.04f * nose_tip_gl - 0.03f * crista_peak + 0.06f * (1.0f - cav_occ), 0.13f, 0.30f);
+        sp.clearcoat_rough = std::clamp(0.23f - 0.09f * oil_zone - 0.06f * nose_tip_gl - 0.03f * crista_peak + 0.06f * (1.0f - cav_occ), 0.11f, 0.29f);
       }
       // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar!
       if (neck_fade < 0.995f) {
@@ -723,8 +727,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
         const V3 male_brow{0.165f, 0.118f, 0.074f};
-        // Phase H22 Natural Medium-Dark Ash-Taupe Female Brows (matches `periocular_8k` REF `L=55.5` instead of `91.2`!)
-        const V3 female_brow{0.076f, 0.050f, 0.032f};
+        // Phase H23 Phenotype-Calibrated Female Brows: airy warm ash-taupe for blonde Hannah (`ash_blonde -> {0.155,0.112,0.074}`)
+        // vs rich deep espresso for brunette Kira (`{0.058,0.038,0.025}`) — eliminates dark-marker brows on Hannah!
+        const V3 female_brow = lerp3(V3{0.058f, 0.038f, 0.025f}, V3{0.155f, 0.112f, 0.074f}, ash_blonde);
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.56f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);
@@ -774,8 +779,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
               : ((m == M::LipMucosa) ? (V3{0.84f, 0.44f, 0.42f} * (0.88f + 0.12f * hit.ao)) : V3{0.62f, 0.28f, 0.30f});
     sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0012f, 0.0005f, 0.00035f} : V3{0.0032f, 0.0012f, 0.0007f};
     sp.roughness = (m == M::LipMucosa) ? 0.14f : 0.20f;
-    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.96f : 0.72f;
-    sp.clearcoat_rough = (m == M::LipMucosa) ? 0.018f : 0.05f;
+    sp.clearcoat_weight = (m == M::LipMucosa) ? 0.92f : 0.72f;
+    sp.clearcoat_rough = (m == M::LipMucosa) ? 0.046f : 0.05f;
     sp.spec_weight = (m == M::LipMucosa) ? 0.46f : 0.25f;
     sp.ior = 1.38f;
     return sp;

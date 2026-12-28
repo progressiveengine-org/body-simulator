@@ -235,7 +235,7 @@ bool eval_pt_textile_or_gear_material(
       wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
       // Subtle faded cotton warp-seam wear patina + Phase K7 bleached frayed cutoff hem fringe on light-wash summer denim!
       const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
-      const bool is_light_summer_denim = (base_luma > 0.32f && base_c.z > base_c.x * 1.30f);
+      const bool is_light_summer_denim = (base_luma > 0.14f && base_c.z > base_c.x * 1.40f);
       const float frayed_hem = is_light_summer_denim
                                    ? (smoothstep01(-0.175f, -0.228f, y_pelv) *
                                       (0.45f + 0.55f * smoothstep01(0.32f, 0.88f, tx_vnoise3({hit.pos.x * 145.0f, hit.pos.y * 42.0f, hit.pos.z * 145.0f}))))
@@ -342,10 +342,12 @@ bool eval_pt_textile_or_gear_material(
       const float gy_g = (tx_vnoise3(hit.pos * 44.0f + V3{0.0f, 0.35f, 0.0f}) - g_base) * 2.8f;
       const Onb ob_g = Onb::from_normal(hit.n_shade);
       sp.albedo = clamp_v3(base_c * V3{0.84f, 0.94f, 1.08f} * (0.82f + 0.18f * hit.ao) * (0.94f + 0.12f * g_base), 0.02f, 0.92f);
-      sp.roughness = 0.28f;
-      sp.spec_weight = 0.64f;
+      sp.roughness = 0.24f;
+      sp.spec_weight = 0.68f;
+      sp.clearcoat_weight = 0.52f;
+      sp.clearcoat_rough = 0.20f;
       sp.ior = 1.46f;
-      sp.bump_n = norm3(hit.n_shade + ob_g.t * (gx_g * 0.095f) + ob_g.b * (gy_g * 0.095f));
+      sp.bump_n = norm3(hit.n_shade + ob_g.t * (gx_g * 0.135f) + ob_g.b * (gy_g * 0.135f));
       return true;
     }
 
