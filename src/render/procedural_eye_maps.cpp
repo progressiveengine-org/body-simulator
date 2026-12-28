@@ -238,10 +238,10 @@ void synthesize_optical_eye_atlas(
         // collagen ribbons arching over dark slate Fuchs crypts — eliminates 2x too-dark navy stroma!)
         const float raw_luma = 0.2126f * p.iris_rgb[0] + 0.7152f * p.iris_rgb[1] + 0.0722f * p.iris_rgb[2];
         const float light_eye = 1.0f - smoothstep01(0.10f, 0.58f, p.iris_melanin_01);
-        const float desat = 0.22f * light_eye;
-        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.92f, desat);
-        const float ig = lerpf(p.iris_rgb[1], raw_luma * 1.02f, desat) * (1.0f + 0.05f * light_eye);
-        const float ib = lerpf(p.iris_rgb[2], raw_luma * 1.12f, desat) * (1.0f + 0.10f * light_eye);
+        const float desat = 0.16f * light_eye;
+        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.90f, desat);
+        const float ig = lerpf(p.iris_rgb[1], raw_luma * 1.05f, desat) * (1.0f + 0.10f * light_eye);
+        const float ib = lerpf(p.iris_rgb[2], raw_luma * 1.18f, desat) * (1.0f + 0.18f * light_eye);
         const float amb_w = clampf(0.16f + 0.44f * (1.0f - std::fabs(p.iris_melanin_01 - 0.35f) * 2.0f), 0.10f, 0.62f);
 
         // Deep slate stromal crypt floor (`0.16x`) -> luminous silky glacial silver-blue filaments (`2.25-2.55x`!)
@@ -319,9 +319,9 @@ void synthesize_optical_eye_atlas(
         cg_c = std::min(0.96f, cg_c * c_boost);
         cb_c = std::min(0.98f, cb_c * c_boost);
 
-        // Phase H22 Velvety Smoky Feathered Watercolor Limbal Ring (`rn = 0.70..0.96`, softer optical edge matching 2K REF!)
-        const float limbus = smoothstep01(0.70f, 0.91f, rn) * (1.0f - smoothstep01(0.96f, 1.10f, rn));
-        const float limb_str = lerpf(0.74f, 0.52f, age_01);
+        // Phase H24 Crisp Velvety Slate-Navy Limbal Ring (`rn = 0.72..0.96`, rich optical contrast framing glacial blue stroma!)
+        const float limbus = smoothstep01(0.72f, 0.90f, rn) * (1.0f - smoothstep01(0.96f, 1.10f, rn));
+        const float limb_str = lerpf(0.84f, 0.56f, age_01);
         const float limb_r = p.is_kira_1to1 ? 0.015f : (ir * 0.10f + 0.010f);
         const float limb_g = p.is_kira_1to1 ? 0.017f : (ig * 0.12f + 0.015f);
         const float limb_b = p.is_kira_1to1 ? 0.011f : (ib * 0.16f + 0.022f);

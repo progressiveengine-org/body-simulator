@@ -133,7 +133,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const bool is_medial_side = (cph * s < 0.0f);
         const float med_w = is_medial_side ? (smoothstep01(theta_limbus, 0.96f, th) * (1.0f - smoothstep01(1.05f, 1.45f, th)) * std::fabs(cph)) : 0.0f;
         const float lat_taper = (!is_medial_side) ? (smoothstep01(0.76f, 1.32f, th) * std::fabs(cph)) : 0.0f;
-        const float scl_seal = 1.0f + 0.12f * med_w - 0.10f * lat_taper;
+        const float scl_seal = 1.0f + 0.12f * med_w - 0.065f * lat_taper;
         const V3 p_scl = ec + right_g * (sth * cph * r_globe * scl_seal) +
                          up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + 0.00045f * med_w * st_scale);
         const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);
@@ -312,8 +312,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         // Phase H19 Tapered Flush Lower Waterline Shelf (strictly inside canthi -> ZERO outer-canthus white dot & ZERO floating shadow bar!)
         const float x_off = s * (-0.0100f + 0.0194f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (-0.0038f - 0.0016f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00035f * st_scale;
+        const float y_back = (-0.00345f - 0.0016f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00050f * st_scale;
         const float shelf_d = (0.00125f + 0.00055f * arc) * (0.20f + 0.80f * arc) * st_scale;
         for (int iv = 0; iv <= kWV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kWV);  // 0 sclera trough -> 1 anterior lash edge

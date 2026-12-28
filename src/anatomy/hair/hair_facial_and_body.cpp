@@ -97,9 +97,9 @@ void HairBuildState::build_eyebrows_layer() {
       }
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
-    // Phase H23/K10 Airy Feathered Natural European Brows (`6200` Hannah airy taupe vs `8600` Kira lush espresso!)
+    // Phase H24/K11 Golden-Mean Natural European Brows (`7200` Hannah rich airy taupe vs `8600` Kira lush espresso!)
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_kira_brows ? 8600.0f : 6200.0f))) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_kira_brows ? 8600.0f : 7200.0f))) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {

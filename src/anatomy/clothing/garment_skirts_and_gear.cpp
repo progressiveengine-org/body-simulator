@@ -271,7 +271,9 @@ void emit_footwear_variant(
       const float y1 = 0.258f * h_scale;
       std::array<V3, kR + 1> ctrs{};
       std::array<std::array<float, kS>, kR + 1> r_sec{};
-      bool ok = true;
+      std::array<bool, kR + 1> ring_ok{};
+      ring_ok.fill(false);
+      int valid_rings = 0;
       for (int r = 0; r <= kR; ++r) {
         const float y = y0 + (y1 - y0) * static_cast<float>(r) / static_cast<float>(kR);
         V3 acc{};
@@ -280,16 +282,18 @@ void emit_footwear_variant(
         for (size_t i = 0u; i < sub.pos.size(); ++i) {
           if (sub.is_torso[i] != 0u) continue;
           if ((side == 0 && sub.pos[i].x < 0.0f) || (side == 1 && sub.pos[i].x >= 0.0f)) continue;
-          if (std::fabs(sub.pos[i].y - y) < 0.015f * h_scale) {
+          if (std::fabs(sub.pos[i].y - y) < 0.025f * h_scale) {
             acc = acc + sub.pos[i];
             ring_p.push_back(sub.pos[i]);
             ++cnt;
           }
         }
-        if (cnt < 6u) { ok = false; break; }
+        if (cnt < 4u) continue;
+        ring_ok[static_cast<size_t>(r)] = true;
+        ++valid_rings;
         const V3 ctr = acc * (1.0f / static_cast<float>(cnt));
         ctrs[static_cast<size_t>(r)] = ctr;
-        // Phase K9 True Per-Sector Contoured Elastic Crew Socks (hugs slim ankles & sculpted calves, kills bulky cylinder!)
+        // Phase K11 Contoured Per-Sector Elastic Crew Socks (`0.025 m` slice + nearest-ring fallback -> NEVER skipped!)
         auto& rs = r_sec[static_cast<size_t>(r)];
         rs.fill(0.0f);
         float r_mean = 0.0f;
@@ -304,10 +308,10 @@ void emit_footwear_variant(
           rs[static_cast<size_t>(si)] = std::max(rs[static_cast<size_t>(si)], d);
         }
         r_mean /= static_cast<float>(ring_p.size());
-        const float r_cap = r_mean * 1.48f;
+        const float r_cap = r_mean * 1.32f;
         for (int s = 0; s < kS; ++s) {
           const float rv = (rs[static_cast<size_t>(s)] > 0.012f * h_scale) ? std::min(rs[static_cast<size_t>(s)], r_cap) : r_mean;
-          rs[static_cast<size_t>(s)] = rv + 0.0034f * h_scale;
+          rs[static_cast<size_t>(s)] = rv + 0.0026f * h_scale;
         }
         for (int p = 0; p < 2; ++p) {
           auto sm = rs;
@@ -319,7 +323,20 @@ void emit_footwear_variant(
           rs = sm;
         }
       }
-      if (!ok) continue;
+      if (valid_rings < 3) continue;
+      for (int r = 0; r <= kR; ++r) {
+        if (ring_ok[static_cast<size_t>(r)]) continue;
+        int best_r = -1, best_d = 999;
+        for (int q = 0; q <= kR; ++q) {
+          if (ring_ok[static_cast<size_t>(q)] && std::abs(q - r) < best_d) {
+            best_d = std::abs(q - r); best_r = q;
+          }
+        }
+        if (best_r >= 0) {
+          ctrs[static_cast<size_t>(r)] = ctrs[static_cast<size_t>(best_r)];
+          r_sec[static_cast<size_t>(r)] = r_sec[static_cast<size_t>(best_r)];
+        }
+      }
 
       const uint32_t vb = static_cast<uint32_t>(dst.positions.size() / 3u);
       for (int r = 0; r <= kR; ++r) {

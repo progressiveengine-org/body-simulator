@@ -339,10 +339,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float lip_wet = lip_mask * smoothstep01(0.32f, 0.82f, map_seb) * (1.0f - 0.62f * ger_el);
         const float upper_lip_sh = smoothstep01(0.349f, 0.362f, hit.v_uv) * 0.24f;
         const float lower_lip_hi = (1.0f - smoothstep01(0.346f, 0.356f, hit.v_uv)) * 0.065f;
-        // Phase H23 True Cool Hydrated Dusty Pink-Rose Female Vermilion (`B > G` neutralizes low-blue dermis -> kills terracotta!)
-        const V3 fair_lip = lerp3(V3{0.66f, 0.34f, 0.62f}, V3{0.76f, 0.46f, 0.47f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.022f, 0.009f, 0.017f},
-                        skin_col * V3{0.58f, 0.34f, 0.44f}, smoothstep01(0.04f, 0.32f, mel));
+        // Phase H24 True Cool Hydrated Dusty Pink-Rose Female Vermilion (`B = 0.72` locks onto 8K REF `151/97/83`!)
+        const V3 fair_lip = lerp3(V3{0.66f, 0.34f, 0.72f}, V3{0.76f, 0.46f, 0.47f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.024f, 0.009f, 0.020f},
+                        skin_col * V3{0.58f, 0.34f, 0.46f}, smoothstep01(0.04f, 0.32f, mel));
         // Gentle rose shading inside hydrated lip creases (NEVER dark chapped cracks!)
         verm = verm * (0.88f + 0.15f * cav_occ) * (1.0f - upper_lip_sh + lower_lip_hi);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
@@ -490,10 +490,10 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                              smoothstep01(0.440f, 0.495f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
       const float nostril_s = std::exp(-std::pow((adu_s - 0.0175f) / 0.011f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.446f) / 0.012f, 2.0f));
-      // Smooth anatomical elliptical Gaussian periorbital tarsal MFP (ZERO rectangular UV box borders!)
-      const float lid_eu = (adu_s - 0.055f) / 0.036f;
-      const float lid_ev = (hit.v_uv - 0.568f) / 0.026f;
-      eyelid_s = std::exp(-(lid_eu * lid_eu + lid_ev * lid_ev) * 1.15f);
+      // Smooth flat-top elliptical periorbital tarsal MFP (100% achromatic from medial to lateral canthus -> kills orange lid glow!)
+      const float lid_eu = (adu_s - 0.062f) / 0.052f;
+      const float lid_ev = (hit.v_uv - 0.568f) / 0.030f;
+      eyelid_s = 1.0f - smoothstep01(0.58f, 1.32f, std::hypot(lid_eu, lid_ev));
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
       region_sss = std::clamp(1.0f + 0.85f * ear_s * ear_rim_thin - 0.38f * ear_s * (1.0f - ear_rim_thin) -
                               0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.85f);
@@ -727,9 +727,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
         const V3 male_brow{0.165f, 0.118f, 0.074f};
-        // Phase H23 Phenotype-Calibrated Female Brows: airy warm ash-taupe for blonde Hannah (`ash_blonde -> {0.155,0.112,0.074}`)
-        // vs rich deep espresso for brunette Kira (`{0.058,0.038,0.025}`) — eliminates dark-marker brows on Hannah!
-        const V3 female_brow = lerp3(V3{0.058f, 0.038f, 0.025f}, V3{0.155f, 0.112f, 0.074f}, ash_blonde);
+        // Phase H24 Golden-Mean Warm Ash-Chestnut Hannah Brows (`{0.118,0.071,0.047}` -> hits REF L=55.5, zero olive cast!)
+        const V3 female_brow = lerp3(V3{0.058f, 0.038f, 0.025f}, V3{0.118f, 0.071f, 0.047f}, ash_blonde);
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.56f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);
@@ -775,8 +774,11 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     // Moist translucent coral-pink lacrimal caruncle, plica semilunaris & 1.6 mm lower tarsal waterline shelf (`LipMucosa`):
     // use luminous `WetMucosa` so tiny 1.5 mm inner-canthus geometry never darkens from thin-sphere ballistic SSS!
     sp.cls = (m == M::LipMucosa) ? BsdfClass::WetMucosa : BsdfClass::SkinSss;
+    // Phase H24 Differentiate Luminous Rosy-Ivory Lower Waterline Shelf (`ao > 0.92`) vs Rich Wet Pink Caruncle (`<= 0.92`)!
+    const float is_wl_shelf = smoothstep01(0.91f, 0.95f, hit.ao);
+    const V3 lip_muc_col = lerp3(V3{0.80f, 0.40f, 0.38f}, V3{0.90f, 0.65f, 0.61f}, is_wl_shelf);
     sp.albedo = (m == M::TongueDorsumMucosa) ? V3{0.58f, 0.24f, 0.26f}
-              : ((m == M::LipMucosa) ? (V3{0.84f, 0.44f, 0.42f} * (0.88f + 0.12f * hit.ao)) : V3{0.62f, 0.28f, 0.30f});
+              : ((m == M::LipMucosa) ? (lip_muc_col * (0.88f + 0.12f * hit.ao)) : V3{0.62f, 0.28f, 0.30f});
     sp.sss_mfp_m = (m == M::LipMucosa) ? V3{0.0012f, 0.0005f, 0.00035f} : V3{0.0032f, 0.0012f, 0.0007f};
     sp.roughness = (m == M::LipMucosa) ? 0.14f : 0.20f;
     sp.clearcoat_weight = (m == M::LipMucosa) ? 0.92f : 0.72f;
@@ -1000,7 +1002,7 @@ V3 eval_bsdf_direct(
     }
   }
   const float ndl_diff = (hit.mat_id == static_cast<uint8_t>(bs::anatomy::BoneMaterialKind::ScleraCornea))
-                             ? std::min(1.0f, (ndl + 0.22f) / 1.22f)
+                             ? std::min(1.0f, (ndl + 0.56f) / 1.56f)
                              : ndl;
   V3 out = omit_diff ? V3{spec * ndl, spec * ndl, spec * ndl}
                      : (diff_col * ((1.0f - clamp01(F)) * kInvPi * ndl_diff) + V3{spec * ndl, spec * ndl, spec * ndl});

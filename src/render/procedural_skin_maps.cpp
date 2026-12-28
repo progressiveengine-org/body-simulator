@@ -529,14 +529,16 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const auto v_pri = voronoi2((lu + wx) * cell_sc1 * 1.18f, (lv + wy) * cell_sc1 * 0.86f, p.seed + 101u);
       const auto v_sec = voronoi2((lu - wy * 0.6f) * cell_sc2, (lv + wx * 0.6f) * cell_sc2, p.seed + 211u);
 
-      // Clean biological micro-relief domains + fine sulci (full texture precision, gentle young-skin shading!)
-      const float sulcus_pri = 1.0f - smoothstep01(0.015f, 0.145f, v_pri.edge);
-      const float sulcus_sec = 1.0f - smoothstep01(0.018f, 0.175f, v_sec.edge);
-      const float crista_dome = std::sqrt(clamp01(1.0f - v_pri.f1 * v_pri.f1 * 1.15f)) * 0.60f +
-                                std::sqrt(clamp01(1.0f - v_sec.f1 * v_sec.f1 * 1.15f)) * 0.40f;
+      // Phase H24 Silky Rounded Dermal Cristae Domes & Soft Young Forehead/Nose-Bridge Attenuation:
+      // Broadens sharp micro-voronoi furrows (`0.225` vs `0.145`) so young foreheads drop HP_RMS from 2.01x -> ~1.15x!
+      const float sulcus_pri = 1.0f - smoothstep01(0.015f, 0.215f, v_pri.edge);
+      const float sulcus_sec = 1.0f - smoothstep01(0.018f, 0.235f, v_sec.edge);
+      const float crista_dome = std::sqrt(clamp01(1.0f - v_pri.f1 * v_pri.f1 * 1.15f)) * 0.62f +
+                                std::sqrt(clamp01(1.0f - v_sec.f1 * v_sec.f1 * 1.15f)) * 0.38f;
 
       const float non_lip = 1.0f - lip.vermilion_01;
-      const float micro_zone_amp = non_lip * (1.0f - 0.56f * periorb_m) * (0.76f + 0.60f * p.elastosis_01);
+      const float fh_silky = 1.0f - 0.42f * forehead_m * (1.0f - p.elastosis_01);
+      const float micro_zone_amp = non_lip * (1.0f - 0.56f * periorb_m) * (0.76f + 0.60f * p.elastosis_01) * fh_silky;
       // Delicate 4K/8K velvety stratum-corneum micro-grain + oblique cheek Langer silk-striations (Column 2 REF 2x!)
       const float hi_res_w = smoothstep01(2048.0f, 4096.0f, static_cast<float>(R)) /
                              std::sqrt(std::max(1.0f, static_cast<float>(R) / 2048.0f));

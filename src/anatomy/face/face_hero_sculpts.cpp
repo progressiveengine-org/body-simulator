@@ -254,17 +254,17 @@ void apply_kira_1to1_vertex_sculpt(
                       smoothstep01(0.044f * h_scale, 0.066f * h_scale, ax) *
                       jaw_z_env * (1.0f - w_ear) * w_head_zone;
   p.x -= sx * 0.0034f * k_zyg * h_scale;
-  // Phase K10 Smooth C2 Heart-Oval Jaw & Rounded V-Chin Taper (eliminates v198 double-stacked lateral chin pinch!)
-  const float k_jaw = smoothstep01(0.042f * h_scale, 0.078f * h_scale, dy_eye) *
+  // Phase K11 Smooth C2 Proportional Heart-Oval Jaw & Tapered V-Chin (`v199` 10mm grid: trims -3.5 mm lateral jaw smoothly!)
+  const float k_jaw = smoothstep01(0.036f * h_scale, 0.074f * h_scale, dy_eye) *
                       (1.0f - smoothstep01(0.114f * h_scale, 0.144f * h_scale, dy_eye)) *
-                      smoothstep01(0.028f * h_scale, 0.064f * h_scale, ax) *
+                      clamp01(ax / (0.056f * h_scale)) *
                       jaw_z_env * (1.0f - w_ear) * w_head_zone;
-  p.x -= sx * 0.0068f * k_jaw * h_scale;
-  const float k_chin = smoothstep01(0.082f * h_scale, 0.104f * h_scale, dy_eye) *
+  p.x -= sx * 0.0094f * k_jaw * h_scale;
+  const float k_chin = smoothstep01(0.080f * h_scale, 0.104f * h_scale, dy_eye) *
                        (1.0f - smoothstep01(0.126f * h_scale, 0.148f * h_scale, dy_eye)) *
                        chin_z_env * w_head_zone;
-  p.y += 0.0072f * k_chin * h_scale;
-  p.x -= sx * 0.0024f * k_chin * smoothstep01(0.018f * h_scale, 0.046f * h_scale, ax) * h_scale;
+  p.y += 0.0076f * k_chin * h_scale;
+  p.x -= sx * 0.0034f * k_chin * clamp01(ax / (0.042f * h_scale)) * h_scale;
   p.z += 0.0018f * k_chin * std::exp(-std::pow(ax / (0.018f * h_scale), 2.0f)) * h_scale;
   const float k_crown = smoothstep01(eye_y + 0.048f * h_scale, eye_y + 0.118f * h_scale, p.y);
   p.y -= 0.0058f * k_crown * w_head_zone * h_scale;
@@ -288,7 +288,7 @@ void apply_kira_1to1_vertex_sculpt(
   const float k_up_squint = std::exp(-std::pow((ax - eye_x) / (0.0155f * h_scale), 2.0f)) *
                             std::exp(-std::pow((p.y - (eye_y + 0.0055f * h_scale)) / (0.0055f * h_scale), 2.0f)) * ant_mask;
   p.z += 0.00145f * k_oo * h_scale;
-  p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) - 0.00115f * k_up_squint) * h_scale;
+  p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) - 0.00050f * k_up_squint) * h_scale;
   // Phase K8 Real 3D Supratarsal Upper Eyelid Fold & Overhanging Brow-Hood Cushion (`Iris 2K` 1:1!):
   {
     const float kx_arc = clamp01((ax - (eye_x - 0.014f * h_scale)) / (0.028f * h_scale));
@@ -334,13 +334,13 @@ void apply_kira_1to1_vertex_sculpt(
     if (w_lips > 0.02f) {
       const float tooth_arch = 1.0f - smoothstep01(0.022f * h_scale, 0.036f * h_scale, ax);
       if (is_upper_lip) {
-        // Phase K10 Smooth Clear Upper Lip Hugging Tops of Gleaming Maxillary Incisors!
-        p.y += 0.0008f * tooth_arch * smile_w * w_lips * h_scale;
-        p.z += 0.0005f * tooth_arch * smile_w * w_lips * h_scale;
+        // Phase K11 Seat Upper Lip Cleanly Against Maxillary Tooth Necks (kills dark gap above lateral incisors!)
+        p.y -= 0.0008f * tooth_arch * smile_w * w_lips * h_scale;
+        p.z += 0.0006f * tooth_arch * smile_w * w_lips * h_scale;
       } else {
-        // Phase K10 Compact Sleek Smiling Lower Lip (consonant smile arc kissing lower tips of upper incisors!)
-        const float lo_bot_env = smoothstep01(0.070f * h_scale, 0.083f * h_scale, dy_eye);
-        p.y += (-0.0012f + 0.0046f * lo_bot_env) * tooth_arch * smile_w * w_lips * h_scale;
+        // Phase K11 Open Full-Height Maxillary Smile Aperture (drops inner lower-lip rim -1.6 mm below central incisor tips!)
+        const float lo_bot_env = smoothstep01(0.072f * h_scale, 0.085f * h_scale, dy_eye);
+        p.y += (-0.0028f + 0.0044f * lo_bot_env) * tooth_arch * smile_w * w_lips * h_scale;
         p.z -= 0.0010f * tooth_arch * smile_w * w_lips * h_scale;
       }
     }

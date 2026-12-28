@@ -12,8 +12,8 @@ namespace bs::anatomy::face_detail {
 
 void FaceHeadState::weld_neck_collar() {
   collar_nrm_matches.clear();
-  const ProceduralBoneMesh* live_torso = nullptr;
-  for (const auto& part : skel.parts) {
+  ProceduralBoneMesh* live_torso = nullptr;
+  for (auto& part : skel.parts) {
     if (part.name == "Skin_IntegumentTorso" && !part.positions.empty()) {
       live_torso = &part;
       break;
@@ -184,6 +184,59 @@ void FaceHeadState::weld_neck_collar() {
               const float push_w = smoothstep01(0.002f * h_scale, 0.016f * h_scale, d_col) *
                                    (1.0f - smoothstep01(0.036f * h_scale, 0.054f * h_scale, d_col));
               pts[i] = pts[i] + best_qn * ((min_clr - s_dist) * push_w);
+            }
+          }
+        }
+        // Phase K11 Recess Hidden Internal `Skin_IntegumentTorso` Upper-Neck Stub ABOVE Welded Collar:
+        // Any torso neck vertices sitting above the welded collar rim (`y > y_col + 4 mm`) are strictly internal
+        // overlap behind `Skin_HeadFace`; tucking them smoothly inward `-7.5 mm` prevents tilted-head roll (`Kira -4.4 deg`)
+        // from EVER pushing pale torso polygons out through the side of the neck (`morph=1, rig=1` preserved 100%!)
+        {
+          constexpr int kNB = 32;
+          std::array<float, kNB> col_y{};
+          col_y.fill(1e9f);
+          float col_z_avg = 0.0f;
+          for (const auto& m : matches) {
+            const V3 wp = m.pos + m.delta;
+            col_z_avg += wp.z;
+          }
+          col_z_avg /= static_cast<float>(matches.size());
+          for (const auto& m : matches) {
+            const V3 wp = m.pos + m.delta;
+            float ang = std::atan2(wp.x, wp.z - col_z_avg);
+            if (ang < 0.0f) ang += 2.0f * kPi;
+            const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
+            col_y[static_cast<size_t>(bi)] = std::min(col_y[static_cast<size_t>(bi)], wp.y);
+          }
+          float mean_col_y = neck_y_min;
+          int cnt_cy = 0;
+          for (float cy : col_y) {
+            if (cy < 1e8f) { mean_col_y += cy; ++cnt_cy; }
+          }
+          if (cnt_cy > 0) mean_col_y = (mean_col_y - neck_y_min) / static_cast<float>(cnt_cy);
+          for (float& cy : col_y) {
+            if (cy > 1e8f) cy = mean_col_y;
+          }
+          for (size_t ti = 0u; ti < tnv; ++ti) {
+            const float ty = live_torso->positions[ti * 3u + 1u];
+            if (ty < mean_col_y - 0.030f * h_scale) continue;
+            const float tx = live_torso->positions[ti * 3u];
+            const float tz = live_torso->positions[ti * 3u + 2u];
+            float ang = std::atan2(tx, tz - col_z_avg);
+            if (ang < 0.0f) ang += 2.0f * kPi;
+            const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
+            const float dy_ab = ty - col_y[static_cast<size_t>(bi)];
+            if (dy_ab > 0.004f * h_scale) {
+              const float tw = smoothstep01(0.004f * h_scale, 0.022f * h_scale, dy_ab);
+              const float rx = tx;
+              const float rz = tz - col_z_avg;
+              const float r_rad = std::hypot(rx, rz);
+              if (r_rad > 0.015f * h_scale) {
+                const float shrink = std::min(0.0075f * h_scale * tw, r_rad * 0.22f);
+                const float sc = (r_rad - shrink) / r_rad;
+                live_torso->positions[ti * 3u]      = rx * sc;
+                live_torso->positions[ti * 3u + 2u] = col_z_avg + rz * sc;
+              }
             }
           }
         }

@@ -992,11 +992,13 @@ void emit_character_signature_props(
           // down over right collarbone -> right bust cup, PLUS smooth U-scoop neckline trim curving into central bow!
           {
             std::vector<V3> h_neck;
-            // Phase K10 Sleek 11mm Ribbed Halter Straps & Flush U-Scoop Neckline Binding (`portrait 2K` 1:1!)
+            // Phase K11 Seamless Collarbone-to-Nape Halter Straps anchored smoothly to live `na.y_base` (zero shoulder corner step!)
+            const float y_join = (na.y_base / std::max(0.1f, h_scale)) - 0.008f;
+            const float x_join = (na.rx / std::max(0.1f, h_scale)) * 0.88f;
             for (int s_i = 0; s_i < 6; ++s_i) {
               const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = 0.056f + (0.038f - 0.056f) * u;
-              const float yh = 1.340f + (1.448f - 1.340f) * u;
+              const float xh = 0.056f + (x_join - 0.056f) * u;
+              const float yh = 1.340f + (y_join - 1.340f) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0040f)});
             }
             constexpr int kHN = 20;
@@ -1007,15 +1009,15 @@ void emit_character_signature_props(
               const float r_x = (na.rx + 0.004f * h_scale) * (1.0f + 0.04f * end_t);
               const float r_z = na.rz + 0.005f * h_scale;
               const float px = na.cx + std::sin(ang) * r_x;
-              const float py = (na.y_base + 0.020f * h_scale) - 0.030f * end_t * h_scale;
+              const float py = (na.y_base + 0.020f * h_scale) - 0.028f * end_t * h_scale;
               const float pz = na.cz + std::cos(ang) * r_z + 0.010f * end_t * h_scale;
               h_neck.push_back({px, py, pz});
             }
             // Right front descending strap
             for (int s_i = 1; s_i <= 6; ++s_i) {
               const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = -0.038f + (-0.056f + 0.038f) * u;
-              const float yh = 1.448f + (1.340f - 1.448f) * u;
+              const float xh = -x_join + (-0.056f + x_join) * u;
+              const float yh = y_join + (1.340f - y_join) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0040f)});
             }
             emit_tube(props, h_neck, 0.0022f * h_scale, 0.0110f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);

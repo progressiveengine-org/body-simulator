@@ -169,18 +169,19 @@ void HairBuildState::build_scalp_layer() {
           const float open_fh_m = (cfg.part_x < -0.020f && cfg.recession_m >= 0.012f)
                                       ? (0.0105f * (1.0f - smoothstep01(0.026f * h_scale, 0.062f * h_scale, ax_c)))
                                       : ((style == HairStylePreset::KiraWavyEspresso)
-                                             ? (0.0135f * (1.0f - smoothstep01(0.028f * h_scale, 0.064f * h_scale, ax_c)))
+                                             ? (0.0205f * (1.0f - smoothstep01(0.030f * h_scale, 0.066f * h_scale, ax_c)))
                                              : 0.0f);
           const float rec_y = head_c.y + (0.048f + open_fh_m + cfg.recession_m * temp_w) * h_scale;
           const float z_gate = smoothstep01(head_c.z + 0.024f * h_scale, head_c.z + 0.048f * h_scale, ctr.z);
           rec_w = 1.0f - z_gate * (1.0f - smoothstep01(rec_y - 0.010f * h_scale, rec_y + 0.012f * h_scale, ctr.y));
           if (rec_w < 0.04f) continue;
         }
-        // Boost sampling density 2.8x along the crown parting band & frontal wave (eliminates scalp peek-through!)
-        const float part_band = std::exp(-std::pow((ctr.x - cfg.part_x * h_scale) / (0.028f * h_scale), 2.0f)) *
-                                smoothstep01(head_c.y + 0.036f * h_scale, head_c.y + 0.085f * h_scale, ctr.y);
+        // Boost sampling density along crown parting band & frontal wave (extra dense for Kira -> closes reddish parting V!)
+        const float part_band = std::exp(-std::pow((ctr.x - cfg.part_x * h_scale) / (0.032f * h_scale), 2.0f)) *
+                                smoothstep01(head_c.y + 0.036f * h_scale, head_c.y + 0.088f * h_scale, ctr.y);
         const float front_band = smoothstep01(head_c.z + 0.018f * h_scale, head_c.z + 0.065f * h_scale, ctr.z);
-        scalp_samp.add_tri(a, b, c, f_pos, (1.0f + 1.55f * part_band + 0.95f * front_band) * rec_w);
+        const float kira_part_boost = (style == HairStylePreset::KiraWavyEspresso) ? 2.65f : 1.55f;
+        scalp_samp.add_tri(a, b, c, f_pos, (1.0f + kira_part_boost * part_band + 0.95f * front_band) * rec_w);
         if (w_avg >= 0.48f && w_avg <= 0.86f && ctr.z > head_c.z + 0.018f * h_scale) {
           hairline_samp.add_tri(a, b, c, f_pos, 1.0f);
         }
@@ -351,7 +352,9 @@ void HairBuildState::build_scalp_layer() {
             const V3 surf_n = norm3(cur - head_c);
             const float cur_top = smoothstep01(0.25f, 0.82f, surf_n.y);
             const float is_front = smoothstep01(0.18f, 0.65f, surf_n.z);
-            const float root_arch = (k <= 2) ? (near_part * (1.0f - 0.45f * static_cast<float>(k - 1))) : 0.0f;
+            const float root_arch = (k <= ((style == HairStylePreset::KiraWavyEspresso) ? 3 : 2))
+                                        ? (near_part * (1.0f - 0.32f * static_cast<float>(k - 1)))
+                                        : 0.0f;
 
             // For swept-back side-parted male styles (Lukas Ref 1!), drape frontal locks smoothly ACROSS & BACK
             // in relaxed gravity-settled waves (eliminates vertical brushed-up pompadour crest!)
@@ -420,7 +423,7 @@ void HairBuildState::build_scalp_layer() {
               // and stronger cohesive 2B wavy clumps tumbling over shoulders (kills symmetrical puffball helmet!)
               const float left_arch = smoothstep01(0.010f * h_scale, -0.048f * h_scale, root_p.x) *
                                       smoothstep01(head_c.y + 0.018f * h_scale, head_c.y + 0.075f * h_scale, root_p.y);
-              const float crown_loft = (0.0018f + 0.0095f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
+              const float crown_loft = (0.0014f + 0.0145f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
               const float inv_steps = 1.0f / static_cast<float>(std::max(1, n_seg));
               const float lock_grp = std::floor(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 3.8f);
               const float grp_ph = lock_grp * 1.9f + curl_ph * 0.35f;

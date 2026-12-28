@@ -237,8 +237,8 @@ bool eval_pt_textile_or_gear_material(
       const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
       const bool is_light_summer_denim = (base_luma > 0.14f && base_c.z > base_c.x * 1.40f);
       const float frayed_hem = is_light_summer_denim
-                                   ? (smoothstep01(-0.175f, -0.228f, y_pelv) *
-                                      (0.45f + 0.55f * smoothstep01(0.32f, 0.88f, tx_vnoise3({hit.pos.x * 145.0f, hit.pos.y * 42.0f, hit.pos.z * 145.0f}))))
+                                   ? (smoothstep01(-0.208f, -0.228f, y_pelv) *
+                                      (0.45f + 0.55f * smoothstep01(0.32f, 0.88f, tx_vnoise3({hit.pos.x * 165.0f, hit.pos.y * 48.0f, hit.pos.z * 165.0f}))))
                                    : 0.0f;
       base_c = lerp3(base_c, base_c * 1.55f + V3{0.022f, 0.028f, 0.040f},
                      clamp01(0.5f + 0.5f * diag) * 0.06f + std::max(0.0f, weave_m) * 0.08f +
