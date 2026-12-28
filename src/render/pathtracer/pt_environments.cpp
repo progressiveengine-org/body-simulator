@@ -719,27 +719,28 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   add_summer_tree(-3.8f, -31.5f, 4.4f, 1.8f, 0x718Eu);
   add_summer_tree( 0.6f, -33.0f, 4.1f, 1.7f, 0x719Fu);
   add_summer_tree( 4.9f, -31.0f, 4.6f, 1.9f, 0x71A0u);
-  // Phase K18 Natural Forested Bavarian Mountain Ridge (fine feathery 9-16 cm pine-needle diamonds — kills v204 blocky squares!)
+  // Phase K24 Lush Rolling Forested Bavarian Mountain Ridge rising behind village houses (`+4.2 m` left -> `+14.5 m`
+  // right at `z = -46 m`, directly framing Kira's head/shoulders against sunlit Bavarian woodland matching Ref 1!)
   add_quad(out, {-36.0f, floor_y - 0.6f, -46.0f}, {36.0f, floor_y - 0.6f, -46.0f},
-           {36.0f, floor_y + 9.2f, -46.0f}, {-36.0f, floor_y + 1.4f, -46.0f}, kBirchFoliage, 0.032f, 1.0f, 0.42f);
+           {36.0f, floor_y + 16.5f, -46.0f}, {-36.0f, floor_y + 3.2f, -46.0f}, kBirchFoliage, 0.036f, 1.0f, 0.46f);
   {
     uint32_t rs = 0x91827u;
-    for (int ri = 0; ri < 22; ++ri) {
-      const float rx = -14.0f + static_cast<float>(ri) * 1.55f;
+    for (int ri = 0; ri < 26; ++ri) {
+      const float rx = -16.0f + static_cast<float>(ri) * 1.45f;
       const float rfrac = std::clamp((rx + 36.0f) / 72.0f, 0.0f, 1.0f);
-      const float ry_top = floor_y + 1.5f + 7.6f * rfrac + std::sin(rx * 0.45f) * 0.45f + (env_rand(rs) - 0.4f) * 0.55f;
+      const float ry_top = floor_y + 3.2f + 13.3f * rfrac + std::sin(rx * 0.38f) * 0.65f + (env_rand(rs) - 0.4f) * 0.55f;
       const float rz = -44.2f + (env_rand(rs) - 0.5f) * 1.6f;
       for (int li = 0; li < 110; ++li) {
         const float a1 = env_rand(rs) * 6.2831853f;
-        const float rr = (0.18f + 1.15f * std::sqrt(env_rand(rs)));
-        const float lx = rx + std::cos(a1) * rr * 1.10f;
-        const float ly = ry_top - 0.45f + std::sin(a1) * rr * 0.68f;
+        const float rr = (0.22f + 1.35f * std::sqrt(env_rand(rs)));
+        const float lx = rx + std::cos(a1) * rr * 1.15f;
+        const float ly = ry_top - 0.55f + std::sin(a1) * rr * 0.72f;
         const float lz = rz + (env_rand(rs) - 0.5f) * 0.9f;
-        const float w_d = 0.09f + 0.07f * env_rand(rs);
+        const float w_d = 0.11f + 0.08f * env_rand(rs);
         const float h_d = w_d * (1.45f + 0.55f * env_rand(rs));
         add_quad(out, {lx, ly - h_d, lz}, {lx + w_d, ly, lz},
                  {lx, ly + h_d, lz}, {lx - w_d, ly, lz},
-                 kBirchFoliage, 0.018f + 0.13f * env_rand(rs), 1.0f, 0.34f + 0.18f * env_rand(rs));
+                 kBirchFoliage, 0.022f + 0.15f * env_rand(rs), 1.0f, 0.36f + 0.20f * env_rand(rs));
       }
     }
   }
@@ -861,9 +862,11 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float tie_u = std::fmod(std::fabs(hit.pos.x + hit.pos.z) * 1.18f, 1.0f) - 0.5f;
       const float tie_v = std::fmod(std::fabs(hit.pos.y) * 1.55f, 1.0f) - 0.5f;
       const float tie_hole = is_wall ? (1.0f - smoothstep01(0.016f, 0.032f, std::hypot(tie_u, tie_v))) : 0.0f;
-      const V3 base_c = lerp3({0.26f, 0.245f, 0.215f}, {0.46f, 0.425f, 0.370f}, stain * 0.52f + patch * 0.28f + n2 * 0.20f);
-      sp.albedo = base_c * (1.0f - 0.50f * seam - 0.42f * tie_hole) * (0.86f + 0.22f * streak) *
-                  (1.0f - 0.24f * base_grime - 0.18f * rain_drip) * (1.0f + 0.15f * agg + 0.09f * agg2) * hit.ao;
+      // Phase K24 Deeper Warm Weathered Bavarian Skatepark Concrete Patina (top coping wax scuffs + rain streaks!)
+      const float top_wax = is_wall ? (1.0f - smoothstep01(0.0f, 0.14f, std::fabs(hit.pos.y - 0.90f))) : 0.0f;
+      const V3 base_c = lerp3({0.23f, 0.215f, 0.185f}, {0.45f, 0.415f, 0.355f}, stain * 0.52f + patch * 0.28f + n2 * 0.20f);
+      sp.albedo = base_c * (1.0f - 0.50f * seam - 0.42f * tie_hole - 0.22f * top_wax) * (0.82f + 0.28f * streak) *
+                  (1.0f - 0.28f * base_grime - 0.22f * rain_drip) * (1.0f + 0.18f * agg + 0.11f * agg2) * hit.ao;
       // True 3D poured-concrete aggregate & formwork micro-bump (kills smooth synthetic Blender-wall look!)
       const Onb ob_c = Onb::from_normal(hit.n_shade);
       const float bx_c = (env_vnoise3(hit.pos * 78.0f + ob_c.t * 0.22f) - env_vnoise3(hit.pos * 78.0f - ob_c.t * 0.22f)) * 0.18f +

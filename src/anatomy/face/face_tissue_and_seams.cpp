@@ -146,9 +146,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H35/K22 Exact Flush Tangent Neck Collar Weld (-0.04 mm seated cleanly onto `Skin_IntegumentTorso`
-          // with matched torso normals & rig skinning -> kills the last 2 tiny grazing front-neck micro-ticks!)
-          const V3 seated = best_tp - best_tn * (0.00004f * h_scale);
+          // Phase H37/K24 Proud Flush Tangent Neck Collar Weld (+0.18 mm cleanly OUTSIDE `Skin_IntegumentTorso`
+          // with matched torso normals & rig skinning -> prevents grazing mesh-crossing self-shadow hairline!)
+          const V3 seated = best_tp + best_tn * (0.00018f * h_scale);
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }
@@ -248,11 +248,10 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y[static_cast<size_t>(bi)];
-            // Phase H34/K21 Strictly Above-Collar Torso Neck Stub Recess (`dy_ab > +2.5 mm`, zero shrink at `dy_ab == 0`!)
-            // Prevents creating a 1.8 mm radial cliff gap under the collar rim while still tucking hidden upper-neck torso
-            // polygons safely inside `Skin_HeadFace` (identically on `Skin_IntegumentTorso` + `Adipose_TorsoSubcutaneous`!)
-            if (dy_ab > 0.0025f * h_scale) {
-              const float tw = smoothstep01(0.0025f * h_scale, 0.0205f * h_scale, dy_ab);
+            // Phase H37/K24 Strictly Above-Collar Torso Neck Stub Recess (`dy_ab > +1.2 mm`, zero shrink at `dy_ab == 0`!)
+            // Tucks hidden internal upper-neck torso polygons cleanly behind proud welded collar rim!
+            if (dy_ab > 0.0012f * h_scale) {
+              const float tw = smoothstep01(0.0012f * h_scale, 0.0185f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

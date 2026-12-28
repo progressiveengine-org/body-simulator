@@ -366,9 +366,12 @@ void append_draped_garment(
       if (yh < gs.sleeve_min_y_h || yh > gs.y_top_h) return false;
       return true;
     }
-    // Phase H19 Sleek Fitted Armhole Scye & Full 10 cm Vest Shoulder (`v194` fix: eliminates jutting lower armhole wings!)
+    // Phase H19/H37 Sleek Fitted Armhole Scye & Full 10 cm Vest Shoulder (`v194` fix: eliminates jutting lower armhole wings!)
+    // Also keeps Hannah's inner olive thermal collar bib (`RibbedCrewNeck`, `y_bottom >= 1.28`) strictly within the
+    // anterior clavicle/V-neck zone (`axh <= 0.105`) so zero olive slivers ever peek out at the scrub armpits!
     if (gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop && !gs.apron_bib_cut && yh > 1.15f) {
-      const float max_vest_x = 0.150f + 0.010f * smoothstep01(1.32f, 1.43f, yh);
+      const bool is_inner_collar_bib = (gs.collar_style == CollarStyle::RibbedCrewNeck && gs.y_bottom_h >= 1.28f);
+      const float max_vest_x = is_inner_collar_bib ? 0.105f : (0.150f + 0.010f * smoothstep01(1.32f, 1.43f, yh));
       if (axh > max_vest_x) return false;
     }
     if (is_leg && gs.y_bottom_h > 0.82f) return false;
@@ -452,7 +455,9 @@ void append_draped_garment(
     // anatomical sub-pubic crotch fork (`0.785` trousers, `0.792` cutoff shorts) so Hannah's white scrub trousers,
     // Lukas's jeans & Kira's denim shorts form two distinct thigh legs instead of a solid unsplit skirt/apron!
     if (gs.is_lower_garment) {
-      const float y_fork = gs.frayed_denim_hem ? 0.786f : 0.788f;
+      // Phase H37 Relaxed Tailored Scrub/Trouser Crotch Fork (`0.768` vs fitted denim cutoff shorts `0.786`):
+      // Eliminates the hanging inverted-V central pubic triangle on Hannah's white medical scrub pants!
+      const float y_fork = gs.frayed_denim_hem ? 0.786f : 0.768f;
       const float y_avg = (sub.pos[a].y + sub.pos[b].y + sub.pos[c].y) / (3.0f * h_scale);
       if (y_avg < y_fork) {
         const bool any_l = is_left_leg_j(sub.jid_a[a]) || is_left_leg_j(sub.jid_a[b]) || is_left_leg_j(sub.jid_a[c]);
@@ -584,9 +589,10 @@ void append_draped_garment(
       }
     }
 
-    // Smooth 2D anterior & posterior pelvic/inguinal trouser bridge strictly above anatomical crotch (`yh > 0.782`):
-    // Eliminates vacuum-molded groin imprints while preserving distinct cylindrical left/right thigh legs below!
-    if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && yh > 0.780f && yh < 1.02f && axh < 0.165f) {
+    // Smooth 2D anterior & posterior pelvic/inguinal trouser bridge strictly above anatomical crotch (`0.766` trousers, `0.780` shorts):
+    // Eliminates vacuum-molded groin imprints & central pubic V-flaps while preserving distinct thigh legs below!
+    const float y_pelv_lo = gs.frayed_denim_hem ? 0.780f : 0.764f;
+    if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && yh > y_pelv_lo && yh < 1.02f && axh < 0.165f) {
       const int ix = x_to_bin(p0.x);
       const int iy = y_to_bin(p0.y);
       const size_t idx = static_cast<size_t>(iy * kXB + ix);
@@ -602,7 +608,7 @@ void append_draped_garment(
         }
       }
       const float pelv_x = 1.0f - smoothstep01(0.080f, 0.155f, axh);
-      const float pelv_y = smoothstep01(0.782f, 0.838f, yh) * (1.0f - smoothstep01(0.95f, 1.02f, yh));
+      const float pelv_y = smoothstep01(y_pelv_lo + 0.002f, y_pelv_lo + 0.058f, yh) * (1.0f - smoothstep01(0.95f, 1.02f, yh));
       const float pelv_w = pelv_x * pelv_y;
       if (zh >= 0.0f && row_ant_max > 0.015f * h_scale) {
         const float z_flat = row_ant_max + off * 0.92f;
@@ -611,9 +617,9 @@ void append_draped_garment(
         const float z_flat = row_post_min - off * 0.82f;
         if (z_flat < q.z) q.z += (z_flat - q.z) * (0.76f * pelv_w);
       }
-      // Phase H34/K21 Smooth Anatomical Trouser Fly Seat (eliminates downward central pubic flap between split legs!)
+      // Phase H34/H37/K21 Smooth Anatomical Trouser Fly Seat (eliminates downward central pubic flap between split legs!)
       const float g_w = (1.0f - smoothstep01(0.018f, 0.088f, axh)) *
-                        smoothstep01(0.790f, 0.840f, yh) * (1.0f - smoothstep01(0.89f, 0.95f, yh));
+                        smoothstep01(y_pelv_lo + 0.006f, y_pelv_lo + 0.056f, yh) * (1.0f - smoothstep01(0.89f, 0.95f, yh));
       q.y -= 0.0018f * g_w * h_scale;
       q.z += (zh >= 0.0f ? 0.0032f : -0.0032f) * g_w * h_scale;
       (void)idx;
@@ -873,7 +879,8 @@ void append_draped_garment(
       V3 p = cur_p[li] + (avg - cur_p[li]) * lam;
       const float proj = dot3(p - base_p[li], base_n[li]);
       if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
-      if (gs.is_lower_garment && base_p[li].y < 0.782f * h_scale) {
+      const float y_mid_lim = gs.frayed_denim_hem ? 0.782f : 0.766f;
+      if (gs.is_lower_garment && base_p[li].y < y_mid_lim * h_scale) {
         if (base_p[li].x > 0.0f && p.x < 0.0018f * h_scale) p.x = 0.0018f * h_scale;
         if (base_p[li].x < 0.0f && p.x > -0.0018f * h_scale) p.x = -0.0018f * h_scale;
       }
@@ -891,7 +898,8 @@ void append_draped_garment(
         if (adj[li].empty() || is_open_edge[li]) continue;
         const float yh = base_p[li].y / h_scale;
         const float axh = std::fabs(base_p[li].x) / h_scale;
-        if (yh < 0.790f || yh > 0.96f || axh > 0.115f || base_p[li].z < -0.01f) continue;
+        const float y_fly_lo = gs.frayed_denim_hem ? 0.790f : 0.772f;
+        if (yh < y_fly_lo || yh > 0.96f || axh > 0.115f || base_p[li].z < -0.01f) continue;
         V3 avg{};
         for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
         avg = avg * (1.0f / static_cast<float>(adj[li].size()));

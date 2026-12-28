@@ -486,24 +486,48 @@ void FaceHeadState::build_oral_cavity_layer() {
   // Optional Stage 4.7 internal oral cavity: pink maxillary/mandibular gingiva arches + sculpted tongue (`LipMucosa`)
   // moving synchronously with `AU26` jaw drop so open-mouth & smile expressions show authentic oral anatomy!
   if (opt.include_oral_cavity) {
+    // Phase K24 Radiant 10-Tooth Duchenne Smile Arch (strictly for Kira Neumann when not in morph-topology mode):
+    // Gently widens `UpperDentition16` & `LowerDentition16` laterally (+5.2%) and advances premolars +1.0 mm so
+    // gleaming 1st/2nd premolars fill her wide 60 mm smile corners instead of disappearing behind canines!
+    CharacterGenotypePreset oral_cp{};
+    const bool is_kira_smile = (!opt.preserve_morph_topology && opt.use_preset_identity &&
+                                parse_character_genotype_preset(genotype.preset_id, oral_cp) &&
+                                oral_cp == CharacterGenotypePreset::KiraNeumann);
+    if (is_kira_smile) {
+      for (auto& part : skel.parts) {
+        if (part.name != "UpperDentition16" && part.name != "LowerDentition16") continue;
+        const size_t pnv = part.positions.size() / 3u;
+        for (size_t i = 0u; i < pnv; ++i) {
+          const float px = part.positions[i * 3u];
+          const float ax_d = std::fabs(px);
+          const float premolar_w = smoothstep01(0.014f * h_scale, 0.028f * h_scale, ax_d) *
+                                   (1.0f - smoothstep01(0.032f * h_scale, 0.042f * h_scale, ax_d));
+          part.positions[i * 3u] = px * 1.052f;
+          part.positions[i * 3u + 2u] += 0.0010f * premolar_w * h_scale;
+        }
+      }
+    }
     ProceduralBoneMesh oral{};
     oral.fma_id = "FMA49184";
     oral.name = "Oral_CavityGingivaTongue";
     oral.material = BoneMaterialKind::LipMucosa;
     oral.hounsfield_units = 38.0f;
 
-    auto push_ov = [&](V3 p, const V3& n, uint8_t jid, uint8_t ao) -> uint32_t {
+    auto push_ov_mat = [&](V3 p, const V3& n, uint8_t jid, uint8_t ao, BoneMaterialKind mat) -> uint32_t {
       if (jid == 5u && jaw_rot_rad > 1e-4f) p = rotate_around_x(p, tmj_pivot, jaw_rot_rad);
       const uint32_t idx = static_cast<uint32_t>(oral.positions.size() / 3u);
       oral.positions.push_back(p.x); oral.positions.push_back(p.y); oral.positions.push_back(p.z);
       const V3 nn = norm3(n);
       oral.normals.push_back(nn.x); oral.normals.push_back(nn.y); oral.normals.push_back(nn.z);
-      oral.vertex_material.push_back(static_cast<uint8_t>(BoneMaterialKind::LipMucosa));
+      oral.vertex_material.push_back(static_cast<uint8_t>(mat));
       oral.vertex_ao.push_back(ao);
       oral.vertex_joint_id.push_back(jid);
       oral.vertex_joint_id_b.push_back(jid);
       oral.vertex_joint_w_a.push_back(1.0f);
       return idx;
+    };
+    auto push_ov = [&](V3 p, const V3& n, uint8_t jid, uint8_t ao) -> uint32_t {
+      return push_ov_mat(p, n, jid, ao, BoneMaterialKind::LipMucosa);
     };
     auto emit_gingiva_arch = [&](bool is_upper) {
       constexpr int kU = 18, kV = 8;
@@ -564,6 +588,46 @@ void FaceHeadState::build_oral_cavity_layer() {
         const uint32_t b1 = tvb + static_cast<uint32_t>((iu + 1) * kTV + (iv + 1) % kTV);
         oral.indices.push_back(a0); oral.indices.push_back(b0); oral.indices.push_back(b1);
         oral.indices.push_back(a0); oral.indices.push_back(b1); oral.indices.push_back(a1);
+      }
+    }
+
+    // Phase K24 Curved Moist Buccal-Corridor & Retromolar Mucosa Back-Wall (`OralPalateGingiva`):
+    // Closes the dark oral corner void behind wide Duchenne smiles (e.g., Kira's 60 mm smile) with warm shadowed
+    // living dark-burgundy cheek mucosa instead of pitch-black empty corner triangles!
+    {
+      constexpr int kBU = 16, kBV = 6;
+      const float brx = (is_male ? 0.0365f : 0.0345f) * h_scale;
+      const float brz = 0.0255f * h_scale;
+      const float bz_ctr = mouth_ctr.z - 0.0245f * h_scale;
+      const float by_lo = mouth_ctr.y - 0.0175f * h_scale;
+      const float by_hi = mouth_ctr.y + 0.0165f * h_scale;
+      const uint32_t bvb = static_cast<uint32_t>(oral.positions.size() / 3u);
+      for (int iu = 0; iu <= kBU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kBU);
+        // Sweep across posterior pharynx (-pi) around both lateral buccal cheek walls (+-0.58*pi -> x=+-33 mm)!
+        const float ang = -0.58f * kPi + u * 1.16f * kPi;
+        const float cx = std::sin(ang) * brx;
+        const float cz = bz_ctr - std::cos(ang) * brz;
+        const V3 in_n = norm3(V3{-std::sin(ang), 0.0f, std::cos(ang)});
+        const float corner_vis = smoothstep01(0.15f, 0.92f, std::fabs(std::sin(ang)));
+        const uint8_t b_ao = static_cast<uint8_t>(std::clamp(static_cast<int>(48.0f + 62.0f * corner_vis), 42, 118));
+        for (int iv = 0; iv <= kBV; ++iv) {
+          const float v = static_cast<float>(iv) / static_cast<float>(kBV);
+          const float cy = by_lo + (by_hi - by_lo) * v;
+          const float tuck = 1.0f - 0.16f * std::pow(2.0f * v - 1.0f, 2.0f);
+          push_ov_mat(V3{cx * tuck, cy, cz}, in_n, 4u, b_ao, BoneMaterialKind::OralPalateGingiva);
+        }
+      }
+      const int stride_v = kBV + 1;
+      for (int iu = 0; iu < kBU; ++iu) {
+        for (int iv = 0; iv < kBV; ++iv) {
+          const uint32_t a0 = bvb + static_cast<uint32_t>(iu * stride_v + iv);
+          const uint32_t a1 = bvb + static_cast<uint32_t>(iu * stride_v + iv + 1);
+          const uint32_t b0 = bvb + static_cast<uint32_t>((iu + 1) * stride_v + iv);
+          const uint32_t b1 = bvb + static_cast<uint32_t>((iu + 1) * stride_v + iv + 1);
+          oral.indices.push_back(a0); oral.indices.push_back(a1); oral.indices.push_back(b1);
+          oral.indices.push_back(a0); oral.indices.push_back(b1); oral.indices.push_back(b0);
+        }
       }
     }
     res.total_vertices_added += oral.positions.size() / 3u;

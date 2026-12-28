@@ -42,11 +42,12 @@ void HairBuildState::build_scalp_layer() {
         return (rx > 0.070f && ry >= 1.570f && ry <= 1.656f && rz >= -0.042f && rz <= 0.002f);
       }
       const V3& p = f_pos[vi];
-      // Phase H15: Extend posterior auricle exclusion to `-16 mm` behind `ear_z_post` so ALL 314 untagged
-      // posterior-pinna BFAC0001 vertices (`z=-42..-33 mm, |x|>76 mm`) NEVER sprout dark scalp-cap wedges behind ears!
+      // Phase H15/H37: Keep ALL 314 untagged posterior-pinna vertices (`z=-42..-33 mm`) excluded while tightening
+      // anterior/superior margins strictly onto the pinna (`+0.5 mm` front, `+3.5 mm` top) so Hannah's temple &
+      // supra-auricular hairs grow seamlessly down to the upper ear helix without a pre-auricular bare triangle!
       return (std::fabs(p.x) > ear_x_root - 0.0065f * h_scale &&
-              p.y >= ear_min_y - 0.005f * h_scale && p.y <= ear_max_y + 0.012f * h_scale &&
-              p.z >= ear_z_post - 0.0165f * h_scale && p.z <= ear_z_ant + 0.0055f * h_scale);
+              p.y >= ear_min_y - 0.005f * h_scale && p.y <= ear_max_y + 0.0035f * h_scale &&
+              p.z >= ear_z_post - 0.0165f * h_scale && p.z <= ear_z_ant + 0.0005f * h_scale);
     };
 
     // 1A. Continuous full-coverage scalp follicular base shell (backs crown/occiput/parting cleanly while

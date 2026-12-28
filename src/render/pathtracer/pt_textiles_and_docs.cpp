@@ -234,22 +234,28 @@ bool eval_pt_textile_or_gear_material(
                                   : 0.0f;
       wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 2.10f + pocket_seam * 1.45f + belt_loop * 1.20f;
       wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
-      // Phase K18 Clean Stonewashed Indigo Cutoff Shorts: remove world-Y vertical band that bleached the bottom 5 cm
-      // of Kira's straight left leg unequally vs her bent right leg (real 3D white cotton fringe threads handle hem fray!)
-      const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
+      // Phase K24 Authentic Vintage Stonewashed Light-Blue Cotton Denim (white faded cotton weft slubs + high-contrast
+      // dark-indigo whisker valleys & pocket/fly shadow seams -> kills flat baby-blue plastic shorts on Kira!)
+      const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.22f;
       const bool is_light_summer_denim = (base_luma > 0.11f && base_c.z > base_c.x * 1.40f);
-      const float frayed_hem = 0.0f;
-      const float fade_w = is_light_summer_denim ? 0.38f : 0.42f;
-      const float whisk_w = is_light_summer_denim ? 0.44f : 0.34f;
-      const float slub_w = is_light_summer_denim ? 0.22f : 0.14f;
-      base_c = lerp3(base_c, base_c * (is_light_summer_denim ? 1.62f : 1.55f) + V3{0.026f, 0.032f, 0.044f},
-                     clamp01(0.5f + 0.5f * diag) * 0.08f + std::max(0.0f, weave_m) * 0.10f +
-                         thigh_fade * fade_w + whisk * whisk_w + pocket_seam * 0.28f + belt_loop * 0.20f +
-                         std::max(0.0f, slub) * slub_w + seam_wear + fly_seam * 0.30f);
-      if (frayed_hem > 0.01f) {
-        base_c = lerp3(base_c, V3{0.82f, 0.84f, 0.86f}, frayed_hem * 0.58f);
+      const float fade_w = is_light_summer_denim ? 0.44f : 0.42f;
+      const float whisk_w = is_light_summer_denim ? 0.50f : 0.34f;
+      const float slub_w = is_light_summer_denim ? 0.28f : 0.14f;
+      if (is_light_summer_denim) {
+        // Dark indigo valley troughs between hip whiskers & along pocket/fly stitch channels
+        const float whisk_valley = (1.0f - smoothstep01(-0.20f, 0.45f, std::sin(y_pelv * 124.0f + std::fabs(hit.pos.x) * 32.0f))) * whisk_env;
+        const float indigo_grain = clamp01(0.5f - 0.5f * diag) * 0.14f + std::max(0.0f, -slub) * 0.22f;
+        base_c = base_c * (1.0f - 0.26f * whisk_valley - 0.24f * pocket_seam - 0.20f * fly_seam - indigo_grain);
       }
-      base_c = lerp3(base_c, V3{0.30f, 0.20f, 0.09f}, clamp01(fly_stitch * 0.62f + pocket_stitch * 0.54f));  // Classic ochre denim topstitch!
+      const V3 denim_fade_col = is_light_summer_denim
+                                    ? V3{0.58f, 0.62f, 0.67f}
+                                    : (base_c * 1.55f + V3{0.026f, 0.032f, 0.044f});
+      base_c = lerp3(base_c, denim_fade_col,
+                     clamp01(0.5f + 0.5f * diag) * (is_light_summer_denim ? 0.14f : 0.08f) +
+                         std::max(0.0f, weave_m) * (is_light_summer_denim ? 0.16f : 0.10f) +
+                         thigh_fade * fade_w + whisk * whisk_w + pocket_seam * 0.26f + belt_loop * 0.22f +
+                         std::max(0.0f, slub) * slub_w + seam_wear + fly_seam * 0.28f);
+      base_c = lerp3(base_c, V3{0.34f, 0.23f, 0.10f}, clamp01(fly_stitch * 0.66f + pocket_stitch * 0.58f));  // Classic ochre denim topstitch!
       }
     } else if (m == M::ClothLayer1Knit) {
       const bool is_olive_thermal = (base_c.y > base_c.z * 1.18f && base_luma < 0.28f);

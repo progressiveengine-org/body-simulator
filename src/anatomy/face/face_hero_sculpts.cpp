@@ -127,13 +127,13 @@ void apply_hannah_1to1_vertex_sculpt(
                         (1.0f - smoothstep01(0.032f * h_scale, 0.064f * h_scale, ax)) * ant_mask;
   p.x += sx * 0.0026f * m_w_env * h_scale;  // Phase H32 exact 1:1 REF mouth width (+2.6 mm/side matches 50% overlay!)
   if (facs.au25_lips_part < 0.02f && facs.au26_jaw_drop < 0.02f && w_lips > 0.02f) {
-    // Phase H18/H34 Firm Closed-Lip Contact Seal (eliminates black hollow horizontal mouth slit in `Lips_Philtrum`!)
-    const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0048f * h_scale), 2.0f)) *
-                            (1.0f - smoothstep01(0.024f * h_scale, 0.038f * h_scale, ax)) * ant_mask * w_lips;
-    const float slit_fill = std::exp(-std::pow((p.y - m_y_live) / (0.0028f * h_scale), 2.0f)) *
-                            (1.0f - smoothstep01(0.024f * h_scale, 0.036f * h_scale, ax)) * ant_mask * w_lips;
-    p.y += (m_y_live - p.y) * 0.86f * stom_seal;
-    p.z += 0.00155f * slit_fill * h_scale;
+    // Phase H18/H34/H37 Full Closed-Lip Contact Seal (`0.96f` across `0.028..0.042` -> kills last 1-px black mouth slit!)
+    const float stom_seal = std::exp(-std::pow((p.y - m_y_live) / (0.0052f * h_scale), 2.0f)) *
+                            (1.0f - smoothstep01(0.028f * h_scale, 0.042f * h_scale, ax)) * ant_mask * w_lips;
+    const float slit_fill = std::exp(-std::pow((p.y - m_y_live) / (0.0032f * h_scale), 2.0f)) *
+                            (1.0f - smoothstep01(0.028f * h_scale, 0.040f * h_scale, ax)) * ant_mask * w_lips;
+    p.y += (m_y_live - p.y) * 0.96f * stom_seal;
+    p.z += 0.00175f * slit_fill * h_scale;
     // Phase H20/H34 Gentle Rounded Cupid's Bow & Plush Full Lower Lip (`Lips_Philtrum` 1:1 height!)
     const float up_slim = smoothstep01(m_y_live + 0.0015f * h_scale, m_y_live + 0.0078f * h_scale, p.y) *
                           (1.0f - smoothstep01(m_y_live + 0.0110f * h_scale, m_y_live + 0.0170f * h_scale, p.y)) *
@@ -245,17 +245,17 @@ void apply_kira_1to1_vertex_sculpt(
                       smoothstep01(0.040f * h_scale, 0.064f * h_scale, ax) *
                       jaw_z_env * (1.0f - w_ear) * w_head_zone;
   p.x -= sx * 0.0056f * k_zyg * h_scale;
-  // Phase K17 Soft Rounded Feminine Heart-Oval Jaw & Chin (`v203` 1:1 audit: eliminates sharp pointy V-witch chin
-  // caused by stacked -16.4 mm jaw/chin pinch + forward poke; matches REF soft ~36 mm rounded feminine mentum!)
+  // Phase K17/K24 Refined Slender Feminine Heart-Oval Jaw & Chin (`v209` 10mm X-Ray RED=REF: trims jaw -1.8 mm/side
+  // & seats soft rounded mentum +1.4 mm onto RED REF without pointy pinch!)
   const float k_jaw = smoothstep01(0.036f * h_scale, 0.076f * h_scale, dy_eye) *
                       (1.0f - smoothstep01(0.114f * h_scale, 0.144f * h_scale, dy_eye)) *
                       clamp01(ax / (0.056f * h_scale)) *
                       jaw_z_env * (1.0f - w_ear) * w_head_zone;
-  p.x -= sx * 0.0054f * k_jaw * h_scale;
+  p.x -= sx * 0.0072f * k_jaw * h_scale;
   const float k_chin = smoothstep01(0.064f * h_scale, 0.104f * h_scale, dy_eye) *
                        (1.0f - smoothstep01(0.126f * h_scale, 0.148f * h_scale, dy_eye)) *
                        jaw_z_env * (1.0f - w_ear) * w_head_zone;
-  p.y += 0.0062f * k_chin * h_scale;
+  p.y += 0.0076f * k_chin * h_scale;
   p.x -= sx * 0.0012f * k_chin * clamp01(ax / (0.044f * h_scale)) * h_scale;
   // Soft rounded sunlit anterior chin mentum cushion (broader 26 mm sigma -> smooth feminine curve, zero sharp peak!)
   p.z += 0.0024f * k_chin * chin_z_env * std::exp(-std::pow(ax / (0.026f * h_scale), 2.0f)) * h_scale;
@@ -266,34 +266,38 @@ void apply_kira_1to1_vertex_sculpt(
                          (1.0f - smoothstep01(0.036f * h_scale, 0.060f * h_scale, ax)) * ant_mask;
   p.y += 0.0076f * k_mblock * h_scale;
 
-  // 2. Phase K12 Natural European Nasal Tip (`v199` 10mm grid: gently extends tip downward covering upturned nostrils!)
+  // 2. Phase K24 Soft Rounded European Nasal Tip & Downward-Hooded Nostrils (`v208` 1:1 portrait fix: eliminates
+  //    upturned pinhole nostrils by relaxing `k_nlift` & gently hooding columella + infratip lobule downward!)
   const float k_nlift = std::exp(-std::pow((dy_eye - 0.044f * h_scale) / (0.018f * h_scale), 2.0f)) *
                         (1.0f - smoothstep01(0.016f * h_scale, 0.034f * h_scale, ax)) * ant_mask;
-  p.y += 0.0016f * k_nlift * h_scale;
-  const float k_tip = std::exp(-std::pow(ax / (0.0100f * h_scale), 2.0f)) *
-                      std::exp(-std::pow((dy_eye - 0.0392f * h_scale) / (0.0080f * h_scale), 2.0f)) * ant_mask;
-  p.y -= 0.0008f * k_tip * h_scale;
-  p.z += 0.0030f * k_tip * h_scale;
+  p.y += 0.0003f * k_nlift * h_scale;
+  const float k_tip = std::exp(-std::pow(ax / (0.0108f * h_scale), 2.0f)) *
+                      std::exp(-std::pow((dy_eye - 0.0398f * h_scale) / (0.0084f * h_scale), 2.0f)) * ant_mask;
+  const float k_col_hood = std::exp(-std::pow(ax / (0.0096f * h_scale), 2.0f)) *
+                           std::exp(-std::pow((dy_eye - 0.0432f * h_scale) / (0.0048f * h_scale), 2.0f)) * ant_mask;
+  p.y -= (0.0015f * k_tip + 0.0011f * k_col_hood) * h_scale;
+  p.z += (0.0032f * k_tip + 0.0010f * k_col_hood) * h_scale;
 
-  // 3. Phase K18 Authentic Warm Smiling Duchenne Almond Eyes (`v203` Iris Macro 1:1!):
-  //    Lifts joyful AU6 lower-orbicularis smile cushion (+2.45 mm) & softens upper lid (-0.45 mm) into Kira's signature
-  //    warm narrow smiling almond aperture (~8.8 mm vs overly wide-eyed 11.5 mm in `v203`) with deep hooded lid fold!
+  // 3. Phase K18/K24 Authentic Warm Expressive Smiling Duchenne Almond Eyes (`v208` 1:1 portrait fix!):
+  //    Preserves warm joyful AU6 lower-orbicularis cheek cushion (+1.85 mm) while opening central upper lid (+0.45 mm)
+  //    so Kira's bright hazel-brown irises read warm and luminous instead of pinched shut!
   const float k_oo = std::exp(-std::pow((ax - eye_x) / (0.0165f * h_scale), 2.0f)) *
                      std::exp(-std::pow((p.y - (eye_y - 0.0072f * h_scale)) / (0.0046f * h_scale), 2.0f)) * ant_mask;
   const float k_up_arch = std::exp(-std::pow((ax - eye_x) / (0.0125f * h_scale), 2.0f)) *
                           std::exp(-std::pow((p.y - (eye_y + 0.0042f * h_scale)) / (0.0048f * h_scale), 2.0f)) * ant_mask;
-  p.z += 0.00190f * k_oo * h_scale;
-  p.y += (0.00245f * k_oo * (0.45f + 0.55f * w_lid_lo) - 0.00045f * k_up_arch) * h_scale;
+  p.z += 0.00175f * k_oo * h_scale;
+  p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) + 0.00045f * k_up_arch) * h_scale;
   // Phase K8/K18 Deep Crisp Hooded Supratarsal Double-Eyelid Fold & Overhanging Brow-Hood Cushion (`Iris 2K` 1:1!):
   {
     const float kx_arc = clamp01((ax - (eye_x - 0.014f * h_scale)) / (0.028f * h_scale));
     const float k_span = std::sin(kx_arc * kPi) * smoothstep01(eye_x - 0.016f * h_scale, eye_x - 0.009f * h_scale, ax) *
                          (1.0f - smoothstep01(eye_x + 0.011f * h_scale, eye_x + 0.018f * h_scale, ax)) * ant_mask;
     if (k_span > 0.01f) {
-      const float k_cr_y = eye_y + (0.0054f + 0.0020f * std::sin(kx_arc * kPi)) * h_scale;
+      // Phase K24 Visible Sculpted Double-Eyelid Supratarsal Fold (`+6.4 mm`, matching Kira 2K Iris Macro REF!)
+      const float k_cr_y = eye_y + (0.0064f + 0.0022f * std::sin(kx_arc * kPi)) * h_scale;
       const float k_crease = std::exp(-std::pow((p.y - k_cr_y) / (0.0014f * h_scale), 2.0f)) * k_span;
       const float k_hood   = std::exp(-std::pow((p.y - (k_cr_y + 0.0028f * h_scale)) / (0.0026f * h_scale), 2.0f)) * k_span;
-      p.z += (-0.00310f * k_crease + 0.00165f * k_hood) * h_scale;
+      p.z += (-0.00360f * k_crease + 0.00175f * k_hood) * h_scale;
     }
   }
 
@@ -331,14 +335,16 @@ void apply_kira_1to1_vertex_sculpt(
       const float tooth_arch = 1.0f - smoothstep01(0.026f * h_scale, 0.040f * h_scale, ax);
       const float ctr_lift = std::exp(-std::pow(ax / (0.015f * h_scale), 2.0f));
       if (is_upper_lip) {
-        // Keep central upper lip straight & snug right over upper incisor gumline (`+0.8 mm` -> ZERO dark supra-crown void!)
-        p.y += (0.0004f * tooth_arch + 0.0009f * ctr_lift) * smile_w * w_lips * h_scale;
-        p.z += 0.0006f * tooth_arch * smile_w * w_lips * h_scale;
+        // Phase K24 Plush Visible ~4.5 mm Anterior Upper-Lip Vermilion Arch over gleaming incisors (`v208` 1:1 fix:
+        // prevents upper vermilion from thinning to a razor-sharp sliver while keeping incisor gumline cleanly framed!)
+        const float up_roll = smoothstep01(0.052f * h_scale, 0.062f * h_scale, dy_eye);
+        p.y += (-0.00075f * up_roll + 0.00035f * ctr_lift * (1.0f - up_roll)) * tooth_arch * smile_w * w_lips * h_scale;
+        p.z += (0.00110f + 0.00065f * up_roll) * tooth_arch * smile_w * w_lips * h_scale;
       } else {
-        // Expose full gleaming 8-tooth smile while keeping fuller soft rounded lower lip matching RED REF +74 mm!
+        // Expose full gleaming 8-10 tooth smile while keeping plush soft rounded lower lip matching 2K REF!
         const float lo_bot_env = smoothstep01(0.070f * h_scale, 0.084f * h_scale, dy_eye);
         p.y += (-0.0014f + 0.0044f * lo_bot_env) * tooth_arch * smile_w * w_lips * h_scale;
-        p.z -= 0.0010f * tooth_arch * smile_w * w_lips * h_scale;
+        p.z += (0.0006f * lo_bot_env - 0.0008f * (1.0f - lo_bot_env)) * tooth_arch * smile_w * w_lips * h_scale;
       }
     }
   }

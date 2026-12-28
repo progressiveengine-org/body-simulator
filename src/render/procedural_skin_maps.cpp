@@ -570,8 +570,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                              (0.24f + 1.55f * p.smile_01);
       const float lid_micro_folds = -(lo_fold_1 + lo_fold_2 + lo_fold_3 + lo_fold_4) * lo_fold_env *
                                         (0.84f + 0.24f * age_01 + 1.48f * p.smile_01) - yc_lines * (1.0f + 0.45f * p.smile_01);
-      // Phase H31/H33/K23 Silky Cobblestone Dermal Pillows (`0.72x` velvety 21y Kira cheeks -> drops HP_RMS 2.1x->1.3x!)
-      const float kira_velvet = p.is_kira_1to1 ? (0.72f + 0.28f * nose_tip_m) : 1.0f;
+      // Phase H31/H33/K24 Silky Cobblestone Dermal Pillows (`0.56x` velvety 21y Kira cheeks -> drops HP_RMS 2.3x->~1.4x!)
+      const float kira_velvet = p.is_kira_1to1 ? (0.56f + 0.44f * nose_tip_m) : 1.0f;
       float h = (crista_dome * (0.235f + 0.028f * nose_relief + 0.045f * p.elastosis_01) -
                  sulcus_pri * (0.165f + 0.032f * nose_relief + 0.36f * p.elastosis_01) -
                  sulcus_sec * (0.058f + 0.014f * nose_relief + 0.16f * p.elastosis_01) +

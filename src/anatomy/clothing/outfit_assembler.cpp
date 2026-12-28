@@ -147,12 +147,12 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         //     (sleek 2.4 mm scooped ribbed collar recessed cleanly inside white V-neck opening -> Ref 2 & 3!)
         GarmentSpec therm_neck{};
         therm_neck.y_top_h = 1.442f;
-        // Phase H31/H36 Exact Recessed Olive Thermal Collar Bib (`y_bottom 1.352`, `offset 2.6 mm`, `chest_bridge 0.0`):
-        // Covers 100% of visible olive V-neck triangle with zero sternum skin poke AND zero white lapel bleed!
-        therm_neck.y_bottom_h = 1.352f;
+        // Phase H37 Full Recessed Olive Thermal Collar Bib (`y_bottom 1.320`, `offset 4.0 mm`, `chest_bridge 0.42`):
+        // Covers 100% of visible olive V-neck triangle down past V-tip with zero sternum skin holes & zero white bleed!
+        therm_neck.y_bottom_h = 1.320f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0026f;
-        therm_neck.chest_bridge_01 = 0.0f;
+        therm_neck.offset_m = 0.0040f;
+        therm_neck.chest_bridge_01 = 0.42f;
         therm_neck.fold_amp_m = 0.0f;
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
