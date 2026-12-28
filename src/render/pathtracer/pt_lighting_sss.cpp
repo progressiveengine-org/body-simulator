@@ -143,15 +143,15 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sky_gain = 1.12f;
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K7 Front-Left 29-deg Golden Afternoon Sun + Bright Concrete Bounce (`Kira 2K Portrait`!):
-      // Illuminates sunlit cheek, nasal bridge/tip, gleaming upper teeth & chin smoothly (fixes v195 Nose_Tip -93 & Chin -78!)
-      sun_dir = norm3({-0.46f, 0.36f, 0.81f});
+      // Phase K8 Calibrated -40 deg Front-Left Golden Afternoon Sun (`Kira 2K Portrait`!):
+      // Preserves sculptural sunlit-left (`Cheek_Lit_L ~ 0`) vs shaded-right Rembrandt contrast (fixes v196 Cheek_Shd_R +58!)
+      sun_dir = norm3({-0.60f, 0.33f, 0.73f});
       zenith  = {0.36f, 0.54f, 0.86f};
       horizon = {0.76f, 0.78f, 0.78f};
-      ground  = {0.42f, 0.38f, 0.32f};
-      sun_col = {15.8f, 14.5f, 12.6f};
+      ground  = {0.38f, 0.34f, 0.29f};
+      sun_col = {15.4f, 14.1f, 12.2f};
       sun_sharp = 68.0f;
-      sky_gain = 0.50f;
+      sky_gain = 0.44f;
       break;
     case PtHdriPreset::OvercastDaylight:
     default:
@@ -207,12 +207,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 6.72f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      // Phase H14/H15 Warm 5300K sunlit clinic morning window daylight with real vertical sky-vs-courtyard gradient:
-      // Upper panes above face height see bright open sky (1.6x) while lower panes below sill see darker courtyard
-      // (0.26x) -> preserves exact 1.00x overall face brightness while casting genuine subnasal & eyelid-crease shadows!
+      // Phase H21 Crisp 5600K Northern European Clinic Window Daylight (`v195` 6-zone RGB calibration: removes +7 green-yellow cast!)
       const float sky_elev = smoothstep01(opt.floor_y_m + 1.15f, opt.floor_y_m + 2.05f, wy);
       const float win_grad = 0.255f + 1.455f * sky_elev;
-      return {dir, {5.36f * win_grad, 5.04f * win_grad, 4.52f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
+      return {dir, {5.32f * win_grad, 4.98f * win_grad, 4.74f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);
@@ -266,10 +264,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       rad = {4.15f, 4.35f, 4.65f};
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K7 Front-Left 29-deg 5400K Afternoon Sun Disk -> balanced sunlit cheek, nose tip & chin (`2K Portrait`!)
-      key_local = norm3({-0.46f, 0.36f, 0.81f});
-      cone_rad = 0.098f;
-      rad = {256.0f, 232.0f, 200.0f};
+      // Phase K8 Calibrated -40 deg Front-Left 5400K Afternoon Sun Disk -> sculptural sunlit cheek + shaded right cheek!
+      key_local = norm3({-0.60f, 0.33f, 0.73f});
+      cone_rad = 0.094f;
+      rad = {248.0f, 224.0f, 194.0f};
       break;
     case PtHdriPreset::OvercastDaylight:
     default:

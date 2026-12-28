@@ -623,13 +623,14 @@ void emit_waist_belt_over_garments(
       r_bin[static_cast<size_t>(bi)] = std::max(r_bin[static_cast<size_t>(bi)], r);
     }
   };
+  const float sub_pad = (belt_ao > 0.945f) ? 0.0022f : 0.0080f;  // Flush woven canvas waistband fit vs heavy leather over-coat!
   for (size_t i = 0; i < sub.pos.size(); ++i) {
     if (sub.is_torso[i] == 0u || std::fabs(sub.pos[i].y - y_b) > 0.035f * h_scale) continue;
     const float dx = sub.pos[i].x;
     const float dz = sub.pos[i].z - z_ctr;
     const float a = std::atan2(dx, dz);
     const int bi = (static_cast<int>(std::floor((a + kPi) / (2.0f * kPi) * static_cast<float>(kS))) % kS + kS) % kS;
-    r_bin[static_cast<size_t>(bi)] = std::max(r_bin[static_cast<size_t>(bi)], std::hypot(dx, dz) + 0.008f * h_scale);
+    r_bin[static_cast<size_t>(bi)] = std::max(r_bin[static_cast<size_t>(bi)], std::hypot(dx, dz) + sub_pad * h_scale);
   }
   scan_mesh(ref_a);
   scan_mesh(ref_b);

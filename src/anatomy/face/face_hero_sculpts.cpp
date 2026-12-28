@@ -101,6 +101,23 @@ void apply_hannah_1to1_vertex_sculpt(
                          std::exp(-std::pow((p.y - eye_y) / (0.0075f * h_scale), 2.0f)) * ant_mask;
   p.z += (0.00018f * w_lid_up - 0.00008f * w_lid_lo) * lat_over * h_scale;
   p.y -= 0.00035f * w_lid_up * lat_over * h_scale;
+  // Phase H21 Real 3D Physical Supratarsal Eyelid Crease, Pretarsal Shelf & Lower-Lid Orbicularis Roll (`periocular_8k`!):
+  {
+    const float ex_arc = clamp01((ax - (eye_x - 0.014f * h_scale)) / (0.028f * h_scale));
+    const float eye_span_w = std::sin(ex_arc * kPi) * smoothstep01(eye_x - 0.016f * h_scale, eye_x - 0.009f * h_scale, ax) *
+                             (1.0f - smoothstep01(eye_x + 0.011f * h_scale, eye_x + 0.018f * h_scale, ax)) * ant_mask;
+    if (eye_span_w > 0.01f) {
+      const float crease_y = eye_y + (0.0064f + 0.0022f * std::sin(ex_arc * kPi)) * h_scale;
+      const float sup_crease = std::exp(-std::pow((p.y - crease_y) / (0.0017f * h_scale), 2.0f)) * eye_span_w;
+      const float pretarsal  = std::exp(-std::pow((p.y - (crease_y - 0.0026f * h_scale)) / (0.0018f * h_scale), 2.0f)) * eye_span_w;
+      const float brow_hood  = std::exp(-std::pow((p.y - (crease_y + 0.0032f * h_scale)) / (0.0028f * h_scale), 2.0f)) * eye_span_w;
+      const float lo_orb_roll = std::exp(-std::pow((p.y - (eye_y - 0.0066f * h_scale)) / (0.0026f * h_scale), 2.0f)) * eye_span_w;
+      const float tear_tr     = std::exp(-std::pow((p.y - (eye_y - 0.0124f * h_scale)) / (0.0034f * h_scale), 2.0f)) * eye_span_w *
+                                (1.0f - smoothstep01(eye_x + 0.002f * h_scale, eye_x + 0.014f * h_scale, ax));
+      p.z += (-0.00125f * sup_crease + 0.00055f * pretarsal + 0.00075f * brow_hood +
+              0.00055f * lo_orb_roll - 0.00055f * tear_tr) * h_scale;
+    }
+  }
 
   // 4. Phase H14/H15 Exact Wide 55.5 mm Composed Horizontal Lips + +2.4 mm Philtrum Lift (`v191` audit:
   //    brings `nostrils->stomion` from 26.2 mm -> 23.8 mm vs REF 23.5 mm and `eye->stomion` -> 64.6 mm vs REF 64.2 mm!)
@@ -266,6 +283,18 @@ void apply_kira_1to1_vertex_sculpt(
                             std::exp(-std::pow((p.y - (eye_y + 0.0055f * h_scale)) / (0.0055f * h_scale), 2.0f)) * ant_mask;
   p.z += 0.00145f * k_oo * h_scale;
   p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) - 0.00115f * k_up_squint) * h_scale;
+  // Phase K8 Real 3D Supratarsal Upper Eyelid Fold & Overhanging Brow-Hood Cushion (`Iris 2K` 1:1!):
+  {
+    const float kx_arc = clamp01((ax - (eye_x - 0.014f * h_scale)) / (0.028f * h_scale));
+    const float k_span = std::sin(kx_arc * kPi) * smoothstep01(eye_x - 0.016f * h_scale, eye_x - 0.009f * h_scale, ax) *
+                         (1.0f - smoothstep01(eye_x + 0.011f * h_scale, eye_x + 0.018f * h_scale, ax)) * ant_mask;
+    if (k_span > 0.01f) {
+      const float k_cr_y = eye_y + (0.0058f + 0.0020f * std::sin(kx_arc * kPi)) * h_scale;
+      const float k_crease = std::exp(-std::pow((p.y - k_cr_y) / (0.0017f * h_scale), 2.0f)) * k_span;
+      const float k_hood   = std::exp(-std::pow((p.y - (k_cr_y + 0.0030f * h_scale)) / (0.0026f * h_scale), 2.0f)) * k_span;
+      p.z += (-0.00115f * k_crease + 0.00065f * k_hood) * h_scale;
+    }
+  }
 
   // 4. Phase K4 Clean Ear Pinna Tuck (includes 314 posterior-pinna vertices!) + Smooth Neck Transition!
   const float k_post_ear = smoothstep01(0.071f * h_scale, 0.077f * h_scale, ax) *

@@ -199,13 +199,12 @@ void eval_containment(
       std::erase_if(sk.parts, [&](const bs::anatomy::ProceduralBoneMesh& p) {
         if (p.name.rfind("Skin_", 0) == 0 || p.name.rfind("Clothing_", 0) == 0 ||
             p.name.rfind("Gear_", 0) == 0 || p.name.rfind("Eyes_", 0) == 0 ||
-            p.name.rfind("Hair_", 0) == 0 || p.name.rfind("Oral_", 0) == 0 ||
-            p.name.rfind("Lacrimal_", 0) == 0 || p.name.rfind("Auricle_", 0) == 0 ||
-            p.name.rfind("Nasal_", 0) == 0 || p.name.rfind("Pharynx_", 0) == 0 ||
-            p.name.rfind("Larynx_", 0) == 0) {
+            p.name.rfind("Hair_", 0) == 0 || p.name.rfind("Lacrimal_", 0) == 0 ||
+            p.name.rfind("Auricle_", 0) == 0 || p.name.rfind("Nasal_", 0) == 0) {
           return false;
         }
-        if (mouth_open_live_strip && (p.name == "UpperDentition16" ||
+        if (mouth_open_live_strip && (p.name.rfind("Oral_", 0) == 0 || p.name.rfind("Pharynx_", 0) == 0 ||
+                                      p.name.rfind("Larynx_", 0) == 0 || p.name == "UpperDentition16" ||
                                       p.name == "LowerDentition16" || p.name == "PermanentDentition32")) {
           return false;
         }

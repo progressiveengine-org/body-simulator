@@ -385,9 +385,9 @@ void eval_head(
             const float dx_t = frep.live_landmarks.mouth_ctr[0] - (t_cx / static_cast<float>(t_cnt));
             // Seat upper incisal edge cleanly inside live BFAC0001 curved stomion opening (`mouth_ctr.y - 5.4 mm`)
             // so 7.5 mm of gleaming upper central/lateral incisors & canines show clearly in Kira's Duchenne smile!
-            const float dy_smile = (smile_open_mouth && !has_tongue_preset) ? (-0.0038f * h_sc) : (-0.0050f * h_sc);
+            const float dy_smile = (smile_open_mouth && !has_tongue_preset) ? (-0.0046f * h_sc) : (-0.0050f * h_sc);
             const float dy_t = (frep.live_landmarks.mouth_ctr[1] + dy_smile) - 0.5f * (t_min_y + t_max_y);
-            const float dz_t = (frep.live_landmarks.mouth_ctr[2] - 0.0072f * h_sc) - t_max_z;
+            const float dz_t = (frep.live_landmarks.mouth_ctr[2] - 0.0058f * h_sc) - t_max_z;
             for (auto& pt : sk.parts) {
               if (pt.name != "UpperDentition16" && pt.name != "LowerDentition16") continue;
               for (size_t i = 0; i + 2u < pt.positions.size(); i += 3u) {

@@ -127,12 +127,15 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float cph = std::cos(ph), sph = std::sin(ph);
         const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
-        // Smooth horizontal equatorial scleral seal (`+32%` horizontal, `+1.25 mm` forward Z at canthi -> eliminates
-        // dark hollow shadow cavern at inner & outer eye corners so medial sclera catches full bright daylight!)
-        const float canth_w = smoothstep01(theta_limbus, 1.02f, th) * std::fabs(cph);
-        const float scl_seal = 1.0f + 0.32f * canth_w;
+        // Phase H21 Medial-Only Scleral Seal & Lateral Posterior Taper:
+        // Seals the medial nasal canthus cleanly (`+12%`, `+0.45 mm` Z) while tapering the non-visible lateral
+        // sclera hemisphere (`th > 0.85`) INWARD `-8%` so `ScleraCornea` NEVER pokes through slimmed lateral temple skin!
+        const bool is_medial_side = (cph * s < 0.0f);
+        const float med_w = is_medial_side ? (smoothstep01(theta_limbus, 0.96f, th) * (1.0f - smoothstep01(1.05f, 1.45f, th)) * std::fabs(cph)) : 0.0f;
+        const float lat_taper = (!is_medial_side) ? (smoothstep01(0.76f, 1.32f, th) * std::fabs(cph)) : 0.0f;
+        const float scl_seal = 1.0f + 0.12f * med_w - 0.10f * lat_taper;
         const V3 p_scl = ec + right_g * (sth * cph * r_globe * scl_seal) +
-                         up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + 0.00125f * canth_w * st_scale);
+                         up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + 0.00045f * med_w * st_scale);
         const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);
         const uint8_t ao_sc = static_cast<uint8_t>(std::clamp(std::lround(lid_ao * 244.0f), 148L, 250L));
         push_v(p_scl, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc,

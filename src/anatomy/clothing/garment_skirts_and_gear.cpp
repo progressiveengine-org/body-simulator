@@ -292,7 +292,7 @@ void emit_footwear_variant(
         for (const auto& q : ring_p) {
           rmax = std::max(rmax, std::hypot(q.x - ctrs[static_cast<size_t>(r)].x, q.z - ctrs[static_cast<size_t>(r)].z));
         }
-        rads[static_cast<size_t>(r)] = rmax + 0.0036f * h_scale;
+        rads[static_cast<size_t>(r)] = rmax + 0.0018f * h_scale;
       }
       if (!ok) continue;
 

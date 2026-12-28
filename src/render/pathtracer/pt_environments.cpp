@@ -622,59 +622,57 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   }
   // Distant concrete quarter-pipe bank & sunlit lawn meadow
   add_box(out, -14.0f, floor_y, -7.8f, 14.0f, floor_y + 1.25f, -5.6f, kConcretePlaza, 0.94f);
-  // German suburban houses with warm cream stucco walls & terracotta pitched roofs (`z = -15..-22 m`, soft Bokeh!)
-  const float hx_pos[5] = {-7.6f, -3.4f, 0.8f, 4.9f, 8.8f};
+  // Phase K8 True Horizon Scale: Distant German Village Houses (`z = -24..-29 m`, compact 2.8-3.3 m eaves)
+  // leaving top 32% of 3:4 portrait clean pale-blue summer sky & wooded right hillside (`Full Skatepark Concept`!)
+  const float hx_pos[5] = {-9.2f, -4.4f, 0.6f, 5.2f, 9.8f};
   for (int hi = 0; hi < 5; ++hi) {
     const float hx = hx_pos[hi];
-    const float hz = -16.5f - static_cast<float>(hi % 2) * 2.4f;
+    const float hz = -24.5f - static_cast<float>(hi % 2) * 3.0f;
     const float hw = 1.95f;
-    const float hh = 4.4f + static_cast<float>(hi % 3) * 0.55f;
+    const float hh = 2.65f + static_cast<float>(hi % 3) * 0.35f;
     add_box(out, hx - hw, floor_y, hz - 3.0f, hx + hw, floor_y + hh, hz, kConcreteFacade, 0.92f);
-    // Warm terracotta gabled roof planes + Phase K5 German photovoltaic solar panel arrays (Main Concept!)
+    // Warm terracotta gabled roof planes + German photovoltaic solar panel arrays (Main Concept!)
     add_quad(out, {hx - hw - 0.25f, floor_y + hh, hz + 0.20f}, {hx + hw + 0.25f, floor_y + hh, hz + 0.20f},
-             {hx + hw + 0.25f, floor_y + hh + 2.3f, hz - 1.5f}, {hx - hw - 0.25f, floor_y + hh + 2.3f, hz - 1.5f},
+             {hx + hw + 0.25f, floor_y + hh + 1.65f, hz - 1.5f}, {hx - hw - 0.25f, floor_y + hh + 1.65f, hz - 1.5f},
              kTerracottaRoof, 3.0f, 2.0f, 0.94f);
     if (hi == 1 || hi == 2) {
-      // Dark blue-slate PV solar array + slim brushed aluminum frame flush on pitched village roof!
-      add_quad(out, {hx - hw * 0.68f, floor_y + hh + 0.36f, hz + 0.04f},
-               {hx + hw * 0.68f, floor_y + hh + 0.36f, hz + 0.04f},
-               {hx + hw * 0.68f, floor_y + hh + 1.82f, hz - 1.04f},
-               {hx - hw * 0.68f, floor_y + hh + 1.82f, hz - 1.04f},
+      add_quad(out, {hx - hw * 0.68f, floor_y + hh + 0.26f, hz + 0.04f},
+               {hx + hw * 0.68f, floor_y + hh + 0.26f, hz + 0.04f},
+               {hx + hw * 0.68f, floor_y + hh + 1.32f, hz - 1.04f},
+               {hx - hw * 0.68f, floor_y + hh + 1.32f, hz - 1.04f},
                kFacadeWindowGlass, 4.0f, 2.0f, 0.88f);
-      add_box(out, hx - hw * 0.70f, floor_y + hh + 0.33f, hz + 0.02f,
-              hx + hw * 0.70f, floor_y + hh + 0.39f, hz + 0.08f, kClinicStainless, 0.85f);
+      add_box(out, hx - hw * 0.70f, floor_y + hh + 0.23f, hz + 0.02f,
+              hx + hw * 0.70f, floor_y + hh + 0.29f, hz + 0.08f, kClinicStainless, 0.85f);
     }
-    // Small dark window cutouts on stucco facade
     for (float wx : {-0.95f, 0.0f, 0.95f}) {
-      add_quad(out, {hx + wx - 0.28f, floor_y + 2.4f, hz + 0.03f}, {hx + wx + 0.28f, floor_y + 2.4f, hz + 0.03f},
-               {hx + wx + 0.28f, floor_y + 3.25f, hz + 0.03f}, {hx + wx - 0.28f, floor_y + 3.25f, hz + 0.03f},
+      add_quad(out, {hx + wx - 0.26f, floor_y + 1.45f, hz + 0.03f}, {hx + wx + 0.26f, floor_y + 1.45f, hz + 0.03f},
+               {hx + wx + 0.26f, floor_y + 2.15f, hz + 0.03f}, {hx + wx - 0.26f, floor_y + 2.15f, hz + 0.03f},
                kFacadeWindowGlass, 1.0f, 1.0f, 0.72f);
     }
   }
-  // Phase K3 Real Organic Multi-Leaf Summer European Trees (`add_birch_tree` — replaces blocky v192 cubes!)
-  // Pushed back to `z = -11..-17 m` so shallow DOF melts them into photographic sunlit skatepark foliage bokeh!
-  add_birch_tree(out, -6.8f, floor_y, -11.5f, 6.2f, 2.3f, 0x714Au);
-  add_birch_tree(out, -3.4f, floor_y, -14.2f, 5.8f, 2.1f, 0x715Bu);
-  add_birch_tree(out,  3.8f, floor_y, -13.5f, 6.4f, 2.4f, 0x716Cu);
-  add_birch_tree(out,  7.4f, floor_y, -11.8f, 6.0f, 2.2f, 0x717Du);
-  // Rolling wooded green background ridge on viewer-right (`z = -28 m`)
-  add_quad(out, {-26.0f, floor_y, -28.0f}, {26.0f, floor_y, -28.0f},
-           {26.0f, floor_y + 11.5f, -28.0f}, {-26.0f, floor_y + 5.8f, -28.0f}, kBirchFoliage, 6.0f, 3.0f, 0.72f);
-  // Phase K2 Iconic 36-deg Popped Maple Skateboard beside Kira's right foot (matches Main Concept!)
+  // Summer European Trees framing left & right edges cleanly outside Kira's head silhouette!
+  add_birch_tree(out, -8.2f, floor_y, -15.5f, 5.8f, 2.3f, 0x714Au);
+  add_birch_tree(out, -4.6f, floor_y, -19.2f, 4.9f, 1.9f, 0x715Bu);
+  add_birch_tree(out,  4.8f, floor_y, -18.5f, 5.4f, 2.1f, 0x716Cu);
+  add_birch_tree(out,  8.6f, floor_y, -15.8f, 5.6f, 2.2f, 0x717Du);
+  // Rolling wooded green background ridge rising gently on viewer-right (`z = -36 m`, open sky above!)
+  add_quad(out, {-32.0f, floor_y, -36.0f}, {32.0f, floor_y, -36.0f},
+           {32.0f, floor_y + 8.6f, -36.0f}, {-32.0f, floor_y + 3.2f, -36.0f}, kBirchFoliage, 6.0f, 3.0f, 0.72f);
+  // Phase K2/K8 Iconic 36-deg Popped Maple Skateboard under Kira's right foot (worn natural maple deck facing camera!)
   {
-    const float bx0 = -0.14f, by0 = floor_y + 0.025f, bz0 = 0.22f;
+    const float bx0 = -0.10f, by0 = floor_y + 0.025f, bz0 = 0.20f;
     const F3 dir_l{-0.76f, 0.58f, -0.29f};  // Tail -> nose upward-left diagonal (~36 deg pop!)
     const F3 dir_w{-0.26f, 0.14f, 0.955f};  // Deck width axis
-    const F3 dir_n{0.59f, 0.80f, 0.06f};    // Deck normal (upward-right, showing worn maple underside to camera!)
+    const F3 dir_n{0.59f, 0.80f, 0.06f};    // Deck normal
     auto deck_pt = [&](float u, float v, float h) -> F3 {
       return {bx0 + dir_l[0] * u + dir_w[0] * v + dir_n[0] * h,
               by0 + dir_l[1] * u + dir_w[1] * v + dir_n[1] * h,
               bz0 + dir_l[2] * u + dir_w[2] * v + dir_n[2] * h};
     };
     const float L = 0.78f, W = 0.105f, T = 0.013f;
-    // Worn natural blonde-maple underside (`-dir_n`) & matte-black grip-tape top (`+dir_n`)
-    add_quad(out, deck_pt(0.0f, -W, 0.0f), deck_pt(L, -W, 0.0f), deck_pt(L, W, 0.0f), deck_pt(0.0f, W, 0.0f), kClinicWoodTrim, 0.86f, 1.0f, 0.90f);
-    add_quad(out, deck_pt(0.0f, W, T), deck_pt(L, W, T), deck_pt(L, -W, T), deck_pt(0.0f, -W, T), kDarkWindowFrame, 0.20f, 1.0f, 0.88f);
+    // Worn natural blonde-maple deck visible on top & underside (Main Concept light worn wood top + aluminum trucks!)
+    add_quad(out, deck_pt(0.0f, -W, 0.0f), deck_pt(L, -W, 0.0f), deck_pt(L, W, 0.0f), deck_pt(0.0f, W, 0.0f), kClinicWoodTrim, 0.88f, 1.0f, 0.92f);
+    add_quad(out, deck_pt(0.0f, W, T), deck_pt(L, W, T), deck_pt(L, -W, T), deck_pt(0.0f, -W, T), kClinicWoodTrim, 0.84f, 1.0f, 0.88f);
     add_quad(out, deck_pt(0.0f, -W, 0.0f), deck_pt(0.0f, -W, T), deck_pt(L, -W, T), deck_pt(L, -W, 0.0f), kClinicWoodTrim, 0.80f, 1.0f, 0.85f);
     add_quad(out, deck_pt(0.0f, W, 0.0f), deck_pt(L, W, 0.0f), deck_pt(L, W, T), deck_pt(0.0f, W, T), kClinicWoodTrim, 0.80f, 1.0f, 0.85f);
     // Twin aluminum skateboard trucks + 4 cream urethane wheels on underside!

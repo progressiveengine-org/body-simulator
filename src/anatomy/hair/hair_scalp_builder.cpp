@@ -414,11 +414,11 @@ void HairBuildState::build_scalp_layer() {
             const float lay_clr = (0.0018f + cfg.lift_m * 0.72f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) +
                                    (is_flyaway ? 0.0025f : 0.0f)) * clr_scale * h_scale + lat_fluff;
             if (style == HairStylePreset::KiraWavyEspresso) {
-              // Phase K6 Long Natural Side-Parted 2B Wavy Espresso Cascade (`portrait 2K` 1:1!):
-              // Sleek organic crown drape close to temples (kills helmet poof!) cascading in tousled S-waves past collarbones!
-              const float left_arch = smoothstep01(-0.015f * h_scale, 0.045f * h_scale, root_p.x) *
+              // Phase K6/K8 Long Asymmetric Side-Parted 2B Wavy Espresso Cascade (`portrait 2K` 1:1!):
+              // Viewer-LEFT (`root_p.x < 0`) sweeps lushly UP & OVER temple framing left cheek, while viewer-RIGHT (`> 0`) tucks cleanly behind ear!
+              const float left_arch = smoothstep01(0.015f * h_scale, -0.045f * h_scale, root_p.x) *
                                       smoothstep01(head_c.y + 0.015f * h_scale, head_c.y + 0.075f * h_scale, root_p.y);
-              const float crown_loft = (0.0032f + 0.0068f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
+              const float crown_loft = (0.0038f + 0.0115f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
               const float inv_steps = 1.0f / static_cast<float>(std::max(1, n_seg));
               const float s_wave_lat = std::sin(t * 12.5f + curl_ph) * 0.026f * inv_steps * smoothstep01(0.18f, 0.72f, t) * h_scale;
               const float shoulder_flare = side_sign * (0.020f + 0.014f * left_arch) * inv_steps * smoothstep01(0.32f, 0.92f, t) * h_scale;

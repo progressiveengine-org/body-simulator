@@ -992,11 +992,11 @@ void emit_character_signature_props(
           // down over right collarbone -> right bust cup, PLUS smooth U-scoop neckline trim curving into central bow!
           {
             std::vector<V3> h_neck;
-            // Left front descending strap (from left bust `yh=1.345` up to left nape entrance `ang=0.28*pi`)
+            // Left front descending strap (hugging base of neck smoothly without horizontal shoulder bends!)
             for (int s_i = 0; s_i < 6; ++s_i) {
               const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = 0.072f + (0.048f - 0.072f) * u;
-              const float yh = 1.345f + (1.452f - 1.345f) * u;
+              const float xh = 0.062f + (0.044f - 0.062f) * u;
+              const float yh = 1.345f + (1.448f - 1.345f) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0055f)});
             }
             constexpr int kHN = 20;
@@ -1004,18 +1004,18 @@ void emit_character_signature_props(
               const float u = static_cast<float>(k) / static_cast<float>(kHN);
               const float ang = 0.28f * kPi + u * 1.44f * kPi;  // +50 deg (+X,+Z) -> +180 deg (-Z nape) -> +310 deg (-X,+Z)!
               const float end_t = std::pow(std::fabs(u - 0.5f) * 2.0f, 1.85f);
-              const float r_x = (na.rx + 0.006f * h_scale) * (1.0f + 0.14f * end_t);
-              const float r_z = na.rz + 0.007f * h_scale;
+              const float r_x = (na.rx + 0.005f * h_scale) * (1.0f + 0.06f * end_t);
+              const float r_z = na.rz + 0.006f * h_scale;
               const float px = na.cx + std::sin(ang) * r_x;
-              const float py = (na.y_base + 0.022f * h_scale) - 0.036f * end_t * h_scale;
-              const float pz = na.cz + std::cos(ang) * r_z + 0.014f * end_t * h_scale;
+              const float py = (na.y_base + 0.022f * h_scale) - 0.032f * end_t * h_scale;
+              const float pz = na.cz + std::cos(ang) * r_z + 0.012f * end_t * h_scale;
               h_neck.push_back({px, py, pz});
             }
-            // Right front descending strap (from right nape exit `ang=1.72*pi` down to right bust `yh=1.345`)
+            // Right front descending strap
             for (int s_i = 1; s_i <= 6; ++s_i) {
               const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = -0.048f + (-0.072f + 0.048f) * u;
-              const float yh = 1.452f + (1.345f - 1.452f) * u;
+              const float xh = -0.044f + (-0.062f + 0.044f) * u;
+              const float yh = 1.448f + (1.345f - 1.448f) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0055f)});
             }
             emit_tube(props, h_neck, 0.0038f * h_scale, 0.0165f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);

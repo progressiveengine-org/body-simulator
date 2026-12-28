@@ -295,8 +295,8 @@ void HairBuildState::build_eyelashes_layer() {
       }
       const size_t n_l = static_cast<size_t>(std::max(
           20.0f, (opt.preserve_morph_topology ? (is_upper ? 64.0f : 28.0f)
-                                              : (is_upper ? (is_male ? 165.0f : (is_kira_lashes ? 194.0f : 176.0f))
-                                                          : (is_male ? 58.0f : (is_kira_lashes ? 96.0f : 88.0f)))) * dens_sc));
+                                              : (is_upper ? (is_male ? 132.0f : (is_kira_lashes ? 152.0f : 136.0f))
+                                                          : (is_male ? 36.0f : (is_kira_lashes ? 52.0f : 46.0f)))) * dens_sc));
       std::vector<V3> spine;
       for (size_t li = 0; li < n_l; ++li) {
         const uint32_t seed = 0xA1A5u + static_cast<uint32_t>((li + (is_upper ? 0u : 200u) + (is_left ? 0u : 400u)) * 3266489917u);
@@ -323,32 +323,34 @@ void HairBuildState::build_eyelashes_layer() {
                                       : (is_male ? 0.0028f : (is_kira_lashes ? 0.0054f : 0.0050f))) *
                             len_env * wisp_mul * (0.76f + 0.42f * rand01(seed + 1u)) * (1.0f - 0.36f * ger_thin) * h_scale;
         const float curl_y = (is_upper ? (is_male ? 0.54f : 0.78f) : -0.64f) * (0.86f + 0.28f * rand01(seed + 3u));
-        // Phase H15/K2 True Natural V/X Converging Lash-Tip Micro-Clusters (`eyebrow+rheum_8k.jpg` & Kira `Iris 2K`!):
-        // Adjacent 3-hair triplets gently converge/cross at the tips with subtle organic angle jitter (zero picket fence!)
-        const int cl_slot = static_cast<int>(li % 3u);
-        const float cl_amp = is_upper ? 0.26f : 0.28f;
-        const float clump_tip = ((cl_slot == 0) ? cl_amp : (cl_slot == 1) ? (rand_signed(seed + 4u) * 0.06f) : -cl_amp) * sx;
+        // Phase H21/K8 Natural Silky Lipid-Clumped J-Curved V-Tufts (`periocular_8k` & Kira `Iris 2K`!):
+        // Upper lashes group into organic 4-hair converging V-tips; sparse lower lashes pair cleanly downward without wire-brush crossings!
+        const int cl_mod = is_upper ? 4 : 2;
+        const int cl_slot = static_cast<int>(li % static_cast<size_t>(cl_mod));
+        const float cl_frac = is_upper ? ((static_cast<float>(cl_slot) - 1.5f) / 1.5f) : ((cl_slot == 0) ? -0.65f : 0.65f);
+        const float cl_amp = is_upper ? -0.24f : -0.18f;
+        const float clump_tip = (cl_frac * cl_amp + rand_signed(seed + 4u) * 0.05f) * sx;
         const float splay = is_upper
-                                ? (sx * (-0.12f + 0.68f * lat_01 + rand_signed(seed + 2u) * 0.13f))
-                                : (sx * (-0.06f + 0.64f * lat_01 + rand_signed(seed + 2u) * 0.15f));
+                                ? (sx * (-0.14f + 0.70f * lat_01 + rand_signed(seed + 2u) * 0.11f))
+                                : (sx * (-0.06f + 0.62f * lat_01 + rand_signed(seed + 2u) * 0.12f));
         spine.clear();
         for (int k = 0; k <= 4; ++k) {
           const float u = static_cast<float>(k) / 4.0f;
           const V3 step{
               (splay * u + clump_tip * u * u) * l_len,
-              is_upper ? (curl_y * ((is_male ? 0.10f : -0.04f) * u + 0.64f * u * u) * l_len)
-                       : (curl_y * (0.34f * u + 0.42f * u * u) * l_len),
-              (is_upper ? (1.10f * u - 0.24f * u * u) : (1.16f * u - 0.26f * u * u)) * l_len,
+              is_upper ? (curl_y * ((is_male ? 0.08f : 0.02f) * u + 0.72f * u * u) * l_len)
+                       : (curl_y * (0.28f * u + 0.48f * u * u) * l_len),
+              (is_upper ? (1.12f * u - 0.28f * u * u) : (1.14f * u - 0.24f * u * u)) * l_len,
           };
           spine.push_back(r0 + step);
         }
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        // Continuous anti-aliased tapered lash roots (78-104 um upper, 58-78 um lower -> ZERO sub-pixel confetti dots!)
-        const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000076f : 0.000098f)
-                                                  : (is_wispy_fill ? 0.000078f : 0.000104f))
-                                       : (is_wispy_fill ? 0.000058f : 0.000078f)) *
+        // Phase H21/K8 Fine Natural Tapered Lash Shafts (64-86 um upper, 46-62 um lower -> delicate 8K macro realism!)
+        const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000064f : 0.000084f)
+                                                  : (is_wispy_fill ? 0.000064f : 0.000086f))
+                                       : (is_wispy_fill ? 0.000046f : 0.000062f)) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,

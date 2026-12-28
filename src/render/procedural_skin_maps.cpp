@@ -580,8 +580,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float youth_clean_occ = 1.0f - 0.50f * (1.0f - nose_relief) * (1.0f - p.elastosis_01);
       float occ = 1.0f - (sulcus_pri * (0.20f + 0.14f * nose_relief + 0.28f * p.elastosis_01) +
                           sulcus_sec * (0.11f + 0.07f * nose_relief)) * micro_zone_amp * youth_clean_occ -
-                  (lo_fold_1 + lo_fold_2 + lo_fold_3 * 0.6f) * lo_fold_env * (0.08f + 0.08f * p.smile_01) -
-                  yc_lines * 0.16f * p.smile_01;
+                  (lo_fold_1 + lo_fold_2 + lo_fold_3 * 0.6f) * lo_fold_env * (0.05f + 0.05f * p.smile_01) -
+                  yc_lines * 0.095f * p.smile_01;
 
       // --- 4. Stage 4.22 + Phase H5 Refined Sebaceous & Eccrine Micro-Pores (Full Map SNR, Silky Young Shading!) ---
       const float pore_zone = clamp01(nose_tip_m * 0.96f + nose_bridge_m * 0.72f + medial_cheek_m * 0.80f +
@@ -747,8 +747,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       if (has_hero_mac && !h_spot_eu.empty()) {
         const float sp_eu = static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f) * non_lip;
         const float sp_ph = static_cast<float>(h_spot_ph[idx]) * (0.45f / 255.0f) * non_lip;
-        mel += sp_eu * (p.is_kira_1to1 ? 4.45f : 2.85f);
-        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.10f : 2.15f) - mac_d_ven * 1.35f * non_lip;
+        mel += sp_eu * (p.is_kira_1to1 ? 4.45f : 3.55f);
+        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.10f : 2.55f) - mac_d_ven * 1.35f * non_lip;
         const float micro_env = clamp01(mac_f_dens) * non_lip * (1.0f - 0.88f * periorb_m);
         if (micro_env > 0.03f && (p.freckle_01 > 0.05f || p.is_kira_1to1)) {
           const float f_warp_u = u + (n_med - 0.5f) * 0.006f + (n_fin - 0.5f) * 0.002f;

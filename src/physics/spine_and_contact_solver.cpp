@@ -1125,14 +1125,14 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.4f, -0.5f, -0.8f};
     out_euler_deg[3]  = { 0.5f, -0.7f, -1.8f};
     out_euler_deg[4]  = { 0.7f, -0.9f, -2.6f};
-    out_euler_deg[8]  = {-10.0f,-24.0f,-14.0f};  // Left elbow bent casually outward, hand tucked toward front pocket!
-    out_euler_deg[9]  = {  2.0f,  4.0f,  6.0f};  // Right arm hanging relaxed along hip & clipped walkie-talkie
-    out_euler_deg[10] = {-48.0f,  0.0f,  0.0f};
-    out_euler_deg[11] = { -9.0f,  0.0f,  0.0f};
+    out_euler_deg[8]  = {  6.0f,-38.0f,-22.0f};  // Phase K8 Left elbow winged casually out, hand tucked into left denim pocket!
+    out_euler_deg[9]  = {  2.0f,  4.0f,  5.0f};  // Right arm hanging relaxed along hip & clipped walkie-talkie
+    out_euler_deg[10] = {-68.0f,  0.0f,  0.0f};
+    out_euler_deg[11] = {-10.0f,  0.0f,  0.0f};
     out_euler_deg[14] = { -1.5f,  2.5f,  1.8f};
-    out_euler_deg[15] = {-12.0f, -5.0f, -3.0f};  // Right skater knee casually flexed forward over popped tail
+    out_euler_deg[15] = {-24.0f, -6.0f, -3.5f};  // Phase K8 Playful bent skater knee resting right over popped skateboard tail!
     out_euler_deg[16] = {  2.0f,  0.0f,  0.0f};
-    out_euler_deg[17] = { 18.0f,  0.0f,  0.0f};
+    out_euler_deg[17] = { 42.0f,  0.0f,  0.0f};
     return true;
   }
   if (preset_name == "parkinson_stooped" || preset_name == "parkinson") {

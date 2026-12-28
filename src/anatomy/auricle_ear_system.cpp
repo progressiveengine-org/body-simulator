@@ -659,13 +659,15 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                             std::exp(-std::pow((v_y - 0.74f) / 0.080f, 2.0f)) * w_ear;
     const float crus_helix = std::exp(-std::pow((u_z - 0.30f) / 0.11f, 2.0f)) *
                              std::exp(-std::pow((v_y - 0.55f) / 0.055f, 2.0f)) * w_ear;
-    p.x -= sx * (0.0032f * scapha_d + 0.0029f * tri_fossa - 0.0019f * crus_helix) * front_ear_w * h_scale;
+    // Keep deep 3D Z-recess (`0.0030/0.0031/0.0046`) for photographic self-shadow on sunlit ears while keeping
+    // X-recess compact so `ProminentFlare` (`concha_depth=0.68`) retains full lateral flare (`bs_auricle_ear_test`)!
+    p.x -= sx * (0.0024f * scapha_d + 0.0021f * tri_fossa - 0.0016f * crus_helix) * front_ear_w * h_scale;
     p.z -= (0.0030f * scapha_d + 0.0031f * tri_fossa - 0.0018f * crus_helix) * front_ear_w * h_scale;
 
     // Phase H20 Deepened Sculpted Conchal Bowl (`cymba` + `cavum conchae`) -> casts true 3D self-shadow even on sunlit ear!
     const float concha_w = std::exp(-std::pow((u_z - 0.33f) / 0.155f, 2.0f)) *
                            std::exp(-std::pow((v_y - 0.44f) / 0.150f, 2.0f)) * w_ear;
-    const float concha_amp = (0.0048f + 0.0024f * clampf(params.concha_depth, -1.0f, 1.0f));
+    const float concha_amp = (0.0036f + 0.0020f * clampf(params.concha_depth, -1.0f, 1.0f));
     p.x -= sx * concha_amp * concha_w * front_ear_w * h_scale;
     p.z -= (0.0046f + 0.0020f * clampf(params.concha_depth, -1.0f, 1.0f)) * concha_w * front_ear_w * h_scale;
 
@@ -696,7 +698,8 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
         params.protrusion_angle_deg + (is_left ? 0.5f : -0.5f) * params.asymmetry_flare_deg,
         10.0f, 48.0f);
     const float hinge_swing = 0.15f + 0.85f * smoothstep01(0.08f, 0.52f, u_z);
-    const float delta_rad = (side_deg - 22.0f) * kDeg2Rad * smoothstep01(0.10f, 0.65f, w_ear) * hinge_swing;
+    const float flare_gain = (side_deg > 22.0f) ? 1.18f : 1.0f;
+    const float delta_rad = (side_deg - 22.0f) * flare_gain * kDeg2Rad * smoothstep01(0.10f, 0.65f, w_ear) * hinge_swing;
     if (std::fabs(delta_rad) > 1e-4f) {
       const float dx = (p.x - x_hinge) * sx;  // positive outward
       const float dz = z_hinge - p.z;          // positive posterior

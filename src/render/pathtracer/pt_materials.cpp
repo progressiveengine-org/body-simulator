@@ -316,9 +316,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       foll_target = lerp3(foll_target, skin_col * lip_seam_tint, clamp01(lip_mask * 1.45f));
       foll_target = lerp3(foll_target, skin_col * beard_tint, beard_z * is_male);
       foll_target = lerp3(foll_target, brow_target, brow_z);
-      // Phase H19/K7 Strictly Darkening Hairline Root Shadow: deep espresso bed for brunettes (kills v195 Kira bare scalp!)
+      // Phase H19/K8 Strictly Darkening Hairline Root Shadow: deep espresso bed for brunettes (kills Kira hairline glow!)
       // while keeping warm subtle golden-tan root blend on blondes (Hannah!)
-      const V3 scalp_tint = lerp3(V3{0.24f, 0.19f, 0.16f}, V3{0.84f, 0.78f, 0.70f}, blonde_01);
+      const V3 scalp_tint = lerp3(V3{0.14f, 0.11f, 0.09f}, V3{0.84f, 0.78f, 0.70f}, blonde_01);
       foll_target = lerp3(foll_target, skin_col * scalp_tint, scalp_z);
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.82f + 0.14f * scalp_z) * neck_fade, 0.0f, 0.92f));
 
@@ -347,11 +347,15 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         verm = verm * (0.88f + 0.15f * cav_occ) * (1.0f - upper_lip_sh + lower_lip_hi);
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
         verm = lerp3(verm, verm * V3{0.95f, 0.90f, 0.93f}, lip_wet * 0.20f);
-        skin_col = lerp3(skin_col, verm, lip_mask * (0.64f - 0.18f * is_male - 0.14f * ger_el));
+        // Phase H21/K8 Attenuate grazing clearcoat on downward-facing upper-lip underside & add natural contact shadow
+        // (kills the frosted white rim right above Kira's upper teeth in `v195_kira_iris_and_smile_vs_ref.png`!)
+        const float lip_under = smoothstep01(-0.08f, -0.52f, hit.n_shade.y);
+        const float lip_cc_vis = smoothstep01(-0.42f, 0.12f, hit.n_shade.y);
+        skin_col = lerp3(skin_col, verm * (1.0f - 0.34f * lip_under), lip_mask * (0.64f - 0.18f * is_male - 0.14f * ger_el));
         // Phase H17 Broad Glossy Pearly Wet Reflection across vertical hydrated lip pillows (8K Column 4!)
         const float crest_wet = lip_wet * (0.48f + 0.52f * smoothstep01(0.42f, 0.90f, cav_occ));
-        sp.clearcoat_weight = 0.24f * lip_mask * cav_occ + 0.76f * crest_wet;
-        sp.clearcoat_rough = 0.082f + 0.070f * (1.0f - cav_occ);
+        sp.clearcoat_weight = (0.24f * lip_mask * cav_occ + 0.76f * crest_wet) * lip_cc_vis;
+        sp.clearcoat_rough = 0.095f + 0.075f * (1.0f - cav_occ);
       }
 
       // Micro-relief pore/wrinkle/cristae normal perturbation in true cylindrical facial UV tangent frame (`+u = +X`, `+v = +Y`)
@@ -786,10 +790,11 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float tooth_phase = ax_t / (0.0076f - 0.0012f * smoothstep01(0.006f, 0.024f, ax_t));
     const float frac_t = tooth_phase - std::floor(tooth_phase);
     const float sep_d = std::min(frac_t, 1.0f - frac_t);
-    // Phase K6/K7 Soft Sunlit Photorealistic Interdental Shading & Warm Ivory Enamel (Kira 2K Smile!)
+    // Phase K6/K7/K8 Soft Sunlit Interdental Shading, Warm Ivory Enamel & Natural Upper-Lip Gingival Contact Shadow!
     const float interdental_ao = 1.0f - 0.11f * std::exp(-std::pow(sep_d / 0.048f, 2.0f));
     const float buccal_corridor = 1.0f - 0.26f * smoothstep01(0.016f, 0.036f, ax_t);
-    const float tooth_ao = (0.68f + 0.32f * clamp01(hit.ao)) * interdental_ao * buccal_corridor;
+    const float cervical_sh = 0.80f + 0.20f * smoothstep01(0.28f, -0.22f, hit.n_shade.y);
+    const float tooth_ao = (0.68f + 0.32f * clamp01(hit.ao)) * interdental_ao * buccal_corridor * cervical_sh;
     const float incisal_w = smoothstep01(-0.20f, 0.55f, -hit.n_shade.y);
     const V3 enamel_base = lerp3({0.91f, 0.86f, 0.76f}, {0.94f, 0.91f, 0.85f}, incisal_w * 0.48f);
     sp.cls = BsdfClass::WetMucosa;
@@ -1106,7 +1111,7 @@ bool sample_bsdf_scatter(
     // Prevents shaded blonde right-temple hair from dying to pitch-black charcoal while keeping dark espresso lush!
     const float h_luma_s = luminance3(sp.albedo);
     const float dark_s = 1.0f - smoothstep01(0.022f, 0.095f, h_luma_s);
-    const float bl_s = smoothstep01(0.055f, 0.220f, h_luma_s);
+    const float bl_s = smoothstep01(0.038f, 0.200f, h_luma_s);
     const float r_w = (0.08f + 0.24f * crown_glint) * (1.0f - 0.55f * dark_s);
     const V3 r_tint = lerp3(V3{0.84f, 0.78f, 0.68f}, V3{0.32f, 0.30f, 0.28f}, dark_s);
     const V3 r_base = lerp3(sp.albedo, r_tint, r_w);
@@ -1135,11 +1140,11 @@ bool sample_bsdf_scatter(
     } else {
       float pdf = 1.0f;
       out_wi = sample_cosine_hemisphere(n_cyl, rng.next_f(), rng.next_f(), pdf);
-      // Warm golden-honey internal canopy bounce for blonde/chestnut hair (lifts shaded right temple from dark -> honey!)
-      const V3 honey_ms{std::sqrt(std::max(0.008f, sp.albedo.x)) * 0.90f,
-                        std::sqrt(std::max(0.008f, sp.albedo.y)) * 0.78f,
-                        std::sqrt(std::max(0.008f, sp.albedo.z)) * 0.58f};
-      out_weight = lerp3(sp.albedo * 0.94f, honey_ms, bl_s * 0.78f);
+      // Phase H21 Warm Golden-Honey Internal Canopy Bounce for Shaded Blonde Temples (`temples_8k_audit` Panel 4!)
+      const V3 honey_ms{std::sqrt(std::max(0.008f, sp.albedo.x)) * 0.96f,
+                        std::sqrt(std::max(0.008f, sp.albedo.y)) * 0.85f,
+                        std::sqrt(std::max(0.008f, sp.albedo.z)) * 0.66f};
+      out_weight = lerp3(sp.albedo * 0.94f, honey_ms, bl_s * 0.82f);
     }
     return true;
   }
