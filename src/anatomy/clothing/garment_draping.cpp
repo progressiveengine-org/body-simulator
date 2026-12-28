@@ -448,11 +448,13 @@ void append_draped_garment(
   for (size_t t = 0; t + 2u < sub.tris.size(); t += 3u) {
     const uint32_t a = sub.tris[t], b = sub.tris[t + 1u], c = sub.tris[t + 2u];
     if (!v_keep[a] || !v_keep[b] || !v_keep[c]) continue;
-    // Stage 4.28 + Phase L&H-16 Tailored Trouser Crotch Rise: keep solid continuous fly panel down to `0.735 * h_scale`
-    // (eliminates inverted-V anterior crotch split on Hannah's white scrub trousers & Lukas's jeans!)
+    // Stage 4.28 + Phase H30/K17 Anatomical Trouser Crotch Rise: split left/right leg bridges right at the true
+    // anatomical sub-pubic crotch fork (`0.785` trousers, `0.792` cutoff shorts) so Hannah's white scrub trousers,
+    // Lukas's jeans & Kira's denim shorts form two distinct thigh legs instead of a solid unsplit skirt/apron!
     if (gs.is_lower_garment) {
+      const float y_fork = gs.frayed_denim_hem ? 0.792f : 0.785f;
       const float y_avg = (sub.pos[a].y + sub.pos[b].y + sub.pos[c].y) / (3.0f * h_scale);
-      if (y_avg < 0.735f) {
+      if (y_avg < y_fork) {
         const bool any_l = is_left_leg_j(sub.jid_a[a]) || is_left_leg_j(sub.jid_a[b]) || is_left_leg_j(sub.jid_a[c]);
         const bool any_r = is_right_leg_j(sub.jid_a[a]) || is_right_leg_j(sub.jid_a[b]) || is_right_leg_j(sub.jid_a[c]);
         if (any_l && any_r) continue;
@@ -545,6 +547,11 @@ void append_draped_garment(
       if (gs.fitted_leggings || gs.bikini_bottom) {
         // Second-skin athletic compression fit (snug calves/knees/hips with zero baggy cargo flare!)
         off = std::max(0.0046f, gs.offset_m) * h_scale;
+      } else if (gs.frayed_denim_hem) {
+        // Phase K17 Fitted High-Waisted Denim Cutoff Shorts: sleek contoured thigh cuffs without baggy cargo flare!
+        const float is_medial_leg = smoothstep01(0.66f, 0.74f, yh) * (1.0f - smoothstep01(0.80f, 0.86f, yh)) *
+                                    clamp01(-(p0.x >= 0.0f ? 1.0f : -1.0f) * n0.x);
+        off += (0.0024f + 0.0022f * is_medial_leg) * h_scale;
       } else {
         const float leg_w = 1.0f - smoothstep01(0.18f, 0.78f, yh);
         // Generous knee/shin + medial inner-thigh ease prevents skin poke-through during contrapposto hip adduction!
@@ -577,38 +584,38 @@ void append_draped_garment(
       }
     }
 
-    // Smooth 2D anterior & posterior pelvic/inguinal trouser bridge on woven pants & jeans:
-    // Eliminates 100% of vacuum-molded inguinal V-crotch/groin triangle imprints on white scrubs & denim!
-    if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && yh > 0.64f && yh < 1.02f && axh < 0.175f) {
+    // Smooth 2D anterior & posterior pelvic/inguinal trouser bridge strictly above anatomical crotch (`yh > 0.782`):
+    // Eliminates vacuum-molded groin imprints while preserving distinct cylindrical left/right thigh legs below!
+    if (gs.is_lower_garment && !gs.fitted_leggings && !gs.bikini_bottom && yh > 0.780f && yh < 1.02f && axh < 0.165f) {
       const int ix = x_to_bin(p0.x);
       const int iy = y_to_bin(p0.y);
       const size_t idx = static_cast<size_t>(iy * kXB + ix);
-      // Find max anterior Z / min posterior Z across bilateral upper-thigh/hip plane at this row `iy`
+      // Find max anterior Z / min posterior Z across bilateral upper-hip plane at this row `iy`
       float row_ant_max = -1e5f;
       float row_post_min = 1e5f;
       for (int jx = 0; jx < kXB; ++jx) {
         const float x_b = -kXSpan + (static_cast<float>(jx) + 0.5f) / static_cast<float>(kXB) * (2.0f * kXSpan);
-        if (std::fabs(x_b) < 0.145f) {
+        if (std::fabs(x_b) < 0.135f) {
           const size_t ridx = static_cast<size_t>(iy * kXB + jx);
           if (ant_z[ridx] > -1e4f) row_ant_max = std::max(row_ant_max, ant_z[ridx]);
           if (post_z[ridx] < 1e4f) row_post_min = std::min(row_post_min, post_z[ridx]);
         }
       }
-      const float pelv_x = 1.0f - smoothstep01(0.085f, 0.165f, axh);
-      const float pelv_y = smoothstep01(0.65f, 0.74f, yh) * (1.0f - smoothstep01(0.95f, 1.02f, yh));
+      const float pelv_x = 1.0f - smoothstep01(0.080f, 0.155f, axh);
+      const float pelv_y = smoothstep01(0.782f, 0.838f, yh) * (1.0f - smoothstep01(0.95f, 1.02f, yh));
       const float pelv_w = pelv_x * pelv_y;
       if (zh >= 0.0f && row_ant_max > 0.015f * h_scale) {
-        const float z_flat = row_ant_max + off * 0.96f;
-        if (z_flat > q.z) q.z += (z_flat - q.z) * (0.96f * pelv_w);
+        const float z_flat = row_ant_max + off * 0.92f;
+        if (z_flat > q.z) q.z += (z_flat - q.z) * (0.90f * pelv_w);
       } else if (zh < 0.0f && row_post_min < -0.015f * h_scale) {
-        const float z_flat = row_post_min - off * 0.88f;
-        if (z_flat < q.z) q.z += (z_flat - q.z) * (0.82f * pelv_w);
+        const float z_flat = row_post_min - off * 0.82f;
+        if (z_flat < q.z) q.z += (z_flat - q.z) * (0.76f * pelv_w);
       }
-      // Lift & flatten medial sub-pubic cleft into a smooth tailored trouser stride (zero inverted V-groin indent!)
-      const float g_w = (1.0f - smoothstep01(0.020f, 0.105f, axh)) *
-                        smoothstep01(0.66f, 0.75f, yh) * (1.0f - smoothstep01(0.88f, 0.95f, yh));
-      q.y -= 0.032f * g_w * h_scale;
-      q.z += (zh >= 0.0f ? 0.022f : -0.016f) * g_w * h_scale;
+      // Subtle tailored trouser fly rise strictly over sub-pubic cleft (kills puffy apron bulge on white scrubs/denim!)
+      const float g_w = (1.0f - smoothstep01(0.018f, 0.090f, axh)) *
+                        smoothstep01(0.785f, 0.835f, yh) * (1.0f - smoothstep01(0.89f, 0.95f, yh));
+      q.y -= 0.010f * g_w * h_scale;
+      q.z += (zh >= 0.0f ? 0.009f : -0.008f) * g_w * h_scale;
       (void)idx;
     }
 
@@ -866,9 +873,9 @@ void append_draped_garment(
       V3 p = cur_p[li] + (avg - cur_p[li]) * lam;
       const float proj = dot3(p - base_p[li], base_n[li]);
       if (proj < min_clr) p = p + base_n[li] * (min_clr - proj);
-      if (gs.is_lower_garment && base_p[li].y < 0.72f * h_scale) {
-        if (base_p[li].x > 0.0f && p.x < 0.0015f * h_scale) p.x = 0.0015f * h_scale;
-        if (base_p[li].x < 0.0f && p.x > -0.0015f * h_scale) p.x = -0.0015f * h_scale;
+      if (gs.is_lower_garment && base_p[li].y < 0.782f * h_scale) {
+        if (base_p[li].x > 0.0f && p.x < 0.0018f * h_scale) p.x = 0.0018f * h_scale;
+        if (base_p[li].x < 0.0f && p.x > -0.0018f * h_scale) p.x = -0.0018f * h_scale;
       }
       nxt[li] = p;
     }
@@ -884,7 +891,7 @@ void append_draped_garment(
         if (adj[li].empty() || is_open_edge[li]) continue;
         const float yh = base_p[li].y / h_scale;
         const float axh = std::fabs(base_p[li].x) / h_scale;
-        if (yh < 0.70f || yh > 0.96f || axh > 0.115f || base_p[li].z < -0.01f) continue;
+        if (yh < 0.790f || yh > 0.96f || axh > 0.115f || base_p[li].z < -0.01f) continue;
         V3 avg{};
         for (uint32_t nb : adj[li]) avg = avg + cur_p[nb];
         avg = avg * (1.0f / static_cast<float>(adj[li].size()));
@@ -1220,11 +1227,11 @@ void append_draped_garment(
         const V3 p0 = cur_p[li];
         const float h_hash = std::fabs(std::sin(static_cast<float>(k * 37u + 13u) * 12.9898f) * 43758.5453f);
         const float f01 = h_hash - std::floor(h_hash);
-        const float flen = (0.0055f + 0.0065f * f01) * h_scale;
-        const float sway = ((k % 2u == 0u) ? 1.0f : -1.0f) * (0.0012f + 0.0018f * f01) * h_scale;
-        emit_cylinder(dst, p0 + V3{0.0f, 0.0015f * h_scale, 0.0008f * h_scale},
-                      p0 + V3{sway, -flen, 0.0016f * h_scale},
-                      0.0011f * h_scale, 0.0005f * h_scale, 5, true, m_fringe, j_leg, 0.90f);
+        const float flen = (0.0038f + 0.0044f * f01) * h_scale;
+        const float sway = ((k % 2u == 0u) ? 1.0f : -1.0f) * (0.0010f + 0.0015f * f01) * h_scale;
+        emit_cylinder(dst, p0 + V3{0.0f, 0.0012f * h_scale, 0.0006f * h_scale},
+                      p0 + V3{sway, -flen, 0.0014f * h_scale},
+                      0.0008f * h_scale, 0.0004f * h_scale, 5, true, m_fringe, j_leg, 0.90f);
       }
     };
     emit_leg_fringe(hem_l, 14u);

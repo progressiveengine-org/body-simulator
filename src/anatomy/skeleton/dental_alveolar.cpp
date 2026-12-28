@@ -701,8 +701,8 @@ ProceduralBoneMesh build_ct_anchored_teeth(
       const Vec3 cej_c = xf.map_pt(td.cej_ctr[0], td.cej_ctr[1], td.cej_ctr[2]);
       const Vec3 lab_c = normalize({td.lab_dir[0] / xf.sx, 0.0f, td.lab_dir[2] / xf.sz});
       const Vec3 md_tang = normalize({-lab_c.z, 0.0f, lab_c.x});
-      const float md_grow = (td.is_upper && td.ti_1to8 == 1) ? 0.068f
-                          : ((td.is_upper && td.ti_1to8 >= 2 && td.ti_1to8 <= 4) ? 0.095f : 0.0f);
+      const float md_grow = (td.is_upper && td.ti_1to8 == 1) ? 0.105f
+                          : ((td.is_upper && td.ti_1to8 >= 2 && td.ti_1to8 <= 4) ? 0.098f : 0.0f);
       const float arch_y_level = (td.is_upper && td.ti_1to8 == 1) ? 0.00020f
                                : (td.is_upper && td.ti_1to8 == 2) ? 0.00145f
                                : (td.is_upper && td.ti_1to8 == 3) ? 0.00170f

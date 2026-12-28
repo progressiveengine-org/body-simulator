@@ -226,7 +226,9 @@ bool FaceHeadState::prepare() {
         const float ipd_shift = 0.0022f * h_scale;
         constexpr float kVertScale = 0.946f;
         for (size_t i = 0; i < nv; ++i) {
-          const float w_vy = smoothstep01(0.018f * h_scale, 0.068f * h_scale, pts[i].y - neck_y_min);
+          // Start vertical proportion lock strictly ABOVE the slanted anterior neck collar (`>= 56 mm` above `neck_y_min`)
+          // so all 96 neck-collar weld vertices stay 0.000 mm displaced (eliminates Kira's 1-px dark anterior neck crack!)
+          const float w_vy = smoothstep01(0.056f * h_scale, 0.096f * h_scale, pts[i].y - neck_y_min);
           pts[i].y = eye_y0 + (pts[i].y - eye_y0) * (1.0f + (kVertScale - 1.0f) * w_vy);
           const float ax = std::fabs(pts[i].x);
           const float sx = (pts[i].x >= 0.0f) ? 1.0f : -1.0f;

@@ -165,11 +165,12 @@ void HairBuildState::build_scalp_layer() {
           const float ax_c = std::fabs(ctr.x);
           const float temp_w = smoothstep01(0.026f * h_scale, 0.060f * h_scale, ax_c) *
                                smoothstep01(head_c.z + 0.030f * h_scale, head_c.z + 0.068f * h_scale, ctr.z);
-          // Smooth natural European forehead arch on swept male styles (Lukas Ref 1!) and Kira's high heart-shaped forehead (`y = -62 mm`!)
+          // Smooth natural European forehead arch on swept male styles (Lukas Ref 1!) and Kira's soft curved oval
+          // female forehead hairline (replaces flat rectangular forehead corners in `v203` with organic oval sweep!)
           const float open_fh_m = (cfg.part_x < -0.020f && cfg.recession_m >= 0.012f)
                                       ? (0.0105f * (1.0f - smoothstep01(0.026f * h_scale, 0.062f * h_scale, ax_c)))
                                       : ((style == HairStylePreset::KiraWavyEspresso)
-                                             ? (0.0205f * (1.0f - smoothstep01(0.030f * h_scale, 0.066f * h_scale, ax_c)))
+                                             ? (0.0175f * std::pow(1.0f - clamp01(ax_c / (0.064f * h_scale)), 1.65f))
                                              : 0.0f);
           const float rec_y = head_c.y + (0.048f + open_fh_m + cfg.recession_m * temp_w) * h_scale;
           const float z_gate = smoothstep01(head_c.z + 0.024f * h_scale, head_c.z + 0.048f * h_scale, ctr.z);
@@ -427,25 +428,25 @@ void HairBuildState::build_scalp_layer() {
             const float lay_clr = (0.0018f + cfg.lift_m * 0.72f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) +
                                    (is_flyaway ? 0.0025f : 0.0f)) * clr_scale * h_scale + lat_fluff;
             if (style == HairStylePreset::KiraWavyEspresso) {
-              // Phase K9/K15 Voluminous Asymmetric Side-Parted 2B Wavy Espresso Blowout (`portrait 2K` 1:1!):
-              // High lifted swept arch on viewer-LEFT (`+24 mm` loft!) + genuine 12 mm undulating 2B beachy S-wave
-              // lock clumps tumbling organically over shoulders (fixes `inv_steps`-crushed straight broom curtains!)
-              const float left_arch = smoothstep01(0.014f * h_scale, -0.044f * h_scale, root_p.x) *
-                                      smoothstep01(head_c.y + 0.016f * h_scale, head_c.y + 0.072f * h_scale, root_p.y);
-              const float crown_loft = (0.0025f + 0.0240f * left_arch) * std::sin(std::min(1.0f, t * 2.0f) * kPi) * h_scale;
+              // Phase K9/K17 Balanced Asymmetric Side-Parted 2B Wavy Espresso Blowout (`portrait 2K` 1:1!):
+              // Natural lifted swept arch on viewer-LEFT (`+14 mm` loft!) + sleeker viewer-RIGHT (`+4.5 mm`) tucked
+              // smoothly past her ear (eliminates symmetric 1970s lion's-mane puff in `v203`!) + organic 2B S-waves!
+              const float left_arch = smoothstep01(0.016f * h_scale, -0.038f * h_scale, root_p.x) *
+                                      smoothstep01(head_c.y + 0.020f * h_scale, head_c.y + 0.074f * h_scale, root_p.y);
+              const float crown_loft = (0.0020f + 0.0140f * left_arch) * std::sin(std::min(1.0f, t * 2.0f) * kPi) * h_scale;
               const float inv_steps = 1.0f / static_cast<float>(std::max(1, n_seg));
               const float lock_grp = std::floor(std::atan2(root_p.x, root_p.z - head_c.z + 1e-4f) * 4.2f);
               const float grp_ph = lock_grp * 1.95f + curl_ph * 0.32f;
               const float wave_amp = smoothstep01(0.14f, 0.58f, t) * h_scale;
-              const float s_wave_dx = std::cos(t * 16.0f + grp_ph) * 0.0135f * (16.0f * inv_steps) * wave_amp;
-              const float s_wave_dz = -std::sin(t * 14.0f + grp_ph) * 0.0085f * (14.0f * inv_steps) * wave_amp;
-              const float shoulder_flare = side_sign * (0.008f + 0.012f * left_arch) * inv_steps * smoothstep01(0.36f, 0.94f, t) * h_scale;
+              const float s_wave_dx = std::cos(t * 16.0f + grp_ph) * 0.0115f * (16.0f * inv_steps) * wave_amp;
+              const float s_wave_dz = -std::sin(t * 14.0f + grp_ph) * 0.0075f * (14.0f * inv_steps) * wave_amp;
+              const float shoulder_flare = side_sign * (0.005f + 0.008f * left_arch) * inv_steps * smoothstep01(0.36f, 0.94f, t) * h_scale;
               nxt.x += shoulder_flare + s_wave_dx;
               nxt.z += s_wave_dz +
-                       0.026f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z)) *
+                       0.024f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z)) *
                            inv_steps * smoothstep01(0.28f, 0.88f, t) * h_scale;
               if (nxt.y > head_c.y - 0.135f * h_scale) {
-                nxt = collider.push_outside(nxt, lay_clr * 0.52f + crown_loft);
+                nxt = collider.push_outside(nxt, lay_clr * 0.42f + crown_loft);
               } else {
                 // Phase K12 Smooth Shoulder & Clavicle Cascade Clearance: keep long chest locks cleanly OUTSIDE bare
                 // shoulders/collarbones & draping smoothly forward over the upper white halter bust!

@@ -1009,11 +1009,12 @@ void emit_character_signature_props(
             std::vector<V3> h_neck;
             const float y_join = (na.y_base / std::max(0.1f, h_scale)) - 0.008f;
             const float x_join = (na.rx / std::max(0.1f, h_scale)) * 0.88f;
-            // Phase K14 Deep-Anchored Ribbed Halter Straps (`yh = 1.345 -> nape`, zero floating white collar tabs!)
+            // Phase K16 True Inward-Converging V-Neck Halter Straps (`xh = 0.088 -> x_join` around neck sides,
+            // replacing vertical overall-suspender straps with authentic teardrop halter neckline from Ref 1 & 2!)
             for (int s_i = 0; s_i < 8; ++s_i) {
               const float u = static_cast<float>(s_i) / 8.0f;
-              const float xh = 0.068f + (x_join - 0.068f) * u;
-              const float yh = 1.345f + (y_join - 1.345f) * u;
+              const float xh = 0.084f + (x_join * 0.90f - 0.084f) * std::pow(u, 0.85f);
+              const float yh = 1.326f + (y_join - 1.326f) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0046f)});
             }
             constexpr int kHN = 20;
@@ -1031,40 +1032,55 @@ void emit_character_signature_props(
             // Right front descending strap
             for (int s_i = 1; s_i <= 8; ++s_i) {
               const float u = static_cast<float>(s_i) / 8.0f;
-              const float xh = -x_join + (-0.068f + x_join) * u;
-              const float yh = y_join + (1.345f - y_join) * u;
+              const float xh = -x_join * 0.90f + (-0.084f + x_join * 0.90f) * std::pow(u, 1.15f);
+              const float yh = y_join + (1.326f - y_join) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0046f)});
             }
-            emit_tube(props, h_neck, 0.0024f * h_scale, 0.0145f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
+            emit_tube(props, h_neck, 0.0024f * h_scale, 0.0135f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
           }
-          // Phase K10/K14 Petite Crisp Keyhole Bow-Tie Seated Flush on Fabric Bridge (`yh = 1.258`, portrait 2K 1:1!)
-          const float by = 1.258f * h_scale;
-          const float bz = live_z_wide(0.0f, 1.258f, 0.0038f);
+          // Phase K10/K16 Prominent Ribbed Keyhole Bow-Tie & Dangling 5.5 cm Cotton Strings (`Ref 1 & portrait 2K`!)
+          const float by = 1.254f * h_scale;
+          const float bz = live_z_wide(0.0f, 1.254f, 0.0044f);
           emit_box(props, {0.0f, by, bz}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1},
-                   {0.0040f * h_scale, 0.0036f * h_scale, 0.0030f * h_scale}, tie_mat, 2u, 0.92f);
+                   {0.0052f * h_scale, 0.0046f * h_scale, 0.0036f * h_scale}, tie_mat, 2u, 0.92f);
           for (float sx_b : {-1.0f, 1.0f}) {
             std::vector<V3> loop_pts;
             for (int k = 0; k <= 8; ++k) {
               const float a = static_cast<float>(k) / 8.0f * kPi;
               loop_pts.push_back({
-                  sx_b * (0.003f + 0.0095f * std::sin(a)) * h_scale,
-                  by + (0.002f - 0.013f * std::pow(static_cast<float>(k) / 8.0f, 1.1f)) * h_scale,
-                  bz + (0.0020f * std::sin(a)) * h_scale,
+                  sx_b * (0.004f + 0.0135f * std::sin(a)) * h_scale,
+                  by + (0.003f - 0.018f * std::pow(static_cast<float>(k) / 8.0f, 1.1f)) * h_scale,
+                  bz + (0.0028f * std::sin(a)) * h_scale,
               });
             }
-            emit_tube(props, loop_pts, 0.0014f * h_scale, 0.0014f * h_scale, 6, false, tie_mat, 2u, 0.92f, true);
+            emit_tube(props, loop_pts, 0.0020f * h_scale, 0.0020f * h_scale, 6, false, tie_mat, 2u, 0.92f, true);
             const std::vector<V3> cord_pts{
-                {sx_b * 0.002f * h_scale, by - 0.003f * h_scale, bz + 0.0012f * h_scale},
-                {sx_b * 0.005f * h_scale, by - 0.020f * h_scale, bz + 0.0016f * h_scale},
-                {sx_b * 0.007f * h_scale, by - 0.038f * h_scale, bz + 0.0008f * h_scale},
+                {sx_b * 0.003f * h_scale, by - 0.004f * h_scale, bz + 0.0018f * h_scale},
+                {sx_b * 0.007f * h_scale, by - 0.028f * h_scale, bz + 0.0024f * h_scale},
+                {sx_b * 0.010f * h_scale, by - 0.056f * h_scale, bz + 0.0014f * h_scale},
             };
-            emit_tube(props, cord_pts, 0.0012f * h_scale, 0.0012f * h_scale, 6, false, tie_mat, 2u, 0.90f, true);
+            emit_tube(props, cord_pts, 0.0018f * h_scale, 0.0016f * h_scale, 6, false, tie_mat, 2u, 0.90f, true);
           }
           // Silver aluminum carabiner ring clipping matte-black hip radio to right denim belt loop!
           emit_cylinder(props, kp + V3{0.012f * h_scale, 0.034f * h_scale, 0.004f * h_scale},
                         kp + V3{0.028f * h_scale, 0.058f * h_scale, 0.006f * h_scale},
                         0.0034f * h_scale, 0.0034f * h_scale, 8, true,
                         static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.92f);
+          // Phase K17 Brushed Copper Denim Front-Pocket Rivets & Waist Fly Button (Ref 1 subtle metallic glints!)
+          for (float rx_d : {-0.124f, -0.066f, 0.066f, 0.124f}) {
+            const float rz_d = live_z_wide(rx_d, 0.962f, 0.0022f);
+            emit_cylinder(props, {rx_d * h_scale, 0.962f * h_scale, rz_d},
+                          {rx_d * h_scale, 0.962f * h_scale, rz_d + 0.0026f * h_scale},
+                          0.0032f * h_scale, 0.0028f * h_scale, 8, true,
+                          static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.86f);
+          }
+          {
+            const float bz_fly = live_z_wide(0.0f, 0.980f, 0.0028f);
+            emit_cylinder(props, {0.0f, 0.980f * h_scale, bz_fly},
+                          {0.0f, 0.980f * h_scale, bz_fly + 0.0034f * h_scale},
+                          0.0064f * h_scale, 0.0062f * h_scale, 10, true,
+                          static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.88f);
+          }
           // Twin woven skate bracelets hugging Kira's right wrist (Main Concept!)
           for (int bi = 0; bi < 2; ++bi) {
             const float wy_b = (0.894f + 0.010f * static_cast<float>(bi)) * h_scale;

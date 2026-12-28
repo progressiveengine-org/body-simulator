@@ -747,10 +747,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       if (has_hero_mac && !h_spot_eu.empty()) {
         const float sp_eu = static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f) * non_lip;
         const float sp_ph = static_cast<float>(h_spot_ph[idx]) * (0.45f / 255.0f) * non_lip;
-        // Phase H27+K15 Lively Amber Ephelides across Hannah's & Kira's Nose Bridge & Sunlit Cheek Apples!
-        const float han_fr_zone = 0.65f + 0.65f * clamp01(nose_bridge_m * 1.10f + nose_tip_m * 0.75f + medial_cheek_m * 1.05f + malar_m * 0.70f);
-        mel += sp_eu * (p.is_kira_1to1 ? 4.65f : (2.15f * han_fr_zone));
-        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.55f : (2.35f * han_fr_zone)) - mac_d_ven * 1.20f * non_lip;
+        // Phase H27+H29+K15 Lively Amber Ephelides across Hannah's & Kira's Nose Bridge & Sunlit Cheek Apples!
+        const float han_fr_zone = 0.55f + 0.85f * clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.80f + medial_cheek_m * 1.15f + malar_m * 0.75f);
+        mel += sp_eu * (p.is_kira_1to1 ? 4.65f : (3.05f * han_fr_zone));
+        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.55f : (3.15f * han_fr_zone)) - mac_d_ven * 1.20f * non_lip;
         const float micro_env = clamp01(mac_f_dens) * non_lip * (1.0f - 0.88f * periorb_m);
         if (micro_env > 0.03f && (p.freckle_01 > 0.05f || p.is_kira_1to1)) {
           const float f_warp_u = u + (n_med - 0.5f) * 0.006f + (n_fin - 0.5f) * 0.002f;
@@ -840,7 +840,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                  (has_hero_mac ? ((mac_d_hb - (p.is_kira_1to1 ? 0.04f : 0.14f) * mac_env) * 0.62f * non_lip) : 0.0f) +
                  (malar_m * (malar_hb_w + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.055f +
                   periorb_m * 0.055f * (1.0f - 0.78f * lid_crease) + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
-                  chin_m * 0.065f + cap_val * 0.12f) * vasc_vis + lip.vermilion_01 * 0.27f +
+                  chin_m * 0.065f + cap_val * 0.12f) * vasc_vis +
+                 lip.vermilion_01 * (0.27f * (1.0f - (p.is_hannah_1to1 ? 0.28f : 0.0f) * smoothstep01(0.365f, 0.382f, v))) +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
 
       // Stage 4.25 Geriatric 68-95y diffuse facial dermatoporosis crepe, perioral barcode vertical lip rhytids,

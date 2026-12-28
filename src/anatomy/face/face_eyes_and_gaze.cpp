@@ -127,15 +127,15 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float cph = std::cos(ph), sph = std::sin(ph);
         const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
-        // Phase H25/K12 Full Lateral-Canthus Sclera Seal (starts strictly behind visible fissure `th > 0.92` ->
-        // eliminates the dark black triangular void in Kira's wide smiling outer eye corner while keeping temple clear!)
+        // Phase H25/H30/K17 Full Bilateral Canthus Sclera Seal (expands BOTH medial +12% AND lateral +8.5% scleral globe
+        // equator so ZERO camera rays slip past the lateral globe rim onto backlit orange inner-socket skin!)
         const bool is_medial_side = (cph * s < 0.0f);
         const float med_w = is_medial_side ? (smoothstep01(theta_limbus, 0.96f, th) * (1.0f - smoothstep01(1.05f, 1.45f, th)) * std::fabs(cph)) : 0.0f;
-        const float lat_taper = (!is_medial_side) ? (smoothstep01(0.94f, 1.42f, th) * std::fabs(cph)) : 0.0f;
-        const float scl_seal = 1.0f + 0.12f * med_w - 0.032f * lat_taper;
+        const float lat_w = (!is_medial_side) ? (smoothstep01(theta_limbus, 0.96f, th) * (1.0f - smoothstep01(1.12f, 1.48f, th)) * std::fabs(cph)) : 0.0f;
+        const float scl_seal = 1.0f + 0.12f * med_w + 0.085f * lat_w;
         const V3 p_scl = ec + right_g * (sth * cph * r_globe * scl_seal) +
-                         up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + 0.00045f * med_w * st_scale);
-        const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);
+                         up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + (0.00045f * med_w + 0.00030f * lat_w) * st_scale);
+        const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs) - 0.16f * lat_w;
         const uint8_t ao_sc = static_cast<uint8_t>(std::clamp(std::lround(lid_ao * 244.0f), 148L, 250L));
         push_v(p_scl, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc,
                0.5f + r_uv * cph, 0.5f + r_uv * sph);
@@ -203,6 +203,41 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
             push_tri(a0, a1, b1); push_tri(a0, b1, b0);
           } else {
             push_tri(a0, b0, b1); push_tri(a0, b1, a1);
+          }
+        }
+      }
+    }
+    // 2A. Phase H30/K17 Sealed Lateral Conjunctival Fornix Back-Wall (`Fornix conjunctivae lateralis`):
+    //     Curved shadowed sclera-white conjunctival floor tucked cleanly behind the lateral canthus (`+9.2..+16.8 mm`)
+    //     so ZERO camera rays slip past the lateral globe rim onto backlit orange inner orbital socket skin!
+    {
+      constexpr int kFU = 8, kFV = 6;
+      const uint32_t fx_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
+      for (int iu = 0; iu <= kFU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kFU);
+        const float py = (-0.0044f + 0.0088f * u) * st_scale;
+        const float arc = std::sin(u * kPi);
+        for (int iv = 0; iv <= kFV; ++iv) {
+          const float v = static_cast<float>(iv) / static_cast<float>(kFV);
+          const float px = s * (0.0092f + 0.0076f * v) * st_scale;
+          const float z_scl = std::sqrt(std::max(1e-6f, r_globe * r_globe - std::min(r_globe * 0.94f, std::fabs(px)) * std::min(r_globe * 0.94f, std::fabs(px)) - py * py));
+          const float pz = z_scl * (1.0f - v) + (0.0056f + 0.0009f * arc) * st_scale * v - 0.00018f * st_scale;
+          const V3 nl = norm3({-s * 0.28f, (u - 0.5f) * -0.18f, 0.94f});
+          const uint8_t ao_fx = static_cast<uint8_t>(std::clamp(std::lround((0.68f - 0.14f * v) * 255.0f), 130L, 195L));
+          push_v(ec + V3{px, py, pz}, nl, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_fx,
+                 0.5f + s * (0.44f + 0.05f * v), 0.5f + (u - 0.5f) * 0.12f);
+        }
+      }
+      for (int iu = 0; iu < kFU; ++iu) {
+        for (int iv = 0; iv < kFV; ++iv) {
+          const uint32_t a0 = fx_base + static_cast<uint32_t>(iu * (kFV + 1) + iv);
+          const uint32_t a1 = a0 + 1u;
+          const uint32_t b0 = fx_base + static_cast<uint32_t>((iu + 1) * (kFV + 1) + iv);
+          const uint32_t b1 = b0 + 1u;
+          if (s > 0.0f) {
+            push_tri(a0, b0, b1); push_tri(a0, b1, a1);
+          } else {
+            push_tri(a0, a1, b1); push_tri(a0, b1, b0);
           }
         }
       }

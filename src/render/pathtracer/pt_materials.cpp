@@ -495,12 +495,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                              smoothstep01(0.440f, 0.495f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
       const float nostril_s = std::exp(-std::pow((adu_s - 0.0175f) / 0.011f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.446f) / 0.012f, 2.0f));
-      // Phase H25/H28 Full-Fissure Tight-Vertical Eyelid-Margin MFP (`adu = 0.068 +/- 0.064`, tight `v +/- 0.0155`):
-      // Covers 100% of medial AND lateral canthi (`adu = 0.105` -> `eyelid_s = 1.0`, kills outer-canthus orange glow!)
-      // while staying tight vertically so ZERO pale swim-goggle ring forms under the eye!
-      const float lid_eu = (adu_s - 0.068f) / 0.064f;
-      const float lid_ev = (hit.v_uv - 0.566f) / 0.0155f;
-      eyelid_s = smoothstep01(1.32f, 0.52f, std::hypot(lid_eu, lid_ev));
+      // Phase H30 Tight Feathered Eyelid-Margin MFP (`adu = 0.061 +/- 0.026`, `v = 0.566 +/- 0.010`):
+      // Confined strictly to thin tarsal lash rim (kills the wide v203 horizontal pale-pink concealer bar under eyes;
+      // outer-canthus orange glow is now physically sealed by the lateral conjunctival fornix in `face_eyes_and_gaze.cpp`!)
+      const float lid_eu = (adu_s - 0.061f) / 0.026f;
+      const float lid_ev = (hit.v_uv - 0.566f) / 0.010f;
+      eyelid_s = std::exp(-(lid_eu * lid_eu + lid_ev * lid_ev) * 1.45f) * 0.62f;
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
       region_sss = std::clamp(1.0f + 0.85f * ear_s * ear_rim_thin - 0.38f * ear_s * (1.0f - ear_rim_thin) -
                               0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.85f);
@@ -699,11 +699,11 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float base_luma = luminance3(base_h);
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      // Phase H25 Warm Honey-Golden Blonde Hair Preservation (kills dark espresso-black shaded right temple & clinic crown!)
+      // Phase H25/H29 Rich Warm Honey-Ash Blonde Hair Depth (locks Clinic Ref 2/3 HairCrown onto REF L=135!)
       const float dark_h = 1.0f - smoothstep01(0.025f, 0.095f, base_luma);
-      const float hair_gain = 0.40f + 0.22f * ash_blonde;
-      const float root_depth = (0.32f + 0.28f * ash_blonde) +
-                               (0.60f - 0.18f * ash_blonde) * std::pow(scalp_ao, 0.92f);
+      const float hair_gain = 0.40f + 0.145f * ash_blonde;
+      const float root_depth = (0.32f + 0.22f * ash_blonde) +
+                               (0.60f - 0.14f * ash_blonde) * std::pow(scalp_ao, 0.92f);
       const float tail_bleach = smoothstep01(0.56f, 0.96f, hit.ao) * ash_blonde * 0.40f;
       const float tip_lift = (smoothstep01(0.40f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde) + tail_bleach) *
                              (1.0f - 0.68f * dark_h);
@@ -736,13 +736,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       }
       sp.albedo = clamp_v3(jittered, 0.008f, 0.90f);
     }
-    // Phase H7 Cuticle Weathering Gradient: sleek smooth intact cuticles near scalp crown (`ao ~ 0.45`)
-    // gradually softening toward weathered ponytail/lock tips (`ao ~ 0.95`)!
+    // Phase H7/K17 Cuticle Weathering Gradient + Dark-Espresso Specular Suppression:
+    // High white R-lobe specular (`0.40`) on very dark espresso hair (`dark_h`) washes sunlit locks silver-grey;
+    // taming dark-hair primary specular (`0.18..0.22`) preserves deep velvety chocolate-espresso sheen matching Kira 2K REF!
     const float tip_weath = smoothstep01(0.45f, 0.96f, hit.ao) * 0.065f;
+    const float h_base_luma = luminance3(clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.018f, 0.92f));
+    const float h_dark_k = 1.0f - smoothstep01(0.025f, 0.095f, h_base_luma);
     sp.roughness = (m == M::HairVellusPeachFuzz)
                        ? 0.58f
-                       : std::clamp(opt.hair.hair_params[2] + tip_weath + 0.05f * strand_var, 0.16f, 0.46f);
-    sp.spec_weight = (m == M::HairVellusPeachFuzz) ? 0.04f : 0.40f;
+                       : std::clamp(opt.hair.hair_params[2] + tip_weath + 0.04f * h_dark_k + 0.05f * strand_var, 0.16f, 0.46f);
+    sp.spec_weight = (m == M::HairVellusPeachFuzz) ? 0.04f : (0.40f * (1.0f - 0.52f * h_dark_k));
     return sp;
   }
 

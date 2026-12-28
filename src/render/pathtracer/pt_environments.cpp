@@ -611,8 +611,11 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
            {0.42f, floor_y + 0.92f, -0.58f}, {0.42f, floor_y + 0.24f, 0.88f}, kSkateparkConcrete, 1.0f, 1.0f, 0.80f);
   add_quad(out, {0.42f, floor_y, 0.88f}, {0.52f, floor_y, 0.88f},
            {0.52f, floor_y + 0.24f, 0.88f}, {0.42f, floor_y + 0.24f, 0.88f}, kSkateparkConcrete, 0.4f, 0.4f, 0.84f);
+  // Phase K17 Weathered concrete cheek top + slim 3.2 cm brushed-steel coping edge (eliminates wide cyan metal strip!)
   add_quad(out, {0.42f, floor_y + 0.24f, 0.88f}, {0.42f, floor_y + 0.92f, -0.58f},
-           {0.52f, floor_y + 0.92f, -0.58f}, {0.52f, floor_y + 0.24f, 0.88f}, kClinicStainless, 1.0f, 1.0f, 0.88f);
+           {0.452f, floor_y + 0.92f, -0.58f}, {0.452f, floor_y + 0.24f, 0.88f}, kClinicStainless, 1.0f, 1.0f, 0.82f);
+  add_quad(out, {0.452f, floor_y + 0.24f, 0.88f}, {0.452f, floor_y + 0.92f, -0.58f},
+           {0.54f, floor_y + 0.92f, -0.58f}, {0.54f, floor_y + 0.24f, 0.88f}, kSkateparkConcrete, 0.6f, 0.6f, 0.86f);
   for (int st = 0; st < 4; ++st) {
     const float sy0 = floor_y + static_cast<float>(st) * 0.21f;
     const float sz0 = -0.52f + static_cast<float>(3 - st) * 0.34f;
@@ -628,33 +631,34 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
                {gx - 0.008f, sy0 + gh * 0.9f, gz + 0.01f}, kBirchFoliage, 0.16f + 0.08f * static_cast<float>(gi % 3), 1.0f, 0.56f);
     }
   }
-  // Distant concrete quarter-pipe bank & sunlit lawn meadow
-  add_box(out, -14.0f, floor_y, -7.8f, 14.0f, floor_y + 1.25f, -5.6f, kSkateparkConcrete, 0.5f, 0.92f);
-  // Phase K12 Distant Bavarian Valley Village (`z = -33..-38 m`, softer telephoto scale cleanly below Kira's head!)
-  const float hx_pos[5] = {-10.6f, -5.2f, 1.0f, 6.2f, 11.4f};
-  for (int hi = 0; hi < 5; ++hi) {
+  // Phase K17 Lower distant concrete quarter-pipe bank (`+0.90 m`) so Bavarian village houses sit cleanly in view!
+  add_box(out, -14.0f, floor_y, -7.8f, 14.0f, floor_y + 0.90f, -5.6f, kSkateparkConcrete, 0.5f, 0.92f);
+  // Phase K17 Sunlit Bavarian Valley Village (`z = -26..-31 m`, white stucco walls + terracotta roofs + solar panels
+  // clearly visible around Kira's waist-to-shoulder horizon matching Main Concept Ref 1!)
+  const float hx_pos[6] = {-9.2f, -5.0f, -1.6f, 2.2f, 5.8f, 9.6f};
+  for (int hi = 0; hi < 6; ++hi) {
     const float hx = hx_pos[hi];
-    const float hz = -33.5f - static_cast<float>(hi % 2) * 3.8f;
-    const float hw = 1.75f;
-    const float hy0 = floor_y - 1.15f;
-    const float hh = 2.40f + static_cast<float>(hi % 3) * 0.30f;
-    add_box(out, hx - hw, hy0, hz - 3.0f, hx + hw, hy0 + hh, hz, kConcreteFacade, 0.92f);
+    const float hz = -27.2f - static_cast<float>(hi % 2) * 3.2f;
+    const float hw = 1.65f;
+    const float hy0 = floor_y - 0.12f;
+    const float hh = 2.55f + static_cast<float>(hi % 3) * 0.32f;
+    add_box(out, hx - hw, hy0, hz - 3.0f, hx + hw, hy0 + hh, hz, kConcreteFacade, 0.94f);
     // Warm terracotta gabled roof planes + German photovoltaic solar panel arrays (Main Concept!)
     add_quad(out, {hx - hw - 0.25f, hy0 + hh, hz + 0.20f}, {hx + hw + 0.25f, hy0 + hh, hz + 0.20f},
-             {hx + hw + 0.25f, hy0 + hh + 1.40f, hz - 1.5f}, {hx - hw - 0.25f, hy0 + hh + 1.40f, hz - 1.5f},
+             {hx + hw + 0.25f, hy0 + hh + 1.48f, hz - 1.5f}, {hx - hw - 0.25f, hy0 + hh + 1.48f, hz - 1.5f},
              kTerracottaRoof, 3.0f, 2.0f, 0.94f);
-    if (hi == 1 || hi == 2) {
+    if (hi == 1 || hi == 2 || hi == 4) {
       add_quad(out, {hx - hw * 0.68f, hy0 + hh + 0.24f, hz + 0.04f},
                {hx + hw * 0.68f, hy0 + hh + 0.24f, hz + 0.04f},
-               {hx + hw * 0.68f, hy0 + hh + 1.14f, hz - 1.04f},
-               {hx - hw * 0.68f, hy0 + hh + 1.14f, hz - 1.04f},
+               {hx + hw * 0.68f, hy0 + hh + 1.18f, hz - 1.04f},
+               {hx - hw * 0.68f, hy0 + hh + 1.18f, hz - 1.04f},
                kFacadeWindowGlass, 4.0f, 2.0f, 0.88f);
       add_box(out, hx - hw * 0.70f, hy0 + hh + 0.21f, hz + 0.02f,
               hx + hw * 0.70f, hy0 + hh + 0.27f, hz + 0.08f, kClinicStainless, 0.85f);
     }
-    for (float wx : {-0.85f, 0.0f, 0.85f}) {
-      add_quad(out, {hx + wx - 0.24f, hy0 + 1.30f, hz + 0.03f}, {hx + wx + 0.24f, hy0 + 1.30f, hz + 0.03f},
-               {hx + wx + 0.24f, hy0 + 1.96f, hz + 0.03f}, {hx + wx - 0.24f, hy0 + 1.96f, hz + 0.03f},
+    for (float wx : {-0.82f, 0.0f, 0.82f}) {
+      add_quad(out, {hx + wx - 0.24f, hy0 + 1.38f, hz + 0.03f}, {hx + wx + 0.24f, hy0 + 1.38f, hz + 0.03f},
+               {hx + wx + 0.24f, hy0 + 2.08f, hz + 0.03f}, {hx + wx - 0.24f, hy0 + 2.08f, hz + 0.03f},
                kFacadeWindowGlass, 1.0f, 1.0f, 0.72f);
     }
   }
@@ -711,12 +715,33 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   add_summer_tree(-4.5f, -20.5f, 5.4f, 2.2f, 0x715Bu);
   add_summer_tree( 5.4f, -19.5f, 5.8f, 2.3f, 0x716Cu);
   add_summer_tree( 8.4f, -15.5f, 6.0f, 2.4f, 0x717Du);
-  // Phase K9 Deep Pine-Forest German Hillside (`u_uv = 0.04f` -> rich dark forest green, kills neon lime wall!)
-  add_quad(out, {-34.0f, floor_y - 1.2f, -39.0f}, {34.0f, floor_y - 1.2f, -39.0f},
-           {34.0f, floor_y + 7.2f, -39.0f}, {-34.0f, floor_y + 2.2f, -39.0f}, kBirchFoliage, 0.04f, 1.0f, 0.56f);
-  // Phase K14 Grounded 34-deg Popped Maple Skateboard w/ Matte-Black Griptape Top & Worn 7-Ply Maple Underside!
+  // Phase K17 Organic Multi-Layered Bavarian Forested Hillside Ridge (replaces flat single-quad green wedge!)
+  // Rising diagonally on viewer-right (`x = -2..+26 m`) behind the terracotta-roof village with dark pine canopy clusters!
+  add_quad(out, {-34.0f, floor_y - 0.6f, -40.5f}, {34.0f, floor_y - 0.6f, -40.5f},
+           {34.0f, floor_y + 8.8f, -40.5f}, {-34.0f, floor_y + 1.6f, -40.5f}, kBirchFoliage, 0.035f, 1.0f, 0.44f);
   {
-    const float bx0 = -0.115f, by0 = floor_y + 0.006f, bz0 = 0.145f;
+    uint32_t rs = 0x91827u;
+    for (int ri = 0; ri < 14; ++ri) {
+      const float rx = -10.0f + static_cast<float>(ri) * 2.15f;
+      const float rfrac = std::clamp((rx + 34.0f) / 68.0f, 0.0f, 1.0f);
+      const float ry_top = floor_y + 1.6f + 7.2f * rfrac + (env_rand(rs) - 0.4f) * 0.85f;
+      const float rz = -38.8f + (env_rand(rs) - 0.5f) * 1.4f;
+      for (int li = 0; li < 90; ++li) {
+        const float a1 = env_rand(rs) * 6.2831853f;
+        const float rr = (0.35f + 1.45f * std::sqrt(env_rand(rs)));
+        const float lx = rx + std::cos(a1) * rr * 1.15f;
+        const float ly = ry_top - 0.65f + std::sin(a1) * rr * 0.75f;
+        const float lz = rz + (env_rand(rs) - 0.5f) * 1.1f;
+        const float sz = 0.26f + 0.24f * env_rand(rs);
+        add_quad(out, {lx - sz, ly - sz * 0.6f, lz}, {lx + sz, ly - sz * 0.4f, lz},
+                 {lx + sz * 0.7f, ly + sz * 0.9f, lz}, {lx - sz * 0.8f, ly + sz * 0.7f, lz},
+                 kBirchFoliage, 0.02f + 0.14f * env_rand(rs), 1.0f, 0.36f + 0.16f * env_rand(rs));
+      }
+    }
+  }
+  // Phase K14/K17 Grounded 34-deg Popped Maple Skateboard w/ Matte-Black Griptape Top & Worn 7-Ply Maple Underside!
+  {
+    const float bx0 = -0.098f, by0 = floor_y + 0.006f, bz0 = 0.185f;
     const F3 dir_l{-0.76f, 0.58f, -0.29f};  // Tail -> nose upward-left diagonal (~36 deg pop!)
     const F3 dir_w{-0.26f, 0.14f, 0.955f};  // Deck width axis
     const F3 dir_n{0.59f, 0.80f, 0.06f};    // Deck normal
@@ -794,7 +819,8 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
 
   switch (m) {
     case kSkateparkConcrete: {
-      // Phase K12 Authentic Poured Weathered German Skatepark Concrete Slabs (`1.8 m` expansion seams + warm sunlit patina!)
+      // Phase K12/K16 Photorealistic Weathered German Skatepark Concrete: coarse 3D aggregate micro-bump,
+      // mottled warm-beige/olive-grey weathering patina, vertical rainwater streaks & ground-contact grime!
       const float sx = hit.pos.x * 0.56f;
       const float sz = hit.pos.z * 0.56f;
       const float fx = sx - std::floor(sx);
@@ -802,13 +828,27 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float seam_x = 1.0f - smoothstep01(0.004f, 0.015f, std::min(fx, 1.0f - fx));
       const float seam_z = 1.0f - smoothstep01(0.004f, 0.015f, std::min(fz, 1.0f - fz));
       const float seam = std::max(seam_x, seam_z) * (std::fabs(hit.n_shade.y) > 0.5f ? 1.0f : 0.45f);
-      const float stain = env_fbm3(hit.pos * 1.45f);
-      const float streak = env_vnoise3({hit.pos.x * 5.2f, hit.pos.y * 0.65f, hit.pos.z * 5.2f});
-      const float agg = env_vnoise3(hit.pos * 64.0f) - 0.5f;
-      const V3 base_c = lerp3({0.33f, 0.31f, 0.28f}, {0.50f, 0.47f, 0.42f}, stain * 0.62f + n2 * 0.38f);
-      sp.albedo = base_c * (1.0f - 0.46f * seam) * (0.90f + 0.16f * streak) * (1.0f + 0.10f * agg) * hit.ao;
-      sp.roughness = 0.86f;
-      sp.spec_weight = 0.12f;
+      const float stain = env_fbm3(hit.pos * 1.35f);
+      const float patch = env_fbm3(hit.pos * 0.45f + V3{4.2f, 1.1f, 7.3f});
+      const float streak = env_vnoise3({hit.pos.x * 5.8f, hit.pos.y * 0.55f, hit.pos.z * 5.8f});
+      const float agg = env_vnoise3(hit.pos * 78.0f) - 0.5f;
+      const float agg2 = env_vnoise3(hit.pos * 190.0f) - 0.5f;
+      // Vertical concrete wall weathering: darker rainwater-grime band near floor base + subtle top coping wax scuffs!
+      const bool is_wall = (std::fabs(hit.n_shade.y) < 0.45f);
+      const float base_grime = is_wall ? (1.0f - smoothstep01(0.0f, 0.34f, std::max(0.0f, hit.pos.y + 0.02f))) : 0.0f;
+      const float rain_drip = is_wall ? smoothstep01(0.45f, 0.88f, env_vnoise3({hit.pos.x * 11.5f, hit.pos.y * 0.8f, hit.pos.z * 11.5f})) : 0.0f;
+      const V3 base_c = lerp3({0.25f, 0.24f, 0.21f}, {0.44f, 0.41f, 0.36f}, stain * 0.52f + patch * 0.28f + n2 * 0.20f);
+      sp.albedo = base_c * (1.0f - 0.50f * seam) * (0.86f + 0.22f * streak) * (1.0f - 0.24f * base_grime - 0.16f * rain_drip) *
+                  (1.0f + 0.14f * agg + 0.08f * agg2) * hit.ao;
+      // True 3D poured-concrete aggregate & formwork micro-bump (kills smooth synthetic Blender-wall look!)
+      const Onb ob_c = Onb::from_normal(hit.n_shade);
+      const float bx_c = (env_vnoise3(hit.pos * 78.0f + ob_c.t * 0.22f) - env_vnoise3(hit.pos * 78.0f - ob_c.t * 0.22f)) * 0.18f +
+                         (env_vnoise3(hit.pos * 22.0f + ob_c.t * 0.30f) - env_vnoise3(hit.pos * 22.0f - ob_c.t * 0.30f)) * 0.14f;
+      const float by_c = (env_vnoise3(hit.pos * 78.0f + ob_c.b * 0.22f) - env_vnoise3(hit.pos * 78.0f - ob_c.b * 0.22f)) * 0.18f +
+                         (env_vnoise3(hit.pos * 22.0f + ob_c.b * 0.30f) - env_vnoise3(hit.pos * 22.0f - ob_c.b * 0.30f)) * 0.14f;
+      sp.bump_n = norm3(hit.n_shade + ob_c.t * bx_c + ob_c.b * by_c);
+      sp.roughness = 0.88f;
+      sp.spec_weight = 0.10f;
       break;
     }
     case kConcretePlaza: {

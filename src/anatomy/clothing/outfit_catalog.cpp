@@ -274,7 +274,7 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
     case CharacterOutfitPreset::KiraDenimHalter:
       u.cloth_color0 = {0.045f, 0.048f, 0.052f, 0.34f};  // Black/white skate sneakers & varsity sock stripes
       u.cloth_color1 = {0.90f, 0.89f, 0.86f, 0.72f};     // Crisp sunlit white 2x2 ribbed tie-front cotton halter top + socks
-      u.cloth_color2 = {0.115f, 0.215f, 0.365f, 0.56f};  // Authentic medium stone-washed indigo denim shorts (`sRGB ~96/128/162`!)
+      u.cloth_color2 = {0.088f, 0.178f, 0.315f, 0.62f};  // Phase K16 Richer stone-washed indigo denim shorts (Ref 1!)
       u.cloth_color3 = {0.92f, 0.91f, 0.88f, 0.24f};     // White laces & central keyhole bow-tie cords
       break;
     case CharacterOutfitPreset::KiraCargoMiniSkirt:

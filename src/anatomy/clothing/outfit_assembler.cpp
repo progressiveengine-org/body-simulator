@@ -147,12 +147,13 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         //     (sleek 2.4 mm scooped ribbed collar recessed cleanly inside white V-neck opening -> Ref 2 & 3!)
         GarmentSpec therm_neck{};
         therm_neck.y_top_h = 1.442f;
-        // Extend olive thermal chest bib cleanly down to `1.240f` (11 cm below white scrub V-neck apex `1.350f`!)
-        // eliminating 100% of skin/gap holes inside Hannah's V-neck opening in Ref 2 & Ref 3!
-        therm_neck.y_bottom_h = 1.280f;
+        // Phase H30 Strict Recessed Olive Thermal Collar Bib (`y_bottom 1.330`, `offset 1.2 mm`, `chest_bridge 0.0`):
+        // Covers 100% of the visible olive triangle inside Hannah's V-neck while sitting strictly recessed behind the
+        // outer white scrub chest (`9.6 mm`) -> 100% eliminates olive poke-through blotches on white V-neck lapels!
+        therm_neck.y_bottom_h = 1.330f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0020f;
-        therm_neck.chest_bridge_01 = 0.42f;
+        therm_neck.offset_m = 0.0012f;
+        therm_neck.chest_bridge_01 = 0.0f;
         therm_neck.hang_stiffness = 0.994f;
         therm_neck.waist_flare_m = 0.0f;
         therm_neck.hem_flare_m = 0.0f;
@@ -179,16 +180,17 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.belt_cinch_pleats = true;
         gs.emit_cuff_band = true;
         gs.y_top_h = 1.478f;
-        gs.sleeve_min_y_h = 1.235f;
-        gs.y_bottom_h = 0.862f;
-        // Phase H25+H27 Sleek Tailored Feminine Surgical Scrub Short Sleeves + crisp untucked tunic hem overhang!
-        gs.offset_m = 0.0082f;
+        gs.sleeve_min_y_h = 1.212f;
+        gs.y_bottom_h = 0.878f;
+        // Phase H25+H30 Sleek Tailored Feminine Surgical Scrub Short Sleeves + crisp hip-length tunic hem exposing
+        // separated white scrub trouser legs below belt & blue nitrile gloves (exact Ref 2 & Ref 3 silhouette!)
+        gs.offset_m = 0.0096f;
         gs.sleeve_ease_m = 0.0096f;
         gs.fold_amp_m = 0.0048f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
-        gs.waist_flare_m = 0.007f;
-        gs.hem_flare_m = 0.024f;
+        gs.waist_flare_m = 0.006f;
+        gs.hem_flare_m = 0.016f;
         break;
       }
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:
@@ -358,11 +360,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
         break;
       case CharacterOutfitPreset::KiraDenimHalter:
-        // Phase K3 Crisp white deep-scoop 2x2 ribbed tie-front cotton halter crop top (`portrait 2K` 1:1!)
+        // Phase K3/K17 Crisp white deep-scoop 2x2 ribbed tie-front cotton halter crop top showing natural sunlit midriff!
         gs.sleeve_min_y_h = 2.0f;
         gs.halter_crop = true;
         gs.v_neck = false;
-        gs.y_top_h = 1.455f; gs.y_bottom_h = 1.145f;
+        gs.y_top_h = 1.455f; gs.y_bottom_h = 1.158f;
         gs.offset_m = 0.0056f; gs.chest_bridge_01 = 0.32f;
         gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
         break;

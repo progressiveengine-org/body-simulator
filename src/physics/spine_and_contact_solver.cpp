@@ -1125,14 +1125,14 @@ bool fill_named_body_pose(
     out_euler_deg[2]  = { 0.4f,  0.8f, -1.8f};
     out_euler_deg[3]  = { 0.5f,  0.6f, -1.8f};
     out_euler_deg[4]  = { 0.7f,  1.2f, -2.6f};
-    out_euler_deg[8]  = {  6.0f,-24.0f,-26.0f};  // Phase K14 Left elbow winged casually out, hand tucked cleanly at left denim pocket!
+    out_euler_deg[8]  = {  4.0f,-34.0f,-24.0f};  // Phase K17 Left elbow winged casually out, hand tucked flush at left denim front pocket!
     out_euler_deg[9]  = {  2.0f,  4.0f,  5.0f};  // Right arm hanging relaxed along hip & clipped walkie-talkie
-    out_euler_deg[10] = {-60.0f,  0.0f,  0.0f};
+    out_euler_deg[10] = {-46.0f,  0.0f,  0.0f};
     out_euler_deg[11] = {-10.0f,  0.0f,  0.0f};
     out_euler_deg[14] = { -1.5f,  2.5f, -2.8f};
-    out_euler_deg[15] = {-28.0f, 16.0f,-15.0f};  // Phase K9 True 3D abducted contrapposto skater knee over skateboard tail!
+    out_euler_deg[15] = {-36.0f, 18.0f,-20.0f};  // Phase K17 True Ref 1 abducted contrapposto skater knee over skateboard tail!
     out_euler_deg[16] = {  2.0f,  0.0f,  0.0f};
-    out_euler_deg[17] = { 46.0f,  0.0f, 10.0f};
+    out_euler_deg[17] = { 56.0f,  0.0f, 12.0f};
     return true;
   }
   if (preset_name == "parkinson_stooped" || preset_name == "parkinson") {
