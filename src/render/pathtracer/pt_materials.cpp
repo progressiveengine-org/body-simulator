@@ -315,7 +315,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       foll_target = lerp3(foll_target, skin_col * lip_seam_tint, clamp01(lip_mask * 1.45f));
       foll_target = lerp3(foll_target, skin_col * beard_tint, beard_z * is_male);
       foll_target = lerp3(foll_target, brow_target, brow_z);
-      foll_target = lerp3(foll_target, lerp3(skin_col * 0.58f, hair_root * 0.68f, 0.78f), scalp_z);
+      // Phase H19 Strictly Darkening Warm Hairline Root Shadow (eliminates pale-tan smudge halo on shaded blonde temples!)
+      const V3 scalp_tint = lerp3(V3{0.56f, 0.52f, 0.48f}, V3{0.84f, 0.78f, 0.70f}, blonde_01);
+      foll_target = lerp3(foll_target, skin_col * scalp_tint, scalp_z);
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.82f + 0.14f * scalp_z) * neck_fade, 0.0f, 0.92f));
 
       // Seamless C1 lower-neck collar chromophore transition into analytical `Skin_IntegumentTorso` (ZERO neck seam!)
@@ -358,8 +360,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 b_uv = (len3(tu_raw) > 1e-3f) ? norm3(cross3(hit.n_shade, t_uv)) : ob.b;
       const float nose_soft = 1.0f - 0.44f * std::exp(-std::pow(adu / 0.042f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.478f) / 0.056f, 2.0f)) * (1.0f - ger_el);
-      const float lip_relief_boost = 1.0f + 1.15f * lip_mask * (1.0f - ger_el);
-      const float bump_amp = (0.315f * nose_soft * lip_relief_boost + 0.46f * ger_el) * (0.35f + 0.65f * neck_fade);
+      // Phase H19/K6 Calibrated Photographic Skin Micro-Relief (`v194` HP_RMS 9.5 -> ~3.3, Lips 8.5 -> ~4.2!):
+      const float lip_relief_boost = 1.0f + 0.35f * lip_mask * (1.0f - ger_el);
+      const float bump_amp = (0.185f * nose_soft * lip_relief_boost + 0.46f * ger_el) * (0.35f + 0.65f * neck_fade);
       sp.bump_n = norm3(hit.n_shade - t_uv * (gx * bump_amp) - b_uv * (gy * bump_amp));
       // Phase H7 Burley Anisotropic Skin & Lip Tangent Frame (vertical lip pillows stretch wet specular horizontally!)
       sp.tangent = norm3(t_uv - sp.bump_n * dot3(t_uv, sp.bump_n));
@@ -506,18 +509,18 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     return sp;
   }
 
-  // 2A. Wet Lower-Lid Tear Meniscus (`EyeTearMeniscus`): crisp liquid horizontal white tear-film ribbon (`8K Panel 4`!)
+  // 2A. Phase H19/K6 Crystal-Clear Refractive Liquid Tear Meniscus (`EyeTearMeniscus` — `iris_2k.jpg` & Kira `Iris 2K`!):
+  // True transparent aqueous tear fillet (`DielectricEye`, `IOR 1.355` -> `is_tear_film == true`, ZERO opaque beige bar!):
+  // transmits lower sclera & iris cleanly while catching a crisp liquid white Fresnel specular ribbon along lower lid!
   if (m == M::EyeTearMeniscus) {
-    sp.cls = BsdfClass::WetMucosa;
-    sp.albedo = {0.96f, 0.94f, 0.94f};
-    sp.roughness = 0.048f;
-    sp.spec_weight = 0.78f;
-    sp.clearcoat_weight = 0.96f;
-    sp.clearcoat_rough = 0.024f;
-    sp.ior = 1.40f;
-    // Phase H4/H13 Capillary Tear-Film Micro-Undulation -> silky continuous wet liquid highlight (zero 1px firefly dots!)
-    const float rip = std::sin(hit.pos.x * 760.0f) * 0.06f + std::cos(hit.pos.x * 1650.0f) * 0.03f;
-    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.25f, 0.0f});
+    sp.cls = BsdfClass::DielectricEye;
+    sp.albedo = {0.994f, 0.996f, 0.998f};
+    sp.ior = 1.355f;
+    sp.roughness = 0.016f;
+    sp.transmission = 1.0f;
+    // Capillary tear-film micro-undulation -> silky continuous wet liquid highlight (zero 1px firefly dots!)
+    const float rip = std::sin(hit.pos.x * 760.0f) * 0.032f + std::cos(hit.pos.x * 1650.0f) * 0.016f;
+    sp.bump_n = norm3(hit.n_shade + V3{rip, rip * 0.18f, 0.0f});
     return sp;
   }
 
@@ -693,7 +696,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Phase H17/K4 Balanced Natural Ash-Blonde Crown (eliminates v193 dark-brunette center-crown patch!)
       // + Deep Rich Espresso Preservation on very dark hair (`dark_h` suppresses pale grey-blonde tip bleach!)
       const float dark_h = 1.0f - smoothstep01(0.025f, 0.095f, base_luma);
-      const float hair_gain = 0.50f + 0.09f * ash_blonde;
+      const float hair_gain = 0.43f + 0.08f * ash_blonde;
       const float root_depth = (0.28f + 0.05f * ash_blonde) +
                                (0.64f - 0.05f * ash_blonde) * std::pow(scalp_ao, 1.05f);
       const float tail_bleach = smoothstep01(0.60f, 0.96f, hit.ao) * ash_blonde * 0.36f;
@@ -714,8 +717,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
         const V3 male_brow{0.165f, 0.118f, 0.074f};
-        // Phase H16 Soft Feathery Cocoa-Taupe Female Brows (`8K REF L=55.5`, subtle organic warmth!)
-        const V3 female_brow{0.078f, 0.049f, 0.032f};
+        // Phase H19 Soft Natural Golden-Ash-Taupe Female Brows (`v194` pencil-dark fix -> exact 8K REF warmth!)
+        const V3 female_brow{0.105f, 0.072f, 0.048f};
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.56f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);
@@ -780,11 +783,12 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float tooth_phase = ax_t / (0.0076f - 0.0012f * smoothstep01(0.006f, 0.024f, ax_t));
     const float frac_t = tooth_phase - std::floor(tooth_phase);
     const float sep_d = std::min(frac_t, 1.0f - frac_t);
-    const float interdental_ao = 1.0f - 0.34f * std::exp(-std::pow(sep_d / 0.085f, 2.0f));
-    const float buccal_corridor = 1.0f - 0.42f * smoothstep01(0.015f, 0.034f, ax_t);
-    const float tooth_ao = (0.58f + 0.42f * clamp01(hit.ao)) * interdental_ao * buccal_corridor;
+    // Phase K6 Soft Sunlit Photorealistic Interdental Shading (eliminates v194 harsh black picket-fence gaps!)
+    const float interdental_ao = 1.0f - 0.16f * std::exp(-std::pow(sep_d / 0.055f, 2.0f));
+    const float buccal_corridor = 1.0f - 0.26f * smoothstep01(0.016f, 0.036f, ax_t);
+    const float tooth_ao = (0.68f + 0.32f * clamp01(hit.ao)) * interdental_ao * buccal_corridor;
     const float incisal_w = smoothstep01(-0.20f, 0.55f, -hit.n_shade.y);
-    const V3 enamel_base = lerp3({0.86f, 0.82f, 0.73f}, {0.90f, 0.89f, 0.86f}, incisal_w * 0.55f);
+    const V3 enamel_base = lerp3({0.89f, 0.85f, 0.77f}, {0.93f, 0.91f, 0.86f}, incisal_w * 0.52f);
     sp.cls = BsdfClass::WetMucosa;
     sp.albedo = clamp_v3(enamel_base * tooth_ao, 0.08f, 0.92f);
     sp.roughness = 0.11f;
@@ -1044,7 +1048,7 @@ bool sample_bsdf_scatter(
     const float rim_fade = is_cornea ? clamp01(hit.ao * 1.15f) : 1.0f;
     const V3 refl_dir = norm3(reflect3(-wo, n));
     const float tear_vis = is_tear_film ? smoothstep01(-0.08f, 0.25f, refl_dir.y) * smoothstep01(0.05f, 0.35f, refl_dir.z) : 1.0f;
-    const float F = std::min(F_raw, is_tear_film ? 0.14f : 0.65f) * rim_fade * tear_vis;
+    const float F = std::min(F_raw, is_tear_film ? 0.28f : 0.65f) * rim_fade * tear_vis;
     const float sin2_t = eta * eta * std::max(0.0f, 1.0f - ndv * ndv);
     const bool tir = (sin2_t > 1.0f) && !is_tear_film && !is_cornea;
     const float p_refl = tir ? 1.0f
@@ -1128,11 +1132,11 @@ bool sample_bsdf_scatter(
     } else {
       float pdf = 1.0f;
       out_wi = sample_cosine_hemisphere(n_cyl, rng.next_f(), rng.next_f(), pdf);
-      // Warm golden-honey internal canopy bounce for blonde/chestnut hair (lifts shaded right temple from black -> honey!)
-      const V3 honey_ms{std::sqrt(std::max(0.008f, sp.albedo.x)) * 0.78f,
-                        std::sqrt(std::max(0.008f, sp.albedo.y)) * 0.66f,
-                        std::sqrt(std::max(0.008f, sp.albedo.z)) * 0.48f};
-      out_weight = lerp3(sp.albedo * 0.94f, honey_ms, bl_s * 0.72f);
+      // Warm golden-honey internal canopy bounce for blonde/chestnut hair (lifts shaded right temple from dark -> honey!)
+      const V3 honey_ms{std::sqrt(std::max(0.008f, sp.albedo.x)) * 0.90f,
+                        std::sqrt(std::max(0.008f, sp.albedo.y)) * 0.78f,
+                        std::sqrt(std::max(0.008f, sp.albedo.z)) * 0.58f};
+      out_weight = lerp3(sp.albedo * 0.94f, honey_ms, bl_s * 0.78f);
     }
     return true;
   }

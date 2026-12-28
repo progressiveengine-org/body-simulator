@@ -442,22 +442,23 @@ void emit_front_plackets_and_vneck(
           constexpr int kAS = 12;
           for (int k = 0; k <= kAS; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kAS);
-            const float yh = 1.18f + u * 0.285f;
-            const float ax_s = 0.168f + 0.014f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+            // Phase H19 Flush Armhole Scye capped cleanly at live shoulder apex `1.428f` (kills v194 protruding shoulder sticks!)
+            const float yh = 1.18f + u * 0.248f;
+            const float ax_s = 0.150f + 0.010f * smoothstep01(1.32f, 1.43f, yh);
             const float px = sx * ax_s * h_scale;
             const float pz = sample_garment_front_z(dst, px, yh * h_scale, h_scale, 0.105f * h_scale);
-            scye.push_back({px, yh * h_scale, pz + 0.0010f * h_scale});
+            scye.push_back({px, yh * h_scale, pz + 0.0008f * h_scale});
           }
           emit_tube(dst, scye, bind_r, bind_t, 8, false, gs.primary_mat, 2u, bind_ao, true);
-          // Sleek flush shoulder-strap top binding hugging full 10 cm shoulder contour!
+          // Sleek flush shoulder-strap top binding sloping naturally along anatomical shoulder drop (`1.456 -> 1.428`)!
           std::vector<V3> sh_bind;
           constexpr int kSB = 6;
           for (int k = 0; k <= kSB; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kSB);
-            const float xh = sx * (gs.front_gap_m + 0.006f + u * (0.168f - (gs.front_gap_m + 0.006f)));
-            const float yh = (1.470f - 0.010f * u);
+            const float xh = sx * (gs.front_gap_m + 0.008f + u * (0.160f - (gs.front_gap_m + 0.008f)));
+            const float yh = (1.456f - 0.028f * u);
             const float pz = sample_garment_front_z(dst, xh * h_scale, yh * h_scale, h_scale, 0.055f * h_scale);
-            sh_bind.push_back({xh * h_scale, yh * h_scale, pz - 0.0016f * h_scale});
+            sh_bind.push_back({xh * h_scale, yh * h_scale, pz - 0.0014f * h_scale});
           }
           emit_tube(dst, sh_bind, bind_r, bind_t, 8, false, gs.primary_mat, 2u, bind_ao, true);
         }

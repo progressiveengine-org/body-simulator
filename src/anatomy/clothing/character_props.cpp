@@ -959,25 +959,25 @@ void emit_character_signature_props(
         res.prop_primitives += 3u;
         // Phase K1/K2: Crisp white central keyhole bow-tie knot & hanging loops + canvas D-ring belt on denim shorts!
         if (outfit == CharacterOutfitPreset::KiraDenimHalter) {
-          emit_waist_belt_over_garments(props, sub, &low_mesh, &out_mesh, h_scale, 0.995f, 0.0055f, false, false);
+          emit_waist_belt_over_garments(props, sub, &low_mesh, &out_mesh, h_scale, 0.962f, 0.0018f, false, false);
           const uint8_t tie_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
-          // Phase K4 Seamless Ribbed White Halter Neck-Wrap Ribbon connecting both front strap tops cleanly around nape!
+          // Phase K6 Seamless Ribbed White Halter Neck-Wrap Ribbon sweeping strictly BEHIND nape (`-Z`, +50 deg -> 180 deg -> +310 deg!)
+          // Fixes v194 front-of-throat choker bug (`ang = 0` is `+Z`!) and joins smoothly into both front strap apices!
           {
             std::vector<V3> h_neck;
-            constexpr int kHN = 22;
+            constexpr int kHN = 24;
             for (int k = 0; k <= kHN; ++k) {
               const float u = static_cast<float>(k) / static_cast<float>(kHN);
-              // Sweeps from right clavicle (-X) UP & AROUND back of neck -> down to left clavicle (+X)
-              const float ang = -0.34f * kPi + u * 1.68f * kPi;  // -61 deg -> +180 deg (nape) -> +241 deg
-              const float r_x = (na.rx + 0.011f * h_scale) * (1.0f + 0.10f * std::pow(std::fabs(u - 0.5f) * 2.0f, 2.0f));
-              const float r_z = na.rz + 0.012f * h_scale;
-              const float end_drop = std::pow(std::fabs(u - 0.5f) * 2.0f, 2.2f);
+              const float ang = 0.28f * kPi + u * 1.44f * kPi;  // +50 deg (+X,+Z) -> +180 deg (-Z nape) -> +310 deg (-X,+Z)!
+              const float end_t = std::pow(std::fabs(u - 0.5f) * 2.0f, 1.85f);
+              const float r_x = (na.rx + 0.006f * h_scale) * (1.0f + 0.14f * end_t);
+              const float r_z = na.rz + 0.007f * h_scale;
               const float px = na.cx + std::sin(ang) * r_x;
-              const float py = (na.y_base + 0.022f * h_scale) - 0.048f * end_drop * h_scale;
-              const float pz = na.cz + std::cos(ang) * r_z + 0.012f * end_drop * h_scale;
+              const float py = (na.y_base + 0.022f * h_scale) - 0.044f * end_t * h_scale;
+              const float pz = na.cz + std::cos(ang) * r_z + 0.016f * end_t * h_scale;
               h_neck.push_back({px, py, pz});
             }
-            emit_tube(props, h_neck, 0.0042f * h_scale, 0.0165f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
+            emit_tube(props, h_neck, 0.0036f * h_scale, 0.0145f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
           }
           // Refined flush central bow-tie knot & soft slender dangling white drawcords at keyhole apex!
           const float by = 1.252f * h_scale;

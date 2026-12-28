@@ -92,7 +92,8 @@ void apply_hannah_1to1_vertex_sculpt(
   p.y -= 0.00085f * med_pull * lid_mask * h_scale;  // Crisp gently downturned medial canthus lacrimal V!
   p.x += sx * 0.0012f * lat_pull * (0.45f + 0.55f * lid_mask) * h_scale;
   const float up_arch = std::exp(-std::pow((ax - (eye_x - 0.0005f * h_scale)) / (0.0110f * h_scale), 2.0f));
-  p.y += (0.00285f * up_arch * w_lid_up + 0.00050f * up_arch * w_lid_lo) * h_scale;
+  // Phase H19 Exact 1:1 Upper Eyelid Height (`v194` 50/50 overlay was +1.6 mm too open -> locks lash line to REF!)
+  p.y += (0.00170f * up_arch * w_lid_up + 0.00045f * up_arch * w_lid_lo) * h_scale;
   // Phase H13 Anatomical Lateral Canthus Upper-Over-Lower Lid Overlap (`eyebrow+rheum_8k.jpg` Panel 2!):
   const float lat_over = smoothstep01(eye_x + 0.007f * h_scale, eye_x + 0.0145f * h_scale, ax) *
                          std::exp(-std::pow((p.y - eye_y) / (0.0075f * h_scale), 2.0f)) * ant_mask;
@@ -256,11 +257,13 @@ void apply_kira_1to1_vertex_sculpt(
   p.y += 0.0016f * k_tip * h_scale;
   p.z += 0.0022f * k_tip * h_scale;
 
-  // 3. Expressive Duchenne smiling eyes (lifted lower-lid orbicularis cushion hugging lower 18% of iris!)
+  // 3. Expressive Duchenne smiling eyes (lifted lower-lid orbicularis cushion + warm relaxed almond upper-lid drape!)
   const float k_oo = std::exp(-std::pow((ax - eye_x) / (0.0165f * h_scale), 2.0f)) *
                      std::exp(-std::pow((p.y - (eye_y - 0.0075f * h_scale)) / (0.0044f * h_scale), 2.0f)) * ant_mask;
+  const float k_up_squint = std::exp(-std::pow((ax - eye_x) / (0.0155f * h_scale), 2.0f)) *
+                            std::exp(-std::pow((p.y - (eye_y + 0.0055f * h_scale)) / (0.0055f * h_scale), 2.0f)) * ant_mask;
   p.z += 0.00145f * k_oo * h_scale;
-  p.y += 0.00145f * k_oo * (0.45f + 0.55f * w_lid_lo) * h_scale;
+  p.y += (0.00185f * k_oo * (0.45f + 0.55f * w_lid_lo) - 0.00115f * k_up_squint) * h_scale;
 
   // 4. Phase K4 Clean Ear Pinna Tuck (includes 314 posterior-pinna vertices!) + Smooth Neck Transition!
   const float k_post_ear = smoothstep01(0.071f * h_scale, 0.077f * h_scale, ax) *
@@ -278,17 +281,29 @@ void apply_kira_1to1_vertex_sculpt(
                             smoothstep01(0.022f * h_scale, 0.050f * h_scale, ax) * (1.0f - w_head_zone * 0.25f);
   p.x -= sx * 0.0052f * k_neck_slim * h_scale;
 
-  // 5. True Open-Mouth Duchenne Smile Framing 6-8 Upper Teeth (`is_upper_lip` zero-straddle BFAC0001 seam!):
-  //    Pulls upper lip taut straight across gingival line while lower lip curves down cleanly below incisal edge!
-  if ((facs.au25_lips_part > 0.18f || facs.au26_jaw_drop > 0.08f) && w_lips > 0.02f) {
-    const float smile_w = clamp01(facs.au25_lips_part);
-    const float tooth_arch = 1.0f - smoothstep01(0.020f * h_scale, 0.034f * h_scale, ax);
-    if (is_upper_lip) {
-      p.y += 0.0038f * tooth_arch * smile_w * w_lips * h_scale;
-      p.z -= 0.0012f * tooth_arch * smile_w * w_lips * h_scale;  // Taut smiling upper lip (zero balloon pout!)
-    } else {
-      p.y -= 0.0044f * tooth_arch * smile_w * w_lips * h_scale;
-      p.z -= 0.0008f * tooth_arch * smile_w * w_lips * h_scale;
+  // 5. Phase K6 Radiant Wide 64 mm Open Duchenne Smile (`v194` 10mm grid lock: corners x=+-32mm, y=+60mm!):
+  //    Pulls oral commissures wide OUTWARD & UPWARD into a genuine joyful smile while keeping the central upper lip
+  //    straight-horizontal over gleaming upper incisors (kills v194 narrow snarling arch & dark supra-dental gap!)
+  if ((facs.au25_lips_part > 0.18f || facs.au26_jaw_drop > 0.05f) && (w_lips > 0.02f || ax < 0.042f * h_scale)) {
+    const float smile_w = clamp01(std::max(facs.au12_smile_l, facs.au12_smile_r));
+    const float mouth_y_env = std::exp(-std::pow((dy_eye - 0.066f * h_scale) / (0.016f * h_scale), 2.0f)) * ant_mask;
+    const float corner_pull = smoothstep01(0.010f * h_scale, 0.028f * h_scale, ax) *
+                              (1.0f - smoothstep01(0.036f * h_scale, 0.052f * h_scale, ax)) * mouth_y_env;
+    // Widen smiling corners +7.5 mm/side & lift corners +6.4 mm upward into joyful Duchenne arc!
+    p.x += sx * 0.0075f * corner_pull * smile_w * h_scale;
+    p.y += 0.0064f * corner_pull * smile_w * h_scale;
+    p.z -= 0.0028f * corner_pull * smile_w * h_scale;
+    if (w_lips > 0.02f) {
+      const float tooth_arch = 1.0f - smoothstep01(0.022f * h_scale, 0.036f * h_scale, ax);
+      if (is_upper_lip) {
+        // Sleek horizontal smiling upper lip hugging tops of upper incisors (NO upward central snarl!)
+        p.y += 0.0006f * tooth_arch * smile_w * w_lips * h_scale;
+        p.z -= 0.0016f * tooth_arch * smile_w * w_lips * h_scale;
+      } else {
+        // Gentle curved U-arc lower lip revealing full bright upper incisor band
+        p.y -= 0.0026f * tooth_arch * smile_w * w_lips * h_scale;
+        p.z -= 0.0010f * tooth_arch * smile_w * w_lips * h_scale;
+      }
     }
   }
 }

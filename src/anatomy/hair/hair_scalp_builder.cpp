@@ -293,7 +293,7 @@ void HairBuildState::build_scalp_layer() {
                                           ? (rand_signed(seed + 23u) * 0.0068f * h_scale * std::sin(t * kPi * 0.92f))
                                           : 0.0f;
             const float clump_pull = (cfg.gather == GatherKind::HighPonytail && !is_flyaway && !is_cross_strand)
-                                         ? (-lock_frac * 0.0014f * h_scale * std::sin(t * kPi * 0.90f))
+                                         ? (-lock_frac * 0.0020f * h_scale * std::sin(t * kPi * 0.90f))
                                          : 0.0f;
             const float lock_wave = (std::sin(phi_c * 7.0f + 0.6f) * 0.0018f + std::cos(t * 2.2f * kPi + phi_w * 4.0f) * 0.0014f) *
                                     ((cfg.gather == GatherKind::HighPonytail) ? 1.0f : 1.6f) * h_scale * std::sin(t * kPi);
@@ -303,7 +303,7 @@ void HairBuildState::build_scalp_layer() {
                                            smoothstep01(head_c.z + 0.010f * h_scale, head_c.z + 0.068f * h_scale, root_p.z) *
                                            0.0085f * h_scale * std::sin(t * kPi * 0.92f));
             const float weave = (cfg.gather == GatherKind::HighPonytail
-                                     ? (std::sin(t * 2.3f * kPi + curl_ph) * 0.0022f + rand_signed(seed + 19u) * 0.0024f)
+                                     ? (std::sin(t * 2.3f * kPi + curl_ph) * 0.0018f + rand_signed(seed + 19u) * 0.0014f)
                                      : (std::sin(t * 2.2f * kPi + curl_ph) * 0.0034f + rand_signed(seed + 19u) * 0.0048f)) *
                                 h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, -0.0026f * left_sweep_w * std::sin(t * kPi * 0.72f) * h_scale, 0.0f} + side_v * weave;
@@ -413,22 +413,20 @@ void HairBuildState::build_scalp_layer() {
             const float lay_clr = (0.0018f + cfg.lift_m * 0.72f * std::sin(std::min(1.0f, t * 1.15f) * kPi * 0.85f) +
                                    (is_flyaway ? 0.0025f : 0.0f)) * clr_scale * h_scale + lat_fluff;
             if (style == HairStylePreset::KiraWavyEspresso) {
-              // Phase K3 Voluminous 2B Wavy Espresso Cascade (`portrait 2K` 1:1!):
-              // Releases strands below temple level from neck-helmet clamping so thick S-wavy espresso curtains
-              // cascade naturally over BOTH shoulders with a tall voluminous left-swept crown wave arch!
-              const float left_arch = smoothstep01(0.018f * h_scale, -0.042f * h_scale, root_p.x) *
+              // Phase K6 Long Natural Side-Parted 2B Wavy Espresso Cascade (`portrait 2K` 1:1!):
+              // Sleek organic crown drape close to temples (kills helmet poof!) cascading in tousled S-waves past collarbones!
+              const float left_arch = smoothstep01(-0.015f * h_scale, 0.045f * h_scale, root_p.x) *
                                       smoothstep01(head_c.y + 0.015f * h_scale, head_c.y + 0.075f * h_scale, root_p.y);
-              const float crown_loft = (0.0065f + 0.0125f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
-              // Phase K4 Per-step gentle 2B S-wave & over-shoulder drape (fixes v193 10x accumulated sideways blowout!)
+              const float crown_loft = (0.0032f + 0.0068f * left_arch) * std::sin(std::min(1.0f, t * 2.1f) * kPi) * h_scale;
               const float inv_steps = 1.0f / static_cast<float>(std::max(1, n_seg));
-              const float s_wave_lat = std::sin(t * 10.5f + curl_ph) * 0.022f * inv_steps * smoothstep01(0.18f, 0.72f, t) * h_scale;
-              const float shoulder_flare = side_sign * (0.026f + 0.022f * left_arch) * inv_steps * smoothstep01(0.24f, 0.90f, t) * h_scale;
+              const float s_wave_lat = std::sin(t * 12.5f + curl_ph) * 0.026f * inv_steps * smoothstep01(0.18f, 0.72f, t) * h_scale;
+              const float shoulder_flare = side_sign * (0.020f + 0.014f * left_arch) * inv_steps * smoothstep01(0.32f, 0.92f, t) * h_scale;
               nxt.x += shoulder_flare + s_wave_lat;
-              nxt.z += (std::cos(t * 9.5f + curl_ph) * 0.014f +
-                        0.024f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z))) *
-                       inv_steps * smoothstep01(0.26f, 0.88f, t) * h_scale;
+              nxt.z += (std::cos(t * 11.0f + curl_ph) * 0.016f +
+                        0.030f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z))) *
+                       inv_steps * smoothstep01(0.28f, 0.88f, t) * h_scale;
               if (nxt.y > head_c.y - 0.135f * h_scale) {
-                nxt = collider.push_outside(nxt, lay_clr + crown_loft);
+                nxt = collider.push_outside(nxt, lay_clr * 0.75f + crown_loft);
               }
             } else if (nxt.y > head_c.y - 0.115f * h_scale) {
               const V3 d_nxt = nxt - head_c;
@@ -871,11 +869,17 @@ void HairBuildState::build_scalp_layer() {
               const V3 r0 = f_pos[vi] + ju * (rand_signed(tseed + 1u) * 0.0022f * h_scale) +
                             jv * (rand_signed(tseed + 2u) * 0.0026f * h_scale) - rn * (0.00020f * h_scale);
               const float sx = (r0.x >= 0.0f) ? 1.0f : -1.0f;
-              const V3 raw_dir = is_pt_temp
-                                     ? norm3(norm3(tie_pt - r0) * 0.88f + V3{-sx * 0.06f, 0.24f, -0.78f} * 0.12f)
-                                     : norm3(V3{sx * 0.05f, -0.95f, -0.18f});
-              const float tlen = (is_pt_temp ? (0.026f + 0.032f * rand01(tseed + 3u))
-                                             : (0.008f + 0.012f * rand01(tseed + 3u))) * h_scale;
+              // Phase H19 Soft Pre-Auricular Escaping Golden-Blonde Wisps (`temples_8k_audit` Panels 1 & 3!):
+              // ~16% of lower temple strands fall softly downward-back in front of upper tragus/ear!
+              const bool is_ear_wisp = (is_pt_temp && (ti % 6u == 0u) && r0.y < ear_max_y + 0.024f * h_scale);
+              const V3 raw_dir = is_ear_wisp
+                                     ? norm3(V3{sx * 0.14f, -0.78f, -0.56f + rand_signed(tseed + 5u) * 0.14f})
+                                     : (is_pt_temp
+                                            ? norm3(norm3(tie_pt - r0) * 0.88f + V3{-sx * 0.06f, 0.24f, -0.78f} * 0.12f)
+                                            : norm3(V3{sx * 0.05f, -0.95f, -0.18f}));
+              const float tlen = (is_ear_wisp ? (0.022f + 0.024f * rand01(tseed + 3u))
+                                              : (is_pt_temp ? (0.026f + 0.032f * rand01(tseed + 3u))
+                                                            : (0.008f + 0.012f * rand01(tseed + 3u)))) * h_scale;
               const float sway = rand_signed(tseed + 4u) * 0.0012f * h_scale;
               spine.clear();
               spine.push_back(r0);

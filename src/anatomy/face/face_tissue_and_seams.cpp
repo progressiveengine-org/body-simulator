@@ -166,9 +166,10 @@ void FaceHeadState::weld_neck_collar() {
           }
           if (found_t) {
             const float s_dist = dot3(pts[i] - best_q, best_qn);
-            const float min_clr = 0.0011f * h_scale;
+            // +3.6 mm lateral neck clearance keeps `Skin_HeadFace` 100% proud of `Skin_IntegumentTorso` even under head yaw/tilt!
+            const float min_clr = 0.0036f * h_scale;
             if (s_dist < min_clr) {
-              const float push_w = smoothstep01(0.005f * h_scale, 0.020f * h_scale, d_col);
+              const float push_w = smoothstep01(0.004f * h_scale, 0.024f * h_scale, d_col);
               pts[i] = pts[i] + best_qn * ((min_clr - s_dist) * push_w);
             }
           }

@@ -539,10 +539,11 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     const bool is_left = (p.x >= 0.0f);
     const float sx = is_left ? 1.0f : -1.0f;
     const EarBox& box = is_left ? bL : bR;
-    // Phase H15 Complete Pinna Continuity (`BFAC0001` fix!): 314 posterior-helix ear vertices (`|x| 76..90 mm`,
-    // `z -42..-33 mm`) carry `facs_weights[7]=0` despite protruding on the outer ear! Blend them smoothly into
-    // `w_ear` so anterior & posterior pinna walls move synchronously as one rigid ear (ZERO dark rear ear wedge!)
-    const float post_pinna_w = smoothstep01(0.071f * h_scale, 0.077f * h_scale, std::fabs(p.x)) *
+    // Phase H15/H19 Live-Hinge Pinna Continuity (`BFAC0001` fix!): 314 posterior-helix ear vertices carry
+    // `facs_weights[7]=0` despite protruding on the outer ear! Anchor threshold directly to live `x_abs_hinge`
+    // so tucked slim-face ears (Hannah/Kira) AND flared ears move anterior & posterior pinna walls synchronously!
+    const float x_abs_hinge = std::fabs(is_left ? box.mn.x : box.mx.x);
+    const float post_pinna_w = smoothstep01(x_abs_hinge - 0.002f * h_scale, x_abs_hinge + 0.004f * h_scale, std::fabs(p.x)) *
                                smoothstep01(box.mn.y - 0.004f * h_scale, box.mn.y + 0.012f * h_scale, p.y) *
                                (1.0f - smoothstep01(box.mx.y - 0.002f * h_scale, box.mx.y + 0.014f * h_scale, p.y)) *
                                smoothstep01(box.mn.z - 0.016f * h_scale, box.mn.z - 0.003f * h_scale, p.z) *
@@ -690,11 +691,12 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     }
 
     // 7. True Auriculocephalic Protrusion Rotation around Preauricular Anterior Hinge Line!
-    //    Baseline BFAC0001 sits near ~22 deg; delta rotates posterior ear cleanly around vertical Y axis at (x_hinge, z_hinge)!
+    //    Baseline BFAC0001 sits near ~22 deg; hinge modulation (`u_z`) keeps anterior root anchored while swinging outer helix!
     const float side_deg = clampf(
         params.protrusion_angle_deg + (is_left ? 0.5f : -0.5f) * params.asymmetry_flare_deg,
         10.0f, 48.0f);
-    const float delta_rad = (side_deg - 22.0f) * kDeg2Rad * smoothstep01(0.10f, 0.65f, w_ear);
+    const float hinge_swing = 0.15f + 0.85f * smoothstep01(0.08f, 0.52f, u_z);
+    const float delta_rad = (side_deg - 22.0f) * kDeg2Rad * smoothstep01(0.10f, 0.65f, w_ear) * hinge_swing;
     if (std::fabs(delta_rad) > 1e-4f) {
       const float dx = (p.x - x_hinge) * sx;  // positive outward
       const float dz = z_hinge - p.z;          // positive posterior

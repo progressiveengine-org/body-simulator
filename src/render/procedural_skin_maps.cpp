@@ -565,18 +565,23 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float yc_env = std::exp(-(yc_du * yc_du / (0.021f * 0.021f) + yc_dv * yc_dv / (0.021f * 0.021f))) *
                            smoothstep01(0.070f, 0.081f, adu) * non_lip;
       const float yc_ang = std::atan2(yc_dv, std::max(0.004f, yc_du + 0.018f));
-      const float yc_lines = std::pow(1.0f - std::fabs(std::sin(yc_ang * 6.5f + wx * 28.0f)), 3.0f) * yc_env *
-                             (0.22f + 0.58f * p.smile_01);
+      // Phase K6 Dynamic FACS Duchenne Crow's-Feet Laughing Fan (`Kira face 16:9` & `Iris 2K` vs calm Hannah!)
+      const float yc_lines = std::pow(1.0f - std::fabs(std::sin(yc_ang * 6.5f + wx * 28.0f)), 2.8f) * yc_env *
+                             (0.20f + 0.88f * p.smile_01);
       const float lid_micro_folds = -(lo_fold_1 + lo_fold_2 + lo_fold_3) * lo_fold_env *
-                                        (0.66f + 0.24f * age_01 + 0.34f * p.smile_01) - yc_lines;
+                                        (0.66f + 0.24f * age_01 + 0.48f * p.smile_01) - yc_lines;
       float h = (crista_dome * (0.215f + 0.045f * nose_relief + 0.045f * p.elastosis_01) -
                  sulcus_pri * (0.185f + 0.055f * nose_relief + 0.36f * p.elastosis_01) -
                  sulcus_sec * (0.088f + 0.028f * nose_relief + 0.16f * p.elastosis_01) +
-                 micro_pebble * 0.080f * hi_res_w) * micro_zone_amp +
-                cheek_langer * (0.082f + 0.032f * age_01) + fore_langer * (0.068f + 0.026f * age_01) + lid_micro_folds;
+                 micro_pebble * 0.032f * hi_res_w) * micro_zone_amp +
+                cheek_langer * (0.048f + 0.028f * age_01) + fore_langer * (0.040f + 0.024f * age_01) + lid_micro_folds;
+      // Phase H19 Luminous Clean Forehead/Cheek Relief (`v193` 6-Zone Audit: Forehead HP 5.9 -> ~3.3!):
+      // Keep full optical cavity depth on sebaceous nose (`nose_relief`) & aged skin while preventing dark pepper dots on clean forehead!
+      const float youth_clean_occ = 1.0f - 0.50f * (1.0f - nose_relief) * (1.0f - p.elastosis_01);
       float occ = 1.0f - (sulcus_pri * (0.20f + 0.14f * nose_relief + 0.28f * p.elastosis_01) +
-                          sulcus_sec * (0.11f + 0.07f * nose_relief)) * micro_zone_amp -
-                  (lo_fold_1 + lo_fold_2 + lo_fold_3 * 0.6f) * lo_fold_env * (0.08f + 0.06f * p.smile_01);
+                          sulcus_sec * (0.11f + 0.07f * nose_relief)) * micro_zone_amp * youth_clean_occ -
+                  (lo_fold_1 + lo_fold_2 + lo_fold_3 * 0.6f) * lo_fold_env * (0.08f + 0.08f * p.smile_01) -
+                  yc_lines * 0.16f * p.smile_01;
 
       // --- 4. Stage 4.22 + Phase H5 Refined Sebaceous & Eccrine Micro-Pores (Full Map SNR, Silky Young Shading!) ---
       const float pore_zone = clamp01(nose_tip_m * 0.96f + nose_bridge_m * 0.72f + medial_cheek_m * 0.80f +
@@ -597,9 +602,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float pit2 = (1.0f - smoothstep01(0.0f, 0.17f * (0.7f + 0.6f * vp2.cell_id), vp2.f1));
         const float pit2_sq = pit2 * pit2 * 0.28f;
         h += (collar - pit1_sq * 0.52f - pit2_sq * 0.22f) * pore_zone;
-        occ *= (1.0f - (pit1_sq * 0.34f + pit2_sq * 0.15f) * pore_zone);
-        // Ultra-clean 25y skin pores (pure optical micro-dimple relief — ZERO dark pepper dots on nose!)
-        px_foll_ao += (pit1_sq * 0.008f + pit2_sq * 0.004f) * pore_zone;
+        occ *= (1.0f - (pit1_sq * 0.34f + pit2_sq * 0.15f) * pore_zone * youth_clean_occ);
+        // Ultra-clean 25y skin pores (pure 3D normal micro-dimple relief — ZERO dark pepper dots on forehead/cheeks!)
+        px_foll_ao += (pit1_sq * 0.008f + pit2_sq * 0.004f) * pore_zone * nose_tip_m;
       }
 
       // --- 5. Vermilion Lip Relief + Raised White Roll + Philtrum Columns + Mentolabial Sulcus ---
@@ -660,8 +665,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                    smoothstep01(0.030f, 0.044f, adu) * (1.0f - smoothstep01(0.068f, 0.078f, adu));
       const float pretarsal_sulc = std::exp(-std::pow((v - (lo_rim_v - 0.0155f)) / 0.0040f, 2.0f)) *
                                    smoothstep01(0.032f, 0.046f, adu) * (1.0f - smoothstep01(0.068f, 0.078f, adu));
-      h += (pretarsal_roll * 0.13f - pretarsal_sulc * 0.06f) * (1.0f - 0.50f * age_01);
-      occ *= (1.0f - pretarsal_sulc * 0.08f * (1.0f - 0.50f * age_01));
+      h += (pretarsal_roll * (0.13f + 0.12f * p.smile_01) - pretarsal_sulc * (0.06f + 0.08f * p.smile_01)) * (1.0f - 0.50f * age_01);
+      occ *= (1.0f - pretarsal_sulc * (0.08f + 0.09f * p.smile_01) * (1.0f - 0.50f * age_01));
       px_foll_ao += lo_lash_soft * lash_dots * 0.04f;
 
       // --- 7. Dynamic Age + FACS Anatomical Expression Wrinkles (Mip-Safe 1.5-4 mm Organic Valleys!) ---
@@ -832,7 +837,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                  (n_fin - 0.5f) * 0.048f + eryth_mottle - perioral_halo * 0.014f * vasc_vis +
                  (has_hero_mac ? ((mac_d_hb - (p.is_kira_1to1 ? 0.04f : 0.14f) * mac_env) * 0.62f * non_lip) : 0.0f) +
                  (malar_m * (malar_hb_w + asym_cheek * side_sgn) * pheo_boost + medial_cheek_m * 0.055f +
-                  periorb_m * 0.055f + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
+                  periorb_m * 0.055f * (1.0f - 0.78f * lid_crease) + nose_tip_m * 0.042f + alar_crease_m * 0.092f * alar_asym + ear_m * 0.22f +
                   chin_m * 0.065f + cap_val * 0.12f) * vasc_vis + lip.vermilion_01 * 0.27f +
                  lo_waterline * 0.08f + med_canthus * 0.16f;
 

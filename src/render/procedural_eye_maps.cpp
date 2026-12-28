@@ -348,10 +348,11 @@ void synthesize_optical_eye_atlas(
         float sg = lerpf(0.89f, 0.94f, scl_n);
         float sb = lerpf(0.92f, 0.97f, scl_n);
         const float periph = smoothstep01(1.12f, 1.44f, rn);
-        const float cap_v = clamp01(scl_cap[idx] * smoothstep01(1.01f, 1.14f, rn));
-        sr = lerpf(sr, 0.74f, cap_v * 0.44f + periph * 0.04f);
-        sg = lerpf(sg, 0.36f, cap_v * 0.48f + periph * 0.05f);
-        sb = lerpf(sb, 0.39f, cap_v * 0.48f + periph * 0.06f);
+        const float cap_v = clamp01(scl_cap[idx] * smoothstep01(1.01f, 1.12f, rn));
+        // Phase H19/K6 Fine Rosy-Crimson Episcleral Micro-Capillaries (`Kira Iris 2K` & `Hannah Iris 8K`!):
+        sr = lerpf(sr, 0.72f, cap_v * 0.56f + periph * 0.04f);
+        sg = lerpf(sg, 0.28f, cap_v * 0.62f + periph * 0.05f);
+        sb = lerpf(sb, 0.32f, cap_v * 0.62f + periph * 0.06f);
         sr = lerpf(sr, 0.88f, p.jaundice_01 * 0.72f);
         sg = lerpf(sg, 0.74f, p.jaundice_01 * 0.72f);
         sb = lerpf(sb, 0.18f, p.jaundice_01 * 0.78f);

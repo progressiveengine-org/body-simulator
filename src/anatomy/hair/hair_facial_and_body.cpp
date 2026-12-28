@@ -36,13 +36,12 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (0.0116f + ac) * hs;
       }
       if (is_hannah_brows || is_kira_brows) {
-        // Phase H17/K4 Graceful Arched Feminine European Brow (`v192` 10mm grid + Kira `face 16:9` lock!):
-        // Smooth +14.6 mm medial head rising cleanly to lateral arch peak (+21.6 mm Hannah / +22.2 mm Kira at tb~0.65)
-        // and tapering gracefully DOWNWARD to +15.6 mm pointed outer tail (kills straight blocky medial bars!)
-        const float arch_peak = (is_kira_brows ? 0.0072f : 0.0070f) * std::sin(std::pow(tb, 1.32f) * kPi * 0.94f);
-        const float tail_drop = -(is_kira_brows ? 0.0014f : 0.0012f) * smoothstep01(0.68f, 1.0f, tb);
-        const float asym = ((sx_b >= 0.0f) ? 0.00075f : -0.00055f) * std::sin(tb * kPi);
-        return eye_y_ref + ((is_kira_brows ? 0.0150f : 0.0146f) + arch_peak + tail_drop + asym) * hs;
+        // Phase H19/K6 Exact 10mm-Grid Eyebrow Height & Natural European Arch (`v194` grid audit fix!):
+        // Hannah: soft natural +13.0..+18.0..+13.8 mm; Kira: lush lower straight-arched +12.2..+17.4..+11.8 mm!
+        const float arch_peak = (is_kira_brows ? 0.0052f : 0.0050f) * std::sin(std::pow(tb, 1.32f) * kPi * 0.94f);
+        const float tail_drop = -(is_kira_brows ? 0.0018f : 0.0012f) * smoothstep01(0.66f, 1.0f, tb);
+        const float asym = ((sx_b >= 0.0f) ? 0.00045f : -0.00035f) * std::sin(tb * kPi);
+        return eye_y_ref + ((is_kira_brows ? 0.0122f : 0.0130f) + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);
@@ -126,9 +125,9 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology && !is_male && (ax_r < 0.0085f * hs || ax_r > max_brow_x * hs)) continue;
         const float ax_01 = clamp01((ax_r - (is_male ? 0.0105f : 0.0085f) * hs) / ((is_male ? 0.0445f : (max_brow_x - 0.0085f)) * hs));
         const float arch_y = eval_brow_arch_y(ax_01, sx);
-        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0041f : (is_hannah_brows ? 0.0037f : 0.0041f))) *
-                             (0.92f + (is_male ? 0.12f : 0.10f) * std::sin(ax_01 * kPi * 0.75f)) *
-                             (1.0f - (is_male ? 0.64f : 0.76f) * ax_01 * ax_01) * hs;
+        const float half_h = (is_male ? 0.0044f : (is_kira_brows ? 0.0052f : (is_hannah_brows ? 0.0046f : 0.0041f))) *
+                             (0.92f + (is_male ? 0.12f : 0.12f) * std::sin(ax_01 * kPi * 0.75f)) *
+                             (1.0f - (is_male ? 0.64f : 0.62f) * ax_01 * ax_01) * hs;
         const float dy_b = std::fabs(r0.y - arch_y);
         // Smooth Gaussian perimeter feathering + airy upward-feathered medial head (eliminates boxy medial block!)
         // AND clinical Hertoghe sign (geriatric lateral-third eyebrow attenuation in ages 70-95y!)
@@ -148,35 +147,41 @@ void HairBuildState::build_eyebrows_layer() {
           if (scar_d < 0.0024f * scar_lv * h_scale) continue;
         }
 
-        // True 3-zone anatomical eyebrow convergence (`hannah_brows_3d_final_1to1.png` 0.3 mm verified!):
+        // Phase H19/K6 True Anatomical Curved Herringbone Eyebrow Flow (`eyebrow_original_crop_2k.png` & Kira `face 16:9`!):
+        // Delicate upright feathered medial head -> converging upper/lower herringbone spine -> sleek tapered tail!
         const float v_rel = clampf((r0.y - arch_y) / std::max(0.0012f * h_scale, half_h), -1.0f, 1.0f);
         float x_ang = sx * 0.92f;
         float y_ang = 0.0f;
         if (ax_01 < 0.24f) {
           const float u_m = ax_01 / 0.24f;
-          x_ang = sx * ((is_male ? 0.48f : 0.30f) + (is_male ? 0.46f : 0.64f) * u_m);
-          y_ang = (is_male ? 0.72f : 0.92f) - (is_male ? 0.52f : 0.56f) * u_m - 0.16f * v_rel;
+          x_ang = sx * ((is_male ? 0.44f : 0.22f) + (is_male ? 0.50f : 0.70f) * u_m);
+          y_ang = (is_male ? 0.76f : 0.96f) - (is_male ? 0.52f : 0.56f) * u_m - 0.14f * v_rel;
         } else if (ax_01 < 0.68f) {
           const float u_b = (ax_01 - 0.24f) / 0.44f;
-          y_ang = ((is_male ? 0.24f : 0.32f) - 0.40f * u_b) - 0.44f * v_rel;
+          y_ang = ((is_male ? 0.24f : 0.34f) - 0.44f * u_b) - (is_male ? 0.46f : 0.58f) * v_rel;
         } else {
           const float u_t = (ax_01 - 0.68f) / 0.32f;
-          y_ang = -0.18f - (is_male ? 0.30f : 0.42f) * u_t - 0.16f * v_rel;
+          y_ang = -0.20f - (is_male ? 0.32f : 0.46f) * u_t - 0.20f * v_rel;
         }
-        const V3 raw_dir{x_ang, y_ang + rand_signed(seed + 3u) * 0.12f, -0.22f * ax_01};
-        const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * (is_male ? 0.026f : 0.015f));
+        const V3 raw_dir{x_ang, y_ang + rand_signed(seed + 3u) * 0.11f, -0.22f * ax_01};
+        const V3 tang_dir = norm3(raw_dir - rn * dot3(raw_dir, rn) + rn * (is_male ? 0.024f : 0.014f));
+        const V3 curve_drop = norm3(V3{sx * 0.32f, -0.82f - 0.16f * v_rel, -0.18f});
 
         const float b_len = (is_male ? 0.0080f : 0.0074f) * (0.72f + 0.44f * rand01(seed + 4u)) *
-                            (1.0f - 0.32f * ax_01) * (1.0f - 0.24f * ger_thin) * h_scale;
+                            (1.0f - 0.30f * ax_01) * (1.0f - 0.24f * ger_thin) * h_scale;
         spine.clear();
         for (int k = 0; k <= 3; ++k) {
           const float u = static_cast<float>(k) / 3.0f;
-          const V3 q = r0 + tang_dir * (b_len * u) + rn * ((is_male ? 0.00018f : 0.00011f) * std::sin(u * kPi) * h_scale);
+          // Natural graceful arch curvature along each individual brow hair (eliminates rigid straight sticks!)
+          const float bend = (0.14f + 0.14f * smoothstep01(0.18f, 0.78f, ax_01)) * b_len * u * u;
+          const V3 q = r0 + tang_dir * (b_len * u) + curve_drop * bend +
+                       rn * ((is_male ? 0.00018f : 0.00010f) * std::sin(u * kPi) * h_scale);
           spine.push_back(q);
         }
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
-        // Continuous feathery 82 um female brow hairs (90 um Kira dense espresso) in AO band [0.185..0.285]
-        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000090f : 0.000082f)) * shaft_scale * h_scale;
+        // Continuous feathery 78 um female brow hairs (softer fine medial feathering, 88 um Kira dense espresso!)
+        const float med_fine = 0.84f + 0.16f * smoothstep01(0.0f, 0.24f, ax_01);
+        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000088f : 0.000078f)) * med_fine * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);

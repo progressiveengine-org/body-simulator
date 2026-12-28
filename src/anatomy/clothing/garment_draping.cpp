@@ -366,10 +366,9 @@ void append_draped_garment(
       if (yh < gs.sleeve_min_y_h || yh > gs.y_top_h) return false;
       return true;
     }
-    // Phase H17 Full Tailored Sleeveless Vest Shoulder Width (`axh <= 0.168..0.182`):
-    // Matches Hannah Ref 2/3 full 10 cm tactical vest shoulders (eliminates skinny 3 cm suspenders!)
+    // Phase H19 Sleek Fitted Armhole Scye & Full 10 cm Vest Shoulder (`v194` fix: eliminates jutting lower armhole wings!)
     if (gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop && !gs.apron_bib_cut && yh > 1.15f) {
-      const float max_vest_x = 0.168f + 0.014f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+      const float max_vest_x = 0.150f + 0.010f * smoothstep01(1.32f, 1.43f, yh);
       if (axh > max_vest_x) return false;
     }
     if (is_leg && gs.y_bottom_h > 0.82f) return false;
@@ -694,8 +693,8 @@ void append_draped_garment(
           if (std::fabs(axh - gap_h) < 0.052f) p.x = sx * gap_h * h_scale;
         } else if (!on_bot_hem && !is_arm && gs.sleeve_min_y_h >= 1.9f && !gs.racerback_tank && !gs.halter_crop &&
                    !gs.apron_bib_cut && yh > 1.15f && axh > 0.115f) {
-          // Razor-smooth vertical sleeveless vest armhole scye matching full 10 cm tailored shoulder width!
-          const float max_vest_x = 0.168f + 0.014f * (1.0f - smoothstep01(1.18f, 1.42f, yh));
+          // Razor-smooth vertical sleeveless vest armhole scye clearing white scrub sleeves cleanly!
+          const float max_vest_x = 0.150f + 0.010f * smoothstep01(1.32f, 1.43f, yh);
           if (std::fabs(axh - max_vest_x) < 0.036f) p.x = sx * max_vest_x * h_scale;
         } else if (!on_bot_hem && !is_arm && gs.v_neck && zh > na.cz / h_scale + 0.010f && yh > (1.468f - gs.v_neck_depth_m) - 0.015f && yh < 1.478f && axh < 0.140f) {
           const float v_apex_y = 1.468f - gs.v_neck_depth_m;

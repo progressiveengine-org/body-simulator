@@ -243,12 +243,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t men_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kMU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
-        const float x_off = s * (-0.0110f + 0.0218f * u) * st_scale;
+        const float x_off = s * (-0.0098f + 0.0190f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_off = (-0.0036f - 0.0017f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
-        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00032f * st_scale;
+        const float y_off = (-0.0037f - 0.0017f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00028f * st_scale;
         const V3 mc = ec + V3{x_off, y_off, z_off};
-        const float mr = (0.00014f + 0.00007f * arc) * st_scale;
+        const float mr = (0.00004f + 0.00016f * arc) * st_scale;
         for (int iv = 0; iv < kMV; ++iv) {
           const float ph = 2.0f * kPi * static_cast<float>(iv) / static_cast<float>(kMV);
           const V3 n = norm3({0.0f, std::sin(ph), std::cos(ph)});
@@ -274,11 +274,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       const uint32_t wl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kWU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
-        const float x_off = s * (-0.0114f + 0.0226f * u) * st_scale;
+        // Phase H19 Tapered Flush Lower Waterline Shelf (strictly inside canthi -> ZERO outer-canthus white dot & ZERO floating shadow bar!)
+        const float x_off = s * (-0.0100f + 0.0194f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (-0.0031f - 0.0015f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00086f * st_scale;
-        const float shelf_d = (0.00235f + 0.00075f * arc) * st_scale;
+        const float y_back = (-0.0038f - 0.0016f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00035f * st_scale;
+        const float shelf_d = (0.00125f + 0.00055f * arc) * (0.20f + 0.80f * arc) * st_scale;
         for (int iv = 0; iv <= kWV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kWV);  // 0 sclera trough -> 1 anterior lash edge
           const float pz = z_back + shelf_d * v;

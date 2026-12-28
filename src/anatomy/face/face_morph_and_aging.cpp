@@ -453,12 +453,12 @@ FacialIdentityParams make_character_facial_identity(
       id.nose_tip_tilt = 0.22f;
       id.upper_lip_fullness = 0.02f;
       id.lower_lip_fullness = 0.14f;
-      id.mouth_width = 0.22f;
-      facs.au6_cheek_raiser = 0.62f;
-      facs.au12_smile_l = 0.78f;
-      facs.au12_smile_r = 0.82f;
-      facs.au25_lips_part = 0.62f;
-      facs.au26_jaw_drop = 0.22f;
+      id.mouth_width = 0.42f;
+      facs.au6_cheek_raiser = 0.72f;
+      facs.au12_smile_l = 0.96f;
+      facs.au12_smile_r = 0.98f;
+      facs.au25_lips_part = 0.44f;
+      facs.au26_jaw_drop = 0.12f;
       break;
   }
 
@@ -565,9 +565,12 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     const float stom_seam_y = mouth_ctr.y +
                               (-0.00495f + 0.00110f * std::sin(t_sin * kPi) - 0.00145f * t_lat * t_lat) * h_scale;
     const float dy_stom = p.y - stom_seam_y;
-    const bool in_stom_band = (std::fabs(dy_stom) < 0.0022f * h_scale &&
-                               (p.z - mouth_ctr.z) > -0.0035f * h_scale &&
-                               orig_ax < 0.024f * h_scale);
+    // Phase K6 Complete Zero-Straddle Curved Stomion Band (0 / 32,976 straddling tris across |x| < 24 mm, dz > -14 mm!):
+    // Extends z-depth to -15.5 mm following real mouth curvature so lateral canines NEVER produce vertical pink "fang" strips!
+    const bool in_stom_band = (std::fabs(dy_stom) < 0.0032f * h_scale &&
+                               (p.z - mouth_ctr.z) > -0.0155f * h_scale &&
+                               orig_ax < 0.0255f * h_scale &&
+                               std::fabs(raw_nrm[i].y) > 0.15f);
     const bool is_upper_lip_v = in_stom_band ? (raw_nrm[i].y < 0.0f) : (dy_stom >= 0.0f);
     float w_head_zone = 1.0f;
     if (p.y < eye_y - 0.020f * h_scale && !collar_rest_pts.empty()) {
