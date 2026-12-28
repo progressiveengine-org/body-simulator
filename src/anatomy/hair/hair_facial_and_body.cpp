@@ -36,14 +36,13 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (0.0116f + ac) * hs;
       }
       if (is_hannah_brows || is_kira_brows) {
-        // Phase H40/K24 Exact 10mm-Grid 1:1 Eyebrow Arch Peak & Tail Taper (`v209` Split-Face: calms Hannah's overly
-        // Phase H42 Graceful Arched Soft European Eyebrow Curve (`v212` 2K eye/brow audit: lifts arch +1.2 mm and
-        // softens tail drop `0.0018 -> 0.0011` so brows glide cleanly over the arched almond upper lid!)
-        const float arch_peak = (is_kira_brows ? 0.0066f : 0.0068f) *
-                                std::sin(std::pow(tb, is_kira_brows ? 1.30f : 1.32f) * kPi * (is_kira_brows ? 0.90f : 0.92f));
-        const float tail_drop = -(is_kira_brows ? 0.0024f : 0.0011f) * smoothstep01(0.66f, 1.0f, tb);
+        // Phase H51 Open Relaxed Soft-Arched Hannah Eyebrows (`v219_honest_identity_face_sbs.png`!):
+        // Lifts medial brow head +2.6 mm (`0.0120 -> 0.0146`) to eliminate the frowning low-brow expression & match REF!
+        const float arch_peak = (is_kira_brows ? 0.0066f : 0.0054f) *
+                                std::sin(std::pow(tb, is_kira_brows ? 1.30f : 1.24f) * kPi * (is_kira_brows ? 0.90f : 0.92f));
+        const float tail_drop = -(is_kira_brows ? 0.0024f : 0.0013f) * smoothstep01(0.66f, 1.0f, tb);
         const float asym = ((sx_b >= 0.0f) ? 0.00045f : -0.00035f) * std::sin(tb * kPi);
-        return eye_y_ref + ((is_kira_brows ? 0.0138f : 0.0120f) + arch_peak + tail_drop + asym) * hs;
+        return eye_y_ref + ((is_kira_brows ? 0.0138f : 0.0146f) + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);
@@ -99,9 +98,9 @@ void HairBuildState::build_eyebrows_layer() {
       }
     }
     const float scar_lv = opt.preserve_morph_topology ? 0.0f : clamp01(genotype.markings.eyebrow_scar_01);
-    // Phase H25/H47/H49/K15 Natural Feathered European Brows (`7600` Hannah airy soft ash-brown matching REF!)
+    // Phase H51 Airy Natural Golden-Blonde Feathered Hannah Brows (`4400` fine translucent hairs showing living skin through!)
     const size_t n_brows = static_cast<size_t>(std::max(
-        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_hannah_brows ? 7600.0f : 7200.0f))) * dens_sc));
+        280.0f, (opt.preserve_morph_topology ? 480.0f : (is_male ? 5200.0f : (is_hannah_brows ? 4400.0f : 7200.0f))) * dens_sc));
     if (!brow_verts.empty() || !brow_samp.empty()) {
       std::vector<V3> spine;
       for (size_t bi = 0; bi < n_brows; ++bi) {
@@ -187,7 +186,7 @@ void HairBuildState::build_eyebrows_layer() {
         // Continuous feathery 45-74 um female brow hairs with tapered medial head + delicate wispy lateral tail!
         const float med_fine = 0.82f + 0.18f * smoothstep01(0.0f, 0.28f, ax_01);
         const float tail_fine = 1.0f - (is_hannah_brows ? 0.34f : (is_kira_brows ? 0.22f : 0.18f)) * smoothstep01(0.55f, 1.0f, ax_01);
-        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000074f : (is_hannah_brows ? 0.000076f : 0.000078f))) * med_fine * tail_fine * shaft_scale * h_scale;
+        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000074f : (is_hannah_brows ? 0.000058f : 0.000078f))) * med_fine * tail_fine * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);

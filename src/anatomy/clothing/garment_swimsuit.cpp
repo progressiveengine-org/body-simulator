@@ -130,13 +130,14 @@ float eval_hannah_swimsuit_sdf(
   const float d_arm_raw = d_arm_front * w_front + d_arm_back * (1.0f - w_front);
   const float d_arm = d_arm_raw * (1.0f - sh_top_w) + (0.1055f - axh) * sh_top_w;
 
-  // 6. C2-Smooth Front Diagonal High-Cut Inguinal Leg Opening (lowered onto exact CYAN REF `yh = 0.720..0.916`!):
-  const float u_lf = smoothstep01(0.014f, 0.150f, axh);
-  const float y_leg_front = 0.720f + 0.196f * std::pow(u_lf, 0.90f);
+  // 6. C2-Smooth Front Diagonal High-Cut Inguinal Leg Opening (exact v220 Panel 3/4 cyan REF lock:
+  //    crotch midline at `yh = 0.752` kills +31 mm low thigh-tongue overhang; `0.172` lateral span kills hip corner ear!)
+  const float u_lf = smoothstep01(0.014f, 0.172f, axh);
+  const float y_leg_front = 0.752f + 0.168f * std::pow(u_lf, 0.95f);
 
-  // Back athletic gluteal leg cut meeting exact same lateral hip apex (`yh = 0.916` at `axh = 0.150`)!
-  const float u_lb = smoothstep01(0.014f, 0.150f, axh);
-  const float y_leg_back = 0.720f + 0.196f * std::pow(u_lb, 1.32f);
+  // Back athletic gluteal leg cut meeting exact same lateral hip apex (`yh = 0.920` at `axh = 0.172`)!
+  const float u_lb = smoothstep01(0.014f, 0.172f, axh);
+  const float y_leg_back = 0.752f + 0.168f * std::pow(u_lb, 1.32f);
 
   const float y_leg = y_leg_front * w_front + y_leg_back * (1.0f - w_front);
   // Euclidean-scaled distance perpendicular to the ~45-deg diagonal leg line (`cos(45 deg) ~ 0.72`)
@@ -234,13 +235,13 @@ void emit_hannah_white_swimsuit(
       }
     }
     if (row_peak > z_mid + 0.02f * h_scale) {
-      const float y_env = smoothstep01(1.11f, 1.20f, yh) * (1.0f - smoothstep01(1.29f, 1.37f, yh));
+      const float y_env = smoothstep01(1.12f, 1.20f, yh) * (1.0f - smoothstep01(1.31f, 1.38f, yh));
       for (int ix = 0; ix < kXB; ++ix) {
         const float xh = -kXSpan + static_cast<float>(ix) / static_cast<float>(kXB - 1) * (2.0f * kXSpan);
-        const float bw = (1.0f - smoothstep01(0.020f, 0.115f, std::fabs(xh))) * y_env;
+        const float bw = (1.0f - smoothstep01(0.035f, 0.135f, std::fabs(xh))) * y_env;
         const size_t idx = static_cast<size_t>(iy * kXB + ix);
         if (bridge_z[idx] > -1e4f && row_peak > bridge_z[idx]) {
-          bridge_z[idx] += (row_peak - bridge_z[idx]) * (0.62f * bw);
+          bridge_z[idx] += (row_peak - bridge_z[idx]) * (0.80f * bw);
         }
       }
     }
@@ -286,8 +287,8 @@ void emit_hannah_white_swimsuit(
     if (is_arm_vert(i)) continue;
     const float yh = sub.pos[i].y / h_scale;
     const float axh = std::fabs(sub.pos[i].x) / h_scale;
-    if (sub.is_torso[i] == 0u && yh < 0.815f && axh < 0.048f && (sub.pos[i].x * sub.nrm[i].x < -0.18f)) continue;
-    if (yh >= 0.680f && yh <= 1.515f && axh <= 0.215f) {
+    if (sub.is_torso[i] == 0u && yh < 0.815f && axh < 0.056f && (yh < 0.748f || sub.pos[i].x * sub.nrm[i].x < -0.18f)) continue;
+    if (yh >= 0.730f && yh <= 1.515f && axh <= 0.215f) {
       cand_keep[i] = 1u;
     }
   }
@@ -318,13 +319,13 @@ void emit_hannah_white_swimsuit(
     V3 q = p0 + push_n * base_off;
 
     // Apply silky bilinear sternal Lycra tension bridge across inter-mammary hollow with smooth Gaussian feather!
-    if (zh > 0.015f && yh >= 1.10f && yh <= 1.38f && axh < 0.135f) {
+    if (zh > 0.015f && yh >= 1.11f && yh <= 1.39f && axh < 0.148f) {
       const float bz = sample_bridge_bilinear(p0.x, p0.y);
       if (bz > z_mid + 0.02f * h_scale) {
-        const float y_feath = smoothstep01(1.10f, 1.17f, yh) * (1.0f - smoothstep01(1.30f, 1.37f, yh));
-        const float x_feath = 1.0f - smoothstep01(0.070f, 0.132f, axh);
+        const float y_feath = smoothstep01(1.11f, 1.18f, yh) * (1.0f - smoothstep01(1.32f, 1.38f, yh));
+        const float x_feath = 1.0f - smoothstep01(0.088f, 0.145f, axh);
         const float z_t = bz + base_off;
-        if (z_t > q.z) q.z += (z_t - q.z) * (0.85f * y_feath * x_feath);
+        if (z_t > q.z) q.z += (z_t - q.z) * (0.90f * y_feath * x_feath);
       }
     }
 
@@ -454,18 +455,23 @@ void emit_hannah_white_swimsuit(
       for (size_t i = 0u; i < nvc; ++i) {
         const V3& ap = (verts[i].pos.x >= 0.0f) ? apex_l : apex_r;
         const float r_ap = std::hypot(verts[i].pos.x - ap.x, verts[i].pos.y - ap.y) / h_scale;
-        if (r_ap < 0.046f && verts[i].base_n.z > 0.25f) {
-          // Smooth annular lining lift around the papilla peak levels the bust dome without ever shrinking below skin!
-          const float ring = smoothstep01(0.004f, 0.015f, r_ap) * (1.0f - smoothstep01(0.018f, 0.045f, r_ap));
-          verts[i].pos = verts[i].pos + verts[i].base_n * (0.0026f * ring * h_scale);
+        if (r_ap < 0.072f && verts[i].base_n.z > 0.15f) {
+          // Broad lined-elastane hemisphere cushion bridges across papilla & under-bust shadow halo (`front_body_swimsuit_2k.png` 1:1!)
+          const float ring = smoothstep01(0.004f, 0.018f, r_ap) * (1.0f - smoothstep01(0.028f, 0.070f, r_ap));
+          verts[i].pos = verts[i].pos + verts[i].base_n * (0.0042f * ring * h_scale);
         }
       }
-      for (int bp = 0; bp < 14; ++bp) {
+      for (int bp = 0; bp < 22; ++bp) {
         std::vector<V3> nxt(nvc);
         for (size_t i = 0u; i < nvc; ++i) {
+          const float yh = verts[i].base_p.y / h_scale;
+          const float axh = std::fabs(verts[i].base_p.x) / h_scale;
           const V3& ap = (verts[i].pos.x >= 0.0f) ? apex_l : apex_r;
           const float r_ap = std::hypot(verts[i].pos.x - ap.x, verts[i].pos.y - ap.y) / h_scale;
-          if (cadj[i].empty() || r_ap >= 0.048f || verts[i].base_n.z <= 0.20f) {
+          // Smooth front bust dome, central abdomen linea-alba dip, AND mons/crotch midline gusset under taut Lycra!
+          const bool in_bust = (r_ap < 0.076f && verts[i].base_n.z > 0.12f);
+          const bool in_mid_front = (verts[i].base_n.z > 0.25f && axh < 0.068f && yh > 0.745f && yh < 1.32f);
+          if (cadj[i].empty() || (!in_bust && !in_mid_front)) {
             nxt[i] = verts[i].pos;
             continue;
           }

@@ -264,12 +264,42 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 const float up_w = smoothstep01(1.22f * st_scale, 1.31f * st_scale, p_anthro[i].y);
                 live_shift += (0.010f * up_w - 0.004f * (1.0f - up_w)) * b_up_b * breast_w * st_scale;
               }
+              // Phase H51 Broad Natural Full-Hemisphere Mammary Contour (strictly 0 when b_up_b <= 0.05 -> baseline invariant!):
+              // Broadens upper & medial breast slope smoothly into upper chest (`front_body_swimsuit_2k.png`) while
+              // gently rounding the narrow conical BENV0002 papilla peak so breasts look natural & organic, never pointy cones!
+              const float full_b = clamp01((b_up_b - 0.05f) / 0.55f);
+              if (full_b > 0.01f) {
+                const float yn_m = p_anthro[i].y / std::max(0.5f, st_scale);
+                const float axn_m = std::fabs(p_anthro[i].x) / std::max(0.5f, st_scale);
+                const float broad_dome = std::exp(-std::pow((axn_m - 0.084f) / 0.056f, 2.0f)) *
+                                         std::exp(-std::pow((yn_m - 1.258f) / 0.058f, 2.0f));
+                const float med_upper = std::exp(-std::pow((axn_m - 0.058f) / 0.042f, 2.0f)) *
+                                        std::exp(-std::pow((yn_m - 1.285f) / 0.048f, 2.0f));
+                const float cone_soft = std::exp(-std::pow((axn_m - 0.094f) / 0.019f, 2.0f)) *
+                                        std::exp(-std::pow((yn_m - 1.228f) / 0.019f, 2.0f));
+                live_shift += (0.0125f * broad_dome + 0.0095f * med_upper - 0.0032f * cone_soft) * full_b * bw_z * st_scale;
+              }
+            }
+            // Slender feminine outer shoulder/deltoid refinement for athletic hourglass profiles (`waist_tap > 0.45`, baseline invariant!)
+            if (!is_male && waist_tap > 0.45f && delt_w > 0.02f) {
+              const float slim_sh = clamp01((waist_tap - 0.45f) / 0.40f);
+              live_shift -= 0.0085f * slim_sh * delt_w * st_scale;
             }
 
             V3 cand = p_anthro[i] + n_anthro[i] * live_shift;
             if (breast_w > 0.01f) {
               if (std::fabs(b_ptos_b) > 0.02f) {
                 cand.y -= 0.018f * b_ptos_b * breast_w * st_scale;
+              }
+              const float full_lift = clamp01((b_up_b - 0.05f) / 0.55f);
+              if (full_lift > 0.01f) {
+                const float yn_m = p_anthro[i].y / std::max(0.5f, st_scale);
+                const float axn_m = std::fabs(p_anthro[i].x) / std::max(0.5f, st_scale);
+                const float sgn_x_b = (p_anthro[i].x >= 0.0f) ? 1.0f : -1.0f;
+                const float cup_lift = std::exp(-std::pow((axn_m - 0.088f) / 0.054f, 2.0f)) *
+                                       std::exp(-std::pow((yn_m - 1.240f) / 0.056f, 2.0f)) * bw_z;
+                cand.y += 0.0065f * full_lift * cup_lift * st_scale;
+                cand.x -= sgn_x_b * 0.0045f * full_lift * cup_lift * st_scale;
               }
               // Stage 4.18 Mid-Adult Cooper's Ligament Gravitational Relaxation (26 -> 64y, strictly 0 at 23y!):
               // Smoothly couples physiological `mammary_ptosis_mm` into upper-pole Mallucci 45:55 slope

@@ -115,6 +115,8 @@ def main() -> int:
     p_hsider = f"{out}/{tag}_hero09_hannah_right_profile.png"
     p_hback = f"{out}/{tag}_hero10_hannah_back_ponytail.png"
     p_hswim = f"{out}/{tag}_hero11_hannah_white_swimsuit.png"
+    p_hfull = f"{out}/{tag}_hero12_hannah_white_swimsuit_full_legs.png"
+    p_hsleg = f"{out}/{tag}_hero13_hannah_white_swimsuit_side_legs.png"
     p_kira1 = f"{out}/{tag}_hero06_kira_skatepark_portrait.png"
     p_kface = f"{out}/{tag}_hero07_kira_face_macro.png"
 
@@ -164,6 +166,16 @@ def main() -> int:
                  "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
                  "--yaw", "0", "--pitch", "0", "--cam-y", "0.23", "--dist", "2.18", "--fov", "31.0",
                  "--pt-aperture", "7.2", "--width", "1024", "--height", "1365", "--out", p_hswim]),
+        ("hannah_full_legs", "12 Hannah Full-Body Front White Swimsuit & Barefoot Legs Audit (768x1536)",
+         base + ["--character", "hannah_moeller", "--outfit", "hannah_white_swimsuit", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
+                 "--yaw", "0", "--pitch", "0", "--cam-y", "-0.02", "--dist", "3.12", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "768", "--height", "1536", "--out", p_hfull]),
+        ("hannah_side_legs", "13 Hannah Full-Body Left Side White Swimsuit & Barefoot Legs Audit (768x1536)",
+         base + ["--character", "hannah_moeller", "--outfit", "hannah_white_swimsuit", "--pose", "standing_relaxed",
+                 "--pt-env", "studio", "--pt-hdri", "clinic", "--pt-exposure", "0.30",
+                 "--yaw", "83", "--pitch", "0", "--cam-y", "-0.02", "--dist", "3.12", "--fov", "32.0",
+                 "--pt-aperture", "7.2", "--width", "768", "--height", "1536", "--out", p_hsleg]),
         ("kira_portrait", "06 Kira Neumann Skatepark Halter Portrait (Ref K1, 3:4)",
          base + ["--character", "kira_neumann", "--outfit", "kira_halter", "--pose", "kira_skatepark_portrait",
                  "--pt-env", "skatepark_kira", "--pt-hdri", "skatepark", "--pt-exposure", "-0.58", "--light-yaw", "0",

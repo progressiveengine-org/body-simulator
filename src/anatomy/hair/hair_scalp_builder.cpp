@@ -277,10 +277,10 @@ void HairBuildState::build_scalp_layer() {
               q = root_p * (om * om) + mid_occ * (2.0f * om * t) + tie_pt * (t * t) +
                   root_n * (lift * std::sin(t * kPi) * (1.0f - 0.50f * t));
             } else {
-              // On HighPonytail (Hannah Ref 2/3), keep anterior forehead & top-apex crown sleek & hugged (zero vertical bristles!)
-              const float apex_calm = 1.0f - 0.72f * smoothstep01(0.68f, 0.90f, root_n.y);
+              // On HighPonytail (Hannah Ref 2/3), keep anterior forehead sleek with a soft lofted rounded crown dome!
+              const float apex_calm = 1.0f - 0.54f * smoothstep01(0.72f, 0.92f, root_n.y);
               const float front_sleek = (cfg.gather == GatherKind::HighPonytail)
-                                            ? ((1.0f - 0.72f * smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.064f * h_scale, root_p.z)) * apex_calm)
+                                            ? ((1.0f - 0.62f * smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.064f * h_scale, root_p.z)) * apex_calm)
                                             : 1.0f;
               q = root_p + to_tie * t + root_n * (lift * front_sleek * std::sin(t * kPi) * (1.0f - 0.62f * t));
             }
@@ -325,11 +325,10 @@ void HairBuildState::build_scalp_layer() {
                                      : (std::sin(t * 2.2f * kPi + curl_ph) * 0.0034f + rand_signed(seed + 19u) * 0.0048f)) *
                                 h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, -0.0026f * left_sweep_w * std::sin(t * kPi * 0.72f) * h_scale, 0.0f} + side_v * weave;
-            const float top_apex = smoothstep01(head_c.y + 0.072f * h_scale, head_c.y + 0.105f * h_scale, q.y);
-            // Phase H41/H45/H48 Sculpted 3D Macro Salon Ribbon Ridges (`lock_crest 4.2 mm` -> distinct sunlit honey-blonde
-            // crests & shaded inter-clump valleys across the crown, matching `v215` Midline Split REF 1:1!)
+            const float top_apex = smoothstep01(head_c.y + 0.058f * h_scale, head_c.y + 0.102f * h_scale, q.y);
+            // Phase H41/H45/H48/H51 Sculpted 3D Macro Salon Ribbon Ridges + Soft Voluminous Crown Dome (`+8.5 mm` apex!)
             const float lock_loft = (cfg.gather == GatherKind::HighPonytail && !is_flyaway)
-                                        ? ((lock_crest * 0.00420f - 0.00040f + 0.00440f * top_apex +
+                                        ? ((lock_crest * 0.00440f - 0.00030f + 0.00850f * top_apex +
                                             (is_cross_strand ? 0.00085f : 0.0f)) * std::sin(t * kPi * 0.92f))
                                         : 0.0f;
             const float clr = std::max(0.00028f,
@@ -352,6 +351,25 @@ void HairBuildState::build_scalp_layer() {
               }
             }
             out_spine.push_back(q);
+          }
+          // Phase H51 C2 Hair Spine Smoothing (`v220_hero09_hannah_right_profile.png` fix: eliminates 100% of sharp
+          // polygonal 90-deg V-kinks above the ear and on the nape caused by single-point auricle deflection!)
+          if (out_spine.size() >= 4u) {
+            const size_t ns = out_spine.size();
+            for (int sp = 0; sp < 2; ++sp) {
+              std::vector<V3> sm = out_spine;
+              for (size_t k = 1u; k + 1u < ns; ++k) {
+                V3 avg = out_spine[k - 1u] * 0.25f + out_spine[k] * 0.50f + out_spine[k + 1u] * 0.25f;
+                const float tk = static_cast<float>(k) / static_cast<float>(ns - 1u);
+                if (tk < 0.88f) {
+                  avg = deflect_around_auricles(avg);
+                  avg = collider.push_outside(avg, 0.00032f * clr_scale * h_scale);
+                  avg = deflect_around_auricles(avg);
+                }
+                sm[k] = avg;
+              }
+              out_spine.swap(sm);
+            }
           }
         } else {
           const float rel_part = root_p.x - cfg.part_x * h_scale;

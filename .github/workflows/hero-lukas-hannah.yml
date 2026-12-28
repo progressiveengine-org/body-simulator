@@ -126,8 +126,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Laser-focus sprint on Hannah's 4-view 360-deg head/face/ear + front white swimsuit studio matrix!
-        shot: [hannah_macro, hannah_side, hannah_side_right, hannah_back, hannah_white_swimsuit]
+        # Laser-focus sprint on Hannah's 4-view 360-deg head/face/ear + front white swimsuit + full-body front/side legs!
+        shot: [hannah_macro, hannah_side, hannah_side_right, hannah_back, hannah_white_swimsuit, hannah_full_legs, hannah_side_legs]
     steps:
       - name: Checkout repository scripts
         uses: actions/checkout@v4
@@ -167,7 +167,7 @@ jobs:
 
       - name: Render single 3:4 shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v220' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v221' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
@@ -205,7 +205,7 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 2x1 macros, 2x3 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v220' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v221' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '40' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}

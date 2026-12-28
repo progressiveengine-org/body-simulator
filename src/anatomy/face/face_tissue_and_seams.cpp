@@ -35,34 +35,52 @@ void FaceHeadState::weld_neck_collar() {
     const bool is_hero_slender_neck =
         (genotype.preset_id == "hannah_moeller" || genotype.preset_id == "kira_neumann");
     if (is_hero_slender_neck) {
+      ProceduralBoneMesh* live_limbs = nullptr;
+      ProceduralBoneMesh* live_sat_limbs = nullptr;
+      for (auto& part : skel.parts) {
+        if (part.name == "Skin_IntegumentLimbs" && !part.positions.empty()) live_limbs = &part;
+        else if (part.name == "Adipose_LimbsGluteal" && !part.positions.empty()) live_sat_limbs = &part;
+      }
+      auto apply_trap_drop = [&](ProceduralBoneMesh* m) {
+        if (!m || m->positions.empty()) return;
+        const size_t mnv = m->positions.size() / 3u;
+        const bool has_mn = (m->normals.size() == m->positions.size());
+        for (size_t mi = 0u; mi < mnv; ++mi) {
+          const float ty = m->positions[mi * 3u + 1u];
+          if (ty < neck_y_min - 0.110f * h_scale) continue;
+          const float tx = m->positions[mi * 3u];
+          const float atx = std::fabs(tx);
+          if (atx > 0.175f * h_scale) continue;
+          const float tny = has_mn ? m->normals[mi * 3u + 1u] : 0.5f;
+          const float trap_w = smoothstep01(0.052f * h_scale, 0.082f * h_scale, atx) *
+                               (1.0f - smoothstep01(0.125f * h_scale, 0.168f * h_scale, atx)) *
+                               smoothstep01(neck_y_min - 0.105f * h_scale, neck_y_min - 0.032f * h_scale, ty) *
+                               (1.0f - smoothstep01(neck_y_min - 0.010f * h_scale, neck_y_min + 0.022f * h_scale, ty)) *
+                               smoothstep01(0.18f, 0.65f, tny);
+          if (trap_w > 1e-4f) {
+            m->positions[mi * 3u + 1u] += -0.0075f * trap_w * h_scale;
+          }
+        }
+      };
       for (size_t ti = 0u; ti < tnv; ++ti) {
         const float ty = live_torso->positions[ti * 3u + 1u];
-        if (ty < neck_y_min - 0.110f * h_scale) continue;
+        if (ty < neck_y_min - 0.048f * h_scale) continue;
         const float tx = live_torso->positions[ti * 3u];
         const float atx = std::fabs(tx);
-        if (atx > 0.175f * h_scale) continue;
-        if (atx < 0.088f * h_scale && ty >= neck_y_min - 0.048f * h_scale) {
+        if (atx < 0.088f * h_scale) {
           const float nw = smoothstep01(neck_y_min - 0.048f * h_scale, neck_y_min + 0.006f * h_scale, ty) *
                            (1.0f - smoothstep01(0.068f * h_scale, 0.088f * h_scale, atx));
           const float dx_slim = -tx * (0.135f * nw);
           live_torso->positions[ti * 3u] += dx_slim;
           if (live_sat_torso) live_sat_torso->positions[ti * 3u] += dx_slim;
         }
-        // Concave feminine upper-trapezius ridge drop (`|x| = 54..165 mm`, strictly upper-shoulder cap `n.y > 0.25`)
-        const float tny = (live_torso->normals.size() == live_torso->positions.size())
-                              ? live_torso->normals[ti * 3u + 1u]
-                              : 0.5f;
-        const float trap_w = smoothstep01(0.052f * h_scale, 0.082f * h_scale, atx) *
-                             (1.0f - smoothstep01(0.125f * h_scale, 0.168f * h_scale, atx)) *
-                             smoothstep01(neck_y_min - 0.105f * h_scale, neck_y_min - 0.032f * h_scale, ty) *
-                             (1.0f - smoothstep01(neck_y_min - 0.010f * h_scale, neck_y_min + 0.022f * h_scale, ty)) *
-                             smoothstep01(0.18f, 0.65f, tny);
-        if (trap_w > 1e-4f) {
-          const float dy_trap = -0.0075f * trap_w * h_scale;
-          live_torso->positions[ti * 3u + 1u] += dy_trap;
-          if (live_sat_torso) live_sat_torso->positions[ti * 3u + 1u] += dy_trap;
-        }
       }
+      // Apply identical trapezius-shoulder drop across BOTH Torso AND Limb skin/SAT so the acromioclavicular
+      // partition seam (`|x| = 130..149 mm`) remains 0.000 mm watertight with ZERO black triangle slits!
+      apply_trap_drop(live_torso);
+      apply_trap_drop(live_sat_torso);
+      apply_trap_drop(live_limbs);
+      apply_trap_drop(live_sat_limbs);
     }
     // Extract upper-neck triangles of `Skin_IntegumentTorso` for EXACT closest-point-on-triangle collar welding!
     // Snapping `Skin_HeadFace` boundary rings onto continuous torso triangles (instead of discrete torso vertices)
@@ -165,9 +183,9 @@ void FaceHeadState::weld_neck_collar() {
           }
         }
         if (best_d2 < 0.036f * 0.036f) {
-          // Phase H49 Zero-Gap Tucked Collar Lip (`v216` right-profile audit: tucks the open boundary rim -0.25 mm cleanly
-          // INSIDE the solid unshrunk `Skin_IntegumentTorso` cylinder so ZERO triangle-chord gap opens into dark neck!)
-          const V3 seated = best_tp - best_tn * (0.00025f * h_scale);
+          // Phase H49/H51 Zero-Seam 360-deg Collar Lip: flush 0.00 mm seating all around the neck eliminates BOTH
+          // the front collar shadow crease AND the dark posterior/lateral nape hairline crack (`v220_hero09_right_profile`!)
+          const V3 seated = best_tp;
           matches.push_back({pts[i], seated - pts[i], best_tn});
           collar_nrm_matches.push_back({seated, best_tn, best_ja, best_jb, best_wa});
         }

@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "anatomy/extremity_atlas.h"
@@ -466,7 +467,39 @@ ExtremityBuildResult attach_extremities_to_skeleton(
     const bool limb_has_j = (live_limbs->vertex_joint_id.size() == lnv &&
                              live_limbs->vertex_joint_id_b.size() == lnv &&
                              live_limbs->vertex_joint_w_a.size() == lnv);
-    struct LimbCand { V3 pos; V3 nrm; uint8_t jid_a; uint8_t jid_b; float jw_a; bool has_j; };
+    // Extract actual open wrist & ankle boundary loops of `Skin_IntegumentLimbs` so `Skin_Hands` & `Skin_Feet`
+    // weld 0.000 mm edge-to-edge onto the open sleeve rim (kills protruding hollow wrist flange bars in `v220`!)
+    std::vector<uint8_t> limb_open_v(lnv, 0u);
+    std::vector<std::pair<uint32_t, uint32_t>> limb_open_edges;
+    {
+      std::vector<uint64_t> ledges;
+      ledges.reserve(live_limbs->indices.size());
+      auto push_le = [&](uint32_t u, uint32_t v) {
+        const uint32_t a = std::min(u, v), b = std::max(u, v);
+        ledges.push_back((static_cast<uint64_t>(a) << 32u) | static_cast<uint64_t>(b));
+      };
+      for (size_t t = 0u; t + 2u < live_limbs->indices.size(); t += 3u) {
+        push_le(live_limbs->indices[t], live_limbs->indices[t + 1u]);
+        push_le(live_limbs->indices[t + 1u], live_limbs->indices[t + 2u]);
+        push_le(live_limbs->indices[t + 2u], live_limbs->indices[t]);
+      }
+      std::sort(ledges.begin(), ledges.end());
+      for (size_t e = 0u; e < ledges.size();) {
+        size_t e2 = e + 1u;
+        while (e2 < ledges.size() && ledges[e2] == ledges[e]) ++e2;
+        if (e2 - e == 1u) {
+          const uint32_t a = static_cast<uint32_t>(ledges[e] >> 32u);
+          const uint32_t b = static_cast<uint32_t>(ledges[e] & 0xFFFFFFFFu);
+          if (a < lnv && b < lnv) {
+            limb_open_v[a] = 1u;
+            limb_open_v[b] = 1u;
+            limb_open_edges.emplace_back(a, b);
+          }
+        }
+        e = e2;
+      }
+    }
+    struct LimbCand { V3 pos; V3 nrm; uint8_t jid_a; uint8_t jid_b; float jw_a; bool has_j; bool is_open; };
     for (uint8_t pid = 0u; pid < 4u; ++pid) {
       const bool is_left = (pid == 0u || pid == 2u);
       const bool is_hand = (pid <= 1u);
@@ -486,6 +519,7 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       const float pad_x = 0.085f * h_scale;
       const float pad_y = 0.055f * h_scale;
       std::vector<LimbCand> limb_cands;
+      std::vector<int32_t> limb_to_cand(lnv, -1);
       for (size_t j = 0; j < lnv; ++j) {
         const V3 lp{live_limbs->positions[j * 3u], live_limbs->positions[j * 3u + 1u], live_limbs->positions[j * 3u + 2u]};
         if (is_left ? (lp.x < -0.02f) : (lp.x > 0.02f)) continue;
@@ -494,13 +528,20 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         const V3 ln = limb_has_n
                           ? V3{live_limbs->normals[j * 3u], live_limbs->normals[j * 3u + 1u], live_limbs->normals[j * 3u + 2u]}
                           : V3{0.0f, 0.0f, 0.0f};
+        limb_to_cand[j] = static_cast<int32_t>(limb_cands.size());
         limb_cands.push_back({lp, ln,
                               limb_has_j ? live_limbs->vertex_joint_id[j] : uint8_t{0},
                               limb_has_j ? live_limbs->vertex_joint_id_b[j] : uint8_t{0},
                               limb_has_j ? live_limbs->vertex_joint_w_a[j] : 1.0f,
-                              limb_has_j});
+                              limb_has_j, limb_open_v[j] != 0u});
       }
       if (limb_cands.empty()) continue;
+      std::vector<std::pair<size_t, size_t>> local_open_edges;
+      for (const auto& [ea, eb] : limb_open_edges) {
+        const int32_t ca = limb_to_cand[ea];
+        const int32_t cb = limb_to_cand[eb];
+        if (ca >= 0 && cb >= 0) local_open_edges.emplace_back(static_cast<size_t>(ca), static_cast<size_t>(cb));
+      }
 
       // Stage 1: Rigid cuff centroid follow so the entire hand/foot tracks live wrist/ankle shifts without wrist pinching!
       V3 atlas_cuff_ctr{};
@@ -510,9 +551,19 @@ ExtremityBuildResult attach_extremities_to_skeleton(
       V3 limb_ring_sum{};
       size_t limb_ring_cnt = 0u;
       for (const auto& lc : limb_cands) {
-        if (std::fabs(lc.pos.y - atlas_cuff_ctr.y) <= 0.032f * h_scale) {
+        if (lc.is_open && std::fabs(lc.pos.y - atlas_cuff_ctr.y) <= 0.042f * h_scale) {
           limb_ring_sum = limb_ring_sum + lc.pos;
           ++limb_ring_cnt;
+        }
+      }
+      if (limb_ring_cnt < 6u) {
+        limb_ring_sum = {};
+        limb_ring_cnt = 0u;
+        for (const auto& lc : limb_cands) {
+          if (std::fabs(lc.pos.y - atlas_cuff_ctr.y) <= 0.032f * h_scale) {
+            limb_ring_sum = limb_ring_sum + lc.pos;
+            ++limb_ring_cnt;
+          }
         }
       }
       if (limb_ring_cnt >= 6u) {
@@ -529,27 +580,52 @@ ExtremityBuildResult attach_extremities_to_skeleton(
         atlas_cuff_ctr = atlas_cuff_ctr + rigid_shift;
       }
 
-      // Stage 2: Exact 0.00 mm per-vertex cuff position, normal & joint-weight weld onto live `Skin_IntegumentLimbs`
-      // (eliminates wrist shadow step & prevents seam cracking under 88-deg clipboard elbow/wrist flexion!)
+      // Stage 2: Exact 0.00 mm continuous open-boundary-edge cuff position, normal & joint-weight weld onto
+      // live `Skin_IntegumentLimbs` wrist/ankle open rim (kills overhanging dark wrist rim flaps & cracks!)
       struct Match { V3 pos; V3 delta; V3 nrm; uint8_t jid_a; uint8_t jid_b; float jw_a; bool has_j; };
       std::vector<Match> matches;
       matches.reserve(cuff_ids.size());
       for (uint32_t ci : cuff_ids) {
         float best_d2 = 1e9f;
+        V3 best_p{};
+        V3 best_n{};
         size_t best_idx = 0u;
-        for (size_t li = 0; li < limb_cands.size(); ++li) {
-          const V3 diff = limb_cands[li].pos - pts[ci];
+        bool matched_edge = false;
+        for (const auto& [ca, cb] : local_open_edges) {
+          const V3 pa = limb_cands[ca].pos;
+          const V3 pb = limb_cands[cb].pos;
+          const V3 ab = pb - pa;
+          const float ab2 = dot3(ab, ab);
+          const float t_e = (ab2 > 1e-10f) ? clamp01(dot3(pts[ci] - pa, ab) / ab2) : 0.0f;
+          const V3 q = pa + ab * t_e;
+          const V3 diff = q - pts[ci];
           const float d2 = dot3(diff, diff);
-          if (d2 < best_d2) { best_d2 = d2; best_idx = li; }
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            best_p = q;
+            best_n = norm3(limb_cands[ca].nrm * (1.0f - t_e) + limb_cands[cb].nrm * t_e);
+            best_idx = (t_e < 0.5f) ? ca : cb;
+            matched_edge = true;
+          }
         }
-        if (best_d2 < 0.042f * 0.042f) {
+        if (!matched_edge || best_d2 > 0.032f * 0.032f) {
+          for (size_t li = 0; li < limb_cands.size(); ++li) {
+            const V3 diff = limb_cands[li].pos - pts[ci];
+            const float d2 = dot3(diff, diff);
+            if (d2 < best_d2) {
+              best_d2 = d2;
+              best_p = limb_cands[li].pos;
+              best_n = limb_cands[li].nrm;
+              best_idx = li;
+            }
+          }
+        }
+        if (best_d2 < 0.062f * 0.062f) {
           const auto& lc = limb_cands[best_idx];
-          // Seat wrist/ankle cuff smoothly (+0.28 mm) along outward limb normal so curved forearm facets
-          // NEVER create a recessed self-shadow crack across the wrist in Random-Walk SSS!
-          const V3 seated_pos = (limb_has_n && len3(lc.nrm) > 0.5f)
-                                    ? (lc.pos + norm3(lc.nrm) * (0.00028f * h_scale))
-                                    : lc.pos;
-          matches.push_back({pts[ci], seated_pos - pts[ci], lc.nrm, lc.jid_a, lc.jid_b, lc.jw_a, lc.has_j});
+          const V3 seated_pos = (limb_has_n && len3(best_n) > 0.5f)
+                                    ? (best_p + norm3(best_n) * (0.00010f * h_scale))
+                                    : best_p;
+          matches.push_back({pts[ci], seated_pos - pts[ci], best_n, lc.jid_a, lc.jid_b, lc.jw_a, lc.has_j});
         }
       }
       if (!matches.empty()) {

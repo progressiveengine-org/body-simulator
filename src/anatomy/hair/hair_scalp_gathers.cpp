@@ -47,10 +47,13 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const float lock_len = (0.168f + 0.052f * center_w + 0.068f * rand01(lseed + 3u)) * h_scale;
       const float t_len = lock_len * (0.82f + 0.30f * rand01(seed + 3u));
       const float lock_flare = (0.011f + 0.012f * rand01(lseed + 4u)) * h_scale;
-      const bool right_peek = (lock_id < 5u);
+      const bool right_peek = (lock_id < 7u);
+      const bool left_peek  = (lock_id >= 7u && lock_id < 10u);
       const float lock_x_bias = right_peek
-                                    ? ((0.016f + 0.016f * rand01(lseed + 8u)) * h_scale)
-                                    : (rand_signed(lseed + 8u) * 0.018f * h_scale);
+                                    ? ((0.042f + 0.026f * rand01(lseed + 8u)) * h_scale)
+                                    : (left_peek
+                                           ? ((-0.024f - 0.018f * rand01(lseed + 8u)) * h_scale)
+                                           : (rand_signed(lseed + 8u) * 0.020f * h_scale));
       const float lock_wave_ph = rand01(lseed + 5u) * 2.0f * kPi;
       const float lock_wave_freq = 2.60f + 1.25f * rand01(lseed + 11u);
       const float lock_wave_amp = (0.0185f + 0.0105f * rand01(lseed + 6u)) * h_scale;
@@ -65,7 +68,7 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
         // Phase H50 Posterior Vest-Clearance Cascade (`v219_hannah_back_audit.png` fix: clears the back of Hannah's navy
         // trauma vest by -28 mm for `u > 0.30` so the full tapered V-feathered ponytail hangs freely outside the vest!)
         const float z_out = -(0.052f * std::pow(u, 0.42f) + 0.036f * std::pow(u, 1.35f)) * h_scale +
-                            (right_peek ? (0.020f * std::pow(u, 1.38f) * h_scale) : 0.0f);
+                            (right_peek ? (0.038f * std::pow(u, 1.25f) * h_scale) : 0.0f);
         const float belly = std::sin(std::min(1.0f, u * 1.25f) * 0.5f * kPi) * (1.0f - 0.58f * smoothstep01(0.42f, 1.0f, u));
         const float tip_pinch = tail_fly ? (0.45f + 0.75f * u) : (0.35f + 0.65f * std::sin(u * kPi * 0.88f) * (1.0f - 0.82f * smoothstep01(0.45f, 1.0f, u)));
         const float wave_x = std::sin(u * lock_wave_freq * kPi + lock_wave_ph) * lock_wave_amp * smoothstep01(0.12f, 0.64f, u) +
@@ -562,6 +565,50 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           emit_native_hair_curve(
               scalp_mesh, wisp_sp, (0.000048f + 0.000028f * rand01(fseed + 5u)) * shaft_scale * h_scale,
               f_mat, 4u, 4u, 1.0f, 0.74f, 0.98f, rand_signed(fseed + 6u) * 0.14f);
+        }
+
+        // Phase H51 Iconic Hannah Face-Framing Airy Pendulous Tendrils below BOTH ears (`head_transparent_background_2k.png`!):
+        // Delicate golden blonde ribbons & stray arcs sweeping softly past the earlobes beside jaw & neck in front view!
+        if (!side_temp_v.empty()) {
+          constexpr int kLooseTendrils = 9;
+          for (int lt = 0; lt < kLooseTendrils; ++lt) {
+            const uint32_t lseed = 0x8A31u + static_cast<uint32_t>((side * 64 + lt) * 2654435761u);
+            const uint32_t vi = side_temp_v[(static_cast<size_t>(lt) * 747796405u + 13u) % side_temp_v.size()];
+            const V3 r0 = collider.push_outside(f_pos[vi] + V3{s * 0.0020f * h_scale, -0.004f * h_scale, -0.006f * h_scale}, 0.0008f * h_scale);
+            const float drop_l = (0.095f + 0.055f * rand01(lseed + 1u)) * h_scale;
+            const float out_l  = (0.010f + 0.015f * rand01(lseed + 2u)) * h_scale;
+            const float ph_l   = rand01(lseed + 3u) * 2.0f * kPi;
+            wisp_sp.clear();
+            constexpr int kLT = 10;
+            for (int k = 0; k <= kLT; ++k) {
+              const float u = static_cast<float>(k) / static_cast<float>(kLT);
+              const float sway = std::sin(u * 1.45f * kPi + ph_l) * 0.0065f * u * h_scale;
+              V3 q = r0 + V3{
+                  s * (out_l * std::sin(std::min(1.0f, u * 1.15f) * kPi * 0.72f) - 0.008f * u * u * h_scale) + sway,
+                  -drop_l * std::pow(u, 1.06f),
+                  -0.022f * std::pow(u, 0.85f) * h_scale + 0.010f * std::sin(u * kPi) * h_scale,
+              };
+              if (u < 0.55f) q = deflect_around_auricles(q);
+              if (q.y > head_c.y - 0.12f * h_scale) q = collider.push_outside(q, (0.0018f + 0.0025f * u) * h_scale);
+              wisp_sp.push_back(q);
+            }
+            const uint8_t l_mat = pick_strand_mat(lseed, r0, false);
+            for (int sf = 0; sf < 5; ++sf) {
+              const uint32_t sfs = lseed ^ static_cast<uint32_t>((sf + 1) * 3266489917u);
+              std::vector<V3> lsp = wisp_sp;
+              const float dx_j = rand_signed(sfs + 1u) * 0.0028f * h_scale;
+              const float dz_j = rand_signed(sfs + 2u) * 0.0024f * h_scale;
+              for (size_t k = 1u; k < lsp.size(); ++k) {
+                const float uk = static_cast<float>(k) / static_cast<float>(lsp.size() - 1u);
+                lsp[k].x += dx_j * uk;
+                lsp[k].z += dz_j * uk;
+              }
+              emit_native_hair_curve(
+                  scalp_mesh, lsp, (0.000042f + 0.000024f * rand01(sfs + 3u)) * shaft_scale * h_scale,
+                  l_mat, 4u, 3u, 0.80f, 0.68f, 0.96f, rand_signed(sfs + 4u) * 0.14f);
+            }
+            ++res.scalp_strands;
+          }
         }
       }
     }

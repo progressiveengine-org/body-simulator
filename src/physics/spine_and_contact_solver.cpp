@@ -685,14 +685,18 @@ bool fill_named_body_pose(
   if (preset_name == "standing" || preset_name == "neutral") return true;
   if (preset_name == "standing_relaxed" || preset_name == "hannah_swimsuit_front") {
     // Natural relaxed upright studio stance matching `front_body_swimsuit_2k.png` 1:1:
-    // level chin tuck (+2.4 deg), relaxed arms resting cleanly beside hips with ZERO elbow Y-twist wrist shear
-    // and ZERO collision-guard hip clash!
-    out_euler_deg[3]  = { 1.1f,   0.0f,  0.0f};
-    out_euler_deg[4]  = { 1.3f,   0.0f,  0.0f};
-    out_euler_deg[8]  = { 1.5f, -14.0f, -2.5f};   // Left arm relaxed cleanly alongside left hip
-    out_euler_deg[9]  = { 1.5f,  14.0f,  2.5f};   // Right arm relaxed cleanly alongside right hip
-    out_euler_deg[10] = {-4.5f,   0.0f,  0.0f};   // Zero single-joint elbow twist -> smooth intact forearms & wrists!
+    // level chin tuck (+4.4 deg total -> eyes straight into lens), softly sloped feminine shoulders,
+    // relaxed arms hanging closely beside hips with palms turned naturally inward (ZERO elbow Y-twist shear!)
+    out_euler_deg[3]  = { 2.0f,   0.0f,  0.0f};
+    out_euler_deg[4]  = { 2.4f,   0.0f,  0.0f};
+    out_euler_deg[6]  = { 0.0f,   0.0f, -3.2f};   // Gentle natural feminine left shoulder drop
+    out_euler_deg[7]  = { 0.0f,   0.0f,  3.2f};   // Gentle natural feminine right shoulder drop
+    out_euler_deg[8]  = { 1.5f, -24.0f, -4.5f};   // Left arm relaxed closely alongside hip, palm inward
+    out_euler_deg[9]  = { 1.5f,  24.0f,  4.5f};   // Right arm relaxed closely alongside hip, palm inward
+    out_euler_deg[10] = {-4.5f,   0.0f,  0.0f};   // Zero single-joint elbow twist -> smooth intact forearms!
     out_euler_deg[11] = {-4.5f,   0.0f,  0.0f};
+    out_euler_deg[12] = { 0.0f, -12.0f,  0.0f};   // Natural inward palm face toward left thigh
+    out_euler_deg[13] = { 0.0f,  12.0f,  0.0f};   // Natural inward palm face toward right thigh
     return true;
   }
   if (preset_name == "squat" || preset_name == "ergonomic_squat") {

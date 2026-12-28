@@ -70,9 +70,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
     const V3 gaze = norm3({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
     const V3 right_g = norm3(cross3(up_ref, gaze));
     const V3 up_g = norm3(cross3(gaze, right_g));
-    // Phase H35/H42/H45/H47 Seat eyeball centered & flush against eyelids (`+0.90 mm Y, +2.45 mm Z` -> eliminates black
-    // lower/corner socket ring in `v215_hannah_eyebrow_eye_vs_2k_crop` & locks iris vertically 1:1 to REF!)
-    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00035f * st_scale, 0.00090f * st_scale, 0.00245f * st_scale};
+    // Phase H51 True Flush Globe Seat (`+3.85 mm Z`, `+0.35 mm Y` -> places sclera apex at `dz = +16.3 mm` right
+    // against BFAC0001 eyelid rims `+16.0..+16.9 mm`, 100% eliminating the 3 mm dark eye-socket cave in `v219`!)
+    const V3 ec = eye_ctrs[static_cast<size_t>(si)] + V3{s * 0.00035f * st_scale, 0.00035f * st_scale, 0.00385f * st_scale};
 
     // 1. Gullstrand Eyeball Globe (Recessed Anterior-Chamber Iris Plane + Moist Sclera)
     //    Store normalized radial iris coordinate `fr` in `vertex_ao` AND exact azimuthal-equidistant optical UV
@@ -137,8 +137,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float scl_seal = 1.0f + 0.12f * med_w + 0.085f * lat_w;
         const V3 p_scl = ec + right_g * (sth * cph * r_globe * scl_seal) +
                          up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + (0.00045f * med_w + 0.00030f * lat_w) * st_scale);
-        const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs) - 0.16f * lat_w;
-        const uint8_t ao_sc = static_cast<uint8_t>(std::clamp(std::lround(lid_ao * 244.0f), 148L, 250L));
+        const float lid_ao = 1.0f - 0.14f * clamp01(sph) * (1.0f - fs) - 0.06f * lat_w;
+        const uint8_t ao_sc = static_cast<uint8_t>(std::clamp(std::lround(lid_ao * 250.0f), 192L, 254L));
         push_v(p_scl, dir, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_sc,
                0.5f + r_uv * cph, 0.5f + r_uv * sph);
       }
@@ -318,7 +318,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kMU);  // 0 medial -> 1 lateral
         const float x_off = s * (-0.0098f + 0.0190f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_off = (-0.00335f - 0.00145f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float y_off = (-0.00445f - 0.00105f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
         const float z_off = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_off * y_off)) + 0.00042f * st_scale;
         const V3 mc = ec + V3{x_off, y_off, z_off};
         const float mr = (0.00008f + 0.00034f * arc) * st_scale;
@@ -353,7 +353,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
         const float x_off = s * (-0.0124f + 0.0244f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (-0.00305f - 0.00142f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float y_back = (-0.00435f - 0.00105f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
         const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + 0.00038f * st_scale;
         const float shelf_d = (0.00245f + 0.00060f * arc) * (0.72f + 0.28f * arc) * st_scale;
@@ -389,7 +389,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float u = static_cast<float>(iu) / static_cast<float>(kUWU);
         const float x_off = s * (-0.0104f + 0.0208f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (0.0039f + 0.0017f * arc) * st_scale - up_lid_drop * (0.40f + 0.60f * arc);
+        const float y_back = (0.00465f + 0.00155f * arc) * st_scale - up_lid_drop * (0.40f + 0.60f * arc);
         const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
         const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + 0.00022f * st_scale;
         const float shelf_d = (0.00125f + 0.00055f * arc) * (0.20f + 0.80f * arc) * st_scale;
@@ -482,11 +482,11 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kOSeg);
           const float cph = std::cos(ph), sph = std::sin(ph);
           const V3 dir = norm3({sth * cph, sth * sph, cth});
-          // Phase H34/K21 Luminous Sclera Shadowing: soft natural upper-lid overhang only; keeps lower & canthal sclera bright!
-          const float up_sh = smoothstep01(0.08f, 0.64f, sph) * smoothstep01(0.22f, 0.76f, fr);
-          const float lo_sh = smoothstep01(-0.32f, -0.86f, sph) * smoothstep01(0.56f, 0.95f, fr) * 0.12f;
-          const float canth_sh = std::pow(std::fabs(cph), 2.8f) * smoothstep01(0.54f, 0.96f, fr) * 0.14f;
-          const float sh = clamp01(std::max(up_sh * 0.78f, std::max(lo_sh, canth_sh)));
+          // Phase H51 Luminous Living Sclera Shadowing: subtle upper-lid rim shadow ONLY (`0.36`), zero dark canthal veil!
+          const float up_sh = smoothstep01(0.18f, 0.72f, sph) * smoothstep01(0.32f, 0.82f, fr);
+          const float lo_sh = smoothstep01(-0.42f, -0.90f, sph) * smoothstep01(0.66f, 0.96f, fr) * 0.04f;
+          const float canth_sh = std::pow(std::fabs(cph), 3.2f) * smoothstep01(0.64f, 0.96f, fr) * 0.05f;
+          const float sh = clamp01(std::max(up_sh * 0.36f, std::max(lo_sh, canth_sh)));
           const uint8_t sh_u8 = static_cast<uint8_t>(std::clamp(std::lround(sh * 255.0f), 0L, 255L));
           push_v(ec + dir * r_occ + V3{0.0f, 0.0f, c_l}, dir,
                  static_cast<uint8_t>(BoneMaterialKind::EyeOcclusionShell), sh_u8);
