@@ -275,7 +275,7 @@ ClothShaderUniforms evaluate_cloth_shader_uniforms(CharacterOutfitPreset preset)
       u.cloth_color0 = {0.045f, 0.048f, 0.052f, 0.34f};  // Black/white skate sneakers & varsity sock stripes
       u.cloth_color1 = {0.90f, 0.89f, 0.86f, 0.72f};     // Crisp sunlit white 2x2 ribbed tie-front cotton halter top + socks
       u.cloth_color2 = {0.088f, 0.178f, 0.315f, 0.62f};  // Phase K16 Richer stone-washed indigo denim shorts (Ref 1!)
-      u.cloth_color3 = {0.92f, 0.91f, 0.88f, 0.24f};     // White laces & central keyhole bow-tie cords
+      u.cloth_color3 = {0.74f, 0.69f, 0.61f, 0.28f};     // Phase K21 Warm oatmeal-suede Vans canvas uppers (white laces pop!)
       break;
     case CharacterOutfitPreset::KiraCargoMiniSkirt:
       u.cloth_color0 = {0.72f, 0.67f, 0.58f, 0.38f};     // Light oatmeal-cream open cropped zip hoodie

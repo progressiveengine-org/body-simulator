@@ -187,7 +187,7 @@ void trace_single_path(
         const float sun_glint = smoothstep01(0.955f, 0.992f, dot3(ray.dir, norm3({-0.46f, 0.34f, 0.82f})));
         eye_sky = 0.14f + (1.35f * cloud_break + 5.8f * sun_glint) * sky_hor;
       }
-      const float bg_sky_lift = (bounce == 0 && opt.env_preset == PtEnvPreset::SkateparkKira) ? 2.45f : 1.0f;
+      const float bg_sky_lift = (bounce == 0 && opt.env_preset == PtEnvPreset::SkateparkKira) ? 1.25f : 1.0f;
       const float env_scale = prev_was_eye_spec ? eye_sky : ((bounce == 0 || prev_was_specular) ? bg_sky_lift : 0.72f);
       const V3 env_tint = (bounce == 0 && opt.env_preset == PtEnvPreset::SkateparkKira) ? V3{0.96f, 1.00f, 1.05f} : V3{1.0f, 1.0f, 1.0f};
       const V3 env_c = throughput * env * env_tint * env_scale;

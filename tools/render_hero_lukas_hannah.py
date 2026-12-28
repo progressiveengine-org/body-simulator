@@ -137,7 +137,7 @@ def main() -> int:
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
         ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.22", "--gaze-camera",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.34", "--gaze-camera",
                        "--yaw", "0", "--pitch", "1", "--cam-y", "0.696", "--cam-z", "0.05",
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
         ("kira_portrait", "06 Kira Neumann Skatepark Halter Portrait (Ref K1, 3:4)",

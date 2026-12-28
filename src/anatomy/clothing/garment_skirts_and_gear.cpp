@@ -431,13 +431,15 @@ void emit_footwear_variant(
       }
     };
 
-    // Phase K14 Classic Cream-Canvas Low-Top Skate Sneakers (Vans-style: crisp white vulcanized foxing over caramel gum outsole,
-    // rounded cream-canvas toe box — kills pointy brown birch-wood elf slipper toe-cap!)
+    // Phase K14/K21 Classic Vans Old Skool Low-Top Skate Sneakers: full 2.0 cm caramel gum-rubber vulcanized foxing
+    // sidewall (`is_gum_sole_skate`), smooth ellipsoidal oatmeal-canvas toe dome (ZERO fat cylinder barrel / flat cap!),
+    // and 5 crisp white criss-cross X-laces sitting proudly on top of the vamp!
     const uint32_t sb = static_cast<uint32_t>(dst.positions.size() / 3u);
-    eval_ring(y_ground, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.04f, 0.18f, is_gum_sole_skate ? 0.875f : 0.44f, tread_mat);
-    eval_ring(y_ground + 0.007f * h_scale, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.05f, 0.18f,
+    eval_ring(y_ground, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.04f, 0.18f, is_gum_sole_skate ? 0.874f : 0.44f, tread_mat);
+    eval_ring(y_ground + 0.009f * h_scale, z1 + 0.002f * h_scale, z0 - 0.002f * h_scale, 1.05f, 0.18f,
               is_gum_sole_skate ? 0.878f : 0.88f, is_gum_sole_skate ? tread_mat : midsole_mat);
-    eval_ring(y_sole, z1, z0, 1.03f, 0.18f, 0.92f, static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt));
+    eval_ring(y_sole, z1 + 0.001f * h_scale, z0 - 0.001f * h_scale, 1.04f, 0.18f,
+              is_gum_sole_skate ? 0.882f : 0.92f, is_gum_sole_skate ? tread_mat : static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt));
     for (int r = 0; r < 2; ++r) {
       for (int s = 0; s < kS; ++s) {
         const uint32_t sn = static_cast<uint32_t>((s + 1) % kS);
@@ -456,16 +458,16 @@ void emit_footwear_variant(
       dst.indices.push_back(ctr_b); dst.indices.push_back(sb + sn); dst.indices.push_back(sb + static_cast<uint32_t>(s));
     }
 
-    // 2. Low-cut sneaker upper + dome toebox + padded heel collar + 4 crisp laces!
+    // 2. Low-cut sneaker upper + smooth ellipsoidal toebox dome + padded heel collar + 5 crisp criss-cross X-laces!
     constexpr int kR = 8;
     const uint32_t ub = static_cast<uint32_t>(dst.positions.size() / 3u);
     for (int r = 0; r <= kR; ++r) {
       const float v = static_cast<float>(r) / static_cast<float>(kR);
       const float y = y_sole + (y_cuff - y_sole) * v;
-      const float vamp = smoothstep01(0.28f, 0.85f, v);
-      const float z_f = z1 - (z1 - (z0 + 0.138f * h_scale)) * vamp;
+      const float vamp = smoothstep01(0.24f, 0.86f, v);
+      const float z_f = z1 - (z1 - (z0 + 0.132f * h_scale)) * vamp;
       const float z_b = z0 + 0.008f * h_scale * v;
-      eval_ring(y, z_f, z_b, 1.02f - 0.10f * v, 0.25f * (1.0f - vamp) + 0.10f * vamp, 0.80f + 0.14f * v, upper_mat);
+      eval_ring(y, z_f, z_b, 1.01f - 0.11f * v, 0.24f * (1.0f - vamp) + 0.10f * vamp, 0.80f + 0.14f * v, upper_mat);
     }
     for (int r = 0; r < kR; ++r) {
       for (int s = 0; s < kS; ++s) {
@@ -478,22 +480,50 @@ void emit_footwear_variant(
         dst.indices.push_back(a0); dst.indices.push_back(b1); dst.indices.push_back(a1);
       }
     }
-    // Phase K14/K18 Rounded Cream-Canvas Forefoot Vamp & Raised Instep Tongue (encloses dorsal foot cleanly, zero skin poke!)
-    const V3 tp0{cx, y_sole + 0.054f * h_scale, z0 + 0.120f * h_scale};
-    const V3 tp1{cx, y_sole + 0.022f * h_scale, z1 - 0.005f * h_scale};
-    emit_cylinder(dst, tp0, tp1, rx * 0.96f, rx * 0.80f, 16, true, upper_mat, j_foot, 0.90f);
-    // Raised canvas tongue + 5 crisp criss-cross white cotton shoelaces sitting proudly on top of vamp!
-    emit_box(dst, {cx, y_sole + 0.056f * h_scale, z0 + 0.146f * h_scale},
+    // Phase K21 True Smooth Rounded Ellipsoidal Vamp & Toe-Cap Dome (replaces flat-capped cylinder barrel!)
+    {
+      constexpr int kDU = 8, kDV = 14;
+      const float dz_mid = z0 + 0.112f * h_scale;
+      const float dz_len = std::max(0.065f * h_scale, (z1 - 0.001f * h_scale) - dz_mid);
+      const uint32_t db = static_cast<uint32_t>(dst.positions.size() / 3u);
+      for (int iu = 0; iu <= kDU; ++iu) {
+        const float u = static_cast<float>(iu) / static_cast<float>(kDU);  // 0 instep -> 1 rounded toe tip
+        const float pz = dz_mid + dz_len * u;
+        const float w_u = rx * (0.94f - 0.20f * u * u) * std::sqrt(std::max(0.03f, 1.0f - std::pow(std::max(0.0f, (u - 0.52f) / 0.48f), 2.0f)));
+        const float h_u = (0.056f * (1.0f - 0.66f * std::pow(u, 0.85f))) * std::sqrt(std::max(0.02f, 1.0f - u * u * 0.94f)) * h_scale;
+        for (int iv = 0; iv <= kDV; ++iv) {
+          const float ang = kPi * static_cast<float>(iv) / static_cast<float>(kDV);  // 0 (+X) -> pi (-X) arch over top
+          const float px = cx + std::cos(ang) * w_u;
+          const float py = y_sole + 0.002f * h_scale + std::sin(ang) * h_u;
+          const V3 nrm = norm3({std::cos(ang) * 0.65f, std::sin(ang) * 0.90f, 0.35f * u});
+          push_vert(dst, {px, py, pz}, nrm, upper_mat, j_foot, 0.88f + 0.06f * std::sin(ang));
+        }
+      }
+      for (int iu = 0; iu < kDU; ++iu) {
+        for (int iv = 0; iv < kDV; ++iv) {
+          const uint32_t a0 = db + static_cast<uint32_t>(iu * (kDV + 1) + iv);
+          const uint32_t a1 = a0 + 1u;
+          const uint32_t b0 = db + static_cast<uint32_t>((iu + 1) * (kDV + 1) + iv);
+          const uint32_t b1 = b0 + 1u;
+          dst.indices.push_back(a0); dst.indices.push_back(a1); dst.indices.push_back(b1);
+          dst.indices.push_back(a0); dst.indices.push_back(b1); dst.indices.push_back(b0);
+        }
+      }
+    }
+    // Padded canvas tongue + 5 crisp criss-cross white cotton shoelaces sitting proudly PROUD on top of vamp!
+    emit_box(dst, {cx, y_sole + 0.058f * h_scale, z0 + 0.132f * h_scale},
              {1, 0, 0}, {0, 0.72f, 0.69f}, {0, -0.69f, 0.72f},
-             {rx * 0.42f, 0.026f * h_scale, 0.006f * h_scale}, upper_mat, j_foot, 0.92f);
+             {rx * 0.40f, 0.024f * h_scale, 0.005f * h_scale}, upper_mat, j_foot, 0.92f);
+    const uint8_t lace_mat = is_gum_sole_skate ? static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt) : accent_mat;
     for (int li = 0; li < 5; ++li) {
       const float t = static_cast<float>(li) / 4.0f;
-      const float ly = y_sole + (0.040f + 0.028f * t) * h_scale;
-      const float lz = (z0 + 0.172f * h_scale) - t * 0.042f * h_scale;
-      const float lw = rx * (0.48f - 0.05f * t);
-      const uint8_t lace_mat = is_gum_sole_skate ? static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt) : accent_mat;
-      emit_cylinder(dst, {cx - lw, ly, lz}, {cx + lw, ly + 0.003f * h_scale, lz - 0.003f * h_scale},
-                    0.0024f * h_scale, 0.0024f * h_scale, 6, true, lace_mat, j_foot, 0.95f);
+      const float ly = y_sole + (0.036f + 0.028f * t) * h_scale;
+      const float lz = (z1 - 0.046f * h_scale) - t * 0.052f * h_scale;
+      const float lw = rx * (0.48f - 0.04f * t);
+      emit_cylinder(dst, {cx - lw, ly, lz}, {cx + lw, ly + 0.005f * h_scale, lz - 0.006f * h_scale},
+                    0.0028f * h_scale, 0.0028f * h_scale, 6, true, lace_mat, j_foot, 0.96f);
+      emit_cylinder(dst, {cx + lw, ly, lz}, {cx - lw, ly + 0.005f * h_scale, lz - 0.006f * h_scale},
+                    0.0028f * h_scale, 0.0028f * h_scale, 6, true, lace_mat, j_foot, 0.96f);
     }
   }
 }

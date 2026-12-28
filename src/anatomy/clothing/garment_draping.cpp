@@ -452,7 +452,7 @@ void append_draped_garment(
     // anatomical sub-pubic crotch fork (`0.785` trousers, `0.792` cutoff shorts) so Hannah's white scrub trousers,
     // Lukas's jeans & Kira's denim shorts form two distinct thigh legs instead of a solid unsplit skirt/apron!
     if (gs.is_lower_garment) {
-      const float y_fork = gs.frayed_denim_hem ? 0.798f : 0.795f;
+      const float y_fork = gs.frayed_denim_hem ? 0.786f : 0.788f;
       const float y_avg = (sub.pos[a].y + sub.pos[b].y + sub.pos[c].y) / (3.0f * h_scale);
       if (y_avg < y_fork) {
         const bool any_l = is_left_leg_j(sub.jid_a[a]) || is_left_leg_j(sub.jid_a[b]) || is_left_leg_j(sub.jid_a[c]);
@@ -611,11 +611,11 @@ void append_draped_garment(
         const float z_flat = row_post_min - off * 0.82f;
         if (z_flat < q.z) q.z += (z_flat - q.z) * (0.76f * pelv_w);
       }
-      // Subtle tailored trouser fly rise strictly over sub-pubic cleft (kills puffy apron bulge on white scrubs/denim!)
-      const float g_w = (1.0f - smoothstep01(0.018f, 0.090f, axh)) *
-                        smoothstep01(0.785f, 0.835f, yh) * (1.0f - smoothstep01(0.89f, 0.95f, yh));
-      q.y -= 0.010f * g_w * h_scale;
-      q.z += (zh >= 0.0f ? 0.009f : -0.008f) * g_w * h_scale;
+      // Phase H34/K21 Smooth Anatomical Trouser Fly Seat (eliminates downward central pubic flap between split legs!)
+      const float g_w = (1.0f - smoothstep01(0.018f, 0.088f, axh)) *
+                        smoothstep01(0.790f, 0.840f, yh) * (1.0f - smoothstep01(0.89f, 0.95f, yh));
+      q.y -= 0.0018f * g_w * h_scale;
+      q.z += (zh >= 0.0f ? 0.0032f : -0.0032f) * g_w * h_scale;
       (void)idx;
     }
 

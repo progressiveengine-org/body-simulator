@@ -169,16 +169,17 @@ bool eval_pt_textile_or_gear_material(
       custom_rough = 0.84f;
       custom_sheen = 0.36f;
     } else if (m == M::ClothLayer1Shirt && base_luma > 0.56f) {
-      // Phase H4 Crisp matte white surgical cotton scrub poplin: 850-freq woven warp/weft thread relief +
-      // subtle worn-cotton crease folds + delicate stitched V-neck collar hem puckering near neckline!
+      // Phase H4/H34 Crisp matte white surgical cotton scrub poplin w/ natural diagonal waist-cinch gravity drape folds!
       const float poplin_x = std::sin(hit.pos.x * 860.0f + hit.pos.z * 420.0f);
       const float poplin_y = std::sin(hit.pos.y * 860.0f);
       const float weft_xy = poplin_x * poplin_y;
       const float wrk_base = tx_vnoise3(hit.pos * 19.0f);
-      const float wrk_x = (tx_vnoise3(hit.pos * 19.0f + V3{0.4f, 0.0f, 0.0f}) - wrk_base) * 6.4f +
-                          (tx_vnoise3(hit.pos * 48.0f + V3{0.3f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 3.0f;
-      const float wrk_y = (tx_vnoise3(hit.pos * 19.0f + V3{0.0f, 0.4f, 0.0f}) - wrk_base) * 6.4f +
-                          (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 3.0f;
+      const float belt_fold = std::sin((hit.pos.y * 24.0f + std::fabs(hit.pos.x) * 18.0f) + wrk_base * 3.2f) *
+                              smoothstep01(0.05f, 0.35f, std::fabs(hit.n_shade.z));
+      const float wrk_x = (tx_vnoise3(hit.pos * 19.0f + V3{0.4f, 0.0f, 0.0f}) - wrk_base) * 7.2f +
+                          (tx_vnoise3(hit.pos * 48.0f + V3{0.3f, 0.0f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 3.2f + belt_fold * 1.45f;
+      const float wrk_y = (tx_vnoise3(hit.pos * 19.0f + V3{0.0f, 0.4f, 0.0f}) - wrk_base) * 7.2f +
+                          (tx_vnoise3(hit.pos * 48.0f + V3{0.0f, 0.3f, 0.0f}) - tx_vnoise3(hit.pos * 48.0f)) * 3.2f + belt_fold * 2.10f;
       const float stitch_band = smoothstep01(0.84f, 0.94f, hit.ao) * (1.0f - smoothstep01(0.95f, 0.99f, hit.ao));
       const float stitch_dash = stitch_band * smoothstep01(0.15f, 0.72f, std::sin((hit.pos.x + hit.pos.y) * 540.0f));
       wv_u = poplin_x * 0.85f + wrk_x + stitch_dash * 0.65f;
@@ -310,8 +311,8 @@ bool eval_pt_textile_or_gear_material(
       const float fine = tx_vnoise3(hit.pos * 490.0f) - 0.5f;
       const float wool_speck = smoothstep01(0.72f, 0.94f, tx_vnoise3(hit.pos * 640.0f + V3{2.1f, 5.3f, 1.7f}));
       const float drape_base = tx_vnoise3(hit.pos * 16.0f);
-      const float drape_x = (tx_vnoise3(hit.pos * 16.0f + V3{0.38f, 0.0f, 0.0f}) - drape_base) * (is_ripstop_vest ? 2.4f : 3.6f);
-      const float drape_y = (tx_vnoise3(hit.pos * 16.0f + V3{0.0f, 0.38f, 0.0f}) - drape_base) * (is_ripstop_vest ? 1.8f : 2.8f);
+      const float drape_x = (tx_vnoise3(hit.pos * 16.0f + V3{0.38f, 0.0f, 0.0f}) - drape_base) * (is_ripstop_vest ? 3.4f : 3.6f);
+      const float drape_y = (tx_vnoise3(hit.pos * 16.0f + V3{0.0f, 0.38f, 0.0f}) - drape_base) * (is_ripstop_vest ? 2.6f : 2.8f);
       float rip = 0.0f;
       float wool_twill = 0.0f;
       if (is_ripstop_vest) {

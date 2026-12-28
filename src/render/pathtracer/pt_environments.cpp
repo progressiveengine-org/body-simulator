@@ -622,13 +622,15 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
     add_box(out, 0.48f, floor_y, sz0 - 0.34f, 3.8f, sy0 + 0.21f, sz0, kSkateparkConcrete, 0.5f, 0.86f);
     // Subtle weathered dark riser shadow lip + tufts of summer grass emerging from concrete seam along stair base!
     add_box(out, 0.48f, sy0, sz0 - 0.01f, 3.8f, sy0 + 0.022f, sz0 + 0.010f, kSkateparkConcrete, 0.5f, 0.52f);
-    for (int gi = 0; gi < 5; ++gi) {
-      const float gx = 0.46f + static_cast<float>(gi) * 0.042f;
-      const float gz = sz0 + 0.014f;
-      const float gh = 0.055f + 0.022f * static_cast<float>(gi % 3);
-      add_quad(out, {gx - 0.012f, sy0, gz}, {gx + 0.012f, sy0, gz},
-               {gx + 0.004f + 0.018f * (gi % 2 == 0 ? 1.0f : -1.0f), sy0 + gh, gz + 0.02f},
-               {gx - 0.008f, sy0 + gh * 0.9f, gz + 0.01f}, kBirchFoliage, 0.16f + 0.08f * static_cast<float>(gi % 3), 1.0f, 0.56f);
+    // Phase K21 Natural fanned slender sunlit concrete-crack grass tufts (kills 4 rigid dark-green vertical dominoes!)
+    for (int gi = 0; gi < 9; ++gi) {
+      const float gx = 0.455f + static_cast<float>(gi % 3) * 0.024f + static_cast<float>(gi / 3) * 0.008f;
+      const float gz = sz0 + 0.012f + static_cast<float>(gi % 2) * 0.016f;
+      const float fan = (static_cast<float>(gi) - 4.0f) * 0.014f;
+      const float gh = 0.036f + 0.020f * static_cast<float>(gi % 3);
+      add_tri(out, {gx - 0.0035f, sy0, gz}, {gx + 0.0035f, sy0, gz},
+              {gx + fan, sy0 + gh, gz + 0.024f}, kBirchFoliage,
+              {0.18f, 0.0f}, {0.18f, 0.0f}, {0.42f, 1.0f}, 0.68f);
     }
   }
   // Phase K17 Lower distant concrete quarter-pipe bank (`+0.90 m`) so Bavarian village houses sit cleanly in view!
@@ -855,9 +857,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const bool is_wall = (std::fabs(hit.n_shade.y) < 0.45f);
       const float base_grime = is_wall ? (1.0f - smoothstep01(0.0f, 0.34f, std::max(0.0f, hit.pos.y + 0.02f))) : 0.0f;
       const float rain_drip = is_wall ? smoothstep01(0.45f, 0.88f, env_vnoise3({hit.pos.x * 11.5f, hit.pos.y * 0.8f, hit.pos.z * 11.5f})) : 0.0f;
-      const V3 base_c = lerp3({0.25f, 0.24f, 0.21f}, {0.44f, 0.41f, 0.36f}, stain * 0.52f + patch * 0.28f + n2 * 0.20f);
-      sp.albedo = base_c * (1.0f - 0.50f * seam) * (0.86f + 0.22f * streak) * (1.0f - 0.24f * base_grime - 0.16f * rain_drip) *
-                  (1.0f + 0.14f * agg + 0.08f * agg2) * hit.ao;
+      // Phase K21 Authentic poured-concrete formwork tie-rod dimples (`0.85 m` spacing on vertical skatepark walls!)
+      const float tie_u = std::fmod(std::fabs(hit.pos.x + hit.pos.z) * 1.18f, 1.0f) - 0.5f;
+      const float tie_v = std::fmod(std::fabs(hit.pos.y) * 1.55f, 1.0f) - 0.5f;
+      const float tie_hole = is_wall ? (1.0f - smoothstep01(0.016f, 0.032f, std::hypot(tie_u, tie_v))) : 0.0f;
+      const V3 base_c = lerp3({0.26f, 0.245f, 0.215f}, {0.46f, 0.425f, 0.370f}, stain * 0.52f + patch * 0.28f + n2 * 0.20f);
+      sp.albedo = base_c * (1.0f - 0.50f * seam - 0.42f * tie_hole) * (0.86f + 0.22f * streak) *
+                  (1.0f - 0.24f * base_grime - 0.18f * rain_drip) * (1.0f + 0.15f * agg + 0.09f * agg2) * hit.ao;
       // True 3D poured-concrete aggregate & formwork micro-bump (kills smooth synthetic Blender-wall look!)
       const Onb ob_c = Onb::from_normal(hit.n_shade);
       const float bx_c = (env_vnoise3(hit.pos * 78.0f + ob_c.t * 0.22f) - env_vnoise3(hit.pos * 78.0f - ob_c.t * 0.22f)) * 0.18f +

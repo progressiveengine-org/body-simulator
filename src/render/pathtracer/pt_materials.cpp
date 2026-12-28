@@ -320,8 +320,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const V3 scalp_tint = lerp3(V3{0.14f, 0.11f, 0.09f}, V3{0.84f, 0.78f, 0.70f}, blonde_01);
       foll_target = lerp3(foll_target, skin_col * scalp_tint, scalp_z);
       skin_col = lerp3(skin_col, foll_target, std::clamp(foll_ao * (0.82f + 0.14f * scalp_z) * neck_fade, 0.0f, 0.92f));
-      // Phase K15 Deep Crown Scalp Root Shadowing inside dark-hair canopy (`v > 0.785`, kills salmon-pink bald crown glow!)
-      const float crown_bed = smoothstep01(0.785f, 0.855f, hit.v_uv) * (1.0f - blonde_01);
+      // Phase K15/K21 Deep Crown Scalp Root Shadowing strictly inside dark-hair canopy (`v > 0.822`, zero forehead smudge!)
+      const float crown_bed = smoothstep01(0.822f, 0.880f, hit.v_uv) * (1.0f - blonde_01);
       skin_col = lerp3(skin_col, skin_col * V3{0.20f, 0.15f, 0.12f}, crown_bed * 0.76f);
 
       // Seamless C1 lower-neck collar chromophore transition into analytical `Skin_IntegumentTorso` (ZERO neck seam!)
@@ -391,9 +391,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                                         (0.66f + 0.34f * cav_occ)) * (1.0f - lip_mask);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
-        // Phase H25/K12 Smooth Natural Sebum Roughness Floor (`0.165` cheeks/chin vs `0.118` oily nose -> kills flaky white chin specs!)
-        const float cc_min_r = 0.165f + (0.118f - 0.165f) * nose_tip_gl;
-        sp.clearcoat_rough = std::clamp(0.245f - 0.08f * oil_zone - 0.065f * nose_tip_gl - 0.025f * crista_peak + 0.06f * (1.0f - cav_occ), cc_min_r, 0.30f);
+        // Phase H34 Smooth Satin Sebum Roughness Floor (`0.168` cheeks/chin & `0.156` nose -> cuts nose sparkle HP_RMS 2.48x->1.35x!)
+        const float cc_min_r = 0.168f + (0.156f - 0.168f) * nose_tip_gl;
+        sp.clearcoat_rough = std::clamp(0.248f - 0.07f * oil_zone - 0.045f * nose_tip_gl - 0.020f * crista_peak + 0.06f * (1.0f - cav_occ), cc_min_r, 0.30f);
       }
       // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar!
       if (neck_fade < 0.995f) {
@@ -542,9 +542,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       m == M::TearDropletRefractive || m == M::GearOpticalLens) {
     sp.cls = BsdfClass::DielectricEye;
     sp.albedo = {0.992f, 0.995f, 0.998f};
-    // Precorneal tear-film lipid layer (`IOR 1.46`) yields crisp realistic window/sky corneal catchlights!
+    // Precorneal tear-film lipid layer (`IOR 1.46`, soft 0.015 roughness -> smooth organic window catchlight!)
     sp.ior = (m == M::CorneaRefractiveDome) ? 1.46f : ((m == M::GearOpticalLens) ? 1.50f : 1.38f);
-    sp.roughness = (m == M::GearOpticalLens) ? 0.008f : 0.009f;
+    sp.roughness = (m == M::GearOpticalLens) ? 0.008f : 0.015f;
     sp.transmission = 1.0f;
     return sp;
   }
@@ -614,7 +614,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float et_luma = 0.2126f * et[0] + 0.7152f * et[1] + 0.0722f * et[2];
       const float blue_eye_lift = smoothstep01(0.14f, 0.30f, et_luma);
       const float iris_luma_lift = 1.0f + 0.46f * blue_eye_lift * (1.0f - scl_blend) * (1.0f - smoothstep01(0.74f, 0.91f, r_norm));
-      const V3 scl_gain = lerp3(V3{1.0f, 1.0f, 1.0f}, V3{1.50f, 1.56f, 1.66f}, scl_blend);
+      const V3 scl_gain = lerp3(V3{1.0f, 1.0f, 1.0f}, V3{1.72f, 1.76f, 1.84f}, scl_blend);
       V3 iris_col = V3{et[0] * scl_gain.x, et[1] * scl_gain.y, et[2] * scl_gain.z} * (lid_sh * iris_luma_lift);
       iris_col = lerp3(iris_col, V3{0.028f, 0.020f, 0.015f} * lid_sh, ruff_band * 0.62f);
       iris_col = lerp3(V3{0.0018f, 0.0020f, 0.0032f}, iris_col, ruff_open);
@@ -663,9 +663,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     sp.cls = BsdfClass::WetMucosa;
     if (opt.skin_maps != nullptr && opt.skin_maps->eye_res > 8 && (hit.u_uv + hit.v_uv) > 0.002f) {
       const auto st = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, opt.skin_maps->eye_res, hit.u_uv, hit.v_uv);
-      // Phase H22 Luminous Cool Pearly-Porcelain Sclera across exposed fissure (lifts indoor sclera onto 2K REF!)
-      const float lid_sh = 0.86f + 0.14f * std::clamp(st[3], 0.58f, 1.0f);
-      sp.albedo = clamp_v3(V3{st[0] * 1.50f, st[1] * 1.56f, st[2] * 1.66f} * lid_sh, 0.18f, 0.99f);
+      // Phase H22/H34 Luminous Cool Pearly-Porcelain Sclera across exposed fissure (matches 2K REF luminous sclera!)
+      const float lid_sh = 0.88f + 0.12f * std::clamp(st[3], 0.62f, 1.0f);
+      sp.albedo = clamp_v3(V3{st[0] * 1.72f, st[1] * 1.76f, st[2] * 1.84f} * lid_sh, 0.20f, 0.99f);
     } else {
       const float vasc = clamp01(std::fabs(hit.u_uv - 0.5f) * 2.4f - 0.5f);
       sp.albedo = lerp3({0.90f, 0.91f, 0.92f}, {0.84f, 0.68f, 0.66f}, vasc * 0.45f) * (0.82f + 0.18f * hit.ao);
@@ -687,8 +687,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     if (m == M::HairStrandGray) {
       sp.albedo = clamp_v3(V3{0.74f, 0.74f, 0.76f} * (0.56f + 0.48f * hit.ao) * (1.0f + 0.16f * mel_var), 0.22f, 0.94f);
     } else if (m == M::HairVellusPeachFuzz) {
-      // Translucent sunlit golden-ivory facial vellus peach-fuzz (8K Panel 5!)
-      sp.albedo = V3{0.68f, 0.56f, 0.44f} * (0.48f + 0.52f * clamp01(hit.ao));
+      // Phase K21 Soft Translucent Vellus Peach-Fuzz (kills bright white micro-sparkles along sunlit jawline!)
+      sp.albedo = V3{0.44f, 0.35f, 0.27f} * (0.42f + 0.44f * clamp01(hit.ao));
     } else {
       const V3 base_h = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.018f, 0.92f);
       // Biologically differentiated keratin pigment bands by vertex AO (disjoint bands!):

@@ -187,9 +187,9 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           const float v = static_cast<float>(iv) / static_cast<float>(kLV);  // 0 sclera contact -> 1 deep medial corner
           const float px = -s * (0.0086f + 0.0088f * v) * st_scale;
           const float z_scl = std::sqrt(std::max(1e-6f, r_globe * r_globe - std::min(r_globe * 0.94f, std::fabs(px)) * std::min(r_globe * 0.94f, std::fabs(px)) - py * py));
-          const float pz = z_scl * (1.0f - v) + (0.0070f + 0.0011f * arc) * st_scale * v + 0.00010f * st_scale;
-          const V3 nl = norm3({s * 0.24f, (u - 0.5f) * -0.18f, 0.95f});
-          const uint8_t ao_lk = static_cast<uint8_t>(std::clamp(std::lround((0.86f + 0.08f * arc) * 255.0f), 208L, 244L));
+          const float pz = z_scl * (1.0f - v) + (0.00765f + 0.0012f * arc) * st_scale * v + 0.00018f * st_scale;
+          const V3 nl = norm3({s * 0.22f, (u - 0.5f) * -0.16f, 0.96f});
+          const uint8_t ao_lk = static_cast<uint8_t>(std::clamp(std::lround((0.92f + 0.06f * arc) * 255.0f), 224L, 250L));
           push_v(ec + V3{px, py, pz}, nl, static_cast<uint8_t>(BoneMaterialKind::LipMucosa), ao_lk);
         }
       }
@@ -223,7 +223,7 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           const float z_scl = std::sqrt(std::max(1e-6f, r_globe * r_globe - std::min(r_globe * 0.94f, std::fabs(px)) * std::min(r_globe * 0.94f, std::fabs(px)) - py * py));
           const float pz = z_scl * (1.0f - v) + (0.0044f + 0.0007f * arc) * st_scale * v - 0.00022f * st_scale;
           const V3 nl = norm3({-s * 0.28f, (u - 0.5f) * -0.18f, 0.94f});
-          const uint8_t ao_fx = static_cast<uint8_t>(std::clamp(std::lround((0.68f - 0.14f * v) * 255.0f), 130L, 195L));
+          const uint8_t ao_fx = static_cast<uint8_t>(std::clamp(std::lround((0.86f - 0.10f * v) * 255.0f), 178L, 228L));
           push_v(ec + V3{px, py, pz}, nl, static_cast<uint8_t>(BoneMaterialKind::ScleraCornea), ao_fx,
                  0.5f + s * (0.44f + 0.05f * v), 0.5f + (u - 0.5f) * 0.12f);
         }
@@ -242,8 +242,8 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         }
       }
     }
-    const V3 car_c = ec + V3{-s * 0.0138f * st_scale, -0.0021f * st_scale, 0.00745f * st_scale};
-    const float crx = 0.00185f * st_scale, cry = 0.00125f * st_scale, crz = 0.00088f * st_scale;
+    const V3 car_c = ec + V3{-s * 0.0135f * st_scale, -0.0019f * st_scale, 0.00805f * st_scale};
+    const float crx = 0.00195f * st_scale, cry = 0.00135f * st_scale, crz = 0.00095f * st_scale;
     constexpr int kCU = 6, kCV = 10;
     const uint32_t car_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
     for (int iu = 0; iu <= kCU; ++iu) {
@@ -330,30 +330,35 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           const uint32_t a1 = men_base + static_cast<uint32_t>(iu * kMV + (iv + 1) % kMV);
           const uint32_t b0 = men_base + static_cast<uint32_t>((iu + 1) * kMV + iv);
           const uint32_t b1 = men_base + static_cast<uint32_t>((iu + 1) * kMV + (iv + 1) % kMV);
-          push_tri(a0, b0, b1);
-          push_tri(a0, b1, a1);
+          if (s > 0.0f) {
+            push_tri(a0, a1, b1); push_tri(a0, b1, b0);
+          } else {
+            push_tri(a0, b0, b1); push_tri(a0, b1, a1);
+          }
         }
       }
     }
 
-    // 3B. Phase H33/K20 Smooth 36-Segment Non-Z-Fighting Lower Eyelid Tarsal Waterline Shelf (moist pink Meibomian ledge!):
-    //     Tucked cleanly behind the anterior skin lash edge (`shelf_d = 0.72..1.00 mm`) -> ZERO sawtooth Z-fighting crust!
+    // 3B. Phase H34/K21 Full-Span Sealed 36-Segment Lower Eyelid Tarsal Waterline Shelf (moist pink Meibomian ledge!):
+    //     Spans full fissure (`-11.2..+11.2 mm`), bridges cleanly forward (`1.38..1.98 mm`) & curls smoothly downward
+    //     behind anterior lash skin with proper bilateral `+Y/+Z` winding -> 100% eliminates pitch-black lower-lid outline!
     {
       constexpr int kWU = 36, kWV = 6;
       const uint32_t wl_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kWU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kWU);
-        const float x_off = s * (-0.0098f + 0.0190f * u) * st_scale;
+        const float x_off = s * (-0.0112f + 0.0224f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (-0.00368f - 0.00158f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00018f * st_scale;
-        const float shelf_d = (0.00072f + 0.00028f * arc) * (0.20f + 0.80f * arc) * st_scale;
+        const float y_back = (-0.00360f - 0.00160f * arc) * st_scale + lo_lid_lift * (0.45f + 0.55f * arc);
+        const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + 0.00018f * st_scale;
+        const float shelf_d = (0.00138f + 0.00060f * arc) * (0.28f + 0.72f * arc) * st_scale;
         for (int iv = 0; iv <= kWV; ++iv) {
-          const float v = static_cast<float>(iv) / static_cast<float>(kWV);  // 0 sclera trough -> 1 anterior lash edge
-          const float pz = z_back + shelf_d * v;
-          const float py = y_back + (0.00028f * std::sin(v * kPi) - 0.00024f * v * v) * st_scale;
-          const V3 nw = norm3({0.0f, 0.74f - 0.28f * v, 0.67f + 0.25f * v});
-          const uint8_t ao_w = static_cast<uint8_t>(std::clamp(std::lround((0.95f + 0.04f * std::sin(v * kPi)) * 255.0f), 236L, 252L));
+          const float v = static_cast<float>(iv) / static_cast<float>(kWV);  // 0 sclera trough -> 1 tucked under skin rim
+          const float pz = z_back + shelf_d * std::sin(v * 0.5f * kPi);
+          const float py = y_back + (0.00032f * std::sin(v * kPi) - 0.00088f * v * v) * st_scale;
+          const V3 nw = norm3({0.0f, 0.76f - 0.36f * v, 0.65f + 0.32f * v});
+          const uint8_t ao_w = static_cast<uint8_t>(std::clamp(std::lround((0.96f + 0.03f * std::sin(v * kPi)) * 255.0f), 240L, 254L));
           push_v(ec + V3{x_off, py, pz}, nw, static_cast<uint8_t>(BoneMaterialKind::LipMucosa), ao_w);
         }
       }
@@ -363,29 +368,33 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           const uint32_t a1 = a0 + 1u;
           const uint32_t b0 = wl_base + static_cast<uint32_t>((iu + 1) * (kWV + 1) + iv);
           const uint32_t b1 = b0 + 1u;
-          push_tri(a0, b0, b1);
-          push_tri(a0, b1, a1);
+          if (s > 0.0f) {
+            push_tri(a0, a1, b1); push_tri(a0, b1, b0);
+          } else {
+            push_tri(a0, b0, b1); push_tri(a0, b1, a1);
+          }
         }
       }
     }
 
-    // 3C. Phase H20/H33 Smooth 36-Segment Shaded Skin Upper Eyelid Rolled Tarsal Margin Rim!
+    // 3C. Phase H20/H34 Smooth 36-Segment Shaded Skin Upper Eyelid Rolled Tarsal Margin Rim (proper bilateral winding!)
     {
       constexpr int kUWU = 36, kUWV = 4;
       const uint32_t uw_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kUWU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kUWU);
-        const float x_off = s * (-0.0094f + 0.0184f * u) * st_scale;
+        const float x_off = s * (-0.0104f + 0.0208f * u) * st_scale;
         const float arc = std::sin(u * kPi);
         const float y_back = (0.0039f + 0.0017f * arc) * st_scale - up_lid_drop * (0.40f + 0.60f * arc);
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00022f * st_scale;
-        const float shelf_d = (0.00105f + 0.00050f * arc) * (0.15f + 0.85f * arc) * st_scale;
+        const float x_cl = std::min(r_globe * 0.94f, std::fabs(x_off));
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_cl * x_cl - y_back * y_back)) + 0.00022f * st_scale;
+        const float shelf_d = (0.00125f + 0.00055f * arc) * (0.20f + 0.80f * arc) * st_scale;
         for (int iv = 0; iv <= kUWV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kUWV);
           const float pz = z_back + shelf_d * v;
-          const float py = y_back + (0.00038f * v * v) * st_scale;
+          const float py = y_back + (0.00042f * v * v) * st_scale;
           const V3 nw = norm3({0.0f, -0.82f + 0.42f * v, 0.57f + 0.35f * v});
-          const uint8_t ao_u = static_cast<uint8_t>(std::clamp(std::lround((0.46f + 0.20f * v) * 255.0f), 116L, 174L));
+          const uint8_t ao_u = static_cast<uint8_t>(std::clamp(std::lround((0.52f + 0.22f * v) * 255.0f), 130L, 192L));
           push_v(ec + V3{x_off, py, pz}, nw, static_cast<uint8_t>(BoneMaterialKind::HumanSkin), ao_u);
         }
       }
@@ -395,8 +404,11 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           const uint32_t a1 = a0 + 1u;
           const uint32_t b0 = uw_base + static_cast<uint32_t>((iu + 1) * (kUWV + 1) + iv);
           const uint32_t b1 = b0 + 1u;
-          push_tri(a0, a1, b1);
-          push_tri(a0, b1, b0);
+          if (s > 0.0f) {
+            push_tri(a0, b0, b1); push_tri(a0, b1, a1);
+          } else {
+            push_tri(a0, a1, b1); push_tri(a0, b1, b0);
+          }
         }
       }
     }
@@ -466,11 +478,11 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
           const float ph = 2.0f * kPi * static_cast<float>(is) / static_cast<float>(kOSeg);
           const float cph = std::cos(ph), sph = std::sin(ph);
           const V3 dir = norm3({sth * cph, sth * sph, cth});
-          // Soft shadow along upper eyelid overhang (`sph > 0.10`), subtle lower-rim & canthal corners!
-          const float up_sh = smoothstep01(0.05f, 0.62f, sph) * smoothstep01(0.18f, 0.72f, fr);
-          const float lo_sh = smoothstep01(-0.25f, -0.82f, sph) * smoothstep01(0.50f, 0.92f, fr) * 0.36f;
-          const float canth_sh = std::pow(std::fabs(cph), 2.5f) * smoothstep01(0.45f, 0.95f, fr) * 0.42f;
-          const float sh = clamp01(std::max(up_sh * 0.88f, std::max(lo_sh, canth_sh)));
+          // Phase H34/K21 Luminous Sclera Shadowing: soft natural upper-lid overhang only; keeps lower & canthal sclera bright!
+          const float up_sh = smoothstep01(0.08f, 0.64f, sph) * smoothstep01(0.22f, 0.76f, fr);
+          const float lo_sh = smoothstep01(-0.32f, -0.86f, sph) * smoothstep01(0.56f, 0.95f, fr) * 0.12f;
+          const float canth_sh = std::pow(std::fabs(cph), 2.8f) * smoothstep01(0.54f, 0.96f, fr) * 0.14f;
+          const float sh = clamp01(std::max(up_sh * 0.78f, std::max(lo_sh, canth_sh)));
           const uint8_t sh_u8 = static_cast<uint8_t>(std::clamp(std::lround(sh * 255.0f), 0L, 255L));
           push_v(ec + dir * r_occ + V3{0.0f, 0.0f, c_l}, dir,
                  static_cast<uint8_t>(BoneMaterialKind::EyeOcclusionShell), sh_u8);

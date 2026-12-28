@@ -36,12 +36,10 @@ void HairBuildState::build_eyebrows_layer() {
         return eye_y_ref + (0.0116f + ac) * hs;
       }
       if (is_hannah_brows || is_kira_brows) {
-        // Phase H31/K18 Exact 10mm-Grid 1:1 Eyebrow Lock (`v203` X-Ray RED=REF calibration!):
-        // Hannah: soft natural +11.0..+16.2..+13.0 mm; Kira: sleek confident straight-angled brunette brow
-        // +12.2..+16.2..+13.8 mm (drops -6.2 mm from overly high surprised +22.4 mm arch in `v203`!)
-        const float arch_peak = (is_kira_brows ? 0.0040f : 0.0064f) *
-                                std::sin(std::pow(tb, is_kira_brows ? 1.35f : 1.38f) * kPi * (is_kira_brows ? 0.90f : 0.94f));
-        const float tail_drop = -(is_kira_brows ? 0.0022f : 0.0020f) * smoothstep01(0.66f, 1.0f, tb);
+        // Phase H34/K21 Exact 10mm-Grid 1:1 Eyebrow Arch Peak & Tail Taper (`v206` X-Ray RED=REF calibration!)
+        const float arch_peak = (is_kira_brows ? 0.0054f : 0.0074f) *
+                                std::sin(std::pow(tb, is_kira_brows ? 1.32f : 1.36f) * kPi * (is_kira_brows ? 0.90f : 0.94f));
+        const float tail_drop = -(is_kira_brows ? 0.0026f : 0.0028f) * smoothstep01(0.64f, 1.0f, tb);
         const float asym = ((sx_b >= 0.0f) ? 0.00045f : -0.00035f) * std::sin(tb * kPi);
         return eye_y_ref + ((is_kira_brows ? 0.0122f : 0.0110f) + arch_peak + tail_drop + asym) * hs;
       }

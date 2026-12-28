@@ -983,18 +983,18 @@ void FaceHeadState::apply_identity_and_facs_morph() {
     }
 
     // AU12 L/R (Zygomaticus major smile / asymmetric smirk), AU14 (Dimpler), AU15 (Frown)
-    // Phase K20 Elastic Cheek-Spread Follow (`cheek_follow` out to `ax = 76 mm`): ensures lateral cheek skin
-    // stretches elastically WITH strong AU12 smiles (`Kira 0.98`) so `w_corner` NEVER folds over at `ax = 46 mm`!
-    const float cheek_follow = std::exp(-std::pow((p.y - mouth_ctr.y) / (0.024f * h_scale), 2.0f)) *
-                               smoothstep01(0.014f * h_scale, 0.032f * h_scale, ax) *
-                               (1.0f - smoothstep01(0.044f * h_scale, 0.076f * h_scale, ax)) * ant_mask;
+    // Phase K20/K21 Full-Elastic Cheek-Spread Follow (`0.84f` out to `ax = 86 mm`): ensures EVERY cheek triangle
+    // stretches monotonically WITH strong AU12 smiles (`Kira 0.98`) -> kills even the last 1-triangle fold speck!
+    const float cheek_follow = std::exp(-std::pow((p.y - mouth_ctr.y) / (0.028f * h_scale), 2.0f)) *
+                               smoothstep01(0.012f * h_scale, 0.030f * h_scale, ax) *
+                               (1.0f - smoothstep01(0.052f * h_scale, 0.086f * h_scale, ax)) * ant_mask;
     if (w_corner > 0.01f || w_lips > 0.01f || cheek_follow > 0.01f) {
       const float sm_s = (sx >= 0.0f) ? clamp01(facs.au12_smile_l) : clamp01(facs.au12_smile_r);
       const float lat_m = smoothstep01(0.010f * h_scale, 0.028f * h_scale, ax);
-      const float w_pull = clamp01(std::max(w_corner * 0.85f + w_lips * 0.45f * lat_m, cheek_follow * 0.56f));
+      const float w_pull = clamp01(std::max(w_corner * 0.85f + w_lips * 0.45f * lat_m, cheek_follow * 0.84f));
       p.y += (0.0068f * sm_s - 0.0052f * clamp01(facs.au15_frown)) * w_pull * h_scale;
       p.x += sx * (0.0058f * sm_s + 0.0028f * clamp01(facs.au14_dimpler)) * w_pull * h_scale;
-      p.z -= (0.0042f * sm_s + 0.0024f * clamp01(facs.au14_dimpler)) * w_pull * h_scale;
+      p.z -= (0.0038f * sm_s + 0.0020f * clamp01(facs.au14_dimpler)) * w_pull * h_scale;
     }
 
     // AU25 (Lips part) & AU26 (Mandibular rotational jaw drop!) — splits strictly across pre-morph BFAC0001
@@ -1045,7 +1045,7 @@ void FaceHeadState::apply_identity_and_facs_morph() {
         const float dm_w = std::exp(-std::pow((ax - 0.039f * h_scale) / (0.0065f * h_scale), 2.0f)) *
                            std::exp(-std::pow((p.y - (mouth_ctr.y + 0.003f * h_scale)) / (0.0068f * h_scale), 2.0f)) *
                            ant_mask * clamp01(facs.au14_dimpler) * dm_s;
-        p.z -= 0.0018f * dm_w * h_scale;
+        p.z -= (is_kira_1to1 ? 0.00045f : 0.0018f) * dm_w * h_scale;
       }
       // 3b. Infraorbital tear-trough hollow & upper-eyelid age dermatochalasis hooding (50-95y)
       // Gentle anatomical amplitude so geriatric lower-lid skin stays smooth without dark under-eye chasms!

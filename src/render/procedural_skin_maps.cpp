@@ -584,8 +584,8 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                   yc_lines * 0.22f * p.smile_01;
 
       // --- 4. Stage 4.22 + Phase H5 Refined Sebaceous & Eccrine Micro-Pores (Full Map SNR, Silky Young Shading!) ---
-      const float pore_zone = clamp01(nose_tip_m * 0.96f + nose_bridge_m * 0.72f + medial_cheek_m * 0.80f +
-                                      chin_m * 0.48f + forehead_m * 0.32f + malar_m * 0.28f) *
+      const float pore_zone = clamp01(nose_tip_m * 0.90f + nose_bridge_m * 0.48f + medial_cheek_m * 0.78f +
+                                      chin_m * 0.46f + forehead_m * 0.30f + malar_m * 0.28f) *
                               non_lip * (1.0f - 0.94f * periorb_m);
       if (pore_zone > 0.03f) {
         // Phase H26 Smooth Above-Nyquist Sebaceous Funnels (`p_sc = 238..190`) + glossy perifollicular collagen rings!
@@ -749,10 +749,10 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       if (has_hero_mac && !h_spot_eu.empty()) {
         const float sp_eu = static_cast<float>(h_spot_eu[idx]) * (0.45f / 255.0f) * non_lip;
         const float sp_ph = static_cast<float>(h_spot_ph[idx]) * (0.45f / 255.0f) * non_lip;
-        // Phase H27+H29+K15 Lively Amber Ephelides across Hannah's & Kira's Nose Bridge & Sunlit Cheek Apples!
-        const float han_fr_zone = 0.55f + 0.85f * clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.80f + medial_cheek_m * 1.15f + malar_m * 0.75f);
-        mel += sp_eu * (p.is_kira_1to1 ? 4.65f : (3.05f * han_fr_zone));
-        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.55f : (3.15f * han_fr_zone)) - mac_d_ven * 1.20f * non_lip;
+        // Phase H34/K21 Lively Full-Cheek Amber Ephelides across Hannah's & Kira's Cheek Apples, Nose & Lower Forehead!
+        const float han_fr_zone = 0.66f + 0.85f * clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.85f + medial_cheek_m * 1.25f + malar_m * 1.05f + forehead_m * 0.42f);
+        mel += sp_eu * (p.is_kira_1to1 ? 5.10f : (3.25f * han_fr_zone));
+        pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.85f : (3.30f * han_fr_zone)) - mac_d_ven * 1.20f * non_lip;
         const float micro_env = clamp01(mac_f_dens) * non_lip * (1.0f - 0.88f * periorb_m);
         if (micro_env > 0.03f && (p.freckle_01 > 0.05f || p.is_kira_1to1)) {
           const float f_warp_u = u + (n_med - 0.5f) * 0.006f + (n_fin - 0.5f) * 0.002f;
@@ -766,7 +766,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                ? std::pow(1.0f - smoothstep01(0.0f, 0.36f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.40f + 0.60f * vf4.cell_id)
                                : 0.0f;
           const float cloud_m = smoothstep01(0.34f, 0.74f, fbm2(f_warp_u * 78.0f, f_warp_v * 78.0f, p.seed + 1049u, 3)) * 0.28f;
-          const float k_m_gain = p.is_kira_1to1 ? 0.54f : 0.15f;
+          const float k_m_gain = p.is_kira_1to1 ? 0.66f : 0.24f;
           mel += clamp01(b3 * 0.46f + b4 * 0.18f + cloud_m) * micro_env * k_m_gain * std::max(0.55f, mel_shield);
           if (p.is_kira_1to1) {
             pheo_bal += clamp01(b3 * 0.38f + b4 * 0.26f) * micro_env * 0.18f;
@@ -836,9 +836,9 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                   std::exp(-std::pow((v - 0.352f) / 0.044f, 2.0f)) * non_lip;
       const float eryth_mottle = (fbm2(u * 21.0f + 4.3f, v * 21.0f - 2.1f, p.seed + 1423u, 3) - 0.5f) *
                                  (has_hero_mac ? 0.12f : 0.22f) * non_lip;
-      // Phase K18 Sun-Kissed Rosy-Peach Dermal Perfusion (`v203` RGB 226/171/143 -> REF 214/144/131!)
-      const float malar_hb_w = p.is_hannah_1to1 ? 0.08f : (p.is_kira_1to1 ? 0.42f : 0.21f);
-      const float kira_rose_base = p.is_kira_1to1 ? (0.068f * non_lip) : 0.0f;
+      // Phase K21 Sun-Kissed Rosy-Peach Dermal Perfusion (`Cheek_Lit_L R-G +59 -> REF +70`!)
+      const float malar_hb_w = p.is_hannah_1to1 ? 0.11f : (p.is_kira_1to1 ? 0.50f : 0.21f);
+      const float kira_rose_base = p.is_kira_1to1 ? (0.088f * non_lip) : 0.0f;
       float hb = 0.45f + kira_rose_base + (n_mac - 0.5f) * (has_hero_mac ? 0.08f : 0.16f) + (n_med - 0.5f) * (has_hero_mac ? 0.065f : 0.11f) +
                  (n_fin - 0.5f) * (has_hero_mac ? 0.020f : 0.048f) + eryth_mottle - perioral_halo * 0.014f * vasc_vis +
                  (has_hero_mac ? ((mac_d_hb - (p.is_kira_1to1 ? 0.04f : 0.14f) * mac_env) * 0.62f * non_lip) : 0.0f) +
@@ -1062,22 +1062,24 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                         : (0.628f + asym_brow_v * side_sgn +
                                            0.0115f * std::sin(std::pow(t_br, 0.92f) * kPi * 0.78f) -
                                            0.003f * t_br * t_br - 0.002f * (1.0f - t_br) * (1.0f - t_br)));
-      const float br_h = (p.is_male ? 0.0115f : (p.is_kira_1to1 ? 0.0062f : 0.0072f)) * (1.0f - 0.52f * t_br * t_br);
+      const float br_h = (p.is_male ? 0.0115f : (p.is_kira_1to1 ? 0.0058f : 0.0064f)) * (1.0f - 0.58f * t_br * t_br);
       const float br_bed = std::exp(-std::pow((v - br_arc_v) / std::max(0.003f, br_h), 2.0f)) *
-                           smoothstep01(0.016f, 0.032f, adu) * (1.0f - smoothstep01(0.088f, 0.104f, adu));
+                           smoothstep01(0.016f, 0.032f, adu) * (1.0f - smoothstep01(0.080f, 0.098f, adu));
       const float br_stroke = 0.65f + 0.35f * (0.5f + 0.5f * std::sin((adu * 0.82f - (v - br_arc_v) * 0.58f) * 1450.0f + n_med * 4.5f));
-      const float br_mel_w = (p.is_male ? 0.30f : 0.24f) + 0.14f * clamp01(p.melanin_01 * 3.5f);
-      px_foll_ao += br_bed * br_stroke * std::max(0.14f, br_mel_w - 0.14f * p.hair_graying_01);
+      // Phase H34 Ultra-Light Airy Brow Follicle Bed on Hannah (0.11f -> crisp individual hairs over bare freckled skin!)
+      const float br_mel_w = (p.is_male ? 0.30f : (p.is_hannah_1to1 ? 0.11f : 0.22f)) + 0.12f * clamp01(p.melanin_01 * 3.5f);
+      px_foll_ao += br_bed * br_stroke * std::max(0.09f, br_mel_w - 0.14f * p.hair_graying_01);
 
-      // Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed (`v > hl_v`) synced 1:1 to Hannah & Kira REF forehead!
+      // Phase K21 Exact BFAC0001-Calibrated Scalp Follicular Root-Shadow Bed synced 1:1 to raised arched Kira hairline!
       const float fem_arch_v = (!p.is_male)
-                                   ? ((p.is_hannah_1to1 ? 0.004f : 0.014f) +
+                                   ? ((p.is_hannah_1to1 ? 0.004f : (p.is_kira_1to1 ? 0.044f : 0.014f)) +
                                       (p.is_kira_1to1 ? 0.0f : (0.007f * smoothstep01(0.022f, 0.068f, adu) *
                                                                 (1.0f - smoothstep01(0.092f, 0.145f, adu)))))
                                    : 0.0f;
-      const float hl_v = 0.774f - 0.090f * smoothstep01(0.032f, 0.180f, adu) + fem_arch_v
+      const float temple_drop_v = p.is_kira_1to1 ? 0.056f : 0.090f;
+      const float hl_v = 0.774f - temple_drop_v * smoothstep01(0.032f, 0.180f, adu) + fem_arch_v
                        + (n_mac - 0.5f) * 0.012f + (n_med - 0.5f) * 0.018f + (n_fin - 0.5f) * 0.008f;
-      const float baby_h = smoothstep01(hl_v - 0.034f, hl_v + 0.018f, v);
+      const float baby_h = smoothstep01(hl_v - (p.is_kira_1to1 ? 0.012f : 0.034f), hl_v + 0.018f, v);
       const float deep_scalp = smoothstep01(hl_v + 0.008f, hl_v + 0.052f, v);
       float foll_stipple = 0.0f;
       if (baby_h > 0.02f) {
