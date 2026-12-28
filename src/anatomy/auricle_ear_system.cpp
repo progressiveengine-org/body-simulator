@@ -648,9 +648,9 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
     const float ah_inf  = std::exp(-std::pow((u_z - 0.38f) / 0.11f, 2.0f)) *
                           std::exp(-std::pow((v_y - 0.66f) / 0.07f, 2.0f));
     const float ah_w = clamp01(ah_stem + 0.72f * ah_sup + 0.68f * ah_inf) * w_ear;
-    const float ah_amp = (0.0026f + 0.0026f * clampf(params.antihelix_prominence, -1.0f, 1.0f));
+    const float ah_amp = (0.0032f + 0.0026f * clampf(params.antihelix_prominence, -1.0f, 1.0f));
     p.x += sx * ah_amp * ah_w * (0.30f + 0.70f * front_ear_w) * h_scale;
-    p.z += (0.0022f + 0.0018f * clampf(params.antihelix_prominence, -1.0f, 1.0f)) * ah_w * front_ear_w * h_scale;
+    p.z += (0.0026f + 0.0018f * clampf(params.antihelix_prominence, -1.0f, 1.0f)) * ah_w * front_ear_w * h_scale;
 
     // Scaphoid fossa (`scapha`) groove between outer helix roll & antihelix + upper `fossa triangularis` pocket!
     const float scapha_d = std::exp(-std::pow((u_z - 0.74f) / 0.088f, 2.0f)) *
@@ -659,15 +659,15 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                             std::exp(-std::pow((v_y - 0.74f) / 0.080f, 2.0f)) * w_ear;
     const float crus_helix = std::exp(-std::pow((u_z - 0.30f) / 0.11f, 2.0f)) *
                              std::exp(-std::pow((v_y - 0.55f) / 0.055f, 2.0f)) * w_ear;
-    p.x -= sx * (0.0024f * scapha_d + 0.0021f * tri_fossa - 0.0016f * crus_helix) * front_ear_w * h_scale;
-    p.z -= (0.0022f * scapha_d + 0.0023f * tri_fossa - 0.0015f * crus_helix) * front_ear_w * h_scale;
+    p.x -= sx * (0.0032f * scapha_d + 0.0029f * tri_fossa - 0.0019f * crus_helix) * front_ear_w * h_scale;
+    p.z -= (0.0030f * scapha_d + 0.0031f * tri_fossa - 0.0018f * crus_helix) * front_ear_w * h_scale;
 
-    // Deep sculpted conchal bowl (`cymba` + `cavum conchae`) visible straight-on from frontal cameras!
+    // Phase H20 Deepened Sculpted Conchal Bowl (`cymba` + `cavum conchae`) -> casts true 3D self-shadow even on sunlit ear!
     const float concha_w = std::exp(-std::pow((u_z - 0.33f) / 0.155f, 2.0f)) *
                            std::exp(-std::pow((v_y - 0.44f) / 0.150f, 2.0f)) * w_ear;
-    const float concha_amp = (0.0036f + 0.0024f * clampf(params.concha_depth, -1.0f, 1.0f));
+    const float concha_amp = (0.0048f + 0.0024f * clampf(params.concha_depth, -1.0f, 1.0f));
     p.x -= sx * concha_amp * concha_w * front_ear_w * h_scale;
-    p.z -= (0.0034f + 0.0020f * clampf(params.concha_depth, -1.0f, 1.0f)) * concha_w * front_ear_w * h_scale;
+    p.z -= (0.0046f + 0.0020f * clampf(params.concha_depth, -1.0f, 1.0f)) * concha_w * front_ear_w * h_scale;
 
     // Tragus flap (`u_z ~ 0.12, v_y ~ 0.39`) & Antitragus (`u_z ~ 0.38, v_y ~ 0.27`)
     const float trag_w = std::exp(-std::pow((u_z - 0.12f) / 0.095f, 2.0f)) *
@@ -724,15 +724,15 @@ AuricleMorphometryReport sculpt_auricle_biodiversity_on_face(
                                smoothstep01(0.30f, 0.48f, v_y) * (1.0f - smoothstep01(0.78f, 0.92f, v_y)) * w_ear;
         const float tri_ao = std::exp(-std::pow((u_z - 0.46f) / 0.105f, 2.0f)) *
                              std::exp(-std::pow((v_y - 0.74f) / 0.080f, 2.0f)) * w_ear;
-        ao_f -= (0.54f * meatus_w + 0.36f * concha_w + 0.30f * scapha_w + 0.28f * tri_ao) * front_ear_w;
-        ao_f += (0.06f * rim_env + 0.05f * ah_w) * front_ear_w;
+        ao_f -= (0.62f * meatus_w + 0.46f * concha_w + 0.36f * scapha_w + 0.34f * tri_ao) * front_ear_w;
+        ao_f += (0.07f * rim_env + 0.06f * ah_w) * front_ear_w;
         if (params.franks_sign_crease_01 > 0.05f && lobe_env > 0.05f) {
           const float line_v = 0.26f - 0.22f * clamp01((u_z - 0.18f) / 0.56f);
           const float cr_w = std::exp(-std::pow((v_y - line_v) / 0.036f, 2.0f)) *
                              smoothstep01(0.14f, 0.28f, u_z) * (1.0f - smoothstep01(0.66f, 0.84f, u_z)) * w_x;
           ao_f -= 0.24f * clamp01(params.franks_sign_crease_01) * cr_w;
         }
-        face_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_f * 255.0f), 34L, 252L));
+        face_mesh.vertex_ao[i] = static_cast<uint8_t>(std::clamp(std::lround(ao_f * 255.0f), 28L, 252L));
       }
     } else {
       ++rep.non_finite_verts;

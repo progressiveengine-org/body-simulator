@@ -193,7 +193,7 @@ void emit_sculpted_boots(
 void emit_waist_belt_over_garments(
     ProceduralBoneMesh& dst, const SkinSubstrate& sub, const ProceduralBoneMesh* ref_a,
     const ProceduralBoneMesh* ref_b, float h_scale, float y_belt_h, float extra_clr_m,
-    bool cartridge_loops = false, bool emit_buckle = true);
+    bool cartridge_loops = false, bool emit_buckle = true, float belt_ao = 0.80f);
 
 // Draped garment builders (`garment_draping.cpp`)
 NeckAnchor measure_neck_anchor(const SkinSubstrate& sub, float h_scale);

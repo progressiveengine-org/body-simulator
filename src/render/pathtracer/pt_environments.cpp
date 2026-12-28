@@ -405,9 +405,10 @@ void build_courtyard_lukas(float floor_y, std::vector<PtTriangle>& out) {
 void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   using namespace pt_env_mat;
 
-  // Phase H18 Calibrated Ref 2/3 Left-Window Distance (`xL = -1.14 m`) & Backlit Shadowed Wall Piers!
-  // Keeps twin tall hospital windows & vertical putty piers clearly visible in Ref 2/3 left 25% (fixes BgLeft +25.5!)
-  const float xL = -1.14f;
+  // Phase H20 Restored Ref 2/3 Left-Window Distance (`xL = -0.96 m`) & Forward Corneal-Catchlight Window Span!
+  // Keeps twin tall hospital windows visible in Ref 2/3 left 20% AND extends front glass to `z = +1.85 m`
+  // so Hannah's 10 o'clock corneal reflection ray (`z_hit ~ +1.0 m, y_hit ~ +2.45 m`) hits bright overcast glass!
+  const float xL = -0.96f;
   const float xR =  1.88f;
   const float zB = -3.60f;
   const float zF =  3.40f;
@@ -442,15 +443,15 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
            kClinicWallPlaster, 4.0f, 3.0f, 0.28f);
   add_box(out, xL, floor_y, zB, xR, floor_y + 0.12f, zB + 0.03f, kClinicWoodTrim);
 
-  // 3. LEFT WALL (`x = xL = -1.14 m`): Twin Tall Multi-Pane Putty-Framed Hospital Daylight Windows + Backlit Shadow Piers!
-  add_box(out, xL - 0.12f, floor_y, zB, xL, floor_y + 0.86f, zF, kClinicWallPlaster, 0.5f, 0.68f);
-  add_box(out, xL - 0.12f, floor_y + 2.48f, zB, xL, yC, zF, kClinicWallPlaster, 0.5f, 0.68f);
-  add_box(out, xL - 0.12f, floor_y, -1.72f, xL + 0.08f, yC, -1.36f, kClinicWallPlaster, 0.5f, 0.66f);
-  add_box(out, xL - 0.12f, floor_y,  0.52f, xL + 0.08f, yC, zF, kClinicWallPlaster, 0.5f, 0.66f);
+  // 3. LEFT WALL (`x = xL = -0.96 m`): Twin Tall Multi-Pane Putty-Framed Hospital Daylight Windows + Backlit Shadow Piers!
+  add_box(out, xL - 0.12f, floor_y, zB, xL, floor_y + 0.86f, zF, kClinicWallPlaster, 0.5f, 0.66f);
+  add_box(out, xL - 0.12f, floor_y + 2.56f, zB, xL, yC, zF, kClinicWallPlaster, 0.5f, 0.66f);
+  add_box(out, xL - 0.12f, floor_y, -1.70f, xL + 0.08f, yC, -1.34f, kClinicWallPlaster, 0.5f, 0.64f);
+  add_box(out, xL - 0.12f, floor_y,  1.85f, xL + 0.08f, yC, zF, kClinicWallPlaster, 0.5f, 0.64f);
 
   const float win_y0 = floor_y + 0.88f;
-  const float win_y1 = floor_y + 2.46f;
-  const std::array<std::array<float, 2>, 2> win_z = {{{-3.35f, -1.72f}, {-1.36f, 0.52f}}};
+  const float win_y1 = floor_y + 2.54f;
+  const std::array<std::array<float, 2>, 2> win_z = {{{-3.40f, -1.70f}, {-1.34f, 1.85f}}};
   for (const auto& wz : win_z) {
     add_quad(out, {xL - 0.06f, win_y0, wz[0]}, {xL - 0.06f, win_y0, wz[1]},
              {xL - 0.06f, win_y1, wz[1]}, {xL - 0.06f, win_y1, wz[0]}, kClinicWindowLight, 1.0f, 1.0f, 1.0f);
@@ -473,8 +474,8 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
     const float rz = -2.15f + static_cast<float>(rib) * 0.11f;
     add_box(out, xL + 0.02f, floor_y + 0.14f, rz, xL + 0.14f, floor_y + 0.72f, rz + 0.055f, kClinicWhiteCabinet, 0.84f);
   }
-  // White wall-mounted clinic hand-sanitizer dispenser + vertical painted conduit pipe + lower cabinet w/ gooseneck lamp!
-  add_cylinder(out, {xL + 0.028f, floor_y, -0.92f}, {xL + 0.028f, yC, -0.92f}, 0.014f, 0.014f, 8, kClinicWallPlaster, 0.72f);
+  // White wall-mounted clinic hand-sanitizer dispenser + vertical painted conduit pipe on window pier + lower cabinet w/ gooseneck lamp!
+  add_cylinder(out, {xL + 0.028f, floor_y, -1.42f}, {xL + 0.028f, yC, -1.42f}, 0.014f, 0.014f, 8, kClinicWallPlaster, 0.72f);
   add_box(out, xL + 0.02f, floor_y + 1.38f, zB + 0.03f, xL + 0.24f, floor_y + 1.62f, zB + 0.18f, kClinicWhiteCabinet, 0.90f);
   // Warm espresso-brown lower-left clinic cabinet under daylight windows (authentic Ref 2/3 BgBotL shadow mass!)
   add_box(out, xL + 0.02f, floor_y + 0.02f, -2.95f, xL + 0.44f, floor_y + 0.96f, -2.10f, kClinicWoodTrim, 0.22f);
@@ -869,13 +870,13 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
       const float tree_n = env_fbm3({0.0f, hit.pos.y * 2.8f, hit.pos.z * 2.4f});
       const float out_leaf = smoothstep01(0.30f, 0.68f, tree_n) * (1.0f - smoothstep01(1.18f, 2.05f, hit.pos.y));
       const float ext_bldg = (1.0f - smoothstep01(0.15f, 1.05f, hit.pos.y)) * smoothstep01(-2.4f, -0.2f, hit.pos.z);
-      // Phase H14 Warm Sunlit Morning Sky & Courtyard Trees through clinic windows (`Ref 2/3 Window_Left (169,161,140)`!)
-      V3 win_tint = lerp3({0.82f, 0.78f, 0.70f}, {1.00f, 0.95f, 0.85f}, clamp01(sky_grad * 0.75f + cloud_n * 0.42f));
-      win_tint = lerp3(win_tint, {0.58f, 0.61f, 0.48f}, out_leaf * 0.38f);
-      win_tint = lerp3(win_tint, {0.66f, 0.60f, 0.50f}, ext_bldg * 0.48f);
-      const float ext_dim = 1.0f - 0.28f * out_leaf - 0.30f * ext_bldg;
+      // Phase H20 Crisp Sunlit Overcast Morning Sky & Courtyard Trees through clinic windows (`Ref 2/3 Window_Left` + 10 o'clock corneal catchlight!)
+      V3 win_tint = lerp3({0.82f, 0.78f, 0.70f}, {1.00f, 0.96f, 0.88f}, clamp01(sky_grad * 0.78f + cloud_n * 0.40f));
+      win_tint = lerp3(win_tint, {0.54f, 0.58f, 0.44f}, out_leaf * 0.42f);
+      win_tint = lerp3(win_tint, {0.62f, 0.56f, 0.46f}, ext_bldg * 0.50f);
+      const float ext_dim = 1.0f - 0.30f * out_leaf - 0.32f * ext_bldg;
       sp.albedo = win_tint;
-      sp.emissive = {0.80f * win_tint.x * ext_dim, 0.76f * win_tint.y * ext_dim, 0.68f * win_tint.z * ext_dim};
+      sp.emissive = {0.86f * win_tint.x * ext_dim, 0.82f * win_tint.y * ext_dim, 0.74f * win_tint.z * ext_dim};
       sp.roughness = 0.20f;
       break;
     }

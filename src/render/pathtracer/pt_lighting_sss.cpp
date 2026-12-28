@@ -143,15 +143,15 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sky_gain = 1.12f;
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K6 Front-Left 24-deg Golden Afternoon Sun (`Kira 2K Portrait`!): bathes sunlit left cheek, nose tip,
-      // gleaming upper teeth & chin (kills v194 -76/-78 under-nose/chin shadow & blown-out corneal sky half-moon!)
-      sun_dir = norm3({-0.68f, 0.30f, 0.67f});
+      // Phase K7 Front-Left 29-deg Golden Afternoon Sun + Bright Concrete Bounce (`Kira 2K Portrait`!):
+      // Illuminates sunlit cheek, nasal bridge/tip, gleaming upper teeth & chin smoothly (fixes v195 Nose_Tip -93 & Chin -78!)
+      sun_dir = norm3({-0.46f, 0.36f, 0.81f});
       zenith  = {0.36f, 0.54f, 0.86f};
       horizon = {0.76f, 0.78f, 0.78f};
-      ground  = {0.30f, 0.27f, 0.23f};
-      sun_col = {16.4f, 15.0f, 13.0f};
-      sun_sharp = 72.0f;
-      sky_gain = 0.48f;
+      ground  = {0.42f, 0.38f, 0.32f};
+      sun_col = {15.8f, 14.5f, 12.6f};
+      sun_sharp = 68.0f;
+      sky_gain = 0.50f;
       break;
     case PtHdriPreset::OvercastDaylight:
     default:
@@ -266,10 +266,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       rad = {4.15f, 4.35f, 4.65f};
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K6 Clean Front-Left 24-deg 5400K Afternoon Sun Disk -> luminous cheek, nose tip & chin (`2K Portrait`!)
-      key_local = norm3({-0.68f, 0.30f, 0.67f});
-      cone_rad = 0.088f;
-      rad = {276.0f, 248.0f, 214.0f};
+      // Phase K7 Front-Left 29-deg 5400K Afternoon Sun Disk -> balanced sunlit cheek, nose tip & chin (`2K Portrait`!)
+      key_local = norm3({-0.46f, 0.36f, 0.81f});
+      cone_rad = 0.098f;
+      rad = {256.0f, 232.0f, 200.0f};
       break;
     case PtHdriPreset::OvercastDaylight:
     default:

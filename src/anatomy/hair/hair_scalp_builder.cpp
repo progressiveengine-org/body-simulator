@@ -311,8 +311,9 @@ void HairBuildState::build_scalp_layer() {
             const float temple_vol = smoothstep01(0.044f * h_scale, 0.072f * h_scale, std::fabs(q.x)) *
                                      smoothstep01(head_c.y + 0.018f * h_scale, head_c.y + 0.062f * h_scale, q.y) *
                                      (1.0f - top_apex);
+            // Phase H20 Crown Height Lock (`v194` 10mm grid: crown -107 mm -> REF -114 mm via smooth +4.6 mm apex loft!)
             const float lock_loft = (cfg.gather == GatherKind::HighPonytail && !is_flyaway)
-                                        ? ((lock_crest * 0.00185f - 0.00035f - 0.00165f * top_apex + 0.0024f * temple_vol +
+                                        ? ((lock_crest * 0.00185f - 0.00035f + 0.00460f * top_apex + 0.0024f * temple_vol +
                                             (is_cross_strand ? 0.00050f : 0.0f)) * std::sin(t * kPi * 0.92f))
                                         : 0.0f;
             const float clr = std::max(0.00032f,
@@ -731,24 +732,32 @@ void HairBuildState::build_scalp_layer() {
         // Skip on pulled-back `HighPonytail` (a pulled-back ponytail has NO center part; previously Layer B2 bypassed
         // `female_hairline_arch` and created the sharp downward V-spike widow's peak on Hannah's center forehead!)
         if (!parting_samp.empty() && cfg.gather != GatherKind::HighPonytail) {
-          const size_t n_part = static_cast<size_t>(std::max(180.0f, 540.0f * dens_sc));
+          const size_t n_part = static_cast<size_t>(std::max(180.0f, (is_kira_waves ? 1450.0f : 540.0f) * dens_sc));
           for (size_t pi = 0; pi < n_part; ++pi) {
             const uint32_t pseed = 0x9A87u + static_cast<uint32_t>(pi * 2654435761u);
             const auto smp = parting_samp.sample(pseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            // Pull roots smoothly toward the parting centerline so dense overlapping roots close the bald gap!
-            const float pull_x = cfg.part_x * h_scale + (smp.pos.x - cfg.part_x * h_scale) * 0.42f +
-                                 rand_signed(pseed + 9u) * 0.0022f * h_scale;
+            // Pull roots smoothly across the parting seam so dense overlapping roots close any sparse forehead wedge!
+            const float pull_frac = is_kira_waves ? 0.62f : 0.42f;
+            const float pull_x = cfg.part_x * h_scale + (smp.pos.x - cfg.part_x * h_scale) * pull_frac +
+                                 rand_signed(pseed + 9u) * 0.0030f * h_scale;
             V3 rp{pull_x, smp.pos.y, smp.pos.z};
             rp = collider.push_outside(rp, -0.00045f * h_scale);
             build_scalp_spine(smp.ref_vi, rp, pseed, false, 0.38f + 0.22f * rand01(pseed + 3u), spine);
             const uint8_t p_mat = pick_strand_mat(pseed, rp, false);
             emit_tapered_strand_tube(
-                scalp_mesh, spine, cfg.strand_rad_m * (0.56f + 0.18f * rand01(pseed + 5u)) * shaft_scale * h_scale,
-                1.68f, p_mat, 4u, 4u, 1.0f, 0.38f, 0.80f, rand_signed(pseed + 7u) * 0.08f, !is_kira_waves);
+                scalp_mesh, spine, cfg.strand_rad_m * (is_kira_waves ? (0.76f + 0.24f * rand01(pseed + 5u))
+                                                                     : (0.56f + 0.18f * rand01(pseed + 5u))) * shaft_scale * h_scale,
+                1.72f, p_mat, 4u, 4u, 1.0f, 0.38f, 0.80f, rand_signed(pseed + 7u) * 0.08f, !is_kira_waves);
             if (is_kira_waves && spine.size() >= 3u) {
-              emit_native_hair_curve(
-                  scalp_mesh, spine, (0.000062f + 0.000032f * rand01(pseed + 9u)) * shaft_scale * h_scale,
-                  p_mat, 4u, 4u, 1.0f, 0.40f, 0.82f, rand_signed(pseed + 7u) * 0.12f);
+              for (int sub = 0; sub < 2; ++sub) {
+                const uint32_t ss = pseed ^ static_cast<uint32_t>((sub + 1) * 2246822519u);
+                std::vector<V3> sub_p = spine;
+                const float ox = rand_signed(ss + 1u) * 0.0012f * h_scale;
+                for (size_t k = 0; k < sub_p.size(); ++k) sub_p[k].x += ox;
+                emit_native_hair_curve(
+                    scalp_mesh, sub_p, (0.000072f + 0.000038f * rand01(ss + 9u)) * shaft_scale * h_scale,
+                    p_mat, 4u, 4u, 1.0f, 0.40f, 0.82f, rand_signed(ss + 7u) * 0.12f);
+              }
             }
             ++res.scalp_strands;
           }
@@ -757,7 +766,7 @@ void HairBuildState::build_scalp_layer() {
         // Layer B3 (Stage 4.33 + Phase F5 Ultra-Fine Silky Frontal Hairline Feather Band):
         // 1,600 overlapping fine root-feathered ribbons dissolve ALL choppy vertical barcode teeth on Hannah!
         if (!hairline_samp.empty()) {
-          const size_t n_front = static_cast<size_t>(std::max(260.0f, (is_ponytail_sleek ? 1600.0f : 1100.0f) * dens_sc));
+          const size_t n_front = static_cast<size_t>(std::max(260.0f, (is_ponytail_sleek ? 1600.0f : (is_kira_waves ? 1900.0f : 1100.0f)) * dens_sc));
           for (size_t fi = 0; fi < n_front; ++fi) {
             const uint32_t fseed = 0xF10Du + static_cast<uint32_t>(fi * 2246822519u);
             const auto smp = hairline_samp.sample(fseed, f_pos, f_nrm, atlas->follicles.data(), 0u);

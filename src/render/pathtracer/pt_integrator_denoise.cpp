@@ -176,12 +176,14 @@ void trace_single_path(
       const float catch_lobe = smoothstep01(0.966f, 0.988f, dot3(ray.dir, catch_dir));
       float eye_sky = 0.78f + 26.0f * catch_lobe;
       if (opt.env_preset == PtEnvPreset::SkateparkKira) {
-        // Phase K3 Kira 2K Iris Outdoor Sky-over-Horizon Reflection (`kira_iris_grid.png`):
-        // Bright pale-blue sky & broken cloud strip strictly above treeline horizon (`ray.dir.y > 0.03`) while
-        // dark shaded skatepark ground below (`0.16x`) keeps warm olive-amber-hazel lower iris crisp & rich!
-        const float sky_hor = smoothstep01(0.02f, 0.14f, ray.dir.y);
-        const float sun_glint = smoothstep01(0.92f, 0.985f, dot3(ray.dir, norm3({-0.48f, 0.36f, 0.80f})));
-        eye_sky = 0.16f + (7.6f + 16.0f * sun_glint) * sky_hor;
+        // Phase K7 Natural Semi-Transparent Outdoor Horizon & Broken-Cloud Corneal Reflection (`Iris 2K` 1:1!):
+        // Undulating treeline horizon (`ray.dir.y ~ 0.16..0.22`) keeps the warm chestnut-hazel iris & jet-black pupil
+        // vividly legible beneath a soft broken-cloud sky glint (kills v194 solid-white half-moon mirror visor!)
+        const float tree_line = 0.16f + 0.055f * std::sin(ray.dir.x * 14.0f + 0.8f) + 0.035f * std::cos(ray.dir.x * 29.0f);
+        const float sky_hor = smoothstep01(tree_line, tree_line + 0.14f, ray.dir.y);
+        const float cloud_break = 0.45f + 0.55f * smoothstep01(-0.2f, 0.7f, std::sin(ray.dir.x * 7.5f - ray.dir.y * 5.0f));
+        const float sun_glint = smoothstep01(0.955f, 0.992f, dot3(ray.dir, norm3({-0.46f, 0.34f, 0.82f})));
+        eye_sky = 0.14f + (1.35f * cloud_break + 5.8f * sun_glint) * sky_hor;
       }
       const float env_scale = prev_was_eye_spec ? eye_sky : ((bounce == 0 || prev_was_specular) ? 1.0f : 0.72f);
       const V3 env_c = throughput * env * env_scale;

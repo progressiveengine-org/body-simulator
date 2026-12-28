@@ -589,7 +589,8 @@ void emit_waist_belt_over_garments(
     float y_belt_h,
     float extra_clr_m,
     bool cartridge_loops,
-    bool emit_buckle) {
+    bool emit_buckle,
+    float belt_ao) {
   const float y_b = y_belt_h * h_scale;
   constexpr int kS = 40;
   std::array<float, kS> r_bin{};
@@ -651,7 +652,7 @@ void emit_waist_belt_over_garments(
     ring.push_back({std::sin(a) * rr, y_b, z_ctr + std::cos(a) * rr});
   }
   emit_tube(dst, ring, 0.0052f * h_scale, 0.020f * h_scale, 8, true,
-            static_cast<uint8_t>(BoneMaterialKind::GearLeather), 1u, 0.80f);
+            static_cast<uint8_t>(BoneMaterialKind::GearLeather), 1u, belt_ao);
 
   if (emit_buckle) {
     const float r_front = r_bin[kS / 2] + (extra_clr_m + 0.0052f) * h_scale;

@@ -301,24 +301,25 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
       }
     }
 
-    // 3C. Phase H4/H13 Physical 1.8 mm Upper Eyelid Rolled Tarsal Margin Rim (authentic 3D upper lid thickness!):
+    // 3C. Phase H20 Shaded Skin Upper Eyelid Rolled Tarsal Margin Rim (tucked strictly inside canthi `-9.4..+9.0 mm`,
+    //     uses `HumanSkin` shaded by lash-root occlusion instead of salmon-orange `LipMucosa` — kills orange lash band!)
     {
       constexpr int kUWU = 16, kUWV = 3;
       const uint32_t uw_base = static_cast<uint32_t>(mesh.positions.size() / 3u);
       for (int iu = 0; iu <= kUWU; ++iu) {
         const float u = static_cast<float>(iu) / static_cast<float>(kUWU);
-        const float x_off = s * (-0.0112f + 0.0224f * u) * st_scale;
+        const float x_off = s * (-0.0094f + 0.0184f * u) * st_scale;
         const float arc = std::sin(u * kPi);
-        const float y_back = (0.0038f + 0.0017f * arc) * st_scale - up_lid_drop * (0.40f + 0.60f * arc);
-        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00025f * st_scale;
-        const float shelf_d = (0.00165f + 0.00060f * arc) * st_scale;
+        const float y_back = (0.0039f + 0.0017f * arc) * st_scale - up_lid_drop * (0.40f + 0.60f * arc);
+        const float z_back = std::sqrt(std::max(1e-6f, r_globe * r_globe - x_off * x_off - y_back * y_back)) + 0.00022f * st_scale;
+        const float shelf_d = (0.00105f + 0.00050f * arc) * (0.15f + 0.85f * arc) * st_scale;
         for (int iv = 0; iv <= kUWV; ++iv) {
           const float v = static_cast<float>(iv) / static_cast<float>(kUWV);
           const float pz = z_back + shelf_d * v;
-          const float py = y_back + (0.00042f * v * v) * st_scale;
+          const float py = y_back + (0.00038f * v * v) * st_scale;
           const V3 nw = norm3({0.0f, -0.82f + 0.42f * v, 0.57f + 0.35f * v});
-          const uint8_t ao_u = static_cast<uint8_t>(std::clamp(std::lround((0.62f + 0.16f * v) * 255.0f), 148L, 206L));
-          push_v(ec + V3{x_off, py, pz}, nw, static_cast<uint8_t>(BoneMaterialKind::LipMucosa), ao_u);
+          const uint8_t ao_u = static_cast<uint8_t>(std::clamp(std::lround((0.46f + 0.20f * v) * 255.0f), 116L, 174L));
+          push_v(ec + V3{x_off, py, pz}, nw, static_cast<uint8_t>(BoneMaterialKind::HumanSkin), ao_u);
         }
       }
       for (int iu = 0; iu < kUWU; ++iu) {

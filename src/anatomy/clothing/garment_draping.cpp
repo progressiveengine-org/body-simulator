@@ -403,21 +403,23 @@ void append_draped_garment(
       }
     }
     if (gs.halter_crop) {
-      // Phase K3 True 1:1 Deep U/V-Scoop Tie-Front Halter Top (`portrait 2K`!):
-      //   1. Bare open upper back (`yh > 1.255`) & sleek bare tanned shoulders/deltoids (ZERO floating arm stubs!)
-      //   2. Deep center U/V-scoop neckline down to central bow-tie (`yh = 1.255`), framing twin 2.8 cm straps up neck!
-      //   3. Small teardrop front keyhole cutout below bow-tie (`yh = 1.192..1.252`)!
+      // Phase K3/K7 True 1:1 Deep Rounded U-Scoop Tie-Front Halter Top (`portrait 2K` & Main Concept!):
+      //   1. Bare open upper back (`yh > 1.245`) & sleek bare tanned shoulders/deltoids (ZERO floating arm stubs!)
+      //   2. Smooth rounded U-scoop neckline from `yh = 1.248` up to seamless collar-strap junction (`yh = 1.395`)!
+      //   3. Compact oval front keyhole cutout strictly below bow-tie (`yh = 1.198..1.246`) above solid cropped midriff!
       if (yh > 1.18f) {
-        const float max_arm_x = 0.148f - 0.044f * smoothstep01(1.20f, 1.44f, yh);
+        const float max_arm_x = 0.146f - 0.052f * smoothstep01(1.19f, 1.395f, yh);
         if (axh > max_arm_x) return false;
       }
-      if (yh > 1.255f) {
+      if (yh > 1.398f) return false;  // Seamless hand-off into smooth 3D ribbed halter straps over collarbones & nape!
+      if (yh > 1.248f) {
         if (zh < 0.012f) return false;
-        const float scoop_in = 0.044f * std::pow(smoothstep01(1.255f, 1.435f, yh), 0.72f);
+        const float u_sc = smoothstep01(1.248f, 1.395f, yh);
+        const float scoop_in = 0.054f * std::pow(u_sc, 0.58f);  // Smooth rounded U-scoop, NOT pointy V-split!
         if (axh < scoop_in) return false;
       }
-      if (zh > 0.015f && yh > 1.192f && yh < 1.252f) {
-        const float kh_w = 0.013f * std::sin((yh - 1.192f) / 0.060f * kPi);
+      if (zh > 0.015f && yh > 1.198f && yh < 1.246f) {
+        const float kh_w = 0.0115f * std::sin((yh - 1.198f) / 0.048f * kPi);
         if (axh < kh_w) return false;
       }
     }

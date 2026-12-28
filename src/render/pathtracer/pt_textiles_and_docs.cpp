@@ -233,12 +233,20 @@ bool eval_pt_textile_or_gear_material(
                                   : 0.0f;
       wv_u = diag * 0.78f + weave_m * 0.95f + fly_seam * 2.10f + pocket_seam * 1.45f + belt_loop * 1.20f;
       wv_v = std::sin((hit.pos.x - hit.pos.y) * 1650.0f) * 0.32f + whisk * 1.15f;
-      // Subtle faded cotton warp-seam wear patina along elevated indigo denim creases & front fly/pocket edges!
+      // Subtle faded cotton warp-seam wear patina + Phase K7 bleached frayed cutoff hem fringe on light-wash summer denim!
       const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
+      const bool is_light_summer_denim = (base_luma > 0.32f && base_c.z > base_c.x * 1.30f);
+      const float frayed_hem = is_light_summer_denim
+                                   ? (smoothstep01(-0.175f, -0.228f, y_pelv) *
+                                      (0.45f + 0.55f * smoothstep01(0.32f, 0.88f, tx_vnoise3({hit.pos.x * 145.0f, hit.pos.y * 42.0f, hit.pos.z * 145.0f}))))
+                                   : 0.0f;
       base_c = lerp3(base_c, base_c * 1.55f + V3{0.022f, 0.028f, 0.040f},
                      clamp01(0.5f + 0.5f * diag) * 0.06f + std::max(0.0f, weave_m) * 0.08f +
                          thigh_fade * 0.42f + whisk * 0.38f + pocket_seam * 0.22f + belt_loop * 0.16f +
                          std::max(0.0f, slub) * 0.14f + seam_wear + fly_seam * 0.26f);
+      if (frayed_hem > 0.01f) {
+        base_c = lerp3(base_c, V3{0.82f, 0.84f, 0.86f}, frayed_hem * 0.72f);
+      }
       base_c = lerp3(base_c, V3{0.30f, 0.20f, 0.09f}, clamp01(fly_stitch * 0.62f + pocket_stitch * 0.54f));  // Classic ochre denim topstitch!
       }
     } else if (m == M::ClothLayer1Knit) {
@@ -380,10 +388,25 @@ bool eval_pt_textile_or_gear_material(
     return true;
   }
 
-  // 2. Saddle Leather / Matte Black Tactical Nylon & Rubber / Natural Birch Wood (`194u`) & Brushed Metal (`195u`)
+  // 2. Saddle Leather / Matte Black Tactical Nylon & Rubber / Pale Khaki Canvas Belt / Natural Birch Wood (`194u`) & Brushed Metal (`195u`)
   if (m == M::GearLeather) {
     sp.cls = BsdfClass::DiffuseOpaque;
-    if (hit.ao > 0.895f) {
+    if (hit.ao > 0.945f) {
+      // Phase K7 Pale Khaki-Sand Woven Cotton Canvas D-Ring Belt Webbing (`KiraDenimHalter` Main Concept!)
+      sp.cls = BsdfClass::ClothCharlie;
+      const float warp = std::sin(hit.pos.x * 1350.0f + hit.pos.z * 1350.0f);
+      const float weft = std::sin(hit.pos.y * 1550.0f + warp * 0.8f);
+      const float twill = 0.5f + 0.5f * std::sin((hit.pos.x + hit.pos.y * 1.4f + hit.pos.z) * 1150.0f);
+      const float slub_c = tx_vnoise3(hit.pos * 120.0f) - 0.5f;
+      const Onb ob_c = Onb::from_normal(hit.n_shade);
+      sp.bump_n = norm3(hit.n_shade + ob_c.t * (warp * 0.055f) + ob_c.b * (weft * 0.055f));
+      sp.albedo = clamp_v3(V3{0.66f, 0.59f, 0.45f} * (0.90f + 0.14f * twill + 0.10f * slub_c), 0.18f, 0.88f);
+      sp.roughness = 0.84f;
+      sp.spec_weight = 0.16f;
+      sp.sheen_weight = 0.28f;
+      sp.sheen_tint = {0.86f, 0.82f, 0.72f};
+      sp.ior = 1.44f;
+    } else if (hit.ao > 0.895f) {
       // Warm European pale silver-birch plywood clipboard (Lukas Ref 1!) with crisp laminated grain & specular wood sheen!
       const float ring = std::sin(hit.pos.x * 165.0f + tx_vnoise3(hit.pos * 18.0f) * 3.8f) * 0.5f + 0.5f;
       const float wg = (tx_vnoise3({hit.pos.x * 22.0f, hit.pos.y * 140.0f, hit.pos.z * 22.0f}) - 0.5f) * 0.72f +

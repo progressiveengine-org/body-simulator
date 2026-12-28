@@ -33,16 +33,16 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       const float ang = rand01(seed + 1u) * 2.0f * kPi;
       const float rr = std::sqrt(rand01(seed + 2u)) * 0.026f * h_scale;
       const V3 r0 = tie_pt + V3{std::cos(ang) * rr, std::sin(ang) * rr, 0.0f};
-      const float t_len = (0.28f + 0.12f * rand01(seed + 3u)) * h_scale;
-      const float flare = (0.020f + 0.020f * rand01(seed + 4u)) * h_scale;
-      // Reference Photos 2, 3 & `head_transparent_background_2k.png`: cohesive blonde ponytail tucked neatly behind
-      // neck — fuller cascade behind right neck (`+X`) + soft peek behind left neck (`-X`), ZERO wide ear curtains!
+      const float t_len = (0.30f + 0.14f * rand01(seed + 3u)) * h_scale;
+      const float flare = (0.024f + 0.022f * rand01(seed + 4u)) * h_scale;
+      // Phase H20 Ref 2, Ref 3 & `head_transparent_background_2k.png`: lush honey-blonde ponytail cascade curving
+      // prominently behind viewer-right (`+X`) neck/trapezius + soft natural peek behind viewer-left (`-X`) neck!
       const uint32_t side_mod = static_cast<uint32_t>(ti % 10u);
-      const float side_peek = ((side_mod < 5u)
-                                   ? (0.022f + 0.026f * rand01(seed + 8u))
+      const float side_peek = ((side_mod < 6u)
+                                   ? (0.032f + 0.036f * rand01(seed + 8u))
                                    : ((side_mod < 8u)
-                                          ? -(0.014f + 0.018f * rand01(seed + 8u))
-                                          : (rand_signed(seed + 8u) * 0.012f))) * h_scale;
+                                          ? -(0.016f + 0.020f * rand01(seed + 8u))
+                                          : (rand_signed(seed + 8u) * 0.014f))) * h_scale;
       const float w_ph = rand01(seed + 5u) * 2.0f * kPi;
       constexpr int kTS = 11;
       spine.clear();

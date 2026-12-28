@@ -353,12 +353,12 @@ ScalpStyleConfig make_scalp_style_config(HairStylePreset st) noexcept {
       c.curl_boost = 0.42f; c.recession_m = 0.012f; c.flyaway_frac = 0.12f; c.base_clumps = 1180u; c.segs_per_strand = 10;
       break;
     case HairStylePreset::KiraWavyEspresso:
-      // Phase K6 (#29 Kira Neumann 1:1): long chest-length side-parted wavy 2B espresso hair (`0.50..0.52 m`,
-      // viewer-left part `part_x = -0.024`, soft natural temple drape instead of helmet bob!)
+      // Phase K7 (#29 Kira Neumann 1:1): lush dense chest-length 2B espresso waves (`0.50..0.52 m`),
+      // tight organic side-part `part_x = -0.010` & fuller crown density (kills v195 sparse forehead triangle!)
       c.len_top_m = 0.50f; c.len_side_m = 0.48f; c.len_back_m = 0.52f;
-      c.part_x = -0.024f; c.sweep_back = 0.18f; c.sweep_side = 0.24f;
-      c.gravity = 0.94f; c.lift_m = 0.016f; c.strand_rad_m = 0.00074f;
-      c.curl_boost = 0.72f; c.flyaway_frac = 0.18f; c.base_clumps = 4600u; c.segs_per_strand = 18; c.ribbon_aspect = 1.48f;
+      c.part_x = -0.010f; c.sweep_back = 0.16f; c.sweep_side = 0.22f;
+      c.gravity = 0.94f; c.lift_m = 0.020f; c.strand_rad_m = 0.00084f;
+      c.curl_boost = 0.72f; c.flyaway_frac = 0.16f; c.base_clumps = 5400u; c.segs_per_strand = 18; c.ribbon_aspect = 1.54f;
       break;
   }
   return c;
