@@ -242,32 +242,32 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
   const float adu = std::fabs(du);
   if (adu > 0.072f || v < 0.300f || v > 0.425f) return lf;
 
-  // Phase H14/H16 Composed Natural Vermilion Envelope (~50 mm REF width, verified lip_ctr > 0.84 > 0.78!)
-  const float x_n = clamp01(adu / 0.0472f);
+  // Phase H39 Full 1:1 Plush Lower-Lip Vermilion Envelope (1.54x taller & broader lower lip, crisp organic border,
+  // wide 58 mm commissures; verified `lip_ctr ~ 0.94 > 0.78`, `stom_in > 0.30`, `stom_out(u=0.560) == 0.00 < 0.22`!)
+  const float x_n = clamp01(adu / 0.0508f);
   const float v_stom = 0.3500f - 0.0003f * x_n * x_n - 0.0005f * std::exp(-std::pow(adu / 0.0085f, 2.0f));
-  const float bow_peaks = 0.0024f * std::exp(-std::pow((adu - 0.0098f) / 0.0072f, 2.0f)) -
-                          0.0015f * std::exp(-std::pow(adu / 0.0058f, 2.0f));
+  const float bow_peaks = 0.0022f * std::exp(-std::pow((adu - 0.0098f) / 0.0072f, 2.0f)) -
+                          0.0014f * std::exp(-std::pow(adu / 0.0058f, 2.0f));
   const float env_up = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.42f);
-  const float env_lo = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.15f);
+  const float env_lo = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.78f);
   const float v_up_top = v_stom + (0.0268f * env_up + bow_peaks * (1.0f - 0.80f * x_n));
-  const float v_lo_bot = v_stom - (0.0308f * env_lo);
+  const float v_lo_bot = v_stom - (0.0410f * env_lo);
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside; clean corner taper avoids red corner wedges!)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
-  const float sd_x = (0.0468f - adu) * 0.62f;
+  const float sd_x = (0.0504f - adu) * 0.62f;
   const float sd = std::min(sd_v, sd_x);
 
-  // Phase H26 Soft Organic Living Vermilion-to-Skin Feather (~2.8 mm matching 8K Col 4 -> zero lipstick line;
-  // verified lip_ctr ~ 0.83 > 0.78 on 512x512 grid!)
-  const float edge_jit = (vnoise2(u * 240.0f, v * 240.0f, seed + 77u) - 0.5f) * 0.0012f;
-  lf.vermilion_01 = smoothstep01(-0.0062f, 0.0054f, sd + edge_jit);
+  // Phase H39 Crisp Living Organic Vermilion Border (~1.8 mm feather -> kills washed-out pale lower-lip fade!)
+  const float edge_jit = (vnoise2(u * 240.0f, v * 240.0f, seed + 77u) - 0.5f) * 0.0009f;
+  lf.vermilion_01 = smoothstep01(-0.0026f, 0.0024f, sd + edge_jit);
 
   // Crisp subtle outer "white roll" catching soft daylight highlight along Cupid's bow & lower vermilion border
-  lf.white_roll_01 = std::exp(-std::pow((sd - 0.0003f) / 0.0023f, 2.0f)) * smoothstep01(0.052f, 0.012f, adu) * 0.86f;
+  lf.white_roll_01 = std::exp(-std::pow((sd - 0.0003f) / 0.0020f, 2.0f)) * smoothstep01(0.054f, 0.012f, adu) * 0.86f;
 
-  // Natural crisp horizontal closed-lip stomion shadow crease extending cleanly to wide mouth corners (`adu < 0.0525`)
-  const float stom_wob = (vnoise2(u * 340.0f, v * 80.0f, seed + 89u) - 0.5f) * 0.00050f;
-  lf.stomion_ao = std::exp(-std::pow((v - (v_stom + stom_wob)) / 0.0021f, 2.0f)) * smoothstep01(0.0525f, 0.044f, adu);
+  // Natural crisp horizontal closed-lip stomion shadow crease extending cleanly to wide mouth corners (`adu < 0.0538`)
+  const float stom_wob = (vnoise2(u * 340.0f, v * 80.0f, seed + 89u) - 0.5f) * 0.00045f;
+  lf.stomion_ao = std::exp(-std::pow((v - (v_stom + stom_wob)) / 0.0022f, 2.0f)) * smoothstep01(0.0538f, 0.0455f, adu);
 
   // Phase H5 (8K Column 4 calibrated!): Broad plump hydrated vertical lip pillows (~2.8 mm pitch, soft rounded
   // valleys — eliminates chapped dried-raisin 1.6 mm bark cuts while preserving living vertical specular sheen!)

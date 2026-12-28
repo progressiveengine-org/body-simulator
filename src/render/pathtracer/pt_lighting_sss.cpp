@@ -195,9 +195,9 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
     const float pick = rng.next_f();
     if (pick < 0.92f) {
       const bool front_win = (pick < 0.62f);
-      // Phase H1/H3/H37 Balanced Front-Left Clinic Window Wrap (`wz in [-1.12, +0.58] m`): locks all 6 Hannah skin zones
-      // onto warm rosy-peach REF (`Forehead ~193,144,120`, `Cheek ~208,165,148`, `Chin ~165,114,94`) & Ref 2 `dL ~ +2`!
-      const float wz = front_win ? (-1.12f + u1 * 1.70f) : (-3.35f + u1 * 2.30f);
+      // Phase H39 True Sculptural Left-Window Clinic Daylight (`wz in [-1.45, +0.24] m`): restores REF's dramatic
+      // viewer-left -> viewer-right facial modeling (`Forehead_L 219 -> Forehead_R 137`, sculpted under-eye & philtrum!)
+      const float wz = front_win ? (-1.45f + u1 * 1.69f) : (-3.35f + u1 * 1.90f);
       const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
       const V3 win_pt{-0.88f, wy, wz};
       const V3 to_w = win_pt - hit_pos;
@@ -207,10 +207,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 6.72f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      // Phase H21/H37 Balanced Natural 5600K Clinic Window Daylight (`{5.70, 5.36, 5.32}` restores warm rosy-peach R/G!)
+      // Phase H39 Warm-Neutral 5500K Northern European Window Daylight (`{5.85, 5.38, 5.24}`)
       const float sky_elev = smoothstep01(opt.floor_y_m + 1.15f, opt.floor_y_m + 2.05f, wy);
       const float win_grad = 0.255f + 1.455f * sky_elev;
-      return {dir, {5.70f * win_grad, 5.36f * win_grad, 5.32f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
+      return {dir, {5.85f * win_grad, 5.38f * win_grad, 5.24f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);

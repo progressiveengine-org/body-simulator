@@ -267,8 +267,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float uv_exp = clamp01(smoothstep01(0.18f, 0.32f, hit.v_uv) *
                                    (1.0f - smoothstep01(0.17f, 0.23f, adu)) * (1.0f - ear_pale));
       const V3 ger_ref = lerp3({0.86f, 0.81f, 0.75f}, {0.71f, 0.59f, 0.41f}, clamp01(uv_exp * 0.82f + (mottle_mel + 0.5f) * 0.18f));
-      // Phase H9/H33 Living Luminous Rosy-Peach Nordic Dermal Reflectance (`R/G ~ 1.40-1.44` matching 8K Row 1 REF!)
-      const V3 dermis_ref = lerp3({0.996f, 0.654f, 0.638f}, ger_ref, ger_el * 0.86f);
+      // Phase H9/H33/H39 Living Warm Rosy-Peach Nordic Dermal Reflectance (`R-G ~ 48-55` matching 14-zone 8K REF!)
+      const V3 dermis_ref = lerp3({0.998f, 0.618f, 0.590f}, ger_ref, ger_el * 0.86f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * local_mel + V3{-0.55f, -1.45f, -2.65f} * local_pheo);
       const float hb_ger = hb_eff * (1.0f - 0.24f * ger_el * (1.0f - smoothstep01(0.10f, 0.35f, local_eryth)));
       const V3 hb_att = exp_v3(V3{-0.062f, -0.49f, -0.49f} * hb_ger);
@@ -289,7 +289,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.008f, 0.990f, 0.956f}, z_up * 0.64f * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.948f, 0.942f}, z_mid * (0.76f - 0.28f * ger_el) * fair_vis);
       skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.036f, 0.918f, 0.916f}, ear_pale * 0.52f * fair_vis);
-      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.968f, 0.988f, 0.984f}, z_lo * (0.58f + 0.26f * is_male) * fair_vis);
+      // Keep cool-olive beard-zone chin tint strictly for adult males (`0.08 + 0.76*is_male` -> kills muddy green chin blotch under Hannah's lower lip!)
+      skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {0.968f, 0.988f, 0.984f}, z_lo * (0.08f + 0.76f * is_male) * fair_vis);
       // Phase H37 Neutralize Excess Red Multi-Bounce / Extracted Erythema Strictly on Upper Pretarsal Eyelid:
       // Kills warm burnt-terracotta upper-eyelid cast on Hannah (`v209_hannah_eyebrow_eye_vs_2k_crop`!) while
       // keeping cheeks, nose, lips & lower tear-trough 100% invariant!
@@ -342,31 +343,31 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         skin_col = lerp3(body_match, skin_col, neck_fade);
       }
 
-      // Natural living muted cool dusty-rose female (`RGB 151/97/83` calibrated to 8K Column 4!)
-      // vs warm rose-tan male vermilion lips + broad pearly wet specular sheen across smooth lower-lip cushion!
+      // Phase H39 True Living Rose-Berry Female Vermilion (`v209` 4x Lower-Lip Diagnostic 1:1!):
+      // Eliminates chalky blue-lavender lower lip (`fair_lip.z 0.76 -> 0.34`, opacity `0.62 -> 0.84`) and models
+      // physical shadowed upper lip (`0.78x`), inner stomion roll (`0.76x`), sunlit lower cushion (`1.00x`) & warm lower underside (`0.84x`)!
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.32f, 0.82f, map_seb) * (1.0f - 0.62f * ger_el);
-        // Phase H33/H35/K24 Phenotype-Calibrated Living Female Lips: preserves Hannah's exact cool dusty-rose
-        // (`blonde_01 ~ 1`, `RGB 151/97/83`) while warming sunlit brunette female lips (Kira!) toward rich rose-coral!
-        const float upper_lip_sh = smoothstep01(0.349f, 0.362f, hit.v_uv) * 0.11f;
-        const float lower_lip_hi = (1.0f - smoothstep01(0.344f, 0.356f, hit.v_uv)) * 0.125f;
-        const float warm_brun_f = (1.0f - blonde_01) * (1.0f - is_male) * (1.0f - ger_el);
-        const V3 fem_lip = lerp3(V3{0.71f, 0.33f, 0.39f}, V3{0.69f, 0.38f, 0.76f}, blonde_01);
+        const float upper_lip_w = smoothstep01(0.348f, 0.358f, hit.v_uv);
+        const float stom_roll_w = std::exp(-std::pow((hit.v_uv - 0.346f) / 0.0055f, 2.0f));
+        const float lo_under_w  = (1.0f - smoothstep01(0.308f, 0.326f, hit.v_uv));
+        const float lip_grad_mul = (1.0f - 0.22f * upper_lip_w) * (1.0f - 0.16f * stom_roll_w) * (1.0f - 0.16f * lo_under_w);
+        const V3 fem_lip = lerp3(V3{0.72f, 0.32f, 0.36f}, V3{0.78f, 0.30f, 0.34f}, blonde_01);
         const V3 fair_lip = lerp3(fem_lip, V3{0.76f, 0.46f, 0.47f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.022f, 0.012f, 0.024f},
-                        skin_col * V3{0.58f, 0.32f, 0.46f}, smoothstep01(0.04f, 0.32f, mel));
-        // Gentle rose shading inside hydrated lip creases (NEVER dark chapped cracks!)
-        verm = verm * (0.90f + 0.14f * cav_occ) * (1.0f - upper_lip_sh + lower_lip_hi);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.014f, 0.005f, 0.006f},
+                        skin_col * V3{0.58f, 0.30f, 0.36f}, smoothstep01(0.04f, 0.32f, mel));
+        // Rich rose-berry depth inside vertical lip pillow grooves (matches 8K Col 4!)
+        verm = verm * (0.84f + 0.18f * cav_occ) * lip_grad_mul;
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
-        verm = lerp3(verm, verm * V3{0.95f, 0.90f, 0.93f}, lip_wet * 0.20f);
-        const float lip_under = smoothstep01(-0.10f, -0.58f, hit.n_shade.y);
-        const float lip_cc_vis = smoothstep01(-0.42f, 0.12f, hit.n_shade.y);
-        skin_col = lerp3(skin_col, verm * (1.0f - 0.15f * lip_under),
-                         lip_mask * (0.62f + 0.10f * warm_brun_f - 0.18f * is_male - 0.14f * ger_el));
-        // Phase H17/H35 Natural Satin-Pearly Hydrated Reflection across vertical lip pillows (kills plastic bottom strip!)
-        const float crest_wet = lip_wet * (0.46f + 0.54f * smoothstep01(0.42f, 0.90f, cav_occ));
-        sp.clearcoat_weight = (0.20f * lip_mask * cav_occ + 0.58f * crest_wet) * lip_cc_vis;
-        sp.clearcoat_rough = 0.122f + 0.085f * (1.0f - cav_occ);
+        verm = lerp3(verm, verm * V3{0.96f, 0.92f, 0.93f}, lip_wet * 0.14f);
+        const float lip_under = smoothstep01(-0.08f, -0.55f, hit.n_shade.y);
+        const float lip_cc_vis = smoothstep01(-0.38f, 0.16f, hit.n_shade.y);
+        skin_col = lerp3(skin_col, verm * (1.0f - 0.18f * lip_under),
+                         lip_mask * (0.84f - 0.34f * is_male - 0.20f * ger_el));
+        // Silky natural hydrated lip-pillow sheen (toned down from 0.78 -> 0.42 so lower lip NEVER bleaches chalky white!)
+        const float crest_wet = lip_wet * (0.42f + 0.58f * smoothstep01(0.46f, 0.92f, cav_occ));
+        sp.clearcoat_weight = (0.12f * lip_mask * cav_occ + 0.30f * crest_wet) * lip_cc_vis;
+        sp.clearcoat_rough = 0.145f + 0.095f * (1.0f - cav_occ);
       }
 
       // Micro-relief pore/wrinkle/cristae normal perturbation in true cylindrical facial UV tangent frame (`+u = +X`, `+v = +Y`)

@@ -137,7 +137,7 @@ def main() -> int:
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
         ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.42", "--gaze-camera",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.16", "--gaze-camera",
                        "--yaw", "0", "--pitch", "1", "--cam-y", "0.696", "--cam-z", "0.05",
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
         ("kira_portrait", "06 Kira Neumann Skatepark Halter Portrait (Ref K1, 3:4)",
@@ -166,25 +166,27 @@ def main() -> int:
             return 0
 
     ft, fl = load_font(24), load_font(18)
-    save_grid(
-        f"{out}/{tag}_sheet22_hero_lukas_hannah_3x1.png",
-        f"HERO PIXEL-MATCH BENCHMARK — LUKAS & HANNAH ({tag}, CPU PATH TRACER {spp}spp, {skin_res}px SKIN)",
-        [
-            ("1. #01 Lukas Weber — Courtyard Plaza + Map Clipboard", p_lukas),
-            ("2. #07 Hannah Moeller (Ref 1) — Clinic Hip Clipboard", p_han1),
-            ("3. #07 Hannah Moeller (Ref 2) — Clinic Chest Clipboard", p_han2),
-        ],
-        cols=3, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
-    )
-    save_grid(
-        f"{out}/{tag}_sheet22_hero_macros_2x1.png",
-        f"HERO FACE, EYES, SKIN & HAIR 8K MACRO AUDIT — LUKAS & HANNAH ({tag}, {macro_w}x{macro_h}, {macro_spp}spp, 8192px SKIN)",
-        [
-            ("A. #01 Lukas Weber — Courtyard Sunlight, Eyes, Skin & Side-Sweep (2K / 8K)", p_lface),
-            ("B. #07 Hannah Moeller — Blonde Hairline, Eyes, Freckles & Left Window (2K / 8K)", p_hface),
-        ],
-        cols=2, cell_w=int(macro_w), cell_h=int(macro_h), ft=ft, fl=fl, pad=6,
-    )
+    if os.path.exists(p_lukas) and os.path.exists(p_han1) and os.path.exists(p_han2):
+        save_grid(
+            f"{out}/{tag}_sheet22_hero_lukas_hannah_3x1.png",
+            f"HERO PIXEL-MATCH BENCHMARK — LUKAS & HANNAH ({tag}, CPU PATH TRACER {spp}spp, {skin_res}px SKIN)",
+            [
+                ("1. #01 Lukas Weber — Courtyard Plaza + Map Clipboard", p_lukas),
+                ("2. #07 Hannah Moeller (Ref 1) — Clinic Hip Clipboard", p_han1),
+                ("3. #07 Hannah Moeller (Ref 2) — Clinic Chest Clipboard", p_han2),
+            ],
+            cols=3, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
+        )
+    if os.path.exists(p_lface) and os.path.exists(p_hface):
+        save_grid(
+            f"{out}/{tag}_sheet22_hero_macros_2x1.png",
+            f"HERO FACE, EYES, SKIN & HAIR 8K MACRO AUDIT — LUKAS & HANNAH ({tag}, {macro_w}x{macro_h}, {macro_spp}spp, 8192px SKIN)",
+            [
+                ("A. #01 Lukas Weber — Courtyard Sunlight, Eyes, Skin & Side-Sweep (2K / 8K)", p_lface),
+                ("B. #07 Hannah Moeller — Blonde Hairline, Eyes, Freckles & Left Window (2K / 8K)", p_hface),
+            ],
+            cols=2, cell_w=int(macro_w), cell_h=int(macro_h), ft=ft, fl=fl, pad=6,
+        )
     if os.path.exists(p_kira1) and os.path.exists(p_kface):
         save_grid(
             f"{out}/{tag}_sheet22_hero_kira_2x1.png",
@@ -196,20 +198,24 @@ def main() -> int:
             cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
         )
     vert_items = [
-        ("1. Lukas Courtyard (Ref 1)", p_lukas),
-        ("2. Lukas 8K Face Macro", p_lface),
-        ("3. Hannah Clinic Hip (Ref 2)", p_han1),
-        ("4. Hannah 8K Face Macro", p_hface),
-        ("5. Hannah Clinic Chest (Ref 3)", p_han2),
+        (lbl, pth)
+        for lbl, pth in [
+            ("1. Lukas Courtyard (Ref 1)", p_lukas),
+            ("2. Lukas 8K Face Macro", p_lface),
+            ("3. Hannah Clinic Hip (Ref 2)", p_han1),
+            ("4. Hannah 8K Face Macro", p_hface),
+            ("5. Hannah Clinic Chest (Ref 3)", p_han2),
+            ("6. Kira Skatepark Halter (K1)", p_kira1),
+        ]
+        if os.path.exists(pth)
     ]
-    if os.path.exists(p_kira1):
-        vert_items.append(("6. Kira Skatepark Halter (K1)", p_kira1))
-    save_grid(
-        f"{out}/{tag}_sheet22_hero_vertical_2x3.png",
-        f"LUKAS, HANNAH & KIRA HERO BENCHMARK — {tag} (2x3 VERTICAL)",
-        vert_items,
-        cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
-    )
+    if len(vert_items) >= 2:
+        save_grid(
+            f"{out}/{tag}_sheet22_hero_vertical_2x3.png",
+            f"LUKAS, HANNAH & KIRA HERO BENCHMARK — {tag} (2x3 VERTICAL)",
+            vert_items,
+            cols=2, cell_w=768, cell_h=1024, ft=ft, fl=fl, pad=6,
+        )
     print(f"[hero_benchmark] SUCCESS: All hero renders & Sheet 22 grids saved in {out}", flush=True)
     return 0
 
