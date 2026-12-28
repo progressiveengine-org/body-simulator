@@ -202,14 +202,14 @@ void synthesize_optical_eye_atlas(
         const float ang_w2 = ang - (w2 - 0.5f) * 0.24f + (w3 - 0.5f) * 0.06f + std::cos(rn * 16.0f - w1 * 3.4f) * 0.036f;
         const float ang_w3 = ang + (w1 - w2) * 0.20f + std::sin(rn * 22.0f + w3 * 4.2f) * 0.024f;
 
-        // Phase H11 Silky Long Wavy Radiating Collagen Ribbons (`iris_2k.jpg` 1:1 — smooth flowing fibers, zero static!)
-        const float f_deep = fbm2(std::cos(ang_w1) * 12.0f + rn * 1.4f, std::sin(ang_w1) * 12.0f + rn * 1.4f, p.seed + 2029u, 3);
-        const float f_mid  = fbm2(std::cos(ang_w2) * 22.0f + rn * 2.0f, std::sin(ang_w2) * 22.0f - rn * 2.0f, p.seed + 2053u, 3);
-        const float braid_a = std::pow(1.0f - std::fabs(std::sin(ang_w1 * 19.0f + w2 * 2.6f)), 1.9f);
-        const float braid_b = std::pow(1.0f - std::fabs(std::sin(ang_w2 * 36.0f - w1 * 3.2f)), 2.2f);
-        const float lace_c  = std::pow(1.0f - std::fabs(std::sin(ang_w3 * 54.0f + w2 * 3.5f)), 2.6f);
+        // Phase H25 Silky Smooth Flowing Glacial-Blue Collagen Ribbons (`iris_8k.jpg` 1:1 — kills TV-static speckle!)
+        const float f_deep = fbm2(std::cos(ang_w1) * 10.5f + rn * 1.2f, std::sin(ang_w1) * 10.5f + rn * 1.2f, p.seed + 2029u, 3);
+        const float f_mid  = fbm2(std::cos(ang_w2) * 18.5f + rn * 1.8f, std::sin(ang_w2) * 18.5f - rn * 1.8f, p.seed + 2053u, 3);
+        const float braid_a = std::pow(1.0f - std::fabs(std::sin(ang_w1 * 17.0f + w2 * 2.2f)), 1.42f);
+        const float braid_b = std::pow(1.0f - std::fabs(std::sin(ang_w2 * 31.0f - w1 * 2.8f)), 1.65f);
+        const float lace_c  = std::pow(1.0f - std::fabs(std::sin(ang_w3 * 46.0f + w2 * 3.0f)), 1.90f);
         const float rad_env = smoothstep01(0.14f, 0.34f, rn) * (1.0f - smoothstep01(0.78f, 0.95f, rn));
-        const float trabec = clamp01(braid_a * 0.62f + braid_b * 0.42f + lace_c * 0.16f) * rad_env;
+        const float trabec = clamp01(braid_a * 0.64f + braid_b * 0.34f + lace_c * 0.08f) * rad_env;
 
         // Irregular zig-zagging raised collarette ridge & lacy circumferential arch-bridges over dark crypts!
         const float col_zig = (w1 - 0.5f) * 0.14f + (w2 - 0.5f) * 0.065f + std::sin(ang * 13.0f + w1 * 3.2f) * 0.025f;
@@ -234,22 +234,21 @@ void synthesize_optical_eye_atlas(
         const float crypt_visible = crypt_k * (1.0f - clamp01(braid_a * 0.52f + col_crest * 0.72f + arch_bridge * 0.58f));
         const float fibers = clamp01(f_deep * 0.24f + f_mid * 0.24f + trabec * 0.62f + arch_bridge * 0.22f);
 
-        // Phase H5 Luminous Glacial Silver-Blue-Grey Stroma (calibrated 1:1 to `iris_2k.jpg` bright silver-blue
-        // collagen ribbons arching over dark slate Fuchs crypts — eliminates 2x too-dark navy stroma!)
+        // Phase H25 Pure Luminous Silky Glacial Blue-Grey-Sage Stroma (eliminates grey TV-static & boosts glacial blue chroma!)
         const float raw_luma = 0.2126f * p.iris_rgb[0] + 0.7152f * p.iris_rgb[1] + 0.0722f * p.iris_rgb[2];
         const float light_eye = 1.0f - smoothstep01(0.10f, 0.58f, p.iris_melanin_01);
-        const float desat = 0.16f * light_eye;
-        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.90f, desat);
-        const float ig = lerpf(p.iris_rgb[1], raw_luma * 1.05f, desat) * (1.0f + 0.10f * light_eye);
-        const float ib = lerpf(p.iris_rgb[2], raw_luma * 1.18f, desat) * (1.0f + 0.18f * light_eye);
+        const float desat = 0.10f * light_eye;
+        const float ir = lerpf(p.iris_rgb[0], raw_luma * 0.80f, desat) * (1.0f - 0.08f * light_eye);
+        const float ig = lerpf(p.iris_rgb[1], raw_luma * 1.08f, desat) * (1.0f + 0.13f * light_eye);
+        const float ib = lerpf(p.iris_rgb[2], raw_luma * 1.24f, desat) * (1.0f + 0.24f * light_eye);
         const float amb_w = clampf(0.16f + 0.44f * (1.0f - std::fabs(p.iris_melanin_01 - 0.35f) * 2.0f), 0.10f, 0.62f);
 
-        // Deep slate stromal crypt floor (`0.16x`) -> luminous silky glacial silver-blue filaments (`2.25-2.55x`!)
-        const float fib_curve = std::pow(fibers, 0.86f);
+        // Smooth silky slate-blue crypt floor (`0.32x`) -> luminous glacial cyan-blue ribbons (`1.92x`, zero harsh binary static!)
+        const float fib_curve = std::pow(fibers, 0.78f);
         const float ice_lift = light_eye;
-        float cr_c = lerpf(ir * 0.16f, std::min(0.94f, ir * (1.85f + 0.45f * ice_lift) + 0.08f + 0.08f * ice_lift), fib_curve);
-        float cg_c = lerpf(ig * 0.18f, std::min(0.95f, ig * (1.95f + 0.52f * ice_lift) + 0.09f + 0.11f * ice_lift), fib_curve);
-        float cb_c = lerpf(ib * 0.20f, std::min(0.97f, ib * (2.02f + 0.56f * ice_lift) + 0.10f + 0.14f * ice_lift), fib_curve);
+        float cr_c = lerpf(ir * 0.30f, std::min(0.88f, ir * (1.62f + 0.28f * ice_lift) + 0.06f + 0.04f * ice_lift), fib_curve);
+        float cg_c = lerpf(ig * 0.34f, std::min(0.94f, ig * (1.76f + 0.38f * ice_lift) + 0.08f + 0.09f * ice_lift), fib_curve);
+        float cb_c = lerpf(ib * 0.38f, std::min(0.96f, ib * (1.84f + 0.42f * ice_lift) + 0.09f + 0.12f * ice_lift), fib_curve);
 
         // Raised icy-silver collarette threads & lacy crypt-spanning arches
         const float crest_lift = (col_crest * 0.88f + arch_bridge * 0.56f) * (0.24f + 0.30f * light_eye);
@@ -306,7 +305,7 @@ void synthesize_optical_eye_atlas(
           }
         }
 
-        const float dark_struct = clamp01(crypt_visible * 0.72f + furrows * 0.18f);
+        const float dark_struct = clamp01(crypt_visible * (p.is_kira_1to1 ? 0.68f : 0.54f) + furrows * 0.14f);
         cr_c *= (1.0f - dark_struct);
         cg_c *= (1.0f - dark_struct);
         cb_c *= (1.0f - dark_struct);

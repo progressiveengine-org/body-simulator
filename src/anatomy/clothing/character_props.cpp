@@ -977,29 +977,28 @@ void emit_character_signature_props(
               emit_tube(props, dring, 0.0018f * h_scale, 0.0018f * h_scale, 6, true,
                         static_cast<uint8_t>(BoneMaterialKind::GearMetalHardware), 0u, 0.92f, false);
             }
+            // Phase K12 Neatly Tucked Horizontal Khaki Canvas Belt Tail along left waistband (ZERO dangling crotch stick!)
             const std::vector<V3> tail_pts{
-                {0.022f * h_scale, by_belt - 0.002f * h_scale, bz_belt + 0.0038f * h_scale},
-                {0.036f * h_scale, by_belt - 0.038f * h_scale, live_z_wide(0.036f, 0.958f, 0.012f)},
-                {0.044f * h_scale, by_belt - 0.078f * h_scale, live_z_wide(0.044f, 0.918f, 0.014f)},
-                {0.048f * h_scale, by_belt - 0.106f * h_scale, live_z_wide(0.048f, 0.890f, 0.016f)},
+                {0.024f * h_scale, by_belt, live_z_wide(0.024f, 0.996f, 0.0105f)},
+                {0.056f * h_scale, by_belt - 0.001f * h_scale, live_z_wide(0.056f, 0.995f, 0.0105f)},
+                {0.088f * h_scale, by_belt - 0.002f * h_scale, live_z_wide(0.088f, 0.994f, 0.0102f)},
+                {0.112f * h_scale, by_belt - 0.004f * h_scale, live_z_wide(0.112f, 0.992f, 0.0095f)},
             };
-            emit_tube(props, tail_pts, 0.0120f * h_scale, 0.0026f * h_scale, 8, false,
+            emit_tube(props, tail_pts, 0.0026f * h_scale, 0.0120f * h_scale, 8, false,
                       static_cast<uint8_t>(BoneMaterialKind::GearLeather), 0u, 0.96f, true);
           }
           const uint8_t tie_mat = static_cast<uint8_t>(BoneMaterialKind::ClothLayer1Shirt);
-          // Phase K6/K7 Continuous Seamless Ribbed White Halter Straps & U-Scoop Neckline Trim (`portrait 2K` 1:1!):
-          // One continuous graceful ribbon from left bust cup -> up over left collarbone -> BEHIND nape (`-Z`) ->
-          // down over right collarbone -> right bust cup, PLUS smooth U-scoop neckline trim curving into central bow!
+          // Phase K12 Seamless Single Ribbed White Halter Strap anchored flush at top of halter cups (`yh = 1.385 -> nape`,
+          // removing the redundant floating double-necklace `u_trim` cord across her chest!)
           {
             std::vector<V3> h_neck;
-            // Phase K11 Seamless Collarbone-to-Nape Halter Straps anchored smoothly to live `na.y_base` (zero shoulder corner step!)
             const float y_join = (na.y_base / std::max(0.1f, h_scale)) - 0.008f;
             const float x_join = (na.rx / std::max(0.1f, h_scale)) * 0.88f;
             for (int s_i = 0; s_i < 6; ++s_i) {
               const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = 0.056f + (x_join - 0.056f) * u;
-              const float yh = 1.340f + (y_join - 1.340f) * u;
-              h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0040f)});
+              const float xh = 0.062f + (x_join - 0.062f) * u;
+              const float yh = 1.384f + (y_join - 1.384f) * u;
+              h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0046f)});
             }
             constexpr int kHN = 20;
             for (int k = 0; k <= kHN; ++k) {
@@ -1016,22 +1015,11 @@ void emit_character_signature_props(
             // Right front descending strap
             for (int s_i = 1; s_i <= 6; ++s_i) {
               const float u = static_cast<float>(s_i) / 6.0f;
-              const float xh = -x_join + (-0.056f + x_join) * u;
-              const float yh = y_join + (1.340f - y_join) * u;
-              h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0040f)});
+              const float xh = -x_join + (-0.062f + x_join) * u;
+              const float yh = y_join + (1.384f - y_join) * u;
+              h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0046f)});
             }
-            emit_tube(props, h_neck, 0.0022f * h_scale, 0.0110f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
-            // Smooth continuous ribbed U-scoop binding along neckline from left strap -> bow-tie -> right strap!
-            std::vector<V3> u_trim;
-            constexpr int kUT = 22;
-            for (int k = 0; k <= kUT; ++k) {
-              const float t_u = -1.0f + 2.0f * static_cast<float>(k) / static_cast<float>(kUT);  // -1 -> +1
-              const float ax_u = std::fabs(t_u);
-              const float xh = t_u * 0.060f;
-              const float yh = 1.250f + 0.132f * std::pow(ax_u, 1.78f);
-              u_trim.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0038f)});
-            }
-            emit_tube(props, u_trim, 0.0020f * h_scale, 0.0052f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
+            emit_tube(props, h_neck, 0.0022f * h_scale, 0.0105f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
           }
           // Phase K10 Petite Crisp Keyhole Bow-Tie & Delicate Slender Cotton Cords (`portrait 2K` Center Panel 1:1!)
           const float by = 1.252f * h_scale;

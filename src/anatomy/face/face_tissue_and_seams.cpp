@@ -20,12 +20,34 @@ void FaceHeadState::weld_neck_collar() {
     }
   }
   if (live_torso != nullptr) {
+    ProceduralBoneMesh* live_sat_torso = nullptr;
+    for (auto& part : skel.parts) {
+      if (part.name == "Adipose_TorsoSubcutaneous" && part.positions.size() == live_torso->positions.size()) {
+        live_sat_torso = &part;
+        break;
+      }
+    }
+    const size_t tnv = live_torso->positions.size() / 3u;
+    // Phase H25/K12 Slender Female Torso Neck Taper (`v200` CYAN outline: eliminates +11 mm bilateral cobra-hood neck bulges
+    // on Hannah & Kira before collar welding, shifting BOTH `Skin_IntegumentTorso` & `Adipose_TorsoSubcutaneous` identically!)
+    if (!opt.preserve_morph_topology && genome.sex == BiologicalSex::Female && genome.age_years < 45.0) {
+      for (size_t ti = 0u; ti < tnv; ++ti) {
+        const float ty = live_torso->positions[ti * 3u + 1u];
+        if (ty < neck_y_min - 0.048f * h_scale) continue;
+        const float tx = live_torso->positions[ti * 3u];
+        if (std::fabs(tx) > 0.088f * h_scale) continue;
+        const float nw = smoothstep01(neck_y_min - 0.048f * h_scale, neck_y_min + 0.006f * h_scale, ty) *
+                         (1.0f - smoothstep01(0.068f * h_scale, 0.088f * h_scale, std::fabs(tx)));
+        const float dx_slim = -tx * (0.125f * nw);
+        live_torso->positions[ti * 3u] += dx_slim;
+        if (live_sat_torso) live_sat_torso->positions[ti * 3u] += dx_slim;
+      }
+    }
     // Extract upper-neck triangles of `Skin_IntegumentTorso` for EXACT closest-point-on-triangle collar welding!
     // Snapping `Skin_HeadFace` boundary rings onto continuous torso triangles (instead of discrete torso vertices)
     // eliminates chord-edge gaps & the dark horizontal neck seam line 100% with zero topology change!
     struct TorsoNeckTri { V3 a, b, c; V3 na, nb, nc; uint8_t ja, jb; float wa; };
     std::vector<TorsoNeckTri> neck_tris;
-    const size_t tnv = live_torso->positions.size() / 3u;
     const bool has_tn = (live_torso->normals.size() == live_torso->positions.size());
     const bool has_tj = (live_torso->vertex_joint_id.size() == tnv &&
                          live_torso->vertex_joint_id_b.size() == tnv &&
@@ -187,10 +209,9 @@ void FaceHeadState::weld_neck_collar() {
             }
           }
         }
-        // Phase K11 Recess Hidden Internal `Skin_IntegumentTorso` Upper-Neck Stub ABOVE Welded Collar:
-        // Any torso neck vertices sitting above the welded collar rim (`y > y_col + 4 mm`) are strictly internal
-        // overlap behind `Skin_HeadFace`; tucking them smoothly inward `-7.5 mm` prevents tilted-head roll (`Kira -4.4 deg`)
-        // from EVER pushing pale torso polygons out through the side of the neck (`morph=1, rig=1` preserved 100%!)
+        // Phase K11/K12 Recess Hidden Internal `Skin_IntegumentTorso` + `Adipose_TorsoSubcutaneous` Upper-Neck Stub:
+        // Aggressively tucks internal torso neck polygons strictly above welded collar (`dy > 1..9 mm`, up to `-12 mm`)
+        // identically on BOTH `Skin_IntegumentTorso` & `Adipose_TorsoSubcutaneous` (`min_sat_clearance_mm` 100% invariant!)
         {
           constexpr int kNB = 32;
           std::array<float, kNB> col_y{};
@@ -226,16 +247,22 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y[static_cast<size_t>(bi)];
-            if (dy_ab > 0.004f * h_scale) {
-              const float tw = smoothstep01(0.004f * h_scale, 0.022f * h_scale, dy_ab);
+            if (dy_ab > 0.001f * h_scale) {
+              const float tw = smoothstep01(0.001f * h_scale, 0.009f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);
               if (r_rad > 0.015f * h_scale) {
-                const float shrink = std::min(0.0075f * h_scale * tw, r_rad * 0.22f);
+                const float shrink = std::min(0.0120f * h_scale * tw, r_rad * 0.26f);
                 const float sc = (r_rad - shrink) / r_rad;
-                live_torso->positions[ti * 3u]      = rx * sc;
-                live_torso->positions[ti * 3u + 2u] = col_z_avg + rz * sc;
+                const float dx_t = rx * (sc - 1.0f);
+                const float dz_t = rz * (sc - 1.0f);
+                live_torso->positions[ti * 3u]      += dx_t;
+                live_torso->positions[ti * 3u + 2u] += dz_t;
+                if (live_sat_torso) {
+                  live_sat_torso->positions[ti * 3u]      += dx_t;
+                  live_sat_torso->positions[ti * 3u + 2u] += dz_t;
+                }
               }
             }
           }

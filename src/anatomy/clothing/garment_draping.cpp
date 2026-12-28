@@ -403,23 +403,23 @@ void append_draped_garment(
       }
     }
     if (gs.halter_crop) {
-      // Phase K3/K7 True 1:1 Deep Rounded U-Scoop Tie-Front Halter Top (`portrait 2K` & Main Concept!):
-      //   1. Bare open upper back (`yh > 1.245`) & sleek bare tanned shoulders/deltoids (ZERO floating arm stubs!)
-      //   2. Smooth rounded U-scoop neckline from `yh = 1.248` up to seamless collar-strap junction (`yh = 1.395`)!
-      //   3. Compact oval front keyhole cutout strictly below bow-tie (`yh = 1.198..1.246`) above solid cropped midriff!
+      // Phase K12 Full-Bust Sculpted Ribbed Tie-Front Halter Top (`portrait 2K` & Main Concept 1:1!):
+      //   1. Full contoured side-bust coverage under armpits smoothly tapering up into collarbone straps (`yh = 1.398`)!
+      //   2. Smooth deep rounded U-scoop neckline (`yh = 1.250..1.398`) & petite oval center keyhole below bow!
       if (yh > 1.18f) {
-        const float max_arm_x = 0.146f - 0.052f * smoothstep01(1.19f, 1.395f, yh);
+        const float u_arm = smoothstep01(1.22f, 1.402f, yh);
+        const float max_arm_x = 0.164f - 0.072f * std::pow(u_arm, 1.35f);
         if (axh > max_arm_x) return false;
       }
       if (yh > 1.398f) return false;  // Seamless hand-off into smooth 3D ribbed halter straps over collarbones & nape!
-      if (yh > 1.248f) {
+      if (yh > 1.250f) {
         if (zh < 0.012f) return false;
-        const float u_sc = smoothstep01(1.248f, 1.395f, yh);
-        const float scoop_in = 0.054f * std::pow(u_sc, 0.58f);  // Smooth rounded U-scoop, NOT pointy V-split!
+        const float u_sc = smoothstep01(1.250f, 1.398f, yh);
+        const float scoop_in = 0.052f * std::pow(u_sc, 0.56f);  // Smooth rounded U-scoop, NOT pointy V-split!
         if (axh < scoop_in) return false;
       }
-      if (zh > 0.015f && yh > 1.198f && yh < 1.246f) {
-        const float kh_w = 0.0115f * std::sin((yh - 1.198f) / 0.048f * kPi);
+      if (zh > 0.015f && yh > 1.202f && yh < 1.248f) {
+        const float kh_w = 0.0105f * std::sin((yh - 1.202f) / 0.046f * kPi);
         if (axh < kh_w) return false;
       }
     }

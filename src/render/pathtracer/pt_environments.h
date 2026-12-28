@@ -36,6 +36,7 @@ inline constexpr uint8_t kClinicMedBottle    = 233u;  // Colorful apothecary med
 inline constexpr uint8_t kClinicChalkboard   = 234u;  // Matte dark hospital-green noticeboard / chalkboard
 inline constexpr uint8_t kClinicWoodTrim     = 235u;  // Warm light oak clinic cabinet / exam table wood trim
 inline constexpr uint8_t kTerracottaRoof     = 236u;  // Warm German clay terracotta pitched roof tiles (Kira village!)
+inline constexpr uint8_t kSkateparkConcrete  = 237u;  // Poured weathered German skatepark concrete slabs, coping & steps!
 inline constexpr uint8_t kMaxEnvMat          = 239u;
 }  // namespace pt_env_mat
 

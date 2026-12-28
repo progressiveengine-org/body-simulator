@@ -916,14 +916,14 @@ void attach_hero_handheld_clipboard_after_pose(
     emit_detailed_clipboard(clip_mesh, ctr, ax_r, ax_u, ax_f, h_scale, false, 12u, false, -1);
   } else if (is_hannah_chest) {
     // Reference Photo 3 (Hannah #2): Brushed-aluminum clipboard tilted gently landscape across waist/lower chest,
-    // seated cleanly ABOVE & BEHIND both gracefully closed bottom-edge resting hands (exact Ref 3 composition!)
-    apply_hero_natural_hand_cascade_and_grip(skel, 42.0f, 40.0f, h_scale);
+    // seated cleanly ABOVE & BEHIND both gracefully curved bottom-edge resting hands (zero crab-claw finger clipping!)
+    apply_hero_natural_hand_cascade_and_grip(skel, 48.0f, 46.0f, h_scale);
     const V3 mid = (hand_l + hand_r) * 0.5f;
-    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.042f * h_scale;
+    const float z_behind_hands = std::min(hand_l.z, hand_r.z) - 0.028f * h_scale;
     const V3 ctr{
-        mid.x - 0.022f * h_scale,
-        mid.y + 0.064f * h_scale,
-        std::max(z_behind_hands, torso_z_max + 0.005f * h_scale),
+        mid.x - 0.016f * h_scale,
+        mid.y + 0.054f * h_scale,
+        std::max(z_behind_hands, torso_z_max + 0.006f * h_scale),
     };
     const V3 ax_r = norm3({0.97f, -0.22f,  0.10f});
     const V3 ax_u = norm3({0.14f,  0.78f, -0.61f});

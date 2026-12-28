@@ -233,43 +233,56 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         }
       }
       if (!front_v.empty()) {
-        const size_t n_fl = static_cast<size_t>(std::max(70.0f, ((kside == 0) ? 320.0f : 180.0f) * dens_sc));
+        // Phase K12 Lush Visible Bilateral 2B Espresso Chest-Cascade Bundles (440 locks x 4 fibers = 1,760 visible 135-185 um strands!)
+        const size_t n_fl = static_cast<size_t>(std::max(80.0f, ((kside == 0) ? 260.0f : 180.0f) * dens_sc));
         std::vector<V3> fl_sp;
+        std::vector<V3> sub_fl;
         for (size_t fi = 0; fi < n_fl; ++fi) {
           const uint32_t fseed = (kside == 0 ? 0x419Au : 0x52C3u) + static_cast<uint32_t>(fi * 2246822519u);
           const uint32_t vi = front_v[(fi * 374761393u) % front_v.size()];
           const V3 r0 = f_pos[vi] - f_nrm[vi] * (0.00018f * h_scale);
           // Cohesive 2B wave clumps cascading well over collarbones onto upper chest (kills short shoulder-bob look!)
           const uint32_t grp = static_cast<uint32_t>(fi % 14u);
-          const float flen = ((kside == 0 ? 0.36f : 0.33f) + 0.17f * rand01(fseed + 1u)) * h_scale;
-          const float w_ph = static_cast<float>(grp) * 1.45f + rand_signed(fseed + 2u) * 0.45f;
-          const float cheek_sweep = ((kside == 0 ? 0.012f : 0.018f) + 0.022f * rand01(fseed + 3u)) * h_scale;
-          const float chest_fwd = ((fi % 3u != 0u) ? 0.042f : 0.012f) * h_scale;
+          const float flen = ((kside == 0 ? 0.42f : 0.38f) + 0.16f * rand01(fseed + 1u)) * h_scale;
+          const float w_ph = static_cast<float>(grp) * 1.45f + rand_signed(fseed + 2u) * 0.42f;
+          const float cheek_sweep = ((kside == 0 ? 0.015f : 0.020f) + 0.024f * rand01(fseed + 3u)) * h_scale;
+          const float chest_fwd = ((fi % 4u != 0u) ? 0.056f : 0.018f) * h_scale;
           fl_sp.clear();
-          constexpr int kFS = 16;
+          constexpr int kFS = 18;
           for (int k = 0; k <= kFS; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kFS);
-            const float arch_up = ((kside == 0) ? 0.018f : 0.008f) * std::sin(std::min(1.0f, u * 2.6f) * kPi) * h_scale;
-            const float wave_x = std::sin(u * 4.2f * kPi + w_ph) * 0.0125f * smoothstep01(0.10f, 0.65f, u) * h_scale;
-            const float wave_z = std::cos(u * 3.6f * kPi + w_ph) * 0.0085f * smoothstep01(0.10f, 0.65f, u) * h_scale;
-            const float shld_drape = smoothstep01(0.42f, 0.92f, u);
+            const float arch_up = ((kside == 0) ? 0.018f : 0.008f) * std::sin(std::min(1.0f, u * 2.5f) * kPi) * h_scale;
+            const float wave_x = std::sin(u * 4.4f * kPi + w_ph) * 0.0145f * smoothstep01(0.10f, 0.65f, u) * h_scale;
+            const float wave_z = std::cos(u * 3.8f * kPi + w_ph) * 0.0095f * smoothstep01(0.10f, 0.65f, u) * h_scale;
+            const float shld_drape = smoothstep01(0.36f, 0.90f, u);
             V3 q{
-                r0.x + ks * (0.018f + cheek_sweep) * std::pow(u, 0.72f) + ks * 0.024f * shld_drape * h_scale + wave_x,
-                r0.y + arch_up - flen * std::pow(u, 1.08f),
-                r0.z + 0.010f * std::sin(std::min(1.0f, u * 1.8f) * kPi) * h_scale - 0.024f * u * h_scale +
+                r0.x + ks * (0.018f + cheek_sweep) * std::pow(u, 0.72f) + ks * 0.032f * shld_drape * h_scale + wave_x,
+                r0.y + arch_up - flen * std::pow(u, 1.04f),
+                r0.z + 0.012f * std::sin(std::min(1.0f, u * 1.8f) * kPi) * h_scale - 0.020f * u * h_scale +
                     chest_fwd * shld_drape + wave_z,
             };
             if (q.y > head_c.y - 0.135f * h_scale) {
-              // Strictly keep framing cascades outside outer cheek/eye silhouette (`|x| >= 68 mm`)!
-              if (q.x * ks < 0.068f * h_scale) q.x = ks * 0.068f * h_scale;
-              q = collider.push_outside(q, (0.0020f + 0.0042f * std::sin(u * kPi)) * h_scale);
+              // Strictly keep framing cascades outside outer cheek/eye silhouette (`|x| >= 70 mm`)!
+              if (q.x * ks < 0.070f * h_scale) q.x = ks * 0.070f * h_scale;
+              q = collider.push_outside(q, (0.0022f + 0.0046f * std::sin(u * kPi)) * h_scale);
             }
             fl_sp.push_back(q);
           }
           const uint8_t f_mat = pick_strand_mat(fseed, r0, false);
-          emit_native_hair_curve(
-              scalp_mesh, fl_sp, (0.000058f + 0.000034f * rand01(fseed + 4u)) * shaft_scale * h_scale,
-              f_mat, 4u, 2u, 0.65f, 0.44f, 0.90f, rand_signed(fseed + 5u) * 0.14f);
+          sub_fl.resize(fl_sp.size());
+          for (int fb = 0; fb < 4; ++fb) {
+            const uint32_t bs = fseed ^ static_cast<uint32_t>((fb + 1) * 2654435761u);
+            const float ba = static_cast<float>(fb) * (0.5f * kPi) + rand01(bs + 1u) * 0.9f;
+            const float boff = (0.0014f + 0.0026f * rand01(bs + 2u)) * h_scale;
+            const float br = (0.000120f + 0.000062f * rand01(bs + 3u)) * shaft_scale * h_scale;
+            for (size_t k = 0; k < fl_sp.size(); ++k) {
+              const float uk = static_cast<float>(k) / static_cast<float>(fl_sp.size() - 1u);
+              const float env_f = 0.25f + 0.95f * std::sin(uk * kPi * 0.85f);
+              sub_fl[k] = fl_sp[k] + V3{std::cos(ba) * boff * env_f, 0.0f, std::sin(ba) * boff * env_f * 0.72f};
+            }
+            emit_native_hair_curve(
+                scalp_mesh, sub_fl, br, f_mat, 4u, 2u, 0.52f, 0.44f, 0.92f, rand_signed(bs + 5u) * 0.14f);
+          }
           ++res.scalp_strands;
         }
       }

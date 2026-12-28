@@ -392,7 +392,9 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                                         (0.66f + 0.34f * cav_occ)) * (1.0f - lip_mask);
       if (skin_oil_cc > sp.clearcoat_weight) {
         sp.clearcoat_weight = skin_oil_cc;
-        sp.clearcoat_rough = std::clamp(0.23f - 0.09f * oil_zone - 0.06f * nose_tip_gl - 0.03f * crista_peak + 0.06f * (1.0f - cav_occ), 0.11f, 0.29f);
+        // Phase H25/K12 Smooth Natural Sebum Roughness Floor (`0.165` cheeks/chin vs `0.118` oily nose -> kills flaky white chin specs!)
+        const float cc_min_r = 0.165f + (0.118f - 0.165f) * nose_tip_gl;
+        sp.clearcoat_rough = std::clamp(0.245f - 0.08f * oil_zone - 0.065f * nose_tip_gl - 0.025f * crista_peak + 0.06f * (1.0f - cav_occ), cc_min_r, 0.30f);
       }
       // Seamless specular/roughness/clearcoat transition into `Skin_IntegumentTorso` across slanted neck collar!
       if (neck_fade < 0.995f) {
@@ -490,19 +492,19 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                              smoothstep01(0.440f, 0.495f, hit.v_uv) * (1.0f - smoothstep01(0.585f, 0.635f, hit.v_uv));
       const float nostril_s = std::exp(-std::pow((adu_s - 0.0175f) / 0.011f, 2.0f)) *
                               std::exp(-std::pow((hit.v_uv - 0.446f) / 0.012f, 2.0f));
-      // Smooth flat-top elliptical periorbital tarsal MFP (100% achromatic from medial to lateral canthus -> kills orange lid glow!)
-      const float lid_eu = (adu_s - 0.062f) / 0.052f;
-      const float lid_ev = (hit.v_uv - 0.568f) / 0.030f;
-      eyelid_s = 1.0f - smoothstep01(0.58f, 1.32f, std::hypot(lid_eu, lid_ev));
+      // Phase H25 Tight Soft Gaussian Eyelid-Margin MFP (kills lateral-canthus orange glow WITHOUT pale swim-goggle rings!)
+      const float lid_eu = (adu_s - 0.060f) / 0.048f;
+      const float lid_ev = (hit.v_uv - 0.566f) / 0.0155f;
+      eyelid_s = std::exp(-(lid_eu * lid_eu + lid_ev * lid_ev) * 1.15f);
       const float bone_s = smoothstep01(0.64f, 0.74f, hit.v_uv) * (1.0f - smoothstep01(0.11f, 0.17f, adu_s));
       region_sss = std::clamp(1.0f + 0.85f * ear_s * ear_rim_thin - 0.38f * ear_s * (1.0f - ear_rim_thin) -
                               0.56f * bridge_s - 0.68f * nostril_s - 0.26f * bone_s, 0.28f, 1.85f);
     }
     const float mel_scale = std::clamp(1.10f - mel * 1.55f, 0.45f, 1.12f) * region_sss;
-    // Physically grounded dermal transport MFP (2.35 mm red / 1.12 mm green / 0.64 mm blue) smoothly blended
-    // into purely achromatic tight MFP (`0.35 mm` equal R=G=B -> `tr / pdf_tr == 1` identically!) across eyelids!
+    // Physically grounded dermal transport MFP (2.35 mm red / 1.12 mm green / 0.64 mm blue) softly tightened
+    // strictly along thin palpebral eyelid margins (`0.68/0.54/0.44 mm` -> kills orange glow, ZERO bright goggle halo!)
     const V3 base_mfp = {0.00235f * mel_scale, 0.00112f * mel_scale, 0.00064f * mel_scale};
-    sp.sss_mfp_m = lerp3(base_mfp, V3{0.00035f, 0.00035f, 0.00035f}, clamp01(eyelid_s));
+    sp.sss_mfp_m = lerp3(base_mfp, V3{0.00068f, 0.00054f, 0.00044f}, clamp01(eyelid_s));
     sp.roughness = rough;
     sp.ior = 1.40f;
     // Phase RT3/L&H-6: Regional dermal vellus peach-fuzz microfiber grazing sheen (lush downy glow on backlit
@@ -582,8 +584,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       // Soft velvety dark-brown pupillary ruff border transitioning cleanly out of the black aperture
       const float ruff_open = smoothstep01(p_edge - 0.012f, p_edge + 0.022f, r_norm);
       const float ruff_band = std::exp(-std::pow((r_norm - (p_edge + 0.014f)) / 0.016f, 2.0f));
-      // Phase H2 3D Volumetric Raymarched Iris Stroma (Weta-grade floating collagen trabeculae & shadowed Fuchs crypts!):
-      // March 6 depth strata along refracted view ray `wo` so raised collagen arches overhang deep dark crypt openings!
+      // Phase H25 Continuous Silky Volumetric Iris Parallax (smooth depth-weighted blend -> ZERO binary step TV-static!)
       const V3 tu_e = cross3({0.0f, 1.0f, 0.0f}, hit.n_shade);
       const bool has_eye_tb = (len3(tu_e) > 1e-3f);
       const V3 t_e = has_eye_tb ? norm3(tu_e) : V3{1.0f, 0.0f, 0.0f};
@@ -592,26 +593,16 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       float wv_3d = wv;
       float crypt_ao = 0.0f;
       if (has_eye_tb && r_norm < 0.96f && ruff_open > 0.05f) {
-        const float vz_i = std::max(0.38f, dot3(wo, hit.n_shade));
-        const float depth_uv = 0.0105f * ruff_open * (1.0f - scl_blend);
-        const float step_u = std::clamp((dot3(wo, t_e) / vz_i) * depth_uv, -0.018f, 0.018f) * (1.0f / 6.0f);
-        const float step_v = std::clamp((dot3(wo, b_e) / vz_i) * depth_uv, -0.018f, 0.018f) * (1.0f / 6.0f);
-        float cu = wu, cv = wv;
-        for (int ks = 0; ks < 6; ++ks) {
-          const float h_layer = 0.68f - static_cast<float>(ks) * 0.115f;
-          const auto es = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er,
-                                                std::clamp(cu, 0.002f, 0.998f), std::clamp(cv, 0.002f, 0.998f));
-          const float l_lin = std::max(0.0f, 0.2126f * es[0] + 0.7152f * es[1] + 0.0722f * es[2]);
-          const float l_s = std::sqrt(l_lin);
-          if (l_s >= h_layer || ks == 5) {
-            wu_3d = std::clamp(cu, 0.002f, 0.998f);
-            wv_3d = std::clamp(cv, 0.002f, 0.998f);
-            crypt_ao = (static_cast<float>(ks) / 5.0f) * (1.0f - smoothstep01(0.18f, 0.56f, l_s));
-            break;
-          }
-          cu -= step_u;
-          cv -= step_v;
-        }
+        const float vz_i = std::max(0.42f, dot3(wo, hit.n_shade));
+        const float depth_uv = 0.0085f * ruff_open * (1.0f - scl_blend);
+        const float du_max = std::clamp((dot3(wo, t_e) / vz_i) * depth_uv, -0.014f, 0.014f);
+        const float dv_max = std::clamp((dot3(wo, b_e) / vz_i) * depth_uv, -0.014f, 0.014f);
+        const auto es0 = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu, wv);
+        const float l0_s = std::sqrt(std::max(0.0f, 0.2126f * es0[0] + 0.7152f * es0[1] + 0.0722f * es0[2]));
+        const float rel_depth = clamp01(1.0f - smoothstep01(0.18f, 0.76f, l0_s));
+        wu_3d = std::clamp(wu - du_max * rel_depth, 0.002f, 0.998f);
+        wv_3d = std::clamp(wv - dv_max * rel_depth, 0.002f, 0.998f);
+        crypt_ao = rel_depth * 0.55f;
       }
       const auto et = sample_rgba8_bilinear(opt.skin_maps->eye_iris_sclera_rgba, er, wu_3d, wv_3d);
       const float lid_sh = (0.36f + 0.64f * std::clamp(et[3], 0.36f, 1.0f)) * (1.0f - crypt_ao * 0.20f);
@@ -703,21 +694,20 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float scalp_ao = clamp01((hit.ao - 0.36f) / 0.34f);
       const float base_luma = luminance3(base_h);
       const float ash_blonde = smoothstep01(0.140f, 0.180f, base_luma) * (1.0f - smoothstep01(0.255f, 0.295f, base_luma));
-      // Phase H17/K4 Balanced Natural Ash-Blonde Crown (eliminates v193 dark-brunette center-crown patch!)
-      // + Deep Rich Espresso Preservation on very dark hair (`dark_h` suppresses pale grey-blonde tip bleach!)
+      // Phase H25 Warm Honey-Golden Blonde Hair Preservation (kills dark espresso-black shaded right temple & clinic crown!)
       const float dark_h = 1.0f - smoothstep01(0.025f, 0.095f, base_luma);
-      const float hair_gain = 0.40f + 0.08f * ash_blonde;
-      const float root_depth = (0.32f + 0.12f * ash_blonde) +
-                               (0.60f - 0.12f * ash_blonde) * std::pow(scalp_ao, 1.05f);
-      const float tail_bleach = smoothstep01(0.60f, 0.96f, hit.ao) * ash_blonde * 0.36f;
-      const float tip_lift = (smoothstep01(0.42f, 0.94f, scalp_ao) * (0.18f + 0.12f * ash_blonde) + tail_bleach) *
+      const float hair_gain = 0.40f + 0.22f * ash_blonde;
+      const float root_depth = (0.32f + 0.28f * ash_blonde) +
+                               (0.60f - 0.18f * ash_blonde) * std::pow(scalp_ao, 0.92f);
+      const float tail_bleach = smoothstep01(0.56f, 0.96f, hit.ao) * ash_blonde * 0.40f;
+      const float tip_lift = (smoothstep01(0.40f, 0.94f, scalp_ao) * (0.18f + 0.14f * ash_blonde) + tail_bleach) *
                              (1.0f - 0.68f * dark_h);
-      const float sun_gold = std::max(0.0f, mel_var) * (0.38f + 0.30f * ash_blonde) *
-                             smoothstep01(0.36f, 0.92f, scalp_ao) * (1.0f - 0.65f * dark_h);
+      const float sun_gold = std::max(0.0f, mel_var) * (0.38f + 0.34f * ash_blonde) *
+                             smoothstep01(0.32f, 0.92f, scalp_ao) * (1.0f - 0.65f * dark_h);
       const float mel_eff = mel_var * (1.0f - 0.52f * dark_h);
       const float blonde_boost = hair_gain;
-      const float hb_g_mul = 1.0f - 0.045f * ash_blonde;
-      const float hb_b_mul = 1.0f - 0.31f * ash_blonde;
+      const float hb_g_mul = 1.0f - 0.030f * ash_blonde;
+      const float hb_b_mul = 1.0f - 0.28f * ash_blonde;
       V3 jittered{
           base_h.x * blonde_boost * root_depth * (1.0f + 0.82f * mel_eff + tip_lift * 1.06f + sun_gold * 1.18f),
           base_h.y * blonde_boost * hb_g_mul * root_depth * (1.0f + 0.76f * mel_eff + tip_lift * 1.00f + sun_gold * 0.98f),
@@ -797,13 +787,13 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     const float tooth_phase = ax_t / (0.0076f - 0.0012f * smoothstep01(0.006f, 0.024f, ax_t));
     const float frac_t = tooth_phase - std::floor(tooth_phase);
     const float sep_d = std::min(frac_t, 1.0f - frac_t);
-    // Phase K9 Natural Sunlit Warm Ivory Enamel (`{0.82,0.76,0.66}` kills chalk-white piano-key glare!) + deeper buccal corridor!
-    const float interdental_ao = 1.0f - 0.075f * std::exp(-std::pow(sep_d / 0.042f, 2.0f));
-    const float buccal_corridor = 1.0f - 0.44f * smoothstep01(0.014f, 0.035f, ax_t);
-    const float cervical_sh = 0.78f + 0.22f * smoothstep01(0.28f, -0.22f, hit.n_shade.y);
-    const float tooth_ao = (0.64f + 0.36f * clamp01(hit.ao)) * interdental_ao * buccal_corridor * cervical_sh;
+    // Phase K12 Living Warm Translucent Natural Ivory Enamel (`{0.76,0.68,0.56}` -> matches Kira 2K smile 1:1!)
+    const float interdental_ao = 1.0f - 0.065f * std::exp(-std::pow(sep_d / 0.038f, 2.0f));
+    const float buccal_corridor = 1.0f - 0.48f * smoothstep01(0.013f, 0.034f, ax_t);
+    const float cervical_sh = 0.74f + 0.26f * smoothstep01(0.32f, -0.22f, hit.n_shade.y);
+    const float tooth_ao = (0.66f + 0.34f * clamp01(hit.ao)) * interdental_ao * buccal_corridor * cervical_sh;
     const float incisal_w = smoothstep01(-0.20f, 0.55f, -hit.n_shade.y);
-    const V3 enamel_base = lerp3({0.78f, 0.72f, 0.62f}, {0.83f, 0.78f, 0.70f}, incisal_w * 0.46f);
+    const V3 enamel_base = lerp3({0.75f, 0.67f, 0.55f}, {0.81f, 0.74f, 0.64f}, incisal_w * 0.48f);
     sp.cls = BsdfClass::WetMucosa;
     sp.albedo = clamp_v3(enamel_base * tooth_ao, 0.06f, 0.84f);
     sp.roughness = 0.11f;
@@ -937,8 +927,8 @@ V3 eval_bsdf_direct(
         sp.albedo.y / std::max(0.32f, 1.0f - 0.56f * sp.albedo.y * sp.albedo.y),
         sp.albedo.z / std::max(0.32f, 1.0f - 0.48f * sp.albedo.z * sp.albedo.z),
     };
-    const V3 dual_sc = ds_alb * (kInvPi * ((0.28f + 0.14f * bl_ms) * wrap + (0.14f + 0.16f * bl_ms) * ds_long * ms_depth +
-                                           (0.10f + 0.14f * bl_ms) * (1.0f - fly_rim)));
+    const V3 dual_sc = ds_alb * (kInvPi * ((0.30f + 0.22f * bl_ms) * wrap + (0.15f + 0.24f * bl_ms) * ds_long * ms_depth +
+                                           (0.11f + 0.20f * bl_ms) * (1.0f - fly_rim)));
     // Respect `sp.spec_weight` (1.0x for scalp/brow/lash at 0.40; 0.10x for `HairVellusPeachFuzz` -> ZERO white cheek glare!)
     const float hair_spec_s = std::clamp(sp.spec_weight * 2.5f, 0.08f, 1.0f);
     return clamp_v3(dual_sc + (r_spec + tt_trans + trt_spec) * hair_spec_s, 0.0f, 3.2f);

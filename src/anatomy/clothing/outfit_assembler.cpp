@@ -181,10 +181,10 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.y_top_h = 1.478f;
         gs.sleeve_min_y_h = 1.235f;
         gs.y_bottom_h = 0.878f;
-        // Phase H18 Sleek Tailored Feminine Surgical Scrub Short Sleeves (eliminates puffy v193 shoulder pads!)
-        gs.offset_m = 0.0098f;
-        gs.sleeve_ease_m = 0.0092f;
-        gs.fold_amp_m = 0.0046f;
+        // Phase H25 Sleek Tailored Feminine Surgical Scrub Short Sleeves (eliminates puffy marshmallow shoulder pads!)
+        gs.offset_m = 0.0080f;
+        gs.sleeve_ease_m = 0.0068f;
+        gs.fold_amp_m = 0.0042f;
         gs.chest_bridge_01 = 0.95f;
         gs.hang_stiffness = 0.998f;
         gs.waist_flare_m = 0.006f;
@@ -618,13 +618,13 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         os.hood_drawstrings = true;
         break;
       case CharacterOutfitPreset::HannahSurgeonScrubsVest:
-        // Phase H17 Full-Shoulder Slate-Navy Surgical Trauma Vest framing white scrub V-neck cleanly (Ref 2/3!)
-        os.y_bottom_h = 0.960f; os.y_top_h = 1.486f; os.sleeve_min_y_h = 2.0f;
-        os.open_front = true; os.front_gap_m = 0.050f;
+        // Phase H25 Tailored Slim Slate-Navy Surgical Trauma Vest framing white scrub V-neck cleanly (Ref 2/3!)
+        os.y_bottom_h = 0.978f; os.y_top_h = 1.484f; os.sleeve_min_y_h = 2.0f;
+        os.open_front = true; os.front_gap_m = 0.056f;
         os.straight_placket = true;
-        os.offset_m = 0.0156f;
+        os.offset_m = 0.0136f;
         os.fold_amp_m = 0.0038f;
-        os.chest_bridge_01 = 0.96f; os.hang_stiffness = 0.997f;
+        os.chest_bridge_01 = 0.95f; os.hang_stiffness = 0.996f;
         os.waist_flare_m = 0.0f; os.hem_flare_m = 0.0f;
         break;
       case CharacterOutfitPreset::DocPhysicianCoatWaistcoat:

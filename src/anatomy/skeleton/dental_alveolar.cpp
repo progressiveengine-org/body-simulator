@@ -694,10 +694,20 @@ ProceduralBoneMesh build_ct_anchored_teeth(
       }
       const float wear_depth = 0.00110f * wear_01;
       const float wear_plane = tip_coord - wear_depth;
+      // Phase K12 Seamless Living Interproximal Contact Points on Anterior Maxillary Crowns (`ti 1..4`):
+      // Gently widens mesiodistal crown contact by +6.5% around CEJ tangent to close 0.5 mm CT air gaps between incisors!
+      const Vec3 cej_c = xf.map_pt(td.cej_ctr[0], td.cej_ctr[1], td.cej_ctr[2]);
+      const Vec3 lab_c = normalize({td.lab_dir[0] / xf.sx, 0.0f, td.lab_dir[2] / xf.sz});
+      const Vec3 md_tang = normalize({-lab_c.z, 0.0f, lab_c.x});
+      const float md_grow = (td.is_upper && td.ti_1to8 <= 4) ? 0.068f : 0.0f;
       out.positions.reserve(out.positions.size() + td.crown_pos.size());
       out.vertex_ao.reserve(out.vertex_ao.size() + nv);
       for (size_t i = 0; i < nv; ++i) {
         Vec3 p = xf.map_pt(td.crown_pos[i * 3u], td.crown_pos[i * 3u + 1u], td.crown_pos[i * 3u + 2u]);
+        if (md_grow > 0.0f) {
+          const float d_md = dot(p - cej_c, md_tang);
+          p = p + md_tang * (d_md * md_grow);
+        }
         // Flat physiological attrition plane (no concave center arch!): smoothly flattens cusp tips & incisal edges!
         if (wear_depth > 1e-5f) {
           const float h_c = p.y * dir_crown;

@@ -313,10 +313,10 @@ void HairBuildState::build_scalp_layer() {
             const float temple_vol = smoothstep01(0.044f * h_scale, 0.072f * h_scale, std::fabs(q.x)) *
                                      smoothstep01(head_c.y + 0.018f * h_scale, head_c.y + 0.062f * h_scale, q.y) *
                                      (1.0f - top_apex);
-            // Phase H20 Crown Height Lock (`v194` 10mm grid: crown -107 mm -> REF -114 mm via smooth +4.6 mm apex loft!)
+            // Phase H20/H25 Crown Height & Airy Temple Volume Lock (lush swept-back blonde Ref 2/3 crown, zero flat cap!)
             const float lock_loft = (cfg.gather == GatherKind::HighPonytail && !is_flyaway)
-                                        ? ((lock_crest * 0.00185f - 0.00035f + 0.00460f * top_apex + 0.0024f * temple_vol +
-                                            (is_cross_strand ? 0.00050f : 0.0f)) * std::sin(t * kPi * 0.92f))
+                                        ? ((lock_crest * 0.00215f - 0.00025f + 0.00560f * top_apex + 0.0038f * temple_vol +
+                                            (is_cross_strand ? 0.00060f : 0.0f)) * std::sin(t * kPi * 0.92f))
                                         : 0.0f;
             const float clr = std::max(0.00032f,
                                        ((cfg.gather == GatherKind::HighPonytail ? 0.00046f : 0.0012f) +
@@ -383,9 +383,18 @@ void HairBuildState::build_scalp_layer() {
             };
             const float along_n = dot3(flow, surf_n);
             V3 tang_dir = norm3(flow - surf_n * along_n);
-            // Apply downward nape-gravity ONLY behind the ear (`cur.z < ear_z_ant - 0.004`) so pre-auricular
-            // temple strands sweep cleanly back over/behind the upper ear instead of hanging down over the face!
-            if (cur.y < head_c.y - 0.015f * h_scale && cur.z < ear_z_ant - 0.004f * h_scale && t > 0.32f) {
+            if (style == HairStylePreset::KiraWavyEspresso) {
+              // Phase K12 True Chest-Length Free-Falling Gravity Cascade:
+              // Release strands cleanly from spherical skull wrap once below brow/temple level (`cur.y < head_c.y + 15 mm`)
+              // so all 5,400+ locks cascade 40-50 cm down over BOTH bare collarbones & upper halter bust instead of curling under chin!
+              const float drop_w = 1.0f - smoothstep01(head_c.y - 0.045f * h_scale, head_c.y + 0.025f * h_scale, cur.y);
+              if (drop_w > 0.01f) {
+                const float is_ant_lock = smoothstep01(head_c.z - 0.045f * h_scale, head_c.z + 0.015f * h_scale, root_p.z);
+                const float fwd_z = -0.16f + 0.34f * is_ant_lock;
+                const V3 grav_d = norm3(V3{side_sign * (0.14f + 0.12f * is_ant_lock) + rand_x * 0.45f, -0.96f, fwd_z + rand_z * 0.35f});
+                tang_dir = norm3(tang_dir * (1.0f - drop_w) + grav_d * drop_w);
+              }
+            } else if (cur.y < head_c.y - 0.015f * h_scale && cur.z < ear_z_ant - 0.004f * h_scale && t > 0.32f) {
               // Medium-long post-auricular locks flare gently outward at tips right behind earlobes (Lukas Ref 1!)
               const float nape_flick = (cfg.len_back_m >= 0.045f && cfg.len_back_m < 0.075f &&
                                         std::fabs(root_p.x) > 0.038f * h_scale && cur.y < ear_min_y + 0.020f * h_scale)
@@ -435,6 +444,17 @@ void HairBuildState::build_scalp_layer() {
                        inv_steps * smoothstep01(0.28f, 0.88f, t) * h_scale;
               if (nxt.y > head_c.y - 0.135f * h_scale) {
                 nxt = collider.push_outside(nxt, lay_clr * 0.52f + crown_loft);
+              } else {
+                // Phase K12 Smooth Shoulder & Clavicle Cascade Clearance: keep long chest locks cleanly OUTSIDE bare
+                // shoulders/collarbones & draping smoothly forward over the upper white halter bust!
+                const float below_ch = clamp01((head_c.y - 0.135f * h_scale - nxt.y) / (0.22f * h_scale));
+                const float min_side_x = (0.068f + 0.028f * below_ch) * h_scale;
+                if (std::fabs(nxt.x) < min_side_x && nxt.z > head_c.z - 0.04f * h_scale) {
+                  nxt.x = ((nxt.x >= 0.0f) ? 1.0f : -1.0f) * min_side_x;
+                }
+                if (root_p.z > head_c.z - 0.035f * h_scale && nxt.z < head_c.z + 0.052f * h_scale) {
+                  nxt.z = nxt.z + (head_c.z + 0.052f * h_scale - nxt.z) * (0.42f * below_ch);
+                }
               }
             } else if (nxt.y > head_c.y - 0.115f * h_scale) {
               const V3 d_nxt = nxt - head_c;
@@ -746,12 +766,13 @@ void HairBuildState::build_scalp_layer() {
           for (size_t pi = 0; pi < n_part; ++pi) {
             const uint32_t pseed = 0x9A87u + static_cast<uint32_t>(pi * 2654435761u);
             const auto smp = parting_samp.sample(pseed, f_pos, f_nrm, atlas->follicles.data(), 0u);
-            // Pull roots smoothly across the parting seam so dense overlapping roots close any sparse forehead wedge!
-            const float pull_frac = is_kira_waves ? 0.62f : 0.42f;
+            // Phase K12 Seal Kira's Crown Parting Seam (`+0.45 mm` above skull + 3 lush 95-145 um root fibers -> ZERO bald pink V!)
+            const float pull_frac = is_kira_waves ? 0.56f : 0.42f;
             const float pull_x = cfg.part_x * h_scale + (smp.pos.x - cfg.part_x * h_scale) * pull_frac +
-                                 rand_signed(pseed + 9u) * 0.0030f * h_scale;
+                                 rand_signed(pseed + 9u) * 0.0028f * h_scale;
             V3 rp{pull_x, smp.pos.y, smp.pos.z};
-            rp = collider.push_outside(rp, -0.00045f * h_scale);
+            if (is_kira_waves) rp = rp + female_hairline_arch(smp.pos, smp.nrm);
+            rp = collider.push_outside(rp, (is_kira_waves ? 0.00045f : -0.00045f) * h_scale);
             build_scalp_spine(smp.ref_vi, rp, pseed, false, 0.38f + 0.22f * rand01(pseed + 3u), spine);
             const uint8_t p_mat = pick_strand_mat(pseed, rp, false);
             emit_tapered_strand_tube(
@@ -759,14 +780,14 @@ void HairBuildState::build_scalp_layer() {
                                                                      : (0.56f + 0.18f * rand01(pseed + 5u))) * shaft_scale * h_scale,
                 1.72f, p_mat, 4u, 4u, 1.0f, 0.38f, 0.80f, rand_signed(pseed + 7u) * 0.08f, !is_kira_waves);
             if (is_kira_waves && spine.size() >= 3u) {
-              for (int sub = 0; sub < 2; ++sub) {
+              for (int sub = 0; sub < 3; ++sub) {
                 const uint32_t ss = pseed ^ static_cast<uint32_t>((sub + 1) * 2246822519u);
                 std::vector<V3> sub_p = spine;
-                const float ox = rand_signed(ss + 1u) * 0.0012f * h_scale;
+                const float ox = rand_signed(ss + 1u) * 0.0014f * h_scale;
                 for (size_t k = 0; k < sub_p.size(); ++k) sub_p[k].x += ox;
                 emit_native_hair_curve(
-                    scalp_mesh, sub_p, (0.000072f + 0.000038f * rand01(ss + 9u)) * shaft_scale * h_scale,
-                    p_mat, 4u, 4u, 1.0f, 0.40f, 0.82f, rand_signed(ss + 7u) * 0.12f);
+                    scalp_mesh, sub_p, (0.000095f + 0.000050f * rand01(ss + 9u)) * shaft_scale * h_scale,
+                    p_mat, 4u, 4u, 1.0f, 0.38f, 0.82f, rand_signed(ss + 7u) * 0.12f);
               }
             }
             ++res.scalp_strands;

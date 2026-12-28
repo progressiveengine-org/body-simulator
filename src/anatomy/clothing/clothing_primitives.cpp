@@ -593,8 +593,11 @@ void emit_waist_belt_over_garments(
     float belt_ao) {
   const float y_b = y_belt_h * h_scale;
   constexpr int kS = 40;
+  const bool is_slim_canvas = (belt_ao > 0.945f);
   std::array<float, kS> r_bin{};
-  r_bin.fill(0.115f * h_scale);
+  r_bin.fill((is_slim_canvas ? 0.078f : 0.115f) * h_scale);
+  std::array<float, kS> r_skin{};
+  r_skin.fill(0.075f * h_scale);
   float z_ctr = 0.0f;
   size_t z_cnt = 0u;
   for (size_t i = 0; i < sub.pos.size(); ++i) {
@@ -606,8 +609,18 @@ void emit_waist_belt_over_garments(
   }
   if (z_cnt > 0u) z_ctr /= static_cast<float>(z_cnt);
 
-  const bool is_slim_canvas = (belt_ao > 0.945f);
   const float scan_dy = (is_slim_canvas ? 0.012f : 0.036f) * h_scale;
+  const float sub_pad = is_slim_canvas ? 0.0020f : 0.0080f;  // Flush woven canvas waistband fit vs heavy leather over-coat!
+  for (size_t i = 0; i < sub.pos.size(); ++i) {
+    if (sub.is_torso[i] == 0u || std::fabs(sub.pos[i].y - y_b) > scan_dy) continue;
+    const float dx = sub.pos[i].x;
+    const float dz = sub.pos[i].z - z_ctr;
+    const float rr = std::hypot(dx, dz);
+    const float a = std::atan2(dx, dz);
+    const int bi = (static_cast<int>(std::floor((a + kPi) / (2.0f * kPi) * static_cast<float>(kS))) % kS + kS) % kS;
+    r_skin[static_cast<size_t>(bi)] = std::max(r_skin[static_cast<size_t>(bi)], rr);
+    r_bin[static_cast<size_t>(bi)] = std::max(r_bin[static_cast<size_t>(bi)], rr + sub_pad * h_scale);
+  }
   auto scan_mesh = [&](const ProceduralBoneMesh* m) {
     if (!m) return;
     const size_t nv = m->positions.size() / 3u;
@@ -616,26 +629,19 @@ void emit_waist_belt_over_garments(
       const float py = m->positions[i * 3u + 1u];
       const float pz = m->positions[i * 3u + 2u];
       if (std::fabs(py - y_b) > scan_dy) continue;
-      if (std::fabs(px) > (is_slim_canvas ? 0.195f : 0.23f) * h_scale) continue;  // Exclude hanging forearms & wide hip bulge!
+      if (std::fabs(px) > (is_slim_canvas ? 0.168f : 0.23f) * h_scale) continue;  // Exclude hanging forearms & wide hip bulge!
       const float dx = px;
       const float dz = pz - z_ctr;
       const float r = std::hypot(dx, dz);
       const float a = std::atan2(dx, dz);
       const int bi = (static_cast<int>(std::floor((a + kPi) / (2.0f * kPi) * static_cast<float>(kS))) % kS + kS) % kS;
-      r_bin[static_cast<size_t>(bi)] = std::max(r_bin[static_cast<size_t>(bi)], r);
+      // Phase K12 Hard Slim-Belt Cap: never let stray folded pocket/trim vertices push slim canvas belt off denim waistband!
+      const float r_lim = is_slim_canvas ? (r_skin[static_cast<size_t>(bi)] + 0.0110f * h_scale) : 10.0f;
+      r_bin[static_cast<size_t>(bi)] = std::max(r_bin[static_cast<size_t>(bi)], std::min(r, r_lim));
     }
   };
-  const float sub_pad = is_slim_canvas ? 0.0020f : 0.0080f;  // Flush woven canvas waistband fit vs heavy leather over-coat!
-  for (size_t i = 0; i < sub.pos.size(); ++i) {
-    if (sub.is_torso[i] == 0u || std::fabs(sub.pos[i].y - y_b) > scan_dy) continue;
-    const float dx = sub.pos[i].x;
-    const float dz = sub.pos[i].z - z_ctr;
-    const float a = std::atan2(dx, dz);
-    const int bi = (static_cast<int>(std::floor((a + kPi) / (2.0f * kPi) * static_cast<float>(kS))) % kS + kS) % kS;
-    r_bin[static_cast<size_t>(bi)] = std::max(r_bin[static_cast<size_t>(bi)], std::hypot(dx, dz) + sub_pad * h_scale);
-  }
   scan_mesh(ref_a);
-  scan_mesh(ref_b);
+  if (!is_slim_canvas) scan_mesh(ref_b);
 
   for (int p = 0; p < 3; ++p) {
     auto nxt = r_bin;

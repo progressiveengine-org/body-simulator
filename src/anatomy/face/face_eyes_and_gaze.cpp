@@ -127,13 +127,12 @@ ProceduralBoneMesh build_gullstrand_eyes_mesh(
         const float cph = std::cos(ph), sph = std::sin(ph);
         const V3 rad_d = right_g * cph + up_g * sph;
         const V3 dir = norm3(gaze * cth + rad_d * sth);
-        // Phase H21 Medial-Only Scleral Seal & Lateral Posterior Taper:
-        // Seals the medial nasal canthus cleanly (`+12%`, `+0.45 mm` Z) while tapering the non-visible lateral
-        // sclera hemisphere (`th > 0.85`) INWARD `-8%` so `ScleraCornea` NEVER pokes through slimmed lateral temple skin!
+        // Phase H25/K12 Full Lateral-Canthus Sclera Seal (starts strictly behind visible fissure `th > 0.92` ->
+        // eliminates the dark black triangular void in Kira's wide smiling outer eye corner while keeping temple clear!)
         const bool is_medial_side = (cph * s < 0.0f);
         const float med_w = is_medial_side ? (smoothstep01(theta_limbus, 0.96f, th) * (1.0f - smoothstep01(1.05f, 1.45f, th)) * std::fabs(cph)) : 0.0f;
-        const float lat_taper = (!is_medial_side) ? (smoothstep01(0.76f, 1.32f, th) * std::fabs(cph)) : 0.0f;
-        const float scl_seal = 1.0f + 0.12f * med_w - 0.065f * lat_taper;
+        const float lat_taper = (!is_medial_side) ? (smoothstep01(0.94f, 1.42f, th) * std::fabs(cph)) : 0.0f;
+        const float scl_seal = 1.0f + 0.12f * med_w - 0.032f * lat_taper;
         const V3 p_scl = ec + right_g * (sth * cph * r_globe * scl_seal) +
                          up_g * (sth * sph * r_globe) + gaze * (cth * r_globe + 0.00045f * med_w * st_scale);
         const float lid_ao = 1.0f - 0.24f * clamp01(sph) * (1.0f - fs);

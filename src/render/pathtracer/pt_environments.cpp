@@ -537,8 +537,8 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
   add_box(out, xL, floor_y, zB + 0.01f, xR, floor_y + 0.11f, zB + 0.032f, kClinicWoodTrim);
   add_box(out, xR - 0.032f, floor_y, zB, xR, floor_y + 0.11f, zF, kClinicWoodTrim);
 
-  // 5. Brushed Stainless Rolling Medical Trolley w/ Swivel Casters, Push Handle & Stacked Supply Bins in LOWER-LEFT!
-  const float tx0 = -0.84f, tx1 = -0.34f, tz0 = -1.70f, tz1 = -1.00f;
+  // 5. Phase H25 Brushed Stainless Rolling Medical Trolley w/ Euro-Crates shifted cleanly into Ref 2/3 lower-left frame!
+  const float tx0 = -0.90f, tx1 = -0.36f, tz0 = -1.58f, tz1 = -0.80f;
   for (float ty : {0.22f, 0.56f, 0.92f}) {
     add_box(out, tx0, floor_y + ty, tz0, tx1, floor_y + ty + 0.03f, tz1, kClinicStainless);
   }
@@ -598,64 +598,86 @@ void build_clinic_hannah(float floor_y, std::vector<PtTriangle>& out) {
 // ============================================================================================================
 void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   using namespace pt_env_mat;
-  // Wide warm-grey sunlit skatepark concrete slab & lower landing
+  // Phase K12 Authentic Poured Weathered Concrete Skatepark Plaza, Bank Ledge, Steps & Lush Summer Bavarian Trees!
+  // Uses dedicated `kSkateparkConcrete` for smooth large poured slabs + expansion seams (ZERO courtyard brick pavers!)
   add_quad(out, {-16.0f, floor_y, -18.0f}, {16.0f, floor_y, -18.0f},
-           {16.0f, floor_y, 8.0f}, {-16.0f, floor_y, 8.0f}, kConcretePlaza, 8.0f, 8.0f, 0.96f);
+           {16.0f, floor_y, 8.0f}, {-16.0f, floor_y, 8.0f}, kSkateparkConcrete, 1.0f, 1.0f, 0.94f);
   // Iconic concrete skatepark ledge behind Kira (`y = 0..0.92 m`) with galvanized steel coping rail!
-  add_box(out, -9.0f, floor_y, -2.40f, 9.0f, floor_y + 0.90f, -0.58f, kConcretePlaza, 0.90f);
+  add_box(out, -9.0f, floor_y, -2.40f, 9.0f, floor_y + 0.90f, -0.58f, kSkateparkConcrete, 0.5f, 0.88f);
   add_box(out, -9.0f, floor_y + 0.88f, -0.60f, 9.0f, floor_y + 0.93f, -0.53f, kClinicStainless, 0.88f);
-  // Concrete skatepark steps rising on viewer-right (`x = +1.0..+3.8`) + Phase K5 weathered coping & grass tufts!
+  // Concrete skatepark steps rising on viewer-right (`x = +0.76..+4.2`) matching Main Concept composition!
   for (int st = 0; st < 4; ++st) {
     const float sy0 = floor_y + static_cast<float>(st) * 0.22f;
     const float sz0 = -0.55f + static_cast<float>(st) * 0.36f;
-    add_box(out, 0.95f, floor_y, sz0 - 0.36f, 4.2f, sy0 + 0.22f, sz0, kConcretePlaza, 0.86f);
+    add_box(out, 0.76f, floor_y, sz0 - 0.36f, 4.2f, sy0 + 0.22f, sz0, kSkateparkConcrete, 0.5f, 0.86f);
     // Subtle weathered dark riser shadow lip + tufts of summer grass emerging from concrete seam on left side of stairs!
-    add_box(out, 0.95f, sy0, sz0 - 0.01f, 4.2f, sy0 + 0.022f, sz0 + 0.010f, kConcretePlaza, 0.42f, 0.68f);
+    add_box(out, 0.76f, sy0, sz0 - 0.01f, 4.2f, sy0 + 0.022f, sz0 + 0.010f, kSkateparkConcrete, 0.5f, 0.52f);
     for (int gi = 0; gi < 5; ++gi) {
-      const float gx = 0.92f + static_cast<float>(gi) * 0.045f;
+      const float gx = 0.74f + static_cast<float>(gi) * 0.045f;
       const float gz = sz0 + 0.012f;
       const float gh = 0.055f + 0.022f * static_cast<float>(gi % 3);
       add_quad(out, {gx - 0.012f, sy0, gz}, {gx + 0.012f, sy0, gz},
                {gx + 0.004f + 0.018f * (gi % 2 == 0 ? 1.0f : -1.0f), sy0 + gh, gz + 0.02f},
-               {gx - 0.008f, sy0 + gh * 0.9f, gz + 0.01f}, kBirchFoliage, 0.30f + 0.12f * static_cast<float>(gi % 3), 1.0f, 0.86f);
+               {gx - 0.008f, sy0 + gh * 0.9f, gz + 0.01f}, kBirchFoliage, 0.16f + 0.08f * static_cast<float>(gi % 3), 1.0f, 0.56f);
     }
   }
   // Distant concrete quarter-pipe bank & sunlit lawn meadow
-  add_box(out, -14.0f, floor_y, -7.8f, 14.0f, floor_y + 1.25f, -5.6f, kConcretePlaza, 0.94f);
-  // Phase K9 True German Valley Scale: Distant village sits in valley `-0.9 m` below skatepark (`z = -28..-33 m`)
-  // so terracotta roofs sit naturally behind Kira's waist-to-shoulders leaving wide open blue summer sky above her head!
-  const float hx_pos[5] = {-10.2f, -4.8f, 0.8f, 5.8f, 11.2f};
+  add_box(out, -14.0f, floor_y, -7.8f, 14.0f, floor_y + 1.25f, -5.6f, kSkateparkConcrete, 0.5f, 0.92f);
+  // Phase K12 Distant Bavarian Valley Village (`z = -33..-38 m`, softer telephoto scale cleanly below Kira's head!)
+  const float hx_pos[5] = {-10.6f, -5.2f, 1.0f, 6.2f, 11.4f};
   for (int hi = 0; hi < 5; ++hi) {
     const float hx = hx_pos[hi];
-    const float hz = -28.0f - static_cast<float>(hi % 2) * 3.5f;
-    const float hw = 1.95f;
-    const float hy0 = floor_y - 0.90f;
-    const float hh = 2.65f + static_cast<float>(hi % 3) * 0.35f;
+    const float hz = -33.5f - static_cast<float>(hi % 2) * 3.8f;
+    const float hw = 1.75f;
+    const float hy0 = floor_y - 1.15f;
+    const float hh = 2.40f + static_cast<float>(hi % 3) * 0.30f;
     add_box(out, hx - hw, hy0, hz - 3.0f, hx + hw, hy0 + hh, hz, kConcreteFacade, 0.92f);
     // Warm terracotta gabled roof planes + German photovoltaic solar panel arrays (Main Concept!)
     add_quad(out, {hx - hw - 0.25f, hy0 + hh, hz + 0.20f}, {hx + hw + 0.25f, hy0 + hh, hz + 0.20f},
-             {hx + hw + 0.25f, hy0 + hh + 1.55f, hz - 1.5f}, {hx - hw - 0.25f, hy0 + hh + 1.55f, hz - 1.5f},
+             {hx + hw + 0.25f, hy0 + hh + 1.40f, hz - 1.5f}, {hx - hw - 0.25f, hy0 + hh + 1.40f, hz - 1.5f},
              kTerracottaRoof, 3.0f, 2.0f, 0.94f);
     if (hi == 1 || hi == 2) {
-      add_quad(out, {hx - hw * 0.68f, hy0 + hh + 0.26f, hz + 0.04f},
-               {hx + hw * 0.68f, hy0 + hh + 0.26f, hz + 0.04f},
-               {hx + hw * 0.68f, hy0 + hh + 1.24f, hz - 1.04f},
-               {hx - hw * 0.68f, hy0 + hh + 1.24f, hz - 1.04f},
+      add_quad(out, {hx - hw * 0.68f, hy0 + hh + 0.24f, hz + 0.04f},
+               {hx + hw * 0.68f, hy0 + hh + 0.24f, hz + 0.04f},
+               {hx + hw * 0.68f, hy0 + hh + 1.14f, hz - 1.04f},
+               {hx - hw * 0.68f, hy0 + hh + 1.14f, hz - 1.04f},
                kFacadeWindowGlass, 4.0f, 2.0f, 0.88f);
-      add_box(out, hx - hw * 0.70f, hy0 + hh + 0.23f, hz + 0.02f,
-              hx + hw * 0.70f, hy0 + hh + 0.29f, hz + 0.08f, kClinicStainless, 0.85f);
+      add_box(out, hx - hw * 0.70f, hy0 + hh + 0.21f, hz + 0.02f,
+              hx + hw * 0.70f, hy0 + hh + 0.27f, hz + 0.08f, kClinicStainless, 0.85f);
     }
-    for (float wx : {-0.95f, 0.0f, 0.95f}) {
-      add_quad(out, {hx + wx - 0.26f, hy0 + 1.45f, hz + 0.03f}, {hx + wx + 0.26f, hy0 + 1.45f, hz + 0.03f},
-               {hx + wx + 0.26f, hy0 + 2.15f, hz + 0.03f}, {hx + wx - 0.26f, hy0 + 2.15f, hz + 0.03f},
+    for (float wx : {-0.85f, 0.0f, 0.85f}) {
+      add_quad(out, {hx + wx - 0.24f, hy0 + 1.30f, hz + 0.03f}, {hx + wx + 0.24f, hy0 + 1.30f, hz + 0.03f},
+               {hx + wx + 0.24f, hy0 + 1.96f, hz + 0.03f}, {hx + wx - 0.24f, hy0 + 1.96f, hz + 0.03f},
                kFacadeWindowGlass, 1.0f, 1.0f, 0.72f);
     }
   }
-  // Summer European Trees framing left & right edges cleanly outside Kira's head silhouette!
-  add_birch_tree(out, -8.2f, floor_y, -15.5f, 5.8f, 2.3f, 0x714Au);
-  add_birch_tree(out, -4.6f, floor_y, -19.2f, 4.9f, 1.9f, 0x715Bu);
-  add_birch_tree(out,  4.8f, floor_y, -18.5f, 5.4f, 2.1f, 0x716Cu);
-  add_birch_tree(out,  8.6f, floor_y, -15.8f, 5.6f, 2.2f, 0x717Du);
+  // Phase K12 Lush Full-Crowned Bavarian Summer Deciduous Trees framing far left & right edges (replaces sparse white birch sticks!)
+  auto add_summer_tree = [&](float tx, float tz, float th, float trad, uint32_t tseed) {
+    uint32_t ts = tseed;
+    add_cylinder(out, {tx, floor_y, tz}, {tx, floor_y + th * 0.45f, tz}, 0.14f, 0.09f, 7, kClinicWoodTrim, 0.35f);
+    constexpr int kCards = 620;
+    for (int ci = 0; ci < kCards; ++ci) {
+      const float a = env_rand(ts) * 6.2831853f;
+      const float uh = env_rand(ts);
+      const float env = std::sin(std::clamp(uh, 0.06f, 0.96f) * 3.1415926f);
+      const float rr = trad * (0.15f + 0.85f * std::sqrt(env_rand(ts))) * (0.45f + 0.55f * env);
+      const float lx = tx + std::cos(a) * rr;
+      const float ly = floor_y + th * (0.34f + 0.66f * uh);
+      const float lz = tz + std::sin(a) * rr * 0.75f;
+      const float sz = 0.16f + 0.14f * env_rand(ts);
+      const float yaw = env_rand(ts) * 6.2831853f;
+      const float cy = std::cos(yaw), sy = std::sin(yaw);
+      const F3 rt{cy * sz, 0.22f * sz, sy * sz};
+      const F3 up{-sy * 0.35f * sz, sz, cy * 0.35f * sz};
+      add_quad(out, {lx - rt[0], ly - up[1], lz - rt[2]}, {lx + rt[0], ly - up[1], lz + rt[2]},
+               {lx + rt[0], ly + up[1], lz + rt[2]}, {lx - rt[0], ly + up[1], lz - rt[2]},
+               kBirchFoliage, 0.08f + 0.35f * uh, 1.0f, 0.52f + 0.08f * uh);
+    }
+  };
+  add_summer_tree(-7.4f, -15.0f, 6.2f, 2.5f, 0x714Au);
+  add_summer_tree(-4.5f, -20.5f, 5.4f, 2.2f, 0x715Bu);
+  add_summer_tree( 5.4f, -19.5f, 5.8f, 2.3f, 0x716Cu);
+  add_summer_tree( 8.4f, -15.5f, 6.0f, 2.4f, 0x717Du);
   // Phase K9 Deep Pine-Forest German Hillside (`u_uv = 0.04f` -> rich dark forest green, kills neon lime wall!)
   add_quad(out, {-34.0f, floor_y - 1.2f, -39.0f}, {34.0f, floor_y - 1.2f, -39.0f},
            {34.0f, floor_y + 7.2f, -39.0f}, {-34.0f, floor_y + 2.2f, -39.0f}, kBirchFoliage, 0.04f, 1.0f, 0.56f);
@@ -738,6 +760,24 @@ SurfaceProps eval_pt_env_material(const HitInfo& hit) noexcept {
   const float n2 = env_fbm3(hit.pos * 18.0f);
 
   switch (m) {
+    case kSkateparkConcrete: {
+      // Phase K12 Authentic Poured Weathered German Skatepark Concrete Slabs (`1.8 m` expansion seams + warm sunlit patina!)
+      const float sx = hit.pos.x * 0.56f;
+      const float sz = hit.pos.z * 0.56f;
+      const float fx = sx - std::floor(sx);
+      const float fz = sz - std::floor(sz);
+      const float seam_x = 1.0f - smoothstep01(0.004f, 0.015f, std::min(fx, 1.0f - fx));
+      const float seam_z = 1.0f - smoothstep01(0.004f, 0.015f, std::min(fz, 1.0f - fz));
+      const float seam = std::max(seam_x, seam_z) * (std::fabs(hit.n_shade.y) > 0.5f ? 1.0f : 0.45f);
+      const float stain = env_fbm3(hit.pos * 1.45f);
+      const float streak = env_vnoise3({hit.pos.x * 5.2f, hit.pos.y * 0.65f, hit.pos.z * 5.2f});
+      const float agg = env_vnoise3(hit.pos * 64.0f) - 0.5f;
+      const V3 base_c = lerp3({0.33f, 0.31f, 0.28f}, {0.50f, 0.47f, 0.42f}, stain * 0.62f + n2 * 0.38f);
+      sp.albedo = base_c * (1.0f - 0.46f * seam) * (0.90f + 0.16f * streak) * (1.0f + 0.10f * agg) * hit.ao;
+      sp.roughness = 0.86f;
+      sp.spec_weight = 0.12f;
+      break;
+    }
     case kConcretePlaza: {
       // Authentic German running-bond rectangular courtyard pavers (`2:1` aspect w/ half-stone row stagger & mortar!)
       const float tz = hit.pos.z * 6.4f;

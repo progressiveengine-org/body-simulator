@@ -143,15 +143,15 @@ V3 eval_hdri_env(const V3& dir_world, const PtRenderOptions& opt) noexcept {
       sky_gain = 1.12f;
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K11 True 59-deg Golden-Hour Raking Side-Sun (`Kira 2K Portrait` 1.60:1 chiaroscuro!):
-      // Bright sunlit viewer-left cheek (`~182`) + crisp warm shadow roll-off on viewer-right cheek (`~115`, kills flat +48 fill!)
-      sun_dir = norm3({-0.81f, 0.32f, 0.49f});
+      // Phase K12 52.6-deg Golden-Hour Raking Side-Sun + Warm Concrete Ground Bounce (`Kira 2K Portrait`!):
+      // Direct sunlight kisses left cheek, nose tip & chin while maintaining authentic 1.58:1 right-cheek shadow!
+      sun_dir = norm3({-0.76f, 0.30f, 0.58f});
       zenith  = {0.30f, 0.48f, 0.82f};
       horizon = {0.68f, 0.72f, 0.76f};
-      ground  = {0.28f, 0.25f, 0.21f};
+      ground  = {0.48f, 0.45f, 0.41f};
       sun_col = {18.5f, 16.0f, 13.0f};
       sun_sharp = 72.0f;
-      sky_gain = 0.36f;
+      sky_gain = 0.38f;
       break;
     case PtHdriPreset::OvercastDaylight:
     default:
@@ -264,8 +264,8 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       rad = {4.15f, 4.35f, 4.65f};
       break;
     case PtHdriPreset::SkateparkSunny:
-      // Phase K11 True 59-deg Golden-Hour Raking Side-Sun Disk -> authentic 1.60:1 sunlit-left vs shaded-right modeling!
-      key_local = norm3({-0.81f, 0.32f, 0.49f});
+      // Phase K12 52.6-deg Golden-Hour Raking Side-Sun Disk -> lights nose tip & chin while keeping 1.58:1 chiaroscuro!
+      key_local = norm3({-0.76f, 0.30f, 0.58f});
       cone_rad = 0.088f;
       rad = {315.0f, 272.0f, 224.0f};
       break;
