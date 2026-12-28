@@ -238,11 +238,13 @@ bool eval_pt_textile_or_gear_material(
       const float seam_wear = smoothstep01(0.80f, 0.95f, hit.ao) * 0.18f;
       const bool is_light_summer_denim = (base_luma > 0.11f && base_c.z > base_c.x * 1.40f);
       const float frayed_hem = 0.0f;
-      const float fade_w = is_light_summer_denim ? 0.26f : 0.42f;
-      base_c = lerp3(base_c, base_c * 1.55f + V3{0.022f, 0.028f, 0.040f},
-                     clamp01(0.5f + 0.5f * diag) * 0.06f + std::max(0.0f, weave_m) * 0.08f +
-                         thigh_fade * fade_w + whisk * 0.34f + pocket_seam * 0.24f + belt_loop * 0.18f +
-                         std::max(0.0f, slub) * 0.14f + seam_wear + fly_seam * 0.28f);
+      const float fade_w = is_light_summer_denim ? 0.38f : 0.42f;
+      const float whisk_w = is_light_summer_denim ? 0.44f : 0.34f;
+      const float slub_w = is_light_summer_denim ? 0.22f : 0.14f;
+      base_c = lerp3(base_c, base_c * (is_light_summer_denim ? 1.62f : 1.55f) + V3{0.026f, 0.032f, 0.044f},
+                     clamp01(0.5f + 0.5f * diag) * 0.08f + std::max(0.0f, weave_m) * 0.10f +
+                         thigh_fade * fade_w + whisk * whisk_w + pocket_seam * 0.28f + belt_loop * 0.20f +
+                         std::max(0.0f, slub) * slub_w + seam_wear + fly_seam * 0.30f);
       if (frayed_hem > 0.01f) {
         base_c = lerp3(base_c, V3{0.82f, 0.84f, 0.86f}, frayed_hem * 0.58f);
       }

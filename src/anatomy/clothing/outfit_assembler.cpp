@@ -147,12 +147,11 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         //     (sleek 2.4 mm scooped ribbed collar recessed cleanly inside white V-neck opening -> Ref 2 & 3!)
         GarmentSpec therm_neck{};
         therm_neck.y_top_h = 1.442f;
-        // Phase H31 Strict Recessed Olive Thermal Collar Bib (`y_bottom 1.356`, `offset 1.0 mm`, `chest_bridge 0.0`):
-        // Covers 100% of visible olive triangle inside Hannah's V-neck while terminating above upper-chest curve
-        // so ZERO olive corner specks ever bleed onto her white V-neck lapels!
-        therm_neck.y_bottom_h = 1.356f;
+        // Phase H31/H33 Strict Recessed Olive Thermal Collar Bib (`y_bottom 1.334`, `offset 2.8 mm`, `chest_bridge 0.0`):
+        // Covers 100% of visible olive V-neck triangle with zero sternum skin poke AND stays 6.8 mm inside white scrub!
+        therm_neck.y_bottom_h = 1.334f;
         therm_neck.sleeve_min_y_h = 2.0f;
-        therm_neck.offset_m = 0.0010f;
+        therm_neck.offset_m = 0.0028f;
         therm_neck.chest_bridge_01 = 0.0f;
         therm_neck.fold_amp_m = 0.0f;
         therm_neck.hang_stiffness = 0.994f;
@@ -168,7 +167,7 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         GarmentSpec therm_slv{};
         therm_slv.arm_only_sleeves = true;
         therm_slv.y_top_h = 1.240f;
-        therm_slv.sleeve_min_y_h = 0.965f;
+        therm_slv.sleeve_min_y_h = 0.935f;
         therm_slv.offset_m = 0.0036f;
         therm_slv.sleeve_ease_m = 0.0020f;
         therm_slv.bunched_forearm_folds = true;
@@ -361,13 +360,13 @@ ClothingBuildResult attach_clothing_and_props_to_skeleton(
         gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
         break;
       case CharacterOutfitPreset::KiraDenimHalter:
-        // Phase K3/K17 Crisp white deep-scoop 2x2 ribbed tie-front cotton halter crop top showing natural sunlit midriff!
+        // Phase K3/K20 Crisp white deep-scoop 2x2 ribbed tie-front cotton halter crop top showing natural sunlit midriff!
         gs.sleeve_min_y_h = 2.0f;
         gs.halter_crop = true;
         gs.v_neck = false;
-        gs.y_top_h = 1.455f; gs.y_bottom_h = 1.158f;
-        gs.offset_m = 0.0056f; gs.chest_bridge_01 = 0.32f;
-        gs.waist_flare_m = 0.002f; gs.hem_flare_m = 0.002f;
+        gs.y_top_h = 1.455f; gs.y_bottom_h = 1.178f;
+        gs.offset_m = 0.0052f; gs.chest_bridge_01 = 0.28f;
+        gs.waist_flare_m = 0.001f; gs.hem_flare_m = 0.001f;
         break;
       case CharacterOutfitPreset::KiraCargoMiniSkirt:
         // Sage sports bralette crop top worn under open cropped hoodie (#12)

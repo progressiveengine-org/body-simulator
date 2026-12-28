@@ -249,10 +249,11 @@ void FaceHeadState::weld_neck_collar() {
             if (ang < 0.0f) ang += 2.0f * kPi;
             const int bi = std::clamp(static_cast<int>(std::floor(ang / (2.0f * kPi) * static_cast<float>(kNB))) % kNB, 0, kNB - 1);
             const float dy_ab = ty - col_y[static_cast<size_t>(bi)];
-            // Phase K19 Smooth internal neck-stub tuck starting gently above flush welded collar (`dy > 2.0 mm`)
-            // identically on BOTH `Skin_IntegumentTorso` & `Adipose_TorsoSubcutaneous` (`min_sat_clearance_mm` invariant!)
-            if (dy_ab > 0.0020f * h_scale) {
-              const float tw = smoothstep01(0.0020f * h_scale, 0.0135f * h_scale, dy_ab);
+            // Phase K20 Sagitta-Cleared Neck Collar Recess: gently starts recessing `Skin_IntegumentTorso` +
+            // `Adipose_TorsoSubcutaneous` identically right below the collar (`dy > -4.5 mm`, ~0.55 mm clearance at
+            // `dy = 0`) so piecewise-linear collar chord midpoints NEVER dip inside torso cylinder (ZERO dashed line!)
+            if (dy_ab > -0.0045f * h_scale) {
+              const float tw = smoothstep01(-0.0045f * h_scale, 0.0135f * h_scale, dy_ab);
               const float rx = tx;
               const float rz = tz - col_z_avg;
               const float r_rad = std::hypot(rx, rz);

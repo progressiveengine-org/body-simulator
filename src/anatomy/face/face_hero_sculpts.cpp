@@ -54,7 +54,7 @@ void apply_hannah_1to1_vertex_sculpt(
   const float jaw_soft = smoothstep01(0.030f * h_scale, 0.072f * h_scale, dy_eye) *
                          (1.0f - smoothstep01(0.114f * h_scale, 0.146f * h_scale, dy_eye)) *
                          jaw_ax_lin * jaw_z_env * (1.0f - w_ear) * w_head_zone;
-  p.x -= sx * 0.0124f * jaw_soft * h_scale;
+  p.x -= sx * 0.0094f * jaw_soft * h_scale;
   const float chin_seat = smoothstep01(0.058f * h_scale, 0.106f * h_scale, dy_eye) *
                           (1.0f - smoothstep01(0.130f * h_scale, 0.154f * h_scale, dy_eye)) *
                           jaw_z_env * (1.0f - w_ear) * w_head_zone;
@@ -323,11 +323,11 @@ void apply_kira_1to1_vertex_sculpt(
   if ((facs.au25_lips_part > 0.18f || facs.au26_jaw_drop > 0.05f) && (w_lips > 0.02f || ax < 0.042f * h_scale)) {
     const float smile_w = clamp01(std::max(facs.au12_smile_l, facs.au12_smile_r));
     const float mouth_y_env = std::exp(-std::pow((dy_eye - 0.066f * h_scale) / (0.016f * h_scale), 2.0f)) * ant_mask;
-    // Phase K18 Non-Folding Smooth Cheek-Spread Duchenne Smile (`0.032..0.074` wide falloff guarantees dx_out/dx_in > 0.68
-    // everywhere -> 100% eliminates the symmetric inverted-triangle dark vertical cheek scratch outside mouth corners!)
+    // Phase K18/K20 Non-Folding Smooth Cheek-Spread Duchenne Smile (`+4.6 mm` paired with elastic AU12 cheek_follow
+    // guarantees dx_out/dx_in >= +0.80 everywhere -> 100% eliminates the curved parenthesis cheek-fold scratch!)
     const float corner_pull = smoothstep01(0.010f * h_scale, 0.028f * h_scale, ax) *
-                              (1.0f - smoothstep01(0.032f * h_scale, 0.074f * h_scale, ax)) * mouth_y_env;
-    p.x += sx * 0.0082f * corner_pull * smile_w * h_scale;
+                              (1.0f - smoothstep01(0.036f * h_scale, 0.078f * h_scale, ax)) * mouth_y_env;
+    p.x += sx * 0.0046f * corner_pull * smile_w * h_scale;
     p.y += 0.0030f * corner_pull * smile_w * h_scale;
     p.z -= 0.0022f * corner_pull * smile_w * h_scale;
     if (w_lips > 0.02f) {

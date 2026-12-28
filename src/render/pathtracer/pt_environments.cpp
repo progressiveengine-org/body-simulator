@@ -713,6 +713,10 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
   add_summer_tree(-4.5f, -20.5f, 5.4f, 2.2f, 0x715Bu);
   add_summer_tree( 5.4f, -19.5f, 5.8f, 2.3f, 0x716Cu);
   add_summer_tree( 8.4f, -15.5f, 6.0f, 2.4f, 0x717Du);
+  // Phase K20 Organic Village Garden Trees framing the distant Bavarian stucco townhouses (breaks up uniform house boxes!)
+  add_summer_tree(-3.8f, -31.5f, 4.4f, 1.8f, 0x718Eu);
+  add_summer_tree( 0.6f, -33.0f, 4.1f, 1.7f, 0x719Fu);
+  add_summer_tree( 4.9f, -31.0f, 4.6f, 1.9f, 0x71A0u);
   // Phase K18 Natural Forested Bavarian Mountain Ridge (fine feathery 9-16 cm pine-needle diamonds — kills v204 blocky squares!)
   add_quad(out, {-36.0f, floor_y - 0.6f, -46.0f}, {36.0f, floor_y - 0.6f, -46.0f},
            {36.0f, floor_y + 9.2f, -46.0f}, {-36.0f, floor_y + 1.4f, -46.0f}, kBirchFoliage, 0.032f, 1.0f, 0.42f);
@@ -737,33 +741,49 @@ void build_skatepark_kira(float floor_y, std::vector<PtTriangle>& out) {
       }
     }
   }
-  // Phase K14/K17 Grounded 34-deg Popped Maple Skateboard w/ Matte-Black Griptape Top & Worn 7-Ply Maple Underside!
+  // Phase K20 Authentic Rounded-Kicktail 7-Ply Honey-Maple Skateboard tilted camera-facing underside + twin trucks!
+  // Matches Main Concept 1:1: warm weathered maple wood bottom, curved rounded nose/tail & aluminum trucks/wheels
+  // facing viewer-left-front (`-dir_n` has `+Z`), while tail rests cleanly beneath Kira's right Vans sneaker!
   {
-    const float bx0 = -0.098f, by0 = floor_y + 0.006f, bz0 = 0.185f;
-    const F3 dir_l{-0.76f, 0.58f, -0.29f};  // Tail -> nose upward-left diagonal (~36 deg pop!)
-    const F3 dir_w{-0.26f, 0.14f, 0.955f};  // Deck width axis
-    const F3 dir_n{0.59f, 0.80f, 0.06f};    // Deck normal
+    const float bx0 = -0.105f, by0 = floor_y + 0.008f, bz0 = 0.182f;
+    const F3 dir_l{-0.718f, 0.642f, 0.269f};   // Tail -> nose upward-left-front (~39 deg pop!)
+    const F3 dir_n{0.558f, 0.742f, -0.371f};   // Griptape top normal (away-up-right); -dir_n = maple underside facing viewer!
+    const F3 dir_w{-0.415f, -0.116f, -0.903f}; // Deck width axis orthogonal to dir_l & dir_n
     auto deck_pt = [&](float u, float v, float h) -> F3 {
-      return {bx0 + dir_l[0] * u + dir_w[0] * v + dir_n[0] * h,
-              by0 + dir_l[1] * u + dir_w[1] * v + dir_n[1] * h,
-              bz0 + dir_l[2] * u + dir_w[2] * v + dir_n[2] * h};
+      const float kick = (u < 0.13f) ? (0.024f * std::pow((0.13f - u) / 0.13f, 2.0f))
+                                     : ((u > 0.65f) ? (0.028f * std::pow((u - 0.65f) / 0.13f, 2.0f)) : 0.0f);
+      return {bx0 + dir_l[0] * u + dir_w[0] * v + dir_n[0] * (h + kick),
+              by0 + dir_l[1] * u + dir_w[1] * v + dir_n[1] * (h + kick),
+              bz0 + dir_l[2] * u + dir_w[2] * v + dir_n[2] * (h + kick)};
     };
-    const float L = 0.78f, W = 0.105f, T = 0.014f;
-    // Worn natural blonde-maple underside & 7-ply rails + authentic dark grainy matte-black griptape on top surface!
-    add_quad(out, deck_pt(0.0f, -W, 0.0f), deck_pt(L, -W, 0.0f), deck_pt(L, W, 0.0f), deck_pt(0.0f, W, 0.0f), kClinicWoodTrim, 0.88f, 1.0f, 0.92f);
-    add_quad(out, deck_pt(0.0f, W, T), deck_pt(L, W, T), deck_pt(L, -W, T), deck_pt(0.0f, -W, T), kDarkWindowFrame, 0.84f, 1.0f, 0.88f);
-    add_quad(out, deck_pt(0.0f, -W, 0.0f), deck_pt(0.0f, -W, T), deck_pt(L, -W, T), deck_pt(L, -W, 0.0f), kClinicWoodTrim, 0.80f, 1.0f, 0.85f);
-    add_quad(out, deck_pt(0.0f, W, 0.0f), deck_pt(L, W, 0.0f), deck_pt(L, W, T), deck_pt(0.0f, W, T), kClinicWoodTrim, 0.80f, 1.0f, 0.85f);
-    // Twin aluminum skateboard trucks + 4 cream urethane wheels on underside!
+    const float L = 0.78f, W = 0.104f, T = 0.013f;
+    // Smooth 14-slice rounded popsicle deck outline (kills sharp rectangular plank corners!)
+    constexpr int kDS = 14;
+    for (int si = 0; si < kDS; ++si) {
+      const float u0 = L * static_cast<float>(si) / static_cast<float>(kDS);
+      const float u1 = L * static_cast<float>(si + 1) / static_cast<float>(kDS);
+      auto half_w = [&](float u) -> float {
+        const float d_end = std::min(u, L - u);
+        if (d_end >= W) return W;
+        const float e = (W - d_end) / W;
+        return W * std::sqrt(std::max(0.02f, 1.0f - e * e));
+      };
+      const float w0 = half_w(u0), w1 = half_w(u1);
+      add_quad(out, deck_pt(u0, -w0, 0.0f), deck_pt(u1, -w1, 0.0f), deck_pt(u1, w1, 0.0f), deck_pt(u0, w0, 0.0f), kClinicWoodTrim, 0.88f, 1.0f, 0.92f);
+      add_quad(out, deck_pt(u0, w0, T), deck_pt(u1, w1, T), deck_pt(u1, -w1, T), deck_pt(u0, -w0, T), kDarkWindowFrame, 0.84f, 1.0f, 0.88f);
+      add_quad(out, deck_pt(u0, -w0, 0.0f), deck_pt(u0, -w0, T), deck_pt(u1, -w1, T), deck_pt(u1, -w1, 0.0f), kClinicWoodTrim, 0.80f, 1.0f, 0.86f);
+      add_quad(out, deck_pt(u0, w0, 0.0f), deck_pt(u1, w1, 0.0f), deck_pt(u1, w1, T), deck_pt(u0, w0, T), kClinicWoodTrim, 0.80f, 1.0f, 0.86f);
+    }
+    // Twin brushed aluminum skateboard trucks + 4 cream 54mm urethane wheels on visible maple underside!
     for (float tu : {0.19f, 0.59f}) {
       const F3 base_p = deck_pt(tu, 0.0f, -0.002f);
-      const F3 ax_c = deck_pt(tu, 0.0f, -0.052f);
-      const F3 ax_l = deck_pt(tu, -W * 0.92f, -0.052f);
-      const F3 ax_r = deck_pt(tu, W * 0.92f, -0.052f);
-      add_cylinder(out, base_p, ax_c, 0.018f, 0.011f, 6, kClinicStainless, 0.84f);
-      add_cylinder(out, ax_l, ax_r, 0.009f, 0.009f, 6, kClinicStainless, 0.86f);
-      add_cylinder(out, deck_pt(tu, -W * 1.06f, -0.052f), deck_pt(tu, -W * 0.72f, -0.052f), 0.027f, 0.027f, 8, kClinicWhiteCabinet, 0.92f);
-      add_cylinder(out, deck_pt(tu, W * 0.72f, -0.052f), deck_pt(tu, W * 1.06f, -0.052f), 0.027f, 0.027f, 8, kClinicWhiteCabinet, 0.92f);
+      const F3 ax_c = deck_pt(tu, 0.0f, -0.054f);
+      const F3 ax_l = deck_pt(tu, -W * 0.94f, -0.054f);
+      const F3 ax_r = deck_pt(tu, W * 0.94f, -0.054f);
+      add_cylinder(out, base_p, ax_c, 0.020f, 0.012f, 8, kClinicStainless, 0.86f);
+      add_cylinder(out, ax_l, ax_r, 0.010f, 0.010f, 8, kClinicStainless, 0.88f);
+      add_cylinder(out, deck_pt(tu, -W * 1.08f, -0.054f), deck_pt(tu, -W * 0.70f, -0.054f), 0.029f, 0.029f, 10, kClinicWhiteCabinet, 0.92f);
+      add_cylinder(out, deck_pt(tu, W * 0.70f, -0.054f), deck_pt(tu, W * 1.08f, -0.054f), 0.029f, 0.029f, 10, kClinicWhiteCabinet, 0.92f);
     }
   }
 }

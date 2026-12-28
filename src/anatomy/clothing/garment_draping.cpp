@@ -408,7 +408,7 @@ void append_draped_garment(
       //   2. Smooth deep rounded U-scoop neckline (`yh = 1.250..1.398`) & petite oval center keyhole below bow!
       if (yh > 1.18f) {
         const float u_arm = smoothstep01(1.22f, 1.402f, yh);
-        const float max_arm_x = 0.164f - 0.088f * std::pow(u_arm, 1.22f);
+        const float max_arm_x = 0.156f - 0.084f * std::pow(u_arm, 1.18f);
         if (axh > max_arm_x) return false;
       }
       if (yh > 1.398f) return false;  // Seamless hand-off into smooth 3D ribbed halter straps over collarbones & nape!

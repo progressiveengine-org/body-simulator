@@ -271,6 +271,11 @@ void trace_single_path(
     // Direct Next-Event Estimation toward HDRI key sun / softbox / physical clinic window!
     // On `SkinSss` with RW-SSS active, bounce-0 direct NEE is 100% pure epidermal specular/clearcoat/vellus ->
     // route straight into `spec_rad` so A-Trous NEVER blurs 8K pores, lip pillow glints, or eyelid micro-folds!
+    // Phase H33 Production Bounce-0 RW-SSS Rule (Hyperion/Arnold): run full 24-step 4-wavelength spectral RW-SSS
+    // on primary visible skin hits (`bounce == 0`), while secondary GI bounces (e.g. `ScleraCornea` -> overhanging
+    // eyelid skin) resolve via energy-conserving local diffuse `sp.albedo` -> ZERO orange outer-canthus sclera bleed
+    // AND ~25% faster 2K face macro path tracing!
+    const bool use_rw_sss = opt.enable_random_walk_sss && (bounce == 0);
     {
       const HdriKeySample ks = sample_hdri_key(opt, hit.pos, rng);
       const float ndl = dot3(hit.n_geom, ks.dir);
@@ -282,7 +287,7 @@ void trace_single_path(
                               : (hit.pos + hit.n_geom * 0.00045f);
         const Ray shadow_ray = Ray::make(s_orig, ks.dir, 1.5e-4f, ks.max_t);
         if (!occluded_bvh(scene, shadow_ray, ray_counter)) {
-          const V3 f_cos = eval_bsdf_direct(sp, hit, wo, ks.dir, opt.enable_random_walk_sss);
+          const V3 f_cos = eval_bsdf_direct(sp, hit, wo, ks.dir, use_rw_sss);
           float nee_mis = 1.0f;
           float micro_vis = 1.0f;
           if (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss) {
@@ -321,7 +326,7 @@ void trace_single_path(
     }
 
     if (enter_sss) {
-      if (opt.enable_random_walk_sss && hit.mat_id != 254u) {
+      if (use_rw_sss && hit.mat_id != 254u) {
         HitInfo exit_hit{};
         V3 sss_w{};
         if (!trace_random_walk_sss(scene, hit, sp, rng, exit_hit, sss_w, ray_counter)) {

@@ -565,22 +565,23 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
       const float yc_env = std::exp(-(yc_du * yc_du / (0.024f * 0.024f) + yc_dv * yc_dv / (0.024f * 0.024f))) *
                            smoothstep01(0.068f, 0.080f, adu) * non_lip;
       const float yc_ang = std::atan2(yc_dv, std::max(0.004f, yc_du + 0.018f));
-      const float yc_lines = std::pow(1.0f - std::fabs(std::sin(yc_ang * 6.5f + wx * 28.0f)), 2.5f) * yc_env *
-                             (0.24f + 1.15f * p.smile_01);
+      // Phase H33/K20 Rich AU6 Joyful Infraorbital Smile Folds & Radial Crow's-Feet Crinkles on Duchenne-Smiling Kira!
+      const float yc_lines = std::pow(1.0f - std::fabs(std::sin(yc_ang * 6.5f + wx * 28.0f)), 2.4f) * yc_env *
+                             (0.24f + 1.55f * p.smile_01);
       const float lid_micro_folds = -(lo_fold_1 + lo_fold_2 + lo_fold_3 + lo_fold_4) * lo_fold_env *
-                                        (0.84f + 0.24f * age_01 + 0.96f * p.smile_01) - yc_lines * (1.0f + 0.35f * p.smile_01);
-      // Phase H31 Balanced Nose-Bridge Micro-Pores (`v203` 6-zone Nose HP_RMS 2.41x -> ~1.4x matching 8K REF!)
-      float h = (crista_dome * (0.240f + 0.028f * nose_relief + 0.045f * p.elastosis_01) -
-                 sulcus_pri * (0.175f + 0.032f * nose_relief + 0.36f * p.elastosis_01) -
-                 sulcus_sec * (0.075f + 0.016f * nose_relief + 0.16f * p.elastosis_01) +
-                 micro_pebble * 0.008f * hi_res_w) * micro_zone_amp +
-                cheek_langer * (0.028f + 0.024f * age_01) + fore_langer * (0.026f + 0.022f * age_01) + lid_micro_folds;
-      // Phase H19/H25 Luminous Clean Forehead/Cheek Relief + Crisp Natural Lower-Lid Crease Shadowing!
+                                        (0.84f + 0.24f * age_01 + 1.48f * p.smile_01) - yc_lines * (1.0f + 0.45f * p.smile_01);
+      // Phase H31/H33 Silky Cobblestone Dermal Pillows (reduces fine sand aliasing while keeping nose_grad_std > 0.04!)
+      float h = (crista_dome * (0.235f + 0.028f * nose_relief + 0.045f * p.elastosis_01) -
+                 sulcus_pri * (0.165f + 0.032f * nose_relief + 0.36f * p.elastosis_01) -
+                 sulcus_sec * (0.058f + 0.014f * nose_relief + 0.16f * p.elastosis_01) +
+                 micro_pebble * 0.005f * hi_res_w) * micro_zone_amp +
+                cheek_langer * (0.022f + 0.020f * age_01) + fore_langer * (0.018f + 0.018f * age_01) + lid_micro_folds;
+      // Phase H19/H25/K20 Luminous Clean Forehead/Cheek Relief + Crisp Natural AU6 Lower-Lid Smile Fold Shadowing!
       const float youth_clean_occ = 1.0f - 0.54f * (1.0f - nose_relief) * (1.0f - p.elastosis_01);
       float occ = 1.0f - (sulcus_pri * (0.20f + 0.14f * nose_relief + 0.28f * p.elastosis_01) +
-                          sulcus_sec * (0.11f + 0.07f * nose_relief)) * micro_zone_amp * youth_clean_occ -
-                  (lo_fold_1 + lo_fold_2 + lo_fold_3 * 0.72f + lo_fold_4 * 0.5f) * lo_fold_env * (0.09f + 0.10f * p.smile_01) -
-                  yc_lines * 0.14f * p.smile_01;
+                          sulcus_sec * (0.09f + 0.06f * nose_relief)) * micro_zone_amp * youth_clean_occ -
+                  (lo_fold_1 + lo_fold_2 + lo_fold_3 * 0.72f + lo_fold_4 * 0.5f) * lo_fold_env * (0.09f + 0.16f * p.smile_01) -
+                  yc_lines * 0.22f * p.smile_01;
 
       // --- 4. Stage 4.22 + Phase H5 Refined Sebaceous & Eccrine Micro-Pores (Full Map SNR, Silky Young Shading!) ---
       const float pore_zone = clamp01(nose_tip_m * 0.96f + nose_bridge_m * 0.72f + medial_cheek_m * 0.80f +
@@ -599,7 +600,7 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float collar = std::exp(-std::pow((vp1.f1 - p_rad * 1.18f) / (p_rad * 0.45f), 2.0f)) * 0.22f;
         const auto vp2 = voronoi2((lu - wy * 0.35f) * 380.0f, (lv + wx * 0.35f) * 380.0f, p.seed + 331u);
         const float pit2 = (1.0f - smoothstep01(0.0f, 0.17f * (0.7f + 0.6f * vp2.cell_id), vp2.f1));
-        const float pit2_sq = pit2 * pit2 * 0.28f;
+        const float pit2_sq = pit2 * pit2 * (0.15f + 0.13f * nose_tip_m);
         h += (collar - pit1_sq * 0.52f - pit2_sq * 0.22f) * pore_zone;
         occ *= (1.0f - (pit1_sq * 0.34f + pit2_sq * 0.15f) * pore_zone * youth_clean_occ);
         // Ultra-clean 25y skin pores (pure 3D normal micro-dimple relief — ZERO dark pepper dots on forehead/cheeks!)
@@ -631,11 +632,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
                                smoothstep01(0.019f, 0.032f, adu) * (1.0f - smoothstep01(0.090f, 0.106f, adu));
       const float lid_pillow = std::exp(-std::pow((v - (lid_arc_v - 0.0085f)) / 0.0058f, 2.0f)) *
                                smoothstep01(0.024f, 0.038f, adu) * (1.0f - smoothstep01(0.084f, 0.098f, adu));
-      // Phase H25/H28 Crisp Sculpted Supratarsal Double-Eyelid Fold & Luminous Pretarsal Dome (zero eyeshadow bar!)
+      // Phase H33 Crisp Sculpted Supratarsal Double-Eyelid Fold & Luminous Pretarsal Dome (`eyebrow_original_crop_2k` 1:1!)
       const float pt_pleat = std::sin((adu - 0.052f) * 940.0f + wx * 24.0f) * lid_pillow * (1.0f - lid_crease * 0.7f);
-      h += lid_pillow * 0.48f + pt_pleat * 0.09f - lid_crease * 1.55f;
-      occ *= (1.0f - lid_crease * 0.70f - std::max(0.0f, -pt_pleat) * 0.08f);
-      px_foll_ao += lid_crease * 0.09f;  // Natural anatomical fold shadow ONLY (ZERO painted brown eyeshadow bar!)
+      h += lid_pillow * 0.54f + pt_pleat * 0.09f - lid_crease * 1.92f;
+      occ *= (1.0f - lid_crease * 0.78f - std::max(0.0f, -pt_pleat) * 0.08f);
+      px_foll_ao += lid_crease * 0.15f;  // Natural anatomical supratarsal sulcus shadow matching 2K macro fold!
       px_sebum_add += lid_pillow * 0.24f;
 
       // Subtle soft feathered follicular brow-bed skin shadow synced to arched 3D-projected brow UV (Hannah vs sleek Kira!)

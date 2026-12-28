@@ -318,8 +318,8 @@ void synthesize_optical_eye_atlas(
         cg_c = std::min(0.96f, cg_c * c_boost);
         cb_c = std::min(0.98f, cb_c * c_boost);
 
-        // Phase H24 Crisp Velvety Slate-Navy Limbal Ring (`rn = 0.72..0.96`, rich optical contrast framing glacial blue stroma!)
-        const float limbus = smoothstep01(0.72f, 0.90f, rn) * (1.0f - smoothstep01(0.96f, 1.10f, rn));
+        // Phase H24/H33/K20 Crisp Velvety Limbal Ring (`rn = 0.72..0.985`, zero wide pale grey halo outside limbus!)
+        const float limbus = smoothstep01(0.72f, 0.90f, rn) * (1.0f - smoothstep01(0.982f, 1.045f, rn));
         const float limb_str = lerpf(0.84f, 0.56f, age_01);
         const float limb_r = p.is_kira_1to1 ? 0.015f : (ir * 0.10f + 0.010f);
         const float limb_g = p.is_kira_1to1 ? 0.017f : (ig * 0.12f + 0.015f);
@@ -354,8 +354,8 @@ void synthesize_optical_eye_atlas(
         sg = lerpf(sg, 0.74f, p.jaundice_01 * 0.72f);
         sb = lerpf(sb, 0.18f, p.jaundice_01 * 0.78f);
 
-        // Optical corneal-limbal soft watercolor transition (`rn = 0.95..1.09`) matching 8K eye macro photo!
-        const float is_sclera = smoothstep01(0.95f, 1.09f, rn);
+        // Phase H33/K20 Crisp Anatomical Corneal-Limbal Optical Transition (`rn = 0.978..1.042`, kills frosted grey halo!)
+        const float is_sclera = smoothstep01(0.978f, 1.042f, rn);
         const float fr = lerpf(cr_c, sr, is_sclera);
         const float fg = lerpf(cg_c, sg, is_sclera);
         const float fb = lerpf(cb_c, sb, is_sclera);

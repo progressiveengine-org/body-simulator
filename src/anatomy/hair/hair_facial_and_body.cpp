@@ -39,8 +39,8 @@ void HairBuildState::build_eyebrows_layer() {
         // Phase H31/K18 Exact 10mm-Grid 1:1 Eyebrow Lock (`v203` X-Ray RED=REF calibration!):
         // Hannah: soft natural +11.0..+16.2..+13.0 mm; Kira: sleek confident straight-angled brunette brow
         // +12.2..+16.2..+13.8 mm (drops -6.2 mm from overly high surprised +22.4 mm arch in `v203`!)
-        const float arch_peak = (is_kira_brows ? 0.0040f : 0.0052f) *
-                                std::sin(std::pow(tb, is_kira_brows ? 1.35f : 1.40f) * kPi * (is_kira_brows ? 0.90f : 0.94f));
+        const float arch_peak = (is_kira_brows ? 0.0040f : 0.0064f) *
+                                std::sin(std::pow(tb, is_kira_brows ? 1.35f : 1.38f) * kPi * (is_kira_brows ? 0.90f : 0.94f));
         const float tail_drop = -(is_kira_brows ? 0.0022f : 0.0020f) * smoothstep01(0.66f, 1.0f, tb);
         const float asym = ((sx_b >= 0.0f) ? 0.00045f : -0.00035f) * std::sin(tb * kPi);
         return eye_y_ref + ((is_kira_brows ? 0.0122f : 0.0110f) + arch_peak + tail_drop + asym) * hs;
@@ -136,7 +136,7 @@ void HairBuildState::build_eyebrows_layer() {
         if (!opt.preserve_morph_topology) {
           const float v_norm = dy_b / std::max(0.0010f * h_scale, half_h * 1.12f);
           const float v_edge = (v_norm < 1.18f) ? std::exp(-v_norm * v_norm * (is_male ? 1.65f : 2.15f)) : 0.0f;
-          const float med_fade = (is_male ? 0.05f : 0.18f) + (is_male ? 0.95f : 0.82f) * smoothstep01(0.0f, is_male ? 0.38f : 0.28f, ax_01);
+          const float med_fade = (is_male ? 0.05f : (is_hannah_brows ? 0.10f : 0.18f)) + (is_male ? 0.95f : (is_hannah_brows ? 0.90f : 0.82f)) * smoothstep01(0.0f, is_male ? 0.38f : 0.30f, ax_01);
           const float tail_fade = (1.0f - (is_male ? 0.56f : (is_hannah_brows ? 0.66f : 0.76f)) * smoothstep01(is_male ? 0.68f : 0.68f, 1.0f, ax_01)) *
                                   (1.0f - 0.78f * ger_thin * smoothstep01(0.44f, 0.90f, ax_01)) *
                                   (1.0f - 0.32f * ger_thin);
@@ -183,7 +183,7 @@ void HairBuildState::build_eyebrows_layer() {
         const uint8_t b_mat = pick_strand_mat(seed, r0, false);
         // Continuous feathery 74-78 um female brow hairs (sleek individual feathered strands, zero solid marker bar!)
         const float med_fine = 0.82f + 0.18f * smoothstep01(0.0f, 0.28f, ax_01);
-        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000074f : 0.000078f)) * med_fine * shaft_scale * h_scale;
+        const float r_brow = (is_male ? 0.000112f : (is_kira_brows ? 0.000074f : (is_hannah_brows ? 0.000068f : 0.000078f))) * med_fine * shaft_scale * h_scale;
         emit_tapered_strand_tube(
             brow_mesh, spine, r_brow, 1.06f, b_mat, 4u, 4u, 1.0f,
             0.185f, 0.285f, rand_signed(seed + 5u) * 0.04f);
@@ -334,8 +334,8 @@ void HairBuildState::build_eyelashes_layer() {
         const float cl_amp = is_upper ? -0.32f : -0.24f;
         const float clump_tip = (cl_frac * cl_amp + rand_signed(seed + 4u) * 0.05f) * sx;
         const float splay = is_upper
-                                ? (sx * (-0.14f + 0.70f * lat_01 + rand_signed(seed + 2u) * 0.11f))
-                                : (sx * (-0.06f + 0.62f * lat_01 + rand_signed(seed + 2u) * 0.12f));
+                                ? (sx * (-0.14f + 0.72f * lat_01 + rand_signed(seed + 2u) * 0.11f))
+                                : (sx * (-0.04f + 0.76f * lat_01 + rand_signed(seed + 2u) * 0.13f));
         spine.clear();
         for (int k = 0; k <= 4; ++k) {
           const float u = static_cast<float>(k) / 4.0f;
@@ -350,11 +350,11 @@ void HairBuildState::build_eyelashes_layer() {
         const uint8_t lash_mat = (ger_thin > 0.20f && rand01(seed + 9u) < 0.72f * ger_thin)
                                      ? static_cast<uint8_t>(BoneMaterialKind::HairStrandGray)
                                      : static_cast<uint8_t>(BoneMaterialKind::HairStrand);
-        // Phase H21/H31/K8 Fine Natural Tapered Lash Shafts (50-68 um silky upper on Hannah, 62-84 um lush on Kira!)
+        // Phase H33/K20 Delicate Tapered Natural Lash Shafts (softer fine lower lashes `36-48 um` curved outward!)
         const float r_lash = (is_upper ? (is_male ? (is_wispy_fill ? 0.000060f : 0.000080f)
-                                                  : (is_kira_lashes ? (is_wispy_fill ? 0.000062f : 0.000084f)
-                                                                    : (is_wispy_fill ? 0.000048f : 0.000068f)))
-                                       : (is_wispy_fill ? 0.000042f : 0.000056f)) *
+                                                  : (is_kira_lashes ? (is_wispy_fill ? 0.000060f : 0.000080f)
+                                                                    : (is_wispy_fill ? 0.000046f : 0.000064f)))
+                                       : (is_wispy_fill ? 0.000036f : 0.000048f)) *
                              (1.0f - 0.22f * ger_thin) * h_scale;
         emit_tapered_strand_tube(
             lash_mesh, spine, r_lash, 1.0f,

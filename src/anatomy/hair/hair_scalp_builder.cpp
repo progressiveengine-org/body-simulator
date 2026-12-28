@@ -85,8 +85,8 @@ void HairBuildState::build_scalp_layer() {
             const float ax_v = std::fabs(f_pos[vi].x);
             if (style == HairStylePreset::KiraWavyEspresso) {
               const float dx_kv = (f_pos[vi].x - cfg.part_x * h_scale) / (0.064f * h_scale);
-              const float oval_kv = 0.0245f * std::pow(clamp01(1.0f - dx_kv * dx_kv), 1.25f);
-              const float rec_y = head_c.y + (0.046f + oval_kv) * h_scale;
+              const float oval_kv = 0.0365f * std::pow(clamp01(1.0f - dx_kv * dx_kv), 1.35f);
+              const float rec_y = head_c.y + (0.044f + oval_kv) * h_scale;
               rec_tuck = (1.0f - smoothstep01(rec_y - 0.012f * h_scale, rec_y + 0.016f * h_scale, f_pos[vi].y)) *
                          smoothstep01(head_c.z + 0.014f * h_scale, head_c.z + 0.040f * h_scale, f_pos[vi].z);
             } else {
@@ -180,10 +180,10 @@ void HairBuildState::build_scalp_layer() {
           const float open_fh_m = (cfg.part_x < -0.020f && cfg.recession_m >= 0.012f && style != HairStylePreset::KiraWavyEspresso)
                                       ? (0.0105f * (1.0f - smoothstep01(0.026f * h_scale, 0.062f * h_scale, ax_c)))
                                       : ((style == HairStylePreset::KiraWavyEspresso)
-                                             ? (0.0245f * std::pow(clamp01(1.0f - dx_kp * dx_kp), 1.25f))
+                                             ? (0.0365f * std::pow(clamp01(1.0f - dx_kp * dx_kp), 1.35f))
                                              : 0.0f);
           const float eff_temp_rec = (style == HairStylePreset::KiraWavyEspresso) ? 0.0f : (cfg.recession_m * temp_w);
-          const float rec_y = head_c.y + ((style == HairStylePreset::KiraWavyEspresso ? 0.046f : 0.048f) + open_fh_m + eff_temp_rec) * h_scale;
+          const float rec_y = head_c.y + ((style == HairStylePreset::KiraWavyEspresso ? 0.044f : 0.048f) + open_fh_m + eff_temp_rec) * h_scale;
           const float z_gate = smoothstep01(head_c.z + 0.024f * h_scale, head_c.z + 0.048f * h_scale, ctr.z);
           rec_w = 1.0f - z_gate * (1.0f - smoothstep01(rec_y - 0.010f * h_scale, rec_y + 0.012f * h_scale, ctr.y));
           if (rec_w < 0.04f) continue;
@@ -325,9 +325,9 @@ void HairBuildState::build_scalp_layer() {
             const float temple_vol = smoothstep01(0.044f * h_scale, 0.072f * h_scale, std::fabs(q.x)) *
                                      smoothstep01(head_c.y + 0.018f * h_scale, head_c.y + 0.062f * h_scale, q.y) *
                                      (1.0f - top_apex);
-            // Phase H32 Sleeker 1:1 REF Crown Height (`0.00280f` snaps top of hair onto cyan REF -114 mm silhouette!)
+            // Phase H32/H33 Sleeker 1:1 REF Crown & Temple Contour (snaps upper-temple sides inside RED REF silhouette!)
             const float lock_loft = (cfg.gather == GatherKind::HighPonytail && !is_flyaway)
-                                        ? ((lock_crest * 0.00185f - 0.00025f + 0.00280f * top_apex + 0.0032f * temple_vol +
+                                        ? ((lock_crest * 0.00185f - 0.00025f + 0.00280f * top_apex + 0.0014f * temple_vol +
                                             (is_cross_strand ? 0.00050f : 0.0f)) * std::sin(t * kPi * 0.92f))
                                         : 0.0f;
             const float clr = std::max(0.00032f,
@@ -457,8 +457,12 @@ void HairBuildState::build_scalp_layer() {
                        0.024f * (1.0f - smoothstep01(-0.02f * h_scale, -0.07f * h_scale, root_p.z - head_c.z)) *
                            inv_steps * smoothstep01(0.28f, 0.88f, t) * h_scale;
               if (nxt.y > head_c.y - 0.135f * h_scale) {
-                // Phase K19 Sleek asymmetric viewer-RIGHT tuck (`0.22f` vs `0.42f` left) matches REF silhouette 1:1!
-                const float side_clr = (root_p.x > 0.014f * h_scale) ? 0.22f : 0.42f;
+                // Phase K20 Sleek viewer-RIGHT crown hug (`0.14f` for x > +6 mm) eliminates +25 mm right-side helmet bulge!
+                const float side_clr = (root_p.x > 0.006f * h_scale) ? 0.14f : 0.44f;
+                const float right_tuck_x = (root_p.x > 0.010f * h_scale && nxt.x > 0.068f * h_scale)
+                                               ? ((nxt.x - 0.068f * h_scale) * 0.34f * smoothstep01(0.05f, 0.55f, t))
+                                               : 0.0f;
+                nxt.x -= right_tuck_x;
                 nxt = collider.push_outside(nxt, lay_clr * side_clr + crown_loft);
               } else {
                 // Phase K12 Smooth Shoulder & Clavicle Cascade Clearance: keep long chest locks cleanly OUTSIDE bare
@@ -584,7 +588,7 @@ void HairBuildState::build_scalp_layer() {
           const float left_soft = is_kira_hl ? 0.0f : (-0.0038f * smoothstep01(-0.012f, -0.054f, p.x / h_scale) * lat_fade);
           const float dx_khl = (p.x / h_scale - cfg.part_x) / 0.066f;
           const float oval_curve = (is_kira_hl
-                                        ? (0.0175f * std::pow(clamp01(1.0f - dx_khl * dx_khl), 1.25f))
+                                        ? (0.0285f * std::pow(clamp01(1.0f - dx_khl * dx_khl), 1.35f))
                                         : (0.0250f * std::pow(1.0f - smoothstep01(0.008f, 0.070f, ax), 1.12f) + temp_recess_c + left_soft)) * lat_fade;
           const float arch_m = (oval_curve +
                                 (0.0020f * std::sin(p.x * 78.0f + 0.7f) +

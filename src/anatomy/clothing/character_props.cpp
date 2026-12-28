@@ -1035,7 +1035,7 @@ void emit_character_signature_props(
               const float yh = y_join + (1.326f - y_join) * u;
               h_neck.push_back({xh * h_scale, yh * h_scale, live_z_wide(xh, yh, 0.0046f)});
             }
-            emit_tube(props, h_neck, 0.0024f * h_scale, 0.0135f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
+            emit_tube(props, h_neck, 0.0022f * h_scale, 0.0105f * h_scale, 8, false, tie_mat, 2u, 0.92f, true);
           }
           // Phase K10/K16 Prominent Ribbed Keyhole Bow-Tie & Dangling 5.5 cm Cotton Strings (`Ref 1 & portrait 2K`!)
           const float by = 1.254f * h_scale;

@@ -248,17 +248,17 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
           const uint32_t grp = static_cast<uint32_t>(fi % 14u);
           const float flen = ((kside == 0 ? 0.42f : 0.38f) + 0.16f * rand01(fseed + 1u)) * h_scale;
           const float w_ph = static_cast<float>(grp) * 1.45f + rand_signed(fseed + 2u) * 0.42f;
-          const float cheek_sweep = ((kside == 0 ? 0.018f : 0.014f) + 0.018f * rand01(fseed + 3u)) * h_scale;
+          const float cheek_sweep = ((kside == 0 ? 0.018f : 0.006f) + (kside == 0 ? 0.018f : 0.008f) * rand01(fseed + 3u)) * h_scale;
           const float chest_fwd = ((fi % 4u != 0u) ? 0.052f : 0.016f) * h_scale;
           fl_sp.clear();
           constexpr int kFS = 18;
           for (int k = 0; k <= kFS; ++k) {
             const float u = static_cast<float>(k) / static_cast<float>(kFS);
-            const float arch_up = ((kside == 0) ? 0.018f : 0.007f) * std::sin(std::min(1.0f, u * 2.4f) * kPi) * h_scale;
-            const float wave_x = std::sin(u * 4.8f * kPi + w_ph) * 0.016f * smoothstep01(0.10f, 0.60f, u) * h_scale;
+            const float arch_up = ((kside == 0) ? 0.020f : 0.003f) * std::sin(std::min(1.0f, u * 2.4f) * kPi) * h_scale;
+            const float wave_x = std::sin(u * 4.8f * kPi + w_ph) * (kside == 0 ? 0.016f : 0.009f) * smoothstep01(0.10f, 0.60f, u) * h_scale;
             const float wave_z = std::cos(u * 4.2f * kPi + w_ph) * 0.012f * smoothstep01(0.10f, 0.60f, u) * h_scale;
             const float shld_drape = smoothstep01(0.36f, 0.90f, u);
-            const float cheek_arc = std::sin(std::min(1.0f, u * 1.65f) * kPi) * (kside == 0 ? 0.016f : 0.010f) * h_scale;
+            const float cheek_arc = std::sin(std::min(1.0f, u * 1.65f) * kPi) * (kside == 0 ? 0.016f : 0.005f) * h_scale;
             V3 q{
                 r0.x + ks * (0.012f + cheek_sweep) * std::pow(u, 0.72f) + ks * (cheek_arc + 0.026f * shld_drape * h_scale) + wave_x,
                 r0.y + arch_up - flen * std::pow(u, 1.04f),
