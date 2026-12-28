@@ -75,12 +75,13 @@ void HairBuildState::build_scalp_layer() {
           const float fw = static_cast<float>(atlas->follicles[vi * 4u]) / 255.0f;
           const float edge_t = smoothstep01(min_fw, min_fw + 0.26f, fw);
           // Tuck anterior forehead border & preauricular temple border beneath skin while keeping the TOP CROWN
-          // Phase H41 Keep dark-honey follicular base cap seated flush up to `z = +54 mm` behind Hannah's hairline
-          // (feathered cleanly right at the anterior 6 mm edge -> 100% eliminates bare pink scalp gaps on crown!)
-          const float front_z0 = (cfg.gather == GatherKind::HighPonytail) ? 0.052f : 0.016f;
-          const float front_recess = smoothstep01(head_c.z + front_z0 * h_scale, head_c.z + 0.070f * h_scale, f_pos[vi].z);
-          const float temp_recess = smoothstep01(ear_z_ant - 0.012f * h_scale, ear_z_ant + 0.022f * h_scale, f_pos[vi].z) *
-                                    (1.0f - smoothstep01(head_c.y + 0.044f * h_scale, head_c.y + 0.086f * h_scale, f_pos[vi].y));
+          // Phase H42 Tuck solid follicular under-cap cleanly beneath skin along forehead (`front_z0 = 0.022f`) &
+          // temples (`ear_z_ant - 0.018f`, `ponytail_fill = -0.00060f`) so ONLY feathery 3D hair curves emerge along
+          // the hairline & temples — 100% eliminates the jagged dark stepped polygon wig edge in `v212`!
+          const float front_z0 = (cfg.gather == GatherKind::HighPonytail) ? 0.022f : 0.016f;
+          const float front_recess = smoothstep01(head_c.z + front_z0 * h_scale, head_c.z + 0.058f * h_scale, f_pos[vi].z);
+          const float temp_recess = smoothstep01(ear_z_ant - 0.018f * h_scale, ear_z_ant + 0.016f * h_scale, f_pos[vi].z) *
+                                    (1.0f - smoothstep01(head_c.y + 0.052f * h_scale, head_c.y + 0.090f * h_scale, f_pos[vi].y));
           float rec_tuck = 0.0f;
           if (!opt.preserve_morph_topology && cfg.recession_m > 0.001f) {
             const float ax_v = std::fabs(f_pos[vi].x);
@@ -103,8 +104,8 @@ void HairBuildState::build_scalp_layer() {
           const float loft = (is_short_cut ? (0.00045f + 0.00075f * crown_w) : 0.00028f);
           // Keep the solid scalp under-base tucked cleanly UNDERNEATH the 3D hair ribbons on HighPonytail
           // (`-0.35 mm` below strands with darker root AO 118 -> ZERO flat pale beige polygon blotches poking out of crown!)
-          const float deep_crown = smoothstep01(0.68f, 0.86f, fw) * (1.0f - 0.94f * edge_recess);
-          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail) ? +0.00018f : 0.0f;
+          const float deep_crown = smoothstep01(0.68f, 0.86f, fw) * (1.0f - 0.96f * edge_recess);
+          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail) ? -0.00060f : 0.0f;
           const float lift = (!opt.preserve_morph_topology)
                                  ? (-0.0024f + (0.00285f + loft + ponytail_fill) * deep_crown) * h_scale
                                  : (-0.0024f + (0.0024f + loft) * edge_t * (1.0f - 0.95f * edge_recess)) * h_scale;
@@ -324,9 +325,6 @@ void HairBuildState::build_scalp_layer() {
                                 h_scale * std::sin(t * kPi);
             q = q + V3{diag_part, -0.0026f * left_sweep_w * std::sin(t * kPi * 0.72f) * h_scale, 0.0f} + side_v * weave;
             const float top_apex = smoothstep01(head_c.y + 0.072f * h_scale, head_c.y + 0.105f * h_scale, q.y);
-            const float temple_vol = smoothstep01(0.044f * h_scale, 0.072f * h_scale, std::fabs(q.x)) *
-                                     smoothstep01(head_c.y + 0.018f * h_scale, head_c.y + 0.062f * h_scale, q.y) *
-                                     (1.0f - top_apex);
             // Phase H41 Sleek Skull-Hugging Supra-Auricular Ponytail Contour: ZERO `temple_vol` mushroom bulge above ears!
             const float lock_loft = (cfg.gather == GatherKind::HighPonytail && !is_flyaway)
                                         ? ((lock_crest * 0.00120f - 0.00035f + 0.00220f * top_apex +

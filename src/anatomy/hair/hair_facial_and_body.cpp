@@ -37,12 +37,13 @@ void HairBuildState::build_eyebrows_layer() {
       }
       if (is_hannah_brows || is_kira_brows) {
         // Phase H40/K24 Exact 10mm-Grid 1:1 Eyebrow Arch Peak & Tail Taper (`v209` Split-Face: calms Hannah's overly
-        // pointed outer arch `-1.6 mm` into her natural flatter soft European brow curve!)
-        const float arch_peak = (is_kira_brows ? 0.0066f : 0.0056f) *
-                                std::sin(std::pow(tb, is_kira_brows ? 1.30f : 1.28f) * kPi * (is_kira_brows ? 0.90f : 0.92f));
-        const float tail_drop = -(is_kira_brows ? 0.0024f : 0.0018f) * smoothstep01(0.64f, 1.0f, tb);
+        // Phase H42 Graceful Arched Soft European Eyebrow Curve (`v212` 2K eye/brow audit: lifts arch +1.2 mm and
+        // softens tail drop `0.0018 -> 0.0011` so brows glide cleanly over the arched almond upper lid!)
+        const float arch_peak = (is_kira_brows ? 0.0066f : 0.0068f) *
+                                std::sin(std::pow(tb, is_kira_brows ? 1.30f : 1.32f) * kPi * (is_kira_brows ? 0.90f : 0.92f));
+        const float tail_drop = -(is_kira_brows ? 0.0024f : 0.0011f) * smoothstep01(0.66f, 1.0f, tb);
         const float asym = ((sx_b >= 0.0f) ? 0.00045f : -0.00035f) * std::sin(tb * kPi);
-        return eye_y_ref + ((is_kira_brows ? 0.0138f : 0.0108f) + arch_peak + tail_drop + asym) * hs;
+        return eye_y_ref + ((is_kira_brows ? 0.0138f : 0.0120f) + arch_peak + tail_drop + asym) * hs;
       }
       const float peak_env = std::sin(std::pow(tb, 1.38f) * kPi * 0.94f);
       const float ac = 0.0060f * peak_env + 0.0014f * tb - 0.0010f * (1.0f - tb) * (1.0f - tb);

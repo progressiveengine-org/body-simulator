@@ -111,6 +111,7 @@ def main() -> int:
     p_han2  = f"{out}/{tag}_hero03_hannah_clinic_chest.png"
     p_lface = f"{out}/{tag}_hero04_lukas_face_macro.png"
     p_hface = f"{out}/{tag}_hero05_hannah_face_macro.png"
+    p_hside = f"{out}/{tag}_hero08_hannah_side_profile.png"
     p_kira1 = f"{out}/{tag}_hero06_kira_skatepark_portrait.png"
     p_kface = f"{out}/{tag}_hero07_kira_face_macro.png"
 
@@ -137,9 +138,14 @@ def main() -> int:
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_lface]),
         ("hannah_macro", f"05 Hannah Face/Eyes/Hair 8K Macro ({macro_w}x{macro_h})",
          macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
-                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.16", "--gaze-camera",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.42", "--gaze-camera",
                        "--yaw", "0", "--pitch", "1", "--cam-y", "0.696", "--cam-z", "0.05",
                        "--dist", "1.65", "--fov", "9.8", "--pt-aperture", "7.2", "--width", macro_w, "--height", macro_h, "--out", p_hface]),
+        ("hannah_side", "08 Hannah Left Side Profile Face/Ear/Ponytail (1024x1365, 8K skin)",
+         macro_base + ["--character", "hannah_moeller", "--outfit", "hannah", "--pose", "hannah_clinic_hip_clipboard",
+                       "--pt-env", "clinic_hannah", "--pt-hdri", "clinic", "--pt-exposure", "0.36",
+                       "--yaw", "83", "--pitch", "1", "--cam-y", "0.692", "--cam-z", "-0.015",
+                       "--dist", "1.55", "--fov", "12.2", "--pt-aperture", "6.8", "--width", "1024", "--height", "1365", "--out", p_hside]),
         ("kira_portrait", "06 Kira Neumann Skatepark Halter Portrait (Ref K1, 3:4)",
          base + ["--character", "kira_neumann", "--outfit", "kira_halter", "--pose", "kira_skatepark_portrait",
                  "--pt-env", "skatepark_kira", "--pt-hdri", "skatepark", "--pt-exposure", "-0.58", "--light-yaw", "0",

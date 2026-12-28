@@ -267,8 +267,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
       const float uv_exp = clamp01(smoothstep01(0.18f, 0.32f, hit.v_uv) *
                                    (1.0f - smoothstep01(0.17f, 0.23f, adu)) * (1.0f - ear_pale));
       const V3 ger_ref = lerp3({0.86f, 0.81f, 0.75f}, {0.71f, 0.59f, 0.41f}, clamp01(uv_exp * 0.82f + (mottle_mel + 0.5f) * 0.18f));
-      // Phase H9/H33/H39 Living Warm Rosy-Peach Nordic Dermal Reflectance (`R-G ~ 48-55` matching 14-zone 8K REF!)
-      const V3 dermis_ref = lerp3({0.998f, 0.618f, 0.590f}, ger_ref, ger_el * 0.86f);
+      // Phase H42 Luminous Fair Cool-Rosy Nordic Dermal Reflectance (`v212` 16-zone RGB lock: restores G/R=0.80 & B/R=0.72!)
+      const V3 dermis_ref = lerp3({0.998f, 0.678f, 0.668f}, ger_ref, ger_el * 0.86f);
       const V3 mel_att = exp_v3(V3{-3.45f, -5.15f, -6.95f} * local_mel + V3{-0.55f, -1.45f, -2.65f} * local_pheo);
       const float hb_ger = hb_eff * (1.0f - 0.24f * ger_el * (1.0f - smoothstep01(0.10f, 0.35f, local_eryth)));
       const V3 hb_att = exp_v3(V3{-0.062f, -0.49f, -0.49f} * hb_ger);
@@ -344,30 +344,29 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         skin_col = lerp3(body_match, skin_col, neck_fade);
       }
 
-      // Phase H39 True Living Rose-Berry Female Vermilion (`v209` 4x Lower-Lip Diagnostic 1:1!):
-      // Eliminates chalky blue-lavender lower lip (`fair_lip.z 0.76 -> 0.34`, opacity `0.62 -> 0.84`) and models
-      // physical shadowed upper lip (`0.78x`), inner stomion roll (`0.76x`), sunlit lower cushion (`1.00x`) & warm lower underside (`0.84x`)!
+      // Phase H42 Natural Soft Rose-Pink Unmadeup Female Vermilion (`v212` 4x Lips Audit: replaces dark brick-red
+      // lipstick `(104,39,26)` with REF's soft healthy rose-mauve `(176,110,105)` where G ~ B!)
       if (lip_mask > 0.005f) {
         const float lip_wet = lip_mask * smoothstep01(0.32f, 0.82f, map_seb) * (1.0f - 0.62f * ger_el);
         const float upper_lip_w = smoothstep01(0.348f, 0.358f, hit.v_uv);
-        const float stom_roll_w = std::exp(-std::pow((hit.v_uv - 0.346f) / 0.0055f, 2.0f));
-        const float lo_under_w  = (1.0f - smoothstep01(0.308f, 0.326f, hit.v_uv));
-        const float lip_grad_mul = (1.0f - 0.22f * upper_lip_w) * (1.0f - 0.16f * stom_roll_w) * (1.0f - 0.16f * lo_under_w);
-        const V3 fem_lip = lerp3(V3{0.72f, 0.32f, 0.36f}, V3{0.78f, 0.30f, 0.34f}, blonde_01);
-        const V3 fair_lip = lerp3(fem_lip, V3{0.76f, 0.46f, 0.47f}, is_male);
-        V3 verm = lerp3(skin_col * fair_lip + V3{0.014f, 0.005f, 0.006f},
-                        skin_col * V3{0.58f, 0.30f, 0.36f}, smoothstep01(0.04f, 0.32f, mel));
-        // Rich rose-berry depth inside vertical lip pillow grooves (matches 8K Col 4!)
-        verm = verm * (0.84f + 0.18f * cav_occ) * lip_grad_mul;
+        const float stom_roll_w = std::exp(-std::pow((hit.v_uv - 0.348f) / 0.0045f, 2.0f));
+        const float lo_under_w  = (1.0f - smoothstep01(0.312f, 0.326f, hit.v_uv));
+        const float lip_grad_mul = (1.0f - 0.14f * upper_lip_w) * (1.0f - 0.08f * stom_roll_w) * (1.0f - 0.06f * lo_under_w);
+        const V3 fem_lip = lerp3(V3{0.84f, 0.54f, 0.58f}, V3{0.93f, 0.63f, 0.69f}, blonde_01);
+        const V3 fair_lip = lerp3(fem_lip, V3{0.80f, 0.54f, 0.56f}, is_male);
+        V3 verm = lerp3(skin_col * fair_lip + V3{0.028f, 0.014f, 0.018f},
+                        skin_col * V3{0.62f, 0.34f, 0.40f}, smoothstep01(0.04f, 0.32f, mel));
+        // Soft rose-pink depth inside vertical lip pillow grooves (matches 8K Col 4!)
+        verm = verm * (0.88f + 0.14f * cav_occ) * lip_grad_mul;
         verm = lerp3(verm, skin_col * V3{0.96f, 0.84f, 0.84f}, ger_el * 0.72f);
-        verm = lerp3(verm, verm * V3{0.96f, 0.92f, 0.93f}, lip_wet * 0.14f);
-        const float lip_under = smoothstep01(-0.08f, -0.55f, hit.n_shade.y);
+        verm = lerp3(verm, verm * V3{0.98f, 0.95f, 0.96f}, lip_wet * 0.12f);
+        const float lip_under = smoothstep01(-0.10f, -0.58f, hit.n_shade.y);
         const float lip_cc_vis = smoothstep01(-0.38f, 0.16f, hit.n_shade.y);
-        skin_col = lerp3(skin_col, verm * (1.0f - 0.18f * lip_under),
-                         lip_mask * (0.84f - 0.34f * is_male - 0.20f * ger_el));
-        // Silky natural hydrated lip-pillow sheen (toned down from 0.78 -> 0.42 so lower lip NEVER bleaches chalky white!)
+        skin_col = lerp3(skin_col, verm * (1.0f - 0.12f * lip_under),
+                         lip_mask * (0.56f - 0.18f * is_male - 0.16f * ger_el));
+        // Natural hydrated satin lip-pillow sheen
         const float crest_wet = lip_wet * (0.42f + 0.58f * smoothstep01(0.46f, 0.92f, cav_occ));
-        sp.clearcoat_weight = (0.12f * lip_mask * cav_occ + 0.30f * crest_wet) * lip_cc_vis;
+        sp.clearcoat_weight = (0.14f * lip_mask * cav_occ + 0.32f * crest_wet) * lip_cc_vis;
         sp.clearcoat_rough = 0.145f + 0.095f * (1.0f - cav_occ);
       }
 
@@ -476,15 +475,22 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
     if (jaund > 0.01f) skin_col = lerp3(skin_col, skin_col * V3{1.05f, 0.94f, 0.42f}, jaund * 0.65f);
     if (cyano > 0.01f) skin_col = lerp3(skin_col, skin_col * V3{0.76f, 0.80f, 1.12f}, cyano * 0.50f);
 
-    // Phase H7/H8 Donner-Jensen (2006) Grazing Epidermal Warm-Scatter Contour Lift on Turning Facial Edges:
-    // Long grazing epidermal path length softly enriches hemoglobin warmth on jawline, temples & ears even with RW-SSS!
+    // Phase H7/H8/H42 Donner-Jensen (2006) Grazing Epidermal Warm-Scatter + Fair Vellus "Peach-Fuzz" Micro-Velvet Rim
+    // (`Side_view_left_head-part_8K.png` Panels 3, 5 & 6: translucent 20 um golden vellus hair catches grazing light
+    // along jawline, chin, cheeks & forehead silhouette, softening hard CGI dielectric rim into living velvety skin!)
     const float ndv_g = std::max(0.0f, dot3(sp.bump_n, wo));
     const float graze_ep = smoothstep01(0.58f, 0.14f, ndv_g);
     skin_col = skin_col * lerp3({1.0f, 1.0f, 1.0f}, {1.045f, 0.985f, 0.962f}, graze_ep * 0.55f);
+    if (has_face_map && lip_mask < 0.20f) {
+      const float vellus_fair = std::clamp(1.06f - mel * 2.2f, 0.15f, 1.0f);
+      const float vellus_rim = std::pow(smoothstep01(0.40f, 0.04f, ndv_g), 1.65f) * vellus_fair * (1.0f - lip_mask);
+      const V3 vellus_tint{1.12f, 1.09f, 1.05f};
+      skin_col = lerp3(skin_col, clamp_v3(skin_col * vellus_tint + V3{0.018f, 0.016f, 0.013f}, 0.01f, 0.96f), vellus_rim * 0.34f);
+    }
 
-    // Phase H18 Physical Ear-Cavity AO & Thin-Rim Translucency (`nose_lips_ears_8k_vs_v193` Panels 3 & 4!):
+    // Phase H18/H42 Physical Ear-Cavity AO (`0.24` deep mahogany concha cavum matching 8K Panel 4!) & Thin-Rim Translucency:
     // Preserve gentle `0.86 + 0.14*ao` across smooth facial skin, while honoring deep sculpted concha/scapha/fossa
-    // `hit.ao` (`0.36 + 0.64*ao`) across auricular cartilage AND confining translucent ear SSS strictly to thin rims!
+    // `hit.ao` (`0.24 + 0.76*ao`) across auricular cartilage AND confining translucent ear SSS strictly to thin rims!
     float region_sss = 1.0f;
     float eyelid_s = 0.0f;
     float ear_s_mask = 0.0f;
@@ -498,7 +504,7 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
                     std::exp(-std::pow((hit.v_uv - 0.448f) / 0.0135f, 2.0f)) *
                     smoothstep01(-0.18f, -0.58f, hit.n_shade.y);
     }
-    const float ao_floor = (0.86f + (0.36f - 0.86f) * ear_s_mask) * (1.0f - 0.92f * nostril_cav);
+    const float ao_floor = (0.86f + (0.24f - 0.86f) * ear_s_mask) * (1.0f - 0.92f * nostril_cav);
     sp.albedo = clamp_v3(skin_col * (ao_floor + (1.0f - ao_floor) * hit.ao) * (1.0f - 0.78f * nostril_cav), 0.004f, 0.95f);
     if (has_face_map) {
       const float adu_s = std::fabs(hit.u_uv - 0.50f);
@@ -753,8 +759,8 @@ SurfaceProps evaluate_surface_props(const HitInfo& hit, const PtRenderOptions& o
         const float b_luma = luminance3(base_h);
         const float hair_male = (opt.skin.flags[3] >= 0.5f) ? clamp01(opt.skin.flags[0]) : 0.0f;
         const V3 male_brow{0.165f, 0.118f, 0.074f};
-        // Phase H41 Rich Dark-Chestnut Hannah Brow Core (`{0.068,0.040,0.024}` matches REF 2K eyebrow darkness 1:1!)
-        const V3 female_brow = lerp3(V3{0.048f, 0.032f, 0.021f}, V3{0.068f, 0.040f, 0.024f}, ash_blonde);
+        // Phase H42 Soft Warm Dark-Ash-Brown Hannah Brow Core (`{0.105,0.068,0.046}` kills inked charcoal look!)
+        const V3 female_brow = lerp3(V3{0.048f, 0.032f, 0.021f}, V3{0.105f, 0.068f, 0.046f}, ash_blonde);
         const V3 brow_pig = lerp3(female_brow, male_brow, hair_male);
         const V3 taupe_brow = lerp3(base_h * 0.56f, brow_pig, smoothstep01(0.07f, 0.20f, b_luma) * (0.88f + 0.08f * hair_male));
         jittered = lerp3(jittered, taupe_brow * (0.86f + 0.28f * mel_var), is_brow);

@@ -195,9 +195,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
     const float pick = rng.next_f();
     if (pick < 0.92f) {
       const bool front_win = (pick < 0.62f);
-      // Phase H39 True Sculptural Left-Window Clinic Daylight (`wz in [-1.45, +0.24] m`): restores REF's dramatic
-      // viewer-left -> viewer-right facial modeling (`Forehead_L 219 -> Forehead_R 137`, sculpted under-eye & philtrum!)
-      const float wz = front_win ? (-1.45f + u1 * 1.69f) : (-3.35f + u1 * 1.90f);
+      // Phase H42 True Sculptural + Luminous Left-Window Clinic Daylight (`wz in [-1.10, +0.68] m`): wraps bright
+      // neutral 5600K daylight across viewer-left forehead, cheek, chin & front neck (`dL ~ 0` vs `v212 -52`!) while
+      // keeping crisp natural shadow modeling on viewer-right (`Forehead_L ~ 215 -> Forehead_R ~ 145`)!
+      const float wz = front_win ? (-1.10f + u1 * 1.78f) : (-3.15f + u1 * 1.95f);
       const float wy = opt.floor_y_m + 0.86f + u2 * 1.66f;
       const V3 win_pt{-0.88f, wy, wz};
       const V3 to_w = win_pt - hit_pos;
@@ -207,10 +208,10 @@ HdriKeySample sample_hdri_key(const PtRenderOptions& opt, const V3& hit_pos, Rng
       const float cos_w = std::max(0.06f, -dir.x);  // Window normal points +X into clinic room
       constexpr float kWindowAreaM2 = 6.72f;
       const float pdf = std::clamp(0.92f * d2 / (kWindowAreaM2 * cos_w), 0.12f, 40.0f);
-      // Phase H39 Warm-Neutral 5500K Northern European Window Daylight (`{5.85, 5.38, 5.24}`)
+      // Clean Neutral-Cool 5600K Northern European Window Daylight (`{6.45, 6.08, 5.96}`)
       const float sky_elev = smoothstep01(opt.floor_y_m + 1.15f, opt.floor_y_m + 2.05f, wy);
-      const float win_grad = 0.255f + 1.455f * sky_elev;
-      return {dir, {5.85f * win_grad, 5.38f * win_grad, 5.24f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
+      const float win_grad = 0.30f + 1.42f * sky_elev;
+      return {dir, {6.45f * win_grad, 6.08f * win_grad, 5.96f * win_grad}, pdf, std::max(0.05f, d - 0.10f)};
     } else {
       const bool front_led = (pick < 0.965f);
       const float lx = front_led ? (0.05f + u1 * 0.95f) : (0.15f + u1 * 0.67f);

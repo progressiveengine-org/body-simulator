@@ -81,18 +81,31 @@ jobs:
           gzip -dc .ci-atlases/bodyparts3d/bs_extremity_atlas.bin.gz > vault_staging/bodyparts3d/bs_extremity_atlas.bin
           rm -rf .ci-atlases
 
+      - name: Restore ccache for fast incremental hero builds
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: hero-ccache-${{ runner.os }}-gcc14-${{ github.sha }}
+          restore-keys: |
+            hero-ccache-${{ runner.os }}-gcc14-
+
       - name: Install build dependencies
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q ninja-build pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libharfbuzz-dev g++-14
+          sudo apt-get install -y -q ninja-build ccache pkg-config zlib1g-dev libpng-dev libegl-dev libgles-dev libharfbuzz-dev g++-14
 
       - name: Build bs_studio_render & run all 6 hero unit tests (FULL, Release)
         env:
           CC: gcc-14
           CXX: g++-14
+          CCACHE_DIR: /home/runner/.ccache
+          CCACHE_MAXSIZE: 1G
+          CCACHE_COMPRESS: "1"
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON
+          ccache --zero-stats
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBS_EDITION=FULL -DBS_WITH_ENGINE=ON -DBS_TESTS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build --target bs_studio_render bs_pathtracer_test bs_extremity_clothing_test bs_hair_system_test bs_face_head_test bs_genotype_skin_test bs_procedural_skin_maps_test -j4
+          ccache --show-stats
           ./build/bs_pathtracer_test
           ./build/bs_extremity_clothing_test
           ./build/bs_hair_system_test
@@ -114,8 +127,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Laser-focus sprint on Hannah's 2K face macro only (zero wasted CI runners on other characters/shots!)
-        shot: [hannah_macro]
+        # Laser-focus sprint on Hannah's 2K front macro + left side profile in parallel!
+        shot: [hannah_macro, hannah_side]
     steps:
       - name: Checkout repository scripts
         uses: actions/checkout@v4
@@ -155,7 +168,7 @@ jobs:
 
       - name: Render single 3:4 shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v212' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v213' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
@@ -193,7 +206,7 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 2x1 macros, 2x3 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v212' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v213' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
