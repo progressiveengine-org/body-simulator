@@ -148,7 +148,9 @@ void trace_single_path(
   bool started_skin_spec = false;
   float prev_skin_spec_pdf = 0.0f;
   int eye_pass_budget = 3;
+  int hair_pass_budget = 6;  // Phase H43 extra hair-to-hair multi-scattering bounce budget for luminous blonde locks!
   const int max_bounces = std::clamp(opt.max_bounces, 2, 10);
+  const V3 hair_shadow_tint = clamp_v3({opt.hair.hair_color[0], opt.hair.hair_color[1], opt.hair.hair_color[2]}, 0.02f, 0.92f);
 
   out_direct_spec = {0.0f, 0.0f, 0.0f};
   out_albedo = {1.0f, 1.0f, 1.0f};
@@ -286,7 +288,8 @@ void trace_single_path(
                               ? (hit.pos + ks.dir * 0.0022f)
                               : (hit.pos + hit.n_geom * 0.00045f);
         const Ray shadow_ray = Ray::make(s_orig, ks.dir, 1.5e-4f, ks.max_t);
-        if (!occluded_bvh(scene, shadow_ray, ray_counter)) {
+        const V3 shadow_tr = eval_shadow_transmittance_bvh(scene, shadow_ray, hair_shadow_tint, ray_counter);
+        if (shadow_tr.x > 1e-4f || shadow_tr.y > 1e-4f || shadow_tr.z > 1e-4f) {
           const V3 f_cos = eval_bsdf_direct(sp, hit, wo, ks.dir, use_rw_sss);
           float nee_mis = 1.0f;
           float micro_vis = 1.0f;
@@ -305,7 +308,7 @@ void trace_single_path(
           const float nee_cap = (sp.cls == BsdfClass::WetMucosa && (bounce >= 1 || eye_pass_budget < 3))
                                     ? 2.8f
                                     : ((bounce == 0) ? 14.0f : 6.0f);
-          const V3 contrib = clamp_v3(throughput * f_cos * ks.radiance * (nee_mis * micro_vis / std::max(0.25f, ks.pdf)),
+          const V3 contrib = clamp_v3(throughput * f_cos * ks.radiance * shadow_tr * (nee_mis * micro_vis / std::max(0.25f, ks.pdf)),
                                       0.0f, nee_cap);
           if (started_skin_spec || (bounce == 0 && opt.enable_random_walk_sss && sp.cls == BsdfClass::SkinSss)) {
             spec_rad = spec_rad + contrib;
@@ -346,8 +349,9 @@ void trace_single_path(
         const float exit_ndl = dot3(exit_n, ks.dir);
         if (exit_ndl > 0.0f && dot3(exit_hit.n_geom, ks.dir) > -0.04f) {
           const Ray s_ray = Ray::make(exit_hit.pos + exit_hit.n_geom * 0.00045f, ks.dir, 1.5e-4f, ks.max_t);
-          if (!occluded_bvh(scene, s_ray, ray_counter)) {
-            const V3 contrib = throughput * ks.radiance * (exit_ndl * kInvPi / std::max(0.25f, ks.pdf));
+          const V3 s_tr = eval_shadow_transmittance_bvh(scene, s_ray, hair_shadow_tint, ray_counter);
+          if (s_tr.x > 1e-4f || s_tr.y > 1e-4f || s_tr.z > 1e-4f) {
+            const V3 contrib = throughput * ks.radiance * s_tr * (exit_ndl * kInvPi / std::max(0.25f, ks.pdf));
             rad = rad + clamp_v3(contrib, 0.0f, 8.0f);
           }
         }
@@ -386,10 +390,14 @@ void trace_single_path(
       ray = Ray::make(hit.pos + hit.n_geom * (ray_bias * bias_sign), wi);
       prev_was_specular = is_spec;
       prev_was_eye_spec = (sp.cls == BsdfClass::DielectricEye && is_spec && bias_sign > 0.0f);
-      // Passing straight through a transparent eye dome/tear film should not steal a diffuse bounce budget!
+      // Passing straight through a transparent eye dome/tear film OR scattering inside dense blonde hair bundles
+      // should not prematurely terminate multi-scattering at bounce 6!
       if (sp.cls == BsdfClass::DielectricEye && bias_sign < 0.0f && eye_pass_budget > 0) {
         --bounce;
         --eye_pass_budget;
+      } else if (sp.cls == BsdfClass::HairStrand && hair_pass_budget > 0) {
+        --bounce;
+        --hair_pass_budget;
       }
     }
 

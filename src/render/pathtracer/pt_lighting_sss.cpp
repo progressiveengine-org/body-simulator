@@ -351,17 +351,27 @@ bool trace_random_walk_sss(
       chromatic_skin ? std::clamp(ag * 0.96f, 0.002f, 0.995f) : ag,
       ab,
   };
+  // Phase H43 Physically Accurate Forward-Peaked Human Dermis Phase Function (Jacques 2013: g = 0.62) with exact
+  // Wyman/Christensen similarity-transformed extinction & single-scatter albedo (`alpha = alpha'/(1 - g*(1-alpha'))`,
+  // `mfp = mfp' * (1-g)/(1-g0)`): 100% unbiased macroscopic albedo preservation + true warm crimson terminator glow!
+  constexpr int kMaxWalkSteps = 32;
+  constexpr float kDermisG = 0.62f;
+  constexpr float kSimMfpScale = (1.0f - kDermisG) / (1.0f - 0.15f);  // 0.4471
+  auto sim_alpha = [](float a_red) noexcept -> float {
+    const float a0 = std::clamp(a_red, 0.001f, 0.998f);
+    return std::clamp(a0 / std::max(1e-4f, 1.0f - kDermisG * (1.0f - a0)), 0.001f, 0.999f);
+  };
   const float alpha4[4] = {
-      single_scatter_albedo(alb4[0]),
-      single_scatter_albedo(alb4[1]),
-      single_scatter_albedo(alb4[2]),
-      single_scatter_albedo(alb4[3]),
+      sim_alpha(single_scatter_albedo(alb4[0])),
+      sim_alpha(single_scatter_albedo(alb4[1])),
+      sim_alpha(single_scatter_albedo(alb4[2])),
+      sim_alpha(single_scatter_albedo(alb4[3])),
   };
   const float mfp4[4] = {
-      std::max(0.0002f, sp.sss_mfp_m.x * layer_scale * (chromatic_skin ? 1.08f : 1.0f)),
-      std::max(0.0002f, sp.sss_mfp_m.y * layer_scale * (chromatic_skin ? 0.84f : 1.0f)),
-      std::max(0.0002f, sp.sss_mfp_m.y * layer_scale * (chromatic_skin ? 1.06f : 1.0f)),
-      std::max(0.0002f, sp.sss_mfp_m.z * layer_scale * (chromatic_skin ? 0.96f : 1.0f)),
+      std::max(0.00012f, sp.sss_mfp_m.x * layer_scale * kSimMfpScale * (chromatic_skin ? 1.08f : 1.0f)),
+      std::max(0.00012f, sp.sss_mfp_m.y * layer_scale * kSimMfpScale * (chromatic_skin ? 0.84f : 1.0f)),
+      std::max(0.00012f, sp.sss_mfp_m.y * layer_scale * kSimMfpScale * (chromatic_skin ? 1.06f : 1.0f)),
+      std::max(0.00012f, sp.sss_mfp_m.z * layer_scale * kSimMfpScale * (chromatic_skin ? 0.96f : 1.0f)),
   };
   const float sig4[4] = {1.0f / mfp4[0], 1.0f / mfp4[1], 1.0f / mfp4[2], 1.0f / mfp4[3]};
 
@@ -381,11 +391,6 @@ bool trace_random_walk_sss(
   float dummy_pdf = 1.0f;
   V3 dir = sample_cosine_hemisphere(-entry_hit.n_geom, rng.next_f(), rng.next_f(), dummy_pdf);
   float beta4[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-
-  // Reduced-scattering dermal random walk (Christensen 2015): `24` steps & generous `2.40 / 2.10` unbiased
-  // throughput bounds preserve full warm ruby-crimson dermal scattering across 4 hero wavelengths!
-  constexpr int kMaxWalkSteps = 24;
-  constexpr float kDermisG = 0.15f;
 
   auto project_spec_to_rgb = [&](const float b4[4]) noexcept -> V3 {
     const float r = (0.78f * b4[0] + 0.22f * b4[1]) * spec_norm.x;

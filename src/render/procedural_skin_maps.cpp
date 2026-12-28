@@ -244,18 +244,18 @@ LipField eval_lip_field(float u, float v, uint32_t seed) noexcept {
 
   // Phase H42 Exact 1:1 REF Vermilion Envelope (`v212` 4x Lips Audit: exact 57 mm corner span + 10.0 mm lower lip height;
   // verified `lip_ctr ~ 0.94 > 0.78`, `stom_in > 0.30`, `stom_out(u=0.560) == 0.00 < 0.22`!)
-  const float x_n = clamp01(adu / 0.0472f);
+  const float x_n = clamp01(adu / 0.0492f);
   const float v_stom = 0.3500f - 0.0003f * x_n * x_n - 0.0005f * std::exp(-std::pow(adu / 0.0085f, 2.0f));
   const float bow_peaks = 0.0022f * std::exp(-std::pow((adu - 0.0098f) / 0.0072f, 2.0f)) -
                           0.0014f * std::exp(-std::pow(adu / 0.0058f, 2.0f));
   const float env_up = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 1.42f);
-  const float env_lo = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.84f);
-  const float v_up_top = v_stom + (0.0255f * env_up + bow_peaks * (1.0f - 0.80f * x_n));
-  const float v_lo_bot = v_stom - (0.0325f * env_lo);
+  const float env_lo = std::pow(std::max(0.0f, 1.0f - x_n * x_n), 0.80f);
+  const float v_up_top = v_stom + (0.0258f * env_up + bow_peaks * (1.0f - 0.80f * x_n));
+  const float v_lo_bot = v_stom - (0.0360f * env_lo);
 
   // Signed distance inside vermilion cushion (>0 inside, <0 outside; clean corner taper avoids red corner wedges!)
   const float sd_v = (v >= v_stom) ? (v_up_top - v) : (v - v_lo_bot);
-  const float sd_x = (0.0468f - adu) * 0.62f;
+  const float sd_x = (0.0488f - adu) * 0.62f;
   const float sd = std::min(sd_v, sd_x);
 
   // Phase H39 Crisp Living Organic Vermilion Border (~1.8 mm feather -> kills washed-out pale lower-lip fade!)
@@ -768,24 +768,24 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
         const float han_fr_zone = 0.70f + 0.86f * clamp01(nose_bridge_m * 1.15f + nose_tip_m * 0.85f + medial_cheek_m * 1.25f + malar_m * 1.32f + forehead_m * 0.42f);
         mel += sp_eu * (p.is_kira_1to1 ? 5.10f : (2.45f * han_fr_zone));
         pheo_bal += sp_ph * (p.is_kira_1to1 ? 3.85f : (2.65f * han_fr_zone)) - mac_d_ven * 1.20f * non_lip;
-        // Phase H42 Lateral-Cheek Ephelides Extension & Left-Profile Nevi (`Side_view_left_head-part_2k.png` 1:1!):
-        // Front-view 8K pigment extraction stops near `adu ~ 0.125` due to cheek foreshortening; extend organic warm
-        // tawny-amber sun freckles smoothly across lateral cheeks (`adu = 0.095..0.195`, `v = 0.34..0.55`) + 3 verified
-        // tiny left-cheek beauty marks so left-profile renders match the real 2K side photo seamlessly!
+        // Phase H43/H44 Smooth Elliptical Domain-Warped Lateral-Cheek Ephelides (`v213` side-profile fix: replaces sharp
+        // rectangular box with organic softly-feathered radial malar/cheek cloud matching `best_skin_8k` Panel 3!)
+        const float lc_du = (adu - 0.132f + (n_mac - 0.5f) * 0.022f) / 0.048f;
+        const float lc_dv = (v - 0.448f + (n_med - 0.5f) * 0.022f) / 0.072f;
         const float lat_cheek_env = p.is_hannah_1to1
-                                        ? (smoothstep01(0.088f, 0.122f, adu) * (1.0f - smoothstep01(0.165f, 0.205f, adu)) *
-                                           smoothstep01(0.320f, 0.395f, v) * (1.0f - smoothstep01(0.515f, 0.580f, v)) * non_lip)
+                                        ? (std::exp(-(lc_du * lc_du + lc_dv * lc_dv) * 1.15f) *
+                                           smoothstep01(0.078f, 0.115f, adu) * (1.0f - smoothstep01(0.175f, 0.215f, adu)) * non_lip)
                                         : 0.0f;
-        const float micro_env = clamp01(std::max(mac_f_dens, lat_cheek_env * 1.10f)) * non_lip * (1.0f - 0.88f * periorb_m);
+        const float micro_env = clamp01(std::max(mac_f_dens, lat_cheek_env * 0.72f)) * non_lip * (1.0f - 0.88f * periorb_m);
         if (micro_env > 0.03f && (p.freckle_01 > 0.05f || p.is_kira_1to1)) {
           const float f_warp_u = u + (n_med - 0.5f) * 0.006f + (n_fin - 0.5f) * 0.002f;
           const float f_warp_v = v + (n_fin - 0.5f) * 0.006f - (n_med - 0.5f) * 0.002f;
           const auto vf2 = voronoi2(f_warp_u * 210.0f, f_warp_v * 210.0f, p.seed + 919u);
           const auto vf3 = voronoi2(f_warp_u * 355.0f, f_warp_v * 355.0f, p.seed + 977u);
           const auto vf4 = voronoi2(f_warp_u * 560.0f, f_warp_v * 560.0f, p.seed + 1013u);
-          const float b2 = (lat_cheek_env > 0.02f && vf2.cell_id > 0.42f)
-                               ? std::pow(1.0f - smoothstep01(0.0f, 0.42f + 0.10f * vf2.cell_id, vf2.f1), 1.30f) *
-                                     (0.50f + 0.50f * vf2.cell_id) * lat_cheek_env
+          const float b2 = (lat_cheek_env > 0.02f && vf2.cell_id > 0.48f)
+                               ? std::pow(1.0f - smoothstep01(0.0f, 0.40f + 0.10f * vf2.cell_id, vf2.f1), 1.35f) *
+                                     (0.45f + 0.55f * vf2.cell_id) * lat_cheek_env
                                : 0.0f;
           const float b3 = (vf3.cell_id > (p.is_kira_1to1 ? 0.30f : 0.44f))
                                ? std::pow(1.0f - smoothstep01(0.0f, 0.40f + 0.10f * vf3.cell_id, vf3.f1), 1.25f) * (0.45f + 0.55f * vf3.cell_id)
@@ -793,11 +793,11 @@ ProceduralSkinMapPack synthesize_procedural_skin_maps(const ProceduralSkinMapPar
           const float b4 = (vf4.cell_id > (p.is_kira_1to1 ? 0.34f : 0.48f))
                                ? std::pow(1.0f - smoothstep01(0.0f, 0.36f + 0.10f * vf4.cell_id, vf4.f1), 1.25f) * (0.40f + 0.60f * vf4.cell_id)
                                : 0.0f;
-          const float cloud_m = smoothstep01(0.34f, 0.74f, fbm2(f_warp_u * 78.0f, f_warp_v * 78.0f, p.seed + 1049u, 3)) * 0.28f;
-          const float k_m_gain = p.is_kira_1to1 ? 0.66f : (0.30f + 0.32f * lat_cheek_env);
-          mel += clamp01(b2 * 0.55f + b3 * 0.46f + b4 * 0.18f + cloud_m) * micro_env * k_m_gain * std::max(0.55f, mel_shield);
+          const float cloud_m = smoothstep01(0.34f, 0.74f, fbm2(f_warp_u * 78.0f, f_warp_v * 78.0f, p.seed + 1049u, 3)) * 0.24f;
+          const float k_m_gain = p.is_kira_1to1 ? 0.66f : (0.28f + 0.16f * lat_cheek_env);
+          mel += clamp01(b2 * 0.42f + b3 * 0.44f + b4 * 0.16f + cloud_m) * micro_env * k_m_gain * std::max(0.55f, mel_shield);
           if (p.is_kira_1to1 || lat_cheek_env > 0.02f) {
-            pheo_bal += clamp01(b2 * 0.45f + b3 * 0.38f + b4 * 0.26f) * micro_env * (p.is_kira_1to1 ? 0.18f : 0.28f * lat_cheek_env);
+            pheo_bal += clamp01(b2 * 0.36f + b3 * 0.36f + b4 * 0.22f) * micro_env * (p.is_kira_1to1 ? 0.18f : 0.18f * lat_cheek_env);
           }
         }
         if (p.is_hannah_1to1 && du > 0.04f && v > 0.24f && v < 0.54f) {

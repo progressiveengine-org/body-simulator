@@ -706,5 +706,104 @@ bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) n
   return false;
 }
 
+V3 eval_shadow_transmittance_bvh(
+    const PtScene& scene,
+    const Ray& ray,
+    const V3& hair_base_tint,
+    uint64_t& ray_counter) noexcept {
+  ++ray_counter;
+  if (scene.nodes.empty()) return {1.0f, 1.0f, 1.0f};
+  uint32_t stack[64];
+  int sp = 0;
+  uint32_t cur = 0u;
+  if (intersect_aabb_dist(scene.nodes[0], ray, ray.tmax) >= 1e29f) return {1.0f, 1.0f, 1.0f};
+
+  using M = bs::anatomy::BoneMaterialKind;
+  // Physical single-fiber Beer-Lambert shadow transmittance calibrated from character's melanin hair tint:
+  // Blonde hair (~0.55..0.76 per strand) transmits lush warm golden radiance; dark espresso (~0.26..0.40) absorbs more!
+  const V3 scalp_t{
+      std::clamp(0.24f + 0.56f * std::sqrt(std::max(0.01f, hair_base_tint.x)), 0.24f, 0.80f),
+      std::clamp(0.20f + 0.54f * std::sqrt(std::max(0.01f, hair_base_tint.y)), 0.20f, 0.76f),
+      std::clamp(0.16f + 0.50f * std::sqrt(std::max(0.01f, hair_base_tint.z)), 0.16f, 0.68f),
+  };
+  const V3 brow_t{0.46f, 0.39f, 0.33f};
+  const V3 lash_t{0.28f, 0.26f, 0.24f};
+
+  V3 trans{1.0f, 1.0f, 1.0f};
+  int hair_crossings = 0;
+
+  for (;;) {
+    const PtBvhNode& node = scene.nodes[cur];
+    if (node.tri_count > 0u) {
+      for (uint32_t i = 0u; i < node.tri_count; ++i) {
+        const uint32_t raw_i = scene.tri_indices[node.left_first + i];
+        if ((raw_i & kHairSegFlag) != 0u) {
+          const PtHairSeg& hs = scene.hair_segs[raw_i & ~kHairSegFlag];
+          if (hs.mat_id == static_cast<uint8_t>(M::HairVellusPeachFuzz)) continue;
+          float th = 0.0f, sh = 0.0f, hh = 0.0f;
+          V3 hn{}, ht{};
+          if (intersect_hair_seg(hs, ray, ray.tmax, th, sh, hh, hn, ht)) {
+            const float ao_mid = 0.5f * (hs.ao0 + hs.ao1);
+            const V3& ft = (ao_mid <= 0.168f) ? lash_t : ((ao_mid <= 0.320f) ? brow_t : scalp_t);
+            // Grazing edges of cylindrical fiber transmit even more light (`h^2`) than center core!
+            const float edge_pass = 0.18f * (hh * hh);
+            trans = {
+                trans.x * std::min(0.95f, ft.x + edge_pass),
+                trans.y * std::min(0.95f, ft.y + edge_pass),
+                trans.z * std::min(0.95f, ft.z + edge_pass),
+            };
+            ++hair_crossings;
+            if (hair_crossings >= 8 || std::max({trans.x, trans.y, trans.z}) < 0.025f) {
+              return {0.0f, 0.0f, 0.0f};
+            }
+          }
+          continue;
+        }
+        const uint8_t m = scene.tris[raw_i].mat_id;
+        if (m == static_cast<uint8_t>(M::CorneaRefractiveDome) ||
+            m == static_cast<uint8_t>(M::EyeTearMeniscus) ||
+            m == static_cast<uint8_t>(M::TearDropletRefractive) ||
+            m == static_cast<uint8_t>(M::GearOpticalLens) ||
+            m == static_cast<uint8_t>(M::HairVellusPeachFuzz)) {
+          continue;
+        }
+        float th = 0.0f, u = 0.0f, v = 0.0f;
+        if (intersect_triangle_mt(scene.tris[raw_i], ray, ray.tmax, th, u, v)) {
+          if (m == static_cast<uint8_t>(M::HairStrand) || m == static_cast<uint8_t>(M::HairStrandGray)) {
+            const float ao_t = (scene.tris[raw_i].ao0 + scene.tris[raw_i].ao1 + scene.tris[raw_i].ao2) * (1.0f / 3.0f);
+            const V3& ft = (ao_t <= 0.168f) ? lash_t : ((ao_t <= 0.320f) ? brow_t : scalp_t);
+            trans = {trans.x * ft.x, trans.y * ft.y, trans.z * ft.z};
+            ++hair_crossings;
+            if (hair_crossings >= 8 || std::max({trans.x, trans.y, trans.z}) < 0.025f) {
+              return {0.0f, 0.0f, 0.0f};
+            }
+            continue;
+          }
+          return {0.0f, 0.0f, 0.0f};
+        }
+      }
+      if (sp == 0) break;
+      cur = stack[--sp];
+    } else {
+      const uint32_t c0 = node.left_first;
+      const uint32_t c1 = c0 + 1u;
+      const float d0 = intersect_aabb_dist(scene.nodes[c0], ray, ray.tmax);
+      const float d1 = intersect_aabb_dist(scene.nodes[c1], ray, ray.tmax);
+      if (d0 < 1e29f && d1 < 1e29f) {
+        if (sp < 64) stack[sp++] = c1;
+        cur = c0;
+      } else if (d0 < 1e29f) {
+        cur = c0;
+      } else if (d1 < 1e29f) {
+        cur = c1;
+      } else {
+        if (sp == 0) break;
+        cur = stack[--sp];
+      }
+    }
+  }
+  return trans;
+}
+
 }  // namespace pt_detail
 }  // namespace bs::render

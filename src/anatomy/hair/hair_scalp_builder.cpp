@@ -42,12 +42,11 @@ void HairBuildState::build_scalp_layer() {
         return (rx > 0.070f && ry >= 1.570f && ry <= 1.656f && rz >= -0.042f && rz <= 0.002f);
       }
       const V3& p = f_pos[vi];
-      // Phase H15/H37: Keep ALL 314 untagged posterior-pinna vertices (`z=-42..-33 mm`) excluded while tightening
-      // anterior/superior margins strictly onto the pinna (`+0.5 mm` front, `+3.5 mm` top) so Hannah's temple &
-      // supra-auricular hairs grow seamlessly down to the upper ear helix without a pre-auricular bare triangle!
-      return (std::fabs(p.x) > ear_x_root - 0.0065f * h_scale &&
-              p.y >= ear_min_y - 0.005f * h_scale && p.y <= ear_max_y + 0.0035f * h_scale &&
-              p.z >= ear_z_post - 0.0165f * h_scale && p.z <= ear_z_ant + 0.0005f * h_scale);
+      // Phase H44 Tight Pinna-Only Exclusion (`v213` side-profile fix: eliminates 16.5 mm bald crater behind & above ear
+      // by excluding strictly the protruding pinna body (`|x| > ear_x_root - 0.0015`, `z >= ear_z_post - 0.0030`)!)
+      return (std::fabs(p.x) > ear_x_root - 0.0015f * h_scale &&
+              p.y >= ear_min_y - 0.0025f * h_scale && p.y <= ear_max_y + 0.0020f * h_scale &&
+              p.z >= ear_z_post - 0.0030f * h_scale && p.z <= ear_z_ant + 0.0005f * h_scale);
     };
 
     // 1A. Continuous full-coverage scalp follicular base shell (backs crown/occiput/parting cleanly while
@@ -99,13 +98,17 @@ void HairBuildState::build_scalp_layer() {
                          smoothstep01(head_c.z + 0.012f * h_scale, head_c.z + 0.036f * h_scale, f_pos[vi].z);
             }
           }
-          const float edge_recess = clamp01(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.45f), rec_tuck));
+          // Phase H44 Zero Retro-Auricular Z-Fighting (`v213` side-profile fix!): bury the solid follicular base cap
+          // cleanly inside the skull below `ear_max_y + 0.024` on `HighPonytail` (where ~64K native 3D hair curves
+          // provide dense hair coverage) so ZERO jagged brown triangles clip through post-auricular skin!
+          const float post_ear_tuck = (cfg.gather == GatherKind::HighPonytail)
+                                          ? (1.0f - smoothstep01(ear_max_y + 0.012f * h_scale, ear_max_y + 0.032f * h_scale, f_pos[vi].y))
+                                          : 0.0f;
+          const float edge_recess = clamp01(std::max(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.45f), rec_tuck), post_ear_tuck));
           const float crown_w = smoothstep01(0.22f, 0.80f, f_nrm[vi].y);
           const float loft = (is_short_cut ? (0.00045f + 0.00075f * crown_w) : 0.00028f);
-          // Keep the solid scalp under-base tucked cleanly UNDERNEATH the 3D hair ribbons on HighPonytail
-          // (`-0.35 mm` below strands with darker root AO 118 -> ZERO flat pale beige polygon blotches poking out of crown!)
-          const float deep_crown = smoothstep01(0.68f, 0.86f, fw) * (1.0f - 0.96f * edge_recess);
-          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail) ? -0.00060f : 0.0f;
+          const float deep_crown = smoothstep01(0.68f, 0.86f, fw) * (1.0f - 0.98f * edge_recess);
+          const float ponytail_fill = (cfg.gather == GatherKind::HighPonytail) ? -0.00045f : 0.0f;
           const float lift = (!opt.preserve_morph_topology)
                                  ? (-0.0024f + (0.00285f + loft + ponytail_fill) * deep_crown) * h_scale
                                  : (-0.0024f + (0.0024f + loft) * edge_t * (1.0f - 0.95f * edge_recess)) * h_scale;

@@ -747,7 +747,7 @@ void HairBuildState::build_scalp_temple_wisps(ProceduralBoneMesh& scalp_mesh,
         // Sleek skull-hugging upper temple strands (eliminates levitating side-head halo), restrained viewer-LEFT
         // (`side==1`) preauricular/nape baby hairs, and Hannah's signature delicate golden loose wisp curving
         // gracefully across the anterior left ear & earlobe (`side==0`, +X)!
-        const int n_airy_side = static_cast<int>(std::max(16.0f, (side == 0 ? 52.0f : 32.0f) * dens_sc));
+        const int n_airy_side = static_cast<int>(std::max(10.0f, (side == 0 ? 48.0f : 14.0f) * dens_sc));
         for (int ai = 0; ai < n_airy_side; ++ai) {
           const uint32_t aseed = 0x5F1Au + static_cast<uint32_t>((side * 256 + ai) * 2654435761u);
           const bool is_ear_wisp = (side == 0 && ai < 8);

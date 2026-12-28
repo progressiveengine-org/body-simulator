@@ -127,8 +127,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Laser-focus sprint on Hannah's 2K front macro + left side profile in parallel!
-        shot: [hannah_macro, hannah_side]
+        # Laser-focus sprint on Hannah's 3-view matrix (front 2K + left profile + right profile in parallel!)
+        shot: [hannah_macro, hannah_side, hannah_side_right]
     steps:
       - name: Checkout repository scripts
         uses: actions/checkout@v4
@@ -168,7 +168,7 @@ jobs:
 
       - name: Render single 3:4 shot in CPU Path Tracer
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v213' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v214' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}
@@ -206,7 +206,7 @@ jobs:
 
       - name: Composite Sheet 22 grids (3x1, 2x1 macros, 2x3 vertical)
         env:
-          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v213' }}
+          RENDER_TAG: ${{ github.event.inputs.render_tag || 'v214' }}
           PT_SPP: ${{ github.event.inputs.pt_spp || '48' }}
           SKIN_RES: ${{ github.event.inputs.skin_res || '4096' }}
           MACRO_RES: ${{ github.event.inputs.macro_res || '2k' }}

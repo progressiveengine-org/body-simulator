@@ -560,8 +560,13 @@ void HairBuildState::build_vellus_layer() {
           p.z > nose_r.z - 0.022f * h_scale) {
         continue;
       }
-      // Keep central chin tip cleanly clear of long vellus so backlit portraits show silky cheek fuzz, not chin stubble!
-      if (std::fabs(p.x) < 0.036f * h_scale && p.y < mouth_r.y - 0.012f * h_scale) continue;
+      // Phase H43 Backlit Lower-Chin & Submental Vellus Peach-Fuzz Rim (`Side_view_left_head-part_8K.png` Panel 3!):
+      // Keep anterior-facing central chin clean while permitting ultra-fine 14-um grazing peach fuzz along the
+      // lower chin silhouette (`f_nrm.y < -0.22 || f_nrm.z < 0.62`) for real photographic backlit rim glow!
+      if (std::fabs(p.x) < 0.036f * h_scale && p.y < mouth_r.y - 0.012f * h_scale &&
+          f_nrm[i].y > -0.22f && f_nrm[i].z > 0.62f) {
+        continue;
+      }
       vellus_verts.push_back(static_cast<uint32_t>(i));
     }
 

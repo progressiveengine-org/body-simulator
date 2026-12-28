@@ -153,6 +153,14 @@ bool intersect_bvh(const PtScene& scene, const Ray& ray, HitInfo& out_hit, uint6
 bool intersect_bvh_sss_exit(
     const PtScene& scene, const Ray& ray, uint8_t sss_mat_id, HitInfo& out_hit, uint64_t& ray_counter) noexcept;
 bool occluded_bvh(const PtScene& scene, const Ray& ray, uint64_t& ray_counter) noexcept;
+/// Phase H43 Zinke (2008) / Chiang (2016) Dual-Scattering Translucent Hair Shadow Transmittance:
+/// Returns `{0,0,0}` on any opaque anatomy/cloth/room hit, while transmitting colored Beer-Lambert light
+/// through blonde/brown hair strands (eliminates harsh black straw self-shadowing & forehead shadow bars!).
+V3 eval_shadow_transmittance_bvh(
+    const PtScene& scene,
+    const Ray& ray,
+    const V3& hair_base_tint,
+    uint64_t& ray_counter) noexcept;
 
 /// Cosine-weighted hemisphere sampling around `n`.
 inline V3 sample_cosine_hemisphere(const V3& n, float u1, float u2, float& out_pdf) noexcept {
