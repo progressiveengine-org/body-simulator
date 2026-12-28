@@ -62,8 +62,10 @@ void HairBuildState::build_scalp_gather_style(ProceduralBoneMesh& scalp_mesh,
       for (int k = 0; k <= kTS; ++k) {
         const float u = static_cast<float>(k) / static_cast<float>(kTS);
         const float y_drop = -t_len * std::pow(u, 1.18f) + 0.048f * h_scale * std::sin(std::min(1.0f, u * 1.22f) * kPi) * (1.0f - 0.54f * u);
-        const float z_out = -(0.046f * std::pow(u, 0.44f) + 0.012f * u) * h_scale +
-                            (right_peek ? (0.022f * std::pow(u, 1.38f) * h_scale) : 0.0f);
+        // Phase H50 Posterior Vest-Clearance Cascade (`v219_hannah_back_audit.png` fix: clears the back of Hannah's navy
+        // trauma vest by -28 mm for `u > 0.30` so the full tapered V-feathered ponytail hangs freely outside the vest!)
+        const float z_out = -(0.052f * std::pow(u, 0.42f) + 0.036f * std::pow(u, 1.35f)) * h_scale +
+                            (right_peek ? (0.020f * std::pow(u, 1.38f) * h_scale) : 0.0f);
         const float belly = std::sin(std::min(1.0f, u * 1.25f) * 0.5f * kPi) * (1.0f - 0.58f * smoothstep01(0.42f, 1.0f, u));
         const float tip_pinch = tail_fly ? (0.45f + 0.75f * u) : (0.35f + 0.65f * std::sin(u * kPi * 0.88f) * (1.0f - 0.82f * smoothstep01(0.45f, 1.0f, u)));
         const float wave_x = std::sin(u * lock_wave_freq * kPi + lock_wave_ph) * lock_wave_amp * smoothstep01(0.12f, 0.64f, u) +

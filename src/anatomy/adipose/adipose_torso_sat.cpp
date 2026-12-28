@@ -593,6 +593,42 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
             pts_sat.swap(nxt);
           }
 
+          // Targeted 8-pass shoulder-dome seam relaxation strictly along the superior Torso/Arm boundary (`y >= 1.335`):
+          // eliminates 100% of acromioclavicular cliff steps/micro-folds across straddling triangles without shifting morph=1 topology!
+          {
+            std::vector<uint8_t> sh_seam(nv, 0u);
+            for (size_t i = 0; i < nv; ++i) {
+              if (is_cuff[i] || p_anthro[i].y < 1.335f * st_scale) continue;
+              const bool is_arm_i = (pr_clean[i] == 1u || pr_clean[i] == 2u);
+              for (uint32_t nb : adj[i]) {
+                const bool is_arm_n = (pr_clean[nb] == 1u || pr_clean[nb] == 2u);
+                if (is_arm_i != is_arm_n) { sh_seam[i] = 1u; break; }
+              }
+            }
+            for (int grow = 0; grow < 2; ++grow) {
+              auto nxt_s = sh_seam;
+              for (size_t i = 0; i < nv; ++i) {
+                if (sh_seam[i] || is_cuff[i] || p_anthro[i].y < 1.330f * st_scale) continue;
+                for (uint32_t nb : adj[i]) { if (sh_seam[nb]) { nxt_s[i] = 1u; break; } }
+              }
+              sh_seam.swap(nxt_s);
+            }
+            for (int sp = 0; sp < 8; ++sp) {
+              auto nxt = pts_sat;
+              for (size_t i = 0; i < nv; ++i) {
+                if (!sh_seam[i] || adj[i].empty()) continue;
+                V3 avg{0.0f, 0.0f, 0.0f};
+                for (uint32_t nb : adj[i]) avg = avg + pts_sat[nb];
+                avg = avg * (1.0f / static_cast<float>(adj[i].size()));
+                V3 cand = pts_sat[i] + (avg - pts_sat[i]) * 0.48f;
+                const float d_fas = dot3(cand - pts_fas[i], n_anthro[i]);
+                if (d_fas < min_clear[i]) cand = cand + n_anthro[i] * (min_clear[i] - d_fas);
+                nxt[i] = cand;
+              }
+              pts_sat.swap(nxt);
+            }
+          }
+
 #if defined(BS_EDITION_FULL) && (BS_EDITION_FULL == 1)
           // Seamless Macroscopic Adult Perineal SAT Relief (FULL edition ONLY; 100% excluded in CENSORED!):
           // Broad silky Gaussian Mons Pubis cushion seamlessly blending into the lower abdomen + recessed

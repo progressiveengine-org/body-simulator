@@ -446,40 +446,58 @@ bool apply_cli_args(
       skin_phys_in.hemoglobin_override_g_dl = std::clamp(std::strtof(v.c_str(), nullptr), 4.0f, 20.0f);
     } else if (k == "--gynoid") {
       pheno.gynoid_android_bias = std::clamp(std::atof(v.c_str()), -1.0, 1.0);
+      opts.pheno_override_mask |= (1u << 0u);
     } else if (k == "--waist-taper") {
       pheno.waist_taper_bias = std::clamp(std::atof(v.c_str()), -1.0, 1.0);
+      opts.pheno_override_mask |= (1u << 1u);
     } else if (k == "--glute-scale") {
       pheno.gluteal_projection_scale = std::clamp(std::atof(v.c_str()), 0.65, 1.55);
+      opts.pheno_override_mask |= (1u << 2u);
     } else if (k == "--thigh-scale") {
       pheno.thigh_fullness_scale = std::clamp(std::atof(v.c_str()), 0.75, 1.35);
+      opts.pheno_override_mask |= (1u << 3u);
     } else if (k == "--breast-scale") {
       pheno.breast_volume_scale = std::clamp(std::atof(v.c_str()), 0.45, 2.00);
+      opts.pheno_override_mask |= (1u << 4u);
     } else if (k == "--breast-ptosis") {
       pheno.breast_ptosis_bias = std::clamp(std::atof(v.c_str()), -0.50, 1.50);
+      opts.pheno_override_mask |= (1u << 5u);
     } else if (k == "--breast-upper-pole") {
       pheno.breast_upper_pole_bias = std::clamp(std::atof(v.c_str()), -1.0, 1.0);
+      opts.pheno_override_mask |= (1u << 6u);
     } else if (k == "--mons") {
       pheno.mons_pubis_fullness = std::clamp(std::atof(v.c_str()), 0.45, 1.85);
+      opts.pheno_override_mask |= (1u << 7u);
     } else if (k == "--labia-majora") {
       pheno.labia_majora_fullness = std::clamp(std::atof(v.c_str()), 0.45, 1.85);
+      opts.pheno_override_mask |= (1u << 8u);
     } else if (k == "--labia-length") {
       pheno.labia_majora_length_mm = std::clamp(std::atof(v.c_str()), 70.0, 120.0);
+      opts.pheno_override_mask |= (1u << 9u);
     } else if (k == "--cleft-depth") {
       pheno.pudendal_cleft_depth = std::clamp(std::atof(v.c_str()), 0.40, 1.85);
+      opts.pheno_override_mask |= (1u << 10u);
     } else if (k == "--labia-minora") {
       pheno.labia_minora_protrusion_mm = std::clamp(std::atof(v.c_str()), -4.0, 24.0);
+      opts.pheno_override_mask |= (1u << 11u);
     } else if (k == "--labia-asym") {
       pheno.labia_minora_asymmetry = std::clamp(std::atof(v.c_str()), -1.0, 1.0);
+      opts.pheno_override_mask |= (1u << 12u);
     } else if (k == "--clitoral-hood") {
       pheno.clitoral_hood_length_mm = std::clamp(std::atof(v.c_str()), 6.0, 32.0);
+      opts.pheno_override_mask |= (1u << 13u);
     } else if (k == "--perineal-body") {
       pheno.perineal_body_length_mm = std::clamp(std::atof(v.c_str()), 15.0, 50.0);
+      opts.pheno_override_mask |= (1u << 14u);
     } else if (k == "--male-length") {
       pheno.male_flaccid_length_scale = std::clamp(std::atof(v.c_str()), 0.65, 1.45);
+      opts.pheno_override_mask |= (1u << 15u);
     } else if (k == "--male-girth") {
       pheno.male_flaccid_girth_scale = std::clamp(std::atof(v.c_str()), 0.75, 1.35);
+      opts.pheno_override_mask |= (1u << 16u);
     } else if (k == "--scrotal-scale") {
       pheno.scrotal_fullness_scale = std::clamp(std::atof(v.c_str()), 0.65, 1.45);
+      opts.pheno_override_mask |= (1u << 17u);
     } else if (k == "--pose") pose_name = v;
     else if (k == "--disease") {
       // Stage 4.31 Comma-separated systemic disease specs: e.g. "sle:0.9,anemia:0.8" or "graves:0.95,cirrhosis:0.9"

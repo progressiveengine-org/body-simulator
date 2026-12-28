@@ -198,6 +198,7 @@ struct RenderOptions {
   bool disable_skin_maps = false;
   int skin_map_res = 1536;
   bs::BodyPhenotypeParams pheno{};
+  uint32_t pheno_override_mask = 0u;
   std::string pose_name;
   std::string vehicle_name = "compact";
   bool pose_collision_guard = true;

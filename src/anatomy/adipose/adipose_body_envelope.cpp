@@ -311,7 +311,8 @@ void build_deep_fascia_shell(AttachContext& ctx, EnvelopeContext& env) {
           if ((pr == 1u || pr == 2u) && p >= 3) continue;
           V3 s = n_probe[i] * 2.0f;
           for (uint32_t nb : adj[i]) {
-            if ((atlas->part_region[nb] == 1u || atlas->part_region[nb] == 2u) != (pr == 1u || pr == 2u)) continue;
+            if (p_ref[i].y < 1.335f * st_scale &&
+                (atlas->part_region[nb] == 1u || atlas->part_region[nb] == 2u) != (pr == 1u || pr == 2u)) continue;
             s = s + n_probe[nb];
           }
           nxt[i] = norm3(s);
@@ -457,8 +458,10 @@ void build_deep_fascia_shell(AttachContext& ctx, EnvelopeContext& env) {
           float best = s_sub[i];
           for (uint32_t nb : adj[i]) {
             const uint8_t pr_nb = pr_clean[nb];
-            // Never propagate across the separate arm/torso axillary fold boundary
-            if ((pr == 1u || pr == 2u) != (pr_nb == 1u || pr_nb == 2u)) continue;
+            // Never propagate across the separate arm/torso axillary fold boundary BELOW the superior shoulder arch,
+            // while keeping the superior acromioclavicular shoulder dome (`y >= 1.335`) 100% C1 seamless!
+            if (p_ref[i].y < 1.335f * st_scale &&
+                (pr == 1u || pr == 2u) != (pr_nb == 1u || pr_nb == 2u)) continue;
             const float el = len3(p_ref[i] - p_ref[nb]);
             best = std::max(best, s_sub[nb] - max_slope * el);
           }

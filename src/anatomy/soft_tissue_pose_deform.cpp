@@ -131,7 +131,7 @@ SoftTissuePoseDeformReport apply_soft_tissue_pose_deform(
 
   for (auto& p : skel.parts) {
     const bool is_torso = (p.name == "Skin_IntegumentTorso" || p.name == "Skin_Torso");
-    const bool is_limbs = (p.name == "Skin_Limbs" || p.name == "Skin_Extremities");
+    const bool is_limbs = (p.name == "Skin_IntegumentLimbs" || p.name == "Skin_Limbs" || p.name == "Skin_Extremities");
     const bool is_head  = (p.name == "Skin_HeadFace");
     if (!is_torso && !is_limbs && !is_head) continue;
 
@@ -190,9 +190,9 @@ SoftTissuePoseDeformReport apply_soft_tissue_pose_deform(
         const float yh_s = (py - body_ymin) / hs;
         const float axh_s = std::fabs(px) / hs;
         // Diagonal inguinal elastic leg-opening line (`front_body_swimsuit_2k.png` 1:1!)
-        if (yh_s > 0.76f && yh_s < 0.98f && axh_s > 0.022f && axh_s < 0.175f && pz > -0.02f) {
-          const float u_d = clamp01((axh_s - 0.024f) / (0.146f - 0.024f));
-          const float y_leg = 0.796f + 0.144f * std::pow(u_d, 0.90f);
+        if (yh_s > 0.70f && yh_s < 0.96f && axh_s > 0.014f && axh_s < 0.175f && pz > -0.02f) {
+          const float u_d = clamp01((axh_s - 0.014f) / (0.150f - 0.014f));
+          const float y_leg = 0.720f + 0.196f * std::pow(u_d, 0.90f);
           const float d_perp = (yh_s - y_leg) * 0.74f * hs;
           if (std::fabs(d_perp) < 0.020f) {
             const float prof = strap_indent_profile(d_perp, 0.0055f);

@@ -53,7 +53,30 @@ bs::anatomy::ProceduralSkeleton build_body(
     if (fat_override > 0.0) {
       g.metabolic.body_fat_fraction = fat_override;
     }
-    g.phenotype = pheno;
+    if (!has_character_preset) {
+      g.phenotype = pheno;
+    } else if (ctx.opts.pheno_override_mask != 0u) {
+      // Preserve character genotype somatotype (e.g. Hannah waist taper & bust) while honoring explicit CLI overrides!
+      const uint32_t pm = ctx.opts.pheno_override_mask;
+      if (pm & (1u << 0u))  g.phenotype.gynoid_android_bias = pheno.gynoid_android_bias;
+      if (pm & (1u << 1u))  g.phenotype.waist_taper_bias = pheno.waist_taper_bias;
+      if (pm & (1u << 2u))  g.phenotype.gluteal_projection_scale = pheno.gluteal_projection_scale;
+      if (pm & (1u << 3u))  g.phenotype.thigh_fullness_scale = pheno.thigh_fullness_scale;
+      if (pm & (1u << 4u))  g.phenotype.breast_volume_scale = pheno.breast_volume_scale;
+      if (pm & (1u << 5u))  g.phenotype.breast_ptosis_bias = pheno.breast_ptosis_bias;
+      if (pm & (1u << 6u))  g.phenotype.breast_upper_pole_bias = pheno.breast_upper_pole_bias;
+      if (pm & (1u << 7u))  g.phenotype.mons_pubis_fullness = pheno.mons_pubis_fullness;
+      if (pm & (1u << 8u))  g.phenotype.labia_majora_fullness = pheno.labia_majora_fullness;
+      if (pm & (1u << 9u))  g.phenotype.labia_majora_length_mm = pheno.labia_majora_length_mm;
+      if (pm & (1u << 10u)) g.phenotype.pudendal_cleft_depth = pheno.pudendal_cleft_depth;
+      if (pm & (1u << 11u)) g.phenotype.labia_minora_protrusion_mm = pheno.labia_minora_protrusion_mm;
+      if (pm & (1u << 12u)) g.phenotype.labia_minora_asymmetry = pheno.labia_minora_asymmetry;
+      if (pm & (1u << 13u)) g.phenotype.clitoral_hood_length_mm = pheno.clitoral_hood_length_mm;
+      if (pm & (1u << 14u)) g.phenotype.perineal_body_length_mm = pheno.perineal_body_length_mm;
+      if (pm & (1u << 15u)) g.phenotype.male_flaccid_length_scale = pheno.male_flaccid_length_scale;
+      if (pm & (1u << 16u)) g.phenotype.male_flaccid_girth_scale = pheno.male_flaccid_girth_scale;
+      if (pm & (1u << 17u)) g.phenotype.scrotal_fullness_scale = pheno.scrotal_fullness_scale;
+    }
     if (patho_kind != bs::SkeletalPathologyKind::Healthy) {
       g.skeletal_pathology.kind = patho_kind;
       g.skeletal_pathology.severity_01 = patho_sev;

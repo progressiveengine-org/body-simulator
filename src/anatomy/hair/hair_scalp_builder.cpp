@@ -42,11 +42,11 @@ void HairBuildState::build_scalp_layer() {
         return (rx > 0.070f && ry >= 1.570f && ry <= 1.656f && rz >= -0.042f && rz <= 0.002f);
       }
       const V3& p = f_pos[vi];
-      // Phase H44 Tight Pinna-Only Exclusion (`v213` side-profile fix: eliminates 16.5 mm bald crater behind & above ear
-      // by excluding strictly the protruding pinna body (`|x| > ear_x_root - 0.0015`, `z >= ear_z_post - 0.0030`)!)
-      return (std::fabs(p.x) > ear_x_root - 0.0015f * h_scale &&
-              p.y >= ear_min_y - 0.0025f * h_scale && p.y <= ear_max_y + 0.0020f * h_scale &&
-              p.z >= ear_z_post - 0.0030f * h_scale && p.z <= ear_z_ant + 0.0005f * h_scale);
+      // Phase H44/H50 Full Pinna & Posterior-Helix Exclusion (`v219_hannah_ear_1to1.png` fix: prevents ANY scalp emitter
+      // or follicular cap triangle from sprouting across the posterior helix rim while keeping sideburns intact!)
+      return (std::fabs(p.x) > ear_x_root - 0.0120f * h_scale &&
+              p.y >= ear_min_y - 0.0050f * h_scale && p.y <= ear_max_y + 0.0055f * h_scale &&
+              p.z >= ear_z_post - 0.0085f * h_scale && p.z <= ear_z_ant + 0.0010f * h_scale);
     };
 
     // 1A. Continuous full-coverage scalp follicular base shell (backs crown/occiput/parting cleanly while
@@ -102,7 +102,7 @@ void HairBuildState::build_scalp_layer() {
           // cleanly inside the skull below `ear_max_y + 0.024` on `HighPonytail` (where ~64K native 3D hair curves
           // provide dense hair coverage) so ZERO jagged brown triangles clip through post-auricular skin!
           const float post_ear_tuck = (cfg.gather == GatherKind::HighPonytail)
-                                          ? (1.0f - smoothstep01(ear_max_y + 0.012f * h_scale, ear_max_y + 0.032f * h_scale, f_pos[vi].y))
+                                          ? (1.0f - smoothstep01(ear_max_y + 0.016f * h_scale, ear_max_y + 0.038f * h_scale, f_pos[vi].y))
                                           : 0.0f;
           const float edge_recess = clamp01(std::max(std::max(std::max(front_recess, temp_recess) * (1.0f - edge_t * 0.45f), rec_tuck), post_ear_tuck));
           const float crown_w = smoothstep01(0.22f, 0.80f, f_nrm[vi].y);
@@ -341,6 +341,15 @@ void HairBuildState::build_scalp_layer() {
               q = deflect_around_auricles(q);
               q = collider.push_outside(q, clr);
               q = deflect_around_auricles(q);
+              // Phase H50 Chord-Midpoint Auricle Clearance: prevent straight segments from chord-slicing through the posterior helix!
+              if (!out_spine.empty()) {
+                const V3 q_mid = (out_spine.back() + q) * 0.5f;
+                const V3 q_mid_def = deflect_around_auricles(q_mid);
+                const V3 d_mid = q_mid_def - q_mid;
+                if (len3(d_mid) > 0.0004f * h_scale) {
+                  q = collider.push_outside(deflect_around_auricles(q + d_mid * 1.15f), clr);
+                }
+              }
             }
             out_spine.push_back(q);
           }
