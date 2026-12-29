@@ -266,7 +266,7 @@ bool eval_pt_textile_or_gear_material(
       // Warm oatmeal-marl chunky vertical 2x2 ribbed wool crew-neck sweater + ribbed collar/hem bands (ao ~ 0.73)
       const bool is_rib_band = (hit.ao > 0.70f && hit.ao < 0.76f);
       const float f_a = tx_vnoise3(hit.pos * 280.0f);
-      const float f_b = tx_vnoise3({hit.pos.x * 430.0f, hit.pos.y * 120.0f, hit.pos.z * 430.0f} + V3{3.7f, 1.4f, 5.9f});
+      const float f_b = tx_vnoise3(V3{hit.pos.x * 430.0f, hit.pos.y * 120.0f, hit.pos.z * 430.0f} + V3{3.7f, 1.4f, 5.9f});
       const float marl = (f_a * 0.55f + f_b * 0.45f) - 0.5f;
       if (is_rib_band) {
         const float ang = std::atan2(hit.pos.x, hit.pos.z + 1e-4f);
