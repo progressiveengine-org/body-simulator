@@ -752,16 +752,14 @@ void append_draped_garment(
       const int iy = y_to_bin(p0.y);
       const size_t idx = static_cast<size_t>(iy * kXB + ix);
       const float lat_w = 1.0f - smoothstep01(0.115f, 0.185f, axh);
-      if (zh > 0.01f && curtain_ant[idx] > 0.02f * h_scale) {
+      const float ant_cw = smoothstep01(0.010f, 0.052f, zh);
+      const float post_cw = smoothstep01(-0.010f, -0.052f, zh);
+      if (ant_cw > 1e-4f && curtain_ant[idx] > 0.02f * h_scale) {
         const float z_target = curtain_ant[idx] + off;
-        if (z_target > q.z) {
-          q.z += (z_target - q.z) * std::max(0.86f, gs.chest_bridge_01) * lat_w;
-        }
-      } else if (zh < -0.01f && curtain_post[idx] < -0.02f * h_scale && yh > 0.90f) {
+        if (z_target > q.z) q.z += (z_target - q.z) * std::max(0.86f, gs.chest_bridge_01) * lat_w * ant_cw;
+      } else if (post_cw > 1e-4f && curtain_post[idx] < -0.02f * h_scale && yh > 0.90f) {
         const float z_target = curtain_post[idx] - off;
-        if (z_target < q.z) {
-          q.z += (z_target - q.z) * (0.72f * gs.chest_bridge_01) * lat_w;
-        }
+        if (z_target < q.z) q.z += (z_target - q.z) * (0.72f * gs.chest_bridge_01) * lat_w * post_cw;
       }
     }
 

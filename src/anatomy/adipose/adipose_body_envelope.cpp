@@ -404,6 +404,12 @@ void build_deep_fascia_shell(AttachContext& ctx, EnvelopeContext& env) {
                    n_probe[i].x * (p_ref[i].x >= 0.0f ? 1.0f : -1.0f) > 0.35f) {
           s_out = 0.026f * st_scale;
         }
+        // Protect the axillary vault (`y = 1.22..1.45, |x| = 0.095..0.195`) from extreme inward muscle-gap suction
+        // (kills Lukas's 21.8 mm right-axilla skin spike & Hannah's posterior armpit dark triangular pinch!).
+        if (!is_cuff[i] && p_ref[i].y > 1.22f * st_scale && p_ref[i].y < 1.45f * st_scale &&
+            std::fabs(p_ref[i].x) > 0.095f * st_scale && std::fabs(p_ref[i].x) < 0.195f * st_scale) {
+          s_in = std::max(s_in, -0.010f * st_scale);
+        }
         if (grid.probe_live_surface(p_ref[i], n_probe[i], pr, cyl_r, s_in, s_out, sh)) {
           s_raw[i] = std::max(sh, s_in);
           has_hit[i] = 1u;
@@ -435,9 +441,9 @@ void build_deep_fascia_shell(AttachContext& ctx, EnvelopeContext& env) {
         if (missing == 0u) break;
       }
 
-      // 5 gentle outlier-spike suppression passes on `s_sub` (eliminates isolated grazing jump spikes on
+      // 10 gentle outlier-spike suppression passes on `s_sub` (eliminates isolated grazing jump spikes on
       // male pectoralis/clavicle/axilla/scapula BEFORE geodesic propagation while preserving muscle bellies!)
-      for (int p = 0; p < 5; ++p) {
+      for (int p = 0; p < 10; ++p) {
         std::vector<float> nxt = s_sub;
         for (size_t i = 0; i < nv; ++i) {
           if (adj[i].empty()) continue;
@@ -445,7 +451,7 @@ void build_deep_fascia_shell(AttachContext& ctx, EnvelopeContext& env) {
           for (uint32_t nb : adj[i]) avg += s_sub[nb];
           avg /= static_cast<float>(adj[i].size());
           const float diff = s_sub[i] - avg;
-          const float cap = 0.0055f * st_scale;
+          const float cap = 0.0046f * st_scale;
           if (std::fabs(diff) > cap) {
             nxt[i] = avg + std::clamp(diff, -cap, cap);
           }

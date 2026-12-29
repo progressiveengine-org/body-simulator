@@ -290,7 +290,7 @@ void apply_curvature_guided_fairing(
   std::vector<float> max_v_dih(nv, 0.0f);
   std::vector<uint8_t> crumple_mask(nv, 0u);
 
-  for (int cpass = 0; cpass < 10; ++cpass) {
+  for (int cpass = 0; cpass < 14; ++cpass) {
     std::fill(v_n_acc.begin(), v_n_acc.end(), V3{0.0f, 0.0f, 0.0f});
     std::fill(tri_nb_n.begin(), tri_nb_n.end(), V3{0.0f, 0.0f, 0.0f});
     std::fill(tri_nb_cnt.begin(), tri_nb_cnt.end(), 0u);
@@ -333,7 +333,7 @@ void apply_curvature_guided_fairing(
       V3 avg{};
       for (uint32_t nb : adj[i]) avg = avg + p_now[nb];
       avg = avg * (1.0f / static_cast<float>(adj[i].size()));
-      const bool is_spike = (!is_bnd_shell[i] && len3(p_now[i] - avg) > 0.0070f * h_scale);
+      const bool is_spike = (!is_bnd_shell[i] && len3(p_now[i] - avg) > 0.0065f * h_scale);
       if (crumple_mask[i] == 2u || inverted || max_v_dih[i] > 0.72f || is_spike) {
         crumple_mask[i] = 2u;
         ++n_crumpled;
@@ -350,7 +350,7 @@ void apply_curvature_guided_fairing(
     }
 
     auto p_next = p_now;
-    const float max_step_c = 0.012f * h_scale;
+    const float max_step_c = 0.016f * h_scale;
     for (size_t i = 0u; i < nv; ++i) {
       if (crumple_mask[i] == 0u || adj[i].empty()) continue;
       V3 avg{};
@@ -360,7 +360,7 @@ void apply_curvature_guided_fairing(
         for (uint32_t nb : adj[i]) avg = avg + p_now[nb];
         avg = avg * (1.0f / static_cast<float>(adj[i].size()));
       }
-      const float lam = (crumple_mask[i] == 2u) ? 0.58f : 0.26f;
+      const float lam = (crumple_mask[i] == 2u) ? 0.62f : 0.28f;
       V3 corr = (avg - p_now[i]) * lam;
       const float cl = len3(corr);
       if (cl > max_step_c) corr = corr * (max_step_c / cl);
@@ -368,13 +368,13 @@ void apply_curvature_guided_fairing(
     }
     p_now.swap(p_next);
 
-    // Re-project relaxed vertices smoothly outside live skin (`layer 0`) on intermediate passes and full
-    // multi-layer barrier every 2nd pass so contact projection never re-locks sharp origami spikes!
+    // Re-project relaxed vertices smoothly outside live skin (`layer 0`) on most passes and multi-layer
+    // only on pass 4/8 so final anti-crumple passes NEVER re-create binary multi-layer spike steps!
     const float half_t = 0.5f * lp.prof.thickness_m * h_scale;
     for (size_t i = 0u; i < nv; ++i) {
       if (crumple_mask[i] == 0u || inv_m[i] <= 0.0f) continue;
       float pen_m = 0.0f;
-      if ((cpass & 1) == 0 || cpass == 9) {
+      if (cpass == 4 || cpass == 8) {
         (void)collider.resolve_multilayer_contact(
             p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, half_t, lp.layer_lofts,
             0.0f, 1.0f, pen_m);
@@ -463,21 +463,20 @@ void apply_curvature_guided_fairing(
     p_now[i] = p_now[i] + corr;
   }
 
-  // Re-project any faired vertices against all multi-layer colliders so fairing NEVER introduces skin/interlayer penetration
+  // Re-project faired vertices cleanly against live skin (`layer 0`) and write ALL shell vertices back!
   for (size_t i = 0u; i < nv; ++i) {
-    if (!vert_is_shell[i] || inv_m[i] <= 0.0f) continue;
-    const V3 old_p = p_now[i];
-    const float dm = len3(p_now[i] - p_init[i]);
-    if (dm > max_disp_m) p_now[i] = p_init[i] + (p_now[i] - p_init[i]) * (max_disp_m / dm);
-    float pen_m = 0.0f;
-    const float half_t = 0.5f * lp.prof.thickness_m * h_scale;
-    (void)collider.resolve_multilayer_contact(
-        p_now[i], old_p, n_init[i], lp.min_substrate_clearance_m, half_t, lp.layer_lofts,
-        lp.prof.friction_mu, lp.prof.static_friction_boost, pen_m);
-    const V3 d_post = p_now[i] - p_init[i];
-    const float dm_post = len3(d_post);
-    const float post_cap = std::min(max_disp_m * 1.12f, 0.078f);
-    if (dm_post > post_cap) p_now[i] = p_init[i] + d_post * (post_cap / dm_post);
+    if (!vert_is_shell[i]) continue;
+    if (inv_m[i] > 0.0f) {
+      const float dm = len3(p_now[i] - p_init[i]);
+      if (dm > max_disp_m) p_now[i] = p_init[i] + (p_now[i] - p_init[i]) * (max_disp_m / dm);
+      float pen_m = 0.0f;
+      (void)collider.resolve_vertex_contact(
+          p_now[i], p_now[i], n_init[i], lp.min_substrate_clearance_m, 0.0f, pen_m, 1.0f);
+      const V3 d_post = p_now[i] - p_init[i];
+      const float dm_post = len3(d_post);
+      const float post_cap = std::min(max_disp_m * 1.12f, 0.078f);
+      if (dm_post > post_cap) p_now[i] = p_init[i] + d_post * (post_cap / dm_post);
+    }
     mesh.positions[i * 3u] = p_now[i].x;
     mesh.positions[i * 3u + 1u] = p_now[i].y;
     mesh.positions[i * 3u + 2u] = p_now[i].z;

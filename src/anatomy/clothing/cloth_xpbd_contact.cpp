@@ -123,16 +123,18 @@ inline LayerQueryResult query_layer_contact(
 
   const float max_d2 = query_margin * query_margin;
   float best_d2 = max_d2;
+  float best_ndot = 1.0f;
   V3 best_q{};
   V3 best_n{};
 
   for (uint32_t k = beg; k < end; ++k) {
     const ColliderTri& tr = tris[cell_tris[k]];
     if (tr.layer != target_layer) continue;
-    // Strict front-face alignment guard: prevents outer garments from colliding with perpendicular
-    // collar/pocket/hem thickness caps or solidified back-faces of inner clothing layers (kills exploded spikes!)
-    const float min_ndot = (target_layer == 0u) ? 0.08f : 0.36f;
-    if (dot3(cloth_n_hint, tr.n) < min_ndot) continue;
+    // Smooth front-face alignment guard: feathers multi-layer contact smoothly across [0.16..0.56]
+    // instead of a discontinuous binary 0/1 jump at 0.36 that ripped outer vests along flanks & armpits!
+    const float ndot = dot3(cloth_n_hint, tr.n);
+    const float min_ndot = (target_layer == 0u) ? 0.08f : 0.16f;
+    if (ndot < min_ndot) continue;
     // Conservative AABB-sphere lower-bound pruning before Voronoi point-on-triangle distance
     const V3 dctr = p - tr.ctr;
     const float lb = len3(dctr) - std::sqrt(tr.aabb_r2) - clear_m;
@@ -143,6 +145,7 @@ inline LayerQueryResult query_layer_contact(
     const float d2 = len2_3(diff);
     if (d2 < best_d2) {
       best_d2 = d2;
+      best_ndot = ndot;
       best_q = q;
       best_n = tr.n;
       res.found = true;
@@ -156,10 +159,17 @@ inline LayerQueryResult query_layer_contact(
     return res;
   }
 
-  const float pen = clear_m - signed_h;
+  float pen = clear_m - signed_h;
   if (pen > query_margin * 1.25f) {
     res.found = false;
     return res;
+  }
+  if (target_layer > 0u) {
+    pen *= smoothstep01(0.16f, 0.56f, best_ndot);
+    if (pen < 1e-6f) {
+      res.found = false;
+      return res;
+    }
   }
   res.pen_m = pen;
   res.q = best_q;

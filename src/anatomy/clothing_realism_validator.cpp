@@ -180,7 +180,7 @@ ClothingRealismReport audit_clothing_realism(
     std::vector<V3> tri_nb_n(stris.size(), {0.0f, 0.0f, 0.0f});
     std::vector<uint8_t> tri_nb_cnt(stris.size(), 0u);
     size_t l_edges = 0u, l_c65 = 0u, l_c110 = 0u, l_inv = 0u;
-    float l_spk = 0.0f;
+    float l_spk = 0.0f, l_spk_maxe = 0.0f;
     V3 l_spk_p{};
 
     for (const auto& [ek, er] : emap) {
@@ -231,21 +231,25 @@ ClothingRealismReport audit_clothing_realism(
       v_adj[i].erase(std::unique(v_adj[i].begin(), v_adj[i].end()), v_adj[i].end());
       if (v_adj[i].size() < 4u) continue;
       V3 avg{};
-      for (uint32_t nb : v_adj[i]) avg = avg + pos[nb];
+      float max_el = 0.0f;
+      for (uint32_t nb : v_adj[i]) {
+        avg = avg + pos[nb];
+        max_el = std::max(max_el, len3(pos[nb] - pos[i]) * 1000.0f / h_scale);
+      }
       avg = avg * (1.0f / static_cast<float>(v_adj[i].size()));
       const float spk_mm = len3(pos[i] - avg) * 1000.0f / h_scale;
-      if (spk_mm > l_spk) { l_spk = spk_mm; l_spk_p = pos[i]; }
+      if (spk_mm > l_spk) { l_spk = spk_mm; l_spk_maxe = max_el; l_spk_p = pos[i]; }
       if (spk_mm > rep.max_cloth_spike_mm) {
         rep.max_cloth_spike_mm = spk_mm;
         worst_spike_p = pos[i];
       }
     }
     if (emit_console_report && l_edges > 0u) {
-      std::printf("  [LAYER %s] tris=%zu dih>65=%.2f%% dih>110=%.2f%% inv=%zu spike=%.2fmm@[%.3f,%.3f,%.3f]\n",
+      std::printf("  [LAYER %s] tris=%zu dih>65=%.2f%% dih>110=%.2f%% inv=%zu spike=%.2fmm(maxE=%.1fmm)@[%.3f,%.3f,%.3f]\n",
                   part.name.c_str(), stris.size(),
                   100.0f * static_cast<float>(l_c65) / static_cast<float>(l_edges),
                   100.0f * static_cast<float>(l_c110) / static_cast<float>(l_edges),
-                  l_inv, l_spk, l_spk_p.x, l_spk_p.y, l_spk_p.z);
+                  l_inv, l_spk, l_spk_maxe, l_spk_p.x, l_spk_p.y, l_spk_p.z);
     }
   }
 
