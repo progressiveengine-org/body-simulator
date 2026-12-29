@@ -956,13 +956,17 @@ void build_subcutaneous_adipose(AttachContext& ctx, EnvelopeContext& env) {
                 dx -= sgn_x * 0.0105f * hip_trim * st_scale;
                 const float chest_ant = std::exp(-std::pow((yn - 1.375f) / 0.058f, 2.0f)) *
                                         smoothstep01(0.000f, 0.045f, zn) *
-                                        (1.0f - smoothstep01(0.115f, 0.165f, axn));
+                                        (1.0f - smoothstep01(0.115f, 0.175f, axn));
                 dz += 0.0120f * chest_ant * st_scale;
+                const float sh_trim_t = std::exp(-std::pow((yn - 1.365f) / 0.068f, 2.0f)) *
+                                        smoothstep01(0.125f, 0.185f, axn);
+                dx -= sgn_x * 0.0085f * sh_trim_t * st_scale;
               } else if (pr == 1u || pr == 2u) {
-                // Trim ONLY outer lateral arm/deltoid strictly outside axilla (axn > 0.188) so sleeve armhole stays 100% clean!
-                const float arm_lat_trim = std::exp(-std::pow((yn - 1.240f) / 0.110f, 2.0f)) *
-                                           smoothstep01(0.188f, 0.235f, axn);
-                dx -= sgn_x * 0.0055f * arm_lat_trim * st_scale;
+                const float arm_sh_trim = std::exp(-std::pow((yn - 1.340f) / 0.085f, 2.0f)) *
+                                          smoothstep01(0.148f, 0.198f, axn);
+                const float arm_mid_trim = std::exp(-std::pow((yn - 1.180f) / 0.095f, 2.0f)) *
+                                           smoothstep01(0.165f, 0.220f, axn);
+                dx -= sgn_x * (0.0095f * arm_sh_trim + 0.0055f * arm_mid_trim) * st_scale;
               } else if (pr == 3u || pr == 4u) {
                 const float th_lat_trim = std::exp(-std::pow((yn - 0.775f) / 0.072f, 2.0f)) *
                                           smoothstep01(0.090f, 0.148f, axn);

@@ -101,7 +101,7 @@ MeshComponentPartition classify_cloth_components(const ProceduralBoneMesh& mesh,
     const float y_span = ci.bmax.y - ci.bmin.y;
     const float diag = len3(ci.bmax - ci.bmin);
     const bool cloth_ok = (ci.cloth_mat_verts * 5u >= ci.vert_count * 4u);
-    ci.is_cloth_shell = (ci.tri_count >= 50u && cloth_ok && ci.boundary_edges >= 6u && y_span >= 0.13f * h_scale);
+    ci.is_cloth_shell = (ci.tri_count >= 50u && cloth_ok && ci.boundary_edges >= 6u && y_span >= 0.145f * h_scale);
     ci.is_rigid_trim = (!ci.is_cloth_shell && ci.tri_count >= 8u && ci.tri_count <= 260u && diag <= 0.145f * h_scale);
   }
 
