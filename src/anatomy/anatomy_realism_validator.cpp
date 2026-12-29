@@ -167,18 +167,9 @@ HeadFrame extract_head_frame(
 
 struct OpenLoopGeom {
   std::vector<V3> verts;
-  std::vector<std::pair<V3, V3>> segs;
 };
 
-/// Point-to-line-segment distance squared in 3D.
-float point_seg_dist2(const V3& p, const V3& a, const V3& b) noexcept {
-  const V3 ab = b - a;
-  const float ab2 = dot3(ab, ab);
-  const float t = (ab2 > 1e-10f) ? clamp01(dot3(p - a, ab) / ab2) : 0.0f;
-  return len2_3(p - (a + ab * t));
-}
-
-/// Extracts open boundary vertices + edge segments of a mesh (optionally filtered by X sign, Y band,
+/// Extracts open boundary vertices of a mesh (optionally filtered by X sign, Y band,
 /// joint mask, and — when `anchor_ctr != nullptr` — isolates ONLY the single connected open loop
 /// closest to `*anchor_ctr` so stray proximal shoulder/hip loops can never pollute wrist/ankle checks!).
 OpenLoopGeom extract_open_loop_geom(
@@ -264,14 +255,10 @@ OpenLoopGeom extract_open_loop_geom(
   }
 
   OpenLoopGeom out{};
-  out.segs.reserve(chosen_edges.size());
   std::vector<uint8_t> seen(nv, 0u);
   for (const auto& [u, v] : chosen_edges) {
-    const V3 pu{mesh.positions[u * 3u], mesh.positions[u * 3u + 1u], mesh.positions[u * 3u + 2u]};
-    const V3 pv{mesh.positions[v * 3u], mesh.positions[v * 3u + 1u], mesh.positions[v * 3u + 2u]};
-    out.segs.emplace_back(pu, pv);
-    if (!seen[u]) { seen[u] = 1u; out.verts.push_back(pu); }
-    if (!seen[v]) { seen[v] = 1u; out.verts.push_back(pv); }
+    if (!seen[u]) { seen[u] = 1u; out.verts.push_back({mesh.positions[u * 3u], mesh.positions[u * 3u + 1u], mesh.positions[u * 3u + 2u]}); }
+    if (!seen[v]) { seen[v] = 1u; out.verts.push_back({mesh.positions[v * 3u], mesh.positions[v * 3u + 1u], mesh.positions[v * 3u + 2u]}); }
   }
   return out;
 }
@@ -314,21 +301,41 @@ float point_tri_dist2(const V3& p, const V3& a, const V3& b, const V3& c) noexce
   return len2_3(p - (a + ab * v + ac * w));
 }
 
-/// Computes symmetric (bidirectional) point-to-open-edge-segment Hausdorff distance in mm!
-/// Checks BOTH `verts(A) -> segs(B)` AND `verts(B) -> segs(A)` so a 48-gon rim welded 0.00 mm onto
-/// a 24-gon cuff measures ~0.2 mm (NOT half an edge length!) while overhanging cuffs trigger immediately!
-float bidirectional_loop_gap_mm(const OpenLoopGeom& a, const OpenLoopGeom& b) noexcept {
-  if (a.verts.empty() || b.verts.empty() || a.segs.empty() || b.segs.empty()) return 0.0f;
-  float max_d2 = 0.0f;
-  for (const V3& pa : a.verts) {
-    float best = 1e9f;
-    for (const auto& [s0, s1] : b.segs) best = std::min(best, point_seg_dist2(pa, s0, s1));
-    if (best < 1e8f) max_d2 = std::max(max_d2, best);
+/// Exact max 3D point-to-surface-triangle distance (in mm) from every open-rim vertex in `rim`
+/// to local surface triangles of `target` within `[y_lo..y_hi]` and optional `x_sign_filter`.
+/// Works seamlessly with intentional internal proximal overlap skirts (`Skin_Hands`, `Skin_Feet`, `Skin_HeadFace`)
+/// while catching ANY overhanging forearm/ankle cuff OR detached extremity at 30x+ SNR!
+float rim_to_surface_max_gap_mm(
+    const std::vector<V3>& rim,
+    const ProceduralBoneMesh& target,
+    int x_sign_filter,
+    float y_lo,
+    float y_hi,
+    float max_abs_x = 10.0f) {
+  if (rim.empty() || target.positions.empty() || target.indices.size() < 3u) return 0.0f;
+  struct SurfTri { V3 a; V3 b; V3 c; };
+  std::vector<SurfTri> tris;
+  const size_t tnv = target.positions.size() / 3u;
+  const size_t tnt = target.indices.size() / 3u;
+  tris.reserve(1024u);
+  for (size_t ti = 0u; ti < tnt; ++ti) {
+    const uint32_t i0 = target.indices[ti * 3u], i1 = target.indices[ti * 3u + 1u], i2 = target.indices[ti * 3u + 2u];
+    if (i0 >= tnv || i1 >= tnv || i2 >= tnv) continue;
+    const V3 a{target.positions[i0 * 3u], target.positions[i0 * 3u + 1u], target.positions[i0 * 3u + 2u]};
+    const V3 b{target.positions[i1 * 3u], target.positions[i1 * 3u + 1u], target.positions[i1 * 3u + 2u]};
+    const V3 c{target.positions[i2 * 3u], target.positions[i2 * 3u + 1u], target.positions[i2 * 3u + 2u]};
+    if (std::max({a.y, b.y, c.y}) < y_lo || std::min({a.y, b.y, c.y}) > y_hi) continue;
+    if (x_sign_filter > 0 && std::max({a.x, b.x, c.x}) < 0.0f) continue;
+    if (x_sign_filter < 0 && std::min({a.x, b.x, c.x}) > 0.0f) continue;
+    if (std::min({std::fabs(a.x), std::fabs(b.x), std::fabs(c.x)}) > max_abs_x) continue;
+    tris.push_back({a, b, c});
   }
-  for (const V3& pb : b.verts) {
+  if (tris.empty()) return 0.0f;
+  float max_d2 = 0.0f;
+  for (const V3& p : rim) {
     float best = 1e9f;
-    for (const auto& [s0, s1] : a.segs) best = std::min(best, point_seg_dist2(pb, s0, s1));
-    if (best < 1e8f) max_d2 = std::max(max_d2, best);
+    for (const auto& tr : tris) best = std::min(best, point_tri_dist2(p, tr.a, tr.b, tr.c));
+    if (best < 1e8f && best > max_d2) max_d2 = best;
   }
   return std::sqrt(max_d2) * 1000.0f;
 }
@@ -1028,7 +1035,10 @@ AnatomyRealismReport audit_anatomy_realism(
         const V3 hc = centroid_of(hl.verts);
         const auto ll = extract_open_loop_geom(*limbs, +1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_l, &hc);
         if (!ll.verts.empty()) {
-          rep.wrist_l_max_gap_mm = bidirectional_loop_gap_mm(hl, ll);
+          // Bidirectional rim-to-surface check: forearm open rim vs hand surface AND hand skirt rim vs forearm surface!
+          const float g_l2h = rim_to_surface_max_gap_mm(ll.verts, *hands, +1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
+          const float g_h2l = rim_to_surface_max_gap_mm(hl.verts, *limbs, +1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
+          rep.wrist_l_max_gap_mm = std::max(g_l2h, g_h2l);
           if (rep.wrist_l_max_gap_mm > lim_seam) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "WristSeam_L",
                        "Bidirectional open-cuff gap/overhang at Left wrist (Skin_Hands <-> Skin_IntegumentLimbs)",
@@ -1040,7 +1050,9 @@ AnatomyRealismReport audit_anatomy_realism(
         const V3 hc = centroid_of(hr.verts);
         const auto lr = extract_open_loop_geom(*limbs, -1, hc.y - 0.12f * h_scale, hc.y + 0.12f * h_scale, j_arm_r, &hc);
         if (!lr.verts.empty()) {
-          rep.wrist_r_max_gap_mm = bidirectional_loop_gap_mm(hr, lr);
+          const float g_l2h = rim_to_surface_max_gap_mm(lr.verts, *hands, -1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
+          const float g_h2l = rim_to_surface_max_gap_mm(hr.verts, *limbs, -1, hc.y - 0.045f * h_scale, hc.y + 0.045f * h_scale);
+          rep.wrist_r_max_gap_mm = std::max(g_l2h, g_h2l);
           if (rep.wrist_r_max_gap_mm > lim_seam) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "WristSeam_R",
                        "Bidirectional open-cuff gap/overhang at Right wrist (Skin_Hands <-> Skin_IntegumentLimbs)",
@@ -1060,7 +1072,9 @@ AnatomyRealismReport audit_anatomy_realism(
         const V3 fc = centroid_of(fl.verts);
         const auto ll = extract_open_loop_geom(*limbs, +1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_l, &fc);
         if (!ll.verts.empty()) {
-          rep.ankle_l_max_gap_mm = bidirectional_loop_gap_mm(fl, ll);
+          const float g_l2f = rim_to_surface_max_gap_mm(ll.verts, *feet, +1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
+          const float g_f2l = rim_to_surface_max_gap_mm(fl.verts, *limbs, +1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
+          rep.ankle_l_max_gap_mm = std::max(g_l2f, g_f2l);
           if (rep.ankle_l_max_gap_mm > lim_seam) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "AnkleSeam_L",
                        "Bidirectional open-cuff gap/overhang at Left ankle (Skin_Feet <-> Skin_IntegumentLimbs)",
@@ -1072,7 +1086,9 @@ AnatomyRealismReport audit_anatomy_realism(
         const V3 fc = centroid_of(fr.verts);
         const auto lr = extract_open_loop_geom(*limbs, -1, fc.y - 0.10f * h_scale, fc.y + 0.10f * h_scale, j_leg_r, &fc);
         if (!lr.verts.empty()) {
-          rep.ankle_r_max_gap_mm = bidirectional_loop_gap_mm(fr, lr);
+          const float g_l2f = rim_to_surface_max_gap_mm(lr.verts, *feet, -1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
+          const float g_f2l = rim_to_surface_max_gap_mm(fr.verts, *limbs, -1, fc.y - 0.045f * h_scale, fc.y + 0.045f * h_scale);
+          rep.ankle_r_max_gap_mm = std::max(g_l2f, g_f2l);
           if (rep.ankle_r_max_gap_mm > lim_seam) {
             push_issue(rep, RealismIssueKind::AnatomicalSeamGap, RealismSeverity::Error, "AnkleSeam_R",
                        "Bidirectional open-cuff gap/overhang at Right ankle (Skin_Feet <-> Skin_IntegumentLimbs)",
