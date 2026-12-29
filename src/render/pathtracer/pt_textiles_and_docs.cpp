@@ -404,8 +404,8 @@ bool eval_pt_textile_or_gear_material(
         // bold 2x2 radial ribbing on crewneck & hem (`ao in [0.705..0.755]`)!
         const bool is_rib_band = (hit.ao > 0.705f && hit.ao < 0.755f);
         const float fleck_a = tx_vnoise3(hit.pos * 290.0f);
-        const float fleck_b = tx_vnoise3({hit.pos.x * 440.0f, hit.pos.y * 130.0f, hit.pos.z * 440.0f} + V3{4.2f, 1.9f, 7.1f});
-        const float fleck_c = tx_vnoise3({hit.pos.x * 180.0f, hit.pos.y * 52.0f, hit.pos.z * 180.0f} + V3{1.1f, 6.4f, 3.2f});
+        const float fleck_b = tx_vnoise3(V3{hit.pos.x * 440.0f, hit.pos.y * 130.0f, hit.pos.z * 440.0f} + V3{4.2f, 1.9f, 7.1f});
+        const float fleck_c = tx_vnoise3(V3{hit.pos.x * 180.0f, hit.pos.y * 52.0f, hit.pos.z * 180.0f} + V3{1.1f, 6.4f, 3.2f});
         const float marl = (fleck_a * 0.42f + fleck_b * 0.40f + fleck_c * 0.18f) - 0.5f;
         if (is_rib_band) {
           const float r_ang = std::atan2(hit.pos.x, hit.pos.z + 1e-4f);
